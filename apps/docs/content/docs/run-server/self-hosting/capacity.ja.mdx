@@ -97,7 +97,7 @@ concurrent working sessions ≈ node allocatable / worker.memoryMb
 kubectl get nodes -o custom-columns=NODE:.metadata.name,ALLOCATABLE:.status.allocatable.memory
 ```
 
-設置出力（`helm upgrade --install` が最後に出力する NOTES）にも、適用された `worker.memoryMb` とこの計算方法が表示されます。空きがなければ、新しいセッションはノードに空きができるまで待ちます。どれだけ長く待っても、待っていた入力は失敗しません（[サーバーの空きを待つセッション](/run-server/self-hosting/recover-sessions#서버에-빈-곳을-기다리는-세션)）。
+設置出力（`helm upgrade --install` が最後に出力する NOTES）にも、適用された `worker.memoryMb` とこの計算方法が表示されます。空きがなければ、新しいセッションはノードに空きができるまで待ちます。どれだけ長く待っても、待っていた入力は失敗しません（[サーバーの空きを待つセッション](/run-server/self-hosting/recover#서버에-빈-곳을-기다리는-세션)）。
 
 小さいノードや試験設置では、環境ごとの values に小さい値を置きます。
 
@@ -171,7 +171,7 @@ transcript 上限だけを上げてメモリを据え置くと、再起動後に
 <a id="되돌리기" />
 ## 元に戻す
 
-新しい launch に適用するメモリ、slot、ノード数を以前の値に戻します。既存 workspace の byte quota を勝手に変更したり volume を削除したりしないでください。quota 契約の変更は [workspace の移行](/run-server/self-hosting/migrate-workspaces)に従います。
+新しい launch に適用するメモリ、slot、ノード数を以前の値に戻します。既存 workspace の byte quota を勝手に変更したり volume を削除したりしないでください。quota 契約の変更は [workspace の移行](/run-server/self-hosting/docker-host-maintenance#1-기존-workspace-이전)に従います。
 
 <a id="다음에-읽을-곳" />
 ## 次に読む

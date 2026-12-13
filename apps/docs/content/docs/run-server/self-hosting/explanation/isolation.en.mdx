@@ -10,7 +10,7 @@ outcome: "Understand backend trust boundaries and failure behavior"
 <a id="개요" />
 ## Overview
 
-This page explains to security operators how Docker and Kubernetes backends isolate workers, enforce network and credential boundaries, and reclaim executions on failures or configuration changes. Use the [configuration contract](/run-server/self-hosting/reference/configuration) for settings and [Recover stuck sessions](/run-server/self-hosting/recover-sessions) for recovery procedures.
+This page explains to security operators how Docker and Kubernetes backends isolate workers, enforce network and credential boundaries, and reclaim executions on failures or configuration changes. Use the [configuration contract](/run-server/self-hosting/reference/configuration) for settings and [Recover stuck sessions](/run-server/self-hosting/recover#1-멈춘-세션-복구) for recovery procedures.
 
 <a id="제어-역할과-실행" />
 ## Control roles and execution
@@ -192,7 +192,7 @@ Each container carries its creation-time isolation stamp in the `werft.isolation
 
 `AWS_ENDPOINT_URL` and object store credentials are excluded from the fingerprint, so changing them takes effect on the next request after restarting the API. CPU, memory, and pids limits are fixed at reservation in `worker_launches.resources` and `werft.launch-spec`, so lowering limits applies to new launches rather than replacing active workers en masse.
 
-The scheduler marks containers whose `werft.isolation` differs as `stale` and replaces them; containers with a higher `ISOLATION_CONTRACT` version indicate a rollback and are rejected with `IsolationContractError` (operators must roll forward or remove them manually). If pre-replacement checks (`assertReplaceable`: image, workspace, proxy, new network) fail or a network with a host address (`gives the host an address on it`) is encountered, the old container is left intact and retried next pass. Unclaimed stale containers are replaced immediately; claimed workers follow the turn-boundary drain rules below. See [Applying isolation contract changes](/run-server/self-hosting/recover-sessions#격리-계약-변경을-적용할-때) for rollout steps.
+The scheduler marks containers whose `werft.isolation` differs as `stale` and replaces them; containers with a higher `ISOLATION_CONTRACT` version indicate a rollback and are rejected with `IsolationContractError` (operators must roll forward or remove them manually). If pre-replacement checks (`assertReplaceable`: image, workspace, proxy, new network) fail or a network with a host address (`gives the host an address on it`) is encountered, the old container is left intact and retried next pass. Unclaimed stale containers are replaced immediately; claimed workers follow the turn-boundary drain rules below. See [Applying isolation contract changes](/run-server/self-hosting/recover#1-멈춘-세션-복구) for rollout steps.
 
 <a id="계약이-오를-때-claim된-worker의-drain" />
 ### Draining claimed workers when the contract changes
@@ -225,7 +225,7 @@ When console values change, existing launches with different values are handled 
 - **Unclaimed launches**: Returned without recreating so they do not restart with stale pinned values (closed with a replacement record and new `replacement_count` starting at `0`; logged as `launchesLimitsChanged`, `launch_limits_changed_count`, and warning `Launch was reserved with other worker limits; torn down unbuilt so its session launches with the current ones`).
 - **Launches without pinned values**: Compared against container/Pod env (`WORKER_MAX_TURN_SEC`, `WORKER_PROVIDER_MAX_RETRIES`); claimed ones drain and unclaimed ones recreate (kept intact if env cannot be read).
 
-While console values cannot be read (e.g. DB outage), the scheduler skips new reservations (`Launches skipped: the worker limits cannot be read`) and holds unpinned launches as is (`Launch held: the worker limits it would start with cannot be read`), while pinned launches keep running. Follow [Applying isolation contract changes](/run-server/self-hosting/recover-sessions#격리-계약-변경을-적용할-때) for rollout, emergency terminate, and rollback decisions.
+While console values cannot be read (e.g. DB outage), the scheduler skips new reservations (`Launches skipped: the worker limits cannot be read`) and holds unpinned launches as is (`Launch held: the worker limits it would start with cannot be read`), while pinned launches keep running. Follow [Applying isolation contract changes](/run-server/self-hosting/recover#1-멈춘-세션-복구) for rollout, emergency terminate, and rollback decisions.
 
 <a id="kubernetes-격리" />
 ## Kubernetes isolation

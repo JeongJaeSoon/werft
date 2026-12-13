@@ -21,9 +21,9 @@ Cluster installation operators install a production Werft server on Kubernetes u
 | S3-compatible object store | One bucket with versioning, Object Lock, and SSE-S3 (`AES256`) enabled |
 | External network | Anonymous pull of chart and images from `ghcr.io` |
 
-A CNI that does not enforce NetworkPolicy provides no worker isolation. The default `locked` protection mode requires the bucket settings above, or api refuses to start. For non-AWS endpoints, align `config.aws.endpointUrl` with the credential allowlist and verify [Prepare a checkpoint bucket](/run-server/self-hosting/prepare-checkpoint-bucket) and [Storage and limits](/run-server/self-hosting/reference/storage). See [Deployment package contract](/run-server/self-hosting/reference/packages) for selecting chart and image versions.
+A CNI that does not enforce NetworkPolicy provides no worker isolation. The default `locked` protection mode requires the bucket settings above, or api refuses to start. For non-AWS endpoints, align `config.aws.endpointUrl` with the credential allowlist and verify [Prepare a checkpoint bucket](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비) and [Storage and limits](/run-server/self-hosting/reference/storage). See [Deployment package contract](/run-server/self-hosting/reference/packages) for selecting chart and image versions.
 
-The chart does not create PostgreSQL, the object store, the Secret, or a Git server, and it does not pre-create worker Pods (the scheduler creates them per session). Published images are multi-architecture indexes for `linux/amd64` and `linux/arm64`, and repository URLs in the settings document must be reachable by workers through the egress proxy (the kind trial Git server is not for production). On a trial cluster with no production data, you can set up a test database and object store with [Trial database and object store for the chart](/run-server/self-hosting/try-chart-dependencies).
+The chart does not create PostgreSQL, the object store, the Secret, or a Git server, and it does not pre-create worker Pods (the scheduler creates them per session). Published images are multi-architecture indexes for `linux/amd64` and `linux/arm64`, and repository URLs in the settings document must be reachable by workers through the egress proxy (the kind trial Git server is not for production). On a trial cluster with no production data, you can set up a test database and object store with [Trial database and object store for the chart](/run-server/self-hosting/try-locally#3-chart-시험용-db와-object-store).
 
 The examples below assume both the namespace and release are named `werft`. Before running commands, check `kubectl config current-context` and `KUBECONFIG` point at the right cluster. Because `helm` reads `KUBECONFIG` (or `~/.kube/config`), on k3s run `export KUBECONFIG=/etc/rancher/k3s/k3s.yaml` from a root shell. If your release name does not contain `werft`, the fullname is `<release>-werft`; replace `-n`, `--namespace`, `deploy/werft-*`, and `svc/werft-*` accordingly. Pick an installation id that is a **lowercase DNS label of 32 characters or fewer**, and prepare your [access path](/run-server/self-hosting/access) before remote bootstrap.
 
@@ -110,7 +110,7 @@ for d in api egress-proxy reconciler scheduler slack; do
 done
 ```
 
-If the first install fails on image path or pull permissions, fix values and rerun. If Deployments already exist and you changed a worker image, upgrade checks apply—if no sessions exist yet, clean up with [Stop and remove Kubernetes](/run-server/self-hosting/remove-kubernetes) and start over.
+If the first install fails on image path or pull permissions, fix values and rerun. If Deployments already exist and you changed a worker image, upgrade checks apply—if no sessions exist yet, clean up with [Stop and remove Kubernetes](/run-server/self-hosting/stop-and-remove#2-kubernetes-중지와-제거) and start over.
 
 3. Optional: pre-pull worker images to reduce first-session startup latency (images are several hundred MB and are not re-downloaded when already cached on a node). Setting `worker.prePull.enabled: true` deploys a DaemonSet on worker nodes (selected by `worker.nodeSelector` and `worker.tolerations`) that pulls all worker images on install and upgrade.
 
@@ -210,7 +210,7 @@ curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://<host>/internal
 
 ## Roll back [#되돌리기]
 
-Do not automatically roll back to a previous revision. After a failed first install, inspect namespace resources and follow [Stop and remove Kubernetes](/run-server/self-hosting/remove-kubernetes), preserving PVCs and uncollected checkpoints in the bucket. Stop step 5's port-forward with `sudo systemctl disable --now werft-console.service` and delete the unit file.
+Do not automatically roll back to a previous revision. After a failed first install, inspect namespace resources and follow [Stop and remove Kubernetes](/run-server/self-hosting/stop-and-remove#2-kubernetes-중지와-제거), preserving PVCs and uncollected checkpoints in the bucket. Stop step 5's port-forward with `sudo systemctl disable --now werft-console.service` and delete the unit file.
 
 ## Next steps [#다음에-읽을-곳]
 
@@ -260,12 +260,12 @@ Do not automatically roll back to a previous revision. After a failed first inst
 <a id="まず-kind-で試す" />
 <a id="kind에서-먼저-해-보기" />
 
-[Try an installation on kind](/run-server/self-hosting/try-kind#무엇을-하게-되나)
+[Try an installation on kind](/run-server/self-hosting/try-locally#무엇을-하게-되나)
 
 <a id="upgrade-and-remove" />
 <a id="アップグレードと削除" />
 <a id="업그레이드와-제거" />
 
-[Stop and remove Kubernetes](/run-server/self-hosting/remove-kubernetes#무엇을-하게-되나)
+[Stop and remove Kubernetes](/run-server/self-hosting/stop-and-remove#2-kubernetes-중지와-제거)
 
 </details>

@@ -1,0 +1,433 @@
+---
+title: "Local trial installation (kind & LocalStack)"
+description: "Test-install Werft locally with kind, chart test dependencies, or LocalStack and clean up afterward"
+pageId: "P04"
+docType: "Install"
+audience: "Local trial operators"
+outcome: "Test-install Werft locally with kind, chart dependencies, or LocalStack and clean up"
+---
+
+## What you will do [#무엇을-하게-되나]
+
+Test-install Werft locally on a kind cluster or a Linux Docker Compose host with LocalStack—without a production cluster or AWS S3—verify `/readyz` and `/docs`, and clean up afterward.
+
+The PostgreSQL (`emptyDir`) and LocalStack (in-memory) instances on this page are **for testing only**. A Pod, container, or host restart wipes the database or checkpoint objects, so never put production data or real production credentials here. For production, follow [Single-server installation](/run-server/self-hosting/single-server) or [Kubernetes installation](/run-server/self-hosting/kubernetes).
+
+## Before you begin [#준비물]
+
+| Path | Required tools and environment |
+| --- | --- |
+| kind harness (checkout) | Docker, `kind`, `helm` 3, `kubectl`, `git`, Bun 1.4.5 |
+| kind published chart (no checkout) | Docker, `kind`, `helm` 3, `kubectl`, `curl`, `openssl` |
+| Linux Compose + LocalStack | Linux (`x86_64`, `arm64`), Docker 28+, Compose 2.24.6+, `jq`, `curl`, `openssl` |
+
+Use a kind cluster with a CNI that enforces NetworkPolicy, and pick a cluster name and registry port that do not collide with other work. Every path must pull images from `ghcr.io` and Docker Hub without signing in, and sessions connect to `api.anthropic.com` and `github.com`. The Linux Compose path requires either an XFS `prjquota` disk ([Prepare storage](/run-server/self-hosting/prepare-storage)) or the quota-off test mode below; Docker Desktop is not supported. A checkout install also needs `git`, Bun 1.4.5, and Docker Buildx; a release bundle install needs `sha256sum` and `tar`.
+
+## Steps [#단계]
+
+### 1. Quick trial with the kind harness (checkout) [#1-kind-harness로-빠르게-시험-checkout]
+
+If you have a repository checkout, the test harness script creates the cluster, registry, images, namespace, PostgreSQL, LocalStack, Secrets, and chart in one command and checks rollout, `/readyz`, and `/docs`.
+
+```bash
+git clone https://github.com/JeongJaeSoon/werft.git
+cd werft
+CLUSTER_NAME=werft-try REGISTRY_PORT=15001 deploy/kind/up.sh
+export KUBECONFIG=~/.cache/werft/kind/werft-try/kubeconfig
+```
+
+Use only the generated kubeconfig. You can override values with `EXTRA_VALUES`, though the harness's worker image `--set` flags stay fixed.
+
+### 2. Try a published chart on kind (no checkout) [#2-게시-chart로-kind-시험-checkout-없음]
+
+To test a published Helm chart without a repository checkout, create a dedicated kind cluster and kubeconfig first.
+
+```bash
+kind create cluster --name werft-try --kubeconfig "$HOME/.kube/werft-try"
+export KUBECONFIG="$HOME/.kube/werft-try"
+kubectl config current-context
+```
+
+Once the output is `kind-werft-try`, continue in the same shell with [3. Test DB and object store for the chart](#3-chart-시험용-db와-object-store). Do not put model keys in the Secret; the first admin enters them in the console.
+
+### 3. Test DB and object store for the chart [#3-chart-시험용-db와-object-store]
+
+Deploy the test `postgres:16` (`emptyDir`) and in-memory LocalStack S3 (`claude-sessions` bucket with Object Lock, SSE-S3 `AES256`, default region `ap-northeast-1`) from the chart's `examples/` into the `werft` namespace, then install the chart. Both Services are ClusterIP and the chart's worker NetworkPolicy blocks worker Pods from reaching them.
+
+1. Create the namespace and PostgreSQL password Secret using a private (`0700`) temporary directory so secrets stay out of shell history.
+
+```bash
+kubectl create namespace werft
+SECRETS="$(mktemp -d)"
+openssl rand -hex 24 | tr -d '\n' > "$SECRETS/POSTGRES_PASSWORD"
+kubectl -n werft create secret generic werft-test-postgres \
+  --from-file=POSTGRES_PASSWORD="$SECRETS/POSTGRES_PASSWORD"
+```
+
+2. Pull `test-deps.yaml` and `values-test.yaml` from the published chart version chosen in the [deployment package contract](/run-server/self-hosting/reference/packages) and apply the dependencies. If the chart has no `examples/`, save the two blocks under [Charts without examples](#examples가-없는-chart).
+
+```bash
+VERSION='<published-chart-version>'
+helm pull oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" --untar --untardir werft-chart
+cp werft-chart/werft/examples/test-deps.yaml werft-chart/werft/examples/values-test.yaml .
+kubectl -n werft apply -f test-deps.yaml
+kubectl -n werft rollout status deploy/postgres --timeout=300s
+kubectl -n werft rollout status deploy/localstack --timeout=300s
+```
+
+3. After both Deployments are ready, create the Werft Secret and delete the temporary directory ([Kubernetes installation](/run-server/self-hosting/kubernetes#2-namespace와-secret)). LocalStack ignores credentials, so use `test`.
+
+```bash
+{ printf 'postgresql://postgres:'; cat "$SECRETS/POSTGRES_PASSWORD"; printf '@postgres:5432/sessions'; } > "$SECRETS/DATABASE_URL"
+rm "$SECRETS/POSTGRES_PASSWORD"
+openssl rand -hex 32 | tr -d '\n' > "$SECRETS/EGRESS_AUTHORIZER_TOKEN"
+openssl rand -hex 32 | tr -d '\n' > "$SECRETS/PLATFORM_SECRET_KEY"
+printf test > "$SECRETS/AWS_ACCESS_KEY_ID"
+printf test > "$SECRETS/AWS_SECRET_ACCESS_KEY"
+kubectl -n werft create secret generic werft --from-file="$SECRETS"
+rm -r "${SECRETS:?}"
+```
+
+4. Install the published chart with `values-test.yaml`. It points `endpointUrl` at `http://localstack:4566`, allows `localstack:4566` in `credentialPrivateAllowlist`, and enables `installation.profile: test` with `checkpoints.objectsLost: forget` so the api drops lost checkpoints on restart instead of refusing to boot. Add any other Git host to `credentialAllowlist`.
+
+```bash
+helm upgrade --install werft oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" \
+  --namespace werft -f values-test.yaml --timeout 10m
+```
+
+### 4. Try Docker Compose with LocalStack on Linux [#4-linux에서-localstack으로-compose-시험]
+
+Test with Docker Compose and LocalStack on a Linux host separate from production data. If another installation already exists on the host, set a distinct `TEST_OPS_PROJECT` (default `werft-test-ops`) and separate state/secret directories.
+
+1. Fetch the source. Either download a `v*` release bundle ([Download a release bundle](/run-server/self-hosting/single-server#릴리스-번들로-받기)) or inspect the published image digests and check out the matching commit:
+
+```bash
+TAG='<published-image-tag>'
+SOURCE_REF='<matching-source-commit-or-release-tag>'
+for app in control-host worker egress-proxy; do
+  echo "$app $(docker buildx imagetools inspect "ghcr.io/jeongjaesoon/werft-$app:$TAG" --format '{{.Manifest.Digest}}')"
+done
+git clone https://github.com/JeongJaeSoon/werft.git
+cd werft
+git checkout "$SOURCE_REF"
+bun install --frozen-lockfile
+```
+
+2. Create the config and state directories and generate the `0600` config file with `init-config`. Set `<console-origin>` to the browser console origin (`http://127.0.0.1:<port>` over an SSH tunnel), and pass `--localstack-port` if you need a custom port.
+
+```bash
+sudo install -d -m 755 -o "$USER" /etc/werft
+sudo install -d -m 700 -o "$USER" /var/lib/werft/test-ops
+TEST_OPS_OBJECT_STORE=localstack scripts/test-ops.sh init-config --console-origin '<console-origin>'
+```
+
+`init-config` generates `POSTGRES_PASSWORD`, `POSTGRES_APP_PASSWORD`, `EGRESS_AUTHORIZER_TOKEN` (32+ chars), `PLATFORM_SECRET_KEY` (64-char hex), and `CONSOLE_ORIGIN`, and sets `EXECUTION_INSTALLATION_ID=test-ops`, `PLATFORM_SETTINGS_DOCUMENT=/etc/werft/settings.json`, `EXECUTION_WORKSPACE_QUOTA=on`, and private allowlist `localstack:4566`. Leave the AWS key, region, and bucket variables empty.
+
+3. Create the settings document (`/etc/werft/settings.json`) with mode `0644` so the `migrate` container can read it. Every repository entry must include `"auth": { "kind": "github_app" }`, or `preflight` rejects the document ([GitHub](/integrations/github)).
+
+```bash
+sudo install -m 644 -o "$USER" /dev/null /etc/werft/settings.json
+```
+
+```json
+{
+  "version": 1,
+  "connections": {},
+  "repositories": {
+    "sample-app": {
+      "url": "https://github.com/<owner>/<repo>.git",
+      "branch": "main",
+      "auth": { "kind": "github_app" }
+    }
+  }
+}
+```
+
+4. Generate `/var/lib/werft/test-ops/release.json` as in [Single-server step 3](/run-server/self-hosting/single-server#3-release-입력-생성), then run `preflight` and `deploy` with the `localstack` store.
+
+```bash
+TEST_OPS_OBJECT_STORE=localstack scripts/test-ops.sh preflight /var/lib/werft/test-ops/release.json
+TEST_OPS_OBJECT_STORE=localstack scripts/test-ops.sh deploy /var/lib/werft/test-ops/release.json
+```
+
+#### Testing without XFS [#xfs-없이-시험하기]
+
+On a test host where XFS cannot be prepared, set `EXECUTION_WORKSPACE_QUOTA=off` in the config file. This mode is accepted only with `TEST_OPS_OBJECT_STORE=localstack` and must never be used in production.
+
+Instead of kernel quotas, each worker measures its workspace at most once per minute and stops the turn if `EXECUTION_WORKSPACE_QUOTA_MB` (default 4096) or `EXECUTION_WORKSPACE_QUOTA_INODES` (default 1,000,000) is exceeded, regardless of `WORKSPACE_ENFORCE`. `/readyz` reports `detail.no_disk_quota: true` and the console displays a non-dismissible test-mode banner in workspace settings.
+
+## Verify [#확인]
+
+### kind and Kubernetes verification [#kindkubernetes-확인]
+
+```bash
+kubectl -n werft get job werft-migrate
+for d in api egress-proxy reconciler scheduler; do
+  kubectl -n werft rollout status deploy/werft-$d --timeout=600s
+done
+```
+
+```bash
+kubectl -n werft port-forward svc/werft-api 13000:3000 &
+PF=$!
+trap 'kill "$PF" 2>/dev/null || true' EXIT INT TERM
+READY=0
+for attempt in $(seq 1 30); do
+  if curl --max-time 2 -fsS -o /dev/null http://127.0.0.1:13000/readyz; then READY=1; break; fi
+  sleep 1
+done
+if [ "$READY" != 1 ]; then
+  kill "$PF" 2>/dev/null || true
+  trap - EXIT INT TERM
+  false
+else
+  STATUS=0
+  curl --max-time 10 -fsS -w '\n%{http_code}\n' http://127.0.0.1:13000/readyz || STATUS=1
+  curl --max-time 10 -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:13000/docs || STATUS=1
+  kill "$PF" 2>/dev/null || true
+  trap - EXIT INT TERM
+  [ "$STATUS" = 0 ]
+fi
+```
+
+Confirm that `/readyz` reports ok for database, schema, and config, and both `/readyz` and `/docs` return 200. To create the first admin, reopen the port-forward, run the Kubernetes command in [Create the first admin](/run-server/self-hosting/users-and-keys#1-첫-admin-만들기), and stop it with `kill "$PF"`.
+
+```bash
+kubectl -n werft port-forward svc/werft-api 13000:3000 &
+PF=$!
+until curl --max-time 2 -fsS -o /dev/null http://127.0.0.1:13000/readyz; do sleep 1; done
+```
+
+### Compose + LocalStack verification [#compose--localstack-확인]
+
+Verify `scripts/test-ops.sh status`, `/readyz` 200, and `/docs` 200, then verify authentication via [First admin and keys](/run-server/self-hosting/users-and-keys). Neither trial path proves production AWS S3 permissions or data-bearing restoration.
+
+## Troubleshooting [#자주-막히는-곳]
+
+- **Empty bucket after a LocalStack restart**: Because LocalStack stores S3 in memory, a container or host restart loses all objects. On its next start, the api drops uncollected checkpoints and marks affected open sessions `recovery_required` (reported in `/readyz` as `detail.checkpoints_forgotten_on_boot`, a console banner, and the `The object store came back empty` log). If only LocalStack restarted, restart the api before new checkpoints are written: `kubectl -n werft rollout restart deploy/werft-api` on Kubernetes, or `scripts/test-ops.sh stop` then `start` on Compose.
+- **Preserve context across a planned Compose restart**: Back up with `backup --stop` before rebooting, then restore with `reseed` instead of `start` (bundles reject `backup` and `reseed`, so run them from a checkout of that release's `source_commit`).
+
+```bash
+# Back up, leave the writers stopped, restart the host, then restore the objects
+scripts/test-ops.sh backup --stop
+sudo reboot
+scripts/test-ops.sh reseed /var/lib/werft/test-ops/backups/backup-<timestamp>
+```
+
+- **Lost PostgreSQL Pod (kind)**: When the `emptyDir` database is wiped, `/readyz` returns 503 `schema check failed`. Delete the namespace and reinstall from scratch.
+- **Failed first Compose `deploy`**: Without `current.json`, `stop` cannot run. Tear down only this project's containers (without `-v`), fix the cause, and run `deploy` again.
+
+```bash
+PROJECT='<this-installation-project>'
+printf '%s\n' '{"services":{"x":{"image":"alpine:3"}},"networks":{"default":{}}}' \
+  | docker compose --project-name "$PROJECT" -f - down --remove-orphans
+```
+
+- **Container read-permission failure**: If `preflight` reports unreadable mounted paths for container users (postgres uid 999, migrate uid 1000), run `chmod -R o+rX` on the checkout or bundle directory and `chmod o+r` on the settings file.
+- **Clean up temporary Secrets**: If you stop during steps 1–3 of the chart setup, remove the temporary directory with `rm -r "${SECRETS:?}"`. If the LocalStack Pod does not become ready, inspect it with `kubectl -n werft describe pod -l app=localstack` and `kubectl -n werft logs deploy/localstack`.
+
+## Roll back [#되돌리기]
+
+- **kind harness**:
+
+```bash
+CLUSTER_NAME=werft-try deploy/kind/up.sh down
+```
+
+- **Standalone kind cluster or namespace**: Run `kind delete cluster --name werft-try --kubeconfig "$HOME/.kube/werft-try"`, or delete only the test namespace from an existing cluster.
+
+```bash
+helm -n werft uninstall werft
+kubectl delete namespace werft
+```
+
+- **Compose + LocalStack**: Stop with `scripts/test-ops.sh stop` or follow [Stop and remove](/run-server/self-hosting/stop-and-remove).
+
+## Next steps [#다음에-읽을-곳]
+
+[Single-server installation](/run-server/self-hosting/single-server), [Kubernetes installation](/run-server/self-hosting/kubernetes), [Prepare storage](/run-server/self-hosting/prepare-storage), [Backup and restore](/run-server/self-hosting/backup-and-restore).
+
+## Charts without examples [#examples가-없는-chart]
+
+If a chart package does not include `examples/`, skip `helm pull` and `cp` in step 3, save the two blocks below as `test-deps.yaml` and `values-test.yaml`, and set `VERSION` yourself.
+
+```yaml
+# TEST ONLY. Not for production: PostgreSQL keeps its data in the Pod's
+# emptyDir and LocalStack keeps S3 in memory, so a restart loses the database
+# or the bucket. A production install brings a persistent PostgreSQL and a
+# real checkpoint bucket instead.
+#
+# PostgreSQL 16 and a LocalStack S3 bucket that meets the chart's default
+# checkpoint contract (Object Lock with versioning, SSE-S3 default
+# encryption), for trying the published chart in a cluster of its own. Apply
+# it in the release's namespace after creating the werft-test-postgres
+# Secret (key POSTGRES_PASSWORD); values-test.yaml points the chart at it.
+# Both Services are ClusterIP, and the chart's worker NetworkPolicy keeps
+# workers off them.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: localstack-init
+data:
+  # infra/localstack/init/10-create-resources.sh of the same commit.
+  10-create-resources.sh: |
+    #!/bin/sh
+    set -eu
+
+    # Checkpoint objects are pinned by version and held after finalize, so the
+    # bucket needs versioning and Object Lock (CHECKPOINT_OBJECT_PROTECTION=locked,
+    # the API default). Creating it with Object Lock turns versioning on too.
+    if ! awslocal s3api head-bucket --bucket claude-sessions >/dev/null 2>&1; then
+      awslocal s3api create-bucket \
+        --bucket claude-sessions \
+        --create-bucket-configuration "LocationConstraint=${AWS_DEFAULT_REGION}" \
+        --object-lock-enabled-for-bucket
+    fi
+
+    # A bucket left in the localstack-data volume by an older compose file has
+    # neither. Only then turn both on: once Object Lock is configured, S3 refuses
+    # any PutBucketVersioning, even one that changes nothing. Objects written
+    # before this stay unversioned, and a locked API refuses the checkpoints that
+    # name them.
+    lock=$(awslocal s3api get-object-lock-configuration \
+      --bucket claude-sessions \
+      --query ObjectLockConfiguration.ObjectLockEnabled \
+      --output text 2>/dev/null || true)
+    if [ "$lock" != "Enabled" ]; then
+      awslocal s3api put-bucket-versioning \
+        --bucket claude-sessions \
+        --versioning-configuration Status=Enabled
+      awslocal s3api put-object-lock-configuration \
+        --bucket claude-sessions \
+        --object-lock-configuration ObjectLockEnabled=Enabled
+    fi
+
+    # SSE-S3 as the bucket default, which the API checks at startup
+    # (CHECKPOINT_OBJECT_ENCRYPTION_CHECK). Checkpoint writes name no encryption,
+    # so this is what every object gets. Idempotent, so an old volume's bucket
+    # gets it on the next start.
+    awslocal s3api put-bucket-encryption \
+      --bucket claude-sessions \
+      --server-side-encryption-configuration \
+      '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"}}]}'
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres
+  labels: {app: postgres}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: postgres}
+  template:
+    metadata:
+      labels: {app: postgres}
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16@sha256:a3b7f434b2dc57ce85a67e171163eb8ab1a1ebcb39d27484661f26b1dfbe30d6
+          env:
+            - {name: POSTGRES_DB, value: sessions}
+            - {name: POSTGRES_USER, value: postgres}
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: werft-test-postgres, key: POSTGRES_PASSWORD}
+          ports:
+            - containerPort: 5432
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -h 127.0.0.1 -U postgres -d sessions"]
+            periodSeconds: 5
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+      volumes:
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+spec:
+  selector: {app: postgres}
+  ports:
+    - port: 5432
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: localstack
+  labels: {app: localstack}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: localstack}
+  template:
+    metadata:
+      labels: {app: localstack}
+    spec:
+      containers:
+        - name: localstack
+          image: localstack/localstack:3@sha256:b279c01f4cfb8f985a482e4014cabc1e2697b9d7a6c8c8db2e40f4d9f93687c7
+          env:
+            - {name: SERVICES, value: s3}
+            # The chart's config.aws.region default; the bucket is made there.
+            - {name: AWS_DEFAULT_REGION, value: ap-northeast-1}
+          ports:
+            - containerPort: 4566
+          readinessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - >-
+                  awslocal s3api get-object-lock-configuration --bucket claude-sessions >/dev/null &&
+                  [ "$(awslocal s3api get-bucket-encryption --bucket claude-sessions
+                  --query 'ServerSideEncryptionConfiguration.Rules[0].ApplyServerSideEncryptionByDefault.SSEAlgorithm'
+                  --output text)" = AES256 ]
+            periodSeconds: 5
+            timeoutSeconds: 10
+          volumeMounts:
+            - name: init
+              mountPath: /etc/localstack/init/ready.d
+      volumes:
+        - name: init
+          configMap:
+            name: localstack-init
+            defaultMode: 0755
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: localstack
+spec:
+  selector: {app: localstack}
+  ports:
+    - port: 4566
+```
+
+```yaml
+# TEST ONLY. Not for production: the least values that install this chart over
+# test-deps.yaml in the same namespace. The checkpoint bucket is LocalStack's,
+# kept in memory.
+installationId: werft-try
+config:
+  # When the LocalStack Pod restarts its bucket comes back empty; with these
+  # two the api gives the lost checkpoints up at its next start instead of
+  # refusing to start.
+  installation:
+    profile: test
+  aws:
+    endpointUrl: http://localstack:4566
+  checkpoints:
+    bucket: claude-sessions
+    objectsLost: forget
+  egress:
+    # Replaces the chart's default list as a whole: the default list, then
+    # github.com:443. Add any other Git host the sessions use.
+    credentialAllowlist: "api.anthropic.com:443,api.openai.com:443,registry.npmjs.org:443,rubygems.org:443,proxy.golang.org:443,sum.golang.org:443,github.com:443"
+    # LocalStack is a private address inside the cluster.
+    credentialPrivateAllowlist: "localstack:4566"
+```

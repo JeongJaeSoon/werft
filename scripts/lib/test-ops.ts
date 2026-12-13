@@ -268,7 +268,7 @@ export async function checkRender(
     services.localstack?.ports?.[0]?.published !== running
   )
     problems.push(
-      `LocalStack runs on port ${running}, and moving it loses every object: keep the port, or take backup --stop and reseed (https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/try-localstack/)`,
+      `LocalStack runs on port ${running}, and moving it loses every object: keep the port, or take backup --stop and reseed (https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/try-locally/)`,
     );
   for (const required of ["api", "scheduler", "egress-proxy", "postgres"])
     if (!(required in services))

@@ -21,9 +21,9 @@ outcome: "게시 chart로 운영 서버를 설치한다"
 | S3 호환 object store | versioning·Object Lock·SSE-S3(`AES256`)가 켜진 bucket 하나 |
 | 외부 네트워크 | `ghcr.io`에서 chart와 이미지 무로그인 pull |
 
-NetworkPolicy를 강제하지 않는 CNI에서는 worker 격리가 적용되지 않는다. 기본 보호 모드 `locked`는 위 bucket 설정을 요구하며, 맞지 않으면 api가 기동을 거부한다. AWS 외 endpoint를 쓸 때는 `config.aws.endpointUrl`과 credential allowlist를 함께 맞추고 [checkpoint bucket 준비](/run-server/self-hosting/prepare-checkpoint-bucket)와 [workspace 저장소 계약](/run-server/self-hosting/reference/storage)을 확인한다. chart와 이미지 선택 기준은 [배포 패키지 계약](/run-server/self-hosting/reference/packages)에 있다.
+NetworkPolicy를 강제하지 않는 CNI에서는 worker 격리가 적용되지 않는다. 기본 보호 모드 `locked`는 위 bucket 설정을 요구하며, 맞지 않으면 api가 기동을 거부한다. AWS 외 endpoint를 쓸 때는 `config.aws.endpointUrl`과 credential allowlist를 함께 맞추고 [checkpoint bucket 준비](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비)와 [workspace 저장소 계약](/run-server/self-hosting/reference/storage)을 확인한다. chart와 이미지 선택 기준은 [배포 패키지 계약](/run-server/self-hosting/reference/packages)에 있다.
 
-chart는 PostgreSQL, object store, Secret, Git 서버를 만들지 않으며, worker Pod도 미리 만들지 않고 scheduler가 세션마다 생성한다. 게시 이미지는 `linux/amd64`·`linux/arm64` 멀티아키텍처 index이며, 설정 문서의 저장소 URL은 worker가 egress proxy로 닿을 수 있어야 한다(kind 시험 Git 서버는 운영용이 아니다). 운영 데이터가 없는 시험 클러스터라면 [chart 시험용 DB와 object store](/run-server/self-hosting/try-chart-dependencies)로 시험용 DB와 object store를 함께 세울 수 있다.
+chart는 PostgreSQL, object store, Secret, Git 서버를 만들지 않으며, worker Pod도 미리 만들지 않고 scheduler가 세션마다 생성한다. 게시 이미지는 `linux/amd64`·`linux/arm64` 멀티아키텍처 index이며, 설정 문서의 저장소 URL은 worker가 egress proxy로 닿을 수 있어야 한다(kind 시험 Git 서버는 운영용이 아니다). 운영 데이터가 없는 시험 클러스터라면 [chart 시험용 DB와 object store](/run-server/self-hosting/try-locally#3-chart-시험용-db와-object-store)로 시험용 DB와 object store를 함께 세울 수 있다.
 
 아래 예시는 namespace와 release 이름이 모두 `werft`인 기준이다. 시작 전에 `kubectl config current-context`와 `KUBECONFIG`가 대상 클러스터를 가리키는지 확인한다. `helm`은 `KUBECONFIG`(없으면 `~/.kube/config`)를 읽으므로 k3s에서는 root 셸에서 `export KUBECONFIG=/etc/rancher/k3s/k3s.yaml`을 지정한다. release 이름에 `werft`가 없으면 fullname은 `<release>-werft`가 되므로 `-n`·`--namespace`·`deploy/werft-*`·`svc/werft-*`를 실제 값으로 바꾼다. 설치 id는 **32자 이하 소문자 DNS label**로 정하고, 원격 bootstrap 전에 [접속 경로](/run-server/self-hosting/access)도 준비한다.
 
@@ -110,7 +110,7 @@ for d in api egress-proxy reconciler scheduler slack; do
 done
 ```
 
-첫 설치가 이미지 경로·pull 권한 오류로 실패하면 값을 고치고 같은 명령을 다시 실행한다. Deployment가 이미 생긴 뒤 worker 이미지를 바꿨다면 업그레이드 검사 규칙이 적용되므로, 세션이 없다면 [Kubernetes 중지·제거](/run-server/self-hosting/remove-kubernetes)로 정리한 뒤 다시 시작한다.
+첫 설치가 이미지 경로·pull 권한 오류로 실패하면 값을 고치고 같은 명령을 다시 실행한다. Deployment가 이미 생긴 뒤 worker 이미지를 바꿨다면 업그레이드 검사 규칙이 적용되므로, 세션이 없다면 [Kubernetes 중지·제거](/run-server/self-hosting/stop-and-remove#2-kubernetes-중지와-제거)로 정리한 뒤 다시 시작한다.
 
 3. 선택: 첫 세션 시작 지연을 줄이려면 worker 이미지를 노드에 미리 받아 둔다(이미지는 수백 MB이며 이미 있는 이미지는 다시 받지 않는다). values에 `worker.prePull.enabled: true`를 두면 chart가 worker 노드(`worker.nodeSelector`·`worker.tolerations` 대상)마다 DaemonSet Pod를 띄워 이미지를 받고, 업그레이드 시에도 새 이미지를 받는다.
 
@@ -210,7 +210,7 @@ curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://<host>/internal
 
 ## 되돌리기
 
-이전 revision으로 자동 rollback하지 않는다. 첫 설치에 실패하면 해당 namespace 리소스를 확인한 뒤 [Kubernetes 중지·제거](/run-server/self-hosting/remove-kubernetes)를 따르며, PVC와 bucket의 미수거 checkpoint는 보존한다. 5단계 port-forward는 `sudo systemctl disable --now werft-console.service`로 중지하고 unit 파일을 삭제한다.
+이전 revision으로 자동 rollback하지 않는다. 첫 설치에 실패하면 해당 namespace 리소스를 확인한 뒤 [Kubernetes 중지·제거](/run-server/self-hosting/stop-and-remove#2-kubernetes-중지와-제거)를 따르며, PVC와 bucket의 미수거 checkpoint는 보존한다. 5단계 port-forward는 `sudo systemctl disable --now werft-console.service`로 중지하고 unit 파일을 삭제한다.
 
 ## 다음에 읽을 곳
 
@@ -260,12 +260,12 @@ curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://<host>/internal
 <a id="まず-kind-で試す" />
 <a id="kind에서-먼저-해-보기" />
 
-[kind에서 시험 설치](/run-server/self-hosting/try-kind#무엇을-하게-되나)
+[kind에서 시험 설치](/run-server/self-hosting/try-locally#무엇을-하게-되나)
 
 <a id="upgrade-and-remove" />
 <a id="アップグレードと削除" />
 <a id="업그레이드와-제거" />
 
-[Kubernetes 중지·제거](/run-server/self-hosting/remove-kubernetes#무엇을-하게-되나)
+[Kubernetes 중지·제거](/run-server/self-hosting/stop-and-remove#2-kubernetes-중지와-제거)
 
 </details>

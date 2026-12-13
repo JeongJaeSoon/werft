@@ -9,7 +9,7 @@ outcome: "backend별 신뢰 경계와 실패 시 동작을 이해한다"
 
 ## 개요
 
-이 페이지에서는 보안 운영자가 Docker backend와 Kubernetes backend에서 worker가 어떻게 격리되고, 자격 증명과 네트워크 경계가 어떻게 강제되며, 장애나 설정 변경 시 실행이 어떻게 회수되는지 이해할 수 있도록 설명한다. 운영 설정은 [설정 계약](/run-server/self-hosting/reference/configuration), 멈춘 세션 복구 절차는 [멈춘 세션 복구](/run-server/self-hosting/recover-sessions)를 따른다.
+이 페이지에서는 보안 운영자가 Docker backend와 Kubernetes backend에서 worker가 어떻게 격리되고, 자격 증명과 네트워크 경계가 어떻게 강제되며, 장애나 설정 변경 시 실행이 어떻게 회수되는지 이해할 수 있도록 설명한다. 운영 설정은 [설정 계약](/run-server/self-hosting/reference/configuration), 멈춘 세션 복구 절차는 [멈춘 세션 복구](/run-server/self-hosting/recover#1-멈춘-세션-복구)를 따른다.
 
 ## 제어 역할과 실행
 
@@ -178,7 +178,7 @@ proxy는 lockfile을 검사하지 않으므로 세션에서는 frozen 설치(`np
 
 `AWS_ENDPOINT_URL`과 object store 자격 증명은 지문에 포함되지 않아 변경 후 API 재기동만으로 다음 요청부터 적용된다. CPU·memory·pids 한도는 `worker_launches.resources`와 `werft.launch-spec` label에 고정되어 한도를 낮춰도 실행 중 worker를 한꺼번에 교체하지 않고 다음 launch부터 적용한다.
 
-scheduler는 `werft.isolation`이 현재 값과 다른 컨테이너를 `stale`로 판정해 교체하며, `ISOLATION_CONTRACT` 버전이 더 높은 컨테이너는 롤백 상황으로 보고 `IsolationContractError`로 거절한다(운영자가 롤포워드하거나 직접 제거). 교체 전 확인(`assertReplaceable`: 이미지·workspace·proxy·새 네트워크)에 실패하거나 host 주소가 있는 네트워크(`gives the host an address on it`)가 발견되면 옛 컨테이너를 떼지 않고 다음 pass에서 재시도한다. claim되지 않은 stale 컨테이너는 즉시 교체되고, 이미 claim된 worker는 아래 turn 경계 drain 규칙을 따른다. 적용 절차는 [격리 계약 변경 작업](/run-server/self-hosting/recover-sessions#격리-계약-변경을-적용할-때)을 따른다.
+scheduler는 `werft.isolation`이 현재 값과 다른 컨테이너를 `stale`로 판정해 교체하며, `ISOLATION_CONTRACT` 버전이 더 높은 컨테이너는 롤백 상황으로 보고 `IsolationContractError`로 거절한다(운영자가 롤포워드하거나 직접 제거). 교체 전 확인(`assertReplaceable`: 이미지·workspace·proxy·새 네트워크)에 실패하거나 host 주소가 있는 네트워크(`gives the host an address on it`)가 발견되면 옛 컨테이너를 떼지 않고 다음 pass에서 재시도한다. claim되지 않은 stale 컨테이너는 즉시 교체되고, 이미 claim된 worker는 아래 turn 경계 drain 규칙을 따른다. 적용 절차는 [격리 계약 변경 작업](/run-server/self-hosting/recover#1-멈춘-세션-복구)을 따른다.
 
 ### 계약이 오를 때 claim된 worker의 drain
 
@@ -209,7 +209,7 @@ turn 시간과 모델 요청 재시도는 웹 콘솔의 **설정 > 워크스페�
 - **claim되지 않은 launch**: 같은 고정값으로 다시 뜨지 않도록 반납해 새 launch를 예약한다(교체 기록 후 닫고 새 launch의 `replacement_count`는 `0`부터 시작; `launchesLimitsChanged`, `launch_limits_changed_count`, 경고 `Launch was reserved with other worker limits; torn down unbuilt so its session launches with the current ones`).
 - **고정값이 없는 launch**: 컨테이너·Pod env(`WORKER_MAX_TURN_SEC`, `WORKER_PROVIDER_MAX_RETRIES`)와 비교해 claim된 것은 drain, 미claim은 재생성한다(env를 못 읽으면 유지).
 
-DB 장애 등으로 콘솔 값을 읽지 못하는 동안에는 새 launch 예약을 건너뛰고(`Launches skipped: the worker limits cannot be read`), 고정값이 없는 launch도 재생성하지 않고 유지한다(`Launch held: the worker limits it would start with cannot be read`). 이미 값이 고정된 launch는 그대로 계속 실행된다. rollout·긴급 terminate·rollback 결정은 [격리 계약 변경 작업](/run-server/self-hosting/recover-sessions#격리-계약-변경을-적용할-때)을 따른다.
+DB 장애 등으로 콘솔 값을 읽지 못하는 동안에는 새 launch 예약을 건너뛰고(`Launches skipped: the worker limits cannot be read`), 고정값이 없는 launch도 재생성하지 않고 유지한다(`Launch held: the worker limits it would start with cannot be read`). 이미 값이 고정된 launch는 그대로 계속 실행된다. rollout·긴급 terminate·rollback 결정은 [격리 계약 변경 작업](/run-server/self-hosting/recover#1-멈춘-세션-복구)을 따른다.
 
 ## Kubernetes 격리
 

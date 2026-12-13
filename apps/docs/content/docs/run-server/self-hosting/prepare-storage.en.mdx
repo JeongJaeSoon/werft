@@ -1,0 +1,180 @@
+---
+title: "Prepare storage (XFS & checkpoint bucket)"
+description: "Prepare XFS project quotas for workspaces and an S3-compatible checkpoint bucket that meets the protection contract"
+pageId: "P06"
+docType: "Task"
+audience: "Storage operators"
+outcome: "Prepare XFS project quotas for workspaces and a compliant checkpoint bucket"
+---
+
+## What you will do [#무엇을-하게-되나]
+
+Prepare XFS `prjquota` on the Docker data-root for single-server installations and an S3-compatible checkpoint bucket (default `locked` protection mode with least-privilege IAM) for both single-server and Kubernetes installations.
+
+Because the Kubernetes scheduler does not check XFS quotas, Kubernetes installations only need [2. Prepare a checkpoint bucket](#2-checkpoint-bucket-준비).
+
+## Before you begin [#준비물]
+
+| Target | Requirements |
+| --- | --- |
+| XFS (single server) | Linux server (no Docker Desktop), root access, systemd Docker Engine, `xfsprogs`, `rsync`, maintenance window |
+| Checkpoint bucket | Bucket creation rights, cost approval, 1 dedicated bucket per installation, 1 separate empty bucket for restore drills |
+
+The single-server script (`scripts/prepare-xfs.sh`) ships in the [release bundle](/run-server/self-hosting/single-server#릴리스-번들로-받기) and repository checkout. Non-AWS S3-compatible stores must meet the [common object store protection contract](/run-server/self-hosting/reference/storage#공통-object-store-보호) including conditional writes, legal hold, and version reads/deletes; Compose `TEST_OPS_OBJECT_STORE=s3` uses AWS endpoints only.
+
+```bash
+sudo apt-get install -y xfsprogs rsync
+```
+
+## Steps [#단계]
+
+### 1. Prepare the XFS disk (single server) [#1-xfs-디스크-준비-단일-서버]
+
+1. Check the current Docker data-root filesystem and quota probe. If XFS with `prjquota` is already active and the probe succeeds, skip the XFS steps.
+
+```bash
+findmnt -no FSTYPE,OPTIONS -T "$(docker info -f '{{.DockerRootDir}}')"
+P="quota-probe-$(date +%s)"; docker volume create --driver local --opt size=64m "$P" && docker volume rm "$P"
+```
+
+2. Run `--dry-run` from the bundle directory. It makes no changes and checks root access, `mkfs.xfs`, `rsync`, `findmnt`, systemd Docker (live-restore off, `/var/lib/docker` is a plain directory), absence of `/var/lib/docker.xfs.img`, `/var/lib/docker.old`, and `/etc/fstab.before-prepare-xfs`, free space in `/var/lib`, and a temporary 512M XFS loop trial mount.
+
+```bash
+sudo bash scripts/prepare-xfs.sh --dry-run
+```
+
+3. Run the script after dry-run passes. The default is a 60G sparse image (`/var/lib/docker.xfs.img`); adjust with an integer GB value such as `--size 100G`. With Docker 29+ default containerd image store, images and layers live in `/var/lib/containerd`, so check free space there separately.
+
+```bash
+sudo bash scripts/prepare-xfs.sh
+```
+
+The script stops Docker, moves `/var/lib/docker` to `/var/lib/docker.old`, formats and mounts the XFS image with `loop,prjquota`, copies data via `rsync -aHAX`, backs up `/etc/fstab` to `/etc/fstab.before-prepare-xfs`, appends the entry below, runs `findmnt --verify` and `systemctl daemon-reload`, starts Docker, and verifies the quota probe. If any step fails, it rolls back prior steps in reverse order.
+
+```text
+/var/lib/docker.xfs.img /var/lib/docker xfs loop,prjquota 0 0
+```
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | Prepared, or already ready with no changes |
+| 1 | Preflight rejected (no changes made) |
+| 2 | Invalid arguments |
+| 3 | Step failed and rolled back cleanly (Docker restarted on original data-root) |
+| 4 | Step failed and rollback partially failed (Docker left stopped) |
+
+#### Enable XFS project quota manually [#xfs-project-quota를-직접-켜기]
+
+If you already have a dedicated XFS disk or partition for Docker data-root, enable only the mount option. Because `prjquota` (`pquota`) cannot be turned on with `mount -o remount`, a reboot is required. On a LocalStack trial installation, run `backup --stop` first as in [planned restart](/run-server/self-hosting/try-locally#자주-막히는-곳) and use `reseed` after rebooting.
+
+1. Inspect the mount point, device, and UUID. Stop if the filesystem is not `xfs`.
+
+```bash
+DATA="$(docker info -f '{{.DockerRootDir}}')"
+findmnt -no TARGET,SOURCE,FSTYPE -T "$DATA"
+sudo blkid -s UUID -o value "$(findmnt -no SOURCE -T "$DATA")"
+```
+
+2. If the mount point is root (`/`), add `rootflags=prjquota` to your kernel boot parameters and reboot. For a non-root mount point, back up `/etc/fstab` and add `prjquota` to the existing entry or append the line below.
+
+```bash
+sudo cp -n -p /etc/fstab /etc/fstab.before-prjquota
+```
+
+```text
+UUID=<filesystem-uuid> /var/lib/docker xfs defaults,prjquota 0 0
+```
+
+3. Reboot only when `findmnt --verify` reports no errors.
+
+```bash
+sudo findmnt --verify && sudo reboot
+```
+
+#### How Werft detects quotas [#werft가-quota를-검사하는-방식]
+
+When `EXECUTION_WORKSPACE_QUOTA=on`, the scheduler creates a probe volume (`ap-quota-probe-` prefix) with the `local` driver `size` option and runs a helper container (`SYS_ADMIN`, `MKNOD`) to verify XFS mount, `xfs_io` project, and `xfs_quota` inode enforcement. On failure, it refuses to launch workers and never silently falls back to polling.
+
+Only when an operator explicitly sets `EXECUTION_WORKSPACE_QUOTA=off` on a test installation does the worker measure workspace size at most once per minute. After preparing XFS, change the setting to `on`, apply it with `scripts/test-ops.sh start` (or `reseed` after a LocalStack reboot), and migrate workspaces created under `off` using [Docker host maintenance](/run-server/self-hosting/docker-host-maintenance).
+
+### 2. Prepare a checkpoint bucket [#2-checkpoint-bucket-준비]
+
+Every object store must satisfy this common contract:
+
+- Enable versioning, Object Lock, and default SSE-S3 (`AES256`).
+- Block all public access.
+- Do not configure default retention or lifecycle rules that expire object versions (exclude this bucket from org-wide policies).
+- Do not grant bucket creation permissions to runtime credentials.
+
+1. Create an AWS S3 bucket with a globally unique `BUCKET` name and configure encryption and public-access blocking. Enabling Object Lock also turns on versioning.
+
+```bash
+BUCKET=<unique-bucket>
+AWS_REGION=ap-northeast-1
+aws s3api create-bucket --bucket "$BUCKET" --region "$AWS_REGION" \
+  --create-bucket-configuration "LocationConstraint=$AWS_REGION" \
+  --object-lock-enabled-for-bucket
+aws s3api put-bucket-encryption --bucket "$BUCKET" --server-side-encryption-configuration \
+  '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"}}]}'
+aws s3api put-public-access-block --bucket "$BUCKET" --public-access-block-configuration \
+  BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+```
+
+2. Grant the IAM user (or EKS IRSA role) used by the API and maintenance containers only the actions below, scoped to this bucket and drill buckets (`<bucket>-drill-*`). Omit `s3:DeleteObject` and bucket creation permissions.
+
+| Scope | Allowed actions |
+| --- | --- |
+| Bucket | `s3:ListBucket`, `s3:ListBucketVersions`, `s3:GetBucketVersioning`, `s3:GetBucketObjectLockConfiguration`, `s3:GetEncryptionConfiguration` |
+| Object | `s3:PutObject`, `s3:GetObject`, `s3:GetObjectVersion`, `s3:GetObjectLegalHold`, `s3:PutObjectLegalHold`, `s3:DeleteObjectVersion` |
+
+3. Never pass AWS keys to workers. Worker requests are signed per session by the API and routed through the egress proxy; because `EGRESS_CREDENTIAL_ALLOWLIST` replaces the default list as a whole, include model providers, package registries, Git hosts, and the bucket endpoint (path-style if the bucket name contains dots).
+
+#### Protection modes and startup checks [#보호-모드와-기동-검사]
+
+The API refuses to start without `S3_BUCKET` and `AWS_REGION` (optional `AWS_ENDPOINT_URL`).
+
+- **Credentials**: Provide both `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` or omit both. Omitting both uses the AWS SDK default credential chain (such as EKS IRSA with chart `secrets.objectStoreKeys: false`).
+- **Protection mode (`CHECKPOINT_OBJECT_PROTECTION`)**: Defaults to `locked`. Unversioned buckets require setting `unversioned`, which disables legal holds, GC, and session event archiving and detects tampering only via digest mismatch on restore. Switching from `unversioned` to `locked` re-hashes and applies holds to prior checkpoints on first restore.
+- **Disabled object store**: Setting `CHECKPOINT_OBJECT_STORE=disabled` rejects all checkpoints and returns `409 CHECKPOINT_UNAVAILABLE` to workers.
+- **Encryption check**: On boot, the API rejects any default encryption other than `AES256` (including `aws:kms`). SSE-KMS is unsupported; set `CHECKPOINT_OBJECT_ENCRYPTION_CHECK=warn` to log a warning instead.
+
+#### An emptied bucket [#비워진-bucket]
+
+If uncollected checkpoint rows exist in the DB while the bucket contains no object versions (including delete markers only), the API refuses to start. Never swap buckets while uncollected checkpoints remain.
+
+The only exception is a test installation with `INSTALLATION_PROFILE=test` (chart `config.installation.profile: test`) whose `AWS_ENDPOINT_URL` host starts with `localstack` and `CHECKPOINT_OBJECTS_LOST=forget` (chart `config.checkpoints.objectsLost: forget`). There, the API drops lost checkpoints on boot, moves affected open sessions to `recovery_required`, and reports the count in `/readyz` (`detail.checkpoints_forgotten_on_boot`) and a console banner.
+
+Checkpoint bytes do not count toward workspace execution storage limits. Under `locked`, held versions do not shrink until GC clears their holds and deletes them, so monitor weekly checkpoint GC alongside bucket size.
+
+## Verify [#확인]
+
+### Verify XFS [#켜졌는지-확인하기]
+
+```bash
+DATA="$(docker info -f '{{.DockerRootDir}}')"
+findmnt -no TARGET,FSTYPE,OPTIONS -T "$DATA"
+sudo xfs_quota -x -c 'state -p' "$(findmnt -no TARGET -T "$DATA")"
+P="quota-probe-$(date +%s)-$$"; docker volume create --driver local --opt size=64m "$P" && docker volume rm "$P"
+```
+
+Confirm `findmnt` prints `xfs` and `prjquota`, `xfs_quota` shows `ON` for both Accounting and Enforcement under Project quota, and the probe volume name is printed twice. Check free space with `df -h`, `df -i`, and `xfs_quota -x -c 'report -p'`.
+
+### Verify checkpoint bucket [#체크포인트-버킷-확인]
+
+On a single server, `TEST_OPS_OBJECT_STORE=s3` preflight in [Single-server step 4](/run-server/self-hosting/single-server#4-s3를-명시해-검사설치) must complete the full scratch round trip (put, hold, verify/version read, release hold, delete version). API startup bucket checks alone do not prove write, hold, or delete permissions.
+
+## Troubleshooting [#자주-막히는-곳]
+
+- **`already exists` rejection (`prepare-xfs.sh`)**: Inspect leftover `/var/lib/docker.xfs.img`, `/var/lib/docker.old`, or `/etc/fstab.before-prepare-xfs`. Never delete `/var/lib/docker.old` before restoring it; remove leftover files with `sudo rm -f /var/lib/docker.xfs.img /etc/fstab.before-prepare-xfs` only after `/var/lib/docker` is back on the original directory.
+- **`the trial XFS loop mount` rejection**: The host lacks loop device or XFS `prjquota` support. Use another host or attach a dedicated XFS disk.
+- **Exit code 4 (`prepare-xfs.sh`)**: Docker is left stopped so it does not start on an empty data-root. Follow the rollback steps below before starting Docker.
+- **Default retention, encryption, or allowlist errors**: Default retention blocks scratch deletion and GC; missing `AES256`, versioning, or Object Lock makes the API refuse to boot; a wrong allowlist endpoint blocks worker checkpoint uploads.
+
+## Roll back [#되돌리기]
+
+- **XFS**: Containers and volumes created on the new XFS are not in `/var/lib/docker.old`, so back them up first if needed. Stop Docker and its socket, unmount the XFS image, restore `/etc/fstab` from `/etc/fstab.before-prepare-xfs`, and run `sudo systemctl daemon-reload`. On a host that had an original data directory, remove the empty mount point with `sudo rmdir /var/lib/docker`, move it back with `sudo mv /var/lib/docker.old /var/lib/docker`, and start Docker.
+- **Checkpoint bucket**: Never delete an existing production bucket or bulk-clear legal holds. Remove only a newly created empty test bucket after verifying no object versions or delete markers remain. If data exists, run [Backup and restore](/run-server/self-hosting/backup-and-restore) first.
+
+## Next steps [#다음에-읽을-곳]
+
+[Single-server installation](/run-server/self-hosting/single-server), [Kubernetes installation](/run-server/self-hosting/kubernetes), [Storage and limits](/run-server/self-hosting/reference/storage).

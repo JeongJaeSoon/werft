@@ -809,7 +809,7 @@ describe("scripts/test-ops.sh", () => {
           "the workspace quota probe failed (above): Docker's data-root must be on XFS mounted with prjquota",
         );
         expect(result.stderr).toContain(
-          "https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/prepare-xfs/",
+          "https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/prepare-storage/",
         );
         // The render comes first: it says whether the quota is on at all.
         expect(await dockerCalls()).toContain("config --format json");

@@ -10,7 +10,7 @@ outcome: "backend ごとの信頼境界と失敗時の動作を理解します"
 <a id="개요" />
 ## 概要
 
-このページでは、セキュリティ運用者が Docker backend と Kubernetes backend で worker がどのように隔離され、資格情報とネットワーク境界がどう強制され、障害や設定変更時に実行がどう回収されるかを理解できるように説明します。運用設定は[設定契約](/run-server/self-hosting/reference/configuration)、停止したセッションの復旧手順は[停止したセッションの復旧](/run-server/self-hosting/recover-sessions)に従います。
+このページでは、セキュリティ運用者が Docker backend と Kubernetes backend で worker がどのように隔離され、資格情報とネットワーク境界がどう強制され、障害や設定変更時に実行がどう回収されるかを理解できるように説明します。運用設定は[設定契約](/run-server/self-hosting/reference/configuration)、停止したセッションの復旧手順は[停止したセッションの復旧](/run-server/self-hosting/recover#1-멈춘-세션-복구)に従います。
 
 <a id="제어-역할과-실행" />
 ## 制御ロールと実行
@@ -192,7 +192,7 @@ proxy は lockfile を検査しないため、セッションでは frozen イ�
 
 `AWS_ENDPOINT_URL` と object store 資格情報はフィンガープリントに含まれないため、変更後は API 再起動だけで次の要求から反映されます。CPU・メモリ・pids 上限は予約時に `worker_launches.resources` と `werft.launch-spec` へ固定されるため、上限を引き下げても稼働中 worker を一斉交代せず次の launch から適用します。
 
-scheduler は `werft.isolation` が現在値と異なるコンテナを `stale` として交代し、`ISOLATION_CONTRACT` バージョンがより高いコンテナはロールバック状況とみなして `IsolationContractError` で拒否します（運用者がロールフォワードまたは手動削除）。交代前チェック（`assertReplaceable`: イメージ・workspace・proxy・新ネットワーク）の失敗やホストアドレスを持つネットワーク（`gives the host an address on it`）検出時は旧コンテナを残して次回 pass で再試行します。未 claim の stale コンテナは即座に交代し、claim 済み worker は下の turn 境界 drain 規則に従います。適用手順は[隔離契約変更の適用](/run-server/self-hosting/recover-sessions#격리-계약-변경을-적용할-때)に従います。
+scheduler は `werft.isolation` が現在値と異なるコンテナを `stale` として交代し、`ISOLATION_CONTRACT` バージョンがより高いコンテナはロールバック状況とみなして `IsolationContractError` で拒否します（運用者がロールフォワードまたは手動削除）。交代前チェック（`assertReplaceable`: イメージ・workspace・proxy・新ネットワーク）の失敗やホストアドレスを持つネットワーク（`gives the host an address on it`）検出時は旧コンテナを残して次回 pass で再試行します。未 claim の stale コンテナは即座に交代し、claim 済み worker は下の turn 境界 drain 規則に従います。適用手順は[隔離契約変更の適用](/run-server/self-hosting/recover#1-멈춘-세션-복구)に従います。
 
 <a id="계약이-오를-때-claim된-worker의-drain" />
 ### 契約変更時の claim 済み worker の drain
@@ -225,7 +225,7 @@ turn 時間とモデル要求再試行は Web コンソールの**設定 > ワ�
 - **未 claim の launch**: 古い固定値で再起動しないよう返還して新 launch を予約します（交代記録後に閉じ、新 launch の `replacement_count` は `0` から開始。`launchesLimitsChanged`、`launch_limits_changed_count`、警告 `Launch was reserved with other worker limits; torn down unbuilt so its session launches with the current ones`）。
 - **固定値のない launch**: コンテナ・Pod env（`WORKER_MAX_TURN_SEC`・`WORKER_PROVIDER_MAX_RETRIES`）と比較し、claim 済みは drain、未 claim は再作成します（env 取得不可時は維持）。
 
-DB 障害などでコンソール値を読めない間は新規予約をスキップし（`Launches skipped: the worker limits cannot be read`）、固定値のない launch も再作成せず保持します（`Launch held: the worker limits it would start with cannot be read`）。固定済み launch はそのまま継続します。rollout・緊急 terminate・rollback 判断は[隔離契約変更の適用](/run-server/self-hosting/recover-sessions#격리-계약-변경을-적용할-때)に従います。
+DB 障害などでコンソール値を読めない間は新規予約をスキップし（`Launches skipped: the worker limits cannot be read`）、固定値のない launch も再作成せず保持します（`Launch held: the worker limits it would start with cannot be read`）。固定済み launch はそのまま継続します。rollout・緊急 terminate・rollback 判断は[隔離契約変更の適用](/run-server/self-hosting/recover#1-멈춘-세션-복구)に従います。
 
 <a id="kubernetes-격리" />
 ## Kubernetes 隔離
