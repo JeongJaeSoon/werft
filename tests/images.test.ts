@@ -1011,6 +1011,33 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     );
   });
 
+  test("slack exports to the api's collector under the api's tenant rule, and reads none of the api's own trace settings", () => {
+    const { api, slack } = layeredServices<ComposeService>(LOCAL_LAYERS);
+    for (const key of [
+      "OTEL_TRACES_EXPORTER",
+      "OTEL_EXPORTER_OTLP_ENDPOINT",
+      "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+      "OTEL_EXPORTER_OTLP_PROTOCOL",
+      "OTEL_EXPORTER_OTLP_HEADERS",
+      "OTEL_EXPORTER_OTLP_TRACES_HEADERS",
+      "OTEL_TRACES_SAMPLER",
+      "OTEL_TRACES_SAMPLER_ARG",
+      "TRACE_TENANT_HEADER",
+      "TRACE_TENANT_HEADERS_FILE",
+      "TRACE_INSTALL_TENANT",
+    ]) {
+      expect(slack?.environment?.[key]).toBeDefined();
+      expect(slack?.environment?.[key]).toBe(api?.environment?.[key]);
+    }
+    for (const key of [
+      "OTEL_SERVICE_NAME",
+      "TRACE_INGEST_URL",
+      "TRACE_CONTENT_MODE",
+    ]) {
+      expect(slack?.environment).not.toHaveProperty(key);
+    }
+  });
+
   // After a host restart only services with a restart policy come back.
   // postgres, the API and LocalStack had none, so a rebooted single server
   // stayed down until `test-ops.sh start`. The API restarts in every stack,

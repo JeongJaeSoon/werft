@@ -37,6 +37,7 @@ function snapshot(
         running: 0,
       }),
     ),
+    overheardUnlistenedDropped: 0,
     sessionWorkerImages: [],
     inputStorage: { usedBytes: 0, limitBytes: null },
     providerThrottles: [],
@@ -143,6 +144,7 @@ const ALLOWED_LABELS: Record<string, string[]> = {
   conversation_turns_waiting: ["class"],
   conversation_turns_oldest_wait_seconds: ["class"],
   conversation_turns_running: ["class"],
+  conversation_overheard_unlistened_dropped_total: [],
   input_storage_used_bytes: [],
   input_storage_limit_bytes: [],
   input_storage_limit_reached: ["threshold"],
@@ -405,6 +407,28 @@ describe("conversation turns", () => {
         /\b(cap|caps|limit|limits|quota|full|cells?)\b/i,
       );
     }
+  });
+});
+
+describe("overheard posts dropped as listening stopped", () => {
+  test("one counter with no label, zero included", () => {
+    const of = (overheardUnlistenedDropped: number) =>
+      renderMetrics(snapshot({ overheardUnlistenedDropped }))
+        .trimEnd()
+        .split("\n")
+        .filter((line) =>
+          line.includes(
+            "werft_conversation_overheard_unlistened_dropped_total",
+          ),
+        );
+    expect(of(7)).toEqual([
+      "# HELP werft_conversation_overheard_unlistened_dropped_total Overheard channel posts removed from the judgment buffer before any judgment read them, because the agent stopped listening to the channel.",
+      "# TYPE werft_conversation_overheard_unlistened_dropped_total counter",
+      "werft_conversation_overheard_unlistened_dropped_total 7",
+    ]);
+    expect(of(0).at(-1)).toBe(
+      "werft_conversation_overheard_unlistened_dropped_total 0",
+    );
   });
 });
 

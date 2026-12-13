@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  CONVERSATION_TURN_BEAT_LEASE_MS,
   CONVERSATION_TURN_LEASE_MS,
   conversationCallIdSchema,
   conversationCallKeySchema,
@@ -400,6 +401,40 @@ describe("the conversation turn queue in the database (0355)", () => {
   }, 60_000);
 });
 
+const MODEL = "claude-haiku-4-5";
+const LIMITS = { model: MODEL, maxTokens: 256, maxRequestBytes: 4_096 };
+
+// A turn with a permit, of the topic of `beside`, as an operator's is
+// written: not queued here.
+async function permitted(
+  db: Database,
+  beside: QueuedConversationTurn,
+  ttlMs: number,
+) {
+  const turnId = conversationTurnIdSchema.parse(crypto.randomUUID());
+  const plain = `${CONVERSATION_TURN_PERMIT_TOKEN_PREFIX}${crypto.randomUUID()}`;
+  const issued = await createPostgresConversationCalls(
+    db,
+  ).issueTurnPermitAtomic({
+    turnId,
+    tokenHash: hashConversationCallToken(plain),
+    workspaceId: beside.scope.workspace_id,
+    agentId: beside.scope.agent_id,
+    conversationId: beside.scope.conversation_id,
+    topicId: beside.scope.topic_id,
+    requester: { kind: "operator", id: "ops@host" },
+    releaseId: null,
+    root: { kind: "key", keyKind: "operator", createdByUserId: null },
+    connectionId: "conn-messages",
+    path: "/v1/messages",
+    ...LIMITS,
+    callKey: conversationCallKeySchema.parse(`turn-${turnId}:m2`),
+    ttlMs,
+  });
+  if (issued.outcome !== "issued") throw new Error(issued.outcome);
+  return { turn: { ...beside, turn_id: turnId }, plain };
+}
+
 describe("a turn that waits for a place another holds", () => {
   const runtimeId = conversationRuntimeIdSchema.parse(crypto.randomUUID());
   const now = new Date("2026-11-24T00:00:00.000Z");
@@ -421,39 +456,6 @@ describe("a turn that waits for a place another holds", () => {
       now: at(ms),
       leaseMs: CONVERSATION_TURN_LEASE_MS,
     });
-  const MODEL = "claude-haiku-4-5";
-  const LIMITS = { model: MODEL, maxTokens: 256, maxRequestBytes: 4_096 };
-
-  // A turn with a permit, of the topic of `beside`, as an operator's is
-  // written: not queued here.
-  async function permitted(
-    db: Database,
-    beside: QueuedConversationTurn,
-    ttlMs: number,
-  ) {
-    const turnId = conversationTurnIdSchema.parse(crypto.randomUUID());
-    const plain = `${CONVERSATION_TURN_PERMIT_TOKEN_PREFIX}${crypto.randomUUID()}`;
-    const issued = await createPostgresConversationCalls(
-      db,
-    ).issueTurnPermitAtomic({
-      turnId,
-      tokenHash: hashConversationCallToken(plain),
-      workspaceId: beside.scope.workspace_id,
-      agentId: beside.scope.agent_id,
-      conversationId: beside.scope.conversation_id,
-      topicId: beside.scope.topic_id,
-      requester: { kind: "operator", id: "ops@host" },
-      releaseId: null,
-      root: { kind: "key", keyKind: "operator", createdByUserId: null },
-      connectionId: "conn-messages",
-      path: "/v1/messages",
-      ...LIMITS,
-      callKey: conversationCallKeySchema.parse(`turn-${turnId}:m2`),
-      ttlMs,
-    });
-    if (issued.outcome !== "issued") throw new Error(issued.outcome);
-    return { turn: { ...beside, turn_id: turnId }, plain };
-  }
 
   test("a turn whose permit ran out while it waited runs all the same: its lease sets the permit to the lease's end", async () => {
     const { client, db } = await database();
@@ -1876,4 +1878,293 @@ describe("a new runtime's first poll ending the turns another runtime holds", ()
       }),
     ).toBe("recorded");
   }, 60_000);
+});
+
+describe("a lease that ends with its turn's model call in flight", () => {
+  const gone = conversationRuntimeIdSchema.parse(crypto.randomUUID());
+  const asking = conversationRuntimeIdSchema.parse(crypto.randomUUID());
+  const expired = { outcome: "failed", reason: "lease_expired" } as const;
+  const USAGE = {
+    model: MODEL,
+    inputTokens: 900,
+    outputTokens: 40,
+    cacheCreationInputTokens: 0,
+    cacheCreation1hInputTokens: 0,
+    cacheReadInputTokens: 0,
+    speed: "standard",
+    inferenceGeo: "unknown",
+    webSearchRequests: 0,
+    webFetchRequests: 0,
+    codeExecutionRequests: 0,
+    estimated: false,
+  } as const;
+  type Queue = ReturnType<typeof createPostgresConversationTurnQueue>;
+  type Held = NonNullable<Awaited<ReturnType<Queue["lease"]>>>;
+
+  // How the lease ends; each answers when.
+  const ENDS: [string, (q: Queue, held: Held, at: Date) => Promise<Date>][] = [
+    [
+      "its runtime's beats stopped",
+      async (queue, held, leasedAt) => {
+        const beatAt = new Date(leasedAt.getTime() + 1_000);
+        expect(
+          await queue.beat({
+            runtimeId: gone,
+            leases: [{ turnId: held.turn_id, leaseId: held.lease_id }],
+            now: beatAt,
+            beatLeaseMs: CONVERSATION_TURN_BEAT_LEASE_MS,
+          }),
+        ).toEqual({ lost: [], expired: [] });
+        const endedAt = new Date(
+          beatAt.getTime() + CONVERSATION_TURN_BEAT_LEASE_MS,
+        );
+        expect(await queue.outcome(held.turn_id, endedAt)).toEqual(expired);
+        return endedAt;
+      },
+    ],
+    [
+      "a new runtime's first poll ended it",
+      async (queue, held, leasedAt) => {
+        const endedAt = new Date(leasedAt.getTime() + 1_000);
+        expect(
+          await queue.endHeldByOthers({ runtimeId: asking, now: endedAt }),
+        ).toEqual([gone]);
+        expect(await queue.outcome(held.turn_id, endedAt)).toEqual(expired);
+        return endedAt;
+      },
+    ],
+  ];
+
+  describe.each(ENDS)("when %s", (_how, ends) => {
+    // A topic's turn leased to the gone runtime, its first call granted and
+    // unanswered, and the topic's next turn waiting behind it.
+    async function scene() {
+      const { client, db } = await database();
+      const fixture = await conversationTurnQueueFixture(db);
+      const queue = createPostgresConversationTurnQueue(db, key());
+      const calls = createPostgresConversationCalls(db);
+      const base = await fixture.turn();
+      const dying = await permitted(db, base, 180_000);
+      const next = await permitted(db, base, 180_000);
+      // Leased by the wall clock: the database's judges a permit.
+      const leasedAt = new Date();
+      for (const { turn } of [dying, next]) {
+        await queue.enqueue(turn, {
+          inputId: conversationInputIdSchema.parse(crypto.randomUUID()),
+          attempt: 1,
+          priorityClass: "called",
+          requester: { kind: "user", id: "U0LEASEEND" },
+          takeBy: new Date(leasedAt.getTime() + 30_000),
+          now: leasedAt,
+        });
+      }
+      const lease = (runtimeId: typeof gone, now: Date) =>
+        queue.lease({ runtimeId, now, leaseMs: CONVERSATION_TURN_LEASE_MS });
+      const held = await lease(gone, leasedAt);
+      if (held?.turn_id !== dying.turn.turn_id) throw new Error("not taken");
+      const grant = (plain: string, exchangeId: string) => {
+        const callId = conversationCallIdSchema.parse(crypto.randomUUID());
+        return calls
+          .authorizeTurnCallAtomic({
+            tokenHash: hashConversationCallToken(plain),
+            exchangeId,
+            callId,
+            reserveFor: () => ({
+              reserve: conversationCallReserve(LIMITS),
+              unmetered: false,
+              pricedBy: "table",
+            }),
+          })
+          .then(({ outcome }) => ({ outcome, callId }));
+      };
+      const exchangeId = crypto.randomUUID();
+      const call = await grant(dying.plain, exchangeId);
+      expect(call.outcome).toBe("ok");
+      const rowsOf = async (turnId: string) => ({
+        calls: (
+          await client.query<{ state: string; [column: string]: unknown }>(
+            "SELECT id, state, exchange_id, attempt, ended_at IS NOT NULL AS ended, cost_usd::float8 AS cost_usd FROM conversation_calls WHERE conversation_turn_id = $1 ORDER BY id",
+            [turnId],
+          )
+        ).rows,
+        permits: (
+          await client.query(
+            "SELECT calls, expires_at <= now() AS lapsed FROM conversation_turn_permits WHERE turn_id = $1",
+            [turnId],
+          )
+        ).rows,
+        reservations: (
+          await client.query<{ state: string; [column: string]: unknown }>(
+            "SELECT r.call_id, r.state, r.unknown_at IS NOT NULL AS unknown FROM budget_reservations r JOIN conversation_calls c ON c.id::text = r.call_id WHERE c.conversation_turn_id = $1 ORDER BY r.call_id",
+            [turnId],
+          )
+        ).rows,
+      });
+      return {
+        client,
+        queue,
+        dying,
+        next,
+        call: { ...call, exchangeId },
+        grant,
+        lease,
+        rowsOf,
+        end: () => ends(queue, held, leasedAt),
+        report: (callId: typeof call.callId, of = exchangeId) =>
+          calls.settleAtomic({
+            callId,
+            exchangeId: of,
+            usage: USAGE,
+            priceFor: () => ({ costUsd: 0.0021, pricedBy: "table" }),
+          }),
+      };
+    }
+
+    test("the call is timed out in the transaction that ends the lease: none of the turn's is in flight once the lease has ended, its permit grants nothing more, and the topic's next turn goes at once", async () => {
+      const s = await scene();
+      const turnId = s.dying.turn.turn_id;
+
+      const endedAt = await s.end();
+
+      const { calls, permits } = await s.rowsOf(turnId);
+      expect(calls.map((row) => row.state)).toEqual(["timed_out"]);
+      expect(permits).toEqual([{ calls: 1, lapsed: true }]);
+      const together = await s.client.query(
+        "SELECT q.xmin::text = c.xmin::text AS same FROM conversation_turn_queue q, conversation_calls c WHERE q.turn_id = $1 AND c.id = $2",
+        [turnId, s.call.callId],
+      );
+      expect(together.rows).toEqual([{ same: true }]);
+      // Neither the proxy's regrant of the call nor a new call of the turn.
+      for (const exchangeId of [s.call.exchangeId, crypto.randomUUID()]) {
+        expect((await s.grant(s.dying.plain, exchangeId)).outcome).toBe(
+          "invalid_token",
+        );
+      }
+      expect((await s.lease(asking, endedAt))?.turn_id).toBe(
+        s.next.turn.turn_id,
+      );
+    }, 60_000);
+
+    test("nothing of the turn is deleted: its call, permit and held reservation stay, the call's state and end and the permit's end alone changed", async () => {
+      const s = await scene();
+      const turnId = s.dying.turn.turn_id;
+      const before = await s.rowsOf(turnId);
+      expect(before).toEqual({
+        calls: [
+          {
+            id: s.call.callId,
+            state: "in_flight",
+            exchange_id: s.call.exchangeId,
+            attempt: 1,
+            ended: false,
+            cost_usd: null,
+          },
+        ],
+        permits: [{ calls: 1, lapsed: false }],
+        reservations: [
+          { call_id: s.call.callId, state: "reserved", unknown: false },
+        ],
+      });
+
+      await s.end();
+
+      expect(await s.rowsOf(turnId)).toEqual({
+        calls: [{ ...before.calls[0], state: "timed_out", ended: true }],
+        permits: [{ calls: 1, lapsed: true }],
+        // Held as of unknown end, for the report or the reconciler.
+        reservations: [
+          { call_id: s.call.callId, state: "reserved", unknown: true },
+        ],
+      });
+    }, 60_000);
+
+    test("the turn's calls not in flight are left as they were: one still reserved keeps its state and a reservation of no unknown end, and one settled its cost", async () => {
+      const s = await scene();
+      const turnId = s.dying.turn.turn_id;
+      const answered = crypto.randomUUID();
+      const settled = await s.grant(s.dying.plain, answered);
+      expect(settled.outcome).toBe("ok");
+      expect(await s.report(settled.callId, answered)).toMatchObject({
+        outcome: "settled",
+      });
+      // A turn's call is written in flight, so the row is set reserved here,
+      // as its check has one: bound to no exchange and not started.
+      const reserved = await s.grant(s.dying.plain, crypto.randomUUID());
+      expect(reserved.outcome).toBe("ok");
+      await s.client.query(
+        "UPDATE conversation_calls SET state = 'reserved', exchange_id = NULL, started_at = NULL WHERE id = $1",
+        [reserved.callId],
+      );
+      const of = async (callId: string) => {
+        const rows = await s.rowsOf(turnId);
+        return {
+          call: rows.calls.find((row) => row.id === callId),
+          reservation: rows.reservations.find((row) => row.call_id === callId),
+        };
+      };
+      const before = {
+        reserved: await of(reserved.callId),
+        settled: await of(settled.callId),
+      };
+      expect(before).toEqual({
+        reserved: {
+          call: expect.objectContaining({ state: "reserved", ended: false }),
+          reservation: {
+            call_id: reserved.callId,
+            state: "reserved",
+            unknown: false,
+          },
+        },
+        settled: {
+          call: expect.objectContaining({ state: "settled", cost_usd: 0.0021 }),
+          reservation: {
+            call_id: settled.callId,
+            state: "settled",
+            unknown: false,
+          },
+        },
+      });
+
+      await s.end();
+
+      expect(await of(s.call.callId)).toEqual({
+        call: expect.objectContaining({ state: "timed_out", ended: true }),
+        reservation: {
+          call_id: s.call.callId,
+          state: "reserved",
+          unknown: true,
+        },
+      });
+      expect(await of(reserved.callId)).toEqual(before.reserved);
+      expect(await of(settled.callId)).toEqual(before.settled);
+    }, 60_000);
+
+    test("the model's late report is cost alone: the call is settled at what it says, and the ended turn, the next turn's lease, its permit's count and its call in flight stay as they were", async () => {
+      const s = await scene();
+      const endedAt = await s.end();
+      const taken = await s.lease(asking, endedAt);
+      if (taken?.turn_id !== s.next.turn.turn_id) throw new Error("not taken");
+      const nextCall = await s.grant(s.next.plain, crypto.randomUUID());
+      expect(nextCall.outcome).toBe("ok");
+      const after = await s.rowsOf(s.next.turn.turn_id);
+      expect(after.calls.map((row) => row.state)).toEqual(["in_flight"]);
+      expect(after.permits).toEqual([{ calls: 1, lapsed: false }]);
+
+      expect(await s.report(s.call.callId)).toMatchObject({
+        outcome: "settled",
+        costUsd: 0.0021,
+      });
+
+      const { calls, reservations } = await s.rowsOf(s.dying.turn.turn_id);
+      expect(calls).toMatchObject([{ state: "settled", cost_usd: 0.0021 }]);
+      expect(reservations.map((row) => row.state)).toEqual(["settled"]);
+      const later = new Date(endedAt.getTime() + 1_000);
+      expect(await s.queue.outcome(s.dying.turn.turn_id, later)).toEqual(
+        expired,
+      );
+      expect(await s.queue.outcome(taken.turn_id, later)).toBe("pending");
+      expect(await s.rowsOf(s.next.turn.turn_id)).toEqual(after);
+      expect(await s.lease(asking, later)).toBeNull();
+    }, 60_000);
+  });
 });
