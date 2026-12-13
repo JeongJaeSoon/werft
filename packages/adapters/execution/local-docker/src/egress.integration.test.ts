@@ -223,7 +223,7 @@ integration("worker egress is confined to the proxy allowlist", () => {
     const name = `ap-it-object-probe-${crypto.randomUUID().slice(0, 8)}`;
     const script = join(probeDir, `${name}.ts`);
     await writeFile(script, source);
-    await raw("POST", `/containers/create?name=${name}`, {
+    await createContainer(name, {
       Cmd: ["bun", "run", "/probe/probe.ts"],
       Env: environment,
       HostConfig: {
@@ -491,7 +491,7 @@ integration("worker egress is confined to the proxy allowlist", () => {
     output: string;
   }> {
     const name = `ap-it-curl-probe-${crypto.randomUUID().slice(0, 8)}`;
-    await raw("POST", `/containers/create?name=${name}`, {
+    await createContainer(name, {
       Cmd: [
         "curl",
         "-sS",
@@ -540,7 +540,7 @@ integration("worker egress is confined to the proxy allowlist", () => {
 console.log("TLS " + response.status + " " + (await response.text()));
 `,
     );
-    await raw("POST", `/containers/create?name=${name}`, {
+    await createContainer(name, {
       Cmd: ["bun", "run", "/probe/probe.ts"],
       HostConfig: {
         Binds: [`${script}:/probe/probe.ts:ro`],
@@ -627,7 +627,7 @@ console.log("TLS " + response.status + " " + (await response.text()));
     environment: string[] = [],
   ): Promise<{ exitCode: number; output: string }> {
     const name = `ap-it-probe-${crypto.randomUUID().slice(0, 8)}`;
-    await raw("POST", `/containers/create?name=${name}`, {
+    await createContainer(name, {
       Cmd: ["sh", "-c", command],
       Env: environment,
       HostConfig: { NetworkMode: workerNetwork },
@@ -643,6 +643,23 @@ console.log("TLS " + response.status + " " + (await response.text()));
     } finally {
       await client.stopAndRemoveContainer(name, 1).catch(() => undefined);
     }
+  }
+
+  /**
+   * A create the daemon refused fails here, in the daemon's words, rather
+   * than at the start as a container it cannot find.
+   */
+  async function createContainer(name: string, config: unknown): Promise<void> {
+    const response = await raw(
+      "POST",
+      `/containers/create?name=${name}`,
+      config,
+    );
+    if (response.status === 201) return;
+    const said = (await response.text()).split("\n")[0]?.slice(0, 300);
+    throw new Error(
+      `creating ${name} was answered ${response.status}: ${said}`,
+    );
   }
 
   async function raw(
@@ -1192,7 +1209,7 @@ console.log("TLS " + response.status + " " + (await response.text()));
       // The positive control for every refusal below: the address is right
       // and the server answers it.
       const name = `ap-it-sibling-${suffix}`;
-      await raw("POST", `/containers/create?name=${name}`, {
+      await createContainer(name, {
         Cmd: ["sh", "-c", `wget -T 5 -q -O - http://${bAddress}:8080/`],
         HostConfig: {
           NetworkMode: networkNameFor(lateral.b, installationId),
@@ -1350,7 +1367,7 @@ console.log("TLS " + response.status + " " + (await response.text()));
         command: string,
       ): Promise<{ exitCode: number; output: string }> {
         const name = `ap-it-hostns-${crypto.randomUUID().slice(0, 8)}`;
-        await raw("POST", `/containers/create?name=${name}`, {
+        await createContainer(name, {
           Cmd: ["sh", "-c", command],
           HostConfig: { NetworkMode: "host" },
           Image: IMAGE,

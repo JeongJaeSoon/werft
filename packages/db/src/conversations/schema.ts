@@ -365,6 +365,9 @@ export const conversationTurns = pgTable(
     }),
     // When the turn-ending pass queued this unqueued web try again, once.
     requeuedAt: timestamp("requeued_at", { withTimezone: true }),
+    // A mention's turn: the traceparent its Slack event's row carried, handed
+    // on to the session turn its task or route writes. Null for other turns.
+    traceContext: text("trace_context"),
   },
   (table) => [
     foreignKey({
@@ -986,6 +989,10 @@ export const judgmentChannelTallies = pgTable(
       .default(0),
     staleCount: bigint("stale_count", { mode: "number" }).notNull().default(0),
     crowded: bigint("crowded_count", { mode: "number" }).notNull().default(0),
+    /** Removed unread as the agent stopped listening to the channel. */
+    unlistenedCount: bigint("unlistened_count", { mode: "number" })
+      .notNull()
+      .default(0),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
   },
   (table) => [
@@ -1001,6 +1008,10 @@ export const judgmentChannelTallies = pgTable(
     check(
       "judgment_channel_tallies_count_check",
       sql`${table.rateLimitedCount} >= 0 AND ${table.unjudgedCount} >= 0`,
+    ),
+    check(
+      "judgment_channel_tallies_unlistened_check",
+      sql`${table.unlistenedCount} >= 0`,
     ),
     check(
       "judgment_channel_tallies_slack_check",
@@ -1103,6 +1114,12 @@ export const taskProposals = pgTable(
     // Its turn's sources had more than a set lists: the refs below are the
     // first of them.
     sourcesOverflow: boolean("sources_overflow").notNull().default(false),
+    // When a person first wrote in its thread after it opened and before it
+    // expired, read off that post's ts; never who, nor what.
+    firstReplyAt: timestamp("first_reply_at", { withTimezone: true }),
+    // Opened by a release that writes `first_reply_at`; false on a row
+    // opened before, whose replies went unrecorded.
+    repliesRecorded: boolean("replies_recorded").notNull().default(false),
     // A withdrawn one's alone. One withdrawn before the column, or by an
     // older image, has none: it was withdrawn for a deleted source.
     withdrawnReason:

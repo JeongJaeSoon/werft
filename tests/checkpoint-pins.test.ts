@@ -1,15 +1,39 @@
-import { describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
+import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
-import { MAX_RESTORE_CONFIGS, type RuntimeConfig } from "@werft-ai/contracts";
-import { forgetLostCheckpoints } from "@werft-ai/db";
-import { testSpecSource } from "@werft-ai/db/testing/spec-pins";
+import {
+  MAX_RESTORE_CONFIGS,
+  type RuntimeConfig,
+  TASK_CLOSING_DEFAULT,
+} from "@werft-ai/contracts";
+import * as schema from "@werft-ai/db";
+import {
+  createPostgresCheckpointStore,
+  forgetLostCheckpoints,
+  SESSION_DEFER_REASON_SQL,
+} from "@werft-ai/db";
+import {
+  SESSION_PIN_SQL_COLUMNS,
+  sessionPinSqlValues,
+  testSpecSource,
+} from "@werft-ai/db/testing/spec-pins";
+import { createLogger } from "@werft-ai/observability";
 import {
   type CheckpointPointer,
+  createCheckpointCollector,
   createCheckpointService,
   manifestRefFor,
+  SESSION_ARCHIVE_PREFIX,
 } from "@werft-ai/platform";
 import {
   CLAUDE_RUNTIME_FINGERPRINT,
@@ -35,6 +59,7 @@ import {
 } from "@werft-ai/testkit/git-bundle";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { runSessionPurge } from "../apps/control-host/src/cli/session-purge.ts";
 import { testCatalog } from "../apps/control-host/src/testing/catalog.ts";
 import {
   imageClaimFingerprint,
@@ -50,6 +75,7 @@ import {
   candidatesDigest,
   captureArchiveObjects,
   captureCheckpointObjects,
+  carryUnrestorableManifests,
   claimedSessionOf,
   describeMismatches,
   legacyConfigKey,
@@ -67,6 +93,8 @@ import {
   sealedMatchesCandidates,
   sessionClaim,
   sha256Hex,
+  UNRESTORABLE_SESSIONS_SQL,
+  unrestorableRows,
 } from "../scripts/lib/checkpoint-pins.ts";
 
 /**
@@ -89,12 +117,16 @@ async function seed(
   workspaceBundle?: GitBundleFixture,
   profileSha256 = "0".repeat(64),
   outputFiles: readonly { path: string; text: string }[] = [],
+  at: { sessionId: string; revision: number } = {
+    sessionId: randomUUID(),
+    revision: 0,
+  },
 ): Promise<Seeded> {
-  const sessionId = randomUUID();
+  const { sessionId, revision } = at;
   const attemptId = `attempt-${randomUUID().slice(0, 8)}`;
   const engineSession = `sdk-${sessionId.slice(0, 8)}`;
   const mirror = new ClaudeSessionStore({
-    generation: 1,
+    generation: revision + 1,
     objects,
     prefix: `sessions/${sessionId}/mirror`,
   });
@@ -115,7 +147,12 @@ async function seed(
     ...revision,
     parts: await Promise.all(revision.parts.map(withVersion)),
   });
-  const manifestRef = manifestRefFor(sessionId, 0, attemptId, publishId());
+  const manifestRef = manifestRefFor(
+    sessionId,
+    revision,
+    attemptId,
+    publishId(),
+  );
   const prefix = manifestRef.slice(0, manifestRef.lastIndexOf("/") + 1);
   const bundle =
     workspaceBundle ?? (await createGitBundle({ message: sessionId }));
@@ -163,7 +200,7 @@ async function seed(
     cwd: "/workspace",
     engine: "claude",
     resume: engineSession,
-    revision: 0,
+    revision,
     runtime: { ...CLAUDE_RUNTIME_FINGERPRINT, profileSha256 },
     ...(outputs.length === 0 ? {} : { outputs }),
     sessionId,
@@ -202,7 +239,7 @@ async function seed(
       manifestRef,
       manifestSha256: sealed.sha256,
       manifestVersion: put.version,
-      revision: 0,
+      revision,
       sessionId,
     },
   };
@@ -1349,21 +1386,114 @@ describe("plans against a target worker image (verify-restore.sh --image)", () =
   });
 });
 
+type Pg = Awaited<ReturnType<typeof migratedPGlite>>;
+
+/** How far the cleanup has a session: deleted within or past its restore days, or being purged. */
+type Cleanup = "kept" | "due" | "purging";
+
+const CLEANUP_VALUES: Record<Cleanup, string> = {
+  kept: `'deleted', now() - interval '1 day', now() + interval '6 days', NULL`,
+  due: `'deleted', now() - interval '8 days', now() - interval '1 day', NULL`,
+  purging: `'purging', now() - interval '8 days', now() - interval '1 day', now() - interval '1 day'`,
+};
+
+/** A closed session, as the cleanup finds it. */
+async function closedSession(
+  client: Pg,
+  sessionId: string,
+  checkpointRevision: number,
+) {
+  await client.query(
+    `INSERT INTO sessions (id, owner_id, repo_url, branch, status, admission_state, checkpoint_revision)
+     VALUES ($1, 'owner-overlap', 'https://example.invalid/app.git', $2, 'stopped', 'closed', $3)`,
+    [sessionId, `session/${sessionId}`, checkpointRevision],
+  );
+}
+
+async function cleanedUp(client: Pg, sessionId: string, cleanup: Cleanup) {
+  await client.query(
+    `INSERT INTO session_cleanups (session_id, state, deleted_at, purge_after, purge_claimed_at,
+       notice_id, period_days, last_used_at, notified_at, slack_notice)
+     VALUES ($1, ${CLEANUP_VALUES[cleanup]}, gen_random_uuid(), 30,
+       now() - interval '45 days', now() - interval '15 days', 'sent')`,
+    [sessionId],
+  );
+}
+
+async function unrestorableIn(client: Pg): Promise<Set<string>> {
+  const { rows } = await client.query<{ session_id: string }>(
+    UNRESTORABLE_SESSIONS_SQL,
+  );
+  return new Set(rows.map((row) => row.session_id));
+}
+
+/** A variable verify-restore.sh sets, as its double-quoted text. */
+async function verifyRestoreVariable(name: string): Promise<string> {
+  const source = await readFile(
+    join(import.meta.dir, "../scripts/verify-restore.sh"),
+    "utf8",
+  );
+  const value = new RegExp(`\\n${name}="([^"]+)"`).exec(source)?.[1];
+  if (value === undefined) throw new Error(`verify-restore.sh has no ${name}`);
+  return value;
+}
+
+// verify-restore.sh keeps its query in the script; run it as written.
+async function verifyRestoreQuery(): Promise<string> {
+  const unrestorable = (await verifyRestoreVariable("UNRESTORABLE")).replaceAll(
+    "$DEFER_REASON",
+    await verifyRestoreVariable("DEFER_REASON"),
+  );
+  return (await verifyRestoreVariable("QUERY")).replaceAll(
+    "$UNRESTORABLE",
+    unrestorable,
+  );
+}
+
+/** What is left open on a session, as the cleanup reads it at its restore days' end. */
+type LeftOpen = "push request" | "recovery" | "task recovery" | "nothing";
+
+async function leftOpen(client: Pg, sessionId: string, open: LeftOpen) {
+  if (open === "push request") {
+    // A push request's receipts and repository are not the point here.
+    await client.exec("SET session_replication_role = replica");
+    try {
+      await client.query(
+        `INSERT INTO push_requests (id, owner_id, session_id, repository_id,
+           checkpoint_revision, git_commit, target_branch, requested_by,
+           request_receipt_id)
+         VALUES ($1, $2, $3, 'sample-app', 1, $4, $5, '{}'::jsonb, $6)`,
+        [
+          randomUUID(),
+          randomUUID(),
+          sessionId,
+          randomBytes(20).toString("hex"),
+          `agent/${sessionId}`,
+          randomUUID(),
+        ],
+      );
+    } finally {
+      await client.exec("SET session_replication_role = origin");
+    }
+  }
+  if (open === "recovery" || open === "task recovery") {
+    await client.query(
+      `UPDATE sessions SET admission_state = 'recovery_required' WHERE id = $1`,
+      [sessionId],
+    );
+  }
+  if (open === "task recovery") {
+    await client.query(
+      `UPDATE sessions SET task_closing = $2::jsonb WHERE id = $1`,
+      [sessionId, JSON.stringify(TASK_CLOSING_DEFAULT)],
+    );
+  }
+}
+
 describe("the session pointers a restore check reads", () => {
   const GIVEN_UP = "11111111-1111-4111-8111-111111111111";
   const LIVE = "22222222-2222-4222-8222-222222222222";
   const ROWLESS = "33333333-3333-4333-8333-333333333333";
-
-  // verify-restore.sh keeps its query in the script; run it as written.
-  async function verifyRestoreQuery(): Promise<string> {
-    const source = await readFile(
-      join(import.meta.dir, "../scripts/verify-restore.sh"),
-      "utf8",
-    );
-    const query = /\nQUERY="([^"]+)"/.exec(source)?.[1];
-    if (query === undefined) throw new Error("verify-restore.sh has no QUERY");
-    return query;
-  }
 
   test("a pointer whose checkpoint was given up is not read; a live pointer and one with no row still are", async () => {
     const client = await migratedPGlite();
@@ -1416,6 +1546,497 @@ describe("the session pointers a restore check reads", () => {
       await client.close();
     }
   });
+
+  test("a session being purged or deleted past its restore days is not read; one deleted within them still is", async () => {
+    const client = await migratedPGlite();
+    try {
+      const ids = {
+        live: randomUUID(),
+        kept: randomUUID(),
+        due: randomUUID(),
+        purging: randomUUID(),
+      };
+      for (const [name, id] of Object.entries(ids)) {
+        // The pointer at revision 1, and revision 0 kept behind it.
+        await closedSession(client, id, 1);
+        for (const revision of [0, 1]) {
+          await client.query(
+            `INSERT INTO checkpoints (session_id, revision, manifest_ref, manifest_sha256)
+             VALUES ($1, $2, $3, $4)`,
+            [
+              id,
+              revision,
+              `${id}/${revision}/manifest.json`,
+              `sha-${revision}`,
+            ],
+          );
+        }
+        if (name !== "live") await cleanedUp(client, id, name as Cleanup);
+      }
+      const read = [ids.live, ids.kept].sort();
+
+      expect([...(await unrestorableIn(client))]).toEqual(
+        [ids.due, ids.purging].sort(),
+      );
+      const checked = await client.query<[string, number]>(
+        await verifyRestoreQuery(),
+        [],
+        { rowMode: "array" },
+      );
+      expect(checked.rows.map(([id, revision]) => [id, revision])).toEqual(
+        read.flatMap((id) => [
+          [id, 0],
+          [id, 1],
+        ]),
+      );
+      const pointers = await client.query<{ id: string }>(SESSION_POINTERS_SQL);
+      expect(pointers.rows.map((row) => row.id)).toEqual(read);
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("verify-restore.sh reads a decision still open as the cleanup does, binding nothing", async () => {
+    expect(await verifyRestoreVariable("DEFER_REASON")).toBe(
+      SESSION_DEFER_REASON_SQL,
+    );
+    expect(SESSION_DEFER_REASON_SQL).not.toContain("$");
+  });
+
+  test("a session deleted past its restore days with a decision still open is read, as the cleanup puts it back; a task's recovery or nothing open is not", async () => {
+    const client = await migratedPGlite();
+    try {
+      const opens: Record<LeftOpen, string> = {
+        "push request": randomUUID(),
+        recovery: randomUUID(),
+        "task recovery": randomUUID(),
+        nothing: randomUUID(),
+      };
+      for (const [open, id] of Object.entries(opens)) {
+        await closedSession(client, id, 0);
+        await client.query(
+          `INSERT INTO checkpoints (session_id, revision, manifest_ref, manifest_sha256)
+           VALUES ($1, 0, $2, 'sha-0')`,
+          [id, `${id}/0/manifest.json`],
+        );
+        await cleanedUp(client, id, "due");
+        await leftOpen(client, id, open as LeftOpen);
+      }
+      const read = [opens["push request"], opens.recovery].sort();
+
+      expect([...(await unrestorableIn(client))].sort()).toEqual(
+        [opens["task recovery"], opens.nothing].sort(),
+      );
+      const checked = await client.query<[string]>(
+        await verifyRestoreQuery(),
+        [],
+        { rowMode: "array" },
+      );
+      expect(checked.rows.map(([id]) => id)).toEqual(read);
+      const pointers = await client.query<{ id: string }>(SESSION_POINTERS_SQL);
+      expect(pointers.rows.map((row) => row.id)).toEqual(read);
+    } finally {
+      await client.close();
+    }
+  });
+});
+
+async function archiveOf(
+  objects: MemoryCheckpointObjectStore,
+  sessionId: string,
+): Promise<ArchiveRow> {
+  const bytes = new TextEncoder().encode('{"id":1}\n');
+  const objectKey = `${SESSION_ARCHIVE_PREFIX}${sessionId}/events-1-2-${publishId().slice(0, 16)}.jsonl.gz`;
+  const put = await objects.putImmutable(objectKey, bytes);
+  if (put.version === undefined) throw new Error("no version");
+  await objects.hold?.(objectKey, put.version);
+  return {
+    bytes: bytes.byteLength,
+    fromId: 1,
+    objectKey,
+    sessionId,
+    sha256: sha256Hex(bytes),
+    versionId: put.version,
+  };
+}
+
+/** The object step of the purge job, on the source bucket. */
+function purgeObjectsOf(
+  objects: MemoryCheckpointObjectStore,
+  sessionId: string,
+) {
+  return createCheckpointCollector({
+    codecs,
+    collector: objects,
+    objectProtection: "locked",
+    objects,
+    store: {
+      listCheckpoints: async () => [{ revision: 0 }],
+      markCollected: async () => {},
+      markPurged: async () => {},
+    } as never,
+  }).purgeSession(sessionId);
+}
+
+describe("a backup that overlaps the session purge, restored", () => {
+  type World = {
+    source: MemoryCheckpointObjectStore;
+    live: Seeded;
+    kept: Seeded; // deleted, still within its restore days
+    due: Seeded; // deleted past them: the purge job takes it
+    keptArchive: ArchiveRow;
+    dueArchive: ArchiveRow;
+  };
+
+  async function world(): Promise<World> {
+    const source = createMemoryCheckpointObjectStore({ versioned: true });
+    const live = await seed(source, [{ path: "a.txt", text: "a" }]);
+    const kept = await seed(source, [{ path: "b.txt", text: "b" }]);
+    const due = await seed(source, [{ path: "c.txt", text: "c" }]);
+    return {
+      source,
+      live,
+      kept,
+      due,
+      keptArchive: await archiveOf(source, kept.row.sessionId),
+      dueArchive: await archiveOf(source, due.row.sessionId),
+    };
+  }
+
+  const sessionsOf = (w: World) =>
+    [w.live, w.kept, w.due].map((s) => s.row.sessionId);
+  const dumpRowsOf = (w: World) => [w.live.row, w.kept.row, w.due.row];
+  const dumpArchivesOf = (w: World) => [w.keptArchive, w.dueArchive];
+
+  /** The database as pg_dump took it, with `due` where the cleanup had it then. */
+  async function dumped(w: World, due: Cleanup | null): Promise<Pg> {
+    const client = await migratedPGlite();
+    for (const [seeded, cleanup] of [
+      [w.live, null],
+      [w.kept, "kept"],
+      [w.due, due],
+    ] as const) {
+      const { row } = seeded;
+      await closedSession(client, row.sessionId, row.revision);
+      await client.query(
+        `INSERT INTO checkpoints (session_id, revision, manifest_ref, manifest_sha256, manifest_version)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [
+          row.sessionId,
+          row.revision,
+          row.manifestRef,
+          row.manifestSha256,
+          row.manifestVersion,
+        ],
+      );
+      if (cleanup !== null) await cleanedUp(client, row.sessionId, cleanup);
+    }
+    for (const archive of dumpArchivesOf(w)) {
+      await client.query(
+        `INSERT INTO session_event_archives (session_id, from_id, through_id, object_key,
+           version_id, sha256, event_count, bytes, last_created_at, last_occurred_at)
+         VALUES ($1, $2, 2, $3, $4, $5, 1, $6, now(), now())`,
+        [
+          archive.sessionId,
+          archive.fromId,
+          archive.objectKey,
+          archive.versionId,
+          archive.sha256,
+          archive.bytes,
+        ],
+      );
+    }
+    return client;
+  }
+
+  /**
+   * backup.sh after pg_dump: the object copy, then the capture of the rows
+   * the live database still has (a purged session's are gone).
+   */
+  async function backUp(w: World, dir: string, purged: boolean) {
+    await syncDown(w.source, dir);
+    const rows = purged ? [w.live.row, w.kept.row] : dumpRowsOf(w);
+    const archives = purged ? [w.keptArchive] : dumpArchivesOf(w);
+    await captureCheckpointObjects({
+      codecs,
+      objects: w.source,
+      objectsDir: dir,
+      rows,
+    });
+    await captureArchiveObjects({
+      objects: w.source,
+      objectsDir: dir,
+      rows: archives,
+    });
+  }
+
+  /**
+   * restore.sh's object half as checkpoint-pins-cli.ts repin runs it: the
+   * upload without the manifests, the re-pin, then its object count.
+   */
+  async function restoreFrom(w: World, dir: string, client: Pg) {
+    const unrestorable = await unrestorableIn(client);
+    const rows = dumpRowsOf(w);
+    const archiveRows = dumpArchivesOf(w);
+    const restored = await restoredBucket();
+    await syncUp(dir, restored, new Set(rows.map((row) => row.manifestRef)));
+    const planned = await planRepin({
+      codecs,
+      objects: restored,
+      objectsDir: dir,
+      rows,
+      unrestorable,
+    });
+    const archives = await planArchiveRepin({
+      objects: restored,
+      rows: archiveRows,
+      unrestorable,
+    });
+    const repinned = await applyRepin({ objects: restored, planned });
+    await applyArchiveRepin({ objects: restored, planned: archives });
+    await carryUnrestorableManifests({
+      objects: restored,
+      objectsDir: dir,
+      rows,
+      unrestorable,
+    });
+    const restoredCount = restored
+      .keys()
+      .filter((key) => !key.startsWith("filler/")).length;
+    return {
+      restored,
+      repinned,
+      result: {
+        checkpoints: planned.map((p) => p.row.sessionId).sort(),
+        archives: archives.map((a) => a.row.sessionId).sort(),
+        skipped: unrestorableRows(unrestorable, rows, archiveRows),
+        objectCountMatches: restoredCount === (await filesUnder(dir)).length,
+      },
+    };
+  }
+
+  test("S0 with no session being purged or past its restore days, every row is re-pinned", async () => {
+    await withDir(async (dir) => {
+      const w = await world();
+      const client = await dumped(w, null);
+      try {
+        await backUp(w, dir, false);
+        const { result } = await restoreFrom(w, dir, client);
+        expect(result).toEqual({
+          checkpoints: sessionsOf(w).sort(),
+          archives: [w.kept.row.sessionId, w.due.row.sessionId].sort(),
+          skipped: { sessions: 0, checkpoints: 0, archives: 0 },
+          objectCountMatches: true,
+        });
+      } finally {
+        await client.close();
+      }
+    });
+  });
+
+  test.each([
+    ["deleted past its restore days", "due"],
+    ["being purged", "purging"],
+  ] as const)(
+    "S1 a session %s, purged between pg_dump and the object copy, is skipped; every other row is re-pinned",
+    async (_, due) => {
+      await withDir(async (dir) => {
+        const w = await world();
+        const client = await dumped(w, due);
+        try {
+          await purgeObjectsOf(w.source, w.due.row.sessionId);
+          await backUp(w, dir, true);
+          const { restored, repinned, result } = await restoreFrom(
+            w,
+            dir,
+            client,
+          );
+          expect(result).toEqual({
+            checkpoints: [w.live.row.sessionId, w.kept.row.sessionId].sort(),
+            archives: [w.kept.row.sessionId],
+            skipped: { sessions: 1, checkpoints: 1, archives: 1 },
+            objectCountMatches: true,
+          });
+          for (const seeded of [w.live, w.kept]) {
+            const row = repinned.find(
+              (r) => r.sessionId === seeded.row.sessionId,
+            );
+            if (row === undefined) throw new Error("not re-pinned");
+            const plan = await restorePlan(
+              restored,
+              pointerOf({ ...seeded.row, ...row }),
+              seeded,
+            );
+            expect(plan.status).toBe("ready");
+          }
+        } finally {
+          await client.close();
+        }
+      });
+    },
+  );
+
+  test("S1 a session deleted within its restore days whose objects are gone still refuses the whole re-pin", async () => {
+    await withDir(async (dir) => {
+      const w = await world();
+      const client = await dumped(w, null);
+      try {
+        await cleanedUp(client, w.due.row.sessionId, "kept");
+        await purgeObjectsOf(w.source, w.due.row.sessionId);
+        await backUp(w, dir, true);
+        const refused = await restoreFrom(w, dir, client).catch((e) => e);
+        expect(refused).toBeInstanceOf(CheckpointPinError);
+        expect(String(refused.message)).toContain(w.due.row.sessionId);
+      } finally {
+        await client.close();
+      }
+    });
+  });
+
+  test.each([
+    ["a push request undecided", "push request"],
+    ["a recovery decision, not a task", "recovery"],
+  ] as const)(
+    "S3 a session deleted past its restore days with %s, which the cleanup puts back, is re-pinned and checked like any other",
+    async (_, open) => {
+      await withDir(async (dir) => {
+        const w = await world();
+        const client = await dumped(w, "due");
+        try {
+          await leftOpen(client, w.due.row.sessionId, open);
+          await backUp(w, dir, false);
+          const { restored, repinned, result } = await restoreFrom(
+            w,
+            dir,
+            client,
+          );
+          expect(result).toEqual({
+            checkpoints: sessionsOf(w).sort(),
+            archives: [w.kept.row.sessionId, w.due.row.sessionId].sort(),
+            skipped: { sessions: 0, checkpoints: 0, archives: 0 },
+            objectCountMatches: true,
+          });
+          const row = repinned.find((r) => r.sessionId === w.due.row.sessionId);
+          if (row === undefined) throw new Error("not re-pinned");
+          const plan = await restorePlan(
+            restored,
+            pointerOf({ ...w.due.row, ...row }),
+            w.due,
+          );
+          expect(plan.status).toBe("ready");
+          const checked = await client.query<[string]>(
+            await verifyRestoreQuery(),
+            [],
+            { rowMode: "array" },
+          );
+          expect(checked.rows.map(([id]) => id)).toContain(w.due.row.sessionId);
+        } finally {
+          await client.close();
+        }
+      });
+    },
+  );
+
+  test("S2 objects gone, rows still there when backup.sh captures: the backup refuses", async () => {
+    await withDir(async (dir) => {
+      const w = await world();
+      await purgeObjectsOf(w.source, w.due.row.sessionId);
+      await syncDown(w.source, dir);
+      const refused = await captureCheckpointObjects({
+        codecs,
+        objects: w.source,
+        objectsDir: dir,
+        rows: [w.live.row, w.kept.row],
+      })
+        .then(() =>
+          captureArchiveObjects({
+            objects: w.source,
+            objectsDir: dir,
+            rows: dumpArchivesOf(w),
+          }),
+        )
+        .catch((e) => e);
+      expect(refused).toBeInstanceOf(CheckpointPinError);
+    });
+  });
+
+  test.each([
+    ["deleted past its restore days, with its objects gone", "due", true],
+    ["being purged, with its objects gone", "purging", true],
+    ["deleted past its restore days, with its objects carried", "due", false],
+  ] as const)(
+    "the next purge run finishes a skipped session %s",
+    async (_, due, purged) => {
+      await withDir(async (dir) => {
+        const w = await world();
+        const client = await dumped(w, due);
+        try {
+          if (purged) await purgeObjectsOf(w.source, w.due.row.sessionId);
+          await backUp(w, dir, purged);
+          const { restored, result } = await restoreFrom(w, dir, client);
+          expect(result.objectCountMatches).toBe(true);
+
+          const db = drizzle(client, { schema });
+          const exit = await runSessionPurge({
+            environment: {
+              AWS_REGION: "ap-northeast-1",
+              CHECKPOINT_OBJECT_PROTECTION: "locked",
+              DATABASE_URL: "postgres://unused",
+              S3_BUCKET: "claude-sessions",
+            },
+            logger: createLogger({ sinks: [{ write() {} }] }),
+            connect: async () => ({
+              db,
+              objects: createCheckpointCollector({
+                codecs,
+                collector: restored,
+                objectProtection: "locked",
+                objects: restored,
+                store: createPostgresCheckpointStore(db),
+              }),
+              close: async () => {},
+            }),
+          });
+          expect(exit).toBe(0);
+
+          const count = async (query: string) =>
+            Number(
+              (await client.query<{ n: number }>(query, [w.due.row.sessionId]))
+                .rows[0]?.n,
+            );
+          expect(
+            (
+              await client.query<{ state: string }>(
+                "SELECT state FROM session_cleanups WHERE session_id = $1",
+                [w.due.row.sessionId],
+              )
+            ).rows[0]?.state,
+          ).toBe("purged");
+          expect(
+            await count(
+              "SELECT count(*)::int AS n FROM checkpoints WHERE session_id = $1",
+            ),
+          ).toBe(0);
+          expect(
+            await count(
+              "SELECT count(*)::int AS n FROM session_event_archives WHERE session_id = $1",
+            ),
+          ).toBe(0);
+          expect(
+            restored.keys().filter((key) => key.includes(w.due.row.sessionId)),
+          ).toEqual([]);
+          // The session within its restore days is not the purge's.
+          expect(
+            await count(
+              "SELECT count(*)::int AS n FROM checkpoints WHERE session_id <> $1",
+            ),
+          ).toBe(2);
+        } finally {
+          await client.close();
+        }
+      });
+    },
+  );
 });
 
 describe("the manifest a restore check is recorded against", () => {
@@ -1430,5 +2051,517 @@ describe("the manifest a restore check is recorded against", () => {
     expect(manifestBindingProblem(other, sha256Hex(bytes))).toBe(
       `manifest bytes hash to ${sha256Hex(other)}, the row records ${sha256Hex(bytes)}`,
     );
+  });
+});
+
+describe("scripts/lib/checkpoint-pins-cli.ts, run as restore.sh and verify-restore.sh run it", () => {
+  const CLI = join(import.meta.dir, "../scripts/lib/checkpoint-pins-cli.ts");
+  const CATALOG_CONFIG = join(
+    import.meta.dir,
+    "../apps/control-host/src/api/catalog-config.ts",
+  );
+  const BUCKET = "claude-sessions";
+  const IMAGE = "werft-worker:restore-test";
+
+  /** What the script reaches outside itself for: the database and the bucket. */
+  type Wiring = { pg: Pg; objects: MemoryCheckpointObjectStore };
+  let wiring: Wiring | undefined;
+  const wired = (): Wiring => {
+    if (wiring === undefined) throw new Error("no CLI run is under way");
+    return wiring;
+  };
+
+  // The script is not a function: it reads its arguments, environment,
+  // database and bucket at the top level and ends in process.exit. Its
+  // connections are swapped for the scenario's PGlite database and memory
+  // bucket, and each run imports it afresh under its own query string.
+  const swapped = [
+    "@werft-ai/db/pool",
+    "drizzle-orm/node-postgres",
+    "@werft-ai/storage",
+    CATALOG_CONFIG,
+  ];
+  const originals = new Map<string, Record<string, unknown>>();
+
+  /** The three bucket reads a restore makes before it writes anything. */
+  const bucketClient = {
+    destroy() {},
+    send: async (command: object) => {
+      const name = command.constructor.name;
+      if (name === "GetBucketVersioningCommand") return { Status: "Enabled" };
+      if (name === "GetObjectLockConfigurationCommand") {
+        return { ObjectLockConfiguration: { ObjectLockEnabled: "Enabled" } };
+      }
+      if (name === "GetBucketEncryptionCommand") {
+        return {
+          ServerSideEncryptionConfiguration: {
+            Rules: [
+              {
+                ApplyServerSideEncryptionByDefault: { SSEAlgorithm: "AES256" },
+              },
+            ],
+          },
+        };
+      }
+      throw new Error(`the bucket was asked for ${name}`);
+    },
+  };
+
+  /** pg's Pool, as far as the script uses it, over the scenario's PGlite. */
+  function poolOver(pg: Pg) {
+    const query = async (sql: string, params?: unknown[]) => {
+      const result = await pg.query(sql, params);
+      return {
+        rows: result.rows,
+        rowCount: result.affectedRows ?? result.rows.length,
+      };
+    };
+    return {
+      query,
+      connect: async () => ({ query, release() {} }),
+      end: async () => {},
+    };
+  }
+
+  beforeAll(async () => {
+    for (const specifier of swapped) {
+      originals.set(specifier, { ...(await import(specifier)) });
+    }
+    const original = (specifier: string) => originals.get(specifier);
+    mock.module("@werft-ai/db/pool", () => ({
+      ...original("@werft-ai/db/pool"),
+      createEnforcedPool: () => poolOver(wired().pg),
+    }));
+    mock.module("drizzle-orm/node-postgres", () => ({
+      ...original("drizzle-orm/node-postgres"),
+      drizzle: () => drizzle(wired().pg, { schema }),
+    }));
+    mock.module("@werft-ai/storage", () => ({
+      ...original("@werft-ai/storage"),
+      createStorageS3Client: () => bucketClient,
+      createCheckpointObjectStore: () => wired().objects,
+    }));
+    // The catalog is the installation's settings; what the scenario's
+    // sessions are pinned to is not under test.
+    mock.module(CATALOG_CONFIG, () => ({
+      ...original(CATALOG_CONFIG),
+      databaseCatalog: async () => testCatalog({ repositories: {} }),
+    }));
+  });
+
+  afterAll(() => {
+    for (const [specifier, original] of originals) {
+      mock.module(specifier, () => original);
+    }
+  });
+
+  class Exit extends Error {
+    constructor(readonly code: number) {
+      super(`exit ${code}`);
+    }
+  }
+
+  /** The image runtime the script asks docker for, from the real image-runtime code. */
+  function fakeDocker(imageId: string, realSpawn: typeof Bun.spawn) {
+    return (...args: unknown[]) => {
+      const [command, options = {}] = args as [string[], { stdin?: Blob }];
+      // The plan check runs git too, through the same spawn.
+      if (!Array.isArray(command) || command[0] !== "docker") {
+        return (realSpawn as (...all: unknown[]) => unknown)(...args);
+      }
+      const answer = async (): Promise<string> => {
+        if (command[1] === "image") return `${imageId}\n`;
+        if (command[1] === "run" && options.stdin !== undefined) {
+          return JSON.stringify(
+            imageRuntimeOf(JSON.parse(await options.stdin.text())),
+          );
+        }
+        throw new Error(`docker ${command.slice(1).join(" ")}`);
+      };
+      const text = answer();
+      const stream = (value: Promise<string>) =>
+        new ReadableStream({
+          async start(controller) {
+            controller.enqueue(new TextEncoder().encode(await value));
+            controller.close();
+          },
+        });
+      return {
+        stdout: stream(text),
+        stderr: stream(Promise.resolve("")),
+        exited: text.then(() => 0),
+      };
+    };
+  }
+
+  let runs = 0;
+
+  /** One run of the script: what it printed and the code it ended with. */
+  async function runCli(
+    args: string[],
+    scenario: Wiring,
+    { docker = false }: { docker?: boolean } = {},
+  ) {
+    wiring = scenario;
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    const environment = {
+      AWS_ACCESS_KEY_ID: "unused",
+      AWS_REGION: "ap-northeast-1",
+      AWS_SECRET_ACCESS_KEY: "unused",
+      DATABASE_URL: "postgres://unused",
+      S3_BUCKET: BUCKET,
+    };
+    const before = Object.fromEntries(
+      Object.keys(environment).map((name) => [name, process.env[name]]),
+    );
+    const saved = {
+      argv: process.argv,
+      exit: process.exit,
+      log: console.log,
+      error: console.error,
+    };
+    const realSpawn = Bun.spawn;
+    const spawn = docker
+      ? spyOn(Bun, "spawn").mockImplementation(
+          fakeDocker(
+            `sha256:${randomBytes(32).toString("hex")}`,
+            realSpawn,
+          ) as never,
+        )
+      : undefined;
+    Object.assign(process.env, environment);
+    process.argv = ["bun", CLI, ...args];
+    process.exit = ((code?: number) => {
+      throw new Exit(code ?? 0);
+    }) as never;
+    console.log = (...line: unknown[]) => {
+      stdout.push(line.join(" "));
+    };
+    console.error = (...line: unknown[]) => {
+      stderr.push(line.join(" "));
+    };
+    let exitCode: number | undefined;
+    try {
+      runs += 1;
+      await import(`${CLI}?run=${runs}`);
+    } catch (error) {
+      if (!(error instanceof Exit)) throw error;
+      exitCode = error.code;
+    } finally {
+      process.argv = saved.argv;
+      process.exit = saved.exit;
+      console.log = saved.log;
+      console.error = saved.error;
+      spawn?.mockRestore();
+      for (const [name, value] of Object.entries(before)) {
+        if (value === undefined) Reflect.deleteProperty(process.env, name);
+        else process.env[name] = value;
+      }
+    }
+    if (exitCode === undefined) throw new Error("the script did not exit");
+    return { exitCode, stdout, stderr };
+  }
+
+  const spec = testSpecSource();
+  const catalog = testCatalog({ repositories: {} });
+  const pinnedRow = (id: string) => ({
+    id,
+    owner_id: "owner-cli",
+    model: spec.model,
+    spec_source: spec,
+    legacy_runtime_configs: null,
+    release_github: false,
+    repo_url: null,
+    repository_id: null,
+    repository_mode: "none" as const,
+    branch: null,
+    platform_prompt: null,
+  });
+
+  /**
+   * A backup of three sessions, restored into a fresh bucket: `live`, `kept`
+   * (deleted, within its restore days) and `due`, which `cleanup` puts past
+   * them or into the purge. pg_dump saw every row; the purge then took `due`'s
+   * objects before the object copy, so the backup holds none of them.
+   * With `withFallback`, `live` also keeps an earlier checkpoint (revision 0)
+   * under its pointer (revision 1): the row a restore may fall back to.
+   */
+  async function scenario(
+    dir: string,
+    cleanup: Cleanup | null,
+    withFallback = false,
+  ) {
+    const purged = cleanup !== null;
+    const source = createMemoryCheckpointObjectStore({ versioned: true });
+    const profile = imageClaimFingerprint(
+      sessionClaim(claimedSessionOf(pinnedRow(randomUUID())), catalog),
+    ).profileSha256;
+    const liveSession = randomUUID();
+    const earlier = withFallback
+      ? await seed(
+          source,
+          [{ path: "e.txt", text: "e" }],
+          undefined,
+          profile,
+          [],
+          {
+            sessionId: liveSession,
+            revision: 0,
+          },
+        )
+      : undefined;
+    const live = await seed(
+      source,
+      [{ path: "a.txt", text: "a" }],
+      undefined,
+      profile,
+      [],
+      { sessionId: liveSession, revision: withFallback ? 1 : 0 },
+    );
+    const kept = await seed(
+      source,
+      [{ path: "b.txt", text: "b" }],
+      undefined,
+      profile,
+    );
+    const due = await seed(
+      source,
+      [{ path: "c.txt", text: "c" }],
+      undefined,
+      profile,
+    );
+    const keptArchive = await archiveOf(source, kept.row.sessionId);
+    const dueArchive = await archiveOf(source, due.row.sessionId);
+
+    const pg = await migratedPGlite();
+    for (const [seeded, cleanedAs] of [
+      [live, null],
+      [kept, "kept"],
+      [due, cleanup],
+    ] as const) {
+      const { row } = seeded;
+      await pg.query(
+        `INSERT INTO sessions (id, owner_id, status, admission_state, checkpoint_revision, repository_mode, ${SESSION_PIN_SQL_COLUMNS})
+         VALUES ($1, 'owner-cli', 'stopped', 'closed', $2, 'none', ${sessionPinSqlValues()})`,
+        [row.sessionId, row.revision],
+      );
+      await pg.query(
+        `INSERT INTO checkpoints (session_id, revision, manifest_ref, manifest_sha256, manifest_version)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [
+          row.sessionId,
+          row.revision,
+          row.manifestRef,
+          row.manifestSha256,
+          row.manifestVersion,
+        ],
+      );
+      if (cleanedAs !== null) await cleanedUp(pg, row.sessionId, cleanedAs);
+    }
+    if (earlier !== undefined) {
+      await pg.query(
+        `INSERT INTO checkpoints (session_id, revision, manifest_ref, manifest_sha256, manifest_version)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [
+          earlier.row.sessionId,
+          earlier.row.revision,
+          earlier.row.manifestRef,
+          earlier.row.manifestSha256,
+          earlier.row.manifestVersion,
+        ],
+      );
+    }
+    for (const archive of [keptArchive, dueArchive]) {
+      await pg.query(
+        `INSERT INTO session_event_archives (session_id, from_id, through_id, object_key,
+           version_id, sha256, event_count, bytes, last_created_at, last_occurred_at)
+         VALUES ($1, $2, 2, $3, $4, $5, 1, $6, now(), now())`,
+        [
+          archive.sessionId,
+          archive.fromId,
+          archive.objectKey,
+          archive.versionId,
+          archive.sha256,
+          archive.bytes,
+        ],
+      );
+    }
+
+    if (purged) await purgeObjectsOf(source, due.row.sessionId);
+    await syncDown(source, dir);
+    await captureCheckpointObjects({
+      codecs,
+      objects: source,
+      objectsDir: dir,
+      rows: [
+        ...(earlier === undefined ? [] : [earlier.row]),
+        ...(purged ? [live.row, kept.row] : [live.row, kept.row, due.row]),
+      ],
+    });
+    await captureArchiveObjects({
+      objects: source,
+      objectsDir: dir,
+      rows: purged ? [keptArchive] : [keptArchive, dueArchive],
+    });
+    const objects = await restoredBucket();
+    await syncUp(
+      dir,
+      objects,
+      new Set(
+        [...(earlier === undefined ? [] : [earlier]), live, kept, due].map(
+          (seeded) => seeded.row.manifestRef,
+        ),
+      ),
+    );
+    return {
+      pg,
+      objects,
+      live: live.row.sessionId,
+      kept: kept.row.sessionId,
+      due: due.row.sessionId,
+      dueSha256: due.row.manifestSha256,
+    };
+  }
+
+  const SKIPPED_LINE =
+    "repin: skipped 1 session(s) no restore brings back (being purged, or deleted past their restore days): 1 checkpoint row(s) and 1 archive row(s) stay unpinned for the next purge run to finish";
+
+  test.each([
+    ["deleted past its restore days", "due"],
+    ["being purged", "purging"],
+  ] as const)(
+    "repin says on one stderr line how many sessions, checkpoint rows and archive rows a session %s left unpinned",
+    async (_, cleanup) => {
+      await withDir(async (dir) => {
+        const w = await scenario(dir, cleanup);
+        try {
+          const run = await runCli(["repin", dir], w);
+          expect(run.stderr).toEqual([SKIPPED_LINE]);
+          expect(run.exitCode).toBe(0);
+          expect(run.stdout.map((line) => JSON.parse(line))).toEqual([
+            {
+              checkpoints: 2,
+              archives: 1,
+              skipped: { sessions: 1, checkpoints: 1, archives: 1 },
+            },
+          ]);
+          // The skipped session's row stays as the dump had it.
+          const rows = await w.pg.query<{ manifest_sha256: string }>(
+            "SELECT manifest_sha256 FROM checkpoints WHERE session_id = $1",
+            [w.due],
+          );
+          expect(rows.rows.map((row) => row.manifest_sha256)).toEqual([
+            w.dueSha256,
+          ]);
+        } finally {
+          await w.pg.close();
+        }
+      });
+    },
+  );
+
+  test("repin with no session left out prints no stderr line", async () => {
+    await withDir(async (dir) => {
+      const w = await scenario(dir, null);
+      try {
+        const run = await runCli(["repin", dir], w);
+        expect(run.stderr).toEqual([]);
+        expect(run.exitCode).toBe(0);
+        expect(run.stdout.map((line) => JSON.parse(line))).toEqual([
+          {
+            checkpoints: 3,
+            archives: 2,
+            skipped: { sessions: 0, checkpoints: 0, archives: 0 },
+          },
+        ]);
+      } finally {
+        await w.pg.close();
+      }
+    });
+  });
+
+  /** repin, then verify-restore.sh --image's plans with --record, on the same restored bucket. */
+  async function restoredAndChecked(cleanup: Cleanup, withFallback = false) {
+    let checked:
+      | {
+          run: Awaited<ReturnType<typeof runCli>>;
+          w: Awaited<ReturnType<typeof scenario>>;
+          recorded: string[];
+          checks: string[];
+        }
+      | undefined;
+    await withDir(async (dir) => {
+      const w = await scenario(dir, cleanup, withFallback);
+      try {
+        const repinned = await runCli(["repin", dir], w);
+        expect(repinned.exitCode).toBe(0);
+        const run = await runCli(["plans", "--image", IMAGE, "--record"], w, {
+          docker: true,
+        });
+        const recorded = await w.pg.query<{ session_id: string }>(
+          "SELECT DISTINCT session_id FROM checkpoint_restore_check ORDER BY 1",
+        );
+        const checks = await w.pg.query<{
+          session_id: string;
+          revision: number;
+        }>(
+          "SELECT session_id, revision FROM checkpoint_restore_check ORDER BY 1, 2",
+        );
+        checked = {
+          run,
+          w,
+          recorded: recorded.rows.map((r) => r.session_id),
+          checks: checks.rows.map((r) => `${r.session_id}@${r.revision}`),
+        };
+      } finally {
+        await w.pg.close();
+      }
+    });
+    if (checked === undefined) throw new Error("the restore was not checked");
+    return checked;
+  }
+
+  test.each([
+    ["deleted past its restore days", "due"],
+    ["being purged", "purging"],
+  ] as const)(
+    "plans neither reads nor records the checkpoint or archive rows of a session %s",
+    async (_, cleanup) => {
+      const { run, w, recorded } = await restoredAndChecked(cleanup);
+      expect(run.stdout.filter((line) => line.includes(w.due))).toEqual([]);
+      expect(run.stdout.filter((line) => line.startsWith("FAIL"))).toEqual([]);
+      expect(run.stderr).toEqual([]);
+      expect(run.exitCode).toBe(0);
+      expect(recorded).not.toContain(w.due);
+    },
+  );
+
+  test("plans still reads the pointer and the archive of a session deleted within its restore days, and records it", async () => {
+    const { run, w, recorded } = await restoredAndChecked("due");
+    expect(
+      run.stdout.filter((line) => line.startsWith(`PASS ${w.kept}@0 plan`)),
+    ).toHaveLength(1);
+    expect(run.stdout).toContain(
+      `PASS archive ${w.kept}@1: read back and held`,
+    );
+    expect(recorded).toEqual([w.live, w.kept].sort());
+    expect(run.exitCode).toBe(0);
+  });
+
+  test("plans reads and records the fallback checkpoint a session no restore skips keeps under its pointer", async () => {
+    const { run, w, recorded, checks } = await restoredAndChecked("due", true);
+    expect(run.stdout).toContain(
+      `PASS ${w.live}@0 fallback: sealed under a digest the image offers`,
+    );
+    expect(
+      run.stdout.filter((line) => line.startsWith(`PASS ${w.live}@1 plan`)),
+    ).toHaveLength(1);
+    expect(run.stdout.filter((line) => line.startsWith("FAIL"))).toEqual([]);
+    expect(run.stdout.filter((line) => line.includes(w.due))).toEqual([]);
+    expect(checks).toContain(`${w.live}@0`);
+    expect(checks).toContain(`${w.live}@1`);
+    expect(recorded).not.toContain(w.due);
+    expect(run.exitCode).toBe(0);
   });
 });

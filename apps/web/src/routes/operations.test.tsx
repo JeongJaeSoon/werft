@@ -24,7 +24,6 @@ const LIMITS = {
   refreshed_at: "2026-10-24T12:40:00.000Z",
   limits: {
     execution_slot_limit: 10,
-    queued_input_limit_per_session: 20,
     storage_limit_bytes: 10737418240,
     max_turn_seconds: 3600,
     session_cost_limit_usd: "25.00",
@@ -178,8 +177,29 @@ function toolCalls(name: string) {
   };
 }
 
-// The fake API answers by path, and nothing for /v1/usage/summary; the call
-// log says which period was asked.
+// The fake API answers by path; the call log says which period was asked.
+// The usage tab reads /v1/usage/summary for `admin_zeroed` alone, which this
+// one leaves out as an older API does.
+const SUMMARY = {
+  scope: "installation",
+  period: {
+    since: "2026-09-25T00:00:00.000Z",
+    until: "2026-10-25T00:00:00.000Z",
+  },
+  refreshed_at: "2026-10-25T00:00:00.000Z",
+  session_count: 435,
+  cost_usd: "1045.500000",
+  cost_complete: true,
+  token_count: 38_160_000,
+  unknown_price: { call_count: 0, token_count: 0 },
+  run_seconds: 231_300,
+  basis: {
+    sessions: "created_in_period",
+    cost: "provider_usage_estimate",
+    run_time: "turn_wall_clock",
+  },
+};
+
 const PEOPLE = {
   period: {
     since: "2026-09-25T00:00:00.000Z",
@@ -220,6 +240,7 @@ const OUTCOMES = {
 };
 
 const usageRoutes = {
+  "GET /v1/usage/summary": () => json(200, SUMMARY),
   "GET /v1/usage/people": () => json(200, PEOPLE),
   "GET /v1/usage/outcomes": () => json(200, OUTCOMES),
   "GET /v1/sessions/counts": () => json(200, COUNTS),
@@ -1126,7 +1147,13 @@ describe("사용량·한도", () => {
       "/v1/usage/outcomes",
       "/v1/usage/people",
       "/v1/usage/series",
+      "/v1/usage/summary",
     ]);
+    expect(
+      usage.find((call) => call.path === "/v1/usage/summary")?.search,
+    ).toBe(
+      "?scope=installation&since=2026-09-25T00%3A00%3A00.000Z&until=2026-10-25T00%3A00%3A00.000Z",
+    );
     expect(
       usage.find((call) => call.path === "/v1/usage/outcomes")?.search,
     ).toBe(
@@ -1431,6 +1458,8 @@ describe("사용량·한도", () => {
         api.calls.filter(
           (call) =>
             call.path !== "/v1/usage/people" &&
+            // Its own section, not in the set.
+            call.path !== "/v1/usage/summary" &&
             call.path.startsWith("/v1/usage/") &&
             call.search.includes("2026-10-18"),
         ),
@@ -1915,7 +1944,6 @@ describe("사용량·한도", () => {
     scope: "me",
     refreshed_at: "2026-10-24T12:40:00.000Z",
     limits: {
-      queued_input_limit_per_session: 20,
       max_turn_seconds: 3600,
       session_cost_limit_usd: "25.00",
       session_token_limit: null,
@@ -1972,5 +2000,163 @@ describe("사용량·한도", () => {
     const table = await screen.findByRole("table", { name: "한도" });
     expect(await within(table).findByText("$25.00")).toBeTruthy();
     expect(calls).toBe(2);
+  });
+});
+
+describe("사용량 탭: 관리자가 0원으로 바꾼 모델", () => {
+  afterEach(() => {
+    setSystemTime();
+  });
+
+  const talk = {
+    call_count: 2,
+    cost_usd: "0",
+    cost_complete: true,
+    by_class: {
+      judgment_usd: "0",
+      turn_usd: "0",
+      summary_usd: "0",
+      other_usd: "0",
+    },
+    by_requester: { person_usd: "0", agent_usd: "0" },
+  };
+  // The period also had conversation calls; the section's total is the
+  // API's, which counts session calls alone.
+  const withZeroed = {
+    ...usageRoutes,
+    "GET /v1/usage/summary": () =>
+      json(200, {
+        ...SUMMARY,
+        admin_zeroed: {
+          call_count: 3,
+          token_count: 3_300_000,
+          models: [
+            { model: "claude-sonnet-5", call_count: 2, token_count: 2_200_000 },
+            { model: "claude-opus-5", call_count: 1, token_count: 1_100_000 },
+          ],
+        },
+      }),
+    "GET /v1/usage/breakdown": (request: Request) => {
+      const by = new URL(request.url).searchParams.get("by");
+      return by === "agent"
+        ? json(200, {
+            rows: [
+              {
+                key: "a1",
+                label: "slack-helper",
+                ...figures(1, "0"),
+                conversation: talk,
+              },
+            ],
+            totals: { ...figures(1, "0"), conversation: talk },
+          })
+        : json(200, { rows: BREAKDOWN.model, totals: figures(85, "1045.50") });
+    },
+  };
+
+  const cells = (table: HTMLElement) =>
+    within(table)
+      .getAllByRole("row")
+      .map((row) =>
+        [...row.querySelectorAll("th, td")].map((cell) => cell.textContent),
+      );
+  /** The section under its heading, once its figures are in. */
+  const zeroedTable = async () => {
+    const heading = await screen.findByRole("heading", {
+      name: "관리자가 0원으로 바꾼 모델",
+    });
+    const section = heading.closest("section");
+    if (section === null) throw new Error("no section");
+    return within(section).findByRole("table");
+  };
+
+  test("요청 모델별 줄과 합계를 API 값 그대로 보이고, 대화 호출은 합계에 넣지 않는다", async () => {
+    setSystemTime(NOW);
+    renderAt("/operations/usage", {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/limits": () => json(200, LIMITS),
+      ...withZeroed,
+    });
+    const table = await zeroedTable();
+    expect(cells(table)).toEqual([
+      ["요청 모델", "호출", "토큰"],
+      ["claude-sonnet-5", "2", "220만"],
+      ["claude-opus-5", "1", "110만"],
+      ["합계", "3", "330만"],
+    ]);
+    const section = screen
+      .getByRole("heading", { name: "관리자가 0원으로 바꾼 모델" })
+      .closest("section");
+    expect(section?.textContent).toContain(
+      "Slack 멘션·DM 같은 대화 호출은 이 합계에 들어가지 않습니다.",
+    );
+    // The conversation calls are on the agents' table, not in the total.
+    const agents = screen.getByRole("table", { name: "에이전트별" });
+    expect(await within(agents).findByText("slack-helper")).toBeTruthy();
+  });
+
+  test("관리자가 0원으로 바꾼 호출이 0건이면 구역을 그리지 않는다", async () => {
+    setSystemTime(NOW);
+    let read = false;
+    renderAt("/operations/usage", {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/limits": () => json(200, LIMITS),
+      ...withZeroed,
+      "GET /v1/usage/summary": () => {
+        read = true;
+        return json(200, {
+          ...SUMMARY,
+          admin_zeroed: { call_count: 0, token_count: 0, models: [] },
+        });
+      },
+    });
+    const agents = await screen.findByRole("table", { name: "에이전트별" });
+    expect(await within(agents).findByText("slack-helper")).toBeTruthy();
+    await waitFor(() => expect(read).toBe(true));
+    // Let the answer settle into the page before looking for the section.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(
+      screen.queryByRole("heading", { name: "관리자가 0원으로 바꾼 모델" }),
+    ).toBeNull();
+  });
+
+  test("member는 자기 범위(scope=me)의 합계를 읽는다", async () => {
+    setSystemTime(NOW);
+    const { api } = renderAt("/operations/usage", {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      ...withZeroed,
+    });
+    await zeroedTable();
+    expect(
+      new URLSearchParams(
+        api.calls.find((call) => call.path === "/v1/usage/summary")?.search,
+      ).get("scope"),
+    ).toBe("me");
+  });
+
+  test("합계를 읽지 못하면 그 자리에서 다시 시도할 수 있다", async () => {
+    setSystemTime(NOW);
+    let reads = 0;
+    renderAt("/operations/usage", {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/limits": () => json(200, LIMITS),
+      ...withZeroed,
+      "GET /v1/usage/summary": () => {
+        reads += 1;
+        return reads === 1
+          ? apiError(503, "UNAVAILABLE", "down", true)
+          : withZeroed["GET /v1/usage/summary"]();
+      },
+    });
+    const section = (
+      await screen.findByRole("heading", { name: "관리자가 0원으로 바꾼 모델" })
+    ).closest("section");
+    if (section === null) throw new Error("no section");
+    const user = await setupUser();
+    await user.click(
+      await within(section).findByRole("button", { name: /다시 시도/ }),
+    );
+    expect(await zeroedTable()).toBeTruthy();
+    expect(reads).toBe(2);
   });
 });

@@ -1,4 +1,5 @@
 import {
+  agentIdParamsSchema,
   createEgressDestinationRequestSchema,
   deleteEgressDestinationResponseSchema,
   egressDestinationListSchema,
@@ -20,6 +21,14 @@ export function registerEgressDestinationRoutes(
 ) {
   apiRoute(router, "listEgressDestinations", async (context) => {
     const listed = await service.list(context.get("caller"));
+    return jsonWithSchema(context, egressDestinationListSchema, listed);
+  });
+
+  apiRoute(router, "listAgentEgressDestinations", async (context) => {
+    const params = requireParams(context, agentIdParamsSchema);
+    const listed = await mapped(() =>
+      service.listOfAgent(context.get("caller"), params.id),
+    );
     return jsonWithSchema(context, egressDestinationListSchema, listed);
   });
 

@@ -132,7 +132,6 @@ function appWith(enabled: boolean) {
     ? createSlackConfigTokens({ store: tokenStore.store, api: slack.api })
     : null;
   const app = createApiApp({
-    authMode: "api-key",
     identity,
     keyStore,
     logger: new StructuredLogger({ sinks: [logs], level: "debug" }),

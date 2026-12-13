@@ -39,6 +39,12 @@ spec:
           env:
             {{- include "ap.secretEnv" (dict "root" . "key" "DATABASE_URL") | nindent 12 }}
             {{- include "ap.carriedSettingsEnv" . | nindent 12 }}
+            # Carried once into every workspace's allowed addresses; the
+            # proxy still reads it in this release.
+            - name: EGRESS_ALLOWLIST
+              value: {{ .Values.config.egress.allowlist | quote }}
+            {{- /* The trace collector's address, as the api reads it: its host is no allowed address, so the carry leaves it out. */}}
+            {{- include "ap.extraEnv" (pick (.Values.api.extraEnv | default dict) "OTEL_TRACES_EXPORTER" "OTEL_EXPORTER_OTLP_ENDPOINT" "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT") | nindent 12 }}
           resources:
             {{- toYaml .Values.migrate.resources | nindent 12 }}
           securityContext:

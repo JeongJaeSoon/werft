@@ -137,7 +137,7 @@ checkout 前の固定コストは bundle 上限の 2 倍、つまり 512 MiB に
 
 M に上限はありません。reuse の成功には M 分の quota 余裕が必要で、不足すると fetch が ENOSPC で失敗します。最初の clone（`clone`・`recreate`）は mirror なしで root に直接取得するため、W + T だけを使います。worker が途中で終了して残した scratch（fetch・capture・publish の `.git/werft-<purpose>-XXXXXX`）は、次の reuse が fetch 前に削除します。`werft-checkpoint` は残します。checkout が別の場所の object を借りる場合（`objects/info/alternates`、`commondir`、リンクの `objects`）、その参照先の可能性があるため削除しません。
 
-復元後の `.git/werft-checkpoint/checkpoint.git` には、instructions commit から到達できる object（I）だけが残ります。エンジンがその commit を prune しても、次の capture が bundle を作れるようにするためのリポジトリです。それ以降の commit、未 commit 変更の snapshot、鎖の以前の snapshot は残しません。ただし instructions commit が HEAD と同じ場合、I は commit 済み履歴全体です。エンジンが commit していないセッションが該当し、その場合に減るのは snapshot 分だけです。
+復元後の `.git/werft-checkpoint/checkpoint.git` には、instructions commit から到達できる object（I）だけが残ります。復元はこのリポジトリに session branch を取得し、復元時の session branch の先端を instructions commit にします（取得できなければ checkpoint のものを使います）。エンジンがその commit を prune しても、次の capture が bundle を作れるようにするためのリポジトリです。それ以降の commit、未 commit 変更の snapshot、鎖の以前の snapshot は残しません。ただし instructions commit が HEAD と同じ場合、I は commit 済み履歴全体です。エンジンが commit していないセッションが該当し、その場合に減るのは snapshot 分だけです。
 
 この縮小には代償があります。次の incremental capture は、鎖の tip のうち現存するものだけを除外対象にします。以前の base bundle にしかない snapshot commit は残っていません。最後の bundle の snapshot も、workspace の `.git` に参照なしで入っているだけです。通常の `git gc` はこれを 2 週間削除しませんが、エンジンが `git gc --prune=now` を実行すると消えます。その場合、残った tip（履歴に残る HEAD commit、instructions commit）を基準に bundle を作ります。結果として bundle が大きくなったり、full bundle に戻ったりする場合がありますが、正しさは維持されます。full bundle が上限を超えるリポジトリは、いずれにせよ鎖が 32 個または上限に達して再開するときにも拒否されます。
 
@@ -173,7 +173,7 @@ volume の quota label が現在の設定と異なる場合（quota なし、ま
 
 ④ 段階の GC は fail-safe に動作します。**先に volume を列挙し、その後 DB に問い合わせます。** 逆にすると二つの呼び出しの間に作成されたセッションの volume を削除してしまいます。保持条件は、session row があり admission state が `closed` でない、生きている execution row がある、または `workspace_retained_until` がまだ来ていないことです。`stopped` は例外で、下記の期限規則に従います。session id label がない、session id の形式でない、まだコンテナが参照している（409）、別の設置環境の volume は、すべて**残してログだけを記録します。** `EXECUTION_WORKSPACE_GC_MIN_AGE_SEC`（既定 3600）より新しい volume は候補にしません。volume はコンテナより先に作られるため、その間に回収すると進行中の launch を壊します。**判断して残した場合と、失敗して残った場合は exit code が異なります。** mount 中（409）や別環境のため残した volume は正常状態なので exit code を変えません（`workspacesUnresolved`）。一覧を読めない、DB が応答しない（`workspaceScanFailed`）、削除呼び出しが throw する（`workspacesFailed`）場合は、誰にも確認されずディスクが増える状態なので pass は non-zero で終了します。
 
-**`stopped` セッションの workspace は期限切れになります。** stop 後、admin が Web コンソールの **設定 > ワークスペース > 実行の上限**「停止したセッションの作業領域」で決めた時間（既定 86400 秒、一日。0–315360000 秒）を過ぎると回収候補になります。scheduler は回収のたびにこの値を DB から読みます。以前の版の `EXECUTION_WORKSPACE_STOPPED_TTL_SEC` は migrate が一度だけ移し、scheduler は読みません。基準時刻は `sessions.updated_at` です。stop 遷移が記録し、回収 claim と完了記録は変更しません。既に `stopped` のセッションに新しい terminate が受理されると更新され、その時点から TTL を数え直します。ただし terminate は workspace を保持する手段ではありません。既に回収 claim を取得していれば、回収はそのまま進みます。workspace が必要なら resume します。claim と直列化するのは resume だけです。slot を保持する launch が残っていれば候補ではありません。停止した workspace は設定 TTL まで保持し、期限後は回収候補と判定します。`0` は次の pass ですぐ回収する意味です。
+**`stopped` セッションの workspace は期限切れになります。** stop 後、admin が Web コンソールの **設定 > ワークスペース > 実行の設定**「停止したセッションの作業領域」で決めた時間（既定 86400 秒、一日。0–315360000 秒）を過ぎると回収候補になります。scheduler は回収のたびにこの値を DB から読みます。以前の版の `EXECUTION_WORKSPACE_STOPPED_TTL_SEC` は migrate が一度だけ移し、scheduler は読みません。基準時刻は `sessions.updated_at` です。stop 遷移が記録し、回収 claim と完了記録は変更しません。既に `stopped` のセッションに新しい terminate が受理されると更新され、その時点から TTL を数え直します。ただし terminate は workspace を保持する手段ではありません。既に回収 claim を取得していれば、回収はそのまま進みます。workspace が必要なら resume します。claim と直列化するのは resume だけです。slot を保持する launch が残っていれば候補ではありません。停止した workspace は設定 TTL まで保持し、期限後は回収候補と判定します。`0` は次の pass ですぐ回収する意味です。
 
 resume は commit 済み checkpoint がある場合だけ受理し、worker は claim に restore pointer があれば checkpoint から workspace を復元します（root を空にしてから埋め直します）。そのため TTL を過ぎた stopped セッションの volume は cache にすぎません。逆に**checkpoint がない stopped セッションは resume できず、その volume だけに残る作業は TTL 後に消えます。** 必要な作業は TTL 内に volume から直接取り出してください。
 
@@ -203,12 +203,12 @@ AWS での作成と最小権限は [bucket の準備](/run-server/self-hosting/p
 <a id="데이터별-보존" />
 ## データごとの保持
 
-プラットフォームはセッションを削除しません。セッションを削除する API もなく、閉じてもセッションに属する行は残ります。期間が過ぎると削除されるのは、下の表で期間を書いたものだけです。
+プラットフォームはセッションの行を削除しません。セッションを削除する API もなく、閉じてもセッションに属する行は残ります。[使われていないセッションの整理](#안-쓰는-세션-정리)をオンにした設置だけが、長く使われていないセッションの内容を削除し、セッションの行と turn は内容を空にした骨組みとして残します。それ以外に期間が過ぎると削除されるのは、下の表で期間を書いたものだけです。
 
 | データ | 場所 | 保持 | 削除 | 変更 |
 | --- | --- | --- | --- | --- |
-| セッション、turn と入力原文、receipt、ツール呼び出しの記録、push リクエストと PR の記録、使用量の台帳 | PostgreSQL | 無期限 | なし。close は状態を変えるだけです | なし |
-| セッションイベント | PostgreSQL、長く休止すると bucket の `session-archive/` | 無期限 | [セッションイベントの保管](#세션-이벤트-보관)が bucket に移した後にだけ DB の行を外します | コンソールの実行上限「セッション記録の保管」 |
+| セッション、turn と入力原文、receipt、ツール呼び出しの記録、push リクエストと PR の記録、使用量の台帳 | PostgreSQL | 無期限 | close は状態を変えるだけです。[使われていないセッションの整理](#안-쓰는-세션-정리)が完全に削除したセッションは、セッションの行と turn を内容（入力原文を含む）を空にした骨組みとして残し、push リクエストを削除します。receipt、ツール呼び出しの記録、PR の記録、使用量の台帳は残ります | コンソールの実行の設定「使われていないセッションの整理」 |
+| セッションイベント | PostgreSQL、長く休止すると bucket の `session-archive/` | 無期限 | [セッションイベントの保管](#세션-이벤트-보관)が bucket に移した後にだけ DB の行を外します。[使われていないセッションの整理](#안-쓰는-세션-정리)が完全に削除したセッションのイベントは削除します | コンソールの実行の設定「セッション記録の保管」・「使われていないセッションの整理」 |
 | セッションがコピーした通常変数の値 | PostgreSQL | セッションが閉じるまで。閉じていないセッションはコピーから 30 日 | 閉じるとすぐに、30 日を過ぎると reconciler が削除します。30 日を過ぎたセッションは次の claim が拒否されるため、新しく始めます | なし |
 | 権限判定の記録 | PostgreSQL | 既定 90 日（30〜3650 日） | reconciler が期間を過ぎた行を削除します | admin が `POST /v1/workspaces/{id}/audit-retention` |
 | ログインセッション | PostgreSQL | 14 日、利用者ごとに最新 10 個 | 再ログイン時、または期限切れの 30 日後に reconciler が削除します | なし |
@@ -216,26 +216,46 @@ AWS での作成と最小権限は [bucket の準備](/run-server/self-hosting/p
 | Slack インストールの state | PostgreSQL | 600 秒 | 使ったとき、または新しいリンクを作るときに削除します | なし |
 | Slack イベント inbox のイベント原文（payload） | PostgreSQL | 処理するまで。処理に失敗したイベントは受け取ってから 7 日。受け取るときに捨てたイベントの原文は保存せず、処理中に捨てたイベントの原文はそのときに削除します | 処理が終わると slack ロールがすぐに、失敗したイベントは 7 日を過ぎると reconciler が削除します。行（イベントの種類・状態・捨てた理由・試行回数）は残ります。migration 0308 より前に処理した行の原文は運用者コマンド `slack-inbound-payloads.ts` が削除します（アップグレード手順のリリースごとの作業） | なし |
 | Slack メッセージと Web 入力の入力受付の行（`conversation_inputs`） | PostgreSQL | 無期限。Slack メッセージの行はメッセージの場所（team、チャンネル、ts）、話題の中の番号、依頼者、そのメッセージがなったターンだけで、本文はありません。Web 入力の行は番号、依頼者、クライアントのメッセージキー、本文の SHA-256、本文を持つ会話ターンの行を指す欄を持ち（本文は会話ターンの行から読みます。サポート期間内の前のイメージのために本文の写しも持ち、後のリリースが消します。その欄ができる前に受け付けた行は v0.5.0 から v0.6.2 までの api の起動時にターンの行を受け取りました）、Slack に映った後はその投稿の場所（team、チャンネル、ts）を別名として持ちます。Slack への反映を確認できなかった入力は `slack_mirror` が `unconfirmed` です（Web DM に書いた人がもう一度送ると `pending` に戻ります） | なし | なし |
-| 判断バッファに入った Slack メッセージ（`conversation_inputs` のうち `buffer_expires_at` のある行） | PostgreSQL | 判断が終わるまで（たいてい 1 分以内）。判断を受けていない聞こえたメッセージは時間がたっても残り、受け取ってから 3 分を過ぎると、追いつきがチャンネル要約に読み込んでから、または残すものがないと見てから消します。バッファが `JUDGMENT_BUFFER_DISK_MB`（[設定](/run-server/self-hosting/reference/configuration)）を超えると、最も古いメッセージから判断なしで消します。判断を別に受ける返信は入ってから 10 分で消しますが、エージェントが参加したスレッドに人がメンションなしで付けた返信は判断が終わるまで残ります。メッセージの場所、話題の中の番号、投稿者の Slack id、本文を持ちます。会話層スイッチが `shadow`・`on` のエージェントの `free` チャンネルでだけ作られます。Slack でメッセージが削除される、チャンネルがアーカイブ・削除される、bot が退出する、binding が `off` になる、エージェントがアーカイブされると、すぐ消します。編集されると本文だけが替わります | reconciler が行ごと削除します。[管理者削除](#대화-기록의-관리자-삭제)も会話単位で削除します | なし |
+| 判断バッファに入った Slack メッセージ（`conversation_inputs` のうち `buffer_expires_at` のある行） | PostgreSQL | 判断が終わるまで（たいてい 1 分以内）。判断を受けていない聞こえたメッセージは時間がたっても残り、受け取ってから 3 分を過ぎると、追いつきがチャンネル要約に読み込んでから、または残すものがないと見てから消します。バッファが `JUDGMENT_BUFFER_DISK_MB`（[設定](/run-server/self-hosting/reference/configuration)）を超えると、最も古いメッセージから判断なしで消します。判断を別に受ける返信は入ってから 10 分で消しますが、エージェントが参加したスレッドに人がメンションなしで付けた返信は判断が終わるまで残ります。メッセージの場所、話題の中の番号、投稿者の Slack id、本文を持ちます。会話層スイッチが `shadow`・`on` のエージェントの `free` チャンネルでだけ作られます。Slack でメッセージが削除されるとすぐ消し、このメッセージは数えません。エージェントがチャンネルを聞かなくなったときもすぐ消します（チャンネルがアーカイブ・削除される、bot が退出する、binding が `off` になる、エージェントがアーカイブされる）。こうして聞かなくなったため判断なしで消したメッセージだけをチャンネルごとに `judgment_channel_tallies.unlistened_count` に数え、メトリクス `werft_conversation_overheard_unlistened_dropped_total` とコンソールの判断表に出ます（数と id だけで、本文は残しません）。編集されると本文だけが替わります | reconciler が行ごと削除します。[管理者削除](#대화-기록의-관리자-삭제)も会話単位で削除します | なし |
 | エージェントが関与した Slack メッセージの関与記録（`conversation_engagements`） | PostgreSQL | 無期限。エージェント、メッセージの場所（team、チャンネル、ts）、種類（メンション・返信・作業に紐づく）、そのメッセージが入ったセッションか会話ターンだけで、本文・スレッド・リンクはありません | [管理者削除](#대화-기록의-관리자-삭제)が会話単位で削除します | なし |
 | 会話ターンの記録（`conversation_turns`） | PostgreSQL | 無期限。会話、話題、依頼者、決定と理由、エージェントが書いた答え（本文）、出典（Slack メッセージの場所と入力受付の行の id。読み取りツールが読んだメッセージも入ります）、リリース id、Slack のインストールを持ちます。Slack メッセージの本文は DM も含めてありません。エージェントへの依頼（メンション・DM・作業スレッドの投稿）になってセッションに入ったメッセージの本文は、この行ではなくセッション turn の入力にあり、この表の最初の行と同じく無期限に保持されます。Web 入力の行はその入力の本文を持ち（種類 `web_input`、状態 `received`、決定なし）、ターンの数には数えません。Web DM に書いたメッセージで動いたターンは、書いた人を依頼者（種類 `user`）として残します。運用者のコマンドで動かしたターンは依頼者の種類 `operator` で残ります。上限（モデル呼び出し 8 回、ツール呼び出し 12 回、2 分）に達して決定なしで終わったターンは、どの上限だったかと、その上限を誰が守ったか（ランタイム自身の数え `runner`、サーバーの錠 `server`）を持ちます。決定なしで終わったターンは、終わった理由（`end_reason`）とエンジンが返した語（`end_detail`、本文ではありません）も持ちます | [管理者削除](#대화-기록의-관리자-삭제)が会話単位で削除します（Web 入力の行は残ります） | なし |
 | 会話ターンの許可（`conversation_turn_permits`） | PostgreSQL | ターンと同じ。動いているターン 1 つに 1 行で、ランタイムが provider へのリクエストごとに送るトークンの hash（トークン自体は持ちません）、1 リクエストが使えるモデル・出力上限・リクエストの大きさ、ターンのアカウントを選んだ root、最後に拒否された理由（予算・同時呼び出しの上限・1 ターンの呼び出し数の上限）、読み取りツールの呼び出し数（上限を超えて拒否された呼び出しも含む）とスレッド読み取り数を持ちます。ランタイムがターンを受け取ると、許可の期限はその lease の終わりまで縮みます。予約はこの行ではなく、リクエストごとに会話呼び出しの台帳に別に取ります | そのターンが削除されるときに一緒に削除されます | なし |
 | チャンネル要約（`channel_summaries`、`channel_summary_lines`、`channel_summary_line_sources`、`channel_summary_versions`） | PostgreSQL | 現在のバージョンは無期限。古いバージョンは過去 7 日のうちに一度でも現在のバージョンだったものだけが残り、戻せるのもそのバージョンだけです。行にはエージェントが書いた文と書いたエージェント、出典の行には Slack メッセージの場所（team、チャンネル、ts）・入力受付の行の id・話者・読んだ本文の編集時刻だけがあり、Slack メッセージの本文はありません。入力受付の行がもうないメッセージ（例: エージェントが関わったメッセージ）は、場所から作った id と `unknown` の話者で残し、話者を推測しません。行は M1 が判断バッファのまとまりを判断するときに一緒に出す一行です（shadow でも書きます）。判断したメッセージを 40 文字を超えてそのまま写した行は書きません。行の文が合わせて 4,608 バイト（約 1.5k トークン）を超えると、その行を書いたエージェントが判断モデルで古い行を一行にまとめます（チャンネルごとに 10 分に 1 回まで、エージェントのチーム予算）。まとめた行の出典はまとめられた行の出典をすべて合わせたもので、まとめる前のバージョンは履歴に残ります | reconciler が 7 日を過ぎた古いバージョンと、そのバージョンにしかない行を削除します。出典のメッセージが削除されると、slack ロールがその行をすべてのバージョンから削除します。出典のメッセージが編集されると、編集前の本文から作った行だけを削除し、編集後の本文から作った行は残します。チャンネル削除イベント（`channel_deleted`・`group_deleted`）が届くと、そのチャンネルの要約をすべてのバージョンと一緒に削除します。どのエージェントの削除イベントでも先に届いた後は、その時点で進行中だった判断も行を書きません。アーカイブと `channel_not_found` では削除しません。[管理者削除](#대화-기록의-관리자-삭제)はそのチャンネルの要約を履歴ごと削除します | なし |
 | 会話ターンのキュー（`conversation_turn_queue`） | PostgreSQL | ランタイムを待っている、またはランタイムが持っている会話ターン 1 つにつき 1 行。待っている間は、ターンの入力と文脈をこの用途だけに導いた鍵で暗号化して封じて持ち、ランタイムが受け取る（lease）と空にします。決定は出たが効果がまだ終わっていないターンと、決定なしで再試行しうるメンションのターンだけが、封じた入力を `input_kept_until` まで残します（最大 60 分）。ターンが終わって 10 分たつと `forgotten` になり、終わり方を捨てます（行は残ります） | sweep が空にします | なし |
-| Slack の送信行（`slack_outbox`） | PostgreSQL | `slack` ロールが Slack に送る文面の本文です。連携したターンの答え、失敗や入力の案内、拒否が入ります。送信の途中で lease が切れた行は `uncertain` になり、再送しません。期間を置いて消す経路はありません | なし | なし |
+| Slack の送信行（`slack_outbox`） | PostgreSQL | `slack` ロールが Slack に送る文面の本文です。連携したターンの答え、失敗や入力の案内、拒否が入ります。送信の途中で lease が切れた行は `uncertain` になり、再送しません。期間を置いて消す経路はありません | [使われていないセッションの整理](#안-쓰는-세션-정리)が完全に削除したセッションの行だけ | なし |
 | Web DM トピックの読み取りと会話ターンの詳細での Slack メッセージ本文 | api プロセスのメモリにだけ少しの間置きます（ディスクと DB には書きません） | 読んでから 30 秒までだけ答えに使います。30 秒を過ぎると答えに使わず、Slack から読み直します。アプリの revoke やエージェントの削除の後も、メモリにある本文が最大 30 秒まで見えることがあります | スレッドが 1,000 件を超えると、いちばん前に読んだものからメモリから捨てます。api を再起動しても消えます | なし |
 | Slack メッセージの削除・編集の印（`deleted_sources`、`edited_sources`） | PostgreSQL | 作ってから 70 分。メッセージの場所（team、チャンネル、ts）、時刻、印の理由（Slack での削除 `slack_deleted`、管理者削除 `admin_deleted`）だけで、本文はありません。そのメッセージの入力受付の行か関与記録、またはそれを出典に持つターン・会話ターン・outbox の行・チャンネル要約の行があれば残ります | reconciler が削除します | なし |
 | API key、利用者・メンバー・招待・連携アカウント | PostgreSQL | 無期限 | なし。key の失効と連携解除は記録を残すだけです | なし |
 | 保存した秘密値 | PostgreSQL（master key で暗号化） | 無期限 | 人がその接続や App を削除したときだけ | なし |
-| transcript と checkpoint の object | bucket の `sessions/<id>/` | pointer とその親 3 個、開いている push リクエストが固定した revision | [checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc) だけが削除します | Helm `checkpointGc.*`、compose `CHECKPOINT_GC_DRY_RUN` |
-| 保管したセッションイベント | bucket の `session-archive/` | 無期限 | なし | なし |
-| 作業領域の volume | Docker volume、Kubernetes PVC | 停止したセッションは 24 時間、一時停止したセッションは 24 時間、タスクの規則が復旧の決定なしに閉じたセッションは閉じる時に残っていれば閉じた時から 14 日 | scheduler が回収します。停止・一時停止したセッションは最後の checkpoint から再開します。閉じたセッションは再び開きません | コンソールの実行上限「停止したセッションの作業領域」・「一時停止したセッションの作業領域」 |
+| transcript と checkpoint の object | bucket の `sessions/<id>/` | pointer とその親 3 個、開いている push リクエストが固定した revision | [checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc) が削除します。[使われていないセッションの整理](#안-쓰는-세션-정리)が完全に削除したセッションの object は purge job が削除します | Helm `checkpointGc.*`、compose `CHECKPOINT_GC_DRY_RUN`、コンソールの実行の設定「使われていないセッションの整理」 |
+| 保管したセッションイベント | bucket の `session-archive/` | 無期限 | [使われていないセッションの整理](#안-쓰는-세션-정리)が完全に削除したセッションのものだけ、purge job が削除します | コンソールの実行の設定「使われていないセッションの整理」 |
+| 作業領域の volume | Docker volume、Kubernetes PVC | 停止したセッションは 24 時間、一時停止したセッションは 24 時間、タスクの規則が復旧の決定なしに閉じたセッションは閉じる時に残っていれば閉じた時から 14 日 | scheduler が回収します。停止・一時停止したセッションは最後の checkpoint から再開します。閉じたセッションは再び開きません | コンソールの実行の設定「停止したセッションの作業領域」・「一時停止したセッションの作業領域」 |
 | プロセスの stdout ログ | compose は json-file、それ以外は設置の log driver | compose のサービスはコンテナごとに 50 MB のファイル 5 個。scheduler が起動した worker コンテナは Docker daemon の既定値 | ローテーション | compose の `x-logging`、worker コンテナとそれ以外は Docker daemon・ノード・collector の設定 |
 | まだ精算されていない provider 呼び出しの使用量予約 | PostgreSQL | 使用量の報告が来るまで。課金されなかったとして解放された呼び出しは 7 日。解放されていない呼び出しは経過時間では削除しません | API と reconciler | なし |
 
 - 内容（プロンプト、回答、ツールの入出力）が残るのは、turn の入力原文、セッションイベント、transcript、保管したイベントです。保存前のマスキングは[ログとイベントのマスキング](/run-server/self-hosting/explanation/isolation#로그와-이벤트의-가림)にあります。入力原文（`turns.message`）と transcript はマスキングしません。transcript はセッションを再開するときエンジンにそのまま返す原本なので、イベントでマスキングした値も transcript には残ることがあります。
 - 解放されていない使用量予約は、セッションのコスト上限の判定に加算され続けます。報告が失われた呼び出しのコストを見落とさないためです。lease が切れても報告がなければ、reconciler が `Provider exchange reservation expired unsettled` 警告を一度残します。まだ流れている呼び出しでも出ることがあるため、警告だけでコストが漏れたと判断しません。
 - トレースは既定ではエクスポートしません。有効にする方法は[トレースのエクスポート](/run-server/self-hosting/reference/configuration#트레이스-내보내기)にあります。
+
+<a id="안-쓰는-세션-정리" />
+## 使われていないセッションの整理
+
+設置の設定 `session_cleanup_after_days` が決めた期間使われていないセッションを、知らせ、隠し、完全に削除します。既定は 0（オフ）で、オンにすると 30〜3650 日の整数です。組織の管理者（admin）がコンソールの実行の設定「使われていないセッションの整理」か `PATCH /v1/installation-config` で変えます。範囲外の値は 400 で拒否し、変えるたびに receipt `update_installation_config` に新しい値と前の値が残ります。
+
+- **時期.** reconciler が pass ごとに期間を一度読みます。期間が満ちる 7 日前にセッションのスレッドへ一行で知らせ（スレッドのないセッションはコンソールの「使われていないセッションの整理」の一覧だけ）、期間が満ちるとセッションに削除の印を付けます。削除したセッションはセッション一覧とエージェントの読み取りツールから隠れ、データはそのままです。7 日間はワークスペースの管理者がコンソールの一覧から復元できます。復元期間が終わると開いていたセッションを閉じ、その後 purge job が完全に削除します。
+- **削除しないセッション.** 知らせた後にスレッドで誰かが話しかけたセッションは、知らせを解いて期間を数え直します。人の答えを待っているセッションと、仕事が動いているセッションは削除しません。
+- **完全に削除するもの.** セッションイベント、checkpoint の行、transcript と checkpoint の object（`sessions/<id>/`）、保管したセッションイベントの object（`session-archive/`）、push リクエスト、Slack の送信行。セッションの行と turn は、状態・時刻・id・数・コストだけを残した骨組みになります。
+- **残るもの.** セッション id、receipt、ツール呼び出しの記録、使用量の台帳とコスト、PR とコミットの記録、会話記録、メモリー。完全に削除したセッションごとに receipt `purge_inactive_session` が一行残ります。
+- **purge job の予定.** Helm は CronJob `sessionPurge.schedule`（既定 `0 6 * * *`、毎日）が実行します。compose は `maintenance` サービスが毎週 checkpoint GC とセッションイベントの保管の後に実行するため、復元期間が終わってから最大一週間後に削除します。すぐに実行するには API コンテナで実行します。
+
+```bash
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/session-purge.ts
+```
+
+- **バックアップ中は実行しません.** job は object を先に、行を後で削除するため、その間に取ったバックアップには object のない行が入ります。compose の `backup` はバックアップの間 `maintenance` を止めるので、手で実行するときだけバックアップと重ならないようにします。Kubernetes は [Kubernetes 設置](/run-server/self-hosting/backup-and-restore#kubernetes-설치)の「バックアップとセッションの完全削除」に従います。
+- **設定を読めないとき.** reconciler はその pass の整理を飛ばし、キー名だけを書いた警告を一行残します。purge job は何も削除せず、キー名だけを書いた error 行一つと exit 1 で終わり、設定を読める次の実行が同じセッションを削除します。すでに削除の印が付いたセッションは、その後に整理をオフにしても完全に削除します。
+- **object を削除しない設置.** checkpoint の保存が `unversioned` か、object store が `disabled` なら、object はそのままにして行だけを削除します。receipt に object を数えなかったと書かれます。
+- **オンにする前に.** api、slack、scheduler、reconciler、maintenance、web と Helm の CronJob、すべての構成要素をこの設定のあるリリースに上げてからオンにします。前のリリースの構成要素は削除したセッションを隠さず、普通のセッションとして扱います。
 
 <a id="세션-이벤트-보관" />
 <a id="대화-기록의-관리자-삭제" />
@@ -260,7 +280,7 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/conversation-reco
 <a id="끝을-모르는-예산-예약-풀기" />
 ## 終わりのわからない予算予約の解消
 
-lease(5 分)以内に使用量の報告が来ず、終わりのわからない呼び出し(`unknown_at`)の予約は、遅れた報告が来るまで口座に押さえられたままです。たまって口座が止まるか、インストールの会話の枠が埋まったら、運用者がこのコマンドで確認して解消します。API route はありません。API コンテナでコマンドを実行できる運用者が、組織の管理者(admin)を `--by` に指定して実行します。セッションの呼び出しと会話呼び出し(会話ターンの呼び出しを含む)を同じコマンドで扱います。
+lease(5 分)以内に使用量の報告が来ず、終わりのわからない呼び出し(`unknown_at`)の予約は、遅れた報告が来るまで口座に押さえられたままです。たまって口座が止まるか、そのスレッドのターンが待っていたら、運用者がこのコマンドで確認して解消します。API route はありません。API コンテナでコマンドを実行できる運用者が、組織の管理者(admin)を `--by` に指定して実行します。セッションの呼び出しと会話呼び出し(会話ターンの呼び出しを含む)を同じコマンドで扱います。
 
 終わったターンの予約は reconciler が自分で精算します。三つの条件がすべて満たされたときです: ターンが終わった(セッションのターンは `cancelled`・`failed`、会話ターンは `decided`・`no_decision`・`voided_by_delete`)、呼び出しの lease が切れた、呼び出しを開いてから provider 呼び出しの最大時間(1 時間)が過ぎた。セッションの呼び出しは自分のターンを記録しないので、その attempt に終わっていないか結果のわからない(`outcome_unknown`)ターンがあれば待ち、呼び出しを開いた時刻の前後 5 分にかかるその attempt のターンがすべて `cancelled`・`failed` でなければなりません。押さえた分を返すのではなく、使ったものとして確定し `resolution: "estimated"` と記録します。それ以外の行(決定を待つ `outcome_unknown` のターン、ターンのない判断・要約の呼び出し)はこのコマンドで解消します。
 
@@ -274,7 +294,7 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts
 - **`list`。** 終わりのわからない予約を最も多く押さえている口座と、すべての口座の合計を、reconciler のログ(`Budget reservations of unknown end held`・`... reported`)と同じ名前、同じ数で出します(`accounts` の `unknown_count`・`held_cost_usd`・`held_tokens`、`total`)。`lines` は予約ごとの行で、印の古いものから並びます。呼び出し id(`call_id`)、種類(`call_kind`: `session`・`conversation`、どちらの台帳にも行がなければ `unlinked`)、口座とその月、押さえている金額、セッション id またはエージェント・会話ターンの id です。`--account` で一つの口座の行だけを見て、`--limit`(既定 100、最大 1000)で数を決めます。何も書きません。
 - **`resolve`。** `--call`(複数回指定できます)で選んだ予約を解消するか、`--account` でその口座の古いものから `--limit` 件(既定・最大 100)を解消します。一回に 100 件までで、残りがあればもう一度実行します。予約ごとに別々にコミットします。
   - 既定では押さえた分を使ったものとして確定します(`resolution: "spent"`)。終わりのわからない呼び出しを少なく課金しないためです。`--refund` は 0 に戻し(`refunded`)、`--reason` が必要です。理由のない `--refund` は終了コード 2 で拒否し、何も変えません。
-  - どちらでも口座の予約から外れ、その呼び出しは進行中として数えなくなります。会話呼び出しは状態が `resolved` になって同時呼び出しの上限と会話の枠から外れ、セッションの呼び出しは台帳の行が解放されます。その口座はすぐに新しい呼び出しを受け、枠を待っていた turn と判断には枠が空いたことがすぐに知らされます。reconciler が推定で精算した会話呼び出しも同じです。
+  - どちらでも口座の予約から外れ、その呼び出しは進行中として数えなくなります。会話呼び出しは状態が `resolved` になって同時呼び出しの上限とそのスレッドの呼び出しの場所から外れ、セッションの呼び出しは台帳の行が解放されます。その口座はすぐに新しい呼び出しを受け、そのスレッドの場所を待っていた turn と判断には場所が空いたことがすぐに知らされます。reconciler が推定で精算した会話呼び出しも同じです。
   - 終わりのわからない予約でない行(精算済み、または lease が更新された行)は `not_unknown` として残し、触りません。存在しない id は `not_found` です。
   - `--dry-run` は解消する行と金額(`would_resolve`)だけを出し、何も書きません。
 - **`--by`。** 選んだ予約が属するすべてのワークスペースで無効化されていない admin のアドレスです。一つでも違えば何も書かず `not_admin`(終了コード 4)で終わります。実行中にロールを失うと、その場で止まり、`stopped_at` に止まった呼び出し id を出します(終了コード 4)。
@@ -286,7 +306,7 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts
 
 長く休止したセッションのイベント行を checkpoint bucket に移す週次の job です。イベント以外の行は変えず、API は移した後も同じ応答を返します。
 
-- **設定.** admin がコンソールの設定 > ワークスペース > 実行上限「セッション記録の保管」で決めます。休止期間は既定 180 日で、0 なら無効、それ以外は 30〜3650 日です。処理は「数えるだけ」（既定）と「実際に移す」から選びます。「数えるだけ」なら、移すセッション・イベント・バイトの数だけをログ（`Session archive completed`）に残します。
+- **設定.** admin がコンソールの設定 > ワークスペース > 実行の設定「セッション記録の保管」で決めます。休止期間は既定 180 日で、0 なら無効、それ以外は 30〜3650 日です。処理は「数えるだけ」（既定）と「実際に移す」から選びます。「数えるだけ」なら、移すセッション・イベント・バイトの数だけをログ（`Session archive completed`）に残します。
 - **対象.** 最後の活動が休止期間より古いセッションです。実行中の turn、回答を待つ承認・質問、開いている push リクエストがあるセッションは飛ばします。移している間にセッションが再び動けば、そのセッションはそのままにします。
 - **書き方.** イベント 1000 個または 8 MiB ごとに `session-archive/<session id>/` の下へ JSONL.gz の object を一つ create-only で書き、legal hold を掛け、読み直して照合した後にだけ DB の行を削除します。`locked` 保護モードでだけ動きます。worker はこの key を読むことも書くこともできません。
 - **読み取り.** イベント一覧 API、SSE と `Last-Event-ID`、セッション一覧の最後のイベント時刻は、保管した範囲もそのまま反映します。API が object を読むため、保管したセッションは API に checkpoint object store が設定されているときだけ読めます。

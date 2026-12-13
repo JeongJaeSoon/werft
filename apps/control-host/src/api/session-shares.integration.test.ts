@@ -141,7 +141,6 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     const service = createSessionService({
       place: { observe: async () => {} },
       limits: {
-        queuedInputLimitPerSession: 1_000,
         storageLimitBytes: 1e15,
         sessionCostLimitUsd: 1_000,
         sessionTokenLimit: null,
@@ -156,7 +155,6 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     notifier = new PostgresSessionNotifier(database.url, logger);
     await notifier.start();
     app = createApiApp({
-      authMode: "api-key",
       logger,
       keyStore: new DatabaseApiKeyStore(db),
       identity,
@@ -194,7 +192,6 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
             reader: createPostgresUsageReader(db),
             limits: {
               executionSeats: { seats: 10, basis: "configured" },
-              queuedInputLimitPerSession: 1_000,
               storageLimitBytes: 1e15,
               maxTurnSeconds: 3600,
               sessionCostLimitUsd: 1_000,

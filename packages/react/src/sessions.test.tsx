@@ -77,7 +77,10 @@ const serverError = () =>
 function eventStream() {
   const encoder = new TextEncoder();
   let controller: ReadableStreamDefaultController<Uint8Array> | undefined;
-  const response = (signal: AbortSignal) => {
+  /** The Last-Event-ID of each connection, in order. */
+  const opened: (string | null)[] = [];
+  const response = (signal: AbortSignal, lastEventId: string | null) => {
+    opened.push(lastEventId);
     const body = new ReadableStream<Uint8Array>({
       start: (c) => {
         controller = c;
@@ -110,7 +113,14 @@ function eventStream() {
   /** One frame again under an id already sent, as a replay sends it. */
   const replay = (id: string, [event, data]: readonly [string, unknown]) =>
     controller?.enqueue(encoder.encode(frame(event, data, id)));
-  return { response, push, replay };
+  /** The server lets this stream rest for the person's busier ones. */
+  const rest = () => {
+    controller?.enqueue(encoder.encode(": rested\n\n"));
+    controller?.close();
+  };
+  /** The connection ends with nothing said, as a dropped network does. */
+  const drop = () => controller?.close();
+  return { response, push, replay, rest, drop, opened };
 }
 
 function harness(
@@ -121,7 +131,11 @@ function harness(
   const stream = eventStream();
   const fakeFetch = async (request: Request) => {
     const path = new URL(request.url).pathname;
-    if (path === `${BASE}/events`) return stream.response(request.signal);
+    if (path === `${BASE}/events`)
+      return stream.response(
+        request.signal,
+        request.headers.get("last-event-id"),
+      );
     const text = await request.text();
     const entry = {
       method: request.method,
@@ -865,6 +879,61 @@ describe("useSessionEvents", () => {
       "ev_2",
       "ev_3",
     ]);
+  });
+
+  describe("a stream put to rest", () => {
+    test("stays shut until woken, then resumes after its last event", async () => {
+      const { h, hook } = open();
+      await waitFor(() => expect(hook.result.current.state).toBe("open"));
+      act(() => {
+        h.stream.push(status, assistant);
+      });
+      await waitFor(() => expect(hook.result.current.events).toHaveLength(2));
+      act(() => h.stream.rest());
+      await waitFor(() => expect(hook.result.current.rest).toBe("resting"));
+      // Long past the backoff a dropped stream would wait.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(h.stream.opened).toEqual([null]);
+      expect(hook.result.current.state).not.toBe("closed");
+      expect(hook.result.current.events).toHaveLength(2);
+
+      act(() => hook.result.current.wake());
+      await waitFor(() => expect(h.stream.opened).toEqual([null, "ev_2"]));
+      await waitFor(() => expect(hook.result.current.rest).toBe("awake"));
+      act(() => {
+        h.stream.push(result);
+      });
+      await waitFor(() => expect(hook.result.current.events).toHaveLength(3));
+      expect(hook.result.current.events.map((e) => e.id)).toEqual([
+        "ev_1",
+        "ev_2",
+        "ev_3",
+      ]);
+    });
+
+    test("is caught up while its mark says so", async () => {
+      const { h, hook } = open();
+      await waitFor(() => expect(hook.result.current.state).toBe("open"));
+      act(() => h.stream.rest());
+      await waitFor(() => expect(hook.result.current.rest).toBe("resting"));
+      const seen: string[] = [];
+      act(() => hook.result.current.wake());
+      seen.push(hook.result.current.rest);
+      await waitFor(() => expect(hook.result.current.rest).toBe("awake"));
+      expect(seen).toEqual(["resuming"]);
+    });
+
+    test("a dropped stream still reconnects at once, unwoken", async () => {
+      const { h, hook } = open();
+      await waitFor(() => expect(hook.result.current.state).toBe("open"));
+      act(() => {
+        h.stream.push(status);
+      });
+      await waitFor(() => expect(hook.result.current.events).toHaveLength(1));
+      act(() => h.stream.drop());
+      await waitFor(() => expect(h.stream.opened).toEqual([null, "ev_1"]));
+      expect(hook.result.current.rest).toBe("awake");
+    });
   });
 
   test("messages and tool calls refresh nothing", async () => {

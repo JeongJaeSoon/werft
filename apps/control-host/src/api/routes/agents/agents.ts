@@ -53,7 +53,6 @@ export function registerAgentRoutes(
     AgentService,
     | "resolveRelease"
     | "notRunnableReason"
-    | "envNames"
     | "rolloutRelease"
     | "migrateModel"
     | "migrateAgent"

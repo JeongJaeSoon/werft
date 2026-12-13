@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
-  AGENT_WORKSPACE_MCP_SERVERS_MAX,
+  LEGACY_WORKER_MCP_SERVERS,
   SESSION_WORKSPACE_MCP_SERVERS_MAX,
 } from "@werft-ai/contracts";
 import {
@@ -105,10 +105,21 @@ describe("workspaceMcpUncarried", () => {
       workspaceMcpUncarried(
         { workspaceMcp: true },
         plain,
-        servers(AGENT_WORKSPACE_MCP_SERVERS_MAX + 1),
+        servers(LEGACY_WORKER_MCP_SERVERS + 1),
       ),
     ).toEqual({ outcome: "workspace_mcp_wide_unsupported" });
     expect(workspaceMcpUncarried({}, plain, [])).toBeNull();
+  });
+
+  test("a worker before workspace_mcp_wide takes 8 servers and waits at 9; one that announced it takes 9", () => {
+    const older = { workspaceMcp: true } as const;
+    expect(LEGACY_WORKER_MCP_SERVERS).toBe(8);
+    expect(workspaceMcpUncarried(older, plain, servers(8))).toBeNull();
+    expect(workspaceMcpUncarried(older, plain, servers(9))).toEqual({
+      outcome: "workspace_mcp_wide_unsupported",
+    });
+    expect(workspaceMcpUncarried(wide, plain, servers(8))).toBeNull();
+    expect(workspaceMcpUncarried(wide, plain, servers(9))).toBeNull();
   });
 });
 

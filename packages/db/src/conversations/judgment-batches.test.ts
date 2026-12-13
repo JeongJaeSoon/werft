@@ -19,7 +19,6 @@ import {
   runReplyJudgments,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -29,12 +28,12 @@ import {
   RELEASE_SPEC_SQL_COLUMNS,
   releaseSpecSqlValues,
 } from "../testing/spec-pins.ts";
-import { cellsInUse } from "./conversation-cells.ts";
 import { createPostgresConversationStore } from "./conversation-store.ts";
 import { createPostgresJudgmentBatchStore } from "./judgment-batches.ts";
 import {
   dropBufferedInputs,
   dropBufferedMessage,
+  dropUnlistenedBuffer,
   editBufferedMessage,
   holdBufferedInput,
   purgeJudgmentBuffer,
@@ -274,6 +273,20 @@ const crowded = async () =>
         [AGENT],
       )
     ).rows.map((row) => [row.slack_channel_id, Number(row.crowded_count)]),
+  );
+
+/** The channel's unlistened count, by channel; a channel with no row is left out. */
+const unlistenedBy = async () =>
+  Object.fromEntries(
+    (
+      await client.query<{
+        slack_channel_id: string;
+        unlistened_count: string;
+      }>(
+        "SELECT slack_channel_id, unlistened_count FROM judgment_channel_tallies WHERE agent_id = $1 ORDER BY 1",
+        [AGENT],
+      )
+    ).rows.map((row) => [row.slack_channel_id, Number(row.unlistened_count)]),
   );
 
 /** `count` judgments of the channel that called the model, closed at the start. */
@@ -898,6 +911,169 @@ describe("judgment batches", () => {
     expect(await heldTs()).toEqual([]);
   });
 
+  test("a channel no longer listened to loses its waiting posts and counts exactly as many; a channel still listened to keeps its posts and counts none; the tally holds no text", async () => {
+    const other = await listenTo("C0OTHER");
+    await post(0, "first words");
+    await post(1 * SEC, "second words");
+    await post(2 * SEC, "third words");
+    const kept = [
+      await postIn(other, 3 * SEC, "kept words"),
+      await postIn(other, 4 * SEC, "kept words"),
+    ];
+    await client.query(
+      "UPDATE surface_bindings SET mode = 'off' WHERE external_surface_id = $1",
+      [CHANNEL],
+    );
+    expect(
+      await db.transaction((tx) =>
+        dropUnlistenedBuffer(tx, { agentId: AGENT, channelId: CHANNEL }),
+      ),
+    ).toBe(3);
+    expect(await heldTs()).toEqual(kept);
+    expect(await unlistenedBy()).toEqual({ [CHANNEL]: 3 });
+    // Counts and ids only, never a word of a post.
+    const rows = await client.query<{ row: string }>(
+      "SELECT row_to_json(t)::text AS row FROM judgment_channel_tallies t",
+    );
+    for (const { row } of rows.rows) expect(row).not.toContain("words");
+    // A second removal finds nothing and adds nothing.
+    expect(
+      await db.transaction((tx) =>
+        dropUnlistenedBuffer(tx, { agentId: AGENT, channelId: CHANNEL }),
+      ),
+    ).toBe(0);
+    expect(await unlistenedBy()).toEqual({ [CHANNEL]: 3 });
+  });
+
+  test("posts a judgment already read go uncounted when listening stops; the ones still waiting are counted", async () => {
+    // Its judgment called the model and read both, leaving them held.
+    const judge = fakeJudge(undefined, true);
+    await post(0);
+    await post(1 * SEC);
+    await pass(judge.judge, 16 * SEC);
+    expect(judge.judged).toHaveLength(1);
+    await post(20 * SEC);
+    await client.query(
+      "UPDATE surface_bindings SET listen = 'mention' WHERE agent_id = $1",
+      [AGENT],
+    );
+    expect(
+      await db.transaction((tx) =>
+        dropUnlistenedBuffer(tx, { agentId: AGENT }),
+      ),
+    ).toBe(3);
+    expect(await heldTs()).toEqual([]);
+    expect(await unlistenedBy()).toEqual({ [CHANNEL]: 1 });
+  });
+
+  test("a channel that stops being listened to twice counts both removals added together", async () => {
+    const stop = () =>
+      client.query(
+        "UPDATE surface_bindings SET listen = 'mention' WHERE external_surface_id = $1",
+        [CHANNEL],
+      );
+    const drop = () =>
+      db.transaction((tx) =>
+        dropUnlistenedBuffer(tx, { agentId: AGENT, channelId: CHANNEL }),
+      );
+    await post(0);
+    await post(1 * SEC);
+    await stop();
+    expect(await drop()).toBe(2);
+    expect(await unlistenedBy()).toEqual({ [CHANNEL]: 2 });
+    await client.query(
+      "UPDATE surface_bindings SET listen = 'free' WHERE external_surface_id = $1",
+      [CHANNEL],
+    );
+    await post(2 * SEC);
+    await post(3 * SEC);
+    await post(4 * SEC);
+    await stop();
+    expect(await drop()).toBe(3);
+    expect(await unlistenedBy()).toEqual({ [CHANNEL]: 5 });
+  });
+
+  test("one removal for the whole agent counts each channel's posts on that channel", async () => {
+    const other = await listenTo("C0OTHER");
+    await post(0);
+    await post(1 * SEC);
+    await postIn(other, 2 * SEC);
+    await client.query(
+      "UPDATE surface_bindings SET listen = 'mention' WHERE agent_id = $1",
+      [AGENT],
+    );
+    expect(
+      await db.transaction((tx) =>
+        dropUnlistenedBuffer(tx, { agentId: AGENT }),
+      ),
+    ).toBe(3);
+    expect(await heldTs()).toEqual([]);
+    expect(await unlistenedBy()).toEqual({ [CHANNEL]: 2, C0OTHER: 1 });
+  });
+
+  test("one removal for the whole agent leaves the posts of a channel still listened to", async () => {
+    const other = await listenTo("C0OTHER");
+    await post(0);
+    await post(1 * SEC);
+    const kept = [await postIn(other, 2 * SEC), await postIn(other, 3 * SEC)];
+    await client.query(
+      "UPDATE surface_bindings SET listen = 'mention' WHERE external_surface_id = $1",
+      [CHANNEL],
+    );
+    expect(
+      await db.transaction((tx) =>
+        dropUnlistenedBuffer(tx, { agentId: AGENT }),
+      ),
+    ).toBe(2);
+    expect(await heldTs()).toEqual(kept);
+    expect(await unlistenedBy()).toEqual({ [CHANNEL]: 2 });
+  });
+
+  test("the reconciler's sweep leaves posts a judgment already read uncounted; the ones still waiting are counted", async () => {
+    // Its judgment called the model and read both, leaving them held.
+    const judge = fakeJudge(undefined, true);
+    await post(0);
+    await post(1 * SEC);
+    await pass(judge.judge, 16 * SEC);
+    expect(judge.judged).toHaveLength(1);
+    await post(20 * SEC);
+    await client.query(
+      "UPDATE surface_bindings SET listen = 'mention' WHERE agent_id = $1",
+      [AGENT],
+    );
+    expect(
+      (
+        await purgeJudgmentBuffer(db, {
+          limit: 100,
+          dryRun: false,
+          now: at(2 * MIN),
+        })
+      ).unlistened,
+    ).toBe(3);
+    expect(await heldTs()).toEqual([]);
+    expect(await unlistenedBy()).toEqual({ [CHANNEL]: 1 });
+  });
+
+  test("the reconciler's sweep counts the posts of a channel no longer listened to as it removes them; a dry run counts nothing", async () => {
+    await post(0);
+    await post(1 * SEC);
+    await client.query(
+      "UPDATE surface_bindings SET listen = 'mention' WHERE agent_id = $1",
+      [AGENT],
+    );
+    const purge = (dryRun: boolean) =>
+      purgeJudgmentBuffer(db, { limit: 100, dryRun, now: at(2 * MIN) });
+    expect((await purge(true)).unlistened).toBe(2);
+    expect(await unlistenedBy()).toEqual({});
+    expect((await purge(false)).unlistened).toBe(2);
+    expect(await heldTs()).toEqual([]);
+    expect(await unlistenedBy()).toEqual({ [CHANNEL]: 2 });
+    expect((await purge(false)).unlistened).toBe(0);
+    expect(await unlistenedBy()).toEqual({ [CHANNEL]: 2 });
+    // The unjudged tally is another count; this sweep adds nothing to it.
+    expect(await tally()).toEqual({ rateLimited: 0, unjudged: 0 });
+  });
+
   test("ended batches go once past the cap's window, a judging one stays", async () => {
     const store = createPostgresJudgmentBatchStore(db);
     const judge = fakeJudge();
@@ -915,7 +1091,7 @@ describe("judgment batches", () => {
     expect(left.rows).toEqual([{ state: "judging" }]);
   });
 
-  describe("the installation's cells", () => {
+  describe("beside conversation turns", () => {
     /** A turn of its own topic, leased until `untilMs` after the start. */
     const leased = async (
       priorityClass: "called" | "engaged",
@@ -958,95 +1134,22 @@ describe("judgment batches", () => {
         ],
       );
     };
-    const waitingCalled = () => waiting("called");
-    const close = (ms: number, cells: number) =>
-      createPostgresJudgmentBatchStore(db).closeNext({ now: at(ms), cells });
+    const close = (ms: number) =>
+      createPostgresJudgmentBatchStore(db).closeNext({ now: at(ms) });
 
-    test("with every cell taken, by called turns too, no batch is closed: its messages wait buffered and go once a turn ends", async () => {
+    test("with ten called turns out, more than the eight cells that once held judgments back, and called and engaged turns waiting, a batch is closed and judged: its judgment waits for no turn", async () => {
       const ts = await post(0);
-      for (let i = 0; i < 3; i += 1) await leased("called");
-      await leased("called", 20 * SEC);
-
-      expect(await close(15 * SEC, 4)).toBeNull();
-      expect(await heldTs()).toEqual([ts]);
-      // The last turn's lease has run out: a cell is free.
-      expect(tsOf((await close(21 * SEC, 4))?.batch)).toEqual([ts]);
-    });
-
-    test("with no called turn waiting, a batch is closed into the last free cell though turns no person called hold the rest", async () => {
-      const ts = await post(0);
-      for (let i = 0; i < 3; i += 1) await leased("engaged");
-
-      expect(tsOf((await close(15 * SEC, 4))?.batch)).toEqual([ts]);
-    });
-
-    test("a batch leaves the free cells to the called turns waiting for them, and closes once one is left over", async () => {
-      const ts = await post(0);
-      await leased("called");
-      await leased("called");
-      await waitingCalled();
-      await waitingCalled();
-
-      // Two taken and two waiting: four cells leave none for the batch.
-      expect(await close(15 * SEC, 4)).toBeNull();
-      expect(tsOf((await close(15 * SEC, 5))?.batch)).toEqual([ts]);
-    });
-
-    test("a batch leaves the last free cell to an engaged turn waiting, and closes once one is left over", async () => {
-      const ts = await post(0);
-      await leased("called");
+      for (let i = 0; i < 10; i += 1) await leased("called");
+      await waiting("called");
       await waiting("engaged");
-
-      expect(await close(15 * SEC, 2)).toBeNull();
-      expect(await heldTs()).toEqual([ts]);
-      expect(tsOf((await close(15 * SEC, 3))?.batch)).toEqual([ts]);
-    });
-
-    test("an overheard turn waiting keeps no cell from a batch", async () => {
-      const ts = await post(0);
-      await leased("called");
-      await waiting("overheard");
-
-      expect(tsOf((await close(15 * SEC, 2))?.batch)).toEqual([ts]);
-    });
-
-    test("a judging batch is counted as a cell taken, until it ends", async () => {
-      const inUse = (ms: number) =>
-        db.transaction((tx) =>
-          cellsInUse(tx, sql`${at(ms).toISOString()}::timestamptz`),
-        );
-      await post(0);
-      const closed = await close(15 * SEC, 2);
-      if (closed === null) throw new Error("no batch");
-      const judging = await inUse(16 * SEC);
-      await createPostgresJudgmentBatchStore(db).finish(
-        closed.batch.id,
-        { modelCalled: true, left: [] },
-        { now: at(17 * SEC) },
-      );
-
-      expect(judging).toEqual({ total: 1 });
-      expect(await inUse(18 * SEC)).toEqual({ total: 0 });
-    });
-
-    test("a channel's 13th batch in the hour still leaves the free cells to the called turns waiting, and closes once one is left over", async () => {
       const judge = fakeJudge();
-      for (let n = 0; n < 12; n++) {
-        await post(n * 20 * SEC);
-        await pass(judge.judge, n * 20 * SEC + 15 * SEC);
-      }
-      const over = await post(240 * SEC);
-      await leased("called");
-      await waitingCalled();
 
-      expect(await close(255 * SEC, 2)).toBeNull();
-      expect(await heldTs()).toContain(over);
-      const closed = await close(255 * SEC, 3);
-      expect(closed?.outcome).toBe("judging");
-      expect(tsOf(closed?.batch)).toEqual([over]);
+      await pass(judge.judge, 15 * SEC);
+      expect(judge.judged.map((batch) => tsOf(batch))).toEqual([[ts]]);
+      expect(await heldTs()).toEqual([]);
     });
 
-    test("with every cell taken, a batch whose newest message is a second past 3 minutes waits buffered too, counted nowhere; with a cell free the one at 3 minutes is judged first, then the other caught up", async () => {
+    test("with turns out, of two channels' batches the one whose newest message is at 3 minutes is judged first, then the other, a second past them, caught up", async () => {
       const later = await listenTo("C0LATER");
       const first = await post(0);
       const second = await post(1 * SEC);
@@ -1054,26 +1157,19 @@ describe("judgment batches", () => {
       for (let i = 0; i < 4; i += 1) await leased("called");
       const now = 2 * SEC + OVERHEARD_FRESH_MS;
 
-      expect(await close(now, 4)).toBeNull();
-      expect(await heldTs()).toEqual([first, second, waits]);
-      expect(await crowded()).toEqual({});
-      expect(await tally()).toEqual({ rateLimited: 0, unjudged: 0 });
-
-      const judged = await close(now, 5);
+      const judged = await close(now);
       expect([judged?.outcome, tsOf(judged?.batch)]).toEqual([
         "judging",
         [waits],
       ]);
-      // The judging batch holds the fifth.
-      const caught = await close(now, 6);
+      const caught = await close(now);
       expect([caught?.outcome, tsOf(caught?.batch)]).toEqual([
         "catch_up",
         [first, second],
       ]);
     });
 
-    describe("a batch's judgment waiting on the provider's limit or in line for a cell", () => {
-      const CELLS = 2;
+    describe("a batch's judgment waiting on the provider's limit", () => {
       type Answer = "limit" | { limitFor: number } | "quiet";
 
       /**
@@ -1089,7 +1185,6 @@ describe("judgment batches", () => {
         let elapsed = 15 * SEC;
         let sleeps = 0;
         const calls: number[] = [];
-        const inUse: number[] = [];
         const judge = createM1Judge({
           gate: async () => true,
           release: async () => ({
@@ -1109,10 +1204,6 @@ describe("judgment batches", () => {
           executor: {
             run: (async () => {
               calls.push(elapsed);
-              inUse.push(
-                (await db.transaction((tx) => cellsInUse(tx, sql`now()`)))
-                  .total,
-              );
               const next = answers.shift() ?? "limit";
               return next === "quiet"
                 ? {
@@ -1143,7 +1234,6 @@ describe("judgment batches", () => {
           judge: createM1BatchJudge({
             judge,
             store: createPostgresM1JudgmentStore(db),
-            cells: CELLS,
           }),
           logger: quiet,
           deadline: Number.POSITIVE_INFINITY,
@@ -1161,10 +1251,10 @@ describe("judgment batches", () => {
             "SELECT state, model_called FROM judgment_batches",
           )
         ).rows;
-        return { run, calls, inUse, records, batches, ended: () => elapsed };
+        return { run, calls, records, batches, ended: () => elapsed };
       }
 
-      test("429 after 429 with a cell free all along: each is waited, three of them, the second asking for no wait and so doubling the first's, and a retry-after of a minute, and the batch is judged on the call after them, 90 seconds after its first", async () => {
+      test("429 after 429: each is waited, three of them, the second asking for no wait and so doubling the first's, and a retry-after of a minute, and the batch is judged on the call after them, 90 seconds after its first", async () => {
         await post(0);
 
         const judged = await judgedAt15s([
@@ -1216,52 +1306,22 @@ describe("judgment batches", () => {
         ]);
       }, 60_000);
 
-      test("back from a 429 with every cell out to a turn, the batch waits in line past the 35 seconds that once ended it and is judged once a turn has ended, 50 seconds after its first call; the cells in use never pass two", async () => {
+      test("back from a 429 with ten called turns out, taken in its wait, the batch calls again at once and is judged, 10 seconds after its first call", async () => {
         await post(0);
 
         const judged = await judgedAt15s(["limit", "quiet"], async (nth) => {
-          // In its wait two turns take the cells it gave back; one ends
-          // while it asks for the fortieth time.
-          if (nth === 1) {
-            await leased("called");
-            await leased("called");
-          }
-          if (nth === 41) {
-            await client.query(
-              `DELETE FROM conversation_turn_queue WHERE turn_id =
-                 (SELECT turn_id FROM conversation_turn_queue LIMIT 1)`,
-            );
-          }
+          if (nth !== 1) return;
+          for (let i = 0; i < 10; i += 1) await leased("called");
         });
 
-        expect(judged.calls).toEqual([15 * SEC, 65 * SEC]);
-        expect(judged.inUse).toEqual([1, 2]);
+        expect(judged.calls).toEqual([15 * SEC, 25 * SEC]);
         expect(judged.records).toEqual([
           { outcome: "judged", reason: "unclear", attempts: 2 },
         ]);
         expect(await crowded()).toEqual({});
       }, 60_000);
 
-      test("back from a 429 with every cell out to a turn till its post is three minutes old, the batch that waited in line ends unjudged, its post kept, counted nowhere: one call, no cell held, no judgment recorded", async () => {
-        const ts = await post(0);
-
-        const judged = await judgedAt15s(["limit", "quiet"], async (nth) => {
-          if (nth !== 1) return;
-          await leased("called");
-          await leased("called");
-        });
-
-        expect(judged.calls).toEqual([15 * SEC]);
-        expect(judged.ended()).toBe(OVERHEARD_FRESH_MS);
-        expect(judged.records).toEqual([]);
-        expect(await heldTs()).toEqual([ts]);
-        expect(await crowded()).toEqual({});
-        expect(
-          (await db.transaction((tx) => cellsInUse(tx, sql`now()`))).total,
-        ).toBe(2);
-      }, 60_000);
-
-      test("a judging batch that waited is taken for dead only two minutes after its wait's end, not after its close: it is not failed while it waits, nor in the two minutes after it took its cell back", async () => {
+      test("a judging batch that waited is taken for dead only two minutes after its wait's end, not after its close: it is not failed while it waits, nor in the two minutes after its wait", async () => {
         const batches = createPostgresJudgmentBatchStore(db);
         const store = createPostgresM1JudgmentStore(db);
         await post(0);
@@ -1274,34 +1334,21 @@ describe("judgment batches", () => {
               "SELECT state FROM judgment_batches",
             )
           ).rows[0]?.state;
-        const inUse = async (ms: number) =>
-          (
-            await db.transaction((tx) =>
-              cellsInUse(tx, sql`${at(ms).toISOString()}::timestamptz`),
-            )
-          ).total;
 
         // It waits till 170 s: past two minutes from its close at 15 s.
         await store.waiting(on, at(170 * SEC));
         await batches.closeNext({ now: at(140 * SEC) });
-        expect([await state(), await inUse(140 * SEC)]).toEqual(["judging", 0]);
-        expect(
-          await store.waited(on, {
-            cells: CELLS,
-            until: at(OVERHEARD_FRESH_MS),
-            now: at(170 * SEC),
-          }),
-        ).toBe(true);
-        // From then it holds a cell and has two minutes.
+        expect(await state()).toBe("judging");
+        expect(await store.waited(on, { now: at(170 * SEC) })).toBe(true);
+        // From then it has two minutes.
         await batches.closeNext({ now: at(289 * SEC) });
-        expect([await state(), await inUse(289 * SEC)]).toEqual(["judging", 1]);
+        expect(await state()).toBe("judging");
         await batches.closeNext({ now: at(291 * SEC) });
-        expect([await state(), await inUse(291 * SEC)]).toEqual(["failed", 0]);
+        expect(await state()).toBe("failed");
       }, 60_000);
     });
 
     describe("a replica's passes while a batch's judgment waits on the provider's limit", () => {
-      const CELLS = 2;
       const LIMITED = "connection-limited";
       const FREE = "connection-free";
       const settle = (ms: number) =>
@@ -1436,7 +1483,6 @@ describe("judgment batches", () => {
           store: createPostgresM1JudgmentStore(db),
           judge,
           logger: { info() {}, warn() {} },
-          cells: CELLS,
           clock: () => base + elapsed,
           recheckMs: 5,
         }).start(10);
@@ -1469,7 +1515,7 @@ describe("judgment batches", () => {
         };
       }
 
-      test("one connection answering 429 after 429: another agent's batch on another connection, due 35 seconds after the first of them and past the pass's 30 seconds, is judged in the pass that finds it, the first batch waiting still and holding no cell; once the limit is gone that one is judged too, on its fourth call", async () => {
+      test("one connection answering 429 after 429: another agent's batch on another connection, due 35 seconds after the first of them and past the pass's 30 seconds, is judged in the pass that finds it, the first batch waiting still; once the limit is gone that one is judged too, on its fourth call", async () => {
         const other = await otherAgent();
         await post(-15 * SEC);
         const scene = replica();
@@ -1487,8 +1533,6 @@ describe("judgment batches", () => {
           midway = {
             calls: [...scene.calls],
             states: await states(),
-            inUse: (await db.transaction((tx) => cellsInUse(tx, sql`now()`)))
-              .total,
           };
           scene.limit.on = false;
           await scene.advance(70 * SEC);
@@ -1506,7 +1550,6 @@ describe("judgment batches", () => {
             [FREE, 35 * SEC],
           ],
           states: { [CHANNEL]: "judging", [other.channelId]: "judged" },
-          inUse: 0,
         });
         expect(scene.calls.slice(4)).toEqual([[LIMITED, 70 * SEC]]);
         expect(await records()).toEqual([
@@ -1517,7 +1560,7 @@ describe("judgment batches", () => {
         expect(await crowded()).toEqual({});
       }, 60_000);
 
-      test("with two cells and one connection's two channels both answered 429, another agent's post on another connection, there from before the pass, is judged in that pass on its one call and not crowded out: the two wait on in the line, holding no cell, and end unjudged at three minutes, their posts kept", async () => {
+      test("with one connection's two channels both answered 429, another agent's post on another connection, there from before the pass, is judged in that pass on its one call and not crowded out: the two wait on in the line and end unjudged at three minutes, their posts kept", async () => {
         const other = await otherAgent();
         const second = await listenTo("C0SECOND");
         // The limited connection's two channels are taken first, the newest.
@@ -1536,8 +1579,6 @@ describe("judgment batches", () => {
           midway = {
             calls: [...scene.calls].sort(),
             states: await states(),
-            inUse: (await db.transaction((tx) => cellsInUse(tx, sql`now()`)))
-              .total,
           };
           await scene.advance(OVERHEARD_FRESH_MS - 16 * SEC);
           await until(async () => {
@@ -1562,7 +1603,6 @@ describe("judgment batches", () => {
             [second.channelId]: "judging",
             [other.channelId]: "judged",
           },
-          inUse: 0,
         });
         // The other agent's one call; the two channels' five each.
         expect(

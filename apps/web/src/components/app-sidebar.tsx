@@ -44,6 +44,7 @@ import {
   type MessageKey,
   useI18n,
 } from "../i18n/i18n.tsx";
+import { EgressRequestMarker } from "./egress-request-marker.tsx";
 import { MAIN_CONTENT_ID } from "./main.tsx";
 import { SkillPendingMarker } from "./skill-pending-marker.tsx";
 import { chooseTheme, THEMES, type Theme, useTheme } from "./theme.ts";
@@ -64,8 +65,10 @@ type NavPath =
   | "/settings/workspace/limits"
   | "/settings/workspace/audit-log"
   | "/settings/workspace/ownerless-agents"
+  | "/settings/workspace/session-cleanups"
   | "/settings/workspace/model-connections"
   | "/settings/workspace/mcp-servers"
+  | "/settings/workspace/network-access"
   | "/settings/workspace/skills"
   | "/settings/linked-accounts"
   | "/settings/login-sessions"
@@ -279,6 +282,14 @@ export function useWorkspaceSettingsNavGroups(): readonly NavGroup[] {
       icon: SettingsIcon,
     });
   }
+  // The addresses agents reach without a credential: the managers' to change.
+  if (workspaceManage) {
+    agentConnections.push({
+      to: "/settings/workspace/network-access",
+      label: "networkAccess.nav",
+      icon: SettingsIcon,
+    });
+  }
   // The managers register and approve skills. A member reads the library at
   // its address, as with the other pages this group leaves out for them.
   if (workspaceManage) {
@@ -301,6 +312,14 @@ export function useWorkspaceSettingsNavGroups(): readonly NavGroup[] {
     workspace.push({
       to: "/settings/workspace/ownerless-agents",
       label: "ownerlessAgents.nav",
+      icon: SettingsIcon,
+    });
+  }
+  // The sessions the cleanup told, hid or put off: the workspace managers'.
+  if (useHasPermission("session.admin_list")) {
+    workspace.push({
+      to: "/settings/workspace/session-cleanups",
+      label: "sessionCleanups.nav",
       icon: SettingsIcon,
     });
   }
@@ -521,6 +540,7 @@ function NavSection({
             <span className="min-w-0 flex-1 truncate">{t(item.label)}</span>
             {item.to === "/sessions" ? <WaitingBadge /> : null}
             {item.to === "/settings/workspace" ? <SkillPendingMarker /> : null}
+            {item.to === "/settings/workspace" ? <EgressRequestMarker /> : null}
           </Link>
         ))}
       </div>

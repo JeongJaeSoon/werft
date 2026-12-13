@@ -28,6 +28,10 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { createApiApp } from "../apps/control-host/src/api/app.ts";
 import { registerSessionRoutes } from "../apps/control-host/src/api/routes/sessions/sessions.ts";
+import {
+  bearerFor,
+  storedKeys,
+} from "../apps/control-host/src/api/test-support/bearer.ts";
 import { testCatalog } from "../apps/control-host/src/testing/catalog.ts";
 import {
   allowingPolicy,
@@ -95,7 +99,6 @@ integration("tool call audit end to end", () => {
         reader: createPostgresSessionReader(db),
         catalog,
         limits: {
-          queuedInputLimitPerSession: 1_000,
           storageLimitBytes: 1e15,
           sessionCostLimitUsd: 1_000,
           sessionTokenLimit: null,
@@ -118,7 +121,7 @@ integration("tool call audit end to end", () => {
       },
     });
     const app = createApiApp({
-      authMode: "none",
+      keyStore: storedKeys(db),
       registerRoutes: (router) => registerSessionRoutes(router, sessions),
     });
     server = Bun.serve({ port: 0, fetch: (request) => app.fetch(request) });
@@ -136,7 +139,7 @@ integration("tool call audit end to end", () => {
       headers: {
         "Content-Type": "application/json",
         "Idempotency-Key": crypto.randomUUID(),
-        "X-Owner-Id": owner,
+        Authorization: bearerFor(owner),
       },
       body: JSON.stringify({
         agent_release_id: releaseId,
@@ -557,7 +560,7 @@ integration("tool call audit end to end", () => {
         },
       });
       const more = await createPostgresSessionUnitOfWork(db).appendInputAtomic({
-        limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+        limits: { storageLimitBytes: 1e15 },
         principal: { ownerId: owner },
         sessionId: worker.sessionId,
         idempotencyKey: crypto.randomUUID(),
