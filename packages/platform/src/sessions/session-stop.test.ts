@@ -62,7 +62,9 @@ function stopWith(
   const result = stop.stop(testCaller("owner-a"), SESSION, {
     idempotencyKey: "stop-1",
   });
-  return { result, calls, cancels, interrupts };
+  const restarted = () =>
+    stop.restart(testCaller("owner-a"), SESSION, { idempotencyKey: "stop-1" });
+  return { result, restarted, calls, cancels, interrupts };
 }
 
 describe("createSessionStop", () => {
@@ -183,6 +185,76 @@ describe("createSessionStop", () => {
     const run = stopWith({ outcome: "closed" });
     expect(await run.result).toEqual({ outcome: "closed" });
     expect(run.calls).toEqual(["cancel"]);
+  });
+});
+
+describe("restart", () => {
+  test("stops the work as a stop does, asking the store to mark the session in the same cancel", async () => {
+    const run = stopWith({
+      outcome: "cancelled",
+      cancelled: 2,
+      runningTurnId: "3",
+      closed: false,
+    });
+    await run.result;
+    run.calls.length = 0;
+    run.cancels.length = 0;
+
+    expect(await run.restarted()).toEqual({
+      outcome: "restarted",
+      interrupted: true,
+      cancelled: 2,
+      closed: false,
+    });
+    expect(run.calls).toEqual(["cancel", "interrupt"]);
+    expect(run.cancels).toMatchObject([
+      { sessionId: SESSION, idempotencyKey: "stop-1", restart: true },
+    ]);
+  });
+
+  test("a stop asks for no restart", async () => {
+    const run = stopWith({
+      outcome: "cancelled",
+      cancelled: 1,
+      runningTurnId: null,
+      closed: false,
+    });
+    await run.result;
+    expect(run.cancels.map((cancel) => "restart" in cancel)).toEqual([false]);
+  });
+
+  test("is a restart with nothing running too: the next claim still starts a new context", async () => {
+    const run = stopWith({
+      outcome: "cancelled",
+      cancelled: 0,
+      runningTurnId: null,
+      closed: false,
+    });
+    expect(await run.restarted()).toEqual({
+      outcome: "restarted",
+      interrupted: false,
+      cancelled: 0,
+      closed: false,
+    });
+  });
+
+  test("a caller who may not control the session restarts nothing", async () => {
+    const run = stopWith(
+      { outcome: "cancelled", cancelled: 1, runningTurnId: "3", closed: false },
+      { authorization: policy("deny") },
+    );
+    await run.result;
+    expect(await run.restarted()).toEqual({ outcome: "not_permitted" });
+    expect(run.calls).toEqual([]);
+  });
+
+  test("a closed session, and one an operator decides on, are left as they are", async () => {
+    expect(await stopWith({ outcome: "closed" }).restarted()).toEqual({
+      outcome: "closed",
+    });
+    const held = stopWith({ outcome: "recovery_required" });
+    expect(await held.restarted()).toEqual({ outcome: "recovery_required" });
+    expect(held.calls).not.toContain("interrupt");
   });
 });
 

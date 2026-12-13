@@ -534,6 +534,7 @@ describe("OpenAPI document", () => {
         "/v1/sessions/{id}/push-requests/{push_request_id}/pull-request",
         "/v1/sessions/{id}/push-requests/{push_request_id}/pull-request/comments",
         "/v1/sessions/{id}/recovery-decisions",
+        "/v1/sessions/{id}/restart",
         "/v1/sessions/{id}/resume",
         "/v1/sessions/{id}/share",
         "/v1/sessions/{id}/takeover",

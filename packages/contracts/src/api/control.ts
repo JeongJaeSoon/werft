@@ -75,6 +75,22 @@ export const recoveryDecisionRequestSchema = z.discriminatedUnion("decision", [
     .object({ ...recoveryDecisionBase, decision: z.literal("retry_restore") })
     .strict(),
 ]);
+// What a restart did at once. The new context itself starts with the
+// session's next worker, so nothing here waits on one.
+export const restartSessionResponseSchema = z
+  .object({
+    interrupted: z.boolean().meta({
+      description: "A turn was running and was asked to stop.",
+    }),
+    cancelled_turn_count: z.number().int().nonnegative().meta({
+      description: "Queued input that will not be processed.",
+    }),
+    closed: z.boolean().meta({
+      description:
+        "The session was a task whose first turn had not started: it was closed instead, and there is nothing to restart.",
+    }),
+  })
+  .strict();
 export const controlAcceptedResponseSchema = receiptAcceptedResponseSchema;
 /**
  * A turn a command would have carried on for its requester (a parked turn
@@ -167,6 +183,9 @@ export type RecoveryDecisionRequest = z.infer<
 >;
 export type ControlAcceptedResponse = z.infer<
   typeof controlAcceptedResponseSchema
+>;
+export type RestartSessionResponse = z.infer<
+  typeof restartSessionResponseSchema
 >;
 export type CarriedTurnRefusal = z.infer<typeof carriedTurnRefusalSchema>;
 export type ResumeSessionResponse = z.infer<typeof resumeSessionResponseSchema>;

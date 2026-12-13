@@ -58,7 +58,7 @@ export function createSessionStop(deps: {
   async function stopWork(
     actor: Caller,
     sessionId: string,
-    input: { idempotencyKey: string; restart?: true },
+    input: { idempotencyKey: string; restart?: true; refusals?: "thrown" },
   ): Promise<
     | { outcome: "not_permitted" | "closed" | "recovery_required" }
     | {
@@ -77,6 +77,7 @@ export function createSessionStop(deps: {
       // NOT_FOUND is how the policy refuses someone the session is hidden
       // from; retrying would only hold up the thread's later messages.
       if (
+        input.refusals !== "thrown" &&
         error instanceof SessionServiceError &&
         (error.code === "FORBIDDEN" || error.code === "NOT_FOUND")
       ) {
@@ -143,11 +144,13 @@ export function createSessionStop(deps: {
      * A stop that also opens a new context: the conversation so far is given
      * up, and the workspace, the thread and the session itself stay. Nothing
      * is run again. Asked under the same key, it marks nothing a second time.
+     * `refusals: "thrown"` is for a caller that answers the policy's own
+     * error (the API); a thread is told `not_permitted` either way.
      */
     async restart(
       actor: Caller,
       sessionId: string,
-      input: { idempotencyKey: string },
+      input: { idempotencyKey: string; refusals?: "thrown" },
     ): Promise<SessionRestartResult> {
       const stopped = await stopWork(actor, sessionId, {
         ...input,
