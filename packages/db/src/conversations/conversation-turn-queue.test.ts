@@ -2010,10 +2010,10 @@ describe("a lease that ends with its turn's model call in flight", () => {
         lease,
         rowsOf,
         end: () => ends(queue, held, leasedAt),
-        report: (callId: typeof call.callId) =>
+        report: (callId: typeof call.callId, of = exchangeId) =>
           calls.settleAtomic({
             callId,
-            exchangeId,
+            exchangeId: of,
             usage: USAGE,
             priceFor: () => ({ costUsd: 0.0021, pricedBy: "table" }),
           }),
@@ -2076,6 +2076,67 @@ describe("a lease that ends with its turn's model call in flight", () => {
           { call_id: s.call.callId, state: "reserved", unknown: true },
         ],
       });
+    }, 60_000);
+
+    test("the turn's calls not in flight are left as they were: one still reserved keeps its state and a reservation of no unknown end, and one settled its cost", async () => {
+      const s = await scene();
+      const turnId = s.dying.turn.turn_id;
+      const answered = crypto.randomUUID();
+      const settled = await s.grant(s.dying.plain, answered);
+      expect(settled.outcome).toBe("ok");
+      expect(await s.report(settled.callId, answered)).toMatchObject({
+        outcome: "settled",
+      });
+      // A turn's call is written in flight, so the row is set reserved here,
+      // as its check has one: bound to no exchange and not started.
+      const reserved = await s.grant(s.dying.plain, crypto.randomUUID());
+      expect(reserved.outcome).toBe("ok");
+      await s.client.query(
+        "UPDATE conversation_calls SET state = 'reserved', exchange_id = NULL, started_at = NULL WHERE id = $1",
+        [reserved.callId],
+      );
+      const of = async (callId: string) => {
+        const rows = await s.rowsOf(turnId);
+        return {
+          call: rows.calls.find((row) => row.id === callId),
+          reservation: rows.reservations.find((row) => row.call_id === callId),
+        };
+      };
+      const before = {
+        reserved: await of(reserved.callId),
+        settled: await of(settled.callId),
+      };
+      expect(before).toEqual({
+        reserved: {
+          call: expect.objectContaining({ state: "reserved", ended: false }),
+          reservation: {
+            call_id: reserved.callId,
+            state: "reserved",
+            unknown: false,
+          },
+        },
+        settled: {
+          call: expect.objectContaining({ state: "settled", cost_usd: 0.0021 }),
+          reservation: {
+            call_id: settled.callId,
+            state: "settled",
+            unknown: false,
+          },
+        },
+      });
+
+      await s.end();
+
+      expect(await of(s.call.callId)).toEqual({
+        call: expect.objectContaining({ state: "timed_out", ended: true }),
+        reservation: {
+          call_id: s.call.callId,
+          state: "reserved",
+          unknown: true,
+        },
+      });
+      expect(await of(reserved.callId)).toEqual(before.reserved);
+      expect(await of(settled.callId)).toEqual(before.settled);
     }, 60_000);
 
     test("the model's late report is cost alone: the call is settled at what it says, and the ended turn, the next turn's lease, its permit's count and its call in flight stay as they were", async () => {
