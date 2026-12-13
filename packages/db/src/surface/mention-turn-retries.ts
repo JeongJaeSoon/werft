@@ -176,11 +176,14 @@ export function createPostgresMentionTurnRetries(
                   AND left(o.dedupe_key, ${MENTION_RETRY_NOTICE_KEY_PREFIX.length})
                     <> ${MENTION_RETRY_NOTICE_KEY_PREFIX})
               -- A call whose report came past the wait counts as one still
-              -- out then, whichever pass reads it.
-              OR EXISTS (SELECT 1 FROM conversation_calls c
-                WHERE c.conversation_turn_id = t.id
-                  AND c.ended_at > q.ended_at
-                    + ${MENTION_TURN_CALL_SETTLE_WAIT_MS} * interval '1 millisecond')) AS went_out,
+              -- out then, whichever pass reads it. Not of a try its lease's
+              -- end closed: its calls left flight with it, and what a
+              -- provider reports of one later is its cost alone.
+              OR (q.outcome ->> 'reason' IS DISTINCT FROM 'lease_expired'
+                AND EXISTS (SELECT 1 FROM conversation_calls c
+                  WHERE c.conversation_turn_id = t.id
+                    AND c.ended_at > q.ended_at
+                      + ${MENTION_TURN_CALL_SETTLE_WAIT_MS} * interval '1 millisecond'))) AS went_out,
             EXISTS (SELECT 1 FROM conversation_calls c
               WHERE c.conversation_turn_id = t.id
                 AND c.state = 'in_flight') AS call_in_flight,

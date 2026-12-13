@@ -561,7 +561,8 @@ function deadUnknownCandidates(
   const conversationCallDead = sql`EXISTS (
     SELECT 1 FROM ${conversationCalls}
     WHERE ${conversationCallOf}
-      AND ${conversationCalls.state} = 'in_flight'
+      -- Timed out: a turn's call its lease's end took out of flight.
+      AND ${conversationCalls.state} IN ('in_flight', 'timed_out')
       AND ${conversationCalls.unknownAt} IS NOT NULL
       AND ${conversationCalls.startedAt} < ${fromDbNow(-PROVIDER_EXCHANGE_LEASE_MS)}
       AND ${conversationCalls.startedAt} < ${callMaxPast}

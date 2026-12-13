@@ -81,7 +81,8 @@ export type EnqueueConversationTurn = {
 /**
  * The conversation turns waiting for a runtime and held by one. A turn is
  * leased to one runtime at most once: it ends with that runtime's report or
- * with its lease, and is never handed out again.
+ * with its lease, and is never handed out again. A lease its runtime beats
+ * for ends sooner than its own end once the beats stop.
  */
 export interface ConversationTurnQueue {
   /**
@@ -130,6 +131,24 @@ export interface ConversationTurnQueue {
     runtimeId: ConversationRuntimeId;
     now: Date;
   }): Promise<string[]>;
+  /**
+   * Takes a runtime's beat for the leases it says it holds: each it does hold,
+   * its lease still running at `now`, ends `beatLeaseMs` after `now` from then
+   * on, never past the end the lease was given (a lease never beaten for runs
+   * to that end). A lease that ran out is not brought back. `lost`: the turns
+   * named that this runtime holds no longer, or never did; `expired`: those of
+   * them whose lease ran out under it (`lease_expired`), as a runtime that
+   * still beats does not expect.
+   */
+  beat(input: {
+    runtimeId: ConversationRuntimeId;
+    leases: readonly {
+      turnId: ConversationTurnId;
+      leaseId: ConversationTurnLeaseId;
+    }[];
+    now: Date;
+    beatLeaseMs: number;
+  }): Promise<{ lost: ConversationTurnId[]; expired: ConversationTurnId[] }>;
   report(input: {
     turnId: ConversationTurnId;
     leaseId: ConversationTurnLeaseId;

@@ -140,6 +140,23 @@ export function registerConversationRuntimeRoutes(
   );
 
   router.post(
+    `${CONVERSATION_RUNTIME_ROUTE_PREFIX}/heartbeat`,
+    async (context) => {
+      const { request, response } = CONVERSATION_RUNTIME_ROUTES["/heartbeat"];
+      const body = await parseJsonBody(context, request);
+      // Timed here, as the beat is taken: the body names no time.
+      const lost = await deps.turns.beat({
+        runtimeId: body.runtime_id,
+        leases: body.leases.map((lease) => ({
+          turnId: lease.turn_id,
+          leaseId: lease.lease_id,
+        })),
+      });
+      return jsonWithSchema(context, response, { lost });
+    },
+  );
+
+  router.post(
     `${CONVERSATION_RUNTIME_ROUTE_PREFIX}/read-tool`,
     async (context) => {
       const { request, response } = CONVERSATION_RUNTIME_ROUTES["/read-tool"];

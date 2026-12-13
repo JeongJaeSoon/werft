@@ -495,7 +495,7 @@ EGRESS_PRIVATE_ALLOWLIST=api:3200,host.docker.internal:3200,api:4319
 
 | 변수 | 읽는 곳 | 기본값 | 허용 범위 |
 |---|---|---|---|
-| `CONVERSATION_RUNTIME_TOKEN` | api, 대화 런타임(같은 값) | 없음 | 최소 32자. 런타임의 네 route(`/internal/conversation-runtime/next-turn`, `/internal/conversation-runtime/turn-result`, `/internal/conversation-runtime/read-tool`, `/internal/conversation-runtime/decision-tool`)만 여는 bearer다. 다른 `/internal` route에 내면 403이다. api에 없으면 네 route와 운영자 명령이 꺼지고, 런타임에 없으면 런타임이 기동을 거부한다. Helm에서는 Secret의 같은 이름 key |
+| `CONVERSATION_RUNTIME_TOKEN` | api, 대화 런타임(같은 값) | 없음 | 최소 32자. 런타임의 다섯 route(`/internal/conversation-runtime/next-turn`, `/internal/conversation-runtime/turn-result`, `/internal/conversation-runtime/heartbeat`, `/internal/conversation-runtime/read-tool`, `/internal/conversation-runtime/decision-tool`)만 여는 bearer다. 다른 `/internal` route에 내면 403이다. api에 없으면 다섯 route와 운영자 명령이 꺼지고, 런타임에 없으면 런타임이 기동을 거부한다. Helm에서는 Secret의 같은 이름 key |
 | `CONVERSATION_RUNTIME_TOKEN_PREVIOUS` | api | 없음 | 바꾸는 중인 옛 bearer. 새 값과 함께 받는다. 옛 값을 여기에, 새 값을 `CONVERSATION_RUNTIME_TOKEN`에 두고 api와 런타임을 다시 띄운 뒤 이 값을 지운다 |
 | `CONVERSATION_TURN_SOCKET` | api | `/tmp/werft-conversation-turns.sock` | 운영자 명령이 api에 턴을 맡기는 unix socket 경로. 같은 컨테이너 안에서만 닿는다 |
 | `CONVERSATION_TOPICS_DIR` | 대화 런타임 | compose와 chart는 `/conversation` | 주제별 임시 디렉터리를 만드는 tmpfs 경로. 필수 |

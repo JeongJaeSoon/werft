@@ -38,7 +38,10 @@ import {
   sql,
 } from "drizzle-orm";
 import { notifyAfterCommit } from "../commit-notices.ts";
-import { topicCallInProgress } from "../limits/index.ts";
+import {
+  closeLeaseEndedTurnCalls,
+  topicCallInProgress,
+} from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import {
   conversationRuntimeReports,
@@ -593,8 +596,8 @@ export function createPostgresConversationTurnQueue(
       .where(eq(queue.turnId, turnId));
   }
 
-  // Ends the topic's leased turns `which` picks as `lease_expired`; answers
-  // the runtime each was leased to.
+  // Ends the topic's leased turns `which` picks as `lease_expired`, each
+  // one's calls in flight with it; answers the runtime each was leased to.
   async function expireLeased(
     tx: Database,
     topicId: ConversationTopicId,
@@ -611,6 +614,10 @@ export function createPostgresConversationTurnQueue(
       })
       .where(and(eq(queue.topicId, topicId), eq(queue.state, "leased"), which))
       .returning({ turnId: queue.turnId, runtimeId: queue.runtimeId });
+    await closeLeaseEndedTurnCalls(
+      tx,
+      expired.map((row) => row.turnId),
+    );
     await told(tx, ...expired.map((row) => row.turnId));
     if (expired.length > 0) await wakeSlack(tx, "turn_ended");
     return expired.flatMap((row) => row.runtimeId ?? []);
@@ -1109,6 +1116,53 @@ export function createPostgresConversationTurnQueue(
         });
       }
       return holders;
+    },
+
+    // One statement on the rows named, locked in one order, under no topic's
+    // lock and after no sweep: a beat waits on nothing but those rows. Whoever
+    // ends a lease judges the row again once this has written it, and this
+    // one once that has.
+    async beat({ runtimeId, leases, now, beatLeaseMs }) {
+      if (leases.length === 0) return { lost: [], expired: [] };
+      const at = sql`${now.toISOString()}::timestamptz`;
+      const named = sql.join(
+        leases.map(
+          (lease) => sql`(${lease.turnId}::uuid, ${lease.leaseId}::uuid)`,
+        ),
+        sql`, `,
+      );
+      const mine = sql`(q.turn_id, q.lease_id) IN (${named})
+        AND q.runtime_id = ${runtimeId}::uuid`;
+      const idsOf = (result: unknown) =>
+        new Set(rowsOf<{ turn_id: string }>(result).map((row) => row.turn_id));
+      const kept = idsOf(
+        await db.execute(sql`
+          WITH held AS (
+            SELECT q.turn_id FROM ${queue} q
+            WHERE ${mine} AND q.state = 'leased' AND q.lease_expires_at > ${at}
+            ORDER BY q.turn_id FOR UPDATE)
+          UPDATE ${queue} q SET
+            lease_ends_by = coalesce(q.lease_ends_by, q.lease_expires_at),
+            lease_expires_at = least(
+              coalesce(q.lease_ends_by, q.lease_expires_at),
+              ${at} + ${beatLeaseMs}::int * interval '1 millisecond')
+          FROM held WHERE q.turn_id = held.turn_id
+          RETURNING q.turn_id::text AS turn_id`),
+      );
+      const lost = leases
+        .map((lease) => lease.turnId)
+        .filter((turnId) => !kept.has(turnId.toLowerCase()));
+      if (lost.length === 0) return { lost, expired: [] };
+      const ranOut = idsOf(
+        await db.execute(sql`
+          SELECT q.turn_id::text AS turn_id FROM ${queue} q
+          WHERE ${mine} AND ((q.state = 'leased' AND q.lease_expires_at <= ${at})
+            OR (q.state = 'ended' AND q.outcome ->> 'reason' = 'lease_expired'))`),
+      );
+      return {
+        lost,
+        expired: lost.filter((turnId) => ranOut.has(turnId.toLowerCase())),
+      };
     },
 
     report: ({ turnId, leaseId, runtimeId, result, now }) =>

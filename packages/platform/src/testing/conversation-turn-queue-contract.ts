@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import {
+  CONVERSATION_TURN_BEAT_LEASE_MS,
   CONVERSATION_TURN_LEASE_MS,
   type ConversationInputId,
   type ConversationRuntimeTurn,
@@ -83,6 +84,21 @@ function harness(subject: ConversationTurnQueueSubject) {
       const turn = await turns.nextTurn({ runtimeId, waitMs: 0 });
       if (turn === null) throw new Error("no turn was taken");
       return turn;
+    },
+    /** The queue's answer to a runtime's beat for these leases, at the clock's time. */
+    beat(
+      held: readonly Pick<ConversationRuntimeTurn, "turn_id" | "lease_id">[],
+      runtimeId = runtimeA,
+    ) {
+      return turns.queue.beat({
+        runtimeId,
+        leases: held.map((turn) => ({
+          turnId: turn.turn_id,
+          leaseId: turn.lease_id,
+        })),
+        now: at(),
+        beatLeaseMs: CONVERSATION_TURN_BEAT_LEASE_MS,
+      });
     },
     report(
       taken: ConversationRuntimeTurn,
@@ -271,6 +287,145 @@ export function conversationTurnQueueContract(
         }),
       ).toEqual([]);
       expect(await h.report(b, done, runtimeB)).toBe("recorded");
+    });
+
+    test("a lease its runtime beat for ends 30 s after its last beat, and one never beaten for runs its whole length: the quiet turn's late report is refused, its topic's next turn goes, and it is never handed out again", async () => {
+      expect(CONVERSATION_TURN_BEAT_LEASE_MS).toBe(30_000);
+      const h = harness(subject);
+      const beaten = await h.enqueue();
+      const behind = await h.enqueue({ sameTopicAs: beaten });
+      const unbeaten = await h.enqueue();
+      const held = await h.take();
+      const other = await h.take();
+      expect([held.turn_id, other.turn_id]).toEqual([
+        beaten.turn_id,
+        unbeaten.turn_id,
+      ]);
+      const outcomeOf = (turn: { turn_id: typeof held.turn_id }) =>
+        h.turns.queue.outcome(turn.turn_id, h.at());
+      const expired = { outcome: "failed", reason: "lease_expired" } as const;
+
+      h.advance(1_000);
+      expect(await h.beat([held])).toEqual({ lost: [], expired: [] });
+      h.advance(CONVERSATION_TURN_BEAT_LEASE_MS - 1);
+      expect(await outcomeOf(beaten)).toBe("pending");
+      h.advance(1);
+      expect(await outcomeOf(beaten)).toEqual(expired);
+      expect(await outcomeOf(unbeaten)).toBe("pending");
+      expect(await h.report(held)).toBe("lease_expired");
+      // Two minutes before the lease it was given would have run out.
+      expect((await h.take(runtimeB)).turn_id).toBe(behind.turn_id);
+      expect(
+        await h.turns.nextTurn({ runtimeId: runtimeB, waitMs: 0 }),
+      ).toBeNull();
+
+      h.advance(CONVERSATION_TURN_LEASE_MS - 31_000 - 1);
+      expect(await outcomeOf(unbeaten)).toBe("pending");
+      h.advance(1);
+      expect(await outcomeOf(unbeaten)).toEqual(expired);
+    });
+
+    test("each beat moves a lease's end 30 s on, never past the end the lease was given; a beat at that end brings nothing back", async () => {
+      const h = harness(subject);
+      const turn = await h.enqueue();
+      const taken = await h.take();
+      const outcome = () => h.turns.queue.outcome(turn.turn_id, h.at());
+
+      // Beats 20 s apart: each lands inside the 30 s the one before gave.
+      for (let ms = 20_000; ms < CONVERSATION_TURN_LEASE_MS; ms += 20_000) {
+        h.advance(20_000);
+        expect([ms, await h.beat([taken])]).toEqual([
+          ms,
+          { lost: [], expired: [] },
+        ]);
+        expect([ms, await outcome()]).toEqual([ms, "pending"]);
+      }
+      // The last beat, at 140 s, gave it to 150 s and not to 170 s.
+      h.advance(9_999);
+      expect(await outcome()).toBe("pending");
+      h.advance(1);
+      // Before anything else looked at the queue: the lease is over all the same.
+      expect(await h.beat([taken])).toEqual({
+        lost: [taken.turn_id],
+        expired: [taken.turn_id],
+      });
+      expect(await outcome()).toEqual({
+        outcome: "failed",
+        reason: "lease_expired",
+      });
+      expect(await h.report(taken)).toBe("lease_expired");
+    });
+
+    test("a beat keeps no lease but its runtime's own, and names what that runtime holds no longer: a turn reported, another's, one still waiting and one unknown are lost, and only a lease that ran out is expired", async () => {
+      const h = harness(subject);
+      const mine = await h.enqueue();
+      const waiting = await h.enqueue({ sameTopicAs: mine });
+      const reported = await h.enqueue();
+      const others = await h.enqueue();
+      const a = await h.take();
+      const r = await h.take();
+      const o = await h.take(runtimeB);
+      expect([a.turn_id, r.turn_id, o.turn_id]).toEqual([
+        mine.turn_id,
+        reported.turn_id,
+        others.turn_id,
+      ]);
+      expect(await h.report(r)).toBe("recorded");
+      const lease = () =>
+        conversationTurnLeaseIdSchema.parse(crypto.randomUUID());
+      const unknown = {
+        turn_id: conversationTurnIdSchema.parse(crypto.randomUUID()),
+        lease_id: lease(),
+      };
+      const outcomeOf = (turn: { turn_id: typeof a.turn_id }) =>
+        h.turns.queue.outcome(turn.turn_id, h.at());
+
+      h.advance(1_000);
+      expect(
+        await h.beat([
+          a,
+          r,
+          o,
+          { turn_id: waiting.turn_id, lease_id: lease() },
+          unknown,
+        ]),
+      ).toEqual({
+        lost: [r.turn_id, o.turn_id, waiting.turn_id, unknown.turn_id],
+        expired: [],
+      });
+      // Its own turn under another lease, and another runtime under its lease.
+      h.advance(19_000);
+      expect(await h.beat([{ ...a, lease_id: lease() }])).toEqual({
+        lost: [a.turn_id],
+        expired: [],
+      });
+      expect(await h.beat([a], runtimeB)).toEqual({
+        lost: [a.turn_id],
+        expired: [],
+      });
+
+      // Neither of those kept it: it ends 30 s after its own beat, at 31 s.
+      h.advance(10_999);
+      expect(await outcomeOf(mine)).toBe("pending");
+      h.advance(1);
+      expect(await h.beat([a])).toEqual({
+        lost: [a.turn_id],
+        expired: [a.turn_id],
+      });
+      expect(await outcomeOf(mine)).toEqual({
+        outcome: "failed",
+        reason: "lease_expired",
+      });
+      // Ended, it stays lost and expired to its runtime, and its report is refused.
+      expect(await h.beat([a])).toEqual({
+        lost: [a.turn_id],
+        expired: [a.turn_id],
+      });
+      expect(await h.report(a)).toBe("lease_expired");
+      // The other runtime's lease, named in a beat not its own, was not shortened.
+      h.advance(60_000);
+      expect(await outcomeOf(others)).toBe("pending");
+      expect(await h.report(o, done, runtimeB)).toBe("recorded");
     });
 
     test("a turn no runtime takes in time ends as not taken, and none takes it after", async () => {
@@ -690,7 +845,7 @@ export function conversationTurnQueueContract(
       );
     });
 
-    test("over seeded runs of enqueues, leases, reports and leases running out, a topic never has two turns out, each lease hands out the first of the lease order, and every turn ends", async () => {
+    test("over seeded runs of enqueues, leases, beats, reports and leases running out, a topic never has two turns out, each lease hands out the first of the lease order, a beat loses only the leases that ran out, and every turn ends", async () => {
       for (const seed of [20261206, 7, 4620]) {
         // A fresh queue for each run.
         subject = await subjectOf();
@@ -715,6 +870,9 @@ export function conversationTurnQueueContract(
           turn: QueuedConversationTurn;
           state: "queued" | "leased" | "ended";
           taken?: ConversationRuntimeTurn;
+          /** When its lease runs out, and the end it was given. */
+          leaseEnds?: number;
+          endsBy?: number;
         };
         const model: Modelled[] = [];
         const topicOf = (entry: Modelled) => entry.turn.scope.topic_id;
@@ -753,10 +911,43 @@ export function conversationTurnQueueContract(
           if (taken === null || expected === null) return false;
           expected.state = "leased";
           expected.taken = taken;
+          expected.endsBy = h.at().getTime() + CONVERSATION_TURN_LEASE_MS;
+          expected.leaseEnds = expected.endsBy;
           return true;
+        };
+        // Time passes: the leases whose end has come are over.
+        const pass = (ms: number) => {
+          h.advance(ms);
+          for (const entry of out()) {
+            if ((entry.leaseEnds ?? 0) <= h.at().getTime()) {
+              entry.state = "ended";
+            }
+          }
         };
         for (let event = 0; event < 60; event += 1) {
           const step = `seed ${seed}, event ${event}`;
+          // Every third event the runtime beats for all it took and has not
+          // reported: those still out are kept 30 s more, the rest are lost.
+          if (event % 3 === 0) {
+            const named = model.filter((entry) => entry.taken !== undefined);
+            const held = out();
+            const beat =
+              named.length === 0
+                ? { lost: [] }
+                : await h.beat(named.flatMap((entry) => entry.taken ?? []));
+            expect([step, beat.lost]).toEqual([
+              step,
+              named
+                .filter((entry) => !held.includes(entry))
+                .map((entry) => entry.turn.turn_id),
+            ]);
+            for (const entry of held) {
+              entry.leaseEnds = Math.min(
+                entry.endsBy ?? 0,
+                h.at().getTime() + CONVERSATION_TURN_BEAT_LEASE_MS,
+              );
+            }
+          }
           const roll = random();
           if (roll < 0.4) {
             const priorityClass = pick([
@@ -797,9 +988,12 @@ export function conversationTurnQueueContract(
             ]);
             entry.state = "ended";
           } else {
-            // Every lease out runs out at once.
-            h.advance(CONVERSATION_TURN_LEASE_MS);
-            for (const entry of out()) entry.state = "ended";
+            // The leases beaten for run out, or every lease out at once.
+            pass(
+              event % 2 === 0
+                ? CONVERSATION_TURN_BEAT_LEASE_MS
+                : CONVERSATION_TURN_LEASE_MS,
+            );
           }
         }
         // Whatever still waits is handed out and reported, in the same order.

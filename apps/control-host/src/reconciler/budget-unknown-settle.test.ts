@@ -514,6 +514,29 @@ describe("reservations of unknown end of an ended turn", () => {
       });
     });
 
+    test("an ended turn's call its lease's end timed out is settled as estimated too, with no slot to tell of: it left flight then", async () => {
+      const call = await turnCall("no_decision");
+      await pool.query(
+        "UPDATE conversation_calls SET state = 'timed_out', ended_at = now() WHERE id = $1",
+        [call.callId],
+      );
+      let told = 0;
+      await settleDeadUnknownBudget(db, {
+        limit: 1_000,
+        dryRun: false,
+        unknownEnded: async () => {
+          told += 1;
+        },
+      });
+      expect(told).toBe(0);
+      expect(await reservationOf(call.callId)).toMatchObject({
+        state: "resolved",
+        resolution: "estimated",
+        settledTokens: RESERVE.tokens,
+      });
+      expect(await callState(call.callId)).toBe("resolved");
+    });
+
     test("the reconciler's pass, settling an ended turn's call, tells a lease waiting on the slots", async () => {
       const call = await turnCall("no_decision");
       const told: string[] = [];

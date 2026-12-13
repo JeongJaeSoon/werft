@@ -29,6 +29,8 @@ type Lease = {
   id: ConversationTurnLeaseId;
   runtimeId: ConversationRuntimeId;
   expiresAt: Date;
+  /** The end it was given, kept from its first beat on; null while unbeaten. */
+  endsBy: Date | null;
 };
 
 type Entry = {
@@ -239,6 +241,7 @@ export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
         id: conversationTurnLeaseIdSchema.parse(crypto.randomUUID()),
         runtimeId,
         expiresAt: new Date(now.getTime() + leaseMs),
+        endsBy: null,
       };
       entries.set(first.id, {
         turn: entry.turn,
@@ -266,6 +269,45 @@ export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
         );
       }
       return holders;
+    },
+
+    async beat({ runtimeId, leases, now, beatLeaseMs }) {
+      const lost: ConversationTurnId[] = [];
+      const expired: ConversationTurnId[] = [];
+      for (const { turnId, leaseId } of leases) {
+        const entry = entries.get(turnId);
+        if (
+          entry?.state === "leased" &&
+          entry.lease.id === leaseId &&
+          entry.lease.runtimeId === runtimeId &&
+          now < entry.lease.expiresAt
+        ) {
+          const endsBy = entry.lease.endsBy ?? entry.lease.expiresAt;
+          const expiresAt = new Date(
+            Math.min(endsBy.getTime(), now.getTime() + beatLeaseMs),
+          );
+          entries.set(turnId, {
+            ...entry,
+            lease: { ...entry.lease, endsBy, expiresAt },
+          });
+          continue;
+        }
+        lost.push(turnId);
+        const held =
+          entry !== undefined &&
+          entry.state !== "queued" &&
+          entry.lease?.id === leaseId &&
+          entry.lease.runtimeId === runtimeId;
+        if (
+          held &&
+          (entry.state === "leased" ||
+            ("reason" in entry.outcome &&
+              entry.outcome.reason === "lease_expired"))
+        ) {
+          expired.push(turnId);
+        }
+      }
+      return { lost, expired };
     },
 
     async report({ turnId, leaseId, runtimeId, result, now }) {
