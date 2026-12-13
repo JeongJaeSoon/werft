@@ -13,6 +13,7 @@ import { eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import {
   createPostgresPendingRequests,
+  createPostgresTurnInterrupts,
   createPostgresWorkerUnitOfWork,
 } from "../index.ts";
 import * as schema from "../schema.ts";
@@ -55,7 +56,7 @@ const CATALOG: SessionCatalog = testSessionCatalog({
     },
   },
 });
-const LIMITS = { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 };
+const LIMITS = { storageLimitBytes: 1e15 };
 
 let client: PGlite;
 let db: PgliteDatabase<typeof schema>;
@@ -258,7 +259,7 @@ describe("confirmExecutionGoneAtomic: one transaction", () => {
     expect(before.signalled).toBe(0);
   });
 
-  test("a fault at the receipts of a turn left unknown leaves the turn, the attempt, the execution and the slot as they were", async () => {
+  test("a fault at the receipt of a turn its worker's going away failed leaves the turn, the attempt, the execution and the slot as they were", async () => {
     const worker = await turnInFlight();
     const before = await settledState(worker.sessionId, worker.executionId);
     await failEvery("UPDATE", "receipts");
@@ -424,7 +425,7 @@ describe("confirmExecutionGoneAtomic: one transaction", () => {
     });
   });
 
-  test("without the fault, both exits settle: the idle one signals its session, the one in flight leaves its turn unknown", async () => {
+  test("without the fault, both exits settle: the idle one signals its session, the one in flight fails its turn and keeps its session", async () => {
     const idle = await idleWithInputQueued();
     await confirm(idle.executionId);
     const idleAfter = await settledState(idle.sessionId, idle.executionId);
@@ -437,10 +438,11 @@ describe("confirmExecutionGoneAtomic: one transaction", () => {
     await confirm(busy.executionId);
     const busyAfter = await settledState(busy.sessionId, busy.executionId);
     expect(busyAfter.attempts).toEqual(["lost"]);
-    expect(busyAfter.turns.map(({ status }) => status)).toEqual([
-      "outcome_unknown",
-    ]);
-    expect(busyAfter.session?.admissionState).toBe("recovery_required");
+    expect(busyAfter.turns.map(({ status }) => status)).toEqual(["failed"]);
+    expect(busyAfter.session?.admissionState).toBe("active");
+    expect(busyAfter.session?.status).toBe("idle");
+    // Nothing runs the failed turn again by itself.
+    expect(busyAfter.signalled).toBe(0);
   });
 });
 
@@ -479,7 +481,42 @@ describe("confirmExecutionGoneAtomic: lock order", () => {
       "worker_credentials",
       "turns",
       "control_intents",
+      "push_intents",
+      "queue_messages",
       "receipts",
+      "events",
+    ]);
+  });
+
+  test("an exit that leaves its turn unknown, a person's interrupt of it still waiting, takes its locks in this order", async () => {
+    const worker = await turnInFlight();
+    const asked = await createPostgresTurnInterrupts(db).interruptAtomic({
+      principal: OWNER,
+      sessionId: worker.sessionId,
+      idempotencyKey: crypto.randomUUID(),
+      payloadHash: crypto.randomUUID(),
+      targetTurnId: "1",
+    });
+    expect(asked.outcome).toBe("accepted");
+    statements.length = 0;
+
+    await confirm(worker.executionId);
+
+    expect(
+      (await settledState(worker.sessionId, worker.executionId)).turns,
+    ).toEqual([{ sequence: 1, status: "outcome_unknown" }]);
+    // The unknown turn keeps its place on the queue, and no push to settle.
+    // No park is tried under an interrupt, so the requests come later.
+    expect(lockOrder(statements)).toEqual([
+      "worker_launches",
+      "sessions",
+      "attempts",
+      "executions",
+      "worker_credentials",
+      "turns",
+      "control_intents",
+      "receipts",
+      "pending_requests",
       "events",
     ]);
   });

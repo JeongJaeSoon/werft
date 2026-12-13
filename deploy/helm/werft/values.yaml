@@ -40,7 +40,7 @@ images:
     # profileDigestScheme: 1}. An image that also resumes older checkpoints
     # adds restorableSchemes: [1, 2] (it must include profileDigestScheme). Empty launches every session on this image, and
     # an upgrade can then keep this image but not replace it
-    # (the Kubernetes install page of the docs site (operate/kubernetes-deployment)).
+    # (the Kubernetes upgrade page of the docs site (upgrade-kubernetes)).
     runtime: {}
   # The release before, so a session whose checkpoint the current image
   # cannot restore resumes on it (WORKER_IMAGE_PREVIOUS). Its digest and
@@ -118,8 +118,6 @@ serviceAccounts:
 
 config:
   logLevel: info
-  # api-key, not none: workers reach the api through the proxy, and in
-  # `none` mode /v1 takes any X-Owner-Id as the caller.
   authMode: api-key
   # production | test. A setting that gives up a production guarantee for an
   # easier trial (checkpoints.objectsLost: forget) is accepted only on test;
@@ -138,10 +136,10 @@ config:
   tracing:
     ingestPort: 4319
   # Read by the api and the scheduler with one parser. The session limits
-  # (QUEUED_INPUT_LIMIT_PER_SESSION, STORAGE_LIMIT_BYTES,
-  # SESSION_COST_LIMIT_USD, SESSION_TOKEN_LIMIT), the turn time
+  # (STORAGE_LIMIT_BYTES, SESSION_COST_LIMIT_USD, SESSION_TOKEN_LIMIT), the
+  # turn time
   # (MAX_TURN_SECONDS) and the provider retries (PROVIDER_MAX_RETRIES) are
-  # the owner's, in Settings > Workspace > Execution limits: one still set
+  # the owner's, in Settings > Workspace > Execution settings: one still set
   # here goes to the migrate Job only, which carries it in while that limit
   # has nothing saved.
   limits:
@@ -150,10 +148,10 @@ config:
     region: ap-northeast-1
     # An S3-compatible endpoint (LocalStack, MinIO); empty is AWS.
     endpointUrl: ""
-  # The api, its checkpoint-gc and session-archive jobs and the scheduler read
-  # these alike. The chart refuses AWS_* and CHECKPOINT_OBJECT_* in any
-  # extraEnv or config.limits: there they would reach one role and split the
-  # object store.
+  # The api, its checkpoint-gc, session-archive and session-purge jobs and the
+  # scheduler read these alike. The chart refuses AWS_* and
+  # CHECKPOINT_OBJECT_* in any extraEnv or config.limits: there they would
+  # reach one role and split the object store.
   checkpoints:
     bucket: claude-sessions
     # s3 | disabled: run with no object store, every checkpoint refused.
@@ -314,8 +312,9 @@ egressProxy:
 # refused from the api Pods the runtime is not asking.
 conversationRuntime:
   enabled: false
-  # Above the few seconds it takes to cut a running turn and report it.
-  terminationGracePeriodSeconds: 30
+  # A stopped runtime lets its running turns end, each until its lease (150s)
+  # is up, then cuts one still running and reports it: the lease and 15s.
+  terminationGracePeriodSeconds: 165
   # The runtime reads its memory limit at start and runs (limit - 512Mi) /
   # 250Mi turns of different topics at once, keeping as many topic sessions,
   # each an engine process kept between turns: one idle after a turn measured
@@ -337,7 +336,7 @@ migrate:
     requests: {cpu: 100m, memory: 256Mi}
     limits: {memory: 1Gi}
 
-# The platform metrics (apps/docs/content/docs/run-server/self-hosting/operate/metrics.mdx): GET /metrics on port 9464
+# The platform metrics (apps/docs/content/docs/run-server/self-hosting/reference/metrics.mdx): GET /metrics on port 9464
 # in the Prometheus text format, computed from the database at each scrape.
 # Off by default. One replica, replaced with Recreate: every replica would
 # report the same installation-wide totals, so a second one is a duplicate
@@ -348,7 +347,7 @@ metrics:
   port: 9464
   # How the collector finds the Pod: Prometheus annotations, or a Datadog
   # Agent openmetrics check under ad.datadoghq.com/metrics.checks
-  # (apps/docs/content/docs/run-server/self-hosting/operate/metrics.mdx). For example:
+  # (apps/docs/content/docs/run-server/self-hosting/collect-metrics.mdx). For example:
   #   prometheus.io/scrape: "true"
   #   prometheus.io/port: "9464"
   podAnnotations: {}
@@ -387,13 +386,27 @@ checkpointGc:
 
 # Moves events of long-idle sessions into held objects under session-archive/.
 # How long idle, and whether it only counts, are the owner's in Settings >
-# Workspace > Execution limits: an afterDays or dryRun set here is carried
+# Workspace > Execution settings: an afterDays or dryRun set here is carried
 # there once by the migrate Job, while nothing is saved, and read by nothing
 # after. Runs only with CHECKPOINT_OBJECT_PROTECTION=locked. Must not run
 # while a backup is being taken.
 sessionArchive:
   enabled: true
   schedule: "0 5 * * 0"
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 1Gi}
+  nodeSelector: {}
+  tolerations: []
+
+# Purges the sessions deleted as long unused whose restore days ran out: their
+# objects, then their content rows. A session is deleted only while the
+# cleanup of unused sessions is on, so with it off this finds nothing. A
+# session comes due on any day, so it runs daily; one it finds later is purged
+# later, never earlier. Must not run while a backup is being taken.
+sessionPurge:
+  enabled: true
+  schedule: "0 6 * * *"
   resources:
     requests: {cpu: 100m, memory: 256Mi}
     limits: {memory: 1Gi}
@@ -425,11 +438,6 @@ worker:
   # with a turn open is never stopped. A stopped or timed-out session's
   # next message starts a new worker that resumes from its checkpoint.
   idleTimeoutSeconds: 1800
-  # Tool calls one turn of a session may make, its subagents' included: an
-  # integer from 1 to 100000. The scheduler hands it to the worker Pods as
-  # WORKER_MAX_TURN_TOOL_CALLS. The call past it ends that turn
-  # failed(tool_call_limit); the session stays and takes the next message.
-  maxTurnToolCalls: 500
   # Node disk a worker may use outside its PVC (mostly its log), request
   # and limit both; past it the kubelet evicts the Pod.
   ephemeralStorageMb: 1024
@@ -469,7 +477,7 @@ ingress:
   console:
     # Routes "/" (the web console the api serves) and answers /internal with
     # an ALB fixed-response 404 ahead of it; needs className alb. Read
-    # the Kubernetes install page of the docs site (operate/kubernetes-deployment) before turning it on.
+    # the access page of the docs site (access) before turning it on.
     enabled: false
 
 networkPolicy:

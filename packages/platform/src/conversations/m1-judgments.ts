@@ -1,16 +1,15 @@
 import {
-  CONVERSATION_CELLS_DEFAULT,
   type ConversationId,
   type ConversationInputId,
   type ConversationJudgmentId,
   type ConversationTopicId,
+  EGRESS_EXCHANGES_AT_ONCE,
   type JudgmentGrade,
   type JudgmentVoidedReason,
   type M1SummaryOutcome,
   type TaskProposalId,
   type TaskProposalStartResult,
 } from "@werft-ai/contracts";
-import { readSetting, type Setting } from "../limits/index.ts";
 import { startPolling } from "../polling.ts";
 import {
   batchChannelOf,
@@ -167,14 +166,12 @@ export interface M1JudgmentStore {
    * died, then takes the oldest waiting one with the other replies waiting
    * in its thread, oldest first: one judge takes a thread's replies, and
    * none of a thread whose earlier reply another judge holds. Empty when
-   * none waits, or when the installation's `cells` have no room for a
-   * thread (`cellFree`); unset, cells are not counted. `skip`: channels not
-   * to take from.
+   * none waits; turns running take nothing from it. `skip`: channels not to
+   * take from.
    */
   claimReplies(options?: {
     now?: Date;
     skip?: readonly JudgmentBatchChannel[];
-    cells?: number;
   }): Promise<ClaimedReplyJudgment[]>;
   /**
    * Whether the work of a reply held for its judgment (`m1_to_task`) is closed
@@ -209,28 +206,18 @@ export interface M1JudgmentStore {
     },
   ): Promise<M1ReplyWrite>;
   /**
-   * Gives back, till `until`, the cell of a judgment waiting out the
-   * provider's 429, and a reply's thread's call place: a turn may be handed
-   * out meanwhile.
+   * Gives back, till `until`, a reply's thread's call place while its
+   * judgment waits out the provider's 429 or line: a turn may be handed out
+   * meanwhile.
    */
   waiting(on: M1Waiting, until: Date): Promise<void>;
   /**
-   * Takes them back once the wait is over, as a claim takes them: under the
-   * cells' lock, when the installation's `cells` have one free (unset, cells
-   * are not counted). With none free it takes nothing and stays given back
-   * till `until`, to ask again (`waiting`): no count of asks and no time
-   * waited ends it. False, holding nothing more: a turn of the reply's
-   * thread was handed out since its claim (a thread takes one call at a
-   * time, the turn goes first, and it read the thread since). Then the
-   * thread's other claimed replies wait unclaimed again.
+   * Takes it back once the wait is over. False, holding nothing more: a
+   * turn of the reply's thread was handed out since its claim (a thread
+   * takes one call at a time, the turn goes first, and it read the thread
+   * since). Then the thread's other claimed replies wait unclaimed again.
    */
-  waited(
-    on: M1Waiting,
-    line?: { now?: Date } & (
-      | { cells?: undefined }
-      | { cells: number; until: Date }
-    ),
-  ): Promise<boolean | "waiting">;
+  waited(on: M1Waiting, line?: { now?: Date }): Promise<boolean>;
 }
 
 /** The batch or the claimed reply a judgment waits on. */
@@ -247,12 +234,11 @@ type M1WaitBegun = (on: M1Waiting) => void;
 /**
  * A judgment's wait on the store, till `till`. `lost`: what it gave back
  * went to a turn of its thread, so it ended without another call and holds
- * no cell.
+ * nothing.
  */
 function waitOn(
   store: Pick<M1JudgmentStore, "waiting" | "waited">,
   on: M1Waiting,
-  cells: Setting<number> | undefined,
   till: Date,
   begun: M1WaitBegun | undefined,
 ): M1Wait & { lost: boolean } {
@@ -263,12 +249,9 @@ function waitOn(
       await store.waiting(on, until);
       begun?.(on);
     },
-    async resume(until: Date) {
-      const back = await store.waited(
-        on,
-        cells === undefined ? {} : { cells: await readSetting(cells), until },
-      );
-      wait.lost = back === false;
+    async resume() {
+      const back = await store.waited(on);
+      wait.lost = !back;
       return back;
     },
   };
@@ -443,8 +426,6 @@ export function createM1BatchJudge(deps: {
   folder?: Pick<SummaryFolder, "fold">;
   speaker?: M1Speaker;
   logger?: VoidLogger;
-  /** The installation's cells, which a judgment back from a wait asks for. */
-  cells?: Setting<number>;
   onWait?: M1WaitBegun;
   clock?: () => number;
 }): JudgmentBatchJudge {
@@ -516,7 +497,6 @@ export function createM1BatchJudge(deps: {
         const wait = waitOn(
           deps.store,
           { batch: batch.id },
-          deps.cells,
           batchFreshTill(batch),
           deps.onWait,
         );
@@ -563,7 +543,7 @@ export function createM1BatchJudge(deps: {
           record,
           subject.posts.filter((post) => refs.has(post.ts)),
           {
-            // One that lost its wait holds no cell to be judged again with.
+            // One that lost its wait holds no place to be judged again with.
             final: rejudge || wait.lost,
             left: ids(left),
             ...(readAt === undefined ? {} : { readAt }),
@@ -776,8 +756,6 @@ type ReplyJudgmentDeps = {
   logger: {
     warn(message: string, fields?: Readonly<Record<string, unknown>>): void;
   } & VoidLogger;
-  /** The installation's cells, which a judgment back from a wait asks for. */
-  cells?: Setting<number>;
   onWait?: M1WaitBegun;
 };
 
@@ -799,7 +777,6 @@ async function judgeReply(
     const wait = waitOn(
       deps.store,
       { reply: claimed.id },
-      deps.cells,
       claimed.freshTill,
       deps.onWait,
     );
@@ -842,7 +819,7 @@ async function judgeReply(
         : { read: { body: post.body, editMark: post.editMark } }),
       ...(claimed.readAt === undefined ? {} : { readAt: claimed.readAt }),
       ...(claimed.claim === undefined ? {} : { claim: claimed.claim }),
-      // One that lost its wait holds no cell to be judged again with.
+      // One that lost its wait holds no place to be judged again with.
       ...(lost ? { final: true } : {}),
       ...waitedOutOf(),
     });
@@ -954,9 +931,9 @@ export const M1_POLL_INTERVAL_MS = 5_000;
 export const M1_RUN_BUDGET_MS = 30_000;
 /**
  * Judges what is due on every replica. A pass has as many places as the
- * installation's cells, read at its start; how many judgments run at once
- * over every replica is the
- * stores' to hold, each taking a cell under the cells' lock. Each
+ * egress proxy runs provider exchanges at once for one client
+ * (`EGRESS_EXCHANGES_AT_ONCE`): a judgment waits in the proxy's line and the
+ * provider's, and in no count of conversation turns. Each
  * time a place frees, a thread's waiting replies go before the buffer's
  * batches, so batches that fill the pass do not starve a reply; but while a
  * batch waits, threads take one place fewer, so replies do not starve it
@@ -966,12 +943,11 @@ export const M1_RUN_BUDGET_MS = 30_000;
  * judges, so a reply that comes meanwhile does not wait for the next pass.
  * Each batch and each reply is taken by one replica alone.
  *
- * A judgment that begins a wait, on the provider's limit or in line for a
- * cell, leaves its pass for the runner's waiting line: its place takes other
- * work, and the pass ends without it, so the next one is not put off. Having
- * given its cell back, it takes one again under the cells' lock when its
- * wait is over, and judges out of any pass. Its channel is not taken again
- * meanwhile, and it is counted in the pass it ends in or before.
+ * A judgment that begins a wait, on the provider's limit or its line, leaves
+ * its pass for the runner's waiting line: its place takes other work, and
+ * the pass ends without it, so the next one is not put off. When its wait is
+ * over it judges out of any pass. Its channel is not taken again meanwhile,
+ * and it is counted in the pass it ends in or before.
  */
 export function createM1JudgmentRunner(deps: {
   batches: JudgmentBatchStore;
@@ -985,8 +961,6 @@ export function createM1JudgmentRunner(deps: {
     info(message: string, fields?: Readonly<Record<string, unknown>>): void;
     warn(message: string, fields?: Readonly<Record<string, unknown>>): void;
   };
-  /** The installation's cells; left out, the setting's default. */
-  cells?: Setting<number>;
   /** The bytes of overheard text the buffer may hold (JUDGMENT_BUFFER_DISK_MB). */
   diskBytes?: number;
   clock?: () => number;
@@ -999,23 +973,17 @@ export function createM1JudgmentRunner(deps: {
     failed: 0,
   });
   const recheckMs = deps.recheckMs ?? M1_RECHECK_MS;
-  const cellsSetting = deps.cells ?? CONVERSATION_CELLS_DEFAULT;
   // By batch or reply: takes the work whose judgment began a wait out of its pass.
   const leaves = new Map<string, () => void>();
   const onWait: M1WaitBegun = (on) =>
     leaves.get("batch" in on ? on.batch : on.reply)?.();
-  const batchJudge = createM1BatchJudge({
-    ...deps,
-    cells: cellsSetting,
-    onWait,
-  });
+  const batchJudge = createM1BatchJudge({ ...deps, onWait });
   const replyDeps: ReplyJudgmentDeps = {
     store: deps.store,
     judge: deps.judge,
     ...(deps.speaker === undefined ? {} : { speaker: deps.speaker }),
     ...(deps.proposals === undefined ? {} : { proposals: deps.proposals }),
     logger: deps.logger,
-    cells: cellsSetting,
     onWait,
   };
   const batchDeps = {
@@ -1031,8 +999,7 @@ export function createM1JudgmentRunner(deps: {
   const batches = noBatches();
   const replies: ReplyJudgmentRun = { judged: 0, dropped: 0, voided: 0 };
   async function runOnce(stopped: () => boolean = () => false) {
-    const cells = await readSetting(cellsSetting);
-    const places = cells;
+    const places = EGRESS_EXCHANGES_AT_ONCE;
     const deadline = clock() + M1_RUN_BUDGET_MS;
     // A stop ends the pass after the judgments in hand.
     const going = () => !stopped() && clock() < deadline;
@@ -1045,7 +1012,6 @@ export function createM1JudgmentRunner(deps: {
     const takeThread = async (): Promise<Work | null> => {
       const thread = await deps.store.claimReplies({
         skip: [...busy, ...waitingChannels],
-        cells,
       });
       const [head] = thread;
       if (head === undefined) return null;
@@ -1057,7 +1023,6 @@ export function createM1JudgmentRunner(deps: {
     const takeBatch = async (): Promise<Work | null> => {
       const closed = await deps.batches.closeNext({
         skip: [...busy, ...waitingChannels, ...deferred],
-        cells,
         ...(deps.diskBytes === undefined ? {} : { diskBytes: deps.diskBytes }),
       });
       if (closed === null) return null;

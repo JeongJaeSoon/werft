@@ -11,6 +11,7 @@ import {
 } from "@werft-ai/platform";
 import { errorOf } from "../../../testing/api-error.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import { registerSessionCleanupRoutes } from "./session-cleanups.ts";
 
 const createApiApp = recordRouteErrors(
@@ -19,7 +20,7 @@ const createApiApp = recordRouteErrors(
 
 const WORKSPACE = crypto.randomUUID();
 const SESSION = crypto.randomUUID();
-const owner = { "X-Owner-Id": WORKSPACE };
+const owner = { Authorization: bearerFor(WORKSPACE) };
 
 // A put-off session as the list will carry one once the cleanup keeps them.
 const PAGE: ListSessionCleanupsResponse = {
@@ -57,7 +58,6 @@ const refused =
 
 function app(cleanups: Partial<SessionCleanupAdminService>) {
   return createApiApp({
-    authMode: "none",
     registerRoutes: (router) =>
       registerSessionCleanupRoutes(
         router,

@@ -25,6 +25,7 @@ import {
 import { errorOf } from "../../../../testing/api-error.ts";
 import { REQUEST_DEADLINE_MS } from "../../../deadline.ts";
 import { recordRouteErrors } from "../../../route-error-coverage.ts";
+import { bearerFor } from "../../../test-support/bearer.ts";
 import {
   checkBeyondRequest,
   listingBeyondRequest,
@@ -38,7 +39,10 @@ const createApiApp = recordRouteErrors(
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000f1";
 const ADMIN = "019a0000-0000-7000-8000-00000000a0a1";
 const ID = "019a0000-0000-7000-8000-00000000d0a1";
-const owner = { "X-Owner-Id": WORKSPACE, "Content-Type": "application/json" };
+const owner = {
+  Authorization: bearerFor(WORKSPACE),
+  "Content-Type": "application/json",
+};
 const base = "/v1/workspace/skill-repositories";
 const one = `${base}/${ID}`;
 
@@ -118,7 +122,6 @@ const send = async (
   headers: Record<string, string> = {},
 ): Promise<Response> =>
   createApiApp({
-    authMode: "none",
     registerRoutes: (router) =>
       registerSkillRepositoryRoutes(router, service as SkillRepositoryService),
   }).request(path, {

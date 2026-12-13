@@ -82,6 +82,7 @@ export function registerWorkerRoutes(
       principal: WorkerPrincipal,
       body: z.infer<Routes[P]["request"]>,
       token: string | null,
+      gone: AbortSignal,
     ) => Promise<z.input<Routes[P]["response"]>>,
   ) {
     const { request, response } = WORKER_PROTOCOL_ROUTES[path];
@@ -105,8 +106,16 @@ export function registerWorkerRoutes(
         principal.sessionId === claimed.session_id
           ? claimed
           : {};
+      const gone = context.req.raw.signal;
       return tracing.traceGatewayCall(context, scope, async () => {
-        const result = await mapped(() => handle(principal, body, token));
+        const result = await mapped(() =>
+          handle(principal, body, token, gone),
+        ).catch((error: unknown) => {
+          if (gone.aborted && error === gone.reason) return undefined;
+          throw error;
+        });
+        // Its caller left, and the call stopped for it: nobody reads this.
+        if (result === undefined) return context.body(null);
         return jsonWithSchema(context, response, result);
       });
     });
@@ -126,7 +135,9 @@ export function registerWorkerRoutes(
     }
     return gateway.bootstrapClaim(principal, body);
   });
-  call("/next-input", (principal, body) => gateway.nextInput(principal, body));
+  call("/next-input", (principal, body, _token, gone) =>
+    gateway.nextInput(principal, body, gone),
+  );
   // The token is judged in the statement that writes the beat, on the
   // heartbeat's own connections, so nothing here reads storage first. A body
   // that will not parse is refused after the token, as on every route.
@@ -170,6 +181,9 @@ export function registerWorkerRoutes(
   );
   call("/repository-pins", (principal, body) =>
     gateway.repositoryPins(principal, body),
+  );
+  call("/image-packages", (principal, body) =>
+    gateway.imagePackages(principal, body),
   );
   call("/memory-files", (principal, body) =>
     gateway.memoryFiles(principal, body),

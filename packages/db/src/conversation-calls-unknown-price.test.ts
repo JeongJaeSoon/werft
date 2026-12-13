@@ -20,6 +20,7 @@ import {
 import {
   type BudgetRoot,
   CONVERSATION_TURN_PERMIT_TOKEN_PREFIX,
+  chargeSettledUsage,
   conversationCallReserve,
   createConversationCalls,
   hashConversationCallToken,
@@ -89,8 +90,33 @@ const catalog = {
       },
       models: [UNPRICED],
     },
+    // Inside the operator's network, with no billing declared.
+    "conn-relay": {
+      provider: {
+        kind: "litellm",
+        endpoint: "http://litellm:4000",
+        auth: { kind: "api_key", value: "k", ref: { stored: "c" } },
+      },
+      models: [PRICED, UNPRICED],
+      network: "private",
+    },
   },
 } as unknown as Pick<SessionCatalog, "connections">;
+
+// The relay's stored row, which a settlement reads its network from.
+async function relayRow() {
+  await db.insert(schema.providerConnections).values({
+    id: "conn-relay",
+    definition: {
+      kind: "litellm",
+      endpoint: "http://litellm:4000",
+      auth: { kind: "api_key", stored: "connection:conn-relay" },
+    },
+    credentialSource: "stored",
+    origin: "console",
+    network: "private",
+  });
+}
 
 const usageOf = (model: string, inputTokens: number): ProviderUsage => ({
   model,
@@ -193,10 +219,7 @@ async function used(
     callId: granted.callId,
     exchangeId,
     usage: answer,
-    priceFor: (row) =>
-      row.unmetered
-        ? { costUsd: 0, pricedBy: "unmetered" }
-        : priceSettledUsage(answer, row.model),
+    priceFor: (row) => chargeSettledUsage(answer, row),
   });
 }
 
@@ -297,6 +320,47 @@ describe("a conversation call and a model of unknown price, by account and month
         pricedBy: "unmetered",
       });
     }
+  });
+
+  test("a relay inside the operator's network calls a model nothing prices at no amount, again and again", async () => {
+    const { agentId } = await agentOf();
+    const userId = randomUUID();
+    await costOnly(userId);
+    await relayRow();
+    for (let n = 0; n < 3; n++) {
+      const call = await issued(
+        agentId,
+        person(userId),
+        UNPRICED,
+        "conn-relay",
+      );
+      expect(await used(call, usageOf(UNPRICED, 900))).toEqual({
+        outcome: "settled",
+        costUsd: 0,
+        unmetered: false,
+        model: UNPRICED,
+        pricedBy: "unmetered",
+      });
+    }
+    expect(
+      (await issue(agentId, person(userId), PRICED, "conn-relay")).outcome,
+    ).toBe("issued");
+  });
+
+  test("on a relay inside the operator's network, an alias answered by a priced model is charged as that model", async () => {
+    const { agentId } = await agentOf();
+    const userId = randomUUID();
+    await costOnly(userId);
+    await relayRow();
+    const call = await issued(agentId, person(userId), UNPRICED, "conn-relay");
+    // 900 × $1 and 40 × $5 a million.
+    expect(await used(call, usageOf(PRICED, 900))).toEqual({
+      outcome: "settled",
+      costUsd: 0.0011,
+      unmetered: false,
+      model: UNPRICED,
+      pricedBy: "table",
+    });
   });
 
   test("a reserve an older image held for a model nothing prices refuses the next call, and a row it wrote with no mark is read as priced", async () => {
@@ -664,7 +728,8 @@ describe("a conversation turn's calls and a model of unknown price", () => {
       await store().settleAtomic({
         ...granted.ids,
         usage: answer,
-        priceFor: (row) => priceSettledUsage(answer, row.model),
+        priceFor: (row) =>
+          priceSettledUsage(answer, row.requestModel, row.network),
       }),
     ).toMatchObject({ outcome: "settled", costUsd: 0, pricedBy: "unknown" });
     expect(await turn.call()).toMatchObject({
@@ -752,7 +817,8 @@ describe("a conversation turn's calls and a model of unknown price", () => {
       await store().settleAtomic({
         ...granted.ids,
         usage: answer,
-        priceFor: (row) => priceSettledUsage(answer, row.model),
+        priceFor: (row) =>
+          priceSettledUsage(answer, row.requestModel, row.network),
       }),
       // 900 × $1 and 40 × $5 a million.
     ).toMatchObject({

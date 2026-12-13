@@ -21,7 +21,7 @@ async function firstInput(
   principal: AcceptSessionInput["principal"],
 ): Promise<string> {
   const accepted = await createPostgresSessionUnitOfWork(db).acceptInputAtomic({
-    limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+    limits: { storageLimitBytes: 1e15 },
     principal,
     idempotencyKey: crypto.randomUUID(),
     payloadHash: crypto.randomUUID(),

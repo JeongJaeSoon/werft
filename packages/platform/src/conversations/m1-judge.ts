@@ -36,10 +36,7 @@ import { SOURCE_SET_LIMIT, type SourceKey } from "./source-sets.ts";
 export const M1_MAX_TOKENS = 400;
 /** A call that failed in a way worth trying again is tried once more. */
 export const M1_ATTEMPTS = 2;
-/**
- * How long a place with nothing to take, or a judgment back from a wait with
- * no cell free, waits to look again.
- */
+/** How long a place with nothing to take waits to look again. */
 export const M1_RECHECK_MS = 1_000;
 /**
  * The longest a judgment's wait grows to while the provider refuses call
@@ -309,8 +306,8 @@ export type M1Judgment = {
   /** The line an answered judgment gave for the summary; null: none. */
   summary?: M1SummaryDraft | null;
   /**
-   * It waited, on the provider's limit or in line for a cell, till what it
-   * judged was worth no judgment (`M1Wait.till`): no record, and the caller
+   * It waited, on the provider's limit or its line, till what it judged was
+   * worth no judgment (`M1Wait.till`): no record, and the caller
    * drops what it judged as what was never judged in time is dropped.
    */
   waitedOut?: true;
@@ -322,8 +319,8 @@ export type M1Judgment = {
 };
 
 /**
- * What a judgment holds while it waits, on the provider's 429 or in line for
- * a cell: given back meanwhile.
+ * What a judgment holds while it waits on the provider's 429 or its line:
+ * given back meanwhile.
  */
 export type M1Wait = {
   /**
@@ -333,12 +330,11 @@ export type M1Wait = {
   till: Date;
   start(until: Date): Promise<void>;
   /**
-   * Asks for it back. True: taken, and the next call goes. `waiting`: the
-   * installation has no cell free, and it stays given back till `until`, to
-   * ask again. False: it went to another meanwhile (a turn of its thread),
-   * and it ends without another call.
+   * Takes it back. True: taken, and the next call goes. False: it went to
+   * another meanwhile (a turn of its thread), and it ends without another
+   * call.
    */
-  resume(until: Date): Promise<boolean | "waiting">;
+  resume(): Promise<boolean>;
 };
 
 type Deps = {
@@ -485,19 +481,10 @@ export function createM1Judge(deps: Deps) {
       let verdict: JudgmentVerdict | null = null;
       let line: string | null = null;
       let kind: TaskReplyKind | undefined;
-      // Back from its wait, a judgment asks for what it gave back as a claim
-      // asks for it. With no cell free it waits in line, given back till
-      // what it judges is worth no judgment, and asks again each second.
-      const takeBack = async (
-        wait: M1Wait,
-      ): Promise<boolean | "waited_out"> => {
-        for (;;) {
-          if (clock() >= wait.till.getTime()) return "waited_out";
-          const back = await wait.resume(wait.till);
-          if (back !== "waiting") return back;
-          await sleep(M1_RECHECK_MS);
-        }
-      };
+      // Back from its wait, a judgment takes back what it gave back, unless
+      // what it judges is worth no judgment by then.
+      const takeBack = async (wait: M1Wait): Promise<boolean | "waited_out"> =>
+        clock() >= wait.till.getTime() ? "waited_out" : wait.resume();
       // Calls the provider's limit refused, and calls that failed otherwise.
       let limited = 0;
       let faults = 0;
@@ -571,8 +558,8 @@ export function createM1Judge(deps: Deps) {
           case "provider_error":
             if (providerLimited(result)) {
               // Nobody waits on M1: its next call does not take back at once
-              // the room a person's turn is waiting for, and its cell and
-              // thread are given back while it waits. Wait as the provider
+              // the room a person's turn is waiting for, and its thread is
+              // given back while it waits. Wait as the provider
               // asks (its retry-after, else its reset), else as long as a
               // mention turn waits before its third try, doubled with each
               // refusal in a row up to M1_ASK_AGAIN_LONGEST_MS: a limit that

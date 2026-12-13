@@ -6,6 +6,7 @@ import {
   createPostgresTaskCloses,
   createPostgresTaskProposalMessages,
   createPostgresTaskProposalStore,
+  type Database,
   deleteExpiredWebSessions,
   expireAuthzDecisions,
   expireEgressDenials,
@@ -37,6 +38,8 @@ import {
   expireTaskProposals,
   INTERRUPT_RECEIPT_DEADLINE_MS,
   INTERRUPT_SETTLE_DEADLINE_MS,
+  InstallationConfigUnavailableError,
+  type SessionCleanupApplied,
   TERMINATE_DEADLINE_MS,
 } from "@werft-ai/platform";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
@@ -71,10 +74,6 @@ const TOOL_CALL_BATCH_SIZE = 5_000;
 const TOOL_CALL_BUDGET_MS = 10_000;
 // Sign-in keys can be made faster than one batch a pass deletes.
 const AUTH_ATTEMPT_PURGE_BUDGET_MS = 2_000;
-
-// No setting names the cleanup's period yet, so it is off: the pass tells
-// and deletes no session, and has no notice or deleted session to see to.
-const SESSION_CLEANUP_PERIOD_DAYS = 0;
 
 const PASS_SETTINGS = ["RECONCILER_DRY_RUN"] as const;
 
@@ -158,6 +157,40 @@ export async function main(
   );
 }
 
+/**
+ * The pass's cleanup of sessions long unused, by the period the installation
+ * saved, read once a pass. A pass that cannot read it skips the step: it
+ * tells, lets go and deletes nothing, and writes no summary line.
+ */
+export function sessionCleanupStep(
+  db: Database,
+  logger: Pick<ReconcilerLogger, "warn">,
+): () => Promise<SessionCleanupApplied | null> {
+  return async () => {
+    let periodDays: number;
+    try {
+      periodDays = await installationConfigOf(db, logger).get(
+        "session_cleanup_after_days",
+      );
+    } catch (error) {
+      if (!(error instanceof InstallationConfigUnavailableError)) throw error;
+      logger.warn(
+        "Inactive session cleanup skipped: its setting cannot be read",
+        {
+          error: error.message,
+          setting: error.key,
+        },
+      );
+      return null;
+    }
+    return createPostgresSessionCleanup(db).apply(periodDays, (error) =>
+      logger.warn("Inactive session cleanup failed for a session", {
+        error: String(error),
+      }),
+    );
+  };
+}
+
 /** One pass over `db`; every write in it is re-judged under row locks. */
 export function reconcileOnce(
   db: NodePgDatabase<typeof schema>,
@@ -217,14 +250,7 @@ export function reconcileOnce(
     syncHandOffClosing: (options) => syncHandOffClosing(db, options),
     applyTaskTimeRules: (limit) =>
       createPostgresTaskCloses(db).applyTimeRules(limit),
-    applySessionCleanup: () =>
-      createPostgresSessionCleanup(db).apply(
-        SESSION_CLEANUP_PERIOD_DAYS,
-        (error) =>
-          logger.warn("Inactive session cleanup failed for a session", {
-            error: String(error),
-          }),
-      ),
+    applySessionCleanup: sessionCleanupStep(db, logger),
     reconcileOwnership: (options) => reconcileAgentOwnership(db, options),
     projectToolCalls: () =>
       projectToolCalls(db, {

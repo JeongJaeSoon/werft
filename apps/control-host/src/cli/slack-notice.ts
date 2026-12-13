@@ -14,8 +14,8 @@ import {
   runIoCommand,
 } from "./database-command.ts";
 
-// Shows and changes an agent's conversation switch. The Slack notice
-// approval it once listed is retired, and its rows are not read.
+// Shows and changes an agent's conversation switch. Rows of the retired
+// Slack notice approval are not read.
 
 export const SLACK_NOTICE_EXIT = {
   ok: 0,

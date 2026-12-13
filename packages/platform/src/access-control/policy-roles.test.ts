@@ -260,6 +260,30 @@ const TABLE: [
     { kind: "agent", id: AGENT_B },
     "oxxxx",
   ],
+  [
+    "그 에이전트에 적용되는 허용 주소 읽기",
+    "egress_destination.read",
+    onAgentA,
+    "oxoxx",
+  ],
+  [
+    "다른 에이전트의 허용 주소 (에이전트 admin)",
+    "egress_destination.read",
+    { kind: "agent", id: AGENT_B },
+    "oxxxx",
+  ],
+  [
+    "그 에이전트가 막힌 주소의 허용 요청",
+    "egress_request.create",
+    onAgentA,
+    "oxoxx",
+  ],
+  [
+    "다른 에이전트의 허용 요청 (에이전트 admin)",
+    "egress_request.create",
+    { kind: "agent", id: AGENT_B },
+    "oxxxx",
+  ],
   ["에이전트 보관", "agent.manage", onAgentA, "oxoxx"],
   [
     "성과 구분·type·규칙·판정 설정 읽기",

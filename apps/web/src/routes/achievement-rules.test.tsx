@@ -1470,7 +1470,6 @@ describe("성과 규칙", () => {
         {
           id: "luna-main",
           kind: "openai_decisions",
-          billing: "per_token",
           auth_kind: "api_key",
           value: "example-key",
         },

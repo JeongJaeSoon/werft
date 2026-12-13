@@ -13,7 +13,34 @@ import type {
   LinkedAccountStore,
 } from "./ports/linked-account-store.ts";
 import { requirePermitted } from "./require-permitted.ts";
-import { SessionServiceError } from "./service-errors.ts";
+import { ACTOR_INACTIVE, SessionServiceError } from "./service-errors.ts";
+
+// What each refusal a link answers becomes; a GitHub link words some its own way.
+const REFUSALS = {
+  not_installed: () =>
+    new SessionServiceError("SLACK_NOT_INSTALLED", LINK_MESSAGES.notInstalled),
+  team_mismatch: (result: { workspaceName: string }) =>
+    new SessionServiceError(
+      "LINK_TEAM_MISMATCH",
+      LINK_MESSAGES.teamMismatch(result.workspaceName),
+    ),
+  taken: () => new SessionServiceError("LINK_TAKEN", LINK_MESSAGES.taken),
+  exists: () => new SessionServiceError("LINK_EXISTS", LINK_MESSAGES.exists),
+  actor_inactive: ACTOR_INACTIVE,
+};
+type Refusal = keyof typeof REFUSALS;
+
+/** Throws a refusal's error; any other outcome comes back, narrowed. */
+function accepted<R extends { outcome: string }>(
+  result: R,
+  own: Partial<Record<Refusal, () => SessionServiceError>> = {},
+): Exclude<R, { outcome: Refusal }> {
+  if (Object.hasOwn(REFUSALS, result.outcome)) {
+    const outcome = result.outcome as Refusal;
+    throw (own[outcome] ?? REFUSALS[outcome])(result as never);
+  }
+  return result as Exclude<R, { outcome: Refusal }>;
+}
 
 function linkedAccountView(record: LinkedAccountRecord): LinkedAccount {
   return {
@@ -91,46 +118,28 @@ export function createLinkedAccountService(deps: {
       },
     ): Promise<SlackLinkCallbackResponse> {
       const userId = await permittedPerson(caller);
-      const result = await store.link({
-        principal: caller,
-        workspaceId: caller.ownerId,
-        userId,
-        account: {
-          provider: "slack",
-          externalTenant: verified.teamId,
-          externalUserId: verified.userId,
-        },
-        names: {
-          externalTenantName: verified.teamName,
-          externalUserName: verified.userName,
-        },
-      });
-      switch (result.outcome) {
-        case "linked":
-          return {
-            linked_account: linkedAccountView(result.account),
-            receipt_id: result.receiptId,
-          };
-        case "not_installed":
-          throw new SessionServiceError(
-            "SLACK_NOT_INSTALLED",
-            LINK_MESSAGES.notInstalled,
-          );
-        case "team_mismatch":
-          throw new SessionServiceError(
-            "LINK_TEAM_MISMATCH",
-            LINK_MESSAGES.teamMismatch(result.workspaceName),
-          );
-        case "taken":
-          throw new SessionServiceError("LINK_TAKEN", LINK_MESSAGES.taken);
-        case "exists":
-          throw new SessionServiceError("LINK_EXISTS", LINK_MESSAGES.exists);
-        default:
-          throw new SessionServiceError(
-            "FORBIDDEN",
-            "This principal is no longer a member of the workspace",
-          );
-      }
+      const result = accepted(
+        await store.link({
+          principal: caller,
+          workspaceId: caller.ownerId,
+          userId,
+          account: {
+            provider: "slack",
+            externalTenant: verified.teamId,
+            externalUserId: verified.userId,
+          },
+          names: {
+            externalTenantName: verified.teamName,
+            externalUserName: verified.userName,
+          },
+        }),
+      );
+      // An outcome the store does not name is taken as a lost membership.
+      if (result.outcome !== "linked") throw ACTOR_INACTIVE();
+      return {
+        linked_account: linkedAccountView(result.account),
+        receipt_id: result.receiptId,
+      };
     },
 
     /** Every field comes from GitHub's answer to the caller's own code. */
@@ -139,42 +148,37 @@ export function createLinkedAccountService(deps: {
       verified: { id: string; login: string },
     ): Promise<SlackLinkCallbackResponse> {
       const userId = await permittedPerson(caller);
-      const result = await store.link({
-        principal: caller,
-        workspaceId: caller.ownerId,
-        userId,
-        account: {
-          provider: "github",
-          externalTenant: GITHUB_LINK_TENANT,
-          externalUserId: verified.id,
+      const result = accepted(
+        await store.link({
+          principal: caller,
+          workspaceId: caller.ownerId,
+          userId,
+          account: {
+            provider: "github",
+            externalTenant: GITHUB_LINK_TENANT,
+            externalUserId: verified.id,
+          },
+          names: {
+            externalTenantName: "GitHub",
+            externalUserName: verified.login,
+          },
+        }),
+        {
+          // A GitHub link speaks of no Slack install.
+          not_installed: ACTOR_INACTIVE,
+          team_mismatch: ACTOR_INACTIVE,
+          taken: () =>
+            new SessionServiceError("LINK_TAKEN", LINK_MESSAGES.githubTaken),
+          exists: () =>
+            new SessionServiceError("LINK_EXISTS", LINK_MESSAGES.githubExists),
         },
-        names: {
-          externalTenantName: "GitHub",
-          externalUserName: verified.login,
-        },
-      });
-      switch (result.outcome) {
-        case "linked":
-          return {
-            linked_account: linkedAccountView(result.account),
-            receipt_id: result.receiptId,
-          };
-        case "taken":
-          throw new SessionServiceError(
-            "LINK_TAKEN",
-            LINK_MESSAGES.githubTaken,
-          );
-        case "exists":
-          throw new SessionServiceError(
-            "LINK_EXISTS",
-            LINK_MESSAGES.githubExists,
-          );
-        default:
-          throw new SessionServiceError(
-            "FORBIDDEN",
-            "This principal is no longer a member of the workspace",
-          );
-      }
+      );
+      // An outcome the store does not name is taken as a lost membership.
+      if (result.outcome !== "linked") throw ACTOR_INACTIVE();
+      return {
+        linked_account: linkedAccountView(result.account),
+        receipt_id: result.receiptId,
+      };
     },
 
     async listLinkedAccounts(

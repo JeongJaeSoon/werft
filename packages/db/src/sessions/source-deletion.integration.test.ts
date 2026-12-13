@@ -140,7 +140,7 @@ integration("a deleted source on PostgreSQL", () => {
     const turnId = next.input?.turn_id;
     if (turnId === undefined) throw new Error("no input delivered");
     const queued = await createPostgresSessionUnitOfWork(db).appendInputAtomic({
-      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      limits: { storageLimitBytes: 1e15 },
       principal: { ownerId: session.ownerId },
       sessionId: session.sessionId,
       idempotencyKey: crypto.randomUUID(),
@@ -233,7 +233,7 @@ integration("a deleted source on PostgreSQL", () => {
       .set({ workspaceId: null })
       .where(eq(sessions.id, session.sessionId));
     const append = await createPostgresSessionUnitOfWork(db).appendInputAtomic({
-      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      limits: { storageLimitBytes: 1e15 },
       principal: { ownerId: session.ownerId },
       sessionId: session.sessionId,
       idempotencyKey: crypto.randomUUID(),

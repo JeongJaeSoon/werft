@@ -150,10 +150,6 @@ describe("모델 연결", () => {
     await user.click(await screen.findByRole("button", { name: "연결 추가" }));
     const dialog = await screen.findByRole("dialog");
     await user.type(within(dialog).getByLabelText("id"), "free");
-    await user.selectOptions(
-      within(dialog).getByLabelText("비용 집계"),
-      "none",
-    );
     await user.type(within(dialog).getByLabelText("키 값"), "example-key");
     await user.click(within(dialog).getByRole("button", { name: "만들기" }));
     await screen.findByText("free를 만들었습니다.");
@@ -161,7 +157,6 @@ describe("모델 연결", () => {
       {
         id: "free",
         kind: "anthropic",
-        billing: "none",
         auth_kind: "api_key",
         value: "example-key",
       },
@@ -247,7 +242,6 @@ describe("모델 연결", () => {
         {
           id: "official",
           kind: "anthropic",
-          billing: "per_token",
           auth_kind: "api_key",
           value: "example-key",
         },
@@ -363,7 +357,6 @@ describe("모델 연결", () => {
           id: "litellm-proxy",
           kind: "litellm",
           endpoint: "https://llm.internal:8443/v1",
-          billing: "per_token",
           auth_kind: "bearer",
           value: "example-key",
         },
@@ -561,14 +554,9 @@ describe("모델 연결", () => {
       ].map((field) => field.name);
       expect(fields).toContain("value");
       for (const name of fields) {
-        expect([
-          "id",
-          "kind",
-          "endpoint",
-          "billing",
-          "auth_kind",
-          "value",
-        ]).toContain(name);
+        expect(["id", "kind", "endpoint", "auth_kind", "value"]).toContain(
+          name,
+        );
       }
       const auth =
         dialog.querySelector<HTMLSelectElement>('[name="auth_kind"]');
@@ -659,7 +647,6 @@ describe("모델 연결", () => {
           {
             id: "fresh-a",
             kind: "anthropic",
-            billing: "per_token",
             auth_kind: "api_key",
             value: "example-key",
           },
@@ -1348,7 +1335,6 @@ describe("모델 연결", () => {
       {
         id: "keyed",
         kind: "anthropic",
-        billing: "per_token",
         auth_kind: "api_key",
         value: "12345678",
       },

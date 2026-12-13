@@ -63,13 +63,23 @@ export const DEFAULT_DRAIN_DEADLINE_MS = 30 * 60_000;
 export const ROOM_WAIT_BEFORE_SLOT_RETURN_MS = 15 * 60_000;
 
 /**
- * How many pass intervals a pass goes on launching for, from its first
- * launch, before it leaves the rest of the line to the next pass. While a
+ * How many pass intervals a pass goes on reserving launches for, from its
+ * first one, before it leaves the rest of the line to the next pass. While a
  * pass launches, no exited worker's slot comes back and no kill is carried
  * out, so a long line must not keep one pass at it; two intervals is what a
  * pass may take without anyone noticing it was not one.
  */
 export const LAUNCH_PASS_INTERVALS = 2;
+
+/**
+ * How many starts a pass has out at the provider at once, step 1's rebuilds
+ * and step 3's launches together. Not how much work is taken: the slots
+ * decide that. With this many out, the next rebuild or the next session in
+ * line waits until one of them has answered, so one start that hangs does
+ * not hold up what comes behind it. Each start may hold a database client,
+ * so the scheduler's pool grows by as many.
+ */
+export const LAUNCH_STARTS_AT_ONCE = 4;
 
 /** Past its turn limit a draining worker still finalizes and checkpoints. */
 export const DRAIN_FINALIZE_GRACE_MS = 5 * 60_000;
@@ -164,7 +174,7 @@ export type SchedulerOptions = {
   now?: () => Date;
   /**
    * The interval the caller runs passes at. With it, a pass that has been
-   * launching for `LAUNCH_PASS_INTERVALS` of it reserves nothing more and
+   * reserving launches for `LAUNCH_PASS_INTERVALS` of it reserves no more and
    * says `moreToLaunch`; the caller then runs the next pass at once, which
    * reclaims and kills before it goes on down the line. Left out, a pass
    * launches until the line or the free slots run out.
@@ -229,6 +239,11 @@ export type ReclaimOptions = Pick<
   "backend" | "logger" | "store" | "workspaceTtls"
 >;
 
+/**
+ * `launched` is in line order, and so are the `failedLaunches` step 3 adds,
+ * after step 1's. What the starts add to the other lists (rebuilds, kills,
+ * room waits, give-ups) and step 1's failures are in the order they ended.
+ */
 export type SchedulerRunSummary = {
   /** true when another pass held the lock and this one did nothing. */
   skipped: boolean;

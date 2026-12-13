@@ -60,10 +60,7 @@ import { releaseIn } from "../testing/releases.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
-const roomy: InputLimits = {
-  queuedInputLimitPerSession: 1_000,
-  storageLimitBytes: Number.MAX_SAFE_INTEGER,
-};
+const roomy: InputLimits = { storageLimitBytes: Number.MAX_SAFE_INTEGER };
 
 type Call = {
   model: string;
@@ -101,7 +98,6 @@ integration("usage breakdown on PostgreSQL", () => {
       reader: createPostgresUsageReader(db),
       limits: {
         executionSeats: { seats: 10, basis: "configured" },
-        queuedInputLimitPerSession: 20,
         storageLimitBytes: 1_073_741_824,
         maxTurnSeconds: 3600,
         sessionCostLimitUsd: 2.5,

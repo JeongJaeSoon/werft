@@ -22,6 +22,7 @@ import type { Database } from "../queries.ts";
 import { events, sessions } from "../schema.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { TxSignal } from "../tx-abort.ts";
 import {
   closeAtomic,
   IDLE_RULE,
@@ -53,7 +54,7 @@ const TASK_DORMANT_SUBTYPE = "task_dormant";
 const REVISION_ATTEMPTS = 3;
 
 /** A task its pull requests or its time rules, read under its lock, no longer close. */
-class NotDue extends Error {}
+const notDue = new TxSignal("not_due");
 
 /**
  * The reason a task's pull requests close it with: any merged since it
@@ -78,7 +79,7 @@ async function pullRequestReason(
     })
     .from(sessions)
     .where(eq(sessions.id, sessionId));
-  if (rules?.on !== true) throw new NotDue();
+  if (rules?.on !== true) throw notDue.abort();
   const prs = rowsOf<{ state: string; since: boolean }>(
     await tx.execute(sql`
       SELECT o.state, ${settledAsTask(close)} AS since
@@ -92,7 +93,7 @@ async function pullRequestReason(
   if (settled("closed") && !prs.some((pr) => pr.state === "open")) {
     return "cancelled";
   }
-  throw new NotDue();
+  throw notDue.abort();
 }
 
 /**
@@ -206,7 +207,7 @@ async function timeRuleReason(
       WHERE s.id = ${sessionId}::uuid
         AND s.admission_state = 'recovery_required' AND ${TIME_RULE_DUE}`),
   );
-  if (due.length === 0) throw new NotDue();
+  if (due.length === 0) throw notDue.abort();
   return "abandoned";
 }
 
@@ -257,7 +258,7 @@ async function closeTask(
         taskClosedReason: input.reason,
       });
     } catch (error) {
-      if (error instanceof NotDue) return "refused";
+      if (notDue.caught(error)) return "refused";
       throw error;
     }
     switch (result.outcome) {

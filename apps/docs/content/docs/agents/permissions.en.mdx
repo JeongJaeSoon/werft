@@ -86,7 +86,7 @@ The shapes are copied from the policy file as they are. `*` matches any characte
 
 ## Approval: only a person does it
 
-Only a signed-in person answers permission requests and questions: someone signed in to the web console (the session cookie with the `X-Requested-With: werft-web` header) or a Slack user linked to a Werft account. The credential held by the agent inside the worker gets 401 on `/v1`, so it cannot approve for itself. An answer sent with a workspace key (personal or agent) gets `403 FORBIDDEN` (`reason_code: role`) even with `sessions:approve`, and `self_approval` from the key that started the session. Only callers outside a workspace are exceptions: the development server's operator key (`scripts/local.sh key`) and `AUTH_MODE=none`. How to answer is described in [Waiting for approval and resuming](/sessions/waiting-and-resume).
+Only a signed-in person answers permission requests and questions: someone signed in to the web console (the session cookie with the `X-Requested-With: werft-web` header) or a Slack user linked to a Werft account. The credential held by the agent inside the worker gets 401 on `/v1`, so it cannot approve for itself. An answer sent with a workspace key (personal or agent) gets `403 FORBIDDEN` (`reason_code: role`) even with `sessions:approve`, and `self_approval` from the key that started the session. The only exception is a caller outside a workspace: the development server's operator key (`scripts/local.sh key`). How to answer is described in [Waiting for approval and resuming](/sessions/waiting-and-resume).
 
 Seeing a session does not mean answering for it. Only these people answer its permission requests and questions and approve its pull requests:
 

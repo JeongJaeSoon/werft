@@ -5,6 +5,7 @@ import {
   heldInLine,
   lineGradeOf,
   lineWait,
+  lineWaited,
   providerBusy,
   ReadAnswer,
   tooLargeIfMinuteFree,
@@ -184,6 +185,93 @@ describe("heldInLine", () => {
     );
     expect(result).toEqual({ kind: "refused", status: 403 });
     expect(time.at()).toBe(100);
+  });
+});
+
+describe("lineWaited", () => {
+  const clocked = () => {
+    let now = 0;
+    return {
+      clock: {
+        now: () => now,
+        sleep: async (ms: number) => {
+          now += ms;
+        },
+        ended: () => false,
+      },
+    };
+  };
+  const waiting = (askAgainMs: number): Answer & { kind: "undecided" } =>
+    lineWait("second", askAgainMs);
+  const hold = (
+    waited: ReturnType<typeof lineWaited>,
+    time: ReturnType<typeof clocked>,
+    grade: "first" | "second",
+    askAgainMs: number,
+  ) => {
+    const answers: Answer[] = [{ kind: "granted" }];
+    return waited.hold<Answer>(
+      grade,
+      async () => answers.shift() as Answer,
+      waiting(askAgainMs),
+      120_000,
+      time.clock,
+    );
+  };
+
+  test("takes the milliseconds a hold lasted and its grade, in the two names a log line carries, and nothing else", async () => {
+    const waited = lineWaited();
+    const time = clocked();
+
+    expect(await hold(waited, time, "first", 3_250)).toEqual({
+      kind: "granted",
+    });
+
+    const taken = waited.take();
+    expect(Object.keys(taken).sort()).toEqual(["line_grade", "line_wait_ms"]);
+    expect(taken).toEqual({ line_grade: "first", line_wait_ms: 3_250 });
+  });
+
+  test("hands the time over once: a call that stood again takes only its own wait, and a call that never stood takes nothing", async () => {
+    const waited = lineWaited();
+    const time = clocked();
+    expect(waited.take()).toEqual({});
+
+    await hold(waited, time, "second", 400);
+    expect(waited.take()).toEqual({ line_grade: "second", line_wait_ms: 400 });
+    expect(waited.take()).toEqual({});
+
+    await hold(waited, time, "second", 700);
+    expect(waited.take()).toEqual({ line_grade: "second", line_wait_ms: 700 });
+  });
+
+  test("holds that follow each other without a take add up, in the grade of the last", async () => {
+    const waited = lineWaited();
+    const time = clocked();
+
+    await hold(waited, time, "second", 400);
+    await hold(waited, time, "first", 600);
+
+    expect(waited.take()).toEqual({ line_grade: "first", line_wait_ms: 1_000 });
+  });
+
+  test("a hold that ends on the last waiting answer is timed too, and gives that answer back as heldInLine does", async () => {
+    const waited = lineWaited();
+    const time = clocked();
+
+    const result = await waited.hold<Answer>(
+      "second",
+      async () => waiting(4_000),
+      waiting(4_000),
+      10_000,
+      time.clock,
+    );
+
+    expect(result).toEqual(waiting(4_000));
+    expect(waited.take()).toEqual({
+      line_grade: "second",
+      line_wait_ms: 10_000,
+    });
   });
 });
 

@@ -10,6 +10,7 @@ import { createOtelTracer } from "@werft-ai/observability/otel";
 import { Hono } from "hono";
 import { createApiApp } from "./app.ts";
 import { RequestTracing } from "./request-tracing.ts";
+import { bearerFor, testKeyStore } from "./test-support/bearer.ts";
 
 type Exported = Parameters<
   NonNullable<Parameters<typeof createOtelTracer>[0]["exporter"]>["export"]
@@ -36,8 +37,7 @@ function recordingTracer() {
 }
 
 const SESSION = "00000000-0000-4000-8000-000000000001";
-// `authMode: "none"` takes the owner from this header.
-const OWNER = { headers: { "X-Owner-Id": "owner-1" } };
+const OWNER = { headers: { Authorization: bearerFor("owner-1") } };
 const CLIENT = {
   traceId: "0af7651916cd43dd8448eb211c80319c",
   spanId: "b7ad6b7169203331",
@@ -48,7 +48,7 @@ function apiWith(tracer: ReturnType<typeof recordingTracer>["tracer"]) {
   const sink = new MemoryLogSink();
   const logger = new StructuredLogger({ sinks: [sink] });
   const app = createApiApp({
-    authMode: "none",
+    keyStore: testKeyStore,
     logger,
     tracer,
     registerRoutes: (router) => {
@@ -123,7 +123,7 @@ describe("API request span", () => {
   test("marks a 5xx span failed and leaves a 4xx unmarked", async () => {
     const { tracer, spans } = recordingTracer();
     const app = createApiApp({
-      authMode: "none",
+      keyStore: testKeyStore,
       tracer,
       registerRoutes: (router) => {
         router.get("/boom", (context) => context.text("x", 503));
@@ -146,7 +146,7 @@ describe("API request span", () => {
   test("with tracing off the responses and log lines are unchanged", async () => {
     const sink = new MemoryLogSink();
     const app = createApiApp({
-      authMode: "none",
+      keyStore: testKeyStore,
       logger: new StructuredLogger({ sinks: [sink] }),
       registerRoutes: (router) => {
         router.get("/ping", (context) => context.json({ ok: true }));
