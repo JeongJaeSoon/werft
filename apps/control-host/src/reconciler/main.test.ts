@@ -123,6 +123,12 @@ describe("sessionCleanupStep", () => {
     expect(log.lines).toEqual([]);
   });
 
+  /**
+   * A run takes the hour; a later pass that wrongly applied 0 would be turned
+   * away by it instead of letting the told session go, so the test frees it.
+   */
+  const freeTheHour = () => client.exec("DELETE FROM session_cleanup_sweep");
+
   /** Everything a pass can change for a session that was already told. */
   async function cleanupState() {
     const { rows } = await client.query(
@@ -172,6 +178,7 @@ describe("sessionCleanupStep", () => {
       },
     ]);
 
+    await freeTheHour();
     await client.query(
       "UPDATE installation_config SET value = $1::jsonb WHERE key = 'session_cleanup_after_days'",
       [JSON.stringify({ refused_env: "X" })],
@@ -191,6 +198,7 @@ describe("sessionCleanupStep", () => {
     const told = await cleanupState();
     expect(told.rows).toHaveLength(1);
 
+    await freeTheHour();
     await client.exec(
       "ALTER TABLE installation_config RENAME TO installation_config_away",
     );
