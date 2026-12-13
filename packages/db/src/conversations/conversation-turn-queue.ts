@@ -33,6 +33,7 @@ import {
   isNotNull,
   isNull,
   max,
+  ne,
   type SQL,
   sql,
 } from "drizzle-orm";
@@ -592,13 +593,13 @@ export function createPostgresConversationTurnQueue(
       .where(eq(queue.turnId, turnId));
   }
 
-  // A turn no runtime was there to take, one too late to hand out, or one
-  // whose holder went quiet, ends here: never requeued, since its permit may
-  // already be spent. Answers the topic's turns still open, oldest first.
-  async function settleTopic(
+  // Ends the topic's leased turns `which` picks as `lease_expired`; answers
+  // the runtime each was leased to.
+  async function expireLeased(
     tx: Database,
     topicId: ConversationTopicId,
     now: Date,
+    which: SQL,
   ) {
     const expired = await tx
       .update(queue)
@@ -608,16 +609,27 @@ export function createPostgresConversationTurnQueue(
         endedAt: now,
         ...keptInputAt(now),
       })
-      .where(
-        and(
-          eq(queue.topicId, topicId),
-          eq(queue.state, "leased"),
-          sql`${queue.leaseExpiresAt} <= ${now.toISOString()}::timestamptz`,
-        ),
-      )
-      .returning({ turnId: queue.turnId });
+      .where(and(eq(queue.topicId, topicId), eq(queue.state, "leased"), which))
+      .returning({ turnId: queue.turnId, runtimeId: queue.runtimeId });
     await told(tx, ...expired.map((row) => row.turnId));
     if (expired.length > 0) await wakeSlack(tx, "turn_ended");
+    return expired.flatMap((row) => row.runtimeId ?? []);
+  }
+
+  // A turn no runtime was there to take, one too late to hand out, or one
+  // whose holder went quiet, ends here: never requeued, since its permit may
+  // already be spent. Answers the topic's turns still open, oldest first.
+  async function settleTopic(
+    tx: Database,
+    topicId: ConversationTopicId,
+    now: Date,
+  ) {
+    await expireLeased(
+      tx,
+      topicId,
+      now,
+      sql`${queue.leaseExpiresAt} <= ${now.toISOString()}::timestamptz`,
+    );
     const open = await tx
       .select({
         turnId: queue.turnId,
@@ -1081,6 +1093,22 @@ export function createPostgresConversationTurnQueue(
         }
         return null;
       });
+    },
+
+    async endHeldByOthers({ runtimeId, now }) {
+      const others = ne(queue.runtimeId, runtimeId);
+      const held = await db
+        .selectDistinct({ topicId: queue.topicId })
+        .from(queue)
+        .where(and(eq(queue.state, "leased"), others));
+      const holders: string[] = [];
+      for (const { topicId } of held) {
+        await inQueue(async (tx) => {
+          await lockTopic(tx, topicId);
+          holders.push(...(await expireLeased(tx, topicId, now, others)));
+        });
+      }
+      return holders;
     },
 
     report: ({ turnId, leaseId, runtimeId, result, now }) =>

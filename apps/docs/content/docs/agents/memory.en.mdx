@@ -1,94 +1,107 @@
 ---
 title: "Memory"
-description: Where an agent's memory folder lives, what is harvested or thrown away, and where to see what was not taken in
+description: Configure an agent's .memory access level and limits, and inspect harvesting, merging, refusals, and held revisions.
 ---
 
-Each agent has one memory folder. A session's engine reads and writes it as files, and when a turn ends the server harvests the changed files and lays them out again for later sessions. File bodies are kept on the server as revisions, and earlier revisions are not deleted.
+This page explains how workspace admins and agent admins configure cross-session memory (`.memory`) access for an agent, understand harvesting and merge rules, and inspect or erase refused and held records.
 
-## Where the folder is
+Each agent has one memory folder laid out at `.memory` under the session engine's HOME directory. When a turn ends, the server harvests changed files as revisions (earlier revisions are kept) and lays them out again for later sessions.
 
-It is the `.memory` folder under the HOME of the engine the session runs. When an attempt starts, the folder is laid out with the server's current revisions. A long session sees what other sessions changed in the meantime at its next attempt. The worker reads only this place. A copy or move under another name inside HOME is not harvested.
-
-Moving the whole folder to another name hands its files in as deleted. The server's revisions stay.
+Each run attempt initializes `.memory` from the server's current revisions, so a long session sees changes from other sessions on its next attempt. Workers read only `.memory`. Files copied or moved elsewhere under HOME are not harvested, and moving the entire `.memory` folder to another name submits its files as deleted (server revisions stay intact).
 
 ## Access levels and the ceiling
 
 Memory reaches a turn at one of three levels.
 
-| Level | In the turn |
+| Level | Behavior in turn |
 | --- | --- |
-| `off` | The folder is not laid out |
-| `read_only` | The folder is laid out, but what changed is thrown away when the turn ends and the folder is put back |
-| `read_write` | The folder is laid out, and the changed files are harvested when the turn ends |
+| `off` | Memory folder is not laid out |
+| `read_only` | Folder is laid out, but changes are discarded and reverted when the turn ends |
+| `read_write` | Folder is laid out and changed files are harvested when the turn ends |
 
-The lowest of three values decides: the agent's setting (default `off`), the workspace ceiling (default `read_write`), and each turn's judgment. A turn is judged `read_write` only when a member sent it directly in a session the whole workspace sees. A turn from Slack also needs its sender to be a member and its channel to be shared with no outside organization. Any other turn, and every conversation turn, is `read_only`. Within a session it only goes down. The setting and the ceiling are read again at the harvest, so lowering them to `read_only` after a turn was handed out refuses that turn's harvest too.
+The effective level is the lowest of three values: the **agent setting** (default `off`), the **workspace ceiling** (default `read_write`), and the **per-turn judgment**. A turn is judged `read_write` only when a member sends it directly in a workspace-visible session (and for Slack, in a channel not shared with outside organizations); all other turns and conversation turns are `read_only`. Within a session the level can only go down, and the server re-checks the setting and ceiling at harvest time so lowering them to `read_only` mid-turn refuses that turn's harvest.
 
-Change an agent's setting on the **Memory** tab of its page, and the workspace ceiling under **Agent memory ceiling** in **Settings > Workspace > General**. Workspace admins and the agent's admins change the agent's setting; workspace admins change the ceiling. Neither is read or changed with an API key. A setting above the ceiling cannot be picked on the screen, and the API refuses it with `400 MEMORY_ACCESS_ABOVE_CEILING`. Lowering the ceiling erases no agent's own setting: from the next turn the agent works by the ceiling, and raising the ceiling again gives it back its saved setting. Turning memory off does not erase it: sessions get no folder, and what is stored stays. A change leaves one receipt (`set_agent_memory_access`, `set_memory_ceiling`, with the values before and after); saving the same value again leaves none.
+### Configure access levels
 
-- API: `GET`·`PUT /v1/agents/{id}/memory-access` (with `workspace_ceiling`), `GET`·`PUT /v1/workspaces/{id}/memory-ceiling`.
+Workspace admins change the workspace ceiling; workspace admins and the agent's admins change the agent setting. Both require a signed-in web session (API keys are refused).
 
-What the folder holds has limits.
+1. To set the workspace ceiling, open **Settings > Workspace > General** and update **Agent memory ceiling** (API: `GET`/`PUT /v1/workspaces/{id}/memory-ceiling`, writes `set_memory_ceiling` receipt).
+2. To set an agent's level, open the agent's **Memory** tab and choose the level (API: `GET`/`PUT /v1/agents/{id}/memory-access`, includes `workspace_ceiling`, writes `set_agent_memory_access` receipt).
 
-- Only Markdown (`.md`) files are memory files. A path is at most three segments deep from the folder (`a/b/c.md`) and 200 characters long.
-- One file is at most 32 KiB.
-- The whole folder is at most 200 files and 1 MiB.
+Values above the ceiling cannot be chosen in the UI and return `400 MEMORY_ACCESS_ABOVE_CEILING` in the API. Lowering the ceiling preserves each agent's saved setting (it resumes once the ceiling is raised again). Setting memory to `off` does not delete stored files, and saving an unchanged value writes no receipt.
 
-The engine (Claude Code) loads only the first 200 lines or 25,000 characters of `MEMORY.md` when a session starts. As the engine does, lines and characters are counted in the file with the whitespace at its start and end trimmed, and characters in UTF-16 code units (a character outside the Basic Multilingual Plane, such as an emoji, counts two). So when `MEMORY.md` is over 200 lines or 24,000 characters, the agent is told once, when a turn starts, that only its beginning is loaded, with its line and character counts. Within the same attempt it is told again only when the file changed and is still over. The file limit of 32 KiB stays as it is. The character threshold is 24,000 rather than the engine's limit of 25,000 to leave some room, so the agent is told before the limit is reached.
+### File and folder limits
 
-## What is harvested and what is thrown away
+| Item | Limit |
+| --- | --- |
+| File format | Markdown (`.md`) files only |
+| Path depth · length | Up to 3 segments from folder (`a/b/c.md`), max 200 characters |
+| Single file size | Max 32 KiB |
+| Whole folder | Max 200 files, total 1 MiB |
+| `MEMORY.md` startup load | First 200 lines or 25,000 characters (trimmed, UTF-16 code units) |
 
-Only a turn that reached its end (`completed`) and a turn paused waiting for a person's answer are harvested. What a failed turn, a stopped turn (`interrupted`), a turn whose result is unknown, or a turn whose finalize was not accepted wrote is thrown away, and the folder is put back.
+At session startup, the engine loads only the first 200 lines or 25,000 characters of `MEMORY.md` (characters outside the BMP, such as emoji, count as two UTF-16 units). When `MEMORY.md` exceeds 200 lines or 24,000 characters (an early-warning margin), the agent is notified once at turn start with the line and character counts (repeated in the same attempt only if it still exceeds after changing).
 
-When the thrown-away turn was `read_write`, the next turn of the same attempt is told once, when it starts, that the last turn's memory changes were not saved, with the paths of the changed files. Up to 20 paths are named, and the rest only counted. Control characters, characters that reorder or hide text (format characters such as bidi controls and zero-width spaces) and line separators in a path are written as the `%XX` of their UTF-8 bytes, as in the refusal record, so that one path never runs past its line of the notice. The same holds for a turn whose harvest was refused or not answered. A `read_only` turn is not told, since its changes are thrown away by design. If the attempt ends first, past its time limit for example, the notice is not lost: the next attempt's first turn is told the same. What earlier attempts could not tell is told together, once; a session keeps up to 1,000 paths, and the rest only counted. If that attempt too ends before its first turn does, the attempt after it is told again. A worker killed before it lets the session go (a turn it was running then ends as a cut-off turn) leaves nothing of what its attempt could not tell. A closed session's paths are deleted. If a release sent while pausing a session loses its answer and is sent again, the `and N more` count in the notice can count the same paths twice and read higher than it is. When an older worker is mixed with a newer control-host, the notice for the paths an attempt dropped when it ended past its time limit does not appear. These paths are not shown in the API or the console.
+Admins can query `GET /v1/agents/{id}/memory/index` for `MEMORY.md`'s `bytes` (UTF-8), `lines`, `length` (UTF-16), and `over` flag (without the body). When `over` is true, a notice also appears above the **Memory** tab lists.
 
-A harvested turn's files are checked one by one. A file whose path breaks the rules, that is over a size limit, or that holds a secret or a variable value is not taken in. A file with text that looks like instructions or with hidden characters is quarantined and stays out of the folder. When one file is not taken in, the turn's other files are still harvested. A file over the file limit (32 KiB) is refused for its size alone. Such a file does not count toward what the turn wrote, so when one file is close to 1 MiB or larger, the turn's other files are still harvested. A file larger than what the folder holds (1 MiB) is never even read, however large it is, and the file the folder had under that name is not handed in as deleted. A turn that wrote more than 200 files or 1 MiB still has only the files past that refused. The harvest hands in deleted files first, then `MEMORY.md`, then files that kept or lost size, then files that grew, then new files (by path within each group), and the server takes each in that order only when the folder stays within 200 files and 1 MiB once it is in. A file refused so (`file_count`, `folder_size`) stays in the session's folder as written, and goes in again at every harvest from the revision taken before the turn. Shorten or merge other memory files, and it is taken in when that turn ends. The next turn starts with a notice naming the files not saved yet (up to 20 paths, the rest as a count) and saying they are only in the session's folder and are gone when the attempt ends. The notice comes again only in a turn where that list changed. A file refused for any other reason leaves the folder after the harvest. When the folder itself cannot be read, none of its files is handed in as deleted, and only one refusal line for the turn is recorded.
+## Harvesting and discarding
 
-## Line merging
+Only turns that finish normally (`completed`) or pause waiting for human input are harvested. Changes from failed, `interrupted`, unknown-outcome, or unaccepted-finalize turns are discarded and the folder is reverted.
 
-When two sessions change the same file from the same revision, the lines both sessions added stay. The later session's change is merged by line order (three-way): for each session, the server works out which lines of the revision it received were changed into what, and when the two changes do not meet it applies both where the lines stood. So a line that was changed stays in its place, a line that was added goes in where its session put it, and only the lines taken out go. A line is told from another by its place, not its text, so when several lines read alike and one session deletes one of them, only that one goes. A merged file always ends with a newline.
+When a discarded turn was `read_write` (or its harvest was refused or unanswered), the next turn—or the first turn of the next attempt if the attempt ended first—is notified once with up to 20 unsaved file paths plus a count of any remaining paths (up to 1,000 paths retained per session, cleared when closed, not shown in the API or console). Control, format, and line-separator characters in paths are escaped as UTF-8 `%XX` bytes. If a worker is killed abruptly before releasing the session, undelivered paths from that attempt are lost; `read_only` turns are never notified.
 
-When two sessions change the same line differently, both lines stay in the file: the line of the session harvested first, and right after it the line of the later session. The later session is told about its own line once, when its next turn starts. A line that was only added, only taken out, changed by one session alone, or changed the same way by both is not told. If the attempt ends before then there is no notice, and the line stays in the file. A merged file over 32 KiB is not taken in, and the current revision stays.
+Harvested files are validated individually so refusing one file does not block other files from the same turn.
 
-When one file was changed too much for its lines to be lined up, it is not merged. This does not take two sessions that both changed a lot: when one session alone rewrote every line of a 1,155-line file, another session's change of a single line from the same revision is not merged either. With short lines that is a file of about 5 KiB. The revision of the session harvested first stays. The later session's file is not thrown away: it is kept apart as a revision outside the folder, and one line is recorded under what was not taken in, with a size limit as its reason (a file that could not be lined up is recorded under this reason too). A revision kept apart can be read under [Held outside the folder](#held-outside-the-folder) below; there is no console screen or API yet for letting it into the folder. The later session is told once, when its next turn starts, the file's name and that its own text was kept apart, and its folder then holds the revision of the session harvested first. A change it makes from that revision is taken in like any other. The two versions are never joined without lining them up, so the old text of a line a session changed or took out does not come back, and the file does not double. Two sessions that each rewrote every line of an 800-line file are still merged.
+- **Individual refusals and quarantine**: Files that violate path rules, exceed 32 KiB, or contain secrets or variable values are refused. Files with instruction-like text or hidden characters are quarantined outside the folder. Files over 32 KiB do not count toward the turn's folder usage, and files over 1 MiB are never read and do not mark existing files as deleted.
+- **Folder cap handling**: When a turn would exceed 200 files or 1 MiB, the server accepts files in order—**deletions → `MEMORY.md` → unchanged/smaller files → larger files → new files** (by path within each group). Files refused for capacity (`file_count`, `folder_size`) stay in the session folder, trigger a start-of-turn notice (up to 20 paths, repeated only when the list changes), and are harvested on a later turn if space is freed (they disappear when the attempt ends).
+- **Other refusals and unreadable folders**: Files refused for other reasons are removed from the folder after harvest. If the folder itself cannot be read, no files are submitted as deleted and one turn-level refusal is recorded.
 
-A deletion is carried out only when the revision the session received is still the server's current one. If another session changed the file after that, the file is not deleted and that session's revision stays. The folder of the session that deleted it gets that revision back, and the session is told once, when its next turn starts, the file's name and that it was not deleted because another session changed it. If the file should still go once the session has read it, the session deletes it again. A file nobody changed is deleted as before.
+## Concurrent edits and line merging
 
-When a worker gets no answer to a harvest and sends the same request again, it gets the same answer as the first time, and the memory on the server does not change. This holds whatever the first answer was: taken in, merged, already the same, not taken in, deleted, or kept apart. If another session changed the file or wrote it back in between, nothing is merged or deleted again. The server keeps the answers it gave only for a session's last turn.
+When two sessions edit the same file from the same base revision, the server performs a three-way merge by line position. Because lines are tracked by position rather than text, deleting one of several identical lines removes only that line, and merged files always end with a newline.
 
-## What was not taken in
+- **Same-line conflict**: If both sessions change the same line differently, the later session's line is placed right after the earlier session's line and the later session is notified once on its next turn (skipped if the attempt ends first). If the merged file exceeds 32 KiB, it is refused and the current revision stays.
+- **Unmergeable edits**: When changes are too large to align lines (for example, one session rewrites all lines of a 1,155-line file, roughly 5 KiB with short lines; by contrast, two sessions each rewriting all lines of an 800-line file still merge), the earlier revision stays. The later text is preserved under [Held outside the folder](#held-outside-the-folder), recorded as a size refusal (`held_apart`), and reported to the later session on its next turn.
+- **Delete conflicts**: A deletion succeeds only if the session's base revision is still current. If another session edited the file meanwhile, the newer revision is kept, restored to the deleting session's folder, and reported on its next turn.
+- **Retry idempotency**: If a worker retries an unanswered harvest request, the server replays its stored response for the session's last turn without merging or deleting again.
 
-Each file not taken in, and each turn refused whole, is recorded as one line. No body is kept.
+## Refused records
 
-- Console: the **Not taken into memory** table on the agent's **Memory** tab. Time, reason and path, newest first. When the same file was refused more than once, its first time is shown under its last. A turn refused whole shows the path `(whole turn)`. A turn that ended with the memory folder itself unreadable shows it too, with the reason "The whole folder could not be read".
-- API: `GET /v1/agents/{id}/memory/refusals`. A turn refused whole has the path `(turn)`.
+Each refused file and whole-turn refusal is recorded as one row without the file body. Only workspace admins and the agent's admins can view them (API keys cannot). Records are not automatically pruned; deleting the agent hides the list (API returns `404`).
 
-Only workspace admins and the agent's admins can see it. An API key cannot.
+- **Console**: **Not taken into memory** table on the agent's **Memory** tab, newest first. Repeated refusals for a file show the first timestamp below the latest. Whole-turn refusals and unreadable-folder turns appear with path `(whole turn)`.
+- **API**: `GET /v1/agents/{id}/memory/refusals` (whole-turn refusals use path `(turn)`).
 
-Records are not deleted automatically. When the agent is deleted, its list is no longer shown (the API answers 404).
+Paths are stored sanitized up to 200 characters (longer paths truncate and drop `.md`, displayed with `…`). Control, format, line-separator, and non-UTF-8 bytes are written as `%XX` (directories end with `/`; `%` in non-UTF-8 names becomes `%25`, while `%` in valid UTF-8 stays as-is), and the UI renders format characters by name such as `⟨U+202E⟩`. File sizes are not stored. Size-refusal rows set API `cause` as below (other reasons have `null`):
 
-The path is as it was cleaned up at the refusal. Control characters, format characters that reorder or hide text, line separators and the bytes of a name that is no UTF-8 are written as `%XX`, and a directory ends in `/`. A `%` inside a name that is no UTF-8 is written `%25`, but a `%` in a name that reads as UTF-8 stays as it is, so a name that holds the characters `%FF` and one that holds the byte `FF` can look like the same path; tell them apart by their reason and time. Only 200 characters of a path are kept, so a longer name is cut at 200 and loses its closing `.md`. The screen puts `…` after a path of 200 characters; a name of exactly 200 characters looks the same. The screen does not draw characters that reorder or hide text; it names them, as in `⟨U+202E⟩`. File sizes are not recorded. A line refused for its size also says which body was over 32 KiB: the body the turn handed in (or only its name, handed in for being over), the body merged with another session's changes, or the body kept apart because its lines could not be lined up. In the API its `cause` is `handed_in`, `merged` or `held_apart`, and the `cause` of any other reason is `null`. A size line recorded before the cause was has a `null` `cause` and shows as "Refused before reasons were recorded (older version)".
+| `cause` value | Meaning |
+| --- | --- |
+| `handed_in` | Body submitted by the turn exceeded 32 KiB |
+| `merged` | Body merged with another session exceeded 32 KiB |
+| `held_apart` | Changes could not be line-aligned and were held apart |
 
 ## Held outside the folder
 
-Revisions kept outside the folder can be read too. Those kept apart because their lines could not be lined up and those quarantined for text that looks like instructions or hidden characters are listed together, told apart by why.
+Revisions held apart for line alignment (`held_apart`) and revisions quarantined for instruction-like text or hidden characters (`instructions`) are stored outside `.memory`. Read permissions match refused records, and revisions cannot be promoted into `.memory` from here.
 
-- Console: the **Held outside the folder** table on the **Memory** tab. Time, why, path and the turn that wrote the revision, newest first; the turn opens its session. **View body** reads that one revision's body and shows it. Characters that reorder or hide text are named, as in `⟨U+202E⟩`.
-- API: `GET /v1/agents/{id}/memory/held` lists them, and `GET /v1/agents/{id}/memory/held/{document_id}/{revision}` gives one revision's body. `cause` is `held_apart` (could not be lined up) or `instructions` (text that looks like instructions or hidden characters).
+- **Console**: **Held outside the folder** table on the **Memory** tab shows time, reason, path, and the turn link. Click **View body** to read one revision (format characters display as names like `⟨U+202E⟩`).
+- **API**: `GET /v1/agents/{id}/memory/held` lists held revisions; `GET /v1/agents/{id}/memory/held/{document_id}/{revision}` returns one body.
 
-Nothing here lets a revision into the folder. Who may see them is the same as for what was not taken in.
+### Erase an earlier revision's text
 
-### Erasing an earlier revision's text
+Workspace admins and the agent's admins (managing team members) can erase the text of any non-current revision. Other members, other teams' admins, and API keys get `403`; attempting to erase the current revision returns `409 MEMORY_REVISION_CURRENT`. Re-erasing an already erased revision returns the original eraser and timestamp.
 
-The agent's admins (members of its managing team) and workspace admins can erase the text of any revision that is not the current one. Other members, admins of another team and API keys are refused (403).
+1. In the **Held outside the folder** table on the agent's **Memory** tab, click **Erase text** (API: `POST /v1/agents/{id}/memory/revisions/{document_id}/{revision}/erase`).
+2. Review what remains after erasure and confirm.
 
-- Console: **Erase text** in the **Held outside the folder** table. It says what stays before it erases, and the row then shows who erased it and when.
-- API: `POST /v1/agents/{id}/memory/revisions/{document_id}/{revision}/erase`. A file's current revision is not erased (409 `MEMORY_REVISION_CURRENT`). Erasing an erased revision again answers who erased it first and when.
+Erasing overwrites the body and unmerged content with empty values in the database, writes a receipt, displays who erased it and when, and strips the text from future harvest retries. The following still retain traces:
 
-Erasing overwrites the body and the text that could not be lined up with empty values in the database. The revision keeps its place (number and time) and who erased it and when, and one receipt is written. A harvest request sent again is answered without that text. The text still stays in these places:
+- Revision number, timestamp, erasure metadata, and the body's SHA-256 hash (short text can be tested against the hash)
+- Records of sessions that already read the revision (removed via session deletion or retention)
+- Copies already laid out in a running attempt's `.memory` folder
+- Database backups, WAL, and unvacuumed old rows
 
-- The records of sessions that read the revision keep it. Session deletion or the retention period removes it.
-- A copy already laid out in a running attempt's `.memory` folder stays.
-- Backups, the WAL and old rows not yet cleaned up keep it.
-- The body's SHA-256 hash stays, so a short body can be confirmed by hashing a guess.
+## Read next
 
-`GET /v1/agents/{id}/memory/index` gives how many bytes (`bytes`, UTF-8), lines (`lines`) and characters (`length`, UTF-16 code units of the trimmed file) the folder's `MEMORY.md` has, and whether it is past what a session loads (200 lines or 24,000 characters) as `over`. It never gives the body. When it is over, a notice with its size shows above the **Memory** tab's lists. Who may see it is the same as for what was not taken in.
+- [Permissions](/agents/permissions): agent admins and managing team boundaries
+- [Status and lifecycle](/sessions/lifecycle): sessions and run attempt lifecycle

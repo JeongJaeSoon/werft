@@ -1,8 +1,9 @@
 import { writeFile } from "node:fs/promises";
-import type {
-  ConversationRuntimeTurn,
-  ConversationTopicId,
-  ConversationTurnResult,
+import {
+  CONVERSATION_TURN_LEASE_MS,
+  type ConversationRuntimeTurn,
+  type ConversationTopicId,
+  type ConversationTurnResult,
 } from "@werft-ai/contracts";
 import { isRetryable, WorkerGatewayRequestError } from "@werft-ai/runtime-core";
 import type { WorkerLogger } from "../console-logger.ts";
@@ -17,6 +18,13 @@ import type { ConversationTurnSource } from "./turn-source.ts";
  * tight loop of refused polls.
  */
 export const PERMANENT_POLL_EXIT_DELAY_MS = 30_000;
+
+/**
+ * How long a stopped runtime may take to end: its running turns run on until
+ * their leases end, and one still running then is cut and reported. The
+ * chart's termination grace and Compose's stop grace are this.
+ */
+export const STOP_GRACE_SECONDS = CONVERSATION_TURN_LEASE_MS / 1_000 + 15;
 
 /** An answer of the control host that asking again will not change. */
 function refusedForGood(error: unknown): error is WorkerGatewayRequestError {
@@ -46,6 +54,8 @@ export type ConversationHostDeps = {
  */
 export class ConversationHost {
   private readonly stopping = new AbortController();
+  // Cuts every running turn at once: a run that ends on a refused poll.
+  private readonly cutting = new AbortController();
   // Each topic's turn running here, until it ends. The queue hands a topic
   // one turn at a time; this holds whatever the queue does, so two turns
   // never share a topic's engine.
@@ -55,13 +65,17 @@ export class ConversationHost {
   constructor(private readonly deps: ConversationHostDeps) {}
 
   /**
-   * Stops taking turns and cuts those running; `run` returns once they are
-   * reported. A poll the control host refuses for good ends `run` with that
-   * error after the exit delay, unless a stop comes first.
+   * Stops taking turns. Those running run on, and one still running when its
+   * lease ends is cut; `run` returns once they are reported. A poll the
+   * control host refuses for good ends `run` with that error after the exit
+   * delay, unless a stop comes first, and cuts the turns running at once.
    */
   stop(reason: string): void {
     if (this.stopping.signal.aborted) return;
-    this.deps.logger.info("conversation_runtime.stopping", { reason });
+    this.deps.logger.info("conversation_runtime.stopping", {
+      reason,
+      in_flight: this.running,
+    });
     this.stopping.abort();
   }
 
@@ -122,8 +136,10 @@ export class ConversationHost {
         .finally(() => serving.delete(served));
       serving.add(served);
     }
-    // A run that ends on a refused poll cuts its turns as a stop does: every
-    // turn taken is reported, or given up, before the sessions go.
+    // A run that ends on a refused poll cuts its turns, whose reports the
+    // control host would refuse too. Every turn taken is reported, or given
+    // up, before the sessions go.
+    if (refused !== undefined) this.cutting.abort();
     this.stopping.abort();
     await Promise.all(serving);
     await sessions.dropAll().catch((error) =>
@@ -162,9 +178,10 @@ export class ConversationHost {
         in_flight: this.running,
       });
       const startedAt = now();
+      const cut = this.cutOf(turn);
       let ran: ConversationTurnResult;
       try {
-        ran = await runner.run(turn, this.stopping.signal);
+        ran = await runner.run(turn, cut.signal);
       } catch (error) {
         logger.error("conversation_turn.runner_failed", {
           ...fields,
@@ -172,6 +189,7 @@ export class ConversationHost {
         });
         ran = { outcome: "failed", reason: "runtime_failed" };
       } finally {
+        cut.release();
         this.running -= 1;
       }
       logger.info("conversation_turn.ended", {
@@ -187,6 +205,39 @@ export class ConversationHost {
     // Outside its topic's order: the topic's next turn does not wait for a
     // report that is tried again.
     await this.report(turn, result, fields);
+  }
+
+  /**
+   * What cuts a turn: after a stop, its lease's end, past which the control
+   * host has closed it; at once, the end of a run on a refused poll.
+   *
+   * The timer compares the API's `lease_expires_at` with this runtime's clock:
+   * a clock more than 15 s behind the API's cuts too late, and the process
+   * is killed first (the stop grace outlasts a lease by 15 s). No answer is lost by that, since the control
+   * host has closed the turn as `lease_expired` and would refuse it anyway.
+   */
+  private cutOf(turn: ConversationRuntimeTurn): {
+    signal: AbortSignal;
+    release: () => void;
+  } {
+    const leaseEnded = new AbortController();
+    const stopping = this.stopping.signal;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onStop = () => {
+      timer = setTimeout(
+        () => leaseEnded.abort(),
+        Math.max(0, Date.parse(turn.lease_expires_at) - Date.now()),
+      );
+    };
+    if (stopping.aborted) onStop();
+    else stopping.addEventListener("abort", onStop, { once: true });
+    return {
+      signal: AbortSignal.any([leaseEnded.signal, this.cutting.signal]),
+      release: () => {
+        clearTimeout(timer);
+        stopping.removeEventListener("abort", onStop);
+      },
+    };
   }
 
   /** Runs `work` once the topic's turn running here, if any, has ended. */

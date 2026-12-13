@@ -28,6 +28,32 @@ import {
 
 const BINDERS = MANAGEMENT_ROLES["credential.bind"] ?? [];
 
+// What each refusal a binding store answers becomes, whichever write answered
+// it. A kind the table lacks, `not_found` among them, is NOT_FOUND.
+const REFUSALS: Record<string, () => SessionServiceError> = {
+  actor_inactive: ACTOR_INACTIVE,
+  outranked: OUTRANKED,
+};
+
+/** A `success` outcome comes back, narrowed; any other throws its error. */
+function accepted<R extends { outcome: string }, S extends R["outcome"]>(
+  result: R,
+  success: readonly S[],
+  own: { [K in R["outcome"]]?: () => SessionServiceError } = {},
+): Extract<R, { outcome: S }> {
+  if ((success as readonly string[]).includes(result.outcome)) {
+    return result as Extract<R, { outcome: S }>;
+  }
+  const table: Record<string, () => SessionServiceError> = {
+    ...REFUSALS,
+    ...own,
+  };
+  const make = Object.hasOwn(table, result.outcome)
+    ? table[result.outcome]
+    : undefined;
+  throw (make ?? NOT_FOUND)();
+}
+
 export function bindingViewOf(
   binding: CredentialBinding,
 ): CredentialBindingView {
@@ -91,38 +117,32 @@ export function createCredentialBindingService(deps: {
     ): Promise<CreateCredentialBindingResponse> {
       const userId = await bindOn(caller, agentId);
       const receiptId = newId();
-      const result = await store.bind({
-        principal: caller,
-        id: newId(),
-        workspaceId: caller.ownerId,
-        agentId,
-        credentialRef: body.credential_ref,
-        boundBy: userId,
-        receiptId,
-        binderRoles: BINDERS,
-      });
-      switch (result.outcome) {
-        case "bound":
-        case "already_bound": {
-          const created = result.outcome === "bound";
-          return {
-            binding: bindingViewOf(result.binding),
-            created,
-            receipt_id: created ? receiptId : null,
-          };
-        }
-        case "ref_in_use":
-          throw new SessionServiceError(
-            "CREDENTIAL_REF_IN_USE",
-            `Credential ${body.credential_ref} belongs to an agent identity`,
-          );
-        case "actor_inactive":
-          throw ACTOR_INACTIVE();
-        case "outranked":
-          throw OUTRANKED();
-        default:
-          throw NOT_FOUND();
-      }
+      const result = accepted(
+        await store.bind({
+          principal: caller,
+          id: newId(),
+          workspaceId: caller.ownerId,
+          agentId,
+          credentialRef: body.credential_ref,
+          boundBy: userId,
+          receiptId,
+          binderRoles: BINDERS,
+        }),
+        ["bound", "already_bound"],
+        {
+          ref_in_use: () =>
+            new SessionServiceError(
+              "CREDENTIAL_REF_IN_USE",
+              `Credential ${body.credential_ref} belongs to an agent identity`,
+            ),
+        },
+      );
+      const created = result.outcome === "bound";
+      return {
+        binding: bindingViewOf(result.binding),
+        created,
+        receipt_id: created ? receiptId : null,
+      };
     },
 
     async revoke(
@@ -132,28 +152,22 @@ export function createCredentialBindingService(deps: {
     ): Promise<RevokeCredentialBindingResponse> {
       await bindOn(caller, agentId);
       const receiptId = newId();
-      const result = await store.revoke({
-        principal: caller,
-        workspaceId: caller.ownerId,
-        agentId,
-        bindingId,
-        receiptId,
-        revokerRoles: BINDERS,
-      });
-      switch (result.outcome) {
-        case "revoked":
-          return {
-            binding: bindingViewOf(result.binding),
-            revoke_notice: CREDENTIAL_REVOKE_NOTICE,
-            receipt_id: receiptId,
-          };
-        case "actor_inactive":
-          throw ACTOR_INACTIVE();
-        case "outranked":
-          throw OUTRANKED();
-        default:
-          throw NOT_FOUND();
-      }
+      const result = accepted(
+        await store.revoke({
+          principal: caller,
+          workspaceId: caller.ownerId,
+          agentId,
+          bindingId,
+          receiptId,
+          revokerRoles: BINDERS,
+        }),
+        ["revoked"],
+      );
+      return {
+        binding: bindingViewOf(result.binding),
+        revoke_notice: CREDENTIAL_REVOKE_NOTICE,
+        receipt_id: receiptId,
+      };
     },
   };
 }
