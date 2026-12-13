@@ -296,3 +296,74 @@ describe("what a moved pin reports for the pull request", () => {
     expect(drops(before, before)).toEqual([]);
   });
 });
+
+describe("the weekly job that proposes a moved pin", () => {
+  type Step = {
+    id?: string;
+    name?: string;
+    if?: string;
+    uses?: string;
+    with?: Record<string, string>;
+    env?: Record<string, string>;
+  };
+  const { jobs } = Bun.YAML.parse(
+    readFileSync(
+      join(import.meta.dir, "../.github/workflows/litellm-prices.yml"),
+      "utf8",
+    ),
+  ) as {
+    jobs: Record<
+      string,
+      {
+        environment?: string;
+        permissions?: Record<string, string>;
+        env?: Record<string, string>;
+        steps: Step[];
+      }
+    >;
+  };
+  const update = jobs.update;
+  const step = (name: string) =>
+    update?.steps.find((s) => s.name === name) as Step;
+  /** A workflow expression as the YAML holds it. */
+  const expr = (body: string) => `\${{ ${body} }}`;
+
+  test("pushes and opens the pull request with the app's token, read from main's environment only", () => {
+    expect(update?.environment).toBe("litellm-prices");
+    const [token, checkout] = update?.steps ?? [];
+    expect(token?.id).toBe("app");
+    expect(token?.uses).toMatch(
+      /^actions\/create-github-app-token@[0-9a-f]{40}$/,
+    );
+    expect(token?.with).toEqual({
+      "client-id": expr("vars.LITELLM_PRICES_APP_CLIENT_ID"),
+      "private-key": expr("secrets.LITELLM_PRICES_APP_PRIVATE_KEY"),
+      "permission-contents": "write",
+      "permission-pull-requests": "write",
+    });
+    expect(checkout?.uses).toMatch(/^actions\/checkout@[0-9a-f]{40}$/);
+    expect(checkout?.with?.token).toBe(
+      expr("steps.app.outputs.token || github.token"),
+    );
+    expect(step("Open the pull request").env?.GH_TOKEN).toBe(
+      expr("steps.app.outputs.token"),
+    );
+    // No other job of the workflow is given the app's key.
+    for (const [id, job] of Object.entries(jobs)) {
+      if (id === "update") continue;
+      expect(job.environment).toBeUndefined();
+      expect(JSON.stringify(job)).not.toContain("LITELLM_PRICES_APP");
+    }
+  });
+
+  test("its own token only reads and files the issue, also when the app gives no token", () => {
+    expect(update?.permissions).toEqual({ contents: "read", issues: "write" });
+    expect(update?.env?.GH_TOKEN).toBe(expr("github.token"));
+    // A failed token step skips the rest, but not the checkout the issue
+    // step runs its script from.
+    expect(update?.steps[1]?.if).toBe(expr("!cancelled()"));
+    const issue = step("Open or update the issue");
+    expect(issue.if).toBe("failure()");
+    expect(issue.env?.GH_TOKEN).toBeUndefined();
+  });
+});

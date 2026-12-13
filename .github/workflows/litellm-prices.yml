@@ -53,11 +53,15 @@ jobs:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    # The job pushes one branch and opens its pull request, or files an issue
-    # when it cannot; nothing else in this workflow may write.
+    # The app's private key is a secret of this environment, which only main
+    # may deploy to.
+    environment: litellm-prices
+    # The branch and its pull request are written with the app's token: GitHub
+    # starts no workflow for a pull request the job's own token opens, so the
+    # required checks would never run on it. The job's own token only files
+    # the issue when the job fails, the app missing included.
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
       issues: write
     env:
       GH_REPO: ${{ github.repository }}
@@ -65,7 +69,19 @@ jobs:
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       FILE: packages/platform/src/limits/model-prices-litellm.gen.ts
     steps:
+      - name: Token of the price app
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.LITELLM_PRICES_APP_CLIENT_ID }}
+          private-key: ${{ secrets.LITELLM_PRICES_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      # Also when the token failed: the issue step below runs from the checkout.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ !cancelled() }}
+        with:
+          token: ${{ steps.app.outputs.token || github.token }}
       - uses: ./.github/actions/bun-setup
       - run: scripts/bun-install.sh --frozen-lockfile
       - name: Move the pin
@@ -124,6 +140,7 @@ jobs:
       - name: Open the pull request
         if: steps.move.outputs.branch != ''
         env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
           BRANCH: ${{ steps.move.outputs.branch }}
           COMMIT: ${{ steps.move.outputs.commit }}
         run: |
@@ -142,14 +159,14 @@ jobs:
             cat report.md
             echo "Written by \`scripts/update-litellm-prices.ts\` in [run ${GITHUB_RUN_ID}](${RUN_URL}). The rates of werft's own tables are not touched: this changes what a model outside them is charged."
             echo
-            echo "The checks do not start on a pull request this workflow opens. Close and reopen it to run them. Close an older pull request of this workflow that is still open: this one holds everything it does."
+            echo "Close an older pull request of this workflow that is still open: this one holds everything it does."
           } >body.md
           gh pr create --base "$GITHUB_REF_NAME" --head "$BRANCH" \
             --title "[확인] chore(platform): LiteLLM 단가 snapshot을 ${COMMIT:0:12}로 옮긴다" \
             --body-file body.md
       # One open issue for the signal: the data could not be read, the new
-      # snapshot fails its tests, or the repository does not let a workflow
-      # open a pull request (then the branch is there to open one from).
+      # snapshot fails its tests, the price app gives no token, or it cannot
+      # open the pull request (then the branch is there to open one from).
       - name: Open or update the issue
         if: failure()
         env:
