@@ -24,10 +24,11 @@ import { awaitingLaunch, lineEntries, readLineFacts } from "./line-facts.ts";
 /**
  * What the scheduler judges its line by. Without them a session waiting in
  * line says nothing of it, only a worker waiting for room; without `seats`
- * its place is not counted.
+ * its place is not counted. A reader reads them once before its transaction
+ * opens: they may come through the same pool, and a transaction waiting for
+ * a second connection starves the pool once as many reads as it has
+ * connections hold one each.
  */
-export type LineRules = () => Promise<LineRead>;
-
 export type LineRead = {
   budget: SessionBudget;
   seats: SeatSettings | undefined;

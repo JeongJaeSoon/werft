@@ -10,7 +10,7 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
 import { recordedExecutionSeats } from "./execution-seats.ts";
-import type { LineRules } from "./line-waits.ts";
+import type { LineRead } from "./line-waits.ts";
 
 const POOL_MAX = 2;
 const CONNECT_MS = 500;
@@ -92,7 +92,7 @@ function pooled(real: PGlite) {
  */
 function apiLine(db: Database) {
   let fallbacks = 0;
-  const line: LineRules = async () => {
+  const line = async (): Promise<LineRead> => {
     try {
       await recordedExecutionSeats(db);
     } catch {

@@ -190,12 +190,7 @@ import {
   type TurnSources,
   withoutSurface,
 } from "./input-participation.ts";
-import {
-  type LineRead,
-  type LineRules,
-  sessionWaits,
-  waitPosition,
-} from "./line-waits.ts";
+import { type LineRead, sessionWaits, waitPosition } from "./line-waits.ts";
 import { inputSequence, refusesInput } from "./park-order.ts";
 import type { ContinuationSources } from "./parked-group.ts";
 import { readInputWaits } from "./pending-requests.ts";
@@ -794,7 +789,6 @@ export function createPostgresSessionUnitOfWork(
             text: input.task.requestText,
           });
         }
-
         const receiptId = randomUUID();
         const response: CreateSessionResponse = {
           session_id: sessionId,
@@ -1212,7 +1206,6 @@ export function createPostgresSessionUnitOfWork(
         // A person's input wakes a lapsed park or a heavy token use pause.
         const woke = { sessionId, sequence, ...scope };
         const woken = await wakeForInput(tx, woke, continued, input.limits);
-
         const receiptId = randomUUID();
         const turnId = String(sequence);
         const response: PostSessionMessageResponse = {
@@ -1477,7 +1470,7 @@ export function createPostgresSessionReader(
     // Where archived events are read; a session with archived chunks cannot
     // be read without it.
     archivedEvents?: ArchivedEventSource | undefined;
-    line?: LineRules;
+    line?: () => Promise<LineRead>;
   } = {},
   closeParticipation: SessionCloseParticipation = closeWithoutSurface,
 ): SessionReader {
@@ -1772,9 +1765,7 @@ export function createPostgresSessionReader(
           inArray(turns.status, UNFINISHED_TURN_STATUSES),
         ),
       );
-
     const waits = await sessionWaits(executor, ids, line);
-
     const agentIds = [...new Set(releases.map((release) => release.id))];
     const usable =
       viewer === undefined || agentIds.length === 0
@@ -1800,7 +1791,6 @@ export function createPostgresSessionReader(
                 )
             ).map((agent) => agent.id),
           );
-
     return rows.map(({ session: row, awaitingInput, lastEventAt }) => {
       const mine = openTurns.filter((turn) => turn.sessionId === row.id);
       const current = mine
@@ -1994,15 +1984,11 @@ export function createPostgresSessionReader(
         { isolationLevel: "repeatable read", accessMode: "read only" },
       );
     },
-
     async getSession(
       ownerId: string,
       sessionId: string,
       viewer?: SessionViewer,
     ): Promise<SessionDetailRecord | null> {
-      // Read before the transaction opens: the rules may read through the
-      // same pool, and a transaction waiting for a second connection starves
-      // the pool once as many reads as it has connections hold one each.
       const line = await options.line?.();
       // One snapshot for every field: read one by one, a turn starting
       // between two reads showed running beside current_turn_id null.
