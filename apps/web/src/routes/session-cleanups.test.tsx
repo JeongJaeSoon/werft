@@ -155,7 +155,7 @@ describe("설정 › 안 쓰는 세션 정리 › 곧 지울 세션", () => {
     expect(screen.queryByRole("button", { name: /되살리기/ })).toBe(null);
   });
 
-  test("api가 더한 Slack 알림 값을 몰라도 화면이 그려지고, 그 줄은 배지만 빠진다", async () => {
+  test("api가 더한 Slack 알림 값과 프로토타입 이름을 몰라도 화면이 그려지고, 그 줄은 배지만 빠진다", async () => {
     // The console only warns of a value outside the contract, as in production.
     renderAt(
       PAGE,
@@ -165,19 +165,27 @@ describe("설정 › 안 쓰는 세션 정리 › 곧 지울 세션", () => {
             slack_notice: "queued_later" as never,
             title: "새 알림 값",
           }),
+          ...["toString", "constructor", "__proto__"].map((name) =>
+            itemOf({
+              slack_notice: name as never,
+              title: `이름 ${name}`,
+            }),
+          ),
           itemOf({ title: "알던 알림 값" }),
         ],
-        counts: () => ({ notified: 2 }),
+        counts: () => ({ notified: 5 }),
       }),
       "ko",
       "warn",
     );
     const rows = within(await list()).getAllByRole("listitem");
-    expect(rows).toHaveLength(2);
+    expect(rows).toHaveLength(5);
     within(rows[0] as HTMLElement).getByRole("link", { name: "새 알림 값" });
-    expect(rows[0]?.textContent).toContain("에 지웁니다");
-    expect(rows[0]?.textContent).not.toContain("Slack 알림");
-    expect(rows[1]?.textContent).toContain("Slack 알림 보냄");
+    for (const row of rows.slice(0, 4)) {
+      expect(row.textContent).toContain("에 지웁니다");
+      expect(row.textContent).not.toContain("Slack 알림");
+    }
+    expect(rows[4]?.textContent).toContain("Slack 알림 보냄");
   });
 
   test("목록이 비면 언제 여기에 보이는지 적는다", async () => {
