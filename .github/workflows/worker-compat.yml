@@ -9,6 +9,12 @@
 #   plan    the old image sets (.github/scripts/worker-compat-plan.sh), and
 #           for a release, the protocol baseline against the newest of them
 #   compat  each set × engine, through tests/compat/run.sh
+#   resume  the same, then the new worker image resumes a checkpoint the old
+#           one sealed (stages 5 and 6): the restorable-runtimes artifact
+#           records whether the release may name the old build in its
+#           runtime's restorableRuntimes. A failure only leaves the build
+#           out: the job shows red and says why, and the run still passes
+#           (continue-on-error), so the release goes on.
 #
 # images.yml calls it before either release path promotes an image, with the
 # control-host and proxy digests it is about to promote; a failure stops the
@@ -175,6 +181,124 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: worker-compat-${{ matrix.old.name }}-${{ matrix.engine }}
+          path: ${{ runner.temp }}/compat
+          if-no-files-found: ignore
+          retention-days: 14
+
+  resume:
+    needs: plan
+    if: needs.plan.outputs.olds != '[]'
+    continue-on-error: true
+    name: resume (${{ matrix.old.name }}, ${{ matrix.engine }})
+    runs-on: ubuntu-24.04
+    # Stages 1 to 4 again, and a worker image built when none is handed in.
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        old: ${{ fromJSON(needs.plan.outputs.olds) }}
+        engine: [claude_agent_sdk]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.old.commit }}
+          path: old-release
+          persist-credentials: false
+      - uses: ./.github/actions/bun-setup
+      - run: scripts/bun-install.sh --frozen-lockfile
+      - working-directory: old-release
+        run: ../scripts/bun-install.sh --frozen-lockfile
+      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - if: inputs.release_tag != ''
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: staged-digests
+          path: ${{ runner.temp }}/staged
+      - id: images
+        name: Pull the images
+        env:
+          ENGINE: ${{ matrix.engine }}
+          OLD_CONTROL_HOST: ${{ matrix.old.control_host }}
+          OLD_WORKER: ${{ matrix.old.worker }}
+          OLD_EGRESS_PROXY: ${{ matrix.old.egress_proxy }}
+          STAGED: ${{ runner.temp }}/staged
+          RELEASE: ${{ inputs.release_tag }}
+        run: |
+          [ -n "$OLD_WORKER" ] || { echo "::error::${{ matrix.old.name }} has no worker image for ${ENGINE}"; exit 1; }
+          new="" new_proxy="" new_worker=""
+          if [ -n "$RELEASE" ]; then
+            new="$(jq -r '"\(.image)@\(.digest)"' "$STAGED/control-host.json")"
+            new_proxy="$(jq -r '"\(.image)@\(.digest)"' "$STAGED/egress-proxy.json")"
+            new_worker="$(jq -r '"\(.image)@\(.digest)"' "$STAGED/worker.json")"
+          fi
+          for ref in "$OLD_CONTROL_HOST" "$OLD_WORKER" "$OLD_EGRESS_PROXY" ${new:+"$new"} ${new_proxy:+"$new_proxy"} ${new_worker:+"$new_worker"}; do
+            docker pull -q "$ref"
+          done
+          {
+            echo "old_worker=$OLD_WORKER"
+            echo "new_control_host=$new"
+            echo "new_egress_proxy=$new_proxy"
+            echo "new_worker=$new_worker"
+          } >>"$GITHUB_OUTPUT"
+      - id: run
+        name: The new worker image resumes the old one's checkpoint
+        env:
+          COMPAT_ENGINE: ${{ matrix.engine }}
+          COMPAT_OLD_DIR: old-release
+          COMPAT_OLD_CONTROL_HOST: ${{ matrix.old.control_host }}
+          COMPAT_OLD_WORKER: ${{ steps.images.outputs.old_worker }}
+          COMPAT_OLD_EGRESS_PROXY: ${{ matrix.old.egress_proxy }}
+          COMPAT_NEW_CONTROL_HOST: ${{ steps.images.outputs.new_control_host }}
+          COMPAT_NEW_EGRESS_PROXY: ${{ steps.images.outputs.new_egress_proxy }}
+          COMPAT_NEW_WORKER: ${{ steps.images.outputs.new_worker }}
+          COMPAT_RESUME: '1'
+          COMPAT_MIRROR: '1'
+          COMPAT_OUT: ${{ runner.temp }}/compat
+        run: tests/compat/run.sh
+      - if: always()
+        name: What the release may name
+        env:
+          OUT: ${{ runner.temp }}/compat
+          OLD: ${{ matrix.old.name }}
+          OUTCOME: ${{ steps.run.outcome }}
+        run: |
+          mkdir -p restorable
+          .github/scripts/restorable-runtimes.sh record "$OUT" "$OLD" "$OUTCOME" |
+            tee restorable/restorable-runtimes.json
+          reason="$(jq -r '.dropped.reason // ""' restorable/restorable-runtimes.json)"
+          if [ -n "$reason" ]; then
+            echo "::error::${OLD} is left out of restorableRuntimes: ${reason}"
+          fi
+          {
+            echo "### Resume of ${OLD}'s checkpoints"
+            echo
+            echo '```json'
+            cat restorable/restorable-runtimes.json
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+      - if: '!cancelled()'
+        name: Nothing pulled from Docker Hub
+        run: .github/scripts/assert-no-docker-hub-images.sh docker
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: restorable-runtimes
+          path: restorable/restorable-runtimes.json
+          if-no-files-found: error
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: worker-compat-resume-${{ matrix.old.name }}-${{ matrix.engine }}
           path: ${{ runner.temp }}/compat
           if-no-files-found: ignore
           retention-days: 14
