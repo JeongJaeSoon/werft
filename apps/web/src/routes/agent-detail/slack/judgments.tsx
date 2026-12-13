@@ -17,6 +17,7 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { useId } from "react";
+import { REPOSITORY_INSTRUCTIONS_MAX_BYTES } from "../../../auth/limits.ts";
 import { LoadFailure } from "../../../components/load-failure.tsx";
 import { reasonCode } from "../../../components/refusal.ts";
 import { useI18n } from "../../../i18n/i18n.tsx";
@@ -98,7 +99,11 @@ function InstructionsLine({
     if (headRefusal === "github_api_base")
       lines.push(t("slack.judgments.headApiBase"));
     if (snapshot.kind === "refused")
-      lines.push(t("agent.releases.instructionsRefused"));
+      lines.push(
+        t("agent.releases.instructionsRefused", {
+          size: REPOSITORY_INSTRUCTIONS_MAX_BYTES / 1024,
+        }),
+      );
     if (snapshot.kind === "text" && snapshot.truncated)
       lines.push(t("agent.releases.instructionsTruncated"));
   }

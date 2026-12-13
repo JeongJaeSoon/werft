@@ -1,11 +1,13 @@
 import { posix } from "node:path";
+import { REPOSITORY_INSTRUCTIONS_MAX_BYTES } from "@werft-ai/contracts";
 
 /**
  * Past this the run is refused rather than handed part of the file: a cut can
  * drop the rule that mattered or end one mid-sentence, and a model cannot
  * tell a truncated policy from a complete one.
  */
-export const COMMITTED_INSTRUCTIONS_MAX_BYTES = 64 * 1024;
+export const COMMITTED_INSTRUCTIONS_MAX_BYTES =
+  REPOSITORY_INSTRUCTIONS_MAX_BYTES;
 /** Enough for a CLAUDE.md -> AGENTS.md -> docs/... chain; more is a loop. */
 const MAX_LINK_HOPS = 8;
 /** Linux's PATH_MAX: no checkout could create a link to anything longer. */

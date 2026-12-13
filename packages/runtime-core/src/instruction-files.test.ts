@@ -123,6 +123,25 @@ describe("firstCommittedInstructions", () => {
     expect(tree.reads).toEqual([]);
   });
 
+  test("the cap is 256 KiB of UTF-8: a file of exactly that is read, one byte more is refused", async () => {
+    const floor = 256 * 1024;
+    expect(
+      await firstCommittedInstructions(
+        treeOf({ "AGENTS.md": "a".repeat(floor) }),
+        FILES,
+      ),
+    ).toEqual({ kind: "text", text: "a".repeat(floor) });
+    expect(
+      await firstCommittedInstructions(
+        treeOf({ "AGENTS.md": "a".repeat(floor + 1) }),
+        FILES,
+      ),
+    ).toEqual({
+      kind: "refused",
+      reason: `it is larger than ${floor} bytes`,
+    });
+  });
+
   test("a tree read that throws is the caller's to catch", async () => {
     const failing: CommittedTree = {
       entry: async () => {

@@ -468,6 +468,23 @@ describe("agent service", () => {
     });
   });
 
+  test("a long instruction file is never refused: the release is made and keeps the file's length beside it", async () => {
+    const branch = {
+      commit: "c".repeat(40),
+      text: `${"가".repeat(40_000)}👍` as string | null,
+      readers: [] as ReleaseInstructionsReader[],
+    };
+    const made = await serviceOver(
+      memoryStore().store,
+      CONNECTION,
+      {},
+      branchAt(branch),
+    ).createRelease(owner, AGENT, release);
+    expect(made.created).toBe(true);
+    expect(made.release.instructions_length).toBe(40_002);
+    expect(made.release.instructions_snapshot?.kind).toBe("text");
+  });
+
   test("without a source a release takes no snapshot, under the id it always had", async () => {
     const made = await serviceOver(memoryStore().store).createRelease(
       owner,

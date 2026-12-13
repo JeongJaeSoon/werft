@@ -1,6 +1,6 @@
 {
-  "id": "cf88ac10-0914-460c-bcb0-e156725d0bf5",
-  "prevId": "7808d0ee-14b9-4003-ac22-09879025e79b",
+  "id": "598418d9-10c6-497c-92f1-8921e53b8d18",
+  "prevId": "cf88ac10-0914-460c-bcb0-e156725d0bf5",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -4808,6 +4808,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "instructions_length": {
+          "name": "instructions_length",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -4914,6 +4920,10 @@
         "agent_releases_note_check": {
           "name": "agent_releases_note_check",
           "value": "\"agent_releases\".\"note\" IS NULL OR char_length(\"agent_releases\".\"note\") BETWEEN 1 AND 200"
+        },
+        "agent_releases_instructions_length_check": {
+          "name": "agent_releases_instructions_length_check",
+          "value": "\"agent_releases\".\"instructions_length\" IS NULL OR \"agent_releases\".\"instructions_length\" >= 0"
         }
       },
       "isRLSEnabled": false

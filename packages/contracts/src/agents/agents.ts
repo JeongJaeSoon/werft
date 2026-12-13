@@ -44,6 +44,8 @@ import { releaseInstructionsSchema } from "./release-instructions.ts";
 export {
   AGENT_DESCRIPTION_MAX_LENGTH,
   CARD_LEGACY_INSTRUCTIONS_MAX_LENGTH,
+  REPOSITORY_INSTRUCTIONS_MAX_BYTES,
+  REPOSITORY_INSTRUCTIONS_WARN_LENGTH,
 } from "../shared/agent-card.ts";
 export {
   CARD_FORBIDDEN_MCP_ISSUE,
@@ -916,6 +918,13 @@ export const agentReleaseSchema = z
     policy_pins: policyPinsSchema,
     /** Null on a release made before the snapshot was taken. */
     instructions_snapshot: releaseInstructionsSchema.nullable(),
+    /**
+     * The whole instruction file's JS string length when the snapshot read it,
+     * else null (no file, or a release made before it was kept). A column of
+     * its own, outside the snapshot and the release id, so a build that does
+     * not know it still reads the row. Absent from an API older than it.
+     */
+    instructions_length: z.number().int().nonnegative().nullable().optional(),
     created_by: userIdSchema.nullable(),
     created_at: timestampSchema,
     /** Set by the first activation, never by creating the release. */

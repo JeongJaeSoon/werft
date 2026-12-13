@@ -13153,6 +13153,7 @@ export interface components {
                     /** @enum {string} */
                     reason: "not_on_github" | "branch_missing" | "github_failed";
                 }) | null;
+                instructions_length?: number | null;
                 created_by: string | null;
                 /** Format: date-time */
                 created_at: string;
@@ -13238,6 +13239,7 @@ export interface components {
                     /** @enum {string} */
                     reason: "not_on_github" | "branch_missing" | "github_failed";
                 }) | null;
+                instructions_length?: number | null;
                 created_by: string | null;
                 /** Format: date-time */
                 created_at: string;
@@ -13422,6 +13424,7 @@ export interface components {
                     /** @enum {string} */
                     reason: "not_on_github" | "branch_missing" | "github_failed";
                 }) | null;
+                instructions_length?: number | null;
                 created_by: string | null;
                 /** Format: date-time */
                 created_at: string;
@@ -13507,6 +13510,7 @@ export interface components {
                     /** @enum {string} */
                     reason: "not_on_github" | "branch_missing" | "github_failed";
                 }) | null;
+                instructions_length?: number | null;
                 created_by: string | null;
                 /** Format: date-time */
                 created_at: string;
@@ -13627,6 +13631,7 @@ export interface components {
                     /** @enum {string} */
                     reason: "not_on_github" | "branch_missing" | "github_failed";
                 }) | null;
+                instructions_length?: number | null;
                 created_by: string | null;
                 /** Format: date-time */
                 created_at: string;
