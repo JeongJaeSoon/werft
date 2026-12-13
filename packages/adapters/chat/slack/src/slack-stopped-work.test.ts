@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { MESSAGE_MAX_BYTES, slackNoticeText } from "@werft-ai/contracts";
 import type { StoppedWork } from "@werft-ai/platform";
 import {
+  BOT_TALK_HELD_MORE_LINE,
+  BOT_TALK_HELD_REFERENCE_LINE,
   HELD_REPLY_REFERENCE_LINE,
   heldReplyPosts,
   stoppedWorkHandling,
@@ -34,6 +36,45 @@ describe("the replies a turn carries for reference", () => {
     expect(held(false)).toEqual([
       { ts: "100.000100", body: "one more thing", slackUserId: "U0BOB" },
     ]);
+  });
+
+  test("a bot talk's wait keeps the allowed bots' mentions of the agent, marked as a bot's; no other post of a bot, and the rest as before", () => {
+    const bots = [
+      {
+        ts: "100.000110",
+        botId: "B1",
+        user: "U0REVIEW",
+        text: "<@U0AGENT> again?",
+      },
+      { ts: "100.000120", botId: "B1", user: "U0REVIEW", text: "no mention" },
+      { ts: "100.000130", botId: "B2", user: "U0OTHER", text: "<@U0AGENT> hi" },
+      { ts: "100.000140", botId: "B3", text: "<@U0AGENT> no user" },
+    ];
+    const read = (allowed?: readonly string[]) =>
+      heldReplyPosts([...posts, ...bots], {
+        threadTs: "100.000000",
+        postTs: "100.000500",
+        own: new Set(["100.000500"]),
+        from: "100.000100",
+        hidden: false,
+        ...(allowed === undefined ? {} : { bots: allowed }),
+        approvedAt: null,
+        agent: { botUserId: "U0AGENT", werftBotUserIds: [] },
+      });
+    expect(read(["U0REVIEW"])).toEqual([
+      { ts: "100.000100", body: "one more thing", slackUserId: "U0BOB" },
+      {
+        ts: "100.000110",
+        body: "<@U0AGENT> again?",
+        slackUserId: "U0REVIEW",
+        bot: true,
+      },
+    ]);
+    // A person's mention still had its own answer.
+    expect(read(["U0REVIEW"]).map((post) => post.ts)).not.toContain(
+      "100.000300",
+    );
+    expect(read()).toEqual(held(false));
   });
 
   test("a hidden session's days keep a mention of the agent too, as nothing answered it", () => {
@@ -300,6 +341,52 @@ describe("a turn's text with the replies a stop left unheard (94S-2520)", () => 
     expect(new TextEncoder().encode(text).length).toBeLessThanOrEqual(
       MESSAGE_MAX_BYTES,
     );
+  });
+
+  test("a bot talk's wait says so in its own line, and nothing more when all of them went in", () => {
+    const { text, kept } = withHeldReplies("carry on", held, { more: false });
+    expect(kept).toBe(2);
+    expect(text.split("\n")).toContain(BOT_TALK_HELD_REFERENCE_LINE);
+    expect(text).not.toContain(HELD_REPLY_REFERENCE_LINE);
+    expect(text).not.toContain(BOT_TALK_HELD_MORE_LINE);
+    expect(text.endsWith("DATA>>>")).toBe(true);
+  });
+
+  test("a bot talk's wait cut short says the rest are in the thread: the read stopped, too many to fit, or none fit", () => {
+    const stopped = withHeldReplies("carry on", held, { more: true });
+    expect(stopped.kept).toBe(2);
+    expect(stopped.text.endsWith(`DATA>>>\n${BOT_TALK_HELD_MORE_LINE}`)).toBe(
+      true,
+    );
+
+    const big = "가".repeat(Math.floor(MESSAGE_MAX_BYTES / 3) - 20);
+    const cut = withHeldReplies(
+      "carry on",
+      [
+        { ts: "2.0", body: "kept", slackUserId: "U1" },
+        { ts: "3.0", body: big, slackUserId: "U1" },
+      ],
+      { more: false },
+    );
+    expect(cut.kept).toBe(1);
+    expect(cut.text.endsWith(BOT_TALK_HELD_MORE_LINE)).toBe(true);
+    expect(new TextEncoder().encode(cut.text).length).toBeLessThanOrEqual(
+      MESSAGE_MAX_BYTES,
+    );
+
+    const none = withHeldReplies(
+      "carry on",
+      [{ ts: "2.0", body: "가".repeat(MESSAGE_MAX_BYTES), slackUserId: "U1" }],
+      { more: false },
+    );
+    expect(none).toEqual({
+      text: `carry on\n\n${BOT_TALK_HELD_MORE_LINE}`,
+      kept: 0,
+    });
+    expect(withHeldReplies("carry on", [], { more: false })).toEqual({
+      text: "carry on",
+      kept: 0,
+    });
   });
 
   test("none held, or none that fits: the post alone", () => {

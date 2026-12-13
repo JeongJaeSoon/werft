@@ -1915,17 +1915,23 @@ export function createSlackSessionHandler(
      * marked with (`holdFrom`) up to this post, oldest first, of at most
      * SLACK_HELD_REPLY_MAX posts read. Read from Slack as they are now: one
      * deleted there is not among them, and one edited reads as edited. None
-     * for a DM or a bot's post, when no line was marked since the last turn,
-     * or when Slack would not give them: the turn goes on without.
+     * for a DM, for a bot's post unless a bot talk's wait marked a line,
+     * when no line was marked since the last turn, or when Slack would not
+     * give them: the turn goes on without. `botTalk`: a bot talk's wait
+     * marked one, so the allowed bots' mentions come too; `more`: the read
+     * stopped before the post.
      */
     const heldReplies = async (
       sessionId: string,
       botToken: string,
       approvedAt: Date | null,
-    ): Promise<{ ts: string; body: string; slackUserId: string }[]> => {
-      if (fromBot || dm) return [];
+    ): Promise<{
+      posts: ReturnType<typeof heldReplyPosts>;
+      botTalk?: { more: boolean };
+    }> => {
+      if (dm) return { posts: [] };
       const from = await deps.boundReplies.heldSince(sessionId);
-      if (from === null) return [];
+      if (from === null || (fromBot && !from.bots)) return { posts: [] };
       let posts: Awaited<ReturnType<SlackThreadApi["threadReplies"]>>;
       try {
         posts = await deps.slack.threadReplies(botToken, {
@@ -1941,14 +1947,21 @@ export function createSlackSessionHandler(
           session_id: sessionId,
           code: error instanceof SlackApiError ? error.code : "error",
         });
-        return [];
+        return from.bots
+          ? { posts: [], botTalk: { more: true } }
+          : { posts: [] };
       }
+      const read = posts.messages.filter((post) => post.ts !== threadTs);
+      const more =
+        (posts.nextCursor !== null || read.length > SLACK_HELD_REPLY_MAX) &&
+        read.every((post) => slackTsBefore(post.ts, event.ts));
       const written = heldReplyPosts(posts.messages, {
         threadTs,
         postTs: event.ts,
         own: new Set([event.ts, ...(batch?.posts ?? []).map((p) => p.ts)]),
         from: from.ts,
         hidden: from.hidden,
+        ...(from.bots ? { bots: agent.allowedBotUserIds } : {}),
         approvedAt,
         agent,
       });
@@ -1968,7 +1981,8 @@ export function createSlackSessionHandler(
       const held: typeof written = [];
       for (const post of written) {
         if (deleted.has(post.ts)) continue;
-        let may = heard.get(post.slackUserId);
+        // An allowed bot's mention is no person's request: its allow is its check.
+        let may = post.bot ?? heard.get(post.slackUserId);
         if (may === undefined) {
           may =
             (await deps.audience.unheardReason({
@@ -2002,7 +2016,7 @@ export function createSlackSessionHandler(
         }
         held.push(post);
       }
-      return held;
+      return from.bots ? { posts: held, botTalk: { more } } : { posts: held };
     };
 
     const mentioned =
@@ -2690,7 +2704,11 @@ export function createSlackSessionHandler(
       sessionId !== null &&
       found.openedByTs !== event.ts &&
       ((await stoppedWorkEnds(caller, found, sessionId)) ||
-        (fromBot && (await botTalkWaits(deps, claim, found, sessionId))))
+        (fromBot &&
+          (await botTalkWaits(deps, claim, found, {
+            sessionId,
+            ts: event.ts,
+          }))))
     ) {
       return;
     }
@@ -2699,7 +2717,7 @@ export function createSlackSessionHandler(
     const unheard =
       found !== null && sessionId !== null && found.openedByTs !== event.ts
         ? await heldReplies(sessionId, botToken, allowedOn?.approvedAt ?? null)
-        : [];
+        : { posts: [] };
     const slackMessage: SlackMessageRef = {
       team_id: claim.teamId,
       channel_id: event.channel,
@@ -2792,8 +2810,12 @@ export function createSlackSessionHandler(
         });
       } else {
         // Read for the session this thread was found with: none for another.
-        const held = joined === sessionId ? unheard : [];
-        const sent = withHeldReplies(message, held);
+        const held = joined === sessionId ? unheard.posts : [];
+        const sent = withHeldReplies(
+          message,
+          held,
+          joined === sessionId ? unheard.botTalk : undefined,
+        );
         attached = held.slice(0, sent.kept).map((post) => post.ts);
         const taken = batch === undefined ? {} : carriedInput(batch);
         const appended = await deps.threadSessions.append(caller, joined, {

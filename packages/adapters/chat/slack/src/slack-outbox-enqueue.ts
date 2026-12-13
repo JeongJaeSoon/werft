@@ -352,6 +352,7 @@ export function slackThreadNoticeEntry(
             held_from_ts: notice.held.fromTs,
             held_turns: notice.held.turns,
             ...(notice.held.hidden ? { held_kind: "hidden" } : {}),
+            ...(notice.held.bots ? { held_kind: "bot_talk" } : {}),
           }),
     },
     dedupeKey: slackThreadNoticeDedupeKey(notice.onceKey),

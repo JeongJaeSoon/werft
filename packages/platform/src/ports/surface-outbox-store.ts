@@ -241,11 +241,13 @@ export type SurfaceOutboxBody = {
    * On the thread line of stopped work, written with the row and moved by
    * `BoundReplyStore.holdFrom`: the earliest ts of the replies it was said
    * for, and the session's last turn then. `held_kind` `hidden`: the line of
-   * a session the cleanup hides, whose mentions went unanswered too.
+   * a session the cleanup hides, whose mentions went unanswered too;
+   * `bot_talk` the line of a bot talk that waited for a person, whose allowed
+   * bots' mentions made no turn.
    */
   held_from_ts?: string;
   held_turns?: number;
-  held_kind?: "hidden";
+  held_kind?: "hidden" | "bot_talk";
   /**
    * On a `notice`: a line its person must read either way, posted in the
    * thread when Slack will not show it to them alone.

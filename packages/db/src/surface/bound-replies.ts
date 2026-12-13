@@ -232,6 +232,7 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
         UPDATE slack_outbox SET body = body || jsonb_build_object(
           'held_from_ts', ${hold.ts}::text, 'held_turns', ${hold.turns}::int)
           || ${hold.hidden ? sql`jsonb_build_object('held_kind', 'hidden')` : sql`'{}'::jsonb`}
+          || ${hold.bots ? sql`jsonb_build_object('held_kind', 'bot_talk')` : sql`'{}'::jsonb`}
         WHERE dedupe_key = ${hold.dedupeKey}
           AND session_id = ${hold.sessionId}::uuid
           AND (body->>'held_from_ts' IS NULL
@@ -244,11 +245,17 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
     async heldSince(sessionId) {
       // By the outbox's session index; a session never stopped has no such
       // row, and its turns are not read.
-      const lines = rowsOf<{ ts: string; at_turn: number; hidden: boolean }>(
+      const lines = rowsOf<{
+        ts: string;
+        at_turn: number;
+        hidden: boolean;
+        bots: boolean;
+      }>(
         await db.execute(sql`
           SELECT o.body->>'held_from_ts' AS ts,
             (o.body->>'held_turns')::int AS at_turn,
-            o.body->>'held_kind' IS NOT DISTINCT FROM 'hidden' AS hidden
+            o.body->>'held_kind' IS NOT DISTINCT FROM 'hidden' AS hidden,
+            o.body->>'held_kind' IS NOT DISTINCT FROM 'bot_talk' AS bots
           FROM slack_outbox o
           WHERE o.session_id = ${sessionId}::uuid
             AND o.kind = 'failure_notice'
@@ -260,7 +267,11 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
       const since = lines.filter((line) => line.at_turn === last);
       const first = since[0];
       if (first === undefined) return null;
-      return { ts: first.ts, hidden: since.some((line) => line.hidden) };
+      return {
+        ts: first.ts,
+        hidden: since.some((line) => line.hidden),
+        bots: since.some((line) => line.bots),
+      };
     },
 
     async deletedPosts(place, tss) {

@@ -42,6 +42,8 @@ export * from "./slack-session-place.ts";
 export * from "./slack-session-status.ts";
 export * from "./slack-signature.ts";
 export {
+  BOT_TALK_HELD_MORE_LINE,
+  BOT_TALK_HELD_REFERENCE_LINE,
   HELD_REPLY_REFERENCE_LINE,
   withHeldReplies,
 } from "./slack-stopped-work.ts";

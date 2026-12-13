@@ -439,7 +439,7 @@ rollout `on`에서 스레드에 묶인 작업이 결정 35대로 닫힌 작업(`
 
 멈춘 동안의 답글을 두는 표는 따로 없다. 줄의 outbox 행을 넣을 때 body에 두 값을 같이 적는다: 그 줄이 맡은 답글 가운데 가장 이른 ts(`held_from_ts`)와 그때 세션의 마지막 턴 번호(`held_turns`). 줄이 이미 있으면 `BoundReplyStore.holdFrom`이 그 행을 고친다: 더 이른 답글이 나중에 처리되면 `held_from_ts`를 그 ts로 내리고, 표시가 없거나 옛 턴 번호의 것이면 새로 적는다. 멈춘 세션은 턴을 만들지 않으므로 `held_turns`는 그 멈춤 동안 바뀌지 않는다. 같은 키가 다시 쓰이는 뒤의 멈춤에서는 그때의 턴 번호로 새로 적힌다.
 
-세션이 그 스레드에서 사람의 채널 글로 턴을 청할 때(resume한 멘션, 또는 웹에서 resume한 뒤의 답글·멘션) receive path는 세션의 줄 행 가운데 `held_turns`가 지금 마지막 턴 번호와 같은 것을 찾는다(`heldSince`). 있으면 Slack `conversations.replies`를 한 번 부른다(`heldReplies`: `oldest`가 가장 이른 `held_from_ts`, 그 글 포함, 51개까지). 받은 글 가운데 자기 글보다 앞선 것만 쓴다. 그 턴이 들어가면 마지막 턴 번호가 바뀌어, 다음 턴은 줄을 찾지 못한다. status 이벤트·receipt·시각은 이 조회에 쓰지 않는다. DM과 봇의 글로 청하는 턴은 읽지 않는다.
+세션이 그 스레드에서 사람의 채널 글로 턴을 청할 때(resume한 멘션, 또는 웹에서 resume한 뒤의 답글·멘션) receive path는 세션의 줄 행 가운데 `held_turns`가 지금 마지막 턴 번호와 같은 것을 찾는다(`heldSince`). 있으면 Slack `conversations.replies`를 한 번 부른다(`heldReplies`: `oldest`가 가장 이른 `held_from_ts`, 그 글 포함, 51개까지). 받은 글 가운데 자기 글보다 앞선 것만 쓴다. 그 턴이 들어가면 마지막 턴 번호가 바뀌어, 다음 턴은 줄을 찾지 못한다. status 이벤트·receipt·시각은 이 조회에 쓰지 않는다. DM과 봇의 글로 청하는 턴은 읽지 않는다. 다만 찾은 줄에 봇 대화 기다림 표시(`held_kind` `bot_talk`, 아래 "봇과 되풀이하거나 진전 없는 스레드의 봇 멘션")가 있으면 봇의 글로 청하는 턴도 읽고, 기다린 허용 봇의 멘션도 넣는다.
 
 넣는 글은 사람이 멘션 없이 쓴 답글 가운데 에이전트가 들을 수 있는 사람의 것(`unheardReason`)이다. 봇의 글(`bot_id`가 없어도 Slack이 봇이라고 하는 사용자와 Slackbot 포함), 에이전트를 멘션한 글, 멈춤 낱말, 채널 승인 전의 글, 삭제 표식이 있는 글(`deletedPosts`), 이미 다른 턴이 가져갔거나 청하지 않은 턴이 답한 글은 뺀다. 들을 수 있는 사람이면 요청 권한이 없어도 참고로 들어간다. 턴의 글에는 청하지 않은 턴(U1)의 맥락 규칙 그대로 넣는다(`unaskedTurnText`): 지시가 아니라 참고라고 적은 줄 아래 data block에, 오래된 것부터, 메시지 한도에 들어가는 만큼. 글마다 앞에 글쓴이(`<@U…>`)와 쓴 시각(Slack ts, UTC, 초까지)을 적어, 턴을 읽는 사람이 언제 쓴 글인지 볼 수 있다. 넣은 글마다 그 턴의 입력 행(`conversation_inputs`, 요청자는 글을 쓴 Slack 사용자)이 생기고, 그 글이 턴의 direct source로 적힌다(`carriedSources`). 그 턴이 답글 여럿을 한 번에 가져간 묶음 턴이면 끌어온 글과 붙은 글이 한 목록에 한 번씩 적힌다(`carriedSourcesOf`). 그래서 붙은 글을 나중에 Slack에서 지우면 그 턴의 자기 글을 지운 것처럼 턴의 글이 가려지고, 작업이 열려 있으면 세션이 멈춘다(`closing`·`closed` 세션은 멈추지 않는다). Slack 읽기는 턴 직전의 마지막 inbox lease 갱신 앞에서 한다.
 
@@ -497,7 +497,7 @@ rollout `on`에서 스레드에 묶인 작업이 결정 35대로 닫힌 작업(`
 
 ### 봇과 되풀이하거나 진전 없는 스레드의 봇 멘션(Slack)
 
-전이가 아니다. 허용된 봇의 멘션이 turn이 되는 문 앞에서 판정하고, 기다리기로 하면 turn을 만들지 않고 inbox 행을 처리 끝으로 닫는다. 세션은 `active` 그대로이고, admission도 turn도 상태가 바뀌지 않는다. 사람의 글은 이 판정을 지나지 않는다. 판정은 `packages/platform/src/surface/ports/bot-talk.ts`의 `botTalkVerdict`(순수 함수), 사실 읽기는 `packages/db/src/surface/bot-talk-facts.ts`, 부르는 곳은 `packages/adapters/chat/slack/src/slack-bot-talk.ts`의 `botTalkWaits`다. 스레드에 묶인 세션이 있고 그 스레드를 연 글이 아닌 봇 멘션만 본다(스레드의 첫 봇 멘션은 늘 돈다). 멈춘 작업의 판정 뒤, 지금의 봇 turn 수 세기 앞이다.
+전이가 아니다. 허용된 봇의 멘션이 turn이 되는 문 앞에서 판정하고, 기다리기로 하면 turn을 만들지 않고 inbox 행을 처리 끝으로 닫는다. 기다린 멘션은 버리지 않는다: 줄의 outbox 행 표시로 남고, 그 스레드의 다음 turn이 Slack에서 다시 읽어 참고로 받는다(아래). 세션은 `active` 그대로이고, admission도 turn도 상태가 바뀌지 않는다. 사람의 글은 이 판정을 지나지 않는다. 판정은 `packages/platform/src/surface/ports/bot-talk.ts`의 `botTalkVerdict`(순수 함수), 사실 읽기는 `packages/db/src/surface/bot-talk-facts.ts`, 부르는 곳은 `packages/adapters/chat/slack/src/slack-bot-talk.ts`의 `botTalkWaits`다. 스레드에 묶인 세션이 있고 그 스레드를 연 글이 아닌 봇 멘션만 본다(스레드의 첫 봇 멘션은 늘 돈다). 멈춘 작업의 판정 뒤, 지금의 봇 turn 수 세기 앞이다.
 
 | 사람이 마지막으로 낀 뒤의 봇 turn | 판정 |
 | --- | --- |
@@ -510,6 +510,8 @@ rollout `on`에서 스레드에 묶인 작업이 결정 35대로 닫힌 작업(`
 - 진전: 기다리는 도구 밖의 도구를 부른 turn. 같은 호출과 같은 결과가 되풀이되어도 시계로는 진전이고, 되풀이는 같은 꼴로만 센다.
 - 기다리는 도구(`BOT_TALK_WAIT_TOOLS`: `get_ci_status`·`get_workflow_run`·`get_push_request`·`attach_repository`, 엔진 이름 `mcp__github__…` 포함)는 진전으로도 되풀이로도 세지 않는다. 그 도구만 부른 turn은 같은 꼴 셈에서 건너뛰고, 시계로는 말만 한 turn이다.
 - 처음 기다리는 멘션이 스레드에 Werft 안내(`botTalkWaitsForPerson`, 회색 한 줄, `failure_notice`) 하나를 넣는다. 키는 `<team>:<스레드>:bot_talk_wait:<세션의 마지막 turn 번호>`다. 기다리는 동안 turn이 생기지 않아 같은 멈춤의 멘션은 모두 같은 키라 줄은 하나다. 사람이 낀 뒤 다시 멈추면 turn 번호가 달라 새 줄이 달린다.
+- 기다린 멘션마다 그 줄의 outbox 행에 표시를 적는다(`BoundReplyStore.holdFrom`, 멈춘 작업의 답글 표시와 같은 칸): 가장 이른 기다린 멘션의 ts(`held_from_ts`), 그때 세션의 마지막 turn 번호(`held_turns`), `held_kind` `bot_talk`. 표시는 시간이나 개수로 지우지 않는다. 다음 turn이 생겨 마지막 turn 번호가 바뀔 때까지 남는다.
+- 그 스레드의 다음 turn(사람의 멘션, 또는 사람의 turn이 되지 않은 글로 기다림이 풀린 뒤의 봇 멘션)은 `heldReplies`로 Slack에서 그 표시부터 한 번 읽어, 기다린 허용 봇의 멘션(`bot_id`가 있고 허용 목록의 사용자이며 에이전트를 멘션한 글)을 참고로 붙인다. 봇 글은 요청 권한 검사(`unheardReason`) 대신 허용 목록으로 본다. 참고 줄은 `BOT_TALK_HELD_REFERENCE_LINE`이다. 읽기가 그 turn의 글에 닿기 전에 멈추거나(51개 범위), 메시지 크기에 다 들지 않거나, Slack 읽기가 실패하면 data block 아래에 `BOT_TALK_HELD_MORE_LINE`("나머지는 Slack 스레드에 있다") 한 줄을 붙인다. 에이전트 문맥에만 들어가는 줄이고 새 숫자는 없다. 멈춘 작업·숨은 작업 표시만 있는 turn은 이 줄들을 쓰지 않는다.
 
 지킬 성질:
 
@@ -517,6 +519,7 @@ rollout `on`에서 스레드에 묶인 작업이 결정 35대로 닫힌 작업(`
 - 같은 꼴 두 번은 돌고 세 번은 기다린다. 29분 59초는 돌고 30분은 기다린다(`bot-talk.test.ts`의 `one short of the times runs; the times wait for a person`, `a second short of the time runs; the time waits for a person`).
 - 기다리는 도구만 부른 turn은 같은 꼴로 세지 않는다(`bot-talk.test.ts`의 `turns that only waited are no repeat: three alike run`). 진전이 아니므로 시계는 돈다(`bot-talk-facts.test.ts`의 `the talk's clock starts at the first bot turn after the last that worked; a turn that only waited is no work`).
 - 사람의 글은 봇의 글과 달리 처음부터 다시 세게 한다(`bot-talk-facts.test.ts`의 `a person's post in the thread starts it over; a bot's post does not`).
+- 기다린 봇 멘션은 버려지지 않는다. 다음 사람 turn에 참고로 실리고, 그다음 turn에는 실리지 않는다(`session-handler.integration.test.ts`의 `two bot mentions that waited ride the person's next turn as reference lines, and the turn after has none`). 표시는 31분이 지나도 사람 turn까지 남는다(`the bot mentions that wait leave their mark on the line until a person's turn, 31 minutes on too`). 다 싣지 못하면 말없이 자르지 않는다(`more bot mentions than one read of the thread gives: the turn says the rest are in the thread`). turn이 되지 않은 사람 글로 풀린 뒤의 봇 turn도 싣는다(`a person's reply that is no turn lets the bot go on, and the bot's next turn carries the mentions that waited`).
 
 알려진 한계:
 
