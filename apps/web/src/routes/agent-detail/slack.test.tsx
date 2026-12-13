@@ -4188,7 +4188,7 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
       "채널",
       "판단 수",
       "미룸",
-      "듣기 끔으로 지움(센 뒤 모두)",
+      "듣기 끔으로 지움(누적)",
       "끼어들기 비율",
       "이유 코드",
     ]);
@@ -4227,8 +4227,8 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
       .slice(1)
       .map((row) => within(row).getAllByRole("cell")[3]?.textContent);
     expect(dropped).toEqual([
-      "듣기 끔으로 지움(센 뒤 모두)5",
-      "듣기 끔으로 지움(센 뒤 모두)0",
+      "듣기 끔으로 지움(누적)5",
+      "듣기 끔으로 지움(누적)0",
     ]);
   });
 
