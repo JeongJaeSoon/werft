@@ -5,6 +5,7 @@ import {
   CONVERSATION_INPUT_SLACK_MIRROR_VALUES,
   TURN_EMERGENCY_STOPPED_REASON,
   TURN_RAN_LONG_REASON,
+  TURN_WORKER_GONE_REASON,
 } from "@werft-ai/contracts";
 import {
   SESSION_PURGE_ROWS_PER_STATEMENT,
@@ -875,13 +876,23 @@ describe("the rows of a purged session", () => {
     const worded = await closedSession();
     for (const s of [coded, worded]) {
       await fill(s, { thread: false });
+      await db.execute(sql`
+        INSERT INTO turns (session_id, sequence, message, status, started_at,
+          ended_at, attempt_id, created_at)
+        SELECT session_id, 3, message, status, started_at, ended_at,
+          attempt_id, created_at
+        FROM turns WHERE session_id = ${s.sessionId}::uuid AND sequence = 2`);
       await deleted(s.sessionId);
     }
-    const reasons = (s: Seeded, turn: [string, string], session: string) =>
+    const reasons = (
+      s: Seeded,
+      turn: [string, string, string],
+      session: string,
+    ) =>
       db.execute(sql`
         WITH turned AS (
           UPDATE turns SET terminal_reason = CASE sequence
-            WHEN 1 THEN ${turn[0]} ELSE ${turn[1]} END
+            WHEN 1 THEN ${turn[0]} WHEN 2 THEN ${turn[1]} ELSE ${turn[2]} END
           WHERE session_id = ${s.sessionId}::uuid RETURNING 1)
         UPDATE sessions SET restore_failure_count = 1,
           restore_failure_reason = ${session},
@@ -890,12 +901,20 @@ describe("the rows of a purged session", () => {
         WHERE id = ${s.sessionId}::uuid`);
     await reasons(
       coded,
-      [TURN_RAN_LONG_REASON, TURN_EMERGENCY_STOPPED_REASON],
+      [
+        TURN_RAN_LONG_REASON,
+        TURN_EMERGENCY_STOPPED_REASON,
+        TURN_WORKER_GONE_REASON,
+      ],
       INCOMPATIBLE_CHECKPOINT_REASON,
     );
     await reasons(
       worded,
-      [`${words}: what the engine said`, `${words}: a worker's account`],
+      [
+        `${words}: what the engine said`,
+        `${words}: a worker's account`,
+        `${words}: a lost worker's account`,
+      ],
       `${words}: why an operator stopped it`,
     );
     const period = {
@@ -925,6 +944,7 @@ describe("the rows of a purged session", () => {
       turns: [
         { terminal_reason: TURN_RAN_LONG_REASON },
         { terminal_reason: TURN_EMERGENCY_STOPPED_REASON },
+        { terminal_reason: TURN_WORKER_GONE_REASON },
       ],
       // An operator's revocation is words whatever they say.
       session: [
@@ -936,7 +956,11 @@ describe("the rows of a purged session", () => {
       ],
     });
     expect(await left(worded)).toEqual({
-      turns: [{ terminal_reason: null }, { terminal_reason: null }],
+      turns: [
+        { terminal_reason: null },
+        { terminal_reason: null },
+        { terminal_reason: null },
+      ],
       session: [
         {
           restore_failure_reason: null,
