@@ -1939,9 +1939,7 @@ const conversationTurns = createConversationRuntimeTurns({
       scope.agent_id as AgentId,
     ),
   earlierReads: conversationReadToolStore.earlierReads,
-  ...(conversationTurnNotifier === undefined
-    ? {}
-    : { wakeup: conversationTurnNotifier }),
+  wakeup: conversationTurnNotifier,
   leased: (turn) =>
     conversationCallStore.boundTurnPermitAtomic({
       turnId: turn.turn_id,
