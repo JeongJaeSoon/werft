@@ -486,6 +486,55 @@ describe("agent service", () => {
     expect(made.release.instructions_snapshot?.kind).toBe("text");
   });
 
+  test("a card save is never refused for a long instruction file either: its release keeps the file's length", async () => {
+    const card = cardWith(["Read"]);
+    const version = {
+      id: VERSION,
+      agent_id: AGENT,
+      version_no: 1,
+      card,
+      content_sha256: cardContentSha256(card),
+      created_by: OWNER,
+      created_at: AT,
+    };
+    const held = memoryStore();
+    // The save carries the repository of the release it was read from.
+    const active = {
+      version_id: VERSION,
+      connection_id: "conn-1",
+      repository_id: "sample-app",
+      policy_pins: {},
+      runtime_config_snapshot: { model: card.model },
+    } as unknown as AgentRelease;
+    const record: AgentRecord = {
+      ...detail,
+      versions: [version],
+      active_release: active,
+    };
+    const branch = {
+      commit: "c".repeat(40),
+      text: `${"가".repeat(40_000)}👍` as string | null,
+    };
+    const saved = await serviceOver(
+      {
+        ...held.store,
+        get: async () => record,
+        update: async () => ({
+          outcome: "updated",
+          detail: record,
+          saved: { status: "pending", versionId: VERSION, behaviorRevision: 1 },
+        }),
+      },
+      CONNECTION,
+      {},
+      branchAt(branch),
+    ).updateAgent(owner, AGENT, { card, connection_id: "conn-1" });
+    expect(saved.release.status).toBe("applied");
+    const [made] = [...held.releases.values()];
+    expect(made?.instructions_length).toBe(40_002);
+    expect(made?.instructions_snapshot?.kind).toBe("text");
+  });
+
   test("without a source a release takes no snapshot, under the id it always had", async () => {
     const made = await serviceOver(memoryStore().store).createRelease(
       owner,
