@@ -1,0 +1,271 @@
+import {
+  type CreateEgressAllowRequest,
+  type CreateEgressAllowRequestResponse,
+  type DecideEgressAllowRequest,
+  type EgressAllowRequest,
+  type ListAgentEgressAllowRequestsQuery,
+  type ListAgentEgressAllowRequestsResponse,
+  type ListEgressAllowRequestsQuery,
+  type ListEgressAllowRequestsResponse,
+  parseEgressDestinationId,
+  type ReturnOpenEgressAllowRequestsResponse,
+} from "@werft-ai/contracts";
+import {
+  ACTOR_INACTIVE,
+  type AuthorizationPolicy,
+  type Caller,
+  consoleSessionRequired,
+  consoleUserOf,
+  NOT_FOUND,
+  requirePermitted,
+  SessionServiceError,
+} from "../access-control/index.ts";
+import {
+  type EgressDestinationService,
+  egressHostOf,
+} from "./egress-destinations-service.ts";
+import type { EgressAllowRequestStore } from "./ports/egress-allow-requests.ts";
+import type { EgressDestinationChange } from "./ports/egress-destinations.ts";
+
+// Requests to allow an address an agent was refused. The agent's admins ask
+// from the console, only for an address the agent was refused; owners and
+// admins allow (through the allowed addresses' own judgment) or return them.
+// Nothing here opens a connection: an allowed address is a row the egress
+// proxy asks about.
+
+export type EgressAllowRequestServiceDeps = {
+  authorization: AuthorizationPolicy;
+  store: EgressAllowRequestStore;
+  /** What an address passes before it is allowed, as an admin's add does. */
+  judge: EgressDestinationService["judge"];
+  newId?: () => string;
+};
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const refused = (
+  code: "BAD_REQUEST" | "NOT_FOUND" | "REVISION_CONFLICT",
+  reasonCode: string,
+  message: string,
+) =>
+  new SessionServiceError(code, message, undefined, {
+    reason_code: reasonCode,
+  });
+
+const REQUEST_CLOSED = () =>
+  refused(
+    "REVISION_CONFLICT",
+    "request_closed",
+    "This request was already allowed or returned",
+  );
+
+const AGENT_NOT_FOUND = () =>
+  refused(
+    "NOT_FOUND",
+    "agent_not_found",
+    "This workspace has no agent with that id",
+  );
+
+/** The person behind a console session; an API key is refused. */
+function personOf(caller: Caller): string {
+  const user = consoleUserOf(caller);
+  if (user === null) {
+    throw consoleSessionRequired(
+      "Address requests are made and decided from a signed-in console session, not with an API key",
+    );
+  }
+  return user.id;
+}
+
+export function createEgressAllowRequestService(
+  deps: EgressAllowRequestServiceDeps,
+) {
+  const { authorization, store } = deps;
+  const newId = deps.newId ?? (() => crypto.randomUUID());
+
+  async function manager(caller: Caller): Promise<EgressDestinationChange> {
+    await requirePermitted(authorization, caller, "workspace.manage", {
+      kind: "workspace",
+      id: caller.ownerId,
+    });
+    return {
+      principal: caller,
+      actorUserId: personOf(caller),
+      workspaceId: caller.ownerId,
+    };
+  }
+
+  return {
+    /** An agent's admin asks for an address that agent was refused. */
+    async create(
+      caller: Caller,
+      rawAgentId: string,
+      body: CreateEgressAllowRequest,
+    ): Promise<CreateEgressAllowRequestResponse> {
+      const agentId = rawAgentId.toLowerCase();
+      await requirePermitted(authorization, caller, "egress_request.create", {
+        kind: "agent",
+        id: agentId,
+      });
+      const userId = personOf(caller);
+      const host = egressHostOf(body.host);
+      if (host === null) {
+        throw refused(
+          "BAD_REQUEST",
+          "host_invalid",
+          "An address is one exact name or IP address, with no wildcard, scheme, path or port (the port is its own field)",
+        );
+      }
+      // A manager is allowed whatever the id names.
+      const made = await store.create({
+        principal: caller,
+        actorUserId: userId,
+        workspaceId: caller.ownerId,
+        agentId,
+        host,
+        port: body.port,
+        note: body.note ?? null,
+      });
+      switch (made.outcome) {
+        case "agent_not_found":
+          throw AGENT_NOT_FOUND();
+        case "already_allowed":
+          throw refused(
+            "REVISION_CONFLICT",
+            "already_allowed",
+            "This agent may already reach this address: an allowed address of the whole workspace or of this agent covers it",
+          );
+        case "not_denied":
+          throw refused(
+            "BAD_REQUEST",
+            "not_denied",
+            "This agent has no recorded refusal of this address. Once the agent is refused it again, its admins can ask for it",
+          );
+        default:
+          return { outcome: made.outcome, request: made.request };
+      }
+    },
+
+    /** What one agent asked, every state: the agent's admins and managers. */
+    async listOfAgent(
+      caller: Caller,
+      rawAgentId: string,
+      query: ListAgentEgressAllowRequestsQuery,
+    ): Promise<ListAgentEgressAllowRequestsResponse> {
+      const agentId = rawAgentId.toLowerCase();
+      await requirePermitted(authorization, caller, "egress_denial.read", {
+        kind: "agent",
+        id: agentId,
+      });
+      personOf(caller);
+      const page = await store.list({
+        workspaceId: caller.ownerId,
+        agentId,
+        ...(query.cursor === undefined ? {} : { cursor: query.cursor }),
+        limit: query.limit,
+      });
+      if (page === null) throw NOT_FOUND();
+      return { items: page.items, next_cursor: page.nextCursor };
+    },
+
+    /** The workspace's open (or closed) requests: owners and admins. */
+    async list(
+      caller: Caller,
+      query: ListEgressAllowRequestsQuery,
+    ): Promise<ListEgressAllowRequestsResponse> {
+      const change = await manager(caller);
+      const page = await store.list({
+        workspaceId: change.workspaceId,
+        state: query.state,
+        ...(query.cursor === undefined ? {} : { cursor: query.cursor }),
+        limit: query.limit,
+      });
+      if (page === null) throw NOT_FOUND();
+      return {
+        items: page.items,
+        next_cursor: page.nextCursor,
+        open_count: page.openCount,
+      };
+    },
+
+    async decide(
+      caller: Caller,
+      rawId: string,
+      body: DecideEgressAllowRequest,
+    ): Promise<EgressAllowRequest> {
+      const change = await manager(caller);
+      if (!UUID.test(rawId)) throw NOT_FOUND();
+      const id = rawId.toLowerCase();
+      if (body.decision === "return") {
+        const returned = await store.return({
+          ...change,
+          id,
+          reason: body.reason,
+        });
+        if (returned.outcome !== "returned") {
+          if (returned.outcome === "not_found") throw NOT_FOUND();
+          if (returned.outcome === "closed") throw REQUEST_CLOSED();
+          throw ACTOR_INACTIVE();
+        }
+        return returned.request;
+      }
+      const address = await store.openAddress(change.workspaceId, id);
+      if (address === null) throw NOT_FOUND();
+      if (address === "closed") throw REQUEST_CLOSED();
+      // Judged now, not when it was asked: a credential route or an answer
+      // that changed since refuses it here, and the request stays open.
+      const { network } = await deps.judge(
+        change.workspaceId,
+        address.host,
+        address.port,
+        body.acknowledge_private === true,
+      );
+      const allowed = await store.allow({
+        ...change,
+        id,
+        scope: body.scope,
+        network,
+        newId: () => {
+          const destination = parseEgressDestinationId(newId());
+          if (destination === null) {
+            throw new Error("a destination id is not a UUID");
+          }
+          return destination;
+        },
+      });
+      switch (allowed.outcome) {
+        case "not_found":
+          throw NOT_FOUND();
+        case "closed":
+          throw REQUEST_CLOSED();
+        case "actor_inactive":
+          throw ACTOR_INACTIVE();
+        case "agent_not_found":
+          throw AGENT_NOT_FOUND();
+        case "requesters_archived":
+          throw refused(
+            "REVISION_CONFLICT",
+            "requesters_archived",
+            "Every agent that asked for this address is archived, so there is no agent to allow it for. Allow it for the whole workspace, or return it",
+          );
+        default:
+          return allowed.request;
+      }
+    },
+
+    /** Returns every open request of the workspace with one reason. */
+    async returnOpen(
+      caller: Caller,
+      reason: string,
+    ): Promise<ReturnOpenEgressAllowRequestsResponse> {
+      const change = await manager(caller);
+      const returned = await store.returnOpen({ ...change, reason });
+      if (returned.outcome === "actor_inactive") throw ACTOR_INACTIVE();
+      return { returned: returned.returned };
+    },
+  };
+}
+
+export type EgressAllowRequestService = ReturnType<
+  typeof createEgressAllowRequestService
+>;

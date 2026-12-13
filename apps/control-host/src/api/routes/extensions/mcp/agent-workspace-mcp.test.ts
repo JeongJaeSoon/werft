@@ -32,7 +32,8 @@ const CONNECTOR = "019a0000-0000-7000-8000-0000000000e1";
 
 const { cookieFor, identity, keyStore, key: KEY } = fakeWebSessions(WORKSPACE);
 
-function appWith() {
+function appWith(more: readonly string[] = []) {
+  const known = new Set([TRACKER, WIKI, ...more]);
   const on = new Set<string>([TRACKER]);
   let blocked: string[] = [];
   const rows = (): AgentWorkspaceMcpServerRow[] => [
@@ -69,6 +70,16 @@ function appWith() {
       toolDefault: "allow_all",
       tools: [],
     },
+    ...more.map((serverId, i) => ({
+      serverId,
+      name: `more${i}`,
+      on: on.has(serverId),
+      state: "none" as const,
+      connectedBy: null,
+      toolCount: 0,
+      toolDefault: "allow_all" as const,
+      tools: [],
+    })),
   ];
   const toolPuts: string[][] = [];
   const puts: string[][] = [];
@@ -76,9 +87,7 @@ function appWith() {
     list: async (_workspaceId, agentId) => (agentId === AGENT ? rows() : null),
     async put(input) {
       if (input.agentId !== AGENT) return { outcome: "not_found" };
-      const at = input.serverIds.findIndex(
-        (id) => id !== TRACKER && id !== WIKI,
-      );
+      const at = input.serverIds.findIndex((id) => !known.has(id));
       if (at >= 0) return { outcome: "server_unknown", at };
       puts.push([...input.serverIds]);
       const same =
@@ -232,6 +241,20 @@ describe("the agent workspace MCP servers API", () => {
     });
     expect(cleared.status).toBe(200);
     expect(puts.at(-1)).toEqual([]);
+  });
+
+  test("an admin turns on a ninth server: servers are not counted, all nine are saved and listed on", async () => {
+    const more = Array.from({ length: 7 }, () => crypto.randomUUID());
+    const { call, puts } = appWith(more);
+    const nine = [TRACKER, WIKI, ...more];
+    const saved = await call("PUT", serversPath(), {
+      cookie: cookieFor("admin"),
+      body: { server_ids: nine },
+    });
+    expect(saved.status).toBe(200);
+    expect(puts).toEqual([nine]);
+    const parsed = putAgentWorkspaceMcpServersResponseSchema.parse(saved.json);
+    expect(parsed.servers.items.filter((row) => row.on)).toHaveLength(9);
   });
 
   test("a member outside the agent finds none and cannot save; an API key cannot read or save", async () => {

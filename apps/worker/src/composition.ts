@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import {
   type BootstrapClaimResponse,
+  IMAGE_PACKAGES_FILE,
   type RuntimeConfig,
   repositoryInstructionsOn,
   type SessionRuntime,
@@ -34,6 +35,7 @@ import {
   IMAGE_GIT_HOOKS,
   writeGitTrailers,
 } from "./git-trailers.ts";
+import { handInImagePackages, readImagePackages } from "./image-packages.ts";
 import { placeInstructionFiles } from "./instruction-files.ts";
 import { sessionMemoryFolder } from "./memory-folder.ts";
 import { messageOf } from "./message-of.ts";
@@ -92,6 +94,13 @@ export function createWorkerHost(
     overrides.engines ?? new EngineProcesses("/proc", config.runtime.cwd);
   const logger = overrides.logger ?? createConsoleLogger();
   const imageHooks = existsSync(IMAGE_GIT_HOOKS) ? IMAGE_GIT_HOOKS : undefined;
+  const warn = (message: string, fields: Record<string, unknown>) =>
+    logger.warn(message, fields);
+  // Only the image's own transport hands a list in.
+  const imageList =
+    overrides.gateway === undefined
+      ? readImagePackages(IMAGE_PACKAGES_FILE, warn)
+      : undefined;
   const gateway =
     overrides.gateway ??
     new HttpWorkerGatewayClient({
@@ -99,7 +108,10 @@ export function createWorkerHost(
       credential: config.bootstrapNonce,
       requestTimeoutMs: config.timeouts.requestTimeoutMs,
       egressBind: createEgressBind({ proxy: egressProxyOf(process.env) }),
-      warn: (message, fields) => logger.warn(message, fields),
+      warn,
+      ...(imageList === undefined
+        ? {}
+        : { imagePackagesDigest: imageList.digest }),
     });
   const runtime = imageRuntime();
   const instructionFiles = runtime.descriptor.instructionFiles;
@@ -196,6 +208,17 @@ export function createWorkerHost(
         workspace,
       ),
     imageRuntime: parseImageRuntime(runtime.imageFingerprint()),
+    ...(imageList !== undefined && gateway instanceof HttpWorkerGatewayClient
+      ? {
+          imagePackages: (claim: BootstrapClaimResponse) =>
+            handInImagePackages(
+              (request) => gateway.imagePackages(request),
+              imageList,
+              claim,
+              warn,
+            ),
+        }
+      : {}),
     logger,
     objectStoreAccess: objectToken,
     runtimes: overrides.runtimes ?? workerRuntimeRegistry(config, engines),

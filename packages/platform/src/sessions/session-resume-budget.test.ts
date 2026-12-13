@@ -42,7 +42,6 @@ function serviceAnswering(answer: "budget_exceeded") {
     catalog: unreachable,
     releases: unreachable,
     limits: {
-      queuedInputLimitPerSession: 10,
       storageLimitBytes: 1e15,
       sessionCostLimitUsd: 25,
       sessionTokenLimit: 5_000_000,

@@ -62,6 +62,7 @@ import {
 } from "./routes/login-providers.tsx";
 import { LoginSessionsScreen } from "./routes/login-sessions.tsx";
 import { MembersLayout, MembersScreen } from "./routes/members.tsx";
+import { NetworkAccessScreen } from "./routes/network-access.tsx";
 import {
   type OperationsSearch,
   type OperationsToolsSearch,
@@ -394,6 +395,12 @@ const mcpServers = createRoute({
   component: McpServersScreen,
 });
 
+const networkAccess = createRoute({
+  getParentRoute: () => authed,
+  path: "/settings/workspace/network-access",
+  component: NetworkAccessScreen,
+});
+
 const skills = createRoute({
   getParentRoute: () => authed,
   path: "/settings/workspace/skills",
@@ -566,6 +573,7 @@ const routeTree = root.addChildren([
     orgKeys,
     connections,
     mcpServers,
+    networkAccess,
     skills,
     skillRepository,
     skill,

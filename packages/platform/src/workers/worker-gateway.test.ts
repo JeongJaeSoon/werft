@@ -757,6 +757,34 @@ describe("WorkerGateway", () => {
     expect(poll.order).toEqual(["armed", "fenced", "asked", "armed", "fenced"]);
   });
 
+  test("a poll whose caller left hands out nothing more: input queued as it left is not read under the fence", async () => {
+    const poll = notified();
+    const gone = new AbortController();
+    const polling = poll.instance.nextInput(
+      principal,
+      { ...scope, wait_ms: 20_000 },
+      gone.signal,
+    );
+    polling.catch(() => {});
+    await poll.napping(1);
+    // Input and the leaving together: the worker died as it was queued.
+    poll.queued = true;
+    poll.waiters[0]?.wake();
+    gone.abort();
+    await expect(polling).rejects.toBe(gone.signal.reason);
+    expect(poll.order).toEqual(["armed", "fenced", "asked", "armed"]);
+
+    // A poll that arrives after its caller left reads nothing either.
+    await expect(
+      poll.instance.nextInput(
+        principal,
+        { ...scope, wait_ms: 20_000 },
+        gone.signal,
+      ),
+    ).rejects.toBe(gone.signal.reason);
+    expect(poll.order).toEqual(["armed", "fenced", "asked", "armed", "armed"]);
+  });
+
   test("something queued that the fenced read holds back is read every 250 ms, as it always was", async () => {
     // A turn is queued and the session may not be given it (a takeover,
     // say), then it may: the third fenced read. No notification ever comes.

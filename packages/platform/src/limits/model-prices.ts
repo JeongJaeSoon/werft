@@ -292,6 +292,142 @@ export function chargedOn(
     : priced;
 }
 
+/** How a connection charges one of its models, as an operator sets it. */
+export type ModelBilling = "per_token" | "none";
+
+/**
+ * Why a model is charged as it is: the price data's own source (`table`,
+ * `litellm`); a model none prices, free inside the operator's network
+ * (`private_unlisted`) and never called on a public one (`unpriced`); or the
+ * operator's word, set for the model (`admin`) or carried from a definition
+ * that declared the whole connection `billing: none` (`admin_carried`).
+ */
+export type ModelBillingBasis =
+  | "table"
+  | "litellm"
+  | "private_unlisted"
+  | "unpriced"
+  | "admin"
+  | "admin_carried";
+
+/** One call's worth of tokens, to ask the price data whether it names a model. */
+const probeOf = (model: string): ProviderUsage => ({
+  model,
+  inputTokens: 1,
+  outputTokens: 1,
+  cacheCreationInputTokens: 0,
+  cacheCreation1hInputTokens: 0,
+  cacheReadInputTokens: 0,
+  speed: "standard",
+  inferenceGeo: "global",
+  webSearchRequests: 0,
+  webFetchRequests: 0,
+  codeExecutionRequests: 0,
+  estimated: false,
+});
+
+/**
+ * A connection row's per-model charges as calls read them, from the stored
+ * `{ <model>: { billing, … } }`. An entry in another shape, as a later image
+ * may write, says nothing: its model is charged by the definition.
+ */
+export function storedModelBillings(
+  stored: unknown,
+): Record<string, ModelBilling> {
+  if (stored === null || typeof stored !== "object") return {};
+  return Object.fromEntries(
+    Object.entries(stored).flatMap(([model, set]) => {
+      const billing = (set as { billing?: unknown } | null)?.billing;
+      return billing === "none" || billing === "per_token"
+        ? [[model, billing]]
+        : [];
+    }),
+  );
+}
+
+/** Whether the tables or the snapshot price `model`: one with a list price. */
+export function hasListPrice(model: string): boolean {
+  return priceProviderUsage(probeOf(model)).pricedBy !== "unknown";
+}
+
+/**
+ * Whether the operator's word makes a call of `model` cost nothing: the
+ * model's own setting, else the definition's `billing`. What chargedOn takes
+ * as `unmetered`.
+ */
+export function operatorUnmetered(
+  model: string,
+  connection: {
+    billing?: ModelBilling | undefined;
+    billingOverrides?: Readonly<Record<string, ModelBilling>> | undefined;
+  },
+): boolean {
+  const own = connection.billingOverrides?.[model];
+  return (own ?? connection.billing) === "none";
+}
+
+/**
+ * The models of `models` the price data prices that the operator's word
+ * makes cost nothing on the connection: what a write that leaves them so
+ * warns of and records.
+ */
+export function paidModelsZeroed(
+  models: readonly string[],
+  connection: Parameters<typeof operatorUnmetered>[1],
+): string[] {
+  return models.filter(
+    (model) => operatorUnmetered(model, connection) && hasListPrice(model),
+  );
+}
+
+/**
+ * Why `model` may not be set to `billing` on a connection on `network`, or
+ * null when it may: nothing outside the operator's network is free, and a
+ * model the price data does not price has no rates to charge per token.
+ */
+export function modelBillingRefusal(
+  model: string,
+  billing: ModelBilling,
+  network: CallNetwork,
+): string | null {
+  if (billing === "none" && network === "public") {
+    return "billing none needs an endpoint on the internal network";
+  }
+  if (billing === "per_token" && !hasListPrice(model)) {
+    return "per_token needs a model the price tables price";
+  }
+  return null;
+}
+
+/** What a call of `model` on the connection is charged as, and why. */
+export function modelBillingOf(
+  model: string,
+  connection: {
+    billing?: ModelBilling | undefined;
+    billingOverrides?: Readonly<Record<string, ModelBilling>> | undefined;
+    network: CallNetwork;
+  },
+): { billing: ModelBilling; basis: ModelBillingBasis } {
+  const unmetered = operatorUnmetered(model, connection);
+  const charged = chargedOn(priceProviderUsage(probeOf(model)), {
+    unmetered,
+    network: connection.network,
+  });
+  const billing = charged.pricedBy === "unmetered" ? "none" : "per_token";
+  if (connection.billingOverrides?.[model] !== undefined) {
+    return { billing, basis: "admin" };
+  }
+  if (unmetered) return { billing, basis: "admin_carried" };
+  switch (charged.pricedBy) {
+    case "unmetered":
+      return { billing, basis: "private_unlisted" };
+    case "unknown":
+      return { billing, basis: "unpriced" };
+    default:
+      return { billing, basis: charged.pricedBy };
+  }
+}
+
 /**
  * A call's settlement: the dearer of what the model that answered costs and
  * what the model the request asked for would have. An endpoint is free to

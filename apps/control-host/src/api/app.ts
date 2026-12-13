@@ -16,7 +16,8 @@ import {
 } from "@werft-ai/contracts";
 import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
 import {
-  isConnectionFailure,
+  type ConnectionFailureKind,
+  connectionFailureKind,
   RequestDeadlineExceededError,
 } from "@werft-ai/db/pool";
 import {
@@ -184,7 +185,17 @@ export interface CreateApiAppOptions {
   skillUploads?: boolean;
   // Counts every answer to Slack's events URL, the deadline's 503 included.
   slackEventResponses?: Pick<SlackEventResponses, "count">;
+  // Logged beside a storage 503; without one the line has no counts.
+  storagePressure?: StoragePressure;
 }
+
+/** How full the request pool and the heartbeat line were, in counts only. */
+export type StoragePressure = () => {
+  pool_waiting: number;
+  pool_total: number;
+  pool_idle: number;
+  heartbeat_waiting: number;
+};
 
 export class ApiHttpError extends AppError {
   constructor(
@@ -208,39 +219,48 @@ export class ApiHttpError extends AppError {
 // simply be sent again), or the request's own deadline. Walks the cause
 // chain because Drizzle and pg-pool both wrap the original error.
 export function isStorageUnavailable(error: unknown): boolean {
-  for (let depth = 0, current = error; depth < 5; depth += 1) {
-    if (
-      current instanceof RequestDeadlineExceededError ||
-      isConnectionFailure(current)
-    ) {
-      return true;
-    }
-    const code = (current as { code?: unknown } | null)?.code;
-    if (
-      typeof code === "string" &&
-      (code.startsWith("53") ||
-        code.startsWith("57") ||
-        code === "40001" ||
-        code === "40P01" ||
-        code === "55P03")
-    ) {
-      return true;
-    }
-    if (!(current instanceof Error) || !current.cause) {
-      return false;
-    }
-    current = current.cause;
-  }
-  return false;
+  return storageFailure(error) !== null;
 }
 
-// Which of the storage failures above it was, for the log: a statement
-// timeout and a lock timeout read the same to the caller.
-function sqlstateOf(error: unknown): string | null {
+export type StorageFailureCause =
+  | "request_deadline"
+  | ConnectionFailureKind
+  | "sqlstate";
+
+/**
+ * Which of the storage failures above it was, for the log: never the
+ * error's text, only the cause and a SQLSTATE when the link that decided it
+ * carries one (a statement timeout and a lock timeout read the same to the
+ * caller). Every SQLSTATE has a digit; a five-letter socket code such as
+ * EPIPE has none and is no SQLSTATE.
+ */
+export function storageFailure(
+  error: unknown,
+): { cause: StorageFailureCause; sqlstate: string | null } | null {
   for (let depth = 0, current = error; depth < 5; depth += 1) {
+    if (current instanceof RequestDeadlineExceededError) {
+      return { cause: "request_deadline", sqlstate: null };
+    }
     const code = (current as { code?: unknown } | null)?.code;
-    if (typeof code === "string" && /^[0-9A-Z]{5}$/.test(code)) return code;
-    if (!(current instanceof Error)) return null;
+    const sqlstate =
+      typeof code === "string" && /^[0-9A-Z]{5}$/.test(code) && /\d/.test(code)
+        ? code
+        : null;
+    const kind = connectionFailureKind(current);
+    if (kind !== null) return { cause: kind, sqlstate };
+    if (
+      sqlstate !== null &&
+      (sqlstate.startsWith("53") ||
+        sqlstate.startsWith("57") ||
+        sqlstate === "40001" ||
+        sqlstate === "40P01" ||
+        sqlstate === "55P03")
+    ) {
+      return { cause: "sqlstate", sqlstate };
+    }
+    if (!(current instanceof Error) || !current.cause) {
+      return null;
+    }
     current = current.cause;
   }
   return null;
@@ -485,7 +505,21 @@ function useRequestLog(
   });
 }
 
-function useErrorHandlers(app: ApiRouter, logger: StructuredLogger): void {
+/** A storage 503's log fields, or null when the error is no storage failure. */
+export function storageFailureFields(
+  error: unknown,
+  pressure: StoragePressure | undefined,
+): Record<string, string | number | null> | null {
+  const failure = storageFailure(error);
+  if (failure === null) return null;
+  return { ...failure, ...pressure?.() };
+}
+
+function useErrorHandlers(
+  app: ApiRouter,
+  logger: StructuredLogger,
+  pressure: StoragePressure | undefined,
+): void {
   app.notFound((context) =>
     errorResponse(context, 404, "NOT_FOUND", "Resource not found"),
   );
@@ -516,12 +550,13 @@ function useErrorHandlers(app: ApiRouter, logger: StructuredLogger): void {
     }
     // The key lookup in the auth middleware runs before any route, so a
     // database outage must map to 503 here, not only inside the handlers.
-    if (isStorageUnavailable(error)) {
+    const storage = storageFailureFields(error, pressure);
+    if (storage !== null) {
       const unavailable = storageUnavailableError();
       logger.warn("Storage unavailable during API request", {
         method: context.req.method,
         path: context.req.path,
-        sqlstate: sqlstateOf(error),
+        ...storage,
       });
       context.header("Retry-After", String(unavailable.retryAfterSeconds));
       return errorResponse(
@@ -581,12 +616,13 @@ export function createInternalApiApp(options: {
   logger?: StructuredLogger;
   tracer?: Tracer;
   registerInternalRoutes: (router: ApiRouter) => void;
+  storagePressure?: StoragePressure;
 }): ApiRouter {
   const logger = options.logger ?? createLogger();
   const app = new OpenAPIHono<ApiEnvironment>({ strict: false });
   useRequestLog(app, logger, new RequestTracing(options.tracer));
   mountInternalRoutes(app, options.registerInternalRoutes);
-  useErrorHandlers(app, logger);
+  useErrorHandlers(app, logger, options.storagePressure);
   return app;
 }
 
@@ -782,6 +818,6 @@ export function createApiApp(options: CreateApiAppOptions = {}): ApiRouter {
     );
   }
 
-  useErrorHandlers(app, logger);
+  useErrorHandlers(app, logger, options.storagePressure);
   return app;
 }

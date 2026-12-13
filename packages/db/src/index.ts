@@ -112,8 +112,8 @@ export * from "./conversations/conversation-turn-list.ts";
 export {
   CONVERSATION_TURN_QUEUE_CHANNEL,
   createPostgresConversationTurnQueue,
-  tellCellFreed,
   tellConversationTurnQueue,
+  tellPlaceFreed,
 } from "./conversations/conversation-turn-queue.ts";
 export { beginConversationTurn } from "./conversations/conversation-turns.ts";
 export { createPostgresDirectMessageReadStore } from "./conversations/direct-message-reads.ts";
@@ -187,6 +187,7 @@ export * from "./sessions/commit-attributions.ts";
 export * from "./sessions/component-addresses.ts";
 export * from "./sessions/control-unit-of-work.ts";
 export * from "./sessions/database-server-addresses.ts";
+export { createPostgresEgressAllowRequestStore } from "./sessions/egress-allow-requests.ts";
 export {
   createPostgresEgressDenialRead,
   EGRESS_DENIALS_PER_ATTEMPT,
@@ -205,6 +206,7 @@ export * from "./sessions/ended-attempt-exchanges.ts";
 export { purgeExpiredEnvStart } from "./sessions/env-start-purge.ts";
 export * from "./sessions/execution-revocation.ts";
 export * from "./sessions/execution-seats.ts";
+export { heartbeatLane } from "./sessions/heartbeat-batch.ts";
 export * from "./sessions/installation-config.ts";
 export * from "./sessions/installation-settings.ts";
 export * from "./sessions/interrupt-control.ts";
@@ -466,6 +468,7 @@ export const settleDeadUnknownBudget = (
 ) => settleDeadUnknownBudgetWith(db, { conversationTurnEnded }, input);
 
 export * from "./agents/dm-enabled.ts";
+export * from "./sessions/image-packages.ts";
 export * from "./sessions/repository-attachments.ts";
 export * from "./sessions/response-language.ts";
 export * from "./sessions/session-attribution.ts";
@@ -493,6 +496,7 @@ export {
   sessionWorkspaceMcpOf,
 } from "./sessions/workspace-mcp-egress.ts";
 export { notDeleted } from "./soft-delete.ts";
+export * from "./surface/bot-talk-facts.ts";
 export * from "./surface/bound-replies.ts";
 export * from "./surface/channel-scope.ts";
 export * from "./surface/conversation-proposals.ts";
@@ -518,7 +522,6 @@ export * from "./surface/slack-installations.ts";
 export * from "./surface/slack-outbox.ts";
 export * from "./surface/slack-settings.ts";
 export * from "./surface/slack-source-marks.ts";
-export * from "./surface/slack-thread-bot-turns.ts";
 export * from "./surface/task-proposal-messages.ts";
 export * from "./usage/agent-usage.ts";
 export * from "./usage/metrics-reader.ts";

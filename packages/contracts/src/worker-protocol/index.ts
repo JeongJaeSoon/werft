@@ -51,7 +51,6 @@ import {
 import { AGENT_DESCRIPTION_MAX_LENGTH } from "../shared/agent-card.ts";
 import { workspaceEnforceSchema } from "../shared/execution.ts";
 import {
-  attemptIdSchema,
   epochSchema,
   executionIdSchema,
   INT4_MAX,
@@ -59,33 +58,28 @@ import {
   requestIdSchema,
   requiredUnknownSchema,
   revisionSchema,
-  sessionIdSchema,
   sha256HexSchema,
   timestampSchema,
   turnIdSchema,
 } from "../shared/index.ts";
 import { workerCapabilitiesSchema } from "./capabilities.ts";
+import {
+  imagePackagesClaimSchema,
+  imagePackagesRoute,
+} from "./image-packages.ts";
 import { toolDecisionsFieldSchema } from "./tool-call-audit.ts";
 import {
   BOUNDARY_STOP_REASON_VALUES,
   TURN_BUDGET_EXCEEDED_REASON,
   TURN_INPUT_WAIT_PARKED_REASON,
 } from "./turn-reasons.ts";
+import { workerScopeSchema } from "./worker-scope.ts";
 
 export * from "./capabilities.ts";
+export * from "./image-packages.ts";
 export * from "./tool-call-audit.ts";
 export * from "./turn-reasons.ts";
-
-// Every post-claim call carries the fenced identity the gateway verifies in
-// the same transaction as the write.
-export const workerScopeSchema = z.object({
-  session_id: sessionIdSchema,
-  turn_id: turnIdSchema.nullable(),
-  attempt_id: attemptIdSchema,
-  lease_epoch: epochSchema,
-  execution_generation: epochSchema,
-  auth_revision: epochSchema,
-});
+export * from "./worker-scope.ts";
 
 // An object store version id (S3 VersionId): opaque UTF-8, at most 1024
 // bytes. "null" is S3's name for the replaceable unversioned slot, so it
@@ -139,6 +133,7 @@ export const bootstrapClaimRequestSchema = z
       })
       .strict()
       .optional(),
+    image_packages: imagePackagesClaimSchema.optional(),
   })
   .strict();
 
@@ -753,6 +748,7 @@ export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
   // No credential route takes it; the proxy reads it off a request no operator
   // list allows, to ask for allowed addresses. Top-level: older workers drop it.
   egress_report: egressTokenAuthSchema.optional(),
+  image_packages_wanted: z.literal(true).optional(),
 });
 
 export const nextInputRequestSchema = workerScopeSchema
@@ -1958,5 +1954,6 @@ export const WORKER_PROTOCOL_ROUTES = {
     request: releaseRequestSchema,
     response: releaseResponseSchema,
   },
+  "/image-packages": imagePackagesRoute,
 } as const;
 export type WorkerProtocolRoute = keyof typeof WORKER_PROTOCOL_ROUTES;

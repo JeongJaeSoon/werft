@@ -22,7 +22,6 @@ export {
 export {
   createLimitsService,
   decimalUsd,
-  queuedInputEcho,
   requireInstallationReader,
 } from "./limits-service.ts";
 export { meteredCallReserve } from "./metered-calls.ts";
@@ -30,10 +29,18 @@ export {
   type CallNetwork,
   chargedOn,
   chargeSettledUsage,
+  hasListPrice,
+  type ModelBilling,
+  type ModelBillingBasis,
+  modelBillingOf,
+  modelBillingRefusal,
+  operatorUnmetered,
   PRICE_VERSION,
   type PricedBy,
   type ProviderUsage,
+  paidModelsZeroed,
   priceJudgmentUsage,
+  storedModelBillings,
 } from "./model-prices.ts";
 export type { BudgetAmount } from "./ports/budget-ledger.ts";
 export type { LimitsReader } from "./ports/limits-reader.ts";

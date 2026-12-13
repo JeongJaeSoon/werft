@@ -23,6 +23,7 @@ import {
   agentAppInstallJoin,
   agentInstalledIn,
   closeHeldOfFailedMirror,
+  noticeLocale,
   slackDmTurnedOff,
 } from "../surface/index.ts";
 import { insertWebInputTurn, webInputBodyHash } from "./conversation-turns.ts";
@@ -90,7 +91,10 @@ export async function unmirroredWebInputs(
           a.id AS slack_app_id, inst.id AS installation_id,
           p.channel_id, p.thread_ts,
           u.display_name AS sender_name, la.external_user_id AS sender_slack_user_id,
-          u.locale,
+          ${noticeLocale(
+            sql`(SELECT ar.active_release_id FROM agents ar WHERE ar.id = i.agent_id)`,
+            sql`u.locale`,
+          )} AS locale,
           c.kind = 'dm' AND ${slackDmTurnedOff(sql`i.agent_id`)} AS dm_off,
           ${agentAppDmOpenGranted} AS dm_open_granted
         FROM conversation_inputs i

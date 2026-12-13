@@ -24,6 +24,6 @@ export function inProcessSkillGate(
         return { kind: "scanned", findings: state.secrets ?? [] };
       },
     },
-    allowedHosts: () => new Set(),
+    allowedHosts: async () => new Set(),
   };
 }

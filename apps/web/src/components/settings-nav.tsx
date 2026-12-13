@@ -14,6 +14,7 @@ import {
   type SettingsArea,
   useWorkspaceSettingsNavGroups,
 } from "./app-sidebar.tsx";
+import { EgressRequestMarker } from "./egress-request-marker.tsx";
 import { MAIN_CONTENT_ID } from "./main.tsx";
 import { SkillPendingMarker } from "./skill-pending-marker.tsx";
 
@@ -75,6 +76,9 @@ export function SettingsLayout({
                     {t(item.label)}
                     {item.to === "/settings/workspace/skills" ? (
                       <SkillPendingMarker />
+                    ) : null}
+                    {item.to === "/settings/workspace/network-access" ? (
+                      <EgressRequestMarker />
                     ) : null}
                   </Link>
                 </SideNavLink>

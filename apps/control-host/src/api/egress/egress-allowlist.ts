@@ -1,3 +1,8 @@
+import {
+  createPostgresEgressDestinationStore,
+  type Database,
+} from "@werft-ai/db";
+
 /**
  * One entry of an egress allowlist value (`host:port,[v6]:port`), read the
  * way the egress proxy's parseDestinations reads it: trimmed, empty entries
@@ -45,19 +50,25 @@ export const WORKER_EGRESS_LISTS = [
 ] as const;
 
 /**
- * The hosts on the worker egress allowlists: what a skill's gate compares a
- * script's hosts with, as text. The proxy's own verdict also reads the port
- * and the address the name resolves to, so a host listed here is shown as
- * allowlisted, not as reachable.
+ * What a skill's gate compares a script's hosts with, as text: the
+ * installation's floor (EGRESS_PRIVATE_ALLOWLIST) and the hosts the skill's
+ * workspace allows to all its agents. Not EGRESS_ALLOWLIST: migrate carried
+ * it into every workspace's rows. The proxy's own verdict also reads the
+ * port and the address the name resolves to, so a host listed here is shown
+ * as allowlisted, not as reachable.
  */
-export function workerEgressHosts(
+export function skillGateHosts(
+  db: Database,
   env: Readonly<Record<string, string | undefined>>,
-): ReadonlySet<string> {
-  return new Set(
-    WORKER_EGRESS_LISTS.flatMap((name) =>
-      parseEgressAllowlist(env[name]).map((entry) => entry.host),
-    ),
-  );
+): (workspaceId: string) => Promise<ReadonlySet<string>> {
+  const rows = createPostgresEgressDestinationStore(db);
+  return async (workspaceId) =>
+    new Set([
+      ...parseEgressAllowlist(env.EGRESS_PRIVATE_ALLOWLIST).map(
+        (entry) => entry.host,
+      ),
+      ...(await rows.workspaceHosts(workspaceId)),
+    ]);
 }
 
 /** `host:port` as hostPortOf writes a URL's, IPv6 without brackets. */

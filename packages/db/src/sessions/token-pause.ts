@@ -138,11 +138,21 @@ export async function pauseForTokensIfDue(
 }
 
 /**
+ * What a stored input did to its session, as its response says it:
+ * `resumed`, it woke the session; `held_by`, a person's input to a session
+ * paused for heavy token use stays queued because the session's spend is
+ * past its cost or token limit. Neither: it only waits.
+ */
+export type InputWake = { resumed?: true; held_by?: "session_limit" };
+
+/**
  * The input turn just stored (`sequence`), when a person sent it, to a
  * session paused for heavy token use and within its limits: the session
  * goes `resuming`, as their resume would take it, and the input runs once
- * it is active. False for a bot's, a key's or the platform's input, which
- * only waits queued. The caller holds the session row lock.
+ * it is active. Past its limits it stays paused, and says so (`held_by`).
+ * A bot's, a key's or the platform's input only waits queued, as does any
+ * input while the pause still drains or the workspace is reclaimed. The
+ * caller holds the session row lock.
  */
 export async function wakeTokenPause(
   tx: Database,
@@ -153,7 +163,7 @@ export async function wakeTokenPause(
     requestId: string | null;
     budget: SessionBudget | undefined;
   },
-): Promise<boolean> {
+): Promise<InputWake> {
   const [session] = await tx
     .select()
     .from(sessions)
@@ -162,10 +172,9 @@ export async function wakeTokenPause(
   if (
     session?.admissionState !== "paused" ||
     session.pauseReason !== HEAVY_TOKEN_USE ||
-    session.workspaceReclaimId !== null ||
-    tokenPauseHeld(session, input.budget)
+    session.workspaceReclaimId !== null
   ) {
-    return false;
+    return {};
   }
   const [turn] = await tx
     .select({ byPerson: turns.sentByPerson })
@@ -177,13 +186,17 @@ export async function wakeTokenPause(
       ),
     )
     .limit(1);
-  if (turn?.byPerson !== true) return false;
+  if (turn?.byPerson !== true) return {};
+  if (tokenPauseHeld(session, input.budget)) {
+    // Limits that cannot be read say nothing of the spend: it only waits.
+    return input.budget === undefined ? {} : { held_by: "session_limit" };
+  }
   await moveToResuming(tx, session, {
     now: await dbNow(tx),
     answeredBy: input.actor,
     requestId: input.requestId,
   });
-  return true;
+  return { resumed: true };
 }
 
 /**
@@ -201,8 +214,8 @@ export async function wakeForInput(
   },
   sources: ContinuationSources,
   limits: InputLimitsSource,
-): Promise<boolean> {
-  if (await wakeLapsedPark(tx, woke, sources)) return true;
+): Promise<InputWake> {
+  if (await wakeLapsedPark(tx, woke, sources)) return { resumed: true };
   return wakeTokenPause(tx, {
     ...woke,
     sessionId: parseSessionId(woke.sessionId),

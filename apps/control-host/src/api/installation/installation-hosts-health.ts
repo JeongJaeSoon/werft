@@ -111,7 +111,7 @@ export type InstallationHostsHealth = ReturnType<
  * asked again first: after a deploy that starts the API beside a component
  * whose first report lands a moment after the first ask, the next ask tells
  * them and `stuck` is never said. One that stays untold is still timed from
- * its first untold ask, so `stuck` comes as before.
+ * its first untold ask, so `stuck` comes on the same schedule.
  */
 export function installationHostsBeat(
   health: InstallationHostsHealth,

@@ -3,7 +3,6 @@ import {
   BEFORE_INPUT_TURN_REASONS,
   type CheckpointBlockReason,
   type CheckpointRef,
-  catalogMcpSkippedEventDataSchema,
   checkpointBlockReasonSchema,
   ENDED_ATTEMPT_STATES,
   MODEL_NOT_ALLOWED_EVENT_CODE,
@@ -154,7 +153,6 @@ import {
   providerUsage,
   queueMessages,
   receipts,
-  retiredCatalogMcpNotices,
   sessions,
   settingsGeneration,
   turnContinuations,
@@ -200,7 +198,7 @@ import {
   closeGoneWorkerRequests,
   endOpenAttempts,
   failDrainOnUnknownTurn,
-  failOwnershipLostTurns,
+  failLostWorkerTurns,
   judgeExitSettlement,
   lockLaunchForExit,
   lockSessionForExit,
@@ -236,7 +234,7 @@ import {
 } from "./finalize-terminal.ts";
 import { recordFirstReply } from "./first-reply.ts";
 import { leaseRemainingMs } from "./heartbeat.ts";
-import { heartbeatLane } from "./heartbeat-batch.ts";
+import { type BeatBatcher, heartbeatLane } from "./heartbeat-batch.ts";
 import { launchRuntimeOf, withLaunchRuntime } from "./launch-binding.ts";
 import { launchable, launchRefusal } from "./launch-gate.ts";
 import { retiredCatalogServerOfSession } from "./mcp-egress.ts";
@@ -250,6 +248,7 @@ import { parkTurnRequests } from "./pending-requests.ts";
 import { awaitingInputAt } from "./pending-status.ts";
 import { boundedReason, RESTORE_FAILURES_CLEARED } from "./restore-failures.ts";
 import { completeResume, failResume } from "./resume-control.ts";
+import { noteRetiredCatalogMcp } from "./retired-catalog-mcp-note.ts";
 import { wakeScheduler } from "./scheduler-wake.ts";
 import {
   notBefore,
@@ -1634,39 +1633,6 @@ async function refuseWorkerImage(
 // `at` is a database instant read after the worker sent its request, which
 // is what lets the worker count the remainder from its own send time.
 
-// The first claim that leaves a retired catalog server out says so in the
-// session's events; the notice row keeps a claim again from saying it twice.
-// The claim holds the session row, as every events writer must.
-async function noteRetiredCatalogMcp(
-  tx: Database,
-  input: {
-    sessionId: string;
-    attemptId: string;
-    server: string | null;
-    now: Date;
-  },
-): Promise<void> {
-  if (input.server === null) return;
-  const [noted] = await tx
-    .insert(retiredCatalogMcpNotices)
-    .values({ sessionId: input.sessionId, server: input.server })
-    .onConflictDoNothing()
-    .returning({ sessionId: retiredCatalogMcpNotices.sessionId });
-  if (noted === undefined) return;
-  await recordEvent(tx, {
-    sessionId: input.sessionId,
-    type: "system",
-    payload: catalogMcpSkippedEventDataSchema.parse({
-      type: "system",
-      subtype: "catalog_mcp_skipped",
-      server: input.server,
-    }),
-    turnRowId: null,
-    attemptId: input.attemptId,
-    now: input.now,
-  });
-}
-
 async function bindingOf(
   tx: Database,
   session: SessionRow,
@@ -2188,13 +2154,12 @@ export type WorkerSources = InputSources &
 export function createPostgresWorkerUnitOfWork(
   db: Database,
   sources: WorkerSources,
-  options: {
-    logger?: StructuredLogger;
-    // The heartbeat's own connections: see heartbeatLane.
-    heartbeatDb?: Database;
+  options: Parameters<typeof heartbeatLane>[1] & {
+    // A lane made outside, so its caller can read how many beats wait.
+    beats?: BeatBatcher;
   } = {},
 ): WorkerUnitOfWork {
-  const writeBeat = heartbeatLane(db, options);
+  const writeBeat = (options.beats ?? heartbeatLane(db, options)).beat;
   // First: it refuses the factory without its sources, before any statement.
   const confirmGone = confirmExecutionGone(db, sources, options);
   return {
@@ -2337,15 +2302,15 @@ export function createPostgresWorkerUnitOfWork(
           if (!session) return { outcome: "invalid_credential" };
           const [attempt] = await tx
             .update(attempts)
-            // The attempt has not started, so the replay gets a whole lease:
-            // handing back the expired one would answer "claimed" and then
-            // refuse every call the worker makes with it.
-            // It has run nothing yet either, so it takes the model the
-            // session names now, as the tokens just issued do.
+            // The attempt has run nothing, so the replay takes a whole lease,
+            // not the expired one that refuses every call, and the session's
+            // model and release now, as the tokens just issued do.
             .set({
               authRevision: session.authRevision,
               leaseExpiresAt,
               model: session.model,
+              agentReleaseId: session.agentReleaseId,
+              imagePackagesDigest: input.imagePackagesDigest ?? null,
             })
             .where(eq(attempts.id, bound.attempt.id))
             .returning();
@@ -2478,6 +2443,8 @@ export function createPostgresWorkerUnitOfWork(
             leaseExpiresAt,
             startedAt: input.now,
             model: session.model,
+            agentReleaseId: session.agentReleaseId,
+            imagePackagesDigest: input.imagePackagesDigest ?? null,
           })
           .returning();
         if (!attempt) throw new Error("Failed to insert attempt");
@@ -3959,26 +3926,21 @@ export function confirmExecutionGone(
         endReason: input.endReason,
         now,
       });
-      const lostTurns =
-        ownership === "lost"
-          ? await failOwnershipLostTurns(tx, {
-              sessionId: session.id,
-              now,
-              controlResults,
-              settlePushIntents: (turnRowId) =>
-                settleTurnPushIntents(tx, {
-                  turnRowId,
-                  completedRevision: null,
-                }),
-            })
-          : [];
+      const lost = await failLostWorkerTurns(tx, {
+        sessionId: session.id,
+        now,
+        ownership,
+        controlResults,
+        settlePushIntents: (turnRowId) =>
+          settleTurnPushIntents(tx, { turnRowId, completedRevision: null }),
+      });
       const unresolved = await markUnresolvedTurns(tx, {
         sessionId: session.id,
         now,
         controlResults,
       });
       // Each thread's failure line is the Slack role's to post.
-      if (lostTurns.length + unresolved.length > 0) {
+      if (lost.turns.length + unresolved.length > 0) {
         await wakeSlack(tx, "turn_ended");
       }
       await closeGoneWorkerRequests(tx, session.id, now);
@@ -3992,7 +3954,7 @@ export function confirmExecutionGone(
         session,
         launch,
         unresolved,
-        lostTurns,
+        lost,
       });
       await writeExitSession(tx, session, settlement, now);
       const startupOutcome = await settleRunEnd(tx, session, settlement, now);
@@ -4057,7 +4019,7 @@ export async function recordProviderUsageIn(
     tx,
     input,
   );
-  const priced = input.priceFor({ unmetered: pair.unmetered, ...reserved });
+  const priced = input.priceFor(reserved);
   // What makes two reports the same call. The price is left out: it
   // may have moved between them.
   const call = {
@@ -4089,7 +4051,7 @@ export async function recordProviderUsageIn(
       requestModel: reserved.requestModel,
       priceVersion: input.priceVersion ?? null,
       priceUnknown: priced.pricedBy === "unknown",
-      adminZeroed: pair.unmetered,
+      adminZeroed: reserved.unmetered,
       firstHeaderMs: input.firstHeaderMs ?? null,
     })
     .onConflictDoNothing({ target: providerUsage.exchangeId })

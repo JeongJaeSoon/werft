@@ -25,7 +25,8 @@ export {
   syncDmRowModes,
   tellDmTurnedOff,
 } from "./dm-rows.ts";
-export { judgedReplyThreads, repliesJudgedOnTopic } from "./m1-judgments.ts";
+export { repliesJudgedOnTopic } from "./m1-judgments.ts";
+export { noticeLocale } from "./notice-locale.ts";
 export { threadLinkSession } from "./session-links.ts";
 export { endCarriedEvent } from "./slack-inbound-events.ts";
 export { closeHeldOfFailedMirror } from "./slack-input-holds.ts";

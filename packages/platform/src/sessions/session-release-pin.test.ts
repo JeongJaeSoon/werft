@@ -242,7 +242,6 @@ function setup(
       ? {}
       : { launchable: options.launchable }),
     limits: options.limits ?? {
-      queuedInputLimitPerSession: 10,
       storageLimitBytes: 1e15,
       sessionCostLimitUsd: 1_000,
       sessionTokenLimit: null,
@@ -554,6 +553,30 @@ describe("a session pinned to an agent release", () => {
     await create({ model: "claude-fable-5-1" });
     expect(accepted[2]).toMatchObject({ repository: null });
     expect(accepted[2]?.model).toBeUndefined();
+  });
+
+  test("is accepted as unbilled by its own model's word: the one model the connection sets to none, not the others", async () => {
+    const { service, caller, accepted } = setup({
+      catalog: testCatalog({
+        connections: {
+          "conn-1": testConnection({
+            models: ["claude-opus-5-5", "claude-haiku-5-5"],
+            billingOverrides: { "claude-haiku-5-5": "none" },
+          }),
+        },
+        repositories: { app: APP },
+      }),
+    });
+    for (const model of ["claude-haiku-5-5", "claude-opus-5-5"]) {
+      await service.createSession(caller, {
+        idempotencyKey: `k-${model}`,
+        body: { ...body, model },
+      });
+    }
+    expect(accepted.map(({ model, unmetered }) => [model, unmetered])).toEqual([
+      ["claude-haiku-5-5", true],
+      ["claude-opus-5-5", false],
+    ]);
   });
 
   test("a new session says which model left the list, whether the request or the release named it", async () => {
