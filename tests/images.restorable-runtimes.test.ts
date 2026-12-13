@@ -168,9 +168,7 @@ describe("the release note", () => {
         restorableRuntimes: [],
         dropped: { reason: "x" },
       }),
-    ).toBe(
-      "v0.6.5에서 연 세션은 이 판에서 이어 가지 못하고 멈춥니다.",
-    );
+    ).toBe("v0.6.5에서 연 세션은 이 판에서 이어 가지 못하고 멈춥니다.");
     expect(
       note({
         release: "v0.6.5",
