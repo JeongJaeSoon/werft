@@ -2,9 +2,9 @@ import {
   createPostgresSchedulerStore,
   recordExecutionSeats,
 } from "@werft-ai/db";
-import { SEQUENTIAL_ROLE_POOL_MAX } from "@werft-ai/db/pool";
 import { createLogger } from "@werft-ai/observability";
 import {
+  LAUNCH_STARTS_AT_ONCE,
   messageOf,
   runScheduler,
   type SchedulerRunSummary,
@@ -23,6 +23,13 @@ import { schedulerConfigFromEnv, stopDeadlineMsOf } from "./config.ts";
 import { latchOnConnectionLoss } from "./connection-latch.ts";
 import { proxyRefusalNotice } from "./proxy-refusal.ts";
 import { QUOTA_PREFLIGHT_MARKER_ENV } from "./quota-preflight.ts";
+
+/**
+ * The pass lock's client, one for the pass's own statements, and one for
+ * each start out at the provider at once (see the connection budget in the
+ * self-hosting database reference).
+ */
+export const SCHEDULER_ROLE_POOL_MAX = 1 + 1 + LAUNCH_STARTS_AT_ONCE;
 
 /**
  * One scheduling pass (`main.ts scheduler --once`); the scheduler role runs
@@ -119,7 +126,7 @@ export async function main(
       if (lost !== undefined) throw lost;
       return summary;
     },
-    { max: SEQUENTIAL_ROLE_POOL_MAX },
+    { max: SCHEDULER_ROLE_POOL_MAX },
   );
 }
 

@@ -16,6 +16,7 @@ import { endCarriedEvent } from "../surface/index.ts";
 import { requestReplyJudgment } from "./conversation-judgments.ts";
 import { turnGoneUntaken } from "./conversation-turn-queue.ts";
 import { lockedDeletedSource } from "./deleted-sources.ts";
+import { noteProposalReply } from "./task-proposals.ts";
 import { lockSessionForSources, recordSourceInput } from "./turn-sources.ts";
 
 /**
@@ -280,6 +281,11 @@ async function takePost(
     // The turn's own post ends there; a carried one leaves the turn to be
     // written again without it.
     throw own ? new InboundPostTaken(why) : new CarriedInboundChanged(why);
+  }
+  // A person's post, asking or only read; another bot's mention
+  // (`slack_bot`) is no one's answer to a proposal.
+  if (requester.kind === "user" || requester.kind === "slack_user") {
+    await noteProposalReply(tx, { topicId: input.topicId, ts });
   }
   if (taken !== undefined && judgment !== undefined) {
     await requestReplyJudgment(tx, {

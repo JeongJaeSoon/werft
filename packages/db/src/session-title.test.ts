@@ -70,7 +70,6 @@ const service = () =>
     reader: createPostgresSessionReader(db),
     catalog: CATALOG,
     limits: {
-      queuedInputLimitPerSession: 1_000,
       storageLimitBytes: 1e15,
       sessionCostLimitUsd: 1_000,
       sessionTokenLimit: null,
@@ -96,7 +95,7 @@ async function create(body: { message: string; title?: string }) {
     agentReleaseId: await fixtureRelease(db),
     model: TEST_MODEL,
     message: body.message,
-    limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+    limits: { storageLimitBytes: 1e15 },
   });
   if (created.outcome !== "accepted") throw new Error(created.outcome);
   return created.response.session_id;

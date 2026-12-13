@@ -16,6 +16,7 @@ import {
 } from "./conversation-turns.ts";
 import {
   MENTION_TURN_ATTEMPTS,
+  MENTION_TURN_LATE_LINE_MS,
   MENTION_TURN_PLACE_RETRY_MS,
   type MentionTurnAttempt,
 } from "./mention-turn-retry-store.ts";
@@ -32,6 +33,10 @@ function pass(
     attempt?: Partial<MentionTurnAttempt>;
     /** The tries waitedPast() names. */
     waited?: ConversationTurnId[];
+    /** The tries latePast() names. */
+    late?: ConversationTurnId[];
+    /** The tries takenAfterLate() names. */
+    taken?: ConversationTurnId[];
     /** What a web turn's next try does. */
     retriedWeb?: WebInputTurnRetryStart["outcome"];
     /** What queuing again a web try its writer never queued does. */
@@ -47,6 +52,7 @@ function pass(
   },
 ) {
   const calls: string[] = [];
+  const lateAsked: number[] = [];
   const kept: Date[] = [];
   const forgetLimits: number[] = [];
   const logged: { level: string; message: string; fields: unknown }[] = [];
@@ -144,6 +150,11 @@ function pass(
           calls.push(`waitedPast ${waitMs}`);
           return options.waited ?? [];
         },
+        latePast: async (waitMs) => {
+          lateAsked.push(waitMs);
+          return options.late ?? [];
+        },
+        takenAfterLate: async () => options.taken ?? [],
       },
       answers: {
         ended: async (turnId, stale) => {
@@ -191,7 +202,7 @@ function pass(
       deadline: Date.now() + 10_000,
       logger,
     });
-  return { run, calls, kept, forgetLimits, logged };
+  return { run, calls, lateAsked, kept, forgetLimits, logged };
 }
 
 const dueOf = (
@@ -238,6 +249,38 @@ describe("endMentionTurns and a turn that waits for its place", () => {
       retried: 0,
       reset: 0,
     });
+  });
+
+  test("a mention's try still waiting past the late line's time gets the late line, and one a runtime took after it the resumed line, each once by the store's naming: nothing ended, tried again or set back", async () => {
+    const waiting = dueOf({ ageMs: MENTION_TURN_LATE_LINE_MS + 1 });
+    const taken = dueOf({ ageMs: MENTION_TURN_LATE_LINE_MS + 60_000 });
+    const { run, calls, lateAsked } = pass([waiting, taken], {
+      queued: "pending",
+      late: [waiting.turnId],
+      taken: [taken.turnId],
+    });
+
+    const result = await run();
+
+    expect(lateAsked).toEqual([MENTION_TURN_LATE_LINE_MS]);
+    expect(calls).toEqual([
+      "waitedPast 10000",
+      `tell late ${waiting.turnId}`,
+      `tell resumed ${taken.turnId}`,
+    ]);
+    expect(result).toMatchObject({
+      waiting: 0,
+      late: 1,
+      resumed: 1,
+      ended: 0,
+      retried: 0,
+      reset: 0,
+      gaveUp: 0,
+    });
+  });
+
+  test("the late line comes two minutes after a mention came in", () => {
+    expect(MENTION_TURN_LATE_LINE_MS).toBe(120_000);
   });
 
   test("a try refused a place is written again, uncounted, whatever its number, and never ends on the failure line", async () => {

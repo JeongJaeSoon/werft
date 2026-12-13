@@ -24,6 +24,8 @@ export type SurfaceInboundEventInput = {
   eventType: string;
   eventSubtype: string | null;
   eventTime: Date | null;
+  /** The delivering request's traceparent; left out without a request span. */
+  traceContext?: string;
 } & (
   | {
       status: "dropped";
@@ -70,6 +72,11 @@ export type SurfaceInboundClaim = {
   payload: Record<string, unknown>;
   /** The app's install in the team as of the claim; null when there is none. */
   installationStatus: "pending" | "verified" | "revoked" | null;
+  /**
+   * As the row was recorded with: handed on to the session or conversation
+   * turn the event becomes. Null on a row written with none.
+   */
+  traceContext: string | null;
 };
 
 /**

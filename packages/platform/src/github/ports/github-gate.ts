@@ -55,6 +55,12 @@ export type GitHubWork = {
   requestId?: string | null;
 };
 
+/** A failed call to GitHub, by whether asking again can mend it. */
+export type GitHubFailure =
+  | { kind: "rate_limited"; retryAt: Date | null }
+  | { kind: "transient" }
+  | { kind: "permanent"; reasonCode: "github_refused" | "github_api_base" };
+
 /**
  * A failed call to GitHub. Carries GitHub's status and request id only:
  * never its message, which may echo what the request sent (dispatch inputs).
@@ -67,6 +73,8 @@ export class GitHubCallError extends Error {
     readonly requestId: string | null,
     /** What the failed response said of the rate limit, when it said it. */
     readonly rateLimit: GitHubRateLimit | null = null,
+    /** GitHub's rate limit refused it: when it lets the next request through. */
+    readonly retryAt: Date | null = null,
   ) {
     super(`GitHub ${what} failed${status === null ? "" : ` (${status})`}`);
   }

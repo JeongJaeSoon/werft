@@ -6,6 +6,7 @@ import {
 } from "@werft-ai/platform";
 import { errorOf } from "../../../testing/api-error.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import { registerAgentUsageRoutes } from "./agent-usage.ts";
 
 const createApiApp = recordRouteErrors(
@@ -39,7 +40,6 @@ const refusal =
 
 function app(service: Partial<AgentUsageService>) {
   return createApiApp({
-    authMode: "none",
     registerRoutes: (router) =>
       registerAgentUsageRoutes(router, service as AgentUsageService),
   });
@@ -54,7 +54,7 @@ function call(
   return api.request(PATH, {
     method,
     headers: {
-      "X-Owner-Id": WORKSPACE,
+      Authorization: bearerFor(WORKSPACE),
       "Content-Type": "application/json",
       ...headers,
     },

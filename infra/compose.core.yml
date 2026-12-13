@@ -24,7 +24,7 @@ x-logging: &logging
 # start without them, and read them with one parser, so both services take
 # this one block. This is a local default, not a recommendation: size it
 # per installation. The session limits, the turn time and the provider
-# retries are the owner's, in Settings > Workspace > Execution limits;
+# retries are the owner's, in Settings > Workspace > Execution settings;
 # migrate carries a value set the old way in (below).
 x-installation-limits: &installation-limits
   EXECUTION_SLOT_LIMIT: ${EXECUTION_SLOT_LIMIT:-10}
@@ -43,7 +43,7 @@ x-egress-ports:
   worker-proxy-url: &worker-proxy-url ${EXECUTION_EGRESS_PROXY_URL:-http://egress-proxy:3128}
   proxy-authorizer-url: &proxy-authorizer-url ${EGRESS_AUTHORIZER_URL:-http://api:3100}
 
-# The worker images' runtime combinations (apps/docs/content/docs/run-server/self-hosting/operate/configuration.mdx).
+# The worker images' runtime combinations (apps/docs/content/docs/run-server/self-hosting/reference/configuration.mdx).
 # api and slack judge release-pinned runtime versions by them and the scheduler picks each
 # session's image by them, so all three take these anchors. Empty is unset.
 # WORKER_IMAGES is passed only so setting it stops the stack: the scheduler
@@ -89,7 +89,7 @@ services:
     # a statement_timeout on a row lock can be traced to its holder. A
     # statement slower than log_min_duration_statement is logged with its
     # text; pg_stat_statements is loaded so an operator can CREATE EXTENSION
-    # it without a restart (apps/docs/content/docs/run-server/self-hosting/operate/database.mdx).
+    # it without a restart (apps/docs/content/docs/run-server/self-hosting/diagnose-database.mdx).
     command:
       - postgres
       - -c
@@ -154,7 +154,6 @@ services:
       # Read by no role any more. A value set the old way is carried into
       # the console once, while that key has nothing saved; blank is unset.
       PENDING_REQUEST_TTL_SEC: ${PENDING_REQUEST_TTL_SEC:-}
-      QUEUED_INPUT_LIMIT_PER_SESSION: ${QUEUED_INPUT_LIMIT_PER_SESSION:-}
       STORAGE_LIMIT_BYTES: ${STORAGE_LIMIT_BYTES:-}
       SESSION_COST_LIMIT_USD: ${SESSION_COST_LIMIT_USD:-}
       SESSION_TOKEN_LIMIT: ${SESSION_TOKEN_LIMIT:-}
@@ -165,6 +164,14 @@ services:
       SESSION_ARCHIVE_DRY_RUN: ${SESSION_ARCHIVE_DRY_RUN:-}
       EXECUTION_WORKSPACE_STOPPED_TTL_SEC: ${EXECUTION_WORKSPACE_STOPPED_TTL_SEC:-}
       EXECUTION_WORKSPACE_PAUSED_TTL_SEC: ${EXECUTION_WORKSPACE_PAUSED_TTL_SEC:-}
+      # Carried once into every workspace's allowed addresses. The proxy
+      # still reads it below in this release.
+      EGRESS_ALLOWLIST: ${EGRESS_ALLOWLIST:-}
+      # The trace collector's address, as the API reads it: its host is no
+      # allowed address, so the carry leaves it out.
+      OTEL_TRACES_EXPORTER: ${OTEL_TRACES_EXPORTER:-none}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-}
     volumes:
       # From the checkout, over the image's own copy: an upgrade applies this
       # file first and the images role by role, so the role step must run in
@@ -327,12 +334,10 @@ services:
       # is on one. Same defaults as the egress-proxy service.
       EGRESS_ALLOWLIST: ${EGRESS_ALLOWLIST:-}
       EGRESS_PRIVATE_ALLOWLIST: ${EGRESS_PRIVATE_ALLOWLIST:-api:3200,host.docker.internal:3200}
-      # api-key, not none: in `none` mode /v1 takes any X-Owner-Id as the
-      # caller's identity, so anything that reaches this port could act as
-      # any owner. Issue a key with
-      # `docker compose exec api bun run apps/control-host/src/cli/keys.ts create <owner>
+      # /v1 takes API keys only; readiness fails on any other value. Issue one
+      # with `docker compose exec api bun run apps/control-host/src/cli/keys.ts create <owner>
       # --scopes sessions:read,sessions:write`.
-      # /internal routes carry their own worker authentication either way.
+      # /internal routes carry their own worker authentication.
       AUTH_MODE: ${AUTH_MODE:-api-key}
       WORKER_IMAGE_RUNTIME: *worker-image-runtime
       WORKER_IMAGE_PREVIOUS_RUNTIME: *worker-image-previous-runtime
@@ -505,6 +510,9 @@ services:
     logging: *logging
     profiles: ["conversation-runtime"]
     command: ["bun", "run", "apps/worker/src/conversation/main.ts"]
+    # Docker's default 10s would SIGKILL the turns a stop lets run on, each
+    # until its lease (150s) is up: the lease and 15s to cut and report one.
+    stop_grace_period: 165s
     environment:
       # Opens the API's two conversation runtime routes and nothing else.
       # Empty, the runtime refuses to start.
@@ -630,9 +638,6 @@ services:
       WORKER_CPUS: ${WORKER_CPUS:-1}
       WORKER_MEMORY_MB: ${WORKER_MEMORY_MB:-4608}
       WORKER_IDLE_TIMEOUT_SEC: ${WORKER_IDLE_TIMEOUT_SEC:-1800}
-      # Tool calls one session turn may make (1-100000); the call past it ends
-      # that turn tool_call_limit. The scheduler hands it to every worker.
-      WORKER_MAX_TURN_TOOL_CALLS: ${WORKER_MAX_TURN_TOOL_CALLS:-500}
       # The bucket and region the scheduler names to each worker. No key and
       # no endpoint: workers reach the object store through the proxy's
       # object store route, signed by the API.
@@ -708,7 +713,9 @@ services:
         condition: service_healthy
 
   # The weekly jobs: checkpoint GC, then the session event archive, whose
-  # days and dry run are the console's.
+  # days and dry run are the console's, then the purge of sessions deleted as
+  # long unused, which so runs up to a week after their restore days, never
+  # before.
   # It sleeps to the next multiple of a
   # week (604800s) since the Unix epoch, so restarts neither run them at once nor
   # push them back; `docker compose exec maintenance bun run <job>` runs one
@@ -725,6 +732,7 @@ services:
         while sleep "$$(( 604800 - $$(date +%s) % 604800 ))"; do
         bun run apps/control-host/src/cli/checkpoint-gc.ts;
         bun run apps/control-host/src/cli/session-archive.ts;
+        bun run apps/control-host/src/cli/session-purge.ts;
         done
     restart: unless-stopped
     environment:

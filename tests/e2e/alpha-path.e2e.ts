@@ -315,7 +315,7 @@ describe("recovery close over public HTTP", () => {
 
 describe("default commit identity", () => {
   test(
-    "Claude commits in a new session as the identity the site page operate/images-and-supply-chain names",
+    "Claude commits in a new session as the identity the site page explanation/isolation names",
     async () => {
       const created = await api.createSession(
         scripted(

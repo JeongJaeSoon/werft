@@ -74,8 +74,12 @@ const ON: TimedParkSettings = {
 };
 const PASS = { limit: 100, dryRun: false };
 
-/** Saves the retired switch, which nothing reads any more. */
-async function saveRetiredSwitch(value: boolean) {
+/**
+ * Leaves the row the removed `timed_park_enabled` key had in the table, which
+ * nothing reads; null leaves none.
+ */
+async function leaveRemovedSwitchRow(value: boolean | null) {
+  if (value === null) return;
   await db
     .insert(installationConfig)
     .values({ key: "timed_park_enabled", value })
@@ -376,18 +380,20 @@ describe("the pass over due requests", () => {
     expect((await admission(turn.sessionId))?.admission).toBe("active");
   });
 
-  test("a false saved for the retired switch holds no park back: a due request parks", async () => {
-    await saveRetiredSwitch(false);
-    const turn = await askingTurn();
-    const { requestId } = await turn.register();
-    await due(requestId);
-    expect(await parkDueRequests(db, PASS)).toEqual([
-      parseSessionId(turn.sessionId),
-    ]);
-    expect(await admission(turn.sessionId)).toEqual({
-      admission: "pausing",
-      pauseReason: "awaiting_input",
-    });
+  test("a due request parks, with no row for the removed switch and with the false or true row it left", async () => {
+    for (const left of [null, false, true]) {
+      await leaveRemovedSwitchRow(left);
+      const turn = await askingTurn();
+      const { requestId } = await turn.register();
+      await due(requestId);
+      expect(await parkDueRequests(db, PASS), String(left)).toEqual([
+        parseSessionId(turn.sessionId),
+      ]);
+      expect(await admission(turn.sessionId), String(left)).toEqual({
+        admission: "pausing",
+        pauseReason: "awaiting_input",
+      });
+    }
   });
 
   test("a dry run names the session and parks nothing", async () => {
@@ -999,10 +1005,10 @@ describe("a timed park nobody answers before it expires", () => {
     expect(await expireParkedGroups(db, EXPIRY_PASS)).toEqual([]);
   });
 
-  test("whatever is saved for the retired switch, an all-expired system park stays paused", async () => {
-    for (const saved of [false, true]) {
+  test("with no row for the removed switch, or whatever row it left, an all-expired system park stays paused", async () => {
+    for (const saved of [null, false, true]) {
       const parked = await parkedByClock();
-      await saveRetiredSwitch(saved);
+      await leaveRemovedSwitchRow(saved);
       await lapse(parked.requestId);
 
       expect(await expireParkedGroups(db, EXPIRY_PASS)).toContain(

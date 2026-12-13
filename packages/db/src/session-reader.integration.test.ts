@@ -85,19 +85,18 @@ integration("session reader on PostgreSQL", () => {
     }).getSession(OWNER, sessionId);
     expect(detail?.durability.checkpoint_pending_reason).toBe("unknown");
     expect(
-      sink.records.map(({ level, message, fields }) => ({
+      sink.records.map(({ level, message, session_id, fields }) => ({
         level,
         message,
+        session_id,
         fields,
       })),
     ).toEqual([
       {
         level: "warn",
         message: "Stored checkpoint pending reason is unknown",
-        fields: {
-          session_id: sessionId,
-          checkpoint_pending_reason: "future_reason",
-        },
+        session_id: sessionId,
+        fields: { checkpoint_pending_reason: "future_reason" },
       },
     ]);
 
@@ -109,10 +108,7 @@ integration("session reader on PostgreSQL", () => {
       idempotencyKey: "future-reason-append",
       payloadHash: "hash",
       message: "more",
-      limits: {
-        queuedInputLimitPerSession: 100,
-        storageLimitBytes: 1e15,
-      },
+      limits: { storageLimitBytes: 1e15 },
     });
     expect(appended).toEqual({
       outcome: "checkpoint_unavailable",
@@ -149,7 +145,7 @@ integration("session reader on PostgreSQL", () => {
         idempotencyKey: key,
         payloadHash: key,
         message: key,
-        limits: { queuedInputLimitPerSession: 100, storageLimitBytes: 1e15 },
+        limits: { storageLimitBytes: 1e15 },
         channel,
       });
     await append("from-web", "user", "web", userId);
@@ -189,7 +185,7 @@ integration("session reader on PostgreSQL", () => {
       repository: "none",
       channel: "slack",
       message: "first",
-      limits: { queuedInputLimitPerSession: 100, storageLimitBytes: 1e15 },
+      limits: { storageLimitBytes: 1e15 },
     });
     if (accepted.outcome !== "accepted") throw new Error(accepted.outcome);
     const first = await createPostgresSessionReader(db).listTurns(

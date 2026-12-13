@@ -12,12 +12,12 @@ import {
 import { asc, eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { createPostgresPullRequestDrain } from "./action/pull-request-drain.ts";
 import {
   createPostgresPushIntents,
   settleTurnPushIntents,
 } from "./action/push-intents.ts";
 import { createPostgresPushRequests } from "./action/push-requests.ts";
+import { createPostgresPullRequestDrain } from "./index.ts";
 import * as schema from "./schema.ts";
 import {
   pushIntents,

@@ -1,49 +1,63 @@
 ---
 title: "Skills"
-description: Bring skills into the skill library and attach them to agents as required or forbidden
+description: Add and approve skills in the workspace library, attach them as required or forbidden, and configure default installs.
 ---
 
-A skill is a bundle of working instructions you give an agent. One folder with a `SKILL.md` is one skill. Skills are collected in the workspace's **Skill library**, and each agent decides which ones it uses.
+This page explains how workspace admins and agent admins register and approve reusable skills in the skill library, attach them to agents, and configure default installs for new agents.
 
-## Bring a skill in
+A skill is a bundle of working instructions packaged as one folder containing a `SKILL.md` file. Skills live in the workspace's **Skill library**, and approved versions are attached per agent.
 
-An admin brings skills in under **Settings > Agent connections > Skill library**. The library table shows each skill's name, latest version, pending approvals and workspace attachment.
+Skills load only in **task sessions**. Short conversation turns in Slack mentions/DMs or web console [one-to-one conversations](/agents/dm) carry no skills, so ask the agent to start a new task (for example, "Start this as a new task") when a skill is needed ([Workspace MCP servers](/agents/permissions#workspace-mcp-servers)).
 
-- **GitHub repository**: on the **Repositories** tab choose **Add repository** and enter the repository. How a repository is read, the answers when you add one, and updates are in [Skill repositories](/integrations/github#skill-repositories) of the GitHub page. The skills and plugins of a repository are not counted.
-- **Upload from the web**: use **Upload** on the library screen. The upload goes through the same automatic checks as a repository before it is saved, and an upload waiting for approval is checked again when it is approved. The automatic checks run two at a time; an upload that arrives meanwhile does not fail but waits its turn.
+## Add and approve skills
 
-## Approval
+Workspace admins bring skills in under **Settings > Agent connections > Skill library**. The library table shows each skill's name, latest version, pending approvals, and workspace attachment.
 
-A new version of a skill becomes the current version only after an admin chooses **Review and approve**. Until then the previous version stays current. A version that is not approved cannot be attached to an agent.
+1. Add skills using one of two sources:
+   - **GitHub repository**: open the **Repositories** tab, click **Add repository**, and enter the repository. There is no cap on skills or plugins per repository; see [Skill repositories](/integrations/github#skill-repositories) for reading, responses, and updates.
+   - **Upload from the web**: click **Upload** on the library screen. Uploads run the same automatic checks as repositories before saving, two at a time, and extra uploads wait in queue rather than failing.
+2. When a new version arrives, an admin clicks **Review and approve** to make it the current version. Pending uploads run automatic checks again at approval time.
 
-## Attach it to an agent
+Until approved, the previous version remains current, and unapproved versions cannot be attached to an agent.
 
-On the agent's **Access** tab, under **Skills**, choose **Attach a skill** and pick the skill, a version and a mode. Whoever can manage the agent does this.
+## Attach skills to an agent
 
-| Mode | Meaning |
+Anyone who manages an agent (workspace admins or the agent's admins) attaches or forbids skills for that agent.
+
+1. For a GitHub repository skill, an admin must first switch the skill on in the repository screen. Uploaded skills attached as required at the workspace level apply to every agent.
+2. On the agent's **Access** tab under **Skills**, click **Attach a skill**.
+3. Pick the skill, version, and mode, then save. A pinned version stays on that version; choosing `follow: true` (in the web UI, "follows the current version") automatically tracks the latest approved version.
+
+| Mode | Behavior |
 | --- | --- |
-| **Required** | Goes into each new session of that agent |
-| **Forbidden** | Keeps the skill out of that agent's sessions |
+| **Required** | Included in every new session of the agent |
+| **Forbidden** | Excluded from the agent's sessions |
 
-- A skill is only on or off for each agent. A session started from the web, Slack or the API gets the same skills.
-- Skills are used only in task sessions. A short conversation turn that answers a Slack mention or DM, or a [one-to-one conversation](/agents/dm) in the web console, right away carries no skill, so the agent answers that the skill is not in its list. For work that needs a skill, write something like "Start this as a new task" so the agent opens a new task ([Workspace MCP servers](/agents/permissions#workspace-mcp-servers)).
-- A repository's skill shows in the agent screens only after an admin switches it on in the repository screen. Only the attachment is made agent by agent. An uploaded skill that is attached to the workspace as required goes to every agent.
-- A pinned attachment stays on the version you picked. Attach again to use a new version. An attachment made with `follow: true` (in the web, "follows the current version") follows whichever version is current.
+Skill attachments apply per agent, so sessions started from the web, Slack, or the API receive the same skills.
 
-## Install by default on new agents
+## Configure default install for new agents
 
-With **default install** on for a skill, each agent created afterwards starts with that skill attached as required, following the current version (`follow: true`). Agents that already exist get nothing added or taken away. The value starts off.
+Turning **default install** on for a skill automatically attaches it to every agent created afterwards as **Required** with `follow: true`. The default is off, and existing agents are not modified.
 
-- A skill with no current version (its versions are only pending, rejected or archived), a repository skill that is switched off or whose repository was removed, and a name the workspace already attaches or forbids are not attached to a new agent even when default install is on.
-- The way to turn it on or off is the API. With the session of a workspace admin signed in to the console, send `{"default_install": true}` or `false` to `PUT /v1/workspace/skills/{name}/default-install`. An API key is refused with 403 `web_session_required`. A name that was never registered is a 404. A change leaves a receipt. The current value is `default_install` on each skill in `GET /v1/workspace/skills`.
-- The default install of a workspace MCP server is set the same way with `PUT /v1/workspace/mcp-servers/{id}/default-install`. A server starts on; turning it off makes new agents start with that server off. A server that needs authentication (OAuth or a static token), though, starts off for new agents while the workspace's connection to it is not active (`active`), even with its default install on ([Workspace MCP servers](/agents/permissions#workspace-mcp-servers)).
+Even with default install on, a skill is skipped for new agents if any of the following applies:
 
-What is attached by default can be taken off agent by agent. On the agent's **Access** tab, the **Skills** section shows that agent's skill attachments; a skill added by default install shows as one the agent attached itself, and **Remove** takes it off. The **Workspace MCP servers** section has an on/off switch for each server (`Turn on <server name>`), so a server that is on by default can be turned off for that agent alone. Changing a default install does not change this choice for agents that already exist.
+- The skill has no current version (only pending, rejected, or archived versions)
+- It is a repository skill that is switched off or whose repository was removed
+- The workspace already attaches or forbids that skill name
 
-## Use it in a session
+Default install is toggled via the API using a signed-in workspace admin's web session (API keys are refused with `403 web_session_required`), and each change leaves a receipt.
 
-A session fixes the skill versions it will get when it starts. The list is in `extensions` of the session API response. If a skill changes or is turned off later, that session keeps the versions it fixed. Turning a skill off only affects new sessions, which start without it.
+1. To change a skill's default install, send `{"default_install": true}` or `{"default_install": false}` to `PUT /v1/workspace/skills/{name}/default-install`. An unregistered name returns `404`. Read current values from `default_install` on each entry of `GET /v1/workspace/skills`.
+2. To change a workspace MCP server's default install, use `PUT /v1/workspace/mcp-servers/{id}/default-install` the same way. Servers start on by default; turning one off starts new agents with that server off. However, servers requiring OAuth or static token authentication start off for new agents unless the workspace connection is `active`, even if default install is on ([Workspace MCP servers](/agents/permissions#workspace-mcp-servers)).
 
-## Where to read next
+Defaults can be overridden per agent. On the agent's **Access** tab, click **Remove** under **Skills** or toggle `<server name>` (`Turn on <server name>`) under **Workspace MCP servers**. Later changes to default install do not alter choices on existing agents.
 
-[Skill repositories](/integrations/github#skill-repositories) of the GitHub page, [Permissions](/agents/permissions).
+## Version pinning in sessions
+
+When a session starts, it locks the skill versions it will use and lists them under `extensions` in the session API response. Updating or turning off a skill later does not affect running sessions; changes apply only to new sessions.
+
+## Read next
+
+- [Skill repositories](/integrations/github#skill-repositories): connecting and updating GitHub skill repositories
+- [Permissions](/agents/permissions): workspace MCP servers and task session loading rules
+- [One-to-one conversations](/agents/dm): moving from short conversation turns to task sessions

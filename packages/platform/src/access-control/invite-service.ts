@@ -17,7 +17,11 @@ import type {
   MemberRecord,
 } from "./ports/identity-store.ts";
 import { managingWrite, requirePermitted } from "./require-permitted.ts";
-import { EMERGENCY_ADMIN, SessionServiceError } from "./service-errors.ts";
+import {
+  EMERGENCY_ADMIN,
+  NOT_FOUND,
+  SessionServiceError,
+} from "./service-errors.ts";
 
 export const INVITE_TTL_MS = INVITE_TTL_DAYS * 24 * 60 * 60 * 1000;
 
@@ -47,8 +51,57 @@ export function memberView(row: MemberRecord): MemberView {
   };
 }
 
-const NOT_A_MANAGER =
-  "This principal no longer manages the members of the workspace";
+// What each refusal an invite store answers becomes, whichever write
+// answered it.
+const REFUSALS = {
+  not_found: NOT_FOUND,
+  actor_inactive: () =>
+    new SessionServiceError(
+      "FORBIDDEN",
+      "This principal no longer manages the members of the workspace",
+    ),
+  already_member: () =>
+    new SessionServiceError(
+      "ALREADY_EXISTS",
+      "This email already belongs to a member of the workspace",
+      undefined,
+      { field: "email", reason_code: INVITE_ALREADY_MEMBER },
+    ),
+  accepted: () =>
+    new SessionServiceError("INVITE_USED", "The invite was already accepted"),
+  last_admin: () =>
+    new SessionServiceError(
+      "LAST_ADMIN",
+      "The workspace must keep at least one live admin",
+    ),
+  emergency_admin: EMERGENCY_ADMIN,
+  self_protected: () =>
+    new SessionServiceError(
+      "SELF_PROTECTED",
+      "A manager cannot change their own role",
+    ),
+  member_disabled: () =>
+    new SessionServiceError(
+      "MEMBER_DISABLED",
+      "The membership is disabled; enable it first",
+    ),
+  account_disabled: () =>
+    new SessionServiceError(
+      "ACCOUNT_DISABLED",
+      "The account is suspended; lift the suspension first",
+    ),
+};
+type Refusal = keyof typeof REFUSALS;
+
+/** Throws a refusal's error; any other outcome comes back, narrowed. */
+function passed<R extends { outcome: string }>(
+  result: R,
+): Exclude<R, { outcome: Refusal }> {
+  if (Object.hasOwn(REFUSALS, result.outcome)) {
+    throw REFUSALS[result.outcome as Refusal]();
+  }
+  return result as Exclude<R, { outcome: Refusal }>;
+}
 
 /**
  * Invites and roles. Every entry point asks the policy for
@@ -89,29 +142,18 @@ export function createInviteService(deps: {
       const id = newId();
       const receiptId = newId();
       const { actor, decision } = await managingWrite(authorization, caller);
-      const result = await store.createInvite({
-        decision,
-        id,
-        actor,
-        email: input.email,
-        role: input.role,
-        tokenHash: input.tokenHash,
-        ttlMs: INVITE_TTL_MS,
-        receiptId,
-      });
-      switch (result.outcome) {
-        case "already_member":
-          throw new SessionServiceError(
-            "ALREADY_EXISTS",
-            "This email already belongs to a member of the workspace",
-            undefined,
-            { field: "email", reason_code: INVITE_ALREADY_MEMBER },
-          );
-        case "actor_inactive":
-          throw new SessionServiceError("FORBIDDEN", NOT_A_MANAGER);
-        default:
-          return result.invite;
-      }
+      return passed(
+        await store.createInvite({
+          decision,
+          id,
+          actor,
+          email: input.email,
+          role: input.role,
+          tokenHash: input.tokenHash,
+          ttlMs: INVITE_TTL_MS,
+          receiptId,
+        }),
+      ).invite;
     },
 
     async listInvites(caller: Caller): Promise<Invite[]> {
@@ -126,25 +168,9 @@ export function createInviteService(deps: {
     async revokeInvite(caller: Caller, inviteId: string): Promise<void> {
       const receiptId = newId();
       const { actor, decision } = await managingWrite(authorization, caller);
-      const result = await store.revokeInvite({
-        decision,
-        id: inviteId,
-        actor,
-        receiptId,
-      });
-      switch (result.outcome) {
-        case "not_found":
-          throw new SessionServiceError("NOT_FOUND", "Resource not found");
-        case "accepted":
-          throw new SessionServiceError(
-            "INVITE_USED",
-            "The invite was already accepted",
-          );
-        case "actor_inactive":
-          throw new SessionServiceError("FORBIDDEN", NOT_A_MANAGER);
-        default:
-          return;
-      }
+      passed(
+        await store.revokeInvite({ decision, id: inviteId, actor, receiptId }),
+      );
     },
 
     async listMembers(
@@ -181,43 +207,16 @@ export function createInviteService(deps: {
     ): Promise<MemberView> {
       const receiptId = newId();
       const { actor, decision } = await managingWrite(authorization, caller);
-      const result = await store.changeMemberRole({
-        decision,
-        userId,
-        role,
-        actor,
-        receiptId,
-      });
-      switch (result.outcome) {
-        case "not_found":
-          throw new SessionServiceError("NOT_FOUND", "Resource not found");
-        case "last_admin":
-          throw new SessionServiceError(
-            "LAST_ADMIN",
-            "The workspace must keep at least one live admin",
-          );
-        case "emergency_admin":
-          throw EMERGENCY_ADMIN();
-        case "actor_inactive":
-          throw new SessionServiceError("FORBIDDEN", NOT_A_MANAGER);
-        case "self_protected":
-          throw new SessionServiceError(
-            "SELF_PROTECTED",
-            "A manager cannot change their own role",
-          );
-        case "member_disabled":
-          throw new SessionServiceError(
-            "MEMBER_DISABLED",
-            "The membership is disabled; enable it first",
-          );
-        case "account_disabled":
-          throw new SessionServiceError(
-            "ACCOUNT_DISABLED",
-            "The account is suspended; lift the suspension first",
-          );
-        default:
-          return memberView(result.member);
-      }
+      const result = passed(
+        await store.changeMemberRole({
+          decision,
+          userId,
+          role,
+          actor,
+          receiptId,
+        }),
+      );
+      return memberView(result.member);
     },
   };
 }

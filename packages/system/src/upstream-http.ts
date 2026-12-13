@@ -118,6 +118,8 @@ export function upstreamExchange(
       if (connectTimer !== null) clearTimeout(connectTimer);
       if (!settled) {
         settled = true;
+        // Left on, the listener would keep the request body with the signal.
+        cleanup();
         if (!written) BEFORE_REQUEST.add(error);
         reject(error);
         return;

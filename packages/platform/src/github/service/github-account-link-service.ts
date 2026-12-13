@@ -31,6 +31,42 @@ const noAuthorApp = () =>
     { reason_code: "no_author_app" },
   );
 
+// What each refusal a GitHub account-link store answers becomes, whichever
+// write answered it. A kind the table lacks, `not_found` among them, is
+// NOT_FOUND.
+const REFUSALS: Record<string, () => SessionServiceError> = {
+  actor_inactive: ACTOR_INACTIVE,
+  outranked: OUTRANKED,
+  no_author_app: noAuthorApp,
+  client_changed: () =>
+    new SessionServiceError(
+      "REVISION_CONFLICT",
+      "The author GitHub App changed since its client id was read",
+      undefined,
+      { reason_code: "github_app_changed" },
+    ),
+  role_mismatch: () =>
+    new SessionServiceError(
+      "BAD_REQUEST",
+      "People link their accounts with an author App only",
+      undefined,
+      { reason_code: "role_mismatch" },
+    ),
+};
+
+/** `stored` comes back, narrowed; any other outcome throws its error. */
+function stored<R extends { outcome: string }>(
+  result: R,
+): Extract<R, { outcome: "stored" }> {
+  if (result.outcome === "stored") {
+    return result as Extract<R, { outcome: "stored" }>;
+  }
+  const make = Object.hasOwn(REFUSALS, result.outcome)
+    ? REFUSALS[result.outcome]
+    : undefined;
+  throw (make ?? NOT_FOUND)();
+}
+
 /** How people link their GitHub accounts here, as the settings answer it. */
 export async function githubOAuthOf(
   deps: { oauth: GitHubOAuthStore; callbackUrl: string | null },
@@ -110,34 +146,18 @@ export function createGitHubAccountLinkService(deps: {
       }
       const body = await readBody();
       const receiptId = newId();
-      const result = await deps.oauth.putClientSecret(
-        workspaceId,
-        body.client_secret,
-        { principal: caller, receiptId, roles: MANAGERS },
-        body.client_id,
+      stored(
+        await deps.oauth.putClientSecret(
+          workspaceId,
+          body.client_secret,
+          { principal: caller, receiptId, roles: MANAGERS },
+          body.client_id,
+        ),
       );
-      switch (result.outcome) {
-        case "stored":
-          return {
-            receipt_id: receiptId,
-            oauth: await githubOAuthOf(deps, workspaceId),
-          };
-        case "no_author_app":
-          throw noAuthorApp();
-        case "client_changed":
-          throw new SessionServiceError(
-            "REVISION_CONFLICT",
-            "The author GitHub App changed since its client id was read",
-            undefined,
-            { reason_code: "github_app_changed" },
-          );
-        case "actor_inactive":
-          throw ACTOR_INACTIVE();
-        case "outranked":
-          throw OUTRANKED();
-        default:
-          throw NOT_FOUND();
-      }
+      return {
+        receipt_id: receiptId,
+        oauth: await githubOAuthOf(deps, workspaceId),
+      };
     },
 
     async putUserLinkApp(
@@ -156,31 +176,17 @@ export function createGitHubAccountLinkService(deps: {
       }
       const body = await readBody();
       const receiptId = newId();
-      const result = await deps.apps.setUserLink(
-        workspaceId,
-        body.connection_id,
-        { principal: caller, receiptId, roles: MANAGERS },
+      const result = stored(
+        await deps.apps.setUserLink(workspaceId, body.connection_id, {
+          principal: caller,
+          receiptId,
+          roles: MANAGERS,
+        }),
       );
-      switch (result.outcome) {
-        case "stored":
-          return {
-            receipt_id: result.changed ? receiptId : null,
-            oauth: await githubOAuthOf(deps, workspaceId),
-          };
-        case "role_mismatch":
-          throw new SessionServiceError(
-            "BAD_REQUEST",
-            "People link their accounts with an author App only",
-            undefined,
-            { reason_code: "role_mismatch" },
-          );
-        case "actor_inactive":
-          throw ACTOR_INACTIVE();
-        case "outranked":
-          throw OUTRANKED();
-        default:
-          throw NOT_FOUND();
-      }
+      return {
+        receipt_id: result.changed ? receiptId : null,
+        oauth: await githubOAuthOf(deps, workspaceId),
+      };
     },
   };
 }

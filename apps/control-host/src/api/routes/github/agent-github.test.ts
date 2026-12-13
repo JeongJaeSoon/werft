@@ -108,7 +108,6 @@ function appWith(
     },
   };
   const app = createApiApp({
-    authMode: "api-key",
     identity,
     keyStore,
     registerRoutes: (router) =>

@@ -12,7 +12,7 @@ import {
   type SchedulerLogger,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import {
   createPostgresSchedulerStore,
@@ -254,7 +254,7 @@ async function queuedSession(
 function claim(
   ref: ExecutionRef,
   nonce: string,
-  announced: { userEnv?: true; qualifiedExtensionNames?: true } = {},
+  announced: { qualifiedExtensionNames?: true } = {},
 ) {
   return work.claimAtomic({
     ...announced,
@@ -618,25 +618,6 @@ describe("claim lifecycle", () => {
     const cases = [
       {
         holds: {
-          envStart: {
-            entries: [
-              {
-                name: "CARRIED_ONE",
-                scope: "agent",
-                kind: "plain",
-                version: 1,
-                value: "carried",
-              },
-            ],
-            skipped: [],
-            captured_at: new Date().toISOString(),
-          },
-        },
-        announcement: { userEnv: true as const },
-        refusal: "user_env_unsupported" as const,
-      },
-      {
-        holds: {
           extensions: [
             {
               bundle_id: crypto.randomUUID(),
@@ -671,6 +652,80 @@ describe("claim lifecycle", () => {
       expect((await claim(ref, nonce)).outcome).toBe(refusal);
       expect(await row()).toEqual(bound);
       expect((await claim(ref, nonce, announcement)).outcome).toBe("replayed");
+    }
+  });
+
+  // What an earlier build copied at accept stays on an open session until it
+  // closes. Each of these was a refusal or a 503 wait before user variables
+  // were retired; now the claim and its retry bind without the values.
+  // The gateway drops `user_env` before the claim reaches here
+  // (worker-gateway-user-env.test.ts), so a worker of any release claims as
+  // one that announced nothing.
+  test("a session that holds a copied value is claimed without it, whatever the copy holds", async () => {
+    const day = 24 * 60 * 60 * 1000;
+    const snapshot = (
+      entries: Record<string, unknown>[],
+      capturedAt = new Date(),
+    ) => ({ entries, skipped: [], captured_at: capturedAt.toISOString() });
+    const plain = (name: string, value: string) => ({
+      name,
+      scope: "agent",
+      kind: "plain",
+      version: 1,
+      value,
+    });
+    const value = `FAKE-SECRET-${crypto.randomUUID()}`;
+    const copies = {
+      plain: snapshot([plain("REGION", value)]),
+      reservedName: snapshot([plain("PATH", value)]),
+      pastRetention: snapshot(
+        [plain("REGION", value)],
+        new Date(Date.now() - 30 * day - 60_000),
+      ),
+      tooLarge: snapshot([plain("REGION", value.padEnd(128 * 1024 + 1, "x"))]),
+      unreadable: { entries: [{ name: "REGION", value }] },
+    };
+    for (const [shape, envStart] of Object.entries(copies)) {
+      const backend = new NonceHoldingBackend();
+      const sessionId = await queuedSession();
+      await db
+        .update(sessions)
+        .set({ envStart })
+        .where(eq(sessions.id, sessionId));
+      const [ref] = (await pass(backend)).launched;
+      if (!ref) throw new Error("nothing launched");
+      const nonce = backend.nonceOf(ref);
+
+      const first = await claim(ref, nonce);
+      const retry = await claim(ref, nonce);
+      expect([shape, first.outcome, retry.outcome]).toEqual([
+        shape,
+        "claimed",
+        "replayed",
+      ]);
+      expect(JSON.stringify([first, retry])).not.toContain(value);
+      const [row] = await db
+        .select({ status: sessions.status, envStart: sessions.envStart })
+        .from(sessions)
+        .where(eq(sessions.id, sessionId));
+      expect([shape, row?.status]).not.toEqual([shape, "failed"]);
+      // Left where it was, for the close and the purge to clear.
+      expect(row?.envStart).toEqual(envStart);
+      const queued = await db
+        .select({ status: turns.status })
+        .from(turns)
+        .where(eq(turns.sessionId, sessionId));
+      expect(queued.map((turn) => turn.status)).not.toContain("failed");
+      const refusals = await db
+        .select({ id: receipts.id })
+        .from(receipts)
+        .where(
+          and(
+            eq(receipts.operation, "reject_session_env"),
+            sql`${receipts.targetRef}->>'session_id' = ${sessionId}`,
+          ),
+        );
+      expect([shape, refusals]).toEqual([shape, []]);
     }
   });
 });

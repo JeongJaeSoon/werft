@@ -34,7 +34,7 @@ function fakeStore(due: ClosedTaskProposal[]) {
 
 function fakeMessages(failing: ReadonlySet<string> = new Set()) {
   const closed: string[] = [];
-  const messages: TaskProposalMessages = {
+  const messages: Pick<TaskProposalMessages, "closeExpired"> = {
     closeExpired: async (p) => {
       if (failing.has(p.proposalId)) throw new Error("slack is down");
       closed.push(p.proposalId);
@@ -87,7 +87,7 @@ describe("expireTaskProposals", () => {
     let open = 0;
     let most = 0;
     const closed: string[] = [];
-    const messages: TaskProposalMessages = {
+    const messages: Pick<TaskProposalMessages, "closeExpired"> = {
       closeExpired: async (p) => {
         open += 1;
         most = Math.max(most, open);
@@ -111,7 +111,7 @@ describe("expireTaskProposals", () => {
     const due = [proposal(), proposal()];
     const [first, second] = due as [ClosedTaskProposal, ClosedTaskProposal];
     const { store } = fakeStore(due);
-    const messages: TaskProposalMessages = {
+    const messages: Pick<TaskProposalMessages, "closeExpired"> = {
       closeExpired: async (p) => {
         await new Promise((resolve) => setTimeout(resolve, 5));
         if (p.proposalId === second.proposalId) {

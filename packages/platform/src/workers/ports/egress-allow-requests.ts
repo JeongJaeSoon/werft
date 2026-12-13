@@ -1,0 +1,93 @@
+import type {
+  EgressAllowRequest,
+  EgressAllowRequestScope,
+  EgressDestinationId,
+  EgressDestinationNetwork,
+} from "@werft-ai/contracts";
+import type { EgressDestinationChange } from "./egress-destinations.ts";
+
+/** One page of requests, the latest asked first. */
+export type EgressAllowRequestPage = {
+  items: EgressAllowRequest[];
+  nextCursor: string | null;
+};
+
+export type EgressAllowRequestStore = {
+  /**
+   * The agent's ask for host:port, on the open request for that address or
+   * a new one, with its receipt. Refused, writing nothing, when the agent is
+   * no live agent of the workspace, when an allowed address of the workspace
+   * or that agent already covers host:port, or when the agent has no
+   * recorded refusal of it.
+   */
+  create(input: {
+    principal: EgressDestinationChange["principal"];
+    actorUserId: string;
+    workspaceId: string;
+    agentId: string;
+    host: string;
+    port: number;
+    note: string | null;
+  }): Promise<
+    | {
+        outcome: "created" | "joined" | "already_requested";
+        request: EgressAllowRequest;
+      }
+    | { outcome: "agent_not_found" | "already_allowed" | "not_denied" }
+  >;
+  /**
+   * The workspace's open requests, or its closed ones, and how many are
+   * open. With `agentId`, the requests that agent asked, every state, and
+   * only that agent's ask on each; null when it is no live agent.
+   */
+  list(input: {
+    workspaceId: string;
+    state?: "open" | "closed";
+    agentId?: string;
+    cursor?: string;
+    limit: number;
+  }): Promise<(EgressAllowRequestPage & { openCount: number }) | null>;
+  /**
+   * Allows an open request in one transaction: the allowed addresses (one
+   * for the workspace, or one per agent that asked and is not archived), the
+   * request closed and its receipt; any refusal leaves all of it as it was.
+   * For the agents when every one that asked is archived:
+   * requesters_archived, and the request stays open.
+   */
+  allow(
+    input: EgressDestinationChange & {
+      id: string;
+      scope: EgressAllowRequestScope;
+      network: EgressDestinationNetwork;
+      newId: () => EgressDestinationId;
+    },
+  ): Promise<
+    | { outcome: "allowed"; request: EgressAllowRequest }
+    | {
+        outcome:
+          | "not_found"
+          | "closed"
+          | "actor_inactive"
+          | "agent_not_found"
+          | "requesters_archived";
+      }
+  >;
+  /** Returns an open request with a reason, and its receipt. */
+  return(
+    input: EgressDestinationChange & { id: string; reason: string },
+  ): Promise<
+    | { outcome: "returned"; request: EgressAllowRequest }
+    | { outcome: "not_found" | "closed" | "actor_inactive" }
+  >;
+  /** Returns every open request of the workspace with one reason. */
+  returnOpen(
+    input: EgressDestinationChange & { reason: string },
+  ): Promise<
+    { outcome: "returned"; returned: number } | { outcome: "actor_inactive" }
+  >;
+  /** The open request's host:port, for judging it before it is allowed. */
+  openAddress(
+    workspaceId: string,
+    id: string,
+  ): Promise<{ host: string; port: number } | "closed" | null>;
+};

@@ -340,7 +340,7 @@ const OBJECT_STORE_KEYS = ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"];
 const IRSA_ROLE = "eks.amazonaws.com/role-arn";
 
 /**
- * Static S3 keys reach the api and its two object store jobs exactly when `keys`, and
+ * Static S3 keys reach the api and its object store jobs exactly when `keys`, and
  * no other workload ever. Without them the api's ServiceAccount must carry
  * an IRSA role, or nothing could sign the object store.
  */
@@ -350,7 +350,7 @@ function checkObjectStoreKeys(
   keys: boolean,
 ): string[] {
   const errors: string[] = [];
-  const holders = ["api", "checkpoint-gc", "session-archive"];
+  const holders = CHECKPOINT_STORAGE_HOLDERS;
   for (const m of manifests) {
     const pod = podSpecOf(m);
     if (pod === undefined) continue;
@@ -382,9 +382,9 @@ function checkObjectStoreKeys(
 }
 
 // What checkpointStorageConfigFromEnv (apps/control-host/src/api/
-// checkpoints.ts) reads, by the values key that sets it. The api and its two
+// checkpoints.ts) reads, by the values key that sets it. The api and its
 // object store jobs must read one bucket, mode and set of keys, or a job holds,
-// releases or archives objects the api does not read.
+// releases, archives or purges objects the api does not read.
 const CHECKPOINT_STORAGE_ENV: Record<string, string> = {
   S3_BUCKET: "config.checkpoints.bucket",
   AWS_REGION: "config.aws.region",
@@ -397,7 +397,12 @@ const CHECKPOINT_STORAGE_ENV: Record<string, string> = {
   CHECKPOINT_OBJECTS_LOST: "config.checkpoints.objectsLost",
   INSTALLATION_PROFILE: "config.installation.profile",
 };
-const CHECKPOINT_STORAGE_HOLDERS = ["api", "checkpoint-gc", "session-archive"];
+const CHECKPOINT_STORAGE_HOLDERS = [
+  "api",
+  "checkpoint-gc",
+  "session-archive",
+  "session-purge",
+];
 
 function checkCheckpointStorage(
   label: string,
@@ -1226,11 +1231,6 @@ const MUST_FAIL: [string, string[], RegExp][] = [
     `worker.idleTimeoutSeconds=${value}`,
     ["-f", ciDigests, "--set-string", `worker.idleTimeoutSeconds=${value}`],
     /worker.idleTimeoutSeconds must be an integer from 60 to 7200/,
-  ]),
-  ...["0", "100001", "5.5", "many"].map((value): [string, string[], RegExp] => [
-    `worker.maxTurnToolCalls=${value}`,
-    ["-f", ciDigests, "--set-string", `worker.maxTurnToolCalls=${value}`],
-    /worker.maxTurnToolCalls must be an integer from 1 to 100000/,
   ]),
   [
     "a Codex worker image",
@@ -2297,6 +2297,39 @@ for (const declaration of [undefined, false, true]) {
     }
   }
 }
+// The carry leaves the trace collector's host out of the allowed addresses:
+// migrate gets the collector's address from the api's extraEnv, and none of
+// its other trace settings.
+{
+  const collector = {
+    OTEL_TRACES_EXPORTER: "otlp",
+    OTEL_EXPORTER_OTLP_ENDPOINT: "http://collector.example.com:4318",
+    OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
+      "http://collector.example.com:4318/v1/traces",
+  };
+  const manifests = render([
+    "-f",
+    ciDigests,
+    "--set-json",
+    `api.extraEnv=${JSON.stringify({ ...collector, TRACE_INGEST_URL: "http://api:4319" })}`,
+  ]);
+  const migrate = manifests.find(
+    (x) => componentOf(x) === "migrate" && podSpecOf(x) !== undefined,
+  );
+  const env: { name: string; value?: string }[] =
+    migrate === undefined ? [] : podSpecOf(migrate).containers[0].env;
+  const carried = new Map(env.map((e) => [e.name, e.value]));
+  for (const [name, value] of Object.entries(collector)) {
+    if (carried.get(name) !== value) {
+      errors.push(
+        `trace collector: migrate ${name} is ${carried.get(name)}, not ${value}`,
+      );
+    }
+  }
+  if (carried.has("TRACE_INGEST_URL")) {
+    errors.push("trace collector: migrate gets TRACE_INGEST_URL");
+  }
+}
 // The worker limits are carried as the scheduler read them, which started
 // the workers: its extraEnv over config.limits; the api's extraEnv never
 // reached a worker.
@@ -3333,21 +3366,21 @@ for (const [args, want] of [
   }
 }
 
-// The turn tool call limit reaches the scheduler, which hands it to the workers.
-for (const [args, want] of [
-  [[], "500"],
-  [["--set", "worker.maxTurnToolCalls=5"], "5"],
-] as const) {
+// A turn's tool calls are not counted: a values file that still sets the old
+// count renders, and the scheduler gets nothing of it.
+for (const args of [[], ["--set-string", "worker.maxTurnToolCalls=0"]]) {
   const scheduler = render(["-f", ciDigests, ...args]).find(
     (m) => m.kind === "Deployment" && componentOf(m) === "scheduler",
   );
-  const got = (
-    scheduler === undefined ? [] : podSpecOf(scheduler).containers[0].env
-  ).find(
-    (e: { name: string }) => e.name === "WORKER_MAX_TURN_TOOL_CALLS",
-  )?.value;
-  if (got !== want) {
-    errors.push(`scheduler WORKER_MAX_TURN_TOOL_CALLS is ${got}, not ${want}`);
+  if (
+    scheduler === undefined ||
+    podSpecOf(scheduler).containers[0].env.some(
+      (e: { name: string }) => e.name === "WORKER_MAX_TURN_TOOL_CALLS",
+    )
+  ) {
+    errors.push(
+      `scheduler with ${JSON.stringify(args)}: no WORKER_MAX_TURN_TOOL_CALLS expected`,
+    );
   }
 }
 
