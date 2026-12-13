@@ -77,7 +77,13 @@ export function InspectedHttps() {
       unwrap(api.POST(`${PATH}/rotate`, { body: { mode: variables.mode } })),
     {
       refusal: (translate: Translate, error, role) =>
-        reasonRefusal(translate, error, REFUSALS, "workspace.manage", role),
+        reasonRefusal(
+          translate,
+          error,
+          REFUSALS,
+          "installation.settings.manage",
+          role,
+        ),
       reread: (api) => [scopedKey(api, "egress-ca")],
       // A refusal is news too: another admin's rotation is already waiting.
       after: "settled",

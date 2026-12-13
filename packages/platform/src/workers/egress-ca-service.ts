@@ -44,10 +44,15 @@ export function createEgressCaService(deps: {
 
   /** The signed-in owner or admin; an API key is refused whatever its scopes. */
   async function manager(caller: Caller): Promise<string> {
-    await requirePermitted(authorization, caller, "workspace.manage", {
-      kind: "workspace",
-      id: caller.ownerId,
-    });
+    await requirePermitted(
+      authorization,
+      caller,
+      "installation.settings.manage",
+      {
+        kind: "workspace",
+        id: caller.ownerId,
+      },
+    );
     const user = consoleUserOf(caller);
     if (user === null) {
       throw consoleSessionRequired(
