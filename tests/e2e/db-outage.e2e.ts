@@ -34,7 +34,8 @@ import { docker } from "./docker.ts";
  * database's alone: an idle container holds the alias `postgres` while the
  * real one is stopped. Connections still end as a stopped postgres ends them
  * (57P01 for the open ones, refused for the new), only the name keeps
- * answering. The API's log in the outage is read for both.
+ * answering. The API's log in the outage must show the 57P01 and no
+ * EAI_AGAIN; the slack loop's log, no EAI_AGAIN.
  */
 const api = new Api(await e2eStack());
 const TIMEOUT = 600_000;
@@ -239,24 +240,28 @@ async function throughOutage(attempt: number): Promise<boolean> {
   }
 
   await apiBack(sessionId);
-  const outageLog = await docker(
-    "logs",
-    "--since",
-    stopAt.toISOString(),
-    apiContainer,
-  );
-  const outageLines = `${outageLog.stdout}${outageLog.stderr}`.split("\n");
+  const logLines = async (id: string) => {
+    const log = await docker("logs", "--since", stopAt.toISOString(), id);
+    return `${log.stdout}${log.stderr}`.split("\n");
+  };
+  const outageLines = await logLines(apiContainer);
   const unresolved = outageLines.filter((line) => line.includes("EAI_AGAIN"));
+  const slackUnresolved = (await logLines(slack)).filter((line) =>
+    line.includes("EAI_AGAIN"),
+  );
   const dropped = outageLines.filter((line) =>
     /57P01|terminating connection due to administrator command/.test(line),
   );
   console.log(
-    `db outage: API log since the stop has ${unresolved.length} EAI_AGAIN lines and ${dropped.length} 57P01 lines`,
+    `db outage: API log since the stop has ${unresolved.length} EAI_AGAIN lines and ${dropped.length} 57P01 lines; slack log has ${slackUnresolved.length} EAI_AGAIN lines`,
   );
   if (dropped[0] !== undefined) {
     console.log(`db outage: first 57P01 line: ${dropped[0].slice(0, 400)}`);
   }
   expect(unresolved).toEqual([]);
+  expect(slackUnresolved).toEqual([]);
+  // The name holder must not hide the outage: open connections still end 57P01.
+  expect(dropped.length).toBeGreaterThan(0);
   const restarted = Date.now();
   expect(await slackBack(slack, slackRestarts)).toBeGreaterThan(slackRestarts);
   console.log(
