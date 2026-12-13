@@ -57,6 +57,7 @@ export const sessionsKo = {
   "session.slackLink.newTab": "(새 탭에서 열림)",
   "session.notFound":
     "이 세션을 찾을 수 없습니다. 지워졌거나 볼 권한이 없는 세션입니다.",
+  "session.cleanedUp": "이 세션은 {at}에 정리되었습니다.",
   "session.queuedTurns": "대기 중인 작업",
 
   "session.usage": "사용량",
@@ -496,6 +497,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.slackLink.newTab": "(opens in a new tab)",
   "session.notFound":
     "This session cannot be found. It was removed, or you may not see it.",
+  "session.cleanedUp": "This session was cleaned up on {at}.",
   "session.queuedTurns": "Queued turns",
 
   "session.usage": "Usage",
@@ -950,6 +952,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.slackLink.newTab": "(新しいタブで開きます)",
   "session.notFound":
     "このセッションは見つかりません。削除されたか、閲覧権限がありません。",
+  "session.cleanedUp": "このセッションは{at}に整理されました。",
   "session.queuedTurns": "待機中の作業",
 
   "session.usage": "使用量",

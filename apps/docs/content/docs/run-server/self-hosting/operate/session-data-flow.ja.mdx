@@ -66,7 +66,7 @@ workerのイベント送信の段階が、イベントにattempt単位の`source
 
 ## 保存期間
 
-`events`の内容は削除しません。長く止まっているセッションの行はobject storeに移り、APIはそのobjectから同じレスポンスを読みます([APIユースケースガイド](/reference/api-guide)の410 `CURSOR_EXPIRED`の説明)。保存期間のポリシーはまだありません。イベント以外にプラットフォームが残すデータの場所・保存期間・削除条件は、[データごとの保持](/run-server/self-hosting/reference/storage#데이터별-보존)にあります。
+長く止まっているセッションの`events`の行はobject storeに移り、APIはそのobjectから同じレスポンスを読みます([APIユースケースガイド](/reference/api-guide)の410 `CURSOR_EXPIRED`の説明)。保存期間はインストールの設定`session_cleanup_after_days`(使われていないセッションの整理、既定の0はオフ)が決めます。オフのあいだは`events`の内容を削除しません。オンにすると、その期間使われなかったセッションを7日前にお知らせしてから隠し、7日後にイベント、スナップショット、保管したイベントのobjectを完全に削除します。セッションid、コスト、監査記録は残ります。イベント以外にプラットフォームが残すデータの場所・保存期間・削除条件は、[データごとの保持](/run-server/self-hosting/reference/storage#데이터별-보존)にあります。
 
 ## Langfuseのサンプルコレクターを起動する
 

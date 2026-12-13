@@ -7171,6 +7171,7 @@ export interface components {
             provider_max_retries?: number;
             session_archive_after_days?: 0 | number;
             session_archive_dry_run?: boolean;
+            session_cleanup_after_days?: 0 | number;
             workspace_stopped_ttl_sec?: number;
             workspace_paused_ttl_sec?: number;
             pending_request_park_after_sec?: number;
@@ -10891,6 +10892,12 @@ export interface components {
                 saved: boolean;
                 blocked: boolean;
             };
+            session_cleanup_after_days: {
+                value: 0 | number;
+                default: 0 | number;
+                saved: boolean;
+                blocked: boolean;
+            };
             workspace_stopped_ttl_sec: {
                 value: number;
                 default: number;
@@ -11060,6 +11067,12 @@ export interface components {
             session_archive_dry_run: {
                 value: boolean;
                 default: boolean;
+                saved: boolean;
+                blocked: boolean;
+            };
+            session_cleanup_after_days: {
+                value: 0 | number;
+                default: 0 | number;
                 saved: boolean;
                 blocked: boolean;
             };
@@ -26741,6 +26754,12 @@ export interface operations {
                      *         "saved": false,
                      *         "blocked": false
                      *       },
+                     *       "session_cleanup_after_days": {
+                     *         "value": 0,
+                     *         "default": 0,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
                      *       "workspace_stopped_ttl_sec": {
                      *         "value": 86400,
                      *         "default": 86400,
@@ -26989,6 +27008,12 @@ export interface operations {
                      *       "session_archive_dry_run": {
                      *         "value": true,
                      *         "default": true,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "session_cleanup_after_days": {
+                     *         "value": 0,
+                     *         "default": 0,
                      *         "saved": false,
                      *         "blocked": false
                      *       },
