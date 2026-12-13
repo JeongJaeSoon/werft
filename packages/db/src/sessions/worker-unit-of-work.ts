@@ -259,6 +259,7 @@ import {
   recordStatus,
   streamClock,
 } from "./session-events.ts";
+import { sessionRepositoryOf } from "./session-repository.ts";
 import { refuseWithoutSources } from "./source-participation.ts";
 import { RAN_TURN_STATUSES } from "./status-sets.ts";
 import { pauseForTokensIfDue } from "./token-pause.ts";
@@ -1191,24 +1192,6 @@ export async function readCheckpointPointer(
     versionsHeld: checkpoint.versionsHeld,
     turnId:
       checkpoint.turnSequence === null ? null : String(checkpoint.turnSequence),
-  };
-}
-
-function sessionRepositoryOf(
-  session: Pick<
-    SessionRow,
-    "id" | "repositoryMode" | "repositoryId" | "repoUrl" | "branch"
-  >,
-): { id: string | null; url: string; branch: string } | null {
-  if (session.repositoryMode === "none") return null;
-  // sessions_repository_mode_check rules this out.
-  if (session.repoUrl === null || session.branch === null) {
-    throw new Error(`Session ${session.id} has a repository but no URL`);
-  }
-  return {
-    id: session.repositoryId,
-    url: session.repoUrl,
-    branch: session.branch,
   };
 }
 
@@ -2347,8 +2330,9 @@ export function createPostgresWorkerUnitOfWork(
                   judgedAt,
                   input.now,
                 );
-          if (givenUp !== "followed")
+          if (givenUp !== "followed") {
             return { outcome: givenUp ?? "no_session" };
+          }
           candidate = await selectCandidate();
           if (!candidate) return { outcome: "no_session" };
         }

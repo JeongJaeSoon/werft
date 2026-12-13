@@ -104,7 +104,6 @@ import {
   type SessionCatalog,
   storedRuntimeRuns,
   trustedGitHubTools,
-  withoutDeniedTools,
 } from "../catalog/index.ts";
 import {
   type CheckpointRequestDecision,
@@ -243,7 +242,7 @@ import {
   publicDenyAsked,
   registeredUpstream,
 } from "./private-upstream.ts";
-import { runtimeConfigOfSpec } from "./runtime-config-of-spec.ts";
+import { sessionRuntimeConfig } from "./runtime-config-of-spec.ts";
 import { type TurnSettingOptions, turnSettingsOf } from "./turn-settings.ts";
 import {
   fenceOf,
@@ -860,26 +859,6 @@ export function createWorkerGateway(deps: {
 }) {
   const { work, catalog, checkpoints, pending, neutralize } = deps;
 
-  // The session's config as its spec says, with the platform prompt its row
-  // holds, which a checkpoint's fingerprint holds whichever config made it.
-  function specConfigOf(
-    binding: Pick<
-      WorkerBinding,
-      "spec" | "platformPrompt" | "repository" | "callerToolsDeny"
-    >,
-    providerToken: string,
-  ): RuntimeConfig {
-    const config = runtimeConfigOfSpec(
-      binding.spec,
-      providerToken,
-      binding.repository !== null,
-    );
-    const tools = withoutDeniedTools(config.tools, binding.callerToolsDeny);
-    const limited = tools === config.tools ? config : { ...config, tools };
-    const prompt = binding.platformPrompt;
-    return prompt ? { ...limited, platform_prompt: prompt } : limited;
-  }
-
   // Only a primary repository on a console App: the App it is pinned to
   // pushes and opens its pull requests, so that App's bot wrote the commits
   // (decision D11). Undefined leaves the field off the claim; null tells the
@@ -1309,7 +1288,7 @@ export function createWorkerGateway(deps: {
     const squatted = mcp.length === before.length ? undefined : before;
     // First, ahead of the cap: what the session ran before its limit removed
     // a tool is the config its own checkpoints carry.
-    const unlimited = specConfigOf(
+    const unlimited = sessionRuntimeConfig(
       { ...binding, callerToolsDeny: [] },
       providerToken,
     );
@@ -2189,7 +2168,7 @@ export function createWorkerGateway(deps: {
           };
           const attached = sessionAttachmentsOf(builtinMcp, binding, worker);
           const mcp = attachedMcpServers(attached, "claimed");
-          const current = specConfigOf(binding, providerToken);
+          const current = sessionRuntimeConfig(binding, providerToken);
           // A launch on the previous image runs that image's engine, which
           // the worker checks the claim against; the spec names the version
           // the release was made on.

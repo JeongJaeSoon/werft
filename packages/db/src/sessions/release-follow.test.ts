@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type { RuntimeConfig, SpecSource } from "@werft-ai/contracts";
+import type {
+  PlatformPrompt,
+  RuntimeConfig,
+  SpecSource,
+} from "@werft-ai/contracts";
 import type { SessionCatalog, WorkerGateway } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -15,6 +19,7 @@ import {
   workerOf,
 } from "../testing/gateway.ts";
 import { confirmExecutionGone, launchSession } from "../testing/launches.ts";
+import { person } from "../testing/people.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
 import {
   makeFixtureRelease,
@@ -453,6 +458,85 @@ describe("a session with no worker when its agent's settings changed", () => {
   });
 });
 
+describe("the config a session ran, kept when its pin moves", () => {
+  const PROMPT: PlatformPrompt = {
+    prompt_revision: 6,
+    agent_identity: { name: "fixture agent", description: null },
+    origin_surface: "console",
+    language: "en",
+    repository: null,
+  };
+  /** A limit pinned at the session's start that takes Bash from its tools. */
+  const WITHOUT_BASH = {
+    v: 1,
+    tools_deny: ["Bash"],
+    repositories: null,
+    mcp_servers: null,
+    credentials_deny: [],
+    revision: 1,
+  };
+
+  /**
+   * The config the first claim handed its worker, and the claim after the
+   * pin moved, which offers the configs kept.
+   */
+  async function movedAfterOneTurn(repository: boolean) {
+    const relA = await makeFixtureRelease(db, {
+      spec: { project_settings: { claude_md: true } },
+    });
+    const sessionId = await queuedSession(relA);
+    await db
+      .update(schema.sessions)
+      .set({
+        platformPrompt: PROMPT,
+        callerLimit: WITHOUT_BASH,
+        ...(repository
+          ? {}
+          : {
+              repositoryMode: "none" as const,
+              repositoryId: null,
+              repoUrl: null,
+              branch: null,
+            }),
+      })
+      .where(eq(schema.sessions.id, sessionId));
+    const first = await claim(sessionId);
+    await runTurn(first.worker);
+    await confirmExecutionGone(db, first.worker.executionId);
+    await activated(relA, { model: OPUS });
+    await send(sessionId, "second input");
+    const second = await claim(sessionId);
+    const ran = first.claimed.runtime_config;
+    return {
+      ran,
+      // The config kept, under the token of the claim that offers it.
+      offered: second.claimed.restore_runtime_configs ?? [],
+      asServedNow: {
+        ...ran,
+        provider: {
+          ...ran.provider,
+          auth: second.claimed.runtime_config.provider.auth,
+        },
+      },
+    };
+  }
+
+  test("is the very config its claim built, with the tools its caller limit left, its platform prompt and its repository's project settings", async () => {
+    const { ran, offered, asServedNow } = await movedAfterOneTurn(true);
+    expect(ran.tools).toEqual(["Read", "Edit"]);
+    expect(ran.platform_prompt).toEqual(PROMPT);
+    expect(ran.project_settings).toEqual({ claude_md: true });
+    expect(offered).toContainEqual(asServedNow);
+  });
+
+  test("is the very config its claim built for a session with no repository: no project settings in either", async () => {
+    const { ran, offered, asServedNow } = await movedAfterOneTurn(false);
+    expect(ran.tools).toEqual(["Read", "Edit"]);
+    expect(ran.project_settings).toBeUndefined();
+    expect(offered).toContainEqual(asServedNow);
+  });
+});
+
 describe("the model a session runs on the release it is pinned to", () => {
   test("is the new release's when the session ran its release's own model", async () => {
     const relA = await makeFixtureRelease(db);
@@ -532,6 +616,39 @@ describe("a turn boundary that leaves the pin as it is", () => {
 
     await finish(worker, carried.input?.turn_id ?? "");
     await send(sessionId, "third input");
+    expect(await poll(worker)).toMatchObject(DRAINING);
+    expect(await pinned(sessionId)).toMatchObject({ release: relB });
+  });
+
+  test("a turn that carries on a parked one keeps the release the parked turn began on with another input in line behind it", async () => {
+    const relA = await makeFixtureRelease(db);
+    const sessionId = await queuedSession(relA);
+    const { worker } = await claim(sessionId);
+    await runTurn(worker);
+    const relB = await activated(relA, { model: OPUS });
+    await send(sessionId, "the answer carried on");
+    await send(sessionId, "an input behind it");
+    const rows = await db
+      .select({ id: schema.turns.id })
+      .from(schema.turns)
+      .where(eq(schema.turns.sessionId, sessionId))
+      .orderBy(asc(schema.turns.sequence));
+    await db.insert(schema.turnContinuations).values({
+      turnId: rows[1]?.id ?? 0,
+      parkedTurnId: rows[0]?.id ?? 0,
+    });
+
+    // The turn first in line decides, not the one that joined last.
+    const carried = await poll(worker);
+    expect(carried.input?.message).toBe("the answer carried on");
+    expect(await pinned(sessionId)).toMatchObject({ release: relA });
+    expect(await turnsOf(sessionId)).toEqual([
+      { status: "completed", release: relA },
+      { status: "running", release: relA },
+      { status: "queued", release: null },
+    ]);
+
+    await finish(worker, carried.input?.turn_id ?? "");
     expect(await poll(worker)).toMatchObject(DRAINING);
     expect(await pinned(sessionId)).toMatchObject({ release: relB });
   });
@@ -810,5 +927,116 @@ describe("a session that cannot run its agent's active release", () => {
       reason: "model_removed",
     });
     expect((await poll(worker)).input?.message).toBe("first input");
+  });
+
+  test("keeps its release while a turn in line came from where a caller limit denies a tool the active release adds, is told once, and is pinned once no such turn waits", async () => {
+    const CHANNEL = "C0LIMITED";
+    // Caller limits are a workspace's: its admin's session of its agent.
+    const workspaceId = randomUUID();
+    const relA = await makeFixtureRelease(db, {
+      workspaceId,
+      spec: { tools: ["Read", "Edit"] },
+    });
+    const by = await person(db, workspaceId, "admin");
+    const uow = createPostgresSessionUnitOfWork(db);
+    const accepted = await uow.acceptInputAtomic({
+      limits: LIMITS,
+      principal: by,
+      idempotencyKey: randomUUID(),
+      payloadHash: randomUUID(),
+      agentReleaseId: relA,
+      model: TEST_MODEL,
+      repository: "none",
+      message: "first input",
+    });
+    if (accepted.outcome !== "accepted") throw new Error(accepted.outcome);
+    const sessionId = accepted.response.session_id;
+    const send = async (message: string) => {
+      const appended = await uow.appendInputAtomic({
+        principal: by,
+        sessionId,
+        idempotencyKey: randomUUID(),
+        payloadHash: randomUUID(),
+        message,
+        limits: LIMITS,
+      });
+      if (appended.outcome !== "accepted") throw new Error(appended.outcome);
+    };
+    const thread = await fixtureSessionThread(db, sessionId);
+    const key = `release-unapplied:${thread.workspaceId}:${sessionId}`;
+    const { worker } = await claim(sessionId);
+    await runTurn(worker);
+    const [release] = await db
+      .select({ agentId: schema.agentReleases.agentId })
+      .from(schema.agentReleases)
+      .where(eq(schema.agentReleases.id, relA));
+    const agentId = release?.agentId ?? "";
+    await db
+      .insert(schema.agentUsage)
+      .values({ agentId, workspaceId })
+      .onConflictDoNothing();
+    await db.insert(schema.agentCallerLimits).values({
+      agentId,
+      workspaceId,
+      toolsDeny: ["Bash"],
+      targetKind: "channel",
+      channelId: CHANNEL,
+    });
+    /** An input let in from the limited channel: the release it met has no Bash. */
+    const sendFromLimited = async (message: string, sequence: number) => {
+      await send(message);
+      await db
+        .update(schema.turns)
+        .set({ callerChannel: CHANNEL })
+        .where(
+          sql`${schema.turns.sessionId} = ${sessionId} and ${schema.turns.sequence} = ${sequence}`,
+        );
+    };
+    const withBash = ["Read", "Edit", "Bash"];
+    const relB = await activated(
+      relA,
+      { tools: withBash },
+      { effectiveTools: { tools: withBash, mcp: [] } },
+    );
+    await send("from anyone");
+    await sendFromLimited("from the limited channel", 3);
+
+    // The limited turn is second in line: any turn waiting holds the pin.
+    expect((await poll(worker)).input?.message).toBe("from anyone");
+    expect(await pinned(sessionId)).toEqual({
+      release: relA,
+      model: "claude-sonnet-5",
+      unapplied: relB,
+      reason: "caller_limited",
+    });
+    expect(await told(sessionId)).toEqual([`${key}:${relB}:${thread.linkId}`]);
+
+    await finish(worker, "2");
+    const limited = await poll(worker);
+    expect(limited.input?.message).toBe("from the limited channel");
+    await finish(worker, "3");
+    await sendFromLimited("from the limited channel again", 4);
+    expect((await poll(worker)).input?.message).toBe(
+      "from the limited channel again",
+    );
+    // Run on the release they were let in for, none refused, told no more.
+    expect(await turnsOf(sessionId)).toEqual([
+      { status: "completed", release: relA },
+      { status: "completed", release: relA },
+      { status: "completed", release: relA },
+      { status: "running", release: relA },
+    ]);
+    expect(await told(sessionId)).toHaveLength(1);
+
+    await finish(worker, "4");
+    await send("from anyone, later");
+    expect(await poll(worker)).toMatchObject(DRAINING);
+    expect(await pinned(sessionId)).toEqual({
+      release: relB,
+      model: "claude-sonnet-5",
+      unapplied: null,
+      reason: null,
+    });
+    expect(await told(sessionId)).toHaveLength(1);
   });
 });

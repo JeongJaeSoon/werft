@@ -1,6 +1,6 @@
 {
-  "id": "a8d7c543-71d2-4681-9912-6f1cc8892f48",
-  "prevId": "70779ac8-19ad-4eb9-825a-506cd7dc3d9a",
+  "id": "44ececae-0360-44ac-809c-1eaccbc59513",
+  "prevId": "746b086e-ed09-4ed7-b62d-d34df6c43ea9",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -7357,6 +7357,12 @@
         },
         "lease_expires_at": {
           "name": "lease_expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "lease_ends_by": {
+          "name": "lease_ends_by",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false

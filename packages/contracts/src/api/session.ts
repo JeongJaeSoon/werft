@@ -513,6 +513,7 @@ export const RELEASE_UNAPPLIED_REASONS = [
   "model_removed",
   "runtime_unshipped",
   "credential_unbound",
+  "caller_limited",
   "spec_unverified",
 ] as const;
 export type ReleaseUnappliedReason = (typeof RELEASE_UNAPPLIED_REASONS)[number];
@@ -836,9 +837,10 @@ export const createSessionRequestSchema = z
           "Accepted and ignored: a skill is on or off for the agent, and every session of the agent, from the web, Slack or the API, gets the same skills. The session runs with the bundles its workspace and agent require, unless one is forbidden; a required one that cannot be given refuses the create with `UNSUPPORTED_CAPABILITY`, `details.reason_code` naming why (`required_removed`, `required_replaced`, `forbidden_revived`, `bundle_not_approved`, `no_current_version`, `skill_name_collision`, `feature_unsupported`) and `details.bundle` the bundle name. An attachment that follows a skill's current version uses the version current at create. The resolved list is fixed at create and returned as `extensions`.",
       }),
     message: messageInputSchema,
-    // Pins the session to this release of an agent: the session belongs to
-    // that agent, runs the release's spec, and an agent's key may create it.
-    agent_release_id: agentReleaseIdSchema,
+    agent_release_id: agentReleaseIdSchema.meta({
+      description:
+        "Names the agent, by any release of it, such as `active_release_id` from `GET /v1/agents`. A session always runs the agent's settings as they are now: its active release, whichever release is sent. The session's detail shows that release in `agent` (`release_label`, `release_version_no`, `release_is_active`), and `GET /v1/admin/sessions` in `agent_release_id`. A preview is the exception: it runs the release named. An agent with no active release is judged on the release named.",
+    }),
     model: z.string().min(1).optional().meta({
       description:
         "One of the models the release's connection offers. Omitted, the model of the agent release's card.",
