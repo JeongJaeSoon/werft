@@ -82,9 +82,9 @@ async function container(service: string): Promise<string> {
 
 /**
  * A created, not started container that answers to the alias `postgres` on
- * every network `postgres` is on and listens on nothing: started while
- * postgres is stopped, the name keeps resolving and a connection to it is
- * refused, as one to a stopped postgres is.
+ * every network `postgres` is on and listens on nothing: started before
+ * postgres stops, the name keeps resolving through the stop and a connection
+ * that lands on it is refused, as one to a stopped postgres is.
  */
 async function createNameHolder(postgres: string): Promise<string> {
   const networks = (
@@ -213,23 +213,30 @@ async function throughOutage(attempt: number): Promise<boolean> {
   const postgres = await container("postgres");
   const slack = await container("slack");
   const slackRestarts = await restartCount(slack);
-  await poll(
-    "a heartbeat late in its interval",
-    30_000,
-    async () => {
-      const age = await heartbeatAge(postgres, sessionId);
-      return age >= LATE_BEAT_S.from && age < LATE_BEAT_S.to ? true : null;
-    },
-    100,
-  );
   const apiContainer = await container("api");
   const holder = await createNameHolder(postgres);
-  const stopAt = new Date();
+  let stopAt = new Date();
   try {
+    // Started before postgres stops, so the alias is never without an owner.
+    // It is up before the beat is picked, so nothing but the stop follows the
+    // pick and the stop lands as late in the interval as the pick found it.
+    await must("start", holder);
+    expect(
+      (await must("inspect", "-f", "{{.State.Running}}", holder)).trim(),
+    ).toBe("true");
+    await poll(
+      "a heartbeat late in its interval",
+      30_000,
+      async () => {
+        const age = await heartbeatAge(postgres, sessionId);
+        return age >= LATE_BEAT_S.from && age < LATE_BEAT_S.to ? true : null;
+      },
+      100,
+    );
+    stopAt = new Date();
     await must("stop", "-t", "10", postgres);
     const down = Date.now();
     try {
-      await must("start", holder);
       await Bun.sleep(Math.max(0, OUTAGE_MS - (Date.now() - down)));
     } finally {
       await must("start", postgres);
