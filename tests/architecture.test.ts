@@ -4976,16 +4976,21 @@ describe("architecture", () => {
           "packages/db/package.json": manifestOf("db"),
           "packages/db/src/tx-abort.ts": [
             "export class TxAbort extends Error {}",
+            "export class TxAbortLike extends Error {}",
             "export class Other extends Error {}",
             "export const Late = class extends Error {};",
           ].join("\n"),
           "packages/db/src/elsewhere.ts": "class TxAbort extends Error {}",
+          "packages/other/package.json": manifestOf("other"),
+          "packages/other/src/tx-abort.ts":
+            "export class TxAbort extends Error {}",
         },
         plainErrorClasses,
       ),
     ).toEqual({
-      "packages/db/src/tx-abort.ts": 2,
+      "packages/db/src/tx-abort.ts": 3,
       "packages/db/src/elsewhere.ts": 1,
+      "packages/other/src/tx-abort.ts": 1,
     });
   });
 
