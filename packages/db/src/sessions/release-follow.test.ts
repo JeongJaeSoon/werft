@@ -13,6 +13,7 @@ import { asc, eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { createPostgresSessionReader } from "../index.ts";
 import * as schema from "../schema.ts";
+import { fixtureTeam, joinFixtureTeam } from "../testing/fixture-team.ts";
 import {
   type TestWorker,
   testWorkerGateway,
@@ -929,9 +930,13 @@ describe("a session that cannot run its agent's active release", () => {
     expect((await poll(worker)).input?.message).toBe("first input");
   });
 
-  test("keeps its release while a turn in line came from where a caller limit denies a tool the active release adds, is told once, and is pinned once no such turn waits", async () => {
-    const CHANNEL = "C0LIMITED";
-    // Caller limits are a workspace's: its admin's session of its agent.
+  const CHANNEL = "C0LIMITED";
+
+  /**
+   * A workspace admin's session of the workspace's agent (caller limits are a
+   * workspace's), on a release with no Bash, its first turn run by `worker`.
+   */
+  async function sessionWithoutBash() {
     const workspaceId = randomUUID();
     const relA = await makeFixtureRelease(db, {
       workspaceId,
@@ -963,7 +968,6 @@ describe("a session that cannot run its agent's active release", () => {
       if (appended.outcome !== "accepted") throw new Error(appended.outcome);
     };
     const thread = await fixtureSessionThread(db, sessionId);
-    const key = `release-unapplied:${thread.workspaceId}:${sessionId}`;
     const { worker } = await claim(sessionId);
     await runTurn(worker);
     const [release] = await db
@@ -975,29 +979,56 @@ describe("a session that cannot run its agent's active release", () => {
       .insert(schema.agentUsage)
       .values({ agentId, workspaceId })
       .onConflictDoNothing();
-    await db.insert(schema.agentCallerLimits).values({
-      agentId,
-      workspaceId,
-      toolsDeny: ["Bash"],
-      targetKind: "channel",
-      channelId: CHANNEL,
-    });
-    /** An input let in from the limited channel: the release it met has no Bash. */
-    const sendFromLimited = async (message: string, sequence: number) => {
-      await send(message);
-      await db
-        .update(schema.turns)
-        .set({ callerChannel: CHANNEL })
-        .where(
-          sql`${schema.turns.sessionId} = ${sessionId} and ${schema.turns.sequence} = ${sequence}`,
-        );
-    };
     const withBash = ["Read", "Edit", "Bash"];
-    const relB = await activated(
+    return {
+      sessionId,
       relA,
-      { tools: withBash },
-      { effectiveTools: { tools: withBash, mcp: [] } },
-    );
+      worker,
+      send,
+      /** A caller limit that denies Bash, set after the session started. */
+      denyBash: (
+        target:
+          | { targetKind: "channel"; channelId: string }
+          | { targetKind: "team"; teamId: string },
+      ) =>
+        db.insert(schema.agentCallerLimits).values({
+          agentId,
+          workspaceId,
+          toolsDeny: ["Bash"],
+          ...target,
+        }),
+      /** Puts the session's requester on a team, and gives the team. */
+      requesterTeam: async () => {
+        await joinFixtureTeam(db, workspaceId, by.actor?.userId ?? "");
+        return fixtureTeam(db, workspaceId);
+      },
+      /** An input let in from the limited channel: the release it met has no Bash. */
+      sendFromLimited: async (message: string, sequence: number) => {
+        await send(message);
+        await db
+          .update(schema.turns)
+          .set({ callerChannel: CHANNEL })
+          .where(
+            sql`${schema.turns.sessionId} = ${sessionId} and ${schema.turns.sequence} = ${sequence}`,
+          );
+      },
+      /** The agent saved with Bash added: the release made active. */
+      activateWithBash: () =>
+        activated(
+          relA,
+          { tools: withBash },
+          { effectiveTools: { tools: withBash, mcp: [] } },
+        ),
+      key: (release: string) =>
+        `release-unapplied:${thread.workspaceId}:${sessionId}:${release}:${thread.linkId}`,
+    };
+  }
+
+  test("keeps its release while a turn in line came from where a caller limit denies a tool the active release adds, is told once, and is pinned once no such turn waits", async () => {
+    const scene = await sessionWithoutBash();
+    const { sessionId, relA, worker, send, sendFromLimited, key } = scene;
+    await scene.denyBash({ targetKind: "channel", channelId: CHANNEL });
+    const relB = await scene.activateWithBash();
     await send("from anyone");
     await sendFromLimited("from the limited channel", 3);
 
@@ -1009,7 +1040,7 @@ describe("a session that cannot run its agent's active release", () => {
       unapplied: relB,
       reason: "caller_limited",
     });
-    expect(await told(sessionId)).toEqual([`${key}:${relB}:${thread.linkId}`]);
+    expect(await told(sessionId)).toEqual([key(relB)]);
 
     await finish(worker, "2");
     const limited = await poll(worker);
@@ -1038,5 +1069,48 @@ describe("a session that cannot run its agent's active release", () => {
       reason: null,
     });
     expect(await told(sessionId)).toHaveLength(1);
+  });
+
+  test("keeps its release while a turn in line was sent by a member of a team a caller limit denies a tool the active release adds, and is told once", async () => {
+    const scene = await sessionWithoutBash();
+    const { sessionId, relA, worker, key } = scene;
+    // The limit reaches the person who sent the turn, whichever channel they
+    // wrote from: it names a team they are on.
+    await scene.denyBash({
+      targetKind: "team",
+      teamId: await scene.requesterTeam(),
+    });
+    const relB = await scene.activateWithBash();
+    await scene.send("from the limited person");
+
+    expect((await poll(worker)).input?.message).toBe("from the limited person");
+    expect(await pinned(sessionId)).toEqual({
+      release: relA,
+      model: "claude-sonnet-5",
+      unapplied: relB,
+      reason: "caller_limited",
+    });
+    expect(await told(sessionId)).toEqual([key(relB)]);
+  });
+
+  test("keeps its release while the turn first in line is the limited one, with a turn no limit reaches behind it", async () => {
+    const scene = await sessionWithoutBash();
+    const { sessionId, relA, worker, key } = scene;
+    await scene.denyBash({ targetKind: "channel", channelId: CHANNEL });
+    const relB = await scene.activateWithBash();
+    await scene.sendFromLimited("from the limited channel", 2);
+    await scene.send("from anyone, behind it");
+
+    // Every turn in line is judged, not only the one that joined last.
+    expect((await poll(worker)).input?.message).toBe(
+      "from the limited channel",
+    );
+    expect(await pinned(sessionId)).toEqual({
+      release: relA,
+      model: "claude-sonnet-5",
+      unapplied: relB,
+      reason: "caller_limited",
+    });
+    expect(await told(sessionId)).toEqual([key(relB)]);
   });
 });
