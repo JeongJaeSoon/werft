@@ -2133,17 +2133,15 @@ describe("startCredentialProxy", () => {
       expect(up.seen).toEqual([]);
     });
 
+    // Below the ephemeral range and never listened on. A port a stopped
+    // listener freed can be handed to the next listener of this process, and
+    // a connection it accepts is not a refusal.
+    const REFUSING_PORT = 1;
+
     test("a call whose upstream refused the connection or failed its certificate is released", async () => {
-      const closed = Bun.serve({
-        hostname: "127.0.0.1",
-        port: 0,
-        fetch: () => new Response(),
-      });
-      const closedPort = closed.port ?? 0;
-      closed.stop(true);
       const tls = upstream(() => answered(), certificate);
       for (const [url, port] of [
-        [`http://upstream.test:${closedPort}`, closedPort],
+        [`http://upstream.test:${REFUSING_PORT}`, REFUSING_PORT],
         // No upstreamCa: its certificate is from no trusted root.
         [`https://upstream.test:${tls.port}`, tls.port],
       ] as const) {
@@ -2155,6 +2153,32 @@ describe("startCredentialProxy", () => {
       }
       expect(tls.seen).toEqual([]);
     }, 20_000);
+
+    test("a call whose connection a listener took and dropped after the request is cut, not released", async () => {
+      let asked = 0;
+      const dropping = Bun.listen<undefined>({
+        hostname: "127.0.0.1",
+        port: 0,
+        socket: {
+          open() {},
+          data(socket) {
+            asked += 1;
+            socket.end();
+          },
+        },
+      });
+      servers.push(dropping);
+      const auth = authorizer(
+        granting(`http://upstream.test:${dropping.port}`, [
+          ["x-api-key", PROVIDER_KEY],
+        ]),
+      );
+      const server = proxy(auth.url, dropping.port);
+      expect((await messages(server.port)).status).toBe(502);
+      await until(() => auth.ledgered.length === 2);
+      expect(asked).toBe(1);
+      expect(auth.ledgered.map((one) => one.op)).toEqual(["open", "cut"]);
+    });
 
     /**
      * A call whose request reached an upstream that never answers, cut by
