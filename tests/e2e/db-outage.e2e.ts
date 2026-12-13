@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { Api, bash, e2eStack, poll, scripted } from "./client.ts";
 import { docker } from "./docker.ts";
+import { splitUnresolved } from "./outage-log.ts";
 
 /**
  * The database is down for fifteen seconds under a running turn, on the
@@ -36,6 +37,12 @@ import { docker } from "./docker.ts";
  * (57P01 for the open ones, refused for the new), only the name keeps
  * answering. The API's log in the outage must show the 57P01 and no
  * EAI_AGAIN; the slack loop's log, no EAI_AGAIN.
+ *
+ * One line is not an EAI_AGAIN failure: while the slack container restarts
+ * its name is briefly empty in Docker's DNS, and the API says it holds that
+ * host off at the addresses it last answered with. That is the product doing
+ * what it is meant to, so splitUnresolved leaves those lines out of the count
+ * and the count is printed; every other EAI_AGAIN line still fails the test.
  */
 const api = new Api(await e2eStack());
 const TIMEOUT = 600_000;
@@ -252,7 +259,7 @@ async function throughOutage(attempt: number): Promise<boolean> {
     return `${log.stdout}${log.stderr}`.split("\n");
   };
   const outageLines = await logLines(apiContainer);
-  const unresolved = outageLines.filter((line) => line.includes("EAI_AGAIN"));
+  const { unresolved, heldOff } = splitUnresolved(outageLines);
   const slackUnresolved = (await logLines(slack)).filter((line) =>
     line.includes("EAI_AGAIN"),
   );
@@ -260,7 +267,7 @@ async function throughOutage(attempt: number): Promise<boolean> {
     /57P01|terminating connection due to administrator command/.test(line),
   );
   console.log(
-    `db outage: API log since the stop has ${unresolved.length} EAI_AGAIN lines and ${dropped.length} 57P01 lines; slack log has ${slackUnresolved.length} EAI_AGAIN lines`,
+    `db outage: API log since the stop has ${unresolved.length} EAI_AGAIN lines (${heldOff.length} slack held-off lines not counted) and ${dropped.length} 57P01 lines; slack log has ${slackUnresolved.length} EAI_AGAIN lines`,
   );
   if (dropped[0] !== undefined) {
     console.log(`db outage: first 57P01 line: ${dropped[0].slice(0, 400)}`);
