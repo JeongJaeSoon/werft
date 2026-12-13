@@ -1775,6 +1775,21 @@ describe("egress proxy", () => {
       }
     });
 
+    test("a connection past the wait room is answered 503 with retry-after 1, as the credential routes answer theirs", async () => {
+      const server = await waitingProxy({ maxConnections: 1 });
+      try {
+        const holder = await connect(server.port);
+        const waiting = await connect(server.port);
+        const past = await connect(server.port);
+        const answer = await past.waitFor("connection limit", 2_000);
+        expect(answer).toStartWith("HTTP/1.1 503 ");
+        expect(answer.toLowerCase()).toContain("\r\nretry-after: 1\r\n");
+        for (const one of [holder, waiting, past]) one.close();
+      } finally {
+        server.stop();
+      }
+    });
+
     test("connections waiting are held to the overall count too, and past it the 503 is at once", async () => {
       const server = await waitingProxy({
         maxConnections: 1,

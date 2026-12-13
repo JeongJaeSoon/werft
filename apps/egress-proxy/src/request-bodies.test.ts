@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { createExchangeLine } from "./exchange-line.ts";
 import { createProxyLogger } from "./logger.ts";
+import { connectionsWithin } from "./open-files.ts";
 import { LINE_HOLD_MS, type LineGrade } from "./provider-line-hold.ts";
 import {
   BodyStalledError,
@@ -9,10 +10,13 @@ import {
   bodyRoomOf,
   bodyRoomsAtStart,
   bodyRoomsFor,
+  connectionMibFor,
+  connectionsInMib,
   containerMemoryMib,
   createHeldBodies,
   queueRoomMibFor,
   queueRssMibOf,
+  RSS_PER_CONNECTION_KIB,
   readWhole,
   throwIfStalled,
 } from "./request-bodies.ts";
@@ -46,52 +50,123 @@ describe("bodyRoomOf", () => {
   });
 });
 
-describe("queueRoomMibFor", () => {
-  const roomsAt = (memoryMib: number) => bodyRoomsFor(memoryMib, {}).rooms;
+/** The queue room the memory leaves once the rooms and connections have theirs. */
+const queueAt = (memoryMib: number) => {
+  const { rooms, connectionMib } = bodyRoomsFor(memoryMib, {});
+  return queueRoomMibFor(memoryMib, rooms, connectionMib);
+};
 
+describe("queueRoomMibFor", () => {
   test("memory not known keeps 2048 MiB", () => {
-    expect(queueRoomMibFor(null, null)).toBe(2048);
+    expect(queueRoomMibFor(null, null, null)).toBe(2048);
     expect(
-      queueRoomMibFor(null, { stored: 512, called: 512, other: 128 }),
+      queueRoomMibFor(null, { stored: 512, called: 512, other: 128 }, null),
     ).toBe(2048);
   });
 
-  test("at 5120 MiB the three rooms at their defaults and the headroom leave 1065 MiB, counted at 1.84 RSS per queue byte", () => {
-    // (5120 - (512 + 512 + 128) x 2.02 - 320 - 512) / 1.84 = 1065.7
-    expect(queueRoomMibFor(5120, roomsAt(5120))).toBe(1065);
+  test("at 5120 MiB the three rooms at their defaults, the connections' eighth and the headroom leave 932 MiB, counted at 1.84 RSS per queue byte", () => {
+    // 5120 - (512 + 512 + 128) x 2.02 - 320 - 512 = 1960.96; an eighth,
+    // 245, to the connections; (1960.96 - 245) / 1.84 = 932.6
+    expect(queueAt(5120)).toBe(932);
   });
 
-  test("the queue room rises with the memory: 509 MiB at 4096, 1065 at 5120, 1622 at 6144", () => {
-    // (4096 - 2327.04 - 832) / 1.84 = 509.2
-    expect(queueRoomMibFor(4096, roomsAt(4096))).toBe(509);
-    // (6144 - 2327.04 - 832) / 1.84 = 1622.3
-    expect(queueRoomMibFor(6144, roomsAt(6144))).toBe(1622);
+  test("the queue room rises with the memory: 445 MiB at 4096, 932 at 5120, 1419 at 6144", () => {
+    // 4096 - 2327.04 - 832 = 936.96, 117 to the connections: 819.96 / 1.84 = 445.6
+    expect(queueAt(4096)).toBe(445);
+    // 6144 - 2327.04 - 832 = 2984.96, 373 to the connections: 2611.96 / 1.84 = 1419.5
+    expect(queueAt(6144)).toBe(1419);
   });
 
-  test("it reaches 2048 MiB at 6927.36 MiB and stays there while the rooms grow", () => {
-    // 2327.04 + 2048 x 1.84 + 832 = 6927.36
-    expect(queueRoomMibFor(6927, roomsAt(6927))).toBe(2047);
-    expect(queueRoomMibFor(6928, roomsAt(6928))).toBe(2048);
-    expect(queueRoomMibFor(8192, roomsAt(8192))).toBe(2048);
-    expect(queueRoomMibFor(16384, roomsAt(16384))).toBe(2048);
+  test("it reaches 2048 MiB at 7466 MiB and stays there while the rooms grow", () => {
+    // 7465 - 2327.04 - 832 = 4305.96, 538 to the connections: 3767.96 / 1.84 = 2047.8
+    expect(queueAt(7465)).toBe(2047);
+    expect(queueAt(7466)).toBe(2048);
+    expect(queueAt(8192)).toBe(2048);
+    expect(queueAt(16384)).toBe(2048);
   });
 
   test("when the memory is short the rooms come first and the queue room is the 8 MiB floor", () => {
     // 3072: rooms 512 + 492 + 123 = 1127 x 2.02 = 2276.5, 3072 - 2276.5 - 832 is below zero
-    expect(queueRoomMibFor(3072, roomsAt(3072))).toBe(8);
-    expect(queueRoomMibFor(1024, roomsAt(1024))).toBe(8);
+    expect(queueAt(3072)).toBe(8);
+    expect(queueAt(1024)).toBe(8);
   });
 
   test("without credential routes there are no rooms to leave memory for", () => {
-    // (5120 - 320 - 512) / 1.84 = 2330.4, over 2048
-    expect(queueRoomMibFor(5120, null)).toBe(2048);
-    // (1024 - 320 - 512) / 1.84 = 104.3
-    expect(queueRoomMibFor(1024, null)).toBe(104);
+    const without = (memoryMib: number) =>
+      queueRoomMibFor(memoryMib, null, connectionMibFor(memoryMib, null));
+    // 5120 - 320 - 512 = 4288, 536 to the connections: 3752 / 1.84 = 2039.1
+    expect(without(5120)).toBe(2039);
+    // 1024 - 320 - 512 = 192, 24 to the connections: 168 / 1.84 = 91.3
+    expect(without(1024)).toBe(91);
   });
 
   test("the queue room's RSS estimate is its size times 1.84", () => {
-    expect(queueRssMibOf(1065)).toBe(1960);
+    expect(queueRssMibOf(932)).toBe(1715);
     expect(queueRssMibOf(2048)).toBe(3768);
+  });
+});
+
+describe("connections from the memory", () => {
+  const connectionsAt = (memoryMib: number | null, openFiles: number) =>
+    connectionsWithin(
+      openFiles,
+      connectionsInMib(bodyRoomsFor(memoryMib, {}).connectionMib),
+    );
+
+  test("at 5120 MiB an eighth of what the rooms leave, 245 MiB, holds 25,088 connections at 2 x 5 KiB, fewer than 1,048,576 descriptors give, and the queue room is 932 MiB", () => {
+    expect(RSS_PER_CONNECTION_KIB).toBe(5);
+    expect(bodyRoomsFor(5120, {}).connectionMib).toBe(245);
+    // 245 x 1024 / (2 x 5) = 25,088
+    expect(connectionsAt(5120, 1_048_576)).toEqual({
+      count: 25_088,
+      from: "memory",
+    });
+    expect(queueAt(5120)).toBe(932);
+  });
+
+  test("65,536 descriptors give 16,384, fewer than the memory holds: the descriptors set the count", () => {
+    expect(connectionsAt(5120, 65_536)).toEqual({
+      count: 16_384,
+      from: "open_files",
+    });
+  });
+
+  test("memory not known: a quarter of the descriptors, as before", () => {
+    expect(bodyRoomsFor(null, {}).connectionMib).toBeNull();
+    expect(connectionsInMib(null)).toBeNull();
+    expect(connectionsAt(null, 1_048_576)).toEqual({
+      count: 262_144,
+      from: "open_files",
+    });
+    expect(connectionsAt(null, 65_536)).toEqual({
+      count: 16_384,
+      from: "open_files",
+    });
+  });
+
+  test("more memory holds more: 38,195 at 6144 MiB and 64,409 at 8192, an eighth of what the rooms of step 1 leave", () => {
+    // 2984.96 / 8 = 373; 5032.96 / 8 = 629
+    expect(connectionsAt(6144, 1_048_576)).toEqual({
+      count: 38_195,
+      from: "memory",
+    });
+    expect(connectionsAt(8192, 1_048_576)).toEqual({
+      count: 64_409,
+      from: "memory",
+    });
+  });
+
+  test("where the rooms leave nothing, as at 3072 MiB, the count is the 256 an unread limit gives, not none", () => {
+    expect(bodyRoomsFor(3072, {}).connectionMib).toBe(0);
+    expect(connectionsAt(3072, 1_048_576)).toEqual({
+      count: 256,
+      from: "memory",
+    });
+    // Descriptors fewer still win.
+    expect(connectionsWithin(512, 0)).toEqual({
+      count: 128,
+      from: "open_files",
+    });
   });
 });
 
@@ -115,6 +190,7 @@ describe("bodyRoomsFor", () => {
     expect(roomsFrom({ [v2]: "5368709120\n" })).toEqual({
       rooms: { stored: 512, called: 512, other: 128 },
       fits: true,
+      connectionMib: 245,
     });
   });
 
@@ -124,6 +200,7 @@ describe("bodyRoomsFor", () => {
     expect(at(3072)).toEqual({
       rooms: { stored: 512, called: 492, other: 123 },
       fits: true,
+      connectionMib: 0,
     });
   });
 
@@ -131,15 +208,13 @@ describe("bodyRoomsFor", () => {
     for (const memory of [4096, 3072]) {
       const { rooms } = at(memory);
       expect(rooms.called).toBeGreaterThanOrEqual(492);
-      expect(queueRoomMibFor(memory, rooms)).toBeLessThan(512);
+      expect(queueAt(memory)).toBeLessThan(512);
     }
   });
 
   test("more memory never takes from the queue room: it rises 5120 < 6144 < 8192 up to 2048", () => {
-    const queueAt = (memory: number) =>
-      queueRoomMibFor(memory, at(memory).rooms);
-    expect(queueAt(5120)).toBe(1065);
-    expect(queueAt(6144)).toBe(1622);
+    expect(queueAt(5120)).toBe(932);
+    expect(queueAt(6144)).toBe(1419);
     expect(queueAt(8192)).toBe(2048);
     for (let memory = 3072; memory < 9216; memory += 64) {
       expect(queueAt(memory + 64)).toBeGreaterThanOrEqual(queueAt(memory));
@@ -147,21 +222,24 @@ describe("bodyRoomsFor", () => {
   });
 
   test("the rooms stay at their defaults until the queue room is full, then grow 4:4:1", () => {
-    expect(at(6927).rooms).toEqual({ stored: 512, called: 512, other: 128 });
-    // (8192 - 320 - 512) / 2.02 - 1152 - 2048 x 1.84 / 2.02 = 626.0 body MiB
-    // past the queue room: 278, 278, 69 on top of the defaults
+    expect(at(7466).rooms).toEqual({ stored: 512, called: 512, other: 128 });
+    // (8192 - 320 - 512 - 2327.04 - 629 - 2048 x 1.84) / 2.02 = 314.7 body
+    // MiB past the connections and the queue room: 139, 139, 34 on top of
+    // the defaults
     expect(at(8192)).toEqual({
-      rooms: { stored: 790, called: 790, other: 197 },
+      rooms: { stored: 651, called: 651, other: 162 },
       fits: true,
+      connectionMib: 629,
     });
     expect(sum(at(16384).rooms)).toBeGreaterThan(sum(at(8192).rooms));
   });
 
   test("with every room full and the queue room full, 512 MiB of the memory is left", () => {
     for (const memory of [4096, 5120, 6144, 8192, 16384]) {
-      const { rooms } = at(memory);
-      const queueMib = queueRoomMibFor(memory, rooms);
-      const rss = sum(rooms) * 2.02 + 64 + 256 + queueMib * 1.84;
+      const { rooms, connectionMib } = at(memory);
+      const queueMib = queueRoomMibFor(memory, rooms, connectionMib);
+      const rss =
+        sum(rooms) * 2.02 + 64 + 256 + queueMib * 1.84 + (connectionMib ?? 0);
       expect(rss).toBeLessThanOrEqual(memory - 512);
     }
   });
@@ -170,6 +248,7 @@ describe("bodyRoomsFor", () => {
     expect(roomsFrom({ [v2]: String(1024 * 1024 * 1024) })).toEqual({
       rooms: { stored: 512, called: 42, other: 32 },
       fits: false,
+      connectionMib: 0,
     });
   });
 
@@ -177,6 +256,7 @@ describe("bodyRoomsFor", () => {
     expect(roomsFrom({ [v2]: "max\n", [v1]: "3221225472\n" })).toEqual({
       rooms: { stored: 512, called: 512, other: 128 },
       fits: true,
+      connectionMib: null,
     });
   });
 
@@ -184,14 +264,15 @@ describe("bodyRoomsFor", () => {
     expect(roomsFrom({})).toEqual({
       rooms: { stored: 512, called: 512, other: 128 },
       fits: true,
+      connectionMib: null,
     });
   });
 
   test("cgroup v1 is read when v2 is absent, and its unset value is no memory", () => {
     expect(roomsFrom({ [v1]: String(8 * GiB) }).rooms).toEqual({
-      stored: 790,
-      called: 790,
-      other: 197,
+      stored: 651,
+      called: 651,
+      other: 162,
     });
     expect(roomsFrom({ [v1]: "9223372036854771712\n" }).rooms).toEqual({
       stored: 512,
@@ -204,13 +285,17 @@ describe("bodyRoomsFor", () => {
     expect(roomsFrom({ [v2]: String(512 * 1024 * 1024) })).toEqual({
       rooms: { stored: 512, called: 32, other: 32 },
       fits: false,
+      connectionMib: 0,
     });
   });
 
   test("a room the env sets wins over memory; the others are still solved", () => {
+    // It stands in for step 1: 5120 - (512 + 100 + 128) x 2.02 - 832 =
+    // 2793.2, an eighth to the connections.
     expect(roomsFrom({ [v2]: "5368709120" }, { called: 100 })).toEqual({
       rooms: { stored: 512, called: 100, other: 128 },
       fits: true,
+      connectionMib: 349,
     });
     expect(roomsFrom({}, { stored: 7, called: 8, other: 9 }).rooms).toEqual({
       stored: 7,
@@ -227,7 +312,7 @@ describe("bodyRoomsAtStart", () => {
   ) => {
     const lines: Array<{ level: string; message: string; fields?: unknown }> =
       [];
-    const rooms = bodyRoomsAtStart(
+    const { rooms } = bodyRoomsAtStart(
       memoryMib,
       given,
       createProxyLogger("info", (line) => lines.push(JSON.parse(line))),
@@ -243,8 +328,9 @@ describe("bodyRoomsAtStart", () => {
     const { lines, warnings } = start(5120);
     expect(warnings).toEqual([]);
     expect(lines[0]?.fields).toMatchObject({
-      queueRoomMib: 1065,
-      queueRssMib: 1960,
+      connectionMib: 245,
+      queueRoomMib: 932,
+      queueRssMib: 1715,
     });
     // 1024 MiB: the rooms at their largest single bodies take more than it leaves.
     const small = start(1024);

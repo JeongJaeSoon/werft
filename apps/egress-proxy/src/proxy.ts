@@ -11,7 +11,11 @@ import { classifyAddress } from "./ip-address.ts";
 import type { ProxyLogger } from "./logger.ts";
 import { createProxyLogger } from "./logger.ts";
 import { messageOf } from "./message-of.ts";
-import { connectionsFor, openFileLimitAtStart } from "./open-files.ts";
+import {
+  type ConnectionsFrom,
+  connectionsFor,
+  openFileLimitAtStart,
+} from "./open-files.ts";
 import {
   decideEgress,
   type EgressDestination,
@@ -130,6 +134,8 @@ export type EgressProxyOptions = {
    * what bounds how many there are (open-files.ts).
    */
   maxConnections?: number;
+  /** What set `maxConnections`, for the start log; the descriptors when unset. */
+  connectionsFrom?: ConnectionsFrom;
   /**
    * From one client, in each line: one worker cannot take every slot. Those
    * past it wait, counted in the wait room.
@@ -230,8 +236,7 @@ export async function startEgressProxy(
       : `ok source=${options.sourceDigest}`;
   const handshakeTimeoutMs =
     options.handshakeTimeoutMs ?? DEFAULT_HANDSHAKE_TIMEOUT_MS;
-  const openFiles =
-    options.maxConnections === undefined ? openFileLimitAtStart() : null;
+  const openFiles = openFileLimitAtStart();
   const maxConnections = options.maxConnections ?? connectionsFor(openFiles);
   const queueRoom = options.queueRoomBytes ?? DEFAULT_QUEUE_ROOM_BYTES;
   /** What every connection's two queues hold, together. */
@@ -432,7 +437,8 @@ export async function startEgressProxy(
       max_connections: maxConnections,
       lane: socket.data.lane,
     });
-    reply(socket, 503, "proxy is at its connection limit");
+    const again = "retry-after: 1\r\n";
+    reply(socket, 503, "proxy is at its connection limit", again);
   }
 
   /**
@@ -1460,9 +1466,10 @@ export async function startEgressProxy(
     allow: options.policy.allow.map(describe),
     allow_private: options.policy.allowPrivate.map(describe),
     gateway: gateway === undefined ? null : describe(gateway),
-    // What bounds the forward proxy: descriptors for how many connections,
-    // memory for what they hold.
+    // What bounds the forward proxy: descriptors or memory for how many
+    // connections, memory for what they hold.
     max_connections: maxConnections,
+    connections_from: options.connectionsFrom ?? "open_files",
     open_files: openFiles,
     queue_room_bytes: queueRoom,
     port: listener.port,

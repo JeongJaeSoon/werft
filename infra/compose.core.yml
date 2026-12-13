@@ -260,8 +260,9 @@ services:
     # (bodyRoomsFor, apps/egress-proxy/src/request-bodies.ts), so the sum
     # below stays 512 MiB of headroom under it (BODY_ROOM_HEADROOM_MIB).
     # Memory is filled in this order, after the response queues, Bun and the
-    # headroom: the three rooms to their defaults, then the forward proxy's
-    # queue room to 2048 MiB, then what is left to the three rooms, 4:4:1.
+    # headroom: the three rooms to their defaults; one eighth of what they
+    # leave to connections at rest and the rest to the forward proxy's queue
+    # room, up to 2048 MiB; then what is left to the three rooms, 4:4:1.
     # When the memory is short of the defaults the rooms share it 4:4:1, each
     # at least its largest single body (512, 32 and 32 MiB), and the queue
     # room falls to its 8 MiB floor. At 5120 MiB:
@@ -272,25 +273,29 @@ services:
     #     on Bun 1.4.5. The sum keeps the cautious 2.02: 1024 MiB of bodies
     #     held took the proxy's RSS from 56 to 1711-2126 MiB = 2327 MiB
     #   + 64 MiB of their response queues (256 exchanges x 256 KiB)
-    #   + 1065 MiB of forward proxy queues: what all its connections' queues
+    #   + 245 MiB for connections at rest: an eighth of the 1961 MiB the
+    #     rooms leave (connectionMibFor). A connection at rest holds no queue
+    #     bytes; idle connections added 5 KiB each (RSS_PER_CONNECTION_KIB;
+    #     40 to 110 KiB apiece over 64 and 256 measured whole), counted twice
+    #     since as many again may wait: 245 MiB / 10 KiB = 25,088
+    #     connections. The proxy works on that many or a quarter of the
+    #     open-file limit below, whichever is fewer, and logs at start which
+    #     one set it (apps/egress-proxy/src/open-files.ts)
+    #   + 932 MiB of forward proxy queues: what all its connections' queues
     #     hold together, counted in bytes and solved from what the memory
-    #     leaves (queueRoomMibFor: 2048 MiB at most, reached at 6928 MiB).
+    #     leaves (queueRoomMibFor: 2048 MiB at most, reached at 7466 MiB).
     #     x 1.84 RSS per queue byte (peak of the second measurement at 256
     #     tunnels, main 3d78bb1c, Bun 1.4.5, Linux VmRSS; the roughly 1 MiB
-    #     each flowing tunnel adds is in it) = 1960 MiB. At 1065 MiB the
+    #     each flowing tunnel adds is in it) = 1715 MiB. At 932 MiB the
     #     proxy stops reading rather than refusing, as it does for one queue
-    #     at 4 MiB, so the bytes flow again as the other side reads. A
-    #     connection at rest holds 40 to 110 KiB and no queue bytes, so how
-    #     many connections there are is held by the file descriptors instead:
-    #     a quarter of the open-file limit, logged at start
-    #     (apps/egress-proxy/src/open-files.ts). On Bun 1.3.14 one read
-    #     event can push a queue tens of MiB past 4 MiB, 83 MiB at the peak
-    #     seen on macOS, but the excess does not keep growing; not seen on
-    #     Bun 1.4.5 on Linux
+    #     at 4 MiB, so the bytes flow again as the other side reads. On Bun
+    #     1.3.14 one read event can push a queue tens of MiB past 4 MiB,
+    #     83 MiB at the peak seen on macOS, but the excess does not keep
+    #     growing; not seen on Bun 1.4.5 on Linux
     #   + 256 MiB for Bun itself = 4607 MiB, the sum while queues stay at
     #     their set sizes, which with the 512 MiB headroom is 5119 MiB, under
-    #     5120 MiB (2327 + 64 + 1960 + 256 = 4607)
-    # Past 6928 MiB the queue room stays at 2048 MiB and the rooms grow, 4:4:1;
+    #     5120 MiB (2327 + 64 + 245 + 1715 + 256 = 4607)
+    # Past 7466 MiB the queue room stays at 2048 MiB and the rooms grow, 4:4:1;
     # the 512 MiB headroom is left from 4096 MiB up. Below it the rooms' floors
     # can take some: 461 MiB at 3072 MiB, where the proxy logs a warning at start
     # with that number in it. Under about 2040 MiB the object store room at its
@@ -298,6 +303,12 @@ services:
     # warning at start, with the queue room and its RSS estimate beside the
     # rooms. EGRESS_BODY_ROOM_*_MIB set a room by hand.
     mem_limit: 5120m
+    # A quarter of these is 262,144 connections, more than 5120 MiB holds,
+    # so the memory sets how many there are.
+    ulimits:
+      nofile:
+        soft: 1048576
+        hard: 1048576
 
   # `apps` profile: the sessions API and the scheduler.
   # `docker compose --profile apps up -d --build`.

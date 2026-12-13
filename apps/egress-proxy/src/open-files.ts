@@ -1,4 +1,4 @@
-/** How many connections the forward proxy works on, from what the process may open. */
+/** How many connections the forward proxy works on, from what the process may open and its memory. */
 import { readFileSync } from "node:fs";
 
 /**
@@ -61,12 +61,32 @@ export function openFileLimit(
  * each, in one room for the work line, the control line and the credential
  * routes together (main.ts); the upstream pool and the exchanges the
  * credential routes have open take the rest. A connection at rest costs a
- * descriptor and no memory to speak of, so the descriptors are what bounds
- * how many there are; what the connections hold in memory is bounded by its
- * own measure.
+ * descriptor and a few KiB, so the descriptors bound how many there are
+ * unless the memory holds fewer (`connectionsWithin`); what the connections'
+ * queues hold is bounded by its own measure.
  */
 export function connectionsFor(openFiles: number | null): number {
   return Math.floor((openFiles ?? UNREAD_OPEN_FILES) / 4);
+}
+
+/** What set how many connections there are: the descriptors, or the memory. */
+export type ConnectionsFrom = "open_files" | "memory";
+
+/**
+ * `connectionsFor`, or `byMemory` where that is fewer: how many connections
+ * at rest the memory given to them holds (request-bodies.ts). Never under the
+ * 256 an unread limit gives, so that memory the rooms take whole still
+ * leaves connections to serve.
+ */
+export function connectionsWithin(
+  openFiles: number | null,
+  byMemory: number | null,
+): { count: number; from: ConnectionsFrom } {
+  const byFiles = connectionsFor(openFiles);
+  const held = Math.max(byMemory ?? byFiles, connectionsFor(null));
+  return held < byFiles
+    ? { count: held, from: "memory" }
+    : { count: byFiles, from: "open_files" };
 }
 
 let read: { limit: number | null } | undefined;

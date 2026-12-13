@@ -14,7 +14,7 @@ import {
 import { createDenialReporter, type EgressDenial } from "./denial-report.ts";
 import { createForwardAllow, type ForwardAllow } from "./forward-allow.ts";
 import { createProxyLogger, type ProxyLogger } from "./logger.ts";
-import { connectionsFor, openFileLimitAtStart } from "./open-files.ts";
+import { connectionsWithin, openFileLimitAtStart } from "./open-files.ts";
 import {
   createPackageHoldReporter,
   type PackageHold,
@@ -25,7 +25,10 @@ import {
   systemResolver,
 } from "./proxy.ts";
 import {
+  type BodyRoom,
   bodyRoomsAtStart,
+  connectionMibFor,
+  connectionsInMib,
   containerMemoryMib,
   queueRoomMibFor,
   queueRssMibOf,
@@ -57,13 +60,17 @@ export async function main(
   // The rooms first: what they take of the container's memory is what the
   // forward proxy's queues are not given.
   const memoryMib = containerMemoryMib();
-  const rooms =
+  const solved =
     config.credential === null
       ? null
       : bodyRoomsAtStart(memoryMib, config.bodyRoomMib, logger);
-  const queueRoomMib = queueRoomMibFor(memoryMib, rooms);
+  const rooms = solved?.rooms ?? null;
+  const connectionMib =
+    solved === null ? connectionMibFor(memoryMib, null) : solved.connectionMib;
+  const queueRoomMib = queueRoomMibFor(memoryMib, rooms, connectionMib);
   logger.info("Forward proxy queue room set from container memory", {
     memoryMib,
+    connectionMib,
     queueRoomMib,
     queueRssMib: queueRssMibOf(queueRoomMib),
   });
@@ -105,7 +112,10 @@ export async function main(
         });
   const options = listenerOptions(config, {
     logger,
-    openFiles: openFileLimitAtStart(),
+    connections: connectionsWithin(
+      openFileLimitAtStart(),
+      connectionsInMib(connectionMib),
+    ),
     queueRoomMib,
     rooms,
     ...(forwardAllow === null ? {} : { forwardAllow }),
@@ -157,20 +167,22 @@ export function listenerOptions(
   config: EgressProxyConfig,
   parts: {
     logger: ProxyLogger;
-    openFiles: number | null;
+    connections: ReturnType<typeof connectionsWithin>;
     queueRoomMib: number;
-    rooms: ReturnType<typeof bodyRoomsAtStart> | null;
+    rooms: Record<BodyRoom, number> | null;
     forwardAllow?: ForwardAllow;
     reportDenial?: (denial: EgressDenial) => void;
     reportPackageHold?: (hold: PackageHold) => void;
   },
 ): { forward: EgressProxyOptions; credential: CredentialProxyOptions | null } {
   const { logger, rooms } = parts;
-  const waitRoom = createWaitRoom(connectionsFor(parts.openFiles));
+  const waitRoom = createWaitRoom(parts.connections.count);
   const forward: EgressProxyOptions = {
     ...(config.gateway === null ? {} : { gateway: config.gateway }),
+    connectionsFrom: parts.connections.from,
     hostname: config.hostname,
     logger,
+    maxConnections: parts.connections.count,
     policy: { allow: config.allow, allowPrivate: config.allowPrivate },
     port: config.port,
     queueRoomBytes: parts.queueRoomMib * MIB,

@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { egressProxyConfigFromEnv } from "./config.ts";
 import { createProxyLogger } from "./logger.ts";
 import { listenerOptions, main } from "./main.ts";
+import { connectionsWithin } from "./open-files.ts";
 
 const AUTHORIZER_TOKEN = "authorizer-token-for-the-main-test-000000";
 const WORKER_TOKEN = "worker-attempt-token";
@@ -150,18 +151,27 @@ test("stopped, the proxy says so to the authorizer while it still answers, and u
   ).rejects.toThrow();
 });
 
-test("the forward proxy and the credential routes count their waiting connections in one room, a quarter of the open files", () => {
+test("the forward proxy and the credential routes count their waiting connections in one room, as large as the connections: a quarter of the open files, or what the memory holds", () => {
   const config = egressProxyConfigFromEnv({
     EGRESS_PRIVATE_ALLOWLIST: "127.0.0.1:1",
     EGRESS_AUTHORIZER_URL: "http://127.0.0.1:2",
     EGRESS_AUTHORIZER_TOKEN: AUTHORIZER_TOKEN,
   });
-  const { forward, credential } = listenerOptions(config, {
-    logger: createProxyLogger("error"),
-    openFiles: 1024,
-    queueRoomMib: 64,
-    rooms: { stored: 1, called: 1, other: 1 },
-  });
-  expect(forward.waitRoom?.size).toBe(256);
-  expect(credential?.waitRoom).toBe(forward.waitRoom);
+  const optionsWith = (connections: ReturnType<typeof connectionsWithin>) =>
+    listenerOptions(config, {
+      logger: createProxyLogger("error"),
+      connections,
+      queueRoomMib: 64,
+      rooms: { stored: 1, called: 1, other: 1 },
+    });
+  const byFiles = optionsWith(connectionsWithin(1024, null));
+  expect(byFiles.forward.waitRoom?.size).toBe(256);
+  expect(byFiles.forward.maxConnections).toBe(256);
+  expect(byFiles.forward.connectionsFrom).toBe("open_files");
+  expect(byFiles.credential?.waitRoom).toBe(byFiles.forward.waitRoom);
+  const byMemory = optionsWith(connectionsWithin(1_048_576, 25_088));
+  expect(byMemory.forward.waitRoom?.size).toBe(25_088);
+  expect(byMemory.forward.maxConnections).toBe(25_088);
+  expect(byMemory.forward.connectionsFrom).toBe("memory");
+  expect(byMemory.credential?.waitRoom).toBe(byMemory.forward.waitRoom);
 });

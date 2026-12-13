@@ -52,6 +52,18 @@ const RSS_PER_BODY_BYTE = 2.02;
 export const RSS_PER_QUEUE_BYTE = 1.84;
 
 /**
+ * Resident memory each connection at rest adds, in KiB: the slope measured
+ * over idle connections before the body leak was looked for.
+ */
+export const RSS_PER_CONNECTION_KIB = 5;
+
+/**
+ * Connections at rest are given one part in eight of what the rooms leave,
+ * before the queue room is.
+ */
+const CONNECTION_PARTS = 8;
+
+/**
  * What all the forward proxy's queues together may hold when the
  * container's memory is not known, and the most they are given when it is.
  */
@@ -120,70 +132,128 @@ const DEFAULT_BODIES_MIB =
  * queues, Bun and the headroom are taken off, in this order:
  * 1. the three rooms to their defaults (512, 512, 128); when the memory is
  *    short of that, shared 4:4:1, each at least its largest single body;
- * 2. the forward proxy's queue room to 2048 MiB, at 1.84 RSS per queue byte;
+ * 2. one part in eight of what they leave to connections at rest
+ *    (`connectionMib`), and the rest to the forward proxy's queue room, up to
+ *    2048 MiB, at 1.84 RSS per queue byte;
  * 3. what is still left to the three rooms, 4:4:1, at 2.02 RSS per body byte.
  * "The rooms first" only says who is served first when memory is short. A
- * room the env gives (`given`) wins and stands in for step 1 of its own;
- * steps 2 and 3 count the rooms as they end up. `fits` is false when the
- * rooms and the queue room they leave take more than the memory, headroom
- * not counted.
+ * room the env gives (`given`) wins and stands in for step 1 of its own.
+ * `fits` is false when the rooms, the connections and the queue room take
+ * more than the memory, headroom not counted.
  */
 export function bodyRoomsFor(
   memoryMib: number | null,
   given: Partial<Record<BodyRoom, number>>,
-): { rooms: Record<BodyRoom, number>; fits: boolean } {
+): {
+  rooms: Record<BodyRoom, number>;
+  fits: boolean;
+  connectionMib: number | null;
+} {
   const spare =
     memoryMib === null
       ? null
       : (memoryMib - BESIDE_QUEUES_MIB - BODY_ROOM_HEADROOM_MIB) /
         RSS_PER_BODY_BYTE;
-  // The body MiB the memory carries once the queue room is full.
-  const pastQueues =
-    spare === null
-      ? null
-      : spare -
-        DEFAULT_BODIES_MIB -
-        (QUEUE_ROOM_MIB * RSS_PER_QUEUE_BYTE) / RSS_PER_BODY_BYTE;
-  const solved = (room: BodyRoom) => {
-    if (spare === null || pastQueues === null)
-      return DEFAULT_BODY_ROOM_MIB[room];
-    const parts = ROOM_PARTS[room];
-    if (spare < DEFAULT_BODIES_MIB) {
-      return Math.max(
-        BODY_ROOM_FLOOR_MIB[room],
-        Math.floor((spare * parts) / ROOM_PARTS_SUM),
-      );
-    }
-    return (
-      DEFAULT_BODY_ROOM_MIB[room] +
-      Math.floor((Math.max(0, pastQueues) * parts) / ROOM_PARTS_SUM)
-    );
+  const first = (room: BodyRoom) =>
+    given[room] ??
+    (spare === null || spare >= DEFAULT_BODIES_MIB
+      ? DEFAULT_BODY_ROOM_MIB[room]
+      : Math.max(
+          BODY_ROOM_FLOOR_MIB[room],
+          Math.floor((spare * ROOM_PARTS[room]) / ROOM_PARTS_SUM),
+        ));
+  const firstRooms = {
+    stored: first("stored"),
+    called: first("called"),
+    other: first("other"),
   };
+  const connectionMib = connectionMibFor(memoryMib, firstRooms);
+  // The body MiB the memory carries once the connections and a full queue
+  // room have theirs.
+  const pastQueues =
+    memoryMib === null || connectionMib === null
+      ? 0
+      : (pastRoomsMib(memoryMib, firstRooms) -
+          connectionMib -
+          QUEUE_ROOM_MIB * RSS_PER_QUEUE_BYTE) /
+        RSS_PER_BODY_BYTE;
+  const grown = (room: BodyRoom) =>
+    firstRooms[room] +
+    (given[room] === undefined
+      ? Math.floor(
+          (Math.max(0, pastQueues) * ROOM_PARTS[room]) / ROOM_PARTS_SUM,
+        )
+      : 0);
   const rooms = {
-    stored: given.stored ?? solved("stored"),
-    called: given.called ?? solved("called"),
-    other: given.other ?? solved("other"),
+    stored: grown("stored"),
+    called: grown("called"),
+    other: grown("other"),
   };
   const fits =
     memoryMib === null ||
-    leftMibOf(memoryMib, rooms, queueRoomMibFor(memoryMib, rooms)) >= 0;
-  return { rooms, fits };
+    leftMibOf(
+      memoryMib,
+      rooms,
+      queueRoomMibFor(memoryMib, rooms, connectionMib),
+      connectionMib,
+    ) >= 0;
+  return { rooms, fits, connectionMib };
+}
+
+/** What the memory leaves past Bun, the response queues, the headroom and the rooms' RSS, in MiB. */
+function pastRoomsMib(
+  memoryMib: number,
+  rooms: Record<BodyRoom, number> | null,
+): number {
+  const bodies = rooms === null ? 0 : rooms.stored + rooms.called + rooms.other;
+  return (
+    memoryMib -
+    bodies * RSS_PER_BODY_BYTE -
+    BESIDE_QUEUES_MIB -
+    BODY_ROOM_HEADROOM_MIB
+  );
 }
 
 /**
- * What the memory has left, in MiB, with the rooms and the queue room full:
- * their RSS and Bun and the response queues taken off, the headroom not.
+ * The resident memory connections at rest are given, in whole MiB: one part
+ * in eight of what the rooms of step 1 leave (`bodyRoomsFor`; none without
+ * credential routes), nothing when they leave nothing. Null when the memory
+ * is not known: the descriptors alone then count the connections.
+ */
+export function connectionMibFor(
+  memoryMib: number | null,
+  firstRooms: Record<BodyRoom, number> | null,
+): number | null {
+  if (memoryMib === null) return null;
+  const left = Math.max(0, pastRoomsMib(memoryMib, firstRooms));
+  return Math.floor(left / CONNECTION_PARTS);
+}
+
+/**
+ * How many connections `connectionMib` holds at rest: each at 5 KiB, and
+ * counted twice, since as many again may wait (main.ts). Null when the
+ * memory is not known.
+ */
+export function connectionsInMib(connectionMib: number | null): number | null {
+  if (connectionMib === null) return null;
+  return Math.floor((connectionMib * 1024) / (2 * RSS_PER_CONNECTION_KIB));
+}
+
+/**
+ * What the memory has left, in MiB, with the rooms, the connections and the
+ * queue room full: their RSS and Bun and the response queues taken off, the
+ * headroom not.
  */
 function leftMibOf(
   memoryMib: number,
   rooms: Record<BodyRoom, number>,
   queueRoomMib: number,
+  connectionMib: number | null,
 ): number {
-  const bodies = rooms.stored + rooms.called + rooms.other;
   return (
-    memoryMib -
-    bodies * RSS_PER_BODY_BYTE -
-    BESIDE_QUEUES_MIB -
+    pastRoomsMib(memoryMib, rooms) +
+    BODY_ROOM_HEADROOM_MIB -
+    (connectionMib ?? 0) -
     queueRoomMib * RSS_PER_QUEUE_BYTE
   );
 }
@@ -191,22 +261,18 @@ function leftMibOf(
 /**
  * What all the forward proxy's queues together may hold, in MiB: 2048, or
  * what the container's memory leaves once the rooms (none without credential
- * routes), the response queues, Bun and the headroom are taken, counted at
- * what a queue byte costs in RSS, where that is less. The forward proxy counts
- * what its queues hold rather than how many connections it has: a connection
- * at rest holds nothing.
+ * routes), the response queues, Bun, the headroom and the connections'
+ * `connectionMib` are taken, counted at what a queue byte costs in RSS, where
+ * that is less. The forward proxy counts what its queues hold rather than how
+ * many connections it has: a connection at rest holds nothing.
  */
 export function queueRoomMibFor(
   memoryMib: number | null,
   rooms: Record<BodyRoom, number> | null,
+  connectionMib: number | null,
 ): number {
   if (memoryMib === null) return QUEUE_ROOM_MIB;
-  const bodies = rooms === null ? 0 : rooms.stored + rooms.called + rooms.other;
-  const left =
-    memoryMib -
-    bodies * RSS_PER_BODY_BYTE -
-    BESIDE_QUEUES_MIB -
-    BODY_ROOM_HEADROOM_MIB;
+  const left = pastRoomsMib(memoryMib, rooms) - (connectionMib ?? 0);
   return Math.max(
     QUEUE_ROOM_FLOOR_MIB,
     Math.min(QUEUE_ROOM_MIB, Math.floor(left / RSS_PER_QUEUE_BYTE)),
@@ -223,16 +289,19 @@ export function bodyRoomsAtStart(
   memoryMib: number | null,
   given: Partial<Record<BodyRoom, number>>,
   logger: ProxyLogger,
-): Record<BodyRoom, number> {
-  const { rooms, fits } = bodyRoomsFor(memoryMib, given);
-  const queueRoomMib = queueRoomMibFor(memoryMib, rooms);
+): { rooms: Record<BodyRoom, number>; connectionMib: number | null } {
+  const { rooms, fits, connectionMib } = bodyRoomsFor(memoryMib, given);
+  const queueRoomMib = queueRoomMibFor(memoryMib, rooms, connectionMib);
   const leftMib =
-    memoryMib === null ? null : leftMibOf(memoryMib, rooms, queueRoomMib);
+    memoryMib === null
+      ? null
+      : leftMibOf(memoryMib, rooms, queueRoomMib, connectionMib);
   const roomFields = {
     memoryMib,
     objectStoreMib: rooms.stored,
     modelMib: rooms.called,
     otherMib: rooms.other,
+    connectionMib,
     queueRoomMib,
     queueRssMib: queueRssMibOf(queueRoomMib),
     leftMib: leftMib === null ? null : Math.round(leftMib),
@@ -262,7 +331,7 @@ export function bodyRoomsAtStart(
       { underFloor: underFloor.join(", ") },
     );
   }
-  return rooms;
+  return { rooms, connectionMib };
 }
 
 const ROOM_FIELD: Readonly<Record<BodyRoom, string>> = {
