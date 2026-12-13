@@ -54,6 +54,8 @@ export const sessionCleanupsKo = {
     "결정을 기다리는 push 요청이 있어 정리를 미뤘습니다.",
   "sessionCleanups.deferredReason.recovery_required":
     "복구 결정을 기다리고 있어 정리를 미뤘습니다.",
+  "sessionCleanups.deferredReason.unknown":
+    "이 세션은 정할 일이 남아 정리를 미뤘습니다.",
   "sessionCleanups.deferredBadge.push_request_undecided": "push 요청 결정 대기",
   "sessionCleanups.deferredBadge.recovery_required": "복구 결정 대기",
   "sessionCleanups.slackThread": "Slack 스레드",
@@ -115,6 +117,8 @@ export const sessionCleanupsEn: Record<keyof typeof sessionCleanupsKo, string> =
       "A push request is waiting for a decision, so the cleanup was put off.",
     "sessionCleanups.deferredReason.recovery_required":
       "A recovery decision is pending, so the cleanup was put off.",
+    "sessionCleanups.deferredReason.unknown":
+      "This session still has something to decide, so its cleanup was put off.",
     "sessionCleanups.deferredBadge.push_request_undecided":
       "Push request undecided",
     "sessionCleanups.deferredBadge.recovery_required": "Recovery undecided",
@@ -178,6 +182,8 @@ export const sessionCleanupsJa: Record<keyof typeof sessionCleanupsKo, string> =
       "決定を待つ push リクエストがあるため、整理を延期しました。",
     "sessionCleanups.deferredReason.recovery_required":
       "復旧の決定を待っているため、整理を延期しました。",
+    "sessionCleanups.deferredReason.unknown":
+      "このセッションには決めることが残っているため、整理を延期しました。",
     "sessionCleanups.deferredBadge.push_request_undecided":
       "push リクエストの決定待ち",
     "sessionCleanups.deferredBadge.recovery_required": "復旧の決定待ち",

@@ -90,6 +90,17 @@ const DEFERRED_BADGE = {
   recovery_required: "sessionCleanups.deferredBadge.recovery_required",
 } as const satisfies Record<DeferredReason, MessageKey>;
 
+/**
+ * The product web only warns on a response value it does not know, so a newer
+ * api can send one these tables lack; `Object.hasOwn` also keeps prototype
+ * names such as `constructor` from reading as a hit.
+ */
+const known = (
+  table: Readonly<Record<string, MessageKey>>,
+  value: string,
+): MessageKey | undefined =>
+  Object.hasOwn(table, value) ? table[value] : undefined;
+
 export function sessionCleanupsSearch(
   search: Record<string, unknown>,
 ): SessionCleanupsSearch {
@@ -313,7 +324,12 @@ function linesOf(
       item.deferred_at
         ? t("sessionCleanups.deferredAt", { at: at(item.deferred_at) })
         : "",
-      item.deferred_reason ? t(DEFERRED_REASON[item.deferred_reason]) : "",
+      item.deferred_reason
+        ? t(
+            known(DEFERRED_REASON, item.deferred_reason) ??
+              "sessionCleanups.deferredReason.unknown",
+          )
+        : "",
     ].filter(Boolean);
   }
   if (list === "deleted") {
@@ -347,9 +363,10 @@ function RowBadge({
 }) {
   const { t } = useI18n();
   if (list === "deferred") {
-    return item.deferred_reason ? (
-      <Badge variant="amber">{t(DEFERRED_BADGE[item.deferred_reason])}</Badge>
-    ) : null;
+    const key = item.deferred_reason
+      ? known(DEFERRED_BADGE, item.deferred_reason)
+      : undefined;
+    return key ? <Badge variant="amber">{t(key)}</Badge> : null;
   }
   if (list === "deleted") {
     return item.state === "purging" ? (
@@ -362,7 +379,8 @@ function RowBadge({
       : item.slack_notice === "sent"
         ? "gray"
         : "amber";
-  return <Badge variant={variant}>{t(NOTICE[item.slack_notice])}</Badge>;
+  const key = known(NOTICE, item.slack_notice);
+  return key ? <Badge variant={variant}>{t(key)}</Badge> : null;
 }
 
 /** Why the restore button is off, or undefined while it can bring it back. */

@@ -155,6 +155,31 @@ describe("설정 › 안 쓰는 세션 정리 › 곧 지울 세션", () => {
     expect(screen.queryByRole("button", { name: /되살리기/ })).toBe(null);
   });
 
+  test("api가 더한 Slack 알림 값을 몰라도 화면이 그려지고, 그 줄은 배지만 빠진다", async () => {
+    // The console only warns of a value outside the contract, as in production.
+    renderAt(
+      PAGE,
+      server({
+        notified: () => [
+          itemOf({
+            slack_notice: "queued_later" as never,
+            title: "새 알림 값",
+          }),
+          itemOf({ title: "알던 알림 값" }),
+        ],
+        counts: () => ({ notified: 2 }),
+      }),
+      "ko",
+      "warn",
+    );
+    const rows = within(await list()).getAllByRole("listitem");
+    expect(rows).toHaveLength(2);
+    within(rows[0] as HTMLElement).getByRole("link", { name: "새 알림 값" });
+    expect(rows[0]?.textContent).toContain("에 지웁니다");
+    expect(rows[0]?.textContent).not.toContain("Slack 알림");
+    expect(rows[1]?.textContent).toContain("Slack 알림 보냄");
+  });
+
   test("목록이 비면 언제 여기에 보이는지 적는다", async () => {
     renderAt(PAGE, server({}));
     await screen.findByText("곧 지울 세션이 없습니다.");
@@ -303,6 +328,40 @@ describe("설정 › 안 쓰는 세션 정리 › 미룬 세션", () => {
     within(nav).getByRole("link", { name: /곧 지울 세션.*3개/ });
     within(nav).getByRole("link", { name: /지운 세션.*2개/ });
     within(nav).getByRole("link", { name: /미룬 세션.*2개/ });
+  });
+
+  test("api가 더한 미룬 까닭을 몰라도 줄이 남고 일반 문구를 적으며, 프로토타입 이름도 모르는 값으로 본다", async () => {
+    renderAt(
+      `${PAGE}?tab=deferred`,
+      server({
+        deferred: () => [
+          deferredOf({
+            title: "새 까닭",
+            deferred_reason: "approval_undecided" as never,
+          }),
+          ...["toString", "constructor", "__proto__"].map((name) =>
+            deferredOf({
+              title: `이름 ${name}`,
+              deferred_reason: name as never,
+            }),
+          ),
+          deferredOf({ title: "알던 까닭" }),
+        ],
+        counts: () => ({ deferred: 5 }),
+      }),
+      "ko",
+      "warn",
+    );
+    const rows = within(await list()).getAllByRole("listitem");
+    expect(rows).toHaveLength(5);
+    for (const row of rows.slice(0, 4)) {
+      expect(row.textContent).toContain(
+        "이 세션은 정할 일이 남아 정리를 미뤘습니다.",
+      );
+      expect(row.textContent).not.toContain("결정 대기");
+    }
+    within(rows[0] as HTMLElement).getByRole("link", { name: "새 까닭" });
+    expect(rows[4]?.textContent).toContain("push 요청 결정 대기");
   });
 
   test("다음 정리가 표시를 거둬 API가 빼면, 탭을 다시 열 때 목록과 수에서도 빠진다", async () => {
