@@ -51,6 +51,7 @@ type NumberKey = Exclude<
   | "workspace_enforce"
   | "session_archive_after_days"
   | "session_archive_dry_run"
+  | "session_cleanup_after_days"
   | "turn_yield_enabled"
 >;
 type Enforce = InstallationConfig["workspace_enforce"]["value"];
@@ -58,7 +59,7 @@ type DaysEntry = InstallationConfig["session_archive_after_days"];
 /** Only the keys to change. */
 type Patch = {
   [K in InstallationConfigKey]?: InstallationConfig[K]["value"];
-} & { session_cleanup_after_days?: number };
+};
 /** What is typed or chosen, by key; a key with none shows the saved value. */
 type Drafts = Partial<
   Record<
@@ -251,13 +252,11 @@ function daysOf(
 export const archiveDaysOf = (text: string) => daysOf(ARCHIVE_DAYS, text);
 export const cleanupDaysOf = (text: string) => daysOf(CLEANUP_DAYS, text);
 
-/**
- * The cleanup's period, from an API that has it; the contract does not name
- * the key yet, and an older API answers without it.
- */
+/** The cleanup's period; an API older than the key answers without it. */
 const cleanupOf = (config: InstallationConfig): DaysEntry | undefined =>
-  (config as { session_cleanup_after_days?: DaysEntry })
-    .session_cleanup_after_days;
+  "session_cleanup_after_days" in config
+    ? config.session_cleanup_after_days
+    : undefined;
 
 const configKey = (client: ApiClient) =>
   scopedKey(client, "installation-config");
