@@ -166,14 +166,16 @@ export async function ensureAppRole(
 }
 
 if (import.meta.main) {
-  const required = (name: string): string => {
-    const value = process.env[name];
+  const required = (name: string, value: string | undefined): string => {
     if (!value)
       throw new Error(`${name} is required to prepare the apps' database role`);
     return value;
   };
-  const databaseUrl = required("DATABASE_URL");
-  const password = required("POSTGRES_APP_PASSWORD");
+  const databaseUrl = required("DATABASE_URL", process.env.DATABASE_URL);
+  const password = required(
+    "POSTGRES_APP_PASSWORD",
+    process.env.POSTGRES_APP_PASSWORD,
+  );
   const url = new URL(databaseUrl);
   // pg reads the URL's parameters last, over the limits set below.
   if (url.search !== "")

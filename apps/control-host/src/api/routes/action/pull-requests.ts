@@ -25,7 +25,7 @@ export function registerPullRequestRoutes(
     const query = requireQuery(context, openPullRequestQuerySchema);
     const readBody = () => parseJsonBody(context, openPullRequestRequestSchema);
     // Without the query a push that has not finished is still refused with
-    // `409 not_pushed`, as before; the schedule is opt-in.
+    // `409 not_pushed`; the schedule is opt-in.
     if (query.schedule === "true") {
       const answered = await mapped(() =>
         service.schedule(

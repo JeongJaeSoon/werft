@@ -92,7 +92,6 @@ integration("Sign in with Slack over HTTP on PostgreSQL", () => {
       store: createPostgresLinkedAccountStore(db),
     });
     app = createApiApp({
-      authMode: "api-key",
       keyStore: keys,
       identity,
       registerPublicRoutes: (router) => registerPublicAuthRoutes(router, auth),

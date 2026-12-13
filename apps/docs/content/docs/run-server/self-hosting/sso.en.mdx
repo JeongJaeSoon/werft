@@ -7,248 +7,208 @@ audience: "Installation admins"
 outcome: "Let people sign in with an OIDC provider and set the sign-up rules"
 ---
 
-<a id="무엇을-하게-되나" />
-## What you will do
+## What you will do [#무엇을-하게-되나]
 
-Let people sign in to the console with your company IdP (an OpenID Connect provider such as Google Workspace, OneLogin, Microsoft Entra ID, Okta, or Keycloak). Add a provider, check it with a test sign-in, and turn it on. Decide who can join, and close password sign-in if you want.
+Installation admins register a company OpenID Connect (OIDC) provider (such as Google Workspace, OneLogin, Microsoft Entra ID, Okta, or Keycloak) in the console, verify it with a test sign-in, enable it, and configure sign-up and password sign-in rules.
 
-werft has two kinds of sign-in method.
+werft supports two sign-in methods: **password** (always used to create the first admin; even when closed installation-wide, one emergency admin retains password access) and **OIDC providers** (multiple providers can be registered in the console, one per issuer).
 
-| Method | Description |
+- **Console-only configuration**: There are no SSO environment variables; provider settings and client secrets are stored in the database.
+- **Identity linking**: Users are matched by the provider's `(issuer, subject)`. On first OIDC sign-in, if a werft account exists with an email proven by the IdP, it links automatically (so password users enter the same account); unproven emails are never linked and are refused.
+- **Immediate revocation and scope limits**: Turning a provider off ends its active sessions immediately. IdP group-to-role mapping, SCIM sync, SAML, and IdP logout propagation are not supported—disable users removed from the IdP directly as in [Roll back](#되돌리기).
+
+If your installation previously used environment-variable Google sign-in, read [step 9](#9-환경-변수-google-로그인에서-옮기기) first.
+
+## Before you begin [#준비물]
+
+| Requirement | Details |
 | --- | --- |
-| Password | Email and password. The first admin is always created with a password. It can be closed for the whole installation; even then one emergency admin still signs in with a password |
-| OIDC provider | An IdP an admin registers in the console. You can have several providers, one per issuer |
+| Admin account | Access to provider screens (members cannot view them) |
+| `CONSOLE_ORIGIN` | Public browser origin for the console (`scheme://host[:port]`) |
+| `PLATFORM_SECRET_KEY` | Key sealing client secrets (already configured on your installation) |
+| `https` IdP | Issuer and all endpoints on `https` (`http` allowed only when both IdP and origin are `localhost` or `127.0.0.1`) |
+| API-to-IdP network | API server can reach discovery, token, JWKS, and UserInfo (private addresses work; link-local `169.254.0.0/16` refused) |
+| IdP admin rights | Permission to create an app (client) and register a redirect URI |
 
-Rules to know:
+`CONSOLE_ORIGIN` is required to build the redirect URI; without it, no provider can be created (set it in the [env file](/run-server/self-hosting/single-server#2-비밀과-설정-문서) on a single server or `api.extraEnv` in Kubernetes values). Always open the console at `CONSOLE_ORIGIN` because sign-in uses a `__Host-` cookie. Changing or losing `PLATFORM_SECRET_KEY` makes stored client secrets unreadable.
 
-- Providers are configured only on the console screens. There are no environment variables for SSO. Providers and client secrets are stored in the database.
-- A person is found by the provider's `(issuer, subject)`. A provider account signing in for the first time is connected automatically to the werft account whose address matches the address the IdP proved. Someone who joined with a password comes in as the same account after signing in with a provider once. If the address is not proven, nothing is connected and the sign-in is refused.
-- Turning a provider off ends the sessions made through it on the spot.
-- There is no mapping of IdP groups to roles, no SCIM sync, no SAML, and no IdP-side logout propagation. Removing a person in the IdP leaves their werft sessions and account in place, so [disable the member](#되돌리기).
+## Steps [#단계]
 
-If you are upgrading an installation that turned on Google sign-in through environment variables, read [Move from environment-variable Google sign-in](#9-환경-변수-google-로그인에서-옮기기) first.
-
-<a id="준비물" />
-## Before you begin
-
-| What | Why |
-| --- | --- |
-| An admin account | Only admins can open the provider screens. Members cannot see them |
-| `CONSOLE_ORIGIN` | The public address people open the console at in a browser (`scheme://host[:port]`). The redirect URI you register at the provider is built from it. Without it no provider can be created. On a single server put it in the [env file](/run-server/self-hosting/single-server#2-비밀과-설정-문서); on Kubernetes put it in `api.extraEnv` in the values |
-| `PLATFORM_SECRET_KEY` | A value your installation already has. Client secrets are sealed with this key. If you change or lose it, the stored secrets can no longer be read |
-| An IdP on `https` | The issuer and every IdP endpoint must be `https`. `http` is accepted only when both the IdP and `CONSOLE_ORIGIN` are on `localhost` or `127.0.0.1` (for local trials) |
-| A route from the API to the IdP | The API server calls the IdP's discovery, token, JWKS, and UserInfo addresses itself. An IdP on a private address works. A name that resolves to link-local (`169.254.0.0/16` and the like) is refused |
-| IdP admin rights | You must be able to create an app (client) in the IdP and register a redirect URI |
-
-Open the console at the same address as `CONSOLE_ORIGIN`. The sign-in flow uses a `__Host-` cookie, which is kept only on `https` or on `localhost` and `127.0.0.1`. A console opened under another host name rejects the sign-in when the browser comes back from the IdP.
-
-<a id="단계" />
-## Steps
-
-<a id="1-공급자-만들기" />
-### 1. Create the provider
+### 1. Create the provider [#1-공급자-만들기]
 
 1. Sign in as an admin and open **Settings > Workspace > Login**.
-2. Press **Add provider** and enter **Name** and **Issuer**. The name is the text of the button on the sign-in screen (up to 64 characters). Enter the issuer exactly as the IdP gives it, keeping or omitting the trailing `/` the way the IdP does.
-3. When you press **Create**, the server reads the IdP's configuration document (`<issuer>/.well-known/openid-configuration`) right away. If something is wrong, nothing is created and the reason is shown ([Configuration document problems](/run-server/self-hosting/reference/sso-providers#설정-문서의-문제)).
-4. If it passes, a provider that is off is created and the detail screen opens. Its state is **Draft**.
+2. Choose **Add provider** and enter **Name** (button label, up to 64 characters) and **Issuer** (exact string from the IdP, including or omitting any trailing `/`).
+3. Choose **Create**. The server immediately validates `<issuer>/.well-known/openid-configuration`; if invalid, nothing is created and the reason is displayed ([Configuration document problems](/run-server/self-hosting/reference/sso-providers#설정-문서의-문제)).
+4. Once validated, a disabled provider is created in **Draft** state and its detail screen opens.
 
-The issuer cannot be changed after creation, because a different issuer changes everyone's identity. If you need another issuer, create a new provider. Only one provider per issuer is allowed.
+The issuer is part of user identity and cannot be edited after creation, and only one provider is allowed per issuer. Create a new provider if you need a different issuer.
 
-<a id="2-idp에-앱-등록하기" />
-### 2. Register an app at the IdP
+### 2. Register an app at the IdP [#2-idp에-앱-등록하기]
 
-**Values to register at the provider** on the detail screen holds two things.
+Check these two values under **Values to register at the provider** on the detail screen.
 
-| On screen | Where it goes |
+| Screen field | Use |
 | --- | --- |
-| **Redirect URI** | `<CONSOLE_ORIGIN>/auth/callback/<provider-id>`. Register it verbatim as the redirect (callback) URI of the IdP app. It differs per provider |
-| **Where the server sends requests** | The hosts the API server sends requests to during sign-in. If you have firewall or egress rules, open these hosts |
+| **Redirect URI** | `<CONSOLE_ORIGIN>/auth/callback/<provider-id>` (unique per provider; register verbatim at the IdP) |
+| **Where the server sends requests** | IdP hosts called by the API server (allow in firewalls/egress rules) |
 
-In the IdP, create a web application (confidential client, authorization code flow) and enter this redirect URI. werft always requests the scope `openid email profile`. werft always sends PKCE (S256). Clients without a client secret (public clients) are not supported. What to create in each IdP and which values to bring back are in [Values per provider](/run-server/self-hosting/reference/sso-providers#공급자별-값).
+Create a web application (confidential client, authorization code flow) at the IdP with this Redirect URI. werft always requests the fixed scope `openid email profile` with PKCE (`S256`) and does not support public clients without a client secret. See [Provider-specific values](/run-server/self-hosting/reference/sso-providers#공급자별-값) for per-IdP instructions.
 
-<a id="3-client-값-넣기" />
-### 3. Enter the client values
+### 3. Enter client credentials [#3-client-값-넣기]
 
-In the **Client** section, enter the values the IdP gave you.
+In the **Client** section of the detail screen, enter the values issued by the IdP.
 
-1. In **Change** next to **Client ID**, set the client ID and choose **Client authentication**. Pick the one of `HTTP Basic (client_secret_basic)` and `POST body (client_secret_post)` that matches the IdP app. The initial value is Basic if the IdP lists it, otherwise POST.
-2. Paste the secret into **Set value** next to **Client secret**. The stored value is never shown again; only its last four characters remain.
+1. Choose **Change** next to **Client ID**, enter the client ID, and pick the **Client authentication method** matching your IdP app: `HTTP Basic (client_secret_basic)` or `POST body (client_secret_post)` (defaults to Basic if advertised by the IdP, else POST).
+2. Choose **Set value** next to **Client secret** and paste the secret (after saving, only the last four characters remain visible).
 
-Once both are in, the state becomes **Needs a test**.
+Once both are saved, the provider moves to **Test required**.
 
-<a id="4-테스트-로그인" />
-### 4. Test sign-in
+### 4. Run a test sign-in [#4-테스트-로그인]
 
-Press **Test sign-in** in the **Test and turn on** section. The browser goes to the IdP's sign-in screen, comes back, and shows the **Test sign-in result**. A test creates neither an account nor a session.
+Choose **Test sign-in** under **Test and enable**. After signing in at the IdP, **Test sign-in result** is displayed; testing creates neither an account nor a session.
 
-| Result screen | Meaning |
+| Result field | Meaning |
 | --- | --- |
-| Subject (sub) | The identifier the IdP gave this account. werft finds people by the issuer and this value |
-| Email, `email_verified` | The address the IdP sent and whether it is verified. "Not sent" if the IdP sent nothing |
-| Address proof | Whether werft trusts this address as this account's own. werft neither finds nor creates accounts with an address it does not trust |
-| If this account signs in | What would happen if this account really signed in under the current rules |
+| Subject (`sub`) | IdP user identifier (paired with issuer as the identity key) |
+| Email, `email_verified` | Email and verification flag from the IdP ("Not sent" if omitted) |
+| Proven address | Whether werft trusts this email address for the account |
+| If this account signs in | Expected outcome under the current rules |
 
-On failure a **Reason code** is shown. Causes and fixes per code are in [Test sign-in reason codes](/run-server/self-hosting/reference/sso-providers#테스트-로그인의-이유-코드). If the settings change during the test, it is not recorded as passed; test again.
+If testing fails, look up the **Reason code** in [Test sign-in reason codes](/run-server/self-hosting/reference/sso-providers#테스트-로그인의-이유-코드). Editing settings while a test is in progress prevents it from being recorded as passed, so test again.
 
-<a id="5-켜기" />
-### 5. Turn it on
+### 5. Turn it on [#5-켜기]
 
-When the test passes, the state becomes **Ready to turn on** and **Turn on** becomes available. Once on, the sign-in screen shows a button with the provider's name (for example **Sign in with Keycloak**).
+After a passing test, the state becomes **Ready to enable** and **Enable** unlocks. Enabling adds the provider button (for example **Sign in with Keycloak**) to the sign-in screen.
 
 | State | Meaning |
 | --- | --- |
-| Draft | The client ID or the client secret is missing |
-| Needs a test | No test has passed with the current settings. Changing the settings of a provider that is off returns it to this state. A provider whose rules were changed while on is also in this state once turned off |
-| Ready to turn on | Passed and off |
-| On | The button appears on the sign-in screen |
-| On · new secret waiting | On, and a newly entered client secret waits for a test |
+| Draft | Client ID or client secret missing |
+| Test required | No passing test for the current settings |
+| Ready to enable | Tested and disabled |
+| Enabled | Shown on the sign-in screen |
+| Enabled · new secret pending | Enabled while a replacement client secret awaits testing |
 
-<a id="6-누가-들어올-수-있나" />
-### 6. Who can come in
+Editing a disabled provider, or disabling a provider whose rules were edited while enabled, returns it to **Test required**.
 
-Press **Change rules** under **Who can come in** on the detail screen. On a provider that is on, changes apply immediately. A provider that is off must pass a test again after the change before it can be turned on. Rules are settings too, so a provider whose rules you changed while on needs a test before it can be turned on again after being turned off.
+### 6. Choose who can sign in [#6-누가-들어올-수-있나]
 
-| Rule | Value |
+Choose **Change rules** under **Who can sign in** on the detail screen. Changes take effect immediately on an enabled provider; a disabled provider requires a new test sign-in before enabling.
+
+| Rule | Values |
 | --- | --- |
-| **Allowed domains** | Only accounts whose email domain is on the list sign in. Separate entries with commas or spaces, up to 50. Leave it empty for no restriction. With a list, accounts without an address werft trusts are refused |
-| **Join without an invite** | **Not accepted** (default) or **Join as a member**. When on, people whose address the IdP proves get a member account without an invite |
-| **Verified email** | **Required** (default) or **Not required**. When not required, accounts from IdPs that do not send `email_verified` also sign in. Their address is not trusted, so such accounts join only through invite links |
+| **Allowed domains** | Permitted email domains (up to 50, separated by commas or spaces; blank allows all) |
+| **Join without an invite** | **Not allowed** (default) or **Join as member** |
+| **Verified email** | **Required** (default) or **Not required** |
 
-"Address proof" means the IdP sent `email_verified: true`. For Google the address must also be on `gmail.com` or equal the Workspace domain (`hd`). An account for which the IdP sends `email_verified: false` cannot sign in under any setting.
+A "proven address" means the IdP sent `email_verified: true`; for Google, the address must also be `gmail.com` or match the Workspace domain (`hd`). Accounts with `email_verified: false` can never sign in under any setting. When allowed domains are set, accounts without a proven address are refused; even when **Verified email** is not required, IdP accounts that omit `email_verified` can join only via an invite link. On Google providers, **Verified email** cannot be turned off and **Join without an invite** requires allowed domains.
 
-An account coming in through a provider button is judged in this order, from the top.
+Sign-in requests through a provider are evaluated top to bottom:
 
-1. The allowed domains and the **Verified email** rule are checked first. If they fail, the sign-in is refused even for an account that is already linked. Outside the allowed domains gives `403`; failing the verification rule gives `401`.
-2. This provider account is already linked to a werft user → sign in as that user. The email is not used to find the account. If the user or the membership is disabled, refuse.
-3. A werft account with the proven address already exists → connect this provider account to it and sign in as that person. The password stays, and an audit record (`link_login_method`) is written. From then on rule 2 applies. The emergency admin is no exception. It is refused only in these cases.
-   - The account's user or membership is turned off → `401`.
-   - The account already has another account of this provider linked → nothing is attached (`409 LOGIN_LINK_REQUIRED`).
-   - The address is not proven → the account with that address is not looked up. Rule 6 applies.
-4. A live invite for the proven address exists → create the account with the invite's role.
-5. **Join without an invite** is **Join as a member** and the address is proven → create a member account.
-6. Otherwise refuse (`401`). The screen does not tell the reasons apart.
+1. Check allowed domains and **Verified email** first (applies even to already-linked accounts: `403` outside allowed domains, `401` on verification failure).
+2. If `(issuer, subject)` is already linked to a werft user, sign in as that user without checking email (refused if user or membership is disabled).
+3. If a werft account already exists for the proven address, automatically link this provider account and sign in (password stays intact, `link_login_method` audit recorded, same for the emergency admin). Refused if that user or membership is disabled (`401`), or if another account from the same provider is already linked (`409 LOGIN_LINK_REQUIRED`); if the address is not proven, skip lookup and go to step 6.
+4. If an active invite exists for the proven address, create an account with the invited role.
+5. If **Join without an invite** is **Join as member** and the address is proven, create a member account.
+6. Otherwise refuse with `401` (the sign-in screen does not distinguish reasons).
 
-Accounts created through a provider have no password. A Google provider cannot turn **Verified email** off, and cannot turn **Join without an invite** on without allowed domains, because anyone can create a Google account.
+Accounts created via a provider have no password.
 
-<a id="7-초대로-가입" />
-### 7. Join through an invite
+### 7. Join from an invite [#7-초대로-가입]
 
-A person who opens an invite link sent from the **Members** screen also sees the button of each provider that is on. Joining with the button makes the account's email the invited address and its role the invite's role. The invite link is the basis, so the address the IdP sends is not used. People from IdPs that do not send `email_verified` join this way.
+Opening an invite link sent from **Members** shows buttons for enabled providers alongside password join. Signing up with a provider button uses the invited email and role rather than the IdP's email, so users whose IdP omits `email_verified` can join this way.
 
-The allowed domains and **Verified email** also apply to invite sign-ups. If this provider account is already linked to another user, nothing is created and the invite is not used up. If an account with the invited address already exists, it is connected and signed in as in rule 3 above only when the IdP proves that same address, and the invite is not used up. If the proven address differs or there is none, it is refused with `409 LOGIN_LINK_REQUIRED`.
+Allowed domains and **Verified email** still apply to invite sign-up. A provider account already linked to another user cannot join and leaves the invite unused. If an account for the invited address already exists, it links and signs in like step 3 only when the IdP proves that exact address (leaving the invite unused); otherwise it fails with `409 LOGIN_LINK_REQUIRED`.
 
-<a id="8-계정-연결과-끊기" />
-### 8. Link and remove sign-in methods
+### 8. Link and unlink accounts [#8-계정-연결과-끊기]
 
-When the address the IdP proves matches the werft account's address, the provider account is connected automatically at the first provider sign-in, so there is nothing to do. The console has no screen for linking a provider account to your own account or removing one. A provider account with a different address is linked through the link and remove API (`/v1/auth/me/login-methods`), with these rules.
+When the IdP's proven email matches a werft account's email, signing in once links it automatically. Because the console has no self-service linking screen, use the `/v1/auth/me/login-methods` API to link an account with a different email or to unlink a method.
 
-- Starting with `POST /v1/auth/me/login-methods/{provider_id}/link/start` signs in at the IdP and comes back. The account signed in at the IdP is linked. Its email address may differ from the werft account. The provider's allowed domains and **Verified email** rule also apply to linking.
-- Linking and removing work only within 10 minutes of signing in. After that, sign out and sign in again.
-- A provider account links to only one user, and a user links only one account per provider.
-- A method cannot be removed if it is the only usable one left. Accounts of a provider that is off do not count as usable.
-- Removing the password deletes it. The person cannot set it again themselves. For an admin, the operator can give one back with `reset-password` in [Recover sign-in](/run-server/self-hosting/recover-sign-in).
-- Removing a method ends every session signed in with it.
+- Call `POST /v1/auth/me/login-methods/{provider_id}/link/start` and sign in at the IdP to link that provider account even if the email differs (the provider's allowed domains and **Verified email** rules still apply).
+- Linking and unlinking work only within 10 minutes of signing in (sign in again if expired). Each provider account links to one user, and each user links at most one account per provider.
+- You cannot unlink your last usable sign-in method (disabled providers do not count). Unlinking ends all sessions created with that method.
+- Unlinking your password deletes it and you cannot set one again yourself (an operator can restore an admin's password with `reset-password` in [Recover sign-in](/run-server/self-hosting/recover-sign-in)).
 
-<a id="9-환경-변수-google-로그인에서-옮기기" />
-### 9. Move from environment-variable Google sign-in
+### 9. Move from environment-variable Google sign-in [#9-환경-변수-google-로그인에서-옮기기]
 
-An installation that used Google sign-in through the `GOOGLE_OIDC_*` environment variables does not get its old settings moved automatically. After the upgrade, Google sign-in is off and only the password remains on the sign-in screen. People who signed in only with Google cannot sign in again until an admin registers the provider again.
+Installations that used `GOOGLE_OIDC_*` environment variables do not migrate settings automatically; only password sign-in remains after the switch.
 
-1. Stop every API process of the old version before starting the new one. Google sign-in fails on any old process still running.
-2. Remove `GOOGLE_OIDC_CLIENT_ID`, `GOOGLE_OIDC_CLIENT_SECRET`, `GOOGLE_OIDC_REDIRECT_URI`, `GOOGLE_OIDC_ISSUER`, `GOOGLE_OIDC_ALLOWED_DOMAINS`, and `GOOGLE_OIDC_JIT` from the env file or values. They are not read even if left in place. Add `CONSOLE_ORIGIN` if it is missing.
-3. Sign in as an admin who has a password and register Google as a provider again from [step 1](#1-공급자-만들기). The issuer is `https://accounts.google.com`.
-4. In the OAuth client in the Google Cloud console, replace the authorized redirect URI with the new redirect URI shown on the screen. Delete the old address (`…/auth/google/callback`). You can keep using the same OAuth client.
-5. Set the rules you had in the old `GOOGLE_OIDC_ALLOWED_DOMAINS` and `GOOGLE_OIDC_JIT` again in [step 6](#6-누가-들어올-수-있나), then test and turn it on.
+1. Stop all older API processes before starting the new version.
+2. Remove `GOOGLE_OIDC_CLIENT_ID`, `GOOGLE_OIDC_CLIENT_SECRET`, `GOOGLE_OIDC_REDIRECT_URI`, `GOOGLE_OIDC_ISSUER`, `GOOGLE_OIDC_ALLOWED_DOMAINS`, and `GOOGLE_OIDC_JIT` from your env file or values (ignored if left), and add `CONSOLE_ORIGIN` if missing.
+3. Sign in as a password-enabled admin and register Google from [step 1](#1-공급자-만들기) using issuer `https://accounts.google.com`.
+4. In the Google Cloud Console OAuth client, replace the old redirect URI (`…/auth/google/callback`) with the new Redirect URI shown on screen (the same OAuth client can be reused).
+5. Reapply your old `GOOGLE_OIDC_ALLOWED_DOMAINS` and `GOOGLE_OIDC_JIT` rules in [step 6](#6-누가-들어올-수-있나), then test and enable.
 
-People who used to sign in with Google come back to the same werft account once a provider with the same issuer (`https://accounts.google.com`) is on. The link between a person and their Google account stays in the database, and Google gives the same Google account the same `sub`. Registering under a different issuer makes them different people.
+Enabling a provider with the same issuer (`https://accounts.google.com`) matches existing DB links via Google's unchanged `sub`, returning users to their existing werft accounts. Users with external sign-in methods must sign in once after switching (password-only sessions stay active).
 
-People with a Google method sign in once more after the upgrade. Sessions created before the upgrade carry no record of which method made them, so such sessions of people with an external sign-in method are not accepted. Sessions of people who use only a password are kept.
+### 10. Close password sign-in and emergency admin [#10-비밀번호-로그인-닫기와-비상-관리자]
 
-<a id="10-비밀번호-로그인-닫기와-비상-관리자" />
-### 10. Close password sign-in and the emergency admin
+To require everyone to use an OIDC provider, open **Settings > Workspace > Login**, scroll to **Danger zone**, and choose **Close** under **Close password sign-in**. Even while closed, one **emergency admin** retains password sign-in in case providers fail.
 
-To make everyone sign in through a provider, press **Close** on **Close password login** in the **Danger zone** at the bottom of **Settings > Workspace > Login**. Even when closed, one **Emergency admin** still signs in with a password. That is the way in when a provider breaks.
+The emergency admin is one active user with a password whose oldest active membership has the admin role. On a new installation this starts as the first admin; choose **Change** next to **Emergency admin** to pick another admin with membership in this workspace (it cannot be left empty). The designated emergency admin cannot be disabled, demoted from admin, or have their password unlinked (`409`, `emergency_admin`)—switch the emergency admin first (if no other admin has a password, issue one via `reset-password` in [Recover sign-in](/run-server/self-hosting/recover-sign-in)).
 
-The emergency admin is one enabled admin who has a password. A sign-in lands on the oldest live membership, so that membership must have the admin role. On a new installation it is initially the first admin; on an upgraded installation, by the same rule, the owner (now an admin) with a password and the oldest membership when the emergency admin first appeared. An installation that had no such person has none. Choose another admin with **Change** next to **Emergency admin**; only an admin whose oldest live membership is in this workspace can be chosen. It cannot be emptied.
+Closing password sign-in requires all three conditions below (otherwise the button is disabled and shows the reason).
 
-Closing requires all three conditions. If one fails, the screen blocks the button and says why.
-
-| Condition | API `details.reason_code` when it fails |
+| Condition | `details.reason_code` when unmet |
 | --- | --- |
-| At least one provider is on | `no_provider` |
-| An emergency admin is set and can still sign in with a password now | `no_emergency_admin` |
-| The closing admin is the emergency admin, or an account of a provider that is on is linked to their account. If none is, sign in with that provider once; it connects automatically when the address matches | `locks_out_actor` |
+| At least one provider is enabled | `no_provider` |
+| Emergency admin is set and can currently sign in with a password | `no_emergency_admin` |
+| Acting admin is the emergency admin or linked to an enabled provider | `locks_out_actor` |
 
-Closing ends the password sessions of everyone except the emergency admin. While closed:
+If the acting admin is not yet linked to an enabled provider, sign in once with that provider (matching email links automatically). Closing immediately ends all password sessions except the emergency admin's, and changing the emergency admin while closed ends the previous emergency admin's password sessions.
 
-| Action | Result |
+| Action | Result while password sign-in is closed |
 | --- | --- |
-| Password sign-in by anyone but the emergency admin | The same `401` as a wrong password, even with the right password |
-| Sign-in screen | Provider buttons come first; the password fields appear after pressing **Emergency admin login** |
-| Accepting an invite | Only provider buttons, with no password step. A password accept request gets `403` (`password_login_closed`) |
-| A password reset link an admin issues through the API for anyone but the emergency admin (the console has no screen for this) | Issuing gets `409` (`password_login_closed`); using a link issued earlier gets `401` |
-| Turning off the last provider that is on | `409` (`last_provider`). Open password sign-in first |
+| Non-emergency user password sign-in | `401` even with the right password |
+| Sign-in screen | Provider buttons first; password form opens via **Emergency admin sign-in** |
+| Accepting an invite | Provider buttons only; password accept returns `403` (`password_login_closed`) |
+| Password reset link API for non-emergency users | Issuing returns `409` (`password_login_closed`); using an existing link returns `401` |
+| Disabling the last enabled provider | `409` (`last_provider`; reopen password sign-in first) |
 
-The person set as emergency admin cannot be disabled (membership or account), changed to a non-admin, or have their password removed (`409`, `emergency_admin`). The same holds on installations where password sign-in is not closed. Make another admin the emergency admin first. If no other admin has a password, give one a password with `reset-password` in [Recover sign-in](/run-server/self-hosting/recover-sign-in). Changing the emergency admin while closed ends the former emergency admin's password sessions.
+## Verify [#확인]
 
-<a id="확인" />
-## Verify
-
-- Open `/login` in a signed-out browser: there is a sign-in button with the provider's name. Signing in at the IdP with it brings you back to the console.
-- The public API the sign-in screen uses lists the providers that are on.
+1. Open `/login` in a signed-out browser and confirm the provider button appears and returns to the console after IdP sign-in.
+2. Confirm the provider detail screen shows **Enabled** and a **Last passed test** timestamp.
+3. Check that the public login-methods endpoint lists the enabled provider.
 
 ```bash
 curl -s "$CONSOLE_ORIGIN/v1/auth/login-methods"
 ```
 
-The expected response is `{"password":"on","providers":[{"id":"<provider-id>","display_name":"<name>"}]}`. If password sign-in is closed, `password` is `emergency_only`.
+Expected response: `{"password":"on","providers":[{"id":"<provider-id>","display_name":"<name>"}]}` (`password` is `emergency_only` when password sign-in is closed).
 
-- On the provider's detail screen the state is **On** and **Last test that passed** has a time.
+## Troubleshooting [#자주-막히는-곳]
 
-<a id="자주-막히는-곳" />
-## Troubleshooting
+- **`CONSOLE_ORIGIN` not configured**: Set `CONSOLE_ORIGIN` on the API and restart it.
+- **Non-`https` address refused**: The issuer or an IdP endpoint uses `http`. Production installs require `https`.
+- **Discovery issuer mismatch**: Enter the issuer verbatim from the IdP, including trailing `/` or tenant segments ([Provider-specific values](/run-server/self-hosting/reference/sso-providers#공급자별-값)).
+- **IdP rejects redirect URI mismatch**: Match the IdP app's redirect URI with **Redirect URI** on screen (deleting and recreating a provider changes its id and URL).
+- **Test reason code `code_refused`**: The IdP token endpoint rejected code exchange. Verify client ID, client secret, **Client authentication method**, redirect URI, and IdP logs.
+- **Sign-in `401` ("Could not sign in with this account — …")**: No linked account, invite, or sign-up rule matched, or auto-linking was refused because the IdP did not prove the address (`email_verified` not `true` or Google `hd` mismatch). Have an admin run test sign-in with that account to inspect "If this account signs in" and the reason code.
+- **Sign-in `403` ("This account cannot sign in — …")**: The email domain is outside allowed domains.
+- **Post-IdP `503` ("Server is not responding — …")**: The API could not reach the IdP, received an IdP error, or blocked the IdP address. Run test sign-in to check the `provider_` reason code.
+- **`409 LOGIN_LINK_REQUIRED`**: Another account from the same provider is already linked to that email, or the IdP's proven email differs from the invite email. Sign in with the originally linked method, or have an admin [reopen password sign-in](#되돌리기).
+- **Link/unlink API `403` (`session_too_old`)**: More than 10 minutes elapsed since sign-in. Sign in again and retry.
+- **Rejected when returning from IdP**: The console was opened under a host different from `CONSOLE_ORIGIN`, breaking the cookie. Open it at `CONSOLE_ORIGIN`.
 
-| Symptom | Cause and fix |
-| --- | --- |
-| "The console's public address (CONSOLE_ORIGIN) is not set, so no provider can be made. …" | The API has no `CONSOLE_ORIGIN`. Add it and restart the API |
-| On create, "An address that is not https cannot be used." | The issuer or an IdP endpoint is `http`. Production installations use only `https` IdPs |
-| On create, "The configuration document names another issuer. …" | The issuer was not entered exactly as the IdP gives it (trailing `/`, tenant part, and so on). See [Values per provider](/run-server/self-hosting/reference/sso-providers#공급자별-값) |
-| The IdP refuses with "redirect URI does not match" | The IdP app's redirect URI differs from **Redirect URI** on the screen. Deleting and recreating the provider changes its id and therefore the address |
-| Test reason code `code_refused` | The IdP's token endpoint refused the code exchange. Check the client ID and client secret, **Client authentication**, and the IdP app's redirect URI. The IdP's logs record the reason |
-| Sign-in screen "Could not log in with this account — …" | `401`. No linked account, invite, or sign-up rule matched, or checking the IdP response failed. If an admin runs a test sign-in with the same account, "If this account signs in" and the reason code are shown |
-| Sign-in screen "This account cannot log in here — …" | `403`. Outside the allowed domains |
-| After provider sign-in, "The server is unavailable — try again shortly." | `503`. The server could not reach the IdP, the IdP answered with an error, or the IdP's address is not allowed. A test sign-in by an admin shows the reason code (starting with `provider_`) |
-| "This provider account can't be connected to the console account with the same email — …" | `409 LOGIN_LINK_REQUIRED`. The account with the same address already has another account of this provider linked, or, in an invite sign-up, the address the IdP proved differs from the invited address. Sign in with the provider account linked to it or the method used before. If that does not get them in, they ask an admin as the screen says. The admin can [open password sign-in again](#되돌리기) |
-| A person who joined with a password signs in with a provider and sees "Could not log in with this account — …" | `401`. The IdP did not prove the address (`email_verified` is not `true`, or for Google `hd` does not match), so it was not connected automatically. A test sign-in by an admin with that person's account shows whether the address is proven |
-| The link or remove API answers `403` | More than 10 minutes have passed since sign-in (`session_too_old`). Sign in again |
-| Back from the IdP but refused | The console was opened under a host name other than `CONSOLE_ORIGIN`. The cookie is bound to another host |
+All reason codes are listed in [SSO provider values and reason codes](/run-server/self-hosting/reference/sso-providers). If everyone is locked out, follow [Recover sign-in](/run-server/self-hosting/recover-sign-in).
 
-All reason codes are in [SSO provider values and reason codes](/run-server/self-hosting/reference/sso-providers). If sign-in is broken and nobody can get in, follow [Recover sign-in](/run-server/self-hosting/recover-sign-in).
+## Roll back [#되돌리기]
 
-<a id="되돌리기" />
-## Roll back
+- **Pause a provider**: Choose **Disable** on the detail screen. The button disappears and all sessions created through it (including yours) end immediately. If no settings or rules changed since the last passing test, you can re-enable without retesting.
+- **Change client ID, auth method, or discovery document**: Disable the provider, edit, pass test sign-in, and re-enable (name and **Who can sign in** rules can be edited while enabled).
+- **Rotate client secret**: Choose **Replace value** while enabled to stage the new secret as a candidate; live logins keep using the current secret until test sign-in passes. Re-enter the current secret to cancel the candidate.
+- **Delete a provider**: Disable it first, then choose **Delete** to remove settings and client secret. User identity links stay in the DB, so recreating with the same issuer restores the same user mappings.
+- **Reopen password sign-in**: Choose **Open** under **Password sign-in** to allow password users to sign in again.
+- **Offboard a user deleted from the IdP**: Because werft does not receive IdP deletions, **Disable** the user in **Members** to revoke their sessions and personal keys.
 
-| Goal | How |
-| --- | --- |
-| Pause a provider | **Turn off** on the detail screen. It leaves the sign-in screen and every session made through it ends. If you signed in with that provider, your session ends too. If no settings, rules included, changed after the last test that passed, turning it on again needs no new test |
-| Change the client ID, authentication method, or configuration document of a provider that is on | Turn it off, change, test, and turn it on. The name and the **Who can come in** rules can be changed while on |
-| Change the client secret | **Change value** while on. The new value goes in as a replacement candidate and is used once a test sign-in passes with it. Until then sign-ins use the current value. To withdraw the candidate, enter the current value again |
-| Remove a provider | Turn it off, then **Delete**. The settings and client secret are deleted. People's accounts and their links to that provider's accounts remain, so recreating a provider with the same issuer brings the same people back |
-| Open password sign-in again | **Open** under **Password login**. People with a password sign in with it again |
-| Remove people deleted in the IdP | werft does not learn of deletions in the IdP. **Disable** the person on the **Members** screen to revoke their sessions and personal keys |
+## Security notes [#보안-참고]
 
-<a id="보안-참고" />
-## Security notes
+- Client secrets are sealed in the DB secret store with `PLATFORM_SECRET_KEY`; screens and APIs return only the last four characters and update timestamp and never log secrets.
+- Creating, updating, setting secrets, testing, enabling, disabling, or deleting providers, opening/closing password sign-in, changing the emergency admin, and linking/unlinking accounts all write audit entries to the DB `receipts` table (see `operation` names in [Audit log](/run-server/self-hosting/reference/sso-providers#감사-기록)).
+- Disabling a provider ends its sessions immediately without waiting for expiry, and IdP signing keys (JWKS) are fetched fresh on every sign-in so key rotations apply automatically.
+- Sign-in uses only the endpoints validated at creation; if IdP endpoints change, disable the provider and choose **Reload** under **Configuration document**.
+- `http` IdPs are allowed only when both the IdP and `CONSOLE_ORIGIN` are loopback, so production installs never transmit secrets or codes in plaintext.
 
-- Client secrets are sealed with `PLATFORM_SECRET_KEY` in the database's secret store. The screen and the API return only the last four characters and when it was changed. It is not written to logs either.
-- Creating, changing, setting the secret of, testing, turning on, turning off, and deleting a provider, opening and closing password sign-in, changing the emergency admin, and linking and removing accounts leave audit records in the database's `receipts` table. The `operation` names are in [Audit records](/run-server/self-hosting/reference/sso-providers#감사-기록).
-- Turning a provider off ends its sessions without waiting for them to expire.
-- The server reads the IdP's signing keys (JWKS) fresh on every sign-in. If the IdP rotates or removes keys, the next sign-in follows.
-- Sign-ins use only the endpoints checked at creation. If the IdP's endpoints changed, turn the provider off and press **Read again** next to **Configuration document**.
-- An `http` IdP is accepted only when both the IdP and `CONSOLE_ORIGIN` are on loopback. Production installations never send secrets or codes in plain text.
-
-<a id="다음에-읽을-곳" />
-## Next steps
+## Next steps [#다음에-읽을-곳]
 
 [SSO provider values and reason codes](/run-server/self-hosting/reference/sso-providers), [Recover sign-in](/run-server/self-hosting/recover-sign-in), [Create the first admin and issue user keys](/run-server/self-hosting/users-and-keys).

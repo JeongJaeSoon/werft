@@ -240,7 +240,7 @@ async function switchedOn(dir = "pdf") {
         return { kind: "scanned", findings: state.secrets };
       },
     },
-    allowedHosts: () => new Set(),
+    allowedHosts: async () => new Set(),
   };
   const objects = createMemoryCheckpointObjectStore();
   const service = createExtensionBundleService({

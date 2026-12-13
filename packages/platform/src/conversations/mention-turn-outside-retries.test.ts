@@ -5,6 +5,7 @@ import {
   type ConversationTurnCallRefusal,
   type ConversationTurnId,
   type ConversationTurnPriorityClass,
+  type ConversationTurnState,
   conversationInputIdSchema,
   conversationTurnIdSchema,
 } from "@werft-ai/contracts";
@@ -42,6 +43,10 @@ function pass(options: {
   at: number;
   queued: ConversationTurnOutcome;
   refusal?: ConversationTurnCallRefusal;
+  /** How the turn's row ended; undecided unless given. */
+  state?: ConversationTurnState;
+  /** Each answer posted is queued, and noted among the calls. */
+  posts?: true;
   attempt: (turnId: ConversationTurnId) => Partial<MentionTurnAttempt>;
   retryUnasked?: (turnId: ConversationTurnId) => UnaskedTurnRetryStart;
 }) {
@@ -67,13 +72,19 @@ function pass(options: {
         releaseThread: async () => {},
       },
       queue: { outcome: async () => options.queued },
-      replies: { post: async () => "none" as never },
+      replies: {
+        post: async (turnId) => {
+          if (options.posts === undefined) return "none" as never;
+          calls.push(`post ${short(turnId)}`);
+          return "enqueued";
+        },
+      },
       reactions: { react: async () => "none" },
       tasks: { spawn: log("spawn"), route: log("route") },
       calls: {
         endTurn: async () => ({
           ended: "recorded",
-          state: "no_decision",
+          state: options.state ?? "no_decision",
           refusal: options.refusal ?? null,
         }),
       },
@@ -102,6 +113,8 @@ function pass(options: {
         forgetUnanswered: async () => 0,
         gaveUp: log("gaveUp"),
         waitedPast: async () => [],
+        latePast: async () => [],
+        takenAfterLate: async () => [],
       },
       answers: {
         ended: async (turnId) => {
@@ -324,6 +337,79 @@ describe("a mention's tries that end outside the model", () => {
       [7 * MIN, "29:59", 1, 0],
       [7 * MIN, "30:00", 1, 0],
       [7 * MIN, "30:01", 0, 1],
+    ]);
+  });
+});
+
+describe("a turn a new runtime's first poll ended, its own runtime gone", () => {
+  const expired: ConversationTurnOutcome = {
+    outcome: "failed",
+    reason: "lease_expired",
+  };
+
+  test("decided, its answer goes and no try follows; a mention undecided has its second try 10 s after its end, the retry line said; an unasked one ends with nothing said and no try", async () => {
+    const decided = dueOf();
+    const answered = pass({
+      due: [decided],
+      at: T0,
+      queued: expired,
+      state: "decided",
+      posts: true,
+      attempt: () => ({}),
+    });
+    expect(await answered.run()).toMatchObject({
+      ended: 1,
+      replied: 1,
+      retried: 0,
+      gaveUp: 0,
+    });
+    expect(
+      answered.calls.filter((call) => /^(retry|tell|gaveUp)/.test(call)),
+    ).toEqual([]);
+
+    const mention = dueOf();
+    const id = mention.turnId.slice(0, 8);
+    const attempt = () => ({
+      attempt: 1,
+      counted: 0,
+      outsideTries: 1,
+      endedAt: new Date(T0),
+    });
+    const early = pass({
+      due: [mention],
+      at: T0 + 10_000 - 1,
+      queued: expired,
+      attempt,
+    });
+    expect(await early.run()).toMatchObject({ retried: 0, gaveUp: 0 });
+    const due = pass({
+      due: [mention],
+      at: T0 + 10_000,
+      queued: expired,
+      attempt,
+    });
+    expect(await due.run()).toMatchObject({ retried: 1, gaveUp: 0 });
+    expect(due.calls.filter((call) => /^(retry|tell)/.test(call))).toEqual([
+      `tell retrying ${id}`,
+      `retry ${id}`,
+    ]);
+
+    const unasked = dueOf(true);
+    const unaskedId = unasked.turnId.slice(0, 8);
+    const quietly = pass({
+      due: [unasked],
+      at: T0,
+      queued: expired,
+      attempt: () => ({}),
+    });
+    expect(await quietly.run()).toMatchObject({
+      unasked: 1,
+      retried: 0,
+      placedAgain: 0,
+    });
+    expect(quietly.calls).toEqual([
+      `answer ${unaskedId}`,
+      `confirmReset ${unaskedId}`,
     ]);
   });
 });
@@ -563,6 +649,8 @@ describe("unasked turns placed again, with the queue's order", () => {
                   said.push(`gaveUp ${turnId}`);
                 },
                 waitedPast: async () => [],
+                latePast: async () => [],
+                takenAfterLate: async () => [],
               },
               answers: {
                 ended: async (turnId) => {

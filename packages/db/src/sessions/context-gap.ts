@@ -3,8 +3,17 @@ import {
   CUT_OFF_TURN_REASONS,
   type SessionAttention,
 } from "@werft-ai/contracts";
-import { WORKER_OWNERSHIP_LOST_REASON } from "@werft-ai/platform";
-import { and, eq, gt, inArray, isNotNull, max, sql } from "drizzle-orm";
+import {
+  and,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  max,
+  type SQL,
+  type SQLWrapper,
+  sql,
+} from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
   checkpoints,
@@ -29,8 +38,9 @@ type SessionRow = typeof sessions.$inferSelect;
 // no checkpoint ever covers a turn whose outcome was unknown. A turn counts
 // only once it was delivered: one the scheduler failed for want of a launch
 // never reached an engine. Nor does a cut-off turn (`CUT_OFF_TURN_REASONS`:
-// its worker's lost lease, or an emergency stop): the session goes on from
-// the checkpoint before it by design, and its notice tells the people there so.
+// its worker's lost lease, its worker gone, or an emergency stop): the session
+// goes on from the checkpoint before it by design, and its notice tells the
+// people there so.
 // Nor does one that ended before its input reached the engine.
 const NOT_RUN_REASONS = [...CUT_OFF_TURN_REASONS, ...BEFORE_INPUT_TURN_REASONS];
 
@@ -92,6 +102,20 @@ export async function contextCoverage(
 }
 
 /**
+ * `column` is none of `values`, a null column included: one IS DISTINCT FROM
+ * per value, joined by AND without parentheses, so it belongs in an AND chain.
+ */
+export function distinctFromEach(
+  column: SQLWrapper,
+  values: readonly string[],
+): SQL {
+  return sql.join(
+    values.map((value) => sql`${column} IS DISTINCT FROM ${value}`),
+    sql` AND `,
+  );
+}
+
+/**
  * Whether a turn after `sequence` ran, the way contextCoverage counts one:
  * what a context reset there did not write off.
  */
@@ -109,7 +133,7 @@ export async function ranAfter(
         gt(turns.sequence, sequence),
         inArray(turns.status, RAN_TURN_STATUSES),
         isNotNull(turns.deliveryStartedAt),
-        sql`${turns.terminalReason} IS DISTINCT FROM ${WORKER_OWNERSHIP_LOST_REASON}`,
+        distinctFromEach(turns.terminalReason, CUT_OFF_TURN_REASONS),
         sql`coalesce(${turns.terminalReason}, '') NOT IN (${sql.join(
           BEFORE_INPUT_TURN_REASONS.map((reason) => sql`${reason}`),
           sql`, `,

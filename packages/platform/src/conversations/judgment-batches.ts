@@ -114,17 +114,15 @@ export interface JudgmentBatchStore {
   /**
    * Closes the next channel that is due and not taken by another caller, or
    * returns null when none is. A channel whose M1 call would find no place
-   * (a call in progress or of unknown end) is not closed to judge, nor one
-   * the installation's `cells` have no room for (`cellFree`); unset, cells
-   * are not counted. `now` unset: the database clock. `skip`: channels not
-   * to close. `diskBytes`: the bytes of overheard text the buffer may hold
-   * (JUDGMENT_BUFFER_DISK_BYTES_DEFAULT unset), past half of which every
-   * channel is caught up.
+   * (a call in progress or of unknown end) is not closed to judge; turns
+   * running take nothing from it. `now` unset: the database clock. `skip`:
+   * channels not to close. `diskBytes`: the bytes of overheard text the
+   * buffer may hold (JUDGMENT_BUFFER_DISK_BYTES_DEFAULT unset), past half of
+   * which every channel is caught up.
    */
   closeNext(options?: {
     now?: Date;
     skip?: readonly JudgmentBatchChannel[];
-    cells?: number;
     diskBytes?: number;
   }): Promise<ClosedJudgmentBatch | null>;
   /**

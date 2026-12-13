@@ -3,6 +3,7 @@ import { ENV, NO_PROXY_VALUE } from "@werft-ai/contracts/execution";
 import {
   type ExecutionRef,
   hashWorkerToken,
+  isolationNetworkOf,
   isolationStampOf,
   type LaunchIntent,
   launchNonceFingerprint,
@@ -42,6 +43,12 @@ export const ANNOTATIONS = {
   bootstrapFingerprint: "werft.bootstrap-fingerprint",
   /** Which isolation contract the Pod was created under. */
   isolation: "werft.isolation",
+  /**
+   * A hash of where the Pod reaches the egress proxy (its URL, the address
+   * behind it and the credential port), so a moved stamp can be told from a
+   * moved proxy. Absent on a Pod from before it.
+   */
+  isolationNetwork: "werft.isolation-network",
   /** The intent's `launchSpec`; absent when the launch stored none. */
   launchSpec: "werft.launch-spec",
   operationId: "werft.operation-id",
@@ -235,6 +242,10 @@ export function podFor(
       annotations: {
         [ANNOTATIONS.bootstrapFingerprint]: bootstrapFingerprint,
         [ANNOTATIONS.isolation]: isolationStampFor(config, proxyAddress),
+        [ANNOTATIONS.isolationNetwork]: isolationNetworkOf(
+          config,
+          proxyAddress,
+        ),
         ...(intent.launchSpec === null
           ? {}
           : { [ANNOTATIONS.launchSpec]: intent.launchSpec }),

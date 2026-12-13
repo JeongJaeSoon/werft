@@ -8,6 +8,7 @@ import {
 import { SessionServiceError } from "@werft-ai/platform";
 import type { LoginSettingsAdmin } from "../../login-settings.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import { registerLoginSettingsRoutes } from "./login-settings.ts";
 
 const createApiApp = recordRouteErrors(
@@ -42,12 +43,14 @@ function request(
   body?: unknown,
 ) {
   return createApiApp({
-    authMode: "none",
     registerRoutes: (router) =>
       registerLoginSettingsRoutes(router, admin as LoginSettingsAdmin),
   }).request(PATH, {
     method,
-    headers: { "X-Owner-Id": WORKSPACE, "Content-Type": "application/json" },
+    headers: {
+      Authorization: bearerFor(WORKSPACE),
+      "Content-Type": "application/json",
+    },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 }

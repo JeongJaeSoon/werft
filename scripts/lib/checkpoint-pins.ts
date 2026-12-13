@@ -34,6 +34,7 @@ import {
   type SpecSource,
   specSourceSchema,
 } from "@werft-ai/contracts";
+import { SESSION_DEFER_REASON_SQL } from "@werft-ai/db";
 import {
   connectionModels,
   connectionOf,
@@ -54,6 +55,16 @@ import type {
 import { sha256Hex, storedOutputs } from "@werft-ai/runtime-core";
 
 /**
+ * Whether cleanup row `k` of session `s` is one no restore brings back:
+ * being purged, or deleted with its restore days over and no decision open
+ * that the cleanup puts it back for. The purge deletes a session's objects
+ * before its rows, so a backup taken meanwhile can hold rows naming objects
+ * it lacks. verify-restore.sh's UNRESTORABLE repeats the condition.
+ */
+const UNRESTORABLE_CLEANUP = `(k.state = 'purging' OR (k.state = 'deleted'
+         AND k.purge_after <= now() AND (${SESSION_DEFER_REASON_SQL}) IS NULL))`;
+
+/**
  * The session pointers a restore check asks a plan for. Left join, so a
  * pointer whose checkpoints row is missing still comes out and fails. A
  * pointer whose checkpoint was collected is left out: its objects were given
@@ -68,7 +79,38 @@ export const SESSION_POINTERS_SQL = `SELECT s.id, s.checkpoint_revision AS revis
      FROM sessions s LEFT JOIN checkpoints c
        ON c.session_id = s.id AND c.revision = s.checkpoint_revision
      LEFT JOIN agent_releases r ON r.id = s.agent_release_id
-     WHERE s.checkpoint_revision IS NOT NULL AND c.collected_at IS NULL ORDER BY s.id`;
+     WHERE s.checkpoint_revision IS NOT NULL AND c.collected_at IS NULL
+       AND NOT EXISTS (SELECT 1 FROM session_cleanups k WHERE k.session_id = s.id
+         AND ${UNRESTORABLE_CLEANUP})
+     ORDER BY s.id`;
+
+/**
+ * Sessions no restore brings back (`UNRESTORABLE_CLEANUP`). The restore
+ * leaves their rows as they are, unpinned, and the next purge run takes them
+ * and finishes.
+ */
+export const UNRESTORABLE_SESSIONS_SQL = `SELECT k.session_id FROM session_cleanups k
+     JOIN sessions s ON s.id = k.session_id
+     WHERE ${UNRESTORABLE_CLEANUP}
+     ORDER BY 1`;
+
+/** What a restore leaves out for `UNRESTORABLE_SESSIONS_SQL`, as counted on its line. */
+export function unrestorableRows(
+  unrestorable: ReadonlySet<string>,
+  rows: readonly { sessionId: string }[],
+  archives: readonly { sessionId: string }[],
+): { sessions: number; checkpoints: number; archives: number } {
+  const of = (list: readonly { sessionId: string }[]) =>
+    list.filter((row) => unrestorable.has(row.sessionId));
+  const checkpoints = of(rows);
+  const archived = of(archives);
+  return {
+    sessions: new Set([...checkpoints, ...archived].map((row) => row.sessionId))
+      .size,
+    checkpoints: checkpoints.length,
+    archives: archived.length,
+  };
+}
 
 /** One `checkpoints` row, as far as its objects are concerned. */
 export type CheckpointRow = {
@@ -794,6 +836,9 @@ const SHA256_HEX = /^[0-9a-f]{64}$/;
  * `recorded` is the directory `recordRepinned` keeps an earlier run's
  * manifests in: a row that run committed names one of those rather than the
  * backup's, and is planned again from it.
+ *
+ * Rows of an `unrestorable` session are left out; every other row still
+ * refuses the whole plan when one of its objects is missing.
  */
 export async function planRepin(input: {
   codecs: Codecs;
@@ -801,8 +846,10 @@ export async function planRepin(input: {
   objectsDir: string;
   recorded?: string;
   rows: readonly CheckpointRow[];
+  unrestorable?: ReadonlySet<string>;
 }): Promise<RepinnedCheckpoint[]> {
-  const { codecs, objects, objectsDir, recorded, rows } = input;
+  const { codecs, objects, objectsDir, recorded } = input;
+  const rows = restorable(input.rows, input.unrestorable);
   const problems: string[] = [];
   const inventory = new Inventory(problems);
   const manifests = new Map<string, string>();
@@ -972,6 +1019,48 @@ export async function planRepin(input: {
   return planned;
 }
 
+function restorable<T extends { sessionId: string }>(
+  rows: readonly T[],
+  unrestorable: ReadonlySet<string> | undefined,
+): readonly T[] {
+  return unrestorable === undefined
+    ? rows
+    : rows.filter((row) => !unrestorable.has(row.sessionId));
+}
+
+/**
+ * Restore side, writing: the manifests of `unrestorable` sessions' rows that
+ * the backup holds, created as they are. The restore leaves every manifest
+ * out of its upload for the re-pin to write, and the re-pin writes none of
+ * these, so without this the restored bucket would count fewer objects than
+ * the backup. A key already there is left. Returns how many it wrote.
+ */
+export async function carryUnrestorableManifests(input: {
+  objects: CheckpointObjectStore;
+  objectsDir: string;
+  rows: readonly CheckpointRow[];
+  unrestorable: ReadonlySet<string>;
+}): Promise<number> {
+  let written = 0;
+  const keys = new Set(
+    input.rows
+      .filter((row) => input.unrestorable.has(row.sessionId))
+      .map((row) => row.manifestRef),
+  );
+  for (const key of [...keys].sort()) {
+    const bytes = await readIfPresent(backupPath(input.objectsDir, key));
+    if (bytes === undefined || (await input.objects.head(key)) !== undefined) {
+      continue;
+    }
+    const put = await input.objects.putImmutable(key, bytes);
+    if (put.outcome !== "created") {
+      throw new Error(`writing ${key} answered ${put.outcome}`);
+    }
+    written += 1;
+  }
+  return written;
+}
+
 async function sequential<T, R>(
   items: readonly T[],
   map: (item: T) => Promise<R>,
@@ -1127,15 +1216,17 @@ export type RepinnedArchive = { readonly row: ArchiveRow; version: string };
 
 /**
  * Restore side, read-only: the version the restored bucket holds each
- * archived chunk's exact bytes under.
+ * archived chunk's exact bytes under. Rows of an `unrestorable` session are
+ * left out, as in `planRepin`.
  */
 export async function planArchiveRepin(input: {
   objects: CheckpointObjectStore;
   rows: readonly ArchiveRow[];
+  unrestorable?: ReadonlySet<string>;
 }): Promise<RepinnedArchive[]> {
   const problems: string[] = [];
   const planned: RepinnedArchive[] = [];
-  for (const row of input.rows) {
+  for (const row of restorable(input.rows, input.unrestorable)) {
     const head = await input.objects.head(row.objectKey);
     if (head?.version === undefined) {
       problems.push(

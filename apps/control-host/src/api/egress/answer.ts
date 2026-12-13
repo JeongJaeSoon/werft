@@ -1,6 +1,6 @@
 import { RequestDeadline, runWithDeadline } from "@werft-ai/db/pool";
 import { WorkerGatewayError } from "@werft-ai/platform";
-import { isStorageUnavailable } from "../app.ts";
+import { storageFailureFields } from "../app.ts";
 import type { EgressAuthorizerDeps } from "./deps.ts";
 import { problem, undecided } from "./http.ts";
 
@@ -25,7 +25,10 @@ function rechecked(
 }
 
 export async function answerWithinDeadline(
-  deps: Pick<EgressAuthorizerDeps, "logger" | "privateDeny">,
+  deps: Pick<
+    EgressAuthorizerDeps,
+    "logger" | "privateDeny" | "storagePressure"
+  >,
   deadlineMs: number,
   work: () => Promise<unknown>,
   fields: Record<string, string | undefined>,
@@ -79,6 +82,11 @@ export async function answerWithinDeadline(
           {
             code: error.code,
             message: error.message,
+            // Said outright: a 503 that names no retry has always read as
+            // the authorizer being down, which asking again may mend.
+            ...(error.status === 503 && !error.retryable
+              ? { retryable: false }
+              : {}),
             ...(error.receiptId === undefined
               ? {}
               : { receipt_id: error.receiptId }),
@@ -96,9 +104,11 @@ export async function answerWithinDeadline(
       }
       return problem(error.status, error.code, error.message);
     }
-    if (isStorageUnavailable(error)) {
+    const storage = storageFailureFields(error, deps.storagePressure);
+    if (storage !== null) {
       deps.logger.warn("Egress authorization undecided: storage unavailable", {
         purpose: fields.purpose,
+        ...storage,
       });
       return undecided("Authorization unavailable");
     }

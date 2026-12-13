@@ -8,13 +8,21 @@ import { drizzle } from "drizzle-orm/pglite";
 import { runSessionArchive } from "./session-archive.ts";
 
 function logger() {
-  const lines: Array<{ fields?: unknown; message: string }> = [];
+  const lines: Array<{
+    fields?: unknown;
+    message: string;
+    session_id?: string;
+  }> = [];
   return Object.assign(
     createLogger({
       sinks: [
         {
-          write({ fields, message }) {
-            lines.push({ fields, message });
+          write({ fields, message, session_id }) {
+            lines.push({
+              fields,
+              message,
+              ...(session_id === undefined ? {} : { session_id }),
+            });
           },
         },
       ],
@@ -183,7 +191,7 @@ test.each(["session_archive_after_days", "session_archive_dry_run"])(
     expect(log.lines.at(-1)).toEqual({
       message: "Session archive refused: its settings cannot be read",
       fields: {
-        error: `${key} has no value this release accepts; save it in Settings > Workspace > Execution limits`,
+        error: `${key} has no value this release accepts; save it in Settings > Workspace > Execution settings`,
         setting: key,
       },
     });
@@ -238,6 +246,7 @@ test("restore runs whatever the settings say", async () => {
   ).toBe(0);
   expect(log.lines.at(-1)).toEqual({
     message: "Session archive restored",
-    fields: { chunks: 0, events: 0, session_id: sessionId },
+    session_id: sessionId,
+    fields: { chunks: 0, events: 0 },
   });
 });

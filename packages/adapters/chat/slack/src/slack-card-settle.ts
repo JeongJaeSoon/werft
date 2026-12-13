@@ -12,6 +12,7 @@ import {
 } from "./slack-config-api.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import {
+  sessionUrl,
   slackAiLabelSuffix,
   slackOutboxGuard,
   withSlackAiLabel,
@@ -23,7 +24,10 @@ import {
   slackSettledCard,
   slackSettledResult,
 } from "./slack-prompts.ts";
-import { slackExpiredTaskProposalMessage } from "./slack-task-proposal.ts";
+import {
+  slackExpiredTaskProposalMessage,
+  slackStartedTaskProposalMessage,
+} from "./slack-task-proposal.ts";
 
 /** Lease 60s, takeover grace 30s, window 5 min. */
 export const SLACK_CARD_SETTLE_TIMING = {
@@ -64,6 +68,7 @@ type DrawnCard = {
 async function drawChoice(
   store: SurfaceCardSettleStore,
   claim: SurfaceCardClaim,
+  consoleOrigin: string | null,
 ): Promise<DrawnCard | "keep" | null> {
   // Redrawn in the scope the card was first drawn in.
   const { guard } = slackOutboxGuard({
@@ -77,17 +82,31 @@ async function drawChoice(
     blocks: guardSlackCardBlocks(claim.body.blocks ?? [], guard),
   };
   const [prefix] = claim.dedupeKey.split(":");
-  // A proposal's post loses its [Start] once the proposal expired; any other
-  // state is drawn as it was posted.
+  // A proposal's post loses its [Start] once the proposal expired, or once
+  // its task's session opened; a started one whose session did not open
+  // keeps it for its starter's next press. Any other state is drawn as it
+  // was posted.
   if (prefix === "task_proposal") {
-    if ((await store.proposalState(claim)) !== "expired") return "keep";
-    return {
-      rendered: "expired",
-      ...slackExpiredTaskProposalMessage({
-        locale: claim.body.locale ?? DEFAULT_USER_LOCALE,
-        text: claim.body.text,
-      }),
-    };
+    const proposal = await store.proposal(claim);
+    const locale = claim.body.locale ?? DEFAULT_USER_LOCALE;
+    if (proposal?.state === "expired") {
+      return {
+        rendered: "expired",
+        ...slackExpiredTaskProposalMessage({ locale, text: claim.body.text }),
+      };
+    }
+    if (proposal?.state === "started" && proposal.sessionId !== null) {
+      return {
+        rendered: "started",
+        ...slackStartedTaskProposalMessage({
+          locale,
+          text: claim.body.text,
+          starterSlackUserId: proposal.starterSlackUserId,
+          linkUrl: sessionUrl(consoleOrigin, proposal.sessionId) ?? null,
+        }),
+      };
+    }
+    return "keep";
   }
   if (prefix !== "prompt" && prefix !== "push") {
     if (await store.turnWaits(claim)) return open;
@@ -142,6 +161,8 @@ export async function settleSlackCards(deps: {
   slack: Required<Pick<SlackBotApi, "updateMessage">>;
   botToken: (workspaceId: string, slackAppId: string) => Promise<string | null>;
   logger: SlackInboxLogger;
+  /** For a started proposal's session link; none without it. */
+  consoleOrigin?: string | null;
   batchSize: number;
   deadline: number;
   only?: { channelId: string; messageTs: string };
@@ -205,7 +226,11 @@ export async function settleSlackCards(deps: {
           pass.deferred += 1;
           continue;
         }
-        const drawn = await drawChoice(store, claim);
+        const drawn = await drawChoice(
+          store,
+          claim,
+          deps.consoleOrigin ?? null,
+        );
         if (drawn === null) {
           deps.logger.warn("Slack card's request is gone; left as it is", ids);
           await store.abandon(claim, "request_gone");

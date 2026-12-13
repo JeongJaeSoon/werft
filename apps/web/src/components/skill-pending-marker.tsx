@@ -4,7 +4,7 @@ import {
   useSkillUpdateCount,
 } from "../routes/skills-data.ts";
 
-function NavCount({
+export function NavCount({
   count,
   dot,
   label,

@@ -11,7 +11,7 @@ import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import {
   createEgressAuthorizer,
   EGRESS_EXCHANGES_PATH,
-} from "../api/egress-authorizer.ts";
+} from "../api/egress/egress-authorizer.ts";
 import { testCatalog } from "../testing/catalog.ts";
 import { claimed } from "../testing/claims.ts";
 import { TEST_OWNER } from "../testing/releases.ts";

@@ -1,0 +1,200 @@
+import { useQuery } from "@tanstack/react-query";
+import { unwrap } from "@werft-ai/client";
+import type {
+  EgressAllowRequest,
+  ListAgentEgressAllowRequestsResponse,
+} from "@werft-ai/contracts";
+import { useWerft } from "@werft-ai/react";
+import {
+  Badge,
+  Field,
+  FieldDescription,
+  FieldLabel,
+  Input,
+  RowAction,
+  Text,
+} from "@werft-ai/ui";
+import { useState } from "react";
+import { scopedKey } from "../../api/queries.ts";
+import type { Outcome } from "../../components/outcome.tsx";
+import { reasonRefusal } from "../../components/refusal.ts";
+import { useScreenWrite } from "../../components/screen-write.ts";
+import type { MessageKey } from "../../i18n/i18n.tsx";
+import { useI18n } from "../../i18n/i18n.tsx";
+import { addressOf } from "../egress-allow-requests-data.ts";
+import { FormDialog } from "../settings-entries.tsx";
+
+/** One sentence for each reason the server refuses an ask. */
+const REFUSALS = {
+  already_allowed: "agentEgress.error.already_allowed",
+  not_denied: "agentEgress.error.not_denied",
+  host_invalid: "networkAccess.error.host_invalid",
+  agent_not_found: "networkAccess.error.agent_not_found",
+  web_session_required: "agentEgress.error.web_session_required",
+} as const satisfies Record<string, MessageKey>;
+
+const STATES = {
+  open: "agentEgress.state.open",
+  allowed: "agentEgress.state.allowed",
+  returned: "agentEgress.state.returned",
+} as const satisfies Record<EgressAllowRequest["state"], MessageKey>;
+
+/** How many of the agent's latest requests the refused lines are matched to. */
+const ASKED_PAGE = 100;
+
+const agentRequestsKey = (
+  client: Parameters<typeof scopedKey>[0],
+  agentId: string,
+) => scopedKey(client, "agent-egress-allow-requests", agentId);
+
+/**
+ * The agent's latest request for each host:port, the newest asked first. A
+ * failed read shows no state, and asking still works.
+ */
+export function useAgentRequests(
+  agentId: string,
+): ReadonlyMap<string, EgressAllowRequest> {
+  const { client } = useWerft();
+  const asked = useQuery({
+    queryKey: agentRequestsKey(client, agentId),
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/agents/{id}/egress-allow-requests", {
+          params: { path: { id: agentId }, query: { limit: ASKED_PAGE } },
+        }),
+      ) as Promise<ListAgentEgressAllowRequestsResponse>,
+    retry: false,
+  });
+  const latest = new Map<string, EgressAllowRequest>();
+  for (const request of asked.data?.items ?? []) {
+    const key = addressOf(request.host, request.port);
+    if (!latest.has(key)) latest.set(key, request);
+  }
+  return latest;
+}
+
+/** Where the agent's request for the address stands, beside its line. */
+export function RequestState({
+  request,
+}: {
+  readonly request: EgressAllowRequest | undefined;
+}) {
+  const { t } = useI18n();
+  if (request === undefined) return null;
+  return (
+    <>
+      <Badge
+        variant={
+          request.state === "allowed"
+            ? "green"
+            : request.state === "open"
+              ? "blue"
+              : "gray"
+        }
+      >
+        {/* A state from a newer server shows as sent. */}
+        {Object.hasOwn(STATES, request.state)
+          ? t(STATES[request.state])
+          : request.state}
+      </Badge>
+      {request.state === "returned" && request.reason !== null ? (
+        <Text as="span" variant="meta">
+          {t("agentEgress.state.returnedReason", { reason: request.reason })}
+        </Text>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * The button that asks the workspace's admins to allow a refused address,
+ * with a one-line note; hidden while a request is open or once allowed.
+ */
+export function AskToAllow({
+  agentId,
+  host,
+  port,
+  request,
+  onOutcome,
+}: {
+  readonly agentId: string;
+  readonly host: string;
+  readonly port: number;
+  readonly request: EgressAllowRequest | undefined;
+  readonly onOutcome: (outcome: Outcome | null) => void;
+}) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const address = addressOf(host, port);
+  const ask = useScreenWrite(
+    (client, note: string) =>
+      unwrap(
+        client.POST("/v1/agents/{id}/egress-allow-requests", {
+          params: { path: { id: agentId } },
+          body: { host, port, ...(note === "" ? {} : { note }) },
+        }),
+      ),
+    {
+      refusal: (translate, refusal, role) =>
+        reasonRefusal(translate, refusal, REFUSALS, "agent.manage", role),
+      reread: (client) => [agentRequestsKey(client, agentId)],
+      after: "settled",
+    },
+    {
+      onDone: (answer) => {
+        setOpen(false);
+        onOutcome({
+          kind: "notice",
+          text: t(
+            answer.outcome === "already_requested"
+              ? "agentEgress.request.alreadyRequested"
+              : "agentEgress.request.sent",
+            { address },
+          ),
+        });
+      },
+      onRefused: (text) => setError(text),
+    },
+  );
+  if (request?.state === "open" || request?.state === "allowed") return null;
+  return (
+    <>
+      <RowAction
+        aria-label={t("agentEgress.request.for", { address })}
+        onClick={() => {
+          onOutcome(null);
+          setError(null);
+          setOpen(true);
+        }}
+      >
+        {t("agentEgress.request.action")}
+      </RowAction>
+      <FormDialog
+        open={open}
+        onOpenChange={(next) => {
+          setError(null);
+          setOpen(next);
+        }}
+        pending={ask.isPending}
+        title={t("agentEgress.request.title", { address })}
+        description={t("agentEgress.request.body")}
+        error={error}
+        submitLabel={t("agentEgress.request.submit")}
+        pendingLabel={t("agentEgress.request.pending")}
+        onSubmit={(form) => {
+          setError(null);
+          ask.mutate(String(form.get("note") ?? "").trim());
+        }}
+      >
+        <Field>
+          <FieldLabel>{t("agentEgress.request.note")}</FieldLabel>
+          <Input name="note" maxLength={500} autoComplete="off" />
+          <FieldDescription>
+            {t("agentEgress.request.noteHint")}
+          </FieldDescription>
+        </Field>
+      </FormDialog>
+    </>
+  );
+}

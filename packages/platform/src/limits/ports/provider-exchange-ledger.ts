@@ -4,7 +4,7 @@ import type {
   SessionRefusedLimit,
 } from "@werft-ai/contracts";
 import type { BudgetChoice } from "../budget-accounts.ts";
-import type { ProviderUsage } from "../index.ts";
+import type { CallNetwork, ProviderUsage } from "../index.ts";
 
 /**
  * The ledger of provider calls the egress proxy opened before calling
@@ -51,8 +51,15 @@ export type HeldSpend = {
   costUsd: number;
   providerTokens: number;
   unknownPriceCalls: number;
+  /** The operator's word on the new call's model: it costs nothing. */
   unmetered: boolean;
-  reserves: readonly ProviderUsage[];
+  /** The session's connection's network, as its stored row says. */
+  network: CallNetwork;
+  /**
+   * Each with the word its call opened under; one without, the new call's,
+   * takes `unmetered`.
+   */
+  reserves: readonly (ProviderUsage & { unmetered?: boolean })[];
 };
 
 export type ProviderExchangeOpenResult =

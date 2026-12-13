@@ -3,8 +3,12 @@ import {
   CREDENTIAL_REVOKE_NOTICE,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
+import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
 import { userPrincipal } from "@werft-ai/testkit/callers";
-import { createCredentialBindingService } from "./credential-binding-service.ts";
+import {
+  type CredentialBindingService,
+  createCredentialBindingService,
+} from "./credential-binding-service.ts";
 import {
   type AgentAuthority,
   type Caller,
@@ -17,6 +21,7 @@ import type {
   CredentialBindingStore,
   RevokeCredentialResult,
 } from "./ports/credential-binding-store.ts";
+import { SessionServiceError } from "./service-errors.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000f1";
 const OWNER = "019a0000-0000-7000-8000-0000000000a1";
@@ -155,4 +160,93 @@ describe("credential binding service", () => {
       ),
     ).toBe("NOT_FOUND");
   });
+});
+
+describe("each store outcome keeps its code, words, status and receipt byte for byte", () => {
+  const RECEIPT = crypto.randomUUID();
+  const admin = user(AGENT_ADMIN, "member");
+  const RUN = {
+    bind: (s: CredentialBindingService) =>
+      s.bind(admin, AGENT, { credential_ref: "notion_token" }),
+    revoke: (s: CredentialBindingService) => s.revoke(admin, AGENT, BINDING.id),
+  };
+
+  const error = (
+    code: string,
+    message: string,
+    status: number,
+    details: unknown = null,
+  ) => ({ code, message, status, retry: undefined, details });
+  const NOT_FOUND = error("NOT_FOUND", "Resource not found", 404);
+  const INACTIVE = error(
+    "FORBIDDEN",
+    "This principal is no longer a member of the workspace",
+    403,
+  );
+  const OUTRANKED = error(
+    "FORBIDDEN",
+    "The caller no longer holds this right",
+    403,
+    { reason_code: "role" },
+  );
+
+  const ROWS: [keyof typeof RUN, Record<string, unknown>, unknown][] = [
+    ["bind", { outcome: "bound", binding: BINDING }, RECEIPT],
+    ["bind", { outcome: "already_bound", binding: BINDING }, null],
+    ["bind", { outcome: "actor_inactive" }, INACTIVE],
+    ["bind", { outcome: "outranked" }, OUTRANKED],
+    ["bind", { outcome: "agent_not_found" }, NOT_FOUND],
+    [
+      "bind",
+      { outcome: "ref_in_use" },
+      error(
+        "CREDENTIAL_REF_IN_USE",
+        "Credential notion_token belongs to an agent identity",
+        409,
+      ),
+    ],
+    ["revoke", { outcome: "revoked", binding: BINDING }, RECEIPT],
+    ["revoke", { outcome: "not_found" }, NOT_FOUND],
+    ["revoke", { outcome: "actor_inactive" }, INACTIVE],
+    ["revoke", { outcome: "outranked" }, OUTRANKED],
+    // The bind's own refusal is not the revoke's: it is not found there.
+    ["revoke", { outcome: "ref_in_use" }, NOT_FOUND],
+    // A kind no write answers, or a name every object inherits, is not found.
+    ...(["bind", "revoke"] as const).flatMap(
+      (method): [keyof typeof RUN, Record<string, unknown>, unknown][] =>
+        ["somewhere_else", "toString", "constructor", "__proto__"].map(
+          (outcome) => [method, { outcome }, NOT_FOUND],
+        ),
+    ),
+  ];
+
+  for (const [method, result, expected] of ROWS) {
+    test(`${method} → ${result.outcome}`, async () => {
+      const service = createCredentialBindingService({
+        authorization: createAuthorizationPolicy({ agents }),
+        store: {
+          bind: async () => result as never,
+          revoke: async () => result as never,
+          list: async () => [BINDING],
+          unboundRefs: async () => [],
+          contacts: async () => [],
+        },
+        newId: () => RECEIPT,
+      });
+      let seen: unknown;
+      try {
+        seen = (await RUN[method](service)).receipt_id;
+      } catch (thrown) {
+        if (!(thrown instanceof SessionServiceError)) throw thrown;
+        seen = {
+          code: thrown.code,
+          message: thrown.message,
+          status: API_ERROR_DEFINITIONS[thrown.code].status,
+          retry: thrown.retry,
+          details: thrown.details,
+        };
+      }
+      expect(seen).toEqual(expected);
+    });
+  }
 });

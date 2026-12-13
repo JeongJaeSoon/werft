@@ -203,7 +203,7 @@ integration("pending requests and answers on PostgreSQL", () => {
     const accepted = await createPostgresSessionUnitOfWork(
       db,
     ).acceptInputAtomic({
-      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      limits: { storageLimitBytes: 1e15 },
       principal: owner,
       idempotencyKey: crypto.randomUUID(),
       payloadHash: crypto.randomUUID(),
@@ -993,7 +993,6 @@ integration("pending requests and answers on PostgreSQL", () => {
               scopes: ["sessions:write"],
             },
             ownerId: owner.ownerId,
-            verified: true,
           },
           sessionId,
           {
@@ -1277,7 +1276,7 @@ integration("pending requests and answers on PostgreSQL", () => {
       .set({ admissionState: "active", status: "idle" })
       .where(eq(sessions.id, sessionId));
     await createPostgresSessionUnitOfWork(db).appendInputAtomic({
-      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      limits: { storageLimitBytes: 1e15 },
       principal: owner,
       sessionId,
       idempotencyKey: crypto.randomUUID(),
@@ -1926,7 +1925,7 @@ integration("pending requests and answers on PostgreSQL", () => {
     });
     expect(await agreed()).toBe("running");
     const queued = await createPostgresSessionUnitOfWork(db).appendInputAtomic({
-      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      limits: { storageLimitBytes: 1e15 },
       principal: owner,
       sessionId,
       idempotencyKey: crypto.randomUUID(),
@@ -1998,7 +1997,7 @@ integration("pending requests and answers on PostgreSQL", () => {
     });
     expect((await stream(sessionId)).at(-1)).toBe("status:failed");
     const queued = await createPostgresSessionUnitOfWork(db).appendInputAtomic({
-      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      limits: { storageLimitBytes: 1e15 },
       principal: owner,
       sessionId,
       idempotencyKey: crypto.randomUUID(),
