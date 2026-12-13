@@ -294,7 +294,6 @@ import {
 } from "./checkpoints.ts";
 import { conversationConsoleRoutes } from "./conversation-console.ts";
 import {
-  assertConversationTurnDispatch,
   conversationRuntimeBearer,
   conversationRuntimeConfigFromEnv,
   createOperatorConversationTurns,
@@ -1914,7 +1913,6 @@ const conversationTurnQueue = createPostgresConversationTurnQueue(
   db,
   secretKey,
 );
-assertConversationTurnDispatch(process.env, conversationTurnQueue);
 const topicTurnContexts = createPostgresTopicTurnContexts(db);
 const conversationReadToolStore = createPostgresConversationReadToolStore(db);
 // What a topic's live session read, in this process's memory.
