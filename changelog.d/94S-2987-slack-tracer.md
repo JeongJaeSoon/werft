@@ -1,6 +1,6 @@
 ### 운영자가 할 일
 
-- **slack 역할도 수집기로 trace를 보낸다**(JeongJaeSoon/werft#<번호>). 켜는 조건은 api와 같다(`OTEL_TRACES_EXPORTER=otlp`). 서비스 이름은 `werft-slack`이고, 새 env와 새 설정은 없다.
+- **slack 역할도 수집기로 trace를 보낸다**(JeongJaeSoon/werft#3330). 켜는 조건은 api와 같다(`OTEL_TRACES_EXPORTER=otlp`). 서비스 이름은 `werft-slack`이고, 새 env와 새 설정은 없다.
   - release의 compose 파일과 chart는 api의 수집기 쪽 키와 테넌트 키를 같은 값으로 slack에도 넘긴다(chart는 `api.extraEnv`에서). 넘기는 키는 `OTEL_TRACES_EXPORTER`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, `OTEL_EXPORTER_OTLP_PROTOCOL`, `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_EXPORTER_OTLP_TRACES_HEADERS`, `OTEL_TRACES_SAMPLER`, `OTEL_TRACES_SAMPLER_ARG`, `TRACE_TENANT_HEADER`, `TRACE_TENANT_HEADERS_FILE`, `TRACE_INSTALL_TENANT`이다. 자기 Compose 파일로 slack을 띄우면 slack `environment`에 이 키들을 api와 같은 값으로 더한다. `OTEL_SERVICE_NAME`, `TRACE_INGEST_URL`, `TRACE_CONTENT_*`는 api만 읽는다.
   - `TRACE_TENANT_HEADERS_FILE`을 쓰면 그 파일을 slack 컨테이너에도 같은 경로로 마운트한다. 파일이 없거나 mode 600이 아니면 api가 기동하지 않는 것처럼 slack의 pass도 매번 실패하고, 실패가 이어지면 slack 역할이 끝난다. 다른 수집기 쪽 값이 틀려도 같다.
   - 수집기가 느리거나 닿지 않으면 pass 끝에서 2초까지만 기다린다. 그 pass의 span은 잃고, Slack 일은 그대로 돈다.
