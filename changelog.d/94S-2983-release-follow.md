@@ -6,5 +6,5 @@
   - 미리보기 세션은 따라가지 않는다. 사람 답을 기다리며 멈춘 턴을 이어 가는 턴은 앞 설정으로 끝나고, 그다음 턴부터 새 설정이다.
   - 새 설정으로 옮길 수 없는 대화는 멈추지 않고 앞 설정으로 계속 돈다. 까닭은 여섯 가지다: 새 설정의 모델 연결이 없음, 모델이 연결의 사용할 모델에서 빠짐, 런타임 버전을 worker 이미지가 싣지 않음, 자격 증명이 에이전트에 연결되지 않음, 엔진이 다름, 설정을 확인하지 못함. Slack 스레드에는 그 release마다 한 번 "설정이 바뀌었지만 이 대화에는 적용하지 못했어요"가 올라가고, 세션 응답의 `agent.release_unapplied_reason`이 까닭을 준다. 까닭을 고치면 그다음 턴부터 옮겨진다.
   - 모델이 연결의 목록에서 빠지면 그 모델의 세션이 다음 턴부터 멈추는 동작은 그대로다. 에이전트의 지금 release가 돌 수 있는 것이면, 멈춘 세션은 다음 글에서 그 release로 다시 돈다.
-  - migration `0507_session_release_unapplied`가 `sessions`에 nullable 칸 둘(`release_unapplied_id`, `release_unapplied_reason`)을 더한다. 줄을 다시 쓰지 않고, `lock_timeout` 30초 안에 잠금을 못 얻으면 실패하므로 다시 돌리면 된다. 되돌릴 때 칸은 남겨 둬도 된다(앞 버전은 읽지도 쓰지도 않는다).
+  - migration `0508_session_release_unapplied`가 `sessions`에 nullable 칸 둘(`release_unapplied_id`, `release_unapplied_reason`)을 더한다. 줄을 다시 쓰지 않고, `lock_timeout` 30초 안에 잠금을 못 얻으면 실패하므로 다시 돌리면 된다. 되돌릴 때 칸은 남겨 둬도 된다(앞 버전은 읽지도 쓰지도 않는다).
   - api를 web보다 먼저 올린다. 옛 api와 섞인 동안 `agent.release_unapplied_reason`은 null로 읽힌다.
