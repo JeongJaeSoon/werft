@@ -26,9 +26,7 @@ export function registerEgressDestinationRoutes(
 
   apiRoute(router, "listAgentEgressDestinations", async (context) => {
     const params = requireParams(context, agentIdParamsSchema);
-    const listed = await mapped(() =>
-      service.listOfAgent(context.get("caller"), params.id),
-    );
+    const listed = await service.listOfAgent(context.get("caller"), params.id);
     return jsonWithSchema(context, egressDestinationListSchema, listed);
   });
 
