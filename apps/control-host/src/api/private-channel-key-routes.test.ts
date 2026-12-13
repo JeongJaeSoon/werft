@@ -45,6 +45,7 @@ import { registerInterruptRoutes } from "./routes/sessions/interrupt.ts";
 import { registerSessionOutputRoutes } from "./routes/sessions/outputs.ts";
 import { registerPauseRoutes } from "./routes/sessions/pause.ts";
 import { registerPendingRoutes } from "./routes/sessions/pending.ts";
+import { registerRestartRoutes } from "./routes/sessions/restart.ts";
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
 import { registerTurnToolCallRoutes } from "./routes/sessions/turn-tool-calls.ts";
 import { registerUsageRoutes } from "./routes/usage/usage.ts";
@@ -276,13 +277,12 @@ function app(reached: Record<string, unknown> = {}) {
           store: store("outcomes"),
         }),
       );
-      registerInterruptRoutes(
-        router,
-        createInterruptService({
-          authorization,
-          store: store("interrupts"),
-        } as never),
-      );
+      const interrupts = createInterruptService({
+        authorization,
+        store: store("interrupts"),
+      } as never);
+      registerInterruptRoutes(router, interrupts);
+      registerRestartRoutes(router, authorization, store("stops"), interrupts);
       registerMemberRoutes(
         router,
         createMemberService({
@@ -344,6 +344,7 @@ const ROUTES: Record<string, Call> = {
   pauseSession: { body: REVISION },
   closeSession: { body: REVISION },
   terminateSession: { body: REVISION },
+  restartSession: {},
   resumeSession: { body: REVISION },
   decideSessionRecovery: {
     body: {
