@@ -136,6 +136,12 @@ export interface WorkerCheckpointPort {
    * succeeds. Throws only when the attempt no longer owns the session.
    */
   parkBlocked?(resume: string): Promise<string | undefined>;
+  /**
+   * An input went to the engine. Until one has, a restore's changed
+   * instructions have not reached it, and captures keep pinning the
+   * checkpoint's so the next restore still finds them changed.
+   */
+  inputSent?(): void;
   /** How long the last capture that got to its publish took, in ms. */
   lastCaptureMs?(): number | undefined;
   /**

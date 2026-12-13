@@ -1637,6 +1637,7 @@ export class WorkerHost {
     }
     run.send({ message, uuid: turn.uuid });
     turn.sent = true;
+    this.checkpoints.inputSent?.();
     this.armStall(run, turn);
   }
 
