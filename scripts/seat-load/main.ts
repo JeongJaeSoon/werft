@@ -738,7 +738,9 @@ const notes = [
 // FORMAT.md's company fields. By owner group, of the turns people sent in the
 // window: `start` waits for the turn to start (turns table), and
 // `start_and_model` for its first model call (the fake model's log, so it
-// holds that call's own delay too).
+// holds that call's own delay too). `started_to_model` is that call counted
+// from the turn's start, so the wait before the turn started stays out of it.
+const startedAt = new Map(outcomes.map((o) => [o.spec_id, o.started]));
 const inWindow = (sec: number) => sec >= window[0] && sec <= window[1];
 const shortByTag = Object.fromEntries(
   [...new Set(sentTurns.map((s) => s.tag ?? "none"))].map((group) => {
@@ -749,6 +751,13 @@ const shortByTag = Object.fromEntries(
     const reached = sent.flatMap((s) => {
       const at = firstCall.get(s.spec);
       return at === undefined ? [] : [(at - s.sentMs) / 1000];
+    });
+    const afterStart = sent.flatMap((s) => {
+      const at = firstCall.get(s.spec);
+      const began = startedAt.get(s.spec);
+      return at === undefined || began == null
+        ? []
+        : [(at - started) / 1000 - began];
     });
     const starts = rows.turns.flatMap((t) => {
       const info = sessions[t.session_id];
@@ -766,6 +775,7 @@ const shortByTag = Object.fromEntries(
         sent: sent.length,
         start: stats(starts),
         start_and_model: stats(reached),
+        started_to_model: stats(afterStart),
         no_model_call: sent.length - reached.length,
       },
     ];
