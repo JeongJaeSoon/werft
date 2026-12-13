@@ -2896,8 +2896,15 @@
     {
       "idx": 508,
       "version": "7",
-      "when": 1797176043996,
-      "tag": "0508_session_release_unapplied",
+      "when": 1797167381733,
+      "tag": "0508_conversation_lease_beat",
+      "breakpoints": true
+    },
+    {
+      "idx": 509,
+      "version": "7",
+      "when": 1797179345880,
+      "tag": "0509_session_release_unapplied",
       "breakpoints": true
     }
   ]

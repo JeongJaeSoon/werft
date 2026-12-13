@@ -90,6 +90,7 @@ function sessionsAnswering(
         effective_tools: { tools: ["Read"], mcp: [] },
         policy_pins: {},
       }),
+      activeReleaseOf: async (_workspaceId, releaseId) => releaseId,
       notRunnableReason: async () => null,
       agentGitHubSettings: async () => null,
       repositoryCeiling: async () => null,
