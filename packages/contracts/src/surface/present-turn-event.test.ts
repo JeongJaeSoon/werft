@@ -332,6 +332,25 @@ describe("presentTurnEvent", () => {
     });
   });
 
+  test("the same code reads by the turn's reason: a worker that went away is not told as a lost connection", () => {
+    const summary = (terminal_reason: string | undefined) =>
+      presentTurnEvent({
+        event: "status",
+        data: {
+          phase: "idle",
+          code: "WORKER_OWNERSHIP_LOST",
+          admission_state: "active",
+          ...(terminal_reason === undefined ? {} : { terminal_reason }),
+        },
+      }).summary;
+    expect(summary("worker_gone")).toEqual([
+      { key: "session.event.workerGone" },
+    ]);
+    expect(summary("worker_ownership_lost")).toEqual([
+      { key: "session.event.workerOwnershipLost" },
+    ]);
+  });
+
   test("a stored status failure whose code this build no longer words still reads as a failure, by its code", () => {
     expect(
       presentTurnEvent({

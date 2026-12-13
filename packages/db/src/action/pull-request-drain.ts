@@ -11,7 +11,7 @@ import {
 import { and, eq, notInArray, sql } from "drizzle-orm";
 import { enqueueActionNotice } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
-import { pushRequests, sessions, slackOutbox } from "../schema.ts";
+import { pushRequests, sessions } from "../schema.ts";
 import { findPullRequest, savePullRequestIn } from "./pull-requests.ts";
 
 // Parenthesized as a whole: it sits inside `and(...)`, where a bare top-level
@@ -84,13 +84,22 @@ async function endExhausted(db: Database): Promise<void> {
   }
 }
 
+/** What the drain takes from the thread's side: whether it heard of a link. */
+export type PullRequestDrainNotices = {
+  noticeSent: (
+    tx: Database,
+    input: { sessionId: string; linkUrl: string },
+  ) => Promise<boolean>;
+};
+
 /**
  * The pull request drain's claim and settle. A claim is a token written with
  * the lease; every settle is conditioned on the token while the row is
  * `opening`, so a claim whose lease lapsed cannot write over its successor.
  */
-export function createPostgresPullRequestDrain(
+export function createPullRequestDrainWith(
   db: Database,
+  notices: PullRequestDrainNotices,
 ): PullRequestDrainStore {
   return {
     async claimNextDue(leaseMs): Promise<PullRequestJob | null> {
@@ -219,7 +228,7 @@ export function createPostgresPullRequestDrain(
           .limit(1)
           .for("update");
         if (!row) return { result: "fenced" };
-        return await write(tx, job, outcome, row.flow);
+        return await write(tx, job, outcome, row.flow, notices);
       });
     },
   };
@@ -230,6 +239,7 @@ async function write(
   job: PullRequestJob,
   outcome: PullRequestDrainOutcome,
   flow: string,
+  notices: PullRequestDrainNotices,
 ): Promise<PullRequestSettled> {
   const fence = and(
     eq(pushRequests.id, job.id),
@@ -319,24 +329,14 @@ async function write(
   }
   // The thread already heard of this pull request (an earlier push's notice
   // that links it went out): this push updated it. A thread that was never
-  // told, say its installation was revoked then, hears it opened.
-  const [told] = await tx
-    .select({ id: slackOutbox.id })
-    .from(slackOutbox)
-    .where(
-      and(
-        eq(slackOutbox.sessionId, job.sessionId),
-        eq(slackOutbox.kind, "action_notice"),
-        sql`${slackOutbox.body} ->> 'link_url' = ${opened.url}`,
-        // Only a notice Slack took counts. `uncertain` may be a send that
-        // died before it reached Slack; one still pending may wait in
-        // backoff while this one overtakes it, or be given up on later. The
-        // thread hears "opened" again then, which is true, rather than
-        // "updated" first or alone.
-        eq(slackOutbox.status, "sent"),
-      ),
-    )
-    .limit(1);
+  // told, say its installation was revoked then, hears it opened. Only a
+  // notice Slack took counts, so a thread whose earlier notice is still on
+  // its way hears "opened" again, which is true, rather than "updated" first
+  // or alone.
+  const told = await notices.noticeSent(tx, {
+    sessionId: job.sessionId,
+    linkUrl: opened.url,
+  });
   await savePullRequestIn(tx, {
     ownerId: job.ownerId,
     sessionId: job.sessionId,
@@ -363,7 +363,7 @@ async function write(
       ...cleared,
     })
     .where(fence);
-  await tell(told === undefined ? "opened" : "pr_updated", {
+  await tell(told ? "pr_updated" : "opened", {
     number: opened.number,
     url: opened.url,
   });

@@ -69,3 +69,39 @@ test("both the read and the save answer whether this deployment can archive, and
   expect(saved.conversation_turns_reported_at).toBeNull();
   expect(saved.receipt_id).toBeString();
 });
+
+test("a member who saves installation settings is refused and nothing is stored or receipted", async () => {
+  const saves: unknown[] = [];
+  const admin = createInstallationConfigAdmin({
+    authorization: createAuthorizationPolicy({
+      agents: { agentOf: async () => null, isAdmin: async () => false },
+      decisions: { record: async () => {} },
+    }),
+    source: {
+      view: async () => ({}) as InstallationConfigEntries,
+    } as InstallationConfigSource,
+    store: {
+      setValues: async (input) => {
+        saves.push(input);
+        return { changed: true };
+      },
+    },
+    sessionArchive: { available: true, reason: null },
+    runtimeReport: async () => null,
+  });
+  const member = callerFor(
+    {
+      kind: "user",
+      id: crypto.randomUUID(),
+      workspace_id: WORKSPACE,
+      role: "member",
+      scopes: [...scopesForRole("member")],
+    },
+    { kind: "web" },
+    crypto.randomUUID(),
+  );
+  await expect(
+    admin.change(member, { session_cleanup_after_days: 30 }),
+  ).rejects.toMatchObject({ code: "FORBIDDEN" });
+  expect(saves).toEqual([]);
+});

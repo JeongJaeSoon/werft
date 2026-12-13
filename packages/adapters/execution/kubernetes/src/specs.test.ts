@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type { LaunchIntent } from "@werft-ai/platform";
+import { createHash, randomBytes } from "node:crypto";
+import { isolationNetworkOf, type LaunchIntent } from "@werft-ai/platform";
 import {
   cpuQuantity,
   ENV,
@@ -156,26 +157,6 @@ describe("worker Pod", () => {
     expect(envOf()).toBeUndefined();
   });
 
-  test("the operator's turn tool call limit reaches the worker, and none is set without one", () => {
-    const envOf = (maxTurnToolCalls?: number) =>
-      (
-        podFor(
-          maxTurnToolCalls === undefined
-            ? config
-            : { ...config, maxTurnToolCalls },
-          intent,
-          "secret-name",
-          "fingerprint",
-          PROXY_ADDRESS,
-        ) as PodShape
-      ).spec.containers[0]?.env.find((e) => e.name === ENV.maxTurnToolCalls);
-    expect(envOf(5)).toEqual({
-      name: "WORKER_MAX_TURN_TOOL_CALLS",
-      value: "5",
-    });
-    expect(envOf()).toBeUndefined();
-  });
-
   test("asks no DNS server and finds the proxy in its hosts file", () => {
     expect(pod.spec.dnsPolicy).toBe("None");
     expect(pod.spec.dnsConfig).toEqual({ nameservers: ["127.0.0.1"] });
@@ -254,6 +235,77 @@ describe("worker Pod", () => {
     expect(workerLimitsOfPod(podOf(none, intent) as never)).toBeNull();
   });
 
+  test("the network annotation is a sha256 prefix of the proxy's URL, address and credential port, and the proxy URL's userinfo is not in it", () => {
+    const user = randomBytes(6).toString("hex");
+    const password = randomBytes(6).toString("hex");
+    const expected = createHash("sha256")
+      .update(
+        JSON.stringify([
+          "http://egress-proxy:3128/",
+          PROXY_ADDRESS,
+          config.egressCredentialPort,
+        ]),
+      )
+      .digest("hex")
+      .slice(0, 16);
+    expect(isolationNetworkOf(config, PROXY_ADDRESS)).toBe(expected);
+    const withUserinfo = {
+      ...config,
+      egressProxyUrl: `http://${user}:${password}@egress-proxy:3128`,
+    };
+    expect(isolationNetworkOf(withUserinfo, PROXY_ADDRESS)).toBe(expected);
+  });
+
+  test.each([
+    ["the proxy's address", () => isolationNetworkOf(config, "10.96.0.1")],
+    [
+      "the proxy's URL",
+      () =>
+        isolationNetworkOf(
+          { ...config, egressProxyUrl: "http://egress-proxy-2:3128" },
+          PROXY_ADDRESS,
+        ),
+    ],
+    [
+      "the credential port",
+      () =>
+        isolationNetworkOf(
+          { ...config, egressCredentialPort: config.egressCredentialPort + 1 },
+          PROXY_ADDRESS,
+        ),
+    ],
+  ])("a moved %s is another network value", (_, moved) => {
+    expect(moved()).not.toBe(isolationNetworkOf(config, PROXY_ADDRESS));
+  });
+
+  test.each([
+    [
+      "the bucket",
+      { objectStore: { ...config.objectStore, bucket: "other-bucket" } },
+    ],
+    [
+      "the region",
+      { objectStore: { ...config.objectStore, region: "us-east-1" } },
+    ],
+    [
+      "the workspace capacity",
+      { workspaceSizeBytes: config.workspaceSizeBytes * 2 },
+    ],
+    [
+      "the disk limit",
+      { ephemeralStorageBytes: config.ephemeralStorageBytes * 2 },
+    ],
+    ["the tmpfs size", { tmpfsSizeBytes: config.tmpfsSizeBytes * 2 }],
+  ])("a moved %s is another stamp and the same network value", (_, moved) => {
+    const other = { ...config, ...moved };
+    expect(isolationStampFor(other, PROXY_ADDRESS)).not.toBe(
+      isolationStampFor(config, PROXY_ADDRESS),
+    );
+    expect(isolationNetworkOf(other, PROXY_ADDRESS)).toBe(
+      isolationNetworkOf(config, PROXY_ADDRESS),
+    );
+  });
+
   test("a changed disk limit is another isolation stamp", () => {
     expect(
       isolationStampFor(
@@ -276,6 +328,7 @@ describe("worker Pod", () => {
     expect(pod.metadata.annotations).toEqual({
       "werft.bootstrap-fingerprint": "fingerprint",
       "werft.isolation": isolationStampFor(config, PROXY_ADDRESS),
+      "werft.isolation-network": isolationNetworkOf(config, PROXY_ADDRESS),
       "werft.launch-spec": "f".repeat(64),
       "werft.operation-id": "op-1",
     });

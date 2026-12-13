@@ -26,11 +26,18 @@ export type RuntimeResumePlan =
       localTranscriptResume?: true;
       sessionStore?: TranscriptMirror;
       /**
-       * CLAUDE.md as committed at the commit the checkpoint pinned, for a
-       * restored workspace the preparer never read one from. Absent, the
-       * preparer's answer stands.
+       * CLAUDE.md as committed at the session branch's tip, read by the
+       * restore, or at the commit the checkpoint pinned when that could not
+       * be read; for a restored workspace the preparer never read one from.
+       * Absent, the preparer's answer stands.
        */
       committedInstructions?: () => string | null;
+      /**
+       * Set by a restore whose `committedInstructions`, read at the session
+       * branch's tip, differ from those the checkpoint pinned: the engine's
+       * recorded system prompt still carries the old ones.
+       */
+      instructionsChanged?: true;
       /**
        * The checkpoint revision this run resumes from, set by a restore:
        * what the worker reports as restored rather than the claim's pointer.

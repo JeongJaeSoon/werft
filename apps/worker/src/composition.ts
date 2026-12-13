@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import {
   type BootstrapClaimResponse,
+  IMAGE_PACKAGES_FILE,
   type RuntimeConfig,
   repositoryInstructionsOn,
   type SessionRuntime,
@@ -19,6 +20,7 @@ import {
 } from "@werft-ai/runtime-core";
 import { installedRuntimes } from "@werft-ai/runtime-registry";
 import { REPAIR_TOOL_PATH } from "./attribution-repair.ts";
+import { fetchBranchInstructions } from "./branch-instructions.ts";
 import type { WorkerCheckpointPort } from "./checkpoint.ts";
 import type { WorkerConfig, WorkerTimeouts } from "./config.ts";
 import { createConsoleLogger, type WorkerLogger } from "./console-logger.ts";
@@ -34,6 +36,7 @@ import {
   IMAGE_GIT_HOOKS,
   writeGitTrailers,
 } from "./git-trailers.ts";
+import { handInImagePackages, readImagePackages } from "./image-packages.ts";
 import { placeInstructionFiles } from "./instruction-files.ts";
 import { sessionMemoryFolder } from "./memory-folder.ts";
 import { messageOf } from "./message-of.ts";
@@ -92,6 +95,13 @@ export function createWorkerHost(
     overrides.engines ?? new EngineProcesses("/proc", config.runtime.cwd);
   const logger = overrides.logger ?? createConsoleLogger();
   const imageHooks = existsSync(IMAGE_GIT_HOOKS) ? IMAGE_GIT_HOOKS : undefined;
+  const warn = (message: string, fields: Record<string, unknown>) =>
+    logger.warn(message, fields);
+  // Only the image's own transport hands a list in.
+  const imageList =
+    overrides.gateway === undefined
+      ? readImagePackages(IMAGE_PACKAGES_FILE, warn)
+      : undefined;
   const gateway =
     overrides.gateway ??
     new HttpWorkerGatewayClient({
@@ -99,7 +109,10 @@ export function createWorkerHost(
       credential: config.bootstrapNonce,
       requestTimeoutMs: config.timeouts.requestTimeoutMs,
       egressBind: createEgressBind({ proxy: egressProxyOf(process.env) }),
-      warn: (message, fields) => logger.warn(message, fields),
+      warn,
+      ...(imageList === undefined
+        ? {}
+        : { imagePackagesDigest: imageList.digest }),
     });
   const runtime = imageRuntime();
   const instructionFiles = runtime.descriptor.instructionFiles;
@@ -125,6 +138,17 @@ export function createWorkerHost(
         ...checkpointFingerprints(config),
         gateway,
         instructionsCommit: () => workspace.instructionsCommit(),
+        // A workspace swapped in by a test has no branch to read.
+        ...(overrides.workspace === undefined
+          ? {
+              refreshInstructions: (input) =>
+                fetchBranchInstructions({
+                  ...input,
+                  instructionFiles,
+                  egressTransport: config.egressCredentialUrl,
+                }),
+            }
+          : {}),
         logger: checkpointLogger,
         objectPrefix: config.objectStore.scope,
         objects:
@@ -196,6 +220,17 @@ export function createWorkerHost(
         workspace,
       ),
     imageRuntime: parseImageRuntime(runtime.imageFingerprint()),
+    ...(imageList !== undefined && gateway instanceof HttpWorkerGatewayClient
+      ? {
+          imagePackages: (claim: BootstrapClaimResponse) =>
+            handInImagePackages(
+              (request) => gateway.imagePackages(request),
+              imageList,
+              claim,
+              warn,
+            ),
+        }
+      : {}),
     logger,
     objectStoreAccess: objectToken,
     runtimes: overrides.runtimes ?? workerRuntimeRegistry(config, engines),
@@ -207,9 +242,6 @@ export function createWorkerHost(
         eventCodecFor,
       }),
     timeouts: config.timeouts,
-    ...(config.maxTurnToolCalls === undefined
-      ? {}
-      : { maxTurnToolCalls: config.maxTurnToolCalls }),
     workspace,
     ...(overrides.workspaceQuota === undefined
       ? {}
@@ -317,11 +349,8 @@ export function runtimeStart(
       ...(launch.egressReportToken === undefined
         ? {}
         : { egressReportToken: launch.egressReportToken }),
-      // Not in runtimeProfile: the fingerprint must not move with a
-      // variable's value, and a resumed run reads them from its claim again.
-      ...(launch.runtimeConfig.env === undefined
-        ? {}
-        : { userEnvironment: launch.runtimeConfig.env }),
+      // `launch.runtimeConfig.env`, which only an older server sends, is
+      // dropped unread: user variables are retired.
     },
     bindings: {
       ...profile.bindings,

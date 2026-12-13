@@ -1,6 +1,7 @@
-// Test scene only: an overheard post's turn that finds every slot taken past
-// its leaseBy, over the queue, the turn's end and its channel's tally as the
-// api and the endings pass call them. One body for PGlite and PostgreSQL.
+// Test scene only: an overheard post's turn whose runtime, busy with turns
+// out, asks again only past its leaseBy, over the queue, the turn's end and
+// its channel's tally as the api and the endings pass call them. One body for
+// PGlite and PostgreSQL.
 import { randomUUID } from "node:crypto";
 import {
   CONVERSATION_TURN_LEASE_MS,
@@ -25,18 +26,19 @@ import { conversationTurnQueueFixture } from "./conversation-turn-queue.ts";
 
 const TEAM = "T0QUEUE";
 const CHANNEL = "C0QUEUE";
-const CELLS = 2;
+// The turns the runtime has out, with no room to ask for another.
+const OUT = 2;
 // How old the post is when its turn is queued.
 const POST_AGE_MS = 100_000;
 
 /** What the scene saw, for its test to compare. */
 export type StaleOverheardTurnScene = {
   issued: string;
-  /** Slots in use when the overheard turn was queued. */
+  /** Turns out when the overheard turn was queued. */
   out: number;
-  /** The turn at its leaseBy to the millisecond, every slot still taken. */
+  /** The turn at its leaseBy to the millisecond, the runtime not yet asking. */
   atLeaseBy: unknown;
-  /** What a lease past it handed out. */
+  /** What the runtime's next ask, past it, was handed. */
   offered: string | null;
   /** The turn a millisecond past its leaseBy. */
   past: unknown;
@@ -64,12 +66,10 @@ export async function staleOverheardTurnScene(
       runtimeId,
       now: at(ms),
       leaseMs: CONVERSATION_TURN_LEASE_MS,
-      cells: CELLS,
     });
 
-  // Every slot: two called turns out.
   let out = 0;
-  for (let i = 0; i < CELLS; i += 1) {
+  for (let i = 0; i < OUT; i += 1) {
     await queue.enqueue(await fixture.turn(), {
       inputId: conversationInputIdSchema.parse(randomUUID()),
       attempt: 1,

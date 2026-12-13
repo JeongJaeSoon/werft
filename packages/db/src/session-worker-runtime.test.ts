@@ -50,7 +50,7 @@ async function create(): Promise<string> {
     agentReleaseId: await fixtureRelease(db),
     model: TEST_MODEL,
     message: "hello",
-    limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+    limits: { storageLimitBytes: 1e15 },
   });
   if (created.outcome !== "accepted") throw new Error(created.outcome);
   return created.response.session_id;

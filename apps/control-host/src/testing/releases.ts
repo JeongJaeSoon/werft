@@ -34,18 +34,23 @@ import { eq } from "drizzle-orm";
  */
 export async function workspaceRelease(
   db: Database,
-  options: { workspaceId?: string; model?: string } = {},
+  options: {
+    workspaceId?: string;
+    model?: string;
+    card?: Record<string, unknown>;
+  } = {},
 ): Promise<{ workspaceId: string; releaseId: string }> {
   const workspaceId = options.workspaceId ?? randomUUID();
   const releaseId = await releaseOnConnection(db, {
     workspaceId,
     model: options.model ?? TEST_MODEL,
     connection: testSpecSource().connection,
+    ...(options.card === undefined ? {} : { card: options.card }),
   });
   return { workspaceId, releaseId };
 }
 
-/** The owner id tests used to name freely: now a workspace's, so a uuid. */
+/** The owner id of tests' default workspace, so a uuid. */
 export const TEST_OWNER = "0a0a0a0a-0000-4000-8000-00000000000a";
 
 /** A release in `workspaceId`'s workspace (TEST_OWNER's by default). */
@@ -74,6 +79,8 @@ export async function releaseOnConnection(
     model: string;
     /** The rest of the spec, where a test needs other than the default. */
     spec?: Partial<SpecSource>;
+    /** Card fields over the bare default, e.g. a `capabilities` that names more. */
+    card?: Record<string, unknown>;
   },
 ): Promise<string> {
   const workspaceId = input.workspaceId ?? TEST_OWNER;
@@ -102,6 +109,7 @@ export async function releaseOnConnection(
       model: input.model,
       capabilities: { mcp: null },
       rules: [],
+      ...input.card,
     },
     contentSha256: "0".repeat(64),
   });

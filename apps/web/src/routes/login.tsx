@@ -7,7 +7,7 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import { loginMethodsQuery } from "../api/queries.ts";
 import { AuthPage, FormError, Notice } from "../components/auth-page.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
-import { errorKey, useI18n } from "../i18n/i18n.tsx";
+import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { useLeave } from "../services.tsx";
 
 declare module "@tanstack/react-router" {
@@ -35,6 +35,13 @@ export function safeRedirect(value: unknown): string | undefined {
   if (!value.startsWith("/") || value.startsWith("//")) return undefined;
   if (value.includes("\\")) return undefined;
   return value;
+}
+
+/** On this form a 401 or 429 is about the password just typed. */
+function passwordRefusal(code: string): MessageKey {
+  if (code === "UNAUTHORIZED") return "login.wrongCredentials";
+  if (code === "RATE_LIMITED") return "login.tooManyAttempts";
+  return errorKey(code);
 }
 
 /** Where the Google round trip returns to after the callback; per tab. */
@@ -158,7 +165,7 @@ export function LoginScreen() {
           />
         </Field>
         {login.error ? (
-          <FormError>{t(errorKey(login.error.code))}</FormError>
+          <FormError>{t(passwordRefusal(login.error.code))}</FormError>
         ) : null}
         <Button type="submit" disabled={login.isPending}>
           {login.isPending ? t("login.submitting") : t("login.submit")}

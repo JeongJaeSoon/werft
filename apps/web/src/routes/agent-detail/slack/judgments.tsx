@@ -1,4 +1,5 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
+import { isApiError } from "@werft-ai/client";
 import type { AgentDetail } from "@werft-ai/contracts";
 import {
   Badge,
@@ -17,6 +18,7 @@ import {
 } from "@werft-ai/ui";
 import { useId } from "react";
 import { LoadFailure } from "../../../components/load-failure.tsx";
+import { reasonCode } from "../../../components/refusal.ts";
 import { useI18n } from "../../../i18n/i18n.tsx";
 import {
   proposalResultLabel,
@@ -38,7 +40,17 @@ import { SECTION, SECTION_TARGET, slackReason } from "./shared.ts";
 
 // Channel, then the counts (numbers end-aligned), then the reasons.
 const CHANNEL_COLUMNS =
-  "minmax(8rem,1fr) max-content max-content minmax(0,2fr)";
+  "minmax(8rem,1fr) max-content max-content max-content max-content minmax(0,2fr)";
+
+/**
+ * The channel's judgments put off to a later batch: stopped before the model
+ * while its one call place was held, and recorded with that reason.
+ */
+const deferredOf = (channel: {
+  reasons: readonly { reason: string; count: number }[];
+}) =>
+  channel.reasons.find((reason) => reason.reason === "concurrency_limited")
+    ?.count ?? 0;
 // When, channel, decision and reason, then the link.
 const RECENT_COLUMNS =
   "max-content minmax(6rem,1fr) max-content minmax(0,1fr) minmax(0,1fr) max-content";
@@ -46,14 +58,17 @@ const RECENT_COLUMNS =
 /**
  * The instruction file M1 judges with: the active release's snapshot, and
  * whether the repository's branch has moved past it (`newer`; false when
- * GitHub was not read).
+ * GitHub was not read). A refusal no retry mends (`headRefusal`, the read's
+ * reason code) says where to fix it; one that may mend says nothing.
  */
 function InstructionsLine({
   release,
   newer,
+  headRefusal,
 }: {
   readonly release: AgentDetail["active_release"];
   readonly newer: boolean;
+  readonly headRefusal: unknown;
 }) {
   const { t } = useI18n();
   const snapshot = release?.instructions_snapshot;
@@ -78,6 +93,10 @@ function InstructionsLine({
       ),
     );
     if (newer) lines.push(t("slack.judgments.instructionsNewer"));
+    if (headRefusal === "github_refused")
+      lines.push(t("slack.judgments.headRefused"));
+    if (headRefusal === "github_api_base")
+      lines.push(t("slack.judgments.headApiBase"));
     if (snapshot.kind === "refused")
       lines.push(t("agent.releases.instructionsRefused"));
     if (snapshot.kind === "text" && snapshot.truncated)
@@ -174,6 +193,7 @@ export function SlackJudgments({
           newer={
             !head.isError && head.data?.state === "read" && head.data.newer
           }
+          headRefusal={isApiError(head.error) ? reasonCode(head.error) : null}
         />
         {forbidden ? (
           <Text variant="sub">{t("slack.judgments.forbidden")}</Text>
@@ -212,7 +232,7 @@ export function SlackJudgments({
             <GridTable
               aria-label={t("slack.judgments.byChannel")}
               columns={CHANNEL_COLUMNS}
-              align={["start", "end", "end", "start"]}
+              align={["start", "end", "end", "end", "end", "start"]}
               narrowAt={640}
               narrowCards={true}
               framed
@@ -223,6 +243,12 @@ export function SlackJudgments({
                 </GridTableColumnHeader>
                 <GridTableColumnHeader>
                   {t("slack.judgments.count")}
+                </GridTableColumnHeader>
+                <GridTableColumnHeader>
+                  {t("slack.judgments.deferred")}
+                </GridTableColumnHeader>
+                <GridTableColumnHeader>
+                  {t("slack.judgments.unlistenedDropped")}
                 </GridTableColumnHeader>
                 <GridTableColumnHeader>
                   {t("slack.judgments.speakRate")}
@@ -245,6 +271,19 @@ export function SlackJudgments({
                     className="tabular-nums"
                   >
                     {channel.judgments}
+                  </GridTableCell>
+                  <GridTableCell
+                    cardLabel={t("slack.judgments.deferred")}
+                    className="tabular-nums"
+                  >
+                    {deferredOf(channel)}
+                  </GridTableCell>
+                  <GridTableCell
+                    cardLabel={t("slack.judgments.unlistenedDropped")}
+                    className="tabular-nums"
+                  >
+                    {/* An api before the count sends none. */}
+                    {channel.unlistened_dropped ?? 0}
                   </GridTableCell>
                   <GridTableCell
                     cardLabel={t("slack.judgments.speakRate")}

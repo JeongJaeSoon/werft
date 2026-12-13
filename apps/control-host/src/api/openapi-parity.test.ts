@@ -24,6 +24,7 @@ import type {
   DirectMessageReadService,
   DirectMessageWriteService,
   DmSettingsService,
+  EgressAllowRequestService,
   EgressDenialReadService,
   EgressDestinationService,
   EnvVariableService,
@@ -65,8 +66,8 @@ import type {
 import type { AccountLinkCookies } from "./account-link-cookie.ts";
 import { createApiApp } from "./app.ts";
 import type { GitHubWebhookSettingsAdmin } from "./github-webhook-settings.ts";
+import type { InstallationStatusReader } from "./installation/installation-status.ts";
 import type { InstallationConfigAdmin } from "./installation-config.ts";
-import type { InstallationStatusReader } from "./installation-status.ts";
 import type { LoginSettingsAdmin } from "./login-settings.ts";
 import type { LostCheckpointNoticesAdmin } from "./lost-checkpoint-notices.ts";
 import { buildOpenApiDocument, DOCUMENTED_ROUTE_SCOPES } from "./openapi.ts";
@@ -144,6 +145,7 @@ import { registerSessionCleanupRoutes } from "./routes/sessions/session-cleanups
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
 import { registerTimelineRoutes } from "./routes/sessions/timeline.ts";
 import { registerTurnToolCallRoutes } from "./routes/sessions/turn-tool-calls.ts";
+import type { ConversationRolloutAdmin } from "./routes/surface/conversation-rollout-admin.ts";
 import { registerConversationTurnRoutes } from "./routes/surface/conversation-turns.ts";
 import { registerDirectMessageWriteRoutes } from "./routes/surface/direct-message-writes.ts";
 import { registerDirectMessageRoutes } from "./routes/surface/direct-messages.ts";
@@ -159,8 +161,8 @@ import { registerSlackNoticeRoutes } from "./routes/surface/slack-notice.ts";
 import { registerSlackSecretRoutes } from "./routes/surface/slack-secrets.ts";
 import { registerSlackSettingsRoutes } from "./routes/surface/slack-settings.ts";
 import { registerUsageRoutes } from "./routes/usage/usage.ts";
+import { registerEgressAllowRequestRoutes } from "./routes/workers/egress-allow-requests.ts";
 import { registerEgressDestinationRoutes } from "./routes/workers/egress-destinations.ts";
-import type { SlackNoticeService } from "./slack-notice-service.ts";
 import type { SlackSettingsAdmin } from "./slack-settings.ts";
 
 // Routes the OpenAPI table declares but no Hono handler serves yet. Shrink
@@ -250,6 +252,7 @@ function apiApp() {
       registerEnvVariableRoutes(router, {} as EnvVariableService);
       registerWorkspaceMcpServerRoutes(router, {} as WorkspaceMcpService);
       registerEgressDestinationRoutes(router, {} as EgressDestinationService);
+      registerEgressAllowRequestRoutes(router, {} as EgressAllowRequestService);
       registerSkillRoutes(router, {} as SkillService);
       registerSkillRepositoryRoutes(router, {} as SkillRepositoryService);
       registerPauseRoutes(router, {} as SessionService);
@@ -267,7 +270,7 @@ function apiApp() {
         router,
         {} as GitHubWebhookSettingsAdmin,
       );
-      registerSlackNoticeRoutes(router, {} as SlackNoticeService);
+      registerSlackNoticeRoutes(router, {} as ConversationRolloutAdmin);
       registerInstallationConfigRoutes(router, {} as InstallationConfigAdmin);
       registerLostCheckpointNoticeRoutes(
         router,

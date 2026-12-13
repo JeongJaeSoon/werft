@@ -3,6 +3,7 @@ import type { RecordedRequest } from "./fake-anthropic.ts";
 import { startFakeAnthropicServer, textReply } from "./fake-anthropic.ts";
 import {
   bucketFrom,
+  createAdmissionLog,
   createRefusalLog,
   rateLimitResponse,
 } from "./fake-bucket.ts";
@@ -208,6 +209,49 @@ describe("createRefusalLog", () => {
     expect(log.after(0).map((r) => r.n)).toEqual([2, 3]);
     expect(log.after(2)).toEqual([
       { n: 3, at: "2026-12-07T00:00:03.000Z", spec_id: "c", class: 2 },
+    ]);
+    expect(log.after(3)).toEqual([]);
+  });
+});
+
+describe("createAdmissionLog", () => {
+  test("numbers each admitted request with its class and tokens, gives those past a number, and keeps the latest only", () => {
+    let at = Date.parse("2026-12-13T00:00:00.000Z");
+    const log = createAdmissionLog(2, () => {
+      at += 1000;
+      return new Date(at);
+    });
+    log.add("a", { input: 6000, output: 300, class: 0 });
+    log.add(null, { input: 4000, output: 150, class: null });
+    expect(log.after(0)).toEqual([
+      {
+        n: 1,
+        at: "2026-12-13T00:00:01.000Z",
+        spec_id: "a",
+        class: 0,
+        input_tokens: 6000,
+        output_tokens: 300,
+      },
+      {
+        n: 2,
+        at: "2026-12-13T00:00:02.000Z",
+        spec_id: null,
+        class: null,
+        input_tokens: 4000,
+        output_tokens: 150,
+      },
+    ]);
+    log.add("c", { input: 12000, output: 600, class: 2 });
+    expect(log.after(0).map((r) => r.n)).toEqual([2, 3]);
+    expect(log.after(2)).toEqual([
+      {
+        n: 3,
+        at: "2026-12-13T00:00:03.000Z",
+        spec_id: "c",
+        class: 2,
+        input_tokens: 12000,
+        output_tokens: 600,
+      },
     ]);
     expect(log.after(3)).toEqual([]);
   });

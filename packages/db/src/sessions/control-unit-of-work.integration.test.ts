@@ -113,7 +113,7 @@ integration("session terminate on PostgreSQL", () => {
   async function queuedSession(partition: string) {
     const ownerId = crypto.randomUUID();
     const result = await inputs().acceptInputAtomic({
-      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      limits: { storageLimitBytes: 1e15 },
       principal: { ownerId },
       idempotencyKey: crypto.randomUUID(),
       payloadHash: crypto.randomUUID(),
@@ -289,7 +289,7 @@ integration("session terminate on PostgreSQL", () => {
     const { session, launch: l, claimed } = await bound("tx");
     await deliver(claimed);
     const appended = await inputs().appendInputAtomic({
-      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      limits: { storageLimitBytes: 1e15 },
       principal: { ownerId: session.ownerId },
       sessionId: session.session_id,
       idempotencyKey: crypto.randomUUID(),
@@ -407,8 +407,8 @@ integration("session terminate on PostgreSQL", () => {
       ({ message }) => message === "Terminate control transaction completed",
     );
     expect(record?.request_id).toBe(requestId);
+    expect(record?.session_id).toBe(session.session_id);
     expect(record?.fields).toMatchObject({
-      session_id: session.session_id,
       outcome: "accepted",
       attempts: 1,
     });
@@ -661,12 +661,12 @@ integration("session terminate on PostgreSQL", () => {
       expect.objectContaining({
         event: "control.result",
         message: "Control result recorded",
+        session_id: session.session_id,
         fields: expect.objectContaining({
           operation: "terminate",
           outcome: "succeeded",
           reason_code: "execution_gone",
           control_id: result.response.receipt_id,
-          session_id: session.session_id,
           duration_ms: expect.any(Number),
           effect_ms: expect.any(Number),
         }),
@@ -937,14 +937,22 @@ integration("session terminate on PostgreSQL", () => {
     expect(await statusFrames(session)).toHaveLength(stopped.length);
   });
 
-  test("an exit that leaves the turn unknown puts recovery_required on the stream", async () => {
-    const { session, launch: l, claimed } = await bound("stream-unknown");
+  test("an exit nobody asked for fails the turn as gone and puts the session, still active, on the stream", async () => {
+    const { session, launch: l, claimed } = await bound("stream-gone");
     await deliver(claimed);
     await confirmExecutionGone(db, l.executionId);
     const frames = await statusFrames(session);
     expect(frames).toEqual([
       { phase: "running" },
-      { phase: "failed", admission_state: "recovery_required" },
+      {
+        phase: "idle",
+        admission_state: "active",
+        code: "WORKER_OWNERSHIP_LOST",
+        terminal_reason: "worker_gone",
+        message:
+          "the worker went away before the turn was finalized; the session goes on from its last checkpoint",
+        failed_turn_count: 1,
+      },
     ]);
     expect(frames.at(-1)).toMatchObject(await readsAs(session));
   });

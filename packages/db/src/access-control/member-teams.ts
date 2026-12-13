@@ -128,14 +128,6 @@ function joinedTeams(
 // Changing a team is the workspace's managers' alone.
 const TEAM_MANAGERS: readonly string[] = MANAGEMENT_ROLES["team.manage"] ?? [];
 
-type TeamOperation =
-  | "create_team"
-  | "rename_team"
-  | "delete_team"
-  | "add_team_member"
-  | "remove_team_member"
-  | "set_team_member_role";
-
 async function actorManagesTeams(
   tx: Database,
   actor: TeamActor,
@@ -249,27 +241,6 @@ async function teamOf(
     revision: row.revision,
     memberCount: counted?.n ?? 0,
   };
-}
-
-async function writeReceipt(
-  tx: Database,
-  actor: TeamActor,
-  input: {
-    id: string;
-    operation: TeamOperation;
-    targetRef: unknown;
-    result: unknown;
-  },
-) {
-  await insertPrincipalReceipt(tx, actor.principal, {
-    id: input.id,
-    ownerId: actor.principal.ownerId,
-    actor: receiptActorOf(actor.principal),
-    operation: input.operation,
-    targetRef: input.targetRef,
-    result: input.result,
-    status: "succeeded",
-  });
 }
 
 // Two renames racing to one free name: the live-name index refuses the
@@ -517,10 +488,13 @@ export function createPostgresTeamStore(db: Database): TeamStore {
           .set({ role: input.role })
           .where(eq(memberTeamMembers.id, current.id));
         await bumpRevision(tx, team.id);
-        await writeReceipt(tx, actor, {
+        await insertPrincipalReceipt(tx, actor.principal, {
           id: input.receiptId,
+          ownerId: actor.principal.ownerId,
+          actor: receiptActorOf(actor.principal),
           operation: "set_team_member_role",
           targetRef: { user_id: userId, workspace_id: actor.workspaceId },
+          status: "succeeded",
           result: {
             team_id: team.id,
             team_name: team.name,
@@ -825,10 +799,13 @@ async function changeMember(
     await bumpRevision(tx, team.id);
     // Written on the person, not the team: their receipt list is where they
     // learn which team they were put in or taken out of.
-    await writeReceipt(tx, actor, {
+    await insertPrincipalReceipt(tx, actor.principal, {
       id: input.receiptId,
+      ownerId: actor.principal.ownerId,
+      actor: receiptActorOf(actor.principal),
       operation: add ? "add_team_member" : "remove_team_member",
       targetRef: { user_id: userId, workspace_id: actor.workspaceId },
+      status: "succeeded",
       result: { team_id: team.id, team_name: team.name },
     });
     const [after] = await tx

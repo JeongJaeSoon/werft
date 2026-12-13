@@ -26,6 +26,7 @@ import {
 } from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
+import { TxSignal } from "../tx-abort.ts";
 import {
   adminByManagingRole,
   administers,
@@ -548,12 +549,12 @@ async function ownerlessAgent(tx: Database, agentId: string) {
   return row?.ownerless === true;
 }
 
-// Thrown to roll back an admin row that still left no live admin.
-class StillOwnerless extends Error {}
+// Rolls back an admin row that still left no live admin.
+const stillOwnerless = new TxSignal("still_ownerless");
 
-// Thrown when every sampled team member went between the unlocked read and
-// the locks: others may be live, and a fresh read may find them.
-class SampleGone extends Error {}
+// Every sampled team member went between the unlocked read and the locks:
+// others may be live, and a fresh read may find them.
+const sampleGone = new TxSignal("sample_gone");
 export const SAMPLE_ATTEMPTS = 3;
 
 /**
@@ -570,7 +571,7 @@ export async function assignOwnerless(
     try {
       return await assignOwnerlessOnce(db, input, readMembers);
     } catch (error) {
-      if (!(error instanceof SampleGone)) throw error;
+      if (!sampleGone.caught(error)) throw error;
       if (attempt === SAMPLE_ATTEMPTS) return { outcome: "subject_changing" };
     }
   }
@@ -690,7 +691,7 @@ async function assignOwnerlessOnce(
                 .limit(1)
                 .for("share");
         if (!someone) {
-          if (members.length === TEAM_MEMBERS_LOCKED) throw new SampleGone();
+          if (members.length === TEAM_MEMBERS_LOCKED) throw sampleGone.abort();
           return inactive("team_no_active_member");
         }
         const [added] = await tx
@@ -709,7 +710,7 @@ async function assignOwnerlessOnce(
       }
       // The one rule the list reads: whoever was named must leave a live
       // admin, whatever committed since the checks above.
-      if (await ownerlessAgent(tx, agentId)) throw new StillOwnerless();
+      if (await ownerlessAgent(tx, agentId)) throw stillOwnerless.abort();
       await writeSucceededReceipt(tx, actor.principal, {
         id: input.receiptId,
         operation: "assign_ownerless_agent_admin",
@@ -724,7 +725,7 @@ async function assignOwnerlessOnce(
       };
     });
   } catch (error) {
-    if (error instanceof StillOwnerless) {
+    if (stillOwnerless.caught(error)) {
       return inactive(
         subject.kind === "user" ? "user_disabled" : "team_no_active_member",
       );

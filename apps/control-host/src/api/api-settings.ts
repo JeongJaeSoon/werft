@@ -27,8 +27,8 @@ export type ApiSettings = {
   logLevel: LogLevel;
   sse: {
     batchMaxBytes?: number;
-    maxStreams?: number;
-    maxStreamsPerOwner?: number;
+    /** Removed settings still set, named in a warning when streams start. */
+    noLongerRead?: readonly string[];
   };
   webDistDir?: string;
   signIn: {
@@ -42,6 +42,9 @@ export type ApiSettings = {
 const MAX_AUTH_WINDOW_SEC = 86_400;
 const MAX_AUTH_LIMIT = 1_000_000;
 const HEADER_NAME = /^[A-Za-z0-9-]+$/;
+// No person's streams are refused any more; past eight awake ones the
+// idlest rests instead (routes/sessions/events.ts).
+const NO_LONGER_READ_SSE = ["SSE_MAX_STREAMS", "SSE_MAX_STREAMS_PER_OWNER"];
 
 export class ApiSettingsError extends Error {
   constructor(readonly problems: readonly string[]) {
@@ -53,25 +56,16 @@ export function apiSettingsFromEnv(
   environment: Record<string, string | undefined>,
 ): ApiSettings {
   const { problems, read } = settingProblems();
-  // Unset keeps the platform default.
-  const optionalInteger = (
-    name: string,
-    rule: { min: number; max?: number },
-  ) =>
-    environment[name] === undefined
-      ? undefined
-      : integerSetting(environment, name, rule);
   const leaseTtlMs = read(() =>
     heartbeatTtlMsFromEnv(environment.HEARTBEAT_TTL_SEC),
   );
   const logLevel = read(() => logLevelFromEnv(environment.LOG_LEVEL));
   const sse = {
+    // Unset keeps the platform default.
     batchMaxBytes: read(() =>
-      optionalInteger("SSE_REPLAY_MAX_BYTES", { min: 1 }),
-    ),
-    maxStreams: read(() => optionalInteger("SSE_MAX_STREAMS", { min: 1 })),
-    maxStreamsPerOwner: read(() =>
-      optionalInteger("SSE_MAX_STREAMS_PER_OWNER", { min: 1 }),
+      environment.SSE_REPLAY_MAX_BYTES === undefined
+        ? undefined
+        : integerSetting(environment, "SSE_REPLAY_MAX_BYTES", { min: 1 }),
     ),
   };
   const rule = (
@@ -132,6 +126,9 @@ export function apiSettingsFromEnv(
     ),
   );
   if (problems.length > 0) throw new ApiSettingsError(problems);
+  const noLongerRead = NO_LONGER_READ_SSE.filter(
+    (name) => environment[name] !== undefined,
+  );
   return {
     leaseTtlMs: leaseTtlMs as number,
     logLevel: logLevel as LogLevel,
@@ -139,10 +136,7 @@ export function apiSettingsFromEnv(
       ...(sse.batchMaxBytes === undefined
         ? {}
         : { batchMaxBytes: sse.batchMaxBytes }),
-      ...(sse.maxStreams === undefined ? {} : { maxStreams: sse.maxStreams }),
-      ...(sse.maxStreamsPerOwner === undefined
-        ? {}
-        : { maxStreamsPerOwner: sse.maxStreamsPerOwner }),
+      ...(noLongerRead.length === 0 ? {} : { noLongerRead }),
     },
     ...(webDistDir === undefined ? {} : { webDistDir }),
     signIn: {

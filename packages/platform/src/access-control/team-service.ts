@@ -35,31 +35,63 @@ import {
 // admin), and the store re-reads that role under a share lock in the
 // transaction that writes.
 
-// The caller's role fell between the decision and the write.
-const OUTRANKED = () =>
-  new SessionServiceError(
-    "FORBIDDEN",
-    "The caller no longer holds team.manage",
-    undefined,
-    { reason_code: "role" },
-  );
-const NAME_TAKEN = () =>
-  new SessionServiceError(
-    "ALREADY_EXISTS",
-    "A team by that name already exists in this workspace",
-  );
+type AgentIds = { agentIds: readonly string[] };
 
-const BUDGET_LIMIT_CHANGED = () =>
-  new SessionServiceError(
-    "REVISION_CONFLICT",
-    "The team's budget limit changed since expected_revision; read it again",
-  );
+// What each refusal a team store answers becomes, whichever write answered it.
+const REFUSALS = {
+  not_found: NOT_FOUND,
+  not_member: NOT_FOUND,
+  // The caller's role fell between the decision and the write.
+  actor_inactive: () =>
+    new SessionServiceError(
+      "FORBIDDEN",
+      "The caller no longer holds team.manage",
+      undefined,
+      { reason_code: "role" },
+    ),
+  name_taken: () =>
+    new SessionServiceError(
+      "ALREADY_EXISTS",
+      "A team by that name already exists in this workspace",
+    ),
+  member_disabled: () =>
+    new SessionServiceError(
+      "MEMBER_DISABLED",
+      "The member is disabled; reactivate them first",
+    ),
+  managing_team_emptied: (result: AgentIds) =>
+    MANAGING_TEAM_EMPTIED(result.agentIds),
+  conflict: () =>
+    new SessionServiceError(
+      "REVISION_CONFLICT",
+      "Agents changed who may use them while the team was archived; try again",
+    ),
+  manages_agents: (result: AgentIds) =>
+    new SessionServiceError(
+      "TEAM_MANAGES_AGENTS",
+      "The team manages agents; give them another managing team first",
+      undefined,
+      { agent_ids: result.agentIds },
+    ),
+  revision_conflict: () =>
+    new SessionServiceError(
+      "REVISION_CONFLICT",
+      "The team's budget limit changed since expected_revision; read it again",
+    ),
+};
+type Refusal = keyof typeof REFUSALS;
 
-const MEMBER_DISABLED = () =>
-  new SessionServiceError(
-    "MEMBER_DISABLED",
-    "The member is disabled; reactivate them first",
-  );
+/** Throws a refusal's error; any other outcome comes back, narrowed. */
+function accepted<R extends { outcome: string }>(
+  result: R,
+  own: Partial<Record<Refusal, () => SessionServiceError>> = {},
+): Exclude<R, { outcome: Refusal }> {
+  if (Object.hasOwn(REFUSALS, result.outcome)) {
+    const outcome = result.outcome as Refusal;
+    throw (own[outcome] ?? REFUSALS[outcome])(result as never);
+  }
+  return result as Exclude<R, { outcome: Refusal }>;
+}
 
 export function teamView(team: Team): TeamView {
   return {
@@ -144,28 +176,20 @@ export function createTeamService(deps: {
     const actor = await manager(caller);
     const receiptId = newId();
     const input = { actor, receiptId, teamId, userId };
-    const result = add
-      ? await store.addMember(input)
-      : await store.removeMember(input);
-    switch (result.outcome) {
-      case "not_found":
-        throw NOT_FOUND();
-      case "not_member":
-        throw new SessionServiceError(
-          "NOT_FOUND",
-          "No active member of this workspace has that user id",
-        );
-      case "actor_inactive":
-        throw OUTRANKED();
-      case "member_disabled":
-        throw MEMBER_DISABLED();
-      case "managing_team_emptied":
-        throw MANAGING_TEAM_EMPTIED(result.agentIds);
-      case "unchanged":
-        return { team: teamView(result.team), receipt_id: null };
-      default:
-        return { team: teamView(result.team), receipt_id: receiptId };
-    }
+    const result = accepted(
+      add ? await store.addMember(input) : await store.removeMember(input),
+      {
+        not_member: () =>
+          new SessionServiceError(
+            "NOT_FOUND",
+            "No active member of this workspace has that user id",
+          ),
+      },
+    );
+    return {
+      team: teamView(result.team),
+      receipt_id: result.outcome === "unchanged" ? null : receiptId,
+    };
   }
 
   return {
@@ -226,20 +250,15 @@ export function createTeamService(deps: {
     ): Promise<TeamChangeResponse> {
       const actor = await manager(caller);
       const receiptId = newId();
-      const result = await store.create({
-        actor,
-        receiptId,
-        teamId: newId(),
-        name: request.name,
-      });
-      switch (result.outcome) {
-        case "name_taken":
-          throw NAME_TAKEN();
-        case "actor_inactive":
-          throw OUTRANKED();
-        default:
-          return { team: teamView(result.team), receipt_id: receiptId };
-      }
+      const result = accepted(
+        await store.create({
+          actor,
+          receiptId,
+          teamId: newId(),
+          name: request.name,
+        }),
+      );
+      return { team: teamView(result.team), receipt_id: receiptId };
     },
 
     async renameTeam(
@@ -249,24 +268,13 @@ export function createTeamService(deps: {
     ): Promise<TeamChangeResponse> {
       const actor = await manager(caller);
       const receiptId = newId();
-      const result = await store.rename({
-        actor,
-        receiptId,
-        teamId,
-        name: request.name,
-      });
-      switch (result.outcome) {
-        case "not_found":
-          throw NOT_FOUND();
-        case "name_taken":
-          throw NAME_TAKEN();
-        case "actor_inactive":
-          throw OUTRANKED();
-        case "unchanged":
-          return { team: teamView(result.team), receipt_id: null };
-        default:
-          return { team: teamView(result.team), receipt_id: receiptId };
-      }
+      const result = accepted(
+        await store.rename({ actor, receiptId, teamId, name: request.name }),
+      );
+      return {
+        team: teamView(result.team),
+        receipt_id: result.outcome === "unchanged" ? null : receiptId,
+      };
     },
 
     async deleteTeam(
@@ -275,27 +283,8 @@ export function createTeamService(deps: {
     ): Promise<DeleteTeamResponse> {
       const actor = await manager(caller);
       const receiptId = newId();
-      const result = await store.delete({ actor, receiptId, teamId });
-      switch (result.outcome) {
-        case "not_found":
-          throw NOT_FOUND();
-        case "actor_inactive":
-          throw OUTRANKED();
-        case "conflict":
-          throw new SessionServiceError(
-            "REVISION_CONFLICT",
-            "Agents changed who may use them while the team was archived; try again",
-          );
-        case "manages_agents":
-          throw new SessionServiceError(
-            "TEAM_MANAGES_AGENTS",
-            "The team manages agents; give them another managing team first",
-            undefined,
-            { agent_ids: result.agentIds },
-          );
-        default:
-          return { receipt_id: receiptId };
-      }
+      accepted(await store.delete({ actor, receiptId, teamId }));
+      return { receipt_id: receiptId };
     },
 
     async setTeamMemberRole(
@@ -306,29 +295,19 @@ export function createTeamService(deps: {
     ): Promise<TeamChangeResponse> {
       const actor = await manager(caller);
       const receiptId = newId();
-      const result = await store.setMemberRole({
-        actor,
-        receiptId,
-        teamId,
-        userId,
-        role: request.role,
-      });
-      switch (result.outcome) {
-        case "not_found":
-        case "not_member":
-          throw NOT_FOUND();
-        case "actor_inactive":
-          throw OUTRANKED();
-        case "member_disabled":
-          throw MEMBER_DISABLED();
-        // A role change never empties a team: every role counts.
-        case "managing_team_emptied":
-          throw MANAGING_TEAM_EMPTIED(result.agentIds);
-        case "unchanged":
-          return { team: teamView(result.team), receipt_id: null };
-        default:
-          return { team: teamView(result.team), receipt_id: receiptId };
-      }
+      const result = accepted(
+        await store.setMemberRole({
+          actor,
+          receiptId,
+          teamId,
+          userId,
+          role: request.role,
+        }),
+      );
+      return {
+        team: teamView(result.team),
+        receipt_id: result.outcome === "unchanged" ? null : receiptId,
+      };
     },
 
     // Read and changed by those who manage teams alone: a team's own members
@@ -355,30 +334,23 @@ export function createTeamService(deps: {
     ): Promise<PutTeamBudgetLimitResponse> {
       const actor = await manager(caller);
       const receiptId = newId();
-      const result = await store.setBudgetLimit({
-        actor,
-        receiptId,
-        teamId,
-        limit: { costUsd: request.cost_usd, tokens: request.tokens },
-        ...(request.expected_revision === undefined
-          ? {}
-          : { expectedRevision: request.expected_revision }),
-      });
-      switch (result.outcome) {
-        case "not_found":
-          throw NOT_FOUND();
-        case "actor_inactive":
-          throw OUTRANKED();
-        case "revision_conflict":
-          throw BUDGET_LIMIT_CHANGED();
-        default:
-          return {
-            team_id: teamId,
-            limit: budgetLimitView(result.limit),
-            revision: result.revision,
-            receipt_id: result.outcome === "set" ? receiptId : null,
-          };
-      }
+      const result = accepted(
+        await store.setBudgetLimit({
+          actor,
+          receiptId,
+          teamId,
+          limit: { costUsd: request.cost_usd, tokens: request.tokens },
+          ...(request.expected_revision === undefined
+            ? {}
+            : { expectedRevision: request.expected_revision }),
+        }),
+      );
+      return {
+        team_id: teamId,
+        limit: budgetLimitView(result.limit),
+        revision: result.revision,
+        receipt_id: result.outcome === "set" ? receiptId : null,
+      };
     },
 
     addTeamMember: (caller: Caller, teamId: string, userId: string) =>

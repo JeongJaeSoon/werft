@@ -28,7 +28,6 @@ import {
   createM1Judge,
   M1_ASK_AGAIN_LONGEST_MS,
   M1_ATTEMPTS,
-  M1_RECHECK_MS,
   M1_SUMMARY_COPY_RUN,
   type M1Release,
   type M1Subject,
@@ -1165,7 +1164,7 @@ describe("M1 after a 429 from the provider", () => {
   });
 });
 
-describe("M1 back from its 429 wait asks for its cell again", () => {
+describe("M1 back from its 429 wait", () => {
   // The posts were heard at 0: worth a judgment for three minutes.
   const till = new Date(OVERHEARD_FRESH_MS);
   const back = MENTION_TURN_RETRY_DELAYS_MS[1];
@@ -1173,69 +1172,6 @@ describe("M1 back from its 429 wait asks for its cell again", () => {
   // batch's deadline less a call.
   const ONCE_ENDED_AT =
     JUDGMENT_BATCH_DEADLINE_MS / 2 - CONVERSATION_CALL_TIMEOUT_MS;
-
-  test("with no cell free it waits in line: given back till its posts are three minutes old, it asks again each second and calls again once one is free, a minute after it began", async () => {
-    const time = virtualTime();
-    const asked: { at: number; until: number }[] = [];
-    const called: number[] = [];
-    const { judge, runs } = judgeWith([rateLimited(), quietAnswer()], {
-      clock: time.clock,
-      sleep: time.sleep,
-      onRun: () => called.push(time.clock()),
-    });
-    const judged = await judge.judge(subjectOf(post("a", "1.1")), {
-      wait: {
-        till,
-        start: async () => {},
-        resume: async (until) => {
-          asked.push({ at: time.clock(), until: until.getTime() });
-          return time.clock() < 60_000 ? "waiting" : true;
-        },
-      },
-    });
-    expect(asked).toEqual(
-      Array.from({ length: 51 }, (_, n) => ({
-        at: back + n * M1_RECHECK_MS,
-        until: OVERHEARD_FRESH_MS,
-      })),
-    );
-    expect(time.sleeps).toEqual([back, ...Array(50).fill(M1_RECHECK_MS)]);
-    expect(called).toEqual([0, 60_000]);
-    expect(called[1]).toBeGreaterThan(ONCE_ENDED_AT);
-    expect(runs).toHaveLength(2);
-    expect(judged.record?.verdict.outcome).toBe("judged");
-    expect(judged.record?.attempts).toBe(2);
-  });
-
-  test("with no cell free till its posts are three minutes old, it has waited them out: it asks no more, calls no more and records nothing, failed or other", async () => {
-    const time = virtualTime();
-    const asked: number[] = [];
-    const { judge, runs } = judgeWith([rateLimited(), quietAnswer()], {
-      clock: time.clock,
-      sleep: time.sleep,
-    });
-    const judged = await judge.judge(subjectOf(post("a", "1.1")), {
-      wait: {
-        till,
-        start: async () => {},
-        // A cell is never free.
-        resume: async () => {
-          asked.push(time.clock());
-          return "waiting";
-        },
-      },
-    });
-    // Each second from its wait's end to the last before the three minutes.
-    expect(asked).toHaveLength((OVERHEARD_FRESH_MS - back) / M1_RECHECK_MS);
-    expect(asked.at(-1)).toBe(OVERHEARD_FRESH_MS - M1_RECHECK_MS);
-    expect(time.clock()).toBe(OVERHEARD_FRESH_MS);
-    expect(runs).toHaveLength(1);
-    expect(judged).toMatchObject({
-      record: null,
-      waitedOut: true,
-      modelCalled: true,
-    });
-  });
 
   test("a 429 after its wait is waited like the first, and a third, doubling from a mention turn's wait when it asks for none: the limit ends no judgment, and the answer after them is the record", async () => {
     const time = virtualTime();

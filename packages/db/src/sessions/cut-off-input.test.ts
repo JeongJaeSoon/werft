@@ -56,7 +56,7 @@ const CATALOG: SessionCatalog = testSessionCatalog({
     },
   },
 });
-const LIMITS = { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 };
+const LIMITS = { storageLimitBytes: 1e15 };
 const PREPENDED = `${CUT_OFF_INPUT_LINE}\n\nfirst input\n\nsecond input`;
 
 let client: PGlite;
@@ -194,8 +194,10 @@ describe("the turn right after a cut-off turn", () => {
     await send(worker.sessionId, "second input");
     const next = await nextWorker(worker.sessionId);
 
-    const first = await delivered(next);
+    const { queued_at: queuedAt, ...first } = await delivered(next);
     const again = await delivered(next);
+    // Only the first hand-out says when the turn was queued.
+    expect(queuedAt).toBeDefined();
     expect(again).toEqual(first);
     expect(again.message.split(CUT_OFF_INPUT_LINE)).toHaveLength(2);
     expect(await recordOf(worker.sessionId, 2)).toMatchObject({

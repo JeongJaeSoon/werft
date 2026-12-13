@@ -2,6 +2,7 @@ import {
   DEFAULT_USER_LOCALE,
   eventText,
   eventToolCall,
+  isLostWorkerTurnReason,
   SLACK_NOTICE_MESSAGES,
   type SlackNoticeMessage,
   slackMirrorCorrelationIdSchema,
@@ -19,10 +20,7 @@ import type {
   SurfaceUnansweredTurn,
   SurfaceWorkReportDue,
 } from "@werft-ai/platform";
-import {
-  askAgainAfter,
-  WORKER_OWNERSHIP_LOST_REASON,
-} from "@werft-ai/platform";
+import { askAgainAfter } from "@werft-ai/platform";
 import {
   SlackApiError,
   type SlackDirectMessageApi,
@@ -354,6 +352,7 @@ export function slackThreadNoticeEntry(
             held_from_ts: notice.held.fromTs,
             held_turns: notice.held.turns,
             ...(notice.held.hidden ? { held_kind: "hidden" } : {}),
+            ...(notice.held.bots ? { held_kind: "bot_talk" } : {}),
           }),
     },
     dedupeKey: slackThreadNoticeDedupeKey(notice.onceKey),
@@ -596,11 +595,10 @@ export async function enqueueSlackTurnAnswers(deps: {
   for (const turn of turns) {
     const link_url = sessionUrl(deps.consoleOrigin, turn.sessionId);
     const locale = turn.locale ?? DEFAULT_USER_LOCALE;
-    // How the turn ended decides its notice: one its worker's lost lease
-    // ended says so, whatever was refused before the lease went.
+    // How the turn ended decides its notice: one its worker's going away
+    // ended says so, whatever was refused before the worker went.
     const ownershipLost =
-      turn.state === "failed" &&
-      turn.terminalReason === WORKER_OWNERSHIP_LOST_REASON;
+      turn.state === "failed" && isLostWorkerTurnReason(turn.terminalReason);
     // A turn of unknown outcome with no save point before it offers to run
     // it again in a new context.
     const startFresh = !ownershipLost && turn.startFreshOffered === true;
@@ -608,7 +606,7 @@ export async function enqueueSlackTurnAnswers(deps: {
       turn.state === "completed" || ownershipLost || startFresh
         ? null
         : turn.budgetRefusal;
-    // One of the session's own limits: the owner's Execution limits lift it,
+    // One of the session's own limits: the owner's Execution settings lift it,
     // not waiting, so it is told in place of "try again".
     const sessionLimit =
       turn.state === "completed" || ownershipLost || startFresh
@@ -631,6 +629,7 @@ export async function enqueueSlackTurnAnswers(deps: {
           locale,
           sessionId: turn.sessionId,
           turnId: turn.turnId,
+          reason: turn.terminalReason,
           ...(link_url === undefined ? {} : { linkUrl: link_url }),
         })
       : startFresh
