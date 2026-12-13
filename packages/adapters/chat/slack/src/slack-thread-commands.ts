@@ -1,13 +1,32 @@
-import type { SlackNoticeMessage } from "@werft-ai/contracts";
+import { type SlackNoticeMessage, slackUserKindOf } from "@werft-ai/contracts";
 import {
   inboundHandling,
   type JudgmentBufferStore,
   lifecycleStopOf,
   type SurfaceBindingLookup,
+  type SurfaceInboundClaim,
   type ThreadCommand,
+  threadCommandOf,
 } from "@werft-ai/platform";
+import { unescapeSlackText } from "./slack-entities.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
+import { withoutBotMention } from "./slack-mention.ts";
 import type { SlackNoticeSink } from "./slack-notice-sink.ts";
+
+/**
+ * A person's `!` command alone, in a post put to the agent (a mention, or any
+ * post in a DM); null for any other post and for a bot's.
+ */
+export function slackThreadCommand(
+  event: { text: string; bot_id?: string | undefined },
+  botUserId: string,
+  putToAgent: boolean,
+): ThreadCommand | null {
+  if (event.bot_id !== undefined || !putToAgent) return null;
+  return threadCommandOf(
+    unescapeSlackText(withoutBotMention(event.text, botUserId)),
+  );
+}
 
 /**
  * A command's key is its post: Slack sends a mention as two events and
@@ -40,27 +59,37 @@ export type ThreadCommandDeps = {
 /**
  * Runs a person's `!` command where the handling table hears it: the post is
  * then no turn, no input of the thread's work and never judged. False where
- * the table does not (the binding's mode off, a lifecycle stop, no binding):
- * the post goes on as any other there.
+ * the table does not (the binding's mode off, a lifecycle stop, no binding),
+ * for no command, and for someone from another organization, whose post goes
+ * on as their mention, which the decision to submit refuses.
  */
 export async function runThreadCommand(
   deps: ThreadCommandDeps,
-  post: {
-    command: ThreadCommand;
+  command: ThreadCommand | null,
+  asked: {
     workspaceId: string;
     agentId: string;
     installationId: string;
-    slackAppId: string;
-    teamId: string;
-    channelId: string;
+    claim: Pick<SurfaceInboundClaim, "slackAppId" | "teamId">;
+    event: { channel: string; ts: string; user: string };
+    user: Parameters<typeof slackUserKindOf>[0];
     threadTs: string;
-    ts: string;
-    slackUserId: string;
     dm: boolean;
     /** The inbox row's ids, for the log. */
     ids: Record<string, unknown>;
   },
 ): Promise<boolean> {
+  if (command === null) return false;
+  if (slackUserKindOf(asked.user, asked.claim.teamId) === "external") {
+    return false;
+  }
+  const post = {
+    ...asked,
+    slackAppId: asked.claim.slackAppId,
+    teamId: asked.claim.teamId,
+    channelId: asked.event.channel,
+    ts: asked.event.ts,
+  };
   const place = await deps.buffer.place({
     kind: "channel",
     workspaceId: post.workspaceId,
@@ -93,7 +122,7 @@ export async function runThreadCommand(
     });
     return false;
   }
-  const { name } = post.command;
+  const { name } = command;
   // Each command its own branch; `help` and `unknown` only answer.
   switch (name) {
     case "help":
@@ -106,7 +135,7 @@ export async function runThreadCommand(
         teamId: post.teamId,
         channelId: post.channelId,
         threadTs: post.threadTs,
-        slackUserId: post.slackUserId,
+        slackUserId: post.event.user,
         reason: `command_${name}`,
         notice: { message: ANSWER[name] },
         onceKey: `${post.installationId}:${slackCommandKey(post)}`,
