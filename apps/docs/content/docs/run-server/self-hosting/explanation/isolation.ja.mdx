@@ -10,200 +10,257 @@ outcome: "backend ごとの信頼境界と失敗時の動作を理解します"
 <a id="개요" />
 ## 概要
 
-Docker backend と Kubernetes backend が worker を隔離し、execution を回収する理由を説明します。運用設定は[設定契約](/run-server/self-hosting/reference/configuration)、復旧判断は[停止したセッションの復旧](/run-server/self-hosting/recover-sessions)が正本です。
+このページでは、セキュリティ運用者が Docker backend と Kubernetes backend で worker がどのように隔離され、資格情報とネットワーク境界がどう強制され、障害や設定変更時に実行がどう回収されるかを理解できるように説明します。運用設定は[設定契約](/run-server/self-hosting/reference/configuration)、停止したセッションの復旧手順は[停止したセッションの復旧](/run-server/self-hosting/recover-sessions)に従います。
 
 <a id="제어-역할과-실행" />
 ## 制御ロールと実行
 
-reconciler pass（`main.ts reconciler --once`、package script `reconciler`）は一つの batch を処理して終了します。lease の期限を独自には解釈しません。API が heartbeat を受けると `workers.lease_expires_at` に期限時刻を記録し、reconciler はその時刻と DB 時計を比較します。`HEARTBEAT_TTL_SEC` は API だけが読み（既定 30、12 以下または 86400 超では起動拒否。[API 設定](/run-server/self-hosting/reference/configuration)参照）、reconciler はこの値が設定されていれば起動しません。変更前に対象だけを確認するには dry-run を明示します。未処理 row または `queued` turn だけを自動再配送し、実行中または状態を証明できない row は session を `failed` にして明示的な復旧対象として残します。
+control host は `reconciler` と `scheduler` の二つのバックグラウンドロールでセッション実行と worker のライフサイクルを管理します。どちらも one-shot pass（`--once`）として動作し、Compose の `apps` profile では監督ループが子プロセス（`--serve`）を常駐させたまま IPC で pass を直列実行します。
 
-compose の `apps` profile では `reconciler` サービスがこの pass を既定で繰り返します。role 名だけを指定した `main.ts reconciler` が監督ループで、pass はループが起動した子プロセス（`main.ts reconciler --serve`）で実行します。子はループから IPC 要求を受けるたびに一つの pass を実行し、次の要求を待ちます。pass ごとに bun を起動してモジュールを読み直すと、pass 自体の数倍の CPU を使い、待機中の stack でも一つの role がコアの数十 % を使っていたためです。pool は現在も pass ごとに開いて閉じます。失敗した pass、制限時間超過で kill された pass、終了信号を受けた pass は子とともに終了するため、次の pass は新しいプロセスで動きます。pass 間に子が終了した場合は失敗 pass と数えます。pass は重複せず直列に実行します。healthcheck は `main.ts reconciler --health` です。ループが SIGTERM を受けると、新しい pass を開始せず、進行中の pass に SIGTERM を送り、10 秒後に SIGKILL します。書き込みごとに transaction を使うため、どこで中断しても損失はありません。compose の `stop_grace_period` は 20s です。compose は監督ループを使う三つの role（reconciler・scheduler・slack）に `BUN_OPTIONS=--smol` を渡します。ループ、子、healthcheck がすべて継承し、GC を頻繁に実行して heap を小さく保ちます。
+監督ループを使う三つのロール（`reconciler`・`scheduler`・`slack`）は `BUN_OPTIONS=--smol` を継承して GC を頻繁に実行しヒープを小さく保ちます。失敗・タイムアウト・終了信号を受けた pass は子プロセスごと終了し、次の pass は新しい子プロセスで動きます。DB プールは pass ごとに開閉します。
 
-pass の最終段階はツール呼び出しの projection です。前回の pass 後に蓄積した `tool_use`・`tool_result` イベントを対応付け、`tool_calls` と日別合計の `tool_call_days` に記録します。使用量 API（`GET /v1/usage/tools`）はイベントを再解析せず、この二つの表だけを読みます。一つの transaction でイベントを 5,000 個ずつ、pass ごとに 10 秒間処理し、残りは次の pass が引き継ぎます。batch が statement timeout（10 秒）に達したら、batch を 10 分の 1 に縮小して再処理し、縮小サイズを `tool_call_progress.batch_size` に即 commit します。pass timeout（60 秒）が中断しても、次の pass はそのサイズから始めるため、最終的に一つの batch は通過します。timeout なしで完了した pass はサイズを 10 倍ずつ戻します（設定値に達すると NULL）。timeout ごとに `Tool call batch timed out` ログ（`batch_size`、`retry_size`）を即時記録し、pass 終了時の `Tool calls projected` には `timed_out_batches` として回数を残します。進捗位置は `tool_call_progress.applied_through`（イベント id）です。cursor は 60 秒より古いイベントまでしか進めないため、遅れて commit された小さい id のイベントも取りこぼしません。新しいイベントは次の pass が再読し、再適用しても結果は同じです。そのため新しい呼び出しが API に現れるまで、通常一つの pass 分（10 秒余り）かかります。migration 後の最初の pass 群は cursor 0 から既存イベントを埋めます（backfill）。backfill 中の API のツール集計は処理済み範囲だけを反映します。dry-run は projection しません。
+| ロール | ループ実行コマンド | ヘルスチェックコマンド | Compose `stop_grace_period` |
+| --- | --- | --- | --- |
+| reconciler | `main.ts reconciler`（`--once` / `reconciler`） | `main.ts reconciler --health` | `20s` |
+| scheduler | `main.ts scheduler`（`--once` / `scheduler`） | `main.ts scheduler --health` | `45s` |
 
-scheduler pass も one-shot です（`main.ts scheduler --once`、package script `scheduler`）。compose の `scheduler` サービスは同じ監督ループで繰り返します（`main.ts scheduler`、healthcheck は `main.ts scheduler --health`）。pass 間の待機 5 秒、pass 制限時間 180 秒（Docker 停止猶予 120 秒 + 要求期限 30 秒より大きい。kubernetes backend は [Kubernetes 実行 backend](/run-server/self-hosting/reference/configuration)参照）、連続失敗 3、health 期限 200 秒（待機 + 制限時間より大きい）はコードに固定されており、意味は上記 reconciler と同じです。env で変えられるのは `SCHEDULER_STATUS_FILE`（`/tmp/scheduler-status.json`、compose は渡しません）だけです。別の pass が lock を保持していて省略した pass は exit 75 で終了し、成功でも失敗でもありません。省略だけが続くと成功がないため、stale 時間後に unhealthy になります。処理は完了したものの今回助けられないセッションを残した pass（launch が backoff 中（`launch_backoff_count`）、直前に quarantine された（`launch_quarantined_count`）、交代上限を使い切った（`replacement_exhausted_count`）セッション）は exit 76（degraded）で終了します。この状態は DB にあり再起動で解消しないため、degraded は連続失敗に数えず、失敗 streak を切ります。health は最近の degraded pass を healthy として reason に `completed degraded` を記録し、status には `lastDegradedAt` を残します（`lastSuccessAt` は問題のない pass だけ）。同じ pass に他の失敗が一つでもあれば従来どおり exit 1 です。ループが SIGTERM を受けると、進行中の pass は次の安全地点（pass lock 喪失時に止まる地点と同じ）で停止して新規予約をやめ、30 秒以内に終わらなければ kill されます。pass が待っていた worker 停止は、kill 後も daemon 上で続きます（Engine 25 以降は要求が切れても stop を取り消しません）。compose の `stop_grace_period` は 45s です。
+<a id="reconciler와-도구-호출-투영" />
+### reconciler とツール呼び出しの投影
 
-kill intent（terminate、lease 期限切れ、quarantine）の実行時、pass は worker の turn drain を待ちません。stop を要求し、5 秒以内に終わらなければ `kills_stopping_count` に数えて先へ進み、失敗には数えません。daemon は SIGTERM 後、120 秒が経過すると SIGKILL し、次の pass がコンテナの消失を確認して slot を返します。drain 期限を超えた claimed worker の交代と launch intent のない orphan コンテナの停止も同じです（orphan は `orphan_stopping_count` に数え、消えるまで slot を占有します）。unclaimed worker の交代は待ちます。turn がなくすぐ終わり、交代を試みるたびに交代上限を消費するためです。それでも unclaimed コンテナを削除・再作成する経路では、pass が一回の停止を最後まで待つ場合があります。そのため pass 制限時間は stop timeout + request timeout より大きく置きます。
+reconciler は一度に 1 batch だけを処理します。lease 期限は独自に計算せず、API が heartbeat 受信時に記録した `workers.lease_expires_at` と DB 時計を比較します。`HEARTBEAT_TTL_SEC`（既定 `30`、`12` 以下または `86400` 超で起動拒否、[API 設定](/run-server/self-hosting/reference/configuration)）は API だけが読み、reconciler はこの変数が設定されていると起動を拒否します。
 
-コンテナの create・start 要求が要求期限（30 秒）以内に応答しない場合、コンテナができたか不明なため、launch 失敗には数えません。nonce を破棄せず、backoff も設定しません。その pass は失敗（exit 1）で終了します。次の pass が inspect し、存在すれば採用します（作成だけなら開始します）。なければその時点で launch 失敗に数えます。その際 nonce を破棄して backoff を設定し、結局作成されない create が slot を保持し続けず、失敗上限で quarantine されるようにします。破棄後に遅れて作成されたコンテナは、失敗した試行として削除します。daemon が拒否応答した場合（4xx・5xx）は従来どおり launch 失敗に数えます。scheduler を停止しても worker は終了しません。slot は pass が worker 不在を確認してからだけ返します。一つの pass は、① 生きている `executions` row を Docker と照合（コンテナがなければ同じ intent で再作成、exit 済みなら `terminated` を記録して削除）、② launch intent のない管理コンテナをログ後に停止し、コンテナが消えた worker ネットワークを削除、または外れた proxy を再接続、③ `EXECUTION_SLOT_LIMIT` 内で unassigned session ごとに intent を commit → コンテナ作成、④ 終了 session の workspace volume 回収、の順に進みます。
+変更前に対象だけを確認するには dry-run を明示します。reconciler は未処理行と `queued` turn のみを自動再配送し、実行中または状態を証明できない行はセッションを `failed` に遷移させて明示的な復旧対象とします。SIGTERM を受けると監督ループは新規 pass を止め、進行中 pass に SIGTERM を送って `10` 秒後に SIGKILL します。書き込みごとにトランザクションを使うため中断してもデータ損失はありません。
 
-worker コンテナには Docker socket・host HOME を渡しません。env は bootstrap claim 用の `WORKER_EXECUTION_ID`・`WORKER_EXECUTION_GENERATION`・`WORKER_BOOTSTRAP_NONCE`・`WORKER_GATEWAY_URL`、tmpfs を指す `HOME`、egress proxy を指す `HTTP_PROXY`・`HTTPS_PROXY`・`NO_PROXY`（大文字・小文字の両表記。`NO_PROXY` は proxy 自身の名前）、Bun の `node:http`・`node:https` と Node にその変数を使わせる `NODE_USE_ENV_PROXY=1`、proxy の credential route を指す `WORKER_EGRESS_CREDENTIAL_URL`（[credential route](#provider-키와-저장소-자격-증명)）、object store 名の `S3_BUCKET`・`AWS_REGION` とセッション prefix の `WORKER_OBJECT_PREFIX`（`sessions/<sessionId>/`）です。scheduler は bucket と region がなければ起動しません。object store の資格情報と endpoint は渡しません。worker は proxy の object store route だけで object store に到達し、その route が境界です（同節）。worker 側の `scopedCheckpointObjectStore` は prefix 外 key を要求前に拒否する早期失敗にすぎません。worker 内で `@werft-ai/storage` を import するのは一つのファイルだけで、アーキテクチャテストが強制します。Docker daemon が create 要求本文を応答に返す場合に備え、backend はエラーメッセージから nonce を除去します。`/tmp`・HOME tmpfs は worker uid/gid 所有で mount します。`/workspace` named volume は Docker がイメージの同じパスから初期化するため、worker イメージは `/workspace` を worker uid 所有で事前作成する必要があります（イメージ契約）。worker イメージは `WORKER_IMAGE` で指定します。pass 全体は Postgres session advisory lock（`scheduler:pass`）で直列化し、重複実行はログだけを残して省略します。同じ Docker daemon を複数の設置環境で共有するなら `EXECUTION_INSTALLATION_ID` を環境ごとに異なる値にします。未設定では scheduler は起動しません（adapter だけが試験用の既定値 `local` を持ちます）。同じ値の二つの環境が daemon を共有すると、互いのコンテナを orphan として回収します。
+pass の最終段階はツール呼び出しの投影です（dry-run では省略）。前回 pass 以降に蓄積した `tool_use`・`tool_result` イベントを対応付けて `tool_calls` と日別合計 `tool_call_days` に記録し、`GET /v1/usage/tools` はイベントを再解析せずこの二表だけを読みます。
+
+- 1 トランザクションあたり `5,000` 件ずつ、pass あたり `10` 秒間処理し、残りは次の pass に引き継ぎます。
+- statement timeout（`10` 秒）に掛かるとバッチサイズを `1`/`10` に縮小して再試行し、`tool_call_progress.batch_size` にコミットして `Tool call batch timed out`（`batch_size`・`retry_size`）を残します。pass timeout（`60` 秒）で中断しても次の pass は縮小サイズから継続します。timeout なしで完了するとサイズを `10` 倍ずつ規定値（`NULL`）へ戻し、pass 終了時に `Tool calls projected`（`timed_out_batches`）を記録します。
+- カーソル `tool_call_progress.applied_through` は `60` 秒より古いイベントまでしか進めないため、遅れてコミットされた小さい ID を取りこぼしません。新しい呼び出しは通常 pass `1` 回（約 `10` 秒）で API に反映され、migration 直後はカーソル `0` から既存イベントを backfill します。
+
+<a id="scheduler-루프와-pass-순서" />
+### scheduler ループと pass 順序
+
+scheduler のタイミングはコードに固定されています。pass 間待機 `5` 秒、pass 制限時間 `180` 秒（Docker 停止猶予 `120` 秒 + 要求期限 `30` 秒より大、Kubernetes 設定は[設定契約](/run-server/self-hosting/reference/configuration)）、連続失敗許容 `3` 回、health 期限 `200` 秒です。環境変数で変更できるのは `SCHEDULER_STATUS_FILE`（`"/tmp/scheduler-status.json"`、Compose は未設定）だけです。
+
+pass 全体は PostgreSQL session advisory lock（`scheduler:pass`）で直列化されます。終了コードと状態の意味は次のとおりです。
+
+| 終了コード | 状態 | 意味 |
+| --- | --- | --- |
+| `0` | 正常（`lastSuccessAt`） | pass が正常完了 |
+| `75` | ロック省略 | 別 pass が lock を保持（成功・失敗に含めず、続くと health stale） |
+| `76` | degraded（`lastDegradedAt`） | 処理は終えたが backoff（`launch_backoff_count`）・quarantine（`launch_quarantined_count`）・交代上限到達（`replacement_exhausted_count`）セッションあり（`completed degraded`、連続失敗 streak をリセット） |
+| `1` | 失敗 | その他のエラー発生 |
+
+SIGTERM を受けると進行中の pass は次の安全地点で新規予約を止め、`30` 秒以内に終わらなければ強制終了します。scheduler を止めても稼働中の worker は終了せず、slot は次回 pass が worker 不在を確認してから返還されます。1 回の pass は次の順で進みます。
+
+1. 生きている `executions` 行を Docker と照合し、欠損コンテナを同じ intent で再作成し、終了済みコンテナは `terminated` を記録して削除します。
+2. launch intent のない管理コンテナをログ出力後に停止し、コンテナが消えた worker ネットワークを削除するか外れた proxy を再接続します。
+3. `EXECUTION_SLOT_LIMIT` 内で未割当セッションごとに intent をコミットしてコンテナを作成します。
+4. 終了セッションの workspace volume を回収します。
+
+kill intent（terminate・lease 期限切れ・quarantine）、drain 期限超過の claimed worker 交代、orphan コンテナ停止は turn drain を待たず、停止要求後 `5` 秒以内に終わらなければ `kills_stopping_count`・`orphan_stopping_count` に計上して次へ進みます（daemon が `120` 秒後に SIGKILL）。unclaimed worker 交代は交代上限を節約するため停止を待ちます。コンテナの create・start が要求期限（`30` 秒）を超えた場合は launch 失敗に数えず `exit 1` で終了し、次の pass で inspect して存在すれば adopt（作成済みなら start）、不在時のみ nonce を破棄して launch 失敗・backoff に計上します。daemon の `4xx`・`5xx` 拒否は即座に launch 失敗とします。
+
+同一 Docker daemon を複数設置で共有する場合は、設置ごとに異なる `EXECUTION_INSTALLATION_ID` を設定してください（未設定だと scheduler が起動拒否、adapter 既定値は試験用 `local`）。値が重複すると互いのコンテナを orphan として回収します。
+
+<a id="worker-컨테이너-환경과-프로세스-격리" />
+### worker コンテナ環境とプロセス隔離
+
+worker コンテナ（`WORKER_IMAGE`）には Docker socket やホスト `HOME` をマウントしません。`/tmp` と `HOME` は worker uid/gid 所有の tmpfs であり、`/workspace` named volume はイメージ内 `/workspace` の所有権で初期化されます。コンテナへ渡す環境変数は次の項目に限られます。
+
+- **bootstrap・制御**: `WORKER_EXECUTION_ID`、`WORKER_EXECUTION_GENERATION`、`WORKER_BOOTSTRAP_NONCE`、`WORKER_GATEWAY_URL`
+- **プロキシ・credential route**: `HTTP_PROXY`、`HTTPS_PROXY`、`NO_PROXY`（大文字・小文字の両表記、proxy 自身のホスト名を含む）、`NODE_USE_ENV_PROXY=1`、`WORKER_EGRESS_CREDENTIAL_URL`
+- **object store 範囲**: `S3_BUCKET`、`AWS_REGION`、`WORKER_OBJECT_PREFIX`（`sessions/<sessionId>/`）。object store の資格情報と endpoint は渡さず（bucket・region 未設定だと scheduler は起動拒否）、worker は proxy の object store route のみ経由します。worker 内の `scopedCheckpointObjectStore` は prefix 外 key を早期拒否する補助検査であり、`@werft-ai/storage` を import できるファイルは 1 つに制限されています。backend は create エラーメッセージから nonce を除去します。
+
+worker は claim 応答を受けると最初に heartbeat を送り、API に受理されてからファイル書き込みと engine 起動を行います。それ以降 `WORKER_BOOTSTRAP_NONCE` で再 claim しても `401` で拒否されるため、コンテナ init 環境に残る nonce をツールコマンドが読んでも再利用できません。初回 heartbeat が `401` または `409 STALE_EPOCH` で拒否された場合は claim を 1 回だけ再試行し、再度拒否されれば engine を起動せず終了します。
+
+worker プロセスは起動直後に `prctl(PR_SET_DUMPABLE, 0)` を呼び出して non-dumpable にします（`prctl` 失敗時は起動拒否、core dump 非出力）。同じユーザーで動く engine やツールコマンドが `/proc` から worker プロセスの環境・メモリ・開いた descriptor・メモリマップを読むことを防ぎ、session credential・object store token・MCP upstream token を保護します。ただし同一ユーザーからのシグナル送信、`HOME`・`/tmp`・`/workspace` ファイルの書き換え、`cmdline`・プロセス名参照は防ぎません。worker プロセスを調査するには root と `CAP_SYS_PTRACE` の両方が必要です（Docker: `docker exec --privileged -u 0`、Kubernetes: `kubectl debug --target=<container>`）。
 
 <a id="docker-네트워크와-credential-경계" />
-worker は claim の応答を受け取ると、最初に heartbeat を一つ送ります。API がそれを受け入れたと応答した後にだけ、ファイルを書き、engine を起動します。その応答の後は、`WORKER_BOOTSTRAP_NONCE` で claim を再送しても `401` になり、何も変わりません。この値はコンテナの init プロセスの環境に残り、engine が実行したコマンドから読めます。そのため隠すのではなく、engine が起動する前に無効にします。heartbeat が `401` または `409 STALE_EPOCH` で拒否された場合、worker は claim を一度だけやり直し、再び拒否されたら何も起動せずに終了します。この動作は、API と worker イメージの両方がこのバージョン以降のときに完全です。以前の worker は、最初の heartbeat（既定では 5 秒後）が受け入れられる前に engine を起動することがあります。以前の API は、別の `image_runtime` を記した claim を engine の起動後も受け付け、execution を終了させて worker イメージを拒否リストに載せます。
+## Docker ネットワークと credential 境界
 
-worker プロセスは起動直後に自身を non-dumpable にします（`prctl(PR_SET_DUMPABLE, 0)`）。engine と engine が実行するコマンドは worker と同じユーザーで動きますが、それ以降は worker プロセスの環境、メモリ、開いている descriptor、メモリマップを `/proc` から読めません。worker プロセスだけが持つ値（session credential、object store token、MCP サーバーの upstream token）がこれで守られます。engine と git に渡した値と、コンテナの init プロセスの環境は、これまでどおり読めます。この境界は読み取りを止めるだけです。同じユーザーが worker プロセスにシグナルを送ることや、HOME・`/tmp`・workspace のファイルを書き換えることは止めません。`prctl` を呼べない場合、worker は起動しません。デプロイ要件（イメージのユーザー、capability、`securityContext`）は変わりません。worker プロセスを調べるには、root であり `CAP_SYS_PTRACE` を持つプロセスが必要です。Docker では `docker exec --privileged -u 0` です。`--privileged` だけで worker ユーザーとして入るとそれらは読めず、`-u 0` だけでは descriptor の番号しか見えません。コマンドライン（`cmdline`）とプロセス名は、この境界に関係なく誰からでも見えます。Kubernetes では、worker コンテナを対象にし（`kubectl debug --target=<container>`）、root と `CAP_SYS_PTRACE` を与えた debug コンテナが必要です。worker プロセスは core dump を残しません。
+scheduler は execution ごとに専用 bridge ネットワーク `werft-net-<installationId>-<executionId>-g<generation>` を `internal: true`、`EnableIPv6: false`、`com.docker.network.bridge.gateway_mode_ipv4=isolated` で作成します。外部経路もホスト IPAM gateway アドレスも持たないため、worker はホストプロセス・LAN・instance metadata（`169.254.169.254`）・他の compose サービス・他の worker へ直接到達できません。ネットワーク構成員は worker 自身と egress proxy のみです。
 
-## Docker ネットワークと credential の境界
+scheduler は `werft.egress-proxy=<installationId>` label が付いた稼働中コンテナちょうど 1 台を設置の proxy とみなし、各 worker ネットワークへ `EXECUTION_EGRESS_PROXY_URL` のホスト名を alias として接続します（IP リテラルと `localhost` は拒否、worker に `host.docker.internal:host-gateway` なし、gateway 呼び出しも proxy 経由）。
 
-worker コンテナは scheduler が execution ごとに作る**専用ネットワーク** `werft-net-<installationId>-<executionId>-g<generation>` 一つだけに接続します。このネットワークは bridge driver、`internal: true`、`EnableIPv6: false`、`com.docker.network.bridge.gateway_mode_ipv4=isolated` で作成します。Docker は外向きの経路を作らず、host 側の bridge アドレス（IPAM gateway）も設定しません。そのため worker は host、host 上のプロセス、LAN、instance metadata（`169.254.169.254`）、他の compose サービス、他の worker に直接到達できません。メンバーは worker 自身と egress proxy の二つだけです。scheduler は `werft.egress-proxy=<installationId>` label の付いた**実行中のコンテナが正確に一つ**ある場合、それを当該環境の proxy とし、ネットワークごとに `EXECUTION_EGRESS_PROXY_URL` の host 名を alias にして connect します。worker の `HTTP_PROXY`/`HTTPS_PROXY` はその名前を指します。proxy のアドレスはネットワークごとに違うため、`EXECUTION_EGRESS_PROXY_URL` の host は名前でなければならず、IP literal と `localhost` は拒否します。compose の `egress-proxy` サービスにはこの label があります。worker に `host.docker.internal:host-gateway` mapping はありません。gateway も proxy 経由です。
+- **Docker 28（API 1.48）必須**: `gateway_mode_ipv4=isolated` は Docker 28（API 1.48）以降のみ対応です。起動 preflight（`verifyNetworkIsolation`）で API 1.48 未満だと `GatewayModeUnsupportedError` で起動拒否します。
+- **launch 時の fail-closed 検証**: proxy が 0 台または 2 台以上のときは pass lock を取ってネットワーク reconcile のみ実行し non-zero で終了します。既存ネットワーク再利用時は bridge・internal・IPv6 無効・所有 label、`gateway_mode_ipv4=isolated` と IPAM gateway 不在、worker・proxy 以外の不在をすべて検査し、1 つでも外れれば `NetworkIsolationError` で launch を拒否します。既存コンテナ adopt 時も自身のネットワーク ID のみに接続されているか確認し、proxy 接続は proxy コンテナが報告する attach・alias 状態で判定します。
+- **廃止されたレガシーネットワーク変数**: `EXECUTION_DOCKER_NETWORK` または `EXECUTION_DOCKER_NETWORK_ALLOWLIST` が残っていると起動を拒否します。
+- **残る信頼境界**: proxy は全 worker ネットワークへ接続する信頼コンポーネントのため、worker に名前解決されるホスト名を `EGRESS_PRIVATE_ALLOWLIST` へ入れてはいけません。
 
-遮断ポリシーは proxy の二つの一覧でバージョン管理します。`EGRESS_ALLOWLIST` は公開宛先（`host:port`）で、解決したアドレスがすべて public unicast の場合だけ通します。`EGRESS_PRIVATE_ALLOWLIST` はプライベート範囲と認識して許可する宛先（gateway）です。既定値と入力形式は [egress 設定表](/run-server/self-hosting/reference/configuration#schedulerworker-컨테이너egress-설정)に従います。provider・リポジトリ・object store はどちらにも入れません。forward proxy で到達できると各 credential route を迂回するためです。provider には worker の任意 key で費用計測外からアクセスでき、公開リポジトリは token なしで読めます。object store には API が要求ごとに検証・署名する route を通す必要があります。ローカルの SeaweedFS も SigV4 を検査しますが、ストレージ認証だけでセッション別 prefix 権限を代替できません。これらは credential route だけが到達できる一覧 `EGRESS_CREDENTIAL_ALLOWLIST`・`EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` に置きます。credential 一覧の宛先が forward 一覧にもあれば proxy は起動を拒否します。環境ファイルの forward 一覧に残っていれば、削除しないと起動しません。比較は記載された `host:port` のままなので、同じ upstream を別名や IP で記入すると検出できません。`.env.example` も同じ値です（テストが両者を結びます）。両一覧とも link-local（`169.254.0.0/16`・`fe80::/10`）、multicast、reserved に解決される場合は拒否し、allowlist の名前が metadata アドレスに解決される rebinding も防ぎます。IPv6 の中に書いた IPv4（`::ffff:a.b.c.d`、NAT64 `64:ff9b::/96`）はその IPv4 アドレスとして判定します。6to4（`2002::/16`）、Teredo を含む `2001::/23`、site-local `fec0::/10` のように `2000::/3` の外か別に取り分けた IPv6 アドレスは reserved として拒否し、先頭が 0 の IPv4（`010.0.0.1`）も拒否します。API が IdP・モデル提供者へ直接送る要求も同じ判定を使います。一覧外の host・port は CONNECT・absolute-form とも `403`、absolute-form でない要求は `/healthz` 以外 `400` です。一覧の名前が解決できない場合（再起動中の `api` コンテナが Docker DNS から一時的に消えたとき）はポリシー拒否ではなく `502`、期限内に解決しなければ `504` です。worker は両方を再試行します。
+<a id="forward-proxy와-허용-목록" />
+### forward proxy と許可リスト
 
-両一覧にない宛先は、ワークスペースの[許可するアドレス](/agents/network-access)の表に従います。proxy に `EGRESS_AUTHORIZER_URL` があれば、proxy はその接続を拒否する前に authorizer に問い合わせ（`POST /forward`）、authorizer は worker の egress 報告 token で実行とセッションを見つけ、そのセッションのワークスペースの行（エージェントの行が先）を読みます。行がないか、credential route と同じ `host:port` の行なら、これまでと同じ `403` で、ブロックした宛先として記録されます。`public` の行は `EGRESS_ALLOWLIST` と同じく解決したアドレスがすべて public unicast でなければならず、`private` の行はプライベートアドレスだけです。どちらの行でも metadata アドレスと設置自身のアドレス（`EGRESS_PRIVATE_DENY_HOSTS` の項目を含む）には出ません。credential route の host が解決されるアドレスもこの経路では開きません。proxy がその host を自分で解決し（複数のアドレスならすべて、解決できない host は比較から外してログを一度残します）、そのアドレスを IP literal で問われたときや、別の名前がそのプライベートアドレスに解決されるときは拒否します。公開アドレスを別の名前で呼ぶ場合は上の TLS 名の検査が止めます。`private` の行は upstream との接続ができた後、書き込む前に設置のアドレス一覧を問い直して照合し、答えがなければ何も書かずに `503` で答えます。authorizer が判定できないか届かないとき、proxy は `503 allow list could not be read` と `Retry-After: 1` で答えます。拒否は5秒間覚え、許可は覚えないため、足したアドレスは長くて5秒後の新しい接続から開き、消したアドレスは次の新しい接続からブロックされます。開いている CONNECT トンネルは30秒ごとに問い直し、行が消えたか network が変わったら切ります。authorizer が答えなければ、最後の許可から90秒を過ぎた後の問い合わせで切ります。平文ポート（80 など）の行は平文で開きます。バージョンが混ざるとこうなります。この問い合わせのない古い API は `404` で答えるため、新しい proxy はこれまでどおり `403` でブロックし、ブロックした宛先を報告します。古い proxy は表を問い合わせないため、新しい API の横でも表のアドレスは開きません。どちらが先でも、ブロックされていた接続が確認なしに開くことはありません。API を proxy より先に上げると、proxy が起動した時点から表が使われます。
+forward proxy（ポート `3128`）の遮断ポリシーは二つのリストで管理します（既定値は[egress 設定表](/run-server/self-hosting/reference/configuration#schedulerworker-컨테이너egress-설정)）。
 
-公開パッケージ registry（npm・RubyGems・Go module proxy と Go checksum DB）は、forward 一覧ではなく credential route の `packages` route で開きます。SNI だけによる forward 許可では CDN の背後の別宛先への流出を防げないためです。worker は `GET`・`HEAD /packages/<registry>/<path>` を `WORKER_EGRESS_CREDENTIAL_URL` に送ります。`<registry>` は `npm`（`https://registry.npmjs.org`）、`rubygems`（`https://rubygems.org`）、`go`（`https://proxy.golang.org`）、`gosum`（`https://sum.golang.org`）の四つです。`proxy.golang.org` は `/sumdb/` proxy 要求へ 404 を返すため、checksum DB は別にします。要求には attempt ごとに発行する `packages` 専用 egress token（接頭辞 `wek_`）を `Authorization: Bearer`、URL userinfo の password（Basic）、または path segment `/packages/<registry>/_token/<token>/<path>` で渡します。Go は http proxy URL の userinfo では資格情報を送らないため（`refusing to pass credentials to insecure URL`）、path segment を使います。proxy はこの segment を除いたパスだけを upstream に送り、ログにも残しません。header とパスの両方に token があれば `401` です。セッション内での token の可視範囲は他の manager の設定ファイルと同じで、Go エラーに URL が出ると token も出る可能性があります（worker の出力 scrubber が隠します）。Bundler と Go は bearer を送れないため Basic も受け付けます。authorizer は要求ごとに token の attempt がまだセッションを保持しているかと、そのセッションのエージェントのスイッチ（下記）がオンかを確認し、registry アドレスを返します。資格情報は付けません。他の method（`PUT`・`POST`・`DELETE` など、つまり publish・unpublish）には route がなく `404` となり、authorizer にも問い合わせません。パスに `.`・`..` へ解決される segment があっても `404` です。
+- `EGRESS_ALLOWLIST`: パブリック宛先（`host:port`）。名前解決されたすべてのアドレスが public unicast である必要があります。
+- `EGRESS_PRIVATE_ALLOWLIST`: プライベート帯域の許可宛先（gateway 等）。
 
-開く registry は proxy 全体の設定で決めます。四つの host を `EGRESS_CREDENTIAL_ALLOWLIST` に入れると開き、外すと全セッションで閉じます。既定 host 一覧は[設定表](/run-server/self-hosting/reference/configuration#schedulerworker-컨테이너egress-설정)にあります。一覧外の registry 要求は `403 egress denied` です。これまで registry を開くために `EGRESS_ALLOWLIST` に入れていた場合は、アップグレード時に削除します。新しい既定値と重なると proxy は起動を拒否します。開いた registry もエージェントごとにオフにできます。エージェント詳細のアクセスタブの「パッケージレジストリ」スイッチ（API では `PATCH /v1/agents/{id}` の `packages_enabled`）をオフにすると、authorizer はそのエージェントのセッションの公開 registry 要求を次の要求から `packages_off` で拒否します（拒否の形は下記）。新しいエージェントはオフで作られます。このスイッチ以前からあるエージェントはオンのまま移行されるため、閉じるにはエージェントごとにオフにします。下の GitHub Packages はこのスイッチではなくワークスペースの許可一覧に従います。registry が別の host に redirect すると、`packages` route だけが、`EGRESS_PACKAGES_REDIRECT_ALLOWLIST`（`host:port`、カンマ区切り、公開アドレスのみ）にある host に限り proxy のサーバー側で追跡します（一要求につき最大 5 回）。追跡時は worker の `Authorization` も、authorizer が registry 要求に付けた header も送りません。一覧外 host、`http`・`https` 以外の場所、userinfo のある場所、五回を超える redirect は `502` です。同じ registry host 内でパスだけ変える redirect も、その host が redirect 一覧に必要です。cache 再検証の `304` は redirect ではないため worker にそのまま返します。他の route の redirect は従来どおり追跡せず `502` です。リポジトリ route の Git LFS object も、この一覧の host からだけ資格情報なしで取得します。GitHub リポジトリの LFS を使うには `github-cloud.githubusercontent.com:443` を追加します。redirect 一覧の host が forward 一覧にもある場合、proxy は起動を拒否します。
+provider・リポジトリ・object store は forward リストに置かず、credential route 専用リスト（`EGRESS_CREDENTIAL_ALLOWLIST`・`EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`）にのみ置きます。credential リストの `host:port` が forward リストにも含まれると proxy は起動を拒否します。両リストとも link-local（`169.254.0.0/16`・`fe80::/10`）、multicast、reserved、不許可な IPv4-mapped/NAT64 IPv6（`::ffff:a.b.c.d`・`64:ff9b::/96`）、`2000::/3` 外の IPv6（`2002::/16`・`2001::/23`・`fec0::/10`）、先頭 `0` の IPv4（`010.0.0.1`）を拒否し、API が IdP やモデルプロバイダーへ直接送る要求でも同じ判定を使います。リスト外は `403`、`/healthz` 以外の非 absolute-form 要求は `400`、DNS 失敗は `502`、DNS タイムアウトは `504` です。
 
-`packages_off` の拒否は理由を伝えます。スイッチがオフなら、エージェントの管理者がオンにできると書きます。エージェントが停止中か削除済みなら、そのエージェントのセッションは registry に届かないと書きます。エージェントなしで始まったセッションなら、オンにするスイッチがないので、スイッチがオンのエージェントでセッションを始めるよう書きます。停止中・削除済みのエージェントとエージェントのないセッションは、スイッチの値にかかわらずオフとみなします。npm と Go checksum DB は `403` と `{"error": "packages_off: …"}` を、Go は `403` と同じ文のテキストを、RubyGems は `409` とテキストを受け取ります。RubyGems だけ `409` なのは、Bundler がどの要求でも `401`・`403` を受けると token の問題（`Access token could not be authenticated`）として表示するためです。すべての拒否は同じ文を `x-werft-refusal` header にも載せます。クライアントごとに表示されるものは次のとおりです。
+両リストにない宛先は `EGRESS_AUTHORIZER_URL` が設定されている場合、authorizer（`POST /forward`）へワークスペースの[許可アドレス](/agents/network-access)表を問い合わせます（エージェント行優先）。`public` 行は public unicast のみ、`private` 行はプライベートアドレスのみ許可しつつ、metadata アドレス・設置自身のアドレス（`EGRESS_PRIVATE_DENY_HOSTS` を含む）・credential route ホストが解決するアドレスは常に遮断します（`private` 行は upstream 接続後の書き込み前に設置アドレスを再照合し、無応答時は `503`）。authorizer 障害時は `503 allow list could not be read`（`Retry-After: 1`）で fail-closed します。拒否は `5` 秒キャッシュし許可はキャッシュしません。確立済み CONNECT トンネルは `30` 秒ごとに再確認し、最後の許可から `90` 秒超無応答なら切断します。既定 compose では gateway（`api:3200`）も `api` 内にあるため、`api` 停止が `20` 秒を超えると lease（`HEARTBEAT_TTL_SEC` 既定 `30` 秒 − `10` 秒余裕）によりターン所有権を手放します。平文ポート（`80` 等）行は平文で開きます。
 
-| クライアント | スイッチがオフのエージェントのセッションで表示されるもの |
+CONNECT トンネルは TLS のみ通します。proxy は `200 Connection Established` 後の先頭バイトを TLS ClientHello として検査し、DNS authority は `server_name` 一致（大文字小文字無視）、IP リテラル authority は `server_name` 不在を要求します。`encrypted_client_hello`（`0xfe0d`）は GREASE 有無によらず拒否し、非 handshake レコード・複数 `host_name`・`16KiB` または `15` 秒（`handshakeTimeoutMs`）以内に完結しない hello は切断します。proxy は外側の SNI のみ検査して TLS を終端しないため、内部 HTTP `Host`・パス・本文や CDN domain fronting は別統制の対象であり、共有 CDN edge IP は allowlist に載せません。worker の object store 要求は CONNECT を使わず proxy の object store route へ平文 HTTP で送り、proxy が upstream TLS を張ります（AWS では `<bucket>.s3.<region>.amazonaws.com:443`、ドット入り bucket は path-style の `s3.<region>.amazonaws.com:443` を `EGRESS_CREDENTIAL_ALLOWLIST` へ登録）。worker の Bun HTTP クライアントから HTTPS upstream へ CONNECT する経路は非対応です。
+
+<a id="공개-패키지-레지스트리와-packages-route" />
+### 公開パッケージレジストリと `packages` route
+
+公開パッケージレジストリは forward リストではなく credential route の `GET`・`HEAD /packages/<registry>/<パス>` で開きます（`PUT`・`POST`・`DELETE` や `.`・`..` セグメントは `404`）。対応 `<registry>` は `npm`（`https://registry.npmjs.org`）・`rubygems`（`https://rubygems.org`）・`go`（`https://proxy.golang.org`）・`gosum`（`https://sum.golang.org`）の四つです。
+
+要求には attempt ごとに発行される `wek_` 接頭辞 token を `Authorization: Bearer`、URL userinfo（Basic）、またはパスセグメント `/packages/<registry>/_token/<token>/<パス>`（Go 用、proxy が除去して転送しログ未記録）のいずれかで載せます（ヘッダーとパスの同時指定は `401`）。全体の許可は `EGRESS_CREDENTIAL_ALLOWLIST`（[設定表](/run-server/self-hosting/reference/configuration#schedulerworker-컨테이너egress-설정)、未登録は `403 egress denied`）で制御し、エージェント単位の切替はアクセスタブの「パッケージレジストリ」（`PATCH /v1/agents/{id}` の `packages_enabled`、新規エージェント既定オフ）で行います。切替は `update_agent` receipt（`packages_enabled`・`packages_enabled_before`）に記録されます。
+
+redirect は `packages` route とリポジトリ route の Git LFS オブジェクト（例: `github-cloud.githubusercontent.com:443`）に限り、`EGRESS_PACKAGES_REDIRECT_ALLOWLIST` のパブリック `host:port` へ最大 `5` 回まで資格情報なしでサーバー側追跡します（超過・リスト外・非 HTTP・userinfo 含有は `502`、`304` はそのまま返却、redirect リストが forward リストと重複すると起動拒否）。
+
+スイッチがオフ、エージェントが停止・削除済み、またはエージェントなしセッションの場合、authorizer は `packages_off` で拒否し（`x-werft-refusal` ヘッダー付与）、proxy は `Credential route packages off` ログ（`registry`・`agent_id`・`cause`: `switched_off`・`agent_paused`・`agent_deleted`・`no_agent`）を残します（receipt 非作成、API ログ `Egress authorization refused` に記録）。
+
+| クライアント | オフのエージェントのセッションでの表示 |
 | --- | --- |
-| npm | エラー行の末尾の理由: `npm error 403 403 Forbidden - GET … - packages_off: …` |
-| go | `403 Forbidden` の次の行の `server response: packages_off: …` |
-| bun | `error: GET … - 403` だけです。理由は `bun add --verbose` が表示する応答 header `x-werft-refusal` にあります |
-| pnpm | `ERR_PNPM_FETCH_403 … Forbidden - 403` と認証設定の案内。理由を表示する場所がありません |
-| Bundler | `Could not fetch specs from … due to underlying error <bad response Conflict 409 …>`（exit 17）。理由は `--verbose` の `Bundler::HTTPError: Gem::Net::HTTPConflict: packages_off: …` 行にあります |
+| npm | エラー行末尾の理由: `npm error 403 403 Forbidden - GET … - packages_off: …` |
+| go | `403 Forbidden` の次行: `server response: packages_off: …` |
+| bun | `error: GET … - 403` のみ表示され、理由は `bun add --verbose` の `x-werft-refusal` ヘッダーに出力 |
+| pnpm | `ERR_PNPM_FETCH_403 … Forbidden - 403` と認証設定の案内を表示 |
+| Bundler | `Could not fetch specs from … due to underlying error <bad response Conflict 409 …>`（exit 17）となり、`--verbose` に `packages_off: …` を表示 |
 
-proxy は拒否ごとに info ログ `Credential route packages off` を一行、`registry`、`agent_id`、`cause`（`switched_off`・`agent_paused`・`agent_deleted`・`no_agent`）とともに残します。token とパスは残しません。receipt は作りません。クライアントが拒否を何度も問い直し、判定は API ログ `Egress authorization refused`（`reason_code` `packages_off`）にすでに残るためです。スイッチを変えると、`update_agent` receipt の結果に変更後の値（`packages_enabled`）と変更前の値（`packages_enabled_before`）が残ります。
+<a id="새-버전-대기-기간과-lockfile-보호" />
+#### 新バージョン待機期間と lockfile 保護
 
-公開 registry の新しいバージョンは、API の `PACKAGES_MIN_RELEASE_AGE_DAYS`（既定 7、`0` で無効）日を過ぎてからセッションに渡ります。npm・RubyGems・Go に適用され、GitHub Packages と Go checksum DB には適用されません。悪意のある新バージョンは多くが数日で取り下げられるためです。proxy はパッケージ文書（`GET /packages/npm/<名前>`）を短縮版ではなく完全版で要求します。公開時刻（`time`）は完全版にしかないためです。その日数に満たないバージョンとその `time` 項目を除いて返し、`dist-tags` が除いたバージョンを指していれば、残りのうちそれ以下で最も高いバージョン（`latest` は prerelease を除く）に移します。移す先がなければそのタグを除きます。残るバージョンの `integrity` と署名はそのままです。この文書は再検証ヘッダーなしで要求し、絞り込んだ結果から作った `ETag` を返します。絞り込むために文書をメモリに全部読むため、64 MiB を超えるか読めなければ `502` です。tarball（`/<名前>/-/<ファイル>.tgz`）は応答の `Last-Modified` が待機期間より古ければそのまま渡します。そうでなければパッケージ文書の公開時刻を見て、待機中のバージョンなら `403` と `{"error": "<名前>@<バージョン> was published …; this installation takes a release once it is 7 days old (from …)"}` で拒否します。npm はこの文をエラー行の末尾に表示します。公開時刻が分からなければ `502` です。そのため lockfile で待機中のバージョンを固定したインストールは理由付きで失敗します。lockfile なしでそのバージョンを指定すると npm は一覧にない `ETARGET` で失敗し、理由は proxy ログにだけ残ります。拒否した取得は proxy ログの `Credential route release held` と、セッションの失敗した `fetch_package` receipt（パッケージ、バージョン、公開時刻、取得できるようになる時刻）に残ります。バージョンを除いた文書は `Credential route releases withheld` 行で残ります。
+公開レジストリ（npm・RubyGems・Go。GitHub Packages と Go checksum DB は除外）の新バージョンは `PACKAGES_MIN_RELEASE_AGE_DAYS`（既定 `7`、`0` で無効）日経過するまで保留されます。保留中バージョンの取得は `403` で拒否され、proxy ログ `Credential route release held`・`Credential route releases withheld` と失敗 `fetch_package` receipt に記録されます。
 
-RubyGems も同じです。compact index の `/info/<gem>` は行ごとに公開時刻（`created_at`）を持ちます。proxy はこの文書を範囲要求と再検証ヘッダーなしで丸ごと要求し、待機中の行と時刻のない行を除いて返します。Bundler が本文を検査するため、`ETag`・`Repr-Digest`・`Digest` は絞り込んだ本文から作り直します。そのため `bundle lock`・`bundle update` は待機期間を過ぎたバージョンを選びます。`.gem`（`/gems/<ファイル>.gem`、`/downloads/<ファイル>.gem`）は npm の tarball と同じく `Last-Modified` を先に見て、そうでなければ `/info` の公開時刻を見て、待機中なら `403` と同じ理由の文（本文テキスト）で拒否します。Bundler はこの本文を表示せず、`bad response Forbidden 403` とアドレスだけを表示します。また Gemfile.lock が待機中のバージョンを固定していると、Bundler は `.gem` を取りに行く前に一覧でそのバージョンを見つけられず、`the author of <gem> (<バージョン>) has removed it` で止まります。この場合は取得要求がないため receipt も残りません。セッションがこの文で止まったら、rubygems.org のその gem のバージョン一覧で公開日を確かめ、この日数以内なら待機のためです。その日を過ぎれば同じ lockfile でインストールできます。proxy ログには、その文書から除いたバージョンが `Credential route releases withheld` 行で残ります。
+- **npm**: 完全なパッケージ文書（`64` MiB 超は `502`）から保留中バージョンと `time` を除き、`dist-tags` を残存最新（`latest` は prerelease 除外）へ書き換えて新しい `ETag` を生成します。tarball は `Last-Modified` または公開時刻を検査して保留中なら `403` を返します（公開時刻不明時は `502`）。Bun（`User-Agent: Bun/`）向け応答では `https://registry.npmjs.org/` を指す `dist.tarball` を除去して route 経由に誘導します。セッションでは `bun install --frozen-lockfile` を使い、`bun add` 後に `bun.lock` へ route URL（`http://<proxy>:3129/packages/npm/…`）が残っていないか確認します。
+- **RubyGems**: compact index（`/info/<gem>`）から `created_at` 基準で保留行と時刻なし行を除外し、`ETag`・`Repr-Digest`・`Digest` を再計算します。`.gem` は `Last-Modified` または `/info` 時刻で検査して `403` を返します（lockfile に保留バージョンが固定されていると Bundler は `the author of <gem> (<バージョン>) has removed it` で停止）。
+- **Go**: `/@v/list` では上位 `20` 件の `.info` `Time` を確認して保留バージョンを除き、`.info`・`@latest`・`.mod`・`.zip` は `Last-Modified` または `.info` 時刻で検査して `403` を返します。
 
-Go は `/@v/list` に時刻がないため、バージョンごとに `.info` の `Time` を問い合わせます。費用を抑えるため高いバージョンから 20 個までだけ問い合わせ、待機中のバージョンを一覧から除きます。問い合わせなかったバージョンは一覧に残りますが、取得で止まります。`.info` と `@latest` は本文の `Time` を見て、待機中なら `403` と理由の文で拒否します。go コマンドはこの文を `server response:` の後に表示します。`.mod`・`.zip` は `Last-Modified` を先に見て、そうでなければそのバージョンの `.info` の時刻を見て拒否します。Go の `Time` は tag か commit の時刻なので、古い commit に新しく付けた tag は待機しません。RubyGems と Go で拒否した取得も npm と同じく `fetch_package` receipt に残ります（`registry` は `rubygems`・`go`）。
-
-Bun（`User-Agent` が `Bun/` で始まる）に渡す文書からは、`https://registry.npmjs.org/` を指す `dist.tarball` 項目も除きます。Bun は文書にある場所から直接取得するためです。項目がなければ Bun は設定された registry、つまりこの route から取得するので、取得も上と同じ確認を通ります。npm に渡す文書と、別の host を指す場所はそのままです。新しく追加したパッケージの `bun.lock` 行は場所が `""` のままです。ただし `bun add` や lock を変える `bun install` は、lock にすでにある行を route の場所（`http://<proxy>:3129/packages/npm/…`）に書き換えます。これは worker の registry 設定による Bun の動作です。そのためセッションでは `bun install --frozen-lockfile` でインストールし、`bun add` の後はコミット前に `bun.lock` に route の場所がないか確認します。
-
-セッションの push（`request_push`）は、追加する行にこの route の場所（worker が受け取る credential route の場所の後に `/packages/<npm|github-npm|rubygems|github-rubygems|go|gosum>/`、userinfo 付きも含む）があると `internal_registry_address` で拒否されます。この場所はインストール外では意味がなく、lock ファイルに残りやすいためです。リモートにすでにある行と削除した行は見ません。エージェントは `get_push_request` の `push_error` で理由とファイルパス（行の内容は含まない）を読みます。他の拒否も `push_error` に理由が入ります。管理者が別に登録したリモート MCP サーバー（独自の GitHub トークンを使う GitHub MCP など）で書く内容は、proxy が本文を見ないためこの確認を通りません。
-
-proxy ログの `Credential route` 行には `purpose: packages`、`registry`、`session_id`、`attempt_id`、upstream host と status が残ります。追跡した redirect は `Credential route redirect followed`（`to_host`・`to_port`）、拒否した redirect は `Credential route redirect refused` または `Credential route denied` で記録します。
+作業セッションの `request_push` は追加行に内部パッケージ route URL（`/packages/<npm|github-npm|rubygems|github-rubygems|go|gosum>/`）が含まれると `internal_registry_address` で拒否し、`get_push_request` の `push_error` に理由とファイルパスを返します（リモート既存行・削除行や別登録のリモート MCP サーバー書き込みは除外）。proxy ログには `Credential route`（`purpose: packages`・`registry`・`session_id`・`attempt_id`）、`Credential route redirect followed`（`to_host`・`to_port`）、`Credential route redirect refused`、`Credential route denied` が残ります。
 
 <a id="provider-키와-저장소-자격-증명" />
-### provider キーとリポジトリの資格情報
+### provider キーとリポジトリ資格情報
 
-worker コンテナの env にも claim の応答にも、provider キーとリポジトリのログインはありません。claim は attempt ごとに新しく作った egress token（provider、リポジトリ、object store、MCP、パッケージ registry）だけを渡します。token は attempt と寿命が同じで、セッション spec、リポジトリ binding、セッションの object prefix に結び付きます。
+worker の環境変数にも claim 応答にも provider キーやリポジトリログイン情報は含まれません。claim は attempt と同寿命の専用 egress token（provider・リポジトリ・object store・MCP・パッケージ registry）のみ発行します。
 
-- **credential route.** egress proxy は forward proxy（3128）の横に `EGRESS_CREDENTIAL_PORT`（既定 3129）の listener を開きます。受け付けるのは provider API（Messages API）、リポジトリの clone（`git-upload-pack`）と Git LFS object、セッション prefix 内の object store、リモート MCP サーバー、パッケージ registry の読み取り（`GET`・`HEAD`）、成果判定の呼び出しのような決まった経路で、それ以外は 404 です。proxy はリクエストごとに API の authorizer（`EGRESS_AUTHORIZER_PORT`、`EGRESS_AUTHORIZER_TOKEN` bearer）に token を問い合わせ、worker の token を外してカタログの資格情報を付け、upstream に送ります。リモート MCP サーバーは `EGRESS_CREDENTIAL_ALLOWLIST` ではなく登録行で許可されます。authorizer はリクエストごとにセッションのワークスペースに登録されたサーバー行を読み、https で、かつプライベート許可リストの host でなければ（両方の一覧にある host は公開として扱います）grant に `allow: public_https` を載せ、proxy はその upstream だけに公開アドレスの規則（https の名前、解決したアドレスがすべて public、判定したアドレスにだけ接続、3xx は `502`）を適用します。サーバーを削除すると次のリクエストから止まり、開いているストリームの最初の再確認は最初の許可を処理した 30 秒後に設定され、再確認の結果を処理して交換を続けるたびに 30 秒後に再設定されます。拒否はすぐに切断します。authorizer の応答が遅いか無い場合は、最後の許可（最初の再確認の前は要求を受けた時点）から 90 秒を過ぎた後の再確認結果の処理で切れます。プライベートアドレスや http の MCP サーバーは `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` にある host だけで、metadata アドレスはその一覧でも拒否します。そのため、運用者は管理者が MCP サーバーとして登録できる公開 host を事前に決められません。他の route が使う公開 host や設置環境自身の公開アドレスも登録できますが、そのリクエストに載るのは MCP リクエストと、そのサーバー接続の credential だけです。モデル key、リポジトリの資格情報、パッケージの bot token、object store の署名のようにプラットフォームが持つ credential は、それぞれの route からだけ出ます。
-- **fail-closed.** 許可の応答はキャッシュしません。authorizer が止まっていれば 503 で、attempt を失った token は次のリクエストから 401・409 です。authorizer が判定に使う DB を読めないときは、拒否ではなく「不明」と答えます（`503`、`Retry-After`）。この答えも許可ではないので、upstream には何も送りません。provider の呼び出しは proxy が保持して authorizer に聞き直します（1・2・4 秒間隔、最大 20 秒、同時に 64 件まで）。聞くたびに、その attempt がまだセッションを持っているかを改めて確認します。それ以外の route はすぐに `503` を受け取り、worker は transcript batch を捨てずに、lease を手放すまで送り直します。リクエスト本文が 20 秒届かないときも、proxy はそのリクエストを同じ `503` と `Retry-After` で終えます。最初のバイトはリクエストが届いた時点から、その後は直前のバイトから数えます。許可を受けて upstream に開いていたアップロードなら、その接続も閉じます。upstream の redirect には従わず、転送もしません（502）。パッケージ registry だけは例外で、許可リストの host への redirect を proxy が 5 回まで追い、付けた資格情報は渡しません。リクエスト本文は provider・リポジトリの route で 32 MiB、object store の route で 512 MiB までで、超えると `413` です。object store に長さを示さない（chunked）本文は `411` です。同時に保持している本文の合計が枠に達しても、その要求は拒否されず、枠が空くまで待ちます（下のメモリの底）。枠は 3 つで、object store へのアップロード、モデル呼び出し、それ以外の route（MCP、リポジトリ、パッケージ、judgment）を別々に数えます。枠の大きさは、下のメモリの底のとおりコンテナのメモリから決まります。
-- **混んでいるとき.** forward proxy(3128)は、接続を件数ではなく使う資源で数えます。待機中の接続はメモリをほとんど使わないので、同時に処理する接続の数は、proxy プロセスが開けるファイル数の 4 分の 1 です。起動ログ `Egress proxy listening` の `max_connections` と `open_files` に出て、その数を読めないときは 256 です。遅い相手のために接続がためているバイトは、すべて合わせて 2,048 MiB までです(コンテナのメモリが小さいときは残る分で、起動ログの `queueRoomMib` に出ます)。そこに達しても拒否はせず、送る側の読み取りを止め、受ける側が読んだ分だけまた流れます。worker が control API に送る要求(heartbeat、制御の問い合わせ、ターンの終了など)は別の列に並びます。proxy はそのアドレスを `WORKER_GATEWAY_URL` で受け取ります。この要求は、ほかの接続が枠をすべて持っていてもすぐに受け付け、1 つの worker の数もほかの要求とは別に数えます。どの列かは proxy が実際に接続する host とポートで分けるので、ほかの宛先への要求はこの列に並べません。1 つの worker から来た接続は、列ごとに 32 件まで処理します。それより多く来たときは拒否せず、待たせます。枠が空くか worker が接続を切るまで待ち、時間がたったことを理由に拒否はしません。空いた枠は待っている worker に順番に渡し、同じ worker の中では来た順に渡します。そのため、1 つの worker が一度に多く送っても、ほかの worker の順番をふさぎません。1 つの worker で待っている接続の数は数えません。待っている接続の合計だけを、2 つの列と下の credential route(3129)で待っている交換を合わせて、上の接続数までとします。その合計まで埋まった後に来た接続だけが、どの worker のものでもすぐに `503` を受け取ります(`proxy is at its connection limit`)。待っている接続もファイル記述子を 1 つずつ持つので、これが proxy プロセスのファイル記述子を守る底です。
-- **すべてのモデル呼び出しは、拒否される代わりに順番を待ちます.** credential route(3129)は同時に交換を 256 件処理し、1 つの worker から来たものは今までどおり 32 件まで処理します。1 つの worker が 32 件を超えても拒否せず、待たせます。その worker の交換が 1 つ終わるか worker が接続を切るまで待ちますが、待つのは下の等級の時間までです。1 つの worker で何件待っていても、その数で拒否はしません。待っている接続もファイル記述子を 1 つずつ持つので、すべての worker で待っている交換は、forward proxy の 2 つの列で待っている接続と同じ分として数え、合わせて上の接続数までとします。その合計まで埋まった後に来た交換は、どの worker のものでもすぐに `503` を受け取り、接続は閉じられます(`proxy is at its connection limit`)。ほかの worker の要求はそのまま受け付けます。256 件の枠がすべて埋まると、その後に来た要求は列に並んで順番を待ちます。順番はモデル提供元の制限の列と同じです。人が待っている呼び出し(第 1 等級)が先で、同じ等級の中では先に待ち始めた順です。authorizer が第 2 等級だと伝えた token の呼び出しだけが後ろに並び、まだ等級がわからない要求は前の組に並びます。交換が待つ時間はモデル呼び出しを保持する時間と同じで、要求が届いた時点から数えます。会話の呼び出しは 120 秒、作業の呼び出しは第 1 等級が 240 秒、第 2 等級が 120 秒です。等級がわからないときは 120 秒です。worker の 32 件の分を待った時間、枠を待った時間、本文の枠を待った時間、モデル提供元の制限の列で待った時間は、この中に一緒に入ります。最後まで枠が空かなければ `503` と `Retry-After` を受け取り、その接続は約 30 秒間何も来なければ閉じられます。エンジンが 60 秒以内に送り直した要求が、最初に待ち始めたときの順番を取り戻せるのは列(256 件の枠と本文の枠)の中だけです。worker の 32 件の分を待つときは、その worker の要求の中で、送り直した時点から最後尾に並びます。待つ時間は、どこで待っていても送り直した時点から数え直します。モデル呼び出しではない要求(git、MCP、object store、パッケージ)も、同じ列でその token の等級の時間まで待ちます。会話の判断・要約の呼び出しはこの列に並びません。呼び出した側が自分で順番を待つので、枠がすべて埋まっていてもすぐに authorizer に問い合わせます。待っている間は判定も、authorizer への問い合わせも、upstream への接続もしません。枠を受け取った後は、そのとき来た要求とまったく同じように判定します。
-- **メモリの底.** 運用者が知っておく値は、同時に開く交換 256 件と、保持している要求本文の 3 つの枠です。交換が 256 件に達すると、上のとおり列で待ちます。本文は、object store へのアップロード、モデル呼び出し、それ以外の route(MCP、リポジトリ、パッケージ、judgment) の枠に分けて数えます。要求は枠(交換の枠)を受け取った後で本文の枠を確保します。proxy(Bun 1.4.5)は読んでいない本文をソケットに残して取り込まないので、交換の枠を待っている要求の本文はメモリになく、数えません。長さを示した本文はその長さを確保し、長さを示さない(chunked)本文はその route の本文 1 件の最大の大きさ(32 MiB)を一度に確保します。本文の枠が埋まっていても要求は拒否されず、枠が空くまで待ちます。順番は交換の列と同じで、列の先頭の本文が入らないと次は入りません。そのため、大きな本文が小さな本文に押され続けることはありません。この待ちは上の等級の時間の中に入り、最後まで枠が空かなければ `503` と `Retry-After: 1` を受け取り、接続は閉じられます。object store へ送る大きな bundle も、MCP やリポジトリの要求の本文も、モデル呼び出しの枠を使わないので、モデル呼び出しをふさぐことはありません。object store の枠は object store へのアップロードだけが使うので、ほかの route の本文が集中しても checkpoint のアップロードが押し出されることはありません。枠の大きさは、proxy が起動時にコンテナのメモリ（cgroup v2 の `memory.max`、v1 の `memory.limit_in_bytes`）を読んで決めます。本文の合計 × 2.02（Linux で測った、保持している本文 1 バイトあたりの proxy のメモリの最大値）に 2,368 MiB（応答キュー 64、forward キュー 2,048、Bun 256）を足した値が、メモリから余裕 512 MiB を引いた値に収まるように解き、3 つの枠を 4:4:1 で分けます。余裕は、forward キューが 1 回の読み取りで決めた大きさを超えるときのためです。Compose と chart の既定のメモリ 5120 MiB では、object store 512 MiB、モデル呼び出し 492 MiB、それ以外 123 MiB で、式の値は 4,645 MiB、残りは 475 MiB です。どの枠も、その route の本文 1 件の最大の大きさ（object store 512 MiB、モデル呼び出しとそれ以外 32 MiB）より小さくはなりません。大きな checkpoint がいつまでも入れないことを防ぐためです。そのため、メモリを約 4,050 MiB より下げると枠の合計で式がメモリを超え、proxy は起動時に警告ログを残します。メモリが決まっていないか読めないときは 512・512・128 MiB です。読んだメモリと 3 つの枠は起動ログの 1 行に出ます。`EGRESS_BODY_ROOM_OBJECT_STORE_MIB`、`EGRESS_BODY_ROOM_MODEL_MIB`、`EGRESS_BODY_ROOM_OTHER_MIB` で枠を 1 つずつ直接決められます（[設定](/run-server/self-hosting/reference/configuration)）。その値が上の本文 1 件の最大の大きさより小さくても proxy は起動しますが、どの枠かを警告ログに残し、枠より大きな本文は待っても入れないので、すぐに `503` を受け取ります(`too many request bytes in flight`)。chunked の本文は 32 MiB を確保するので、そのような枠ではいつもすぐに拒否されます。
-- **engine.** Claude エンジンでは `ANTHROPIC_BASE_URL` が `<route>/provider` を指します。token は env ではなく、engine の fd 3 に付けた socket で渡します（`CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR=3`）。engine は最初のリクエストの前に読んで fd を閉じるため、turn 内のツールは env からも `/proc/<pid>/environ` からも token を見つけられません。engine のメモリを読む経路（ptrace）は、ホストの `kernel.yama.ptrace_scope` が 1 以上なら塞がれます。LiteLLM の `bearer` 認証は fd の経路がないため `ANTHROPIC_AUTH_TOKEN` env で渡しますが、worker は常に egress token を使うため、この場合はありません。
-- **git.** clone は `<route>/repository` で行い、token は git の子プロセスのヘッダーにだけ入ります。clone 後の origin はログインを含まないカタログ URL です。push の経路はないため、セッションの `git push` は `git push does not reach GitHub here` の案内で終わります。push は、エージェントの push ポリシーに従ってプラットフォームの GitHub ツールが行います（[GitHub 連携](/integrations/github)）。
-- **compose.** `api` は `EGRESS_AUTHORIZER_PORT`（3100）を publish しません。`EGRESS_AUTHORIZER_TOKEN` の compose 既定値はローカルスタック専用なので、それ以外の場所では変更します。API は `EGRESS_AUTHORIZER_PORT` と `EGRESS_AUTHORIZER_TOKEN` を、proxy は `EGRESS_AUTHORIZER_URL` と `EGRESS_AUTHORIZER_TOKEN` を組で受け取ります。片方だけがあると、その役割は起動を拒否します。
+- **credential route（`EGRESS_CREDENTIAL_PORT`、既定 `3129`）**: provider API（Messages API）、リポジトリ clone（`git-upload-pack`）と Git LFS、セッション prefix の object store、リモート MCP サーバー、パッケージ registry 読み取り（`GET`・`HEAD`）、成果判定のみを受け付け、それ以外は `404` です。proxy は要求ごとに API authorizer（`EGRESS_AUTHORIZER_PORT` 既定 `3100`、`EGRESS_AUTHORIZER_TOKEN` bearer。compose は `3100` を公開せず、既定トークンはローカル専用、ポート/URL とトークンの片方のみ設定すると起動拒否）へ検証を送り、worker token を除去してカタログ資格情報を付けて upstream へ転送します。
+- **リモート MCP サーバー**: `EGRESS_CREDENTIAL_ALLOWLIST` ではなくワークスペース登録行を許可根拠とします。パブリック HTTPS ホストは `allow: public_https`（3xx は `502`）、プライベートや HTTP サーバーは `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` 登録ホストのみ許可します（metadata 遮断）。開いたストリームは `30` 秒ごとに再確認して削除・拒否時に即時切断し、最後の許可から `90` 秒超 authorizer 無応答でも切断します。各 route は自身の credential のみを付与します。
+- **fail-closed と再試行**: 許可はキャッシュしません。authorizer や DB 読み取り障害時は `503` と `Retry-After` を返し（attempt を失った token は `401`・`409`）、provider 呼び出しのみ proxy が `1`・`2`・`4` 秒間隔で最大 `20` 秒（同時 `64` 件）再問い合わせします。要求本文が `20` 秒届かない場合は `503` で閉じ、upstream の 3xx redirect はパッケージ・LFS 例外を除き `502` です。本文上限は provider・リポジトリが `32` MiB、object store が `512` MiB（超過は `413`、object store の chunked は `411`）です。
+- **engine と git への受け渡し**: Claude エンジンは `ANTHROPIC_BASE_URL` を `<route>/provider` に向け、token を env ではなく fd `3` ソケット（`CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR=3`）から読んで初回要求前に閉じます（ptrace はホストの `kernel.yama.ptrace_scope >= 1` で遮断。LiteLLM `bearer` の `ANTHROPIC_AUTH_TOKEN` 経路は worker が常に egress token を使うため未使用）。git clone は `<route>/repository` へ子プロセスヘッダーでのみ token を渡し、セッション内の `git push` は `git push does not reach GitHub here` で終了します（実際の push は[GitHub 連携](/integrations/github)ツールを使用）。
+
+<a id="혼잡-제어와-proxy-메모리-바닥" />
+#### 輻輳制御と proxy メモリ下限
+
+forward proxy（`3128`）と credential route（`3129`）は超過トラフィックを即拒否せず公平に待機させ、proxy プロセスのファイル記述子とメモリを保護します。
+
+| 項目 | 既定値・規則 |
+| --- | --- |
+| forward proxy 同時接続上限 | オープンファイル上限の 1/4（取得不可時は `256`、`Egress proxy listening` ログの `max_connections`・`open_files`） |
+| forward proxy 累積キュー上限 | 最大 `2,048` MiB（ログ `queueRoomMib`、到達時は送信側読み込みを一時停止） |
+| worker あたり同時接続/交換 | レーンごと `32` 件（超過時は待機、control API `WORKER_GATEWAY_URL` は専用の優先レーン） |
+| credential route 同時交換 | `256` 件（超過時は優先度順に待機、会話の判定・要約呼び出しは直接通過） |
+| 交換待機タイムアウト | 会話 `120` 秒、作業 tier `1` `240` 秒、tier `2`・不明 `120` 秒（超過時は `503` + `Retry-After`、無通信 `30` 秒で切断） |
+| 全体待機接続の合計上限 | forward 2 レーン + credential 待機の合計 = 上の同時接続上限（超過時は `503 proxy is at its connection limit`） |
+| 本文メモリ枠（`5120` MiB 基準） | object store `512` MiB、モデル呼び出し `492` MiB、その他 `123` MiB（メモリ不明時は `512`・`512`・`128` MiB） |
+
+credential route で枠を待つ要求は、エンジンが `60` 秒以内に再試行すればキュー（`256` 枠・本文枠）の元の順位を保ちますが（worker の `32` 枠待ちは再試行時刻で末尾へ並ぶ）、待機時間は再到達から数え直します。
+
+要求本文は枠確保後に object store・モデル呼び出し・その他（MCP・リポジトリ・パッケージ・judgment）の三枠に分けて計算します（chunked は `32` MiB 予約）。proxy（Bun 1.4.5）は待機中の未読本文をソケットに残したままメモリへ上げず、満杯時は先頭から順に待機させます（時間切れは `503` + `Retry-After: 1`）。枠サイズは cgroup メモリ（`memory.max` / `memory.limit_in_bytes`）から余裕 `512` MiB と固定 `2,368` MiB（応答キュー `64` + forward キュー `2,048` + Bun `256`）を引いた値を `2.02` で割り `4:4:1` に配分します（`5120` MiB 基準で式の値は `4,645` MiB、余裕 `475` MiB）。各枠の下限はその route の最大単一本文サイズ（object store `512` MiB、モデル・その他 `32` MiB）のため、メモリが約 `4,050` MiB 未満だと起動時に警告ログが出ます。個別枠は `EGRESS_BODY_ROOM_OBJECT_STORE_MIB`・`EGRESS_BODY_ROOM_MODEL_MIB`・`EGRESS_BODY_ROOM_OTHER_MIB` で指定でき（[設定](/run-server/self-hosting/reference/configuration)）、枠を超える本文や縮小枠での chunked 要求は `503 too many request bytes in flight` で即拒否されます。
 
 <a id="로그와-이벤트의-가림" />
 ### ログとイベントのマスキング
 
-- **イベントと承認リクエスト.** worker は tool event と承認リクエストの `input` で、`authorization`・`cookie`・`secret`・`password`・`api_key` のようなキーの値と、`Bearer …`・`sk-ant-…` の形の値を `[REDACTED]` に置き換えます。文字列中の `api_key=値` は、値の終わりが明確なときだけ値だけを隠し、そうでなければ文字列全体を隠します。ファイルパスはキー名では隠しません。承認する人がどのファイルかを見る必要があるためです。worker は自分が持つ秘密（launch nonce、session credential、egress token）も値そのままで探して `<redacted>` に置き換えてから送ります。base64 のように再エンコードした値は除去されません。
-- **プロセスのログ.** API・worker・egress proxy の stdout ログは同じ規則で隠します。`authorization`・`token`・`secret`・`password`・`credential`・`api_key` のようなキーの値、`Bearer …`・`sk-…`・`gh?_…`・`AKIA…` の形の値、`token=` のような断片を含む文字列が `[REDACTED]` になります。複数行の値は行単位で隠し、続けて隠した行は一行にまとめます。URL のログイン（`https://user:pass@host`）はその部分だけを隠します。この規則はログ用で、保存されたイベントには適用されません。
+- **イベントと承認リクエスト**: worker は tool event と承認リクエストの `input` にある `authorization`・`cookie`・`secret`・`password`・`api_key` 等の値と `Bearer …`・`sk-ant-…` パターンを `[REDACTED]` に置換します（`api_key=値` は終端が明確なら値のみ、そうでなければ文字列全体。承認判断のためファイルパスは維持）。worker が保持する秘密（launch nonce・session credential・egress token）もそのまま検索して `<redacted>` に置換します（base64 再エンコード等は対象外）。
+- **プロセスログ**: API・worker・egress proxy の stdout ログは `authorization`・`token`・`secret`・`password`・`credential`・`api_key` の値、`Bearer …`・`sk-…`・`gh?_…`・`AKIA…`、`token=` を含む文字列を `[REDACTED]` に、URL ログイン（`https://user:pass@host`）は資格部分のみを行単位で隠します（連続マスク行は結合。ログ専用で保存イベントには非適用）。
 
 <a id="github-packages사설-npmgem" />
 ### GitHub Packages（プライベート npm・gem）
 
-組織のプライベート npm・gem は `<registry>` の `github-npm`（`https://npm.pkg.github.com`）と `github-rubygems`（`https://rubygems.pkg.github.com`）から取得します。公開 registry と異なり、authorizer がワークスペースのアドミンの登録した bot classic PAT を `Authorization: Bearer` として付けます。この値は worker に渡しません。設定は[プライベートなパッケージ registry の許可](/run-server/self-hosting/build-images#사설-패키지-registry-허용)に従います。
+組織のプライベート npm・gem は `github-npm`（`https://npm.pkg.github.com`）と `github-rubygems`（`https://rubygems.pkg.github.com`）経由で取得します。authorizer がワークスペースアドミン登録済みの bot classic PAT を `Authorization: Bearer` として付与するため、PAT は worker へ渡りません。設定手順は[プライベートパッケージ registry の許可](/run-server/self-hosting/build-images#사설-패키지-registry-허용)に従います。
 
-authorizer は GitHub 要求をパスで判定します。allowlist 外のパッケージ、不明なパス、token 不在または期限切れは `403` で、`fetch_github_package` receipt に `failed` と `reason_code` が残ります。許可した要求も同じ receipt に `succeeded` と記録します。receipt を書けなければ要求は失敗します。この経路の proxy ログは他の packages 要求と同じです。
+authorizer はパスで GitHub 要求を判定し、未許可パッケージ・不明パス・token 不在または期限切れは `403` と失敗 `fetch_github_package` receipt（`reason_code`）を残します（許可要求も `succeeded` receipt を記録し、receipt 書き込み失敗時は要求失敗）。npm 11 が `replace-registry-host=always` で `npm` route へ送る `/download/@owner/<name>/<version>/<digest>` 要求も GitHub 要求として判定します。
 
-npm 11 は GitHub tarball の場所を既定 registry 基準に変更するため（`replace-registry-host=always`）、tarball 要求は `npm` route に届きます。authorizer は `/download/@owner/<name>/<version>/<digest>` 形式の `npm` パスを GitHub 要求と判断します。公開 npm にこの形式のパスはありません。
+worker は claim 時に `HOME` tmpfs へ `0600` 権限のユーザー設定のみを書き出し、リポジトリファイル（`.npmrc`・`Gemfile`・`.bundle/config`・`go.mod`）は変更しません。`packages` のない claim は契約違反として拒否します。
 
-worker は claim ごとに engine の HOME（tmpfs）へ user レベル設定だけを書きます。リポジトリファイル（`.npmrc`・`Gemfile`・`.bundle/config`・`go.mod`）は変更しません。
-
-| ツール | ファイル（HOME 基準） | 内容 |
-|---|---|---|
-| npm（pnpm・Bun も読みます） | `.npmrc` | `registry=<route>/packages/npm/`、`//<route host>/packages/npm/:_authToken=<token>` |
-| Bundler | `.bundle/config` | `BUNDLE_MIRROR__HTTPS://RUBYGEMS__ORG/` を `<route, token in userinfo>/packages/rubygems` に設定 |
+| ツール | ファイル（`HOME` 基準） | 内容 |
+| --- | --- | --- |
+| npm（pnpm・Bun も参照） | `.npmrc` | `registry=<route>/packages/npm/`、`//<route host>/packages/npm/:_authToken=<token>` |
+| Bundler | `.bundle/config` | `BUNDLE_MIRROR__HTTPS://RUBYGEMS__ORG/` を `<route, userinfo に token>/packages/rubygems` に指定 |
 | Go | `.config/go/env` | `GOPROXY=<route>/packages/go/_token/<token>`（`direct` なし）、`GOSUMDB=sum.golang.org <route>/packages/gosum/_token/<token>`、`GOFLAGS=-mod=readonly` |
 
-allowlist に GitHub owner があれば、claim の `packages.github` には owner 名だけが入り（token は含みません）、worker は上記ファイルへ次を追加します。`.npmrc` には `replace-registry-host=always`、owner ごとの `@<owner>:registry=<route>/packages/github-npm/`、`//<route host>/packages/github-npm/:_authToken=<token>` が入ります。`.bundle/config` には owner ごとに `https://rubygems.pkg.github.com/<owner>/` を `<route>/packages/github-rubygems/<owner>` へ向ける mirror が入ります。Bundler は mirror key を小文字で読むため、`Gemfile` の `source` の owner も小文字にしないと mirror を使いません。リポジトリの `.npmrc` が `@<owner>:registry=https://npm.pkg.github.com` を固定すると HOME 設定より優先され、要求が credential route ではなく forward proxy へ送られて拒否されます。その行はリポジトリから外す必要があります。
+許可リストに GitHub owner がある場合、claim の `packages.github` には owner 名のみが入り（token なし）、worker が `.npmrc` に `replace-registry-host=always`、`@<owner>:registry=<route>/packages/github-npm/`、`//<route host>/packages/github-npm/:_authToken=<token>` を、`.bundle/config` に `https://rubygems.pkg.github.com/<owner>/` mirror を追記します（Bundler は小文字キーを読むため `Gemfile` の `source` も小文字 owner を使用。リポジトリ `.npmrc` の `@<owner>:registry=https://npm.pkg.github.com` は削除が必要）。Go は `GOPROXY` に `direct` を置かず `GONOSUMDB`・`GOPRIVATE`・`GONOSUMCHECK` も未設定のため全モジュールが checksum DB 検証を通ります。
 
-`GOPROXY` に `direct` を設定しないため、Go は VCS host へ直接出ません。`GONOSUMDB`・`GOPRIVATE`・`GONOSUMCHECK` は設定せず、全 module が checksum DB の検証を受けます。このファイルは token を含むため 0600 です。claim には常に `packages` があります。ない claim は worker が契約違反として拒否し、セッションを始めません。セッション内で利用者が `go env -w` や `npm config set` で変更することはできますが、境界は proxy なので、変更しても他の場所へ到達できません。
+proxy は lockfile を検査しないため、セッションでは frozen インストール（`npm ci`、`bundle install --deployment` または `BUNDLE_FROZEN=true`、`go mod download` と `-mod=readonly`）を使います。リポジトリ `.npmrc` の優先順位は[自分の registry 用イメージのビルド](/run-server/self-hosting/build-images)を参照してください。
 
-lockfile 外のバージョンを遮断するのは proxy の役割ではありません。proxy は lockfile を知りません。セッションでは frozen インストール（`npm ci`、`bundle install --deployment` または `BUNDLE_FROZEN=true`、`go mod download` と `-mod=readonly`）を使います。リポジトリの npm 設定が registry を固定した場合の動作と E2E 結果は[イメージとサプライチェーンの worker 内パッケージツール](/run-server/self-hosting/build-images)を参照してください。
+<a id="격리-계약-지문과-stale-교체" />
+### 隔離契約フィンガープリントと stale 交代
 
-CONNECT tunnel が運ぶのは TLS だけです。proxy は `200 Connection Established` を書いた後、クライアントの最初の byte を upstream へ流す前に TLS ClientHello として読みます。DNS 名 authority なら `server_name` がその authority と一致する必要があり（大文字・小文字だけは無視）、allowlist に明記された IP literal authority なら `server_name` がない必要があります。`encrypted_client_hello`（0xfe0d）は GREASE かどうかにかかわらず拒否します。proxy は区別できず、本物の ECH は検査対象の名前を隠すためです。handshake でない最初の record、host_name が二つある hello、最初の 16KiB（record header を含む）または 15 秒（`handshakeTimeoutMs`）以内に完成しない hello は、すべて切断します。拒否は 200 の後なので、クライアントには handshake 途中の切断に見えます。
+コンテナには作成時の隔離契約が `werft.isolation` label（`<バージョン>:<フィンガープリント>`）として記録されます。フィンガープリントは proxy URL・credential ポート・`NO_PROXY`・user・workspace/HOME パス・tmpfs サイズ・workspace quota と inode 上限・stop timeout・object store bucket/region のハッシュです。あわせて付与される `werft.isolation-network` label（Kubernetes では Pod annotation）は proxy URL（ユーザー・パスワード除外）・Kubernetes proxy アドレス・credential ポートのみをハッシュした `16` 桁で、ネットワーク変更と一般設定変更を区別します。
 
-この検査の限界は次のとおりです。
+`AWS_ENDPOINT_URL` と object store 資格情報はフィンガープリントに含まれないため、変更後は API 再起動だけで次の要求から反映されます。CPU・メモリ・pids 上限は予約時に `worker_launches.resources` と `werft.launch-spec` へ固定されるため、上限を引き下げても稼働中 worker を一斉交代せず次の launch から適用します。
 
-* 対象は平文で見える**外側** ClientHello の SNI です。TLS を終端しないため、中の HTTP `Host`・パス・本文や、許可したサービスがさらに中継する宛先は確認できません。CDN 側での domain fronting 防止は別の制御です。
-* IP literal allowlist は `IP:port` へのアクセス権であり、hostname の保証ではありません。共有 CDN edge アドレスを IP で allowlist に入れないでください。
-* **Bun 1.3.10–1.3.13 の `fetch`・`node:https` は GREASE ECH を送るため、この proxy へ CONNECT すると拒否されます。** 1.3.14 と 1.4.5 は送りません。Bun の `node:tls`・`Bun.connect({tls})`、Node、curl、worker の SDK が spawn する Claude Code バイナリも送りません。worker の object store は CONNECT を使いません。worker ネットワーク内の proxy object store route に平文 http で送り、upstream TLS は proxy が接続します。AWS では route が virtual-hosted 名を使うため、`<bucket>.s3.<region>.amazonaws.com:443` が `EGRESS_CREDENTIAL_ALLOWLIST` に必要です（ドットを含む bucket 名は path-style の `s3.<region>.amazonaws.com:443`）。worker の Bun HTTP クライアントで https upstream を CONNECT 経由で呼ぶコードには対応しません。
-
-**worker 同士は互いに到達できません。** 同じネットワークにいないため相手のアドレスへの経路がなく、コンテナ名も解決されません。proxy 経由でも、プライベートアドレスは `EGRESS_PRIVATE_ALLOWLIST` になければ拒否されます。他の環境の worker・proxy にも到達しません。ネットワークと proxy の選択はいずれも環境別です。残る制限は次のとおりです。
-
-* proxy は全 worker ネットワークに接続する信頼コンポーネントです。侵害されるとその環境の全 worker に到達できます。`EGRESS_PRIVATE_ALLOWLIST` には worker に解決され得る名前を入れないでください。
-
-**host プロセスにも到達できません。** 既定 gateway mode（`nat`）の internal bridge は host に subnet の先頭アドレスを与えます。その場合、daemon host がそのアドレスまたは wildcard で listen する **host プロセス**（公開ポートではなく host 上で直接起動したプロセス）へ、worker が proxy なしで到達します。そのため worker ネットワークは `gateway_mode_ipv4=isolated` で作り、host にそのネットワークのアドレスを与えません。このモードは **Docker 28（API 1.48）以上**だけにあります。scheduler は起動 preflight（`verifyNetworkIsolation`）で daemon の API が 1.48 未満なら、警告で続行せず拒否します（`GatewayModeUnsupportedError`）。無効化する設定はありません。IPv6 は worker ネットワークで無効なので対象外です。
-
-scheduler は pass 前に当該環境の proxy が正確に一つ実行中か確認します（`verifyNetworkIsolation`）。なければ、または二つ以上なら pass lock を取得し、worker ネットワークの reconcile だけを実行します（orphan 回収、二つ以上なら proxy 切り離し）。その後、何も起動せず non-zero で終了します。worker ネットワークは launch ごとに検査します。同名のネットワークがあれば再作成せず、次を確認します。一つでも不一致なら `NetworkIsolationError` で launch を拒否します（fail closed）。
-
-* bridge・internal・IPv6 無効・所有 label（設置・execution・generation）が正しいこと
-* host がネットワークにアドレスを持たないこと：`Options` の `gateway_mode_ipv4` が `isolated` で、IPAM に gateway がないこと。未知のオプションを記録するだけで gateway を付ける以前の daemon があるため、両方を確認します
-* worker と proxy 以外のメンバーがいないこと
-
-proxy attach の結果は応答コードではなく、proxy コンテナが報告する attach・alias で判断します。既に接続済みなら 403 が返り、alias なしで接続していると DNS 解決できないためです。既存コンテナを adopt する場合、そのコンテナは自分のネットワーク（同じ id）**一つだけ**に接続している必要があります。コンテナはネットワーク名ではなく id で作成します。そのため同名で再作成したネットワークが、検査済みネットワークに置き換わることはありません。
-
-以前の設定 `EXECUTION_DOCKER_NETWORK`・`EXECUTION_DOCKER_NETWORK_ALLOWLIST` はもう読みません。値が残っていれば黙って無視せず起動を拒否します。環境ファイルから削除し、proxy コンテナに label を付けます。
-
-コンテナ作成時の隔離契約は `werft.isolation` label に `<version>:<fingerprint>` 形式で記録します。fingerprint は proxy URL、credential route ポート、`NO_PROXY`、user、workspace/HOME パス、tmpfs サイズ、workspace quota 設定と inode 上限、stop timeout、worker 上限（turn 時間、provider 再試行）、object store の bucket・region の hash です。そのためコードを変えず `EXECUTION_EGRESS_PROXY_URL` や `S3_BUCKET` だけを変えても値が変わります。object store endpoint と資格情報は含みません。worker にはどちらも渡さず proxy の object store route を通り、要求は API が署名します。そのため `AWS_ENDPOINT_URL` や key を変えても worker は交代せず、API を再起動すると次の要求から新しい値を使います。CPU・memory・pids 上限も意図的に fingerprint 外です。上限は launch のもので、reserve 時に `worker_launches.resources` へ固定し、`werft.launch-spec` label で照合します。そのため上限を下げても実行中 worker を一斉交代せず、次の launch から適用します。ただし `werft.launch-spec` label のないコンテナは照合なしで adopt します。
-
-制御ホストを更新しても実行中コンテナの隔離は変わらないため、scheduler は label が現在値と異なるコンテナを `stale` と判断し、停止・削除後に保存済み intent で再作成します（`ensureExecution` も adopt しません）。バージョンが**より高い**コンテナは、rollback 中の新しい制御ホストが作成したものです。その境界が現在の要件と同じか判断できないため、adopt も交代もせず `IsolationContractError` で拒否します。row は生きたまま pass は non-zero で終わるため、運用者が roll-forward するか直接削除する必要があります。隔離の構成自体を変更する場合は `ISOLATION_CONTRACT` を上げます。契約 5 から worker ネットワークは execution 別で、契約 6 から worker ネットワークに host アドレスがありません。それより前の契約（v0.1.0 より前）のコンテナとネットワークの特別な扱いはありません。契約 5 未満のコンテナも、他の古い契約のコンテナと同じく stale として交代します。交代前確認（`assertReplaceable`：イメージ・workspace・proxy・新ネットワーク）に失敗すると、以前のコンテナを残して次の pass で再試行し、ネットワークからは切り離しません。launch と交代前確認は、host アドレスのあるネットワークを worker の有無にかかわらず `gives the host an address on it` で拒否し、その場で削除も再作成もしません。worker がまだ接続していれば `reconcileNetworks` がそのネットワークから proxy を切り離し、worker がいなくなったネットワークは他のネットワークと同じく `reconcileNetworks` が削除します。以前の worker が残って交代が進まない場合は、運用者が確認してそのコンテナを削除します。
-
-この交代も claim 済み worker は、下記の turn 境界まで drain してから閉じる規則に従います。適用順序は[隔離契約の変更作業](/run-server/self-hosting/recover-sessions#격리-계약-변경을-적용할-때)に従います。
-
-**claim 済み worker は再作成できないため、turn 境界まで drain してから teardown します。** 次の節に従います。
+scheduler は `werft.isolation` が現在値と異なるコンテナを `stale` として交代し、`ISOLATION_CONTRACT` バージョンがより高いコンテナはロールバック状況とみなして `IsolationContractError` で拒否します（運用者がロールフォワードまたは手動削除）。交代前チェック（`assertReplaceable`: イメージ・workspace・proxy・新ネットワーク）の失敗やホストアドレスを持つネットワーク（`gives the host an address on it`）検出時は旧コンテナを残して次回 pass で再試行します。未 claim の stale コンテナは即座に交代し、claim 済み worker は下の turn 境界 drain 規則に従います。適用手順は[隔離契約変更の適用](/run-server/self-hosting/recover-sessions#격리-계약-변경을-적용할-때)に従います。
 
 <a id="계약이-오를-때-claim된-worker의-drain" />
-### 契約更新時の claim 済み worker の drain
+### 契約変更時の claim 済み worker の drain
 
-claim 済みコンテナが stale でも scheduler は即座に破棄しません。
-1. 最初の pass が DB 時計で `worker_launches.drain_requested_at` を記録します。その時点から worker は新しい turn を受け取りません。取得済み turn は最後まで実行し、後続入力は queued のまま残ります。
-2. 実行中 turn（`running`・`needs_input`）がある、または worker がまだ最初の入力を要求していない場合（workspace 準備・checkpoint 復元中。この段階の中断は起動失敗に数えます）、コンテナを残し、pass summary の `draining`（ログは `draining_count`、`Claimed execution draining before its replacement`）に含めます。
-3. turn 終了後の最初の pass がコンテナを teardown します。turn の checkpoint は finalize で既に確定しています。SIGTERM を受けた worker は idle drain で release し、queued 入力は新しい launch（現在の契約）が取得して checkpoint から継続します。
-4. drain 期限後も turn が開いている、または起動未完了なら、そのまま teardown します。その turn は従来どおり `outcome_unknown` になります。未完了の起動は、worker が SIGTERM に drain で release すれば数えず、release なしで終了すれば失敗 1 回に数えます。pass summary の `drainsOverdue`（ログは `drain_overdue_count`）と警告 `Drain deadline passed with the worker still busy; replacing anyway` が一行残ります。期限はその worker が受け取った turn 時間 + 5 分です。どの turn も worker が受け取った turn 時間を超えられず、5 分はその turn の finalize・checkpoint 用です。turn 時間は launch の予約時に `worker_launches.resources` に固定されます。固定前に起動した worker はコンテナ・Pod の env の `WORKER_MAX_TURN_SEC` を読みます。それも読めなければ、許される最長の turn 時間（604800 秒）+ 5 分です。コンソールの現在の値はその worker が起動したときの値を示さないため、長い turn を切りません。
+claim 済みコンテナが stale の場合、scheduler は直ちに破棄せず次の手順で交代します。
 
-未 claim の stale コンテナは従来どおり即座に交代します。
+1. 最初の pass が `worker_launches.drain_requested_at` を DB 時計で記録します。以降その worker は新しい turn を受けず、進行中 turn を最後まで実行し後続入力は `queued` のまま残ります。
+2. 実行中 turn（`running`・`needs_input`）があるか初回入力前の起動処理（workspace 準備・checkpoint 復元）中であればコンテナを維持し、`draining`（`draining_count`、ログ `Claimed execution draining before its replacement`）へ計上します。
+3. turn 完了（checkpoint finalize 完了）後、次の pass が teardown します。SIGTERM を受けた worker は idle drain で解放し、`queued` 入力は新 launch が checkpoint から引き継ぎます。
+4. セキュリティ事由で drain 期限を超過した場合は作業中でも強制 teardown します。進行中 turn は `failed`（`worker_gone`）で中断しますがセッションは残り最終 checkpoint から再開でき、`drainsOverdue`（`drain_overdue_count`）と警告 `Drain deadline passed with the worker still busy; replacing anyway` を残します。
+
+| 理由（`reasons`） | 発生条件 | drain 期限 |
+| --- | --- | --- |
+| `isolation_contract` | `ISOLATION_CONTRACT` バージョン上昇（stamp 欠損・破損を含む） | あり（turn 時間 + `5` 分） |
+| `isolation_network` | egress proxy アドレスまたは credential ポート変更 | あり（turn 時間 + `5` 分） |
+| `retracted_image` | 運用者が該当 worker イメージを[撤回](/run-server/self-hosting/reference/configuration) | あり（turn 時間 + `5` 分） |
+| `isolation_settings` | 同一契約バージョンでの bucket・region・容量など他設定変更 | なし（turn 完了まで待機） |
+| `worker_limits` | コンソールの turn 時間またはモデル要求再試行の変更 | なし（turn 完了まで待機） |
+
+複数理由が重なる場合、セキュリティ事由が 1 つでもあれば最初の `drain_requested_at` を起点に期限が適用されます。期限の turn 時間は `worker_launches.resources` の固定値（なければコンテナ・Pod env `WORKER_MAX_TURN_SEC`、読めなければ最大 `604800` 秒）+ `5` 分です。ログには `reasons`、`deadline_ms`（期限なしは `null`）、`draining_for_ms` が残ります。期限なし drain が長引く場合は対象 `session_id` の停止を確認したうえで[terminate](/sessions/close#terminate)（`POST /v1/sessions/{id}/terminate`、scope `sessions:control`）により即時終了できます（進行中 turn は `outcome_unknown`）。
 
 <a id="turn-시간과-재시도를-바꿀-때" />
-### turn 時間と再試行を変えるとき
+### turn 時間と再試行を変更するとき
 
-turn 時間とモデル呼び出しの再試行は、admin が Web コンソールの **設定 > ワークスペース > 実行の上限** で決めます（以前の env `MAX_TURN_SECONDS`・`PROVIDER_MAX_RETRIES` は migrate が一度だけ移します）。どちらも隔離 stamp に含みません。scheduler は pass ごとにコンソールの値を読み、CPU・メモリと同じくその pass が予約する launch に固定し、worker はその値で起動します。値を変えると、scheduler は別の値で予約された launch を次のように扱います。ログは `Execution resource runs other worker limits` です。
+turn 時間とモデル要求再試行は Web コンソールの**設定 > ワークスペース > 実行設定**で管理します（レガシー env `MAX_TURN_SECONDS`・`PROVIDER_MAX_RETRIES` は migrate 時に移行）。どちらも隔離 stamp には含まれず、scheduler が pass ごとにコンソール値を読み新規予約 launch の `worker_launches.resources` へ固定します。
 
-- claim 済み worker は上の drain に従います。受け取った値で現在の turn を終えてから終了し、期限はその worker の turn 時間 + 5 分です。セッションは次の launch で新しい値を受け取ります。
-- 未 claim の launch は作り直さず返却します。作り直すと同じ固定値で起動するためです。セッションは新しい launch を予約し、新しい値で起動します。返却する launch の行は worker が接続できないよう先に交代を記録してから閉じられ、新しい launch の交代回数（`replacement_count`）は 0 から始まります。そのため交代の上限には達しません。pass summary は `launchesLimitsChanged`（ログは `launch_limits_changed_count`）と警告 `Launch was reserved with other worker limits; torn down unbuilt so its session launches with the current ones` を残します。
-- 値を固定する前に予約された launch は、コンテナ・Pod の env（`WORKER_MAX_TURN_SEC`・`WORKER_PROVIDER_MAX_RETRIES`）で比べます。claim 済みなら上の drain に従い、未 claim なら現在の値で作り直します。env が読めなければそのまま残します。
+コンソール値を変えると別値で予約済みの launch は次のように扱われます（ログ `Execution resource runs other worker limits`）。
 
-値を固定する前の control host が作ったコンテナ・Pod は、stamp にその host の値を含みます。scheduler はその stamp を資源自身の env の値で計算し直し、一致すれば current として受け入れ、違えば従来どおり stale として交代します。その値がコンソールの現在の値と違えば上の規則に従います。そのため、この版への更新で worker が一斉に入れ替わることはありません。
+- **claim 済み worker**: 期限なし drain に従って現在 turn を完了後に終了し、次の launch から新値を適用します。
+- **未 claim の launch**: 古い固定値で再起動しないよう返還して新 launch を予約します（交代記録後に閉じ、新 launch の `replacement_count` は `0` から開始。`launchesLimitsChanged`、`launch_limits_changed_count`、警告 `Launch was reserved with other worker limits; torn down unbuilt so its session launches with the current ones`）。
+- **固定値のない launch**: コンテナ・Pod env（`WORKER_MAX_TURN_SEC`・`WORKER_PROVIDER_MAX_RETRIES`）と比較し、claim 済みは drain、未 claim は再作成します（env 取得不可時は維持）。
 
-コンソールの値が読めない間（止まった値、データベースの障害）は、新しい launch を予約しません（ログ `Launches skipped: the worker limits cannot be read`）。値を固定する前に予約された launch も作り直さず、資源をそのまま残します（ログ `Launch held: the worker limits it would start with cannot be read`）。別の値で起動した worker も比べません。値が固定された launch はその値で続きます。
-
-運用者による rollout・緊急 terminate・rollback の判断は[隔離契約の変更作業](/run-server/self-hosting/recover-sessions#격리-계약-변경을-적용할-때)に従います。
+DB 障害などでコンソール値を読めない間は新規予約をスキップし（`Launches skipped: the worker limits cannot be read`）、固定値のない launch も再作成せず保持します（`Launch held: the worker limits it would start with cannot be read`）。固定済み launch はそのまま継続します。rollout・緊急 terminate・rollback 判断は[隔離契約変更の適用](/run-server/self-hosting/recover-sessions#격리-계약-변경을-적용할-때)に従います。
 
 <a id="kubernetes-격리" />
-## Kubernetes の隔離
+## Kubernetes 隔離
 
-Kubernetes は Docker のネットワークの代わりに、chart の NetworkPolicy と namespace 権限で worker 境界を作ります。
+Kubernetes backend は Docker 専用ネットワークの代わりに Helm chart の NetworkPolicy と namespace 権限で worker 境界を強制します。
 
 <a id="scheduler는-replica-1-recreate" />
 ### scheduler は replica 1、`Recreate`
 
-scheduler pass は PostgreSQL advisory lock（`pg_try_advisory_lock`）一つで直列化します。二つ目の scheduler は lock を取得できず pass を省略し、成功 pass がないため `--health` が stale となり、liveness がその Pod を再起動し続けます。増やしても処理量は増えません。そのため chart は `replicas: 1` に固定し（values に key はありません）、rollout も `RollingUpdate` ではなく `Recreate` で以前の Pod を先に停止します。アップグレード中は pass が一時停止します。reconciler は pass を row lock の下で再判定するため、leader election なしで `reconciler.replicas` を増やせます。既定は 1 です。
+scheduler pass は PostgreSQL advisory lock（`pg_try_advisory_lock`）一つで直列化されるため、2 台目の replica は lock を取れず `--health` が stale になり liveness probe で再起動を繰り返します。そのため chart は `replicas: 1` と `Recreate` rollout 戦略を固定します（アップグレード中は一時的に pass 停止）。一方 `reconciler` は行 lock 下で再判定するため leader election なしで `reconciler.replicas`（既定 `1`）を増やせます。
 
-<a id="worker-networkpolicy" />
-### worker の NetworkPolicy
+### worker NetworkPolicy
 
-chart の NetworkPolicy が Docker backend の execution 別 internal ネットワークを代替します。worker Pod（`app.kubernetes.io/part-of=werft`、`app.kubernetes.io/component=worker`、`werft.installation=<installationId>`）は接続を一切受け付けず、外向きは egress-proxy の 3128・3129 にだけ接続します。DB、api、他の worker、node・cloud metadata アドレスへ直接は到達しません。api への gateway 要求も proxy 経由です。egress-proxy は worker からだけ接続を受け、api の authorizer（3100）は egress-proxy からだけ受けます。クラスタ CNI が NetworkPolicy を強制しなければこの隔離はありません（kind の kindnet は強制します。EKS では VPC CNI の network policy agent を有効にします）。
+worker Pod（`app.kubernetes.io/part-of=werft`、`app.kubernetes.io/component=worker`、`werft.installation=<installationId>`）は全 ingress を遮断し、egress は `egress-proxy` のポート `3128`・`3129` のみ許可します。DB・`api`・他 worker・node/cloud metadata へ直接届かず、`api` gateway 要求も proxy を経由します。`egress-proxy` は worker からのみ、`api` authorizer（`3100`）は `egress-proxy` からのみ接続を受けます。クラスタ CNI が NetworkPolicy を強制する必要があります（kind の kindnet は既定強制、EKS は VPC CNI network policy agent の有効化が必要）。
 
 <a id="api-server-인증" />
 ### API server 認証
 
-API server 認証は `KUBECONFIG` があればそれを使い、なければ Pod の ServiceAccount を使います。ServiceAccount 経路は `KUBERNETES_SERVICE_HOST`・`KUBERNETES_SERVICE_PORT` と token・CA ファイルを読みます。scheduler の Role の verb と pidsLimit の処理は、リポジトリの Kubernetes 実行アダプターの README にあります。
+API server 認証は `KUBECONFIG` があればそのファイルを使い、なければ Pod の ServiceAccount（`KUBERNETES_SERVICE_HOST`・`KUBERNETES_SERVICE_PORT`、token・CA ファイル）を使います。scheduler の Role 動詞と `pidsLimit` の扱いはリポジトリの Kubernetes 実行アダプタ README に記載されています。
 
 <a id="이미지-안의-도구와-신원" />
-## イメージ内のツールと ID
+## イメージ内のツールと身元
 
 <a id="worker-안에서-만든-commit의-작성자" />
 ### worker 内で作成した commit の作成者
 
-worker イメージは git の system 設定（`/etc/gitconfig`）に `user.name=Werft`、`user.email=noreply@werft.invalid` を設定します。そのため Claude が workspace で作る commit は、リポジトリやセッションで別途指定しなければ、author と committer がともに `Werft <noreply@werft.invalid>` です。この値がないと git は commit を拒否し、Claude が利用者に名前とアドレスを尋ねます。`.invalid` はどこにも配信されない予約ドメインで、実在する人のアドレスと重複しません。checkpoint の内部 commit はこの値を使いません（`checkpoint@werft.invalid`）。同じ system 設定はその後に `include.path=~/.werft/git-identity` を置きます。セッションのリポジトリがコンソールの書き込み用 GitHub App を使う場合、worker がそのファイルに App bot アカウント（`<slug>[bot]`）を書いて既定値を上書きします（[GitHub アカウント接続](/integrations/github#내-github-계정-연결)）。ファイルがなければ include を省略します。
+worker イメージの `/etc/gitconfig` には既定値として `user.name=Werft` と `user.email=noreply@werft.invalid`（予約ドメイン `.invalid`）が設定され、その後ろに `include.path=~/.werft/git-identity` があります。セッションリポジトリがコンソールの作成用 GitHub App を使う場合、worker が `~/.werft/git-identity` に App bot アカウント（`<slug>[bot]`）を書いて既定値を上書きします（[GitHub アカウント接続](/integrations/github#내-github-계정-연결)）。checkpoint の内部 commit は常に `checkpoint@werft.invalid` を使います。
 
-system 設定は git 設定で最も優先順位が低いため、セッション内の指定が優先します。セッションの作成者を変更するには、workspace リポジトリで `git config user.name`・`git config user.email` を使います。`git commit --author` は author だけを変更し、committer はそのままです。`git config --global` は tmpfs HOME に書くため worker 交代で消えます。リポジトリ設定も checkpoint 復元後の worker では消えます。復元が workspace を空にし、リポジトリを作り直すためです。その時点から再び既定の作成者で commit します。catalog や設置設定で既定値を変える設定はありません。
+system 設定は優先順位が最も低いため、セッション内で workspace リポジトリに `git config user.name`・`git config user.email` を書くか `git commit --author` で上書きできます。ただし `git config --global` は一時 tmpfs の `HOME` に書かれるため worker 交代で消え、リポジトリ設定も checkpoint 復元時にリポジトリが作り直されて初期化されるため、以降の commit は再び既定作成者に戻ります。カタログや設置設定で既定作成者を変える項目はありません。
 
 <a id="worker-안의-github-cli" />
 ### worker 内の GitHub CLI
 
-worker イメージには GitHub CLI（`gh`、`/usr/local/bin/gh`）があります。セッション内で `gh` コマンドが見つからず迷わないためのもので、GitHub への経路を増やすものではありません。イメージに GitHub ログインや token はなく、`api.github.com` は egress proxy のどの既定一覧にもありません。そのため出荷イメージと既定 egress 設定では、`gh --version`・`gh help` など network を使わないコマンドだけが動き、GitHub を呼ぶコマンドは読み取り・書き込みとも失敗します。未ログインなら `gh` は要求前に `gh auth login` の案内とともに exit 4 で終了します。セッションが `GH_TOKEN` を設定しても、proxy が `api.github.com:443` CONNECT を `destination is not allowlisted` で拒否し、`Forbidden` で終了します。運用者が `EGRESS_ALLOWLIST` に `api.github.com:443` を加えると、この遮断はなくなります。その場合、セッション自身が持つ token で `gh` が GitHub API を呼べ、プラットフォームの push ポリシー・branch 制限は適用されません。GitHub の書き込みを組み込みの `github` MCP サーバーだけに通すには、この host を一覧に入れないでください。バージョンは worker Dockerfile の `GH_VERSION` とアーキテクチャ別 sha256（リリースの checksums ファイルの値）で固定し、毎日の Debian セキュリティ更新では上がらないため手動で更新します。一つのバイナリでイメージが約 38MB 増えます。
+worker イメージには GitHub CLI（`gh`、`/usr/local/bin/gh`、イメージサイズ約 `38`MB 増）が同梱されています。イメージにログインや token がなく `api.github.com` も egress 既定リストにないため、既定設定では `gh --version`・`gh help` のようなオフラインコマンドのみ動作します。未認証呼び出しは `gh auth login` 案内とともに exit `4` で終了し、セッションで `GH_TOKEN` を設定しても proxy が `api.github.com:443` CONNECT を `destination is not allowlisted`（`Forbidden`）で拒否します。
 
-worker イメージに Docker socket や host HOME は渡しません。ツールが使うパッケージ runtime は[自前イメージのビルド](/run-server/self-hosting/build-images)で準備します。リポジトリだけに残した git 設定は、checkpoint 復元で新しいリポジトリを作る際に消える場合があります。
+運用者が `EGRESS_ALLOWLIST` に `api.github.com:443` を追加すると、セッションは自身の token で `gh` から GitHub API を直接呼べるようになり、プラットフォームの push ポリシーやブランチ制限が適用されなくなります。GitHub への書き込みを内蔵 `github` MCP サーバーのみに限定するには `api.github.com:443` をリストに入れないでください。`gh` バージョンは worker Dockerfile の `GH_VERSION` とアーキテクチャ別 sha256 で固定され手動更新します。
+
+ツールが使うパッケージ runtime の追加は[自分の registry 用イメージのビルド](/run-server/self-hosting/build-images)に従います。

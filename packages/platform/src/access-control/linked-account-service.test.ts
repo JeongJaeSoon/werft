@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
 import { createLinkedAccountService } from "./linked-account-service.ts";
 import { callerFor, createAuthorizationPolicy } from "./policy.ts";
 import type {
@@ -6,6 +7,7 @@ import type {
   LinkedAccountRecord,
   LinkedAccountStore,
 } from "./ports/linked-account-store.ts";
+import { SessionServiceError } from "./service-errors.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000f1";
 const PERSON = "019a0000-0000-7000-8000-0000000000a1";
@@ -201,4 +203,134 @@ describe("listing and unlinking", () => {
       service.unlinkAccount(asPersonalKey(), LINK),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
+});
+
+describe("each store outcome keeps its code, words, status and receipt byte for byte", () => {
+  const RECEIPT = crypto.randomUUID();
+  const error = (code: string, message: string, status: number) => ({
+    code,
+    message,
+    status,
+    retry: undefined,
+    details: null,
+  });
+  const INACTIVE = error(
+    "FORBIDDEN",
+    "This principal is no longer a member of the workspace",
+    403,
+  );
+  const LINKED = { linked_account: LINK, receipt_id: RECEIPT };
+  // A kind outside every result type, and names every object inherits.
+  const ODD = ["mystery", "toString", "constructor", "__proto__"];
+
+  type Row = ["slack" | "github", Record<string, unknown>, unknown];
+  const ROWS: Row[] = [
+    [
+      "slack",
+      { outcome: "linked", account: record, receiptId: RECEIPT },
+      LINKED,
+    ],
+    [
+      "slack",
+      { outcome: "not_installed" },
+      error(
+        "SLACK_NOT_INSTALLED",
+        "이 워크스페이스에는 아직 Slack이 설치되지 않았습니다. 어드민에게 문의하세요",
+        409,
+      ),
+    ],
+    [
+      "slack",
+      { outcome: "team_mismatch", workspaceName: "Acme" },
+      error(
+        "LINK_TEAM_MISMATCH",
+        "이 Slack 워크스페이스는 연결된 곳이 아닙니다. Acme 워크스페이스 계정으로 다시 시도하세요",
+        409,
+      ),
+    ],
+    [
+      "slack",
+      { outcome: "taken" },
+      error(
+        "LINK_TAKEN",
+        "이 Slack 계정은 다른 사용자에게 연결돼 있습니다. 어드민에게 문의하세요",
+        409,
+      ),
+    ],
+    [
+      "slack",
+      { outcome: "exists" },
+      error(
+        "LINK_EXISTS",
+        "이미 연결된 Slack 계정이 있습니다. 해제한 뒤 다시 연결하세요",
+        409,
+      ),
+    ],
+    ["slack", { outcome: "actor_inactive" }, INACTIVE],
+    ...ODD.map((outcome): Row => ["slack", { outcome }, INACTIVE]),
+    [
+      "github",
+      { outcome: "linked", account: record, receiptId: RECEIPT },
+      LINKED,
+    ],
+    ["github", { outcome: "not_installed" }, INACTIVE],
+    ["github", { outcome: "team_mismatch", workspaceName: "Acme" }, INACTIVE],
+    [
+      "github",
+      { outcome: "taken" },
+      error(
+        "LINK_TAKEN",
+        "이 GitHub 계정은 다른 사용자에게 연결돼 있습니다. 어드민에게 문의하세요",
+        409,
+      ),
+    ],
+    [
+      "github",
+      { outcome: "exists" },
+      error(
+        "LINK_EXISTS",
+        "이미 연결된 GitHub 계정이 있습니다. 해제한 뒤 다시 연결하세요",
+        409,
+      ),
+    ],
+    ["github", { outcome: "actor_inactive" }, INACTIVE],
+    ...ODD.map((outcome): Row => ["github", { outcome }, INACTIVE]),
+  ];
+
+  for (const [provider, result, expected] of ROWS) {
+    test(`${provider} link → ${result.outcome}`, async () => {
+      const { service } = serviceWith({
+        link: async () => result as LinkAccountResult,
+      });
+      let seen: unknown;
+      try {
+        const answer =
+          provider === "slack"
+            ? await service.linkSlackAccount(asPerson(), {
+                teamId: "T0TEAM",
+                userId: "U0USER",
+                teamName: null,
+                userName: null,
+              })
+            : await service.linkGitHubAccount(asPerson(), {
+                id: "583231",
+                login: "octocat",
+              });
+        seen = {
+          linked_account: answer.linked_account.id,
+          receipt_id: answer.receipt_id,
+        };
+      } catch (thrown) {
+        if (!(thrown instanceof SessionServiceError)) throw thrown;
+        seen = {
+          code: thrown.code,
+          message: thrown.message,
+          status: API_ERROR_DEFINITIONS[thrown.code].status,
+          retry: thrown.retry,
+          details: thrown.details,
+        };
+      }
+      expect(seen).toEqual(expected);
+    });
+  }
 });

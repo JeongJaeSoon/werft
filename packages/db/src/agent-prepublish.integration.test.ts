@@ -60,7 +60,7 @@ import { createPostgresAgentUsageStore, usageOf } from "./usage/agent-usage.ts";
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
 const MANAGERS: readonly WorkspaceRole[] = ["admin", "admin"];
-const LIMITS = { queuedInputLimitPerSession: 10_000, storageLimitBytes: 1e15 };
+const LIMITS = { storageLimitBytes: 1e15 };
 
 // An agent with no active release is unpublished: only its admins and the
 // workspace's owners and admins reach it, on every path that judges it.

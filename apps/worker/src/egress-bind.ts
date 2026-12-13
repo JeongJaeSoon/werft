@@ -51,22 +51,19 @@ const PAUSE_MS = 1_000;
  * launchers set every spelling to the same plain-HTTP proxy.
  */
 export function egressProxyOf(environment: NodeJS.ProcessEnv): URL | null {
-  for (const name of [
-    "HTTPS_PROXY",
-    "https_proxy",
-    "HTTP_PROXY",
-    "http_proxy",
-  ]) {
-    const value = environment[name];
-    if (value === undefined || value === "") continue;
-    try {
-      const url = new URL(value);
-      return url.protocol === "http:" ? url : null;
-    } catch {
-      return null;
-    }
+  const value = [
+    environment.HTTPS_PROXY,
+    environment.https_proxy,
+    environment.HTTP_PROXY,
+    environment.http_proxy,
+  ].find((candidate) => candidate !== undefined && candidate !== "");
+  if (value === undefined) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" ? url : null;
+  } catch {
+    return null;
   }
-  return null;
 }
 
 /**

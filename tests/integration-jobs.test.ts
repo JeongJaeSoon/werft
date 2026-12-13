@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   assign,
+  assignSuite,
   DEFAULT_TEST_SECONDS,
   forShard,
   type IntegrationJob,
@@ -429,6 +430,67 @@ describe("integration-jobs.ts", () => {
     const noShard = await run(["files", "db"]);
     expect(noShard.exitCode).toBe(2);
     expect(noShard.stderr).toContain("usage:");
+  });
+
+  test("check fails the plan for a test file no job owns and passes once one does", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "integration-jobs-suite-"));
+    try {
+      await mkdir(join(dir, ".github"), { recursive: true });
+      await mkdir(join(dir, "apps", "api"), { recursive: true });
+      await mkdir(join(dir, "apps", "web"), { recursive: true });
+      await writeFile(
+        join(dir, "package.json"),
+        JSON.stringify({ scripts: { test: "bun test apps" } }),
+      );
+      await writeFile(join(dir, "apps", "api", "a.test.ts"), "");
+      await writeFile(join(dir, "apps", "web", "b.test.ts"), "");
+      const api = `          - domain: api
+            postgres: true
+            localstack: false
+            docker: false
+            paths: [apps/api/]
+`;
+      const declare = (entries: string) =>
+        writeFile(
+          join(dir, ".github", "integration-domains.yml"),
+          workflow(entries),
+        );
+
+      await declare(api);
+      expect(() => assignSuite(dir)).toThrow(
+        "apps/web/b.test.ts belongs to no integration job",
+      );
+      const missing = await run(["check", "--root", dir]);
+      expect(missing.exitCode).toBe(1);
+      expect(missing.stderr).toContain(
+        "apps/web/b.test.ts belongs to no integration job",
+      );
+
+      await declare(
+        `${api}          - domain: web
+            postgres: false
+            localstack: false
+            docker: false
+            paths: [apps/web/]
+`,
+      );
+      const { assigned } = assignSuite(dir);
+      expect([...assigned.entries()]).toEqual([
+        ["api", ["apps/api/a.test.ts"]],
+        ["web", ["apps/web/b.test.ts"]],
+      ]);
+      const fixed = await run(["check", "--root", dir]);
+      expect(fixed.exitCode).toBe(0);
+      expect(fixed.stderr).toContain("2 test files belong to 2 jobs");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+
+    const repoCheck = await run(["check"]);
+    expect(repoCheck.exitCode).toBe(0);
+    expect(repoCheck.lines).toEqual([]);
+    expect((await run(["check", "db"])).exitCode).toBe(2);
+    expect((await run(["check", "--root"])).exitCode).toBe(2);
   });
 
   test("reads bun's own junit report, skipped cases and escaped names included", async () => {

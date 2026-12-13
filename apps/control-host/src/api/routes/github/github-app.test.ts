@@ -314,7 +314,6 @@ let changes = 0;
 
 function appWith(options: { enabled?: boolean; apiBase?: string } = {}) {
   const app = createApiApp({
-    authMode: "api-key",
     identity,
     keyStore,
     logger: new StructuredLogger({ sinks: [logs], level: "debug" }),
@@ -598,6 +597,8 @@ describe("the GitHub App API", () => {
     expect(code(refused.json).details).toEqual({
       reason_code: "github_unreachable",
     });
+    // Nothing was written before GitHub was asked: the same PUT may succeed.
+    expect(code(refused.json).retryable).toBe(true);
     expect(memory.held()).toBeNull();
 
     await call("PUT", {
@@ -620,6 +621,45 @@ describe("the GitHub App API", () => {
       secondApp: REVIEWER_FAKE,
     });
     await call("DELETE", { cookie: owner });
+  });
+
+  test("GitHub refusing the App lookup waits on a person; its rate limit is asked again", async () => {
+    const owner = cookieFor("admin");
+    const reset = Math.ceil(Date.now() / 1000) + 3600;
+    for (const [headers, reason, retryable] of [
+      [{}, "github_refused", false],
+      [
+        { "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(reset) },
+        "github_unreachable",
+        true,
+      ],
+    ] as const) {
+      const stub = Bun.serve({
+        port: 0,
+        fetch: () =>
+          Response.json({ message: "refused" }, { status: 403, headers }),
+      });
+      try {
+        const refused = await appWith({
+          apiBase: `http://127.0.0.1:${stub.port}`,
+        })("PUT", {
+          cookie: owner,
+          body: JSON.stringify({
+            app_id: APP_ID,
+            private_key: rsaPair().privateKey,
+          }),
+        });
+        expect(refused.status).toBe(503);
+        expect(code(refused.json)).toMatchObject({
+          code: "BACKEND_UNAVAILABLE",
+          retryable,
+          details: { reason_code: reason },
+        });
+      } finally {
+        stub.stop(true);
+      }
+    }
+    expect(memory.held()).toBeNull();
   });
 
   test("a member is refused on every method", async () => {

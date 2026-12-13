@@ -109,18 +109,27 @@ export interface ConversationTurnQueue {
   /**
    * Leases a waiting turn to `runtimeId`, or null when none may go. A topic
    * has one turn out at a time, its own in the order queued; among topics
-   * the first by `leaseChoices` goes: none while every one of the
-   * installation's `cells` is taken. A runtime may hold turns of several
-   * topics at once. The turn's permit lasts from here to the lease's end,
-   * however long it waited.
+   * the first by `leaseOrder` goes. How many turns are out at once is the
+   * runtime's to say, by asking only while it has room for one; judgments
+   * take none of it. A runtime may hold turns of several topics at once.
+   * The turn's permit lasts from here to the lease's end, however long it
+   * waited.
    */
   lease(input: {
     runtimeId: ConversationRuntimeId;
     now: Date;
     leaseMs: number;
-    /** The installation's cells, which judgments take from too. */
-    cells: number;
   }): Promise<ConversationRuntimeTurn | null>;
+  /**
+   * Ends every turn leased to a runtime other than `runtimeId` as
+   * `lease_expired`, as if its lease ran out at `now`: asked on a runtime
+   * process's first poll, when the runtime before it is gone and reports
+   * none of them. Answers the runtime each ended turn was leased to.
+   */
+  endHeldByOthers(input: {
+    runtimeId: ConversationRuntimeId;
+    now: Date;
+  }): Promise<string[]>;
   report(input: {
     turnId: ConversationTurnId;
     leaseId: ConversationTurnLeaseId;

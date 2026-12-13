@@ -18,8 +18,8 @@ import type {
   ClaimTelemetry,
   FinalizeRequest,
   FinalizeResponse,
-  GitHubMcpTool,
   GitHubPackagesRegistry,
+  ImagePackagesRequest,
   InstallationHostsHeldReason,
   InvalidateApprovalCheckpointRequest,
   InvalidateApprovalCheckpointResponse,
@@ -66,7 +66,6 @@ import {
   EGRESS_TURN_STOPPED_REASON,
   ENGINE_COAUTHOR_EMAILS,
   GITHUB_MCP_SERVER,
-  githubMcpToolNames,
   githubRefusalStatus,
   IMAGE_GIT_AUTHOR,
   MAX_RESTORE_CONFIGS,
@@ -94,6 +93,7 @@ import {
   type ConnectionNetwork,
   claimCatalogOf,
   connectionModels,
+  connectionNetworkOf,
   connectionOf,
   type EgressUpstream,
   type InstalledEngine,
@@ -142,14 +142,16 @@ import type { GitHubMcpStore } from "../github/ports/github-mcp.ts";
 import type { GitHubPackagesStore } from "../github/ports/github-packages.ts";
 import {
   budgetExceeded,
+  chargedOn,
+  chargeSettledUsage,
   type MeteredCallRefused,
   type MeteredCalls,
   meteredCallReserve,
+  operatorUnmetered,
   PRICE_VERSION,
   type PricedBy,
   type ProviderUsage,
   priceJudgmentUsage,
-  priceSettledUsage,
   readSetting,
   type SessionBudget,
   type Setting,
@@ -185,6 +187,12 @@ import type { SessionPlaceObserver } from "../sessions/ports/session-place-obser
 import type { SessionTitleStore } from "../sessions/ports/session-title-store.ts";
 import { hashToken } from "../token-hash.ts";
 import { claimCapabilitiesOf, UNCARRIED_CLAIMS } from "./claim-carry.ts";
+import { finalizeAnswer } from "./finalize-answer.ts";
+import { earlierGitHubServers } from "./github-tool-additions.ts";
+import {
+  type ImagePackagesDeps,
+  imagePackagesCalls,
+} from "./image-packages-call.ts";
 import {
   appendNew,
   legacyConfigsFromRow,
@@ -216,7 +224,6 @@ import type {
   EgressBindings,
   EgressIssue,
   EgressPurpose,
-  FinalizeResult,
   ProviderUsageInput,
   ResolvedCredential,
   WorkerBinding,
@@ -243,6 +250,7 @@ import {
   heartbeatCall,
   rejected,
   tokenRefused,
+  unanswerable,
   WorkerGatewayError,
 } from "./worker-gateway-heartbeat.ts";
 
@@ -529,65 +537,6 @@ function withRestoreSettingsNamedFor(
 }
 
 /**
- * The built-in `github` server's tools in the order sessions gained them: the
- * tools it had at migration 0270, which emptied `sessions` and with it every
- * earlier checkpoint, then one entry per change that added some. A
- * checkpoint's digest hashes the whole tool list, so one taken before an
- * addition matches only the list without that addition and every later one.
- * A new tool is appended here as its own entry.
- */
-export const GITHUB_TOOL_ADDITIONS: readonly (readonly GitHubMcpTool[])[] = [
-  [
-    "request_push",
-    "open_pull_request",
-    "get_push_request",
-    "update_pull_request",
-    "comment_pull_request",
-    "close_pull_request",
-    "reopen_pull_request",
-    "merge_pull_request",
-    "dispatch_workflow",
-    "get_workflow_run",
-    "rerun_workflow",
-    "submit_review",
-    "list_repositories",
-    "attach_repository",
-  ],
-  ["get_pull_request"],
-  ["get_ci_status"],
-];
-
-/** The server as it was before each addition it holds, newest first. */
-export function earlierGitHubServers(
-  server: ClaimedMcpServer,
-  additions: readonly (readonly GitHubMcpTool[])[] = GITHUB_TOOL_ADDITIONS,
-): ClaimedMcpServer[] {
-  const later = new Set<string>();
-  let held = server.tools.length;
-  return additions
-    .slice(1)
-    .reverse()
-    .flatMap((added) => {
-      for (const tool of githubMcpToolNames(added)) later.add(tool);
-      const earlier = (tools: readonly string[]) =>
-        tools.filter((tool) => !later.has(tool));
-      const tools = earlier(server.tools);
-      // An addition this server never held leaves the list of the one after.
-      if (tools.length === held) return [];
-      held = tools.length;
-      return [
-        {
-          ...server,
-          tools,
-          ...(server.trusted === undefined
-            ? {}
-            : { trusted: earlier(server.trusted) }),
-        },
-      ];
-    });
-}
-
-/**
  * The answer as the polling worker can parse it. A permission answer's
  * `remember` goes only to an image that keeps it bound to its giver
  * (`session_allow_check`): any other would hand the rule to its engine,
@@ -631,56 +580,6 @@ async function checkpointInfrastructure<T>(call: () => Promise<T>): Promise<T> {
 
 // Both the replay lookup and the commit answer in the same shape.
 const FIRST_TURN_ID = "1";
-
-function finalizeAnswer(result: FinalizeResult): FinalizeResponse {
-  switch (result.outcome) {
-    case "turn_not_found":
-      throw new WorkerGatewayError(
-        404,
-        "NOT_FOUND",
-        "Turn is not delivered to this attempt",
-      );
-    case "finalize_conflict":
-      throw new WorkerGatewayError(
-        409,
-        "IDEMPOTENCY_CONFLICT",
-        "Turn already finalized under a different finalize_key or body",
-      );
-    case "checkpoint_rejected":
-      throw new WorkerGatewayError(
-        409,
-        "CHECKPOINT_UNAVAILABLE",
-        `Checkpoint rejected: ${result.reason}`,
-      );
-    case "checkpoint_conflict":
-      throw new WorkerGatewayError(
-        409,
-        "REVISION_CONFLICT",
-        `The checkpoint pointer stands at ${result.currentRevision ?? "none"}; request the next revision and upload again`,
-      );
-    case "checkpoint_required":
-      throw new WorkerGatewayError(
-        409,
-        "CHECKPOINT_UNAVAILABLE",
-        `Session cannot be checkpointed: ${result.reason}; a completed turn is recorded only with a verified checkpoint`,
-      );
-    case "events_incomplete":
-      throw new WorkerGatewayError(
-        409,
-        "REVISION_CONFLICT",
-        `Events are durable through source_sequence ${result.acceptedThrough}, not final_source_sequence; append the tail from ${result.acceptedThrough + 1} before finalizing`,
-      );
-    case "finalized":
-    case "replayed":
-      return {
-        turn_id: result.result.turnId,
-        status: result.result.status,
-        checkpoint_revision: result.result.checkpointRevision,
-      };
-    default:
-      return rejected(result);
-  }
-}
 
 function versionOnWire(object: { version?: string }): { version?: string } {
   return object.version === undefined ? {} : { version: object.version };
@@ -863,6 +762,8 @@ export function createWorkerGateway(deps: {
   // Absent, a worker fetches every attached repository at its branch tip,
   // and `/repository-pins` keeps nothing.
   repositoryPins?: RepositoryPinStore;
+  // Absent, no claim asks for its image's package list.
+  imagePackages?: ImagePackagesDeps;
   // Absent, no claim names a memory folder and `/memory-files` hands none:
   // every engine's own memory stays off.
   memory?: Pick<
@@ -1925,12 +1826,16 @@ export function createWorkerGateway(deps: {
         ) {
           return null;
         }
-        const unmetered = connection.provider.billing === "none";
+        const unmetered = operatorUnmetered(permit.model, {
+          billing: connection.provider.billing,
+          billingOverrides: connection.billingOverrides,
+        });
+        const network = connectionNetworkOf(connection);
         const reserve = meteredCallReserve(permit);
         return {
           reserve: { costUsd: reserve.costUsd, tokens: reserve.tokens },
           unmetered,
-          pricedBy: unmetered ? "unmetered" : reserve.pricedBy,
+          pricedBy: chargedOn(reserve, { unmetered, network }).pricedBy,
         };
       },
     });
@@ -2133,6 +2038,7 @@ export function createWorkerGateway(deps: {
     return { allowed: after.grant !== null };
   }
 
+  const imagePackages = imagePackagesCalls(deps.imagePackages);
   return {
     authenticate,
 
@@ -2185,6 +2091,7 @@ export function createWorkerGateway(deps: {
         nonceHash: hashWorkerToken(request.credential.nonce),
         executionId: request.execution_id,
         executionGeneration: request.execution_generation,
+        ...imagePackages.claimInput(request),
         ...(request.image_runtime === undefined
           ? {}
           : {
@@ -2251,7 +2158,6 @@ export function createWorkerGateway(deps: {
             "CATALOG_MISMATCH",
             "The session this launch was reserved for runs on a connection, model or repository this host's catalog no longer holds; the session was failed",
           );
-        case "user_env_unsupported":
         case "workspace_mcp_unsupported":
         case "workspace_mcp_wide_unsupported":
         case "workspace_mcp_ordered_unsupported":
@@ -2262,13 +2168,6 @@ export function createWorkerGateway(deps: {
             "BACKEND_UNAVAILABLE",
             UNCARRIED_CLAIMS[result.outcome],
             true,
-          );
-        // Not retryable, as above: the session was failed and the launch given up.
-        case "variables_refused":
-          throw new WorkerGatewayError(
-            409,
-            "VARIABLE_UNRESOLVED",
-            "A variable the session took when it was accepted is refused; the session was failed",
           );
         // Not retryable: this worker will never be the image it was launched
         // as. The session waits for a launch on a correctly configured one.
@@ -2316,10 +2215,7 @@ export function createWorkerGateway(deps: {
                   withMcp(run.runtime_config, mcp, mcpToken),
                   extensions,
                 ),
-                // Only for a worker that announced `user_env` (the claim
-                // refused otherwise), and absent when there are none.
-                ...(binding.env === undefined ? {} : { env: binding.env }),
-                // Likewise only for one that announced `workspace_mcp_ordered`.
+                // Only for a worker that announced `workspace_mcp_ordered`.
                 ...(binding.workspaceMcpLeftOut === undefined
                   ? {}
                   : { workspace_mcp_left_out: binding.workspaceMcpLeftOut }),
@@ -2357,13 +2253,9 @@ export function createWorkerGateway(deps: {
               ? undefined
               : await attribution.store.attribution(binding.sessionId);
           const git =
-            attribution === undefined || record === undefined
-              ? undefined
-              : claimGitOf(
-                  record,
-                  attribution.consoleOrigin,
-                  binding.sessionId,
-                );
+            attribution && record !== undefined
+              ? claimGitOf(record, attribution.consoleOrigin, binding.sessionId)
+              : undefined;
           const gitAuthor = await gitAuthorOf(
             attribution,
             record,
@@ -2387,6 +2279,8 @@ export function createWorkerGateway(deps: {
             session_credential: sessionToken,
             lease_expires_at: binding.leaseExpiresAt.toISOString(),
             lease_remaining_ms: binding.leaseRemainingMs,
+            launched_at: binding.launchedAt?.toISOString(),
+            claimed_at: binding.claimedAt?.toISOString(),
             ...resolved,
             ...withRestoreSettingsNamedFor(
               withRestoreExtensions(
@@ -2423,6 +2317,7 @@ export function createWorkerGateway(deps: {
             },
             principal: { owner_scope: binding.ownerScope },
             egress_report: { kind: "egress_token", token: reportToken },
+            ...(await imagePackages.wanted(request)),
             restore: binding.restore,
             // A replay can bind a session that has since spent its budget; its
             // engine gets nothing to spend, and nextInput hands it no turn. An
@@ -2646,11 +2541,9 @@ export function createWorkerGateway(deps: {
       // (`createMcpEgressRoute`).
       const decision = await decideMcpRoute(result, request);
       if (decision === null) {
-        throw new WorkerGatewayError(
-          503,
-          "BACKEND_UNAVAILABLE",
+        throw unanswerable(
           "This gateway does not serve the MCP route",
-          true,
+          "mcp_route_unserved",
         );
       }
       if (decision.kind === "unavailable") {
@@ -2923,9 +2816,8 @@ export function createWorkerGateway(deps: {
           "The workspace has spent its judgment budget for the day",
         );
       }
-      // Read before the upstream is waited for, so both are of one
-      // snapshot: a connection disabled in between is not handed out
-      // without its mark.
+      // Read before the upstream is waited for, so both are of one snapshot: a
+      // connection disabled in between is not handed out without its mark.
       const network =
         result.connectionId === null
           ? undefined
@@ -2935,11 +2827,9 @@ export function createWorkerGateway(deps: {
           ? null
           : ((await deps.judgments.upstream?.(result.connectionId)) ?? null);
       if (upstream === null) {
-        throw new WorkerGatewayError(
-          503,
-          "BACKEND_UNAVAILABLE",
+        throw unanswerable(
           "No judge is reachable for this workspace",
-          true,
+          "judge_unavailable",
         );
       }
       return {
@@ -2994,10 +2884,7 @@ export function createWorkerGateway(deps: {
       // may differ mid-rollout).
       const result = await work.recordProviderUsageAtomic({
         ...report,
-        priceFor: (session) =>
-          session.unmetered
-            ? { costUsd: 0, pricedBy: "unmetered" }
-            : priceSettledUsage(report.usage, session.requestModel),
+        priceFor: (session) => chargeSettledUsage(report.usage, session),
         priceVersion: PRICE_VERSION,
       });
       if (result.outcome === "unknown_attempt") {
@@ -3055,15 +2942,12 @@ export function createWorkerGateway(deps: {
       // answered, as a session's call settles. A replayed report prices
       // nothing: what its first settlement charged stands, and so does what
       // it stored as settling it (from the two models on a call an older
-      // image settled, which stored nothing).
+      // image settled, which stored nothing, as on a public network).
       const result = await deps.meteredCalls.settle({
         callId: report.callId,
         exchangeId: report.exchangeId,
         usage: report.usage,
-        priceFor: (call) =>
-          call.unmetered
-            ? { costUsd: 0, pricedBy: "unmetered" }
-            : priceSettledUsage(report.usage, call.model),
+        priceFor: (call) => chargeSettledUsage(report.usage, call),
       });
       switch (result.outcome) {
         case "unknown_call":
@@ -3079,22 +2963,27 @@ export function createWorkerGateway(deps: {
             costUsd: result.costUsd,
             pricedBy:
               result.pricedBy ??
-              (result.unmetered
-                ? "unmetered"
-                : priceSettledUsage(report.usage, result.model).pricedBy),
+              chargeSettledUsage(report.usage, {
+                unmetered: result.unmetered,
+                network: "public",
+                requestModel: result.model,
+              }).pricedBy,
           };
       }
     },
 
+    /** Once `gone` aborts, hands out nothing and ends with its reason. */
     async nextInput(
       principal: WorkerPrincipal,
       request: NextInputRequest,
+      gone?: AbortSignal,
     ): Promise<NextInputResponse> {
       const fence = requireScope(principal, request);
-      const stop = deps.options.stopWaiting;
+      const halts = [deps.options.stopWaiting, gone].flatMap((s) => s ?? []);
+      const stop = AbortSignal.any(halts);
       const deadline =
         now().getTime() + Math.min(request.wait_ms ?? 0, maxWaitMs);
-      const due = () => stop?.aborted === true || now().getTime() >= deadline;
+      const due = () => stop.aborted || now().getTime() >= deadline;
       const ask = async (budget: SessionBudget) =>
         work.nextInputPending({ fence, budget });
       // The first read is the fenced one, and so is every read a poll
@@ -3105,17 +2994,16 @@ export function createWorkerGateway(deps: {
         // Armed before the read, so a notification that lands between the
         // read and the wait still ends the wait.
         const waiting = new AbortController();
-        const cut = () => waiting.abort();
-        stop?.addEventListener("abort", cut, { once: true });
-        const notified = deps.wakeup?.wait(fence.sessionId, waiting.signal);
+        const woken = AbortSignal.any([waiting.signal, stop]);
+        const notified = deps.wakeup?.wait(fence.sessionId, woken);
         try {
           const budget = await budgetNow();
           const pending = first || due() || (await ask(budget));
           if (pending) {
-            // Read before anything is handed out, so a failure leaves the
-            // input where it was.
+            // Read first: a failure leaves the input where it was.
             const stallAfterSec = await turnSettings.stallAfterSec();
             const seats = await turnSettings.seats();
+            if (gone?.aborted === true) throw gone.reason;
             const result = await work.nextInputAtomic({
               fence,
               now: now(),
@@ -3152,6 +3040,7 @@ export function createWorkerGateway(deps: {
                       ...(result.input.traceContext === null
                         ? {}
                         : { trace_context: result.input.traceContext }),
+                      queued_at: result.input.queuedAt?.toISOString(),
                       ...(contentMode === undefined
                         ? {}
                         : { content_mode: contentMode }),
@@ -3183,11 +3072,10 @@ export function createWorkerGateway(deps: {
               held ? shortPollIntervalMs : pollIntervalMs(),
               deadline - now().getTime(),
             ),
-            waiting.signal,
+            woken,
           );
           await (notified === undefined ? nap : Promise.race([nap, notified]));
         } finally {
-          stop?.removeEventListener("abort", cut);
           waiting.abort();
         }
       }
@@ -3721,8 +3609,7 @@ export function createWorkerGateway(deps: {
     },
 
     // What the worker's attribution repair tool must not remake. Fenced like a
-    // checkpoint request: a worker that no longer
-    // owns the session learns that, not the commits.
+    // checkpoint request: a worker without the session is told so, not commits.
     async protectedCommits(
       principal: WorkerPrincipal,
       request: ProtectedCommitsRequest,
@@ -3787,6 +3674,11 @@ export function createWorkerGateway(deps: {
         })),
       };
     },
+
+    imagePackages: (
+      principal: WorkerPrincipal,
+      request: ImagePackagesRequest,
+    ) => imagePackages.keep(requireScope(principal, request), request),
 
     // The committed checkpoint as a download list, or the reason there is
     // none the worker may resume from. Fenced like every post-claim call: a

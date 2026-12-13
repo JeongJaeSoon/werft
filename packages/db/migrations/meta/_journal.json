@@ -2815,6 +2815,83 @@
       "when": 1797030472060,
       "tag": "0496_checkpoint_file_changes",
       "breakpoints": true
+    },
+    {
+      "idx": 497,
+      "version": "7",
+      "when": 1797034822194,
+      "tag": "0497_session_cleanup_deferred",
+      "breakpoints": true
+    },
+    {
+      "idx": 498,
+      "version": "7",
+      "when": 1797053902068,
+      "tag": "0498_admin_zeroed",
+      "breakpoints": true
+    },
+    {
+      "idx": 499,
+      "version": "7",
+      "when": 1797055258761,
+      "tag": "0499_task_proposal_replies",
+      "breakpoints": true
+    },
+    {
+      "idx": 500,
+      "version": "7",
+      "when": 1797059024858,
+      "tag": "0500_token_pause",
+      "breakpoints": true
+    },
+    {
+      "idx": 501,
+      "version": "7",
+      "when": 1797068210639,
+      "tag": "0501_slack_trace_context",
+      "breakpoints": true
+    },
+    {
+      "idx": 502,
+      "version": "7",
+      "when": 1797073827229,
+      "tag": "0502_attempt_release",
+      "breakpoints": true
+    },
+    {
+      "idx": 503,
+      "version": "7",
+      "when": 1797075080799,
+      "tag": "0503_connection_model_billing",
+      "breakpoints": true
+    },
+    {
+      "idx": 504,
+      "version": "7",
+      "when": 1797079195080,
+      "tag": "0504_worker_image_packages",
+      "breakpoints": true
+    },
+    {
+      "idx": 505,
+      "version": "7",
+      "when": 1797087871789,
+      "tag": "0505_egress_destination_source",
+      "breakpoints": true
+    },
+    {
+      "idx": 506,
+      "version": "7",
+      "when": 1797095694298,
+      "tag": "0506_egress_allow_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 507,
+      "version": "7",
+      "when": 1797155094179,
+      "tag": "0507_judgment_tallies_unlistened_count",
+      "breakpoints": true
     }
   ]
 }

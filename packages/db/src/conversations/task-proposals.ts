@@ -24,12 +24,15 @@ import { threadWorkAdmission, threadWorkLinkedAt } from "./session-work.ts";
 /**
  * The proposal of the turn `turnId` names, as a subquery of one row or none:
  * the decision's `effect`, its proposal's `state` (null when none was
- * posted) and the started task's `task_closed_reason`. No row unless the
- * turn decided `propose_task`.
+ * posted), the started task's `task_closed_reason`, and `unanswered`: no
+ * person wrote in its thread while it was open, as far as its release
+ * recorded replies. No row unless the turn decided `propose_task`.
  */
 export const turnProposal = (turnId: SQL) => sql`(
   SELECT t.task_effect AS effect, p.state,
-    ${closedTaskReasonOf(sql`p.started_session_id`)} AS task_closed_reason
+    ${closedTaskReasonOf(sql`p.started_session_id`)} AS task_closed_reason,
+    COALESCE(p.replies_recorded AND p.first_reply_at IS NULL, false)
+      AS unanswered
   FROM conversation_turns t
   LEFT JOIN task_proposals p ON p.turn_id = t.id
   WHERE t.id = ${turnId} AND t.decision = 'propose_task')`;
@@ -49,6 +52,27 @@ type ProposalRow = {
 };
 
 const ms = (at: Date | string) => new Date(at).getTime();
+
+/**
+ * Notes a person's post in a topic's thread on the proposals there it came
+ * after and before their expiry, in the transaction that takes the post: its
+ * time, read off its Slack ts (a web post, with none, is taken now), on the
+ * first alone. The caller passes a person's posts only; an agent's, a bot's
+ * and a reaction never come here. Kept however the post is judged, and after
+ * its buffered row is gone.
+ */
+export async function noteProposalReply(
+  tx: Database,
+  post: { topicId: string; ts: string | null },
+): Promise<void> {
+  const at =
+    post.ts === null ? sql`now()` : sql`to_timestamp(${post.ts}::numeric)`;
+  await tx.execute(sql`
+    UPDATE task_proposals SET first_reply_at = ${at}
+    WHERE topic_id = ${post.topicId}::uuid
+      AND replies_recorded AND first_reply_at IS NULL
+      AND ${at} > opened_at AND ${at} < expires_at`);
+}
 
 const closed = (row: ProposalRow): ClosedTaskProposal => ({
   proposalId: row.id,
@@ -160,14 +184,15 @@ export function createPostgresTaskProposalStore(
           await tx.execute(sql`
             INSERT INTO task_proposals (
               id, workspace_id, agent_id, conversation_id, topic_id, turn_id,
-              source_ts, draft, state, opened_at, expires_at, sources_overflow
+              source_ts, draft, state, opened_at, expires_at, sources_overflow,
+              replies_recorded
             ) VALUES (
               ${input.proposalId}::uuid, ${input.workspaceId}::uuid,
               ${input.agentId}::uuid, ${input.conversationId}::uuid,
               ${input.topicId}::uuid, ${input.turnId}::uuid,
               ${input.sourceTs}, ${JSON.stringify(input.draft)}::jsonb, 'open',
               now(), now() + ${input.openForMs} * interval '1 millisecond',
-              ${thread.sources?.overflow === true}
+              ${thread.sources?.overflow === true}, true
             )
             RETURNING opened_at, expires_at`),
         );

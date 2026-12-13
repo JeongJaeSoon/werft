@@ -24,6 +24,7 @@ import {
 } from "@werft-ai/platform";
 import { errorOf } from "../../../testing/api-error.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import { registerMemberRoutes } from "./members.ts";
 
 const createApiApp = recordRouteErrors("routes/access-control/members.test.ts");
@@ -174,12 +175,11 @@ function app(
             service.enableUser(asPerson(caller), id, reason),
         };
   return createApiApp({
-    authMode: "none",
     registerRoutes: (router) => registerMemberRoutes(router, routed, roles),
   });
 }
 
-const owner = { "X-Owner-Id": "owner-a" };
+const owner = { Authorization: bearerFor("owner-a") };
 
 describe("GET /v1/takeovers", () => {
   test("lists the workspace's sessions awaiting takeover", async () => {

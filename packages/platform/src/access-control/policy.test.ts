@@ -932,15 +932,17 @@ describe("callerFor records who acts", () => {
     expect(deciderKeyOf(callerFor(member, { kind: "web" }, "r"))).toBeNull();
   });
 
-  test("AUTH_MODE=none's owner-named principal is no key row, even when the owner is a UUID", () => {
-    const none: Principal = {
+  test("a principal without its stored key row names no key, even when its id is a UUID", () => {
+    const unstored: Principal = {
       kind: "api_key",
       id: KEY,
       owner_id: KEY,
       workspace_id: null,
       scopes: [...SESSION_SCOPE_VALUES],
     };
-    expect(callerFor(none, { kind: "api" }, "r").actor?.apiKeyId).toBeNull();
+    expect(
+      callerFor(unstored, { kind: "api" }, "r").actor?.apiKeyId,
+    ).toBeNull();
   });
 });
 

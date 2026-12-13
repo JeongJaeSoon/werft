@@ -124,7 +124,7 @@ integration("skill repositories against fake GitHub", () => {
               return { kind: "scanned", findings: gate.findings };
             },
           },
-          allowedHosts: () => new Set(),
+          allowedHosts: async () => new Set(),
         },
       }),
     });

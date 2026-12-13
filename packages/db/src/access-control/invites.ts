@@ -53,6 +53,8 @@ import {
   webSessions,
 } from "../schema.ts";
 import { insertPrincipalReceipt } from "../sessions/index.ts";
+import { writeSucceededReceipt } from "../succeeded-receipt.ts";
+import { TxSignal } from "../tx-abort.ts";
 import { liveAdminTeam, liveAdminTeamMember } from "./administers.ts";
 import { decidedTransaction } from "./authz-decisions.ts";
 import { createWebSession } from "./identity.ts";
@@ -141,25 +143,6 @@ async function liveManagerRole(
   return (row?.role as MembershipRole | undefined) ?? null;
 }
 
-async function writeReceipt(
-  tx: Database,
-  request: { requestId?: string | null },
-  input: {
-    id: string;
-    ownerId: string;
-    actor: ReturnType<typeof receiptActorOf>;
-    operation:
-      | "invite_member"
-      | "accept_invite"
-      | "revoke_invite"
-      | "change_member_role";
-    targetRef: unknown;
-    result: unknown;
-  },
-) {
-  await insertPrincipalReceipt(tx, request, { ...input, status: "succeeded" });
-}
-
 function inviteTarget(id: string, workspaceId: string) {
   return { resource: { kind: "invite", id }, workspace_id: workspaceId };
 }
@@ -224,12 +207,11 @@ async function createInvite(
       })
       .returning();
     if (!row) throw new Error("invite insert returned no row");
-    await writeReceipt(tx, actor.principal, {
+    await writeSucceededReceipt(tx, actor.principal, {
       id: input.receiptId,
-      ownerId: actor.principal.ownerId,
-      actor: receiptActorOf(actor.principal),
       operation: "invite_member",
-      targetRef: inviteTarget(row.id, actor.workspaceId),
+      resource: { kind: "invite", id: row.id },
+      workspaceId: actor.workspaceId,
       result: {
         role: input.role,
         replaced_invite_ids: replaced.map((invite) => invite.id),
@@ -268,12 +250,11 @@ async function revokeInvite(
       .update(invites)
       .set({ revokedAt: DB_NOW })
       .where(eq(invites.id, id));
-    await writeReceipt(tx, actor.principal, {
+    await writeSucceededReceipt(tx, actor.principal, {
       id: input.receiptId,
-      ownerId: actor.principal.ownerId,
-      actor: receiptActorOf(actor.principal),
       operation: "revoke_invite",
-      targetRef: inviteTarget(id, actor.workspaceId),
+      resource: { kind: "invite", id },
+      workspaceId: actor.workspaceId,
       result: null,
     });
     return { outcome: "revoked" };
@@ -308,14 +289,14 @@ async function peekInvite(
   };
 }
 
-class ExpiredWhileWaiting extends Error {}
+const expiredWhileWaiting = new TxSignal("expired_while_waiting");
 
 async function acceptInvite(
   db: Database,
   input: AcceptInviteInput,
 ): Promise<AcceptInviteResult> {
   return acceptInviteOnce(db, input).catch((error: unknown) => {
-    if (error instanceof ExpiredWhileWaiting) return { outcome: "expired" };
+    if (expiredWhileWaiting.caught(error)) return { outcome: "expired" };
     throw error;
   });
 }
@@ -458,14 +439,14 @@ async function acceptInviteOnce(
       .set({ acceptedAt: DB_NOW })
       .where(and(eq(invites.id, invite.id), gt(invites.expiresAt, DB_NOW)))
       .returning({ id: invites.id });
-    if (spent.length === 0) throw new ExpiredWhileWaiting();
+    if (spent.length === 0) throw expiredWhileWaiting.abort();
     const session = await createWebSession(tx, {
       ...input.session,
       userId,
       verifiedPasswordHash,
     });
     if (!session) throw new Error("web session refused under the user lock");
-    await writeReceipt(tx, input, {
+    await insertPrincipalReceipt(tx, input, {
       id: input.receiptId,
       ownerId: invite.workspaceId,
       actor: {
@@ -475,6 +456,7 @@ async function acceptInviteOnce(
       },
       operation: "accept_invite",
       targetRef: inviteTarget(invite.id, invite.workspaceId),
+      status: "succeeded",
       result: {
         user_id: userId,
         role,
@@ -582,12 +564,13 @@ async function changeMemberRole(
           eq(memberships.userId, userId),
         ),
       );
-    await writeReceipt(tx, actor.principal, {
+    await insertPrincipalReceipt(tx, actor.principal, {
       id: input.receiptId,
       ownerId: actor.principal.ownerId,
       actor: receiptActorOf(actor.principal),
       operation: "change_member_role",
       targetRef: { user_id: userId, workspace_id: actor.workspaceId },
+      status: "succeeded",
       result: { from: target.role, to: input.role },
     });
     return { outcome: "changed", member: { ...member, role: input.role } };

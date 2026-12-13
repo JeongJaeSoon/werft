@@ -1,14 +1,16 @@
 import { randomUUID } from "node:crypto";
 import {
   type ConversationRollout,
-  DEFAULT_USER_LOCALE,
   defaultReportMode,
   isWorkspaceManager,
   SETTABLE_CONVERSATION_ROLLOUT_VALUES,
   SLACK_NOTICE_MESSAGES,
-  type UserLocale,
 } from "@werft-ai/contracts";
-import { asWerftNotice } from "@werft-ai/platform";
+import {
+  asWerftNotice,
+  type ConversationRolloutChange,
+  type ConversationRolloutStore,
+} from "@werft-ai/platform";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { lockedRole } from "../access-control/index.ts";
 import { rolloutOf } from "../agents/index.ts";
@@ -22,7 +24,7 @@ import { agents, memberships, users } from "../schema.ts";
 import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { noticeLocale } from "./notice-locale.ts";
+import { conversationTurnLocale } from "./notice-locale.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 export {
@@ -82,23 +84,15 @@ export async function managesWorkspace(
   return isWorkspaceManager(row?.role);
 }
 
-export type ConversationRolloutChange =
-  | {
-      /** `unchanged`: the switch already held the value; nothing is written. */
-      outcome: "changed" | "unchanged";
-      before: ConversationRollout;
-      after: ConversationRollout;
-      /** Buffered messages a change to `off` removed. */
-      bufferedDropped: number;
-      /** Slack turns not started yet that a change from `on` cancelled. */
-      cancelledTurns: number;
-      /** Open links given the report mode they had, as the default moved. */
-      reportModesKept: number;
-      /** Threads of cancelled turns whose line could not be queued. */
-      untoldThreads: number;
-    }
-  /** `on_requires_shadow`: `on` asked of a switch at `off`. */
-  | { outcome: "not_found" | "not_admin" | "on_requires_shadow" };
+export function createPostgresConversationRolloutStore(
+  db: Database,
+): ConversationRolloutStore {
+  return {
+    manages: (workspaceId, userId) => managesWorkspace(db, workspaceId, userId),
+    rolloutOf: (place) => rolloutOf(db, place),
+    set: (input) => setConversationRollout(db, input),
+  };
+}
 
 /** Why a change from `on` cancelled what it did, on its turns and receipt. */
 export const ROLLOUT_LOWERED = "rollout_lowered";
@@ -207,8 +201,7 @@ export async function setConversationRollout(
 /**
  * Says once in each thread of the cancelled turns why (`say.line`): the
  * thread's first turn carries the line, as a mention's failure line does. In
- * the agent's card language, else the product's; the requester's own locale
- * is not read. A thread with no Slack app or thread ts to say it in is
+ * the language the thread's notices are written in (`noticeLocale`). A thread with no Slack app or thread ts to say it in is
  * skipped. Each thread's reads and line run in a savepoint of their own: one
  * that fails is counted and leaves the cancellation, and the other lines, as
  * they are. The list of threads is read with the cancellation and fails it.
@@ -223,23 +216,16 @@ export async function tellCancelledThreads(
   for (const thread of await turnThreads(tx, turnIds)) {
     try {
       const told = await tx.transaction(async (sp) => {
-        const [speaker] = rowsOf<{
-          slack_app_id: string | null;
-          locale: UserLocale | null;
-        }>(
+        const [speaker] = rowsOf<{ slack_app_id: string | null }>(
           await sp.execute(sql`
             SELECT
               (SELECT sa.id FROM slack_installations i
                 JOIN slack_apps sa ON sa.app_id = i.app_id
                 WHERE i.id = ${thread.installationId}::uuid
-                  AND sa.agent_id = ${thread.agentId}::uuid) AS slack_app_id,
-              ${noticeLocale(
-                sql`coalesce(${thread.releaseId}, (SELECT a.active_release_id FROM agents a WHERE a.id = ${thread.agentId}::uuid))`,
-                sql`NULL`,
-              )} AS locale`),
+                  AND sa.agent_id = ${thread.agentId}::uuid) AS slack_app_id`),
         );
         if (!speaker?.slack_app_id) return false;
-        const locale = speaker.locale ?? DEFAULT_USER_LOCALE;
+        const locale = await conversationTurnLocale(sp, thread.turnId);
         return createPostgresSlackOutboxStore(sp).enqueue({
           workspaceId: thread.workspaceId,
           agentId: thread.agentId,

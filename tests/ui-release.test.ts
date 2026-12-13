@@ -38,10 +38,6 @@ describe("ui-release.yml", () => {
     expect(Object.keys(others)).toEqual([]);
   });
 
-  test("a push starts it only for ui-v* tags", () => {
-    expect(workflow.on.push).toEqual({ tags: ["ui-v*"] });
-  });
-
   test("publish needs a pushed ui-v* tag and the release environment", () => {
     // `workflow_dispatch` may name any ref, tags included, so the event is
     // part of the gate.

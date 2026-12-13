@@ -11,3 +11,12 @@ export const EGRESS_PURPOSE_VALUES = [
   "mcp",
   "packages",
 ] as const;
+
+/**
+ * Provider exchanges the egress proxy runs at once for one client; one past
+ * it waits at the proxy. An API replica's M1 judgments take no more places
+ * than this, so a judgment waits in that line and in the provider's, and in
+ * no count of its own. The proxy keeps its own copy, held to this one by
+ * tests/egress-purposes.test.ts.
+ */
+export const EGRESS_EXCHANGES_AT_ONCE = 32;

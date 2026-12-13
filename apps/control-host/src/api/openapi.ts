@@ -26,7 +26,6 @@ import {
   agentCallerLimitsSchema,
   agentDetailSchema,
   agentDmSettingsSchema,
-  agentEnvVariablesSchema,
   agentGitHubActivityResponseSchema,
   agentGitHubResponseSchema,
   agentIdentityParamsSchema,
@@ -79,6 +78,8 @@ import {
   createApiKeyResponseSchema,
   createCredentialBindingRequestSchema,
   createCredentialBindingResponseSchema,
+  createEgressAllowRequestResponseSchema,
+  createEgressAllowRequestSchema,
   createEgressDestinationRequestSchema,
   createInviteRequestSchema,
   createInviteResponseSchema,
@@ -92,6 +93,7 @@ import {
   createTeamRequestSchema,
   createWorkspaceMcpServerRequestSchema,
   credentialBindingParamsSchema,
+  decideEgressAllowRequestSchema,
   deleteAgentResponseSchema,
   deleteEgressDestinationResponseSchema,
   deleteEnvVariableResponseSchema,
@@ -111,12 +113,13 @@ import {
   dispatchWorkflowResponseSchema,
   dmMessageParamsSchema,
   dmTopicParamsSchema,
+  egressAllowRequestParamsSchema,
+  egressAllowRequestSchema,
   egressDestinationListSchema,
   egressDestinationParamsSchema,
   egressDestinationSchema,
   emergencyStopSlackBindingRequestSchema,
   emergencyStopSlackBindingResponseSchema,
-  envVariableListSchema,
   eraseMemoryRevisionParamsSchema,
   eraseMemoryRevisionResponseSchema,
   exportSettingsResponseSchema,
@@ -171,6 +174,8 @@ import {
   listAchievementTypesResponseSchema,
   listAdministeredAgentsResponseSchema,
   listAdminSessionsResponseSchema,
+  listAgentEgressAllowRequestsQuerySchema,
+  listAgentEgressAllowRequestsResponseSchema,
   listAgentGitHubRepositoriesResponseSchema,
   listAgentIdentitiesResponseSchema,
   listAgentsQuerySchema,
@@ -186,6 +191,10 @@ import {
   listCredentialBindingsResponseSchema,
   listDmTopicsQuerySchema,
   listDmTopicsResponseSchema,
+  listEgressAllowRequestsQuerySchema,
+  listEgressAllowRequestsResponseSchema,
+  listEgressDenialSummariesQuerySchema,
+  listEgressDenialSummariesResponseSchema,
   listGitHubAppsResponseSchema,
   listGitHubRepositoriesResponseSchema,
   listInvitesResponseSchema,
@@ -284,10 +293,6 @@ import {
   putAgentWorkspaceMcpServersResponseSchema,
   putAgentWorkspaceMcpToolsRequestSchema,
   putAgentWorkspaceMcpToolsResponseSchema,
-  putEnvVariableGrantsRequestSchema,
-  putEnvVariableGrantsResponseSchema,
-  putEnvVariableRequestSchema,
-  putEnvVariableResponseSchema,
   putGitHubAppRequestSchema,
   putGitHubAppResponseSchema,
   putGitHubAppWebhookSecretRequestSchema,
@@ -353,6 +358,8 @@ import {
   retryGitHubWebhookUpdatesResponseSchema,
   retrySlackEventsUpdatesRequestSchema,
   retrySlackEventsUpdatesResponseSchema,
+  returnOpenEgressAllowRequestsResponseSchema,
+  returnOpenEgressAllowRequestsSchema,
   revertSkillResponseSchema,
   reviewAchievementRequestSchema,
   reviewAchievementResponseSchema,
@@ -380,6 +387,7 @@ import {
   setAccessResponseSchema,
   setAgentManagingTeamRequestSchema,
   setAgentManagingTeamResponseSchema,
+  setConnectionModelBillingRequestSchema,
   setConnectionModelsRequestSchema,
   setConversationRolloutRequestSchema,
   setLoginProviderSecretRequestSchema,
@@ -524,6 +532,9 @@ const requestComponents = {
   ListTeamsQuery: listTeamsQuerySchema,
   ListConversationTurnsQuery: listConversationTurnsQuerySchema,
   ListSessionEgressDenialsQuery: listSessionEgressDenialsQuerySchema,
+  ListEgressDenialSummariesQuery: listEgressDenialSummariesQuerySchema,
+  ListEgressAllowRequestsQuery: listEgressAllowRequestsQuerySchema,
+  ListAgentEgressAllowRequestsQuery: listAgentEgressAllowRequestsQuerySchema,
   ListDmTopicsQuery: listDmTopicsQuerySchema,
   ReadDmTopicQuery: readDmTopicQuerySchema,
   ListMemoryHarvestRefusalsQuery: listMemoryHarvestRefusalsQuerySchema,
@@ -703,6 +714,7 @@ const responseComponents = {
   SessionGitHubAttribution: sessionGitHubAttributionSchema,
   ListSessionGitHubRefusalsResponse: listSessionGitHubRefusalsResponseSchema,
   ListSessionEgressDenialsResponse: listSessionEgressDenialsResponseSchema,
+  ListEgressDenialSummariesResponse: listEgressDenialSummariesResponseSchema,
   ListSessionOutcomesResponse: listSessionOutcomesResponseSchema,
   ListSessionAchievementsResponse: listSessionAchievementsResponseSchema,
   RejudgeSessionResponse: rejudgeSessionResponseSchema,
@@ -829,6 +841,7 @@ const responseComponents = {
   ListSettingsConnectionsResponse: listSettingsConnectionsResponseSchema,
   CreateSettingsConnectionRequest: createSettingsConnectionRequestSchema,
   SetConnectionModelsRequest: setConnectionModelsRequestSchema,
+  SetConnectionModelBillingRequest: setConnectionModelBillingRequestSchema,
   SetSettingsCredentialRequest: setSettingsCredentialRequestSchema,
   SettingsChangeResponse: settingsChangeResponseSchema,
   SettingsConnectionImpactResponse: settingsConnectionImpactResponseSchema,
@@ -867,11 +880,6 @@ const responseComponents = {
   CreateCredentialBindingResponse: createCredentialBindingResponseSchema,
   ListCredentialBindingsResponse: listCredentialBindingsResponseSchema,
   RevokeCredentialBindingResponse: revokeCredentialBindingResponseSchema,
-  EnvVariableList: envVariableListSchema,
-  PutEnvVariableRequest: putEnvVariableRequestSchema,
-  PutEnvVariableResponse: putEnvVariableResponseSchema,
-  PutEnvVariableGrantsRequest: putEnvVariableGrantsRequestSchema,
-  PutEnvVariableGrantsResponse: putEnvVariableGrantsResponseSchema,
   DeleteEnvVariableResponse: deleteEnvVariableResponseSchema,
   WorkspaceMcpServer: workspaceMcpServerSchema,
   WorkspaceMcpServerList: workspaceMcpServerListSchema,
@@ -890,6 +898,16 @@ const responseComponents = {
   EgressDestinationList: egressDestinationListSchema,
   CreateEgressDestinationRequest: createEgressDestinationRequestSchema,
   DeleteEgressDestinationResponse: deleteEgressDestinationResponseSchema,
+  EgressAllowRequest: egressAllowRequestSchema,
+  CreateEgressAllowRequest: createEgressAllowRequestSchema,
+  CreateEgressAllowRequestResponse: createEgressAllowRequestResponseSchema,
+  DecideEgressAllowRequest: decideEgressAllowRequestSchema,
+  ReturnOpenEgressAllowRequests: returnOpenEgressAllowRequestsSchema,
+  ReturnOpenEgressAllowRequestsResponse:
+    returnOpenEgressAllowRequestsResponseSchema,
+  ListEgressAllowRequestsResponse: listEgressAllowRequestsResponseSchema,
+  ListAgentEgressAllowRequestsResponse:
+    listAgentEgressAllowRequestsResponseSchema,
   SkillList: skillListSchema,
   RegisterSkillRequest: registerSkillRequestSchema,
   RegisterSkillResponse: registerSkillResponseSchema,
@@ -929,7 +947,6 @@ const responseComponents = {
     putWorkspaceMcpDefaultInstallRequestSchema,
   PutWorkspaceMcpDefaultInstallResponse:
     putWorkspaceMcpDefaultInstallResponseSchema,
-  AgentEnvVariables: agentEnvVariablesSchema,
   LinkAgentIdentityResponse: linkAgentIdentityResponseSchema,
   ListAgentIdentitiesResponse: listAgentIdentitiesResponseSchema,
   RevokeAgentIdentityResponse: revokeAgentIdentityResponseSchema,
@@ -1040,7 +1057,7 @@ export const OPENAPI_TAGS = [
   {
     name: "Installation settings",
     description:
-      "Provider connections, repository credentials and the remote MCP server catalog of the whole installation, the settings document that exports and imports them, where Slack's events enter, and the execution limits every workspace runs under. A workspace admin, signed in. API keys are refused.",
+      "Provider connections, repository credentials and the remote MCP server catalog of the whole installation, the settings document that exports and imports them, where Slack's events enter, and the execution settings every workspace runs under. A workspace admin, signed in. API keys are refused.",
   },
   {
     name: "Slack callbacks",
@@ -1172,10 +1189,8 @@ export type RouteDeclaration = {
   errorNotes?: Partial<Record<ApiErrorCode, string>>;
   lastEventId?: boolean;
   // Optimistic concurrency: `If-Match` names the version the caller read, the
-  // resource's `version`, `grant_version` or `revision`; `ifNoneMatch` also
-  // takes `*` to create.
-  ifMatch?: "version" | "grant_version" | "revision";
-  ifNoneMatch?: true;
+  // resource's `revision`, or a variable's `version`.
+  ifMatch?: "version" | "revision";
   // An `If-Match` checked only when it is sent, described in these words.
   ifMatchSent?: string;
   // The service checks `scope` itself, so it can record the refusal; the
@@ -1272,37 +1287,10 @@ const EXAMPLE_GITHUB_CONNECTION = {
 };
 const EXAMPLE_USER_ID = "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35";
 const EXAMPLE_AGENT_ID = "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d";
-const EXAMPLE_ENV_VARIABLE = {
-  name: "REGION",
-  kind: "plain",
-  value: "ap-northeast-1",
-  version: 41,
-  grant_all: false,
-  grant_version: 42,
-  granted_agents: [EXAMPLE_AGENT_ID],
-  engine_delivery: false,
-  updated_by: EXAMPLE_USER_ID,
-  updated_at: "2026-11-09T01:00:00.000Z",
-};
-const VARIABLE_PUT_REQUEST = { kind: "plain", value: "ap-northeast-1" };
-const VARIABLE_PUT_SUCCESS: RouteDeclaration["success"] = {
-  status: 200,
-  schema: "PutEnvVariableResponse",
-  description: "The variable's new `version` and its `grant_version`.",
-  example: { name: "REGION", version: 44, grant_version: 42 },
-};
-const VARIABLE_PUT_ERROR_CODES: RouteDeclaration["errorCodes"] = {
-  400: [
-    "BAD_REQUEST",
-    "VARIABLE_NAME_INVALID",
-    "VARIABLE_NAME_RESERVED",
-    "VARIABLE_VALUE_INVALID",
-    "VARIABLE_VALUE_TOO_LARGE",
-    "SECRET_ENV_UNSUPPORTED",
-  ],
-  412: ["VERSION_MISMATCH"],
-  428: ["PRECONDITION_REQUIRED"],
-};
+const VARIABLES_RETIRED =
+  "Retired with user variables: nothing registers or reads one, a new session runs without them, and a card's `capabilities.env` is stored but no longer used. Answered 410 ENDPOINT_RETIRED with `details.reason_code` `user_variables_retired`, whatever is sent, and nothing is read or stored; the checks the protected `/v1` routes share come first. The route will be removed in a later release.";
+const VARIABLE_DELETE_ONLY =
+  "Retired with user variables, except this delete: a new session runs without variables, and only deleting is left, to clear a value that leaked. The other variable routes answer 410. Admins, signed in as a person; never an API key. Takes `If-Match: <version>`. `open_sessions` counts the sessions not closed yet that copied the value when they started. Writes a `delete_env_variable` receipt that names the variable and its version, never the value. The route will be removed in a later release.";
 const EXAMPLE_WORKSPACE_MCP_SERVER_ID = "6a1f0c2e-9b4d-4e7a-8c3f-1d5e7b9a2c40";
 const EXAMPLE_WORKSPACE_MCP_SERVER = {
   id: EXAMPLE_WORKSPACE_MCP_SERVER_ID,
@@ -1378,6 +1366,16 @@ const WORKSPACE_MCP_MANAGERS =
   "Admins signed in to the console as a person; never an API key.";
 const EGRESS_DESTINATION_MANAGERS =
   "Workspace owners and admins signed in to the console as a person; anyone else, and any API key, is 403.";
+const EGRESS_DENIAL_LINES =
+  "The latest refused first (ties by agent, host and port, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. Only the host and port are kept, never a path. A line goes with the workspace's audit retention (`audit_retention_days`) of its last refusal.";
+const EXAMPLE_EGRESS_DENIAL_SUMMARY = {
+  agent_id: EXAMPLE_AGENT_ID,
+  host: "api.example.com",
+  port: 443,
+  first_denied_at: "2026-12-08T09:12:44.000Z",
+  last_denied_at: "2026-12-11T02:40:05.000Z",
+  denied_turns: 3,
+};
 const EXAMPLE_EGRESS_DESTINATION_ID = "3e7b1c90-4d2a-4f6e-9a58-c0d1e2f3a4b5";
 const EXAMPLE_EGRESS_DESTINATION = {
   id: EXAMPLE_EGRESS_DESTINATION_ID,
@@ -1385,9 +1383,38 @@ const EXAMPLE_EGRESS_DESTINATION = {
   host: "api.example.com",
   port: 443,
   network: "public",
+  source: "console",
   created_by: { user_id: EXAMPLE_USER_ID, display_name: "Mina Park" },
   created_at: "2026-12-08T01:00:00.000Z",
 };
+const EXAMPLE_EGRESS_ALLOW_REQUEST_ID = "8c2f4a1e-6b3d-4e9f-a017-2d5c7e9b1f30";
+const EXAMPLE_EGRESS_ALLOW_REQUEST = {
+  id: EXAMPLE_EGRESS_ALLOW_REQUEST_ID,
+  host: "api.example.com",
+  port: 443,
+  state: "open",
+  agents: [
+    {
+      agent_id: EXAMPLE_AGENT_ID,
+      requested_by: { user_id: EXAMPLE_USER_ID, display_name: "Mina Park" },
+      note: "The release notes fetch needs it",
+      first_denied_at: "2026-12-08T09:12:44.000Z",
+      last_denied_at: "2026-12-11T02:40:05.000Z",
+      recorded_denied_turns: 3,
+      requested_at: "2026-12-11T03:00:00.000Z",
+    },
+  ],
+  created_at: "2026-12-11T03:00:00.000Z",
+  decided_by: null,
+  decided_at: null,
+  scope: null,
+  reason: null,
+  last_returned: null,
+};
+const EGRESS_ALLOW_REQUEST_PAGE =
+  "The latest asked first (ties by id), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400.";
+const EGRESS_RECORDED_DENIED_TURNS =
+  "Each ask carries the agent's refusals of the address as recorded when it asked: `first_denied_at`, `last_denied_at` and `recorded_denied_turns`, the recorded turns it was refused in, not connection attempts. The same attempt refused the same destination again within 5 seconds of the proxy's earlier answer is recorded once, and an attempt records at most 50 refused destinations, so `recorded_denied_turns` can be below the turns that were refused.";
 const EXAMPLE_SKILL_REPOSITORY_ID = "5b8d2f60-9c1e-4a37-b2d4-6e0f1a3c5d79";
 const EXAMPLE_SKILL_REPOSITORY = {
   id: EXAMPLE_SKILL_REPOSITORY_ID,
@@ -1464,7 +1491,7 @@ const SKILL_MANAGERS =
 const SKILL_REPOSITORY_IF_MATCH =
   "The repository's `generation` as last read, as a number (an entity tag's quotes are allowed). One the repository has left since (it was removed, registered again or pointed at another ref) answers `412 VERSION_MISMATCH` and nothing is written or started. A repository removed and not registered again answers `400` `repository_removed` first, whatever this says. Optional for now: a call without it is not checked against a generation. A later release requires it.";
 const SKILL_REPOSITORY_MISMATCH =
-  "Here there is no variable and no `If-None-Match`: `If-Match` named another `generation` than the repository's now: it was removed, registered again or pointed at another ref since it was read (`reason_code` `repository_changed`, `details.current_generation`). Read it again and send the change again.";
+  "Here `If-Match` named another `generation` than the repository's now: it was removed, registered again or pointed at another ref since it was read (`reason_code` `repository_changed`, `details.current_generation`). Read it again and send the change again.";
 const EXAMPLE_SKILL_VERSION_ID = "7c3e9a1f-2d4b-4e6a-8f0c-5b1d3e7a9c20";
 const EXAMPLE_SKILL_VERSION = {
   id: EXAMPLE_SKILL_VERSION_ID,
@@ -1814,6 +1841,22 @@ const SETTINGS_CONNECTION_EXAMPLE = {
   credential: { source: "stored", last4: "x9Qa" },
   created_at: "2026-11-04T03:00:00.000Z",
   disabled_at: null,
+  model_billing: [
+    {
+      model: "claude-sonnet-5",
+      billing: "per_token",
+      basis: "table",
+      changed_by: null,
+      changed_at: null,
+    },
+    {
+      model: "claude-haiku-5",
+      billing: "per_token",
+      basis: "table",
+      changed_by: null,
+      changed_at: null,
+    },
+  ],
 };
 
 const EXAMPLE_AGENT = {
@@ -3990,8 +4033,8 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/installation-config",
     operationId: "getInstallationConfig",
     tag: "Installation settings",
-    summary: "Execution limits for the whole installation",
-    description: `${SETTINGS_MANAGERS} Each key gives \`value\`, what applies now; \`default\`, what applies while nothing is saved; \`saved\`, false until an admin saves the key or an upgrade carries its old environment variable in; and \`blocked\`, true while that variable held a value the key does not accept and nothing is saved: only what the key sets is refused (503, retryable) until a value is saved, and no default stands in. \`pending_request_ttl_sec\` is how long a permission or question a session raised takes answers once registered (1 to 604800 seconds); while blocked, a permission or question is not registered. \`queued_input_limit_per_session\` (1 to 100000) is still taken and saved but enforces nothing: a session queues every input it is given, and the key is removed in the next release. \`storage_limit_bytes\` is the input bytes the installation retains before the next input answers 413; while it is blocked, a new session or input is refused. \`session_cost_limit_usd\` (above 0, up to 1000000) and \`session_token_limit\` (0 sets none) stop a session that reached either: it is launched, claimed and given nothing more, and a new provider call is refused. A raised limit reaches a running worker at its next claim; a lowered one stops the next provider call. While either is blocked, no session is launched and no provider call is opened. \`workspace_enforce\` (\`warn\`, \`fail\`, \`off\`) is what a worker does once its workspace outgrows its quota, read at each claim. \`session_archive_after_days\` (0 archives nothing, otherwise 30 to 3650) and \`session_archive_dry_run\` (true only counts) are read by the session event archive job at each run; while either is blocked, the job moves nothing and exits 1. \`session_archive\` is not a setting: whether this API's object store settings could hold archived events (\`reason\`: \`object_store_disabled\` or \`unversioned\` when not); it does not know whether the job itself is turned off. \`workspace_stopped_ttl_sec\` and \`workspace_paused_ttl_sec\` (0 to 315360000 seconds) are how long a stopped session, and a paused one with a checkpoint to resume from, keep their workspace before a scheduler pass reclaims it; 0 reclaims it at the next pass, and a later resume restores from the checkpoint. While either is blocked, no stopped or paused session's workspace is reclaimed. A permission or question with an approval-wait checkpoint that nobody answers for \`pending_request_park_after_sec\` (1 to 604800, default 300; at once for a turn no person asked, and when every execution slot is taken while a session waits for one) parks its turn and frees the worker, and then takes answers until \`parked_request_ttl_sec\` (1 to 604800, default 604800) after it was registered. A session's \`permission_wait\` only shortens either. Unless the park wait is below \`pending_request_ttl_sec\` and that is not above the parked lifetime, requests wait on their worker and expire at \`pending_request_ttl_sec\`. \`timed_park_enabled\` is still taken and saved but read nowhere: no setting turns parks off, and the key is removed in the next release. The values apply to every workspace of the installation.`,
+    summary: "Execution settings for the whole installation",
+    description: `${SETTINGS_MANAGERS} Each key gives \`value\`, what applies now; \`default\`, what applies while nothing is saved; \`saved\`, false until an admin saves the key or an upgrade carries its old environment variable in; and \`blocked\`, true while that variable held a value the key does not accept and nothing is saved: only what the key sets is refused (503, retryable) until a value is saved, and no default stands in. \`pending_request_ttl_sec\` is how long a permission or question a session raised takes answers once registered (1 to 604800 seconds); while blocked, a permission or question is not registered. A session queues every input it is given; no key limits how many. \`storage_limit_bytes\` is the input bytes the installation retains before the next input answers 413; while it is blocked, a new session or input is refused. \`session_cost_limit_usd\` (above 0, up to 1000000) and \`session_token_limit\` (0 sets none) stop a session that reached either: it is launched, claimed and given nothing more, and a new provider call is refused. A raised limit reaches a running worker at its next claim; a lowered one stops the next provider call. While either is blocked, no session is launched and no provider call is opened. \`workspace_enforce\` (\`warn\`, \`fail\`, \`off\`) is what a worker does once its workspace outgrows its quota, read at each claim. \`session_archive_after_days\` (0 archives nothing, otherwise 30 to 3650) and \`session_archive_dry_run\` (true only counts) are read by the session event archive job at each run; while either is blocked, the job moves nothing and exits 1. \`session_archive\` is not a setting: whether this API's object store settings could hold archived events (\`reason\`: \`object_store_disabled\` or \`unversioned\` when not); it does not know whether the job itself is turned off. \`workspace_stopped_ttl_sec\` and \`workspace_paused_ttl_sec\` (0 to 315360000 seconds) are how long a stopped session, and a paused one with a checkpoint to resume from, keep their workspace before a scheduler pass reclaims it; 0 reclaims it at the next pass, and a later resume restores from the checkpoint. While either is blocked, no stopped or paused session's workspace is reclaimed. A permission or question with an approval-wait checkpoint that nobody answers for \`pending_request_park_after_sec\` (1 to 604800, default 300; at once for a turn no person asked, and when every execution slot is taken while a session waits for one) parks its turn and frees the worker, and then takes answers until \`parked_request_ttl_sec\` (1 to 604800, default 604800) after it was registered. A session's \`permission_wait\` only shortens either. Unless the park wait is below \`pending_request_ttl_sec\` and that is not above the parked lifetime, requests wait on their worker and expire at \`pending_request_ttl_sec\`. No setting turns parks off. The values apply to every workspace of the installation.`,
     auth: "session",
     success: {
       status: 200,
@@ -4006,7 +4049,7 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/installation-config",
     operationId: "updateInstallationConfig",
     tag: "Installation settings",
-    summary: "Save execution limits",
+    summary: "Save execution settings",
     description: `${SETTINGS_MANAGERS} Only the keys sent change; saving a key's default keeps it saved, so an old environment variable is never carried in again. All keys are one transaction and one receipt (\`update_installation_config\`, each changed key's value and the one before); values already saved answer 200 without \`receipt_id\` and leave no receipt. This API applies a change at once; another replica within 10 seconds. A permission or question already registered keeps the wait it was given. A raised cost limit reaches a running worker at its next claim; a lowered one stops its next provider call.`,
     auth: "session",
     body: "UpdateInstallationConfigRequest",
@@ -4446,7 +4489,7 @@ export const API_ROUTE_DECLARATIONS = [
     },
     errors: [400, 401, 403, 404, 409, 413, 422, 503],
     errorCodes: {
-      400: ["BAD_REQUEST", "PERMISSION_WAIT_ABOVE_LIMIT"],
+      400: ["BAD_REQUEST"],
       403: ["FORBIDDEN", "GITHUB_REFUSED"],
       409: [
         "IDEMPOTENCY_CONFLICT",
@@ -4459,8 +4502,6 @@ export const API_ROUTE_DECLARATIONS = [
     errorNotes: {
       BAD_REQUEST:
         "A body its schema refuses, `agent_release_id` missing included, names each field at fault in `details.issues` (`RequestBodyInvalidDetails`).",
-      PERMISSION_WAIT_ABOVE_LIMIT:
-        "A `permission_wait` value is longer than the installation's.",
       GITHUB_REFUSED:
         "`repository_not_allowed`: the agent's GitHub settings cannot be read, they do not list `repository_id`, the workspace ceiling does not allow the session's repository (one named, or the release's when the agent has no settings), or one of `attached_repository_ids` is the session's own repository, not listed there, or outside the workspace ceiling, or the list was sent for an agent with no GitHub settings. No receipt is written: `details.receipt_id` is null.",
       UNSUPPORTED_CAPABILITY:
@@ -4765,7 +4806,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Sessions",
     summary: "Estimated cost of a session and whether every turn reported it",
     description:
-      "Reads the session's estimated provider cost and token count over its lifetime, its cost and token limits, and how many inputs it has queued (`queued_input_count`). A session queues every input it is given; `queued_input_limit` echoes the saved `queued_input_limit_per_session` setting, which is no longer enforced, and is removed in the next release. The cost is the platform's estimate from the model calls it saw, not a bill, and it is the cost of the calls whose price is known. A call whose requested or answering model neither the platform's price tables nor its LiteLLM snapshot names, or that falls outside the entry of a model a table names (a prompt longer than its rates cover), has no amount: it adds nothing to the cost, and the cost limit does not count it. `unknown_price` gives those calls' count and their tokens; while its `call_count` is above 0 the cost is that of the other calls alone, and what the session cost in all is unknown. On a connection that bills (`billing` other than `none`) a provider call naming a model of unknown price is refused before it is sent. A call can still be marked as of unknown price when it settles (its answer named such a model, or its prompt ran past what the requested model's rates cover); from then on the session's next calls are refused too, with `attention.session_limit: unknown_price_tokens` (`attention` shows a reached cost or token limit, or an earlier budget account refusal, first). `cost.complete: false` means a turn is still open or ended without reporting, so the true total is unknown; do not read it as zero. `budget_exceeded: true` means either limit is reached: no new turn is dispatched, but input is still accepted and queued. `opening_turn` is the conversation turn (a Slack mention or DM) that opened the session: its calls' cost, apart from `cost` and the session's limits, as `GET /v1/usage/outcomes` adds it to the session's outcomes; `complete` is false while one of those calls is not settled. It is null for a session no turn opened (one started from the web or the API, or opened before turns recorded the sessions they opened). It changes nothing.",
+      "Reads the session's estimated provider cost and token count over its lifetime, its cost and token limits, and how many inputs it has queued (`queued_input_count`). A session queues every input it is given. The cost is the platform's estimate from the model calls it saw, not a bill, and it is the cost of the calls whose price is known. A call whose requested or answering model neither the platform's price tables nor its LiteLLM snapshot names, or that falls outside the entry of a model a table names (a prompt longer than its rates cover), has no amount: it adds nothing to the cost, and the cost limit does not count it. `unknown_price` gives those calls' count and their tokens; while its `call_count` is above 0 the cost is that of the other calls alone, and what the session cost in all is unknown. On a connection that bills (`billing` other than `none`) a provider call naming a model of unknown price is refused before it is sent. A call can still be marked as of unknown price when it settles (its answer named such a model, or its prompt ran past what the requested model's rates cover); from then on the session's next calls are refused too, with `attention.session_limit: unknown_price_tokens` (`attention` shows a reached cost or token limit, or an earlier budget account refusal, first). `cost.complete: false` means a turn is still open or ended without reporting, so the true total is unknown; do not read it as zero. `budget_exceeded: true` means either limit is reached: no new turn is dispatched, but input is still accepted and queued. `opening_turn` is the conversation turn (a Slack mention or DM) that opened the session: its calls' cost, apart from `cost` and the session's limits, as `GET /v1/usage/outcomes` adds it to the session's outcomes; `complete` is false while one of those calls is not settled. It is null for a session no turn opened (one started from the web or the API, or opened before turns recorded the sessions they opened). It changes nothing.",
     scope: "read",
     success: {
       status: 200,
@@ -4795,7 +4836,6 @@ export const API_ROUTE_DECLARATIONS = [
         },
         budget_exceeded: false,
         queued_input_count: 1,
-        queued_input_limit: 20,
         opening_turn: { cost_usd: "0.0124", complete: true },
       },
     },
@@ -4938,7 +4978,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Messages & turns",
     summary: "Enqueue the next input after the current turn",
     description:
-      "Queues `message` as the session's next turn in the same engine conversation, after every turn already queued. An `active` session takes input, and so does one the platform paused to wait for a person's answer (`pausing` or `paused` with `pause_reason` `awaiting_input`): its turn stays queued while the session is paused and runs once the answer carries the work on, after the turn that carries the answer, so its `turn_id` may skip a number. Once every request the session is paused on expired unanswered, a person's input wakes it instead: the parked turn goes on first with them declined, then this input, and the response says `resumed: true`; input from a bot or a key waits for an answer or a resume. The other admission states, a pause a person asked for included, answer the 409 codes below. The 202 means the input is stored under a new sequential `turn_id`, not that it ran: follow the turn with `GET /v1/sessions/{id}/turns/{turn_id}` or on the event stream. A session over its budget still queues input but runs no new turn (`attention.code: BUDGET_EXCEEDED`). The receipt settles with the turn: `succeeded` when it completes, parks to wait for a person's answers (`interrupted` with reason `input_wait_parked`; the turn that carries on is a turn of its own), gives its slot up (`interrupted` with reason `slot_yielded`; the turn that carries on is a turn of its own) or goes on in a new turn after a long run (`interrupted` with reason `ran_long`; the turn that carries on is a turn of its own), `failed` when it fails, is otherwise interrupted, or is cancelled, `unknown` when its outcome is unknown. A caller who sees the session but may not use its private agent (`GET /v1/agents/{id}/usage`) is refused with 403 `FORBIDDEN`, `reason_code` `agent_private`, and no one to ask; a retry of an input taken before they lost the agent still gets its stored answer. A sender whose caller limits (`GET /v1/agents/{id}/caller-limits`) leave out something the session loads, after the limit the session was created under took its part away, is refused with 403 `FORBIDDEN`, `reason_code` `caller_limited` and `details.dimension` (`tool`, `mcp_server`, `repository` or `credential`); a rule change counts from the next input.",
+      "Queues `message` as the session's next turn in the same engine conversation, after every turn already queued. An `active` session takes input, and so does one the platform paused to wait for a person's answer (`pausing` or `paused` with `pause_reason` `awaiting_input`): its turn stays queued while the session is paused and runs once the answer carries the work on, after the turn that carries the answer, so its `turn_id` may skip a number. Once every request the session is paused on expired unanswered, a person's input wakes it instead: the parked turn goes on first with them declined, then this input, and the response says `resumed: true`; input from a bot or a key waits for an answer or a resume. A session the platform paused for heavy token use (`pause_reason` `heavy_token_use`) takes input too: a person's input wakes it (`resumed: true`) unless its spend is past the session's cost or token limit, which the response says with `held_by: session_limit`; input from a bot or a key waits for a resume. The other admission states, a pause a person asked for included, answer the 409 codes below. The 202 means the input is stored under a new sequential `turn_id`, not that it ran: follow the turn with `GET /v1/sessions/{id}/turns/{turn_id}` or on the event stream. A session over its budget still queues input but runs no new turn (`attention.code: BUDGET_EXCEEDED`). The receipt settles with the turn: `succeeded` when it completes, parks to wait for a person's answers (`interrupted` with reason `input_wait_parked`; the turn that carries on is a turn of its own), gives its slot up (`interrupted` with reason `slot_yielded`; the turn that carries on is a turn of its own) or goes on in a new turn after a long run (`interrupted` with reason `ran_long`; the turn that carries on is a turn of its own), `failed` when it fails, is otherwise interrupted, or is cancelled, `unknown` when its outcome is unknown. A caller who sees the session but may not use its private agent (`GET /v1/agents/{id}/usage`) is refused with 403 `FORBIDDEN`, `reason_code` `agent_private`, and no one to ask; a retry of an input taken before they lost the agent still gets its stored answer. A sender whose caller limits (`GET /v1/agents/{id}/caller-limits`) leave out something the session loads, after the limit the session was created under took its part away, is refused with 403 `FORBIDDEN`, `reason_code` `caller_limited` and `details.dimension` (`tool`, `mcp_server`, `repository` or `credential`); a rule change counts from the next input.",
     scope: "write",
     body: "PostSessionMessageRequest",
     requestExample: { message: "Now add the endpoint to the README." },
@@ -5103,7 +5143,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Messages & turns",
     summary: "Go on from a turn its worker's lost lease cut off",
     description:
-      "Queues a new turn with the input of turn `turn_id`, which ended `failed` with `terminal_reason` `worker_ownership_lost` or `emergency_stopped` (refused with 403 while its channel is stopped); the next worker takes it from the session's last checkpoint. The caller is judged as for `POST /v1/sessions/{id}/messages`: the person who asked or anyone who may write to the session, and on a private channel's session only a current member. One lost turn is continued once, whoever asks and from wherever, the Slack notice's Continue button included: a second request answers the first request's turn and receipt, whatever its `Idempotency-Key`, unless that turn was cancelled before it ran (by an emergency stop, say), when the lost turn may be continued again. Once any later turn follows the lost one (a message sent since, or one that waited behind it), one cancelled before it ran aside, the request is refused with 409 `CONTROL_SUPERSEDED` and nothing is queued. Nothing runs a lost turn again by itself. What it did after the last checkpoint is not undone, so check it.",
+      "Queues a new turn with the input of turn `turn_id`, which ended `failed` with `terminal_reason` `worker_ownership_lost`, `worker_gone` or `emergency_stopped` (refused with 403 while its channel is stopped); the next worker takes it from the session's last checkpoint. The caller is judged as for `POST /v1/sessions/{id}/messages`: the person who asked or anyone who may write to the session, and on a private channel's session only a current member. One lost turn is continued once, whoever asks and from wherever, the Slack notice's Continue button included: a second request answers the first request's turn and receipt, whatever its `Idempotency-Key`, unless that turn was cancelled before it ran (by an emergency stop, say), when the lost turn may be continued again. Once any later turn follows the lost one (a message sent since, or one that waited behind it), one cancelled before it ran aside, the request is refused with 409 `CONTROL_SUPERSEDED` and nothing is queued. Nothing runs a lost turn again by itself. What it did after the last checkpoint is not undone, so check it.",
     scope: "write",
     success: {
       status: 202,
@@ -5146,7 +5186,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Events",
     summary: "Durable event replay and live stream (SSE)",
     description:
-      "Streams the session's events as Server-Sent Events: first the stored events after `Last-Event-ID` (all of them without it), then new ones as they are written. Each frame's `id` is its cursor, `event` its kind (`system`, `assistant`, `tool_use`, `tool_result`, `question`, `result`, `status`, `error`), and `data` a versioned envelope naming the session, turn and attempt. Frames arrive in `id` order, the order to rely on; a new event's `occurred_at` is no earlier than the one before it. An event an attempt publishes while it has no turn open is put on the turn that attempt ended last, with `after_turn: true` in its data; when that attempt has ended no turn, it belongs to no turn (`turn_id` null). `question` events announce pending requests; `status` events report the session's status and, after a pause, resume, terminate or recovery decision, its `admission_state`. `system` events with a platform `subtype` are the control plane's own: `session_closed` when a close commits, and `input_wait` with `stage` (`parked` when a turn parks on its unanswered requests, `expired` when a parked turn's requests expire and count as declined, `held` when they expire while the session stays paused on them, still taking an answer, `lost` when the worker holding them went away unanswered) and the `request_ids` it covers, and `approval_checkpoint_failed` once for a pending request registered without the checkpoint the worker tried to take for it, with its `request_id` and `reason` (`capture_failed`, `capture_timed_out`, or `verification_failed` when the control plane could not verify the one taken): unless a later approval-wait checkpoint of the turn covers the request, a crash before it is answered leaves the turn `outcome_unknown`. The event records the registration and stays after later checkpoints clear `durability.checkpoint_pending_reason`. The stream does not end with a turn or the session: it stays open until the client disconnects, the credential is revoked, the session's share stops covering the caller (the reconnect then answers 404), or the server starts shutting down. Reading changes nothing.\n\nReconnect after backoff with the last complete event id in `Last-Event-ID`; replay resumes strictly after that event. The stream sends a comment keepalive every 15 seconds, and a `: connected` comment as soon as it opens with nothing to replay. `410 CURSOR_EXPIRED` means the cursor fell outside retained history and the client must resynchronize from resource state; alpha does not trim events, so this response is reserved. A `result` event is engine output, not durable completion: confirm the turn with `GET /v1/sessions/{id}/turns/{turn_id}` and treat only `completed`, `failed`, `interrupted`, `cancelled`, or `outcome_unknown` as terminal.",
+      "Streams the session's events as Server-Sent Events: first the stored events after `Last-Event-ID` (all of them without it), then new ones as they are written. Each frame's `id` is its cursor, `event` its kind (`system`, `assistant`, `tool_use`, `tool_result`, `question`, `result`, `status`, `error`), and `data` a versioned envelope naming the session, turn and attempt. Frames arrive in `id` order, the order to rely on; a new event's `occurred_at` is no earlier than the one before it. An event an attempt publishes while it has no turn open is put on the turn that attempt ended last, with `after_turn: true` in its data; when that attempt has ended no turn, it belongs to no turn (`turn_id` null). `question` events announce pending requests; `status` events report the session's status and, after a pause, resume, terminate or recovery decision, its `admission_state`. `system` events with a platform `subtype` are the control plane's own: `session_closed` when a close commits, and `input_wait` with `stage` (`parked` when a turn parks on its unanswered requests, `expired` when a parked turn's requests expire and count as declined, `held` when they expire while the session stays paused on them, still taking an answer, `lost` when the worker holding them went away unanswered) and the `request_ids` it covers, and `approval_checkpoint_failed` once for a pending request registered without the checkpoint the worker tried to take for it, with its `request_id` and `reason` (`capture_failed`, `capture_timed_out`, or `verification_failed` when the control plane could not verify the one taken): unless a later approval-wait checkpoint of the turn covers the request, a crash before it is answered leaves the turn `outcome_unknown`. The event records the registration and stays after later checkpoints clear `durability.checkpoint_pending_reason`. The stream does not end with a turn or the session: it stays open until the client disconnects, the credential is revoked, the session's share stops covering the caller (the reconnect then answers 404), the stream is put to rest, or the server starts shutting down. Reading changes nothing.\n\nReconnect after backoff with the last complete event id in `Last-Event-ID`; replay resumes strictly after that event. The stream sends a comment keepalive every 15 seconds, and a `: connected` comment as soon as it opens with nothing to replay.\n\nNo stream is refused for how many are open. A person keeps eight streams awake, whether through the console or through keys they made (an agent's key counts on its own): opening a ninth puts to rest the one that sent its last event longest ago, which gets a `: rested` comment and ends. Reconnect a rested stream with `Last-Event-ID` when it is wanted again (the console does so when its tab is seen again), not at once: that would put another of the same person's streams to rest. `410 CURSOR_EXPIRED` means the cursor fell outside retained history and the client must resynchronize from resource state; alpha does not trim events, so this response is reserved. A `result` event is engine output, not durable completion: confirm the turn with `GET /v1/sessions/{id}/turns/{turn_id}` and treat only `completed`, `failed`, `interrupted`, `cancelled`, or `outcome_unknown` as terminal.",
     scope: "read",
     lastEventId: true,
     success: {
@@ -5170,11 +5210,7 @@ export const API_ROUTE_DECLARATIONS = [
     },
     // 410 CURSOR_EXPIRED is declared for clients but never produced in alpha:
     // events are not trimmed.
-    errors: [400, 401, 404, 410, 429, 503],
-    errorNotes: {
-      RATE_LIMITED:
-        "This owner already has 8 open streams, or the process 256; `Retry-After` is 15.",
-    },
+    errors: [400, 401, 404, 410, 503],
   },
   {
     method: "get",
@@ -5340,7 +5376,7 @@ export const API_ROUTE_DECLARATIONS = [
     },
     errorNotes: {
       FORBIDDEN:
-        "Also when the deployment does not authenticate callers (`AUTH_MODE=none`): push requests need a verified credential; and with `details.refusal: repository_not_allowed` when `repository_id` names a repository the session's release does not list, the workspace ceiling does not allow, or its agent has GitHub off, or when the agent's push policy is `deny` (a retired push approval switch or `ask` saved before reads as `deny`).",
+        "Also with `details.refusal: repository_not_allowed` when `repository_id` names a repository the session's release does not list, the workspace ceiling does not allow, or its agent has GitHub off, or when the agent's push policy is `deny` (a retired push approval switch or `ask` saved before reads as `deny`).",
       PUSH_REQUEST_OPEN:
         "Here: the session already has an open request (`requested`, `approved`, `pushing`) to this repository and branch, or an earlier request's pull request stage there is still `due` or `opening`; requests to other branches or repositories are not held back.",
       CHECKPOINT_UNAVAILABLE:
@@ -5427,7 +5463,7 @@ export const API_ROUTE_DECLARATIONS = [
     },
     errorNotes: {
       FORBIDDEN:
-        "Also when the principal holds neither `sessions:approve` nor `sessions:write`, the deployment does not authenticate callers (`AUTH_MODE=none`), or the repository has no GitHub credential (a GitHub App).",
+        "Also when the principal holds neither `sessions:approve` nor `sessions:write`, or the repository has no GitHub credential (a GitHub App).",
       CATALOG_MISMATCH:
         "Here: the catalog entry for the repository changed after the push request pinned it.",
       BACKEND_UNAVAILABLE:
@@ -6707,44 +6743,35 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/workspace/variables",
     operationId: "listWorkspaceVariables",
     tag: "Variables",
-    summary: "The workspace's own variables",
-    description:
-      "Admins; never an API key. A plain variable carries its `value`; a secret never does. `granted_agents` is who may receive it, `grant_all` that every agent may (plain only).",
+    summary: "Retired: the workspace's own variables",
+    description: VARIABLES_RETIRED,
     auth: "session",
-    success: {
-      status: 200,
-      schema: "EnvVariableList",
-      description: "The workspace's variables, by name.",
-      example: { items: [EXAMPLE_ENV_VARIABLE] },
-    },
-    errors: [401, 403, 503],
+    success: { status: 204, never: true },
+    errors: [401, 410, 503],
+    errorCodes: { 410: ["ENDPOINT_RETIRED"] },
+    deprecated: true,
   },
   {
     method: "put",
     path: "/v1/workspace/variables/{name}",
     operationId: "putWorkspaceVariable",
     tag: "Variables",
-    summary: "Create or replace a workspace variable",
-    description:
-      "Admins, signed in as a person; never an API key. `If-None-Match: *` creates, `If-Match: <version>` replaces the value. A new variable reaches no agent until it is granted. Only `kind: plain` is accepted for now: a secret answers 400 SECRET_ENV_UNSUPPORTED. The value is text of at most 48 KB without NUL bytes. Writes a `set_env_variable` receipt that names the variable and its version, never the value.",
+    summary: "Retired: create or replace a workspace variable",
+    description: VARIABLES_RETIRED,
     auth: "session",
-    body: "PutEnvVariableRequest",
-    requestExample: VARIABLE_PUT_REQUEST,
-    success: VARIABLE_PUT_SUCCESS,
-    errors: [400, 401, 403, 412, 413, 428, 503],
-    errorCodes: VARIABLE_PUT_ERROR_CODES,
-    ifMatch: "version",
-    ifNoneMatch: true,
+    success: { status: 204, never: true },
+    errors: [401, 403, 410, 413, 503],
+    errorCodes: { 410: ["ENDPOINT_RETIRED"] },
     idempotent: false,
+    deprecated: true,
   },
   {
     method: "delete",
     path: "/v1/workspace/variables/{name}",
     operationId: "deleteWorkspaceVariable",
     tag: "Variables",
-    summary: "Delete a workspace variable",
-    description:
-      "Takes what writing takes, and `If-Match: <version>`. `affected_agents` counts the agents that received the value and `open_sessions` the sessions not closed yet that copied it when they started: those keep the value until they close. Writes a `delete_env_variable` receipt.",
+    summary: "Delete a workspace variable (delete only)",
+    description: VARIABLE_DELETE_ONLY,
     auth: "session",
     success: {
       status: 200,
@@ -6760,32 +6787,22 @@ export const API_ROUTE_DECLARATIONS = [
     },
     ifMatch: "version",
     idempotent: false,
+    deprecated: true,
   },
   {
     method: "put",
     path: "/v1/workspace/variables/{name}/grants",
     operationId: "putWorkspaceVariableGrants",
     tag: "Variables",
-    summary: "Replace the agents that may receive a workspace variable",
-    description:
-      "Admins; never an API key. The whole set is replaced. `grant_all: true` takes no `agents`. `If-Match: <grant_version>` is required, so two edits of the same grants cannot overwrite each other: the later one answers 412. Writes a `set_env_variable_grants` receipt with the set before and after.",
+    summary:
+      "Retired: replace the agents that may receive a workspace variable",
+    description: VARIABLES_RETIRED,
     auth: "session",
-    body: "PutEnvVariableGrantsRequest",
-    requestExample: { grant_all: false, agents: [{ id: EXAMPLE_AGENT_ID }] },
-    success: {
-      status: 200,
-      schema: "PutEnvVariableGrantsResponse",
-      description: "The grants now held, and their new `grant_version`.",
-      example: { name: "REGION", grant_version: 43 },
-    },
-    errors: [400, 401, 403, 404, 412, 413, 428, 503],
-    errorCodes: {
-      400: ["BAD_REQUEST", "SECRET_GRANT_ALL_FORBIDDEN"],
-      412: ["VERSION_MISMATCH"],
-      428: ["PRECONDITION_REQUIRED"],
-    },
-    ifMatch: "grant_version",
+    success: { status: 204, never: true },
+    errors: [401, 403, 410, 413, 503],
+    errorCodes: { 410: ["ENDPOINT_RETIRED"] },
     idempotent: false,
+    deprecated: true,
   },
   {
     method: "get",
@@ -6892,7 +6909,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "listEgressDestinations",
     tag: "Workspace settings",
     summary: "Network access: the workspace's allowed addresses",
-    description: `${EGRESS_DESTINATION_MANAGERS} The host:port addresses the workspace's agents may reach without a credential, for the whole workspace (\`agent_id\` null) or one agent.`,
+    description: `${EGRESS_DESTINATION_MANAGERS} The host:port addresses the workspace's agents may reach without a credential, for the whole workspace (\`agent_id\` null) or one agent. \`source\` \`env_import\` marks one migrate carried from the installation's \`EGRESS_ALLOWLIST\`: removing it here closes it only once the operator takes it out there too.`,
     auth: "session",
     success: {
       status: 200,
@@ -6904,12 +6921,64 @@ export const API_ROUTE_DECLARATIONS = [
     errors: [401, 403, 503],
   },
   {
+    method: "get",
+    path: "/v1/agents/{id}/egress-destinations",
+    operationId: "listAgentEgressDestinations",
+    tag: "Agents",
+    summary: "Network access: the allowed addresses that apply to the agent",
+    description:
+      "The allowed addresses the agent may reach without a credential: the whole workspace's (`agent_id` null) and the agent's own, in the order the workspace's list uses. Read only; owners and admins change them on the workspace's list. Owners, admins and the agent's admins (`egress_destination.read`) signed in to the console as a person; anyone else, and any API key, is 403. An id that is no agent of this workspace, or a deleted one, is 404. Reading changes nothing.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "EgressDestinationList",
+      description: "The addresses that apply to the agent.",
+      example: { items: [EXAMPLE_EGRESS_DESTINATION] },
+    },
+    errors: [401, 403, 404, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/workspace/egress-denials",
+    operationId: "listWorkspaceEgressDenials",
+    tag: "Workspace settings",
+    summary: "Network access: the destinations the egress proxy refused",
+    description: `The host and port the egress proxy refused the workspace's sessions because they are not allowed, one line per agent, host and port: \`agent_id\` (null for sessions without an agent), \`first_denied_at\`, \`last_denied_at\` and \`denied_turns\`, the recorded turns it was refused in (each turn and destination counts once, however often within it; the same attempt refused the same destination again within 5 seconds of the proxy's earlier answer is recorded once, so \`denied_turns\` and \`last_denied_at\` go by what was recorded). ${EGRESS_DENIAL_LINES} Owners and admins (\`egress_denial.read\` on the workspace); anyone else is 403. API keys are refused. Reading changes nothing.`,
+    auth: "session",
+    query: "ListEgressDenialSummariesQuery",
+    success: {
+      status: 200,
+      schema: "ListEgressDenialSummariesResponse",
+      description: "A page of the workspace's refused destinations.",
+      example: { items: [EXAMPLE_EGRESS_DENIAL_SUMMARY], next_cursor: null },
+    },
+    errors: [400, 401, 403, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/agents/{id}/egress-denials",
+    operationId: "listAgentEgressDenials",
+    tag: "Agents",
+    summary:
+      "Network access: the destinations the egress proxy refused the agent",
+    description: `The host and port the egress proxy refused the agent's sessions because they are not allowed, one line per host and port, as GET /v1/workspace/egress-denials lists them for this agent. ${EGRESS_DENIAL_LINES} Owners, admins and the agent's admins (\`egress_denial.read\` on the agent); anyone else is 403. API keys are refused. An id that is no agent of this workspace, or a deleted one, is 404. Reading changes nothing.`,
+    auth: "session",
+    query: "ListEgressDenialSummariesQuery",
+    success: {
+      status: 200,
+      schema: "ListEgressDenialSummariesResponse",
+      description: "A page of the agent's refused destinations.",
+      example: { items: [EXAMPLE_EGRESS_DENIAL_SUMMARY], next_cursor: null },
+    },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
     method: "post",
     path: "/v1/workspace/egress-destinations",
     operationId: "createEgressDestination",
     tag: "Workspace settings",
     summary: "Network access: add an allowed address",
-    description: `${EGRESS_DESTINATION_MANAGERS} \`host\` is one exact name or IP address: a wildcard, scheme, path, port or zone id is 400 \`host_invalid\`. \`port\` defaults to 443. \`agent_id\` left out or null allows the address for the whole workspace, otherwise for that agent only; an id that is no agent of this workspace is 404 \`agent_not_found\`. An address a credential is carried to (a model connection's endpoint, a workspace MCP server, a package registry, a host on the operator's credential allowlists) is 400 \`credential_route_host\`: agents reach it only through that route. The name is resolved and every address judged as a model connection's endpoint is: metadata, loopback, link-local, multicast, reserved and unspecified addresses, the installation's own hosts, and public and private answers mixed are 400 \`address_not_allowed\`, whatever is acknowledged. An address on the internal network (every address private) is added as \`private\` only with \`acknowledge_private: true\`, else 400 \`private_address_unacknowledged\`. A name that does not resolve is 503 \`unreachable\`; 503 \`installation_hosts_unavailable\` or \`installation_hosts_pending\` when the installation's own addresses cannot be told just then. A workspace may allow any number of addresses. A plain-text port such as 80 is not encrypted: what agents send there crosses the network as written. An added address opens from the next new connection, at most 5 s later; connections already open are asked about again every 30 s. Writes an \`allow_egress_destination\` receipt with the host:port, scope, network and \`private_acknowledged\`.`,
+    description: `${EGRESS_DESTINATION_MANAGERS} \`host\` is one exact name or IP address: a wildcard, scheme, path, port or zone id is 400 \`host_invalid\`. \`port\` defaults to 443. \`agent_id\` left out or null allows the address for the whole workspace, otherwise for that agent only; an id that is no agent of this workspace is 404 \`agent_not_found\`. An address a credential is carried to (a model connection's endpoint, a workspace MCP server, a package registry, a host on the operator's credential allowlists) is 400 \`credential_route_host\`: agents reach it only through that route. The trace collector's host, on any port, is 400 \`trace_collector_host\`: workers send spans through the installation. The name is resolved and every address judged as a model connection's endpoint is: metadata, loopback, link-local, multicast, reserved and unspecified addresses, the installation's own hosts, and public and private answers mixed are 400 \`address_not_allowed\`, whatever is acknowledged. An address on the internal network (every address private) is added as \`private\` only with \`acknowledge_private: true\`, else 400 \`private_address_unacknowledged\`. A name that does not resolve is 503 \`unreachable\`; 503 \`installation_hosts_unavailable\` or \`installation_hosts_pending\` when the installation's own addresses cannot be told just then. A workspace may allow any number of addresses. A plain-text port such as 80 is not encrypted: what agents send there crosses the network as written. An added address opens from the next new connection, at most 5 s later; connections already open are asked about again every 30 s. Writes an \`allow_egress_destination\` receipt with the host:port, scope, network and \`private_acknowledged\`.`,
     auth: "session",
     body: "CreateEgressDestinationRequest",
     requestExample: { host: "api.example.com" },
@@ -6938,6 +7007,118 @@ export const API_ROUTE_DECLARATIONS = [
       example: { id: EXAMPLE_EGRESS_DESTINATION_ID, deleted: true },
     },
     errors: [401, 403, 404, 503],
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/agents/{id}/egress-allow-requests",
+    operationId: "createEgressAllowRequest",
+    tag: "Agents",
+    summary: "Network access: ask to allow an address the agent was refused",
+    description: `Asks the workspace's owners and admins to allow a host:port the egress proxy refused this agent's sessions. Only an address the agent has a recorded refusal of (as GET /v1/agents/{id}/egress-denials lists it) may be asked for; else 400 \`not_denied\`. An address an allowed address of the whole workspace or of this agent already covers is 409 \`already_allowed\`. One request is open per host:port in the workspace: an ask for an address another agent asked for joins it (200, \`outcome\` \`joined\`), and the agent asking again changes nothing (200, \`already_requested\`). \`note\` is one line for the admins. ${EGRESS_RECORDED_DENIED_TURNS} Owners, admins and the agent's admins (\`egress_request.create\`) signed in to the console as a person; anyone else, and any API key, is 403. An id that is no agent of this workspace, or a deleted one, is 404. Writes a \`request_egress_destination\` receipt when it adds the agent's ask.`,
+    auth: "session",
+    body: "CreateEgressAllowRequest",
+    requestExample: { host: "api.example.com", port: 443 },
+    success: {
+      status: 201,
+      schema: "CreateEgressAllowRequestResponse",
+      description:
+        "201 with a new request; 200 when the ask joined the open one or was there already. The request carries only this agent's ask.",
+      example: { outcome: "created", request: EXAMPLE_EGRESS_ALLOW_REQUEST },
+    },
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    errorNotes: {
+      REVISION_CONFLICT:
+        "`reason_code` `already_allowed`: an allowed address already covers it.",
+    },
+    idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/agents/{id}/egress-allow-requests",
+    operationId: "listAgentEgressAllowRequests",
+    tag: "Agents",
+    summary: "Network access: the agent's requests to allow an address",
+    description: `The requests the agent asked, open, allowed and returned, each with only this agent's ask. ${EGRESS_ALLOW_REQUEST_PAGE} Owners, admins and the agent's admins (\`egress_denial.read\` on the agent) signed in to the console as a person; anyone else, and any API key, is 403. An id that is no agent of this workspace, or a deleted one, is 404. Reading changes nothing.`,
+    auth: "session",
+    query: "ListAgentEgressAllowRequestsQuery",
+    success: {
+      status: 200,
+      schema: "ListAgentEgressAllowRequestsResponse",
+      description: "A page of the agent's requests.",
+      example: { items: [EXAMPLE_EGRESS_ALLOW_REQUEST], next_cursor: null },
+    },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/workspace/egress-allow-requests",
+    operationId: "listEgressAllowRequests",
+    tag: "Workspace settings",
+    summary: "Network access: the requests to allow an address",
+    description: `${EGRESS_DESTINATION_MANAGERS} The workspace's open requests (\`state\` \`open\`, the default) or its allowed and returned ones (\`closed\`), with every agent's ask and \`last_returned\`, the latest earlier request for the same host:port that was returned. \`open_count\` is how many are open, whatever the page. ${EGRESS_RECORDED_DENIED_TURNS} ${EGRESS_ALLOW_REQUEST_PAGE} Reading changes nothing.`,
+    auth: "session",
+    query: "ListEgressAllowRequestsQuery",
+    success: {
+      status: 200,
+      schema: "ListEgressAllowRequestsResponse",
+      description: "A page of the workspace's requests.",
+      example: {
+        items: [EXAMPLE_EGRESS_ALLOW_REQUEST],
+        next_cursor: null,
+        open_count: 1,
+      },
+    },
+    errors: [400, 401, 403, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/workspace/egress-allow-requests/{id}/decision",
+    operationId: "decideEgressAllowRequest",
+    tag: "Workspace settings",
+    summary: "Network access: allow or return a request",
+    description: `${EGRESS_DESTINATION_MANAGERS} \`allow\` with \`scope\` \`workspace\` adds one allowed address for the whole workspace; \`agent\` adds one for each agent that asked and is not archived, and is 409 \`requesters_archived\` with the request left open when every one is. The address is judged now exactly as POST /v1/workspace/egress-destinations judges it, with the same 400 and 503 answers (\`credential_route_host\`, \`trace_collector_host\`, \`address_not_allowed\`, \`private_address_unacknowledged\` without \`acknowledge_private: true\`, \`unreachable\`, …), and a refused one leaves the request open. The allowed addresses, the request's close and its receipt commit together or not at all. \`return\` closes it with \`reason\`; the agents' admins may ask again, as a new request. Another workspace's id is 404, a request already decided 409 \`request_closed\`. Writes a \`decide_egress_request\` receipt, and an \`allow_egress_destination\` one for each address added.`,
+    auth: "session",
+    body: "DecideEgressAllowRequest",
+    requestExample: { decision: "allow", scope: "workspace" },
+    success: {
+      status: 200,
+      schema: "EgressAllowRequest",
+      description: "The request as decided.",
+      example: {
+        ...EXAMPLE_EGRESS_ALLOW_REQUEST,
+        state: "allowed",
+        decided_by: { user_id: EXAMPLE_USER_ID, display_name: "Mina Park" },
+        decided_at: "2026-12-11T04:00:00.000Z",
+        scope: "workspace",
+      },
+    },
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    errorNotes: {
+      REVISION_CONFLICT:
+        "`reason_code` `request_closed`: it was already allowed or returned. `requesters_archived`: `scope` `agent`, and every agent that asked is archived; allow it for the workspace or return it.",
+    },
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/workspace/egress-allow-requests/return-open",
+    operationId: "returnOpenEgressAllowRequests",
+    tag: "Workspace settings",
+    summary: "Network access: return every open request",
+    description: `${EGRESS_DESTINATION_MANAGERS} Returns every open request of the workspace with one \`reason\`, and no other workspace's. Writes a \`decide_egress_request\` receipt for each, marked \`all_open\`.`,
+    auth: "session",
+    body: "ReturnOpenEgressAllowRequests",
+    requestExample: { reason: "Not needed for this release" },
+    success: {
+      status: 200,
+      schema: "ReturnOpenEgressAllowRequestsResponse",
+      description: "How many requests were returned.",
+      example: { returned: 2 },
+    },
+    errors: [400, 401, 403, 413, 503],
     idempotent: false,
   },
   {
@@ -7737,59 +7918,35 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/agents/{id}/variables",
     operationId: "listAgentVariables",
     tag: "Variables",
-    summary: "The variables an agent has",
-    description:
-      "Admins and that agent's admins; never an API key. `items` are the agent's own; `granted_workspace_values` are the workspace values granted to it, the only workspace values this answer shows. `effective` lists each name once with its `source`; `workspace_value_ungranted` says a workspace variable of the same name exists but is not granted to this agent, with no value. A secret never carries a value.",
+    summary: "Retired: the variables an agent has",
+    description: VARIABLES_RETIRED,
     auth: "session",
-    success: {
-      status: 200,
-      schema: "AgentEnvVariables",
-      description:
-        "The agent's own variables and the workspace values it gets.",
-      example: {
-        effective: [
-          {
-            name: "REGION",
-            kind: "plain",
-            source: "workspace",
-            shadows_workspace: false,
-            workspace_value_ungranted: false,
-          },
-        ],
-        items: [],
-        granted_workspace_values: [
-          { name: "REGION", kind: "plain", value: "ap-northeast-1" },
-        ],
-      },
-    },
-    errors: [401, 403, 404, 503],
+    success: { status: 204, never: true },
+    errors: [401, 404, 410, 503],
+    errorCodes: { 410: ["ENDPOINT_RETIRED"] },
+    deprecated: true,
   },
   {
     method: "put",
     path: "/v1/agents/{id}/variables/{name}",
     operationId: "putAgentVariable",
     tag: "Variables",
-    summary: "Create or replace an agent's own variable",
-    description:
-      "Admins and that agent's admins, signed in as a person; never an API key. Preconditions, value size and receipt as for the workspace's variables. The agent's value wins over a workspace value of the same name.",
+    summary: "Retired: create or replace an agent's own variable",
+    description: VARIABLES_RETIRED,
     auth: "session",
-    body: "PutEnvVariableRequest",
-    requestExample: VARIABLE_PUT_REQUEST,
-    success: VARIABLE_PUT_SUCCESS,
-    errors: [400, 401, 403, 404, 412, 413, 428, 503],
-    errorCodes: VARIABLE_PUT_ERROR_CODES,
-    ifMatch: "version",
-    ifNoneMatch: true,
+    success: { status: 204, never: true },
+    errors: [401, 403, 404, 410, 413, 503],
+    errorCodes: { 410: ["ENDPOINT_RETIRED"] },
     idempotent: false,
+    deprecated: true,
   },
   {
     method: "delete",
     path: "/v1/agents/{id}/variables/{name}",
     operationId: "deleteAgentVariable",
     tag: "Variables",
-    summary: "Delete an agent's own variable",
-    description:
-      "Takes what writing takes, and `If-Match: <version>`. `open_sessions` counts the sessions not closed yet that copied the value when they started.",
+    summary: "Delete an agent's own variable (delete only)",
+    description: VARIABLE_DELETE_ONLY,
     auth: "session",
     success: {
       status: 200,
@@ -7805,6 +7962,7 @@ export const API_ROUTE_DECLARATIONS = [
     },
     ifMatch: "version",
     idempotent: false,
+    deprecated: true,
   },
   {
     method: "post",
@@ -10462,7 +10620,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Installation settings",
     summary: "Add the entries of a settings document the installation lacks",
     description:
-      "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Adds each entry whose id no row holds, in one transaction, and writes an `import_connection` or `import_repository` receipt for each. An id held with the same content is `unchanged` (`inactive` when that row is disabled or removed: it stays so), and nothing is overwritten: an id held with other content, a GitHub App repository another id already holds, or a new stored entry whose id already has a value is 409 REVISION_CONFLICT (`details.reason_code: settings_conflict`, `details.entries`) and nothing changes. A credential is `stored: true` only: an entry naming `value_env` or `secret_id` is 400 `invalid_document`, its message naming the field. A `stored: true` entry always means its own row's value and runs once the value is set (`needs_value`). A wrong outline (`version`, the top-level keys) is 400 with `details.issues`; an entry the settings rules refuse is 400 `invalid_document`. The installation catalog MCP is retired: a non-empty `mcp_servers` is 400 `invalid_document` naming its servers and no value; an empty or missing one is accepted. `dry_run=true` answers the same without writing.",
+      "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Adds each entry whose id no row holds, in one transaction, and writes an `import_connection` or `import_repository` receipt for each. An id held with the same content is `unchanged` (`inactive` when that row is disabled or removed: it stays so), and nothing is overwritten: an id held with other content, a GitHub App repository another id already holds, or a new stored entry whose id already has a value is 409 REVISION_CONFLICT (`details.reason_code: settings_conflict`, `details.entries`) and nothing changes. A credential is `stored: true` only: an entry naming `value_env` or `secret_id` is 400 `invalid_document`, its message naming the field. A `stored: true` entry always means its own row's value and runs once the value is set (`needs_value`). A wrong outline (`version`, the top-level keys) is 400 with `details.issues`; an entry the settings rules refuse is 400 `invalid_document`. The installation catalog MCP is retired: a non-empty `mcp_servers` is 400 `invalid_document` naming its servers and no value; an empty or missing one is accepted. A connection's `model_billing` sets some of its `models` to `per_token` or `none` as the console does one: a model it does not list, `none` on an endpoint whose name is not on the internal network, or `per_token` for a model the price data do not price is 400 `invalid_document`. An added connection that charges nothing for a model the price data price answers `warning: paid_model_zeroed` with `zeroed_models` by connection, and its receipt names them. `dry_run=true` answers the same without writing.",
     auth: "session",
     query: "ImportSettingsQuery",
     body: "SettingsDocument",
@@ -10581,7 +10739,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "setSettingsConnectionModels",
     tag: "Installation settings",
     summary: "Set the models agents may name on a connection",
-    description: `${SETTINGS_MANAGERS} Replaces the connection's \`models\` (at most 64, none repeated). Changes that field only: the connection's definition stays. A body that names \`model_families\` is 400: a model's series is no longer stored. A release made afterwards checks its card's model against the new list. A session whose model was taken off the list finishes the turn it is running and starts no other: its messages wait, its stream says which model left which connection, and they run, oldest first, only once the model is listed again and one more message is sent to the session. A disabled connection is 409 \`disabled\`, a stored one of a kind this release no longer runs 409 \`kind_unsupported\`. Writes a \`set_connection_models\` receipt.`,
+    description: `${SETTINGS_MANAGERS} Replaces the connection's \`models\` (at most 64, none repeated). Changes that field only: the connection's definition stays. A body that names \`model_families\` is 400: a model's series is no longer stored. A release made afterwards checks its card's model against the new list. A session whose model was taken off the list finishes the turn it is running and starts no other: its messages wait, its stream says which model left which connection, and they run, oldest first, only once the model is listed again and one more message is sent to the session. A disabled connection is 409 \`disabled\`, a stored one of a kind this release no longer runs 409 \`kind_unsupported\`. When the connection charges nothing for a listed model the price data price (its definition's \`billing: none\`, or the model's own setting), the answer says \`warning: paid_model_zeroed\` with \`zeroed_models\`, and so does the receipt. Writes a \`set_connection_models\` receipt.`,
     auth: "session",
     body: "SetConnectionModelsRequest",
     requestExample: {
@@ -10592,6 +10750,31 @@ export const API_ROUTE_DECLARATIONS = [
       schema: "SettingsChangeResponse",
       description: "The entry's id and the change's receipt.",
       example: SETTINGS_CHANGE_EXAMPLE("anthropic-main"),
+    },
+    errors: [400, 401, 403, 404, 409, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/installation/settings/connections/{id}/model-billing",
+    operationId: "setSettingsConnectionModelBilling",
+    tag: "Installation settings",
+    summary: "Set how one model of a connection is charged",
+    description: `${SETTINGS_MANAGERS} Sets one of the connection's \`models\` to \`per_token\` or \`none\`, beside its definition as the models are: the list answers it in \`model_billing\` with \`basis: admin\`, who and when. A value the definition already says (its \`billing\`, else \`per_token\`) drops the model's own setting, and the price data decide again. \`none\` is 400 \`invalid_entry\` on a connection that is not on the internal network; \`per_token\` is 400 \`invalid_entry\` for a model the price tables and the LiteLLM snapshot do not price, whose calls could not be charged; a model the connection does not list is 400 \`invalid_entry\`. Making a model the price data price cost nothing answers \`warning: paid_model_zeroed\` with \`zeroed_models\`. A call reads the setting from its next open; a session keeps what it shows as unbilled, and its pause after many tokens, from when it was accepted. A disabled connection is 409 \`disabled\`, a stored one of a kind this release no longer runs 409 \`kind_unsupported\`. Writes a \`set_connection_model_billing\` receipt with the model, \`billing\` and the \`previous\` charge, also when the setting is dropped.`,
+    auth: "session",
+    body: "SetConnectionModelBillingRequest",
+    requestExample: { model: "claude-sonnet-5", billing: "none" },
+    success: {
+      status: 200,
+      schema: "SettingsChangeResponse",
+      description:
+        "The entry's id, the change's receipt, and a warning when a priced model now costs nothing.",
+      example: {
+        ...SETTINGS_CHANGE_EXAMPLE("lite-internal"),
+        warning: "paid_model_zeroed",
+        zeroed_models: ["claude-sonnet-5"],
+      },
     },
     errors: [400, 401, 403, 404, 409, 503],
     errorCodes: { 409: ["REVISION_CONFLICT"] },
@@ -10695,7 +10878,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Limits & receipts",
     summary: "Installation limits and installation-wide usage",
     description:
-      "Reads the limits this installation runs under (execution slots, storage, turn length, per-session cost and token limits, provider retries) and the usage against the installation-wide ones, summed over every owner. Use it to explain `STORAGE_LIMIT_EXCEEDED` or sessions waiting in `queued` for a slot. `queued_input_limit_per_session` echoes the saved setting, which is no longer enforced (a session queues every input it is given), and is removed in the next release. `usage.outputs` is the bytes of session outputs kept in the object store, shown beside storage and never enforced.\n\n`execution_slot_limit` is the count the scheduler last ran under, and `execution_seats_basis` where it came from: `configured` (the operator's `EXECUTION_SLOT_LIMIT`), `default` (10, before any scheduler pass or when the count cannot be read) or `computed` (the server's size). A server older than the basis leaves it out.\n\nWithout `scope`, or with `scope=installation`, only the workspace's admins, signed in, read it: any other member and every API key get 403.\n\n`scope=me` gives any signed-in member the per-session limits alone (`max_turn_seconds`, `session_cost_limit_usd`, `session_token_limit`, and the unenforced `queued_input_limit_per_session`), with no `usage`; an API key gets 403. It changes nothing.",
+      "Reads the limits this installation runs under (execution slots, storage, turn length, per-session cost and token limits, provider retries) and the usage against the installation-wide ones, summed over every owner. Use it to explain `STORAGE_LIMIT_EXCEEDED` or sessions waiting in `queued` for a slot. `usage.outputs` is the bytes of session outputs kept in the object store, shown beside storage and never enforced. `usage.mentions_waiting` counts the Slack mentions and DMs still waiting for a conversation runtime two minutes after they came in, each thread told its answer runs late, with when the oldest came in (null with none); they wait on, up to 30 minutes with no runtime there. A server older than it leaves it out.\n\n`execution_slot_limit` is the count the scheduler last ran under, and `execution_seats_basis` where it came from: `configured` (the operator's `EXECUTION_SLOT_LIMIT`), `default` (10, before any scheduler pass or when the count cannot be read) or `computed` (the server's size). A server older than the basis leaves it out.\n\nWithout `scope`, or with `scope=installation`, only the workspace's admins, signed in, read it: any other member and every API key get 403.\n\n`scope=me` gives any signed-in member the per-session limits alone (`max_turn_seconds`, `session_cost_limit_usd`, `session_token_limit`), with no `usage`; an API key gets 403. It changes nothing.",
     scope: "read",
     query: "LimitsQuery",
     success: {
@@ -10708,7 +10891,6 @@ export const API_ROUTE_DECLARATIONS = [
         limits: {
           execution_slot_limit: 4,
           execution_seats_basis: "configured",
-          queued_input_limit_per_session: 20,
           storage_limit_bytes: 1073741824,
           max_turn_seconds: 3600,
           session_cost_limit_usd: "20",
@@ -10720,6 +10902,10 @@ export const API_ROUTE_DECLARATIONS = [
           sessions_in_line: 2,
           sessions_waiting_after_slot_return: 1,
           queued_input_count: 3,
+          mentions_waiting: {
+            count: 1,
+            oldest_received_at: "2026-10-11T08:11:02Z",
+          },
           storage: {
             used_bytes: 524288,
             accounted_content: ["input_messages"],
@@ -11570,6 +11756,8 @@ function paramsSchemaFor(path: string): z.ZodObject {
     return workspaceMcpServerParamsSchema;
   if (path.startsWith("/v1/workspace/egress-destinations/{id}"))
     return egressDestinationParamsSchema;
+  if (path.startsWith("/v1/workspace/egress-allow-requests/{id}"))
+    return egressAllowRequestParamsSchema;
   if (path.startsWith("/v1/workspace/skill-repositories/{id}/skills/"))
     return skillRepositorySkillParamsSchema;
   if (path.startsWith("/v1/workspace/skill-repositories/{id}"))
@@ -11773,8 +11961,8 @@ function createApiRouteConfig(route: RouteDeclaration): ApiRouteConfig {
     parameters.push({
       name: "If-Match",
       in: "header",
-      required: route.ifNoneMatch !== true,
-      description: `The \`${route.ifMatch}\` last read, as a number (an entity tag's quotes are allowed). A different one answers \`412 VERSION_MISMATCH\`; none answers \`428 PRECONDITION_REQUIRED\`.${route.ifNoneMatch ? " Send it to change a variable that exists, `If-None-Match: *` to create one; never both." : ""}`,
+      required: true,
+      description: `The \`${route.ifMatch}\` last read, as a number (an entity tag's quotes are allowed). A different one answers \`412 VERSION_MISMATCH\`; none answers \`428 PRECONDITION_REQUIRED\`.`,
       schema: { type: "string", minLength: 1 },
     });
   }
@@ -11785,16 +11973,6 @@ function createApiRouteConfig(route: RouteDeclaration): ApiRouteConfig {
       required: false,
       description: route.ifMatchSent,
       schema: { type: "string", minLength: 1 },
-    });
-  }
-  if (route.ifNoneMatch) {
-    parameters.push({
-      name: "If-None-Match",
-      in: "header",
-      required: false,
-      description:
-        "The literal `*`, to create a variable that must not exist yet. One that exists answers `412 VERSION_MISMATCH`.",
-      schema: { type: "string", enum: ["*"] },
     });
   }
   if (route.lastEventId) {

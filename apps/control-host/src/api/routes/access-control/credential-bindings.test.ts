@@ -13,6 +13,7 @@ import {
 } from "@werft-ai/platform";
 import { errorOf } from "../../../testing/api-error.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import { registerCredentialBindingRoutes } from "./credential-bindings.ts";
 
 const createApiApp = recordRouteErrors(
@@ -23,7 +24,10 @@ const WORKSPACE = "019a0000-0000-7000-8000-0000000000f1";
 const AGENT = "019a0000-0000-7000-8000-00000000b0a1";
 const BINDING = "019a0000-0000-7000-8000-0000000000c1";
 const RECEIPT = "019a0000-0000-7000-8000-0000000000d1";
-const owner = { "X-Owner-Id": WORKSPACE, "Content-Type": "application/json" };
+const owner = {
+  Authorization: bearerFor(WORKSPACE),
+  "Content-Type": "application/json",
+};
 const path = `/v1/agents/${AGENT}/credential-bindings`;
 
 const VIEW: CredentialBindingView = {
@@ -51,7 +55,6 @@ const missing = () => {
 
 function app(service: Partial<CredentialBindingService>) {
   return createApiApp({
-    authMode: "none",
     registerRoutes: (router) =>
       registerCredentialBindingRoutes(
         router,

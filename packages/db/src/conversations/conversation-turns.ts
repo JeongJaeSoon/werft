@@ -11,10 +11,25 @@ import {
   sourceSetOf,
   storedSourceSet,
 } from "@werft-ai/platform";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
+import { conversationTurns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { lockedDeletedSource, lockedReadChanges } from "./deleted-sources.ts";
+
+// A conversation turn has no state past these.
+const ENDED_CONVERSATION_TURN = [
+  "decided",
+  "no_decision",
+  "voided_by_delete",
+] as const;
+
+/** True where the conversation turn `turnId` names has ended. */
+export const conversationTurnEnded = (turnId: SQL): SQL =>
+  sql`EXISTS (SELECT 1 FROM ${conversationTurns} et WHERE et.id = ${turnId} AND et.state IN (${sql.join(
+    ENDED_CONVERSATION_TURN.map((state) => sql`${state}`),
+    sql`, `,
+  )}))`;
 
 /** The SHA-256 a web input's retry is compared on, of its text as UTF-8. */
 export function webInputBodyHash(body: string): Buffer {
@@ -244,8 +259,6 @@ export type TurnThread = {
   installationId: string;
   channelId: string;
   threadTs: string;
-  /** The release the turn ran on; null for one not started. */
-  releaseId: string | null;
 };
 
 /**
@@ -266,14 +279,12 @@ export async function turnThreads(
     installation_id: string;
     channel_id: string;
     thread_ts: string;
-    release_id: string | null;
   }>(
     await db.execute(sql`
       SELECT DISTINCT ON (t.slack_installation_id, tp.slack_channel_id, tp.slack_thread_ts)
         t.id::text AS turn_id, t.workspace_id, t.agent_id, t.sources,
         t.slack_installation_id AS installation_id,
-        tp.slack_channel_id AS channel_id, tp.slack_thread_ts AS thread_ts,
-        t.release_id
+        tp.slack_channel_id AS channel_id, tp.slack_thread_ts AS thread_ts
       FROM conversation_turns t
       JOIN conversation_topics tp ON tp.id = t.topic_id
       WHERE t.id IN (${sql.join(
@@ -293,6 +304,5 @@ export async function turnThreads(
     installationId: row.installation_id,
     channelId: row.channel_id,
     threadTs: row.thread_ts,
-    releaseId: row.release_id,
   }));
 }

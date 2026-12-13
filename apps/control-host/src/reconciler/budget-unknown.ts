@@ -2,7 +2,7 @@ import {
   type Database,
   type EstimatedBudgetLine,
   settleDeadUnknownBudget,
-  tellCellFreed,
+  tellPlaceFreed,
   type UnknownBudgetHeld,
 } from "@werft-ai/db";
 import {
@@ -61,14 +61,14 @@ export async function runDeadUnknownBudgetSettle(input: {
 
 /**
  * The settle the reconciler's pass runs over `db`: each call it takes out of
- * flight frees the installation slot it held, and a lease waiting on the
- * slots is told so in that call's transaction.
+ * flight frees the topic's call place it held, and a lease waiting on that
+ * place is told so in that call's transaction.
  */
 export function settleDeadUnknownIn(
   db: Database,
 ): Parameters<typeof runDeadUnknownBudgetSettle>[0]["settle"] {
   return (options) =>
-    settleDeadUnknownBudget(db, { ...options, unknownEnded: tellCellFreed });
+    settleDeadUnknownBudget(db, { ...options, unknownEnded: tellPlaceFreed });
 }
 
 /**

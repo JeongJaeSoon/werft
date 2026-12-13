@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
 import {
   callerFor,
   createAuthorizationPolicy,
 } from "../../access-control/policy.ts";
+import { SessionServiceError } from "../../access-control/service-errors.ts";
 import type {
   AgentWorkspaceMcpStore,
   PutAgentWorkspaceMcpServersResult,
@@ -194,4 +196,110 @@ describe("the agent workspace MCP service", () => {
       ).toBe(expected);
     }
   });
+});
+
+describe("each store outcome keeps its code, words, status and receipt byte for byte", () => {
+  const RECEIPT = crypto.randomUUID();
+
+  async function seen(run: Promise<unknown>): Promise<unknown> {
+    try {
+      return await run;
+    } catch (thrown) {
+      if (!(thrown instanceof SessionServiceError)) throw thrown;
+      return {
+        code: thrown.code,
+        message: thrown.message,
+        status: API_ERROR_DEFINITIONS[thrown.code].status,
+        retry: thrown.retry,
+        details: thrown.details,
+      };
+    }
+  }
+
+  const error = (
+    code: string,
+    message: string,
+    status: number,
+    details: unknown = null,
+  ) => ({ code, message, status, retry: undefined, details });
+  const NOT_FOUND = error("NOT_FOUND", "Resource not found", 404);
+  const INACTIVE = error(
+    "FORBIDDEN",
+    "This principal is no longer a member of the workspace",
+    403,
+  );
+  const OUTRANKED = error(
+    "FORBIDDEN",
+    "The caller no longer holds this right",
+    403,
+    { reason_code: "role" },
+  );
+  const saved = (receiptId: string | null) => ({
+    servers: { items: [] },
+    receipt_id: receiptId,
+  });
+
+  const PUT: [Record<string, unknown>, unknown][] = [
+    [{ outcome: "saved", receiptId: RECEIPT }, saved(RECEIPT)],
+    [{ outcome: "saved", receiptId: null }, saved(null)],
+    [
+      { outcome: "server_unknown", at: 2 },
+      error("BAD_REQUEST", "server_ids.2: server_unknown", 400, {
+        field: "server_ids.2",
+        reason_code: "server_unknown",
+      }),
+    ],
+    [{ outcome: "not_found" }, NOT_FOUND],
+    [{ outcome: "actor_inactive" }, INACTIVE],
+    [{ outcome: "outranked" }, OUTRANKED],
+    [{ outcome: "no_such_outcome" }, NOT_FOUND],
+    [{ outcome: "toString" }, NOT_FOUND],
+    [{ outcome: "constructor" }, NOT_FOUND],
+    [{ outcome: "__proto__" }, NOT_FOUND],
+  ];
+  for (const [result, expected] of PUT) {
+    test(`put → ${result.outcome}${result.receiptId === null ? " (null)" : ""}`, async () => {
+      const { service } = serviceWith(
+        result as unknown as PutAgentWorkspaceMcpServersResult,
+      );
+      expect(
+        await seen(service.put(owner("web"), AGENT, { server_ids: [SERVER] })),
+      ).toEqual(expected);
+    });
+  }
+
+  const PUT_TOOLS: [Record<string, unknown>, unknown][] = [
+    [{ outcome: "saved", receiptId: RECEIPT }, saved(RECEIPT)],
+    [{ outcome: "saved", receiptId: null }, saved(null)],
+    [
+      { outcome: "tool_unknown", tool: "gone" },
+      error("BAD_REQUEST", "tool_choices.gone: tool_unknown", 400, {
+        field: "tool_choices.gone",
+        reason_code: "tool_unknown",
+      }),
+    ],
+    [{ outcome: "server_unknown" }, NOT_FOUND],
+    [{ outcome: "not_found" }, NOT_FOUND],
+    [{ outcome: "actor_inactive" }, INACTIVE],
+    [{ outcome: "outranked" }, OUTRANKED],
+    [{ outcome: "no_such_outcome" }, NOT_FOUND],
+    [{ outcome: "toString" }, NOT_FOUND],
+    [{ outcome: "constructor" }, NOT_FOUND],
+    [{ outcome: "__proto__" }, NOT_FOUND],
+  ];
+  for (const [result, expected] of PUT_TOOLS) {
+    test(`putTools → ${result.outcome}${result.receiptId === null ? " (null)" : ""}`, async () => {
+      const { service } = serviceWith(
+        { outcome: "saved", receiptId: null },
+        result as unknown as PutAgentWorkspaceMcpToolsResult,
+      );
+      expect(
+        await seen(
+          service.putTools(owner("web"), AGENT, SERVER, {
+            tool_choices: { gone: "block" },
+          }),
+        ),
+      ).toEqual(expected);
+    });
+  }
 });

@@ -54,7 +54,6 @@ function harness(store: Partial<IdentityStore> = {}) {
     ...store,
   } as unknown as IdentityStore;
   const app = createApiApp({
-    authMode: "api-key",
     identity,
     keyStore: {
       find: async (hash) =>

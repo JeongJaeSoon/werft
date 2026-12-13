@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  PROVIDER_LINE_CALM_MS,
   PROVIDER_LINE_HEAD_QUIET_MS,
   PROVIDER_LINE_SEND_INTERVAL_MS,
   PROVIDER_REQUEST_BYTES_A_TOKEN,
@@ -66,6 +67,12 @@ const waitOver = () =>
   db.update(providerThrottles).set({
     throttledUntil: sql`clock_timestamp() - interval '1 second'`,
     lastOutAt: earlier(providerThrottles.lastOutAt, 1_000),
+  });
+
+/** The provider's wait ran out `ms` ago. */
+const waitRanOut = (ms: number) =>
+  db.update(providerThrottles).set({
+    throttledUntil: sql`clock_timestamp() - ${ms}::int * interval '1 millisecond'`,
   });
 
 /** The head let out to try the provider has been out past its quiet time. */
@@ -355,8 +362,10 @@ test("once the head is through, of the calls behind it asked in one moment one g
 });
 
 // The callers far back are all told the longest wait, so they wake together:
-// what each read of the line before its turn came is stale by then.
-test("a line whose callers all wake in one moment, each asking again when told as a proxy holding it does, empties one send interval apart in the order they stood", async () => {
+// what each read of the line before its turn came is stale by then. Letting
+// all 29 out takes longer than the calm after the provider's wait: the line
+// lets off before, and the callers still in it go then.
+test("a line whose callers all wake in one moment, each asking again when told as a proxy holding it does, lets them out one send interval apart in the order they stood while it stands, and the rest once it lets off, their rows kept", async () => {
   const behind = await flowingLine(30);
   await Promise.all(
     behind.map(async (key) => {
@@ -374,12 +383,15 @@ test("a line whose callers all wake in one moment, each asking again when told a
      WHERE passed_at IS NOT NULL AND line_key <> 'turn-00'
      ORDER BY passed_at`,
   );
-  expect(rows.map((row) => row.key)).toEqual(behind);
+  const out = rows.map((row) => row.key);
+  expect(out.length).toBeGreaterThan(2);
+  expect(out.length).toBeLessThan(behind.length);
+  expect(out).toEqual(behind.slice(0, out.length));
   const gaps = rows.slice(1).map((row) => row.gap as number);
-  expect(gaps).toHaveLength(28);
   expect(Math.min(...gaps)).toBeGreaterThanOrEqual(
     PROVIDER_LINE_SEND_INTERVAL_MS,
   );
+  expect(await db.select().from(providerCallLine)).toHaveLength(30);
 }, 30_000);
 
 test("two authorizers asking one connection and model's line keep one send interval between them: the time is the database's", async () => {
@@ -414,7 +426,7 @@ test("where no line stands calls go with no interval between them, also right af
   const exchangeId = crypto.randomUUID();
   expect(await goes("last-in-line", "first", exchangeId)).toBe(true);
   await providerCallAnswered(db, exchangeId);
-  // The provider's wait ran out a while ago and no row asks: no line stands.
+  // The provider's wait ran out a while ago: no line stands.
   await db.update(providerThrottles).set({
     throttledUntil: sql`clock_timestamp() - interval '1 minute'`,
     lastOutAt: sql`clock_timestamp()`,
@@ -423,6 +435,73 @@ test("where no line stands calls go with no interval between them, also right af
     expect(await ask(key)).toEqual({ go: true });
   }
   expect(await db.select().from(providerCallLine)).toEqual([]);
+});
+
+test("a line one 429 stood up, its calls still coming and asking, lets every call go once the provider's wait and the calm after it are over", async () => {
+  const [next, after, last] = (await flowingLine(4)) as [
+    string,
+    string,
+    string,
+  ];
+  expect(await goes(next)).toBe(true);
+  expect(await goes(after)).toBe(false);
+  expect(await goes("background", "second")).toBe(false);
+  // No 429 comes again.
+  await waitRanOut(PROVIDER_LINE_CALM_MS + 1_000);
+  for (const [key, grade] of [
+    [after, "first"],
+    [last, "first"],
+    ["background", "second"],
+    ["newcomer", "second"],
+  ] as const) {
+    expect(await ask(key, grade)).toEqual({ go: true });
+  }
+  expect(await rowOf("newcomer")).toBeUndefined();
+});
+
+test("rows still asking hold no call back once the provider's wait and the calm after it are over: the call goes and takes no row, and nothing is written", async () => {
+  await provider429();
+  expect(await goes("person")).toBe(false);
+  expect(await goes("background", "second")).toBe(false);
+  await waitRanOut(PROVIDER_LINE_CALM_MS + 1_000);
+  const stood = await db.select().from(providerCallLine);
+  expect(await ask("newcomer", "second")).toEqual({ go: true });
+  expect(await ask("background", "second")).toEqual({ go: true });
+  expect(await db.select().from(providerCallLine)).toEqual(stood);
+});
+
+test("within the calm after the provider's wait the line still stands: the first grade goes first, in the order it stood", async () => {
+  await provider429();
+  for (const [key, grade, seconds] of [
+    ["background", "second", 60],
+    ["early", "first", 30],
+    ["later", "first", 20],
+  ] as const) {
+    expect(await goes(key, grade)).toBe(false);
+    await waitingFor(key, seconds);
+  }
+  await waitRanOut(PROVIDER_LINE_CALM_MS - 2_000);
+  expect(await goes("background", "second")).toBe(false);
+  expect(await goes("later")).toBe(false);
+  expect(await goes("early")).toBe(true);
+  expect(await goes("newcomer")).toBe(false);
+  expect(await rowOf("newcomer")).toBeDefined();
+});
+
+test("a row left standing when the line let off keeps its place: a 429 again puts it ahead of a call that came after", async () => {
+  await provider429();
+  expect(await goes("old-turn")).toBe(false);
+  await waitingFor("old-turn", 30);
+  const stoodAt = (await rowOf("old-turn"))?.waitingSince;
+  await waitRanOut(PROVIDER_LINE_CALM_MS + 1_000);
+  expect(await ask("old-turn")).toEqual({ go: true });
+  expect(await ask("new-turn")).toEqual({ go: true });
+  await provider429();
+  expect(await goes("new-turn")).toBe(false);
+  await waitOver();
+  expect(await goes("new-turn")).toBe(false);
+  expect(await goes("old-turn")).toBe(true);
+  expect((await rowOf("old-turn"))?.waitingSince).toEqual(stoodAt as Date);
 });
 
 test("a 429 on another connection or model holds this one's calls back in nothing", async () => {

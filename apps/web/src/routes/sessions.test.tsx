@@ -104,6 +104,11 @@ class FakeEventStream {
       `id: ${id}\nevent: ${event}\ndata: ${JSON.stringify(envelope)}\n\n`,
     );
   }
+  /** The server lets this stream rest for the person's busier ones. */
+  rest() {
+    this.live?.push(": rested\n\n");
+    this.drop();
+  }
   /** The connection ends; the screen reconnects with Last-Event-ID. */
   drop() {
     this.live?.end();
@@ -325,7 +330,6 @@ const usage: SessionUsageResponse = {
   },
   budget_exceeded: true,
   queued_input_count: 0,
-  queued_input_limit: 10,
   opening_turn: null,
 };
 
@@ -2170,11 +2174,11 @@ describe("session detail", () => {
   for (const [session_limit, words] of [
     [
       "unknown_price_tokens",
-      "비용을 셀 수 없어 모델을 부르지 않았습니다. 요청한 모델에 이 호출에 맞는 단가가 없거나, 이 세션의 앞선 호출 중 비용을 셀 수 없는 호출이 있었기 때문입니다(앞선 호출 때문이면 이 세션에서는 모델을 더 부르지 않습니다). 단가를 아는 모델로 새 세션을 시작하세요. 과금하지 않는 자체 호스팅 모델이면 워크스페이스 어드민이 설정 > 에이전트 연결 > 모델 연결에서 비용 집계를 '비용 집계 안 함'으로 둔 연결을 추가해 쓸 수 있습니다.",
+      "비용을 셀 수 없어 모델을 부르지 않았습니다. 요청한 모델에 이 호출에 맞는 단가가 없거나, 이 세션의 앞선 호출 중 비용을 셀 수 없는 호출이 있었기 때문입니다(앞선 호출 때문이면 이 세션에서는 모델을 더 부르지 않습니다). 단가를 아는 모델로 새 세션을 시작하세요. 과금하지 않는 자체 호스팅 모델이면 워크스페이스 어드민이 설정 > 에이전트 연결 > 모델 연결에서 사설망 주소로 연결을 추가해 쓸 수 있습니다. 사설망 연결에서 단가표에 없는 모델은 0원으로 셉니다.",
     ],
     [
       "spend",
-      "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도를 넘어 모델을 부르지 못했습니다. 관리자가 실행 한도의 '세션 비용 한도 (USD)'나 '세션 토큰 한도'를 올리면 풀립니다.",
+      "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도를 넘어 모델을 부르지 못했습니다. 관리자가 실행 설정의 '세션 비용 한도 (USD)'나 '세션 토큰 한도'를 올리면 풀립니다.",
     ],
   ] as const) {
     test(`a call the session's ${session_limit} refusal stopped at its open says why, and what lifts it`, async () => {
@@ -2220,6 +2224,139 @@ describe("session detail", () => {
     renderAt(`/sessions/${SESSION_ID}`, detailRoutes);
     await screen.findByRole("heading", { level: 1 });
     expect(screen.queryByText("미리보기")).toBeNull();
+  });
+
+  test("a tab whose stream was put to rest says so quietly, and catches up once it is seen", async () => {
+    let visibility: DocumentVisibilityState = "visible";
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => visibility,
+    });
+    const tab = (next: DocumentVisibilityState) => {
+      visibility = next;
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+    };
+    try {
+      renderAt(`/sessions/${SESSION_ID}`, detailRoutes);
+      await waitFor(() => expect(stream.requests).toHaveLength(1));
+      await act(async () => stream.open());
+      act(() =>
+        stream.emit("ev_1", "assistant", {
+          type: "assistant",
+          text: "Before the rest",
+        }),
+      );
+      expect(await screen.findByText("Before the rest")).toBeTruthy();
+
+      tab("hidden");
+      act(() => stream.rest());
+      const mark = await screen.findByText("실시간 쉬는 중");
+      expect(mark.getAttribute("role")).toBe("status");
+      const note = document.getElementById(
+        mark.getAttribute("aria-describedby") ?? "",
+      );
+      expect(note?.textContent).toBe(
+        "열린 탭이 많아, 한동안 새 소식이 없던 이 탭의 실시간 연결을 쉬고 있습니다. 이어 받기를 누르거나 이 탭에 입력하면 다시 이어집니다.",
+      );
+      // Nothing raised: the conversation stays as it was.
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.queryByRole("button", { name: "다시 연결" })).toBeNull();
+      expect(screen.queryByText("이벤트 연결이 끊겼습니다.")).toBeNull();
+      expect(screen.getByText("Before the rest")).toBeTruthy();
+      // Hidden still, whatever the page says meanwhile: only coming into
+      // view wakes a hidden tab.
+      tab("hidden");
+      act(() => {
+        window.dispatchEvent(new Event("focus"));
+      });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(stream.requests).toHaveLength(1);
+
+      tab("visible");
+      expect(await screen.findByText("이어 받는 중")).toBeTruthy();
+      expect(screen.queryByText("실시간 쉬는 중")).toBeNull();
+      await waitFor(() => expect(stream.requests).toHaveLength(2));
+      expect(stream.requests[1]?.headers.get("last-event-id")).toBe("ev_1");
+      await act(async () => stream.open());
+      act(() =>
+        stream.emit("ev_2", "assistant", {
+          type: "assistant",
+          text: "While it rested",
+        }),
+      );
+      expect(await screen.findByText("While it rested")).toBeTruthy();
+      await waitFor(() =>
+        expect(screen.queryByText("이어 받는 중")).toBeNull(),
+      );
+      expect(screen.getAllByText("Before the rest")).toHaveLength(1);
+    } finally {
+      visibility = "visible";
+    }
+  });
+
+  describe("a tab in view whose stream was put to rest", () => {
+    // Rested while in view, as when the person's tabs sit in other windows.
+    async function restedInView() {
+      const view = renderAt(`/sessions/${SESSION_ID}`, detailRoutes);
+      await waitFor(() => expect(stream.requests).toHaveLength(1));
+      await act(async () => stream.open());
+      act(() =>
+        stream.emit("ev_1", "assistant", {
+          type: "assistant",
+          text: "Before the rest",
+        }),
+      );
+      expect(await screen.findByText("Before the rest")).toBeTruthy();
+      act(() => stream.rest());
+      await screen.findByText("실시간 쉬는 중");
+      return view;
+    }
+    const caughtUp = async () => {
+      await waitFor(() => expect(stream.requests).toHaveLength(2));
+      expect(stream.requests[1]?.headers.get("last-event-id")).toBe("ev_1");
+      await act(async () => stream.open());
+      await waitFor(() =>
+        expect(screen.queryByText("이어 받는 중")).toBeNull(),
+      );
+      expect(screen.queryByText("실시간 쉬는 중")).toBeNull();
+    };
+
+    test("stays resting by itself, and the button catches it up", async () => {
+      await restedInView();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(stream.requests).toHaveLength(1);
+      const user = await setupUser();
+      await user.click(screen.getByRole("button", { name: "이어 받기" }));
+      await caughtUp();
+      expect(screen.queryByRole("button", { name: "이어 받기" })).toBeNull();
+    });
+
+    test("its window gaining focus catches it up", async () => {
+      await restedInView();
+      act(() => {
+        window.dispatchEvent(new Event("focus"));
+      });
+      await caughtUp();
+    });
+
+    test("typing in it catches it up", async () => {
+      await restedInView();
+      fireEvent.input(screen.getByRole("textbox", { name: "다음 지시" }), {
+        target: { value: "n" },
+      });
+      await caughtUp();
+    });
+
+    test("sending from it catches it up", async () => {
+      await restedInView();
+      const field = screen.getByRole("textbox", { name: "다음 지시" });
+      const form = field.closest("form");
+      if (!form) throw new Error("the composer has no form");
+      fireEvent.submit(form);
+      await caughtUp();
+    });
   });
 
   test("shows status, cost, pending requests and streamed events", async () => {
@@ -3108,6 +3245,8 @@ describe("a turn its worker's lost lease cut off", () => {
   } as SessionDetail;
   const CUT =
     "작업이 중간에 끊겼습니다. 서버 연결이 잠시 끊겼습니다. 마지막 저장 지점 뒤에 한 일은 확인이 필요합니다.";
+  const GONE = "하던 턴이 끊겼습니다.";
+  const GONE_NOTE = "마지막 저장 뒤에 한 일은 남아 있을 수 있습니다.";
   const CONTINUE = { name: "이어서 하기" };
   const continuePath = `/v1/sessions/${SESSION_ID}/turns/1/continue`;
 
@@ -3139,6 +3278,23 @@ describe("a turn its worker's lost lease cut off", () => {
       expect((await head()).textContent).toContain("중단됨"),
     );
     expect((await head()).textContent).not.toContain("쉬는 중");
+    // What may remain is said only of a worker that went away.
+    expect(screen.queryByText(GONE_NOTE)).toBeNull();
+  });
+
+  test("a turn whose worker went away says so with no cause, with the way on and what may remain beside it", async () => {
+    render(() => [{ ...lost, terminal_reason: "worker_gone" }]);
+    const notice = (await screen.findAllByText(GONE))
+      .map((line) => line.closest("[data-slot='chat-message']"))
+      .find((message) => message !== null) as HTMLElement;
+    expect(notice.getAttribute("data-side")).toBe("other");
+    expect(within(notice).getByRole("button", CONTINUE)).toBeTruthy();
+    expect(within(notice).getByText(GONE_NOTE)).toBeTruthy();
+    // Not the lost lease's words: no connection dropped.
+    expect(screen.queryByText(CUT)).toBeNull();
+    await waitFor(async () =>
+      expect((await head()).textContent).toContain("중단됨"),
+    );
   });
 
   test("a press queues one turn, and the button goes with the turn it went on from", async () => {
@@ -6916,6 +7072,52 @@ describe("session steps", () => {
         name: "이 단계 이어서 하기",
       }),
     ).toBeTruthy();
+    expect(
+      within(only as HTMLElement).queryByText(
+        "마지막 저장 뒤에 한 일은 남아 있을 수 있습니다.",
+      ),
+    ).toBeNull();
+  });
+
+  test("a step whose worker went away says so with no cause, and what may remain beside the way on", async () => {
+    renderAt(`/sessions/${SESSION_ID}`, {
+      ...detailRoutes,
+      [`GET /v1/sessions/${SESSION_ID}`]: () =>
+        json(200, {
+          ...detail,
+          status: "idle",
+          current_turn_id: null,
+          pending_request_count: 0,
+          attention: null,
+        }),
+      [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
+        json(200, { answerable: true, items: [] }),
+      [`GET /v1/sessions/${SESSION_ID}/turns`]: () =>
+        json(200, {
+          items: [turn("1", "failed", { terminal_reason: "worker_gone" })],
+          next_cursor: null,
+        }),
+    });
+    const list = await openSteps();
+    const [only] = within(list).getAllByRole("listitem");
+    expect(
+      await within(only as HTMLElement).findByText("하던 턴이 끊겼습니다."),
+    ).toBeTruthy();
+    expect(
+      within(only as HTMLElement).getByText(
+        "마지막 저장 뒤에 한 일은 남아 있을 수 있습니다.",
+      ),
+    ).toBeTruthy();
+    expect(
+      within(only as HTMLElement).getByRole("button", {
+        name: "이 단계 이어서 하기",
+      }),
+    ).toBeTruthy();
+    expect(
+      within(only as HTMLElement).queryByText(
+        "작업자가 세션을 놓쳐 이 단계가 중간에 끊겼습니다.",
+      ),
+    ).toBeNull();
   });
 
   test.each([

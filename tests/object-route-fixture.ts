@@ -17,8 +17,8 @@ import { acceptAllCheckpoints } from "@werft-ai/platform/testing/checkpoints";
 import { createObjectRouteSigner } from "@werft-ai/storage";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { createEgressAuthorizer } from "../apps/control-host/src/api/egress-authorizer.ts";
-import { routeEgressReports } from "../apps/control-host/src/api/egress-forward.ts";
+import { createEgressAuthorizer } from "../apps/control-host/src/api/egress/egress-authorizer.ts";
+import { routeEgressReports } from "../apps/control-host/src/api/egress/egress-forward.ts";
 import { testCatalog } from "../apps/control-host/src/testing/catalog.ts";
 import {
   releaseIn,
@@ -140,7 +140,7 @@ export async function startObjectRouteFixture(options: {
   const sessions = createPostgresSessionUnitOfWork(db);
   async function openSession(): Promise<ObjectRouteSession> {
     const accepted = await sessions.acceptInputAtomic({
-      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      limits: { storageLimitBytes: 1e15 },
       principal: { ownerId: TEST_OWNER },
       idempotencyKey: crypto.randomUUID(),
       payloadHash: crypto.randomUUID(),

@@ -44,7 +44,7 @@ import { createPostgresAgentUsageStore, usageOf } from "./usage/agent-usage.ts";
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
 const MANAGERS: readonly WorkspaceRole[] = ["admin", "admin"];
-const LIMITS = { queuedInputLimitPerSession: 10_000, storageLimitBytes: 1e15 };
+const LIMITS = { storageLimitBytes: 1e15 };
 
 // The SQL predicate behind GET /v1/usable-agents and the hiding of a private
 // agent must answer what the start decision (`usageOf`) answers, for every kind
