@@ -63,6 +63,7 @@ import * as receiptWrites from "../sessions/index.ts";
 import { insertBuiltinAchievementTypes } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { TxSignal } from "../tx-abort.ts";
 import {
   adminBySignIn,
   lockLoginSettings,
@@ -1338,7 +1339,7 @@ export async function signInWithExternalIdentity(
   });
 }
 
-class InviteExpiredWhileWaiting extends Error {}
+const inviteExpiredWhileWaiting = new TxSignal("invite_expired_while_waiting");
 
 /**
  * A sign-up through a provider by invite token. The invite is what admits: the
@@ -1471,7 +1472,7 @@ export async function signUpWithInvite(
         .set({ acceptedAt: DB_NOW })
         .where(and(eq(invites.id, invite.id), gt(invites.expiresAt, DB_NOW)))
         .returning({ id: invites.id });
-      if (spent.length === 0) throw new InviteExpiredWhileWaiting();
+      if (spent.length === 0) throw inviteExpiredWhileWaiting.abort();
       // The same receipt a password accept writes.
       await receiptWrites.insertRequestReceipt(tx, {
         id: input.receiptId,
@@ -1512,9 +1513,8 @@ export async function signUpWithInvite(
     })
     .catch((error: unknown) => {
       // Thrown, not returned: the account made above goes with the rollback.
-      if (error instanceof InviteExpiredWhileWaiting) {
+      if (inviteExpiredWhileWaiting.caught(error))
         return { outcome: "invite_gone" };
-      }
       throw error;
     });
 }

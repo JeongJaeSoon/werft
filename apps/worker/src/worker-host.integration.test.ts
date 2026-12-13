@@ -473,8 +473,9 @@ describe("WorkerHost interrupt against the actual Claude SDK", () => {
 });
 
 // What a stop signal leaves of a turn running a command today: nothing is
-// finalized or captured, so once the execution is gone the server records
-// the turn as outcome_unknown and the session waits on a recovery decision.
+// finalized or captured, so once the execution is gone the server fails the
+// turn as worker_gone and keeps the session, and a person continues it from
+// the last checkpoint (unknown only if a person had asked for that stop).
 describe("WorkerHost stop signal against the actual Claude SDK", () => {
   test("a SIGTERM while a shell command runs waits out the drain budget, cuts the command and releases the turn unfinalized", async () => {
     isolated = await createIsolatedWorkspace({ prefix: "94s-2983-" });

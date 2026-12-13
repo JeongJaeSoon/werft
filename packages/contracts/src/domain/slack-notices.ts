@@ -60,6 +60,11 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "작업이 중간에 끊겼어요. 서버 연결이 잠시 끊겼어요. 마지막 저장 지점 뒤에 한 일은 확인이 필요해요.",
   ownershipLostContinue: "이어서 하기",
   ownershipLostContinued: "마지막 저장 지점에서 이어서 하고 있어요",
+  // A turn whose worker went away. The owner fixed these two lines as
+  // written (spec-no-deploy-p2a.md, "P2b에서 쓸 것"): they keep their own
+  // sentence ending, unlike the lines around them.
+  workerGone: "하던 턴이 끊겼습니다.",
+  workerGoneNote: "마지막 저장 뒤에 한 일은 남아 있을 수 있습니다.",
   startFresh: "작업이 중간에 끊겼어요. 이 대화에는 아직 저장 지점이 없어요.",
   startFreshWarning:
     "이전 대화 문맥 없이 같은 요청을 처음부터 다시 해요. 끊기기 전에 한 일은 확인이 필요해요.",
@@ -348,6 +353,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "作業が途中で途切れました。サーバーとの接続が一時的に切れました。最後の保存地点より後に行ったことは確認が必要です。",
     ownershipLostContinue: "続きから進める",
     ownershipLostContinued: "最後の保存地点から続けています",
+    workerGone: "作業中のターンが途切れました。",
+    workerGoneNote: "最後の保存の後に行った作業は残っている場合があります。",
     startFresh:
       "作業が途中で途切れました。この会話にはまだ保存地点がありません。",
     startFreshWarning:
@@ -552,6 +559,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "The work was cut off partway. The connection to the server dropped for a moment. What it did after the last save point needs checking.",
     ownershipLostContinue: "Continue",
     ownershipLostContinued: "Continuing from the last save point",
+    workerGone: "The turn was cut off.",
+    workerGoneNote: "Work done after the last save may still be there.",
     startFresh:
       "The work was cut off partway. This conversation has no save point yet.",
     startFreshWarning:

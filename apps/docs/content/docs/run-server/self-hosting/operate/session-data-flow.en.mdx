@@ -66,7 +66,7 @@ Session events are read only when a principal with the `sessions:read` scope can
 
 ## Retention
 
-The content of `events` is never deleted. The rows of a session that has been idle for a long time move to the object store, and the API reads the same response from that object (see the 410 `CURSOR_EXPIRED` description in the [API use-case guide](/reference/api-guide)). There is no retention policy yet. Where the data the platform keeps beyond events lives, how long it stays and when it is deleted are in [Retention by data](/run-server/self-hosting/reference/storage#데이터별-보존).
+The `events` rows of a session that has been idle for a long time move to the object store, and the API reads the same response from that object (see the 410 `CURSOR_EXPIRED` description in the [API use-case guide](/reference/api-guide)). How long they are kept is set by the installation setting `session_cleanup_after_days` (Unused session cleanup; the default 0 is off). While it is off, the content of `events` is never deleted. When it is on, a session unused for that period is announced 7 days ahead and then hidden, and 7 days later its events, snapshots and archived event objects are purged. The session id, its cost and the audit records stay. Where the data the platform keeps beyond events lives, how long it stays and when it is deleted are in [Retention by data](/run-server/self-hosting/reference/storage#데이터별-보존).
 
 ## Starting the Langfuse example collector
 

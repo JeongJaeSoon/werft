@@ -9,12 +9,12 @@ import {
   jsonWithSchema,
   parseJsonBody,
 } from "../../app.ts";
-import type { SlackNoticeService } from "../../slack-notice-service.ts";
 import { mapped, requireParams } from "../errors.ts";
+import type { ConversationRolloutAdmin } from "./conversation-rollout-admin.ts";
 
 export function registerSlackNoticeRoutes(
   router: ApiRouter,
-  notices: Pick<SlackNoticeService, "read" | "setRollout">,
+  notices: Pick<ConversationRolloutAdmin, "read" | "setRollout">,
 ) {
   apiRoute(router, "getSlackNotice", async (context) => {
     const params = requireParams(context, agentIdParamsSchema);
