@@ -3,6 +3,7 @@ import {
   FORK_REVISION,
   type ForkedCheckpoint,
   forkSessionId,
+  type SessionForkAsker,
   type SessionForkCleanupStore,
   type SessionForkCopyStore,
   type SessionForkRecord,
@@ -29,6 +30,15 @@ const WAITING_ON_COPY: SessionForkStatus[] = ["requested", "copying"];
 const OUTPUT_ROWS_PER_INSERT = 5_000;
 
 type ForkRow = typeof sessionForks.$inferSelect;
+
+// The asker's fork and nobody else's: every read and write an opening makes
+// names the owner and the person both, whatever the caller before it checked.
+const forkOf = (asker: SessionForkAsker, forkId: string) =>
+  and(
+    eq(sessionForks.id, forkId),
+    eq(sessionForks.ownerId, asker.ownerId),
+    eq(sessionForks.requestedBy, asker.userId),
+  );
 
 async function recordOf(
   tx: Database,
@@ -65,7 +75,8 @@ export function createPostgresSessionForks(
 ): SessionForkStore & SessionForkCopyStore & SessionForkCleanupStore {
   return {
     request(input) {
-      const id = forkSessionId(input.ownerId, input.requestKey);
+      const { asker } = input;
+      const id = forkSessionId(asker, input.requestKey);
       return db.transaction(async (tx) => {
         const existing = async () => {
           const [row] = await tx
@@ -85,7 +96,7 @@ export function createPostgresSessionForks(
           .where(
             and(
               eq(sessions.id, input.sourceSessionId),
-              eq(sessions.ownerId, input.ownerId),
+              eq(sessions.ownerId, asker.ownerId),
             ),
           )
           .limit(1);
@@ -104,7 +115,7 @@ export function createPostgresSessionForks(
           .insert(sessionForks)
           .values({
             id,
-            ownerId: input.ownerId,
+            ownerId: asker.ownerId,
             requestKey: input.requestKey,
             sourceSessionId: source.id,
             sourceRevision: pointer.revision,
@@ -112,7 +123,7 @@ export function createPostgresSessionForks(
             sourceManifestSha256: pointer.manifestSha256,
             sourceManifestVersion: pointer.manifestVersion,
             firstInput: input.firstInput,
-            requestedBy: input.requestedBy,
+            requestedBy: asker.userId,
             origin: input.origin ?? null,
           })
           // The same request from another connection got there first.
@@ -127,18 +138,16 @@ export function createPostgresSessionForks(
       });
     },
 
-    async find(ownerId, forkId) {
+    async find(asker, forkId) {
       const [row] = await db
         .select()
         .from(sessionForks)
-        .where(
-          and(eq(sessionForks.id, forkId), eq(sessionForks.ownerId, ownerId)),
-        )
+        .where(forkOf(asker, forkId))
         .limit(1);
       return row === undefined ? null : recordOf(db, row);
     },
 
-    async refuseOpen(forkId) {
+    async refuseOpen(asker, forkId) {
       await db
         .update(sessionForks)
         .set({
@@ -151,9 +160,7 @@ export function createPostgresSessionForks(
           firstInput: null,
           origin: null,
         })
-        .where(
-          and(eq(sessionForks.id, forkId), eq(sessionForks.status, "copied")),
-        );
+        .where(and(forkOf(asker, forkId), eq(sessionForks.status, "copied")));
     },
 
     async nextToCopy() {
@@ -258,20 +265,23 @@ export type CopiedFork = {
 };
 
 /**
- * The owner's fork, locked for the acceptance that opens it, or the status
- * that keeps it from being opened (null when there is no such fork). Only a
+ * The asker's fork, locked for the acceptance that opens it, or the status
+ * that keeps it from being opened (null when they have no such fork: one of
+ * another person or owner, or a caller with no person behind it). Only a
  * copied fork opens: before that its objects are not all there, and a session
  * made then would name a checkpoint nothing can restore.
  */
 export async function lockCopiedFork(
   tx: Database,
   forkId: string,
-  ownerId: string,
+  asker: { ownerId: string; userId: string | null },
 ): Promise<CopiedFork | { status: SessionForkStatus | null }> {
+  const { ownerId, userId } = asker;
+  if (userId === null) return { status: null };
   const [row] = await tx
     .select()
     .from(sessionForks)
-    .where(and(eq(sessionForks.id, forkId), eq(sessionForks.ownerId, ownerId)))
+    .where(forkOf({ ownerId, userId }, forkId))
     .limit(1)
     .for("update");
   if (row === undefined) return { status: null };

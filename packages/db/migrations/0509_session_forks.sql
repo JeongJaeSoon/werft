@@ -22,13 +22,13 @@ CREATE TABLE IF NOT EXISTS "session_forks" (
 	"failure_reason" text,
 	"copied" jsonb,
 	"first_input" text,
-	"requested_by" uuid,
+	"requested_by" uuid NOT NULL,
 	"origin" jsonb,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"settled_at" timestamp with time zone,
 	"cleaned_at" timestamp with time zone,
-	CONSTRAINT "session_forks_request_uniq" UNIQUE("owner_id","request_key"),
+	CONSTRAINT "session_forks_request_uniq" UNIQUE("owner_id","requested_by","request_key"),
 	CONSTRAINT "session_forks_status_check" CHECK ("session_forks"."status" IN ('requested', 'copying', 'copied', 'opened', 'failed') AND ("session_forks"."status" = 'failed') = ("session_forks"."failure_reason" IS NOT NULL) AND ("session_forks"."status" IN ('copied', 'opened')) = ("session_forks"."copied" IS NOT NULL) AND ("session_forks"."status" IN ('opened', 'failed')) = ("session_forks"."settled_at" IS NOT NULL) AND ("session_forks"."cleaned_at" IS NULL OR "session_forks"."status" = 'failed'))
 );
 --> statement-breakpoint

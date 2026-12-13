@@ -1084,7 +1084,11 @@ describe("a session pinned to an agent release", () => {
     });
     const forkId = "019a0000-0000-7000-8000-0000000f0a1c";
     const forks = createSessionForks({
-      authorization: { authorize: unreached },
+      // The asker may still read the source session.
+      authorization: {
+        authorize: async () =>
+          ({ outcome: "allow", reason_code: "ok" }) as never,
+      },
       forks: {
         request: unreached,
         refuseOpen: unreached,

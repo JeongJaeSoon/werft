@@ -20,8 +20,8 @@ import { sqlLiterals } from "../sql-literals.ts";
 
 // A request to open a new session from another session's pointer checkpoint
 // (SessionForkStatus). `id` is the id the new session takes, derived from the
-// owner and the request key, so a request made twice is one row and one
-// session. The source pointer is pinned as it was at the request; checkpoint
+// owner, the person who asked and the request key, so a request made twice is
+// one row and one session, and a key is its asker's alone. The source pointer is pinned as it was at the request; checkpoint
 // collection keeps that revision while the row waits on the copy. `copied`
 // is what the new session's checkpoint row will record, written when every
 // object is copied and held. A sessions row with this id exists exactly when
@@ -43,7 +43,7 @@ export const sessionForks = pgTable(
     failureReason: text("failure_reason").$type<SessionForkFailure>(),
     copied: jsonb().$type<ForkedCheckpoint>(),
     firstInput: text("first_input"),
-    requestedBy: uuid("requested_by"),
+    requestedBy: uuid("requested_by").notNull(),
     origin: jsonb().$type<unknown>(),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
@@ -56,7 +56,11 @@ export const sessionForks = pgTable(
     cleanedAt: timestamp("cleaned_at", { withTimezone: true }),
   },
   (table) => [
-    unique("session_forks_request_uniq").on(table.ownerId, table.requestKey),
+    unique("session_forks_request_uniq").on(
+      table.ownerId,
+      table.requestedBy,
+      table.requestKey,
+    ),
     check(
       "session_forks_status_check",
       sql`${table.status} IN (${sqlLiterals(SESSION_FORK_STATUSES)}) AND (${table.status} = 'failed') = (${table.failureReason} IS NOT NULL) AND (${table.status} IN ('copied', 'opened')) = (${table.copied} IS NOT NULL) AND (${table.status} IN ('opened', 'failed')) = (${table.settledAt} IS NOT NULL) AND (${table.cleanedAt} IS NULL OR ${table.status} = 'failed')`,

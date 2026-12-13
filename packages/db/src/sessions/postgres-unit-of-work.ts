@@ -664,7 +664,10 @@ export function createPostgresSessionUnitOfWork(
         const fork =
           input.fork === undefined
             ? null
-            : await lockCopiedFork(tx, input.fork.id, scope.principal);
+            : await lockCopiedFork(tx, input.fork.id, {
+                ownerId: scope.principal,
+                userId: input.principal.actor?.userId ?? null,
+              });
         if (fork !== null && !("copied" in fork)) {
           return { outcome: "fork_not_copied", status: fork.status };
         }

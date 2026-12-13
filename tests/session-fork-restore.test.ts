@@ -412,7 +412,10 @@ for (const [name, enabled, createBucket] of backends) {
         }
 
         // The copy pass, then everything of A deleted.
-        const B = forkSessionId("owner", crypto.randomUUID());
+        const B = forkSessionId(
+          { ownerId: "owner", userId: "user" },
+          crypto.randomUUID(),
+        );
         const outcomes: unknown[] = [];
         const pass = await createSessionForkCopier({
           codecs,

@@ -6,10 +6,12 @@ import {
   type AuthorizationPolicy,
   type Caller,
   NOT_FOUND,
+  permitted,
   requirePermitted,
   SessionServiceError,
 } from "../access-control/index.ts";
 import type {
+  SessionForkAsker,
   SessionForkRecord,
   SessionForkStatus,
   SessionForkStore,
@@ -36,12 +38,19 @@ export function forkNotCopied(
     : NOT_FOUND();
 }
 
+// A fork is its asker's: a caller with no person behind it (a key nobody is
+// named for, a bot) has none.
+function askerOf(actor: Caller): SessionForkAsker | null {
+  const userId = actor.actor?.userId;
+  return userId == null ? null : { ownerId: actor.ownerId, userId };
+}
+
 /**
  * Opening a new session from another session's checkpoint, in two steps a
  * copy pass sits between. `request` records the fork and copies nothing; the
  * pass copies the checkpoint to the new session's place; `open` then makes
- * the session, with the copied checkpoint as its first, for whoever asked.
- * The source session is read and never written.
+ * the session, with the copied checkpoint as its first, for the person who
+ * asked and nobody else. The source session is read and never written.
  */
 export function createSessionForks(deps: {
   authorization: AuthorizationPolicy;
@@ -53,11 +62,13 @@ export function createSessionForks(deps: {
     /**
      * Asks for a session forked from `sessionId` at the checkpoint its
      * pointer names now (what its last finished turn left), to start with
-     * `message`. Whoever may send the session a message may fork it. The
-     * same `requestKey` from the same owner is the same fork, and so one
-     * session, however often it is asked. `NOT_FOUND` for a session the
-     * owner has none of; `CHECKPOINT_UNAVAILABLE` while it has no checkpoint
-     * to copy.
+     * `message`. A person who may send the session a message may fork it;
+     * a caller with no person behind it is `FORBIDDEN`, since the fork
+     * would be nobody's to open. The same `requestKey` from the same person
+     * is the same fork, and so one session, however often it is asked;
+     * another person's same key is another fork, and neither is told of the
+     * other's. `NOT_FOUND` for a session the owner has none of;
+     * `CHECKPOINT_UNAVAILABLE` while it has no checkpoint to copy.
      */
     async requestSessionFork(
       actor: Caller,
@@ -72,10 +83,16 @@ export function createSessionForks(deps: {
         kind: "session",
         id: sessionId,
       });
+      const asker = askerOf(actor);
+      if (asker === null) {
+        throw new SessionServiceError(
+          "FORBIDDEN",
+          "A fork is opened only for the person who asked for it, and this caller has no person behind it",
+        );
+      }
       const result = await forks.request({
+        asker,
         firstInput: input.message,
-        ownerId: actor.ownerId,
-        requestedBy: actor.actor?.userId ?? null,
         requestKey: input.requestKey,
         sourceSessionId: sessionId,
         ...(input.origin === undefined ? {} : { origin: input.origin }),
@@ -91,13 +108,18 @@ export function createSessionForks(deps: {
     },
 
     /**
-     * Opens the session of a copied fork for `actor`, judged as any session
-     * they start: on the source session's release and model, with the fork's
-     * first input as its first turn. `linkId` is a surface link reserved for
-     * the session; it is filled in the same transaction. Asked again once
-     * opened, it answers the same session. A fork still being copied opens
-     * nothing and stays (`BACKEND_UNAVAILABLE`); any other refusal fails the
-     * fork, whose copies checkpoint collection then deletes.
+     * Opens the session of a copied fork for `actor`, who must be the person
+     * who asked for it: anyone else is answered `NOT_FOUND`, as for a fork
+     * that never was, and the fork stays as it is. Whether they may still
+     * read the source session is judged again here, since that may have
+     * changed since they asked; if not, `NOT_FOUND`, and the fork is failed.
+     * The session is judged as any they start, on the source session's
+     * agent, model and repositories, with the fork's first input as its
+     * first turn. `linkId` is a surface link reserved for the session; it is
+     * filled in the same transaction. Asked again once opened, it answers
+     * the same session. A fork still being copied opens nothing and stays
+     * (`BACKEND_UNAVAILABLE`); any other refusal fails the fork, whose
+     * copies checkpoint collection then deletes.
      */
     async openForkedSession(
       actor: Caller,
@@ -111,9 +133,19 @@ export function createSessionForks(deps: {
         traceContext?: string;
       } = {},
     ): Promise<CreateSessionResponse> {
-      const fork = await forks.find(actor.ownerId, forkId);
-      const releaseId = fork?.source?.releaseId;
-      if (fork == null || releaseId == null) throw NOT_FOUND();
+      const asker = askerOf(actor);
+      const fork = asker === null ? null : await forks.find(asker, forkId);
+      if (asker === null || fork === null) throw NOT_FOUND();
+      const readable = await permitted(authorization, actor, "session.read", {
+        kind: "session",
+        id: fork.sourceSessionId,
+      });
+      if (!readable) {
+        await forks.refuseOpen(asker, fork.id);
+        throw NOT_FOUND();
+      }
+      const releaseId = fork.source?.releaseId;
+      if (releaseId == null) throw NOT_FOUND();
       const { linkId, ...start } = input;
       const { source } = fork;
       try {
@@ -145,7 +177,7 @@ export function createSessionForks(deps: {
           error instanceof SessionServiceError &&
           error.code !== "BACKEND_UNAVAILABLE"
         ) {
-          await forks.refuseOpen(fork.id);
+          await forks.refuseOpen(asker, fork.id);
         }
         throw error;
       }

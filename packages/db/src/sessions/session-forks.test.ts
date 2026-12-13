@@ -29,6 +29,7 @@ import {
   sessionLinks,
   sessions,
   turns,
+  users,
 } from "../schema.ts";
 import { commitCheckpoint } from "../testing/checkpoints.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
@@ -45,6 +46,25 @@ import { withoutSurface } from "./input-participation.ts";
 import { createPostgresSessionForks } from "./session-forks.ts";
 
 const OWNER = testCaller("00000000-0000-4000-8000-0000000000f1");
+/** A caller of `owner`'s partition with the person `userId` behind it. */
+function personOf(owner: typeof OWNER, userId: string) {
+  return {
+    ...owner,
+    actor: {
+      principal: { kind: "api_key" as const, id: owner.ownerId },
+      userId,
+      workspaceId: null,
+      apiKeyId: null,
+    },
+  };
+}
+// Who asks for the forks here, and another person of the same owner.
+const ASKER = personOf(OWNER, "00000000-0000-4000-8000-0000000000a1");
+const OTHER = personOf(OWNER, "00000000-0000-4000-8000-0000000000a2");
+const askerOf = (caller: typeof ASKER) => ({
+  ownerId: caller.ownerId,
+  userId: caller.actor.userId,
+});
 const CATALOG: SessionCatalog = testSessionCatalog({
   provider: {
     kind: "litellm",
@@ -113,18 +133,30 @@ beforeEach(async () => {
   >;
   fence = held;
   forks = createPostgresSessionForks(db);
+  // A session records who started it.
+  await db.insert(users).values(
+    [ASKER, OTHER].map(({ actor: { userId } }) => ({
+      id: userId,
+      email: `${userId}@example.invalid`,
+      passwordHash: "argon2id$placeholder",
+      displayName: userId,
+    })),
+  );
 });
 
 afterEach(async () => {
   await client.close();
 });
 
-function requested(requestKey: string, firstInput = "do it on v2 too") {
+function requested(
+  requestKey: string,
+  firstInput = "do it on v2 too",
+  by = ASKER,
+) {
   return forks.request({
+    asker: askerOf(by),
     firstInput,
     origin: { surface: "slack", note: "kept until the fork ends" },
-    ownerId: OWNER.ownerId,
-    requestedBy: null,
     requestKey,
     sourceSessionId: source,
   });
@@ -168,10 +200,11 @@ async function copiedFork(requestKey: string = randomUUID()) {
 async function openInput(
   forkId: string,
   linkId?: string,
+  principal: AcceptSessionInput["principal"] = ASKER,
 ): Promise<AcceptSessionInput> {
   return {
     limits: { storageLimitBytes: 1e15 },
-    principal: OWNER,
+    principal,
     idempotencyKey: forkId,
     payloadHash: forkId,
     agentReleaseId: await fixtureRelease(db),
@@ -187,16 +220,18 @@ async function sessionCount(): Promise<number> {
 }
 
 describe("asking for a fork", () => {
-  test("pins the source pointer under the id the owner and the key derive", async () => {
+  test("pins the source pointer under the id the asker and the key derive", async () => {
     await commitSource(0);
     const pointer = await commitSource(1);
 
     const made = await requested("slack-cmd:T1:C1:100.1");
 
     expect(made.outcome).toBe("requested");
-    const id = forkSessionId(OWNER.ownerId, "slack-cmd:T1:C1:100.1");
+    const id = forkSessionId(askerOf(ASKER), "slack-cmd:T1:C1:100.1");
     expect(await forkRow(id)).toMatchObject({
       status: "requested",
+      ownerId: OWNER.ownerId,
+      requestedBy: ASKER.actor.userId,
       sourceSessionId: source,
       sourceRevision: 1,
       sourceManifestRef: pointer.manifest_ref,
@@ -220,6 +255,29 @@ describe("asking for a fork", () => {
     expect(await db.select().from(sessionForks)).toHaveLength(1);
   });
 
+  test("the same key from another person is a fork of their own, and neither reads the other's", async () => {
+    await commitSource(0);
+    const mine = await requested("same-key");
+    const theirs = await requested("same-key", "another input", OTHER);
+    if (mine.outcome !== "requested") throw new Error(mine.outcome);
+
+    // Not `existing`: that would hand them the first person's fork.
+    expect(theirs).toMatchObject({
+      outcome: "requested",
+      fork: { firstInput: "another input" },
+    });
+    if (theirs.outcome !== "requested") throw new Error(theirs.outcome);
+    expect(theirs.fork.id).not.toBe(mine.fork.id);
+    expect(
+      (await db.select().from(sessionForks)).map((row) => row.requestedBy),
+    ).toEqual(expect.arrayContaining([ASKER.actor.userId, OTHER.actor.userId]));
+    expect(await forks.find(askerOf(OTHER), mine.fork.id)).toBeNull();
+    expect(await forks.find(askerOf(ASKER), theirs.fork.id)).toBeNull();
+    expect((await forks.find(askerOf(ASKER), mine.fork.id))?.id).toBe(
+      mine.fork.id,
+    );
+  });
+
   test("is refused for another owner's session and for a session with nothing held to copy", async () => {
     expect(await requested("no-checkpoint")).toEqual({
       outcome: "no_checkpoint",
@@ -229,9 +287,8 @@ describe("asking for a fork", () => {
     await commitSource(1);
     expect(
       await forks.request({
+        asker: { ...askerOf(ASKER), ownerId: randomUUID() },
         firstInput: "x",
-        ownerId: randomUUID(),
-        requestedBy: null,
         requestKey: "other-owner",
         sourceSessionId: source,
       }),
@@ -390,7 +447,7 @@ describe("opening a fork's session", () => {
 
     expect(opened).toMatchObject({
       outcome: "accepted",
-      response: { session_id: forkSessionId(OWNER.ownerId, requestKey) },
+      response: { session_id: forkSessionId(askerOf(ASKER), requestKey) },
     });
     const [session] = await db
       .select()
@@ -554,9 +611,41 @@ describe("opening a fork's session", () => {
     });
   });
 
-  test("a fork nobody may open is failed, and an opened one is left as it is", async () => {
+  test("opened by anyone but the person who asked, a copied fork is not there: no session, and the fork stays copied for its asker", async () => {
+    const fork = await copiedFork();
+    const before = await sessionCount();
+    const accept = createPostgresSessionUnitOfWork(db);
+    const elsewhere = personOf(testCaller(randomUUID()), ASKER.actor.userId);
+
+    // Another person of the owner, the same person in another owner's
+    // partition, and the owner's key with no person behind it.
+    for (const who of [OTHER, elsewhere, OWNER]) {
+      expect(
+        await accept.acceptInputAtomic(
+          await openInput(fork.id, undefined, who),
+        ),
+      ).toEqual({ outcome: "fork_not_copied", status: null });
+    }
+    for (const who of [OTHER, elsewhere]) {
+      expect(await forks.find(askerOf(who), fork.id)).toBeNull();
+      await forks.refuseOpen(askerOf(who), fork.id);
+    }
+
+    expect(await sessionCount()).toBe(before);
+    expect(await forkRow(fork.id)).toMatchObject({
+      status: "copied",
+      failureReason: null,
+      firstInput: "do it on v2 too",
+      requestedBy: ASKER.actor.userId,
+    });
+    expect(
+      await accept.acceptInputAtomic(await openInput(fork.id)),
+    ).toMatchObject({ outcome: "accepted" });
+  });
+
+  test("a fork that may not be opened is failed by its asker, and an opened one is left as it is", async () => {
     const refused = await copiedFork("refused");
-    await forks.refuseOpen(refused.id);
+    await forks.refuseOpen(askerOf(ASKER), refused.id);
     expect(await forkRow(refused.id)).toMatchObject({
       status: "failed",
       failureReason: "open_refused",
@@ -574,7 +663,7 @@ describe("opening a fork's session", () => {
     await createPostgresSessionUnitOfWork(db).acceptInputAtomic(
       await openInput(made.fork.id),
     );
-    await forks.refuseOpen(made.fork.id);
+    await forks.refuseOpen(askerOf(ASKER), made.fork.id);
 
     expect((await forkRow(made.fork.id)).status).toBe("opened");
     expect(await forks.failedUncleaned(10)).toEqual([refused.id]);

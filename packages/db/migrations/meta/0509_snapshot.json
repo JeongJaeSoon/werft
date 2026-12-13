@@ -23104,7 +23104,7 @@
           "name": "requested_by",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "origin": {
           "name": "origin",
@@ -23195,7 +23195,7 @@
         "session_forks_request_uniq": {
           "name": "session_forks_request_uniq",
           "nullsNotDistinct": false,
-          "columns": ["owner_id", "request_key"]
+          "columns": ["owner_id", "requested_by", "request_key"]
         }
       },
       "policies": {},

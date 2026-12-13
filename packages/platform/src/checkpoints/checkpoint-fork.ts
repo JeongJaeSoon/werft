@@ -26,6 +26,7 @@ import {
 } from "./ports/checkpoint-verifier.ts";
 import type {
   ForkedCheckpoint,
+  SessionForkAsker,
   SessionForkCopy,
   SessionForkCopyOutcome,
   SessionForkCopyStore,
@@ -47,13 +48,18 @@ const FORK_DIRECTORY = `checkpoints/${String(FORK_REVISION).padStart(10, "0")}/f
 const COPIES_AT_ONCE = 32;
 
 /**
- * The id of the session a fork opens: the same for the same owner and
+ * The id of the session a fork opens: the same for the same asker and
  * request key, so asking twice names one session and one place for its
- * objects.
+ * objects, and two people's same key names two.
  */
-export function forkSessionId(ownerId: string, requestKey: string): string {
+export function forkSessionId(
+  asker: SessionForkAsker,
+  requestKey: string,
+): string {
   const hex = createHash("sha256")
-    .update(JSON.stringify(["session-fork", ownerId, requestKey]))
+    .update(
+      JSON.stringify(["session-fork", asker.ownerId, asker.userId, requestKey]),
+    )
     .digest("hex");
   const variant = "89ab"[Number.parseInt(hex.charAt(16), 16) & 3];
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;

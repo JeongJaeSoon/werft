@@ -104,8 +104,15 @@ export type SessionForkRecord = {
   status: SessionForkStatus;
 };
 
+/**
+ * Whose a fork is: the person who asked, in their owner's partition. A fork
+ * is read, opened and refused only as them, so no one else learns there is
+ * one, and a request key is theirs alone.
+ */
+export type SessionForkAsker = { ownerId: string; userId: string };
+
 export type SessionForkRequested =
-  /** `existing`: the same owner asked with the same key before. */
+  /** `existing`: the same person asked with the same key before. */
   | { fork: SessionForkRecord; outcome: "requested" | "existing" }
   /** No such session of this owner. */
   | { outcome: "not_found" }
@@ -118,22 +125,25 @@ export type SessionForkRequested =
 export interface SessionForkStore {
   /**
    * Records a request to fork `sourceSessionId` at its pointer checkpoint,
-   * under the id the owner and the key derive. Nothing is copied here.
+   * under the id the asker and the key derive. Nothing is copied here.
    */
   request(input: {
+    asker: SessionForkAsker;
     firstInput: string;
     origin?: unknown;
-    ownerId: string;
-    requestedBy: string | null;
     requestKey: string;
     sourceSessionId: string;
   }): Promise<SessionForkRequested>;
-  find(ownerId: string, forkId: string): Promise<SessionForkRecord | null>;
+  find(
+    asker: SessionForkAsker,
+    forkId: string,
+  ): Promise<SessionForkRecord | null>;
   /**
-   * Fails a copied fork nobody may open. One not `copied` stays as it is,
-   * so a fork that was opened meanwhile is never failed.
+   * Fails the asker's copied fork that may not be opened. One not `copied`
+   * stays as it is, so a fork that was opened meanwhile is never failed, and
+   * so does anyone else's.
    */
-  refuseOpen(forkId: string): Promise<void>;
+  refuseOpen(asker: SessionForkAsker, forkId: string): Promise<void>;
 }
 
 export interface SessionForkCleanupStore {

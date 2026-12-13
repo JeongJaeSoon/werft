@@ -6,7 +6,11 @@ import type {
   CreateSessionResponse,
 } from "@werft-ai/contracts";
 import { testCaller } from "@werft-ai/testkit/callers";
-import { NOT_FOUND, SessionServiceError } from "../access-control/index.ts";
+import {
+  type Caller,
+  NOT_FOUND,
+  SessionServiceError,
+} from "../access-control/index.ts";
 import type {
   SessionForkRecord,
   SessionForkRequested,
@@ -14,7 +18,19 @@ import type {
 import { createSessionForks, forkNotCopied } from "./session-forks.ts";
 import type { SessionService } from "./session-service.ts";
 
-const OWNER = testCaller(randomUUID());
+// The owner's key with no person behind it, and a person of that owner.
+const KEY = testCaller(randomUUID());
+const USER = randomUUID();
+const OWNER: Caller = {
+  ...KEY,
+  actor: {
+    principal: { kind: "api_key", id: KEY.ownerId },
+    userId: USER,
+    workspaceId: null,
+    apiKeyId: null,
+  },
+};
+const ASKER = { ownerId: KEY.ownerId, userId: USER };
 const SOURCE = randomUUID();
 
 function fork(patch: Partial<SessionForkRecord> = {}): SessionForkRecord {
@@ -47,7 +63,8 @@ function scene(
   const asked: { action: string; id: string | null }[] = [];
   const requests: unknown[] = [];
   const created: Parameters<SessionService["createSession"]>[1][] = [];
-  const refused: string[] = [];
+  const refused: unknown[] = [];
+  const sought: unknown[] = [];
   const found = options.found === undefined ? fork() : options.found;
   const forks = createSessionForks({
     authorization: {
@@ -72,11 +89,12 @@ function scene(
           options.requested ?? { outcome: "requested", fork: found as never }
         );
       },
-      async find() {
+      async find(asker, forkId) {
+        sought.push({ asker, forkId });
         return found;
       },
-      async refuseOpen(forkId) {
-        refused.push(forkId);
+      async refuseOpen(asker, forkId) {
+        refused.push({ asker, forkId });
       },
     },
     sessions: {
@@ -89,11 +107,11 @@ function scene(
       },
     },
   });
-  return { asked, created, forks, found, refused, requests };
+  return { asked, created, forks, found, refused, requests, sought };
 }
 
 describe("asking for a fork of a session", () => {
-  test("needs what sending the session a message needs, and records the request under the caller", async () => {
+  test("needs what sending the session a message needs, and records the request under the person who asks", async () => {
     const { asked, forks, found, requests } = scene();
 
     const made = await forks.requestSessionFork(OWNER, SOURCE, {
@@ -104,15 +122,22 @@ describe("asking for a fork of a session", () => {
     expect(asked).toEqual([{ action: "session.submit", id: SOURCE }]);
     expect(requests).toEqual([
       {
+        asker: ASKER,
         firstInput: "do it on v2 too",
-        ownerId: OWNER.ownerId,
-        // A key's caller: no person is behind it.
-        requestedBy: null,
         requestKey: "slack-cmd:T1:C1:100.1",
         sourceSessionId: SOURCE,
       },
     ]);
     expect(made).toEqual({ existing: false, fork: found as SessionForkRecord });
+  });
+
+  test("a caller with no person behind it is FORBIDDEN and asks for nothing: the fork would be nobody's to open", async () => {
+    const { forks, requests } = scene();
+
+    await expect(
+      forks.requestSessionFork(KEY, SOURCE, { message: "x", requestKey: "k" }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(requests).toEqual([]);
   });
 
   test("someone who may not write to the session asks for nothing", async () => {
@@ -163,7 +188,7 @@ describe("asking for a fork of a session", () => {
 
 describe("opening a fork's session", () => {
   test("starts it as the source session runs, under the fork's id as the request's key, with the fork's first input", async () => {
-    const { created, forks, found, refused } = scene();
+    const { asked, created, forks, found, refused, sought } = scene();
     const id = (found as SessionForkRecord).id;
 
     const opened = await forks.openForkedSession(OWNER, id, {
@@ -172,6 +197,10 @@ describe("opening a fork's session", () => {
     });
 
     expect(opened).toEqual({ session_id: id } as CreateSessionResponse);
+    // Found as the person who opens it, whose reading of the source session
+    // is judged again now.
+    expect(sought).toEqual([{ asker: ASKER, forkId: id }]);
+    expect(asked).toEqual([{ action: "session.read", id: SOURCE }]);
     expect(created).toEqual([
       {
         shareScope: "private",
@@ -189,14 +218,42 @@ describe("opening a fork's session", () => {
     expect(refused).toEqual([]);
   });
 
-  test("a fork the owner has none of, or whose source session is gone, is NOT_FOUND and starts nothing", async () => {
+  test("a fork the asker has none of, or whose source session is gone, is NOT_FOUND and starts nothing", async () => {
     for (const found of [null, fork({ source: null })]) {
-      const { created, forks } = scene({ found });
+      const { created, forks, refused } = scene({ found });
       await expect(
         forks.openForkedSession(OWNER, randomUUID()),
       ).rejects.toMatchObject({ code: "NOT_FOUND" });
       expect(created).toEqual([]);
+      expect(refused).toEqual([]);
     }
+  });
+
+  test("a caller with no person behind it is answered NOT_FOUND before any fork is looked for", async () => {
+    const { asked, created, forks, found, refused, sought } = scene();
+
+    await expect(
+      forks.openForkedSession(KEY, (found as SessionForkRecord).id),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect({ asked, created, refused, sought }).toEqual({
+      asked: [],
+      created: [],
+      refused: [],
+      sought: [],
+    });
+  });
+
+  test("an asker who may no longer read the source session is answered NOT_FOUND, starts nothing, and their fork is failed", async () => {
+    const { created, forks, found, refused } = scene({
+      refuse: "session.read",
+    });
+    const id = (found as SessionForkRecord).id;
+
+    await expect(forks.openForkedSession(OWNER, id)).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+    expect(created).toEqual([]);
+    expect(refused).toEqual([{ asker: ASKER, forkId: id }]);
   });
 
   test("a refusal fails the fork; a fork still being copied, or an error that is no answer, leaves it", async () => {
@@ -204,9 +261,11 @@ describe("opening a fork's session", () => {
       const { forks, found, refused } = scene({
         create: () => Promise.reject(thrown),
       });
-      await expect(
-        forks.openForkedSession(OWNER, (found as SessionForkRecord).id),
-      ).rejects.toBe(thrown);
+      const id = (found as SessionForkRecord).id;
+      await expect(forks.openForkedSession(OWNER, id)).rejects.toBe(thrown);
+      for (const entry of refused) {
+        expect(entry).toEqual({ asker: ASKER, forkId: id });
+      }
       return refused.length;
     };
 

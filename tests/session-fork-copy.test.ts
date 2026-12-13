@@ -222,7 +222,7 @@ async function sourceSession(
   await commit(0, [first]);
   const pointer = await commit(1, [first, await part(2)]);
   const fork: SessionForkCopy = {
-    id: forkSessionId("owner", randomUUID()),
+    id: forkSessionId({ ownerId: "owner", userId: "user" }, randomUUID()),
     source: {
       ...pointer,
       model: "claude-test",
@@ -295,16 +295,21 @@ async function purgeEverythingOf(
 }
 
 describe("the id a fork's session takes", () => {
-  test("is the same for the same owner and request key, and another for any other", () => {
+  test("is the same for the same owner, person and request key, and another for any other", () => {
     const key = randomUUID();
-    expect(forkSessionId("owner", key)).toBe(forkSessionId("owner", key));
-    expect(forkSessionId("owner", key)).toMatch(
+    const asker = { ownerId: "owner", userId: "user" };
+    expect(forkSessionId(asker, key)).toBe(forkSessionId({ ...asker }, key));
+    expect(forkSessionId(asker, key)).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
     );
-    expect(forkSessionId("owner", `${key}x`)).not.toBe(
-      forkSessionId("owner", key),
-    );
-    expect(forkSessionId("other", key)).not.toBe(forkSessionId("owner", key));
+    const others = [
+      forkSessionId(asker, `${key}x`),
+      forkSessionId({ ...asker, ownerId: "other" }, key),
+      forkSessionId({ ...asker, userId: "other" }, key),
+      // No two of the three run together into the same id.
+      forkSessionId({ ownerId: "owneruser", userId: "" }, key),
+    ];
+    expect(new Set([forkSessionId(asker, key), ...others]).size).toBe(5);
   });
 });
 
