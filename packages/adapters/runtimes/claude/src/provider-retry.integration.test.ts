@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { createServer } from "node:net";
 import {
   type FakeAnthropicServer,
   type FakeFailure,
@@ -14,6 +13,11 @@ import {
   type IsolatedWorkspace,
 } from "@werft-ai/testkit/workspace";
 import { ClaudeSdkRuntime } from "./runtime.ts";
+
+// Below the ephemeral range and never listened on. A port a stopped listener
+// freed can be handed to the next listener of this machine, and a connection
+// it accepts is not a refusal.
+const REFUSING_PORT = 1;
 
 let isolated: IsolatedWorkspace | undefined;
 let server: FakeAnthropicServer | undefined;
@@ -127,22 +131,14 @@ describe("provider retries with the actual Claude SDK", () => {
   }, 60_000);
 
   test("a refused connection retries without a status and ends as api_error", async () => {
-    const closed = createServer();
-    await new Promise<void>((resolve) =>
-      closed.listen(0, "127.0.0.1", resolve),
-    );
-    const address = closed.address();
-    if (address === null || typeof address === "string") {
-      throw new Error("no port");
-    }
-    await new Promise<void>((resolve) => closed.close(() => resolve()));
-
-    const seen = await oneTurn(`http://127.0.0.1:${address.port}`, 2);
+    const seen = await oneTurn(`http://127.0.0.1:${REFUSING_PORT}`, 2);
 
     expect(retryStatuses(seen)).toHaveLength(2);
     expect(resultOf(seen)).toMatchObject({
       is_error: true,
       terminal_reason: "api_error",
     });
-  }, 60_000);
+    // A refused turn takes about 8 s with its workspace; the engine's own
+    // retries would take far longer against a host that drops the attempt.
+  }, 30_000);
 });

@@ -33,6 +33,10 @@ const publicKey = keys.publicKey
 const repo = { owner: "acme", name: "app" };
 const READ = { contents: "read" } as const;
 const WRITE = { contents: "write" } as const;
+// Below the ephemeral range and never listened on. A port a stopped listener
+// freed can be handed to the next listener of this process, and a connection
+// it accepts is not a refusal.
+const REFUSING_PORT = 1;
 
 let github: FakeGitHub;
 beforeAll(async () => {
@@ -775,12 +779,16 @@ describe("createGitHubAppDirectory", () => {
     await expect(rejected).rejects.toBeInstanceOf(GitHubAppCheckError);
     const wrongId = directory.describe({ ...app(), appId: 999 });
     await expect(wrongId).rejects.toMatchObject({ reason: "github_rejected" });
-    const closed = Bun.serve({ port: 0, fetch: () => new Response("") });
-    const unreachable = `http://127.0.0.1:${closed.port}`;
-    closed.stop(true);
+    const started = performance.now();
     await expect(
-      directory.describe({ ...app(), apiBase: unreachable }),
+      directory.describe({
+        ...app(),
+        apiBase: `http://127.0.0.1:${REFUSING_PORT}`,
+      }),
     ).rejects.toMatchObject({ reason: "github_unreachable" });
+    // A refusal is at once; a request that used up its timeout was not
+    // refused (a host that drops the connection attempt).
+    expect(performance.now() - started).toBeLessThan(2_000);
   });
 });
 
