@@ -12,6 +12,7 @@ import {
   ARCHIVE_DAYS,
   ARCHIVE_DRY_RUN_ENV,
   archiveDaysOf,
+  CLEANUP_DAYS,
   cleanupDaysOf,
   ENFORCE_ENV,
   ENFORCE_VALUES,
@@ -45,6 +46,7 @@ const DEFAULTS: InstallationConfig = {
   provider_max_retries: entry(2),
   session_archive_after_days: entry(180),
   session_archive_dry_run: entry(true),
+  session_cleanup_after_days: entry(0),
   workspace_stopped_ttl_sec: entry(86_400),
   workspace_paused_ttl_sec: entry(86_400),
   checkpoint_workspace_limit_bytes: entry(10_737_418_240),
@@ -957,16 +959,15 @@ describe("설정 › 실행 설정의 한 번 저장", () => {
 
 describe("설정 › 실행 설정의 안 쓰는 세션 정리", () => {
   const CLEANUPS = "GET /v1/admin/session-cleanups";
-  // The API that knows the key: until the contract names it, a cast.
-  const withCleanup = (value: number, saved = value !== 0) =>
-    ({
-      ...DEFAULTS,
-      session_cleanup_after_days: { ...entry(value, saved), default: 0 },
-    }) as InstallationConfig;
-  // The contract does not name the key yet: the client only warns, as in
-  // production, where a strict check would fail the whole read.
+  const withCleanup = (
+    value: number,
+    saved = value !== 0,
+  ): InstallationConfig => ({
+    ...DEFAULTS,
+    session_cleanup_after_days: { ...entry(value, saved), default: 0 },
+  });
   const newer = (answers: Parameters<typeof renderAt>[1]) =>
-    renderAt(PAGE, answers, "ko", "warn");
+    renderAt(PAGE, answers);
   const cleanupSection = () => sectionOf("안 쓰는 세션 정리");
   const days = (area: HTMLElement) =>
     within(area).getByRole("spinbutton", {
@@ -992,10 +993,18 @@ describe("설정 › 실행 설정의 안 쓰는 세션 정리", () => {
   };
 
   test("옛 API가 키 없이 답하면 칸이 없고, 다른 한도는 저장한다", async () => {
-    const { api } = renderAt(PAGE, {
-      ...routes(() => DEFAULTS),
-      [`PATCH ${API}`]: () => json(200, { ...DEFAULTS, receipt_id: RECEIPT }),
-    });
+    const { session_cleanup_after_days: _, ...older } = DEFAULTS;
+    // The client only warns on a missing key, as in production, where a
+    // strict check would fail the whole read.
+    const { api } = renderAt(
+      PAGE,
+      {
+        ...routes(() => older as InstallationConfig),
+        [`PATCH ${API}`]: () => json(200, { ...older, receipt_id: RECEIPT }),
+      },
+      "ko",
+      "warn",
+    );
     const user = await setupUser();
     const wait = await section();
     expect(screen.queryByRole("group", { name: "안 쓰는 세션 정리" })).toBe(
@@ -1260,6 +1269,7 @@ describe("limitValueOf", () => {
         "workspace_enforce",
         "session_archive_after_days",
         "session_archive_dry_run",
+        "session_cleanup_after_days",
         "turn_yield_enabled",
         // Taken and read by nothing: off this screen, dropped two releases on.
         "queue_long_session_sec",
@@ -1299,6 +1309,23 @@ describe("limitValueOf", () => {
       expect([probe, archiveDaysOf(`${probe}`) !== null]).toEqual([
         probe,
         archive.schema.safeParse(probe).success,
+      ]);
+    }
+    const cleanup = INSTALLATION_CONFIG.session_cleanup_after_days;
+    expect(installationConfigEnvOf("session_cleanup_after_days")).toBe(
+      undefined,
+    );
+    for (const probe of [
+      0,
+      1,
+      CLEANUP_DAYS.min - 1,
+      CLEANUP_DAYS.min,
+      CLEANUP_DAYS.max,
+      CLEANUP_DAYS.max + 1,
+    ]) {
+      expect([probe, cleanupDaysOf(`${probe}`) !== null]).toEqual([
+        probe,
+        cleanup.schema.safeParse(probe).success,
       ]);
     }
     for (const limit of NUMBER_LIMITS) {
