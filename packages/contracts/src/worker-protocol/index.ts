@@ -67,6 +67,7 @@ import {
   imagePackagesClaimSchema,
   imagePackagesRoute,
 } from "./image-packages.ts";
+import { imageRuntimeClaimSchema } from "./image-runtime.ts";
 import { toolDecisionsFieldSchema } from "./tool-call-audit.ts";
 import {
   BOUNDARY_STOP_REASON_VALUES,
@@ -77,6 +78,7 @@ import { workerScopeSchema } from "./worker-scope.ts";
 
 export * from "./capabilities.ts";
 export * from "./image-packages.ts";
+export * from "./image-runtime.ts";
 export * from "./tool-call-audit.ts";
 export * from "./turn-reasons.ts";
 export * from "./worker-scope.ts";
@@ -124,15 +126,7 @@ export const bootstrapClaimRequestSchema = z
     // The worker image's own combination (`imageFingerprint()`). The claim is
     // refused when it is not the one the launch was reserved under. Absent
     // from workers that predate it.
-    image_runtime: z
-      .object({
-        engine: z.string().min(1),
-        sdk_version: z.string().min(1),
-        cli_version: z.string().min(1),
-        profile_digest_scheme: z.number().int().positive(),
-      })
-      .strict()
-      .optional(),
+    image_runtime: imageRuntimeClaimSchema.optional(),
     image_packages: imagePackagesClaimSchema.optional(),
   })
   .strict();

@@ -10,10 +10,14 @@ import type {
   RestoreFallbackSkip,
   RestorePlan,
   RestorePlanResult,
-  RestoreRuntime,
 } from "./checkpoint-service.ts";
 import { chainOf, own, parentOf } from "./checkpoint-support.ts";
 import type { CheckpointPointer } from "./ports/checkpoint-store.ts";
+
+export type RestoreRuntime = {
+  runtime: RuntimeFingerprint;
+  alternates: readonly string[];
+};
 
 export function checkpointRestore(core: CheckpointCore) {
   const {
