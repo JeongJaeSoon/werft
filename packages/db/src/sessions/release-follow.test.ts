@@ -6,7 +6,7 @@ import type {
   RuntimeConfig,
   SpecSource,
 } from "@werft-ai/contracts";
-import type { SessionCatalog, WorkerGateway } from "@werft-ai/platform";
+import type { Caller, SessionCatalog, WorkerGateway } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { asc, eq, sql } from "drizzle-orm";
@@ -929,9 +929,9 @@ describe("a session that cannot run its agent's active release", () => {
     });
     if (accepted.outcome !== "accepted") throw new Error(accepted.outcome);
     const sessionId = accepted.response.session_id;
-    const send = async (message: string) => {
+    const send = async (message: string, as: Caller = by) => {
       const appended = await uow.appendInputAtomic({
-        principal: by,
+        principal: as,
         sessionId,
         idempotencyKey: randomUUID(),
         payloadHash: randomUUID(),
@@ -974,6 +974,12 @@ describe("a session that cannot run its agent's active release", () => {
       requesterTeam: async () => {
         await joinFixtureTeam(db, workspaceId, by.actor?.userId ?? "");
         return fixtureTeam(db, workspaceId);
+      },
+      /** Another member, on the fixture team a caller limit can name. */
+      teamMember: async () => {
+        const other = await person(db, workspaceId, "admin");
+        await joinFixtureTeam(db, workspaceId, other.actor?.userId ?? "");
+        return { other, teamId: await fixtureTeam(db, workspaceId) };
       },
       /** An input let in from the limited channel: the release it met has no Bash. */
       sendFromLimited: async (message: string, sequence: number) => {
@@ -1086,4 +1092,44 @@ describe("a session that cannot run its agent's active release", () => {
     });
     expect(await told(sessionId)).toEqual([key(relB)]);
   });
+
+  // Each turn is judged by the person who sent it: a limit on a team reaches
+  // one sender of the line, not the first or the last one's turns for all.
+  test.each([
+    {
+      order: "an unlimited sender first, the limited one behind",
+      limitedFirst: false,
+    },
+    {
+      order: "the limited sender first, an unlimited one behind",
+      limitedFirst: true,
+    },
+  ])(
+    "keeps its release while two senders have turns in line, $order",
+    async ({ limitedFirst }) => {
+      const scene = await sessionWithoutBash();
+      const { sessionId, relA, worker, send, key } = scene;
+      const { other, teamId } = await scene.teamMember();
+      await scene.denyBash({ targetKind: "team", teamId });
+      const relB = await scene.activateWithBash();
+      if (limitedFirst) {
+        await send("from the limited sender", other);
+        await send("from the unlimited sender");
+      } else {
+        await send("from the unlimited sender");
+        await send("from the limited sender", other);
+      }
+
+      expect((await poll(worker)).input?.message).toBe(
+        limitedFirst ? "from the limited sender" : "from the unlimited sender",
+      );
+      expect(await pinned(sessionId)).toEqual({
+        release: relA,
+        model: "claude-sonnet-5",
+        unapplied: relB,
+        reason: "caller_limited",
+      });
+      expect(await told(sessionId)).toEqual([key(relB)]);
+    },
+  );
 });
