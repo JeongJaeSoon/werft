@@ -123,6 +123,19 @@ describe("sessionCleanupStep", () => {
     expect(log.lines).toEqual([]);
   });
 
+  /** Everything a pass can change for a session that was already told. */
+  async function cleanupState() {
+    const { rows } = await client.query(
+      `SELECT session_id, state, period_days, slack_notice
+         FROM session_cleanups ORDER BY session_id`,
+    );
+    return {
+      rows,
+      receipts: (await client.query("SELECT 1 FROM receipts")).rows.length,
+      outbox: (await client.query("SELECT 1 FROM slack_outbox")).rows.length,
+    };
+  }
+
   test("a pass that cannot read the period skips the step: nothing told, no line but one warning naming only the key", async () => {
     const sessionId = await longUnused();
     await saved({ refused_env: "X" });
@@ -139,6 +152,64 @@ describe("sessionCleanupStep", () => {
         },
       },
     ]);
+    expect(JSON.stringify(log.lines)).not.toContain(sessionId);
+  });
+
+  test("a period that becomes unreadable after a session was told leaves that session as it was, not let go as if the cleanup were off", async () => {
+    const sessionId = await longUnused();
+    await saved(30);
+    expect(await sessionCleanupStep(db(), logger())()).toMatchObject({
+      periodDays: 30,
+      notified: 1,
+    });
+    const told = await cleanupState();
+    expect(told.rows).toEqual([
+      {
+        session_id: sessionId,
+        state: "notified",
+        period_days: 30,
+        slack_notice: "no_thread",
+      },
+    ]);
+
+    await client.query(
+      "UPDATE installation_config SET value = $1::jsonb WHERE key = 'session_cleanup_after_days'",
+      [JSON.stringify({ refused_env: "X" })],
+    );
+    const log = logger();
+    expect(await sessionCleanupStep(db(), log)()).toBeNull();
+    expect(await cleanupState()).toEqual(told);
+    expect(log.lines.map((line) => line.message)).toEqual([
+      "Inactive session cleanup skipped: its setting cannot be read",
+    ]);
+  });
+
+  test("settings that cannot be read at all skip the step with one warning without a key and write nothing", async () => {
+    const sessionId = await longUnused();
+    await saved(30);
+    await sessionCleanupStep(db(), logger())();
+    const told = await cleanupState();
+    expect(told.rows).toHaveLength(1);
+
+    await client.exec(
+      "ALTER TABLE installation_config RENAME TO installation_config_away",
+    );
+    const log = logger();
+    try {
+      expect(await sessionCleanupStep(db(), log)()).toBeNull();
+    } finally {
+      await client.exec(
+        "ALTER TABLE installation_config_away RENAME TO installation_config",
+      );
+    }
+    expect(await cleanupState()).toEqual(told);
+    expect(log.lines.at(-1)).toEqual({
+      message: "Inactive session cleanup skipped: its setting cannot be read",
+      fields: {
+        error: "the installation settings could not be read",
+        setting: null,
+      },
+    });
     expect(JSON.stringify(log.lines)).not.toContain(sessionId);
   });
 });
