@@ -1941,7 +1941,6 @@ const conversationTurns = createConversationRuntimeTurns({
   ...(conversationTurnNotifier === undefined
     ? {}
     : { wakeup: conversationTurnNotifier }),
-  // A turn's calls end at its runtime's lease's end, however late this runs.
   leased: (turn) =>
     conversationCallStore.boundTurnPermitAtomic({
       turnId: turn.turn_id,

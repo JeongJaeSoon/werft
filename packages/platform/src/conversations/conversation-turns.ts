@@ -1031,7 +1031,10 @@ export function createConversationRuntimeTurns(deps: {
   /** How often a poll that hears the queue change looks again all the same. */
   fallbackPollMs?: number;
   leaseMs?: number;
-  /** Told of each turn as it is leased, before the runtime has it. */
+  /**
+   * Told of each turn as it is leased, before the runtime has it: where its
+   * calls are bound to end at the lease's end, however late this runs.
+   */
   leased?: (turn: ConversationRuntimeTurn) => Promise<void>;
   logger?: {
     info(message: string, fields?: Record<string, unknown>): void;
