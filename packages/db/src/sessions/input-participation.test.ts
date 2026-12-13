@@ -227,6 +227,9 @@ describe("the acceptance and the part a surface has in it", () => {
         calls.push("taskInput");
         return INPUT;
       },
+      async attachLink() {
+        calls.push("attachLink");
+      },
     };
     return {
       calls,

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { Readable } from "node:stream";
 import {
+  CopyObjectCommand,
   DeleteObjectCommand,
   GetBucketEncryptionCommand,
   GetBucketVersioningCommand,
@@ -268,6 +269,39 @@ export function createCheckpointObjectStore(
         }),
         METADATA,
       );
+    },
+
+    async copy(source, toKey) {
+      try {
+        const response = (await client.send(
+          new CopyObjectCommand({
+            Bucket: bucket,
+            CopySource: `${bucket}/${source.key
+              .split("/")
+              .map(encodeURIComponent)
+              .join("/")}?versionId=${encodeURIComponent(source.version)}`,
+            Key: toKey,
+          }),
+          {
+            requestTimeout: transferBudgetMs(
+              source.bytes,
+              S3_SMALL_WRITE_FLOOR_MS,
+            ),
+          },
+        )) as { VersionId?: string };
+        const version = storedVersion(response.VersionId);
+        if (version === undefined) {
+          throw new Error(
+            `Copy to ${toKey} answered no version: the bucket keeps none`,
+          );
+        }
+        return version;
+      } catch (error) {
+        if (isMissingObject(error) || isUnreadableVersion(error)) {
+          return undefined;
+        }
+        throw error;
+      }
     },
 
     async list(prefix) {

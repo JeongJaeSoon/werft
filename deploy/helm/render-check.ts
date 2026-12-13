@@ -399,6 +399,7 @@ const CHECKPOINT_STORAGE_ENV: Record<string, string> = {
 };
 const CHECKPOINT_STORAGE_HOLDERS = [
   "api",
+  "reconciler",
   "checkpoint-gc",
   "session-archive",
   "session-purge",

@@ -1,0 +1,379 @@
+import {
+  CHECKPOINT_ROOT_PARENT,
+  FORK_REVISION,
+  type ForkedCheckpoint,
+  forkSessionId,
+  type SessionForkCleanupStore,
+  type SessionForkCopyStore,
+  type SessionForkRecord,
+  type SessionForkStatus,
+  type SessionForkStore,
+} from "@werft-ai/platform";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { runtimeColumns } from "../checkpoints/index.ts";
+import { DB_NOW } from "../db-clock.ts";
+import type { Database } from "../queries.ts";
+import {
+  checkpointOutputs,
+  checkpoints,
+  sessionForks,
+  sessions,
+} from "../schema.ts";
+import { earlierConfigs } from "./legacy-configs.ts";
+import { hasRestorePoint } from "./pause-policy.ts";
+import { readCheckpointPointer } from "./worker-unit-of-work.ts";
+
+const WAITING_ON_COPY: SessionForkStatus[] = ["requested", "copying"];
+// As a finalize writes them: one statement for a manifest's whole list would
+// pass PostgreSQL's 65,535 bind parameters.
+const OUTPUT_ROWS_PER_INSERT = 5_000;
+
+type ForkRow = typeof sessionForks.$inferSelect;
+
+async function recordOf(
+  tx: Database,
+  row: ForkRow,
+): Promise<SessionForkRecord> {
+  const [source] = await tx
+    .select({
+      attachedRepositoryIds: sessions.attachedRepositoryIds,
+      model: sessions.model,
+      releaseId: sessions.agentReleaseId,
+      repositoryId: sessions.repositoryId,
+    })
+    .from(sessions)
+    .where(eq(sessions.id, row.sourceSessionId))
+    .limit(1);
+  return {
+    failureReason: row.failureReason,
+    firstInput: row.firstInput,
+    id: row.id,
+    origin: row.origin,
+    source: source ?? null,
+    sourceRevision: row.sourceRevision,
+    sourceSessionId: row.sourceSessionId,
+    status: row.status,
+  };
+}
+
+/**
+ * Requests to open a session from another's checkpoint, as whoever asks, the
+ * copy pass and checkpoint collection each see them (session_forks).
+ */
+export function createPostgresSessionForks(
+  db: Database,
+): SessionForkStore & SessionForkCopyStore & SessionForkCleanupStore {
+  return {
+    request(input) {
+      const id = forkSessionId(input.ownerId, input.requestKey);
+      return db.transaction(async (tx) => {
+        const existing = async () => {
+          const [row] = await tx
+            .select()
+            .from(sessionForks)
+            .where(eq(sessionForks.id, id))
+            .limit(1);
+          return row;
+        };
+        const before = await existing();
+        if (before !== undefined) {
+          return { outcome: "existing", fork: await recordOf(tx, before) };
+        }
+        const [source] = await tx
+          .select()
+          .from(sessions)
+          .where(
+            and(
+              eq(sessions.id, input.sourceSessionId),
+              eq(sessions.ownerId, input.ownerId),
+            ),
+          )
+          .limit(1);
+        if (source === undefined) return { outcome: "not_found" };
+        const pointer = hasRestorePoint(source)
+          ? await readCheckpointPointer(tx, source)
+          : null;
+        if (
+          pointer === null ||
+          pointer.versionsHeld !== true ||
+          pointer.manifestVersion == null
+        ) {
+          return { outcome: "no_checkpoint" };
+        }
+        const [made] = await tx
+          .insert(sessionForks)
+          .values({
+            id,
+            ownerId: input.ownerId,
+            requestKey: input.requestKey,
+            sourceSessionId: source.id,
+            sourceRevision: pointer.revision,
+            sourceManifestRef: pointer.manifestRef,
+            sourceManifestSha256: pointer.manifestSha256,
+            sourceManifestVersion: pointer.manifestVersion,
+            firstInput: input.firstInput,
+            requestedBy: input.requestedBy,
+            origin: input.origin ?? null,
+          })
+          // The same request from another connection got there first.
+          .onConflictDoNothing()
+          .returning();
+        const row = made ?? (await existing());
+        if (row === undefined) throw new Error(`Fork ${id} vanished`);
+        return {
+          outcome: made === undefined ? "existing" : "requested",
+          fork: await recordOf(tx, row),
+        };
+      });
+    },
+
+    async find(ownerId, forkId) {
+      const [row] = await db
+        .select()
+        .from(sessionForks)
+        .where(
+          and(eq(sessionForks.id, forkId), eq(sessionForks.ownerId, ownerId)),
+        )
+        .limit(1);
+      return row === undefined ? null : recordOf(db, row);
+    },
+
+    async refuseOpen(forkId) {
+      await db
+        .update(sessionForks)
+        .set({
+          status: "failed",
+          failureReason: "open_refused",
+          // The copies are found by the fork's prefix, not by this.
+          copied: null,
+          settledAt: DB_NOW,
+          updatedAt: DB_NOW,
+          firstInput: null,
+          origin: null,
+        })
+        .where(
+          and(eq(sessionForks.id, forkId), eq(sessionForks.status, "copied")),
+        );
+    },
+
+    async nextToCopy() {
+      const [row] = await db
+        .select({
+          fork: sessionForks,
+          model: checkpoints.model,
+          runtimeProfileScheme: checkpoints.runtimeProfileScheme,
+        })
+        .from(sessionForks)
+        .leftJoin(
+          checkpoints,
+          and(
+            eq(checkpoints.sessionId, sessionForks.sourceSessionId),
+            eq(checkpoints.revision, sessionForks.sourceRevision),
+          ),
+        )
+        .where(inArray(sessionForks.status, WAITING_ON_COPY))
+        // Least recently tried first, so one fork whose copy keeps failing
+        // does not keep the others waiting.
+        .orderBy(asc(sessionForks.updatedAt), asc(sessionForks.id))
+        .limit(1);
+      if (row === undefined) return null;
+      return {
+        id: row.fork.id,
+        source: {
+          manifestRef: row.fork.sourceManifestRef,
+          manifestSha256: row.fork.sourceManifestSha256,
+          manifestVersion: row.fork.sourceManifestVersion,
+          model: row.model,
+          revision: row.fork.sourceRevision,
+          runtimeProfileScheme: row.runtimeProfileScheme,
+          sessionId: row.fork.sourceSessionId,
+        },
+      };
+    },
+
+    async recordCopy(forkId, outcome) {
+      await db
+        .update(sessionForks)
+        .set(
+          outcome.status === "copied"
+            ? {
+                status: "copied",
+                copied: outcome.checkpoint,
+                updatedAt: DB_NOW,
+              }
+            : outcome.status === "pending"
+              ? { status: "copying", updatedAt: DB_NOW }
+              : {
+                  status: "failed",
+                  failureReason: outcome.reason,
+                  settledAt: DB_NOW,
+                  updatedAt: DB_NOW,
+                  firstInput: null,
+                  origin: null,
+                },
+        )
+        .where(
+          and(
+            eq(sessionForks.id, forkId),
+            inArray(sessionForks.status, WAITING_ON_COPY),
+          ),
+        );
+    },
+
+    async failedUncleaned(limit) {
+      const rows = await db
+        .select({ id: sessionForks.id })
+        .from(sessionForks)
+        .where(
+          and(
+            eq(sessionForks.status, "failed"),
+            isNull(sessionForks.cleanedAt),
+            // No session row is ever made for a failed fork; this is what
+            // keeps a delete away from a session's objects if one were.
+            sql`NOT EXISTS (SELECT 1 FROM ${sessions} WHERE ${sessions.id} = ${sessionForks.id})`,
+          ),
+        )
+        .orderBy(asc(sessionForks.settledAt), asc(sessionForks.id))
+        .limit(limit);
+      return rows.map((row) => row.id);
+    },
+
+    async markCleaned(forkId) {
+      await db
+        .update(sessionForks)
+        .set({ cleanedAt: DB_NOW, updatedAt: DB_NOW })
+        .where(
+          and(eq(sessionForks.id, forkId), eq(sessionForks.status, "failed")),
+        );
+    },
+  };
+}
+
+/** A fork an acceptance may open: copied, and locked until it commits. */
+export type CopiedFork = {
+  copied: ForkedCheckpoint;
+  id: string;
+  sourceRevision: number;
+  sourceSessionId: string;
+};
+
+/**
+ * The owner's fork, locked for the acceptance that opens it, or the status
+ * that keeps it from being opened (null when there is no such fork). Only a
+ * copied fork opens: before that its objects are not all there, and a session
+ * made then would name a checkpoint nothing can restore.
+ */
+export async function lockCopiedFork(
+  tx: Database,
+  forkId: string,
+  ownerId: string,
+): Promise<CopiedFork | { status: SessionForkStatus | null }> {
+  const [row] = await tx
+    .select()
+    .from(sessionForks)
+    .where(and(eq(sessionForks.id, forkId), eq(sessionForks.ownerId, ownerId)))
+    .limit(1)
+    .for("update");
+  if (row === undefined) return { status: null };
+  if (row.status !== "copied" || row.copied === null) {
+    return { status: row.status };
+  }
+  return {
+    copied: row.copied,
+    id: row.id,
+    sourceRevision: row.sourceRevision,
+    sourceSessionId: row.sourceSessionId,
+  };
+}
+
+/**
+ * Makes the session the acceptance just wrote the one the fork was copied
+ * for, in the acceptance's transaction: its first checkpoint row, the pointer
+ * to it, where it came from, and the fork's end.
+ *
+ * The checkpoint row is the copied manifest's, held like a locked finalize's,
+ * with no parent below it. What the source checkpoint's fingerprint was
+ * computed over comes with it from the source session: its repository, the
+ * start snapshots a claim builds the run config from, and the configs its
+ * checkpoints were made under, so the copied checkpoint still hashes to a
+ * digest this session's worker can match. The session's execution generation
+ * starts at the last one a copied transcript part was written by, so its
+ * first launch takes a later one.
+ */
+export async function openFork(
+  tx: Database,
+  fork: CopiedFork,
+  sessionId: string,
+): Promise<void> {
+  const { copied } = fork;
+  await tx.insert(checkpoints).values({
+    sessionId,
+    revision: FORK_REVISION,
+    manifestRef: copied.manifestRef,
+    manifestSha256: copied.manifestSha256,
+    manifestVersion: copied.manifestVersion,
+    versionsHeld: true,
+    parentRevision: CHECKPOINT_ROOT_PARENT,
+    committedAt: DB_NOW,
+    model: copied.model,
+    transcriptBytes: copied.transcriptBytes,
+    ...runtimeColumns(copied.runtime),
+    runtimeProfileScheme: copied.runtimeProfileScheme,
+    outputsRecorded: true,
+    outputsDigest: copied.outputsDigest,
+  });
+  for (
+    let start = 0;
+    start < copied.outputs.length;
+    start += OUTPUT_ROWS_PER_INSERT
+  ) {
+    await tx.insert(checkpointOutputs).values(
+      copied.outputs
+        .slice(start, start + OUTPUT_ROWS_PER_INSERT)
+        .map(({ key, bytes }) => ({
+          sessionId,
+          revision: FORK_REVISION,
+          objectKey: key,
+          bytes,
+        })),
+    );
+  }
+  const [source] = await tx
+    .select({
+      attachedRepositoryIds: sessions.attachedRepositoryIds,
+      branch: sessions.branch,
+      extensions: sessions.extensions,
+      mcpStart: sessions.mcpStart,
+      platformPrompt: sessions.platformPrompt,
+      repoUrl: sessions.repoUrl,
+      repositoryId: sessions.repositoryId,
+      repositoryMode: sessions.repositoryMode,
+      workspaceMcpStart: sessions.workspaceMcpStart,
+    })
+    .from(sessions)
+    .where(eq(sessions.id, fork.sourceSessionId))
+    .limit(1);
+  await tx
+    .update(sessions)
+    .set({
+      ...source,
+      legacyRuntimeConfigs: await earlierConfigs(tx, fork.sourceSessionId),
+      forkedFromSessionId: fork.sourceSessionId,
+      forkedFromRevision: fork.sourceRevision,
+      checkpointRevision: FORK_REVISION,
+      checkpointCommittedAt: DB_NOW,
+      executionGeneration: copied.generation,
+      ...runtimeColumns(copied.runtime),
+    })
+    .where(eq(sessions.id, sessionId));
+  await tx
+    .update(sessionForks)
+    .set({
+      status: "opened",
+      settledAt: DB_NOW,
+      updatedAt: DB_NOW,
+      firstInput: null,
+      origin: null,
+    })
+    .where(eq(sessionForks.id, fork.id));
+}

@@ -196,6 +196,8 @@ domains:
       - tests/object-store-cli.
       - tests/object-store-route.
       - tests/object-upload-budget.
+      - tests/session-fork-copy.
+      - tests/session-fork-restore.
       - tests/test-ops-bundle.
       - tests/test-ops.
       - tests/worker-checkpoint-publish.

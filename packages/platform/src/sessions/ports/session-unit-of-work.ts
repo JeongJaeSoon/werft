@@ -30,6 +30,7 @@ import type {
   CallerLimitDimension,
   Principal,
 } from "../../access-control/index.ts";
+import type { SessionForkStatus } from "../../checkpoints/ports/session-fork-store.ts";
 import type { SessionBudget } from "../../limits/index.ts";
 import type { SessionViewer } from "./session-share-store.ts";
 import type { SessionTitleSource } from "./session-title-store.ts";
@@ -149,11 +150,20 @@ export type AcceptSessionInput = {
   // Set for a task a conversation turn opens; needs parentConversationId,
   // and its origin.
   task?: AcceptSessionTask;
+  /**
+   * Opens the session a copied fork (session_forks) waits to be: the session
+   * takes the fork's id and its copied checkpoint as its first, in this one
+   * transaction, and `linkId` names a surface link reserved for it, filled
+   * in the same. A fork not copied yet opens nothing (`fork_not_copied`).
+   */
+  fork?: { id: string; linkId?: string };
   message: string;
   limits: InputLimitsSource;
 };
 
 export type AcceptSessionResult =
+  /** `status` is where the fork stands; null when the owner has no such fork. */
+  | { outcome: "fork_not_copied"; status: SessionForkStatus | null }
   | { outcome: "accepted" | "replayed"; response: CreateSessionResponse }
   | { outcome: "conflict" | "unsupported" }
   | { outcome: "actor_inactive" }

@@ -223,7 +223,11 @@ export function createPostgresSchedulerStore(
           .where(holdsSlot());
         if ((capacity?.count ?? 0) >= input.slotLimit) return null;
         const [session] = await tx
-          .select({ ...RESERVE_FACTS, partition: sessions.partition })
+          .select({
+            ...RESERVE_FACTS,
+            partition: sessions.partition,
+            executionGeneration: sessions.executionGeneration,
+          })
           .from(sessions)
           .where(eq(sessions.id, input.sessionId))
           .limit(1)
@@ -252,7 +256,9 @@ export function createPostgresSchedulerStore(
           .limit(1);
         if (open) return null;
         // Generations are per session and every reservation writes both rows
-        // together, so the executions history is the whole of it.
+        // together, so the executions history is the whole of it, but for a
+        // forked session's first launch: its row starts at the generation its
+        // copied transcript parts end at, and the launch goes past that.
         const [latest] = await tx
           .select({ generation: max(executions.generation) })
           .from(executions)
@@ -276,7 +282,8 @@ export function createPostgresSchedulerStore(
             : null;
         const intent: StoredLaunchIntent = {
           executionId: `exec-${randomUUID()}`,
-          generation: (latest?.generation ?? 0) + 1,
+          generation:
+            Math.max(latest?.generation ?? 0, session.executionGeneration) + 1,
           image: input.image,
           operationId: randomUUID(),
           resources: parseExecutionResources(input.resources),

@@ -214,6 +214,7 @@ import {
 } from "./session-event-archives.ts";
 import { recordStatus } from "./session-events.ts";
 import { sessionFilter } from "./session-fleet.ts";
+import { lockCopiedFork, openFork } from "./session-forks.ts";
 import { newSessionPin, pinRefusesLive } from "./session-spec-pin.ts";
 import {
   refuseWithoutSources,
@@ -688,7 +689,16 @@ export function createPostgresSessionUnitOfWork(
           limits: input.limits,
         });
         if (refused) return refused;
-        const sessionId = randomUUID();
+        // After every refusal: a fork is held only by an acceptance that
+        // will open it, and opens only once its copy has ended.
+        const fork =
+          input.fork === undefined
+            ? null
+            : await lockCopiedFork(tx, input.fork.id, scope.principal);
+        if (fork !== null && !("copied" in fork)) {
+          return { outcome: "fork_not_copied", status: fork.status };
+        }
+        const sessionId = fork?.id ?? randomUUID();
         const actor = input.principal.actor;
         const repository =
           input.repository === "none"
@@ -788,6 +798,13 @@ export function createPostgresSessionUnitOfWork(
             }),
             text: input.task.requestText,
           });
+        }
+        if (fork !== null) {
+          await openFork(tx, fork, sessionId);
+          const linkId = input.fork?.linkId;
+          if (linkId !== undefined) {
+            await participation.attachLink(tx, { linkId, sessionId });
+          }
         }
         const receiptId = randomUUID();
         const response: CreateSessionResponse = {

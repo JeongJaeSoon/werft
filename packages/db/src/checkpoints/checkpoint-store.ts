@@ -33,6 +33,7 @@ import {
   lostCheckpointNotices,
   pushIntents,
   pushRequests,
+  sessionForks,
   sessions,
   turns,
   unassignedSessions,
@@ -357,6 +358,19 @@ export function createPostgresCheckpointStore(
                 eq(pushIntents.sessionId, sessionId),
                 eq(pushIntents.status, "pinned"),
                 isNotNull(pushIntents.pinnedRevision),
+              ),
+            ),
+        )
+        .union(
+          // A fork still being copied reads this revision's objects by the
+          // versions its request pinned.
+          db
+            .select({ revision: sessionForks.sourceRevision })
+            .from(sessionForks)
+            .where(
+              and(
+                eq(sessionForks.sourceSessionId, sessionId),
+                inArray(sessionForks.status, ["requested", "copying"]),
               ),
             ),
         );

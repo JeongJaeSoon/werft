@@ -223,6 +223,46 @@ describe("a legal hold is lifted only by collection", () => {
     ]);
   }, 30_000);
 
+  // The reconciler role copies a forked session's checkpoint and holds the
+  // copies. Its credentials may be narrowed to that, so nothing it runs may
+  // build a collector or delete: what a failed copy left is collection's.
+  test("the reconciler role, which copies and holds, names nothing that deletes a version or lifts a hold", () => {
+    const FORBIDDEN = new Set([
+      "createCheckpointCollector",
+      "createCheckpointObjectCollector",
+      "collectSession",
+      "purgeSession",
+      "purgeFailedForks",
+      "listVersions",
+      "purge",
+      "DeleteObjectCommand",
+      "DeleteObjectsCommand",
+      ...LIFTING,
+    ]);
+    const named = [
+      ...sources(join(ROOT, "apps/control-host/src/reconciler")),
+      join(ROOT, "packages/platform/src/checkpoints/checkpoint-fork.ts"),
+    ].flatMap((path) => {
+      const found: string[] = [];
+      const visit = (node: ts.Node) => {
+        if (ts.isIdentifier(node) && FORBIDDEN.has(node.text)) {
+          found.push(`${relative(ROOT, path)}: ${node.text}`);
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(
+        ts.createSourceFile(
+          path,
+          readFileSync(path, "utf8"),
+          ts.ScriptTarget.Latest,
+          true,
+        ),
+      );
+      return found;
+    });
+    expect(named).toEqual([]);
+  });
+
   test("the scan sees the other ways to write the same thing", () => {
     const found = scanSource(
       "fixture.ts",

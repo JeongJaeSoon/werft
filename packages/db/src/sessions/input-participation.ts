@@ -116,6 +116,15 @@ export type SessionInputParticipation<Part = unknown> = {
     tx: Database,
     input: { releaseId: string; from: StartFrom<Part> },
   ): Promise<string | undefined>;
+  /**
+   * A new session opened for a link its surface reserved before it: fills
+   * the link's session, after everything else the acceptance writes. Throws
+   * when the link is not there to take it, which commits nothing.
+   */
+  attachLink(
+    tx: Database,
+    input: { linkId: string; sessionId: string },
+  ): Promise<void>;
 };
 
 /**
@@ -160,6 +169,9 @@ export const withoutSurface: SessionInputParticipation = {
     return { deleted: false, sources: null };
   },
   async takeInput() {},
+  async attachLink() {
+    throw new Error(NEEDS_SURFACE);
+  },
   async taskInput() {
     return undefined;
   },

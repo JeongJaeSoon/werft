@@ -117,6 +117,7 @@ import {
   maskAgentRefs,
   targetsHidden,
 } from "./receipt-agent-refs.ts";
+import { forkNotCopied } from "./session-forks.ts";
 import { attachedRepositoriesOf } from "./session-repository.ts";
 import { deriveSessionTitle } from "./session-title.ts";
 import { pendingField, viewerFor, viewerOf } from "./session-viewer.ts";
@@ -874,6 +875,11 @@ export function createSessionService(deps: {
         task?: AcceptSessionTask;
         /** As `appendMessage`'s: channels already asked about as it came. */
         placeObserved?: readonly string[];
+        /**
+         * As `AcceptSessionInput.fork`. The fork is the request, whatever
+         * `body.message` says by the time it is sent again.
+         */
+        fork?: { id: string; linkId?: string };
       },
     ): Promise<CreateSessionResponse> {
       if (
@@ -1060,7 +1066,10 @@ export function createSessionService(deps: {
       const result = await inputs.acceptInputAtomic({
         principal: actor,
         idempotencyKey: input.idempotencyKey,
-        payloadHash: payloadHash(input.body),
+        payloadHash: payloadHash(
+          input.fork === undefined ? input.body : { fork: input.fork.id },
+        ),
+        ...(input.fork === undefined ? {} : { fork: input.fork }),
         callerSubject: actor.subject,
         ...(callerLimited === null ? {} : { callerLimited }),
         ...(extensions === undefined ? {} : { extensions }),
@@ -1134,6 +1143,9 @@ export function createSessionService(deps: {
           release.agent_id,
           result.receiptId,
         );
+      }
+      if (result.outcome === "fork_not_copied") {
+        throw forkNotCopied(result.status);
       }
       return accepted(result, {
         // The agent turned private since the policy decided: a start answers
