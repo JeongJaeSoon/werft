@@ -47,6 +47,7 @@ import {
 } from "@werft-ai/testkit/checkpoint-objects";
 import { isolatedGit } from "@werft-ai/testkit/git";
 
+import { fetchBranchInstructions } from "./branch-instructions.ts";
 import type { CaptureRefusal } from "./checkpoint.ts";
 import { stageCheckpointBundle } from "./checkpoint-restore.ts";
 import {
@@ -2508,25 +2509,36 @@ async function originOfWorkspace(): Promise<string> {
 
 /** One commit on `origin`'s main that rewrites CLAUDE.md; its id. */
 async function pushInstructions(origin: string, text: string): Promise<string> {
+  return pushChange(origin, (clone) =>
+    writeFile(join(clone, "CLAUDE.md"), text),
+  );
+}
+
+/** One commit on `origin`'s main of whatever `change` does to a clone; its id. */
+async function pushChange(
+  origin: string,
+  change: (clone: string) => Promise<unknown>,
+): Promise<string> {
   const clone = join(scratch, "upstream");
   await git(scratch, "clone", "--quiet", origin, clone);
-  await writeFile(join(clone, "CLAUDE.md"), text);
-  await git(clone, "commit", "--quiet", "-am", "new rules");
+  await change(clone);
+  await git(clone, "add", "--all");
+  await git(clone, "commit", "--quiet", "-m", "pushed");
   await git(clone, "push", "--quiet", "origin", "HEAD:main");
   return (await git(clone, "rev-parse", "HEAD")).trim();
 }
 
-/** What the composition wires: the real preparer, reading `url`'s main. */
+/** What the composition wires: the real fetch, reading `url`'s main. */
 function refreshFrom(
   url: string,
 ): SessionCheckpointsOptions["refreshInstructions"] {
   return (input) =>
-    new GitWorkspace(workspace, ["AGENTS.md", "CLAUDE.md"]).refreshInstructions(
-      {
-        ...input,
-        descriptor: { repository: { id: "sample-app", url, branch: "main" } },
-      },
-    );
+    fetchBranchInstructions({
+      ...input,
+      descriptor: { repository: { id: "sample-app", url, branch: "main" } },
+      instructionFiles: ["AGENTS.md", "CLAUDE.md"],
+      egressTransport: null,
+    });
 }
 
 /** The instructions commit the next capture after `h`'s restore pins. */
@@ -2913,6 +2925,74 @@ describe("SessionCheckpoints restoring a checkpoint", () => {
     if (plan.mode !== "resume") throw new Error("expected a resume plan");
     expect(plan.committedInstructions?.()).toBe("rules as fetched\n");
     expect(plan.instructionsChanged).toBeUndefined();
+    expect(await nextPin(h, claim, from.objects)).toBe(pinned);
+  });
+
+  test("a branch that changed only other files says nothing changed and pins its tip next", async () => {
+    const from = await published({ instructions: true });
+    const origin = await originOfWorkspace();
+    const tip = await pushChange(origin, (clone) =>
+      writeFile(join(clone, "README.md"), "unrelated\n"),
+    );
+    await replaceWorkspaceWithLeftovers();
+    const h = restoring(from, { refreshInstructions: refreshFrom(origin) });
+    const claim = await claimOf(h.gateway);
+
+    const plan = await h.port.restorePlan(claim, neverStopped());
+
+    if (plan.mode !== "resume") throw new Error("expected a resume plan");
+    expect(plan.committedInstructions?.()).toBe("rules as fetched\n");
+    expect(plan.instructionsChanged).toBeUndefined();
+    expect(await nextPin(h, claim, from.objects)).toBe(tip);
+  });
+
+  test("a branch whose instruction files were removed resumes with none and says they changed", async () => {
+    const from = await published({ instructions: true });
+    const origin = await originOfWorkspace();
+    const tip = await pushChange(origin, (clone) =>
+      git(clone, "rm", "--quiet", "--ignore-unmatch", "AGENTS.md", "CLAUDE.md"),
+    );
+    await replaceWorkspaceWithLeftovers();
+    const h = restoring(from, { refreshInstructions: refreshFrom(origin) });
+    const claim = await claimOf(h.gateway);
+
+    const plan = await h.port.restorePlan(claim, neverStopped());
+
+    if (plan.mode !== "resume") throw new Error("expected a resume plan");
+    expect(plan.committedInstructions?.()).toBeNull();
+    expect(plan.instructionsChanged).toBe(true);
+    expect(h.warnings).toEqual([]);
+    expect(await nextPin(h, claim, from.objects)).toBe(tip);
+  });
+
+  test("a branch whose instruction file the worker refuses resumes with the checkpoint's and logs why", async () => {
+    const from = await published({ instructions: true });
+    const pinned = (await git(workspace, "rev-parse", "HEAD")).trim();
+    const origin = await originOfWorkspace();
+    // Links that only lead to each other pass any hop limit.
+    await pushChange(origin, async (clone) => {
+      await rm(join(clone, "CLAUDE.md"));
+      await symlink("CLAUDE.md", join(clone, "AGENTS.md"));
+      await symlink("AGENTS.md", join(clone, "CLAUDE.md"));
+    });
+    await replaceWorkspaceWithLeftovers();
+    const h = restoring(from, { refreshInstructions: refreshFrom(origin) });
+    const claim = await claimOf(h.gateway);
+
+    const plan = await h.port.restorePlan(claim, neverStopped());
+
+    if (plan.mode !== "resume") throw new Error("expected a resume plan");
+    expect(plan.committedInstructions?.()).toBe("rules as fetched\n");
+    expect(plan.instructionsChanged).toBeUndefined();
+    expect(h.warnings).toEqual([
+      {
+        event: "worker.checkpoint.instructions_unrefreshed",
+        fields: {
+          pinned_commit: pinned,
+          reason: "it links through too many symlinks",
+        },
+      },
+    ]);
     expect(await nextPin(h, claim, from.objects)).toBe(pinned);
   });
 

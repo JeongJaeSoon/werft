@@ -20,6 +20,7 @@ import {
 } from "@werft-ai/runtime-core";
 import { installedRuntimes } from "@werft-ai/runtime-registry";
 import { REPAIR_TOOL_PATH } from "./attribution-repair.ts";
+import { fetchBranchInstructions } from "./branch-instructions.ts";
 import type { WorkerCheckpointPort } from "./checkpoint.ts";
 import type { WorkerConfig, WorkerTimeouts } from "./config.ts";
 import { createConsoleLogger, type WorkerLogger } from "./console-logger.ts";
@@ -137,8 +138,17 @@ export function createWorkerHost(
         ...checkpointFingerprints(config),
         gateway,
         instructionsCommit: () => workspace.instructionsCommit(),
-        refreshInstructions: async (input) =>
-          (await workspace.refreshInstructions?.(input)) ?? null,
+        // A workspace swapped in by a test has no branch to read.
+        ...(overrides.workspace === undefined
+          ? {
+              refreshInstructions: (input) =>
+                fetchBranchInstructions({
+                  ...input,
+                  instructionFiles,
+                  egressTransport: config.egressCredentialUrl,
+                }),
+            }
+          : {}),
         logger: checkpointLogger,
         objectPrefix: config.objectStore.scope,
         objects:

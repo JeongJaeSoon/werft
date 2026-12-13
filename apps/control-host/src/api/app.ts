@@ -3,6 +3,7 @@ import {
   type ApiErrorCode,
   apiErrorResponseSchema,
   apiRootResponseSchema,
+  githubRefusalStatus,
   healthResponseSchema,
   LINK_MESSAGES,
   ownerScopeOf,
@@ -14,6 +15,7 @@ import {
   SKILL_UPLOAD_BODY_MAX_BYTES,
   type WebSessionId,
 } from "@werft-ai/contracts";
+import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
 import {
   type ConnectionFailureKind,
   connectionFailureKind,
@@ -25,13 +27,16 @@ import {
   type Tracer,
 } from "@werft-ai/observability";
 import {
+  AppError,
   type AuthorizationPolicy,
   type Caller,
   callerFor,
   EXTENSION_MANAGER_ROLES,
   type IdentityStore,
   InstallationConfigUnavailableError,
+  InvalidCursorError,
   type ResolvedWebSession,
+  SessionServiceError,
 } from "@werft-ai/platform";
 import type { Context, Handler, MiddlewareHandler } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
@@ -195,7 +200,7 @@ export type StoragePressure = () => {
   heartbeat_waiting: number;
 };
 
-export class ApiHttpError extends Error {
+export class ApiHttpError extends AppError {
   constructor(
     readonly status: ContentfulStatusCode,
     readonly code: ApiErrorCode,
@@ -205,7 +210,7 @@ export class ApiHttpError extends Error {
     readonly retryAfterSeconds?: number,
     readonly details: unknown = null,
   ) {
-    super(message);
+    super(API_ERROR_DEFINITIONS[code].category, message);
   }
 }
 
@@ -272,6 +277,32 @@ export function storageUnavailableError(): ApiHttpError {
     true,
     1,
   );
+}
+
+/**
+ * A service's refusal as an answer: its code's status in the table, a GitHub
+ * refusal's by its reason, and 500 for a code that is never an HTTP answer (a
+ * session event's). Storage outages are answered by the error hook.
+ */
+export function serviceErrorAnswer(error: unknown): ApiHttpError | undefined {
+  if (error instanceof SessionServiceError) {
+    return new ApiHttpError(
+      error.code === "GITHUB_REFUSED"
+        ? githubRefusalStatus(
+            (error.details as { reason_code?: unknown } | null)?.reason_code,
+          )
+        : (API_ERROR_DEFINITIONS[error.code].status ?? 500),
+      error.code,
+      error.message,
+      error.retry !== undefined,
+      error.retry?.afterSeconds,
+      error.details,
+    );
+  }
+  if (error instanceof InvalidCursorError) {
+    return new ApiHttpError(400, "BAD_REQUEST", "Invalid cursor");
+  }
+  return undefined;
 }
 
 // What the app answers around the handlers; route tests need not produce
@@ -521,18 +552,37 @@ function useErrorHandlers(
   app.notFound((context) =>
     errorResponse(context, 404, "NOT_FOUND", "Resource not found"),
   );
+  const logStorageFailure = (
+    context: Context<ApiEnvironment>,
+    storage: Record<string, string | number | null>,
+  ) =>
+    logger.warn("Storage unavailable during API request", {
+      method: context.req.method,
+      path: context.req.path,
+      ...storage,
+    });
   app.onError((error, context) => {
-    if (error instanceof ApiHttpError) {
-      if (error.retryAfterSeconds !== undefined) {
-        context.header("Retry-After", String(error.retryAfterSeconds));
+    // A service's refusal a route did not pass through mapped() answers the
+    // same as one it did.
+    const answer =
+      error instanceof ApiHttpError ? error : serviceErrorAnswer(error);
+    if (answer) {
+      // An unwrapped AuthorizationUndecidedError is a storage outage too: its
+      // answer is the storage 503, so its log is too.
+      if (!(error instanceof ApiHttpError)) {
+        const storage = storageFailureFields(error, pressure);
+        if (storage !== null) logStorageFailure(context, storage);
+      }
+      if (answer.retryAfterSeconds !== undefined) {
+        context.header("Retry-After", String(answer.retryAfterSeconds));
       }
       return errorResponse(
         context,
-        error.status,
-        error.code,
-        error.message,
-        error.retryable,
-        error.details,
+        answer.status,
+        answer.code,
+        answer.message,
+        answer.retryable,
+        answer.details,
       );
     }
     // A limit with no value this release accepts, or settings not read for
@@ -551,11 +601,7 @@ function useErrorHandlers(
     const storage = storageFailureFields(error, pressure);
     if (storage !== null) {
       const unavailable = storageUnavailableError();
-      logger.warn("Storage unavailable during API request", {
-        method: context.req.method,
-        path: context.req.path,
-        ...storage,
-      });
+      logStorageFailure(context, storage);
       context.header("Retry-After", String(unavailable.retryAfterSeconds));
       return errorResponse(
         context,
