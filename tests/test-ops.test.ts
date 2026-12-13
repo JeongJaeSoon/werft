@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import {
   chmod,
   mkdir,
@@ -41,12 +41,14 @@ import { refsOf } from "../scripts/lib/checkpoint-pins.ts";
 import {
   checkRender,
   decideUpgrade,
+  fetchReleaseManifest,
   notResumableOnPrevious,
   type ObjectStoreMode,
   parseReleaseManifest,
   probeRoundTrip,
   probeStore,
   type RenderedModel,
+  releaseRuntime,
   renderRefusal,
   settingsDigest,
   upgradeImpact,
@@ -3212,5 +3214,213 @@ describe("worker image upgrade impact", () => {
     });
     expect(previous.failClosed).toBe(false);
     expect(notResumableOnPrevious({ target, previous })).toEqual(["s1"]);
+  });
+});
+
+describe("the earlier builds a release's worker image resumes (release-runtime)", () => {
+  const own = {
+    engine: "claude",
+    sdkVersion: "0.3.334",
+    cliVersion: "2.1.334",
+    profileDigestScheme: 2,
+  };
+  const earlier = { sdkVersion: "0.3.319", cliVersion: "2.1.319" };
+  const release = () => {
+    const commit = randomBytes(20).toString("hex");
+    const image = "ghcr.io/example/werft-worker";
+    const digest = `sha256:${randomBytes(32).toString("hex")}`;
+    const manifest = {
+      schema: 1,
+      tag: "v0.7.0",
+      commit,
+      images: { worker: { image, digest } },
+      workerRuntime: { ...own, restorableRuntimes: [earlier] },
+    };
+    return { commit, workerImage: `${image}@${digest}`, manifest };
+  };
+  const merge = (
+    r: ReturnType<typeof release>,
+    manifest: () => Promise<string>,
+    imageRuntime: object = own,
+  ) =>
+    releaseRuntime({
+      imageRuntime: JSON.stringify(imageRuntime),
+      workerImage: r.workerImage,
+      sourceCommit: r.commit,
+      manifest,
+    });
+  const ownOnly = (note: string) => ({
+    runtime: JSON.stringify(own),
+    note: expect.stringContaining(note),
+  });
+
+  test("adds the release's earlier builds to what the image prints", async () => {
+    const r = release();
+    const merged = await merge(r, async () => JSON.stringify(r.manifest));
+    expect(JSON.parse(merged.runtime)).toEqual({
+      ...own,
+      restorableRuntimes: [earlier],
+    });
+    expect(merged.note).toBe(
+      "the worker image also resumes checkpoints of SDK 0.3.319 CLI 2.1.319, as its release names",
+    );
+  });
+
+  test("a manifest that cannot be read leaves the image its own build, and a list cached before goes", async () => {
+    const r = release();
+    const merged = await merge(
+      r,
+      async () => {
+        throw new Error("https://example.invalid answered 404");
+      },
+      { ...own, restorableRuntimes: [earlier] },
+    );
+    expect(merged).toEqual(
+      ownOnly(
+        "could not read the release manifest: https://example.invalid answered 404; the worker image resumes only checkpoints of its own build",
+      ),
+    );
+  });
+
+  test.each([
+    ["not JSON", () => "{", "the release manifest is not JSON"],
+    [
+      "no workerRuntime",
+      (m: ReturnType<typeof release>["manifest"]) =>
+        JSON.stringify({ ...m, workerRuntime: undefined }),
+      "has no commit, worker image or workerRuntime",
+    ],
+    [
+      "a list naming the image's own build",
+      (m: ReturnType<typeof release>["manifest"]) =>
+        JSON.stringify({
+          ...m,
+          workerRuntime: {
+            ...own,
+            restorableRuntimes: [
+              { sdkVersion: own.sdkVersion, cliVersion: own.cliVersion },
+            ],
+          },
+        }),
+      "restorableRuntimes must be {sdkVersion, cliVersion} builds other than its own",
+    ],
+    [
+      "a list entry with a field more",
+      (m: ReturnType<typeof release>["manifest"]) =>
+        JSON.stringify({
+          ...m,
+          workerRuntime: {
+            ...own,
+            restorableRuntimes: [{ ...earlier, engine: "claude" }],
+          },
+        }),
+      "restorableRuntimes must be {sdkVersion, cliVersion} builds other than its own",
+    ],
+  ])("a broken manifest (%s) adds nothing", async (_, body, note) => {
+    const r = release();
+    expect(await merge(r, async () => body(r.manifest))).toEqual(ownOnly(note));
+  });
+
+  test.each([
+    [
+      "another commit",
+      (m: ReturnType<typeof release>["manifest"]) => ({
+        ...m,
+        commit: randomBytes(20).toString("hex"),
+      }),
+      "the release manifest is of commit",
+    ],
+    [
+      "another worker image",
+      (m: ReturnType<typeof release>["manifest"]) => ({
+        ...m,
+        images: {
+          worker: {
+            ...m.images.worker,
+            digest: `sha256:${randomBytes(32).toString("hex")}`,
+          },
+        },
+      }),
+      "the release manifest's worker is",
+    ],
+    [
+      "another CLI build than the image prints",
+      (m: ReturnType<typeof release>["manifest"]) => ({
+        ...m,
+        workerRuntime: { ...m.workerRuntime, cliVersion: "2.1.335" },
+      }),
+      "differs from what the worker image prints (cliVersion)",
+    ],
+  ])("a manifest of %s adds nothing", async (_, edit, note) => {
+    const r = release();
+    expect(
+      await merge(r, async () => JSON.stringify(edit(r.manifest))),
+    ).toEqual(ownOnly(note));
+  });
+
+  test("a release that names no earlier build says so", async () => {
+    const r = release();
+    const merged = await merge(r, async () =>
+      JSON.stringify({ ...r.manifest, workerRuntime: own }),
+    );
+    expect(merged).toEqual(ownOnly("the release names no earlier build"));
+  });
+
+  test("the manifest of a tag comes from its GitHub Release; no tag or an error answer is a refusal", async () => {
+    const asked: string[] = [];
+    const answer =
+      (status: number) =>
+      async (url: string | URL | Request): Promise<Response> => {
+        asked.push(String(url));
+        return new Response("{}", { status });
+      };
+    expect(
+      await fetchReleaseManifest("v0.7.0", answer(200) as typeof fetch),
+    ).toBe("{}");
+    expect(asked).toEqual([
+      "https://github.com/JeongJaeSoon/werft/releases/download/v0.7.0/release-manifest.json",
+    ]);
+    await expect(
+      fetchReleaseManifest("v0.7.0", answer(404) as typeof fetch),
+    ).rejects.toThrow("answered 404");
+    await expect(
+      fetchReleaseManifest("", answer(200) as typeof fetch),
+    ).rejects.toThrow("no v* release tag points at the source commit");
+    expect(asked).toHaveLength(2);
+  });
+
+  test("the CLI prints the runtime, then the line test-ops.sh logs", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "test-ops-runtime-"));
+    try {
+      const r = release();
+      await writeFile(join(dir, "runtime.json"), JSON.stringify(own));
+      await writeFile(join(dir, "release.json"), JSON.stringify(r.manifest));
+      const args = (source: string[]) => [
+        "bun",
+        "run",
+        join(repoRoot, "scripts/lib/test-ops.ts"),
+        "release-runtime",
+        join(dir, "runtime.json"),
+        r.workerImage,
+        r.commit,
+        ...source,
+      ];
+      const found = Bun.spawnSync(args(["--file", join(dir, "release.json")]));
+      expect(found.exitCode).toBe(0);
+      const [runtime, note, ...rest] = found.stdout.toString().split("\n");
+      expect(JSON.parse(runtime as string).restorableRuntimes).toEqual([
+        earlier,
+      ]);
+      expect(note).toContain("also resumes checkpoints of SDK 0.3.319");
+      expect(rest).toEqual([""]);
+      const missing = Bun.spawnSync(args(["--file", join(dir, "absent")]));
+      expect(missing.exitCode).toBe(0);
+      expect(missing.stdout.toString()).toContain(
+        "could not read the release manifest",
+      );
+      expect(Bun.spawnSync(args(["--url", "x"])).exitCode).toBe(2);
+    } finally {
+      await rm(dir, { force: true, recursive: true });
+    }
   });
 });

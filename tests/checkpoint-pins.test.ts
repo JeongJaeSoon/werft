@@ -2162,7 +2162,11 @@ describe("scripts/lib/checkpoint-pins-cli.ts, run as restore.sh and verify-resto
   }
 
   /** The image runtime the script asks docker for, from the real image-runtime code. */
-  function fakeDocker(imageId: string, realSpawn: typeof Bun.spawn) {
+  function fakeDocker(
+    imageId: string,
+    realSpawn: typeof Bun.spawn,
+    build: Record<string, string>,
+  ) {
     return (...args: unknown[]) => {
       const [command, options = {}] = args as [string[], { stdin?: Blob }];
       // The plan check runs git too, through the same spawn.
@@ -2172,9 +2176,10 @@ describe("scripts/lib/checkpoint-pins-cli.ts, run as restore.sh and verify-resto
       const answer = async (): Promise<string> => {
         if (command[1] === "image") return `${imageId}\n`;
         if (command[1] === "run" && options.stdin !== undefined) {
-          return JSON.stringify(
-            imageRuntimeOf(JSON.parse(await options.stdin.text())),
-          );
+          return JSON.stringify({
+            ...imageRuntimeOf(JSON.parse(await options.stdin.text())),
+            ...build,
+          });
         }
         throw new Error(`docker ${command.slice(1).join(" ")}`);
       };
@@ -2200,7 +2205,10 @@ describe("scripts/lib/checkpoint-pins-cli.ts, run as restore.sh and verify-resto
   async function runCli(
     args: string[],
     scenario: Wiring,
-    { docker = false }: { docker?: boolean } = {},
+    {
+      docker = false,
+      build = {},
+    }: { docker?: boolean; build?: Record<string, string> } = {},
   ) {
     wiring = scenario;
     const stdout: string[] = [];
@@ -2227,6 +2235,7 @@ describe("scripts/lib/checkpoint-pins-cli.ts, run as restore.sh and verify-resto
           fakeDocker(
             `sha256:${randomBytes(32).toString("hex")}`,
             realSpawn,
+            build,
           ) as never,
         )
       : undefined;
@@ -2563,5 +2572,63 @@ describe("scripts/lib/checkpoint-pins-cli.ts, run as restore.sh and verify-resto
     expect(checks).toContain(`${w.live}@1`);
     expect(recorded).not.toContain(w.due);
     expect(run.exitCode).toBe(0);
+  });
+
+  test("the upgrade gate's plans hold a pointer of an earlier build the image's release names to its own build, and only those", async () => {
+    await withDir(async (dir) => {
+      const w = await scenario(dir, null);
+      try {
+        expect((await runCli(["repin", dir], w)).exitCode).toBe(0);
+        // The target image is a later build; the checkpoints were sealed on
+        // CLAUDE_RUNTIME_FINGERPRINT's.
+        const later = { sdkVersion: "9.9.8", cliVersion: "9.9.9" };
+        const plans = (extra: string[]) =>
+          runCli(["plans", "--image", IMAGE, ...extra], w, {
+            docker: true,
+            build: later,
+          });
+        const listed = join(dir, "restorable.json");
+        await writeFile(
+          listed,
+          JSON.stringify([
+            {
+              sdkVersion: CLAUDE_RUNTIME_FINGERPRINT.sdkVersion,
+              cliVersion: CLAUDE_RUNTIME_FINGERPRINT.cliVersion,
+            },
+          ]),
+        );
+        const resumed = await plans(["--restorable-runtimes", listed]);
+        expect(
+          resumed.stdout.filter((line) => line.startsWith("FAIL")),
+        ).toEqual([]);
+        expect(
+          resumed.stdout.filter((line) =>
+            line.startsWith(`PASS ${w.live}@0 plan`),
+          ),
+        ).toHaveLength(1);
+        expect(resumed.exitCode).toBe(0);
+
+        const unlisted = await plans([]);
+        expect(
+          unlisted.stdout.filter((line) =>
+            line.startsWith(
+              `FAIL ${w.live}@0 plan: incompatible with the target image (checkpoint → image): `,
+            ),
+          ),
+        ).toHaveLength(1);
+        expect(unlisted.exitCode).toBe(5);
+
+        const other = join(dir, "other.json");
+        await writeFile(
+          other,
+          JSON.stringify([{ sdkVersion: "0.0.1", cliVersion: "0.0.1" }]),
+        );
+        expect((await plans(["--restorable-runtimes", other])).exitCode).toBe(
+          5,
+        );
+      } finally {
+        await w.pg.close();
+      }
+    });
   });
 });
