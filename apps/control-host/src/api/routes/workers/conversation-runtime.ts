@@ -79,6 +79,7 @@ export function registerConversationRuntimeRoutes(
         ...(body.first_poll === undefined
           ? {}
           : { firstPoll: body.first_poll }),
+        ...(body.takes === undefined ? {} : { takes: body.takes }),
         stop:
           deps.stop === undefined ? gone : AbortSignal.any([deps.stop, gone]),
       });

@@ -3,6 +3,7 @@ import { CONVERSATION_TURN_DECISION_VALUES } from "../domain/conversation.ts";
 import {
   CONVERSATION_DECISION_TOOL_NAMES,
   CONVERSATION_PROPOSAL_EVIDENCE_MAX,
+  CONVERSATION_TURN_TAKES,
   conversationDecisionSchema,
   conversationDecisionTools,
   conversationNextTurnRequestSchema,
@@ -161,32 +162,51 @@ describe("what a runtime says it knows when it asks for a turn", () => {
       }).known_decision_tools,
     ).toEqual(["reply", "later_tool"]);
   });
+
+  test("a runtime from before the field names no turn field it takes, and a later runtime's name is no error", () => {
+    expect(
+      conversationNextTurnRequestSchema.parse(request).takes,
+    ).toBeUndefined();
+    expect(
+      conversationNextTurnRequestSchema.parse({
+        ...request,
+        takes: [...CONVERSATION_TURN_TAKES, "later_field"],
+      }).takes,
+    ).toEqual(["reads_first", "later_field"]);
+    for (const takes of ["reads_first", [""], [7]]) {
+      expect(
+        conversationNextTurnRequestSchema.safeParse({ ...request, takes })
+          .success,
+      ).toBe(false);
+    }
+  });
 });
 
+const turn = {
+  turn_id: crypto.randomUUID(),
+  lease_id: crypto.randomUUID(),
+  lease_expires_at: "2026-11-24T00:02:30.000Z",
+  scope: {
+    workspace_id: crypto.randomUUID(),
+    agent_id: crypto.randomUUID(),
+    conversation_id: crypto.randomUUID(),
+    topic_id: crypto.randomUUID(),
+  },
+  model: "claude-haiku-5",
+  provider: {
+    kind: "anthropic",
+    endpoint: "https://api.anthropic.com",
+    auth: {
+      kind: "egress_token",
+      token: ["wec", "one-call-token"].join("_"),
+    },
+  },
+  call: { max_tokens: 2_048 },
+  input: { id: crypto.randomUUID(), text: "hello" },
+  fresh_input: { id: crypto.randomUUID(), text: "assembled: hello" },
+};
+
 describe("the memory folder a conversation turn carries", () => {
-  const turn = {
-    turn_id: crypto.randomUUID(),
-    lease_id: crypto.randomUUID(),
-    lease_expires_at: "2026-11-24T00:02:30.000Z",
-    scope: {
-      workspace_id: crypto.randomUUID(),
-      agent_id: crypto.randomUUID(),
-      conversation_id: crypto.randomUUID(),
-      topic_id: crypto.randomUUID(),
-    },
-    model: "claude-haiku-5",
-    provider: {
-      kind: "anthropic",
-      endpoint: "https://api.anthropic.com",
-      auth: {
-        kind: "egress_token",
-        token: ["wec", "one-call-token"].join("_"),
-      },
-    },
-    call: { max_tokens: 2_048 },
-    input: { id: crypto.randomUUID(), text: "hello" },
-    fresh_input: { id: crypto.randomUUID(), text: "assembled: hello" },
-  };
   const file = { path: "notes/a.md", body: "a\n" };
 
   test("a turn without it parses, and one with it keeps path and body alone", () => {
@@ -216,6 +236,33 @@ describe("the memory folder a conversation turn carries", () => {
       expect(() =>
         conversationRuntimeTurnSchema.parse({ ...turn, memory }),
       ).toThrow();
+    }
+  });
+});
+
+describe("the earlier reads a conversation turn carries", () => {
+  test("every field a runtime may say it takes is one a turn may leave out", () => {
+    for (const field of CONVERSATION_TURN_TAKES) {
+      expect(
+        conversationRuntimeTurnSchema.shape[field].safeParse(undefined),
+      ).toEqual({ success: true, data: undefined });
+    }
+  });
+
+  test("a turn names the read tools an earlier try used, in order; a first try names none, and an empty list is no turn", () => {
+    expect(conversationRuntimeTurnSchema.parse(turn)).not.toHaveProperty(
+      "reads_first",
+    );
+    const names = ["read_thread", "read_turns", "later_read"];
+    expect(
+      conversationRuntimeTurnSchema.parse({ ...turn, reads_first: names })
+        .reads_first,
+    ).toEqual(names);
+    for (const reads_first of [[], [""], "read_thread", [{ tool: "x" }]]) {
+      expect(
+        conversationRuntimeTurnSchema.safeParse({ ...turn, reads_first })
+          .success,
+      ).toBe(false);
     }
   });
 });

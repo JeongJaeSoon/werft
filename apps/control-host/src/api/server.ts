@@ -1938,6 +1938,7 @@ const conversationTurns = createConversationRuntimeTurns({
       scope.workspace_id as WorkspaceId,
       scope.agent_id as AgentId,
     ),
+  earlierReads: conversationReadToolStore.earlierReads,
   ...(conversationTurnNotifier === undefined
     ? {}
     : { wakeup: conversationTurnNotifier }),

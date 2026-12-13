@@ -276,11 +276,26 @@ export const conversationRuntimeTurnSchema = z
       })
       .strict()
       .optional(),
+    /**
+     * The read tools an earlier try of this turn's input used, by name, in
+     * the order it first used them: a new session reads them again, as of
+     * now, before its engine's first word. Only in a turn handed to a runtime
+     * that said it takes the field (`takes`); absent on a first try, and
+     * when no earlier try read anything.
+     */
+    reads_first: z.array(z.string().min(1).max(64)).min(1).max(32).optional(),
   })
   .strict();
 export type ConversationRuntimeTurn = z.infer<
   typeof conversationRuntimeTurnSchema
 >;
+/**
+ * The turn fields a runtime names in `takes`. A runtime reads a turn strictly,
+ * and one it cannot read holds its lease to the end, so the control host puts
+ * such a field only in a turn for a runtime that named it.
+ */
+export const CONVERSATION_TURN_TAKES = ["reads_first"] as const;
+export type ConversationTurnTake = (typeof CONVERSATION_TURN_TAKES)[number];
 
 export const CONVERSATION_TURN_FAILURE_VALUES = [
   // The engine ended the turn without a clean answer.
@@ -343,6 +358,13 @@ export const conversationNextTurnRequestSchema = z
      * A runtime older than this field sends none, and waits those out.
      */
     first_poll: z.boolean().optional(),
+    /**
+     * The turn fields past the first release's that the runtime reads
+     * (`CONVERSATION_TURN_TAKES`), by name; a runtime older than this field
+     * sends none, and is handed none of them. A name this control host does
+     * not know is passed over.
+     */
+    takes: z.array(z.string().min(1).max(64)).max(32).optional(),
   })
   .strict();
 export type ConversationNextTurnRequest = z.infer<
