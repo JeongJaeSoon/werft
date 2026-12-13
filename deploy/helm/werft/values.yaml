@@ -286,14 +286,17 @@ egressProxy:
   replicas: 2
   # The proxy solves its request body rooms from this memory at start,
   # leaving 512 MiB of headroom: the three rooms first, to 512 + 512 + 128
-  # MiB, then the forward queues up to 2048 MiB, then what is left to the
+  # MiB; then one eighth of what they leave to connections at rest and the
+  # rest to the forward queues, up to 2048 MiB; then what is left to the
   # rooms. At 5120Mi: 1152 MiB of bodies x 2.02 RSS per body byte, the most
-  # measured on Linux = 2327 MiB + 64 MiB response queues + 1065 MiB forward
-  # queues x 1.84 RSS per queue byte = 1960 MiB + 256 MiB Bun = 4607 MiB,
-  # 513 MiB under this. The working is in infra/compose.core.yml. The forward
-  # queues are counted in bytes, all connections together; how many
-  # connections one proxy holds comes from its open-file limit (a quarter of
-  # it), not from this memory.
+  # measured on Linux = 2327 MiB + 64 MiB response queues + 245 MiB for
+  # connections + 932 MiB forward queues x 1.84 RSS per queue byte = 1715 MiB
+  # + 256 MiB Bun = 4607 MiB, 513 MiB under this. The working is in
+  # infra/compose.core.yml. The forward queues are counted in bytes, all
+  # connections together. How many connections one proxy holds is what the
+  # connections' 245 MiB carries at 10 KiB each (25,088), or a quarter of the
+  # open-file limit where that is fewer, and never under 256; the proxy logs
+  # at start which one set it.
   resources:
     requests: {cpu: 100m, memory: 512Mi}
     limits: {memory: 5120Mi}

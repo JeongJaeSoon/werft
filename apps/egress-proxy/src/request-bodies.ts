@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { behind, type Place } from "./exchange-line.ts";
 import type { ProxyLogger } from "./logger.ts";
+import { connectionsFor } from "./open-files.ts";
 import type { EgressPurpose } from "./purposes.ts";
 
 /**
@@ -314,8 +315,12 @@ export function bodyRoomsAtStart(
     );
   } else if (leftMib !== null && leftMib < BODY_ROOM_HEADROOM_MIB) {
     // The rooms' floors can keep the solving from leaving the headroom.
+    const floor =
+      connectionMib === 0
+        ? `; the connections get no memory share and run at their floor of ${connectionsFor(null)}`
+        : "";
     logger.warn(
-      `Request body rooms and the queue room leave ${Math.round(leftMib)} MiB of the container memory free when full, under the ${BODY_ROOM_HEADROOM_MIB} MiB headroom; queues running past their sizes in one read may run the proxy out of memory`,
+      `Request body rooms and the queue room leave ${Math.round(leftMib)} MiB of the container memory free when full, under the ${BODY_ROOM_HEADROOM_MIB} MiB headroom${floor}; queues running past their sizes in one read may run the proxy out of memory`,
       roomFields,
     );
   }

@@ -348,6 +348,12 @@ describe("bodyRoomsAtStart", () => {
     expect(warnings).toHaveLength(1);
     expect(warnings[0]?.message).toContain("461 MiB");
     expect(warnings[0]?.message).toContain("under the 512 MiB headroom");
+    // The connections' share is 0 here, so they run at the 256 floor, and
+    // the warning says so.
+    expect(connectionsWithin(1_048_576, connectionsInMib(0)).count).toBe(256);
+    expect(warnings[0]?.message).toContain(
+      "no memory share and run at their floor of 256",
+    );
     expect(warnings[0]?.fields).toMatchObject({
       memoryMib: 3072,
       leftMib: 461,
