@@ -78,6 +78,27 @@ describe("native SDK message mapping", () => {
     expect(JSON.stringify(frame.envelope)).not.toContain("not_run");
   });
 
+  test("a user message's text, the notice a resume puts ahead of its input included, is no event: what the person wrote is shown from the turn", () => {
+    const frame = frameFromNativeMessage(
+      {
+        type: "user",
+        message: {
+          role: "user",
+          content: [
+            {
+              type: "text",
+              text: "지침이 바뀌었어요. 새 지침이 앞 것보다 우선해요:",
+            },
+            { type: "text", text: "what the person wrote" },
+          ],
+        },
+      },
+      "correlation-1",
+      "cursor",
+    );
+    expect(frame.events).toEqual([]);
+  });
+
   test("keeps partials only in the native envelope and versions unknown events", () => {
     const partial = frameFromNativeMessage(
       { type: "stream_event", event: { type: "content_block_delta" } },
