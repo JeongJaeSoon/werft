@@ -430,7 +430,21 @@ export function createEgressAuthorizer(
           default:
             return body.purpose === "provider"
               ? authorizeProvider(deps, body, request)
-              : deps.gateway.authorizeEgress(body);
+              : deps.gateway.authorizeEgress({
+                  ...body,
+                  registeredPrivateUpstream: proxyKeepsTo(
+                    request,
+                    "registered-private-upstream",
+                  ),
+                  registeredPublicDeny: proxyKeepsTo(
+                    request,
+                    "registered-public-deny",
+                  ),
+                  registeredUpstreamRoutes: proxyKeepsTo(
+                    request,
+                    REGISTERED_UPSTREAM_ROUTES,
+                  ),
+                });
         }
       },
       {

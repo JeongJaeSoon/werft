@@ -1895,6 +1895,61 @@ describe("the object store route's answers", () => {
   });
 });
 
+describe("egress authorizer: a repository's grant", () => {
+  test("is asked with what the proxy keeps to, so a git host is marked for one that keeps the marks on every route", async () => {
+    const asked: unknown[] = [];
+    const refuse = async () => {
+      throw new Error("not this route");
+    };
+    authorize = createEgressAuthorizer({
+      gateway: {
+        authorizeEgress: (async (request: unknown) => {
+          asked.push(request);
+          return {
+            session_id: "s",
+            attempt_id: "a",
+            upstream: { url: "https://git.example.com/o/r.git", headers: [] },
+          };
+        }) as never,
+        authorizeObjectAccess: refuse,
+        authorizeMeteredCallEgress: async () => null,
+        recordMeteredCallUsage: refuse,
+        authorizePackagesEgress: refuse,
+        recordProviderUsage: refuse,
+        authorizeJudgmentEgress: refuse,
+        recordJudgmentUsage: refuse,
+        authorizeMcpEgress: refuse,
+      },
+      logger: createLogger({ sinks: [] }),
+      token: AUTHORIZER_TOKEN,
+    });
+    const body = { token: "t", purpose: "repository" };
+    for (const features of [
+      "registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes",
+      "",
+    ]) {
+      expect(
+        (await ask(body, { headers: { [EGRESS_FEATURES_HEADER]: features } }))
+          .status,
+      ).toBe(200);
+    }
+    expect(asked).toEqual([
+      {
+        ...body,
+        registeredPrivateUpstream: true,
+        registeredPublicDeny: true,
+        registeredUpstreamRoutes: true,
+      },
+      {
+        ...body,
+        registeredPrivateUpstream: false,
+        registeredPublicDeny: false,
+        registeredUpstreamRoutes: false,
+      },
+    ]);
+  });
+});
+
 describe("egress authorizer: remote MCP", () => {
   const RECEIPT = "0a1b2c3d-0000-5000-8000-000000000001";
   function withMcp(
