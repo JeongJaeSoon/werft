@@ -166,6 +166,16 @@ SDK を上げるリリースでは、イメージが載せるランタイムの�
 
 `v0.6.12` へ上げるインストールは、変更履歴の `v0.6.12` の節で作業を読みます。[2. control-host → egress proxy → worker の順序](#2-control-host--egress-proxy--worker-순서)のとおり、control-host（api）を先に上げ、次に egress proxy と会話ランタイム、最後に worker を上げます。これまでの節と違い、この版は egress proxy を先に上げません。新しい egress proxy は判定呼び出しを送る前に api の呼び出し台帳を開こうとし、以前の api はそれを拒否します。そのため proxy を先に上げると、api を上げるまで判定呼び出しが `503` で止まり、判定は 1 分、5 分、30 分後に再試行されます。検証用の環境では、api を上げてから 4 分 9 秒後に回復しました。約 36 分以内に api が上がらないと、その判定は失敗します。新しい会話ランタイムも、以前の api が要求を `400` で拒否するためターンを受け取れず、終了と再起動を繰り返すので、api を上げた後に起動します。新しい worker イメージは、新しい api と egress proxy を上げた後に上げます。以前の egress proxy は新しい worker の `POST /egress-bind` に `400` で答え、その attempt は許可アドレスなしで始まります。api は web コンソールより先に、または一緒に上げます。Bun が 1.3.14 から 1.4.5 に上がるので、checkout で構築したインストールは host の Bun を 1.4.5 に替えて `bun install --frozen-lockfile` をもう一度実行します。運用者 CLI のパスが `apps/control-host/src/api/` から `apps/control-host/src/cli/` に変わるので、スクリプトや cron のパスを替えます。`JUDGMENT_BUFFER_DISK_MB` を api と reconciler に同じ値で渡し（既定は 1024）、Slack アプリは管理者がもう一度承認します（`im:write`）。egress proxy を NodePort や LoadBalancer で worker に公開している場合は、`externalTrafficPolicy: Local` のときだけ使います。migration は `0481` から `0493` までの 13 個で、表を書き直しません。`lock_timeout`（30 秒）を置いた migration はロックを取れないと失敗するので、そのときは migrate をもう一度実行します。`0489` は `workspaces` と `agents` に外部キーを付ける間 `lock_timeout` がなくロックを待つので、書き込みの多い時間帯を避けて上げます。`0485` は使わない表二つを行ごと削除するので、その行が必要なら上げる前にバックアップします。セッション整理はこの版では無効で、`0492` が作る表は空のままです。戻すときは前の release ファイルで `upgrade` をもう一度呼びます。以前のイメージは新しい表と列を読まないので、消すものはありません。`0493` の後で以前のイメージに戻すのは、送っていない `task_proposal` の Slack 投稿がないときだけです。
 
+<a id="안-쓰는-세션-정리를-켤-수-있는-릴리스" />
+### 使われていないセッションの整理をオンにできるリリース
+
+このリリースから、組織の管理者（admin）は設置の設定 `session_cleanup_after_days`（コンソールの実行の設定「使われていないセッションの整理」）で、長く使われていないセッションを知らせ、隠し、完全に削除させることができます（[使われていないセッションの整理](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리)）。既定は 0（オフ）なので、上げるだけではどのセッションも知らせず削除もしません。migration はありません。
+
+- **api は web より先に、または一緒に上げます.** 以前の api がこのキーなしで答えても、新しい web はほかの実行の設定を表示して保存しますが、整理の欄は api を上げた後にだけ表示されます。
+- **オンにする前に、すべての構成要素をこのリリースに上げます.** api、slack、scheduler、reconciler、maintenance、web のすべてです。以前のリリースの構成要素は削除したセッションを隠さず、普通のセッションとして扱います。
+- **purge job の予定を確かめます.** compose は `maintenance` が毎週 checkpoint GC とセッションイベントの保管の後に purge job を実行します。Kubernetes は CronJob `sessionPurge.schedule`（既定 `0 6 * * *`）が毎日実行します。purge job はバックアップと重ならないようにします（[Kubernetes 設置](/run-server/self-hosting/backup-and-restore#kubernetes-설치)）。
+- **戻す.** 前の release ファイルで `upgrade` をもう一度呼びます。以前のリリースはこの設定を読まないので、新しく知らせたり削除したりせず、すでに削除したセッションを隠すこともありません。保存した値は DB に残り、もう一度上げるとその値で動きます。
+
 <a id="egress_allowlist를-허용-주소로-옮기는-릴리스" />
 ### `EGRESS_ALLOWLIST` を許可アドレスへ移すリリース
 

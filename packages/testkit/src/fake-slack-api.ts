@@ -70,6 +70,8 @@ export type FakeSlackWebApi = {
    * Posts an event to `url` as Slack would, signed with the app's secret:
    * `ageSeconds` backdates the timestamp (negative: from the future),
    * `challenge` sends a url_verification instead. Answers what came back.
+   * A `retryNum` names why that event's last delivery failed: `http_error`
+   * for an answer outside 2xx, `http_timeout` for none (or no failure seen).
    */
   sendEvent(input: SendSlackEventInput): Promise<{
     status: number;
@@ -903,6 +905,9 @@ export function createFakeSlackWebApi(
     return { code, state: query.get("state") };
   }
 
+  // Why an event's last delivery failed, as Slack names it on the retry:
+  // an answer outside 2xx is http_error, no answer http_timeout.
+  const failedDeliveries = new Map<string, "http_error" | "http_timeout">();
   async function sendEvent(input: SendSlackEventInput) {
     const app = deletedApps.get(input.appId) ?? appOf(input.appId);
     const envelope =
@@ -920,31 +925,41 @@ export function createFakeSlackWebApi(
           };
     const body = JSON.stringify(envelope);
     const sentAt = Math.floor(Date.now() / 1000) - (input.ageSeconds ?? 0);
-    const response = await fetch(input.url, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        ...signSlackRequest(app.signingSecret, body, sentAt),
-        ...(input.retryNum === undefined
-          ? {}
-          : {
-              "X-Slack-Retry-Num": String(input.retryNum),
-              "X-Slack-Retry-Reason": "http_timeout",
-            }),
-      },
-      body,
-      signal: AbortSignal.timeout(10_000),
-    });
+    const eventId = "event_id" in envelope ? envelope.event_id : null;
+    let response: Response;
+    try {
+      response = await fetch(input.url, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          ...signSlackRequest(app.signingSecret, body, sentAt),
+          ...(input.retryNum === undefined
+            ? {}
+            : {
+                "X-Slack-Retry-Num": String(input.retryNum),
+                "X-Slack-Retry-Reason":
+                  (eventId === null
+                    ? undefined
+                    : failedDeliveries.get(eventId)) ?? "http_timeout",
+              }),
+        },
+        body,
+        signal: AbortSignal.timeout(10_000),
+      });
+    } catch (error) {
+      if (eventId !== null) failedDeliveries.set(eventId, "http_timeout");
+      throw error;
+    }
+    if (eventId !== null) {
+      if (response.ok) failedDeliveries.delete(eventId);
+      else failedDeliveries.set(eventId, "http_error");
+    }
     const text = await response.text();
     let answer: unknown = text;
     try {
       answer = JSON.parse(text);
     } catch {}
-    return {
-      status: response.status,
-      body: answer,
-      eventId: "event_id" in envelope ? envelope.event_id : null,
-    };
+    return { status: response.status, body: answer, eventId };
   }
 
   async function paramsOf(request: Request, url: URL) {

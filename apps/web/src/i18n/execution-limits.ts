@@ -254,6 +254,35 @@ export const executionLimitsKo = {
   "limits.archive.refused": "보관 작업이 아무것도 옮기지 않고 실패로 끝납니다.",
   "limits.archive.applies": "저장하면 다음 보관 실행부터 적용됩니다.",
   "limits.archive.saved": "세션 기록 보관 설정을 저장했습니다.",
+  "limits.cleanup.title": "안 쓰는 세션 정리",
+  "limits.cleanup.hint":
+    "오래 쓰지 않은 세션을 미리 알린 뒤 지우고, 되살리기 기간이 지나면 완전히 지웁니다.",
+  "limits.cleanup.detail":
+    "지울 날 7일 전에 세션의 Slack 스레드와 정리 목록으로 알립니다. 지운 세션은 7일 동안 워크스페이스 관리자가 되살릴 수 있고, 그 뒤 대화 기록과 스냅샷을 완전히 지웁니다. 작업 공간의 파일도 지워집니다. 사용량·비용 기록과 PR 목록은 남습니다.",
+  "limits.cleanup.daysLabel": "지우기까지 쓰지 않은 기간 (일)",
+  "limits.cleanup.daysUnit": "일",
+  "limits.cleanup.daysValue": "{value}일",
+  "limits.cleanup.off": "정리하지 않음(0)",
+  "limits.cleanup.daysInvalid":
+    "0(정리하지 않음) 또는 {min}부터 {max}까지의 정수(일)를 적으세요.",
+  "limits.cleanup.refused": "정리가 아무 세션도 알리거나 지우지 않습니다.",
+  "limits.cleanup.applies": "저장하면 다음 정리 실행부터 적용됩니다.",
+  "limits.cleanup.saved": "안 쓰는 세션 정리 설정을 저장했습니다.",
+  "limits.cleanup.offCount":
+    "지운 세션 {count}개는 되살리지 않으면 정해진 날에 완전히 지워집니다.",
+  "limits.cleanup.offPlain":
+    "이미 지운 세션은 되살리지 않으면 정해진 날에 완전히 지워집니다.",
+  "limits.cleanup.offLink": "지운 세션 보기",
+  "limits.cleanup.confirmTitle": "안 쓰는 세션 정리를 켤까요?",
+  "limits.cleanup.confirmDelete":
+    "{days}일 동안 쓰지 않은 세션을 지웁니다. 지울 날 7일 전에 세션의 Slack 스레드와 정리 목록으로 알립니다.",
+  "limits.cleanup.confirmRestore":
+    "지운 세션은 7일 동안 워크스페이스 관리자가 되살릴 수 있습니다. 그 뒤에는 대화 기록과 스냅샷을 완전히 지웁니다. 작업 공간의 파일도 지워집니다.",
+  "limits.cleanup.confirmKeep":
+    "사용량·비용 기록, 감사 기록, 밖에 남긴 결과(PR·commit·Slack 글)와 PR 목록은 남습니다.",
+  "limits.cleanup.confirmSpared":
+    "알림 뒤 스레드에 말을 걸거나, 사람의 답을 기다리거나, 지금 도는 세션은 지우지 않습니다.",
+  "limits.cleanup.confirm": "켜기",
   "limits.archive.unavailable.object_store_disabled":
     "API의 오브젝트 스토리지 설정으로 보면 이 설치는 세션 기록을 보관하지 않습니다. 오브젝트 스토리지가 꺼져 있습니다(CHECKPOINT_OBJECT_STORE=disabled). 값은 저장해 둘 수 있고, 보관할 수 있게 된 뒤의 실행부터 씁니다.",
   "limits.archive.unavailable.unversioned":
@@ -516,6 +545,36 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.archive.refused": "the archive job moves nothing and fails.",
     "limits.archive.applies": "A save applies from the next archive run on.",
     "limits.archive.saved": "Saved the session event archive settings.",
+    "limits.cleanup.title": "Unused session cleanup",
+    "limits.cleanup.hint":
+      "Deletes sessions unused for long after a notice, and purges them once their restore period is over.",
+    "limits.cleanup.detail":
+      "7 days before the deletion date, the session's Slack thread and the cleanup list announce it. A workspace admin can restore a deleted session for 7 days; after that its conversation and snapshots are purged. The files in its workspace are deleted too. Usage and cost records and the pull request list stay.",
+    "limits.cleanup.daysLabel": "Unused before deleting (days)",
+    "limits.cleanup.daysUnit": "days",
+    "limits.cleanup.daysValue": "{value} days",
+    "limits.cleanup.off": "no cleanup (0)",
+    "limits.cleanup.daysInvalid":
+      "Enter 0 (no cleanup) or a whole number of days from {min} to {max}.",
+    "limits.cleanup.refused":
+      "the cleanup neither announces nor deletes any session.",
+    "limits.cleanup.applies": "A save applies from the next cleanup run on.",
+    "limits.cleanup.saved": "Saved the unused session cleanup settings.",
+    "limits.cleanup.offCount":
+      "The {count} deleted sessions are still purged on their set dates unless restored.",
+    "limits.cleanup.offPlain":
+      "Sessions already deleted are still purged on their set dates unless restored.",
+    "limits.cleanup.offLink": "See deleted sessions",
+    "limits.cleanup.confirmTitle": "Turn on unused session cleanup?",
+    "limits.cleanup.confirmDelete":
+      "Sessions unused for {days} days are deleted. 7 days before the deletion date, the session's Slack thread and the cleanup list announce it.",
+    "limits.cleanup.confirmRestore":
+      "A workspace admin can restore a deleted session for 7 days. After that its conversation and snapshots are purged. The files in its workspace are deleted too.",
+    "limits.cleanup.confirmKeep":
+      "Usage and cost records, audit records, what it left outside (pull requests, commits, Slack posts) and the pull request list stay.",
+    "limits.cleanup.confirmSpared":
+      "A session spoken to in its thread after the notice, waiting for a person's answer, or running now is not deleted.",
+    "limits.cleanup.confirm": "Turn on",
     "limits.archive.unavailable.object_store_disabled":
       "By the API's object store settings, this installation does not archive session events: the object store is off (CHECKPOINT_OBJECT_STORE=disabled). The values can still be saved, and apply from the first run after archiving becomes possible.",
     "limits.archive.unavailable.unversioned":
@@ -786,6 +845,38 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.archive.refused": "保管ジョブは何も移さず、失敗で終わります。",
     "limits.archive.applies": "保存すると次の保管の実行から適用されます。",
     "limits.archive.saved": "セッション記録の保管の設定を保存しました。",
+    "limits.cleanup.title": "使われていないセッションの整理",
+    "limits.cleanup.hint":
+      "長く使われていないセッションを事前にお知らせしてから削除し、復元できる期間が過ぎると完全に削除します。",
+    "limits.cleanup.detail":
+      "削除日の 7 日前に、セッションの Slack スレッドと整理の一覧でお知らせします。削除したセッションは 7 日間ワークスペースの管理者が復元でき、その後は会話の記録とスナップショットを完全に削除します。作業スペースのファイルも削除されます。使用量・コストの記録と PR の一覧は残ります。",
+    "limits.cleanup.daysLabel": "削除までの未使用期間 (日)",
+    "limits.cleanup.daysUnit": "日",
+    "limits.cleanup.daysValue": "{value}日",
+    "limits.cleanup.off": "整理しない (0)",
+    "limits.cleanup.daysInvalid":
+      "0 (整理しない) か、{min} から {max} までの整数 (日) を入力してください。",
+    "limits.cleanup.refused":
+      "整理はどのセッションもお知らせせず、削除もしません。",
+    "limits.cleanup.applies": "保存すると次の整理の実行から適用されます。",
+    "limits.cleanup.saved":
+      "使われていないセッションの整理の設定を保存しました。",
+    "limits.cleanup.offCount":
+      "削除したセッション{count}件は、復元しなければ決められた日に完全に削除されます。",
+    "limits.cleanup.offPlain":
+      "削除済みのセッションは、復元しなければ決められた日に完全に削除されます。",
+    "limits.cleanup.offLink": "削除したセッションを見る",
+    "limits.cleanup.confirmTitle":
+      "使われていないセッションの整理をオンにしますか？",
+    "limits.cleanup.confirmDelete":
+      "{days}日間使われていないセッションを削除します。削除日の 7 日前に、セッションの Slack スレッドと整理の一覧でお知らせします。",
+    "limits.cleanup.confirmRestore":
+      "削除したセッションは 7 日間ワークスペースの管理者が復元できます。その後は会話の記録とスナップショットを完全に削除します。作業スペースのファイルも削除されます。",
+    "limits.cleanup.confirmKeep":
+      "使用量・コストの記録、監査記録、外に残した結果 (PR・コミット・Slack の投稿) と PR の一覧は残ります。",
+    "limits.cleanup.confirmSpared":
+      "お知らせの後にスレッドで話しかけられたセッション、人の返答を待つセッション、いま動いているセッションは削除しません。",
+    "limits.cleanup.confirm": "オンにする",
     "limits.archive.unavailable.object_store_disabled":
       "API の object store の設定から見ると、このインストールはセッション記録を保管しません。object store が無効です (CHECKPOINT_OBJECT_STORE=disabled)。値は保存しておけ、保管できるようになったあとの実行から使います。",
     "limits.archive.unavailable.unversioned":

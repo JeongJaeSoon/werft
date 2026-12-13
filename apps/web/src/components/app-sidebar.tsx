@@ -65,6 +65,7 @@ type NavPath =
   | "/settings/workspace/limits"
   | "/settings/workspace/audit-log"
   | "/settings/workspace/ownerless-agents"
+  | "/settings/workspace/session-cleanups"
   | "/settings/workspace/model-connections"
   | "/settings/workspace/mcp-servers"
   | "/settings/workspace/network-access"
@@ -311,6 +312,14 @@ export function useWorkspaceSettingsNavGroups(): readonly NavGroup[] {
     workspace.push({
       to: "/settings/workspace/ownerless-agents",
       label: "ownerlessAgents.nav",
+      icon: SettingsIcon,
+    });
+  }
+  // The sessions the cleanup told, hid or put off: the workspace managers'.
+  if (useHasPermission("session.admin_list")) {
+    workspace.push({
+      to: "/settings/workspace/session-cleanups",
+      label: "sessionCleanups.nav",
       icon: SettingsIcon,
     });
   }

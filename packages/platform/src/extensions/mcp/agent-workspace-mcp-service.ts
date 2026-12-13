@@ -28,6 +28,31 @@ const refused = (field: string, reason: string) =>
     reason_code: reason,
   });
 
+// What each refusal an agent's MCP store answers becomes, whichever write
+// answered it.
+const REFUSALS = {
+  not_found: NOT_FOUND,
+  actor_inactive: ACTOR_INACTIVE,
+  outranked: OUTRANKED,
+  server_unknown: (result: { at: number }) =>
+    refused(`server_ids.${result.at}`, "server_unknown"),
+  tool_unknown: (result: { tool: string }) =>
+    refused(`tool_choices.${result.tool}`, "tool_unknown"),
+};
+type Refusal = keyof typeof REFUSALS;
+
+/** Throws a refusal's error; any other outcome comes back, narrowed. */
+function accepted<R extends { outcome: string }>(
+  result: R,
+  own: Partial<Record<Refusal, () => SessionServiceError>> = {},
+): Exclude<R, { outcome: Refusal }> {
+  if (Object.hasOwn(REFUSALS, result.outcome)) {
+    const outcome = result.outcome as Refusal;
+    throw (own[outcome] ?? REFUSALS[outcome])(result as never);
+  }
+  return result as Exclude<R, { outcome: Refusal }>;
+}
+
 const listOf = (
   rows: readonly AgentWorkspaceMcpServerRow[],
 ): AgentWorkspaceMcpServerList => ({
@@ -120,30 +145,21 @@ export function createAgentWorkspaceMcpService(deps: {
         }
       }
       const workspaceId = caller.ownerId;
-      const result = await store.put({
-        workspaceId,
-        agentId,
-        serverIds: ids,
-        seenServerIds: seen,
-        userId,
-        principal: caller,
-        managerRoles: MANAGEMENT_ROLES["agent.manage"] ?? [],
-      });
-      switch (result.outcome) {
-        case "saved": {
-          const rows = await store.list(workspaceId, agentId);
-          if (rows === null) throw NOT_FOUND();
-          return { servers: listOf(rows), receipt_id: result.receiptId };
-        }
-        case "server_unknown":
-          throw refused(`server_ids.${result.at}`, "server_unknown");
-        case "actor_inactive":
-          throw ACTOR_INACTIVE();
-        case "outranked":
-          throw OUTRANKED();
-        default:
-          throw NOT_FOUND();
-      }
+      const result = accepted(
+        await store.put({
+          workspaceId,
+          agentId,
+          serverIds: ids,
+          seenServerIds: seen,
+          userId,
+          principal: caller,
+          managerRoles: MANAGEMENT_ROLES["agent.manage"] ?? [],
+        }),
+      );
+      if (result.outcome !== "saved") throw NOT_FOUND();
+      const rows = await store.list(workspaceId, agentId);
+      if (rows === null) throw NOT_FOUND();
+      return { servers: listOf(rows), receipt_id: result.receiptId };
     },
 
     /**
@@ -166,30 +182,23 @@ export function createAgentWorkspaceMcpService(deps: {
         throw refused(`tool_choices.${widened}`, "agent_cannot_allow");
       }
       const workspaceId = caller.ownerId;
-      const result = await store.putTools({
-        workspaceId,
-        agentId,
-        serverId: serverId.toLowerCase(),
-        blocked: names,
-        userId,
-        principal: caller,
-        managerRoles: MANAGEMENT_ROLES["agent.manage"] ?? [],
-      });
-      switch (result.outcome) {
-        case "saved": {
-          const rows = await store.list(workspaceId, agentId);
-          if (rows === null) throw NOT_FOUND();
-          return { servers: listOf(rows), receipt_id: result.receiptId };
-        }
-        case "tool_unknown":
-          throw refused(`tool_choices.${result.tool}`, "tool_unknown");
-        case "actor_inactive":
-          throw ACTOR_INACTIVE();
-        case "outranked":
-          throw OUTRANKED();
-        default:
-          throw NOT_FOUND();
-      }
+      const result = accepted(
+        await store.putTools({
+          workspaceId,
+          agentId,
+          serverId: serverId.toLowerCase(),
+          blocked: names,
+          userId,
+          principal: caller,
+          managerRoles: MANAGEMENT_ROLES["agent.manage"] ?? [],
+        }),
+        // The server is in the path, not in the request body.
+        { server_unknown: NOT_FOUND },
+      );
+      if (result.outcome !== "saved") throw NOT_FOUND();
+      const rows = await store.list(workspaceId, agentId);
+      if (rows === null) throw NOT_FOUND();
+      return { servers: listOf(rows), receipt_id: result.receiptId };
     },
   };
 }
