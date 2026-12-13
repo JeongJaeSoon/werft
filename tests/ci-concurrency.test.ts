@@ -624,6 +624,63 @@ describe("ci.yml main push group", () => {
     }
   });
 
+  test("e2e, the guides and workspace-quota skip pull requests and run on every main push their plan reaches, reused or not", () => {
+    const outputs = {
+      product: "true",
+      quickstart: "true",
+      domains: '["docker","surface"]',
+      reused: "",
+    };
+    const runs = (
+      name: string,
+      event_name: string,
+      plan: Record<string, string> = {},
+    ) =>
+      Boolean(
+        evaluate(jobs[name]?.if ?? "", {
+          github: { event_name, ref: "refs/heads/main", event: {} },
+          needs: {
+            changes: { result: "success", outputs: { ...outputs, ...plan } },
+            "main-push-delay": { result: "success" },
+          },
+        }),
+      );
+    const reused = { reused: "https://github.com/o/r/actions/runs/1" };
+    for (const name of ["e2e", "quickstart", "workspace-quota"]) {
+      expect({ name, pr: runs(name, "pull_request") }).toEqual({
+        name,
+        pr: false,
+      });
+      for (const event of ["push", "workflow_dispatch"]) {
+        expect({ name, event, runs: runs(name, event) }).toEqual({
+          name,
+          event,
+          runs: true,
+        });
+      }
+      expect({ name, reused: runs(name, "push", reused) }).toEqual({
+        name,
+        reused: true,
+      });
+      // A red suite fails its run: nothing lets it pass quietly.
+      expect(
+        (jobs[name] as { "continue-on-error"?: unknown })["continue-on-error"],
+      ).toBe(undefined);
+    }
+    // Reuse leaves the plan's flags for these suites as they are.
+    const planned = (ci?.jobs.changes as { outputs?: Record<string, string> })
+      .outputs;
+    for (const key of ["product", "quickstart", "domains"]) {
+      expect(planned?.[key]).toBe(`\${{ steps.plan.outputs.${key} }}`);
+    }
+    // main-failure.yml reports a red CI push run on main in an issue.
+    const report = workflows.find((w) => w.file === "main-failure.yml")
+      ?.workflow.jobs.report;
+    expect(report?.if).toBe(
+      `github.event.workflow_run.event == 'push' && contains(fromJSON('["failure","timed_out","startup_failure","cancelled"]'), github.event.workflow_run.conclusion)`,
+    );
+  });
+
   test("the delay stays out of the baseline ratchet and the check verdict", () => {
     const ratchet = jobs["baseline-ratchet"] as
       | { if?: string; needs?: unknown }

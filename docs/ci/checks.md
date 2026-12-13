@@ -28,13 +28,13 @@ ruleset의 필수 이름은 아래 여섯 개다. 이름은 그 job이 PR에서 
 | `supply-chain` | `images.yml` · `supply-chain` | 이미지 빌드가 계획됐으면 그 빌드가 끝났다. 빌드한 이미지와 npm 의존성에 고칠 수 있는 high·critical 취약점이 없다. 예외 항목마다 이유와 만료일이 있다. 빌드나 scan이 실패하거나 결과가 없으면 실패다. scan이 돌았지만 advisory 쪽 장애로 답을 얻지 못한 것만 PR과 main push에서 경고로 지나간다 | 모든 PR, main push, 릴리스 tag, 매일 03:17 UTC. 이미지에 닿지 않는 변경은 npm 감사만 한다 | 10분 / 빌드 30분, 판정 10분 |
 | `check` | `ci.yml` · `check` | 집계. 타입, lint, 정책 시험, 제품 산출물, chart ([구성원](#check의-구성원)) | 모든 PR, main push | 구성원 표 / 2분 |
 | `integration` | `ci.yml` · `integration` | 집계. 서비스가 붙는 시험 전체와 `e2e`, `quickstart`, conformance ([구성원](#integration의-구성원)) | 모든 PR, main push | 구성원 표 / 2분 |
-| `e2e` | `ci.yml` · `e2e-gate` | compose 스택에서 세션 한 바퀴가 돈다(`tests/e2e/run.sh`). 판정은 `e2e (scenario)` job의 결과다 | 판정은 모든 PR과 main push. 시나리오 job은 main push와, 이미지나 스택이 읽는 경로를 바꾼 PR. 다른 suite의 시험 파일, `tests/`(`e2e`·`conformance`·`fixtures` 밖), `examples/`, 문서 사이트만 바꾼 PR은 돌지 않는다. 하루 한 번 main head의 수동 run(`daily-suites.yml`) | 9분 / 시나리오 30분, 판정 2분 |
-| `quickstart` | `ci.yml` · `quickstart-gate` | `docs/quickstart.md`와 API 가이드의 명령이 적힌 대로 돈다. 판정은 `quickstart (guides)` job의 결과다 | 판정은 모든 PR과 main push. 가이드 job은 두 가이드 중 하나를 바꿨거나, 시나리오 job이 도는 PR(web console만 바꾼 PR은 빼고)과 main push. 하루 한 번 main head의 수동 run(`daily-suites.yml`) | 8분 / 가이드 30분, 판정 2분 |
+| `e2e` | `ci.yml` · `e2e-gate` | compose 스택에서 세션 한 바퀴가 돈다(`tests/e2e/run.sh`). 판정은 `e2e (scenario)` job의 결과다 | 판정은 모든 PR과 main push. 시나리오 job은 PR에서 돌지 않는다. PR의 판정은 "PR에서는 돌지 않음"으로 통과하고, 깨진 시나리오는 그 변경의 main push에서 잡힌다. 시나리오 job은 제품 입력이 있는 main push(PR run을 재사용한 push 포함), 하루 한 번 main head의 수동 run(`daily-suites.yml`), 릴리스가 필요한 push에서 돈다 | 9분 / 시나리오 30분, 판정 2분 |
+| `quickstart` | `ci.yml` · `quickstart-gate` | `docs/quickstart.md`와 API 가이드의 명령이 적힌 대로 돈다. 판정은 `quickstart (guides)` job의 결과다 | 판정은 모든 PR과 main push. 가이드 job은 PR에서 돌지 않고, PR의 판정은 "PR에서는 돌지 않음"으로 통과한다. 가이드 job은 main push(web console만 바꾼 push는 가이드를 바꿨을 때만, PR run을 재사용한 push 포함), 하루 한 번 main head의 수동 run(`daily-suites.yml`), 릴리스가 필요한 push에서 돈다 | 8분 / 가이드 30분, 판정 2분 |
 
 집계 job과 판정 job이 통과로 보는 것은 둘뿐이다. 계획된 job이 성공했거나, 계획에 없어서 생략됐다. 계획된 job이 skipped나 cancelled로 끝나면 실패다.
 
 - 문서만 바꾼 PR은 시험과 제품 job을 계획하지 않는다. 가이드를 바꿨으면 `quickstart (guides)`가, 사이트 내용을 바꿨으면 `docs`와 `pages`가 돈다.
-- main push가 같은 트리를 시험한 PR run을 찾으면 그 run을 재사용하고 아래 job들을 생략한다(`.github/scripts/ci-reuse.sh`). 같은 트리인지는 PR run의 `changes` job이 step 이름(`Tested tree <sha>`)에 적은, 실제로 checkout한 merge commit의 트리로 본다. PR head가 main 뒤에 있어도 그 run이 병합 직전의 main 위에서 시험했다면 트리가 같아 재사용한다. 병합 사이에 main이 움직여 트리가 다르면, 기록이 없으면 재사용하지 않고 전부 돈다(stacked PR의 run은 base에 병합한 트리를 시험했으므로 보통 트리가 달라 여기에 든다; 스크립트는 stacked 여부를 따로 보지 않고 트리만 본다). 그 조합은 main 위에서 처음 만나기 때문이다. 판단에 쓴 값(PR 번호, PR run id, head sha, 병합 트리와 시험한 트리 해시)은 main push run의 `changes` job 로그에 `ci-reuse:` 한 줄로 남는다. `helm-chart`, `k8s-smoke`, `sdk-pack-smoke`, `ui-pack`은 하나씩 본다. PR run이 돌리지 않은 것은 main push가 돌린다. 릴리스가 필요한 push(conformance를 계획한 push)는 재사용하지 않는다. 릴리스 gate가 그 commit의 push·수동 run에서 e2e, 가이드, `workspace-quota`가 통과했는지 읽기 때문이다.
+- main push가 같은 트리를 시험한 PR run을 찾으면 그 run을 재사용하고 아래 job들을 생략한다(`.github/scripts/ci-reuse.sh`). 같은 트리인지는 PR run의 `changes` job이 step 이름(`Tested tree <sha>`)에 적은, 실제로 checkout한 merge commit의 트리로 본다. PR head가 main 뒤에 있어도 그 run이 병합 직전의 main 위에서 시험했다면 트리가 같아 재사용한다. 병합 사이에 main이 움직여 트리가 다르면, 기록이 없으면 재사용하지 않고 전부 돈다(stacked PR의 run은 base에 병합한 트리를 시험했으므로 보통 트리가 달라 여기에 든다; 스크립트는 stacked 여부를 따로 보지 않고 트리만 본다). 그 조합은 main 위에서 처음 만나기 때문이다. 판단에 쓴 값(PR 번호, PR run id, head sha, 병합 트리와 시험한 트리 해시)은 main push run의 `changes` job 로그에 `ci-reuse:` 한 줄로 남는다. `helm-chart`, `k8s-smoke`, `sdk-pack-smoke`, `ui-pack`은 하나씩 본다. PR run이 돌리지 않은 것은 main push가 돌린다. PR에서 돌지 않는 `e2e (scenario)`, 가이드, `workspace-quota`는 재사용 판단에 들지 않고, 재사용한 main push도 계획대로 직접 돌린다. 그중 하나가 실패하면 판정(`e2e`, `quickstart`, `check`)과 run이 빨강이 되어 `main-failure.yml`이 이슈를 연다. 릴리스가 필요한 push(conformance를 계획한 push)는 재사용하지 않는다. 릴리스 gate가 그 commit의 push·수동 run에서 e2e, 가이드, `workspace-quota`가 통과했는지 읽기 때문이다.
 - 각 `is_*_path` 목록은 `tests/ci-plan.test.ts`가 지킨다. job의 파일과 그 step이 적은 경로에서 import, 상대 경로 문자열, 셸 스크립트가 적은 경로를 따라가서 닿은 경로가 목록에 없으면 실패한다.
 - 어느 목록도 분류하지 않은 경로(새 최상위 디렉터리, 루트의 문서 아닌 파일), 모든 workflow, 모든 `package.json`을 바꾼 PR은 네 job을 다 돌린다.
 - 수동 run(`workflow_dispatch`)은 `only` 입력으로 job 하나를 고른다. 아래 표의 "도는 때"는 PR과 main push 기준이다.
@@ -55,7 +55,7 @@ ruleset의 필수 이름은 아래 여섯 개다. 이름은 그 job이 PR에서 
 | `pages` | Pages에 올릴 사이트의 구조와 크기 예산 | `docs` 뒤 | 1분 / 5분 |
 | `ui-pack` | UI 패키지의 tarball 내용, 빈 앱에서의 설치·타입·빌드·렌더 | UI 패키지가 쓰는 경로(`is_ui_pack_path`)를 바꾼 PR. 재사용하지 않은 main push | 2분 / 10분 |
 | `sdk-pack-smoke` | SDK 번들의 버전, 빈 프로젝트에서의 설치·타입·샘플 실행 | `packages/sdk`, `packages/client`, `packages/contracts`, `examples`, lockfile처럼 SDK를 받는 쪽에 닿는 것을 바꾼 PR과 push | 2분 / 15분 |
-| `workspace-quota` | quota가 되는 daemon에서 workspace 시험 | `docker` domain이 계획된 때. 하루 한 번 main head의 수동 run(`daily-suites.yml`) | 3분 / 15분 |
+| `workspace-quota` | quota가 되는 daemon에서 workspace 시험 | PR에서는 돌지 않는다. `docker` domain이 계획된 main push(재사용한 push 포함). 하루 한 번 main head의 수동 run(`daily-suites.yml`) | 3분 / 15분 |
 | `helm-chart` | `helm lint`, render 검사, kubeconform | chart 검사가 쓰는 경로(`is_helm_path`)를 바꾼 PR. 재사용하지 않은 main push | 1분 / 10분 |
 | `k8s-smoke` | kind에 chart를 설치하고 install, session, reclaim, egress, upgrade, contract 단계를 지난다 | `deploy/` 아래, 실행 backend, scheduler, kind가 쓰는 stand-in, Dockerfile, lockfile, CI 계획 파일을 바꾼 PR. main push는 게시물을 이루는 경로와 릴리스가 필요한 commit도. 목록은 `.github/scripts/ci-plan.sh`의 `is_k8s_path`, `is_publish_path` | 9분 / 30분 |
 
@@ -117,7 +117,7 @@ PR의 merge를 막지 않는다. 경로가 닿는 PR에서 돌고, 일부는 밤
 
 ### 시험 파일 선택 관찰 (`select-observe`)
 
-`ci.yml`의 `select-observe` job은 PR에서 integration과 e2e가 끝난 뒤 돈다. 시험 파일마다 닿는 파일을 따라가서 "이 PR이면 돌릴 시험 파일"을 새로 계산하고, 이 run에서 실제로 실패한 파일 가운데 그 목록에 없는 것을 센다. 선택은 바꾸지 않는다. 어떤 gate도 이 job을 기다리지 않고, 실패해도 run을 빨강으로 만들지 않는다(빨간 PR run은 main이 재사용하지 못한다).
+`ci.yml`의 `select-observe` job은 PR에서 integration이 끝난 뒤 돈다. PR에서 e2e가 돌지 않으므로 `e2e_failed`는 0이다. 시험 파일마다 닿는 파일을 따라가서 "이 PR이면 돌릴 시험 파일"을 새로 계산하고, 이 run에서 실제로 실패한 파일 가운데 그 목록에 없는 것을 센다. 선택은 바꾸지 않는다. 어떤 gate도 이 job을 기다리지 않고, 실패해도 run을 빨강으로 만들지 않는다(빨간 PR run은 main이 재사용하지 못한다).
 
 - 결과는 job summary와 artifact `select-observe-<시도>`(30일)에 남는다. 한 줄 꼴은 `select-observe: new=… old=… reduced=… new_only=… failed=… unreported=… outside=… flaky_outside=… e2e_failed=… deleted_paths=… jobs_planned=… reports_read=…`다.
 - `unreported`는 계획된 integration job이 돌렸어야 할 파일(`integration-jobs.ts files <domain> <shard>`와 같은 계산) 가운데 그 job의 마지막 시도 junit 보고서에 없는 파일 수다. bun은 불러오기에 실패한 파일(없는 모듈 import, 맨 위 throw)을 보고서에 적지 않고, 시간 초과나 runner 오류로 끝난 job은 보고서가 없다. 이런 파일은 실패로 센다. `jobs_planned`와 `reports_read`로 보고서가 얼마나 왔는지 본다.
@@ -211,7 +211,7 @@ bun run check:fast
 main push는 `ci.yml`에서 한 group(`CI-push-main`)을 같이 쓴다. 더 새 push가 오면 그 group에서 돌거나 기다리던 run은 cancelled된다. 그래서 merge가 몰려도 runner는 마지막 commit의 run에 쓰인다. 취소된 run의 변경은 다음 push run이 계획에 넣는다(`ci-plan.sh`의 `dropped`). 그 변경에 문서 아닌 경로가 있거나 어디까지가 취소분인지 읽지 못하면, 다음 push run은 시험을 모두 돌린다. 그 변경의 PR run이 경로에 따라 integration 묶음, e2e, quickstart를 건너뛰었을 수 있어서다. commit이 둘 이상인 push와, 맨 위 commit 메시지에 `release`나 `changelog`가 든 push는 자기 group을 가져 취소되지 않는다. 그 낱말이 없는 릴리스 commit의 push run은 cancelled될 수 있다. PR run은 PR마다 group이 따로라 main push가 취소하지 않는다.
 
 - 알아보기: `release-auto.sh ci`가 `ci.yml on <sha> concluded cancelled: <run 주소>`로 실패한다.
-- 다시 열기: main head의 push run이 통과한 뒤 `images.yml`을 `main`에서 손으로 실행한다(`gh workflow run images.yml --ref main`). 그 head에 conformance, `k8s-smoke`, `e2e`, `quickstart`, `workspace-quota` 근거가 없으면(push run이 계획하지 않았거나 PR run을 재사용했으면) 먼저 `gh workflow run ci.yml --ref main -f only=<그 이름>`으로 하나씩 통과시킨다.
+- 다시 열기: main head의 push run이 통과한 뒤 `images.yml`을 `main`에서 손으로 실행한다(`gh workflow run images.yml --ref main`). 그 head에 conformance, `k8s-smoke`, `e2e`, `quickstart`, `workspace-quota` 근거가 없으면(push run이 계획하지 않았으면) 먼저 `gh workflow run ci.yml --ref main -f only=<그 이름>`으로 하나씩 통과시킨다.
 - 이 run이 내는 것은 cancelled된 commit이 아니라 그 시점의 main head다. 맨 위 `## vX.Y.Z` 제목의 태그와 GitHub Release가 둘 다 없을 때만 릴리스하고, 거치는 검사와 `release` 환경 승인은 merge로 연 릴리스와 같다.
 
 ### 재시도
