@@ -142,6 +142,32 @@ describe("a public registry and the agent's switch", () => {
     expect(asked).toEqual(Array(5).fill("sess-age"));
   });
 
+  test("PyPI, its index and its files, opens and closes with the same switch", async () => {
+    let on = false;
+    const gw = gateway(undefined, async () => ({
+      enabled: on,
+      agentId: AGENT,
+      agentStatus: "active",
+    }));
+    for (const registry of ["pypi", "pypi-files"] as const) {
+      expect(
+        await gw
+          .authorizePackagesEgress({ token: "wek", registry })
+          .catch((error: unknown) => error),
+      ).toMatchObject({ status: 403, reasonCode: "packages_off" });
+    }
+    on = true;
+    expect(
+      await gw.authorizePackagesEgress({ token: "wek", registry: "pypi" }),
+    ).toMatchObject({ upstream: { url: "https://pypi.org" } });
+    expect(
+      await gw.authorizePackagesEgress({
+        token: "wek",
+        registry: "pypi-files",
+      }),
+    ).toMatchObject({ upstream: { url: "https://files.pythonhosted.org" } });
+  });
+
   test("the refusal names the agent and why it is off: its switch, paused, deleted, or no agent at all", async () => {
     const cases: Array<[PackagesSwitch, Record<string, string | null>]> = [
       [

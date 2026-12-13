@@ -77,6 +77,10 @@ describe("unjudgedPackagePath", () => {
       ["rubygems", "/Info/mixpanel-ruby/"],
       ["go", "/github.com/aws/smithy-go/@V/list"],
       ["go", "/github.com/aws/smithy-go/@LATEST"],
+      // PyPI's release ages are not read yet: every path waits.
+      ["pypi", "/simple/"],
+      ["pypi", "/pypi/requests/json"],
+      ["pypi-files", "/packages/ab/cd/requests-2.0.0.tar.gz"],
     ] as const) {
       expect({ path, unjudged: unjudgedPackagePath(registry, path) }).toEqual({
         path,

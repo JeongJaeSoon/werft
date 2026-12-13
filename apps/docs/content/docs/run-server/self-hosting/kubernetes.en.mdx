@@ -79,7 +79,7 @@ config:
   checkpoints:
     bucket: <bucket>
   egress:
-    credentialAllowlist: "api.anthropic.com:443,registry.npmjs.org:443,rubygems.org:443,proxy.golang.org:443,sum.golang.org:443,github.com:443,<bucket>.s3.<region>.amazonaws.com:443"
+    credentialAllowlist: "api.anthropic.com:443,registry.npmjs.org:443,rubygems.org:443,proxy.golang.org:443,sum.golang.org:443,pypi.org:443,files.pythonhosted.org:443,github.com:443,<bucket>.s3.<region>.amazonaws.com:443"
 ```
 
 `credentialAllowlist` replaces the entire default. Restate all default entries (providers and package registries), then add repository hosts (`github.com:443` and any other Git hosts used) and the bucket host.

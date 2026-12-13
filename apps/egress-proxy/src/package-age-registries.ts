@@ -69,6 +69,8 @@ export function unjudgedPackagePath(registry: string, path: string): boolean {
   if (registry === "rubygems")
     return /^\/(?:info|gems|downloads)\//i.test(path);
   if (registry === "go") return /\/@(?:v\/|latest)/i.test(path);
+  // No PyPI answer's release age is read yet: its index and files alike.
+  if (registry === "pypi" || registry === "pypi-files") return true;
   return false;
 }
 

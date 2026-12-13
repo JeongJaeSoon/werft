@@ -26,6 +26,7 @@ import {
   withholdYoungList,
 } from "./package-age-registries.ts";
 import type { PackageHold } from "./package-hold-report.ts";
+import { pypiAnswerForWorker } from "./pypi-index.ts";
 
 /** A registry's answers as the worker gets them, young releases held back. */
 export function createPackageReads({
@@ -370,8 +371,29 @@ export function createPackageReads({
     return new Response(body, { status: response.status, headers });
   }
 
+  /** PyPI's answer with its file links on the packages route. */
+  async function pypiForWorker(
+    response: Response,
+    headers: Headers,
+    request: Request,
+    fields: Readonly<Record<string, unknown>>,
+  ): Promise<Response> {
+    const answer = await pypiAnswerForWorker(response, headers, request);
+    if (answer !== null) return answer;
+    logger.warn("Credential route PyPI answer unusable", {
+      ...fields,
+      status: response.status,
+    });
+    return reply(
+      502,
+      "the registry's answer could not be pointed at the packages route",
+      "packages",
+    );
+  }
+
   return {
     listingForWorker,
+    pypiForWorker,
     releaseTimesAt,
     refusedYoung,
     manifestForWorker,

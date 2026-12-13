@@ -470,7 +470,6 @@ export function startCredentialProxy(
     ...options.bodyRooms,
   };
   const reserveBody = createHeldBodies(bodyRooms);
-
   const {
     reply,
     retryLater,
@@ -763,7 +762,6 @@ export function startCredentialProxy(
       exchange,
     );
   }
-
   const { followRedirects, lfsObject } = createRedirects({
     dialable,
     logger,
@@ -772,9 +770,9 @@ export function startCredentialProxy(
     reply,
     send,
   });
-
   const {
     listingForWorker,
+    pypiForWorker,
     releaseTimesAt,
     refusedYoung,
     manifestForWorker,
@@ -1173,6 +1171,8 @@ export function startCredentialProxy(
         route.purpose,
       );
     }
+    if (route.registry === "pypi")
+      return pypiForWorker(response, headers, request, fields);
     if (
       aged !== null &&
       days === undefined &&

@@ -32,7 +32,7 @@ export const agentCredentialsKo = {
   "agent.unbound.go": "자격 증명 연결로 가기",
   "agent.packages.title": "패키지 레지스트리",
   "agent.packages.description":
-    "켜면 이 에이전트의 세션이 공개 npm·RubyGems·Go 레지스트리에서 패키지를 받습니다. 끄면 다음 요청부터 거절합니다.",
+    "켜면 이 에이전트의 세션이 공개 npm·RubyGems·Go·PyPI 레지스트리에서 패키지를 받습니다. 끄면 다음 요청부터 거절합니다.",
   "agent.packages.switch": "공개 레지스트리에서 받기",
   "agent.packages.newDefault": "새 에이전트 기본: 꺼짐",
   "agent.packages.on": "켜짐",
@@ -76,7 +76,7 @@ export const agentCredentialsEn: Record<
   "agent.unbound.go": "Go to Credentials",
   "agent.packages.title": "Package registries",
   "agent.packages.description":
-    "On, this agent's sessions fetch packages from the public npm, RubyGems and Go registries. Off, the next request is refused.",
+    "On, this agent's sessions fetch packages from the public npm, RubyGems, Go and PyPI registries. Off, the next request is refused.",
   "agent.packages.switch": "Fetch from public registries",
   "agent.packages.newDefault": "Default for new agents: off",
   "agent.packages.on": "On",
@@ -119,7 +119,7 @@ export const agentCredentialsJa: Record<
   "agent.unbound.go": "認証情報へ移動",
   "agent.packages.title": "パッケージレジストリ",
   "agent.packages.description":
-    "オンにすると、このエージェントのセッションが公開の npm・RubyGems・Go レジストリからパッケージを取得します。オフにすると次のリクエストから拒否します。",
+    "オンにすると、このエージェントのセッションが公開の npm・RubyGems・Go・PyPI レジストリからパッケージを取得します。オフにすると次のリクエストから拒否します。",
   "agent.packages.switch": "公開レジストリから取得",
   "agent.packages.newDefault": "新しいエージェントの既定: オフ",
   "agent.packages.on": "オン",
