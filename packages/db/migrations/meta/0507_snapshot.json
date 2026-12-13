@@ -1,6 +1,6 @@
 {
-  "id": "cf88ac10-0914-460c-bcb0-e156725d0bf5",
-  "prevId": "7808d0ee-14b9-4003-ac22-09879025e79b",
+  "id": "15bf9e24-a135-46c9-99ab-9c0791e05597",
+  "prevId": "cf88ac10-0914-460c-bcb0-e156725d0bf5",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -17110,6 +17110,18 @@
         "legacy_runtime_configs": {
           "name": "legacy_runtime_configs",
           "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "release_unapplied_id": {
+          "name": "release_unapplied_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "release_unapplied_reason": {
+          "name": "release_unapplied_reason",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         },

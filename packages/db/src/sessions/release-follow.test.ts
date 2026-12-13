@@ -1,0 +1,787 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { createHash, randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import type { RuntimeConfig, SpecSource } from "@werft-ai/contracts";
+import type { SessionCatalog, WorkerGateway } from "@werft-ai/platform";
+import { testCaller } from "@werft-ai/testkit/callers";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { asc, eq, sql } from "drizzle-orm";
+import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
+import { createPostgresSessionReader } from "../index.ts";
+import * as schema from "../schema.ts";
+import {
+  type TestWorker,
+  testWorkerGateway,
+  workerOf,
+} from "../testing/gateway.ts";
+import { confirmExecutionGone, launchSession } from "../testing/launches.ts";
+import { fixtureSessionThread } from "../testing/session-thread.ts";
+import {
+  makeFixtureRelease,
+  releaseSpecColumns,
+  TEST_MODEL,
+  TEST_RUNTIME_VERSION,
+  testSessionCatalog,
+} from "../testing/spec-pins.ts";
+import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
+
+/**
+ * A session runs its agent's settings as they are when each turn starts: the
+ * turn a worker holds ends on the release it claimed, and the next one is
+ * pinned to the agent's active release, at the worker's next poll or at the
+ * claim that binds a new one. A release the session cannot run leaves it on
+ * the one it holds, its thread told once for that release.
+ */
+
+const OWNER = testCaller(randomUUID());
+const LIMITS = { storageLimitBytes: 1e15 };
+const OPUS = "claude-opus-5";
+const HAIKU = "claude-haiku-5";
+// Past any generation the database holds: only a host that has read the
+// settings gives a session up.
+const READ = { settings_generation: Number.MAX_SAFE_INTEGER };
+
+const catalogOf = (models: string[]) =>
+  testSessionCatalog({
+    models,
+    repositories: {
+      "sample-app": {
+        url: "https://example.invalid/app.git",
+        branch: "main",
+        auth: { kind: "github_app", registered: true },
+      },
+    },
+    ...READ,
+  });
+
+let client: PGlite;
+let db: PgliteDatabase<typeof schema>;
+/** Every model of these tests is on the connection's list. */
+let gateway: WorkerGateway;
+
+beforeEach(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema });
+  gateway = testWorkerGateway(db, catalogOf([TEST_MODEL, OPUS, HAIKU]));
+});
+
+afterEach(async () => {
+  await client.close();
+});
+
+async function queuedSession(
+  agentReleaseId: string,
+  model = TEST_MODEL,
+): Promise<string> {
+  const accepted = await createPostgresSessionUnitOfWork(db).acceptInputAtomic({
+    limits: LIMITS,
+    principal: OWNER,
+    idempotencyKey: randomUUID(),
+    payloadHash: randomUUID(),
+    agentReleaseId,
+    model,
+    repository: {
+      id: "sample-app",
+      url: "https://example.invalid/app.git",
+      branch: "main",
+    },
+    message: "first input",
+  });
+  if (accepted.outcome !== "accepted") throw new Error(accepted.outcome);
+  return accepted.response.session_id;
+}
+
+async function send(sessionId: string, message: string): Promise<void> {
+  const appended = await createPostgresSessionUnitOfWork(db).appendInputAtomic({
+    principal: OWNER,
+    sessionId,
+    idempotencyKey: randomUUID(),
+    payloadHash: randomUUID(),
+    message,
+    limits: LIMITS,
+  });
+  if (appended.outcome !== "accepted") throw new Error(appended.outcome);
+}
+
+/**
+ * Another release of the agent `earlier` belongs to, made active: what an
+ * admin's save does. `columns` replace what the spec gives the row.
+ */
+async function activated(
+  earlier: string,
+  spec: Partial<SpecSource>,
+  columns: Partial<typeof schema.agentReleases.$inferInsert> = {},
+): Promise<string> {
+  const [row] = await db
+    .select()
+    .from(schema.agentReleases)
+    .where(eq(schema.agentReleases.id, earlier));
+  if (!row) throw new Error("release vanished");
+  const id = `sha256:${createHash("sha256").update(randomUUID()).digest("hex")}`;
+  await db.insert(schema.agentReleases).values({
+    ...row,
+    id,
+    ...releaseSpecColumns(spec),
+    ...columns,
+  });
+  await activate(id);
+  return id;
+}
+
+/** Makes a release its agent's active one, as a revert does an earlier one. */
+async function activate(releaseId: string): Promise<void> {
+  const [row] = await db
+    .select({ agentId: schema.agentReleases.agentId })
+    .from(schema.agentReleases)
+    .where(eq(schema.agentReleases.id, releaseId));
+  if (!row) throw new Error("release vanished");
+  await db
+    .update(schema.agents)
+    .set({ activeReleaseId: releaseId })
+    .where(eq(schema.agents.id, row.agentId));
+}
+
+async function claim(sessionId: string, through = gateway) {
+  const launch = await launchSession(db, { sessionId });
+  const claimed = await through.bootstrapClaim(
+    { kind: "bootstrap" },
+    {
+      execution_id: launch.executionId,
+      execution_generation: launch.generation,
+      credential: { kind: "launch_nonce", nonce: launch.nonce },
+    },
+  );
+  return { claimed, worker: workerOf(claimed, launch.executionId) };
+}
+
+const poll = (worker: TestWorker, through = gateway) =>
+  through.nextInput(worker.principal, worker.scope);
+
+const checkpointOf = (sessionId: string, revision: number) => ({
+  revision,
+  manifest_ref: `manifests/${sessionId}/${revision}`,
+  manifest_sha256: createHash("sha256")
+    .update(`${sessionId}:${revision}`)
+    .digest("hex"),
+});
+
+/** The worker ends the turn it holds, each with the session's next checkpoint. */
+async function finish(worker: TestWorker, turnId: string, checkpointed = true) {
+  await gateway.finalize(worker.principal, {
+    ...worker.scope,
+    turn_id: turnId,
+    finalize_key: `${worker.scope.attempt_id}:${turnId}`,
+    final_source_sequence: 0,
+    terminal: { status: "completed", reason: null, result: null, usage: null },
+    checkpoint: checkpointed
+      ? checkpointOf(worker.scope.session_id, Number(turnId) - 1)
+      : null,
+  });
+}
+
+/** The worker takes the turn first in line and ends it. */
+async function runTurn(worker: TestWorker, checkpointed = true) {
+  const held = await poll(worker);
+  const turnId = held.input?.turn_id;
+  if (turnId === undefined) throw new Error("no turn handed over");
+  await finish(worker, turnId, checkpointed);
+  return turnId;
+}
+
+/** What the session is pinned to, and what it could not be pinned to. */
+async function pinned(sessionId: string) {
+  const [row] = await db
+    .select({
+      release: schema.sessions.agentReleaseId,
+      model: schema.sessions.model,
+      unapplied: schema.sessions.releaseUnappliedId,
+      reason: schema.sessions.releaseUnappliedReason,
+    })
+    .from(schema.sessions)
+    .where(eq(schema.sessions.id, sessionId));
+  if (!row) throw new Error("session vanished");
+  return row;
+}
+
+/** Each turn's status and the release of the attempt that ran it. */
+async function turnsOf(sessionId: string) {
+  return db
+    .select({
+      status: schema.turns.status,
+      release: schema.attempts.agentReleaseId,
+    })
+    .from(schema.turns)
+    .leftJoin(schema.attempts, eq(schema.attempts.id, schema.turns.attemptId))
+    .where(eq(schema.turns.sessionId, sessionId))
+    .orderBy(asc(schema.turns.sequence));
+}
+
+/** The stream's record of each pin move, oldest first. */
+async function moves(sessionId: string) {
+  return (
+    await db
+      .select({ payload: schema.events.payload })
+      .from(schema.events)
+      .where(eq(schema.events.sessionId, sessionId))
+      .orderBy(asc(schema.events.id))
+  )
+    .map((event) => event.payload as Record<string, unknown>)
+    .filter((payload) => payload.subtype === "agent_release_changed")
+    .map(({ from, to }) => ({ from, to }));
+}
+
+/** The dedupe key of every notice in the session's thread, oldest first. */
+async function told(sessionId: string) {
+  return (
+    await db
+      .select({ dedupeKey: schema.slackOutbox.dedupeKey })
+      .from(schema.slackOutbox)
+      .where(eq(schema.slackOutbox.sessionId, sessionId))
+      .orderBy(asc(schema.slackOutbox.createdAt))
+  ).map((row) => row.dedupeKey);
+}
+
+const DRAINING = { input: null, draining: true };
+
+describe("a session whose agent's settings changed while its worker ran a turn", () => {
+  test("ends that turn on the release it claimed; the worker's next poll pins the session to the active release and sends the worker away, and the next claim runs the waiting turn on it", async () => {
+    const relA = await makeFixtureRelease(db);
+    const sessionId = await queuedSession(relA);
+    const first = await claim(sessionId);
+    const held = await poll(first.worker);
+    const relB = await activated(relA, { model: OPUS });
+    // Mid-turn the pin stays: the turn ends as it began.
+    expect(await pinned(sessionId)).toMatchObject({ release: relA });
+    await finish(first.worker, held.input?.turn_id ?? "");
+    await send(sessionId, "second input");
+
+    expect(await poll(first.worker)).toMatchObject(DRAINING);
+    expect(await pinned(sessionId)).toEqual({
+      release: relB,
+      model: "claude-opus-5",
+      unapplied: null,
+      reason: null,
+    });
+    expect(await moves(sessionId)).toEqual([{ from: relA, to: relB }]);
+
+    await confirmExecutionGone(db, first.worker.executionId);
+    const second = await claim(sessionId);
+    expect(second.claimed.runtime_config.model).toBe("claude-opus-5");
+    expect((await poll(second.worker)).input?.message).toBe("second input");
+    // Each attempt keeps the release it claimed on.
+    expect(await turnsOf(sessionId)).toEqual([
+      { status: "completed", release: relA },
+      { status: "running", release: relB },
+    ]);
+    // Pinned once: the claim found nothing left to follow.
+    expect(await moves(sessionId)).toEqual([{ from: relA, to: relB }]);
+  });
+
+  test("hands the worker the turn it already holds again, and leaves the pin as it is", async () => {
+    const relA = await makeFixtureRelease(db);
+    const sessionId = await queuedSession(relA);
+    const { worker } = await claim(sessionId);
+    const held = await poll(worker);
+    await activated(relA, { model: OPUS });
+
+    expect((await poll(worker)).input?.turn_id).toBe(held.input?.turn_id);
+    expect(await pinned(sessionId)).toMatchObject({
+      release: relA,
+      model: "claude-sonnet-5",
+    });
+  });
+
+  test("hands a worker that was sent away no turn at a later poll either: it claimed on another release than the session now names", async () => {
+    const relA = await makeFixtureRelease(db);
+    const sessionId = await queuedSession(relA);
+    const { worker } = await claim(sessionId);
+    await runTurn(worker);
+    await activated(relA, { model: OPUS });
+    await send(sessionId, "second input");
+    expect(await poll(worker)).toMatchObject(DRAINING);
+
+    expect(await poll(worker)).toMatchObject(DRAINING);
+    expect(await turnsOf(sessionId)).toEqual([
+      { status: "completed", release: relA },
+      { status: "queued", release: null },
+    ]);
+  });
+
+  test("still commits the checkpoint of the turn that ended, reports usage and is granted its provider token after the pin moved; the next claim restores that checkpoint under the config it was made with", async () => {
+    const relA = await makeFixtureRelease(db);
+    const sessionId = await queuedSession(relA);
+    const first = await claim(sessionId);
+    const turnId = await runTurn(first.worker, false);
+    await activated(relA, { model: OPUS });
+    await send(sessionId, "second input");
+    expect(await poll(first.worker)).toMatchObject(DRAINING);
+
+    // The capture a worker takes before it goes, onto the turn that ended.
+    expect(
+      await gateway.commitCheckpoint(first.worker.principal, {
+        ...first.worker.scope,
+        turn_id: turnId,
+        checkpoint: checkpointOf(sessionId, 0),
+      }),
+    ).toEqual({ turn_id: turnId, checkpoint_revision: 0 });
+    const reported = await gateway.recordProviderUsage({
+      exchangeId: randomUUID(),
+      sessionId,
+      attemptId: first.claimed.attempt_id,
+      usage: {
+        model: TEST_MODEL,
+        inputTokens: 1_000,
+        outputTokens: 100,
+        cacheCreationInputTokens: 0,
+        cacheCreation1hInputTokens: 0,
+        cacheReadInputTokens: 0,
+        speed: "standard",
+        inferenceGeo: "global",
+        webSearchRequests: 0,
+        webFetchRequests: 0,
+        codeExecutionRequests: 0,
+        estimated: false,
+      },
+    });
+    expect(reported.costUsd).toBeGreaterThan(0);
+    const { auth } = first.claimed.runtime_config.provider;
+    if (auth.kind !== "egress_token") throw new Error("no egress token");
+    expect(
+      (
+        await gateway.authorizeEgress({
+          token: auth.token,
+          purpose: "provider",
+        })
+      ).attempt_id,
+    ).toBe(first.claimed.attempt_id);
+
+    await confirmExecutionGone(db, first.worker.executionId);
+    const second = await claim(sessionId);
+    expect(second.claimed.runtime_config.model).toBe("claude-opus-5");
+    expect(second.claimed.restore).toMatchObject({ revision: 0 });
+    expect(second.claimed.restore_runtime_configs?.[0]?.model).toBe(
+      "claude-sonnet-5",
+    );
+  });
+});
+
+describe("a session with no worker when its agent's settings changed", () => {
+  test("is pinned to the active release by the claim that binds its next worker, which takes the waiting turn at once", async () => {
+    const relA = await makeFixtureRelease(db);
+    const sessionId = await queuedSession(relA);
+    const first = await claim(sessionId);
+    await runTurn(first.worker);
+    await confirmExecutionGone(db, first.worker.executionId);
+    const relB = await activated(relA, { model: OPUS });
+    await send(sessionId, "second input");
+
+    const second = await claim(sessionId);
+    expect(second.claimed.runtime_config.model).toBe("claude-opus-5");
+    expect((await poll(second.worker)).input?.message).toBe("second input");
+    expect(await turnsOf(sessionId)).toEqual([
+      { status: "completed", release: relA },
+      { status: "running", release: relB },
+    ]);
+  });
+
+  test("runs again on the active release when the model of the release it held left the connection's list: the claim is not refused", async () => {
+    const relA = await makeFixtureRelease(db);
+    const sessionId = await queuedSession(relA);
+    const relB = await activated(relA, { model: OPUS });
+    const withoutHeldModel = testWorkerGateway(db, catalogOf([OPUS]));
+
+    const { claimed } = await claim(sessionId, withoutHeldModel);
+    expect(claimed.session_id).toBe(sessionId);
+    expect(claimed.runtime_config.model).toBe("claude-opus-5");
+    expect(await pinned(sessionId)).toMatchObject({ release: relB });
+  });
+
+  test("goes back to an earlier release made active again, keeping first the config it ran until then", async () => {
+    const relA = await makeFixtureRelease(db);
+    const sessionId = await queuedSession(relA);
+    const first = await claim(sessionId);
+    await runTurn(first.worker);
+    await confirmExecutionGone(db, first.worker.executionId);
+    const relB = await activated(relA, { model: OPUS });
+    await send(sessionId, "second input");
+    const second = await claim(sessionId);
+    await runTurn(second.worker);
+    await confirmExecutionGone(db, second.worker.executionId);
+
+    await activate(relA);
+    await send(sessionId, "third input");
+    const third = await claim(sessionId);
+    expect(third.claimed.runtime_config.model).toBe("claude-sonnet-5");
+    expect(await moves(sessionId)).toEqual([
+      { from: relA, to: relB },
+      { from: relB, to: relA },
+    ]);
+    const [kept] = await db
+      .select({ legacy: schema.sessions.legacyRuntimeConfigs })
+      .from(schema.sessions)
+      .where(eq(schema.sessions.id, sessionId));
+    expect(
+      (kept?.legacy as RuntimeConfig[]).map((config) => config.model),
+    ).toEqual(["claude-opus-5", "claude-sonnet-5"]);
+  });
+});
+
+describe("the model a session runs on the release it is pinned to", () => {
+  test("is the new release's when the session ran its release's own model", async () => {
+    const relA = await makeFixtureRelease(db);
+    const sessionId = await queuedSession(relA);
+    await activated(relA, { model: HAIKU });
+    const { claimed } = await claim(sessionId);
+    expect(claimed.runtime_config.model).toBe("claude-haiku-5");
+  });
+
+  test("stays the one its requester chose while the new release's connection offers it", async () => {
+    const relA = await makeFixtureRelease(db);
+    const sessionId = await queuedSession(relA, OPUS);
+    const relB = await activated(relA, { model: HAIKU });
+    const { claimed } = await claim(sessionId);
+    expect(claimed.runtime_config.model).toBe("claude-opus-5");
+    expect(await pinned(sessionId)).toMatchObject({
+      release: relB,
+      model: "claude-opus-5",
+    });
+  });
+
+  test("is the new release's when the connection no longer offers the one its requester chose", async () => {
+    const relA = await makeFixtureRelease(db);
+    const sessionId = await queuedSession(relA, OPUS);
+    await activated(relA, { model: HAIKU });
+    const { claimed } = await claim(
+      sessionId,
+      testWorkerGateway(db, catalogOf([TEST_MODEL, HAIKU])),
+    );
+    expect(claimed.runtime_config.model).toBe("claude-haiku-5");
+  });
+});
+
+describe("a turn boundary that leaves the pin as it is", () => {
+  test("a preview session keeps the release it was started to try", async () => {
+    const relA = await makeFixtureRelease(db);
+    const sessionId = await queuedSession(relA);
+    const { worker } = await claim(sessionId);
+    await runTurn(worker);
+    await send(sessionId, "second input");
+    // Marked on the row: only an agent's admin starts or writes to one.
+    await db
+      .update(schema.sessions)
+      .set({ preview: true })
+      .where(eq(schema.sessions.id, sessionId));
+    await activated(relA, { model: OPUS });
+
+    expect((await poll(worker)).input?.message).toBe("second input");
+    expect(await pinned(sessionId)).toMatchObject({
+      release: relA,
+      model: "claude-sonnet-5",
+    });
+  });
+
+  test("a turn that carries on a parked one runs the release the parked turn began on, and the turn after it the active one", async () => {
+    const relA = await makeFixtureRelease(db);
+    const sessionId = await queuedSession(relA);
+    const { worker } = await claim(sessionId);
+    await runTurn(worker);
+    const relB = await activated(relA, { model: OPUS });
+    await send(sessionId, "the answer carried on");
+    // The queued turn carries on the one before it, as an answer to a parked
+    // request leaves it.
+    const rows = await db
+      .select({ id: schema.turns.id })
+      .from(schema.turns)
+      .where(eq(schema.turns.sessionId, sessionId))
+      .orderBy(asc(schema.turns.sequence));
+    await db.insert(schema.turnContinuations).values({
+      turnId: rows[1]?.id ?? 0,
+      parkedTurnId: rows[0]?.id ?? 0,
+    });
+
+    const carried = await poll(worker);
+    expect(carried.input?.message).toBe("the answer carried on");
+    expect(await pinned(sessionId)).toMatchObject({ release: relA });
+
+    await finish(worker, carried.input?.turn_id ?? "");
+    await send(sessionId, "third input");
+    expect(await poll(worker)).toMatchObject(DRAINING);
+    expect(await pinned(sessionId)).toMatchObject({ release: relB });
+  });
+});
+
+describe("a session that cannot run its agent's active release", () => {
+  /** A session with a thread, one turn run by `worker`, a second waiting. */
+  async function heldBack(spec: Partial<SpecSource>) {
+    const relA = await makeFixtureRelease(db);
+    const sessionId = await queuedSession(relA);
+    const thread = await fixtureSessionThread(db, sessionId);
+    const { worker } = await claim(sessionId);
+    await runTurn(worker);
+    const relB = await activated(relA, spec);
+    await send(sessionId, "second input");
+    const key = (release: string) =>
+      `release-unapplied:${thread.workspaceId}:${sessionId}:${release}:${thread.linkId}`;
+    return { relA, relB, sessionId, worker, key };
+  }
+  /** The model the active release names is on no list this gateway holds. */
+  const UNLISTED = "claude-unlisted-5";
+
+  test("carries on with the release it holds on the worker it has, and its thread is told once however many turns meet that release", async () => {
+    const { relA, relB, sessionId, worker, key } = await heldBack({
+      model: UNLISTED,
+    });
+
+    // The waiting turn goes to the same worker: nothing is launched again.
+    expect((await poll(worker)).input?.message).toBe("second input");
+    expect(await pinned(sessionId)).toEqual({
+      release: relA,
+      model: "claude-sonnet-5",
+      unapplied: relB,
+      reason: "model_removed",
+    });
+    expect(await told(sessionId)).toEqual([key(relB)]);
+
+    await finish(worker, "2");
+    await send(sessionId, "third input");
+    expect((await poll(worker)).input?.message).toBe("third input");
+    expect(await turnsOf(sessionId)).toEqual([
+      { status: "completed", release: relA },
+      { status: "completed", release: relA },
+      { status: "running", release: relA },
+    ]);
+    expect(await told(sessionId)).toEqual([key(relB)]);
+    expect(await moves(sessionId)).toEqual([]);
+    const launches = await db
+      .select({ id: schema.workerLaunches.executionId })
+      .from(schema.workerLaunches)
+      .where(eq(schema.workerLaunches.sessionId, sessionId));
+    expect(launches).toHaveLength(1);
+  });
+
+  test("is not told again when the reason it cannot run that release becomes another", async () => {
+    const { relB, sessionId, worker, key } = await heldBack({
+      model: UNLISTED,
+    });
+    expect((await poll(worker)).input?.message).toBe("second input");
+    await finish(worker, "2");
+    await send(sessionId, "third input");
+    // A host whose catalog lost the connection altogether.
+    const withoutConnection = testWorkerGateway(db, {
+      ...catalogOf([TEST_MODEL]),
+      connections: {},
+    } as SessionCatalog);
+
+    expect((await poll(worker, withoutConnection)).input?.message).toBe(
+      "third input",
+    );
+    expect(await pinned(sessionId)).toMatchObject({
+      unapplied: relB,
+      reason: "model_removed",
+    });
+    expect(await told(sessionId)).toEqual([key(relB)]);
+  });
+
+  test("is told once more when another release is made active and it cannot run that one either", async () => {
+    const { relA, relB, sessionId, worker, key } = await heldBack({
+      model: UNLISTED,
+    });
+    expect((await poll(worker)).input?.message).toBe("second input");
+    await finish(worker, "2");
+    const relC = await activated(relA, {
+      connection: {
+        id: "connection-gone",
+        kind: "anthropic",
+        endpoint: "https://api.anthropic.com",
+        billing: "per_token",
+      },
+    });
+    await send(sessionId, "third input");
+
+    expect((await poll(worker)).input?.message).toBe("third input");
+    expect(await pinned(sessionId)).toMatchObject({
+      release: relA,
+      unapplied: relC,
+      reason: "connection_missing",
+    });
+    expect(await told(sessionId)).toEqual([key(relB), key(relC)]);
+  });
+
+  test("is pinned to that release at the first turn after what held it back is put right, with nothing left of the hold and no further notice", async () => {
+    const { relB, sessionId, worker, key } = await heldBack({
+      model: UNLISTED,
+    });
+    expect((await poll(worker)).input?.message).toBe("second input");
+    await finish(worker, "2");
+    await send(sessionId, "third input");
+    // An admin lists the model again.
+    const listed = testWorkerGateway(
+      db,
+      catalogOf([TEST_MODEL, OPUS, HAIKU, UNLISTED]),
+    );
+
+    expect(await poll(worker, listed)).toMatchObject(DRAINING);
+    expect(await pinned(sessionId)).toEqual({
+      release: relB,
+      model: "claude-unlisted-5",
+      unapplied: null,
+      reason: null,
+    });
+    expect(await told(sessionId)).toEqual([key(relB)]);
+  });
+
+  test("reads the reason on its agent while that release is the active one, and none once the release it holds is active again", async () => {
+    const { relA, sessionId, worker } = await heldBack({ model: UNLISTED });
+    expect((await poll(worker)).input?.message).toBe("second input");
+    const read = async () =>
+      (
+        await createPostgresSessionReader(db).getSession(
+          OWNER.ownerId,
+          sessionId,
+        )
+      )?.agent;
+
+    expect(await read()).toMatchObject({
+      release_is_active: false,
+      release_unapplied_reason: "model_removed",
+    });
+    await activate(relA);
+    expect(await read()).toMatchObject({
+      release_is_active: true,
+      release_unapplied_reason: null,
+    });
+  });
+
+  test.each([
+    [
+      "connection_missing",
+      {
+        connection: {
+          id: "connection-gone",
+          kind: "anthropic",
+          endpoint: "https://api.anthropic.com",
+          billing: "per_token",
+        },
+      },
+    ],
+    ["model_removed", { model: UNLISTED }],
+    [
+      "runtime_unshipped",
+      { runtime: { kind: "claude_agent_sdk", version: "9.9.9" } },
+    ],
+  ] as const)("keeps its release for %s", async (reason, spec) => {
+    const { relA, relB, sessionId, worker } = await heldBack(spec);
+    const shipped = testWorkerGateway(db, {
+      ...catalogOf([TEST_MODEL, OPUS]),
+      runtime_versions: {
+        accepted: [
+          {
+            kind: "claude_agent_sdk",
+            version: TEST_RUNTIME_VERSION,
+            engine: "claude",
+          },
+        ],
+      },
+    });
+    expect((await poll(worker, shipped)).input?.message).toBe("second input");
+    expect(await pinned(sessionId)).toEqual({
+      release: relA,
+      model: "claude-sonnet-5",
+      unapplied: relB,
+      reason,
+    });
+  });
+
+  test("keeps its release when the active one's spec does not verify", async () => {
+    const relA = await makeFixtureRelease(db);
+    const sessionId = await queuedSession(relA);
+    const { worker } = await claim(sessionId);
+    await runTurn(worker);
+    const relB = await activated(
+      relA,
+      { model: OPUS },
+      { specDigest: `sha256:${"0".repeat(64)}` },
+    );
+    await send(sessionId, "second input");
+
+    expect((await poll(worker)).input?.message).toBe("second input");
+    expect(await pinned(sessionId)).toMatchObject({
+      release: relA,
+      unapplied: relB,
+      reason: "spec_unverified",
+    });
+  });
+
+  test("keeps its release when the active one runs another engine than wrote its transcript", async () => {
+    const relA = await makeFixtureRelease(db);
+    const sessionId = await queuedSession(relA);
+    const { worker } = await claim(sessionId);
+    await runTurn(worker);
+    // No connection of this build runs a second engine, so the session is
+    // given one as a build with two would leave it.
+    await db
+      .update(schema.sessions)
+      .set({
+        runtimeSpec: sql`jsonb_set(${schema.sessions.runtimeSpec}, '{runtime,kind}', '"another_engine"')`,
+      })
+      .where(eq(schema.sessions.id, sessionId));
+    const relB = await activated(relA, { model: OPUS });
+    await send(sessionId, "second input");
+
+    expect((await poll(worker)).input?.message).toBe("second input");
+    expect(await pinned(sessionId)).toMatchObject({
+      release: relA,
+      unapplied: relB,
+      reason: "engine_changed",
+    });
+  });
+
+  test("keeps its release when the active one's card names a credential not bound to the agent", async () => {
+    const relA = await makeFixtureRelease(db);
+    const sessionId = await queuedSession(relA);
+    const { worker } = await claim(sessionId);
+    await runTurn(worker);
+    const [held] = await db
+      .select()
+      .from(schema.agentReleases)
+      .where(eq(schema.agentReleases.id, relA));
+    if (!held) throw new Error("release vanished");
+    const versionId = randomUUID();
+    await db.insert(schema.agentVersions).values({
+      id: versionId,
+      agentId: held.agentId,
+      versionNo: 2,
+      card: {
+        model: OPUS,
+        capabilities: { credential_refs: ["DEPLOY_TOKEN"] },
+        language: "follow-user",
+        rules: [],
+      },
+      contentSha256: "1".repeat(64),
+    });
+    const relB = await activated(relA, { model: OPUS }, { versionId });
+    await send(sessionId, "second input");
+
+    expect((await poll(worker)).input?.message).toBe("second input");
+    expect(await pinned(sessionId)).toMatchObject({
+      release: relA,
+      unapplied: relB,
+      reason: "credential_unbound",
+    });
+  });
+
+  test("is held back by the claim that binds a new worker too, which then runs the release it holds", async () => {
+    const relA = await makeFixtureRelease(db);
+    const sessionId = await queuedSession(relA);
+    const relB = await activated(relA, { model: UNLISTED });
+
+    const { claimed, worker } = await claim(sessionId);
+    expect(claimed.runtime_config.model).toBe("claude-sonnet-5");
+    expect(await pinned(sessionId)).toMatchObject({
+      release: relA,
+      unapplied: relB,
+      reason: "model_removed",
+    });
+    expect((await poll(worker)).input?.message).toBe("first input");
+  });
+});

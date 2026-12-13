@@ -246,6 +246,7 @@ import {
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { parkTurnRequests } from "./pending-requests.ts";
 import { awaitingInputAt } from "./pending-status.ts";
+import { followActiveRelease } from "./release-follow.ts";
 import { boundedReason, RESTORE_FAILURES_CLEARED } from "./restore-failures.ts";
 import { completeResume, failResume } from "./resume-control.ts";
 import { noteRetiredCatalogMcp } from "./retired-catalog-mcp-note.ts";
@@ -1422,7 +1423,7 @@ async function giveUpOnCatalogMismatch(
   >,
   judgedAt: { budget: SessionBudget; now: () => Promise<Date> },
   now: Date,
-): Promise<"catalog_mismatch" | "context_gap" | null> {
+): Promise<"catalog_mismatch" | "context_gap" | "followed" | null> {
   const { runnable } = input;
   const [session] = await tx
     .select()
@@ -1446,6 +1447,15 @@ async function giveUpOnCatalogMismatch(
       input.unsettledRepositoryIds.has(session.repositoryId))
   ) {
     return null;
+  }
+  // Only the pin stands in the way, and the agent's active release may be
+  // one this host runs: the session is pinned to it and claimed, not given
+  // up on.
+  if (
+    (await followActiveRelease(tx, session, { runnable, now })).outcome ===
+    "moved"
+  ) {
+    return "followed";
   }
   // Held until the claim commits: a settings write waits for this give-up
   // rather than committing a row the claim judged without. Never waited
@@ -2351,7 +2361,7 @@ export function createPostgresWorkerUnitOfWork(
             .for("update", { of: unassignedSessions, skipLocked: true });
           return found;
         };
-        const candidate = await selectCandidate();
+        let candidate = await selectCandidate();
         if (!candidate) {
           const givenUp =
             launch.sessionId === null
@@ -2364,13 +2374,17 @@ export function createPostgresWorkerUnitOfWork(
                   judgedAt,
                   input.now,
                 );
-          return { outcome: givenUp ?? "no_session" };
+          if (givenUp !== "followed") {
+            return { outcome: givenUp ?? "no_session" };
+          }
+          candidate = await selectCandidate();
+          if (!candidate) return { outcome: "no_session" };
         }
 
         // The candidate query locked only the signal; the context verdict
         // below must be read under the session's own lock, or a checkpoint
         // committing alongside could make it stale before it is acted on.
-        const [locked] = await tx
+        const [held] = await tx
           .select()
           .from(sessions)
           .where(eq(sessions.id, candidate.sessionId))
@@ -2380,12 +2394,20 @@ export function createPostgresWorkerUnitOfWork(
         // and so can an exit that starts a restore backoff, or the usage
         // report of an attempt that lost the session, which spends its budget.
         if (
-          !locked ||
-          !runsHere(locked, runnable) ||
-          (await launchRefusal("claimLocked", locked, judgedAt)) !== null
+          !held ||
+          (await launchRefusal("claimLocked", held, judgedAt)) !== null
         ) {
           return { outcome: "no_session" };
         }
+        // The claim is a turn boundary: the worker bound below is handed the
+        // agent's settings as they are now, and is not sent away at its
+        // first poll to be launched again with them.
+        const followed = await followActiveRelease(tx, held, {
+          runnable,
+          now: input.now,
+        });
+        const locked = followed.outcome === "moved" ? followed.session : held;
+        if (!runsHere(locked, runnable)) return { outcome: "no_session" };
         // A worker bound now would start an engine session without turns it
         // has no checkpoint for, and the user would never be told.
         // The session goes to an operator instead, and the launch is asked to
@@ -2733,6 +2755,23 @@ export function createPostgresWorkerUnitOfWork(
         const seat = { fence, session, attempt, turn, budget, seats };
         if (!redelivery && (await handsSlotBack(tx, seat))) {
           return { ...none, draining: true as const };
+        }
+        // A turn boundary: the turn about to be handed over runs the agent's
+        // settings as they are now. A worker runs the config its claim gave
+        // it, so one that claimed on another release than the session names,
+        // now or at an earlier poll, goes, and the next claim runs the turn.
+        if (!redelivery && input.runnable !== undefined) {
+          const followed = await followActiveRelease(tx, session, {
+            runnable: input.runnable,
+            now,
+          });
+          if (
+            followed.outcome === "moved" ||
+            (attempt.agentReleaseId !== null &&
+              attempt.agentReleaseId !== session.agentReleaseId)
+          ) {
+            return { ...none, draining: true as const };
+          }
         }
         // Reading the input may wait on a delete's source mark locks: the
         // lease is judged again after it, before anything is handed over.

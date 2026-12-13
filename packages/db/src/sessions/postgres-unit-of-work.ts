@@ -18,6 +18,7 @@ import {
   PAUSE_REASON_VALUES,
   type PostSessionMessageResponse,
   postSessionMessageResponseSchema,
+  RELEASE_UNAPPLIED_REASONS,
   type Receipt,
   type ReceiptRead,
   type ReceiptSessionTarget,
@@ -1814,6 +1815,14 @@ export function createPostgresSessionReader(
                 release_label: releaseLabel(release.createdAt, release.earlier),
                 release_is_active:
                   release.activeReleaseId === release.releaseId,
+                // Of the release that is active now: a reason kept from one
+                // activated before it says nothing of this one.
+                release_unapplied_reason:
+                  row.releaseUnappliedId === release.activeReleaseId
+                    ? (RELEASE_UNAPPLIED_REASONS.find(
+                        (reason) => reason === row.releaseUnappliedReason,
+                      ) ?? null)
+                    : null,
                 archived: release.status === "archived",
               }
             : null,

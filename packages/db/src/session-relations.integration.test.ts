@@ -471,6 +471,7 @@ integration("session list relations, search and counts on PostgreSQL", () => {
       release_version_no: 3,
       release_label: "2026-10-30_14:30:28",
       release_is_active: false,
+      release_unapplied_reason: null,
       archived: false,
     });
     expect(page.items[0]?.created_by).toEqual({

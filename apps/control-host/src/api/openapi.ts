@@ -1889,6 +1889,7 @@ const EXAMPLE_SESSION_SUMMARY = {
     release_version_no: 3,
     release_label: "2026-10-11_17:00:00",
     release_is_active: true,
+    release_unapplied_reason: null,
     archived: false,
   },
   preview: false,
