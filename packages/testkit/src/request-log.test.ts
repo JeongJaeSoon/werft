@@ -42,11 +42,43 @@ describe("the scripted fake's request log", () => {
         spec_id: "second",
         step: 0,
         history: ["first", "second"],
+        carried: { signatures: [], tool_uses: [], tool_results: [] },
         tools: ["Bash"],
         found: [],
       },
     ]);
     expect(JSON.stringify(log.entries())).not.toMatch(/BODY TEXT|SYSTEM/);
+  });
+
+  test("keeps the thinking signatures and tool calls a call sent back, without their text", () => {
+    const log = createRequestLog(3);
+    const request = call("again");
+    request.body.messages.unshift(
+      {
+        role: "user",
+        content: 'GATE-SPEC {"id":"before","steps":[],"final":"done"}',
+      },
+      {
+        role: "assistant",
+        content: [
+          { type: "thinking", thinking: "THOUGHT TEXT", signature: "c2ln" },
+          { type: "tool_use", id: "toolu_1", name: "Bash", input: {} },
+        ],
+      } as never,
+      {
+        role: "user",
+        content: [
+          { type: "tool_result", tool_use_id: "toolu_1", content: "OUT" },
+        ],
+      } as never,
+    );
+    log.reply(request);
+    expect(log.entries()[0]?.carried).toEqual({
+      signatures: ["c2ln"],
+      tool_uses: ["toolu_1"],
+      tool_results: ["toolu_1"],
+    });
+    expect(JSON.stringify(log.entries())).not.toMatch(/THOUGHT TEXT|OUT/);
   });
 });
 

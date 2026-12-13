@@ -70,7 +70,17 @@ export type GateSpec = {
    * instructions, say) without the fake keeping request bodies.
    */
   probe?: string;
+  /**
+   * Each scripted reply opens with a signed thinking block
+   * (`thinkingSignature`), which the engine must send back as it got it.
+   */
+  thinking?: boolean;
 };
+
+/** The signature the thinking block of a spec's step carries; not a real one. */
+export function thinkingSignature(specId: string, step: number): string {
+  return Buffer.from(`fake-signature:${specId}:${step}`).toString("base64");
+}
 
 type Message = { content: unknown; role: string };
 type Block = { text?: string; type: string };
@@ -209,6 +219,42 @@ export function specIdsIn(messages: readonly unknown[]): string[] {
     }
   }
   return ids;
+}
+
+/**
+ * What earlier replies the call sent back: the signatures of its thinking
+ * blocks and the ids of its tool calls and of the results that answer them.
+ */
+export function carriedIn(messages: readonly unknown[]): {
+  signatures: string[];
+  tool_uses: string[];
+  tool_results: string[];
+} {
+  const carried = {
+    signatures: [] as string[],
+    tool_uses: [] as string[],
+    tool_results: [] as string[],
+  };
+  for (const message of messages as readonly Message[]) {
+    for (const block of blocksOf(message)) {
+      const { id, signature, tool_use_id } = block as {
+        id?: unknown;
+        signature?: unknown;
+        tool_use_id?: unknown;
+      };
+      if (block.type === "thinking" && typeof signature === "string") {
+        carried.signatures.push(signature);
+      } else if (block.type === "tool_use" && typeof id === "string") {
+        carried.tool_uses.push(id);
+      } else if (
+        block.type === "tool_result" &&
+        typeof tool_use_id === "string"
+      ) {
+        carried.tool_results.push(tool_use_id);
+      }
+    }
+  }
+  return carried;
 }
 
 /**
@@ -378,6 +424,18 @@ export function replyFor(
       : toolReply(next.tool, next.input, toolUseId);
   const reply = {
     ...scripted,
+    ...(spec.thinking === true
+      ? {
+          content: [
+            {
+              type: "thinking" as const,
+              thinking: `Step ${step} of ${spec.id}.`,
+              signature: thinkingSignature(spec.id, step),
+            },
+            ...scripted.content,
+          ],
+        }
+      : {}),
     ...(next?.verdict === undefined || toolUseId === undefined
       ? {}
       : { verdicts: { [toolUseId]: next.verdict } }),

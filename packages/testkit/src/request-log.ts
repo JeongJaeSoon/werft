@@ -1,5 +1,10 @@
 import type { RecordedRequest } from "./fake-anthropic.ts";
-import { type GateRequest, replyFor, specIdsIn } from "./scripted-messages.ts";
+import {
+  carriedIn,
+  type GateRequest,
+  replyFor,
+  specIdsIn,
+} from "./scripted-messages.ts";
 
 /**
  * What a long-running scripted fake remembers of its model calls: the latest
@@ -13,6 +18,7 @@ export function createRequestLog(limit: number) {
     spec_id: string | null;
     step: number | null;
     history: string[];
+    carried: ReturnType<typeof carriedIn>;
     tools: string[];
     found: string[];
   }[] = [];
@@ -26,6 +32,7 @@ export function createRequestLog(limit: number) {
           spec_id: specId,
           step,
           history: specIdsIn(messages),
+          carried: carriedIn(messages),
           tools,
           found,
         });

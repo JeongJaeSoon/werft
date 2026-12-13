@@ -14,6 +14,7 @@ export type AnthropicRequest = {
 
 export type FakeBlock =
   | { text: string; type: "text" }
+  | { signature: string; thinking: string; type: "thinking" }
   | {
       id: string;
       input: Record<string, unknown>;
@@ -461,6 +462,24 @@ function anthropicResponse(
           delta: { type: "text_delta", text: block.text },
         },
       );
+    } else if (block.type === "thinking") {
+      events.push(
+        {
+          type: "content_block_start",
+          index,
+          content_block: { type: "thinking", thinking: "", signature: "" },
+        },
+        {
+          type: "content_block_delta",
+          index,
+          delta: { type: "thinking_delta", thinking: block.thinking },
+        },
+        {
+          type: "content_block_delta",
+          index,
+          delta: { type: "signature_delta", signature: block.signature },
+        },
+      );
     } else {
       events.push(
         {
@@ -522,7 +541,9 @@ function anthropicResponse(
       delta:
         reply.content[0]?.type === "tool_use"
           ? { type: "input_json_delta", partial_json: "" }
-          : { type: "text_delta", text: "" },
+          : reply.content[0]?.type === "thinking"
+            ? { type: "thinking_delta", thinking: "" }
+            : { type: "text_delta", text: "" },
     },
   ]);
   const body = new ReadableStream<Uint8Array>({
