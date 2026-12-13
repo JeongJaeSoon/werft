@@ -82,9 +82,9 @@ async function container(service: string): Promise<string> {
 
 /**
  * A created, not started container that answers to the alias `postgres` on
- * every network `postgres` is on and listens on nothing: started while
- * postgres is stopped, the name keeps resolving and a connection to it is
- * refused, as one to a stopped postgres is.
+ * every network `postgres` is on and listens on nothing: started before
+ * postgres stops, the name keeps resolving through the stop and a connection
+ * that lands on it is refused, as one to a stopped postgres is.
  */
 async function createNameHolder(postgres: string): Promise<string> {
   const networks = (
@@ -224,12 +224,17 @@ async function throughOutage(attempt: number): Promise<boolean> {
   );
   const apiContainer = await container("api");
   const holder = await createNameHolder(postgres);
-  const stopAt = new Date();
+  let stopAt = new Date();
   try {
+    // Started before postgres stops, so the alias is never without an owner.
+    await must("start", holder);
+    expect(
+      (await must("inspect", "-f", "{{.State.Running}}", holder)).trim(),
+    ).toBe("true");
+    stopAt = new Date();
     await must("stop", "-t", "10", postgres);
     const down = Date.now();
     try {
-      await must("start", holder);
       await Bun.sleep(Math.max(0, OUTAGE_MS - (Date.now() - down)));
     } finally {
       await must("start", postgres);
