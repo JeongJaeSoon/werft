@@ -74,7 +74,7 @@ jq -n --arg commit "$(git rev-parse HEAD)" --arg control "$CONTROL_IMAGE" \
 <a id="3-패키지-runtime을-추가하는-파생-worker" />
 ### 3. パッケージ runtime を追加する派生 worker
 
-出荷 worker イメージには Bun（Node 互換 shim を含む）、engine、Python 3 と文書処理パッケージ（`pypdf`・`pdfplumber`・`pypdfium2`・`reportlab`・`openpyxl`・`XlsxWriter`・`python-docx`・`python-pptx`・`lxml`・`defusedxml`・`Pillow`・`pdf2image`）、`pdftotext`・`pdftoppm`（`poppler-utils`）が含まれています。`npm`・`pnpm`・`yarn`・Ruby・Bundler・Go・`pip` は入っておらず、PyPI は `packages` route 対応レジストリではありません。
+出荷 worker イメージには Bun（Node 互換 shim を含む）、engine、Python 3 と文書処理パッケージ（`pypdf`・`pdfplumber`・`pypdfium2`・`reportlab`・`openpyxl`・`XlsxWriter`・`python-docx`・`python-pptx`・`lxml`・`defusedxml`・`Pillow`・`pdf2image`）、`pdftotext`・`pdftoppm`（`poppler-utils`）が含まれています。`npm`・`pnpm`・`yarn`・Ruby・Bundler・Go・`pip` は入っていません。
 
 セッション内でこれらのツールから依存関係をインストールするには、出荷 worker イメージから派生イメージを作成して `WORKER_IMAGE` に指定します。派生イメージ作成時は次の規則を守ります。
 

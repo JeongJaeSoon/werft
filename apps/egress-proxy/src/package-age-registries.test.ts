@@ -29,6 +29,8 @@ describe("an encoded path", () => {
     ["go", "/github.com/aws/smithy-go/@latest"],
     ["go", "/github.com/aws/smithy-go/@v/v1.28.13.info"],
     ["go", "/github.com/aws/smithy-go/@v/v1.28.13.zip"],
+    ["pypi", "/simple/demo-pkg/"],
+    ["pypi-files", "/packages/ab/cd/demo_pkg-1.0-py3-none-any.whl"],
   ] as const;
 
   test("reads as the plain path, whichever of its characters are encoded", () => {
@@ -77,10 +79,10 @@ describe("unjudgedPackagePath", () => {
       ["rubygems", "/Info/mixpanel-ruby/"],
       ["go", "/github.com/aws/smithy-go/@V/list"],
       ["go", "/github.com/aws/smithy-go/@LATEST"],
-      // PyPI's release ages are not read yet: every path waits.
+      // On PyPI any path agedReadOf cannot read waits.
       ["pypi", "/simple/"],
       ["pypi", "/pypi/requests/json"],
-      ["pypi-files", "/packages/ab/cd/requests-2.0.0.tar.gz"],
+      ["pypi-files", "/packages/ab/cd/requests-latest.tar.gz"],
     ] as const) {
       expect({ path, unjudged: unjudgedPackagePath(registry, path) }).toEqual({
         path,
@@ -175,6 +177,49 @@ describe("agedReadOf", () => {
     expect(goEncode("github.com/BurntSushi/toml")).toBe(
       "github.com/!burnt!sushi/toml",
     );
+  });
+
+  test("a PyPI project index is a listing and a file a download of PyPI's, named as PEP 503 names it", () => {
+    expect(agedReadOf("pypi", "/simple/Demo_Pkg/")).toEqual({
+      registry: "pypi",
+      kind: "listing",
+      name: "demo-pkg",
+    });
+    expect(
+      agedReadOf(
+        "pypi-files",
+        "/packages/ab/cd/Demo_Pkg-2.0rc1-1-cp312-cp312-manylinux_2_17_x86_64.whl",
+      ),
+    ).toEqual({
+      registry: "pypi",
+      kind: "download",
+      name: "demo-pkg",
+      version: "2.0rc1",
+    });
+    expect(
+      agedReadOf(
+        "pypi-files",
+        "/packages/ab/cd/demo.pkg-1.0.post1.tar.gz.metadata",
+      ),
+    ).toEqual({
+      registry: "pypi",
+      kind: "download",
+      name: "demo-pkg",
+      version: "1.0.post1",
+    });
+    for (const [registry, other] of [
+      ["pypi", "/simple/"],
+      ["pypi", "/simple/demo/extra/"],
+      ["pypi", "/pypi/demo/json"],
+      ["pypi-files", "/packages/ab/cd/demo-latest.tar.gz"],
+      ["pypi-files", "/packages/ab/cd/demo-1.0.exe"],
+      ["pypi-files", "/packages/ab/cd/demo-1.0-py3-none.whl"],
+    ] as const) {
+      expect({ other, read: agedReadOf(registry, other) }).toEqual({
+        other,
+        read: null,
+      });
+    }
   });
 });
 

@@ -1172,7 +1172,7 @@ export function startCredentialProxy(
       );
     }
     if (route.registry === "pypi")
-      return pypiForWorker(response, headers, request, fields);
+      return pypiForWorker(response, headers, request, fields, days);
     if (
       aged !== null &&
       days === undefined &&

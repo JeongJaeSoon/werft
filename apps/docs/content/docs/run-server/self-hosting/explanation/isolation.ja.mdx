@@ -123,13 +123,12 @@ redirect は `packages` route とリポジトリ route の Git LFS オブジェ�
 <a id="새-버전-대기-기간과-lockfile-보호" />
 #### 新バージョン待機期間と lockfile 保護
 
-公開レジストリ（npm・RubyGems・Go。GitHub Packages と Go checksum DB は除外）の新バージョンは `PACKAGES_MIN_RELEASE_AGE_DAYS`（既定 `7`、`0` で無効）日経過するまで保留されます。保留中バージョンの取得は `403` で拒否され、proxy ログ `Credential route release held`・`Credential route releases withheld` と失敗 `fetch_package` receipt に記録されます。
-
-PyPI はまだ公開時刻を読まないため、待機期間が `0` でなければ（既定 `7`）`pypi`・`pypi-files` のすべてのパスが `403`（`the packages route cannot tell this path's release age`、proxy ログ `Credential route package path not judged`）になります。待機期間が `0` のインストールだけが PyPI を使えます。
+公開レジストリ（npm・RubyGems・Go・PyPI。GitHub Packages と Go checksum DB は除外）の新バージョンは `PACKAGES_MIN_RELEASE_AGE_DAYS`（既定 `7`、`0` で無効）日経過するまで保留されます。保留中バージョンの取得は `403` で拒否され、proxy ログ `Credential route release held`・`Credential route releases withheld` と失敗 `fetch_package` receipt に記録されます。
 
 - **npm**: 完全なパッケージ文書（`64` MiB 超は `502`）から保留中バージョンと `time` を除き、`dist-tags` を残存最新（`latest` は prerelease 除外）へ書き換えて新しい `ETag` を生成します。tarball は `Last-Modified` または公開時刻を検査して保留中なら `403` を返します（公開時刻不明時は `502`）。Bun（`User-Agent: Bun/`）向け応答では `https://registry.npmjs.org/` を指す `dist.tarball` を除去して route 経由に誘導します。セッションでは `bun install --frozen-lockfile` を使い、`bun add` 後に `bun.lock` へ route URL（`http://<proxy>:3129/packages/npm/…`）が残っていないか確認します。
 - **RubyGems**: compact index（`/info/<gem>`）から `created_at` 基準で保留行と時刻なし行を除外し、`ETag`・`Repr-Digest`・`Digest` を再計算します。`.gem` は `Last-Modified` または `/info` 時刻で検査して `403` を返します（lockfile に保留バージョンが固定されていると Bundler は `the author of <gem> (<バージョン>) has removed it` で停止）。
 - **Go**: `/@v/list` では上位 `20` 件の `.info` `Time` を確認して保留バージョンを除き、`.info`・`@latest`・`.mod`・`.zip` は `Last-Modified` または `.info` 時刻で検査して `403` を返します。
+- **PyPI**: 公開時刻（PEP 700 `upload-time`）は JSON index（`Accept: application/vnd.pypi.simple.v1+json`、pip 22.2 以降の既定）にしかないため、待機中は HTML index と JSON API（`/pypi/<名前>/json`）を `403` で拒否します。JSON index ではバージョンごとに最後にアップロードされたファイルの時刻をそのバージョンの時刻とし、保留中のバージョンと時刻なしファイルを含むバージョンのファイルをすべて除いて `ETag` を再生成します。`pypi-files` のファイルはファイル名のバージョンで `Last-Modified` または先に読んだ index の時刻を検査して保留中なら `403` を返し、時刻が不明（index 未取得、時刻なしファイル）またはファイル名からバージョンを読めないファイルも `403` です。
 
 作業セッションの `request_push` は追加行に内部パッケージ route URL（`/packages/<npm|github-npm|rubygems|github-rubygems|go|gosum|pypi|pypi-files>/`）が含まれると `internal_registry_address` で拒否し、`get_push_request` の `push_error` に理由とファイルパスを返します（リモート既存行・削除行や別登録のリモート MCP サーバー書き込みは除外）。proxy ログには `Credential route`（`purpose: packages`・`registry`・`session_id`・`attempt_id`）、`Credential route redirect followed`（`to_host`・`to_port`）、`Credential route redirect refused`、`Credential route denied` が残ります。
 

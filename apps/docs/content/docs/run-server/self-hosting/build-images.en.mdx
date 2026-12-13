@@ -74,7 +74,7 @@ jq -n --arg commit "$(git rev-parse HEAD)" --arg control "$CONTROL_IMAGE" \
 <a id="3-패키지-runtime을-추가하는-파생-worker" />
 ### 3. Derived worker image with package runtimes
 
-The shipped worker image includes Bun (with Node-compatible shim), the engine, Python 3 with document packages (`pypdf`, `pdfplumber`, `pypdfium2`, `reportlab`, `openpyxl`, `XlsxWriter`, `python-docx`, `python-pptx`, `lxml`, `defusedxml`, `Pillow`, `pdf2image`), and `pdftotext`/`pdftoppm` (`poppler-utils`). It does not include `npm`, `pnpm`, `yarn`, Ruby, Bundler, Go, or `pip`, and PyPI is not a supported registry on the `packages` route.
+The shipped worker image includes Bun (with Node-compatible shim), the engine, Python 3 with document packages (`pypdf`, `pdfplumber`, `pypdfium2`, `reportlab`, `openpyxl`, `XlsxWriter`, `python-docx`, `python-pptx`, `lxml`, `defusedxml`, `Pillow`, `pdf2image`), and `pdftotext`/`pdftoppm` (`poppler-utils`). It does not include `npm`, `pnpm`, `yarn`, Ruby, Bundler, Go, or `pip`.
 
 To install dependencies with those tools inside sessions, build a derived image from the shipped worker image and point `WORKER_IMAGE` to it. Follow these rules when building a derived worker:
 

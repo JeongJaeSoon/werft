@@ -68,7 +68,7 @@ jq -n --arg commit "$(git rev-parse HEAD)" --arg control "$CONTROL_IMAGE" \
 
 ### 3. 패키지 runtime을 추가하는 파생 worker
 
-출하 worker 이미지에는 Bun(Node 호환 shim 포함), engine, Python 3와 문서 처리 패키지(`pypdf`·`pdfplumber`·`pypdfium2`·`reportlab`·`openpyxl`·`XlsxWriter`·`python-docx`·`python-pptx`·`lxml`·`defusedxml`·`Pillow`·`pdf2image`), `pdftotext`·`pdftoppm`(`poppler-utils`)이 들어 있다. `npm`·`pnpm`·`yarn`·Ruby·Bundler·Go·`pip`는 없으며, PyPI는 `packages` route 지원 레지스트리가 아니다.
+출하 worker 이미지에는 Bun(Node 호환 shim 포함), engine, Python 3와 문서 처리 패키지(`pypdf`·`pdfplumber`·`pypdfium2`·`reportlab`·`openpyxl`·`XlsxWriter`·`python-docx`·`python-pptx`·`lxml`·`defusedxml`·`Pillow`·`pdf2image`), `pdftotext`·`pdftoppm`(`poppler-utils`)이 들어 있다. `npm`·`pnpm`·`yarn`·Ruby·Bundler·Go·`pip`는 없다.
 
 세션에서 이 도구들로 의존성을 설치하려면 출하 worker 이미지에서 파생 이미지를 만들어 `WORKER_IMAGE`에 지정한다. 파생 이미지를 만들 때는 아래 규칙을 지킨다.
 

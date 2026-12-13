@@ -17,7 +17,7 @@ const MAX_BODY_BYTES = 4096;
 const reportSchema = z
   .object({
     token: z.string().min(1).max(512),
-    registry: z.enum(["npm", "rubygems", "go"]),
+    registry: z.enum(["npm", "rubygems", "go", "pypi"]),
     // npm's own limit on a name; a Go module path is shorter in practice.
     package: z.string().min(1).max(512),
     version: z.string().min(1).max(256),
@@ -28,7 +28,7 @@ const reportSchema = z
 
 export type PackageHoldReport = {
   tokenHash: Uint8Array;
-  registry: "npm" | "rubygems" | "go";
+  registry: "npm" | "rubygems" | "go" | "pypi";
   package: string;
   version: string;
   publishedAt: Date;

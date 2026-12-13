@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { type HeldRelease, npmReadOf, packagePathOf } from "./package-age.ts";
+import { pypiFileOf } from "./pypi-index.ts";
 
 /**
  * What a packages route path reads, for the registries whose releases wait:
@@ -7,9 +8,10 @@ import { type HeldRelease, npmReadOf, packagePathOf } from "./package-age.ts";
  * or (Go) an answer that carries its own release time.
  */
 export type AgedRead =
-  | { registry: "npm" | "rubygems"; kind: "listing"; name: string }
+  | { registry: "npm" | "rubygems" | "pypi"; kind: "listing"; name: string }
   | {
-      registry: "npm" | "rubygems";
+      // PyPI's files are read through `pypi-files`, and judged as PyPI's.
+      registry: "npm" | "rubygems" | "pypi";
       kind: "download";
       name: string;
       version: string;
@@ -33,6 +35,8 @@ export const AGED_REGISTRIES: ReadonlySet<string> = new Set([
   "npm",
   "rubygems",
   "go",
+  "pypi",
+  "pypi-files",
 ]);
 
 export function agedReadOf(registry: string, raw: string): AgedRead | null {
@@ -56,6 +60,21 @@ export function agedReadOf(registry: string, raw: string): AgedRead | null {
   }
   if (registry === "rubygems") return rubygemsReadOf(path);
   if (registry === "go") return goReadOf(path);
+  if (registry === "pypi") {
+    const name = /^\/simple\/([^/]+)\/?$/.exec(path)?.[1];
+    if (name === undefined) return null;
+    return {
+      registry,
+      kind: "listing",
+      name: name.toLowerCase().replace(/[-_.]+/g, "-"),
+    };
+  }
+  if (registry === "pypi-files") {
+    const file = pypiFileOf(path.slice(path.lastIndexOf("/") + 1));
+    return file === null
+      ? null
+      : { registry: "pypi", kind: "download", ...file };
+  }
   return null;
 }
 
@@ -69,7 +88,8 @@ export function unjudgedPackagePath(registry: string, path: string): boolean {
   if (registry === "rubygems")
     return /^\/(?:info|gems|downloads)\//i.test(path);
   if (registry === "go") return /\/@(?:v\/|latest)/i.test(path);
-  // No PyPI answer's release age is read yet: its index and files alike.
+  // PyPI's project index and distribution files alone are read: any other
+  // path (the JSON API, a name that is no distribution's) waits.
   if (registry === "pypi" || registry === "pypi-files") return true;
   return false;
 }
