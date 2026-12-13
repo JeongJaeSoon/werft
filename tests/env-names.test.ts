@@ -541,7 +541,6 @@ const NOT_NAMES_PASSED: Readonly<
   },
   "apps/control-host/src/api/server.ts": {
     componentHosts: 1,
-    conversationTurnQueue: 1,
     reportingHosts: 1,
     slackEventResponses: 1,
   },
