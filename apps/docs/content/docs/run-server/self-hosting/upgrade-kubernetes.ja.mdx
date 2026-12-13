@@ -157,11 +157,11 @@ deployed_values && next_workers control > control-phase.json \
   && kubectl -n werft rollout status deploy/werft-egress-proxy --timeout=600s
 ```
 
-次に制御領域を更新します。会話ランタイムを使う環境（`conversationRuntime.enabled`、既定は無効）は、先に下のコマンドでランタイムを停止し、Pod の終了を待ちます。
+次に制御領域を更新します。会話ランタイムを使う環境（`conversationRuntime.enabled`、既定は無効）は、先に下のコマンドでランタイムを停止し、Pod の終了を待ちます。ランタイムは実行中のターンを最後まで終えてから停止するため、最大 165 秒かかります。
 
 ```bash
 kubectl -n werft scale deploy/werft-conversation-runtime --replicas=0 \
-  && kubectl -n werft wait --for=delete pod -l app.kubernetes.io/instance=werft,app.kubernetes.io/component=conversation-runtime --timeout=120s
+  && kubectl -n werft wait --for=delete pod -l app.kubernetes.io/instance=werft,app.kubernetes.io/component=conversation-runtime --timeout=180s
 ```
 
 そのうえで制御領域のコマンドに `--set conversationRuntime.enabled=false` を加え、この upgrade がランタイムを起動し直さないようにします。手順 2 のコマンドは、環境の values のとおり新しい worker イメージでランタイムを起動し直します。

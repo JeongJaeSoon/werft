@@ -17,7 +17,7 @@ metadata:
     {{- include "ap.labels" (dict "root" . "component" "conversation-runtime") | nindent 4 }}
 spec:
   replicas: 1
-  # Never two at once: the old one's turn is cut and reported before the new one asks.
+  # Never two at once: the old one's turns end and are reported before the new one asks.
   strategy:
     type: Recreate
   selector:

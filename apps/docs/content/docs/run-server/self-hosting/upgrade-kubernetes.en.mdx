@@ -157,11 +157,11 @@ deployed_values && next_workers control > control-phase.json \
   && kubectl -n werft rollout status deploy/werft-egress-proxy --timeout=600s
 ```
 
-Then replace the control plane. An installation that runs the conversation runtime (`conversationRuntime.enabled`, off by default) first takes the runtime down with the command below and waits for its Pod to end.
+Then replace the control plane. An installation that runs the conversation runtime (`conversationRuntime.enabled`, off by default) first takes the runtime down with the command below and waits for its Pod to end. The runtime lets its running turns finish before it ends, so this takes up to 165 seconds.
 
 ```bash
 kubectl -n werft scale deploy/werft-conversation-runtime --replicas=0 \
-  && kubectl -n werft wait --for=delete pod -l app.kubernetes.io/instance=werft,app.kubernetes.io/component=conversation-runtime --timeout=120s
+  && kubectl -n werft wait --for=delete pod -l app.kubernetes.io/instance=werft,app.kubernetes.io/component=conversation-runtime --timeout=180s
 ```
 
 Then add `--set conversationRuntime.enabled=false` to the control plane command, so this upgrade does not start the runtime again. The step 2 command brings it back on the new worker image, as your values say.
