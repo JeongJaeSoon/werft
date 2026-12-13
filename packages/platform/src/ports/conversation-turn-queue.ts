@@ -120,6 +120,16 @@ export interface ConversationTurnQueue {
     now: Date;
     leaseMs: number;
   }): Promise<ConversationRuntimeTurn | null>;
+  /**
+   * Ends every turn leased to a runtime other than `runtimeId` as
+   * `lease_expired`, as if its lease ran out at `now`: asked on a runtime
+   * process's first poll, when the runtime before it is gone and reports
+   * none of them. Answers the runtime each ended turn was leased to.
+   */
+  endHeldByOthers(input: {
+    runtimeId: ConversationRuntimeId;
+    now: Date;
+  }): Promise<string[]>;
   report(input: {
     turnId: ConversationTurnId;
     leaseId: ConversationTurnLeaseId;

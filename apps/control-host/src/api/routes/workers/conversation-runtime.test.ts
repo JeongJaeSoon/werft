@@ -222,6 +222,37 @@ describe("the conversation runtime's routes", () => {
     expect((await h.turns.runtimeReport())?.turnsAtOnce).toBe(30);
   });
 
+  test("a new runtime's first poll ends the turn the one before it held, and a poll without it does not; anything but true or false is refused", async () => {
+    const h = harness();
+    const turnId = await h.enqueue();
+    expect((await h.next())?.turn_id).toBe(turnId);
+    const newRuntime = crypto.randomUUID();
+    const poll = (firstPoll: unknown) =>
+      h.post("/conversation-runtime/next-turn", CURRENT, {
+        runtime_id: newRuntime,
+        first_poll: firstPoll,
+      });
+
+    expect(await h.next(CURRENT, newRuntime)).toBeNull();
+    expect((await poll(false)).status).toBe(200);
+    for (const refused of ["true", 1, null]) {
+      expect(await errorOf(await poll(refused))).toEqual({
+        status: 400,
+        code: "BAD_REQUEST",
+      });
+    }
+    // On the clock the polls ran at, long before the lease's end.
+    const outcome = () =>
+      h.turns.queue.outcome(turnId, new Date("2026-11-24T00:00:00.000Z"));
+    expect(await outcome()).toBe("pending");
+
+    expect((await poll(true)).status).toBe(200);
+    expect(await outcome()).toEqual({
+      outcome: "failed",
+      reason: "lease_expired",
+    });
+  });
+
   test("an agent's own turn hands propose_task only to a runtime that said it knows it; one that said nothing gets reply and no_reply", async () => {
     const h = harness();
     const tools = ["reply", "no_reply", "propose_task"] as const;

@@ -337,6 +337,12 @@ export const conversationNextTurnRequestSchema = z
      * this field sends none, and is given none past the first four.
      */
     known_decision_tools: z.array(z.string().min(1).max(64)).max(32).optional(),
+    /**
+     * Sent by a runtime process until its first answer: the runtime before
+     * it is gone, and the turns another runtime holds end before this lease.
+     * A runtime older than this field sends none, and waits those out.
+     */
+    first_poll: z.boolean().optional(),
   })
   .strict();
 export type ConversationNextTurnRequest = z.infer<

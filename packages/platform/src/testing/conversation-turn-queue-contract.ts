@@ -230,6 +230,49 @@ export function conversationTurnQueueContract(
       expect(await h.turns.ended(turn.turn_id)).toEqual(expired);
     });
 
+    test("another runtime ending what a runtime holds closes both its topics' turns as lease expired: its late report is refused, the other's own turn runs on, the topic's next turn goes at once, and an ended turn never goes again", async () => {
+      const h = harness(subject);
+      const first = await h.enqueue();
+      const behind = await h.enqueue({ sameTopicAs: first });
+      const second = await h.enqueue();
+      const own = await h.enqueue();
+      const a1 = await h.take();
+      const a2 = await h.take();
+      const b = await h.take(runtimeB);
+      expect([a1.turn_id, a2.turn_id, b.turn_id]).toEqual([
+        first.turn_id,
+        second.turn_id,
+        own.turn_id,
+      ]);
+
+      h.advance(1_000);
+      expect(
+        await h.turns.queue.endHeldByOthers({
+          runtimeId: runtimeB,
+          now: h.at(),
+        }),
+      ).toEqual([runtimeA, runtimeA]);
+
+      const expired = { outcome: "failed", reason: "lease_expired" } as const;
+      expect(await h.turns.ended(first.turn_id)).toEqual(expired);
+      expect(await h.turns.ended(second.turn_id)).toEqual(expired);
+      expect(await h.report(a1)).toBe("lease_expired");
+      expect(await h.report(a2)).toBe("lease_expired");
+      expect(await h.turns.queue.outcome(own.turn_id, h.at())).toBe("pending");
+      // Long before the ended leases would have run out.
+      expect((await h.take(runtimeB)).turn_id).toBe(behind.turn_id);
+      expect(
+        await h.turns.nextTurn({ runtimeId: runtimeB, waitMs: 0 }),
+      ).toBeNull();
+      expect(
+        await h.turns.queue.endHeldByOthers({
+          runtimeId: runtimeB,
+          now: h.at(),
+        }),
+      ).toEqual([]);
+      expect(await h.report(b, done, runtimeB)).toBe("recorded");
+    });
+
     test("a turn no runtime takes in time ends as not taken, and none takes it after", async () => {
       const h = harness(subject);
       const turn = await h.enqueue({ takeInMs: 30_000 });
