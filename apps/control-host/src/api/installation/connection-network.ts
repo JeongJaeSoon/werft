@@ -218,6 +218,31 @@ export async function carryOperatorPrivateMcpServers(deps: {
   );
 }
 
+/**
+ * The same pass for repositories: one with no network yet whose git host's
+ * host:port is on the operator's private allowlist, and whose name resolves
+ * as a registered private endpoint's may now, is kept as `private`. The only
+ * way a repository becomes private: registering one asks nothing of its
+ * network. Ids only.
+ */
+export async function carryOperatorPrivateRepositories(deps: {
+  rows: () => Promise<ReadonlyArray<{ id: string; url: string }>>;
+  carry: (id: string) => Promise<{ outcome: "carried" | "unchanged" }>;
+  privateHosts: readonly string[];
+  network: (url: string) => Promise<EndpointNetwork>;
+  wait?: (ms: number) => Promise<void>;
+  stop?: AbortSignal;
+}): Promise<{ carried: string[]; left: string[] }> {
+  if (deps.privateHosts.length === 0) return { carried: [], left: [] };
+  return carryListed(
+    await deps.rows(),
+    (row) => row.url,
+    (row) => row.id,
+    (row) => deps.carry(row.id),
+    deps,
+  );
+}
+
 const UNKNOWN_HOSTS_RETRY_MS = 5_000;
 const UNKNOWN_HOSTS_MAX_MS = 30_000;
 

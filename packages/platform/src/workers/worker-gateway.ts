@@ -1672,7 +1672,10 @@ export function createWorkerGateway(deps: {
   async function additionalRepositoryUpstream(
     sessionId: string,
     repositoryId: string,
-  ): Promise<EgressUpstream> {
+  ): Promise<{
+    upstream: EgressUpstream;
+    network: ConnectionNetwork | undefined;
+  }> {
     if (deps.github === undefined) moved("session's repository");
     let issued: GitHubGrant | null;
     try {
@@ -1687,7 +1690,10 @@ export function createWorkerGateway(deps: {
     }
     const entry = own(catalog.repositories, repositoryId);
     if (issued === null || entry === undefined) forgeUnavailable();
-    return repositoryUpstreamOf(entry, issued.gitCredential);
+    return {
+      upstream: repositoryUpstreamOf(entry, issued.gitCredential),
+      network: entry.network,
+    };
   }
 
   // A title request's token, held to the session's budget and connection as
@@ -2757,6 +2763,21 @@ export function createWorkerGateway(deps: {
           ),
         );
       }
+      // A git host is held to its network's rules by a proxy that keeps to
+      // the marks on every route; an older one keeps to its own lists.
+      const repositoryGrant = async (to: {
+        upstream: EgressUpstream;
+        network: ConnectionNetwork | undefined;
+      }) => {
+        const proxy = proxyReads(request);
+        if (!proxy.routes) return grant(to.upstream);
+        return grant(
+          await marked(to.upstream, to.network, proxy, {
+            sessionId: result.sessionId,
+            attemptId: result.attemptId,
+          }),
+        );
+      };
       const other = request.repository_id;
       // A session started without a repository reaches only the ones it
       // attached.
@@ -2764,13 +2785,13 @@ export function createWorkerGateway(deps: {
         if (other === undefined || result.binding !== ATTACHED_ONLY_BINDING) {
           moved("session's repository");
         }
-        return grant(
+        return repositoryGrant(
           await additionalRepositoryUpstream(result.sessionId, other),
         );
       }
       const { id, url, branch } = result.repository;
       if (other !== undefined && other !== id) {
-        return grant(
+        return repositoryGrant(
           await additionalRepositoryUpstream(result.sessionId, other),
         );
       }
@@ -2804,9 +2825,10 @@ export function createWorkerGateway(deps: {
       if (issued === null) {
         forgeUnavailable();
       }
-      return grant(
-        repositoryUpstreamOf(listedRepository, issued.gitCredential),
-      );
+      return repositoryGrant({
+        upstream: repositoryUpstreamOf(listedRepository, issued.gitCredential),
+        network: listedRepository.network,
+      });
     },
 
     // The judgment route's question: a judgment token stands for one

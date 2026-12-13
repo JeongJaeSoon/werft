@@ -5,6 +5,7 @@ import { recordedExchange } from "../oidc/test-support/recorded-exchange.ts";
 import {
   carryOperatorPrivateConnections,
   carryOperatorPrivateMcpServers,
+  carryOperatorPrivateRepositories,
   connectionNetworkCheck,
   judgedOnBeat,
   privateConnectionOutbound,
@@ -617,6 +618,61 @@ describe("carryOperatorPrivateMcpServers", () => {
     let read = 0;
     expect(
       await carryOperatorPrivateMcpServers({
+        rows: async () => {
+          read += 1;
+          return [];
+        },
+        carry: async () => ({ outcome: "unchanged" }),
+        privateHosts: [],
+        network: async () => ({ network: "private" }),
+      }),
+    ).toEqual({ carried: [], left: [] });
+    expect(read).toBe(0);
+  });
+});
+
+describe("carryOperatorPrivateRepositories", () => {
+  test("a repository whose git host is listed and resolves privately is kept as private once; one off the list or refused is not", async () => {
+    const rows: Array<{ id: string; url: string; network: string | null }> = [
+      { id: "ghe", url: "https://ghe.lan:8443/org/app.git", network: null },
+      { id: "dotcom", url: "https://github.com/org/app.git", network: null },
+      { id: "loop", url: "https://loop.lan/org/app.git", network: null },
+    ];
+    const asked: string[] = [];
+    const run = () =>
+      carryOperatorPrivateRepositories({
+        rows: async () => rows.filter((row) => row.network === null),
+        carry: async (id) => {
+          const row = rows.find((one) => one.id === id);
+          if (row === undefined || row.network !== null) {
+            return { outcome: "unchanged" as const };
+          }
+          row.network = "private";
+          return { outcome: "carried" as const };
+        },
+        privateHosts: ["ghe.lan:8443", "loop.lan:443"],
+        network: async (url) => {
+          asked.push(new URL(url).host);
+          return new URL(url).hostname === "loop.lan"
+            ? { problem: "address_not_allowed" }
+            : { network: "private" };
+        },
+      });
+    expect(await run()).toEqual({ carried: ["ghe"], left: ["loop"] });
+    expect(await run()).toEqual({ carried: [], left: ["loop"] });
+    // github.com is not on the list: never looked up, left to each grant.
+    expect(asked).toEqual(["ghe.lan:8443", "loop.lan", "loop.lan"]);
+    expect(rows.map((row) => [row.id, row.network])).toEqual([
+      ["ghe", "private"],
+      ["dotcom", null],
+      ["loop", null],
+    ]);
+  });
+
+  test("with no private allowlist nothing is read", async () => {
+    let read = 0;
+    expect(
+      await carryOperatorPrivateRepositories({
         rows: async () => {
           read += 1;
           return [];

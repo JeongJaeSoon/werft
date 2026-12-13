@@ -96,6 +96,7 @@ import {
   createPostgresWorkspaceKeyStore,
   createPostgresWorkspaceMcpEgressStore,
   createPostgresWorkspaceMcpStore,
+  createRepositoryNetworkCarry,
   DatabaseIdentityStore,
   DatabaseServerAddressesError,
   databaseServerAddresses,
@@ -334,6 +335,7 @@ import {
 import {
   carryOperatorPrivateConnections,
   carryOperatorPrivateMcpServers,
+  carryOperatorPrivateRepositories,
   componentHostNames,
   connectionNetworkCheck,
   createComponentAddressHandler,
@@ -1480,6 +1482,34 @@ void carryOperatorPrivateMcpServers({
   })
   .catch((error: unknown) => {
     logger.warn("MCP servers on the private allowlist were not carried", {
+      error_name: error instanceof Error ? error.name : typeof error,
+    });
+  });
+// The same for repositories' git hosts.
+const repositoryNetworks = createRepositoryNetworkCarry(db);
+void carryOperatorPrivateRepositories({
+  rows: () => repositoryNetworks.unjudged(),
+  carry: (id) => repositoryNetworks.carryOperatorPrivate(id),
+  privateHosts: workspaceMcpHosts?.private ?? [],
+  network: connectionNetworkJudged,
+  stop: carryStop.signal,
+})
+  .then(async ({ carried, left }) => {
+    if (carried.length > 0) {
+      logger.info("Repositories on the private allowlist kept as private", {
+        repository_ids: carried,
+      });
+      if (!carryStop.signal.aborted) await rereadSettings();
+    }
+    if (left.length > 0) {
+      logger.warn(
+        "Repositories on the private allowlist may not be registered as private and stay on the proxy's lists; give each git host an address that is not loopback or the installation's own",
+        { repository_ids: left },
+      );
+    }
+  })
+  .catch((error: unknown) => {
+    logger.warn("Repositories on the private allowlist were not carried", {
       error_name: error instanceof Error ? error.name : typeof error,
     });
   });
