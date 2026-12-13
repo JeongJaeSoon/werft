@@ -12,13 +12,18 @@ import {
   type RepositoryCeiling,
   repositoryRefOf,
 } from "@werft-ai/contracts";
+import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
 import {
   callerFor,
   createAuthorizationPolicy,
 } from "../../access-control/policy.ts";
+import { SessionServiceError } from "../../access-control/service-errors.ts";
 import type { SessionCatalog } from "../../catalog/catalog.ts";
 import type { AgentGitHubStore } from "../ports/agent-github-store.ts";
-import { createAgentGitHubService } from "./agent-github-service.ts";
+import {
+  type AgentGitHubService,
+  createAgentGitHubService,
+} from "./agent-github-service.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
 const AGENT = "019a0000-0000-7000-8000-0000000000c1";
@@ -1281,4 +1286,204 @@ describe("repositories read as owner/repo", () => {
     // A receipt that already names its repository is not looked up.
     expect(asked).toEqual([["removed", "never"]]);
   });
+});
+
+describe("each store outcome keeps its code, words, status and receipt byte for byte", () => {
+  const RECEIPT = crypto.randomUUID();
+  const ref = repositoryRefOf("sample-app");
+  const settings = (expected: number | null) => ({
+    expected_revision: expected,
+    settings: { ...WITH_SETTINGS },
+    start_repository_id: null,
+  });
+  const access = (expected: number | null) => ({
+    repository: { ref },
+    enabled: true,
+    expected_revision: expected,
+  });
+  const RUN = {
+    enabled: [
+      "setEnabled",
+      (s: AgentGitHubService) => s.putEnabled(caller, AGENT, true),
+    ],
+    settings: [
+      "putSettings",
+      (s: AgentGitHubService) => s.putSettings(caller, AGENT, settings(4)),
+    ],
+    "settings unread": [
+      "putSettings",
+      (s: AgentGitHubService) => s.putSettings(caller, AGENT, settings(null)),
+    ],
+    repository: [
+      "setRepository",
+      (s: AgentGitHubService) =>
+        s.putRepositoryAccess(caller, AGENT, access(4)),
+    ],
+    "repository unread": [
+      "setRepository",
+      (s: AgentGitHubService) =>
+        s.putRepositoryAccess(caller, AGENT, access(null)),
+    ],
+  } as const;
+
+  const error = (
+    code: string,
+    message: string,
+    status: number,
+    details: unknown = null,
+  ) => ({ code, message, status, retry: undefined, details });
+  const NOT_FOUND = error("NOT_FOUND", "Resource not found", 404);
+  const INACTIVE = error(
+    "FORBIDDEN",
+    "This principal is no longer a member of the workspace",
+    403,
+  );
+  const OUTRANKED = error(
+    "FORBIDDEN",
+    "The caller no longer holds this right",
+    403,
+    { reason_code: "role" },
+  );
+  const refused = (reason: string) =>
+    error("BAD_REQUEST", `repository: ${reason}`, 400, {
+      field: "repository",
+      reason_code: reason,
+    });
+  const REPOSITORY = {
+    id: "sample-app",
+    owner: "octo",
+    name: "sample",
+    label: "octo/sample",
+  };
+
+  const ROWS: [keyof typeof RUN, Record<string, unknown>, unknown][] = [
+    ["enabled", { outcome: "saved", receiptId: RECEIPT }, RECEIPT],
+    ["enabled", { outcome: "saved", receiptId: null }, null],
+    ["enabled", { outcome: "not_found" }, NOT_FOUND],
+    ["enabled", { outcome: "actor_inactive" }, INACTIVE],
+    ["enabled", { outcome: "outranked" }, OUTRANKED],
+    // No conflict of its own: it falls where every other kind does.
+    ["enabled", { outcome: "conflict", revision: 7 }, NOT_FOUND],
+    [
+      "settings",
+      { outcome: "saved", revision: 5, receiptId: RECEIPT },
+      RECEIPT,
+    ],
+    ["settings", { outcome: "saved", revision: 5, receiptId: null }, null],
+    [
+      "settings",
+      { outcome: "conflict", revision: 7 },
+      error(
+        "REVISION_CONFLICT",
+        "The GitHub settings are at revision 7, not 4",
+        409,
+      ),
+    ],
+    [
+      "settings unread",
+      { outcome: "conflict", revision: null },
+      error(
+        "REVISION_CONFLICT",
+        "The GitHub settings are at revision none, not none",
+        409,
+      ),
+    ],
+    ["settings", { outcome: "not_found" }, NOT_FOUND],
+    ["settings", { outcome: "actor_inactive" }, INACTIVE],
+    ["settings", { outcome: "outranked" }, OUTRANKED],
+    [
+      "repository",
+      {
+        outcome: "saved",
+        revision: 5,
+        receiptId: RECEIPT,
+        repository: REPOSITORY,
+        catalogChanged: true,
+      },
+      RECEIPT,
+    ],
+    [
+      "repository",
+      {
+        outcome: "saved",
+        revision: 5,
+        receiptId: null,
+        repository: REPOSITORY,
+        catalogChanged: false,
+      },
+      null,
+    ],
+    [
+      "repository",
+      { outcome: "conflict", revision: 7 },
+      error(
+        "REVISION_CONFLICT",
+        "The GitHub settings are at revision 7, not 4",
+        409,
+        { revision: 7 },
+      ),
+    ],
+    [
+      "repository unread",
+      { outcome: "conflict", revision: null },
+      error(
+        "REVISION_CONFLICT",
+        "The GitHub settings are at revision none, not none",
+        409,
+        { revision: null },
+      ),
+    ],
+    [
+      "repository",
+      { outcome: "seed_unavailable" },
+      error(
+        "REVISION_CONFLICT",
+        "The agent has no saved GitHub settings and no active release to start them from",
+        409,
+        { reason_code: "settings_seed_unavailable" },
+      ),
+    ],
+    ["repository", { outcome: "app_gone" }, refused("no_author_app")],
+    ["repository", { outcome: "name_held", id: "x" }, refused("name_held")],
+    [
+      "repository",
+      { outcome: "repository_not_found" },
+      refused("repository_not_found"),
+    ],
+    ["repository", { outcome: "not_found" }, NOT_FOUND],
+    ["repository", { outcome: "actor_inactive" }, INACTIVE],
+    ["repository", { outcome: "outranked" }, OUTRANKED],
+    // A kind no write answers, or a name every object inherits, is not found.
+    ...(["enabled", "settings", "repository"] as const).flatMap(
+      (method): [keyof typeof RUN, Record<string, unknown>, unknown][] =>
+        ["somewhere_else", "toString", "constructor", "__proto__"].map(
+          (outcome) => [method, { outcome }, NOT_FOUND],
+        ),
+    ),
+  ];
+
+  for (const [method, result, expected] of ROWS) {
+    test(`${method} → ${result.outcome}${result.receiptId === null ? " (no receipt)" : ""}`, async () => {
+      const [storeMethod, run] = RUN[method];
+      const service = serviceWith({
+        store: {
+          [storeMethod]: async () => result,
+        } as Partial<AgentGitHubStore>,
+      });
+      let seen: unknown;
+      try {
+        seen = (await run(service)).receipt_id;
+      } catch (thrown) {
+        if (!(thrown instanceof SessionServiceError)) throw thrown;
+        seen = {
+          code: thrown.code,
+          message: thrown.message,
+          status: API_ERROR_DEFINITIONS[thrown.code].status,
+          retry: thrown.retry,
+          details: thrown.details,
+        };
+      }
+      expect(seen).toEqual(expected);
+    });
+  }
 });

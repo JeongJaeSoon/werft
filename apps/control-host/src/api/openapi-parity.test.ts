@@ -145,6 +145,7 @@ import { registerSessionCleanupRoutes } from "./routes/sessions/session-cleanups
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
 import { registerTimelineRoutes } from "./routes/sessions/timeline.ts";
 import { registerTurnToolCallRoutes } from "./routes/sessions/turn-tool-calls.ts";
+import type { ConversationRolloutAdmin } from "./routes/surface/conversation-rollout-admin.ts";
 import { registerConversationTurnRoutes } from "./routes/surface/conversation-turns.ts";
 import { registerDirectMessageWriteRoutes } from "./routes/surface/direct-message-writes.ts";
 import { registerDirectMessageRoutes } from "./routes/surface/direct-messages.ts";
@@ -162,7 +163,6 @@ import { registerSlackSettingsRoutes } from "./routes/surface/slack-settings.ts"
 import { registerUsageRoutes } from "./routes/usage/usage.ts";
 import { registerEgressAllowRequestRoutes } from "./routes/workers/egress-allow-requests.ts";
 import { registerEgressDestinationRoutes } from "./routes/workers/egress-destinations.ts";
-import type { SlackNoticeService } from "./slack-notice-service.ts";
 import type { SlackSettingsAdmin } from "./slack-settings.ts";
 
 // Routes the OpenAPI table declares but no Hono handler serves yet. Shrink
@@ -270,7 +270,7 @@ function apiApp() {
         router,
         {} as GitHubWebhookSettingsAdmin,
       );
-      registerSlackNoticeRoutes(router, {} as SlackNoticeService);
+      registerSlackNoticeRoutes(router, {} as ConversationRolloutAdmin);
       registerInstallationConfigRoutes(router, {} as InstallationConfigAdmin);
       registerLostCheckpointNoticeRoutes(
         router,

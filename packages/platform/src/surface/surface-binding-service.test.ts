@@ -4,6 +4,7 @@ import type {
   SlackChannelSharing,
   SurfaceChannelKind,
 } from "@werft-ai/contracts";
+import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { SessionServiceError } from "../access-control/index.ts";
 import type {
@@ -600,4 +601,212 @@ describe("a member of a stopped private channel turns it on (reenable)", () => {
     });
     expect(reached).toBe(false);
   });
+});
+
+describe("each store outcome keeps its code, words, status and receipt byte for byte", () => {
+  const RECEIPT = crypto.randomUUID();
+  const binding = recordOf();
+  const STOPPED = { sessions: 2, turns: 1, posts: 3 };
+  const error = (
+    code: string,
+    message: string,
+    status: number,
+    details: Record<string, string> | null = null,
+  ) => ({ code, message, status, retry: undefined, details });
+  const NOT_FOUND = error("NOT_FOUND", "Resource not found", 404);
+  const OUTRANKED = error(
+    "FORBIDDEN",
+    "The caller no longer holds this right",
+    403,
+    { reason_code: "role" },
+  );
+  const INACTIVE = error(
+    "FORBIDDEN",
+    "This principal is no longer a member of the workspace",
+    403,
+  );
+  const NOT_PENDING = error(
+    "REVISION_CONFLICT",
+    "이 채널은 승인을 기다리고 있지 않거나, 그 사이에 바뀌었어요. 목록을 새로 읽고 다시 시도하세요",
+    409,
+    { reason_code: "not_pending" },
+  );
+  // A kind outside every result type, and names every object inherits.
+  const ODD = ["mystery", "toString", "constructor", "__proto__"];
+
+  type Method = "approve" | "reject" | "set" | "emergencyStop" | "reenable";
+  type Row = [Method, Record<string, unknown>, unknown];
+  const resolveRows = (method: "approve" | "reject"): Row[] => [
+    [
+      method,
+      { outcome: "resolved", binding, receiptId: RECEIPT },
+      { slack_binding: "binding-1", receipt_id: RECEIPT },
+    ],
+    [
+      method,
+      { outcome: "replayed", binding },
+      { slack_binding: "binding-1", receipt_id: null },
+    ],
+    [method, { outcome: "not_found" }, NOT_FOUND],
+    [method, { outcome: "conflict" }, NOT_PENDING],
+    [method, { outcome: "outranked" }, OUTRANKED],
+    [method, { outcome: "actor_inactive" }, INACTIVE],
+    ...ODD.map((outcome): Row => [method, { outcome }, INACTIVE]),
+  ];
+  const ROWS: Row[] = [
+    ...resolveRows("approve"),
+    ...resolveRows("reject"),
+    [
+      "set",
+      { outcome: "set", binding, receiptId: RECEIPT, droppedBuffered: 4 },
+      { slack_binding: "binding-1", receipt_id: RECEIPT, dropped_buffered: 4 },
+    ],
+    ["set", { outcome: "agent_not_found" }, NOT_FOUND],
+    [
+      "set",
+      { outcome: "not_installed" },
+      error(
+        "SLACK_NOT_INSTALLED",
+        "이 에이전트는 Slack 앱에 연결돼 있지 않아요. 앱을 연결한 뒤 채널을 설정하세요",
+        409,
+        { reason_code: "not_installed" },
+      ),
+    ],
+    [
+      "set",
+      { outcome: "conflict" },
+      error(
+        "REVISION_CONFLICT",
+        "같은 채널 설정이 동시에 바뀌었어요. 목록을 새로 읽고 다시 시도하세요",
+        409,
+        { reason_code: "conflict" },
+      ),
+    ],
+    [
+      "set",
+      { outcome: "pending_home" },
+      error(
+        "BAD_REQUEST",
+        "승인을 기다리는 비공개 채널은 홈으로 정할 수 없어요. 먼저 승인하세요",
+        400,
+        { reason_code: "pending_home" },
+      ),
+    ],
+    [
+      "set",
+      { outcome: "reason_required" },
+      error(
+        "BAD_REQUEST",
+        "긴급 정지된 채널을 다시 켜려면 이유를 적어야 해요",
+        400,
+        { reason_code: "reason_required" },
+      ),
+    ],
+    ["set", { outcome: "outranked" }, OUTRANKED],
+    ["set", { outcome: "actor_inactive" }, INACTIVE],
+    ...ODD.map((outcome): Row => ["set", { outcome }, INACTIVE]),
+    [
+      "emergencyStop",
+      { outcome: "stopped", binding, receiptId: RECEIPT, stopped: STOPPED },
+      { slack_binding: "binding-1", stopped: STOPPED, receipt_id: RECEIPT },
+    ],
+    ["emergencyStop", { outcome: "not_found" }, NOT_FOUND],
+    [
+      "emergencyStop",
+      { outcome: "not_channel" },
+      error(
+        "BAD_REQUEST",
+        "긴급 정지는 채널에서만 할 수 있어요. DM은 DM 설정을 off로 정하세요",
+        400,
+        { reason_code: "not_channel" },
+      ),
+    ],
+    [
+      "emergencyStop",
+      { outcome: "already_stopped" },
+      error(
+        "REVISION_CONFLICT",
+        "이 채널의 에이전트는 이미 긴급 정지돼 있어요. 다시 켜려면 이유를 적고 켜세요",
+        409,
+        { reason_code: "already_emergency_stopped" },
+      ),
+    ],
+    ["emergencyStop", { outcome: "outranked" }, OUTRANKED],
+    ["emergencyStop", { outcome: "actor_inactive" }, INACTIVE],
+    ...ODD.map((outcome): Row => ["emergencyStop", { outcome }, INACTIVE]),
+    [
+      "reenable",
+      { outcome: "ended", bindingId: "binding-1", receiptId: RECEIPT },
+      { surface_binding_id: "binding-1", receipt_id: RECEIPT },
+    ],
+    [
+      "reenable",
+      { outcome: "not_stopped", bindingId: "binding-1" },
+      { surface_binding_id: "binding-1", receipt_id: null },
+    ],
+    ["reenable", { outcome: "not_found" }, NOT_FOUND],
+    ["reenable", { outcome: "actor_inactive" }, INACTIVE],
+    ...ODD.map((outcome): Row => ["reenable", { outcome }, INACTIVE]),
+  ];
+
+  async function answer(method: Method, result: Record<string, unknown>) {
+    const answering = async () => result as never;
+    const { bindings } = service(async () => "public_channel", {
+      [method === "reenable" ? "endEmergencyStop" : method]: answering,
+    });
+    switch (method) {
+      case "approve":
+      case "reject": {
+        const resolve =
+          method === "approve"
+            ? bindings.approveSlackBinding
+            : bindings.rejectSlackBinding;
+        const { slack_binding, ...rest } = await resolve(
+          caller,
+          AGENT,
+          "binding-1",
+          { revision: 1 },
+        );
+        return { slack_binding: slack_binding.id, ...rest };
+      }
+      case "set": {
+        const { slack_binding, ...rest } = await bindings.putSlackBinding(
+          caller,
+          AGENT,
+          { channel_id: "C0OPS", mode: "on", home: false },
+        );
+        return { slack_binding: slack_binding.id, ...rest };
+      }
+      case "emergencyStop": {
+        const { slack_binding, ...rest } =
+          await bindings.emergencyStopSlackBinding(caller, AGENT, "binding-1", {
+            reason: "checked",
+          });
+        return { slack_binding: slack_binding.id, ...rest };
+      }
+      case "reenable":
+        return bindings.reenableSlackBinding(caller, AGENT, "binding-1", {
+          reason: "checked",
+        });
+    }
+  }
+
+  for (const [method, result, expected] of ROWS) {
+    test(`${method} → ${result.outcome}`, async () => {
+      let seen: unknown;
+      try {
+        seen = await answer(method, result);
+      } catch (thrown) {
+        if (!(thrown instanceof SessionServiceError)) throw thrown;
+        seen = {
+          code: thrown.code,
+          message: thrown.message,
+          status: API_ERROR_DEFINITIONS[thrown.code].status,
+          retry: thrown.retry,
+          details: thrown.details,
+        };
+      }
+      expect(seen).toEqual(expected);
+    });
+  }
 });
