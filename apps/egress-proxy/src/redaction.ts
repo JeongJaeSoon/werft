@@ -22,15 +22,16 @@ export const REDACTED = "[REDACTED]";
 // shapes go first: a JWT's parts can read as a platform token, and a key
 // block holds anything.
 // A value or a name starts after anything but a letter or a digit, written
-// `(?<![A-Za-z0-9])` in every pattern below. `\b` is not that: `_` is a word
-// character, so it sees no start in `E_<value>`.
+// `(?<![A-Za-z0-9])` in every pattern below, and a value of fixed length ends
+// before one, written `(?![A-Za-z0-9])`. `\b` is neither: `_` is a word
+// character, so it sees no edge in `E_<value>_next`.
 const SECRET_SHAPES: readonly RegExp[] = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,
   /(?<![A-Za-z0-9])eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g,
-  /(?<![A-Za-z0-9])(?:gh[pousr]_[A-Za-z0-9_]{16,}|github_pat_[A-Za-z0-9_]{20,})\b/g,
+  /(?<![A-Za-z0-9])(?:gh[pousr]_[A-Za-z0-9_]{16,}|github_pat_[A-Za-z0-9_]{20,})(?![A-Za-z0-9])/g,
   /(?<![A-Za-z0-9])x(?:ox[abeoprs]|app)-[A-Za-z0-9-]{10,}/g,
   /(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{16,}/g,
-  /(?<![A-Za-z0-9])AKIA[0-9A-Z]{16}\b/g,
+  /(?<![A-Za-z0-9])AKIA[0-9A-Z]{16}(?![A-Za-z0-9])/g,
   /(?<![A-Za-z0-9])[a-z]{2,4}_(?=[a-z0-9_-]{0,42}[A-Z])[A-Za-z0-9_-]{40,}/g,
 ];
 // The value after `Bearer`; the word stays. `<token>` in prose is no value.

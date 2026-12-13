@@ -79,6 +79,38 @@ describe("masking", () => {
     expect(masked).toEqual([]);
   });
 
+  test("a credential followed by an underscore and a word is masked, the word stays where the value ends", () => {
+    const leaked: string[] = [];
+    const eaten: string[] = [];
+    for (const fake of secretShapes()) {
+      const tail = crypto.randomUUID();
+      const said = `E_${fake.value}_${tail}`;
+      const shown = sanitizeText(said);
+      if (shown.includes(fake.value)) leaked.push(fake.shape);
+      // These shapes end where `_` cannot belong to them.
+      const endsAtUnderscore =
+        fake.shape === "slack" || fake.shape === "aws_access_key";
+      if (endsAtUnderscore && shown !== `E_${REDACTED}_${tail}`) {
+        eaten.push(fake.shape);
+      }
+    }
+    expect(leaked).toEqual([]);
+    expect(eaten).toEqual([]);
+  });
+
+  test("a fixed-length credential glued to a letter or a digit at its end stays", () => {
+    const masked: string[] = [];
+    for (const fake of secretShapes()) {
+      if (fake.shape !== "aws_access_key") continue;
+      for (const tail of ["ab", "9"]) {
+        if (sanitizeText(`${fake.value}${tail}`) !== `${fake.value}${tail}`) {
+          masked.push(`${fake.shape} before ${tail}`);
+        }
+      }
+    }
+    expect(masked).toEqual([]);
+  });
+
   test("ordinary words around a credential stay, whatever joins them", () => {
     const words = [
       "task-sk",
