@@ -1,6 +1,7 @@
-import type {
-  PendingRequest,
-  SessionDetail as SessionDetailData,
+import {
+  type PendingRequest,
+  type SessionDetail as SessionDetailData,
+  TURN_WORKER_GONE_REASON,
 } from "@werft-ai/contracts";
 import { Badge, Button, cn, formatDuration, Text } from "@werft-ai/ui";
 import { ChevronDown, Clock, ListChecks, Wrench } from "lucide-react";
@@ -461,6 +462,7 @@ function StepRow({
     0,
   );
   const waiting = state === "approval" || state === "answer";
+  const workerGone = turn.terminal_reason === TURN_WORKER_GONE_REASON;
   return (
     <li
       aria-current={current ? "step" : undefined}
@@ -560,9 +562,18 @@ function StepRow({
         {state === "cut_off" ? (
           <div className="flex min-w-0 flex-col items-start gap-[var(--werft-space-1)]">
             <Text variant="meta" className="m-0 text-destructive">
-              {t("session.steps.cutOff")}
+              {t(
+                workerGone
+                  ? "session.event.workerGone"
+                  : "session.steps.cutOff",
+              )}
             </Text>
             {cutOffAction?.(step)}
+            {workerGone ? (
+              <Text variant="meta" className="m-0">
+                {t("session.event.workerGoneNote")}
+              </Text>
+            ) : null}
           </div>
         ) : null}
         {blocked ? <BlockedNote blocked={blocked} agent={agent} /> : null}

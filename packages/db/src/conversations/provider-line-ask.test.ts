@@ -129,10 +129,13 @@ const askCall = (tokenHash: Uint8Array) =>
     randomUUID(),
   );
 
-/** The provider's wait ran out a while ago, and so did the head's probe. */
+/**
+ * The provider's wait ran out a second ago, the line still standing, and the
+ * head's probe a while ago.
+ */
 const providerWaitOver = () =>
   db.update(providerThrottles).set({
-    throttledUntil: sql`clock_timestamp() - interval '1 minute'`,
+    throttledUntil: sql`clock_timestamp() - interval '1 second'`,
     lastOutAt: sql`clock_timestamp() - interval '1 minute'`,
     probeOutAt: sql`clock_timestamp() - interval '1 minute'`,
   });

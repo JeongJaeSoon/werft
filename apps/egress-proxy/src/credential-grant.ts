@@ -3,7 +3,11 @@ import { type RequestLimits, requestLimitsOf } from "./granted-request.ts";
 import { addressKey, hostKey, nat64Ipv4 } from "./host-key.ts";
 import { isPrivateAddress } from "./ip-address.ts";
 import { classifyAddress, type EgressPolicy, normalizeHost } from "./policy.ts";
-import { LINE_CALLER_WAITS, type LineGrade } from "./provider-line-hold.ts";
+import {
+  LINE_CALLER_WAITS,
+  type LineGrade,
+  type LineWait,
+} from "./provider-line-hold.ts";
 import type { EgressPurpose } from "./purposes.ts";
 
 /** Who a grant's use is charged to, as the API's usage report names it. */
@@ -71,6 +75,19 @@ export type EgressGrant = {
    * its 429 is then kept from the engine and the call asked for again.
    */
   providerLine?: LineGrade;
+};
+
+/**
+ * What an exchange is told of the call since its grant. `line`: the time the
+ * call stood in its provider's line before this exchange, for its log lines
+ * (lineWaited), nothing when it did not.
+ */
+export type ExchangeSince = {
+  denied: () => readonly string[];
+  unsure: () => boolean;
+  again?: () => Promise<boolean>;
+  caught?: (provider: Response) => number;
+  line?: () => LineWait | Record<string, never>;
 };
 
 /**
