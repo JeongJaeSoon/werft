@@ -23,6 +23,7 @@ import { awaitingLaunch } from "../scheduler/index.ts";
 import {
   conversationTurnQueue,
   executions,
+  judgmentChannelTallies,
   providerUsageTotals,
   queueMessages,
   sessions,
@@ -37,6 +38,19 @@ import {
 } from "../sessions/index.ts";
 import { INSTALLATION_STORAGE_SCOPE } from "../sessions/input-limits.ts";
 import { rowsOf } from "../statement-rows.ts";
+
+// A tally only grows, and its row stays while its agent's does.
+async function readOverheardUnlistenedDropped(db: Database) {
+  const [row] = await db
+    .select({
+      count:
+        sql<number>`coalesce(sum(${judgmentChannelTallies.unlistenedCount}), 0)::float8`.mapWith(
+          Number,
+        ),
+    })
+    .from(judgmentChannelTallies);
+  return row?.count ?? 0;
+}
 
 // Counted by the endings a turn keeps: outcome_unknown is rewritten by an
 // operator's recovery decision, and a counter must never lose what it counted.
@@ -104,6 +118,11 @@ export type PlatformMetricsSnapshot = {
   /** Every priority class, in its order, zeros for one with no turn. */
   conversationTurns: ConversationTurnClassRow[];
   /**
+   * Overheard posts removed from the judgment buffer unread because their
+   * agent stopped listening to the channel, every channel's tally summed.
+   */
+  overheardUnlistenedDropped: number;
+  /**
    * Sessions not stopping, stopped, closing or closed, by the image their
    * newest launch was pinned to; a session never launched is not counted.
    */
@@ -154,6 +173,7 @@ export async function readPlatformMetrics(
     launchQueue,
     inputQueueOldestAgeSeconds,
     conversationTurns,
+    overheardUnlistenedDropped,
     sessionWorkerImages,
     storageUsedBytes,
     providerThrottles,
@@ -168,6 +188,7 @@ export async function readPlatformMetrics(
     options.budget === null ? null : readLaunchQueue(db, options.budget),
     readInputQueueOldestAge(db),
     readConversationTurns(db),
+    readOverheardUnlistenedDropped(db),
     readSessionWorkerImages(db),
     readStorageUsed(db),
     readProviderThrottles(db),
@@ -183,6 +204,7 @@ export async function readPlatformMetrics(
     launchQueue,
     inputQueueOldestAgeSeconds,
     conversationTurns,
+    overheardUnlistenedDropped,
     sessionWorkerImages,
     inputStorage: {
       usedBytes: storageUsedBytes,

@@ -22,7 +22,7 @@ import {
   conversationTopics,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { dropUnlistenedBuffer } from "./judgment-buffer.ts";
+import { dropUnlistenedBuffer, lockAgentsForTally } from "./judgment-buffer.ts";
 
 type ConversationRow = typeof conversations.$inferSelect;
 
@@ -239,6 +239,9 @@ export function createPostgresConversationStore(
         ? undefined
         : sql`(${conversations.channelStateUs} IS NULL OR ${conversations.channelStateUs} <= ${at})`;
     return db.transaction(async (tx) => {
+      if (next !== "active") {
+        await lockAgentsForTally(tx, sql`${key.agentId.toLowerCase()}::uuid`);
+      }
       const rows = await tx
         .update(conversations)
         .set({

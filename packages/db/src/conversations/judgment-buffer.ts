@@ -127,14 +127,20 @@ async function dropBufferedRows(
   return gone;
 }
 
+/** Why removed messages went unread, as the tally column that counts them. */
+type DropTally = "unjudged_count" | "unlistened_count";
+
 /**
  * Adds the removed messages no judgment read to their channels' tallies;
- * `all`, every one of them.
+ * `all`, every one of them. Its insert takes each agent's key share: a
+ * caller takes it before any row it locks, as an archive locks the agent
+ * first and its bindings and buffered rows after.
  */
 async function tallyUnjudged(
   tx: Database,
   gone: readonly DroppedRow[],
   all = false,
+  column: DropTally = "unjudged_count",
 ) {
   const byChannel = new Map<string, DroppedRow & { count: number }>();
   for (const row of gone) {
@@ -146,16 +152,17 @@ async function tallyUnjudged(
   }
   // In one order, so two passes never wait on each other.
   for (const [, row] of [...byChannel].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    const count = sql.raw(column);
     await tx.execute(sql`
       INSERT INTO judgment_channel_tallies (
         workspace_id, agent_id, slack_team_id, slack_channel_id,
-        unjudged_count, updated_at
+        ${count}, updated_at
       ) VALUES (
         ${row.workspaceId}::uuid, ${row.agentId}::uuid, ${row.teamId},
         ${row.channelId}, ${row.count}, now()
       )
       ON CONFLICT (agent_id, slack_team_id, slack_channel_id) DO UPDATE SET
-        unjudged_count = judgment_channel_tallies.unjudged_count + EXCLUDED.unjudged_count,
+        ${count} = judgment_channel_tallies.${count} + EXCLUDED.${count},
         updated_at = EXCLUDED.updated_at`);
   }
   return [...byChannel.values()].reduce((sum, row) => sum + row.count, 0);
@@ -205,15 +212,36 @@ export async function dropTopicIfEmpty(tx: Database, topicId: string) {
 }
 
 /**
+ * Takes the key share of the agents `ids` names (a uuid or a query of them),
+ * in id order, for a transaction that may then call dropUnlistenedBuffer:
+ * before it locks a binding, a conversation or a buffered row, which an
+ * archive takes after its agent's row lock.
+ */
+export async function lockAgentsForTally(tx: Database, ids: SQL) {
+  await tx.execute(sql`
+    SELECT 1 FROM agents WHERE id IN (${ids}) ORDER BY id FOR KEY SHARE`);
+}
+
+/** lockAgentsForTally for the agents of the surface bindings `where` picks. */
+export function lockBindingAgents(tx: Database, where: SQL | undefined) {
+  return lockAgentsForTally(
+    tx,
+    sql`SELECT agent_id FROM surface_bindings WHERE ${where ?? sql`false`}`,
+  );
+}
+
+/**
  * Removes the buffered rows of an agent, or of one of its channels, that it
  * no longer listens to: called in the transaction that archived the agent,
- * left or lost the channel, or turned its listening off.
+ * left or lost the channel, or turned its listening off. Those no judgment
+ * read are counted on their channels' unlistened tallies; the caller holds
+ * the agent's key share already (tallyUnjudged). Returns how many went.
  */
-export function dropUnlistenedBuffer(
+export async function dropUnlistenedBuffer(
   tx: Database,
   scope: { agentId: string; channelId?: string },
 ): Promise<number> {
-  return dropBuffered(
+  const gone = await dropBufferedRows(
     tx,
     sql`i.agent_id = ${scope.agentId}::uuid${
       scope.channelId === undefined
@@ -221,6 +249,8 @@ export function dropUnlistenedBuffer(
         : sql` AND i.slack_channel_id = ${scope.channelId}`
     } AND NOT ${stillListened(rowColumns)}`,
   );
+  await tallyUnjudged(tx, gone, false, "unlistened_count");
+  return gone.length;
 }
 
 /**
@@ -440,6 +470,7 @@ export type JudgmentBufferPurge = {
   expired: number;
   /** Of `expired`, the messages no judgment that called the model read. */
   unjudged: number;
+  /** Of the channels no longer listened to; their unread ones counted. */
   unlistened: number;
   /**
    * Overheard messages removed unread, oldest first, as the buffer had
@@ -457,7 +488,8 @@ export type JudgmentBufferPurge = {
  * up (by `now`, the database clock when unset), but one still waiting for its
  * judgment (`awaitingReplyJudgment`), and rows whose channel the agent no
  * longer listens to, up to `limit` each, with the topics they leave empty,
- * adding the expired ones no judgment read to their channels' tallies. An
+ * adding the ones no judgment read to their channels' tallies (unjudged and
+ * unlistened). An agent an archive or an edit holds waits for a later pass. An
  * overheard message is never removed for its time: it waits for its judgment
  * or a catch-up, which removes it. Only once the buffer holds more than
  * `diskBytes` of text (JUDGMENT_BUFFER_DISK_BYTES_DEFAULT unset) are the
@@ -536,7 +568,11 @@ export async function purgeJudgmentBuffer(
     sql`i.id IN (${pick(which)} FOR UPDATE OF i SKIP LOCKED)`;
   // Removes the rows `which` picks, adding those no judgment read (`all`:
   // every one) to their channels' tallies.
-  const dropTallied = (which: SQL, all = false) =>
+  const dropTallied = (
+    which: SQL,
+    all = false,
+    column: DropTally = "unjudged_count",
+  ) =>
     db.transaction(async (tx) => {
       // The agents the tallies' keys point at, key-share locked before any
       // row goes, so their insert waits on nothing; an agent an archive
@@ -561,12 +597,14 @@ export async function purgeJudgmentBuffer(
       );
       return {
         count: gone.length,
-        unjudged: await tallyUnjudged(tx, gone, all),
+        unjudged: await tallyUnjudged(tx, gone, all, column),
       };
     });
   const expired = await dropTallied(expiredRows);
-  const unlistened = await db.transaction((tx) =>
-    dropBuffered(tx, locked(unlistenedRows)),
+  const unlistened = await dropTallied(
+    unlistenedRows,
+    false,
+    "unlistened_count",
   );
   const disk = over > 0 ? await dropTallied(diskRows, true) : { count: 0 };
   const batches = rowsOf(
@@ -578,7 +616,7 @@ export async function purgeJudgmentBuffer(
   return {
     expired: expired.count,
     unjudged: expired.unjudged,
-    unlistened,
+    unlistened: unlistened.count,
     diskDropped: disk.count,
     diskRead: bytes !== null,
     batches,
