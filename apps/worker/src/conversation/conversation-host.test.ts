@@ -635,6 +635,32 @@ describe("ConversationHost", () => {
     ]);
   });
 
+  test("a turn that waits for its topic's turn and starts after the stop is still cut at its lease's end", async () => {
+    const first = turnOf();
+    const second = { ...turnOf(60), scope: first.scope };
+    const h = harness({
+      script: [first, second],
+      run: async (turn, cut) => {
+        if (turn.turn_id === second.turn_id) return interruptedAt(cut);
+        // The first ends after the stop, so the second starts after it too.
+        await until(() => h.events().includes("conversation_runtime.stopping"));
+        return { outcome: "completed", text: ANSWER };
+      },
+    });
+
+    await h.host.run();
+
+    expect(h.ran).toEqual([first.turn_id, second.turn_id]);
+    expect(h.reports).toEqual([
+      { turnId: first.turn_id, result: { outcome: "completed", text: ANSWER } },
+      {
+        turnId: second.turn_id,
+        result: { outcome: "failed", reason: "interrupted" },
+      },
+    ]);
+    expect(h.sessions.size).toBe(0);
+  });
+
   test("with two turns running and room for two, no third is asked for until one ends", async () => {
     // The second's lease ends early, so the stop that ends the run cuts it.
     const [first, second, third] = [turnOf(), turnOf(40), turnOf()];
