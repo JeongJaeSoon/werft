@@ -41,6 +41,10 @@ const STATE = {
   retired: "networkAccess.ca.state.retired",
 } as const satisfies Record<EgressCa["state"], MessageKey>;
 
+/** A state from a newer server shows as sent. */
+const stateText = (t: Translate, state: string) =>
+  Object.hasOwn(STATE, state) ? t(STATE[state as EgressCa["state"]]) : state;
+
 /** Saves the public certificate, for a tool that is handed its trust by hand. */
 function save(ca: EgressCa) {
   const url = URL.createObjectURL(
@@ -189,7 +193,7 @@ export function InspectedHttps() {
           <RowListItem key={ca.id} className="items-start">
             <RowLines>
               <div className="flex flex-wrap items-center gap-2">
-                <Badge>{t(STATE[ca.state])}</Badge>
+                <Badge>{stateText(t, ca.state)}</Badge>
                 <Text as="span" variant="meta">
                   {t("networkAccess.ca.fingerprint")}
                 </Text>
@@ -213,7 +217,7 @@ export function InspectedHttps() {
             </RowLines>
             <RowAction
               aria-label={t("networkAccess.ca.downloadFor", {
-                state: t(STATE[ca.state]),
+                state: stateText(t, ca.state),
               })}
               onClick={() => save(ca)}
             >

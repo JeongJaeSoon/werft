@@ -136,6 +136,31 @@ describe("HTTPS 풀기 절", () => {
     expect((await section()).textContent).not.toContain("BEGIN CERTIFICATE");
   });
 
+  test("a state this console does not know shows as sent, and the section and tabs stay up", async () => {
+    // Production only warns on a value the contract does not list.
+    renderAt(
+      PAGE,
+      routes([
+        {
+          items: [CURRENT, { ...RETIRED, state: "revoked" as "retired" }],
+          waiting: false,
+        },
+      ]),
+      "ko",
+      "warn",
+    );
+    const [first, second] = await rows();
+    expect(first?.textContent).toContain("지금");
+    expect(second?.textContent).toContain("revoked");
+    expect(
+      screen.getByRole("button", { name: "revoked CA의 인증서 내려받기" }),
+    ).toBeDefined();
+    expect(screen.queryByText("문제가 생겼습니다")).toBeNull();
+    for (const tab of ["요청", "막힌 주소", "허용 주소"]) {
+      expect(screen.getByRole("tab", { name: tab })).toBeDefined();
+    }
+  });
+
   test("[보안] 내려받기는 그 줄의 공개 인증서 글만 파일로 낸다", async () => {
     const saved: Blob[] = [];
     const create = URL.createObjectURL;

@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { EGRESS_CA_KEY_USE } from "../packages/db/src/sessions/egress-ca.ts";
 
 // Walks every product source, so it sits here: a change anywhere under apps/
-// or packages/ that starts reading the sealed key has to run it.
+// or packages/ that starts reading the sealed key has to run it. Not seen: a
+// whole-row select().from(egressCas) in another file, and raw SQL SELECT *.
 describe("where the egress CA's sealed key is read", () => {
   const ROOT = join(import.meta.dir, "..");
   const STORE = "packages/db/src/sessions/egress-ca.ts";
