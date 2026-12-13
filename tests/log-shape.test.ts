@@ -1,0 +1,332 @@
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { createLogger, MemoryLogSink } from "@werft-ai/observability";
+
+import { createProxyLogger } from "../apps/egress-proxy/src/logger.ts";
+import {
+  createConsoleLogger,
+  imageVersion,
+} from "../apps/worker/src/console-logger.ts";
+
+/** One warn line from each of the three loggers, from the same facts. */
+function threeLines(identity: { service?: string; version?: string } = {}) {
+  const sink = new MemoryLogSink();
+  createLogger({ sinks: [sink] }).warn("Checkpoint capture failed", {
+    event: "worker.checkpoint.failed",
+    stage: "finalize",
+    duration_ms: 812,
+  });
+  const platform = JSON.parse(JSON.stringify(sink.records[0]));
+
+  let worker: Record<string, unknown> = {};
+  createConsoleLogger({
+    ...identity,
+    write: (line) => {
+      worker = JSON.parse(line);
+    },
+  }).warn("worker.checkpoint.failed", {
+    message: "Checkpoint capture failed",
+    stage: "finalize",
+    duration_ms: 812,
+  });
+
+  let proxy: Record<string, unknown> = {};
+  createProxyLogger(
+    "info",
+    (line) => {
+      proxy = JSON.parse(line);
+    },
+    identity,
+  ).warn("Checkpoint capture failed", {
+    event: "worker.checkpoint.failed",
+    stage: "finalize",
+    duration_ms: 812,
+  });
+  return { platform, worker, proxy };
+}
+
+describe("one log record shape for every process", () => {
+  test("the worker and the proxy write the platform logger's keys, in its order", () => {
+    const { platform, worker, proxy } = threeLines();
+    const without = ({ timestamp: _, ...rest }: Record<string, unknown>) =>
+      rest;
+
+    expect(Object.keys(platform)).toEqual([
+      "timestamp",
+      "level",
+      "event",
+      "message",
+      "fields",
+    ]);
+    expect(without(worker)).toEqual(without(platform));
+    expect(without(proxy)).toEqual(without(platform));
+    expect(Object.keys(worker)).toEqual(Object.keys(platform));
+    expect(Object.keys(proxy)).toEqual(Object.keys(platform));
+  });
+
+  test("service and version follow the level when a process names them", () => {
+    const { worker, proxy } = threeLines({
+      service: "werft-test",
+      version: "v9.9.9",
+    });
+
+    for (const line of [worker, proxy]) {
+      expect(Object.keys(line)).toEqual([
+        "timestamp",
+        "level",
+        "service",
+        "version",
+        "event",
+        "message",
+        "fields",
+      ]);
+      expect(line).toMatchObject({ service: "werft-test", version: "v9.9.9" });
+    }
+  });
+
+  test("an Error becomes the same error key between the identity keys and fields", () => {
+    const failure = () => Object.assign(new Error("boom"), { code: "E_BOOM" });
+    let worker: Record<string, unknown> = {};
+    createConsoleLogger({
+      write: (line) => {
+        worker = JSON.parse(line);
+      },
+    }).error("worker.failed", { error: failure(), session_id: "ses_1", n: 1 });
+    let proxy: Record<string, unknown> = {};
+    createProxyLogger("info", (line) => {
+      proxy = JSON.parse(line);
+    }).error("worker.failed", { error: failure(), n: 1 });
+
+    const expected = { kind: "Error", message: "boom", code: "E_BOOM" };
+    expect(worker.error).toEqual(expected);
+    expect(proxy.error).toEqual(expected);
+    expect(Object.keys(worker)).toEqual([
+      "timestamp",
+      "level",
+      "event",
+      "message",
+      "session_id",
+      "error",
+      "fields",
+    ]);
+    expect(Object.keys(proxy)).toEqual([
+      "timestamp",
+      "level",
+      "message",
+      "error",
+      "fields",
+    ]);
+  });
+
+  test("the same identity keys and Error give every logger the same record", () => {
+    const facts = () => ({
+      session_id: "ses_1",
+      turn_id: 3,
+      attempt_id: "att_1",
+      workspace_id: "ws_1",
+      request_id: "req_1",
+      error: Object.assign(new TypeError("boom"), { code: "E_BOOM" }),
+      stage: "finalize",
+    });
+    const sink = new MemoryLogSink();
+    createLogger({ sinks: [sink] }).error("Checkpoint capture failed", {
+      event: "worker.checkpoint.failed",
+      ...facts(),
+    });
+    const platform = JSON.parse(JSON.stringify(sink.records[0]));
+    let worker: Record<string, unknown> = {};
+    createConsoleLogger({
+      write: (line) => {
+        worker = JSON.parse(line);
+      },
+    }).error("worker.checkpoint.failed", {
+      message: "Checkpoint capture failed",
+      ...facts(),
+    });
+    let proxy: Record<string, unknown> = {};
+    createProxyLogger("info", (line) => {
+      proxy = JSON.parse(line);
+    }).error("Checkpoint capture failed", {
+      event: "worker.checkpoint.failed",
+      ...facts(),
+    });
+    const without = ({ timestamp: _, ...rest }: Record<string, unknown>) =>
+      rest;
+
+    expect(Object.keys(platform)).toEqual([
+      "timestamp",
+      "level",
+      "event",
+      "message",
+      "request_id",
+      "session_id",
+      "turn_id",
+      "attempt_id",
+      "workspace_id",
+      "error",
+      "fields",
+    ]);
+    expect(platform).toMatchObject({
+      turn_id: "3",
+      error: { kind: "TypeError", message: "boom", code: "E_BOOM" },
+      fields: { stage: "finalize" },
+    });
+    expect(without(worker)).toEqual(without(platform));
+    expect(without(proxy)).toEqual(without(platform));
+    expect(Object.keys(worker)).toEqual(Object.keys(platform));
+    expect(Object.keys(proxy)).toEqual(Object.keys(platform));
+  });
+
+  test("the image's version, and a local build's", () => {
+    expect(imageVersion({ WERFT_VERSION: " v0.9.0 " })).toBe("v0.9.0");
+    expect(imageVersion({ WERFT_VERSION: "" })).toBe("0.0.0-unknown");
+    expect(imageVersion({})).toBe("0.0.0-unknown");
+  });
+});
+
+describe("the Datadog definitions read the record the loggers write", () => {
+  const definition = (name: string) =>
+    JSON.parse(
+      readFileSync(
+        join(import.meta.dir, "../infra/datadog/definitions", name),
+        "utf8",
+      ),
+    );
+  const IDENTITY = ["session_id", "turn_id", "attempt_id", "request_id"];
+
+  test("the identity keys are kept out of facets at the top, never under fields", () => {
+    const sink = new MemoryLogSink();
+    createLogger({ sinks: [sink] }).info("probe", {
+      session_id: "ses_1",
+      turn_id: 1,
+      attempt_id: "att_1",
+      request_id: "req_1",
+    });
+    const written = Object.keys(sink.records[0] ?? {});
+    const excluded: string[] =
+      definition("log-facets.json").excluded_high_cardinality_attributes;
+
+    for (const key of IDENTITY) {
+      expect(written).toContain(key);
+      expect(excluded).toContain(`@${key}`);
+      expect(excluded).not.toContain(`@fields.${key}`);
+    }
+    expect(excluded).toContain("@trace_id");
+  });
+
+  test("the error kind is a facet, and the pipeline's sample is a record in the loggers' order", () => {
+    const facets: { path: string }[] = definition("log-facets.json").facets;
+    expect(facets.map(({ path }) => path)).toContain("@error.kind");
+
+    const [sample] =
+      definition("log-pipeline.json").requests[0].processors[0].samples;
+    const order = [
+      "timestamp",
+      "level",
+      "service",
+      "version",
+      "event",
+      "message",
+      "request_id",
+      "session_id",
+      "turn_id",
+      "attempt_id",
+      "workspace_id",
+      "trace_id",
+      "span_id",
+      "error",
+      "fields",
+    ];
+    const keys = Object.keys(JSON.parse(sample));
+    expect(keys).toEqual(order.filter((key) => keys.includes(key)));
+    expect(keys.every((key) => order.includes(key))).toBe(true);
+  });
+});
+
+describe("the worker's line", () => {
+  function written() {
+    const lines: Array<Record<string, unknown>> = [];
+    const logger = createConsoleLogger({
+      level: "debug",
+      write: (line) => lines.push(JSON.parse(line)),
+    });
+    return { lines, logger };
+  }
+
+  test("keeps the identity keys on top, the turn as text, and the rest under fields", () => {
+    const { lines, logger } = written();
+
+    logger.info("turn.started", {
+      session_id: "ses_1",
+      turn_id: 3,
+      attempt_id: "att_1",
+      input_id: "inp_1",
+    });
+
+    expect(lines[0]).toMatchObject({
+      event: "turn.started",
+      message: "turn.started",
+      session_id: "ses_1",
+      turn_id: "3",
+      attempt_id: "att_1",
+      fields: { input_id: "inp_1" },
+    });
+    expect(Object.keys(lines[0] ?? {})).toEqual([
+      "timestamp",
+      "level",
+      "event",
+      "message",
+      "session_id",
+      "turn_id",
+      "attempt_id",
+      "fields",
+    ]);
+  });
+
+  test("a field named like a record key stays under fields and cannot replace it", () => {
+    const { lines, logger } = written();
+
+    logger.warn("worker.probe", {
+      level: "debug",
+      timestamp: "never",
+      status: "completed",
+      host: "fake-git",
+    });
+
+    expect(lines[0]).toMatchObject({
+      level: "warn",
+      event: "worker.probe",
+      fields: {
+        level: "debug",
+        timestamp: "never",
+        status: "completed",
+        host: "fake-git",
+      },
+    });
+    expect(lines[0]?.status).toBeUndefined();
+    expect(lines[0]?.host).toBeUndefined();
+  });
+
+  test("a message that is not text stays under fields", () => {
+    const { lines, logger } = written();
+
+    logger.info("worker.probe", { message: { parts: 2 } });
+
+    expect(lines[0]).toMatchObject({
+      message: "worker.probe",
+      fields: { message: { parts: 2 } },
+    });
+  });
+
+  test("writes debug lines when LOG_LEVEL asks for them", () => {
+    const { lines, logger } = written();
+
+    logger.debug("worker.detail");
+
+    expect(lines).toEqual([
+      expect.objectContaining({ level: "debug", event: "worker.detail" }),
+    ]);
+    expect(lines[0]?.fields).toBeUndefined();
+  });
+});

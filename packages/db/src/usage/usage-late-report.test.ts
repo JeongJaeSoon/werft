@@ -166,7 +166,11 @@ describe("the breakdown's conversation cost against the budget ledger", () => {
       usage: usageOf(call.model, inputTokens),
       priceFor: (row) =>
         costUsd === undefined
-          ? priceSettledUsage(usageOf(call.model, inputTokens), row.model)
+          ? priceSettledUsage(
+              usageOf(call.model, inputTokens),
+              row.requestModel,
+              row.network,
+            )
           : { costUsd, pricedBy: "table" },
     });
 

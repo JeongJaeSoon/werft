@@ -40,6 +40,7 @@ import {
   createPostgresGitHubPinStore,
   createPostgresGitHubSettingsStore,
   createPostgresGitHubWebhookSettingsStore,
+  createPostgresImagePackages,
   createPostgresInstallationConfigStore,
   createPostgresInstallationSettingsStore,
   createPostgresInviteStore,
@@ -233,6 +234,7 @@ import {
 import { gitleaksScanner } from "../wiring/gitleaks.ts";
 import { createInstallationConfigSource } from "../wiring/installation-config.ts";
 import { wireM1JudgmentRunner } from "../wiring/m1-judgments.ts";
+import { wireOutbound } from "../wiring/outbound.ts";
 import {
   wireBranchHeads,
   wireReleaseInstructions,
@@ -290,31 +292,16 @@ import {
   extensionBundleObjects,
   extensionBundleSource,
 } from "./checkpoints.ts";
-import {
-  createComponentAddressHandler,
-  routeComponentAddresses,
-} from "./component-addresses.ts";
-import {
-  carryOperatorPrivateConnections,
-  carryOperatorPrivateMcpServers,
-  connectionNetworkCheck,
-  privateConnectionOutbound,
-} from "./connection-network.ts";
 import { conversationConsoleRoutes } from "./conversation-console.ts";
 import {
-  assertConversationTurnDispatch,
   conversationRuntimeBearer,
   conversationRuntimeConfigFromEnv,
   createOperatorConversationTurns,
   serveOperatorConversationTurns,
 } from "./conversation-runtime.ts";
 import { PostgresConversationTurnNotifier } from "./conversation-turn-notifier.ts";
-import {
-  createDatabaseAddresses,
-  databaseComponent,
-} from "./database-addresses.ts";
 import { apiDatabases } from "./databases.ts";
-import { workerEgressHosts } from "./egress/egress-allowlist.ts";
+import { skillGateHosts } from "./egress/egress-allowlist.ts";
 import {
   createEgressAuthorizer,
   egressAuthorizerConfigFromEnv,
@@ -345,28 +332,35 @@ import {
   githubWebhookUrlFrom,
 } from "./github-webhook-settings.ts";
 import {
+  carryOperatorPrivateConnections,
+  carryOperatorPrivateMcpServers,
+  componentHostNames,
+  connectionNetworkCheck,
+  createComponentAddressHandler,
+  createDatabaseAddresses,
+  createInstallationHosts,
+  createInstallationHostsHealth,
+  createInstallationStatusReader,
+  createProxyAddressReader,
+  databaseComponent,
+  INSTALLATION_HOSTS_FIX,
+  inspectedByDeployment,
+  installationHostNames,
+  installationHostsBeat,
+  leftOutReporter,
+  noDiskQuotaFromEnv,
+  noDiskQuotaWarning,
+  privateConnectionOutbound,
+  proxyAddressesDirect,
+  proxyAddressesEndpoint,
+  reportingHostComponents,
+  routeComponentAddresses,
+  settingsSource,
+} from "./installation/index.ts";
+import {
   createInstallationConfigAdmin,
   sessionArchiveStatusOf,
 } from "./installation-config.ts";
-import {
-  componentHostNames,
-  createInstallationHosts,
-  inspectedByDeployment,
-  installationHostNames,
-  proxyAddressesEndpoint,
-  reportingHostComponents,
-} from "./installation-hosts.ts";
-import {
-  createInstallationHostsHealth,
-  INSTALLATION_HOSTS_FIX,
-  installationHostsBeat,
-} from "./installation-hosts-health.ts";
-import { leftOutReporter, settingsSource } from "./installation-settings.ts";
-import {
-  createInstallationStatusReader,
-  noDiskQuotaFromEnv,
-  noDiskQuotaWarning,
-} from "./installation-status.ts";
 import { DatabaseApiKeyStore, generateApiKey, hashApiKey } from "./keys.ts";
 import { internalApiPortFromEnv, serveApiApp } from "./listeners.ts";
 import { createLoginSettingsAdmin } from "./login-settings.ts";
@@ -382,10 +376,6 @@ import { PasswordChecks } from "./password-checks.ts";
 import { createApiPool, createProbePool } from "./pool.ts";
 import { createProviderAdmin } from "./provider-admin.ts";
 import { createProviderLogin } from "./provider-login.ts";
-import {
-  createProxyAddressReader,
-  proxyAddressesDirect,
-} from "./proxy-addresses.ts";
 import { githubWebhookGateOf, slackEventsGateOf } from "./rate-limit.ts";
 import { createReadinessProbe } from "./readiness.ts";
 import { RequestTracing } from "./request-tracing.ts";
@@ -471,6 +461,7 @@ import { registerReceiptRoutes } from "./routes/sessions/receipts.ts";
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
 import { registerTimelineRoutes } from "./routes/sessions/timeline.ts";
 import { registerTurnToolCallRoutes } from "./routes/sessions/turn-tool-calls.ts";
+import { createConversationRolloutAdmin } from "./routes/surface/conversation-rollout-admin.ts";
 import { registerSlackAppRoutes } from "./routes/surface/slack-apps.ts";
 import { registerSlackBindingRoutes } from "./routes/surface/slack-bindings.ts";
 import { registerSlackChannelRoutes } from "./routes/surface/slack-channels.ts";
@@ -487,14 +478,8 @@ import { registerInternalApiRoutes } from "./routes/workers/internal.ts";
 import { sessionCleanupRoutes } from "./session-cleanup-routes.ts";
 import { PostgresSessionNotifier } from "./session-notifier.ts";
 import { createShutdown } from "./shutdown.ts";
-import {
-  consoleOriginFrom,
-  slackApiUrlFrom,
-  slackEnvWarnings,
-  slackIssuerFrom,
-} from "./slack-config.ts";
-import { createSlackOidcTransport, signInWithSlackOff } from "./slack-link.ts";
-import { createSlackNoticeService } from "./slack-notice-service.ts";
+import { slackEnvWarnings, slackIssuerFrom } from "./slack-config.ts";
+import { signInWithSlackOff } from "./slack-link.ts";
 import {
   carryOverSlackSettings,
   createSlackSettingsAdmin,
@@ -515,7 +500,6 @@ import {
 // The sessions API is storage-backed, so a process without a database would
 // advertise routes it cannot serve; refuse to start instead.
 const databaseUrl = requiredDatabaseUrl(process.env);
-
 const logger = createLogger();
 // A bad OTEL_* value throws here and stops the process at startup. The SDK
 // adapter is only loaded when tracing is on.
@@ -529,6 +513,7 @@ const otelTracer =
         tracingSettings,
       );
 const tracer: Tracer = otelTracer ?? noopTracer;
+const outbound = wireOutbound(tracer, process.env);
 const settings = (() => {
   try {
     return apiSettingsFromEnv(process.env);
@@ -550,6 +535,10 @@ const checkpointGitMemoryBytes = checkpointGitMemoryBytesFromEnv(process.env);
 const internalRouteOrigin = internalRouteOriginFromEnv(process.env);
 const installationProfile = installationProfileFromEnv(process.env);
 const noDiskQuota = noDiskQuotaFromEnv(process.env);
+for (const warning of slackEnvWarnings(process.env)) logger.warn(warning, {});
+for (const warning of githubApiEnvWarnings(process.env)) {
+  logger.warn(warning, {});
+}
 const startupWait = createStartupWait({ logger });
 if (internalRouteOrigin === null) {
   logger.warn(
@@ -599,7 +588,7 @@ await startupWait(
   isStorageUnavailable,
 );
 const databases = apiDatabases(databaseUrl, logger, pool);
-const { db, heartbeatDb } = databases;
+const { db, heartbeatDb, beats, storagePressure, rollouts } = databases;
 const installationConfigStore = createPostgresInstallationConfigStore(db);
 const installationConfig = createInstallationConfigSource({
   store: installationConfigStore,
@@ -755,7 +744,7 @@ const slackAppStore = createPostgresSlackAppStore(db, secretKey);
 const { authorization, channelMembers: slackChannelMembers } =
   wireAuthorization({
     db,
-    apiUrl: slackApiUrlFrom(process.env),
+    ...outbound.slack,
     appStore: slackAppStore,
     secrets: slackSecretStore,
     logger,
@@ -768,7 +757,7 @@ const {
   welcome: slackWelcome,
   threads: slackThreads,
 } = wireSlackBot({
-  apiUrl: slackApiUrlFrom(process.env),
+  ...outbound.slack,
   appStore: slackAppStore,
   secrets: slackSecretStore,
   bindings: surfaceBindingStore,
@@ -779,7 +768,7 @@ const {
 // Asked for every turn a session takes, from the web, a key or Slack, and
 // by its MCP calls once Slack's word on a channel has grown old.
 const sessionPlace = wireSlackSessionPlace({
-  apiUrl: slackApiUrlFrom(process.env),
+  ...outbound.slack,
   appStore: slackAppStore,
   secrets: slackSecretStore,
   bindings: surfaceBindingStore,
@@ -908,15 +897,11 @@ const linkedAccounts = createLinkedAccountService({
   store: createPostgresLinkedAccountStore(db),
 });
 const slackIssuer = slackIssuerFrom(process.env);
-for (const warning of slackEnvWarnings(process.env)) logger.warn(warning, {});
-for (const warning of githubApiEnvWarnings(process.env)) {
-  logger.warn(warning, {});
-}
 const { api: slackConfigApi, tokens: slackConfigTokens } = wireSlackConfig({
-  apiUrl: slackApiUrlFrom(process.env),
+  ...outbound.slack,
   tokenStore: createPostgresSlackConfigTokenStore(db, secretKey),
 });
-const consoleOrigin = consoleOriginFrom(process.env);
+const { consoleOrigin } = outbound;
 if (consoleOrigin === null) {
   logger.warn(
     "Slack apps cannot be created (CONSOLE_ORIGIN unset): their OAuth redirect is on the console's origin",
@@ -1022,7 +1007,7 @@ void slackApps
       error_name: error instanceof Error ? error.name : typeof error,
     }),
   );
-const slackNotices = createSlackNoticeService({ authorization, db });
+const slackNotices = createConversationRolloutAdmin(authorization, rollouts);
 const slackSettingsAdmin = createSlackSettingsAdmin({
   authorization,
   store: slackSettingsStore,
@@ -1499,6 +1484,7 @@ const githubAppStore = createPostgresGitHubAppStore(db, secretKey);
 const registeredGitHub = wireGitHubRegistry({
   appStore: githubAppStore,
   logger,
+  ...outbound.github,
 });
 const reloadRegisteredGitHub = (): Promise<void> => registeredGitHub.refresh();
 const githubPins = createPostgresGitHubPinStore(db);
@@ -1585,6 +1571,7 @@ const githubConnections = wireGitHubConnections({
   catalog,
   registry: registeredGitHub,
   logger,
+  ...outbound.github,
 });
 const githubResolver = createGitHubConnectionResolver({
   connections: githubConnections,
@@ -1777,7 +1764,6 @@ const m1Judgments =
         catalog,
         egressUrl: judgeEgressUrl,
         logger,
-        cells: () => installationConfig.get("conversation_cells"),
         proposals: {
           secrets: slackSecretStore,
           botApi: slackBotApi,
@@ -1843,7 +1829,7 @@ const skillReader = wireGitHubSkillReader({ logger });
 const skillGate = {
   runner: skillGateProcess(),
   secrets: gitleaksScanner(),
-  allowedHosts: () => workerEgressHosts(process.env),
+  allowedHosts: skillGateHosts(db, process.env),
 };
 const skillBundles =
   skillObjects === undefined
@@ -1927,7 +1913,6 @@ const conversationTurnQueue = createPostgresConversationTurnQueue(
   db,
   secretKey,
 );
-assertConversationTurnDispatch(process.env, conversationTurnQueue);
 const topicTurnContexts = createPostgresTopicTurnContexts(db);
 const conversationReadToolStore = createPostgresConversationReadToolStore(db);
 // What a topic's live session read, in this process's memory.
@@ -1956,14 +1941,13 @@ const conversationTurns = createConversationRuntimeTurns({
   ...(conversationTurnNotifier === undefined
     ? {}
     : { wakeup: conversationTurnNotifier }),
-  // A turn's calls end at its runtime's lease's end, however late this runs.
   leased: (turn) =>
     conversationCallStore.boundTurnPermitAtomic({
       turnId: turn.turn_id,
       until: new Date(turn.lease_expires_at),
     }),
   topicSessions: topicSessionChecks,
-  cells: () => installationConfig.get("conversation_cells"),
+  logger,
 });
 // A turn's read tools, answered here: the runtime holds no Slack token.
 const conversationReadTools = createConversationReadTools({
@@ -1979,7 +1963,7 @@ const conversationReadTools = createConversationReadTools({
 const notifier = new PostgresSessionNotifier(databaseUrl, logger);
 void notifier.start();
 const workers = createWorkerGateway({
-  work: createPostgresWorkerUnitOfWork(db, { logger, heartbeatDb }),
+  work: createPostgresWorkerUnitOfWork(db, { logger, beats }),
   engines: installedDescriptors.map(({ checkpointEngine, kind }) => ({
     engine: checkpointEngine,
     runtime: kind,
@@ -2006,6 +1990,7 @@ const workers = createWorkerGateway({
   github,
   attachments: repositoryAttachmentStore,
   repositoryPins: repositoryPinStore,
+  imagePackages: { store: createPostgresImagePackages(db), logger },
   memory: agentMemory,
   attribution: {
     store: sessionAttribution,
@@ -2174,6 +2159,7 @@ const authorizerListener =
                 createEgressAuthorizer({
                   gateway: workers,
                   logger,
+                  storagePressure,
                   // Asked before a proxy writes to a private upstream.
                   privateDeny: () => installationHosts(),
                   ...wireEgressLedgers({
@@ -2218,7 +2204,6 @@ if (authorizerListener === undefined) {
 } else {
   logger.info("Egress authorizer listening", { port: authorizerListener.port });
 }
-
 const identity = new DatabaseIdentityStore(db);
 // Every replica counts in the same table under the same derived key.
 const passwords = new PasswordChecks({
@@ -2244,14 +2229,14 @@ const loginProviderAdminStore = createPostgresLoginProviderAdminStore(
 const providerLogin = createProviderLogin({
   providers: createPostgresLoginProviderStore(db, secretKey),
   admin: loginProviderAdminStore,
-  consoleOrigin,
   flowKey: derivedSecretKey(secretKey, "login-flow-cookie"),
+  ...outbound.oidc,
 });
 const providerAdmin = createProviderAdmin({
   authorization,
   store: loginProviderAdminStore,
   login: providerLogin,
-  consoleOrigin,
+  ...outbound.oidc,
 });
 const loginSettingsStore = createPostgresLoginSettingsStore(db);
 const loginSettingsAdmin = createLoginSettingsAdmin({
@@ -2285,9 +2270,9 @@ const slackInteractions = wireSlackInteractions({
 });
 const probePool = createProbePool(databaseUrl, logger);
 const slackEventResponses = createSlackEventResponses();
+const listener = { logger, tracer, storagePressure };
 const app = createApiApp({
-  logger,
-  tracer,
+  ...listener,
   keyStore: new DatabaseApiKeyStore(db),
   identity,
   authorization,
@@ -2421,9 +2406,8 @@ const app = createApiApp({
         consoleOrigin === null
           ? null
           : {
-              issuer: slackIssuer,
+              ...outbound.slackLink(slackIssuer),
               clients: slackLinkApps,
-              oidc: createSlackOidcTransport(slackIssuer),
             },
       logger,
     });
@@ -2512,8 +2496,7 @@ logger.info("API listening", { port: server.port });
 // Workers and the conversation runtime call /internal here, through the
 // egress proxy; the public listener above has no /internal route at all.
 const internalApp = createInternalApiApp({
-  logger,
-  tracer,
+  ...listener,
   registerInternalRoutes: (router) =>
     registerInternalApiRoutes(router, {
       workers,

@@ -4,7 +4,7 @@ import {
   installationStatusSchema,
 } from "@werft-ai/contracts";
 import { SessionServiceError } from "@werft-ai/platform";
-import type { InstallationStatusReader } from "../../installation-status.ts";
+import type { InstallationStatusReader } from "../../installation/installation-status.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
 import { bearerFor } from "../../test-support/bearer.ts";
 import { registerInstallationStatusRoutes } from "./installation-status.ts";

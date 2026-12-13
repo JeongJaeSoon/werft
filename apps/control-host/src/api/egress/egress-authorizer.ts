@@ -96,8 +96,8 @@ export type EgressAuthorizerConfig = {
 
 /**
  * Both variables or neither. Neither leaves the listener off, and then no
- * worker can reach its provider or repository: the claim no longer carries
- * a credential of its own to fall back on.
+ * worker can reach its provider or repository: the claim carries no
+ * credential of its own to fall back on.
  */
 export function egressAuthorizerConfigFromEnv(
   env: Record<string, string | undefined>,

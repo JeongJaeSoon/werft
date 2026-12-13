@@ -5,6 +5,7 @@ import {
   importSettingsQuerySchema,
   importSettingsResponseSchema,
   listSettingsConnectionsResponseSchema,
+  setConnectionModelBillingRequestSchema,
   setConnectionModelsRequestSchema,
   setSettingsCredentialRequestSchema,
   settingsChangeResponseSchema,
@@ -135,6 +136,18 @@ export function registerSettingsConsoleRoutes(
     const body = await parseJsonBody(context, setConnectionModelsRequestSchema);
     const changed = await mapped(() =>
       settings.setConnectionModels(context.get("caller"), id, body),
+    );
+    return jsonWithSchema(context, settingsChangeResponseSchema, changed);
+  });
+
+  apiRoute(router, "setSettingsConnectionModelBilling", async (context) => {
+    const { id } = requireParams(context, settingsIdParamsSchema);
+    const body = await parseJsonBody(
+      context,
+      setConnectionModelBillingRequestSchema,
+    );
+    const changed = await mapped(() =>
+      settings.setConnectionModelBilling(context.get("caller"), id, body),
     );
     return jsonWithSchema(context, settingsChangeResponseSchema, changed);
   });

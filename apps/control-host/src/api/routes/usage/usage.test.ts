@@ -18,7 +18,6 @@ const app = createApiApp({
         authorization: createAuthorizationPolicy(),
         limits: {
           executionSeats: { seats: 1, basis: "configured" },
-          queuedInputLimitPerSession: 3,
           storageLimitBytes: 1e15,
           maxTurnSeconds: 60,
           sessionCostLimitUsd: 1,
@@ -32,6 +31,8 @@ const app = createApiApp({
             sessionsInLine: 0,
             sessionsAfterSlotReturn: 0,
             queuedInputCount: 0,
+            mentionsWaiting: 0,
+            mentionsWaitingSince: null,
             storageUsedBytes: 0,
             storageUpdatedAt: null,
             outputsUsedBytes: 0,
@@ -49,6 +50,9 @@ const app = createApiApp({
             throw new Error("not read in these tests");
           },
           unknownPriceUsage: async () => {
+            throw new Error("not read in these tests");
+          },
+          adminZeroedUsage: async () => {
             throw new Error("not read in these tests");
           },
           usageSummaryGroups: async () => {

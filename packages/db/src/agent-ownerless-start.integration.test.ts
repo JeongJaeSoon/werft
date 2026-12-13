@@ -43,7 +43,7 @@ import {
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
 const MANAGERS: readonly WorkspaceRole[] = ["admin", "admin"];
-const LIMITS = { queuedInputLimitPerSession: 10_000, storageLimitBytes: 1e15 };
+const LIMITS = { storageLimitBytes: 1e15 };
 const ACCEPTED = { outcome: "accepted" } as const;
 const INACTIVE = { outcome: "not_runnable", reason: "agent_inactive" } as const;
 

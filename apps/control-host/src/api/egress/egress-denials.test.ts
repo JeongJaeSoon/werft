@@ -2,6 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { createLogger } from "@werft-ai/observability";
 import { hashToken } from "@werft-ai/platform";
 import {
+  expectRefusal,
+  recordingLogger,
+} from "../../testing/listener-refusal.ts";
+import {
   createEgressDenialHandler,
   EGRESS_DENIALS_PATH,
   routeEgressDenials,
@@ -33,6 +37,55 @@ const post = (body: unknown, auth = `Bearer ${SERVICE}`) =>
     headers: { authorization: auth, "content-type": "application/json" },
     body: typeof body === "string" ? body : JSON.stringify(body),
   });
+
+describe("refusals", () => {
+  test("each refusal keeps its status, in the /v1 shape, and its log line names the same request id", async () => {
+    const bearer = "denials-listener-bearer";
+    const report = { token: "egress-report", host: "example.com", port: 443 };
+    const ask = (
+      init: { method?: string; bearer?: string; body?: unknown } = {},
+      headers: Record<string, string> = {},
+    ) =>
+      new Request(URL_OF, {
+        method: init.method ?? "POST",
+        headers: {
+          authorization: `Bearer ${init.bearer ?? bearer}`,
+          "content-type": "application/json",
+          ...headers,
+        },
+        ...((init.method ?? "POST") === "POST"
+          ? {
+              body:
+                typeof init.body === "string"
+                  ? init.body
+                  : JSON.stringify(init.body ?? report),
+            }
+          : {}),
+      });
+    // Each status is the one this listener answered before the `/v1` shape.
+    const cases: Array<[number, string, Request, "store down"?]> = [
+      [405, "BAD_REQUEST", ask({ method: "GET" })],
+      [401, "UNAUTHORIZED", ask({ bearer: "another" })],
+      [413, "PAYLOAD_TOO_LARGE", ask({}, { "content-length": "4097" })],
+      [413, "PAYLOAD_TOO_LARGE", ask({ body: "x".repeat(4097) })],
+      [400, "BAD_REQUEST", ask({ body: "not json" })],
+      [400, "BAD_REQUEST", ask({ body: { host: "example.com" } })],
+      [503, "BACKEND_UNAVAILABLE", ask(), "store down"],
+    ];
+    for (const [status, code, request, down] of cases) {
+      const { logger, records } = recordingLogger();
+      const handler = createEgressDenialHandler({
+        record: async () => {
+          if (down) throw new Error("down");
+          return { outcome: "recorded" };
+        },
+        logger,
+        token: bearer,
+      });
+      await expectRefusal(await handler(request), records, status, code);
+    }
+  });
+});
 
 describe("egress denial reports", () => {
   test("a report from the proxy is recorded by the token's hash", async () => {

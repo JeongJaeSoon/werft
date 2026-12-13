@@ -32,8 +32,10 @@ import { loginSessionsEn } from "./login-sessions.ts";
 import { membersEn } from "./members.ts";
 import { memoryAccessEn } from "./memory-access.ts";
 import { modelsEn } from "./models.ts";
+import { networkAccessEn } from "./network-access.ts";
 import { outputsEn } from "./outputs.ts";
 import { preferencesEn } from "./preferences.ts";
+import { sessionCleanupsEn } from "./session-cleanups.ts";
 import { sessionListEn } from "./session-list.ts";
 import { sessionTaskEn } from "./session-task.ts";
 import { settingsEn } from "./settings.ts";
@@ -264,6 +266,8 @@ export const slackEn = {
     "Turn on quiet listening; judgments appear once messages arrive in channels that listen to all messages.",
   "slack.judgments.byChannel": "Judgments by channel",
   "slack.judgments.count": "Judgments",
+  "slack.judgments.deferred": "Deferred",
+  "slack.judgments.unlistenedDropped": "Dropped unlistened (all time)",
   "slack.judgments.speakRate": "Speak rate",
   "slack.judgments.speakOf": "{percent}% ({speak})",
   "slack.judgments.reasons": "Reason codes",
@@ -306,6 +310,10 @@ export const slackEn = {
     "M1 instructions: release {release}, commit {commit} has no instruction file, so judgments use the fixed criteria only.",
   "slack.judgments.instructionsNewer":
     "The repository has newer instructions. A new release picks them up.",
+  "slack.judgments.headRefused":
+    "GitHub refused the request to read the repository, so whether it has newer instructions is unknown. Trying again does not help. Check the GitHub App's permissions, the repository's state, GitHub's IP allow list and the like.",
+  "slack.judgments.headApiBase":
+    "GitHub did not find the repository, so whether it has newer instructions is unknown. Check this installation's GitHub API address and the GitHub App's access to the repository.",
   "slack.judgments.reason.not_for_agent": "Not for the agent",
   "slack.judgments.reason.human_conversation": "People talking",
   "slack.judgments.reason.already_handled": "Already handled",
@@ -343,7 +351,7 @@ export const slackEn = {
   "slack.mentionOnly": "Respond only when mentioned",
   "slack.bots": "Bots to answer",
   "slack.botsHint":
-    "Answers when a chosen bot @mentions this agent directly. In a thread, it stops after bots trade 5 turns with no person, and counts again once a person writes. Conversations a bot opens use no personal connections.",
+    "Answers when a chosen bot @mentions this agent directly. Turns a bot starts wait for an execution slot behind turns people send. Conversations a bot opens use no personal connections.",
   "slack.botsNone": "None",
   "slack.botsCount": "{count}",
   "slack.botsEdit": "Change",
@@ -470,9 +478,11 @@ export const en: Record<MessageKey, string> = {
   ...auditLogEn,
   ...outputsEn,
   ...sessionTaskEn,
+  ...sessionCleanupsEn,
   ...apiKeysEn,
   ...workspaceEn,
   ...workspaceMcpEn,
+  ...networkAccessEn,
   ...skillLibraryEn,
   ...skillRepositoriesEn,
   ...skillRepositoryEn,

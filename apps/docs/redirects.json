@@ -1,0 +1,378 @@
+{
+  "/operations": "/run-server/self-hosting",
+  "/run-server/self-hosting/operate/capacity": {
+    "to": "/run-server/self-hosting/reference/storage",
+    "anchors": {
+      "/run-server/self-hosting/reference/storage#계약": [
+        "at-a-glance",
+        "transcript-limit",
+        "80-warning",
+        "when-the-limit-is-exceeded",
+        "index-limits-for-results-out",
+        "全体像",
+        "transcriptの上限",
+        "80の警告",
+        "上限を超えたとき",
+        "成果物outの索引上限",
+        "한눈에",
+        "transcript-상한",
+        "80-경고",
+        "상한을-넘으면",
+        "결과물out-색인-상한",
+        "성과물out-색인-상한"
+      ],
+      "/run-server/self-hosting/capacity#무엇을-하게-되나": [
+        "worker-memory-and-transcript-size-measured",
+        "how-it-was-measured",
+        "4608-mib-limit-the-current-default",
+        "6144-mib-limit-measured-for-comparison",
+        "how-to-read-it",
+        "why-512-mib--4608-mib",
+        "concurrent-sessions-per-node",
+        "how-to-adjust-and-the-cost",
+        "related-pages",
+        "workerメモリとtranscriptサイズ実測",
+        "測定方法",
+        "4608-mib上限現在の既定",
+        "6144-mib上限比較のための測定",
+        "読み方",
+        "512-mib--4608-mibを選んだ理由",
+        "ノードあたりの同時セッション数",
+        "調整方法と代償",
+        "関連ページ",
+        "worker-메모리와-transcript-크기-실측",
+        "측정-방법",
+        "4608mib-한도-현재-기본값",
+        "6144mib-한도-비교-측정",
+        "읽는-법",
+        "512mib--4608mib를-고른-이유",
+        "노드당-동시-세션-수",
+        "조정-방법과-대가",
+        "관련-문서"
+      ],
+      "/run-server/self-hosting/upgrade-compose#무엇을-하게-되나": [
+        "deployment-order",
+        "デプロイ順序",
+        "배포-순서"
+      ]
+    }
+  },
+  "/run-server/self-hosting/operate/configuration": {
+    "to": "/run-server/self-hosting/reference/configuration",
+    "anchors": {
+      "/run-server/self-hosting/reference/configuration#계약": [
+        "installation-limits",
+        "api-settings",
+        "scheduler-worker-container-and-egress-settings",
+        "インストール上限",
+        "api設定",
+        "schedulerworkerコンテナegressの設定",
+        "설치-상한",
+        "api-설정",
+        "schedulerworker-컨테이너egress-설정"
+      ],
+      "/run-server/self-hosting/model-connections#무엇을-하게-되나": [
+        "profiles-without-billing-billing-none",
+        "課金のないprofilebilling-none",
+        "과금-없는-profile-billing-none"
+      ]
+    }
+  },
+  "/run-server/self-hosting/operate/database": {
+    "to": "/run-server/self-hosting/reference/database",
+    "anchors": {
+      "/run-server/self-hosting/reference/database#계약": [
+        "connections-per-role",
+        "session-settings-on-every-connection",
+        "how-long-a-migration-locks",
+        "ロールごとの接続数",
+        "接続ごとに設定するセッション設定",
+        "migrationがロックする時間",
+        "역할별-연결-수",
+        "연결마다-거는-세션-설정",
+        "migration이-잠그는-시간"
+      ],
+      "/run-server/self-hosting/diagnose-database#무엇을-하게-되나": [
+        "finding-slow-queries-and-lock-waits",
+        "compose",
+        "helm-your-own-database",
+        "遅いクエリとロック待ちの見方",
+        "helm運用者のdb",
+        "느린-쿼리와-잠금-대기-보기",
+        "helm-운영자-db"
+      ]
+    }
+  },
+  "/run-server/self-hosting/operate/execution": {
+    "to": "/run-server/self-hosting/explanation/isolation",
+    "anchors": {
+      "/run-server/self-hosting/explanation/isolation#개요": [
+        "reconciler-scheduler-and-worker-isolation",
+        "github-packages-private-npm-and-gem",
+        "draining-claimed-workers-when-the-contract-is-raised",
+        "reconcilerschedulerとworkerの隔離",
+        "github-packagesプライベートnpmgem",
+        "契約が上がるときのclaimされたworkerのdrain",
+        "reconcilerscheduler와-worker-격리",
+        "github-packages사설-npmgem",
+        "계약이-오를-때-claim된-worker의-drain"
+      ],
+      "/run-server/self-hosting/recover-sessions#무엇을-하게-되나": [
+        "sessions-whose-checkpoint-restore-keeps-failing",
+        "sessions-that-keep-dying-at-startup",
+        "a-turn-whose-outcome-is-unknown-after-an-interrupt",
+        "checkpointの復元が失敗し続けるセッション",
+        "起動の段階で死に続けるセッション",
+        "interruptのあと結果が分からないturn",
+        "checkpoint-복원이-계속-실패하는-세션",
+        "시작-단계에서-계속-죽는-세션",
+        "interrupt-뒤-결과를-알-수-없는-turn"
+      ],
+      "/run-server/self-hosting/reference/storage#계약": [
+        "worker-workspace-limit-and-reclamation",
+        "workerのworkspaceの上限と回収",
+        "worker-workspace의-상한과-회수"
+      ],
+      "/run-server/self-hosting/migrate-workspaces#무엇을-하게-되나": [
+        "legacy-workspace-migration",
+        "legacy-workspaceのマイグレーション",
+        "legacy-workspace-마이그레이션"
+      ],
+      "/run-server/self-hosting/expand-network-pool#무엇을-하게-되나": [
+        "worker-network-address-pool-slot-limit-reclamation",
+        "workerネットワーク-アドレスプールslot-limit回収",
+        "worker-네트워크-주소-풀-slot-limit-회수"
+      ]
+    }
+  },
+  "/run-server/self-hosting/operate/images-and-supply-chain": {
+    "to": "/run-server/self-hosting/build-images",
+    "anchors": {
+      "/run-server/self-hosting/build-images#무엇을-하게-되나": [
+        "images-and-the-compose-apps-profile",
+        "package-tools-inside-the-worker",
+        "イメージとcompose-apps-profile",
+        "worker内のパッケージツール",
+        "이미지와-compose-apps-profile",
+        "worker-안의-패키지-도구"
+      ],
+      "/run-server/self-hosting/reference/packages#계약": [
+        "images-published-on-every-main-merge",
+        "reading-the-release-manifest",
+        "mainへのマージごとに公開されるイメージ",
+        "リリースmanifestを読む",
+        "main-머지마다-게시되는-이미지",
+        "릴리스-manifest-읽기",
+        "repository-maintainers-publishing-with-a-v-tag",
+        "repository-maintainers-releasing-by-merging-a-release-prep-pr",
+        "publishing-the-helm-chart",
+        "supply-chain-vulnerability-policy",
+        "リポジトリ管理者-vタグで公開",
+        "リポジトリ管理者-リリース準備prのマージでリリースする",
+        "helm-chartの公開",
+        "サプライチェーンの脆弱性ポリシー",
+        "저장소-관리자-v-태그로-게시",
+        "저장소-관리자-릴리스-준비-pr을-머지해-릴리스",
+        "helm-chart-게시",
+        "공급망-취약점-정책"
+      ],
+      "/run-server/self-hosting/explanation/isolation#개요": [
+        "author-of-commits-made-inside-the-worker",
+        "github-cli-inside-the-worker",
+        "worker内で作ったcommitの作成者",
+        "worker内のgithub-cli",
+        "worker-안에서-만든-commit의-작성자",
+        "worker-안의-github-cli"
+      ],
+      "/run-server/self-hosting/upgrade-compose#실행-전-게이트": [
+        "worker-image-upgrade-and-checkpoint-compatibility",
+        "worker-and-control-host-rollback-and-incremental-checkpoints",
+        "control-host-rollback-floor-running-with-release-tools",
+        "order-for-removing-worker-protocol-fields",
+        "order-for-changing-the-db-schema",
+        "workerイメージのアップグレードとcheckpointの互換性",
+        "workercontrol-hostのロールバックとincremental-checkpoint",
+        "control-hostのロールバック下限-releaseのツールで実行",
+        "worker-protocolのフィールドを取り除く順序",
+        "dbスキーマを変える順序",
+        "worker-이미지-업그레이드와-checkpoint-호환",
+        "workercontrol-host-롤백과-incremental-checkpoint",
+        "control-host-롤백-하한-release-도구로-실행",
+        "worker-protocol-필드를-걷어내는-순서",
+        "db-스키마를-바꾸는-순서"
+      ]
+    }
+  },
+  "/run-server/self-hosting/operate/kubernetes-backend": {
+    "to": "/run-server/self-hosting/reference/configuration",
+    "anchors": {
+      "/run-server/self-hosting/reference/configuration#계약": [
+        "values-the-chart-sets",
+        "probes",
+        "chartが入れる値",
+        "probe",
+        "chart가-넣는-값"
+      ],
+      "/run-server/self-hosting/explanation/isolation#개요": [
+        "one-scheduler-replica-recreate",
+        "worker-networkpolicy",
+        "api-server-authentication",
+        "schedulerはreplica-1recreate",
+        "api-serverの認証",
+        "scheduler는-replica-1-recreate",
+        "api-server-인증"
+      ]
+    }
+  },
+  "/run-server/self-hosting/operate/kubernetes-deployment": {
+    "to": "/run-server/self-hosting/reference/configuration",
+    "anchors": {
+      "/run-server/self-hosting/reference/configuration#계약": [
+        "what-the-chart-creates",
+        "chartが作るもの",
+        "chart가-만드는-것"
+      ],
+      "/run-server/self-hosting/kubernetes#무엇을-하게-되나": [
+        "prerequisites",
+        "install-order",
+        "install-from-the-published-chart",
+        "direct-install",
+        "health-checks",
+        "mapping-to-the-10-single-server-steps",
+        "準備",
+        "インストール順序",
+        "公開chartでインストール",
+        "直接インストール",
+        "healthの確認",
+        "単一サーバー10ステップとの対応",
+        "준비",
+        "설치-순서",
+        "게시-chart로-설치",
+        "직접-설치",
+        "health-확인",
+        "단일-서버-배포-10단계와의-대응"
+      ],
+      "/run-server/self-hosting/try-kind#무엇을-하게-되나": [
+        "kind-local",
+        "kindローカル",
+        "kind-로컬"
+      ],
+      "/run-server/self-hosting/access#무엇을-하게-되나": [
+        "adding-aws-values",
+        "the-web-console-and-internal",
+        "awsの値を入れる",
+        "webコンソールとinternal",
+        "aws-값-넣기",
+        "웹-콘솔과-internal"
+      ],
+      "/run-server/self-hosting/users-and-keys#무엇을-하게-되나": [
+        "api-keys-run-permissions-and-the-settings-document",
+        "api-key実行権限設定ドキュメント",
+        "api-key-실행-권한-설정-문서"
+      ],
+      "/run-server/self-hosting/upgrade-kubernetes#무엇을-하게-되나": [
+        "upgrade-and-rollback",
+        "rollout-order",
+        "upgrading-the-published-chart",
+        "upgrading-from-the-file-catalog",
+        "how-sessions-continue-by-what-changes",
+        "pre-upgrade-check",
+        "アップグレードとロールバック",
+        "デプロイ順序",
+        "公開chartのアップグレード",
+        "ファイルカタログからのアップグレード",
+        "変わるものごとのセッション継続方法",
+        "アップグレード前の検査",
+        "업그레이드와-롤백",
+        "배포-순서",
+        "게시-chart를-올리기",
+        "파일-카탈로그에서-올리기",
+        "바뀌는-것별로-세션이-이어지는-방법",
+        "업그레이드-전-검사"
+      ],
+      "/run-server/self-hosting/remove-kubernetes#무엇을-하게-되나": [
+        "uninstall",
+        "削除",
+        "제거"
+      ]
+    }
+  },
+  "/run-server/self-hosting/operate/metrics": {
+    "to": "/run-server/self-hosting/collect-metrics",
+    "anchors": {
+      "/run-server/self-hosting/collect-metrics#무엇을-하게-되나": [
+        "turning-it-on",
+        "how-a-collector-reads-it",
+        "有効にする",
+        "コレクターの読み方",
+        "켜기",
+        "수집기가-읽는-법"
+      ],
+      "/run-server/self-hosting/reference/metrics#계약": [
+        "how-the-values-are-made",
+        "metrics",
+        "session-state-table",
+        "tool-results-and-denials",
+        "cost-and-tokens",
+        "queues",
+        "label-rules",
+        "mapping-to-the-compose-metrics",
+        "値の作り方",
+        "メトリクス",
+        "セッション状態表",
+        "ツールの結果と拒否",
+        "コストとトークン",
+        "待機キュー",
+        "ラベルの規則",
+        "composeのメトリクスとの対応",
+        "값을-만드는-방식",
+        "지표",
+        "세션-상태표",
+        "도구-결과와-거절",
+        "비용과-토큰",
+        "대기열",
+        "라벨-규칙",
+        "compose-지표와의-대응"
+      ]
+    }
+  },
+  "/run-server/self-hosting/operate/sdk-sample": "/getting-started/client",
+  "/run-server/self-hosting/upgrade": {
+    "to": "/run-server/self-hosting/upgrade-kubernetes",
+    "anchors": {
+      "/run-server/self-hosting/upgrade-kubernetes#무엇을-하게-되나": [
+        "kubernetes",
+        "1-pick-the-new-version",
+        "2-upgrade",
+        "3-read-the-pre-upgrade-check",
+        "4-check",
+        "roll-back",
+        "1-新しいバージョンを決める",
+        "2-上げる",
+        "3-アップグレード前の検査を読む",
+        "4-確認する",
+        "戻す",
+        "1-새-버전-정하기",
+        "2-올리기",
+        "3-업그레이드-전-검사-읽기",
+        "4-확인하기",
+        "되돌리기"
+      ],
+      "/run-server/self-hosting/upgrade-compose#무엇을-하게-되나": [
+        "single-server-docker-compose",
+        "単一サーバー-docker-compose",
+        "단일-서버-docker-compose"
+      ],
+      "/run-server/self-hosting/collect-metrics#무엇을-하게-되나": [
+        "renamed-names-and-what-operators-do",
+        "変わった名前と運用担当者のすること",
+        "바뀐-이름과-운영자가-할-일"
+      ]
+    }
+  },
+  "/ui": "/ui/package",
+  "/ui/install": "/ui/package",
+  "/ui/session-blocks": "/ui/package",
+  "/ui/tables": "/ui/package",
+  "/ui/theme": "/ui/package"
+}

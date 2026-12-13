@@ -1,9 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  type RuntimeConfig,
-  TURN_STALLED_REASON,
-  TURN_TOOL_CALL_LIMIT_REASON,
-} from "@werft-ai/contracts";
+import { type RuntimeConfig, TURN_STALLED_REASON } from "@werft-ai/contracts";
 import type { AgentRun } from "@werft-ai/runtime-core";
 import type {
   EngineMessage,
@@ -123,7 +119,6 @@ function harness(
   steps: ScriptedStep[],
   options: {
     stallAfterSec?: number;
-    maxTurnToolCalls?: number;
     timeouts?: Partial<WorkerTimeouts>;
     wrap?: (run: AgentRun) => AgentRun;
   } = {},
@@ -150,9 +145,6 @@ function harness(
     timeouts: { ...timeouts, ...options.timeouts },
     workspace: noWorkspace,
     eventCodecFor: () => codec,
-    ...(options.maxTurnToolCalls === undefined
-      ? {}
-      : { maxTurnToolCalls: options.maxTurnToolCalls }),
   });
   return { gateway, host, launched, runtime };
 }
@@ -349,37 +341,6 @@ describe("WorkerHost stalled turn", () => {
     expect(gateway.finalized[0]?.terminal.reason).toBe(
       "turn_stalled_interrupt_unanswered",
     );
-  });
-
-  test("a turn something else is already ending is left to it", async () => {
-    const { gateway, host } = harness(
-      [
-        { type: "await-input" },
-        { type: "emit", message: toolUse(["t1", "t2"]) },
-        { type: "delay", delayMs: 10_000 },
-        { type: "emit", message: result(1) },
-        { type: "await-input" },
-      ],
-      {
-        stallAfterSec: 0.05,
-        maxTurnToolCalls: 1,
-        // The limit's interrupt is taken only after the stall time has passed.
-        wrap: (run) =>
-          Object.assign(Object.create(run) as AgentRun, {
-            interrupt: async () => {
-              await Bun.sleep(250);
-              return run.interrupt();
-            },
-          }),
-      },
-    );
-    gateway.enqueue("loop on a tool");
-
-    const summary = await host.runLoop();
-
-    expect(summary.turns).toEqual([
-      { turnId: "1", status: "failed", reason: TURN_TOOL_CALL_LIMIT_REASON },
-    ]);
   });
 
   test("a turn whose input has not reached the engine is not stalled", async () => {

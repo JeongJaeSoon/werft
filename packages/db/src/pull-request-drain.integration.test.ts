@@ -14,9 +14,9 @@ import {
 import { eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { createPostgresPullRequestDrain } from "./action/pull-request-drain.ts";
 import { createPostgresPullRequests } from "./action/pull-requests.ts";
 import { createPostgresPushRequests } from "./action/push-requests.ts";
+import { createPostgresPullRequestDrain } from "./index.ts";
 import * as schema from "./schema.ts";
 import { pullRequests, pushRequests, sessions, slackOutbox } from "./schema.ts";
 import { withAdminTeam } from "./testing/fixture-agent.ts";

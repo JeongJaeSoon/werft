@@ -13,6 +13,10 @@ import {
 } from "../testing/catalog-fakes.ts";
 import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
 import {
+  earlierGitHubServers,
+  GITHUB_TOOL_ADDITIONS,
+} from "./github-tool-additions.ts";
+import {
   LEGACY_CONFIG_TOKEN,
   storableLegacyConfig,
 } from "./legacy-runtime-configs.ts";
@@ -21,11 +25,7 @@ import type {
   WorkerBinding,
   WorkerUnitOfWork,
 } from "./ports/worker-unit-of-work.ts";
-import {
-  createWorkerGateway,
-  earlierGitHubServers,
-  GITHUB_TOOL_ADDITIONS,
-} from "./worker-gateway.ts";
+import { createWorkerGateway } from "./worker-gateway.ts";
 
 const connection: CatalogConnection = testConnection({
   models: ["sonnet-5-1", "opus-5-0"],

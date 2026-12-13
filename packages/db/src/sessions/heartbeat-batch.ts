@@ -197,7 +197,7 @@ export function createBeatBatcher(options: {
 export function heartbeatLane(
   db: Database,
   options: { heartbeatDb?: Database; logger?: StructuredLogger },
-): BeatBatcher["beat"] {
+): BeatBatcher {
   const beatDb = options.heartbeatDb ?? db;
   return createBeatBatcher({
     connections: HEARTBEAT_CONNECTIONS,
@@ -208,5 +208,5 @@ export function heartbeatLane(
         beats,
         error: error instanceof Error ? error.message : String(error),
       }),
-  }).beat;
+  });
 }

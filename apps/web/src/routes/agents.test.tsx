@@ -303,7 +303,7 @@ describe("agentRefusal", () => {
   test("다른 거부는 지금처럼 이유 뒤에 서버 설명을 붙인다", () => {
     const tools = "card.capabilities.tools: WebFetch is not a known tool";
     expect(refusal("ko", "UNSUPPORTED_CAPABILITY", tools)).toBe(
-      `${translate("ko", "error.UNSUPPORTED_CAPABILITY")} ${tools}`,
+      `${translate("ko", "agentCard.unsupportedCapability")} ${tools}`,
     );
     expect(refusal("ko", "BAD_REQUEST", "card.model: required")).toBe(
       `${translate("ko", "error.BAD_REQUEST")} card.model: required`,
@@ -2286,6 +2286,48 @@ describe("게시 전 에이전트", () => {
     expect(keys[0]).toBe(keys[1] ?? "missing");
   });
 
+  test("미리보기의 실시간 연결이 쉬면 쉼 표시와 이어 받기 버튼이 나오고, 누르면 다시 잇는다", async () => {
+    const server = agentServer();
+    await saveOnly(server, CARD);
+    const opened: Request[] = [];
+    renderAt(DETAIL, {
+      ...meOk,
+      ...server.routes,
+      ...previewSession(),
+      [`GET /v1/sessions/${PREVIEW_SESSION}/events`]: (request: Request) => {
+        opened.push(request);
+        if (opened.length === 1)
+          return new Response(": rested\n\n", {
+            headers: { "content-type": "text/event-stream" },
+          });
+        return new Promise<Response>((_, reject) =>
+          request.signal.addEventListener("abort", () =>
+            reject(new DOMException("aborted", "AbortError")),
+          ),
+        );
+      },
+    });
+    const user = await setupUser();
+    const notice = (
+      await screen.findByText("아직 게시하지 않았습니다")
+    ).closest("[data-status=unpublished]") as HTMLElement;
+    await user.click(
+      within(notice).getByRole("button", { name: "미리 써 보기" }),
+    );
+    const preview = await screen.findByRole("dialog");
+    await user.type(within(preview).getByLabelText("보낼 메시지"), "처음");
+    await user.click(within(preview).getByRole("button", { name: "보내기" }));
+    expect(await within(preview).findByText("실시간 쉬는 중")).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(opened).toHaveLength(1);
+
+    await user.click(
+      within(preview).getByRole("button", { name: "이어 받기" }),
+    );
+    await waitFor(() => expect(opened).toHaveLength(2));
+    expect(await within(preview).findByText("이어 받는 중")).toBeTruthy();
+  });
+
   test("바뀐 것 없이 저장만 하고 미리 써 보기는 켜져 있는 릴리스로 미리보기를 연다", async () => {
     const server = agentServer();
     await seedRelease(server);
@@ -2683,7 +2725,7 @@ describe("게시 전 에이전트", () => {
 });
 
 describe("에이전트 상세", () => {
-  test("카드를 고치면 새 version으로 저장했다고 하고, 두 version의 차이를 보인다", async () => {
+  test("카드를 고치면 새 version으로 저장했다고 한다", async () => {
     const server = agentServer();
     const { api } = renderAt(CARD_TAB, { ...meOk, ...server.routes });
     const user = await setupUser();
@@ -2710,13 +2752,8 @@ describe("에이전트 상세", () => {
       card: { ...CARD, language: "en" },
       activate: false,
     });
-    const diff = await screen.findByText("버전 1 → 버전 2");
-    const figure = diff.closest("figure") as HTMLElement;
-    expect(
-      [...figure.querySelectorAll('[data-kind="added"]')]
-        .map((line) => line.textContent)
-        .join("\n"),
-    ).toContain('"language": "en"');
+    // The card tab no longer lists versions or compares two of them.
+    expect(screen.queryByText("버전 1 → 버전 2")).toBeNull();
   });
 
   test("이미 있는 version과 같은 카드로 저장하면 그 version을 저장 결과로 본다", async () => {

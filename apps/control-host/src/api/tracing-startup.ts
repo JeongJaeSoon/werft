@@ -58,7 +58,7 @@ export function warnCollectorOnEgressAllowlist(
 export async function startTelemetryIngest(
   settings: TracingSettings,
   db: Database,
-  logger: Pick<StructuredLogger, "warn">,
+  logger: Pick<StructuredLogger, "info" | "warn" | "withContext">,
   guard: AmbiguousPathGuard,
 ): Promise<IngestListener> {
   const { createOtelSpanSink } = await import("@werft-ai/observability/otel");
@@ -72,6 +72,7 @@ export async function startTelemetryIngest(
     masker: valueMasker,
     drops: new LoggedDropCounter(logger),
     guard,
+    logger,
   });
   return {
     get port() {

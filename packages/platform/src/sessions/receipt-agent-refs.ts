@@ -76,6 +76,9 @@ export const RECEIPT_AGENT_REFS: Partial<Record<ReceiptOperation, AgentRefs>> =
     // An allowed address of the workspace; its agent, null for the whole one.
     allow_egress_destination: { agents: ["agent_id"] },
     remove_egress_destination: { agents: ["agent_id"] },
+    // The agent that asked; the agents a decided request was asked by.
+    request_egress_destination: { agents: ["agent_id"] },
+    decide_egress_request: { agents: ["agent_ids"] },
     // A key made for an agent, or revoked.
     create_api_key: { agents: ["agent_id"] },
     revoke_api_key: { agents: ["agent_id"] },

@@ -81,6 +81,7 @@ function subscribe(
     lastEventId?: string;
     idleMs?: number;
     undecidedMs?: number;
+    onRested?: () => void;
   } = {},
 ) {
   const events: SessionEventFrame[] = [];
@@ -105,6 +106,7 @@ function subscribe(
     onState: (state) => states.push(state),
     onError: (error) => errors.push(error),
     onRetry: (failed) => retries.push(failed),
+    ...(options.onRested ? { onRested: options.onRested } : {}),
     retry: {
       ...FAST,
       ...(options.idleMs ? { idleMs: options.idleMs } : {}),
@@ -224,6 +226,77 @@ describe("subscribeSessionEvents", () => {
     }
     // The idle timer of each attempt is the other wait.
     expect(waits.filter((ms) => ms !== 45_000)).toEqual([3000]);
+  });
+
+  test("a stream put to rest ends the subscription for a caller that takes it, without reconnecting", async () => {
+    const server = eventServer([
+      { text: `${frame("ev_1", "status", { phase: "idle" })}: rested\n\n` },
+    ]);
+    let rested = 0;
+    const run = subscribe(server, {
+      onRested: () => {
+        rested += 1;
+      },
+    });
+    await run.done;
+    expect(run.events.map((e) => e.id)).toEqual(["ev_1"]);
+    expect(rested).toBe(1);
+    expect(server.requests).toHaveLength(1);
+    expect(run.states).toEqual(["connecting", "open", "closed"]);
+    expect(run.errors).toEqual([]);
+  });
+
+  test("any other end, a keepalive comment before it included, reconnects from the last event", async () => {
+    const server = eventServer([
+      { text: `${frame("ev_1", "status", { phase: "idle" })}: keepalive\n\n` },
+      { text: "", hold: true },
+    ]);
+    let rested = 0;
+    const run = subscribe(server, {
+      onRested: () => {
+        rested += 1;
+      },
+    });
+    await until(() => server.requests.length === 2);
+    expect(lastEventIds(server)).toEqual([null, "ev_1"]);
+    expect(rested).toBe(0);
+    run.stop.abort();
+    await run.done;
+  });
+
+  test("a caller that does not take a rest reconnects after about 15 s", async () => {
+    const stop = new AbortController();
+    const waits: number[] = [];
+    const realSetTimeout = globalThis.setTimeout;
+    globalThis.setTimeout = ((fn: () => void, ms?: number) => {
+      waits.push(ms ?? 0);
+      return realSetTimeout(fn, 0);
+    }) as typeof setTimeout;
+    let calls = 0;
+    const client = createApiClient({
+      baseUrl: "https://api.test",
+      fetch: (async () => {
+        calls += 1;
+        if (calls === 2) stop.abort();
+        return new Response(": rested\n\n", {
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+        });
+      }) as unknown as typeof fetch,
+    });
+    try {
+      await subscribeSessionEvents(client, SESSION, {
+        signal: stop.signal,
+        onEvent: () => {},
+        retry: { idleMs: 45_000 },
+      });
+    } finally {
+      globalThis.setTimeout = realSetTimeout;
+    }
+    const between = waits.filter((ms) => ms !== 45_000);
+    expect(between).toHaveLength(1);
+    expect(between[0]).toBeGreaterThanOrEqual(7_500);
+    expect(between[0]).toBeLessThanOrEqual(15_000);
   });
 
   test("an abort that lands before the wait ends it at once, not after Retry-After", async () => {

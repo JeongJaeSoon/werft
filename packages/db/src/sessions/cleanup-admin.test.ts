@@ -326,6 +326,60 @@ describe("the admin's list of the cleanup", () => {
     ).toEqual([]);
   });
 
+  test("the deferred list shows the sessions the cleanup put back, first put off first with their reason, and counts them; one an admin restored is not among them", async () => {
+    const workspaceId = randomUUID();
+    const put: Array<{ id: string; reason: string; daysAgo: number }> = [];
+    for (const [reason, daysAgo] of [
+      ["recovery_required", 1],
+      ["push_request_undecided", 2],
+      [null, 3],
+    ] as const) {
+      const { sessionId } = await newPartitionedSession(
+        db,
+        `cleanup-deferred-${randomUUID()}`,
+      );
+      await seedSessionCleanup(db, {
+        sessionId,
+        workspaceId,
+        state: "restored",
+      });
+      if (reason !== null) {
+        await db.execute(sql`
+          UPDATE session_cleanups SET deferred_reason = ${reason},
+            deferred_at = now() - make_interval(days => ${daysAgo}::int)
+          WHERE session_id = ${sessionId}::uuid`);
+        put.push({ id: sessionId, reason, daysAgo });
+      }
+    }
+
+    const page = (cursor?: string) =>
+      admin().list({ workspaceId, list: "deferred", cursor, limit: 1 });
+    const first = await page();
+    expect(first.counts).toEqual({
+      notified: 0,
+      deleted: 0,
+      purging: 0,
+      purged: 0,
+      deferred: 2,
+    });
+    const second = await page(first.nextCursor ?? undefined);
+    expect(second.nextCursor).toBeNull();
+    const items = [...first.items, ...second.items];
+    expect(
+      items.map((item) => [
+        item.sessionId,
+        item.state,
+        item.restorable,
+        item.deferredReason,
+      ]),
+    ).toEqual(
+      [...put]
+        .sort((a, b) => b.daysAgo - a.daysAgo)
+        .map((one) => [one.id, "restored", false, one.reason]),
+    );
+    for (const item of items) expect(item.deferredAt).toBeInstanceOf(Date);
+  });
+
   test("withholds the title of a session behind a private channel", async () => {
     const at = await sessionIn("notified");
     // Only a workspace's session is shared.

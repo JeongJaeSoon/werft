@@ -1,11 +1,14 @@
 import type { SessionReader } from "@werft-ai/platform";
 import { createPostgresMemberStore as createMemberStoreWith } from "./access-control/members.ts";
+import { createPullRequestDrainWith } from "./action/pull-request-drain.ts";
+import { conversationTurnEnded } from "./conversations/conversation-turns.ts";
 import { conversationSessionSourceParticipation as sessionSources } from "./conversations/session-source-participation.ts";
 import {
   conversationIsDm,
   timelineReplies,
 } from "./conversations/timeline-replies.ts";
 import { disconnectWorkspaceMcpOf } from "./extensions/mcp/workspace-mcp.ts";
+import { settleDeadUnknownBudgetWith } from "./limits/budget-unknown.ts";
 import {
   budgetChoiceOfCall,
   recordBudgetAccountRefusal,
@@ -39,6 +42,7 @@ import {
   createPostgresWorkspaceMcpEgressStore as createWorkspaceMcpEgressStoreWith,
   sessionPlaceChannelsOf,
 } from "./sessions/workspace-mcp-egress.ts";
+import { noticeSent } from "./surface/action-notice-sent.ts";
 import {
   enqueueApprovalWaitDm,
   enqueueApprovalWaitLine,
@@ -82,7 +86,6 @@ export * from "./access-control/session-shares.ts";
 export * from "./access-control/surface-bindings.ts";
 export * from "./access-control/view-marks.ts";
 export * from "./access-control/workspace-settings.ts";
-export * from "./action/pull-request-drain.ts";
 export * from "./action/pull-requests.ts";
 export * from "./action/push-follow-ups.ts";
 export * from "./action/push-intents.ts";
@@ -109,8 +112,8 @@ export * from "./conversations/conversation-turn-list.ts";
 export {
   CONVERSATION_TURN_QUEUE_CHANNEL,
   createPostgresConversationTurnQueue,
-  tellCellFreed,
   tellConversationTurnQueue,
+  tellPlaceFreed,
 } from "./conversations/conversation-turn-queue.ts";
 export { beginConversationTurn } from "./conversations/conversation-turns.ts";
 export { createPostgresDirectMessageReadStore } from "./conversations/direct-message-reads.ts";
@@ -179,10 +182,12 @@ export * from "./schema.ts";
 export { createPostgresSecretStore } from "./secrets/secret-values.ts";
 export * from "./sessions/achievement-judgments.ts";
 export * from "./sessions/achievement-rules.ts";
+export { SESSION_DEFER_REASON_SQL } from "./sessions/cleanup-sweep.ts";
 export * from "./sessions/commit-attributions.ts";
 export * from "./sessions/component-addresses.ts";
 export * from "./sessions/control-unit-of-work.ts";
 export * from "./sessions/database-server-addresses.ts";
+export { createPostgresEgressAllowRequestStore } from "./sessions/egress-allow-requests.ts";
 export {
   createPostgresEgressDenialRead,
   EGRESS_DENIALS_PER_ATTEMPT,
@@ -201,6 +206,7 @@ export * from "./sessions/ended-attempt-exchanges.ts";
 export { purgeExpiredEnvStart } from "./sessions/env-start-purge.ts";
 export * from "./sessions/execution-revocation.ts";
 export * from "./sessions/execution-seats.ts";
+export { heartbeatLane } from "./sessions/heartbeat-batch.ts";
 export * from "./sessions/installation-config.ts";
 export * from "./sessions/installation-settings.ts";
 export * from "./sessions/interrupt-control.ts";
@@ -451,7 +457,18 @@ export const createPostgresSchedulerStore = (
   options: Parameters<typeof createSchedulerStoreWith>[2],
 ) => createSchedulerStoreWith(db, workerSources, options);
 
+/** The pull request drain: an opened PR the thread already heard of is updated. */
+export const createPostgresPullRequestDrain = (db: Database) =>
+  createPullRequestDrainWith(db, { noticeSent });
+
+/** The reconciler's settle of unknown reservations whose call can no longer run. */
+export const settleDeadUnknownBudget = (
+  db: Database,
+  input: Parameters<typeof settleDeadUnknownBudgetWith>[2],
+) => settleDeadUnknownBudgetWith(db, { conversationTurnEnded }, input);
+
 export * from "./agents/dm-enabled.ts";
+export * from "./sessions/image-packages.ts";
 export * from "./sessions/repository-attachments.ts";
 export * from "./sessions/response-language.ts";
 export * from "./sessions/session-attribution.ts";
@@ -479,6 +496,7 @@ export {
   sessionWorkspaceMcpOf,
 } from "./sessions/workspace-mcp-egress.ts";
 export { notDeleted } from "./soft-delete.ts";
+export * from "./surface/bot-talk-facts.ts";
 export * from "./surface/bound-replies.ts";
 export * from "./surface/channel-scope.ts";
 export * from "./surface/conversation-proposals.ts";
@@ -504,7 +522,6 @@ export * from "./surface/slack-installations.ts";
 export * from "./surface/slack-outbox.ts";
 export * from "./surface/slack-settings.ts";
 export * from "./surface/slack-source-marks.ts";
-export * from "./surface/slack-thread-bot-turns.ts";
 export * from "./surface/task-proposal-messages.ts";
 export * from "./usage/agent-usage.ts";
 export * from "./usage/metrics-reader.ts";

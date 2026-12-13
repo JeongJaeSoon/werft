@@ -33,6 +33,7 @@ import {
 import type {
   SkillRepository,
   SkillRepositoryStore,
+  SourceNameHolder,
 } from "../ports/skill-repository-store.ts";
 import {
   type GitHubSkillReader,
@@ -114,6 +115,94 @@ const NOT_REACHABLE = () =>
     "No repository at that address can be read with the workspace's App: a private one needs the App installed on it",
   );
 
+const REMOVED = () =>
+  refused(
+    "repository_removed",
+    "The repository is removed; register it again to bring it back",
+  );
+
+// What each refusal a skill repository write answers becomes, whichever write
+// answered it. `removed` is not one: removing answers it when it succeeds.
+const REFUSALS = {
+  not_found: NOT_FOUND,
+  actor_inactive: ACTOR_INACTIVE,
+  outranked: OUTRANKED,
+  mismatch: (result: { current: number }) => MISMATCH(result.current),
+  changed: () =>
+    new SessionServiceError(
+      "REVISION_CONFLICT",
+      "The repository changed while its ref was checked; send the change again",
+      undefined,
+      { reason_code: "repository_changed" },
+    ),
+  unavailable: () =>
+    refused(
+      "skill_listing_refused",
+      "The listing check refuses this directory; its issues say why",
+    ),
+  missing: () =>
+    refused("skill_missing", "The directory is gone from the repository"),
+  name_conflict: (result: { owner: "upload" | "github" }) =>
+    new SessionServiceError(
+      "ALREADY_EXISTS",
+      "Another skill of the workspace holds this name; the one that had a version first keeps it",
+      undefined,
+      { reason_code: "skill_name_conflict", name_owner: result.owner },
+    ),
+  already_registered: (result: { repository: { id: string } }) =>
+    new SessionServiceError(
+      "ALREADY_EXISTS",
+      "The workspace already follows that repository; change its ref instead",
+      undefined,
+      {
+        reason_code: "repository_already_registered",
+        skill_repository_id: result.repository.id,
+      },
+    ),
+  source_name_taken: (result: { holders: readonly SourceNameHolder[] }) =>
+    new SessionServiceError(
+      "ALREADY_EXISTS",
+      [
+        "Other repositories of the workspace hold both names this one's skills could start with",
+        ...(result.holders.length === 0
+          ? []
+          : [
+              result.holders
+                .map((one) => `${one.repository} (${one.sourceName})`)
+                .join(", "),
+            ]),
+      ].join(": "),
+      undefined,
+      {
+        reason_code: "source_name_taken",
+        holders: result.holders.map((one) => ({
+          skill_repository_id: one.id,
+          repository: one.repository,
+          source_name: one.sourceName,
+        })),
+      },
+    ),
+};
+type Refusal = keyof typeof REFUSALS;
+
+// Narrowed by outcome, not by member: a switch write's `{ outcome: "not_found"
+// | "removed" }` comes back as `removed` alone.
+type Accepted<R extends { outcome: string }> = R & {
+  outcome: Exclude<R["outcome"], Refusal>;
+};
+
+/** Throws a refusal's error; any other outcome comes back, narrowed. */
+function accepted<R extends { outcome: string }>(
+  result: R,
+  own: Partial<Record<Refusal, () => SessionServiceError>> = {},
+): Accepted<R> {
+  if (Object.hasOwn(REFUSALS, result.outcome)) {
+    const outcome = result.outcome as Refusal;
+    throw (own[outcome] ?? REFUSALS[outcome])(result as never);
+  }
+  return result as Accepted<R>;
+}
+
 export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
   const { store, reader, authorization } = deps;
   const now = deps.now ?? (() => new Date());
@@ -171,12 +260,7 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
   async function active(caller: Caller, id: string): Promise<SkillRepository> {
     const repository = await store.find(caller.ownerId, id);
     if (repository === null) throw NOT_FOUND();
-    if (repository.removedAt !== null) {
-      throw refused(
-        "repository_removed",
-        "The repository is removed; register it again to bring it back",
-      );
-    }
+    if (repository.removedAt !== null) throw REMOVED();
     return repository;
   }
 
@@ -250,47 +334,21 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
         caller,
         id,
       );
-      const result = await store.setSwitch({
-        workspaceId: caller.ownerId,
-        id,
-        skillId,
-        enabled,
-        ifMatch: sent,
-        receiptId: newId(),
-        principal: caller,
-        managerRoles: EXTENSION_MANAGER_ROLES,
-      });
+      const result = accepted(
+        await store.setSwitch({
+          workspaceId: caller.ownerId,
+          id,
+          skillId,
+          enabled,
+          ifMatch: sent,
+          receiptId: newId(),
+          principal: caller,
+          managerRoles: EXTENSION_MANAGER_ROLES,
+        }),
+      );
       switch (result.outcome) {
-        case "not_found":
-          throw NOT_FOUND();
-        case "actor_inactive":
-          throw ACTOR_INACTIVE();
-        case "outranked":
-          throw OUTRANKED();
         case "removed":
-          throw refused(
-            "repository_removed",
-            "The repository is removed; register it again to bring it back",
-          );
-        case "mismatch":
-          throw MISMATCH(result.current);
-        case "unavailable":
-          throw refused(
-            "skill_listing_refused",
-            "The listing check refuses this directory; its issues say why",
-          );
-        case "missing":
-          throw refused(
-            "skill_missing",
-            "The directory is gone from the repository",
-          );
-        case "name_conflict":
-          throw new SessionServiceError(
-            "ALREADY_EXISTS",
-            "Another skill of the workspace holds this name; the one that had a version first keeps it",
-            undefined,
-            { reason_code: "skill_name_conflict", name_owner: result.owner },
-          );
+          throw REMOVED();
         case "unchanged":
         case "updated": {
           let ran: Awaited<ReturnType<typeof check>> | null = null;
@@ -509,64 +567,29 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
             { issues: listing.issues },
           );
       }
-      const result = await store.register({
-        workspaceId: caller.ownerId,
-        id: newId(),
-        receiptId: newId(),
-        principal: caller,
-        managerRoles: EXTENSION_MANAGER_ROLES,
-        url: request.url,
-        github: {
-          repositoryId: listing.github.id,
-          repository: listing.github.fullName,
-          ownerId: listing.github.ownerId,
-        },
-        sourceNames: sourceNamesFor(listing.github.fullName),
-        ref,
-        connectionId: reading.app.id,
-        installationId: reading.installationId,
-        access: reading.access,
-        read: listing.read,
-        at: now(),
-      });
+      const result = accepted(
+        await store.register({
+          workspaceId: caller.ownerId,
+          id: newId(),
+          receiptId: newId(),
+          principal: caller,
+          managerRoles: EXTENSION_MANAGER_ROLES,
+          url: request.url,
+          github: {
+            repositoryId: listing.github.id,
+            repository: listing.github.fullName,
+            ownerId: listing.github.ownerId,
+          },
+          sourceNames: sourceNamesFor(listing.github.fullName),
+          ref,
+          connectionId: reading.app.id,
+          installationId: reading.installationId,
+          access: reading.access,
+          read: listing.read,
+          at: now(),
+        }),
+      );
       switch (result.outcome) {
-        case "actor_inactive":
-          throw ACTOR_INACTIVE();
-        case "outranked":
-          throw OUTRANKED();
-        case "already_registered":
-          throw new SessionServiceError(
-            "ALREADY_EXISTS",
-            "The workspace already follows that repository; change its ref instead",
-            undefined,
-            {
-              reason_code: "repository_already_registered",
-              skill_repository_id: result.repository.id,
-            },
-          );
-        case "source_name_taken":
-          throw new SessionServiceError(
-            "ALREADY_EXISTS",
-            [
-              "Other repositories of the workspace hold both names this one's skills could start with",
-              ...(result.holders.length === 0
-                ? []
-                : [
-                    result.holders
-                      .map((one) => `${one.repository} (${one.sourceName})`)
-                      .join(", "),
-                  ]),
-            ].join(": "),
-            undefined,
-            {
-              reason_code: "source_name_taken",
-              holders: result.holders.map((one) => ({
-                skill_repository_id: one.id,
-                repository: one.repository,
-                source_name: one.sourceName,
-              })),
-            },
-          );
         case "registered":
         case "restored":
           return {
@@ -583,29 +606,21 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
       id: string,
     ): Promise<RemoveSkillRepositoryResponse> {
       await manager(caller);
-      const result = await store.remove({
-        workspaceId: caller.ownerId,
-        id,
-        receiptId: newId(),
-        principal: caller,
-        managerRoles: EXTENSION_MANAGER_ROLES,
-      });
+      const result = accepted(
+        await store.remove({
+          workspaceId: caller.ownerId,
+          id,
+          receiptId: newId(),
+          principal: caller,
+          managerRoles: EXTENSION_MANAGER_ROLES,
+        }),
+      );
       switch (result.outcome) {
-        case "not_found":
-          throw NOT_FOUND();
-        case "actor_inactive":
-          throw ACTOR_INACTIVE();
-        case "outranked":
-          throw OUTRANKED();
         case "unchanged":
-          return {
-            repository: skillRepositoryView(result.repository),
-            receipt_id: null,
-          };
         case "removed":
           return {
             repository: skillRepositoryView(result.repository),
-            receipt_id: result.receiptId,
+            receipt_id: result.outcome === "removed" ? result.receiptId : null,
           };
       }
     },
@@ -701,32 +716,19 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
       if (commit === null) {
         throw refused("ref_not_found", "The ref names no commit");
       }
-      const result = await store.setRef({
-        workspaceId: caller.ownerId,
-        id,
-        ref,
-        generation: before.generation,
-        ifMatch: sent,
-        receiptId: newId(),
-        principal: caller,
-        managerRoles: EXTENSION_MANAGER_ROLES,
-      });
+      const result = accepted(
+        await store.setRef({
+          workspaceId: caller.ownerId,
+          id,
+          ref,
+          generation: before.generation,
+          ifMatch: sent,
+          receiptId: newId(),
+          principal: caller,
+          managerRoles: EXTENSION_MANAGER_ROLES,
+        }),
+      );
       switch (result.outcome) {
-        case "mismatch":
-          throw MISMATCH(result.current);
-        case "changed":
-          throw new SessionServiceError(
-            "REVISION_CONFLICT",
-            "The repository changed while its ref was checked; send the change again",
-            undefined,
-            { reason_code: "repository_changed" },
-          );
-        case "not_found":
-          throw NOT_FOUND();
-        case "actor_inactive":
-          throw ACTOR_INACTIVE();
-        case "outranked":
-          throw OUTRANKED();
         case "unchanged":
           return {
             ...(await detail(result.repository)),
@@ -808,33 +810,29 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
           "Another account owns the repository than when it was registered; remove it and register it again",
         );
       }
-      const result = await store.setAccess({
-        workspaceId: caller.ownerId,
-        id,
-        generation: before.generation,
-        ifMatch: sent,
-        connectionId: reading.app.id,
-        installationId: reading.installationId,
-        receiptId: newId(),
-        principal: caller,
-        managerRoles: EXTENSION_MANAGER_ROLES,
-      });
+      const result = accepted(
+        await store.setAccess({
+          workspaceId: caller.ownerId,
+          id,
+          generation: before.generation,
+          ifMatch: sent,
+          connectionId: reading.app.id,
+          installationId: reading.installationId,
+          receiptId: newId(),
+          principal: caller,
+          managerRoles: EXTENSION_MANAGER_ROLES,
+        }),
+        {
+          changed: () =>
+            new SessionServiceError(
+              "REVISION_CONFLICT",
+              "The repository changed while its installation was looked up; send the change again",
+              undefined,
+              { reason_code: "repository_changed" },
+            ),
+        },
+      );
       switch (result.outcome) {
-        case "mismatch":
-          throw MISMATCH(result.current);
-        case "changed":
-          throw new SessionServiceError(
-            "REVISION_CONFLICT",
-            "The repository changed while its installation was looked up; send the change again",
-            undefined,
-            { reason_code: "repository_changed" },
-          );
-        case "not_found":
-          throw NOT_FOUND();
-        case "actor_inactive":
-          throw ACTOR_INACTIVE();
-        case "outranked":
-          throw OUTRANKED();
         case "unchanged":
           return {
             ...(await detail(result.repository)),

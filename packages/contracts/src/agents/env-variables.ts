@@ -3,18 +3,15 @@ import { z } from "zod";
 import { agentIdSchema } from "../shared/index.ts";
 
 // User variables: what a workspace or an agent registered and a session's
-// engine process received as environment. Nothing registers one any more; what
-// is left reads the copies sessions took. The platform sets its own names
-// (credentials, proxy, git, loader), so a user name may not collide with them.
-// The constants live here because the session accept in `db` and the claim
-// judge the same name.
+// engine process received as environment. Nothing registers one and no session
+// takes one any more; what is left deletes them and reads what older builds
+// stored. The platform sets its own names (credentials, proxy, git, loader), so
+// a user name may not collide with them.
 
 export const ENV_VARIABLE_NAME_PATTERN = "^[A-Z][A-Z0-9_]{0,63}$";
 export const ENV_VARIABLE_VALUE_MAX_BYTES = 48 * 1024;
 /** A secret shorter than this cannot be told from a word when scrubbed. */
 export const ENV_SECRET_MIN_BYTES = 8;
-/** All values of one session together, in UTF-8 bytes. */
-export const ENV_SESSION_VALUES_MAX_BYTES = 128 * 1024;
 
 /** Set by the platform itself: credentials, settings, git, loaders. */
 export const ENV_RESERVED_PREFIXES = [
@@ -121,13 +118,6 @@ export const envVariableNameSchema = z
 export const ENV_VARIABLE_KIND_VALUES = ["plain", "secret"] as const;
 export const envVariableKindSchema = z.enum(ENV_VARIABLE_KIND_VALUES);
 
-/** A secret is never read back, so no shape that is read may carry its value. */
-const NO_SECRET_VALUE = "a secret variable carries no value";
-const holdsNoSecretValue = (entry: {
-  kind: string;
-  value?: string | undefined;
-}) => entry.kind !== "secret" || entry.value === undefined;
-
 /** Where a name's value came from, narrowest scope first when they overlap. */
 export const ENV_VARIABLE_SCOPE_VALUES = ["workspace", "agent"] as const;
 export const envVariableScopeSchema = z.enum(ENV_VARIABLE_SCOPE_VALUES);
@@ -160,7 +150,10 @@ const valueSchema = z.string().superRefine((value, ctx) => {
   }
 });
 
-/** `runtime_config.env`: absent when the session has no variables. */
+/**
+ * `runtime_config.env`, which only an older server sends; a worker drops it
+ * unread.
+ */
 export const runtimeEnvSchema = z
   .record(envVariableNameSchema, valueSchema)
   .refine((env) => Object.keys(env).length > 0, "env must not be empty");
@@ -187,31 +180,11 @@ export const agentVariableParamsSchema = z.object({
   name: variableNameParam,
 });
 
-// ---- Session start -------------------------------------------------------
-
 /**
- * `sessions.env_start`: the names a session took when it was accepted. A plain
- * entry holds its value so claims, retries and restores replay it; a secret
- * entry holds none, only the version that was current. Not strict, so a later
- * field does not make an older image refuse the snapshot.
+ * Why an older build refused a session's variables (`reject_session_env`
+ * receipt, `VARIABLE_REFUSED` attention). Nothing refuses one now; stored rows
+ * still read.
  */
-export const envStartEntrySchema = z
-  .object({
-    name: envVariableNameSchema,
-    scope: envVariableScopeSchema,
-    kind: envVariableKindSchema,
-    version: z.number().int().positive(),
-    value: z.string().optional(),
-  })
-  .refine(holdsNoSecretValue, NO_SECRET_VALUE);
-export const envStartSchema = z.object({
-  entries: z.array(envStartEntrySchema),
-  /** Names left out for a reason the requester must not see. */
-  skipped: z.array(envVariableNameSchema),
-});
-export type EnvStart = z.infer<typeof envStartSchema>;
-
-/** Why a session's variables were refused (`reject_session_env` receipt). */
 export const ENV_REFUSAL_VALUES = [
   "unresolved",
   "not_granted",
@@ -220,4 +193,3 @@ export const ENV_REFUSAL_VALUES = [
   "runtime_unsupported",
 ] as const;
 export const envRefusalSchema = z.enum(ENV_REFUSAL_VALUES);
-export type EnvRefusal = z.infer<typeof envRefusalSchema>;

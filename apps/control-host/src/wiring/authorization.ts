@@ -19,6 +19,7 @@ import { isStorageUnavailable } from "../api/app.ts";
 import type { SlackChannelMembers } from "./chat-slack.ts";
 import {
   type SecretStoreSource,
+  slackApiOptions,
   wireSlackChannelMembers,
 } from "./slack-api.ts";
 
@@ -30,6 +31,7 @@ import {
 export function wireAuthorization(deps: {
   db: Database;
   apiUrl: string;
+  fetch?: typeof fetch;
   appStore: SurfaceAppStore;
   secrets: SecretStoreSource;
   logger: StructuredLogger;
@@ -40,7 +42,7 @@ export function wireAuthorization(deps: {
   const { db, logger } = deps;
   const members = createPostgresChannelMemberStore(db);
   const channelMembers = wireSlackChannelMembers({
-    apiUrl: deps.apiUrl,
+    ...slackApiOptions(deps),
     appStore: deps.appStore,
     secrets: deps.secrets,
     store: members,

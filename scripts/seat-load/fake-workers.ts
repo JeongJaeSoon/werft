@@ -86,7 +86,7 @@ import {
   createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
 } from "@werft-ai/db";
-import { DEFAULT_POOL_MAX, SEQUENTIAL_ROLE_POOL_MAX } from "@werft-ai/db/pool";
+import { DEFAULT_POOL_MAX } from "@werft-ai/db/pool";
 import { insertDecisionModel } from "@werft-ai/db/testing/decision-model";
 import {
   fixtureRelease,
@@ -107,6 +107,7 @@ import {
   type ExecutionBackend,
   type ExecutionObservation,
   type ExecutionRef,
+  LAUNCH_STARTS_AT_ONCE,
   type LaunchIntent,
   runScheduler,
   type SessionCatalog,
@@ -225,7 +226,7 @@ const CATALOG: SessionCatalog = testSessionCatalog({
     },
   },
 });
-const LIMITS = { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 };
+const LIMITS = { storageLimitBytes: 1e15 };
 const RESOURCES = {
   cpus: 1,
   memoryBytes: 4_608 * 1024 * 1024,
@@ -1465,7 +1466,9 @@ try {
             ...(stop === undefined ? {} : { stop }),
           });
         },
-        { max: SEQUENTIAL_ROLE_POOL_MAX },
+        // As the scheduler role sizes it: the pass lock, the pass's own
+        // statements, and each start out at once.
+        { max: 1 + 1 + LAUNCH_STARTS_AT_ONCE },
       );
       cut = summary.moreToLaunch;
     } catch (error) {
