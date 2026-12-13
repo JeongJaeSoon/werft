@@ -508,6 +508,39 @@ describe("a turn boundary that leaves the pin as it is", () => {
     expect(await poll(worker)).toMatchObject(DRAINING);
     expect(await pinned(sessionId)).toMatchObject({ release: relB });
   });
+
+  test("a turn that carries on a parked one keeps the release the parked turn began on with another input in line behind it", async () => {
+    const relA = await makeFixtureRelease(db);
+    const sessionId = await queuedSession(relA);
+    const { worker } = await claim(sessionId);
+    await runTurn(worker);
+    const relB = await activated(relA, { model: OPUS });
+    await send(sessionId, "the answer carried on");
+    await send(sessionId, "an input behind it");
+    const rows = await db
+      .select({ id: schema.turns.id })
+      .from(schema.turns)
+      .where(eq(schema.turns.sessionId, sessionId))
+      .orderBy(asc(schema.turns.sequence));
+    await db.insert(schema.turnContinuations).values({
+      turnId: rows[1]?.id ?? 0,
+      parkedTurnId: rows[0]?.id ?? 0,
+    });
+
+    // The turn first in line decides, not the one that joined last.
+    const carried = await poll(worker);
+    expect(carried.input?.message).toBe("the answer carried on");
+    expect(await pinned(sessionId)).toMatchObject({ release: relA });
+    expect(await turnsOf(sessionId)).toEqual([
+      { status: "completed", release: relA },
+      { status: "running", release: relA },
+      { status: "queued", release: null },
+    ]);
+
+    await finish(worker, carried.input?.turn_id ?? "");
+    expect(await poll(worker)).toMatchObject(DRAINING);
+    expect(await pinned(sessionId)).toMatchObject({ release: relB });
+  });
 });
 
 describe("a session that cannot run its agent's active release", () => {
