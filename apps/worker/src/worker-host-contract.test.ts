@@ -212,6 +212,46 @@ describe("WorkerHost over a run that implements the contract itself", () => {
     ]);
   });
 
+  test("hands the registry the earlier builds the claim names, and none without them", async () => {
+    for (const restorable of [
+      [{ sdk_version: "0.3.270", cli_version: "2.1.270" }],
+      undefined,
+    ]) {
+      const run = new ScriptedRun();
+      run.onSend = (sent) => finish(run, sent);
+      const gateway = new FakeWorkerGateway();
+      const claim = gateway.bootstrapClaim.bind(gateway);
+      gateway.bootstrapClaim = async (request) => ({
+        ...(await claim(request)),
+        ...(restorable === undefined
+          ? {}
+          : { restorable_runtimes: restorable }),
+      });
+      const handed: unknown[] = [];
+      const worker = new WorkerHost({
+        checkpoints: unwiredCheckpoints,
+        execution: { bootstrapNonce: "wln_test", generation: 1, id: "exec-1" },
+        gateway,
+        logger: { info: () => {}, warn: () => {}, error: () => {} },
+        runtimes: {
+          launcherFor: (_runtime, builds) => {
+            handed.push(builds);
+            return { start: () => run };
+          },
+        },
+        timeouts,
+        workspace: noWorkspace,
+      });
+      gateway.enqueue("hello");
+      await worker.runLoop();
+      expect(handed).toEqual([
+        restorable === undefined
+          ? []
+          : [{ sdkVersion: "0.3.270", cliVersion: "2.1.270" }],
+      ]);
+    }
+  });
+
   test("hands the claim's git trailers on before the run starts; a failed write is only logged", async () => {
     const git = {
       co_author: {

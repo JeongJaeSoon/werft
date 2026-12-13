@@ -2,9 +2,12 @@ import {
   FIRST_PROFILE_DIGEST_SCHEME,
   type ImageRuntime,
   imageRuntimeVersions,
+  namesBuild,
   parseImageRuntime,
+  type RestorableRuntime,
   type RuntimeFingerprint,
   restorableSchemesOf,
+  resumesBuild,
 } from "@werft-ai/runtime-core";
 import type { RuntimeVersions } from "../catalog/index.ts";
 
@@ -30,7 +33,9 @@ export type ListedWorkerImage = {
 /**
  * Images of one engine an installation may list unretracted: the newest and
  * the release before it. An operating limit, not a proof: that the older one
- * really is the release before is what the compatibility CI checks.
+ * really is the release before is what the compatibility CI checks. A
+ * checkpoint of an earlier build the newest names in `restorableRuntimes`
+ * needs no image of that build listed: the newest resumes it.
  */
 export const WORKER_IMAGES_PER_ENGINE = 2;
 
@@ -386,7 +391,8 @@ export function imagesOfEngine<T extends { runtime: { engine: string } }>(
 /**
  * The image a session's next launch runs on: the newest unretracted one that
  * restores its checkpoint (`canRestoreCheckpoint`: the same engine, SDK and
- * CLI). `images` is newest first, so of two that share a combination (a
+ * CLI, or an earlier SDK and CLI the image names). `images` is newest first,
+ * so of two that share a combination (a
  * rebuild with only OS fixes, or the fix of a retracted build) the newer
  * wins. A session with nothing recorded runs on the newest unretracted. The
  * one judgment the scheduler and the upgrade pre-check share.
@@ -448,8 +454,9 @@ export function selectWorkerImage<I>(
 
 /**
  * Whether an image can resume a checkpoint sealed on `pointer`: the same
- * engine build, and a digest scheme the image lists as one it still computes.
- * Directional (an image resumes the scheme before its own, never the reverse),
+ * engine build or an earlier one the image names (`resumesBuild`), and a
+ * digest scheme the image lists as one it still computes. Directional (an
+ * image resumes the build and the scheme before its own, never the reverse),
  * so it serves image choice, the upgrade pre-check and verify-restore only.
  * What a launch is reserved under and a worker's claim is held to stays the
  * strict `sameCombination`.
@@ -459,11 +466,34 @@ export function canRestoreCheckpoint(
   pointer: ImageRuntime,
 ): boolean {
   return (
-    image.engine === pointer.engine &&
-    image.sdkVersion === pointer.sdkVersion &&
-    image.cliVersion === pointer.cliVersion &&
+    resumesBuild(image, pointer) &&
     restorableSchemesOf(image).includes(pointer.profileDigestScheme)
   );
+}
+
+/**
+ * The earlier builds the configured images of `build`'s engine, SDK and CLI
+ * name as ones they resume, retracted images included: a worker of one
+ * keeps running until it is drained. Empty when none names any.
+ */
+export function restorableRuntimesFor(
+  images: readonly ImageRuntime[],
+  build: Pick<ImageRuntime, "engine" | "sdkVersion" | "cliVersion">,
+): RestorableRuntime[] {
+  const found: RestorableRuntime[] = [];
+  for (const image of images) {
+    if (
+      image.engine !== build.engine ||
+      image.sdkVersion !== build.sdkVersion ||
+      image.cliVersion !== build.cliVersion
+    ) {
+      continue;
+    }
+    for (const earlier of image.restorableRuntimes ?? []) {
+      if (!namesBuild(found, earlier)) found.push(earlier);
+    }
+  }
+  return found;
 }
 
 export function sameCombination(a: ImageRuntime, b: ImageRuntime): boolean {

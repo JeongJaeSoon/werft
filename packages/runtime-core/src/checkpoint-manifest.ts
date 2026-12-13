@@ -52,18 +52,48 @@ export type RuntimeFingerprint = {
 };
 
 /**
- * The fingerprint a manifest is held to: `runtime`, or `runtime` with the
- * manifest's own config digest when that is one the session ran before its
- * model moved. Engine, CLI and SDK versions must still match.
+ * An earlier build of an image's own engine whose transcripts the image's
+ * engine resumes, as the release that published the image found by resuming
+ * one. Directional: the image that names it resumes the earlier build's
+ * checkpoints, never the reverse.
+ */
+export type RestorableRuntime = Pick<
+  RuntimeFingerprint,
+  "sdkVersion" | "cliVersion"
+>;
+
+/** Whether `restorable` names the SDK and CLI build `runtime` ran. */
+export function namesBuild(
+  restorable: readonly RestorableRuntime[],
+  runtime: RestorableRuntime,
+): boolean {
+  return restorable.some(
+    (each) =>
+      each.sdkVersion === runtime.sdkVersion &&
+      each.cliVersion === runtime.cliVersion,
+  );
+}
+
+/**
+ * The fingerprint a manifest is held to: `runtime`, with the manifest's own
+ * config digest when that is one the session ran before its model moved,
+ * and with the manifest's SDK and CLI versions when `restorable` names that
+ * build of the same engine.
  */
 export function runtimeFor(
   manifest: { readonly runtime: RuntimeFingerprint },
   runtime: RuntimeFingerprint,
   alternates: readonly string[],
+  restorable: readonly RestorableRuntime[] = [],
 ): RuntimeFingerprint {
-  return alternates.includes(manifest.runtime.profileSha256)
-    ? { ...runtime, profileSha256: manifest.runtime.profileSha256 }
-    : runtime;
+  const sealed = manifest.runtime;
+  const build =
+    sealed.engine === runtime.engine && namesBuild(restorable, sealed)
+      ? { sdkVersion: sealed.sdkVersion, cliVersion: sealed.cliVersion }
+      : {};
+  return alternates.includes(sealed.profileSha256)
+    ? { ...runtime, ...build, profileSha256: sealed.profileSha256 }
+    : { ...runtime, ...build };
 }
 
 /**

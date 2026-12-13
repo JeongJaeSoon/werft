@@ -11,6 +11,7 @@ export {
   isImmutableObjectSource,
   MAX_TRANSCRIPT_BYTES,
   MAX_TRANSCRIPT_PART_BYTES,
+  namesBuild,
   ObjectIntegrityError,
   runtimeFor,
   storedOutputs,

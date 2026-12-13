@@ -277,6 +277,7 @@ import {
   installedRuntimeVersions,
   launchableKindsFromEnv,
   loadSecretKey,
+  restorableRuntimesFromEnv,
   runtimeVersionsFromEnv,
 } from "./catalog-config.ts";
 import {
@@ -1972,6 +1973,7 @@ const workers = createWorkerGateway({
   telemetry,
   authorization,
   catalog,
+  restorableRuntimes: restorableRuntimesFromEnv(process.env),
   neutralize,
   ...(extensionBundles === undefined ? {} : { extensions: extensionBundles }),
   // The storage-backed verifier: a checkpoint is promoted only after its

@@ -45,6 +45,7 @@ import {
   type CheckpointProtocol,
   createWorkerGateway,
   hashWorkerToken,
+  restorableOnWire,
   WorkerGatewayError,
   withSettingsNamedFor,
 } from "./worker-gateway.ts";
@@ -2565,6 +2566,78 @@ describe("WorkerGateway", () => {
       await instance.restorePlan(principal, { ...scope, runtime: fingerprint }),
     ).toEqual({ status: "none" });
     expect(seen).toEqual([null]);
+  });
+
+  test("restorePlan judges with the earlier builds the configured images of the worker's build name", async () => {
+    const asked: unknown[] = [];
+    const builds: unknown[] = [];
+    const earlier = { sdkVersion: "0.3.260", cliVersion: "2.1.260" };
+    const make = (
+      restorableRuntimes?: Parameters<
+        typeof createWorkerGateway
+      >[0]["restorableRuntimes"],
+    ) =>
+      createWorkerGateway({
+        work: work({
+          async checkpointStateAtomic() {
+            return {
+              outcome: "ok",
+              pointer: null,
+              restorable: false,
+              pendingReason: null,
+            };
+          },
+          async failResumeAtomic() {
+            return { outcome: "ok", failed: false };
+          },
+        }),
+        catalog: { connections: {}, repositories: {} },
+        checkpoints: acceptAllCheckpoints,
+        checkpointProtocol: {
+          requestCheckpoint: unimplemented,
+          async getRestorePlan(input) {
+            asked.push(input.restorableRuntimes);
+            return { status: "none" };
+          },
+        },
+        ...(restorableRuntimes === undefined ? {} : { restorableRuntimes }),
+        options: {
+          sessionBudget: { costUsd: 1_000, tokens: null },
+          leaseTtlMs: 30_000,
+        },
+      });
+    await make((build) => {
+      builds.push(build);
+      return [earlier];
+    }).restorePlan(principal, { ...scope, runtime: fingerprint });
+    await make().restorePlan(principal, { ...scope, runtime: fingerprint });
+    expect(builds).toEqual([
+      expect.objectContaining({
+        engine: "claude",
+        sdkVersion: "0.3.270",
+        cliVersion: "2.1.270",
+      }),
+    ]);
+    expect(asked).toEqual([[earlier], undefined]);
+  });
+
+  test("a claim names the earlier builds only when the worker's build has some", () => {
+    const build = {
+      engine: "claude",
+      sdkVersion: "0.3.280",
+      cliVersion: "2.1.280",
+    };
+    const earlier = { sdkVersion: "0.3.270", cliVersion: "2.1.270" };
+    expect(restorableOnWire(() => [earlier], build)).toEqual({
+      restorable_runtimes: [{ sdk_version: "0.3.270", cli_version: "2.1.270" }],
+    });
+    // A worker whose image names none, or a server with no images
+    // configured, never sees the field.
+    expect([
+      restorableOnWire(() => [], build),
+      restorableOnWire(undefined, build),
+      restorableOnWire(() => [earlier], undefined),
+    ]).toEqual([{}, {}, {}]);
   });
 
   test("restorePlan puts the service's plan on the wire and passes refusals through", async () => {

@@ -4,7 +4,6 @@ import {
   IMAGE_PACKAGES_FILE,
   type RuntimeConfig,
   repositoryInstructionsOn,
-  type SessionRuntime,
 } from "@werft-ai/contracts";
 import {
   type CheckpointObjectStore,
@@ -267,9 +266,9 @@ export function workerRuntimeRegistry(
 ): RuntimeRegistry {
   const installed = new InstalledRuntimes([imageRuntime()]);
   return {
-    launcherFor(session: SessionRuntime): RuntimeLauncher {
+    launcherFor(session, restorable): RuntimeLauncher {
       const module = installed.require(session.kind);
-      module.assertCompatible(session);
+      module.assertCompatible(session, restorable);
       const runtime = module.createRuntime({
         processObserver: engines,
         stateDir: config.runtime.claudeConfigDir,

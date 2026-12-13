@@ -21,6 +21,7 @@ import {
   type GitEnvironment,
   type ImageRuntime,
   type ParkedApproval,
+  type RestorableRuntime,
   type RuntimeEvent,
   type ToolDecisionObserver,
   type TurnEnded,
@@ -97,8 +98,14 @@ export type RuntimeLauncher = {
 };
 
 export interface RuntimeRegistry {
-  /** Throws when this worker cannot run what the session was created with. */
-  launcherFor(runtime: SessionRuntime): RuntimeLauncher;
+  /**
+   * Throws when this worker cannot run what the session was created with,
+   * its own build or one of the earlier builds in `restorable`.
+   */
+  launcherFor(
+    runtime: SessionRuntime,
+    restorable?: readonly RestorableRuntime[],
+  ): RuntimeLauncher;
 }
 
 /** A worker never cancels a turn; cancellation is the control plane's call. */

@@ -10,6 +10,7 @@ import {
   RuntimeFeatureGate,
   type RuntimeVersions,
   registryCatalog,
+  restorableRuntimesFor,
   runtimeVersionsOf,
   SecretKey,
   type SessionCatalog,
@@ -64,6 +65,19 @@ export function runtimeVersionsFromEnv(
     ),
   );
   return { accepted: [...accepted.values()] };
+}
+
+/**
+ * The earlier builds the configured images of a worker's build name as
+ * ones they resume (`restorableRuntimesFor`), read once; with no image
+ * runtime configured, none.
+ */
+export function restorableRuntimesFromEnv(
+  env: Record<string, string | undefined>,
+) {
+  const runtimes = configuredImageRuntimesFromEnv(env) ?? [];
+  return (build: Parameters<typeof restorableRuntimesFor>[1]) =>
+    restorableRuntimesFor(runtimes, build);
 }
 
 /**

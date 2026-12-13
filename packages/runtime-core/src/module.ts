@@ -3,6 +3,7 @@ import type { SessionRuntime } from "@werft-ai/contracts";
 import type { AgentRuntime, RuntimeStart } from "./agent-runtime.ts";
 import type {
   CheckpointCodec,
+  RestorableRuntime,
   RuntimeFingerprint,
 } from "./checkpoint-manifest.ts";
 import type { RuntimeDescriptor, RuntimeKind } from "./descriptor.ts";
@@ -75,8 +76,15 @@ export interface RuntimeModule {
    * a host cannot run.
    */
   readonly builtinTools?: readonly string[];
-  /** Throws `RuntimeMismatch` for a session made for another build. */
-  assertCompatible(runtime: SessionRuntime): void;
+  /**
+   * Throws `RuntimeMismatch` for a session made for another build than this
+   * one or one of the earlier builds in `restorable`, which the claim says
+   * this image resumes.
+   */
+  assertCompatible(
+    runtime: SessionRuntime,
+    restorable?: readonly RestorableRuntime[],
+  ): void;
   /**
    * The fingerprint a checkpoint of this profile is stamped with. With a
    * `scheme`, the digest an image of that earlier scheme stamped instead

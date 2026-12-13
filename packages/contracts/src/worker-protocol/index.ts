@@ -67,7 +67,10 @@ import {
   imagePackagesClaimSchema,
   imagePackagesRoute,
 } from "./image-packages.ts";
-import { imageRuntimeClaimSchema } from "./image-runtime.ts";
+import {
+  imageRuntimeClaimSchema,
+  restorableRuntimesSchema,
+} from "./image-runtime.ts";
 import { toolDecisionsFieldSchema } from "./tool-call-audit.ts";
 import {
   BOUNDARY_STOP_REASON_VALUES,
@@ -685,6 +688,8 @@ export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
     .min(1)
     .max(MAX_RESTORE_CONFIGS)
     .optional(),
+  // Top-level so an older worker drops it (see restorableRuntimesSchema).
+  restorable_runtimes: restorableRuntimesSchema.optional(),
   // SESSION_COST_LIMIT_USD less what the session had spent at the claim: the
   // most this attempt's engine may spend before it ends the turn in flight.
   // A second line only; the gate stays the stored sum against the

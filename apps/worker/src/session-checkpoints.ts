@@ -36,7 +36,6 @@ import {
   type RuntimeFingerprint,
   type RuntimeModule,
   restoreCwdRefusal,
-  runtimeFor,
   type StoredOutput,
   sha256Hex,
   storedOutputs,
@@ -75,6 +74,7 @@ import {
   CheckpointBundleRefused,
   clearWorkspace,
   restoreCheckpointTree,
+  restoreRuntimeOf,
   stageCheckpointBundle,
   stagedInstructions,
 } from "./checkpoint-restore.ts";
@@ -555,7 +555,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     this.#checkManifest(
       claim,
       restoring,
-      runtimeFor(manifest, runtime, alternates),
+      restoreRuntimeOf(claim, manifest, runtime, alternates),
       manifest,
     );
     const pinned = <T extends ObjectRef>(ref: T): T => {

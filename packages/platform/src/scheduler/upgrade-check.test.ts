@@ -551,6 +551,40 @@ describe("assessUpgrade", () => {
       );
     });
 
+    test("a new image that names the dropped image's build takes its sessions and its slot holders", () => {
+      const names = {
+        ...current,
+        restorableRuntimes: [
+          { sdkVersion: previous.sdkVersion, cliVersion: previous.cliVersion },
+        ],
+      };
+      const dropping: Omit<Assessed, "target"> = {
+        deployed: [{ image: n, runtime: previous }],
+        writers: [{ image: n, runtime: previous }],
+        sessions: [on("s-previous", previous)],
+        approved: [],
+      };
+      expect(
+        assessUpgrade({ ...dropping, target: [{ image: n1, runtime: names }] }),
+      ).toEqual({ verdict: "proceed", affected: [], approved: [] });
+      expect(
+        assessUpgrade({
+          ...dropping,
+          target: [{ image: n1, runtime: current }],
+        }).verdict,
+      ).toBe("refused");
+      // Redeclaring a kept image without a build it named is a change.
+      expect(
+        assessUpgrade({
+          deployed: [{ image: n1, runtime: names }],
+          target: [{ image: n1, runtime: current }],
+          writers: [],
+          sessions: [on("s-previous", previous)],
+          approved: [],
+        }).affected,
+      ).toEqual([{ sessionId: "s-previous", reason: "no_image" }]);
+    });
+
     test("restorable schemes listed in another order are the same declaration", () => {
       const schemes = (restorableSchemes: number[]) => ({
         ...previous,

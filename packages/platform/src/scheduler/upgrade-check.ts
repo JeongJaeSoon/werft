@@ -331,10 +331,13 @@ function kept(
   );
 }
 
+// The schemes and the earlier builds an image resumes: a target that
+// redeclares an image with fewer resumes less than the deployed one.
 function schemeSet(runtime: ImageRuntime): string {
-  return [...new Set(restorableSchemesOf(runtime))]
-    .sort((a, b) => a - b)
-    .join();
+  const builds = (runtime.restorableRuntimes ?? [])
+    .map(({ sdkVersion, cliVersion }) => `${sdkVersion}/${cliVersion}`)
+    .sort();
+  return `${[...new Set(restorableSchemesOf(runtime))].sort((a, b) => a - b).join()};${builds.join()}`;
 }
 
 // A writer with no runtime recorded or declared seals whatever its image
