@@ -243,7 +243,11 @@ import {
   publicDenyAsked,
   registeredUpstream,
 } from "./private-upstream.ts";
-import { restorableOnWire, restorablePlan } from "./restorable-runtimes.ts";
+import {
+  type RestorePlanInput,
+  restorableOnWire,
+  restorablePlan,
+} from "./restorable-runtimes.ts";
 import { runtimeConfigOfSpec } from "./runtime-config-of-spec.ts";
 import { type TurnSettingOptions, turnSettingsOf } from "./turn-settings.ts";
 import {
@@ -309,19 +313,7 @@ export type CheckpointProtocol = {
     sessionId: string;
     pointer: CheckpointPointer | null;
   }): Promise<CheckpointRequestDecision>;
-  getRestorePlan(
-    input: ReturnType<typeof restorablePlan> & {
-      runtime: {
-        cliVersion: string;
-        engine: string;
-        profileSha256: string;
-        sdkVersion: string;
-      };
-      alternateProfileSha256s?: readonly string[];
-      sessionId: string;
-      pointer: CheckpointPointer | null;
-    },
-  ): Promise<RestorePlanResult>;
+  getRestorePlan(input: RestorePlanInput): Promise<RestorePlanResult>;
 };
 
 /**
@@ -1868,9 +1860,11 @@ export function createWorkerGateway(deps: {
       },
     };
   }
+
   function settingsCaughtUp(): Promise<void> {
     return deps.settingsCaughtUp?.() ?? Promise.resolve();
   }
+
   // What an egress token stands for once its attempt still owns the session;
   // anything else is refused here, before any route looks at the request.
   async function authorizedEgress(request: {
@@ -1912,6 +1906,7 @@ export function createWorkerGateway(deps: {
     }
     return result;
   }
+
   // The write fence comes from the token, not from the body. Checking the
   // body against it closes the race where a holder of a token that is about
   // to be revoked sends the next revision's numbers ahead of time and has
@@ -1944,6 +1939,7 @@ export function createWorkerGateway(deps: {
     // SQL below is what decides that.
     return fence;
   }
+
   async function authenticate(token: string | null): Promise<WorkerPrincipal> {
     const principal = token
       ? await work.resolveCredential(hashWorkerToken(token))
@@ -1951,6 +1947,7 @@ export function createWorkerGateway(deps: {
     if (!principal) tokenRefused("unauthorized");
     return principal;
   }
+
   function requirePending(): WorkerPendingStore {
     if (!pending) {
       throw new WorkerGatewayError(
@@ -1961,6 +1958,7 @@ export function createWorkerGateway(deps: {
     }
     return pending;
   }
+
   // The person who allowed the request, judged as they stand now on the
   // request they answered: a member who took it over from a requester who
   // left still passes only while that holds. Their Slack click's channel no

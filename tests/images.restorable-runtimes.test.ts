@@ -169,7 +169,7 @@ describe("the release note", () => {
         dropped: { reason: "x" },
       }),
     ).toBe(
-      "Sessions opened on v0.6.5 cannot continue on this release and stop: its worker image did not pass the resume test.",
+      "v0.6.5에서 연 세션은 이 판에서 이어 가지 못하고 멈춥니다.",
     );
     expect(
       note({

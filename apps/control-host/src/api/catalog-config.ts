@@ -34,6 +34,11 @@ export const installedRuntimes = new RuntimeFeatureGate(installedDescriptors);
 export const installedRuntimeKinds: readonly string[] =
   installedDescriptors.map(({ kind }) => kind);
 
+/** The checkpoint engine of each installed runtime kind. */
+export const installedEngines = installedDescriptors.map(
+  ({ checkpointEngine, kind }) => ({ engine: checkpointEngine, runtime: kind }),
+);
+
 /** The version a new release of each installed runtime runs. */
 export const installedRuntimeVersions: InstalledRuntimes = Object.fromEntries(
   installedDescriptors.map((descriptor) => [

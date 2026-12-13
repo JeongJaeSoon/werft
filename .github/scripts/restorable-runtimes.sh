@@ -63,7 +63,7 @@ case "${1:-}" in
     record="$2"
     [ -s "$record" ] || exit 0
     jq -r 'select(.dropped != null)
-      | "Sessions opened on \(.release) cannot continue on this release and stop: its worker image did not pass the resume test."' "$record"
+      | "\(.release)에서 연 세션은 이 판에서 이어 가지 못하고 멈춥니다."' "$record"
     ;;
   *)
     echo "usage: restorable-runtimes.sh record <out dir> <old release> <outcome> | merge <record> <staged dir> | note <record>" >&2

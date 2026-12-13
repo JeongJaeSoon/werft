@@ -273,6 +273,7 @@ import {
 } from "./app.ts";
 import { AuthAttemptKeys } from "./auth-attempts.ts";
 import {
+  installedEngines,
   installedRuntimeKinds,
   installedRuntimeVersions,
   launchableKindsFromEnv,
@@ -579,6 +580,7 @@ if (checkpointStorage !== "disabled") {
     isObjectStoreUnreachable,
   );
 }
+
 const pool = createApiPool(databaseUrl, logger);
 // Before anything below reads it: the passes that run once per start leave
 // what they could not read to the next start.
@@ -1964,10 +1966,7 @@ const notifier = new PostgresSessionNotifier(databaseUrl, logger);
 void notifier.start();
 const workers = createWorkerGateway({
   work: createPostgresWorkerUnitOfWork(db, { logger, beats }),
-  engines: installedDescriptors.map(({ checkpointEngine, kind }) => ({
-    engine: checkpointEngine,
-    runtime: kind,
-  })),
+  engines: installedEngines,
   wakeup: notifier,
   telemetry,
   authorization,
@@ -2529,6 +2528,7 @@ const metricsServer = serveApiMetrics(process.env, slackEventResponses, logger);
 if (metricsServer !== undefined) {
   logger.info("API metrics listening", { port: metricsServer.port });
 }
+
 const operatorTurns =
   conversationRuntime === null
     ? undefined

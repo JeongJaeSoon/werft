@@ -2,6 +2,7 @@ import type {
   RestorableRuntime,
   RuntimeFingerprint,
 } from "@werft-ai/runtime-core";
+import type { CheckpointPointer } from "../checkpoints/ports/checkpoint-store.ts";
 
 type Build = Pick<RuntimeFingerprint, "engine" | "sdkVersion" | "cliVersion">;
 type WireBuild = { engine: string; sdk_version: string; cli_version: string };
@@ -53,3 +54,16 @@ export function restorablePlan(
   const found = restorableRuntimes?.(buildOf(runtime)) ?? [];
   return found.length === 0 ? {} : { restorableRuntimes: found };
 }
+
+/** What `CheckpointProtocol.getRestorePlan` is asked with. */
+export type RestorePlanInput = ReturnType<typeof restorablePlan> & {
+  runtime: {
+    cliVersion: string;
+    engine: string;
+    profileSha256: string;
+    sdkVersion: string;
+  };
+  alternateProfileSha256s?: readonly string[];
+  sessionId: string;
+  pointer: CheckpointPointer | null;
+};
