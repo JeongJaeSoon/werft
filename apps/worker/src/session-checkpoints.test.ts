@@ -3367,6 +3367,9 @@ describe("SessionCheckpoints bringing back a workspace without its conversation"
     const from = await published();
     await workspaceGone();
     const { h, claim } = await restarted(from);
+    // As on the server: the pointer still stands at the retired checkpoint,
+    // so the next revision is the one right after it.
+    h.gateway.checkpointRevision = from.ref.revision;
     const plan = await h.port.restorePlan(claim, neverStopped());
     if (plan.sessionStore === undefined) throw new Error("no mirror");
     const fresh = {
