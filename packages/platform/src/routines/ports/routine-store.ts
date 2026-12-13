@@ -1,5 +1,10 @@
-import type { RoutineSchedule, RoutineTimeZone } from "@werft-ai/contracts";
+import type {
+  RoutineSchedule,
+  RoutineSkipReason,
+  RoutineTimeZone,
+} from "@werft-ai/contracts";
 import { AppError } from "@werft-ai/runtime-core";
+import type { RoutineTick } from "../routine-tick.ts";
 
 // Times are epoch ms, read on the database's clock.
 
@@ -9,7 +14,6 @@ export type RoutineState = "on" | "paused" | "deleted";
 export type RoutinePausedReason = "person" | "misses";
 /** `skipped` is recorded ended; only `open` moves, to `ended` or `failed`. */
 export type RoutineRunState = "open" | "ended" | "skipped" | "failed";
-export type RoutineSkipReason = "previous_run_open" | "server_down" | "failed";
 
 export type RoutineRecord = {
   id: string;
@@ -81,10 +85,7 @@ export type ClaimedRoutine = {
 };
 
 /** What a pass does with the routine it holds: `routineTick`'s answer. */
-export type RoutineClaimDecision = {
-  start: number | null;
-  skipped: { at: number; reason: RoutineSkipReason; count: number } | null;
-  nextRunAt: number | null;
+export type RoutineClaimDecision = RoutineTick & {
   /** The skip counts toward the misses in a row that pause a routine. */
   countsAsMiss: boolean;
 };

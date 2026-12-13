@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
+import type { RoutineSkipReason } from "@werft-ai/contracts";
 import {
   type ClaimedRoutine,
   type RoutineClaimDecision,
   type RoutineRecord,
-  type RoutineSkipReason,
   type RoutineStore,
   RoutineTransitionRefusedError,
 } from "@werft-ai/platform";
