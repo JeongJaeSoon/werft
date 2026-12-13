@@ -1,6 +1,7 @@
 import { eq, or, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { receipts, sessions, unassignedSessions } from "../schema.ts";
+import { CONTEXT_RESTART_CLEARED } from "./context-restart.ts";
 import { openDrainReceipt } from "./drain.ts";
 import type { SessionRow } from "./fence.ts";
 import { RESTORE_FAILURES_CLEARED } from "./restore-failures.ts";
@@ -50,6 +51,9 @@ export async function holdForLostCheckpoints(
       checkpointRestoreAttemptId: null,
       // The failing restores were of a checkpoint that is retired now.
       ...RESTORE_FAILURES_CLEARED,
+      // Its workspace is lost with it, and a restart asked for before the
+      // loss is the operator's decision now.
+      ...CONTEXT_RESTART_CLEARED,
       updatedAt: now,
     })
     .where(eq(sessions.id, session.id));

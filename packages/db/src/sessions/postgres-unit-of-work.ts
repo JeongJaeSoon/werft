@@ -903,6 +903,8 @@ export function createPostgresSessionUnitOfWork(
             admissionState: sessions.admissionState,
             pauseReason: sessions.pauseReason,
             checkpointPendingReason: sessions.checkpointPendingReason,
+            contextRestartRequestedAt: sessions.contextRestartRequestedAt,
+            contextResetTurnSequence: sessions.contextResetTurnSequence,
             status: sessions.status,
             takeoverRequiredAt: sessions.takeoverRequiredAt,
             sourceDeletedAt: sessions.sourceDeletedAt,
@@ -1111,6 +1113,15 @@ export function createPostgresSessionUnitOfWork(
         // A turn after the lost one already goes on from it: a message sent
         // since, or one that waited behind it. The button goes with it. One
         // cancelled before it ran (an emergency stop's) goes on from nothing.
+        // Nor is a turn of a context given up carried on: one a restart is
+        // asked over, or one at or before the last context reset.
+        if (
+          input.continueTurn !== undefined &&
+          (session.contextRestartRequestedAt !== null ||
+            input.continueTurn <= (session.contextResetTurnSequence ?? 0))
+        ) {
+          return { outcome: "superseded" };
+        }
         if (input.continueTurn !== undefined) {
           const [later] = await tx
             .select({ sequence: turns.sequence })

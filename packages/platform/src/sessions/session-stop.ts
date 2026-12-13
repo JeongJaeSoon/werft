@@ -25,6 +25,23 @@ export type SessionStopResult =
   | { outcome: "not_permitted" }
   | { outcome: "closed" };
 
+export type SessionRestartResult =
+  /**
+   * The work was stopped as a stop does it, and the session's next worker
+   * starts a new engine session on the workspace as it is. `closed`: a task
+   * stopped before its first turn, closed with it; nothing is left to restart.
+   */
+  | {
+      outcome: "restarted";
+      interrupted: boolean;
+      cancelled: number;
+      closed: boolean;
+    }
+  | { outcome: "not_permitted" }
+  | { outcome: "closed" }
+  /** An operator decides how the session goes on (a recovery decision). */
+  | { outcome: "recovery_required" };
+
 /**
  * Stopping a session's work, whichever way it was asked for (a Slack message, a
  * web button, Slack's stop button): queued input from before the request is
@@ -36,65 +53,109 @@ export function createSessionStop(deps: {
   stops: SessionStops;
   interrupts: Pick<ReturnType<typeof createInterruptService>, "interrupt">;
 }) {
+  // The stop itself, for a stop and for a restart, which is one that marks
+  // the session for a new context in the same transaction.
+  async function stopWork(
+    actor: Caller,
+    sessionId: string,
+    input: { idempotencyKey: string; restart?: true },
+  ): Promise<
+    | { outcome: "not_permitted" | "closed" | "recovery_required" }
+    | {
+        outcome: "stopped";
+        interrupted: boolean;
+        cancelled: number;
+        closed: boolean;
+      }
+  > {
+    try {
+      await requirePermitted(deps.authorization, actor, "session.control", {
+        kind: "session",
+        id: sessionId,
+      });
+    } catch (error) {
+      // NOT_FOUND is how the policy refuses someone the session is hidden
+      // from; retrying would only hold up the thread's later messages.
+      if (
+        error instanceof SessionServiceError &&
+        (error.code === "FORBIDDEN" || error.code === "NOT_FOUND")
+      ) {
+        return { outcome: "not_permitted" };
+      }
+      throw error;
+    }
+    // Queued input first: once the running turn ends, the next one starts.
+    const queued = await deps.stops.cancelQueued({
+      principal: actor,
+      sessionId,
+      idempotencyKey: input.idempotencyKey,
+      ...(input.restart ? { restart: true as const } : {}),
+    });
+    if (queued.outcome === "not_found") {
+      throw NOT_FOUND();
+    }
+    if (queued.outcome !== "cancelled") return queued;
+    let interrupted = false;
+    if (queued.runningTurnId !== null) {
+      try {
+        await deps.interrupts.interrupt(actor, sessionId, {
+          idempotencyKey: input.idempotencyKey,
+          body: { target_turn_id: queued.runningTurnId },
+        });
+        interrupted = true;
+      } catch (error) {
+        // Put back in the queue since it was read. (One that ended takes
+        // the interrupt as a no-op receipt.)
+        if (
+          !(error instanceof SessionServiceError) ||
+          error.code !== "TURN_NOT_STARTED"
+        ) {
+          throw error;
+        }
+      }
+    }
+    return {
+      outcome: "stopped",
+      interrupted,
+      cancelled: queued.cancelled,
+      closed: queued.closed,
+    };
+  }
+
   return {
     async stop(
       actor: Caller,
       sessionId: string,
       input: { idempotencyKey: string },
     ): Promise<SessionStopResult> {
-      try {
-        await requirePermitted(deps.authorization, actor, "session.control", {
-          kind: "session",
-          id: sessionId,
-        });
-      } catch (error) {
-        // NOT_FOUND is how the policy refuses someone the session is hidden
-        // from; retrying would only hold up the thread's later messages.
-        if (
-          error instanceof SessionServiceError &&
-          (error.code === "FORBIDDEN" || error.code === "NOT_FOUND")
-        ) {
-          return { outcome: "not_permitted" };
-        }
-        throw error;
+      const stopped = await stopWork(actor, sessionId, input);
+      // A stop is never asked to restart, so never answers this.
+      if (stopped.outcome === "recovery_required") {
+        return { outcome: "nothing_running" };
       }
-      // Queued input first: once the running turn ends, the next one starts.
-      const queued = await deps.stops.cancelQueued({
-        principal: actor,
-        sessionId,
-        idempotencyKey: input.idempotencyKey,
-      });
-      if (queued.outcome === "not_found") {
-        throw NOT_FOUND();
-      }
-      if (queued.outcome === "closed") return { outcome: "closed" };
-      let interrupted = false;
-      if (queued.runningTurnId !== null) {
-        try {
-          await deps.interrupts.interrupt(actor, sessionId, {
-            idempotencyKey: input.idempotencyKey,
-            body: { target_turn_id: queued.runningTurnId },
-          });
-          interrupted = true;
-        } catch (error) {
-          // Put back in the queue since it was read. (One that ended takes
-          // the interrupt as a no-op receipt.)
-          if (
-            !(error instanceof SessionServiceError) ||
-            error.code !== "TURN_NOT_STARTED"
-          ) {
-            throw error;
-          }
-        }
-      }
-      return interrupted || queued.cancelled > 0
-        ? {
-            outcome: "stopped",
-            interrupted,
-            cancelled: queued.cancelled,
-            closed: queued.closed,
-          }
+      if (stopped.outcome !== "stopped") return { outcome: stopped.outcome };
+      return stopped.interrupted || stopped.cancelled > 0
+        ? stopped
         : { outcome: "nothing_running" };
+    },
+
+    /**
+     * A stop that also opens a new context: the conversation so far is given
+     * up, and the workspace, the thread and the session itself stay. Nothing
+     * is run again. Asked under the same key, it marks nothing a second time.
+     */
+    async restart(
+      actor: Caller,
+      sessionId: string,
+      input: { idempotencyKey: string },
+    ): Promise<SessionRestartResult> {
+      const stopped = await stopWork(actor, sessionId, {
+        ...input,
+        restart: true,
+      });
+      return stopped.outcome === "stopped"
+        ? { ...stopped, outcome: "restarted" }
+        : { outcome: stopped.outcome };
     },
 
     /**

@@ -25,6 +25,9 @@ export const UNCARRIED_CLAIMS: Record<Uncarried["outcome"], string> = {
   // `renamed_extension_plugins`.
   renamed_extension_plugins_unsupported:
     "The session's skills need a plugin renamed and this worker does not rename plugins yet",
+  // `workspace_restore`.
+  workspace_restore_unsupported:
+    "The session's context was restarted and this worker does not bring a workspace back without its conversation yet",
 };
 
 /**
@@ -41,6 +44,7 @@ export function claimCapabilitiesOf(
   | "workspaceMcpOrdered"
   | "qualifiedExtensionNames"
   | "renamedExtensionPlugins"
+  | "workspaceRestore"
   | "egressStartBind"
 > {
   const on = <K extends string>(key: K, announced: true | undefined) =>
@@ -51,6 +55,7 @@ export function claimCapabilitiesOf(
     ...on("workspaceMcpOrdered", capabilities?.workspace_mcp_ordered),
     ...on("qualifiedExtensionNames", capabilities?.qualified_extension_names),
     ...on("renamedExtensionPlugins", capabilities?.renamed_extension_plugins),
+    ...on("workspaceRestore", capabilities?.workspace_restore),
     ...on("egressStartBind", capabilities?.egress_start_bind),
   };
 }

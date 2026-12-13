@@ -318,6 +318,7 @@ export type CheckpointProtocol = {
     alternateProfileSha256s?: readonly string[];
     sessionId: string;
     pointer: CheckpointPointer | null;
+    workspaceOnly?: true;
   }): Promise<RestorePlanResult>;
 };
 
@@ -2163,6 +2164,7 @@ export function createWorkerGateway(deps: {
         case "workspace_mcp_ordered_unsupported":
         case "qualified_extension_names_unsupported":
         case "renamed_extension_plugins_unsupported":
+        case "workspace_restore_unsupported":
           throw new WorkerGatewayError(
             503,
             "BACKEND_UNAVAILABLE",
@@ -2319,6 +2321,11 @@ export function createWorkerGateway(deps: {
             egress_report: { kind: "egress_token", token: reportToken },
             ...(await imagePackages.wanted(request)),
             restore: binding.restore,
+            // Only a worker that announced `workspace_restore` is bound to a
+            // session that holds one.
+            ...(binding.workspaceRestore === undefined
+              ? {}
+              : { workspace_restore: binding.workspaceRestore }),
             // A replay can bind a session that has since spent its budget; its
             // engine gets nothing to spend, and nextInput hands it no turn. An
             // unmetered session gets no budget at all: the engine would price a
@@ -3691,6 +3698,26 @@ export function createWorkerGateway(deps: {
       const service = requireProtocol();
       const state = await work.checkpointStateAtomic({ fence, now: now() });
       if (state.outcome !== "ok") rejected(state);
+      // The workspace of a pointer a restart retired: the conversation is not
+      // resumed, so no runtime is refused, no earlier revision stands in for
+      // a damaged one, and the session's restore base is left as it is.
+      if (request.workspace_only === true) {
+        return restorePlanOnWire(
+          await checkpointInfrastructure(() =>
+            service.getRestorePlan({
+              runtime: {
+                cliVersion: request.runtime.cli_version,
+                engine: request.runtime.engine,
+                profileSha256: request.runtime.profile_sha256,
+                sdkVersion: request.runtime.sdk_version,
+              },
+              sessionId: fence.sessionId,
+              pointer: state.workspaceRestore ? state.pointer : null,
+              workspaceOnly: true,
+            }),
+          ),
+        );
+      }
       const result = await checkpointInfrastructure(() =>
         service.getRestorePlan({
           runtime: {

@@ -178,6 +178,11 @@ import {
 } from "./checkpoint-changes.ts";
 import { contextCoverage, contextGap, raiseContextGap } from "./context-gap.ts";
 import {
+  holdsWorkspaceRestore,
+  restartsContext,
+  workspaceRestoreOf,
+} from "./context-restart.ts";
+import {
   type ControlResultEvent,
   logControlResult,
 } from "./control-observability.ts";
@@ -852,6 +857,8 @@ export async function advanceCheckpointPointer(
         // the session's state.
         checkpointFallbackRevision: null,
         checkpointRestoreAttemptId: null,
+        // A checkpoint of the new context: a restart's has done its part.
+        workspaceRestoreRevision: null,
         updatedAt: input.now,
         ...sessionRuntimeOnce(input.runtime),
         ...(resolvesPending
@@ -1656,6 +1663,7 @@ async function bindingOf(
       session,
       restore === undefined ? await restoreRef(tx, session) : restore,
     )),
+    ...(await workspaceRestoreOf(tx, session)),
     costUsd: session.costUsd,
     providerTokens: session.providerTokens,
     workspaceMcp: await sessionWorkspaceMcpOf(tx, session),
@@ -1737,9 +1745,13 @@ async function workerCannotCarry(
     | "workspaceMcpOrdered"
     | "qualifiedExtensionNames"
     | "renamedExtensionPlugins"
+    | "workspaceRestore"
   >,
   session: SessionRow,
 ): Promise<Extract<ClaimResult, { outcome: `${string}_unsupported` }> | null> {
+  if (input.workspaceRestore !== true && restartsContext(session)) {
+    return { outcome: "workspace_restore_unsupported" };
+  }
   const servers = await sessionWorkspaceMcpOf(tx, session);
   const mcp = workspaceMcpUncarried(input, session, servers);
   if (mcp !== null) return mcp;
@@ -3585,6 +3597,9 @@ export function createPostgresWorkerUnitOfWork(
             ...fenced.session,
             checkpointPendingReason: pendingReason,
           }),
+          ...(holdsWorkspaceRestore(fenced.session)
+            ? { workspaceRestore: true as const }
+            : {}),
           pendingReason,
         };
       });
@@ -3804,9 +3819,12 @@ export function createPostgresWorkerUnitOfWork(
           if (!leaseHeld(fenced.attempt, await dbNow(tx))) {
             return { outcome: "lease_expired" };
           }
+          // A restart's new context restores no conversation: the resume is
+          // onto the workspace, which the worker kept or brought back.
           if (
-            !hasRestorePoint(session) ||
-            session.checkpointRevision !== input.restoredRevision
+            !holdsWorkspaceRestore(session) &&
+            (!hasRestorePoint(session) ||
+              session.checkpointRevision !== input.restoredRevision)
           ) {
             await failResume(tx, {
               sessionId: session.id,

@@ -12,10 +12,15 @@ import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { sessionStops, type sessions, turns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { requestContextRestart } from "./context-restart.ts";
 import { lockSessionForControl } from "./control-locks.ts";
 import type { SessionStopParticipation } from "./emergency-stop.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
-import { cancelQueuedInput, closeSessionRow } from "./recovery-control.ts";
+import {
+  cancelQueuedInput,
+  closeSessionRow,
+  resumableFromStopped,
+} from "./recovery-control.ts";
 import { recordEvent, recordStatus } from "./session-events.ts";
 import { recordTaskClosedReason } from "./task-fields.ts";
 
@@ -117,6 +122,16 @@ export function createPostgresSessionStops(
         ) {
           return { outcome: "closed" };
         }
+        // A restart is a person's call on a session that takes work. One an
+        // operator has to decide on is left to that decision (start_fresh).
+        if (
+          input.restart &&
+          (session.admissionState === "recovery_required" ||
+            (session.admissionState === "stopped" &&
+              !(await resumableFromStopped(tx, session))))
+        ) {
+          return { outcome: "recovery_required" };
+        }
         const now = await dbNow(tx);
         const cancelled = await cancelQueuedInput(tx, {
           sessionId,
@@ -150,6 +165,20 @@ export function createPostgresSessionStops(
         }
         if (cancelled.length > 0) {
           await participation.queuedInputCancelled(tx, sessionId);
+        }
+        if (input.restart && !closed) {
+          // A turn carrying on a parked one would carry it into the new
+          // context: it goes as well, though it is no input to count.
+          await cancelQueuedInput(tx, {
+            sessionId,
+            terminalReason: "stop_requested",
+            error: {
+              code: "CONTROL_SUPERSEDED",
+              message: "turn cancelled by a restart of the session's context",
+            },
+            now,
+          });
+          await requestContextRestart(tx, session, now);
         }
         const result = {
           cancelled: cancelled.length,

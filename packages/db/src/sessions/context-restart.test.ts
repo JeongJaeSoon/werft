@@ -1,0 +1,511 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import type { PGlite } from "@electric-sql/pglite";
+import type { SessionCatalog, WorkerGateway } from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { and, asc, eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import {
+  createPostgresSessionStops,
+  createPostgresWorkerUnitOfWork,
+} from "../index.ts";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import {
+  events,
+  pendingRequests,
+  queueMessages,
+  sessions,
+  turns,
+} from "../schema.ts";
+import { commitCheckpoint } from "../testing/checkpoints.ts";
+import { testWorkerGateway, workerOf } from "../testing/gateway.ts";
+import { launchSession } from "../testing/launches.ts";
+import { claimedSession } from "../testing/sessions.ts";
+import { testSessionCatalog } from "../testing/spec-pins.ts";
+import { applyContextRestart } from "./context-restart.ts";
+import {
+  CHECKPOINT_OBJECTS_LOST_REASON,
+  holdForLostCheckpoints,
+} from "./lost-checkpoints.ts";
+import { hasRestorePoint } from "./pause-policy.ts";
+import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
+
+// A restart of a session's context: the mark a person's request writes, what
+// the next claim retires on it, and the checkpoint kept for its workspace
+// alone until one of the new context commits.
+
+const CATALOG: SessionCatalog = testSessionCatalog({
+  provider: {
+    kind: "litellm",
+    endpoint: "https://litellm.invalid",
+    auth: {
+      kind: "api_key",
+      value: "provider-key",
+      ref: { stored: "connection:test-connection" },
+    },
+  },
+  models: ["claude-sonnet-5"],
+  repositories: {
+    "sample-app": {
+      url: "https://example.invalid/app.git",
+      branch: "main",
+      auth: { kind: "github_app", registered: true },
+    },
+  },
+});
+const LIMITS = { storageLimitBytes: 1e15 };
+const CARRIES = { workspace_restore: true } as const;
+
+let client: PGlite;
+let db: Database;
+let gateway: WorkerGateway;
+
+beforeEach(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema }) as unknown as Database;
+  gateway = testWorkerGateway(db, CATALOG);
+});
+
+afterEach(async () => {
+  await client.close();
+});
+
+type Worker = Awaited<ReturnType<typeof claimedSession>>;
+
+async function sessionRow(id: string) {
+  const [row] = await db.select().from(sessions).where(eq(sessions.id, id));
+  if (!row) throw new Error("session vanished");
+  return row;
+}
+
+function restart(session: { id: string; ownerId: string }, key = "first") {
+  return createPostgresSessionStops(db).cancelQueued({
+    principal: { ownerId: session.ownerId },
+    sessionId: session.id,
+    idempotencyKey: `restart:${key}`,
+    restart: true,
+  });
+}
+
+/** What the next claim does of a restart, until the claim itself does it. */
+async function applied(sessionId: string) {
+  const row = await sessionRow(sessionId);
+  return db.transaction((tx) => applyContextRestart(tx, row, new Date()));
+}
+
+function fenceOf(worker: Pick<Worker, "principal">) {
+  const { kind: _kind, ...fence } = worker.principal as Extract<
+    Worker["principal"],
+    { kind: "session" }
+  >;
+  return fence;
+}
+
+function commit(worker: Worker, revision: number) {
+  return commitCheckpoint(db, {
+    checkpoint: {
+      revision,
+      manifest_ref: `s3://bucket/${worker.sessionId}/${revision}.json`,
+      manifest_sha256: "a".repeat(64),
+    },
+    fence: fenceOf(worker),
+    now: new Date(),
+    sessionId: worker.sessionId,
+    turnId: null,
+  });
+}
+
+/**
+ * The session's first turn ran to its end on `worker`, and checkpoint 0 was
+ * committed with no turn: it covers none, as when the worker's last save
+ * never landed.
+ */
+async function ranFirstTurn(worker: Worker) {
+  const next = await gateway.nextInput(worker.principal, worker.scope);
+  if (!next.input) throw new Error("no input delivered");
+  await db
+    .update(turns)
+    .set({ status: "completed", endedAt: new Date() })
+    .where(eq(turns.sessionId, worker.sessionId));
+  await db
+    .delete(queueMessages)
+    .where(eq(queueMessages.sessionId, worker.sessionId));
+  expect((await commit(worker, 0)).outcome).toBe("committed");
+}
+
+async function send(sessionId: string, ownerId: string, message: string) {
+  const appended = await createPostgresSessionUnitOfWork(db).appendInputAtomic({
+    principal: { ownerId },
+    sessionId,
+    idempotencyKey: crypto.randomUUID(),
+    payloadHash: crypto.randomUUID(),
+    message,
+    limits: LIMITS,
+  });
+  expect(appended.outcome).toBe("accepted");
+}
+
+async function gone(worker: Worker) {
+  await createPostgresWorkerUnitOfWork(db).confirmExecutionGoneAtomic({
+    executionId: worker.executionId,
+    now: new Date(),
+  });
+}
+
+async function launched(sessionId: string) {
+  const { executionId, generation, nonce } = await launchSession(db, {
+    sessionId,
+  });
+  return {
+    executionId,
+    claim: (capabilities?: typeof CARRIES) =>
+      gateway.bootstrapClaim(
+        { kind: "bootstrap" },
+        {
+          execution_id: executionId,
+          execution_generation: generation,
+          credential: { kind: "launch_nonce", nonce },
+          ...(capabilities === undefined ? {} : { capabilities }),
+        },
+      ),
+  };
+}
+
+/** A session whose first turn ran, restarted, its worker gone, a new input waiting. */
+async function restartedWithInput() {
+  const first = await claimedSession(db, gateway, {
+    ownerId: crypto.randomUUID(),
+  });
+  await ranFirstTurn(first);
+  const session = await sessionRow(first.sessionId);
+  expect(await restart(session)).toMatchObject({ outcome: "cancelled" });
+  await gone(first);
+  await send(session.id, session.ownerId, "after the restart");
+  return { first, session };
+}
+
+describe("asking for a restart", () => {
+  test("marks the session and leaves its admission, cancels what waited, and a retry under the key marks nothing again", async () => {
+    const worker = await claimedSession(db, gateway, {
+      ownerId: crypto.randomUUID(),
+    });
+    await ranFirstTurn(worker);
+    const before = await sessionRow(worker.sessionId);
+    await send(before.id, before.ownerId, "waiting");
+
+    expect(await restart(before)).toEqual({
+      outcome: "cancelled",
+      cancelled: 1,
+      runningTurnId: null,
+      closed: false,
+    });
+    const marked = await sessionRow(before.id);
+    expect(marked.contextRestartRequestedAt).not.toBeNull();
+    expect(marked).toMatchObject({
+      admissionState: "active",
+      revision: before.revision + 1,
+      // The pointer is retired at the next claim, not here: the worker bound
+      // now may still commit.
+      checkpointRevision: 0,
+      contextResetCheckpointRevision: null,
+      workspaceRestoreRevision: null,
+    });
+    expect(hasRestorePoint(marked)).toBe(true);
+
+    // The request's other event, or its retry, after the claim applied it.
+    await applied(before.id);
+    expect(await restart(before)).toEqual({
+      outcome: "cancelled",
+      cancelled: 1,
+      runningTurnId: null,
+      closed: false,
+    });
+    expect((await sessionRow(before.id)).contextRestartRequestedAt).toBeNull();
+  });
+
+  test("is refused, with nothing cancelled or marked, where an operator decides how the session goes on", async () => {
+    const worker = await claimedSession(db, gateway, {
+      ownerId: crypto.randomUUID(),
+    });
+    const session = await sessionRow(worker.sessionId);
+    await db
+      .update(sessions)
+      .set({ admissionState: "recovery_required" })
+      .where(eq(sessions.id, session.id));
+
+    expect(await restart(session)).toEqual({ outcome: "recovery_required" });
+    expect(await sessionRow(session.id)).toMatchObject({
+      contextRestartRequestedAt: null,
+      revision: session.revision,
+    });
+    expect(
+      await db
+        .select({ status: turns.status })
+        .from(turns)
+        .where(eq(turns.sessionId, session.id)),
+    ).toEqual([{ status: "queued" }]);
+
+    // Stopped with no checkpoint to resume from: start_fresh is its way on.
+    await db
+      .update(sessions)
+      .set({ admissionState: "stopped" })
+      .where(eq(sessions.id, session.id));
+    expect(await restart(session, "second")).toEqual({
+      outcome: "recovery_required",
+    });
+  });
+
+  test("settles a parked turn's requests as cancelled, so an answer carries nothing on into the new context", async () => {
+    const worker = await claimedSession(db, gateway, {
+      ownerId: crypto.randomUUID(),
+    });
+    await ranFirstTurn(worker);
+    const session = await sessionRow(worker.sessionId);
+    const [turn] = await db
+      .select({ id: turns.id })
+      .from(turns)
+      .where(eq(turns.sessionId, session.id));
+    if (!turn) throw new Error("no turn");
+    const requestId = crypto.randomUUID();
+    await db.insert(pendingRequests).values({
+      sessionId: session.id,
+      requestId,
+      turnId: turn.id,
+      attemptId: worker.scope.attempt_id,
+      kind: "permission",
+      payload: {},
+      inputHash: "parked-input",
+      expiresAt: new Date(Date.now() + 3_600_000),
+      parkedAt: new Date(),
+    });
+
+    await restart(session);
+
+    const [request] = await db
+      .select({
+        settledOutcome: pendingRequests.settledOutcome,
+        settledAt: pendingRequests.settledAt,
+      })
+      .from(pendingRequests)
+      .where(eq(pendingRequests.requestId, requestId));
+    expect(request?.settledOutcome).toBe("cancelled");
+    expect(request?.settledAt).not.toBeNull();
+  });
+});
+
+describe("the claim's part of a restart", () => {
+  test("writes off the turns that ran and retires the pointer, once, and keeps the pointer for its workspace", async () => {
+    const { session } = await restartedWithInput();
+
+    const row = await applied(session.id);
+
+    expect(row).toMatchObject({
+      contextRestartRequestedAt: null,
+      contextResetTurnSequence: 1,
+      contextResetCheckpointRevision: 0,
+      checkpointRevision: 0,
+      workspaceRestoreRevision: 0,
+    });
+    expect(hasRestorePoint(row)).toBe(false);
+    // With no restart asked it changes nothing.
+    expect(await applied(session.id)).toEqual(row);
+  });
+
+  test("a worker gone with a turn uncovered leaves a restarted session taking work, and one nobody restarted to an operator", async () => {
+    const { session } = await restartedWithInput();
+    expect((await sessionRow(session.id)).admissionState).toBe("active");
+
+    const plain = await claimedSession(db, gateway, {
+      ownerId: crypto.randomUUID(),
+    });
+    await ranFirstTurn(plain);
+    await gone(plain);
+    expect((await sessionRow(plain.sessionId)).admissionState).toBe(
+      "recovery_required",
+    );
+  });
+
+  test("leaves a session nobody restarted as it is", async () => {
+    const worker = await claimedSession(db, gateway, {
+      ownerId: crypto.randomUUID(),
+    });
+    await ranFirstTurn(worker);
+    const before = await sessionRow(worker.sessionId);
+
+    expect(await applied(before.id)).toEqual(before);
+    expect(hasRestorePoint(before)).toBe(true);
+  });
+
+  test("a second restart before any checkpoint of the new context keeps the same revision", async () => {
+    const { session } = await restartedWithInput();
+    await applied(session.id);
+    const second = await launched(session.id);
+    const worker = {
+      ...workerOf(await second.claim(CARRIES), second.executionId),
+      sessionId: session.id,
+    };
+    // It dies before it saves anything, and the person restarts again.
+    await gone(worker);
+    expect(await restart(session, "again")).toMatchObject({
+      outcome: "cancelled",
+    });
+    await send(session.id, session.ownerId, "once more");
+
+    expect(await applied(session.id)).toMatchObject({
+      contextRestartRequestedAt: null,
+      workspaceRestoreRevision: 0,
+      contextResetCheckpointRevision: 0,
+    });
+    const third = await launched(session.id);
+    expect(await third.claim(CARRIES)).toMatchObject({
+      restore: null,
+      workspace_restore: { revision: 0 },
+    });
+  });
+});
+
+describe("the checkpoint kept for its workspace", () => {
+  test("goes out as workspace_restore beside a null restore, at every claim until the new context commits; a late commit of the old attempt is fenced out", async () => {
+    const { first, session } = await restartedWithInput();
+    await applied(session.id);
+
+    const second = await launched(session.id);
+    const claimed = await second.claim(CARRIES);
+    expect(claimed.restore).toBeNull();
+    expect(claimed.workspace_restore).toEqual({
+      revision: 0,
+      manifest_ref: `s3://bucket/${session.id}/0.json`,
+      manifest_sha256: "a".repeat(64),
+    });
+    const worker = {
+      ...workerOf(claimed, second.executionId),
+      sessionId: session.id,
+    };
+
+    // The attempt from before the restart commits late: its lease epoch is
+    // not the session's any more, so nothing of it lands.
+    expect((await commit(first, 1)).outcome).not.toBe("committed");
+    expect(await sessionRow(session.id)).toMatchObject({
+      checkpointRevision: 0,
+      workspaceRestoreRevision: 0,
+    });
+
+    // The new context's first checkpoint: the session restores from it as
+    // any other, and nothing is kept for a workspace alone.
+    expect((await commit(worker, 1)).outcome).toBe("committed");
+    const committed = await sessionRow(session.id);
+    expect(committed).toMatchObject({
+      checkpointRevision: 1,
+      workspaceRestoreRevision: null,
+      contextResetCheckpointRevision: 0,
+    });
+    expect(hasRestorePoint(committed)).toBe(true);
+  });
+
+  test("a worker that did not announce workspace_restore is passed over, with nothing bound or counted, and the next one that did claims", async () => {
+    const { session } = await restartedWithInput();
+    const before = await applied(session.id);
+    const launch = await launched(session.id);
+
+    await expect(launch.claim()).rejects.toThrow(
+      "does not bring a workspace back without its conversation yet",
+    );
+    const passed = await sessionRow(session.id);
+    expect(passed).toMatchObject({
+      admissionState: before.admissionState,
+      status: before.status,
+      leaseEpoch: before.leaseEpoch,
+      restoreAttemptId: before.restoreAttemptId,
+      restoreFailureCount: before.restoreFailureCount,
+      workspaceRestoreRevision: 0,
+    });
+
+    expect(await launch.claim(CARRIES)).toMatchObject({
+      restore: null,
+      workspace_restore: { revision: 0 },
+    });
+  });
+
+  test("is given up with a lost checkpoint, which says so as it did before", async () => {
+    const { session } = await restartedWithInput();
+    const row = await applied(session.id);
+    await restart(session, "again");
+    const marked = await sessionRow(session.id);
+    expect(marked.contextRestartRequestedAt).not.toBeNull();
+
+    await db.transaction((tx) =>
+      holdForLostCheckpoints(tx, marked, new Date()),
+    );
+
+    expect(await sessionRow(session.id)).toMatchObject({
+      admissionState: "recovery_required",
+      contextRestartRequestedAt: null,
+      workspaceRestoreRevision: null,
+      contextResetCheckpointRevision: row.checkpointRevision,
+    });
+    const said = await db
+      .select({ type: events.type, payload: events.payload })
+      .from(events)
+      .where(and(eq(events.sessionId, session.id), eq(events.type, "system")))
+      .orderBy(asc(events.id));
+    expect(said.at(-1)?.payload).toEqual({
+      type: "system",
+      subtype: CHECKPOINT_OBJECTS_LOST_REASON,
+      retired_checkpoint_revision: 0,
+    });
+  });
+});
+
+describe("carrying a cut-off turn on", () => {
+  async function cutOffSecondTurn() {
+    const worker = await claimedSession(db, gateway, {
+      ownerId: crypto.randomUUID(),
+    });
+    await ranFirstTurn(worker);
+    const session = await sessionRow(worker.sessionId);
+    await send(session.id, session.ownerId, "the turn that is cut off");
+    await db
+      .update(turns)
+      .set({
+        status: "failed",
+        terminalReason: "worker_gone",
+        deliveryStartedAt: new Date(),
+        endedAt: new Date(),
+      })
+      .where(and(eq(turns.sessionId, session.id), eq(turns.sequence, 2)));
+    await db
+      .delete(queueMessages)
+      .where(eq(queueMessages.sessionId, session.id));
+    return { worker, session };
+  }
+
+  const carryOn = (session: { id: string; ownerId: string }) =>
+    createPostgresSessionUnitOfWork(db).appendInputAtomic({
+      principal: { ownerId: session.ownerId },
+      sessionId: session.id,
+      idempotencyKey: "continue:2",
+      payloadHash: crypto.randomUUID(),
+      message: "",
+      continueTurn: 2,
+      limits: LIMITS,
+    });
+
+  test("is superseded once a restart is asked for, and stays so after the claim applied it", async () => {
+    const { worker, session } = await cutOffSecondTurn();
+    await restart(session);
+
+    expect(await carryOn(session)).toEqual({ outcome: "superseded" });
+
+    await gone(worker);
+    const row = await applied(session.id);
+    // The cut-off turn is of the old context too, though it never ran out.
+    expect(row.contextResetTurnSequence).toBe(2);
+    expect(await carryOn(session)).toEqual({ outcome: "superseded" });
+  });
+
+  test("goes on as before on a session nobody restarted", async () => {
+    const { session } = await cutOffSecondTurn();
+
+    expect((await carryOn(session)).outcome).toBe("accepted");
+  });
+});

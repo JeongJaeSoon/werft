@@ -5,11 +5,23 @@ export type StopQueuedInput = {
   sessionId: string;
   /** The stop request's key: a retry under it replays the first result. */
   idempotencyKey: string;
+  /**
+   * The stop opens a new context too (a restart): every queued turn goes,
+   * one carrying on a parked turn included, the parked requests settle as
+   * cancelled, and the session is marked for its next claim to start a new
+   * engine session. A retry under the key marks nothing again.
+   */
+  restart?: true;
 };
 
 export type StopQueuedResult =
   | { outcome: "not_found" }
   | { outcome: "closed" }
+  /**
+   * A restart only: the session waits on a recovery decision, or is stopped
+   * with nothing to resume from. Nothing was cancelled or marked.
+   */
+  | { outcome: "recovery_required" }
   | {
       outcome: "cancelled";
       /** How many queued turns were cancelled. */
