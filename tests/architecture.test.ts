@@ -1816,12 +1816,15 @@ export async function contractsBehaviour(repo: string): Promise<Counts> {
 }
 
 const APP_ERROR_FILE = "packages/runtime-core/src/app-error.ts";
+const TX_ABORT_FILE = "packages/db/src/tx-abort.ts";
 
 /**
  * E2: error classes that extend Error itself, per product file from the
  * repository root. A new one extends AppError (or a family under it), so it
  * carries its kind and is logged by its own name; AppError's own file is the
- * one place that extends Error.
+ * one place that extends Error, and TxAbort the one class besides: it is a
+ * transaction control signal, not an error, so it has no category (the same
+ * reason as AppError's file).
  */
 export async function plainErrorClasses(repo: string): Promise<Counts> {
   const found: string[] = [];
@@ -1834,6 +1837,7 @@ export async function plainErrorClasses(repo: string): Promise<Counts> {
       walk(source, (node) => {
         if (
           (ts.isClassDeclaration(node) || ts.isClassExpression(node)) &&
+          !(path === TX_ABORT_FILE && node.name?.text === "TxAbort") &&
           node.heritageClauses?.some(
             (clause) =>
               clause.token === ts.SyntaxKind.ExtendsKeyword &&
@@ -4961,6 +4965,28 @@ describe("architecture", () => {
         plainErrorClasses,
       ),
     ).toEqual({ "packages/a/src/bad.ts": 2 });
+  });
+
+  test("E2 skips only the class TxAbort in tx-abort.ts: another class there, or a TxAbort elsewhere, counts", async () => {
+    const workspace = JSON.stringify({ workspaces: ["packages/*"] });
+    expect(
+      await inFixture(
+        {
+          "package.json": workspace,
+          "packages/db/package.json": manifestOf("db"),
+          "packages/db/src/tx-abort.ts": [
+            "export class TxAbort extends Error {}",
+            "export class Other extends Error {}",
+            "export const Late = class extends Error {};",
+          ].join("\n"),
+          "packages/db/src/elsewhere.ts": "class TxAbort extends Error {}",
+        },
+        plainErrorClasses,
+      ),
+    ).toEqual({
+      "packages/db/src/tx-abort.ts": 2,
+      "packages/db/src/elsewhere.ts": 1,
+    });
   });
 
   test("masking rules live in one file, and [REDACTED] is the one placeholder", async () => {
