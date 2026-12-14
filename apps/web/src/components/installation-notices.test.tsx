@@ -256,7 +256,7 @@ describe("the note for an installation without a disk quota", () => {
             .getByRole("link", { name: /XFS 디스크 준비 안내/ })
             .getAttribute("href"),
         ).toBe(
-          "https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/prepare-storage/",
+          "https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/prepare-xfs/",
         );
         expect(within(note).queryByRole("button") === null).toBe(true);
       });

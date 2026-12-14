@@ -63,7 +63,7 @@ export function DiskQuotaNotice() {
           : t("shell.noDiskQuota")}{" "}
         <Link
           underline="always"
-          href={`${docsSiteUrl(locale)}run-server/self-hosting/prepare-storage/`}
+          href={`${docsSiteUrl(locale)}run-server/self-hosting/prepare-xfs/`}
           target="_blank"
           newTabLabel={t("shell.docsNewTab")}
         >

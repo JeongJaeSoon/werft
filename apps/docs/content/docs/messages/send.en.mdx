@@ -1,43 +1,13 @@
 ---
-title: "Send"
-description: Send a message to a session to create the next turn, and read that turn's result
+title: "Send a Message"
+description: "Send follow-up turns to an active or queued session, read turn outcomes, and check current input limits."
 ---
 
-One message is one turn. Messages in the same session run one after another in the same worker, the same working tree, and the same Claude Code conversation. The scope is `sessions:write`. The SDK examples use the `werft` client made in [Install the SDK](/getting-started/install#create-a-client), and the HTTP API examples use the shell variables `API` (the server address) and `KEY` (the key). The `GATE-SPEC {…}` messages in the examples are scripts for the development server's fake model ([Start](/sessions/start)).
+This guide shows SDK and HTTP API developers how to send follow-up turns to a session, read turn completion, and work within current input limits (including the lack of file attachments).
 
-## Prepare a session
+One message creates one turn on the same worker, working tree, and Claude Code conversation (`sessions:write` scope). SDK examples use the `werft` client from [Quickstart](/getting-started/quickstart#create-a-client), and HTTP API examples use `API`, `KEY`, and `SID` shell variables. `GATE-SPEC {…}` payloads target the development server's `--fake-model` ([Start a session](/sessions/start)).
 
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-const created = await werft.sessions.create({
-  agent_release_id: process.env.WERFT_AGENT_RELEASE_ID ?? "",
-  repository_id: "sample-app",
-  message: 'GATE-SPEC {"id":"m1","steps":[],"final":"ready"}',
-});
-const sessionId = created.session_id;
-```
-
-</Tab>
-<Tab>
-
-```bash
-SID=$(curl -sS "$API/v1/sessions" \
-  -H "Authorization: Bearer $KEY" \
-  -H 'Content-Type: application/json' \
-  -H "Idempotency-Key: $(uuidgen)" \
-  -d "$(jq -nc --arg m 'GATE-SPEC {"id":"m1","steps":[],"final":"ready"}' \
-    '{agent_release_id: env.WERFT_AGENT_RELEASE_ID, repository_id: "sample-app", message: $m}')" \
-  | jq -r .session_id)
-```
-
-Reference: [`POST /v1/sessions`](/reference/http-api/sessions/createSession)
-
-</Tab>
-</Tabs>
-
-## Send
+## 1. Send a follow-up message
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -48,14 +18,6 @@ const sent = await werft.sessions.messages.send(sessionId, {
     'GATE-SPEC {"id":"m2","steps":[{"tool":"Bash","input":{"command":"ls","description":"list files"}}],"final":"listed"}',
 });
 console.log(sent);
-```
-
-```text
-{
-  turn_id: '2',
-  receipt_id: '…',
-  receipt_status: 'accepted'
-}
 ```
 
 </Tab>
@@ -71,26 +33,14 @@ echo "$sent" | jq .
 TURN=$(echo "$sent" | jq -r .turn_id)
 ```
 
-```text
-{
-  "turn_id": "2",
-  "receipt_id": "…",
-  "receipt_status": "accepted"
-}
-```
-
 Reference: [`POST /v1/sessions/{id}/messages`](/reference/http-api/messages-and-turns/appendSessionMessage)
 
 </Tab>
 </Tabs>
 
-The response is 202. If the previous turn is still running, the new turn waits as `queued` and runs when its turn comes.
+The server responds with `202` (`turn_id`, `receipt_id`, `receipt_status: "accepted"`). If a previous turn is still running, the new turn enters `queued` and runs in order; new inputs keep queuing unless the installation's input storage is full (`413 STORAGE_LIMIT_EXCEEDED`). `Idempotency-Key` is required so retrying with the same key and body after a lost response creates the turn only once (the SDK generates and reuses it automatically).
 
-- `message` is up to 32,768 UTF-8 bytes. Over that is 413.
-- However many inputs a session has queued, a new one queues behind them. It is refused only when the installation has no input storage left: 413 `STORAGE_LIMIT_EXCEEDED`.
-- `Idempotency-Key` is required. If you did not receive a response, send it again with the same key and the same body. The turn is created only once. The SDK makes the key and uses the same key on retries.
-
-## Read the result
+## 2. Check the turn result
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -104,10 +54,6 @@ const turn = await waitForTurn(werft, sessionId, sent.turn_id, {
 console.log(`turn ${turn.turn_id}: ${turn.status}`);
 ```
 
-```text
-turn 2: completed
-```
-
 </Tab>
 <Tab>
 
@@ -119,35 +65,36 @@ done
 curl -sS "$API/v1/sessions/$SID/turns/$TURN" -H "Authorization: Bearer $KEY" | jq '{turn_id, status}'
 ```
 
-```text
-{
-  "turn_id": "2",
-  "status": "completed"
-}
-```
-
 Reference: [`GET /v1/sessions/{id}/turns/{turn_id}`](/reference/http-api/messages-and-turns/getSessionTurn)
 
 </Tab>
 </Tabs>
 
-Judge whether a turn has finished by this `status` alone. If it is one of the five values, it has finished. `completed` means the engine ended the turn normally, not that the requested work was done. It is `completed` even if the model calls only one tool and ends its answer, or if a tool receives an error. Decide whether the work was done by reading the `assistant` and `tool_result` events in [Streaming](/messages/streaming), and if more work is needed, send a follow-up message to the same session.
+Judge turn completion solely from the five terminal `status` values (`completed`, `failed`, `interrupted`, `cancelled`, `outcome_unknown`). `completed` only means the engine exited cleanly—not that the goal was achieved. Inspect `assistant` and `tool_result` events in [Receiving a stream](/messages/streaming) and send another message if more work is needed.
 
-## When you cannot send
+## Attachments and input limits [#attachments]
 
-In the SDK, the responses below arrive as `APIError`, and you tell them apart like `isApiError(error, "SESSION_PAUSED")`. The SDK does not resend a 409.
+<Callout type="warn">
+File attachments on messages are not supported yet. The request body accepts a single UTF-8 text field (`message`) up to 32,768 bytes.
+</Callout>
 
-| Response | Meaning |
+Messages exceeding 32,768 UTF-8 bytes fail with `413 PAYLOAD_TOO_LARGE`. To share files with the agent, commit them to the session's repository and reference their paths in the message. In a session started without a repository, the agent must attach that repository before reading files ([Sessions without a repository](/sessions/without-repository)).
+
+## When a message is rejected
+
+In the SDK, these errors arrive as `APIError` and can be matched with `isApiError(error, code)`. The SDK never retries 409 responses.
+
+| Response | Cause and action |
 | --- | --- |
-| 409 `SESSION_PAUSED` | The session is paused. Resume it first ([Waiting for approval and resuming](/sessions/waiting-and-resume)) |
-| 409 `RECOVERY_REQUIRED` | A recovery decision comes first ([Close](/sessions/close)) |
-| 409 `SESSION_CLOSING`, `SESSION_CLOSED` | The session is closing or closed |
-| 409 `CHECKPOINT_UNAVAILABLE` | A checkpoint problem prevents accepting a new turn. The cause is in the response's `message`. If the transcript is over its limit, open a new session |
-| 409 `SOURCE_DELETED` | The session holds a message that was deleted in Slack, so it takes no new turn. Open a new session |
-| 413 | The message is too long |
-| 413 `STORAGE_LIMIT_EXCEEDED` | The installation has no input storage left |
+| `409 SESSION_PAUSED` | Session is paused — resume first ([Waiting and resuming](/sessions/waiting-and-resume)) |
+| `409 RECOVERY_REQUIRED` | Recovery decision required ([Close](/sessions/close)) |
+| `409 SESSION_CLOSING` · `SESSION_CLOSED` | Session is closing or already closed |
+| `409 CHECKPOINT_UNAVAILABLE` | Checkpoint error (e.g. transcript cap) — start a new session |
+| `409 SOURCE_DELETED` | Session includes a deleted Slack post — start a new session |
+| `413 PAYLOAD_TOO_LARGE` | `message` exceeds 32,768 UTF-8 bytes |
+| `413 STORAGE_LIMIT_EXCEEDED` | Installation input storage is full |
 
 ## Next steps
 
-- [Receiving a stream](/messages/streaming): watch progress while a turn runs
-- [Attachments](/messages/attachments)
+- [Receiving a stream](/messages/streaming): watch live events while a turn runs
+- [Push requests and receipts](/approvals/request): export session commits to a repository branch

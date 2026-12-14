@@ -5852,7 +5852,7 @@ describe.each(ENGINES)(
         }),
       );
       expect(await drain(handle)).toMatchObject({ deferred: 1 });
-      // As a drain that fails leaves it (state-machines §1).
+      // As a drain that fails leaves it (the session admission machine).
       await db
         .update(sessions)
         .set({ admissionState: "active" })
@@ -10931,7 +10931,7 @@ describe.each(ENGINES)(
       expect(await mentionTurnsOf(fixture)).toEqual([]);
     });
 
-    // docs/architecture/state-machines.md, 6. 개인 대화 설정: a DM while off.
+    // The personal conversation setting machine: a DM while off.
     const dmsOff = (fixture: Fixture, dmEnabled: boolean) =>
       db
         .update(agents)
@@ -11049,7 +11049,7 @@ describe.each(ENGINES)(
       });
     }
 
-    // docs/architecture/state-machines.md, 4. rollout 스위치: shadow → on → shadow
+    // The rollout switch machine: shadow → on → shadow
     // by the switch, as an admin or the operator command changes it.
     test("rollout shadow → on → shadow: the mention turn not taken yet is cancelled, the next mention opens its session, and work opened before goes on", async () => {
       const fixture = await agentInSlack("main", { rollout: "shadow" });

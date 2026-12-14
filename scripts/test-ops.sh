@@ -627,7 +627,7 @@ check_mount_modes() {
   die "${#closed[@]} path(s) the containers mount cannot be read by the user their container runs as (above). Give that user read access (chmod -R o+rX on the checkout or bundle directory and chmod o+r on the settings document are enough), or make them again under umask 022"
 }
 
-# The prepare-storage page's quota probe: the local driver refuses a size option
+# The prepare-xfs page's quota probe: the local driver refuses a size option
 # unless the data-root is XFS mounted with prjquota. Only the daemon's answer
 # counts, so a DOCKER_HOST daemon is checked too. The scheduler still runs its
 # full probe at startup (deploy and upgrade wait for it). Not on start or
@@ -637,7 +637,7 @@ check_workspace_quota() {
   local probe
   probe="${PROJECT}-quota-probe-$(date -u +%Y%m%dt%H%M%Sz)-$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
   docker volume create --driver local --opt size=64m "$probe" >/dev/null \
-    || die "the workspace quota probe failed (above): Docker's data-root must be on XFS mounted with prjquota; prepare the disk first (https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/prepare-storage/)"
+    || die "the workspace quota probe failed (above): Docker's data-root must be on XFS mounted with prjquota; prepare the disk first (https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/prepare-xfs/)"
   docker volume rm "$probe" >/dev/null || log "could not remove the quota probe volume $probe; remove it with docker volume rm $probe"
 }
 
@@ -696,7 +696,7 @@ preflight() {
   else
     # LocalStack starts with the installation; the API checks its bucket at
     # startup, and deploy and upgrade wait for that.
-    log "preflight: object store is LocalStack on port $(printf '%s' "$RENDER" | jq -r '.services.localstack.ports[0].published'), in memory — a restart loses every checkpoint object (https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/try-locally/)"
+    log "preflight: object store is LocalStack on port $(printf '%s' "$RENDER" | jq -r '.services.localstack.ports[0].published'), in memory — a restart loses every checkpoint object (https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/try-localstack/)"
   fi
   log "preflight: passed — Docker Engine $engine, compose $compose_version${quota}, store $STORE, source $SOURCE_COMMIT, settings $SETTINGS_DIGEST, api $API_URL, postgres port $(printf '%s' "$RENDER" | jq -r '.services.postgres.ports[0].published')"
 }
@@ -921,7 +921,7 @@ bucket_lost() {
 }
 
 lost_bucket_refusal() {
-  die "upgrade: LocalStack's bucket $1 holds no object while the database names checkpoints of $(uncollected_sessions | grep -c . || true) session(s); no writer was started. To keep them, put the objects of a backup --stop back first: scripts/test-ops.sh reseed <backup-dir> from the checkout at the deployed release's source_commit, then run this upgrade again. With no such backup they are lost: scripts/test-ops.sh start from that checkout gives them up (their sessions wait in recovery_required), and this upgrade then goes ahead (https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/try-locally/)"
+  die "upgrade: LocalStack's bucket $1 holds no object while the database names checkpoints of $(uncollected_sessions | grep -c . || true) session(s); no writer was started. To keep them, put the objects of a backup --stop back first: scripts/test-ops.sh reseed <backup-dir> from the checkout at the deployed release's source_commit, then run this upgrade again. With no such backup they are lost: scripts/test-ops.sh start from that checkout gives them up (their sessions wait in recovery_required), and this upgrade then goes ahead (https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/try-localstack/)"
 }
 
 # Nothing was recreated yet, so a copy that cannot be made costs nothing: the
@@ -1085,7 +1085,7 @@ start() {
   [ -r "$IDENTITY" ] || die "$IDENTITY is missing; it is written by deploy"
   preflight
   if [ "$STORE" = localstack ] && [ -z "$(ops_compose ps -q localstack)" ]; then
-    log "start: LocalStack was down, so its in-memory bucket is empty; the API gives up the checkpoints it held and their sessions wait in recovery_required. reseed, not start, puts the objects of a backup --stop back (https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/try-locally/)"
+    log "start: LocalStack was down, so its in-memory bucket is empty; the API gives up the checkpoints it held and their sessions wait in recovery_required. reseed, not start, puts the objects of a backup --stop back (https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/try-localstack/)"
   fi
   start_apps
   printf '%s start by %s: source %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(id -un)" "$SOURCE_COMMIT" \
@@ -1239,7 +1239,7 @@ reseed() {
     || die "bucket $bucket in LocalStack is not empty; reseed only refills it after a restart"
   object_store "$PROJECT" "$bucket" create-only-check \
     || die "bucket $bucket does not refuse a second create-only write"
-  fill_bucket "$bucket" "$BACKUP_DIR/objects" "the installation stays stopped — reset it (https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/try-locally/)"
+  fill_bucket "$bucket" "$BACKUP_DIR/objects" "the installation stays stopped — reset it (https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/try-localstack/)"
   expected="$(jq -r '.objects.count' "$BACKUP_DIR/manifest.json")"
   restored="$(object_store "$PROJECT" "$bucket" count)" || die "could not count the objects in $bucket"
   [ "$restored" = "$expected" ] \
