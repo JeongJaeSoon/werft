@@ -138,6 +138,7 @@
 | `control_intents` | `sessions` | Kiel |
 | `egress_allow_request_agents` | `sessions` | Kiel. 허용 요청에 붙은 에이전트 하나의 요청(누가, 한 줄 메모, 요청할 때 옮겨 적은 처음·마지막 막힌 때와 기록된 막힌 turn 수)(`sessions/egress-allow-requests.ts`) |
 | `egress_allow_requests` | `sessions` | Kiel. 막힌 host:port의 허용 요청. 주소마다 열린 줄은 하나이고, 관리자가 허용하거나 돌려보내면 닫힌 채 남는다(`sessions/egress-allow-requests.ts`) |
+| `egress_cas` | `sessions` | Kiel. 풀어 보는 HTTPS에 쓰는 설치의 인증 기관(CA). 서명하는 것 하나(`current`), 넘겨받을 것 하나(`next`), 물러난 것(`retired`, 공개 인증서만 24시간). 개인키는 master key로 봉해 두고, 봉한 키 칸은 `sessions/egress-ca.ts`만 읽는다 |
 | `egress_denials` | `sessions` | Kiel |
 | `events` | `sessions` | Kiel |
 | `executions` | `sessions` | Kiel |

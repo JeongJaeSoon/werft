@@ -25,6 +25,7 @@ import type {
   DirectMessageWriteService,
   DmSettingsService,
   EgressAllowRequestService,
+  EgressCaService,
   EgressDenialReadService,
   EgressDestinationService,
   EnvVariableService,
@@ -162,6 +163,7 @@ import { registerSlackSecretRoutes } from "./routes/surface/slack-secrets.ts";
 import { registerSlackSettingsRoutes } from "./routes/surface/slack-settings.ts";
 import { registerUsageRoutes } from "./routes/usage/usage.ts";
 import { registerEgressAllowRequestRoutes } from "./routes/workers/egress-allow-requests.ts";
+import { registerEgressCaRoutes } from "./routes/workers/egress-ca.ts";
 import { registerEgressDestinationRoutes } from "./routes/workers/egress-destinations.ts";
 import type { SlackSettingsAdmin } from "./slack-settings.ts";
 
@@ -253,6 +255,7 @@ function apiApp() {
       registerWorkspaceMcpServerRoutes(router, {} as WorkspaceMcpService);
       registerEgressDestinationRoutes(router, {} as EgressDestinationService);
       registerEgressAllowRequestRoutes(router, {} as EgressAllowRequestService);
+      registerEgressCaRoutes(router, {} as EgressCaService);
       registerSkillRoutes(router, {} as SkillService);
       registerSkillRepositoryRoutes(router, {} as SkillRepositoryService);
       registerPauseRoutes(router, {} as SessionService);
