@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import { egressProxyConfigFromEnv } from "./config.ts";
 
 describe("egressProxyConfigFromEnv", () => {
@@ -169,6 +170,44 @@ describe("egressProxyConfigFromEnv", () => {
       }),
     ).toThrow("http or https");
   });
+
+  // Bun prints a cause's own fields, and a URL's TypeError keeps its input,
+  // userinfo included.
+  test.each([
+    [
+      "WORKER_GATEWAY_URL",
+      { EGRESS_PRIVATE_ALLOWLIST: "api:3200" },
+      "WORKER_GATEWAY_URL is not a URL",
+    ],
+    [
+      "EGRESS_AUTHORIZER_URL",
+      {
+        EGRESS_ALLOWLIST: "a.test:443",
+        EGRESS_AUTHORIZER_TOKEN: "t".repeat(32),
+      },
+      "EGRESS_AUTHORIZER_URL is not a URL",
+    ],
+  ])(
+    "a %s that is not a URL is kept out of the error, its cause and its printout",
+    (key, base, message) => {
+      const secret = `FAKE_SECRET_${randomBytes(8).toString("hex")}`;
+      let thrown: unknown;
+      try {
+        egressProxyConfigFromEnv({
+          ...base,
+          [key]: `http://operator:${secret}@gateway:99999999`,
+        });
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(Error);
+      const error = thrown as Error;
+      expect(error.message).toBe(message);
+      expect(error.cause).toBeUndefined();
+      for (const shown of [String(error), Bun.inspect(error)])
+        expect(shown).not.toContain(secret);
+    },
+  );
 });
 
 describe("forward and credential allowlists", () => {

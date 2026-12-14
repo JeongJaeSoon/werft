@@ -5,7 +5,7 @@ import {
 } from "@werft-ai/testkit/tls-client-hello";
 import type { TCPSocketListener } from "bun";
 import { createProxyLogger } from "./logger.ts";
-import { connectionsFor, openFileLimit } from "./open-files.ts";
+import { connectionsFor, openFileLimit, TUNNEL_BYTES } from "./open-files.ts";
 import type { EgressResolver } from "./policy.ts";
 import {
   type EgressProxyServer,
@@ -1525,8 +1525,44 @@ describe("egress proxy", () => {
       talk.resumeReading();
       expect(await waitFor(() => talk.isClosed(), 10_000)).toBe(true);
       expect(talk.byteCount()).toBeLessThan(BIG.length);
+      expect(fellBehindFields(warnings)).toMatchObject({ cause: "stall" });
     } finally {
       strict.stop();
+    }
+  }, 30_000);
+
+  test("a connection dropped while all queues together were past their room says so, with the bytes queued", async () => {
+    const warnings: string[] = [];
+    const crowded = await startEgressProxy({
+      selfAddresses: noSelf,
+      logger: createProxyLogger("warn", (line) => warnings.push(line)),
+      queueRoomBytes: 64 * 1024,
+      policy: {
+        allow: [],
+        allowPrivate: [{ host: "gateway.test", port: upstreamPort }],
+      },
+      port: 0,
+      resolve,
+      stallTimeoutMs: 300,
+    });
+    try {
+      const talk = await connect(crowded.port);
+      talk.send(
+        request(`GET http://gateway.test:${upstreamPort}/large HTTP/1.1`),
+      );
+      talk.stopReading();
+      const dropped = await waitFor(
+        () => warnings.some((line) => line.includes("client fell behind")),
+        10_000,
+      );
+      expect(dropped).toBe(true);
+      const fields = fellBehindFields(warnings);
+      expect(fields).toMatchObject({ cause: "room" });
+      expect(Number(fields?.queuedBytes)).toBeGreaterThan(64 * 1024);
+      talk.resumeReading();
+      expect(await waitFor(() => talk.isClosed(), 10_000)).toBe(true);
+    } finally {
+      crowded.stop();
     }
   }, 30_000);
 
@@ -1692,6 +1728,28 @@ describe("egress proxy", () => {
       }
     });
 
+    test("a connection whose tunnel's bytes the connections' memory has no room for waits, though the count has room, and is served once one ends", async () => {
+      const server = await waitingProxy({
+        maxConnections: 100,
+        connectionRoomBytes: TUNNEL_BYTES,
+      });
+      try {
+        const holder = await connect(server.port);
+        const waiter = await connect(server.port);
+        waiter.send(get("/by-bytes"));
+        await Bun.sleep(300);
+        expect(waiter.text()).toBe("");
+        expect(waiter.isClosed()).toBe(false);
+        holder.close();
+        expect(await waiter.waitFor("upstream /by-bytes")).toContain(
+          "HTTP/1.1 200",
+        );
+        waiter.close();
+      } finally {
+        server.stop();
+      }
+    });
+
     test("a connection refused with every slot taken and its client's too says the proxy's limit", async () => {
       const server = await waitingProxy({
         maxConnections: 1,
@@ -1734,6 +1792,21 @@ describe("egress proxy", () => {
           [false, ""],
         ]);
         for (const one of [...open, ...waiting]) one.close();
+      } finally {
+        server.stop();
+      }
+    });
+
+    test("a connection past the wait room is answered 503 with retry-after 1, as the credential routes answer theirs", async () => {
+      const server = await waitingProxy({ maxConnections: 1 });
+      try {
+        const holder = await connect(server.port);
+        const waiting = await connect(server.port);
+        const past = await connect(server.port);
+        const answer = await past.waitFor("connection limit", 2_000);
+        expect(answer).toStartWith("HTTP/1.1 503 ");
+        expect(answer.toLowerCase()).toContain("\r\nretry-after: 1\r\n");
+        for (const one of [holder, waiting, past]) one.close();
       } finally {
         server.stop();
       }
@@ -2678,6 +2751,16 @@ async function waitFor(
     await Bun.sleep(20);
   }
   return false;
+}
+
+/** The fields of the "fell behind" warning among the proxy's log lines. */
+function fellBehindFields(
+  lines: string[],
+): Record<string, unknown> | undefined {
+  const line = lines.find((text) => text.includes("fell behind"));
+  return line === undefined
+    ? undefined
+    : (JSON.parse(line) as { fields?: Record<string, unknown> }).fields;
 }
 
 function request(...lines: string[]): string {

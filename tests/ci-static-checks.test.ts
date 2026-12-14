@@ -169,6 +169,19 @@ test("the baseline ratchet gates pull requests in a job of its own, and both job
     );
   }
   expect(job?.permissions).toBeUndefined();
+  // The package, repository-script and test-import checks run side by side;
+  // `--parallel` fails when any of them does.
+  const scripts = JSON.parse(
+    readFileSync(join(import.meta.dir, "../package.json"), "utf8"),
+  ).scripts;
+  expect(scripts.typecheck).toBe(
+    "bun run --parallel typecheck:packages typecheck:root typecheck:test-imports",
+  );
+  expect(scripts["typecheck:packages"]).toBe("bun run --filter '*' typecheck");
+  expect(scripts["typecheck:root"]).toBe("tsc -p .");
+  expect(scripts["typecheck:test-imports"]).toBe(
+    "bun scripts/typecheck-test-imports.ts",
+  );
   // The baseline ratchet runs on pull requests against their base, and reads
   // their labels for the one way past it. Only its own job runs it, so a
   // re-run after the label repeats neither the typecheck nor the lint.
@@ -270,10 +283,13 @@ test("required check only accepts verified product or documentation results", ()
     "needs.changes.outputs.docs_only == 'true'",
   );
   expect(workflow.jobs["docs-checks"]?.steps.at(-1)?.run).toBe(
-    "bun test --timeout=15000 ./tests" +
-      " ./apps/control-host/src/api/werft-docs.test.ts" +
-      " ./apps/control-host/src/api/werft-test-questions.test.ts" +
-      " ./packages/platform/src/extensions/builtin/parts/docs.test.ts",
+    [
+      'files=$(bun .github/scripts/unit-part.ts docs "$PART")',
+      'mapfile -t files <<<"$files"',
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
+      'bun test --timeout=15000 "${files[@]}"',
+      "",
+    ].join("\n"),
   );
 });
 
@@ -316,10 +332,10 @@ function productNeeds() {
   };
 }
 
-function productVerdict(needs: unknown, only = "all") {
+function productVerdict(needs: unknown, only = "all", event = "push") {
   return verdict(
     "check",
-    { RESULTS: JSON.stringify(needs), ONLY: only },
+    { RESULTS: JSON.stringify(needs), ONLY: only, EVENT: event },
     "product-results",
   );
 }
@@ -332,8 +348,10 @@ test("product results bind named jobs to the plan and selection", () => {
   expect(bindings).toEqual({
     RESULTS: `\${{ toJSON(needs) }}`,
     ONLY: `\${{ github.event.inputs.only || 'all' }}`,
+    EVENT: `\${{ github.event_name }}`,
   });
   expect(productVerdict(productNeeds())).toBe(0);
+  expect(productVerdict(productNeeds(), "all", "")).not.toBe(0);
   const main = productNeeds();
   main.changes.outputs.site = "false";
   for (const job of ["docs", "pages"] as const) main[job].result = "skipped";
@@ -448,6 +466,21 @@ test("omitted consumers must be skipped and workspace requires a product Docker 
   expect(productVerdict(withoutProduct)).toBe(0);
 });
 
+test("no pull request runs workspace-quota; a main push or manual run with docker planned must pass it", () => {
+  const pr = productNeeds();
+  expect(productVerdict(pr, "all", "pull_request")).not.toBe(0);
+  pr["workspace-quota"].result = "skipped";
+  expect(productVerdict(pr, "all", "pull_request")).toBe(0);
+  for (const event of ["push", "workflow_dispatch"]) {
+    expect(productVerdict(productNeeds(), "all", event)).toBe(0);
+    for (const result of ["skipped", "failure", "cancelled"]) {
+      const needs = productNeeds();
+      needs["workspace-quota"].result = result;
+      expect(productVerdict(needs, "all", event)).not.toBe(0);
+    }
+  }
+});
+
 test("manual only=check permits only the explicitly unselected consumers to skip", () => {
   const needs = productNeeds();
   for (const job of plannedConsumers) needs[job].result = "skipped";
@@ -470,7 +503,11 @@ test("manual only=check permits only the explicitly unselected consumers to skip
 test("product results reject malformed needs, domains and job selections", () => {
   for (const invalid of ["", "[]", "null", "{}", "not-json"]) {
     expect(
-      verdict("check", { RESULTS: invalid, ONLY: "all" }, "product-results"),
+      verdict(
+        "check",
+        { RESULTS: invalid, ONLY: "all", EVENT: "push" },
+        "product-results",
+      ),
     ).not.toBe(0);
   }
   for (const domains of ["", "not-json", "null", "{}", '"docker"', "[true]"]) {
@@ -636,7 +673,7 @@ test("e2e and quickstart start only with work, and the gate holds their results 
     expect(job?.needs).toEqual(["changes", "main-push-delay"]);
     expect(job?.if).toMatch(
       new RegExp(
-        `^!cancelled\\(\\) && \\(needs\\.changes\\.outputs\\.${flag} == 'true' \\|\\| github\\.event\\.inputs\\.only == '${name}'\\) && `,
+        `^!cancelled\\(\\) && github\\.event_name != 'pull_request' && \\(needs\\.changes\\.outputs\\.${flag} == 'true' \\|\\| github\\.event\\.inputs\\.only == '${name}'\\) && `,
       ),
     );
     // A manual run of the job alone always starts it, and fails on a plan
@@ -669,59 +706,82 @@ test("e2e and quickstart start only with work, and the gate holds their results 
     workflow.jobs["e2e-gate"]?.steps.find((s) => s.id === "verdict")?.if,
   ).toBe("!cancelled()");
   const e2e = (env: Record<string, string>) =>
-    verdict("e2e-gate", { PLAN: "success", REUSED: "", ...env });
+    verdict("e2e-gate", { PLAN: "success", EVENT: "push", ...env });
+  // A push (reused or not), a nightly or release manual run: the gate follows
+  // the scenario.
+  for (const EVENT of ["push", "workflow_dispatch"]) {
+    expect(
+      e2e({ EVENT, PRODUCT: "true", DOCS_ONLY: "false", SCENARIO: "success" }),
+    ).toBe(0);
+    expect(
+      e2e({ EVENT, PRODUCT: "false", DOCS_ONLY: "true", SCENARIO: "skipped" }),
+    ).toBe(0);
+    for (const state of ["failure", "cancelled", "skipped", ""]) {
+      expect(
+        e2e({ EVENT, PRODUCT: "true", DOCS_ONLY: "false", SCENARIO: state }),
+      ).not.toBe(0);
+      // A plan that never came: the job skipped with it.
+      expect(
+        e2e({
+          EVENT,
+          PLAN: state,
+          PRODUCT: "false",
+          DOCS_ONLY: "true",
+          SCENARIO: "skipped",
+        }),
+      ).not.toBe(0);
+    }
+    expect(
+      e2e({ EVENT, PRODUCT: "false", DOCS_ONLY: "false", SCENARIO: "skipped" }),
+    ).not.toBe(0);
+    expect(
+      e2e({ EVENT, PRODUCT: "false", DOCS_ONLY: "true", SCENARIO: "success" }),
+    ).not.toBe(0);
+    expect(
+      e2e({ EVENT, PRODUCT: "", DOCS_ONLY: "true", SCENARIO: "skipped" }),
+    ).not.toBe(0);
+  }
+  // No pull request runs the scenario: there the gate passes on its skip,
+  // whatever the plan, and on nothing else.
+  for (const PRODUCT of ["true", "false"]) {
+    const pr = { EVENT: "pull_request", PRODUCT, DOCS_ONLY: "false" };
+    expect(e2e({ ...pr, SCENARIO: "skipped" })).toBe(0);
+    for (const SCENARIO of ["success", "failure", "cancelled", ""]) {
+      expect(e2e({ ...pr, SCENARIO })).not.toBe(0);
+    }
+    expect(e2e({ ...pr, PLAN: "failure", SCENARIO: "skipped" })).not.toBe(0);
+  }
   expect(
-    e2e({ PRODUCT: "true", DOCS_ONLY: "false", SCENARIO: "success" }),
-  ).toBe(0);
-  expect(
-    e2e({ PRODUCT: "false", DOCS_ONLY: "true", SCENARIO: "skipped" }),
-  ).toBe(0);
+    e2e({
+      EVENT: "",
+      PRODUCT: "true",
+      DOCS_ONLY: "false",
+      SCENARIO: "skipped",
+    }),
+  ).not.toBe(0);
+  const e2eJob = workflow.jobs.e2e;
+  expect(e2eJob?.if).toContain("github.event_name != 'pull_request'");
+
+  const guides = (env: Record<string, string>) =>
+    verdict("quickstart-gate", { PLAN: "success", EVENT: "push", ...env });
+  for (const QUICKSTART of ["true", "false"]) {
+    const pr = { EVENT: "pull_request", QUICKSTART, DOCS_ONLY: "false" };
+    expect(guides({ ...pr, GUIDES: "skipped" })).toBe(0);
+    for (const GUIDES of ["success", "failure", "cancelled", ""]) {
+      expect(guides({ ...pr, GUIDES })).not.toBe(0);
+    }
+    expect(guides({ ...pr, PLAN: "failure", GUIDES: "skipped" })).not.toBe(0);
+  }
   for (const state of ["failure", "cancelled", "skipped", ""]) {
     expect(
-      e2e({ PRODUCT: "true", DOCS_ONLY: "false", SCENARIO: state }),
-    ).not.toBe(0);
-    // A plan that never came: the job skipped with it.
-    expect(
-      e2e({
-        PLAN: state,
-        PRODUCT: "false",
-        DOCS_ONLY: "true",
-        SCENARIO: "skipped",
+      guides({
+        EVENT: "workflow_dispatch",
+        QUICKSTART: "true",
+        DOCS_ONLY: "false",
+        GUIDES: state,
       }),
     ).not.toBe(0);
   }
-  // Outside a prose PR only a pull request's plan leaves e2e out of a run
-  // with tests (no changed path reaches the scenario), and e2e never runs
-  // when it is off.
-  const unreached = {
-    EVENT: "pull_request",
-    TESTS: "true",
-    PRODUCT: "false",
-    DOCS_ONLY: "false",
-    SCENARIO: "skipped",
-  };
-  expect(e2e(unreached)).toBe(0);
-  for (const EVENT of ["push", "workflow_dispatch", ""]) {
-    expect(e2e({ ...unreached, EVENT })).not.toBe(0);
-  }
-  for (const TESTS of ["false", ""]) {
-    expect(e2e({ ...unreached, TESTS })).not.toBe(0);
-  }
-  for (const SCENARIO of ["success", "failure", "cancelled", ""]) {
-    expect(e2e({ ...unreached, SCENARIO })).not.toBe(0);
-  }
-  expect(
-    e2e({ PRODUCT: "false", DOCS_ONLY: "false", SCENARIO: "skipped" }),
-  ).not.toBe(0);
-  expect(
-    e2e({ PRODUCT: "false", DOCS_ONLY: "true", SCENARIO: "success" }),
-  ).not.toBe(0);
-  expect(e2e({ PRODUCT: "", DOCS_ONLY: "true", SCENARIO: "skipped" })).not.toBe(
-    0,
-  );
-
-  const guides = (env: Record<string, string>) =>
-    verdict("quickstart-gate", { PLAN: "success", ...env });
   for (const docs of ["true", "false"]) {
     expect(
       guides({ QUICKSTART: "true", DOCS_ONLY: docs, GUIDES: "success" }),
@@ -758,6 +818,9 @@ test("e2e and quickstart start only with work, and the gate holds their results 
   expect(env("quickstart-gate")?.GUIDES).toBe(
     `\${{ needs.quickstart.result }}`,
   );
+  for (const gate of ["e2e-gate", "quickstart-gate"]) {
+    expect(env(gate)?.EVENT).toBe(`\${{ github.event_name }}`);
+  }
 });
 
 test("the required e2e and quickstart names are gate jobs of this workflow, never check runs it creates", () => {
@@ -1331,7 +1394,7 @@ test("every e2e shard runs, and the required e2e check waits for all of them", (
     matrix: { shard: [1, 2, 3] },
   });
   expect(job?.if).toBe(
-    `!cancelled() && needs.changes.outputs.product == 'true' && contains(fromJSON('["all","e2e"]'), github.event.inputs.only || 'all')`,
+    `!cancelled() && github.event_name != 'pull_request' && needs.changes.outputs.product == 'true' && contains(fromJSON('["all","e2e"]'), github.event.inputs.only || 'all') && contains(fromJSON('["success","skipped"]'), needs.main-push-delay.result)`,
   );
   expect(job?.steps.find((s) => s.id === "scenario")?.run).toBe(
     `tests/e2e/run.sh --shard \${{ matrix.shard }}`,
@@ -1410,22 +1473,21 @@ test("a reused PR run passes the required gates only with its URL", () => {
     ).not.toBe(0);
   }
   // conformance is planned apart from reuse (see the conformance plan test).
+  // No pull request runs the scenario, so reuse never stands in for it: a
+  // reused push with product inputs runs it and must pass it.
   const final = {
     PLAN: "success",
-    PRODUCT: "false",
+    EVENT: "push",
+    PRODUCT: "true",
     DOCS_ONLY: "false",
-    SCENARIO: "skipped",
+    REUSED: reused,
   };
-  expect(verdict("e2e-gate", { ...final, REUSED: reused })).toBe(0);
-  expect(verdict("e2e-gate", { ...final, REUSED: "" })).not.toBe(0);
-  // Reuse never excuses a scenario that ran and failed.
+  expect(verdict("e2e-gate", { ...final, SCENARIO: "success" })).toBe(0);
+  for (const SCENARIO of ["skipped", "failure", "cancelled"]) {
+    expect(verdict("e2e-gate", { ...final, SCENARIO })).not.toBe(0);
+  }
   expect(
-    verdict("e2e-gate", {
-      ...final,
-      PRODUCT: "true",
-      SCENARIO: "failure",
-      REUSED: reused,
-    }),
+    verdict("e2e-gate", { ...final, PRODUCT: "false", SCENARIO: "skipped" }),
   ).not.toBe(0);
   // The non-blocking probe has no PR run to reuse, so it still runs, also
   // for the changes of push runs ci.yml's main group cancelled.

@@ -28,6 +28,7 @@ test("the kind table sends a notice by Notifiable, a decision request by Approva
     "conversation_reply",
     "emergency_stop_notice",
     "task_proposal",
+    "routine_notice",
   ]);
 });
 
@@ -44,6 +45,7 @@ test("Werft's own lines look like notices; answers, cards, a person's words and 
     "channel_notice",
     "emergency_stop_notice",
     "approval_dm",
+    "routine_notice",
   ]);
   // A single line of an answer kind is marked on its body.
   expect(
@@ -63,10 +65,10 @@ test("a kind row without its look does not compile", () => {
   expect(typed.reply.look).toBeUndefined();
 });
 
-test("a person's words and a reaction carry no AI line; every other kind does", () => {
+test("a person's words, a reaction and a routine's line carry no AI line; every other kind does", () => {
   expect(
     SURFACE_OUTBOX_KIND_VALUES.filter(
       (kind) => !SURFACE_OUTBOX_KIND_TABLE[kind].aiLabelled,
     ),
-  ).toEqual(["instruction", "input_mirror", "reaction"]);
+  ).toEqual(["instruction", "input_mirror", "reaction", "routine_notice"]);
 });

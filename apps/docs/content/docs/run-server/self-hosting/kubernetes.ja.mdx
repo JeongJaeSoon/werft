@@ -71,7 +71,7 @@ config:
   checkpoints:
     bucket: <bucket>
   egress:
-    credentialAllowlist: "api.anthropic.com:443,registry.npmjs.org:443,rubygems.org:443,proxy.golang.org:443,sum.golang.org:443,github.com:443,<bucket>.s3.<region>.amazonaws.com:443"
+    credentialAllowlist: "api.anthropic.com:443,registry.npmjs.org:443,rubygems.org:443,proxy.golang.org:443,sum.golang.org:443,pypi.org:443,files.pythonhosted.org:443,github.com:443,<bucket>.s3.<region>.amazonaws.com:443"
 ```
 
 `config.egress.credentialAllowlist` は既定値を丸ごと置き換えるため、既定の provider・パッケージ registry に加えて Git ホスト（`github.com:443` など）と bucket ホストをすべて列挙します（api と proxy が同じ一覧を読みます）。`config.aws.region` の既定値は `ap-northeast-1` なので別リージョンでは変更します。接続・リポジトリ・MCP サーバー・上限は設置後に Web コンソールから追加します（`bun run settings:k8s import` を使う代替手段には対応バージョンのリポジトリ checkout とホスト Bun・kubectl が必要です）。既定値全体は `helm show values` で確認できます。

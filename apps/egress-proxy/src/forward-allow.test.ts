@@ -51,6 +51,11 @@ const ALLOW = {
   credential_hosts: [],
 };
 
+// Below the ephemeral range and never listened on. A port a stopped listener
+// freed can be handed to the next listener of this process, and a connection
+// it accepts is not a refusal.
+const REFUSING_PORT = 1;
+
 type Served = { status: number; body?: unknown } | "hang";
 
 /** An authorizer whose `/forward` answers what the test says, counting asks. */
@@ -293,15 +298,14 @@ describe("asking the authorizer", () => {
   });
 
   test("an authorizer that cannot be reached is unread", async () => {
-    const closed = Bun.serve({
-      hostname: "127.0.0.1",
-      port: 0,
-      fetch: () => new Response(),
+    const { allow } = forwardAllowAt(`http://127.0.0.1:${REFUSING_PORT}`, {
+      askTimeoutMs: 2_000,
     });
-    const url = `http://127.0.0.1:${closed.port}`;
-    closed.stop(true);
-    const { allow } = forwardAllowAt(url, { askTimeoutMs: 1_000 });
+    const started = performance.now();
     expect((await allow.ask(question())).kind).toBe("unread");
+    // A refusal is at once; an ask that used up its timeout was not refused
+    // (a host that drops the connection attempt).
+    expect(performance.now() - started).toBeLessThan(1_000);
   });
 
   test("a question that failed before any answer is asked once more", async () => {

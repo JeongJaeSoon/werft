@@ -1053,6 +1053,73 @@ describe("an unasked turn the budget refused, told in its thread", () => {
     ]);
   });
 
+  /** The permit's refusal as a grant of this image keeps it. */
+  const keptAs = (
+    turnId: string,
+    fields: { reserve: number | null; unknownPriceToo?: boolean },
+  ) =>
+    client.query(
+      `UPDATE conversation_turn_permits SET refused_by = 'budget',
+         refused_reserve_cost_usd = $2, unknown_price_too = $3
+       WHERE turn_id = $1`,
+      [turnId, fields.reserve, fields.unknownPriceToo ?? false],
+    );
+
+  test("a reply only the call's reserve refused is told that, at its cost, not the limit reached", async () => {
+    const turnId = await refused("m1_engaged");
+    await keptAs(turnId, { reserve: 2.8672 });
+    expect(await retries().tell(turnId, "budget")).toBe("enqueued");
+    expect(await lines()).toEqual([
+      {
+        text: "This conversation call's highest expected cost ($2.87) goes past what is left of the budget, so I did not answer. Mention me and it is handled as a person's request",
+        thread_ts: "100.000001",
+      },
+    ]);
+  });
+
+  test("a reply whose account spent to its line keeps the limit's line", async () => {
+    const turnId = await refused("m1_engaged");
+    await keptAs(turnId, { reserve: null });
+    expect(await retries().tell(turnId, "budget")).toBe("enqueued");
+    expect(await lines()).toEqual([
+      {
+        text: "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit",
+        thread_ts: "100.000001",
+      },
+    ]);
+  });
+
+  test("a refusal an older image kept (no refused_by, no reserve cost) keeps the limit's line", async () => {
+    const turnId = await refused("m1_engaged");
+    const [permit] = (
+      await client.query<{ refused_by: string | null; cost: string | null }>(
+        `SELECT refused_by, refused_reserve_cost_usd::text AS cost
+         FROM conversation_turn_permits WHERE turn_id = $1`,
+        [turnId],
+      )
+    ).rows;
+    expect(permit).toEqual({ refused_by: null, cost: null });
+    expect(await retries().tell(turnId, "budget")).toBe("enqueued");
+    expect(await lines()).toEqual([
+      {
+        text: "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit",
+        thread_ts: "100.000001",
+      },
+    ]);
+  });
+
+  test("a reserve refusal a model of unknown price refused too keeps the line naming both", async () => {
+    const turnId = await refused("m1_engaged");
+    await keptAs(turnId, { reserve: 2.8672, unknownPriceToo: true });
+    expect(await retries().tell(turnId, "budget")).toBe("enqueued");
+    expect(await lines()).toEqual([
+      {
+        text: SLACK_NOTICE_MESSAGES.en.budgetAccountTeamAndUnknownPrice,
+        thread_ts: "100.000001",
+      },
+    ]);
+  });
+
   test("an overheard post's turn (buffer_m1) stays quiet", async () => {
     const turnId = await refused("buffer_m1");
     expect(await retries().tell(turnId, "budget")).toBe("silent");

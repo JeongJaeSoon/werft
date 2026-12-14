@@ -46,6 +46,21 @@ describe("an added internal registry address", () => {
     expect(filesAddingInternalRoute(diff, matcher)).toEqual(["Gemfile.lock"]);
   });
 
+  test("a Python lockfile's index or file on the route is the route", () => {
+    const diff = [
+      diffOf("uv.lock", [
+        '+source = { registry = "http://egress-proxy:3129/packages/pypi/simple/" }',
+      ]),
+      diffOf("pdm.lock", [
+        '+    {url = "http://egress-proxy:3129/packages/pypi-files/packages/ab/cd/demo-1.0.tar.gz"},',
+      ]),
+    ].join("\n");
+    expect(filesAddingInternalRoute(diff, matcher)).toEqual([
+      "uv.lock",
+      "pdm.lock",
+    ]);
+  });
+
   test("the route's host written in capitals is the same route", () => {
     const diff = diffOf("package-lock.json", [
       '+      "resolved": "http://EGRESS-PROXY:3129/packages/npm/left-pad/-/left-pad-1.3.0.tgz",',

@@ -418,6 +418,10 @@ export const catalogRepositories = pgTable(
       .defaultNow(),
     removedAt: timestamp("removed_at", { withTimezone: true }),
     removedBy: uuid("removed_by").references(() => users.id),
+    // What the git host was judged as: `private` for one the operator's
+    // private allowlist named when this column came, null for every other
+    // row, which each grant judges again under the public rules.
+    network: text().$type<"public" | "private">(),
   },
   (table) => [
     uniqueIndex("catalog_repositories_github_id_key")
@@ -437,6 +441,10 @@ export const catalogRepositories = pgTable(
       sql`${table.appRole} = 'author'`,
     ),
     check("catalog_repositories_version_check", sql`${table.version} >= 1`),
+    check(
+      "catalog_repositories_network_check",
+      sql`${table.network} IN ('public', 'private')`,
+    ),
     check(
       "catalog_repositories_console_id_check",
       sql`${table.authKind} <> 'github_app' OR ${table.source} = 'seed' OR ${table.githubRepositoryId} IS NOT NULL`,

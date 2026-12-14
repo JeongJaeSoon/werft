@@ -319,7 +319,7 @@ describe("모델 연결", () => {
     expect(id?.textContent).toContain("값 필요");
   });
 
-  test("adding one stores the key, says the address cannot change, and warns when its host is off the egress allowlist", async () => {
+  test("adding one stores the key, says the address cannot change, and warns of no egress allowlist the API still names", async () => {
     const { api } = renderAt(CONNECTIONS_PAGE, {
       ...routes(me(), ["api.anthropic.com:443"]),
       [`POST ${CONNECTIONS}`]: () => json(201, CHANGE("litellm-proxy")),
@@ -337,9 +337,8 @@ describe("모델 연결", () => {
     expect(within(dialog).queryByRole("status") === null).toBe(true);
     await user.clear(endpoint);
     await user.type(endpoint, "https://llm.internal:8443/v1");
-    expect(within(dialog).getByRole("status").textContent).toContain(
-      "llm.internal:8443는 egress",
-    );
+    // The connection's own row opens its address; no env list is asked.
+    expect(within(dialog).queryByRole("status") === null).toBe(true);
     await user.selectOptions(
       within(dialog).getByLabelText("인증 방식"),
       "bearer",
@@ -413,40 +412,6 @@ describe("모델 연결", () => {
     expect(rows.length).toBe(1);
     expect(rows[0]?.textContent?.startsWith("anthropic")).toBe(true);
     expect(table.textContent).not.toContain("luna");
-  });
-
-  test("an IPv6 or trailing-dot endpoint matches the allowlist entry the API sends", async () => {
-    renderAt(
-      CONNECTIONS_PAGE,
-      routes(me(), ["fd00::1:8443", "llm.internal:443"]),
-    );
-    const user = await setupUser();
-    await user.click(await screen.findByRole("button", { name: "연결 추가" }));
-    const dialog = await screen.findByRole("dialog");
-    const endpoint = within(dialog).getByLabelText("엔드포인트");
-    // user-event reads "[" as a key name; "[[" types one.
-    await user.type(endpoint, "https://[[fd00::1]:8443/v1");
-    expect(within(dialog).queryByRole("status") === null).toBe(true);
-    await user.clear(endpoint);
-    await user.type(endpoint, "https://llm.internal./v1");
-    expect(within(dialog).queryByRole("status") === null).toBe(true);
-    await user.clear(endpoint);
-    await user.type(endpoint, "https://[[fd00::2]:8443/v1");
-    expect(within(dialog).getByRole("status").textContent).toContain(
-      "fd00::2:8443는 egress",
-    );
-  });
-
-  test("without the allowlist known, nothing warns", async () => {
-    renderAt(CONNECTIONS_PAGE, routes(me(), null));
-    const user = await setupUser();
-    await user.click(await screen.findByRole("button", { name: "연결 추가" }));
-    const dialog = await screen.findByRole("dialog");
-    await user.type(
-      within(dialog).getByLabelText("엔드포인트"),
-      "https://elsewhere.example.com",
-    );
-    expect(within(dialog).queryByRole("status") === null).toBe(true);
   });
 
   test("while the list reloads after a save, the menu button takes the focus back but does not open", async () => {
@@ -719,7 +684,7 @@ describe("모델 연결", () => {
           reads += 1;
           return reads === 1
             ? apiError(400, "BAD_REQUEST", "refused", false, {
-                reason_code: "host_not_allowed",
+                reason_code: "url_insecure",
               })
             : json(200, discovered([{ id: "claude-opus-5" }]));
         },
@@ -728,7 +693,7 @@ describe("모델 연결", () => {
       });
       const { user, dialog } = await openModels();
       await within(dialog).findByText(
-        "엔드포인트의 호스트가 egress 자격 증명 허용 목록에 없어 키를 보낼 수 없습니다.",
+        "엔드포인트가 https가 아니어서 키를 보낼 수 없습니다. http는 사설 허용 목록의 호스트만 씁니다.",
       );
       const kept = checkbox(dialog, "claude-sonnet-5");
       expect(kept.getAttribute("aria-checked")).toBe("true");
@@ -814,13 +779,6 @@ describe("모델 연결", () => {
           reason_code: "provider_unreachable",
         }),
         "공급자에 닿지 못했습니다. 잠시 뒤 목록을 새로고침하세요.",
-      ],
-      [
-        "an unset allowlist",
-        apiError(400, "BAD_REQUEST", "x", false, {
-          reason_code: "credential_allowlist_unset",
-        }),
-        "egress 자격 증명 허용 목록이 비어 있어 키를 보내 목록을 읽을 수 없습니다. 운영자가 EGRESS_CREDENTIAL_ALLOWLIST를 정해야 합니다.",
       ],
       [
         "a server without the route (404)",

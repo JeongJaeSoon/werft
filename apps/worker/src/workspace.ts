@@ -20,6 +20,7 @@ import {
   type CommittedInstructions,
   type CommittedTree,
   firstCommittedInstructions,
+  OutsideError,
   planWorkspacePreparation,
   type WorkspaceObservation,
   type WorkspacePlan,
@@ -886,7 +887,7 @@ const WORKER_SCRATCH_NAME = /^werft-[a-z]+-[A-Za-z0-9]{6}$/;
  * Resolves `rev` to the commit it names now and reads `file` from that
  * commit, so the text and the commit a checkpoint later pins are the same.
  */
-async function pinInstructions(
+export async function pinInstructions(
   git: Git,
   cwd: string,
   rev: string,
@@ -943,11 +944,7 @@ export async function readCommittedInstructions(
 function gitTree(git: Git, cwd: string, rev: string): CommittedTree {
   const run = async (args: string[], what: string) => {
     const result = await git(args, { cwd });
-    if (result.code !== 0) {
-      throw new Error(
-        `git ${what} failed (exit ${result.code}): ${result.stderr.trim()}`,
-      );
-    }
+    await check(Promise.resolve(result), what);
     return result.stdout;
   };
   return {
@@ -1005,7 +1002,7 @@ type Remote = {
   secret: Secret | null;
 };
 
-function routed(
+export function routed(
   remote: Remote,
   access: WorkspaceRepository["access"],
   transport: string | null,
@@ -1030,7 +1027,7 @@ function routed(
   };
 }
 
-function splitSecret(url: string): Remote {
+export function splitSecret(url: string): Remote {
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -1111,7 +1108,7 @@ export async function filterOverrides(
   // Exit 1 is "no such key"; anything else leaves the drivers unknown.
   if (listed.code === 1) return [];
   if (listed.code !== 0) {
-    throw new Error(
+    throw gitFailed(
       `git config failed (exit ${listed.code}): ${listed.stderr}`,
     );
   }
@@ -1234,22 +1231,23 @@ export type GitRunOptions = {
 };
 
 /** Git wrote more to stdout than the caller would hold; the child was killed. */
-export class GitOutputLimitError extends Error {
+export class GitOutputLimitError extends OutsideError {
   constructor(readonly limit: number) {
-    super(`git wrote more than ${limit} bytes`);
-    this.name = "GitOutputLimitError";
+    super("git", `git wrote more than ${limit} bytes`);
   }
 }
 
+const FILE_SIZE_LIMIT = /SIGXFSZ|signal 25\b|file too large/i;
 /**
  * A git run under `GitRunOptions.limits` ran out of memory, file size, CPU
  * or its deadline. Thrown rather than returned as an exit code, so that
  * callers which read a failed probe as an answer do not read this one as one.
  */
-export class GitResourceLimitError extends Error {
+export class GitResourceLimitError extends OutsideError {
+  readonly limit: "file_size" | "other";
   constructor(detail: string) {
-    super(`git ran out of its resource limits: ${detail}`);
-    this.name = "GitResourceLimitError";
+    super("git", `git ran out of its resource limits: ${detail}`);
+    this.limit = FILE_SIZE_LIMIT.test(detail) ? "file_size" : "other";
   }
 }
 
@@ -1490,12 +1488,14 @@ export async function check(
 ): Promise<void> {
   const { code, stderr } = await result;
   if (code !== 0) {
-    throw new Error(`git ${step} failed (exit ${code}): ${stderr.trim()}`);
+    throw gitFailed(`git ${step} failed (exit ${code}): ${stderr.trim()}`);
   }
 }
 
+const gitFailed = (message: string) => new OutsideError("git", message);
+
 /** Replaces the URL, the credential, and any userinfo git echoes back. */
-function redactor(
+export function redactor(
   url: string,
   secret: Secret | null,
   extra: readonly string[] = [],

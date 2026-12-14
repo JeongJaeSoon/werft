@@ -9,6 +9,7 @@ import {
   type BudgetReserveInput,
   type BudgetReserveResult,
   type BudgetSettleResult,
+  budgetRefusalReason,
   personLimitOf,
   ROOT_NONE_LIMIT_PERCENT,
 } from "@werft-ai/platform";
@@ -286,7 +287,7 @@ export async function reserveBudgetIn(
       : await lockCurrentAccount(tx, input.workspaceId, owner);
   const limit =
     owner === null ? null : await budgetLimitOf(tx, input.workspaceId, owner);
-  const admitted = admitsBudgetReserve({
+  const judged = {
     rootKind: input.choice.rootKind,
     limit,
     held: account && {
@@ -296,15 +297,32 @@ export async function reserveBudgetIn(
         tokens: account.reservedTokens,
       },
     },
+  };
+  const admitted = admitsBudgetReserve({
+    ...judged,
     reserve: { costUsd, tokens },
   });
   const accountId = account?.id ?? null;
   const unknownPriceAdmits =
     admitsUnknownPrice === undefined || (await admitsUnknownPrice(accountId));
   if (!admitted) {
+    const limitBy =
+      budgetRefusalReason(judged) === "spent"
+        ? ({ reason: "spent" } as const)
+        : ({
+            reason: "reserve",
+            // No amount to name: a call that bills nothing, or a model
+            // nothing prices, went past the token line.
+            reserveCostUsd: costUsd > 0 ? costUsd : null,
+          } as const);
     return unknownPriceAdmits
-      ? { outcome: "refused", accountId }
-      : { outcome: "refused", accountId, alsoBy: "unknown_price_tokens" };
+      ? { outcome: "refused", accountId, limitBy }
+      : {
+          outcome: "refused",
+          accountId,
+          alsoBy: "unknown_price_tokens",
+          limitBy,
+        };
   }
   if (!unknownPriceAdmits) {
     return { outcome: "refused", accountId, by: "unknown_price_tokens" };

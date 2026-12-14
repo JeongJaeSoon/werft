@@ -983,12 +983,8 @@ describe("reading a connection's models from its provider", () => {
     expect(rereads()).toBe(1);
   });
 
-  test("an endpoint outside the API's credential allowlist is refused closed", async () => {
-    for (const problem of [
-      "credential_allowlist_unset",
-      "host_not_allowed",
-      "url_insecure",
-    ]) {
+  test("an endpoint the API may not send its key to is refused closed", async () => {
+    for (const problem of ["url_insecure"]) {
       const { settings, sent } = service({
         rows: { connection: [connectionRow("console")] },
         resolved: { console: resolved() },
@@ -1393,8 +1389,8 @@ describe("a new connection's network", () => {
     const inside = service({
       rows: { connection: [row] },
       resolved: resolved("private"),
-      // The operator's list does not name it: not asked for a private row.
-      urlProblem: "host_not_allowed",
+      // Plain http off the operator's list: not asked for a private row.
+      urlProblem: "url_insecure",
       privateHttp: answer,
     });
     const listed = await inside.settings.discoverConnectionModels(
@@ -1408,7 +1404,7 @@ describe("a new connection's network", () => {
     const before = service({
       rows: { connection: [row] },
       resolved: resolved(),
-      urlProblem: "host_not_allowed",
+      urlProblem: "url_insecure",
       privateHttp: answer,
     });
     expect(
@@ -1417,7 +1413,7 @@ describe("a new connection's network", () => {
           before.settings.discoverConnectionModels(caller("admin"), "console"),
         )
       ).details,
-    ).toEqual({ reason_code: "host_not_allowed" });
+    ).toEqual({ reason_code: "url_insecure" });
     expect(viaPrivate).toHaveLength(1);
   });
 

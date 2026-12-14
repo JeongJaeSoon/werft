@@ -51,9 +51,14 @@ export async function answerWithinDeadline(
       return undecided("Authorization timed out");
     }
     deadline.finish();
-    return outcome instanceof Response
-      ? outcome
-      : Response.json(rechecked(deps.privateDeny, outcome));
+    if (outcome instanceof Response) return outcome;
+    // The object store's grant denies every host of the installation's but
+    // its own, which the route a recheck asks would name again.
+    return Response.json(
+      fields.purpose === "object_store"
+        ? outcome
+        : rechecked(deps.privateDeny, outcome),
+    );
   } catch (error) {
     if (error instanceof WorkerGatewayError) {
       // The reason, never the token: a refused token is still a secret

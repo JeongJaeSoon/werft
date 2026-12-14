@@ -223,6 +223,8 @@ export const agentReleases = pgTable(
     // releaseInstructionsSchema; null on a release made before it was taken.
     instructionsSnapshot: jsonb("instructions_snapshot"),
     createdBy: uuid("created_by").references(() => users.id),
+    // Not in the release id: the snapshot's commit already fixes it.
+    instructionsLength: integer("instructions_length"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -255,6 +257,10 @@ export const agentReleases = pgTable(
     check(
       "agent_releases_note_check",
       sql`${table.note} IS NULL OR char_length(${table.note}) BETWEEN 1 AND 200`,
+    ),
+    check(
+      "agent_releases_instructions_length_check",
+      sql`${table.instructionsLength} IS NULL OR ${table.instructionsLength} >= 0`,
     ),
   ],
 );

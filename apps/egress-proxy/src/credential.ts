@@ -470,7 +470,6 @@ export function startCredentialProxy(
     ...options.bodyRooms,
   };
   const reserveBody = createHeldBodies(bodyRooms);
-
   const {
     reply,
     retryLater,
@@ -763,7 +762,6 @@ export function startCredentialProxy(
       exchange,
     );
   }
-
   const { followRedirects, lfsObject } = createRedirects({
     dialable,
     logger,
@@ -772,9 +770,9 @@ export function startCredentialProxy(
     reply,
     send,
   });
-
   const {
     listingForWorker,
+    pypiForWorker,
     releaseTimesAt,
     refusedYoung,
     manifestForWorker,
@@ -830,14 +828,14 @@ export function startCredentialProxy(
     const dialUpstream = () =>
       dialable(
         grant.upstream,
-        retryable ? null : upstreamPolicy(route.purpose, grant, options.policy),
+        retryable ? null : upstreamPolicy(grant, options.policy),
         route.purpose,
         who,
         signal,
-        registeredPrivate(route.purpose, grant)
+        registeredPrivate(grant)
           ? () => [...(grant.deny ?? []), ...(since?.denied() ?? [])]
           : null,
-        registeredPublicDeny(route.purpose, grant)
+        registeredPublicDeny(grant)
           ? () => [...(grant.deny ?? []), ...(since?.denied() ?? [])]
           : null,
       );
@@ -1173,6 +1171,8 @@ export function startCredentialProxy(
         route.purpose,
       );
     }
+    if (route.registry === "pypi")
+      return pypiForWorker(response, headers, request, fields, days);
     if (
       aged !== null &&
       days === undefined &&
