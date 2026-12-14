@@ -70,6 +70,7 @@ export * from "./surface/checkpoint-fallback-notice.ts";
 export * from "./surface/checkpoint-storage-limit-notice.ts";
 export * from "./surface/checkpoint-unrestored-notice.ts";
 export * from "./surface/runtime-retired-notice.ts";
+export * from "./surface/release-unapplied-notice.ts";
 export * from "./surface/worker-image-replaced-notice.ts";
 export * from "./surface/ports/agent-welcomable.ts";
 export * from "./surface/ports/approvable.ts";

@@ -11,6 +11,7 @@ import {
   sessions,
   turns,
   unassignedSessions,
+  workerLaunches,
 } from "../schema.ts";
 import { failResume, recordStatus } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
@@ -59,6 +60,28 @@ export function catalogMismatchCause(detail: string): LaunchGiveUpCause {
  */
 export function modelRemovedCause(detail: string): LaunchGiveUpCause {
   return { ...catalogMismatchCause(detail), keepsInput: true };
+}
+
+/**
+ * As `recordLaunchFailure` gives a launch up: counted, the credential
+ * revoked, nothing left to rebuild.
+ */
+export async function countLaunchGiveUp(
+  tx: Database,
+  executionId: string,
+  detail: string,
+): Promise<void> {
+  await tx
+    .update(workerLaunches)
+    .set({
+      launchFailureCount: sql`${workerLaunches.launchFailureCount} + 1`,
+      launchAttempts: sql`${workerLaunches.launchAttempts} + 1`,
+      lastLaunchError: detail,
+      launchRetryAt: null,
+      nonceHash: null,
+      replacementReason: null,
+    })
+    .where(eq(workerLaunches.executionId, executionId));
 }
 
 /**

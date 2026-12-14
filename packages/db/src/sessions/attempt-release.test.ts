@@ -182,7 +182,11 @@ describe("the release an attempt ran", () => {
       .update(schema.sessions)
       .set({ restoreRetryAt: sql`clock_timestamp() - interval '1 second'` })
       .where(eq(schema.sessions.id, sessionId));
-    await repin(sessionId, relB, OPUS);
+    // The agent's settings are saved again: the next claim moves the pin.
+    await db
+      .update(schema.agents)
+      .set({ activeReleaseId: relB })
+      .where(eq(schema.agents.activeReleaseId, relA));
     const second = await claim(await launchSession(db, { sessionId }));
 
     expect(second.attempt_id).not.toBe(first.attempt_id);
