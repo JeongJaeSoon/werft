@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import { createLogger } from "@werft-ai/observability";
 import type { UpgradeImage, UpgradeSession } from "@werft-ai/platform";
 import {
@@ -313,6 +314,24 @@ describe("runUpgradeCheck", () => {
         expect(output.reason).toStartWith(reason);
       }
     });
+
+    test.each([
+      "UPGRADE_DEPLOYED_WORKER_GATEWAY_URL",
+      "WORKER_GATEWAY_URL",
+    ] as const)(
+      "a %s that is not a URL is not quoted in what the check writes",
+      async (name) => {
+        const secret = `FAKE_SECRET_${randomBytes(8).toString("hex")}`;
+        const { code, output } = await check({
+          ...gatewayMoves,
+          [name]: `http://operator:${secret}@gateway:99999999`,
+        });
+        expect(code).toBe(1);
+        expect(output.verdict).toBe("check_failed");
+        expect(output.reason).toBe(`${name} is not a URL`);
+        expect(JSON.stringify(output)).not.toContain(secret);
+      },
+    );
 
     test("a worker list that cannot be read stops the upgrade with exit 1", async () => {
       const { code, output } = await run(
