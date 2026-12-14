@@ -362,7 +362,10 @@ function releaseBuiltinTools(release: ReleaseFacts): string[] {
   return effective.success ? effective.data.tools : [];
 }
 
-// A session started on a release always runs that release's tools.
+// What a session reaches as it starts on a release: that release's tools. A
+// turn boundary may pin it to its agent's active release later; `sessionReach`
+// reads the release the session holds then, and the boundary leaves the pin
+// alone while a turn in line may not reach what the active release does.
 export async function startReach(
   tx: Database,
   input: {

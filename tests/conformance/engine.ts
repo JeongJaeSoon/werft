@@ -29,6 +29,8 @@ export type Script = {
    * built-in `github` server's), however its engine names MCP tools.
    */
   pushTool?: boolean;
+  /** Each reply opens with a signed thinking block the engine must send back. */
+  thinking?: boolean;
 };
 
 /**
@@ -48,6 +50,15 @@ const SKIP_REASON: Record<Capability, string> = {
 export type ModelCall = {
   /** Ids of the scripts the call's history replays, oldest first. */
   history: string[];
+  /**
+   * What the call sent back of earlier replies: thinking signatures and the
+   * ids of tool calls and of their results. Absent from an older fake.
+   */
+  carried?: {
+    signatures: string[];
+    tool_uses: string[];
+    tool_results: string[];
+  };
   /** The command step the call reached; `commands.length` is the final text. */
   step: number | null;
   /** Tool names the call offered; a namespace's tools read `namespace/tool`. */

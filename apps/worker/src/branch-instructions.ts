@@ -89,7 +89,39 @@ export async function fetchBranchInstructions(
 }
 
 /**
- * The instruction file a restored run starts with, and the pin its captures
+ * The instructions commit a run's captures pin (`CHECKPOINT_INSTRUCTIONS_REF`),
+ * which the next restore compares the session branch's with. Once a restore
+ * found them changed, it stays the checkpoint's until an input has gone to the
+ * engine: the notice of the change goes with that input, so a turn that ended
+ * before it leaves the next restore to find the change, and tell it, again.
+ */
+export class InstructionsPins {
+  #pin: InstructionsPin | undefined;
+  #afterInput: InstructionsPin | undefined;
+
+  constructor(pin: InstructionsPin | undefined, afterInput?: InstructionsPin) {
+    this.#pin = pin;
+    this.#afterInput = afterInput;
+  }
+
+  /** A run's own, which no input moves: the preparer's commit, if any. */
+  static of(commit: string | null | undefined): InstructionsPins {
+    return new InstructionsPins(commit == null ? undefined : { commit });
+  }
+
+  get pin(): InstructionsPin | undefined {
+    return this.#pin;
+  }
+
+  inputSent(): void {
+    if (this.#afterInput === undefined) return;
+    this.#pin = this.#afterInput;
+    this.#afterInput = undefined;
+  }
+}
+
+/**
+ * The instruction file a restored run starts with, and the pins its captures
  * carry: the session branch's now, or the checkpoint's when that cannot be
  * had (a failed fetch, a file the worker would not hand over), so the resume
  * is never lost over it. `staged` is the restored tree's, whose repository
@@ -106,7 +138,7 @@ export async function currentInstructions(
   signal: AbortSignal,
 ): Promise<{
   file: CommittedInstructions;
-  pin: InstructionsPin | undefined;
+  pins: InstructionsPins;
   changed: boolean;
 }> {
   const current = await refreshed(
@@ -117,15 +149,17 @@ export async function currentInstructions(
     },
     { descriptor, into: staged.repository, signal },
   );
+  const objects = join(staged.repository, "objects");
+  const pinOf = (commit: string | null) =>
+    commit === null ? undefined : { commit, objects };
+  const now = pinOf(current.commit);
   return {
-    ...current,
-    pin:
-      current.commit === null
-        ? undefined
-        : {
-            commit: current.commit,
-            objects: join(staged.repository, "objects"),
-          },
+    file: current.file,
+    changed: current.changed,
+    pins:
+      current.changed && now !== undefined
+        ? new InstructionsPins(pinOf(staged.instructions), now)
+        : new InstructionsPins(now),
   };
 }
 

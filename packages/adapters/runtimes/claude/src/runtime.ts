@@ -38,7 +38,10 @@ import {
   validateRuntimeConfig,
 } from "./profile.ts";
 import { relayedToolDescriptions } from "./remote-mcp.ts";
-import { systemPromptAppend } from "./repository-instructions.ts";
+import {
+  instructionsChangedNotice,
+  systemPromptAppend,
+} from "./repository-instructions.ts";
 import { ResumedHistory } from "./resumed-history.ts";
 import { ClaudeSdkRun, InputStream } from "./run.ts";
 import { offerableRules } from "./session-rules.ts";
@@ -165,7 +168,7 @@ export class ClaudeSdkRuntime {
         ? config
         : { ...config, sessionStore: mirror.watch(config.sessionStore) },
     );
-    const input = new InputStream();
+    const input = new InputStream(instructionsChangedNotice(config));
     const abortController = new AbortController();
     const ledger = new TurnLedger(config.resume);
     const options = buildSdkOptions(

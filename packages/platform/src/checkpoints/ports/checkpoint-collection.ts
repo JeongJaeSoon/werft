@@ -51,6 +51,7 @@ export interface CheckpointCollectionStore
   /**
    * Revisions an open push request (`requested`, `approved`, `pushing`)
    * pinned: the platform pushes from them after the session has moved on.
+   * Also the revisions a fork still waiting on its copy was asked from.
    */
   readPushPinnedRevisions(sessionId: string): Promise<number[]>;
   /**
