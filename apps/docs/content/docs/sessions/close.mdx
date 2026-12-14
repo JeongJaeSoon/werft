@@ -242,5 +242,5 @@ curl -sS "$API/v1/receipts/$RID" -H "Authorization: Bearer $KEY" | jq '{operatio
 ## 다음 단계
 
 - [receipt](/approvals/receipt): 제어 명령의 결과 읽기
-- [저장소 없는 세션](/sessions/without-repository)
+- [저장소 없이 시작하기](/sessions/start#without-repository)
 - [`close-drain.ts` 샘플](https://github.com/JeongJaeSoon/werft/blob/main/examples/sdk-close/src/close-drain.ts): 열린 질문 때문에 막힌 close와 `CLOSE_BLOCKED`, 질문에 답한 뒤의 close 커밋과 쌓여 있던 turn의 취소까지 한 번에 도는 SDK 스크립트

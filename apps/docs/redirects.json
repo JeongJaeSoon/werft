@@ -370,6 +370,19 @@
       ]
     }
   },
+  "/sessions/without-repository": {
+    "to": "/sessions/start#without-repository",
+    "anchors": {
+      "/sessions/start#without-repository": [
+        "create-without-a-repository",
+        "an-agent-session-starts-without-a-repository",
+        "リポジトリなしで作る",
+        "エージェントのセッションはリポジトリなしで始まる",
+        "저장소-없이-만들기",
+        "에이전트-세션은-저장소-없이-시작한다"
+      ]
+    }
+  },
   "/ui": "/ui/package",
   "/ui/install": "/ui/package",
   "/ui/session-blocks": "/ui/package",

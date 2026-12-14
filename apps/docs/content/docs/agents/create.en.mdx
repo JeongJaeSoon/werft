@@ -1,31 +1,31 @@
 ---
-title: "Create"
-description: Define an agent, create and activate a release, and bind it to a session
+title: "Create and deploy an agent"
+description: Create an agent in the web console or HTTP API, edit its card, and deploy, switch, or archive releases.
 ---
 
-An agent is a named definition in a workspace. Name and description are values for people; the definition a run uses is a card (model, tools). Every edit to the card adds a new version. A release binds one version to a provider connection, and the release an agent points to is its active release. A session is always created from a release, and it belongs to that agent.
+This guide shows workspace members and administrators how to create an agent in the web console or HTTP API and deploy, preview, or archive its releases.
 
-<Callout type="warn">
-Sessions run with the settings their release pinned (connection, model, runtime, built-in tools). What to ask a person about is set by the permission mode and the workspace rules built into the platform. Name and description are not passed to the model; how the agent should work is told by the repository's `AGENTS.md` or `CLAUDE.md`. See [Instructions and description](/agents/instructions-and-roles) and [Permissions](/agents/permissions) for details.
-</Callout>
+An agent is a named execution unit inside a workspace. Its name and description are shown only to people and are never passed to the model; the actual runtime definition lives in the **card** (model, tool policy, and capabilities). Every card change creates a new `version`. Binding a `version` to a provider connection (`connection_id`) creates a **release** that pins the runtime, built-in tools, and permission mode, and the release an agent points to is its **active release**. Behavioral instructions live in the repository's `AGENTS.md` or `CLAUDE.md` and instruction settings ([Instructions and description](/agents/instructions-and-roles), [Permissions](/agents/permissions)).
 
-## In the web console
+## Create in the web console
 
-The web console of the local stack is at `http://127.0.0.1:3000/`.
+The local stack web console runs at `http://127.0.0.1:3000/`. Both admins and members who belong to a team can create an agent; the creator and members of the managing team become its administrators.
 
-1. The first time only, open the one-time setup link (`/bootstrap#setup=…`) the operator received and create the first admin and workspace. The operator gets the link as a file from a command on the installation while no admin exists (`scripts/test-ops.sh setup-link --email <admin-email> --out <file>` on a single-server installation). See [first admin and keys](/run-server/self-hosting/users-and-keys) for details.
-2. After logging in, open "Agents" in the left sidebar and click "New agent" at the top right. The "New agent" screen opens with three steps: Name → What it does → Connect channels.
-3. In the "Name" step, enter a name. The identifier (slug) is filled in from the name, and you can change it. If you like, write a short introduction for people in "Description (optional)". The model does not see the name or the description. Pick the responsible team and click "Next".
-4. In the "What it does" step, choose the model connection and the model, set the reply language, then click "Save and continue". The agent is saved, and its first release is made with that connection and turned on at once. New sessions now start with this release. The model is chosen from the chosen connection's model list. An admin manages connections and their model lists in Settings → Model connections ([Model connections](/run-server/self-hosting/model-connections)). Instructions for how it should work go in the repository's `AGENTS.md` or `CLAUDE.md`.
-5. In the "Connect channels" step, add a Slack app with "Create and install Slack app", or click "Do this later". The agent stays on if you leave this step.
+1. If this is the workspace's first setup, open the one-time setup link (`/bootstrap#setup=…`) issued by your operator to create the first admin and sign in ([First admin and keys](/run-server/self-hosting/users-and-keys)).
+2. Open **Agents** in the left sidebar and click **New agent**.
+3. In **Name**, enter a name, slug, and optional description, choose a **Managing team**, and click **Next**. The managing team cannot be empty; a member who is not in any team must ask an admin to add them to a team first.
+4. In **What it does**, select a model connection, model, and response language, then click **Save and continue**. Saving creates and activates the first release right away ([Model connections](/run-server/self-hosting/model-connections)).
+5. In **Connect channels**, attach a Slack app or click **Do this later**. Leaving this step keeps the agent active.
 
-Admins and members can both create agents, and the person who creates one becomes that agent's administrator.
+You can change the managing team or add and remove administrators later on the agent's **Admins** tab. The console's release history shows what changed from the previous release (allowed repositories, model, tools and MCP, prompt, and settings) along with author and timestamp; credentials show only whether they changed, never their values.
 
-## Through the API
+## Create and deploy via API
 
-The agents API accepts only the same cookie login as the web console. Calling it with an API key returns 403.
+Agent management endpoints accept only web console cookie authentication. Calling them with an API key returns `403`.
 
 ### Log in
+
+The login cookie uses the `__Host-` prefix and `Secure`, so curl's cookie jar does not store it over plain HTTP. Extract it from the response header and send it in `Cookie`, together with `X-Requested-With: werft-web` on state-changing requests.
 
 ```sh
 read -rs WERFT_PASSWORD
@@ -35,23 +35,21 @@ WERFT_COOKIE=$(curl -sS -o /dev/null -D - "$API/v1/auth/login" \
   | sed -n 's/^[Ss]et-[Cc]ookie: \(__Host-werft_session=[^;]*\).*/\1/p')
 ```
 
-The login cookie has a `__Host-` name and is `Secure`, so curl's cookie jar does not store it over http. Take it from the response headers and send it in a `Cookie` header. Requests that change state need `X-Requested-With: werft-web`.
-
 ```bash
 WEB=(-H 'Content-Type: application/json' -H 'X-Requested-With: werft-web' -H "Cookie: $WERFT_COOKIE")
 curl -sS "$API/v1/auth/me" "${WEB[@]}" | jq '{role: .principal.role, workspace: .workspace.slug}'
 ```
 
-### Create
+### Create an agent and card
 
-An agent must have a responsible team. An admin picks any team from `GET /v1/teams`; anyone else picks a team of their own from `GET /v1/my-teams`. The example below creates a team as an admin and uses it (a team of the same name already there is 409; use that team's `id`).
+Every agent requires a managing team with at least one active member. Admins pick any team from `GET /v1/teams`; other members pick one of their own teams from `GET /v1/my-teams` and pass it as `managing_team_id`.
 
 ```bash
 TEAM=$(curl -sS "$API/v1/teams" "${WEB[@]}" -d '{"name": "Research"}' | jq -r .team.id)
 agent=$(curl -sS "$API/v1/agents" "${WEB[@]}" -d '{
   "slug": "research-bot",
   "name": "Research Bot",
-  "description": "Reads the repository and answers questions",
+  "description": "Read repositories and answer questions",
   "managing_team_id": "'"$TEAM"'",
   "card": {
     "model": "claude-sonnet-5",
@@ -71,15 +69,19 @@ echo "$agent" | jq '{slug: .agent.slug, version: .versions[0].version_no, active
 }
 ```
 
-If the same workspace already has the same slug, the response is 409 `ALREADY_EXISTS`. Creating an agent alone does not activate anything.
+Omitting `connection_id` creates the agent as a draft (`active_release_id: null`). To update the card later, send `card` to `PATCH /v1/agents/{id}`. Updating only `name` or `description` does not create a version; sending `card` or `connection_id` without `activate` builds and activates a new release immediately. You can move the managing team to another team with `PUT /v1/agents/{id}/managing-team`, but it can never be cleared ([Permissions](/agents/permissions)).
 
-The team in `managing_team_id` becomes the responsible team. Leaving it out is 400 `BAD_REQUEST`, with `{"path": "managing_team_id", "message": "managing_team_id is required"}` in `error.details.issues`. An admin who names a team that does not exist gets 404. Anyone else who names a team they are not in gets 403 (`details.reason_code: team_not_allowed`), even when the team does not exist. So a member who is in no team cannot create an agent. Naming a team with no active member is `409 LAST_AGENT_ADMIN` (`error.details.agent_ids` is an empty array), so add a member to the team first. The response's `agent.managing_team_name` is that team's name.
-
-Every agent has one responsible team. `PUT /v1/agents/{id}/managing-team` changes it, and nothing clears it. For agents created before the responsible team was required, the migration filled it in: every agent that had none went to a team with no members named `Unassigned agents`, one per workspace (if a team with that name already exists, an 8-character id follows, as in `Unassigned agents (1a2b3c4d)`). This document calls it the holding team. You can rename it (the server still knows it as the holding team) or move its agents to another team. Unlike an ordinary team, only its team leads administer the agents it holds ([permissions](/agents/permissions#agent-administrators)).
+| Response | Cause |
+| --- | --- |
+| 400 `BAD_REQUEST` | Missing `managing_team_id` or schema error |
+| 403 | Team caller does not belong to (`reason_code: team_not_allowed`) |
+| 404 | Unknown team (admin) |
+| 409 `ALREADY_EXISTS` | Duplicate `slug` in the workspace |
+| 409 `LAST_AGENT_ADMIN` | Team has no active members |
 
 ### Create a release
 
-A release binds one version to one provider connection (`connection_id`). If the card's `model` is not on that connection's model list, the response is 422. The release pins the run settings of that moment: the runtime for the connection's kind (at the version the image ships), every built-in tool of that runtime, and the permission mode (`auto` for a Claude model, `default` otherwise; see [Permission mode](/agents/permissions#permission-mode)). A session created with the release runs the card's model unless it names another.
+Call `POST /v1/agents/{id}/releases` to bind a `version_id` to a `connection_id`. If the card's `model` is not offered by that connection, the API returns `422`. A release pins the matching runtime, all of its built-in tools, and its permission mode (`auto` for Claude models, `default` otherwise).
 
 ```bash
 release=$(curl -sS "$API/v1/agents/$AID/releases" "${WEB[@]}" \
@@ -101,15 +103,11 @@ echo "$release" | jq '{id: .release.id, created, tools: .release.effective_tools
 }
 ```
 
-The release id is a hash of the card, the connection and the pinned run settings. Creating a release again with the same contents returns the same release with `created: false`.
-
-People name a release by its `label`: the second it was created, in Seoul time, as `2026-10-30_14:30:28`. When the same agent gets more than one release in the same second, the second one onward ends in `-2`, `-3`, and so on. The console's release history, the agent's header tag and the session lists use this name. The release id is still the identifier. A card's `version_no` only goes up when the card changes, so releasing the same card on another connection keeps the same version.
-
-The console's release history shows, for each release, what changed against the release the same agent made just before it (allowed repositories, model, tools and MCP, prompt, settings), with who made it and when. Credentials show only as "Changed", never their values. The session screen shows the release the session uses after the agent's name in the line under the title, and marks it when it is not the agent's active release. A session uses the agent's active release from its next turn. A turn that is running ends on the release it started on, and the turns after it run with the changed settings. A session whose requester chose its model keeps that model while the new release's connection offers it. A preview session keeps the release it started on. When a session cannot run the active release (another engine, a model connection that is disabled or gone, a model off the connection's models in use, a runtime version the worker images do not ship, a credential not bound to the agent, a caller limit that keeps who sent a waiting message from what the active release reaches), it carries on with the release it had, and its Slack thread is told once per such release. The check runs again at every turn, so once what held it back is fixed, the next turn runs on the active release. The session response's `agent.release_is_active` carries that comparison, and `agent.release_unapplied_reason` the reason the active release is not used. A session of an archived agent marks the agent's name with an "Archived" badge in the session list and on the session screen; the session response's `agent.archived` carries that state.
+A release ID is the hash of the card, connection, and pinned runtime settings; repeating the same inputs returns the existing release with `created: false`. Its human-readable `label` uses Seoul time (`YYYY-MM-DD_HH:MM:SS`, with `-2`, `-3` suffixes for same-second releases). Releasing the same card on a different connection keeps `version_no` unchanged.
 
 ### Activate
 
-`expected_revision` is the agent's current `activation_revision`. It starts at `-1`. If someone changed it elsewhere first, the response is 409 `REVISION_CONFLICT`.
+Activate a release with `POST /v1/agents/{id}/activate`, passing the agent's current `activation_revision` (`-1` initially) as `expected_revision`. Concurrent updates fail with `409 REVISION_CONFLICT`. Passing an earlier release ID rolls back immediately using the same endpoint.
 
 ```bash
 curl -sS "$API/v1/agents/$AID/activate" "${WEB[@]}" \
@@ -124,37 +122,39 @@ curl -sS "$API/v1/agents/$AID/activate" "${WEB[@]}" \
 }
 ```
 
-A release's `activated_at` is when it was last activated, and `deactivated_at` is when the next activation took its place. The active release has a `deactivated_at` of `null`, and a release that was never activated has both `null`. Both are read from the activation history, so releases activated before these fields existed have them too.
+Each release records `activated_at` (last activation time) and `deactivated_at` (when a newer activation replaced it). `deactivated_at` is `null` for the active release, and both are `null` for releases that have never been activated.
 
-### List and count
+### List and check status
+
+`GET /v1/agents` returns agents newest first (default 50, max 100 per page) and supports `cursor`, `q` (name or slug search), `ids` (comma-separated, up to 100), `connection_id`, and `ownerless=true`. Use `GET /v1/agents/counts` for totals and status buckets.
 
 ```bash
-curl -sS "$API/v1/agents?limit=50" "${WEB[@]}" | jq -c '{n: (.items | length), next_cursor}'
+curl -sS "$API/v1/agents?limit=50" "${WEB[@]}" | jq -c '.items[] | {slug, status, activation}'
 curl -sS "$API/v1/agents/counts" "${WEB[@]}" | jq -c
 ```
 
 ```text
-{"n":1,"next_cursor":null}
+{"slug":"research-bot","status":"active","activation":"active"}
 {"counts":{"all":1,"administered":1,"active":1,"draft":0,"inactive":0,"ownerless":0}}
 ```
 
-The list returns agents newest first (by creation time; agents created at the same moment by ID, descending), `limit` at a time (default 50, at most 100). Send the response's `next_cursor` back as `cursor` for the next page; it is `null` on the last one. Without `cursor` you get the first page only. With `q` (up to 200 characters) you get only agents whose name or slug contains it, ignoring case; with `ids`, agent IDs joined by commas (up to 100), you get only those agents. With `connection_id` you get only agents whose active release runs on that connection; an agent with no active release is left out. In every case the next page comes by the same `cursor`. `GET /v1/agents/counts` returns how many agents the list holds read to its end (`all`), how many of them you administer yourself or through a team (`administered`), how many are on through an active release (`active`), how many are drafts, not archived but with no active release yet (`draft`), how many are in neither (`inactive`), and how many no one administers (`ownerless`). Both need the same permission as the list, and API keys are refused. With `ownerless=true` the list returns only the agents no one administers ([Agents with no administrator](/agents/permissions#agents-with-no-administrator)).
+Check **`activation`**, not `status`, to determine whether people can talk to an agent (a draft still has `status: "active"`).
 
-Each agent in the list has a `status` and an `activation`. `status` is the state of the agent's record, so a draft that was never switched on is `active` too. Do not use it to tell whether an agent is on. Read `activation` for that: `active` once an active release lets people talk to it, `draft` while it has no active release, and `inactive` otherwise (an agent with an active release that is paused, or an archived one). The three values follow the same rules as `active`, `draft` and `inactive` in `GET /v1/agents/counts`, so those three counts add up to `all`. `activation` may gain values; read a value you do not know as not switched on.
+| `activation` value | Meaning |
+| --- | --- |
+| `active` | Has an active release and accepts sessions |
+| `draft` | Not archived, but no active release yet |
+| `inactive` | Paused with a release, or archived |
 
-```bash
-curl -sS "$API/v1/agents?limit=50" "${WEB[@]}" | jq -c '.items[] | {slug, status, activation}'
-```
-
-```text
-{"slug":"research-bot","status":"active","activation":"active"}
-```
+Treat any unrecognized `activation` value as not switched on.
 
 ## Try it before you publish
 
-An agent with an active release is **published**; one without is **unpublished**. An unpublished agent is seen only by its admins (direct admins, members of its admin teams, members of its responsible team) and the workspace's admins. Members of its usage teams and of the holding team do not find it in the list or the counts, and its detail is 404. Once published, it is seen as before.
+An agent with no active release is **unpublished** and visible only to its administrators (individual admins, admin teams, and managing team members) and workspace admins. To test changes privately before publishing:
 
-Send `"activate": false` with a save (`POST /v1/agents`, `PATCH /v1/agents/{id}`) to make the release without turning it on. The response's `release.status` is `saved` and `release_id` names that release. The change stays on the agent's `draft`, and a next save that leaves out the card or the connection goes on from that `draft`, not from the active release. If a newer save landed meanwhile the answer is `superseded`; if the release cannot be made it is `failed` with a reason. Without `activate`, the save turns the release on as before.
+1. Send `"activate": false` with `POST /v1/agents` or `PATCH /v1/agents/{id}`. Werft creates the release without activating it (`release.status: "saved"`) and stores it in the agent's `draft`. Subsequent saves that omit card or connection continue from this `draft`.
+2. Start a [preview session](/sessions/start#preview) with `"preview": true` and the returned `release_id`. Even a release that has never been activated can run in preview.
+3. Once verified, publish it with [Activate](#activate). Activating the release held by `draft` clears `draft`; rolling back to an earlier release leaves `draft` intact.
 
 ```bash
 curl -sS "$API/v1/agents/$AID" -X PATCH "${WEB[@]}" -d '{
@@ -168,25 +168,11 @@ curl -sS "$API/v1/agents/$AID" -X PATCH "${WEB[@]}" -d '{
 {"status":"saved","release_id":"sha256:…"}
 ```
 
-Try that release in a preview session (`POST /v1/sessions` with `"preview": true`, see [Start a session](/sessions/start#preview)); a release never turned on works too. When you are done, turn it on with [Activate](#activate): that is publishing. Activating the release the `draft` holds clears the `draft`; rolling back to an earlier release leaves it.
-
-## The responsible team in the console
-
-The responsible team is the team an agent belongs to. Its members, team leads or not, manage the agent ([Permissions](/agents/permissions#agent-administrators)).
-
-- **New agent**: the first step requires a responsible team. Admins pick from every team, members from the teams they are in. With a single team it is picked for you. A member in no team sees only “You are in no team, so you cannot make an agent. Ask a workspace admin to add you to a team.” and cannot go on.
-- **Agent list**: the table shows the name, engine, status, channels and running sessions, not the responsible team. See the responsible team on the Admins tab of the agent's page.
-- **Admins tab**: the `Responsible team` group at the top shows the current team's name as a link to the team page. Whoever manages the agent picks a team in `Change` beside it and it applies at once; it cannot be cleared. A responsible team with no active member is pointed out. The `Agent admins` list below shows people and teams as the same one-line rows, and choosing from the search results adds at once. When the responsible team is also an admin team, its row says that every member is an admin.
-- **Those who can only read the settings**: they read every setting on the detail page but get no edit, release or connect buttons, and a notice at the top says they can only read. The console does not tell the holding team apart, so it shows the change buttons to the holding team's members too, but when they press one, the server refuses it with `403`.
-- **Outside members**: the agent is not in their list, and opening its detail address shows “Agent not found”, the same as for an agent that does not exist.
-
 ## Bind to a session
 
-Put `agent_release_id` in the session create request. It names the agent. A session always runs the agent's settings as they are now, the connection and model of its active release, and an older release sent starts on the active one. A [preview](#try-it-before-you-publish) is the exception and runs the release sent. If the connection of the release it runs was disabled or the model left its list, the answer is 409 `RELEASE_SPEC_UNAVAILABLE`; make a new release on another connection or model. Use an agent key of that agent. Issue an agent key in the web console, or with the web login cookie by sending `kind: "agent"` and `agent_id` to `POST /v1/api-keys` ([API key](/api-keys)). The SDK has no method for issuing it. Keep the secret in a variable only.
+`agent_release_id` in `POST /v1/sessions` **identifies the agent**. Regular sessions always start on the agent's current active release even if you pass an older release ID; only [preview](#try-it-before-you-publish) sessions pin the release sent. If the release's connection is disabled or its model is no longer on the connection's list, the request returns `409 RELEASE_SPEC_UNAVAILABLE`.
 
-Find the agents you can use and their active release ids with `GET /v1/usable-agents`. It lists only the agents a session could start on now, oldest first, 200 per page. When another page follows, the answer has `next_cursor`; send it as `cursor` to get the next page. The last page has no `next_cursor`. Put an item's `active_release_id` in `agent_release_id`.
-
-`repository_id` is optional. If you omit it, an agent with GitHub settings starts without a repository and attaches only what it needs ([Sessions without a repository](/sessions/without-repository)), and an older agent with no settings starts on its release's repository. The example below names `sample-app` directly and starts on that repository.
+Use `GET /v1/usable-agents` to list agents that can start a session right now along with their `active_release_id` (oldest first, up to 200 per page, paginate with `next_cursor`). Issue an agent API key in the web console or via `POST /v1/api-keys` with `kind: "agent"` ([API keys](/api-keys)). `repository_id` is optional; see [Start without a repository](/sessions/start#without-repository) for what happens when you omit it.
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -204,7 +190,8 @@ const started = await agent.sessions.create({
 console.log(started.status, started.turn_id);
 ```
 
-A person signed in to the web console or Slack answers the permission requests and questions of a session made with an agent key.
+Permission requests and questions in sessions started with an agent key are answered by a signed-in person in the web console or Slack.
+
 </Tab>
 <Tab>
 
@@ -228,15 +215,34 @@ curl -sS "$API/v1/sessions" \
 }
 ```
 
-Reference: [`POST /v1/sessions`](/reference/http-api/sessions/createSession)
+Sending a key outside the workspace (such as `scripts/local.sh key quickstart …`) returns `404` because the release is not found. Reference: [`POST /v1/sessions`](/reference/http-api/sessions/createSession)
 
 </Tab>
 </Tabs>
 
-Sending with a key that is not in the workspace (for example `scripts/local.sh key quickstart …`) returns 404 because the release is not found.
+## Active release changes at turn boundaries
+
+When you activate a new release or roll back to an earlier one, existing sessions **switch to the new active release at the next turn boundary**. Any turn already in progress (including one resuming after waiting for human input) finishes on the release it started with, and the following turn picks up the new settings (model, connection, built-in tools, response language, and card MCP policy).
+
+When a session switches releases between turns, its worker restarts and restores conversation history and workspace files from the latest checkpoint (git-ignored files and background processes are not preserved). If the caller explicitly chose a model and the new connection still offers it, that model is preserved. Preview sessions stay pinned to their starting release and do not follow updates.
+
+If a session cannot apply the new active release, it keeps running on its previous release without stopping, sets `agent.release_is_active` to `false`, and records the cause in `agent.release_unapplied_reason` (posting one notice per release in Slack threads). Once the blocker is fixed, the session switches at the next turn boundary. Common blockers are a different engine, a disabled or missing connection, a model removed from the connection, a runtime version missing from the worker image, an unbound credential, or a queued message whose sender's caller limit conflicts with the new release.
+
+## Archive an agent
+
+Archive (delete) an agent when it is no longer needed to stop new sessions and disconnect integrations.
+
+1. **Web console**: Open the agent detail page, click **Delete agent**, and confirm.
+2. **HTTP API**: Call `DELETE /v1/agents/{id}` with a web login cookie.
+
+```bash
+curl -sS -X DELETE "$API/v1/agents/$AID" "${WEB[@]}" | jq '{receipt_id}'
+```
+
+Archiving cannot be undone. Slack bindings and agent API keys are revoked immediately, and every `/v1/agents/{id}` route returns `404`. Past sessions remain readable with `agent.archived: true` (shown with an **Archived** badge in the console), and the `slug` becomes available for a new agent.
 
 ## Next steps
 
-- [Instructions and description](/agents/instructions-and-roles): name, description and the repository's `AGENTS.md` and `CLAUDE.md`; card fields and versions
-- [Model connections](/run-server/self-hosting/model-connections): connections and their model lists
-- [Permissions](/agents/permissions): tool permissions and agent administrators
+- [Instructions and description](/agents/instructions-and-roles): card fields, versions, and repository `AGENTS.md` / `CLAUDE.md`
+- [Permissions](/agents/permissions): permission modes, approval rules, managing teams, credentials, and MCP servers
+- [Start a session](/sessions/start): repositories, empty workspaces, preview sessions, and `Idempotency-Key`
