@@ -138,6 +138,8 @@ export async function makeFixtureRelease(
     policyPins?: Record<string, unknown>;
     /** Card fields over the bare default, e.g. capabilities a summary reads. */
     card?: Record<string, unknown>;
+    /** The instruction file's length; none by default. */
+    instructionsLength?: number;
   } = {},
 ): Promise<string> {
   const workspaceId = options.workspaceId ?? randomUUID();
@@ -194,6 +196,7 @@ export async function makeFixtureRelease(
     ...(options.policyPins === undefined
       ? {}
       : { policyPins: options.policyPins }),
+    instructionsLength: options.instructionsLength ?? null,
   });
   await db
     .update(agents)

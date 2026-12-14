@@ -12,14 +12,13 @@ import {
   parseJsonBody,
 } from "../../app.ts";
 import type { GitHubWebhookSettingsAdmin } from "../../github-webhook-settings.ts";
-import { mapped } from "../errors.ts";
 
 export function registerGitHubWebhookSettingsRoutes(
   router: ApiRouter,
   admin: GitHubWebhookSettingsAdmin,
 ) {
   apiRoute(router, "getGitHubWebhookSettings", async (context) => {
-    const read = await mapped(() => admin.read(context.get("caller")));
+    const read = await admin.read(context.get("caller"));
     return jsonWithSchema(context, githubWebhookSettingsSchema, read);
   });
 
@@ -28,9 +27,7 @@ export function registerGitHubWebhookSettingsRoutes(
       context,
       updateGitHubWebhookSettingsRequestSchema,
     );
-    const changed = await mapped(() =>
-      admin.change(context.get("caller"), body),
-    );
+    const changed = await admin.change(context.get("caller"), body);
     return jsonWithSchema(
       context,
       updateGitHubWebhookSettingsResponseSchema,
@@ -43,9 +40,7 @@ export function registerGitHubWebhookSettingsRoutes(
       context,
       retryGitHubWebhookUpdatesRequestSchema,
     );
-    const retried = await mapped(() =>
-      admin.retry(context.get("caller"), body),
-    );
+    const retried = await admin.retry(context.get("caller"), body);
     return jsonWithSchema(
       context,
       retryGitHubWebhookUpdatesResponseSchema,

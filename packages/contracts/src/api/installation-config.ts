@@ -50,6 +50,17 @@ export const TURN_YIELD_AFTER_SEC_DEFAULT = 1800;
 /** Read by nothing; kept with its key until the contract drops it. */
 export const CONVERSATION_CELLS_DEFAULT = 8;
 
+/** `host:port`, or `[address]:port`, as the egress proxy's lists write one. */
+const hostPortSchema = z
+  .string()
+  .regex(
+    /^(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?):\d{1,5}$/,
+  )
+  .refine((value) => {
+    const port = Number(value.slice(value.lastIndexOf(":") + 1));
+    return port >= 1 && port <= 65_535;
+  }, "port must be 1 to 65535");
+
 /**
  * The settings of the whole installation an owner keeps in the console, by
  * key. `env` is the variable they were read from before: migrate carries it
@@ -319,6 +330,18 @@ export const INSTALLATION_CONFIG = {
     schema: z.number().int().min(1).max(10_000),
     default: 50,
   },
+  /**
+   * Where a package registry's redirect, or a repository's LFS object, may be
+   * fetched from: the egress proxy follows one only to a host:port here, with
+   * nothing the grant added. Sent on those grants to a proxy that reads it;
+   * an older proxy keeps to its own variable. Its bound is the proxy's on a
+   * grant's lists.
+   */
+  packages_redirect_hosts: {
+    env: "EGRESS_PACKAGES_REDIRECT_ALLOWLIST",
+    schema: z.array(hostPortSchema).max(256),
+    default: [] as string[],
+  },
 } as const;
 
 /** The env variable a key was read from before, if it ever was. */
@@ -415,6 +438,7 @@ export const installationConfigEntriesSchema = z
     task_proposals_closed_per_pass: entrySchema(
       rule("task_proposals_closed_per_pass"),
     ),
+    packages_redirect_hosts: entrySchema(rule("packages_redirect_hosts")),
   } satisfies Record<InstallationConfigKey, z.ZodType>)
   .strict();
 
@@ -474,6 +498,7 @@ export const updateInstallationConfigRequestSchema = z
     task_proposals_closed_per_pass: rule(
       "task_proposals_closed_per_pass",
     ).optional(),
+    packages_redirect_hosts: rule("packages_redirect_hosts").optional(),
   } satisfies Record<InstallationConfigKey, z.ZodType>)
   .strict();
 

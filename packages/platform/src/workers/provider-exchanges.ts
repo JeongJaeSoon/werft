@@ -38,6 +38,8 @@ export type ProviderExchangeDeps = {
     /** The public id of the turn the call was chosen for, as logged. */
     turnId: string | null;
     owner: BudgetOwnerKind | null;
+    /** Only the call's reserve took the account over its line: its cost. */
+    reserveCostUsd?: number;
   }) => Promise<string>;
   /**
    * Keeps an open one of the session's own limits refused on the session,
@@ -164,6 +166,9 @@ export function providerExchangesOf(deps: ProviderExchangeDeps) {
               attemptId: call.attemptId,
               turnId: chosen?.turnId ?? null,
               owner: refusal.owner,
+              ...(refusal.reserveCostUsd === undefined
+                ? {}
+                : { reserveCostUsd: refusal.reserveCostUsd }),
             })
             .then((result) =>
               logger.info("Budget account refusal kept", {

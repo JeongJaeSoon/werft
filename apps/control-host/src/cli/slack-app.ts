@@ -11,6 +11,7 @@ import {
   type SecretKey,
   SessionServiceError,
   type SurfaceAppStore,
+  UsageError,
 } from "@werft-ai/platform";
 import {
   loadSecretKey,
@@ -96,8 +97,6 @@ Exit codes: 0 created, or the agent or workspace already had it, or finalized, o
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export class SlackAppUsageError extends Error {}
-
 export type SlackAppCommand =
   | ({
       command: "create";
@@ -119,8 +118,7 @@ export function parseSlackAppCommand(argv: string[]): SlackAppCommand {
       bot: { type: "string" },
       "replace-uncertain": { type: "boolean" },
     },
-    (error) =>
-      new SlackAppUsageError(withUsage(USAGE, unreadableByCode(error))),
+    (error) => new UsageError(withUsage(USAGE, unreadableByCode(error))),
   );
   const { workspace, agent } = parsed.values;
   const [verb] = parsed.positionals;
@@ -134,15 +132,15 @@ export function parseSlackAppCommand(argv: string[]): SlackAppCommand {
       parsed.values["replace-uncertain"] !== undefined ||
       (verb === "list-bots") !== (bot === undefined)
     ) {
-      throw new SlackAppUsageError(USAGE);
+      throw new UsageError(USAGE);
     }
     if (!UUID.test(agent)) {
-      throw new SlackAppUsageError(`--agent must be a UUID\n${USAGE}`);
+      throw new UsageError(`--agent must be a UUID\n${USAGE}`);
     }
     const agentId = agent.toLowerCase();
     if (bot === undefined) return { command: "list-bots", agentId };
     if (!slackIdSchema.safeParse(bot).success) {
-      throw new SlackAppUsageError(
+      throw new UsageError(
         `--bot must be a Slack user id such as U0123ABC\n${USAGE}`,
       );
     }
@@ -159,10 +157,10 @@ export function parseSlackAppCommand(argv: string[]): SlackAppCommand {
       parsed.values.bot !== undefined ||
       parsed.values["replace-uncertain"] !== undefined
     ) {
-      throw new SlackAppUsageError(USAGE);
+      throw new UsageError(USAGE);
     }
     if (!UUID.test(agent)) {
-      throw new SlackAppUsageError(`--agent must be a UUID\n${USAGE}`);
+      throw new UsageError(`--agent must be a UUID\n${USAGE}`);
     }
     return { command: "finalize", agentId: agent.toLowerCase() };
   }
@@ -175,14 +173,14 @@ export function parseSlackAppCommand(argv: string[]): SlackAppCommand {
     (kind !== "agent" && kind !== "link") ||
     (kind === "agent") !== (agent !== undefined)
   ) {
-    throw new SlackAppUsageError(USAGE);
+    throw new UsageError(USAGE);
   }
   for (const [name, value] of [
     ["--workspace", workspace],
     ["--agent", agent],
   ] as const) {
     if (value !== undefined && !UUID.test(value)) {
-      throw new SlackAppUsageError(`${name} must be a UUID\n${USAGE}`);
+      throw new UsageError(`${name} must be a UUID\n${USAGE}`);
     }
   }
   const common = {
@@ -408,7 +406,7 @@ export async function runSlackApp(
       await database.close();
     }
   } catch (error) {
-    if (error instanceof SlackAppUsageError) {
+    if (error instanceof UsageError) {
       return fail(SLACK_APP_EXIT.usage, error.message);
     }
     if (error instanceof SlackConfigError) {

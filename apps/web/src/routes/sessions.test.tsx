@@ -1103,6 +1103,7 @@ describe("sessions list", () => {
                 release_version_no: 2,
                 release_label: "2026-10-30_14:30:28",
                 release_is_active: true,
+                release_unapplied_reason: null,
                 archived: false,
               },
               created_by: { user_id: OTHER_ID, display_name: "김하나" },
@@ -2169,6 +2170,30 @@ describe("session detail", () => {
     expect(
       screen.queryByText("한도에 도달해 새 턴을 시작하지 않습니다."),
     ).toBeNull();
+  });
+
+  test("a budget account's refusal only the call's reserve made names that cost, not the limit reached", async () => {
+    const refused = {
+      ...detail,
+      attention: {
+        code: "BUDGET_EXCEEDED",
+        reason: "The requester's monthly budget account refused a model call",
+        budget_owner: "user",
+        budget_reserve_cost_usd: "2.867200",
+      },
+    };
+    renderAt(`/sessions/${SESSION_ID}`, {
+      ...detailRoutes,
+      [`GET /v1/sessions/${SESSION_ID}`]: () => json(200, refused),
+      [`GET /v1/sessions/${SESSION_ID}/usage`]: () =>
+        json(200, { ...usage, budget_exceeded: false }),
+    });
+    expect(
+      await screen.findByText(
+        "이번 호출의 최대 예상 비용($2.87)이 남은 예산 기준을 넘어 모델을 부르지 않았습니다.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/이번 달 예산 한도/)).toBeNull();
   });
 
   for (const [session_limit, words] of [

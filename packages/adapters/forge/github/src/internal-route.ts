@@ -6,7 +6,8 @@ import { MAX_INTERNAL_ADDRESS_FILES } from "@werft-ai/contracts";
  * its entries to the configured registry), and it means nothing outside the
  * installation.
  */
-const ROUTES = "(npm|github-npm|rubygems|github-rubygems|go|gosum)";
+const ROUTES =
+  "(npm|github-npm|rubygems|github-rubygems|go|gosum|pypi|pypi-files)";
 
 /** For `git diff -G` (POSIX extended): narrows the diff to the files that matter. */
 export const INTERNAL_ROUTE_PICKAXE = `/packages/${ROUTES}/`;

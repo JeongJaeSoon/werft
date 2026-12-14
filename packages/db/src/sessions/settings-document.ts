@@ -1113,3 +1113,76 @@ function listRowsIn(
     },
   };
 }
+
+/**
+ * The start pass's reads and writes of a repository's network: the console
+ * App's rows and those with their own credential alike, since each is
+ * granted by its git host.
+ */
+export function createRepositoryNetworkCarry(db: Database): {
+  /** Every repository not removed whose network is not written yet. */
+  unjudged(): Promise<Array<{ id: string; url: string }>>;
+  carryOperatorPrivate(
+    id: string,
+  ): Promise<{ outcome: "carried" | "unchanged"; receiptId?: string | null }>;
+} {
+  return {
+    async unjudged() {
+      return db
+        .select({ id: catalogRepositories.id, url: catalogRepositories.url })
+        .from(catalogRepositories)
+        .where(
+          and(
+            isNull(catalogRepositories.removedAt),
+            isNull(catalogRepositories.network),
+          ),
+        )
+        .orderBy(asc(catalogRepositories.id));
+    },
+    carryOperatorPrivate(id) {
+      return db.transaction(async (tx) => {
+        await lockCatalogWrites(tx);
+        // Only a row with no network yet, as for a connection.
+        const [row] = await tx
+          .update(catalogRepositories)
+          .set({ network: "private" })
+          .where(
+            and(
+              eq(catalogRepositories.id, id),
+              isNull(catalogRepositories.removedAt),
+              isNull(catalogRepositories.network),
+            ),
+          )
+          .returning({ url: catalogRepositories.url });
+        if (row === undefined) return { outcome: "unchanged" as const };
+        const workspaceId = await secretOwnerWorkspace(tx);
+        if (workspaceId === null) {
+          return { outcome: "carried" as const, receiptId: null };
+        }
+        const receiptId = randomUUID();
+        await insertReceipt(
+          tx,
+          systemReceipt({
+            id: receiptId,
+            ownerId: workspaceId,
+            actor: null,
+            operation: OPERATIONS.repository,
+            targetRef: {
+              resource: { kind: "workspace", id: workspaceId },
+              workspace_id: workspaceId,
+            },
+            result: {
+              repository_id: id,
+              host: URL.parse(row.url)?.host ?? null,
+              network: "private",
+              by: "env_import",
+            },
+            status: "succeeded",
+            requestId: null,
+          }),
+        );
+        return { outcome: "carried" as const, receiptId };
+      });
+    },
+  };
+}

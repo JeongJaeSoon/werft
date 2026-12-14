@@ -9,7 +9,11 @@ import {
 } from "@werft-ai/contracts";
 import { RequestDeadlineExceededError } from "@werft-ai/db/pool";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
-import { InstallationConfigUnavailableError } from "@werft-ai/platform";
+import {
+  AuthorizationUndecidedError,
+  InstallationConfigUnavailableError,
+  SessionServiceError,
+} from "@werft-ai/platform";
 import {
   INTERACTIVE_CONFIGURATION_ATTRIBUTE,
   STYLE_NONCE_SCRIPT,
@@ -850,6 +854,68 @@ describe("API validation and errors", () => {
     expect(apiErrorResponseSchema.parse(await stale.json()).error.message).toBe(
       "the installation settings could not be read",
     );
+  });
+
+  test("an unwrapped AuthorizationUndecidedError answers the storage 503 and logs the storage warning", async () => {
+    const { logger, sink } = loggerWithMemory();
+    const app = createApiApp({
+      logger,
+      registerRoutes(router) {
+        router.get("/undecided", () => {
+          throw new AuthorizationUndecidedError(
+            Object.assign(new Error("terminating connection"), {
+              code: "57P01",
+            }),
+          );
+        });
+      },
+    });
+    const response = await app.request("/v1/undecided", {
+      headers: { Authorization: bearerFor("local-owner") },
+    });
+    expect(response.status).toBe(503);
+    expect(response.headers.get("Retry-After")).toBe("1");
+    expect(apiErrorResponseSchema.parse(await response.json())).toMatchObject({
+      error: {
+        code: "BACKEND_UNAVAILABLE",
+        message: "Storage is unavailable, retry later",
+        retryable: true,
+      },
+    });
+    expect(
+      sink.records.find(
+        (r) => r.message === "Storage unavailable during API request",
+      ),
+    ).toMatchObject({
+      level: "warn",
+      fields: {
+        method: "GET",
+        path: "/v1/undecided",
+        cause: "sqlstate",
+        sqlstate: "57P01",
+      },
+    });
+  });
+
+  test("a service refusal with no storage cause logs no storage warning", async () => {
+    const { logger, sink } = loggerWithMemory();
+    const app = createApiApp({
+      logger,
+      registerRoutes(router) {
+        router.get("/refused", () => {
+          throw new SessionServiceError("NOT_FOUND", "gone");
+        });
+      },
+    });
+    const response = await app.request("/v1/refused", {
+      headers: { Authorization: bearerFor("local-owner") },
+    });
+    expect(response.status).toBe(404);
+    expect(
+      sink.records.some(
+        (r) => r.message === "Storage unavailable during API request",
+      ),
+    ).toBe(false);
   });
 
   test("validates responses before serializing them", async () => {

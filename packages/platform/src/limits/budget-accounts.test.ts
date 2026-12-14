@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
 import {
   admitsBudgetReserve,
   assertBudgetAmount,
   type BudgetChoice,
   type BudgetRoot,
+  budgetRefusalReason,
   budgetRootOfTurn,
   chooseBudgetAccount,
   personLimitOf,
@@ -83,6 +85,7 @@ describe("chooseBudgetAccount", () => {
 
 describe("budgetRootOfTurn", () => {
   const WEB = { method: "web_session", web_session_id: PERSON };
+  const ROUTINE = randomUUID();
   // The stored requester columns and credential, and the root they give.
   const cases: [
     string,
@@ -200,6 +203,37 @@ describe("budgetRootOfTurn", () => {
       { kind: "none" },
     ],
     [
+      "a routine's run: no person and no key, whoever turned it on",
+      { requesterKind: "routine", requesterId: ROUTINE, requesterAuth: null },
+      { kind: "none" },
+    ],
+    [
+      "a routine's run with a credential this build does not know",
+      {
+        requesterKind: "routine",
+        requesterId: ROUTINE,
+        requesterAuth: { method: "routine" },
+      },
+      { kind: "none" },
+    ],
+    [
+      "a push follow-up of a routine's run",
+      {
+        requesterKind: "agent",
+        requesterId: "agent-1",
+        requesterAuth: {
+          method: "push_decision",
+          root: {
+            requester_kind: "routine",
+            requester_id: ROUTINE,
+            requester_auth: null,
+            via: [],
+          },
+        },
+      },
+      { kind: "none" },
+    ],
+    [
       "a push follow-up whose push turn was not found: unreadable",
       {
         requesterKind: "agent",
@@ -280,6 +314,59 @@ describe("assertBudgetAmount", () => {
     expect(() =>
       assertBudgetAmount({ costUsd: null, tokens: null }),
     ).not.toThrow();
+  });
+});
+
+describe("budgetRefusalReason", () => {
+  const held = (spent: number, reserved: number, tokens = 0) => ({
+    spent: { costUsd: spent, tokens },
+    reserved: { costUsd: reserved, tokens: 0 },
+  });
+  const reserve = { costUsd: 2.87, tokens: 102_400 };
+  test("spent and held a micro-dollar under the line: the reserve took it over", () => {
+    const limit = { costUsd: 1, tokens: null };
+    const under = held(0.5, 0.499999);
+    expect(
+      admitsBudgetReserve({ rootKind: "user", limit, held: under, reserve }),
+    ).toBe(false);
+    expect(budgetRefusalReason({ rootKind: "user", limit, held: under })).toBe(
+      "reserve",
+    );
+    // Spent and held reach the line with no reserve at all.
+    expect(
+      budgetRefusalReason({ rootKind: "user", limit, held: held(0.5, 0.5) }),
+    ).toBe("spent");
+  });
+  test("the agent's own work is judged at its own line", () => {
+    const limit = { costUsd: 1, tokens: null };
+    // What the 12-14 thread saw: $0.033 spent of $1, a $2.87 reserve.
+    expect(
+      budgetRefusalReason({ rootKind: "none", limit, held: held(0.033, 0) }),
+    ).toBe("reserve");
+    expect(
+      budgetRefusalReason({ rootKind: "none", limit, held: held(0.799999, 0) }),
+    ).toBe("reserve");
+    expect(
+      budgetRefusalReason({ rootKind: "none", limit, held: held(0.8, 0) }),
+    ).toBe("spent");
+    // A person's call at the same spend is under its whole line.
+    expect(
+      budgetRefusalReason({ rootKind: "user", limit, held: held(0.8, 0) }),
+    ).toBe("reserve");
+  });
+  test("the token line is judged as the cost line is", () => {
+    const limit = { costUsd: null, tokens: 1_000 };
+    expect(
+      budgetRefusalReason({ rootKind: "user", limit, held: held(0, 0, 999) }),
+    ).toBe("reserve");
+    expect(
+      budgetRefusalReason({ rootKind: "user", limit, held: held(0, 0, 1_000) }),
+    ).toBe("spent");
+  });
+  test("the agent's own work with no limit to hold it was never the reserve's", () => {
+    expect(
+      budgetRefusalReason({ rootKind: "none", limit: null, held: null }),
+    ).toBe("spent");
   });
 });
 

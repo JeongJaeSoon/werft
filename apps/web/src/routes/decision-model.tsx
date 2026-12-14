@@ -101,7 +101,6 @@ export function useDecisionModelSetup(
         open={mode === "add"}
         opener={opener}
         onOpenChange={(next) => setMode(next ? "add" : null)}
-        hosts={connections.data?.credential_hosts ?? null}
         defaults={connections.data?.endpoint_defaults ?? {}}
         onOutcome={report}
       />

@@ -5,9 +5,38 @@ import { recordedExchange } from "../oidc/test-support/recorded-exchange.ts";
 import {
   carryOperatorPrivateConnections,
   carryOperatorPrivateMcpServers,
+  carryOperatorPrivateOnStart,
+  carryOperatorPrivateRepositories,
   connectionNetworkCheck,
+  judgedOnBeat,
+  objectStoreOnBeat,
   privateConnectionOutbound,
 } from "./connection-network.ts";
+
+describe("judgedOnBeat", () => {
+  test("holds the last judgment, and none after one that names no network or fails", async () => {
+    const answers: Array<() => Promise<unknown>> = [
+      async () => ({ network: "public" }),
+      async () => ({ problem: "unreachable" }),
+      async () => ({ network: "private" }),
+      async () => {
+        throw new Error("lookup failed");
+      },
+    ];
+    const asked: string[] = [];
+    const at = judgedOnBeat("http://seaweedfs:8333", async (endpoint) => {
+      asked.push(endpoint);
+      return (await (answers.shift() as () => Promise<never>)()) as never;
+    });
+    const seen = [at.network()];
+    for (let beat = 0; beat < 4; beat += 1) {
+      await at.judge();
+      seen.push(at.network());
+    }
+    expect(seen).toEqual([null, "public", null, "private", null]);
+    expect(new Set(asked)).toEqual(new Set(["http://seaweedfs:8333"]));
+  });
+});
 
 const resolving =
   (answers: Record<string, string[]>, asked: string[] = []) =>
@@ -601,5 +630,246 @@ describe("carryOperatorPrivateMcpServers", () => {
       }),
     ).toEqual({ carried: [], left: [] });
     expect(read).toBe(0);
+  });
+});
+
+describe("carryOperatorPrivateRepositories", () => {
+  test("a repository whose git host is listed and resolves privately is kept as private once; one off the list or refused is not", async () => {
+    const rows: Array<{ id: string; url: string; network: string | null }> = [
+      { id: "ghe", url: "https://ghe.lan:8443/org/app.git", network: null },
+      { id: "dotcom", url: "https://github.com/org/app.git", network: null },
+      { id: "loop", url: "https://loop.lan/org/app.git", network: null },
+    ];
+    const asked: string[] = [];
+    const run = () =>
+      carryOperatorPrivateRepositories({
+        rows: async () => rows.filter((row) => row.network === null),
+        carry: async (id) => {
+          const row = rows.find((one) => one.id === id);
+          if (row === undefined || row.network !== null) {
+            return { outcome: "unchanged" as const };
+          }
+          row.network = "private";
+          return { outcome: "carried" as const };
+        },
+        privateHosts: ["ghe.lan:8443", "loop.lan:443"],
+        network: async (url) => {
+          asked.push(new URL(url).host);
+          return new URL(url).hostname === "loop.lan"
+            ? { problem: "address_not_allowed" }
+            : { network: "private" };
+        },
+      });
+    expect(await run()).toEqual({ carried: ["ghe"], left: ["loop"] });
+    expect(await run()).toEqual({ carried: [], left: ["loop"] });
+    // github.com is not on the list: never looked up, left to each grant.
+    expect(asked).toEqual(["ghe.lan:8443", "loop.lan", "loop.lan"]);
+    expect(rows.map((row) => [row.id, row.network])).toEqual([
+      ["ghe", "private"],
+      ["dotcom", null],
+      ["loop", null],
+    ]);
+  });
+
+  test("with no private allowlist nothing is read", async () => {
+    let read = 0;
+    expect(
+      await carryOperatorPrivateRepositories({
+        rows: async () => {
+          read += 1;
+          return [];
+        },
+        carry: async () => ({ outcome: "unchanged" }),
+        privateHosts: [],
+        network: async () => ({ network: "private" }),
+      }),
+    ).toEqual({ carried: [], left: [] });
+    expect(read).toBe(0);
+  });
+});
+
+describe("carryOperatorPrivateOnStart", () => {
+  type Event = [string, string?, Record<string, unknown>?];
+  function start(
+    over: Partial<Parameters<typeof carryOperatorPrivateOnStart>[0]> = {},
+  ) {
+    const events: Event[] = [];
+    const stop = new AbortController();
+    carryOperatorPrivateOnStart({
+      logger: {
+        info: (message, fields) => events.push(["info", message, fields]),
+        warn: (message, fields) => events.push(["warn", message, fields]),
+      },
+      privateHosts: ["in.corp:4000", "loop.corp:4000"],
+      network: async (url) =>
+        new URL(url).hostname === "in.corp"
+          ? { network: "private" }
+          : { problem: "address_not_allowed" },
+      stop: stop.signal,
+      reread: async () => {
+        events.push(["reread"]);
+      },
+      connections: {
+        rows: async () => [
+          { id: "c-in", entry: { endpoint: "http://in.corp:4000/v1" } },
+          { id: "c-loop", entry: { endpoint: "http://loop.corp:4000/v1" } },
+        ],
+        carry: async () => ({ outcome: "carried" }),
+      },
+      mcpServers: {
+        rows: async () => [
+          {
+            workspaceId: "w",
+            serverId: "m-in",
+            url: "http://in.corp:4000/mcp",
+          },
+          {
+            workspaceId: "w",
+            serverId: "m-loop",
+            url: "http://loop.corp:4000/mcp",
+          },
+        ],
+        carry: async () => ({ outcome: "carried" }),
+      },
+      repositories: {
+        unjudged: async () => [
+          { id: "r-in", url: "https://in.corp:4000/o/a.git" },
+          { id: "r-loop", url: "https://loop.corp:4000/o/a.git" },
+        ],
+        carryOperatorPrivate: async () => ({ outcome: "carried" }),
+      },
+      ...over,
+    });
+    const settled = async (count: number) => {
+      for (let tick = 0; tick < 100 && events.length < count; tick += 1) {
+        await Bun.sleep(1);
+      }
+      await Bun.sleep(5);
+      return events;
+    };
+    return { settled, stop };
+  }
+
+  test("logs what each pass carried and left as the API's start did, and reads the settings again after connections and repositories, not MCP servers", async () => {
+    const events = await start().settled(8);
+    expect(events).toHaveLength(8);
+    expect(events).toContainEqual([
+      "info",
+      "Connections on the private allowlist kept as private",
+      { connection_ids: ["c-in"] },
+    ]);
+    expect(events).toContainEqual([
+      "warn",
+      "Connections on the private allowlist may not be registered as private and stay on the proxy's lists; give each an address that is not loopback or the installation's own",
+      { connection_ids: ["c-loop"] },
+    ]);
+    expect(events).toContainEqual([
+      "info",
+      "MCP servers on the private allowlist kept as private",
+      { server_ids: ["m-in"] },
+    ]);
+    expect(events).toContainEqual([
+      "warn",
+      "MCP servers on the private allowlist may not be registered as private and stay on the proxy's lists; register each again at an address that is not loopback or the installation's own",
+      { server_ids: ["m-loop"] },
+    ]);
+    expect(events).toContainEqual([
+      "info",
+      "Repositories on the private allowlist kept as private",
+      { repository_ids: ["r-in"] },
+    ]);
+    expect(events).toContainEqual([
+      "warn",
+      "Repositories on the private allowlist may not be registered as private and stay on the proxy's lists; give each git host an address that is not loopback or the installation's own",
+      { repository_ids: ["r-loop"] },
+    ]);
+    // Each right after the line of what was carried.
+    const after = events.flatMap((event, index) =>
+      event[0] === "reread" ? [events[index - 1]?.[1]] : [],
+    );
+    expect(after.sort()).toEqual([
+      "Connections on the private allowlist kept as private",
+      "Repositories on the private allowlist kept as private",
+    ]);
+  });
+
+  test("a pass that fails is logged by its error's name, and nothing carried reads nothing again", async () => {
+    const events = await start({
+      connections: {
+        rows: async () => {
+          throw new TypeError("no rows");
+        },
+        carry: async () => ({ outcome: "carried" }),
+      },
+      mcpServers: {
+        rows: async () => [],
+        carry: async () => ({ outcome: "carried" }),
+      },
+      repositories: {
+        unjudged: async () => [],
+        carryOperatorPrivate: async () => ({ outcome: "carried" }),
+      },
+    }).settled(1);
+    expect(events).toEqual([
+      [
+        "warn",
+        "Connections on the private allowlist were not carried",
+        { error_name: "TypeError" },
+      ],
+    ]);
+  });
+
+  test("shut down once a connection is carried, the settings are not read again", async () => {
+    const stop = new AbortController();
+    const events = await start({
+      stop: stop.signal,
+      connections: {
+        rows: async () => [
+          { id: "c-in", entry: { endpoint: "http://in.corp:4000/v1" } },
+        ],
+        carry: async () => {
+          stop.abort();
+          return { outcome: "carried" };
+        },
+      },
+      mcpServers: {
+        rows: async () => [],
+        carry: async () => ({ outcome: "carried" }),
+      },
+      repositories: {
+        unjudged: async () => [],
+        carryOperatorPrivate: async () => ({ outcome: "carried" }),
+      },
+    }).settled(1);
+    expect(events).toEqual([
+      [
+        "info",
+        "Connections on the private allowlist kept as private",
+        { connection_ids: ["c-in"] },
+      ],
+    ]);
+  });
+});
+
+describe("objectStoreOnBeat", () => {
+  test("judges the store's host, at https when no endpoint is set, with that host left out of every ask", async () => {
+    const asked: unknown[] = [];
+    const at = objectStoreOnBeat(
+      "10.0.0.9:8333",
+      undefined,
+      async (_watch, options) => {
+        asked.push(options);
+        return [];
+      },
+    );
+    expect(at.network()).toBeNull();
+    for (let tick = 0; tick < 100 && at.network() === null; tick += 1) {
+      await Bun.sleep(1);
+    }
+    expect(at.network()).toBe("private");
+    expect(await at.deny()).toEqual([]);
+    expect(asked.length).toBeGreaterThan(1);
+    for (const options of asked)
+      expect(options).toEqual({ except: "10.0.0.9:8333" });
   });
 });

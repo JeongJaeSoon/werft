@@ -423,12 +423,12 @@ integration("turn interrupts on PostgreSQL", () => {
       expect.objectContaining({
         event: "control.result",
         message: "Control result recorded",
+        session_id: sessionId,
         fields: expect.objectContaining({
           operation: "interrupt",
           outcome: "completed",
           reason_code: "no_op",
           control_id: accepted.receipt_id,
-          session_id: sessionId,
           duration_ms: 0,
           effect_ms: 0,
         }),

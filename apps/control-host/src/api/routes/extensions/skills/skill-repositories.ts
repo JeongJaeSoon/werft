@@ -28,7 +28,7 @@ import {
   parseJsonBody,
 } from "../../../app.ts";
 import { beyondRequest } from "../../../deadline.ts";
-import { mapped, requireParams } from "../../errors.ts";
+import { requireParams } from "../../errors.ts";
 
 /**
  * The store and the App lookup as a check uses them, each call under a
@@ -94,7 +94,7 @@ export function registerSkillRepositoryRoutes(
   service: SkillRepositoryService,
 ) {
   apiRoute(router, "listSkillRepositories", async (context) => {
-    const listed = await mapped(() => service.list(context.get("caller")));
+    const listed = await service.list(context.get("caller"));
     return jsonWithSchema(context, skillRepositoryListSchema, listed);
   });
 
@@ -103,9 +103,7 @@ export function registerSkillRepositoryRoutes(
       context,
       registerSkillRepositoryRequestSchema,
     );
-    const registered = await mapped(() =>
-      service.register(context.get("caller"), body),
-    );
+    const registered = await service.register(context.get("caller"), body);
     return jsonWithSchema(
       context,
       registerSkillRepositoryResponseSchema,
@@ -116,17 +114,13 @@ export function registerSkillRepositoryRoutes(
 
   apiRoute(router, "getSkillRepository", async (context) => {
     const params = requireParams(context, skillRepositoryParamsSchema);
-    const found = await mapped(() =>
-      service.get(context.get("caller"), params.id),
-    );
+    const found = await service.get(context.get("caller"), params.id);
     return jsonWithSchema(context, skillRepositoryDetailSchema, found);
   });
 
   apiRoute(router, "removeSkillRepository", async (context) => {
     const params = requireParams(context, skillRepositoryParamsSchema);
-    const removed = await mapped(() =>
-      service.remove(context.get("caller"), params.id),
-    );
+    const removed = await service.remove(context.get("caller"), params.id);
     return jsonWithSchema(
       context,
       removeSkillRepositoryResponseSchema,
@@ -136,12 +130,10 @@ export function registerSkillRepositoryRoutes(
 
   apiRoute(router, "checkSkillRepository", async (context) => {
     const params = requireParams(context, skillRepositoryParamsSchema);
-    const checked = await mapped(() =>
-      service.checkNow(
-        context.get("caller"),
-        params.id,
-        context.req.header("If-Match"),
-      ),
+    const checked = await service.checkNow(
+      context.get("caller"),
+      params.id,
+      context.req.header("If-Match"),
     );
     return jsonWithSchema(context, checkSkillRepositoryResponseSchema, checked);
   });
@@ -152,13 +144,11 @@ export function registerSkillRepositoryRoutes(
       context,
       putSkillRepositoryRefRequestSchema,
     );
-    const changed = await mapped(() =>
-      service.setRef(
-        context.get("caller"),
-        params.id,
-        body.ref,
-        context.req.header("If-Match"),
-      ),
+    const changed = await service.setRef(
+      context.get("caller"),
+      params.id,
+      body.ref,
+      context.req.header("If-Match"),
     );
     return jsonWithSchema(
       context,
@@ -170,12 +160,10 @@ export function registerSkillRepositoryRoutes(
   apiRoute(router, "setSkillRepositoryAccess", async (context) => {
     const params = requireParams(context, skillRepositoryParamsSchema);
     await parseJsonBody(context, setSkillRepositoryAccessRequestSchema);
-    const changed = await mapped(() =>
-      service.setAccess(
-        context.get("caller"),
-        params.id,
-        context.req.header("If-Match"),
-      ),
+    const changed = await service.setAccess(
+      context.get("caller"),
+      params.id,
+      context.req.header("If-Match"),
     );
     return jsonWithSchema(
       context,
@@ -190,14 +178,12 @@ export function registerSkillRepositoryRoutes(
       context,
       putSkillRepositorySkillSwitchRequestSchema,
     );
-    const changed = await mapped(() =>
-      service.setSwitch(
-        context.get("caller"),
-        params.id,
-        params.skill_id,
-        body.enabled,
-        context.req.header("If-Match"),
-      ),
+    const changed = await service.setSwitch(
+      context.get("caller"),
+      params.id,
+      params.skill_id,
+      body.enabled,
+      context.req.header("If-Match"),
     );
     return jsonWithSchema(
       context,
@@ -208,9 +194,7 @@ export function registerSkillRepositoryRoutes(
 
   apiRoute(router, "getSkillRepositoryUsage", async (context) => {
     const params = requireParams(context, skillRepositoryParamsSchema);
-    const usage = await mapped(() =>
-      service.usage(context.get("caller"), params.id),
-    );
+    const usage = await service.usage(context.get("caller"), params.id);
     return jsonWithSchema(context, skillRepositoryUsageSchema, usage);
   });
 }

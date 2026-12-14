@@ -8,10 +8,10 @@ import { testCaller } from "@werft-ai/testkit/callers";
 import { type Caller, SessionServiceError } from "../access-control/index.ts";
 import {
   createJudgmentReviewService,
+  type DroppedTallyRow,
   type JudgmentReviewItem,
   type JudgmentTallyRow,
   type TaskProposalTallyRow,
-  type UnlistenedTallyRow,
 } from "./judgment-review.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-000000000011";
@@ -68,7 +68,7 @@ function service(options: {
   allow?: boolean;
   proposals?: TaskProposalTallyRow[];
   proposal?: JudgmentReviewItem["proposal"];
-  unlistened?: UnlistenedTallyRow[];
+  dropped?: DroppedTallyRow[];
 }) {
   const listed: string[][] = [];
   const reasons: (string | undefined)[] = [];
@@ -87,7 +87,7 @@ function service(options: {
     store: {
       now: async () => NOW,
       tallies: async () => options.tallies,
-      unlistenedTallies: async () => options.unlistened ?? [],
+      droppedTallies: async () => options.dropped ?? [],
       recent: async (input) => {
         listed.push(input.channels.map((channel) => channel.channelId));
         reasons.push(input.reason);
@@ -139,6 +139,7 @@ describe("who sees M1's shadow records (a1/S3)", () => {
           { reason: "rate_limited", count: 1 },
         ],
         unlistened_dropped: 0,
+        unjudged_dropped: 0,
       },
     ]);
     // A link and codes only: no text of any message.
@@ -161,23 +162,25 @@ describe("who sees M1's shadow records (a1/S3)", () => {
     expect(read.proposals).toEqual({ count: 0, results: [] });
   });
 
-  test("posts dropped as listening stopped join their channel's row, and a channel with no judgment in the window gets a row of its own", async () => {
+  test("posts dropped as listening stopped or with no judgment join their channel's row, and a channel with no judgment in the window gets a row of its own", async () => {
     const { review, listed } = service({
       tallies: [tally("C0PUBLIC", "public_channel", { count: 2 })],
-      unlistened: [
+      dropped: [
         {
           teamId: TEAM,
           channelId: "C0PUBLIC",
           channelKind: "public_channel",
           m1JudgmentsPerHour: 12,
-          count: 4,
+          unlistened: 4,
+          unjudged: 6,
         },
         {
           teamId: TEAM,
           channelId: "C0QUIET",
           channelKind: null,
           m1JudgmentsPerHour: null,
-          count: 3,
+          unlistened: 3,
+          unjudged: 0,
         },
       ],
     });
@@ -192,6 +195,7 @@ describe("who sees M1's shadow records (a1/S3)", () => {
         speak: 0,
         reasons: [{ reason: "human_conversation", count: 2 }],
         unlistened_dropped: 4,
+        unjudged_dropped: 6,
       },
       {
         slack_team_id: TEAM,
@@ -202,6 +206,7 @@ describe("who sees M1's shadow records (a1/S3)", () => {
         speak: 0,
         reasons: [],
         unlistened_dropped: 3,
+        unjudged_dropped: 0,
       },
     ]);
     expect(listed).toEqual([["C0PUBLIC", "C0QUIET"]]);

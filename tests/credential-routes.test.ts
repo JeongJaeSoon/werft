@@ -241,7 +241,13 @@ async function topology(): Promise<Topology> {
     policy: { allow: [], allowPrivate: upstreams },
     port: 0,
     resolve: async (host) =>
-      isIP(host) !== 0 ? [host] : host === REPOSITORY_HOST ? ["127.0.0.1"] : [],
+      isIP(host) !== 0
+        ? [host]
+        : host === REPOSITORY_HOST
+          ? ["127.0.0.1"]
+          : host === "registry.npmjs.org"
+            ? ["10.20.30.40"]
+            : [],
   });
 
   // A release on the connection, its spec naming that connection's endpoint.
@@ -655,10 +661,10 @@ describe("credential routes end to end", () => {
     expect(direct.status).toBe(401);
   }, 60_000);
 
-  // The public registries are on no list here, as on a proxy whose operator
-  // has not opened them: the claim's packages token is good, the route is
-  // judged, and the registry is still refused before anything is dialled.
-  test("a packages request reaches a registry only through the credential allowlist", async () => {
+  // The public registries are on no list here: the grant marks the registry
+  // public, so the proxy holds it to the public rules by its own name, and a
+  // name that answers a private address is refused before anything is dialled.
+  test("a packages request reaches its registry only under the public rules", async () => {
     const { claim, credentialUrl } = await topology();
     const token = claim.packages?.access.token ?? "";
     expect(token.startsWith("wek_")).toBe(true);
@@ -666,7 +672,9 @@ describe("credential routes end to end", () => {
       headers: { authorization: `Bearer ${token}` },
     });
     expect(metadata.status).toBe(403);
-    expect(await metadata.text()).toContain("egress denied");
+    expect(await metadata.text()).toContain(
+      "egress denied: 10.20.30.40 is private, not public",
+    );
     const publish = await fetch(`${credentialUrl}/packages/npm/left-pad`, {
       method: "PUT",
       headers: { authorization: `Bearer ${token}` },

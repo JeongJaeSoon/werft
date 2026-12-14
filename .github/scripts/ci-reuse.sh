@@ -13,13 +13,15 @@
 # no run saw, the trees differ, and the push runs everything: that
 # combination meets for the first time on main.
 #
-# Reuse is all or nothing for the static checks, the integration domains, the
-# product scenarios and the executable guides, which share the plan's flags. helm-chart,
-# k8s-smoke, sdk-pack-smoke and ui-pack are judged one by one: a PR plan
-# may leave one out where a main push plans it (a release needs the commit, or
-# no path the job builds from changed), and then main still runs it.
-# The conformance suite is not reused: no PR runs it, and ci.yml's `changes`
-# plans it for a main push apart from this script.
+# Reuse is all or nothing for the static checks and the integration domains,
+# which share the plan's flags. helm-chart, k8s-smoke, sdk-pack-smoke and
+# ui-pack are judged one by one: a PR plan may leave one out where a main push
+# plans it (a release needs the commit, or no path the job builds from
+# changed), and then main still runs it.
+# The suites no pull request runs are not reused: the conformance suite, which
+# ci.yml's `changes` plans for a main push apart from this script, and e2e,
+# the executable guides and workspace-quota, which every main push runs as
+# its plan says.
 # Evidence is the job's own test step having run and passed, not the job's
 # conclusion: a skipped plan ends in a green job as well.
 #
@@ -37,7 +39,7 @@
 #
 # env: GH_REPO (owner/name), GH_TOKEN with actions:read and contents:read,
 #      GITHUB_SHA (the pushed commit, checked out), BEFORE_SHA (the push's
-#      before), and the plan: TESTS PRODUCT QUICKSTART HELM K8S SDK_PACK UI_PACK
+#      before), and the plan: TESTS HELM K8S SDK_PACK UI_PACK
 #      DOMAINS (JSON array), DOCS_ONLY, and with TESTS=true INTEGRATION_MATRIX
 #      (the planned integration-domain matrix, one {domain, name} per job) and,
 #      on DOMAINS=["surface"], UNIT_PARTS (the planned unit matrix, one
@@ -48,7 +50,7 @@ set -euo pipefail
 
 : "${GH_REPO:?}" "${GITHUB_SHA:?}"
 before=${BEFORE_SHA:-}
-for flag in TESTS PRODUCT QUICKSTART HELM K8S SDK_PACK UI_PACK DOCS_ONLY; do
+for flag in TESTS HELM K8S SDK_PACK UI_PACK DOCS_ONLY; do
   case "${!flag:-}" in
     true | false) ;;
     *) echo "::error::ci-reuse.sh: $flag must be true or false" >&2; exit 2 ;;
@@ -207,18 +209,6 @@ if [ "$TESTS" = true ]; then
       [.[] | select("check (\(.part))" as $name
         | [$jobs[] | select(.name == $name)] | length == 0)]' <<<"$UNIT_PARTS")
   fi
-fi
-if [ "$PRODUCT" = true ]; then
-  for shard in 1 2 3; do
-    need step_passed "e2e (scenario ${shard}/3)" "Alpha path against the compose stack"
-  done
-  if jq -e 'index("docker") != null' <<<"$judged" >/dev/null; then
-    need step_passed workspace-quota "Workspace suite against a quota-capable daemon"
-  fi
-fi
-if [ "$QUICKSTART" = true ]; then
-  need step_passed "quickstart (docs/quickstart.md)" "docs/quickstart.md"
-  need step_passed "quickstart (reference/api-guide.mdx)" "reference/api-guide.mdx"
 fi
 [ "$core" = true ] || none "PR #${number}'s run ${run_id} did not run and pass: ${missing}"
 

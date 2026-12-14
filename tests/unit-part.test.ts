@@ -4,6 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { discover } from "../.github/scripts/test-files.ts";
 import {
+  DOCS_PARTS,
+  docsFiles,
+  docsPart,
   matrix,
   PARTS,
   partOf,
@@ -326,10 +329,62 @@ describe("unit-part.ts", () => {
       ["matrix", "--paths", "x"],
       ["matrix", "--exclude-surface", "--paths"],
       ["packages", "--paths", "x"],
+      ["docs"],
+      ["docs", "0"],
+      ["docs", "4"],
+      ["docs", "1.5"],
+      ["docs", "1", "2"],
     ]) {
       const outcome = await part(args);
       expect(outcome.exitCode).toBe(2);
       expect(outcome.stderr).toContain("usage:");
     }
+  });
+});
+
+describe("docs-checks parts", () => {
+  const pageTests = [
+    "./apps/control-host/src/api/werft-docs.test.ts",
+    "./apps/control-host/src/api/werft-test-questions.test.ts",
+    "./packages/platform/src/extensions/builtin/parts/docs.test.ts",
+  ];
+
+  test("the parts cover tests/ and the docs page tests exactly once", async () => {
+    const outcomes = await Promise.all(
+      Array.from({ length: DOCS_PARTS }, (_, i) => part(["docs", `${i + 1}`])),
+    );
+    for (const outcome of outcomes) {
+      expect(outcome.exitCode).toBe(0);
+      expect(outcome.lines.length).toBeGreaterThan(0);
+    }
+    const all = outcomes.flatMap((outcome) => outcome.lines);
+    expect(new Set(all).size).toBe(all.length);
+    const tests = discover(repo, ["tests/"])
+      .filter((path) => path.startsWith("tests/"))
+      .map((path) => `./${path}`);
+    expect(all.sort()).toEqual([...tests, ...pageTests].sort());
+    expect(all).toContain("./tests/unit-part.test.ts");
+  });
+
+  test("a docs page test that moves fails the plan, not a quiet skip", () => {
+    const suite = discover(repo, ["tests", "packages", "apps", "examples"]);
+    expect(() =>
+      docsFiles(suite.filter((path) => !path.endsWith("werft-docs.test.ts"))),
+    ).toThrow("docs tests missing from the suite");
+    expect(() => docsPart(["tests/a.test.ts"], 2)).toThrow(
+      "docs part 2 has no files",
+    );
+  });
+
+  test("the workflow runs one job per part", () => {
+    const workflow = Bun.YAML.parse(
+      readFileSync(join(repo, ".github/workflows/ci.yml"), "utf8"),
+    );
+    const job = workflow.jobs["docs-checks"];
+    expect(job.strategy).toEqual({
+      "fail-fast": false,
+      matrix: { part: Array.from({ length: DOCS_PARTS }, (_, i) => i + 1) },
+    });
+    expect(job.name).toBe(`docs-checks (\${{ matrix.part }}/${DOCS_PARTS})`);
   });
 });

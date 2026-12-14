@@ -304,12 +304,14 @@ export function scripted(
   steps: Step[],
   final: string,
   finalDelayMs?: number,
+  thinking?: boolean,
 ): string {
   const spec = {
     id,
     steps,
     final,
     ...(finalDelayMs === undefined ? {} : { finalDelayMs }),
+    ...(thinking ? { thinking } : {}),
   };
   return `GATE-SPEC ${JSON.stringify(spec)}`;
 }

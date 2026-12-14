@@ -40,6 +40,36 @@ describe("the proxy's log", () => {
     });
   });
 
+  test("lifts the identity keys to the top, masked, the turn as text", () => {
+    const lines: string[] = [];
+    createProxyLogger("info", (line) => lines.push(line)).warn("proxy.probe", {
+      session_id: "https://agent:tok123@fake-git:3000/a.git",
+      attempt_id: "Bearer abc123",
+      turn_id: 7,
+      purpose: "provider",
+    });
+
+    const text = lines.join("\n");
+    expect(text).not.toContain("abc123");
+    expect(text).not.toContain("tok123");
+    const record = JSON.parse(lines[0] ?? "{}");
+    expect(record).toMatchObject({
+      session_id: "https://[REDACTED]@fake-git:3000/a.git",
+      attempt_id: "Bearer [REDACTED]",
+      turn_id: "7",
+      fields: { purpose: "provider" },
+    });
+    expect(Object.keys(record)).toEqual([
+      "timestamp",
+      "level",
+      "message",
+      "session_id",
+      "turn_id",
+      "attempt_id",
+      "fields",
+    ]);
+  });
+
   test("writes an Error given as the error field as the record's masked error", () => {
     const failure = () =>
       Object.assign(new TypeError("connect refused for Bearer abc123"), {

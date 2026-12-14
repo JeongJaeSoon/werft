@@ -369,5 +369,10 @@
         "바뀐-이름과-운영자가-할-일"
       ]
     }
-  }
+  },
+  "/ui": "/ui/package",
+  "/ui/install": "/ui/package",
+  "/ui/session-blocks": "/ui/package",
+  "/ui/tables": "/ui/package",
+  "/ui/theme": "/ui/package"
 }

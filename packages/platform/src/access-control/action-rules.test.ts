@@ -57,6 +57,7 @@ describe("the tables read off the action rules", () => {
       ["variable.agent.manage", ["admin"]],
       ["binding.manage", ["admin"]],
       ["binding.approve", []],
+      ["routine.manage", ["admin"]],
       ["session.audit_read", ["admin"]],
       ["session.admin_list", ["admin"]],
       ["session.cleanup_restore", ["admin"]],
@@ -98,6 +99,7 @@ describe("the tables read off the action rules", () => {
       "egress_destination.read",
       "egress_request.create",
       "judgment.read",
+      "routine.manage",
       "usage.agent_read",
       "usage.people_read",
       "variable.agent.manage",
@@ -170,7 +172,6 @@ describe("judgedAction", () => {
     expect(
       AUTHORIZATION_ACTION_VALUES.filter((action) => !judgedAction(action)),
     ).toEqual([
-      "routine.manage",
       "memory.read",
       "memory.write",
       "artifact.read",

@@ -2892,6 +2892,83 @@
       "when": 1797155094179,
       "tag": "0507_judgment_tallies_unlistened_count",
       "breakpoints": true
+    },
+    {
+      "idx": 508,
+      "version": "7",
+      "when": 1797167381733,
+      "tag": "0508_conversation_lease_beat",
+      "breakpoints": true
+    },
+    {
+      "idx": 509,
+      "version": "7",
+      "when": 1797179345880,
+      "tag": "0509_session_release_unapplied",
+      "breakpoints": true
+    },
+    {
+      "idx": 510,
+      "version": "7",
+      "when": 1797214366996,
+      "tag": "0510_release_instructions_length",
+      "breakpoints": true
+    },
+    {
+      "idx": 511,
+      "version": "7",
+      "when": 1797215893140,
+      "tag": "0511_session_forks",
+      "breakpoints": true
+    },
+    {
+      "idx": 512,
+      "version": "7",
+      "when": 1797240804960,
+      "tag": "0512_routines",
+      "breakpoints": true
+    },
+    {
+      "idx": 513,
+      "version": "7",
+      "when": 1797242752561,
+      "tag": "0513_egress_cas",
+      "breakpoints": true
+    },
+    {
+      "idx": 514,
+      "version": "7",
+      "when": 1797243857922,
+      "tag": "0514_egress_bundles",
+      "breakpoints": true
+    },
+    {
+      "idx": 515,
+      "version": "7",
+      "when": 1797248875398,
+      "tag": "0515_routine_notice_kind",
+      "breakpoints": true
+    },
+    {
+      "idx": 516,
+      "version": "7",
+      "when": 1797255017696,
+      "tag": "0516_turn_permit_reserve_cost",
+      "breakpoints": true
+    },
+    {
+      "idx": 517,
+      "version": "7",
+      "when": 1797257334358,
+      "tag": "0517_catalog_repositories_network",
+      "breakpoints": true
+    },
+    {
+      "idx": 518,
+      "version": "7",
+      "when": 1797260858104,
+      "tag": "0518_routine_run_end_tokens",
+      "breakpoints": true
     }
   ]
 }
