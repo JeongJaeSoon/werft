@@ -612,6 +612,9 @@ function useErrorHandlers(
       );
     }
     logger.error("Unhandled API request error", {
+      // The logger lifts an Error to the record's masked `error`; a thrown
+      // value that is not an Error is never logged.
+      ...(error instanceof Error ? { error } : {}),
       error_name: error instanceof Error ? error.name : "UnknownError",
       method: context.req.method,
       path: context.req.path,
