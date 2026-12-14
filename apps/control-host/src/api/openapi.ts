@@ -85,6 +85,7 @@ import {
   createInviteResponseSchema,
   createLoginProviderRequestSchema,
   createPushRequestRequestSchema,
+  createRoutineRequestSchema,
   createSessionRequestSchema,
   createSessionResponseSchema,
   createSettingsConnectionRequestSchema,
@@ -98,6 +99,7 @@ import {
   deleteEgressDestinationResponseSchema,
   deleteEnvVariableResponseSchema,
   deleteGitHubAppResponseSchema,
+  deleteRoutineResponseSchema,
   deleteSlackAppResponseSchema,
   deleteSlackSecretResponseSchema,
   deleteTeamResponseSchema,
@@ -129,6 +131,7 @@ import {
   getGitHubAppResponseSchema,
   getGitHubRepositoryAppPinsResponseSchema,
   getReceiptResponseSchema,
+  getRoutineQuerySchema,
   getSessionResponseSchema,
   getSlackAppBotsResponseSchema,
   getSlackAppManifestResponseSchema,
@@ -214,6 +217,7 @@ import {
   listOwnerlessAgentsResponseSchema,
   listPendingRequestsResponseSchema,
   listPushRequestsResponseSchema,
+  listRoutinesResponseSchema,
   listSessionAchievementsResponseSchema,
   listSessionCheckpointsQuerySchema,
   listSessionCheckpointsResponseSchema,
@@ -274,6 +278,7 @@ import {
   postSessionAnswerResponseSchema,
   postSessionMessageRequestSchema,
   postSessionMessageResponseSchema,
+  previewRoutineRequestSchema,
   providerLoginCallbackRequestSchema,
   providerLoginCallbackResponseSchema,
   pullRequestReviewParamsSchema,
@@ -371,6 +376,10 @@ import {
   revokeOtherLoginSessionsResponseSchema,
   rotateEgressCaRequestSchema,
   rotateEgressCaResponseSchema,
+  routineCountsSchema,
+  routineDetailSchema,
+  routineIdParamsSchema,
+  routineReceiptResponseSchema,
   type SessionScope,
   SLACK_INSTALL_STATE_TTL_SECONDS,
   saveAgentResponseSchema,
@@ -971,6 +980,14 @@ const responseComponents = {
   MemoryIndexResponse: memoryIndexResponseSchema,
   AgentMemoryAccessResponse: agentMemoryAccessResponseSchema,
   AgentDmSettings: agentDmSettingsSchema,
+  ListRoutinesResponse: listRoutinesResponseSchema,
+  PreviewRoutineRequest: previewRoutineRequestSchema,
+  RoutineCounts: routineCountsSchema,
+  CreateRoutineRequest: createRoutineRequestSchema,
+  RoutineReceiptResponse: routineReceiptResponseSchema,
+  GetRoutineQuery: getRoutineQuerySchema,
+  RoutineDetail: routineDetailSchema,
+  DeleteRoutineResponse: deleteRoutineResponseSchema,
   PutAgentMemoryAccessRequest: putAgentMemoryAccessRequestSchema,
   MemoryCeiling: memoryCeilingSchema,
   EraseMemoryRevisionResponse: eraseMemoryRevisionResponseSchema,
@@ -1293,6 +1310,25 @@ const EXAMPLE_GITHUB_CONNECTION = {
 };
 const EXAMPLE_USER_ID = "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35";
 const EXAMPLE_AGENT_ID = "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d";
+const EXAMPLE_ROUTINE = {
+  id: "2f6c8e1a-4b7d-4c9e-a1f3-6d8b0c2e4a57",
+  agent_id: EXAMPLE_AGENT_ID,
+  name: "Yesterday's failed deploys",
+  instructions: "Sum up yesterday's failed deploys and who is looking at each.",
+  schedule: { kind: "weekdays", time: "09:00" },
+  time_zone: "Asia/Seoul",
+  channel_id: "C0123456789",
+  thread_ts: null,
+  run_token_max: 200000,
+  state: "on",
+  paused_reason: null,
+  next_run_at: "2026-12-15T00:00:00.000Z",
+  consecutive_misses: 0,
+  created_by_user_id: EXAMPLE_USER_ID,
+  created_at: "2026-12-14T02:10:00.000Z",
+};
+const ROUTINE_WHO_SEES =
+  "Whoever may read the agent sees its routines, instructions included. Someone who may start work in the routine's channel but not read the agent gets `instructions` null in the answer to stopping or making one.";
 const VARIABLES_RETIRED =
   "Retired with user variables: nothing registers or reads one, a new session runs without them, and a card's `capabilities.env` is stored but no longer used. Answered 410 ENDPOINT_RETIRED with `details.reason_code` `user_variables_retired`, whatever is sent, and nothing is read or stored; the checks the protected `/v1` routes share come first. The route will be removed in a later release.";
 const VARIABLE_DELETE_ONLY =
@@ -8616,6 +8652,167 @@ export const API_ROUTE_DECLARATIONS = [
   },
   {
     method: "get",
+    path: "/v1/agents/{id}/routines",
+    operationId: "listAgentRoutines",
+    tag: "Agents",
+    summary: "The agent's routines",
+    description: `The agent's routines that are on or paused, newest first, with \`on_count\`, how many are on, and \`runs_within_day\`, how many runs those have in the next 24 hours. The counts are only shown: no number of routines or runs is refused. ${ROUTINE_WHO_SEES} Signed in; API keys are refused. It changes nothing.`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "ListRoutinesResponse",
+      description: "The routines and the counts.",
+      example: { on_count: 1, runs_within_day: 1, items: [EXAMPLE_ROUTINE] },
+    },
+    errors: [401, 403, 404, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/agents/{id}/routines/preview",
+    operationId: "previewAgentRoutine",
+    tag: "Agents",
+    summary: "The counts the agent would show with one more routine",
+    description:
+      "`on_count` and `runs_within_day` as the agent's routine list would show them with this routine on, counted in. Nothing is saved and nothing is refused for its count. Judged as making it: whoever may start work through the binding (`session.submit` on it). The binding must be the agent's and live, in a Slack channel; a DM binding is 400 `binding_not_channel`. A time zone not known here, a date not on the calendar, or a schedule that can never run is 400 with `details.reason_code`. Signed in; API keys are refused.",
+    auth: "session",
+    body: "PreviewRoutineRequest",
+    requestExample: {
+      schedule: { kind: "weekdays", time: "09:00" },
+      time_zone: "Asia/Seoul",
+      binding_id: "6f1d3b5a-8c2e-4a7f-9b0d-1e3c5a7b9d20",
+    },
+    success: {
+      status: 200,
+      schema: "RoutineCounts",
+      description: "The counts with this routine in.",
+      example: { on_count: 2, runs_within_day: 2 },
+    },
+    errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/agents/{id}/routines",
+    operationId: "createAgentRoutine",
+    tag: "Agents",
+    summary: "Make a routine: the agent's task on a schedule in a channel",
+    description:
+      "Turns a routine on: at each scheduled time the agent is asked `instructions` in the binding's Slack channel, in a new thread under a notice each run, or in `thread_ts` when given. `run_token_max` (default null: none) is the tokens one run may use before its session pauses; it must be a whole number above zero. Judged as a start through the binding (`session.submit` on it); the binding must be the agent's and live, in a Slack channel (a DM binding is 400 `binding_not_channel`). However many routines the agent has, making one is not refused. A one-time routine whose time is past is 400 `no_run_left`; a time zone, date or schedule that cannot run is 400 with `details.reason_code`. Writes a `create_routine` receipt. A replayed Idempotency-Key answers the routine it made with 200. Signed in; API keys are refused.",
+    auth: "session",
+    body: "CreateRoutineRequest",
+    requestExample: {
+      name: "Yesterday's failed deploys",
+      instructions:
+        "Sum up yesterday's failed deploys and who is looking at each.",
+      schedule: { kind: "weekdays", time: "09:00" },
+      time_zone: "Asia/Seoul",
+      binding_id: "6f1d3b5a-8c2e-4a7f-9b0d-1e3c5a7b9d20",
+      run_token_max: 200000,
+    },
+    success: {
+      status: 201,
+      schema: "RoutineReceiptResponse",
+      description: "Made and on; the receipt that records it.",
+      example: { routine: EXAMPLE_ROUTINE, receipt_id: EXAMPLE_RECEIPT_ID },
+    },
+    errors: [...CONFLICTS, 403, 413, 503],
+    errorCodes: { 409: ["IDEMPOTENCY_CONFLICT"] },
+  },
+  {
+    method: "get",
+    path: "/v1/routines/{id}",
+    operationId: "getRoutine",
+    tag: "Agents",
+    summary: "A routine and its runs",
+    description: `The routine and its runs, newest scheduled time first, \`limit\` per page; pass \`next_cursor\` back as \`cursor\` for the next page. Each run's \`tokens_used\` is what its session used from the run's start: to now while it is \`open\`, to its end once ended; null for a skipped run, one with no session, and one that ended before this was kept. A \`skipped\` run with \`reason\` \`server_down\` stands for \`missed_count\` scheduled times the server was down for. ${ROUTINE_WHO_SEES} A deleted routine, or one of another workspace, is 404. Signed in; API keys are refused. It changes nothing.`,
+    auth: "session",
+    query: "GetRoutineQuery",
+    success: {
+      status: 200,
+      schema: "RoutineDetail",
+      description: "The routine and one page of its runs.",
+      example: {
+        routine: EXAMPLE_ROUTINE,
+        runs: [
+          {
+            id: "9a3e5c7b-1d2f-4e6a-8b0c-3d5f7a9c1e42",
+            scheduled_at: "2026-12-14T00:00:00.000Z",
+            state: "ended",
+            reason: null,
+            missed_count: 0,
+            session_id: EXAMPLE_SESSION_ID,
+            tokens_used: 48210,
+            ended_at: "2026-12-14T00:03:12.000Z",
+          },
+        ],
+        next_cursor: null,
+      },
+    },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/routines/{id}/pause",
+    operationId: "pauseRoutine",
+    tag: "Agents",
+    summary: "Stop a routine",
+    description:
+      "Pauses the routine: no run is opened until it is turned on again; a run already open goes on. Whoever may start work in its channel (`session.submit` on the agent's live binding there) may stop it, as may those with `routine.manage` on the agent. Writes a `pause_routine` receipt; a routine already paused writes none and `receipt_id` is null. Signed in; API keys are refused.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "RoutineReceiptResponse",
+      description: "Paused; the receipt, or null when it already was.",
+      example: {
+        routine: {
+          ...EXAMPLE_ROUTINE,
+          state: "paused",
+          paused_reason: "person",
+        },
+        receipt_id: EXAMPLE_RECEIPT_ID,
+      },
+    },
+    errors: [401, 403, 404, 503],
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/routines/{id}/resume",
+    operationId: "resumeRoutine",
+    tag: "Agents",
+    summary: "Turn a routine on again",
+    description:
+      "Turns the routine on from its next scheduled time after now, its misses in a row cleared; times that passed while it was paused are not run. Its maker and those with `routine.manage` on the agent. A one-time routine whose time is past is 400 `no_run_left`. Writes a `resume_routine` receipt; a routine already on writes none and `receipt_id` is null. Signed in; API keys are refused.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "RoutineReceiptResponse",
+      description: "On; the receipt, or null when it already was.",
+      example: { routine: EXAMPLE_ROUTINE, receipt_id: EXAMPLE_RECEIPT_ID },
+    },
+    errors: [400, 401, 403, 404, 503],
+    idempotent: false,
+  },
+  {
+    method: "delete",
+    path: "/v1/routines/{id}",
+    operationId: "deleteRoutine",
+    tag: "Agents",
+    summary: "Delete a routine",
+    description:
+      "The routine opens no more runs and is no longer listed; its runs are kept as a record, and a run already open goes on. Its maker and those with `routine.manage` on the agent. Writes a `delete_routine` receipt; a routine already deleted is 404. Signed in; API keys are refused.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "DeleteRoutineResponse",
+      description: "Deleted; the receipt that records it.",
+      example: { receipt_id: EXAMPLE_RECEIPT_ID },
+    },
+    errors: [401, 403, 404, 503],
+    idempotent: false,
+  },
+  {
+    method: "get",
     path: "/v1/workspaces/{id}/memory-ceiling",
     operationId: "getMemoryCeiling",
     tag: "Workspace settings",
@@ -11853,6 +12050,7 @@ function paramsSchemaFor(path: string): z.ZodObject {
     return conversationTurnParamsSchema;
   }
   if (path.startsWith("/v1/agents/{id}")) return agentIdParamsSchema;
+  if (path.startsWith("/v1/routines/{id}")) return routineIdParamsSchema;
   if (path === "/v1/ownerless-agents/{id}/admins") return agentIdParamsSchema;
   if (path.startsWith("/v1/teams/{team_id}/members/"))
     return teamMemberParamsSchema;

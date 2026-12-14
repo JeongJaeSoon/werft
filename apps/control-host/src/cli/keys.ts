@@ -51,7 +51,7 @@ function scopesOption(value: string): SessionScope[] {
   try {
     return parseScopes(value);
   } catch (error) {
-    throw new Error(`${messageOf(error)}\n${USAGE}`);
+    throw new Error(`${messageOf(error)}\n${USAGE}`, { cause: error });
   }
 }
 

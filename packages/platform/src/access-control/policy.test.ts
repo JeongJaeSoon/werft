@@ -436,7 +436,7 @@ describe("authorize", () => {
     expect(
       await decide(
         request(web, {
-          action: "routine.manage",
+          action: "memory.read",
           resource: {
             kind: "workspace",
             id: WORKSPACE_A,
@@ -1278,6 +1278,7 @@ describe("authorize, for any caller, action and store failure", () => {
     "agent.manage": { roles: ["admin"], agentAdmin: true },
     "binding.manage": { roles: ["admin"], agentAdmin: true },
     "binding.approve": { roles: [], agentAdmin: true },
+    "routine.manage": { roles: ["admin"], agentAdmin: true },
   };
   const ON_WORKSPACE = [
     "workspace.manage",

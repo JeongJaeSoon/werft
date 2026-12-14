@@ -165,4 +165,49 @@ integration("routine claims racing on PostgreSQL", () => {
     expect(runs.map((run) => run.scheduledAt)).toEqual([dueOf(routine)]);
     expect(counted).toEqual({ runs: "1", scheduled: "1" });
   });
+
+  test("a run's session tokens at its end and now read as numbers past 32 bits", async () => {
+    const store = createPostgresRoutineStore(db);
+    // The races above leave routines due; only this test's are claimed.
+    await db.execute(
+      sql`UPDATE routines SET state = 'paused', paused_reason = 'person' WHERE state = 'on'`,
+    );
+    const tokens = (n: number) =>
+      db.execute(
+        sql`UPDATE sessions SET provider_tokens = ${n} WHERE id = ${world.sessionId}::uuid`,
+      );
+    const claimed = async () => {
+      const routine = await store.create(routineInput(world));
+      const claim = await store.claim(({ routine: held }) => ({
+        start: dueOf(held),
+        skipped: null,
+        nextRunAt: dueOf(held) + DAY,
+        countsAsMiss: false,
+      }));
+      if (claim?.run == null || claim.routine.id !== routine.id) {
+        throw new Error("no run of the new routine");
+      }
+      await store.attachRunSession(claim.run.id, {
+        sessionId: world.sessionId,
+        sessionTokensAtStart: 5_000_000_000,
+        turnSequence: 1,
+        noticeTs: null,
+      });
+      return claim.run;
+    };
+    await tokens(6_000_000_000);
+    const ending = await claimed();
+    await store.finishRun(ending.id, "ended");
+    const open = await claimed();
+    await tokens(7_000_000_000);
+    const read = async (routineId: string) =>
+      (await store.runPage(routineId, { size: 5 })).runs.map((run) => [
+        run.sessionTokensAtEnd,
+        run.sessionTokensNow,
+      ]);
+    expect([await read(ending.routineId), await read(open.routineId)]).toEqual([
+      [[6_000_000_000, null]],
+      [[null, 7_000_000_000]],
+    ]);
+  });
 });

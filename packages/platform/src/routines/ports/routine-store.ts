@@ -4,6 +4,7 @@ import type {
   RoutineTimeZone,
 } from "@werft-ai/contracts";
 import { AppError } from "@werft-ai/runtime-core";
+import type { Principal } from "../../access-control/index.ts";
 import type { RoutineTick } from "../routine-tick.ts";
 
 // Times are epoch ms, read on the database's clock.
@@ -74,7 +75,46 @@ export type RoutineRunRecord = {
   turnSequence: number | null;
   /** The session's provider tokens when the run opened. */
   sessionTokensAtStart: number | null;
+  /**
+   * The session's provider tokens when the run ended; null while it is open,
+   * and on a run that ended with no session or before this was kept.
+   */
+  sessionTokensAtEnd: number | null;
   endedAt: number | null;
+};
+
+/** A run as the console reads it. */
+export type RoutineRunRead = RoutineRunRecord & {
+  /** Its session's provider tokens now; read only while the run is open. */
+  sessionTokensNow: number | null;
+};
+
+export type RoutineRunPage = {
+  /** Newest scheduled time first. */
+  runs: RoutineRunRead[];
+  nextCursor: string | null;
+};
+
+/** Who changed a routine, for the receipt the change writes with it. */
+export type RoutineAudit = { principal: Principal; receiptId: string };
+
+export type RoutineCreateAudit = RoutineAudit & {
+  idempotencyKey: string;
+  payloadHash: string;
+};
+
+export type RoutineCreateResult =
+  | {
+      outcome: "created" | "replayed";
+      routine: RoutineRecord;
+      receiptId: string;
+    }
+  | { outcome: "conflict" };
+
+/** `receiptId` is null when the routine was already where it was asked to go. */
+export type RoutineMoveResult = {
+  routine: RoutineRecord;
+  receiptId: string | null;
 };
 
 export type ClaimedRoutine = {
@@ -148,4 +188,32 @@ export interface RoutineStore {
   ): Promise<RoutineRunRecord>;
   /** The routine's runs, newest scheduled time first. */
   runs(routineId: string): Promise<RoutineRunRecord[]>;
+  /** The agent's routines not deleted, newest first. */
+  list(workspaceId: string, agentId: string): Promise<RoutineRecord[]>;
+  /** A page of the routine's runs, `size` at most. */
+  runPage(
+    routineId: string,
+    page: { cursor?: string; size: number },
+  ): Promise<RoutineRunPage>;
+  /**
+   * `create` with a `create_routine` receipt, once per idempotency key: the
+   * key again with the same payload answers the routine it made.
+   */
+  createAudited(
+    input: RoutineCreateInput,
+    audit: RoutineCreateAudit,
+  ): Promise<RoutineCreateResult>;
+  /**
+   * `pause` (by a person), `resume` or `remove` of a routine of the
+   * workspace, with its receipt. Null when the workspace has no such routine.
+   */
+  moveAudited(
+    workspaceId: string,
+    routineId: string,
+    move:
+      | { to: "paused" }
+      | { to: "on"; nextRunAt: number | null }
+      | { to: "deleted" },
+    audit: RoutineAudit,
+  ): Promise<RoutineMoveResult | null>;
 }
