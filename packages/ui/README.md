@@ -163,7 +163,7 @@ Tailwind에는 `theme.css`가 이어 붙인다(`--color-surface: var(--werft-col
 
 테두리는 입력칸·버튼·칩/배지·라디오 선택 카드 같은 조작 대상에만 둔다. 계정·키·App·기능·규칙 목록과 표는 외곽 프레임 없이 행 사이 선으로 구분한다(`RowList`·`GridTable`의 `framed={false}`). 안내 문단과 요약·검토 구역도 별도 테두리로 감싸지 않는다. 오류·위험 안내는 글자·아이콘·의미 있는 배경색을 유지하며 장식 테두리만 뺀다. 대화상자·시트의 경계와 내부 입력 컨트롤은 유지한다.
 
-왼쪽 색 세로선·그라데이션·글로우·이모지 라벨·대문자 작은 라벨·알약 남발 같은 AI가 만든 티를 쓰지 않는다. 구분은 배경 톤·얇은 전체 테두리·아이콘·제목 굵기로 한다. 알약 모양은 상태 표지와 개수 배지에만 쓴다. 대화에서 내가 쓴 글은 오른쪽 말풍선, 다른 사람과 에이전트의 글은 왼쪽이다.
+왼쪽 색 세로선·그라데이션·글로우·이모지 라벨·대문자 작은 라벨·알약 남발 같은 AI가 만든 티를 쓰지 않는다. 구분은 배경 톤·아이콘·제목 굵기로 하고, 얇은 전체 테두리는 앞 문단대로 조작 대상(승인 카드처럼 누를 것이 있는 상자 포함)에만 쓴다. 알약 모양은 상태 표지와 개수 배지에만 쓴다. 대화에서 내가 쓴 글은 오른쪽 말풍선, 다른 사람과 에이전트의 글은 왼쪽이다.
 
 간격은 상자 경계에서 잰다. 4·8·12·16·24·32만 쓰고 6·10은 쓰지 않는다.
 
@@ -192,7 +192,7 @@ Tailwind에는 `theme.css`가 이어 붙인다(`--color-surface: var(--werft-col
 |---|---|---|
 | foundations · `src/foundations/` | 없음 | `tokens.css`·`styles.css`·`theme.css`·`fonts.css`(+`fonts/`), `cn`, `useReducedMotion`, `useMediaQuery`, `formatTimestamp` |
 | primitives · `src/primitives/` | foundations | shadcn 항목 `Button`·`Badge`·`Card*`·`Input`·`Textarea`·`NativeSelect*`·`Checkbox`·`RadioGroup*`·`Tabs*`·`Dialog*`·`Field*`, 그리고 `Skeleton`. 도메인을 모른다. 의미 있는 상태는 `Badge`가 아니라 `StatusLabel`로 |
-| patterns · `src/patterns/` | primitives | `ConfirmDialog`·`DestructiveActionDialog`(결과 설명이 필수이고, 파괴적 동작은 이름을 입력해야 열린다), `EmptyState`, `ErrorState`(제목·할 일·원문·재시도·증거 링크. 할 일 문구는 쓰는 쪽이 준다), 페이지 틀 `PageFrame`(여백 + 1620px 가운데 열)과 그 안의 `Page`(머리 + 32px 간격 섹션), 페이지 머리 `PageHeader`(h1 + 설명 + 동작 여러 개), `Stepper`, 채팅 `ChatList`·`ChatMessage`(사람은 오른쪽 파란 말풍선, 상대는 왼쪽 글만)·`ChatToolGroup`·`ChatToolItem`(이어진 도구 호출을 한 줄로 접고 펼치면 목록), 좁은 목록 `CompactList`·`CompactRow`(끝에 값이나 버튼), 줄 수 `DiffStat`(+초록 −빨강), 목록 필터 `ListFilters`(접히는 묶음, 값마다 개수)·`AppliedFilters`(지울 수 있는 칩과 모두 지우기) |
+| patterns · `src/patterns/` | primitives | `ConfirmDialog`·`DestructiveActionDialog`(결과 설명이 필수이고, 파괴적 동작은 이름을 입력해야 열린다), `EmptyState`, `ErrorState`(제목·할 일·원문·재시도·증거 링크. 할 일 문구는 쓰는 쪽이 준다), 페이지 틀 `PageFrame`(여백 + 1620px 가운데 열)과 그 안의 `Page`(머리 + 32px 간격 섹션), 페이지 머리 `PageHeader`(h1 + 설명 + 동작 여러 개), `Stepper`, 채팅 `ChatList`·`ChatMessage`(내가 쓴 글은 오른쪽 파란 말풍선, 다른 사람과 에이전트의 글은 왼쪽)·`ChatToolGroup`·`ChatToolItem`(이어진 도구 호출을 한 줄로 접고 펼치면 목록), 좁은 목록 `CompactList`·`CompactRow`(끝에 값이나 버튼), 줄 수 `DiffStat`(+초록 −빨강), 목록 필터 `ListFilters`(접히는 묶음, 값마다 개수)·`AppliedFilters`(지울 수 있는 칩과 모두 지우기) |
 
 계약 타입을 받는 도메인 조각은 `packages/react/src/components`(`@werft-ai/react/components`)에 있다: `StatusLabel`(admission·turn·receipt·execution **네 축**을 따로 그린다), `ReceiptSummary`·`ReceiptLink`(`unknown`은 성공으로 그리지 않는다), `ApiErrorState`(`error.code`별 "할 일"을 채운 `ErrorState`), `Session*`·`Timeline`·`Message`·`Composer`·`ApprovalCard`·`ApprovalRow`·`QuestionCard`·`StageIndicator`.
 
