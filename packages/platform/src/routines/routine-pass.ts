@@ -305,6 +305,9 @@ export async function runRoutinePass(
     // Stopped or deleted since the run opened: its session would be refused.
     if (routine.state !== "on") return fail(run, `routine_${routine.state}`);
     const read = await deps.placeOf(routine);
+    // A Slack that may answer later is asked again by the next pass: a
+    // failed run would count against the routine.
+    if (read.block === "membership_unconfirmed") return;
     if (read.block !== null) return fail(run, read.block);
     const { place } = read;
     const notice = await deps.notice(open, place);

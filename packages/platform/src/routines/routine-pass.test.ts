@@ -664,6 +664,20 @@ describe("runRoutinePass", () => {
     expect(blocked.world.noticed.length).toBe(1);
   });
 
+  test("a run opened before Slack stopped saying who is in the channel waits open, not failed, and starts once Slack answers", async () => {
+    const { world, pass } = stage({ notice: "pending" });
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1 });
+    world.block = "membership_unconfirmed";
+    world.notice = { ts: "1792800000.000100" };
+    expect(await pass()).toEqual(NOTHING);
+    expect(world.runs.map((run) => run.state)).toEqual(["open"]);
+    expect(world.opened).toEqual([]);
+
+    world.block = null;
+    expect(await pass()).toEqual({ ...NOTHING, started: 1 });
+    expect(world.opened.length).toBe(1);
+  });
+
   test("a pass past its deadline takes nothing", async () => {
     const { world, deps } = stage();
     expect(
