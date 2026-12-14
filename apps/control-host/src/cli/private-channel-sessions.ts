@@ -24,6 +24,7 @@ import {
   type SecretKey,
   type SecretStore,
   type SurfaceAppLookup,
+  UsageError,
 } from "@werft-ai/platform";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import {
@@ -82,8 +83,6 @@ Exit codes: 0 done (also when nothing had to change); 1 unexpected error; 2 usag
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export class PrivateChannelSessionsUsageError extends Error {}
-
 export type PrivateChannelSessionsCommand = {
   command: "plan" | "apply";
   filter: { workspaceId?: string; agentId?: string };
@@ -92,8 +91,7 @@ export type PrivateChannelSessionsCommand = {
 export function parsePrivateChannelSessionsCommand(
   argv: string[],
 ): PrivateChannelSessionsCommand {
-  const usage = (message?: string) =>
-    new PrivateChannelSessionsUsageError(withUsage(USAGE, message));
+  const usage = (message?: string) => new UsageError(withUsage(USAGE, message));
   const parsed = readArgs(
     argv,
     { workspace: { type: "string" }, agent: { type: "string" } },
@@ -641,7 +639,7 @@ export async function runPrivateChannelSessions(
       await database.close();
     }
   } catch (error) {
-    if (error instanceof PrivateChannelSessionsUsageError) {
+    if (error instanceof UsageError) {
       return fail(PRIVATE_CHANNEL_SESSIONS_EXIT.usage, error.message);
     }
     if (error instanceof MasterKeyError) {

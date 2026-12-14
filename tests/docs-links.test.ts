@@ -379,6 +379,7 @@ const NOT_SETTINGS: Record<string, string> = {
   GIT_CONFIG_COUNT: "written into git's environment, not read",
   GIT_CONFIG_SYSTEM:
     "git's own variable, passed on to the attribution repair tool when set",
+  GIT_HTTP_PROXY_AUTHMETHOD: "written into the engine's environment, not read",
   NODE_EXTRA_CA_CERTS: "written into the engine's environment, not read",
   CLAUDE_CODE_MAX_OUTPUT_TOKENS:
     "written into the engine's environment, not read",

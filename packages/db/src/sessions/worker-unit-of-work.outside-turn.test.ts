@@ -16,7 +16,7 @@ import { eventWithNeutralFields } from "./event-payload.ts";
 
 /*
  * The turn and attempt transitions a checkpoint outside a turn adds
- * (docs/architecture/state-machines.md, section 2): every allowed one once,
+ * (the turn and attempt machine): every allowed one once,
  * every refused one once, on the store that judges them.
  */
 

@@ -1,16 +1,67 @@
 ---
-title: "Create your first session"
-description: Create a session with the SDK, wait for the turn to end, and read the model's answer
+title: "Quickstart: Install SDK to First Session"
+description: "Install @werft-ai/sdk, create a client, and run one session through streaming, permission approval, and closing."
 ---
 
-With the `werft` client from [Install the SDK](/getting-started/install), create one session and follow it until the first turn ends. The examples assume the [development server](/run-server/dev-server) started with `--fake-model`. A `GATE-SPEC {…}` message is a script the fake model reads; on a server that runs the real Claude, send a plain sentence.
+This guide walks SDK and HTTP API developers through installing `@werft-ai/sdk`, creating a client, and running one session end to end: starting a turn, streaming the reply, approving a permission request, sending a follow-up message, and closing the session.
 
-## Prepare an agent release
+## Prerequisites
 
-A session always runs an agent release. A release binds one provider connection to the card's model, and its sessions run with the runtime, tools and permission mode the release pinned. If you have no release yet, create an agent as in [Create](/agents/create) and make a release on the development server's `fake-messages` connection. Put that release id in `WERFT_AGENT_RELEASE_ID`.
+| Requirement | Value or condition |
+| --- | --- |
+| Server URL | Werft server URL (dev server: `http://127.0.0.1:3000`) |
+| API key | Starts with `csp_`, scopes `sessions:read`, `sessions:write`, `sessions:control` |
+| Runtime | Node 20.3 or later, or Bun |
+| Agent release ID | Set in `WERFT_AGENT_RELEASE_ID` |
 
+If you do not have a server yet, start the [development server](/run-server/dev-server) with `--fake-model` and get an [API key](/run-server/dev-server#get-an-api-key). On a live server, issue a key in the web console ([API keys](/api-keys)). If you have no release yet, create an agent in [Create](/agents/create) and make a release on the `fake-messages` connection.
 
-## Create a session
+## 1. Install the package
+
+Create a project directory and install the published `@werft-ai/sdk` release (`latest` dist-tag). The SDK package is licensed under Apache License 2.0; the server and the rest of the repository use the PolyForm Small Business License 1.0.0.
+
+```sh
+mkdir my-werft-app && cd my-werft-app
+npm init -y
+npm pkg set type=module
+npm install @werft-ai/sdk
+```
+
+## 2. Create a client and verify the connection [#create-a-client]
+
+Pass the server URL (`baseUrl`) and API key (`apiKey`) to `new Werft()`. Omit `/v1` from `baseUrl`. When omitted, options fall back to `WERFT_BASE_URL` and `WERFT_API_KEY` (missing either throws `TypeError`). To prevent key leaks, construction rejects browser environments and non-loopback `http://` URLs by default. See [TypeScript SDK Reference](/sdk) for retries, timeouts, and error classes.
+
+1. Create `werft.ts`.
+
+```ts title="werft.ts"
+import { Werft } from "@werft-ai/sdk";
+
+export const werft = new Werft({
+  baseUrl: process.env.WERFT_BASE_URL ?? "http://127.0.0.1:3000",
+  apiKey: process.env.WERFT_API_KEY,
+});
+```
+
+2. Create `check.ts` to inspect the key's principal and scopes.
+
+```ts title="check.ts"
+import { werft } from "./werft.ts";
+
+const me = await werft.auth.me();
+console.log(me.principal.kind, me.scopes);
+```
+
+3. Run the check. Node 22.18+ and Bun execute `.ts` directly; on older Node versions, run `npx tsx check.ts`. An invalid key throws `APIError` (401), and an unreachable server throws `ConnectionError`.
+
+```bash
+WERFT_API_KEY=csp_… node check.ts
+```
+
+## 3. Create a session and read the reply
+
+Every session runs an agent release and inherits the connection, model, runtime, and permission mode pinned by that release. The examples below target the development server's `--fake-model` and read-only `sample-app` repository using `GATE-SPEC {…}` scripts; on a server running real Claude, send plain text.
+
+1. Create `first-session.ts` to start a session, wait for turn 1, and stream the assistant's text.
 
 ```ts title="first-session.ts"
 import { waitForTurn } from "@werft-ai/sdk";
@@ -21,46 +72,13 @@ const created = await werft.sessions.create({
   repository_id: "sample-app",
   message: 'GATE-SPEC {"id":"hello","steps":[],"final":"hello from Werft"}',
 });
-console.log(created);
-```
+console.log(created.session_id, created.status);
 
-```text
-{
-  session_id: '…',
-  turn_id: '1',
-  receipt_id: '…',
-  receipt_status: 'accepted',
-  status: 'queued'
-}
-```
-
-- `repository_id` is the repository the session clones. The development server's read-only Git server provides `sample-app`.
-- `message` is the input of the first turn. This script calls no tool and ends with `hello from Werft`.
-- Creating a session only accepts it. Read the result after the turn ends.
-- A request that creates a session needs an `Idempotency-Key`. The SDK makes one per call and sends the same key when it retries that call.
-
-## Wait for the turn to end
-
-The scheduler starts a worker, the worker clones the repository, and then it runs turn 1. The first time takes tens of seconds.
-
-```ts title="first-session.ts (continued)"
 const turn = await waitForTurn(werft, created.session_id, created.turn_id, {
   signal: AbortSignal.timeout(5 * 60_000),
 });
 console.log(`turn ${turn.turn_id}: ${turn.status}`);
-```
 
-```text
-turn 1: completed
-```
-
-`waitForTurn` checks every 2 seconds until the turn's `status` is a final value. `completed`, `failed`, `interrupted`, `cancelled` and `outcome_unknown` are final. `failed` is a `status` value, not an error, so judge whether the work got done from the events.
-
-## Read the model's answer
-
-What happens in a session arrives on the event stream. The stream stays open after the turn ends, so end it yourself once you have the events you need.
-
-```ts title="first-session.ts (continued)"
 const stream = werft.sessions.events.stream(created.session_id);
 for await (const event of stream) {
   if (event.kind === "assistant") {
@@ -71,17 +89,73 @@ for await (const event of stream) {
 stream.close();
 ```
 
-```text
-hello from Werft
+2. Run `WERFT_API_KEY=csp_… WERFT_AGENT_RELEASE_ID=… node first-session.ts`.
+
+`sessions.create` accepts the request (`status: "queued"`) and automatically attaches an `Idempotency-Key` reused across retries. The first turn takes tens of seconds while the worker starts and clones the repository. `waitForTurn` polls every 2 seconds until a terminal status (`completed`, `failed`, `interrupted`, `cancelled`, or `outcome_unknown`). Because `failed` is returned as a status rather than thrown, inspect events to verify the outcome and call `stream.close()` when done.
+
+## 4. Permission approval, follow-up message, and closing
+
+Workspace rules route writes under `.claude/` to a person in every permission mode ([Permissions](/agents/permissions#workspace-rule-groups)). When a session pauses for permission (`status: "needs_input"`), personal and agent API keys cannot answer (`403 FORBIDDEN`, `reason_code: role`). While the script waits for the turn, a user signed in to the web console or Slack approves the request (unanswered requests expire as denied after 30 minutes).
+
+1. Create `approve-and-close.ts` to handle a `.claude/hello.txt` write approval, send a follow-up turn, and close the session.
+
+```ts title="approve-and-close.ts"
+import { closeResult, waitForReceipt, waitForTurn } from "@werft-ai/sdk";
+import { werft } from "./werft.ts";
+
+const signal = AbortSignal.timeout(5 * 60_000);
+
+const created = await werft.sessions.create({
+  agent_release_id: process.env.WERFT_AGENT_RELEASE_ID ?? "",
+  repository_id: "sample-app",
+  message: `GATE-SPEC ${JSON.stringify({
+    id: "first",
+    steps: [{ tool: "Write", input: { file_path: ".claude/hello.txt", content: "alpha\n" } }],
+    final: "wrote .claude/hello.txt",
+  })}`,
+});
+const sessionId = created.session_id;
+
+let pending = await werft.sessions.requests.list(sessionId, { signal });
+while (pending.length === 0) {
+  await new Promise((resolve) => setTimeout(resolve, 2000));
+  pending = await werft.sessions.requests.list(sessionId, { signal });
+}
+if (pending[0]?.kind === "permission") {
+  console.log("asked:", pending[0].tool, pending[0].input);
+}
+
+// A workspace key cannot answer: allow the request in the web console or Slack.
+const first = await waitForTurn(werft, sessionId, created.turn_id, { signal });
+console.log(`turn ${first.turn_id}: ${first.status}`);
+
+const sent = await werft.sessions.messages.send(sessionId, {
+  message:
+    'GATE-SPEC {"id":"second","steps":[{"tool":"Bash","input":{"command":"cat .claude/hello.txt","description":"read .claude/hello.txt"}}],"final":"read it"}',
+});
+const second = await waitForTurn(werft, sessionId, sent.turn_id, { signal });
+console.log(`turn ${second.turn_id}: ${second.status}`);
+
+const { revision } = await werft.sessions.get(sessionId);
+const accepted = await werft.sessions.close(sessionId, {
+  expected_revision: revision,
+  reason: "first session done",
+});
+const receipt = await waitForReceipt(werft, accepted.receipt_id, { signal });
+console.log(`close: ${receipt.status}`, closeResult(receipt));
 ```
 
-The `text` of an assistant event is the text the model sent. Put the three pieces together in `first-session.ts`, run it with `WERFT_API_KEY=csp_… node first-session.ts`, and the output above appears in order.
+2. Run the script and allow the request in the web console or Slack when `asked: Write` prints.
 
-<Callout type="info" title="Doing it with the HTTP API">
-The same flow is [`POST /v1/sessions`](/reference/http-api/sessions/createSession) (needs an `Idempotency-Key` header), polling [`GET /v1/sessions/{id}/turns/{turn_id}`](/reference/http-api/messages-and-turns/getSessionTurn), and [`GET /v1/sessions/{id}/events`](/reference/http-api/events/streamSessionEvents) (SSE).
+The follow-up message runs on the same working tree and Claude Code conversation, and read commands do not prompt for permission. `sessions.close` requires the current `revision` as `expected_revision` (the SDK does not retry `REVISION_CONFLICT`), drains the active turn, commits a checkpoint, and moves the session to `closed`. Closed sessions reject further messages with `409 SESSION_CLOSED`.
+
+<Callout type="info" title="Running the same flow with the HTTP API">
+Send `Authorization: Bearer <key>` on every request and an `Idempotency-Key` header on POST requests. The equivalent endpoints are [`POST /v1/sessions`](/reference/http-api/sessions/createSession) → [`GET /v1/sessions/{id}/turns/{turn_id}`](/reference/http-api/messages-and-turns/getSessionTurn) → [`GET /v1/sessions/{id}/events`](/reference/http-api/events/streamSessionEvents) → [`GET /v1/sessions/{id}/pending-requests`](/reference/http-api/pending-requests/listPendingRequests) → [`POST /v1/sessions/{id}/answers`](/reference/http-api/pending-requests/answerPendingRequest) (web session cookie + `X-Requested-With: werft-web`) → [`POST /v1/sessions/{id}/messages`](/reference/http-api/messages-and-turns/appendSessionMessage) → [`POST /v1/sessions/{id}/close`](/reference/http-api/session-control/closeSession). See [API use-case guide](/reference/api-guide) for runnable `curl` scripts.
 </Callout>
 
 ## Next steps
 
-- [Permission requests and closing](/getting-started/first-session): answer a permission request, send another message, and close the session
-- [Receiving a stream](/messages/streaming): event types and reconnecting
+- [TypeScript SDK Reference](/sdk): client options, error classes, retries, and wrapped methods
+- [Start a session](/sessions/start): session creation fields and errors
+- [Waiting for approval and resuming](/sessions/waiting-and-resume): answering requests and resuming sessions
+- [Receiving a stream](/messages/streaming): SSE event kinds and reconnecting
