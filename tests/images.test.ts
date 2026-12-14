@@ -3238,6 +3238,7 @@ type ComposeService = {
   cap_drop?: string[];
   security_opt?: string[];
   mem_limit?: string;
+  ulimits?: { nofile?: { soft?: number; hard?: number } };
 };
 
 const composeServices = (path: string) =>
@@ -3477,8 +3478,14 @@ describe("compose publishes nothing beyond loopback and runs pinned images", () 
     // The budget comment in compose is arithmetic over the rooms the proxy
     // solves from this memory; these defaults are the rooms when none is set.
     expect(bodyRoomsFor(5120, {})).toEqual({
-      rooms: { stored: 512, called: 492, other: 123 },
+      rooms: { stored: 512, called: 512, other: 128 },
       fits: true,
+      connectionMib: 245,
+    });
+    // A quarter of these descriptors is more connections than the memory
+    // holds, so the memory sets the count.
+    expect(proxy?.ulimits).toEqual({
+      nofile: { soft: 1_048_576, hard: 1_048_576 },
     });
     expect(DEFAULT_MAX_BODY_BYTES_IN_FLIGHT).toBe(512 * 1024 * 1024);
     expect(DEFAULT_OTHER_BODY_BYTES_IN_FLIGHT).toBe(128 * 1024 * 1024);

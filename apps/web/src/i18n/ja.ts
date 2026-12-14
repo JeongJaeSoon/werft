@@ -270,6 +270,7 @@ export const slackJa = {
   "slack.judgments.count": "判断数",
   "slack.judgments.deferred": "見送り",
   "slack.judgments.unlistenedDropped": "聞き取り停止で破棄（累計）",
+  "slack.judgments.unjudgedDropped": "判断なしで破棄（累計）",
   "slack.judgments.speakRate": "発言の割合",
   "slack.judgments.speakOf": "{percent}%({speak}件)",
   "slack.judgments.reasons": "理由コード",
