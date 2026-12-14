@@ -1,4 +1,5 @@
 import {
+  costUsdSchema,
   DEFAULT_USER_LOCALE,
   eventText,
   eventToolCall,
@@ -208,6 +209,26 @@ export function slackTurnDedupeKey(
   return `${state === "completed" ? "reply" : "failure"}:${sessionLinkId}:${turnId}`;
 }
 
+/**
+ * A budget account's refusal of a session's call: its reserve alone, at its
+ * cost, when that took the account over its line; else whose limit it is. A
+ * refusal an older image kept has no cost and reads as the limit reached.
+ */
+function budgetRefusalText(
+  locale: UserLocale,
+  refusal: NonNullable<SurfaceUnansweredTurn["budgetRefusal"]>,
+): string {
+  const reserve = costUsdSchema.safeParse(refusal.reserveCost);
+  return reserve.success
+    ? slackNoticeText(locale, {
+        message: "budgetReserve",
+        cost: Number(reserve.data),
+      })
+    : SLACK_NOTICE_MESSAGES[locale][
+        refusal.owner === "user" ? "budgetAccountUser" : "budgetAccountTeam"
+      ];
+}
+
 export function slackPromptDedupeKey(
   sessionLinkId: string,
   requestId: string,
@@ -352,6 +373,7 @@ export function slackThreadNoticeEntry(
             held_from_ts: notice.held.fromTs,
             held_turns: notice.held.turns,
             ...(notice.held.hidden ? { held_kind: "hidden" } : {}),
+            ...(notice.held.bots ? { held_kind: "bot_talk" } : {}),
           }),
     },
     dedupeKey: slackThreadNoticeDedupeKey(notice.onceKey),
@@ -647,11 +669,7 @@ export async function enqueueSlackTurnAnswers(deps: {
         : card !== null
           ? card.text
           : refusal != null
-            ? SLACK_NOTICE_MESSAGES[locale][
-                refusal.owner === "user"
-                  ? "budgetAccountUser"
-                  : "budgetAccountTeam"
-              ]
+            ? budgetRefusalText(locale, refusal)
             : sessionLimit !== null
               ? SLACK_NOTICE_MESSAGES[locale][
                   sessionLimit === "spend"

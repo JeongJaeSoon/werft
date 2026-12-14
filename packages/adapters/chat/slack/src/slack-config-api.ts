@@ -6,7 +6,11 @@ import {
   slackChannelSharingOf,
   slackPermalinkSchema,
 } from "@werft-ai/contracts";
-import type { CreatedSurfaceApp, RotatedConfigToken } from "@werft-ai/platform";
+import {
+  type CreatedSurfaceApp,
+  OutsideError,
+  type RotatedConfigToken,
+} from "@werft-ai/platform";
 import { z } from "zod";
 
 // The App Configuration API calls the platform makes with a workspace's
@@ -28,7 +32,7 @@ export const SLACK_HTTP_TIMEOUT_MS = 10_000;
  * Otherwise the call may or may not have taken effect: Slack was
  * unreachable, timed out or answered something unreadable.
  */
-export class SlackApiError extends Error {
+export class SlackApiError extends OutsideError {
   /** Null when no answer came. */
   readonly httpStatus: number | null;
   readonly failure: SlackCallFailure;
@@ -45,7 +49,7 @@ export class SlackApiError extends Error {
       details?: readonly string[];
     } = {},
   ) {
-    super(`${method}: ${code}`);
+    super("slack", `${method}: ${code}`);
     this.name = "SlackApiError";
     this.httpStatus = detail.httpStatus ?? null;
     this.failure = detail.failure ?? "slack_error";

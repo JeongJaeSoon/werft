@@ -10,6 +10,7 @@ import {
   RuntimeFeatureGate,
   type RuntimeVersions,
   registryCatalog,
+  restorableRuntimesFor,
   runtimeVersionsOf,
   SecretKey,
   type SessionCatalog,
@@ -32,6 +33,11 @@ export const installedRuntimes = new RuntimeFeatureGate(installedDescriptors);
 /** The runtime kinds the worker image ships. */
 export const installedRuntimeKinds: readonly string[] =
   installedDescriptors.map(({ kind }) => kind);
+
+/** The checkpoint engine of each installed runtime kind. */
+export const installedEngines = installedDescriptors.map(
+  ({ checkpointEngine, kind }) => ({ engine: checkpointEngine, runtime: kind }),
+);
 
 /** The version a new release of each installed runtime runs. */
 export const installedRuntimeVersions: InstalledRuntimes = Object.fromEntries(
@@ -64,6 +70,19 @@ export function runtimeVersionsFromEnv(
     ),
   );
   return { accepted: [...accepted.values()] };
+}
+
+/**
+ * The earlier builds the configured images of a worker's build name as
+ * ones they resume (`restorableRuntimesFor`), read once; with no image
+ * runtime configured, none.
+ */
+export function restorableRuntimesFromEnv(
+  env: Record<string, string | undefined>,
+) {
+  const runtimes = configuredImageRuntimesFromEnv(env) ?? [];
+  return (build: Parameters<typeof restorableRuntimesFor>[1]) =>
+    restorableRuntimesFor(runtimes, build);
 }
 
 /**

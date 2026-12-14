@@ -1,0 +1,335 @@
+{
+  "grey-lines-thread": [
+    [
+      [
+        "postMessage",
+        {
+          "blocks": [
+            {
+              "elements": [
+                {
+                  "text": "ℹ️ Werft 안내 · '월요일 PR 정리' 정해진 시간 실행의 회차를 2번 이어서 건너뛰었어요. 이대로 이어지면 스스로 멈춰요.",
+                  "type": "mrkdwn",
+                  "verbatim": true
+                }
+              ],
+              "type": "context"
+            }
+          ],
+          "channelId": "C0OPS",
+          "text": "'월요일 PR 정리' 정해진 시간 실행의 회차를 2번 이어서 건너뛰었어요. 이대로 이어지면 스스로 멈춰요.",
+          "threadTs": "100.000100",
+          "username": "Notes Agent"
+        }
+      ],
+      [
+        "settle",
+        {
+          "slackTs": "200.000200",
+          "status": "sent"
+        }
+      ]
+    ],
+    [
+      [
+        "postMessage",
+        {
+          "blocks": [
+            {
+              "elements": [
+                {
+                  "text": "ℹ️ Werft 안내 · '월요일 PR 정리' 정해진 시간 실행을 멈췄어요. 회차가 3번 이어서 돌지 못했어요. 웹 콘솔에서 다시 켤 수 있어요. <@U0MAKER> <@U0ADMIN>",
+                  "type": "mrkdwn",
+                  "verbatim": true
+                }
+              ],
+              "type": "context"
+            }
+          ],
+          "channelId": "C0OPS",
+          "text": "'월요일 PR 정리' 정해진 시간 실행을 멈췄어요. 회차가 3번 이어서 돌지 못했어요. 웹 콘솔에서 다시 켤 수 있어요. <@U0MAKER> <@U0ADMIN>",
+          "threadTs": "100.000100",
+          "username": "Notes Agent"
+        }
+      ],
+      [
+        "settle",
+        {
+          "slackTs": "200.000200",
+          "status": "sent"
+        }
+      ]
+    ],
+    [
+      [
+        "postMessage",
+        {
+          "blocks": [
+            {
+              "elements": [
+                {
+                  "text": "ℹ️ Werft 안내 · '월요일 PR 정리' 정해진 시간 실행의 이번 회차가 중간에 끊겼어요. 끊긴 턴에서 [이어서 하기]를 누르거나 작업을 닫아 주세요. 그때까지 다음 회차는 건너뛰어요.",
+                  "type": "mrkdwn",
+                  "verbatim": true
+                }
+              ],
+              "type": "context"
+            }
+          ],
+          "channelId": "C0OPS",
+          "text": "'월요일 PR 정리' 정해진 시간 실행의 이번 회차가 중간에 끊겼어요. 끊긴 턴에서 [이어서 하기]를 누르거나 작업을 닫아 주세요. 그때까지 다음 회차는 건너뛰어요.",
+          "threadTs": "100.000100",
+          "username": "Notes Agent"
+        }
+      ],
+      [
+        "settle",
+        {
+          "slackTs": "200.000200",
+          "status": "sent"
+        }
+      ]
+    ],
+    [
+      [
+        "postMessage",
+        {
+          "blocks": [
+            {
+              "elements": [
+                {
+                  "text": "ℹ️ Werft 안내 · 이 회차가 한 회차 최대 토큰(2,000,000)을 넘겨 멈췄어요. 이어 가려면 이 스레드에 한 줄 남겨 주세요.",
+                  "type": "mrkdwn",
+                  "verbatim": true
+                }
+              ],
+              "type": "context"
+            }
+          ],
+          "channelId": "C0OPS",
+          "text": "이 회차가 한 회차 최대 토큰(2,000,000)을 넘겨 멈췄어요. 이어 가려면 이 스레드에 한 줄 남겨 주세요.",
+          "threadTs": "100.000100",
+          "username": "Notes Agent"
+        }
+      ],
+      [
+        "settle",
+        {
+          "slackTs": "200.000200",
+          "status": "sent"
+        }
+      ]
+    ],
+    [
+      [
+        "postMessage",
+        {
+          "blocks": [
+            {
+              "elements": [
+                {
+                  "text": "ℹ️ Werft 안내 · 서버가 쉬는 동안 '월요일 PR 정리' 정해진 시간 실행의 회차 4번이 지나가 건너뛰었어요. 다음 회차는 정해진 시각에 돌아요.",
+                  "type": "mrkdwn",
+                  "verbatim": true
+                }
+              ],
+              "type": "context"
+            }
+          ],
+          "channelId": "C0OPS",
+          "text": "서버가 쉬는 동안 '월요일 PR 정리' 정해진 시간 실행의 회차 4번이 지나가 건너뛰었어요. 다음 회차는 정해진 시각에 돌아요.",
+          "threadTs": "100.000100",
+          "username": "Notes Agent"
+        }
+      ],
+      [
+        "settle",
+        {
+          "slackTs": "200.000200",
+          "status": "sent"
+        }
+      ]
+    ]
+  ],
+  "run-started-thread": [
+    [
+      "postMessage",
+      {
+        "blocks": [
+          {
+            "elements": [
+              {
+                "text": "ℹ️ Werft 안내 · 정해진 시간 실행 · 월요일 PR 정리 · 민수",
+                "type": "mrkdwn",
+                "verbatim": true
+              }
+            ],
+            "type": "context"
+          },
+          {
+            "elements": [
+              {
+                "action_id": "routine.pause",
+                "text": {
+                  "emoji": false,
+                  "text": "멈춤",
+                  "type": "plain_text"
+                },
+                "type": "button",
+                "value": "{\"t\":\"019a0000-0000-7000-8000-0000000000a5\"}"
+              }
+            ],
+            "type": "actions"
+          }
+        ],
+        "channelId": "C0OPS",
+        "text": "정해진 시간 실행 · 월요일 PR 정리 · 민수",
+        "threadTs": "100.000100"
+      }
+    ],
+    [
+      "settle",
+      {
+        "slackTs": "200.000200",
+        "status": "sent"
+      }
+    ]
+  ],
+  "run-started-top": {
+    "en": [
+      [
+        "postMessage",
+        {
+          "blocks": [
+            {
+              "elements": [
+                {
+                  "text": "ℹ️ Werft notice · Scheduled run · 월요일 PR 정리 · 민수",
+                  "type": "mrkdwn",
+                  "verbatim": true
+                }
+              ],
+              "type": "context"
+            },
+            {
+              "elements": [
+                {
+                  "action_id": "routine.pause",
+                  "text": {
+                    "emoji": false,
+                    "text": "Pause",
+                    "type": "plain_text"
+                  },
+                  "type": "button",
+                  "value": "{\"t\":\"019a0000-0000-7000-8000-0000000000a5\"}"
+                }
+              ],
+              "type": "actions"
+            }
+          ],
+          "channelId": "C0OPS",
+          "text": "Scheduled run · 월요일 PR 정리 · 민수",
+          "threadTs": "",
+          "username": "Notes Agent"
+        }
+      ],
+      [
+        "settle",
+        {
+          "slackTs": "200.000200",
+          "status": "sent"
+        }
+      ]
+    ],
+    "ja": [
+      [
+        "postMessage",
+        {
+          "blocks": [
+            {
+              "elements": [
+                {
+                  "text": "ℹ️ Werft のお知らせ · 定期実行 · 월요일 PR 정리 · 민수",
+                  "type": "mrkdwn",
+                  "verbatim": true
+                }
+              ],
+              "type": "context"
+            },
+            {
+              "elements": [
+                {
+                  "action_id": "routine.pause",
+                  "text": {
+                    "emoji": false,
+                    "text": "停止",
+                    "type": "plain_text"
+                  },
+                  "type": "button",
+                  "value": "{\"t\":\"019a0000-0000-7000-8000-0000000000a5\"}"
+                }
+              ],
+              "type": "actions"
+            }
+          ],
+          "channelId": "C0OPS",
+          "text": "定期実行 · 월요일 PR 정리 · 민수",
+          "threadTs": "",
+          "username": "Notes Agent"
+        }
+      ],
+      [
+        "settle",
+        {
+          "slackTs": "200.000200",
+          "status": "sent"
+        }
+      ]
+    ],
+    "ko": [
+      [
+        "postMessage",
+        {
+          "blocks": [
+            {
+              "elements": [
+                {
+                  "text": "ℹ️ Werft 안내 · 정해진 시간 실행 · 월요일 PR 정리 · 민수",
+                  "type": "mrkdwn",
+                  "verbatim": true
+                }
+              ],
+              "type": "context"
+            },
+            {
+              "elements": [
+                {
+                  "action_id": "routine.pause",
+                  "text": {
+                    "emoji": false,
+                    "text": "멈춤",
+                    "type": "plain_text"
+                  },
+                  "type": "button",
+                  "value": "{\"t\":\"019a0000-0000-7000-8000-0000000000a5\"}"
+                }
+              ],
+              "type": "actions"
+            }
+          ],
+          "channelId": "C0OPS",
+          "text": "정해진 시간 실행 · 월요일 PR 정리 · 민수",
+          "threadTs": "",
+          "username": "Notes Agent"
+        }
+      ],
+      [
+        "settle",
+        {
+          "slackTs": "200.000200",
+          "status": "sent"
+        }
+      ]
+    ]
+  }
+}

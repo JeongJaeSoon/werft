@@ -56,7 +56,6 @@ import type {
   ReadEventsQuery,
   RecordedActor,
   SessionDetailRecord,
-  SessionInputOrigin,
   SessionReader,
   SessionRecord,
   SessionUnitOfWork,
@@ -183,7 +182,7 @@ import {
 import { acceptanceTransaction, admitInput } from "./input-limits.ts";
 import {
   type InputFrom,
-  type OriginRead,
+  originOf,
   type SessionInputParticipation,
   type StartFrom,
   type TurnPlace,
@@ -203,6 +202,7 @@ import {
 import { newTurnQueue, turnPersonFlags } from "./queue-keys.ts";
 import { insertAcceptance, principalReceipt } from "./receipt-writes.ts";
 import { startFreshAvailable } from "./recovery-control.ts";
+import { releaseStanding } from "./release-follow.ts";
 import { startupFailedAttention } from "./restore-failures.ts";
 import {
   type ArchivedEventCache,
@@ -214,6 +214,7 @@ import {
 } from "./session-event-archives.ts";
 import { recordStatus } from "./session-events.ts";
 import { sessionFilter } from "./session-fleet.ts";
+import { lockCopiedFork, openFork } from "./session-forks.ts";
 import { newSessionPin, pinRefusesLive } from "./session-spec-pin.ts";
 import {
   refuseWithoutSources,
@@ -446,35 +447,6 @@ export async function lockedNotRunnable(
 }
 
 /**
- * The input's origin as its surface's part reads it; undefined when it gives
- * none. One the acceptance does not take throws inside its transaction,
- * which then commits nothing: a surface this build does not know, another
- * than the request's, one its part cannot read, or one that carries what
- * was read before it into a new session that opens no task (`handedOn`
- * false). An append takes that with or without a turn that hands it on: a
- * reply carries the posts its turn takes together with none.
- */
-function originOf(
-  participation: SessionInputParticipation,
-  input: { origin?: SessionInputOrigin; channel?: SurfaceKind },
-  given: { handedOn: boolean },
-): OriginRead | undefined {
-  const origin = input.origin;
-  if (origin === undefined) return undefined;
-  const surface = knownSurface(origin.surface);
-  const read =
-    surface !== null && surface === input.channel
-      ? participation.readOrigin(origin)
-      : null;
-  if (read === null || (!given.handedOn && read.carriesSources)) {
-    throw new Error(
-      `the acceptance takes no input of this origin (${surface ?? "a surface this build does not know"})`,
-    );
-  }
-  return read;
-}
-
-/**
  * The acceptance of a session's input. `participation` is the part the
  * surface an input came from has in it; left out, no surface takes part and
  * an input that brings anything from one is not accepted (withoutSurface).
@@ -688,7 +660,22 @@ export function createPostgresSessionUnitOfWork(
           limits: input.limits,
         });
         if (refused) return refused;
-        const sessionId = randomUUID();
+        // After every refusal: a fork is held only by an acceptance that
+        // will open it, and opens only once its copy has ended.
+        const fork =
+          input.fork === undefined
+            ? null
+            : await lockCopiedFork(
+                tx,
+                input.fork.id,
+                {
+                  ownerId: scope.principal,
+                  userId: input.principal.actor?.userId ?? null,
+                },
+                input.extensions,
+              );
+        if (fork !== null && "outcome" in fork) return fork;
+        const sessionId = fork?.id ?? randomUUID();
         const actor = input.principal.actor;
         const repository =
           input.repository === "none"
@@ -788,6 +775,13 @@ export function createPostgresSessionUnitOfWork(
             }),
             text: input.task.requestText,
           });
+        }
+        if (fork !== null) {
+          await openFork(tx, fork, sessionId);
+          const linkId = input.fork?.linkId;
+          if (linkId !== undefined) {
+            await participation.attachLink(tx, { linkId, sessionId });
+          }
         }
         const receiptId = randomUUID();
         const response: CreateSessionResponse = {
@@ -1823,8 +1817,7 @@ export function createPostgresSessionReader(
                 name: release.name,
                 release_version_no: release.release_version_no,
                 release_label: releaseLabel(release.createdAt, release.earlier),
-                release_is_active:
-                  release.activeReleaseId === release.releaseId,
+                ...releaseStanding(row, release),
                 archived: release.status === "archived",
               }
             : null,

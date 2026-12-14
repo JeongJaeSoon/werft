@@ -830,14 +830,14 @@ export function startCredentialProxy(
     const dialUpstream = () =>
       dialable(
         grant.upstream,
-        retryable ? null : upstreamPolicy(route.purpose, grant, options.policy),
+        retryable ? null : upstreamPolicy(grant, options.policy),
         route.purpose,
         who,
         signal,
-        registeredPrivate(route.purpose, grant)
+        registeredPrivate(grant)
           ? () => [...(grant.deny ?? []), ...(since?.denied() ?? [])]
           : null,
-        registeredPublicDeny(route.purpose, grant)
+        registeredPublicDeny(grant)
           ? () => [...(grant.deny ?? []), ...(since?.denied() ?? [])]
           : null,
       );
@@ -1525,7 +1525,7 @@ export function startCredentialProxy(
       // silence is timed from the request's admission, not counting its
       // wait for a slot and room: whole for the routes that send it whole,
       // into a stream for the object store.
-      ends.addEventListener("abort", () => reading.abort(ends.reason));
+      // No listener is left on `ends`: one would keep `whole` past the exchange.
       const arriving = AbortSignal.any([ends, reading.signal]);
       let whole =
         route.purpose === "object_store"

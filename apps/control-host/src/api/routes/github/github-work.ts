@@ -24,7 +24,7 @@ import {
   jsonWithSchema,
   parseJsonBody,
 } from "../../app.ts";
-import { actorOf, mapped, requireParams } from "../errors.ts";
+import { actorOf, requireParams } from "../errors.ts";
 
 export function registerGitHubWorkRoutes(
   router: ApiRouter,
@@ -33,8 +33,10 @@ export function registerGitHubWorkRoutes(
   apiRoute(router, "dispatchWorkflow", async (context) => {
     const params = requireParams(context, sessionIdParamsSchema);
     const body = await parseJsonBody(context, dispatchWorkflowRequestSchema);
-    const dispatched = await mapped(() =>
-      service.dispatch(actorOf(context), params.id, body),
+    const dispatched = await service.dispatch(
+      actorOf(context),
+      params.id,
+      body,
     );
     return jsonWithSchema(
       context,
@@ -46,8 +48,10 @@ export function registerGitHubWorkRoutes(
 
   apiRoute(router, "getWorkflowRun", async (context) => {
     const params = requireParams(context, workflowRunParamsSchema);
-    const run = await mapped(() =>
-      service.getRun(actorOf(context), params.id, params.run_id),
+    const run = await service.getRun(
+      actorOf(context),
+      params.id,
+      params.run_id,
     );
     return jsonWithSchema(context, githubWorkflowRunSchema, run);
   });
@@ -55,8 +59,11 @@ export function registerGitHubWorkRoutes(
   apiRoute(router, "rerunWorkflow", async (context) => {
     const params = requireParams(context, workflowRunParamsSchema);
     const body = await parseJsonBody(context, rerunWorkflowRequestSchema);
-    const rerun = await mapped(() =>
-      service.rerun(actorOf(context), params.id, params.run_id, body),
+    const rerun = await service.rerun(
+      actorOf(context),
+      params.id,
+      params.run_id,
+      body,
     );
     return jsonWithSchema(context, rerunWorkflowResponseSchema, rerun, 201);
   });
@@ -67,8 +74,11 @@ export function registerGitHubWorkRoutes(
       context,
       submitPullRequestReviewRequestSchema,
     );
-    const review = await mapped(() =>
-      service.review(actorOf(context), params.id, params.number, body),
+    const review = await service.review(
+      actorOf(context),
+      params.id,
+      params.number,
+      body,
     );
     return jsonWithSchema(
       context,
@@ -85,9 +95,7 @@ export function registerSessionAttributionRoutes(
 ) {
   apiRoute(router, "getSessionGitHubAttribution", async (context) => {
     const params = requireParams(context, sessionIdParamsSchema);
-    const attribution = await mapped(() =>
-      service.get(context.get("caller"), params.id),
-    );
+    const attribution = await service.get(context.get("caller"), params.id);
     return jsonWithSchema(context, sessionGitHubAttributionSchema, attribution);
   });
 }
@@ -98,17 +106,13 @@ export function registerSessionOutcomeRoutes(
 ) {
   apiRoute(router, "listSessionOutcomes", async (context) => {
     const params = requireParams(context, sessionIdParamsSchema);
-    const listed = await mapped(() =>
-      service.list(context.get("caller"), params.id),
-    );
+    const listed = await service.list(context.get("caller"), params.id);
     return jsonWithSchema(context, listSessionOutcomesResponseSchema, listed);
   });
 
   apiRoute(router, "listSessionGitHubRefusals", async (context) => {
     const params = requireParams(context, sessionIdParamsSchema);
-    const listed = await mapped(() =>
-      service.refusals(context.get("caller"), params.id),
-    );
+    const listed = await service.refusals(context.get("caller"), params.id);
     return jsonWithSchema(
       context,
       listSessionGitHubRefusalsResponseSchema,

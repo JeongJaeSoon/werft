@@ -405,6 +405,7 @@ function publish(
   manifest: object,
   name = tag,
   extra: Record<string, string> = {},
+  env: Record<string, string> = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), "release-publish-"));
   try {
@@ -434,6 +435,7 @@ function publish(
           GH_REPO: "octo/repo",
           FAKE_STATE: stateFile,
           PATH: `${bin}:${Bun.env.PATH}`,
+          ...env,
         },
       },
     );
@@ -484,6 +486,28 @@ describe("release-publish.sh", () => {
     const notes = args[args.indexOf("--notes") + 1] ?? "";
     expect(notes).toContain(MANIFEST_ASSET);
     expect(notes).toContain("image digests");
+  });
+
+  test("the body opens with the release note when there is one, and is only the manifest line without it", () => {
+    const line = "v0.6.5에서 연 세션은 이 판에서 이어 가지 못하고 멈춥니다.";
+    const notesOf = (releaseNote: string) => {
+      const args =
+        publish(
+          { releases: [] },
+          manifest,
+          tag,
+          {},
+          { RELEASE_NOTE: releaseNote },
+        ).state.createArgs ?? [];
+      return args[args.indexOf("--notes") + 1] ?? "";
+    };
+    const noted = notesOf(line);
+    expect(noted.startsWith(`${line}\n\n`)).toBe(true);
+    expect(noted.indexOf(MANIFEST_ASSET)).toBeGreaterThan(line.length);
+    const plain = notesOf("");
+    expect(plain).not.toContain(line);
+    expect(plain.startsWith("The manifest")).toBe(true);
+    expect(plain).toContain(MANIFEST_ASSET);
   });
 
   test("a prerelease tag makes a prerelease", () => {

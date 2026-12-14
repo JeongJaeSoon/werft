@@ -38,8 +38,9 @@ const keySource = (apiKeyId: string | null): QueueSourceKey | null => {
  * stores of who asked. What no person and no agent key asked for (an
  * operator key, a Slack bot, a call with no login) is the session's agent's;
  * with no agent, a key is an owner of its own, and with no key either, the
- * session is. A requester it cannot read is its session's own, never an
- * error: the input is still taken.
+ * session is. A routine's run is its agent's, in the routine's line. A
+ * requester it cannot read is its session's own, never an error: the input
+ * is still taken.
  */
 export function queueKeysOf(input: {
   requesterKind: string | null;
@@ -52,6 +53,20 @@ export function queueKeysOf(input: {
     owner: queueOwnerKeySchema.parse(`session:${input.sessionId}`),
     source: CHAT,
   };
+  // Read before the credential: whatever a later release stores there, a
+  // routine's run stays its agent's.
+  if (input.requesterKind === "routine") {
+    const source = queueSourceKeySchema.safeParse(
+      `routine:${input.requesterId}`,
+    );
+    const owner =
+      input.sessionAgentId === null
+        ? null
+        : ownerKey(`agent:${input.sessionAgentId}`);
+    return input.requesterId !== null && source.success && owner !== null
+      ? { owner, source: source.data }
+      : own;
+  }
   const auth =
     input.requesterAuth === null || input.requesterAuth === undefined
       ? null

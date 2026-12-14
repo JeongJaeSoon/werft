@@ -3338,6 +3338,41 @@ describe("getRestorePlan falls back to an earlier revision", () => {
     ).toMatchObject({ status: "incompatible" });
   });
 
+  test("a worker of a later build resumes a checkpoint of an earlier build its image names", async () => {
+    await commitRevisions(0);
+    const later = { ...runtime, sdkVersion: "9.9.9", cliVersion: "8.8.8" };
+    const sealed = {
+      sdkVersion: runtime.sdkVersion,
+      cliVersion: runtime.cliVersion,
+    };
+
+    expect(
+      await service.getRestorePlan({ runtime: later, sessionId }),
+    ).toMatchObject({ status: "incompatible" });
+    expect(
+      await service.getRestorePlan({
+        runtime: later,
+        restorableRuntimes: [sealed],
+        sessionId,
+      }),
+    ).toMatchObject({ status: "ready", plan: { revision: 0 } });
+    expect(
+      await service.getRestorePlan({
+        runtime: later,
+        restorableRuntimes: [{ ...sealed, cliVersion: "0.0.1" }],
+        sessionId,
+      }),
+    ).toMatchObject({ status: "incompatible" });
+    // The build is named, the config is still held to its digest.
+    expect(
+      await service.getRestorePlan({
+        runtime: { ...later, profileSha256: "c".repeat(64) },
+        restorableRuntimes: [sealed],
+        sessionId,
+      }),
+    ).toMatchObject({ status: "incompatible" });
+  });
+
   test("walks down past every broken revision and lists each one it skipped", async () => {
     const [, second, third] = await commitRevisions(2);
     objects.remove(third?.manifest_ref as string);

@@ -1,0 +1,62 @@
+import type { RoutineSkipReason } from "@werft-ai/contracts";
+
+// When a routine stops itself, and when one run has used its token allowance.
+// Pure.
+
+/** Runs in a row that did not go through before the routine stops itself. */
+export const ROUTINE_STOP_AFTER = 3;
+
+/** How one scheduled time ended: run through, or skipped or failed and why. */
+export type RoutineRunResult = "succeeded" | RoutineSkipReason;
+
+/**
+ * Whether a skip counts toward stopping the routine. A server that was down
+ * is not the routine's fault, so it neither counts nor clears the streak.
+ */
+export function countsTowardStop(reason: RoutineSkipReason): boolean {
+  switch (reason) {
+    case "previous_run_open":
+    case "failed":
+      return true;
+    case "server_down":
+      return false;
+  }
+}
+
+/** The streak after one more result, and whether the routine stops now. */
+export function nextFailStreak(
+  streak: number,
+  result: RoutineRunResult,
+): { streak: number; stop: boolean } {
+  const next =
+    result === "succeeded" ? 0 : countsTowardStop(result) ? streak + 1 : streak;
+  return { streak: next, stop: next >= ROUTINE_STOP_AFTER };
+}
+
+export type RunTokenUse = {
+  /** The routine's per-run token allowance; null when it has none. */
+  maxTokens: number | null;
+  /** The session's provider tokens so far. */
+  providerTokens: number;
+  /** Where the session's heavy token use pause last counted from. */
+  tokenPauseBase: number;
+  /** The session's provider tokens when this run opened. */
+  runStartTokens: number;
+};
+
+/**
+ * Whether the run has used its allowance and should pause between turns.
+ * It counts from the later of the run's start and the session's last pause,
+ * so a person's line that resumes the pause buys another allowance.
+ */
+export function runTokenPauseDue(use: RunTokenUse): boolean {
+  const { maxTokens } = use;
+  if (maxTokens === null) return false;
+  if (!Number.isSafeInteger(maxTokens) || maxTokens <= 0) {
+    throw new Error(
+      "routine run tokens: maxTokens must be a whole number above zero",
+    );
+  }
+  const base = Math.max(use.tokenPauseBase, use.runStartTokens);
+  return use.providerTokens - base >= maxTokens;
+}

@@ -6,21 +6,27 @@ import {
   MANAGEMENT_ROLES,
   type Principal,
 } from "@werft-ai/platform";
-import { and, asc, eq, isNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { lockedRole, userDisplayName } from "../access-control/index.ts";
 import { unarchivedAgents } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
 import {
+  egressBundleEntries,
+  egressBundlePlaces,
+  egressBundles,
   installationConfig,
   providerConnections,
   workspaceEgressDestinations,
   workspaces,
 } from "../schema.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
+import { placedFor, plainAllow } from "./egress-bundle-match.ts";
 import { insertReceipt, systemReceipt } from "./receipt-writes.ts";
 
-// A workspace's allowed addresses. Every change re-reads the person's role
-// under lock and writes its receipt in the same transaction.
+// A workspace's allowed addresses, kept as bundle entries: the whole
+// workspace's in its bundle "default", one agent's in "agent:<agent id>",
+// each placed there alone. Every change re-reads the person's role under lock
+// and writes its receipt in the same transaction.
 
 const MANAGERS: readonly WorkspaceRole[] =
   MANAGEMENT_ROLES["workspace.manage"] ?? [];
@@ -28,20 +34,111 @@ const MANAGERS: readonly WorkspaceRole[] =
 /** Postgres's foreign key violation: the agent went between check and insert. */
 const FOREIGN_KEY_VIOLATION = "23503";
 
+/**
+ * The transaction setting this store's removal sets before it takes the old
+ * table's row: the old table's delete trigger reads it and leaves the other
+ * bundles' entries for the address alone. The migration that made the
+ * trigger names the same setting and value.
+ */
+export const EGRESS_DELETE_SOURCE = {
+  setting: "werft.egress_delete_source",
+  bundleApi: "bundle_api",
+} as const;
+
+/** The bundle that holds the rows of the whole workspace or of one agent. */
+export const bundleNameOf = (agentId: string | null): string =>
+  agentId === null ? "default" : `agent:${agentId}`;
+
+type EntryInsert = typeof egressBundleEntries.$inferInsert;
+
+/**
+ * Every entry is written through here. Until the proxy reads inside HTTPS
+ * it can hold to no method or path, so an entry naming one is refused: an
+ * allow would read as wider than it is, a block as narrower.
+ */
+export async function insertEgressBundleEntries(
+  tx: Database,
+  entries: readonly EntryInsert[],
+) {
+  for (const entry of entries) {
+    if (entry.methods != null || (entry.pathPatterns?.length ?? 0) > 0) {
+      throw new Error(
+        "an egress entry names no method or path until the proxy reads them",
+      );
+    }
+  }
+  return tx
+    .insert(egressBundleEntries)
+    .values([...entries])
+    .onConflictDoNothing()
+    .returning({
+      id: egressBundleEntries.id,
+      host: egressBundleEntries.host,
+      port: egressBundleEntries.port,
+      network: egressBundleEntries.network,
+    });
+}
+
+/** The bundle of the place, made and placed there on its first entry. */
+export async function placedBundle(
+  tx: Database,
+  workspaceId: string,
+  agentId: string | null,
+): Promise<string> {
+  const name = bundleNameOf(agentId);
+  const [made] = await tx
+    .insert(egressBundles)
+    .values({ id: randomUUID(), workspaceId, name })
+    .onConflictDoNothing()
+    .returning({ id: egressBundles.id });
+  if (made !== undefined) {
+    await tx
+      .insert(egressBundlePlaces)
+      .values({ bundleId: made.id, workspaceId, agentId });
+    return made.id;
+  }
+  const [found] = await tx
+    .select({ id: egressBundles.id })
+    .from(egressBundles)
+    .where(
+      and(
+        eq(egressBundles.workspaceId, workspaceId),
+        eq(egressBundles.name, name),
+      ),
+    );
+  if (found === undefined) throw new Error("the bundle is not readable");
+  return found.id;
+}
+
 const rowColumns = {
-  id: workspaceEgressDestinations.id,
-  workspaceId: workspaceEgressDestinations.workspaceId,
-  agentId: workspaceEgressDestinations.agentId,
-  host: workspaceEgressDestinations.host,
-  port: workspaceEgressDestinations.port,
-  network: workspaceEgressDestinations.network,
-  source: workspaceEgressDestinations.source,
-  createdByUserId: workspaceEgressDestinations.createdByUserId,
-  createdByName: userDisplayName(
-    sql`${workspaceEgressDestinations.createdByUserId}`,
-  ),
-  createdAt: workspaceEgressDestinations.createdAt,
+  id: egressBundleEntries.id,
+  workspaceId: egressBundleEntries.workspaceId,
+  agentId: egressBundlePlaces.agentId,
+  host: egressBundleEntries.host,
+  port: egressBundleEntries.port,
+  // Every row read here is an allow, which the check gives a network.
+  network: sql<"public" | "private">`${egressBundleEntries.network}`,
+  source: egressBundleEntries.source,
+  createdByUserId: egressBundleEntries.createdByUserId,
+  createdByName: userDisplayName(sql`${egressBundleEntries.createdByUserId}`),
+  createdAt: egressBundleEntries.createdAt,
 };
+
+/** The entries with their places, as the console's rows. */
+const placedRows = (db: Database) =>
+  db
+    .select(rowColumns)
+    .from(egressBundleEntries)
+    .innerJoin(
+      egressBundlePlaces,
+      eq(egressBundlePlaces.bundleId, egressBundleEntries.bundleId),
+    );
+
+const rowOrder = [
+  sql`${egressBundlePlaces.agentId} NULLS FIRST`,
+  asc(egressBundleEntries.host),
+  asc(egressBundleEntries.port),
+];
 
 type Row = {
   id: string;
@@ -150,32 +247,26 @@ export async function addEgressDestination(
       ) {
         return { outcome: "agent_not_found" as const };
       }
-      const [inserted] = await tx
-        .insert(workspaceEgressDestinations)
-        .values({
+      const bundleId = await placedBundle(tx, ws, agentId);
+      const [inserted] = await insertEgressBundleEntries(tx, [
+        {
           id: input.id,
+          bundleId,
           workspaceId: ws,
-          agentId,
           host: input.host,
           port: input.port,
           network: input.network,
           createdByUserId: input.actorUserId,
-        })
-        .onConflictDoNothing()
-        .returning({ id: workspaceEgressDestinations.id });
-      const [row] = await tx
-        .select(rowColumns)
-        .from(workspaceEgressDestinations)
-        .where(
-          and(
-            eq(workspaceEgressDestinations.workspaceId, ws),
-            agentId === null
-              ? isNull(workspaceEgressDestinations.agentId)
-              : eq(workspaceEgressDestinations.agentId, agentId),
-            eq(workspaceEgressDestinations.host, input.host),
-            eq(workspaceEgressDestinations.port, input.port),
-          ),
-        );
+        },
+      ]);
+      const [row] = await placedRows(tx).where(
+        and(
+          eq(egressBundleEntries.bundleId, bundleId),
+          plainAllow,
+          eq(egressBundleEntries.host, input.host),
+          eq(egressBundleEntries.port, input.port),
+        ),
+      );
       if (row === undefined) throw new Error("the destination is not readable");
       if (inserted === undefined) {
         return { outcome: "existing" as const, record: recordOf(row) };
@@ -194,21 +285,15 @@ export async function addEgressDestination(
 export function createPostgresEgressDestinationStore(db: Database) {
   const store: EgressDestinationStore = {
     async list(workspaceId) {
-      const rows = await db
-        .select(rowColumns)
-        .from(workspaceEgressDestinations)
+      const rows = await placedRows(db)
         .where(
-          eq(
-            workspaceEgressDestinations.workspaceId,
-            workspaceId.toLowerCase(),
+          and(
+            eq(egressBundleEntries.workspaceId, workspaceId.toLowerCase()),
+            plainAllow,
           ),
         )
         // The whole workspace's first, then by agent, host and port.
-        .orderBy(
-          sql`${workspaceEgressDestinations.agentId} NULLS FIRST`,
-          asc(workspaceEgressDestinations.host),
-          asc(workspaceEgressDestinations.port),
-        );
+        .orderBy(...rowOrder);
       return rows.map(recordOf);
     },
 
@@ -216,23 +301,15 @@ export function createPostgresEgressDestinationStore(db: Database) {
       const ws = workspaceId.toLowerCase();
       const agent = agentId.toLowerCase();
       if (!(await unarchivedAgents(db, ws, [agent])).has(agent)) return null;
-      const rows = await db
-        .select(rowColumns)
-        .from(workspaceEgressDestinations)
+      const rows = await placedRows(db)
         .where(
           and(
-            eq(workspaceEgressDestinations.workspaceId, ws),
-            or(
-              isNull(workspaceEgressDestinations.agentId),
-              eq(workspaceEgressDestinations.agentId, agent),
-            ),
+            eq(egressBundleEntries.workspaceId, ws),
+            plainAllow,
+            placedFor(agent),
           ),
         )
-        .orderBy(
-          sql`${workspaceEgressDestinations.agentId} NULLS FIRST`,
-          asc(workspaceEgressDestinations.host),
-          asc(workspaceEgressDestinations.port),
-        );
+        .orderBy(...rowOrder);
       return rows.map(recordOf);
     },
 
@@ -244,20 +321,37 @@ export function createPostgresEgressDestinationStore(db: Database) {
         if (!(await stillManager(tx, ws, input.actorUserId))) {
           return { outcome: "actor_inactive" as const };
         }
-        const [row] = await tx
-          .select(rowColumns)
-          .from(workspaceEgressDestinations)
+        const [row] = await placedRows(tx)
+          .where(
+            and(
+              eq(egressBundleEntries.workspaceId, ws),
+              eq(egressBundleEntries.id, input.id),
+              plainAllow,
+            ),
+          )
+          .for("update", { of: egressBundleEntries });
+        if (row === undefined) return { outcome: "not_found" as const };
+        await tx
+          .delete(egressBundleEntries)
+          .where(eq(egressBundleEntries.id, row.id));
+        // An older image still running reads the old table: its row of the
+        // same place goes too. Named as this store's, so the old table's
+        // trigger leaves the other bundles' entries for the address.
+        await tx.execute(
+          sql`SELECT set_config(${EGRESS_DELETE_SOURCE.setting}, ${EGRESS_DELETE_SOURCE.bundleApi}, true)`,
+        );
+        await tx
+          .delete(workspaceEgressDestinations)
           .where(
             and(
               eq(workspaceEgressDestinations.workspaceId, ws),
-              eq(workspaceEgressDestinations.id, input.id),
+              row.agentId === null
+                ? isNull(workspaceEgressDestinations.agentId)
+                : eq(workspaceEgressDestinations.agentId, row.agentId),
+              eq(workspaceEgressDestinations.host, row.host),
+              eq(workspaceEgressDestinations.port, row.port),
             ),
-          )
-          .for("update");
-        if (row === undefined) return { outcome: "not_found" as const };
-        await tx
-          .delete(workspaceEgressDestinations)
-          .where(eq(workspaceEgressDestinations.id, row.id));
+          );
         await writeReceipt(
           tx,
           input.principal,
@@ -289,15 +383,17 @@ export function createPostgresEgressDestinationStore(db: Database) {
      */
     async workspaceHosts(workspaceId: string): Promise<string[]> {
       const rows = await db
-        .selectDistinct({ host: workspaceEgressDestinations.host })
-        .from(workspaceEgressDestinations)
+        .selectDistinct({ host: egressBundleEntries.host })
+        .from(egressBundleEntries)
+        .innerJoin(
+          egressBundlePlaces,
+          eq(egressBundlePlaces.bundleId, egressBundleEntries.bundleId),
+        )
         .where(
           and(
-            eq(
-              workspaceEgressDestinations.workspaceId,
-              workspaceId.toLowerCase(),
-            ),
-            isNull(workspaceEgressDestinations.agentId),
+            eq(egressBundleEntries.workspaceId, workspaceId.toLowerCase()),
+            plainAllow,
+            placedFor(null),
           ),
         );
       return rows.map((row) => row.host);
@@ -332,28 +428,24 @@ export function createPostgresEgressDestinationStore(db: Database) {
         if (all.length === 0) return { outcome: "no_workspace" };
         let added = 0;
         for (const { id: workspaceId } of all) {
-          const inserted = await tx
-            .insert(workspaceEgressDestinations)
-            .values(
-              entries.map((entry) => ({
-                id: randomUUID(),
-                workspaceId,
-                agentId: null,
-                host: entry.host,
-                port: entry.port,
-                network: "public" as const,
-                source: "env_import" as const,
-              })),
-            )
-            .onConflictDoNothing()
-            .returning({
-              id: workspaceEgressDestinations.id,
-              host: workspaceEgressDestinations.host,
-              port: workspaceEgressDestinations.port,
-              agentId: workspaceEgressDestinations.agentId,
-              network: workspaceEgressDestinations.network,
-            });
-          for (const row of inserted) {
+          const bundleId = await placedBundle(tx, workspaceId, null);
+          const inserted = await insertEgressBundleEntries(
+            tx,
+            entries.map((entry) => ({
+              id: randomUUID(),
+              bundleId,
+              workspaceId,
+              host: entry.host,
+              port: entry.port,
+              network: "public" as const,
+              source: "env_import" as const,
+            })),
+          );
+          for (const row of inserted.map((one) => ({
+            ...one,
+            agentId: null,
+            network: "public" as const,
+          }))) {
             await insertReceipt(
               tx,
               systemReceipt({

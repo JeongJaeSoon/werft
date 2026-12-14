@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   MODEL_NOT_ALLOWED_EVENT_CODE,
   type ModelCutCause,
+  type ReleaseUnappliedReason,
   type UserLocale,
 } from "@werft-ai/contracts";
 import {
@@ -14,6 +15,8 @@ import {
   modelCutDedupeKey,
   modelCutEventMessage,
   modelCutNoticeText,
+  releaseUnappliedDedupeKey,
+  releaseUnappliedNoticeText,
   runtimeRetiredDedupeKey,
   runtimeRetiredNoticeText,
   workerImageReplacedDedupeKey,
@@ -103,6 +106,31 @@ export function enqueueRuntimeRetiredNotices(
         workspaceId,
         input.sessionId,
         input.checkpointRevision,
+        linkId,
+      ),
+  });
+}
+
+/**
+ * The thread hears that the agent's settings changed and the session keeps
+ * the ones it had; once per release it could not be pinned to.
+ */
+export function enqueueReleaseUnappliedNotices(
+  tx: Database,
+  input: {
+    sessionId: string;
+    releaseId: string;
+    reason: ReleaseUnappliedReason;
+  },
+): Promise<number> {
+  return enqueueThreadNotice(tx, input.sessionId, {
+    text: (locale, agent) =>
+      releaseUnappliedNoticeText(locale, agent, input.reason),
+    dedupeKey: (workspaceId, linkId) =>
+      releaseUnappliedDedupeKey(
+        workspaceId,
+        input.sessionId,
+        input.releaseId,
         linkId,
       ),
   });

@@ -6,18 +6,33 @@ import type {
   EgressForwardRevocation,
 } from "@werft-ai/platform";
 import { egressClientAddressOf } from "@werft-ai/platform";
-import { and, count, desc, eq, gt, isNull, or, sql } from "drizzle-orm";
+import {
+  and,
+  count,
+  desc,
+  eq,
+  gt,
+  isNotNull,
+  isNull,
+  notExists,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { agentIdOfRelease } from "../agents/index.ts";
 import { DB_NOW, type fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
   attempts,
+  egressBundleEntries,
+  egressBundlePlaces,
   egressDenials,
   sessions,
   turns,
   workerCredentials,
-  workspaceEgressDestinations,
 } from "../schema.ts";
+import { placedFor, plainAllow } from "./egress-bundle-match.ts";
 import { EGRESS_DENIALS_PER_ATTEMPT } from "./egress-denials.ts";
 import { attemptHoldsConditions } from "./fence.ts";
 import { insertSystemReceipt } from "./receipt-writes.ts";
@@ -61,14 +76,15 @@ export function egressReportCredentials(
 /**
  * The egress proxy's question about one destination, read and never locked:
  * the attempt behind the `egress_report` token must hold its session as an
- * egress refusal's does, and the row is its workspace's, the agent's own
- * first. A row taken away is seen by the next question.
+ * egress refusal's does, and an allow is placed on its workspace or its
+ * agent, the agent's own first, with no block placed there. An entry taken
+ * away is seen by the next question.
  */
 export function createPostgresEgressForwardRead(
   db: Database,
 ): EgressForwardRead {
   return {
-    async find({ tokenHash, host, port }) {
+    async find({ tokenHash, host, port, entryRules }) {
       const [token] = await db
         .select({
           live: sql<boolean>`${isNull(workerCredentials.revokedAt)} AND ${gt(workerCredentials.expiresAt, DB_NOW)}`,
@@ -91,23 +107,65 @@ export function createPostgresEgressForwardRead(
       // A session of no workspace has no allowed addresses.
       if (token.workspaceId === null) return { outcome: "unlisted" };
       const agentId = token.agentId;
+      const workspaceId = token.workspaceId;
+      const others = alias(egressBundleEntries, "others");
+      const otherPlaces = alias(egressBundlePlaces, "other_places");
+      // No other entry for the address, placed where this session reads,
+      // that is also `which`.
+      const noneOther = (which: SQL | undefined) =>
+        notExists(
+          db
+            .select({ one: sql`1` })
+            .from(others)
+            .innerJoin(otherPlaces, eq(otherPlaces.bundleId, others.bundleId))
+            .where(
+              and(
+                eq(others.workspaceId, workspaceId),
+                eq(others.host, host),
+                eq(others.port, port),
+                agentId === null
+                  ? isNull(otherPlaces.agentId)
+                  : or(
+                      isNull(otherPlaces.agentId),
+                      eq(otherPlaces.agentId, agentId),
+                    ),
+                which,
+              ),
+            ),
+        );
       const [row] = await db
-        .select({ network: workspaceEgressDestinations.network })
-        .from(workspaceEgressDestinations)
+        // An allow, which the check gives a network.
+        .select({
+          network: sql<"public" | "private">`${egressBundleEntries.network}`,
+        })
+        .from(egressBundleEntries)
+        .innerJoin(
+          egressBundlePlaces,
+          eq(egressBundlePlaces.bundleId, egressBundleEntries.bundleId),
+        )
         .where(
           and(
-            eq(workspaceEgressDestinations.workspaceId, token.workspaceId),
-            eq(workspaceEgressDestinations.host, host),
-            eq(workspaceEgressDestinations.port, port),
-            agentId === null
-              ? isNull(workspaceEgressDestinations.agentId)
-              : or(
-                  isNull(workspaceEgressDestinations.agentId),
-                  eq(workspaceEgressDestinations.agentId, agentId),
+            eq(egressBundleEntries.workspaceId, workspaceId),
+            eq(egressBundleEntries.host, host),
+            eq(egressBundleEntries.port, port),
+            plainAllow,
+            placedFor(agentId),
+            // A block wins over every allow; one narrowed to some methods or
+            // paths, which nothing here reads, blocks the whole address.
+            noneOther(eq(others.kind, "block")),
+            // A proxy that holds no method or path would let an address an
+            // entry narrows through whole.
+            entryRules
+              ? undefined
+              : noneOther(
+                  or(
+                    isNotNull(others.methods),
+                    sql`cardinality(${others.pathPatterns}) > 0`,
+                  ),
                 ),
           ),
         )
-        .orderBy(sql`${workspaceEgressDestinations.agentId} NULLS LAST`)
+        .orderBy(sql`${egressBundlePlaces.agentId} NULLS LAST`)
         .limit(1);
       return row === undefined
         ? { outcome: "unlisted" }

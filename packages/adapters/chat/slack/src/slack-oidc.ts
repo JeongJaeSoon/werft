@@ -1,3 +1,4 @@
+import { OutsideError } from "@werft-ai/platform";
 import { SLACK_LINK_USER_SCOPES } from "./slack-manifest.ts";
 
 // Sign in with Slack (Slack's OpenID Connect), used only to prove which
@@ -14,12 +15,20 @@ export type SlackOidcConfig = {
 };
 
 /** The IdP refused the code or returned a token that does not verify. */
-export class SlackOidcRejectedError extends Error {}
+export class SlackOidcRejectedError extends OutsideError {
+  constructor(message: string) {
+    super("slack", message);
+  }
+}
 /**
  * The IdP could not be reached, answered with a server error, or sits at an
  * address the network policy refuses.
  */
-export class SlackOidcUnavailableError extends Error {}
+export class SlackOidcUnavailableError extends OutsideError {
+  constructor(message: string) {
+    super("slack", message);
+  }
+}
 
 /**
  * What the platform's OIDC client does for this flow. Both throw

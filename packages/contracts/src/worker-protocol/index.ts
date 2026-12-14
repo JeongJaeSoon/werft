@@ -67,6 +67,10 @@ import {
   imagePackagesClaimSchema,
   imagePackagesRoute,
 } from "./image-packages.ts";
+import {
+  imageRuntimeClaimSchema,
+  restorableRuntimesSchema,
+} from "./image-runtime.ts";
 import { toolDecisionsFieldSchema } from "./tool-call-audit.ts";
 import {
   BOUNDARY_STOP_REASON_VALUES,
@@ -77,6 +81,7 @@ import { workerScopeSchema } from "./worker-scope.ts";
 
 export * from "./capabilities.ts";
 export * from "./image-packages.ts";
+export * from "./image-runtime.ts";
 export * from "./tool-call-audit.ts";
 export * from "./turn-reasons.ts";
 export * from "./worker-scope.ts";
@@ -124,15 +129,7 @@ export const bootstrapClaimRequestSchema = z
     // The worker image's own combination (`imageFingerprint()`). The claim is
     // refused when it is not the one the launch was reserved under. Absent
     // from workers that predate it.
-    image_runtime: z
-      .object({
-        engine: z.string().min(1),
-        sdk_version: z.string().min(1),
-        cli_version: z.string().min(1),
-        profile_digest_scheme: z.number().int().positive(),
-      })
-      .strict()
-      .optional(),
+    image_runtime: imageRuntimeClaimSchema.optional(),
     image_packages: imagePackagesClaimSchema.optional(),
   })
   .strict();
@@ -693,6 +690,8 @@ export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
     .min(1)
     .max(MAX_RESTORE_CONFIGS)
     .optional(),
+  // Top-level so an older worker drops it (see restorableRuntimesSchema).
+  restorable_runtimes: restorableRuntimesSchema.optional(),
   // SESSION_COST_LIMIT_USD less what the session had spent at the claim: the
   // most this attempt's engine may spend before it ends the turn in flight.
   // A second line only; the gate stays the stored sum against the

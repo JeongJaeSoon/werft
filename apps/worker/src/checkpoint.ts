@@ -35,11 +35,18 @@ export type RuntimeResumePlan =
       localTranscriptResume?: true;
       sessionStore?: TranscriptMirror;
       /**
-       * CLAUDE.md as committed at the commit the checkpoint pinned, for a
-       * restored workspace the preparer never read one from. Absent, the
-       * preparer's answer stands.
+       * CLAUDE.md as committed at the session branch's tip, read by the
+       * restore, or at the commit the checkpoint pinned when that could not
+       * be read; for a restored workspace the preparer never read one from.
+       * Absent, the preparer's answer stands.
        */
       committedInstructions?: () => string | null;
+      /**
+       * Set by a restore whose `committedInstructions`, read at the session
+       * branch's tip, differ from those the checkpoint pinned: the engine's
+       * recorded system prompt still carries the old ones.
+       */
+      instructionsChanged?: true;
       /**
        * The checkpoint revision this run resumes from, set by a restore:
        * what the worker reports as restored rather than the claim's pointer.
@@ -148,6 +155,12 @@ export interface WorkerCheckpointPort {
    * succeeds. Throws only when the attempt no longer owns the session.
    */
   parkBlocked?(resume: string): Promise<string | undefined>;
+  /**
+   * An input went to the engine. Until one has, a restore's changed
+   * instructions have not reached it, and captures keep pinning the
+   * checkpoint's so the next restore still finds them changed.
+   */
+  inputSent?(): void;
   /** How long the last capture that got to its publish took, in ms. */
   lastCaptureMs?(): number | undefined;
   /**
