@@ -372,15 +372,21 @@ export const claudeRuntimeModule: RuntimeModule = {
       }),
   /**
    * A session made for another build is refused, unless that build's tool
-   * catalog is this one's: a release pinned at the version before an SDK
-   * upgrade then still starts. The transcript a checkpoint resumes is only
-   * replayable on the build that wrote it, and the checkpoint's own
-   * fingerprint holds it to that, whatever version the release names.
+   * catalog is this one's (a release pinned at the version before an SDK
+   * upgrade then still starts), or the claim names it as an earlier build
+   * this image resumes, which its release found by resuming one. Which
+   * transcript a checkpoint resumes on which build is the checkpoint's own
+   * fingerprint's to hold, whatever version the release names.
    */
-  assertCompatible(runtime) {
+  assertCompatible(runtime, restorable = []) {
     if (
       runtime.version !== CLAUDE_AGENT_SDK_VERSION &&
       runtime.version !== CLAUDE_CODE_VERSION &&
+      !restorable.some(
+        (build) =>
+          build.sdkVersion === runtime.version ||
+          build.cliVersion === runtime.version,
+      ) &&
       !equivalentToolCatalogVersions(
         CLAUDE_TOOL_CATALOGS,
         runtime.kind,

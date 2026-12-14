@@ -238,6 +238,11 @@ import {
   publicDenyAsked,
   registeredUpstream,
 } from "./private-upstream.ts";
+import {
+  type RestorePlanInput,
+  restorableOnWire,
+  restorablePlan,
+} from "./restorable-runtimes.ts";
 import { sessionRuntimeConfig } from "./runtime-config-of-spec.ts";
 import { type TurnSettingOptions, turnSettingsOf } from "./turn-settings.ts";
 import {
@@ -303,17 +308,7 @@ export type CheckpointProtocol = {
     sessionId: string;
     pointer: CheckpointPointer | null;
   }): Promise<CheckpointRequestDecision>;
-  getRestorePlan(input: {
-    runtime: {
-      cliVersion: string;
-      engine: string;
-      profileSha256: string;
-      sdkVersion: string;
-    };
-    alternateProfileSha256s?: readonly string[];
-    sessionId: string;
-    pointer: CheckpointPointer | null;
-  }): Promise<RestorePlanResult>;
+  getRestorePlan(input: RestorePlanInput): Promise<RestorePlanResult>;
 };
 
 /**
@@ -819,6 +814,7 @@ export function createWorkerGateway(deps: {
   // read or write anything for the token, the attempt fence included.
   // Absent, the catalog is taken as it is.
   settingsCaughtUp?: () => Promise<void>;
+  restorableRuntimes?: Parameters<typeof restorablePlan>[0];
   // Absent, `/session-allow` stands for nothing and every call is asked.
   authorization?: AuthorizationPolicy;
   // Absent, events are stored without the engine-neutral fields beside them.
@@ -2296,6 +2292,7 @@ export function createWorkerGateway(deps: {
             egress_report: { kind: "egress_token", token: reportToken },
             ...(await imagePackages.wanted(request)),
             restore: binding.restore,
+            ...restorableOnWire(deps.restorableRuntimes, request, binding),
             // A replay can bind a session that has since spent its budget; its
             // engine gets nothing to spend, and nextInput hands it no turn. An
             // unmetered session gets no budget at all: the engine would price a
@@ -3676,6 +3673,7 @@ export function createWorkerGateway(deps: {
             profileSha256: request.runtime.profile_sha256,
             sdkVersion: request.runtime.sdk_version,
           },
+          ...restorablePlan(deps.restorableRuntimes, request.runtime),
           ...(request.alternate_profile_sha256s === undefined
             ? {}
             : { alternateProfileSha256s: request.alternate_profile_sha256s }),
