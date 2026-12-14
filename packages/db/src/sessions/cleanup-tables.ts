@@ -62,6 +62,8 @@ export const SESSION_TABLES_ON_PURGE = {
   push_requests: "purge",
   queue_messages: "purge",
   retired_catalog_mcp_notices: "purge",
+  // A routine's run history, no text; the sessions row it names stays.
+  routine_runs: "keep",
   session_achievements: "keep",
   session_cleanups: "keep",
   session_commit_attributions: "keep",

@@ -169,6 +169,19 @@ test("the baseline ratchet gates pull requests in a job of its own, and both job
     );
   }
   expect(job?.permissions).toBeUndefined();
+  // The package, repository-script and test-import checks run side by side;
+  // `--parallel` fails when any of them does.
+  const scripts = JSON.parse(
+    readFileSync(join(import.meta.dir, "../package.json"), "utf8"),
+  ).scripts;
+  expect(scripts.typecheck).toBe(
+    "bun run --parallel typecheck:packages typecheck:root typecheck:test-imports",
+  );
+  expect(scripts["typecheck:packages"]).toBe("bun run --filter '*' typecheck");
+  expect(scripts["typecheck:root"]).toBe("tsc -p .");
+  expect(scripts["typecheck:test-imports"]).toBe(
+    "bun scripts/typecheck-test-imports.ts",
+  );
   // The baseline ratchet runs on pull requests against their base, and reads
   // their labels for the one way past it. Only its own job runs it, so a
   // re-run after the label repeats neither the typecheck nor the lint.
@@ -270,10 +283,13 @@ test("required check only accepts verified product or documentation results", ()
     "needs.changes.outputs.docs_only == 'true'",
   );
   expect(workflow.jobs["docs-checks"]?.steps.at(-1)?.run).toBe(
-    "bun test --timeout=15000 ./tests" +
-      " ./apps/control-host/src/api/werft-docs.test.ts" +
-      " ./apps/control-host/src/api/werft-test-questions.test.ts" +
-      " ./packages/platform/src/extensions/builtin/parts/docs.test.ts",
+    [
+      'files=$(bun .github/scripts/unit-part.ts docs "$PART")',
+      'mapfile -t files <<<"$files"',
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
+      'bun test --timeout=15000 "${files[@]}"',
+      "",
+    ].join("\n"),
   );
 });
 

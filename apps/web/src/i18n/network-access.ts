@@ -107,6 +107,39 @@ export const networkAccessKo = {
   "networkAccess.requests.returnPending": "돌려보내는 중…",
   "networkAccess.requests.returned": "{address} 요청을 돌려보냈습니다.",
   "networkAccess.requests.returnedAll": "열린 요청 {count}개를 돌려보냈습니다.",
+  "networkAccess.ca.title": "HTTPS 풀기",
+  "networkAccess.ca.description":
+    "풀어 보는 HTTPS에 쓰는 이 설치의 인증 기관(CA)입니다. 설치 전체에 하나입니다. 여기에는 공개 인증서만 보이고, 개인키는 어디에도 나오지 않습니다.",
+  "networkAccess.ca.empty":
+    "아직 만들지 않았습니다. 처음 필요할 때 만들어집니다.",
+  "networkAccess.ca.create": "지금 만들기",
+  "networkAccess.ca.createPending": "만드는 중…",
+  "networkAccess.ca.created": "CA를 만들었습니다.",
+  "networkAccess.ca.state.current": "지금",
+  "networkAccess.ca.state.next": "다음",
+  "networkAccess.ca.state.retired": "물러남",
+  "networkAccess.ca.fingerprint": "지문(SHA-256)",
+  "networkAccess.ca.dates": "만든 날 {created} · 끝나는 날 {expires}",
+  "networkAccess.ca.trustedUntil": "새 세션이 {at}까지 믿습니다.",
+  "networkAccess.ca.download": "인증서 내려받기",
+  "networkAccess.ca.downloadFor": "{state} CA의 인증서 내려받기",
+  "networkAccess.ca.waiting":
+    "넘김을 기다리는 중: 옛 CA로 시작한 실행이 아직 있습니다.",
+  "networkAccess.ca.rotate": "돌리기",
+  "networkAccess.ca.rotateTitle": "CA를 돌릴까요?",
+  "networkAccess.ca.rotateBody":
+    "새 CA를 '다음'으로 만듭니다. 그 뒤에 시작하는 세션은 둘 다 믿습니다. 그 전에 시작한 실행이 모두 끝나면 새 CA가 서명을 넘겨받고, 옛 CA의 개인키는 그때 지워집니다.",
+  "networkAccess.ca.rotated":
+    "새 CA를 '다음'으로 만들었습니다. 그 전에 시작한 실행이 모두 끝나면 넘겨받습니다.",
+  "networkAccess.ca.now": "지금 바꾸기",
+  "networkAccess.ca.nowTitle": "CA를 지금 바꿀까요?",
+  "networkAccess.ca.nowBody":
+    "지금 도는 세션은 풀어 보는 주소에서 인증서 오류를 봅니다(닫힌 쪽). 새 세션은 바로 됩니다. 옛 CA의 개인키는 바로 지워집니다.",
+  "networkAccess.ca.switched": "새 CA로 바꿨습니다.",
+  "networkAccess.ca.error.rotation_pending":
+    "넘김을 기다리는 CA가 이미 있습니다. 목록을 새로 읽었습니다.",
+  "networkAccess.ca.error.web_session_required":
+    "CA는 콘솔에 로그인한 세션에서만 돌릴 수 있습니다.",
 } as const;
 
 export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
@@ -217,6 +250,39 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.requests.returnPending": "Returning…",
   "networkAccess.requests.returned": "Returned the request for {address}.",
   "networkAccess.requests.returnedAll": "Returned {count} open requests.",
+  "networkAccess.ca.title": "HTTPS inspection",
+  "networkAccess.ca.description":
+    "This installation's certificate authority (CA) for inspected HTTPS. There is one for the whole installation. Only public certificates are shown here; the private key appears nowhere.",
+  "networkAccess.ca.empty":
+    "None has been made yet. One is made when it is first needed.",
+  "networkAccess.ca.create": "Make one now",
+  "networkAccess.ca.createPending": "Making…",
+  "networkAccess.ca.created": "The CA was made.",
+  "networkAccess.ca.state.current": "Current",
+  "networkAccess.ca.state.next": "Next",
+  "networkAccess.ca.state.retired": "Retired",
+  "networkAccess.ca.fingerprint": "Fingerprint (SHA-256)",
+  "networkAccess.ca.dates": "Made {created} · Expires {expires}",
+  "networkAccess.ca.trustedUntil": "New sessions trust it until {at}.",
+  "networkAccess.ca.download": "Download certificate",
+  "networkAccess.ca.downloadFor": "Download the certificate of the {state} CA",
+  "networkAccess.ca.waiting":
+    "Waiting to take over: a run that started with the old CA is still open.",
+  "networkAccess.ca.rotate": "Rotate",
+  "networkAccess.ca.rotateTitle": "Rotate the CA?",
+  "networkAccess.ca.rotateBody":
+    "A new CA is made as 'Next'. Sessions started after that trust both. Once every run that started before it has ended, the new CA takes over signing and the old CA's private key is deleted.",
+  "networkAccess.ca.rotated":
+    "A new CA was made as 'Next'. It takes over once every run that started before it has ended.",
+  "networkAccess.ca.now": "Switch now",
+  "networkAccess.ca.nowTitle": "Switch the CA now?",
+  "networkAccess.ca.nowBody":
+    "Sessions that are running get certificate errors on inspected addresses (they fail closed). New sessions work right away. The old CA's private key is deleted at once.",
+  "networkAccess.ca.switched": "Switched to the new CA.",
+  "networkAccess.ca.error.rotation_pending":
+    "A CA is already waiting to take over. The list was read again.",
+  "networkAccess.ca.error.web_session_required":
+    "The CA can be rotated only from a session signed in to the console.",
 };
 
 export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
@@ -331,4 +397,37 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.requests.returned": "{address} の申請を差し戻しました。",
   "networkAccess.requests.returnedAll":
     "未処理の申請 {count} 件を差し戻しました。",
+  "networkAccess.ca.title": "HTTPS の検査",
+  "networkAccess.ca.description":
+    "検査する HTTPS に使う、このインストールの認証局（CA）です。インストール全体で 1 つです。ここには公開証明書だけが表示され、秘密鍵はどこにも表示されません。",
+  "networkAccess.ca.empty":
+    "まだ作成されていません。最初に必要になったときに作成されます。",
+  "networkAccess.ca.create": "今すぐ作成",
+  "networkAccess.ca.createPending": "作成しています…",
+  "networkAccess.ca.created": "CA を作成しました。",
+  "networkAccess.ca.state.current": "現在",
+  "networkAccess.ca.state.next": "次",
+  "networkAccess.ca.state.retired": "退役",
+  "networkAccess.ca.fingerprint": "フィンガープリント（SHA-256）",
+  "networkAccess.ca.dates": "作成日 {created} · 有効期限 {expires}",
+  "networkAccess.ca.trustedUntil": "新しいセッションは {at} まで信頼します。",
+  "networkAccess.ca.download": "証明書をダウンロード",
+  "networkAccess.ca.downloadFor": "{state}の CA の証明書をダウンロード",
+  "networkAccess.ca.waiting":
+    "引き継ぎを待っています: 古い CA で開始した実行がまだ残っています。",
+  "networkAccess.ca.rotate": "ローテーション",
+  "networkAccess.ca.rotateTitle": "CA をローテーションしますか？",
+  "networkAccess.ca.rotateBody":
+    "新しい CA を「次」として作成します。その後に開始するセッションは両方を信頼します。それより前に開始した実行がすべて終わると、新しい CA が署名を引き継ぎ、古い CA の秘密鍵はそのとき削除されます。",
+  "networkAccess.ca.rotated":
+    "新しい CA を「次」として作成しました。それより前に開始した実行がすべて終わると引き継ぎます。",
+  "networkAccess.ca.now": "今すぐ切り替え",
+  "networkAccess.ca.nowTitle": "CA を今すぐ切り替えますか？",
+  "networkAccess.ca.nowBody":
+    "実行中のセッションは、検査するアドレスで証明書エラーになります（閉じる側に倒れます）。新しいセッションはすぐに使えます。古い CA の秘密鍵はすぐに削除されます。",
+  "networkAccess.ca.switched": "新しい CA に切り替えました。",
+  "networkAccess.ca.error.rotation_pending":
+    "引き継ぎを待っている CA がすでにあります。一覧を読み直しました。",
+  "networkAccess.ca.error.web_session_required":
+    "CA はコンソールにサインインしたセッションからのみローテーションできます。",
 };
