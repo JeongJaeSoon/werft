@@ -258,39 +258,6 @@ describe("an allowed line names whose attempt it is", () => {
       fields: { agent_id: identity.agent_id, host: "api.example.com" },
     });
   });
-
-  test("no token, another user's credentials or a token naming no one: the line as before, unnamed", async () => {
-    const asked: string[] = [];
-    for (const auth of [
-      undefined,
-      basic(`wrong_${randomBytes(16).toString("hex")}`),
-      `Basic ${btoa(`operator:${reportToken()}`)}`,
-    ]) {
-      await through(proxy.port, connect("listed.example.com:443", auth));
-      asked.push(String(authority.asked.length));
-    }
-    // None of those carries a token, so none is asked about.
-    expect(asked).toEqual(["0", "0", "0"]);
-    authority.who = () => ({ status: 200, body: { identity: null } });
-    await through(
-      proxy.port,
-      connect("listed.example.com:443", basic(reportToken())),
-    );
-    await until(() => allowedLines().length === 4);
-    for (const line of allowedLines()) {
-      for (const key of [...Object.keys(NAMED), "agent_id"]) {
-        expect(line).not.toHaveProperty(key);
-        expect(line.fields).not.toHaveProperty(key);
-      }
-      expect(line.fields).toEqual({
-        address: "93.184.216.34",
-        host: "listed.example.com",
-        method: "connect",
-        port: 443,
-        scope: "public",
-      });
-    }
-  });
 });
 
 const answering = (served: Served) => () => {
@@ -300,6 +267,173 @@ const answering = (served: Served) => () => {
 const down = () => {
   who = whoAt("http://127.0.0.1:1");
 };
+
+/** The one line written: no identity key on it, and why. */
+const expectUnnamed = (missing: string | undefined) => {
+  expect(allowedLines()).toHaveLength(1);
+  const [line] = allowedLines();
+  for (const key of [...Object.keys(NAMED), "agent_id"]) {
+    expect(line).not.toHaveProperty(key);
+    expect(line?.fields).not.toHaveProperty(key);
+  }
+  expect(line?.fields).toEqual({
+    address: "93.184.216.34",
+    host: "listed.example.com",
+    method: "connect",
+    port: 443,
+    scope: "public",
+    ...(missing === undefined ? {} : { identity_missing: missing }),
+  });
+};
+
+describe("an unnamed line says why", () => {
+  const tokenless: Array<[string, () => string | undefined]> = [
+    ["no credentials", () => undefined],
+    [
+      "a password that is no token",
+      () => basic(`wrong_${randomBytes(16).toString("hex")}`),
+    ],
+    [
+      "another user's credentials",
+      () => `Basic ${btoa(`operator:${reportToken()}`)}`,
+    ],
+  ];
+  for (const [name, auth] of tokenless) {
+    test(`no_token: ${name}, and no one is asked`, async () => {
+      await through(proxy.port, connect("listed.example.com:443", auth()));
+      await until(() => allowedLines().length === 1);
+      expectUnnamed("no_token");
+      expect(authority.asked).toEqual([]);
+    });
+  }
+
+  test("not_named: the authorizer answers that the token names no one", async () => {
+    authority.who = () => ({ status: 200, body: { identity: null } });
+    await through(
+      proxy.port,
+      connect("listed.example.com:443", basic(reportToken())),
+    );
+    await until(() => allowedLines().length === 1);
+    expectUnnamed("not_named");
+  });
+
+  test("not_named: a peer with no address, whom a token is held to no one for", () => {
+    const asked: string[] = [];
+    createAllowedLine(logger, async (token) => {
+      asked.push(token);
+      return identity;
+    })(
+      {
+        kind: "connect",
+        host: "listed.example.com",
+        port: 443,
+        proxyAuthorization: () => basic(reportToken()),
+      },
+      "",
+      "93.184.216.34",
+      "public",
+    );
+    expectUnnamed("not_named");
+    expect(asked).toEqual([]);
+  });
+
+  const unanswered: Array<[string, () => void]> = [
+    ["fails", answering({ status: 500 })],
+    ["is from before the question (400)", answering({ status: 400 })],
+    ["is from before the question (404)", answering({ status: 404 })],
+    ["answers no identity at all", answering({ status: 200, body: {} })],
+    ["answers what is no JSON", answering({ status: 200 })],
+    ["is down", down],
+  ];
+  for (const [name, arrange] of unanswered) {
+    test(`unanswered: an authorizer that ${name}`, async () => {
+      arrange();
+      await through(
+        proxy.port,
+        connect("listed.example.com:443", basic(reportToken())),
+      );
+      await until(() => allowedLines().length === 1);
+      expectUnnamed("unanswered");
+    });
+  }
+
+  test("a proxy with no one to ask writes the line as before, with no reason", () => {
+    createAllowedLine(logger, undefined)(
+      {
+        kind: "connect",
+        host: "listed.example.com",
+        port: 443,
+        proxyAuthorization: () => basic(reportToken()),
+      },
+      "10.0.3.2",
+      "93.184.216.34",
+      "public",
+    );
+    expectUnnamed(undefined);
+  });
+});
+
+// CI has git on the runner; a machine without it skips rather than fails.
+describe.skipIf(Bun.which("git") === null && process.env.CI === undefined)(
+  "real git behind the proxy, its proxy variable holding the token",
+  () => {
+    /**
+     * `git ls-remote` of a listed host, as an engine's tool runs it. The
+     * upstream speaks no TLS, so git is ended once its tunnel's line is
+     * written.
+     */
+    async function gitThrough(
+      token: string,
+      environment: Record<string, string>,
+    ): Promise<void> {
+      const via = `http://werft:${token}@127.0.0.1:${proxy.port}`;
+      const child = Bun.spawn(
+        ["git", "ls-remote", "https://listed.example.com/repository.git"],
+        {
+          env: {
+            PATH: process.env.PATH ?? "",
+            GIT_CONFIG_GLOBAL: "/dev/null",
+            GIT_CONFIG_NOSYSTEM: "1",
+            GIT_TERMINAL_PROMPT: "0",
+            HTTPS_PROXY: via,
+            https_proxy: via,
+            ...environment,
+          },
+          stdout: "ignore",
+          stderr: "ignore",
+        },
+      );
+      await until(() => allowedLines().length === 1, 10_000);
+      child.kill();
+      await child.exited;
+    }
+
+    test("told Basic, as the engine's environment tells it: the line is named", async () => {
+      const token = reportToken();
+      await gitThrough(token, { GIT_HTTP_PROXY_AUTHMETHOD: "basic" });
+      expect(allowedLines()).toHaveLength(1);
+      expect(allowedLines()[0]).toMatchObject({
+        ...NAMED,
+        fields: {
+          agent_id: identity.agent_id,
+          host: "listed.example.com",
+          method: "connect",
+          port: 443,
+        },
+      });
+      expect(allowedLines()[0]?.fields).not.toHaveProperty("identity_missing");
+      expect(authority.asked).toEqual([
+        { token, client: "127.0.0.1", who: true },
+      ]);
+    }, 20_000);
+
+    test("left to its default it sends no token until a 407 asks: no_token", async () => {
+      await gitThrough(reportToken(), {});
+      expectUnnamed("no_token");
+      expect(authority.asked).toEqual([]);
+    }, 20_000);
+  },
+);
 
 describe("the question changes nothing about the connection", () => {
   const cases: Array<[string, () => void]> = [
@@ -393,7 +527,7 @@ describe("the question's memory", () => {
     expect(authority.asked).toHaveLength(3);
   });
 
-  test("an API from before the question is no one, without a line; another failure is one line", async () => {
+  test("an API from before the question is unanswered without a line; another failure is one line", async () => {
     for (const status of [400, 404]) {
       authority.who = () => ({ status });
       expect(
@@ -401,24 +535,27 @@ describe("the question's memory", () => {
           reportToken(),
           "10.0.3.2",
         ),
-      ).toBeNull();
+      ).toBe("unanswered");
     }
     expect(lines).toEqual([]);
-    authority.who = () => ({ status: 503 });
-    expect(
-      await whoAt(`http://127.0.0.1:${authorizer.port}`)(
-        reportToken(),
-        "10.0.3.2",
-      ),
-    ).toBeNull();
-    expect(lines.map((line) => JSON.parse(line).message)).toEqual([
-      "Egress identity could not be read",
-    ]);
+    for (const served of [{ status: 503 }, { status: 200, body: {} }]) {
+      lines.length = 0;
+      authority.who = () => served;
+      expect(
+        await whoAt(`http://127.0.0.1:${authorizer.port}`)(
+          reportToken(),
+          "10.0.3.2",
+        ),
+      ).toBe("unanswered");
+      expect(lines.map((line) => JSON.parse(line).message)).toEqual([
+        "Egress identity could not be read",
+      ]);
+    }
   });
 });
 
 describe("the line's deadline", () => {
-  test("an answer that never comes leaves the line unnamed, written at the deadline", async () => {
+  test("unanswered: an answer that never comes leaves the line unnamed, written at the deadline", async () => {
     const written: Array<Record<string, unknown>> = [];
     const line = createAllowedLine(
       {
@@ -449,6 +586,7 @@ describe("the line's deadline", () => {
         method: "connect",
         port: 443,
         scope: "public",
+        identity_missing: "unanswered",
       },
     ]);
   });

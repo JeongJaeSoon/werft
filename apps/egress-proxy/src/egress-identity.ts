@@ -24,11 +24,18 @@ export type EgressIdentity = {
   agent_id?: string;
 };
 
-/** Null when no one is named: an unknown token, an older API, no answer. */
+/**
+ * Why a line names no one, as its `identity_missing` says: the request
+ * carried no token; the authorizer answered that the token names no one from
+ * that address; or no answer could be read (a failure, an API from before the
+ * question, the deadline).
+ */
+export type EgressIdentityMissing = "no_token" | "not_named" | "unanswered";
+
 export type EgressWho = (
   token: string,
   client: string,
-) => Promise<EgressIdentity | null>;
+) => Promise<EgressIdentity | Exclude<EgressIdentityMissing, "no_token">>;
 
 export type AllowedRequest = {
   kind: "connect" | "forward";
@@ -84,13 +91,10 @@ export function createEgressWho(options: {
   const now = options.now ?? (() => performance.now());
   const kept = new Map<
     string,
-    { until: number; answer: Promise<EgressIdentity | null> }
+    { until: number; answer: ReturnType<EgressWho> }
   >();
 
-  async function ask(
-    token: string,
-    client: string,
-  ): Promise<EgressIdentity | null> {
+  async function ask(token: string, client: string): ReturnType<EgressWho> {
     try {
       const response = await fetch(url, {
         method: "POST",
@@ -110,14 +114,23 @@ export function createEgressWho(options: {
             status: response.status,
           });
         }
-        return null;
+        return "unanswered";
       }
-      return identityOf(await response.json().catch(() => null));
+      const body: unknown = await response.json().catch(() => undefined);
+      if ((body as { identity?: unknown } | null)?.identity === null) {
+        return "not_named";
+      }
+      const identity = identityOf(body);
+      if (identity !== null) return identity;
+      options.logger.warn("Egress identity could not be read", {
+        error: "the answer is not an identity",
+      });
+      return "unanswered";
     } catch (error) {
       options.logger.warn("Egress identity could not be read", {
         error: messageOf(error),
       });
-      return null;
+      return "unanswered";
     }
   }
 
@@ -139,7 +152,8 @@ export function createEgressWho(options: {
 /**
  * Writes a connection's "Egress allowed" line: at once when there is no one
  * to ask about or nothing to ask with, else once `who` answers or the
- * deadline passes, with whatever identity came.
+ * deadline passes, with the identity that came or, where a proxy that asks
+ * got none, why (`identity_missing`).
  */
 export function createAllowedLine(
   logger: ProxyLogger,
@@ -159,18 +173,27 @@ export function createAllowedLine(
       port: request.port,
       scope,
     };
-    const token =
-      who === undefined || isIP(client) === 0
-        ? undefined
-        : reportTokenOf(request.proxyAuthorization());
-    if (who === undefined || token === undefined) {
+    if (who === undefined) {
       logger.info("Egress allowed", fields);
       return;
     }
+    const unnamed = (identity_missing: EgressIdentityMissing): void =>
+      logger.info("Egress allowed", { ...fields, identity_missing });
+    const token = reportTokenOf(request.proxyAuthorization());
+    if (token === undefined) {
+      unnamed("no_token");
+      return;
+    }
+    // As for a bind: with no peer the token is held to no one.
+    if (isIP(client) === 0) {
+      unnamed("not_named");
+      return;
+    }
     void withDeadline(who(token, client), deadlineMs, "no identity in time")
-      .catch(() => null)
-      .then((identity) => {
-        logger.info("Egress allowed", { ...identity, ...fields });
+      .catch(() => "unanswered" as const)
+      .then((answer) => {
+        if (typeof answer === "string") unnamed(answer);
+        else logger.info("Egress allowed", { ...answer, ...fields });
       });
   };
 }
