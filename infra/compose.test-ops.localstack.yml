@@ -35,11 +35,18 @@ services:
     depends_on:
       localstack:
         condition: service_healthy
+  # The reconciler copies a forked session's checkpoint inside the same store
+  # (after maintenance below in the file, whose settings it takes).
   maintenance:
-    environment:
+    environment: &localstack-object-store
       AWS_ENDPOINT_URL: http://localstack:4566
       AWS_ACCESS_KEY_ID: test
       AWS_SECRET_ACCESS_KEY: test
+    depends_on:
+      localstack:
+        condition: service_healthy
+  reconciler:
+    environment: *localstack-object-store
     depends_on:
       localstack:
         condition: service_healthy

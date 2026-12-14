@@ -2913,6 +2913,13 @@
       "when": 1797214366996,
       "tag": "0510_release_instructions_length",
       "breakpoints": true
+    },
+    {
+      "idx": 511,
+      "version": "7",
+      "when": 1797215893140,
+      "tag": "0511_session_forks",
+      "breakpoints": true
     }
   ]
 }
