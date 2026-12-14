@@ -1,11 +1,15 @@
 import { lstat, opendir, rename, rm } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve } from "node:path";
+import type { BootstrapClaimResponse } from "@werft-ai/contracts";
 import {
   CHECKPOINT_INSTRUCTIONS_REF,
   type CheckpointBundleRefs,
   checkpointBundleRefs,
   PEELED_REF_FORMAT,
   peeledCommits,
+  type RestorableRuntime,
+  type RuntimeFingerprint,
+  runtimeFor,
 } from "@werft-ai/runtime-core";
 import { required } from "./capture-checks.ts";
 import {
@@ -40,6 +44,29 @@ export type StagedCheckpoint = CheckpointBundleRefs & {
  * staged into (`restoreCheckpointTree`'s `keep`) ends up.
  */
 export const RESTORED_CHECKPOINT_DIRECTORY = "werft-checkpoint";
+
+/**
+ * The earlier builds the claim says this worker's image resumes: what its
+ * release recorded, which the image itself cannot know.
+ */
+export function claimRestorable(
+  claim: Pick<BootstrapClaimResponse, "restorable_runtimes">,
+): RestorableRuntime[] {
+  return (claim.restorable_runtimes ?? []).map((build) => ({
+    sdkVersion: build.sdk_version,
+    cliVersion: build.cli_version,
+  }));
+}
+
+/** `runtimeFor` with the claim's `claimRestorable`. */
+export function restoreRuntimeOf(
+  claim: Pick<BootstrapClaimResponse, "restorable_runtimes">,
+  manifest: Parameters<typeof runtimeFor>[0],
+  runtime: RuntimeFingerprint,
+  alternates: readonly string[],
+): RuntimeFingerprint {
+  return runtimeFor(manifest, runtime, alternates, claimRestorable(claim));
+}
 
 const STAGED = "refs/bundle/";
 const RESTORING = "refs/restore/";

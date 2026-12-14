@@ -138,9 +138,10 @@ export type ClaudeRuntimeConfig = DriverConfig & {
    * The checkpoint fingerprint takes the switch, not the text or the file's
    * name, so a branch that changed its instruction file, or moved it from
    * CLAUDE.md to AGENTS.md, does not make a session's checkpoints
-   * unresumable. A resumed run keeps the text it started with anyway: the
-   * engine replays the system prompt it recorded (`snapshot`) until the
-   * conversation is compacted, and after that carries this run's `contents`.
+   * unresumable. The system prompt of a resumed run keeps the text it
+   * started with: the engine replays the one it recorded (`snapshot`) until
+   * the conversation is compacted, and after that carries this run's
+   * `contents`. A change reaches it through `instructionsChanged`.
    */
   repositoryClaudeMd?: { contents: string | null };
   /**
@@ -178,6 +179,13 @@ export type ClaudeRuntimeConfig = DriverConfig & {
    * silently replay whatever the disk happens to hold.
    */
   localTranscriptResume?: true;
+  /**
+   * A resume whose `repositoryClaudeMd` differs from the one the session
+   * started with. The engine replays the system prompt it recorded
+   * (`snapshot`), so the new text reaches it only as `instructionsChangedNotice`
+   * ahead of the first input.
+   */
+  instructionsChanged?: true;
   settingSources?: [] | ["project"];
   /**
    * PEM bundle the engine trusts in addition to the system store, for a

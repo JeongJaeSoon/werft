@@ -414,7 +414,7 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
       sink.records.some(
         (record) =>
           record.message === "Stored event does not match the contract" &&
-          record.fields?.session_id === sessionId,
+          record.session_id === sessionId,
       ),
     ).toBe(true);
 
@@ -609,7 +609,7 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
     const closedRecord = await sink.next(
       (record) =>
         record.message === "SSE stream closed" &&
-        record.fields?.session_id === sessionId,
+        record.session_id === sessionId,
     );
     expect(closedRecord.fields?.reason).toBe("credential_revoked");
     // And the key opens nothing new.

@@ -131,7 +131,8 @@ config:
   # oldest unjudged posts are removed.
   judgmentBufferDiskMb: 1024
   # Trace export is configured with the OTEL_* and TRACE_* keys in
-  # api.extraEnv. Only the port is here, because the Service and the
+  # api.extraEnv; the slack Deployment gets the collector's and the tenant
+  # ones from there too. Only the port is here, because the Service and the
   # NetworkPolicy need it too: set TRACE_INGEST_PORT nowhere else.
   tracing:
     ingestPort: 4319
@@ -312,8 +313,9 @@ egressProxy:
 # refused from the api Pods the runtime is not asking.
 conversationRuntime:
   enabled: false
-  # Above the few seconds it takes to cut a running turn and report it.
-  terminationGracePeriodSeconds: 30
+  # A stopped runtime lets its running turns end, each until its lease (150s)
+  # is up, then cuts one still running and reports it: the lease and 15s.
+  terminationGracePeriodSeconds: 165
   # The runtime reads its memory limit at start and runs (limit - 512Mi) /
   # 250Mi turns of different topics at once, keeping as many topic sessions,
   # each an engine process kept between turns: one idle after a turn measured
