@@ -22,6 +22,7 @@ import {
   egressDenials,
   receipts,
   sessions,
+  turns,
   workerCredentials,
   workspaces,
 } from "../schema.ts";
@@ -780,6 +781,55 @@ describe("the forward token its worker binds at the attempt's start", () => {
     expect((await reportOf(legacy.credentials))?.binding).toBe(
       legacy.worker.sessionId,
     );
+  });
+
+  test("whose attempt a token is: its ids, its running turn and its binding as stored", async () => {
+    const { worker, attemptId, workspaceId, agentId, tokenOf } = await asking();
+    const tokenHash = await tokenOf("egress_report");
+    const read = createPostgresEgressForwardRead(db);
+    // The session's first turn, run by this attempt.
+    const [turn] = await db
+      .update(turns)
+      .set({ attemptId, status: "running" })
+      .where(eq(turns.sessionId, worker.sessionId))
+      .returning({ sequence: turns.sequence });
+    if (!turn) throw new Error("the session has no turn");
+    const [stored] = await db
+      .select({ binding: workerCredentials.binding })
+      .from(workerCredentials)
+      .where(eq(workerCredentials.tokenHash, tokenHash));
+    const named = {
+      workspaceId,
+      sessionId: worker.sessionId,
+      attemptId,
+      turnSequence: turn.sequence,
+      agentId,
+      binding: stored?.binding ?? null,
+    };
+    expect(await read.identity({ tokenHash })).toEqual(named);
+    // Between turns the attempt is still named, its turn is not.
+    await db
+      .update(turns)
+      .set({ status: "completed" })
+      .where(eq(turns.sessionId, worker.sessionId));
+    expect(await read.identity({ tokenHash })).toEqual({
+      ...named,
+      turnSequence: null,
+    });
+    // Another purpose's token, an unknown one, a revoked one: no one.
+    expect(
+      await read.identity({ tokenHash: await tokenOf("provider") }),
+    ).toBeNull();
+    expect(
+      await read.identity({
+        tokenHash: crypto.getRandomValues(new Uint8Array(32)),
+      }),
+    ).toBeNull();
+    await db
+      .update(workerCredentials)
+      .set({ revokedAt: new Date() })
+      .where(eq(workerCredentials.tokenHash, tokenHash));
+    expect(await read.identity({ tokenHash })).toBeNull();
   });
 
   test("a bind takes no dead token", async () => {
