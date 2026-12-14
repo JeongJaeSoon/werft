@@ -533,5 +533,23 @@ export function createPostgresConversationReadToolStore(
         overflow: set.overflow,
       };
     },
+
+    async earlierReads(turnId) {
+      // A try refused its place ran nothing and holds a number all the same:
+      // the latest that read, not the one just before.
+      const [row] = rowsOf<{ read_tools: string[] }>(
+        await db.execute(sql`
+          SELECT p.read_tools
+          FROM conversation_turn_queue q
+          JOIN conversation_turn_queue e ON e.input_id = q.input_id
+            AND e.attempt < q.attempt
+          JOIN conversation_turn_permits p ON p.turn_id = e.turn_id
+          WHERE q.turn_id = ${turnId}::uuid
+            AND cardinality(p.read_tools) > 0
+          ORDER BY e.attempt DESC
+          LIMIT 1`),
+      );
+      return row?.read_tools ?? [];
+    },
   };
 }

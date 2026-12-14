@@ -354,24 +354,34 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bun .github/scripts/baseline-ratchet.ts
 
+  # tests/ and the unit tests outside it that read the docs pages, in parts
+  # (unit-part.ts docs). `check` reads the matrix as one result: a part that
+  # fails fails it.
   docs-checks:
+    name: docs-checks (${{ matrix.part }}/3)
     needs: changes
     if: >-
       needs.changes.outputs.docs_only == 'true'
       && contains(fromJSON('["all","check"]'), github.event.inputs.only || 'all')
     runs-on: ubuntu-24.04
     timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/bun-setup
       - run: scripts/bun-install.sh --frozen-lockfile
-      # The unit tests outside ./tests that read the docs pages as their input.
+      # An assignment, so a planner failure fails the step instead of handing
+      # `bun test` an empty list, which it would read as the whole suite.
       - name: Repository policy and documentation tests
-        run: >-
-          bun test --timeout=15000 ./tests
-          ./apps/control-host/src/api/werft-docs.test.ts
-          ./apps/control-host/src/api/werft-test-questions.test.ts
-          ./packages/platform/src/extensions/builtin/parts/docs.test.ts
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          files=$(bun .github/scripts/unit-part.ts docs "$PART")
+          mapfile -t files <<<"$files"
+          bun test --timeout=15000 "${files[@]}"
 
   # Integration domains already run every unit test with their services on.
   # Manual checks keep all shards. The web plan runs only the complement

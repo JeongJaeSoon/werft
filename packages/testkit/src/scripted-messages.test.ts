@@ -10,6 +10,7 @@ import {
   replyFor,
   SPEC_MARKER,
   specIdsIn,
+  thinkingSignature,
 } from "./scripted-messages.ts";
 
 const spec = {
@@ -104,6 +105,71 @@ describe("scripted Messages API", () => {
       stopReason: "end_turn",
     });
     expect(recorded.map((entry) => entry.step)).toEqual([0, 2]);
+  });
+
+  test("a spec that thinks opens every reply, steps and final, with a signed thinking block", async () => {
+    const prompt = {
+      role: "user",
+      content: SPEC_MARKER + JSON.stringify({ ...spec, thinking: true }),
+    };
+    const thinking = (step: number) => ({
+      type: "thinking" as const,
+      thinking: `Step ${step} of s1.`,
+      signature: thinkingSignature("s1", step),
+    });
+    const first = await replyFor(request([prompt]), []);
+    expect(first.content).toEqual([
+      thinking(0),
+      expect.objectContaining({ type: "tool_use", id: "toolu_gate_s1_0" }),
+    ]);
+    const last = await replyFor(
+      request([prompt, {}, toolResult("a"), {}, toolResult("b")]),
+      [],
+    );
+    expect(last.content).toEqual([
+      thinking(2),
+      { type: "text" as const, text: "done" },
+    ]);
+    expect(new Set([0, 1, 2].map((n) => thinkingSignature("s1", n))).size).toBe(
+      3,
+    );
+
+    // As a client streams it: the thinking and its signature as deltas.
+    const server = startFakeAnthropicServer(() => last);
+    try {
+      const response = await fetch(`${server.url}/v1/messages`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ stream: true, messages: [] }),
+      });
+      const events = (await response.text())
+        .split("\n")
+        .filter((line) => line.startsWith("data: "))
+        .map((line) => JSON.parse(line.slice("data: ".length)));
+      expect(events.filter((event) => event.index === 0)).toEqual([
+        {
+          type: "content_block_start",
+          index: 0,
+          content_block: { type: "thinking", thinking: "", signature: "" },
+        },
+        {
+          type: "content_block_delta",
+          index: 0,
+          delta: { type: "thinking_delta", thinking: "Step 2 of s1." },
+        },
+        {
+          type: "content_block_delta",
+          index: 0,
+          delta: {
+            type: "signature_delta",
+            signature: thinkingSignature("s1", 2),
+          },
+        },
+        { type: "content_block_stop", index: 0 },
+      ]);
+    } finally {
+      server.stop();
+    }
   });
 
   test("records the tools in front of the model: offered undeferred, or referenced by a search result", async () => {

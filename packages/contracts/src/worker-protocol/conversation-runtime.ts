@@ -47,6 +47,17 @@ export const CONVERSATION_TURN_LIMIT_MS = 2 * 60_000;
  * report it. A turn not reported by then is closed as failed, never run again.
  */
 export const CONVERSATION_TURN_LEASE_MS = CONVERSATION_TURN_LIMIT_MS + 30_000;
+/**
+ * How long a lease lasts from the last beat the control host took for it,
+ * never past the lease's own end: a runtime that beats for a turn and then
+ * goes quiet holds it this long, not the turn's whole lease. A lease never
+ * beaten for runs its whole length. With beats `WORKER_HEARTBEAT_INTERVAL_MS`
+ * apart, each given up after as long, a runtime that cannot reach the control
+ * host for 25 s still holds its turns when it can again.
+ */
+export const CONVERSATION_TURN_BEAT_LEASE_MS = 30_000;
+/** The most leases one beat names: far past what a runtime runs at once. */
+const CONVERSATION_BEAT_LEASES_MAX = 256;
 /** The longest a poll for the next turn is held open. */
 export const CONVERSATION_NEXT_TURN_MAX_WAIT_MS = 20_000;
 export const CONVERSATION_TURN_TEXT_MAX = 16_000;
@@ -276,11 +287,26 @@ export const conversationRuntimeTurnSchema = z
       })
       .strict()
       .optional(),
+    /**
+     * The read tools an earlier try of this turn's input used, by name, in
+     * the order it first used them: a new session reads them again, as of
+     * now, before its engine's first word. Only in a turn handed to a runtime
+     * that said it takes the field (`takes`); absent on a first try, and
+     * when no earlier try read anything.
+     */
+    reads_first: z.array(z.string().min(1).max(64)).min(1).max(32).optional(),
   })
   .strict();
 export type ConversationRuntimeTurn = z.infer<
   typeof conversationRuntimeTurnSchema
 >;
+/**
+ * The turn fields a runtime names in `takes`. A runtime reads a turn strictly,
+ * and one it cannot read holds its lease to the end, so the control host puts
+ * such a field only in a turn for a runtime that named it.
+ */
+export const CONVERSATION_TURN_TAKES = ["reads_first"] as const;
+export type ConversationTurnTake = (typeof CONVERSATION_TURN_TAKES)[number];
 
 export const CONVERSATION_TURN_FAILURE_VALUES = [
   // The engine ended the turn without a clean answer.
@@ -343,6 +369,13 @@ export const conversationNextTurnRequestSchema = z
      * A runtime older than this field sends none, and waits those out.
      */
     first_poll: z.boolean().optional(),
+    /**
+     * The turn fields past the first release's that the runtime reads
+     * (`CONVERSATION_TURN_TAKES`), by name; a runtime older than this field
+     * sends none, and is handed none of them. A name this control host does
+     * not know is passed over.
+     */
+    takes: z.array(z.string().min(1).max(64)).max(32).optional(),
   })
   .strict();
 export type ConversationNextTurnRequest = z.infer<
@@ -372,6 +405,38 @@ export const conversationTurnResultResponseSchema = z
   .strict();
 export type ConversationTurnResultResponse = z.infer<
   typeof conversationTurnResultResponseSchema
+>;
+
+/**
+ * The leases a runtime holds now, each turn it took and has not reported,
+ * told every `WORKER_HEARTBEAT_INTERVAL_MS`. It names no time: a beat's time
+ * is when the control host took it, never the runtime's clock.
+ */
+export const conversationHeartbeatRequestSchema = z
+  .object({
+    runtime_id: conversationRuntimeIdSchema,
+    leases: z
+      .array(
+        z
+          .object({
+            turn_id: conversationTurnIdSchema,
+            lease_id: conversationTurnLeaseIdSchema,
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(CONVERSATION_BEAT_LEASES_MAX),
+  })
+  .strict();
+export type ConversationHeartbeatRequest = z.infer<
+  typeof conversationHeartbeatRequestSchema
+>;
+export const conversationHeartbeatResponseSchema = z
+  // The turns named that this runtime holds no longer: it cuts them.
+  .object({ lost: z.array(conversationTurnIdSchema) })
+  .strict();
+export type ConversationHeartbeatResponse = z.infer<
+  typeof conversationHeartbeatResponseSchema
 >;
 
 /**
@@ -528,6 +593,10 @@ export const CONVERSATION_RUNTIME_ROUTES = {
   "/turn-result": {
     request: conversationTurnResultRequestSchema,
     response: conversationTurnResultResponseSchema,
+  },
+  "/heartbeat": {
+    request: conversationHeartbeatRequestSchema,
+    response: conversationHeartbeatResponseSchema,
   },
   "/read-tool": {
     request: conversationReadToolRequestSchema,

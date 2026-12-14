@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { SlackNoticeSink } from "./slack-notice-sink.ts";
-import { dmOffHandling, lineOnceADay } from "./slack-thread-day-lines.ts";
+import {
+  dmOffHandling,
+  lineOnceADay,
+  unheardMentionNotice,
+} from "./slack-thread-day-lines.ts";
 
 describe("dmOffHandling", () => {
   test("every DM mode and writer: only off stops the DM, and only someone from another organization hears nothing", () => {
@@ -22,6 +26,49 @@ describe("dmOffHandling", () => {
       [null, "guest", "as_before"],
       [null, "external", "as_before"],
     ]);
+  });
+});
+
+describe("unheardMentionNotice", () => {
+  const open = { agentActive: true, channelState: "active" };
+  const ready = { mode: "on", status: "ready" };
+
+  test("a DM tells only that its setting is off", () => {
+    expect(
+      unheardMentionNotice(true, "drop", open, { ...ready, mode: "off" }),
+    ).toBe("dmOff");
+    expect(
+      unheardMentionNotice(true, "lifecycle_stopped", open, ready),
+    ).toBeUndefined();
+  });
+
+  test("a channel tells its off setting, its approval wait and the agent's own stop, and nothing over another stop", () => {
+    expect(
+      unheardMentionNotice(false, "drop_with_off_notice", open, ready),
+    ).toBe("channelOff");
+    expect(
+      unheardMentionNotice(false, "lifecycle_stopped", open, {
+        ...ready,
+        status: "pending_approval",
+      }),
+    ).toBe("pendingApproval");
+    expect(
+      unheardMentionNotice(
+        false,
+        "lifecycle_stopped",
+        { ...open, agentActive: false },
+        ready,
+      ),
+    ).toBe("agentInactive");
+    expect(
+      unheardMentionNotice(
+        false,
+        "lifecycle_stopped",
+        { agentActive: false, channelState: "archived" },
+        ready,
+      ),
+    ).toBeUndefined();
+    expect(unheardMentionNotice(false, "m2", open, ready)).toBeUndefined();
   });
 });
 

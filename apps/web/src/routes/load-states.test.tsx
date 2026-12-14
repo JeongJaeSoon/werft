@@ -48,8 +48,12 @@ describe("다른 언어의 불러오는 중 표시", () => {
     },
     {
       path: "/settings/workspace/network-access",
-      reads: ["GET /v1/workspace/egress-destinations", "GET /v1/agents"],
-      placeholders: 1,
+      reads: [
+        "GET /v1/workspace/egress-destinations",
+        "GET /v1/agents",
+        "GET /v1/workspace/egress-ca",
+      ],
+      placeholders: 2,
     },
     {
       path: "/settings/workspace/login",
@@ -195,6 +199,8 @@ const RETRY_CASES: ReadonlyArray<{
     routes: {
       ...meOk,
       "GET /v1/agents": () => json(200, { items: [], next_cursor: null }),
+      "GET /v1/workspace/egress-ca": () =>
+        json(200, { items: [], waiting: false }),
     },
     failingKey: "GET /v1/workspace/egress-destinations",
     answer: () =>

@@ -513,6 +513,10 @@ export function createProviderExchangeLedger(
                 by: "account",
                 accountId: reserved.accountId,
                 owner: input.budget.owner?.kind ?? null,
+                ...(reserved.limitBy?.reason === "reserve" &&
+                reserved.limitBy.reserveCostUsd !== null
+                  ? { reserveCostUsd: reserved.limitBy.reserveCostUsd }
+                  : {}),
               };
             case "conflict":
               return { outcome: "conflict" };

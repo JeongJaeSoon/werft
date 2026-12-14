@@ -66,6 +66,7 @@ import {
   index,
   integer,
   jsonb,
+  numeric,
   pgTable,
   primaryKey,
   text,
@@ -553,6 +554,14 @@ export const conversationTurnPermits = pgTable(
     // Beside a refusal of the account's limit, whether the month's tokens of
     // unknown price refused it too. An older image leaves it null: not too.
     unknownPriceToo: boolean("unknown_price_too"),
+    // Beside a refusal of the account's limit, the call's reserved cost when
+    // only that reserve took the account over its line, not what it spent.
+    // Null: it spent to the line, it bills nothing, or an older image wrote it.
+    refusedReserveCostUsd: numeric("refused_reserve_cost_usd", {
+      precision: 14,
+      scale: 6,
+      mode: "number",
+    }),
     // Left waiting in its provider's line or on a 429: ended so, it was no try.
     waitedOnProvider: boolean("waited_on_provider").notNull().default(false),
     // A call of it was larger than all its provider gives: it ends on that.
@@ -688,6 +697,10 @@ export const conversationTurnQueue = pgTable(
     leaseId: uuid("lease_id"),
     runtimeId: uuid("runtime_id"),
     leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
+    // The end the lease was given, kept here from its runtime's first beat
+    // on, when lease_expires_at starts to follow the beats; null on a lease
+    // never beaten for, whose lease_expires_at is still that end.
+    leaseEndsBy: timestamp("lease_ends_by", { withTimezone: true }),
     // How it ended: the holder's result, or not_taken / lease_expired.
     outcome: jsonb(),
     endedAt: timestamp("ended_at", { withTimezone: true }),

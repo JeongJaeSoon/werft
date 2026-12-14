@@ -118,6 +118,7 @@ function app(
       catalog,
       releases: {
         resolveRelease: async () => release(options.connectionId),
+        activeReleaseOf: async (_workspaceId, releaseId) => releaseId,
         notRunnableReason: async () => null,
         agentGitHubSettings: async () => null,
         repositoryCeiling: async () => ({

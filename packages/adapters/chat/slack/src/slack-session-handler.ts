@@ -46,7 +46,6 @@ import {
   inboundHandling,
   isStopRequest,
   joinedSession,
-  type LifecycleStop,
   lifecycleStopOf,
   messageOrigin,
   RETRYABLE_SESSION_CODES,
@@ -109,7 +108,15 @@ import {
   stoppedWorkNotice,
   withHeldReplies,
 } from "./slack-stopped-work.ts";
-import { dmOffHandling, lineOnceADay } from "./slack-thread-day-lines.ts";
+import {
+  runThreadCommand,
+  slackThreadCommand,
+} from "./slack-thread-commands.ts";
+import {
+  dmOffHandling,
+  lineOnceADay,
+  unheardMentionNotice,
+} from "./slack-thread-day-lines.ts";
 import { judgeThreadReply } from "./slack-thread-shadow.ts";
 
 /** The route of a reply a work's turn takes. */
@@ -136,13 +143,6 @@ function callerLimitDimensionOf(
     ? (dimension as keyof typeof CALLER_LIMITED_NOTICE)
     : "tool";
 }
-
-/** The line for a mention the agent's own stop leaves unheard. */
-const UNHEARD_MENTION_NOTICE: Partial<
-  Record<LifecycleStop, SlackNoticeMessage>
-> = {
-  agent_inactive: "agentInactive",
-};
 
 class SlackLeaseLost extends Error {
   constructor() {
@@ -857,9 +857,11 @@ export function createSlackSessionHandler(
           engaged: true,
           input: isStopRequest(withoutBotMention(event.text, agent.botUserId))
             ? "stop_request"
-            : mentioned
-              ? "mention"
-              : "reply",
+            : command !== null
+              ? "command"
+              : mentioned
+                ? "mention"
+                : "reply",
           rollout: place.rollout,
           mode: live.mode,
           listen: live.listen,
@@ -1225,29 +1227,14 @@ export function createSlackSessionHandler(
         place: dm ? "dm" : "channel",
         work: "none",
         engaged: false,
-        input: "mention",
+        input: command === null ? "mention" : "command",
         rollout: place.rollout,
         mode: live.mode,
         listen: live.listen,
         lifecycleStop,
       });
       if (handling.kind !== "table") return { handling: "current_path" };
-      // Only where the bot may still speak: an agent stop over a channel
-      // archived, left or waiting for approval says nothing there.
-      const notice = dm
-        ? live.mode === "off"
-          ? "dmOff"
-          : undefined
-        : handling.handling === "drop_with_off_notice"
-          ? "channelOff"
-          : handling.handling === "lifecycle_stopped" &&
-              lifecycleStop === "pending_approval"
-            ? "pendingApproval"
-            : handling.handling === "lifecycle_stopped" &&
-                lifecycleStop !== null &&
-                lifecycleStopOf({ ...place, agentActive: true }, live) === null
-              ? UNHEARD_MENTION_NOTICE[lifecycleStop]
-              : undefined;
+      const notice = unheardMentionNotice(dm, handling.handling, place, live);
       return {
         handling: handling.handling,
         ...(notice === undefined ? {} : { notice }),
@@ -2007,6 +1994,7 @@ export function createSlackSessionHandler(
 
     const mentioned =
       event.type === "app_mention" || mentionsBot(event.text, agent.botUserId);
+    const command = slackThreadCommand(event, agent.botUserId, mentioned || dm);
     // A DM calls the agent as a mention does; the text alone decides, so a
     // retry or the post's other event judges the same.
     const openedAs: EngagementKind = dm || mentioned ? "mention" : "reply";
@@ -2218,7 +2206,7 @@ export function createSlackSessionHandler(
         ? await mentionTableHandling()
         : { handling: "current_path" as const };
     const mentionHandling = mentionTable.handling;
-    if (mentionHandling !== "current_path" && mentionHandling !== "m2") {
+    if (!["current_path", "m2", "run_command"].includes(mentionHandling)) {
       deps.logger.info("Slack mention not made a turn", {
         ...ids,
         handling: mentionHandling,
@@ -2523,6 +2511,10 @@ export function createSlackSessionHandler(
       await dayLine(mentionTable.notice, {});
       return;
     }
+    // After the channel checks, before the decision to submit: `!help` asks
+    // for no linked account.
+    const asked = { ...agent, claim, event, user, threadTs, dm, ids };
+    if (await runThreadCommand(deps, command, asked)) return;
 
     let release: { id: string } | null = null;
     let resource: SlackInput["resource"];
