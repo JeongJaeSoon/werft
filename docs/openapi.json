@@ -6834,6 +6834,10 @@
                           "team"
                         ]
                       },
+                      "budget_reserve_cost_usd": {
+                        "type": "string",
+                        "pattern": "^\\d+(\\.\\d+)?$"
+                      },
                       "session_limit": {
                         "type": "string",
                         "enum": [
@@ -50403,6 +50407,17 @@
                     }
                   ]
                 },
+                "refusal_reserve_cost_usd": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^\\d+(\\.\\d+)?$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "end_reason": {
                   "anyOf": [
                     {
@@ -50774,6 +50789,17 @@
                       "budget",
                       "unknown_price_tokens"
                     ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "refusal_reserve_cost_usd": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^\\d+(\\.\\d+)?$"
                   },
                   {
                     "type": "null"

@@ -741,11 +741,22 @@ export function createSessionService(deps: {
           ? null
           : {
               code: "BUDGET_EXCEEDED",
-              reason:
-                budget_account_refused === "user"
+              reason: `${
+                budget_account_refused.owner === "user"
                   ? "The requester's monthly budget account refused a model call"
-                  : "The agent team's monthly budget account refused a model call",
-              budget_owner: budget_account_refused,
+                  : "The agent team's monthly budget account refused a model call"
+              }${
+                budget_account_refused.reserveCostUsd === null
+                  ? ""
+                  : ": the call's highest expected cost goes past what is left of it"
+              }`,
+              budget_owner: budget_account_refused.owner,
+              ...(budget_account_refused.reserveCostUsd === null
+                ? {}
+                : {
+                    budget_reserve_cost_usd:
+                      budget_account_refused.reserveCostUsd.toFixed(6),
+                  }),
             }) ??
         // A call its own limit refused at its open, with what is stored
         // still under it: the reserve tipped it over.

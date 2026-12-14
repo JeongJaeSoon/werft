@@ -196,6 +196,24 @@ export function admitsBudgetReserve(input: {
   return true;
 }
 
+/**
+ * Why admitsBudgetReserve refused a reserve: what the account spent and holds
+ * already reaches its line (`spent`), or only this call's reserve on top of
+ * it does (`reserve`). The same sums; it judges nothing admitsBudgetReserve
+ * does not.
+ */
+export type BudgetRefusalReason = "spent" | "reserve";
+
+export function budgetRefusalReason(input: {
+  rootKind: BudgetRootKind;
+  limit: BudgetLimit | null;
+  held: BudgetHeld | null;
+}): BudgetRefusalReason {
+  return admitsBudgetReserve({ ...input, reserve: { costUsd: 0, tokens: 0 } })
+    ? "reserve"
+    : "spent";
+}
+
 /** A cost at the ledger's scale (six decimals), as an integer. */
 export const microsOf = (costUsd: number): number =>
   Math.round(costUsd * 1_000_000);

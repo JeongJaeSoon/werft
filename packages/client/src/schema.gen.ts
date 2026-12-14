@@ -8189,6 +8189,7 @@ export interface components {
                 reason: string;
                 /** @enum {string} */
                 budget_owner?: "user" | "team";
+                budget_reserve_cost_usd?: string;
                 /** @enum {string} */
                 session_limit?: "spend" | "unknown_price_tokens";
             } | {
@@ -16928,6 +16929,7 @@ export interface components {
                     by: "runner" | "server";
                 } | null;
                 refusal: ("budget" | "unknown_price_tokens") | null;
+                refusal_reserve_cost_usd?: string | null;
                 end_reason: ("completed_no_decision" | "engine_failed" | "runtime_failed" | "model_call_limit" | "tool_call_limit" | "time_limit" | "interrupted" | "not_taken" | "stale" | "lease_expired" | "emergency_stopped" | "rollout_lowered" | "dm_turned_off" | "not_queued" | "budget" | "concurrency" | "gave_up_after_retries") | null;
                 end_detail: string | null;
                 requester: ({
@@ -16988,6 +16990,7 @@ export interface components {
                     by: "runner" | "server";
                 } | null;
                 refusal: ("budget" | "unknown_price_tokens") | null;
+                refusal_reserve_cost_usd?: string | null;
                 end_reason: ("completed_no_decision" | "engine_failed" | "runtime_failed" | "model_call_limit" | "tool_call_limit" | "time_limit" | "interrupted" | "not_taken" | "stale" | "lease_expired" | "emergency_stopped" | "rollout_lowered" | "dm_turned_off" | "not_queued" | "budget" | "concurrency" | "gave_up_after_retries") | null;
                 end_detail: string | null;
                 requester: ({

@@ -2,11 +2,13 @@ import {
   BUDGET_ACCOUNT_REFUSED_EVENT_CODE,
   BUDGET_OWNER_KIND_VALUES,
   type BudgetOwnerKind,
+  costUsdSchema,
   INSTALLATION_HOSTS_PENDING_EVENT_CODE,
   type InstallationHostsHeldReason,
   SESSION_REFUSED_LIMIT_VALUES,
   type SessionRefusedLimit,
   SLACK_NOTICE_MESSAGES,
+  slackNoticeText,
 } from "@werft-ai/contracts";
 import {
   type BudgetChoice,
@@ -208,15 +210,22 @@ export async function recordBudgetAccountRefusal(
     attemptId: string;
     turnId: string | null;
     owner: BudgetOwnerKind | null;
+    /** Only the call's reserve took the account over its line: its cost. */
+    reserveCostUsd?: number;
   },
 ): Promise<"recorded" | "recorded_before" | "no_session"> {
   const owner = input.owner ?? "team";
+  const reserve = input.reserveCostUsd;
   return recordRefusalEvent(db, input, budgetAccountRefusalEvent(), {
     message:
-      SLACK_NOTICE_MESSAGES.en[
-        owner === "user" ? "budgetAccountUser" : "budgetAccountTeam"
-      ],
+      reserve === undefined
+        ? SLACK_NOTICE_MESSAGES.en[
+            owner === "user" ? "budgetAccountUser" : "budgetAccountTeam"
+          ]
+        : slackNoticeText("en", { message: "budgetReserve", cost: reserve }),
     budget_owner: owner,
+    // A decimal string, as the API carries money; an older image reads past it.
+    ...(reserve === undefined ? {} : { reserve_cost_usd: reserve.toFixed(6) }),
   });
 }
 
@@ -390,9 +399,15 @@ const BUDGET_OWNERS: ReadonlySet<string> = new Set(BUDGET_OWNER_KIND_VALUES);
 export async function budgetAccountRefused(
   tx: Database,
   sessionId: string,
-): Promise<BudgetOwnerKind | null> {
+): Promise<{
+  owner: BudgetOwnerKind;
+  reserveCostUsd: number | null;
+} | null> {
   const [row] = await tx
-    .select({ owner: sql<string | null>`${events.payload}->>'budget_owner'` })
+    .select({
+      owner: sql<string | null>`${events.payload}->>'budget_owner'`,
+      reserveCost: sql<string | null>`${events.payload}->>'reserve_cost_usd'`,
+    })
     .from(events)
     .where(
       and(
@@ -405,8 +420,21 @@ export async function budgetAccountRefused(
     .limit(1);
   const owner = row?.owner ?? null;
   return owner !== null && BUDGET_OWNERS.has(owner)
-    ? (owner as BudgetOwnerKind)
+    ? {
+        owner: owner as BudgetOwnerKind,
+        reserveCostUsd: reserveCostOf(row?.reserveCost ?? null),
+      }
     : null;
+}
+
+/**
+ * The reserved cost a refusal's payload keeps, or null: an event an older
+ * image wrote has none, and one that does not read as an amount reads so too.
+ */
+function reserveCostOf(stored: string | null): number | null {
+  if (stored === null || !costUsdSchema.safeParse(stored).success) return null;
+  const cost = Number(stored);
+  return Number.isFinite(cost) ? cost : null;
 }
 
 const SESSION_LIMITS: ReadonlySet<string> = new Set(

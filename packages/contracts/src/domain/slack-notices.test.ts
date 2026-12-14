@@ -252,6 +252,56 @@ describe("a budget refusal's notice says when and by whom it lifts", () => {
   }
 });
 
+describe("a refusal only the call's reserve made is told apart from a limit reached", () => {
+  const reserve = (message: "budgetReserve" | "budgetReserveUnasked") =>
+    Object.fromEntries(
+      USER_LOCALE_VALUES.map((locale) => [
+        locale,
+        slackNoticeText(locale, { message, cost: 2.8672 }),
+      ]),
+    );
+
+  test("a call's reserve names its cost, in every language", () => {
+    expect(reserve("budgetReserve")).toEqual({
+      ko: "이번 호출의 최대 예상 비용($2.87)이 남은 예산 기준을 넘어 모델을 부르지 않았어요",
+      en: "This call's highest expected cost ($2.87) goes past what is left of the budget, so the model was not called",
+      ja: "この呼び出しの最大見込み費用（$2.87）が予算の残りの基準を超えるため、モデルを呼び出しませんでした",
+    });
+  });
+
+  test("an agent's own turn's says a mention makes it a person's request", () => {
+    expect(reserve("budgetReserveUnasked")).toEqual({
+      ko: "이번 대화 호출의 최대 예상 비용($2.87)이 남은 예산 기준을 넘어 답하지 않았어요. 멘션하면 사람 요청으로 처리돼요",
+      en: "This conversation call's highest expected cost ($2.87) goes past what is left of the budget, so I did not answer. Mention me and it is handled as a person's request",
+      ja: "この会話の呼び出しの最大見込み費用（$2.87）が予算の残りの基準を超えるため、返信しませんでした。メンションすると人の依頼として処理されます",
+    });
+  });
+
+  test("a limit reached keeps its own words, and names no cost", () => {
+    expect(
+      Object.fromEntries(
+        USER_LOCALE_VALUES.map((locale) => [
+          locale,
+          slackNoticeText(locale, { message: "budgetAccountTeam" }),
+        ]),
+      ),
+    ).toEqual({
+      ko: "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀려요",
+      en: "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit",
+      ja: "エージェントのチームの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください",
+    });
+  });
+
+  test("a cost under half a cent is not told as nothing, and no cost is no amount", () => {
+    expect(
+      slackNoticeText("en", { message: "budgetReserve", cost: 0.004 }),
+    ).toContain("(<$0.01)");
+    expect(() =>
+      slackNoticeText("en", { message: "budgetReserve", cost: Number.NaN }),
+    ).toThrow(RangeError);
+  });
+});
+
 describe("approvalWaitText", () => {
   const expiresAt = new Date("2026-12-09T03:04:59.900Z");
   const date =

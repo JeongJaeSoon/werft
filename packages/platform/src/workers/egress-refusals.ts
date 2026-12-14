@@ -17,6 +17,7 @@ export function exchangeBudgetRefusal(
   | {
       keep: "account";
       owner: BudgetOwnerKind | null;
+      reserveCostUsd?: number;
       error: WorkerGatewayError;
     } {
   if (refused.by === "session") {
@@ -35,6 +36,9 @@ export function exchangeBudgetRefusal(
   return {
     keep: "account",
     owner: refused.owner,
+    ...(refused.reserveCostUsd === undefined
+      ? {}
+      : { reserveCostUsd: refused.reserveCostUsd }),
     error: new WorkerGatewayError(
       403,
       "BUDGET_EXCEEDED",

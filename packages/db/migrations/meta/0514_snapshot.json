@@ -1,6 +1,6 @@
 {
-  "id": "c1c949b0-5523-47ce-b341-3a4f94deae6d",
-  "prevId": "d80de7cb-2bad-492c-bba4-965cf8f14ad0",
+  "id": "7226c786-2246-4c36-b27e-2612a688626d",
+  "prevId": "c1c949b0-5523-47ce-b341-3a4f94deae6d",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -7173,6 +7173,12 @@
         "unknown_price_too": {
           "name": "unknown_price_too",
           "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "refused_reserve_cost_usd": {
+          "name": "refused_reserve_cost_usd",
+          "type": "numeric(14, 6)",
           "primaryKey": false,
           "notNull": false
         },
