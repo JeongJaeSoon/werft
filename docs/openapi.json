@@ -51838,6 +51838,17 @@
                           }
                         ]
                       },
+                      "refusal_reserve_cost_usd": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^\\d+(\\.\\d+)?$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
                       "answer": {
                         "type": [
                           "string",

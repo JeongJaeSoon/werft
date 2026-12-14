@@ -17146,6 +17146,7 @@ export interface components {
                     ended_at: string | null;
                     decision: ("reply" | "route_to_task" | "spawn_task" | "no_reply" | "propose_task") | null;
                     end_reason: ("decided" | "deleted" | "budget" | "unknown_price_tokens" | "model_call_limit" | "tool_call_limit" | "time_limit" | "not_taken" | "lease_expired" | "stopped" | "dm_turned_off" | "failed") | null;
+                    refusal_reserve_cost_usd?: string | null;
                     answer: string | null;
                 }[];
             }[];

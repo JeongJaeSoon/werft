@@ -7,6 +7,7 @@ import {
   conversationInputIdSchema,
   conversationTopicIdSchema,
 } from "../domain/conversation.ts";
+import { costUsdSchema } from "../domain/cost.ts";
 import {
   agentIdSchema,
   pageSchema,
@@ -120,6 +121,12 @@ export const dmTurnSchema = z
     ended_at: timestampSchema.nullable(),
     decision: z.enum(CONVERSATION_TURN_DECISION_VALUES).nullable(),
     end_reason: z.enum(DM_TURN_END_REASON_VALUES).nullable(),
+    /**
+     * Beside a `budget` end: the call's reserved cost, when only that reserve
+     * took the budget over its line and what it spent did not. Null
+     * otherwise; absent from an older server.
+     */
+    refusal_reserve_cost_usd: costUsdSchema.nullable().optional(),
     /** A `reply` decision's text. */
     answer: z.string().nullable(),
   })
