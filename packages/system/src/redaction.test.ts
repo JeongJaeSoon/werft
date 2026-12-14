@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import { fakeSecrets } from "@werft-ai/testkit/secret-shapes";
 
 import {
@@ -156,6 +157,45 @@ describe("masking", () => {
     expect(said.map((text) => sanitizeText(text))).toEqual(said);
   });
 
+  test("a JSON string under a sensitive key is masked, the quotes and the other keys stay", () => {
+    const id = crypto.randomUUID();
+    for (const name of [
+      "password",
+      "access_token",
+      "api_key",
+      "secret",
+      "client_secret",
+    ]) {
+      const word = randomBytes(24).toString("base64url");
+      expect(
+        sanitizeText(`{"id":"${id}","${name}":"${word}","name":"build"}`),
+      ).toBe(`{"id":"${id}","${name}":"${REDACTED}","name":"build"}`);
+      expect(sanitizeText(`{"${name}": "${word}\\"${word}"}`)).toBe(
+        `{"${name}": "${REDACTED}"}`,
+      );
+    }
+  });
+
+  test("a JSON string under an ordinary key stays", () => {
+    const said = `{"name":"${crypto.randomUUID()}","id":"${crypto.randomUUID()}"}`;
+    expect(sanitizeText(said)).toBe(said);
+  });
+
+  test("three dotted base64url parts after eyJ are masked whole, whatever the middle part starts with", () => {
+    const segment = () => randomBytes(24).toString("base64url");
+    const header = Buffer.from(
+      JSON.stringify({ alg: "HS256", kid: crypto.randomUUID() }),
+    ).toString("base64url");
+    const token = `${header}.${segment()}.${segment()}`;
+    expect(sanitizeText(`sent ${token} now`)).toBe(`sent ${REDACTED} now`);
+  });
+
+  test("an eyJ word that is not three dotted parts stays", () => {
+    const hex = () => randomBytes(12).toString("hex");
+    const words = [`eyJ${hex()}`, `eyJ${hex()}.${hex()}`];
+    expect(words.map((word) => sanitizeText(word))).toEqual(words);
+  });
+
   test("reads a long input once, whatever it is made of", () => {
     const long = [
       `https://${":".repeat(400_000)}`,
@@ -165,6 +205,7 @@ describe("masking", () => {
       `eyJ${"a".repeat(400_000)}`,
       `eyJ${"a".repeat(20)}.eyJ${"-".repeat(400_000)}`,
       "password=x:".repeat(50_000),
+      `"password":"${"\\a".repeat(200_000)}`,
     ];
     const started = performance.now();
     for (const text of long) {
