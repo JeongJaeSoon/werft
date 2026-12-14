@@ -11,6 +11,7 @@ import {
   memberships,
   users,
 } from "@werft-ai/db";
+import { fixtureEgressEntry } from "@werft-ai/db/testing/egress-entry";
 import {
   makeFixtureRelease,
   SESSION_PIN_SQL_COLUMNS,
@@ -396,13 +397,10 @@ describe("one agent's allowed addresses, read only", () => {
       [ws.a, agentsOf.a2, "other.example.com", people.admin],
       [ws.b, null, "only-b.example.com", people.adminB],
     ] as const) {
-      await db.insert(schema.workspaceEgressDestinations).values({
-        id: crypto.randomUUID(),
+      await fixtureEgressEntry(db, {
         workspaceId,
         agentId,
         host,
-        port: 443,
-        network: "public",
         createdByUserId: by,
       });
     }
