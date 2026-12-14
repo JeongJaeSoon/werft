@@ -2955,6 +2955,13 @@
       "when": 1797255017696,
       "tag": "0516_turn_permit_reserve_cost",
       "breakpoints": true
+    },
+    {
+      "idx": 517,
+      "version": "7",
+      "when": 1797257334358,
+      "tag": "0517_catalog_repositories_network",
+      "breakpoints": true
     }
   ]
 }
