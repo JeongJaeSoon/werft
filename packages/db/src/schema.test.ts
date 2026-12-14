@@ -221,6 +221,8 @@ describe("database schema", () => {
       "receipts",
       "retired_catalog_mcp",
       "retired_catalog_mcp_notices",
+      "routine_runs",
+      "routines",
       "secret_values",
       "session_achievements",
       "session_cleanup_sweep",
