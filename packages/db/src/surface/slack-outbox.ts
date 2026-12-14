@@ -33,6 +33,7 @@ import type {
 } from "@werft-ai/platform";
 import {
   SURFACE_EDIT_RATE_LIMITED_CODE,
+  SURFACE_OUTBOX_KIND_VALUES,
   SURFACE_PROGRESS_EDIT_INTERVAL_MS,
   SURFACE_PROGRESS_EDIT_SPACING_MS,
   SURFACE_PROGRESS_STOPPED_CODE,
@@ -2247,9 +2248,8 @@ export function createPostgresSlackOutboxStore(
     },
 
     async claim({ limit, leaseMs }) {
-      // A progress update a newer one overtook, or of a message that
-      // stopped, never goes. Skipping the rows a send holds, so this waits
-      // on no lock.
+      // A progress update overtaken, or of a stopped message, never goes.
+      // Skipping the rows a send holds, so this waits on no lock.
       await db.execute(sql`
         UPDATE slack_outbox o SET
           status = 'failed',
@@ -2286,7 +2286,8 @@ export function createPostgresSlackOutboxStore(
         .where(
           sql`${t.id} IN (
             SELECT c.id FROM slack_outbox c
-            WHERE c.status = 'pending'
+            -- A kind a later release added waits for an image that sends it.
+            WHERE c.status = 'pending' AND c.kind IN (${sqlLiterals(SURFACE_OUTBOX_KIND_VALUES)})
               AND (c.claim_token IS NULL OR c.lease_expires_at <= now())
               AND (c.next_attempt_at IS NULL OR c.next_attempt_at <= now())
               AND c.held_for_input_id IS NULL
@@ -2309,10 +2310,9 @@ export function createPostgresSlackOutboxStore(
               -- Held while its channel is not one the agent reads.
               AND (c.kind <> 'channel_notice'
                 OR ${channelNoticeListening(sql.raw("c"), noticeVersions)})
-              -- A progress message's newest update alone, one send at a
-              -- time, and none before the interval after the last send or
-              -- a Retry-After an update it overtook was told. The close's
-              -- update counts as the newest.
+              -- A progress message's newest update alone (the close's counts
+              -- as newest), one send at a time, none before the interval after
+              -- the last send or a Retry-After an update it overtook was told.
               AND (c.kind <> 'progress' OR NOT EXISTS (
                 SELECT 1 FROM slack_outbox p
                 WHERE p.installation_id = c.installation_id AND p.progress_key = c.progress_key AND p.id <> c.id

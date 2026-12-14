@@ -11,7 +11,7 @@ import {
   jsonWithSchema,
   parseJsonBody,
 } from "../../app.ts";
-import { mapped, requireParams } from "../errors.ts";
+import { requireParams } from "../errors.ts";
 
 export function registerAgentUsageRoutes(
   router: ApiRouter,
@@ -19,22 +19,18 @@ export function registerAgentUsageRoutes(
 ) {
   apiRoute(router, "getAgentUsage", async (context) => {
     const params = requireParams(context, agentIdParamsSchema);
-    const usage = await mapped(() =>
-      service.getAgentUsage(context.get("caller"), params.id),
-    );
+    const usage = await service.getAgentUsage(context.get("caller"), params.id);
     return jsonWithSchema(context, agentUsageSchema, usage);
   });
 
   apiRoute(router, "putAgentUsage", async (context) => {
     const params = requireParams(context, agentIdParamsSchema);
     const body = await parseJsonBody(context, putAgentUsageRequestSchema);
-    const saved = await mapped(() =>
-      service.putAgentUsage(
-        context.get("caller"),
-        params.id,
-        body,
-        context.req.header("If-Match"),
-      ),
+    const saved = await service.putAgentUsage(
+      context.get("caller"),
+      params.id,
+      body,
+      context.req.header("If-Match"),
     );
     return jsonWithSchema(context, putAgentUsageResponseSchema, saved);
   });

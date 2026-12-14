@@ -9,7 +9,7 @@ import {
   jsonWithSchema,
   parseJsonBody,
 } from "../../app.ts";
-import { mapped, requireParams } from "../errors.ts";
+import { requireParams } from "../errors.ts";
 import type { ConversationRolloutAdmin } from "./conversation-rollout-admin.ts";
 
 export function registerSlackNoticeRoutes(
@@ -18,9 +18,7 @@ export function registerSlackNoticeRoutes(
 ) {
   apiRoute(router, "getSlackNotice", async (context) => {
     const params = requireParams(context, agentIdParamsSchema);
-    const read = await mapped(() =>
-      notices.read(context.get("caller"), params.id),
-    );
+    const read = await notices.read(context.get("caller"), params.id);
     return jsonWithSchema(context, getSlackNoticeResponseSchema, read);
   });
 
@@ -30,8 +28,10 @@ export function registerSlackNoticeRoutes(
       context,
       setConversationRolloutRequestSchema,
     );
-    const set = await mapped(() =>
-      notices.setRollout(context.get("caller"), params.id, body),
+    const set = await notices.setRollout(
+      context.get("caller"),
+      params.id,
+      body,
     );
     return jsonWithSchema(context, getSlackNoticeResponseSchema, set);
   });

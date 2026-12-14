@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
   chmod,
   mkdir,
@@ -41,12 +41,14 @@ import { refsOf } from "../scripts/lib/checkpoint-pins.ts";
 import {
   checkRender,
   decideUpgrade,
+  fetchReleaseManifest,
   notResumableOnPrevious,
   type ObjectStoreMode,
   parseReleaseManifest,
   probeRoundTrip,
   probeStore,
   type RenderedModel,
+  releaseRuntime,
   renderRefusal,
   settingsDigest,
   upgradeImpact,
@@ -2131,6 +2133,447 @@ exit 0
       "http://127.0.0.1:13000/readyz",
     );
   });
+
+  // The earlier builds a release names (restorableRuntimes) travel from its
+  // manifest into the worker image's cached runtime, and from there into the
+  // upgrade gate's restore plans. The stubs answer docker (including the
+  // bundle's helper image, which runs the real helper on the host), git, curl
+  // and bun; every plan the gate asks for lands in `plans`.
+  describe("the earlier builds a release names", () => {
+    const own = {
+      engine: "claude",
+      sdkVersion: "0.3.334",
+      cliVersion: "2.1.334",
+      profileDigestScheme: 2,
+    };
+    const previousOwn = {
+      ...own,
+      sdkVersion: "0.3.319",
+      cliVersion: "2.1.319",
+    };
+    const earlier = { sdkVersion: "0.3.319", cliVersion: "2.1.319" };
+    const previousEarlier = { sdkVersion: "0.3.300", cliVersion: "2.1.300" };
+    const stale = { sdkVersion: "0.3.250", cliVersion: "2.1.250" };
+    const imageOf = (digit: string) =>
+      `ghcr.io/jeongjaesoon/werft-worker@sha256:${digit.repeat(64)}`;
+    const OLD = imageOf("2");
+    const NEW = imageOf("6");
+    let world: string;
+
+    const testOpsManifest = async (digit: string) => {
+      const manifest = JSON.parse(await readFile(EXAMPLE_MANIFEST, "utf8"));
+      return {
+        ...manifest,
+        images: { ...manifest.images, worker: imageOf(digit) },
+      };
+    };
+    const releaseManifest = (
+      manifest: Awaited<ReturnType<typeof testOpsManifest>>,
+      workerRuntime: object,
+    ) => {
+      const pinned = (ref: string) => ({
+        image: ref.split("@")[0],
+        digest: ref.split("@")[1],
+      });
+      return {
+        schema: 1,
+        tag: "v0.7.0",
+        commit: manifest.source_commit,
+        images: {
+          "control-host": pinned(manifest.images.control_host),
+          worker: pinned(manifest.images.worker),
+          "egress-proxy": pinned(manifest.images.egress_proxy),
+        },
+        workerRuntime,
+      };
+    };
+    const cacheOf = (image: string) =>
+      join(dir, "state", "worker-runtimes", `${image.split("@")[1]}.json`);
+    const cached = async (image: string) =>
+      JSON.parse(await readFile(cacheOf(image), "utf8"));
+    const plansAsked = async () =>
+      (await readFile(join(world, "plans"), "utf8"))
+        .split("\n")
+        .filter((line) => line !== "")
+        .map((line) => {
+          const [, image, restorable] =
+            /^plans image=(\S+) restorable=(.*)$/.exec(line) ?? [];
+          return [
+            image,
+            restorable === "none" ? null : JSON.parse(restorable as string),
+          ];
+        });
+
+    async function stubs(store: "localstack" | "s3") {
+      world = join(dir, "world");
+      await mkdir(world);
+      await mkdir(join(dir, "state", "worker-runtimes"), { recursive: true });
+      await writeFile(
+        join(world, "render"),
+        JSON.stringify({
+          services: {
+            api: {
+              environment: {
+                S3_BUCKET: "claude-sessions",
+                AWS_REGION: "r",
+                AWS_ACCESS_KEY_ID: "k",
+                AWS_SECRET_ACCESS_KEY: "s",
+              },
+            },
+            postgres: {
+              environment: {
+                POSTGRES_DB: "sessions",
+                POSTGRES_USER: "postgres",
+              },
+            },
+            scheduler: {
+              environment: {
+                EXECUTION_INSTALLATION_ID: "t",
+                EXECUTION_WORKSPACE_QUOTA: "off",
+              },
+            },
+          },
+        }),
+      );
+      await writeFile(
+        join(world, "runtime-6"),
+        JSON.stringify({ ...own, profiles: {} }),
+      );
+      await writeFile(
+        join(world, "runtime-2"),
+        JSON.stringify({ ...previousOwn, profiles: {} }),
+      );
+      await writeFile(
+        join(world, "release-manifest.json"),
+        JSON.stringify(
+          releaseManifest(await testOpsManifest("6"), {
+            ...own,
+            restorableRuntimes: [earlier],
+          }),
+        ),
+      );
+      const helper = join(repoRoot, "scripts/lib/test-ops.ts");
+      const stubFiles: Record<string, string> = {
+        docker: `#!/bin/bash
+echo "$*" >> "${calls}"
+args=("$@")
+for i in "\${!args[@]}"; do
+  case "\${args[i]}" in
+    apps/worker/src/image-runtime.ts)
+      digest="\${args[i-2]##*@sha256:}"
+      cat "${world}/runtime-\${digest:0:1}"
+      exit 0 ;;
+    /app/scripts/lib/test-ops.ts)
+      case "\${args[i+1]}" in
+        check-render | probe-store) cat > /dev/null; exit 0 ;;
+        release-runtime) [ ! -e "${world}/helper-fails" ] || { echo "the helper image did not run" >&2; exit 1; } ;;
+      esac
+      exec "${process.execPath}" run "${helper}" "\${args[@]:i+1}" ;;
+  esac
+done
+case "$*" in
+  version*) echo 28.0.4 ;;
+  "compose version --short") echo 2.38.2 ;;
+  *" config --format json") cat "${world}/render" ;;
+  *" --dry-run") echo '{"add":[]}' ;;
+  *" port localstack 4566") echo 127.0.0.1:4566 ;;
+  *" port postgres 5432") echo 127.0.0.1:5432 ;;
+  *" ps -aq localstack") echo ls1 ;;
+  "inspect -f"*) printf 'AWS_DEFAULT_REGION=r\\nAWS_ACCESS_KEY_ID=k\\nAWS_SECRET_ACCESS_KEY=s\\n' ;;
+  *" exec -T postgres sh -c "*) printf x ;;
+esac
+exit 0
+`,
+        git: `#!/bin/sh\ncase "$*" in *rev-parse*) echo ${(await testOpsManifest("6")).source_commit} ;; *"tag --points-at"*) echo v0.7.0 ;; esac\nexit 0\n`,
+        curl: `#!/bin/sh\necho '{"status":"ready"}'\n`,
+        // The helper and every check but the plans run for real; a tag's
+        // manifest comes from the file the host has instead of GitHub.
+        bun: `#!/bin/bash
+case "$*" in
+  *check-render* | *probe-store*) cat > /dev/null; exit 0 ;;
+  *checkpoint-pins-cli.ts*)
+    image=none restorable=none previous=""
+    for arg in "$@"; do
+      case "$previous" in
+        --image) image="$arg" ;;
+        --restorable-runtimes) restorable="$(cat "$arg")" ;;
+      esac
+      previous="$arg"
+    done
+    echo "plans image=$image restorable=$restorable" >> "${world}/plans"
+    exit 0 ;;
+  *object-store-cli.ts*) exit 0 ;;
+esac
+args=()
+while [ $# -gt 0 ]; do
+  if [ "$1" = --tag ]; then
+    echo "tag $2" >> "${world}/tags"
+    args+=(--file "${world}/release-manifest.json")
+    shift 2
+  else
+    args+=("$1")
+    shift
+  fi
+done
+exec "${process.execPath}" "\${args[@]}"
+`,
+      };
+      for (const [name, body] of Object.entries(stubFiles))
+        await writeFile(join(dir, "bin", name), body, { mode: 0o755 });
+      await writeFile(join(world, "plans"), "");
+      await writeFile(
+        join(dir, "state", "installation"),
+        `project=werft-test-ops\ninstallation=t\nobject_store=${store}`,
+      );
+    }
+
+    // A deployed release on the old worker image, the old image's runtime
+    // cached with a list of its own, and a release.json that names NEW.
+    async function deployedOnOld(store: "localstack" | "s3") {
+      await stubs(store);
+      await writeFile(
+        join(dir, "state", "current.json"),
+        JSON.stringify(await testOpsManifest("2")),
+      );
+      await writeFile(
+        cacheOf(OLD),
+        JSON.stringify({
+          ...previousOwn,
+          restorableRuntimes: [previousEarlier],
+        }),
+      );
+      await writeFile(
+        join(dir, "release.json"),
+        JSON.stringify(await testOpsManifest("6")),
+      );
+    }
+
+    const upgrade = () => run(["upgrade", join(dir, "release.json")], env);
+
+    test.each(["localstack", "s3"] as const)(
+      "upgrade on %s caches the release's builds for the new worker image and asks each image's plans with its own list",
+      async (store) => {
+        await deployedOnOld(store);
+        const result = await upgrade();
+        expect(result.stderr).toContain("upgrade: done");
+        expect(result.exitCode).toBe(0);
+        expect(result.stderr).toContain(
+          "upgrade: the worker image also resumes checkpoints of SDK 0.3.319 CLI 2.1.319, as its release names",
+        );
+        expect(await cached(NEW)).toEqual({
+          engine: "claude",
+          sdkVersion: "0.3.334",
+          cliVersion: "2.1.334",
+          profileDigestScheme: 2,
+          restorableRuntimes: [
+            { sdkVersion: "0.3.319", cliVersion: "2.1.319" },
+          ],
+        });
+        expect(await readFile(join(world, "tags"), "utf8")).toBe(
+          "tag v0.7.0\n",
+        );
+        // The gate asks twice (writers up, then stopped); each time the
+        // target image with its own list, then the replaced image with its.
+        const target = [
+          NEW,
+          [{ sdkVersion: "0.3.319", cliVersion: "2.1.319" }],
+        ];
+        const previous = [
+          OLD,
+          [{ sdkVersion: "0.3.300", cliVersion: "2.1.300" }],
+        ];
+        expect(await plansAsked()).toEqual([
+          target,
+          previous,
+          target,
+          previous,
+        ]);
+      },
+      30_000,
+    );
+
+    test("a deploy from a bundle caches the builds its own release-manifest.json names", async () => {
+      const manifest = await testOpsManifest("6");
+      await stubs("localstack");
+      const root = join(dir, "bundle");
+      const files: Record<string, string> = {
+        BUNDLE: JSON.stringify({
+          tag: "v0.7.0",
+          commit: manifest.source_commit,
+        }),
+        "release-manifest.json": JSON.stringify(
+          releaseManifest(manifest, { ...own, restorableRuntimes: [earlier] }),
+        ),
+        "scripts/test-ops.sh": await readFile(script, "utf8"),
+        "scripts/lib/backup-lib.sh": await readFile(
+          join(repoRoot, "scripts/lib/backup-lib.sh"),
+          "utf8",
+        ),
+        "scripts/lib/test-ops.ts": await readFile(
+          join(repoRoot, "scripts/lib/test-ops.ts"),
+          "utf8",
+        ),
+      };
+      for (const [name, body] of Object.entries(files)) {
+        await mkdir(join(root, name, ".."), { recursive: true });
+        await writeFile(join(root, name), body);
+      }
+      await writeFile(
+        join(root, "SHA256SUMS"),
+        `${Object.entries(files)
+          .sort(([a], [b]) => (a < b ? -1 : 1))
+          .map(
+            ([name, body]) =>
+              `${createHash("sha256").update(body).digest("hex")}  ${name}`,
+          )
+          .join("\n")}\n`,
+      );
+      await writeFile(join(dir, "release.json"), JSON.stringify(manifest));
+      await rm(join(dir, "state", "installation"));
+      const deploy = async () => {
+        const handle = Bun.spawn(
+          [
+            "bash",
+            join(root, "scripts/test-ops.sh"),
+            "deploy",
+            join(dir, "release.json"),
+          ],
+          {
+            cwd: dir,
+            env: { ...process.env, ...env },
+            stderr: "pipe",
+            stdout: "pipe",
+          },
+        );
+        const [exitCode, stderr] = await Promise.all([
+          handle.exited,
+          new Response(handle.stderr).text(),
+        ]);
+        return { exitCode, stderr };
+      };
+
+      const result = await deploy();
+      expect(result.stderr).toContain("deploy: done");
+      expect(result.exitCode).toBe(0);
+      expect(result.stderr).toContain(
+        "deploy: the worker image also resumes checkpoints of SDK 0.3.319 CLI 2.1.319, as its release names",
+      );
+      expect(await cached(NEW)).toEqual({
+        engine: "claude",
+        sdkVersion: "0.3.334",
+        cliVersion: "2.1.334",
+        profileDigestScheme: 2,
+        restorableRuntimes: [{ sdkVersion: "0.3.319", cliVersion: "2.1.319" }],
+      });
+      // The helper ran in the bundle's control-host image, on the bundle's file.
+      const helperCall = (await dockerCalls())
+        .split("\n")
+        .find((call) => call.includes(" release-runtime "));
+      expect(helperCall).toContain(`${NEW} ${manifest.source_commit} --file `);
+      expect(helperCall).toEndWith("/bundle/release-manifest.json");
+
+      // A helper that cannot run is not a reason to stop: the list the cache
+      // held before goes, the deploy finishes, and one line says why.
+      await rm(join(dir, "state"), { recursive: true });
+      await mkdir(join(dir, "state", "worker-runtimes"), { recursive: true });
+      await writeFile(
+        cacheOf(NEW),
+        JSON.stringify({ ...own, restorableRuntimes: [stale] }),
+      );
+      await writeFile(join(world, "helper-fails"), "");
+      const failed = await deploy();
+      expect(failed.stderr).toContain("deploy: done");
+      expect(failed.exitCode).toBe(0);
+      expect(failed.stderr).toContain(
+        "deploy: the release's earlier builds could not be read (above); the worker image resumes only checkpoints of its own build",
+      );
+      expect(await cached(NEW)).toEqual({
+        engine: "claude",
+        sdkVersion: "0.3.334",
+        cliVersion: "2.1.334",
+        profileDigestScheme: 2,
+      });
+    }, 30_000);
+
+    describe("scripts/verify-restore.sh --restorable-runtimes", () => {
+      const verify = async (args: string[]) => {
+        const handle = Bun.spawn(
+          ["bash", join(repoRoot, "scripts/verify-restore.sh"), ...args],
+          {
+            cwd: repoRoot,
+            env: { ...process.env, ...env },
+            stderr: "pipe",
+            stdout: "pipe",
+          },
+        );
+        const [exitCode, stderr, stdout] = await Promise.all([
+          handle.exited,
+          new Response(handle.stderr).text(),
+          new Response(handle.stdout).text(),
+        ]);
+        return { exitCode, stderr, stdout };
+      };
+      const listed = () => join(dir, "restorable.json");
+
+      beforeEach(async () => {
+        await stubs("localstack");
+        await writeFile(listed(), JSON.stringify([earlier]));
+      });
+
+      test("hands the file's builds to the plans of that image", async () => {
+        const result = await verify([
+          "--project",
+          "werft-test-ops",
+          "--image",
+          NEW,
+          "--restorable-runtimes",
+          listed(),
+        ]);
+        expect(result.exitCode).toBe(0);
+        expect(await plansAsked()).toEqual([
+          [NEW, [{ sdkVersion: "0.3.319", cliVersion: "2.1.319" }]],
+        ]);
+      });
+
+      test("asks the plans with the image's own build when no file is named", async () => {
+        const result = await verify([
+          "--project",
+          "werft-test-ops",
+          "--image",
+          NEW,
+        ]);
+        expect(result.exitCode).toBe(0);
+        expect(await plansAsked()).toEqual([[NEW, null]]);
+      });
+
+      test.each([
+        [
+          "without --image",
+          () => ["--restorable-runtimes", listed()],
+          "--restorable-runtimes needs --image",
+        ],
+        [
+          "with --record",
+          () => ["--image", NEW, "--record", "--restorable-runtimes", listed()],
+          "--restorable-runtimes is for the upgrade gate's plans",
+        ],
+        [
+          "of a file that is not there",
+          () => ["--image", NEW, "--restorable-runtimes", join(dir, "absent")],
+          "--restorable-runtimes file",
+        ],
+      ])("refuses it %s before reading anything", async (_, extra, message) => {
+        const result = await verify([
+          "--project",
+          "werft-test-ops",
+          ...extra(),
+        ]);
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr).toContain(message);
+        expect(await plansAsked()).toEqual([]);
+      });
+    });
+  });
 });
 
 describe("compose's refusal of a render", () => {
@@ -3212,5 +3655,213 @@ describe("worker image upgrade impact", () => {
     });
     expect(previous.failClosed).toBe(false);
     expect(notResumableOnPrevious({ target, previous })).toEqual(["s1"]);
+  });
+});
+
+describe("the earlier builds a release's worker image resumes (release-runtime)", () => {
+  const own = {
+    engine: "claude",
+    sdkVersion: "0.3.334",
+    cliVersion: "2.1.334",
+    profileDigestScheme: 2,
+  };
+  const earlier = { sdkVersion: "0.3.319", cliVersion: "2.1.319" };
+  const release = () => {
+    const commit = randomBytes(20).toString("hex");
+    const image = "ghcr.io/example/werft-worker";
+    const digest = `sha256:${randomBytes(32).toString("hex")}`;
+    const manifest = {
+      schema: 1,
+      tag: "v0.7.0",
+      commit,
+      images: { worker: { image, digest } },
+      workerRuntime: { ...own, restorableRuntimes: [earlier] },
+    };
+    return { commit, workerImage: `${image}@${digest}`, manifest };
+  };
+  const merge = (
+    r: ReturnType<typeof release>,
+    manifest: () => Promise<string>,
+    imageRuntime: object = own,
+  ) =>
+    releaseRuntime({
+      imageRuntime: JSON.stringify(imageRuntime),
+      workerImage: r.workerImage,
+      sourceCommit: r.commit,
+      manifest,
+    });
+  const ownOnly = (note: string) => ({
+    runtime: JSON.stringify(own),
+    note: expect.stringContaining(note),
+  });
+
+  test("adds the release's earlier builds to what the image prints", async () => {
+    const r = release();
+    const merged = await merge(r, async () => JSON.stringify(r.manifest));
+    expect(JSON.parse(merged.runtime)).toEqual({
+      ...own,
+      restorableRuntimes: [earlier],
+    });
+    expect(merged.note).toBe(
+      "the worker image also resumes checkpoints of SDK 0.3.319 CLI 2.1.319, as its release names",
+    );
+  });
+
+  test("a manifest that cannot be read leaves the image its own build, and a list cached before goes", async () => {
+    const r = release();
+    const merged = await merge(
+      r,
+      async () => {
+        throw new Error("https://example.invalid answered 404");
+      },
+      { ...own, restorableRuntimes: [earlier] },
+    );
+    expect(merged).toEqual(
+      ownOnly(
+        "could not read the release manifest: https://example.invalid answered 404; the worker image resumes only checkpoints of its own build",
+      ),
+    );
+  });
+
+  test.each([
+    ["not JSON", () => "{", "the release manifest is not JSON"],
+    [
+      "no workerRuntime",
+      (m: ReturnType<typeof release>["manifest"]) =>
+        JSON.stringify({ ...m, workerRuntime: undefined }),
+      "has no commit, worker image or workerRuntime",
+    ],
+    [
+      "a list naming the image's own build",
+      (m: ReturnType<typeof release>["manifest"]) =>
+        JSON.stringify({
+          ...m,
+          workerRuntime: {
+            ...own,
+            restorableRuntimes: [
+              { sdkVersion: own.sdkVersion, cliVersion: own.cliVersion },
+            ],
+          },
+        }),
+      "restorableRuntimes must be {sdkVersion, cliVersion} builds other than its own",
+    ],
+    [
+      "a list entry with a field more",
+      (m: ReturnType<typeof release>["manifest"]) =>
+        JSON.stringify({
+          ...m,
+          workerRuntime: {
+            ...own,
+            restorableRuntimes: [{ ...earlier, engine: "claude" }],
+          },
+        }),
+      "restorableRuntimes must be {sdkVersion, cliVersion} builds other than its own",
+    ],
+  ])("a broken manifest (%s) adds nothing", async (_, body, note) => {
+    const r = release();
+    expect(await merge(r, async () => body(r.manifest))).toEqual(ownOnly(note));
+  });
+
+  test.each([
+    [
+      "another commit",
+      (m: ReturnType<typeof release>["manifest"]) => ({
+        ...m,
+        commit: randomBytes(20).toString("hex"),
+      }),
+      "the release manifest is of commit",
+    ],
+    [
+      "another worker image",
+      (m: ReturnType<typeof release>["manifest"]) => ({
+        ...m,
+        images: {
+          worker: {
+            ...m.images.worker,
+            digest: `sha256:${randomBytes(32).toString("hex")}`,
+          },
+        },
+      }),
+      "the release manifest's worker is",
+    ],
+    [
+      "another CLI build than the image prints",
+      (m: ReturnType<typeof release>["manifest"]) => ({
+        ...m,
+        workerRuntime: { ...m.workerRuntime, cliVersion: "2.1.335" },
+      }),
+      "differs from what the worker image prints (cliVersion)",
+    ],
+  ])("a manifest of %s adds nothing", async (_, edit, note) => {
+    const r = release();
+    expect(
+      await merge(r, async () => JSON.stringify(edit(r.manifest))),
+    ).toEqual(ownOnly(note));
+  });
+
+  test("a release that names no earlier build says so", async () => {
+    const r = release();
+    const merged = await merge(r, async () =>
+      JSON.stringify({ ...r.manifest, workerRuntime: own }),
+    );
+    expect(merged).toEqual(ownOnly("the release names no earlier build"));
+  });
+
+  test("the manifest of a tag comes from its GitHub Release; no tag or an error answer is a refusal", async () => {
+    const asked: string[] = [];
+    const answer =
+      (status: number) =>
+      async (url: string | URL | Request): Promise<Response> => {
+        asked.push(String(url));
+        return new Response("{}", { status });
+      };
+    expect(
+      await fetchReleaseManifest("v0.7.0", answer(200) as typeof fetch),
+    ).toBe("{}");
+    expect(asked).toEqual([
+      "https://github.com/JeongJaeSoon/werft/releases/download/v0.7.0/release-manifest.json",
+    ]);
+    await expect(
+      fetchReleaseManifest("v0.7.0", answer(404) as typeof fetch),
+    ).rejects.toThrow("answered 404");
+    await expect(
+      fetchReleaseManifest("", answer(200) as typeof fetch),
+    ).rejects.toThrow("no v* release tag points at the source commit");
+    expect(asked).toHaveLength(2);
+  });
+
+  test("the CLI prints the runtime, then the line test-ops.sh logs", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "test-ops-runtime-"));
+    try {
+      const r = release();
+      await writeFile(join(dir, "runtime.json"), JSON.stringify(own));
+      await writeFile(join(dir, "release.json"), JSON.stringify(r.manifest));
+      const args = (source: string[]) => [
+        "bun",
+        "run",
+        join(repoRoot, "scripts/lib/test-ops.ts"),
+        "release-runtime",
+        join(dir, "runtime.json"),
+        r.workerImage,
+        r.commit,
+        ...source,
+      ];
+      const found = Bun.spawnSync(args(["--file", join(dir, "release.json")]));
+      expect(found.exitCode).toBe(0);
+      const [runtime, note, ...rest] = found.stdout.toString().split("\n");
+      expect(JSON.parse(runtime as string).restorableRuntimes).toEqual([
+        earlier,
+      ]);
+      expect(note).toContain("also resumes checkpoints of SDK 0.3.319");
+      expect(rest).toEqual([""]);
+      const missing = Bun.spawnSync(args(["--file", join(dir, "absent")]));
+      expect(missing.exitCode).toBe(0);
+      expect(missing.stdout.toString()).toContain(
+        "could not read the release manifest",
+      );
+      expect(Bun.spawnSync(args(["--url", "x"])).exitCode).toBe(2);
+    } finally {
+      await rm(dir, { force: true, recursive: true });
+    }
   });
 });

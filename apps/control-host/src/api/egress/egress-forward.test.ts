@@ -39,6 +39,7 @@ function setup(
     host: string;
     port: number;
     client: string;
+    entryRules: boolean;
   }> = [];
   const lines: string[] = [];
   const service: EgressForwardService = {
@@ -182,10 +183,29 @@ describe("the proxy's question about a destination off its lists", () => {
         host: "api.example.com",
         port: 443,
         client: "172.18.0.5",
+        entryRules: false,
       },
     ]);
     expect(lines.join("\n")).not.toContain(attemptToken);
     expect(lines.join("\n")).toContain('"answer_ms"');
+  });
+
+  test("only a proxy naming the entry-rules feature is judged by narrowed entries", async () => {
+    const { asked, handler } = setup();
+    for (const features of [
+      ["entry-rules"],
+      ["other", "entry-rules"],
+      ["other"],
+      [],
+    ]) {
+      expect((await handler(post({ ...question, features }))).status).toBe(200);
+    }
+    expect(asked.map((one) => one.entryRules)).toEqual([
+      true,
+      true,
+      false,
+      false,
+    ]);
   });
 
   test("a refusal is answered with its reason", async () => {

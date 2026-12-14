@@ -4081,6 +4081,7 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
           { reason: "rate_limited", count: 1 },
         ],
         unlistened_dropped: 0,
+        unjudged_dropped: 0,
       },
     ],
     recent: [
@@ -4189,6 +4190,7 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
       "판단 수",
       "미룸",
       "듣기 끔으로 지움(누적)",
+      "판단 없이 지움(누적)",
       "끼어들기 비율",
       "이유 코드",
     ]);
@@ -4230,6 +4232,27 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
       "듣기 끔으로 지움(누적)5",
       "듣기 끔으로 지움(누적)0",
     ]);
+  });
+
+  test("each channel's posts removed with no judgment are a column of their own; an api that sends none reads as 0", async () => {
+    const { unjudged_dropped: _, ...older } = JUDGMENTS.channels[0] ?? {};
+    renderAt(DETAIL, {
+      ...routes(APP, true),
+      [`GET ${PATH}/slack/judgments`]: () =>
+        json(200, {
+          ...JUDGMENTS,
+          channels: [
+            { ...JUDGMENTS.channels[0], unjudged_dropped: 7 },
+            { ...older, channel_id: "C456" },
+          ],
+        }),
+    });
+    const table = await screen.findByRole("table", { name: "채널별 판단" });
+    const dropped = within(table)
+      .getAllByRole("row")
+      .slice(1)
+      .map((row) => within(row).getAllByRole("cell")[4]?.textContent);
+    expect(dropped).toEqual(["판단 없이 지움(누적)7", "판단 없이 지움(누적)0"]);
   });
 
   test("the judgments' note names the listening setting, the instructions and the team's monthly budget, with no hourly limit", async () => {
