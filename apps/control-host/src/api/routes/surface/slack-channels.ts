@@ -8,7 +8,7 @@ import {
 import type { StructuredLogger } from "@werft-ai/observability";
 import type { SlackChannelSearchService } from "../../../wiring/chat-slack.ts";
 import { type ApiRouter, apiRoute, jsonWithSchema } from "../../app.ts";
-import { mapped, requireParams, requireQuery } from "../errors.ts";
+import { requireParams, requireQuery } from "../errors.ts";
 
 export function registerSlackChannelRoutes(
   router: ApiRouter,
@@ -19,8 +19,10 @@ export function registerSlackChannelRoutes(
   apiRoute(router, "lookupSlackChannels", async (context) => {
     const params = requireParams(context, agentIdParamsSchema);
     const query = requireQuery(context, lookupSlackChannelsQuerySchema);
-    const found = await mapped(() =>
-      service.lookupSlackChannels(context.get("caller"), params.id, query),
+    const found = await service.lookupSlackChannels(
+      context.get("caller"),
+      params.id,
+      query,
     );
     return jsonWithSchema(context, lookupSlackChannelsResponseSchema, found);
   });
@@ -28,8 +30,10 @@ export function registerSlackChannelRoutes(
   apiRoute(router, "searchSlackChannels", async (context) => {
     const params = requireParams(context, agentIdParamsSchema);
     const query = requireQuery(context, searchSlackChannelsQuerySchema);
-    const found = await mapped(() =>
-      service.searchSlackChannels(context.get("caller"), params.id, query),
+    const found = await service.searchSlackChannels(
+      context.get("caller"),
+      params.id,
+      query,
     );
     logger?.info("Slack channels searched", {
       agent_id: params.id,
