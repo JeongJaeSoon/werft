@@ -16,6 +16,7 @@ import {
   SecretKey,
   type SecretOwnerRef,
   sealSecret,
+  UsageError,
 } from "@werft-ai/platform";
 import { createApiApp } from "../api/app.ts";
 import { registerSlackInteractionRoutes } from "../api/routes/surface/slack-interactions.ts";
@@ -25,7 +26,6 @@ import {
   runSlackInteractionSign,
   SLACK_INTERACTION_SIGN_EXIT,
   type SlackInteractionSignIo,
-  SlackInteractionSignUsageError,
 } from "./slack-interaction-sign.ts";
 
 const AGENT = "019a0000-0000-7000-8000-0000000000c1";
@@ -415,7 +415,7 @@ describe("parseSlackInteractionPress", () => {
     try {
       parseSlackInteractionPress(argv);
     } catch (error) {
-      expect(error).toBeInstanceOf(SlackInteractionSignUsageError);
+      expect(error).toBeInstanceOf(UsageError);
       return (error as Error).message.split("\n")[0];
     }
     throw new Error("parsed");
