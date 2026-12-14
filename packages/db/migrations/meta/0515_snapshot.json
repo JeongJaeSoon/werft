@@ -1,6 +1,6 @@
 {
-  "id": "9fbdb418-78a2-4dca-82af-26149f086746",
-  "prevId": "c1c949b0-5523-47ce-b341-3a4f94deae6d",
+  "id": "7b94a74c-e5ad-4f1a-84d5-002529251355",
+  "prevId": "9fbdb418-78a2-4dca-82af-26149f086746",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -11165,6 +11165,12 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
+        },
+        "network": {
+          "name": "network",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -11251,6 +11257,10 @@
         "catalog_repositories_version_check": {
           "name": "catalog_repositories_version_check",
           "value": "\"catalog_repositories\".\"version\" >= 1"
+        },
+        "catalog_repositories_network_check": {
+          "name": "catalog_repositories_network_check",
+          "value": "\"catalog_repositories\".\"network\" IN ('public', 'private')"
         },
         "catalog_repositories_console_id_check": {
           "name": "catalog_repositories_console_id_check",
