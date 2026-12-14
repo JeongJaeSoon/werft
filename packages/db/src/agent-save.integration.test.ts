@@ -270,10 +270,23 @@ integration("a card save releases (Z1) on PostgreSQL", () => {
     // jsonb gives the snapshot back in its own key order: the id still holds.
     expect(deriveReleaseId(read)).toBe(release.id);
     const [row] = await db
-      .select({ snapshot: agentReleases.instructionsSnapshot })
+      .select({
+        snapshot: agentReleases.instructionsSnapshot,
+        length: agentReleases.instructionsLength,
+      })
       .from(agentReleases)
       .where(eq(agentReleases.id, release.id));
     expect(row?.snapshot).toEqual(expected);
+    // The length is a column of its own: the strict release schema reads the
+    // row it is on, and a release made without a snapshot keeps null.
+    expect(row?.length).toBe(text.length);
+    expect(read.instructions_length).toBe(text.length);
+    const first = await store().findRelease(
+      caller.ownerId,
+      made.release.release_id as string,
+    );
+    if (!first || "unreadable" in first) throw new Error("release not read");
+    expect(first.instructions_length).toBeNull();
   });
 
   test("the same behavior is unchanged, makes no release, and still takes a revision", async () => {

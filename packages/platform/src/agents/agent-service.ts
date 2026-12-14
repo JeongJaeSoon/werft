@@ -350,9 +350,12 @@ export function createAgentService(deps: {
     agentId: string,
     repositoryId: string | null,
     run: ReleaseRun,
-  ): Promise<ReleaseInstructions | null> =>
+  ): Promise<{
+    snapshot: ReleaseInstructions | null;
+    length: number | null;
+  }> =>
     deps.releaseInstructions === undefined || !run.project_settings.claude_md
-      ? Promise.resolve(null)
+      ? Promise.resolve({ snapshot: null, length: null })
       : snapshotReleaseInstructions(
           deps.releaseInstructions,
           repositoryId,
@@ -667,6 +670,12 @@ export function createAgentService(deps: {
             : "release_refused",
       );
     }
+    const instructions = await instructionsSnapshot(
+      caller,
+      input.agentId,
+      repositoryId,
+      run,
+    );
     const identity = {
       agent_id: version.agent_id,
       card_sha256: version.content_sha256,
@@ -676,12 +685,7 @@ export function createAgentService(deps: {
         ...resolved.content.policy_pins,
         ...(github === undefined ? {} : { github: storedPin(github) }),
       },
-      instructions_snapshot: await instructionsSnapshot(
-        caller,
-        input.agentId,
-        repositoryId,
-        run,
-      ),
+      instructions_snapshot: instructions.snapshot,
     };
     const releaseId = deriveReleaseId(identity);
     const inserted = accepted(
@@ -698,6 +702,7 @@ export function createAgentService(deps: {
           version_id: version.id,
           created_by: userId,
           ...identity,
+          instructions_length: instructions.length,
           spec: specOf(releaseId, identity, run),
         },
       }),
@@ -1318,6 +1323,12 @@ export function createAgentService(deps: {
           request.github !== undefined,
         );
       }
+      const instructions = await instructionsSnapshot(
+        caller,
+        agentId,
+        repositoryId,
+        run,
+      );
       const identity = {
         // As stored: PostgreSQL returns a uuid in lower case.
         agent_id: version.agent_id,
@@ -1328,12 +1339,7 @@ export function createAgentService(deps: {
           ...resolved.content.policy_pins,
           ...(github === undefined ? {} : { github: storedPin(github) }),
         },
-        instructions_snapshot: await instructionsSnapshot(
-          caller,
-          agentId,
-          repositoryId,
-          run,
-        ),
+        instructions_snapshot: instructions.snapshot,
       };
       const result = accepted(
         await store.insertRelease({
@@ -1347,6 +1353,7 @@ export function createAgentService(deps: {
             version_id: version.id,
             created_by: userId,
             ...identity,
+            instructions_length: instructions.length,
             spec: specOf(deriveReleaseId(identity), identity, run),
           },
         }),

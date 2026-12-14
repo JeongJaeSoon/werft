@@ -37,6 +37,10 @@ const READER = {
   actor: null,
 };
 
+const snapshotOf = async (
+  ...args: Parameters<typeof snapshotReleaseInstructions>
+) => (await snapshotReleaseInstructions(...args)).snapshot;
+
 const blob = (name: string, sha: string, size: number, mode = "100644") =>
   ({ name, mode, type: "blob", sha, size }) as GitTreeEntry;
 
@@ -138,22 +142,17 @@ function wired(options: {
 describe("wireReleaseInstructions", () => {
   test("reads the branch's commit with a read-only author token, following a link into a directory", async () => {
     const { source, asked, receipts } = wired({});
-    expect(
-      await snapshotReleaseInstructions(
-        source,
-        "app",
-        "claude_agent_sdk",
-        READER,
-      ),
-    ).toEqual({
-      kind: "text",
-      repository_id: "app",
-      commit: COMMIT,
-      file: "CLAUDE.md",
-      text: "rules",
-      bytes: 5,
-      truncated: false,
-    });
+    expect(await snapshotOf(source, "app", "claude_agent_sdk", READER)).toEqual(
+      {
+        kind: "text",
+        repository_id: "app",
+        commit: COMMIT,
+        file: "CLAUDE.md",
+        text: "rules",
+        bytes: 5,
+        truncated: false,
+      },
+    );
     expect(asked).toEqual([
       'resolve:author:{"pin":false}',
       'credential:{"contents":"read"}',
@@ -181,19 +180,14 @@ describe("wireReleaseInstructions", () => {
 
   test("a repository the catalog no longer has, or no App reaches, is not read", async () => {
     expect(
-      await snapshotReleaseInstructions(
-        wired({}).source,
-        "gone",
-        "claude_agent_sdk",
-        READER,
-      ),
+      await snapshotOf(wired({}).source, "gone", "claude_agent_sdk", READER),
     ).toEqual({
       kind: "read_failed",
       repository_id: "gone",
       reason: "not_on_github",
     });
     expect(
-      await snapshotReleaseInstructions(
+      await snapshotOf(
         wired({ choice: "none" }).source,
         "app",
         "claude_agent_sdk",
@@ -204,7 +198,7 @@ describe("wireReleaseInstructions", () => {
 
   test("a missing branch and a cut tree listing are read failures, the second logged", async () => {
     expect(
-      await snapshotReleaseInstructions(
+      await snapshotOf(
         wired({ branch: "missing" }).source,
         "app",
         "claude_agent_sdk",
@@ -213,26 +207,22 @@ describe("wireReleaseInstructions", () => {
     ).toMatchObject({ kind: "read_failed", reason: "branch_missing" });
     const cut = wired({ truncated: true });
     expect(
-      await snapshotReleaseInstructions(
-        cut.source,
-        "app",
-        "claude_agent_sdk",
-        READER,
-      ),
+      await snapshotOf(cut.source, "app", "claude_agent_sdk", READER),
     ).toMatchObject({ kind: "read_failed", reason: "github_failed" });
     expect(cut.warned).toHaveLength(1);
   });
 
   test("a file whose size GitHub leaves out is measured in bytes, not characters", async () => {
-    const snapshot = await snapshotReleaseInstructions(
-      wired({ unsized: "가".repeat(30_000) }).source,
+    // 270,000 bytes in 90,000 characters: past the floor only in bytes.
+    const snapshot = await snapshotOf(
+      wired({ unsized: "가".repeat(90_000) }).source,
       "app",
       "claude_agent_sdk",
       READER,
     );
     expect(snapshot).toMatchObject({ kind: "refused", commit: COMMIT });
     expect(snapshot.kind === "refused" && snapshot.reason).toContain(
-      "larger than 65536 bytes",
+      "larger than 262144 bytes",
     );
   });
 });
