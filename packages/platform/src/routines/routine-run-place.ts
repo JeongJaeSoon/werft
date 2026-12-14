@@ -43,7 +43,7 @@ const IDENTITIES_READ = 20;
  */
 export function routineRunPlaces(deps: {
   agents: Pick<AgentStore, "get">;
-  identities: Pick<AgentIdentityStore, "list">;
+  identities: Pick<AgentIdentityStore, "list" | "resolveSlackEvent">;
   bindings: Pick<SurfaceBindingLookup, "findLiveSlackChannel">;
   places: Pick<JudgmentBufferStore, "place">;
   apps: Pick<SurfaceAppLookup, "findForAgent">;
@@ -68,8 +68,19 @@ export function routineRunPlaces(deps: {
       (held) =>
         held.installationId === installationId && held.status === "active",
     );
-    const live =
+    // As an event from that app and team is read: an install revoked, or
+    // now another agent's, moves nothing.
+    const installed =
       identity === undefined
+        ? null
+        : await deps.identities.resolveSlackEvent({
+            appId: identity.appId,
+            teamId: identity.teamId,
+          });
+    const live =
+      installed?.status !== "resolved" ||
+      installed.installationId !== installationId ||
+      installed.agentId.toLowerCase() !== agentId.toLowerCase()
         ? null
         : await deps.bindings.findLiveSlackChannel(installationId, channelId);
     const app =
