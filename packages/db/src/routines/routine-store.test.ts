@@ -383,6 +383,57 @@ describe("routine store", () => {
     ]).toEqual([0, 1]);
   });
 
+  test("find answers only inside the routine's own workspace", async () => {
+    const routine = await created();
+    expect([
+      (await store.find(world.workspaceId, routine.id))?.id,
+      await store.find(crypto.randomUUID(), routine.id),
+    ]).toEqual([routine.id, null]);
+  });
+
+  test("claim reports a previous run open only while a run of the routine is open", async () => {
+    const routine = await created();
+    const seen: boolean[] = [];
+    const record =
+      (decide: (c: ClaimedRoutine) => RoutineClaimDecision) =>
+      (claimed: ClaimedRoutine) => {
+        seen.push(claimed.previousRunOpen);
+        return decide(claimed);
+      };
+    const due = (minutes: number) =>
+      client.query(
+        "UPDATE routines SET next_run_at = now() - make_interval(mins => $2) WHERE id = $1",
+        [routine.id, minutes],
+      );
+    const first = await store.claim(record(startDue));
+    if (first?.run == null) throw new Error("no run");
+    await due(2);
+    await store.claim(record(skipDue("previous_run_open", 1, true)));
+    await store.finishRun(first.run.id, "ended");
+    await due(3);
+    await store.claim(record(skipDue("server_down", 1, false)));
+    // The last claim sees an ended run and a skipped one, and neither is open.
+    expect(seen).toEqual([false, true, false]);
+  });
+
+  test("runs lists the newest scheduled time first", async () => {
+    const routine = await created();
+    const older = await store.claim(startDue);
+    if (older?.run == null) throw new Error("no older run");
+    await store.finishRun(older.run.id, "ended");
+    await client.query(
+      "UPDATE routines SET next_run_at = now() - interval '30 seconds' WHERE id = $1",
+      [routine.id],
+    );
+    const newer = await store.claim(startDue);
+    if (newer?.run == null) throw new Error("no newer run");
+    expect(newer.run.scheduledAt).toBeGreaterThan(older.run.scheduledAt);
+    expect((await store.runs(routine.id)).map((run) => run.id)).toEqual([
+      newer.run.id,
+      older.run.id,
+    ]);
+  });
+
   test("each run move off the state table is refused and changes nothing", async () => {
     const runOf = async (
       decide: (c: ClaimedRoutine) => RoutineClaimDecision,

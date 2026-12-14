@@ -91,6 +91,68 @@ integration("routine claims racing on PostgreSQL", () => {
     expect(next?.next).toBe(String(dueOf(routine) + DAY));
   });
 
+  test("a pass skips a routine another pass holds, and finds nothing when it holds the only due one", async () => {
+    // Earlier tests leave routines due; only the two below may be.
+    await db.execute(sql`UPDATE routines SET next_run_at = NULL`);
+    const store = createPostgresRoutineStore(db);
+    const startDue = ({ routine }: ClaimedRoutine): RoutineClaimDecision => ({
+      start: dueOf(routine),
+      skipped: null,
+      nextRunAt: dueOf(routine) + DAY,
+      countsAsMiss: false,
+    });
+    const held = await store.create(
+      routineInput(world, { nextRunAt: Date.now() - 120_000 }),
+    );
+    const free = await store.create(
+      routineInput(world, { nextRunAt: Date.now() - 60_000 }),
+    );
+    // Without SKIP LOCKED the claim waits on `held`; the clock turns that
+    // wait into a failure, and the lock is released afterwards either way.
+    const claimWithin = async () => {
+      const claiming = store.claim(startDue);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const blocked = new Promise<"blocked">((resolve) => {
+        timer = setTimeout(() => resolve("blocked"), 2_000);
+      });
+      try {
+        return await Promise.race([claiming, blocked]);
+      } finally {
+        clearTimeout(timer);
+        claiming.catch(() => {});
+      }
+    };
+
+    const other = await pool.connect();
+    let whileHeld: Awaited<ReturnType<typeof claimWithin>>;
+    let onlyHeldDue: Awaited<ReturnType<typeof claimWithin>>;
+    try {
+      await other.query("BEGIN");
+      await other.query("SELECT 1 FROM routines WHERE id = $1 FOR UPDATE", [
+        held.id,
+      ]);
+      whileHeld = await claimWithin();
+      onlyHeldDue = await claimWithin();
+    } finally {
+      await other.query("ROLLBACK");
+      other.release();
+    }
+
+    expect(whileHeld).toMatchObject({
+      routine: { id: free.id },
+      run: { routineId: free.id, state: "open" },
+    });
+    expect(onlyHeldDue).toBeNull();
+    const [heldRows] = rowsOf<{ runs: string }>(
+      await db.execute(sql`
+        SELECT count(*)::text AS runs FROM routine_runs
+        WHERE routine_id = ${held.id}::uuid`),
+    );
+    expect(heldRows?.runs).toBe("0");
+    // Once the holder lets go, the routine it held is claimable again.
+    expect((await store.claim(startDue))?.routine.id).toBe(held.id);
+  }, 30_000);
+
   test("passes that each find the time still due record one row for it", async () => {
     // Every pass leaves the next time where it was, so each one that holds
     // the routine after another committed tries the same scheduled time.
