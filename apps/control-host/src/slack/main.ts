@@ -31,6 +31,8 @@ import {
   createPostgresLinkedAccountStore,
   createPostgresMentionTurnRetries,
   createPostgresMentionTurnStatuses,
+  createPostgresRoutineRunNotices,
+  createPostgresRoutineStore,
   createPostgresSecretStore,
   createPostgresSessionControl,
   createPostgresSessionLinkStore,
@@ -42,8 +44,10 @@ import {
   createPostgresSlackInboundEventStore,
   createPostgresSlackOutboxStore,
   createPostgresSurfaceBindingStore,
+  createPostgresTeamStore,
   createPostgresTurnInterrupts,
   type Database,
+  dropUnopenedSessionLink,
   getSlackAppSettings,
   newSessionGitHubReaders,
   rolloutOf,
@@ -73,6 +77,8 @@ import {
   registryCatalog,
   repositoryView,
   routeConversationTurn,
+  routineRunPlaces,
+  runRoutinePass,
   type SecretKey,
   type SurfaceInboundEventStore,
   type SurfaceOutboxWriter,
@@ -525,6 +531,48 @@ export function slackConversationTasks(deps: {
 }
 
 /**
+ * The pass's step that opens routines' runs and reads the open ones for
+ * their end. A run's session goes through the session service a mention's
+ * does, asked as its routine; its line goes through the outbox, so the step
+ * runs before the outbox is drained.
+ */
+export function slackRoutineRuns(deps: {
+  db: Database;
+  pool: Pick<Pool, "connect">;
+  environment: Environment;
+  logger: StructuredLogger;
+  secretKey: SecretKey;
+  catalog: ReturnType<typeof slackCatalog>;
+  outbox: Pick<SurfaceOutboxWriter, "enqueue">;
+  slackApiUrl?: string;
+  fetch?: typeof fetch;
+}) {
+  const { db, logger } = deps;
+  const { sessions } = slackSessionServices(deps);
+  const pass: Parameters<typeof runRoutinePass>[0] = {
+    store: createPostgresRoutineStore(db),
+    placeOf: routineRunPlaces({
+      agents: createPostgresAgentStore(db),
+      identities: createPostgresAgentIdentityStore(db),
+      bindings: createPostgresSurfaceBindingStore(db),
+      places: createPostgresJudgmentBufferStore(db),
+      apps: createPostgresSlackAppStore(db, deps.secretKey),
+      budgets: createPostgresTeamStore(db),
+    }),
+    notice: createPostgresRoutineRunNotices(db, deps.outbox),
+    threads: createThreadSessionRouter({
+      links: createPostgresSessionLinkStore(db),
+      sessions,
+      conversations: createPostgresConversationStore(db),
+    }),
+    dropUnopenedLink: (link) => dropUnopenedSessionLink(db, link),
+    logger,
+  };
+  return (options: { limit: number; deadline: number }) =>
+    runRoutinePass(pass, options);
+}
+
+/**
  * How long a proposal opened now stays open: the installation's seconds, read
  * as each proposal opens.
  */
@@ -762,6 +810,27 @@ export async function main(
       0
     ) {
       logger.info("Slack mention turns pass", mentions);
+    }
+    // Before the outbox too: a run's line goes out in the pass that wrote
+    // it. A step that fails is logged and leaves the answers their pass.
+    try {
+      const runs = await slackRoutineRuns({
+        db,
+        pool,
+        environment,
+        logger,
+        secretKey,
+        catalog,
+        outbox,
+        ...send,
+      })({ limit: settings.batchSize, deadline });
+      if (Object.values(runs).some((count) => count > 0)) {
+        logger.info("Slack routine runs pass", runs);
+      }
+    } catch (error) {
+      logger.warn("Slack routine runs pass failed", {
+        error: error instanceof Error ? error.message : "error",
+      });
     }
     const sent = await drainSlackOutbox({
       outbox,
