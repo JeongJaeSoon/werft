@@ -514,7 +514,7 @@ export class WorkerHost {
 
     let run: AgentRun | undefined;
     try {
-      const launcher = this.options.runtimes.launcherFor(claim.runtime);
+      const launcher = this.options.runtimes.launcherFor(claim.runtime, claim);
       this.eventCodec = this.options.eventCodecFor?.(claim.runtime.kind);
       // From here on: a clone can take longer than the lease the claim gave.
       this.heartbeat.start();

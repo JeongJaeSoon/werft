@@ -399,6 +399,7 @@ const CHECKPOINT_STORAGE_ENV: Record<string, string> = {
 };
 const CHECKPOINT_STORAGE_HOLDERS = [
   "api",
+  "reconciler",
   "checkpoint-gc",
   "session-archive",
   "session-purge",
@@ -3458,6 +3459,15 @@ const RUNTIME_EDGES = [
   '{"engine":"claude","sdkVersion":"s","cliVersion":"c","restorableSchemes":[1.5,1]}',
   '{"engine":"claude","sdkVersion":"s","cliVersion":"c","restorableSchemes":["1"]}',
   '{"engine":"claude","sdkVersion":"s","cliVersion":"c","restorableSchemes":1}',
+  '{"engine":"claude","sdkVersion":"s","cliVersion":"c","restorableRuntimes":[{"sdkVersion":"s0","cliVersion":"c0"}]}',
+  '{"engine":"claude","sdkVersion":"s","cliVersion":"c","restorableRuntimes":[]}',
+  '{"engine":"claude","sdkVersion":"s","cliVersion":"c","restorableRuntimes":[{"sdkVersion":"s","cliVersion":"c"}]}',
+  '{"engine":"claude","sdkVersion":"s","cliVersion":"c","restorableRuntimes":[{"sdkVersion":"s0"}]}',
+  '{"engine":"claude","sdkVersion":"s","cliVersion":"c","restorableRuntimes":[{"sdkVersion":"s0","cliVersion":""}]}',
+  '{"engine":"claude","sdkVersion":"s","cliVersion":"c","restorableRuntimes":[{"sdkVersion":"s0","cliVersion":"c0","engine":"claude"}]}',
+  '{"engine":"claude","sdkVersion":"s","cliVersion":"c","restorableRuntimes":[{"sdkVersion":1,"cliVersion":"c0"}]}',
+  '{"engine":"claude","sdkVersion":"s","cliVersion":"c","restorableRuntimes":["s0"]}',
+  '{"engine":"claude","sdkVersion":"s","cliVersion":"c","restorableRuntimes":{}}',
   '{"engine":"","sdkVersion":"s","cliVersion":"c"}',
   '{"engine":"claude","sdkVersion":"s"}',
   '{"engine":"claude","sdkVersion":"s","cliVersion":"c","typo":1}',

@@ -677,6 +677,12 @@ services:
   # removal and confirms it. No env_file either: HEARTBEAT_TTL_SEC belongs to
   # the API, and the reconciler refuses to start if it is set.
   #
+  # The checkpoint object store, as the api reads it: a pass copies the
+  # checkpoint of a session being forked to the new session's place and holds
+  # the copies. It reads, copies and places holds; it never deletes a version
+  # or lifts a hold, which is the maintenance job's checkpoint GC alone. Its
+  # endpoint and credentials are the layer's, as for api.
+  #
   # No build either: it runs the image the api service builds, and a second
   # service building the same tag races it on export. Starting it on its own
   # needs that image first (`docker compose build api`).
@@ -704,6 +710,9 @@ services:
       # As the api reads it: past half the api catches up, past all of it
       # the reconciler removes.
       JUDGMENT_BUFFER_DISK_MB: ${JUDGMENT_BUFFER_DISK_MB:-1024}
+      AWS_REGION: ${AWS_REGION:-ap-northeast-1}
+      S3_BUCKET: ${S3_BUCKET:-claude-sessions}
+      CHECKPOINT_OBJECT_PROTECTION: ${CHECKPOINT_OBJECT_PROTECTION:-locked}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       BUN_OPTIONS: *pass-loop-bun-options
     depends_on:

@@ -480,6 +480,7 @@ export {
   restoreSessionEvents,
 } from "./sessions/session-event-archives.ts";
 export * from "./sessions/session-events.ts";
+export { createPostgresSessionForks } from "./sessions/session-forks.ts";
 export * from "./sessions/session-outcomes.ts";
 export * from "./sessions/session-titles.ts";
 export * from "./sessions/settings-document.ts";

@@ -229,6 +229,7 @@ describe("database schema", () => {
       "session_cleanups",
       "session_commit_attributions",
       "session_event_archives",
+      "session_forks",
       "session_links",
       "session_model_usage",
       "session_outcomes",
