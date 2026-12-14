@@ -513,7 +513,7 @@ export type UpgradeImpact = {
   readonly affected: readonly string[];
   readonly failClosed: boolean;
   readonly reason?: string;
-  /** Of `affected`, those whose image computes another profile digest. */
+  /** Of `affected`, those whose only mismatch is the profile digest. */
   readonly digestMismatched?: readonly string[];
 };
 
@@ -567,7 +567,7 @@ export function upgradeImpact(input: {
     if (
       (match[2] as string)
         .split(", ")
-        .some((mismatch) => mismatch.startsWith("profileSha256 "))
+        .every((mismatch) => mismatch.startsWith("profileSha256 "))
     )
       digestMismatched.push(match[1] as string);
   }
@@ -592,9 +592,11 @@ export function upgradeImpact(input: {
  * a session neither image can restore is affected. When either check failed
  * closed the target's list stays whole: a session the target cannot be shown
  * to restore may still launch on it when both images share a combination.
- * So does a session the target computes another profile digest for: the
- * scheduler picks an image by its combination alone, so one the target
- * shares launches there and fails its restore.
+ * So does a session whose only mismatch with the target is the profile
+ * digest: its build fields match, the scheduler picks an image by its
+ * combination alone, so it launches on the target and fails its restore. A
+ * session that also differs in a build field has another combination and
+ * resumes on the previous image when that restores it.
  */
 export function notResumableOnPrevious(input: {
   readonly target: UpgradeImpact;

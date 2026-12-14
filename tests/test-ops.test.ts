@@ -3645,6 +3645,37 @@ describe("worker image upgrade impact", () => {
     expect(notResumableOnPrevious({ target, previous })).toEqual(["s1"]);
   });
 
+  test("leaves out a session that differs in a build field too, whichever order the mismatches come in", () => {
+    // Only s1 differs in the digest alone; s2 and s3 also differ in the SDK,
+    // so they have another combination and resume on the previous image.
+    const sealed = randomUUID();
+    const computed = randomUUID();
+    const digest = `profileSha256 ${sealed} → ${computed}`;
+    const sessions = ["s1", "s2", "s3"];
+    const target = upgradeImpact({
+      exitCode: 5,
+      output: [
+        `FAIL s1@1 plan: incompatible with the target image (checkpoint → image): ${digest}`,
+        `FAIL s2@2 plan: incompatible with the target image (checkpoint → image): sdkVersion 0.3.270 → 0.3.280, ${digest}`,
+        `FAIL s3@3 plan: incompatible with the target image (checkpoint → image): ${digest}, sdkVersion 0.3.270 → 0.3.280`,
+        "checkpoints=3 passed=0 failed=3",
+      ].join("\n"),
+      uncollected: sessions,
+    });
+    expect(target.digestMismatched).toEqual(["s1"]);
+    const previous = upgradeImpact({
+      exitCode: 0,
+      output: [
+        "PASS s1@1 plan: ready under locked",
+        "PASS s2@2 plan: ready under locked",
+        "PASS s3@3 plan: ready under locked",
+        "checkpoints=3 passed=3 failed=0",
+      ].join("\n"),
+      uncollected: sessions,
+    });
+    expect(notResumableOnPrevious({ target, previous })).toEqual(["s1"]);
+  });
+
   test("a check of the previous image that could not finish leaves the target's list whole", () => {
     const previous = upgradeImpact({
       exitCode: 1,
