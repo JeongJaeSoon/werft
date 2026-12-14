@@ -40,9 +40,9 @@ export function ptraceScopeWarningFor(
 }
 
 /** The file's text, or null when the kernel has no Yama. */
-function readPtraceScope(): string | null {
+export function readPtraceScope(path = PTRACE_SCOPE_PATH): string | null {
   try {
-    return readFileSync(PTRACE_SCOPE_PATH, "utf8");
+    return readFileSync(path, "utf8");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw error;

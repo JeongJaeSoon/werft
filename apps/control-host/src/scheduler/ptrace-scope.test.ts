@@ -1,5 +1,12 @@
-import { describe, expect, test } from "bun:test";
-import { PTRACE_SCOPE_PATH, ptraceScopeWarningFor } from "./ptrace-scope.ts";
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  PTRACE_SCOPE_PATH,
+  ptraceScopeWarningFor,
+  readPtraceScope,
+} from "./ptrace-scope.ts";
 
 const docker = { backend: "local_docker" } as const;
 
@@ -56,5 +63,24 @@ describe("ptraceScopeWarningFor", () => {
     ).toBe(undefined);
     expect(ptraceScopeWarningFor(docker, "darwin", counted)).toBe(undefined);
     expect(reads).toBe(0);
+  });
+});
+
+describe("readPtraceScope", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ptrace-scope-"));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  test("a missing file is a kernel without Yama", () => {
+    expect(readPtraceScope(join(dir, "missing"))).toBe(null);
+  });
+
+  test("a file present is read as it is", () => {
+    const path = join(dir, "ptrace_scope");
+    writeFileSync(path, "0\n");
+    expect(readPtraceScope(path)).toBe("0\n");
+  });
+
+  test("any other failure is thrown, not taken for a missing file", () => {
+    expect(() => readPtraceScope(dir)).toThrow("EISDIR");
   });
 });
