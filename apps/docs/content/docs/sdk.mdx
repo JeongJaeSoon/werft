@@ -1,43 +1,77 @@
 ---
-title: "SDK 동작 상세"
-description: "@werft-ai/sdk가 재시도, 오류, 이벤트 스트림, turn 대기, close, push에서 지키는 계약"
+title: "TypeScript SDK 레퍼런스"
+description: "@werft-ai/sdk의 클라이언트 옵션, 메서드 목록, 오류 클래스, 재시도, 스트리밍·대기·닫기·push 계약을 정리합니다."
 ---
 
-`@werft-ai/sdk`가 HTTP API의 규칙을 어떻게 감싸는지 적는다. 사용법은 [SDK 설치](/getting-started/install), [클라이언트 설정과 오류](/getting-started/client)에 있고, 이 페이지는 그 아래의 세부 계약만 다룬다. HTTP API 자체의 규칙(scope, `Idempotency-Key`, 오류 코드, 이벤트 스트림)은 [API 유즈케이스 가이드](/reference/api-guide)가 정본이다. 아래 내용은 `packages/sdk`의 코드에서 확인되는 것만 적었다.
+SDK 개발자가 `@werft-ai/sdk`의 클라이언트 옵션, 감싸는 메서드, 오류 클래스, 재시도 규칙, 스트리밍·대기·닫기·push 계약을 찾아 바로 적용하는 레퍼런스다. 설치와 첫 실행은 [SDK 설치부터 첫 세션까지](/getting-started/quickstart)를, HTTP API 자체 규칙은 [API 유즈케이스 가이드](/reference/api-guide)를 본다.
 
-## 클라이언트와 타입
+## 클라이언트 옵션 [#client-options]
 
-- `apiKey`는 `Authorization: Bearer <key>`로만 보낸다. 오류 메시지, `inspect`, JSON 어디에도 나오지 않는다.
-- 타입은 OpenAPI에서 생성한 타입에서 이름만 붙여 가져온다. 응답 타입의 enum은 열린 union이라, 서버가 새 값(새 상태, 새 오류 코드)을 보내도 타입과 코드가 깨지지 않는다. 요청 타입은 닫혀 있다.
-- SDK는 응답 본문을 API 계약으로 검사하지 않는다. 그래서 서버가 응답에 새 칸을 더해도 SDK는 실패하지 않는다. 응답을 검사하는 것은 `@werft-ai/client`의 `validate`다.
-- `sessions.list`와 `turns.list`는 `await`하면 첫 페이지, `for await`하면 모든 항목을 준다. `page.nextPage()`는 마지막 페이지에서 `null`이다.
-- pause·resume·terminate·close의 `expected_revision`은 호출자가 넘긴다. SDK가 대신 읽어 채우지 않고, `REVISION_CONFLICT`도 자동으로 다시 보내지 않는다.
-- `limits.get`(`GET /v1/limits`)은 로그인한 workspace admin만 읽는다. API key로 부르면 403이다.
+```ts
+import { Werft } from "@werft-ai/sdk";
 
-## 재시도와 Idempotency-Key
+const werft = new Werft({
+  baseUrl: "https://werft.example.com",
+  apiKey: process.env.WERFT_API_KEY,
+  maxRetries: 2,
+  timeoutMs: 60_000,
+});
+```
 
-- 재시도하는 경우: 응답 본문의 `retryable: true`, API 오류 본문이 아닌 502·504(프록시 응답), 응답을 읽지 못한 연결 실패와 시도 timeout.
-  - 연결 실패·timeout과 API 오류 본문이 아닌 502·504는 GET과 `Idempotency-Key`가 있는 명령만 다시 보낸다. key가 없는 `openPullRequest`·`commentPullRequest`는 서버가 이미 실행했을 수 있어 다시 보내지 않는다.
-- 재시도하지 않는 경우: 409 전부, 500. 그 밖의 API 오류는 응답 본문의 `retryable`이 `true`일 때만 다시 보낸다. 4xx도 본문이 `retryable: true`면 재시도한다(429 포함).
-- 기다리는 시간: `Retry-After`가 있으면 그 값을 쓴다. `maxRetryDelayMs`(기본 60초)를 넘으면 기다리지 않고 바로 실패하고, 오류의 `retryAfterMs`에 그 값을 싣는다. 없으면 `min(0.5초·2^n, 8초, maxRetryDelayMs)` 안에서 무작위로 기다린다.
-- `waitForTurn`·`waitForReceipt`·`waitForPushRequest`는 재시도할 수 있는 읽기 실패를 다음 확인으로 넘긴다. 그 오류에 `Retry-After`가 있으면 다음 확인은 그 시간이 지난 뒤이고, 이벤트가 와도 앞당기지 않는다.
-- key가 필요한 명령은 호출마다 key를 하나 정하고(직접 넘긴 `idempotencyKey`가 있으면 그것, 없으면 새로 만든 값), 그 호출의 모든 재시도에 같은 key를 보낸다. 같은 key로 같은 요청을 다시 보내면 서버가 명령을 한 번만 실행한다.
-- `sessions.requests.answer`의 기본 key는 `answer:<request_id>`다. 요청 하나에는 답이 하나뿐이다.
-- 프로세스를 다시 띄운 뒤 이어서 재시도하려면 오류의 `idempotencyKey`를 저장해 두었다가 `{ idempotencyKey }`로 넘긴다.
-
-## 오류
-
-오류 클래스는 실패 방식마다 하나다. 서버 오류는 `code`로 가른다.
-
-| 클래스 | 언제 | 주요 필드 |
+| 옵션 | 기본값 | 뜻 |
 | --- | --- | --- |
-| `APIError` | 서버가 오류로 답했다 | `status`, `code`(서버 `error.code` 그대로), `retryable`, `requestId`, `details`, `retryAfterMs` |
-| `ConnectionError` | 응답을 읽지 못했다. 명령이 실행됐는지 모른다 | `code: "NETWORK_ERROR"` |
-| `TimeoutError` | 시도가 `timeoutMs`를 넘었다 | `code: "TIMEOUT"` |
-| `AbortedError` | 호출자의 `signal`이 abort했다 | `name: "AbortError"`, `cause`는 signal의 reason |
-| `TurnBlockedError` | `waitForTurn`에서만. 세션이 `paused`·`stopped`·`recovery_required`·`closed`라 turn이 스스로 끝나지 않는다 | `details.admission_state` |
+| `baseUrl` | `WERFT_BASE_URL` | 서버 주소 (필수, 기본 호스트 없음) |
+| `apiKey` | `WERFT_API_KEY` | `Authorization: Bearer` 헤더로만 전송 |
+| `maxRetries` | `2` | 첫 시도 이후 재시도 횟수 |
+| `maxRetryDelayMs` | `60000` | 최대 단일 대기 시간(ms) |
+| `timeoutMs` | `60000` | 시도당 제한 시간(ms, 이벤트 스트림 제외) |
+| `defaultHeaders` | 없음 | 공통 요청 헤더 (`Authorization`·`Idempotency-Key` 불가) |
+| `fetch` | 전역 `fetch` | 프록시·테스트용 요청 함수 |
+| `dangerouslyAllowBrowser` | `false` | 브라우저(`window`)에서 생성 허용 |
+| `allowInsecureHttp` | `false` | loopback 외 `http://` 허용 |
 
-모두 `WerftError`를 잇고 `attempts`를 싣는다. key가 있는 명령의 오류는 abort까지 `idempotencyKey`를 싣는다. 단, 헤더 검증이 key를 정하기 전에 던지는 `TypeError`에는 없다.
+`apiKey`는 오류 메시지, `inspect`, JSON 출력 어디에도 노출되지 않는다. 타입은 OpenAPI 스펙에서 생성되며 응답 enum은 열린 union이라 서버가 새 값을 추가해도 깨지지 않는다(요청 타입은 닫힘). SDK는 응답 본문을 스키마 검증하지 않으며 검증은 `@werft-ai/client`의 `validate`가 맡는다.
+
+`sessions.list`와 `turns.list`는 `await`하면 첫 페이지를(`page.nextPage()`는 마지막 페이지에서 `null`), `for await`하면 전체 항목을 반환한다. `pause`·`resume`·`terminate`·`close`의 `expected_revision`은 호출자가 직접 넘기며, SDK가 대신 채우거나 `REVISION_CONFLICT`를 자동 재시도하지 않는다. `limits.get`(`GET /v1/limits`)은 로그인한 워크스페이스 admin 전용이라 API key로 부르면 403이 돌아온다.
+
+## 승인용 key 따로 쓰기 [#separate-approval-key]
+
+`withOptions`는 기존 설정을 이어받은 두 번째 클라이언트를 만든다.
+
+```ts
+const approver = werft.withOptions({
+  apiKey: process.env.WERFT_APPROVER_API_KEY,
+});
+```
+
+권한 요청과 질문에는 웹 콘솔이나 Slack에서 로그인한 사람만 답할 수 있으며 개인·에이전트 API key는 `403 FORBIDDEN`을 받는다([승인 대기와 재개](/sessions/waiting-and-resume)). 에이전트 key는 자기 에이전트의 `agent_release_id`로 세션을 만들며 `sessions:read`·`sessions:write`·`sessions:control` 스코프가 필요하다. PR은 `sessions:write`로 세션을 만든 key나 `sessions:read`·`sessions:approve`를 가진 별도 승인자 key(세션 공유 범위 내)가 열 수 있다. 전체 설정과 출력은 [push 샘플 README](https://github.com/JeongJaeSoon/werft/blob/main/examples/sdk-push/README.md)에 있다.
+
+## 감싸는 메서드 목록
+
+필드 이름은 HTTP API와 같은 snake_case를 쓰며, 에이전트·구성원·key 관리처럼 웹 로그인 전용 API는 감싸지 않는다.
+
+| 메서드 | 하는 일 | 문서 |
+| --- | --- | --- |
+| `sessions.create` · `get` · `list` · `usage` · `share` | 세션 생성·조회·목록·사용량·공유 | [세션 시작](/sessions/start) |
+| `sessions.messages.send`, `sessions.turns.get` · `list` | 메시지 전송과 turn 조회 | [메시지 보내기](/messages/send) |
+| `sessions.events.stream` | SSE 이벤트 스트림 구독 | [스트리밍 받기](/messages/streaming) |
+| `sessions.requests.list` · `answer` | 권한 요청·질문 조회와 응답 | [승인 대기와 재개](/sessions/waiting-and-resume) |
+| `sessions.interrupt` · `pause` · `resume` · `terminate` · `close` | 세션 제어와 닫기 | [상태와 수명](/sessions/lifecycle), [닫기](/sessions/close) |
+| `sessions.recoveryDecisions.create` | 복구 결정 제출 | [상태와 수명](/sessions/lifecycle) |
+| `sessions.pushRequests.create` · `list` · `get` · `openPullRequest` · `commentPullRequest` | push 요청과 PR 작업 | [push 요청과 영수증](/approvals/request) |
+| `receipts.get`, `auth.me`, `connections.list`, `limits.get`, `root.get` | 영수증·인증·연결·한도·상태 조회 | [push 요청과 영수증](/approvals/request) |
+
+## 오류 [#errors]
+
+모든 오류는 `WerftError`를 상속하며 `attempts`를 싣는다. `Idempotency-Key`를 쓰는 명령의 오류는 abort까지 `idempotencyKey`를 싣는다(키 결정 전 헤더 검증 `TypeError` 제외). 서버 오류는 `isApiError(error, code)`로 판별한다.
+
+| 클래스 | 발생 조건 | 주요 필드 |
+| --- | --- | --- |
+| `APIError` | 서버가 오류 응답을 반환 | `status`, `code`, `retryable`, `requestId`, `details`, `retryAfterMs` |
+| `ConnectionError` | 응답을 읽지 못한 연결 실패 | `code: "NETWORK_ERROR"` |
+| `TimeoutError` | 시도가 `timeoutMs`를 초과 | `code: "TIMEOUT"` |
+| `AbortedError` | 호출자의 `signal`이 abort됨 | `name: "AbortError"`, `cause` |
+| `TurnBlockedError` | `waitForTurn` 중 세션이 진행 불가 상태 | `details.admission_state` |
 
 ```ts
 import { isApiError } from "@werft-ai/sdk";
@@ -46,11 +80,20 @@ try {
   await werft.sessions.pause(id, { expected_revision: revision });
 } catch (error) {
   if (isApiError(error, "REVISION_CONFLICT")) {
-    // 다른 사람이 세션을 바꿨다. 다시 읽고 판단한다.
+    console.log(`${error.status} ${error.code}`);
+  } else {
+    throw error;
   }
-  throw error;
 }
 ```
+
+## 재시도와 Idempotency-Key [#retries-and-idempotency-key]
+
+SDK는 응답 본문에 `retryable: true`가 있는 오류(429 포함), API 오류 본문이 아닌 프록시 502·504, 응답을 읽지 못한 연결 실패와 시도 timeout을 재시도한다. 단, 프록시 502·504와 연결 실패·timeout은 `GET`과 `Idempotency-Key`가 있는 명령만 다시 보낸다. 키가 없는 `openPullRequest`와 `commentPullRequest`는 응답을 잃었을 때 중복 실행 위험 때문에 재시도하지 않는다. 모든 409, 500, 그리고 `retryable: true`가 아닌 4xx는 재시도하지 않는다.
+
+`Retry-After` 헤더가 있으면 그 시간만큼 기다리며 `maxRetryDelayMs`(기본 60초)를 넘으면 기다리지 않고 바로 실패하고 `retryAfterMs`에 값을 싣는다. 헤더가 없으면 `min(0.5초·2^n, 8초, maxRetryDelayMs)` 범위에서 무작위로 대기한다. `waitForTurn`·`waitForReceipt`·`waitForPushRequest`는 재시도 가능한 읽기 실패를 다음 확인 주기로 넘기며, `Retry-After`가 있으면 이벤트가 와도 앞당기지 않는다.
+
+`Idempotency-Key`가 필요한 명령은 호출마다 키를 하나 확정해(직접 넘긴 `{ idempotencyKey }` 또는 자동 생성) 그 호출의 모든 재시도에 같은 키를 보낸다. `sessions.requests.answer`의 기본 키는 `answer:<request_id>`다. 프로세스 재시작 뒤에도 안전하게 재시도하려면 실패한 오류의 `idempotencyKey`를 저장했다가 `{ idempotencyKey }`로 넘긴다.
 
 ## 이벤트 스트림
 
@@ -59,18 +102,13 @@ const stream = werft.sessions.events.stream(sessionId, { lastEventId, signal });
 for await (const event of stream) {
   console.log(event.kind, event.turn_id, event.payload);
 }
-// stream.lastEventId를 저장해 두면 다른 프로세스에서 그 뒤부터 받는다.
 ```
 
-- 끊기면 `Last-Event-ID`로 다시 연결해 그 이벤트 바로 뒤부터 받는다.
-- turn이나 세션이 끝나도 스스로 닫히지 않는다. `signal`이나 `stream.close()`로 끝낸다.
-- 400·401·403·404·410은 반복을 멈추고 `APIError`를 던진다.
-- 읽지 않은 이벤트가 10,000개를 넘으면, 받아 둔 이벤트를 모두 넘긴 뒤 `code: "STREAM_OVERFLOW"`인 `WerftError`를 던진다. 넘긴 이벤트는 빈틈없이 이어지므로 `stream.lastEventId`로 다시 열면 빠지는 이벤트가 없다.
-- `lastEventId` 없이 열면 세션 전체를 처음부터 다시 받는다. owner마다 열 수 있는 스트림 수에 한도가 있다(넘으면 429).
+스트림은 연결이 끊기면 `Last-Event-ID`로 이어 받으며, turn이나 세션이 끝나도 자동으로 닫히지 않으므로 `signal`이나 `stream.close()`로 끝낸다. 400·401·403·404·410 응답은 반복을 멈추고 `APIError`를 던진다. 읽지 않은 이벤트가 10,000개를 넘으면 받아 둔 이벤트를 모두 넘긴 뒤 `code: "STREAM_OVERFLOW"`인 `WerftError`를 던지므로 `stream.lastEventId`로 다시 열면 유실 없이 이어진다. `lastEventId` 없이 열면 처음부터 다시 받으며, 소유자당 동시 스트림 수 한도를 넘으면 429가 돌아온다.
 
 ## turn 대기와 권한 요청 응답
 
-`waitForTurn`은 turn이 끝날 때까지 REST로 2초마다 확인한다. 같은 루프에서 세션의 대기 중인 요청을 handler에 넘긴다.
+`waitForTurn`은 2초마다 REST로 turn 상태를 확인하고, 같은 루프에서 대기 중인 요청을 `onRequest` handler로 넘긴다.
 
 ```ts
 import { type PendingRequestHandlers, waitForTurn } from "@werft-ai/sdk";
@@ -87,72 +125,39 @@ const turn = await waitForTurn(werft, sessionId, turnId, {
   signal: AbortSignal.timeout(30 * 60_000),
   onRequest: approvals,
   onAnswer: (outcome) => console.log(outcome.request_id, outcome.outcome),
-  events: { onEvent: (event) => console.log(event.kind) }, // 선택: 이벤트가 오면 바로 깨어난다
+  events: { onEvent: (event) => console.log(event.kind) },
 });
-console.log(turn.status); // "failed"도 오류가 아니라 값이다
+console.log(turn.status);
 ```
 
-- 끝났다는 판단은 `GET …/turns/{turn_id}`의 `status`가 terminal(`completed`·`failed`·`interrupted`·`cancelled`·`outcome_unknown`)이거나 `ended_at`이 있을 때다. `result` 이벤트는 완료 판정이 아니다.
-- handler는 보안 경계다. 정확히 일치하는 입력만 허락하고 나머지는 거절한다. 거절에는 타입상 `reason`이 필요하다.
-- handler가 `undefined`를 돌려주거나 그 kind의 handler가 없으면 요청을 열어 두고 콘솔이나 Slack의 사람에게 맡긴다.
-- 답의 결과(`AnswerOutcome`): `accepted`(저장됨, receipt가 나중에 failed가 될 수 있다), `left_open`, `too_late`(`REQUEST_EXPIRED`·`REQUEST_STALE`), `conflict`(다른 답이 먼저 저장됨).
-- 답하려면 key에 `sessions:approve`가 있어야 한다. 없으면 403으로 대기가 실패한다. `sessions.requests.answer`, `answerPending`, `waitForTurn`의 `onRequest`는 클라이언트의 key로 답한다. workspace의 key(개인·에이전트)는 `sessions:approve`가 있어도 403 `FORBIDDEN`(`reason_code: role`)이고, 이 API로 답할 수 있는 것은 workspace 밖의 호출자(개발용 서버의 운영자 key)뿐이다. 그 밖에는 handler 없이 기다리고, 웹 콘솔이나 Slack에서 로그인한 사람이 답한다.
-- 시한은 `signal` 하나다. 질문을 열어 둔 채 기다리면 사람이 답할 때까지 기다린다.
-- `events`를 켜면 스트림 하나를 더 쓴다. 스트림이 실패해도 polling으로 계속한다.
+완료 판정은 `GET …/turns/{turn_id}`의 `status`가 종료 상태(`completed`·`failed`·`interrupted`·`cancelled`·`outcome_unknown`)이거나 `ended_at`이 채워졌을 때며, `result` 이벤트는 완료 판정이 아니다. `onRequest` handler는 보안 경계이므로 정확히 일치하는 입력만 허용하고 나머지는 `reason`을 붙여 거절한다. handler가 `undefined`를 반환하거나 해당 kind의 handler가 없으면 요청을 열어 두어 콘솔·Slack의 사람에게 맡긴다.
 
-한 번만 처리하려면 `answerPending(werft, sessionId, approvals)`를 쓴다.
+응답 결과(`AnswerOutcome`)는 `accepted`, `left_open`, `too_late`(`REQUEST_EXPIRED`·`REQUEST_STALE`), `conflict` 네 가지다. API로 답하려면 `sessions:approve`가 필요하며, 워크스페이스 안의 개인·에이전트 key는 이 스코프가 있어도 `403 FORBIDDEN`(`reason_code: role`)을 받으므로 개발용 서버의 운영자 key 외에는 handler 없이 기다린다. 대기 시한은 `signal` 하나뿐이며, `events` 옵션은 스트림을 하나 더 열어 깨어남을 앞당기고 실패하면 폴링으로 계속한다. 한 번만 처리할 때는 `answerPending(werft, sessionId, approvals)`를 쓴다.
 
-## 세션 닫기 (close)
+## 세션 닫기와 push
 
-할 일을 마친 세션을 끝낸다. terminate와 달리 아무것도 죽이지 않는다. 돌던 turn이 끝나고 checkpoint가 커밋된 뒤 세션이 `closed`가 된다. scope는 `sessions:control`이다.
+`sessions.close`는 실행 중인 turn을 끝까지 돌리고 checkpoint를 커밋한 뒤 세션을 `closed`로 바꾼다(`sessions:control` 스코프). 닫는 동안(`isClosing(session)`) 새 메시지와 대부분 제어는 `409 SESSION_CLOSING`으로 거절되며, `terminate`만 `close`를 앞질러 종료시킨다(이때 close 영수증은 `CONTROL_SUPERSEDED`로 실패). drain이 60초를 넘으면 `CLOSE_BLOCKED`가 표시되고(`closeBlocked(session)`), 대기 중이던 입력은 커밋 시 취소된다(`cancelled_turn_count`). 자기 turn 안에서 자기 세션을 닫는 에이전트는 영수증을 기다리지 않는다.
 
 ```ts
-import { closeBlocked, closeResult, waitForReceipt } from "@werft-ai/sdk";
+import { closeResult, waitForPushRequest, waitForReceipt } from "@werft-ai/sdk";
 
 const { revision } = await werft.sessions.get(sessionId);
 const accepted = await werft.sessions.close(sessionId, {
   expected_revision: revision,
   reason: "script finished",
 });
-const receipt = await waitForReceipt(werft, accepted.receipt_id, {
-  signal: AbortSignal.timeout(10 * 60_000),
-});
+const receipt = await waitForReceipt(werft, accepted.receipt_id, { signal });
 console.log(receipt.status, closeResult(receipt));
-// { resulting_admission_state: "closed", checkpoint_revision: 3, cancelled_turn_count: 0 }
-```
 
-- 닫는 동안 세션은 `closing`이다(`isClosing(session)`). 이때 보낸 메시지와 대부분의 제어는 409 `SESSION_CLOSING`이다. terminate는 closing 중에도 받아들여 close를 앞지르고, close의 receipt는 `CONTROL_SUPERSEDED`로 실패한다.
-- drain이 60초를 넘으면 세션 `attention`이 `CLOSE_BLOCKED`가 된다(`closeBlocked(session)`이 그 reason을 준다). 열린 질문이나 승인 요청이 있으면 답하거나 turn을 interrupt할 때까지 close가 기다린다. 그래서 `waitForReceipt`에는 `signal`로 시한을 준다.
-- 대기 중이던 입력은 close가 커밋될 때 취소된다(`cancelled_turn_count`). 닫힌 뒤의 메시지·제어는 409 `SESSION_CLOSED`다.
-- 자기 turn 안에서 자기 세션을 닫는 에이전트는 receipt를 기다리지 않는다. drain이 그 turn이 끝나기를 기다리기 때문이다.
-
-## push
-
-```ts
-import { waitForPushRequest } from "@werft-ai/sdk";
-
-// 에이전트의 push 정책이 만들어지는 즉시 승인한다.
 const push = await werft.sessions.pushRequests.create(sessionId);
 const done = await waitForPushRequest(werft, sessionId, push.id, { signal });
-if (done.state === "pushed")
+if (done.state === "pushed") {
   await approver.sessions.pushRequests.openPullRequest(sessionId, push.id);
+}
 ```
 
-push를 사람이 승인하거나 거절하는 메서드는 없다. 에이전트의 push 정책이 그 저장소로의 push를 허용하지 않으면 `create`가 403 `FORBIDDEN`(`repository_not_allowed`)으로 실패하고, 요청은 만들어지지 않는다.
+push에는 사람이 승인·거절하는 메서드가 없다. 에이전트 push 정책이 허용하면 생성 즉시 승인되며, 허용하지 않으면 `pushRequests.create`가 `403 FORBIDDEN`(`repository_not_allowed`)으로 실패하고 요청이 생성되지 않는다.
 
-## 버전
+## 버전과 예제
 
-- SDK 버전(`SDK_VERSION`)은 패키지 자신의 semver다. 게시 버전은 `npm view @werft-ai/sdk dist-tags`로 본다.
-- `API_SPEC_VERSION`은 타입을 생성한 스펙의 `info.version`이다. 런타임에 서버 버전과 맞춰 보지는 않는다.
-- SSE envelope은 `schema_version` 1만 읽는다(`SUPPORTED_SSE_SCHEMA_VERSIONS`).
-
-## 다른 곳에 있는 것
-
-| 내용 | 위치 |
-| --- | --- |
-| 설치, 서버 주소와 API key로 클라이언트 만들기 | [SDK 설치](/getting-started/install) |
-| 첫 스크립트: 세션 만들기, 권한 요청에 답하기, 닫기 | [첫 세션 만들기](/getting-started/quickstart), [권한 요청과 닫기](/getting-started/first-session) |
-| 클라이언트 옵션, 승인용 key, 감싸는 API, 저장소의 예제 | [클라이언트 설정과 오류](/getting-started/client) |
-| 이벤트 스트림 받기 | [스트리밍 받기](/messages/streaming) |
-| 세션·메시지·승인의 메서드 | [세션](/sessions/start), [메시지](/messages/send), [push](/approvals/request) |
-| 유즈케이스별 샘플 | [SDK 샘플](/reference/examples) |
+패키지 버전은 `SDK_VERSION`, 타입을 생성한 OpenAPI 스펙 버전은 `API_SPEC_VERSION`(런타임에 서버와 비교하지 않음), 지원하는 SSE envelope 스키마는 `SUPPORTED_SSE_SCHEMA_VERSIONS`(`schema_version` 1)로 노출된다. 게시 버전은 `npm view @werft-ai/sdk dist-tags`로 확인하며, 시나리오별 실행 예제는 [HTTP API·SDK 예제 모음](/reference/examples)에 있다.

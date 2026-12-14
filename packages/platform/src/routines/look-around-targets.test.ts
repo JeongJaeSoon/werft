@@ -68,6 +68,11 @@ describe("lookAroundTargetKey", () => {
     expect(
       lookAroundTargetKey('a","number', { kind: "workflow", name: "1" }),
     ).not.toBe(lookAroundTargetKey("a", { kind: "workflow", name: '",1' }));
+    expect(
+      lookAroundTargetKey("x,workflow", { kind: "workflow", name: "y" }),
+    ).not.toBe(
+      lookAroundTargetKey("x", { kind: "workflow", name: "workflow,y" }),
+    );
   });
 
   test("an empty place id, an empty name and a number that is not a whole number above zero are refused", () => {

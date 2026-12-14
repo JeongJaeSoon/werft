@@ -148,7 +148,7 @@ describe("the replies a turn carries for reference", () => {
 });
 
 // The model check of the session admission table's rows for a Slack post in
-// the thread of stopped or paused work (docs/architecture/state-machines.md):
+// the thread of stopped or paused work:
 // every case of admission, pause reason, call, poster and emergency stop,
 // against what the branch function must give. That the receive path follows
 // it, and what the session's own resume refuses, are the integration tests'.

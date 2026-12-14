@@ -1,110 +1,40 @@
 ---
-title: "リクエスト"
-description: セッションが作った commit を、リポジトリの agent/<session-id> ブランチに送り出すよう依頼する
+title: "push リクエストとレシート追跡"
+description: "セッションのコミットを GitHub ブランチへ push 要求し、レシート（receipt）で非同期コマンドの結果を追跡します。"
 ---
 
-セッションはリポジトリに直接 push しない。セッションの作業は checkpoint に commit として残り、その commit をリポジトリに送り出すには push リクエストを作る。push を人が承認する段階はない。エージェントの push ポリシー(GitHub タブの**追加リポジトリへの push**)が許可していれば、リクエストは作られた時点で `approved` になり、プラットフォーム(API)が push する。許可していなければリクエストは作られず、403 `FORBIDDEN`(`repository_not_allowed`)で拒否され、その理由は receipt に残る。リクエストには `sessions:write` が必要である。
+このページでは、SDK・HTTP API 開発者がセッションの checkpoint コミットを `agent/<session-id>` ブランチへ push 要求し、レシート（`receipt`）で push や制御コマンドの結果を最後まで追跡する方法を説明します。
 
-| 状態 | 意味 |
+セッションはリポジトリへ直接 push しません。作業結果は checkpoint にコミットとして保存され、push リクエスト（`sessions:write` スコープ）でプラットフォームに push を依頼します。push に人の承認手順はなく、エージェントの push ポリシー（GitHub タブの**添付リポジトリの push**）が許可していれば作成と同時に `approved` となってプラットフォームが push します。不許可の場合はリクエストが作成されず `403 FORBIDDEN`（`repository_not_allowed`）で拒否され、拒否記録がレシートに残ります。
+
+| push 状態 | 意味 |
 | --- | --- |
-| `requested` | 以前のバージョンが残した、人の判断を待っていたリクエスト。プラットフォームが push せずに `rejected` で閉じる |
-| `approved` → `pushing` | ポリシーが承認し、プラットフォームが push している |
-| `pushed` | リポジトリにブランチが作成または更新された |
-| `rejected` | push せずに閉じた。理由は [receipt](/approvals/receipt) にある |
-| `failed` | push できなかった。理由は [receipt](/approvals/receipt) にある |
+| `approved` → `pushing` | ポリシー承認済み、プラットフォームが push 実行中 |
+| `pushed` | リモートブランチを作成・更新済み |
+| `rejected` | push せずに終了（理由はレシート参照） |
+| `failed` | push 失敗（理由はレシート参照） |
 
-## ファイルを変更するセッションを用意する
+## 1. push リクエストを作る
 
-SDK の例は [SDK のインストール](/getting-started/install#クライアントを作る)で作った `werft` クライアントを、HTTP API の例はサーバーのアドレス `API` とキー `KEY` のシェル変数を使う。このスクリプトは `Write` ツールでリポジトリの `.claude/NOTES.md` を書く。ワークスペースのルールは `.claude/` の下への書き込みを権限モードにかかわらず人に回すので権限を求め、権限リクエストを許可するとターンが終わる。workspace のキー(個人・エージェント)は権限リクエストに応答できない(403 `FORBIDDEN`、`reason_code: role`)。SDK の例では、ターンを待つ間に Web コンソールか Slack でログインした人が許可する。HTTP API の例は、`POST /v1/auth/login` で受け取ったセッションの cookie と `X-Requested-With: werft-web` ヘッダーで `POST /v1/sessions/{id}/answers` を送る。`EMAIL` と `PASSWORD` には許可する人の Web ログイン情報を入れる([API ユースケースガイド](/reference/api-guide))。
+プラットフォームが作成時点の最新 checkpoint コミットと `agent/<session-id>` ブランチを自動で固定します。既定の対象はセッション開始時のリポジトリです。リポジトリなしで始めたセッションで attach したリポジトリを push するには、HTTP API 本文に `repository_id` を指定します（SDK の `pushRequests.create` はまだ `repository_id` 引数を受け取りません）。1 リクエストにつき 1 リポジトリを扱います。
 
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-import { waitForTurn } from "@werft-ai/sdk";
-
-const note = await werft.sessions.create({
-  agent_release_id: process.env.WERFT_AGENT_RELEASE_ID ?? "",
-  repository_id: "sample-app",
-  message: `GATE-SPEC ${JSON.stringify({
-    id: "note",
-    steps: [
-      {
-        tool: "Write",
-        input: {
-          file_path: ".claude/NOTES.md",
-          content: "tested\n",
-        },
-      },
-    ],
-    final: "wrote .claude/NOTES.md",
-  })}`,
-});
-const sessionId = note.session_id;
-// A workspace key cannot answer: a person allows the request in the web console or Slack.
-await waitForTurn(werft, sessionId, note.turn_id);
-```
-
-</Tab>
-<Tab>
-
-```bash
-SID=$(curl -sS "$API/v1/sessions" \
-  -H "Authorization: Bearer $KEY" \
-  -H 'Content-Type: application/json' \
-  -H "Idempotency-Key: $(uuidgen)" \
-  -d "$(jq -nc --arg m 'GATE-SPEC {"id":"note","steps":[{"tool":"Write","input":{"file_path":".claude/NOTES.md","content":"tested\n"}}],"final":"wrote .claude/NOTES.md"}' \
-    '{agent_release_id: env.WERFT_AGENT_RELEASE_ID, repository_id: "sample-app", message: $m}')" \
-  | jq -r .session_id)
-until [ "$(curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -r .status)" = needs_input ]; do
-  sleep 2
-done
-COOKIE=$(curl -sS -o /dev/null -D - "$API/v1/auth/login" \
-  -H 'Content-Type: application/json' \
-  -H 'X-Requested-With: werft-web' \
-  -d "$(jq -nc --arg e "$EMAIL" --arg p "$PASSWORD" '{email: $e, password: $p}')" \
-  | sed -n 's/^[Ss]et-[Cc]ookie: \(__Host-werft_session=[^;]*\).*/\1/p')
-REQ=$(curl -sS "$API/v1/sessions/$SID/pending-requests" -H "Authorization: Bearer $KEY" | jq -r '.items[0].request_id')
-curl -sS "$API/v1/sessions/$SID/answers" \
-  -H "Cookie: $COOKIE" \
-  -H 'X-Requested-With: werft-web' \
-  -H 'Content-Type: application/json' \
-  -H "Idempotency-Key: $(uuidgen)" \
-  -d "$(jq -nc --arg r "$REQ" '{request_id: $r, kind: "permission", action: "allow"}')" > /dev/null
-until [ "$(curl -sS "$API/v1/sessions/$SID/turns/1" -H "Authorization: Bearer $KEY" | jq -r .status)" = completed ]; do
-  sleep 2
-done
-```
-
-リファレンス: [`POST /v1/sessions`](/reference/http-api/sessions/createSession), [`POST /v1/sessions/{id}/answers`](/reference/http-api/pending-requests/answerPendingRequest)
-
-</Tab>
-</Tabs>
-
-## リクエストする
-
-SDK はセッション id だけを渡し、HTTP API は既定でリクエスト本文として空の JSON オブジェクト(`{}`)を送る。何を送るかは、リクエストする人が選ぶのではない。プラットフォームが、その時点のセッションの最新の checkpoint とその commit、ブランチ `agent/<session-id>` を固定する。リポジトリは、`repository_id` を省くとセッションを作るときに指定したリポジトリになる。リポジトリなしで始まったエージェントのセッションが attach で付けたリポジトリを送るには、HTTP API の本文に `repository_id` を入れる(SDK の `pushRequests.create` はまだこの引数を受け取らない)。1 回のリクエストは 1 つのリポジトリを送るので、リポジトリが複数あるときはリポジトリごとに 1 回ずつ出し、push ポリシーはどのリポジトリでも同じである。
+以下の例は、コミット済み checkpoint を持つセッション（`sessionId` または `SID`）と[SDK のインストールから最初のセッションまで](/getting-started/quickstart#create-a-client)の `werft` クライアント（またはシェル変数 `API`・`KEY`）を前提とします。
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
 
 ```ts
+import { waitForPushRequest } from "@werft-ai/sdk";
+
 const push = await werft.sessions.pushRequests.create(sessionId);
-console.log({
-  state: push.state,
-  repository_id: push.repository_id,
-  checkpoint_revision: push.checkpoint_revision,
-  target_branch: push.target_branch,
+const done = await waitForPushRequest(werft, sessionId, push.id, {
+  signal: AbortSignal.timeout(5 * 60_000),
 });
-```
-
-```text
-{
-  state: 'approved',
-  repository_id: 'sample-app',
-  checkpoint_revision: 0,
-  target_branch: 'agent/…'
-}
+console.log({
+  state: done.state,
+  repository_id: done.repository_id,
+  target_branch: done.target_branch,
+});
 ```
 
 </Tab>
@@ -116,19 +46,8 @@ push=$(curl -sS "$API/v1/sessions/$SID/push-requests" \
   -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $(uuidgen)" \
   -d '{}')
-echo "$push" | jq '{state, repository_id, checkpoint_revision, git_commit, target_branch}'
+echo "$push" | jq '{id, state, repository_id, checkpoint_revision, git_commit, target_branch}'
 PUSH_ID=$(echo "$push" | jq -r .id)
-PUSH_COMMIT=$(echo "$push" | jq -r .git_commit)
-```
-
-```text
-{
-  "state": "approved",
-  "repository_id": "sample-app",
-  "checkpoint_revision": 0,
-  "git_commit": "…",
-  "target_branch": "agent/…"
-}
 ```
 
 リファレンス: [`POST /v1/sessions/{id}/push-requests`](/reference/http-api/push-requests/createPushRequest)
@@ -136,15 +55,72 @@ PUSH_COMMIT=$(echo "$push" | jq -r .git_commit)
 </Tab>
 </Tabs>
 
-レスポンスは 201 である。セッションのリクエスト一覧は `pushRequests.list`(`GET /v1/sessions/{id}/push-requests`)で、リクエスト 1 件は `pushRequests.get`(`GET …/push-requests/{push_request_id}`)で見る。
+応答は `201` です。一覧は `pushRequests.list`（`GET /v1/sessions/{id}/push-requests`）、単体取得は `pushRequests.get`（`GET /v1/sessions/{id}/push-requests/{push_request_id}`）で読みます。
 
-| レスポンス | 意味 |
+| エラー応答 | 意味 |
 | --- | --- |
-| 403 `FORBIDDEN` | エージェントの push ポリシーがこのリポジトリへの push を許可していない(`details.refusal`: `repository_not_allowed`)。リクエストは作られない |
-| 409 `PUSH_SOURCE_MISSING` | セッションにリポジトリまたは checkpoint がまだない |
-| 409 `PUSH_REQUEST_OPEN` | 同じリポジトリ・対象ブランチに開いているリクエストがすでにある。リポジトリ・ブランチごとに 1 つである |
+| `403 FORBIDDEN` | エージェントの push ポリシーが不許可（`details.refusal`: `repository_not_allowed`） |
+| `409 PUSH_SOURCE_MISSING` | セッションにリポジトリまたは checkpoint がまだない |
+| `409 PUSH_REQUEST_OPEN` | 同じリポジトリ・対象ブランチに未完了リクエストがある |
+
+## 2. レシート（receipt）で結果を追跡する [#receipts]
+
+メッセージ、セッション制御（`interrupt`・`pause`・`resume`・`close`・`terminate`・復旧判断）、push リクエストと判定、アカウント・キー管理などのコマンドはすべてレシート（`receipt`）を残します。レシートには実行者（`actor`）、操作（`operation`・`target_ref`）、結果（`status`・`result`・`error`）が入り、`sessions:read` スコープで参照します。
+
+| `status` | 意味 |
+| --- | --- |
+| `accepted` | 受付済み、処理中 |
+| `succeeded` | 完了（詳細は `result`） |
+| `failed` | 拒否または失敗（理由は `error`・`result.refusal`） |
+| `unknown` | 結果が不明 |
+
+メッセージ（`create_session`・`append_message`）のレシートはターンが人の応答待ちで止まっても `succeeded` になるため、作業完了はターン状態で確認します。ポリシー承認された push は `resolve_push` レシート（`actor: null`）を残し、拒否されたリクエストもエラー本文の `error.details.receipt_id` で確認できます。レシートにシークレットは入らず、権限範囲外のレシートは `404` になります。
+
+<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
+<Tab>
+
+```ts
+import { waitForReceipt } from "@werft-ai/sdk";
+
+const pr = await werft.sessions.pushRequests.get(sessionId, push.id);
+for (const id of [pr.request_receipt_id, pr.resolution_receipt_id]) {
+  if (!id) continue;
+  const receipt = await werft.receipts.get(id);
+  const result = receipt.result as { action?: string | null } | null;
+  console.log(receipt.operation, receipt.status, result?.action);
+}
+
+// For asynchronous control commands (e.g. pause or close), wait until settled:
+const settled = await waitForReceipt(werft, receiptId, {
+  signal: AbortSignal.timeout(5 * 60_000),
+});
+console.log(settled.operation, settled.status, settled.result);
+```
+
+</Tab>
+<Tab>
+
+```bash
+pr=$(curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID" -H "Authorization: Bearer $KEY")
+for id in $(echo "$pr" | jq -r '.request_receipt_id, .resolution_receipt_id // empty'); do
+  curl -sS "$API/v1/receipts/$id" -H "Authorization: Bearer $KEY" \
+    | jq -c '{operation, status, actor: .actor.principal.kind, action: .result.action}'
+done
+
+# Poll an asynchronous control receipt ($RID) until settled:
+until curl -sS "$API/v1/receipts/$RID" -H "Authorization: Bearer $KEY" \
+  | jq -e '.status | IN("succeeded", "failed", "unknown")' >/dev/null; do
+  sleep 2
+done
+curl -sS "$API/v1/receipts/$RID" -H "Authorization: Bearer $KEY" | jq '{operation, status, result, error}'
+```
+
+リファレンス: [`GET /v1/receipts/{id}`](/reference/http-api/limits-and-receipts/getReceipt)
+
+</Tab>
+</Tabs>
 
 ## 次のステップ
 
-- [receipt](/approvals/receipt): push の結果と拒否の理由を読む
-- [GitHub 連携](/integrations/github): push したブランチで PR を開く
+- [GitHub 連携](/integrations/github): push したブランチから PR を開いてコメントする
+- [セッションを閉じる](/sessions/close): セッションのクローズと `out/` 成果物の取得

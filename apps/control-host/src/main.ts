@@ -167,6 +167,11 @@ async function supervise(role: PassLoopRoleName): Promise<number> {
     const { databaseUrl, execution, image, resources, retractedImages } =
       schedulerConfigFromEnv(process.env);
     wakeDatabaseUrl = databaseUrl;
+    const { ptraceScopeWarningFor } = await import(
+      "./scheduler/ptrace-scope.ts"
+    );
+    const ptrace = ptraceScopeWarningFor(execution);
+    if (ptrace !== undefined) startupWarnings.push(ptrace);
     everyImageRetracted = retractedImages.some(
       (retracted) => retracted.image === image,
     );
