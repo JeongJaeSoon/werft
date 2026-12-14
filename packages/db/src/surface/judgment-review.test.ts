@@ -998,6 +998,18 @@ test("a speak the rollout on acted on, one not settled a day, and one before the
     judgedAt: judged,
   });
   await called("500.000002");
+  // On, its turn queued and not ended: a turn, no answer yet.
+  await judgment({
+    channel: "C0PUBLIC",
+    outcome: "judged",
+    decision: "speak",
+    reason: "needs_agent",
+    refs: ["500.000006"],
+    target: "500.000006",
+    turnId: randomUUID(),
+    judgedAt: judged,
+  });
+  await called("500.000006");
   await shadowSpeak("500.000003", new Date(Date.now() - 3_600_000));
   await called("500.000003", new Date(Date.now() - 60_000));
   await shadowSpeak("500.000004", new Date(Date.now() - 8 * DAY_MS));
