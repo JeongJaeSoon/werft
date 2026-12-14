@@ -1,6 +1,6 @@
 {
-  "id": "0f2bccb9-65a3-41b8-abef-10fc4d21e4af",
-  "prevId": "f9e51f12-038c-4961-a08c-bd9012adcc04",
+  "id": "b39e3d1f-97bf-4ca0-8113-70699c53302e",
+  "prevId": "0f2bccb9-65a3-41b8-abef-10fc4d21e4af",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -17175,6 +17175,18 @@
         },
         "context_reset_checkpoint_revision": {
           "name": "context_reset_checkpoint_revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "context_restart_requested_at": {
+          "name": "context_restart_requested_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "workspace_restore_revision": {
+          "name": "workspace_restore_revision",
           "type": "integer",
           "primaryKey": false,
           "notNull": false
