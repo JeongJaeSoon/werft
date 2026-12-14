@@ -1,0 +1,393 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import type { AuthorizationSubject, Principal } from "@werft-ai/contracts";
+import {
+  budgetRootOfTurn,
+  type Caller,
+  type RecordedActor,
+  type RoutineRecord,
+} from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { asc, eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import type { Database } from "../queries.ts";
+import { createPostgresRoutineStore } from "../routines/routine-store.ts";
+import * as schema from "../schema.ts";
+import { sessions, turns } from "../schema.ts";
+import { createPostgresSessionUnitOfWork } from "../sessions/postgres-unit-of-work.ts";
+import { approvalPlaceOf } from "../sessions/request-places.ts";
+import { slackSessionInputParticipation } from "../surface/session-input-participation.ts";
+import { routineInput } from "../testing/routines.ts";
+import {
+  SLACK_CHANNEL,
+  type SlackAcceptanceStage,
+  slackAcceptanceStage,
+  slackReply,
+  slackStart,
+} from "../testing/slack-acceptance.ts";
+import { makeFixtureRelease } from "../testing/spec-pins.ts";
+import { createDatabaseIdentityReader } from "./identity-reader.ts";
+import { lockRequester } from "./requester-locks.ts";
+
+// A routine's run asks with its routine's id and no person. The policy's
+// reader and the session write each read the routine again: only one that is
+// on, and its agent's in the workspace, lets that agent act.
+
+let client: PGlite;
+let db: Database;
+
+beforeEach(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema }) as unknown as Database;
+}, 60_000);
+
+afterEach(async () => {
+  await client.close();
+});
+
+const store = () => createPostgresRoutineStore(db);
+const uow = () =>
+  createPostgresSessionUnitOfWork(db, slackSessionInputParticipation);
+
+/** A routine of the stage's agent, in its channel, on. */
+const routineOf = (
+  s: Pick<SlackAcceptanceStage, "workspaceId" | "agentId" | "installationId">,
+) =>
+  store().create(
+    routineInput(
+      { ...s, sessionId: randomUUID() },
+      { channelId: SLACK_CHANNEL },
+    ),
+  );
+
+/** The run's subject: its installation, the agent's app, the routine. */
+const subjectOf = (
+  s: SlackAcceptanceStage,
+  routineId: string,
+  agentId = s.agentId,
+): AuthorizationSubject & { principal: Principal } => ({
+  principal: {
+    kind: "installation",
+    id: s.installationId,
+    owner_id: s.workspaceId,
+    workspace_id: s.workspaceId,
+    scopes: ["sessions:read", "sessions:write"],
+  },
+  surface: {
+    kind: "slack",
+    agent_id: agentId,
+    channel_id: SLACK_CHANNEL,
+    routine_id: routineId,
+  },
+});
+
+/** The caller a run of the routine calls the session write as. */
+const runCaller = (
+  s: SlackAcceptanceStage,
+  routineId: string,
+  actor: Partial<RecordedActor> = {},
+): Caller => ({
+  ownerId: s.workspaceId,
+  actor: {
+    principal: { kind: "installation", id: s.installationId },
+    userId: null,
+    workspaceId: s.workspaceId,
+    apiKeyId: null,
+    agentId: s.agentId,
+    routineId,
+    ...actor,
+  },
+  subject: subjectOf(s, routineId),
+  requestId: randomUUID(),
+});
+
+/**
+ * The stage's routines that must let no one act: one stopped, one deleted,
+ * one of another agent of the workspace, one of another workspace, and an id
+ * that is no routine's.
+ */
+async function refusedRoutines(s: SlackAcceptanceStage) {
+  const stopped = await routineOf(s);
+  await store().pause(stopped.id, "person");
+  const deleted = await routineOf(s);
+  await store().remove(deleted.id);
+  await makeFixtureRelease(db, { workspaceId: s.workspaceId });
+  const [other] = (
+    await db
+      .select({ id: schema.agents.id })
+      .from(schema.agents)
+      .where(eq(schema.agents.workspaceId, s.workspaceId))
+  ).filter((agent) => agent.id !== s.agentId);
+  if (other === undefined) throw new Error("no other agent");
+  const anotherAgents = await routineOf({ ...s, agentId: other.id });
+  const elsewhere = await slackAcceptanceStage(db);
+  const anotherWorkspaces = await routineOf(elsewhere);
+  return {
+    stopped: stopped.id,
+    deleted: deleted.id,
+    "another agent's": anotherAgents.id,
+    "another workspace's": anotherWorkspaces.id,
+    "no routine's": randomUUID(),
+  };
+}
+
+describe("the policy's reader, for a routine's run", () => {
+  const reread = (subject: ReturnType<typeof subjectOf>) =>
+    createDatabaseIdentityReader(db).reread(subject);
+
+  test("a routine that is on reads as its agent, with no person", async () => {
+    const s = await slackAcceptanceStage(db);
+    const routine = await routineOf(s);
+    const subject = subjectOf(s, routine.id);
+    expect(await reread(subject)).toEqual({
+      status: "ok",
+      principal: subject.principal,
+      keyAgentId: s.agentId,
+    });
+  });
+
+  test("a routine stopped, deleted, another agent's, another workspace's or unknown reads as no one", async () => {
+    const s = await slackAcceptanceStage(db);
+    const refused = await refusedRoutines(s);
+    const read: Record<string, string> = {};
+    for (const [what, routineId] of Object.entries(refused)) {
+      read[what] = (await reread(subjectOf(s, routineId))).status;
+    }
+    expect(read).toEqual({
+      stopped: "unlinked",
+      deleted: "unlinked",
+      "another agent's": "unlinked",
+      "another workspace's": "unlinked",
+      "no routine's": "unlinked",
+    });
+  });
+});
+
+describe("the session write's requester, for a routine's run", () => {
+  const locked = (caller: Caller) =>
+    db.transaction((tx) =>
+      lockRequester(tx as unknown as Database, caller, "sessions:write"),
+    );
+
+  test("a routine that is on is the requester, acting as its agent", async () => {
+    const s = await slackAcceptanceStage(db);
+    const routine = await routineOf(s);
+    expect(await locked(runCaller(s, routine.id))).toEqual({
+      userId: null,
+      apiKeyId: null,
+      role: null,
+      keyAgentId: s.agentId,
+      slackBotUserId: null,
+      routineId: routine.id,
+    });
+  });
+
+  test("a routine stopped, deleted, another agent's, another workspace's or unknown is no requester", async () => {
+    const s = await slackAcceptanceStage(db);
+    const refused = await refusedRoutines(s);
+    const got: Record<string, unknown> = {};
+    for (const [what, routineId] of Object.entries(refused)) {
+      got[what] = await locked(runCaller(s, routineId));
+    }
+    expect(got).toEqual({
+      stopped: null,
+      deleted: null,
+      "another agent's": null,
+      "another workspace's": null,
+      "no routine's": null,
+    });
+  });
+
+  test.each([
+    ["a person", (s: SlackAcceptanceStage) => ({ userId: s.userId })],
+    ["a key", () => ({ apiKeyId: randomUUID() })],
+    [
+      "a linked account",
+      (s: SlackAcceptanceStage) => ({
+        linkedAccount: { id: s.linkedAccountId, revision: 1 },
+      }),
+    ],
+    ["an allowed bot", () => ({ slackBotUserId: "U0BOT" })],
+    ["no agent", () => ({ agentId: null })],
+  ] as const)(
+    "a run that also names %s is no requester, though its routine is on",
+    async (_what, named) => {
+      const s = await slackAcceptanceStage(db);
+      const routine = await routineOf(s);
+      expect(await locked(runCaller(s, routine.id, named(s)))).toBeNull();
+    },
+  );
+});
+
+describe("a turn a routine's run writes", () => {
+  /** What each turn of the session keeps of who asked, oldest first. */
+  const asked = (sessionId: string) =>
+    db
+      .select({
+        requesterKind: turns.requesterKind,
+        requesterId: turns.requesterId,
+        requesterAuth: turns.requesterAuth,
+        actorId: turns.actorId,
+        queueOwner: turns.queueOwner,
+        queueSource: turns.queueSource,
+        sentByPerson: turns.sentByPerson,
+        fromPersonMessage: turns.fromPersonMessage,
+      })
+      .from(turns)
+      .where(eq(turns.sessionId, sessionId))
+      .orderBy(asc(turns.sequence));
+
+  const routinesTurn = (s: SlackAcceptanceStage, routine: RoutineRecord) => ({
+    requesterKind: "routine",
+    requesterId: routine.id,
+    requesterAuth: null,
+    actorId: null,
+    queueOwner: `agent:${s.agentId}`,
+    queueSource: `routine:${routine.id}`,
+    sentByPerson: false,
+    fromPersonMessage: false,
+  });
+
+  /** A start by the routine's run, with no Slack message behind it. */
+  const runStart = (s: SlackAcceptanceStage, caller: Caller) => {
+    const { origin: _origin, ...plain } = slackStart(s);
+    return { ...plain, principal: caller, callerSubject: caller.subject };
+  };
+  const runReply = (
+    s: SlackAcceptanceStage,
+    sessionId: string,
+    caller: Caller,
+  ) => {
+    const { origin: _origin, ...plain } = slackReply(s, sessionId);
+    return {
+      ...plain,
+      idempotencyKey: randomUUID(),
+      principal: caller,
+      callerSubject: caller.subject,
+    };
+  };
+
+  test("in a session it starts: the routine's, in its agent's line, the agent's own work to the budget, asked where no one waits", async () => {
+    const s = await slackAcceptanceStage(db);
+    const routine = await routineOf(s);
+    const made = await uow().acceptInputAtomic(
+      runStart(s, runCaller(s, routine.id)),
+    );
+    if (made.outcome !== "accepted") throw new Error(made.outcome);
+    const sessionId = made.response.session_id;
+    const [turn] = await asked(sessionId);
+    expect(turn).toEqual(routinesTurn(s, routine) as never);
+    expect(budgetRootOfTurn(turn as never)).toEqual({ kind: "none" });
+    expect(
+      approvalPlaceOf({
+        conversationKind: "channel",
+        behind: false,
+        channel: "slack",
+        creatorApiKeyId: null,
+        turnKind: turn?.requesterKind ?? null,
+        turnAuth: turn?.requesterAuth ?? null,
+      }),
+    ).toBe("scheduled");
+    const [session] = await db
+      .select({
+        createdByUserId: sessions.createdByUserId,
+        createdByApiKeyId: sessions.createdByApiKeyId,
+      })
+      .from(sessions)
+      .where(eq(sessions.id, sessionId));
+    expect(session).toEqual({ createdByUserId: null, createdByApiKeyId: null });
+  });
+
+  test("in a person's session: the routine's turn beside the person's, each its own requester's", async () => {
+    const s = await slackAcceptanceStage(db);
+    const routine = await routineOf(s);
+    const made = await uow().acceptInputAtomic(slackStart(s));
+    if (made.outcome !== "accepted") throw new Error(made.outcome);
+    const sessionId = made.response.session_id;
+    const added = await uow().appendInputAtomic(
+      runReply(s, sessionId, runCaller(s, routine.id)),
+    );
+    expect(added.outcome).toBe("accepted");
+    const [persons, routines] = await asked(sessionId);
+    expect({
+      requesterKind: persons?.requesterKind,
+      requesterId: persons?.requesterId,
+      queueOwner: persons?.queueOwner,
+      queueSource: persons?.queueSource,
+      sentByPerson: persons?.sentByPerson,
+    }).toEqual({
+      requesterKind: "user",
+      requesterId: s.userId,
+      queueOwner: `user:${s.userId}`,
+      queueSource: "chat",
+      sentByPerson: true,
+    } as never);
+    expect(routines).toEqual(routinesTurn(s, routine) as never);
+  });
+
+  test("is not written once its routine is stopped or deleted: no session, and no turn in one it had", async () => {
+    const s = await slackAcceptanceStage(db);
+    const routine = await routineOf(s);
+    const caller = runCaller(s, routine.id);
+    const made = await uow().acceptInputAtomic(slackStart(s));
+    if (made.outcome !== "accepted") throw new Error(made.outcome);
+    const sessionId = made.response.session_id;
+
+    await store().pause(routine.id, "person");
+    expect((await uow().acceptInputAtomic(runStart(s, caller))).outcome).toBe(
+      "actor_inactive",
+    );
+    expect(
+      (await uow().appendInputAtomic(runReply(s, sessionId, caller))).outcome,
+    ).toBe("actor_inactive");
+
+    await store().remove(routine.id);
+    expect((await uow().acceptInputAtomic(runStart(s, caller))).outcome).toBe(
+      "actor_inactive",
+    );
+    expect(
+      (await uow().appendInputAtomic(runReply(s, sessionId, caller))).outcome,
+    ).toBe("actor_inactive");
+
+    expect((await asked(sessionId)).length).toBe(1);
+    const all = await db
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(eq(sessions.workspaceId, s.workspaceId));
+    expect(all).toEqual([{ id: sessionId }]);
+  });
+
+  test("is not written on another agent's release or session", async () => {
+    const s = await slackAcceptanceStage(db);
+    const routine = await routineOf(s);
+    const caller = runCaller(s, routine.id);
+    const othersRelease = await makeFixtureRelease(db, {
+      workspaceId: s.workspaceId,
+    });
+    expect(
+      (
+        await uow().acceptInputAtomic({
+          ...runStart(s, caller),
+          agentReleaseId: othersRelease,
+        })
+      ).outcome,
+    ).toBe("actor_inactive");
+    // The member's own session of that agent, with no Slack message behind it.
+    const {
+      origin: _origin,
+      parentConversationId: _parent,
+      ...personsStart
+    } = slackStart(s, { agentReleaseId: othersRelease });
+    const others = await uow().acceptInputAtomic(personsStart);
+    if (others.outcome !== "accepted") throw new Error(others.outcome);
+    expect(
+      (
+        await uow().appendInputAtomic(
+          runReply(s, others.response.session_id, caller),
+        )
+      ).outcome,
+    ).toBe("actor_inactive");
+    expect((await asked(others.response.session_id)).length).toBe(1);
+  });
+});

@@ -8,6 +8,7 @@ import {
   apiKeys,
   linkedAccounts,
   memberships,
+  routines,
   users,
 } from "../schema.ts";
 import {
@@ -57,6 +58,35 @@ export async function agentAllowsSlackBot(
       ),
     )
     .limit(1);
+  return row !== undefined;
+}
+
+/**
+ * Whether the routine is on now, as `agentId`'s in the workspace. With `lock`
+ * its row is share-locked: a stop that commits later waits for the caller's
+ * transaction, and one that committed earlier is seen.
+ */
+export async function routineOnFor(
+  db: Database,
+  workspaceId: string,
+  agentId: string,
+  routineId: string,
+  lock = false,
+): Promise<boolean> {
+  if (!UUID.test(agentId) || !UUID.test(routineId)) return false;
+  const found = db
+    .select({ id: routines.id })
+    .from(routines)
+    .where(
+      and(
+        eq(routines.id, routineId.toLowerCase()),
+        eq(routines.workspaceId, workspaceId),
+        eq(routines.agentId, agentId.toLowerCase()),
+        eq(routines.state, "on"),
+      ),
+    )
+    .limit(1);
+  const [row] = await (lock ? found.for("share") : found);
   return row !== undefined;
 }
 
@@ -154,6 +184,28 @@ export function createDatabaseIdentityReader(db: Database): IdentityReader {
           principal.workspace_id,
           surface.agent_id,
           surface.slack_bot_user_id,
+        ))
+          ? {
+              status: "ok",
+              principal,
+              keyAgentId: surface.agent_id.toLowerCase(),
+            }
+          : { status: "unlinked" };
+      }
+      // A routine's run stands for no person either: the routine, read again
+      // here as on and as that agent's, is what lets its agent act.
+      if (
+        principal.kind === "installation" &&
+        principal.workspace_id !== null &&
+        surface.kind === "slack" &&
+        surface.routine_id !== undefined &&
+        surface.agent_id !== undefined
+      ) {
+        return (await routineOnFor(
+          db,
+          principal.workspace_id,
+          surface.agent_id,
+          surface.routine_id,
         ))
           ? {
               status: "ok",

@@ -26,6 +26,7 @@ import {
 } from "../schema.ts";
 import { usageOf } from "../usage/index.ts";
 import { adminByManagingRole, reachesBeforePublishNow } from "./administers.ts";
+import { routineOnFor } from "./identity-reader.ts";
 import { lockActorAccount } from "./people-locks.ts";
 import { behindPrivateChannel } from "./session-shares.ts";
 
@@ -39,6 +40,9 @@ import { behindPrivateChannel } from "./session-shares.ts";
 //   agent → agent_usage → agent_admins → member_teams (id order) →
 //   agent_admin_teams · agent_usage_targets · session_shares ·
 //   session_share_targets → member_team_members (id order)
+//
+// A routine's run has none of the first four: its routine row is taken in
+// their place, before the session.
 //
 // A team's archive takes the agent_usage rows of the agents that list it,
 // in id order, before the team (member-teams.ts, delete).
@@ -57,12 +61,14 @@ export type Requester = {
   keyAgentId: string | null;
   /** The allowed Slack bot whose mention this is; no person or key. */
   slackBotUserId: string | null;
+  /** The routine whose run this is; no person, key or bot. */
+  routineId: string | null;
 };
 
 /**
  * Who asks, as it stands now, before the session row: the person's user and
- * membership, the Slack link they spoke through, the key they hold. Null when
- * any of them is gone.
+ * membership, the Slack link they spoke through, the key they hold, or the
+ * routine whose run it is. Null when any of them is gone.
  */
 export async function lockRequester(
   tx: Database,
@@ -76,12 +82,33 @@ export async function lockRequester(
     role: null,
     keyAgentId: null,
     slackBotUserId: actor?.slackBotUserId ?? null,
+    routineId: actor?.routineId?.toLowerCase() ?? null,
   };
   // Keys from before workspaces have no members to lose.
   if (!actor?.workspaceId) {
-    return requester.slackBotUserId === null ? requester : null;
+    return requester.slackBotUserId === null && requester.routineId === null
+      ? requester
+      : null;
   }
   const workspaceId = actor.workspaceId;
+  // A routine's run is no person, no key and no bot: it acts as the agent
+  // its routine is on for, and as nothing else. The routine row is held, so
+  // a stop or a delete since the policy decided waits or is seen.
+  if (requester.routineId !== null) {
+    const agentId = actor.agentId?.toLowerCase() ?? null;
+    if (
+      agentId === null ||
+      requester.userId !== null ||
+      requester.apiKeyId !== null ||
+      requester.slackBotUserId !== null ||
+      actor.linkedAccount !== undefined ||
+      !(await routineOnFor(tx, workspaceId, agentId, requester.routineId, true))
+    ) {
+      return null;
+    }
+    requester.keyAgentId = agentId;
+    return requester;
+  }
   // A bot is no person and no key: it acts as the agent that allows it.
   // The agent row comes later in the lock order, so lockAgentUsage holds
   // the allow list; this read only turns a bot already removed away.

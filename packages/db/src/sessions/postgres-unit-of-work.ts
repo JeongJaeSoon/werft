@@ -288,12 +288,15 @@ const NO_REQUESTER: Requester = {
   role: null,
   keyAgentId: null,
   slackBotUserId: null,
+  routineId: null,
 };
 
 function requesterAuthOf(
   actor: RecordedActor | undefined,
   requester: Requester,
 ): RequesterAuth | null {
+  // A routine's run came in on no credential; its kind and id say whose it is.
+  if (requester.routineId !== null) return null;
   const installationId =
     actor?.principal.kind === "installation" ? actor.principal.id : null;
   if (requester.slackBotUserId !== null) {

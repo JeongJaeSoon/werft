@@ -179,6 +179,16 @@ describe("authorizationSurfaceSchema", () => {
     }
   });
 
+  test("a routine's run is named by a uuid, on a slack surface alone", () => {
+    const routine_id = crypto.randomUUID();
+    const on = (surface: Record<string, unknown>) =>
+      authorizationSurfaceSchema.safeParse(surface).success;
+    expect(on({ kind: "slack", routine_id })).toBe(true);
+    expect(on({ kind: "slack", routine_id: "R0A1" })).toBe(false);
+    expect(on({ kind: "web", routine_id })).toBe(false);
+    expect(on({ kind: "api", routine_id })).toBe(false);
+  });
+
   test("no channel ceiling can name a web-only action", () => {
     for (const action of [
       "session.recover",
