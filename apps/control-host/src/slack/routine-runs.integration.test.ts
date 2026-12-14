@@ -605,6 +605,124 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
     expect(await sessionsOf(fixture)).toEqual([]);
   });
 
+  /** The routine's next time, come a second ago. */
+  const dueAgain = (routineId: string) =>
+    db.execute(sql`
+      UPDATE routines SET next_run_at = now() - interval '1 second'
+      WHERE id = ${routineId}::uuid`);
+
+  const stateOf = async (fixture: Fixture, routineId: string) => {
+    const routine = await createPostgresRoutineStore(db).find(
+      fixture.workspaceId,
+      routineId,
+    );
+    return {
+      misses: routine?.consecutiveMisses,
+      runs: (await runsOf(routineId)).map((run) => [run.state, run.reason]),
+    };
+  };
+
+  test("while a run's turn is not over the next time is skipped; once it is over the run ends, though its session stays, and the next run is told what was skipped", async () => {
+    const fixture = await agentInSlack();
+    const routine = await routineOf(fixture);
+    await pass();
+    await sendOutbox();
+    expect(await pass()).toEqual({ ...NOTHING, started: 1 });
+    const [first] = await sessionsOf(fixture);
+
+    await dueAgain(routine.id);
+    expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
+    expect(await stateOf(fixture, routine.id)).toEqual({
+      misses: 1,
+      runs: [
+        ["open", null],
+        ["skipped", "previous_run_open"],
+      ],
+    });
+
+    await db
+      .update(schema.turns)
+      .set({ status: "completed" })
+      .where(eq(schema.turns.sessionId, first?.id ?? ""));
+    expect(await pass()).toEqual({ ...NOTHING, ended: 1 });
+    expect((await stateOf(fixture, routine.id)).misses).toBe(0);
+    expect(
+      await db
+        .select({ status: schema.sessions.status })
+        .from(schema.sessions)
+        .where(eq(schema.sessions.id, first?.id ?? "")),
+    ).not.toEqual([{ status: "closed" }]);
+
+    await dueAgain(routine.id);
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1 });
+    await sendOutbox();
+    expect(await pass()).toEqual({ ...NOTHING, started: 1 });
+    expect((await stateOf(fixture, routine.id)).runs).toEqual([
+      ["ended", null],
+      ["skipped", "previous_run_open"],
+      ["open", null],
+    ]);
+    const made = await sessionsOf(fixture);
+    expect(made.length).toBe(2);
+    const second = made.find((session) => session.id !== first?.id);
+    const queued = await db
+      .select({ payload: schema.queueMessages.payload })
+      .from(schema.queueMessages)
+      .where(eq(schema.queueMessages.sessionId, second?.id ?? ""));
+    expect(JSON.stringify(queued[0]?.payload)).toContain(
+      JSON.stringify(
+        `${ROUTINE_RUN_FIRST_LINE}\nScheduled times that did not run since the last run: 1 (the run before was still open: 1).\n\n${INSTRUCTIONS}`,
+      ).slice(1, -1),
+    );
+    // Two lines at the top of the channel, one a run.
+    expect(
+      slack.messages.filter((message) => message.threadTs === null).length,
+    ).toBe(2);
+  });
+
+  test("a run whose turn failed is recorded failed and counts as a miss", async () => {
+    const fixture = await agentInSlack();
+    const routine = await routineOf(fixture);
+    await pass();
+    await sendOutbox();
+    await pass();
+    const [session] = await sessionsOf(fixture);
+    await db
+      .update(schema.turns)
+      .set({ status: "failed" })
+      .where(eq(schema.turns.sessionId, session?.id ?? ""));
+    expect(await pass()).toEqual({ ...NOTHING, failed: 1 });
+    expect(await stateOf(fixture, routine.id)).toEqual({
+      misses: 1,
+      runs: [["failed", null]],
+    });
+  });
+
+  test("nine minutes late a run still starts; after two days down none does, and one record counts the times that passed", async () => {
+    const fixture = await agentInSlack();
+    const late = await routineOf(fixture, {
+      nextRunAt: Date.now() - 9 * 60_000,
+    });
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1 });
+    expect((await stateOf(fixture, late.id)).runs).toEqual([["open", null]]);
+
+    const down = await routineOf(fixture, {
+      nextRunAt: Date.now() - 2 * 24 * 3_600_000,
+    });
+    expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
+    const [record] = await runsOf(down.id);
+    expect(record).toMatchObject({
+      state: "skipped",
+      reason: "server_down",
+      sessionId: null,
+      noticeTs: null,
+    });
+    expect(record?.missedCount).toBeGreaterThanOrEqual(2);
+    expect((await stateOf(fixture, down.id)).misses).toBe(0);
+    expect(await noticesOf(down.id)).toEqual([]);
+    expect((await runsOf(down.id)).length).toBe(1);
+  });
+
   test("a line Slack turned away fails the run", async () => {
     const fixture = await agentInSlack();
     const routine = await routineOf(fixture);
