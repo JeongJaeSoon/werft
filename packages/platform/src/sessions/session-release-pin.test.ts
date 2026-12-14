@@ -341,6 +341,7 @@ describe("a session pinned to an agent release", () => {
         release_version_no: 1,
         release_label: null,
         release_is_active: true,
+        release_unapplied_reason: null,
         archived: false,
       },
     };

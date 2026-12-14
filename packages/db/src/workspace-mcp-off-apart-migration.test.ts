@@ -113,6 +113,11 @@ beforeAll(async () => {
   db = drizzle(client) as unknown as Database;
   before = migrationsThrough(TAG, { exclusive: true });
   await migrate(drizzle(client), { migrationsFolder: before });
+  // The fixture inserts a release as today's schema has it, with a column a
+  // later migration adds; that migration adds it only if missing.
+  await client.query(
+    "ALTER TABLE agent_releases ADD COLUMN instructions_length integer",
+  );
   for (const name of ["a02", "a10", "a12"] as const) {
     release[name] = await makeFixtureRelease(db, { workspaceId });
     const found = await client.query<{ agent_id: string }>(

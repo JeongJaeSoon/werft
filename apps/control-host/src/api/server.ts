@@ -273,10 +273,12 @@ import {
 } from "./app.ts";
 import { AuthAttemptKeys } from "./auth-attempts.ts";
 import {
+  installedEngines,
   installedRuntimeKinds,
   installedRuntimeVersions,
   launchableKindsFromEnv,
   loadSecretKey,
+  restorableRuntimesFromEnv,
   runtimeVersionsFromEnv,
 } from "./catalog-config.ts";
 import {
@@ -1963,14 +1965,12 @@ const notifier = new PostgresSessionNotifier(databaseUrl, logger);
 void notifier.start();
 const workers = createWorkerGateway({
   work: createPostgresWorkerUnitOfWork(db, { logger, beats }),
-  engines: installedDescriptors.map(({ checkpointEngine, kind }) => ({
-    engine: checkpointEngine,
-    runtime: kind,
-  })),
+  engines: installedEngines,
   wakeup: notifier,
   telemetry,
   authorization,
   catalog,
+  restorableRuntimes: restorableRuntimesFromEnv(process.env),
   neutralize,
   ...(extensionBundles === undefined ? {} : { extensions: extensionBundles }),
   // The storage-backed verifier: a checkpoint is promoted only after its

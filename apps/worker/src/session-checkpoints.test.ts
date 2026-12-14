@@ -3259,6 +3259,34 @@ describe("SessionCheckpoints restoring a checkpoint", () => {
     ).rejects.toMatchObject({ code: "INCOMPATIBLE_CHECKPOINT" });
   });
 
+  test("a worker of a later build resumes a checkpoint of the earlier build its claim names, and only that one", async () => {
+    const from = await published();
+    await replaceWorkspaceWithLeftovers();
+    const later = { ...runtime, sdkVersion: "9.9.9", cliVersion: "8.8.8" };
+    const sealed = {
+      sdk_version: runtime.sdkVersion,
+      cli_version: runtime.cliVersion,
+    };
+    const h = restoring(from, { fingerprint: later });
+    const claimed = await claimOf(h.gateway);
+
+    await expect(
+      h.port.restorePlan(
+        { ...claimed, restorable_runtimes: [{ ...sealed, cli_version: "1" }] },
+        neverStopped(),
+      ),
+    ).rejects.toMatchObject({ code: "INCOMPATIBLE_CHECKPOINT" });
+    const plan = await h.port.restorePlan(
+      { ...claimed, restorable_runtimes: [sealed] },
+      neverStopped(),
+    );
+
+    expect(plan.mode).toBe("resume");
+    expect(h.gateway.restorePlans.at(-1)).toMatchObject({
+      runtime: { sdk_version: "9.9.9", cli_version: "8.8.8" },
+    });
+  });
+
   test("holds the manifest to this worker's runtime even when the gateway plans it", async () => {
     const from = await published();
     await replaceWorkspaceWithLeftovers();

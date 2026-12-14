@@ -228,6 +228,7 @@ domains:
       - scripts/test-ops.sh
       - scripts/third-party-notices.
       - scripts/verify/github-sandbox/settings.json
+      - tests/compat/run.sh
       - tests/compose-layers.
       - tests/e2e/compose.
       - tests/fixtures/settings/
