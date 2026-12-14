@@ -191,6 +191,8 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   decide_egress_request: "주소 허용 요청 처리",
   revoke_egress_token:
     "출발 주소 바뀜: 이 attempt 동안 허용한 주소를 더 쓸 수 없음",
+  create_egress_ca: "HTTPS 풀기 CA 만들기",
+  rotate_egress_ca: "HTTPS 풀기 CA 돌리기",
   delete_conversation_records: "대화 기록 삭제",
   set_slack_allowed_bots: "Slack 허용 봇 변경",
   resolve_unknown_budget: "끝을 모르는 예산 예약 풀기",
