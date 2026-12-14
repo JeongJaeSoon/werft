@@ -229,6 +229,39 @@ describe("control host executable", () => {
   );
 
   test(
+    "a role's lines name its werft- service and the image's version",
+    async () => {
+      const lineOf = (output: string, message: string) =>
+        output
+          .split("\n")
+          .filter((line) => line.startsWith("{"))
+          .map((line) => JSON.parse(line) as Record<string, unknown>)
+          .find((record) => String(record.message).startsWith(message));
+      const api = await run(["api"], {
+        WERFT_VERSION: "v7.7.7",
+        WORKER_CLAIM_TIMEOUT_SEC: "1",
+      });
+      const loop = await runUntil(
+        ["reconciler"],
+        { DATABASE_URL: "postgres://nobody@127.0.0.1:1/none" },
+        "Reconciler loop started",
+      );
+
+      expect(
+        lineOf(
+          api.stdout,
+          "Ignored removed settings: WORKER_CLAIM_TIMEOUT_SEC",
+        ),
+      ).toMatchObject({ service: "werft-api", version: "v7.7.7" });
+      expect(lineOf(loop, "Reconciler loop started")).toMatchObject({
+        service: "werft-reconciler",
+        version: "0.0.0-unknown",
+      });
+    },
+    TIMEOUT_MS,
+  );
+
+  test(
     "on a test installation the slack loop warns once at start when MOCK_SLACK_API_URL is set, without the value",
     async () => {
       const seen = await runUntil(

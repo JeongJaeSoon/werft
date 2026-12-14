@@ -14,7 +14,11 @@ import {
 import { createDenialReporter, type EgressDenial } from "./denial-report.ts";
 import { createEgressWho, type EgressWho } from "./egress-identity.ts";
 import { createForwardAllow, type ForwardAllow } from "./forward-allow.ts";
-import { createProxyLogger, type ProxyLogger } from "./logger.ts";
+import {
+  createProxyLogger,
+  PROXY_SERVICE,
+  type ProxyLogger,
+} from "./logger.ts";
 import {
   connectionRoomBytesFor,
   connectionsWithin,
@@ -53,6 +57,7 @@ export async function main(
 ): Promise<{ readonly port: number; stop(): void | Promise<void> }> {
   const config = egressProxyConfigFromEnv(environment);
   const logger = createProxyLogger(config.logLevel, undefined, {
+    service: PROXY_SERVICE,
     version: environment.WERFT_VERSION?.trim() || "0.0.0-unknown",
   });
   if (config.gateway === null) {

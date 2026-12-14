@@ -16,7 +16,7 @@ import {
   memberships,
   users,
 } from "@werft-ai/db";
-import { createLogger } from "@werft-ai/observability";
+import { createLogger, setLogIdentity } from "@werft-ai/observability";
 import {
   callerFor,
   createAuthorizationPolicy,
@@ -33,6 +33,7 @@ import {
 } from "../api/auth.ts";
 import { generateInviteToken } from "../api/routes/access-control/invites.ts";
 import { withJobDatabase } from "../job-database.ts";
+import { LOG_SERVICES } from "../role-start.ts";
 
 // The web console's demo sign-ins for a local development stack, the same
 // on every machine (docs/quickstart.md "웹 콘솔 데모 계정"). Public on
@@ -296,5 +297,6 @@ async function main(): Promise<void> {
 }
 
 if (import.meta.main) {
+  setLogIdentity({ service: LOG_SERVICES.cli });
   await main();
 }
