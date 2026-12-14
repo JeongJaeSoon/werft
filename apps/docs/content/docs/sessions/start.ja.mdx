@@ -5,7 +5,7 @@ description: リポジトリ指定・省略、プレビューセッション、I
 
 SDK・HTTP API 開発者と Web コンソール利用者が、リポジトリの有無・モデル・プレビュー条件に合わせてセッションを開始し、一覧・共有範囲・エラーを扱う手順を説明する。
 
-セッションはエージェントの有効なリリースで動く会話である。セッションを作成すると最初のメッセージがターン 1 として受け付けられ、scheduler が作業用の worker コンテナを起動する（必要 scope: `sessions:write`）。以下の SDK 例は[SDK のインストール](/getting-started/install#クライアントを作る)で作った `werft` クライアントを、HTTP API 例は `API`・`KEY` シェル変数と `WERFT_AGENT_RELEASE_ID` 環境変数を使う（[エージェントの作成と公開](/agents/create)）。
+セッションはエージェントの有効なリリースで動く会話である。セッションを作成すると最初のメッセージがターン 1 として受け付けられ、scheduler が作業用の worker コンテナを起動する（必要 scope: `sessions:write`）。以下の SDK 例は[SDK のインストール](/getting-started/quickstart#create-a-client)で作った `werft` クライアントを、HTTP API 例は `API`・`KEY` シェル変数と `WERFT_AGENT_RELEASE_ID` 環境変数を使う（[エージェントの作成と公開](/agents/create)）。
 
 <Callout>
 例の `GATE-SPEC {…}` 文字列は[開発用サーバー](/run-server/dev-server)の fake モデル用スクリプトである。実際のモデルで起動したサーバーには通常の指示文を送る。
@@ -292,7 +292,7 @@ curl -sS -X PATCH "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" \
 
 ## エラー
 
-サーバーエラーは SDK では `APIError` として送出され、`isApiError(error, code)` で判別できる。`retryable` が `true` のエラーのみ同じ `Idempotency-Key` で再送でき、SDK は自動でリトライする（[クライアント設定とエラー](/getting-started/client#エラー)）。
+サーバーエラーは SDK では `APIError` として送出され、`isApiError(error, code)` で判別できる。`retryable` が `true` のエラーのみ同じ `Idempotency-Key` で再送でき、SDK は自動でリトライする（[クライアント設定とエラー](/sdk#errors)）。
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>

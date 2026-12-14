@@ -5,7 +5,7 @@ description: Start sessions with or without a repository, run previews, use Idem
 
 This guide shows SDK/HTTP API developers and web console users how to start a session with or without a repository, run preview sessions, and inspect session lists, share scopes, and errors.
 
-A session is a conversation that runs on an agent's active release. Creating a session queues the first message as turn 1 and lets the scheduler launch a worker container (required scope: `sessions:write`). The SDK examples below use the `werft` client from [Install the SDK](/getting-started/install#create-a-client), and the HTTP API examples use the `API` and `KEY` shell variables along with `WERFT_AGENT_RELEASE_ID` ([Create and deploy an agent](/agents/create)).
+A session is a conversation that runs on an agent's active release. Creating a session queues the first message as turn 1 and lets the scheduler launch a worker container (required scope: `sessions:write`). The SDK examples below use the `werft` client from [Install the SDK](/getting-started/quickstart#create-a-client), and the HTTP API examples use the `API` and `KEY` shell variables along with `WERFT_AGENT_RELEASE_ID` ([Create and deploy an agent](/agents/create)).
 
 <Callout>
 The `GATE-SPEC {…}` strings in the examples are scripts for the fake model on the [development server](/run-server/dev-server). On a server running a real model, send ordinary instructions instead.
@@ -292,7 +292,7 @@ Reference: [`PATCH /v1/sessions/{id}`](/reference/http-api/sessions/updateSessio
 
 ## Errors
 
-Server errors throw `APIError` in the SDK and can be checked with `isApiError(error, code)`. Only errors with `retryable: true` should be retried with the same `Idempotency-Key`; the SDK retries them automatically ([Client configuration and errors](/getting-started/client#errors)).
+Server errors throw `APIError` in the SDK and can be checked with `isApiError(error, code)`. Only errors with `retryable: true` should be retried with the same `Idempotency-Key`; the SDK retries them automatically ([Client configuration and errors](/sdk#errors)).
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
