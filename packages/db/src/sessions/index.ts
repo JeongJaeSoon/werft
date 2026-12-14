@@ -259,6 +259,7 @@ export {
   shareSessionForSources,
   turnsHoldPlace,
 } from "./turn-source-commands.ts";
+export { routineTurnStatuses } from "./usage-record.ts";
 export {
   confirmExecutionGone,
   readCheckpointPointer,

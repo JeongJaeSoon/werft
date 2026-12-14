@@ -2,6 +2,7 @@ import type {
   RoutineSchedule,
   RoutineSkipReason,
   RoutineTimeZone,
+  TurnStatus,
 } from "@werft-ai/contracts";
 import { AppError } from "@werft-ai/runtime-core";
 import type { Principal } from "../../access-control/index.ts";
@@ -143,6 +144,20 @@ export type RoutineRunSession = {
   noticeTs: string | null;
 };
 
+/** A run still `open`, with what ends it. */
+export type OpenRoutineRun = {
+  routine: RoutineRecord;
+  run: RoutineRunRecord;
+  /**
+   * The statuses of the turns the run's routine asked for in the run's
+   * session, from the run's own turn on, oldest first; empty with no session.
+   */
+  turns: TurnStatus[];
+};
+
+/** Scheduled times of one reason that did not run. */
+export type RoutineSkipCount = { reason: RoutineSkipReason; count: number };
+
 /** A move the state table does not allow, such as anything out of `deleted`. */
 export class RoutineTransitionRefusedError extends AppError {
   constructor(
@@ -159,14 +174,31 @@ export interface RoutineStore {
   create(input: RoutineCreateInput): Promise<RoutineRecord>;
   find(workspaceId: string, routineId: string): Promise<RoutineRecord | null>;
   /**
+   * The `on` routines made in a channel whose next run time has come,
+   * earliest first, `limit` at most. Nothing is held: `claim` reads each
+   * again.
+   */
+  due(limit: number): Promise<RoutineRecord[]>;
+  /**
    * Holds one `on` routine whose next run time has come, skipping any another
    * pass holds, and in the same transaction records what `decide` says: at
    * most one run per scheduled time, the next run time, the misses in a row.
-   * Null when none is due.
+   * With `only`, that routine or none. Null when none is due.
    */
   claim(
     decide: (claimed: ClaimedRoutine) => RoutineClaimDecision,
+    only?: { routineId: string },
   ): Promise<RoutineClaim | null>;
+  /**
+   * The runs still `open`, earliest scheduled time first, `limit` at most;
+   * with `after`, those past that run in the same order.
+   */
+  openRuns(limit: number, after?: RoutineRunRecord): Promise<OpenRoutineRun[]>;
+  /**
+   * What did not run between the routine's last run that opened and this
+   * one, by reason; a `server_down` record counts every time it covers.
+   */
+  skipsBefore(run: RoutineRunRecord): Promise<RoutineSkipCount[]>;
   /** `on` to `paused`. */
   pause(routineId: string, reason: RoutinePausedReason): Promise<RoutineRecord>;
   /** `paused` to `on` from `nextRunAt`, with no misses in a row. */

@@ -130,7 +130,10 @@ function world(allowed: readonly string[], routines: RoutineRecord[] = []) {
   };
   const store: RoutineStore = {
     create: unused,
+    due: unused,
     claim: unused,
+    openRuns: unused,
+    skipsBefore: unused,
     pause: unused,
     resume: unused,
     remove: unused,

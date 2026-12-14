@@ -1,5 +1,23 @@
 import type { UsageDecision } from "@werft-ai/platform";
+import { type SQL, sql } from "drizzle-orm";
 import type { Requester } from "../access-control/index.ts";
+
+/**
+ * The statuses of the turns a routine asked for in a session, from the turn
+ * `fromSequence` on, oldest first, as a value in another table's SQL.
+ */
+export function routineTurnStatuses(
+  sessionId: SQL,
+  routineId: SQL,
+  fromSequence: SQL,
+): SQL {
+  return sql`ARRAY(SELECT t."status" FROM "turns" t
+    WHERE t."session_id" = ${sessionId}
+      AND t."requester_kind" = 'routine'
+      AND t."requester_id" = ${routineId}::text
+      AND t."sequence" >= ${fromSequence}
+    ORDER BY t."sequence")`;
+}
 
 // What a turn, and the session's first one, keep of who asked and why they
 // could. A key with no person is the requester itself, and so is a Slack

@@ -1,0 +1,381 @@
+import {
+  type AuthorizationSubject,
+  formatSurfaceRef,
+  type RoutineSkipReason,
+  type SurfaceCeiling,
+  type SurfaceChannelKind,
+  type TurnStatus,
+  UNFINISHED_TURN_STATUSES,
+} from "@werft-ai/contracts";
+import { type Caller, SessionServiceError } from "../access-control/index.ts";
+import { RETRYABLE_SESSION_CODES } from "../conversations/conversation-tasks.ts";
+import type { ThreadSessionRouter } from "../conversations/thread-sessions.ts";
+import type { SessionLinkRecord } from "../surface/ports/session-link-store.ts";
+import type {
+  ClaimedRoutine,
+  OpenRoutineRun,
+  RoutineClaimDecision,
+  RoutineRecord,
+  RoutineRunRecord,
+  RoutineSkipCount,
+  RoutineStore,
+} from "./ports/routine-store.ts";
+import { countsTowardStop } from "./routine-stop.ts";
+import { routineTick } from "./routine-tick.ts";
+
+// The pass that opens a routine's runs: holds each routine whose time has
+// come, records a run or why there is none, posts the run's line, opens its
+// session under that line, and reads when its work is over.
+
+/** How late after its scheduled time a pass still starts a run. */
+export const ROUTINE_RUN_GRACE_MS = 10 * 60_000;
+
+/** A reason no run opens that is read before the pass holds the routine. */
+export type RoutineRunBlock = Extract<
+  RoutineSkipReason,
+  "agent_stopped" | "no_agent_admin" | "place_unreachable" | "budget_refused"
+>;
+
+/**
+ * What the pass records for the routine it holds. A down server and an open
+ * run before it are told first, as `routineTick` tells them; then `block`.
+ */
+export function routineRunDecision(
+  claimed: Pick<ClaimedRoutine, "routine" | "nowMs" | "previousRunOpen">,
+  block: RoutineRunBlock | null,
+): RoutineClaimDecision {
+  const { routine } = claimed;
+  if (routine.nextRunAt === null) {
+    throw new Error("routine pass: a held routine has no next run time");
+  }
+  const tick = routineTick({
+    schedule: routine.schedule,
+    timeZone: routine.timeZone,
+    dueAt: routine.nextRunAt,
+    nowMs: claimed.nowMs,
+    graceMs: ROUTINE_RUN_GRACE_MS,
+    paused: false,
+    previousRunOpen: claimed.previousRunOpen,
+  });
+  const skipped =
+    tick.start !== null && block !== null
+      ? { at: tick.start, reason: block, count: 1 }
+      : tick.skipped;
+  return {
+    start: skipped === null ? tick.start : null,
+    skipped,
+    nextRunAt: tick.nextRunAt,
+    countsAsMiss: skipped !== null && countsTowardStop(skipped.reason),
+  };
+}
+
+const UNFINISHED: ReadonlySet<TurnStatus> = new Set(UNFINISHED_TURN_STATUSES);
+
+/**
+ * Whether a run is over, read from the turns its routine asked for and not
+ * from its session, which a person may keep using. A turn cut off, or whose
+ * end is not known, leaves the run open: someone carries it on or closes it.
+ */
+export function routineRunEnd(
+  turns: readonly TurnStatus[],
+): "open" | "ended" | "failed" {
+  const last = turns.at(-1);
+  if (last === undefined || turns.some((status) => UNFINISHED.has(status))) {
+    return "open";
+  }
+  if (last === "completed") return "ended";
+  return last === "failed" || last === "cancelled" ? "failed" : "open";
+}
+
+/** The first line of every run's input, before the routine's own words. */
+export const ROUTINE_RUN_FIRST_LINE =
+  "This is a scheduled run of a routine. No one is watching it right now: do what you can without asking, and leave the result in this thread.";
+
+const SKIP_WORDS = {
+  previous_run_open: "the run before was still open",
+  server_down: "the server was down",
+  failed: "the run could not start",
+  agent_stopped: "the agent was stopped",
+  no_agent_admin: "the agent had no admin",
+  place_unreachable: "the channel could not be reached",
+  thread_work_stopped: "the work in the thread was stopped",
+  budget_refused: "the team budget took no more",
+} as const satisfies Record<RoutineSkipReason, string>;
+
+/**
+ * What a run's turn starts with: the fixed first line, one line counting the
+ * scheduled times that did not run since the last run, when there are any,
+ * and the routine's instructions. The same run always reads the same.
+ */
+export function routineRunInput(
+  instructions: string,
+  skips: readonly RoutineSkipCount[],
+): string {
+  const counted = (Object.keys(SKIP_WORDS) as RoutineSkipReason[]).flatMap(
+    (reason) => {
+      const count = skips
+        .filter((skip) => skip.reason === reason)
+        .reduce((sum, skip) => sum + skip.count, 0);
+      return count > 0 ? [{ reason, count }] : [];
+    },
+  );
+  const total = counted.reduce((sum, skip) => sum + skip.count, 0);
+  const skipLine =
+    total === 0
+      ? []
+      : [
+          `Scheduled times that did not run since the last run: ${total} (${counted
+            .map((skip) => `${SKIP_WORDS[skip.reason]}: ${skip.count}`)
+            .join(", ")}).`,
+        ];
+  return [ROUTINE_RUN_FIRST_LINE, ...skipLine, "", instructions].join("\n");
+}
+
+/** Where a run may open: the channel's binding and the agent's release now. */
+export type RoutineRunPlace = {
+  bindingId: string;
+  channelKind: SurfaceChannelKind | null;
+  ceiling: SurfaceCeiling;
+  releaseId: string;
+  /** The agent's Slack app as Werft keeps it. */
+  slackAppId: string;
+  /** The name of the person who made the routine; null once unknown. */
+  createdByName: string | null;
+};
+
+/** The run's line: not written yet, on its way, at `ts`, or never to arrive. */
+export type RoutineRunNotice = "pending" | "lost" | { ts: string };
+
+export type RoutinePassDeps = {
+  store: Pick<
+    RoutineStore,
+    | "due"
+    | "claim"
+    | "openRuns"
+    | "skipsBefore"
+    | "attachRunSession"
+    | "finishRun"
+  >;
+  /** Why no run of the routine may open now, or where one opens. */
+  placeOf(
+    routine: RoutineRecord,
+  ): Promise<
+    { block: RoutineRunBlock } | { block: null; place: RoutineRunPlace }
+  >;
+  /**
+   * The run's first line in the routine's channel, written once however
+   * often it is asked for.
+   */
+  notice(
+    routine: RoutineRecord,
+    run: RoutineRunRecord,
+    place: RoutineRunPlace,
+  ): Promise<RoutineRunNotice>;
+  threads: Pick<ThreadSessionRouter, "reserveLink" | "open">;
+  /** Takes back a link whose session was refused. */
+  dropUnopenedLink(link: SessionLinkRecord): Promise<void>;
+  newRequestId?: () => string;
+  logger: {
+    info(message: string, fields?: Record<string, unknown>): void;
+    warn(message: string, fields?: Record<string, unknown>): void;
+  };
+};
+
+/** The caller a routine's run asks as: its installation, for its agent, no person. */
+export function routineRunCaller(
+  routine: Pick<
+    RoutineRecord,
+    "id" | "workspaceId" | "agentId" | "installationId" | "channelId"
+  >,
+  place: Pick<RoutineRunPlace, "bindingId" | "channelKind" | "ceiling">,
+  requestId: string,
+): Caller {
+  const subject: AuthorizationSubject = {
+    principal: {
+      kind: "installation",
+      id: routine.installationId,
+      owner_id: routine.workspaceId,
+      workspace_id: routine.workspaceId,
+      // A run starts a session and adds turns: it answers no approval and
+      // controls no session.
+      scopes: ["sessions:read", "sessions:write"],
+    },
+    surface: {
+      kind: "slack",
+      binding_id: place.bindingId,
+      ...(place.channelKind === null
+        ? {}
+        : { channel_kind: place.channelKind }),
+      ceiling: place.ceiling,
+      agent_id: routine.agentId,
+      channel_id: routine.channelId,
+      routine_id: routine.id,
+    },
+  };
+  return {
+    ownerId: routine.workspaceId,
+    actor: {
+      principal: { kind: "installation", id: routine.installationId },
+      userId: null,
+      workspaceId: routine.workspaceId,
+      apiKeyId: null,
+      agentId: routine.agentId,
+      routineId: routine.id,
+    },
+    subject,
+    requestId,
+  };
+}
+
+export type RoutinePassResult = {
+  /** Runs opened, and scheduled times recorded as not run. */
+  opened: number;
+  skipped: number;
+  /** Runs whose session opened, and runs read as over. */
+  started: number;
+  ended: number;
+  failed: number;
+};
+
+/**
+ * One pass over the routines. Each scheduled time gets at most one run, and
+ * each run one line and one session, however often the pass runs and
+ * wherever one before it stopped: the run's row keys its line, the line's
+ * thread keys its link, the link keys its session. A run whose session is
+ * refused is recorded failed and not tried again.
+ */
+export async function runRoutinePass(
+  deps: RoutinePassDeps,
+  options: { limit: number; deadline: number; now?: () => number },
+): Promise<RoutinePassResult> {
+  const now = options.now ?? Date.now;
+  const result: RoutinePassResult = {
+    opened: 0,
+    skipped: 0,
+    started: 0,
+    ended: 0,
+    failed: 0,
+  };
+  const fail = async (run: RoutineRunRecord, reason: string) => {
+    await deps.store.finishRun(run.id, "failed");
+    result.failed += 1;
+    deps.logger.info("Routine run failed", {
+      routine_id: run.routineId,
+      run_id: run.id,
+      reason,
+    });
+  };
+
+  for (const routine of await deps.store.due(options.limit)) {
+    if (now() >= options.deadline) return result;
+    try {
+      const read = await deps.placeOf(routine);
+      const claim = await deps.store.claim(
+        (claimed) => routineRunDecision(claimed, read.block),
+        { routineId: routine.id },
+      );
+      if (claim?.run == null) continue;
+      if (claim.run.state === "skipped") {
+        result.skipped += 1;
+        deps.logger.info("Routine run skipped", {
+          routine_id: routine.id,
+          run_id: claim.run.id,
+          reason: claim.run.reason,
+        });
+      } else {
+        result.opened += 1;
+      }
+    } catch (error) {
+      deps.logger.warn("Routine not taken", {
+        routine_id: routine.id,
+        error: error instanceof Error ? error.message : "error",
+      });
+    }
+  }
+
+  const start = async ({ routine, run }: OpenRoutineRun) => {
+    // Stopped or deleted since the run opened: its session would be refused.
+    if (routine.state !== "on") return fail(run, `routine_${routine.state}`);
+    const read = await deps.placeOf(routine);
+    if (read.block !== null) return fail(run, read.block);
+    const { place } = read;
+    const notice = await deps.notice(routine, run, place);
+    if (notice === "pending") return;
+    if (notice === "lost") return fail(run, "notice_lost");
+    const link = await deps.threads.reserveLink({
+      workspaceId: routine.workspaceId,
+      installationId: routine.installationId,
+      surfaceBindingId: place.bindingId,
+      surfaceRef: formatSurfaceRef(routine.channelId, notice.ts),
+      channelId: routine.channelId,
+      threadId: notice.ts,
+      openedByTs: notice.ts,
+      agentId: routine.agentId,
+      releaseId: place.releaseId,
+      createdBy: null,
+    });
+    // A message under the line took its thread before the run did.
+    if (link.openedByTs !== notice.ts) return fail(run, "thread_taken");
+    let sessionId = link.sessionId;
+    if (sessionId === null) {
+      const message = routineRunInput(
+        routine.instructions,
+        await deps.store.skipsBefore(run),
+      );
+      try {
+        sessionId = await deps.threads.open(
+          routineRunCaller(
+            routine,
+            place,
+            deps.newRequestId?.() ?? crypto.randomUUID(),
+          ),
+          link,
+          { message, shareScope: undefined, parent: null },
+        );
+      } catch (error) {
+        if (!(error instanceof SessionServiceError)) throw error;
+        // What waiting may clear is tried again by the next pass.
+        if (RETRYABLE_SESSION_CODES.has(error.code)) return;
+        await deps.dropUnopenedLink(link);
+        return fail(run, error.code);
+      }
+    }
+    await deps.store.attachRunSession(run.id, {
+      sessionId,
+      // A session the run opened: nothing spent before it, its first turn.
+      sessionTokensAtStart: 0,
+      turnSequence: 1,
+      noticeTs: notice.ts,
+    });
+    result.started += 1;
+  };
+
+  // Every open run is read, a page at a time: one waiting on a person stays
+  // open for long, and must not keep the pass from the runs behind it.
+  let page = await deps.store.openRuns(options.limit);
+  while (page.length > 0) {
+    for (const open of page) {
+      if (now() >= options.deadline) return result;
+      const { run } = open;
+      try {
+        if (run.sessionId === null) {
+          await start(open);
+          continue;
+        }
+        const end = routineRunEnd(open.turns);
+        if (end === "open") continue;
+        await deps.store.finishRun(run.id, end);
+        result[end] += 1;
+      } catch (error) {
+        deps.logger.warn("Routine run not advanced", {
+          routine_id: run.routineId,
+          run_id: run.id,
+          error: error instanceof Error ? error.message : "error",
+        });
+      }
+    }
+    if (page.length < options.limit) break;
+    page = await deps.store.openRuns(options.limit, page.at(-1)?.run);
+  }
+  return result;
+}

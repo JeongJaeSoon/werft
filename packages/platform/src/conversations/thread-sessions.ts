@@ -46,7 +46,8 @@ export type ThreadOpening = {
   shareScope: "private" | "private_channel" | undefined;
   /** The session's parent and the channels its input already asked about. */
   parent: { conversationId: ConversationId; placeObserved?: string[] } | null;
-  origin: SessionOrigin;
+  /** The message behind it; absent when none is, as for a routine's run. */
+  origin?: SessionOrigin;
   /** The terms of a session opened as a task. */
   task?: SessionTask;
   /** The traceparent its first turn links back to: the Slack event's. */
@@ -224,7 +225,7 @@ export function createThreadSessionRouter(deps: {
                 ? {}
                 : { placeObserved: opening.parent.placeObserved }),
             }),
-        origin: opening.origin,
+        ...(opening.origin === undefined ? {} : { origin: opening.origin }),
         ...(opening.task === undefined ? {} : { task: opening.task }),
         ...(opening.traceContext === undefined
           ? {}
