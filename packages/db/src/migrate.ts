@@ -6,9 +6,15 @@ import {
 } from "@werft-ai/observability";
 import { type MigrationMeta, readMigrationFiles } from "drizzle-orm/migrator";
 import { Pool, type PoolClient } from "pg";
-import { MIGRATE_SERVICE } from "./app-role.ts";
 import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
 import { createEnforcedPool, type PoolTimeouts } from "./pool.ts";
+
+/**
+ * The `service` of the migrate step's lines. app-role.ts holds the same
+ * name: compose mounts that file from the checkout over the image's own, so
+ * a rollback pairs this file with an app-role.ts that may not export it.
+ */
+export const MIGRATE_SERVICE = "werft-migrate";
 
 // Drizzle's migrator applies every pending migration in one transaction, where
 // CREATE INDEX CONCURRENTLY is refused. A migration whose first line is this

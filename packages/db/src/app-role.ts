@@ -34,7 +34,7 @@ export interface AppRoleOptions {
 /** The role compose's x-app-database-url names. */
 export const APP_ROLE = "werft_app";
 
-/** The `service` of the migrate step's lines: migrate.ts's and this file's. */
+/** The `service` of the migrate step's lines, as migrate.ts names them. */
 export const MIGRATE_SERVICE = "werft-migrate";
 
 /**

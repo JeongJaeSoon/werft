@@ -269,7 +269,7 @@ describe("control host executable", () => {
           process.execPath,
           "run",
           "--preload",
-          `${import.meta.dir}/cli/test-support/exit-line.ts`,
+          `${import.meta.dir}/test-support/exit-line.ts`,
           `${import.meta.dir}/main.ts`,
           "admin",
         ],

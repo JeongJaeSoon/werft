@@ -1,13 +1,29 @@
 import { afterEach, expect, test } from "bun:test";
 import { createServer, type Socket } from "node:net";
+import { join } from "node:path";
 import {
   createLogger,
   MemoryLogSink,
   setLogIdentity,
 } from "@werft-ai/observability";
-import { main, migrateDatabase } from "./migrate.ts";
+import { MIGRATE_SERVICE as ROLE_STEP_SERVICE } from "./app-role.ts";
+import { MIGRATE_SERVICE, main, migrateDatabase } from "./migrate.ts";
 
 afterEach(() => setLogIdentity(undefined));
+
+test("the migrate step and the role step after it name their lines alike", () => {
+  expect(MIGRATE_SERVICE).toBe("werft-migrate");
+  expect(ROLE_STEP_SERVICE).toBe(MIGRATE_SERVICE);
+});
+
+test("migrate.ts loads nothing from app-role.ts: compose mounts that file from the checkout, so a rollback runs this one beside an app-role.ts of another release", async () => {
+  const source = await Bun.file(join(import.meta.dir, "migrate.ts")).text();
+  const loaded = new Bun.Transpiler({ loader: "ts" })
+    .scanImports(source)
+    .map(({ path }) => path.replace(/\.ts$/, ""));
+  expect(loaded).toContain("./pool");
+  expect(loaded).not.toContain("./app-role");
+});
 
 test("db:migrate names its lines werft-migrate, at the image's version", async () => {
   await expect(main({ WERFT_VERSION: "v7.7.7" })).rejects.toThrow(

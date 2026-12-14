@@ -175,17 +175,55 @@ async function firstLogLine(
   return first;
 }
 
+/** `entry` run with a line written as it exits, for one that logs none. */
+const withExitLine = (entry: string, ...argv: string[]) => [
+  "run",
+  "--preload",
+  "./apps/control-host/src/test-support/exit-line.ts",
+  entry,
+  ...argv,
+];
+
 describe("a command's lines name werft-cli, at the image's version", () => {
   test("one on a database of its own (runIoCommand)", async () => {
     expect(
       await firstLogLine(
-        [
-          "run",
-          "--preload",
-          "./apps/control-host/src/cli/test-support/exit-line.ts",
-          "apps/control-host/src/cli/budget-unknown.ts",
-          "list",
-        ],
+        withExitLine("apps/control-host/src/cli/budget-unknown.ts", "list"),
+        {},
+      ),
+    ).toMatchObject({
+      service: "werft-cli",
+      version: "v7.7.7",
+      message: "process exiting",
+    });
+  }, 60_000);
+
+  // The migrate container runs this one after db:migrate, with keys and
+  // grants on the same path.
+  test("the settings seed (runParsedDatabaseCommand)", async () => {
+    expect(
+      await firstLogLine(
+        withExitLine(
+          "apps/control-host/src/cli/settings.ts",
+          "seed",
+          "--document",
+          "/nonexistent/settings.json",
+        ),
+        {},
+      ),
+    ).toMatchObject({
+      service: "werft-cli",
+      version: "v7.7.7",
+      message: "process exiting",
+    });
+  }, 60_000);
+
+  test("the migrate container's config carry", async () => {
+    expect(
+      await firstLogLine(
+        withExitLine(
+          "apps/control-host/src/wiring/installation-config-carry.ts",
+        ),
         {},
       ),
     ).toMatchObject({
