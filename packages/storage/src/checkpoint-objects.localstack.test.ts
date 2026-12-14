@@ -442,3 +442,65 @@ localstackTest(
   },
   30_000,
 );
+
+// What a fork's copy rests on: the bytes of the version a checkpoint pinned
+// land under another session's key without passing through the caller,
+// whatever the source key holds by then, and the copy can be held on its own.
+localstackTest(
+  "a version is copied to another key inside the bucket, the copy is held apart from its source, and a version that is gone copies nothing",
+  async () => {
+    await withLocalstackBucket(
+      async ({ bucket, s3 }) => {
+        const store = createCheckpointObjectStore({ bucket, client: s3 });
+        const from =
+          "sessions/a/checkpoints/0000000003/att/pub/untracked/a b+c";
+        const to =
+          "sessions/b/checkpoints/0000000001/fork/0000000003/att/pub/x";
+        const pinned = (await store.putImmutable(from, encode("one\n"))) as {
+          version: string;
+        };
+        await s3.send(
+          new PutObjectCommand({
+            Body: encode("later\n"),
+            Bucket: bucket,
+            Key: from,
+          }),
+        );
+        const source = { bytes: 4, key: from, version: pinned.version };
+
+        const copy = await store.copy?.(source, to);
+
+        expect(copy).toEqual(expect.any(String));
+        expect(await store.get(to, copy)).toEqual(encode("one\n"));
+        await store.hold?.(to, copy as string);
+        expect(await store.head(to, copy)).toEqual({
+          bytes: 4,
+          held: true,
+          version: copy as string,
+        });
+        expect(await store.head(from, pinned.version)).toEqual({
+          bytes: 4,
+          version: pinned.version,
+        });
+
+        await s3.send(
+          new DeleteObjectCommand({
+            Bucket: bucket,
+            Key: from,
+            VersionId: pinned.version,
+          }),
+        );
+        expect(await store.copy?.(source, `${to}-again`)).toBeUndefined();
+        expect(await store.head(`${to}-again`)).toBeUndefined();
+        expect(
+          await store.copy?.(
+            { bytes: 4, key: "sessions/a/never", version: pinned.version },
+            `${to}-never`,
+          ),
+        ).toBeUndefined();
+      },
+      { objectLock: true, prefix: "checkpoint-objects-it" },
+    );
+  },
+  30_000,
+);
