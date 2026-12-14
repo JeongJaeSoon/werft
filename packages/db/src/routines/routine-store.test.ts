@@ -583,11 +583,12 @@ describe("routine store", () => {
     principal: { ownerId: world.workspaceId },
     receiptId: crypto.randomUUID(),
   });
+  // By name: receipts of one millisecond have no order on PGlite's clock.
   const receiptsOf = async (routineId: string) =>
     (
       await client.query<{ operation: string; result: unknown }>(
         `SELECT operation, result FROM receipts
-         WHERE target_ref->'resource'->>'id' = $1 ORDER BY created_at, operation`,
+         WHERE target_ref->'resource'->>'id' = $1 ORDER BY operation`,
         [routineId],
       )
     ).rows;
@@ -682,16 +683,16 @@ describe("routine store", () => {
     expect(moves[2]?.routine.nextRunAt).toBe(1_900_000_000_000);
     expect(await receiptsOf(routine.id)).toEqual([
       {
+        operation: "delete_routine",
+        result: { state_before: "on", state_after: "deleted" },
+      },
+      {
         operation: "pause_routine",
         result: { state_before: "on", state_after: "paused" },
       },
       {
         operation: "resume_routine",
         result: { state_before: "paused", state_after: "on" },
-      },
-      {
-        operation: "delete_routine",
-        result: { state_before: "on", state_after: "deleted" },
       },
     ]);
   });
