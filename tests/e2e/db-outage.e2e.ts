@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { Api, bash, e2eStack, poll, scripted } from "./client.ts";
 import { docker } from "./docker.ts";
-import { splitUnresolved } from "./outage-log.ts";
+import { heldOffHost, restartedLoops, splitUnresolved } from "./outage-log.ts";
 
 /**
  * The database is down for fifteen seconds under a running turn, on the
@@ -40,9 +40,12 @@ import { splitUnresolved } from "./outage-log.ts";
  *
  * One line is not an EAI_AGAIN failure: while the slack container restarts
  * its name is briefly empty in Docker's DNS, and the API says it holds that
- * host off at the addresses it last answered with. That is the product doing
- * what it is meant to, so splitUnresolved leaves those lines out of the count
- * and the count is printed; every other EAI_AGAIN line still fails the test.
+ * host off at the addresses it last answered with. The scheduler loop passes
+ * every 5 s, so it too can fail three passes in the outage, exit and leave
+ * its name empty for that moment. That is the product doing what it is meant
+ * to, so splitUnresolved leaves those lines out of the count, but only for a
+ * loop whose container's restart count rose since before the stop, and the
+ * count is printed; every other EAI_AGAIN line still fails the test.
  */
 const api = new Api(await e2eStack());
 const TIMEOUT = 600_000;
@@ -219,7 +222,12 @@ async function throughOutage(attempt: number): Promise<boolean> {
 
   const postgres = await container("postgres");
   const slack = await container("slack");
-  const slackRestarts = await restartCount(slack);
+  const scheduler = await container("scheduler");
+  const restartCounts = async () => ({
+    slack: await restartCount(slack),
+    scheduler: await restartCount(scheduler),
+  });
+  const restarts = await restartCounts();
   const apiContainer = await container("api");
   const holder = await createNameHolder(postgres);
   let stopAt = new Date();
@@ -259,7 +267,22 @@ async function throughOutage(attempt: number): Promise<boolean> {
     return `${log.stdout}${log.stderr}`.split("\n");
   };
   const outageLines = await logLines(apiContainer);
-  const { unresolved, heldOff } = splitUnresolved(outageLines);
+  // A loop that exited as the database came back is restarted a moment after
+  // the API's line about it: the loops such a line names are given ten
+  // seconds, and one that has not restarted by then is counted.
+  const named = new Set(outageLines.map(heldOffHost));
+  const broughtBack = await poll(
+    "the loops a held-off line names to restart",
+    10_000,
+    async () => {
+      const now = restartedLoops(restarts, await restartCounts());
+      const waiting = Object.keys(restarts).some(
+        (loop) => named.has(loop) && !now.has(loop),
+      );
+      return waiting ? null : now;
+    },
+  ).catch(async () => restartedLoops(restarts, await restartCounts()));
+  const { unresolved, heldOff } = splitUnresolved(outageLines, broughtBack);
   const slackUnresolved = (await logLines(slack)).filter((line) =>
     line.includes("EAI_AGAIN"),
   );
@@ -267,7 +290,7 @@ async function throughOutage(attempt: number): Promise<boolean> {
     /57P01|terminating connection due to administrator command/.test(line),
   );
   console.log(
-    `db outage: API log since the stop has ${unresolved.length} EAI_AGAIN lines (${heldOff.length} slack held-off lines not counted) and ${dropped.length} 57P01 lines; slack log has ${slackUnresolved.length} EAI_AGAIN lines`,
+    `db outage: API log since the stop has ${unresolved.length} EAI_AGAIN lines (${heldOff.length} held-off lines of restarted loops not counted; restarted: ${[...broughtBack].join(", ") || "none"}) and ${dropped.length} 57P01 lines; slack log has ${slackUnresolved.length} EAI_AGAIN lines`,
   );
   if (dropped[0] !== undefined) {
     console.log(`db outage: first 57P01 line: ${dropped[0].slice(0, 400)}`);
@@ -277,7 +300,9 @@ async function throughOutage(attempt: number): Promise<boolean> {
   // The name holder must not hide the outage: open connections still end 57P01.
   expect(dropped.length).toBeGreaterThan(0);
   const restarted = Date.now();
-  expect(await slackBack(slack, slackRestarts)).toBeGreaterThan(slackRestarts);
+  expect(await slackBack(slack, restarts.slack)).toBeGreaterThan(
+    restarts.slack,
+  );
   console.log(
     `db outage: slack loop back and passing ${Date.now() - restarted} ms after the API answered`,
   );

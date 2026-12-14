@@ -17,7 +17,7 @@ description: ユースケースごとに SDK を実際に呼ぶ小さな CLI サ
 
 ## 準備
 
-リポジトリのルートで `bun install --frozen-lockfile` を実行します。サンプルは workspace の `@werft-ai/sdk` を使い、ルートの `tsconfig.json` が型検査します。リポジトリの外では [`npm install @werft-ai/sdk`](/getting-started/install) でインストールし、同じファイルを Node 22.18 以上(`node discover.ts`)か Bun で動かします。実行ファイルが使うのは `@werft-ai/sdk` と Node の標準モジュールだけです。SDK はサーバーやスクリプトで使い、ブラウザーに API key を入れないでください。
+リポジトリのルートで `bun install --frozen-lockfile` を実行します。サンプルは workspace の `@werft-ai/sdk` を使い、ルートの `tsconfig.json` が型検査します。リポジトリの外では [`npm install @werft-ai/sdk`](/getting-started/quickstart) でインストールし、同じファイルを Node 22.18 以上(`node discover.ts`)か Bun で動かします。実行ファイルが使うのは `@werft-ai/sdk` と Node の標準モジュールだけです。SDK はサーバーやスクリプトで使い、ブラウザーに API key を入れないでください。
 
 1. 自分のスタックを `scripts/local.sh up --fake-model` で起動します([開発用サーバーの実行](/run-server/dev-server))。実際のモデル key は要りません。メッセージ中の `GATE-SPEC` は FAKE モデルが再生する台本なので、実際のモデルでは使いません。
 2. Web コンソールに admin でログインします。

@@ -12,7 +12,7 @@ Werft는 설정하기 전까지 OpenTelemetry trace를 내보내지 않는다(�
 | 무엇 | 어디서 |
 | --- | --- |
 | 세션에서 일어난 일(모델 답변, 도구 호출과 결과, 권한 요청, 상태 변화) | 이벤트 스트림 `GET /v1/sessions/{id}/events`([스트리밍 받기](/messages/streaming)) |
-| 명령 하나의 결과 | receipt `GET /v1/receipts/{id}`([receipt](/approvals/receipt)) |
+| 명령 하나의 결과 | receipt `GET /v1/receipts/{id}`([receipt](/approvals/request#receipts)) |
 | 비용과 token | `GET /v1/sessions/{id}/usage`([상태와 수명](/sessions/lifecycle#사용량)) |
 | 서버 상태 | `GET /readyz`, API·worker의 stdout JSON 로그 |
 
