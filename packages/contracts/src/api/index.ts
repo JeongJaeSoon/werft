@@ -27,6 +27,7 @@ export * from "./pull-request.ts";
 export * from "./push-request.ts";
 export * from "./receipt.ts";
 export * from "./repository-ceiling.ts";
+export * from "./routines.ts";
 export * from "./session.ts";
 export * from "./session-outcome.ts";
 export * from "./skill-repositories.ts";
