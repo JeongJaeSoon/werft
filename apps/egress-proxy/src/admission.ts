@@ -46,26 +46,38 @@ export function createAdmission(options: {
    * may be open when unset.
    */
   waitRoom?: number | WaitRoom;
+  /**
+   * Memory the open slots may hold together, and what each takes when it is
+   * given: a slot is free only while both the count and these bytes have
+   * room. Bytes are not counted when unset or without a room.
+   */
+  bytes?: { room: number | undefined; each: number };
 }): Admission {
   const { total, perClient: perClientMax } = options;
   const room =
     typeof options.waitRoom === "object"
       ? options.waitRoom
       : createWaitRoom(options.waitRoom ?? total);
+  const byteRoom = options.bytes?.room ?? Number.POSITIVE_INFINITY;
+  const each = options.bytes?.each ?? 0;
   let open = 0;
+  let held = 0;
   const perClient = new Map<string, number>();
   const waiting = new Map<string, Waiter[]>();
   let waitingCount = 0;
   const full = (client: string) => (perClient.get(client) ?? 0) >= perClientMax;
+  const free = () => open < total && held + each <= byteRoom;
 
   function take(client: string): () => void {
     open += 1;
+    held += each;
     perClient.set(client, (perClient.get(client) ?? 0) + 1);
     let released = false;
     return () => {
       if (released) return;
       released = true;
       open -= 1;
+      held -= each;
       const left = (perClient.get(client) ?? 1) - 1;
       if (left <= 0) perClient.delete(client);
       else perClient.set(client, left);
@@ -84,7 +96,7 @@ export function createAdmission(options: {
   }
 
   function serveWaiting(): void {
-    while (open < total) {
+    while (free()) {
       let next: Waiter | undefined;
       for (const [client, queue] of waiting) {
         if (full(client)) continue;
@@ -104,10 +116,10 @@ export function createAdmission(options: {
 
   return {
     full,
-    taken: () => open >= total,
+    taken: () => !free(),
     waiting: () => waitingCount,
     admit(client, gone) {
-      if (open < total && !full(client)) return Promise.resolve(take(client));
+      if (free() && !full(client)) return Promise.resolve(take(client));
       if (gone.aborted || room.waiting >= room.size) {
         return Promise.resolve(null);
       }

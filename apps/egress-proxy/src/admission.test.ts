@@ -1,5 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { createAdmission, createWaitRoom } from "./admission.ts";
+import { TUNNEL_BYTES } from "./open-files.ts";
 
 describe("admission", () => {
   const never = () => new AbortController().signal;
@@ -100,6 +101,44 @@ describe("admission", () => {
     line.admit("b", never());
     expect(line.waiting()).toBe(2);
     expect(await line.admit("b", never())).toBeNull();
+  });
+
+  test("with bytes counted, work waits once the next one's bytes do not fit, though the count has room, and goes in when one gives its bytes back", async () => {
+    const line = createAdmission({
+      total: 100,
+      perClient: 100,
+      bytes: { room: 2 * TUNNEL_BYTES, each: TUNNEL_BYTES },
+    });
+    const first = await line.admit("a", never());
+    await line.admit("b", never());
+    expect(line.taken()).toBe(true);
+    const third = line.admit("c", never());
+    expect(await stateOf(third)).toBe("waiting");
+    first?.();
+    // A release given twice gives its bytes back once.
+    first?.();
+    expect(typeof (await third)).toBe("function");
+    expect(await stateOf(line.admit("d", never()))).toBe("waiting");
+  });
+
+  test("with bytes counted and two waiting, one slot given back lets in one, and the other waits for the next", async () => {
+    const line = createAdmission({
+      total: 100,
+      perClient: 100,
+      bytes: { room: 2 * TUNNEL_BYTES, each: TUNNEL_BYTES },
+    });
+    const a = await line.admit("a", never());
+    const b = await line.admit("b", never());
+    const c = line.admit("c", never());
+    const d = line.admit("d", never());
+    expect(line.waiting()).toBe(2);
+    a?.();
+    expect(typeof (await c)).toBe("function");
+    expect(await stateOf(d)).toBe("waiting");
+    expect(line.waiting()).toBe(1);
+    b?.();
+    expect(typeof (await d)).toBe("function");
+    expect(line.waiting()).toBe(0);
   });
 
   test("a waiter that goes gives its place back at once, and the next may wait in it", async () => {
