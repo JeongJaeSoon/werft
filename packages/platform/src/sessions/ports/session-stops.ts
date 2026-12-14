@@ -22,6 +22,11 @@ export type StopQueuedResult =
    * with nothing to resume from. Nothing was cancelled or marked.
    */
   | { outcome: "recovery_required" }
+  /**
+   * The key was used for the other of a stop and a restart on this session:
+   * nothing was replayed, cancelled or marked.
+   */
+  | { outcome: "conflict" }
   | {
       outcome: "cancelled";
       /** How many queued turns were cancelled. */

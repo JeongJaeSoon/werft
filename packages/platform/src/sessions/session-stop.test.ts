@@ -256,6 +256,19 @@ describe("restart", () => {
     expect(await held.restarted()).toEqual({ outcome: "recovery_required" });
     expect(held.calls).not.toContain("interrupt");
   });
+
+  test("under a key the other of a stop and a restart used is IDEMPOTENCY_CONFLICT, with nothing interrupted", async () => {
+    const run = stopWith({ outcome: "conflict" });
+    for (const asked of [run.result, run.restarted()]) {
+      const error = await asked.then(
+        () => null,
+        (thrown: unknown) => thrown,
+      );
+      expect(error).toBeInstanceOf(SessionServiceError);
+      expect((error as SessionServiceError).code).toBe("IDEMPOTENCY_CONFLICT");
+    }
+    expect(run.calls).toEqual(["cancel", "cancel"]);
+  });
 });
 
 describe("stoppedBefore", () => {

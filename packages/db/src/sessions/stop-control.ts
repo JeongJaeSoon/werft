@@ -89,10 +89,12 @@ export function createPostgresSessionStops(
           attempt,
         });
         if (session === null) return { outcome: "not_found" };
+        const kind = input.restart ? "restart" : "stop";
         // A retry of this stop: what it did then, not what is running now,
         // even once the session has closed since.
         const [done] = await tx
           .select({
+            kind: sessionStops.kind,
             cancelled: sessionStops.cancelled,
             runningTurnId: sessionStops.runningTurnId,
           })
@@ -105,10 +107,12 @@ export function createPostgresSessionStops(
           )
           .limit(1);
         if (done !== undefined) {
+          if (done.kind !== kind) return { outcome: "conflict" };
           // Only that stop records a task cancelled while nothing ran.
           return {
             outcome: "cancelled",
-            ...done,
+            cancelled: done.cancelled,
+            runningTurnId: done.runningTurnId,
             closed:
               session.admissionState === "closed" &&
               session.taskClosedReason === "cancelled" &&
@@ -188,6 +192,7 @@ export function createPostgresSessionStops(
         await tx.insert(sessionStops).values({
           sessionId,
           idempotencyKey: input.idempotencyKey,
+          kind,
           ...result,
         });
         return { outcome: "cancelled", ...result, closed };

@@ -128,6 +128,15 @@ describe("restart route", () => {
     ).toEqual({ status: 409, code: "RECOVERY_REQUIRED" });
   });
 
+  test("a key a stop of the session used is 409 IDEMPOTENCY_CONFLICT, and nothing is interrupted", async () => {
+    const reused = restart({ outcome: "conflict" });
+    expect(await errorOf(reused.response)).toEqual({
+      status: 409,
+      code: "IDEMPOTENCY_CONFLICT",
+    });
+    expect(reused.interrupts).toHaveLength(0);
+  });
+
   test("an unknown session is 404", async () => {
     expect(await errorOf(restart({ outcome: "not_found" }).response)).toEqual({
       status: 404,

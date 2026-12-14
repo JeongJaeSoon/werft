@@ -7,6 +7,7 @@ import {
 } from "../access-control/index.ts";
 import type { createInterruptService } from "./interrupt-service.ts";
 import type { SessionStops } from "./ports/session-stops.ts";
+import { idempotencyConflict } from "./session-service.ts";
 
 export type SessionStopResult =
   /** The running turn was interrupted, or queued input cancelled, or both. */
@@ -95,6 +96,7 @@ export function createSessionStop(deps: {
     if (queued.outcome === "not_found") {
       throw NOT_FOUND();
     }
+    if (queued.outcome === "conflict") idempotencyConflict();
     if (queued.outcome !== "cancelled") return queued;
     let interrupted = false;
     if (queued.runningTurnId !== null) {
@@ -143,7 +145,8 @@ export function createSessionStop(deps: {
     /**
      * A stop that also opens a new context: the conversation so far is given
      * up, and the workspace, the thread and the session itself stay. Nothing
-     * is run again. Asked under the same key, it marks nothing a second time.
+     * is run again. Asked under the same key, it marks nothing a second time;
+     * under a key a stop of the session used, it is IDEMPOTENCY_CONFLICT.
      * `refusals: "thrown"` is for a caller that answers the policy's own
      * error (the API); a thread is told `not_permitted` either way.
      */

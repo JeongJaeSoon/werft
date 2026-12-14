@@ -225,6 +225,83 @@ describe("asking for a restart", () => {
     expect((await sessionRow(before.id)).contextRestartRequestedAt).toBeNull();
   });
 
+  test("under a key a stop of the session used is a conflict, with nothing cancelled or marked, and a stop under a restart's key is too", async () => {
+    const worker = await claimedSession(db, gateway, {
+      ownerId: crypto.randomUUID(),
+    });
+    await ranFirstTurn(worker);
+    const session = await sessionRow(worker.sessionId);
+    const stops = createPostgresSessionStops(db);
+    const stop = (idempotencyKey: string) =>
+      stops.cancelQueued({
+        principal: { ownerId: session.ownerId },
+        sessionId: session.id,
+        idempotencyKey,
+      });
+    expect(await stop("restart:first")).toMatchObject({
+      outcome: "cancelled",
+    });
+    await send(session.id, session.ownerId, "after the stop");
+    const stopped = await sessionRow(session.id);
+
+    expect(await restart(session)).toEqual({ outcome: "conflict" });
+    expect(await sessionRow(session.id)).toMatchObject({
+      contextRestartRequestedAt: null,
+      revision: stopped.revision,
+    });
+    expect(
+      await db
+        .select({ status: turns.status })
+        .from(turns)
+        .where(and(eq(turns.sessionId, session.id), eq(turns.sequence, 2))),
+    ).toEqual([{ status: "queued" }]);
+
+    expect(await restart(session, "second")).toMatchObject({
+      outcome: "cancelled",
+      cancelled: 1,
+    });
+    expect(await stop("restart:second")).toEqual({ outcome: "conflict" });
+  });
+
+  test("replays a stop under its key as a stop and a restart as a restart", async () => {
+    const worker = await claimedSession(db, gateway, {
+      ownerId: crypto.randomUUID(),
+    });
+    await ranFirstTurn(worker);
+    const session = await sessionRow(worker.sessionId);
+    const stop = () =>
+      createPostgresSessionStops(db).cancelQueued({
+        principal: { ownerId: session.ownerId },
+        sessionId: session.id,
+        idempotencyKey: "stop:first",
+      });
+    await send(session.id, session.ownerId, "before the stop");
+    const first = await stop();
+    expect(first).toEqual({
+      outcome: "cancelled",
+      cancelled: 1,
+      runningTurnId: null,
+      closed: false,
+    });
+    expect(await stop()).toEqual(first);
+    expect((await sessionRow(session.id)).contextRestartRequestedAt).toBeNull();
+
+    await send(session.id, session.ownerId, "before the restart");
+    const restarted = await restart(session);
+    expect(restarted).toEqual({
+      outcome: "cancelled",
+      cancelled: 1,
+      runningTurnId: null,
+      closed: false,
+    });
+    const marked = await sessionRow(session.id);
+    expect(marked.contextRestartRequestedAt).not.toBeNull();
+    expect(await restart(session)).toEqual(restarted);
+    expect(await sessionRow(session.id)).toMatchObject({
+      revision: marked.revision,
+    });
+  });
+
   test("is refused, with nothing cancelled or marked, where an operator decides how the session goes on", async () => {
     const worker = await claimedSession(db, gateway, {
       ownerId: crypto.randomUUID(),

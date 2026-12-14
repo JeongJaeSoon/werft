@@ -1465,6 +1465,11 @@ export const sessionStops = pgTable(
       .notNull()
       .references(() => sessions.id, { onDelete: "cascade" }),
     idempotencyKey: text("idempotency_key").notNull(),
+    // Which request the row replays: a key used for one is a conflict for
+    // the other.
+    kind: text({ enum: ["stop", "restart"] })
+      .notNull()
+      .default("stop"),
     cancelled: integer().notNull(),
     // The turn sequence the stop interrupted; null when none was running.
     runningTurnId: text("running_turn_id"),
