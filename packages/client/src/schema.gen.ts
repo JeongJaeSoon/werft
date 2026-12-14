@@ -7336,6 +7336,7 @@ export interface components {
             workspace_enforce?: "warn" | "fail" | "off";
             max_turn_seconds?: number;
             provider_max_retries?: number;
+            worker_idle_sec?: number;
             session_archive_after_days?: 0 | number;
             session_archive_dry_run?: boolean;
             session_cleanup_after_days?: 0 | number;
@@ -11053,6 +11054,12 @@ export interface components {
                 saved: boolean;
                 blocked: boolean;
             };
+            worker_idle_sec: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
             session_archive_after_days: {
                 value: 0 | number;
                 default: 0 | number;
@@ -11232,6 +11239,12 @@ export interface components {
                 blocked: boolean;
             };
             provider_max_retries: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
+            worker_idle_sec: {
                 value: number;
                 default: number;
                 saved: boolean;
@@ -27241,6 +27254,12 @@ export interface operations {
                      *         "saved": false,
                      *         "blocked": false
                      *       },
+                     *       "worker_idle_sec": {
+                     *         "value": 1800,
+                     *         "default": 1800,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
                      *       "session_archive_after_days": {
                      *         "value": 180,
                      *         "default": 180,
@@ -27501,6 +27520,12 @@ export interface operations {
                      *       "provider_max_retries": {
                      *         "value": 2,
                      *         "default": 2,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "worker_idle_sec": {
+                     *         "value": 1800,
+                     *         "default": 1800,
                      *         "saved": false,
                      *         "blocked": false
                      *       },
