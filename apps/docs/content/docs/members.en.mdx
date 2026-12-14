@@ -1,115 +1,138 @@
 ---
-title: "Inviting members"
-description: Create an invite link and hand it over, and accept it with a password or a sign-in provider
+title: "Members and teams"
+description: Invite, change roles for, and disable workspace members, and manage teams and team roles (lead and member).
 ---
 
-People join a workspace through an invite link. An admin creates a link for the person's email and role and hands it over directly. When that person opens the link and accepts, they become a member. The platform does not send email.
+This page explains how workspace admins invite members, change workspace roles, disable or re-enable accounts, and manage teams and team roles (`lead` and `member`).
+
+A workspace has two roles: `admin` and `member`. Because Werft does not send invitation emails, an admin creates an invite link and hands it directly to the invitee, who opens the link to join. Teams group members so they can be assigned as an agent's responsible team or admin.
 
 ## Creating an invite link
 
-On the **Members** screen of the web console, click **Invite member**, enter the email and role, and click **Create invite link**. Calling `POST /v1/invites` (`email`, `role`) with the web login cookie does the same.
+Only workspace admins can create invites (a `member` receives `403 FORBIDDEN`).
 
-- Admins invite. A member calling it gets 403 `FORBIDDEN`.
-- The role is admin or member.
-- The link is shown once, at the moment it is created. The server stores only a hash of the token. If you close the window without copying it, you cannot see it again; revoke the invite and create a new one.
-- The link can be used for 7 days. The expiry time is shown under the link and in the invite list. An invite past its expiry stays in the list as **Expired**.
-- Addresses are compared trimmed and in lower case. Inviting the same address again revokes the earlier invite, and only the new link works.
-- An address that is already a member gets 409 `ALREADY_EXISTS` (`reason_code: already_member`). The same goes for a suspended member.
-- Reactivate a deactivated member from the list. The console says the same when you try to invite that address. An account with a password can also be invited again and accept with its password, which turns the membership back on, but it cannot accept with the provider button (409). An account that only signed in with a provider cannot come back through an invite: it has no password, so accepting with a password gets 401, and accepting with the provider gets 409.
+1. On the **Members** screen of the web console, click **Invite member**.
+2. Enter the email address and role (`admin` or `member`), then click **Create invite link** (web cookie API: `POST /v1/invites`).
+3. Copy the link shown once immediately after creation and send it to the invitee. The server stores only a hash of the token; if you close the dialog without copying it, revoke the invite and create a new one.
 
-Each invite leaves an `invite_member` receipt.
+Invite links follow these rules:
+
+- Links stay valid for 7 days. Expiry times appear below the link and in the invite list, where expired invites remain marked **Expired**.
+- Emails are trimmed and compared in lower case. Inviting the same address again revokes the earlier invite so only the new link works.
+- Addresses that are already members (including suspended accounts) return `409 ALREADY_EXISTS` (`reason_code: already_member`).
+- Reactivate a deactivated member from the list instead of inviting them. An account with a password can still reactivate via a new invite and password acceptance, but provider buttons return `409`; an account that only ever used a provider cannot return through an invite (`401` on password, `409` on provider).
+- Each created invite writes an `invite_member` receipt.
 
 <a id="api-응답" />
 ### API response
 
-`POST /v1/invites` returns 201 with the fields below. The link appears only in this response, once. The response carries `Cache-Control: no-store`, and neither the token nor the link appears in the invite list (`GET /v1/invites`) or in the server logs.
+`POST /v1/invites` returns `201` with `Cache-Control: no-store` and shows the link only once. Neither the token nor the link appears in `GET /v1/invites` or server logs.
 
 | Field | Contents |
 | --- | --- |
-| `invite_id` | The invite's id. Use it to revoke the invite |
-| `invite_token` | The token that accepts the invite |
-| `accept_path` | The path of the accept screen, in the form `/invite/<invite_token>` |
-| `accept_url` | The link to hand to the invitee: `accept_path` on `CONSOLE_ORIGIN`, in the form `https://console.example.com/invite/<invite_token>`. `null` when `CONSOLE_ORIGIN` is not set |
-| `expires_at` | When the invite expires |
+| `invite_id` | Invite ID used for revocation |
+| `invite_token` | Single-use acceptance token |
+| `accept_path` | Accept screen path (`/invite/<invite_token>`) |
+| `accept_url` | Full link (`CONSOLE_ORIGIN` + `accept_path`), or `null` when `CONSOLE_ORIGIN` is unset |
+| `expires_at` | Expiry timestamp |
 
-Set `CONSOLE_ORIGIN` and `accept_url` holds the complete link. Without it, append `accept_path` directly to the console's origin (`scheme://host[:port]`, for example `https://console.example.com`) and hand that over. Appended to a console page's address (such as `…/members`), it does not open the accept screen.
+When `CONSOLE_ORIGIN` is unset, append `accept_path` directly to the console's origin (`scheme://host[:port]`, for example `https://console.example.com`). Appending it to a subpage URL such as `…/members` will not open the accept screen.
 
 ## Revoking an invite
 
-Click **Revoke** next to a pending invite. Through the API it is `DELETE /v1/invites/{id}`, which returns 204.
+Click **Revoke** beside a pending invite or call `DELETE /v1/invites/{id}`. Revoking writes a `revoke_invite` receipt.
 
 | Situation | Response |
 | --- | --- |
-| A pending invite | 204. The link can no longer be accepted (410) |
-| An invite already revoked | 204. Nothing changes |
-| An invite already accepted | 409 `INVITE_USED` |
-| An unknown id | 404 |
+| Pending invite | `204` (link returns `410` thereafter) |
+| Already revoked | `204` (no change) |
+| Already accepted | `409 INVITE_USED` |
+| Unknown ID | `404` |
 
-Revoking leaves a `revoke_invite` receipt.
+## Accepting an invite
 
-## Accepting with a password
+Invite tokens are single-use. Accepting signs the person in immediately and writes an `accept_invite` receipt.
 
-When the person opens the link, the **Accept invite** screen appears. They first choose whether they already have an account under the invited email.
+### Accepting with a password
 
-- **No, I am new here**: enter a new password (12 characters or more) and a name. An account is created under that email and joins with the invite's role. A blank name is taken from the email.
-- **Yes, I have an account**: enter the password you use now. The password does not change. A wrong password gets 401 and the invite is not spent.
+1. Open the invite link to reach the **Accept invite** screen.
+2. Choose **No, I am new here** to set a new password (12 characters or more) and optional name (defaults to the email), or choose **Yes, I have an account** to enter your current password (unchanged; a wrong password returns `401` and leaves the invite unspent).
 
-This choice only changes the fields on the screen. The server decides by whether an account exists under the invited email, not by the answer. If that account already exists, the password entered is checked against its current password even after choosing **No, I am new here** (401 if wrong), and the name is not used.
+This toggle changes only the form fields. The server checks whether an account already exists under the invited email: if one exists, even choosing **No, I am new here** verifies the entered password against the existing account and ignores the name field.
 
-Accepting signs the person in right away. An invite token is used once.
+### Accepting with a sign-in provider
 
-## Accepting with a sign-in provider
+When a [sign-in provider](/run-server/self-hosting/sso) is enabled, provider buttons (such as **Join with Keycloak**) appear under **Join without a password** (or alone when password login is disabled).
 
-When a [sign-in provider](/run-server/self-hosting/sso) is on, the accept screen also shows a button per provider (for example **Join with Keycloak**) under **Join without a password**. When the installation has turned password login off, only the provider buttons appear.
+1. Click a provider button and complete sign-in at the provider.
+2. When the provider vouches for an unlinked account, Werft creates a passwordless account using the invited email and role.
 
-The button goes to the provider's sign-in screen and comes back. When the provider vouches for an account that is not yet linked to any user, an account is created and the invite is spent. The account's email is the invited address, not the one the provider sent, and its role is the invite's role. An account created through a provider has no password.
+If the provider side refuses, the invite stays unspent so the person can retry. Allowed domains, verified email rules, and existing-account linking are covered in [Configure SSO sign-in](/run-server/self-hosting/sso).
 
-When the provider side refuses, the callback screen says why. In every case the invite is not spent, so the person can open the link again and retry.
+### Acceptance errors and unusable links
 
-| What the screen says | Why |
-| --- | --- |
-| This account cannot join here | The account is outside the provider's allowed domains |
-| You can't join with this sign-in provider right now | The provider was deleted or turned off |
-| Joining started at a different address than the one it came back to | The provider sent the browser back to a different address than the one the link was opened at, or the person stayed on the provider's screen for more than 10 minutes and the flow ended. Open the link again at the console's canonical address |
-| This provider account is already connected to another user | 409 `ALREADY_EXISTS`. Another user already signs in with that provider account |
-| This provider account can't be connected to the console account with the same email | 409 `LOGIN_LINK_REQUIRED`. An account under the invited email already exists, and the provider did not prove that address (it proved a different one or none), or the account is suspended or a deactivated member, or another account of the same provider is already connected to it |
-| Could not join | 401. The provider said `email_verified: false` for the account (whatever the setting), or a provider that requires a verified email did not send an address or `email_verified: true`, or the provider's answer could not be verified, or the invite was revoked or expired meanwhile. The server does not say which |
-| Joining was not completed | The person gave up on the provider's screen |
-
-The allowed domain and verified email rules, and what happens when an account with the invited address already exists, are in [Configure SSO sign-in](/run-server/self-hosting/sso).
-
-## Links that cannot be used
-
-| Screen | Response | Why |
+| Screen message | Response code | Cause |
 | --- | --- | --- |
-| This invite cannot be used | 410 `INVITE_EXPIRED` | It was revoked, replaced by a new invite to the same address, or 7 days passed. An unknown token gets the same answer |
-| This invite was already accepted | 409 `INVITE_USED` | This link was already accepted. Sign in on the login screen |
-| You are already a member of this workspace | — | The account signed in now is already a member. To accept with another account, log out and open the link again |
+| This invite cannot be used | `410 INVITE_EXPIRED` | Revoked, replaced by a newer invite, past 7 days, or unknown token |
+| This invite was already accepted | `409 INVITE_USED` | Invite was already accepted (sign in on the login screen) |
+| You are already a member of this workspace | — | Signed-in account is already a member (log out to use another account) |
+| This account cannot join here | — | Account is outside the provider's allowed domains |
+| You can't join with this sign-in provider right now | — | Provider was deleted or turned off |
+| Joining started at a different address than the one it came back to | — | Console canonical origin mismatch or flow stayed on provider over 10 minutes |
+| This provider account is already connected to another user | `409 ALREADY_EXISTS` | Provider account is already linked to a different user |
+| This provider account can't be connected to the console account with the same email | `409 LOGIN_LINK_REQUIRED` | Email unproven, account suspended/deactivated, or another account of that provider already linked |
+| Could not join | `401` | `email_verified: false`, missing verified email, invalid provider response, or invite revoked/expired |
+| Joining was not completed | — | Sign-in was cancelled on the provider screen |
 
-If needed, ask the person who invited you for a new link. Accepting leaves an `accept_invite` receipt.
+## Change roles and disable members
 
-## Change a role
+Workspace admins change roles and disable or re-enable members on the **Members** screen or via web-cookie APIs.
 
-On the **Members** screen, open the row menu (`Menu for <name>`) and choose **Edit member**. Pick a role and the dialog shows `If you change it, <name>'s role is <role>.`; the role changes only after you press **Change role**. Calling `PATCH /v1/members/{user_id}` (`role`) with a web login cookie does the same. The role is admin or member.
+### Change a role
 
-- What the person can do changes to match the new role as soon as you confirm.
-- An admin changes roles. A member who calls it gets 403 `FORBIDDEN`.
-- You cannot change your own role (403 `SELF_PROTECTED`), and you cannot demote the only admin to member (409 `LAST_ADMIN`). Make someone else an admin first.
-- The role of a person whose account is suspended (409 `ACCOUNT_DISABLED`) or of a disabled member (409 `MEMBER_DISABLED`) cannot change. Lift the suspension or re-enable the member first.
-- If the person already has that role the answer is 200 and nothing is written. A change leaves a `change_member_role` receipt.
+1. Open the row menu (`Menu for <name>`) on the **Members** screen and choose **Edit member**.
+2. Pick `admin` or `member`, check the confirmation text (`If you change it, <name>'s role is <role>.`), and click **Change role** (API: `PATCH /v1/members/{user_id}`).
 
-## Disable and re-enable
+The new role takes effect immediately and writes a `change_member_role` receipt (selecting the current role returns `200` with no write).
 
-To remove someone, choose **Disable** in the row menu and confirm in the dialog. It is the same as `POST /v1/members/{user_id}/disable` (body `{}` or `{"reason": "…"}`).
+### Disable and re-enable
 
-- Their web logins and their personal API keys in this workspace stop working right away. Agent keys are untouched.
-- Sessions they started wait until an admin takes them over.
-- You cannot disable yourself (403 `SELF_PROTECTED`) or the only admin (409 `LAST_ADMIN`).
-- If the person was the last admin of some agents, the screen names those agents (the API lists them in `agents_left_without_admin`) and tells you to add an active member to their responsible team.
-- Disabling leaves a `disable_member` receipt.
+1. Choose **Disable** in the row menu and confirm (API: `POST /v1/members/{user_id}/disable` with `{}` or `{"reason": "…"}`).
+2. Disabling immediately cuts web logins and personal API keys in this workspace (agent keys stay active), pauses sessions started by that person until an admin takes them over, and writes a `disable_member` receipt. If the person was the last admin of any agents, the screen and `agents_left_without_admin` list them so you can add an active member to their responsible teams.
+3. Click **Re-enable** (`POST /v1/members/{user_id}/enable`) to restore membership only; previously cut logins and personal keys do not return, so the user must sign in again and issue new keys.
 
-**Re-enable** (`POST /v1/members/{user_id}/enable`) restores the membership only. The logins and personal keys that were cut do not come back, so the person logs in again and gets new keys. A person whose account is suspended cannot be re-enabled here (409 `ACCOUNT_DISABLED`). Taking over sessions and blocking a whole account are in [Offboarding members and taking over sessions](/run-server/self-hosting/users-and-keys#5-offboarding-members-and-taking-over-sessions).
+For session takeover and suspending an account across the installation, see [Offboarding members and taking over sessions](/run-server/self-hosting/users-and-keys#5-offboarding-members-and-taking-over-sessions).
 
-## Where to read next
+### Member change error codes
 
-[API key](/api-keys), [Configure SSO sign-in](/run-server/self-hosting/sso).
+| Status · Code | Cause |
+| --- | --- |
+| `403 FORBIDDEN` | A `member` called an admin-only action |
+| `403 SELF_PROTECTED` | Attempted to change your own role or disable yourself |
+| `409 LAST_ADMIN` | Attempted to demote or disable the only `admin` (promote another admin first) |
+| `409 ACCOUNT_DISABLED` | Attempted to change role or re-enable a suspended account |
+| `409 MEMBER_DISABLED` | Attempted to change the role of a disabled member (re-enable first) |
+
+## Manage teams and team roles
+
+Teams group members for agent administration and responsible-team ownership. Only signed-in workspace admins create, edit, or delete teams (`GET /v1/teams`). Regular members see only teams they belong to in read-only mode (`GET /v1/my-teams`, `GET /v1/teams/{team_id}`; other teams return `403`).
+
+1. On **Members > Teams**, click **Create team** and enter a unique workspace team name (API: `POST /v1/teams`, `create_team` receipt).
+2. Open the team page and click **Add members** to add active members (API: `POST /v1/teams/{team_id}/members`, `add_team_member` receipt). Added members join immediately as `member` without needing to accept; disabled members return `404`.
+3. To change a member's **Team role**, switch between **Team lead** (`lead`) and **Member** (`member`) (API: `PATCH /v1/teams/{team_id}/members/{user_id}`, `set_team_member_role` receipt). In regular responsible teams, every member manages the team's agents regardless of role; `lead` vs `member` distinguishes management rights only in the legacy holding team ([Permissions](/agents/permissions)).
+4. Rename a team (`PATCH /v1/teams/{team_id}`, `rename_team`), remove members (`DELETE /v1/teams/{team_id}/members/{user_id}`, `remove_team_member`), or delete a team (`DELETE /v1/teams/{team_id}`, `delete_team`) from the same team page.
+
+Deleting a team archives it (`404` thereafter) and immediately removes its team-level administration from agents on the next request while leaving members' individual rights intact.
+
+| Status · Code | Cause |
+| --- | --- |
+| `409 ALREADY_EXISTS` | An active team with that name already exists |
+| `409 MEMBER_DISABLED` | Attempted to remove or change the team role of a disabled member |
+| `409 LAST_AGENT_ADMIN` | Attempted to remove the last active member of a live agent's responsible team (`details.agent_ids`) |
+| `409 TEAM_MANAGES_AGENTS` | Attempted to delete a team that is a live agent's responsible team (`details.agent_ids`; reassign first) |
+
+## Read next
+
+- [Permissions](/agents/permissions): responsible teams, agent admins, and recovering ownerless agents
+- [API keys](/api-keys): creating and revoking personal and agent API keys
+- [Configure SSO sign-in](/run-server/self-hosting/sso): connecting sign-in providers and domain rules

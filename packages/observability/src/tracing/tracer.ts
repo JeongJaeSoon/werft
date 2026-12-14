@@ -22,7 +22,7 @@ export interface Span {
 }
 
 export interface StartSpanOptions {
-  readonly kind?: "server" | "client" | "internal";
+  readonly kind?: "server" | "client" | "internal" | "consumer";
   readonly attributes?: Readonly<Record<string, SpanAttributeValue>>;
   /** Spans this one is related to without being their child. */
   readonly links?: readonly SpanContext[];

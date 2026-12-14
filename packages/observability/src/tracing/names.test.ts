@@ -15,6 +15,8 @@ test("span names are the strings operators already search by", () => {
     permissionWait: "werft.permission_wait",
     questionWait: "werft.question_wait",
     checkpoint: "werft.checkpoint",
+    slackEvent: "werft.slack_event",
+    slackDelivery: "werft.slack_delivery",
   });
 });
 

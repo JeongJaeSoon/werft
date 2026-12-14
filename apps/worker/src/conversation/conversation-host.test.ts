@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,6 +17,7 @@ import { fakePermitRelay } from "../testing/fake-permit-relay.ts";
 import {
   ConversationHost,
   PERMANENT_POLL_EXIT_DELAY_MS,
+  STOP_GRACE_SECONDS,
 } from "./conversation-host.ts";
 import { exitCodeOf, HEALTH_STALE_MS, healthy } from "./main.ts";
 import { TopicDirectories } from "./topic-directories.ts";
@@ -474,32 +476,103 @@ describe("ConversationHost", () => {
     ).toBe("refused");
   });
 
-  test("stopping cuts the running turn, which is reported as interrupted, and takes no other", async () => {
+  test("a stop lets the running turn end, which is reported as completed, and takes no other", async () => {
     const [running, never] = [turnOf(), turnOf()];
     let host: ConversationHost | undefined;
+    let cutAtEnd: boolean | undefined;
     const h = harness({
       script: [running, never],
       // With room for one, the stop comes before another is asked for.
       room: 1,
-      run: (_turn, stop) =>
-        new Promise((resolve) => {
-          stop.addEventListener("abort", () =>
-            resolve({ outcome: "failed", reason: "interrupted" }),
-          );
-          queueMicrotask(() => host?.stop("received SIGTERM"));
-        }),
+      run: async (_turn, stop) => {
+        host?.stop("received SIGTERM");
+        // Time enough for a cut, were the stop one.
+        await Bun.sleep(20);
+        cutAtEnd = stop.aborted;
+        return stop.aborted
+          ? { outcome: "failed", reason: "interrupted" }
+          : { outcome: "completed", text: ANSWER };
+      },
     });
     host = h.host;
 
     await h.host.run();
 
+    expect(cutAtEnd).toBe(false);
     expect(h.ran).toEqual([running.turn_id]);
+    expect(h.polls()).toBe(1);
     expect(h.reports).toEqual([
       {
         turnId: running.turn_id,
-        result: { outcome: "failed", reason: "interrupted" },
+        result: { outcome: "completed", text: ANSWER },
       },
     ]);
+    expect(h.events().at(-1)).toBe("conversation_runtime.stopped");
+  });
+
+  test("at a stop, only a turn still running when its lease ends is cut and reported as interrupted", async () => {
+    // One ends a little after the stop, well inside its lease; the other's
+    // lease ends first and it never ends by itself.
+    const [ends, outlasts] = [turnOf(), turnOf(40)];
+    let cutAt: number | undefined;
+    const h = harness({
+      script: [ends, outlasts],
+      run: async (turn, stop) => {
+        if (turn.turn_id === outlasts.turn_id) {
+          const result = await interruptedAt(stop);
+          cutAt = Date.now();
+          return result;
+        }
+        await until(() => h.events().includes("conversation_runtime.stopping"));
+        await Bun.sleep(20);
+        return { outcome: "completed", text: ANSWER };
+      },
+    });
+
+    await h.host.run();
+
+    // Not before its lease's end.
+    expect(cutAt).toBeGreaterThanOrEqual(Date.parse(outlasts.lease_expires_at));
+    expect(
+      Object.fromEntries(h.reports.map((r) => [r.turnId, r.result.outcome])),
+    ).toEqual({ [ends.turn_id]: "completed", [outlasts.turn_id]: "failed" });
+    expect(
+      h.reports.find((r) => r.turnId === outlasts.turn_id)?.result,
+    ).toEqual({ outcome: "failed", reason: "interrupted" });
+    expect(
+      h.lines
+        .map((line) => JSON.parse(line))
+        .find((line) => line.event === "conversation_runtime.stopping")?.fields
+        .in_flight,
+    ).toBe(2);
+  });
+
+  test("the chart's and Compose's stop grace are the lease and the report's margin", () => {
+    const read = (path: string) =>
+      readFileSync(join(import.meta.dir, "../../../..", path), "utf8");
+    const values = Bun.YAML.parse(read("deploy/helm/werft/values.yaml")) as {
+      conversationRuntime: { terminationGracePeriodSeconds: number };
+    };
+    const compose = Bun.YAML.parse(read("infra/compose.core.yml")) as {
+      services: Record<string, { stop_grace_period?: string }>;
+    };
+    expect(STOP_GRACE_SECONDS).toBe(165);
+    expect(values.conversationRuntime.terminationGracePeriodSeconds).toBe(
+      STOP_GRACE_SECONDS,
+    );
+    expect(compose.services["conversation-runtime"]?.stop_grace_period).toBe(
+      `${STOP_GRACE_SECONDS}s`,
+    );
+    // The upgrade guide waits for the old runtime's Pod past its grace.
+    for (const lang of ["", ".en", ".ja"]) {
+      const guide = read(
+        `apps/docs/content/docs/run-server/self-hosting/upgrade-kubernetes${lang}.mdx`,
+      );
+      const waits = guide.match(
+        /component=conversation-runtime --timeout=(\d+)s/,
+      );
+      expect(Number(waits?.[1])).toBeGreaterThan(STOP_GRACE_SECONDS);
+    }
   });
 
   test("turns of two topics run at once: the second starts before the first ends, and both are reported", async () => {
@@ -562,8 +635,35 @@ describe("ConversationHost", () => {
     ]);
   });
 
+  test("a turn that waits for its topic's turn and starts after the stop is still cut at its lease's end", async () => {
+    const first = turnOf();
+    const second = { ...turnOf(60), scope: first.scope };
+    const h = harness({
+      script: [first, second],
+      run: async (turn, cut) => {
+        if (turn.turn_id === second.turn_id) return interruptedAt(cut);
+        // The first ends after the stop, so the second starts after it too.
+        await until(() => h.events().includes("conversation_runtime.stopping"));
+        return { outcome: "completed", text: ANSWER };
+      },
+    });
+
+    await h.host.run();
+
+    expect(h.ran).toEqual([first.turn_id, second.turn_id]);
+    expect(h.reports).toEqual([
+      { turnId: first.turn_id, result: { outcome: "completed", text: ANSWER } },
+      {
+        turnId: second.turn_id,
+        result: { outcome: "failed", reason: "interrupted" },
+      },
+    ]);
+    expect(h.sessions.size).toBe(0);
+  });
+
   test("with two turns running and room for two, no third is asked for until one ends", async () => {
-    const [first, second, third] = [turnOf(), turnOf(), turnOf()];
+    // The second's lease ends early, so the stop that ends the run cuts it.
+    const [first, second, third] = [turnOf(), turnOf(40), turnOf()];
     const started: string[] = [];
     let release = () => {};
     const firstEnds = new Promise<void>((resolve) => {
@@ -596,8 +696,8 @@ describe("ConversationHost", () => {
     expect(h.inFlight()).toEqual([1, 2, 2]);
   });
 
-  test("stopping cuts every running turn: each is reported as interrupted before the sessions are dropped", async () => {
-    const [first, second] = [turnOf(), turnOf()];
+  test("a stop cuts every turn still running at its lease's end: each is reported as interrupted before the sessions are dropped", async () => {
+    const [first, second] = [turnOf(30), turnOf(60)];
     const h = harness({
       script: [first, second],
       // The script spent, the harness stops the host with both running.

@@ -158,6 +158,8 @@ describe("the read tools' store on PostgreSQL", () => {
       leaseMs?: number;
       overflow?: boolean;
       requester?: { kind: string; id: string };
+      /** The input it is a try of, and which try; its own input's first. */
+      tryOf?: { inputId: string; attempt: number };
     } = {},
   ) {
     const topicId = await topicOf(conversationId);
@@ -197,7 +199,8 @@ describe("the read tools' store on PostgreSQL", () => {
     await db.execute(sql`
       INSERT INTO conversation_turn_queue (turn_id, input_id, attempt, topic_id,
         state, take_by, take_ms, lease_id, runtime_id, lease_expires_at)
-      VALUES (${turnId}::uuid, ${randomUUID()}::uuid, 1, ${topicId}::uuid,
+      VALUES (${turnId}::uuid, ${options.tryOf?.inputId ?? randomUUID()}::uuid,
+        ${options.tryOf?.attempt ?? 1}, ${topicId}::uuid,
         'leased', now(), 0, ${leaseId}::uuid, ${runtimeId}::uuid,
         now() + make_interval(secs => ${(options.leaseMs ?? 150_000) / 1000}))`);
     return { turnId, leaseId, runtimeId, topicId, conversationId };
@@ -226,6 +229,83 @@ describe("the read tools' store on PostgreSQL", () => {
         .from(conversationTurnPermits)
         .where(eq(conversationTurnPermits.turnId, turnId))
     )[0];
+
+  describe("the read tools an earlier try of a turn's input used", () => {
+    const tryOf = (inputId: string, attempt: number) =>
+      leased(open, { tryOf: { inputId, attempt } });
+    const earlier = (turn: { turnId: ConversationTurnId }) =>
+      store().earlierReads(turn.turnId);
+
+    test("a first try has none; a later one has those of the latest earlier try that read, in the order it first used them", async () => {
+      const inputId = randomUUID();
+      const first = await tryOf(inputId, 1);
+      expect(await earlier(first)).toEqual([]);
+      for (const tool of ["read_turns", "read_thread", "read_turns"] as const) {
+        expect((await admit(first, tool)).outcome).toBe("admitted");
+      }
+      // What it read itself is not an earlier try's.
+      expect(await earlier(first)).toEqual([]);
+
+      // Refused its place: it ran nothing, and holds the number all the same.
+      const second = await tryOf(inputId, 2);
+      expect(await earlier(second)).toEqual(["read_turns", "read_thread"]);
+      const third = await tryOf(inputId, 3);
+      expect(await earlier(third)).toEqual(["read_turns", "read_thread"]);
+      // A decision tool is counted as a call and is no read.
+      expect((await admit(third, "list_open_tasks")).outcome).toBe("admitted");
+      expect(
+        (
+          await store().admit({
+            turnId: third.turnId,
+            leaseId: third.leaseId,
+            runtimeId: third.runtimeId,
+            tool: "reply",
+            now: new Date(),
+          })
+        ).outcome,
+      ).toBe("admitted");
+      const fourth = await tryOf(inputId, 4);
+      expect(await earlier(fourth)).toEqual(["list_open_tasks"]);
+      // Not a later try's, read from an earlier one.
+      expect(await earlier(third)).toEqual(["read_turns", "read_thread"]);
+
+      // Another input's second try, whose first read nothing.
+      const otherInput = randomUUID();
+      await tryOf(otherInput, 1);
+      expect(await earlier(await tryOf(otherInput, 2))).toEqual([]);
+      expect(
+        await store().earlierReads(
+          conversationTurnIdSchema.parse(randomUUID()),
+        ),
+      ).toEqual([]);
+    });
+
+    test("however the earlier try ended, and after its row is forgotten; a permit from before the names were kept has none", async () => {
+      for (const reason of ["lease_expired", "engine_failed", "interrupted"]) {
+        const inputId = randomUUID();
+        const first = await tryOf(inputId, 1);
+        await admit(first, "read_thread");
+        await db.execute(sql`
+          UPDATE conversation_turn_queue
+          SET state = 'ended', ended_at = now(),
+            outcome = ${JSON.stringify({ outcome: "failed", reason })}::jsonb
+          WHERE turn_id = ${first.turnId}::uuid`);
+        const second = await tryOf(inputId, 2);
+        expect(await earlier(second)).toEqual(["read_thread"]);
+
+        await db.execute(sql`
+          UPDATE conversation_turn_queue SET state = 'forgotten', outcome = NULL
+          WHERE turn_id = ${first.turnId}::uuid`);
+        expect(await earlier(second)).toEqual(["read_thread"]);
+
+        await db
+          .update(conversationTurnPermits)
+          .set({ readTools: null })
+          .where(eq(conversationTurnPermits.turnId, first.turnId));
+        expect(await earlier(second)).toEqual([]);
+      }
+    });
+  });
 
   describe("a turn's decision, written as its tool is called", () => {
     const decide = (

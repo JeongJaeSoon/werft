@@ -4060,6 +4060,7 @@ describe("startCredentialProxy", () => {
             JSON.parse(line) as {
               level: string;
               message: string;
+              session_id?: string;
               fields: Record<string, unknown>;
             },
         )
@@ -4088,11 +4089,11 @@ describe("startCredentialProxy", () => {
       const [record, ...rest] = refusals(lines);
       expect(rest).toHaveLength(0);
       expect(record?.level).toBe("warn");
+      expect(record?.session_id).toBe("sess-1");
       expect(record?.fields).toMatchObject({
         purpose: "provider",
         path: "/v1/messages",
         host: "upstream.test",
-        session_id: "sess-1",
         status: 403,
       });
       const excerpt = record?.fields.upstream_error as string;
@@ -4454,12 +4455,10 @@ describe("startCredentialProxy", () => {
     const routed = lines
       .map((line) => JSON.parse(line) as { message: string; fields: unknown })
       .find((entry) => entry.message === "Credential route");
-    expect(routed?.fields).toMatchObject({
-      purpose: "repository",
-      repository_id: "docs",
+    expect(routed).toMatchObject({
       session_id: "s",
       attempt_id: "a",
-      status: 200,
+      fields: { purpose: "repository", repository_id: "docs", status: 200 },
     });
   });
 

@@ -4,7 +4,6 @@ import {
   IMAGE_PACKAGES_FILE,
   type RuntimeConfig,
   repositoryInstructionsOn,
-  type SessionRuntime,
 } from "@werft-ai/contracts";
 import {
   type CheckpointObjectStore,
@@ -20,7 +19,9 @@ import {
 } from "@werft-ai/runtime-core";
 import { installedRuntimes } from "@werft-ai/runtime-registry";
 import { REPAIR_TOOL_PATH } from "./attribution-repair.ts";
+import { fetchBranchInstructions } from "./branch-instructions.ts";
 import type { WorkerCheckpointPort } from "./checkpoint.ts";
+import { claimRestorable } from "./checkpoint-restore.ts";
 import type { WorkerConfig, WorkerTimeouts } from "./config.ts";
 import { createConsoleLogger, type WorkerLogger } from "./console-logger.ts";
 import { createEgressBind, egressProxyOf } from "./egress-bind.ts";
@@ -137,6 +138,17 @@ export function createWorkerHost(
         ...checkpointFingerprints(config),
         gateway,
         instructionsCommit: () => workspace.instructionsCommit(),
+        // A workspace swapped in by a test has no branch to read.
+        ...(overrides.workspace === undefined
+          ? {
+              refreshInstructions: (input) =>
+                fetchBranchInstructions({
+                  ...input,
+                  instructionFiles,
+                  egressTransport: config.egressCredentialUrl,
+                }),
+            }
+          : {}),
         logger: checkpointLogger,
         objectPrefix: config.objectStore.scope,
         objects:
@@ -267,9 +279,9 @@ export function workerRuntimeRegistry(
 ): RuntimeRegistry {
   const installed = new InstalledRuntimes([imageRuntime()]);
   return {
-    launcherFor(session: SessionRuntime): RuntimeLauncher {
+    launcherFor(session, claim): RuntimeLauncher {
       const module = installed.require(session.kind);
-      module.assertCompatible(session);
+      module.assertCompatible(session, claimRestorable(claim ?? {}));
       const runtime = module.createRuntime({
         processObserver: engines,
         stateDir: config.runtime.claudeConfigDir,
@@ -306,6 +318,9 @@ export function runtimeStart(
           resume: launch.resume,
           ...(launch.localTranscriptResume === true
             ? { localTranscriptResume: true as const }
+            : {}),
+          ...(launch.instructionsChanged === true
+            ? { instructionsChanged: true as const }
             : {}),
         };
   return {
