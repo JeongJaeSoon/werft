@@ -66,6 +66,7 @@ import {
   index,
   integer,
   jsonb,
+  numeric,
   pgTable,
   primaryKey,
   text,
@@ -553,6 +554,14 @@ export const conversationTurnPermits = pgTable(
     // Beside a refusal of the account's limit, whether the month's tokens of
     // unknown price refused it too. An older image leaves it null: not too.
     unknownPriceToo: boolean("unknown_price_too"),
+    // Beside a refusal of the account's limit, the call's reserved cost when
+    // only that reserve took the account over its line, not what it spent.
+    // Null: it spent to the line, it bills nothing, or an older image wrote it.
+    refusedReserveCostUsd: numeric("refused_reserve_cost_usd", {
+      precision: 14,
+      scale: 6,
+      mode: "number",
+    }),
     // Left waiting in its provider's line or on a 429: ended so, it was no try.
     waitedOnProvider: boolean("waited_on_provider").notNull().default(false),
     // A call of it was larger than all its provider gives: it ends on that.

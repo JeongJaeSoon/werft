@@ -239,11 +239,14 @@ export const sessionAttentionSchema = z.discriminatedUnion("code", [
   // token limit), or the call named a model of unknown price, or an earlier
   // answer of the session did (`unknown_price_tokens`), so the call was
   // refused at its open. Either is told until a turn of the session
-  // completes after it.
+  // completes after it. With budget_reserve_cost_usd beside budget_owner,
+  // what the account spent was under its line: only that call's reserved
+  // cost took it over.
   z.object({
     code: z.literal("BUDGET_EXCEEDED"),
     reason: z.string().min(1),
     budget_owner: z.enum(BUDGET_OWNER_KIND_VALUES).optional(),
+    budget_reserve_cost_usd: costUsdSchema.optional(),
     session_limit: z.enum(SESSION_REFUSED_LIMIT_VALUES).optional(),
   }),
   // A turn ran that no trusted checkpoint covers, so the next worker could

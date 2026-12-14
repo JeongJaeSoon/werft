@@ -2945,8 +2945,15 @@
     {
       "idx": 515,
       "version": "7",
-      "when": 1797248165124,
-      "tag": "0515_catalog_repositories_network",
+      "when": 1797248875398,
+      "tag": "0515_routine_notice_kind",
+      "breakpoints": true
+    },
+    {
+      "idx": 516,
+      "version": "7",
+      "when": 1797255017696,
+      "tag": "0516_turn_permit_reserve_cost",
       "breakpoints": true
     }
   ]

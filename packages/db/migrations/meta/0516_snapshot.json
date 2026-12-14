@@ -1,6 +1,6 @@
 {
-  "id": "7b94a74c-e5ad-4f1a-84d5-002529251355",
-  "prevId": "9fbdb418-78a2-4dca-82af-26149f086746",
+  "id": "f9e51f12-038c-4961-a08c-bd9012adcc04",
+  "prevId": "ca769738-be63-493b-bad1-85cf2f143768",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -7176,6 +7176,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "refused_reserve_cost_usd": {
+          "name": "refused_reserve_cost_usd",
+          "type": "numeric(14, 6)",
+          "primaryKey": false,
+          "notNull": false
+        },
         "waited_on_provider": {
           "name": "waited_on_provider",
           "type": "boolean",
@@ -11165,12 +11171,6 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
-        },
-        "network": {
-          "name": "network",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -11257,10 +11257,6 @@
         "catalog_repositories_version_check": {
           "name": "catalog_repositories_version_check",
           "value": "\"catalog_repositories\".\"version\" >= 1"
-        },
-        "catalog_repositories_network_check": {
-          "name": "catalog_repositories_network_check",
-          "value": "\"catalog_repositories\".\"network\" IN ('public', 'private')"
         },
         "catalog_repositories_console_id_check": {
           "name": "catalog_repositories_console_id_check",
@@ -26458,7 +26454,7 @@
         },
         "slack_outbox_kind_check": {
           "name": "slack_outbox_kind_check",
-          "value": "\"slack_outbox\".\"kind\" IN ('instruction', 'reply', 'notice', 'failure_notice', 'input_notice', 'welcome', 'action_notice', 'model_notice', 'input_mirror', 'channel_notice', 'progress', 'reaction', 'conversation_reply', 'emergency_stop_notice', 'approval_dm', 'task_proposal')"
+          "value": "\"slack_outbox\".\"kind\" IN ('instruction', 'reply', 'notice', 'failure_notice', 'input_notice', 'welcome', 'action_notice', 'model_notice', 'input_mirror', 'channel_notice', 'progress', 'reaction', 'conversation_reply', 'emergency_stop_notice', 'approval_dm', 'task_proposal', 'routine_notice')"
         },
         "slack_outbox_conversation_reply_check": {
           "name": "slack_outbox_conversation_reply_check",
