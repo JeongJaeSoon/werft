@@ -16,7 +16,7 @@ function streakOf(results: readonly RoutineRunResult[], from = 0) {
 }
 
 describe("countsTowardStop", () => {
-  test("only a server that was down is not counted, for every reason", () => {
+  test("a server that was down and a Slack that could not say who is in the channel are not counted; every other reason is", () => {
     const table: Record<RoutineSkipReason, boolean> = {
       previous_run_open: true,
       failed: true,
