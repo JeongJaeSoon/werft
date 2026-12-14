@@ -204,6 +204,7 @@ function asPerson(caller: Caller): Caller {
 type Routed = Omit<
   AgentService,
   | "resolveRelease"
+  | "activeReleaseOf"
   | "notRunnableReason"
   | "rolloutRelease"
   | "migrateModel"

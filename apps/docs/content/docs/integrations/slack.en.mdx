@@ -172,6 +172,18 @@ On an agent whose conversation rollout is `on`, writing only one of `그만`, `�
 - A refusal that trying again cannot clear (such as a session of the older kind that cannot be interrupted) is not retried: only the writer sees `I couldn't stop the task. Waiting messages may have been cancelled. Check its session on the web`, and the thread's next message is processed right away. A temporary failure is tried again; if the fifth try fails too, only the writer sees `I couldn't stop the task. Waiting messages may have been cancelled. Ask again in a moment`.
 - Who may stop: anyone who may control the session (the same right as **Stop this turn** on the web). That covers the person who asked for the task and members who may write to the session. In a channel whose ceiling leaves out session control, no one can stop from Slack. A stop word from someone who may not stop shows `Only the person who asked for this task can stop it` to that person alone, and goes to the task as an ordinary message.
 
+## Thread commands
+
+Mention the agent (in a DM, just write) and write one command starting with `!` alone, and the message is handled as that command instead of becoming a turn. Spaces around it and any case are fine. With other words added (`!help check the deploy`), it is handled as an ordinary message. A message without the mention and a message a bot wrote are not commands. Commands are heard whatever the conversation rollout and the channel's listen setting; where the channel's mode is off, they are not received, like any other message. A command is never judged, and it is handled in turn with the thread's other messages.
+
+Slack sends one mention as two events and may send them again, but a command is handled once per message. A command written by someone from another organization (Slack Connect) is not taken as a command; it is handled as their mention. A message that is only one unknown `!` word (a typo such as `!stauts`) starts no work, and only whoever wrote it sees ``I don't know that command. Write `!help` to see the commands you can use.``
+
+### `!help`
+
+Use it to see which commands you can write to this agent. The commands are shown only to you, and no linked Slack account is needed. For an agent whose conversation rollout is on, the word that lets the person who asked for a task stop it is shown too.
+
+Example: `@agent !help`
+
 ## Threads of a stopped or paused session
 
 While a session is stopped (**Terminate session** on the web, for one) or paused, messages written in its thread (channel or DM) do not go to the task. The one exception is a mention that resumes a stopped session. The conversation rollout does not matter. Werft judges by the session's state when it handles the message: one written while the session was stopped but handled after it was resumed can go in as an ordinary message.

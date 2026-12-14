@@ -48,7 +48,7 @@ terminate가 이미 사라진 execution에서 즉시 끝나거나 scheduler/reco
 
 worker도 기동 때 교차 검사를 한다. `WORKER_PROVIDER_MAX_RETRIES`가 없으면 기동하지 않는다. 코드 기본값이 없는 설치 한도이고, scheduler가 launch에 고정된 값을 항상 넘긴다. scheduler와 reconciler는 빈 `DATABASE_URL`을 설정하지 않은 것으로 보고 `QUEUE_DATABASE_URL`을 쓴다.
 
-API와 slack role은 `WORKER_IMAGE_RUNTIME`과 `WORKER_IMAGE_PREVIOUS_RUNTIME`으로 현재·직전 worker 이미지의 런타임 조합을 읽는다. 값은 손으로 적지 않고, images.yml이 남긴 worker digest JSON의 `runtime` 필드를 그대로 넣는다(`{"engine":…,"sdkVersion":…,"cliVersion":…,"profileDigestScheme":…}`). `engine`은 `claude`다. chart는 다른 이름을 렌더링 때 `images.worker.runtime.engine must be one of: claude`로 거절하고, 예전 `codex`이면 그 설정에서 할 일을 함께 말하며 거절한다(`images.worker.runtime.engine is codex, which no control host installs any more: set images.worker to the target release's Claude image from its files/release-images.json, repository, digest and runtime together; where an earlier values file set images.worker.runtime, pass images.worker.runtime: null in a file between it and the new image, so its keys do not merge in`). `images.workerPrevious`도 같은 꼴로 거절하고, `images.workers`는 Codex 항목을 모두 적어 거절한다(`images.workers lists Codex images, which no control host installs any more (images.workers[0]): …`). chart 없이 env로 주어도 이 빌드가 설치하지 않은 엔진의 runtime이면 scheduler와 API가 시작하지 않는다. 직접 빌드한 이미지에는 그 JSON이 없다. images.yml과 같은 명령으로 이미지에서 읽는다.
+API와 slack role은 `WORKER_IMAGE_RUNTIME`과 `WORKER_IMAGE_PREVIOUS_RUNTIME`으로 현재·직전 worker 이미지의 런타임 조합을 읽는다. 값은 손으로 적지 않고, images.yml이 남긴 worker digest JSON의 `runtime` 필드를 그대로 넣는다(`{"engine":…,"sdkVersion":…,"cliVersion":…,"profileDigestScheme":…}`). 릴리스의 runtime(`release-images.json`, 릴리스 manifest의 `workerRuntime`)에는 이미지가 출력하지 않는 `restorableRuntimes`(릴리스 CI의 이어 가기 시험을 통과한 앞 SDK·CLI 조합)가 더 있을 수 있는데, 이것도 빼지 않고 그대로 넣는다. 직접 빌드한 이미지에서 읽은 값에는 이 필드가 없으므로 그 이미지는 같은 조합의 checkpoint만 잇는다. `engine`은 `claude`다. chart는 다른 이름을 렌더링 때 `images.worker.runtime.engine must be one of: claude`로 거절하고, 예전 `codex`이면 그 설정에서 할 일을 함께 말하며 거절한다(`images.worker.runtime.engine is codex, which no control host installs any more: set images.worker to the target release's Claude image from its files/release-images.json, repository, digest and runtime together; where an earlier values file set images.worker.runtime, pass images.worker.runtime: null in a file between it and the new image, so its keys do not merge in`). `images.workerPrevious`도 같은 꼴로 거절하고, `images.workers`는 Codex 항목을 모두 적어 거절한다(`images.workers lists Codex images, which no control host installs any more (images.workers[0]): …`). chart 없이 env로 주어도 이 빌드가 설치하지 않은 엔진의 runtime이면 scheduler와 API가 시작하지 않는다. 직접 빌드한 이미지에는 그 JSON이 없다. images.yml과 같은 명령으로 이미지에서 읽는다.
 
 ```bash
 docker run --rm -i --network none --entrypoint bun <worker-image> \
@@ -404,7 +404,7 @@ master key는 `PLATFORM_SECRET_KEY` 대신, 키를 담은 파일의 경로를 `P
 
 ## 트레이스 내보내기
 
-API만 읽는 설정이다. 기본은 꺼짐이고, 키를 하나도 주지 않으면 span을 만들지도 보내지도 않는다. 켜면 로그의 `trace_id`·`span_id`가 활성 span 안에서 찍힌다. 수집기는 OTLP/HTTP(protobuf)를 받으면 어느 것이든 된다. 예제 수집기는 [관측](/observability)에 있다.
+API가 읽는 설정이다. slack 역할도 수집기 쪽 키(`OTEL_TRACES_EXPORTER`, `OTEL_EXPORTER_OTLP_*`, `OTEL_TRACES_SAMPLER`·`_ARG`)와 테넌트 키(`TRACE_TENANT_HEADER`, `TRACE_INSTALL_TENANT`, `TRACE_TENANT_HEADERS_FILE`)를 API와 같은 값으로 읽어, 자기 span을 같은 수집기에 같은 테넌트 규칙으로 보낸다. 서비스 이름은 늘 `werft-slack`이다. 기본은 꺼짐이고, 키를 하나도 주지 않으면 span을 만들지도 보내지도 않는다. 켜면 로그의 `trace_id`·`span_id`가 활성 span 안에서 찍힌다. 수집기는 OTLP/HTTP(protobuf)를 받으면 어느 것이든 된다. 예제 수집기는 [관측](/observability)에 있다.
 
 | 키 | 기본값 | 뜻 |
 |---|---|---|
@@ -436,9 +436,10 @@ TRACE_INGEST_URL=http://api:4319
 EGRESS_PRIVATE_ALLOWLIST=api:3200,host.docker.internal:3200,api:4319
 ```
 
-- **Compose.** 위 값을 compose를 띄우는 셸이나 `.env`에 두면 api 컨테이너에 같은 이름으로 넘어간다. worker가 ingest로 가는 길도 egress proxy를 지나므로 `EGRESS_PRIVATE_ALLOWLIST`의 기본값 `api:3200,host.docker.internal:3200`에 `api:<TRACE_INGEST_PORT>`를 더한다.
-- **Kubernetes.** 키는 `api.extraEnv`에 준다. 포트는 Service와 NetworkPolicy도 알아야 하므로 `config.tracing.ingestPort`(기본 `4319`)로만 바꾸고 `TRACE_INGEST_PORT`는 주지 않는다. `TRACE_INGEST_URL`은 `http://<api Service 이름>:4319`이고, `config.egress.privateAllowlist`를 `<api Service 이름>-internal:3200,<api Service 이름>:4319`로 지정한다.
+- **Compose.** 위 값을 compose를 띄우는 셸이나 `.env`에 두면 api 컨테이너에 같은 이름으로 넘어간다. worker가 ingest로 가는 길도 egress proxy를 지나므로 `EGRESS_PRIVATE_ALLOWLIST`의 기본값 `api:3200,host.docker.internal:3200`에 `api:<TRACE_INGEST_PORT>`를 더한다. release의 compose 파일은 수집기 쪽 키와 테넌트 키를 slack 컨테이너에도 넘긴다. `TRACE_TENANT_HEADERS_FILE`을 쓰면 그 파일을 slack 컨테이너에도 같은 경로로 마운트한다.
+- **Kubernetes.** 키는 `api.extraEnv`에 준다. chart가 그 가운데 수집기 쪽 키와 테넌트 키를 slack Deployment에도 넘긴다. 포트는 Service와 NetworkPolicy도 알아야 하므로 `config.tracing.ingestPort`(기본 `4319`)로만 바꾸고 `TRACE_INGEST_PORT`는 주지 않는다. `TRACE_INGEST_URL`은 `http://<api Service 이름>:4319`이고, `config.egress.privateAllowlist`를 `<api Service 이름>-internal:3200,<api Service 이름>:4319`로 지정한다.
 - worker는 수집기로 직접 가지 않는다. 수집기 host를 `EGRESS_PRIVATE_ALLOWLIST`나 `EGRESS_ALLOWLIST`에 넣으면 api가 기동할 때 경고를 남긴다. 허용 주소에 수집기 host를 더하면 포트와 상관없이 400 `trace_collector_host`로 거절한다. `OTEL_*` 키는 worker와 엔진에 넘어가지 않는다.
+- slack 컨테이너는 수집기로 직접 간다. 망을 막은 설치는 slack → 수집기 길을 연다. chart의 slack NetworkPolicy는 DNS, 443, DB 포트만 열므로, 수집기가 다른 포트(예: 4318)에 있으면 그 길을 운영자의 NetworkPolicy로 더한다.
 
 **수집기 쪽 조건.**
 
@@ -446,7 +447,7 @@ EGRESS_PRIVATE_ALLOWLIST=api:3200,host.docker.internal:3200,api:4319
 - 테넌트 헤더를 정하지 않은 설치에서는 모든 워크스페이스의 트레이스가 한곳에 모인다. 수집 백엔드의 화면은 운영자만 보게 한다.
 - `TRACE_CONTENT_MODE=full`이면 프롬프트·답변·도구 입출력이 수집기로 간다. 내보내지 않으려면 `metadata`로 둔다.
 
-**span.** `/v1/**` 요청마다 `{METHOD} {route_template}` span(예: `POST /v1/sessions/:id/turns`)이 새 root로 생긴다. 클라이언트가 보낸 `traceparent`는 부모가 아니라 link로만 남고, 그 sampled 플래그는 따르지 않는다. 헬스·지표 경로에는 span이 없다. turn의 span은 세션과 turn 번호로 정한 별도 트레이스(root `werft.turn`)에 달리고, turn을 큐에 넣은 요청의 span과 앞 turn의 root는 link로 이어진다. `werft.turn`은 입력이 큐에 들어간 순간(DB 시계)부터 시작하고, 큐에서 기다린 시간을 `werft.turn.queue_wait_ms`(밀리초)로 싣는다. 일한 시간만 보려면 turn 길이에서 이 값을 뺀다. 그 시각을 모르는 turn(다른 worker로 다시 건네진 turn 등)은 worker가 시작한 때부터 그리고 이 속성이 없다. worker gateway 호출은 그 turn 트레이스의 `traceparent`를 실었을 때만 그 아래 자식 span이 되고, 그 밖의 gateway 호출(heartbeat, long poll 등)에는 span이 없다.
+**span.** `/v1/**` 요청마다 `{METHOD} {route_template}` span(예: `POST /v1/sessions/:id/turns`)이 새 root로 생긴다. 클라이언트가 보낸 `traceparent`는 부모가 아니라 link로만 남고, 그 sampled 플래그는 따르지 않는다. 헬스·지표 경로에는 span이 없다. turn의 span은 세션과 turn 번호로 정한 별도 트레이스(root `werft.turn`)에 달리고, turn을 큐에 넣은 요청의 span과 앞 turn의 root는 link로 이어진다. `werft.turn`은 입력이 큐에 들어간 순간(DB 시계)부터 시작하고, 큐에서 기다린 시간을 `werft.turn.queue_wait_ms`(밀리초)로 싣는다. 일한 시간만 보려면 turn 길이에서 이 값을 뺀다. 그 시각을 모르는 turn(다른 worker로 다시 건네진 turn 등)은 worker가 시작한 때부터 그리고 이 속성이 없다. worker gateway 호출은 그 turn 트레이스의 `traceparent`를 실었을 때만 그 아래 자식 span이 되고, 그 밖의 gateway 호출(heartbeat, long poll 등)에는 span이 없다. slack 역할은 Slack 이벤트 하나를 처리할 때 `werft.slack_event`, outbox 글 하나를 보낼 때 `werft.slack_delivery`(둘 다 kind CONSUMER)를 새 root로 만든다. `werft.slack_event`는 그 이벤트를 받은 `POST /v1/slack/events/:agent_id` span을 link하고, 표본에 든 경우 그 이벤트로 생긴 turn은 이 span을 link한다. 채널 권한 확인, 세션 자리 확인, 채널 멤버 읽기에서 부르는 Slack API는 그 아래 `{METHOD}` CLIENT span이 된다. 바깥 호출에는 `traceparent`를 싣지 않는다.
 
 ## 세션 제목 생성
 
@@ -494,11 +495,12 @@ EGRESS_PRIVATE_ALLOWLIST=api:3200,host.docker.internal:3200,api:4319
 - API의 답은 세션 worker와 같은 표로 읽는다. 오류 본문의 `retryable`을 따르고, 본문이 없으면 429와 5xx만 다시 보낸다. 소켓이 끊긴 호출도 다시 보낸다. 다음 턴을 묻는 호출이 400·401·403 같은 영구 오류(틀린 토큰의 실제 답은 403 FORBIDDEN이고, 운영자가 가장 흔히 만나는 경우)를 받으면 런타임은 로그 `conversation_runtime.poll_refused`(`status`, `code`, `action: permanent error, exiting`)를 남기고 30초 기다린 뒤 오류로 끝나며, compose의 `restart: unless-stopped`나 Pod의 재시작이 다시 띄운다. 턴 결과를 보내는 호출이 영구 오류를 받으면 다시 보내지 않고 로그 `conversation_turn.report_abandoned`로 버린다.
 - 켜는 법: compose는 `infra/compose.conversation-runtime.yml`을 스택 위에 얹는다. Helm은 `conversationRuntime.enabled: true`로 두고 Secret에 `CONVERSATION_RUNTIME_TOKEN`을 넣는다. replica는 1이다.
 - 런타임을 내리거나 새 이미지로 바꾸면(SIGTERM) 런타임은 새 턴을 묻지 않고, 돌던 턴은 끝까지 돌려 답을 보고한 뒤 끝난다. 턴의 lease(150초)가 끝날 때까지도 끝나지 않은 턴만 끊어 `interrupted`로 보고한다. 그래서 chart의 `conversationRuntime.terminationGracePeriodSeconds`와 compose의 `stop_grace_period`는 165초(lease + 보고 15초)다. 그동안 온 새 멘션은 새 런타임이 뜰 때까지 줄에서 기다린다. 런타임 로그의 `conversation_runtime.stopping`(돌던 턴 수 `in_flight`)부터 `conversation_runtime.stopped`까지가 그 기다림이다.
+- api는 런타임의 beat(`/internal/conversation-runtime/heartbeat`)를 받으면 그 턴의 lease 끝을 받은 때 + 30초로 다시 쓴다. lease를 내줄 때의 150초 끝은 넘지 않는다. 그 때는 beat를 받은 api replica의 시계다. lease가 끝났는지는 다른 api replica와 slack 역할이 저마다의 시계로 보고, 결정을 쓸 때는 DB 시계로 본다. 그래서 beat를 받는 턴은 이 시계들이 약 30초 어긋나면 도는 중에 lease 끝으로 끊길 수 있다. beat를 받지 않는 lease의 여유는 받은 직후 약 150초이고 턴이 돌수록 준다. api와 slack 역할의 호스트, DB의 시계를 NTP로 맞춘다.
 - 턴은 지금 API process 하나의 메모리에 줄 선다. API를 다시 띄우면 줄 선 턴이 없어진다. API replica가 둘 이상이면, 런타임이 묻고 있지 않은 replica에서 돌린 운영자 명령은 `no_runtime`으로 거절된다. 같은 주제의 턴은 한 번에 하나만 돈다. 앞 턴이 끝날 때까지 다음 턴은 줄에서 기다리고, 받을 수 있는 시간(30초)은 앞 턴이 끝난 때부터 다시 센다. 줄 선 턴은 부른 글(멘션, DM)의 턴, 이어진 대화의 턴, 엿들은 글의 턴 차례로 나간다. 같은 차례 안에서는 지금 도는 턴이 적은 요청자의 턴이 먼저이고, 그다음은 먼저 줄 선 턴이다. 세션을 이어 쓸지 판정하는 기록도 같은 process의 메모리에 있다.
 
 | 변수 | 읽는 곳 | 기본값 | 허용 범위 |
 |---|---|---|---|
-| `CONVERSATION_RUNTIME_TOKEN` | api, 대화 런타임(같은 값) | 없음 | 최소 32자. 런타임의 네 route(`/internal/conversation-runtime/next-turn`, `/internal/conversation-runtime/turn-result`, `/internal/conversation-runtime/read-tool`, `/internal/conversation-runtime/decision-tool`)만 여는 bearer다. 다른 `/internal` route에 내면 403이다. api에 없으면 네 route와 운영자 명령이 꺼지고, 런타임에 없으면 런타임이 기동을 거부한다. Helm에서는 Secret의 같은 이름 key |
+| `CONVERSATION_RUNTIME_TOKEN` | api, 대화 런타임(같은 값) | 없음 | 최소 32자. 런타임의 다섯 route(`/internal/conversation-runtime/next-turn`, `/internal/conversation-runtime/turn-result`, `/internal/conversation-runtime/heartbeat`, `/internal/conversation-runtime/read-tool`, `/internal/conversation-runtime/decision-tool`)만 여는 bearer다. 다른 `/internal` route에 내면 403이다. api에 없으면 다섯 route와 운영자 명령이 꺼지고, 런타임에 없으면 런타임이 기동을 거부한다. Helm에서는 Secret의 같은 이름 key |
 | `CONVERSATION_RUNTIME_TOKEN_PREVIOUS` | api | 없음 | 바꾸는 중인 옛 bearer. 새 값과 함께 받는다. 옛 값을 여기에, 새 값을 `CONVERSATION_RUNTIME_TOKEN`에 두고 api와 런타임을 다시 띄운 뒤 이 값을 지운다 |
 | `CONVERSATION_TURN_SOCKET` | api | `/tmp/werft-conversation-turns.sock` | 운영자 명령이 api에 턴을 맡기는 unix socket 경로. 같은 컨테이너 안에서만 닿는다 |
 | `CONVERSATION_TOPICS_DIR` | 대화 런타임 | compose와 chart는 `/conversation` | 주제별 임시 디렉터리를 만드는 tmpfs 경로. 필수 |
