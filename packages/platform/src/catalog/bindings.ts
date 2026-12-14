@@ -201,7 +201,11 @@ export function withoutDeniedTools<T extends readonly string[]>(
   return kept.length === tools.length ? tools : kept;
 }
 
-function withoutRepositorySecret(repository: CatalogRepository) {
+// Without its network too: a row carried to `private` is the same entry.
+function withoutRepositorySecret({
+  network: _network,
+  ...repository
+}: CatalogRepository) {
   if (repository.auth === undefined || "registered" in repository.auth) {
     return repository;
   }

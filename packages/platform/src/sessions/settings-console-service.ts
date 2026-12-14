@@ -544,8 +544,9 @@ export function createSettingsConsoleService(deps: {
 
     /**
      * Asks the connection's provider which models it serves, with the
-     * connection's own key, and marks the saved ones. Writes nothing; only
-     * the API's credential allowlist may be called, closed when it is unset.
+     * connection's own key, and marks the saved ones. Writes nothing; the
+     * endpoint is held to the rules of its registered network, as the
+     * egress proxy holds the connection's calls, never to an env list.
      */
     async discoverConnectionModels(
       caller: Caller,
