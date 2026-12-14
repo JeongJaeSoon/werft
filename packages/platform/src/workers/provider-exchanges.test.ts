@@ -87,10 +87,7 @@ describe("providerExchangesOf open, refused by a budget account", () => {
   });
 
   test("keeps no reserve cost key when the refusal names none", async () => {
-    const { call, kept } = await refusedByAccount(
-      { owner: "user" },
-      null,
-    );
+    const { call, kept } = await refusedByAccount({ owner: "user" }, null);
     expect(kept).toStrictEqual([
       {
         sessionId: call.sessionId,

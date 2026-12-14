@@ -181,9 +181,7 @@ describe("exchangeBudgetRefusal", () => {
       owner: "team",
       reserveCostUsd: 0.056832,
     });
-    expect(refusal.keep === "account" && refusal.reserveCostUsd).toBe(
-      0.056832,
-    );
+    expect(refusal.keep === "account" && refusal.reserveCostUsd).toBe(0.056832);
   });
 
   test("an account's refusal with no reserve cost has no such key at all", () => {
