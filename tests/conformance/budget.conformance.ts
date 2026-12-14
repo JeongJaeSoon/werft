@@ -118,12 +118,13 @@ async function accountRefusals(sessionId: string): Promise<number> {
     try {
       const entry = JSON.parse(line.slice(start)) as {
         message?: string;
-        fields?: { session_id?: string; refused_by?: string };
+        session_id?: string;
+        fields?: { refused_by?: string };
       };
       if (
         entry.message === "Provider exchange refused for the budget" &&
-        entry.fields?.session_id === sessionId &&
-        entry.fields.refused_by === "account"
+        entry.session_id === sessionId &&
+        entry.fields?.refused_by === "account"
       ) {
         count += 1;
       }

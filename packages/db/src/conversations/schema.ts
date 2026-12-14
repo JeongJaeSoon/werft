@@ -688,6 +688,10 @@ export const conversationTurnQueue = pgTable(
     leaseId: uuid("lease_id"),
     runtimeId: uuid("runtime_id"),
     leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
+    // The end the lease was given, kept here from its runtime's first beat
+    // on, when lease_expires_at starts to follow the beats; null on a lease
+    // never beaten for, whose lease_expires_at is still that end.
+    leaseEndsBy: timestamp("lease_ends_by", { withTimezone: true }),
     // How it ended: the holder's result, or not_taken / lease_expired.
     outcome: jsonb(),
     endedAt: timestamp("ended_at", { withTimezone: true }),
@@ -989,6 +993,10 @@ export const judgmentChannelTallies = pgTable(
       .default(0),
     staleCount: bigint("stale_count", { mode: "number" }).notNull().default(0),
     crowded: bigint("crowded_count", { mode: "number" }).notNull().default(0),
+    /** Removed unread as the agent stopped listening to the channel. */
+    unlistenedCount: bigint("unlistened_count", { mode: "number" })
+      .notNull()
+      .default(0),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
   },
   (table) => [
@@ -1004,6 +1012,10 @@ export const judgmentChannelTallies = pgTable(
     check(
       "judgment_channel_tallies_count_check",
       sql`${table.rateLimitedCount} >= 0 AND ${table.unjudgedCount} >= 0`,
+    ),
+    check(
+      "judgment_channel_tallies_unlistened_check",
+      sql`${table.unlistenedCount} >= 0`,
     ),
     check(
       "judgment_channel_tallies_slack_check",

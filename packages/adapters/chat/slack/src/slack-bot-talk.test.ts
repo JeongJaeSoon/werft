@@ -42,10 +42,11 @@ const thanks: BotTalkTurn = {
   tools: [],
 };
 
-/** The helper over facts a store gives, and the lines it asked for. */
-async function waits(read: Partial<BotTalkFacts>) {
+/** The helper over facts a store gives, and the lines and marks it asked for. */
+async function waits(read: Partial<BotTalkFacts>, ts = "100.000204") {
   const lines: SlackThreadNoticeRecord[] = [];
   const asked: unknown[] = [];
+  const marks: unknown[] = [];
   const waited = await botTalkWaits(
     {
       botTalk: {
@@ -69,18 +70,26 @@ async function waits(read: Partial<BotTalkFacts>) {
           throw new Error("not used");
         },
       },
+      boundReplies: {
+        holdFrom: async (hold) => {
+          marks.push(hold);
+        },
+      },
       logger: { info: () => {}, warn: () => {} },
     },
     claim,
     link,
     "session-1",
+    ts,
   );
-  return { waited, lines, asked };
+  return { waited, lines, asked, marks };
 }
 
 describe("a bot's mention in a thread with a session", () => {
   test("bot talk that repeated itself waits, with one grey Werft line in the thread", async () => {
-    const { waited, lines } = await waits({ turns: [thanks, thanks, thanks] });
+    const { waited, lines, marks } = await waits({
+      turns: [thanks, thanks, thanks],
+    });
     expect(waited).toBe(true);
     expect(lines).toEqual([
       {
@@ -95,12 +104,27 @@ describe("a bot's mention in a thread with a session", () => {
         sessionLinkId: "link-1",
         notice: { message: "botTalkWaitsForPerson" },
         onceKey: "T0TEAM:C0CHAN:100.000100:bot_talk_wait:7",
+        held: { fromTs: "100.000204", turns: 7, bots: true },
+      },
+    ]);
+    expect(marks).toEqual([
+      {
+        sessionId: "session-1",
+        dedupeKey: "thread_notice:T0TEAM:C0CHAN:100.000100:bot_talk_wait:7",
+        ts: "100.000204",
+        turns: 7,
+        bots: true,
       },
     ]);
     const [line] = lines;
     if (line === undefined) throw new Error("no line");
     const entry = slackThreadNoticeEntry(line, "ko");
     expect(entry.kind).toBe("failure_notice");
+    expect(entry.body).toMatchObject({
+      held_from_ts: "100.000204",
+      held_turns: 7,
+      held_kind: "bot_talk",
+    });
     expect(slackOutboxPresentation(entry)).toEqual({
       kind: "blocks",
       fallback: true,
@@ -130,18 +154,26 @@ describe("a bot's mention in a thread with a session", () => {
     ]);
   });
 
-  test("every mention of one stop asks for the line under one key", async () => {
+  test("every mention of one stop asks for the line under one key, and marks it from itself", async () => {
     const first = await waits({ turns: [thanks, thanks, thanks] });
-    const again = await waits({ turns: [thanks, thanks, thanks] });
+    const again = await waits(
+      { turns: [thanks, thanks, thanks] },
+      "100.000205",
+    );
     expect(again.lines.map((line) => line.onceKey)).toEqual(
       first.lines.map((line) => line.onceKey),
     );
+    expect(again.marks).toMatchObject([
+      { dedupeKey: (first.marks[0] as { dedupeKey: string }).dedupeKey },
+    ]);
+    expect(again.marks).toMatchObject([{ ts: "100.000205", bots: true }]);
   });
 
-  test("once a person wrote, no talk is read since: the mention goes on, with no line", async () => {
-    const { waited, lines, asked } = await waits({ turns: [] });
+  test("once a person wrote, no talk is read since: the mention goes on, with no line and no mark", async () => {
+    const { waited, lines, asked, marks } = await waits({ turns: [] });
     expect(waited).toBe(false);
     expect(lines).toEqual([]);
+    expect(marks).toEqual([]);
     expect(asked).toEqual([
       [
         "session-1",
