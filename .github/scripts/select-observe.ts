@@ -99,6 +99,41 @@ export function newList(input: {
   };
 }
 
+/**
+ * newList for a run's changed paths in the checkout at `cwd`, with what reach,
+ * bunfig.toml's preload and the declaration's tree readers give it.
+ */
+export function changedList(input: {
+  cwd: string;
+  declaration: string;
+  domains: Map<string, string[]>;
+  changed: string[];
+}): NewList {
+  const { cwd, declaration, domains, changed } = input;
+  if (changed.length === 0) {
+    return {
+      files: [...domains.values()].flat(),
+      reason: "no changed paths were read",
+      deleted: [],
+    };
+  }
+  const options = { rootStrings: true, precision: "file" } as const;
+  const preload = (
+    Bun.TOML.parse(readFileSync(join(cwd, "bunfig.toml"), "utf8")) as {
+      test: { preload: string[] };
+    }
+  ).test.preload.map((path) => normalize(path));
+  return newList({
+    domains,
+    changed,
+    exists: (path) => existsSync(join(cwd, path)),
+    reachOf: (file) => reach([file], options),
+    preload: reach(preload, options),
+    treeReaders: treeReaders(declaration),
+    declaration,
+  });
+}
+
 /** The files with a failed or errored test case in a bun junit report. */
 export function failedFiles(xml: string): string[] {
   const files = new Set<string>();
@@ -308,25 +343,7 @@ function observe(args: Record<string, string>) {
   const changed = existsSync(paths)
     ? readFileSync(paths, "utf8").split("\0").filter(Boolean)
     : [];
-  const options = { rootStrings: true, precision: "file" } as const;
-  const preload = (
-    Bun.TOML.parse(readFileSync(join(cwd, "bunfig.toml"), "utf8")) as {
-      test: { preload: string[] };
-    }
-  ).test.preload.map((path) => normalize(path));
-  const every = [...domains.values()].flat();
-  const list =
-    changed.length === 0
-      ? { files: every, reason: "no changed paths were read", deleted: [] }
-      : newList({
-          domains,
-          changed,
-          exists: (path) => existsSync(join(cwd, path)),
-          reachOf: (file) => reach([file], options),
-          preload: reach(preload, options),
-          treeReaders: treeReaders(declaration),
-          declaration,
-        });
+  const list = changedList({ cwd, declaration, domains, changed });
   const old = new Set(planned.flatMap((domain) => domains.get(domain) ?? []));
   const chosen = new Set(list.files);
   const plan = plannedJobs(domains, jobs, planned);

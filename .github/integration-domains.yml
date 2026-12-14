@@ -105,6 +105,10 @@ domains:
       - tests/flow-harness.
       - tests/until.
     shards: 2
+    reads_tree:
+      - apps/control-host/src/api/conversation-runtime.test.ts
+      - apps/control-host/src/api/master-key-loader.test.ts
+      - apps/control-host/src/api/openapi-schema-binding.test.ts
     paths:
       - apps/control-host/src/api/
       - apps/control-host/src/cli/
@@ -157,6 +161,11 @@ domains:
       apps/web/src/routes/agents.test.tsx: 27
       apps/web/src/routes/teams.test.tsx: 22
       apps/web/src/routes/agent-detail/github.test.tsx: 21
+    reads_tree:
+      - packages/client/src/boundary.test.ts
+      - packages/core/src/boundary.test.ts
+      - packages/core/src/schemas/schemas.test.ts
+      - packages/react/src/boundary.test.ts
     paths:
       - apps/control-host/src/slack/
       - packages/adapters/chat/
@@ -313,6 +322,10 @@ domains:
       apps/worker/src/worker-host.test.ts: 22
       tests/dev/hot-restart.test.ts: 20
     reads_tree:
+      - apps/worker/src/conversation/wording.test.ts
+      - packages/platform/src/catalog/small-call.test.ts
+      - packages/platform/src/checkpoints/hold-release-paths.test.ts
+      - packages/ui/src/package.test.ts
       - tests/ci-images.test.ts
       - tests/e2e/real-model.test.ts
       - tests/e2e/shared-network.test.ts

@@ -8,6 +8,7 @@ import {
   treeReaders,
 } from "../.github/scripts/integration-jobs.ts";
 import {
+  changedList,
   countFailures,
   failedFiles,
   jobRuns,
@@ -118,6 +119,17 @@ describe("newList", () => {
       expect(picked.some((file) => file.startsWith(prefix))).toBe(true);
     }
     expect(picked).toEqual([
+      "apps/control-host/src/api/conversation-runtime.test.ts",
+      "apps/control-host/src/api/master-key-loader.test.ts",
+      "apps/control-host/src/api/openapi-schema-binding.test.ts",
+      "apps/worker/src/conversation/wording.test.ts",
+      "packages/client/src/boundary.test.ts",
+      "packages/core/src/boundary.test.ts",
+      "packages/core/src/schemas/schemas.test.ts",
+      "packages/platform/src/catalog/small-call.test.ts",
+      "packages/platform/src/checkpoints/hold-release-paths.test.ts",
+      "packages/react/src/boundary.test.ts",
+      "packages/ui/src/package.test.ts",
       "tests/ci-images.test.ts",
       "tests/e2e/real-model.test.ts",
       "tests/e2e/shared-network.test.ts",
@@ -128,6 +140,25 @@ describe("newList", () => {
       "tests/stack-cleanup.test.ts",
       "tests/supply-chain.test.ts",
     ]);
+  });
+
+  test("changedList hands newList the declared tree readers: a change to scripts/test-ops.sh runs the shell reader that reaches no shell file", () => {
+    // #3364's miss: shell-early-close lists every *.sh with git ls-files.
+    const reader = "tests/shell-early-close.test.ts";
+    expect(
+      changedList({
+        cwd: repo,
+        declaration,
+        domains: new Map([
+          ["worker", ["tests/integration-jobs.test.ts", reader]],
+        ]),
+        changed: ["scripts/test-ops.sh"],
+      }),
+    ).toEqual({
+      files: [reader],
+      reason: "what the changed paths reach",
+      deleted: [],
+    });
   });
 
   test("a path that runs every domain runs every file", () => {
