@@ -176,6 +176,12 @@ export interface ConversationReadToolStore {
     topicId: ConversationTopicId;
     turnId: ConversationTurnId;
   }): Promise<ConversationTopicTurn | null>;
+  /**
+   * The read tools an earlier try of the turn's input used, by name, in the
+   * order it first used them: those of the latest earlier try that used any,
+   * however that try ended. Empty for a first try, and when none read.
+   */
+  earlierReads(turnId: ConversationTurnId): Promise<string[]>;
 }
 
 /** One message of a thread, its author judged where it may be heard. */

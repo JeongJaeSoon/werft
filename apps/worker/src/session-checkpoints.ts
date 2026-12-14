@@ -36,7 +36,6 @@ import {
   type RuntimeFingerprint,
   type RuntimeModule,
   restoreCwdRefusal,
-  runtimeFor,
   type StoredOutput,
   sha256Hex,
   storedOutputs,
@@ -68,6 +67,7 @@ import {
 } from "./attribution-repair.ts";
 import {
   currentInstructions,
+  InstructionsPins,
   type RefreshInstructions,
 } from "./branch-instructions.ts";
 import type {
@@ -79,6 +79,7 @@ import {
   CheckpointBundleRefused,
   clearWorkspace,
   restoreCheckpointTree,
+  restoreRuntimeOf,
   stageCheckpointBundle,
 } from "./checkpoint-restore.ts";
 import type { WorkerLogger } from "./console-logger.ts";
@@ -94,7 +95,6 @@ import {
 import {
   captureWorkspace,
   DEFAULT_WORKSPACE_CAPTURE_LIMITS,
-  type InstructionsPin,
   type UntrackedCapture,
   type WorkspaceCaptureLimits,
   type WorkspaceCaptureResult,
@@ -194,7 +194,7 @@ export type SessionCheckpointsOptions = {
 type Bound = {
   claim: BootstrapClaimResponse;
   /** Carried into every bundle this run captures (`CHECKPOINT_INSTRUCTIONS_REF`). */
-  instructions: InstructionsPin | undefined;
+  instructions: InstructionsPins;
   runtime: RuntimeFingerprint;
   store: TranscriptStore;
   /** The checkpoint restored from, or the last one this run saw committed. */
@@ -315,6 +315,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
   readonly #codec: CheckpointCodec;
   #bound: Bound | undefined;
   #lastCaptureMs: number | undefined;
+  readonly inputSent = () => this.#bound?.instructions.inputSent();
 
   constructor(options: SessionCheckpointsOptions) {
     if (!options.objectPrefix.endsWith("/")) {
@@ -412,10 +413,9 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     const engineDirectory = await this.#transcriptsDirectory();
     const store = await this.#openFreshStore(claim, signal, engineDirectory);
     signal.throwIfAborted();
-    const commit = this.#options.instructionsCommit?.() ?? null;
     this.#bound = {
       claim,
-      instructions: commit === null ? undefined : { commit },
+      instructions: InstructionsPins.of(this.#options.instructionsCommit?.()),
       runtime,
       store,
     };
@@ -559,7 +559,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     this.#checkManifest(
       claim,
       restoring,
-      runtimeFor(manifest, runtime, alternates),
+      restoreRuntimeOf(claim, manifest, runtime, alternates),
       manifest,
     );
     const pinned = <T extends ObjectRef>(ref: T): T => {
@@ -687,7 +687,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       );
       this.#bound = {
         claim,
-        instructions: current.pin,
+        instructions: current.pins,
         runtime,
         store,
         committed: {
@@ -1336,9 +1336,9 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
               workspaceLimit,
             ),
           },
-          ...(bound.instructions === undefined
+          ...(bound.instructions.pin === undefined
             ? {}
-            : { instructions: bound.instructions }),
+            : { instructions: bound.instructions.pin }),
           ...(bound.claim.workspace.repository === null
             ? { markNewFiles: true }
             : {}),

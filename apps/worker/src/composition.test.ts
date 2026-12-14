@@ -84,8 +84,8 @@ describe("workerRuntimeRegistry", () => {
   });
 
   test("refuses a build of the engine this image does not ship", () => {
-    // A transcript is only replayable on the build that wrote it, so a
-    // version this image cannot provide is refused rather than approximated.
+    // A version this image cannot provide is refused rather than
+    // approximated, unless the claim names it as one the image resumes.
     expect(() =>
       workerRuntimeRegistry(config, new EngineProcesses()).launcherFor({
         kind: "claude_agent_sdk",
@@ -93,6 +93,18 @@ describe("workerRuntimeRegistry", () => {
         connection_id: "fake-connection",
       }),
     ).toThrow("this worker ships Agent SDK");
+    expect(
+      typeof workerRuntimeRegistry(config, new EngineProcesses()).launcherFor(
+        {
+          kind: "claude_agent_sdk",
+          version: "0.0.1",
+          connection_id: "fake-connection",
+        },
+        {
+          restorable_runtimes: [{ sdk_version: "0.0.1", cli_version: "2.0.1" }],
+        },
+      ).start,
+    ).toBe("function");
   });
 
   test("a run config that wants CLAUDE.md gets no engine when the workspace cannot vouch for one", () => {
