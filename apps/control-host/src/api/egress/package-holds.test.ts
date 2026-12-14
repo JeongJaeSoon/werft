@@ -110,6 +110,13 @@ describe("the package hold report", () => {
     ]);
   });
 
+  test("a PyPI file's hold is recorded as PyPI's; its files host is no registry of its own", async () => {
+    const { post, recorded } = handler();
+    expect((await post({ ...BODY, registry: "pypi" })).status).toBe(204);
+    expect((await post({ ...BODY, registry: "pypi-files" })).status).toBe(400);
+    expect(recorded.map((report) => report.registry)).toEqual(["pypi"]);
+  });
+
   test("anything else is refused before it is recorded", async () => {
     const { handle, post, recorded } = handler();
     expect((await post(BODY, "x".repeat(40))).status).toBe(401);

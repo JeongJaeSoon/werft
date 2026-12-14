@@ -13,6 +13,7 @@ import {
   admitsReservations,
   createWorkerGateway,
   hashJudgmentToken,
+  InstallationConfigUnavailableError,
   type ProviderExchangeDeps,
   type ProviderExchangeInput,
   type ProviderExchangeLedger,
@@ -179,7 +180,7 @@ describe("egress authorizer", () => {
     expect((await gosum.json()).upstream.url).toBe("https://sum.golang.org");
     // A registry the route never names, and a token for another route.
     expect(
-      (await ask({ token: packages, purpose: "packages", registry: "pypi" }))
+      (await ask({ token: packages, purpose: "packages", registry: "cargo" }))
         .status,
     ).toBe(400);
     expect(
@@ -1770,6 +1771,273 @@ describe("the object store route's answers", () => {
       ).status,
     ).toBe(400);
     expect((await ask({ token, purpose: "object_store" })).status).toBe(400);
+  });
+
+  describe("the mark on its grant", () => {
+    const OWN = ["postgres", "172.20.0.2", "api"];
+    const marking = (
+      endpoint: string,
+      network: "public" | "private" | null,
+      deny: readonly string[] | null = OWN,
+    ) =>
+      createEgressAuthorizer({
+        gateway,
+        logger: createLogger({ sinks: [] }),
+        token: AUTHORIZER_TOKEN,
+        objectStore: createObjectRouteSigner({
+          bucket: "claude-sessions",
+          credentials: { accessKeyId: "AKIDCONTROLHOST", secretAccessKey: "x" },
+          endpoint,
+          region: "ap-northeast-1",
+        }),
+        objectStoreAt: { network: () => network, deny: async () => deny },
+        // Every other private grant is asked again after it connects; the
+        // object store's is not, as that list names the object store.
+        privateDeny: async () => [...OWN, "seaweedfs"],
+      });
+    const upstreamOf = async (
+      authorizer: typeof authorize,
+      features: string,
+    ) => {
+      const claim = await claimed(db, gateway);
+      const response = await authorizer(
+        new Request(`http://authorizer.invalid${EGRESS_AUTHORIZER_PATH}`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${AUTHORIZER_TOKEN}`,
+            [EGRESS_FEATURES_HEADER]: features,
+          },
+          body: JSON.stringify({
+            token: claim.object_store.access.token,
+            purpose: "object_store",
+            request: {
+              method: "GET",
+              target: `/claude-sessions/sessions/${claim.session_id}/x`,
+              headers: [],
+            },
+          }),
+        }),
+      );
+      const body = (await response.json()) as {
+        upstream?: Record<string, unknown>;
+      };
+      if (response.status !== 200) return { status: response.status, body };
+      const { url, allow, deny, recheck } = body.upstream ?? {};
+      return { url, allow, deny, recheck };
+    };
+    const ROUTES = "registered-upstream,registered-upstream-routes";
+
+    test("a private store is marked private with every own host but itself, and is not asked again", async () => {
+      expect(
+        await upstreamOf(marking("http://seaweedfs:8333", "private"), ROUTES),
+      ).toEqual({
+        url: "http://seaweedfs:8333",
+        allow: "private",
+        deny: OWN,
+        recheck: undefined,
+      });
+    });
+
+    test("a public https store is marked public_https; public plain http and an unjudged store are not marked", async () => {
+      expect(
+        await upstreamOf(
+          marking("https://s3.ap-northeast-1.amazonaws.com", "public"),
+          ROUTES,
+        ),
+      ).toMatchObject({ allow: "public_https", deny: OWN });
+      for (const [endpoint, network] of [
+        ["http://storage.example.com", "public"],
+        ["http://seaweedfs:8333", null],
+      ] as const) {
+        expect([
+          endpoint,
+          await upstreamOf(marking(endpoint, network), ROUTES),
+        ]).toEqual([
+          endpoint,
+          {
+            url: endpoint,
+            allow: undefined,
+            deny: undefined,
+            recheck: undefined,
+          },
+        ]);
+      }
+    });
+
+    test("a proxy that does not keep to the marks on every route is sent none", async () => {
+      expect(
+        await upstreamOf(
+          marking("http://seaweedfs:8333", "private"),
+          "registered-upstream,registered-private-upstream,registered-public-deny",
+        ),
+      ).toEqual({
+        url: "http://seaweedfs:8333",
+        allow: undefined,
+        deny: undefined,
+        recheck: undefined,
+      });
+    });
+
+    test("own hosts it cannot tell are 503, never a grant without them, and the proxy may ask again", async () => {
+      for (const deny of [null, []]) {
+        expect(
+          await upstreamOf(
+            marking("http://seaweedfs:8333", "private", deny),
+            ROUTES,
+          ),
+        ).toMatchObject({
+          status: 503,
+          body: {
+            retryable: true,
+            details: { reason_code: "private_deny_unavailable" },
+          },
+        });
+      }
+    });
+  });
+});
+
+describe("egress authorizer: a repository's grant", () => {
+  test("is asked with what the proxy keeps to, so a git host is marked for one that keeps the marks on every route", async () => {
+    const asked: unknown[] = [];
+    const refuse = async () => {
+      throw new Error("not this route");
+    };
+    authorize = createEgressAuthorizer({
+      gateway: {
+        authorizeEgress: (async (request: unknown) => {
+          asked.push(request);
+          return {
+            session_id: "s",
+            attempt_id: "a",
+            upstream: { url: "https://git.example.com/o/r.git", headers: [] },
+          };
+        }) as never,
+        authorizeObjectAccess: refuse,
+        authorizeMeteredCallEgress: async () => null,
+        recordMeteredCallUsage: refuse,
+        authorizePackagesEgress: refuse,
+        recordProviderUsage: refuse,
+        authorizeJudgmentEgress: refuse,
+        recordJudgmentUsage: refuse,
+        authorizeMcpEgress: refuse,
+      },
+      logger: createLogger({ sinks: [] }),
+      token: AUTHORIZER_TOKEN,
+    });
+    const body = { token: "t", purpose: "repository" };
+    for (const features of [
+      "registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes",
+      "",
+    ]) {
+      expect(
+        (await ask(body, { headers: { [EGRESS_FEATURES_HEADER]: features } }))
+          .status,
+      ).toBe(200);
+    }
+    expect(asked).toEqual([
+      {
+        ...body,
+        registeredPrivateUpstream: true,
+        registeredPublicDeny: true,
+        registeredUpstreamRoutes: true,
+      },
+      {
+        ...body,
+        registeredPrivateUpstream: false,
+        registeredPublicDeny: false,
+        registeredUpstreamRoutes: false,
+      },
+    ]);
+  });
+});
+
+describe("egress authorizer: where a redirect or an LFS object is followed", () => {
+  const SAVED = ["objects.example.com:443", "[fd00::1]:8443"];
+  const following = (hosts?: () => Promise<readonly string[]>) => {
+    const refuse = async () => {
+      throw new Error("not this route");
+    };
+    const granted = async () => ({
+      session_id: "s",
+      attempt_id: "a",
+      upstream: { url: "https://registry.npmjs.org", headers: [] },
+    });
+    authorize = createEgressAuthorizer({
+      gateway: {
+        authorizeEgress: granted,
+        authorizeObjectAccess: refuse,
+        authorizeMeteredCallEgress: async () => null,
+        recordMeteredCallUsage: refuse,
+        authorizePackagesEgress: granted,
+        recordProviderUsage: refuse,
+        authorizeJudgmentEgress: refuse,
+        recordJudgmentUsage: refuse,
+        authorizeMcpEgress: refuse,
+      },
+      logger: createLogger({ sinks: [] }),
+      token: AUTHORIZER_TOKEN,
+      ...(hosts === undefined ? {} : { packagesRedirectHosts: hosts }),
+    });
+  };
+  const redirectHostsOf = async (body: unknown, features: string) => {
+    const response = await ask(body, {
+      headers: { [EGRESS_FEATURES_HEADER]: features },
+    });
+    const grant = (await response.json()) as { redirect_hosts?: unknown };
+    return { status: response.status, redirect_hosts: grant.redirect_hosts };
+  };
+  const PACKAGES = { token: "t", purpose: "packages", registry: "npm" };
+  const REPOSITORY = { token: "t", purpose: "repository" };
+  const KEEPS = "registered-upstream-routes,registered-redirects";
+
+  test("a packages grant and a repository grant name the saved hosts to a proxy that follows only those", async () => {
+    following(async () => SAVED);
+    for (const body of [PACKAGES, REPOSITORY]) {
+      expect(await redirectHostsOf(body, KEEPS)).toEqual({
+        status: 200,
+        redirect_hosts: SAVED,
+      });
+    }
+  });
+
+  test("a proxy that follows its own list is sent none", async () => {
+    following(async () => SAVED);
+    for (const body of [PACKAGES, REPOSITORY]) {
+      for (const features of [
+        "registered-upstream-routes",
+        "registered-redirects-v2",
+        "",
+      ]) {
+        expect(await redirectHostsOf(body, features)).toEqual({
+          status: 200,
+          redirect_hosts: undefined,
+        });
+      }
+    }
+  });
+
+  test("a list a saved value blocks, or one that cannot be read, is followed to nowhere", async () => {
+    for (const key of ["packages_redirect_hosts", null]) {
+      following(async () => {
+        throw new InstallationConfigUnavailableError(key);
+      });
+      for (const body of [PACKAGES, REPOSITORY]) {
+        expect(await redirectHostsOf(body, KEEPS)).toEqual({
+          status: 200,
+          redirect_hosts: [],
+        });
+      }
+    }
+  });
+
+  test("an API wired without the list names none", async () => {
+    following();
+    expect(await redirectHostsOf(PACKAGES, KEEPS)).toEqual({
+      status: 200,
+      redirect_hosts: undefined,
+    });
   });
 });
 

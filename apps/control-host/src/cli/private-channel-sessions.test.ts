@@ -6,13 +6,13 @@ import {
   SecretKey,
   type SecretOwnerRef,
   sealSecret,
+  UsageError,
 } from "@werft-ai/platform";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
 import { createSlackBotApi } from "../wiring/chat-slack.ts";
 import {
   PRIVATE_CHANNEL_SESSIONS_EXIT,
   type PrivateChannelSessionsCommand,
-  PrivateChannelSessionsUsageError,
   parsePrivateChannelSessionsCommand,
   runPrivateChannelSessions,
   slackOfAgents,
@@ -201,7 +201,7 @@ describe("parsePrivateChannelSessionsCommand", () => {
         expectCase(
           parsePrivateChannelSessionsCommand,
           {
-            errorName: PrivateChannelSessionsUsageError.name,
+            errorName: UsageError.name,
             usage: CHANNEL_SESSIONS_USAGE,
           },
           testCase,

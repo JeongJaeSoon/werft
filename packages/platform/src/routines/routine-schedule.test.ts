@@ -13,7 +13,9 @@ import {
   parseRoutineLocalTime,
   parseRoutineTimeZone,
   type RoutineScheduleProblem,
+  routineCounts,
   routineScheduleProblem,
+  runsWithinDay,
 } from "./routine-schedule.ts";
 import { localDateTimeAt } from "./zoned-time.ts";
 
@@ -398,5 +400,225 @@ describe("nextRunAt properties", () => {
         },
       ),
     );
+  });
+});
+
+describe("runsWithinDay", () => {
+  // In Seoul (no daylight saving) 09:00 is 00:00Z; 2026-12-14 is a Monday.
+  const count = (
+    schedule: RoutineSchedule,
+    now: string,
+    timeZone: RoutineTimeZone = SEOUL,
+  ) => runsWithinDay(schedule, timeZone, Date.parse(now));
+  const nine = time("09:00");
+
+  test("counts runs after now up to and including 24 hours later, in all six kinds", () => {
+    const table: [string, RoutineSchedule, string, number][] = [
+      [
+        "once, exactly 24h ahead",
+        { kind: "once", date: date("2026-12-14"), time: nine },
+        "2026-12-13T00:00:00Z",
+        1,
+      ],
+      [
+        "once, 1ms past 24h",
+        { kind: "once", date: date("2026-12-14"), time: nine },
+        "2026-12-12T23:59:59.999Z",
+        0,
+      ],
+      [
+        "once, at its time",
+        { kind: "once", date: date("2026-12-14"), time: nine },
+        "2026-12-14T00:00:00Z",
+        0,
+      ],
+      [
+        "daily, at its time",
+        { kind: "daily", time: nine },
+        "2026-12-14T00:00:00Z",
+        1,
+      ],
+      [
+        "daily, between",
+        { kind: "daily", time: nine },
+        "2026-12-14T00:30:00Z",
+        1,
+      ],
+      [
+        "weekdays, Friday after its time",
+        { kind: "weekdays", time: nine },
+        "2026-12-18T00:30:00Z",
+        0,
+      ],
+      [
+        "weekdays, Sunday at 09:00",
+        { kind: "weekdays", time: nine },
+        "2026-12-20T00:00:00Z",
+        1,
+      ],
+      [
+        "weekly Mon/Wed, Monday after",
+        { kind: "weekly", days: [1, 3], time: nine },
+        "2026-12-14T01:00:00Z",
+        0,
+      ],
+      [
+        "weekly Mon/Wed, Tuesday after",
+        { kind: "weekly", days: [1, 3], time: nine },
+        "2026-12-15T00:30:00Z",
+        1,
+      ],
+      [
+        "monthly 31st in February",
+        { kind: "monthly", day: 31, time: nine },
+        "2027-02-27T01:00:00Z",
+        1,
+      ],
+      [
+        "monthly 31st, two days before",
+        { kind: "monthly", day: 31, time: nine },
+        "2027-02-26T01:00:00Z",
+        0,
+      ],
+      [
+        "every hour, on a run",
+        {
+          kind: "every_hours",
+          hours: 1,
+          date: date("2026-12-14"),
+          time: time("00:00"),
+        },
+        "2026-12-14T00:00:00Z",
+        24,
+      ],
+      [
+        "every hour, between runs",
+        {
+          kind: "every_hours",
+          hours: 1,
+          date: date("2026-12-14"),
+          time: time("00:00"),
+        },
+        "2026-12-14T00:30:00Z",
+        24,
+      ],
+      [
+        "every hour, first run 23h ahead",
+        {
+          kind: "every_hours",
+          hours: 1,
+          date: date("2026-12-15"),
+          time: time("08:00"),
+        },
+        "2026-12-14T00:00:00Z",
+        2,
+      ],
+      [
+        "every 5 hours, on a run",
+        { kind: "every_hours", hours: 5, date: date("2026-12-14"), time: nine },
+        "2026-12-14T00:00:00Z",
+        4,
+      ],
+      [
+        "every 25 hours, on a run",
+        {
+          kind: "every_hours",
+          hours: 25,
+          date: date("2026-12-14"),
+          time: nine,
+        },
+        "2026-12-14T00:00:00Z",
+        0,
+      ],
+    ];
+    expect(table.map(([name, s, now]) => [name, count(s, now)])).toEqual(
+      table.map(([name, , , n]) => [name, n]),
+    );
+  });
+
+  test("counts elapsed hours across daylight saving: a daily run shows 0 before fall back and 2 before spring forward", () => {
+    const daily: RoutineSchedule = { kind: "daily", time: nine };
+    // 2027-11-07 falls back: from 09:30 EDT on the 6th, 24h later is 08:30 EST.
+    expect(count(daily, "2027-11-06T13:30:00Z", NEW_YORK)).toBe(0);
+    // 2027-03-14 springs forward: from 08:30 EST on the 13th, 24h later is 09:30 EDT.
+    expect(count(daily, "2027-03-13T13:30:00Z", NEW_YORK)).toBe(2);
+    const hourly: RoutineSchedule = {
+      kind: "every_hours",
+      hours: 1,
+      date: date("2027-03-13"),
+      time: time("00:00"),
+    };
+    expect(count(hourly, "2027-03-14T05:00:00Z", NEW_YORK)).toBe(24);
+    expect(count(hourly, "2027-11-07T05:00:00Z", NEW_YORK)).toBe(24);
+  });
+
+  test("on a run, every_hours counts the whole steps in 24 hours in any zone", () => {
+    assertProperty(
+      fc.property(
+        everyHoursArb,
+        fc.constantFrom(...ZONES),
+        (schedule, timeZone) => {
+          if (schedule.kind !== "every_hours")
+            throw new Error("not every_hours");
+          const first = nextRunAt(schedule, timeZone, Number.MIN_SAFE_INTEGER);
+          if (first === null) throw new Error("none");
+          expect(runsWithinDay(schedule, timeZone, first)).toBe(
+            Math.floor(24 / schedule.hours),
+          );
+        },
+      ),
+    );
+  });
+});
+
+describe("routineCounts", () => {
+  const now = Date.parse("2026-12-14T00:30:00.000Z");
+  const at = time("10:00");
+  const daily = { kind: "daily", time: at } as const;
+  const sixHourly = {
+    kind: "every_hours",
+    hours: 6,
+    date: date("2026-12-01"),
+    time: time("00:00"),
+  } as const;
+
+  test("counts the routines on and their runs within a day, literally", () => {
+    const cases: [
+      { state: "on" | "paused" | "deleted"; schedule: RoutineSchedule }[],
+      { on: number; runsWithinDay: number },
+    ][] = [
+      [[], { on: 0, runsWithinDay: 0 }],
+      [[{ state: "on", schedule: daily }], { on: 1, runsWithinDay: 1 }],
+      [
+        [
+          { state: "on", schedule: daily },
+          { state: "on", schedule: sixHourly },
+        ],
+        { on: 2, runsWithinDay: 5 },
+      ],
+      [
+        [
+          { state: "paused", schedule: sixHourly },
+          { state: "deleted", schedule: daily },
+        ],
+        { on: 0, runsWithinDay: 0 },
+      ],
+      [
+        [{ state: "on", schedule: { kind: "weekly", days: [], time: at } }],
+        { on: 1, runsWithinDay: 0 },
+      ],
+      [
+        [{ state: "on", schedule: { kind: "monthly", day: 32, time: at } }],
+        { on: 1, runsWithinDay: 0 },
+      ],
+    ];
+    for (const [routines, counts] of cases) {
+      expect(
+        routineCounts(
+          routines.map((r) => ({ ...r, timeZone: SEOUL })),
+          now,
+        ),
+      ).toEqual(counts);
+    }
   });
 });

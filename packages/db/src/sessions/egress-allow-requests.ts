@@ -5,7 +5,7 @@ import type {
   EgressAllowRequestState,
 } from "@werft-ai/contracts";
 import type { EgressAllowRequestStore, Principal } from "@werft-ai/platform";
-import { and, asc, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { userDisplayName } from "../access-control/index.ts";
 import { unarchivedAgents } from "../agents/index.ts";
 import {
@@ -17,10 +17,12 @@ import type { Database } from "../queries.ts";
 import {
   egressAllowRequestAgents,
   egressAllowRequests,
-  workspaceEgressDestinations,
+  egressBundleEntries,
+  egressBundlePlaces,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
+import { placedFor, plainAllow } from "./egress-bundle-match.ts";
 import { createPostgresEgressDenialRead } from "./egress-denials.ts";
 import { addEgressDestination, stillManager } from "./egress-destinations.ts";
 
@@ -265,17 +267,19 @@ export function createPostgresEgressAllowRequestStore(
           return { outcome: "agent_not_found" as const };
         }
         const [allowed] = await tx
-          .select({ id: workspaceEgressDestinations.id })
-          .from(workspaceEgressDestinations)
+          .select({ id: egressBundleEntries.id })
+          .from(egressBundleEntries)
+          .innerJoin(
+            egressBundlePlaces,
+            eq(egressBundlePlaces.bundleId, egressBundleEntries.bundleId),
+          )
           .where(
             and(
-              eq(workspaceEgressDestinations.workspaceId, ws),
-              eq(workspaceEgressDestinations.host, input.host),
-              eq(workspaceEgressDestinations.port, input.port),
-              or(
-                isNull(workspaceEgressDestinations.agentId),
-                eq(workspaceEgressDestinations.agentId, agentId),
-              ),
+              eq(egressBundleEntries.workspaceId, ws),
+              eq(egressBundleEntries.host, input.host),
+              eq(egressBundleEntries.port, input.port),
+              plainAllow,
+              placedFor(agentId),
             ),
           )
           .limit(1);

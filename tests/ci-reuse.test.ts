@@ -77,14 +77,9 @@ const fullJobs = (): Job[] => [
   // Typecheck and lint: a reusing push skips its own.
   job("check (static)"),
   ...domains.map((d) => job(`integration (${d})`, "Tests of this domain")),
-  ...[1, 2, 3].map((shard) =>
-    job(`e2e (scenario ${shard}/3)`, "Alpha path against the compose stack"),
-  ),
-  // No conformance jobs: no pull request runs that suite, and reuse never asks for it.
+  // No conformance, e2e, guide or workspace-quota jobs: no pull request runs
+  // those suites, and reuse never asks for them.
   job("ui-pack", "Install, type-check, build and render in an empty app"),
-  job("workspace-quota", "Workspace suite against a quota-capable daemon"),
-  job("quickstart (docs/quickstart.md)", "docs/quickstart.md"),
-  job("quickstart (reference/api-guide.mdx)", "reference/api-guide.mdx"),
   job("helm-chart", "kubeconform"),
 ];
 type Answers = {
@@ -135,8 +130,6 @@ function run(env: Record<string, string> = {}, at = sha.merge) {
       GITHUB_SHA: at ?? "",
       BEFORE_SHA: sha.base ?? "",
       TESTS: "true",
-      PRODUCT: "true",
-      QUICKSTART: "true",
       HELM: "true",
       K8S: "true",
       SDK_PACK: "false",
@@ -401,7 +394,7 @@ describe("ci-reuse.sh", () => {
 
   describe("a PR plan that narrowed the domains", () => {
     // The PR run of ["api","db"]: its changes job records the choice, and it
-    // has only those domains' jobs (no docker, so no workspace-quota).
+    // has only those domains' jobs.
     const narrowedJobs = (
       tree = sha.tree,
       planned: string | null = '["db","api"]',
@@ -419,7 +412,6 @@ describe("ci-reuse.sh", () => {
       ...fullJobs().filter(
         (j) =>
           j.name !== "changes" &&
-          j.name !== "workspace-quota" &&
           (!j.name.startsWith("integration (") ||
             ["integration (db)", "integration (api)"].includes(j.name)),
       ),
@@ -625,12 +617,8 @@ describe("ci-reuse.sh", () => {
 
   test("a job that passed without running its suite is no evidence", () => {
     const jobs = fullJobs().map((j) =>
-      j.name === "e2e (scenario 2/3)"
-        ? job(
-            "e2e (scenario 2/3)",
-            "Alpha path against the compose stack",
-            "skipped",
-          )
+      j.name === "integration (api)"
+        ? job("integration (api)", "Tests of this domain", "skipped")
         : j,
     );
     answer({
@@ -638,10 +626,7 @@ describe("ci-reuse.sh", () => {
       runs: runs(),
       jobs: { jobs },
     });
-    refused(run(), "e2e (scenario 2/3) Alpha path");
-    const shardless = fullJobs().filter((j) => j.name !== "e2e (scenario 3/3)");
-    answer({ jobs: { jobs: shardless } });
-    refused(run(), "e2e (scenario 3/3) Alpha path");
+    refused(run(), "integration (api)");
     const missing = fullJobs().filter((j) => j.name !== "integration (egress)");
     answer({ jobs: { jobs: missing } });
     refused(run(), "integration (egress)");

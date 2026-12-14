@@ -190,6 +190,32 @@ describe("웹 DM 상태 읽기", () => {
     });
   });
 
+  test("예산 끝남은 예약액이 있을 때만 예약액 때문이고, 없거나 칸이 없는 옛 서버면 한도 도달이다", () => {
+    const ended = (over: Partial<DmTurn>) =>
+      outcomeOf({
+        turns: [
+          turn({ decision: null, answer: null, end_reason: "budget", ...over }),
+        ],
+        not_started: null,
+      });
+    expect(ended({ refusal_reserve_cost_usd: "2.871234" })).toEqual({
+      kind: "ended",
+      reason: "budget",
+      reserveCost: "2.871234",
+    });
+    expect(ended({ refusal_reserve_cost_usd: null })).toEqual({
+      kind: "ended",
+      reason: "budget",
+    });
+    expect(ended({})).toEqual({ kind: "ended", reason: "budget" });
+    expect(
+      ended({
+        end_reason: "unknown_price_tokens",
+        refusal_reserve_cost_usd: "2.871234",
+      }),
+    ).toEqual({ kind: "ended", reason: "unknown_price_tokens" });
+  });
+
   test("턴이 없는 글은 처리되지 않은 까닭을 보인다", () => {
     expect(outcomeOf({ turns: [], not_started: { reason: "dm_off" } })).toEqual(
       { kind: "notStarted", reason: "dm_off" },

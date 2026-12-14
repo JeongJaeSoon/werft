@@ -84,6 +84,7 @@ const routes = (
 ): Record<string, (request: Request) => Response | Promise<Response>> => ({
   "GET /v1/auth/me": () => json(200, signedIn),
   "GET /v1/workspace/egress-destinations": () => json(200, { items: [] }),
+  "GET /v1/workspace/egress-ca": () => json(200, { items: [], waiting: false }),
   "GET /v1/agents": () =>
     json(200, {
       items: [

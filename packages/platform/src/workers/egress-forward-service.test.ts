@@ -93,7 +93,13 @@ function service(
     port = 443,
     client = address("10.0.3.2"),
   ) =>
-    createEgressForwardService(deps).answer({ tokenHash, host, port, client });
+    createEgressForwardService(deps).answer({
+      tokenHash,
+      host,
+      port,
+      client,
+      entryRules: false,
+    });
   return { answer, calls, recorded, found, bound, revokes, moves };
 }
 
@@ -397,6 +403,7 @@ function startBoundToken() {
         host: "api.example.com",
         port: 443,
         client: address(client),
+        entryRules: false,
       }),
     revokes,
     moves,
