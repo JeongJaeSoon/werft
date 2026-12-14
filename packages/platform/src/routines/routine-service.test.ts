@@ -19,10 +19,7 @@ import type {
   RoutineRunRead,
   RoutineStore,
 } from "./ports/routine-store.ts";
-import {
-  createRoutineService,
-  routineInstructionsShown,
-} from "./routine-service.ts";
+import { createRoutineService } from "./routine-service.ts";
 
 const WORKSPACE = crypto.randomUUID();
 const AGENT = crypto.randomUUID();
@@ -220,52 +217,22 @@ const createBody = (
   });
 
 describe("who sees a routine's instructions", () => {
-  test("the one judgement, by literal cases", () => {
-    const cases: [boolean, string | null, string | null, boolean][] = [
-      [false, READER, MAKER, false],
-      [false, null, MAKER, false],
-      [false, null, null, false],
-      [false, READER, null, false],
-      [false, MAKER, MAKER, true],
-      [true, READER, MAKER, true],
-      [true, null, null, true],
-    ];
-    expect(
-      cases.map(([manages, callerUserId, createdByUserId]) =>
-        routineInstructionsShown({ manages, callerUserId, createdByUserId }),
-      ),
-    ).toEqual(cases.map((c) => c[3]));
-  });
-
-  test("someone who only reads the agent gets every field but the instructions", async () => {
+  test("a member who can read the agent sees the instructions in the list and the detail", async () => {
     const made = routine();
     const { service } = world([readAgent(READER)], [made]);
     const listed = await service.list(person(READER), AGENT);
-    expect(
-      listed.items.map((r) => [r.instructions, r.instructions_hidden, r.name]),
-    ).toEqual([[null, true, "daily report"]]);
+    expect(listed.items.map((r) => [r.instructions, r.name])).toEqual([
+      ["sum up yesterday's failures", "daily report"],
+    ]);
     const detail = await service.get(person(READER), made.id, { limit: 50 });
-    expect([
-      detail.routine.instructions,
-      detail.routine.instructions_hidden,
-    ]).toEqual([null, true]);
+    expect(detail.routine.instructions).toBe("sum up yesterday's failures");
   });
 
-  test("its maker and a manager of the agent get the instructions", async () => {
+  test("someone who may start work in its channel but not read the agent gets no instructions back from stopping it", async () => {
     const made = routine();
-    const { service } = world(
-      [readAgent(MAKER), readAgent(MANAGER), manageAgent(MANAGER)],
-      [made],
-    );
-    const shown = async (who: string) =>
-      (await service.list(person(who), AGENT)).items.map((r) => [
-        r.instructions,
-        r.instructions_hidden,
-      ]);
-    expect([await shown(MAKER), await shown(MANAGER)]).toEqual([
-      [["sum up yesterday's failures", false]],
-      [["sum up yesterday's failures", false]],
-    ]);
+    const { service } = world([startIn(BINDING, OUTSIDER)], [made]);
+    const stopped = await service.pause(person(OUTSIDER), made.id);
+    expect(stopped.routine.instructions).toBeNull();
   });
 
   // The agent's own page answers such a member NOT_FOUND (agent-service.test.ts

@@ -22,8 +22,7 @@ const ROUTINE_VIEW: Routine = {
   id: ROUTINE,
   agent_id: AGENT,
   name: "daily report",
-  instructions: null,
-  instructions_hidden: true,
+  instructions: "sum up yesterday's failures",
   schedule: { kind: "daily", time: "10:00" },
   time_zone: "Asia/Seoul",
   channel_id: "C1",
@@ -269,6 +268,24 @@ describe("the other routine routes", () => {
       [403, "FORBIDDEN"],
       [403, "FORBIDDEN"],
       [404, "NOT_FOUND"],
+    ]);
+  });
+
+  test("turning on a one-time routine whose time is past is 400 with its reason code", async () => {
+    const response = await app({
+      resume: async () => {
+        throw new SessionServiceError("BAD_REQUEST", "past", undefined, {
+          reason_code: "no_run_left",
+        });
+      },
+    }).request(`/v1/routines/${ROUTINE}/resume`, send("POST"));
+    const body = (await response.json()) as {
+      error: { code: string; details?: { reason_code?: string } };
+    };
+    expect([response.status, body.error.code, body.error.details]).toEqual([
+      400,
+      "BAD_REQUEST",
+      { reason_code: "no_run_left" },
     ]);
   });
 

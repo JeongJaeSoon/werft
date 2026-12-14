@@ -81,9 +81,8 @@ export const routineSchema = z
     id: z.uuid(),
     agent_id: agentIdSchema,
     name: z.string(),
-    /** Null when `instructions_hidden`. */
+    /** Null for a caller who may start work in its channel but not read the agent. */
     instructions: z.string().nullable(),
-    instructions_hidden: z.boolean(),
     schedule: routineScheduleSchema,
     time_zone: z.string(),
     channel_id: z.string(),

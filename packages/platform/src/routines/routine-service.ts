@@ -34,23 +34,6 @@ import {
 } from "./routine-schedule.ts";
 import { runTokensUsed } from "./routine-stop.ts";
 
-/**
- * Whether a caller is shown a routine's instructions: those who may turn it
- * on again or delete it, and the person who made it. Everyone else who sees
- * the agent sees the rest of the routine.
- */
-export function routineInstructionsShown(input: {
-  manages: boolean;
-  callerUserId: string | null;
-  createdByUserId: string | null;
-}): boolean {
-  return (
-    input.manages ||
-    (input.callerUserId !== null &&
-      input.callerUserId === input.createdByUserId)
-  );
-}
-
 const badRequest = (reason: string, message: string) =>
   new SessionServiceError("BAD_REQUEST", message, undefined, {
     reason_code: reason,
@@ -89,14 +72,14 @@ function scheduleOf(
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
-function routineView(routine: RoutineRecord, shown: boolean): Routine {
+/** `readable`: the caller may read the agent; a start-only caller gets no instructions. */
+function routineView(routine: RoutineRecord, readable: boolean): Routine {
   if (routine.state === "deleted") throw NOT_FOUND();
   return {
     id: routine.id,
     agent_id: routine.agentId,
     name: routine.name,
-    instructions: shown ? routine.instructions : null,
-    instructions_hidden: !shown,
+    instructions: readable ? routine.instructions : null,
     schedule: routine.schedule as Routine["schedule"],
     time_zone: routine.timeZone,
     channel_id: routine.channelId,
@@ -114,8 +97,8 @@ function routineView(routine: RoutineRecord, shown: boolean): Routine {
 /**
  * Routines from the console. Making one, and stopping one, is judged as a
  * start in its channel; turning one on again and deleting it is for those
- * with `routine.manage` on its agent and the person who made it. Reading is
- * for whoever sees the agent.
+ * with `routine.manage` on its agent and the person who made it. Reading,
+ * instructions included, is for whoever sees the agent.
  */
 export function createRoutineService(deps: {
   authorization: AuthorizationPolicy;
@@ -133,17 +116,11 @@ export function createRoutineService(deps: {
     });
 
   const viewFor = async (caller: Caller, agentId: string) => {
-    const manager = await manages(caller, agentId);
-    const callerUserId = personOf(caller);
-    return (routine: RoutineRecord) =>
-      routineView(
-        routine,
-        routineInstructionsShown({
-          manages: manager,
-          callerUserId,
-          createdByUserId: routine.createdByUserId,
-        }),
-      );
+    const readable = await wouldAllow(authorization, caller, "agent.read", {
+      kind: "agent",
+      id: agentId,
+    });
+    return (routine: RoutineRecord) => routineView(routine, readable);
   };
 
   const countsOf = (

@@ -1315,7 +1315,6 @@ const EXAMPLE_ROUTINE = {
   agent_id: EXAMPLE_AGENT_ID,
   name: "Yesterday's failed deploys",
   instructions: "Sum up yesterday's failed deploys and who is looking at each.",
-  instructions_hidden: false,
   schedule: { kind: "weekdays", time: "09:00" },
   time_zone: "Asia/Seoul",
   channel_id: "C0123456789",
@@ -1329,7 +1328,7 @@ const EXAMPLE_ROUTINE = {
   created_at: "2026-12-14T02:10:00.000Z",
 };
 const ROUTINE_WHO_SEES =
-  "Whoever may read the agent sees its routines; the instructions only those with `routine.manage` on the agent (workspace admins and the agent's admins) and the routine's maker see: for anyone else `instructions` is null and `instructions_hidden` true.";
+  "Whoever may read the agent sees its routines, instructions included. Someone who may start work in the routine's channel but not read the agent gets `instructions` null in the answer to stopping or making one.";
 const VARIABLES_RETIRED =
   "Retired with user variables: nothing registers or reads one, a new session runs without them, and a card's `capabilities.env` is stored but no longer used. Answered 410 ENDPOINT_RETIRED with `details.reason_code` `user_variables_retired`, whatever is sent, and nothing is read or stored; the checks the protected `/v1` routes share come first. The route will be removed in a later release.";
 const VARIABLE_DELETE_ONLY =
@@ -8783,7 +8782,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Turn a routine on again",
     description:
-      "Turns the routine on from its next scheduled time after now, its misses in a row cleared; times that passed while it was paused are not run. Its maker and those with `routine.manage` on the agent. Writes a `resume_routine` receipt; a routine already on writes none and `receipt_id` is null. Signed in; API keys are refused.",
+      "Turns the routine on from its next scheduled time after now, its misses in a row cleared; times that passed while it was paused are not run. Its maker and those with `routine.manage` on the agent. A one-time routine whose time is past is 400 `no_run_left`. Writes a `resume_routine` receipt; a routine already on writes none and `receipt_id` is null. Signed in; API keys are refused.",
     auth: "session",
     success: {
       status: 200,
@@ -8791,7 +8790,7 @@ export const API_ROUTE_DECLARATIONS = [
       description: "On; the receipt, or null when it already was.",
       example: { routine: EXAMPLE_ROUTINE, receipt_id: EXAMPLE_RECEIPT_ID },
     },
-    errors: [401, 403, 404, 503],
+    errors: [400, 401, 403, 404, 503],
     idempotent: false,
   },
   {

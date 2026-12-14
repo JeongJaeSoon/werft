@@ -4624,7 +4624,7 @@ export interface paths {
         };
         /**
          * The agent's routines
-         * @description The agent's routines that are on or paused, newest first, with `on_count`, how many are on, and `runs_within_day`, how many runs those have in the next 24 hours. The counts are only shown: no number of routines or runs is refused. Whoever may read the agent sees its routines; the instructions only those with `routine.manage` on the agent (workspace admins and the agent's admins) and the routine's maker see: for anyone else `instructions` is null and `instructions_hidden` true. Signed in; API keys are refused. It changes nothing.
+         * @description The agent's routines that are on or paused, newest first, with `on_count`, how many are on, and `runs_within_day`, how many runs those have in the next 24 hours. The counts are only shown: no number of routines or runs is refused. Whoever may read the agent sees its routines, instructions included. Someone who may start work in the routine's channel but not read the agent gets `instructions` null in the answer to stopping or making one. Signed in; API keys are refused. It changes nothing.
          *
          *     **Auth:** cookie session only; no scope.
          */
@@ -4674,7 +4674,7 @@ export interface paths {
         };
         /**
          * A routine and its runs
-         * @description The routine and its runs, newest scheduled time first, `limit` per page; pass `next_cursor` back as `cursor` for the next page. Each run's `tokens_used` is what its session used from the run's start: to now while it is `open`, to its end once ended; null for a skipped run, one with no session, and one that ended before this was kept. A `skipped` run with `reason` `server_down` stands for `missed_count` scheduled times the server was down for. Whoever may read the agent sees its routines; the instructions only those with `routine.manage` on the agent (workspace admins and the agent's admins) and the routine's maker see: for anyone else `instructions` is null and `instructions_hidden` true. A deleted routine, or one of another workspace, is 404. Signed in; API keys are refused. It changes nothing.
+         * @description The routine and its runs, newest scheduled time first, `limit` per page; pass `next_cursor` back as `cursor` for the next page. Each run's `tokens_used` is what its session used from the run's start: to now while it is `open`, to its end once ended; null for a skipped run, one with no session, and one that ended before this was kept. A `skipped` run with `reason` `server_down` stands for `missed_count` scheduled times the server was down for. Whoever may read the agent sees its routines, instructions included. Someone who may start work in the routine's channel but not read the agent gets `instructions` null in the answer to stopping or making one. A deleted routine, or one of another workspace, is 404. Signed in; API keys are refused. It changes nothing.
          *
          *     **Auth:** cookie session only; no scope.
          */
@@ -4726,7 +4726,7 @@ export interface paths {
         put?: never;
         /**
          * Turn a routine on again
-         * @description Turns the routine on from its next scheduled time after now, its misses in a row cleared; times that passed while it was paused are not run. Its maker and those with `routine.manage` on the agent. Writes a `resume_routine` receipt; a routine already on writes none and `receipt_id` is null. Signed in; API keys are refused.
+         * @description Turns the routine on from its next scheduled time after now, its misses in a row cleared; times that passed while it was paused are not run. Its maker and those with `routine.manage` on the agent. A one-time routine whose time is past is 400 `no_run_left`. Writes a `resume_routine` receipt; a routine already on writes none and `receipt_id` is null. Signed in; API keys are refused.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
@@ -17374,7 +17374,6 @@ export interface components {
                 agent_id: string;
                 name: string;
                 instructions: string | null;
-                instructions_hidden: boolean;
                 schedule: {
                     /** @constant */
                     kind: "once";
@@ -17509,7 +17508,6 @@ export interface components {
                 agent_id: string;
                 name: string;
                 instructions: string | null;
-                instructions_hidden: boolean;
                 schedule: {
                     /** @constant */
                     kind: "once";
@@ -17568,7 +17566,6 @@ export interface components {
                 agent_id: string;
                 name: string;
                 instructions: string | null;
-                instructions_hidden: boolean;
                 schedule: {
                     /** @constant */
                     kind: "once";
@@ -50570,7 +50567,6 @@ export interface operations {
                      *           "agent_id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
                      *           "name": "Yesterday's failed deploys",
                      *           "instructions": "Sum up yesterday's failed deploys and who is looking at each.",
-                     *           "instructions_hidden": false,
                      *           "schedule": {
                      *             "kind": "weekdays",
                      *             "time": "09:00"
@@ -50704,7 +50700,6 @@ export interface operations {
                      *         "agent_id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
                      *         "name": "Yesterday's failed deploys",
                      *         "instructions": "Sum up yesterday's failed deploys and who is looking at each.",
-                     *         "instructions_hidden": false,
                      *         "schedule": {
                      *           "kind": "weekdays",
                      *           "time": "09:00"
@@ -51034,7 +51029,6 @@ export interface operations {
                      *         "agent_id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
                      *         "name": "Yesterday's failed deploys",
                      *         "instructions": "Sum up yesterday's failed deploys and who is looking at each.",
-                     *         "instructions_hidden": false,
                      *         "schedule": {
                      *           "kind": "weekdays",
                      *           "time": "09:00"
@@ -51283,7 +51277,6 @@ export interface operations {
                      *         "agent_id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
                      *         "name": "Yesterday's failed deploys",
                      *         "instructions": "Sum up yesterday's failed deploys and who is looking at each.",
-                     *         "instructions_hidden": false,
                      *         "schedule": {
                      *           "kind": "weekdays",
                      *           "time": "09:00"
@@ -51412,7 +51405,6 @@ export interface operations {
                      *         "agent_id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
                      *         "name": "Yesterday's failed deploys",
                      *         "instructions": "Sum up yesterday's failed deploys and who is looking at each.",
-                     *         "instructions_hidden": false,
                      *         "schedule": {
                      *           "kind": "weekdays",
                      *           "time": "09:00"
@@ -51432,6 +51424,21 @@ export interface operations {
                      *     }
                      */
                     "application/json": components["schemas"]["RoutineReceiptResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: . Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
                 };
             };
             /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
