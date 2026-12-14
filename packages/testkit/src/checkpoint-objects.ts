@@ -209,6 +209,13 @@ export function createMemoryCheckpointObjectStore(
             }
             found.held = true;
           },
+
+          async copy(source: { key: string; version: string }, toKey: string) {
+            const found = lookup(source.key, source.version);
+            if (found === undefined) return undefined;
+            guardWrite(toKey);
+            return write(toKey, found.bytes).id;
+          },
         }
       : {}),
 
