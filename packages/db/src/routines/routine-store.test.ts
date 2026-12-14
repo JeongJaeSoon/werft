@@ -795,10 +795,11 @@ describe("routine store", () => {
     }
     await created();
     await store.claim(skipDue("previous_run_open", 1, true));
-    await store.finishRun(opened[1] ?? "", "ended");
+    const [earliest = "", ended = "", latest = ""] = opened;
+    await store.finishRun(ended, "ended");
 
     const all = await store.openRuns(10);
-    expect(all.map((open) => open.run.id)).toEqual([opened[0], opened[2]]);
+    expect(all.map((open) => open.run.id)).toEqual([earliest, latest]);
     expect(all.map((open) => open.routine.id)).toEqual(
       all.map((open) => open.run.routineId),
     );
@@ -811,10 +812,10 @@ describe("routine store", () => {
     expect(all.map((open) => open.turns)).toEqual([[], []]);
 
     const [first] = await store.openRuns(1);
-    expect(first?.run.id).toBe(opened[0]);
+    expect(first?.run.id).toBe(earliest);
     expect(
       (await store.openRuns(1, first?.run)).map((open) => open.run.id),
-    ).toEqual([opened[2]]);
+    ).toEqual([latest]);
     expect(await store.openRuns(1, all[1]?.run)).toEqual([]);
   });
 
