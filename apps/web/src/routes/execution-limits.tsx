@@ -912,7 +912,7 @@ function SwitchRow({
   const { t } = useI18n();
   const id = useId();
   const stateText = (on: boolean) =>
-    t(on ? `limits.${name}.on` : `limits.${name}.off`);
+    t(on ? "limits.switch.on" : "limits.switch.off");
 
   return (
     <FormRow label={t(`limits.${name}.title`)} hint={t(`limits.${name}.hint`)}>

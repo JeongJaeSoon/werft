@@ -153,8 +153,8 @@ export const executionLimitsKo = {
   "limits.yield.detail":
     "요청받은 턴은 도중에 끊기지 않습니다. 보내던 모델 요청을 마치고 다음 도구를 부르기 전에 멈춘 뒤, 자리가 나면 사람 없이 새 턴으로 저장한 곳에서 이어 갑니다. 이어 가는 턴은 새 턴이라 턴 시간 상한을 처음부터 다시 셉니다. 도구를 부르지 않는 턴, 백그라운드 작업이 있는 턴, 체크포인트를 남길 수 없는 턴은 멈추지 않습니다.",
   "limits.yield.label": "오래 돈 턴에 양보 요청",
-  "limits.yield.on": "켜짐",
-  "limits.yield.off": "꺼짐",
+  "limits.switch.on": "켜짐",
+  "limits.switch.off": "꺼짐",
   "limits.yield.refused": "오래 돈 턴에 양보를 요청하지 않습니다.",
   "limits.yield.applies":
     "저장하면 10초 안에 적용됩니다. 작업자를 다시 띄우지 않습니다.",
@@ -241,8 +241,6 @@ export const executionLimitsKo = {
   "limits.checkpointDryRun.detail":
     "꺼져 있으면 세션마다 지금 쓰는 체크포인트와 그 앞의 셋만 남기고 더 오래된 체크포인트를 지웁니다. 명령줄에서 --dry-run을 붙여 돌린 정리는 이 설정이 꺼져 있어도 세기만 합니다.",
   "limits.checkpointDryRun.label": "체크포인트 정리를 세기만 함",
-  "limits.checkpointDryRun.on": "켜짐",
-  "limits.checkpointDryRun.off": "꺼짐",
   "limits.checkpointDryRun.refused":
     "체크포인트 정리가 아무것도 지우지 않고 실패로 끝납니다.",
   "limits.checkpointDryRun.applies": "저장하면 다음 정리부터 적용됩니다.",
@@ -254,8 +252,6 @@ export const executionLimitsKo = {
   "limits.reconcilerDryRun.detail":
     "꺼져 있으면 끊긴 작업자의 세션 되돌리기, 지난 요청과 기록 만료, 예산 정산을 그대로 합니다. 켜 두는 동안에는 이 일들이 쌓입니다. 명령줄에서 --dry-run을 붙여 한 번 돌린 정리는 이 설정이 꺼져 있어도 바꾸지 않습니다.",
   "limits.reconcilerDryRun.label": "상태 맞추기를 기록만 함",
-  "limits.reconcilerDryRun.on": "켜짐",
-  "limits.reconcilerDryRun.off": "꺼짐",
   "limits.reconcilerDryRun.refused":
     "상태 맞추기가 주기마다 그 회차를 건너뜁니다.",
   "limits.reconcilerDryRun.applies":
@@ -267,8 +263,6 @@ export const executionLimitsKo = {
   "limits.closeLinks.detail":
     "연결이 닫힌 스레드에서 다음에 부르면 새 세션이 됩니다. 끄면 닫힌 세션의 스레드가 연결을 그대로 붙듭니다.",
   "limits.closeLinks.label": "끝난 세션의 스레드 연결 닫기",
-  "limits.closeLinks.on": "켜짐",
-  "limits.closeLinks.off": "꺼짐",
   "limits.closeLinks.refused": "스레드 연결을 닫지 않습니다.",
   "limits.closeLinks.applies": "저장하면 10초 안에 적용됩니다.",
   "limits.closeLinks.saved": "Slack 스레드 연결 설정을 저장했습니다.",
@@ -507,8 +501,8 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.yield.detail":
       "A turn that is asked is not cut mid-request. It finishes the model request in flight, stops before its next tool call, and once a slot is free goes on from its checkpoint in a new turn, without a person. The turn that goes on is a new turn, so the turn time limit counts from the start again. A turn with no tool calls, one with background tasks, or one whose checkpoint cannot be taken is not stopped.",
     "limits.yield.label": "Ask turns that ran long to yield",
-    "limits.yield.on": "On",
-    "limits.yield.off": "Off",
+    "limits.switch.on": "On",
+    "limits.switch.off": "Off",
     "limits.yield.refused": "no turn that ran long is asked to yield.",
     "limits.yield.applies":
       "A save applies within 10 seconds. No worker is restarted.",
@@ -596,8 +590,6 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.checkpointDryRun.detail":
       "When off, it keeps each session's current checkpoint and the three before it, and deletes older ones. A cleanup run from the command line with --dry-run only counts, even with this off.",
     "limits.checkpointDryRun.label": "Checkpoint cleanup only counts",
-    "limits.checkpointDryRun.on": "On",
-    "limits.checkpointDryRun.off": "Off",
     "limits.checkpointDryRun.refused":
       "the checkpoint cleanup deletes nothing and ends as failed.",
     "limits.checkpointDryRun.applies":
@@ -609,8 +601,6 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.reconcilerDryRun.detail":
       "When off, it returns the sessions of lost workers, expires old requests and records, and settles budgets. While it is on, that work piles up. A pass run once from the command line with --dry-run changes nothing, even with this off.",
     "limits.reconcilerDryRun.label": "Reconciler only logs",
-    "limits.reconcilerDryRun.on": "On",
-    "limits.reconcilerDryRun.off": "Off",
     "limits.reconcilerDryRun.refused": "the reconciler skips each pass.",
     "limits.reconcilerDryRun.applies":
       "A save applies within 10 seconds, from the next pass on.",
@@ -621,8 +611,6 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.closeLinks.detail":
       "The next mention in a thread whose link closed starts a new session. When off, a closed session's thread keeps its link.",
     "limits.closeLinks.label": "Close the thread links of closed sessions",
-    "limits.closeLinks.on": "On",
-    "limits.closeLinks.off": "Off",
     "limits.closeLinks.refused": "no thread link is closed.",
     "limits.closeLinks.applies": "A save applies within 10 seconds.",
     "limits.closeLinks.saved": "Saved the Slack thread link setting.",
@@ -865,8 +853,8 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.yield.detail":
       "求められたターンは途中で切られません。送信中のモデル呼び出しを終え、次のツールを呼ぶ前に止まり、枠が空くと人の操作なしに新しいターンとして保存したところから続けます。続きのターンは新しいターンなので、ターンの時間上限は最初から数え直します。ツールを呼ばないターン、バックグラウンドの作業があるターン、チェックポイントを取れないターンは止めません。",
     "limits.yield.label": "長く動いたターンに譲りを求める",
-    "limits.yield.on": "オン",
-    "limits.yield.off": "オフ",
+    "limits.switch.on": "オン",
+    "limits.switch.off": "オフ",
     "limits.yield.refused": "長く動いたターンに譲りを求めません。",
     "limits.yield.applies":
       "保存すると 10 秒以内に適用されます。worker を起動し直しません。",
@@ -959,8 +947,6 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.checkpointDryRun.detail":
       "オフなら、セッションごとに今使っている checkpoint とその前の 3 つだけを残し、それより古い checkpoint を消します。コマンドラインで --dry-run を付けて実行した整理は、この設定がオフでも数えるだけです。",
     "limits.checkpointDryRun.label": "checkpoint 整理は数えるだけ",
-    "limits.checkpointDryRun.on": "オン",
-    "limits.checkpointDryRun.off": "オフ",
     "limits.checkpointDryRun.refused":
       "checkpoint 整理は何も消さずに失敗として終わります。",
     "limits.checkpointDryRun.applies": "保存すると次の整理から適用されます。",
@@ -972,8 +958,6 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.reconcilerDryRun.detail":
       "オフなら、失われた worker のセッションの差し戻し、古い要求と記録の期限切れ、予算の精算をそのまま行います。オンの間はこれらがたまります。コマンドラインで --dry-run を付けて一度実行した処理は、この設定がオフでも何も変えません。",
     "limits.reconcilerDryRun.label": "状態合わせはログだけ",
-    "limits.reconcilerDryRun.on": "オン",
-    "limits.reconcilerDryRun.off": "オフ",
     "limits.reconcilerDryRun.refused": "状態合わせは毎回その回を飛ばします。",
     "limits.reconcilerDryRun.applies":
       "保存すると 10 秒以内に次の回から適用されます。",
@@ -985,8 +969,6 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.closeLinks.detail":
       "紐付けが閉じたスレッドでの次のメンションは新しいセッションになります。オフにすると、閉じたセッションのスレッドは紐付けを持ったままです。",
     "limits.closeLinks.label": "閉じたセッションのスレッドの紐付けを閉じる",
-    "limits.closeLinks.on": "オン",
-    "limits.closeLinks.off": "オフ",
     "limits.closeLinks.refused": "スレッドの紐付けを閉じません。",
     "limits.closeLinks.applies": "保存すると 10 秒以内に適用されます。",
     "limits.closeLinks.saved": "Slack スレッドの紐付けの設定を保存しました。",
