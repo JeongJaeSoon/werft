@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
+import { thinkingSignature } from "@werft-ai/testkit/scripted-messages";
 import { docker } from "../conformance/docker.ts";
 import { scriptId } from "../conformance/engine.ts";
 import { engineFromEnv } from "../conformance/engines.ts";
@@ -19,20 +20,38 @@ import { Api, e2eStack } from "../e2e/client.ts";
  *   4  the new control-host and the new proxy with the old worker image: a
  *      new session B completes turn 1 on the old worker, and A resumes on a
  *      new old worker whose turn 3 sees turns 1 and 2 in its history
+ *
+ * Only with a new worker image (COMPAT_NEW_WORKER), the image the release
+ * ships, which names the old one's build as one it resumes:
+ *
+ *   5  still on the old worker: session R's turn 1 thinks and runs a tool, is
+ *      checkpointed, and R is paused
+ *   6  every launch on the new worker image: R resumes on it, and its turn 2,
+ *      which thinks and runs a tool on the new engine, sends the model turn
+ *      1's thinking, tool call and result as the old engine got them
  */
 const stage = process.env.COMPAT_STAGE;
 const statePath = process.env.COMPAT_STATE;
 const oldWorker = process.env.COMPAT_OLD_WORKER;
-if (!statePath || !oldWorker || !["1", "2", "3", "4"].includes(stage ?? "")) {
+const newWorker = process.env.COMPAT_NEW_WORKER;
+if (
+  !statePath ||
+  !oldWorker ||
+  !["1", "2", "3", "4", "5", "6"].includes(stage ?? "") ||
+  (Number(stage) > 4 && !newWorker)
+) {
   throw new Error(
-    "COMPAT_STAGE (1-4), COMPAT_STATE and COMPAT_OLD_WORKER are set by tests/compat/run.sh",
+    "COMPAT_STAGE (1-6), COMPAT_STATE, COMPAT_OLD_WORKER and, from stage 5, COMPAT_NEW_WORKER are set by tests/compat/run.sh",
   );
 }
 
 type State = {
   sessionA: string;
   scripts: string[];
-  generation?: number;
+  generation?: number | undefined;
+  sessionR?: string;
+  scriptR?: string;
+  generationR?: number | undefined;
 };
 const readState = (): State => JSON.parse(readFileSync(statePath, "utf8"));
 const writeState = (state: State) =>
@@ -83,10 +102,43 @@ async function imageOf(container: string): Promise<string> {
   ).trim();
 }
 
-async function oldWorkerImageId(): Promise<string> {
+async function imageId(image: string | undefined): Promise<string> {
   return (
-    await docker(["image", "inspect", "--format", "{{.Id}}", oldWorker ?? ""])
+    await docker(["image", "inspect", "--format", "{{.Id}}", image ?? ""])
   ).trim();
+}
+const oldWorkerImageId = () => imageId(oldWorker);
+
+/** A turn that thinks and runs one command before its answer. */
+const toolTurn = (script: string) =>
+  engine.prompt({
+    id: script,
+    commands: [`echo ${script}`],
+    final: script,
+    thinking: true,
+  });
+
+/** Pauses the session and waits until no worker of it runs. */
+async function pausedWithoutWorker(sessionId: string): Promise<void> {
+  const session = await api.session(sessionId);
+  const pause = await api.control(sessionId, "pause", {
+    expected_revision: session.revision,
+    reason: "worker compatibility",
+  });
+  expect(pause.status).toBe(202);
+  await api.sessionUntil(
+    sessionId,
+    "is paused",
+    (s) => s.admission_state === "paused",
+  );
+  // The resume must start a worker of its own.
+  const deadline = Date.now() + 120_000;
+  while ((await workers(sessionId)).some((w) => w.running)) {
+    if (Date.now() > deadline) {
+      throw new Error(`${sessionId}'s worker is still running after the pause`);
+    }
+    await Bun.sleep(1_000);
+  }
 }
 
 /** Sends the next scripted turn and waits until it is checkpointed. */
@@ -94,11 +146,9 @@ async function checkpointedTurn(
   sessionId: string,
   script: string,
   turnId: string,
+  prompt = engine.prompt({ id: script, commands: [], final: script }),
 ): Promise<void> {
-  const sent = await api.send(
-    sessionId,
-    engine.prompt({ id: script, commands: [], final: script }),
-  );
+  const sent = await api.send(sessionId, prompt);
   expect(sent.turn_id).toBe(turnId);
   expect((await api.settledTurn(sessionId, turnId)).status).toBe("completed");
   await api.sessionUntil(
@@ -158,28 +208,7 @@ describe(`upgrade stage ${stage} on ${engine.runtimeKind}`, () => {
         await checkpointedTurn(state.sessionA, script, "2");
         const [current] = await workers(state.sessionA);
         expect(current).toBeDefined();
-
-        const session = await api.session(state.sessionA);
-        const pause = await api.control(state.sessionA, "pause", {
-          expected_revision: session.revision,
-          reason: "worker compatibility",
-        });
-        expect(pause.status).toBe(202);
-        await api.sessionUntil(
-          state.sessionA,
-          "is paused",
-          (s) => s.admission_state === "paused",
-        );
-        // The resume in stage 4 must start a worker of its own.
-        const deadline = Date.now() + 120_000;
-        while ((await workers(state.sessionA)).some((w) => w.running)) {
-          if (Date.now() > deadline) {
-            throw new Error(
-              "session A's worker is still running after the pause",
-            );
-          }
-          await Bun.sleep(1_000);
-        }
+        await pausedWithoutWorker(state.sessionA);
         writeState({
           ...state,
           scripts: [...state.scripts, script],
@@ -233,6 +262,97 @@ describe(`upgrade stage ${stage} on ${engine.runtimeKind}`, () => {
             expect(call.history).toContain(earlier);
           }
         }
+      },
+      TIMEOUT,
+    );
+  }
+
+  if (stage === "5") {
+    test(
+      "the old worker checkpoints a turn that thinks and runs a tool, then session R is paused",
+      async () => {
+        const state = readState();
+        const script = scriptId("compat-r-1");
+        const created = await api.createSession(
+          toolTurn(script),
+          undefined,
+          engine.repositoryId,
+        );
+        expect(created.status).toBe(201);
+        const sessionR = created.body.session_id;
+        expect((await api.settledTurn(sessionR, "1")).status).toBe("completed");
+        await api.sessionUntil(
+          sessionR,
+          "has checkpointed turn 1",
+          (s) => s.durability.last_checkpointed_turn_id === "1",
+        );
+        const [worker] = await workers(sessionR);
+        expect(await imageOf(worker?.id ?? "")).toBe(await oldWorkerImageId());
+        await pausedWithoutWorker(sessionR);
+        writeState({
+          ...state,
+          sessionR,
+          scriptR: script,
+          generationR: worker?.generation,
+        });
+      },
+      TIMEOUT,
+    );
+  }
+
+  if (stage === "6") {
+    test(
+      "session R resumes on the new worker image, which sends the old engine's thinking, tool call and result back and runs a tool of its own",
+      async () => {
+        const state = readState();
+        const sessionR = state.sessionR ?? "";
+        const earlier = state.scriptR ?? "";
+        const resume = await api.control(sessionR, "resume", {
+          expected_revision: (await api.session(sessionR)).revision,
+        });
+        expect(resume.status).toBe(202);
+        await api.sessionUntil(
+          sessionR,
+          "is active again",
+          (s) => s.admission_state === "active",
+        );
+        const script = scriptId("compat-r-2");
+        await checkpointedTurn(sessionR, script, "2", toolTurn(script));
+
+        const [worker] = await workers(sessionR);
+        expect(worker?.generation).toBeGreaterThan(state.generationR ?? 0);
+        expect(await imageOf(worker?.id ?? "")).toBe(await imageId(newWorker));
+
+        // Turn 1 as the old engine got it: both thinking blocks byte for
+        // byte, its tool call and that call's result.
+        const turn1 = {
+          signatures: [0, 1].map((step) => thinkingSignature(earlier, step)),
+          call: `toolu_gate_${earlier}_0`,
+        };
+        // The engine's own calls, not a side request it makes without tools.
+        const calls = (await engine.modelCalls(script)).filter((call) =>
+          call.tools.includes("Bash"),
+        );
+        expect(calls.map((call) => call.step)).toEqual(
+          expect.arrayContaining([0, 1]),
+        );
+        for (const call of calls) {
+          expect(call.history).toContain(earlier);
+          expect(call.carried?.signatures).toEqual(
+            expect.arrayContaining(turn1.signatures),
+          );
+          expect(call.carried?.tool_uses).toContain(turn1.call);
+          expect(call.carried?.tool_results).toContain(turn1.call);
+        }
+        // The new engine ran turn 2's command and sent its own thinking
+        // and the result back.
+        const after = calls.find((call) => call.step === 1);
+        expect(after?.carried?.signatures).toContain(
+          thinkingSignature(script, 0),
+        );
+        expect(after?.carried?.tool_results).toContain(
+          `toolu_gate_${script}_0`,
+        );
       },
       TIMEOUT,
     );

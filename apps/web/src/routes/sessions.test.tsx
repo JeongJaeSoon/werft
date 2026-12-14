@@ -1103,6 +1103,7 @@ describe("sessions list", () => {
                 release_version_no: 2,
                 release_label: "2026-10-30_14:30:28",
                 release_is_active: true,
+                release_unapplied_reason: null,
                 archived: false,
               },
               created_by: { user_id: OTHER_ID, display_name: "김하나" },

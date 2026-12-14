@@ -115,8 +115,10 @@ import {
   agentRefsOf,
   agentRefsRowOf,
   maskAgentRefs,
+  settingsAgentOf,
   targetsHidden,
 } from "./receipt-agent-refs.ts";
+import { forkExtensionsChanged, forkNotCopied } from "./session-forks.ts";
 import { attachedRepositoriesOf } from "./session-repository.ts";
 import { deriveSessionTitle } from "./session-title.ts";
 import { pendingField, viewerFor, viewerOf } from "./session-viewer.ts";
@@ -233,29 +235,6 @@ const storageExhausted = (): SessionServiceError =>
     "The installation has no storage left for this message",
   );
 
-/**
- * The agent whose settings a receipt records: a change to the agent itself
- * or to one of its Slack bindings, read as agent.settings_read
- * (agent-rbac (b)). Null for any other receipt. A start refused for unbound
- * credentials also targets the agent, but records only what its caller
- * asked for, so it stays readable as before.
- */
-export function settingsAgentOf(receipt: ReceiptRead): string | null {
-  const target = receipt.target_ref;
-  if (!("resource" in target) || receipt.operation === "create_session") {
-    return null;
-  }
-  if (target.resource.kind === "agent") return target.resource.id;
-  if (target.resource.kind !== "surface_binding") return null;
-  const agentId = (receipt.result as { agent_id?: unknown } | null)?.agent_id;
-  // Every binding receipt names its agent; one that does not is shown to
-  // nobody rather than to everybody.
-  if (typeof agentId !== "string") {
-    throw NOT_FOUND();
-  }
-  return agentId;
-}
-
 export function callerLimitedError(
   dimension: CallerLimitDimension,
 ): SessionServiceError {
@@ -293,6 +272,8 @@ export function createSessionService(deps: {
         | "approved_at"
       >
     >;
+    // The active release of the release's agent, or null.
+    activeReleaseOf(workspaceId: string, id: string): Promise<string | null>;
     // Why a new session cannot run the release (paused or archived agent,
     // release never approved), or null.
     notRunnableReason(
@@ -484,7 +465,9 @@ export function createSessionService(deps: {
   ): Promise<
     | {
         hidden: false;
-        release: Awaited<ReturnType<typeof resolveRelease>>;
+        release: Awaited<
+          ReturnType<NonNullable<typeof deps.releases>["resolveRelease"]>
+        >;
       }
     | { hidden: true; agentId: string; releaseId: string }
   > {
@@ -510,21 +493,16 @@ export function createSessionService(deps: {
         releaseId: body.agent_release_id,
       };
     }
-    return { hidden: false, release: await resolveRelease(actor, body) };
-  }
-
-  async function resolveRelease(actor: Caller, body: CreateSessionRequest) {
-    if (!deps.releases) {
-      throw new SessionServiceError(
-        "UNSUPPORTED_CAPABILITY",
-        "This deployment does not pin sessions to agent releases",
-      );
-    }
-    // A key from before workspaces has no agents to name.
-    if ((actor.subject.principal?.workspace_id ?? null) === null) {
-      throw NOT_FOUND();
-    }
-    return deps.releases.resolveRelease(actor.ownerId, body.agent_release_id);
+    // The release sent names the agent; only a preview runs it as named.
+    const id =
+      body.preview === true
+        ? body.agent_release_id
+        : ((await deps.releases.activeReleaseOf(
+            actor.ownerId,
+            body.agent_release_id,
+          )) ?? body.agent_release_id);
+    const release = await deps.releases.resolveRelease(actor.ownerId, id);
+    return { hidden: false, release };
   }
 
   function signedInPerson(actor: Caller): boolean {
@@ -874,6 +852,11 @@ export function createSessionService(deps: {
         task?: AcceptSessionTask;
         /** As `appendMessage`'s: channels already asked about as it came. */
         placeObserved?: readonly string[];
+        /**
+         * As `AcceptSessionInput.fork`. The fork is the request, whatever
+         * `body.message` says by the time it is sent again.
+         */
+        fork?: { id: string; linkId?: string };
       },
     ): Promise<CreateSessionResponse> {
       if (
@@ -1060,7 +1043,10 @@ export function createSessionService(deps: {
       const result = await inputs.acceptInputAtomic({
         principal: actor,
         idempotencyKey: input.idempotencyKey,
-        payloadHash: payloadHash(input.body),
+        payloadHash: payloadHash(
+          input.fork === undefined ? input.body : { fork: input.fork.id },
+        ),
+        ...(input.fork === undefined ? {} : { fork: input.fork }),
         callerSubject: actor.subject,
         ...(callerLimited === null ? {} : { callerLimited }),
         ...(extensions === undefined ? {} : { extensions }),
@@ -1134,6 +1120,12 @@ export function createSessionService(deps: {
           release.agent_id,
           result.receiptId,
         );
+      }
+      if (result.outcome === "fork_not_copied") {
+        throw forkNotCopied(result.status);
+      }
+      if (result.outcome === "fork_extensions_changed") {
+        throw forkExtensionsChanged();
       }
       return accepted(result, {
         // The agent turned private since the policy decided: a start answers

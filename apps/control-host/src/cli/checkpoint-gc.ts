@@ -1,4 +1,7 @@
-import { createPostgresCheckpointStore } from "@werft-ai/db";
+import {
+  createPostgresCheckpointStore,
+  createPostgresSessionForks,
+} from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type CheckpointCollectorDependencies,
@@ -40,9 +43,15 @@ export async function runCheckpointGc(input: {
     DATABASE_URL?: string;
   };
   logger: StructuredLogger;
-  /** Tests substitute the stores; the product path builds them from env. */
+  /**
+   * Tests substitute the stores; the product path checks the bucket holds
+   * versions and builds them from env.
+   */
   connect?: (config: { bucket: string; databaseUrl: string }) => Promise<
-    Pick<CheckpointCollectorDependencies, "collector" | "objects" | "store"> & {
+    Pick<
+      CheckpointCollectorDependencies,
+      "collector" | "forks" | "objects" | "store"
+    > & {
       close(): Promise<void>;
     }
   >;
@@ -64,7 +73,6 @@ export async function runCheckpointGc(input: {
   }
   const databaseUrl = environment.DATABASE_URL;
   if (!databaseUrl) throw new Error("DATABASE_URL is required");
-  await assertCheckpointBucketProtection(config);
   const stores = await (input.connect ?? connect(config, logger))({
     bucket: config.bucket,
     databaseUrl,
@@ -99,7 +107,18 @@ export async function runCheckpointGc(input: {
         }
       },
     });
-    logger.info("Checkpoint GC completed", { dry_run: dryRun, ...totals });
+    // What the copies of failed forks left: the copy pass records the
+    // failure and deletes nothing, so this is where they go.
+    const forks = await collector.purgeFailedForks({
+      batchSize: BATCH_SIZE,
+      dryRun,
+    });
+    logger.info("Checkpoint GC completed", {
+      dry_run: dryRun,
+      ...totals,
+      failed_forks: forks.forks,
+      failed_fork_objects: forks.purged,
+    });
     return totals.failed > 0 ? 1 : 0;
   } finally {
     await stores.close();
@@ -120,6 +139,7 @@ function connect(
     bucket: string;
     databaseUrl: string;
   }) => {
+    await assertCheckpointBucketProtection(config);
     const { client, db, close } = openJobConnections({
       s3: config,
       databaseUrl,
@@ -128,6 +148,7 @@ function connect(
     });
     return {
       collector: createCheckpointObjectCollector({ bucket, client }),
+      forks: createPostgresSessionForks(db),
       objects: createCheckpointObjectStore({ bucket, client }),
       store: createPostgresCheckpointStore(db),
       close,
