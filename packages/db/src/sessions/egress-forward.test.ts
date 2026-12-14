@@ -175,6 +175,14 @@ async function narrowed(
   );
 }
 
+async function anotherWorkspace(): Promise<string> {
+  const id = crypto.randomUUID();
+  await db
+    .insert(workspaces)
+    .values({ id, slug: `other-${id.slice(0, 8)}`, name: "other" });
+  return id;
+}
+
 async function anotherAgent(workspaceId: string): Promise<string> {
   const id = crypto.randomUUID();
   await fixtureAgent(db, {
@@ -289,12 +297,46 @@ describe("the proxy's question about a destination", () => {
 
   test("another workspace's row opens nothing", async () => {
     const { find } = await asking();
-    const other = crypto.randomUUID();
-    await db
-      .insert(workspaces)
-      .values({ id: other, slug: `other-${other.slice(0, 8)}`, name: "other" });
-    await row({ workspaceId: other });
+    await row({ workspaceId: await anotherWorkspace() });
     expect(await find()).toEqual({ outcome: "unlisted" });
+  });
+
+  test("a bundle with an allow and no place opens nothing", async () => {
+    const { workspaceId, find } = await asking();
+    const bundleId = crypto.randomUUID();
+    await db
+      .insert(schema.egressBundles)
+      .values({ id: bundleId, workspaceId, name: "unplaced" });
+    await db.insert(schema.egressBundleEntries).values({
+      id: crypto.randomUUID(),
+      bundleId,
+      workspaceId,
+      host: "api.example.com",
+      port: 443,
+      network: "public",
+    });
+    expect(await find()).toEqual({ outcome: "unlisted" });
+    expect(await find("api.example.com", 443, undefined, true)).toEqual({
+      outcome: "unlisted",
+    });
+  });
+
+  test("another workspace's block or narrowed entry for the address leaves this workspace's allow open", async () => {
+    const { workspaceId, find } = await asking();
+    await row({ workspaceId });
+    const other = await anotherWorkspace();
+    await row({ workspaceId: other, kind: "block" });
+    await narrowed(other, [
+      { methods: ["GET"] },
+      { pathPatterns: ["^/docs/"] },
+    ]);
+    const listed = {
+      outcome: "listed",
+      workspaceId,
+      network: "public",
+    } as const;
+    expect(await find()).toEqual(listed);
+    expect(await find("api.example.com", 443, undefined, true)).toEqual(listed);
   });
 
   test("a session of no workspace has no allowed addresses", async () => {

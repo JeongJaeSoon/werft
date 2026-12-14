@@ -5,7 +5,10 @@
 -- from every bundle of its workspace by the trigger below. The rows move as
 -- they are: an allow of every method and path, in the bundle named "default"
 -- for the whole workspace or "agent:<agent id>" for one agent, each keeping
--- its id.
+-- its id. The foreign keys lock workspaces and agents while added, and the
+-- trigger locks the old table; writes to those would queue behind a wait on
+-- another session's lock, so the wait ends, and the migration is run again.
+SET lock_timeout = '30s';--> statement-breakpoint
 CREATE TABLE "egress_bundle_entries" (
 	"id" uuid PRIMARY KEY NOT NULL,
 	"bundle_id" uuid NOT NULL,
@@ -83,4 +86,5 @@ INSERT INTO "egress_bundle_entries" ("id", "bundle_id", "workspace_id", "kind", 
 SELECT d."id", b."id", d."workspace_id", 'allow', d."host", d."port", NULL, '{}', d."network", d."source", d."created_by_user_id", d."created_at"
 FROM "workspace_egress_destinations" d
 JOIN "egress_bundles" b ON b."workspace_id" = d."workspace_id"
-  AND b."name" = CASE WHEN d."agent_id" IS NULL THEN 'default' ELSE 'agent:' || d."agent_id"::text END;
+  AND b."name" = CASE WHEN d."agent_id" IS NULL THEN 'default' ELSE 'agent:' || d."agent_id"::text END;--> statement-breakpoint
+RESET lock_timeout;
