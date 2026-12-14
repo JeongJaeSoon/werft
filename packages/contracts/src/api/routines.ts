@@ -103,7 +103,19 @@ export const routineRunSchema = z
     id: z.uuid(),
     scheduled_at: timestampSchema,
     state: z.enum(["open", "ended", "skipped", "failed"]),
-    reason: z.enum(["previous_run_open", "server_down", "failed"]).nullable(),
+    reason: z
+      .enum([
+        "previous_run_open",
+        "server_down",
+        "failed",
+        "agent_stopped",
+        "no_agent_admin",
+        "place_unreachable",
+        "thread_work_stopped",
+        "budget_refused",
+        "membership_unconfirmed",
+      ])
+      .nullable(),
     missed_count: z.int().min(0),
     session_id: sessionIdSchema.nullable(),
     tokens_used: z.int().min(0).nullable(),

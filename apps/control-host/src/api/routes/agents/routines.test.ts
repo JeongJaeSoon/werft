@@ -230,6 +230,45 @@ describe("the other routine routes", () => {
     expect(pages).toEqual([[ROUTINE, 5]]);
   });
 
+  test("a routine's detail answers a skipped run of every reason; a reason this release does not know fails the response", async () => {
+    const run = (reason: string) => ({
+      id: crypto.randomUUID(),
+      scheduled_at: "2026-12-15T01:00:00.000Z",
+      state: "skipped",
+      reason,
+      missed_count: reason === "server_down" ? 2 : 0,
+      session_id: null,
+      tokens_used: null,
+      ended_at: "2026-12-15T01:00:01.000Z",
+    });
+    const detailOf = (reasons: string[]) =>
+      app({
+        get: async () =>
+          ({
+            routine: ROUTINE_VIEW,
+            runs: reasons.map(run),
+            next_cursor: null,
+          }) as RoutineDetail,
+      }).request(`/v1/routines/${ROUTINE}`, send("GET"));
+    const reasons = [
+      "previous_run_open",
+      "server_down",
+      "failed",
+      "agent_stopped",
+      "no_agent_admin",
+      "place_unreachable",
+      "thread_work_stopped",
+      "budget_refused",
+      "membership_unconfirmed",
+    ];
+    const read = await detailOf(reasons);
+    expect(read.status).toBe(200);
+    expect(
+      ((await read.json()) as RoutineDetail).runs.map((r) => r.reason),
+    ).toEqual(reasons as never);
+    expect((await detailOf(["a_later_reason"])).status).toBe(500);
+  });
+
   test("pause, resume and delete answer the service's result, and its refusals keep their status", async () => {
     const moved = { routine: ROUTINE_VIEW, receipt_id: null };
     const routes = app({
