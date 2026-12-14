@@ -247,7 +247,10 @@ function countVariables(logger: StructuredLogger) {
 
 // The same address spelled two ways is one address. Not quoted: a value that
 // is not a URL may still hold a credential.
-export function gatewayAddress(name: string, value: string | undefined): string {
+export function gatewayAddress(
+  name: string,
+  value: string | undefined,
+): string {
   if (!value) {
     throw new Error(
       `${name} is not set: the gateway address workers are given could not be compared`,
