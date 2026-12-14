@@ -72,7 +72,7 @@ csp_…
 
 `key_id` は stderr に出力されるキーの id である。キー本体は stdout に一度だけ出力される。再び見ることはできないので、変数にだけ保持する。`quickstart` はキーの owner 名で、このキーで作成したセッションはこの owner のものになる。scope は [API キー](/api-keys) にある。
 
-SDK には `baseUrl` でサーバーのアドレス(`API`)を、`apiKey` でこのキーを渡す([SDK のインストール](/getting-started/install#クライアントを作る))。`WERFT_API_KEY="$KEY"` のように環境変数で渡してもよい。HTTP API の例は `API` と `KEY` を同じターミナルで引き続き使う。
+SDK には `baseUrl` でサーバーのアドレス(`API`)を、`apiKey` でこのキーを渡す([SDK のインストール](/getting-started/quickstart#create-a-client))。`WERFT_API_KEY="$KEY"` のように環境変数で渡してもよい。HTTP API の例は `API` と `KEY` を同じターミナルで引き続き使う。
 
 ## 停止する
 
@@ -95,5 +95,5 @@ scripts/local.sh down
 
 ## 次のステップ
 
-- [SDK のインストール](/getting-started/install): SDK でこのサーバーに接続し、最初のセッションを作る
+- [SDK のインストール](/getting-started/quickstart): SDK でこのサーバーに接続し、最初のセッションを作る
 - [セルフホスティング](/run-server/self-hosting): 複数の人が使うサーバーを運用する

@@ -75,6 +75,8 @@ After receiving a claim response, the worker sends its first heartbeat before wr
 
 On startup, the worker process calls `prctl(PR_SET_DUMPABLE, 0)` to mark itself non-dumpable (startup fails if `prctl` fails; no core dumps). Although the engine and tool commands share the worker UID, they cannot read the worker process's environment, memory, open descriptors, or memory maps under `/proc`, protecting session credentials, object store tokens, and MCP upstream tokens. Same-UID signaling, modifying `HOME`/`/tmp`/`/workspace` files, and viewing `cmdline`/process names remain possible. Inspecting a worker process requires both root and `CAP_SYS_PTRACE` (Docker: `docker exec --privileged -u 0`; Kubernetes: `kubectl debug --target=<container>`).
 
+The engine is not non-dumpable, so what keeps tool commands from reading its memory (model token included) is the host kernel's `kernel.yama.ptrace_scope`. Keep it at 1 or higher. When it is 0 or Yama is absent, the Docker backend scheduler logs a warning on startup.
+
 <a id="docker-네트워크와-credential-경계" />
 ## Docker network and credential boundaries
 

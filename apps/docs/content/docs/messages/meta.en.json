@@ -1,4 +1,4 @@
 {
   "title": "Messages",
-  "pages": ["send", "streaming", "attachments"]
+  "pages": ["send", "streaming"]
 }

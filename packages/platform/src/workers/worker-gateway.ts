@@ -185,6 +185,10 @@ import type { SessionPlaceObserver } from "../sessions/ports/session-place-obser
 import type { SessionTitleStore } from "../sessions/ports/session-title-store.ts";
 import { hashToken } from "../token-hash.ts";
 import { claimCapabilitiesOf, UNCARRIED_CLAIMS } from "./claim-carry.ts";
+import {
+  workspaceOnlyPlan,
+  workspaceRestoreOnWire,
+} from "./context-restart.ts";
 import { finalizeAnswer } from "./finalize-answer.ts";
 import { earlierGitHubServers } from "./github-tool-additions.ts";
 import {
@@ -2032,6 +2036,7 @@ export function createWorkerGateway(deps: {
         case "workspace_mcp_ordered_unsupported":
         case "qualified_extension_names_unsupported":
         case "renamed_extension_plugins_unsupported":
+        case "workspace_restore_unsupported":
           throw new WorkerGatewayError(
             503,
             "BACKEND_UNAVAILABLE",
@@ -2188,6 +2193,7 @@ export function createWorkerGateway(deps: {
             egress_report: { kind: "egress_token", token: reportToken },
             ...(await imagePackages.wanted(request)),
             restore: binding.restore,
+            ...workspaceRestoreOnWire(binding),
             ...restorableOnWire(deps.restorableRuntimes, request, binding),
             // A replay can bind a session that has since spent its budget; its
             // engine gets nothing to spend, and nextInput hands it no turn. An
@@ -3582,6 +3588,12 @@ export function createWorkerGateway(deps: {
       const service = requireProtocol();
       const state = await work.checkpointStateAtomic({ fence, now: now() });
       if (state.outcome !== "ok") rejected(state);
+      if (request.workspace_only === true) {
+        const input = workspaceOnlyPlan(request, fence.sessionId, state);
+        return restorePlanOnWire(
+          await checkpointInfrastructure(() => service.getRestorePlan(input)),
+        );
+      }
       const result = await checkpointInfrastructure(() =>
         service.getRestorePlan({
           runtime: {
