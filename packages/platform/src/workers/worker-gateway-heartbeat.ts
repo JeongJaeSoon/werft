@@ -70,18 +70,20 @@ export function rejected(rejection: FenceRejection): never {
 }
 
 /**
- * A 503 asking again does not mend, its reason named so the egress proxy
- * answers it as that, not as its authorizer being down.
+ * A 503 with its reason named so the egress proxy answers it as that, not as
+ * its authorizer being down. Asking again does not mend it, unless `retryable`
+ * says the proxy may ask once more.
  */
 export function unanswerable(
   message: string,
   reasonCode: string,
+  retryable = false,
 ): WorkerGatewayError {
   return new WorkerGatewayError(
     503,
     "BACKEND_UNAVAILABLE",
     message,
-    false,
+    retryable,
     undefined,
     reasonCode,
   );

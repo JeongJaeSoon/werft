@@ -2,7 +2,13 @@ import { MCP_PATH } from "./credential-route.ts";
 import { type RequestLimits, requestLimitsOf } from "./granted-request.ts";
 import { addressKey, hostKey, nat64Ipv4 } from "./host-key.ts";
 import { isPrivateAddress } from "./ip-address.ts";
-import { classifyAddress, type EgressPolicy, normalizeHost } from "./policy.ts";
+import {
+  classifyAddress,
+  type EgressDestination,
+  type EgressPolicy,
+  normalizeHost,
+  parseDestination,
+} from "./policy.ts";
 import {
   LINE_CALLER_WAITS,
   type LineGrade,
@@ -70,6 +76,12 @@ export type EgressGrant = {
    */
   minReleaseAgeDays?: number;
   /**
+   * A packages or repository grant's word on where a redirect or an LFS
+   * object may be fetched from, in place of this proxy's own list; empty,
+   * from nowhere. Absent, the proxy's list decides.
+   */
+  redirectHosts?: readonly EgressDestination[];
+  /**
    * A model call's grade in its provider's line (provider-line-hold.ts):
    * its 429 is then kept from the engine and the call asked for again.
    */
@@ -95,9 +107,11 @@ export type ExchangeSince = {
  * `upstream.deny` on a grant dialled under the public rules; that it keeps
  * to them on every route, not on the MCP, model and judgment routes alone
  * (`registered-upstream-routes`); and that it hands on at once a wait whose
- * caller waits itself (LINE_CALLER_WAITS).
+ * caller waits itself (LINE_CALLER_WAITS); and that a grant's
+ * `redirect_hosts` is the list its redirects are followed to
+ * (`registered-redirects`).
  */
-export const EGRESS_FEATURES = `registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,${LINE_CALLER_WAITS}`;
+export const EGRESS_FEATURES = `registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,${LINE_CALLER_WAITS},registered-redirects`;
 
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 const HEADER_VALUE = /^[\t\x20-\x7e\x80-\xff]*$/;
@@ -126,11 +140,15 @@ export function parseGrant(
     request_limits,
     min_release_age_days,
     provider_line,
+    redirect_hosts,
   } = body as Record<string, unknown>;
   const requestLimits =
     request_limits === undefined ? undefined : requestLimitsOf(request_limits);
   // A limit it cannot read is a grant it cannot keep to.
   if (requestLimits === null) return null;
+  const redirectHosts =
+    redirect_hosts === undefined ? undefined : redirectHostsOf(redirect_hosts);
+  if (redirectHosts === null) return null;
   if (
     min_release_age_days !== undefined &&
     (!Number.isSafeInteger(min_release_age_days) ||
@@ -227,7 +245,22 @@ export function parseGrant(
     ...(provider_line === "first" || provider_line === "second"
       ? { providerLine: provider_line }
       : {}),
+    ...(redirectHosts === undefined ? {} : { redirectHosts }),
   };
+}
+
+function redirectHostsOf(value: unknown): EgressDestination[] | null {
+  if (!Array.isArray(value) || value.length > MAX_REDIRECT_HOSTS) return null;
+  const hosts: EgressDestination[] = [];
+  for (const entry of value) {
+    if (typeof entry !== "string") return null;
+    try {
+      hosts.push(parseDestination(entry, "redirect_hosts"));
+    } catch {
+      return null;
+    }
+  }
+  return hosts;
 }
 
 export function portOf(upstream: URL): number {
@@ -236,6 +269,7 @@ export function portOf(upstream: URL): number {
 }
 
 const MAX_DENIED_HOSTS = 256;
+const MAX_REDIRECT_HOSTS = 256;
 export const AUTHORIZER_ADDRESS_MEMORY_MS = 5 * 60_000;
 export const MAX_AUTHORIZER_ADDRESSES = 64;
 

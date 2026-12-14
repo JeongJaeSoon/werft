@@ -44,6 +44,23 @@ export const INSTALLATION_CONFIG_TIMING = {
  * `booleanFlag`'s four words.
  */
 function envValueOf(key: InstallationConfigKey, raw: string): unknown {
+  // The proxy's own parse: comma separated, blanks dropped, the host in
+  // lower case without a trailing dot, the port as `Number` read it.
+  if (key === "packages_redirect_hosts") {
+    return raw
+      .split(",")
+      .map((entry) => entry.trim())
+      .filter((entry) => entry !== "")
+      .map((entry) => {
+        const separator = entry.startsWith("[")
+          ? entry.indexOf("]:") + 1
+          : entry.lastIndexOf(":");
+        const port = Number(entry.slice(separator + 1));
+        if (separator <= 0 || !Number.isInteger(port)) return entry;
+        const host = entry.slice(0, separator).replace(/\.$/, "");
+        return `${host.toLowerCase()}:${port}`;
+      });
+  }
   if (key === "session_archive_after_days") {
     return /^\d+$/.test(raw) ? Number(raw) : raw;
   }

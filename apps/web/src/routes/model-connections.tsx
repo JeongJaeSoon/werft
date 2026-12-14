@@ -189,7 +189,6 @@ export function ModelConnections() {
       <AddConnection
         open={adding}
         onOpenChange={setAdding}
-        hosts={connections.data?.credential_hosts ?? null}
         defaults={connections.data?.endpoint_defaults ?? {}}
         onOutcome={setOutcome}
         onCreated={(id) => {
@@ -376,8 +375,6 @@ function ConnectionRow({
 const MAX_MODELS = 64;
 
 const DISCOVERY_REASONS = [
-  "credential_allowlist_unset",
-  "host_not_allowed",
   "url_insecure",
   "address_not_allowed",
   "provider_unauthorized",
@@ -720,24 +717,9 @@ export const DECISION_KIND = "openai_decisions" satisfies ConnectionKind;
 
 const AGENT_KINDS = CONNECTION_KINDS.filter((kind) => kind !== DECISION_KIND);
 
-/** `host:port` of an endpoint, the port spelled out as the proxy lists it. */
-function endpointHost(endpoint: string): string | null {
-  try {
-    const url = new URL(endpoint);
-    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
-    const port = url.port || (url.protocol === "https:" ? "443" : "80");
-    // As the API writes an allowlist entry: IPv6 unbracketed, no trailing dot.
-    const host = url.hostname.replace(/^\[|\]$/g, "").replace(/\.$/, "");
-    return `${host}:${port}`;
-  } catch {
-    return null;
-  }
-}
-
 export function AddConnection({
   open,
   onOpenChange,
-  hosts,
   defaults,
   onOutcome,
   onCreated,
@@ -746,8 +728,6 @@ export function AddConnection({
 }: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
-  /** The egress credential allowlist, when the API knows it. */
-  readonly hosts: readonly string[] | null;
   /** The endpoint each kind takes when left empty, by kind. */
   readonly defaults: Readonly<Record<string, string>>;
   readonly onOutcome: (outcome: Outcome) => void;
@@ -796,9 +776,6 @@ export function AddConnection({
       onRefused: setError,
     },
   );
-  const host = endpointHost(endpoint);
-  const outside = hosts !== null && host !== null && !hosts.includes(host);
-
   return (
     <FormDialog
       open={open}
@@ -902,13 +879,6 @@ export function AddConnection({
           </FieldDescription>
         )}
       </Field>
-      {outside ? (
-        <Alert variant="amber" role="status">
-          <AlertDescription>
-            {t("settings.connections.egressWarning", { host })}
-          </AlertDescription>
-        </Alert>
-      ) : null}
       {kind === "litellm" ? (
         <Field>
           <FieldLabel>{t("settings.connections.authKind")}</FieldLabel>

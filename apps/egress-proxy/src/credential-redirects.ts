@@ -28,6 +28,12 @@ export function createRedirects({
   reply: Reply;
   send: Send;
 }) {
+  /** The hosts the grant names, public addresses alone; else this proxy's list. */
+  const followedOf = (grant: EgressGrant): EgressPolicy =>
+    grant.redirectHosts === undefined
+      ? packagesRedirect
+      : { allow: grant.redirectHosts, allowPrivate: [] };
+
   /**
    * A registry's redirect, followed here rather than relayed, and only to a
    * host on the packages redirect list: a relayed one would send the worker to
@@ -69,7 +75,7 @@ export function createRedirects({
       }
       const judged = await dialable(
         next,
-        packagesRedirect,
+        followedOf(grant),
         "packages",
         { ...who, redirect: true },
         signal,
@@ -149,7 +155,7 @@ export function createRedirects({
   ): Promise<{ response: Response } | { refused: Response }> {
     const judged = await dialable(
       href,
-      packagesRedirect,
+      followedOf(grant),
       "repository",
       { ...who, lfs_object: true },
       signal,
