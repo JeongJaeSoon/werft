@@ -1,6 +1,6 @@
 {
-  "id": "9fbdb418-78a2-4dca-82af-26149f086746",
-  "prevId": "c1c949b0-5523-47ce-b341-3a4f94deae6d",
+  "id": "550c9373-4810-4251-9986-460aba220428",
+  "prevId": "9fbdb418-78a2-4dca-82af-26149f086746",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -14785,6 +14785,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "session_tokens_at_end": {
+          "name": "session_tokens_at_end",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -14878,6 +14884,10 @@
         "routine_runs_value_check": {
           "name": "routine_runs_value_check",
           "value": "(\"routine_runs\".\"notice_ts\" IS NULL OR \"routine_runs\".\"notice_ts\" ~ '^[0-9]{1,20}\\.[0-9]{1,20}$') AND (\"routine_runs\".\"turn_sequence\" IS NULL OR \"routine_runs\".\"turn_sequence\" >= 1) AND (\"routine_runs\".\"session_tokens_at_start\" IS NULL OR \"routine_runs\".\"session_tokens_at_start\" >= 0)"
+        },
+        "routine_runs_end_tokens_check": {
+          "name": "routine_runs_end_tokens_check",
+          "value": "\"routine_runs\".\"session_tokens_at_end\" IS NULL OR \"routine_runs\".\"session_tokens_at_end\" >= 0"
         }
       },
       "isRLSEnabled": false
