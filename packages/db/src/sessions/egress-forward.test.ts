@@ -832,6 +832,54 @@ describe("the forward token its worker binds at the attempt's start", () => {
     expect(await read.identity({ tokenHash })).toBeNull();
   });
 
+  test("a token past its expiry names no one", async () => {
+    const { tokenOf } = await asking();
+    const tokenHash = await tokenOf("egress_report");
+    const read = createPostgresEgressForwardRead(db);
+    expect(await read.identity({ tokenHash })).not.toBeNull();
+    await db
+      .update(workerCredentials)
+      .set({ expiresAt: new Date(Date.now() - 1_000) })
+      .where(eq(workerCredentials.tokenHash, tokenHash));
+    expect(await read.identity({ tokenHash })).toBeNull();
+  });
+
+  test("a running turn of the session's other attempt is not the asking attempt's turn", async () => {
+    const { worker, attemptId, tokenOf } = await asking();
+    const tokenHash = await tokenOf("egress_report");
+    const read = createPostgresEgressForwardRead(db);
+    const [first] = await db
+      .select()
+      .from(attempts)
+      .where(eq(attempts.id, attemptId));
+    if (!first) throw new Error("the attempt is gone");
+    const otherAttemptId = `other-${crypto.randomUUID()}`;
+    await db.insert(attempts).values({ ...first, id: otherAttemptId });
+    const [turn] = await db
+      .update(turns)
+      .set({ attemptId: otherAttemptId, status: "running" })
+      .where(eq(turns.sessionId, worker.sessionId))
+      .returning({ sequence: turns.sequence });
+    if (!turn) throw new Error("the session has no turn");
+    // Only the other attempt runs a turn: this attempt has none.
+    expect((await read.identity({ tokenHash }))?.turnSequence).toBeNull();
+    // This attempt runs the earlier turn, the other one a later turn.
+    await db
+      .update(turns)
+      .set({ attemptId })
+      .where(eq(turns.sessionId, worker.sessionId));
+    await db.insert(turns).values({
+      sessionId: worker.sessionId,
+      sequence: turn.sequence + 1,
+      message: "the other attempt's turn",
+      status: "running",
+      attemptId: otherAttemptId,
+    });
+    expect((await read.identity({ tokenHash }))?.turnSequence).toBe(
+      turn.sequence,
+    );
+  });
+
   test("a bind takes no dead token", async () => {
     const late = await forwarding(BINDS);
     await db
