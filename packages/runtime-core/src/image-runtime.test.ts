@@ -3,6 +3,7 @@ import {
   imageRuntimeVersions,
   parseImageRuntime,
   restorableSchemesOf,
+  resumesBuild,
 } from "./image-runtime.ts";
 
 const stamped = {
@@ -62,6 +63,52 @@ describe("parseImageRuntime", () => {
         ),
       ).toThrow("restorableSchemes");
     }
+  });
+
+  test("reads the earlier builds a release found the image resumes", () => {
+    const earlier = { sdkVersion: "0.3.260", cliVersion: "2.1.260" };
+    expect(
+      parseImageRuntime(
+        JSON.stringify({ ...stamped, restorableRuntimes: [earlier, earlier] }),
+      ),
+    ).toEqual({
+      ...stamped,
+      profileDigestScheme: 1,
+      restorableRuntimes: [earlier],
+    });
+    expect(
+      parseImageRuntime(JSON.stringify({ ...stamped, restorableRuntimes: [] })),
+    ).toEqual({ ...stamped, profileDigestScheme: 1 });
+  });
+
+  test("refuses restorableRuntimes that are not other builds", () => {
+    for (const restorableRuntimes of [
+      {},
+      [{ sdkVersion: "0.3.260" }],
+      [{ sdkVersion: "0.3.260", cliVersion: "" }],
+      [{ sdkVersion: "0.3.260", cliVersion: "2.1.260", engine: "claude" }],
+      [{ sdkVersion: stamped.sdkVersion, cliVersion: stamped.cliVersion }],
+    ]) {
+      expect(() =>
+        parseImageRuntime(JSON.stringify({ ...stamped, restorableRuntimes })),
+      ).toThrow("restorableRuntimes");
+    }
+  });
+
+  test("an image resumes its own build and the earlier ones it names, of its engine", () => {
+    const earlier = { sdkVersion: "0.3.260", cliVersion: "2.1.260" };
+    const image = { ...stamped, restorableRuntimes: [earlier] };
+    expect(resumesBuild(image, stamped)).toBe(true);
+    expect(resumesBuild(image, { ...stamped, ...earlier })).toBe(true);
+    expect(resumesBuild(stamped, { ...stamped, ...earlier })).toBe(false);
+    expect(
+      resumesBuild(image, { ...stamped, ...earlier, cliVersion: "2.1.261" }),
+    ).toBe(false);
+    expect(
+      resumesBuild(image, { ...stamped, ...earlier, engine: "codex" }),
+    ).toBe(false);
+    // Directional: the earlier image says nothing of the later build.
+    expect(resumesBuild({ ...stamped, ...earlier }, stamped)).toBe(false);
   });
 
   test("refuses anything that is not that shape", () => {

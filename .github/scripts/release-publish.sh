@@ -73,9 +73,12 @@ if [ -z "$entry" ]; then
   flags=()
   case "$tag" in *-*) flags+=(--prerelease) ;; esac
   # gh puts --notes in front of the generated notes, so the manifest line comes
-  # first. Categories come from .github/release.yml.
+  # first, after RELEASE_NOTE when there is one. Categories come from
+  # .github/release.yml.
+  notes="The manifest (release-manifest.json) holds the image digests, the worker runtime and the chart version."
+  [ -z "${RELEASE_NOTE:-}" ] || notes="${RELEASE_NOTE}"$'\n\n'"${notes}"
   gh release create "$tag" --draft --verify-tag --title "$tag" --generate-notes \
-    --notes "The manifest (release-manifest.json) holds the image digests, the worker runtime and the chart version." \
+    --notes "$notes" \
     ${flags[@]+"${flags[@]}"}
   # The listing can lag behind the create by a moment.
   for _ in 1 2 3 4 5 6 7 8 9 10; do
