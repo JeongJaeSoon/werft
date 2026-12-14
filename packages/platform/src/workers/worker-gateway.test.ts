@@ -2567,6 +2567,107 @@ describe("WorkerGateway", () => {
     expect(seen).toEqual([null]);
   });
 
+  test("restorePlan judges with the earlier builds the configured images of the worker's build name", async () => {
+    const asked: unknown[] = [];
+    const builds: unknown[] = [];
+    const earlier = { sdkVersion: "0.3.260", cliVersion: "2.1.260" };
+    const make = (
+      restorableRuntimes?: Parameters<
+        typeof createWorkerGateway
+      >[0]["restorableRuntimes"],
+    ) =>
+      createWorkerGateway({
+        work: work({
+          async checkpointStateAtomic() {
+            return {
+              outcome: "ok",
+              pointer: null,
+              restorable: false,
+              pendingReason: null,
+            };
+          },
+          async failResumeAtomic() {
+            return { outcome: "ok", failed: false };
+          },
+        }),
+        catalog: { connections: {}, repositories: {} },
+        checkpoints: acceptAllCheckpoints,
+        checkpointProtocol: {
+          requestCheckpoint: unimplemented,
+          async getRestorePlan(input) {
+            asked.push(input.restorableRuntimes);
+            return { status: "none" };
+          },
+        },
+        ...(restorableRuntimes === undefined ? {} : { restorableRuntimes }),
+        options: {
+          sessionBudget: { costUsd: 1_000, tokens: null },
+          leaseTtlMs: 30_000,
+        },
+      });
+    await make((build) => {
+      builds.push(build);
+      return [earlier];
+    }).restorePlan(principal, { ...scope, runtime: fingerprint });
+    await make().restorePlan(principal, { ...scope, runtime: fingerprint });
+    expect(builds).toEqual([
+      expect.objectContaining({
+        engine: "claude",
+        sdkVersion: "0.3.270",
+        cliVersion: "2.1.270",
+      }),
+    ]);
+    expect(asked).toEqual([[earlier], undefined]);
+  });
+
+  test("bootstrapClaim names the earlier builds the worker's image resumes, and only when there are some", async () => {
+    const earlier = { sdkVersion: "0.3.270", cliVersion: "2.1.270" };
+    const builds: unknown[] = [];
+    const claimWith = (restorable: (typeof earlier)[]) =>
+      createWorkerGateway({
+        work: work({
+          claimAtomic: async () => ({
+            outcome: "claimed",
+            binding: testBinding(),
+          }),
+        }),
+        catalog: testCatalog(),
+        checkpoints: acceptAllCheckpoints,
+        restorableRuntimes: (build) => {
+          builds.push(build);
+          return restorable;
+        },
+        options: {
+          sessionBudget: { costUsd: 1_000, tokens: null },
+          leaseTtlMs: 30_000,
+        },
+      }).bootstrapClaim(
+        { kind: "bootstrap" },
+        {
+          execution_id: "e",
+          execution_generation: 1,
+          credential: { kind: "launch_nonce", nonce: "n" },
+          image_runtime: {
+            engine: "claude",
+            sdk_version: "0.3.280",
+            cli_version: "2.1.280",
+            profile_digest_scheme: 1,
+          },
+        },
+      );
+    const named = await claimWith([earlier]);
+    const none = await claimWith([]);
+    expect(named.restorable_runtimes).toEqual([
+      { sdk_version: "0.3.270", cli_version: "2.1.270" },
+    ]);
+    expect("restorable_runtimes" in none).toBe(false);
+    expect(builds).toEqual([
+      { engine: "claude", sdkVersion: "0.3.280", cliVersion: "2.1.280" },
+      { engine: "claude", sdkVersion: "0.3.280", cliVersion: "2.1.280" },
+    ]);
+    expect(bootstrapClaimResponseSchema.safeParse(named).success).toBe(true);
+  });
+
   test("restorePlan puts the service's plan on the wire and passes refusals through", async () => {
     const seen: unknown[] = [];
     const recorded: RestoreBaseInput[] = [];

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
 import {
   admitsBudgetReserve,
@@ -83,6 +84,7 @@ describe("chooseBudgetAccount", () => {
 
 describe("budgetRootOfTurn", () => {
   const WEB = { method: "web_session", web_session_id: PERSON };
+  const ROUTINE = randomUUID();
   // The stored requester columns and credential, and the root they give.
   const cases: [
     string,
@@ -197,6 +199,37 @@ describe("budgetRootOfTurn", () => {
     [
       "the agent's own turn with no push behind it",
       { requesterKind: "agent", requesterId: "agent-1", requesterAuth: null },
+      { kind: "none" },
+    ],
+    [
+      "a routine's run: no person and no key, whoever turned it on",
+      { requesterKind: "routine", requesterId: ROUTINE, requesterAuth: null },
+      { kind: "none" },
+    ],
+    [
+      "a routine's run with a credential this build does not know",
+      {
+        requesterKind: "routine",
+        requesterId: ROUTINE,
+        requesterAuth: { method: "routine" },
+      },
+      { kind: "none" },
+    ],
+    [
+      "a push follow-up of a routine's run",
+      {
+        requesterKind: "agent",
+        requesterId: "agent-1",
+        requesterAuth: {
+          method: "push_decision",
+          root: {
+            requester_kind: "routine",
+            requester_id: ROUTINE,
+            requester_auth: null,
+            via: [],
+          },
+        },
+      },
       { kind: "none" },
     ],
     [
