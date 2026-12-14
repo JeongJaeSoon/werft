@@ -87,6 +87,7 @@ import {
 } from "../limits/index.ts";
 import { payloadHash } from "../payload-hash.ts";
 import { adminContactsFrom } from "./admin-contacts.ts";
+import { budgetAccountAttention } from "./budget-account-attention.ts";
 import { egressDenialsAccess } from "./egress-denial-read.ts";
 import { fleetCounts } from "./fleet.ts";
 import { readInputLimits } from "./input-limits.ts";
@@ -739,25 +740,7 @@ export function createSessionService(deps: {
           : null) ??
         (budget_account_refused == null
           ? null
-          : {
-              code: "BUDGET_EXCEEDED",
-              reason: `${
-                budget_account_refused.owner === "user"
-                  ? "The requester's monthly budget account refused a model call"
-                  : "The agent team's monthly budget account refused a model call"
-              }${
-                budget_account_refused.reserveCostUsd === null
-                  ? ""
-                  : ": the call's highest expected cost goes past what is left of it"
-              }`,
-              budget_owner: budget_account_refused.owner,
-              ...(budget_account_refused.reserveCostUsd === null
-                ? {}
-                : {
-                    budget_reserve_cost_usd:
-                      budget_account_refused.reserveCostUsd.toFixed(6),
-                  }),
-            }) ??
+          : budgetAccountAttention(budget_account_refused)) ??
         // A call its own limit refused at its open, with what is stored
         // still under it: the reserve tipped it over.
         (session_limit_refused === null
