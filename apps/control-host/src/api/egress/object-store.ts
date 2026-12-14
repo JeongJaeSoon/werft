@@ -1,4 +1,4 @@
-import { WorkerGatewayError } from "@werft-ai/platform";
+import { unanswerable, WorkerGatewayError } from "@werft-ai/platform";
 import type { ObjectRouteSigner } from "@werft-ai/storage";
 import type { EgressAuthorizerDeps } from "./deps.ts";
 
@@ -61,13 +61,10 @@ async function objectStoreMark(
       network === "private"
         ? "private_deny_unavailable"
         : "installation_hosts_pending";
-    throw new WorkerGatewayError(
-      503,
-      "BACKEND_UNAVAILABLE",
+    throw unanswerable(
       "The installation's own addresses could not be told, so the object store is not reached; try again",
-      true,
-      undefined,
       reason,
+      true,
     );
   }
   return {

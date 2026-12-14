@@ -180,7 +180,7 @@ describe("egress authorizer", () => {
     expect((await gosum.json()).upstream.url).toBe("https://sum.golang.org");
     // A registry the route never names, and a token for another route.
     expect(
-      (await ask({ token: packages, purpose: "packages", registry: "pypi" }))
+      (await ask({ token: packages, purpose: "packages", registry: "cargo" }))
         .status,
     ).toBe(400);
     expect(

@@ -261,6 +261,7 @@ const ATTACHED_ONLY_BINDING = "attached-only";
 
 export {
   HEARTBEAT_STATES,
+  unanswerable,
   WorkerGatewayError,
   type WorkerGatewayStatus,
 } from "./worker-gateway-heartbeat.ts";
