@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { UsageError } from "@werft-ai/platform";
 import {
   BUDGET_UNKNOWN_EXIT,
-  BudgetUnknownUsageError,
   parseBudgetUnknownCommand,
   runBudgetUnknown,
 } from "./budget-unknown.ts";
@@ -98,9 +98,7 @@ describe("budget-unknown arguments", () => {
     [["list", "--limit", "0"]],
     [["purge"]],
   ])("refuses %j", (argv) => {
-    expect(() => parseBudgetUnknownCommand(argv)).toThrow(
-      BudgetUnknownUsageError,
-    );
+    expect(() => parseBudgetUnknownCommand(argv)).toThrow(UsageError);
   });
 
   test("more than a run's cap of --call is refused", () => {

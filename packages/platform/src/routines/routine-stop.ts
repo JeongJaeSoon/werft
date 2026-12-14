@@ -17,6 +17,11 @@ export function countsTowardStop(reason: RoutineSkipReason): boolean {
   switch (reason) {
     case "previous_run_open":
     case "failed":
+    case "agent_stopped":
+    case "no_agent_admin":
+    case "place_unreachable":
+    case "thread_work_stopped":
+    case "budget_refused":
       return true;
     case "server_down":
       return false;

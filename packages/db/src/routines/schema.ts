@@ -45,6 +45,11 @@ export const ROUTINE_SKIP_REASON_VALUES = [
   "previous_run_open",
   "server_down",
   "failed",
+  "agent_stopped",
+  "no_agent_admin",
+  "place_unreachable",
+  "thread_work_stopped",
+  "budget_refused",
 ] as const satisfies readonly RoutineSkipReason[];
 const ROUTINE_SCHEDULE_KIND_VALUES = [
   "once",

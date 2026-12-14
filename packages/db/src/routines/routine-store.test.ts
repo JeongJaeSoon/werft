@@ -262,6 +262,28 @@ describe("routine store", () => {
     ]);
   });
 
+  test("a skip for each reason found before a run opens is recorded with that reason, and one for a reason not listed is refused", async () => {
+    const reasons = [
+      "agent_stopped",
+      "no_agent_admin",
+      "place_unreachable",
+      "thread_work_stopped",
+      "budget_refused",
+    ] as const;
+    const recorded: unknown[] = [];
+    for (const reason of reasons) {
+      await created();
+      const claim = await store.claim(skipDue(reason, 1, true));
+      recorded.push([claim?.run?.state, claim?.run?.reason]);
+      expect(claim?.run?.missedCount).toBe(0);
+    }
+    expect(recorded).toEqual(reasons.map((reason) => ["skipped", reason]));
+    await created();
+    expect(
+      await outcome(store.claim(skipDue("a_later_reason" as never, 1, true))),
+    ).toBe("routine_runs_reason_check");
+  });
+
   test("the run rows refuse a missed count that does not fit its reason", async () => {
     const routine = await created();
     const insert = (state: string, reason: string | null, missed: number) =>

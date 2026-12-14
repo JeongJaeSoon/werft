@@ -21,6 +21,11 @@ describe("countsTowardStop", () => {
       previous_run_open: true,
       failed: true,
       server_down: false,
+      agent_stopped: true,
+      no_agent_admin: true,
+      place_unreachable: true,
+      thread_work_stopped: true,
+      budget_refused: true,
     };
     for (const [reason, counts] of Object.entries(table)) {
       expect([reason, countsTowardStop(reason as RoutineSkipReason)]).toEqual([
@@ -78,6 +83,11 @@ describe("nextFailStreak", () => {
       "previous_run_open",
       "server_down",
       "failed",
+      "agent_stopped",
+      "no_agent_admin",
+      "place_unreachable",
+      "thread_work_stopped",
+      "budget_refused",
     );
     assertProperty(
       fc.property(fc.array(resultArb, { maxLength: 30 }), (results) => {
