@@ -12,6 +12,7 @@ import {
   checkpointBundleRefs,
   gitBundleOffersFrom,
   manifestSourcesOf,
+  OutsideError,
   PEELED_REF_FORMAT,
   peeledCommits,
 } from "@werft-ai/runtime-core";
@@ -196,7 +197,8 @@ export function createGitWorkspaceBundleVerifier(
         .then((result) => {
           const git = result.stdout.trim();
           if (result.exitCode !== 0 || git.length === 0) {
-            throw new Error(
+            throw new OutsideError(
+              "git",
               `git --version failed with exit code ${result.exitCode}: ${result.stderr.trim()}`,
             );
           }
@@ -291,7 +293,8 @@ export function createGitWorkspaceBundleVerifier(
           directory,
         );
         if (init.exitCode !== 0) {
-          throw new Error(
+          throw new OutsideError(
+            "git",
             `git init failed with exit code ${init.exitCode}: ${init.stderr.trim()}`,
           );
         }
@@ -540,15 +543,18 @@ function refused(
 ): { status: "unusable"; reason: string } {
   const detail = result.stderr.trim();
   const message = `${command} failed with exit code ${result.exitCode}: ${detail}`;
-  if (result.timedOut) throw new Error(message);
+  if (result.timedOut) throw new OutsideError("git", message);
   if (result.signal !== undefined) {
-    throw new Error(`${command} was killed by ${result.signal}`);
+    throw new OutsideError("git", `${command} was killed by ${result.signal}`);
   }
   // git's last words are the ones that say why it stopped, and they are what
   // the cut dropped: a pack that made fsck talk past the limit and then ran
   // git out of memory would otherwise be judged by its complaints alone.
   if (result.truncated) {
-    throw new Error(`${message} (output cut short, so not classified)`);
+    throw new OutsideError(
+      "git",
+      `${message} (output cut short, so not classified)`,
+    );
   }
   if (
     detail
@@ -556,16 +562,19 @@ function refused(
       .slice(-2)
       .some((line) => HELPER_KILLED.test(line))
   ) {
-    throw new Error(message);
+    throw new OutsideError("git", message);
   }
   const lowered = detail.toLowerCase();
   if (HOST_FAULTS.some((fault) => lowered.includes(fault))) {
-    throw new Error(message);
+    throw new OutsideError("git", message);
   }
   if (GIT_REFUSALS.some((refusal) => lowered.includes(refusal))) {
     return { status: "unusable", reason: message };
   }
-  throw new Error(`${message} (not a refusal git is known to give a bundle)`);
+  throw new OutsideError(
+    "git",
+    `${message} (not a refusal git is known to give a bundle)`,
+  );
 }
 
 const DIFF_ARGS = [

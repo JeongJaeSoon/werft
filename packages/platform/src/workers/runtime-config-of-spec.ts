@@ -1,8 +1,10 @@
 import {
+  type PlatformPrompt,
   permissionModeOf,
   type RuntimeConfig,
   type SpecSource,
 } from "@werft-ai/contracts";
+import { withoutDeniedTools } from "../catalog/index.ts";
 
 /**
  * The runtime config a spec source means. The engine's permission mode is
@@ -28,4 +30,31 @@ export function runtimeConfigOfSpec(
       ? { project_settings: source.project_settings }
       : {}),
   };
+}
+
+/**
+ * The config a session runs: what its spec means, less the built-in tools its
+ * caller limit denies, with the platform prompt its row holds. A claim hands
+ * the worker this, and a session pinned to another release keeps this, so a
+ * checkpoint's fingerprint matches whichever of the two built the config.
+ */
+export function sessionRuntimeConfig(
+  session: {
+    spec: SpecSource;
+    platformPrompt?: PlatformPrompt | null;
+    /** Null for a session that has no repository. */
+    repository: object | null;
+    callerToolsDeny?: readonly string[];
+  },
+  providerToken: string,
+): RuntimeConfig {
+  const config = runtimeConfigOfSpec(
+    session.spec,
+    providerToken,
+    session.repository !== null,
+  );
+  const tools = withoutDeniedTools(config.tools, session.callerToolsDeny);
+  const limited = tools === config.tools ? config : { ...config, tools };
+  const prompt = session.platformPrompt;
+  return prompt ? { ...limited, platform_prompt: prompt } : limited;
 }

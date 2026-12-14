@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   type PendingQuestion,
+  routineNoticeText,
   SLACK_NOTICE_MESSAGES,
   type SlackNoticeMessage,
   slackMirrorCorrelationIdSchema,
@@ -975,6 +976,79 @@ describe("Slack payload fixtures: what the drain sends", () => {
         slackOutboxPresentation(claim({ body: tableBody })),
         slackOutboxPresentation(claim({ body: { text: "plain" } })),
       ],
+    });
+  });
+
+  // A routine's lines are Werft's: a run's first line with its [Pause], at
+  // the top of a channel or in the thread the routine was made in, and the
+  // grey lines after, none with the AI line.
+  test("a routine's lines, at the top of a channel and in a thread", async () => {
+    const name = "월요일 PR 정리";
+    const routine = (
+      threadTs: string,
+      locale: UserLocale,
+      text: string,
+      more: Partial<SurfaceOutboxClaim["body"]> = {},
+    ) =>
+      claim({
+        kind: "routine_notice",
+        sessionId: null,
+        threadTs,
+        body: { text, locale, ...more },
+      });
+    const started = (locale: UserLocale) =>
+      routineNoticeText(locale, {
+        kind: "run_started",
+        name,
+        createdBy: "민수",
+      });
+    expectFixture("routine-notice", {
+      "run-started-top": Object.fromEntries(
+        await Promise.all(
+          LOCALES.map(async (locale) => [
+            locale,
+            await sent(
+              routine("", locale, started(locale), { routine_id: SESSION }),
+              [],
+              AI_LINE_ON,
+            ),
+          ]),
+        ),
+      ),
+      "run-started-thread": await sent(
+        routine("100.000100", "ko", started("ko"), { routine_id: SESSION }),
+        [],
+      ),
+      "grey-lines-thread": await Promise.all(
+        (
+          [
+            { kind: "skips_continue", name, count: 2 },
+            {
+              kind: "paused_itself",
+              name,
+              cause: "missed",
+              count: 3,
+              mentionUserIds: ["U0MAKER", "U0ADMIN"],
+            },
+            { kind: "run_interrupted", name },
+            { kind: "run_token_max", tokens: 2_000_000 },
+            { kind: "server_down", name, count: 4 },
+          ] as const
+        ).map((notice) =>
+          sent(
+            routine(
+              "100.000100",
+              "ko",
+              routineNoticeText("ko", notice),
+              notice.kind === "paused_itself"
+                ? { mention_user_ids: [...notice.mentionUserIds] }
+                : {},
+            ),
+            [],
+            AI_LINE_ON,
+          ),
+        ),
+      ),
     });
   });
 });

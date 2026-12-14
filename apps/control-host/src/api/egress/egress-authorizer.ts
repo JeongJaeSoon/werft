@@ -6,6 +6,7 @@ import {
 import {
   GITHUB_MCP_UPSTREAM_PATH,
   hashToken,
+  InstallationConfigUnavailableError,
   PACKAGE_REGISTRY_NAMES,
   WERFT_MCP_UPSTREAM_PATH,
 } from "@werft-ai/platform";
@@ -23,6 +24,8 @@ import {
   EGRESS_PROVIDER_STATUS_HEADER,
   firstHeaderMsOf,
   proxyKeepsTo,
+  REGISTERED_REDIRECTS,
+  REGISTERED_UPSTREAM_ROUTES,
 } from "./headers.ts";
 import { problem, readAtMost, undecided } from "./http.ts";
 import { authorizeObjectStore } from "./object-store.ts";
@@ -149,6 +152,31 @@ export function werftMcpGrantKeyOf(config: EgressAuthorizerConfig): Buffer {
 }
 
 const tokenSchema = z.string().min(1).max(512);
+
+/**
+ * A packages or repository grant with the hosts its redirects and LFS
+ * objects are followed to, for a proxy that follows only those. A list a
+ * saved value blocks, or one that cannot be read, is followed to nowhere.
+ */
+async function withRedirectHosts<Grant extends object>(
+  deps: Pick<EgressAuthorizerDeps, "packagesRedirectHosts">,
+  request: Request,
+  grant: Grant,
+): Promise<Grant | (Grant & { redirect_hosts: readonly string[] })> {
+  if (
+    deps.packagesRedirectHosts === undefined ||
+    !proxyKeepsTo(request, REGISTERED_REDIRECTS)
+  ) {
+    return grant;
+  }
+  const hosts = await deps
+    .packagesRedirectHosts()
+    .catch((error: unknown): readonly string[] => {
+      if (error instanceof InstallationConfigUnavailableError) return [];
+      throw error;
+    });
+  return { ...grant, redirect_hosts: hosts };
+}
 
 const authorizeRequestSchema = z.union([
   z
@@ -379,7 +407,12 @@ export function createEgressAuthorizer(
       () => {
         switch (body.purpose) {
           case "object_store":
-            return authorizeObjectStore(deps, body.token, body);
+            return authorizeObjectStore(
+              deps,
+              body.token,
+              body,
+              proxyKeepsTo(request, REGISTERED_UPSTREAM_ROUTES),
+            );
           case "mcp":
             return deps.gateway.authorizeMcpEgress({
               ...body,
@@ -394,7 +427,19 @@ export function createEgressAuthorizer(
               ),
             });
           case "packages":
-            return deps.gateway.authorizePackagesEgress(body);
+            return deps.gateway
+              .authorizePackagesEgress({
+                ...body,
+                registeredPublicDeny: proxyKeepsTo(
+                  request,
+                  "registered-public-deny",
+                ),
+                registeredUpstreamRoutes: proxyKeepsTo(
+                  request,
+                  REGISTERED_UPSTREAM_ROUTES,
+                ),
+              })
+              .then((grant) => withRedirectHosts(deps, request, grant));
           case "judgment":
             return deps.gateway.authorizeJudgmentEgress({
               ...body,
@@ -406,11 +451,31 @@ export function createEgressAuthorizer(
                 request,
                 "registered-public-deny",
               ),
+              registeredUpstreamRoutes: proxyKeepsTo(
+                request,
+                REGISTERED_UPSTREAM_ROUTES,
+              ),
             });
           default:
             return body.purpose === "provider"
               ? authorizeProvider(deps, body, request)
-              : deps.gateway.authorizeEgress(body);
+              : deps.gateway
+                  .authorizeEgress({
+                    ...body,
+                    registeredPrivateUpstream: proxyKeepsTo(
+                      request,
+                      "registered-private-upstream",
+                    ),
+                    registeredPublicDeny: proxyKeepsTo(
+                      request,
+                      "registered-public-deny",
+                    ),
+                    registeredUpstreamRoutes: proxyKeepsTo(
+                      request,
+                      REGISTERED_UPSTREAM_ROUTES,
+                    ),
+                  })
+                  .then((grant) => withRedirectHosts(deps, request, grant));
         }
       },
       {

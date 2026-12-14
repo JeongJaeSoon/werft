@@ -487,6 +487,14 @@ export type ConnectionFailureKind =
   | "connection_lost"
   | "read_timeout";
 
+// In the order the messages are tried.
+const PG_MESSAGE_KINDS: readonly (readonly [RegExp, ConnectionFailureKind])[] =
+  [
+    [PG_POOL_WAIT_MESSAGES, "pool_wait"],
+    [PG_READ_TIMEOUT_MESSAGE, "read_timeout"],
+    [PG_CONNECTION_LOST_MESSAGES, "connection_lost"],
+  ];
+
 /**
  * Which way one link of a cause chain says the connection is gone, or null:
  * a 08xxx connection exception, a node socket error, or one of pg's
@@ -513,10 +521,8 @@ export function connectionFailureKind(
     return "connection_lost";
   }
   if (!(error instanceof Error)) return null;
-  if (PG_POOL_WAIT_MESSAGES.test(error.message)) return "pool_wait";
-  if (PG_READ_TIMEOUT_MESSAGE.test(error.message)) return "read_timeout";
-  if (PG_CONNECTION_LOST_MESSAGES.test(error.message)) {
-    return "connection_lost";
+  for (const [pattern, kind] of PG_MESSAGE_KINDS) {
+    if (pattern.test(error.message)) return kind;
   }
   return null;
 }

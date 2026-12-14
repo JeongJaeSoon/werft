@@ -11,7 +11,7 @@ import type {
   ReadDmTopicResponse,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
-import { Markdown } from "@werft-ai/react/components";
+import { Markdown, OPERATIONS_MESSAGES } from "@werft-ai/react/components";
 import {
   Button,
   ChatList,
@@ -322,7 +322,7 @@ function OutcomeNote({
   readonly outcome: Exclude<Outcome, { kind: "reply" }>;
   readonly now: number;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   if (outcome.kind === "none") return null;
   if (outcome.kind === "answering") {
     const line = waitLine(outcome, now);
@@ -360,7 +360,13 @@ function OutcomeNote({
       className="flex items-baseline gap-2"
     >
       {failed ? <StatusDot status="failed" className="shrink-0" /> : null}
-      <span>{t(key)}</span>
+      <span>
+        {outcome.kind === "ended" && outcome.reserveCost !== undefined
+          ? t("dm.ended.budgetReserve", {
+              cost: OPERATIONS_MESSAGES[locale].format.usd(outcome.reserveCost),
+            })
+          : t(key)}
+      </span>
     </Text>
   );
 }

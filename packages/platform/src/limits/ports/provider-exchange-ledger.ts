@@ -83,6 +83,9 @@ export type ProviderExchangeOpenResult =
       // Whose account refused; null for the session, and for the agent's
       // own work with no team to charge.
       owner: BudgetOwnerKind | null;
+      // By the account: the call's reserved cost when only that reserve
+      // took it over its line, not what it spent. Absent otherwise.
+      reserveCostUsd?: number;
     }
   // No such attempt of that session.
   | { outcome: "unknown_attempt" }

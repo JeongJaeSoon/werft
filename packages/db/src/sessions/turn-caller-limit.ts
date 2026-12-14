@@ -3,7 +3,7 @@ import {
   type CallerLimitDimension,
   callerLimitedMessage,
 } from "@werft-ai/platform";
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import {
   callerRefusalNow,
   enqueueCallerLimitedNotice,
@@ -98,6 +98,38 @@ export async function carriedTurnRefusal(
   return dimension;
 }
 
+/**
+ * Whether the caller limits would refuse a turn waiting in the session's line
+ * if the session ran release `releaseId`: each turn's requester, on its
+ * channel, as an input of theirs to a session on that release would be
+ * refused now. The turns were let in against the release the session holds,
+ * and another release may reach what one of their requesters may not. Nothing
+ * is refused or recorded here: the turns stay in line.
+ */
+export async function queuedTurnLimitedOn(
+  tx: Database,
+  sessionId: string,
+  releaseId: string,
+): Promise<boolean> {
+  const waiting = await tx
+    .select({ id: turns.id, sequence: turns.sequence })
+    .from(turns)
+    .where(and(eq(turns.sessionId, sessionId), eq(turns.status, "queued")))
+    .orderBy(asc(turns.sequence));
+  for (const turn of waiting) {
+    const place = await turnRowPlace(tx, async () => [], turn.id);
+    const { dimension } = await turnCaller(
+      tx,
+      sessionId,
+      String(turn.sequence),
+      place?.requesterUserId ?? null,
+      releaseId,
+    );
+    if (dimension !== null) return true;
+  }
+  return false;
+}
+
 /** What a command's response says of a turn a caller limit held back. */
 export function callerLimitedRefusal(dimension: CallerLimitDimension) {
   return { reason_code: "caller_limited" as const, dimension };
@@ -113,6 +145,8 @@ async function turnCaller(
   sessionId: string,
   turnId: string,
   requesterUserId: string | null,
+  /** Judged as if the session held this release, not the one it holds. */
+  onRelease?: string,
 ) {
   const sequence = parseTurnSequence(turnId);
   if (sequence === null) {
@@ -180,10 +214,13 @@ async function turnCaller(
             )
             .limit(1);
   }
-  const dimension = await callerRefusalNow(tx, session, {
-    userId: requesterUserId,
-    channelId,
-  });
+  const dimension = await callerRefusalNow(
+    tx,
+    onRelease === undefined
+      ? session
+      : { ...session, agentReleaseId: onRelease },
+    { userId: requesterUserId, channelId },
+  );
   return { dimension, session, channelId };
 }
 

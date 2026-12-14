@@ -172,4 +172,25 @@ describe("exchangeBudgetRefusal", () => {
       reasonCode: undefined,
     });
   });
+
+  test("an account's refusal carries the reserve cost that alone took it over its line", () => {
+    const refusal = exchangeBudgetRefusal({
+      outcome: "budget_exceeded",
+      by: "account",
+      accountId: randomUUID() as BudgetAccountId,
+      owner: "team",
+      reserveCostUsd: 0.056832,
+    });
+    expect(refusal.keep === "account" && refusal.reserveCostUsd).toBe(0.056832);
+  });
+
+  test("an account's refusal with no reserve cost has no such key at all", () => {
+    const refusal = exchangeBudgetRefusal({
+      outcome: "budget_exceeded",
+      by: "account",
+      accountId: randomUUID() as BudgetAccountId,
+      owner: "team",
+    });
+    expect(Object.keys(refusal).sort()).toEqual(["error", "keep", "owner"]);
+  });
 });

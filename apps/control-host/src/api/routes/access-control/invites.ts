@@ -10,15 +10,15 @@ import {
   normalizeEmail,
 } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
-import type {
-  AcceptInviteInput,
-  IdentityStore,
-  InviteService,
-  InviteStore,
-  LoginSettingsStore,
+import {
+  type AcceptInviteInput,
+  type IdentityStore,
+  type InviteService,
+  type InviteStore,
+  type LoginSettingsStore,
+  SessionServiceError,
 } from "@werft-ai/platform";
 import {
-  ApiHttpError,
   type ApiRouter,
   apiRoute,
   ingestThenStopClock,
@@ -38,7 +38,7 @@ import type {
   PasswordChecks,
   PasswordReservation,
 } from "../../password-checks.ts";
-import { mapped, requireParams } from "../errors.ts";
+import { requireParams } from "../errors.ts";
 import { passwordClosedTo, workspaceView } from "./auth.ts";
 
 // 32 random bytes, base64url, like every other one-time token here.
@@ -59,13 +59,11 @@ export function registerInviteRoutes(
   apiRoute(router, "createInvite", async (context) => {
     const body = await parseJsonBody(context, createInviteRequestSchema);
     const token = generateInviteToken();
-    const invite = await mapped(() =>
-      service.issueInvite(context.get("caller"), {
-        email: normalizeEmail(body.email),
-        role: body.role,
-        tokenHash: hashWebSessionToken(token),
-      }),
-    );
+    const invite = await service.issueInvite(context.get("caller"), {
+      email: normalizeEmail(body.email),
+      role: body.role,
+      tokenHash: hashWebSessionToken(token),
+    });
     const acceptPath = inviteAcceptPath(token);
     context.header("Cache-Control", "no-store");
     return jsonWithSchema(
@@ -86,15 +84,13 @@ export function registerInviteRoutes(
   });
 
   apiRoute(router, "listInvites", async (context) => {
-    const items = await mapped(() =>
-      service.listInvites(context.get("caller")),
-    );
+    const items = await service.listInvites(context.get("caller"));
     return jsonWithSchema(context, listInvitesResponseSchema, { items });
   });
 
   apiRoute(router, "revokeInvite", async (context) => {
     const params = requireParams(context, inviteIdParamsSchema);
-    await mapped(() => service.revokeInvite(context.get("caller"), params.id));
+    await service.revokeInvite(context.get("caller"), params.id);
     return context.body(null, 204);
   });
 }
@@ -111,25 +107,22 @@ export interface PublicInviteRouteDeps {
 
 const ACCEPT_REFUSED = "Invite token or password is invalid";
 
-function inviteExpired(): ApiHttpError {
-  return new ApiHttpError(
-    410,
+function inviteExpired(): SessionServiceError {
+  return new SessionServiceError(
     "INVITE_EXPIRED",
     "This invite was revoked, replaced or has expired",
   );
 }
 
-function inviteUsed(): ApiHttpError {
-  return new ApiHttpError(409, "INVITE_USED", "This invite was already used");
+function inviteUsed(): SessionServiceError {
+  return new SessionServiceError("INVITE_USED", "This invite was already used");
 }
 
 /** The invite is untouched: it is taken through a provider instead. */
-function passwordClosed(): ApiHttpError {
-  return new ApiHttpError(
-    403,
+function passwordClosed(): SessionServiceError {
+  return new SessionServiceError(
     "FORBIDDEN",
     "Password sign-in is closed; accept the invite through a login provider",
-    false,
     undefined,
     { reason_code: "password_login_closed" },
   );
@@ -149,7 +142,7 @@ export function registerPublicInviteRoutes(
     // It sets the session cookie, so it needs the login CSRF checks.
     const violation = browserRequestViolation(context);
     if (violation) {
-      throw new ApiHttpError(403, "FORBIDDEN", `Refused: ${violation}`);
+      throw new SessionServiceError("FORBIDDEN", `Refused: ${violation}`);
     }
     const client = deps.passwords.clientOf(context);
     await deps.passwords.admitTokenRequest(client);
@@ -182,7 +175,7 @@ export function registerPublicInviteRoutes(
       reservation = guessed.reservation;
       if (!guessed.value) {
         deps.logger?.warn("Invite accept refused: wrong password");
-        throw new ApiHttpError(401, "UNAUTHORIZED", ACCEPT_REFUSED);
+        throw new SessionServiceError("UNAUTHORIZED", ACCEPT_REFUSED);
       }
       account = {
         kind: "existing",
@@ -232,18 +225,16 @@ export function registerPublicInviteRoutes(
         throw inviteUsed();
       case "account_changed":
         // A reset, a disable or a second redemption landed after the check.
-        throw new ApiHttpError(401, "UNAUTHORIZED", ACCEPT_REFUSED);
+        throw new SessionServiceError("UNAUTHORIZED", ACCEPT_REFUSED);
       case "password_closed":
         // Closed after the check above. The invite is untouched.
         throw passwordClosed();
       case "emergency_admin":
         // Nothing is spent: with another emergency admin named, it goes
         // through.
-        throw new ApiHttpError(
-          409,
+        throw new SessionServiceError(
           "REVISION_CONFLICT",
           "The emergency admin cannot rejoin this workspace; name another emergency admin first",
-          false,
           undefined,
           { reason_code: "emergency_admin" },
         );

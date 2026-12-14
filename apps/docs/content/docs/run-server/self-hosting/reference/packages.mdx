@@ -80,7 +80,7 @@ helm show chart "$(jq -r .chart.ref "$TAG/release-manifest.json")" --version "$(
 
 ## 직접 빌드한 이미지의 runtime
 
-API와 slack role은 `WORKER_IMAGE_RUNTIME`과 `WORKER_IMAGE_PREVIOUS_RUNTIME`으로 현재·직전 worker 이미지의 런타임 조합을 읽는다. 값은 손으로 적지 않고, images.yml이 남긴 worker digest JSON의 `runtime` 필드를 그대로 넣는다(`{"engine":…,"sdkVersion":…,"cliVersion":…,"profileDigestScheme":…}`). `engine`은 지금 `claude`뿐이고, chart는 다른 이름을 렌더링 때 `images.worker.runtime.engine must be one of: claude`로 거절한다. 직접 빌드한 이미지에는 그 JSON이 없다. images.yml과 같은 명령으로 이미지에서 읽는다.
+API와 slack role은 `WORKER_IMAGE_RUNTIME`과 `WORKER_IMAGE_PREVIOUS_RUNTIME`으로 현재·직전 worker 이미지의 런타임 조합을 읽는다. 값은 손으로 적지 않고, images.yml이 남긴 worker digest JSON의 `runtime` 필드를 그대로 넣는다(`{"engine":…,"sdkVersion":…,"cliVersion":…,"profileDigestScheme":…}`). 릴리스의 runtime에 이미지가 출력하지 않는 `restorableRuntimes`가 더 있으면 그것도 빼지 않는다([설정 참조](/run-server/self-hosting/reference/configuration)). `engine`은 지금 `claude`뿐이고, chart는 다른 이름을 렌더링 때 `images.worker.runtime.engine must be one of: claude`로 거절한다. 직접 빌드한 이미지에는 그 JSON이 없다. images.yml과 같은 명령으로 이미지에서 읽는다.
 
 ```bash
 docker run --rm -i --network none --entrypoint bun <worker-image> \

@@ -134,7 +134,7 @@ GitHub skill の出所に `access` 列が加わったリリース以降、`acces
 
 単一サーバー（compose）の upgrade 検査で worker イメージが変わると、新イメージの engine・SDK・CLI・profile digest で各現在 checkpoint の restore plan を計算します。四値がすべて同じで互換のセッションは承認なしで継続し、`INCOMPATIBLE_CHECKPOINT` のものだけ利用者に知らせ、正確な一覧を承認してもらいます。検査を完走できない、または他の検証失敗が混在する場合は、未回収 checkpoint のある全セッションを影響一覧にする fail-closed 動作で、ログに残します。writer 停止後も同じ検査を繰り返します。非互換セッションに `start_fresh` を選ぶと以前の checkpoint の context を破棄します。Kubernetes（helm）の pre-upgrade hook はイメージを実行せず、ポインターの組み合わせで同じ判定をします（[Kubernetes アップグレードの 3. 検査結果と例外 — アップグレード前検査](/run-server/self-hosting/upgrade-kubernetes#3-검사-결과와-예외)）。
 
-worker イメージが変わると、upgrade は変更前イメージを直前イメージとして残します（upgrade スクリプトの状態ディレクトリの `previous-worker`）。scheduler はセッションごとに checkpoint ポインターの組み合わせ（engine・SDK・CLI・profile digest scheme）に合うイメージを現在・直前から選び、両方合えば現在を使います（[設定レファレンスの scheduler・worker コンテナ・egress 設定](/run-server/self-hosting/reference/configuration)）。そのためゲートは、新イメージで復元できず直前イメージでも復元できないセッションだけを影響一覧に入れます。新・直前いずれかの検査が fail-closed なら、新イメージ基準の一覧をそのまま使います。同じ組み合わせで再ビルドしたイメージなら scheduler は新イメージで起動するため、新イメージで復元可能と確認できないセッションは、直前で復元できても一覧から外しません。どちらかが自分の組み合わせを出力できない以前のイメージなら（組み合わせを出力する機能がないビルド）、直前イメージを使わず、ゲートも新イメージ基準の一覧を維持します。サポート範囲は一リリースです。もう一度更新すると、それより前のイメージに残るセッションは再び影響一覧に入ります。プロファイル削除リリースでは、直前のイメージで起動するセッションはありません（[プロファイル削除リリースのアップグレード順序](#프로필-제거-릴리스의-업그레이드-순서)）。
+worker イメージが変わると、upgrade は変更前イメージを直前イメージとして残します（upgrade スクリプトの状態ディレクトリの `previous-worker`）。scheduler はセッションごとに checkpoint ポインターの組み合わせ（engine・SDK・CLI・profile digest scheme）に合うイメージを現在・直前から選び、両方合えば現在を使います（[設定レファレンスの scheduler・worker コンテナ・egress 設定](/run-server/self-hosting/reference/configuration)）。`deploy` と `upgrade` はリリース manifest（バンドルではバンドル内の `release-manifest.json`、checkout では `source_commit` の `v*` タグの GitHub Release のもの）の `restorableRuntimes` を読み込んで使い、読めなければ同じ版どうしでのみ引き継ぎます（デプロイは止めず、理由をログに一行残します）。ゲートも scheduler と同じ一覧で検査します（新イメージは今読み込んだ一覧、直前イメージはそのイメージが保存していた一覧）。そのためゲートは、新イメージで復元できず直前イメージでも復元できないセッションだけを影響一覧に入れます。新・直前いずれかの検査が fail-closed なら、新イメージ基準の一覧をそのまま使います。同じ組み合わせで再ビルドしたイメージなら scheduler は新イメージで起動するため、新イメージで復元可能と確認できないセッションは、直前で復元できても一覧から外しません。ビルドが同じで profile digest だけが違うセッション（新イメージが checkpoint と異なる profile digest を計算するが、engine・SDK・CLI は同じ）も、直前で復元できても一覧に残します。scheduler は profile digest を見ず、組み合わせだけでイメージを選ぶためです。ビルドの項目も違うセッションは組み合わせが異なるため、直前で復元できれば一覧から外れます。どちらかが自分の組み合わせを出力できない以前のイメージなら（組み合わせを出力する機能がないビルド）、直前イメージを使わず、ゲートも新イメージ基準の一覧を維持します。サポート範囲は一リリースです。もう一度更新すると、それより前のイメージに残るセッションは再び影響一覧に入ります。プロファイル削除リリースでは、直前のイメージで起動するセッションはありません（[プロファイル削除リリースのアップグレード順序](#프로필-제거-릴리스의-업그레이드-순서)）。
 
 <a id="runtime-버전의-공통-준비" />
 ### runtime バージョンの共通準備
@@ -180,6 +180,16 @@ SDK を上げるリリースでは、イメージが載せるランタイムの�
 - 更新後、migrate ログの `note:` 行で結果を見ます。`EGRESS_ALLOWLIST was carried into the allowed addresses of N workspaces (M added)` なら移されています。この行には host も値も出ません。
 - 正確な `host:port` でない項目(`*.example.com` のようなワイルドカード、パス)は移さず、一覧の中の順番だけを書きます(`entries 1, 3 are no exact host:port`)。そのアドレスが必要なら、次のリリースまでにコンソールか `POST /v1/workspace/egress-destinations` で足します。
 - **次のリリースで egress proxy は `EGRESS_ALLOWLIST` を読まなくなります。** それまでに、移されなかった項目をコンソールで足すか `EGRESS_PRIVATE_ALLOWLIST` へ移し、`EGRESS_ALLOWLIST`(Compose の env、Helm の `config.egress.allowlist`)を消します。`EGRESS_PRIVATE_ALLOWLIST` はこのリリースで変わりません。
+
+<a id="패키지-다운로드-주소를-실행-설정으로-옮기는-릴리스" />
+#### パッケージのダウンロード先を実行設定へ移すリリース
+
+このリリースから、packages route がレジストリの redirect を追跡し、リポジトリ route が Git LFS オブジェクトを取得するパブリック宛先は、インストール設定 `packages_redirect_hosts`(コンソールの実行設定「パッケージのダウンロード先」)が決めます。migrate が `EGRESS_PACKAGES_REDIRECT_ALLOWLIST` を一度読み、保存値がないときだけ移します。API はこの一覧を packages・リポジトリ grant ごとに載せて送り、このリリースの egress proxy はその一覧だけに従います。migration はありません。
+
+- **更新時に別途することはありません。** リリースの compose ファイルが migrate に `EGRESS_PACKAGES_REDIRECT_ALLOWLIST` を渡します。自前の Compose ファイルで migrate を起動するインストールは、migrate の `environment` に `EGRESS_PACKAGES_REDIRECT_ALLOWLIST: ${EGRESS_PACKAGES_REDIRECT_ALLOWLIST:-}` を足します。足さないと一覧が空になり、redirect と LFS オブジェクトが `502` になります。行を足して migrate をもう一度実行するか、コンソールで保存します。Kubernetes では chart が `egressProxy.extraEnv` の同じ名前、または `config.egress.packagesRedirectAllowlist` を migrate Job に渡します。
+- 更新後、migrate ログに `EGRESS_PACKAGES_REDIRECT_ALLOWLIST was carried into Settings > Workspace > Execution settings and is no longer read; remove it` が出れば移されています。`host:port` でない項目があると移さずにキーをブロックします。ブロック中は空一覧を送りどこにも追跡しないので、コンソールで値を保存します。
+- **egress proxy を api より先に更新してもかまいません。** 以前の api は一覧を送らず、その間新しい proxy は自分の env 一覧に従います。以前の proxy は api が送る一覧を読まず env 一覧に従います。すべて更新したら `EGRESS_PACKAGES_REDIRECT_ALLOWLIST`(Compose の env、Helm の `config.egress.packagesRedirectAllowlist`)を消します。
+- **api は web より先か同時に更新します。** 新しい web は以前の api がこのキーなしで答えても他の実行設定を表示・保存しますが、パッケージのダウンロード先の欄は api を更新してから表示されます。
 
 <a id="시험-전용-설정을-운영-설치에서-거절하는-릴리스" />
 #### 試験専用の設定を運用インストールで拒否するリリース

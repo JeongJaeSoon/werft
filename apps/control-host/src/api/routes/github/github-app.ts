@@ -58,26 +58,31 @@ export function registerGitHubAppRoutes(
   ] as const) {
     apiRoute(router, get, async (context) => {
       const { workspaceId, ref } = target(context);
-      const app = await mapped(() =>
-        service.describe(context.get("caller"), workspaceId, ref),
+      const app = await service.describe(
+        context.get("caller"),
+        workspaceId,
+        ref,
       );
       return jsonWithSchema(context, getGitHubAppResponseSchema, app);
     });
 
     apiRoute(router, put, async (context) => {
       const { workspaceId, ref } = target(context);
-      const set = await mapped(() =>
-        service.register(context.get("caller"), workspaceId, ref, () =>
-          parseJsonBody(context, putGitHubAppRequestSchema),
-        ),
+      const set = await service.register(
+        context.get("caller"),
+        workspaceId,
+        ref,
+        () => parseJsonBody(context, putGitHubAppRequestSchema),
       );
       return jsonWithSchema(context, putGitHubAppResponseSchema, set);
     });
 
     apiRoute(router, remove, async (context) => {
       const { workspaceId, ref } = target(context);
-      const deleted = await mapped(() =>
-        service.remove(context.get("caller"), workspaceId, ref),
+      const deleted = await service.remove(
+        context.get("caller"),
+        workspaceId,
+        ref,
       );
       return jsonWithSchema(context, deleteGitHubAppResponseSchema, deleted);
     });
@@ -89,8 +94,11 @@ export function registerGitHubAppRoutes(
       context,
       putGitHubAppWebhookSecretRequestSchema,
     );
-    const set = await mapped(() =>
-      service.setWebhookSecret(context.get("caller"), workspaceId, ref, body),
+    const set = await service.setWebhookSecret(
+      context.get("caller"),
+      workspaceId,
+      ref,
+      body,
     );
     return jsonWithSchema(
       context,
@@ -101,18 +109,16 @@ export function registerGitHubAppRoutes(
 
   apiRoute(router, "listWorkspaceGitHubApps", async (context) => {
     const { id } = requireParams(context, workspaceParamsSchema);
-    const listed = await mapped(() =>
-      service.list(context.get("caller"), id.toLowerCase()),
-    );
+    const listed = await service.list(context.get("caller"), id.toLowerCase());
     return jsonWithSchema(context, listGitHubAppsResponseSchema, listed);
   });
 
   apiRoute(router, "addWorkspaceGitHubApp", async (context) => {
     const { id } = requireParams(context, workspaceParamsSchema);
-    const added = await mapped(() =>
-      service.add(context.get("caller"), id.toLowerCase(), () =>
-        parseJsonBody(context, postGitHubAppRequestSchema),
-      ),
+    const added = await service.add(
+      context.get("caller"),
+      id.toLowerCase(),
+      () => parseJsonBody(context, postGitHubAppRequestSchema),
     );
     return jsonWithSchema(context, putGitHubAppResponseSchema, added);
   });
@@ -122,12 +128,10 @@ export function registerGitHubAppRoutes(
       context,
       githubConnectionParamsSchema,
     );
-    const started = await mapped(() =>
-      service.startInstallation(
-        context.get("caller"),
-        id.toLowerCase(),
-        connectionId.toLowerCase(),
-      ),
+    const started = await service.startInstallation(
+      context.get("caller"),
+      id.toLowerCase(),
+      connectionId.toLowerCase(),
     );
     return jsonWithSchema(
       context,
@@ -146,12 +150,10 @@ export function registerGitHubAppRoutes(
     },
     async (context) => {
       const { id } = requireParams(context, workspaceParamsSchema);
-      const completed = await mapped(() =>
-        service.completeInstallation(
-          context.get("caller"),
-          id.toLowerCase(),
-          () => parseJsonBody(context, completeGitHubInstallationRequestSchema),
-        ),
+      const completed = await service.completeInstallation(
+        context.get("caller"),
+        id.toLowerCase(),
+        () => parseJsonBody(context, completeGitHubInstallationRequestSchema),
       );
       logger?.info("GitHub installation completed from the console", {
         connection_id: completed.connection_id,
@@ -168,10 +170,10 @@ export function registerGitHubAppRoutes(
 
   apiRoute(router, "startGitHubAppManifest", async (context) => {
     const { id } = requireParams(context, workspaceParamsSchema);
-    const started = await mapped(() =>
-      service.startManifest(context.get("caller"), id.toLowerCase(), () =>
-        parseJsonBody(context, startGitHubAppManifestRequestSchema),
-      ),
+    const started = await service.startManifest(
+      context.get("caller"),
+      id.toLowerCase(),
+      () => parseJsonBody(context, startGitHubAppManifestRequestSchema),
     );
     return jsonWithSchema(
       context,

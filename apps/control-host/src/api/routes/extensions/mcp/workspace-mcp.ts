@@ -16,10 +16,11 @@ const entriesOf = (raw: string | undefined): string[] =>
   parseEgressAllowlist(raw).map(entryHostPort);
 
 /**
- * The egress proxy's credential allowlists as the api is given them. A model
- * connection's endpoint must be on one, and the console warns about one
- * outside `credential`; null when neither is set. A workspace server needs
- * neither: only `private` opens plain http and private addresses to it.
+ * The egress proxy's credential allowlists as the api is given them; null
+ * when neither is set. Neither decides whether a model connection's endpoint
+ * is called: its registered network does. Only `private` opens plain http
+ * and private addresses, to a workspace server and to a connection from
+ * before its network was written down.
  */
 export type WorkspaceMcpHosts = {
   credential: readonly string[];
@@ -38,20 +39,21 @@ export function workspaceMcpHostsFromEnv(
   return { credential: [...open, ...inside], private: inside };
 }
 
-/** Why a model connection's endpoint may not be called; null when it may. */
+/**
+ * Why a model connection not registered as private may not be called; null
+ * when it may. Plain http only on the operator's private list; where else it
+ * may go is judged by its addresses on every request, not by a list.
+ */
 export function connectionEndpointProblem(
   hosts: WorkspaceMcpHosts | null,
   value: string,
 ): string | null {
-  if (hosts === null) return "credential_allowlist_unset";
   const url = new URL(value);
-  const hostPort = hostPortOf(url);
-  if (url.protocol !== "https:") {
-    if (url.protocol !== "http:" || !hosts.private.includes(hostPort)) {
-      return "url_insecure";
-    }
-  }
-  return hosts.credential.includes(hostPort) ? null : "host_not_allowed";
+  if (url.protocol === "https:") return null;
+  return url.protocol === "http:" &&
+    (hosts?.private.includes(hostPortOf(url)) ?? false)
+    ? null
+    : "url_insecure";
 }
 
 /**

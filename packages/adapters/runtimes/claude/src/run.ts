@@ -83,11 +83,25 @@ export class InputStream implements AsyncIterable<SDKUserMessage> {
   private finished = false;
   private abandoned = false;
 
+  /** `prelude` goes ahead of the first input, in the same message. */
+  constructor(private prelude?: string) {}
+
   push(input: AgentInput): void {
     if (this.finished) throw new Error("Input stream is closed");
+    const prelude = this.prelude;
+    this.prelude = undefined;
     const message: SDKUserMessage = {
       type: "user",
-      message: { role: "user", content: input.message },
+      message: {
+        role: "user",
+        content:
+          prelude === undefined
+            ? input.message
+            : [
+                { type: "text", text: prelude },
+                { type: "text", text: input.message },
+              ],
+      },
       parent_tool_use_id: null,
       uuid: input.uuid as NonNullable<SDKUserMessage["uuid"]>,
     };
