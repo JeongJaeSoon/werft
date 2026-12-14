@@ -1,5 +1,5 @@
 {
-  "id": "e6ea1c4d-d220-47ba-859c-3024f856fab8",
+  "id": "ca769738-be63-493b-bad1-85cf2f143768",
   "prevId": "9fbdb418-78a2-4dca-82af-26149f086746",
   "version": "7",
   "dialect": "postgresql",
@@ -7173,12 +7173,6 @@
         "unknown_price_too": {
           "name": "unknown_price_too",
           "type": "boolean",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "refused_reserve_cost_usd": {
-          "name": "refused_reserve_cost_usd",
-          "type": "numeric(14, 6)",
           "primaryKey": false,
           "notNull": false
         },
@@ -26454,7 +26448,7 @@
         },
         "slack_outbox_kind_check": {
           "name": "slack_outbox_kind_check",
-          "value": "\"slack_outbox\".\"kind\" IN ('instruction', 'reply', 'notice', 'failure_notice', 'input_notice', 'welcome', 'action_notice', 'model_notice', 'input_mirror', 'channel_notice', 'progress', 'reaction', 'conversation_reply', 'emergency_stop_notice', 'approval_dm', 'task_proposal')"
+          "value": "\"slack_outbox\".\"kind\" IN ('instruction', 'reply', 'notice', 'failure_notice', 'input_notice', 'welcome', 'action_notice', 'model_notice', 'input_mirror', 'channel_notice', 'progress', 'reaction', 'conversation_reply', 'emergency_stop_notice', 'approval_dm', 'task_proposal', 'routine_notice')"
         },
         "slack_outbox_conversation_reply_check": {
           "name": "slack_outbox_conversation_reply_check",

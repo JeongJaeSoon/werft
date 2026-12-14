@@ -10,6 +10,8 @@ import { APPROVAL_PLACE_VALUES } from "../api/event.ts";
 import {
   approvalWaitText,
   cleanupNoticeText,
+  type RoutineNotice,
+  routineNoticeText,
   SLACK_NOTICE_MESSAGES,
   slackNoticeFor,
   slackNoticeText,
@@ -510,5 +512,190 @@ describe("cost notices send people to a workspace admin", () => {
       expect(SLACK_NOTICE_MESSAGES.en[key]).not.toMatch(/owner/i);
       expect(SLACK_NOTICE_MESSAGES.ja[key]).not.toContain("オーナー");
     }
+  });
+});
+
+describe("routineNoticeText", () => {
+  const name = "월요일 PR 정리";
+  const notices: Record<string, RoutineNotice> = {
+    run_started: { kind: "run_started", name, createdBy: "민수" },
+    run_started_no_maker: { kind: "run_started", name, createdBy: null },
+    skips_continue: { kind: "skips_continue", name, count: 2 },
+    paused_missed: {
+      kind: "paused_itself",
+      name,
+      cause: "missed",
+      count: 3,
+      mentionUserIds: ["U0MAKER", "W0ADMIN"],
+    },
+    paused_run_token_max: {
+      kind: "paused_itself",
+      name,
+      cause: "run_token_max",
+      count: 3,
+      mentionUserIds: [],
+    },
+    run_interrupted: { kind: "run_interrupted", name },
+    run_token_max: { kind: "run_token_max", tokens: 2_000_000 },
+    server_down: { kind: "server_down", name, count: 4 },
+  };
+
+  test.each([
+    [
+      "ko",
+      {
+        run_started: "정해진 시간 실행 · 월요일 PR 정리 · 민수",
+        run_started_no_maker: "정해진 시간 실행 · 월요일 PR 정리",
+        skips_continue:
+          "'월요일 PR 정리' 정해진 시간 실행의 회차를 2번 이어서 건너뛰었어요. 이대로 이어지면 스스로 멈춰요.",
+        paused_missed:
+          "'월요일 PR 정리' 정해진 시간 실행을 멈췄어요. 회차가 3번 이어서 돌지 못했어요. 웹 콘솔에서 다시 켤 수 있어요. <@U0MAKER> <@W0ADMIN>",
+        paused_run_token_max:
+          "'월요일 PR 정리' 정해진 시간 실행을 멈췄어요. 앞 회차가 한 회차 최대 토큰을 넘겨 멈춘 채 3번 건너뛰었어요. 웹 콘솔에서 다시 켤 수 있어요.",
+        run_interrupted:
+          "'월요일 PR 정리' 정해진 시간 실행의 이번 회차가 중간에 끊겼어요. 끊긴 턴에서 [이어서 하기]를 누르거나 작업을 닫아 주세요. 그때까지 다음 회차는 건너뛰어요.",
+        run_token_max:
+          "이 회차가 한 회차 최대 토큰(2,000,000)을 넘겨 멈췄어요. 이어 가려면 이 스레드에 한 줄 남겨 주세요.",
+        server_down:
+          "서버가 쉬는 동안 '월요일 PR 정리' 정해진 시간 실행의 회차 4번이 지나가 건너뛰었어요. 다음 회차는 정해진 시각에 돌아요.",
+      },
+    ],
+    [
+      "ja",
+      {
+        run_started: "定期実行 · 월요일 PR 정리 · 민수",
+        run_started_no_maker: "定期実行 · 월요일 PR 정리",
+        skips_continue:
+          "定期実行「월요일 PR 정리」の実行を2回続けてスキップしました。このまま続くと自動で停止します。",
+        paused_missed:
+          "定期実行「월요일 PR 정리」を停止しました。3回続けて実行できませんでした。Webコンソールで再開できます。 <@U0MAKER> <@W0ADMIN>",
+        paused_run_token_max:
+          "定期実行「월요일 PR 정리」を停止しました。前の実行が1回あたりの最大トークンを超えて止まったまま、3回スキップしました。Webコンソールで再開できます。",
+        run_interrupted:
+          "定期実行「월요일 PR 정리」の今回の実行が途中で途切れました。途切れたターンで［続きから進める］を押すか、作業を閉じてください。それまで次の実行はスキップします。",
+        run_token_max:
+          "この実行は1回あたりの最大トークン（2,000,000）を超えたため止まりました。続けるには、このスレッドに一言書いてください。",
+        server_down:
+          "サーバーが止まっていた間に、定期実行「월요일 PR 정리」の実行4回が過ぎたためスキップしました。次の実行は予定の時刻に行います。",
+      },
+    ],
+    [
+      "en",
+      {
+        run_started: "Scheduled run · 월요일 PR 정리 · 민수",
+        run_started_no_maker: "Scheduled run · 월요일 PR 정리",
+        skips_continue:
+          "The scheduled run '월요일 PR 정리' skipped 2 runs in a row. If this goes on, it pauses itself.",
+        paused_missed:
+          "The scheduled run '월요일 PR 정리' is paused. 3 runs in a row didn't go through. You can turn it back on in the web console. <@U0MAKER> <@W0ADMIN>",
+        paused_run_token_max:
+          "The scheduled run '월요일 PR 정리' is paused. Its last run stopped past its per-run token maximum and 3 runs were skipped after it. You can turn it back on in the web console.",
+        run_interrupted:
+          "This run of the scheduled run '월요일 PR 정리' was cut off. Press [Continue] on the cut-off turn or close the task. Until then, the next runs are skipped.",
+        run_token_max:
+          "This run stopped past its per-run token maximum (2,000,000). To carry on, write a line in this thread.",
+        server_down:
+          "4 runs of the scheduled run '월요일 PR 정리' passed while the server was down, so they were skipped. The next run goes at its scheduled time.",
+      },
+    ],
+  ] as const)("%s: each line reads as written", (locale, expected) => {
+    const said = Object.fromEntries(
+      Object.entries(notices).map(([key, notice]) => [
+        key,
+        routineNoticeText(locale, notice),
+      ]),
+    );
+    expect(said).toEqual(expected);
+  });
+
+  test.each([
+    [
+      "ko",
+      "멈춤",
+      [
+        "정해진 시간 실행을 멈췄어요. 웹 콘솔에서 다시 켤 수 있어요",
+        "이 정해진 시간 실행은 이미 멈춰 있어요",
+        "이 정해진 시간 실행은 지워졌어요",
+        "이 정해진 시간 실행을 멈출 권한이 없어요",
+        "지금은 정해진 시간 실행을 멈추지 못했어요. 잠시 뒤 다시 눌러 주세요",
+      ],
+    ],
+    [
+      "ja",
+      "停止",
+      [
+        "定期実行を停止しました。Webコンソールで再開できます",
+        "この定期実行はすでに停止しています",
+        "この定期実行は削除されています",
+        "この定期実行を停止する権限がありません",
+        "今は定期実行を停止できませんでした。しばらくしてからもう一度押してください",
+      ],
+    ],
+    [
+      "en",
+      "Pause",
+      [
+        "The scheduled run is paused. You can turn it back on in the web console",
+        "This scheduled run is already paused",
+        "This scheduled run was deleted",
+        "You don't have permission to pause this scheduled run",
+        "The scheduled run couldn't be paused right now. Press again in a moment",
+      ],
+    ],
+  ] as const)(
+    "%s: the [Pause] label and what its presser alone is told",
+    (locale, label, told) => {
+      const m = SLACK_NOTICE_MESSAGES[locale];
+      expect(m.routinePause).toBe(label);
+      expect([
+        m.routinePaused,
+        m.routineAlreadyPaused,
+        m.routineDeleted,
+        m.routinePauseNoRight,
+        m.routinePauseUnavailable,
+      ]).toEqual([...told]);
+    },
+  );
+
+  test("a name or maker is filled in as given, never read as a placeholder or a replacement pattern", () => {
+    expect(
+      routineNoticeText("en", {
+        kind: "skips_continue",
+        name: "{count} $& $' report",
+        count: 2,
+      }),
+    ).toBe(
+      "The scheduled run '{count} $& $' report' skipped 2 runs in a row. If this goes on, it pauses itself.",
+    );
+    expect(
+      routineNoticeText("en", {
+        kind: "run_started",
+        name: "$&",
+        createdBy: "  ",
+      }),
+    ).toBe("Scheduled run · $&");
+  });
+
+  test.each([
+    ["an empty name", { kind: "run_interrupted", name: "  " }],
+    ["no runs", { kind: "skips_continue", name, count: 0 }],
+    ["part of a run", { kind: "server_down", name, count: 1.5 }],
+    ["no tokens", { kind: "run_token_max", tokens: 0 }],
+    [
+      "tokens past a safe whole number",
+      { kind: "run_token_max", tokens: 2 ** 53 },
+    ],
+    [
+      "a mention that is no Slack user id",
+      {
+        kind: "paused_itself",
+        name,
+        cause: "missed",
+        count: 3,
+        mentionUserIds: ["U0MAKER> <!channel"],
+      },
+    ],
+  ] satisfies [string, RoutineNotice][])("%s is refused", (_name, notice) => {
+    expect(() => routineNoticeText("ko", notice)).toThrow(RangeError);
   });
 });

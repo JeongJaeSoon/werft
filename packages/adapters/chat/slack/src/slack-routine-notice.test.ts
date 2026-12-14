@@ -1,0 +1,220 @@
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
+import { routineNoticeText, type UserLocale } from "@werft-ai/contracts";
+import type { SurfaceOutboxClaim } from "@werft-ai/platform";
+import { startFakeSlackApi } from "@werft-ai/testkit/fake-slack-api";
+import { createRowDelivery } from "./outbox-delivery.ts";
+import { createSlackBotApi } from "./slack-config-api.ts";
+import {
+  slackOutboxAiLabel,
+  slackOutboxPresentation,
+} from "./slack-outbox-render.ts";
+
+const CHANNEL = "C0OPS";
+const THREAD_TS = "1761300000.000100";
+
+function routineRow(input: {
+  threadTs: string;
+  text: string;
+  locale?: UserLocale;
+  routineId?: string;
+}): SurfaceOutboxClaim {
+  return {
+    id: crypto.randomUUID(),
+    claimToken: crypto.randomUUID(),
+    attempts: 1,
+    workspaceId: crypto.randomUUID(),
+    agentId: crypto.randomUUID(),
+    appId: "slack-app-1",
+    installationId: crypto.randomUUID(),
+    kind: "routine_notice",
+    channelId: CHANNEL,
+    threadTs: input.threadTs,
+    surfaceUserId: null,
+    sessionId: null,
+    sessionLinkId: null,
+    body: {
+      text: input.text,
+      locale: input.locale ?? "en",
+      ...(input.routineId === undefined ? {} : { routine_id: input.routineId }),
+    },
+    dedupeKey: `routine_notice:${crypto.randomUUID()}`,
+  };
+}
+
+describe("a routine run's first line", () => {
+  test.each([
+    ["ko", "ℹ️ Werft 안내 · 정해진 시간 실행 · 매일 보고 · 민수", "멈춤"],
+    ["ja", "ℹ️ Werft のお知らせ · 定期実行 · 매일 보고 · 민수", "停止"],
+    ["en", "ℹ️ Werft notice · Scheduled run · 매일 보고 · 민수", "Pause"],
+  ] as const)(
+    "in %s is Werft's grey line naming the routine and its maker, with [Pause] under it",
+    (locale, line, label) => {
+      const routineId = crypto.randomUUID();
+      const text = routineNoticeText(locale, {
+        kind: "run_started",
+        name: "매일 보고",
+        createdBy: "민수",
+      });
+      const claim = routineRow({ threadTs: "", text, locale, routineId });
+      expect(slackOutboxPresentation(claim)).toEqual({
+        kind: "blocks",
+        fallback: false,
+        blocks: [
+          {
+            type: "context",
+            elements: [{ type: "mrkdwn", text: line, verbatim: true }],
+          },
+          {
+            type: "actions",
+            elements: [
+              {
+                type: "button",
+                action_id: "routine.pause",
+                text: { type: "plain_text", text: label, emoji: false },
+                value: JSON.stringify({ t: routineId }),
+              },
+            ],
+          },
+        ],
+      });
+    },
+  );
+
+  test("carries no AI line: it is Werft's line, not the agent's words", () => {
+    const claim = routineRow({
+      threadTs: "",
+      text: "Scheduled run · Nightly report",
+      routineId: crypto.randomUUID(),
+    });
+    expect(slackOutboxAiLabel(claim, { requestedBy: null })).toBeUndefined();
+  });
+
+  test("a name that would call a group or a person calls no one", () => {
+    const claim = routineRow({
+      threadTs: "",
+      text: routineNoticeText("en", {
+        kind: "run_started",
+        name: "<!channel> report <@U0OTHER>",
+        createdBy: null,
+      }),
+      routineId: crypto.randomUUID(),
+    });
+    const shown = JSON.stringify(slackOutboxPresentation(claim));
+    expect(shown).not.toContain("<!channel>");
+    expect(shown).not.toContain("<@U0OTHER>");
+  });
+});
+
+describe("a grey line about a routine", () => {
+  test("has no [Pause] and no AI line", () => {
+    const claim = routineRow({
+      threadTs: THREAD_TS,
+      text: routineNoticeText("en", {
+        kind: "run_token_max",
+        tokens: 2_000_000,
+      }),
+    });
+    expect(slackOutboxPresentation(claim)).toEqual({
+      kind: "blocks",
+      fallback: true,
+      blocks: [
+        {
+          type: "context",
+          elements: [
+            {
+              type: "mrkdwn",
+              text: "ℹ️ Werft notice · This run stopped past its per-run token maximum (2,000,000). To carry on, write a line in this thread.",
+              verbatim: true,
+            },
+          ],
+        },
+      ],
+    });
+    expect(slackOutboxAiLabel(claim, { requestedBy: null })).toBeUndefined();
+  });
+});
+
+describe("where a routine line goes", () => {
+  const fakeSlack = startFakeSlackApi();
+  const token = `token-${crypto.randomUUID()}`;
+  const delivery = createRowDelivery({
+    slack: createSlackBotApi({ apiUrl: fakeSlack.url }),
+    botToken: async () => token,
+    consoleOrigin: "https://console.example",
+  });
+
+  beforeAll(() => {
+    fakeSlack.apps.set("slack-app-1", {
+      appId: "slack-app-1",
+      clientId: crypto.randomUUID(),
+      clientSecret: crypto.randomUUID(),
+      signingSecret: crypto.randomUUID(),
+      manifest: null,
+      botTokens: [token],
+    });
+  });
+  beforeEach(() => {
+    fakeSlack.messages.length = 0;
+  });
+  afterAll(() => fakeSlack.stop());
+
+  const send = (claim: SurfaceOutboxClaim) =>
+    delivery.direct({ row: claim, attempts: 1, begin: async () => true });
+
+  test.each([
+    ["a run's first line", crypto.randomUUID()],
+    ["a grey line", undefined],
+  ])(
+    "%s of a routine made in a thread is a reply in that thread, never also at the top of the channel",
+    async (_name, routineId) => {
+      const outcome = await send(
+        routineRow({
+          threadTs: THREAD_TS,
+          text: "Scheduled run · Nightly report",
+          ...(routineId === undefined ? {} : { routineId }),
+        }),
+      );
+      expect(outcome.kind).toBe("sent");
+      expect(
+        fakeSlack.messages.map((m) => ({
+          method: m.method,
+          channelId: m.channelId,
+          threadTs: m.threadTs,
+          broadcast: m.options.reply_broadcast ?? null,
+        })),
+      ).toEqual([
+        {
+          method: "chat.postMessage",
+          channelId: CHANNEL,
+          threadTs: THREAD_TS,
+          broadcast: null,
+        },
+      ]);
+    },
+  );
+
+  test("a run's first line of a routine made in a channel goes at the top of it, in no thread", async () => {
+    const outcome = await send(
+      routineRow({
+        threadTs: "",
+        text: "Scheduled run · Nightly report",
+        routineId: crypto.randomUUID(),
+      }),
+    );
+    expect(outcome.kind).toBe("sent");
+    expect(
+      fakeSlack.messages.map((m) => ({
+        channelId: m.channelId,
+        threadTs: m.threadTs,
+        pause: (m.options.blocks ?? "").includes('"routine.pause"'),
+      })),
+    ).toEqual([{ channelId: CHANNEL, threadTs: null, pause: true }]);
+  });
+});
