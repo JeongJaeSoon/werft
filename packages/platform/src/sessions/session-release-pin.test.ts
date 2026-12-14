@@ -1170,7 +1170,10 @@ describe("a session pinned to an agent release", () => {
       .catch((thrown: unknown) => thrown);
 
     expect(error).toBeInstanceOf(SessionServiceError);
-    expect(error).toMatchObject({ code: "CHECKPOINT_UNAVAILABLE" });
+    expect(error).toMatchObject({
+      code: "CHECKPOINT_UNAVAILABLE",
+      details: { reason_code: "extensions_changed" },
+    });
     // What the person who asked is told: why, not only that it failed.
     expect((error as Error).message).toBe(
       "Nothing was opened: the agent's extensions changed after the source session started, so that session's saved work cannot be carried on in a new one",
