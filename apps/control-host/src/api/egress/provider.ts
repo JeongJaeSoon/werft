@@ -18,6 +18,7 @@ import {
   EGRESS_PROVIDER_LINE_HEADER,
   EGRESS_UNCACHED_REQUEST_BYTES_HEADER,
   proxyKeepsTo,
+  REGISTERED_UPSTREAM_ROUTES,
 } from "./headers.ts";
 import { undecided } from "./http.ts";
 
@@ -103,6 +104,7 @@ export async function authorizeProvider(
       "registered-private-upstream",
     ),
     registeredPublicDeny: proxyKeepsTo(request, "registered-public-deny"),
+    registeredUpstreamRoutes: proxyKeepsTo(request, REGISTERED_UPSTREAM_ROUTES),
   });
   if (called !== null && "outcome" in called) {
     const refusal = meteredCallRefusal(called);
@@ -129,6 +131,7 @@ export async function authorizeProvider(
       "registered-private-upstream",
     ),
     registeredPublicDeny: proxyKeepsTo(request, "registered-public-deny"),
+    registeredUpstreamRoutes: proxyKeepsTo(request, REGISTERED_UPSTREAM_ROUTES),
   });
   // The engine's call, once its attempt holds its session; a grant for one
   // request is the session's title call, which stands in no line.

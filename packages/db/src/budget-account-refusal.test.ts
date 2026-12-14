@@ -255,6 +255,9 @@ async function refusedFor(who: { sessionId: string; attemptId: string }) {
     attemptId: who.attemptId,
     turnId,
     owner: opened.owner,
+    ...(opened.reserveCostUsd === undefined
+      ? {}
+      : { reserveCostUsd: opened.reserveCostUsd }),
   });
 }
 
@@ -309,6 +312,57 @@ describe("a budget account's refusal on its session", () => {
     ).toBe(true);
   });
 
+  test("a refusal only the call's reserve made keeps its cost, and the thread and the attention tell it so", async () => {
+    const who = await threaded();
+    // Nothing spent, a cent of limit: the reserve alone goes past it.
+    await saveBudgetLimit(
+      db,
+      WORKSPACE,
+      { kind: "user", userId: who.userId },
+      { costUsd: 0.01, tokens: null },
+    );
+    const first = await who.run();
+    expect((await open(who)).opened).toEqual({
+      outcome: "budget_exceeded",
+      by: "account",
+      accountId: expect.any(String),
+      owner: "user",
+      reserveCostUsd: 0.99804,
+    });
+    expect(await refusedFor(who)).toBe("recorded");
+    const recorded = await refusalEvents(who.sessionId);
+    expect(recorded).toEqual([
+      {
+        turnId: first,
+        payload: {
+          code: "BUDGET_EXCEEDED",
+          message:
+            "This call's highest expected cost ($1.00) goes past what is left of the budget, so the model was not called",
+          budget_owner: "user",
+          reserve_cost_usd: "0.998040",
+        },
+      },
+    ]);
+    expect(
+      sessionEventPayloadSchema.safeParse({
+        event: "error",
+        data: recorded[0]?.payload,
+      }).success,
+    ).toBe(true);
+    expect(await budgetAccountRefused(db, who.sessionId)).toEqual({
+      owner: "user",
+      reserveCostUsd: 0.99804,
+    });
+    await who.run();
+    expect(await owed(who.sessionId)).toEqual([
+      {
+        turnId: 1,
+        state: "failed",
+        budgetRefusal: { owner: "user", first: true, reserveCost: "0.998040" },
+      },
+    ]);
+  });
+
   test("a turn that ended after its call was chosen still holds the refusal", async () => {
     const who = await threaded();
     const first = await who.run();
@@ -325,7 +379,10 @@ describe("a budget account's refusal on its session", () => {
       const who = await threaded({ link: false });
       await who.run();
       expect(await refuse(who, "1", owner)).toBe("recorded");
-      expect(await budgetAccountRefused(db, who.sessionId)).toBe("team");
+      expect(await budgetAccountRefused(db, who.sessionId)).toEqual({
+        owner: "team",
+        reserveCostUsd: null,
+      });
     }
   });
 
@@ -464,7 +521,10 @@ describe("budgetAccountRefused", () => {
       turnId: "1",
       owner: "user",
     });
-    expect(await budgetAccountRefused(db, who.sessionId)).toBe("user");
+    expect(await budgetAccountRefused(db, who.sessionId)).toEqual({
+      owner: "user",
+      reserveCostUsd: null,
+    });
     // The refused turn ends failed; the next one is still before any
     // completion, so the refusal still shows.
     await db
@@ -472,7 +532,10 @@ describe("budgetAccountRefused", () => {
       .set({ status: "failed" })
       .where(eq(turns.id, refusedTurn));
     const next = await who.run();
-    expect(await budgetAccountRefused(db, who.sessionId)).toBe("user");
+    expect(await budgetAccountRefused(db, who.sessionId)).toEqual({
+      owner: "user",
+      reserveCostUsd: null,
+    });
     // That turn's calls went through: its events follow the refusal.
     await db.insert(events).values({
       sessionId: who.sessionId,
@@ -505,7 +568,10 @@ describe("budgetAccountRefused", () => {
       turnId: done,
     });
 
-    expect(await budgetAccountRefused(db, who.sessionId)).toBe("user");
+    expect(await budgetAccountRefused(db, who.sessionId)).toEqual({
+      owner: "user",
+      reserveCostUsd: null,
+    });
   });
 
   test("an error event of another code is not a refusal", async () => {

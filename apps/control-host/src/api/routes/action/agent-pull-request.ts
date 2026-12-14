@@ -7,7 +7,7 @@ import {
   refuseRetiredPullRequestSettings,
 } from "@werft-ai/platform";
 import { type ApiRouter, apiRoute, jsonWithSchema } from "../../app.ts";
-import { mapped, requireParams } from "../errors.ts";
+import { requireParams } from "../errors.ts";
 
 export function registerAgentPullRequestRoutes(
   router: ApiRouter,
@@ -18,12 +18,12 @@ export function registerAgentPullRequestRoutes(
     return jsonWithSchema(
       context,
       agentPullRequestResponseSchema,
-      await mapped(() => service.get(context.get("caller"), params.id)),
+      await service.get(context.get("caller"), params.id),
     );
   });
 
   // Retired; 410 until the route is removed.
-  apiRoute(router, "putAgentPullRequestSettings", (context) =>
-    mapped(async () => refuseRetiredPullRequestSettings(context.get("caller"))),
+  apiRoute(router, "putAgentPullRequestSettings", async (context) =>
+    refuseRetiredPullRequestSettings(context.get("caller")),
   );
 }

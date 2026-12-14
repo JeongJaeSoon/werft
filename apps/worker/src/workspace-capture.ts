@@ -17,6 +17,7 @@ import {
   DEFAULT_MAX_WORKSPACE_BUNDLE_BYTES,
   gitBundleOffersFrom,
   MAX_CHECKPOINT_SOURCES,
+  OutsideError,
   openWorkspaceFile,
   UNTRACKED_PART_BYTES,
 } from "@werft-ai/runtime-core";
@@ -687,14 +688,15 @@ async function captureWorkspaceOnce(
           },
         );
         if (created.code !== 0) {
-          throw new Error(
+          throw new OutsideError(
+            "git",
             `git bundle create failed (exit ${created.code}): ${created.stderr.trim()}`,
           );
         }
       } catch (error) {
         if (
           error instanceof GitResourceLimitError &&
-          /SIGXFSZ|signal 25\b|file too large/i.test(error.message)
+          error.limit === "file_size"
         ) {
           return undefined;
         }
@@ -970,7 +972,8 @@ async function untrackedPaths(
       (limits.maxUntrackedFiles + 1) * PATH_BYTES,
     );
     if (others.code !== 0) {
-      throw new Error(
+      throw new OutsideError(
+        "git",
         `git ls-files failed (exit ${others.code}): ${others.stderr.trim()}`,
       );
     }
@@ -1241,7 +1244,8 @@ async function trackedSizes(
   const listing = async (args: string[]) => {
     const listed = await git(["ls-files", "-z", ...args]);
     if (listed.code !== 0) {
-      throw new Error(
+      throw new OutsideError(
+        "git",
         `git ls-files failed (exit ${listed.code}): ${listed.stderr.trim()}`,
       );
     }
@@ -1309,7 +1313,8 @@ async function lineEndingProblem(
 ): Promise<string | undefined> {
   const listed = await git(["ls-files", "--eol", "-z"]);
   if (listed.code !== 0) {
-    throw new Error(
+    throw new OutsideError(
+      "git",
       `git ls-files failed (exit ${listed.code}): ${listed.stderr.trim()}`,
     );
   }

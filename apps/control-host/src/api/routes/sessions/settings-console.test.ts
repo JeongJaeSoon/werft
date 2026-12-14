@@ -286,7 +286,7 @@ describe("POST /v1/installation/settings/connections/{id}/models/discover", () =
 
   test("every refusal maps to its status with its reason", async () => {
     for (const [code, status, reason] of [
-      ["BAD_REQUEST", 400, "host_not_allowed"],
+      ["BAD_REQUEST", 400, "url_insecure"],
       ["FORBIDDEN", 403, "role"],
       ["NOT_FOUND", 404, undefined],
       ["REVISION_CONFLICT", 409, "disabled"],

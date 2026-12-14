@@ -15,3 +15,24 @@ export class AppError extends Error {
     this.name = new.target.name;
   }
 }
+
+export type OutsideSource =
+  | "execution_backend"
+  | "git"
+  | "github"
+  | "http"
+  | "mcp_server"
+  | "model_provider"
+  | "object_store"
+  | "slack";
+
+/** A call to something outside this process failed or was refused. */
+export class OutsideError extends AppError {
+  constructor(
+    readonly source: OutsideSource,
+    message: string,
+    options?: ErrorOptions,
+  ) {
+    super("outside", message, options);
+  }
+}

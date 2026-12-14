@@ -38,6 +38,7 @@ export function claudeEngine(env = process.env): EngineFixture {
         ],
         script.final,
         script.finalDelayMs,
+        script.thinking,
       ),
     // The SDK defers MCP tools behind its tool search once there are many:
     // the model then sees the push tool when a search result references it.

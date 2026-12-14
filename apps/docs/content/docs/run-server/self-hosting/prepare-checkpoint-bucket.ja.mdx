@@ -54,7 +54,7 @@ Object Lockを有効にするとversioningも有効になります。
 - object versionを期限切れにするlifecycle ruleを置きません。組織ポリシーがある場合はこのbucketを除外します。
 - 訓練も同じ資格情報で書き込みます。bucket名を `<bucket>-drill-*` とし、その範囲に同じ権限を与えます。作成は運用者自身の権限で行います。
 
-資格情報はAPIとmaintenanceコンテナだけに渡します。workerはegress proxyを経由し、APIがセッション範囲で要求に署名します。[単一サーバー手順4](/run-server/self-hosting/single-server#4-s3를-명시해-검사설치)の `TEST_OPS_OBJECT_STORE=s3 preflight` がupload・hold・version読み取り・hold解除・scratch version削除の往復に成功して初めて設置できます。
+資格情報はAPI、maintenance、reconcilerコンテナだけに渡します。reconcilerはあるセッションのcheckpointをbucket内で新しいセッションの場所へコピーし、コピーにlegal holdをかけます。使うのはオブジェクトの `s3:GetObject`、`s3:GetObjectVersion`、`s3:PutObject`、`s3:PutObjectLegalHold` とbucketの `s3:ListBucket` だけで、versionの削除もholdの解除もしません。`s3:ListBucket` は新しいセッションの場所にすでにコピーされたオブジェクトを読むために使います。この権限がないと、S3は存在しないオブジェクトに404ではなく403を返し、コピーが止まります。roleごとにIAMポリシーを分ける設置では、reconcilerにこれらだけを与えます。workerはegress proxyを経由し、APIがセッション範囲で要求に署名します。[単一サーバー手順4](/run-server/self-hosting/single-server#4-s3를-명시해-검사설치)の `TEST_OPS_OBJECT_STORE=s3 preflight` がupload・hold・version読み取り・hold解除・scratch version削除の往復に成功して初めて設置できます。
 
 API権限はbucket側のs3:ListBucket、s3:ListBucketVersions、s3:GetBucketVersioning、s3:GetBucketObjectLockConfiguration、s3:GetEncryptionConfigurationと、object側のs3:PutObject、s3:GetObject、s3:GetObjectVersion、s3:GetObjectLegalHold、s3:PutObjectLegalHold、s3:DeleteObjectVersionです。ARNを設置bucketと許可した訓練bucketに限定します。GCにs3:DeleteObjectは不要です。
 

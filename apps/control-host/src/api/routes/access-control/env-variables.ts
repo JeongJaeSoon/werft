@@ -8,17 +8,16 @@ import {
   SessionServiceError,
 } from "@werft-ai/platform";
 import { type ApiRouter, apiRoute, jsonWithSchema } from "../../app.ts";
-import { mapped, requireParams } from "../errors.ts";
+import { requireParams } from "../errors.ts";
 
-const retired = () =>
-  mapped(async () => {
-    throw new SessionServiceError(
-      "ENDPOINT_RETIRED",
-      "User variables are retired: new sessions run without them, and a card's capabilities.env is no longer used",
-      undefined,
-      { reason_code: "user_variables_retired" },
-    );
-  });
+const retired = async () => {
+  throw new SessionServiceError(
+    "ENDPOINT_RETIRED",
+    "User variables are retired: new sessions run without them, and a card's capabilities.env is no longer used",
+    undefined,
+    { reason_code: "user_variables_retired" },
+  );
+};
 
 /**
  * User variables are retired. Every route answers 410 whatever it is sent and
@@ -38,25 +37,21 @@ export function registerEnvVariableRoutes(
 
   apiRoute(router, "deleteWorkspaceVariable", async (context) => {
     const params = requireParams(context, workspaceVariableParamsSchema);
-    const deleted = await mapped(() =>
-      service.deleteWorkspace(
-        context.get("caller"),
-        params.name,
-        context.req.header("If-Match"),
-      ),
+    const deleted = await service.deleteWorkspace(
+      context.get("caller"),
+      params.name,
+      context.req.header("If-Match"),
     );
     return jsonWithSchema(context, deleteEnvVariableResponseSchema, deleted);
   });
 
   apiRoute(router, "deleteAgentVariable", async (context) => {
     const params = requireParams(context, agentVariableParamsSchema);
-    const deleted = await mapped(() =>
-      service.deleteAgent(
-        context.get("caller"),
-        params.id,
-        params.name,
-        context.req.header("If-Match"),
-      ),
+    const deleted = await service.deleteAgent(
+      context.get("caller"),
+      params.id,
+      params.name,
+      context.req.header("If-Match"),
     );
     return jsonWithSchema(context, deleteEnvVariableResponseSchema, deleted);
   });
