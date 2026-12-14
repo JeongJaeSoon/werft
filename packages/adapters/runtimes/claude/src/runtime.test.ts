@@ -277,6 +277,29 @@ describe("Claude SDK input flush", () => {
     });
   });
 
+  test("a prelude goes ahead of the first input's text and its documents in one message, and only the first", async () => {
+    const input = new InputStream("the instructions changed");
+    const reader = input[Symbol.asyncIterator]();
+    input.push({
+      message: "what is the status?",
+      uuid: "a",
+      attachments: [
+        { title: "read_thread — read again 12:03 UTC", text: "{}" },
+      ],
+    });
+    input.push({ message: "and now?", uuid: "b" });
+    expect((await reader.next()).value?.message.content).toEqual([
+      { type: "text", text: "the instructions changed" },
+      { type: "text", text: "what is the status?" },
+      {
+        type: "document",
+        source: { type: "text", media_type: "text/plain", data: "{}" },
+        title: "read_thread — read again 12:03 UTC",
+      },
+    ]);
+    expect((await reader.next()).value?.message.content).toBe("and now?");
+  });
+
   test("finishing the input still waits for what it queued", async () => {
     const input = new InputStream();
     const reader = input[Symbol.asyncIterator]();
