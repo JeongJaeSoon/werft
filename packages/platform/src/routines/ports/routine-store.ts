@@ -147,6 +147,8 @@ export type RoutineRunSession = {
 /** A run still `open`, with what ends it. */
 export type OpenRoutineRun = {
   routine: RoutineRecord;
+  /** The name of the person who made the routine; null once unknown. */
+  createdByName: string | null;
   run: RoutineRunRecord;
   /**
    * The statuses of the turns the run's routine asked for in the run's

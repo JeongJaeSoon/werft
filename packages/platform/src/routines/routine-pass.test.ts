@@ -212,7 +212,6 @@ const PLACE = {
   ceiling: DEFAULT_SURFACE_CEILING,
   releaseId: crypto.randomUUID(),
   slackAppId: crypto.randomUUID(),
-  createdByName: "Dana",
 };
 
 describe("routineRunCaller", () => {
@@ -334,6 +333,7 @@ function stage(
         return open.slice(from, from + limit).map(
           (run): OpenRoutineRun => ({
             routine: { ...routine },
+            createdByName: "Dana",
             run: { ...run },
             turns: run.sessionId === null ? [] : [...world.turns],
           }),
@@ -358,8 +358,8 @@ function stage(
       world.block === null
         ? { block: null, place: PLACE }
         : { block: world.block },
-    notice: async (_routine, run) => {
-      world.noticed.push(run.id);
+    notice: async ({ run, createdByName }, place) => {
+      world.noticed.push(`${run.id} by ${createdByName} in ${place.bindingId}`);
       return world.notice;
     },
     threads: {
@@ -414,7 +414,7 @@ describe("runRoutinePass", () => {
       sessionTokensAtStart: 0,
       turnSequence: 1,
     });
-    expect(world.noticed).toEqual([run?.id ?? ""]);
+    expect(world.noticed).toEqual([`${run?.id} by Dana in ${PLACE.bindingId}`]);
     expect(world.opened.length).toBe(1);
     const [{ caller, link, opening } = world.opened[0] as never] = world.opened;
     expect(run?.sessionId).toBe(link.sessionId);

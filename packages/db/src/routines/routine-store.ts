@@ -18,6 +18,7 @@ import {
   receiptActorOf,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
+import { userDisplayName } from "../access-control/index.ts";
 import { findIdempotent, lockIdempotencyScope } from "../control-shared.ts";
 import {
   decodeRoutineRunCursor,
@@ -300,9 +301,16 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           ? sql``
           : sql`AND (u.scheduled_at, u.id) >
               (${instant(after.scheduledAt)}::timestamptz, ${after.id}::uuid)`;
-      return rowsOf<RunRow & { routine: RoutineRow; turns: TurnStatus[] }>(
+      return rowsOf<
+        RunRow & {
+          routine: RoutineRow;
+          created_by_name: string | null;
+          turns: TurnStatus[];
+        }
+      >(
         await db.execute(sql`
           SELECT u.*, row_to_json(r.*) AS routine,
+            ${userDisplayName(sql`r.created_by_user_id`)} AS created_by_name,
             ${routineTurnStatuses(
               sql`u.session_id`,
               sql`u.routine_id`,
@@ -315,6 +323,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           LIMIT ${limit}`),
       ).map((row) => ({
         routine: routineOf(row.routine),
+        createdByName: row.created_by_name,
         run: runOf(row),
         turns: row.turns,
       }));

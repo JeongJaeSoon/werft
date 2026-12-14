@@ -139,8 +139,6 @@ export type RoutineRunPlace = {
   releaseId: string;
   /** The agent's Slack app as Werft keeps it. */
   slackAppId: string;
-  /** The name of the person who made the routine; null once unknown. */
-  createdByName: string | null;
 };
 
 /** The run's line: not written yet, on its way, at `ts`, or never to arrive. */
@@ -167,8 +165,7 @@ export type RoutinePassDeps = {
    * often it is asked for.
    */
   notice(
-    routine: RoutineRecord,
-    run: RoutineRunRecord,
+    open: Pick<OpenRoutineRun, "routine" | "run" | "createdByName">,
     place: RoutineRunPlace,
   ): Promise<RoutineRunNotice>;
   threads: Pick<ThreadSessionRouter, "reserveLink" | "open">;
@@ -293,13 +290,14 @@ export async function runRoutinePass(
     }
   }
 
-  const start = async ({ routine, run }: OpenRoutineRun) => {
+  const start = async (open: OpenRoutineRun) => {
+    const { routine, run } = open;
     // Stopped or deleted since the run opened: its session would be refused.
     if (routine.state !== "on") return fail(run, `routine_${routine.state}`);
     const read = await deps.placeOf(routine);
     if (read.block !== null) return fail(run, read.block);
     const { place } = read;
-    const notice = await deps.notice(routine, run, place);
+    const notice = await deps.notice(open, place);
     if (notice === "pending") return;
     if (notice === "lost") return fail(run, "notice_lost");
     const link = await deps.threads.reserveLink({
