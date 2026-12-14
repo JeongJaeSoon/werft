@@ -550,7 +550,7 @@ export class WorkerHost {
           run = launcher.start({
             ...plan,
             committedInstructions:
-              plan.mode === "resume" && plan.committedInstructions !== undefined
+              plan.committedInstructions !== undefined
                 ? plan.committedInstructions
                 : () => this.options.workspace.committedInstructions(),
             correlationId: `${claim.session_id}:${claim.attempt_id}`,
