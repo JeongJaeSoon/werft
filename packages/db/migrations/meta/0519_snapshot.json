@@ -1,5 +1,5 @@
 {
-  "id": "32e5d8b0-08e0-4b9b-9fd5-321ea300f5d2",
+  "id": "ecc841ad-41e9-4b92-9342-6482c244f934",
   "prevId": "fc063f0d-8ab4-4975-9577-08702832e290",
   "version": "7",
   "dialect": "postgresql",
@@ -16835,6 +16835,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'stop'"
         },
         "cancelled": {
           "name": "cancelled",
