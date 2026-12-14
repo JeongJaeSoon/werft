@@ -155,7 +155,8 @@ async function receipts(workspaceId: string) {
 
 async function rowCount(): Promise<number> {
   const { rows } = await pool.query<{ n: number }>(
-    "SELECT count(*)::int AS n FROM workspace_egress_destinations",
+    // An entry of a bundle placed nowhere opens nothing and is no row.
+    "SELECT count(*)::int AS n FROM egress_bundle_entries e JOIN egress_bundle_places p ON p.bundle_id = e.bundle_id",
   );
   return rows[0]?.n ?? -1;
 }
@@ -753,7 +754,7 @@ describe("carrying the installation's EGRESS_ALLOWLIST", () => {
       source: string;
       created_by_user_id: string | null;
     }>(
-      "SELECT workspace_id, agent_id, host, port, network, source, created_by_user_id FROM workspace_egress_destinations ORDER BY workspace_id, host, port",
+      "SELECT e.workspace_id, p.agent_id, e.host, e.port, e.network, e.source, e.created_by_user_id FROM egress_bundle_entries e JOIN egress_bundle_places p ON p.bundle_id = e.bundle_id ORDER BY e.workspace_id, e.host, e.port",
     );
     return rows;
   }

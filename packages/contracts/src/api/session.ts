@@ -239,11 +239,14 @@ export const sessionAttentionSchema = z.discriminatedUnion("code", [
   // token limit), or the call named a model of unknown price, or an earlier
   // answer of the session did (`unknown_price_tokens`), so the call was
   // refused at its open. Either is told until a turn of the session
-  // completes after it.
+  // completes after it. With budget_reserve_cost_usd beside budget_owner,
+  // what the account spent was under its line: only that call's reserved
+  // cost took it over.
   z.object({
     code: z.literal("BUDGET_EXCEEDED"),
     reason: z.string().min(1),
     budget_owner: z.enum(BUDGET_OWNER_KIND_VALUES).optional(),
+    budget_reserve_cost_usd: costUsdSchema.optional(),
     session_limit: z.enum(SESSION_REFUSED_LIMIT_VALUES).optional(),
   }),
   // A turn ran that no trusted checkpoint covers, so the next worker could
@@ -503,6 +506,21 @@ export const sessionExtensionSchema = z
   .strict();
 export type SessionExtension = z.infer<typeof sessionExtensionSchema>;
 
+/**
+ * Why a session was not pinned to its agent's active release at a turn
+ * boundary, and so keeps running the release it holds.
+ */
+export const RELEASE_UNAPPLIED_REASONS = [
+  "engine_changed",
+  "connection_missing",
+  "model_removed",
+  "runtime_unshipped",
+  "credential_unbound",
+  "caller_limited",
+  "spec_unverified",
+] as const;
+export type ReleaseUnappliedReason = (typeof RELEASE_UNAPPLIED_REASONS)[number];
+
 export const sessionSummarySchema = z.object({
   id: sessionIdSchema,
   // Defaults so a reader ahead of its server, during a rollout, reads a
@@ -530,13 +548,18 @@ export const sessionSummarySchema = z.object({
       // Null from a server before the field, for the same rollout reason.
       release_is_active: z.boolean().nullable().default(null),
       // Null from a server before the field, for the same rollout reason.
+      release_unapplied_reason: z
+        .enum(RELEASE_UNAPPLIED_REASONS)
+        .nullable()
+        .default(null),
+      // Null from a server before the field, for the same rollout reason.
       archived: z.boolean().nullable().default(null),
     })
     .nullable()
     .default(null)
     .meta({
       description:
-        "The agent the session was created for and the release it is pinned to: `release_version_no` is the card version that release runs, `release_label` the release's label (the Asia/Seoul second it was made, as `2026-10-30_14:30:28`, with `-2`, `-3`, … for a later release of the agent in the same second), `release_is_active` whether that release is the agent's active release when read (false while it has none; a session keeps the release it started on), `archived` whether the agent is archived when read (an archived agent runs no new session; its past sessions keep their agent). `name` is the agent's name now, not when the session started. Null for a session created without `agent_release_id`.",
+        "The agent the session was created for and the release it is pinned to: `release_version_no` is the card version that release runs, `release_label` the release's label (the Asia/Seoul second it was made, as `2026-10-30_14:30:28`, with `-2`, `-3`, … for a later release of the agent in the same second), `release_is_active` whether that release is the agent's active release when read (false while it has none; a session not started as a preview is pinned to the active release at its next turn), `release_unapplied_reason` why the session's last turn boundary could not pin it to the active release, so it keeps the release it holds (null when nothing held it back), `archived` whether the agent is archived when read (an archived agent runs no new session; its past sessions keep their agent). `name` is the agent's name now, not when the session started. Null for a session created without `agent_release_id`.",
     }),
   preview: z.boolean().default(false).meta({
     description:

@@ -1,5 +1,6 @@
 import type {
   CheckpointManifest,
+  RestorableRuntime,
   RuntimeFingerprint,
 } from "@werft-ai/runtime-core";
 import { runtimeFor } from "@werft-ai/runtime-core";
@@ -10,10 +11,16 @@ import type {
   RestoreFallbackSkip,
   RestorePlan,
   RestorePlanResult,
-  RestoreRuntime,
 } from "./checkpoint-service.ts";
 import { chainOf, own, parentOf } from "./checkpoint-support.ts";
 import type { CheckpointPointer } from "./ports/checkpoint-store.ts";
+
+/** The worker asking for a plan: its build, and what it may resume besides. */
+export type RestoreRuntime = {
+  runtime: RuntimeFingerprint;
+  alternates: readonly string[];
+  restorable: readonly RestorableRuntime[];
+};
 
 export function checkpointRestore(core: CheckpointCore) {
   const {
@@ -37,7 +44,7 @@ export function checkpointRestore(core: CheckpointCore) {
   async function restoreFrom(
     manifest: CheckpointManifest,
     checkpoint: CheckpointPointer,
-    { runtime, alternates }: RestoreRuntime,
+    { runtime, alternates, restorable }: RestoreRuntime,
     protect: () => Promise<void> | undefined,
     fallback?: RestoreFallback,
   ): Promise<RestorePlanResult> {
@@ -51,7 +58,7 @@ export function checkpointRestore(core: CheckpointCore) {
     }
     const compatibility = codec.validateCompatibility(
       manifest,
-      runtimeFor(manifest, runtime, alternates),
+      runtimeFor(manifest, runtime, alternates, restorable),
     );
     // Judged on the newest intact revision only. Walking further back past
     // an incompatible one would make how much history a session loses
@@ -102,6 +109,8 @@ export function checkpointRestore(core: CheckpointCore) {
       runtime: RuntimeFingerprint;
       /** Profile digests of the configs the session ran before its model moved. */
       alternateProfileSha256s?: readonly string[];
+      /** Earlier builds of its engine the asking worker's image resumes. */
+      restorableRuntimes?: readonly RestorableRuntime[];
       sessionId: string;
       /** As for requestCheckpoint: the caller's fenced snapshot, when it has one. */
       pointer?: CheckpointPointer | null;
@@ -114,6 +123,7 @@ export function checkpointRestore(core: CheckpointCore) {
       const asked: RestoreRuntime = {
         runtime: input.runtime,
         alternates: input.alternateProfileSha256s ?? [],
+        restorable: input.restorableRuntimes ?? [],
       };
       const pinned = pinnedVersions();
       const verdict = await judgeManifest({

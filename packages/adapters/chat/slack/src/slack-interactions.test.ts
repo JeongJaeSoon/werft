@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { createHmac } from "node:crypto";
 import {
   type PendingQuestion,
+  type RoutinePauseResult,
   SLACK_INTERACTION_ACTIONS,
   SLACK_NOTE_VIEW_CALLBACK,
   SLACK_NOTICE_MESSAGES,
@@ -28,6 +29,7 @@ import {
   type SlackInteractionDeps,
 } from "./slack-interactions.ts";
 import { SLACK_PROMPT_MESSAGES, slackPromptMessage } from "./slack-prompts.ts";
+import { slackRoutineRunBlocks } from "./slack-routine-notice.ts";
 import { slackTaskProposalMessage } from "./slack-task-proposal.ts";
 import { openSlackEventsGate } from "./testing/slack-fakes.ts";
 
@@ -83,6 +85,8 @@ let taskClose: "closed" | "not_permitted" | "already_closed" | "refused" =
 let realTaskClose: boolean;
 // What starting a proposal answers its [Start]; an Error is thrown.
 let proposalStart: TaskProposalStartResult | Error;
+// What pausing a routine answers its run's [Pause]; an Error is thrown.
+let routinePause: RoutinePauseResult | Error;
 let progressLinks: Record<string, SurfaceProgressLink>;
 // The cards the outbox posted: a row with no `card` stands for any request.
 let postedCards: {
@@ -121,6 +125,7 @@ beforeEach(() => {
   postedScope = undefined;
   realTaskClose = false;
   proposalStart = "started";
+  routinePause = "paused";
   recorded = [];
   postedCards = [
     {
@@ -421,6 +426,13 @@ function deps(): SlackInteractionDeps {
         calls.push({ method: "proposal_start", args: [input] });
         if (proposalStart instanceof Error) throw proposalStart;
         return proposalStart;
+      },
+    },
+    routines: {
+      pause: async (input) => {
+        calls.push({ method: "routine_pause", args: [input] });
+        if (routinePause instanceof Error) throw routinePause;
+        return routinePause;
       },
     },
     slack: {
@@ -1647,6 +1659,106 @@ describe("the [Start] button on a task the agent proposed", () => {
     expect((outcome as { result: string }).result).toBe("proposal:unavailable");
     expect(JSON.stringify(called("ephemeral")[0]?.args)).toContain(
       SLACK_NOTICE_MESSAGES.en.proposalUnavailable,
+    );
+  });
+});
+
+describe("the [Pause] button on a routine run's first line", () => {
+  const pauseButton = (routineId: string) => {
+    const blocks = slackRoutineRunBlocks({
+      locale: "en",
+      routineId,
+      said: [],
+    });
+    const actions = blocks.find(
+      (block) => (block as { type: string }).type === "actions",
+    ) as { elements: { action_id: string; value: string }[] };
+    return actions.elements[0];
+  };
+
+  test('the button carries action id "routine.pause", and a press of it calls the pauser once for the presser', async () => {
+    const routineId = crypto.randomUUID();
+    const button = pauseButton(routineId);
+    expect(button?.action_id).toBe("routine.pause");
+    expect(SLACK_INTERACTION_ACTIONS.routinePause).toBe("routine.pause");
+    expect(JSON.parse(button?.value ?? "")).toEqual({ t: routineId });
+
+    const outcome = await send(press("routine.pause", { t: routineId }));
+    expect((outcome as { result: string }).result).toBe("routine:paused");
+    expect(called("routine_pause").map((c) => c.args[0])).toEqual([
+      {
+        agentId: AGENT,
+        workspaceId: WORKSPACE,
+        slackAppId: SLACK_APP,
+        appId: APP,
+        teamId: TEAM,
+        slackUserId: LINKED,
+        channelId: CHANNEL,
+        messageTs: CARD_TS,
+        routineId,
+      },
+    ]);
+    expect(called("proposal_start")).toEqual([]);
+  });
+
+  test.each([
+    "routine.Pause",
+    "routine.pause ",
+    "routine.pause:1",
+    "routine.stop",
+    "proposal.start",
+    "task.cancel",
+  ])(
+    "an action id the handler does not take as [Pause] (%s) never calls the pauser",
+    async (actionId) => {
+      await send(press(actionId, { t: crypto.randomUUID() }));
+      expect(called("routine_pause")).toEqual([]);
+    },
+  );
+
+  test.each([
+    ["no routine id", { s: SESSION, r: LINK }],
+    ["a routine id that is no uuid", { t: "nightly-report" }],
+    ["a session beside the routine", { t: crypto.randomUUID(), s: SESSION }],
+    ["a proposal's value", { p: crypto.randomUUID() }],
+  ])(
+    "a [Pause] value with %s is ignored and calls no pauser",
+    async (_name, value) => {
+      const outcome = await send(press("routine.pause", value));
+      expect((outcome as { result: string }).result).toBe("ignored");
+      expect(called("routine_pause")).toEqual([]);
+    },
+  );
+
+  test.each([
+    ["paused", SLACK_NOTICE_MESSAGES.en.routinePaused],
+    ["already_paused", SLACK_NOTICE_MESSAGES.en.routineAlreadyPaused],
+    ["deleted", SLACK_NOTICE_MESSAGES.en.routineDeleted],
+    ["refused", SLACK_NOTICE_MESSAGES.en.routinePauseNoRight],
+    ["unavailable", SLACK_NOTICE_MESSAGES.en.routinePauseUnavailable],
+  ] as const)(
+    "a press the pauser answers %s tells the presser alone, once",
+    async (result, text) => {
+      routinePause = result;
+      const outcome = await send(
+        press("routine.pause", { t: crypto.randomUUID() }),
+      );
+      expect((outcome as { result: string }).result).toBe(`routine:${result}`);
+      const told = called("ephemeral");
+      expect(told).toHaveLength(1);
+      expect(JSON.stringify(told[0]?.args)).toContain(text);
+      expect(JSON.stringify(told[0]?.args)).toContain(LINKED);
+    },
+  );
+
+  test("a pauser that throws reads as cannot pause now, told to the presser", async () => {
+    routinePause = new Error("store down");
+    const outcome = await send(
+      press("routine.pause", { t: crypto.randomUUID() }),
+    );
+    expect((outcome as { result: string }).result).toBe("routine:unavailable");
+    expect(JSON.stringify(called("ephemeral")[0]?.args)).toContain(
+      SLACK_NOTICE_MESSAGES.en.routinePauseUnavailable,
     );
   });
 });

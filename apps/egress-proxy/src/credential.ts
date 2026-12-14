@@ -830,14 +830,14 @@ export function startCredentialProxy(
     const dialUpstream = () =>
       dialable(
         grant.upstream,
-        retryable ? null : upstreamPolicy(route.purpose, grant, options.policy),
+        retryable ? null : upstreamPolicy(grant, options.policy),
         route.purpose,
         who,
         signal,
-        registeredPrivate(route.purpose, grant)
+        registeredPrivate(grant)
           ? () => [...(grant.deny ?? []), ...(since?.denied() ?? [])]
           : null,
-        registeredPublicDeny(route.purpose, grant)
+        registeredPublicDeny(grant)
           ? () => [...(grant.deny ?? []), ...(since?.denied() ?? [])]
           : null,
       );

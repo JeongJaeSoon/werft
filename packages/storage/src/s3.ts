@@ -3,7 +3,7 @@ import { isIP } from "node:net";
 import { GetObjectCommand, type S3Client } from "@aws-sdk/client-s3";
 import { HttpRequest } from "@smithy/core/protocols";
 import { NodeHttpHandler } from "@smithy/node-http-handler";
-import { ObjectIntegrityError } from "@werft-ai/runtime-core";
+import { ObjectIntegrityError, OutsideError } from "@werft-ai/runtime-core";
 import { resolveEveryTime } from "@werft-ai/system";
 
 export interface S3ClientLike {
@@ -423,9 +423,9 @@ export const DEFAULT_BODY_READ_BOUNDS: BodyReadBounds = {
  * delivering bytes, or a streamed write the store stopped taking. Worth
  * another request: the stalled socket is gone, so the retry gets a fresh one.
  */
-export class BodyStallError extends Error {
+export class BodyStallError extends OutsideError {
   constructor(message: string) {
-    super(message);
+    super("object_store", message);
     this.name = "BodyStallError";
   }
 }
@@ -434,9 +434,9 @@ export class BodyStallError extends Error {
  * A body that ended cleanly before the length its response declared: a
  * failed read, not damage, and worth another request.
  */
-export class BodyTruncatedError extends Error {
+export class BodyTruncatedError extends OutsideError {
   constructor(message: string) {
-    super(message);
+    super("object_store", message);
     this.name = "BodyTruncatedError";
   }
 }
@@ -447,9 +447,9 @@ export class BodyTruncatedError extends Error {
  * on one connection will behave this way on the next, and retrying only
  * multiplies the time a worker turn spends held.
  */
-export class BodyLimitError extends Error {
+export class BodyLimitError extends OutsideError {
   constructor(message: string) {
-    super(message);
+    super("object_store", message);
     this.name = "BodyLimitError";
   }
 }
@@ -534,9 +534,11 @@ export async function getObjectVersion(
       lastError = error;
     }
   }
-  throw new Error(`S3 object body stalled ${bounds.attempts} times: ${key}`, {
-    cause: lastError,
-  });
+  throw new OutsideError(
+    "object_store",
+    `S3 object body stalled ${bounds.attempts} times: ${key}`,
+    { cause: lastError },
+  );
 }
 
 /**
@@ -618,7 +620,8 @@ export async function streamObjectVersion(
         if (!(error instanceof BodyStallError)) throw error;
         stalls += 1;
         if (stalls >= bounds.attempts) {
-          throw new Error(
+          throw new OutsideError(
+            "object_store",
             `S3 object body stalled ${bounds.attempts} times: ${key}`,
             { cause: error },
           );
@@ -626,7 +629,8 @@ export async function streamObjectVersion(
         // Everything arrived and only the end of the stream went missing.
         if (size !== undefined && offset === size) return;
         if (etag === undefined && version === undefined) {
-          throw new Error(
+          throw new OutsideError(
+            "object_store",
             `S3 object body stalled and ${key} carries nothing to resume it against`,
             { cause: error },
           );
@@ -652,16 +656,17 @@ export async function streamObjectVersion(
       );
     } catch (error) {
       if (isPreconditionFailed(error)) {
-        throw new Error(`S3 object ${key} changed while it was being read`, {
-          cause: error,
-        });
+        throw new OutsideError(
+          "object_store",
+          `S3 object ${key} changed while it was being read`,
+          { cause: error },
+        );
       }
       if (isMissingObject(error)) {
-        throw new Error(
+        throw new OutsideError(
+          "object_store",
           `S3 object ${key} disappeared while it was being read`,
-          {
-            cause: error,
-          },
+          { cause: error },
         );
       }
       throw error;
@@ -677,7 +682,8 @@ export async function streamObjectVersion(
     ) {
       // No error: nobody is iterating this body to receive one.
       (response.Body as { destroy?: () => void }).destroy?.();
-      throw new Error(
+      throw new OutsideError(
+        "object_store",
         `S3 answered a resume of ${key} from byte ${offset} with ${response.ContentRange ?? "the whole object"}`,
       );
     }
@@ -706,7 +712,10 @@ async function getObject(
     requestTimeout: bounds.requestTimeoutMs,
   })) as GetObjectResponse;
   if (response.Body === undefined) {
-    throw new Error(`S3 object has no body: ${input.Key}`);
+    throw new OutsideError(
+      "object_store",
+      `S3 object has no body: ${input.Key}`,
+    );
   }
   return response as GetObjectResponse & { Body: unknown };
 }

@@ -51,7 +51,7 @@ terminate が既に消えた execution で即完了する、または scheduler/
 
 worker も起動時に交差検査します。`WORKER_PROVIDER_MAX_RETRIES` がなければ起動しません。コード既定値のない設置上限で、scheduler が launch に固定された値を常に渡します。scheduler と reconciler は空の `DATABASE_URL` を未設定と見なし、`QUEUE_DATABASE_URL` を使います。
 
-API と slack role は `WORKER_IMAGE_RUNTIME`・`WORKER_IMAGE_PREVIOUS_RUNTIME` から現在・直前の worker イメージの runtime の組み合わせを読みます。手入力せず、images.yml が出力した worker digest JSON の `runtime` をそのまま入れます（`{"engine":…,"sdkVersion":…,"cliVersion":…,"profileDigestScheme":…}`）。`engine` は `claude` です。chart は他の名前を render 時に `images.worker.runtime.engine must be one of: claude` として拒否し、以前の `codex` はその設定ですることを添えて拒否します（`images.worker.runtime.engine is codex, which no control host installs any more: set images.worker to the target release's Claude image from its files/release-images.json, repository, digest and runtime together; where an earlier values file set images.worker.runtime, pass images.worker.runtime: null in a file between it and the new image, so its keys do not merge in`）。`images.workerPrevious` も同じ形で拒否し、`images.workers` は Codex の項目をすべて挙げて拒否します（`images.workers lists Codex images, which no control host installs any more (images.workers[0]): …`）。chart を使わず env で渡しても、このビルドが入れていないエンジンの runtime なら scheduler と API は起動しません。自前イメージにはその JSON がないため、images.yml と同じコマンドでイメージから読みます。
+API と slack role は `WORKER_IMAGE_RUNTIME`・`WORKER_IMAGE_PREVIOUS_RUNTIME` から現在・直前の worker イメージの runtime の組み合わせを読みます。手入力せず、images.yml が出力した worker digest JSON の `runtime` をそのまま入れます（`{"engine":…,"sdkVersion":…,"cliVersion":…,"profileDigestScheme":…}`）。リリースの runtime（`release-images.json`、リリース manifest の `workerRuntime`）には、イメージが出力しない `restorableRuntimes`（リリース CI の引き継ぎ試験に通った以前の SDK・CLI の組み合わせ）が加わることがあります。これも外さずそのまま入れます。自前イメージから読んだ値にはこのフィールドがないため、そのイメージは同じ組み合わせの checkpoint だけを引き継ぎます。`engine` は `claude` です。chart は他の名前を render 時に `images.worker.runtime.engine must be one of: claude` として拒否し、以前の `codex` はその設定ですることを添えて拒否します（`images.worker.runtime.engine is codex, which no control host installs any more: set images.worker to the target release's Claude image from its files/release-images.json, repository, digest and runtime together; where an earlier values file set images.worker.runtime, pass images.worker.runtime: null in a file between it and the new image, so its keys do not merge in`）。`images.workerPrevious` も同じ形で拒否し、`images.workers` は Codex の項目をすべて挙げて拒否します（`images.workers lists Codex images, which no control host installs any more (images.workers[0]): …`）。chart を使わず env で渡しても、このビルドが入れていないエンジンの runtime なら scheduler と API は起動しません。自前イメージにはその JSON がないため、images.yml と同じコマンドでイメージから読みます。
 
 ```bash
 docker run --rm -i --network none --entrypoint bun <worker-image> \
@@ -225,7 +225,7 @@ API コンテナのメモリは checkpoint bundle 検証によって決まりま
 | `API_MEMORY_MB` | 7168 | compose api コンテナの `mem_limit`（MiB） |
 | `CHECKPOINT_GIT_MEMORY_MB` | 1536 | bundle 検証の git 一プロセスのアドレス空間上限（MiB）。512 未満なら起動拒否 |
 
-誰もエージェントを呼んでいない Slack チャンネルのメッセージ（聞こえたメッセージ）は判断バッファで判断を待ち、判断が終わると（たいてい 1 分以内）本文を消します。判断を受けていないメッセージは、時間がたっても消しません。受け取ってから 3 分を過ぎたメッセージは割り込む時を逃しているので、割り込みの判断なしにチャンネル要約にだけ読み込みます（追いつき）。判断に失敗した、または判断できなかったまとまりのメッセージも、1 分後に追いつきが読みます。`JUDGMENT_BUFFER_DISK_MB` は、判断バッファがデータベースのディスクに置ける聞こえたメッセージの量です。バッファがその半分を超えると、api がすべてのチャンネルをすぐに追いつきます。全部を超えると、reconciler が判断中でない最も古いメッセージから判断なしで消してその下に戻し、消した数をチャンネルの tally（`judgment_channel_tallies.unjudged_count`）と pass のログ（`disk_dropped_count`）に残します。バッファの量を読めなかった pass は何も消さず、警告を残します。
+誰もエージェントを呼んでいない Slack チャンネルのメッセージ（聞こえたメッセージ）は判断バッファで判断を待ち、判断が終わると（たいてい 1 分以内）本文を消します。判断を受けていないメッセージは、時間がたっても消しません。受け取ってから 3 分を過ぎたメッセージは割り込む時を逃しているので、割り込みの判断なしにチャンネル要約にだけ読み込みます（追いつき）。判断に失敗した、または判断できなかったまとまりのメッセージも、1 分後に追いつきが読みます。`JUDGMENT_BUFFER_DISK_MB` は、判断バッファがデータベースのディスクに置ける聞こえたメッセージの量です。バッファがその半分を超えると、api がすべてのチャンネルをすぐに追いつきます。全部を超えると、reconciler が判断中でない最も古いメッセージから判断なしで消してその下に戻し、消した数をチャンネルの tally（`judgment_channel_tallies.unjudged_count`）と pass のログ（`disk_dropped_count`）に残し、チャンネルごとの数はコンソールの Slack タブの判断表にも出ます。バッファの量を読めなかった pass は何も消さず、警告を残します。
 
 値はデータベースのディスクの大きさに合わせて決めます。量はバッファにあるメッセージの本文のバイト数（`octet_length(body)` の合計）で測ります。表がディスクで占める大きさ（`pg_total_relation_size`）を使わないのは、行を消してもその大きさは縮まず（空いた場所は VACUUM が使い回すだけです）、一度超えると、いくら消しても超えたままと読まれるからです。本文のバイト数は行ヘッダーとインデックスを数えないので、ディスクで実際に使う量より小さくなります。ディスクにはその分の余裕を残して決めます。
 
@@ -416,7 +416,7 @@ master key は `PLATFORM_SECRET_KEY` の代わりに、key を入れたファイ
 
 ## トレースのエクスポート [#트레이스-내보내기]
 
-API だけが読む設定です。既定はオフで、キーを一つも設定しなければ span を作らず、何も送りません。オンにすると、ログの `trace_id`・`span_id` がアクティブな span の中で記録されます。collector は OTLP/HTTP（protobuf）を受け取れるものなら何でも使えます。サンプル collector は[観測](/observability)にあります。
+API が読む設定です。slack ロールも collector 側のキー（`OTEL_TRACES_EXPORTER`、`OTEL_EXPORTER_OTLP_*`、`OTEL_TRACES_SAMPLER`・`_ARG`）とテナントのキー（`TRACE_TENANT_HEADER`、`TRACE_INSTALL_TENANT`、`TRACE_TENANT_HEADERS_FILE`）を API と同じ値で読み、自分の span を同じ collector に同じテナント規則で送ります。サービス名は常に `werft-slack` です。既定はオフで、キーを一つも設定しなければ span を作らず、何も送りません。オンにすると、ログの `trace_id`・`span_id` がアクティブな span の中で記録されます。collector は OTLP/HTTP（protobuf）を受け取れるものなら何でも使えます。サンプル collector は[観測](/observability)にあります。
 
 | キー | 既定値 | 意味 |
 |---|---|---|
@@ -448,9 +448,10 @@ TRACE_INGEST_URL=http://api:4319
 EGRESS_PRIVATE_ALLOWLIST=api:3200,host.docker.internal:3200,api:4319
 ```
 
-- **Compose.** 上の値を compose を起動するシェルか `.env` に置くと、同じ名前で api コンテナに渡ります。worker が ingest に向かう経路も egress proxy を通るため、`EGRESS_PRIVATE_ALLOWLIST` の既定値 `api:3200,host.docker.internal:3200` に `api:<TRACE_INGEST_PORT>` を加えます。
-- **Kubernetes.** キーは `api.extraEnv` に渡します。ポートは Service と NetworkPolicy も知る必要があるため、`config.tracing.ingestPort`（既定 `4319`）でだけ変え、`TRACE_INGEST_PORT` は渡しません。`TRACE_INGEST_URL` は `http://<api Service 名>:4319` で、`config.egress.privateAllowlist` を `<api Service 名>-internal:3200,<api Service 名>:4319` に指定します。
+- **Compose.** 上の値を compose を起動するシェルか `.env` に置くと、同じ名前で api コンテナに渡ります。worker が ingest に向かう経路も egress proxy を通るため、`EGRESS_PRIVATE_ALLOWLIST` の既定値 `api:3200,host.docker.internal:3200` に `api:<TRACE_INGEST_PORT>` を加えます。release の compose ファイルは collector 側のキーとテナントのキーを slack コンテナにも渡します。`TRACE_TENANT_HEADERS_FILE` を使うなら、そのファイルを slack コンテナにも同じパスでマウントします。
+- **Kubernetes.** キーは `api.extraEnv` に渡します。chart がそのうち collector 側のキーとテナントのキーを slack Deployment にも渡します。ポートは Service と NetworkPolicy も知る必要があるため、`config.tracing.ingestPort`（既定 `4319`）でだけ変え、`TRACE_INGEST_PORT` は渡しません。`TRACE_INGEST_URL` は `http://<api Service 名>:4319` で、`config.egress.privateAllowlist` を `<api Service 名>-internal:3200,<api Service 名>:4319` に指定します。
 - worker は collector に直接接続しません。collector の host を `EGRESS_PRIVATE_ALLOWLIST` や `EGRESS_ALLOWLIST` に入れると、api が起動時に警告を残します。許可アドレスに collector の host を追加すると、ポートに関係なく 400 `trace_collector_host` で拒否します。`OTEL_*` キーは worker とエンジンに渡りません。
+- slack コンテナは collector に直接接続します。ネットワークを絞った設置では、slack から collector への経路を開けます。chart の slack NetworkPolicy は DNS、443、DB のポートだけを開けるため、collector が別のポート（例: 4318）にあるなら、その経路を運用者の NetworkPolicy で加えます。
 
 **collector 側の条件.**
 
@@ -458,7 +459,7 @@ EGRESS_PRIVATE_ALLOWLIST=api:3200,host.docker.internal:3200,api:4319
 - テナントヘッダーを設定しない設置では、すべてのワークスペースのトレースが一か所に集まります。収集バックエンドの画面は運用者だけが見られるようにします。
 - `TRACE_CONTENT_MODE=full` なら、プロンプト・回答・ツールの入出力が collector に送られます。送らないなら `metadata` にします。
 
-**span.** `/v1/**` リクエストごとに `{METHOD} {route_template}` span（例: `POST /v1/sessions/:id/turns`）が新しい root として作られます。クライアントが送った `traceparent` は親ではなく link としてだけ残り、その sampled フラグには従いません。ヘルス・メトリクスのパスには span がありません。turn の span はセッションと turn 番号で決まる別のトレース（root `werft.turn`）に付き、turn をキューに入れたリクエストの span と前の turn の root とは link でつながります。`werft.turn` は入力がキューに入った時点（DB 時計）から始まり、キューで待った時間を `werft.turn.queue_wait_ms`（ミリ秒）として持ちます。作業時間だけを見るには turn の長さからこの値を引きます。その時刻が分からない turn（別の worker に渡し直された turn など）は worker が始めた時点から始まり、この属性はありません。worker gateway の呼び出しは、その turn トレースの `traceparent` を載せたときだけその下の子 span になり、それ以外の gateway 呼び出し（heartbeat、long poll など）には span がありません。
+**span.** `/v1/**` リクエストごとに `{METHOD} {route_template}` span（例: `POST /v1/sessions/:id/turns`）が新しい root として作られます。クライアントが送った `traceparent` は親ではなく link としてだけ残り、その sampled フラグには従いません。ヘルス・メトリクスのパスには span がありません。turn の span はセッションと turn 番号で決まる別のトレース（root `werft.turn`）に付き、turn をキューに入れたリクエストの span と前の turn の root とは link でつながります。`werft.turn` は入力がキューに入った時点（DB 時計）から始まり、キューで待った時間を `werft.turn.queue_wait_ms`（ミリ秒）として持ちます。作業時間だけを見るには turn の長さからこの値を引きます。その時刻が分からない turn（別の worker に渡し直された turn など）は worker が始めた時点から始まり、この属性はありません。worker gateway の呼び出しは、その turn トレースの `traceparent` を載せたときだけその下の子 span になり、それ以外の gateway 呼び出し（heartbeat、long poll など）には span がありません。slack ロールは Slack イベントを一つ処理するとき `werft.slack_event`、outbox の投稿を一つ送るとき `werft.slack_delivery`（どちらも kind CONSUMER）を新しい root として作ります。`werft.slack_event` はそのイベントを受けた `POST /v1/slack/events/:agent_id` span を link し、サンプルされた場合、そのイベントから生まれた turn はこの span を link します。チャンネル権限の確認、セッションの場所の確認、チャンネルメンバーの読み取りで呼ぶ Slack API は、その下の `{METHOD}` CLIENT span になります。外部への呼び出しには `traceparent` を載せません。
 
 ## セッションタイトルの生成 [#세션-제목-생성]
 

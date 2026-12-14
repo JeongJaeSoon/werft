@@ -83,20 +83,30 @@ export class InputStream implements AsyncIterable<SDKUserMessage> {
   private finished = false;
   private abandoned = false;
 
+  /** `prelude` goes ahead of the first input, in the same message. */
+  constructor(private prelude?: string) {}
+
   push(input: AgentInput): void {
     if (this.finished) throw new Error("Input stream is closed");
+    const prelude = this.prelude;
+    this.prelude = undefined;
+    const attachments = input.attachments ?? [];
     const message: SDKUserMessage = {
       type: "user",
       message: {
         role: "user",
-        // With nothing attached the content stays the bare string, as every
-        // input was sent before attachments: its request bytes do not change.
+        // With neither a prelude nor attachments the content stays the bare
+        // string, as every input was sent before them: its request bytes do not
+        // change.
         content:
-          input.attachments === undefined || input.attachments.length === 0
+          prelude === undefined && attachments.length === 0
             ? input.message
             : [
-                { type: "text", text: input.message },
-                ...input.attachments.map(({ title, text }) => ({
+                ...(prelude === undefined
+                  ? []
+                  : [{ type: "text" as const, text: prelude }]),
+                { type: "text" as const, text: input.message },
+                ...attachments.map(({ title, text }) => ({
                   type: "document" as const,
                   source: {
                     type: "text" as const,
