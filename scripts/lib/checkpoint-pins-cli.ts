@@ -5,7 +5,7 @@
  *
  *   bun run scripts/lib/checkpoint-pins-cli.ts capture <backup>/objects
  *   bun run scripts/lib/checkpoint-pins-cli.ts repin <backup>/objects [<recorded-dir>]
- *   bun run scripts/lib/checkpoint-pins-cli.ts plans [--image <worker image> <config dir>]
+ *   bun run scripts/lib/checkpoint-pins-cli.ts plans [--image <worker image> [--record | --restorable-runtimes <file>]]
  *
  * Environment: DATABASE_URL, S3_BUCKET, AWS_REGION, AWS_ACCESS_KEY_ID,
  * AWS_SECRET_ACCESS_KEY, and AWS_ENDPOINT_URL unless the store is AWS S3
@@ -58,6 +58,7 @@ import {
   planRepin,
   planRuntime,
   recordRepinned,
+  restorableBuildsOf,
   restoreClaims,
   SESSION_POINTERS_SQL,
   type SessionRow,
@@ -81,8 +82,13 @@ const [command, objectsDir, imageName, ...extra] = process.argv.slice(2);
 // Only a run against an image can say whether the image set that stays can
 // restore a checkpoint, so only that run is recorded.
 const record = extra.length === 1 && extra[0] === "--record";
+const restorableFile =
+  extra.length === 2 && extra[0] === "--restorable-runtimes"
+    ? extra[1]
+    : undefined;
 if (
-  (extra.length > 0 && !(record && objectsDir === "--image")) ||
+  (extra.length > 0 &&
+    !((record || restorableFile) && objectsDir === "--image")) ||
   !(
     (command === "capture" && objectsDir && imageName === undefined) ||
     (command === "repin" && objectsDir) ||
@@ -91,7 +97,7 @@ if (
   )
 ) {
   console.error(
-    "usage: checkpoint-pins-cli.ts capture <objects-dir> | repin <objects-dir> [<recorded-dir>] | plans [--image <worker image> [--record]]",
+    "usage: checkpoint-pins-cli.ts capture <objects-dir> | repin <objects-dir> [<recorded-dir>] | plans [--image <worker image> [--record | --restorable-runtimes <file>]]",
   );
   process.exit(2);
 }
@@ -369,6 +375,10 @@ async function plans(
     }
     imageRuntime = await readImageRuntime(image.id, claims);
   }
+  const restorable =
+    restorableFile === undefined || imageRuntime === undefined
+      ? []
+      : restorableBuildsOf(await Bun.file(restorableFile).text(), imageRuntime);
   // The checkpoints a restore may fall back to carry no plan of their own:
   // the digest they were sealed with must be one the image offers for the
   // session, the way the worker matches it.
@@ -525,6 +535,7 @@ async function plans(
       ...(alternates.length === 0
         ? {}
         : { alternateProfileSha256s: alternates }),
+      ...(restorable.length === 0 ? {} : { restorableRuntimes: restorable }),
       sessionId: pointer.id,
     });
     if (result.status === "incompatible") {

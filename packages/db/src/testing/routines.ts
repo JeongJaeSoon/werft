@@ -1,0 +1,53 @@
+// Test fixtures only.
+import { randomUUID } from "node:crypto";
+import type { RoutineLocalTime, RoutineTimeZone } from "@werft-ai/contracts";
+import type { RoutineCreateInput } from "@werft-ai/platform";
+import { eq } from "drizzle-orm";
+import type { Database } from "../queries.ts";
+import { sessionLinks } from "../schema.ts";
+import { fixtureSessionThread } from "./session-thread.ts";
+import { newPartitionedSession } from "./sessions.ts";
+
+export type RoutineWorld = {
+  workspaceId: string;
+  agentId: string;
+  installationId: string;
+  sessionId: string;
+};
+
+/** An agent with a Slack install, and a session in one of its threads. */
+export async function routineWorld(db: Database): Promise<RoutineWorld> {
+  const { sessionId } = await newPartitionedSession(db, "routines");
+  const { linkId } = await fixtureSessionThread(db, sessionId);
+  const [link] = await db
+    .select({
+      workspaceId: sessionLinks.workspaceId,
+      agentId: sessionLinks.agentId,
+      installationId: sessionLinks.installationId,
+    })
+    .from(sessionLinks)
+    .where(eq(sessionLinks.id, linkId));
+  if (!link) throw new Error("routine world: no link");
+  return { ...link, sessionId };
+}
+
+/** A daily routine posting in channel C1, due a minute ago unless told. */
+export const routineInput = (
+  world: RoutineWorld,
+  overrides: Partial<RoutineCreateInput> = {},
+): RoutineCreateInput => ({
+  id: randomUUID(),
+  workspaceId: world.workspaceId,
+  agentId: world.agentId,
+  createdByUserId: null,
+  name: "monday pull requests",
+  instructions: "list last week's pull requests",
+  schedule: { kind: "daily", time: "09:00" as RoutineLocalTime },
+  timeZone: "Asia/Seoul" as RoutineTimeZone,
+  installationId: world.installationId,
+  channelId: "C1",
+  threadTs: null,
+  runTokenMax: null,
+  nextRunAt: Date.now() - 60_000,
+  ...overrides,
+});

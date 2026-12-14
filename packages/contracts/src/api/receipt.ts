@@ -323,6 +323,10 @@ export const RECEIPT_OPERATION_VALUES = [
   // attempt. The attempt, why (`source_address_changed`) and where (`via`:
   // `forward` with the host:port asked, or the worker's `start_bind`).
   "revoke_egress_token",
+  // The installation's certificate authority for inspected HTTPS was made,
+  // or one took over from another: their ids and fingerprints, nothing else.
+  "create_egress_ca",
+  "rotate_egress_ca",
   // An admin's delete of one channel conversation's records (engagements,
   // channel summary, buffer), from the operator CLI: counts only.
   "delete_conversation_records",

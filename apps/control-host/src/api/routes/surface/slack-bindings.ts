@@ -19,7 +19,7 @@ import {
   jsonWithSchema,
   parseJsonBody,
 } from "../../app.ts";
-import { mapped, requireParams } from "../errors.ts";
+import { requireParams } from "../errors.ts";
 
 export function registerSlackBindingRoutes(
   router: ApiRouter,
@@ -29,8 +29,9 @@ export function registerSlackBindingRoutes(
 
   apiRoute(router, "listSlackBindings", async (context) => {
     const params = requireParams(context, agentIdParamsSchema);
-    const page = await mapped(() =>
-      service.listSlackBindings(context.get("caller"), params.id),
+    const page = await service.listSlackBindings(
+      context.get("caller"),
+      params.id,
     );
     return jsonWithSchema(context, listSlackBindingsResponseSchema, page);
   });
@@ -38,8 +39,10 @@ export function registerSlackBindingRoutes(
   apiRoute(router, "putSlackBinding", async (context) => {
     const params = requireParams(context, agentIdParamsSchema);
     const body = await parseJsonBody(context, putSlackBindingRequestSchema);
-    const set = await mapped(() =>
-      service.putSlackBinding(context.get("caller"), params.id, body),
+    const set = await service.putSlackBinding(
+      context.get("caller"),
+      params.id,
+      body,
     );
     logger?.info("Slack binding set", {
       agent_id: params.id,
@@ -57,13 +60,11 @@ export function registerSlackBindingRoutes(
       context,
       emergencyStopSlackBindingRequestSchema,
     );
-    const stopped = await mapped(() =>
-      service.emergencyStopSlackBinding(
-        context.get("caller"),
-        params.id,
-        params.binding_id,
-        body,
-      ),
+    const stopped = await service.emergencyStopSlackBinding(
+      context.get("caller"),
+      params.id,
+      params.binding_id,
+      body,
     );
     // Ids and counts only: the reason is the receipt's.
     logger?.warn("Slack binding emergency-stopped", {
@@ -88,13 +89,11 @@ export function registerSlackBindingRoutes(
       context,
       reenableSlackBindingRequestSchema,
     );
-    const reenabled = await mapped(() =>
-      service.reenableSlackBinding(
-        context.get("caller"),
-        params.id,
-        params.binding_id,
-        body,
-      ),
+    const reenabled = await service.reenableSlackBinding(
+      context.get("caller"),
+      params.id,
+      params.binding_id,
+      body,
     );
     // Ids only: the reason is the receipt's.
     logger?.warn("Slack binding turned on by a channel member", {
@@ -117,21 +116,20 @@ export function registerSlackBindingRoutes(
         context,
         resolveSlackBindingRequestSchema,
       );
-      const resolved = await mapped(() =>
+      const resolved =
         decision === "approve"
-          ? service.approveSlackBinding(
+          ? await service.approveSlackBinding(
               context.get("caller"),
               params.id,
               params.binding_id,
               body,
             )
-          : service.rejectSlackBinding(
+          : await service.rejectSlackBinding(
               context.get("caller"),
               params.id,
               params.binding_id,
               body,
-            ),
-      );
+            );
       logger?.info("Slack binding resolved", {
         agent_id: params.id,
         surface_binding_id: params.binding_id,

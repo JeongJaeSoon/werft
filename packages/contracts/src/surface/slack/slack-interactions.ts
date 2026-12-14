@@ -38,6 +38,11 @@ export const SLACK_INTERACTION_ACTIONS = {
    * is a {@link slackProposalValueSchema}, not a session's.
    */
   proposalStart: "proposal.start",
+  /**
+   * [Pause] on a routine run's first line: the presser asks to pause the
+   * routine. Its value is a {@link slackRoutineValueSchema}.
+   */
+  routinePause: "routine.pause",
 } as const;
 export const SLACK_QUESTION_VIEW_CALLBACK = "question.answer";
 /** Retired with its button: a modal still open submits nothing. */
@@ -65,6 +70,9 @@ export const slackInteractionValueSchema = z
 
 /** A proposal's [Start] value: the proposal; no session exists before it. */
 export const slackProposalValueSchema = z.object({ p: z.uuid() }).strict();
+
+/** A routine's [Pause] value: the routine, whose runs share no one session. */
+export const slackRoutineValueSchema = z.object({ t: z.uuid() }).strict();
 
 /** What a modal carries back: its request and the card to update. */
 export const slackQuestionViewMetadataSchema = z
@@ -143,6 +151,7 @@ export const slackInteractionResponseSchema = z.union([
 
 export type SlackInteractionValue = z.infer<typeof slackInteractionValueSchema>;
 export type SlackProposalValue = z.infer<typeof slackProposalValueSchema>;
+export type SlackRoutineValue = z.infer<typeof slackRoutineValueSchema>;
 export type SlackQuestionViewMetadata = z.infer<
   typeof slackQuestionViewMetadataSchema
 >;

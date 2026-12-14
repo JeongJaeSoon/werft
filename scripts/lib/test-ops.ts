@@ -9,6 +9,7 @@
  *   bun run scripts/lib/test-ops.ts upgrade-impact <verify-exit> <verify-output> <uncollected>
  *   bun run scripts/lib/test-ops.ts upgrade-previous <uncollected> <target-exit> <target-output> <previous-exit> <previous-output>
  *   bun run scripts/lib/test-ops.ts upgrade-gate <from-worker> <to-worker> <affected> [<approved>]
+ *   bun run scripts/lib/test-ops.ts release-runtime <image-runtime-file> <worker-image> <source-commit> --file <release-manifest> | --tag <tag>
  *
  * rendered.json is `docker compose config --format json` of the test-ops
  * installation: what its containers get, read from the env file by compose
@@ -24,8 +25,11 @@ import {
   type CheckpointObjectCollector,
   parseSettingsDocument,
 } from "@werft-ai/platform";
-import type { CheckpointObjectStore } from "@werft-ai/runtime-core";
-import { messageOf } from "@werft-ai/runtime-core";
+import type {
+  CheckpointObjectStore,
+  RestorableRuntime,
+} from "@werft-ai/runtime-core";
+import { messageOf, parseImageRuntime } from "@werft-ai/runtime-core";
 import {
   createCheckpointObjectCollector,
   createCheckpointObjectStore,
@@ -618,6 +622,119 @@ export function decideUpgrade(input: {
   return { approved: affected, proceed: true };
 }
 
+/**
+ * The worker image's runtime with the earlier builds its release names
+ * (`restorableRuntimes` of the release manifest's `workerRuntime`), and one
+ * line saying what was added. A manifest that cannot be read, is not one,
+ * or is of another commit, worker image or build adds nothing: the image
+ * resumes only checkpoints of its own build, as before.
+ */
+export async function releaseRuntime(input: {
+  readonly imageRuntime: string;
+  readonly workerImage: string;
+  readonly sourceCommit: string;
+  readonly manifest: () => Promise<string>;
+}): Promise<{ readonly runtime: string; readonly note: string }> {
+  const { restorableRuntimes: _cached, ...own } = JSON.parse(
+    input.imageRuntime,
+  ) as Record<string, unknown>;
+  const ownOnly = (why: string) => ({
+    runtime: JSON.stringify(own),
+    note: `${why}; the worker image resumes only checkpoints of its own build`,
+  });
+  let text: string;
+  try {
+    text = await input.manifest();
+  } catch (error) {
+    return ownOnly(`could not read the release manifest: ${messageOf(error)}`);
+  }
+  let manifest: unknown;
+  try {
+    manifest = JSON.parse(text);
+  } catch {
+    return ownOnly("the release manifest is not JSON");
+  }
+  const top = (manifest ?? {}) as {
+    commit?: unknown;
+    images?: { worker?: { image?: unknown; digest?: unknown } };
+    workerRuntime?: Record<string, unknown>;
+  };
+  const worker = top.images?.worker;
+  const runtime = top.workerRuntime;
+  if (
+    typeof top.commit !== "string" ||
+    typeof worker?.image !== "string" ||
+    typeof worker.digest !== "string" ||
+    typeof runtime !== "object" ||
+    runtime === null
+  ) {
+    return ownOnly(
+      "the release manifest has no commit, worker image or workerRuntime",
+    );
+  }
+  if (top.commit !== input.sourceCommit) {
+    return ownOnly(
+      `the release manifest is of commit ${top.commit}, not ${input.sourceCommit}`,
+    );
+  }
+  if (`${worker.image}@${worker.digest}` !== input.workerImage) {
+    return ownOnly(
+      `the release manifest's worker is ${worker.image}@${worker.digest}, not ${input.workerImage}`,
+    );
+  }
+  const build = (["engine", "sdkVersion", "cliVersion"] as const).filter(
+    (field) => runtime[field] !== own[field],
+  );
+  if (build.length > 0) {
+    return ownOnly(
+      `the release manifest's workerRuntime differs from what the worker image prints (${build.join(", ")})`,
+    );
+  }
+  let builds: readonly RestorableRuntime[];
+  try {
+    builds =
+      parseImageRuntime(
+        JSON.stringify({
+          ...own,
+          restorableRuntimes: runtime.restorableRuntimes ?? [],
+        }),
+      ).restorableRuntimes ?? [];
+  } catch (error) {
+    return ownOnly(`the release manifest's ${messageOf(error)}`);
+  }
+  if (builds.length === 0) {
+    return ownOnly("the release names no earlier build");
+  }
+  return {
+    runtime: JSON.stringify({ ...own, restorableRuntimes: builds }),
+    note: `the worker image also resumes checkpoints of ${builds
+      .map(
+        ({ sdkVersion, cliVersion }) => `SDK ${sdkVersion} CLI ${cliVersion}`,
+      )
+      .join(", ")}, as its release names`,
+  };
+}
+
+const RELEASE_DOWNLOAD =
+  "https://github.com/JeongJaeSoon/werft/releases/download";
+const RELEASE_FETCH_TIMEOUT_MS = 30_000;
+
+/** The release-manifest.json of a GitHub Release, by tag. */
+export async function fetchReleaseManifest(
+  tag: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<string> {
+  if (tag === "") {
+    throw new Error("no v* release tag points at the source commit");
+  }
+  const url = `${RELEASE_DOWNLOAD}/${encodeURIComponent(tag)}/release-manifest.json`;
+  const response = await fetchFn(url, {
+    signal: AbortSignal.timeout(RELEASE_FETCH_TIMEOUT_MS),
+  });
+  if (!response.ok) throw new Error(`${url} answered ${response.status}`);
+  return response.text();
+}
+
 const lines = async (path: string) =>
   (await readFile(path, "utf8"))
     .split("\n")
@@ -749,6 +866,29 @@ async function main(argv: readonly string[]): Promise<number> {
       console.log(notResumableOnPrevious({ target, previous }).join("\n"));
       return 0;
     }
+    case "release-runtime": {
+      const [runtimeFile, workerImage, sourceCommit, from, source] = args;
+      if (
+        !runtimeFile ||
+        !workerImage ||
+        !sourceCommit ||
+        (from !== "--file" && from !== "--tag") ||
+        source === undefined ||
+        args.length !== 5
+      )
+        return usage();
+      const merged = await releaseRuntime({
+        imageRuntime: await readFile(runtimeFile, "utf8"),
+        workerImage,
+        sourceCommit,
+        manifest: () =>
+          from === "--file"
+            ? readFile(source, "utf8")
+            : fetchReleaseManifest(source),
+      });
+      console.log(`${merged.runtime}\n${merged.note}`);
+      return 0;
+    }
     case "upgrade-gate": {
       const [fromWorker, toWorker, affected, approved] = args;
       if (!fromWorker || !toWorker || !affected || args.length > 4)
@@ -773,7 +913,7 @@ async function main(argv: readonly string[]): Promise<number> {
 
 function usage(): number {
   console.error(
-    "usage: test-ops.ts manifest <file> | settings-digest <file> | render-refusal <stderr-file> | check-render --store <localstack|s3> [--settings-digest <digest> [--localstack-port <running>]] | probe-store | upgrade-impact <verify-exit> <verify-output> <uncollected> | upgrade-previous <uncollected> <target-exit> <target-output> <previous-exit> <previous-output> | upgrade-gate <from-worker> <to-worker> <affected> [<approved>]",
+    "usage: test-ops.ts manifest <file> | settings-digest <file> | render-refusal <stderr-file> | check-render --store <localstack|s3> [--settings-digest <digest> [--localstack-port <running>]] | probe-store | upgrade-impact <verify-exit> <verify-output> <uncollected> | upgrade-previous <uncollected> <target-exit> <target-output> <previous-exit> <previous-output> | upgrade-gate <from-worker> <to-worker> <affected> [<approved>] | release-runtime <image-runtime-file> <worker-image> <source-commit> --file <release-manifest> | --tag <tag>",
   );
   return 2;
 }

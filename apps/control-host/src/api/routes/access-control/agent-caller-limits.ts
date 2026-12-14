@@ -11,7 +11,7 @@ import {
   jsonWithSchema,
   parseJsonBody,
 } from "../../app.ts";
-import { mapped, requireParams } from "../errors.ts";
+import { requireParams } from "../errors.ts";
 
 export function registerAgentCallerLimitsRoutes(
   router: ApiRouter,
@@ -19,8 +19,9 @@ export function registerAgentCallerLimitsRoutes(
 ) {
   apiRoute(router, "getAgentCallerLimits", async (context) => {
     const params = requireParams(context, agentIdParamsSchema);
-    const limits = await mapped(() =>
-      service.getAgentCallerLimits(context.get("caller"), params.id),
+    const limits = await service.getAgentCallerLimits(
+      context.get("caller"),
+      params.id,
     );
     return jsonWithSchema(context, agentCallerLimitsSchema, limits);
   });
@@ -31,13 +32,11 @@ export function registerAgentCallerLimitsRoutes(
       context,
       putAgentCallerLimitsRequestSchema,
     );
-    const saved = await mapped(() =>
-      service.putAgentCallerLimits(
-        context.get("caller"),
-        params.id,
-        body,
-        context.req.header("If-Match"),
-      ),
+    const saved = await service.putAgentCallerLimits(
+      context.get("caller"),
+      params.id,
+      body,
+      context.req.header("If-Match"),
     );
     return jsonWithSchema(context, putAgentCallerLimitsResponseSchema, saved);
   });

@@ -11,7 +11,12 @@ import { classifyAddress } from "./ip-address.ts";
 import type { ProxyLogger } from "./logger.ts";
 import { createProxyLogger } from "./logger.ts";
 import { messageOf } from "./message-of.ts";
-import { connectionsFor, openFileLimitAtStart } from "./open-files.ts";
+import {
+  type ConnectionsFrom,
+  connectionsFor,
+  openFileLimitAtStart,
+  TUNNEL_BYTES,
+} from "./open-files.ts";
 import {
   decideEgress,
   type EgressDestination,
@@ -29,7 +34,13 @@ import {
   stopReading,
 } from "./proxy-sockets.ts";
 import type { ClientState, Lane, UpstreamAttempt } from "./proxy-state.ts";
-import { resendable } from "./proxy-state.ts";
+import {
+  clearHeadTimer,
+  clearHelloTimer,
+  clearStallTimer,
+  owed,
+  resendable,
+} from "./proxy-state.ts";
 import { describe, loggedHost, nameable, plainReply } from "./proxy-words.ts";
 import { createBodyFramer, type ProxyRequest, takeRequest } from "./request.ts";
 import { createResponseRewriter, type ResponseRewriter } from "./response.ts";
@@ -119,11 +130,13 @@ export type EgressProxyOptions = {
   maxBufferedBytes?: number;
   /**
    * Connections worked on at once, calls to the gateway apart. A quarter of
-   * the file descriptors this process may open when unset: a connection at
-   * rest holds a descriptor and next to no memory, so the descriptors are
-   * what bounds how many there are (open-files.ts).
+   * the file descriptors this process may open when unset (open-files.ts).
    */
   maxConnections?: number;
+  /** What set `maxConnections`, for the start log; the descriptors when unset. */
+  connectionsFrom?: ConnectionsFrom;
+  /** Bytes they may take together, a tunnel's each, or they wait (open-files.ts); unset, not counted. */
+  connectionRoomBytes?: number;
   /**
    * From one client, in each line: one worker cannot take every slot. Those
    * past it wait, counted in the wait room.
@@ -224,8 +237,7 @@ export async function startEgressProxy(
       : `ok source=${options.sourceDigest}`;
   const handshakeTimeoutMs =
     options.handshakeTimeoutMs ?? DEFAULT_HANDSHAKE_TIMEOUT_MS;
-  const openFiles =
-    options.maxConnections === undefined ? openFileLimitAtStart() : null;
+  const openFiles = openFileLimitAtStart();
   const maxConnections = options.maxConnections ?? connectionsFor(openFiles);
   const queueRoom = options.queueRoomBytes ?? DEFAULT_QUEUE_ROOM_BYTES;
   /** What every connection's two queues hold, together. */
@@ -258,6 +270,7 @@ export async function startEgressProxy(
       total: maxConnections,
       perClient: maxPerClient,
       waitRoom,
+      bytes: { room: options.connectionRoomBytes, each: TUNNEL_BYTES },
     }),
     control: createAdmission({
       total: Number.POSITIVE_INFINITY,
@@ -426,7 +439,8 @@ export async function startEgressProxy(
       max_connections: maxConnections,
       lane: socket.data.lane,
     });
-    reply(socket, 503, "proxy is at its connection limit");
+    const again = "retry-after: 1\r\n";
+    reply(socket, 503, "proxy is at its connection limit", again);
   }
 
   /**
@@ -1347,7 +1361,9 @@ export async function startEgressProxy(
   ): void {
     stopReading(source);
     if (socket.data.stallTimer !== undefined) return;
-    arm(socket, reason);
+    // "room": all queues together are past their room; "stall": this
+    // connection's own queue is past its floor.
+    arm(socket, reason, queued > queueRoom ? "room" : "stall");
   }
 
   /**
@@ -1356,21 +1372,21 @@ export async function startEgressProxy(
    * timeout to clear a full queue, and cutting it there would be the
    * truncation this exists to remove.
    */
-  function arm(socket: Socket<ClientState>, reason: string): void {
+  function arm(
+    socket: Socket<ClientState>,
+    reason: string,
+    cause: "room" | "stall",
+  ): void {
     socket.data.stallBytes = owed(socket.data);
     socket.data.stallTimer = setTimeout(() => {
       if (owed(socket.data) < socket.data.stallBytes) {
-        arm(socket, reason);
+        arm(socket, reason, cause);
         return;
       }
       socket.data.stallTimer = undefined;
-      logger.warn(reason);
+      logger.warn(reason, { cause, queuedBytes: queued });
       drop(socket);
     }, stallTimeoutMs);
-  }
-
-  function owed(state: ClientState): number {
-    return state.toClient.bytes + state.toUpstream.bytes;
   }
 
   /**
@@ -1413,24 +1429,6 @@ export async function startEgressProxy(
     socket.data.stallTimer = undefined;
   }
 
-  function clearStallTimer(state: ClientState): void {
-    if (state.stallTimer === undefined) return;
-    clearTimeout(state.stallTimer);
-    state.stallTimer = undefined;
-  }
-
-  function clearHelloTimer(state: ClientState): void {
-    if (state.helloTimer === undefined) return;
-    clearTimeout(state.helloTimer);
-    state.helloTimer = undefined;
-  }
-
-  function clearHeadTimer(state: ClientState): void {
-    if (state.headTimer === undefined) return;
-    clearTimeout(state.headTimer);
-    state.headTimer = undefined;
-  }
-
   function release(socket: Socket<ClientState>): void {
     clearHeadTimer(socket.data);
     clearHelloTimer(socket.data);
@@ -1470,9 +1468,11 @@ export async function startEgressProxy(
     allow: options.policy.allow.map(describe),
     allow_private: options.policy.allowPrivate.map(describe),
     gateway: gateway === undefined ? null : describe(gateway),
-    // What bounds the forward proxy: descriptors for how many connections,
-    // memory for what they hold.
+    // What bounds the forward proxy: descriptors or memory for how many
+    // connections, memory for what they hold.
     max_connections: maxConnections,
+    connections_from: options.connectionsFrom ?? "open_files",
+    connection_room_bytes: options.connectionRoomBytes ?? null,
     open_files: openFiles,
     queue_room_bytes: queueRoom,
     port: listener.port,
