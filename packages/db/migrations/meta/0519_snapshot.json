@@ -1,6 +1,6 @@
 {
-  "id": "fc063f0d-8ab4-4975-9577-08702832e290",
-  "prevId": "0f2bccb9-65a3-41b8-abef-10fc4d21e4af",
+  "id": "ecc841ad-41e9-4b92-9342-6482c244f934",
+  "prevId": "fc063f0d-8ab4-4975-9577-08702832e290",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -16836,6 +16836,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'stop'"
+        },
         "cancelled": {
           "name": "cancelled",
           "type": "integer",
@@ -17185,6 +17192,18 @@
         },
         "context_reset_checkpoint_revision": {
           "name": "context_reset_checkpoint_revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "context_restart_requested_at": {
+          "name": "context_restart_requested_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "workspace_restore_revision": {
+          "name": "workspace_restore_revision",
           "type": "integer",
           "primaryKey": false,
           "notNull": false

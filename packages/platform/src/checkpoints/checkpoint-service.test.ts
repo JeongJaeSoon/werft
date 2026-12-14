@@ -3130,6 +3130,29 @@ describe("getRestorePlan", () => {
     });
   });
 
+  test("plans the workspace alone of a checkpoint a different runtime build wrote: no conversation is resumed, so no runtime is refused", async () => {
+    const { checkpoint } = await upload(
+      manifest({ runtime: { ...runtime, sdkVersion: "0.3.100" } }),
+    );
+    await finalizeWith(service, {
+      checkpoint,
+      fence: fence(),
+      now: new Date(),
+      sessionId,
+      turnId: "1",
+    });
+
+    const plan = await service.getRestorePlan({
+      runtime,
+      sessionId,
+      workspaceOnly: true,
+    });
+    expect(plan).toMatchObject({
+      status: "ready",
+      plan: { revision: 0, manifestRef: checkpoint.manifest_ref },
+    });
+  });
+
   test("refuses to restore a checkpoint written under a different config profile", async () => {
     const { checkpoint } = await upload(
       manifest({ runtime: { ...runtime, profileSha256: "9".repeat(64) } }),
@@ -3476,6 +3499,24 @@ describe("getRestorePlan falls back to an earlier revision", () => {
         store: checkpoints.store,
       }),
     ).toThrow(/maxRestoreFallbacks/);
+  });
+
+  test("for a workspace alone, a broken pointer is unavailable: an earlier revision's workspace never stands in for it", async () => {
+    const [, second] = await commitRevisions(1);
+    objects.remove(second?.manifest_ref as string);
+
+    // The same pointer falls back when a conversation is resumed from it.
+    expect(await service.getRestorePlan({ runtime, sessionId })).toMatchObject({
+      status: "ready",
+      plan: { revision: 0, fallback: {} },
+    });
+    expect(
+      await service.getRestorePlan({
+        runtime,
+        sessionId,
+        workspaceOnly: true,
+      }),
+    ).toMatchObject({ status: "unavailable" });
   });
 
   test("an object store that throws is an outage, not a reason to restore something older", async () => {

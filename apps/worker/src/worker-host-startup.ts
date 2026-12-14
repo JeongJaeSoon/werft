@@ -273,11 +273,15 @@ export class WorkerStartup {
     claim: BootstrapClaimResponse,
   ): Promise<RuntimeResumePlan | undefined> {
     const repository = claim.workspace.repository;
+    // A restarted session whose volume is gone: nothing is cloned, and the
+    // checkpoint's workspace is brought back in the preparer's place.
+    const workspaceRestore =
+      (await this.deps.checkpoints.workspaceRestore?.(claim)) ?? null;
     const prepared = await this.deps.untilStopped(
       this.deps.options.workspace
         .prepare({
           descriptor: claim.workspace,
-          restore: claim.restore,
+          restore: claim.restore ?? workspaceRestore,
           signal: this.deps.preparation.signal,
         })
         .catch((error: unknown) => {

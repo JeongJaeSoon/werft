@@ -21,6 +21,7 @@ import {
   type LucideIcon,
   Play,
   Power,
+  RotateCcw,
   Square,
 } from "lucide-react";
 import {
@@ -1002,17 +1003,20 @@ export function actionsFor(
   switch (session.admission_state) {
     case "active":
       return session.current_turn_id === null
-        ? ["pause", "terminate"]
-        : ["interrupt", "pause", "terminate"];
+        ? ["pause", "restart", "terminate"]
+        : ["interrupt", "pause", "restart", "terminate"];
     case "pausing":
-    case "paused":
       return ["resume", "terminate"];
+    // A restart leaves the admission as it is: the new context starts with
+    // the resume.
+    case "paused":
+      return ["resume", "restart", "terminate"];
     case "resuming":
     case "recovery_required":
     case "closing":
       return ["terminate"];
     case "stopped":
-      return ["resume"];
+      return ["resume", "restart"];
     case "stopping":
     case "closed":
       return [];
@@ -1043,6 +1047,8 @@ function commandFor(
       };
     case "resume":
       return { action, body: { expected_revision } };
+    case "restart":
+      return { action };
   }
 }
 
@@ -1050,8 +1056,16 @@ const CONTROL_ICON = {
   interrupt: Square,
   pause: Pause,
   resume: Play,
+  restart: RotateCcw,
   terminate: Power,
 } as const satisfies Record<ControlAction, LucideIcon>;
+
+/** The commands that say what they cost in a dialog before they run. */
+type ConfirmedAction = Extract<ControlAction, "terminate" | "restart">;
+const CONFIRMED: ReadonlySet<ControlAction> = new Set<ConfirmedAction>([
+  "terminate",
+  "restart",
+]);
 
 export interface SessionControlsProps extends SessionActionProps {
   readonly session: SessionDetailData;
@@ -1079,9 +1093,11 @@ export function SessionControls({
   const [confirmingFor, setConfirmingFor] = useState<{
     id: string;
     on: typeof session.admission_state;
+    action: ConfirmedAction;
   } | null>(null);
   const confirming = confirmingFor?.id === session.id;
   const confirmingOn = confirmingFor?.on ?? session.admission_state;
+  const confirmingAction = confirmingFor?.action ?? "terminate";
   const reason = unavailable?.control;
   const actions = actionsFor(session);
   const actionSet = actions.join(" ");
@@ -1106,7 +1122,7 @@ export function SessionControls({
       (parked.current && line?.ownerDocument.activeElement === line)
     ) {
       const next = groupRef.current?.querySelector<HTMLElement>(
-        "button:not(:disabled):not([data-action='terminate'])",
+        "button:not(:disabled):not([data-action='terminate']):not([data-action='restart'])",
       );
       if (next) {
         next.focus();
@@ -1150,7 +1166,15 @@ export function SessionControls({
                 kind: "error",
                 text: heldBack("session.control.sentRefused", response.refused),
               }
-            : { kind: "notice", text: t("session.control.sent") },
+            : {
+                kind: "notice",
+                // A restart is done when it answers; the others are asked.
+                text: t(
+                  action === "restart"
+                    ? "session.control.restart.done"
+                    : "session.control.sent",
+                ),
+              },
         ),
       onError: (error) => settle({ kind: "error", text: refused(error) }),
     });
@@ -1179,10 +1203,11 @@ export function SessionControls({
         title={reason === undefined ? label : undefined}
         onClick={() => {
           if (reason !== undefined || control.isPending) return;
-          if (action === "terminate") {
+          if (CONFIRMED.has(action)) {
             setConfirmingFor({
               id: session.id,
               on: session.admission_state,
+              action: action as ConfirmedAction,
             });
           } else run(action);
         }}
@@ -1234,19 +1259,21 @@ export function SessionControls({
         onOpenChange={(open) => {
           if (!control.isPending && !open) setConfirmingFor(null);
         }}
-        title={t("session.control.terminate.title")}
+        title={t(`session.control.${confirmingAction}.title`)}
         consequence={
-          // Waiting on recovery, a terminate closes the session for good.
-          confirmingOn === "recovery_required"
-            ? t("session.control.terminate.consequence.recovery")
-            : t("session.control.terminate.consequence")
+          confirmingAction === "restart"
+            ? t("session.control.restart.consequence")
+            : // Waiting on recovery, a terminate closes the session for good.
+              confirmingOn === "recovery_required"
+              ? t("session.control.terminate.consequence.recovery")
+              : t("session.control.terminate.consequence")
         }
-        confirmLabel={t("session.control.terminate.confirm")}
+        confirmLabel={t(`session.control.${confirmingAction}.confirm`)}
         cancelLabel={t("session.control.cancel")}
         tone="danger"
         role="alertdialog"
         busy={control.isPending}
-        onConfirm={() => run("terminate")}
+        onConfirm={() => run(confirmingAction)}
       />
     </>
   );
