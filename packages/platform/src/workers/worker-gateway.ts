@@ -228,8 +228,10 @@ import type {
 } from "./ports/worker-unit-of-work.ts";
 import type { WorkspaceMcpEgressStore } from "./ports/workspace-mcp-egress.ts";
 import {
+  type NetworkedUpstream,
   PRIVATE_UPSTREAM_REFUSALS,
   type PrivateUpstreamGate,
+  type ProxyAsks,
   type ProxyReads,
   PUBLIC_UPSTREAM_UNDECIDED,
   type PublicUpstreamGate,
@@ -237,6 +239,7 @@ import {
   publicDenied,
   publicDenyAsked,
   publicMarked,
+  publicRegistry,
   registeredUpstream,
 } from "./private-upstream.ts";
 import {
@@ -1646,10 +1649,7 @@ export function createWorkerGateway(deps: {
   async function additionalRepositoryUpstream(
     sessionId: string,
     repositoryId: string,
-  ): Promise<{
-    upstream: EgressUpstream;
-    network: ConnectionNetwork | undefined;
-  }> {
+  ): Promise<NetworkedUpstream> {
     if (deps.github === undefined) moved("session's repository");
     let issued: GitHubGrant | null;
     try {
@@ -2558,17 +2558,15 @@ export function createWorkerGateway(deps: {
     // fence: only a token whose attempt still owns its session reaches one.
     // A GitHub Packages registry also needs the workspace's bot token, which
     // only the allowlist hands out.
-    async authorizePackagesEgress(request: {
-      token: string;
-      registry: PackageRegistry;
-      /** Path and query below the registry; required for GitHub's. */
-      path?: string | undefined;
-      regrant?: boolean | undefined;
-      /** The proxy said it reads a deny list on a public grant. */
-      registeredPublicDeny?: boolean | undefined;
-      /** The proxy said it keeps to a mark on every route. */
-      registeredUpstreamRoutes?: boolean | undefined;
-    }): Promise<EgressGrant> {
+    async authorizePackagesEgress(
+      request: {
+        token: string;
+        registry: PackageRegistry;
+        /** Path and query below the registry; required for GitHub's. */
+        path?: string | undefined;
+        regrant?: boolean | undefined;
+      } & ProxyAsks,
+    ): Promise<EgressGrant> {
       const result = await authorizedEgress({
         token: request.token,
         purpose: "packages",
@@ -2629,30 +2627,18 @@ export function createWorkerGateway(deps: {
           { agent_id: packages.agentId, cause: packagesOffCause(packages) },
         );
       }
-      const proxy = proxyReads(request);
-      // A public registry is held to the public rules by its own name, off
-      // the installation's own hosts, for a proxy that keeps to the mark.
-      let upstream = publicMarked(
-        {
-          url: PUBLIC_PACKAGE_REGISTRIES[
-            request.registry as keyof typeof PUBLIC_PACKAGE_REGISTRIES
-          ],
-          headers: [],
-        },
-        proxy,
+      const upstream = await publicRegistry(
+        PUBLIC_PACKAGE_REGISTRIES[
+          request.registry as keyof typeof PUBLIC_PACKAGE_REGISTRIES
+        ],
+        proxyReads(request),
+        deps.privateUpstream,
       );
-      if (upstream.allow === "public_https") {
-        const fenced = await publicDenied(
-          upstream,
-          publicDenyAsked(proxy.publicDeny, deps.privateUpstream),
-        );
-        if (typeof fenced !== "object") {
-          heldPublic(fenced, {
-            sessionId: result.sessionId,
-            attemptId: result.attemptId,
-          });
-        }
-        upstream = fenced;
+      if (typeof upstream !== "object") {
+        heldPublic(upstream, {
+          sessionId: result.sessionId,
+          attemptId: result.attemptId,
+        });
       }
       return {
         session_id: result.sessionId,
@@ -2664,18 +2650,14 @@ export function createWorkerGateway(deps: {
       };
     },
 
-    async authorizeEgress(request: {
-      token: string;
-      purpose: "provider" | "repository";
-      /** repository only: another repository than the session's own. */
-      repository_id?: string | undefined;
-      /** provider only: the proxy said it reads the `private` mark. */
-      registeredPrivateUpstream?: boolean | undefined;
-      /** The proxy said it reads a deny list on a public grant. */
-      registeredPublicDeny?: boolean | undefined;
-      /** The proxy said it keeps to a mark on every route. */
-      registeredUpstreamRoutes?: boolean | undefined;
-    }): Promise<EgressGrant> {
+    async authorizeEgress(
+      request: {
+        token: string;
+        purpose: "provider" | "repository";
+        /** repository only: another repository than the session's own. */
+        repository_id?: string | undefined;
+      } & ProxyAsks,
+    ): Promise<EgressGrant> {
       if (request.purpose === "provider") {
         // Before the fence, whose first call closes the claim's replay.
         await settingsCaughtUp();
@@ -2740,17 +2722,19 @@ export function createWorkerGateway(deps: {
       }
       // A git host is held to its network's rules by a proxy that keeps to
       // the marks on every route; an older one keeps to its own lists.
-      const repositoryGrant = async (to: {
-        upstream: EgressUpstream;
-        network: ConnectionNetwork | undefined;
-      }) => {
+      const repositoryGrant = async ({
+        upstream,
+        network,
+      }: NetworkedUpstream) => {
         const proxy = proxyReads(request);
-        if (!proxy.routes) return grant(to.upstream);
+        const session = {
+          sessionId: result.sessionId,
+          attemptId: result.attemptId,
+        };
         return grant(
-          await marked(to.upstream, to.network, proxy, {
-            sessionId: result.sessionId,
-            attemptId: result.attemptId,
-          }),
+          proxy.routes
+            ? await marked(upstream, network, proxy, session)
+            : upstream,
         );
       };
       const other = request.repository_id;
@@ -2809,15 +2793,9 @@ export function createWorkerGateway(deps: {
     // The judgment route's question: a judgment token stands for one
     // running judgment while the judge holds its lease. Held to the
     // workspace's judgment budget, never a session's.
-    async authorizeJudgmentEgress(request: {
-      token: string;
-      /** The proxy said it reads the `private` mark. */
-      registeredPrivateUpstream?: boolean | undefined;
-      /** The proxy said it reads a deny list on a public grant. */
-      registeredPublicDeny?: boolean | undefined;
-      /** The proxy said it keeps to a mark on every route. */
-      registeredUpstreamRoutes?: boolean | undefined;
-    }): Promise<JudgmentEgressGrant> {
+    async authorizeJudgmentEgress(
+      request: { token: string } & ProxyAsks,
+    ): Promise<JudgmentEgressGrant> {
       const invalid = () =>
         new WorkerGatewayError(
           401,
@@ -2939,16 +2917,13 @@ export function createWorkerGateway(deps: {
 
     // A provider request's grant when its token is a metered call's; null
     // for any other token, which authorizeEgress then judges.
-    authorizeMeteredCallEgress(request: {
-      token: string;
-      /** The proxy's exchange, which the call's token is bound to. */
-      exchange_id?: string | undefined;
-      registeredPrivateUpstream?: boolean | undefined;
-      /** The proxy said it reads a deny list on a public grant. */
-      registeredPublicDeny?: boolean | undefined;
-      /** The proxy said it keeps to a mark on every route. */
-      registeredUpstreamRoutes?: boolean | undefined;
-    }): Promise<MeteredCallEgressGrant | MeteredCallRefused | null> {
+    authorizeMeteredCallEgress(
+      request: {
+        token: string;
+        /** The proxy's exchange, which the call's token is bound to. */
+        exchange_id?: string | undefined;
+      } & ProxyAsks,
+    ): Promise<MeteredCallEgressGrant | MeteredCallRefused | null> {
       return authorizedMeteredEgress(
         request.token,
         request.exchange_id,

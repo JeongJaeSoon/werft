@@ -86,12 +86,19 @@ export type ProxyReads = {
   routes: boolean;
 };
 
-/** What a proxy's authorize said it keeps to, as the gateway reads it. */
-export function proxyReads(request: {
+/**
+ * What a proxy's authorize said it keeps to, as the request carries it:
+ * the `private` mark (the provider route's), a deny list on a public grant,
+ * and the marks on every route.
+ */
+export type ProxyAsks = {
   registeredPrivateUpstream?: boolean | undefined;
   registeredPublicDeny?: boolean | undefined;
   registeredUpstreamRoutes?: boolean | undefined;
-}): ProxyReads {
+};
+
+/** What a proxy's authorize said it keeps to, as the gateway reads it. */
+export function proxyReads(request: ProxyAsks): ProxyReads {
   return {
     privateMark: request.registeredPrivateUpstream === true,
     publicDeny: request.registeredPublicDeny === true,
@@ -113,6 +120,12 @@ export function publicMarked(
   }
   return { ...upstream, allow: "public_https" };
 }
+
+/** An upstream with the network its catalog row was registered under. */
+export type NetworkedUpstream = {
+  upstream: EgressUpstream;
+  network: ConnectionNetwork | undefined;
+};
 
 export type PrivateUpstreamRefusal =
   | "egress_proxy_outdated"
@@ -167,6 +180,22 @@ export async function publicDenied(
   const deny = await asked;
   if (deny === null || deny.length === 0) return "installation_hosts_pending";
   return { ...upstream, deny: [...deny] };
+}
+
+/**
+ * A public registry, held to the public rules by its own name, off the
+ * installation's own hosts, for a proxy that keeps to the mark: marked
+ * `public_https` and given the deny list, or `installation_hosts_pending`
+ * while the list cannot be told. Plain http and an older proxy go as is.
+ */
+export async function publicRegistry(
+  url: string,
+  proxy: ProxyReads,
+  gate: PrivateUpstreamGate | undefined,
+): Promise<EgressUpstream | "installation_hosts_pending"> {
+  const upstream = publicMarked({ url, headers: [] }, proxy);
+  if (upstream.allow !== "public_https") return upstream;
+  return publicDenied(upstream, publicDenyAsked(proxy.publicDeny, gate));
 }
 
 /**
