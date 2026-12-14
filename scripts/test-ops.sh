@@ -376,7 +376,7 @@ release_runtime() {
     source="$RELEASE_MANIFEST"
   else
     from=--tag
-    source="$(git -C "$REPO_ROOT" tag --points-at "$SOURCE_COMMIT" --list 'v*' --sort=-version:refname | head -n 1)" || source=""
+    source="$(git -C "$REPO_ROOT" tag --points-at "$SOURCE_COMMIT" --list 'v*' --sort=-version:refname | sed -n 1p)" || source=""
   fi
   if out="$(run_helper release-runtime "$cache" "$WORKER_IMAGE" "$SOURCE_COMMIT" "$from" "$source")"; then
     printf '%s\n' "${out%%$'\n'*}" > "${cache}.new" && mv "${cache}.new" "$cache"
