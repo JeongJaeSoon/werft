@@ -132,6 +132,9 @@ function setup(turn: ConversationToolTurn = turnOf()) {
     async previousTurn() {
       return null;
     },
+    async earlierReads() {
+      return [];
+    },
   };
   const tools = createConversationReadTools({
     store,

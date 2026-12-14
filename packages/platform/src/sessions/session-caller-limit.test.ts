@@ -75,6 +75,7 @@ function setup(options: {
       },
     },
     releases: {
+      activeReleaseOf: async (_workspaceId, releaseId) => releaseId,
       async resolveRelease(_workspaceId, releaseId) {
         return {
           id: releaseId,

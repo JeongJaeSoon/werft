@@ -1,8 +1,64 @@
 import { describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import {
+  type RuntimeFingerprint,
+  runtimeFor,
   untrackedFiles,
   type WorkspaceArtifact,
 } from "./checkpoint-manifest.ts";
+
+describe("runtimeFor", () => {
+  const digest = () => randomBytes(32).toString("hex");
+  const worker: RuntimeFingerprint = {
+    engine: "claude",
+    sdkVersion: "0.3.334",
+    cliVersion: "2.1.334",
+    profileSha256: digest(),
+  };
+  const sealedOn = (build: Partial<RuntimeFingerprint>) => ({
+    runtime: { ...worker, ...build },
+  });
+  const earlier = { sdkVersion: "0.3.319", cliVersion: "2.1.319" };
+
+  test("holds a manifest of a named earlier build to that build", () => {
+    expect(runtimeFor(sealedOn(earlier), worker, [], [earlier])).toEqual({
+      ...worker,
+      ...earlier,
+    });
+  });
+
+  test("holds every other manifest to the worker's own build", () => {
+    expect(runtimeFor(sealedOn(earlier), worker, [])).toEqual(worker);
+    expect(
+      runtimeFor(
+        sealedOn({ ...earlier, cliVersion: "2.1.318" }),
+        worker,
+        [],
+        [earlier],
+      ),
+    ).toEqual(worker);
+    expect(
+      runtimeFor(
+        sealedOn({ ...earlier, engine: "codex" }),
+        worker,
+        [],
+        [earlier],
+      ),
+    ).toEqual(worker);
+  });
+
+  test("an earlier build and an earlier config digest go together", () => {
+    const before = digest();
+    expect(
+      runtimeFor(
+        sealedOn({ ...earlier, profileSha256: before }),
+        worker,
+        [before],
+        [earlier],
+      ),
+    ).toEqual({ ...worker, ...earlier, profileSha256: before });
+  });
+});
 
 const part = (
   path: string,

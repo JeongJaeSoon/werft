@@ -78,6 +78,8 @@ function harness(options: {
   const runtime = scriptedRuntime(options.steps ?? SECOND_TURN_ONLY);
   const started: string[] = [];
   const refs: CheckpointRef[] = [];
+  /** What the port heard, in order. */
+  const told: Array<"capture" | "input sent"> = [];
   const checkpoints: WorkerCheckpointPort = {
     // An attempt continuing an engine session: the one an unsent turn can checkpoint.
     restorePlan: async () =>
@@ -88,7 +90,11 @@ function harness(options: {
             resume: "fake-session",
             localTranscriptResume: true,
           },
+    inputSent: () => {
+      told.push("input sent");
+    },
     capture: async (preparation) => {
+      told.push("capture");
       if (preparation.status !== "ready") return null;
       const ref: CheckpointRef = {
         revision: refs.length,
@@ -147,6 +153,7 @@ function harness(options: {
     gateway,
     host,
     runtime,
+    told,
     open: () => open(),
     baselineAsked: () => measured > 0,
   };
@@ -188,6 +195,22 @@ describe("a turn whose input has not been sent", () => {
     expect(runtime.inputs.map((input) => input.message)).toEqual([
       `${DROPPED_LINE}\n\ntwo`,
     ]);
+  });
+
+  test("its checkpoint is taken before the port hears of any input, which it hears of when the next turn's goes to the engine", async () => {
+    const { gateway, host, told, open, baselineAsked } = harness({});
+    gateway.enqueue("one");
+    gateway.enqueue("two");
+    const loop = host.runLoop();
+    await waitFor(baselineAsked, "first turn held before its input");
+    gateway.interrupt("1");
+    await waitFor(() => gateway.finalized.length >= 1, "first turn finalized");
+    open();
+
+    await loop;
+
+    expect(gateway.finalized[0]?.checkpoint).not.toBeNull();
+    expect(told).toEqual(["capture", "input sent", "capture"]);
   });
 
   test("the time limit ends that turn failed with turn_timeout_before_input, none of it goes to the engine, and the release hands the unsent paths on", async () => {
