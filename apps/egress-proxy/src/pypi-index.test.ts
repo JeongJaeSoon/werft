@@ -120,6 +120,25 @@ describe("withholdYoungFiles", () => {
     );
   });
 
+  test("a release an hour younger than the cutoff is held, one an hour older or exactly at it is kept", () => {
+    const hour = 3_600_000;
+    const at = (offset: number) => new Date(cutoff + offset);
+    const out = withholdYoungFiles(
+      index([
+        fileEntry("demo-1.0.tar.gz", at(-hour)),
+        fileEntry("demo-2.0.tar.gz", at(0)),
+        fileEntry("demo-3.0.tar.gz", at(hour)),
+      ]),
+      cutoff,
+    );
+    expect(
+      (
+        JSON.parse(out?.text ?? "{}") as { files: Array<{ filename: string }> }
+      ).files.map((file) => file.filename),
+    ).toEqual(["demo-1.0.tar.gz", "demo-2.0.tar.gz"]);
+    expect(out?.held).toEqual(["3.0"]);
+  });
+
   test("a body that is no JSON index reads as nothing", () => {
     for (const body of ["<html></html>", "null", "[]", '{"files":{}}']) {
       expect(withholdYoungFiles(body, cutoff)).toBeNull();
