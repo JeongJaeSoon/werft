@@ -13,6 +13,7 @@
     "./slack-wake": "./src/slack-wake.ts",
     "./testing/checkpoints": "./src/testing/checkpoints.ts",
     "./testing/decision-model": "./src/testing/decision-model.ts",
+    "./testing/egress-entry": "./src/testing/egress-entry.ts",
     "./testing/empty-admin-team": "./src/testing/empty-admin-team.ts",
     "./testing/fixture-agent": "./src/testing/fixture-agent.ts",
     "./testing/fixture-team": "./src/testing/fixture-team.ts",
