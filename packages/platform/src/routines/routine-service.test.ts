@@ -34,6 +34,7 @@ const OTHER_BINDING = crypto.randomUUID();
 const MAKER = crypto.randomUUID();
 const MANAGER = crypto.randomUUID();
 const READER = crypto.randomUUID();
+const OUTSIDER = crypto.randomUUID();
 // 2026-12-14 00:30 UTC, 09:30 in Seoul.
 const NOW = Date.UTC(2026, 11, 14, 0, 30);
 
@@ -51,7 +52,10 @@ const person = (id: string): Caller =>
     crypto.randomUUID(),
   );
 
-/** Allows exactly the listed "action kind id person" lines. */
+/**
+ * Allows exactly the listed "action kind id person" lines. Like the real
+ * policy, it answers "not_found" to someone refused agent.read.
+ */
 function policy(allowed: readonly string[]) {
   const asked: string[] = [];
   const authorization: AuthorizationPolicy = {
@@ -62,7 +66,7 @@ function policy(allowed: readonly string[]) {
         ? { outcome: "allow", reason_code: "ok", effective_scopes: [] }
         : {
             outcome: "deny",
-            reason_code: "role",
+            reason_code: request.action === "agent.read" ? "not_found" : "role",
             effective_scopes: [],
           }) as unknown as AuthorizationDecision;
     },
@@ -263,6 +267,31 @@ describe("who sees a routine's instructions", () => {
       [["sum up yesterday's failures", false]],
     ]);
   });
+
+  // The agent's own page answers such a member NOT_FOUND (agent-service.test.ts
+  // "to a member outside the agent it does not exist").
+  test("a member of the workspace who cannot see the agent is refused the list and the detail, and is shown no routine", async () => {
+    const made = routine();
+    const { service, asked } = world([readAgent(READER)], [made]);
+    expect([
+      await outcome(service.list(person(OUTSIDER), AGENT)),
+      await outcome(service.get(person(OUTSIDER), made.id, { limit: 50 })),
+    ]).toEqual(["NOT_FOUND", "NOT_FOUND"]);
+    expect(asked).toEqual([readAgent(OUTSIDER), readAgent(OUTSIDER)]);
+  });
+
+  test("the same member is told not found when stopping, turning on again or deleting, and nothing moves", async () => {
+    const made = routine({ state: "paused", pausedReason: "person" });
+    const { service, moves } = world([readAgent(READER)], [made]);
+    const who = person(OUTSIDER);
+    expect([
+      await outcome(service.pause(who, made.id)),
+      await outcome(service.resume(who, made.id)),
+      await outcome(service.remove(who, made.id)),
+      await outcome(service.resume(person(READER), made.id)),
+    ]).toEqual(["NOT_FOUND", "NOT_FOUND", "NOT_FOUND", "FORBIDDEN role"]);
+    expect(moves).toEqual([]);
+  });
 });
 
 describe("routine counts where a routine is made", () => {
@@ -431,7 +460,7 @@ describe("stopping, turning on again and deleting", () => {
   test("a stop is for whoever may start work in its channel, or who manages it", async () => {
     const made = routine();
     const { service, moves } = world(
-      [startIn(BINDING, READER), manageAgent(MANAGER)],
+      [startIn(BINDING, READER), manageAgent(MANAGER), readAgent(MAKER)],
       [made],
     );
     expect([
@@ -445,7 +474,7 @@ describe("stopping, turning on again and deleting", () => {
   test("turning on again and deleting are for its maker and its managers only", async () => {
     const made = routine({ state: "paused", pausedReason: "person" });
     const { service, moves } = world(
-      [startIn(BINDING, READER), manageAgent(MANAGER)],
+      [startIn(BINDING, READER), readAgent(READER), manageAgent(MANAGER)],
       [made],
     );
     expect([
@@ -460,6 +489,25 @@ describe("stopping, turning on again and deleting", () => {
       `${made.id} on`,
       `${made.id} deleted`,
     ]);
+  });
+
+  test("a one-time routine whose time has passed is not turned on again; it stays as it was, with no receipt", async () => {
+    const past = routine({
+      state: "paused",
+      pausedReason: "person",
+      schedule: {
+        kind: "once",
+        date: "2026-12-01" as never,
+        time: "10:00" as RoutineLocalTime,
+      },
+      nextRunAt: null,
+    });
+    const { service, moves } = world([readAgent(MAKER)], [past]);
+    expect(await outcome(service.resume(person(MAKER), past.id))).toBe(
+      "BAD_REQUEST no_run_left",
+    );
+    expect(moves).toEqual([]);
+    expect(past.state).toBe("paused");
   });
 
   test("a routine of another workspace or a deleted one is not found, and nothing is judged", async () => {

@@ -195,18 +195,42 @@ export function createRoutineService(deps: {
     return routine;
   };
 
-  /** routine.manage on its agent, or the person who made it. */
-  const requireOwnerOrManager = async (
+  /**
+   * Runs a judgement; a refusal of someone who may not see the agent reads as
+   * "not found", as the agent's own page answers them.
+   */
+  const unlessUnseen = async (
     caller: Caller,
-    routine: RoutineRecord,
+    agentId: string,
+    judge: () => Promise<void>,
   ) => {
-    const person = personOf(caller);
-    if (person !== null && person === routine.createdByUserId) return;
-    await requirePermitted(authorization, caller, "routine.manage", {
-      kind: "agent",
-      id: routine.agentId,
-    });
+    try {
+      await judge();
+    } catch (error) {
+      if (
+        error instanceof SessionServiceError &&
+        error.code === "FORBIDDEN" &&
+        !(await wouldAllow(authorization, caller, "agent.read", {
+          kind: "agent",
+          id: agentId,
+        }))
+      ) {
+        throw NOT_FOUND();
+      }
+      throw error;
+    }
   };
+
+  /** routine.manage on its agent, or the person who made it. */
+  const requireOwnerOrManager = (caller: Caller, routine: RoutineRecord) =>
+    unlessUnseen(caller, routine.agentId, async () => {
+      const person = personOf(caller);
+      if (person !== null && person === routine.createdByUserId) return;
+      await requirePermitted(authorization, caller, "routine.manage", {
+        kind: "agent",
+        id: routine.agentId,
+      });
+    });
 
   const audit = (caller: Caller) => ({
     principal: caller,
@@ -337,13 +361,15 @@ export function createRoutineService(deps: {
             routine.installationId,
             routine.channelId,
           );
-      await requirePermitted(
-        authorization,
-        caller,
-        binding === null ? "routine.manage" : "session.submit",
-        binding === null
-          ? { kind: "agent", id: routine.agentId }
-          : { kind: "surface_binding", id: binding.id },
+      await unlessUnseen(caller, routine.agentId, () =>
+        requirePermitted(
+          authorization,
+          caller,
+          binding === null ? "routine.manage" : "session.submit",
+          binding === null
+            ? { kind: "agent", id: routine.agentId }
+            : { kind: "surface_binding", id: binding.id },
+        ),
       );
       return moved(caller, routine, { to: "paused" });
     },
@@ -354,10 +380,11 @@ export function createRoutineService(deps: {
     ): Promise<RoutineReceiptResponse> {
       const routine = await liveRoutine(caller, routineId);
       await requireOwnerOrManager(caller, routine);
-      return moved(caller, routine, {
-        to: "on",
-        nextRunAt: nextRunAt(routine.schedule, routine.timeZone, now()),
-      });
+      const next = nextRunAt(routine.schedule, routine.timeZone, now());
+      if (next === null) {
+        throw badRequest("no_run_left", "The schedule's one run is past");
+      }
+      return moved(caller, routine, { to: "on", nextRunAt: next });
     },
 
     async remove(
