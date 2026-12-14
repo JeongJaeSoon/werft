@@ -21,6 +21,7 @@ import { slackSessionInputParticipation } from "../surface/session-input-partici
 import { routineInput } from "../testing/routines.ts";
 import {
   SLACK_CHANNEL,
+  SLACK_TEAM,
   type SlackAcceptanceStage,
   slackAcceptanceStage,
   slackReply,
@@ -61,22 +62,25 @@ const routineOf = (
     ),
   );
 
+/** The agent and the install a run says it is of; the stage's unless told. */
+type Named = { agentId?: string; installationId?: string };
+
 /** The run's subject: its installation, the agent's app, the routine. */
 const subjectOf = (
   s: SlackAcceptanceStage,
   routineId: string,
-  agentId = s.agentId,
+  named: Named = {},
 ): AuthorizationSubject & { principal: Principal } => ({
   principal: {
     kind: "installation",
-    id: s.installationId,
+    id: named.installationId ?? s.installationId,
     owner_id: s.workspaceId,
     workspace_id: s.workspaceId,
     scopes: ["sessions:read", "sessions:write"],
   },
   surface: {
     kind: "slack",
-    agent_id: agentId,
+    agent_id: named.agentId ?? s.agentId,
     channel_id: SLACK_CHANNEL,
     routine_id: routineId,
   },
@@ -87,27 +91,34 @@ const runCaller = (
   s: SlackAcceptanceStage,
   routineId: string,
   actor: Partial<RecordedActor> = {},
+  named: Named = {},
 ): Caller => ({
   ownerId: s.workspaceId,
   actor: {
-    principal: { kind: "installation", id: s.installationId },
+    principal: {
+      kind: "installation",
+      id: named.installationId ?? s.installationId,
+    },
     userId: null,
     workspaceId: s.workspaceId,
     apiKeyId: null,
-    agentId: s.agentId,
+    agentId: named.agentId ?? s.agentId,
     routineId,
     ...actor,
   },
-  subject: subjectOf(s, routineId),
+  subject: subjectOf(s, routineId, named),
   requestId: randomUUID(),
 });
 
 /**
- * The stage's routines that must let no one act: one stopped, one deleted,
- * one of another agent of the workspace, one of another workspace, and an id
- * that is no routine's.
+ * Runs a caller of the stage's workspace must not be let in as. Each fails
+ * one thing alone: its routine is stopped, deleted, another agent's of the
+ * workspace, another install's of it, or another workspace's (named with the
+ * stage's agent and install, then with its own), or is no routine at all.
  */
-async function refusedRoutines(s: SlackAcceptanceStage) {
+async function refusedRuns(
+  s: SlackAcceptanceStage,
+): Promise<Record<string, { routineId: string } & Named>> {
   const stopped = await routineOf(s);
   await store().pause(stopped.id, "person");
   const deleted = await routineOf(s);
@@ -121,16 +132,43 @@ async function refusedRoutines(s: SlackAcceptanceStage) {
   ).filter((agent) => agent.id !== s.agentId);
   if (other === undefined) throw new Error("no other agent");
   const anotherAgents = await routineOf({ ...s, agentId: other.id });
+  const otherInstall = randomUUID();
+  await db.insert(schema.slackInstallations).values({
+    id: otherInstall,
+    workspaceId: s.workspaceId,
+    appId: `A${otherInstall.slice(0, 8)}`,
+    teamId: SLACK_TEAM,
+  });
+  const anotherInstalls = await routineOf({
+    ...s,
+    installationId: otherInstall,
+  });
   const elsewhere = await slackAcceptanceStage(db);
   const anotherWorkspaces = await routineOf(elsewhere);
   return {
-    stopped: stopped.id,
-    deleted: deleted.id,
-    "another agent's": anotherAgents.id,
-    "another workspace's": anotherWorkspaces.id,
-    "no routine's": randomUUID(),
+    stopped: { routineId: stopped.id },
+    deleted: { routineId: deleted.id },
+    "another agent's": { routineId: anotherAgents.id },
+    "another install's": { routineId: anotherInstalls.id },
+    "another workspace's": { routineId: anotherWorkspaces.id },
+    "another workspace's, named with its own agent and install": {
+      routineId: anotherWorkspaces.id,
+      agentId: elsewhere.agentId,
+      installationId: elsewhere.installationId,
+    },
+    "no routine's": { routineId: randomUUID() },
   };
 }
+
+const REFUSED_RUNS = [
+  "stopped",
+  "deleted",
+  "another agent's",
+  "another install's",
+  "another workspace's",
+  "another workspace's, named with its own agent and install",
+  "no routine's",
+];
 
 describe("the policy's reader, for a routine's run", () => {
   const reread = (subject: ReturnType<typeof subjectOf>) =>
@@ -147,20 +185,15 @@ describe("the policy's reader, for a routine's run", () => {
     });
   });
 
-  test("a routine stopped, deleted, another agent's, another workspace's or unknown reads as no one", async () => {
+  test("a routine stopped, deleted, another agent's, install's or workspace's, or unknown reads as no one", async () => {
     const s = await slackAcceptanceStage(db);
-    const refused = await refusedRoutines(s);
-    const read: Record<string, string> = {};
-    for (const [what, routineId] of Object.entries(refused)) {
-      read[what] = (await reread(subjectOf(s, routineId))).status;
+    const read: [string, string][] = [];
+    for (const [what, { routineId, ...named }] of Object.entries(
+      await refusedRuns(s),
+    )) {
+      read.push([what, (await reread(subjectOf(s, routineId, named))).status]);
     }
-    expect(read).toEqual({
-      stopped: "unlinked",
-      deleted: "unlinked",
-      "another agent's": "unlinked",
-      "another workspace's": "unlinked",
-      "no routine's": "unlinked",
-    });
+    expect(read).toEqual(REFUSED_RUNS.map((what) => [what, "unlinked"]));
   });
 });
 
@@ -183,39 +216,38 @@ describe("the session write's requester, for a routine's run", () => {
     });
   });
 
-  test("a routine stopped, deleted, another agent's, another workspace's or unknown is no requester", async () => {
+  test("a routine stopped, deleted, another agent's, install's or workspace's, or unknown is no requester", async () => {
     const s = await slackAcceptanceStage(db);
-    const refused = await refusedRoutines(s);
-    const got: Record<string, unknown> = {};
-    for (const [what, routineId] of Object.entries(refused)) {
-      got[what] = await locked(runCaller(s, routineId));
+    const got: [string, unknown][] = [];
+    for (const [what, { routineId, ...named }] of Object.entries(
+      await refusedRuns(s),
+    )) {
+      got.push([what, await locked(runCaller(s, routineId, {}, named))]);
     }
-    expect(got).toEqual({
-      stopped: null,
-      deleted: null,
-      "another agent's": null,
-      "another workspace's": null,
-      "no routine's": null,
-    });
+    expect(got).toEqual(REFUSED_RUNS.map((what) => [what, null]));
   });
 
-  test.each([
-    ["a person", (s: SlackAcceptanceStage) => ({ userId: s.userId })],
-    ["a key", () => ({ apiKeyId: randomUUID() })],
+  const named: [string, (s: SlackAcceptanceStage) => Partial<RecordedActor>][] =
     [
-      "a linked account",
-      (s: SlackAcceptanceStage) => ({
-        linkedAccount: { id: s.linkedAccountId, revision: 1 },
-      }),
-    ],
-    ["an allowed bot", () => ({ slackBotUserId: "U0BOT" })],
-    ["no agent", () => ({ agentId: null })],
-  ] as const)(
-    "a run that also names %s is no requester, though its routine is on",
-    async (_what, named) => {
+      ["also names a person", (s) => ({ userId: s.userId })],
+      ["also names a key", () => ({ apiKeyId: randomUUID() })],
+      [
+        "also names a linked account",
+        (s) => ({ linkedAccount: { id: s.linkedAccountId, revision: 1 } }),
+      ],
+      ["also names an allowed bot", () => ({ slackBotUserId: "U0BOT" })],
+      ["names no agent", () => ({ agentId: null })],
+      [
+        "comes in as no installation",
+        (s) => ({ principal: { kind: "user", id: s.userId } }),
+      ],
+    ];
+  test.each(named)(
+    "a run that %s is no requester, though its routine is on",
+    async (_what, actor) => {
       const s = await slackAcceptanceStage(db);
       const routine = await routineOf(s);
-      expect(await locked(runCaller(s, routine.id, named(s)))).toBeNull();
+      expect(await locked(runCaller(s, routine.id, actor(s)))).toBeNull();
     },
   );
 });

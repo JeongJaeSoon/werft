@@ -98,11 +98,21 @@ export async function lockRequester(
     const agentId = actor.agentId?.toLowerCase() ?? null;
     if (
       agentId === null ||
+      actor.principal.kind !== "installation" ||
       requester.userId !== null ||
       requester.apiKeyId !== null ||
       requester.slackBotUserId !== null ||
       actor.linkedAccount !== undefined ||
-      !(await routineOnFor(tx, workspaceId, agentId, requester.routineId, true))
+      !(await routineOnFor(
+        tx,
+        {
+          workspaceId,
+          installationId: actor.principal.id,
+          agentId,
+          routineId: requester.routineId,
+        },
+        true,
+      ))
     ) {
       return null;
     }

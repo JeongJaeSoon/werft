@@ -62,26 +62,37 @@ export async function agentAllowsSlackBot(
 }
 
 /**
- * Whether the routine is on now, as `agentId`'s in the workspace. With `lock`
- * its row is share-locked: a stop that commits later waits for the caller's
+ * Whether the routine is on now, as `agentId`'s in the workspace, posting
+ * through the install that speaks for it. With `lock` its row is
+ * share-locked: a stop that commits later waits for the caller's
  * transaction, and one that committed earlier is seen.
  */
 export async function routineOnFor(
   db: Database,
-  workspaceId: string,
-  agentId: string,
-  routineId: string,
+  run: {
+    workspaceId: string;
+    installationId: string;
+    agentId: string;
+    routineId: string;
+  },
   lock = false,
 ): Promise<boolean> {
-  if (!UUID.test(agentId) || !UUID.test(routineId)) return false;
+  if (
+    !UUID.test(run.installationId) ||
+    !UUID.test(run.agentId) ||
+    !UUID.test(run.routineId)
+  ) {
+    return false;
+  }
   const found = db
     .select({ id: routines.id })
     .from(routines)
     .where(
       and(
-        eq(routines.id, routineId.toLowerCase()),
-        eq(routines.workspaceId, workspaceId),
-        eq(routines.agentId, agentId.toLowerCase()),
+        eq(routines.id, run.routineId.toLowerCase()),
+        eq(routines.workspaceId, run.workspaceId),
+        eq(routines.installationId, run.installationId.toLowerCase()),
+        eq(routines.agentId, run.agentId.toLowerCase()),
         eq(routines.state, "on"),
       ),
     )
@@ -201,12 +212,12 @@ export function createDatabaseIdentityReader(db: Database): IdentityReader {
         surface.routine_id !== undefined &&
         surface.agent_id !== undefined
       ) {
-        return (await routineOnFor(
-          db,
-          principal.workspace_id,
-          surface.agent_id,
-          surface.routine_id,
-        ))
+        return (await routineOnFor(db, {
+          workspaceId: principal.workspace_id,
+          installationId: principal.id,
+          agentId: surface.agent_id,
+          routineId: surface.routine_id,
+        }))
           ? {
               status: "ok",
               principal,
