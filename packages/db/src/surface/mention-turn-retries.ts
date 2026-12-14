@@ -7,8 +7,8 @@ import {
   type ConversationTurnId,
   type ConversationTurnPriorityClass,
   DEFAULT_USER_LOCALE,
-  SLACK_NOTICE_MESSAGES,
   type SlackNoticeMessage,
+  slackNoticeText,
   type UserId,
   type UserLocale,
 } from "@werft-ai/contracts";
@@ -265,6 +265,8 @@ export function createPostgresMentionTurnRetries(
         user_root: boolean | null;
         refused_by: ConversationCallRefusedBy | null;
         unknown_price_too: boolean;
+        reserve_cost_usd: string | null;
+        unasked_root: boolean;
         stopped: boolean;
         engaged: boolean;
         engaged_reply: boolean;
@@ -287,6 +289,9 @@ export function createPostgresMentionTurnRetries(
             CASE WHEN p.refusal = 'budget' THEN p.refused_by END AS refused_by,
             coalesce(p.refusal = 'budget' AND p.unknown_price_too, false)
               AS unknown_price_too,
+            CASE WHEN p.refusal = 'budget' AND p.refused_by = 'budget'
+              THEN p.refused_reserve_cost_usd::text END AS reserve_cost_usd,
+            coalesce(p.root_kind = 'none', false) AS unasked_root,
             (coalesce(q.outcome ->> 'reason' = 'emergency_stopped', false)
               -- Or the channel stopped since the try ended (the stop's
               -- notice stays after it is on again), its line not yet written.
@@ -343,9 +348,16 @@ export function createPostgresMentionTurnRetries(
       ) {
         return "silent";
       }
-      // A model of unknown price, which no budget limit lifts, else whose
-      // account refused, as the call's grant chose it, with the unknown
-      // price beside it when it refused the call too.
+      // A model of unknown price, which no budget limit lifts, else the
+      // call's reserve alone when only that took the account over its line,
+      // else whose account refused, as the call's grant chose it, with the
+      // unknown price beside it when it refused the call too.
+      const reserveCost =
+        line === "budget" &&
+        turn.reserve_cost_usd !== null &&
+        !turn.unknown_price_too
+          ? Number(turn.reserve_cost_usd)
+          : undefined;
       const text: SlackNoticeMessage =
         line === "waiting"
           ? "mentionWaiting"
@@ -365,13 +377,17 @@ export function createPostgresMentionTurnRetries(
                         ? "mentionUnfinished"
                         : turn.refused_by === "unknown_price_tokens"
                           ? "unknownPriceTokens"
-                          : turn.user_root === false
-                            ? turn.unknown_price_too
-                              ? "budgetAccountTeamAndUnknownPrice"
-                              : "budgetAccountTeam"
-                            : turn.unknown_price_too
-                              ? "budgetAccountUserAndUnknownPrice"
-                              : "budgetAccountUser";
+                          : reserveCost !== undefined
+                            ? turn.unasked_root
+                              ? "budgetReserveUnasked"
+                              : "budgetReserve"
+                            : turn.user_root === false
+                              ? turn.unknown_price_too
+                                ? "budgetAccountTeamAndUnknownPrice"
+                                : "budgetAccountTeam"
+                              : turn.unknown_price_too
+                                ? "budgetAccountUserAndUnknownPrice"
+                                : "budgetAccountUser";
       const locale = turn.locale ?? DEFAULT_USER_LOCALE;
       const { slack_app_id, installation_id, channel_id, thread_ts } = turn;
       const enqueue = (
@@ -389,7 +405,10 @@ export function createPostgresMentionTurnRetries(
           sessionLinkId: null,
           sessionId: null,
           body: asWerftNotice({
-            text: SLACK_NOTICE_MESSAGES[locale][text],
+            text: slackNoticeText(locale, {
+              message: text,
+              ...(reserveCost === undefined ? {} : { cost: reserveCost }),
+            }),
             locale,
           }),
           // The last line is the turn's one line, as its answer would be.
