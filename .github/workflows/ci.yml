@@ -971,6 +971,9 @@ jobs:
   # requests and manual runs only; the deploy is pages.yml's.
   pages:
     needs: [docs]
+    # The implicit success() also reads docs' own needs, and a pull request
+    # skips main-push-delay, so it would skip this job after a passing docs.
+    if: "!cancelled() && needs.docs.result == 'success'"
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

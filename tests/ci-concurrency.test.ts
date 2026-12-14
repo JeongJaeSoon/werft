@@ -681,6 +681,49 @@ describe("ci.yml main push group", () => {
     );
   });
 
+  test("a job further behind the delay states its own condition, so a skipped delay cannot skip it", () => {
+    // Without a status function Actions adds success(), which reads every
+    // ancestor: a pull request's skipped delay would skip the job.
+    const needsOf = (name: string) => [jobs[name]?.needs ?? []].flat();
+    const behind = (name: string, seen = new Set<string>()): boolean =>
+      needsOf(name).some(
+        (need) =>
+          need === "main-push-delay" ||
+          (!seen.has(need) && (seen.add(need), behind(need, seen))),
+      );
+    const indirect = Object.keys(jobs)
+      .filter((name) => behind(name))
+      .filter((name) => !needsOf(name).includes("main-push-delay"));
+    expect(indirect.sort()).toEqual(
+      [
+        "check",
+        "e2e-gate",
+        "integration",
+        "pages",
+        "quickstart-gate",
+        "select-observe",
+      ].sort(),
+    );
+    for (const name of indirect) {
+      expect({ name, if: jobs[name]?.if }).toEqual({
+        name,
+        if: expect.stringMatching(/\b(always|cancelled)\(\)/),
+      });
+    }
+    const pages = (docs: string, cancelled = false) =>
+      Boolean(
+        evaluate(jobs.pages?.if ?? "", {
+          needs: { docs: { result: docs } },
+          cancelled,
+        }),
+      );
+    expect(pages("success")).toBe(true);
+    for (const docs of ["skipped", "failure", "cancelled"]) {
+      expect({ docs, runs: pages(docs) }).toEqual({ docs, runs: false });
+    }
+    expect(pages("success", true)).toBe(false);
+  });
+
   test("the delay stays out of the baseline ratchet and the check verdict", () => {
     const ratchet = jobs["baseline-ratchet"] as
       | { if?: string; needs?: unknown }
