@@ -1,5 +1,39 @@
 {
   "/integrations/slack-console": "/integrations/slack",
+  "/approvals/receipt": "/approvals/request#receipts",
+  "/getting-started/client": {
+    "to": "/sdk",
+    "anchors": {
+      "/sdk#client-options": [
+        "클라이언트-옵션",
+        "client-options",
+        "クライアントのオプション"
+      ],
+      "/sdk#separate-approval-key": [
+        "승인용-key-따로-쓰기",
+        "a-separate-key-for-approvals",
+        "承認用のキーを分けて使う"
+      ],
+      "/sdk#errors": ["오류", "errors", "エラー"],
+      "/sdk#retries-and-idempotency-key": [
+        "재시도와-idempotency-key",
+        "retries-and-idempotency-key",
+        "リトライと-idempotency-key"
+      ]
+    }
+  },
+  "/getting-started/first-session": "/getting-started/quickstart",
+  "/getting-started/install": {
+    "to": "/getting-started/quickstart",
+    "anchors": {
+      "/getting-started/quickstart#create-a-client": [
+        "클라이언트-만들기",
+        "create-a-client",
+        "クライアントを作る"
+      ]
+    }
+  },
+  "/messages/attachments": "/messages/send#attachments",
   "/operations": "/run-server/self-hosting",
   "/run-server/self-hosting/operate/capacity": {
     "to": "/run-server/self-hosting/reference/storage",
@@ -337,7 +371,7 @@
       ]
     }
   },
-  "/run-server/self-hosting/operate/sdk-sample": "/getting-started/client",
+  "/run-server/self-hosting/operate/sdk-sample": "/sdk",
   "/run-server/self-hosting/upgrade": {
     "to": "/run-server/self-hosting/upgrade-kubernetes",
     "anchors": {

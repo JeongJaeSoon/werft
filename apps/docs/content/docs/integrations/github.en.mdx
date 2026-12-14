@@ -180,7 +180,7 @@ Sessions for agents with GitHub configured start without a repository and attach
 
 - Attached repositories are added as a `<repository_id>` git remote with `<repository_id>/<branch>`. Create a working branch with `git switch -c <branch> <repository_id>/<branch>` before committing.
 - Fetches are capped at **300 seconds** and **2 GiB** (`fetch_timeout` or `fetch_too_large` on breach). While fetching, the tool returns `pending` (`final: false`); pass `wait_seconds` (0–7) to wait for completion.
-- Each attachment writes an `attach_repository` [receipt](/approvals/receipt). Transient connection errors (502/503) are safe to retry; `repository_not_allowed` and `allowed_in_newer_release` require configuration changes or a new session.
+- Each attachment writes an `attach_repository` [receipt](/approvals/request#receipts). Transient connection errors (502/503) are safe to retry; `repository_not_allowed` and `allowed_in_newer_release` require configuration changes or a new session.
 - When a session restores on another worker, remotes re-attach at the originally fetched commit. If that commit no longer exists upstream, a `repository_restore_failed` event is recorded and the repository becomes `failed` (`restore_failed`).
 
 <a id="내-github-계정-연결" />
@@ -293,4 +293,4 @@ Reference: [`GET /v1/sessions/{id}/push-requests`](/reference/http-api/push-requ
 ## Next steps
 
 - [Connect and configure Slack](/integrations/slack): Install Slack apps and connect channels
-- [Receipts](/approvals/receipt): Audit records for opening, commenting on, closing, and reopening PRs
+- [Receipts](/approvals/request#receipts): Audit records for opening, commenting on, closing, and reopening PRs

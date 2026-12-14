@@ -1,110 +1,40 @@
 ---
-title: "요청"
-description: 세션이 만든 commit을 저장소의 agent/<session-id> 브랜치로 내보내 달라고 요청한다
+title: "push 요청과 영수증 추적"
+description: "세션의 커밋을 GitHub 브랜치로 push 요청하고 영수증(receipt)으로 비동기 명령 결과를 추적합니다."
 ---
 
-세션은 저장소에 직접 push하지 않는다. 세션의 작업은 checkpoint에 commit으로 남고, 그 commit을 저장소로 내보내려면 push 요청을 만든다. push를 사람이 승인하는 단계는 없다. 에이전트의 push 정책(GitHub 탭의 **첨부 저장소 push**)이 허용하면 요청은 만들어지는 즉시 `approved`가 되고 플랫폼(API)이 push한다. 허용하지 않으면 요청은 만들어지지 않고 403 `FORBIDDEN`(`repository_not_allowed`)으로 거절되며, 그 이유는 receipt에 남는다. 요청에는 `sessions:write`가 필요하다.
+SDK·HTTP API 개발자가 세션의 체크포인트 커밋을 저장소 브랜치(`agent/<session-id>`)로 push 요청하고, 영수증(`receipt`)으로 push와 제어 명령의 실행 결과를 끝까지 추적하는 방법을 설명한다.
 
-| 상태 | 뜻 |
+세션은 저장소에 직접 push하지 않는다. 작업 결과는 체크포인트 커밋으로 남고, 이를 원격 저장소로 내보내려면 push 요청을 만든다(`sessions:write` 스코프). push에는 별도 사람 승인 단계가 없으며, 에이전트의 push 정책(GitHub 탭의 **첨부 저장소 push**)이 허용하면 생성 즉시 `approved`가 되어 플랫폼이 push한다. 정책이 허용하지 않으면 요청이 생성되지 않고 `403 FORBIDDEN`(`repository_not_allowed`)으로 거절되며 거절 기록이 영수증에 남는다.
+
+| push 상태 | 뜻 |
 | --- | --- |
-| `requested` | 사람의 결정을 기다리던, 이전 버전이 남긴 요청이다. 플랫폼이 push 없이 `rejected`로 닫는다 |
-| `approved` → `pushing` | 정책이 승인했고 플랫폼이 push하고 있다 |
-| `pushed` | 저장소에 브랜치가 생겼거나 갱신됐다 |
-| `rejected` | push 없이 닫혔다. 이유는 [receipt](/approvals/receipt)에 있다 |
-| `failed` | push하지 못했다. 이유는 [receipt](/approvals/receipt)에 있다 |
+| `approved` → `pushing` | 정책 승인 완료, 플랫폼이 push 실행 중 |
+| `pushed` | 저장소 브랜치 생성·갱신 완료 |
+| `rejected` | push 없이 종료 (사유는 영수증 참조) |
+| `failed` | push 실패 (사유는 영수증 참조) |
 
-## 파일을 바꾸는 세션 준비
+## 1. push 요청 만들기
 
-SDK 예제는 [SDK 설치](/getting-started/install#클라이언트-만들기)에서 만든 `werft` 클라이언트를, HTTP API 예제는 서버 주소 `API`와 key `KEY` 셸 변수를 쓴다. 이 대본은 `Write` 도구로 저장소의 `.claude/NOTES.md`를 쓴다. 작업 공간 규칙이 `.claude/` 아래 쓰기를 권한 모드와 상관없이 사람에게 보내므로 권한을 묻고, 권한 요청을 허락하면 turn이 끝난다. workspace의 key(개인·에이전트)는 권한 요청에 답하지 못한다(403 `FORBIDDEN`, `reason_code: role`). SDK 예제는 turn을 기다리는 동안 웹 콘솔이나 Slack에서 로그인한 사람이 허락한다. HTTP API 예제는 `POST /v1/auth/login`으로 받은 세션 cookie와 `X-Requested-With: werft-web` 헤더로 `POST /v1/sessions/{id}/answers`를 보낸다. `EMAIL`과 `PASSWORD`에는 허락할 사람의 웹 로그인 정보를 넣는다([API 유즈케이스 가이드](/reference/api-guide)).
+플랫폼이 요청 시점의 최신 체크포인트 커밋과 `agent/<session-id>` 브랜치를 자동으로 고정한다. 기본 대상은 세션을 시작한 저장소이며, 저장소 없이 시작한 세션에서 attach한 저장소를 push하려면 HTTP API 본문에 `repository_id`를 넣는다(SDK `pushRequests.create`는 아직 `repository_id` 인자를 받지 않는다). 요청 하나는 저장소 하나만 처리한다.
 
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-import { waitForTurn } from "@werft-ai/sdk";
-
-const note = await werft.sessions.create({
-  agent_release_id: process.env.WERFT_AGENT_RELEASE_ID ?? "",
-  repository_id: "sample-app",
-  message: `GATE-SPEC ${JSON.stringify({
-    id: "note",
-    steps: [
-      {
-        tool: "Write",
-        input: {
-          file_path: ".claude/NOTES.md",
-          content: "tested\n",
-        },
-      },
-    ],
-    final: "wrote .claude/NOTES.md",
-  })}`,
-});
-const sessionId = note.session_id;
-// A workspace key cannot answer: a person allows the request in the web console or Slack.
-await waitForTurn(werft, sessionId, note.turn_id);
-```
-
-</Tab>
-<Tab>
-
-```bash
-SID=$(curl -sS "$API/v1/sessions" \
-  -H "Authorization: Bearer $KEY" \
-  -H 'Content-Type: application/json' \
-  -H "Idempotency-Key: $(uuidgen)" \
-  -d "$(jq -nc --arg m 'GATE-SPEC {"id":"note","steps":[{"tool":"Write","input":{"file_path":".claude/NOTES.md","content":"tested\n"}}],"final":"wrote .claude/NOTES.md"}' \
-    '{agent_release_id: env.WERFT_AGENT_RELEASE_ID, repository_id: "sample-app", message: $m}')" \
-  | jq -r .session_id)
-until [ "$(curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -r .status)" = needs_input ]; do
-  sleep 2
-done
-COOKIE=$(curl -sS -o /dev/null -D - "$API/v1/auth/login" \
-  -H 'Content-Type: application/json' \
-  -H 'X-Requested-With: werft-web' \
-  -d "$(jq -nc --arg e "$EMAIL" --arg p "$PASSWORD" '{email: $e, password: $p}')" \
-  | sed -n 's/^[Ss]et-[Cc]ookie: \(__Host-werft_session=[^;]*\).*/\1/p')
-REQ=$(curl -sS "$API/v1/sessions/$SID/pending-requests" -H "Authorization: Bearer $KEY" | jq -r '.items[0].request_id')
-curl -sS "$API/v1/sessions/$SID/answers" \
-  -H "Cookie: $COOKIE" \
-  -H 'X-Requested-With: werft-web' \
-  -H 'Content-Type: application/json' \
-  -H "Idempotency-Key: $(uuidgen)" \
-  -d "$(jq -nc --arg r "$REQ" '{request_id: $r, kind: "permission", action: "allow"}')" > /dev/null
-until [ "$(curl -sS "$API/v1/sessions/$SID/turns/1" -H "Authorization: Bearer $KEY" | jq -r .status)" = completed ]; do
-  sleep 2
-done
-```
-
-레퍼런스: [`POST /v1/sessions`](/reference/http-api/sessions/createSession), [`POST /v1/sessions/{id}/answers`](/reference/http-api/pending-requests/answerPendingRequest)
-
-</Tab>
-</Tabs>
-
-## 요청하기
-
-SDK는 세션 id만 넘기고, HTTP API는 기본으로 요청 본문에 빈 JSON 객체(`{}`)를 보낸다. 무엇을 보낼지는 요청하는 사람이 고르지 않는다. 플랫폼이 그때 세션의 최신 checkpoint와 그 commit, 브랜치 `agent/<session-id>`를 고정한다. 저장소는 `repository_id`를 빼면 세션을 만들 때 지정한 저장소다. 저장소 없이 시작한 에이전트 세션이 attach로 붙인 저장소를 보내려면 HTTP API 본문에 `repository_id`를 넣는다(SDK의 `pushRequests.create`는 아직 이 인자를 받지 않는다). 한 요청은 저장소 하나를 보내므로 저장소가 여럿이면 저장소마다 한 번씩 요청하고, push 정책은 모든 저장소에 같다.
+아래 예제는 커밋이 포함된 체크포인트가 있는 세션(`sessionId` 또는 `SID`)과 [SDK 설치부터 첫 세션까지](/getting-started/quickstart#create-a-client)의 `werft` 클라이언트(또는 `API`·`KEY` 변수)를 기준으로 한다.
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
 
 ```ts
+import { waitForPushRequest } from "@werft-ai/sdk";
+
 const push = await werft.sessions.pushRequests.create(sessionId);
-console.log({
-  state: push.state,
-  repository_id: push.repository_id,
-  checkpoint_revision: push.checkpoint_revision,
-  target_branch: push.target_branch,
+const done = await waitForPushRequest(werft, sessionId, push.id, {
+  signal: AbortSignal.timeout(5 * 60_000),
 });
-```
-
-```text
-{
-  state: 'approved',
-  repository_id: 'sample-app',
-  checkpoint_revision: 0,
-  target_branch: 'agent/…'
-}
+console.log({
+  state: done.state,
+  repository_id: done.repository_id,
+  target_branch: done.target_branch,
+});
 ```
 
 </Tab>
@@ -116,19 +46,8 @@ push=$(curl -sS "$API/v1/sessions/$SID/push-requests" \
   -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $(uuidgen)" \
   -d '{}')
-echo "$push" | jq '{state, repository_id, checkpoint_revision, git_commit, target_branch}'
+echo "$push" | jq '{id, state, repository_id, checkpoint_revision, git_commit, target_branch}'
 PUSH_ID=$(echo "$push" | jq -r .id)
-PUSH_COMMIT=$(echo "$push" | jq -r .git_commit)
-```
-
-```text
-{
-  "state": "approved",
-  "repository_id": "sample-app",
-  "checkpoint_revision": 0,
-  "git_commit": "…",
-  "target_branch": "agent/…"
-}
 ```
 
 레퍼런스: [`POST /v1/sessions/{id}/push-requests`](/reference/http-api/push-requests/createPushRequest)
@@ -136,15 +55,72 @@ PUSH_COMMIT=$(echo "$push" | jq -r .git_commit)
 </Tab>
 </Tabs>
 
-응답은 201이다. 세션의 요청 목록은 `pushRequests.list`(`GET /v1/sessions/{id}/push-requests`)로, 요청 하나는 `pushRequests.get`(`GET …/push-requests/{push_request_id}`)으로 본다.
+응답은 `201`이다. 세션의 요청 목록은 `pushRequests.list`(`GET /v1/sessions/{id}/push-requests`), 단건 조회는 `pushRequests.get`(`GET /v1/sessions/{id}/push-requests/{push_request_id}`)을 쓴다.
 
-| 응답 | 뜻 |
+| 오류 응답 | 뜻 |
 | --- | --- |
-| 403 `FORBIDDEN` | 에이전트의 push 정책이 이 저장소로의 push를 허용하지 않는다(`details.refusal`: `repository_not_allowed`). 요청은 만들어지지 않는다 |
-| 409 `PUSH_SOURCE_MISSING` | 세션에 저장소나 checkpoint가 아직 없다 |
-| 409 `PUSH_REQUEST_OPEN` | 같은 저장소·대상 브랜치에 열린 요청이 이미 있다. 저장소·브랜치마다 하나다 |
+| `403 FORBIDDEN` | 에이전트 push 정책이 해당 저장소 차단 (`details.refusal`: `repository_not_allowed`) |
+| `409 PUSH_SOURCE_MISSING` | 세션에 저장소나 체크포인트가 아직 없음 |
+| `409 PUSH_REQUEST_OPEN` | 같은 저장소·대상 브랜치에 열린 요청 존재 |
+
+## 2. 영수증(receipt)으로 결과 추적하기 [#receipts]
+
+메시지, 세션 제어(`interrupt`·`pause`·`resume`·`close`·`terminate`·복구 결정), push 요청·판정, 계정·key 관리 같은 명령은 모두 영수증(`receipt`)을 남긴다. 영수증에는 행위자(`actor`), 작업(`operation`, `target_ref`), 결과(`status`, `result`, `error`)가 담기며 `sessions:read` 스코프로 조회한다.
+
+| `status` | 뜻 |
+| --- | --- |
+| `accepted` | 접수됨, 아직 끝나지 않음 |
+| `succeeded` | 완료 (상세는 `result`) |
+| `failed` | 거절 또는 실패 (이유는 `error`·`result.refusal`) |
+| `unknown` | 결과를 확인할 수 없음 |
+
+메시지(`create_session`·`append_message`) 영수증은 turn이 사람 응답을 기다리며 멈춰도 `succeeded`가 되므로 작업 완료 여부는 turn 상태에서 읽는다. 정책으로 자동 승인된 push는 `resolve_push` 영수증(`actor: null`)을 남기며, 거절된 요청도 오류 본문의 `error.details.receipt_id`로 거절 영수증을 조회할 수 있다. 영수증에는 비밀 값이 들어가지 않으며 권한 범위 밖 영수증은 `404`다.
+
+<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
+<Tab>
+
+```ts
+import { waitForReceipt } from "@werft-ai/sdk";
+
+const pr = await werft.sessions.pushRequests.get(sessionId, push.id);
+for (const id of [pr.request_receipt_id, pr.resolution_receipt_id]) {
+  if (!id) continue;
+  const receipt = await werft.receipts.get(id);
+  const result = receipt.result as { action?: string | null } | null;
+  console.log(receipt.operation, receipt.status, result?.action);
+}
+
+// For asynchronous control commands (e.g. pause or close), wait until settled:
+const settled = await waitForReceipt(werft, receiptId, {
+  signal: AbortSignal.timeout(5 * 60_000),
+});
+console.log(settled.operation, settled.status, settled.result);
+```
+
+</Tab>
+<Tab>
+
+```bash
+pr=$(curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID" -H "Authorization: Bearer $KEY")
+for id in $(echo "$pr" | jq -r '.request_receipt_id, .resolution_receipt_id // empty'); do
+  curl -sS "$API/v1/receipts/$id" -H "Authorization: Bearer $KEY" \
+    | jq -c '{operation, status, actor: .actor.principal.kind, action: .result.action}'
+done
+
+# Poll an asynchronous control receipt ($RID) until settled:
+until curl -sS "$API/v1/receipts/$RID" -H "Authorization: Bearer $KEY" \
+  | jq -e '.status | IN("succeeded", "failed", "unknown")' >/dev/null; do
+  sleep 2
+done
+curl -sS "$API/v1/receipts/$RID" -H "Authorization: Bearer $KEY" | jq '{operation, status, result, error}'
+```
+
+레퍼런스: [`GET /v1/receipts/{id}`](/reference/http-api/limits-and-receipts/getReceipt)
+
+</Tab>
+</Tabs>
 
 ## 다음 단계
 
-- [receipt](/approvals/receipt): push 결과와 거절 이유를 읽는다
-- [GitHub 연동](/integrations/github): push된 브랜치로 PR을 연다
+- [GitHub 연동](/integrations/github): push된 브랜치로 PR 열기와 코멘트 달기
+- [세션 닫기와 결과물 받기](/sessions/close): 세션 종료와 `out/` 결과물 내려받기

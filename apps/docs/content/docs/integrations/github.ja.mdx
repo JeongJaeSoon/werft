@@ -110,7 +110,7 @@ curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID/pull-request" \
 </Tab>
 </Tabs>
 
-この呼び出しには `Idempotency-Key` がないため SDK は自動再送しない（[リトライと Idempotency-Key](/sdk#リトライと-idempotency-key)）。同じブランチの PR がすでに開いていれば既存の PR を返す（`created: false`）。
+この呼び出しには `Idempotency-Key` がないため SDK は自動再送しない（[リトライと Idempotency-Key](/sdk#retries-and-idempotency-key)）。同じブランチの PR がすでに開いていれば既存の PR を返す（`created: false`）。
 
 4. 必要に応じて PR にコメントする。同じ `marker`（既定 `status`）のコメントがあれば新規追加せず編集する。
 
@@ -180,7 +180,7 @@ GitHub 設定があるエージェントのセッションは既定でリポジ�
 
 - 添付したリポジトリは作業スペースに `<repository_id>` リモートとして追加され、既定ブランチが `<repository_id>/<branch>` として取得される。変更時は `git switch -c <ブランチ> <repository_id>/<branch>` でブランチを作って commit する。
 - 取得の上限は **300 秒**・**2 GiB** である。超過すると `fetch_timeout` または `fetch_too_large` で失敗する。取得中は `pending`（`final: false`）を返し、`wait_seconds`（0〜7 秒）で完了を待てる。
-- 添付ごとに `attach_repository` [receipt](/approvals/receipt) が残る。一時的な接続失敗（502・503）は再試行でき、`repository_not_allowed`・`allowed_in_newer_release` は設定変更または新しいセッションが必要である。
+- 添付ごとに `attach_repository` [receipt](/approvals/request#receipts) が残る。一時的な接続失敗（502・503）は再試行でき、`repository_not_allowed`・`allowed_in_newer_release` は設定変更または新しいセッションが必要である。
 - 別 worker でセッションが復元（restore）されると、最初に取得した commit で再添付される。リモートからその commit が消えていれば `repository_restore_failed` イベントが残り、`failed`（`restore_failed`）状態になる。
 
 <a id="내-github-계정-연결" />
@@ -293,4 +293,4 @@ curl -sS "$API/v1/sessions/$SID/push-requests/$UNPUSHED/pull-request" \
 ## 次のステップ
 
 - [Slack の接続と設定](/integrations/slack): Slack アプリのインストールとチャンネル接続
-- [receipt](/approvals/receipt): PR の作成・コメント・クローズ・再オープンの監査記録
+- [receipt](/approvals/request#receipts): PR の作成・コメント・クローズ・再オープンの監査記録

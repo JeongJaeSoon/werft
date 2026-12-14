@@ -17,7 +17,7 @@ A set of small CLIs that call `@werft-ai/sdk` ([TypeScript SDK](/sdk)) for real,
 
 ## Setup
 
-Run `bun install --frozen-lockfile` at the repository root. The samples use the workspace's `@werft-ai/sdk`, and the root `tsconfig.json` type-checks them. Outside the repository, install with [`npm install @werft-ai/sdk`](/getting-started/install) and run the same files with Node 22.18 or later (`node discover.ts`) or with Bun. The runnable files use only `@werft-ai/sdk` and Node built-in modules. Use the SDK from a server or a script, and never put an API key in a browser.
+Run `bun install --frozen-lockfile` at the repository root. The samples use the workspace's `@werft-ai/sdk`, and the root `tsconfig.json` type-checks them. Outside the repository, install with [`npm install @werft-ai/sdk`](/getting-started/quickstart) and run the same files with Node 22.18 or later (`node discover.ts`) or with Bun. The runnable files use only `@werft-ai/sdk` and Node built-in modules. Use the SDK from a server or a script, and never put an API key in a browser.
 
 1. Start your own stack with `scripts/local.sh up --fake-model` ([Run a development server](/run-server/dev-server)). No real model key is needed. The `GATE-SPEC` in a message is a script the FAKE model replays, so do not use it with a real model.
 2. Sign in to the web console as an admin.
