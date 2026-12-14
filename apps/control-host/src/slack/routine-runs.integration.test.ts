@@ -30,6 +30,7 @@ import {
   createPostgresAgentIdentityStore,
   createPostgresAgentStore,
   createPostgresCredentialBindingStore,
+  createPostgresLinkedAccountStore,
   createPostgresRoutineStore,
   createPostgresSecretStore,
   createPostgresSlackAppStore,
@@ -37,6 +38,7 @@ import {
   createPostgresSurfaceBindingStore,
   createPostgresTeamStore,
   type Database,
+  linkedAccounts,
   memberships,
   registerSlackInstallation,
   routineRunNoticeKey,
@@ -74,6 +76,8 @@ import {
   settingsCatalog,
   settingsDocument,
 } from "../testing/settings.ts";
+import { wireAuthorization } from "../wiring/authorization.ts";
+import { slackRoutinePauser } from "../wiring/slack-routine-pause.ts";
 import { slackCatalog, slackRoutineRuns } from "./main.ts";
 
 // A routine's runs through the `slack` role's own step: the real stores, the
@@ -82,6 +86,9 @@ import { slackCatalog, slackRoutineRuns } from "./main.ts";
 const APP_ID = "A0NOTES";
 const TEAM = "T0ACME";
 const BOT_USER = "U0BOT";
+/** The owner's Slack account, linked; and one linked to no one. */
+const PERSON = "U0OWNER";
+const STRANGER = "U0OTHER";
 const CHANNEL = "C0OPS";
 const BOT_CREDENTIAL = `bot-${randomUUID()}`;
 const MANAGERS = ["admin"] as const;
@@ -275,6 +282,16 @@ async function agentInSlack(options: { budgetUsd?: number | null } = {}) {
     });
     if (set.outcome !== "set") throw new Error(set.outcome);
   }
+  await db.insert(linkedAccounts).values({
+    id: randomUUID(),
+    workspaceId,
+    userId: ownerId,
+    provider: "slack",
+    externalTenant: TEAM,
+    externalUserId: PERSON,
+    verifiedVia: "slack_oidc",
+    verifiedAt: new Date(),
+  });
   return {
     workspaceId,
     ownerId,
@@ -734,5 +751,101 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       "failed",
     ]);
     expect(await sessionsOf(fixture)).toEqual([]);
+  });
+
+  describe("[Pause] on a run's line", () => {
+    const pauser = () =>
+      slackRoutinePauser({
+        db,
+        secrets: () => createPostgresSecretStore(db, key),
+        botApi: createSlackBotApi({ apiUrl: slack.url }),
+        authorization: wireAuthorization({
+          db,
+          apiUrl: slack.url,
+          appStore: createPostgresSlackAppStore(db, key),
+          secrets: () => createPostgresSecretStore(db, key),
+          logger,
+        }).authorization,
+        agents: createPostgresAgentIdentityStore(db),
+        links: createPostgresLinkedAccountStore(db),
+        bindings: createPostgresSurfaceBindingStore(db),
+        consoleOrigin: null,
+      });
+    const press = (
+      fixture: Fixture,
+      routineId: string,
+      more: Partial<Parameters<ReturnType<typeof pauser>["pause"]>[0]> = {},
+    ) =>
+      pauser().pause({
+        agentId: fixture.agentId,
+        workspaceId: fixture.workspaceId,
+        slackAppId: fixture.slackAppId,
+        appId: APP_ID,
+        teamId: TEAM,
+        slackUserId: PERSON,
+        channelId: CHANNEL,
+        messageTs: "1792800000.000100",
+        routineId,
+        ...more,
+      });
+    const routineNow = async (fixture: Fixture, routineId: string) => {
+      const routine = await createPostgresRoutineStore(db).find(
+        fixture.workspaceId,
+        routineId,
+      );
+      return [routine?.state, routine?.pausedReason];
+    };
+    const pauseReceipts = async (routineId: string) =>
+      (
+        await db
+          .select({ operation: schema.receipts.operation })
+          .from(schema.receipts)
+          .where(
+            sql`${schema.receipts.targetRef} -> 'resource' ->> 'id' = ${routineId}`,
+          )
+      ).map((row) => row.operation);
+
+    test("a person who may start work in the channel pauses the routine, once, with a receipt; its next time does not run", async () => {
+      const fixture = await agentInSlack();
+      const routine = await routineOf(fixture);
+      expect(await press(fixture, routine.id)).toBe("paused");
+      expect(await routineNow(fixture, routine.id)).toEqual([
+        "paused",
+        "person",
+      ]);
+      expect(await press(fixture, routine.id)).toBe("already_paused");
+      expect(await pauseReceipts(routine.id)).toEqual(["pause_routine"]);
+      expect(await pass()).toEqual(NOTHING);
+      expect(await runsOf(routine.id)).toEqual([]);
+    });
+
+    test("a Slack account linked to no one is refused, and the routine stays on", async () => {
+      const fixture = await agentInSlack();
+      const routine = await routineOf(fixture);
+      expect(await press(fixture, routine.id, { slackUserId: STRANGER })).toBe(
+        "refused",
+      );
+      expect(await routineNow(fixture, routine.id)).toEqual(["on", null]);
+      expect(await pauseReceipts(routine.id)).toEqual([]);
+    });
+
+    test("a press from another channel, on another agent's app, or naming no routine of the workspace reaches none", async () => {
+      const fixture = await agentInSlack();
+      const routine = await routineOf(fixture);
+      expect([
+        await press(fixture, routine.id, { channelId: "C0ELSE" }),
+        await press(fixture, routine.id, { agentId: randomUUID() }),
+        await press(fixture, randomUUID()),
+        await press(fixture, routine.id, { workspaceId: randomUUID() }),
+      ]).toEqual(["unavailable", "unavailable", "unavailable", "unavailable"]);
+      expect(await routineNow(fixture, routine.id)).toEqual(["on", null]);
+    });
+
+    test("a deleted routine says so", async () => {
+      const fixture = await agentInSlack();
+      const routine = await routineOf(fixture);
+      await createPostgresRoutineStore(db).remove(routine.id);
+      expect(await press(fixture, routine.id)).toBe("deleted");
+    });
   });
 });
