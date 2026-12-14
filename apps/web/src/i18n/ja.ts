@@ -278,7 +278,8 @@ export const slackJa = {
   "slack.judgments.proposals": "直近{days}日間の作業の提案 {count}件",
   "slack.judgments.proposalResultCount": "{result} {count}件",
   "slack.judgments.shadowSpeak": "1日経ったshadow判断: 発言したはず {count}件",
-  "slack.judgments.shadowSpeakCalled": "うち後でそのスレッドで呼ばれた {count}件",
+  "slack.judgments.shadowSpeakCalled":
+    "うち後でそのスレッドで呼ばれた {count}件",
   "slack.judgments.shadowQuietCalled": "黙った投稿で後で呼ばれた {count}件",
   "slack.judgments.shadowSpeechHint": "返信スレッドは少なめに数えます",
   "slack.judgments.recent": "最近の判断",

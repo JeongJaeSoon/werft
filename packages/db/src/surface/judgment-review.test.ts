@@ -795,7 +795,16 @@ async function mention(m: {
         seq, slack_team_id, slack_channel_id, slack_ts, requester_kind,
         requester_id, turn_id)
        VALUES ($1, $2, $3, $4, 1, $5, $6, $7, 'user', $8, 1)`,
-      [randomUUID(), WORKSPACE, agent, topicId, TEAM, m.channel, ts, randomUUID()],
+      [
+        randomUUID(),
+        WORKSPACE,
+        agent,
+        topicId,
+        TEAM,
+        m.channel,
+        ts,
+        randomUUID(),
+      ],
     );
   }
   await client.query(

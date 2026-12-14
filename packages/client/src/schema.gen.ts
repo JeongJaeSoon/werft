@@ -17049,6 +17049,13 @@ export interface components {
                     count: number;
                 }[];
             };
+            shadow_speech?: {
+                /** Format: date-time */
+                settled_before: string;
+                speak: number;
+                speak_called: number;
+                quiet_called: number;
+            };
         };
         ListConversationTurnsResponse: {
             items: {
