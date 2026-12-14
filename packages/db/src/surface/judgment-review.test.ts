@@ -39,6 +39,8 @@ async function judgment(row: {
   /** An exact instant, in place of `judgedAgo`. */
   judgedAt?: Date;
   turnId?: string;
+  /** A speak's message, for one with no answer; else the last ref's. */
+  target?: string;
 }) {
   await client.query(
     `INSERT INTO conversation_judgments (id, workspace_id, agent_id,
@@ -66,7 +68,8 @@ async function judgment(row: {
       row.outcome === null ? "none" : null,
       row.outcome === null ? "stray_reply" : null,
       // An answer needs a target among the refs and a judged speak.
-      row.answer === undefined ? null : (row.refs ?? ["100.000001"]).at(-1),
+      row.target ??
+        (row.answer === undefined ? null : (row.refs ?? ["100.000001"]).at(-1)),
       row.answer ?? null,
       row.turnId ?? null,
       row.judgedAt ?? null,
@@ -746,4 +749,260 @@ test("the dropped tallies are the agent's channels with any of either kind, with
       unjudged: 2,
     },
   ]);
+});
+
+const DAY_MS = 86_400_000;
+let mentionCount = 0;
+
+/**
+ * A person's mention of the agent at `at` in the thread `thread` starts: by
+ * a conversation turn (`turn`), or by the path before the layer, which a
+ * shadow rollout keeps, as a session's input (`session`).
+ */
+async function mention(m: {
+  channel: string;
+  thread: string;
+  at: Date;
+  path: "turn" | "session";
+  agent?: string;
+  kind?: "mention" | "reply";
+}) {
+  const agent = m.agent ?? AGENT;
+  const topicId = randomUUID();
+  mentionCount += 1;
+  const ts = `400.${String(mentionCount).padStart(6, "0")}`;
+  await client.query(
+    `INSERT INTO conversation_topics (id, workspace_id, agent_id,
+      conversation_id, conversation_kind, slack_team_id, slack_channel_id,
+      slack_thread_ts)
+     VALUES ($1, $2, $3, $4, 'channel', $5, $6, $7)`,
+    [topicId, WORKSPACE, agent, randomUUID(), TEAM, m.channel, m.thread],
+  );
+  let turnId: string | null = null;
+  let sessionId: string | null = null;
+  if (m.path === "turn") {
+    turnId = randomUUID();
+    await client.query(
+      `INSERT INTO conversation_turns (id, workspace_id, agent_id,
+        conversation_id, topic_id, origin, state, requester_kind, requester_id)
+       VALUES ($1, $2, $3, $4, $5, 'm2', 'running', 'user', $6)`,
+      [turnId, WORKSPACE, agent, randomUUID(), topicId, randomUUID()],
+    );
+  } else {
+    sessionId = randomUUID();
+    await client.query(
+      `INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id,
+        seq, slack_team_id, slack_channel_id, slack_ts, requester_kind,
+        requester_id, turn_id)
+       VALUES ($1, $2, $3, $4, 1, $5, $6, $7, 'user', $8, 1)`,
+      [randomUUID(), WORKSPACE, agent, topicId, TEAM, m.channel, ts, randomUUID()],
+    );
+  }
+  await client.query(
+    `INSERT INTO conversation_engagements (workspace_id, agent_id, team_id,
+      channel_id, ts, kind, conversation_turn_id, session_id, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+    [
+      WORKSPACE,
+      agent,
+      TEAM,
+      m.channel,
+      ts,
+      m.kind ?? "mention",
+      turnId,
+      sessionId,
+      m.at,
+    ],
+  );
+}
+
+const speechWindow = () => ({
+  workspaceId: WORKSPACE,
+  agentId: AGENT,
+  since: since(),
+  settledBefore: new Date(Date.now() - DAY_MS),
+  calledWithinMs: DAY_MS,
+});
+
+/** A speak under the shadow rollout: its message named, no turn, no answer. */
+const shadowSpeak = (target: string, judgedAt: Date, channel = "C0PUBLIC") =>
+  judgment({
+    channel,
+    outcome: "judged",
+    decision: "speak",
+    reason: "needs_agent",
+    refs: [target],
+    target,
+    judgedAt,
+  });
+
+test("a shadow speak counts as called when a person mentions the agent in the thread its message starts, by a turn or by a session", async () => {
+  const judged = new Date(Date.now() - 3 * DAY_MS);
+  const later = new Date(judged.getTime() + 3_600_000);
+  await shadowSpeak("200.000001", judged);
+  await mention({
+    channel: "C0PUBLIC",
+    thread: "200.000001",
+    at: later,
+    path: "turn",
+  });
+  await shadowSpeak("200.000002", judged);
+  await mention({
+    channel: "C0PUBLIC",
+    thread: "200.000002",
+    at: later,
+    path: "session",
+  });
+  // Nobody called; a mention in another thread; the same thread's ts in
+  // another channel; another agent's mention; a reply, not a call.
+  await shadowSpeak("200.000003", judged);
+  await shadowSpeak("200.000004", judged);
+  await mention({
+    channel: "C0PUBLIC",
+    thread: "200.000099",
+    at: later,
+    path: "turn",
+  });
+  await shadowSpeak("200.000005", judged);
+  await mention({
+    channel: "C0OTHER",
+    thread: "200.000005",
+    at: later,
+    path: "turn",
+  });
+  await shadowSpeak("200.000006", judged);
+  await mention({
+    channel: "C0PUBLIC",
+    thread: "200.000006",
+    at: later,
+    path: "turn",
+    agent: OTHER_AGENT,
+  });
+  await shadowSpeak("200.000007", judged);
+  await mention({
+    channel: "C0PUBLIC",
+    thread: "200.000007",
+    at: later,
+    path: "session",
+    kind: "reply",
+  });
+  const store = createPostgresJudgmentReviewStore(db);
+  expect(await store.shadowSpeech(speechWindow())).toEqual({
+    speak: 7,
+    speakCalled: 2,
+    quietCalled: 0,
+  });
+});
+
+test("a mention counts only after the judgment and up to a day after it, that instant included", async () => {
+  const judged = new Date(Date.now() - 3 * DAY_MS);
+  const at = (ms: number) => new Date(judged.getTime() + ms);
+  for (const [target, offset] of [
+    ["200.000011", DAY_MS],
+    ["200.000012", DAY_MS + 1],
+    ["200.000013", 0],
+    ["200.000014", -60_000],
+  ] as const) {
+    await shadowSpeak(target, judged);
+    await mention({
+      channel: "C0PUBLIC",
+      thread: target,
+      at: at(offset),
+      path: "turn",
+    });
+  }
+  const store = createPostgresJudgmentReviewStore(db);
+  expect(await store.shadowSpeech(speechWindow())).toEqual({
+    speak: 4,
+    speakCalled: 1,
+    quietCalled: 0,
+  });
+});
+
+test("a quiet judgment counts as called when a person mentions the agent in a thread one of its messages starts", async () => {
+  const judged = new Date(Date.now() - 2 * DAY_MS);
+  const later = new Date(judged.getTime() + 3_600_000);
+  await judgment({
+    channel: "C0PUBLIC",
+    outcome: "judged",
+    refs: ["300.000001", "300.000002"],
+    judgedAt: judged,
+  });
+  await mention({
+    channel: "C0PUBLIC",
+    thread: "300.000002",
+    at: later,
+    path: "session",
+  });
+  await judgment({
+    channel: "C0PUBLIC",
+    outcome: "judged",
+    refs: ["300.000003"],
+    judgedAt: judged,
+  });
+  // Not judged by the model: no judgment to weigh, called or not.
+  await judgment({
+    channel: "C0PUBLIC",
+    outcome: "not_called",
+    reason: "budget_refused",
+    refs: ["300.000004"],
+    judgedAt: judged,
+  });
+  await mention({
+    channel: "C0PUBLIC",
+    thread: "300.000004",
+    at: later,
+    path: "session",
+  });
+  const store = createPostgresJudgmentReviewStore(db);
+  expect(await store.shadowSpeech(speechWindow())).toEqual({
+    speak: 0,
+    speakCalled: 0,
+    quietCalled: 1,
+  });
+});
+
+test("a speak the rollout on acted on, one not settled a day, and one before the window are not counted", async () => {
+  const judged = new Date(Date.now() - 3 * DAY_MS);
+  const later = new Date(judged.getTime() + 3_600_000);
+  const called = (thread: string, at = later) =>
+    mention({ channel: "C0PUBLIC", thread, at, path: "turn" });
+  // On: its turn was made, or why none was is written.
+  await judgment({
+    channel: "C0PUBLIC",
+    outcome: "judged",
+    decision: "speak",
+    reason: "needs_agent",
+    answer: "replied",
+    refs: ["500.000001"],
+    turnId: randomUUID(),
+    judgedAt: judged,
+  });
+  await called("500.000001");
+  await judgment({
+    channel: "C0PUBLIC",
+    outcome: "judged",
+    decision: "speak",
+    reason: "needs_agent",
+    answer: "not_started",
+    refs: ["500.000002"],
+    judgedAt: judged,
+  });
+  await called("500.000002");
+  await shadowSpeak("500.000003", new Date(Date.now() - 3_600_000));
+  await called("500.000003", new Date(Date.now() - 60_000));
+  await shadowSpeak("500.000004", new Date(Date.now() - 8 * DAY_MS));
+  await called("500.000004", new Date(Date.now() - 8 * DAY_MS + 3_600_000));
+  // The one that counts, so the store is seen to count at all.
+  await shadowSpeak("500.000005", judged);
+  const store = createPostgresJudgmentReviewStore(db);
+  expect(await store.shadowSpeech(speechWindow())).toEqual({
+    speak: 1,
+    speakCalled: 0,
+    quietCalled: 0,
+  });
+  // Another agent's window holds none of them.
+  expect(
+    await store.shadowSpeech({ ...speechWindow(), agentId: OTHER_AGENT }),
+  ).toEqual({ speak: 0, speakCalled: 0, quietCalled: 0 });
 });
