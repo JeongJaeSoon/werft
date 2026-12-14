@@ -18,7 +18,16 @@ import type {
  * can be checkpointed.
  */
 export type RuntimeResumePlan =
-  | { mode: "new"; sessionStore?: TranscriptMirror; restoredRevision?: never }
+  | {
+      mode: "new";
+      sessionStore?: TranscriptMirror;
+      restoredRevision?: never;
+      /**
+       * As for a resume, set when a checkpoint's workspace was brought back
+       * without its conversation: the preparer read none there either.
+       */
+      committedInstructions?: () => string | null;
+    }
   | {
       mode: "resume";
       resume: string;
@@ -102,6 +111,16 @@ export type CheckpointCaptureContext = {
  * the turn loop never grows a storage dependency.
  */
 export interface WorkerCheckpointPort {
+  /**
+   * The claim's `workspace_restore` when the volume holds no workspace to
+   * keep, null otherwise. Asked before the workspace is prepared: the
+   * preparer leaves a tree `restorePlan` then brings back alone, and prepares
+   * one that is there as for any claim with nothing to restore. A port
+   * without it never brings a workspace back.
+   */
+  workspaceRestore?(
+    claim: BootstrapClaimResponse,
+  ): Promise<CheckpointRef | null>;
   /**
    * Turns the claim into the config the runtime starts with: its restore
    * pointer, and the generation and identity the transcripts are kept under.

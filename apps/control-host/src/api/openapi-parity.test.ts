@@ -19,6 +19,7 @@ import type {
   AgentWorkspaceMcpService,
   ApiKeyService,
   AuditLogService,
+  AuthorizationPolicy,
   ConversationTurnListService,
   CredentialBindingService,
   DirectMessageReadService,
@@ -55,6 +56,7 @@ import type {
   SessionOutputService,
   SessionService,
   SessionShareService,
+  SessionStops,
   SettingsConsoleService,
   SettingsDocumentService,
   SkillRepositoryService,
@@ -144,6 +146,7 @@ import { registerSessionOutputRoutes } from "./routes/sessions/outputs.ts";
 import { registerPauseRoutes } from "./routes/sessions/pause.ts";
 import { registerPendingRoutes } from "./routes/sessions/pending.ts";
 import { registerReceiptRoutes } from "./routes/sessions/receipts.ts";
+import { registerRestartRoutes } from "./routes/sessions/restart.ts";
 import { registerSessionCleanupRoutes } from "./routes/sessions/session-cleanups.ts";
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
 import { registerTimelineRoutes } from "./routes/sessions/timeline.ts";
@@ -219,6 +222,12 @@ function apiApp() {
       registerPushRequestRoutes(router, {} as PushRequestService);
       registerPullRequestRoutes(router, {} as PullRequestService);
       registerInterruptRoutes(router, {} as InterruptService);
+      registerRestartRoutes(
+        router,
+        {} as AuthorizationPolicy,
+        {} as SessionStops,
+        {} as InterruptService,
+      );
       registerMemberRoutes(router, {} as MemberService, {} as InviteService);
       registerAgentRoutes(router, {} as AgentService);
       registerAgentIdentityRoutes(router, {
