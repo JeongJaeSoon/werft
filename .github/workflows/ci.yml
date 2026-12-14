@@ -418,7 +418,7 @@ jobs:
       - name: Tests of this part
         env:
           UNIT: ${{ matrix.unit }}
-          # A reused run plans no domains, but its parts are the web-only plan's.
+          # A reused run still plans domains, but its parts are the web-only plan's, so the domains are pinned to ["surface"].
           DOMAINS: ${{ needs.changes.outputs.reused != '' && '["surface"]' || needs.changes.outputs.domains }}
           ONLY: ${{ github.event.inputs.only || 'all' }}
         # An assignment, not process substitution, so a planner failure fails
