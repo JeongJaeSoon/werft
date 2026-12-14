@@ -16878,6 +16878,8 @@ export interface components {
                 }[];
                 /** @default 0 */
                 unlistened_dropped: number;
+                /** @default 0 */
+                unjudged_dropped: number;
             }[];
             recent: {
                 /** Format: uuid */

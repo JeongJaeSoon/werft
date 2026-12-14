@@ -32,6 +32,11 @@ export type EgressForwardRead = {
     tokenHash: Uint8Array;
     host: string;
     port: number;
+    /**
+     * The asking proxy holds an entry's methods and paths. Without it an
+     * address any entry narrows is unlisted.
+     */
+    entryRules: boolean;
   }): Promise<EgressForwardFinding>;
 };
 
