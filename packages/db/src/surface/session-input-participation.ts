@@ -13,6 +13,7 @@ import {
   lockChannelBindingsBeforeSession,
 } from "./emergency-stop-hold.ts";
 import { m1GateOpenForWrite } from "./m1-judgments.ts";
+import { createPostgresSessionLinkStore } from "./session-links.ts";
 
 /**
  * Slack's part in the acceptance of a session's input: the checks, locks and
@@ -80,6 +81,16 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
             sessionId,
             slackMessage: from?.place ?? null,
           });
+    },
+
+    async attachLink(tx, { linkId, sessionId }) {
+      const link = await createPostgresSessionLinkStore(tx).attachSession(
+        linkId,
+        sessionId,
+      );
+      if (link.sessionId !== sessionId) {
+        throw new Error(`Slack thread ${linkId} already holds another session`);
+      }
     },
 
     async handedOnEnded(tx, from) {

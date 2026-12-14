@@ -1011,6 +1011,33 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     );
   });
 
+  test("slack exports to the api's collector under the api's tenant rule, and reads none of the api's own trace settings", () => {
+    const { api, slack } = layeredServices<ComposeService>(LOCAL_LAYERS);
+    for (const key of [
+      "OTEL_TRACES_EXPORTER",
+      "OTEL_EXPORTER_OTLP_ENDPOINT",
+      "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+      "OTEL_EXPORTER_OTLP_PROTOCOL",
+      "OTEL_EXPORTER_OTLP_HEADERS",
+      "OTEL_EXPORTER_OTLP_TRACES_HEADERS",
+      "OTEL_TRACES_SAMPLER",
+      "OTEL_TRACES_SAMPLER_ARG",
+      "TRACE_TENANT_HEADER",
+      "TRACE_TENANT_HEADERS_FILE",
+      "TRACE_INSTALL_TENANT",
+    ]) {
+      expect(slack?.environment?.[key]).toBeDefined();
+      expect(slack?.environment?.[key]).toBe(api?.environment?.[key]);
+    }
+    for (const key of [
+      "OTEL_SERVICE_NAME",
+      "TRACE_INGEST_URL",
+      "TRACE_CONTENT_MODE",
+    ]) {
+      expect(slack?.environment).not.toHaveProperty(key);
+    }
+  });
+
   // After a host restart only services with a restart policy come back.
   // postgres, the API and LocalStack had none, so a rebooted single server
   // stayed down until `test-ops.sh start`. The API restarts in every stack,
@@ -3561,9 +3588,11 @@ describe("compose layers", () => {
   const S3_ONLY = ["S3_BUCKET", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"];
   // And what only LocalStack's does: on s3 no upstream is private.
   const LOCALSTACK_ONLY = ["EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST"];
+  // The reconciler copies a session fork's checkpoint with the bucket key.
   const holdsKey = (service: string, variable: string) =>
     service === "api" ||
-    (service === "maintenance" && variable.startsWith("AWS_"));
+    (["maintenance", "reconciler"].includes(service) &&
+      variable.startsWith("AWS_"));
   const S3_LAYERS = [...TEST_OPS_LAYERS, TEST_OPS_STORE_LAYERS.s3];
   const LOCALSTACK_LAYERS = [
     ...TEST_OPS_LAYERS,
@@ -4171,7 +4200,8 @@ describe("compose layers", () => {
           TEST_OPS_SECRETS.EGRESS_AUTHORIZER_TOKEN,
         );
       // The keys reach the API and nothing else, but for the bucket key the
-      // maintenance jobs hold and delete objects with.
+      // maintenance jobs hold and delete objects with and the reconciler
+      // copies them with.
       for (const [name, service] of Object.entries(services))
         for (const [variable, value] of Object.entries(API_KEYS))
           expect({
@@ -4547,7 +4577,8 @@ describe("compose layers", () => {
         expect(Object.keys(services[name]?.depends_on ?? {})).toContain(
           "localstack",
         );
-      // LocalStack's key signs for the API and the maintenance jobs alone.
+      // LocalStack's key signs for the API, the maintenance jobs and the
+      // reconciler alone.
       for (const [name, service] of Object.entries(services)) {
         if (name === "localstack") continue;
         for (const variable of S3_ONLY.slice(1))

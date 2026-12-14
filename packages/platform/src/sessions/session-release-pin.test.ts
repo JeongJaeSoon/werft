@@ -17,6 +17,7 @@ import {
   createAuthorizationPolicy,
   noAgentAuthority,
 } from "../access-control/policy.ts";
+import type { CallerLimitGate } from "../access-control/ports/agent-caller-limits-store.ts";
 import type { AgentContact } from "../access-control/ports/credential-binding-store.ts";
 import { releaseNotRunnableReason } from "../agents/agent-service.ts";
 import type { SessionCatalogView } from "../catalog/catalog.ts";
@@ -43,6 +44,7 @@ import {
   type SessionRecord,
 } from "./ports/session-unit-of-work.ts";
 import { createRepositoryAttachmentService } from "./repository-attachment-service.ts";
+import { createSessionForks } from "./session-forks.ts";
 import { createSessionService } from "./session-service.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000f1";
@@ -68,6 +70,8 @@ const IN_CEILING: RepositoryCeiling = {
   github_app_repositories: "listed",
 };
 
+const KNOWN_RELEASES = ["rel-1", "rel-app", "rel-active"];
+
 const unreached = async () => {
   throw new Error("not reached");
 };
@@ -77,7 +81,11 @@ function setup(
     unbound?: string[];
     contacts?: AgentContact[];
     /** What the acceptance finds: an earlier acceptance, or an unbind. */
-    accept?: "replayed" | "credential_unbound" | "unsupported";
+    accept?:
+      | "replayed"
+      | "credential_unbound"
+      | "unsupported"
+      | "fork_extensions_changed";
     catalog?: SessionCatalogView;
     /** The runtime release rel-1's snapshot names; absent, 0.3.270. */
     releaseRuntime?: string;
@@ -85,6 +93,8 @@ function setup(
     agentStatus?: "active" | "paused" | "archived";
     /** The release's approval; absent, approved. */
     approvedAt?: string | null;
+    /** The agent's active release; absent, the release named. */
+    activeRelease?: string | null;
     /** The session getSession and appendMessage find. */
     session?: SessionDetailRecord;
     /** What listSessions finds. */
@@ -110,6 +120,7 @@ function setup(
   const accepted: AcceptSessionInput[] = [];
   const appended: string[] = [];
   const asked: AuthorizationRequest[] = [];
+  const limitsAsked: Parameters<CallerLimitGate["startRefusal"]>[0][] = [];
   // The actions asked with record: false, kept out of the audit log.
   const unrecorded: string[] = [];
   const policy = createAuthorizationPolicy({
@@ -131,6 +142,12 @@ function setup(
       },
     },
     catalog: options.catalog ?? catalog,
+    callerLimits: {
+      startRefusal: async (input) => {
+        limitsAsked.push(input);
+        return null;
+      },
+    },
     releases: {
       agentGitHubSettings: async () => options.agentSettings ?? null,
       repositoryCeiling: async () =>
@@ -143,15 +160,22 @@ function setup(
           workspaceId,
           release,
         ),
+      activeReleaseOf: async (_workspaceId, releaseId) =>
+        KNOWN_RELEASES.includes(releaseId)
+          ? options.activeRelease === undefined
+            ? releaseId
+            : options.activeRelease
+          : null,
       async resolveRelease(_workspaceId, releaseId) {
-        if (releaseId !== "rel-1" && releaseId !== "rel-app") {
+        if (!KNOWN_RELEASES.includes(releaseId)) {
           throw new SessionServiceError("NOT_FOUND", "Resource not found");
         }
         return {
           id: releaseId,
           agent_id: AGENT,
+          // The active one was approved when it was activated.
           approved_at:
-            options.approvedAt === undefined
+            options.approvedAt === undefined || releaseId === "rel-active"
               ? "2026-01-01T00:00:00.000Z"
               : options.approvedAt,
           connection_id: "conn-1",
@@ -185,6 +209,9 @@ function setup(
           (input.credentialsUnbound && options.accept !== "replayed")
         ) {
           return { outcome: "credential_unbound", receiptId: RECEIPT };
+        }
+        if (options.accept === "fork_extensions_changed") {
+          return { outcome: options.accept };
         }
         return {
           outcome: options.accept ?? "accepted",
@@ -258,7 +285,15 @@ function setup(
     { kind: options.surface ?? "web" },
     "r",
   );
-  return { service, caller, accepted, appended, asked, unrecorded };
+  return {
+    service,
+    caller,
+    accepted,
+    appended,
+    asked,
+    unrecorded,
+    limitsAsked,
+  };
 }
 
 const body = { agent_release_id: "rel-1", repository_id: "app", message: "hi" };
@@ -314,6 +349,7 @@ describe("a session pinned to an agent release", () => {
         release_version_no: 1,
         release_label: null,
         release_is_active: true,
+        release_unapplied_reason: null,
         archived: false,
       },
     };
@@ -986,7 +1022,10 @@ describe("a session pinned to an agent release", () => {
   });
 
   test("refuses a release that was never approved with release_unapproved", async () => {
-    const { service, caller, accepted } = setup({ approvedAt: null });
+    const { service, caller, accepted } = setup({
+      approvedAt: null,
+      activeRelease: null,
+    });
     const error = await service
       .createSession(caller, {
         idempotencyKey: "k",
@@ -1000,14 +1039,147 @@ describe("a session pinned to an agent release", () => {
     expect(accepted[0]?.notRunnableReason).toBe("release_unapproved");
   });
 
-  test("an approved release starts while the agent is active, whether or not it is the active release", async () => {
-    const { service, caller, accepted } = setup();
+  test("an older release id starts the session on the agent's active release", async () => {
+    const { service, caller, accepted, asked, limitsAsked } = setup({
+      activeRelease: "rel-active",
+    });
     await service.createSession(caller, {
       idempotencyKey: "k",
       body,
     });
     expect(accepted).toHaveLength(1);
+    expect(accepted[0]?.agentReleaseId).toBe("rel-active");
     expect(accepted[0]?.notRunnableReason).toBeUndefined();
+    // Credentials and caller limits are judged on the release that runs.
+    expect(
+      asked
+        .filter((request) => request.action === "session.submit")
+        .map((request) => request.resource.release_id),
+    ).toEqual(["rel-active"]);
+    expect(limitsAsked.map((input) => input.releaseId)).toEqual(["rel-active"]);
+  });
+
+  test("a release id never approved starts on the agent's active release", async () => {
+    const { service, caller, accepted } = setup({
+      approvedAt: null,
+      activeRelease: "rel-active",
+    });
+    await service.createSession(caller, {
+      idempotencyKey: "k",
+      body,
+    });
+    expect(accepted[0]?.agentReleaseId).toBe("rel-active");
+    expect(accepted[0]?.notRunnableReason).toBeUndefined();
+  });
+
+  test("a preview stays on the release it names, not the active one", async () => {
+    const { service, caller, accepted } = setup({
+      approvedAt: null,
+      activeRelease: "rel-active",
+      agentAdmin: true,
+    });
+    await service.createSession(caller, {
+      idempotencyKey: "k",
+      body: { ...body, preview: true },
+    });
+    expect(accepted[0]?.agentReleaseId).toBe("rel-1");
+    expect(accepted[0]?.preview).toBe(true);
+  });
+
+  test("a fork's session starts on the agent's active release as any session does, not on the one its source ran, and is no preview", async () => {
+    const { service, caller, accepted } = setup({
+      activeRelease: "rel-active",
+    });
+    const forkId = "019a0000-0000-7000-8000-0000000f0a1c";
+    const forks = createSessionForks({
+      // The asker may still read the source session.
+      authorization: {
+        authorize: async () =>
+          ({ outcome: "allow", reason_code: "ok" }) as never,
+      },
+      forks: {
+        request: unreached,
+        refuseOpen: unreached,
+        find: async () => ({
+          failureReason: null,
+          firstInput: "do it on v2 too",
+          id: forkId,
+          origin: null,
+          // The release the source session was pinned to.
+          source: {
+            attachedRepositoryIds: null,
+            model: null,
+            releaseId: "rel-1",
+            repositoryId: "app",
+          },
+          sourceRevision: 3,
+          sourceSessionId: "019a0000-0000-7000-8000-0000000050a1",
+          status: "copied",
+        }),
+      },
+      sessions: service,
+    });
+
+    await forks.openForkedSession(caller, forkId);
+
+    expect(accepted).toHaveLength(1);
+    expect(accepted[0]).toMatchObject({
+      agentReleaseId: "rel-active",
+      fork: { id: forkId },
+      idempotencyKey: forkId,
+      message: "do it on v2 too",
+    });
+    expect(accepted[0]?.preview).toBeUndefined();
+  });
+
+  test("a fork whose session would start with other extensions than its source started with is answered CHECKPOINT_UNAVAILABLE with that reason, and the fork is failed", async () => {
+    const { service, caller } = setup({ accept: "fork_extensions_changed" });
+    const forkId = "019a0000-0000-7000-8000-0000000f0a1c";
+    const refused: { id: string; reason: string }[] = [];
+    const forks = createSessionForks({
+      authorization: {
+        authorize: async () =>
+          ({ outcome: "allow", reason_code: "ok" }) as never,
+      },
+      forks: {
+        request: unreached,
+        refuseOpen: async (_asker, id, reason) => {
+          refused.push({ id, reason });
+        },
+        find: async () => ({
+          failureReason: null,
+          firstInput: "do it on v2 too",
+          id: forkId,
+          origin: null,
+          source: {
+            attachedRepositoryIds: null,
+            model: null,
+            releaseId: "rel-1",
+            repositoryId: "app",
+          },
+          sourceRevision: 3,
+          sourceSessionId: "019a0000-0000-7000-8000-0000000050a1",
+          status: "copied",
+        }),
+      },
+      sessions: service,
+    });
+
+    const error = await forks
+      .openForkedSession(caller, forkId)
+      .catch((thrown: unknown) => thrown);
+
+    expect(error).toBeInstanceOf(SessionServiceError);
+    expect(error).toMatchObject({
+      code: "CHECKPOINT_UNAVAILABLE",
+      details: { reason_code: "extensions_changed" },
+    });
+    // What the person who asked is told: why, not only that it failed.
+    expect((error as Error).message).toBe(
+      "Nothing was opened: the agent's extensions changed after the source session started, so that session's saved work cannot be carried on in a new one",
+    );
+    // Failed for that reason, so that opening it again can say it again.
+    expect(refused).toEqual([{ id: forkId, reason: "extensions_changed" }]);
   });
 
   test("an unknown release is not found, and nothing is accepted", async () => {

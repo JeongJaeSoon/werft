@@ -20,6 +20,10 @@ import {
 import { type ReactNode, useState } from "react";
 import { memberSummariesQuery } from "../../api/queries.ts";
 import { useHasPermission } from "../../auth/guard.tsx";
+import {
+  REPOSITORY_INSTRUCTIONS_MAX_BYTES,
+  REPOSITORY_INSTRUCTIONS_WARN_LENGTH,
+} from "../../auth/limits.ts";
 import { useManagesAgent } from "../../components/agent-access.tsx";
 import { PreviewDialog } from "../../components/agent-preview.tsx";
 import { PrivateChannelsPending } from "../../components/private-channels-pending.tsx";
@@ -66,19 +70,30 @@ function turnsOn(detail: AgentDetail, release: AgentRelease): boolean {
 
 type Receipt = components["schemas"]["Receipt"];
 
-/** Why the release's conversation judgments read less of the instruction file than sessions do. */
+/**
+ * What the release's instruction file costs or lacks: unread, refused, or so
+ * long that every run pays for it. A long file only warns; the release and
+ * its sessions go ahead.
+ */
 function InstructionsNote({ release }: { readonly release: AgentRelease }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   // `== null`: an API from before the snapshot omits it mid-rollout.
   const snapshot = release.instructions_snapshot;
   if (snapshot == null) return null;
+  // Null on a release made before the length was kept: no warning.
+  const length = release.instructions_length ?? null;
   const note =
     snapshot.kind === "read_failed"
       ? t("agent.releases.instructionsReadFailed")
       : snapshot.kind === "refused"
-        ? t("agent.releases.instructionsRefused")
-        : snapshot.kind === "text" && snapshot.truncated
-          ? t("agent.releases.instructionsTruncated")
+        ? t("agent.releases.instructionsRefused", {
+            size: REPOSITORY_INSTRUCTIONS_MAX_BYTES / 1024,
+          })
+        : length !== null && length > REPOSITORY_INSTRUCTIONS_WARN_LENGTH
+          ? t("agent.releases.instructionsLong", {
+              length: length.toLocaleString(locale),
+              warn: REPOSITORY_INSTRUCTIONS_WARN_LENGTH.toLocaleString(locale),
+            })
           : null;
   return note === null ? null : (
     <Text as="span" variant="sub" className="wrap-anywhere">

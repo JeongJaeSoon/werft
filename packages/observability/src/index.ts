@@ -11,7 +11,9 @@ export {
   sanitizeText,
 } from "@werft-ai/system";
 export {
+  type CollectorSettings,
   type ContentMode,
+  parseCollectorSettings,
   parseTracingSettings,
   type TracingSettings,
   traceCollectorEndpoint,
