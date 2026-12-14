@@ -41,6 +41,8 @@ export type ThreadRoute =
 /** What a message that opens the link's session starts it with. */
 export type ThreadOpening = {
   message: string;
+  /** The session's name; absent for one derived from the message. */
+  title?: string;
   /** The repository the session works in; absent for the release's own. */
   repositoryId?: string;
   shareScope: "private" | "private_channel" | undefined;
@@ -210,6 +212,7 @@ export function createThreadSessionRouter(deps: {
         body: {
           agent_release_id: link.releaseId,
           message: opening.message,
+          ...(opening.title === undefined ? {} : { title: opening.title }),
           ...(opening.repositoryId === undefined
             ? {}
             : { repository_id: opening.repositoryId }),

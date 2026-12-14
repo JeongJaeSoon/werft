@@ -350,6 +350,8 @@ export async function runRoutinePass(
           link,
           {
             message,
+            // Named as its routine: every run's message starts the same.
+            title: routine.name,
             shareScope: shareScopeOf({
               dm: false,
               channelKind: place.channelKind,

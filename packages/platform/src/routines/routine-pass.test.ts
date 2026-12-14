@@ -459,6 +459,7 @@ describe("runRoutinePass", () => {
     });
     expect(opening).toEqual({
       message: `${ROUTINE_RUN_FIRST_LINE}\n\n${world.routine.instructions}`,
+      title: "Monday pull requests",
       shareScope: undefined,
       parent: { conversationId: world.conversationId },
     } as ThreadOpening);
@@ -481,6 +482,7 @@ describe("runRoutinePass", () => {
     expect(world.opened.map(({ opening }) => opening)).toEqual([
       {
         message: `${ROUTINE_RUN_FIRST_LINE}\n\n${world.routine.instructions}`,
+        title: "Monday pull requests",
         shareScope: "private_channel",
         parent: { conversationId: world.conversationId },
       } as ThreadOpening,

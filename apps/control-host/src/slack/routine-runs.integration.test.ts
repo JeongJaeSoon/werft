@@ -647,6 +647,24 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
     expect(routine.instructions).toBe(INSTRUCTIONS);
   });
 
+  test("the run's session is named as its routine, not from the first line every run starts with", async () => {
+    const fixture = await agentInSlack();
+    const routine = await routineOf(fixture);
+    await pass();
+    await sendOutbox();
+    await pass();
+    expect(
+      await db
+        .select({
+          title: schema.sessions.title,
+          titleSource: schema.sessions.titleSource,
+        })
+        .from(schema.sessions)
+        .where(eq(schema.sessions.workspaceId, fixture.workspaceId)),
+    ).toEqual([{ title: routine.name, titleSource: "user" }]);
+    expect(routine.name).toBe("Monday pull requests");
+  });
+
   test("a channel that listens to nothing, with the agent's conversation switch off, still runs its routine", async () => {
     const fixture = await agentInSlack();
     await db
