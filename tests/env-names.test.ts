@@ -489,7 +489,10 @@ const UNSEEN: Readonly<Record<string, string>> = {
 };
 
 /** Each name added since, with why it cannot be a setting or a code constant. */
-const ADDED: Readonly<Record<string, string>> = {};
+const ADDED: Readonly<Record<string, string>> = {
+  GIT_HTTP_PROXY_AUTHMETHOD:
+    "git's own variable, written into the engine's environment and never read: it makes the git a tool runs send the egress report token to the proxy with its first request. Its value is a code constant, and no operator sets it",
+};
 
 /**
  * Service files that index the environment by a variable, each with the

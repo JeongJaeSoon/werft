@@ -138,5 +138,14 @@ export const workerCapabilitiesSchema = z
      * worker without the key is bound by the first `/forward` question.
      */
     egress_start_bind: z.literal(true).optional(),
+    /**
+     * A claim may carry `workspace_restore`, a checkpoint whose conversation
+     * is given up: the worker starts a new engine session, keeps a sound
+     * checkout it finds on the volume as it is, and where there is none
+     * brings back that checkpoint's workspace alone (`/restore-plan` with
+     * `workspace_only`). A worker without the key is not handed such a
+     * session: it would clone anew where the volume is gone.
+     */
+    workspace_restore: z.literal(true).optional(),
   })
   .strict();

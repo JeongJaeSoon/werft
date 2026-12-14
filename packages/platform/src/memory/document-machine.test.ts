@@ -20,10 +20,10 @@ const shown = (move: MemoryFileMove) =>
       ? `${move.to}, ${move.current}`
       : move.to;
 
-// docs/architecture/state-machines.md, "5. 기억 파일", read cell by cell.
+// document-machine.transitions.md, read cell by cell.
 function documentedTable(): string {
   const doc = readFileSync(
-    new URL("../../../../docs/architecture/state-machines.md", import.meta.url),
+    new URL("./document-machine.transitions.md", import.meta.url),
     "utf8",
   );
   const section = doc.slice(doc.indexOf("## 5. 기억 파일"));

@@ -29,6 +29,17 @@ export type EgressForwardAnswer =
     }
   | { decision: "deny"; reason: "not_listed" | "credential_route" | "stale" };
 
+/** Whose attempt an allowed connection is, as the proxy's line names it. */
+export type EgressWhoAnswer = {
+  identity: {
+    workspace_id?: string;
+    session_id: string;
+    attempt_id: string;
+    turn_id?: string;
+    agent_id?: string;
+  } | null;
+};
+
 export type EgressForwardOutcome =
   | { kind: "answer"; answer: EgressForwardAnswer }
   /** Not judged: the installation's own hosts are not told yet. */
@@ -231,6 +242,39 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
         });
       }
       return { bound: false, elsewhere: found.outcome === "moved" };
+    },
+
+    /**
+     * Whose attempt a token the proxy let through is, for its log line. Only
+     * a token held to the asking address names anyone: one shown from
+     * elsewhere, or not bound yet, could put another session's name on a
+     * connection. Reads only: it binds and revokes nothing.
+     */
+    async who(question: {
+      tokenHash: Uint8Array;
+      client: EgressClientAddress;
+    }): Promise<EgressWhoAnswer> {
+      const found = await deps.read.identity({ tokenHash: question.tokenHash });
+      if (
+        found === null ||
+        found.binding === null ||
+        egressClientAddressOf(found.binding) !== question.client
+      ) {
+        return { identity: null };
+      }
+      return {
+        identity: {
+          ...(found.workspaceId === null
+            ? {}
+            : { workspace_id: found.workspaceId }),
+          session_id: found.sessionId,
+          attempt_id: found.attemptId,
+          ...(found.turnSequence === null
+            ? {}
+            : { turn_id: String(found.turnSequence) }),
+          ...(found.agentId === null ? {} : { agent_id: found.agentId }),
+        },
+      };
     },
   };
 }

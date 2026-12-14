@@ -1,43 +1,77 @@
 ---
-title: "SDK behavior in detail"
-description: "The contracts @werft-ai/sdk keeps for retries, errors, the event stream, turn waiting, close and push"
+title: "TypeScript SDK Reference"
+description: "Client options, methods, error classes, retries, streaming, turn waiting, closing, and push contracts for @werft-ai/sdk."
 ---
 
-This page describes how `@werft-ai/sdk` wraps the rules of the HTTP API. How to use it is in [Install the SDK](/getting-started/install) and [Client settings and errors](/getting-started/client); this page covers only the finer contracts underneath. The rules of the HTTP API itself (scopes, `Idempotency-Key`, error codes, the event stream) are defined by the [API use-case guide](/reference/api-guide). Everything below is what the code in `packages/sdk` confirms.
+This reference gives SDK developers the client options, wrapped methods, error classes, retry rules, and runtime contracts for `@werft-ai/sdk`. For installation and a first runnable script, see [Quickstart](/getting-started/quickstart); for the underlying HTTP API rules, see [API use-case guide](/reference/api-guide).
 
-## Client and types
+## Client options [#client-options]
 
-- `apiKey` is sent only as `Authorization: Bearer <key>`. It appears in no error message, in `inspect` or in JSON.
-- Types are taken from the types generated from OpenAPI, with names added. The enums in response types are open unions, so a new value from the server (a new state, a new error code) does not break the types or the code. Request types are closed.
-- The SDK does not check response bodies against the API contract, so a new field the server adds to a response does not make it fail. Response checks belong to `validate` in `@werft-ai/client`.
-- `sessions.list` and `turns.list` give the first page when you `await` them and every item when you `for await` them. `page.nextPage()` is `null` on the last page.
-- The caller passes `expected_revision` for pause, resume, terminate and close. The SDK does not read and fill it in, and it does not resend automatically on `REVISION_CONFLICT`.
-- `limits.get` (`GET /v1/limits`) can be read only by a signed-in workspace admin. Calling it with an API key returns 403.
+```ts
+import { Werft } from "@werft-ai/sdk";
 
-## Retries and Idempotency-Key
+const werft = new Werft({
+  baseUrl: "https://werft.example.com",
+  apiKey: process.env.WERFT_API_KEY,
+  maxRetries: 2,
+  timeoutMs: 60_000,
+});
+```
 
-- It retries on: `retryable: true` in the response body, a 502 or 504 that is not an API error body (a proxy response), and a connection failure or attempt timeout where no response was read.
-  - After a connection failure, a timeout, or a 502 or 504 that is not an API error body, it resends only GET requests and commands that have an `Idempotency-Key`. `openPullRequest` and `commentPullRequest` have no key and the server may already have run them, so they are not resent.
-- It does not retry on: any 409 and 500. Any other API error is resent only when `retryable` in the response body is `true`; a 4xx with `retryable: true` is retried too (429 included).
-- Wait time: if `Retry-After` is present, that value is used. If it exceeds `maxRetryDelayMs` (60 seconds by default), the call fails at once without waiting and puts the value in the error's `retryAfterMs`. Without it, the wait is random within `min(0.5s·2^n, 8s, maxRetryDelayMs)`.
-- `waitForTurn`, `waitForReceipt` and `waitForPushRequest` pass a retryable read failure on to the next check. If that error has `Retry-After`, the next check comes after that time, and an incoming event does not bring it forward.
-- A command that needs a key settles on one key per call (the `idempotencyKey` you passed, or else a new value) and sends the same key on every retry of that call. When the same request is sent again with the same key, the server runs the command once.
-- The default key of `sessions.requests.answer` is `answer:<request_id>`. A request has only one answer.
-- To keep retrying after a process restart, save the error's `idempotencyKey` and pass it back as `{ idempotencyKey }`.
-
-## Errors
-
-There is one error class per way of failing. Server errors are told apart by `code`.
-
-| Class | When | Main fields |
+| Option | Default | Meaning |
 | --- | --- | --- |
-| `APIError` | The server answered with an error | `status`, `code` (the server's `error.code` as is), `retryable`, `requestId`, `details`, `retryAfterMs` |
-| `ConnectionError` | No response was read. It is unknown whether the command ran | `code: "NETWORK_ERROR"` |
-| `TimeoutError` | An attempt exceeded `timeoutMs` | `code: "TIMEOUT"` |
-| `AbortedError` | The caller's `signal` aborted | `name: "AbortError"`, `cause` is the signal's reason |
-| `TurnBlockedError` | Only in `waitForTurn`. The session is `paused`, `stopped`, `recovery_required` or `closed`, so the turn cannot end on its own | `details.admission_state` |
+| `baseUrl` | `WERFT_BASE_URL` | Server URL (required, no hosted default) |
+| `apiKey` | `WERFT_API_KEY` | Sent only as `Authorization: Bearer` |
+| `maxRetries` | `2` | Retries after the first attempt |
+| `maxRetryDelayMs` | `60000` | Maximum single wait in ms |
+| `timeoutMs` | `60000` | Per-attempt timeout in ms (excludes streams) |
+| `defaultHeaders` | none | Shared headers (cannot set `Authorization` or `Idempotency-Key`) |
+| `fetch` | global `fetch` | Custom fetch function for proxies or tests |
+| `dangerouslyAllowBrowser` | `false` | Allow construction where `window` exists |
+| `allowInsecureHttp` | `false` | Allow `http://` to non-loopback hosts |
 
-All extend `WerftError` and carry `attempts`. The errors of a command that has a key, abort included, carry `idempotencyKey`. The `TypeError` that header validation throws before the key is settled has none.
+`apiKey` never appears in error messages, `inspect`, or JSON output. Types are generated from OpenAPI with open response enums so new server values do not break callers, while request types remain closed. The SDK does not schema-validate response bodies; validation belongs to `validate` in `@werft-ai/client`.
+
+`sessions.list` and `turns.list` return the first page on `await` (`page.nextPage()` is `null` on the last page) and iterate all items with `for await`. Callers must supply `expected_revision` for `pause`, `resume`, `terminate`, and `close`; the SDK never auto-fills it or retries `REVISION_CONFLICT`. `limits.get` (`GET /v1/limits`) requires a signed-in workspace admin and returns 403 with an API key.
+
+## Using a separate approval key [#separate-approval-key]
+
+`withOptions` creates a second client inheriting the existing configuration.
+
+```ts
+const approver = werft.withOptions({
+  apiKey: process.env.WERFT_APPROVER_API_KEY,
+});
+```
+
+Only a person signed in to the web console or Slack can answer permission requests and questions; personal and agent API keys receive `403 FORBIDDEN` ([Waiting for approval and resuming](/sessions/waiting-and-resume)). An agent key creates sessions on its own `agent_release_id` and needs `sessions:read`, `sessions:write`, and `sessions:control`. Pull requests can be opened by a key with `sessions:write` or a separate key with `sessions:read` and `sessions:approve` whose owner is in the session's share scope. See the [push sample README](https://github.com/JeongJaeSoon/werft/blob/main/examples/sdk-push/README.md) for setup and output.
+
+## Wrapped methods
+
+Field names use the HTTP API's snake_case. Web-only management APIs (agents, members, keys) are not wrapped.
+
+| Methods | Purpose | Guide |
+| --- | --- | --- |
+| `sessions.create` · `get` · `list` · `usage` · `share` | Create, read, list, usage, and share sessions | [Start a session](/sessions/start) |
+| `sessions.messages.send`, `sessions.turns.get` · `list` | Send follow-up messages and read turns | [Send a message](/messages/send) |
+| `sessions.events.stream` | Subscribe to the SSE event stream | [Receiving a stream](/messages/streaming) |
+| `sessions.requests.list` · `answer` | List and answer pending requests | [Waiting and resuming](/sessions/waiting-and-resume) |
+| `sessions.interrupt` · `pause` · `resume` · `terminate` · `close` | Control and close sessions | [Lifecycle](/sessions/lifecycle), [Close](/sessions/close) |
+| `sessions.recoveryDecisions.create` | Submit a recovery decision | [Lifecycle](/sessions/lifecycle) |
+| `sessions.pushRequests.create` · `list` · `get` · `openPullRequest` · `commentPullRequest` | Push requests and pull requests | [Push requests and receipts](/approvals/request) |
+| `receipts.get`, `auth.me`, `connections.list`, `limits.get`, `root.get` | Receipts, auth, connections, limits, root | [Push requests and receipts](/approvals/request) |
+
+## Errors [#errors]
+
+All error classes extend `WerftError` and include `attempts`. Keyed mutation errors also include `idempotencyKey` (including on abort, except `TypeError` thrown during header validation before a key is settled). Match server errors with `isApiError(error, code)`.
+
+| Class | When thrown | Main fields |
+| --- | --- | --- |
+| `APIError` | Server returned an error response | `status`, `code`, `retryable`, `requestId`, `details`, `retryAfterMs` |
+| `ConnectionError` | Connection failed before reading a response | `code: "NETWORK_ERROR"` |
+| `TimeoutError` | Attempt exceeded `timeoutMs` | `code: "TIMEOUT"` |
+| `AbortedError` | Caller's `signal` aborted | `name: "AbortError"`, `cause` |
+| `TurnBlockedError` | Session cannot finish the turn in `waitForTurn` | `details.admission_state` |
 
 ```ts
 import { isApiError } from "@werft-ai/sdk";
@@ -46,11 +80,20 @@ try {
   await werft.sessions.pause(id, { expected_revision: revision });
 } catch (error) {
   if (isApiError(error, "REVISION_CONFLICT")) {
-    // Someone else changed the session. Read it again and decide.
+    console.log(`${error.status} ${error.code}`);
+  } else {
+    throw error;
   }
-  throw error;
 }
 ```
+
+## Retries and Idempotency-Key [#retries-and-idempotency-key]
+
+The SDK retries errors whose response body sets `retryable: true` (including 429), proxy 502/504 responses without an API error body, connection failures where no response was read, and attempt timeouts. Proxy 502/504, connection failures, and timeouts are retried only for `GET` requests and commands with an `Idempotency-Key`; keyless `openPullRequest` and `commentPullRequest` are never resent on a lost response. All 409 responses, 500 responses, and non-retryable 4xx responses are never retried.
+
+When `Retry-After` is present, the SDK waits that long; if it exceeds `maxRetryDelayMs` (60s default), the call fails immediately and records `retryAfterMs` on the error. Otherwise it waits randomly within `min(0.5s·2^n, 8s, maxRetryDelayMs)`. `waitForTurn`, `waitForReceipt`, and `waitForPushRequest` defer retryable read errors to the next poll and honor `Retry-After` even if an SSE event arrives earlier.
+
+For keyed commands, the SDK settles one key per call (caller `{ idempotencyKey }` or generated) and reuses it across retries. `sessions.requests.answer` defaults to `answer:<request_id>`. To resume retrying safely after a process restart, persist `error.idempotencyKey` and pass it back as `{ idempotencyKey }`.
 
 ## Event stream
 
@@ -59,18 +102,13 @@ const stream = werft.sessions.events.stream(sessionId, { lastEventId, signal });
 for await (const event of stream) {
   console.log(event.kind, event.turn_id, event.payload);
 }
-// Save stream.lastEventId and another process can receive from right after it.
 ```
 
-- When the connection drops, it reconnects with `Last-Event-ID` and receives from right after that event.
-- It does not close by itself when a turn or the session ends. End it with `signal` or `stream.close()`.
-- 400, 401, 403, 404 and 410 stop the repetition and throw an `APIError`.
-- When more than 10,000 events are unread, it hands over all the events it already holds and then throws a `WerftError` with `code: "STREAM_OVERFLOW"`. The events it handed over are continuous, so reopening with `stream.lastEventId` misses none.
-- Opening without `lastEventId` receives the whole session again from the start. Each owner can open only a limited number of streams (429 beyond that).
+The stream reconnects with `Last-Event-ID` and stays open even after a turn or session finishes; close it with `signal` or `stream.close()`. HTTP 400, 401, 403, 404, and 410 stop iteration and throw `APIError`. If unread events exceed 10,000, the stream yields buffered events and throws `WerftError` (`code: "STREAM_OVERFLOW"`), allowing gapless resume from `stream.lastEventId`. Omitting `lastEventId` replays from the start, and exceeding the per-owner concurrent stream limit returns 429.
 
-## Waiting for a turn and answering permission requests
+## Waiting for turns and pending requests
 
-`waitForTurn` checks over REST every 2 seconds until the turn ends. In the same loop it passes the session's pending requests to your handlers.
+`waitForTurn` polls REST every 2 seconds until the turn finishes and passes pending requests to `onRequest` in the same loop.
 
 ```ts
 import { type PendingRequestHandlers, waitForTurn } from "@werft-ai/sdk";
@@ -87,72 +125,39 @@ const turn = await waitForTurn(werft, sessionId, turnId, {
   signal: AbortSignal.timeout(30 * 60_000),
   onRequest: approvals,
   onAnswer: (outcome) => console.log(outcome.request_id, outcome.outcome),
-  events: { onEvent: (event) => console.log(event.kind) }, // optional: wake up as soon as an event arrives
+  events: { onEvent: (event) => console.log(event.kind) },
 });
-console.log(turn.status); // "failed" is a value, not an error
+console.log(turn.status);
 ```
 
-- The turn counts as ended when `status` of `GET …/turns/{turn_id}` is terminal (`completed`, `failed`, `interrupted`, `cancelled`, `outcome_unknown`) or `ended_at` is set. The `result` event is not the completion check.
-- The handler is a security boundary. Allow only an exactly matching input and deny the rest. A denial needs a `reason` by type.
-- If the handler returns `undefined`, or there is no handler for that kind, the request stays open for a person in the console or Slack.
-- The outcome of an answer (`AnswerOutcome`): `accepted` (stored; the receipt may fail later), `left_open`, `too_late` (`REQUEST_EXPIRED`, `REQUEST_STALE`), `conflict` (another answer was stored first).
-- To answer, the key needs `sessions:approve`. Without it the wait fails with 403. `sessions.requests.answer`, `answerPending` and `onRequest` of `waitForTurn` answer with the client's key. A workspace key (personal or agent) gets 403 `FORBIDDEN` (`reason_code: role`) even with `sessions:approve`; only a caller outside a workspace (the development server's operator key) can answer with them. Otherwise wait without handlers, and a person signed in to the web console or Slack answers.
-- The only deadline is `signal`. If you wait with a question left open, you wait until a person answers.
-- Turning on `events` uses one more stream. If the stream fails, polling continues.
+A turn is done when `GET …/turns/{turn_id}` reports a terminal `status` (`completed`, `failed`, `interrupted`, `cancelled`, or `outcome_unknown`) or `ended_at` is set; a `result` event does not mark completion. Treat `onRequest` as a security boundary: allow only exact matches and return `deny` with a `reason` for everything else. Returning `undefined` or omitting a kind leaves the request open for humans in the web console or Slack.
 
-To handle requests once, use `answerPending(werft, sessionId, approvals)`.
+`AnswerOutcome` is `accepted`, `left_open`, `too_late` (`REQUEST_EXPIRED` or `REQUEST_STALE`), or `conflict`. Answering via API requires `sessions:approve`, and personal/agent workspace keys still receive `403 FORBIDDEN` (`reason_code: role`); outside a development server's operator key, wait without a handler so humans answer in the UI. `signal` is the sole deadline. Enabling `events` opens an extra stream to wake polling earlier and falls back to polling on failure. Use `answerPending(werft, sessionId, approvals)` for a single pass.
 
-## Closing a session (close)
+## Closing sessions and push
 
-This ends a session whose work is done. Unlike terminate, nothing is killed. The running turn ends, the checkpoint is committed, and then the session becomes `closed`. The scope is `sessions:control`.
+`sessions.close` lets the active turn finish, commits a checkpoint, and moves the session to `closed` (`sessions:control`). While `closing` (`isClosing(session)`), new messages and most controls fail with `409 SESSION_CLOSING`, whereas `terminate` supersedes `close` (marking the close receipt `CONTROL_SUPERSEDED`). If draining exceeds 60 seconds, attention becomes `CLOSE_BLOCKED` (`closeBlocked(session)`). Queued inputs are cancelled on commit (`cancelled_turn_count`). An agent closing its own session from inside a turn must not wait on the receipt.
 
 ```ts
-import { closeBlocked, closeResult, waitForReceipt } from "@werft-ai/sdk";
+import { closeResult, waitForPushRequest, waitForReceipt } from "@werft-ai/sdk";
 
 const { revision } = await werft.sessions.get(sessionId);
 const accepted = await werft.sessions.close(sessionId, {
   expected_revision: revision,
   reason: "script finished",
 });
-const receipt = await waitForReceipt(werft, accepted.receipt_id, {
-  signal: AbortSignal.timeout(10 * 60_000),
-});
+const receipt = await waitForReceipt(werft, accepted.receipt_id, { signal });
 console.log(receipt.status, closeResult(receipt));
-// { resulting_admission_state: "closed", checkpoint_revision: 3, cancelled_turn_count: 0 }
-```
 
-- While closing, the session is `closing` (`isClosing(session)`). A message and most controls sent then get 409 `SESSION_CLOSING`. Terminate is accepted while closing and overtakes the close; the close receipt fails with `CONTROL_SUPERSEDED`.
-- If the drain takes more than 60 seconds, the session `attention` becomes `CLOSE_BLOCKED` (`closeBlocked(session)` gives that reason). With an open question or approval request, close waits until you answer it or interrupt the turn. So give `waitForReceipt` a deadline through `signal`.
-- Input that was waiting is cancelled when the close commits (`cancelled_turn_count`). A message or control after the close gets 409 `SESSION_CLOSED`.
-- An agent that closes its own session inside its own turn does not wait for the receipt, because the drain waits for that turn to end.
-
-## Push
-
-```ts
-import { waitForPushRequest } from "@werft-ai/sdk";
-
-// The agent's push policy approves it as it is made.
 const push = await werft.sessions.pushRequests.create(sessionId);
 const done = await waitForPushRequest(werft, sessionId, push.id, { signal });
-if (done.state === "pushed")
+if (done.state === "pushed") {
   await approver.sessions.pushRequests.openPullRequest(sessionId, push.id);
+}
 ```
 
-There is no method to approve or reject a push: no person does. If the agent's push policy does not allow a push to the repository, `create` fails with 403 `FORBIDDEN` (`repository_not_allowed`) and no request is made.
+Push has no human approval or rejection method. When the agent's push policy permits the repository, `pushRequests.create` approves immediately; otherwise it fails with `403 FORBIDDEN` (`repository_not_allowed`) without creating a request.
 
-## Versions
+## Versions and examples
 
-- The SDK version (`SDK_VERSION`) is the package's own semver. See the published versions with `npm view @werft-ai/sdk dist-tags`.
-- `API_SPEC_VERSION` is the `info.version` of the spec the types were generated from. It is not compared with the server version at runtime.
-- The SSE envelope reads only `schema_version` 1 (`SUPPORTED_SSE_SCHEMA_VERSIONS`).
-
-## Where the rest is
-
-| Content | Location |
-| --- | --- |
-| Installing, creating a client with a server address and an API key | [Install the SDK](/getting-started/install) |
-| The first script: create a session, answer a permission request, close | [Create your first session](/getting-started/quickstart), [Permission requests and closing](/getting-started/first-session) |
-| Client options, a separate key for approvals, wrapped APIs, examples in the repository | [Client settings and errors](/getting-started/client) |
-| Receiving the event stream | [Receiving a stream](/messages/streaming) |
-| Methods for sessions, messages and approvals | [Sessions](/sessions/start), [Messages](/messages/send), [Push](/approvals/request) |
-| Samples by use case | [SDK samples](/reference/examples) |
+The package exports `SDK_VERSION`, `API_SPEC_VERSION` (from the OpenAPI spec, not checked against the server at runtime), and `SUPPORTED_SSE_SCHEMA_VERSIONS` (`schema_version` 1). Check published versions with `npm view @werft-ai/sdk dist-tags`, and browse runnable scenarios in [SDK examples](/reference/examples).

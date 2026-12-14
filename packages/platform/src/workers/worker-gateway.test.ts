@@ -2567,6 +2567,65 @@ describe("WorkerGateway", () => {
     expect(seen).toEqual([null]);
   });
 
+  test("restorePlan for a workspace alone plans the pointer a restart kept, and none where the session keeps none", async () => {
+    const pointer = {
+      committedAt: new Date("2026-09-23T00:00:00Z"),
+      manifestRef: "sessions/s/checkpoints/0000000000/att_1/m.json",
+      manifestSha256: "a".repeat(64),
+      revision: 0,
+      turnId: "1",
+    };
+    const seen: unknown[] = [];
+    const gatewayOver = (kept: boolean) =>
+      createWorkerGateway({
+        work: work({
+          async checkpointStateAtomic() {
+            return {
+              outcome: "ok",
+              pointer,
+              // Retired: no conversation is restored from it.
+              restorable: false,
+              ...(kept ? { workspaceRestore: true as const } : {}),
+              pendingReason: null,
+            };
+          },
+          // A workspace plan is no resume: nothing of one is failed or
+          // recorded for it.
+          failResumeAtomic: unimplemented,
+          recordRestoreBaseAtomic: unimplemented,
+        }),
+        catalog: { connections: {}, repositories: {} },
+        checkpoints: acceptAllCheckpoints,
+        checkpointProtocol: {
+          requestCheckpoint: unimplemented,
+          async getRestorePlan(input) {
+            seen.push({
+              pointer: input.pointer?.revision ?? null,
+              workspaceOnly: input.workspaceOnly,
+            });
+            return { status: "none" };
+          },
+        },
+        options: {
+          sessionBudget: { costUsd: 1_000, tokens: null },
+          leaseTtlMs: 30_000,
+        },
+      });
+    const asked = {
+      ...scope,
+      runtime: fingerprint,
+      workspace_only: true as const,
+    };
+
+    await gatewayOver(true).restorePlan(principal, asked);
+    await gatewayOver(false).restorePlan(principal, asked);
+
+    expect(seen).toEqual([
+      { pointer: 0, workspaceOnly: true },
+      { pointer: null, workspaceOnly: true },
+    ]);
+  });
+
   test("restorePlan judges with the earlier builds the configured images of the worker's build name", async () => {
     const asked: unknown[] = [];
     const builds: unknown[] = [];

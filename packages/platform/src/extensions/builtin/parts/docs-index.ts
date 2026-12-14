@@ -31,7 +31,7 @@ export type DocsSection = {
 };
 
 export type DocsPage = {
-  /** The page's path on the site, without language: `getting-started/install`, `` for the home page. */
+  /** The page's path on the site, without language: `getting-started/quickstart`, `` for the home page. */
   slug: string;
   language: DocsLanguage;
   /** The file it was read from; a page not translated yet is its Korean source. */
