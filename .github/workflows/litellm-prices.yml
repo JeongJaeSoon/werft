@@ -78,10 +78,13 @@ jobs:
           permission-contents: write
           permission-pull-requests: write
       # Also when the token failed: the issue step below runs from the checkout.
+      # It keeps no credential in the repository's git config: the later steps
+      # (install, scripts) must not be able to read the app's token from it.
+      # The repository is public, so reading it needs no token.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: ${{ !cancelled() }}
         with:
-          token: ${{ steps.app.outputs.token || github.token }}
+          persist-credentials: false
       - uses: ./.github/actions/bun-setup
       - run: scripts/bun-install.sh --frozen-lockfile
       - name: Move the pin
@@ -128,9 +131,13 @@ jobs:
       - name: Push the branch
         if: steps.move.outputs.branch != '' && steps.move.outputs.pushed != 'true'
         env:
+          # The only step that pushes: the token reaches git through the gh
+          # credential helper, never through a URL or the git config.
+          GH_TOKEN: ${{ steps.app.outputs.token }}
           BRANCH: ${{ steps.move.outputs.branch }}
           COMMIT: ${{ steps.move.outputs.commit }}
         run: |
+          gh auth setup-git
           git checkout -b "$BRANCH"
           git add -- "$FILE"
           git -c user.name='github-actions[bot]' \

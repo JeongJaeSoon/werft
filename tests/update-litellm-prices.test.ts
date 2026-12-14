@@ -303,7 +303,7 @@ describe("the weekly job that proposes a moved pin", () => {
     name?: string;
     if?: string;
     uses?: string;
-    with?: Record<string, string>;
+    with?: Record<string, string | boolean>;
     env?: Record<string, string>;
   };
   const { jobs } = Bun.YAML.parse(
@@ -342,10 +342,10 @@ describe("the weekly job that proposes a moved pin", () => {
       "permission-pull-requests": "write",
     });
     expect(checkout?.uses).toMatch(/^actions\/checkout@[0-9a-f]{40}$/);
-    expect(checkout?.with?.token).toBe(
-      expr("steps.app.outputs.token || github.token"),
-    );
     expect(step("Open the pull request").env?.GH_TOKEN).toBe(
+      expr("steps.app.outputs.token"),
+    );
+    expect(step("Push the branch").env?.GH_TOKEN).toBe(
       expr("steps.app.outputs.token"),
     );
     // No other job of the workflow is given the app's key.
@@ -354,6 +354,15 @@ describe("the weekly job that proposes a moved pin", () => {
       expect(job.environment).toBeUndefined();
       expect(JSON.stringify(job)).not.toContain("LITELLM_PRICES_APP");
     }
+  });
+
+  test("the checkout leaves no token in the git config, and only the push and the pull request steps get the app's", () => {
+    const checkout = update?.steps[1];
+    expect(checkout?.with).toEqual({ "persist-credentials": false });
+    const holders = (update?.steps ?? [])
+      .filter((s) => JSON.stringify(s).includes("steps.app.outputs.token"))
+      .map((s) => s.name);
+    expect(holders).toEqual(["Push the branch", "Open the pull request"]);
   });
 
   test("its own token only reads and files the issue, also when the app gives no token", () => {
