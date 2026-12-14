@@ -269,6 +269,7 @@ describe("routine store", () => {
       "place_unreachable",
       "thread_work_stopped",
       "budget_refused",
+      "membership_unconfirmed",
     ] as const;
     const recorded: unknown[] = [];
     for (const reason of reasons) {

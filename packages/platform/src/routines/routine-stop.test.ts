@@ -26,6 +26,7 @@ describe("countsTowardStop", () => {
       place_unreachable: true,
       thread_work_stopped: true,
       budget_refused: true,
+      membership_unconfirmed: false,
     };
     for (const [reason, counts] of Object.entries(table)) {
       expect([reason, countsTowardStop(reason as RoutineSkipReason)]).toEqual([
@@ -69,6 +70,23 @@ describe("nextFailStreak", () => {
     });
   });
 
+  test("a Slack that could not say who is in the channel, three times in a row, does not stop the routine, and between failures neither counts nor clears them", () => {
+    expect(
+      streakOf([
+        "membership_unconfirmed",
+        "membership_unconfirmed",
+        "membership_unconfirmed",
+      ]),
+    ).toEqual({ streak: 0, stop: false });
+    expect(nextFailStreak(2, "membership_unconfirmed")).toEqual({
+      streak: 2,
+      stop: false,
+    });
+    expect(
+      streakOf(["failed", "failed", "membership_unconfirmed", "failed"]),
+    ).toEqual({ streak: 3, stop: true });
+  });
+
   test("one success in between clears the streak", () => {
     expect(streakOf(["failed", "failed", "succeeded", "failed"])).toEqual({
       streak: 1,
@@ -88,13 +106,19 @@ describe("nextFailStreak", () => {
       "place_unreachable",
       "thread_work_stopped",
       "budget_refused",
+      "membership_unconfirmed",
     );
     assertProperty(
       fc.property(fc.array(resultArb, { maxLength: 30 }), (results) => {
         const lastSuccess = results.lastIndexOf("succeeded");
         const counted = results
           .slice(lastSuccess + 1)
-          .filter((r) => r !== "succeeded" && r !== "server_down").length;
+          .filter(
+            (r) =>
+              r !== "succeeded" &&
+              r !== "server_down" &&
+              r !== "membership_unconfirmed",
+          ).length;
         const state = streakOf(results);
         expect(state.streak).toBe(counted);
         expect(state.stop).toBe(counted >= 3);
