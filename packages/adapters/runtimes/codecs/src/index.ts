@@ -29,3 +29,6 @@ export {
   equivalentToolCatalogVersions,
   toolCatalogFor,
 } from "@werft-ai/runtime-claude-codec";
+// The digest every installed codec holds a transcript part list to, for a
+// control plane that writes a manifest's part list anew.
+export { digestParts } from "@werft-ai/runtime-codec-kit";

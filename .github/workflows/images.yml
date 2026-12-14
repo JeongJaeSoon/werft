@@ -745,6 +745,19 @@ jobs:
         with:
           name: staged-digests
           path: staged
+      # A release's worker runtime names the old build whose checkpoints its
+      # image resumed in worker-compat.yml's `resume`; a pattern, because a
+      # release with none before it has no record.
+      - &restorable-download
+        if: startsWith(env.RELEASE_REF || github.ref, 'refs/tags/v')
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: restorable-runtimes
+          path: restorable
+      - &restorable-merge
+        if: startsWith(env.RELEASE_REF || github.ref, 'refs/tags/v')
+        name: The earlier builds the release's worker image resumes
+        run: .github/scripts/restorable-runtimes.sh merge restorable/restorable-runtimes/restorable-runtimes.json staged
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: image=${{ env.BUILDKIT_IMAGE }}
@@ -990,6 +1003,13 @@ jobs:
         run: |
           ref="${RELEASE_REF:-$GITHUB_REF}"
           .github/scripts/test-ops-bundle.sh "${ref#refs/tags/}" release-manifest.json bundle-out
+      # By name, as every download of the release jobs: a release with none
+      # before it has no record, which only means no note.
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        continue-on-error: true
+        with:
+          name: restorable-runtimes
+          path: restorable/restorable-runtimes
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -997,6 +1017,9 @@ jobs:
         run: |
           ref="${RELEASE_REF:-$GITHUB_REF}"
           tag="${ref#refs/tags/}"
+          # An old release whose sessions this one cannot resume says so first.
+          RELEASE_NOTE="$(.github/scripts/restorable-runtimes.sh note restorable/restorable-runtimes/restorable-runtimes.json)"
+          export RELEASE_NOTE
           .github/scripts/release-publish.sh "$tag" release-manifest.json \
             "bundle-out/werft-test-ops-${tag}.tar.gz" \
             "bundle-out/werft-test-ops-${tag}.tar.gz.sha256"
@@ -1242,6 +1265,8 @@ jobs:
           path: unverified-release
       - name: Stage main's digests as the release's
         run: .github/scripts/release-stage.sh staged-main unverified-release staged
+      - *restorable-download
+      - *restorable-merge
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: image=${{ env.BUILDKIT_IMAGE }}

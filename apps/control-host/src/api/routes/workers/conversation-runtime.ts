@@ -79,6 +79,7 @@ export function registerConversationRuntimeRoutes(
         ...(body.first_poll === undefined
           ? {}
           : { firstPoll: body.first_poll }),
+        ...(body.takes === undefined ? {} : { takes: body.takes }),
         stop:
           deps.stop === undefined ? gone : AbortSignal.any([deps.stop, gone]),
       });
@@ -136,6 +137,23 @@ export function registerConversationRuntimeRoutes(
             "The turn was already reported with another result",
           );
       }
+    },
+  );
+
+  router.post(
+    `${CONVERSATION_RUNTIME_ROUTE_PREFIX}/heartbeat`,
+    async (context) => {
+      const { request, response } = CONVERSATION_RUNTIME_ROUTES["/heartbeat"];
+      const body = await parseJsonBody(context, request);
+      // Timed here, as the beat is taken: the body names no time.
+      const lost = await deps.turns.beat({
+        runtimeId: body.runtime_id,
+        leases: body.leases.map((lease) => ({
+          turnId: lease.turn_id,
+          leaseId: lease.lease_id,
+        })),
+      });
+      return jsonWithSchema(context, response, { lost });
     },
   );
 
