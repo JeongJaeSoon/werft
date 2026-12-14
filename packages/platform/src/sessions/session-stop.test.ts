@@ -4,8 +4,10 @@ import { testCaller } from "@werft-ai/testkit/callers";
 import {
   type AuthorizationPolicy,
   AuthorizationUndecidedError,
+  type Caller,
   SessionServiceError,
 } from "../access-control/index.ts";
+import { createAuthorizationPolicy } from "../access-control/policy.ts";
 import type {
   StopQueuedInput,
   StopQueuedResult,
@@ -27,11 +29,27 @@ function policy(
   } as unknown as AuthorizationPolicy;
 }
 
+// Allows everything and keeps which action it was asked about, for a test that
+// a refusing policy cannot tell: it refuses whatever is asked.
+function recording(): { policy: AuthorizationPolicy; asked: string[] } {
+  const asked: string[] = [];
+  return {
+    asked,
+    policy: {
+      authorize: async (request: { action: string }) => {
+        asked.push(request.action);
+        return { outcome: "allow", reason_code: "ok", effective_scopes: [] };
+      },
+    } as unknown as AuthorizationPolicy,
+  };
+}
+
 // Called the way any input path calls it: no Slack event, no thread.
 function stopWith(
   queued: StopQueuedResult,
   options: {
     authorization?: AuthorizationPolicy;
+    caller?: Caller;
     interrupt?: () => Promise<void>;
   } = {},
 ) {
@@ -59,11 +77,10 @@ function stopWith(
       },
     },
   });
-  const result = stop.stop(testCaller("owner-a"), SESSION, {
-    idempotencyKey: "stop-1",
-  });
+  const caller = options.caller ?? testCaller("owner-a");
+  const result = stop.stop(caller, SESSION, { idempotencyKey: "stop-1" });
   const restarted = () =>
-    stop.restart(testCaller("owner-a"), SESSION, { idempotencyKey: "stop-1" });
+    stop.restart(caller, SESSION, { idempotencyKey: "stop-1" });
   return { result, restarted, calls, cancels, interrupts };
 }
 
@@ -150,6 +167,28 @@ describe("createSessionStop", () => {
     const run = stopWith(
       { outcome: "cancelled", cancelled: 1, runningTurnId: "3", closed: false },
       { authorization: policy("deny") },
+    );
+    expect(await run.result).toEqual({ outcome: "not_permitted" });
+    expect(run.calls).toEqual([]);
+  });
+
+  test("asks whether the caller may control the session, not whether they may read it", async () => {
+    const { policy: authorization, asked } = recording();
+    const run = stopWith(
+      { outcome: "cancelled", cancelled: 1, runningTurnId: "3", closed: false },
+      { authorization },
+    );
+    await run.result;
+    expect(asked).toEqual(["session.control"]);
+  });
+
+  test("a viewer who holds sessions:read alone stops nothing", async () => {
+    const run = stopWith(
+      { outcome: "cancelled", cancelled: 1, runningTurnId: "3", closed: false },
+      {
+        authorization: createAuthorizationPolicy(),
+        caller: testCaller("viewer-a", ["sessions:read"]),
+      },
     );
     expect(await run.result).toEqual({ outcome: "not_permitted" });
     expect(run.calls).toEqual([]);
@@ -246,6 +285,32 @@ describe("restart", () => {
     await run.result;
     expect(await run.restarted()).toEqual({ outcome: "not_permitted" });
     expect(run.calls).toEqual([]);
+  });
+
+  test("asks whether the caller may control the session, not whether they may read it", async () => {
+    const { policy: authorization, asked } = recording();
+    const run = stopWith(
+      { outcome: "cancelled", cancelled: 1, runningTurnId: "3", closed: false },
+      { authorization },
+    );
+    await run.result;
+    asked.length = 0;
+    await run.restarted();
+    expect(asked).toEqual(["session.control"]);
+  });
+
+  test("a viewer who holds sessions:read alone restarts nothing, and nothing is cancelled", async () => {
+    const run = stopWith(
+      { outcome: "cancelled", cancelled: 1, runningTurnId: "3", closed: false },
+      {
+        authorization: createAuthorizationPolicy(),
+        caller: testCaller("viewer-a", ["sessions:read"]),
+      },
+    );
+    expect(await run.restarted()).toEqual({ outcome: "not_permitted" });
+    expect(run.calls).toEqual([]);
+    expect(run.cancels).toEqual([]);
+    expect(run.interrupts).toEqual([]);
   });
 
   test("a closed session, and one an operator decides on, are left as they are", async () => {
