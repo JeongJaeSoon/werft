@@ -6,7 +6,7 @@ import {
   type TurnStatus,
 } from "@werft-ai/contracts";
 import { type Caller, SessionServiceError } from "../access-control/index.ts";
-import type { ThreadOpening } from "../conversations/thread-sessions.ts";
+import type { ThreadOpening } from "../conversations/index.ts";
 import type {
   SessionLinkRecord,
   SessionLinkReservation,

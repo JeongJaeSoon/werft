@@ -5,10 +5,7 @@ import type {
 } from "../access-control/ports/team-store.ts";
 import type { AgentStore } from "../agents/ports/agent-store.ts";
 import type { JudgmentBufferStore } from "../conversations/ports/conversation-store.ts";
-import {
-  inboundHandling,
-  lifecycleStopOf,
-} from "../surface/inbound-handling.ts";
+import { inboundHandling, lifecycleStopOf } from "../surface/index.ts";
 import type { SurfaceAppLookup } from "../surface/ports/surface-app-store.ts";
 import type { SurfaceBindingLookup } from "../surface/ports/surface-binding-store.ts";
 import type { RoutineRecord } from "./ports/routine-store.ts";

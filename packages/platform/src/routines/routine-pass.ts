@@ -8,8 +8,10 @@ import {
   UNFINISHED_TURN_STATUSES,
 } from "@werft-ai/contracts";
 import { type Caller, SessionServiceError } from "../access-control/index.ts";
-import { RETRYABLE_SESSION_CODES } from "../conversations/conversation-tasks.ts";
-import type { ThreadSessionRouter } from "../conversations/thread-sessions.ts";
+import {
+  RETRYABLE_SESSION_CODES,
+  type ThreadSessionRouter,
+} from "../conversations/index.ts";
 import type { SessionLinkRecord } from "../surface/ports/session-link-store.ts";
 import type {
   ClaimedRoutine,
