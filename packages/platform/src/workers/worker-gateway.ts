@@ -90,7 +90,6 @@ import type {
 import {
   type CatalogConnection,
   type ClaimedMcpServer,
-  type ConnectionNetwork,
   claimCatalogOf,
   connectionModels,
   connectionNetworkOf,
@@ -228,19 +227,14 @@ import type {
 } from "./ports/worker-unit-of-work.ts";
 import type { WorkspaceMcpEgressStore } from "./ports/workspace-mcp-egress.ts";
 import {
+  createUpstreamMarking,
   type NetworkedUpstream,
-  PRIVATE_UPSTREAM_REFUSALS,
   type PrivateUpstreamGate,
   type ProxyAsks,
   type ProxyReads,
-  PUBLIC_UPSTREAM_UNDECIDED,
   type PublicUpstreamGate,
   proxyReads,
-  publicDenied,
-  publicDenyAsked,
-  publicMarked,
   publicRegistry,
-  registeredUpstream,
 } from "./private-upstream.ts";
 import {
   type RestorePlanInput,
@@ -1516,113 +1510,7 @@ export function createWorkerGateway(deps: {
       `The ${what} changed in the catalog since this attempt was claimed`,
     );
   }
-  // A connection registered as private goes out marked, with the
-  // installation's own hosts to deny, or is not granted at all. One judged
-  // public here goes out with them too, to a proxy that reads them.
-  async function marked(
-    upstream: EgressUpstream,
-    network: ConnectionNetwork | undefined,
-    proxy: ProxyReads,
-    session?: { sessionId: string; attemptId: string },
-  ): Promise<EgressUpstream> {
-    const asked = judging(upstream.url, network)
-      ? publicDenyAsked(proxy.publicDeny, deps.privateUpstream)
-      : undefined;
-    const judged = await judgedPublic(upstream.url, network, session);
-    const out = await registeredUpstream(
-      upstream,
-      network,
-      proxy.privateMark,
-      deps.privateUpstream,
-    );
-    if (judged && typeof out === "object") {
-      const fenced = await publicDenied(out, asked);
-      if (typeof fenced === "object") return publicMarked(fenced, proxy);
-      heldPublic(fenced, session);
-    }
-    if (typeof out !== "string") return out;
-    if (out === "private_deny_unavailable") {
-      toldHeld(session, "installation_hosts_unavailable");
-    }
-    const outdated = out === "egress_proxy_outdated";
-    throw new WorkerGatewayError(
-      outdated ? 403 : 503,
-      outdated ? "FORBIDDEN" : "BACKEND_UNAVAILABLE",
-      PRIVATE_UPSTREAM_REFUSALS[out],
-      !outdated,
-      undefined,
-      out,
-    );
-  }
-  // A row from before the network column, or from the settings file, is
-  // public unless the operator's private list alone names its host: that
-  // one keeps to the private rules it always had.
-  function judging(
-    url: string,
-    network: ConnectionNetwork | undefined,
-  ): boolean {
-    if (deps.publicUpstream === undefined || network === "private") {
-      return false;
-    }
-    return (
-      network !== undefined ||
-      (deps.privateUpstream !== undefined &&
-        !deps.privateUpstream.operatorListed(url))
-    );
-  }
-  // True when it was judged public.
-  async function judgedPublic(
-    url: string,
-    network: ConnectionNetwork | undefined,
-    session: { sessionId: string; attemptId: string } | undefined,
-  ): Promise<boolean> {
-    const gate = deps.publicUpstream;
-    if (gate === undefined || !judging(url, network)) return false;
-    const judged = await gate.judge(url);
-    if (judged === "public") return true;
-    if (judged === "address_not_allowed") {
-      throw new WorkerGatewayError(
-        403,
-        "FORBIDDEN",
-        "The connection's endpoint resolves to an address it may not reach, such as one of the installation's own",
-        false,
-        undefined,
-        judged,
-      );
-    }
-    heldPublic(judged, session);
-  }
-  function heldPublic(
-    judged: keyof typeof PUBLIC_UPSTREAM_UNDECIDED,
-    session: { sessionId: string; attemptId: string } | undefined,
-  ): never {
-    if (judged === "installation_hosts_pending") toldHeld(session, judged);
-    throw new WorkerGatewayError(
-      503,
-      "BACKEND_UNAVAILABLE",
-      PUBLIC_UPSTREAM_UNDECIDED[judged],
-      true,
-      undefined,
-      judged,
-    );
-  }
-  function toldHeld(
-    session: { sessionId: string; attemptId: string } | undefined,
-    reason: InstallationHostsHeldReason,
-  ): void {
-    if (session === undefined) return;
-    const stuck = deps.publicUpstream?.stuck?.();
-    if (stuck == null) return;
-    void Promise.resolve()
-      .then(() =>
-        deps.onInstallationHostsHeld?.({
-          ...session,
-          cause: stuck.cause,
-          reason,
-        }),
-      )
-      .catch(() => {});
-  }
+  const { marked, heldPublic } = createUpstreamMarking(deps);
   function forgeUnavailable(): never {
     throw new WorkerGatewayError(
       503,
@@ -2635,7 +2523,7 @@ export function createWorkerGateway(deps: {
         deps.privateUpstream,
       );
       if (typeof upstream !== "object") {
-        heldPublic(upstream, {
+        return heldPublic(upstream, {
           sessionId: result.sessionId,
           attemptId: result.attemptId,
         });
