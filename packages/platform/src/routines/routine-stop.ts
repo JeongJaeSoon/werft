@@ -60,3 +60,24 @@ export function runTokenPauseDue(use: RunTokenUse): boolean {
   const base = Math.max(use.tokenPauseBase, use.runStartTokens);
   return use.providerTokens - base >= maxTokens;
 }
+
+export type RunTokenRecord = {
+  state: "open" | "ended" | "skipped" | "failed";
+  /** The session's provider tokens when the run opened; null with no session. */
+  startTokens: number | null;
+  /** When it ended; null while open, or on a row ended before it was kept. */
+  endTokens: number | null;
+  /** The session's tokens now, read for an open run. */
+  nowTokens: number | null;
+};
+
+/**
+ * The tokens a run used, from its start to its end, or to now while it is
+ * open. What a person spends in its thread after it ended is no run's. Null
+ * when a value it needs is not there.
+ */
+export function runTokensUsed(run: RunTokenRecord): number | null {
+  if (run.state === "skipped" || run.startTokens === null) return null;
+  const until = run.state === "open" ? run.nowTokens : run.endTokens;
+  return until === null ? null : until - run.startTokens;
+}

@@ -416,3 +416,19 @@ export function decodeTeamCursor(value: string): TeamCursor {
       : undefined,
   );
 }
+
+// A routine's runs page on their scheduled time, newest first: a routine has
+// one row per scheduled time. `at` as the audit cursor writes it.
+export type RoutineRunCursor = { at: string };
+
+export function encodeRoutineRunCursor(cursor: RoutineRunCursor): string {
+  return encodeJsonCursor({ at: cursor.at });
+}
+
+export function decodeRoutineRunCursor(value: string): RoutineRunCursor {
+  return decodeJsonCursor(value, (parsed) =>
+    typeof parsed.at === "string" && AUDIT_AT_TEXT.test(parsed.at)
+      ? { at: parsed.at }
+      : undefined,
+  );
+}

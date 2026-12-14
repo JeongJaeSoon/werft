@@ -1,21 +1,38 @@
 import type {
+  ReceiptOperation,
   RoutineSchedule,
   RoutineSkipReason,
   RoutineTimeZone,
 } from "@werft-ai/contracts";
 import {
+  type RoutineCreateInput,
   type RoutinePausedReason,
   type RoutineRecord,
+  type RoutineRunRead,
   type RoutineRunRecord,
   type RoutineRunState,
   type RoutineState,
   type RoutineStore,
   RoutineTransitionRefusedError,
+  receiptActorOf,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
+import { findIdempotent, lockIdempotencyScope } from "../control-shared.ts";
+import {
+  decodeRoutineRunCursor,
+  encodeRoutineRunCursor,
+  microsecondText,
+  rethrowCursorCastError,
+} from "../cursors.ts";
 import type { Database } from "../queries.ts";
 import { textArrayLiteral } from "../schema-shared.ts";
+import {
+  insertAcceptance,
+  principalReceipt,
+  sessionProviderTokens,
+} from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 
 // The states each move may start from; any other move is refused.
 const ROUTINE_MOVES = {
@@ -66,8 +83,17 @@ type RunRow = {
   session_id: string | null;
   turn_sequence: number | null;
   session_tokens_at_start: Big | null;
+  session_tokens_at_end: Big | null;
   ended_at: Instant | null;
 };
+
+// The receipt each console move writes.
+const MOVE_OPERATIONS = {
+  paused: "pause_routine",
+  on: "resume_routine",
+  deleted: "delete_routine",
+} as const satisfies Record<RoutineState, ReceiptOperation>;
+const CREATE_OPERATION = "create_routine" satisfies ReceiptOperation;
 
 const ms = (at: Instant) => new Date(at).getTime();
 const msOrNull = (at: Instant | null) => (at === null ? null : ms(at));
@@ -111,48 +137,77 @@ function runOf(row: RunRow): RoutineRunRecord {
     sessionId: row.session_id,
     turnSequence: row.turn_sequence,
     sessionTokensAtStart: numberOrNull(row.session_tokens_at_start),
+    sessionTokensAtEnd: numberOrNull(row.session_tokens_at_end),
     endedAt: msOrNull(row.ended_at),
   };
 }
 
-export function createPostgresRoutineStore(db: Database): RoutineStore {
-  const moveRoutine = async (
-    routineId: string,
-    to: RoutineState,
-    set: SQL,
-  ): Promise<RoutineRecord> => {
-    const [row] = rowsOf<RoutineRow>(
-      await db.execute(sql`
-        UPDATE routines SET state = ${to}, ${set}
-        WHERE id = ${routineId}::uuid
-          AND state = ANY(${textArrayLiteral(ROUTINE_MOVES[to])})
-        RETURNING *`),
-    );
-    if (row === undefined) {
-      throw new RoutineTransitionRefusedError("routine", routineId, to);
-    }
-    return routineOf(row);
-  };
+const pausedSet = (reason: RoutinePausedReason) =>
+  sql`paused_reason = ${reason}`;
+const resumedSet = (nextRunAt: number | null) =>
+  sql`paused_reason = NULL,
+    next_run_at = ${instant(nextRunAt)}::timestamptz,
+    consecutive_misses = 0`;
+const deletedSet = sql`paused_reason = NULL, deleted_at = now()`;
 
+async function moveRoutine(
+  executor: Database,
+  routineId: string,
+  to: RoutineState,
+  set: SQL,
+): Promise<RoutineRecord> {
+  const [row] = rowsOf<RoutineRow>(
+    await executor.execute(sql`
+      UPDATE routines SET state = ${to}, ${set}
+      WHERE id = ${routineId}::uuid
+        AND state = ANY(${textArrayLiteral(ROUTINE_MOVES[to])})
+      RETURNING *`),
+  );
+  if (row === undefined) {
+    throw new RoutineTransitionRefusedError("routine", routineId, to);
+  }
+  return routineOf(row);
+}
+
+async function insertRoutine(
+  executor: Database,
+  input: RoutineCreateInput,
+): Promise<RoutineRecord> {
+  const [row] = rowsOf<RoutineRow>(
+    await executor.execute(sql`
+      INSERT INTO routines (id, workspace_id, agent_id, created_by_user_id,
+        name, instructions, schedule, time_zone, installation_id,
+        channel_id, thread_ts, run_token_max, state, next_run_at)
+      VALUES (${input.id}::uuid, ${input.workspaceId}::uuid,
+        ${input.agentId}::uuid, ${input.createdByUserId}::uuid,
+        ${input.name}, ${input.instructions},
+        ${JSON.stringify(input.schedule)}::jsonb, ${input.timeZone},
+        ${input.installationId}::uuid, ${input.channelId},
+        ${input.threadTs}, ${input.runTokenMax}::bigint, 'on',
+        ${instant(input.nextRunAt)}::timestamptz)
+      RETURNING *`),
+  );
+  if (row === undefined) throw new Error("routine store: insert lost");
+  return routineOf(row);
+}
+
+const createScope = (workspaceId: string, agentId: string, key: string) => ({
+  principal: workspaceId,
+  operation: CREATE_OPERATION,
+  resource: agentId.toLowerCase(),
+  key,
+  actor: null,
+  requestId: null,
+});
+
+const receiptTarget = (routine: RoutineRecord) => ({
+  resource: { kind: "routine", id: routine.id },
+  workspace_id: routine.workspaceId,
+});
+
+export function createPostgresRoutineStore(db: Database): RoutineStore {
   return {
-    async create(input) {
-      const [row] = rowsOf<RoutineRow>(
-        await db.execute(sql`
-          INSERT INTO routines (id, workspace_id, agent_id, created_by_user_id,
-            name, instructions, schedule, time_zone, installation_id,
-            channel_id, thread_ts, run_token_max, state, next_run_at)
-          VALUES (${input.id}::uuid, ${input.workspaceId}::uuid,
-            ${input.agentId}::uuid, ${input.createdByUserId}::uuid,
-            ${input.name}, ${input.instructions},
-            ${JSON.stringify(input.schedule)}::jsonb, ${input.timeZone},
-            ${input.installationId}::uuid, ${input.channelId},
-            ${input.threadTs}, ${input.runTokenMax}::bigint, 'on',
-            ${instant(input.nextRunAt)}::timestamptz)
-          RETURNING *`),
-      );
-      if (row === undefined) throw new Error("routine store: insert lost");
-      return routineOf(row);
-    },
+    create: (input) => insertRoutine(db, input),
 
     async find(workspaceId, routineId) {
       const [row] = rowsOf<RoutineRow>(
@@ -225,23 +280,12 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
       }),
 
     pause: (routineId, reason) =>
-      moveRoutine(routineId, "paused", sql`paused_reason = ${reason}`),
+      moveRoutine(db, routineId, "paused", pausedSet(reason)),
 
     resume: (routineId, nextRunAt) =>
-      moveRoutine(
-        routineId,
-        "on",
-        sql`paused_reason = NULL,
-          next_run_at = ${instant(nextRunAt)}::timestamptz,
-          consecutive_misses = 0`,
-      ),
+      moveRoutine(db, routineId, "on", resumedSet(nextRunAt)),
 
-    remove: (routineId) =>
-      moveRoutine(
-        routineId,
-        "deleted",
-        sql`paused_reason = NULL, deleted_at = now()`,
-      ),
+    remove: (routineId) => moveRoutine(db, routineId, "deleted", deletedSet),
 
     async attachRunSession(runId, session) {
       const [row] = rowsOf<RunRow>(
@@ -264,7 +308,8 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
       db.transaction(async (tx) => {
         const [row] = rowsOf<RunRow>(
           await tx.execute(sql`
-            UPDATE routine_runs SET state = ${state}, ended_at = now()
+            UPDATE routine_runs SET state = ${state}, ended_at = now(),
+              session_tokens_at_end = ${sessionProviderTokens(sql`routine_runs.session_id`)}
             WHERE id = ${runId}::uuid
               AND state = ANY(${textArrayLiteral(RUN_MOVES[state])})
             RETURNING *`),
@@ -289,5 +334,143 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           ORDER BY scheduled_at DESC`),
       ).map(runOf);
     },
+
+    async list(workspaceId, agentId) {
+      return rowsOf<RoutineRow>(
+        await db.execute(sql`
+          SELECT * FROM routines
+          WHERE workspace_id = ${workspaceId}::uuid
+            AND agent_id = ${agentId}::uuid AND state <> 'deleted'
+          ORDER BY created_at DESC, id DESC`),
+      ).map(routineOf);
+    },
+
+    async runPage(routineId, page) {
+      const before =
+        page.cursor === undefined
+          ? sql``
+          : sql`AND u.scheduled_at < ${decodeRoutineRunCursor(page.cursor).at}::timestamptz`;
+      const rows = rowsOf<
+        RunRow & { session_tokens_now: Big | null; cursor_at: string }
+      >(
+        await db
+          .execute(sql`
+            SELECT u.*,
+              CASE WHEN u.state = 'open'
+                THEN ${sessionProviderTokens(sql`u.session_id`)}
+              END AS session_tokens_now,
+              ${microsecondText(sql`u.scheduled_at`)} AS cursor_at
+            FROM routine_runs u
+            WHERE u.routine_id = ${routineId}::uuid ${before}
+            ORDER BY u.scheduled_at DESC
+            LIMIT ${page.size + 1}`)
+          .catch(rethrowCursorCastError),
+      );
+      const shown = rows.slice(0, page.size);
+      const last = shown.at(-1);
+      return {
+        runs: shown.map(
+          (row): RoutineRunRead => ({
+            ...runOf(row),
+            sessionTokensNow: numberOrNull(row.session_tokens_now),
+          }),
+        ),
+        nextCursor:
+          rows.length > page.size && last !== undefined
+            ? encodeRoutineRunCursor({ at: last.cursor_at })
+            : null,
+      };
+    },
+
+    createAudited: (input, audit) =>
+      db.transaction(async (tx) => {
+        const scope = createScope(
+          input.workspaceId,
+          input.agentId,
+          audit.idempotencyKey,
+        );
+        await lockIdempotencyScope(tx, scope);
+        const existing = await findIdempotent(tx, scope);
+        if (existing !== undefined) {
+          if (existing.payloadHash !== audit.payloadHash) {
+            return { outcome: "conflict" as const };
+          }
+          const routineId = (existing.result as { routine_id?: unknown })
+            ?.routine_id;
+          const [row] = rowsOf<RoutineRow>(
+            await tx.execute(sql`
+              SELECT * FROM routines
+              WHERE id = ${String(routineId)}::uuid
+                AND workspace_id = ${input.workspaceId}::uuid`),
+          );
+          if (row === undefined) throw new Error("routine store: replay lost");
+          return {
+            outcome: "replayed" as const,
+            routine: routineOf(row),
+            receiptId: existing.receiptId,
+          };
+        }
+        const routine = await insertRoutine(tx, input);
+        await insertAcceptance(
+          tx,
+          principalReceipt(audit.principal, {
+            id: audit.receiptId,
+            ownerId: audit.principal.ownerId,
+            actor: receiptActorOf(audit.principal),
+            operation: CREATE_OPERATION,
+            targetRef: receiptTarget(routine),
+            status: "succeeded",
+            result: {
+              routine_id: routine.id,
+              name: routine.name,
+              schedule_kind: routine.schedule.kind,
+              time_zone: routine.timeZone,
+              channel_id: routine.channelId,
+              thread_ts: routine.threadTs,
+              run_token_max: routine.runTokenMax,
+            },
+          }),
+          { ...scope, payloadHash: audit.payloadHash },
+        );
+        return {
+          outcome: "created" as const,
+          routine,
+          receiptId: audit.receiptId,
+        };
+      }),
+
+    moveAudited: (workspaceId, routineId, move, audit) =>
+      db.transaction(async (tx) => {
+        const [row] = rowsOf<RoutineRow>(
+          await tx.execute(sql`
+            SELECT * FROM routines
+            WHERE id = ${routineId}::uuid
+              AND workspace_id = ${workspaceId}::uuid
+            FOR UPDATE`),
+        );
+        if (row === undefined) return null;
+        const before = routineOf(row);
+        if (before.state === move.to) {
+          return { routine: before, receiptId: null };
+        }
+        const routine = await moveRoutine(
+          tx,
+          routineId,
+          move.to,
+          move.to === "paused"
+            ? pausedSet("person")
+            : move.to === "on"
+              ? resumedSet(move.nextRunAt)
+              : deletedSet,
+        );
+        const receiptId = await writeSucceededReceipt(tx, audit.principal, {
+          id: audit.receiptId,
+          operation: MOVE_OPERATIONS[move.to],
+          resource: { kind: "routine", id: routine.id },
+          workspaceId,
+          result: { state_before: before.state, state_after: routine.state },
+        });
+        return { routine, receiptId };
+      }),
   };
 }

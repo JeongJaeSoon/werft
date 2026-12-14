@@ -67,7 +67,9 @@ const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
   // included only when they administer the agent.
   "binding.approve": { roles: [], agentAdmin: true },
   "binding.reenable": { judged: "reenable", recordAllowed: true },
-  "routine.manage": { recordAllowed: true },
+  // Making a routine and stopping it are judged as a start in its channel;
+  // this turns one on again or deletes it, beside the one who made it.
+  "routine.manage": { roles: MANAGERS, agentAdmin: true, recordAllowed: true },
   "session.read": { scope: "sessions:read" },
   "session.submit": { scope: "sessions:write" },
   "session.approve": { scope: "sessions:approve", recordAllowed: true },

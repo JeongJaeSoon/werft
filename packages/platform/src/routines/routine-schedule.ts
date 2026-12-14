@@ -126,6 +126,28 @@ export function runsWithinDay(
   return count;
 }
 
+/**
+ * An agent's routines that are on, and their runs due within the next 24
+ * hours: shown where a routine is made, never a refusal. A schedule that can
+ * never run is counted on but adds no run.
+ */
+export function routineCounts(
+  routines: readonly {
+    state: string;
+    schedule: RoutineSchedule;
+    timeZone: RoutineTimeZone;
+  }[],
+  nowMs: number,
+): { on: number; runsWithinDay: number } {
+  const on = routines.filter((routine) => routine.state === "on");
+  let runs = 0;
+  for (const routine of on) {
+    if (routineScheduleProblem(routine.schedule) !== null) continue;
+    runs += runsWithinDay(routine.schedule, routine.timeZone, nowMs);
+  }
+  return { on: on.length, runsWithinDay: runs };
+}
+
 type CalendarDay = Pick<LocalDateTime, "year" | "month" | "day">;
 
 function runsOn(
