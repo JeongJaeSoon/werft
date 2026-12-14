@@ -2626,6 +2626,18 @@ describe("scripts/lib/checkpoint-pins-cli.ts, run as restore.sh and verify-resto
         expect((await plans(["--restorable-runtimes", other])).exitCode).toBe(
           5,
         );
+
+        // A list naming the image's own build is not a list of earlier ones.
+        const ownBuild = join(dir, "own-build.json");
+        await writeFile(
+          ownBuild,
+          JSON.stringify([{ sdkVersion: "9.9.8", cliVersion: "9.9.9" }]),
+        );
+        const refused = await plans(["--restorable-runtimes", ownBuild]);
+        expect(refused.exitCode).toBe(1);
+        expect(refused.stderr.join("\n")).toContain(
+          "restorableRuntimes must be {sdkVersion, cliVersion} builds other than its own",
+        );
       } finally {
         await w.pg.close();
       }
