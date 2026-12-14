@@ -113,6 +113,7 @@ export const routineRunSchema = z
         "place_unreachable",
         "thread_work_stopped",
         "budget_refused",
+        "membership_unconfirmed",
       ])
       .nullable(),
     missed_count: z.int().min(0),

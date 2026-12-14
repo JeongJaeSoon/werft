@@ -259,6 +259,7 @@ describe("the other routine routes", () => {
       "place_unreachable",
       "thread_work_stopped",
       "budget_refused",
+      "membership_unconfirmed",
     ];
     const read = await detailOf(reasons);
     expect(read.status).toBe(200);

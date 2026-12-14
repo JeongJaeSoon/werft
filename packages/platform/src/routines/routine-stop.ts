@@ -10,8 +10,9 @@ export const ROUTINE_STOP_AFTER = 3;
 export type RoutineRunResult = "succeeded" | RoutineSkipReason;
 
 /**
- * Whether a skip counts toward stopping the routine. A server that was down
- * is not the routine's fault, so it neither counts nor clears the streak.
+ * Whether a skip counts toward stopping the routine. A server that was down,
+ * or a Slack that could not say who is in a channel, is not the routine's
+ * fault, so it neither counts nor clears the streak.
  */
 export function countsTowardStop(reason: RoutineSkipReason): boolean {
   switch (reason) {
@@ -24,6 +25,7 @@ export function countsTowardStop(reason: RoutineSkipReason): boolean {
     case "budget_refused":
       return true;
     case "server_down":
+    case "membership_unconfirmed":
       return false;
   }
 }

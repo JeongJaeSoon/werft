@@ -53794,7 +53794,8 @@
                         "no_agent_admin",
                         "place_unreachable",
                         "thread_work_stopped",
-                        "budget_refused"
+                        "budget_refused",
+                        "membership_unconfirmed"
                       ]
                     },
                     {

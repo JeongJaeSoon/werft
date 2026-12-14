@@ -24,7 +24,9 @@ export type RoutineWeekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;
  * answer what the run asks; `place_unreachable`, its channel's binding is
  * gone or the bot is out of the channel; `thread_work_stopped`, the work in
  * its thread waits on a person or is stopped; `budget_refused`, the agent's
- * team budget takes no more of the agent's own work.
+ * team budget takes no more of the agent's own work;
+ * `membership_unconfirmed`, Slack could not say whether the one who made the
+ * routine is still in its private channel.
  */
 export type RoutineSkipReason =
   | "previous_run_open"
@@ -34,7 +36,8 @@ export type RoutineSkipReason =
   | "no_agent_admin"
   | "place_unreachable"
   | "thread_work_stopped"
-  | "budget_refused";
+  | "budget_refused"
+  | "membership_unconfirmed";
 
 /**
  * What a press on a run's [Pause] came to: the routine paused, or why not
