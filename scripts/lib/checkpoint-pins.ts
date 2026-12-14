@@ -49,10 +49,15 @@ import type {
   CheckpointOutput,
   CompatibilityMismatch,
   ObjectRef,
+  RestorableRuntime,
   RuntimeFingerprint,
   TranscriptRevision,
 } from "@werft-ai/runtime-core";
-import { sha256Hex, storedOutputs } from "@werft-ai/runtime-core";
+import {
+  parseImageRuntime as parseReleaseRuntime,
+  sha256Hex,
+  storedOutputs,
+} from "@werft-ai/runtime-core";
 
 /**
  * Whether cleanup row `k` of session `s` is one no restore brings back:
@@ -200,6 +205,33 @@ export function parseImageRuntime(text: string): ImageRuntime {
     throw new Error(`image runtime has no profiles: ${text}`);
   }
   return { ...build, profiles: profiles as ImageRuntime["profiles"] };
+}
+
+/**
+ * The earlier SDK and CLI builds of a `--restorable-runtimes` file, held to
+ * what a release runtime may name for the image: well formed, none its own.
+ */
+export function restorableBuildsOf(
+  text: string,
+  image: Pick<ImageRuntime, "engine" | "sdkVersion" | "cliVersion">,
+): readonly RestorableRuntime[] {
+  let builds: unknown;
+  try {
+    builds = JSON.parse(text);
+  } catch {
+    throw new Error(`--restorable-runtimes is not JSON: ${text}`);
+  }
+  const { engine, sdkVersion, cliVersion } = image;
+  return (
+    parseReleaseRuntime(
+      JSON.stringify({
+        engine,
+        sdkVersion,
+        cliVersion,
+        restorableRuntimes: builds,
+      }),
+    ).restorableRuntimes ?? []
+  );
 }
 
 /**
