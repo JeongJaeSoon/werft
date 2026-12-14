@@ -10,6 +10,9 @@ import {
 } from "./redaction.ts";
 import { SecretScrubber } from "./secret-scrubber.ts";
 
+const secretShapes = () =>
+  fakeSecrets().filter((fake) => fake.shape !== "private_key");
+
 describe("masking", () => {
   test("every way of masking leaves the one marker [REDACTED]", () => {
     const [fake] = fakeSecrets();
@@ -29,6 +32,128 @@ describe("masking", () => {
       expect(output).not.toContain(value);
       expect(output.replaceAll(REDACTED, "")).not.toMatch(/redacted/i);
     }
+  });
+
+  test("a credential that follows an underscore is masked, in text and in a field", () => {
+    const leaked: string[] = [];
+    for (const fake of secretShapes()) {
+      const said = `E_${fake.value}`;
+      const inField = sanitizeFields({ code: said, note: `got ${said} twice` });
+      if (
+        sanitizeText(said) !== `E_${REDACTED}` ||
+        inField.code !== `E_${REDACTED}` ||
+        inField.note !== `got E_${REDACTED} twice`
+      ) {
+        leaked.push(fake.shape);
+      }
+    }
+    expect(leaked).toEqual([]);
+  });
+
+  test("a near miss after an underscore, a hyphen or a space stays", () => {
+    const changed: string[] = [];
+    for (const fake of secretShapes()) {
+      for (const miss of fake.nearMisses) {
+        for (const lead of ["E_", "task-", "task "]) {
+          if (sanitizeText(`${lead}${miss}`) !== `${lead}${miss}`) {
+            changed.push(`${fake.shape} after ${lead}`);
+          }
+        }
+      }
+    }
+    expect(changed).toEqual([]);
+  });
+
+  test("a value glued to letters or digits is part of a word, not a credential", () => {
+    const masked: string[] = [];
+    // Not the fine-grained token: its own `pat_` tail reads as a platform token
+    // after the underscore.
+    for (const fake of secretShapes()) {
+      if (fake.shape === "github_fine_grained") continue;
+      for (const lead of ["ab", "9", "Q"]) {
+        if (sanitizeText(`${lead}${fake.value}`) !== `${lead}${fake.value}`) {
+          masked.push(`${fake.shape} after ${lead}`);
+        }
+      }
+    }
+    expect(masked).toEqual([]);
+  });
+
+  test("a credential followed by an underscore and a word is masked, the word stays where the value ends", () => {
+    const leaked: string[] = [];
+    const eaten: string[] = [];
+    for (const fake of secretShapes()) {
+      const tail = crypto.randomUUID();
+      const said = `E_${fake.value}_${tail}`;
+      const shown = sanitizeText(said);
+      if (shown.includes(fake.value)) leaked.push(fake.shape);
+      // These shapes end where `_` cannot belong to them.
+      const endsAtUnderscore =
+        fake.shape === "slack" || fake.shape === "aws_access_key";
+      if (endsAtUnderscore && shown !== `E_${REDACTED}_${tail}`) {
+        eaten.push(fake.shape);
+      }
+    }
+    expect(leaked).toEqual([]);
+    expect(eaten).toEqual([]);
+  });
+
+  test("a fixed-length credential glued to a letter or a digit at its end stays", () => {
+    const masked: string[] = [];
+    for (const fake of secretShapes()) {
+      if (fake.shape !== "aws_access_key") continue;
+      for (const tail of ["ab", "9", "Q"]) {
+        if (sanitizeText(`${fake.value}${tail}`) !== `${fake.value}${tail}`) {
+          masked.push(`${fake.shape} before ${tail}`);
+        }
+      }
+    }
+    expect(masked).toEqual([]);
+  });
+
+  test("ordinary words around a credential stay, whatever joins them", () => {
+    const words = [
+      "task-sk",
+      "E_task-sk",
+      "risk-assessment-checklist-v2",
+      "ghost-writer-sk-note",
+      "E_ghost_writer_note",
+      "input_tokens: 345",
+      "max_tokens=5",
+    ];
+    expect(words.map((word) => sanitizeText(word))).toEqual(words);
+  });
+
+  test("a bearer value and a URL login after an underscore are masked", () => {
+    const word = crypto.randomUUID();
+    expect(sanitizeText(`E_Bearer ${word}`)).toBe(`E_Bearer ${REDACTED}`);
+    expect(sanitizeText(`E_https://user:${word}@host/path`)).toBe(
+      `E_https://${REDACTED}@host/path`,
+    );
+  });
+
+  test("the value after a sensitive name is masked when an underscore comes before the name", () => {
+    const word = crypto.randomUUID();
+    for (const name of ["token", "secret", "password", "api_key"]) {
+      expect(sanitizeText(`GITHUB_${name}=${word} next`)).toBe(
+        `GITHUB_${name}=${REDACTED} next`,
+      );
+      expect(sanitizeText(`got x_${name}: ${word} next`)).toBe(
+        `got x_${name}: ${REDACTED}`,
+      );
+    }
+  });
+
+  test("a sensitive name or Bearer glued to letters or digits is part of a word, its value stays", () => {
+    const word = crypto.randomUUID();
+    const said: string[] = [];
+    for (const lead of ["ab", "9", "Q"]) {
+      for (const name of ["token", "secret", "password", "api_key"]) {
+        said.push(`${lead}${name}=${word} next`, `${lead}${name}: ${word}`);
+      }
+      said.push(`${lead}Bearer ${word}`);
+    }
+    expect(said.map((text) => sanitizeText(text))).toEqual(said);
   });
 
   test("reads a long input once, whatever it is made of", () => {

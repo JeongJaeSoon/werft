@@ -2930,24 +2930,37 @@ describe("에이전트 상세", () => {
     expect(within(never).getAllByText("—").length).toBeGreaterThan(0);
   });
 
-  test("판단이 지침을 덜 읽는 릴리스에는 그 이유가 한 줄 보인다", async () => {
+  test("지침 파일이 40,000자를 넘는 릴리스에만 비용 경고 하나가 보이고, 읽지 못하거나 거절된 파일은 그 이유가 보인다", async () => {
     const server = agentServer();
     await releasedTwice(server);
+    const text = (length: number | null) => ({
+      instructions_snapshot: {
+        kind: "text" as const,
+        repository_id: "sample-app",
+        commit: "a".repeat(40),
+        file: "AGENTS.md",
+        text: "앞부분",
+        bytes: 120_000,
+        // Past the judgment's 4 KB: the release screen no longer says so.
+        truncated: true,
+      },
+      instructions_length: length,
+    });
     server.releases.push(
+      { ...releaseFixture(5, { id: "rel-exact" }), ...text(40_000) },
+      { ...releaseFixture(6, { id: "rel-over" }), ...text(40_001) },
+      { ...releaseFixture(7, { id: "rel-before" }), ...text(null) },
       {
-        ...releaseFixture(5, { id: "rel-cut" }),
+        ...releaseFixture(8, { id: "rel-refused" }),
         instructions_snapshot: {
-          kind: "text",
+          kind: "refused",
           repository_id: "sample-app",
           commit: "a".repeat(40),
-          file: "AGENTS.md",
-          text: "앞부분",
-          bytes: 9000,
-          truncated: true,
+          reason: "it is larger than 262144 bytes",
         },
       },
       {
-        ...releaseFixture(6, { id: "rel-unread" }),
+        ...releaseFixture(9, { id: "rel-unread" }),
         instructions_snapshot: {
           kind: "read_failed",
           repository_id: "sample-app",
@@ -2957,7 +2970,7 @@ describe("에이전트 상세", () => {
     );
     renderAt(RELEASE_TAB, { ...meOk, ...server.routes });
     const table = await screen.findByRole("table");
-    const [unread, cut, ...rest] = within(table)
+    const [unread, refused, before, over, exact, ...rest] = within(table)
       .getAllByRole("row")
       .slice(1) as HTMLElement[];
     expect(
@@ -2966,12 +2979,20 @@ describe("에이전트 상세", () => {
       ),
     ).toBeDefined();
     expect(
-      within(cut as HTMLElement).getByText(
-        "지침이 4KB를 넘어 앞부분만 대화 판단에 씁니다. 판단에 쓸 규칙은 파일 앞쪽에 두세요.",
+      within(refused as HTMLElement).getByText(
+        "저장소의 지침 파일을 쓸 수 없습니다(256 KiB를 넘는 파일, 저장소 밖을 가리키는 링크 등). 대화 판단은 고정 기준만 쓰고, 파일이 그대로면 세션도 시작하지 않습니다.",
       ),
     ).toBeDefined();
-    for (const row of rest) {
-      expect(within(row).queryByText(/대화 판단/)).toBeNull();
+    expect(
+      within(over as HTMLElement).getByText(
+        "지침 파일이 40,001자로 40,000자를 넘습니다. 지침은 실행마다 모델에 들어가므로, 길면 실행마다 비용이 늘고 성능에 영향이 있습니다. 릴리스와 세션은 막지 않습니다.",
+      ),
+    ).toBeDefined();
+    // The warning replaces the 4 KB note: one line, never both.
+    expect(within(over as HTMLElement).queryByText(/4KB/)).toBeNull();
+    // Exactly 40,000 is not over; a release made before the length was kept has none.
+    for (const row of [exact, before, ...rest] as HTMLElement[]) {
+      expect(within(row).queryByText(/지침/)).toBeNull();
     }
   });
 

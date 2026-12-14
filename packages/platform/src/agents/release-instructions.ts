@@ -62,10 +62,17 @@ export function cutToBytes(text: string, limit: number): string {
   return text.slice(0, end);
 }
 
+/** The snapshot, and the whole file's JS string length when it was read. */
+export type ReadReleaseInstructions = {
+  snapshot: ReleaseInstructions;
+  length: number | null;
+};
+
 /**
  * The release's instruction snapshot: the file read once now, at the commit
  * the branch is at, cut to what a judgment reads. Never throws: a read that
- * fails is `read_failed`, and the release is made without the file.
+ * fails is `read_failed`, and the release is made without the file. However
+ * long the file, the release is made: its length only warns.
  */
 export async function snapshotReleaseInstructions(
   source: ReleaseInstructionsSource,
@@ -73,18 +80,19 @@ export async function snapshotReleaseInstructions(
   runtime: RuntimeKind,
   reader: ReleaseInstructionsReader,
   timeoutMs = RELEASE_INSTRUCTIONS_READ_MS,
-): Promise<ReleaseInstructions> {
-  if (repositoryId === null) return { kind: "no_repository" };
-  const failed = (reason: ReadFailure): ReleaseInstructions => ({
-    kind: "read_failed",
-    repository_id: repositoryId,
-    reason,
+): Promise<ReadReleaseInstructions> {
+  const unread = (snapshot: ReleaseInstructions): ReadReleaseInstructions => ({
+    snapshot,
+    length: null,
   });
+  if (repositoryId === null) return unread({ kind: "no_repository" });
+  const failed = (reason: ReadFailure): ReadReleaseInstructions =>
+    unread({ kind: "read_failed", repository_id: repositoryId, reason });
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timedOut = new Promise<"timeout">((resolve) => {
     timer = setTimeout(() => resolve("timeout"), timeoutMs);
   });
-  const read = async (): Promise<ReleaseInstructions> => {
+  const read = async (): Promise<ReadReleaseInstructions> => {
     const opened = await source.open(repositoryId, runtime, reader);
     if (opened.kind === "read_failed") return failed(opened.reason);
     const { commit } = opened;
@@ -94,24 +102,27 @@ export async function snapshotReleaseInstructions(
     );
     switch (found.kind) {
       case "absent":
-        return { kind: "absent", repository_id: repositoryId, commit };
+        return unread({ kind: "absent", repository_id: repositoryId, commit });
       case "refused":
-        return {
+        return unread({
           kind: "refused",
           repository_id: repositoryId,
           commit,
           reason: found.reason,
-        };
+        });
       case "text": {
         const bytes = encoder.encode(found.text).length;
         return {
-          kind: "text",
-          repository_id: repositoryId,
-          commit,
-          file: file ?? "",
-          text: cutToBytes(found.text, JUDGMENT_INSTRUCTIONS_MAX_BYTES),
-          bytes,
-          truncated: bytes > JUDGMENT_INSTRUCTIONS_MAX_BYTES,
+          snapshot: {
+            kind: "text",
+            repository_id: repositoryId,
+            commit,
+            file: file ?? "",
+            text: cutToBytes(found.text, JUDGMENT_INSTRUCTIONS_MAX_BYTES),
+            bytes,
+            truncated: bytes > JUDGMENT_INSTRUCTIONS_MAX_BYTES,
+          },
+          length: found.text.length,
         };
       }
     }

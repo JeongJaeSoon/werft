@@ -27,6 +27,7 @@ import { createMemorySlackNoticeSink } from "@werft-ai/chat-slack/testing/slack"
 import {
   agentCardRequestSchema,
   BOT_SCOPES,
+  CONVERSATION_TURN_BEAT_LEASE_MS,
   CONVERSATION_TURN_LEASE_MS,
   CONVERSATION_TURN_TEXT_MAX,
   type ConversationCallId,
@@ -8671,6 +8672,103 @@ describe.each(ENGINES)(
       expect(await endings()).toMatchObject({ retried: 1 });
       expect((await callOn(await leased())).outcome).toBe("ok");
     });
+
+    // How the lease of a runtime that died ends; each answers when.
+    const diedUnderACall: [
+      string,
+      (turn: Awaited<ReturnType<typeof leased>>) => Promise<Date>,
+    ][] = [
+      [
+        "its beats stopped",
+        async (turn) => {
+          const beatAt = new Date();
+          expect(
+            await queue().beat({
+              runtimeId: RUNTIME,
+              leases: [
+                {
+                  turnId: turn.turn_id,
+                  leaseId: conversationTurnLeaseIdSchema.parse(turn.lease_id),
+                },
+              ],
+              now: beatAt,
+              beatLeaseMs: CONVERSATION_TURN_BEAT_LEASE_MS,
+            }),
+          ).toEqual({ lost: [], expired: [] });
+          return new Date(beatAt.getTime() + CONVERSATION_TURN_BEAT_LEASE_MS);
+        },
+      ],
+      [
+        "a new runtime's first poll ended it",
+        async () => {
+          const endedAt = new Date();
+          expect(
+            await queue().endHeldByOthers({
+              runtimeId: conversationRuntimeIdSchema.parse(randomUUID()),
+              now: endedAt,
+            }),
+          ).toEqual([RUNTIME]);
+          return endedAt;
+        },
+      ],
+    ];
+    for (const [how, dies] of diedUnderACall) {
+      test(`a runtime that dies with its try's model call out, when ${how}: the try is tried again ten seconds after its lease ended, not waiting for the call and with no failure line, and the next try answers whatever the model reports late`, async () => {
+        const fixture = await agentInSlack("main", { rollout: "on" });
+        await deliver(fixture, mention("100.000100"));
+        await drain(handler().handle);
+        const dead = await leased();
+        const call = await callOn(dead);
+        expect(call.outcome).toBe("ok");
+
+        const endedAt = await dies(dead);
+        const gap = MENTION_TURN_OUTSIDE_RETRY.retryGaps[0];
+        const past = (ms: number) => new Date(endedAt.getTime() + ms);
+        expect(await endings(endedAt)).toMatchObject({ retried: 0, gaveUp: 0 });
+        expect(await endings(past(gap - 1))).toMatchObject({
+          retried: 0,
+          gaveUp: 0,
+        });
+        // The call left flight with the lease: no wait for its report.
+        expect(await endings(past(gap))).toMatchObject({
+          retried: 1,
+          gaveUp: 0,
+        });
+
+        const next = await leased();
+        expect(next.turn_id).not.toBe(dead.turn_id);
+        const nextCall = await callOn(next);
+        expect(nextCall.outcome).toBe("ok");
+        // The model's answer to the dead try's call, after all of it.
+        expect((await call.settle()).outcome).toBe("settled");
+        await nextCall.settle();
+        expect(await decide(next, "Here it is.")).toMatchObject({
+          outcome: "recorded",
+        });
+        await report(next, {
+          outcome: "completed",
+          text: "Here it is.",
+          decision: { tool: "reply", body: "Here it is.", reason: "asked" },
+        });
+        expect(
+          await endings(past(gap + MENTION_TURN_CALL_SETTLE_WAIT_MS + 1)),
+        ).toMatchObject({ retried: 0, gaveUp: 0 });
+
+        expect((await triesOf(fixture)).map((row) => row.attempt)).toEqual([
+          1, 2,
+        ]);
+        expect(
+          (await mentionTurnsOf(fixture)).map((turn) => turn.state),
+        ).toEqual(["no_decision", "decided"]);
+        slack.messages.length = 0;
+        await sendOutbox();
+        const posts = postsIn("100.000100").map((post) => post.text);
+        expect(posts).toHaveLength(2);
+        expect(posts[0]).toBe(line(SLACK_NOTICE_MESSAGES.en.mentionRetrying));
+        expect(posts[1]).toContain("Here it is.");
+        expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
+      });
+    }
 
     test("two passes at once write one next try and one retry line", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
