@@ -2535,6 +2535,119 @@ for (const [label, args, want, passedThrough] of [
     }
   }
 }
+// The workspace GC age and the three switches are carried as their roles
+// read them: the GC age as the scheduler did (extraEnv, config.limits, then
+// worker.workspace.gcMinAgeSec), the link closing as the slack role did
+// (extraEnv, then config.limits), the reconciler dry run from its extraEnv
+// alone and the checkpoint GC one from checkpointGc.dryRun alone; the api's
+// extraEnv reached none of them. The scheduler and the CronJob still get
+// the values' lines, last, for the release before; unset, nothing.
+{
+  const SWITCH_NAMES = [
+    "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC",
+    "CHECKPOINT_GC_DRY_RUN",
+    "RECONCILER_DRY_RUN",
+    "SLACK_ROLE_CLOSE_LINKS",
+  ];
+  for (const [label, args, want, roleWant] of [
+    ["unset", [], {}, { scheduler: undefined, checkpoint: undefined }],
+    [
+      "the chart values",
+      [
+        "--set",
+        "worker.workspace.gcMinAgeSec=600",
+        "--set",
+        "checkpointGc.dryRun=true",
+      ],
+      {
+        EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: "600",
+        CHECKPOINT_GC_DRY_RUN: "true",
+      },
+      { scheduler: "600", checkpoint: "true" },
+    ],
+    [
+      "role sources",
+      [
+        "--set",
+        "worker.workspace.gcMinAgeSec=600",
+        "--set-json",
+        'scheduler.extraEnv={"EXECUTION_WORKSPACE_GC_MIN_AGE_SEC":0}',
+        "--set-json",
+        'slack.extraEnv={"SLACK_ROLE_CLOSE_LINKS":true}',
+        "--set-json",
+        'reconciler.extraEnv={"RECONCILER_DRY_RUN":"1"}',
+        "--set-json",
+        'api.extraEnv={"CHECKPOINT_GC_DRY_RUN":true,"SLACK_ROLE_CLOSE_LINKS":false}',
+        "--set-json",
+        'config.limits={"EXECUTION_SLOT_LIMIT":10,"EXECUTION_WORKSPACE_GC_MIN_AGE_SEC":7200,"SLACK_ROLE_CLOSE_LINKS":false}',
+      ],
+      {
+        EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: "0",
+        RECONCILER_DRY_RUN: "1",
+        SLACK_ROLE_CLOSE_LINKS: "true",
+      },
+      { scheduler: "0", checkpoint: undefined },
+    ],
+    [
+      "config.limits alone",
+      [
+        "--set-json",
+        'config.limits={"EXECUTION_SLOT_LIMIT":10,"EXECUTION_WORKSPACE_GC_MIN_AGE_SEC":7200,"SLACK_ROLE_CLOSE_LINKS":false,"RECONCILER_DRY_RUN":true}',
+      ],
+      {
+        EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: "7200",
+        SLACK_ROLE_CLOSE_LINKS: "false",
+      },
+      { scheduler: undefined, checkpoint: undefined },
+    ],
+    [
+      "an explicit empty GC age",
+      [
+        "--set-json",
+        'scheduler.extraEnv={"EXECUTION_WORKSPACE_GC_MIN_AGE_SEC":""}',
+      ],
+      { EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: " " },
+      { scheduler: "", checkpoint: undefined },
+    ],
+  ] as const) {
+    const manifests = render(["-f", ciDigests, ...args]);
+    const envOf = (component: string) => {
+      const m = manifests.find(
+        (x) => componentOf(x) === component && podSpecOf(x) !== undefined,
+      );
+      const env: { name: string; value?: string }[] =
+        m === undefined ? [] : podSpecOf(m).containers[0].env;
+      return env;
+    };
+    const carried = envOf("migrate");
+    for (const name of SWITCH_NAMES) {
+      const got = carried.filter((e) => e.name === name).map((e) => e.value);
+      const value = (want as Record<string, string>)[name];
+      if (got.length !== (value === undefined ? 0 : 1) || got[0] !== value) {
+        errors.push(
+          `carried switches (${label}): migrate ${name} is ${JSON.stringify(got)}, not ${value}`,
+        );
+      }
+    }
+    // Kubernetes takes the last of two same-named entries, as the old
+    // roles did.
+    for (const [component, name, value] of [
+      ["scheduler", "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC", roleWant.scheduler],
+      ["checkpoint-gc", "CHECKPOINT_GC_DRY_RUN", roleWant.checkpoint],
+    ] as const) {
+      const env = envOf(component);
+      if (env.length === 0) {
+        errors.push(`carried switches (${label}): no ${component} rendered`);
+      }
+      const got = env.filter((e) => e.name === name).at(-1)?.value;
+      if (got !== value) {
+        errors.push(
+          `carried switches (${label}): ${component} ${name} is ${got}, not ${value}`,
+        );
+      }
+    }
+  }
+}
 errors.push(
   ...checkUpgradeHook("default", render(["-f", ciDigests]), true, []),
   ...checkUpgradeHook(

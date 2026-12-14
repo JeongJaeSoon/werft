@@ -264,7 +264,8 @@ export interface ExecutionBackend {
    * Workspaces this backend created and still holds. Optional as a pair: a
    * backend whose workspaces are reclaimed by the platform underneath it
    * leaves both out, and the scheduler then runs no workspace GC at all.
-   * Implementations may drop resources too young to judge.
+   * Implementations leave out what they cannot date; the scheduler judges
+   * the age of the rest.
    */
   listWorkspaces?(): Promise<ManagedWorkspace[]>;
   /**

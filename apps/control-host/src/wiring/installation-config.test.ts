@@ -88,6 +88,10 @@ describe("carryInstallationConfig", () => {
         PROVIDER_MAX_RETRIES: "0",
         EXECUTION_WORKSPACE_STOPPED_TTL_SEC: "0",
         EXECUTION_WORKSPACE_PAUSED_TTL_SEC: "3600",
+        CHECKPOINT_GC_DRY_RUN: "true",
+        RECONCILER_DRY_RUN: "1",
+        SLACK_ROLE_CLOSE_LINKS: "false",
+        EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: "0",
       },
       memory.store,
     );
@@ -100,6 +104,31 @@ describe("carryInstallationConfig", () => {
       provider_max_retries: 0,
       workspace_stopped_ttl_sec: 0,
       workspace_paused_ttl_sec: 3600,
+      checkpoint_gc_dry_run: true,
+      reconciler_dry_run: true,
+      slack_close_links: false,
+      workspace_gc_min_age_sec: 0,
+    });
+  });
+
+  test("a saved switch or GC age wins over the role's old variable", async () => {
+    const memory = memoryStore({
+      reconciler_dry_run: false,
+      workspace_gc_min_age_sec: 600,
+    });
+    expect(
+      await carryInstallationConfig(
+        { RECONCILER_DRY_RUN: "true", EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: "0" },
+        memory.store,
+      ),
+    ).toEqual({
+      warnings: [
+        "Ignored removed settings: RECONCILER_DRY_RUN, EXECUTION_WORKSPACE_GC_MIN_AGE_SEC",
+      ],
+    });
+    expect(memory.saved).toEqual({
+      reconciler_dry_run: false,
+      workspace_gc_min_age_sec: 600,
     });
   });
 
@@ -141,6 +170,12 @@ describe("carryInstallationConfig", () => {
     ["SESSION_ARCHIVE_DRY_RUN", "session_archive_dry_run", "1", true],
     ["SESSION_ARCHIVE_DRY_RUN", "session_archive_dry_run", "0", false],
     ["SESSION_ARCHIVE_DRY_RUN", "session_archive_dry_run", "false", false],
+    ["CHECKPOINT_GC_DRY_RUN", "checkpoint_gc_dry_run", "1", true],
+    ["CHECKPOINT_GC_DRY_RUN", "checkpoint_gc_dry_run", "false", false],
+    ["RECONCILER_DRY_RUN", "reconciler_dry_run", "true", true],
+    ["RECONCILER_DRY_RUN", "reconciler_dry_run", "0", false],
+    ["SLACK_ROLE_CLOSE_LINKS", "slack_close_links", "true", true],
+    ["SLACK_ROLE_CLOSE_LINKS", "slack_close_links", "0", false],
   ] as const) {
     test(`${name}=${JSON.stringify(raw)} is carried in as ${value}, as the archive read it`, async () => {
       const memory = memoryStore();
@@ -193,13 +228,17 @@ describe("carryInstallationConfig", () => {
     });
   });
 
-  test("an empty workspace TTL is unset, as Compose's ${X:-86400} made it", async () => {
+  test("an empty workspace TTL, GC age or switch is unset, as Compose's ${X:-default} made it", async () => {
     const memory = memoryStore();
     expect(
       await carryInstallationConfig(
         {
           EXECUTION_WORKSPACE_STOPPED_TTL_SEC: "",
           EXECUTION_WORKSPACE_PAUSED_TTL_SEC: "",
+          EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: "",
+          CHECKPOINT_GC_DRY_RUN: "",
+          RECONCILER_DRY_RUN: "",
+          SLACK_ROLE_CLOSE_LINKS: "",
         },
         memory.store,
       ),
@@ -232,6 +271,13 @@ describe("carryInstallationConfig", () => {
     ["EXECUTION_WORKSPACE_STOPPED_TTL_SEC", "workspace_stopped_ttl_sec", "-1"],
     ["EXECUTION_WORKSPACE_PAUSED_TTL_SEC", "workspace_paused_ttl_sec", "1.5"],
     ["EXECUTION_WORKSPACE_PAUSED_TTL_SEC", "workspace_paused_ttl_sec", "abc"],
+    ["EXECUTION_WORKSPACE_GC_MIN_AGE_SEC", "workspace_gc_min_age_sec", "-1"],
+    ["EXECUTION_WORKSPACE_GC_MIN_AGE_SEC", "workspace_gc_min_age_sec", "  "],
+    ["EXECUTION_WORKSPACE_GC_MIN_AGE_SEC", "workspace_gc_min_age_sec", "60.5"],
+    ["CHECKPOINT_GC_DRY_RUN", "checkpoint_gc_dry_run", "yes"],
+    ["RECONCILER_DRY_RUN", "reconciler_dry_run", " true"],
+    ["SLACK_ROLE_CLOSE_LINKS", "slack_close_links", "enabled"],
+    ["SLACK_ROLE_CLOSE_LINKS", "slack_close_links", "\t"],
     // The proxy refused to start on an entry with no port.
     [
       "EGRESS_PACKAGES_REDIRECT_ALLOWLIST",

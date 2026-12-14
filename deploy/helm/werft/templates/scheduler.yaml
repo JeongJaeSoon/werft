@@ -65,8 +65,12 @@ spec:
               value: {{ .Values.worker.workspace.quotaMb | quote }}
             - name: EXECUTION_WORKSPACE_ENFORCED_BY_STORAGE
               value: {{ .Values.worker.workspace.enforcedByStorage | quote }}
+            {{- /* Read only by the scheduler of the release before, which a
+            rollback starts; this one reads the console's value. */}}
+            {{- if not (kindIs "invalid" .Values.worker.workspace.gcMinAgeSec) }}
             - name: EXECUTION_WORKSPACE_GC_MIN_AGE_SEC
-              value: {{ .Values.worker.workspace.gcMinAgeSec | quote }}
+              value: {{ .Values.worker.workspace.gcMinAgeSec | toString | quote }}
+            {{- end }}
             - name: WORKER_CPUS
               value: {{ .Values.worker.cpus | quote }}
             - name: WORKER_MEMORY_MB

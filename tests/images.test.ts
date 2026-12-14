@@ -995,6 +995,23 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     }
   });
 
+  test("migrate carries the GC age and the switches; the roles keep their lines for a rollback", () => {
+    const services = layeredServices<ComposeService>(LOCAL_LAYERS);
+    for (const [role, key, old] of [
+      ["scheduler", "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC", "3600"],
+      ["maintenance", "CHECKPOINT_GC_DRY_RUN", "false"],
+      ["slack", "SLACK_ROLE_CLOSE_LINKS", "true"],
+    ] as const) {
+      expect(services.migrate?.environment?.[key]).toBe(`\${${key}:-}`);
+      expect(services[role]?.environment?.[key]).toBe(`\${${key}:-${old}}`);
+    }
+    // No compose service ever handed the reconciler a dry run, so an env
+    // file's value is no setting anyone made.
+    expect(services.migrate?.environment).not.toHaveProperty(
+      "RECONCILER_DRY_RUN",
+    );
+  });
+
   test("migrate carries the packages redirect hosts as the proxy reads them", () => {
     const services = layeredServices<ComposeService>(LOCAL_LAYERS);
     const proxy = services["egress-proxy"];

@@ -7338,15 +7338,19 @@ export interface components {
             provider_max_retries?: number;
             session_archive_after_days?: 0 | number;
             session_archive_dry_run?: boolean;
+            checkpoint_gc_dry_run?: boolean;
+            reconciler_dry_run?: boolean;
             session_cleanup_after_days?: 0 | number;
             workspace_stopped_ttl_sec?: number;
             workspace_paused_ttl_sec?: number;
+            workspace_gc_min_age_sec?: number;
             pending_request_park_after_sec?: number;
             parked_request_ttl_sec?: number;
             checkpoint_workspace_limit_bytes?: number;
             slack_events_global_per_minute?: number;
             slack_events_agent_per_minute?: number;
             slack_events_bot_per_minute?: number;
+            slack_close_links?: boolean;
             turn_stall_after_sec?: number;
             queue_owner_share_percent?: number;
             queue_slot_hold_sec?: number;
@@ -11065,6 +11069,18 @@ export interface components {
                 saved: boolean;
                 blocked: boolean;
             };
+            checkpoint_gc_dry_run: {
+                value: boolean;
+                default: boolean;
+                saved: boolean;
+                blocked: boolean;
+            };
+            reconciler_dry_run: {
+                value: boolean;
+                default: boolean;
+                saved: boolean;
+                blocked: boolean;
+            };
             session_cleanup_after_days: {
                 value: 0 | number;
                 default: 0 | number;
@@ -11078,6 +11094,12 @@ export interface components {
                 blocked: boolean;
             };
             workspace_paused_ttl_sec: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
+            workspace_gc_min_age_sec: {
                 value: number;
                 default: number;
                 saved: boolean;
@@ -11116,6 +11138,12 @@ export interface components {
             slack_events_bot_per_minute: {
                 value: number;
                 default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
+            slack_close_links: {
+                value: boolean;
+                default: boolean;
                 saved: boolean;
                 blocked: boolean;
             };
@@ -11249,6 +11277,18 @@ export interface components {
                 saved: boolean;
                 blocked: boolean;
             };
+            checkpoint_gc_dry_run: {
+                value: boolean;
+                default: boolean;
+                saved: boolean;
+                blocked: boolean;
+            };
+            reconciler_dry_run: {
+                value: boolean;
+                default: boolean;
+                saved: boolean;
+                blocked: boolean;
+            };
             session_cleanup_after_days: {
                 value: 0 | number;
                 default: 0 | number;
@@ -11262,6 +11302,12 @@ export interface components {
                 blocked: boolean;
             };
             workspace_paused_ttl_sec: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
+            workspace_gc_min_age_sec: {
                 value: number;
                 default: number;
                 saved: boolean;
@@ -11300,6 +11346,12 @@ export interface components {
             slack_events_bot_per_minute: {
                 value: number;
                 default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
+            slack_close_links: {
+                value: boolean;
+                default: boolean;
                 saved: boolean;
                 blocked: boolean;
             };
@@ -27253,6 +27305,18 @@ export interface operations {
                      *         "saved": false,
                      *         "blocked": false
                      *       },
+                     *       "checkpoint_gc_dry_run": {
+                     *         "value": false,
+                     *         "default": false,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "reconciler_dry_run": {
+                     *         "value": false,
+                     *         "default": false,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
                      *       "session_cleanup_after_days": {
                      *         "value": 0,
                      *         "default": 0,
@@ -27268,6 +27332,12 @@ export interface operations {
                      *       "workspace_paused_ttl_sec": {
                      *         "value": 86400,
                      *         "default": 86400,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "workspace_gc_min_age_sec": {
+                     *         "value": 3600,
+                     *         "default": 3600,
                      *         "saved": false,
                      *         "blocked": false
                      *       },
@@ -27304,6 +27374,12 @@ export interface operations {
                      *       "slack_events_bot_per_minute": {
                      *         "value": 120,
                      *         "default": 120,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "slack_close_links": {
+                     *         "value": true,
+                     *         "default": true,
                      *         "saved": false,
                      *         "blocked": false
                      *       },
@@ -27516,6 +27592,18 @@ export interface operations {
                      *         "saved": false,
                      *         "blocked": false
                      *       },
+                     *       "checkpoint_gc_dry_run": {
+                     *         "value": false,
+                     *         "default": false,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "reconciler_dry_run": {
+                     *         "value": false,
+                     *         "default": false,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
                      *       "session_cleanup_after_days": {
                      *         "value": 0,
                      *         "default": 0,
@@ -27531,6 +27619,12 @@ export interface operations {
                      *       "workspace_paused_ttl_sec": {
                      *         "value": 86400,
                      *         "default": 86400,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "workspace_gc_min_age_sec": {
+                     *         "value": 3600,
+                     *         "default": 3600,
                      *         "saved": false,
                      *         "blocked": false
                      *       },
@@ -27567,6 +27661,12 @@ export interface operations {
                      *       "slack_events_bot_per_minute": {
                      *         "value": 120,
                      *         "default": 120,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "slack_close_links": {
+                     *         "value": true,
+                     *         "default": true,
                      *         "saved": false,
                      *         "blocked": false
                      *       },

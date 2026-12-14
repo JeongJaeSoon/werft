@@ -1,3 +1,4 @@
+import { DEFAULT_WORKSPACE_GC_MIN_AGE_SEC } from "@werft-ai/contracts/execution";
 import {
   InstallationConfigUnavailableError,
   readSetting,
@@ -58,6 +59,28 @@ async function workspaceTtlsOf(
 }
 
 /**
+ * This reclaim's minimum workspace age in ms; null while the settings refuse
+ * it, and then no listed workspace is reclaimed.
+ */
+async function workspaceMinAgeMsOf(
+  options: Pick<ReclaimOptions, "logger" | "workspaceGcMinAgeSec">,
+): Promise<number | null> {
+  if (options.workspaceGcMinAgeSec === undefined) {
+    return DEFAULT_WORKSPACE_GC_MIN_AGE_SEC * 1_000;
+  }
+  try {
+    return (await readSetting(options.workspaceGcMinAgeSec)) * 1_000;
+  } catch (error) {
+    if (!(error instanceof InstallationConfigUnavailableError)) throw error;
+    options.logger.warn(
+      "Workspace GC age cannot be read; reclaiming no listed workspace",
+      { setting: error.key },
+    );
+    return null;
+  }
+}
+
+/**
  * Reclaim the workspace volumes of sessions nothing will come back to, and
  * of sessions stopped or paused for longer than their TTL. Runs as the last step of a
  * pass, and on its own from `reclaimWorkspaces`.
@@ -96,6 +119,8 @@ export async function collectWorkspaces(
   }
   // After the pending claims: those were decided under the TTLs of their
   // own pass, and one left unsettled keeps its session from resuming.
+  const minAgeMs = await workspaceMinAgeMsOf(options);
+  if (minAgeMs === null) return;
   const ttls = await workspaceTtlsOf(options);
   let workspaces: ManagedWorkspace[];
   let retained: Set<string>;
@@ -103,8 +128,12 @@ export async function collectWorkspaces(
     // Workspaces first, then the rows. A session created between the two
     // calls is in the retained set, so its brand-new workspace is kept;
     // asking the database first would make that same workspace look
-    // unowned by the time it was listed.
-    workspaces = await listWorkspaces.call(backend);
+    // unowned by the time it was listed. A workspace younger than the age
+    // gate may be a launch's whose worker is not made yet: not judged.
+    const oldest = Date.now() - minAgeMs;
+    workspaces = (await listWorkspaces.call(backend)).filter(
+      (workspace) => workspace.createdAt.getTime() <= oldest,
+    );
     if (workspaces.length === 0) return;
     const labelled = workspaces.flatMap(({ sessionId }) =>
       sessionId === null ? [] : [sessionId],

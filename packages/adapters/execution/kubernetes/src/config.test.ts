@@ -34,7 +34,6 @@ describe("kubernetesConfigFromEnv", () => {
       workerServiceAccount: null,
       workspaceDir: "/workspace",
       workspaceEnforcedByStorage: false,
-      workspaceGcMinAgeMs: 3_600_000,
       workspaceSizeBytes: 4096 * 1024 * 1024,
     });
   });
@@ -72,7 +71,6 @@ describe("kubernetesConfigFromEnv", () => {
         EXECUTION_K8S_WORKER_SERVICE_ACCOUNT: "ap-worker",
         EXECUTION_K8S_WORKER_TOLERATIONS:
           '[{"key":"workers","operator":"Exists","effect":"NoSchedule"}]',
-        EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: "0",
         EXECUTION_WORKSPACE_QUOTA_MB: "2048",
       },
       () => "ignored",
@@ -88,7 +86,6 @@ describe("kubernetesConfigFromEnv", () => {
         { effect: "NoSchedule", key: "workers", operator: "Exists" },
       ],
       workerServiceAccount: "ap-worker",
-      workspaceGcMinAgeMs: 0,
       workspaceSizeBytes: 2048 * 1024 * 1024,
     });
   });

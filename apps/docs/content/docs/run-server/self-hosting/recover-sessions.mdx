@@ -19,18 +19,18 @@ outcome: "원인과 외부 효과를 확인한 뒤 복구 결정을 적용한다
 
 ### 1. 감독 루프와 일시 장애 구분
 
-reconciler 대상만 먼저 보려면 dry-run을 직접 1회 실행한다. compose의 반복 reconciler에는 dry-run 환경 변수가 전달되지 않는다.
+reconciler 대상만 먼저 보려면 `--dry-run`으로 직접 1회 실행한다. 반복 reconciler까지 멈추려면 콘솔의 실행 설정에서 "상태 맞추기 시험 실행"을 켠다.
 
 ```bash
 RECONCILER_CONTAINER='<this-installation-reconciler-container-id>'
-docker exec -e RECONCILER_DRY_RUN=true "$RECONCILER_CONTAINER" \
-  bun run apps/control-host/src/main.ts reconciler --once
+docker exec "$RECONCILER_CONTAINER" \
+  bun run apps/control-host/src/main.ts reconciler --once --dry-run
 
-docker exec -e RECONCILER_DRY_RUN=false "$RECONCILER_CONTAINER" \
+docker exec "$RECONCILER_CONTAINER" \
   bun run apps/control-host/src/main.ts reconciler --once
 ```
 
-컨테이너는 이번 설치의 status와 project label로 확인한다. 컨테이너의 실제 설치 env를 사용하며 개발용 DB 주소를 넣지 않는다. 두 번째 명령은 DB를 실제로 바꾸므로 첫 명령 결과를 검토한 뒤에만 실행한다.
+컨테이너는 이번 설치의 status와 project label로 확인한다. 컨테이너의 실제 설치 env를 사용하며 개발용 DB 주소를 넣지 않는다. 두 번째 명령은 "상태 맞추기 시험 실행"이 꺼져 있으면 DB를 실제로 바꾸므로 첫 명령 결과를 검토한 뒤에만 실행한다.
 
 최근 결과는 같은 컨테이너의 `/tmp/reconciler-status.json`과 `Reconciler pass completed`·`Reconciler pass failed` 로그로 본다. reconciler에는 Docker socket이 없고 epoch fence와 `desired_state = terminated`를 DB에 기록한다. 실제 컨테이너 제거·부재 확인은 scheduler가 하므로 reconciler pass 성공을 컨테이너 제거 완료로 판단하지 않는다. 겹친 pass의 각 쓰기는 row lock 아래에서 다시 판정하여 같은 lease·interrupt를 두 번 처리하지 않는다.
 

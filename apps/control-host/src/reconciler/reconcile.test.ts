@@ -7,9 +7,8 @@ describe("reconciler run", () => {
     const sink = new MemoryLogSink();
     let calls = 0;
     const result = await runReconciler({
-      environment: {
-        RECONCILER_DRY_RUN: "false",
-      },
+      environment: {},
+      dryRun: false,
       logger: new StructuredLogger({ sinks: [sink] }),
       now: new Date("2026-09-14T00:00:00Z"),
       reconcileLeases: async (options) => {
@@ -372,7 +371,8 @@ describe("reconciler run", () => {
     const sink = new MemoryLogSink();
     const seen: boolean[] = [];
     const run = await runReconciler({
-      environment: { RECONCILER_DRY_RUN: "1" },
+      environment: {},
+      dryRun: true,
       logger: new StructuredLogger({ sinks: [sink] }),
       reconcileLeases: async ({ dryRun }) => {
         seen.push(dryRun);
@@ -557,6 +557,7 @@ describe("reconciler run", () => {
     ) => {
       const sink = new MemoryLogSink();
       await runReconciler({
+        dryRun: false,
         logger: new StructuredLogger({ sinks: [sink] }),
         reconcileLeases: async () => [],
         reconcileInterrupts: async () => [],
@@ -630,6 +631,7 @@ describe("reconciler run", () => {
     const sink = new MemoryLogSink();
     const later: string[] = [];
     const result = await runReconciler({
+      dryRun: false,
       logger: new StructuredLogger({ sinks: [sink] }),
       reconcileLeases: async () => [],
       reconcileInterrupts: async () => [],
@@ -709,9 +711,8 @@ describe("reconciler run", () => {
     ]);
   });
 
-  test("refuses HEARTBEAT_TTL_SEC outright, and invalid batch or dry-run settings", async () => {
+  test("refuses HEARTBEAT_TTL_SEC outright", async () => {
     const logger = new StructuredLogger({ sinks: [] });
-    const reconcileLeases = async () => [];
     const reconcileInterrupts = async () => [];
     const expireInterrupts = async () => 0;
     const expireTerminations = async () => 0;
@@ -761,6 +762,7 @@ describe("reconciler run", () => {
       await expect(
         runReconciler({
           environment: { HEARTBEAT_TTL_SEC: value },
+          dryRun: false,
           logger,
           reconcileLeases: async () => {
             reconciled += 1;
@@ -793,35 +795,5 @@ describe("reconciler run", () => {
       ).rejects.toThrow("HEARTBEAT_TTL_SEC is read by the API only");
       expect(reconciled).toBe(0);
     }
-    await expect(
-      runReconciler({
-        environment: { RECONCILER_DRY_RUN: "yes" },
-        logger,
-        reconcileLeases,
-        reconcileInterrupts,
-        expireInterrupts,
-        expireTerminations,
-        parkDue,
-        expireParked,
-        remindParked,
-        announceInputReturns,
-        expireDecisions,
-        expireToolAudits,
-        expireEgressDenials,
-        deleteExpiredWebSessions,
-        purgeExpiredEnvStart,
-        purgeFailedSlackInboundPayloads,
-        purgeJudgmentBuffer,
-        purgeSlackSourceMarks,
-        pruneChannelSummaryHistory,
-        purgeSlackChannelMembers,
-        purgeAuthAttemptWindows,
-        syncHandOffClosing,
-        applyTaskTimeRules,
-        applySessionCleanup,
-        reconcileOwnership,
-        projectToolCalls,
-      }),
-    ).rejects.toThrow("RECONCILER_DRY_RUN");
   });
 });

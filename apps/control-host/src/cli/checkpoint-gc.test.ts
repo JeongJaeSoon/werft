@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { createLogger } from "@werft-ai/observability";
 import {
   type CheckpointCollectorDependencies,
+  InstallationConfigUnavailableError,
   sessionObjectPrefix,
 } from "@werft-ai/platform";
 import { createMemoryCheckpointObjectStore } from "@werft-ai/testkit/checkpoint-objects";
@@ -60,10 +61,16 @@ test.each([
   },
 );
 
-test("a pass deletes what a failed fork's copy left, the held versions too, and counts it", async () => {
-  const log = logger();
+const locked = {
+  ...s3,
+  CHECKPOINT_OBJECT_PROTECTION: "locked",
+  DATABASE_URL: "postgresql://unused.invalid/none",
+};
+
+/** One held object a failed fork's copy left: what a run that deletes takes. */
+async function failedForkLeftover(dryRun: () => Promise<boolean>) {
   const objects = createMemoryCheckpointObjectStore({ versioned: true });
-  const forkId = "5f0c1d3e-6a7b-4c8d-9e0f-1a2b3c4d5e6f";
+  const forkId = crypto.randomUUID();
   const key = `${sessionObjectPrefix(forkId)}checkpoints/0000000001/fork/left`;
   const put = await objects.putImmutable(key, new TextEncoder().encode("x"));
   if (put.outcome !== "created" || put.version === undefined) {
@@ -71,14 +78,17 @@ test("a pass deletes what a failed fork's copy left, the held versions too, and 
   }
   await objects.hold?.(key, put.version);
   const cleaned: string[] = [];
-
-  const code = await runCheckpointGc({
+  return {
+    cleaned,
+    forkId,
+    left: () => objects.listVersions(sessionObjectPrefix(forkId)),
     connect: async () => ({
       close: async () => {},
       collector: objects,
+      dryRun,
       forks: {
         failedUncleaned: async () => (cleaned.length === 0 ? [forkId] : []),
-        markCleaned: async (id) => {
+        markCleaned: async (id: string) => {
           cleaned.push(id);
         },
       },
@@ -88,38 +98,110 @@ test("a pass deletes what a failed fork's copy left, the held versions too, and 
         listSessionIds: async () => [],
       } as unknown as CheckpointCollectorDependencies["store"],
     }),
-    environment: {
-      ...s3,
-      CHECKPOINT_OBJECT_PROTECTION: "locked",
-      DATABASE_URL: "postgresql://unused.invalid/none",
-    },
+  };
+}
+
+const completed = (dryRun: boolean, purged: number) => ({
+  message: "Checkpoint GC completed",
+  fields: {
+    dry_run: dryRun,
+    failed: 0,
+    failed_fork_objects: purged,
+    failed_forks: 1,
+    purged: 0,
+    sessions: 0,
+    settled: 0,
+  },
+});
+
+test("a pass deletes what a failed fork's copy left, the held versions too, and counts it", async () => {
+  const log = logger();
+  const fork = await failedForkLeftover(async () => false);
+
+  const code = await runCheckpointGc({
+    connect: fork.connect,
+    environment: locked,
     logger: log,
   });
 
   expect(code).toBe(0);
-  expect(cleaned).toEqual([forkId]);
-  expect(await objects.listVersions(sessionObjectPrefix(forkId))).toEqual([]);
+  expect(fork.cleaned).toEqual([fork.forkId]);
+  expect(await fork.left()).toEqual([]);
+  expect(log.lines).toEqual([completed(false, 1)]);
+});
+
+test("the console's dry run, read at the run's start, deletes nothing without --dry-run", async () => {
+  const log = logger();
+  const fork = await failedForkLeftover(async () => true);
+
+  expect(
+    await runCheckpointGc({
+      connect: fork.connect,
+      environment: locked,
+      logger: log,
+    }),
+  ).toBe(0);
+  expect(await fork.left()).toHaveLength(1);
+  expect(log.lines).toEqual([completed(true, 1)]);
+});
+
+test("--dry-run beats a console that says delete, and does not need to read it", async () => {
+  const log = logger();
+  let read = 0;
+  const fork = await failedForkLeftover(async () => {
+    read++;
+    return false;
+  });
+
+  expect(
+    await runCheckpointGc({
+      argv: ["--dry-run"],
+      connect: fork.connect,
+      environment: locked,
+      logger: log,
+    }),
+  ).toBe(0);
+  expect(read).toBe(0);
+  expect(await fork.left()).toHaveLength(1);
+  expect(log.lines).toEqual([completed(true, 1)]);
+});
+
+test("a blocked setting deletes nothing and exits 1", async () => {
+  const log = logger();
+  const fork = await failedForkLeftover(async () => {
+    throw new InstallationConfigUnavailableError("checkpoint_gc_dry_run");
+  });
+
+  expect(
+    await runCheckpointGc({
+      connect: fork.connect,
+      environment: locked,
+      logger: log,
+    }),
+  ).toBe(1);
+  expect(fork.cleaned).toEqual([]);
+  expect(await fork.left()).toHaveLength(1);
   expect(log.lines).toEqual([
     {
-      message: "Checkpoint GC completed",
+      message: "Checkpoint GC refused: its setting cannot be read",
       fields: {
-        dry_run: false,
-        failed: 0,
-        failed_fork_objects: 1,
-        failed_forks: 1,
-        purged: 0,
-        sessions: 0,
-        settled: 0,
+        error: new InstallationConfigUnavailableError("checkpoint_gc_dry_run")
+          .message,
+        setting: "checkpoint_gc_dry_run",
       },
     },
   ]);
 });
 
-test("refuses a dry-run flag it cannot read rather than deleting", async () => {
+test("refuses an argument other than --dry-run before connecting", async () => {
   await expect(
     runCheckpointGc({
-      environment: { ...s3, CHECKPOINT_GC_DRY_RUN: "yes" },
+      argv: ["--dry-run=false"],
+      connect: async () => {
+        throw new Error("must not connect");
+      },
+      environment: locked,
       logger: logger(),
     }),
-  ).rejects.toThrow("CHECKPOINT_GC_DRY_RUN must be true, false, 1, or 0");
+  ).rejects.toThrow("Usage: checkpoint-gc.ts [--dry-run]");
 });

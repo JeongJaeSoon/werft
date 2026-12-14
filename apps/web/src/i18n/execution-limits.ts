@@ -222,6 +222,56 @@ export const executionLimitsKo = {
   "limits.paused.invalid": "0부터 {max}까지의 정수(초)를 적으세요.",
   "limits.paused.saved":
     "일시 정지한 세션의 작업 공간 보존 시간을 저장했습니다.",
+  "limits.gcAge.title": "새 작업 공간 보호",
+  "limits.gcAge.hint":
+    "작업 공간이 만들어진 뒤 회수 대상이 되기까지 기다리는 시간입니다.",
+  "limits.gcAge.detail":
+    "이보다 어린 작업 공간은 주인 세션이 끝났거나 보이지 않아도 회수하지 않습니다. 막 띄운 세션의 작업 공간을 그 세션이 기록되기 전에 지우지 않게 합니다. 0이면 나이를 보지 않습니다.",
+  "limits.gcAge.label": "회수 전 최소 나이 (초)",
+  "limits.gcAge.unit": "초",
+  "limits.gcAge.value": "{value}초",
+  "limits.gcAge.refused":
+    "목록에서 찾은 작업 공간을 회수하지 않습니다. 앞선 정리가 시작한 회수는 마칩니다.",
+  "limits.gcAge.applies": "저장하면 10초 안에 다음 정리부터 적용됩니다.",
+  "limits.gcAge.invalid": "0부터 {max}까지의 정수(초)를 적으세요.",
+  "limits.gcAge.saved": "새 작업 공간 보호 시간을 저장했습니다.",
+  "limits.checkpointDryRun.title": "체크포인트 정리 시험 실행",
+  "limits.checkpointDryRun.hint":
+    "켜면 매주 도는 체크포인트 정리가 지울 것을 세기만 하고 아무것도 지우지 않습니다.",
+  "limits.checkpointDryRun.detail":
+    "꺼져 있으면 세션마다 지금 쓰는 체크포인트와 그 앞의 셋만 남기고 더 오래된 체크포인트를 지웁니다. 명령줄에서 --dry-run을 붙여 돌린 정리는 이 설정이 꺼져 있어도 세기만 합니다.",
+  "limits.checkpointDryRun.label": "체크포인트 정리를 세기만 함",
+  "limits.checkpointDryRun.on": "켜짐",
+  "limits.checkpointDryRun.off": "꺼짐",
+  "limits.checkpointDryRun.refused":
+    "체크포인트 정리가 아무것도 지우지 않고 실패로 끝납니다.",
+  "limits.checkpointDryRun.applies": "저장하면 다음 정리부터 적용됩니다.",
+  "limits.checkpointDryRun.saved":
+    "체크포인트 정리 시험 실행 설정을 저장했습니다.",
+  "limits.reconcilerDryRun.title": "상태 맞추기 시험 실행",
+  "limits.reconcilerDryRun.hint":
+    "켜면 상태를 맞추는 주기 작업이 고칠 것을 기록에 남기기만 하고 아무것도 바꾸지 않습니다.",
+  "limits.reconcilerDryRun.detail":
+    "꺼져 있으면 끊긴 작업자의 세션 되돌리기, 지난 요청과 기록 만료, 예산 정산을 그대로 합니다. 켜 두는 동안에는 이 일들이 쌓입니다. 명령줄에서 --dry-run을 붙여 한 번 돌린 정리는 이 설정이 꺼져 있어도 바꾸지 않습니다.",
+  "limits.reconcilerDryRun.label": "상태 맞추기를 기록만 함",
+  "limits.reconcilerDryRun.on": "켜짐",
+  "limits.reconcilerDryRun.off": "꺼짐",
+  "limits.reconcilerDryRun.refused":
+    "상태 맞추기가 주기마다 그 회차를 건너뜁니다.",
+  "limits.reconcilerDryRun.applies":
+    "저장하면 10초 안에 다음 주기부터 적용됩니다.",
+  "limits.reconcilerDryRun.saved": "상태 맞추기 시험 실행 설정을 저장했습니다.",
+  "limits.closeLinks.title": "끝난 세션의 Slack 스레드 연결",
+  "limits.closeLinks.hint":
+    "켜면 닫힌 세션의 Slack 스레드 연결을 마지막 보고를 보낸 뒤 닫습니다.",
+  "limits.closeLinks.detail":
+    "연결이 닫힌 스레드에서 다음에 부르면 새 세션이 됩니다. 끄면 닫힌 세션의 스레드가 연결을 그대로 붙듭니다.",
+  "limits.closeLinks.label": "끝난 세션의 스레드 연결 닫기",
+  "limits.closeLinks.on": "켜짐",
+  "limits.closeLinks.off": "꺼짐",
+  "limits.closeLinks.refused": "스레드 연결을 닫지 않습니다.",
+  "limits.closeLinks.applies": "저장하면 10초 안에 적용됩니다.",
+  "limits.closeLinks.saved": "Slack 스레드 연결 설정을 저장했습니다.",
   "limits.enforce.title": "작업 공간 용량",
   "limits.enforce.hint": "작업자의 작업 공간이 용량을 넘었을 때 할 일입니다.",
   "limits.enforce.label": "용량을 넘으면",
@@ -526,6 +576,56 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
       "A save applies within 10 seconds, from the next cleanup on. A shorter time reclaims workspaces already past it at the next cleanup.",
     "limits.paused.invalid": "Enter a whole number of seconds from 0 to {max}.",
     "limits.paused.saved": "Saved how long paused sessions keep workspaces.",
+    "limits.gcAge.title": "New workspace protection",
+    "limits.gcAge.hint":
+      "How long a workspace waits after it is made before it can be reclaimed.",
+    "limits.gcAge.detail":
+      "A workspace younger than this is not reclaimed, even when its session has finished or cannot be seen. It keeps a just-started session's workspace from being removed before that session is recorded. With 0 its age is not looked at.",
+    "limits.gcAge.label": "Minimum age before reclaim (seconds)",
+    "limits.gcAge.unit": "seconds",
+    "limits.gcAge.value": "{value} seconds",
+    "limits.gcAge.refused":
+      "no workspace found in the listing is reclaimed; reclaims an earlier cleanup started are finished.",
+    "limits.gcAge.applies":
+      "A save applies within 10 seconds, from the next cleanup on.",
+    "limits.gcAge.invalid": "Enter a whole number of seconds from 0 to {max}.",
+    "limits.gcAge.saved": "Saved the new workspace protection.",
+    "limits.checkpointDryRun.title": "Checkpoint cleanup dry run",
+    "limits.checkpointDryRun.hint":
+      "When on, the weekly checkpoint cleanup only counts what it would delete and deletes nothing.",
+    "limits.checkpointDryRun.detail":
+      "When off, it keeps each session's current checkpoint and the three before it, and deletes older ones. A cleanup run from the command line with --dry-run only counts, even with this off.",
+    "limits.checkpointDryRun.label": "Checkpoint cleanup only counts",
+    "limits.checkpointDryRun.on": "On",
+    "limits.checkpointDryRun.off": "Off",
+    "limits.checkpointDryRun.refused":
+      "the checkpoint cleanup deletes nothing and ends as failed.",
+    "limits.checkpointDryRun.applies":
+      "A save applies from the next cleanup on.",
+    "limits.checkpointDryRun.saved": "Saved the checkpoint cleanup dry run.",
+    "limits.reconcilerDryRun.title": "Reconciler dry run",
+    "limits.reconcilerDryRun.hint":
+      "When on, the periodic job that reconciles state only logs what it would fix and changes nothing.",
+    "limits.reconcilerDryRun.detail":
+      "When off, it returns the sessions of lost workers, expires old requests and records, and settles budgets. While it is on, that work piles up. A pass run once from the command line with --dry-run changes nothing, even with this off.",
+    "limits.reconcilerDryRun.label": "Reconciler only logs",
+    "limits.reconcilerDryRun.on": "On",
+    "limits.reconcilerDryRun.off": "Off",
+    "limits.reconcilerDryRun.refused": "the reconciler skips each pass.",
+    "limits.reconcilerDryRun.applies":
+      "A save applies within 10 seconds, from the next pass on.",
+    "limits.reconcilerDryRun.saved": "Saved the reconciler dry run.",
+    "limits.closeLinks.title": "Slack thread links of closed sessions",
+    "limits.closeLinks.hint":
+      "When on, a closed session's Slack thread link closes once its last report is sent.",
+    "limits.closeLinks.detail":
+      "The next mention in a thread whose link closed starts a new session. When off, a closed session's thread keeps its link.",
+    "limits.closeLinks.label": "Close the thread links of closed sessions",
+    "limits.closeLinks.on": "On",
+    "limits.closeLinks.off": "Off",
+    "limits.closeLinks.refused": "no thread link is closed.",
+    "limits.closeLinks.applies": "A save applies within 10 seconds.",
+    "limits.closeLinks.saved": "Saved the Slack thread link setting.",
     "limits.enforce.title": "Workspace size",
     "limits.enforce.hint":
       "What to do when a worker's workspace outgrows its quota.",
@@ -840,6 +940,56 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
       "0 から {max} までの整数 (秒) を入力してください。",
     "limits.paused.saved":
       "一時停止したセッションの作業領域を残す時間を保存しました。",
+    "limits.gcAge.title": "新しい作業領域の保護",
+    "limits.gcAge.hint":
+      "作業領域が作られてから回収の対象になるまで待つ時間です。",
+    "limits.gcAge.detail":
+      "これより新しい作業領域は、持ち主のセッションが終わっていても見えなくても回収しません。起動したばかりのセッションの作業領域を、そのセッションが記録される前に消さないためです。0 なら経過時間を見ません。",
+    "limits.gcAge.label": "回収までの最小経過時間 (秒)",
+    "limits.gcAge.unit": "秒",
+    "limits.gcAge.value": "{value} 秒",
+    "limits.gcAge.refused":
+      "一覧で見つけた作業領域を回収しません。前の整理が始めた回収は終えます。",
+    "limits.gcAge.applies": "保存すると 10 秒以内に次の整理から適用されます。",
+    "limits.gcAge.invalid": "0 から {max} までの整数 (秒) を入力してください。",
+    "limits.gcAge.saved": "新しい作業領域の保護時間を保存しました。",
+    "limits.checkpointDryRun.title": "checkpoint 整理の試し実行",
+    "limits.checkpointDryRun.hint":
+      "オンにすると、毎週の checkpoint 整理は消す対象を数えるだけで何も消しません。",
+    "limits.checkpointDryRun.detail":
+      "オフなら、セッションごとに今使っている checkpoint とその前の 3 つだけを残し、それより古い checkpoint を消します。コマンドラインで --dry-run を付けて実行した整理は、この設定がオフでも数えるだけです。",
+    "limits.checkpointDryRun.label": "checkpoint 整理は数えるだけ",
+    "limits.checkpointDryRun.on": "オン",
+    "limits.checkpointDryRun.off": "オフ",
+    "limits.checkpointDryRun.refused":
+      "checkpoint 整理は何も消さずに失敗として終わります。",
+    "limits.checkpointDryRun.applies": "保存すると次の整理から適用されます。",
+    "limits.checkpointDryRun.saved":
+      "checkpoint 整理の試し実行の設定を保存しました。",
+    "limits.reconcilerDryRun.title": "状態合わせの試し実行",
+    "limits.reconcilerDryRun.hint":
+      "オンにすると、状態を合わせる定期処理は直す対象をログに残すだけで何も変えません。",
+    "limits.reconcilerDryRun.detail":
+      "オフなら、失われた worker のセッションの差し戻し、古い要求と記録の期限切れ、予算の精算をそのまま行います。オンの間はこれらがたまります。コマンドラインで --dry-run を付けて一度実行した処理は、この設定がオフでも何も変えません。",
+    "limits.reconcilerDryRun.label": "状態合わせはログだけ",
+    "limits.reconcilerDryRun.on": "オン",
+    "limits.reconcilerDryRun.off": "オフ",
+    "limits.reconcilerDryRun.refused": "状態合わせは毎回その回を飛ばします。",
+    "limits.reconcilerDryRun.applies":
+      "保存すると 10 秒以内に次の回から適用されます。",
+    "limits.reconcilerDryRun.saved":
+      "状態合わせの試し実行の設定を保存しました。",
+    "limits.closeLinks.title": "閉じたセッションの Slack スレッドの紐付け",
+    "limits.closeLinks.hint":
+      "オンにすると、閉じたセッションの Slack スレッドの紐付けを最後の報告を送ったあとに閉じます。",
+    "limits.closeLinks.detail":
+      "紐付けが閉じたスレッドでの次のメンションは新しいセッションになります。オフにすると、閉じたセッションのスレッドは紐付けを持ったままです。",
+    "limits.closeLinks.label": "閉じたセッションのスレッドの紐付けを閉じる",
+    "limits.closeLinks.on": "オン",
+    "limits.closeLinks.off": "オフ",
+    "limits.closeLinks.refused": "スレッドの紐付けを閉じません。",
+    "limits.closeLinks.applies": "保存すると 10 秒以内に適用されます。",
+    "limits.closeLinks.saved": "Slack スレッドの紐付けの設定を保存しました。",
     "limits.enforce.title": "作業領域の容量",
     "limits.enforce.hint": "worker の作業領域が容量を超えたときの動作です。",
     "limits.enforce.label": "容量を超えたら",

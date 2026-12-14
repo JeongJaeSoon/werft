@@ -393,7 +393,11 @@ upgrade:
 checkpointGc:
   enabled: true
   schedule: "0 4 * * 0"
-  dryRun: false
+  # Whether a run only counts is the owner's, in Settings > Workspace >
+  # Execution settings. One still set here goes to the migrate Job, which
+  # carries it in while that setting has nothing saved, and to the CronJob
+  # for a rollback to the release before; this release's job does not read it.
+  dryRun: null
   resources:
     requests: {cpu: 100m, memory: 256Mi}
     limits: {memory: 1Gi}
@@ -459,7 +463,12 @@ worker:
   ephemeralStorageMb: 1024
   workspace:
     quotaMb: 4096
-    gcMinAgeSec: 3600
+    # How old an unowned workspace must be before it is reclaimed is the
+    # owner's, in Settings > Workspace > Execution settings. One still set
+    # here goes to the migrate Job, which carries it in while that setting
+    # has nothing saved, and to the scheduler for a rollback to the release
+    # before; this release's scheduler does not read it.
+    gcMinAgeSec: null
     # Declares that storage hard-enforces the requested bytes for every workspace
     # PVC in this installation, including existing PVCs. With an empty storageClass,
     # the cluster default applies: verify enforcement for each PVC. Werft does not

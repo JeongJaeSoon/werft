@@ -79,7 +79,7 @@ GitHub Packages bot tokenを別の host に送る必要がある場合だけ、�
 <a id="웹에서-정하는-실행-한도" />
 ## Web で決める実行の設定
 
-次の値は env ではなく、admin が **設定 > ワークスペース > 実行の設定** で保存します（`PATCH /v1/installation-config`）。インストール全体で一つで、保存するとその API はすぐに、ほかの replica と scheduler・slack・metrics role は 10 秒以内に従います。保存した値がなければ既定値を使います。どの role も以前の env を読みません。migrate がアップグレード時に一度だけ移します（[Web に移した実行の上限](/run-server/self-hosting/upgrade-compose#웹으로-옮긴-실행-한도)）。
+次の値は env ではなく、admin が **設定 > ワークスペース > 実行の設定** で保存します（`PATCH /v1/installation-config`）。インストール全体で一つで、保存するとその API はすぐに、ほかの replica と scheduler・reconciler・slack・metrics role は 10 秒以内に、整理の job は次の実行から従います。保存した値がなければ既定値を使います。どの role も以前の env を読みません。migrate がアップグレード時に一度だけ移します（[Web に移した実行の上限](/run-server/self-hosting/upgrade-compose#웹으로-옮긴-실행-한도)）。
 
 | 画面の欄（以前の env） | 既定値 | 意味と許可範囲 | 超過時 |
 |---|---|---|---|
@@ -99,9 +99,13 @@ GitHub Packages bot tokenを別の host に送る必要がある場合だけ、�
 | チェックポイントの保存量（`checkpoint_workspace_limit_bytes`、以前の env なし） | 10737418240（10 GiB） | 整数 268435456（256 MiB）–1099511627776（1 TiB）bytes。一つの checkpoint が保持する作業領域の量です。git bundle の鎖とコミットしていないファイル（untracked）を合わせ、内容が同じファイルはパスが複数あっても、前の checkpoint がすでにアップロードしたものでも一度だけ数えます。`.gitignore` が無視するファイルは保存しません。worker は claim 時に値を受け、control plane は checkpoint を確定するときにその時点の値で測り直します | その checkpoint を保存しません。worker はセッションを手放さずに実行枠を使い続け、セッションの Slack スレッドに一度知らせます。コミットした内容の bundle が 256 MiB を超えたときも同じです。大きなファイルを削除するか作業スペースの外へ移し（大きなファイルをコミットした場合はそのコミットも取り消し）、次の checkpoint が保存されると解除されます |
 | セッション記録の保管: 保管までの未使用期間（`SESSION_ARCHIVE_AFTER_DAYS`） | 180 | 0（無効）か、整数 30–3650 日。最後の活動がこれより古いセッションのイベントを、保管ジョブが bucket の object に移します。ジョブは実行のたびに DB から読みます（[セッションイベントの保管](/run-server/self-hosting/reference/storage#세션-이벤트-보관)） | 該当なし |
 | セッション記録の保管: 保管ジョブの動作（`SESSION_ARCHIVE_DRY_RUN`） | 数えるだけ（`true`） | 数えるだけ・実際に移す。数えるだけなら、移す数をログに残すだけです。API の object store の設定から見て保管できないインストールなら、画面がそう知らせます | 該当なし |
+| checkpoint 整理の試し実行（`CHECKPOINT_GC_DRY_RUN`） | オフ（`false`） | オンにすると checkpoint GC は消す対象を数えるだけで何も消しません。job は実行ごとに DB から読みます。コマンドラインの `--dry-run` は、この設定がオフでもその実行を数えるだけにし、オンの設定をオフにはできません（[checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc)） | 該当なし |
+| 状態合わせの試し実行（`RECONCILER_DRY_RUN`） | オフ（`false`） | オンにすると reconciler は直す対象をログに残すだけで何も変えません。pass ごとに一度読みます。オンの間は lease の回収・期限切れ・精算がたまります。`reconciler --once --dry-run` は、この設定がオフでもその一回を dry-run で実行します（[復旧作業](/run-server/self-hosting/recover-sessions)） | 該当なし |
+| 閉じたセッションの Slack スレッドの紐付け（`SLACK_ROLE_CLOSE_LINKS`） | オン（`true`） | オンにすると、閉じたセッションの Slack スレッドの紐付けを最後の報告の行を入れたあとに閉じ、同じスレッドの次のメンションは新しいセッションになります。オフにすると、閉じたセッションのスレッドは紐付けを持ったままです。slack role が pass ごとに読みます | 該当なし |
 | 使われていないセッションの整理（`session_cleanup_after_days`、以前の env なし） | 0（オフ） | 0（オフ）または整数 30–3650 日。この期間使われていないセッションを 7 日前に知らせてから隠し、7 日後に purge job が完全に削除します。reconciler は pass ごとに読みます。オンにする前に、すべての構成要素をこのキーのあるリリースに上げます（[使われていないセッションの整理](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리)） | 値を読めなければ、reconciler はその pass の整理を飛ばし、purge job は何も削除せず exit 1 で終わります |
 | 停止したセッションの作業領域（`EXECUTION_WORKSPACE_STOPPED_TTL_SEC`） | 86400（1 日） | 整数 0–315360000 秒（3650 日）。`stopped` セッションの workspace（Docker volume、Kubernetes PVC）を stop から残しておく時間です。0 なら次の回収ですぐ回収します。scheduler は回収のたびに DB から読みます（[worker の作業領域](/run-server/self-hosting/reference/storage)） | scheduler が workspace を回収し、次の resume は checkpoint から復元します |
 | 一時停止したセッションの作業領域（`EXECUTION_WORKSPACE_PAUSED_TTL_SEC`） | 86400（1 日） | 整数 0–315360000 秒（3650 日）。resume が受け付ける checkpoint のある `paused` セッションの workspace を、pause から残しておく時間です | 停止したセッションと同じ |
+| 新しい作業領域の保護（`EXECUTION_WORKSPACE_GC_MIN_AGE_SEC`） | 3600（1 時間） | 整数 0–315360000 秒。作ってからこれより短い workspace は、持ち主のセッションが終わっていても見えなくても回収の候補になりません。起動したばかりのセッションの workspace を、そのセッションの row が見える前に消さないためです。0 なら経過時間を見ません。scheduler が回収のたびに DB から読み、作成時刻がわからない workspace は backend が一覧から外します | 該当なし |
 | park までの待ち時間（`pending_request_park_after_sec`、画面にない） | 300 | 整数 1–604800 秒。承認待ち checkpoint のある承認・質問リクエストが、登録からこの時間応答を受けないとき、その turn を park して worker を解放します。slot がすべて埋まり、slot が空けば起動するセッションが待っているときは、この時間を待たずにすぐ park します。待っているセッションがすべてその turn と同じ所有者のセッションなら、そうしません。人が依頼していない turn（API キー、Slack ボット、エージェント）はすぐに park します。セッションの `permission_wait` は短くするだけです | park したセッションは `paused`（応答待ち）になり、slot を返します。グループの最後の応答が turn を続け、そのセッションはもう一度順番を待って slot を受けます。グループのリクエストがすべて応答なしで期限切れになると、セッションは slot を持たずに停止したまま残り、人が遅れて答えるか、新しいメッセージを送るか、resume すると続きます。作業は開いたままにし、依頼者にはセッションのスレッドの行か Slack DM で知らせます。人が引き継いだ pause は、人の resume を待ちます |
 | park 後の有効期間（`parked_request_ttl_sec`、画面にない） | 604800（7 日） | 整数 1–604800 秒。park したリクエストが登録から応答を受け付ける期間です。セッションの `permission_wait` は短くするだけです | 応答のないリクエストは期限切れになり、セッションは一時停止したまま残ります。人が遅れて答えるか、新しいメッセージを送るか、再開すると続きます |
 | Slack イベント全体（`slack_events_global_per_minute`、画面にない） | 1000 | 整数 1–100000。api プロセス一つが 1 分に受ける署名の正しい Slack イベントの数（すべてのエージェントの合計）。署名の誤ったリクエストは数えません | `429 RATE_LIMITED` と `Retry-After`。Slack が送り直します |
@@ -141,6 +145,10 @@ park 時刻を受けられないリクエストは、人の応答の期間（既
 - Slack イベントの上限: 署名の正しい Slack イベントが `503` を受け、Slack が送り直します。
 - ターンの時間・モデル呼び出しの再試行: scheduler は新しい launch を予約しません（ログ `Launches skipped: the worker limits cannot be read`）。値が固定される前に予約された launch は作り直さず、いまの資源をそのまま残します（ログ `Launch held: the worker limits it would start with cannot be read`）。値が固定された launch と起動中の worker はその値で動き続け、終了と workspace の回収も続けます。
 - 停止・一時停止したセッションの作業領域: どちらか一つでも止まると、scheduler は `stopped`・`paused` セッションの workspace を新たに回収しません（ログ `Workspace TTLs cannot be read; keeping every stopped and paused session's workspace`）。終了したセッションの workspace と、前の回収が終えられなかったものは回収を続け、launch もそのまま行います。
+- 新しい作業領域の保護: scheduler は一覧で見つけた workspace を一つも回収しません（ログ `Workspace GC age cannot be read; reclaiming no listed workspace`）。前の回収が終えられなかったものは回収を続け、launch もそのまま行います。
+- checkpoint 整理の試し実行: checkpoint GC は何も消さずに exit 1 で終わります（ログ `Checkpoint GC refused: its setting cannot be read`）。`--dry-run` を付けた実行は設定を読まずに数えるだけです。
+- 状態合わせの試し実行: reconciler は pass ごとに何も書かずに飛ばします（ログ `Reconciler pass skipped: reconciler_dry_run cannot be read`）。飛ばした pass は失敗と数えないので、ループは再起動しません。`reconciler --once --dry-run` は設定を読まずに動きます。
+- 閉じたセッションの Slack スレッドの紐付け: slack role は紐付けを閉じず（ログ `Slack link closing skipped: its setting cannot be read`）、ほかの仕事はそのまま行います。
 
 **コストとトークンの上限は provider 呼び出し一つずつにもかかります。** egress proxy はセッションの課金される provider 呼び出し(エンジンとセッションタイトルの `/v1/messages`)を送る前に、API でその呼び出しを開きます。`count_tokens` と判定(Decisions)の呼び出しはこの台帳に開きません。API はセッションの累計コスト・トークンに、まだ終わっていない呼び出しの予約と今回の呼び出しの予約を足します。その合計が上限に届くと `403 BUDGET_EXCEEDED` で拒否し、proxy はその呼び出しを provider に送りません。予約は要求のバイト数を入力トークンとみなして最も高い cache write 単価(Claude は 2 倍、OpenAI は 2.5 倍)で数え、出力は要求の出力上限(`max_tokens`)すべてで数えます。単価が決まっているプロンプトの長さに上限があるモデル(古い Claude モデルは 200,000 トークン、OpenAI モデルはそのカードの長さ)は、バイト数で数えた入力がそれより長くても、コストの予約をその長さで数えます(トークンの予約はバイト数のまま数えます)。精算で報告されたプロンプトがその長さを超えていれば、その呼び出しは単価不明として記録されます。`claude-sonnet-5` や `gpt-5.5` の呼び出し一つでおよそ 1〜2 ドルです。
 
@@ -263,7 +271,7 @@ scheduler・reconciler・slack ループの周期と期限はコードに固定�
 | `RECONCILER_STATUS_FILE` | `/tmp/reconciler-status.json` | loop が pass ごとに更新する状態（`lastSuccessAt`・`lastDegradedAt`・`lastFailureAt`・`lastFailureReason`・`consecutiveFailures`・`lastPassDurationMs`、進行中 pass の `passDeadlineAt`）。healthcheck が読みます |
 | `SCHEDULER_STATUS_FILE` | `/tmp/scheduler-status.json` | 同じ形。ディレクトリ全体が書き込み可能なこと |
 
-compose は `RECONCILER_STATUS_FILE`、`SCHEDULER_STATUS_FILE`、`RECONCILER_DRY_RUN` を渡しません。状態確認には各 status file と `--health` を使います。reconciler dry-run は[復旧作業](/run-server/self-hosting/recover-sessions)で直接一度実行します。`HEARTBEAT_TTL_SEC` は API だけが読み、reconciler に設定すると起動拒否します。
+compose は `RECONCILER_STATUS_FILE`、`SCHEDULER_STATUS_FILE` を渡しません。状態確認には各 status file と `--health` を使います。reconciler dry-run は実行の設定の「状態合わせの試し実行」でオンにするか、[復旧作業](/run-server/self-hosting/recover-sessions)で `reconciler --once --dry-run` として直接一度実行します。`HEARTBEAT_TTL_SEC` は API だけが読み、reconciler に設定すると起動拒否します。
 
 <a id="kubernetes-env와-values" />
 ## Kubernetes env と values
@@ -272,7 +280,7 @@ scheduler は `EXECUTION_BACKEND` で backend を選びます。値は `local_do
 
 readOnlyRootFilesystem の Pod では、status file を書き込み可能なパスに置きます。既定の `/tmp/scheduler-status.json`・`/tmp/reconciler-status.json` は、`/tmp` に emptyDir を mount すれば使えます。別パスなら `SCHEDULER_STATUS_FILE`・`RECONCILER_STATUS_FILE` で変更します。loop は status file と同じディレクトリに一時ファイル（`<status file>.<pid>.tmp`）を書いてから rename します。scheduler は隣に `.quota-verified` 記録も置きます。そのため一つのファイルだけでなくディレクトリ全体が書き込み可能でなければなりません。
 
-共有 env（`WORKER_IMAGE`、`WORKER_GATEWAY_URL`、`EXECUTION_EGRESS_PROXY_URL`、`EXECUTION_EGRESS_CREDENTIAL_PORT`、`EXECUTION_INSTALLATION_ID`、`EXECUTION_WORKSPACE_QUOTA_MB`、`EXECUTION_WORKSPACE_GC_MIN_AGE_SEC`、`S3_BUCKET`、`AWS_REGION`）は Docker backend と同じです。kubernetes モードでは次の二つに追加制約があります。
+共有 env（`WORKER_IMAGE`、`WORKER_GATEWAY_URL`、`EXECUTION_EGRESS_PROXY_URL`、`EXECUTION_EGRESS_CREDENTIAL_PORT`、`EXECUTION_INSTALLATION_ID`、`EXECUTION_WORKSPACE_QUOTA_MB`、`S3_BUCKET`、`AWS_REGION`）は Docker backend と同じです。kubernetes モードでは次の二つに追加制約があります。
 
 - `WORKER_IMAGE` は `repository@sha256:<digest>` 形式でなければなりません。
 - `EXECUTION_INSTALLATION_ID` は 32 文字以下の小文字 DNS label でなければなりません。
@@ -310,7 +318,10 @@ Helm chart（`deploy/helm/werft`、設置手順は [Kubernetes 設置（Helm cha
 | `WORKER_IMAGE` | `images.registry`、`images.worker.*` | `<registry>/<repository>@<digest>`。digest がなければ render 失敗 |
 | `WORKER_GATEWAY_URL`、`EXECUTION_EGRESS_PROXY_URL`、`EXECUTION_EGRESS_CREDENTIAL_PORT` | なし | api internal Service（`<fullname>-api-internal`）の 3200、egress-proxy Service の 3128、3129 |
 | `EXECUTION_INSTALLATION_ID` | `installationId` | worker NetworkPolicy の label 値でもあります |
-| `EXECUTION_WORKSPACE_QUOTA_MB`、`EXECUTION_WORKSPACE_GC_MIN_AGE_SEC`、`EXECUTION_WORKSPACE_ENFORCED_BY_STORAGE` | `worker.workspace.quotaMb`、`worker.workspace.gcMinAgeSec`、`worker.workspace.enforcedByStorage` | 要求サイズ・回収最小経過時間・設置全体の強制宣言 |
+| `EXECUTION_WORKSPACE_QUOTA_MB`、`EXECUTION_WORKSPACE_ENFORCED_BY_STORAGE` | `worker.workspace.quotaMb`、`worker.workspace.enforcedByStorage` | 要求サイズ・設置全体の強制宣言 |
+| `EXECUTION_WORKSPACE_GC_MIN_AGE_SEC` | `worker.workspace.gcMinAgeSec` | 既定は空です。書くと migrate Job が実行の設定「新しい作業領域の保護」に一度移し、scheduler にも渡しますが、このリリースの scheduler は読みません（戻した前のリリースの scheduler が読みます）。範囲は migrate が確かめます |
+| `CHECKPOINT_GC_DRY_RUN` | `checkpointGc.dryRun` | 既定は空です。書くと migrate Job が実行の設定「checkpoint 整理の試し実行」に一度移し、CronJob にも渡しますが、このリリースの job は読みません |
+| `RECONCILER_DRY_RUN` | `reconciler.extraEnv` | migrate Job が実行の設定「状態合わせの試し実行」に一度移します。reconciler は読みません |
 | `WORKER_CPUS`、`WORKER_MEMORY_MB` | `worker.cpus`、`worker.memoryMb` | |
 | `WORKER_IDLE_TIMEOUT_SEC` | `worker.idleTimeoutSeconds` | 60〜7200 の範囲外なら chart は描画を拒否します |
 | `EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB` | `worker.ephemeralStorageMb` | 既定 1024 |
@@ -318,7 +329,7 @@ Helm chart（`deploy/helm/werft`、設置手順は [Kubernetes 設置（Helm cha
 | 設置上限（`EXECUTION_SLOT_LIMIT` など） | `config.limits` | api と scheduler に同じ値 |
 | `SLACK_ROLE_INPUT_HOLD_SEC` | `slack.inputHoldSec` | 既定は 3600。Web 入力の Slack 投稿を待つ行が送らずに閉じるまでの秒数です。`slack.enabled: false` なら slack Deployment を生成しません |
 | `PLATFORM_ALLOW_UNATTENDED_PERMISSIONS`（slack） | `api.extraEnv` | slack は api と同じ catalog を読むため api の値に従います。`slack.extraEnv` に書けばそちらが優先します |
-| `SLACK_ROLE_CLOSE_LINKS`（slack） | `slack.extraEnv` | 既定は `true`。閉じたセッションの Slack スレッドの紐付けを最後の報告の行を入れたあとに閉じ、同じスレッドの次のメンションは新しいセッションになります。`false` にすると、閉じたセッションのスレッドは紐付けを持ったままです |
+| `SLACK_ROLE_CLOSE_LINKS`（slack） | `slack.extraEnv`、`config.limits` | この順で選んだ値を migrate Job が実行の設定「閉じたセッションの Slack スレッドの紐付け」に一度移します。slack role は読みません |
 | `SLACK_ROLE_TASK_REPLY_WAIT_SEC`（slack） | `slack.extraEnv` | 既定は 30。会話 rollout が `on` のとき、作業中のスレッドへの返信（メンションを含む）が M1 の判定を待つ秒数です。By The Way（尋ねるだけ）と判定された返信は、判定のあとこの時間だけ答えるターンをさらに待ち、その間にターンが作られなければ作業のセッションに渡します。待つのはそのスレッドのイベントと、チャンネル全体にかかるイベント（メンバー・名前・アーカイブ）で、チャンネルの他のスレッドは処理を続けます。ただし、そうしたチャンネル全体のイベントがチャンネルの列の先頭にあると、他のスレッドもその後ろで待ちます。この時間を過ぎると判定失敗とみなし、返信を作業のセッションに渡します（セッションが `paused`・`stopped` なら今と同じく受け取りません）。この時間の後に出た判定は記録に残るだけで、返信を作業から外せません。実際に渡るのは再確認の間隔（2 秒）、slack ロール・M1 判定の pass の周期、列で先に待つイベントの分だけさらに遅れることがあります。`0` なら待ちません |
 
 どの Deployment にも `extraEnv` で env を追加できます。Secret 由来の値（`DATABASE_URL`、`EGRESS_AUTHORIZER_TOKEN`、AWS key、catalog credential）は [Kubernetes 設置（Helm chart）の準備節](/run-server/self-hosting/kubernetes)の表にあります。

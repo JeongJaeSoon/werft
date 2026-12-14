@@ -508,7 +508,6 @@ const INDEXES_BY_NAME: Readonly<Record<string, number>> = {
   "apps/control-host/src/api/readiness.ts": 1,
   "apps/control-host/src/api/slack-config.ts": 2,
   "apps/control-host/src/api/tracing-startup.ts": 1,
-  "apps/control-host/src/reconciler/main.ts": 1,
   "apps/control-host/src/scheduler/config.ts": 1,
   "apps/control-host/src/scheduler/main.ts": 1,
   "apps/control-host/src/wiring/installation-config.ts": 2,

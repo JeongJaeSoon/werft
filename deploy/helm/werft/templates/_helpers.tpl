@@ -159,7 +159,7 @@ by the env names earlier releases read. No role reads them now: the migrate
 Job carries one an earlier release set in, once, while it has nothing saved.
 */}}
 {{- define "ap.carriedSettingNames" -}}
-PENDING_REQUEST_TTL_SEC STORAGE_LIMIT_BYTES SESSION_COST_LIMIT_USD SESSION_TOKEN_LIMIT WORKSPACE_ENFORCE MAX_TURN_SECONDS PROVIDER_MAX_RETRIES SESSION_ARCHIVE_AFTER_DAYS SESSION_ARCHIVE_DRY_RUN EXECUTION_WORKSPACE_STOPPED_TTL_SEC EXECUTION_WORKSPACE_PAUSED_TTL_SEC
+PENDING_REQUEST_TTL_SEC STORAGE_LIMIT_BYTES SESSION_COST_LIMIT_USD SESSION_TOKEN_LIMIT WORKSPACE_ENFORCE MAX_TURN_SECONDS PROVIDER_MAX_RETRIES SESSION_ARCHIVE_AFTER_DAYS SESSION_ARCHIVE_DRY_RUN EXECUTION_WORKSPACE_STOPPED_TTL_SEC EXECUTION_WORKSPACE_PAUSED_TTL_SEC EXECUTION_WORKSPACE_GC_MIN_AGE_SEC CHECKPOINT_GC_DRY_RUN RECONCILER_DRY_RUN SLACK_ROLE_CLOSE_LINKS
 {{- end -}}
 
 {{/* config.limits as a role reads them: the carried settings left out. */}}
@@ -176,12 +176,16 @@ PENDING_REQUEST_TTL_SEC STORAGE_LIMIT_BYTES SESSION_COST_LIMIT_USD SESSION_TOKEN
 {{/*
 The carried settings where earlier releases took them from, in the order
 the reading role's env let win: for the worker limits and the workspace
-TTLs the scheduler's (scheduler.extraEnv, then config.limits), for the rest
-the api's (api.extraEnv, then config.limits, then api.workspaceEnforce), and
-for the archive settings sessionArchive.afterDays and dryRun alone, which
-were all its CronJob read. Not merge: it takes a 0 for unset and lets a
-later source win. An empty TTL stopped the scheduler before; migrate reads
-"" as unset, so it goes as a blank it refuses.
+TTLs the scheduler's (scheduler.extraEnv, then config.limits), for the
+workspace GC age the same and then worker.workspace.gcMinAgeSec, for the
+Slack link closing the slack role's (slack.extraEnv, then config.limits),
+for the reconciler dry run reconciler.extraEnv alone, for the rest the
+api's (api.extraEnv, then config.limits, then api.workspaceEnforce), and
+for the archive settings sessionArchive.afterDays and dryRun alone, and the
+checkpoint GC dry run checkpointGc.dryRun alone, which were all their
+CronJobs read. Not merge: it takes a 0 for unset and lets a later source
+win. An empty TTL or GC age stopped the scheduler before; migrate reads ""
+as unset, so it goes as a blank it refuses.
 */}}
 {{- define "ap.carriedSettingsEnv" -}}
 {{- $apiSources := list (.Values.api.extraEnv | default dict) (.Values.config.limits | default dict) -}}
@@ -189,6 +193,18 @@ later source win. An empty TTL stopped the scheduler before; migrate reads
 {{- $apiSources = append $apiSources (dict "WORKSPACE_ENFORCE" .) -}}
 {{- end }}
 {{- $schedulerSources := list (.Values.scheduler.extraEnv | default dict) (.Values.config.limits | default dict) -}}
+{{- $gcAgeSources := $schedulerSources -}}
+{{- $workspace := (.Values.worker | default dict).workspace | default dict -}}
+{{- if and (hasKey $workspace "gcMinAgeSec") (not (kindIs "invalid" $workspace.gcMinAgeSec)) }}
+{{- $gcAgeSources = append $gcAgeSources (dict "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC" $workspace.gcMinAgeSec) -}}
+{{- end }}
+{{- $slackSources := list ((.Values.slack | default dict).extraEnv | default dict) (.Values.config.limits | default dict) -}}
+{{- $reconcilerSources := list ((.Values.reconciler | default dict).extraEnv | default dict) -}}
+{{- $checkpointGc := dict -}}
+{{- $checkpointGcValues := .Values.checkpointGc | default dict -}}
+{{- if and (hasKey $checkpointGcValues "dryRun") (not (kindIs "invalid" $checkpointGcValues.dryRun)) }}
+{{- $_ := set $checkpointGc "CHECKPOINT_GC_DRY_RUN" $checkpointGcValues.dryRun -}}
+{{- end }}
 {{- $archive := dict -}}
 {{- $archiveValues := .Values.sessionArchive | default dict -}}
 {{- if hasKey $archiveValues "afterDays" }}
@@ -200,10 +216,18 @@ later source win. An empty TTL stopped the scheduler before; migrate reads
 {{- range $name := splitList " " (include "ap.carriedSettingNames" .) }}
 {{- $sources := $apiSources }}
 {{- $ttl := hasPrefix "EXECUTION_WORKSPACE_" $name }}
-{{- if or $ttl (has $name (list "MAX_TURN_SECONDS" "PROVIDER_MAX_RETRIES")) }}
+{{- if eq $name "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC" }}
+{{- $sources = $gcAgeSources }}
+{{- else if or $ttl (has $name (list "MAX_TURN_SECONDS" "PROVIDER_MAX_RETRIES")) }}
 {{- $sources = $schedulerSources }}
 {{- else if hasPrefix "SESSION_ARCHIVE_" $name }}
 {{- $sources = list $archive }}
+{{- else if eq $name "CHECKPOINT_GC_DRY_RUN" }}
+{{- $sources = list $checkpointGc }}
+{{- else if eq $name "RECONCILER_DRY_RUN" }}
+{{- $sources = $reconcilerSources }}
+{{- else if eq $name "SLACK_ROLE_CLOSE_LINKS" }}
+{{- $sources = $slackSources }}
 {{- end }}
 {{- $found := false }}
 {{- range $source := $sources }}

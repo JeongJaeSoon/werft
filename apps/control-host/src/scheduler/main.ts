@@ -55,6 +55,8 @@ export async function main(
         environment,
       );
       const installationConfig = installationConfigOf(db, logger);
+      const workspaceGcMinAgeSec = () =>
+        installationConfig.get("workspace_gc_min_age_sec");
       // The API runs its line by this row, not by the scheduler's env. A
       // write that fails leaves the API on the last row, or on the default;
       // this pass still runs under its own count.
@@ -90,6 +92,7 @@ export async function main(
         ),
         store,
         workspaceTtls: installationConfig.workspaceTtls,
+        workspaceGcMinAgeSec,
       });
       const summary = await runScheduler({
         backend,
@@ -117,6 +120,7 @@ export async function main(
         stopDeadlineMs: stopDeadlineMsOf(config.execution),
         store,
         workspaceTtls: installationConfig.workspaceTtls,
+        workspaceGcMinAgeSec,
         ...(options.stop === undefined ? {} : { stop: options.stop }),
       });
       // The pass records a lost connection against each execution it was

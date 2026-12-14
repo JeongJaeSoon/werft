@@ -1,9 +1,5 @@
 import { CONVERSATION_CALL_UNKNOWN_WARN_AT } from "@werft-ai/platform";
-import {
-  type ReconcilerEnvironment,
-  type ReconcilerLogger,
-  reconcilerSettings,
-} from "./reconcile.ts";
+import { RECONCILER_BATCH_SIZE, type ReconcilerLogger } from "./reconcile.ts";
 
 /**
  * Releases the reservations of conversation calls whose token expired
@@ -15,7 +11,7 @@ import {
  * its end is unknown.
  */
 export async function runConversationCallReconciler(input: {
-  environment?: ReconcilerEnvironment;
+  dryRun: boolean;
   logger: ReconcilerLogger;
   releaseExpired(options: {
     dryRun: boolean;
@@ -38,9 +34,8 @@ export async function runConversationCallReconciler(input: {
     limit: number;
   }): Promise<{ workspaceId: string; agentId: string; unknown: number }[]>;
 }): Promise<{ released: number; timedOut: number; unknown: number }> {
-  const { limit, dryRun } = reconcilerSettings(
-    input.environment ?? process.env,
-  );
+  const { dryRun } = input;
+  const limit = RECONCILER_BATCH_SIZE;
   const { released } = await input.releaseExpired({ dryRun, limit });
   // At most `limit` a pass, so a pile left by a crash drains over passes.
   const { timedOut } = await input.timeOutStale({ dryRun, limit });

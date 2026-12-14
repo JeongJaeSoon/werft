@@ -106,7 +106,6 @@ integration("worker egress is confined to the proxy allowlist", () => {
     workspaceDir: "/workspace",
     volumeLabelNamespace: "werft",
     volumeNamePrefix: "werft-ws-",
-    workspaceGcMinAgeMs: 0,
     // Neither Docker Desktop nor a stock Linux runner puts its storage on a
     // quota-capable filesystem; the quota itself is covered by
     // workspace.integration.test.ts, which probes for one first.

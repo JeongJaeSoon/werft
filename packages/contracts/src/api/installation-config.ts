@@ -143,6 +143,24 @@ export const INSTALLATION_CONFIG = {
     default: true,
   },
   /**
+   * True only reports what a checkpoint GC run would delete; read at the
+   * start of each run.
+   */
+  checkpoint_gc_dry_run: {
+    env: "CHECKPOINT_GC_DRY_RUN",
+    schema: z.boolean(),
+    default: false,
+  },
+  /**
+   * True only reports what a reconciler pass would settle, expire or close;
+   * read at the start of each pass.
+   */
+  reconciler_dry_run: {
+    env: "RECONCILER_DRY_RUN",
+    schema: z.boolean(),
+    default: false,
+  },
+  /**
    * Days a session goes unused before it is gone: told seven days before,
    * hidden then, and purged seven days after unless an admin restores it.
    * 0 tells and hides none; sessions already hidden are still purged.
@@ -176,6 +194,16 @@ export const INSTALLATION_CONFIG = {
     env: "EXECUTION_WORKSPACE_PAUSED_TTL_SEC",
     schema: z.number().int().min(0).max(WORKSPACE_TTL_SEC_MAX),
     default: 86_400,
+  },
+  /**
+   * How old a workspace must be before a scheduler pass may reclaim it at
+   * all, so a launch whose workspace exists before its worker is never
+   * reclaimed in between; 0 judges every workspace at once.
+   */
+  workspace_gc_min_age_sec: {
+    env: "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC",
+    schema: z.number().int().min(0).max(WORKSPACE_TTL_SEC_MAX),
+    default: 3600,
   },
   /**
    * What one checkpoint may pin of a session's workspace: its git bundles
@@ -231,6 +259,16 @@ export const INSTALLATION_CONFIG = {
   slack_events_bot_per_minute: {
     schema: slackEventsPerMinute,
     default: 120,
+  },
+  /**
+   * Whether a closed session's Slack thread lets go of it once its last
+   * report is in, so the thread's next mention starts a new session; off,
+   * the thread keeps the closed session. Read at each Slack pass.
+   */
+  slack_close_links: {
+    env: "SLACK_ROLE_CLOSE_LINKS",
+    schema: z.boolean(),
+    default: true,
   },
   /**
    * A turn that goes this long with no model request and no tool output is
@@ -407,9 +445,12 @@ export const installationConfigEntriesSchema = z
     provider_max_retries: entrySchema(rule("provider_max_retries")),
     session_archive_after_days: entrySchema(rule("session_archive_after_days")),
     session_archive_dry_run: entrySchema(rule("session_archive_dry_run")),
+    checkpoint_gc_dry_run: entrySchema(rule("checkpoint_gc_dry_run")),
+    reconciler_dry_run: entrySchema(rule("reconciler_dry_run")),
     session_cleanup_after_days: entrySchema(rule("session_cleanup_after_days")),
     workspace_stopped_ttl_sec: entrySchema(rule("workspace_stopped_ttl_sec")),
     workspace_paused_ttl_sec: entrySchema(rule("workspace_paused_ttl_sec")),
+    workspace_gc_min_age_sec: entrySchema(rule("workspace_gc_min_age_sec")),
     pending_request_park_after_sec: entrySchema(
       rule("pending_request_park_after_sec"),
     ),
@@ -426,6 +467,7 @@ export const installationConfigEntriesSchema = z
     slack_events_bot_per_minute: entrySchema(
       rule("slack_events_bot_per_minute"),
     ),
+    slack_close_links: entrySchema(rule("slack_close_links")),
     turn_stall_after_sec: entrySchema(rule("turn_stall_after_sec")),
     queue_owner_share_percent: entrySchema(rule("queue_owner_share_percent")),
     queue_slot_hold_sec: entrySchema(rule("queue_slot_hold_sec")),
@@ -469,9 +511,12 @@ export const updateInstallationConfigRequestSchema = z
     provider_max_retries: rule("provider_max_retries").optional(),
     session_archive_after_days: rule("session_archive_after_days").optional(),
     session_archive_dry_run: rule("session_archive_dry_run").optional(),
+    checkpoint_gc_dry_run: rule("checkpoint_gc_dry_run").optional(),
+    reconciler_dry_run: rule("reconciler_dry_run").optional(),
     session_cleanup_after_days: rule("session_cleanup_after_days").optional(),
     workspace_stopped_ttl_sec: rule("workspace_stopped_ttl_sec").optional(),
     workspace_paused_ttl_sec: rule("workspace_paused_ttl_sec").optional(),
+    workspace_gc_min_age_sec: rule("workspace_gc_min_age_sec").optional(),
     pending_request_park_after_sec: rule(
       "pending_request_park_after_sec",
     ).optional(),
@@ -486,6 +531,7 @@ export const updateInstallationConfigRequestSchema = z
       "slack_events_agent_per_minute",
     ).optional(),
     slack_events_bot_per_minute: rule("slack_events_bot_per_minute").optional(),
+    slack_close_links: rule("slack_close_links").optional(),
     turn_stall_after_sec: rule("turn_stall_after_sec").optional(),
     queue_owner_share_percent: rule("queue_owner_share_percent").optional(),
     queue_slot_hold_sec: rule("queue_slot_hold_sec").optional(),

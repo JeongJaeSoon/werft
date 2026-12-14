@@ -94,7 +94,6 @@ integration("workspace migration against a real daemon", () => {
     workspaceDir: "/workspace",
     volumeLabelNamespace: "werft",
     volumeNamePrefix: "werft-ws-",
-    workspaceGcMinAgeMs: 0,
     workspaceQuota: quota(),
   });
 

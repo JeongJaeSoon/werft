@@ -2,6 +2,7 @@
 //
 //   bun run src/main.ts <api|metrics>
 //   bun run src/main.ts <scheduler|reconciler|slack> [--once|--health|--serve]
+//   bun run src/main.ts reconciler --once --dry-run
 //   bun run src/main.ts admin bootstrap-owner --email <address> --out <file>
 //   bun run src/main.ts admin close-session <session_id> --reason <text>
 //
@@ -30,15 +31,23 @@ type Role = (typeof ROLES)[number];
 type Mode = (typeof MODES)[number] | undefined;
 
 const USAGE =
-  "usage: bun run src/main.ts <api|metrics> | <scheduler|reconciler|slack> [--once|--health|--serve]";
+  "usage: bun run src/main.ts <api|metrics> | <scheduler|reconciler|slack> [--once|--health|--serve] | reconciler --once --dry-run";
 
-function parse(args: readonly string[]): { role: Role; mode: Mode } | string {
+function parse(
+  args: readonly string[],
+): { role: Role; mode: Mode; dryRun: boolean } | string {
   const [role, mode, ...rest] = args;
   if (!(ROLES as readonly (string | undefined)[]).includes(role)) {
     return `${USAGE} (got ${role ?? "nothing"})`;
   }
-  if (rest.length > 0) return `${USAGE} (got ${args.join(" ")})`;
-  if (mode === undefined) return { role: role as Role, mode };
+  // One reconciler pass that writes nothing, whatever the console says.
+  const dryRun =
+    role === "reconciler" &&
+    mode === "--once" &&
+    rest.length === 1 &&
+    rest[0] === "--dry-run";
+  if (rest.length > 0 && !dryRun) return `${USAGE} (got ${args.join(" ")})`;
+  if (mode === undefined) return { role: role as Role, mode, dryRun };
   if (
     role === "api" ||
     role === "metrics" ||
@@ -46,7 +55,7 @@ function parse(args: readonly string[]): { role: Role; mode: Mode } | string {
   ) {
     return `${USAGE} (got ${args.join(" ")})`;
   }
-  return { role: role as Role, mode: mode as Mode };
+  return { role: role as Role, mode: mode as Mode, dryRun };
 }
 
 // `admin <command>`: an operator's one-shot command (cli/admin.ts), not a role.
@@ -60,7 +69,7 @@ if (typeof parsed === "string") {
   console.error(parsed);
   process.exit(2);
 }
-const { role, mode } = parsed;
+const { role, mode, dryRun } = parsed;
 
 if (role === "api") {
   const { removedTimerSettingsWarning } = await import(
@@ -99,7 +108,7 @@ if (role === "api") {
     );
     stop = controller.signal;
   }
-  process.exitCode = (await runOnce(role, stop)).code;
+  process.exitCode = (await runOnce(role, stop, dryRun)).code;
 } else if (mode === "--serve") {
   const { servePasses } = await import("./pass-loop/loop.ts");
   servePasses((stop) => runOnce(role, stop), {
@@ -112,12 +121,13 @@ if (role === "api") {
 async function runOnce(
   role: PassLoopRoleName,
   stop: AbortSignal | undefined,
+  dryRun = false,
 ): Promise<PassAnswer> {
   if (role === "reconciler") {
     // No SIGTERM handler: every write is a transaction re-judged under row
     // locks, so ending the pass anywhere loses nothing.
     const { main } = await import("./reconciler/main.ts");
-    await main();
+    await main(process.env, { dryRun });
     return { code: 0 };
   }
   if (role === "slack") {
@@ -193,9 +203,11 @@ async function supervise(role: PassLoopRoleName): Promise<number> {
     await slackRoleStartup(process.env);
     wakeDatabaseUrl = queueDatabaseUrl(process.env);
   } else {
-    const { reconcilerSettings } = await import("./reconciler/reconcile.ts");
+    const { assertReconcilerEnvironment } = await import(
+      "./reconciler/reconcile.ts"
+    );
     queueDatabaseUrl(process.env);
-    reconcilerSettings(process.env);
+    assertReconcilerEnvironment(process.env);
   }
   const logger = createLogger({ level });
   // Once per loop, not per pass: the settings do not change under it.

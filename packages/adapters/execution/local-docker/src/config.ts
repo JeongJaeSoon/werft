@@ -1,7 +1,6 @@
 import {
   DEFAULT_INSTALLATION_ID,
   DEFAULT_WORKER_USER,
-  DEFAULT_WORKSPACE_GC_MIN_AGE_SEC,
   DEFAULT_WORKSPACE_QUOTA_MB,
   MIN_WORKSPACE_QUOTA_MB,
   workerIdleTimeoutSecondsOf,
@@ -107,13 +106,6 @@ export type LocalDockerBackendConfig = {
   user: string;
   /** Mount point of the per-session volume. */
   workspaceDir: string;
-  /**
-   * How long a workspace volume must have existed before GC will consider
-   * it. A volume is created before the container that mounts it and before
-   * anything records the session, so a young orphan is more likely a launch
-   * in flight than one to reclaim.
-   */
-  workspaceGcMinAgeMs: number;
   workspaceQuota: WorkspaceQuota;
   /**
    * The key prefix of the labels on workspace volumes (`<ns>.managed`, ...).
@@ -180,7 +172,6 @@ export type LocalDockerBackendEnvironment = {
   EXECUTION_DOCKER_TMPFS_SIZE_MB?: string | undefined;
   EXECUTION_DOCKER_USER?: string | undefined;
   EXECUTION_DOCKER_WORKSPACE_DIR?: string | undefined;
-  EXECUTION_WORKSPACE_GC_MIN_AGE_SEC?: string | undefined;
   /** `on` (default) or `off`; anything else is a typo, not an opt-out. */
   EXECUTION_WORKSPACE_QUOTA?: string | undefined;
   EXECUTION_WORKSPACE_QUOTA_MB?: string | undefined;
@@ -271,12 +262,6 @@ export function localDockerConfigFromEnv(
       1024,
     user: environment.EXECUTION_DOCKER_USER ?? DEFAULT_WORKER_USER,
     workspaceDir: environment.EXECUTION_DOCKER_WORKSPACE_DIR ?? "/workspace",
-    // Zero is a real setting: reclaim as soon as the session is finished.
-    workspaceGcMinAgeMs:
-      integerSetting(environment, "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC", {
-        min: 0,
-        default: DEFAULT_WORKSPACE_GC_MIN_AGE_SEC,
-      }) * 1_000,
     workspaceQuota: workspaceQuotaFromEnv(environment),
     volumeLabelNamespace:
       environment.EXECUTION_VOLUME_LABEL_NAMESPACE?.trim() ||
@@ -396,12 +381,6 @@ export function validateLocalDockerConfig(
     config.workspaceQuota.helperImage.trim() === ""
   ) {
     throw new Error("Workspace quota needs an image to run its inode helper");
-  }
-  if (
-    !Number.isInteger(config.workspaceGcMinAgeMs) ||
-    config.workspaceGcMinAgeMs < 0
-  ) {
-    throw new Error("workspaceGcMinAgeMs must be a non-negative integer");
   }
   if (!VOLUME_LABEL_NAMESPACE.test(config.volumeLabelNamespace)) {
     throw new Error(

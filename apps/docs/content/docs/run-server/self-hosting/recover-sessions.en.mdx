@@ -23,18 +23,18 @@ You need session details, worker/scheduler/reconciler logs, and an API key with 
 <a id="1-감독-루프와-일시-장애-구분" />
 ### 1. Distinguish supervisor behavior from transient failures
 
-To inspect reconciler candidates first, explicitly run one dry run. The recurring Compose reconciler does not receive the dry-run environment variable.
+To inspect reconciler candidates first, explicitly run one pass with `--dry-run`. To hold the recurring reconciler too, turn on "Reconciler dry run" in the console's execution settings.
 
 ```bash
 RECONCILER_CONTAINER='<this-installation-reconciler-container-id>'
-docker exec -e RECONCILER_DRY_RUN=true "$RECONCILER_CONTAINER" \
-  bun run apps/control-host/src/main.ts reconciler --once
+docker exec "$RECONCILER_CONTAINER" \
+  bun run apps/control-host/src/main.ts reconciler --once --dry-run
 
-docker exec -e RECONCILER_DRY_RUN=false "$RECONCILER_CONTAINER" \
+docker exec "$RECONCILER_CONTAINER" \
   bun run apps/control-host/src/main.ts reconciler --once
 ```
 
-Identify the container through this installation's status and project label. Use its actual installation environment, not a development database address. The second command changes the database: run it only after reviewing the first command's results.
+Identify the container through this installation's status and project label. Use its actual installation environment, not a development database address. With "Reconciler dry run" off, the second command changes the database: run it only after reviewing the first command's results.
 
 Read recent results in the same container's `/tmp/reconciler-status.json` and `Reconciler pass completed`/`Reconciler pass failed` logs. The reconciler has no Docker socket. It records the epoch fence and `desired_state = terminated` in the database; the scheduler removes containers and confirms absence. A successful reconciler pass therefore does not prove container removal. Each overlapping pass rechecks every write under a row lock, avoiding duplicate handling of the same lease or interrupt.
 

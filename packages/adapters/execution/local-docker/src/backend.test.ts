@@ -865,7 +865,6 @@ function configFor(host: string): LocalDockerBackendConfig {
     workspaceDir: "/workspace",
     volumeLabelNamespace: "werft",
     volumeNamePrefix: "werft-ws-",
-    workspaceGcMinAgeMs: 0,
     workspaceQuota: {
       helperImage: "worker:test",
       inodes: QUOTA_INODES,
@@ -4153,20 +4152,11 @@ describe("LocalDockerBackend workspace GC", () => {
     expect(listed[0]?.sessionId).toBe("session-1");
   });
 
-  test("a volume younger than the minimum age is not a candidate", async () => {
-    const young = new LocalDockerBackend({
-      ...configFor(docker.host),
-      workspaceGcMinAgeMs: 60_000,
-    });
-    docker.addVolume("werft-ws-test-a-old", ours);
-    docker.addVolume(
-      "werft-ws-test-a-new",
-      ours,
-      null,
-      new Date().toISOString(),
-    );
-    expect((await young.listWorkspaces()).map((w) => w.id)).toEqual([
-      "werft-ws-test-a-old",
+  test("a volume made just now is listed with its date; the scheduler judges its age", async () => {
+    const madeAt = new Date();
+    docker.addVolume("werft-ws-test-a-new", ours, null, madeAt.toISOString());
+    expect(await backend.listWorkspaces()).toEqual([
+      { createdAt: madeAt, id: "werft-ws-test-a-new", sessionId: "session-1" },
     ]);
   });
 

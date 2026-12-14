@@ -4,7 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as schema from "@werft-ai/db";
 import {
+  createPostgresInstallationConfigStore,
   executions,
+  installationConfig,
   recordedExecutionSeats,
   sessions,
   turns,
@@ -549,13 +551,25 @@ integration("scheduler pass against Docker and PostgreSQL", () => {
       Name: name,
     });
 
-    await expect(
-      main({
-        ...environment(),
-        EXECUTION_WORKSPACE_QUOTA: "on",
-        EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: "0",
-      }),
-    ).rejects.toThrow("cannot put a size and inode quota");
+    // The volume was made just now: only a GC age of 0 lets it be judged,
+    // and the scheduler takes it from the console, not its old variable.
+    await createPostgresInstallationConfigStore(db).importValue(
+      "workspace_gc_min_age_sec",
+      0,
+    );
+    try {
+      await expect(
+        main({
+          ...environment(),
+          EXECUTION_WORKSPACE_QUOTA: "on",
+          EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: "3600",
+        }),
+      ).rejects.toThrow("cannot put a size and inode quota");
+    } finally {
+      await db
+        .delete(installationConfig)
+        .where(eq(installationConfig.key, "workspace_gc_min_age_sec"));
+    }
 
     expect(await client.inspectVolume(name)).toBeNull();
   }, 180_000);
