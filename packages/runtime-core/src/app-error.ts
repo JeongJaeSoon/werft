@@ -36,3 +36,10 @@ export class OutsideError extends AppError {
     super("outside", message, options);
   }
 }
+
+/** An operator's command line that does not read; its message ends with the usage. */
+export class UsageError extends AppError {
+  constructor(message: string) {
+    super("invalid_request", message);
+  }
+}

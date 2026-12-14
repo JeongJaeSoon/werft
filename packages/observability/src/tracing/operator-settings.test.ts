@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -254,6 +255,60 @@ describe("tenant headers file", () => {
       settings({ TRACE_TENANT_HEADERS_FILE: "/nonexistent/secret-dir/h.json" }),
     ).toThrow("TRACE_TENANT_HEADERS_FILE cannot be read");
   });
+
+  // Bun prints a cause's own fields: a JSON SyntaxError quotes the word it
+  // stopped at, and a file system error keeps the path.
+  test.each([
+    [
+      "is not valid JSON",
+      () => headersFile('{"w": {"Authorization": FAKE_SECRET_JSON}}'),
+    ],
+    ["cannot be read", () => "/nonexistent/FAKE_SECRET_DIR/h.json"],
+  ])(
+    "a file that %s is kept out of the error, its cause and its printout",
+    (refusal, file) => {
+      let thrown: unknown;
+      try {
+        settings({ TRACE_TENANT_HEADERS_FILE: file() });
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(Error);
+      const error = thrown as Error;
+      expect(error.message).toBe(`TRACE_TENANT_HEADERS_FILE ${refusal}`);
+      for (const shown of [Bun.inspect(error.cause), Bun.inspect(error)])
+        expect(shown).not.toContain("FAKE_SECRET");
+    },
+  );
+});
+
+describe("an address that is not a URL", () => {
+  // Bun prints a cause's own fields, and a URL's TypeError keeps its input,
+  // userinfo included.
+  test.each([
+    [
+      "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+      "The OTLP traces endpoint is not a valid URL",
+    ],
+    ["TRACE_INGEST_URL", "TRACE_INGEST_URL is not a valid URL"],
+  ])(
+    "%s is kept out of the error, its cause and its printout",
+    (key, message) => {
+      const secret = `FAKE_SECRET_${randomBytes(8).toString("hex")}`;
+      let thrown: unknown;
+      try {
+        settings({ [key]: `http://operator:${secret}@collector:99999999` });
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(Error);
+      const error = thrown as Error;
+      expect(error.message).toBe(message);
+      expect(error.cause).toBeUndefined();
+      for (const shown of [String(error), Bun.inspect(error)])
+        expect(shown).not.toContain(secret);
+    },
+  );
 });
 
 describe("the collector's part, as the slack role reads it", () => {

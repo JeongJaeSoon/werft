@@ -47,6 +47,7 @@ import type {
   PendingRequestService,
   PullRequestService,
   PushRequestService,
+  RoutineService,
   SessionAchievementService,
   SessionAttributionService,
   SessionCleanupAdminService,
@@ -105,6 +106,7 @@ import { registerPullRequestRoutes } from "./routes/action/pull-requests.ts";
 import { registerPushRequestRoutes } from "./routes/action/push-requests.ts";
 import { registerAgentRoutes } from "./routes/agents/agents.ts";
 import { registerDmSettingsRoutes } from "./routes/agents/dm-settings.ts";
+import { registerRoutineRoutes } from "./routes/agents/routines.ts";
 import { registerAgentWorkspaceMcpRoutes } from "./routes/extensions/mcp/agent-mcp.ts";
 import { registerWorkspaceMcpServerRoutes } from "./routes/extensions/mcp/workspace-mcp-servers.ts";
 import { registerSkillRepositoryRoutes } from "./routes/extensions/skills/skill-repositories.ts";
@@ -236,6 +238,7 @@ function apiApp() {
       registerMemoryRefusalRoutes(router, {} as MemoryRefusalListService);
       registerMemoryAccessRoutes(router, {} as MemoryAccessService);
       registerDmSettingsRoutes(router, {} as DmSettingsService);
+      registerRoutineRoutes(router, {} as RoutineService);
       registerSlackInstructionsHeadRoutes(
         router,
         {} as InstructionsHeadService,

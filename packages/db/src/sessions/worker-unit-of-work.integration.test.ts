@@ -1274,21 +1274,18 @@ integration("worker gateway on PostgreSQL", () => {
   });
 
   test("an egress check that cannot reach the database fails as a connection failure, never a grant", async () => {
-    const listener = Bun.listen({
-      hostname: "127.0.0.1",
-      port: 0,
-      socket: { data() {} },
-    });
-    const port = listener.port;
-    listener.stop(true);
     const url = new URL(database.url);
     url.hostname = "127.0.0.1";
-    url.port = String(port);
+    // Below the ephemeral range and never listened on. A port a stopped
+    // listener freed can be handed to the next listener of this process, and
+    // a connection it accepts is not a refusal.
+    url.port = "1";
     const unreachable = new Pool({
       connectionString: url.href,
       max: 1,
       connectionTimeoutMillis: 2_000,
     });
+    const started = performance.now();
     try {
       const outcome = await createPostgresWorkerUnitOfWork(
         drizzle(unreachable, { schema }),
@@ -1301,6 +1298,9 @@ integration("worker gateway on PostgreSQL", () => {
           (result) => result.outcome,
           (error: unknown) => error,
         );
+      // A refusal is at once; an attempt that used up the pool's 2 s timeout
+      // was not refused (a host that drops the connection attempt).
+      expect(performance.now() - started).toBeLessThan(1_000);
       expect(outcome).toBeInstanceOf(Error);
       // What the authorizer reads as storage unavailable and answers 503
       // retryable on.

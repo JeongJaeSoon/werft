@@ -3,7 +3,9 @@ import type { PGlite } from "@electric-sql/pglite";
 import type { RoutineSkipReason } from "@werft-ai/contracts";
 import {
   type ClaimedRoutine,
+  InvalidCursorError,
   type RoutineClaimDecision,
+  type RoutineMoveResult,
   type RoutineRecord,
   type RoutineStore,
   RoutineTransitionRefusedError,
@@ -478,5 +480,244 @@ describe("routine store", () => {
         )
       ).rows,
     ).toEqual(misses.rows);
+  });
+
+  const setTokens = (tokens: number) =>
+    client.query("UPDATE sessions SET provider_tokens = $2 WHERE id = $1", [
+      world.sessionId,
+      tokens,
+    ]);
+
+  const openRun = async (sessionTokensAtStart: number | null) => {
+    await created();
+    const claim = await store.claim(startDue);
+    if (claim?.run == null) throw new Error("no run");
+    if (sessionTokensAtStart !== null) {
+      await store.attachRunSession(claim.run.id, {
+        sessionId: world.sessionId,
+        sessionTokensAtStart,
+        turnSequence: 1,
+        noticeTs: null,
+      });
+    }
+    return claim.run;
+  };
+
+  test("a run ending keeps its session's tokens then; one with no session keeps none", async () => {
+    await setTokens(1_500);
+    const withSession = await openRun(1_000);
+    const without = await openRun(null);
+    const ended = await store.finishRun(withSession.id, "ended");
+    const failed = await store.finishRun(without.id, "failed");
+    await setTokens(9_000);
+    expect([ended.sessionTokensAtEnd, failed.sessionTokensAtEnd]).toEqual([
+      1_500,
+      null,
+    ]);
+    expect(
+      (await store.runs(ended.routineId)).map((r) => r.sessionTokensAtEnd),
+    ).toEqual([1_500]);
+  });
+
+  test("a run page reads the session's tokens now for an open run only", async () => {
+    await setTokens(4_000);
+    const open = await openRun(1_000);
+    const ended = await openRun(2_000);
+    await store.finishRun(ended.id, "ended");
+    await setTokens(7_000);
+    const page = async (routineId: string) =>
+      (await store.runPage(routineId, { size: 10 })).runs.map((r) => [
+        r.state,
+        r.sessionTokensAtStart,
+        r.sessionTokensAtEnd,
+        r.sessionTokensNow,
+      ]);
+    expect([await page(open.routineId), await page(ended.routineId)]).toEqual([
+      [["open", 1_000, null, 7_000]],
+      [["ended", 2_000, 4_000, null]],
+    ]);
+  });
+
+  test("a run page goes back by scheduled time from its cursor, and a forged cursor is refused", async () => {
+    const routine = await created();
+    for (let i = 0; i < 3; i++) {
+      const claim = await store.claim(skipDue("previous_run_open", 0, false));
+      if (claim?.run == null) throw new Error("no run");
+      await client.query(
+        "UPDATE routines SET next_run_at = now() - make_interval(secs => $2) WHERE id = $1",
+        [routine.id, 10 - i],
+      );
+    }
+    const all = (await store.runs(routine.id)).map((r) => r.id);
+    const first = await store.runPage(routine.id, { size: 2 });
+    if (first.nextCursor === null) throw new Error("no next page");
+    const second = await store.runPage(routine.id, {
+      size: 2,
+      cursor: first.nextCursor,
+    });
+    expect([
+      ...first.runs.map((r) => r.id),
+      ...second.runs.map((r) => r.id),
+    ]).toEqual(all);
+    expect(second.nextCursor).toBeNull();
+    await expect(
+      store.runPage(routine.id, { size: 2, cursor: "x" }),
+    ).rejects.toBeInstanceOf(InvalidCursorError);
+  });
+
+  test("list holds the agent's routines not deleted, inside its own workspace", async () => {
+    const kept = await created();
+    const paused = await created();
+    await store.pause(paused.id, "person");
+    const gone = await created();
+    await store.remove(gone.id);
+    expect(
+      (await store.list(world.workspaceId, world.agentId))
+        .map((r) => r.id)
+        .sort(),
+    ).toEqual([paused.id, kept.id].sort());
+    expect(await store.list(crypto.randomUUID(), world.agentId)).toEqual([]);
+  });
+
+  const audit = () => ({
+    principal: { ownerId: world.workspaceId },
+    receiptId: crypto.randomUUID(),
+  });
+  // By name: receipts of one millisecond have no order on PGlite's clock.
+  const receiptsOf = async (routineId: string) =>
+    (
+      await client.query<{ operation: string; result: unknown }>(
+        `SELECT operation, result FROM receipts
+         WHERE target_ref->'resource'->>'id' = $1 ORDER BY operation`,
+        [routineId],
+      )
+    ).rows;
+
+  test("a keyed create makes one routine and its receipt; the key again answers it, with other words a conflict", async () => {
+    const input = routineInput(world, { runTokenMax: 2_000_000 });
+    const key = { idempotencyKey: "k-1", payloadHash: "hash-a" };
+    const made = await store.createAudited(input, { ...audit(), ...key });
+    const again = await store.createAudited(
+      { ...input, id: crypto.randomUUID() },
+      { ...audit(), ...key },
+    );
+    const other = await store.createAudited(
+      { ...input, id: crypto.randomUUID() },
+      { ...audit(), idempotencyKey: "k-1", payloadHash: "hash-b" },
+    );
+    if (made.outcome !== "created" || again.outcome !== "replayed") {
+      throw new Error(`${made.outcome} ${again.outcome}`);
+    }
+    expect([again.routine.id, again.receiptId]).toEqual([
+      made.routine.id,
+      made.receiptId,
+    ]);
+    expect(other).toEqual({ outcome: "conflict" });
+    expect(
+      (await store.list(world.workspaceId, world.agentId)).map((r) => r.id),
+    ).toEqual([input.id]);
+    expect(await receiptsOf(input.id)).toEqual([
+      {
+        operation: "create_routine",
+        result: {
+          routine_id: input.id,
+          name: input.name,
+          schedule_kind: "daily",
+          time_zone: "Asia/Seoul",
+          channel_id: "C1",
+          thread_ts: null,
+          run_token_max: 2_000_000,
+        },
+      },
+    ]);
+  });
+
+  test("each console move writes its receipt; a move to where it is writes none", async () => {
+    const routine = await created();
+    const moves: (RoutineMoveResult | null)[] = [];
+    moves.push(
+      await store.moveAudited(
+        world.workspaceId,
+        routine.id,
+        { to: "paused" },
+        audit(),
+      ),
+      await store.moveAudited(
+        world.workspaceId,
+        routine.id,
+        { to: "paused" },
+        audit(),
+      ),
+      await store.moveAudited(
+        world.workspaceId,
+        routine.id,
+        { to: "on", nextRunAt: 1_900_000_000_000 },
+        audit(),
+      ),
+      await store.moveAudited(
+        world.workspaceId,
+        routine.id,
+        { to: "deleted" },
+        audit(),
+      ),
+      await store.moveAudited(
+        world.workspaceId,
+        routine.id,
+        { to: "deleted" },
+        audit(),
+      ),
+    );
+    expect(
+      moves.map((m) => [
+        m?.routine.state,
+        m?.routine.pausedReason,
+        m?.receiptId === null,
+      ]),
+    ).toEqual([
+      ["paused", "person", false],
+      ["paused", "person", true],
+      ["on", null, false],
+      ["deleted", null, false],
+      ["deleted", null, true],
+    ]);
+    expect(moves[2]?.routine.nextRunAt).toBe(1_900_000_000_000);
+    expect(await receiptsOf(routine.id)).toEqual([
+      {
+        operation: "delete_routine",
+        result: { state_before: "on", state_after: "deleted" },
+      },
+      {
+        operation: "pause_routine",
+        result: { state_before: "on", state_after: "paused" },
+      },
+      {
+        operation: "resume_routine",
+        result: { state_before: "paused", state_after: "on" },
+      },
+    ]);
+  });
+
+  test("a console move finds no routine of another workspace, and a deleted one does not come back", async () => {
+    const routine = await created();
+    expect(
+      await store.moveAudited(
+        crypto.randomUUID(),
+        routine.id,
+        { to: "paused" },
+        audit(),
+      ),
+    ).toBeNull();
+    await store.remove(routine.id);
+    expect(
+      await outcome(
+        store.moveAudited(
+          world.workspaceId,
+          routine.id,
+          { to: "on", nextRunAt: null },
+          audit(),
+        ),
+      ),
+    ).toBe("refused");
+    expect(await receiptsOf(routine.id)).toEqual([]);
   });
 });

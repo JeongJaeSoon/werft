@@ -1352,13 +1352,10 @@ describe("seat-load company scenes", () => {
         return new Response(null, { status: answer });
       },
     });
-    const gone = Bun.serve({
-      hostname: "127.0.0.1",
-      port: 0,
-      fetch: () => new Response(),
-    });
-    const goneUrl = `http://127.0.0.1:${gone.port}/v1/slack/events/a`;
-    await gone.stop(true);
+    // Below the ephemeral range and never listened on. A port a stopped
+    // listener freed can be handed to the next listener of this process, and
+    // a connection it accepts is not a refusal.
+    const goneUrl = "http://127.0.0.1:1/v1/slack/events/a";
     const slack = createFakeSlackWebApi();
     slack.apps.set("A1", {
       appId: "A1",
@@ -1384,7 +1381,15 @@ describe("seat-load company scenes", () => {
       // Answered 503, then not at all: the retry names the latest failure.
       answer = 503;
       await send("Ev2");
-      await expect(send("Ev2", 1, goneUrl)).rejects.toThrow();
+      // A refusal is at once; a delivery still waiting after 2 s was not
+      // refused (a host that drops the connection attempt), and fails here
+      // rather than at the mock's 10 s timeout.
+      await expect(
+        Promise.race([
+          send("Ev2", 1, goneUrl),
+          Bun.sleep(2_000).then(() => "no refusal within 2 s"),
+        ]),
+      ).rejects.toThrow();
       answer = 200;
       await send("Ev2", 2);
       expect(seen).toEqual([

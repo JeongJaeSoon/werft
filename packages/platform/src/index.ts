@@ -1,5 +1,5 @@
 // biome-ignore-all assist/source/organizeImports: Bun 1.3.14's bundler fails to resolve the sessions/*.ts exports that follow a sessions/ subdirectory export, so the achievements exports stay last.
-export { OutsideError } from "@werft-ai/runtime-core";
+export { OutsideError, UsageError } from "@werft-ai/runtime-core";
 export * from "./action/ports/capabilities.ts";
 export * from "./action/ports/forge.ts";
 export * from "./action/ports/git-push.ts";
@@ -134,6 +134,7 @@ export * from "./conversations/task-proposal-expiry.ts";
 export * from "./conversations/task-proposal-start.ts";
 export * from "./conversations/ports/task-proposal-store.ts";
 export * from "./routines/ports/routine-store.ts";
+export * from "./routines/routine-service.ts";
 export * from "./conversations/ports/conversation-proposal-store.ts";
 export * from "./checkpoints/ports/checkpoint-collection.ts";
 export * from "./checkpoints/ports/checkpoint-store.ts";
