@@ -10,6 +10,7 @@ import {
 import { type Caller, SessionServiceError } from "../access-control/index.ts";
 import {
   RETRYABLE_SESSION_CODES,
+  shareScopeOf,
   type ThreadSessionRouter,
 } from "../conversations/index.ts";
 import type { SessionLinkRecord } from "../surface/ports/session-link-store.ts";
@@ -136,6 +137,8 @@ export function routineRunInput(
 /** Where a run may open: the channel's binding and the agent's release now. */
 export type RoutineRunPlace = {
   bindingId: string;
+  /** The channel's Slack team, as the agent's install there names it. */
+  teamId: string;
   channelKind: SurfaceChannelKind | null;
   ceiling: SurfaceCeiling;
   releaseId: string;
@@ -170,7 +173,7 @@ export type RoutinePassDeps = {
     open: Pick<OpenRoutineRun, "routine" | "run" | "createdByName">,
     place: RoutineRunPlace,
   ): Promise<RoutineRunNotice>;
-  threads: Pick<ThreadSessionRouter, "reserveLink" | "open">;
+  threads: Pick<ThreadSessionRouter, "conversationOf" | "reserveLink" | "open">;
   /** Takes back a link whose session was refused. */
   dropUnopenedLink(link: SessionLinkRecord): Promise<void>;
   newRequestId?: () => string;
@@ -322,6 +325,13 @@ export async function runRoutinePass(
         routine.instructions,
         await deps.store.skipsBefore(run),
       );
+      // As a message in the channel opens one: a private channel's session
+      // is its members', under the channel's conversation.
+      const parent = await deps.threads.conversationOf(
+        { dm: false, personUserId: null, channelId: routine.channelId },
+        place.teamId,
+        routine,
+      );
       try {
         sessionId = await deps.threads.open(
           routineRunCaller(
@@ -330,7 +340,14 @@ export async function runRoutinePass(
             deps.newRequestId?.() ?? crypto.randomUUID(),
           ),
           link,
-          { message, shareScope: undefined, parent: null },
+          {
+            message,
+            shareScope: shareScopeOf({
+              dm: false,
+              channelKind: place.channelKind,
+            }),
+            parent: parent === null ? null : { conversationId: parent.id },
+          },
         );
       } catch (error) {
         if (!(error instanceof SessionServiceError)) throw error;

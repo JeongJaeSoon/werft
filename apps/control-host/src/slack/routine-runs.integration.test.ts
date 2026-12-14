@@ -156,7 +156,13 @@ function useDatabase(engine: string) {
  * An active agent with a release, its Slack app installed and bound to one
  * public channel, an owner who administers it, and a budget on its team.
  */
-async function agentInSlack(options: { budgetUsd?: number | null } = {}) {
+async function agentInSlack(
+  options: {
+    budgetUsd?: number | null;
+    /** A private channel, approved, in place of the public one. */
+    privateChannel?: boolean;
+  } = {},
+) {
   const workspaceId = randomUUID();
   await db.insert(workspaces).values({
     id: workspaceId,
@@ -265,13 +271,23 @@ async function agentInSlack(options: { budgetUsd?: number | null } = {}) {
     workspaceId,
     agentId,
     channelId: CHANNEL,
-    channelKind: "public_channel",
+    channelKind: options.privateChannel ? "private_channel" : "public_channel",
     mode: "on",
     home: false,
     ceiling: DEFAULT_SURFACE_CEILING,
     managerRoles: MANAGERS,
   });
   if (bound.outcome !== "set") throw new Error(bound.outcome);
+  if (options.privateChannel) {
+    const approved = await createPostgresSurfaceBindingStore(db).approve({
+      principal: owner,
+      workspaceId,
+      agentId,
+      bindingId: bound.binding.id,
+      revision: 1,
+    });
+    if (approved.outcome !== "resolved") throw new Error(approved.outcome);
+  }
   const budgetUsd = options.budgetUsd === undefined ? 100 : options.budgetUsd;
   if (budgetUsd !== null) {
     const set = await createPostgresTeamStore(db).setBudgetLimit({
@@ -373,6 +389,26 @@ const sessionsOf = (fixture: Fixture) =>
   db
     .select({ id: schema.sessions.id })
     .from(schema.sessions)
+    .where(eq(schema.sessions.workspaceId, fixture.workspaceId));
+
+/** Each session's sharing, and the conversation it was made under. */
+const sharingOf = (fixture: Fixture) =>
+  db
+    .select({
+      scope: schema.sessionShares.scope,
+      under: schema.conversations.kind,
+      channelId: schema.conversations.channelId,
+      teamId: schema.conversations.teamId,
+    })
+    .from(schema.sessions)
+    .leftJoin(
+      schema.sessionShares,
+      eq(schema.sessionShares.sessionId, schema.sessions.id),
+    )
+    .leftJoin(
+      schema.conversations,
+      eq(schema.conversations.id, schema.sessions.parentConversationId),
+    )
     .where(eq(schema.sessions.workspaceId, fixture.workspaceId));
 
 const noticesOf = (routineId: string) =>
@@ -480,6 +516,31 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       slack.messages.filter((message) => message.threadTs === null).length,
     ).toBe(1);
     expect((await noticesOf(routine.id)).length).toBe(1);
+    expect(await sharingOf(fixture)).toEqual([
+      { scope: null, under: "channel", channelId: CHANNEL, teamId: TEAM },
+    ]);
+  });
+
+  test("in a private channel the run's session is the channel's members': made under the channel's conversation with the private channel's sharing", async () => {
+    const fixture = await agentInSlack({ privateChannel: true });
+    const routine = await routineOf(fixture);
+
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1 });
+    await sendOutbox();
+    expect(await pass()).toEqual({ ...NOTHING, started: 1 });
+    expect(await pass()).toEqual(NOTHING);
+
+    expect(await runsOf(routine.id)).toMatchObject([
+      { state: "open", reason: null },
+    ]);
+    expect(await sharingOf(fixture)).toEqual([
+      {
+        scope: "private_channel",
+        under: "channel",
+        channelId: CHANNEL,
+        teamId: TEAM,
+      },
+    ]);
   });
 
   test("the run's turn starts with the fixed first line and the routine's words", async () => {

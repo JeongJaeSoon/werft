@@ -132,6 +132,7 @@ export function routineRunPlaces(deps: {
       block: null,
       place: {
         bindingId: live.id,
+        teamId: identity.teamId,
         channelKind: live.channelKind,
         ceiling: live.ceiling,
         releaseId: release.id,

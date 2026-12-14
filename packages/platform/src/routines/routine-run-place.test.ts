@@ -159,6 +159,7 @@ describe("routineRunPlaces", () => {
       block: null,
       place: {
         bindingId: ids.bindingId,
+        teamId: "T0ACME",
         channelKind: "public_channel",
         ceiling: DEFAULT_SURFACE_CEILING,
         releaseId: ids.releaseId,

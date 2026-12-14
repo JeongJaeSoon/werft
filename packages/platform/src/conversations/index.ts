@@ -15,4 +15,8 @@ export {
   taskProposalResult,
   taskProposalView,
 } from "./task-proposal-rules.ts";
-export type { ThreadOpening, ThreadSessionRouter } from "./thread-sessions.ts";
+export {
+  shareScopeOf,
+  type ThreadOpening,
+  type ThreadSessionRouter,
+} from "./thread-sessions.ts";

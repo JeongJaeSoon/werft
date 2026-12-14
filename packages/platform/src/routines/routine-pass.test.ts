@@ -22,6 +22,7 @@ import {
   type RoutinePassDeps,
   type RoutineRunBlock,
   type RoutineRunNotice,
+  type RoutineRunPlace,
   routineRunCaller,
   routineRunDecision,
   routineRunEnd,
@@ -206,9 +207,10 @@ describe("routineRunInput", () => {
   });
 });
 
-const PLACE = {
+const PLACE: RoutineRunPlace = {
   bindingId: crypto.randomUUID(),
-  channelKind: "public_channel" as const,
+  teamId: "T0ACME",
+  channelKind: "public_channel",
   ceiling: DEFAULT_SURFACE_CEILING,
   releaseId: crypto.randomUUID(),
   slackAppId: crypto.randomUUID(),
@@ -256,6 +258,7 @@ function stage(
   options: {
     routine?: Partial<RoutineRecord>;
     block?: RoutineRunBlock | null;
+    place?: Partial<RoutineRunPlace>;
     notice?: RoutineRunNotice;
     open?: (caller: Caller, link: SessionLinkRecord) => string;
   } = {},
@@ -263,6 +266,8 @@ function stage(
   const routine = routineOf(options.routine);
   const world = {
     routine,
+    conversationId: crypto.randomUUID(),
+    conversationsAsked: [] as unknown[],
     nowMs: DUE,
     block: options.block ?? null,
     notice: options.notice ?? ({ ts: "1792800000.000100" } as RoutineRunNotice),
@@ -356,13 +361,22 @@ function stage(
     },
     placeOf: async () =>
       world.block === null
-        ? { block: null, place: PLACE }
+        ? { block: null, place: { ...PLACE, ...options.place } }
         : { block: world.block },
     notice: async ({ run, createdByName }, place) => {
       world.noticed.push(`${run.id} by ${createdByName} in ${place.bindingId}`);
       return world.notice;
     },
     threads: {
+      conversationOf: async (place, teamId, agent) => {
+        world.conversationsAsked.push({
+          place,
+          teamId,
+          workspaceId: agent.workspaceId,
+          agentId: agent.agentId,
+        });
+        return { id: world.conversationId } as never;
+      },
       reserveLink: async (input) => {
         world.reserved.push(input);
         const held = world.links.find(
@@ -436,9 +450,31 @@ describe("runRoutinePass", () => {
     expect(opening).toEqual({
       message: `${ROUTINE_RUN_FIRST_LINE}\n\n${world.routine.instructions}`,
       shareScope: undefined,
-      parent: null,
-    });
+      parent: { conversationId: world.conversationId },
+    } as ThreadOpening);
+    expect(world.conversationsAsked).toEqual([
+      {
+        place: { dm: false, personUserId: null, channelId: "C0OPS" },
+        teamId: "T0ACME",
+        workspaceId: world.routine.workspaceId,
+        agentId: world.routine.agentId,
+      },
+    ]);
     expect(world.routine.nextRunAt).toBe(DUE + DAY);
+  });
+
+  test("in a private channel the run's session is the channel's members', under the channel's conversation", async () => {
+    const { world, pass } = stage({
+      place: { channelKind: "private_channel" },
+    });
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1, started: 1 });
+    expect(world.opened.map(({ opening }) => opening)).toEqual([
+      {
+        message: `${ROUTINE_RUN_FIRST_LINE}\n\n${world.routine.instructions}`,
+        shareScope: "private_channel",
+        parent: { conversationId: world.conversationId },
+      } as ThreadOpening,
+    ]);
   });
 
   test("the session waits for the line to be posted: a pass before it opens none, the one after opens it", async () => {
