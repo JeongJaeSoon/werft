@@ -10,7 +10,6 @@ import {
   parseJsonBody,
 } from "../../app.ts";
 import type { LoginSettingsAdmin } from "../../login-settings.ts";
-import { mapped } from "../errors.ts";
 
 /** The admins' password switch and emergency admin. */
 export function registerLoginSettingsRoutes(
@@ -18,15 +17,13 @@ export function registerLoginSettingsRoutes(
   admin: LoginSettingsAdmin,
 ) {
   apiRoute(router, "getLoginSettings", async (context) => {
-    const read = await mapped(() => admin.read(context.get("caller")));
+    const read = await admin.read(context.get("caller"));
     return jsonWithSchema(context, loginSettingsResponseSchema, read);
   });
 
   apiRoute(router, "updateLoginSettings", async (context) => {
     const body = await parseJsonBody(context, updateLoginSettingsRequestSchema);
-    const changed = await mapped(() =>
-      admin.change(context.get("caller"), body),
-    );
+    const changed = await admin.change(context.get("caller"), body);
     return jsonWithSchema(context, updateLoginSettingsResponseSchema, changed);
   });
 }
