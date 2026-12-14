@@ -386,6 +386,13 @@ export const sessions = pgTable(
     // as restore_runtime_configs, so an older checkpoint still hashes to a
     // digest a worker can match. Null while the session ran one config only.
     legacyRuntimeConfigs: jsonb("legacy_runtime_configs").$type<unknown>(),
+    // The agent release a turn boundary last could not pin the session to,
+    // and why (`ReleaseUnappliedReason`): the session's thread is told once
+    // for each such release, and the session keeps running the one it holds.
+    // Both null once it is pinned to a release, and on a session never held
+    // back. No foreign key, as `attempts.agent_release_id`.
+    releaseUnappliedId: text("release_unapplied_id"),
+    releaseUnappliedReason: text("release_unapplied_reason"),
     // The people whose personal memory this session has read. Only its owner
     // may share or hand it over, and what it produces carries them as taint.
     personalSubjects: uuid("personal_subjects")

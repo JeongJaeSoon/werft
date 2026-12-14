@@ -2547,15 +2547,28 @@ async function nextPin(
   claim: BootstrapClaimResponse,
   objects: MemoryCheckpointObjectStore,
 ): Promise<string | null> {
+  return pinOf(await nextCapture(h, claim, objects));
+}
+
+/** The checkpoint the next capture after `h`'s restore publishes. */
+async function nextCapture(
+  h: ReturnType<typeof harness>,
+  claim: BootstrapClaimResponse,
+  objects: MemoryCheckpointObjectStore,
+): Promise<Published> {
   await writeFile(join(workspace, "README.md"), "edited again\n");
-  const next = await h.port.capture(ready, {
+  const ref = await h.port.capture(ready, {
     scope: scopeOf(claim),
     recheck: async () => ready,
   });
-  if (next === null) throw new Error(`nothing published: ${h.warnings}`);
-  const bytes = await objects.get(next.manifest_ref);
+  if (ref === null) throw new Error(`nothing published: ${h.warnings}`);
+  const bytes = await objects.get(ref.manifest_ref);
   if (bytes === undefined) throw new Error("manifest missing");
-  const manifest = claudeCheckpointCodec.decode(bytes);
+  return { manifest: claudeCheckpointCodec.decode(bytes), objects, ref };
+}
+
+/** The instructions commit `published`'s bundle pins. */
+async function pinOf({ manifest, objects }: Published): Promise<string | null> {
   const bundle = await objects.get(manifest.workspace.bundle.key);
   if (bundle === undefined) throw new Error("bundle missing");
   await writeFile(join(scratch, "next.bundle"), bundle);
@@ -2879,7 +2892,7 @@ describe("SessionCheckpoints restoring a checkpoint", () => {
     expect(staged.instructions).toBe(pinned);
   });
 
-  test("hands the engine the instructions at the session branch's tip, not the checkpoint's, and pins that commit next", async () => {
+  test("hands the engine the instructions at the session branch's tip, not the checkpoint's, and pins that commit once an input went to the engine", async () => {
     const from = await published({ instructions: true });
     const pinned = (await git(workspace, "rev-parse", "HEAD")).trim();
     const origin = await originOfWorkspace();
@@ -2909,7 +2922,35 @@ describe("SessionCheckpoints restoring a checkpoint", () => {
       "rules the engine wrote\n",
     );
     expect(await git(workspace, "rev-parse", "HEAD")).toBe(`${pinned}\n`);
+    h.port.inputSent();
     expect(await nextPin(h, claim, from.objects)).toBe(tip);
+  });
+
+  test("a turn that ended before its input went to the engine pins the checkpoint's instructions, so the next restore finds them changed again", async () => {
+    const from = await published({ instructions: true });
+    const pinned = (await git(workspace, "rev-parse", "HEAD")).trim();
+    const origin = await originOfWorkspace();
+    await pushInstructions(origin, "rules as changed\n");
+    await replaceWorkspaceWithLeftovers();
+    const h = restoring(from, { refreshInstructions: refreshFrom(origin) });
+    const claim = await claimOf(h.gateway);
+    const plan = await h.port.restorePlan(claim, neverStopped());
+    if (plan.mode !== "resume") throw new Error("expected a resume plan");
+    expect(plan.instructionsChanged).toBe(true);
+
+    // The turn's own capture, with no input sent; the attempt ends there.
+    const next = await nextCapture(h, claim, from.objects);
+    expect(await pinOf(next)).toBe(pinned);
+
+    await replaceWorkspaceWithLeftovers();
+    const again = restoring(next, { refreshInstructions: refreshFrom(origin) });
+    const resumed = await again.port.restorePlan(
+      await claimOf(again.gateway),
+      neverStopped(),
+    );
+    if (resumed.mode !== "resume") throw new Error("expected a resume plan");
+    expect(resumed.committedInstructions?.()).toBe("rules as changed\n");
+    expect(resumed.instructionsChanged).toBe(true);
   });
 
   test("a branch whose instructions did not change resumes with them and says nothing changed", async () => {
@@ -2962,6 +3003,7 @@ describe("SessionCheckpoints restoring a checkpoint", () => {
     expect(plan.committedInstructions?.()).toBeNull();
     expect(plan.instructionsChanged).toBe(true);
     expect(h.warnings).toEqual([]);
+    h.port.inputSent();
     expect(await nextPin(h, claim, from.objects)).toBe(tip);
   });
 

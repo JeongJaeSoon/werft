@@ -202,6 +202,8 @@ export const SESSION_SKELETON = {
   env_start: NULLED,
   extensions: NULLED,
   legacy_runtime_configs: NULLED,
+  release_unapplied_id: NULLED,
+  release_unapplied_reason: NULLED,
   personal_subjects: "keep",
   task_request: NULLED,
   task_interpretation: NULLED,

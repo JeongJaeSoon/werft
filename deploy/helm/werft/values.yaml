@@ -141,7 +141,8 @@ config:
   # oldest unjudged posts are removed.
   judgmentBufferDiskMb: 1024
   # Trace export is configured with the OTEL_* and TRACE_* keys in
-  # api.extraEnv. Only the port is here, because the Service and the
+  # api.extraEnv; the slack Deployment gets the collector's and the tenant
+  # ones from there too. Only the port is here, because the Service and the
   # NetworkPolicy need it too: set TRACE_INGEST_PORT nowhere else.
   tracing:
     ingestPort: 4319

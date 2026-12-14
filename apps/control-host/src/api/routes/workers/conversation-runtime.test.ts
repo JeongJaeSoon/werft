@@ -52,8 +52,10 @@ function harness() {
     },
   };
   let clock = Date.parse("2026-11-24T00:00:00.000Z");
+  let earlierReads: string[] = [];
   const turns = createConversationRuntimeTurns({
     queue: createMemoryConversationTurnQueue(),
+    earlierReads: async () => earlierReads,
     now: () => new Date(clock),
     sleep: async (ms) => {
       clock += ms;
@@ -157,6 +159,10 @@ function harness() {
     decideCalls,
     answerDecisions(answer: typeof decideAnswer) {
       decideAnswer = answer;
+    },
+    /** What an earlier try of every turn's input read. */
+    earlierTryRead(names: string[]) {
+      earlierReads = names;
     },
     advance(ms: number) {
       clock += ms;
@@ -292,6 +298,43 @@ describe("the conversation runtime's routes", () => {
     const body = (await response.json()) as { turn: Record<string, unknown> };
     expect(response.status).toBe(200);
     expect(Object.hasOwn(body.turn, "decision_tools")).toBe(false);
+  });
+
+  test("a retry names what an earlier try read only to a runtime that says it takes reads_first; a field name not known here is passed over, and anything but a list of names is refused", async () => {
+    const h = harness();
+    h.earlierTryRead(["read_thread", "read_turns"]);
+    const take = async (body: Record<string, unknown>) => {
+      await h.enqueue();
+      const response = await h.post(
+        "/conversation-runtime/next-turn",
+        CURRENT,
+        { runtime_id: runtimeId, ...body },
+      );
+      expect(response.status).toBe(200);
+      return ((await response.json()) as { turn: Record<string, unknown> })
+        .turn;
+    };
+    const silent = await take({});
+    for (const turn of [silent, await take({ takes: ["later_field"] })]) {
+      expect(Object.hasOwn(turn, "reads_first")).toBe(false);
+      expect(Object.keys(turn)).toEqual(Object.keys(silent));
+    }
+    const named = await take({ takes: ["later_field", "reads_first"] });
+    expect(named.reads_first).toEqual(["read_thread", "read_turns"]);
+    expect(
+      conversationNextTurnResponseSchema.safeParse({ turn: named }),
+    ).toEqual(expect.objectContaining({ success: true }));
+
+    for (const takes of ["reads_first", [""], [7], null]) {
+      expect(
+        await errorOf(
+          await h.post("/conversation-runtime/next-turn", CURRENT, {
+            runtime_id: runtimeId,
+            takes,
+          }),
+        ),
+      ).toEqual({ status: 400, code: "BAD_REQUEST" });
+    }
   });
 
   test("the bearer being rotated out is taken beside the current one", async () => {
