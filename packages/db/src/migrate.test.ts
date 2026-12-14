@@ -1,7 +1,26 @@
-import { expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import { createServer, type Socket } from "node:net";
-import { createLogger, MemoryLogSink } from "@werft-ai/observability";
-import { migrateDatabase } from "./migrate.ts";
+import {
+  createLogger,
+  MemoryLogSink,
+  setLogIdentity,
+} from "@werft-ai/observability";
+import { main, migrateDatabase } from "./migrate.ts";
+
+afterEach(() => setLogIdentity(undefined));
+
+test("db:migrate names its lines werft-migrate, at the image's version", async () => {
+  await expect(main({ WERFT_VERSION: "v7.7.7" })).rejects.toThrow(
+    "DATABASE_URL is required",
+  );
+  const sink = new MemoryLogSink();
+  createLogger({ sinks: [sink] }).info("db.migrate.noop");
+
+  expect(sink.records[0]).toMatchObject({
+    service: "werft-migrate",
+    version: "v7.7.7",
+  });
+});
 
 test("a database that accepts the connection but never answers fails the migrate", async () => {
   const sockets: Socket[] = [];

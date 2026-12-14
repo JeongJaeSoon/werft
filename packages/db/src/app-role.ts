@@ -34,6 +34,28 @@ export interface AppRoleOptions {
 /** The role compose's x-app-database-url names. */
 export const APP_ROLE = "werft_app";
 
+/** The `service` of the migrate step's lines: migrate.ts's and this file's. */
+export const MIGRATE_SERVICE = "werft-migrate";
+
+/**
+ * The line the role step ends with, in the platform logger's key order. Made
+ * by hand, as this file imports no logger; the version is read as
+ * observability's imageVersion reads it.
+ */
+export function appRoleReadyLine(
+  environment: NodeJS.ProcessEnv,
+  now = new Date(),
+): string {
+  return JSON.stringify({
+    timestamp: now.toISOString(),
+    level: "info",
+    service: MIGRATE_SERVICE,
+    version: environment.WERFT_VERSION?.trim() || "0.0.0-unknown",
+    message: "db.app_role.ready",
+    fields: { role: APP_ROLE },
+  });
+}
+
 const ROLE_NAME = /^[a-z_][a-z0-9_]*$/;
 /** RFC 3986 unreserved: what a Compose-built DATABASE_URL carries unescaped. */
 const URL_SAFE = /^[A-Za-z0-9._~-]+$/;
@@ -199,12 +221,5 @@ if (import.meta.main) {
   } finally {
     await client.end();
   }
-  console.log(
-    JSON.stringify({
-      level: "info",
-      message: "db.app_role.ready",
-      timestamp: new Date().toISOString(),
-      fields: { role: APP_ROLE },
-    }),
-  );
+  console.log(appRoleReadyLine(process.env));
 }

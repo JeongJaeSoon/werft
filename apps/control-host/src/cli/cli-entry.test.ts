@@ -145,6 +145,72 @@ async function run({ command, argv, env }: Case) {
   return { exit, stdout, stderr };
 }
 
+/** The first JSON line `command` writes, run from the repository root. */
+async function firstLogLine(
+  command: readonly string[],
+  env: Record<string, string>,
+) {
+  const child = Bun.spawn([process.execPath, ...command], {
+    cwd: ROOT,
+    env: {
+      PATH: process.env.PATH ?? "",
+      HOME: process.env.HOME ?? "",
+      DATABASE_URL: "",
+      WERFT_VERSION: "v7.7.7",
+      ...env,
+    },
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const [stdout, stderr] = await Promise.all([
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+    child.exited,
+  ]);
+  const [first] = `${stdout}${stderr}`
+    .split("\n")
+    .filter((line) => line.startsWith("{"))
+    .map((line) => JSON.parse(line) as Record<string, unknown>);
+  return first;
+}
+
+describe("a command's lines name werft-cli, at the image's version", () => {
+  test("one on a database of its own (runIoCommand)", async () => {
+    expect(
+      await firstLogLine(
+        [
+          "run",
+          "--preload",
+          "./apps/control-host/src/cli/test-support/exit-line.ts",
+          "apps/control-host/src/cli/budget-unknown.ts",
+          "list",
+        ],
+        {},
+      ),
+    ).toMatchObject({
+      service: "werft-cli",
+      version: "v7.7.7",
+      message: "process exiting",
+    });
+  }, 60_000);
+
+  test("a one-shot job (exitWithJob)", async () => {
+    expect(
+      await firstLogLine(
+        ["run", "apps/control-host/src/cli/session-archive.ts"],
+        {
+          CHECKPOINT_OBJECT_STORE: "disabled",
+        },
+      ),
+    ).toMatchObject({
+      service: "werft-cli",
+      version: "v7.7.7",
+      message: "Session archive skipped",
+    });
+  }, 60_000);
+});
+
 describe("a command run without a database, as an operator sees it", () => {
   for (const entry of CASES) {
     test(entry.command, async () => {

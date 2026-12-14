@@ -18,6 +18,7 @@ import {
   createConsoleLogger,
   WORKER_SERVICE,
 } from "../apps/worker/src/console-logger.ts";
+import { MIGRATE_SERVICE } from "../packages/db/src/app-role.ts";
 import { DATADOG_OVERLAY, servicesOf } from "./compose-layers.ts";
 
 /** Every process's `service`, as each entry point names it. */
@@ -31,6 +32,7 @@ const SERVICES = {
   worker: "werft-worker",
   "conversation-runtime": "werft-conversation-runtime",
   "egress-proxy": "werft-egress-proxy",
+  migrate: "werft-migrate",
 };
 
 afterEach(() => setLogIdentity(undefined));
@@ -164,6 +166,7 @@ describe("one log record shape for every process", () => {
       worker: WORKER_SERVICE,
       "conversation-runtime": CONVERSATION_RUNTIME_SERVICE,
       "egress-proxy": PROXY_SERVICE,
+      migrate: MIGRATE_SERVICE,
     }).toEqual(SERVICES);
   });
 

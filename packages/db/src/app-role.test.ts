@@ -2,10 +2,12 @@ import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { createHash, createHmac } from "node:crypto";
 import { join } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
+import { imageVersion } from "@werft-ai/observability";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import {
   APP_ROLE,
   AppRoleError,
+  appRoleReadyLine,
   ensureAppRole,
   scramVerifier,
 } from "./app-role.ts";
@@ -89,6 +91,33 @@ test("the verifier holds the keys the RFC's example exchange proves, for its pas
   expect(createHash("sha256").update(clientKey).digest("base64")).toBe(
     stored.toString("base64"),
   );
+});
+
+test("the step's ready line names werft-migrate and the image's version, in the platform logger's order", () => {
+  const line = JSON.parse(
+    appRoleReadyLine({ WERFT_VERSION: " v7.7.7 " }),
+  ) as Record<string, unknown>;
+
+  expect(Object.keys(line)).toEqual([
+    "timestamp",
+    "level",
+    "service",
+    "version",
+    "message",
+    "fields",
+  ]);
+  expect(line).toMatchObject({
+    level: "info",
+    service: "werft-migrate",
+    version: "v7.7.7",
+    message: "db.app_role.ready",
+    fields: { role: "werft_app" },
+  });
+  for (const environment of [{ WERFT_VERSION: "" }, {}]) {
+    expect(JSON.parse(appRoleReadyLine(environment)).version).toBe(
+      imageVersion(environment),
+    );
+  }
 });
 
 describe("the role the apps connect as", () => {

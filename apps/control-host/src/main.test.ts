@@ -262,6 +262,43 @@ describe("control host executable", () => {
   );
 
   test(
+    "an operator's admin command names its lines werft-cli, at the image's version",
+    async () => {
+      const child = Bun.spawn(
+        [
+          process.execPath,
+          "run",
+          "--preload",
+          `${import.meta.dir}/cli/test-support/exit-line.ts`,
+          `${import.meta.dir}/main.ts`,
+          "admin",
+        ],
+        {
+          env: { PATH: process.env.PATH ?? "", WERFT_VERSION: "v7.7.7" },
+          stdout: "ignore",
+          stderr: "pipe",
+        },
+      );
+      const [stderr, exitCode] = await Promise.all([
+        new Response(child.stderr).text(),
+        child.exited,
+      ]);
+
+      expect(exitCode).toBe(2);
+      const [first] = stderr
+        .split("\n")
+        .filter((line) => line.startsWith("{"))
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+      expect(first).toMatchObject({
+        service: "werft-cli",
+        version: "v7.7.7",
+        message: "process exiting",
+      });
+    },
+    TIMEOUT_MS,
+  );
+
+  test(
     "on a test installation the slack loop warns once at start when MOCK_SLACK_API_URL is set, without the value",
     async () => {
       const seen = await runUntil(
