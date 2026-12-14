@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import type { ClaudeRuntimeConfig } from "./config.ts";
 import {
   engineApiKey,
@@ -36,6 +37,90 @@ const mirror = {
     return null;
   },
 };
+
+const reportToken = () => `wed_${randomBytes(32).toString("base64url")}`;
+
+/**
+ * The header fields of the first request real git sends its proxy when it
+ * runs in `environment`, as a tool of the engine does. The proxy here only
+ * records and refuses, so nothing leaves the machine.
+ */
+async function gitProxyRequest(
+  environment: (proxy: string) => Record<string, string | undefined>,
+): Promise<Map<string, string>> {
+  let head = "";
+  const proxy = Bun.listen<undefined>({
+    hostname: "127.0.0.1",
+    port: 0,
+    socket: {
+      data(socket, chunk) {
+        head += new TextDecoder().decode(chunk);
+        if (!head.includes("\r\n\r\n")) return;
+        socket.end("HTTP/1.1 403 Forbidden\r\ncontent-length: 0\r\n\r\n");
+      },
+    },
+  });
+  try {
+    const child = Bun.spawn(
+      ["git", "ls-remote", "https://listed.example.com/repository.git"],
+      {
+        env: {
+          ...environment(`http://127.0.0.1:${proxy.port}`),
+          PATH: process.env.PATH,
+          GIT_CONFIG_GLOBAL: "/dev/null",
+          GIT_CONFIG_NOSYSTEM: "1",
+          GIT_TERMINAL_PROMPT: "0",
+        },
+        stdout: "ignore",
+        stderr: "ignore",
+      },
+    );
+    await child.exited;
+  } finally {
+    proxy.stop(true);
+  }
+  const [request = "", ...fields] =
+    head.split("\r\n\r\n")[0]?.split("\r\n") ?? [];
+  expect(request).toBe("CONNECT listed.example.com:443 HTTP/1.1");
+  return new Map(
+    fields.map((field) => {
+      const colon = field.indexOf(":");
+      return [
+        field.slice(0, colon).toLowerCase(),
+        field.slice(colon + 1).trim(),
+      ];
+    }),
+  );
+}
+
+// CI has git on the runner; a machine without it skips rather than fails.
+describe.skipIf(Bun.which("git") === null && process.env.CI === undefined)(
+  "real git in the engine's environment",
+  () => {
+    test("sends the egress report token to the proxy with its first request", async () => {
+      const token = reportToken();
+      const fields = await gitProxyRequest((proxy) =>
+        runtimeEnvironment(
+          { ...baseConfig, egressReportToken: token },
+          { HTTPS_PROXY: proxy, https_proxy: proxy },
+        ),
+      );
+      expect(fields.get("proxy-authorization")).toBe(
+        `Basic ${btoa(`werft:${token}`)}`,
+      );
+    }, 20_000);
+
+    test("sends the proxy no credentials when the attempt has no token", async () => {
+      const fields = await gitProxyRequest((proxy) =>
+        runtimeEnvironment(baseConfig, {
+          HTTPS_PROXY: proxy,
+          https_proxy: proxy,
+        }),
+      );
+      expect(fields.has("proxy-authorization")).toBe(false);
+    }, 20_000);
+  },
+);
 
 describe("runtime profiles", () => {
   test("refuses to resume against a mirror that is not revision-scoped", () => {
@@ -272,6 +357,19 @@ describe("runtime profiles", () => {
     );
     expect(environment.NO_PROXY).toBe("localhost");
     expect("HTTP_PROXY" in environment).toBe(false);
+  });
+
+  test("tells git to send that token as Basic at once, and nothing when there is no token", () => {
+    const host = { PATH: "/bin", HTTPS_PROXY: "http://egress-proxy:3128" };
+    expect(
+      runtimeEnvironment(
+        { ...baseConfig, egressReportToken: reportToken() },
+        host,
+      ).GIT_HTTP_PROXY_AUTHMETHOD,
+    ).toBe("basic");
+    expect(
+      "GIT_HTTP_PROXY_AUTHMETHOD" in runtimeEnvironment(baseConfig, host),
+    ).toBe(false);
   });
 
   test("trusts an extra CA bundle only when the config names one", () => {
