@@ -1,4 +1,5 @@
 {
+  "/integrations/slack-console": "/integrations/slack",
   "/operations": "/run-server/self-hosting",
   "/run-server/self-hosting/operate/capacity": {
     "to": "/run-server/self-hosting/reference/storage",

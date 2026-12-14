@@ -1,100 +1,57 @@
 ---
-title: "GitHub"
-description: Run sessions on a GitHub repository, push the results the policy allows to a branch, and open a PR from that branch
+title: "Connect GitHub"
+description: Connect a GitHub App, configure repository and push policies per agent, and open PRs from session results
 ---
 
-Werft does three things with GitHub. It clones the repository when a session starts with one, or when the agent attaches it otherwise. It pushes the commits the agent's push policy allows to the `agent/<session-id>` branch. It opens a PR from that branch and adds comments to it. The worker clones through the API's proxy, while the platform (API) pushes and handles the PR itself. In either case, the repository credentials never reach the worker.
+Workspace admins can connect a GitHub App and set repository and capability limits, while users can push session commits to agent branches and open pull requests.
 
-## What the operator does
+Werft never gives repository credentials to workers. Workers clone through the API egress proxy, and the API (control-host) performs push and pull request operations directly.
 
-The credential is a GitHub App, which an admin handles in the console under **Settings > Workspace > Integrations > GitHub**.
+## Connect a GitHub App and workspace settings
 
-- **Add App**: create a new App on GitHub (the console receives and stores its App ID and key), or connect an existing one with its App ID and private key (the PEM file). A workspace can hold several author Apps and reviewer Apps; a role badge tells them apart in the list. The key is stored encrypted and never shown again on the screen or in an API response. To change a key, use **Register a new key** in the App row's ⋯ menu.
-- **Add organization**: install an App on an organization or a personal account. The installation table shows, for each account, its type, repository scope, App, who connected it and its status; **Manage on GitHub** in the row's ⋯ menu opens that installation's settings.
-- **Manage repositories**: see the repositories agents picked, by installation, and change their default branch and the App that handles each. A repository appears once it is picked in an agent's GitHub tab; there is nothing to register.
-- **Features agents may use**: the workspace's ceiling. A switch saves at once. When an App lacks a permission a feature that is on needs, that App's row says which and offers **Add permissions on GitHub**. Once added, GitHub asks the owner of each account it is installed on to approve; no reinstall is needed.
-- **Merging its own pull requests**: off by default. When on, an agent squash-merges a pull request its session opened when a person tells it to. GitHub still decides on required checks and reviews, and the merge request is sent with ruleset bypass off. Only admins change it, through the workspace GitHub settings API (`ceiling.merge` of `PUT /v1/workspaces/{id}/github-settings`). Turning it on needs no new release and applies from the next call. The agent's GitHub tab must have **Merge its own pull requests** on as well. With either side off the merge is refused with `merge_off`, and the refusal's `off_in` names the side that is off (`agent`, `ceiling` or `both`).
+Workspace admins manage Apps, installations, and capability ceilings under **Settings > Workspace > Integrations > GitHub**.
 
-To create a new App in the console, the API needs `CONSOLE_ORIGIN`, the origin where browsers open the console (for example `https://werft.internal.example`), because GitHub sends the browser back to that address after it creates the App. Without it the **Create on GitHub** button on the **Create a new App** screen, which opens from **Create a GitHub App**, is disabled and the console says `CONSOLE_ORIGIN is not set`. Ask the operator to set it, or use **Connect an existing App**. On a single server, put it in the env file and re-apply with `upgrade` ([Single server](/run-server/self-hosting/single-server)). If GitHub asks for a passkey check (sudo mode), the App may not be created on that screen and you land on an empty App form. Finish the check, return to the console and click **Create on GitHub** again.
+1. **Add an App**: Click **Create GitHub App** to create a new App, or connect an existing App with its App ID and private key (PEM). You can register multiple authoring Apps and review-approval Apps; rotate keys from the row's ⋯ menu (**Register new key**).
+2. **Install on an organization or account**: Click **Add organization** to install the App. For an existing App, set its **Setup URL** in GitHub App settings to `<CONSOLE_ORIGIN>/settings/workspace/integrations/github`.
+3. **Set capability ceilings**: Toggle switches under **Capabilities agents can use**. Changes save immediately; if an App lacks a required permission, **Add permissions on GitHub** appears on that row.
 
-| Method | Required permissions |
-| --- | --- |
-| GitHub App | Repository permissions: Contents Read and write, Pull requests Read and write |
+Creating an App from the console requires `CONSOLE_ORIGIN` (for example `https://werft.internal.example`) on the server ([single-server installation](/run-server/self-hosting/single-server)). If GitHub prompts for passkey verification (sudo mode) and lands on an empty form, complete verification and return to the console to click **Create on GitHub** again.
 
-An author App made in the console also always asks for Workflows write and Actions and Checks read, since editing workflow files and seeing CI results is on by default. Checking **Also ask to run workflows directly** asks for Actions write instead. An App made before that may lack them. With an App that lacks Actions and Checks read, a CI read is refused with `github_refused` (`reason_code` `app_permission_missing`), and no person is asked to approve it. In the App's settings on GitHub, under **Permissions & events**, raise Actions and Checks to Read-only, and Workflows to Read and write for pushes that edit workflow files, then approve the permission request on each account the App is installed on.
-
-Two switches cover workflows. The workspace ceiling and the agent's GitHub tab have the same two, and a switch the ceiling turns off is off even where the agent turns it on.
-
-| Switch | Default | Permissions the token asks for |
+| Switch | Default | Required App permissions |
 | --- | --- | --- |
-| **Edit workflow files and see CI results** | On | `workflows: write` on a push; `actions: read` and `checks: read` to read CI results |
-| **Run workflows directly (run, rerun, cancel)** | Off | `actions: write` to dispatch and rerun |
+| Base repository access (clone, push, PR) | Always required | `contents: write`, `pull_requests: write` |
+| **Edit workflow files and view CI results** | On | `workflows: write`, `actions: read`, `checks: read` |
+| **Run workflows directly (dispatch, rerun, cancel)** | Off | `actions: write` |
+| **Approve reviews** | Off | Review App: `contents: read`, `pull_requests: write` |
+| **Merge own pull requests** | Off | Author App: `contents: write`, `pull_requests: read` |
 
-**Edit workflow files and see CI results**: When on, the agent edits and pushes workflow files and reads CI results on its own. Reading CI asks no person to approve. CI is read with `get_ci_status` (a summary of the check runs and workflow runs of a pull request's head, or of a commit sha) and `get_workflow_run` (one run). Both take the repository to read as `repository` (`owner/name`, github.com repositories only). They read the session's repository, or one the agent's GitHub settings list that the session attached, and refuse any other (one `list_repositories` shows as `not_attached` included) with `github_refused` (`reason_code` `repository_not_allowed`). A session that keeps no list of attached repositories reads, without attaching it, any repository the GitHub settings in force for the session and the workspace's repository ceiling allow. Without it they read the session's repository, so in a Slack DM, where a session has no repository of its own, the agent gives `repository`. Each read gets a read token for that one repository (`actions: read` and `checks: read`, and, when it reads by pull request number, a separate `pull_requests: read` token to find the head); the session's token is not widened. The tool descriptions have the agent, after it pushes and opens a pull request, read the CI again until it is done and report the result in its reply once. A pull request still `scheduled` has no number yet. When `request_push` answered `deferred`, the push runs after the reply, so the agent reports the push and the pull request as scheduled and reads the CI in a later turn. Otherwise `get_push_request` gives the push state and, once the pull request is open, its number; meanwhile the pushed commit is read by sha. When a few reads with the longest wait are still not done, it reports what it read: each run's status, no runs when both lists are empty, and a `truncated` list as partial. That is a description the agent follows: the platform does not watch CI or write to the thread on its own, so when CI outlasts the turn or no run appears, the result may go unreported. While the switch is off, both tools are refused with `feature_off` (`workflows_off`), and the refusal's `details` name where it is off (the agent's settings, the workspace ceiling, or both) and who turns it on. The ceiling is read on every call, so a change to it applies from the next call. An agent switch that was off when the session started stays off in that session; a new session takes the change. Only a workspace admin changes the ceiling.
+A capability works only when both the workspace ceiling and the agent's GitHub tab enable it. Disabled capabilities are refused immediately with a reason code (`workflows_off`, `actions_off`, `review_off`, `merge_off`, or `over_workspace_ceiling` on REST) instead of asking a person. **Merge own pull requests** can also be toggled via `PUT /v1/workspaces/{id}/github-settings` (`ceiling.merge`), and squash-merges only PRs opened by that session with ruleset bypass disabled (`bypass_rules: false`).
 
-**Run workflows directly (run, rerun, cancel)**: When on, the agent runs and reruns workflows on its own. CI that runs on push and pull requests is run by GitHub whatever this switch says. While it is off, dispatch and rerun are refused with `actions_off` before GitHub is called (`feature_off` from the MCP tools, `GITHUB_REFUSED` from the REST API), never passed to a person to approve, and no token asks for `actions: write`. The MCP tools' refusal `details` also name where it is off and who turns it on. When the agent turns it on but the workspace ceiling turns it off, the MCP tools refuse with the same `actions_off` and the REST API with `over_workspace_ceiling`. There is no cancel tool yet, so turning it on allows runs and reruns only.
+### Default branch protection
 
-An agent whose GitHub tab was never saved follows the settings its release pinned. Their old Actions (`actions: true`) reads as editing workflow files and seeing CI results, and direct runs count as off; turn direct runs on in the GitHub tab. When the workspace ceiling turns off workflow file edits, workflow file pushes are blocked too.
+The platform only pushes to the session branch (`agent/<session-id>` or `agent/<session-id>-<suffix>`) and refuses default branches. Protect default branches in GitHub rulesets as well.
 
-Three permissions start off in an agent's GitHub tab. Each can be turned on only where the workspace ceiling allows it, and a token is asked for only for one that is on. One that is off is refused with a reason code, never handed to a person to approve.
+1. Open repository **Settings → Rules → Rulesets → New branch ruleset** and target `Include default branch`.
+2. Enable **Restrict updates**, **Restrict deletions**, **Block force pushes**, and optionally **Require a pull request before merging**.
+3. Do not add the Werft GitHub App to the **Bypass list**.
 
-| Permission | Refusal when off | What the token asks for when on |
-| --- | --- | --- |
-| **Merge its own pull requests** | `github_refused` (`reason_code` `merge_off`) from the MCP tool, with `details.off_in` naming the side that is off | the author App's `contents: write` and `pull_requests: read` |
-| **Approve reviews** | `feature_off` (`review_off`) from the MCP tool, `GITHUB_REFUSED` (`review_off`) from the REST API; on for the agent but off in the ceiling, the REST API answers `over_workspace_ceiling` | the reviewer App's `contents: read` and `pull_requests: write` |
-| **Run workflows directly (run, rerun, cancel)** | `actions_off` | the author App's `actions: write` |
+Adding a separate **Block force pushes** ruleset on `agent/*` prevents external force pushes. To skip CI on `agent/*` pushes, add `agent/**` to `on.push.branches-ignore` in your workflow.
 
-With **Approve reviews** on, the agent leaves and approves reviews on its own. With **Merge its own pull requests** on, the agent merges its own pull requests on its own. The repository's rules decide on required checks and reviews. A repository with no such rules waits for no check or review. A pull request GitHub cannot merge now (a conflict, a draft) is still refused with `merge_blocked`. Merging is not part of the settings a release pins, so only an agent whose GitHub tab was saved uses it. A session that started before it was turned on keeps it off; a new session takes the change. Only an old session that recorded no settings at its start reads the settings as they are now.
-
-When GitHub refuses a `workflows: write` token, the installation's granted permissions are read with the App's key. If they lack `Workflows` write (the App lacks it, or the installation has not approved it), a push goes with `contents: write` alone even with the first switch on; if they cannot be read, the push is refused with `app_permission_missing`. With `contents: write` alone, GitHub then refuses only a push that changes `.github/workflows/` files. The commits that get pushed are written by the agent, so with this permission a `.github/workflows/` file the agent edited would also be pushed and run in CI. Also protect the default branch with a repository ruleset ([Protecting the default branch](#기본-브랜치-보호)).
-
-### The App's Setup URL
-
-An App made in the console gets its Setup URL filled in as `<CONSOLE_ORIGIN>/settings/workspace/integrations/github`. If you connected an App that already existed, set **Setup URL** to this address in the App's settings on GitHub (Developer settings > GitHub Apps > the App > General). After you add an organization, GitHub sends the browser back to this address, and the console records the installation from what comes back. For an account that already has the App installed, GitHub returns to the console after you save the installation's settings only when the App's **Redirect on update** is on.
-
-<a id="기본-브랜치-보호" />
-### Protecting the default branch
-
-The platform pushes only to the session's `agent/<session-id>` branch (`agent/<session-id>-<suffix>` when the request body gives `branch`) and refuses the default branch. Block it once more on GitHub.
-
-1. In the repository's Settings → Rules → Rulesets → New branch ruleset, set Target to `Include default branch`.
-2. Turn on **Restrict updates**, **Restrict deletions** and **Block force pushes**. To accept only merges a person reviewed, also turn on **Require a pull request before merging**.
-3. Do not put the App in the Bypass list.
-
-- A separate ruleset that only applies **Block force pushes** to `agent/*` branches also stops anyone other than the platform from rewinding those branches.
-- If `agent/*` pushes need no CI, add `agent/**` to the workflow's `on.push.branches-ignore`. It only affects workflows that were not changed, so use it together with not granting the `Workflows` permission.
-
-<a id="git-스킬-webhook" />
-### Git skill webhook
-
-A push webhook's signature is verified and it is answered `202`. A skill repository read through the App's installation starts a check within seconds of a push to the branch or tag it follows and finds the new version, which, like any check's, waits for an admin's approval once it passes. The check does not trust the webhook's content: it first asks GitHub again whether an installation of the App still covers the repository, unsuspended and granted contents. Pushes that arrive while a check runs fold into one more check. A public repository (`access` `public`), one with no skill switched on, a removed one, and one the installation let go of (`access_lost`) or whose owner changed (`owner_changed`) are not woken by a push. Those, and installations without a webhook, find new versions through a check once a day and **Check now** on the repository's page.
-
-An admin saves this API's `https` address that GitHub reaches from the internet as the webhook entrance under **Settings > Integrations > GitHub** (`PUT /v1/github-webhook-settings`, audit record `update_github_webhook_settings`). It takes no query, fragment or account details, and a path prefix is kept. The webhook address is `<saved address>/v1/github/webhook`, one for the whole installation. Left empty, there is no webhook. `GITHUB_WEBHOOK_BASE_URL` is only the first default, carried in once on the first start while nothing is saved ([upgrade](/run-server/self-hosting/upgrade-compose#웹으로-옮긴-github-webhook-입구-주소)).
-
-- With an address saved, a writer App newly created in the console gets the webhook address and the `push` event in its manifest, and the webhook secret GitHub returns is stored encrypted like the App key. If the address changed while it was being made, completing sets that App's webhook URL to the address saved now. If GitHub refuses, the completion screen does not move on to the install screen and shows why (`webhook_update` in the response). The admin retries there or goes on to install.
-- When a changed address is saved, Werft sets the webhook URL of every App whose webhook secret is stored, once per App and in other workspaces too: it makes an App JWT with that App's key and calls `PATCH /app/hook/config` with the URL only. The secret and content type stay. Before saving, the screen shows which Apps change and which are also connected in other workspaces. After saving, an App GitHub did not take stays listed with its reason (`github_rejected`, `url_refused`, `github_unreachable` or `key_unreadable`) and **Retry** (`POST /v1/github-webhook-settings/retry`). The address stays saved either way, and a failed App keeps its old URL on GitHub. Clearing the address changes no App.
-- Werft does not change an App added with its key and no webhook secret. For such an App, turn on **Active** in the App settings on GitHub (General → Webhook), enter **Webhook URL** and **Secret**, then turn on the **Push** event under Permissions & events. An admin enters the same secret with `PUT /v1/workspaces/{id}/github-apps/{role}/webhook-secret`. From then on, a changed address changes this App too.
-- The receiving path is the unauthenticated `POST /v1/github/webhook`, and an event is handled only after the body's `X-Hub-Signature-256` signature is verified. A missing or wrong signature is `401`, a body over 64 KiB is `413`, and going over the per-App per-minute limit is `429`.
-
-<a id="토큰-발급이-실패할-때" />
 ### When token issuance fails
 
-Clone, push and pull requests use installation tokens the API gets with the App key. When issuance fails (wrong key or installation, the App uninstalled, a GitHub outage), the repository route closes with `503`, and clone fails at startup with the session attention `STARTUP_FAILED`. Read `status` on the `GitHub request failed` line (`request: installation token request`) in the API log.
+If installation token issuance fails for clone, push, or PR, the repository route returns `503` and session attention becomes `STARTUP_FAILED`. Check `status` on the `GitHub request failed` line in API logs.
 
-| status | What to check |
+| `status` | What to check |
 | --- | --- |
-| `401` | Whether the App ID and the private key are a pair |
-| `404` | Whether the installation includes the repository |
-| `422` | The repository name |
+| `401` | Whether the App ID and private key match |
+| `404` | Whether the target repository is included in that App installation |
+| `422` | Repository name format |
 
-- If the console App is not installed on the repository, the same `503` comes with `GitHub App is not installed on <owner>/<repo>`.
-- For a repository that cannot be read without a login (a repository that does not exist, a private repository outside the installation), clone fails with `could not read Username`. An address GitHub redirects, such as an `http://` URL, fails with `upstream redirected`, so change the catalog URL to `https://`.
-- The API container must reach `api.github.com:443`, and the egress proxy must reach `github.com:443` (`EGRESS_CREDENTIAL_ALLOWLIST`). Putting `github.com` in the forward list (`EGRESS_ALLOWLIST`) makes the proxy refuse to start.
+Allow outbound traffic from the API container to `api.github.com:443` and from the egress proxy to `github.com:443` (`EGRESS_CREDENTIAL_ALLOWLIST`). Do not add `github.com` to the forward list (`EGRESS_ALLOWLIST`).
 
-<a id="github-enterprise-server" />
 ### GitHub Enterprise Server
 
-Console Apps use github.com only. For a GHES repository, write the App directly in a settings document and import it ([Settings document import and export](/run-server/self-hosting/reference/configuration#설정-문서-가져오기내보내기)).
+Console Apps target `github.com` only. For GHES repositories, import them in the settings document ([Import and export settings](/run-server/self-hosting/reference/configuration#설정-문서-가져오기내보내기)) and upload the RSA private key PEM via `POST /v1/installation/settings/repositories/{id}/credential`.
 
 ```json
 {
@@ -116,17 +73,15 @@ Console Apps use github.com only. For a GHES repository, write the App directly 
 }
 ```
 
-- After the import, an admin enters the RSA private key PEM with `POST /v1/installation/settings/repositories/{id}/credential` (there is no console screen). Until then the repository is `needs_value` and sessions do not run. Use the same path to change the key.
-- `api_base` accepts `https` only, except that a private host inside the operator's network may use `http`. Changing `app_id`, `installation_id` or `api_base` changes the binding, and existing sessions of that repository become `CATALOG_MISMATCH`.
-- Open the API's way out to `<ghes-host>:443`, and add `<ghes-host>:443` to the proxy's `EGRESS_CREDENTIAL_ALLOWLIST` (`EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` for a private address).
+Allow outbound traffic from the API to `<ghes-host>:443` and add `<ghes-host>:443` to `EGRESS_CREDENTIAL_ALLOWLIST` (or `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` for private hosts). Changing `app_id`, `installation_id`, or `api_base` marks existing sessions on that repository as `CATALOG_MISMATCH`.
 
 ## What the user does
 
-To use GitHub, an admin first turns on repositories in the agent's GitHub tab. A switch saves as soon as it is flipped. A new agent (one whose release has no GitHub settings either) has no GitHub tools in its sessions until this tab is first saved, and turning on a repository is usually that first save. When that first save is a repository switch, it also saves the push rule default (**Push to attached repositories** allowed), so sessions that start after it can push. No person approves a push. To stop pushes, set **Push to attached repositories** to **Do not allow** in the **Push rule** section of the same tab and save it in the save bar.
+An agent admin turns on allowed repositories in the agent's **GitHub** tab. Turning on the first repository also saves the default **Attached repository push** policy (`allow`). To block pushes, switch it to **Deny** (`deny`) under **Push policy** and save. Pushes do not ask a person for approval.
 
-1. Create a session with that repository's `repository_id` ([Start](/sessions/start)).
-2. [Request a push](/approvals/request) of the result. When the policy allows it, the request is approved as it is made. When the request becomes `pushed`, the `agent/<session-id>` branch exists in the repository.
-3. Open the PR. A caller with `sessions:approve` opens it, and so does one who may send input to the session (`sessions:write`). The examples below use the `sessionId` and `push` from [Request a push](/approvals/request) (`SID` and `PUSH_ID` in the HTTP API).
+1. Start a session with the repository's `repository_id` ([Start a session](/sessions/start)). Agents with GitHub configured can also start without a repository and attach repositories mid-session.
+2. Create a [push request](/approvals/request). When policy is `allow`, the request is approved immediately and pushed to `agent/<session-id>`.
+3. Once the request reaches `pushed`, open a pull request (requires `sessions:approve` or `sessions:write`).
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -155,9 +110,9 @@ Reference: [`POST …/push-requests/{push_request_id}/pull-request`](/reference/
 </Tab>
 </Tabs>
 
-This call has no `Idempotency-Key`, so the SDK does not resend it when it gets no response ([Retries and Idempotency-Key](/getting-started/client#retries-and-idempotency-key)). The head is `agent/<session-id>` and the base is the branch listed in the catalog. Each request gets one PR. If a PR from that branch is already open, no new one is opened and that PR is returned (`created: false`). This call does not approve or merge PRs, and it does not choose reviewers or labels.
+This call has no `Idempotency-Key`, so the SDK does not resend it automatically ([Retries and Idempotency-Key](/sdk#retries-and-idempotency-key)). If a PR is already open for that branch, the existing PR is returned (`created: false`).
 
-4. Add a comment. If a comment with the same `marker` (default `status`) already exists, it is edited instead of adding a new one.
+4. Add a comment when needed. If a comment with the same `marker` (default `status`) already exists, it is edited in place.
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -183,120 +138,102 @@ Reference: [`POST …/pull-request/comments`](/reference/http-api/push-requests/
 </Tab>
 </Tabs>
 
-Titles, bodies, and comments are sanitized before they are sent to GitHub. Lines that look like secrets are masked, and `@mentions` and closing keywords such as `Closes #N` are rewritten so they trigger no notification or automatic close.
+Titles, bodies, and comments redact secret-looking lines and neutralize `@mentions` and auto-close keywords such as `Closes #N`. The platform appends a footer containing the session id, commit, agent, and `Requested by`.
 
-The platform adds a tail to the end of the PR body: the session id and commit, the session's address, the agent and release, who started the session and how, and who requested the push (`Requested by`, the login without `@` so nobody is notified). Push to the branch again and ask for the PR again, and only the tail changes to the new commit; the text a person wrote above it stays.
-
-The agent in a session does the same work with built-in MCP tools: `open_pull_request` opens the PR, `update_pull_request` changes its title and body, and `comment_pull_request` comments on it. `close_pull_request` and `reopen_pull_request` close a PR that a push request of this session opened, without merging it, and reopen it. No person approves these. The agent cannot close a PR from another session, or one in a repository it is not allowed. Closing a closed PR, or reopening an open one, changes nothing and answers `changed: false`. A merged PR is refused with `PULL_REQUEST_MERGED`. Closing does not delete the `agent/<session-id>` branch, so the PR can be reopened.
-
-`get_pull_request` reads the title, body, state and head of the PR that a push request of this session opened. It leaves out the platform tail and replaces lines that look like secrets with `[REDACTED]`. When the body, with the tail left out and secrets hidden, is over 64 KiB, it comes back cut, with `body_truncated: true` and `body_sha256: null`. The body is text people wrote, so the answer carries `untrusted: true`. Pass its `body_sha256` to `update_pull_request` as `expected_body_sha256`: if someone edited the body after the read, nothing is written and the call is refused with `body_changed`. A body sent with that value that would have to be cut is refused with `body_too_long` instead. A body read cut has no hash, so the agent cannot rewrite it (`body_unverified`); changing only the title still works. Reading follows the GitHub switch and the repository scope too.
-
-When both the agent's GitHub tab and the workspace ceiling have **Merge its own pull requests** on, `merge_pull_request` squash-merges that PR. With either off, the call is refused with `github_refused` (`reason_code` `merge_off`) before GitHub is called, and `details.off_in` names the side that is off. A repository the session attached merges under the same switches, but the PR merged must be one the platform opened on GitHub for a push request of this session. A PR the platform did not open, such as one it found on the branch and adopted, is refused, after the switches and the repository lists, with `github_refused` (`reason_code` `not_own_pull_request`). Another session's push request is `not_found`, and a push request with no PR recorded is `no_pull_request`. Once the push request is still pushed and its PR and the repository's catalog entry are unchanged, so that the permissions are judged, an attached repository has the switches read before the repository lists: with a switch off it is `merge_off` even for a repository outside the lists, and with both on such a repository is `repository_not_allowed`. With the agent's GitHub off nothing is merged, whatever the switches. The platform reads no check to decide for GitHub, and does not send a merge GitHub refused a second time. The merge is pinned to the commit the push request pushed: a PR whose head is another commit is refused with `head_moved`, and a PR GitHub will not merge now (a required check pending, a review needed, an open conversation, a conflict) is refused with `merge_blocked`. That refusal's `details` state what GitHub reported (`mergeable_state`, `mergeable`, `draft`) and a `reason` sentence saying which condition failed; the reason names the state, it does not name which required check or review. So is a PR moved to another base than the one it was opened against, or one whose base is another open PR's head (a stacked PR), because GitHub's asynchronous merge also merges the pull requests it is stacked on. When GitHub accepted the merge but it has not finished within the wait, the call answers `forge_failed`; the merge may still complete, so check the PR and call again. A PR already merged on the same commit is answered with `changed: false`; one merged on another commit is refused with `head_moved`. A PR closed without a merge is refused with `pull_request_closed`. There is no admin bypass, no auto-merge and no other merge method. The merge request is sent with rule bypass off (`bypass_rules: false`) to GitHub's asynchronous merge API, so even if the author App is on a ruleset's bypass list it cannot skip required checks and reviews with that permission. Keeping the merging App off bypass lists is still the safer setup. A workflow that merges PRs, put on an agent's Actions allow list, is outside this switch.
+Inside a session, the agent uses built-in MCP tools for the same operations: `open_pull_request`, `update_pull_request` (with `expected_body_sha256` to guard concurrent edits), `get_pull_request` (truncates bodies above 64 KiB), `comment_pull_request`, `close_pull_request`, `reopen_pull_request`, `merge_pull_request` (squash-merges only this session's PR when enabled and checks pass), and CI tools `get_ci_status` and `get_workflow_run` (read-only tokens, no human approval).
 
 <a id="push가-거절되는-경우" />
 ## When a push is refused
 
-The API pushes an approved request within a few seconds. It sends the one commit the request pinned to that branch (`refs/heads/agent/<session-id>` or `refs/heads/agent/<session-id>-<suffix>`) of that repository and never force-pushes. If the same commit is already there, the request is simply `pushed`. On failure, `refusal` in the `push` receipt gives the reason.
+The API fast-forward pushes the pinned commit to `refs/heads/agent/<session-id>` (or `-<suffix>`). On failure, the `push` receipt records the reason in `refusal`.
 
 | `refusal` | Error code | Meaning |
 | --- | --- | --- |
-| `non_fast_forward` | `REVISION_CONFLICT` | The remote branch's commit is not an ancestor of the commit to push |
-| `target_refused` | `FORBIDDEN` | The branch is neither `agent/<session-id>` nor `agent/<session-id>-<suffix>` |
-| `default_branch` | `FORBIDDEN` | The branch is the catalog's branch or the remote's default branch |
-| `no_push_credential` | `FORBIDDEN` | There is no credential to push to that repository |
-| `catalog_changed` | `CATALOG_MISMATCH` | The repository's URL or auth changed after the request, or the entry was removed. Nothing is sent to the remote. Request again |
+| `non_fast_forward` | `REVISION_CONFLICT` | The remote branch commit is not an ancestor of the commit to push |
+| `target_refused` | `FORBIDDEN` | The target branch is not `agent/<session-id>` or `agent/<session-id>-<suffix>` |
+| `default_branch` | `FORBIDDEN` | The branch is the catalog branch or the remote default branch |
+| `no_push_credential` | `FORBIDDEN` | No push credential is configured for the repository |
+| `catalog_changed` | `CATALOG_MISMATCH` | Repository URL or auth changed or was removed after the request |
 | `checkpoint_unavailable` | `CHECKPOINT_UNAVAILABLE` | The pinned checkpoint could not be read or verified |
-| `lease_expired` | `LEASE_EXPIRED` | The push went past its lease several times without finishing. A new request can be made |
-| `push_failed` | `BACKEND_UNAVAILABLE` | Token issuance failed, the remote refused, or the network failed. A push that changes workflow files without the `Workflows` permission also lands here |
+| `lease_expired` | `LEASE_EXPIRED` | The push lease expired before completion |
+| `push_failed` | `BACKEND_UNAVAILABLE` | Token error, remote rejection, network failure, or workflow edit without `Workflows` permission |
 
-Messages from the remote are not put in the receipt. The `Push refused` and `Push failed` lines in the API log carry the `push_request_id` and the reason. The API pushes directly, so the API container must reach the repository host.
+Check `Push refused` and `Push failed` lines in API logs using `push_request_id` for detailed diagnostics.
 
-## How the pull request opens after a push
+## How a PR opens after push
 
-When a push request carries a pull request request, the control-host opens the pull request once the push ends as `pushed`. The agent does not have to call `open_pull_request` in a follow-up turn. A stage that was already started is finished even if you restart the control-host. Over REST, calling `POST /v1/sessions/{id}/push-requests/{push_request_id}/pull-request?schedule=true` before the push ends returns 202 with `status: "scheduled"` instead of 409 `PUSH_NOT_PUSHED`, and the pull request opens as soon as the push ends. Without the `schedule` query, or on a push request made with `flow = legacy`, the call answers 409.
-
-There is one pull request stage per push request, and its state moves like this.
+When a PR request is attached to a push (`POST …/pull-request?schedule=true`, returning 202 `scheduled`), control-host opens the PR automatically once the push reaches `pushed`. Before opening, it searches all PR states on the branch to avoid duplicates and posts one status notice in the linked Slack thread in the session starter's language.
 
 | State | Meaning |
 | --- | --- |
-| `due` | The push is done and it is time to open the pull request. A failed attempt is tried again after a delay (up to 3 times) |
-| `opening` | One control-host is opening it. If that one stops, another replica takes over |
-| `opened` | The pull request is open and recorded. Its number and link are on the pull request row |
-| `closed_unrecorded` | This push request's pull request was closed or merged before the platform recorded it. No new one is created |
-| `uncertain` | The platform could not confirm whether a pull request exists (the lookup failed three times, or the first lookup returned a full page of 10 and more may be on the next), or more than one fits. The platform does not choose |
-| `failed` | The pull request could not be opened. The reason is in `pr_error` |
-| `cancelled` | The push failed, so there is no pull request to open. The reason is in `pr_error` |
-
-Before opening, the platform looks the branch up in every state (open, closed, merged). That is why a retry after a lost answer does not create a second pull request. If a pull request is already open it is reused, and only its tail changes to the new commit. If the head of a pull request it found or created is not the pushed commit, nothing is recorded and the stage ends as `head_moved`. GitHub can show the old head for a moment after a push, so when that head is an ancestor of the pushed commit the stage waits for its next attempt instead. A head that is not an ancestor, or a compare that fails, ends it at once. The pull request that was created is not closed, so a person checks it. A marker in a pull request body can be written by anyone, so only pull requests with the same repository, head and base count as candidates.
-
-The result arrives as a notice in the session thread (opened, could not open, already closed, could not confirm). The text follows the language of the person who started the session (not the requester) and is created once per result. A notice is created only when the session is tied to a Slack thread that is not muted or restricted; otherwise only the state changes and no notice arrives.
-
-There is a known limit. If a process stops for a long time just before the call and wakes up so that an already sent request arrives late, one more pull request can appear on the same branch, and the platform does not look for it after opening. GitHub has no conditional create, so the platform only checks again right before the call and looks the branch up before opening. If more than one pull request fits at open time, it creates none, leaves the stage `uncertain` and notifies. It never closes one automatically; a person chooses on GitHub.
+| `due` | Push finished and PR opening is queued (retried up to 3 times) |
+| `opening` | A control-host instance is currently opening the PR |
+| `opened` | The PR opened and its number and URL are recorded |
+| `closed_unrecorded` | The PR was closed or merged before being recorded |
+| `uncertain` | Lookup failed (3 times) or multiple matching PRs exist |
+| `failed` | Opening failed (see `pr_error`) |
+| `cancelled` | Push failed so no PR was opened |
 
 ## Attaching a repository mid-session
 
-A session of an agent with GitHub settings starts without a repository (an agent with no GitHub settings starts on its release's repository). While it works, the agent attaches only the repositories the task reads or changes, with the built-in MCP tool `attach_repository({ repository_id })`. It can attach only repositories listed in the agent release's GitHub settings (`github.repositories`) that the workspace ceiling allows. No person approves it; writing to that repository goes through a push request, and only an agent whose attached-repository push policy is `allow` can push (one rule for every repository). No person approves that push either. The agent sees which repositories it can attach with `list_repositories` (attached ones `attached`, ones being fetched or that failed `pending` or `failed`, and ones not attached yet `not_attached`; a repository named by `repository_id` when the session was created is listed as `attached`). A session keeps the release it started with, so a repository added only to a later active release is listed apart as `allowed_in_newer_release`, and `attach_repository` refuses it with `allowed_in_newer_release` instead of `repository_not_allowed`. It does not need to be allowed again: a new session (in Slack, a new thread) can attach it. A session that runs on the agent's settings and keeps its own attached-repository list is different. A repository the agent turns on after the session started can be attached right away; if the agent takes one off the list, or turns GitHub off, the repositories it had attached (one named when the session was created included) are listed as `revoked`, and the platform refuses the agent's GitHub actions on them and a new attach of another repository. An attach of the repository named when the session was created does nothing and is answered as already attached, and the platform's own reading of recorded pull requests continues. The working copy is not deleted, and turning the repository back on makes it usable again.
+Sessions for agents with GitHub configured start without a repository and attach only what they need via `list_repositories` and `attach_repository({ repository_id })`. Only repositories allowed by the agent and workspace ceiling can be attached, without asking a person.
 
-A session created without `attached_repository_ids` starts with no repository attached (a session created with `repository_id` has only that one). Put the repositories it needs from the start in that list; the agent attaches the rest when it needs them. A push request sends one repository, so with several repositories you make one push request per repository.
-
-If an attach fails on a connection error (an `upstream connection failed` answer, or HTTP 502 or 503), the failure is transient and says nothing about the repository. Trying again with the same arguments is safe. `repository_not_allowed` is a refusal by the agent's settings, not a connection failure, so trying again gets the same answer.
-
-- The attached repository becomes a git remote named `repository_id` in the workspace, with its default branch fetched to `<repository_id>/<branch>`. The agent never sees a token.
-- To change an attached repository, the agent makes a branch in the workspace with `git switch -c <branch> <repository_id>/<branch>` and commits there. `git worktree` asks a person, inside the workspace or outside it, in any permission mode that asks. A worktree or clone outside the workspace is not part of a checkpoint or a push. One inside it that git does not ignore is a nested repository the checkpoint refuses, and that turn's push is cancelled as `turn_ended_without_checkpoint`.
-- Attaching the same repository again changes nothing and succeeds. While the fetch is running the tool answers `pending` with `final: false` at once. With `wait_seconds` (0 to 7, default 0) it holds the answer until the fetch ends or the seconds have passed; `final` is true once the fetch has ended.
-- The fetch is limited to 300 seconds and 2 GiB. Past either, the attachment fails with the reason in `failure` (`fetch_timeout`, `fetch_too_large`).
-- Each attachment leaves an `attach_repository` [receipt](/approvals/receipt): who asked and from which attempt, the repository, the release, the commit fetched, and the refusal reason (`repository_not_allowed` or `allowed_in_newer_release`).
-- When the session restarts on another worker (a restore), the attached repositories' remotes are added again, at the commit the session first fetched rather than the branch's current tip. The code the session reads does not change when the remote branch moves or is rewritten in between. A CLAUDE.md in an attached repository is not read as instructions.
-- When that commit is gone from the remote and cannot be fetched again, the repository is no longer attached. A `system` event (`subtype: "repository_restore_failed"`, `repository_id`, `commit`) is recorded once in the session events, and `list_repositories` shows it as `failed` (`failure: restore_failed`, with the recorded `commit`). Attaching it again fetches the branch's current tip.
+- Attached repositories are added as a `<repository_id>` git remote with `<repository_id>/<branch>`. Create a working branch with `git switch -c <branch> <repository_id>/<branch>` before committing.
+- Fetches are capped at **300 seconds** and **2 GiB** (`fetch_timeout` or `fetch_too_large` on breach). While fetching, the tool returns `pending` (`final: false`); pass `wait_seconds` (0–7) to wait for completion.
+- Each attachment writes an `attach_repository` [receipt](/approvals/receipt). Transient connection errors (502/503) are safe to retry; `repository_not_allowed` and `allowed_in_newer_release` require configuration changes or a new session.
+- When a session restores on another worker, remotes re-attach at the originally fetched commit. If that commit no longer exists upstream, a `repository_restore_failed` event is recorded and the repository becomes `failed` (`restore_failed`).
 
 <a id="내-github-계정-연결" />
 ## Link your GitHub account
 
-The GitHub App's bot account (`<App slug>[bot]`) is always the commit author. Link your GitHub account and the commits of turns you request also carry your name in a `Co-authored-by:` trailer, so GitHub shows the commit as your contribution too.
+Commits are always authored by the GitHub App bot (`<App slug>[bot]`). Linking your GitHub account adds a `Co-authored-by:` trailer to commits from turns you request.
 
-1. On the "Member GitHub accounts" line under **Settings > Workspace > Integrations > GitHub**, an admin picks the author App to link with (when there are several), puts the callback URL from the ⋯ menu in that App's Callback URL, and enters a client secret made in that App. Until then the link button is off.
-2. In the GitHub row of **Personal settings > Linked accounts**, choose "Link" and approve on GitHub's consent screen. The platform reads only the GitHub account's id and login and keeps no GitHub token.
-3. The linked row shows the line commits get (`Co-authored-by: <login> <<id>+<login>@users.noreply.github.com>`). After you unlink, turns requested from then on leave it out.
+1. A workspace admin selects the authoring App under **Settings > Workspace > Integrations > GitHub → Member GitHub account linking**, adds the Callback URL from the ⋯ menu to the App, and saves the App's client secret.
+2. Open **Personal settings > Linked accounts**, click **Connect** on the GitHub row, and complete consent on GitHub. Werft stores only your GitHub id and login, never the token.
+3. Once linked, the row shows the trailer (`Co-authored-by: <login> <<id>+<login>@users.noreply.github.com>`).
 
-Turns requested from the web console, a personal API key, or Slack follow the link of the person who requested that turn. When several people ask in one session, each commit carries the requester of its own turn. A turn requested with an agent key or an operator key has no requesting person, so no co-author is added. Either way, commits carry an `Agent-Session:` trailer: the session's address where the operator has set the console's address, else the session's id. The last line of the Outputs tab in session details shows which case a session is.
-
-A GitHub account links to one person only. Linking an account someone else already linked is refused.
+Each GitHub account links to one member only. Every commit also includes an `Agent-Session:` trailer (session URL when `CONSOLE_ORIGIN` is set, otherwise session id).
 
 <a id="스킬-저장소" />
 ## Skill repositories
 
-Bring the skills in a GitHub repository into the workspace and give them to agents. The repository is read with the workspace's author GitHub App. For a public repository the App need not be installed on it; one installation that is not suspended, on any account or organization, is enough. A private repository can be added once the Werft GitHub App is installed on it, with that installation not suspended and granted read access to contents. Either way, only repositories on github.com can be added. An admin handles repositories and switches, and whoever can manage an agent attaches skills to it, in the console. Through the API, too, it takes a signed-in console session: an API key is refused with 403 (`reason_code` `web_session_required`).
+Workspace admins can import skills from `github.com` repositories, approve versions, and assign them to agents. Public repositories require at least one active authoring App installation on any account or org; private repositories require the authoring App installed on that repository. Skill repository APIs require a web sign-in session (`403` `web_session_required` for API keys).
 
-1. **Add a repository**: open **Settings > Agent connections > Skill library**, go to the **Repositories** tab, choose **Add repository**, and enter `owner/name` or `https://github.com/owner/name` (for example `anthropics/skills`). Leave the ref (a branch, a tag or a 40-character commit) empty to store the default branch's name at that moment and follow it. If the default branch later changes on GitHub, the stored name is still followed; use **Change ref** to move. Adding only means the repository is followed: each version of a skill is used once an admin approves it. With `.claude-plugin/marketplace.json` at the repository's root, only the skills its plugins name are listed; without it, every folder holding a `SKILL.md` is. Every skill listed starts switched off. **Discovery** on the repository page says which way they were found, and a marketplace listing groups the skills by plugin. A marketplace file that cannot be followed (over 64 KiB, not the expected JSON, a path outside the repository, and the like) refuses the repository rather than falling back to the folders. A plugin from outside the repository (a GitHub repository, a URL, a package) is not read; only its name is shown. A named path with no `SKILL.md` is listed and cannot be switched on. Adding a repository fixes its source name: the repository's name in lower case, with each run of `.`, `_` and `-` as one `-`, or `<owner>-<name>` when another repository of the workspace already holds that. A source name never changes once taken, whether the repository is renamed on GitHub or removed and brought back. The repository's skills are named `<source name>:<name in SKILL.md>` everywhere: in the workspace, in an agent's attachments, in sessions and for the model's `Skill` tool (for example `pdf` of `anthropics/skills` is `skills:pdf`). A version made before source names were added, and a session that pinned it, shows the model that version's old name (`pdf:pdf`). In an API path the `:` may be written as it is or as `%3A`. The repository list shows the form its skills' names take.
-2. **Switch a skill on**: switch on the skill you want. Switching it on runs the automatic check on that skill, and a version that passes goes under **Awaiting approval** on the repository page. Once an admin approves it from **Review and approve**, after reading what changed and the check's warnings, it becomes the current version and shows in agent settings. The one who switched the skill on may approve it too. The check blocks disallowed file types, Unicode control characters that reverse or hide text, and secrets. Invisible Unicode characters, instruction-like text, hosts off the allowlist in lines added to scripts (comments included), package install or network commands a change to a script makes new, and license problems are recorded as warnings and pass. Why a version was blocked, and the warnings, show in the table on the repository page. A skill uploaded on the **Skills** page is blocked by the same check before it is stored, and an upload waiting for approval is checked again when it is approved. An upload approved before is not checked again.
-3. **Attach it to an agent**: on the agent's **Access** tab, under **Skills**, choose **Attach a skill** and pick the skill, a version and a mode. **Required** goes into each new session of that agent, and **Forbidden** keeps the skill out of that agent's sessions. A skill is only on or off for each agent, and a session started from the web, Slack or the API gets the same skills. A repository's skill is attached to agents only, so turn it on for each agent that uses it (an uploaded skill attached as required on the workspace goes to every agent). The former **Optional** mode is gone: `mode: optional` sent to the API is refused with 400 (`reason_code` `skill_mode_removed`), and a create-session request's `extensions` (`enable`, `disable`) is accepted and ignored. The version you pick goes into the agent's new sessions, and the attachment stays on it when the repository's current version changes; attach again to use a newer one. Through the API, `follow: true` gives each new session the version current when it starts; a required skill followed this way that has no current version refuses new sessions with `no_current_version`. The model uses skills through the `Skill` tool, so the agent release's tools must list `Skill`.
-4. **Use it in a session**: a session fixes the version of each skill it gets when it starts. The session's API response lists them in `extensions`. When the skill later changes or is switched off, that session keeps using the version it fixed, also after a pause and resume. Sessions have Python 3 with the packages `pypdf`, `pdfplumber`, `pypdfium2`, `reportlab`, `openpyxl`, `XlsxWriter`, `python-docx`, `python-pptx`, `lxml`, `defusedxml`, `Pillow`, and `pdf2image`, plus `pdftotext` and `pdftoppm` (poppler-utils). LibreOffice is not included. There is no pip and PyPI is unreachable, so a skill that needs other packages or tools runs its scripts only after an operator adds them to a [derived worker image](/run-server/self-hosting/build-images#3-패키지-runtime을-추가하는-파생-worker).
-5. **Updates**: a repository that follows a branch or a tag is checked about once a day, and **Check now** on the repository page checks it right away (when a check is already running, it reads again after that one). A check that meets GitHub's request rate limit for longer than a minute does not fail: the repository is **Waiting for GitHub** (`last_sync.result` `github_waiting`), and the page shows when the limit resets (`retry_at`). The daily check reads it again within 10 minutes after that time, and waits again for the next reset if the limit is met again. If the reset is more than a day off, it is not waited for: the repository is read again at the usual daily time, and the page shows that time. Meanwhile the skills and versions read before stay in use. Adding a repository, changing its ref or reading it with the App installation that meets the limit answers 502 `GITHUB_UNAVAILABLE` with `details.retry_at`; try again after that time. The automatic checks run two at a time, and the checks a push starts and the daily check's wait their turn behind uploads and checks a person started (a push's before the daily check's); when its time runs out while it waits, the next check runs it again. When a switched-on skill's content changes, it is checked again and a version that passes goes under **Awaiting approval**. Until it is approved, the version before it stays current. Only the highest-numbered version waiting can be approved, one per skill. Changes a manager should look at (a large change, scripts added, a changed description, a URL on a new host, the check's warnings) show on the waiting card and in the approval dialog, with a GitHub link comparing it with the version approved before. When something changed meanwhile, the approval is refused with 409 and nothing changes. `baseline_changed` means the approved version the automatic check compared it with changed: use **Check now** to check it again from the new one, then approve. `repository_changed` means the repository was registered again, the switch was turned on again, the tree changed, a check of the same content did not pass it, or a check with a different time was recorded after the one the page showed; `repository_unreadable` means GitHub no longer reads the repository for us, or the skill was switched off or is gone from the source; `not_latest` means a newer version is waiting. When the source goes back to the content of a version approved before, that version becomes current again only if it has both the automatic check's record and a person's approval; otherwise it waits for approval again. Content that matches a version a manager rejected or archived is not taken. An update the check blocks is not taken, and the version before it stays current. Change the ref followed with **Change ref**. When a skill's folder moves within the repository, the row of the old path stays as **Gone from the source**, and a row for the new path appears, switched off. Switching the new path's row on moves the skill there with its versions and switches the old row off. The agents the skill was required for lose it then, and when there were any, the result of switching it on says how many. Once the skill has a version, the new path cannot be switched on while the old one is still in the repository (a name conflict), nor while the new path is already where a skill of another name comes from. To keep them using it, attach it again. When a marketplace file appears or goes, each path keeps its row; a path the new listing does not name becomes **Gone from the source**, and a switched-on skill keeps its current version.
-6. **Switch it off**: a skill switched off leaves the list of skills an agent can be given, and agents it is already attached to show it as **Hidden by an admin** under **Skills**. New sessions start without it. Even when an agent requires it, the session is not refused; only the skill is left out. Sessions already started keep the version they fixed to the end. Versions and agents' attachments are not deleted, so switching it on again picks up where it was.
-7. **Remove the repository**: **Remove the repository** on the repository page withdraws all its skills. New sessions and sessions already started are as when switching off. Adding the same GitHub repository again brings it back, with every switch off.
+1. **Add repository**: Open **Settings > Agent connections > Skill library > Repositories**, click **Add repository**, and enter `owner/name` or URL plus an optional ref (defaults to the current default branch). Werft reads `.claude-plugin/marketplace.json` if present, or discovers directories containing `SKILL.md`. Skills are named `<source-name>:<SKILL.md name>`.
+2. **Enable and approve**: Toggling a skill on runs automated checks (file types, hidden Unicode, secrets, external hosts, licenses) and queues the version under **Pending approval**. An admin reviews diffs and warnings and approves it to become the current version.
+3. **Assign to agents**: Under an agent's **Access > Skills**, assign skills as **Required** or **Blocked**. Pass `follow: true` via API to track the current approved version on new sessions. Running sessions keep the version pinned at start.
+4. **Updates**: Repositories following a branch or tag check roughly once a day, or immediately via **Check now**. Rate-limited syncs wait as `github_waiting` and retry after reset.
+5. **Disable or remove**: Toggling a skill off or clicking **Remove repository** excludes it from new sessions without affecting running sessions.
 
-**Repositories read with the App's installation**: a repository an installation of the author App covers is read with that installation from the time it is added, and the repository page shows **App installation** under **Read with**. Access to the repository comes from that installation; the GitHub permissions of whoever adds or approves are not looked at. The first version read from a private repository also waits under **Awaiting approval**, as any version does, and is used once one admin approves it. A check looks at the installation before it reads any of the repository's data.
+If a private repository loses App installation access, its sync becomes `access_lost` while approved versions remain usable. If a public repository later falls under an App installation, sync becomes `access_changed` until an admin clicks **Read via App installation**.
 
-- When the repository leaves the installation, the installation is removed or suspended, or it loses the contents permission, nothing is read and the last check is `access_lost`. Approved versions stay in use; approving a waiting version is refused with `repository_unreadable`. The repository page shows a button that opens the App's installation on GitHub.
-- When the App is removed and installed again under a new installation number, the next check moves the repository to the new installation and goes on reading. Until then a waiting version cannot be approved, so choose **Check now** first.
-- When an installation of the author App comes to cover a repository added as public, it is no longer read by the public path and the last check is `access_changed`. The current version stays in use, and the ref cannot be changed (`access_changed`). **Read with the App installation** on the repository page (admins) starts reading it with that installation; content read anew waits for approval.
-
-| Response when adding | Meaning |
+| Registration error | Meaning |
 | --- | --- |
-| 400 `no_installation` | The author App has no installation that is not suspended. Install it on one account or organization under **Settings > Workspace > Integrations > GitHub**, then add the repository again |
-| 400 `repository_not_reachable` | The repository at that address could not be read: it does not exist, or it is private and the author App is not installed on it, or the installation is suspended or lacks the contents permission. An API of an earlier release answers the same case with `repository_not_found` |
-| 400 `repository_not_public` | A repository no installation of the author App covers is private or internal. Install the App on it, then add it again |
-| 400 `ref_not_found` | The repository has no such ref |
-| 400 `listing_refused` | The whole listing could not be read: a tree GitHub cut short, a marketplace file that cannot be followed, and the like. Skills and plugins are not counted. `details.issues` says why (`marketplace_too_large`, `marketplace_invalid`, `path_outside_repository`, `listing_too_large`, …); `too_many_skills` no longer comes from this release on |
-| 409 `repository_already_registered` | The workspace already follows the repository. Change its ref on that repository's page |
-| 409 `source_name_taken` | Other repositories of the workspace, removed ones included, already hold both this repository's name and `<owner>-<name>` as source names. Names that differ only in case, Unicode normalization (NFC), characters outside `a-z0-9`, or past 63 characters count as the same. `details.holders` names those repositories |
-| 502 `GITHUB_UNAVAILABLE` | GitHub could not be reached, or it refused the App |
+| 400 `no_installation` | No active authoring App installation exists |
+| 400 `repository_not_reachable` | Repository not found or private without App access |
+| 400 `repository_not_public` | Private or internal repository not covered by an App installation |
+| 400 `ref_not_found` | Branch, tag, or commit does not exist |
+| 400 `listing_refused` | Truncated tree or invalid `marketplace.json` (see `details.issues`) |
+| 409 `repository_already_registered` | Repository is already registered |
+| 409 `source_name_taken` | Another repository already uses that source name (see `details.holders`) |
+| 502 `GITHUB_UNAVAILABLE` | GitHub call failed or rejected the App |
 
 Reference: [`POST /v1/workspace/skill-repositories`](/reference/http-api/workspace-settings/registerSkillRepository), [`PUT …/skills/{skill_id}/switch`](/reference/http-api/workspace-settings/putSkillRepositorySkillSwitch), [`POST /v1/workspace/skills/versions/{id}/review`](/reference/http-api/workspace-settings/reviewSkillVersion), [`PUT /v1/agents/{id}/skills/{name}`](/reference/http-api/agents/putAgentSkillAttachment), [`DELETE /v1/workspace/skill-repositories/{id}`](/reference/http-api/workspace-settings/removeSkillRepository), [`POST …/{id}/access`](/reference/http-api/workspace-settings/setSkillRepositoryAccess)
 
+<a id="git-스킬-webhook" />
+### Git skill webhook
+
+Configure a push webhook to detect updates in App-installed skill repositories within seconds.
+
+1. Save the public `https` API origin under **Settings > Integrations > GitHub → Webhook entrance URL** (`PUT /v1/github-webhook-settings`). The webhook URL is `<saved-origin>/v1/github/webhook`, shared across the installation.
+2. Saving updates the GitHub webhook URL on every authoring App that has a stored webhook secret. Retry any failed App with **Retry** (`POST /v1/github-webhook-settings/retry`).
+3. For key-imported Apps, enable Active, Webhook URL, Secret, and Push events on GitHub (General → Webhook), then save the same secret with `PUT /v1/workspaces/{id}/github-apps/{role}/webhook-secret`.
+
+`POST /v1/github/webhook` verifies `X-Hub-Signature-256` and returns `202` (`401` on invalid signature, `413` above 64 KiB, `429` over per-App rate limit).
+
 ## On the local stack
 
-The local `sample-app` is registered with a GitHub App on the stack's own Git server, so a push the policy allows becomes `pushed` and a PR can be opened. A PR request on a request that was never pushed, such as one still being pushed or whose push failed, returns 409 `PUSH_NOT_PUSHED`. The example below shows the 409 only while such a request is left on the session. When every request is `pushed`, the SDK example does nothing and the HTTP example would put `null` in place of the request id, so do not send it. A request picked from the list can also become `pushed` before the PR call.
+`sample-app` on the local stack is registered against the stack's Git server, so pushes and PRs work locally. Calling open PR on an unpushed request returns `409 PUSH_NOT_PUSHED`.
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -347,13 +284,13 @@ Reference: [`GET /v1/sessions/{id}/push-requests`](/reference/http-api/push-requ
 
 | Response | Meaning |
 | --- | --- |
-| 409 `PUSH_NOT_PUSHED` | The request is not `pushed` yet |
-| 409 `PULL_REQUEST_MISSING` | Open the PR before commenting |
-| 409 `CATALOG_MISMATCH` | The operator changed the repository settings after the request |
-| 403 `FORBIDDEN` | The caller can neither approve with `sessions:approve` nor send input to the session (`sessions:write`), as one who only sees the session cannot, or the repository is not on GitHub (`no_forge`) |
-| 503 `BACKEND_UNAVAILABLE` | The GitHub call still failed after retries |
+| 409 `PUSH_NOT_PUSHED` | The push request is not `pushed` yet |
+| 409 `PULL_REQUEST_MISSING` | Open a PR before posting a comment |
+| 409 `CATALOG_MISMATCH` | Repository settings changed after the request |
+| 403 `FORBIDDEN` | Caller lacks approve/write access or repository is not GitHub (`no_forge`) |
+| 503 `BACKEND_UNAVAILABLE` | GitHub call failed after retries |
 
 ## Next steps
 
-- [Slack](/integrations/slack)
-- [receipt](/approvals/receipt): opening, commenting on, closing and reopening a PR also leave a receipt (`open_pull_request`, `comment_pull_request`, `close_pull_request`, `reopen_pull_request`)
+- [Connect and configure Slack](/integrations/slack): Install Slack apps and connect channels
+- [Receipts](/approvals/receipt): Audit records for opening, commenting on, closing, and reopening PRs

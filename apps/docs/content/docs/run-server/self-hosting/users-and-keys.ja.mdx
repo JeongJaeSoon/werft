@@ -10,7 +10,7 @@ outcome: "利用者ごとの認証手段と実行権限を発行します"
 <a id="무엇을-하게-되나" />
 ## 作業内容
 
-最初の admin と workspace を作成し、利用者ごとに API key を発行します。API key の廃止とセッション実行権限の取り消しを区別します。
+最初の admin と workspace を作成し、利用者ごとに API key を発行します。API key の廃止、セッション実行権限の取り消し、Slack 運用者 CLI コマンドを扱います。
 
 <a id="준비물" />
 ## 準備
@@ -139,7 +139,7 @@ KEY="$(scripts/test-ops.sh key create <owner_id> \
 
 `<owner_id>` は、この key のセッションをまとめる名前です。利用者ごとに異なる値を決めます。Web コンソールのアカウントとは別であり、workspace id は使いません。
 
-SDK と HTTP API はこのサーバーアドレスと key で接続します（[SDK のインストール](/getting-started/install)）。
+SDK と HTTP API はこのサーバーアドレスと key で接続します（[SDK インストールから初回セッションまで](/getting-started/quickstart)）。
 
 Kubernetes では次を使います。
 
@@ -225,8 +225,121 @@ admin でも、共有範囲外のセッションは一覧・詳細・turn に表
 
 - `GET /v1/auth/me/login-sessions` は有効な自分のログインを示します。リクエストしたログインは `current: true` です。
 - `DELETE /v1/auth/me/login-sessions/{id}` はそのログイン一つを、`POST /v1/auth/me/login-sessions/revoke-others` はリクエストしたログイン以外をすべて切ります。リクエストしたログインを切ると、そのブラウザーの cookie も消します。
-- 切られたログインは次のリクエストから `401` です。この版から、そのログインで開いていたセッション画面（イベントストリーム）は切った時点ですぐに閉じ、切った後の新しいイベントを受け取りません。ログアウト、パスワード再設定、admin の復旧で切られたログインも同じです。
+- 切られたログインは次のリクエストから `401` です。そのログインで開いていたセッション画面（イベントストリーム）は切った時点ですぐに閉じ、切った後の新しいイベントを受け取りません。ログアウト、パスワード再設定、admin の復旧で切られたログインも同じです。
 - 本人が切らなくても終わるログインがほかにもあり、すべて同じです。メンバーやアカウントの無効化、SSO をオフ、ログイン手段の解除、パスワードログインを閉じることで切られたログインと、一人あたり 10 件を超えて新しいログインに押し出される最も古いログインです。
+
+<a id="9-slack-운영자-cli" />
+### 9. Slack 運用者 CLI
+
+通常の Slack アプリ設置とボット許可一覧はコンソールで扱います（[Slack の接続と設定](/integrations/slack)）。手動で作った Slack アプリの登録や障害復旧にだけ運用者 CLI（`slack-install.ts`、`slack-app.ts`）を使います。
+
+<a id="api-컨테이너에서-실행" />
+#### API コンテナ内で実行する
+
+Slack 運用者 CLI は api イメージ内に含まれており、ホストの checkout や Bun なしで api コンテナ内で実行できます。
+
+[単一サーバー設置](/run-server/self-hosting/single-server)（test-ops バンドル）では compose project label で api コンテナを探します。`TEST_OPS_PROJECT` を変更した場合は `werft-test-ops` を置き換えます。
+
+```bash
+API_CONTAINER="$(docker ps -q --filter label=com.docker.compose.project=werft-test-ops --filter label=com.docker.compose.service=api)"
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/slack-app.ts list-bots --agent <agent_id>
+```
+
+[Kubernetes](/run-server/self-hosting/kubernetes) では [設置の context・namespace・fullname 確認](/run-server/self-hosting/kubernetes#준비물) に従ったあと、api コンテナ内で実行します。
+
+```bash
+kubectl -n werft exec deploy/werft-api -c api -- bun run apps/control-host/src/cli/slack-app.ts list-bots --agent <agent_id>
+```
+
+リポジトリ checkout のローカルスタックでは次のように実行します。
+
+```bash
+docker compose --profile apps exec -T api bun run apps/control-host/src/cli/slack-app.ts list-bots --agent <agent_id>
+```
+
+<a id="수동-slack-설치-등록" />
+#### 手動 Slack インストールの登録
+
+Slack で手動作成・インストールしたアプリは bot token でインストールを登録します。アプリには `users:read` bot scope が必要で、トークンは引数に渡さず環境変数 `SLACK_BOT_TOKEN` だけで渡します。
+
+単一サーバー設置では `docker exec -e` でシェル変数を渡します。
+
+```bash
+API_CONTAINER="$(docker ps -q --filter label=com.docker.compose.project=werft-test-ops --filter label=com.docker.compose.service=api)"
+read -rs SLACK_BOT_TOKEN && export SLACK_BOT_TOKEN
+docker exec -e SLACK_BOT_TOKEN "$API_CONTAINER" \
+  bun run apps/control-host/src/cli/slack-install.ts register --workspace "$WS" --app-id A0123ABCD
+unset SLACK_BOT_TOKEN
+```
+
+Kubernetes では `kubectl exec` に環境変数オプションがないため stdin でトークンを渡します。
+
+```bash
+read -rs SLACK_BOT_TOKEN
+printf '%s\n' "$SLACK_BOT_TOKEN" | kubectl -n werft exec -i deploy/werft-api -c api -- sh -c \
+  'IFS= read -r SLACK_BOT_TOKEN && export SLACK_BOT_TOKEN && exec bun run apps/control-host/src/cli/slack-install.ts register --workspace "$1" --app-id "$2"' \
+  sh "$WS" A0123ABCD
+unset SLACK_BOT_TOKEN
+```
+
+ローカルスタックでは package script を使います。
+
+```bash
+read -rs SLACK_BOT_TOKEN && export SLACK_BOT_TOKEN
+bun run slack-install register --workspace "$WS" --app-id A0123ABCD
+unset SLACK_BOT_TOKEN
+```
+
+同じコマンドを再実行すると既存インストールを再確認します。失敗時の終了コードは次のとおりです。
+
+| 終了コード | 意味 |
+| --- | --- |
+| 0 | 確認済みインストールが存在する |
+| 1 | その他のエラー |
+| 2 | 引数または環境変数が不正 |
+| 3 | Slack が token を拒否した、または到達できない |
+| 4 | アプリとチームが別ワークスペースに属する（`workspace_conflict`） |
+| 5 | 登録中にインストールが解除された（`revoked`） |
+| 6 | ワークスペースが見つからない（`workspace_not_found`） |
+| 7 | token が `--app-id` と別アプリのもの（`app_mismatch`） |
+
+<a id="slack-앱-생성마무리봇-허용-cli" />
+#### Slack アプリ作成・確定・ボット許可 CLI
+
+`slack-app.ts` は `DATABASE_URL`、`PLATFORM_SECRET_KEY`（または `PLATFORM_SECRET_KEY_FILE`）、`CONSOLE_ORIGIN` を使います。連携用アプリの作成応答が失われ 60 秒経過して `uncertain: true` になったら、`api.slack.com/apps` で重複アプリを削除してから `--replace-uncertain` で作り直します。
+
+```bash
+bun run apps/control-host/src/cli/slack-app.ts create --workspace "$WORKSPACE_ID" --agent <agent_id>
+bun run apps/control-host/src/cli/slack-app.ts create --kind link --workspace "$WORKSPACE_ID" --replace-uncertain
+bun run apps/control-host/src/cli/slack-app.ts finalize --agent <agent_id>
+bun run apps/control-host/src/cli/slack-app.ts list-bots --agent <agent_id>
+bun run apps/control-host/src/cli/slack-app.ts allow-bot --agent <agent_id> --bot <bot_user_id>
+bun run apps/control-host/src/cli/slack-app.ts disallow-bot --agent <agent_id> --bot <bot_user_id>
+```
+
+| サブコマンド | 用途 |
+| --- | --- |
+| `create --workspace … --agent …` | エージェント用 Slack アプリを作成する |
+| `create --kind link --workspace …` | ワークスペース連携用アプリを作成する（`--replace-uncertain` で停止した作成を置き換え） |
+| `finalize --agent …` | イベントリクエスト URL を含めてエージェントアプリの manifest を再送する |
+| `list-bots --agent …` | エージェントが応答するボット許可一覧を表示する |
+| `allow-bot --agent … --bot …` | ボットを許可一覧に追加し `set_slack_allowed_bots` receipt を残す |
+| `disallow-bot --agent … --bot …` | ボットを許可一覧から外し `set_slack_allowed_bots` receipt を残す |
+
+| 終了コード | 意味 |
+| --- | --- |
+| 0 | 作成・確定・ボットコマンドが成功した |
+| 1 | 予期しないエラー |
+| 2 | 引数の使い方が誤っている |
+| 3 | App Configuration Token が未設定または Slack に拒否された |
+| 4 | エージェント・ワークスペースまたは作成済みアプリが見つからない |
+| 5 | エージェントに有効な release がない |
+| 6 | アプリが作成中（60 秒未満）または削除中である |
+| 7 | Slack による拒否または通信失敗 |
+| 8 | https イベント URL が未設定（`events_url_unset`） |
+| 9 | 保存済み秘密値を復号できない（`master_key_mismatch`） |
+| 10 | ボット追加が拒否されたか、許可ボット上限 20 件を超えた |
+| 11 | エージェントの Slack アプリが未インストールである |
 
 <a id="확인" />
 ## 確認
@@ -248,4 +361,4 @@ admin でも、共有範囲外のセッションは一覧・詳細・turn に表
 <a id="다음에-읽을-곳" />
 ## 次に読む
 
-[モデル接続](/run-server/self-hosting/model-connections)、[SDK のインストール](/getting-started/install)。
+[モデル接続](/run-server/self-hosting/model-connections)、[SDK インストールから初回セッションまで](/getting-started/quickstart)、[Slack の接続と設定](/integrations/slack)。
