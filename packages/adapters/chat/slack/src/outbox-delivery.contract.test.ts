@@ -50,6 +50,11 @@ const bodies: Record<SurfaceOutboxKind, SurfaceOutboxClaim["body"]> = {
     text: "The nightly build keeps failing. I can look into it.",
     proposal_id: crypto.randomUUID() as TaskProposalId,
   },
+  routine_notice: {
+    text: "Scheduled run · Nightly report · Ada",
+    locale: "en",
+    routine_id: crypto.randomUUID(),
+  },
 };
 
 function rowOf(kind: SurfaceOutboxKind): SurfaceOutboxClaim {
