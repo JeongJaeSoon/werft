@@ -754,7 +754,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         return {
           mode: "new",
           ...(store.mirror === undefined ? {} : { sessionStore: store.mirror }),
-          committedInstructions: () => committedInstructionsOf(instructions),
+          committedInstructions: () => committedInstructionsOf(current.file),
         };
       }
       const unrestored = await this.#unrestoredAt(restoring.manifest_ref);
