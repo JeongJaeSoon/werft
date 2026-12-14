@@ -71,7 +71,7 @@ config:
   checkpoints:
     bucket: <bucket>
   egress:
-    credentialAllowlist: "api.anthropic.com:443,registry.npmjs.org:443,rubygems.org:443,proxy.golang.org:443,sum.golang.org:443,github.com:443,<bucket>.s3.<region>.amazonaws.com:443"
+    credentialAllowlist: "api.anthropic.com:443,registry.npmjs.org:443,rubygems.org:443,proxy.golang.org:443,sum.golang.org:443,pypi.org:443,files.pythonhosted.org:443,github.com:443,<bucket>.s3.<region>.amazonaws.com:443"
 ```
 
 `config.egress.credentialAllowlist` replaces the default entirely, so list all required providers and package registries alongside your Git host (`github.com:443`, etc.) and bucket host (api and proxy share this list). `config.aws.region` defaults to `ap-northeast-1`; override it for another region. Add connections, repositories, MCP servers, and limits in the web console after install (the `bun run settings:k8s import` alternative requires a matching repository checkout, host Bun, and kubectl). Check `helm show values` for all defaults.

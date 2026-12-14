@@ -28,6 +28,7 @@ export interface InstallationSettings {
   repositories: ReadonlyArray<{
     id: string;
     repository: CatalogRepositoryConfig;
+    network?: ConnectionNetwork | undefined;
   }>;
   /**
    * Stored values by their reference (`connection:<id>`, …): only when the
