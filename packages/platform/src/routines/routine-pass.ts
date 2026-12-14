@@ -36,7 +36,11 @@ export const ROUTINE_RUN_GRACE_MS = 10 * 60_000;
 /** A reason no run opens that is read before the pass holds the routine. */
 export type RoutineRunBlock = Extract<
   RoutineSkipReason,
-  "agent_stopped" | "no_agent_admin" | "place_unreachable" | "budget_refused"
+  | "agent_stopped"
+  | "no_agent_admin"
+  | "place_unreachable"
+  | "membership_unconfirmed"
+  | "budget_refused"
 >;
 
 /**
@@ -101,6 +105,7 @@ const SKIP_WORDS = {
   agent_stopped: "the agent was stopped",
   no_agent_admin: "the agent had no admin",
   place_unreachable: "the channel could not be reached",
+  membership_unconfirmed: "Slack could not say who was in the channel",
   thread_work_stopped: "the work in the thread was stopped",
   budget_refused: "the team budget took no more",
 } as const satisfies Record<RoutineSkipReason, string>;

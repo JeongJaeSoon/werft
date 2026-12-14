@@ -562,14 +562,6 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       () => agentInSlack({ privateChannel: "owner left" }),
     ],
     [
-      "Slack cannot say who is in",
-      async () => {
-        const fixture = await agentInSlack({ privateChannel: true });
-        slack.failures.set("conversations.members", "fatal_error");
-        return fixture;
-      },
-    ],
-    [
       "its maker's Slack account is no longer linked",
       async () => {
         const fixture = await agentInSlack({ privateChannel: true });
@@ -598,6 +590,24 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       expect(after?.consecutiveMisses).toBe(1);
     },
   );
+
+  test("a private channel's routine when Slack cannot say who is in it: its time is recorded skipped as membership_unconfirmed, with no line and no session, and it is not counted toward stopping the routine", async () => {
+    const fixture = await agentInSlack({ privateChannel: true });
+    slack.failures.set("conversations.members", "fatal_error");
+    const routine = await routineOf(fixture);
+    expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
+    expect(
+      (await runsOf(routine.id)).map((run) => [run.state, run.reason]),
+    ).toEqual([["skipped", "membership_unconfirmed"]]);
+    expect(await noticesOf(routine.id)).toEqual([]);
+    expect(await sessionsOf(fixture)).toEqual([]);
+    const after = await createPostgresRoutineStore(db).find(
+      fixture.workspaceId,
+      routine.id,
+    );
+    expect(after?.consecutiveMisses).toBe(0);
+    expect(after?.state).toBe("on");
+  });
 
   test("a public channel's routine runs though its maker is not in the channel", async () => {
     const fixture = await agentInSlack();

@@ -73,7 +73,7 @@ type World = {
   place: { rollout: string; agentActive: boolean; channelState: string };
   /** Who made the routine, and what Slack says of them in the channel. */
   maker: string | null;
-  member: Awaited<ReturnType<Deps["members"]["membership"]>>;
+  member: Awaited<ReturnType<Deps["members"]["answerMembership"]>>;
   budget: Budget;
 };
 
@@ -147,7 +147,7 @@ function placesOf(change: Partial<World> = {}) {
     },
     apps: { findForAgent: async () => world.app as never },
     members: {
-      membership: async (question) => {
+      answerMembership: async (question) => {
         asked.push(`member ${JSON.stringify(question)}`);
         return world.member;
       },
@@ -309,9 +309,14 @@ describe("routineRunPlaces", () => {
       "place_unreachable",
     ],
     [
-      "a private channel Slack cannot say the maker is in",
-      { binding: PRIVATE, member: "unconfirmed" },
+      "a private channel whose maker has no Slack link left to ask about",
+      { binding: PRIVATE, member: "unknowable" },
       "place_unreachable",
+    ],
+    [
+      "a private channel Slack cannot say, for now, the maker is in",
+      { binding: PRIVATE, member: "unconfirmed" },
+      "membership_unconfirmed",
     ],
     [
       "a private channel's routine whose maker is gone",
@@ -393,7 +398,7 @@ describe("routineRunPlaces", () => {
   });
 
   test("a public channel asks for no one's membership, whoever made the routine and whatever Slack would say", async () => {
-    for (const member of ["not_member", "unconfirmed"] as const) {
+    for (const member of ["not_member", "unconfirmed", "unknowable"] as const) {
       for (const maker of [MAKER, null]) {
         const { read, asked } = placesOf({ member, maker });
         expect((await read()).block).toBeNull();
@@ -414,9 +419,12 @@ describe("routineRunPlaces", () => {
     }
   });
 
-  test("the maker's place in a private channel is told before the budget", async () => {
+  test("the maker's place in a private channel is told before the budget, a Slack that cannot say included", async () => {
     expect(
       await blockOf({ binding: PRIVATE, member: "not_member", budget: null }),
     ).toBe("place_unreachable");
+    expect(
+      await blockOf({ binding: PRIVATE, member: "unconfirmed", budget: null }),
+    ).toBe("membership_unconfirmed");
   });
 });

@@ -116,6 +116,15 @@ describe("routineRunDecision", () => {
     },
   );
 
+  test("a Slack that could not say who is in the channel: no run starts, the time is skipped for it once, and it does not count as a miss", () => {
+    expect(decide(0, "membership_unconfirmed")).toEqual({
+      start: null,
+      skipped: { at: DUE, reason: "membership_unconfirmed", count: 1 },
+      nextRunAt: DUE + DAY,
+      countsAsMiss: false,
+    });
+  });
+
   test("a down server and an open run before it are told before what is in the way", () => {
     expect(decide(2 * DAY, "agent_stopped").skipped).toEqual({
       at: DUE,
@@ -195,6 +204,7 @@ describe("routineRunInput", () => {
       "agent_stopped",
       "no_agent_admin",
       "place_unreachable",
+      "membership_unconfirmed",
       "thread_work_stopped",
       "budget_refused",
     ];
@@ -520,6 +530,22 @@ describe("runRoutinePass", () => {
       expect(world.routine.consecutiveMisses).toBe(1);
     },
   );
+
+  test("a Slack that could not say who is in the channel, at its time: the time is recorded skipped for it, with no line and no session, and the misses before it stay as they were", async () => {
+    for (const before of [0, 2]) {
+      const { world, pass } = stage({
+        block: "membership_unconfirmed",
+        routine: { consecutiveMisses: before },
+      });
+      expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
+      expect(world.runs.map((run) => [run.state, run.reason])).toEqual([
+        ["skipped", "membership_unconfirmed"],
+      ]);
+      expect(world.noticed).toEqual([]);
+      expect(world.opened).toEqual([]);
+      expect(world.routine.consecutiveMisses).toBe(before);
+    }
+  });
 
   test("while its run is open the next time is skipped, and runs again once the run's work is over though its session stays", async () => {
     const { world, pass } = stage();

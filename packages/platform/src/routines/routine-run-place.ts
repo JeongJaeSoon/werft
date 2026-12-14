@@ -46,7 +46,7 @@ export function routineRunPlaces(deps: {
   bindings: Pick<SurfaceBindingLookup, "findLiveSlackChannel">;
   places: Pick<JudgmentBufferStore, "place">;
   apps: Pick<SurfaceAppLookup, "findForAgent">;
-  members: Pick<ChannelMemberCheckable, "membership">;
+  members: Pick<ChannelMemberCheckable, "answerMembership">;
   budgets: Pick<TeamStore, "getBudgetLimit">;
 }): RoutinePassDeps["placeOf"] {
   return async (routine: RoutineRecord) => {
@@ -121,19 +121,21 @@ export function routineRunPlaces(deps: {
     ) {
       return { block: "place_unreachable" };
     }
-    // A private channel takes the routine of one who is in it now; what
-    // cannot be confirmed counts as gone, as its sessions are hidden.
-    if (
-      live.channelKind === "private_channel" &&
-      (routine.createdByUserId === null ||
-        (await deps.members.membership({
-          workspaceId,
-          agentId,
-          channelId,
-          userId: routine.createdByUserId,
-        })) !== "member")
-    ) {
-      return { block: "place_unreachable" };
+    // A private channel takes the routine of one who is in it now. Nothing
+    // is written there on a guess; only a Slack that may answer later is
+    // told apart, so that its silence does not stop the routine.
+    if (live.channelKind === "private_channel") {
+      const maker =
+        routine.createdByUserId === null
+          ? "not_member"
+          : await deps.members.answerMembership({
+              workspaceId,
+              agentId,
+              channelId,
+              userId: routine.createdByUserId,
+            });
+      if (maker === "unconfirmed") return { block: "membership_unconfirmed" };
+      if (maker !== "member") return { block: "place_unreachable" };
     }
     if (
       !budgetTakesAgentWork(
