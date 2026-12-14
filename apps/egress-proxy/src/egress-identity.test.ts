@@ -228,6 +228,15 @@ describe("an allowed line names whose attempt it is", () => {
         scope: "public",
       },
     });
+    // Nothing rides a named line beside these: a token would be one more key.
+    expect(tunnel?.fields).toEqual({
+      address: "93.184.216.34",
+      agent_id: identity.agent_id,
+      host: "listed.example.com",
+      method: "connect",
+      port: 443,
+      scope: "public",
+    });
     expect(forwarded).toMatchObject({
       ...NAMED,
       fields: { agent_id: identity.agent_id, method: "forward", port: 80 },
