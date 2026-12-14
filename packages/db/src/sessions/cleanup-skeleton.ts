@@ -150,6 +150,9 @@ export const SESSION_SKELETON = {
   workspace_retained_until: "keep",
   dormant_since: "keep",
   checkpoint_collection_settled_at: "keep",
+  // Where the session came from, not what it holds.
+  forked_from_session_id: "keep",
+  forked_from_revision: "keep",
   pod_id: "keep",
   pinned: "keep",
   last_turn_at: "keep",
@@ -199,6 +202,8 @@ export const SESSION_SKELETON = {
   env_start: NULLED,
   extensions: NULLED,
   legacy_runtime_configs: NULLED,
+  release_unapplied_id: NULLED,
+  release_unapplied_reason: NULLED,
   personal_subjects: "keep",
   task_request: NULLED,
   task_interpretation: NULLED,

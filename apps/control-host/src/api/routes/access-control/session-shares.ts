@@ -18,7 +18,7 @@ import {
   jsonWithSchema,
   parseJsonBody,
 } from "../../app.ts";
-import { mapped, requireIdempotencyKey, requireParams } from "../errors.ts";
+import { requireIdempotencyKey, requireParams } from "../errors.ts";
 
 export function registerSessionShareRoutes(
   router: ApiRouter,
@@ -30,17 +30,17 @@ export function registerSessionShareRoutes(
 ) {
   apiRoute(router, "getSessionShare", async (context) => {
     const params = requireParams(context, sessionIdParamsSchema);
-    const share = await mapped(() =>
-      shares.getShare(context.get("caller"), params.id),
-    );
+    const share = await shares.getShare(context.get("caller"), params.id);
     return jsonWithSchema(context, sessionShareSchema, share);
   });
 
   apiRoute(router, "setSessionShare", async (context) => {
     const params = requireParams(context, sessionIdParamsSchema);
     const body = await parseJsonBody(context, setSessionShareRequestSchema);
-    const change = await mapped(() =>
-      shares.setShare(context.get("caller"), params.id, body),
+    const change = await shares.setShare(
+      context.get("caller"),
+      params.id,
+      body,
     );
     return jsonWithSchema(context, setSessionShareResponseSchema, change);
   });
@@ -48,14 +48,16 @@ export function registerSessionShareRoutes(
   apiRoute(router, "auditReadSession", async (context) => {
     const params = requireParams(context, sessionIdParamsSchema);
     const body = await parseJsonBody(context, auditReadRequestSchema);
-    const read = await mapped(() =>
-      sessions.auditRead(context.get("caller"), params.id, body),
+    const read = await sessions.auditRead(
+      context.get("caller"),
+      params.id,
+      body,
     );
     return jsonWithSchema(context, auditReadResponseSchema, read);
   });
 
   apiRoute(router, "listAdminSessions", async (context) => {
-    const page = await mapped(() => shares.listForAdmin(context.get("caller")));
+    const page = await shares.listForAdmin(context.get("caller"));
     return jsonWithSchema(context, listAdminSessionsResponseSchema, page);
   });
 
@@ -66,12 +68,14 @@ export function registerSessionShareRoutes(
       context,
       adminTerminateSessionRequestSchema,
     );
-    const accepted = await mapped(() =>
-      sessions.terminateSession(context.get("caller"), params.id, {
+    const accepted = await sessions.terminateSession(
+      context.get("caller"),
+      params.id,
+      {
         idempotencyKey: key,
         body: { expected_revision: body.expected_revision },
         justification: body.justification,
-      }),
+      },
     );
     return jsonWithSchema(
       context,
@@ -85,12 +89,14 @@ export function registerSessionShareRoutes(
     const params = requireParams(context, sessionIdParamsSchema);
     const key = requireIdempotencyKey(context);
     const body = await parseJsonBody(context, recoveryDecisionRequestSchema);
-    const accepted = await mapped(() =>
-      sessions.decideRecovery(context.get("caller"), params.id, {
+    const accepted = await sessions.decideRecovery(
+      context.get("caller"),
+      params.id,
+      {
         idempotencyKey: key,
         body,
         justification: body.reason,
-      }),
+      },
     );
     return jsonWithSchema(
       context,

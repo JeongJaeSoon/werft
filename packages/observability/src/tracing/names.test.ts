@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { SPAN_NAMES } from "./names.ts";
+import { SPAN_ATTRIBUTES, SPAN_NAMES } from "./names.ts";
 
 // Operators search and chart by these strings; moving them into constants
 // must not change a byte, and a rename is a decision of its own.
@@ -15,5 +15,13 @@ test("span names are the strings operators already search by", () => {
     permissionWait: "werft.permission_wait",
     questionWait: "werft.question_wait",
     checkpoint: "werft.checkpoint",
+    slackEvent: "werft.slack_event",
+    slackDelivery: "werft.slack_delivery",
+  });
+});
+
+test("attribute names are the strings operators search by", () => {
+  expect(SPAN_ATTRIBUTES).toEqual({
+    turnQueueWaitMs: "werft.turn.queue_wait_ms",
   });
 });

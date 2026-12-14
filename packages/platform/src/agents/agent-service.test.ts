@@ -23,6 +23,7 @@ import {
 } from "../testing/catalog-fakes.ts";
 import {
   type AgentService,
+  agentReleaseReaders,
   createAgentService,
   resolveAgentRelease,
 } from "./agent-service.ts";
@@ -466,6 +467,72 @@ describe("agent service", () => {
     expect(none.release.instructions_snapshot).toEqual({
       kind: "no_repository",
     });
+  });
+
+  test("a long instruction file is never refused: the release is made and keeps the file's length beside it", async () => {
+    const branch = {
+      commit: "c".repeat(40),
+      text: `${"가".repeat(40_000)}👍` as string | null,
+      readers: [] as ReleaseInstructionsReader[],
+    };
+    const made = await serviceOver(
+      memoryStore().store,
+      CONNECTION,
+      {},
+      branchAt(branch),
+    ).createRelease(owner, AGENT, release);
+    expect(made.created).toBe(true);
+    expect(made.release.instructions_length).toBe(40_002);
+    expect(made.release.instructions_snapshot?.kind).toBe("text");
+  });
+
+  test("a card save is never refused for a long instruction file either: its release keeps the file's length", async () => {
+    const card = cardWith(["Read"]);
+    const version = {
+      id: VERSION,
+      agent_id: AGENT,
+      version_no: 1,
+      card,
+      content_sha256: cardContentSha256(card),
+      created_by: OWNER,
+      created_at: AT,
+    };
+    const held = memoryStore();
+    // The save carries the repository of the release it was read from.
+    const active = {
+      version_id: VERSION,
+      connection_id: "conn-1",
+      repository_id: "sample-app",
+      policy_pins: {},
+      runtime_config_snapshot: { model: card.model },
+    } as unknown as AgentRelease;
+    const record: AgentRecord = {
+      ...detail,
+      versions: [version],
+      active_release: active,
+    };
+    const branch = {
+      commit: "c".repeat(40),
+      text: `${"가".repeat(40_000)}👍` as string | null,
+    };
+    const saved = await serviceOver(
+      {
+        ...held.store,
+        get: async () => record,
+        update: async () => ({
+          outcome: "updated",
+          detail: record,
+          saved: { status: "pending", versionId: VERSION, behaviorRevision: 1 },
+        }),
+      },
+      CONNECTION,
+      {},
+      branchAt(branch),
+    ).updateAgent(owner, AGENT, { card, connection_id: "conn-1" });
+    expect(saved.release.status).toBe("applied");
+    const [made] = [...held.releases.values()];
+    expect(made?.instructions_length).toBe(40_002);
+    expect(made?.instructions_snapshot?.kind).toBe("text");
   });
 
   test("without a source a release takes no snapshot, under the id it always had", async () => {
@@ -1667,6 +1734,63 @@ describe("a release row this build cannot read", () => {
       (thrown: unknown) => thrown,
     );
     expect((error as SessionServiceError).code).toBe("NOT_FOUND");
+  });
+});
+
+describe("the active release of the agent a release names", () => {
+  const OLD =
+    "sha256:3333333333333333333333333333333333333333333333333333333333333333";
+  const ACTIVE =
+    "sha256:4444444444444444444444444444444444444444444444444444444444444444";
+  const activeReleaseOf = (
+    findRelease: AgentStore["findRelease"],
+    activeReleaseId: string | null,
+  ) => {
+    const asked: string[] = [];
+    const readers = agentReleaseReaders(
+      {
+        ...memoryStore().store,
+        findRelease,
+        get: async (_workspace, agentId) => {
+          asked.push(agentId);
+          return {
+            ...detail,
+            agent: { ...detail.agent, active_release_id: activeReleaseId },
+          };
+        },
+      },
+      catalogOf(CONNECTION),
+    );
+    return { asked, answer: readers.activeReleaseOf(WORKSPACE, OLD) };
+  };
+
+  test("an older release this build cannot read still leads to its agent's active release", async () => {
+    const { asked, answer } = activeReleaseOf(
+      async () => ({
+        unreadable: { id: OLD, reason_code: "policy_pins_unreadable" },
+        agent_id: AGENT,
+      }),
+      ACTIVE,
+    );
+    expect(await answer).toBe(ACTIVE);
+    expect(asked).toEqual([AGENT]);
+  });
+
+  test("a release that is not there leads nowhere", async () => {
+    const { asked, answer } = activeReleaseOf(async () => null, ACTIVE);
+    expect(await answer).toBeNull();
+    expect(asked).toEqual([]);
+  });
+
+  test("an agent with no active release leads nowhere", async () => {
+    const { answer } = activeReleaseOf(
+      async () => ({
+        unreadable: { id: OLD, reason_code: "policy_pins_unreadable" },
+        agent_id: AGENT,
+      }),
+      null,
+    );
+    expect(await answer).toBeNull();
   });
 });
 

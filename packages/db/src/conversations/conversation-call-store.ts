@@ -1063,10 +1063,16 @@ export function createPostgresConversationCalls(
             refusal: ConversationTurnCallRefusal,
             refusedBy: ConversationCallRefusedBy | null = null,
             unknownPriceToo: boolean | null = null,
+            refusedReserveCostUsd: number | null = null,
           ) =>
             tx
               .update(p)
-              .set({ refusal, refusedBy, unknownPriceToo })
+              .set({
+                refusal,
+                refusedBy,
+                unknownPriceToo,
+                refusedReserveCostUsd,
+              })
               .where(eq(p.turnId, permit.turnId));
           const limited = await holdConversationCallLimitsIn(
             tx,
@@ -1129,6 +1135,9 @@ export function createPostgresConversationCalls(
               "budget",
               reserved.by ?? "budget",
               reserved.alsoBy === "unknown_price_tokens",
+              reserved.limitBy?.reason === "reserve"
+                ? reserved.limitBy.reserveCostUsd
+                : null,
             );
             return {
               outcome: "refused",

@@ -5,7 +5,7 @@ import {
   type SlackInstallationStatus,
   verifySlackInstallation,
 } from "@werft-ai/db";
-import { messageOf } from "@werft-ai/platform";
+import { messageOf, OutsideError } from "@werft-ai/platform";
 import { SlackConfigError, slackApiUrlFrom } from "../api/slack-config.ts";
 import { readArgs, unreadableByCode, withUsage } from "./cli-args.ts";
 import { type DatabaseCommandIo, runIoCommand } from "./database-command.ts";
@@ -88,7 +88,11 @@ export type SlackBotIdentity = {
 };
 
 /** Slack refused the token, it is not a bot token, or Slack was unreachable. */
-export class SlackAuthTestError extends Error {}
+export class SlackAuthTestError extends OutsideError {
+  constructor(message: string) {
+    super("slack", message);
+  }
+}
 
 async function slackCall(
   apiUrl: string,

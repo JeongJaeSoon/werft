@@ -471,6 +471,10 @@ integration(
       await pool.query(
         `ALTER TABLE provider_connections ADD COLUMN billing_overrides jsonb NOT NULL DEFAULT '{}'`,
       );
+      // And a repository's git host network.
+      await pool.query(
+        "ALTER TABLE catalog_repositories ADD COLUMN network text",
+      );
     }, 120_000);
 
     afterAll(async () => {

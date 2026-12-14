@@ -173,6 +173,26 @@ describe("carryInstallationConfig", () => {
     });
   }
 
+  test("the packages redirect hosts are carried in as the proxy split them: by comma, blanks dropped", async () => {
+    const memory = memoryStore();
+    expect(
+      await carryInstallationConfig(
+        {
+          EGRESS_PACKAGES_REDIRECT_ALLOWLIST:
+            " objects.example.com:443, ,[FD00::1]:8443,Blobs.Example.COM.:0443",
+        },
+        memory.store,
+      ),
+    ).toEqual({ warnings: [carried("EGRESS_PACKAGES_REDIRECT_ALLOWLIST")] });
+    expect(memory.saved).toEqual({
+      packages_redirect_hosts: [
+        "objects.example.com:443",
+        "[fd00::1]:8443",
+        "blobs.example.com:443",
+      ],
+    });
+  });
+
   test("an empty workspace TTL is unset, as Compose's ${X:-86400} made it", async () => {
     const memory = memoryStore();
     expect(
@@ -212,6 +232,12 @@ describe("carryInstallationConfig", () => {
     ["EXECUTION_WORKSPACE_STOPPED_TTL_SEC", "workspace_stopped_ttl_sec", "-1"],
     ["EXECUTION_WORKSPACE_PAUSED_TTL_SEC", "workspace_paused_ttl_sec", "1.5"],
     ["EXECUTION_WORKSPACE_PAUSED_TTL_SEC", "workspace_paused_ttl_sec", "abc"],
+    // The proxy refused to start on an entry with no port.
+    [
+      "EGRESS_PACKAGES_REDIRECT_ALLOWLIST",
+      "packages_redirect_hosts",
+      "objects.example.com",
+    ],
     // Past the console's range, though the earlier parser had no top.
     [
       "EXECUTION_WORKSPACE_STOPPED_TTL_SEC",

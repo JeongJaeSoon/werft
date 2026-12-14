@@ -10,6 +10,7 @@ export const PACKAGE_MANAGER_FILES = {
   npm: ".npmrc",
   bundler: ".bundle/config",
   go: ".config/go/env",
+  pip: ".config/pip/pip.conf",
 } as const;
 
 // Bundler takes the token from a URL's userinfo and sends it as Basic; the
@@ -82,6 +83,15 @@ export function packageManagerFiles(
       ...(privateModules.length === 0
         ? []
         : [`GOPRIVATE=${privateModules.join(",")}`]),
+      "",
+    ].join("\n"),
+    // pip sends the index's userinfo to its file links on the same host,
+    // which the proxy points at the route; it ignores an http index unless
+    // the host is trusted.
+    pip: [
+      "[global]",
+      `index-url = ${authed}/pypi/simple/`,
+      ...(route.protocol === "http:" ? [`trusted-host = ${route.host}`] : []),
       "",
     ].join("\n"),
   };

@@ -4,6 +4,7 @@ import {
   type JudgmentRecordReason,
 } from "@werft-ai/contracts";
 import type {
+  DroppedTallyRow,
   JudgmentReviewItem,
   JudgmentReviewStore,
   JudgmentTallyRow,
@@ -25,7 +26,11 @@ import {
 import { turnProposal } from "../conversations/index.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import { conversationJudgments, surfaceBindings } from "../schema.ts";
+import {
+  conversationJudgments,
+  judgmentChannelTallies,
+  surfaceBindings,
+} from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 type ProposalColumns = {
@@ -62,6 +67,44 @@ export function createPostgresJudgmentReviewStore(
 
   return {
     now: () => dbNow(db),
+
+    async droppedTallies(input) {
+      const rows = rowsOf<{
+        teamId: string;
+        channelId: string;
+        kind: DroppedTallyRow["channelKind"];
+        cap: number | null;
+        unlistened: number | string;
+        unjudged: number | string;
+      }>(
+        await db.execute(sql`
+          SELECT t.slack_team_id AS "teamId", t.slack_channel_id AS "channelId",
+            b.surface_kind AS kind, b.m1_judgments_per_hour AS cap,
+            t.unlistened_count AS unlistened, t.unjudged_count AS unjudged
+          FROM ${judgmentChannelTallies} t
+          LEFT JOIN LATERAL (
+            SELECT sb.surface_kind, sb.m1_judgments_per_hour
+            FROM ${surfaceBindings} sb
+            WHERE sb.workspace_id = t.workspace_id
+              AND sb.agent_id = t.agent_id AND sb.surface = 'slack'
+              AND sb.revoked_at IS NULL
+              AND sb.external_surface_id = t.slack_channel_id
+            -- The newest live binding, as tallies reads it.
+            ORDER BY sb.created_at DESC LIMIT 1
+          ) b ON true
+          WHERE t.workspace_id = ${input.workspaceId}::uuid
+            AND t.agent_id = ${input.agentId}::uuid
+            AND (t.unlistened_count > 0 OR t.unjudged_count > 0)`),
+      );
+      return rows.map((row) => ({
+        teamId: row.teamId,
+        channelId: row.channelId,
+        channelKind: row.kind,
+        m1JudgmentsPerHour: row.cap,
+        unlistened: Number(row.unlistened),
+        unjudged: Number(row.unjudged),
+      }));
+    },
 
     async tallies(input) {
       const counted = await db

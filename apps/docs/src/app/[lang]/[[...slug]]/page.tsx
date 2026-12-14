@@ -17,6 +17,7 @@ import { OpenAPIPage } from "@/components/api-page";
 import { HomeHero } from "@/components/home-hero";
 import { LocaleRedirect } from "@/components/locale-redirect";
 import { getMDXComponents } from "@/components/mdx";
+import { MovedRedirect } from "@/components/moved-redirect";
 import {
   i18n,
   isLocale,
@@ -24,6 +25,7 @@ import {
   localizeHref,
   messages,
 } from "@/lib/i18n";
+import { checkMoves, moveAt, moves, slugsOf } from "@/lib/redirects";
 import { getPageMarkdownUrl } from "@/lib/shared";
 import { isUntranslated, source } from "@/lib/source";
 
@@ -35,7 +37,11 @@ export default async function Page(props: Props) {
   const { lang, slug = [] } = await props.params;
   if (!isLocale(lang)) return <LocaleRedirect path={legacyPath(lang, slug)} />;
   const page = source.getPage(slug, lang);
-  if (!page) notFound();
+  if (!page) {
+    const move = moveAt(slug);
+    if (move) return <MovedRedirect move={move} lang={lang} />;
+    notFound();
+  }
 
   // The generated reference is English in every language: the spec is.
   if (page.type === "openapi") {
@@ -142,17 +148,31 @@ function legacyPath(first: string, rest: string[]): string {
 }
 
 export function generateStaticParams() {
-  const legacy = source
-    .getPages(i18n.defaultLanguage)
-    .filter((page) => page.slugs.length > 0)
-    .map(({ slugs: [first, ...rest] }) => ({ lang: first, slug: rest }));
-  return [...source.generateParams(), ...legacy];
+  checkMoves(
+    (slugs) => source.getPage(slugs, i18n.defaultLanguage) !== undefined,
+  );
+  const moved = [...moves.keys()].map(slugsOf);
+  const legacy = [
+    ...source.getPages(i18n.defaultLanguage).map((page) => page.slugs),
+    ...moved,
+  ]
+    .filter((slugs) => slugs.length > 0)
+    .map(([first, ...rest]) => ({ lang: first, slug: rest }));
+  return [
+    ...source.generateParams(),
+    ...i18n.languages.flatMap((lang) => moved.map((slug) => ({ lang, slug }))),
+    ...legacy,
+  ];
 }
 
 export async function generateMetadata(props: Props): Promise<Metadata> {
   const { lang, slug } = await props.params;
   if (!isLocale(lang)) return { robots: { index: false } };
   const page = source.getPage(slug, lang);
-  if (!page) notFound();
+  if (!page) {
+    if (moveAt(slug ?? []))
+      return { title: messages[lang].moved, robots: { index: false } };
+    notFound();
+  }
   return { title: page.data.title, description: page.data.description };
 }

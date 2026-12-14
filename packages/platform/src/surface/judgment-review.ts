@@ -63,10 +63,24 @@ export type TaskProposalTallyRow = {
   count: number;
 };
 
+/**
+ * One channel's overheard posts removed unread: as its listening stopped, and
+ * with no judgment (the disk, a deleted channel).
+ */
+export type DroppedTallyRow = Pick<
+  JudgmentTallyRow,
+  "teamId" | "channelId" | "channelKind" | "m1JudgmentsPerHour"
+> & { unlistened: number; unjudged: number };
+
 /** M1's judgment records as an agent's admins read them; codes only. */
 export interface JudgmentReviewStore {
   /** The database's clock. */
   now(): Promise<Date>;
+  /** The agent's channels with any, since counting began; no window. */
+  droppedTallies(input: {
+    workspaceId: string;
+    agentId: string;
+  }): Promise<DroppedTallyRow[]>;
   tallies(input: {
     workspaceId: string;
     agentId: string;
@@ -142,12 +156,15 @@ export function createJudgmentReviewService(deps: {
       const since = new Date(
         (await store.now()).getTime() - SLACK_JUDGMENT_WINDOW_DAYS * DAY_MS,
       );
-      const [rows, proposalRows] = await Promise.all([
+      const [rows, proposalRows, dropped] = await Promise.all([
         store.tallies({ workspaceId, agentId, since }),
         store.proposalTallies({ workspaceId, agentId, since }),
+        store.droppedTallies({ workspaceId, agentId }),
       ]);
       const byChannel = new Map<string, SlackJudgmentChannel>();
-      for (const row of rows) {
+      const channelOf = (
+        row: Omit<DroppedTallyRow, "unlistened" | "unjudged">,
+      ) => {
         const key = channelKey(row.teamId, row.channelId);
         let channel = byChannel.get(key);
         if (channel === undefined) {
@@ -163,14 +180,26 @@ export function createJudgmentReviewService(deps: {
             judgments: 0,
             speak: 0,
             reasons: [],
+            unlistened_dropped: 0,
+            unjudged_dropped: 0,
           };
           byChannel.set(key, channel);
         }
+        return channel;
+      };
+      for (const row of rows) {
+        const channel = channelOf(row);
         channel.judgments += row.count;
         if (row.decision === "speak") channel.speak += row.count;
         const reason = channel.reasons.find((r) => r.reason === row.reason);
         if (reason) reason.count += row.count;
         else channel.reasons.push({ reason: row.reason, count: row.count });
+      }
+      // A channel with posts removed so shows them, judged in the window or not.
+      for (const row of dropped) {
+        const channel = channelOf(row);
+        channel.unlistened_dropped += row.unlistened;
+        channel.unjudged_dropped += row.unjudged;
       }
       const visible = [...byChannel.values()];
       for (const channel of visible) {

@@ -40,7 +40,7 @@ images:
     # profileDigestScheme: 1}. An image that also resumes older checkpoints
     # adds restorableSchemes: [1, 2] (it must include profileDigestScheme). Empty launches every session on this image, and
     # an upgrade can then keep this image but not replace it
-    # (the Kubernetes install page of the docs site (operate/kubernetes-deployment)).
+    # (the Kubernetes upgrade page of the docs site (upgrade-kubernetes)).
     runtime: {}
   # The release before, so a session whose checkpoint the current image
   # cannot restore resumes on it (WORKER_IMAGE_PREVIOUS). Its digest and
@@ -75,8 +75,8 @@ images:
 #                           checkpoint GC, metrics (read only)
 #   EGRESS_AUTHORIZER_TOKEN api, egress-proxy (the same value on both sides)
 #   AWS_ACCESS_KEY_ID,
-#   AWS_SECRET_ACCESS_KEY   api, checkpoint GC (the checkpoint object store),
-#                           only while objectStoreKeys is true
+#   AWS_SECRET_ACCESS_KEY   api, checkpoint GC, reconciler (the checkpoint
+#                           object store), only while objectStoreKeys is true
 #   CONVERSATION_RUNTIME_TOKEN
 #                           api and the conversation runtime, only while
 #                           conversationRuntime.enabled: the bearer that opens
@@ -91,9 +91,10 @@ images:
 #                           (`openssl rand -hex 32`)
 secrets:
   name: werft
-  # Hand the two AWS keys above to the api and the checkpoint GC. false
-  # leaves them out, and the object store signs with the AWS default
-  # credential chain instead: IRSA through serviceAccounts.api on EKS.
+  # Hand the two AWS keys above to the api, the checkpoint GC and the
+  # reconciler. false leaves them out, and the object store signs with the
+  # AWS default credential chain instead: IRSA through serviceAccounts.api
+  # and serviceAccounts.reconciler on EKS.
   objectStoreKeys: true
   # Have the External Secrets Operator write the Secret above from a secret
   # store instead of creating it by hand. Needs the operator's CRDs.
@@ -115,6 +116,15 @@ serviceAccounts:
     annotations: {}
   scheduler:
     annotations: {}
+  # The reconciler copies the checkpoint of a session being forked inside the
+  # object store. With secrets.objectStoreKeys false, give it a role that may
+  # read object versions, write objects and place a legal hold on the bucket:
+  # s3:GetObject, s3:GetObjectVersion, s3:PutObject, s3:PutObjectLegalHold on
+  # its objects and s3:ListBucket on the bucket (without it S3 answers 403,
+  # not 404, for an object not copied yet). It needs no delete and lifts no
+  # hold; the checkpoint GC does both.
+  reconciler:
+    annotations: {}
 
 config:
   logLevel: info
@@ -131,7 +141,8 @@ config:
   # oldest unjudged posts are removed.
   judgmentBufferDiskMb: 1024
   # Trace export is configured with the OTEL_* and TRACE_* keys in
-  # api.extraEnv. Only the port is here, because the Service and the
+  # api.extraEnv; the slack Deployment gets the collector's and the tenant
+  # ones from there too. Only the port is here, because the Service and the
   # NetworkPolicy need it too: set TRACE_INGEST_PORT nowhere else.
   tracing:
     ingestPort: 4319
@@ -148,8 +159,8 @@ config:
     region: ap-northeast-1
     # An S3-compatible endpoint (LocalStack, MinIO); empty is AWS.
     endpointUrl: ""
-  # The api, its checkpoint-gc, session-archive and session-purge jobs and the
-  # scheduler read these alike. The chart refuses AWS_* and
+  # The api, its checkpoint-gc, session-archive and session-purge jobs, the
+  # reconciler and the scheduler read these alike. The chart refuses AWS_* and
   # CHECKPOINT_OBJECT_* in any extraEnv or config.limits: there they would
   # reach one role and split the object store.
   checkpoints:
@@ -179,7 +190,7 @@ config:
     privateAllowlist: ""
     # Upstreams only the credential routes reach: provider, repository,
     # object store, and the packages route's public registries.
-    credentialAllowlist: "api.anthropic.com:443,api.openai.com:443,registry.npmjs.org:443,rubygems.org:443,proxy.golang.org:443,sum.golang.org:443"
+    credentialAllowlist: "api.anthropic.com:443,api.openai.com:443,registry.npmjs.org:443,rubygems.org:443,proxy.golang.org:443,sum.golang.org:443,pypi.org:443,files.pythonhosted.org:443"
     credentialPrivateAllowlist: ""
     # Hosts a model connection registered as on the internal network is never
     # sent to, beside the ones the API finds by itself (its own addresses,
@@ -285,14 +296,19 @@ slack:
 egressProxy:
   replicas: 2
   # The proxy solves its request body rooms from this memory at start,
-  # leaving 512 MiB of headroom: at 5120Mi (512 MiB object store bodies +
-  # 492 MiB model call bodies + 123 MiB other credential bodies) x 2.02 RSS
-  # per body byte, the most measured on Linux = 2277 MiB + 64 MiB response
-  # queues + 2048 MiB forward queues + 256 MiB Bun = 4645 MiB, 475 MiB under
-  # this. The working is in infra/compose.core.yml. The forward queues are
-  # counted in bytes, all connections together; how many connections one
-  # proxy holds comes from its open-file limit (a quarter of it), not from
-  # this memory.
+  # leaving 512 MiB of headroom: the three rooms first, to 512 + 512 + 128
+  # MiB; then one eighth of what they leave to the connections and the
+  # rest to the forward queues, up to 2048 MiB; then what is left to the
+  # rooms. At 5120Mi: 1152 MiB of bodies x 2.02 RSS per body byte, the most
+  # measured on Linux = 2327 MiB + 64 MiB response queues + 245 MiB for
+  # connections + 932 MiB forward queues x 1.84 RSS per queue byte = 1715 MiB
+  # + 256 MiB Bun = 4607 MiB, 513 MiB under this. The working is in
+  # infra/compose.core.yml. The forward queues are counted in bytes, all
+  # connections together. The connections' 245 MiB is spent in bytes: each
+  # takes a tunnel's 20 KiB when admitted, so one proxy holds 12,544 tunnels,
+  # or a quarter of the open-file limit where that is fewer, and never under
+  # 256; past that a connection waits. The proxy logs at start which one set
+  # it.
   resources:
     requests: {cpu: 100m, memory: 512Mi}
     limits: {memory: 5120Mi}
@@ -312,8 +328,9 @@ egressProxy:
 # refused from the api Pods the runtime is not asking.
 conversationRuntime:
   enabled: false
-  # Above the few seconds it takes to cut a running turn and report it.
-  terminationGracePeriodSeconds: 30
+  # A stopped runtime lets its running turns end, each until its lease (150s)
+  # is up, then cuts one still running and reports it: the lease and 15s.
+  terminationGracePeriodSeconds: 165
   # The runtime reads its memory limit at start and runs (limit - 512Mi) /
   # 250Mi turns of different topics at once, keeping as many topic sessions,
   # each an engine process kept between turns: one idle after a turn measured
@@ -335,7 +352,7 @@ migrate:
     requests: {cpu: 100m, memory: 256Mi}
     limits: {memory: 1Gi}
 
-# The platform metrics (apps/docs/content/docs/run-server/self-hosting/operate/metrics.mdx): GET /metrics on port 9464
+# The platform metrics (apps/docs/content/docs/run-server/self-hosting/reference/metrics.mdx): GET /metrics on port 9464
 # in the Prometheus text format, computed from the database at each scrape.
 # Off by default. One replica, replaced with Recreate: every replica would
 # report the same installation-wide totals, so a second one is a duplicate
@@ -346,7 +363,7 @@ metrics:
   port: 9464
   # How the collector finds the Pod: Prometheus annotations, or a Datadog
   # Agent openmetrics check under ad.datadoghq.com/metrics.checks
-  # (apps/docs/content/docs/run-server/self-hosting/operate/metrics.mdx). For example:
+  # (apps/docs/content/docs/run-server/self-hosting/collect-metrics.mdx). For example:
   #   prometheus.io/scrape: "true"
   #   prometheus.io/port: "9464"
   podAnnotations: {}
@@ -476,7 +493,7 @@ ingress:
   console:
     # Routes "/" (the web console the api serves) and answers /internal with
     # an ALB fixed-response 404 ahead of it; needs className alb. Read
-    # the Kubernetes install page of the docs site (operate/kubernetes-deployment) before turning it on.
+    # the access page of the docs site (access) before turning it on.
     enabled: false
 
 networkPolicy:

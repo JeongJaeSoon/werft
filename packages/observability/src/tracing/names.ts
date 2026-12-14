@@ -10,6 +10,12 @@ export const SPAN_NAMES = {
   permissionWait: "werft.permission_wait",
   questionWait: "werft.question_wait",
   checkpoint: "werft.checkpoint",
+  slackEvent: "werft.slack_event",
+  slackDelivery: "werft.slack_delivery",
+} as const;
+
+export const SPAN_ATTRIBUTES = {
+  turnQueueWaitMs: "werft.turn.queue_wait_ms",
 } as const;
 
 // A database span is named by the database convention: the statement's

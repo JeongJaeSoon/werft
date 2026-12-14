@@ -1,6 +1,7 @@
 import {
   LOG_LEVELS,
   type LogLevel,
+  logError,
   resolveLogLevel,
   sanitizeFields,
   sanitizeText,
@@ -25,19 +26,6 @@ const TOP_LEVEL_FIELDS = [
   "attempt_id",
   "workspace_id",
 ] as const;
-
-/** An Error as the record's `error`; the stack only when debug is asked for. */
-function errorRecord(error: Error, withStack: boolean) {
-  const code = (error as { code?: unknown }).code;
-  return {
-    kind: sanitizeText(error.name),
-    message: sanitizeText(error.message),
-    ...(withStack && error.stack !== undefined
-      ? { stack: sanitizeText(error.stack) }
-      : {}),
-    ...(typeof code === "string" ? { code: sanitizeText(code) } : {}),
-  };
-}
 
 /**
  * One JSON object per line, in the platform logger's shape: `timestamp`,
@@ -90,7 +78,7 @@ export function createConsoleLogger(
           error:
             lifted === undefined
               ? undefined
-              : errorRecord(lifted, configured === "debug"),
+              : logError(lifted, configured === "debug"),
           fields: Object.keys(rest).length > 0 ? rest : undefined,
         }),
       );

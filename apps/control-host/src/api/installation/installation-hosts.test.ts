@@ -259,6 +259,38 @@ describe("createInstallationHosts", () => {
     expect(asked.sort()).toEqual(["api", "postgres"]);
   });
 
+  test("a call that leaves one name out drops it and what it alone answered, still asks it, and keeps an address another name holds", async () => {
+    const asked: string[] = [];
+    const hosts = createInstallationHosts({
+      names: ["postgres", "seaweedfs"],
+      interfaces: () => ["127.0.0.1"],
+      lookup: answering(
+        {
+          postgres: ["172.20.0.2", "172.20.0.9"],
+          seaweedfs: ["172.20.0.5", "172.20.0.9"],
+        },
+        asked,
+      ),
+    });
+    expect([...((await hosts()) ?? [])].sort()).toEqual(
+      [
+        "postgres",
+        "seaweedfs",
+        "127.0.0.1",
+        "172.20.0.2",
+        "172.20.0.5",
+        "172.20.0.9",
+      ].sort(),
+    );
+    asked.length = 0;
+    expect(
+      [...((await hosts(undefined, { except: "SeaweedFS" })) ?? [])].sort(),
+    ).toEqual(["postgres", "127.0.0.1", "172.20.0.2", "172.20.0.9"].sort());
+    expect(asked.sort()).toEqual(["postgres", "seaweedfs"]);
+    // The next call without it is whole again.
+    expect(new Set(await hosts()).has("172.20.0.5")).toBe(true);
+  });
+
   test("more hosts than the proxy reads leaves no list, never a shorter one", async () => {
     const many = (count: number) =>
       Array.from(
