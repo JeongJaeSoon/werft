@@ -1,11 +1,6 @@
 {
-<<<<<<<< HEAD:packages/db/migrations/meta/0516_snapshot.json
-  "id": "e6738788-b25d-44cb-9024-999c9e83f189",
-  "prevId": "ca769738-be63-493b-bad1-85cf2f143768",
-========
-  "id": "0f2bccb9-65a3-41b8-abef-10fc4d21e4af",
-  "prevId": "f9e51f12-038c-4961-a08c-bd9012adcc04",
->>>>>>>> origin/main:packages/db/migrations/meta/0517_snapshot.json
+  "id": "fc063f0d-8ab4-4975-9577-08702832e290",
+  "prevId": "0f2bccb9-65a3-41b8-abef-10fc4d21e4af",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
