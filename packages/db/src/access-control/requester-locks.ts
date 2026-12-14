@@ -98,7 +98,6 @@ export async function lockRequester(
     const agentId = actor.agentId?.toLowerCase() ?? null;
     if (
       agentId === null ||
-      actor.principal.kind !== "installation" ||
       requester.userId !== null ||
       requester.apiKeyId !== null ||
       requester.slackBotUserId !== null ||
