@@ -65,6 +65,8 @@ export const dmKo = {
   "dm.wait.queued": "앞선 요청을 처리하고 있습니다. 곧 답합니다.",
   "dm.ended.deleted": "읽던 글이 지워져 답하지 않았습니다.",
   "dm.ended.budget": "내 예산을 다 써서 답하지 못했습니다.",
+  "dm.ended.budgetReserve":
+    "이번 호출의 최대 예상 비용({cost})이 남은 예산 기준을 넘어 답하지 못했습니다.",
   "dm.ended.unknownPrice":
     "모델 가격을 알 수 없어 답하지 못했습니다. 관리자에게 알려 주십시오.",
   "dm.ended.modelCalls": "모델을 너무 여러 번 불러 답을 멈췄습니다.",
@@ -171,6 +173,8 @@ export const dmEn: Record<keyof typeof dmKo, string> = {
   "dm.wait.queued": "Working through earlier requests. It will answer shortly.",
   "dm.ended.deleted": "Not answered: a message it was reading was deleted.",
   "dm.ended.budget": "Not answered: your budget is used up.",
+  "dm.ended.budgetReserve":
+    "Not answered: this call's highest expected cost ({cost}) goes past what is left of your budget.",
   "dm.ended.unknownPrice":
     "Not answered: the model's price is unknown. Tell an administrator.",
   "dm.ended.modelCalls": "Stopped: it called the model too many times.",
@@ -281,6 +285,8 @@ export const dmJa: Record<keyof typeof dmKo, string> = {
   "dm.ended.deleted":
     "読んでいたメッセージが削除されたため、返答しませんでした。",
   "dm.ended.budget": "自分の予算を使い切ったため、返答できませんでした。",
+  "dm.ended.budgetReserve":
+    "この呼び出しの最大見込み費用（{cost}）が予算の残りの基準を超えるため、返答できませんでした。",
   "dm.ended.unknownPrice":
     "モデルの価格が分からないため、返答できませんでした。管理者に知らせてください。",
   "dm.ended.modelCalls": "モデルを呼び出しすぎたため、返答を止めました。",

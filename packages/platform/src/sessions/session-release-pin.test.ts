@@ -773,19 +773,39 @@ describe("a session pinned to an agent release", () => {
       const s = setup({ session: { ...sessionOn(), ...session } });
       return (await s.service.getSession(s.caller, SESSION)).attention;
     };
-    expect(await attentionOf({ budget_account_refused: "team" })).toEqual({
+    const spentTo = (owner: "user" | "team") => ({
+      owner,
+      reserveCostUsd: null,
+    });
+    expect(
+      await attentionOf({ budget_account_refused: spentTo("team") }),
+    ).toEqual({
       code: "BUDGET_EXCEEDED",
       reason: "The agent team's monthly budget account refused a model call",
       budget_owner: "team",
     });
-    expect(await attentionOf({ budget_account_refused: "user" })).toEqual({
+    expect(
+      await attentionOf({ budget_account_refused: spentTo("user") }),
+    ).toEqual({
       code: "BUDGET_EXCEEDED",
       reason: "The requester's monthly budget account refused a model call",
       budget_owner: "user",
     });
+    // Only the call's reserve took the account over its line: its cost too.
+    expect(
+      await attentionOf({
+        budget_account_refused: { owner: "team", reserveCostUsd: 2.8672 },
+      }),
+    ).toEqual({
+      code: "BUDGET_EXCEEDED",
+      reason:
+        "The agent team's monthly budget account refused a model call: the call's highest expected cost goes past what is left of it",
+      budget_owner: "team",
+      budget_reserve_cost_usd: "2.867200",
+    });
     // The session's own limit keeps its words and says nothing of an account.
     const spent = await attentionOf({
-      budget_account_refused: "user",
+      budget_account_refused: spentTo("user"),
       spent_usd: 2_000,
     });
     expect(spent).toMatchObject({ code: "BUDGET_EXCEEDED" });
@@ -815,7 +835,7 @@ describe("a session pinned to an agent release", () => {
       session_limit: "spend",
     });
     const both = await attentionOf({
-      budget_account_refused: "team",
+      budget_account_refused: { owner: "team", reserveCostUsd: null },
       session_limit_refused: "spend",
     });
     expect(both).toMatchObject({ budget_owner: "team" });

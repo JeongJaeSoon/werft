@@ -158,7 +158,11 @@ type TurnOptions = {
   limit?: "time_limit";
   queue?: "queued" | "leased" | "ended";
   outcome?: unknown;
-  refusedBy?: "budget" | "unknown_price_tokens";
+  /** null: an older image's refusal, which kept no refused_by. */
+  refusedBy?: "budget" | "unknown_price_tokens" | null;
+  /** The call's reserve, kept when it alone took the budget over its line. */
+  reserveCost?: number;
+  unknownPriceToo?: boolean;
   engagedTs?: string;
   /** The turn row's own end reason. */
   endReason?: string;
@@ -228,10 +232,19 @@ async function turn(
     await client.query(
       `INSERT INTO conversation_turn_permits (turn_id, token_hash, root_kind,
          requester_user_id, connection_id, path, model, max_tokens,
-         max_request_bytes, call_key, expires_at, refusal, refused_by)
+         max_request_bytes, call_key, expires_at, refusal, refused_by,
+         refused_reserve_cost_usd, unknown_price_too)
        VALUES ($1, sha256(convert_to($5, 'UTF8')), 'user', $2, 'c', '/v1/messages',
-         'm', 1, 1, 'k:m2', $3, 'budget', $4)`,
-      [id, ME, at(second + 60), options.refusedBy, id],
+         'm', 1, 1, 'k:m2', $3, 'budget', $4, $6, $7)`,
+      [
+        id,
+        ME,
+        at(second + 60),
+        options.refusedBy,
+        id,
+        options.reserveCost ?? null,
+        options.unknownPriceToo ?? null,
+      ],
     );
   }
   if (options.engagedTs !== undefined) {
@@ -653,6 +666,49 @@ describe("a DM topic's messages", () => {
       cases.map(() => null),
     );
     expect((await readTopic(c, t))?.topic.open).toBe(false);
+  });
+
+  test("a budget end names the call's reserve only when that reserve alone refused it; a spent budget, an older image's row and an unknown price name none", async () => {
+    const c = await dm();
+    const t = await topic(c);
+    const cases: [TurnOptions, DmTurnEndReason, string | null][] = [
+      [
+        { state: "no_decision", refusedBy: "budget", reserveCost: 2.871234 },
+        "budget",
+        "2.871234",
+      ],
+      [{ state: "no_decision", refusedBy: "budget" }, "budget", null],
+      [{ state: "no_decision", refusedBy: null }, "budget", null],
+      [
+        {
+          state: "no_decision",
+          refusedBy: "budget",
+          reserveCost: 0.056832,
+          unknownPriceToo: true,
+        },
+        "budget",
+        null,
+      ],
+      [
+        {
+          state: "no_decision",
+          refusedBy: "unknown_price_tokens",
+          reserveCost: 0.056832,
+        },
+        "unknown_price_tokens",
+        null,
+      ],
+    ];
+    for (const [index, [options]] of cases.entries()) {
+      await turn(c, t, { ...options, second: index * 2 });
+    }
+    const messages = (await readTopic(c, t))?.messages ?? [];
+    expect(
+      messages.map((m) => [
+        m.turns[0]?.end_reason,
+        m.turns[0]?.refusal_reserve_cost_usd,
+      ]),
+    ).toEqual(cases.map(([, reason, cost]) => [reason, cost]));
   });
 
   test("a turn the queue never named is a message of its own, with no input or try", async () => {
