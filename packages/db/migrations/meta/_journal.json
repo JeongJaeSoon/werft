@@ -2913,6 +2913,13 @@
       "when": 1797214366996,
       "tag": "0510_release_instructions_length",
       "breakpoints": true
+    },
+    {
+      "idx": 511,
+      "version": "7",
+      "when": 1797217522336,
+      "tag": "0511_egress_cas",
+      "breakpoints": true
     }
   ]
 }
