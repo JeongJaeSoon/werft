@@ -1600,7 +1600,7 @@ export interface paths {
         put?: never;
         /**
          * Durably accept a session and its first input
-         * @description Creates a session of an agent release (`agent_release_id`, required) and queues `message` as turn `1`. A private agent (`GET /v1/agents/{id}/usage`) is used only by the members of its teams, the workspace's admins, its admins and the members of its managing team; for anyone else its release answers 404, the very answer of a release that does not exist, before the integrity and state refusals below and whatever else the caller lacks (a key without the scope, or bound to another agent, or a Slack channel past its ceiling, included). Only those inside the agent start it: the workspace's admins, its admins and its managing team's live members, or a personal key's creator who is one of them; anyone else is refused with 403 `FORBIDDEN`, `details.reason_code` `role`. The session runs the release's spec: its connection, runtime and the card's model. `repository_id` is optional; a repository named here is checked against the agent's GitHub settings list where those apply and against the workspace ceiling, else 403 GITHUB_REFUSED. A session created without one starts in an empty workspace, has no default push target (`POST /v1/sessions/{id}/push-requests` must name an attached repository, else it answers 409 PUSH_SOURCE_MISSING) and its detail's `repository_id` is null. The 201 means the input is stored, not that it ran: follow the turn with `GET /v1/sessions/{id}/turns/{turn_id}` or the event stream. `model` picks one of the models the release's connection offers; omitted, the model of the release's card runs. The session's detail reports it as `model`. A session waits in `queued` while no execution slot is free; it is never refused for that. A key bound to the agent may create it (it reads the agent's `active_release_id` from `GET /v1/agents`). Omitted, an agent with GitHub settings starts without a repository and attaches what it needs, and an agent with none uses the release's `repository_id`. A release whose connection is disabled or gone, or whose model left the connection's list, answers 409 RELEASE_SPEC_UNAVAILABLE; so does a release row this build cannot read (one a newer build stored), with `details.reason_code` `release_unreadable` and its `release_id`, and only the release named is read. An agent that is paused or archived answers 409 AGENT_NOT_RUNNABLE with `details.reason_code` `agent_inactive`, and a release no activation ever approved answers it with `release_unapproved`. An active agent no one administers (`ownerless`) is not refused for that. An older release that was approved still starts while the agent is active, and a retry of a session made earlier gets its first answer. Every credential the release names must still be bound to its agent; otherwise 409 CREDENTIAL_UNBOUND, whose `details` carry the guidance to show the requester and the agent's admins to ask (`SessionCredentialUnboundDetails`), never the missing names. The caller limits of the agent (`GET /v1/agents/{id}/caller-limits`) that reach the caller are merged (the workspace's, those of the teams the caller is in, and the Slack channel's) and fixed on the session as `caller_limit`; the first turn runs under the creator's limit, so a start is checked on all four dimensions the way an input is: a repository outside the merged `repositories`, a credential the merged `credentials_deny` names, an MCP server outside `mcp_servers`, or a tool the release loads that `tools_deny` names answers 403 `FORBIDDEN` with `details` `{reason_code: caller_limited, dimension: repository | credential | mcp_server | tool}` and no session. The write merges the limits again under lock, and its result wins over a rule changed since. The receipt settles with turn `1`: `succeeded` when it completes, parks to wait for a person's answers (`interrupted` with reason `input_wait_parked`; the turn that carries on is a turn of its own), gives its slot up (`interrupted` with reason `slot_yielded`; the turn that carries on is a turn of its own) or goes on in a new turn after a long run (`interrupted` with reason `ran_long`; the turn that carries on is a turn of its own), `failed` when it fails, is otherwise interrupted, or is cancelled, `unknown` when its outcome is unknown.
+         * @description Creates a session of an agent release (`agent_release_id`, required) and queues `message` as turn `1`. A private agent (`GET /v1/agents/{id}/usage`) is used only by the members of its teams, the workspace's admins, its admins and the members of its managing team; for anyone else its release answers 404, the very answer of a release that does not exist, before the integrity and state refusals below and whatever else the caller lacks (a key without the scope, or bound to another agent, or a Slack channel past its ceiling, included). Only those inside the agent start it: the workspace's admins, its admins and its managing team's live members, or a personal key's creator who is one of them; anyone else is refused with 403 `FORBIDDEN`, `details.reason_code` `role`. `agent_release_id` names the agent: the session runs the spec of the agent's active release (its connection, runtime and the card's model), whichever of its releases is sent (a preview alone runs the release named). The session's detail shows that release in `agent` (`release_label`, `release_version_no`, `release_is_active`), and `GET /v1/admin/sessions` in `agent_release_id`. `repository_id` is optional; a repository named here is checked against the agent's GitHub settings list where those apply and against the workspace ceiling, else 403 GITHUB_REFUSED. A session created without one starts in an empty workspace, has no default push target (`POST /v1/sessions/{id}/push-requests` must name an attached repository, else it answers 409 PUSH_SOURCE_MISSING) and its detail's `repository_id` is null. The 201 means the input is stored, not that it ran: follow the turn with `GET /v1/sessions/{id}/turns/{turn_id}` or the event stream. `model` picks one of the models the release's connection offers; omitted, the model of the release's card runs. The session's detail reports it as `model`. A session waits in `queued` while no execution slot is free; it is never refused for that. A key bound to the agent may create it (it reads the agent's `active_release_id` from `GET /v1/agents`). Omitted, an agent with GitHub settings starts without a repository and attaches what it needs, and an agent with none uses the release's `repository_id`. A release whose connection is disabled or gone, or whose model left the connection's list, answers 409 RELEASE_SPEC_UNAVAILABLE; so does a release row this build cannot read (one a newer build stored) when it is the release the session would run, with `details.reason_code` `release_unreadable` and its `release_id`. An agent that is paused or archived answers 409 AGENT_NOT_RUNNABLE with `details.reason_code` `agent_inactive`, and an agent with no active release, sent a release no activation ever approved, answers it with `release_unapproved`. An active agent no one administers (`ownerless`) is not refused for that. An older release of the agent starts the session on the active release, and a retry of a session made earlier gets its first answer. Every credential the release names must still be bound to its agent; otherwise 409 CREDENTIAL_UNBOUND, whose `details` carry the guidance to show the requester and the agent's admins to ask (`SessionCredentialUnboundDetails`), never the missing names. The caller limits of the agent (`GET /v1/agents/{id}/caller-limits`) that reach the caller are merged (the workspace's, those of the teams the caller is in, and the Slack channel's) and fixed on the session as `caller_limit`; the first turn runs under the creator's limit, so a start is checked on all four dimensions the way an input is: a repository outside the merged `repositories`, a credential the merged `credentials_deny` names, an MCP server outside `mcp_servers`, or a tool the release loads that `tools_deny` names answers 403 `FORBIDDEN` with `details` `{reason_code: caller_limited, dimension: repository | credential | mcp_server | tool}` and no session. The write merges the limits again under lock, and its result wins over a rule changed since. The receipt settles with turn `1`: `succeeded` when it completes, parks to wait for a person's answers (`interrupted` with reason `input_wait_parked`; the turn that carries on is a turn of its own), gives its slot up (`interrupted` with reason `slot_yielded`; the turn that carries on is a turn of its own) or goes on in a new turn after a long run (`interrupted` with reason `ran_long`; the turn that carries on is a turn of its own), `failed` when it fails, is otherwise interrupted, or is cancelled, `unknown` when its outcome is unknown.
          *
          *     **Scope:** `sessions:write` (API key or cookie session). **Idempotency-Key:** required.
          */
@@ -6556,6 +6556,7 @@ export interface components {
             };
             /** @description At most 32768 bytes of UTF-8, not whitespace alone */
             message: string;
+            /** @description Names the agent, by any release of it, such as `active_release_id` from `GET /v1/agents`. A session always runs the agent's settings as they are now: its active release, whichever release is sent. The session's detail shows that release in `agent` (`release_label`, `release_version_no`, `release_is_active`), and `GET /v1/admin/sessions` in `agent_release_id`. A preview is the exception: it runs the release named. An agent with no active release is judged on the release named. */
             agent_release_id: string;
             /** @description One of the models the release's connection offers. Omitted, the model of the agent release's card. */
             model?: string;
@@ -7770,7 +7771,7 @@ export interface components {
              */
             title_deleted_at: string | null;
             /**
-             * @description The agent the session was created for and the release it is pinned to: `release_version_no` is the card version that release runs, `release_label` the release's label (the Asia/Seoul second it was made, as `2026-10-30_14:30:28`, with `-2`, `-3`, … for a later release of the agent in the same second), `release_is_active` whether that release is the agent's active release when read (false while it has none; a session keeps the release it started on), `archived` whether the agent is archived when read (an archived agent runs no new session; its past sessions keep their agent). `name` is the agent's name now, not when the session started. Null for a session created without `agent_release_id`.
+             * @description The agent the session was created for and the release it is pinned to: `release_version_no` is the card version that release runs, `release_label` the release's label (the Asia/Seoul second it was made, as `2026-10-30_14:30:28`, with `-2`, `-3`, … for a later release of the agent in the same second), `release_is_active` whether that release is the agent's active release when read (false while it has none; a session not started as a preview is pinned to the active release at its next turn), `release_unapplied_reason` why the session's last turn boundary could not pin it to the active release, so it keeps the release it holds (null when nothing held it back), `archived` whether the agent is archived when read (an archived agent runs no new session; its past sessions keep their agent). `name` is the agent's name now, not when the session started. Null for a session created without `agent_release_id`.
              * @default null
              */
             agent: {
@@ -7782,6 +7783,8 @@ export interface components {
                 release_label: string | null;
                 /** @default null */
                 release_is_active: boolean | null;
+                /** @default null */
+                release_unapplied_reason: ("engine_changed" | "connection_missing" | "model_removed" | "runtime_unshipped" | "credential_unbound" | "caller_limited" | "spec_unverified") | null;
                 /** @default null */
                 archived: boolean | null;
             } | null;
@@ -7919,7 +7922,7 @@ export interface components {
              */
             title_deleted_at: string | null;
             /**
-             * @description The agent the session was created for and the release it is pinned to: `release_version_no` is the card version that release runs, `release_label` the release's label (the Asia/Seoul second it was made, as `2026-10-30_14:30:28`, with `-2`, `-3`, … for a later release of the agent in the same second), `release_is_active` whether that release is the agent's active release when read (false while it has none; a session keeps the release it started on), `archived` whether the agent is archived when read (an archived agent runs no new session; its past sessions keep their agent). `name` is the agent's name now, not when the session started. Null for a session created without `agent_release_id`.
+             * @description The agent the session was created for and the release it is pinned to: `release_version_no` is the card version that release runs, `release_label` the release's label (the Asia/Seoul second it was made, as `2026-10-30_14:30:28`, with `-2`, `-3`, … for a later release of the agent in the same second), `release_is_active` whether that release is the agent's active release when read (false while it has none; a session not started as a preview is pinned to the active release at its next turn), `release_unapplied_reason` why the session's last turn boundary could not pin it to the active release, so it keeps the release it holds (null when nothing held it back), `archived` whether the agent is archived when read (an archived agent runs no new session; its past sessions keep their agent). `name` is the agent's name now, not when the session started. Null for a session created without `agent_release_id`.
              * @default null
              */
             agent: {
@@ -7931,6 +7934,8 @@ export interface components {
                 release_label: string | null;
                 /** @default null */
                 release_is_active: boolean | null;
+                /** @default null */
+                release_unapplied_reason: ("engine_changed" | "connection_missing" | "model_removed" | "runtime_unshipped" | "credential_unbound" | "caller_limited" | "spec_unverified") | null;
                 /** @default null */
                 archived: boolean | null;
             } | null;
@@ -13153,6 +13158,7 @@ export interface components {
                     /** @enum {string} */
                     reason: "not_on_github" | "branch_missing" | "github_failed";
                 }) | null;
+                instructions_length?: number | null;
                 created_by: string | null;
                 /** Format: date-time */
                 created_at: string;
@@ -13238,6 +13244,7 @@ export interface components {
                     /** @enum {string} */
                     reason: "not_on_github" | "branch_missing" | "github_failed";
                 }) | null;
+                instructions_length?: number | null;
                 created_by: string | null;
                 /** Format: date-time */
                 created_at: string;
@@ -13422,6 +13429,7 @@ export interface components {
                     /** @enum {string} */
                     reason: "not_on_github" | "branch_missing" | "github_failed";
                 }) | null;
+                instructions_length?: number | null;
                 created_by: string | null;
                 /** Format: date-time */
                 created_at: string;
@@ -13507,6 +13515,7 @@ export interface components {
                     /** @enum {string} */
                     reason: "not_on_github" | "branch_missing" | "github_failed";
                 }) | null;
+                instructions_length?: number | null;
                 created_by: string | null;
                 /** Format: date-time */
                 created_at: string;
@@ -13627,6 +13636,7 @@ export interface components {
                     /** @enum {string} */
                     reason: "not_on_github" | "branch_missing" | "github_failed";
                 }) | null;
+                instructions_length?: number | null;
                 created_by: string | null;
                 /** Format: date-time */
                 created_at: string;
@@ -16783,6 +16793,8 @@ export interface components {
                     reason: "not_for_agent" | "human_conversation" | "already_handled" | "out_of_scope" | "needs_agent" | "unclear" | "invalid_target" | "budget_refused" | "concurrency_limited" | "rate_limited" | "input_too_large" | "no_active_release" | "model_unavailable" | "timed_out" | "unreachable" | "provider_error" | "malformed";
                     count: number;
                 }[];
+                /** @default 0 */
+                unlistened_dropped: number;
             }[];
             recent: {
                 /** Format: uuid */
@@ -28722,6 +28734,7 @@ export interface operations {
                      *             "release_version_no": 3,
                      *             "release_label": "2026-10-11_17:00:00",
                      *             "release_is_active": true,
+                     *             "release_unapplied_reason": null,
                      *             "archived": false
                      *           },
                      *           "preview": false,
@@ -29264,6 +29277,7 @@ export interface operations {
                      *         "release_version_no": 3,
                      *         "release_label": "2026-10-11_17:00:00",
                      *         "release_is_active": true,
+                     *         "release_unapplied_reason": null,
                      *         "archived": false
                      *       },
                      *       "preview": false,
@@ -29424,6 +29438,7 @@ export interface operations {
                      *         "release_version_no": 3,
                      *         "release_label": "2026-10-11_17:00:00",
                      *         "release_is_active": true,
+                     *         "release_unapplied_reason": null,
                      *         "archived": false
                      *       },
                      *       "preview": false,

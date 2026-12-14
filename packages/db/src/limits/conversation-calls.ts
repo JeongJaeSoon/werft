@@ -947,3 +947,42 @@ export async function expireTurnCalls(
     SET expires_at = LEAST(expires_at, clock_timestamp())
     WHERE conversation_turn_id IN (${ids}) AND state = 'in_flight'`);
 }
+
+/**
+ * The conversation turns' leases ended under them with no report: each takes
+ * no provider call from here on, and each call it has in flight leaves flight
+ * as one given up, its reservation held as of unknown end. Run in the
+ * transaction that ends the leases, so the try after such a turn never finds
+ * a call of it out. A call's state and end alone change, and no row goes: a
+ * late report still settles the call at what it says.
+ */
+export async function closeLeaseEndedTurnCalls(
+  tx: Database,
+  turnIds: readonly ConversationTurnId[],
+): Promise<void> {
+  if (turnIds.length === 0) return;
+  const ids = sql.join(
+    turnIds.map((id) => sql`${id}::uuid`),
+    sql`, `,
+  );
+  // The permits first: a call granted on one while this waited for it is in
+  // flight by the read below.
+  await tx.execute(sql`
+    UPDATE conversation_turn_permits
+    SET expires_at = LEAST(expires_at, clock_timestamp())
+    WHERE turn_id IN (${ids})`);
+  const open = await tx
+    .select({ id: conversationCalls.id })
+    .from(conversationCalls)
+    .where(
+      and(
+        inArray(conversationCalls.conversationTurnId, [...turnIds]),
+        eq(conversationCalls.state, "in_flight"),
+      ),
+    )
+    .orderBy(conversationCalls.id);
+  for (const { id } of open) {
+    await lockBudgetCall(tx, id);
+    await timeOutIn(tx, id);
+  }
+}

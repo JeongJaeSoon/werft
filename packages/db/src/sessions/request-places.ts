@@ -5,8 +5,16 @@ const objectOf = (value: unknown): Record<string, unknown> | null =>
     ? (value as Record<string, unknown>)
     : null;
 
+/** The kind of the turn that asked: a push follow-up's root's. */
+function askingKind(row: { turnKind: string | null; turnAuth: unknown }) {
+  const auth = objectOf(row.turnAuth);
+  const root = auth?.method === "push_decision" ? objectOf(auth.root) : null;
+  return root !== null ? root.requester_kind : row.turnKind;
+}
+
 /**
- * The place a session's requests are asked in. A DM is its person's alone;
+ * The place a session's requests are asked in. A routine's run is asked
+ * where no one waits on it, wherever it runs. A DM is its person's alone;
  * a channel no binding calls public is private. A Slack session with no
  * conversation is held to its requester, like a DM.
  */
@@ -15,7 +23,10 @@ export function approvalPlaceOf(row: {
   behind: boolean;
   channel: string | null;
   creatorApiKeyId: string | null;
+  turnKind: string | null;
+  turnAuth: unknown;
 }): ApprovalPlace {
+  if (askingKind(row) === "routine") return "scheduled";
   if (row.conversationKind === "dm") return "dm";
   if (row.behind) return "private_channel";
   if (row.conversationKind === "channel") return "public_channel";

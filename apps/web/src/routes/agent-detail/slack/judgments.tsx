@@ -17,6 +17,7 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { useId } from "react";
+import { REPOSITORY_INSTRUCTIONS_MAX_BYTES } from "../../../auth/limits.ts";
 import { LoadFailure } from "../../../components/load-failure.tsx";
 import { reasonCode } from "../../../components/refusal.ts";
 import { useI18n } from "../../../i18n/i18n.tsx";
@@ -40,7 +41,7 @@ import { SECTION, SECTION_TARGET, slackReason } from "./shared.ts";
 
 // Channel, then the counts (numbers end-aligned), then the reasons.
 const CHANNEL_COLUMNS =
-  "minmax(8rem,1fr) max-content max-content max-content minmax(0,2fr)";
+  "minmax(8rem,1fr) max-content max-content max-content max-content minmax(0,2fr)";
 
 /**
  * The channel's judgments put off to a later batch: stopped before the model
@@ -98,7 +99,11 @@ function InstructionsLine({
     if (headRefusal === "github_api_base")
       lines.push(t("slack.judgments.headApiBase"));
     if (snapshot.kind === "refused")
-      lines.push(t("agent.releases.instructionsRefused"));
+      lines.push(
+        t("agent.releases.instructionsRefused", {
+          size: REPOSITORY_INSTRUCTIONS_MAX_BYTES / 1024,
+        }),
+      );
     if (snapshot.kind === "text" && snapshot.truncated)
       lines.push(t("agent.releases.instructionsTruncated"));
   }
@@ -232,7 +237,7 @@ export function SlackJudgments({
             <GridTable
               aria-label={t("slack.judgments.byChannel")}
               columns={CHANNEL_COLUMNS}
-              align={["start", "end", "end", "end", "start"]}
+              align={["start", "end", "end", "end", "end", "start"]}
               narrowAt={640}
               narrowCards={true}
               framed
@@ -246,6 +251,9 @@ export function SlackJudgments({
                 </GridTableColumnHeader>
                 <GridTableColumnHeader>
                   {t("slack.judgments.deferred")}
+                </GridTableColumnHeader>
+                <GridTableColumnHeader>
+                  {t("slack.judgments.unlistenedDropped")}
                 </GridTableColumnHeader>
                 <GridTableColumnHeader>
                   {t("slack.judgments.speakRate")}
@@ -274,6 +282,13 @@ export function SlackJudgments({
                     className="tabular-nums"
                   >
                     {deferredOf(channel)}
+                  </GridTableCell>
+                  <GridTableCell
+                    cardLabel={t("slack.judgments.unlistenedDropped")}
+                    className="tabular-nums"
+                  >
+                    {/* An api before the count sends none. */}
+                    {channel.unlistened_dropped ?? 0}
                   </GridTableCell>
                   <GridTableCell
                     cardLabel={t("slack.judgments.speakRate")}

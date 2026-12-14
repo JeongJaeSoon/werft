@@ -11,7 +11,9 @@ export {
   sanitizeText,
 } from "@werft-ai/system";
 export {
+  type CollectorSettings,
   type ContentMode,
+  parseCollectorSettings,
   parseTracingSettings,
   type TracingSettings,
   traceCollectorEndpoint,
@@ -58,20 +60,62 @@ export const LOG_LEVELS = ["debug", "info", "warn", "error"] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
 
 export interface ObservabilityContext {
+  readonly request_id?: string;
   readonly session_id?: string;
   readonly turn_id?: string | number;
-  readonly pod_id?: string;
-  readonly request_id?: string;
+  readonly attempt_id?: string;
+  readonly workspace_id?: string;
   readonly trace_id?: string;
   readonly span_id?: string;
 }
 
-export interface LogRecord extends ObservabilityContext {
+/** The identity keys a record carries at its top, lifted out of `fields`. */
+const IDENTITY_KEYS = [
+  "request_id",
+  "session_id",
+  "turn_id",
+  "attempt_id",
+  "workspace_id",
+] as const;
+
+export interface LogError {
+  readonly kind: string;
+  readonly message: string;
+  readonly stack?: string;
+  readonly code?: string;
+}
+
+/**
+ * Key order is the record's: `timestamp, level, event, message`, the identity
+ * keys, `trace_id, span_id, error, fields`. A key with no value is left out.
+ */
+export interface LogRecord {
   readonly timestamp: string;
   readonly level: LogLevel;
   readonly event?: string;
   readonly message: string;
+  readonly request_id?: string;
+  readonly session_id?: string;
+  readonly turn_id?: string;
+  readonly attempt_id?: string;
+  readonly workspace_id?: string;
+  readonly trace_id?: string;
+  readonly span_id?: string;
+  readonly error?: LogError;
   readonly fields?: LogFields;
+}
+
+/** An Error as the record's `error`, masked; the stack only when debug is asked for. */
+export function logError(error: Error, withStack: boolean): LogError {
+  const code = (error as { code?: unknown }).code;
+  return {
+    kind: sanitizeText(error.name),
+    message: sanitizeText(error.message),
+    ...(withStack && error.stack !== undefined
+      ? { stack: sanitizeText(error.stack) }
+      : {}),
+    ...(typeof code === "string" ? { code: sanitizeText(code) } : {}),
+  };
 }
 
 export interface LogSink {
@@ -180,32 +224,43 @@ export class StructuredLogger {
 
     let record: LogRecord;
     try {
-      const sanitizedFields = fields
-        ? sanitizeFields(fields, this.includeMessageBodies)
-        : undefined;
-      const event =
-        typeof sanitizedFields?.event === "string"
-          ? sanitizedFields.event
-          : undefined;
-      const recordFields =
-        event === undefined
-          ? sanitizedFields
-          : Object.fromEntries(
-              Object.entries(sanitizedFields ?? {}).filter(
-                ([key]) => key !== "event",
-              ),
-            );
+      const { error: raised, ...others } = fields ?? {};
+      const lifted = raised instanceof Error ? raised : undefined;
+      const rest: Record<string, unknown> = {
+        ...sanitizeFields(
+          lifted === undefined ? (fields ?? {}) : others,
+          this.includeMessageBodies,
+        ),
+      };
+      const event = typeof rest.event === "string" ? rest.event : undefined;
+      if (event !== undefined) delete rest.event;
+      const identity: Record<string, unknown> = {
+        ...contextWithoutSpanKeys(this.getContext()),
+      };
+      for (const key of IDENTITY_KEYS) {
+        if (!(key in rest)) continue;
+        const value = rest[key];
+        delete rest[key];
+        if (value !== undefined && value !== null) identity[key] = value;
+      }
+      const top: Record<string, unknown> = {};
+      for (const key of IDENTITY_KEYS) {
+        const value = identity[key];
+        if (value === undefined || value === null) continue;
+        top[key] = key === "turn_id" ? String(value) : value;
+      }
       record = {
         timestamp: this.now().toISOString(),
         level,
         ...(event === undefined ? {} : { event }),
         message: sanitizeText(message),
-        ...contextWithoutSpanKeys(this.getContext()),
+        ...top,
         // Read when the line is written: the active span changes inside one request.
         ...spanLogFields(),
-        ...(recordFields && Object.keys(recordFields).length > 0
-          ? { fields: recordFields }
-          : {}),
+        ...(lifted === undefined
+          ? {}
+          : { error: logError(lifted, this.level === "debug") }),
+        ...(Object.keys(rest).length > 0 ? { fields: rest } : {}),
       };
     } catch {
       return;

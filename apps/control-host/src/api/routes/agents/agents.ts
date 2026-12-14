@@ -53,6 +53,7 @@ export function registerAgentRoutes(
   service: Omit<
     AgentService,
     | "resolveRelease"
+    | "activeReleaseOf"
     | "notRunnableReason"
     | "rolloutRelease"
     | "migrateModel"

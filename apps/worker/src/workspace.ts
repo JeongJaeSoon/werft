@@ -886,7 +886,7 @@ const WORKER_SCRATCH_NAME = /^werft-[a-z]+-[A-Za-z0-9]{6}$/;
  * Resolves `rev` to the commit it names now and reads `file` from that
  * commit, so the text and the commit a checkpoint later pins are the same.
  */
-async function pinInstructions(
+export async function pinInstructions(
   git: Git,
   cwd: string,
   rev: string,
@@ -1005,7 +1005,7 @@ type Remote = {
   secret: Secret | null;
 };
 
-function routed(
+export function routed(
   remote: Remote,
   access: WorkspaceRepository["access"],
   transport: string | null,
@@ -1030,7 +1030,7 @@ function routed(
   };
 }
 
-function splitSecret(url: string): Remote {
+export function splitSecret(url: string): Remote {
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -1495,7 +1495,7 @@ export async function check(
 }
 
 /** Replaces the URL, the credential, and any userinfo git echoes back. */
-function redactor(
+export function redactor(
   url: string,
   secret: Secret | null,
   extra: readonly string[] = [],

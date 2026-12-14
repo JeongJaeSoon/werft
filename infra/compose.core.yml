@@ -444,8 +444,8 @@ services:
       # Sized with mem_limit above.
       CHECKPOINT_GIT_MEMORY_MB: ${CHECKPOINT_GIT_MEMORY_MB:-1536}
       # Trace export. Off unless OTEL_TRACES_EXPORTER=otlp; empty means unset
-      # to the API. Only the API gets these: workers receive their settings
-      # in the claim.
+      # to the API. Workers receive their settings in the claim; the slack
+      # service gets the collector's and the tenant keys below as well.
       OTEL_TRACES_EXPORTER: ${OTEL_TRACES_EXPORTER:-none}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-}
@@ -510,6 +510,9 @@ services:
     logging: *logging
     profiles: ["conversation-runtime"]
     command: ["bun", "run", "apps/worker/src/conversation/main.ts"]
+    # Docker's default 10s would SIGKILL the turns a stop lets run on, each
+    # until its lease (150s) is up: the lease and 15s to cut and report one.
+    stop_grace_period: 165s
     environment:
       # Opens the API's two conversation runtime routes and nothing else.
       # Empty, the runtime refuses to start.
@@ -773,6 +776,20 @@ services:
       # Slack's outbound calls decrypt bot tokens here.
       PLATFORM_SECRET_KEY:
       AWS_REGION: ${AWS_REGION:-ap-northeast-1}
+      # Trace export, to the api's collector under the api's tenant rule.
+      # The service name is the role's own, so OTEL_SERVICE_NAME stays the
+      # api's; a TRACE_TENANT_HEADERS_FILE path must be mounted here too.
+      OTEL_TRACES_EXPORTER: ${OTEL_TRACES_EXPORTER:-none}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-}
+      OTEL_EXPORTER_OTLP_PROTOCOL: ${OTEL_EXPORTER_OTLP_PROTOCOL:-}
+      OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
+      OTEL_EXPORTER_OTLP_TRACES_HEADERS: ${OTEL_EXPORTER_OTLP_TRACES_HEADERS:-}
+      OTEL_TRACES_SAMPLER: ${OTEL_TRACES_SAMPLER:-}
+      OTEL_TRACES_SAMPLER_ARG: ${OTEL_TRACES_SAMPLER_ARG:-}
+      TRACE_TENANT_HEADER: ${TRACE_TENANT_HEADER:-}
+      TRACE_TENANT_HEADERS_FILE: ${TRACE_TENANT_HEADERS_FILE:-}
+      TRACE_INSTALL_TENANT: ${TRACE_INSTALL_TENANT:-}
     depends_on:
       migrate:
         condition: service_completed_successfully
