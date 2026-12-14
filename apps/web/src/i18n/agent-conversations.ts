@@ -50,6 +50,8 @@ export const agentConversationsKo = {
   "agent.conversations.limitReached": "{limit}에 닿음 ({by})",
   "agent.conversations.refusal.budget":
     "이번 달 예산 한도에 닿아 모델을 부르지 못함",
+  "agent.conversations.refusal.budgetReserve":
+    "이번 호출의 최대 예상 비용({cost})이 남은 예산 기준을 넘어 모델을 부르지 않음",
   "agent.conversations.refusal.unknown_price_tokens":
     "단가 미상 모델이라(또는 이번 달 이 예산에 비용을 셀 수 없는 호출이 있어서) 비용을 셀 수 없어 모델을 부르지 않음",
   "agent.conversations.noModel": "없음",
@@ -171,6 +173,8 @@ export const agentConversationsEn: Record<
   "agent.conversations.limitReached": "Reached the {limit} ({by})",
   "agent.conversations.refusal.budget":
     "The model wasn't called: this month's budget limit was reached",
+  "agent.conversations.refusal.budgetReserve":
+    "The model wasn't called: this call's highest expected cost ({cost}) goes past what is left of the budget",
   "agent.conversations.refusal.unknown_price_tokens":
     "The model wasn't called: it has no known price (or this budget had a call this month whose cost could not be counted), so the cost can't be counted",
   "agent.conversations.noModel": "None",
@@ -295,6 +299,8 @@ export const agentConversationsJa: Record<
   "agent.conversations.limitReached": "{limit}に到達（{by}）",
   "agent.conversations.refusal.budget":
     "今月の予算上限に達したため、モデルを呼び出せませんでした",
+  "agent.conversations.refusal.budgetReserve":
+    "この呼び出しの最大見込み費用（{cost}）が予算の残りの基準を超えるため、モデルを呼び出しませんでした",
   "agent.conversations.refusal.unknown_price_tokens":
     "単価不明のモデルのため（または今月この予算に費用を数えられない呼び出しがあったため）費用を数えられず、モデルを呼び出しませんでした",
   "agent.conversations.noModel": "なし",

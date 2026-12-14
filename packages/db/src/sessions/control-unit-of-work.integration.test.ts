@@ -407,8 +407,8 @@ integration("session terminate on PostgreSQL", () => {
       ({ message }) => message === "Terminate control transaction completed",
     );
     expect(record?.request_id).toBe(requestId);
+    expect(record?.session_id).toBe(session.session_id);
     expect(record?.fields).toMatchObject({
-      session_id: session.session_id,
       outcome: "accepted",
       attempts: 1,
     });
@@ -661,12 +661,12 @@ integration("session terminate on PostgreSQL", () => {
       expect.objectContaining({
         event: "control.result",
         message: "Control result recorded",
+        session_id: session.session_id,
         fields: expect.objectContaining({
           operation: "terminate",
           outcome: "succeeded",
           reason_code: "execution_gone",
           control_id: result.response.receipt_id,
-          session_id: session.session_id,
           duration_ms: expect.any(Number),
           effect_ms: expect.any(Number),
         }),

@@ -8,7 +8,6 @@ import {
   type LineGrade,
   type LineWait,
 } from "./provider-line-hold.ts";
-import type { EgressPurpose } from "./purposes.ts";
 
 /** Who a grant's use is charged to, as the API's usage report names it. */
 export function chargedOf(grant: EgressGrant): Record<string, string | null> {
@@ -93,10 +92,12 @@ export type ExchangeSince = {
 /**
  * The grant marks this proxy keeps to, one token each, comma separated:
  * `upstream.allow: "public_https"`, `upstream.allow: "private"`, and
- * `upstream.deny` on a grant dialled under the public rules; and that it
- * hands on at once a wait whose caller waits itself (LINE_CALLER_WAITS).
+ * `upstream.deny` on a grant dialled under the public rules; that it keeps
+ * to them on every route, not on the MCP, model and judgment routes alone
+ * (`registered-upstream-routes`); and that it hands on at once a wait whose
+ * caller waits itself (LINE_CALLER_WAITS).
  */
-export const EGRESS_FEATURES = `registered-upstream,registered-private-upstream,registered-public-deny,${LINE_CALLER_WAITS}`;
+export const EGRESS_FEATURES = `registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,${LINE_CALLER_WAITS}`;
 
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 const HEADER_VALUE = /^[\t\x20-\x7e\x80-\xff]*$/;
@@ -249,23 +250,9 @@ export function denyOf(value: unknown): string[] | null {
   return hosts;
 }
 
-/** The routes whose upstream a workspace's admin registers: models and MCP. */
-const PRIVATE_MARK_ROUTES: ReadonlySet<EgressPurpose> = new Set<EgressPurpose>([
-  "mcp",
-  "provider",
-  "judgment",
-]);
-
 /** Whether the grant's upstream is dialled under the registered private rules. */
-export function registeredPrivate(
-  purpose: EgressPurpose,
-  grant: EgressGrant,
-): boolean {
-  return (
-    grant.allow === "private" &&
-    !grant.builtin &&
-    PRIVATE_MARK_ROUTES.has(purpose)
-  );
+export function registeredPrivate(grant: EgressGrant): boolean {
+  return grant.allow === "private" && !grant.builtin;
 }
 
 /**
@@ -273,15 +260,9 @@ export function registeredPrivate(
  * held off the installation's own hosts its grant names: an API judged the name
  * before it granted, and the name may answer this proxy with another address.
  */
-export function registeredPublicDeny(
-  purpose: EgressPurpose,
-  grant: EgressGrant,
-): boolean {
+export function registeredPublicDeny(grant: EgressGrant): boolean {
   return (
-    grant.allow !== "private" &&
-    grant.deny !== undefined &&
-    !grant.builtin &&
-    PRIVATE_MARK_ROUTES.has(purpose)
+    grant.allow !== "private" && grant.deny !== undefined && !grant.builtin
   );
 }
 
@@ -307,16 +288,14 @@ export function installationRefusal(
 }
 
 /**
- * The policy a grant's upstream is dialled under. An upstream the authorizer
- * marked as registered gets a policy of its own host:port alone: a remote
- * MCP server marked `public_https` is held to the public address rules, a
- * model endpoint or MCP server marked `private` to the private ones, with
- * `privateRefusal` on top. A mark on anything else (another route, the
- * built-in server, `public_https` on plain http) changes nothing, and the
- * operator's list decides as it did before the marks existed.
+ * The policy a grant's upstream is dialled under, on every route. An upstream
+ * the authorizer marked gets a policy of its own host:port alone: marked
+ * `public_https`, it is held to the public address rules; marked `private`,
+ * to the private ones, with `privateRefusal` on top. A mark on the built-in
+ * server or `public_https` on plain http changes nothing, and neither does
+ * no mark: the operator's list decides as it did before the marks existed.
  */
 export function upstreamPolicy(
-  purpose: EgressPurpose,
   grant: EgressGrant,
   policy: EgressPolicy,
 ): EgressPolicy {
@@ -326,11 +305,10 @@ export function upstreamPolicy(
       port: portOf(grant.upstream),
     },
   ];
-  if (registeredPrivate(purpose, grant)) {
+  if (registeredPrivate(grant)) {
     return { allow: [], allowPrivate: only };
   }
   if (
-    purpose !== "mcp" ||
     grant.builtin ||
     grant.allow !== "public_https" ||
     grant.upstream.protocol !== "https:"

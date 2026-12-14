@@ -344,15 +344,23 @@ describe("the time a call stood in its provider's line, in the proxy's log", () 
 
     expect(said("Credential route")).toHaveLength(1);
     const fields = fieldsOf(said("Credential route")[0]);
-    expect(Object.keys(fields ?? {}).sort()).toEqual([
+    expect(
+      Object.keys(JSON.parse(said("Credential route")[0] ?? "{}")),
+    ).toEqual([
+      "timestamp",
+      "level",
+      "message",
+      "session_id",
       "attempt_id",
+      "fields",
+    ]);
+    expect(Object.keys(fields ?? {}).sort()).toEqual([
       "client",
       "host",
       "line_grade",
       "line_wait_ms",
       "port",
       "purpose",
-      "session_id",
       "status",
     ]);
     expect(fields).toMatchObject({ line_grade: "second", status: 200 });

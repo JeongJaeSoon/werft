@@ -692,23 +692,29 @@ test("recent with an answer is that answer's records only, alone or with a reaso
   expect(every.filter((item) => item.answer === null).length).toBe(2);
 });
 
-test("the unlistened tallies are the agent's channels with any, with their live binding's kind, whatever their age", async () => {
+test("the dropped tallies are the agent's channels with any of either kind, with their live binding's kind, whatever their age", async () => {
   await binding("C0PUBLIC", "public_channel", 5);
-  const tallyRow = async (channel: string, count: number, agent = AGENT) =>
+  const tallyRow = async (
+    channel: string,
+    unlistened: number,
+    unjudged: number,
+    agent = AGENT,
+  ) =>
     client.query(
       `INSERT INTO judgment_channel_tallies (workspace_id, agent_id,
          slack_team_id, slack_channel_id, unlistened_count, unjudged_count,
          updated_at)
-       VALUES ($1, $2, $3, $4, $5, 2, now() - interval '30 days')`,
-      [WORKSPACE, agent, TEAM, channel, count],
+       VALUES ($1, $2, $3, $4, $5, $6, now() - interval '30 days')`,
+      [WORKSPACE, agent, TEAM, channel, unlistened, unjudged],
     );
-  await tallyRow("C0PUBLIC", 4);
-  await tallyRow("C0GONE", 1);
-  // Not read: none dropped so (only other tallies), another agent's.
-  await tallyRow("C0NONE", 0);
-  await tallyRow("C0PUBLIC", 9, OTHER_AGENT);
+  await tallyRow("C0PUBLIC", 4, 2);
+  await tallyRow("C0GONE", 1, 0);
+  await tallyRow("C0DISK", 0, 8);
+  // Not read: none dropped either way (only other tallies), another agent's.
+  await tallyRow("C0NONE", 0, 0);
+  await tallyRow("C0PUBLIC", 9, 9, OTHER_AGENT);
   const store = createPostgresJudgmentReviewStore(db);
-  const rows = await store.unlistenedTallies({
+  const rows = await store.droppedTallies({
     workspaceId: WORKSPACE,
     agentId: AGENT,
   });
@@ -717,17 +723,27 @@ test("the unlistened tallies are the agent's channels with any, with their live 
   ).toEqual([
     {
       teamId: TEAM,
+      channelId: "C0DISK",
+      channelKind: null,
+      m1JudgmentsPerHour: null,
+      unlistened: 0,
+      unjudged: 8,
+    },
+    {
+      teamId: TEAM,
       channelId: "C0GONE",
       channelKind: null,
       m1JudgmentsPerHour: null,
-      count: 1,
+      unlistened: 1,
+      unjudged: 0,
     },
     {
       teamId: TEAM,
       channelId: "C0PUBLIC",
       channelKind: "public_channel",
       m1JudgmentsPerHour: 5,
-      count: 4,
+      unlistened: 4,
+      unjudged: 2,
     },
   ]);
 });

@@ -115,6 +115,12 @@ export const conversationTurnItemSchema = z
      */
     refusal: z.enum(CONVERSATION_CALL_REFUSED_BY_VALUES).nullable(),
     /**
+     * Beside a `budget` refusal: the call's reserved cost, when only that
+     * reserve took the account over its line and what it spent did not.
+     * Null otherwise; absent from an older server.
+     */
+    refusal_reserve_cost_usd: costUsdSchema.nullable().optional(),
+    /**
      * Why a `no_decision` turn ended: its runtime's report, the queue's own
      * end, or a call its permit refused. Null for any other turn, and for one
      * that ended before this was kept.

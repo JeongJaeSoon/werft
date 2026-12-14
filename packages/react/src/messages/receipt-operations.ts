@@ -179,6 +179,8 @@ export const receiptOperationEn: Record<ReceiptOperation, string> = {
   decide_egress_request: "Decide an address request",
   revoke_egress_token:
     "Source address changed: no allowed addresses for the rest of this attempt",
+  create_egress_ca: "Make the HTTPS inspection CA",
+  rotate_egress_ca: "Rotate the HTTPS inspection CA",
   delete_conversation_records: "Delete conversation records",
   set_slack_allowed_bots: "Change Slack allowed bots",
   resolve_unknown_budget: "Release budget reservation with unknown end",
@@ -376,6 +378,8 @@ export const receiptOperationJa: Record<ReceiptOperation, string> = {
   decide_egress_request: "アドレス許可申請の処理",
   revoke_egress_token:
     "送信元アドレスの変化: この attempt の間は許可したアドレスを使えない",
+  create_egress_ca: "HTTPS 検査の CA の作成",
+  rotate_egress_ca: "HTTPS 検査の CA のローテーション",
   delete_conversation_records: "会話記録の削除",
   set_slack_allowed_bots: "Slack 許可ボットの変更",
   resolve_unknown_budget: "終了が不明な予算予約の解除",
