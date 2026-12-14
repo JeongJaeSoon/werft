@@ -89,7 +89,7 @@ function restart(session: { id: string; ownerId: string }, key = "first") {
   });
 }
 
-/** What the next claim does of a restart, until the claim itself does it. */
+/** What the next claim does of a restart, on its own. */
 async function applied(sessionId: string) {
   const row = await sessionRow(sessionId);
   return db.transaction((tx) => applyContextRestart(tx, row, new Date()));
@@ -326,6 +326,27 @@ describe("asking for a restart", () => {
 });
 
 describe("the claim's part of a restart", () => {
+  test("is the next claim's: its worker resumes no conversation and is handed the pointer for its workspace, the turns before written off", async () => {
+    const { session } = await restartedWithInput();
+    const launch = await launched(session.id);
+
+    expect(await launch.claim(CARRIES)).toMatchObject({
+      restore: null,
+      workspace_restore: {
+        revision: 0,
+        manifest_ref: `s3://bucket/${session.id}/0.json`,
+      },
+    });
+    expect(await sessionRow(session.id)).toMatchObject({
+      admissionState: "active",
+      contextRestartRequestedAt: null,
+      contextResetTurnSequence: 1,
+      contextResetCheckpointRevision: 0,
+      checkpointRevision: 0,
+      workspaceRestoreRevision: 0,
+    });
+  });
+
   test("writes off the turns that ran and retires the pointer, once, and keeps the pointer for its workspace", async () => {
     const { session } = await restartedWithInput();
 
@@ -370,36 +391,96 @@ describe("the claim's part of a restart", () => {
 
   test("a second restart before any checkpoint of the new context keeps the same revision", async () => {
     const { session } = await restartedWithInput();
-    await applied(session.id);
     const second = await launched(session.id);
     const worker = {
       ...workerOf(await second.claim(CARRIES), second.executionId),
       sessionId: session.id,
     };
-    // It dies before it saves anything, and the person restarts again.
+    // It dies before it saves anything, and the person restarts again. The
+    // wait its failed startup began has run out by the next launch.
     await gone(worker);
+    await db
+      .update(sessions)
+      .set({ restoreRetryAt: new Date(Date.now() - 1_000) })
+      .where(eq(sessions.id, session.id));
     expect(await restart(session, "again")).toMatchObject({
       outcome: "cancelled",
     });
     await send(session.id, session.ownerId, "once more");
 
-    expect(await applied(session.id)).toMatchObject({
-      contextRestartRequestedAt: null,
-      workspaceRestoreRevision: 0,
-      contextResetCheckpointRevision: 0,
-    });
     const third = await launched(session.id);
     expect(await third.claim(CARRIES)).toMatchObject({
       restore: null,
       workspace_restore: { revision: 0 },
     });
+    expect(await sessionRow(session.id)).toMatchObject({
+      contextRestartRequestedAt: null,
+      workspaceRestoreRevision: 0,
+      contextResetCheckpointRevision: 0,
+    });
+  });
+});
+
+describe("a worker bound before a restart", () => {
+  test("is sent away at the next input, which waits for the worker the next claim binds onto the kept workspace", async () => {
+    const worker = await claimedSession(db, gateway, {
+      ownerId: crypto.randomUUID(),
+    });
+    await ranFirstTurn(worker);
+    const session = await sessionRow(worker.sessionId);
+    expect(await restart(session)).toMatchObject({ outcome: "cancelled" });
+    await send(session.id, session.ownerId, "after the restart");
+
+    expect(
+      await gateway.nextInput(worker.principal, worker.scope),
+    ).toMatchObject({ input: null, draining: true });
+    expect(
+      await db
+        .select({ sequence: turns.sequence, status: turns.status })
+        .from(turns)
+        .where(eq(turns.sessionId, session.id))
+        .orderBy(asc(turns.sequence)),
+    ).toEqual([
+      { sequence: 1, status: "completed" },
+      { sequence: 2, status: "queued" },
+    ]);
+
+    await gone(worker);
+    const next = await launched(session.id);
+    const claimed = await next.claim(CARRIES);
+    expect(claimed).toMatchObject({
+      restore: null,
+      workspace_restore: { revision: 0 },
+    });
+    const fresh = {
+      ...workerOf(claimed, next.executionId),
+      sessionId: session.id,
+    };
+    expect(
+      (await gateway.nextInput(fresh.principal, fresh.scope)).input,
+    ).toMatchObject({ turn_id: "2", message: "after the restart" });
+  });
+
+  test("is handed the next input as before where nobody restarted", async () => {
+    const worker = await claimedSession(db, gateway, {
+      ownerId: crypto.randomUUID(),
+    });
+    await ranFirstTurn(worker);
+    const session = await sessionRow(worker.sessionId);
+    await send(session.id, session.ownerId, "the next one");
+
+    const next = await gateway.nextInput(worker.principal, worker.scope);
+    expect(next.input).toMatchObject({
+      turn_id: "2",
+      message: "the next one",
+    });
+    expect("draining" in next).toBe(false);
   });
 });
 
 describe("the checkpoint kept for its workspace", () => {
   test("goes out as workspace_restore beside a null restore, at every claim until the new context commits; a late commit of the old attempt is fenced out", async () => {
     const { first, session } = await restartedWithInput();
-    await applied(session.id);
 
     const second = await launched(session.id);
     const claimed = await second.claim(CARRIES);
@@ -436,7 +517,6 @@ describe("the checkpoint kept for its workspace", () => {
 
   test("is what a plan for a workspace alone reads, and no longer once the new context committed", async () => {
     const { session } = await restartedWithInput();
-    await applied(session.id);
     const second = await launched(session.id);
     const worker = {
       ...workerOf(await second.claim(CARRIES), second.executionId),
@@ -476,7 +556,6 @@ describe("the checkpoint kept for its workspace", () => {
         .where(eq(sessions.id, sessionId));
 
     const { session } = await restartedWithInput();
-    await applied(session.id);
     const second = await launched(session.id);
     const worker = {
       ...workerOf(await second.claim(CARRIES), second.executionId),
@@ -498,7 +577,7 @@ describe("the checkpoint kept for its workspace", () => {
 
   test("a worker that did not announce workspace_restore is passed over, with nothing bound or counted, and the next one that did claims", async () => {
     const { session } = await restartedWithInput();
-    const before = await applied(session.id);
+    const before = await sessionRow(session.id);
     const launch = await launched(session.id);
 
     await expect(launch.claim()).rejects.toThrow(
