@@ -862,7 +862,6 @@ export async function advanceCheckpointPointer(
         // the session's state.
         checkpointFallbackRevision: null,
         checkpointRestoreAttemptId: null,
-        // A checkpoint of the new context: a restart's has done its part.
         workspaceRestoreRevision: null,
         updatedAt: input.now,
         ...sessionRuntimeOnce(input.runtime),
@@ -2378,8 +2377,7 @@ export function createPostgresWorkerUnitOfWork(
         // The claim is a turn boundary: the worker bound below is handed the
         // agent's settings as they are now, and is not sent away at its
         // first poll to be launched again with them. A restart asked for is
-        // applied here, before the context verdict: no worker of the old
-        // context is bound any more, and the turns it gave up are no gap.
+        // applied before the context verdict: the turns it gave up are no gap.
         const locked = await applyContextRestart(
           tx,
           (await followActiveRelease(tx, held, runnable, input.now)) ?? held,
@@ -2736,8 +2734,7 @@ export function createPostgresWorkerUnitOfWork(
         }
         // A turn boundary: the turn about to be handed over runs the agent's
         // settings as they are now, on the worker the next claim binds. So
-        // does a turn after a restart: this worker's engine holds the context
-        // the person gave up, and the next claim applies the restart.
+        // does one after a restart: this engine holds the context given up.
         if (
           !redelivery &&
           (session.contextRestartRequestedAt !== null ||
@@ -3818,8 +3815,7 @@ export function createPostgresWorkerUnitOfWork(
           if (!leaseHeld(fenced.attempt, await dbNow(tx))) {
             return { outcome: "lease_expired" };
           }
-          // A restart's new context restores no conversation: the resume is
-          // onto the workspace, which the worker kept or brought back.
+          // A restart's new context restores no conversation, only a workspace.
           if (
             !holdsWorkspaceRestore(session) &&
             (!hasRestorePoint(session) ||

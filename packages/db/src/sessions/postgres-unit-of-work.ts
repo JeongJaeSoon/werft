@@ -171,6 +171,7 @@ import {
   type SessionCloseParticipation,
 } from "./close-participation.ts";
 import { contextGapAttention } from "./context-gap.ts";
+import { givenUpContext } from "./context-restart.ts";
 import { drainAttention } from "./drain.ts";
 import { enqueueWithin } from "./enqueue.ts";
 import {
@@ -1107,15 +1108,6 @@ export function createPostgresSessionUnitOfWork(
         // A turn after the lost one already goes on from it: a message sent
         // since, or one that waited behind it. The button goes with it. One
         // cancelled before it ran (an emergency stop's) goes on from nothing.
-        // Nor is a turn of a context given up carried on: one a restart is
-        // asked over, or one at or before the last context reset.
-        if (
-          input.continueTurn !== undefined &&
-          (session.contextRestartRequestedAt !== null ||
-            input.continueTurn <= (session.contextResetTurnSequence ?? 0))
-        ) {
-          return { outcome: "superseded" };
-        }
         if (input.continueTurn !== undefined) {
           const [later] = await tx
             .select({ sequence: turns.sequence })
@@ -1128,7 +1120,8 @@ export function createPostgresSessionUnitOfWork(
               ),
             )
             .limit(1);
-          if (later) return { outcome: "superseded" };
+          if (later || givenUpContext(session, input.continueTurn))
+            return { outcome: "superseded" };
         }
         const message = lost?.message ?? input.message;
         // The sources the turn would carry, its own and those of the turns

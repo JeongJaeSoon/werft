@@ -57,6 +57,23 @@ export function restartsContext(session: RestartColumns): boolean {
 }
 
 /**
+ * Whether a turn belongs to a context given up, so it is not carried on: one a
+ * restart is asked over, or one at or before the last context reset.
+ */
+export function givenUpContext(
+  session: Pick<
+    SessionRow,
+    "contextRestartRequestedAt" | "contextResetTurnSequence"
+  >,
+  turnSequence: number,
+): boolean {
+  return (
+    session.contextRestartRequestedAt !== null ||
+    turnSequence <= (session.contextResetTurnSequence ?? 0)
+  );
+}
+
+/**
  * Whether the pointer is the one a restart retired and kept for its workspace
  * alone. Any commit clears the column, so while it is set it names the pointer.
  */
