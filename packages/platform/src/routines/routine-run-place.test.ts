@@ -57,6 +57,8 @@ const routine = {
   installationId: ids.installationId,
   channelId: "C0OPS",
 } as RoutineRecord;
+const MAKER = crypto.randomUUID();
+const PRIVATE = { channelKind: "private_channel" } as const;
 
 /** What each store answers; a good place unless told. */
 type World = {
@@ -69,6 +71,9 @@ type World = {
   binding: Partial<SurfaceBindingRecord> | null;
   app: { id: string } | null;
   place: { rollout: string; agentActive: boolean; channelState: string };
+  /** Who made the routine, and what Slack says of them in the channel. */
+  maker: string | null;
+  member: Awaited<ReturnType<Deps["members"]["membership"]>>;
   budget: Budget;
 };
 
@@ -85,6 +90,8 @@ function placesOf(change: Partial<World> = {}) {
     binding: {},
     app: { id: ids.slackAppId },
     place: { rollout: "on", agentActive: true, channelState: "active" },
+    maker: MAKER,
+    member: "member",
     budget: budget(false, null),
     ...change,
   };
@@ -139,6 +146,12 @@ function placesOf(change: Partial<World> = {}) {
       },
     },
     apps: { findForAgent: async () => world.app as never },
+    members: {
+      membership: async (question) => {
+        asked.push(`member ${JSON.stringify(question)}`);
+        return world.member;
+      },
+    },
     budgets: {
       getBudgetLimit: async (workspaceId, teamId) => {
         asked.push(`budget ${workspaceId} ${teamId}`);
@@ -146,7 +159,10 @@ function placesOf(change: Partial<World> = {}) {
       },
     },
   });
-  return { read: () => read(routine), asked };
+  return {
+    read: () => read({ ...routine, createdByUserId: world.maker }),
+    asked,
+  };
 }
 
 const blockOf = async (change: Partial<World>) =>
@@ -287,6 +303,21 @@ describe("routineRunPlaces", () => {
       { binding: { membership: { state: "awaiting_invite" } as never } },
       "place_unreachable",
     ],
+    [
+      "a private channel the routine's maker is no longer in",
+      { binding: PRIVATE, member: "not_member" },
+      "place_unreachable",
+    ],
+    [
+      "a private channel Slack cannot say the maker is in",
+      { binding: PRIVATE, member: "unconfirmed" },
+      "place_unreachable",
+    ],
+    [
+      "a private channel's routine whose maker is gone",
+      { binding: PRIVATE, maker: null },
+      "place_unreachable",
+    ],
     ["a team with no budget", { budget: budget(null, null) }, "budget_refused"],
     [
       "a budget that stopped the agent's work",
@@ -335,5 +366,57 @@ describe("routineRunPlaces", () => {
     const { read, asked } = placesOf({ binding: null });
     await read();
     expect(asked.some((line) => line.startsWith("budget"))).toBe(false);
+  });
+
+  test("in a private channel the routine's maker is asked for as a member of it now, after the channel and before the budget; a member's routine opens", async () => {
+    const { read, asked } = placesOf({ binding: PRIVATE });
+    expect(await read()).toMatchObject({
+      block: null,
+      place: { channelKind: "private_channel" },
+    });
+    expect(asked.slice(3)).toEqual([
+      `place ${JSON.stringify({
+        kind: "channel",
+        workspaceId: ids.workspaceId,
+        agentId: ids.agentId,
+        teamId: "T0ACME",
+        channelId: "C0OPS",
+      })}`,
+      `member ${JSON.stringify({
+        workspaceId: ids.workspaceId,
+        agentId: ids.agentId,
+        channelId: "C0OPS",
+        userId: MAKER,
+      })}`,
+      `budget ${ids.workspaceId} ${ids.teamId}`,
+    ]);
+  });
+
+  test("a public channel asks for no one's membership, whoever made the routine and whatever Slack would say", async () => {
+    for (const member of ["not_member", "unconfirmed"] as const) {
+      for (const maker of [MAKER, null]) {
+        const { read, asked } = placesOf({ member, maker });
+        expect((await read()).block).toBeNull();
+        expect(asked.some((line) => line.startsWith("member"))).toBe(false);
+      }
+    }
+  });
+
+  test("a maker who is gone is not asked about, and a channel that cannot be reached asks about no one", async () => {
+    for (const change of [
+      { binding: PRIVATE, maker: null },
+      { binding: { ...PRIVATE, status: "left" as const } },
+      { binding: { ...PRIVATE, mode: "off" as const } },
+    ]) {
+      const { read, asked } = placesOf(change);
+      expect((await read()).block).toBe("place_unreachable");
+      expect(asked.some((line) => line.startsWith("member"))).toBe(false);
+    }
+  });
+
+  test("the maker's place in a private channel is told before the budget", async () => {
+    expect(
+      await blockOf({ binding: PRIVATE, member: "not_member", budget: null }),
+    ).toBe("place_unreachable");
   });
 });

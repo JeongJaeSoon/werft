@@ -548,7 +548,7 @@ export function slackRoutineRuns(deps: {
   fetch?: typeof fetch;
 }) {
   const { db, logger } = deps;
-  const { sessions } = slackSessionServices(deps);
+  const { sessions, channelMembers } = slackSessionServices(deps);
   const pass: Parameters<typeof runRoutinePass>[0] = {
     store: createPostgresRoutineStore(db),
     placeOf: routineRunPlaces({
@@ -557,6 +557,7 @@ export function slackRoutineRuns(deps: {
       bindings: createPostgresSurfaceBindingStore(db),
       places: createPostgresJudgmentBufferStore(db),
       apps: createPostgresSlackAppStore(db, deps.secretKey),
+      members: channelMembers,
       budgets: createPostgresTeamStore(db),
     }),
     notice: createPostgresRoutineRunNotices(db, deps.outbox),

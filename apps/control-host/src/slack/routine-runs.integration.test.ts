@@ -147,6 +147,8 @@ function useDatabase(engine: string) {
     }
     await seedSettings(db, SETTINGS);
     slack.messages.length = 0;
+    slack.conversations.length = 0;
+    slack.calls.length = 0;
     slack.failures.clear();
   }, 60_000);
   afterEach(() => close());
@@ -159,8 +161,11 @@ function useDatabase(engine: string) {
 async function agentInSlack(
   options: {
     budgetUsd?: number | null;
-    /** A private channel, approved, in place of the public one. */
-    privateChannel?: boolean;
+    /**
+     * A private channel, approved, in place of the public one: Slack lists
+     * the bot in it, and the owner unless they are said to have left.
+     */
+    privateChannel?: boolean | "owner left";
   } = {},
 ) {
   const workspaceId = randomUUID();
@@ -287,6 +292,14 @@ async function agentInSlack(
       revision: 1,
     });
     if (approved.outcome !== "resolved") throw new Error(approved.outcome);
+    slack.conversations.push({
+      id: CHANNEL,
+      name: "ops",
+      isPrivate: true,
+      isArchived: false,
+      members: [APP_ID],
+      people: options.privateChannel === true ? [PERSON] : [],
+    });
   }
   const budgetUsd = options.budgetUsd === undefined ? 100 : options.budgetUsd;
   if (budgetUsd !== null) {
@@ -541,6 +554,66 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
         teamId: TEAM,
       },
     ]);
+  });
+
+  const notInPrivateChannel: [string, () => Promise<Fixture>][] = [
+    [
+      "its maker has left",
+      () => agentInSlack({ privateChannel: "owner left" }),
+    ],
+    [
+      "Slack cannot say who is in",
+      async () => {
+        const fixture = await agentInSlack({ privateChannel: true });
+        slack.failures.set("conversations.members", "fatal_error");
+        return fixture;
+      },
+    ],
+    [
+      "its maker's Slack account is no longer linked",
+      async () => {
+        const fixture = await agentInSlack({ privateChannel: true });
+        await db
+          .delete(linkedAccounts)
+          .where(eq(linkedAccounts.userId, fixture.ownerId));
+        return fixture;
+      },
+    ],
+  ];
+  test.each(notInPrivateChannel)(
+    "a private channel's routine when %s: its time is recorded skipped as place_unreachable, with no line and no session",
+    async (_what, stage) => {
+      const fixture = await stage();
+      const routine = await routineOf(fixture);
+      expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
+      expect(
+        (await runsOf(routine.id)).map((run) => [run.state, run.reason]),
+      ).toEqual([["skipped", "place_unreachable"]]);
+      expect(await noticesOf(routine.id)).toEqual([]);
+      expect(await sessionsOf(fixture)).toEqual([]);
+      const after = await createPostgresRoutineStore(db).find(
+        fixture.workspaceId,
+        routine.id,
+      );
+      expect(after?.consecutiveMisses).toBe(1);
+    },
+  );
+
+  test("a public channel's routine runs though its maker is not in the channel", async () => {
+    const fixture = await agentInSlack();
+    slack.conversations.push({
+      id: CHANNEL,
+      name: "ops",
+      isPrivate: false,
+      isArchived: false,
+      members: [APP_ID],
+      people: [],
+    });
+    await routineOf(fixture);
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1 });
+    expect(
+      slack.calls.some((call) => call.method === "conversations.members"),
+    ).toBe(false);
   });
 
   test("the run's turn starts with the fixed first line and the routine's words", async () => {
