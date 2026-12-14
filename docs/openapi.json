@@ -53789,7 +53789,12 @@
                       "enum": [
                         "previous_run_open",
                         "server_down",
-                        "failed"
+                        "failed",
+                        "agent_stopped",
+                        "no_agent_admin",
+                        "place_unreachable",
+                        "thread_work_stopped",
+                        "budget_refused"
                       ]
                     },
                     {
