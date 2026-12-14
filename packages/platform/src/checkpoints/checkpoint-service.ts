@@ -2152,10 +2152,7 @@ function noop() {
   return undefined;
 }
 
-export type RestoreRuntime = {
-  runtime: RuntimeFingerprint;
-  alternates: readonly string[];
-};
+export type { RestoreRuntime } from "./checkpoint-restore.ts";
 
 type Problem = {
   damaged: boolean;

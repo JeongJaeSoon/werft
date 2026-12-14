@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { requestPlace } from "./access-control/session-shares.ts";
 import type { Database } from "./queries.ts";
@@ -13,6 +14,12 @@ import {
   users,
   workspaces,
 } from "./schema.ts";
+import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
+import { slackSessionInputParticipation } from "./surface/session-input-participation.ts";
+import {
+  slackAcceptanceStage,
+  slackStart,
+} from "./testing/slack-acceptance.ts";
 
 // Whose tool permission or question request is: the person of the turn that
 // asked (its root for a push follow-up), else
@@ -178,5 +185,76 @@ describe("the requester of a request's place", () => {
     expect(await of(id, randomUUID())).toBeNull();
     expect(await of("toolu_missing")).toBeNull();
     expect(await of(id, "not-a-uuid")).toBeNull();
+  });
+});
+
+// A routine's run can go into a session a person opened, in that session's
+// thread: the place is the asking turn's, not the session's.
+describe("the place of a request in a public channel session a person opened", () => {
+  let client: PGlite;
+  let db: Database;
+  let ownerId: string;
+  let sessionId: string;
+  let personTurnId: number;
+
+  beforeAll(async () => {
+    client = await migratedPGlite();
+    db = drizzle(client, { schema }) as unknown as Database;
+    const made = await createPostgresSessionUnitOfWork(
+      db,
+      slackSessionInputParticipation,
+    ).acceptInputAtomic(slackStart(await slackAcceptanceStage(db)));
+    if (made.outcome !== "accepted") throw new Error(made.outcome);
+    sessionId = made.response.session_id;
+    const [session] = await db
+      .select({ ownerId: sessions.ownerId })
+      .from(sessions)
+      .where(eq(sessions.id, sessionId));
+    ownerId = session?.ownerId ?? "";
+    const [first] = await db
+      .select({ id: turns.id })
+      .from(turns)
+      .where(eq(turns.sessionId, sessionId))
+      .orderBy(asc(turns.sequence));
+    personTurnId = first?.id ?? 0;
+  }, 60_000);
+
+  afterAll(() => client.close());
+
+  async function askedBy(turnId: number) {
+    const requestId = `toolu_${randomUUID()}`;
+    await db.insert(pendingRequests).values({
+      requestId,
+      sessionId,
+      turnId,
+      attemptId: "attempt-1",
+      kind: "question",
+      payload: { questions: [] },
+      inputHash: "h",
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    return requestPlace(db, async () => [], ownerId, sessionId, requestId);
+  }
+
+  test("a question a routine's turn asked goes where only the agent's admins answer", async () => {
+    const [routineTurn] = await db
+      .insert(turns)
+      .values({
+        sessionId,
+        sequence: 2,
+        message: "the weekly summary",
+        status: "running",
+        requesterKind: "routine",
+        requesterId: randomUUID(),
+      })
+      .returning({ id: turns.id });
+    expect(await askedBy(routineTurn?.id ?? 0)).toMatchObject({
+      place: "scheduled",
+      requesterUserId: null,
+    });
+  });
+
+  test("a question the person's turn of the same session asked stays in the public channel", async () => {
+    expect((await askedBy(personTurnId))?.place).toBe("public_channel");
   });
 });

@@ -3,6 +3,7 @@ import {
   canRestoreCheckpoint,
   configuredImageRuntimesFromEnv,
   launchableImagesFor,
+  restorableRuntimesFor,
   runtimeVersionsOf,
   sameCombination,
   selectWorkerImage,
@@ -470,6 +471,86 @@ describe("selectWorkerImage", () => {
       expect(sameCombination(v2, { ...v2, restorableSchemes: [2] })).toBe(true);
       expect(canRestoreCheckpoint(v2, current)).toBe(true);
       expect(canRestoreCheckpoint(current, v2)).toBe(false);
+    });
+  });
+
+  describe("an image that names an earlier SDK and CLI build it resumes", () => {
+    const named = {
+      ...current,
+      restorableRuntimes: [
+        { sdkVersion: previous.sdkVersion, cliVersion: previous.cliVersion },
+      ],
+    };
+
+    test("takes a checkpoint sealed on that build, ahead of that build's own image", () => {
+      expect(
+        selectWorkerImage({ kind: "recorded", runtime: previous }, [
+          { image: "worker@sha256:new", runtime: named },
+          { image: "worker@sha256:old", runtime: previous },
+        ]),
+      ).toEqual({
+        kind: "selected",
+        image: "worker@sha256:new",
+        runtime: named,
+      });
+      expect(
+        selectWorkerImage({ kind: "recorded", runtime: previous }, [
+          { image: "worker@sha256:new", runtime: named },
+        ]),
+      ).toMatchObject({ kind: "selected", image: "worker@sha256:new" });
+    });
+
+    test("without the name the checkpoint stays on its own build's image, or stops", () => {
+      expect(
+        selectWorkerImage({ kind: "recorded", runtime: previous }, images),
+      ).toMatchObject({ kind: "selected", image: "worker@sha256:old" });
+      expect(
+        selectWorkerImage({ kind: "recorded", runtime: previous }, [
+          { image: "worker@sha256:new", runtime: current },
+        ]),
+      ).toMatchObject({ kind: "none", reason: "incompatible_checkpoint" });
+    });
+
+    test("is directional, and still holds the build's scheme and engine", () => {
+      expect(canRestoreCheckpoint(named, previous)).toBe(true);
+      expect(
+        canRestoreCheckpoint(
+          {
+            ...previous,
+            restorableRuntimes: [
+              { sdkVersion: current.sdkVersion, cliVersion: "2.1.999" },
+            ],
+          },
+          current,
+        ),
+      ).toBe(false);
+      expect(canRestoreCheckpoint(previous, named)).toBe(false);
+      expect(
+        canRestoreCheckpoint(named, { ...previous, profileDigestScheme: 2 }),
+      ).toBe(false);
+      expect(
+        canRestoreCheckpoint(named, { ...previous, engine: "codex" }),
+      ).toBe(false);
+      expect(
+        canRestoreCheckpoint(named, { ...previous, cliVersion: "2.1.271" }),
+      ).toBe(false);
+    });
+
+    test("the server hands a worker what the images of its build name", () => {
+      const rebuilt = {
+        ...current,
+        restorableRuntimes: [{ sdkVersion: "0.3.260", cliVersion: "2.1.260" }],
+      };
+      expect(
+        restorableRuntimesFor([named, rebuilt, previous], current),
+      ).toEqual([
+        { sdkVersion: previous.sdkVersion, cliVersion: previous.cliVersion },
+        { sdkVersion: "0.3.260", cliVersion: "2.1.260" },
+      ]);
+      expect(restorableRuntimesFor([named, rebuilt], previous)).toEqual([]);
+      expect(
+        restorableRuntimesFor([named], { ...current, engine: "codex" }),
+      ).toEqual([]);
     });
   });
 
