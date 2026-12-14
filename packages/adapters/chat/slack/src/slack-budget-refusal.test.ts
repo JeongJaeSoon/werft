@@ -80,6 +80,36 @@ test("a refused turn's notice says whose limit, never to try again: the first in
   ]);
 });
 
+test("a refusal only the call's reserve made names its cost in each language; one an older image kept reads as the limit reached", async () => {
+  const reserved = (locale: "ko" | "en" | "ja", reserveCost?: string) =>
+    turn(1, {
+      locale,
+      budgetRefusal: {
+        owner: "team",
+        first: true,
+        ...(reserveCost === undefined ? {} : { reserveCost }),
+      },
+    });
+  const textOf = async (t: SurfaceUnansweredTurn) =>
+    (await rowsFor([t])).map((row) => row.text);
+  expect(await textOf(reserved("ko", "2.867200"))).toEqual([
+    "이번 호출의 최대 예상 비용($2.87)이 남은 예산 기준을 넘어 모델을 부르지 않았어요",
+  ]);
+  expect(await textOf(reserved("en", "2.867200"))).toEqual([
+    "This call's highest expected cost ($2.87) goes past what is left of the budget, so the model was not called",
+  ]);
+  expect(await textOf(reserved("ja", "2.867200"))).toEqual([
+    "この呼び出しの最大見込み費用（$2.87）が予算の残りの基準を超えるため、モデルを呼び出しませんでした",
+  ]);
+  // A session's notice names no mention: its task is already someone's request.
+  expect((await textOf(reserved("en", "2.867200")))[0]).not.toContain(
+    "Mention",
+  );
+  expect(await textOf(reserved("ko"))).toEqual([
+    "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀려요",
+  ]);
+});
+
 test("a direct message hears every refusal in the thread", async () => {
   const rows = await rowsFor([
     turn(2, {

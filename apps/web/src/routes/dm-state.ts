@@ -185,6 +185,8 @@ export type Outcome =
   | {
       readonly kind: "ended";
       readonly reason: Exclude<DmTurnEndReason, "decided">;
+      /** A `budget` end the call's reserve alone caused: what it reserved. */
+      readonly reserveCost?: string;
     }
   | { readonly kind: "notStarted"; readonly reason: DmNotStartedReason }
   | { readonly kind: "none" };
@@ -217,7 +219,11 @@ export function outcomeOf(
     if (turn.decision !== null) return { kind: "handedToTask" };
     return { kind: "ended", reason: "failed" };
   }
-  return { kind: "ended", reason: turn.end_reason };
+  // An older server leaves the reserve out: the turn reads as limit reached.
+  const reserveCost = turn.refusal_reserve_cost_usd;
+  return turn.end_reason === "budget" && reserveCost != null
+    ? { kind: "ended", reason: "budget", reserveCost }
+    : { kind: "ended", reason: turn.end_reason };
 }
 
 /** The wait line under "answering", or none. */

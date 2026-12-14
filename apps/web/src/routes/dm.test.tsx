@@ -440,6 +440,20 @@ describe("웹 DM 화면", () => {
       ],
       [message({ turns: [ended("budget")] }), dmKo["dm.ended.budget"], true],
       [
+        message({
+          turns: [ended("budget", { refusal_reserve_cost_usd: "2.871234" })],
+        }),
+        "이번 호출의 최대 예상 비용($2.87)이 남은 예산 기준을 넘어 답하지 못했습니다.",
+        true,
+      ],
+      [
+        message({
+          turns: [ended("budget", { refusal_reserve_cost_usd: null })],
+        }),
+        dmKo["dm.ended.budget"],
+        true,
+      ],
+      [
         message({ turns: [ended("dm_turned_off")] }),
         dmKo["dm.ended.dmTurnedOff"],
         false,
@@ -509,6 +523,8 @@ describe("웹 DM 화면", () => {
     expect(notes[0]?.textContent).not.toContain(dmKo["dm.wait.queued"]);
     // An earlier failed try does not show once a later one runs.
     expect(notes[2]?.textContent).not.toContain(dmKo["dm.ended.notTaken"]);
+    // Blocked by the reserve does not also say the budget is used up.
+    expect(notes[4]?.textContent).not.toContain(dmKo["dm.ended.budget"]);
   });
 
   for (const [locale, dmOff, canStart] of [

@@ -291,8 +291,12 @@ export type SessionDetailRecord = Omit<SessionDetail, "runtime"> & {
   holds_execution: boolean;
   // Whose budget account refused one of the session's calls since its last
   // completed turn; null when none did. The service makes it `attention`
-  // only below the session's own limit, which outranks it.
-  budget_account_refused: BudgetOwnerKind | null;
+  // only below the session's own limit, which outranks it. `reserveCostUsd`:
+  // only the call's reserve took the account over its line, at that cost.
+  budget_account_refused: {
+    owner: BudgetOwnerKind;
+    reserveCostUsd: number | null;
+  } | null;
   // Which of the session's own limits refused a call at its open since its
   // last completed turn; null when none did. Never exposed as is.
   session_limit_refused: SessionRefusedLimit | null;

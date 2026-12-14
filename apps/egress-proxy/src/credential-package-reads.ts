@@ -4,6 +4,7 @@ import type { EgressGrant } from "./credential-grant.ts";
 import type { Reply } from "./credential-replies.ts";
 import type { ProxyLogger } from "./logger.ts";
 import {
+  cutoffOf,
   etagOf,
   type HeldRelease,
   heldReply,
@@ -26,6 +27,11 @@ import {
   withholdYoungList,
 } from "./package-age-registries.ts";
 import type { PackageHold } from "./package-hold-report.ts";
+import {
+  isPypiJson,
+  pypiAnswerForWorker,
+  withholdYoungFiles,
+} from "./pypi-index.ts";
 
 /** A registry's answers as the worker gets them, young releases held back. */
 export function createPackageReads({
@@ -262,7 +268,9 @@ export function createPackageReads({
       return null;
     }
     let at = releaseTimes.get(read.registry, read.name, read.version);
-    if (at === undefined) {
+    // PyPI's file host names no release time: only its index, read before.
+    const pypi = read.registry === "pypi";
+    if (at === undefined && !pypi) {
       const times = await lookup();
       if (times !== null) {
         releaseTimes.remember(read.registry, read.name, times);
@@ -276,7 +284,7 @@ export function createPackageReads({
         version: read.version,
       });
       return reply(
-        502,
+        pypi ? 403 : 502,
         `the release age of ${read.name}@${read.version} could not be confirmed`,
         "packages",
       );
@@ -370,8 +378,73 @@ export function createPackageReads({
     return new Response(body, { status: response.status, headers });
   }
 
+  /**
+   * PyPI's answer with its file links on the packages route. While releases
+   * wait, only its JSON index is read, with the young files left out and
+   * their versions' times kept for the files' downloads.
+   */
+  async function pypiForWorker(
+    response: Response,
+    headers: Headers,
+    request: Request,
+    fields: Readonly<Record<string, unknown>>,
+    days?: number,
+  ): Promise<Response> {
+    let filter: ((text: string) => string | null) | undefined;
+    if (days !== undefined) {
+      const contentType = response.headers.get("content-type");
+      if (!isPypiJson(contentType)) {
+        await response.body?.cancel();
+        logger.warn("Credential route package path not judged", {
+          ...fields,
+          content_type: contentType,
+        });
+        return reply(
+          403,
+          "the packages route reads PyPI's release ages from its JSON index alone (Accept: application/vnd.pypi.simple.v1+json)",
+          "packages",
+        );
+      }
+      const cutoff = cutoffOf(days, Date.now());
+      filter = (text) => {
+        const filtered = withholdYoungFiles(text, cutoff);
+        if (filtered === null) return null;
+        for (const [name, times] of filtered.times) {
+          releaseTimes.remember("pypi", name, times);
+        }
+        if (filtered.held.length > 0) {
+          logger.info("Credential route releases withheld", {
+            ...fields,
+            package: filtered.name,
+            min_release_age_days: days,
+            withheld: filtered.held.length,
+            versions: filtered.held.slice(0, 20),
+          });
+        }
+        return filtered.text;
+      };
+    }
+    const answer = await pypiAnswerForWorker(
+      response,
+      headers,
+      request,
+      filter,
+    );
+    if (answer !== null) return answer;
+    logger.warn("Credential route PyPI answer unusable", {
+      ...fields,
+      status: response.status,
+    });
+    return reply(
+      502,
+      "the registry's answer could not be pointed at the packages route",
+      "packages",
+    );
+  }
+
   return {
     listingForWorker,
+    pypiForWorker,
     releaseTimesAt,
     refusedYoung,
     manifestForWorker,

@@ -1,6 +1,11 @@
 {
+<<<<<<<< HEAD:packages/db/migrations/meta/0516_snapshot.json
   "id": "e6738788-b25d-44cb-9024-999c9e83f189",
   "prevId": "ca769738-be63-493b-bad1-85cf2f143768",
+========
+  "id": "0f2bccb9-65a3-41b8-abef-10fc4d21e4af",
+  "prevId": "f9e51f12-038c-4961-a08c-bd9012adcc04",
+>>>>>>>> origin/main:packages/db/migrations/meta/0517_snapshot.json
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -7176,6 +7181,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "refused_reserve_cost_usd": {
+          "name": "refused_reserve_cost_usd",
+          "type": "numeric(14, 6)",
+          "primaryKey": false,
+          "notNull": false
+        },
         "waited_on_provider": {
           "name": "waited_on_provider",
           "type": "boolean",
@@ -11165,6 +11176,12 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
+        },
+        "network": {
+          "name": "network",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -11251,6 +11268,10 @@
         "catalog_repositories_version_check": {
           "name": "catalog_repositories_version_check",
           "value": "\"catalog_repositories\".\"version\" >= 1"
+        },
+        "catalog_repositories_network_check": {
+          "name": "catalog_repositories_network_check",
+          "value": "\"catalog_repositories\".\"network\" IN ('public', 'private')"
         },
         "catalog_repositories_console_id_check": {
           "name": "catalog_repositories_console_id_check",

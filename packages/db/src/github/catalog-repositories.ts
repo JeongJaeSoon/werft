@@ -10,7 +10,10 @@ import { holdsRight, lockedRole } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { agentReleases, agents, catalogRepositories } from "../schema.ts";
 import { insertPrincipalReceipt } from "../sessions/index.ts";
-import { lockSettingsGeneration } from "../sessions/installation-settings.ts";
+import {
+  lockSettingsGeneration,
+  repositoryNetworkOf,
+} from "../sessions/installation-settings.ts";
 import { notDeleted } from "../soft-delete.ts";
 
 type Row = typeof catalogRepositories.$inferSelect;
@@ -139,7 +142,11 @@ export function createPostgresCatalogRepositoryStore(
             .where(githubAppRows)
             .orderBy(asc(catalogRepositories.id));
           if (rows.length === 0) return null;
-          return rows.filter((row) => row.removedAt === null).map(rowOf);
+          // The network only here: what grants read, not what the console
+          // lists.
+          return rows
+            .filter((row) => row.removedAt === null)
+            .map((row) => ({ ...rowOf(row), ...repositoryNetworkOf(row) }));
         },
         { isolationLevel: "repeatable read", accessMode: "read only" },
       );

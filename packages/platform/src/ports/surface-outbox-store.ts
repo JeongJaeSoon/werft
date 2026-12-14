@@ -434,9 +434,15 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
    * refusal while the limit holds (no told refusal on an earlier turn since
    * the last completed one, in the same UTC month), told in the thread; a
    * later one goes only to the person who asked, except in a direct message.
-   * Null or absent otherwise.
+   * `reserveCost`: the call's reserved cost (a decimal string) when only that
+   * reserve took the account over its line; null when it spent to the line,
+   * or an older image kept the refusal. Null or absent otherwise.
    */
-  budgetRefusal?: { owner: BudgetOwnerKind; first: boolean } | null;
+  budgetRefusal?: {
+    owner: BudgetOwnerKind;
+    first: boolean;
+    reserveCost?: string | null;
+  } | null;
   /**
    * Which of the session's own limits refused a call of the turn, as
    * recordSessionLimitRefusal kept it on the turn; null or absent when none

@@ -380,7 +380,12 @@ function TurnTable({
                 ) : null}
                 {row.refusal ? (
                   <Text variant="meta" className="whitespace-normal">
-                    {t(REFUSAL_LABEL[row.refusal])}
+                    {row.refusal === "budget" &&
+                    row.refusal_reserve_cost_usd != null
+                      ? t("agent.conversations.refusal.budgetReserve", {
+                          cost: format.usd(row.refusal_reserve_cost_usd),
+                        })
+                      : t(REFUSAL_LABEL[row.refusal])}
                   </Text>
                 ) : null}
                 {!row.limit &&
