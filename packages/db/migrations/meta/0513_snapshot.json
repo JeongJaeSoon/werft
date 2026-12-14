@@ -1,6 +1,6 @@
 {
-  "id": "d80de7cb-2bad-492c-bba4-965cf8f14ad0",
-  "prevId": "ddd8e7e1-a335-4ab9-9cd8-2a28602d9ceb",
+  "id": "c1c949b0-5523-47ce-b341-3a4f94deae6d",
+  "prevId": "d80de7cb-2bad-492c-bba4-965cf8f14ad0",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -21474,6 +21474,102 @@
         "egress_allow_requests_value_check": {
           "name": "egress_allow_requests_value_check",
           "value": "\"egress_allow_requests\".\"port\" BETWEEN 1 AND 65535 AND \"egress_allow_requests\".\"host\" <> '' AND \"egress_allow_requests\".\"state\" IN ('open', 'allowed', 'returned') AND (\"egress_allow_requests\".\"state\" = 'open') = (\"egress_allow_requests\".\"decided_at\" IS NULL) AND (\"egress_allow_requests\".\"state\" = 'allowed') = (\"egress_allow_requests\".\"scope\" IS NOT NULL) AND (\"egress_allow_requests\".\"scope\" IS NULL OR \"egress_allow_requests\".\"scope\" IN ('workspace', 'agent')) AND (\"egress_allow_requests\".\"reason\" IS NULL OR \"egress_allow_requests\".\"state\" = 'returned')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.egress_cas": {
+      "name": "egress_cas",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "certificate": {
+          "name": "certificate",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "fingerprint": {
+          "name": "fingerprint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "not_after": {
+          "name": "not_after",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "key_version": {
+          "name": "key_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "key_nonce": {
+          "name": "key_nonce",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "key_ciphertext": {
+          "name": "key_ciphertext",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "retired_at": {
+          "name": "retired_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "egress_cas_state_key": {
+          "name": "egress_cas_state_key",
+          "columns": [
+            {
+              "expression": "state",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"egress_cas\".\"state\" <> 'retired'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "egress_cas_value_check": {
+          "name": "egress_cas_value_check",
+          "value": "\"egress_cas\".\"state\" IN ('current', 'next', 'retired') AND (\"egress_cas\".\"state\" = 'retired') = (\"egress_cas\".\"retired_at\" IS NOT NULL) AND (\"egress_cas\".\"state\" = 'retired') = (\"egress_cas\".\"key_ciphertext\" IS NULL) AND (\"egress_cas\".\"key_ciphertext\" IS NULL) = (\"egress_cas\".\"key_nonce\" IS NULL) AND (\"egress_cas\".\"key_ciphertext\" IS NULL) = (\"egress_cas\".\"key_version\" IS NULL)"
         }
       },
       "isRLSEnabled": false
