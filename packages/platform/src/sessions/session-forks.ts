@@ -38,6 +38,18 @@ export function forkNotCopied(
     : NOT_FOUND();
 }
 
+/**
+ * What opening a copied fork answers when the agent's extensions are no longer
+ * the ones the source session started with: the reason, for whoever asked to
+ * be told why nothing was opened.
+ */
+export function forkExtensionsChanged(): SessionServiceError {
+  return new SessionServiceError(
+    "CHECKPOINT_UNAVAILABLE",
+    "Nothing was opened: the agent's extensions changed after the source session started, so that session's saved work cannot be carried on in a new one",
+  );
+}
+
 // A fork is its asker's: a caller with no person behind it (a key nobody is
 // named for, a bot) has none.
 function askerOf(actor: Caller): SessionForkAsker | null {

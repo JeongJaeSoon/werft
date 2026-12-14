@@ -1,4 +1,6 @@
+import { canonicalJsonOfJson } from "@werft-ai/contracts";
 import {
+  type AcceptSessionResult,
   CHECKPOINT_ROOT_PARENT,
   FORK_REVISION,
   type ForkedCheckpoint,
@@ -264,29 +266,54 @@ export type CopiedFork = {
   sourceSessionId: string;
 };
 
+/** Why an acceptance that names a fork opens nothing. */
+type ForkUnopened = Extract<AcceptSessionResult, { outcome: `fork_${string}` }>;
+
+// A session's pinned extensions as one value: a row from before extensions
+// holds null, one created with none holds `[]`.
+const pinsOf = (extensions: unknown) => canonicalJsonOfJson(extensions ?? []);
+
 /**
- * The asker's fork, locked for the acceptance that opens it, or the status
- * that keeps it from being opened (null when they have no such fork: one of
- * another person or owner, or a caller with no person behind it). Only a
+ * The asker's fork, locked for the acceptance that opens it, or what keeps it
+ * from being opened. Its status is null when they have no such fork: one of
+ * another person or owner, or a caller with no person behind it. Only a
  * copied fork opens: before that its objects are not all there, and a session
  * made then would name a checkpoint nothing can restore.
+ *
+ * And only into a session that starts with the `extensions` its source
+ * started with. A checkpoint's fingerprint names them, and a claim offers
+ * every config a session keeps under that session's own extensions, so with
+ * other ones the copied checkpoint would match none its worker offers.
  */
 export async function lockCopiedFork(
   tx: Database,
   forkId: string,
   asker: { ownerId: string; userId: string | null },
-): Promise<CopiedFork | { status: SessionForkStatus | null }> {
+  extensions: unknown,
+): Promise<CopiedFork | ForkUnopened> {
   const { ownerId, userId } = asker;
-  if (userId === null) return { status: null };
+  const unopened = (status: SessionForkStatus | null): ForkUnopened => ({
+    outcome: "fork_not_copied",
+    status,
+  });
+  if (userId === null) return unopened(null);
   const [row] = await tx
     .select()
     .from(sessionForks)
     .where(forkOf({ ownerId, userId }, forkId))
     .limit(1)
     .for("update");
-  if (row === undefined) return { status: null };
+  if (row === undefined) return unopened(null);
   if (row.status !== "copied" || row.copied === null) {
-    return { status: row.status };
+    return unopened(row.status);
+  }
+  const [source] = await tx
+    .select({ extensions: sessions.extensions })
+    .from(sessions)
+    .where(eq(sessions.id, row.sourceSessionId))
+    .limit(1);
+  if (pinsOf(source?.extensions) !== pinsOf(extensions)) {
+    return { outcome: "fork_extensions_changed" };
   }
   return {
     copied: row.copied,
@@ -302,11 +329,14 @@ export async function lockCopiedFork(
  * to it, where it came from, and the fork's end.
  *
  * The checkpoint row is the copied manifest's, held like a locked finalize's,
- * with no parent below it. What the source checkpoint's fingerprint was
- * computed over comes with it from the source session: its repository, the
- * start snapshots a claim builds the run config from, and the configs its
- * checkpoints were made under, so the copied checkpoint still hashes to a
- * digest this session's worker can match. The session's execution generation
+ * with no parent below it. From the source session come only what the copied
+ * files and transcript need: the repository they were made in, and the
+ * configs its checkpoints were made under with the MCP servers they ran with,
+ * kept as earlier ones so the copied checkpoint still hashes to a digest this
+ * session's worker can match. Its MCP servers and platform prompt stay the
+ * ones the acceptance wrote, as for any session started now, and its
+ * extensions are the ones its source started with, or it was not opened
+ * (`lockCopiedFork`). The session's execution generation
  * starts at the last one a copied transcript part was written by, so its
  * first launch takes a later one.
  */
@@ -352,13 +382,9 @@ export async function openFork(
     .select({
       attachedRepositoryIds: sessions.attachedRepositoryIds,
       branch: sessions.branch,
-      extensions: sessions.extensions,
-      mcpStart: sessions.mcpStart,
-      platformPrompt: sessions.platformPrompt,
       repoUrl: sessions.repoUrl,
       repositoryId: sessions.repositoryId,
       repositoryMode: sessions.repositoryMode,
-      workspaceMcpStart: sessions.workspaceMcpStart,
     })
     .from(sessions)
     .where(eq(sessions.id, fork.sourceSessionId))

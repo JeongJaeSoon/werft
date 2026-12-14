@@ -118,7 +118,7 @@ import {
   settingsAgentOf,
   targetsHidden,
 } from "./receipt-agent-refs.ts";
-import { forkNotCopied } from "./session-forks.ts";
+import { forkExtensionsChanged, forkNotCopied } from "./session-forks.ts";
 import { attachedRepositoriesOf } from "./session-repository.ts";
 import { deriveSessionTitle } from "./session-title.ts";
 import { pendingField, viewerFor, viewerOf } from "./session-viewer.ts";
@@ -1123,6 +1123,9 @@ export function createSessionService(deps: {
       }
       if (result.outcome === "fork_not_copied") {
         throw forkNotCopied(result.status);
+      }
+      if (result.outcome === "fork_extensions_changed") {
+        throw forkExtensionsChanged();
       }
       return accepted(result, {
         // The agent turned private since the policy decided: a start answers

@@ -1,7 +1,8 @@
 // A forked session's first worker, on the real engine against a fake model:
 // session A runs a turn and commits a checkpoint, the copier copies it to
 // session B's place, every object of A is deleted, and B's worker — the
-// worker code as it is — restores the copy on an empty volume, remembers A's
+// worker code as it is, on another config than A ran and offered A's as an
+// earlier one — restores the copy on an empty volume, remembers A's
 // conversation, and commits its own next checkpoint.
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
@@ -152,6 +153,18 @@ function pointerStore(initial: CheckpointPointer | null = null) {
 }
 
 class ApprovingGateway extends FakeWorkerGateway {
+  /** The configs the claim offers a restore besides the one it runs. */
+  earlier: RuntimeConfig[] = [];
+
+  override async bootstrapClaim(
+    request: Parameters<FakeWorkerGateway["bootstrapClaim"]>[0],
+  ) {
+    const claimed = await super.bootstrapClaim(request);
+    return this.earlier.length === 0
+      ? claimed
+      : { ...claimed, restore_runtime_configs: this.earlier };
+  }
+
   override async registerPending(
     request: RegisterPendingRequest,
   ): Promise<RegisterPendingResponse> {
@@ -350,7 +363,7 @@ for (const [name, enabled, createBucket] of backends) {
   (enabled ? describe : describe.skip)(
     `a forked session's first worker (${name})`,
     () => {
-      test("restores the copied checkpoint with the source session's files and conversation, the source's objects gone, and commits its own next one", async () => {
+      test("restores the copied checkpoint with the source session's files and conversation, the source's objects gone, on another config than the source ran, and commits its own next one", async () => {
         isolated = await createIsolatedWorkspace({ prefix: "fork-" });
         const { home, root, workspace } = isolated;
         await rm(workspace, { force: true, recursive: true });
@@ -470,13 +483,17 @@ for (const [name, enabled, createBucket] of backends) {
         await mkdir(workspace);
         const homeB = join(root, "home-b");
         await mkdir(homeB);
+        // The agent's settings changed since A started: B runs another config,
+        // and its claim offers the one A's checkpoint was made under, as the
+        // gateway does from what the fork kept of its source.
         const gatewayB = new ApprovingGateway({
           checkpoints: servedBy(serviceOf(pointersB.store), pointersB.commit),
-          runtimeConfig,
+          runtimeConfig: { ...runtimeConfig, tools: ["Bash", "Read"] },
           sessionId: B,
           workspace: descriptor,
           restore: ref,
         });
+        gatewayB.earlier = [runtimeConfig];
         gatewayB.enqueue("now say what you did");
         const recorded = recorder();
         const before = server.requests.length;

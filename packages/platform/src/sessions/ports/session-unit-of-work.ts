@@ -154,7 +154,9 @@ export type AcceptSessionInput = {
    * Opens the session a copied fork (session_forks) waits to be: the session
    * takes the fork's id and its copied checkpoint as its first, in this one
    * transaction, and `linkId` names a surface link reserved for it, filled
-   * in the same. A fork not copied yet opens nothing (`fork_not_copied`).
+   * in the same. A fork not copied yet opens nothing (`fork_not_copied`), and
+   * neither does one whose session would start with other extensions than
+   * its source ran with (`fork_extensions_changed`).
    */
   fork?: { id: string; linkId?: string };
   message: string;
@@ -164,6 +166,8 @@ export type AcceptSessionInput = {
 export type AcceptSessionResult =
   /** `status` is where the fork stands; null when the owner has no such fork. */
   | { outcome: "fork_not_copied"; status: SessionForkStatus | null }
+  /** A copied fork, left copied: no checkpoint of its source would restore. */
+  | { outcome: "fork_extensions_changed" }
   | { outcome: "accepted" | "replayed"; response: CreateSessionResponse }
   | { outcome: "conflict" | "unsupported" }
   | { outcome: "actor_inactive" }

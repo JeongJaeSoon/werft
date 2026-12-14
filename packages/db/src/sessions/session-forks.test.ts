@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
+import type { RuntimeConfig, SessionExtension } from "@werft-ai/contracts";
 import {
   type AcceptSessionInput,
   CHECKPOINT_ROOT_PARENT,
@@ -32,8 +33,9 @@ import {
   users,
 } from "../schema.ts";
 import { commitCheckpoint } from "../testing/checkpoints.ts";
-import { testWorkerGateway } from "../testing/gateway.ts";
+import { testWorkerGateway, workerOf } from "../testing/gateway.ts";
 import { launchSession } from "../testing/launches.ts";
+import { person } from "../testing/people.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
 import { claimedSession, sessionClaim } from "../testing/sessions.ts";
 import {
@@ -609,6 +611,240 @@ describe("opening a fork's session", () => {
         auth: claimed.runtime_config.provider.auth,
       },
     });
+  });
+
+  test("it keeps the MCP servers and platform prompt a session started now gets, and none of its source's", async () => {
+    const fork = await copiedFork();
+    const stale = {
+      mcpStart: { servers: ["only-on-the-source"] },
+      platformPrompt: { text: "only on the source" },
+      workspaceMcpStart: { servers: ["only-on-the-source"] },
+    };
+    await db
+      .update(sessions)
+      .set(stale as never)
+      .where(eq(sessions.id, source));
+    const accept = createPostgresSessionUnitOfWork(db);
+    const startSnapshots = async (id: string) => {
+      const [row] = await db
+        .select({
+          mcpStart: sessions.mcpStart,
+          platformPrompt: sessions.platformPrompt,
+          workspaceMcpStart: sessions.workspaceMcpStart,
+        })
+        .from(sessions)
+        .where(eq(sessions.id, id));
+      return row;
+    };
+
+    await accept.acceptInputAtomic(await openInput(fork.id));
+    const { fork: _fork, ...plain } = await openInput(fork.id);
+    const started = await accept.acceptInputAtomic({
+      ...plain,
+      idempotencyKey: randomUUID(),
+    });
+    if (started.outcome !== "accepted") throw new Error(started.outcome);
+
+    expect(await startSnapshots(fork.id)).toEqual(
+      await startSnapshots(started.response.session_id),
+    );
+    expect(await startSnapshots(fork.id)).not.toEqual(stale as never);
+    // The source is read, never written.
+    expect(await startSnapshots(source)).toEqual(stale as never);
+  });
+
+  test("opened after its agent's MCP servers changed, the session runs the servers a session started now gets, and its worker is offered the config the copied checkpoint was made under, with the server its source ran with", async () => {
+    // A source of a workspace, whose claim ran a workspace server.
+    const workspaceId = randomUUID();
+    const agentReleaseId = await makeFixtureRelease(db, { workspaceId });
+    const by = await person(db, workspaceId, "admin");
+    const start = {
+      limits: { storageLimitBytes: 1e15 },
+      principal: by,
+      agentReleaseId,
+      model: TEST_MODEL,
+      repository: "none" as const,
+      message: "do it on v2 too",
+    };
+    const accept = createPostgresSessionUnitOfWork(db);
+    const first = await accept.acceptInputAtomic({
+      ...start,
+      idempotencyKey: randomUUID(),
+      payloadHash: randomUUID(),
+    });
+    if (first.outcome !== "accepted") throw new Error(first.outcome);
+    source = first.response.session_id;
+    await db
+      .update(sessions)
+      .set({
+        workspaceMcpStart: {
+          servers: [
+            {
+              id: randomUUID(),
+              name: "wiki",
+              url: "https://wiki.example.invalid/mcp",
+              tools: ["mcp__wiki__read"],
+            },
+          ],
+        },
+      })
+      .where(eq(sessions.id, source));
+    const claim = async (sessionId: string) => {
+      const launch = await launchSession(db, { sessionId });
+      const claimed = await gateway.bootstrapClaim(
+        { kind: "bootstrap" },
+        {
+          execution_id: launch.executionId,
+          execution_generation: launch.generation,
+          credential: { kind: "launch_nonce", nonce: launch.nonce },
+          capabilities: { workspace_mcp: true },
+        },
+      );
+      return { claimed, worker: workerOf(claimed, launch.executionId) };
+    };
+    const ran = await claim(source);
+    const { kind: _kind, ...held } = ran.worker.principal as Extract<
+      typeof ran.worker.principal,
+      { kind: "session" }
+    >;
+    fence = held;
+    await commitSource(0);
+    const made = await forks.request({
+      asker: { ownerId: by.ownerId, userId: by.actor?.userId as string },
+      firstInput: start.message,
+      requestKey: randomUUID(),
+      sourceSessionId: source,
+    });
+    if (made.outcome !== "requested") throw new Error(made.outcome);
+    const checkpoint = copiedCheckpoint(made.fork.id);
+    await forks.recordCopy(made.fork.id, { status: "copied", checkpoint });
+
+    // By now the workspace has no server on: a session started now runs none.
+    expect(
+      await accept.acceptInputAtomic({
+        ...start,
+        idempotencyKey: made.fork.id,
+        payloadHash: made.fork.id,
+        fork: { id: made.fork.id },
+      }),
+    ).toMatchObject({ outcome: "accepted" });
+    const { claimed } = await claim(made.fork.id);
+
+    const serversOf = (config: RuntimeConfig) =>
+      (config.mcp_servers ?? []).map(({ name }) => name);
+    // Every token of a config under one value: only the claims' tokens differ.
+    const tokenless = (config: RuntimeConfig): RuntimeConfig => ({
+      ...config,
+      provider: {
+        ...config.provider,
+        auth: { kind: "egress_token", token: "any" },
+      },
+      ...(config.mcp_servers === undefined
+        ? {}
+        : {
+            mcp_servers: config.mcp_servers.map((server) => ({
+              ...server,
+              access: { kind: "egress_token" as const, token: "any" },
+            })),
+          }),
+    });
+    const madeUnder = ran.claimed.runtime_config;
+    expect(serversOf(madeUnder)).toEqual(["wiki"]);
+    expect(madeUnder.tools).toContain("mcp__wiki__read");
+    expect(serversOf(claimed.runtime_config)).toEqual([]);
+    expect(claimed.runtime_config.tools).not.toContain("mcp__wiki__read");
+    expect(claimed.restore).toMatchObject({
+      revision: FORK_REVISION,
+      manifest_ref: checkpoint.manifestRef,
+    });
+    expect(
+      (claimed.restore_runtime_configs ?? []).map(tokenless),
+    ).toContainEqual(tokenless(madeUnder));
+    // What else a checkpoint's fingerprint reads of a claim.
+    expect(claimed.principal.owner_scope).toEqual(
+      ran.claimed.principal.owner_scope,
+    );
+    expect(claimed.workspace.repository).toEqual(
+      ran.claimed.workspace.repository,
+    );
+  });
+
+  test("opened into a session that would start with other extensions than its source started with, a copied fork opens nothing: no session, and the fork stays copied", async () => {
+    const fork = await copiedFork();
+    const pin = (name: string): SessionExtension => ({
+      bundle_id: randomUUID(),
+      name,
+      digest: digest(),
+      scope: "agent",
+    });
+    const started = [pin("review")];
+    await db
+      .update(sessions)
+      .set({ extensions: started })
+      .where(eq(sessions.id, source));
+    const before = await sessionCount();
+    const accept = createPostgresSessionUnitOfWork(db);
+    const open = async (extensions?: SessionExtension[]) =>
+      accept.acceptInputAtomic({
+        ...(await openInput(fork.id)),
+        ...(extensions === undefined ? {} : { extensions }),
+      });
+
+    // None, the same name under another digest, and one more than it had.
+    for (const now of [
+      undefined,
+      [],
+      [pin("review")],
+      [...started, pin("lint")],
+    ]) {
+      expect(await open(now)).toEqual({ outcome: "fork_extensions_changed" });
+    }
+
+    expect(await sessionCount()).toBe(before);
+    expect(
+      await db.select().from(sessions).where(eq(sessions.id, fork.id)),
+    ).toEqual([]);
+    expect(await forkRow(fork.id)).toMatchObject({
+      status: "copied",
+      failureReason: null,
+      firstInput: "do it on v2 too",
+    });
+    // With the ones its source started with, it opens.
+    expect(await open(started)).toMatchObject({ outcome: "accepted" });
+    const [row] = await db
+      .select({ extensions: sessions.extensions })
+      .from(sessions)
+      .where(eq(sessions.id, fork.id));
+    expect(row?.extensions).toEqual(started);
+  });
+
+  test("a source that started with no extensions, whether its row holds none or nothing, opens into a session that starts with none", async () => {
+    const accept = createPostgresSessionUnitOfWork(db);
+    const first = await copiedFork();
+    const second = await requested(randomUUID());
+    if (second.outcome !== "requested") throw new Error(second.outcome);
+    await forks.recordCopy(second.fork.id, {
+      status: "copied",
+      checkpoint: copiedCheckpoint(second.fork.id),
+    });
+
+    // A row from before extensions holds null; one created with none, `[]`.
+    const none: SessionExtension[] = [];
+    for (const [forkId, held, now] of [
+      [first.id, null, { extensions: none }],
+      [second.fork.id, none, {}],
+    ] as const) {
+      await db
+        .update(sessions)
+        .set({ extensions: held })
+        .where(eq(sessions.id, source));
+      expect(
+        await accept.acceptInputAtomic({
+          ...(await openInput(forkId)),
+          ...now,
+        }),
+      ).toMatchObject({ outcome: "accepted" });
+    }
   });
 
   test("opened by anyone but the person who asked, a copied fork is not there: no session, and the fork stays copied for its asker", async () => {
