@@ -194,6 +194,28 @@ describe("PostgresSchedulerStore", () => {
     expect(second?.executionId).not.toBe(first.executionId);
   });
 
+  // A forked session's row: no execution yet, and the generation its copied
+  // transcript parts end at.
+  test("a session whose row starts past its executions launches past the row, then follows its executions", async () => {
+    const sessionId = await insertUnassigned({ executionGeneration: 5 });
+    const reserve = () =>
+      store.reserveLaunch({
+        ...SPEC,
+        backend: "local_docker",
+        now: NOW,
+        sessionId,
+        slotLimit: 10,
+      });
+
+    const first = await reserve();
+    if (!first) throw new Error("no intent");
+    expect(first).toMatchObject({ generation: 6, sessionId });
+
+    // The row still says 5: only a claim moves it.
+    await store.confirmExecutionGone(first.executionId, NOW, null);
+    expect(await reserve()).toMatchObject({ generation: 7, sessionId });
+  });
+
   test("reserveLaunch stamps the launch on the database clock, not the scheduler's", async () => {
     const sessionId = await insertUnassigned();
     const before = Date.now();

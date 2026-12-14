@@ -216,6 +216,12 @@ export const sessions = pgTable(
       "checkpoint_collection_settled_at",
       { withTimezone: true },
     ),
+    // The session and the checkpoint revision this session's first checkpoint
+    // was copied from (session_forks); both null on every other session.
+    // Written with the row and never changed. No foreign key: the record
+    // outlives what the source keeps.
+    forkedFromSessionId: uuid("forked_from_session_id"),
+    forkedFromRevision: integer("forked_from_revision"),
     podId: text("pod_id"),
     pinned: boolean().notNull().default(false),
     lastTurnAt: timestamp("last_turn_at", { withTimezone: true }),
@@ -380,6 +386,13 @@ export const sessions = pgTable(
     // as restore_runtime_configs, so an older checkpoint still hashes to a
     // digest a worker can match. Null while the session ran one config only.
     legacyRuntimeConfigs: jsonb("legacy_runtime_configs").$type<unknown>(),
+    // The agent release a turn boundary last could not pin the session to,
+    // and why (`ReleaseUnappliedReason`): the session's thread is told once
+    // for each such release, and the session keeps running the one it holds.
+    // Both null once it is pinned to a release, and on a session never held
+    // back. No foreign key, as `attempts.agent_release_id`.
+    releaseUnappliedId: text("release_unapplied_id"),
+    releaseUnappliedReason: text("release_unapplied_reason"),
     // The people whose personal memory this session has read. Only its owner
     // may share or hand it over, and what it produces carries them as taint.
     personalSubjects: uuid("personal_subjects")
