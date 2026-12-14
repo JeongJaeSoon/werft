@@ -1879,7 +1879,7 @@ describe("the object store route's answers", () => {
       });
     });
 
-    test("own hosts it cannot tell are 503, never a grant without them", async () => {
+    test("own hosts it cannot tell are 503, never a grant without them, and the proxy may ask again", async () => {
       for (const deny of [null, []]) {
         expect(
           await upstreamOf(
@@ -1888,7 +1888,10 @@ describe("the object store route's answers", () => {
           ),
         ).toMatchObject({
           status: 503,
-          body: { details: { reason_code: "private_deny_unavailable" } },
+          body: {
+            retryable: true,
+            details: { reason_code: "private_deny_unavailable" },
+          },
         });
       }
     });
