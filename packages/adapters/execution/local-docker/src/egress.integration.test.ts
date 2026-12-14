@@ -1271,9 +1271,11 @@ console.log("TLS " + response.status + " " + (await response.text()));
       // daemon forwarding to the resolvers the host was given.
       // A records only: worker networks carry no IPv6, and busybox otherwise
       // also asks AAAA and fails the whole lookup when that half is refused.
+      // Every name ends in a dot, so the runner's search domain is never
+      // appended to it.
       const lookups = [
-        "nslookup -type=a -timeout=3 example.com",
-        "nslookup -type=a -timeout=3 example.com 1.1.1.1",
+        "nslookup -type=a -timeout=3 example.com.",
+        "nslookup -type=a -timeout=3 example.com. 1.1.1.1",
       ];
       const answered = /Name:\s+example\.com/;
       // Controls: Docker's DNS is up on A's network, and from a network that
@@ -1281,10 +1283,13 @@ console.log("TLS " + response.status + " " + (await response.text()));
       // are the network's doing and not a dead resolver.
       const proxyLookup = await execIn(
         lateral.a,
-        `nslookup -type=a -timeout=3 ${proxyName}`,
+        `nslookup -type=a -timeout=3 ${proxyName}.`,
       );
-      expect(proxyLookup.output).toContain(proxyName);
-      expect(proxyLookup.output).not.toContain("can't find");
+      expect(proxyLookup.output).toMatch(
+        new RegExp(
+          `Name:\\s+${proxyName}\\.?\\s+Address:?\\s+\\d+\\.\\d+\\.\\d+\\.\\d+`,
+        ),
+      );
       expect(proxyLookup.exitCode).toBe(0);
       for (const lookup of lookups) {
         const outer = await probe(lookup, [], outerNetwork);
