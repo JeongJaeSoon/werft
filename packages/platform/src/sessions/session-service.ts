@@ -737,7 +737,7 @@ export function createSessionService(deps: {
               reason: `The session has reached its ${reachedLimits(spend, budget)}; queued messages will not run and a pending resume will not launch`,
             }
           : null) ??
-        (budget_account_refused === null
+        (budget_account_refused == null
           ? null
           : {
               code: "BUDGET_EXCEEDED",

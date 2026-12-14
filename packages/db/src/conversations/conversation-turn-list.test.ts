@@ -861,6 +861,7 @@ describe("an agent's conversation turns, for its admins", () => {
         "place",
         "read_tools",
         "refusal",
+        "refusal_reserve_cost_usd",
         "requester",
         "slack_thread",
         "started_at",
