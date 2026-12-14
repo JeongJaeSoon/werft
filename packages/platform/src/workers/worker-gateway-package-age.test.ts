@@ -14,6 +14,8 @@ const AGENT = "0b7c6d5e-4f3a-4b2c-9d1e-0f9a8b7c6d5e";
 function gateway(
   packagesMinReleaseAgeDays?: number,
   packagesSwitch?: (sessionId: string) => Promise<PackagesSwitch>,
+  /** The installation's own hosts; null when they cannot all be told. */
+  deny?: readonly string[] | null,
 ) {
   const work = {
     authorizeEgressAtomic: async () => ({
@@ -37,6 +39,14 @@ function gateway(
       ? {}
       : { packagesMinReleaseAgeDays }),
     ...(packagesSwitch === undefined ? {} : { packagesSwitch }),
+    ...(deny === undefined
+      ? {}
+      : {
+          privateUpstream: {
+            deny: async () => deny,
+            operatorListed: () => false,
+          },
+        }),
     options: {
       sessionBudget: { costUsd: 1_000, tokens: null },
       leaseTtlMs: 30_000,
@@ -69,6 +79,43 @@ describe("a public registry's grant and the wait on new releases", () => {
   });
 });
 
+describe("a public registry's grant and the marks", () => {
+  const OWN = ["api", "postgres", "172.20.0.3"];
+  const reads = (routes: boolean) => ({
+    token: "wek",
+    registry: "npm" as const,
+    registeredPublicDeny: true,
+    ...(routes ? { registeredUpstreamRoutes: true } : {}),
+  });
+
+  test("goes marked public_https with the installation's hosts to a proxy that keeps to marks on every route, and unmarked to an older one", async () => {
+    const gw = gateway(undefined, undefined, OWN);
+    expect((await gw.authorizePackagesEgress(reads(true))).upstream).toEqual({
+      url: "https://registry.npmjs.org",
+      headers: [],
+      allow: "public_https",
+      deny: OWN,
+    });
+    expect((await gw.authorizePackagesEgress(reads(false))).upstream).toEqual({
+      url: "https://registry.npmjs.org",
+      headers: [],
+    });
+  });
+
+  test("while the installation's hosts cannot be told, a marked grant waits rather than going without them", async () => {
+    for (const deny of [null, []]) {
+      const refused = await gateway(undefined, undefined, deny)
+        .authorizePackagesEgress(reads(true))
+        .catch((error: unknown) => error);
+      expect(refused).toMatchObject({
+        status: 503,
+        reasonCode: "installation_hosts_pending",
+        retryable: true,
+      });
+    }
+  });
+});
+
 describe("a public registry and the agent's switch", () => {
   test("is refused with packages_off while the session's agent has it off, asked again on every request", async () => {
     const asked: string[] = [];
@@ -93,6 +140,32 @@ describe("a public registry and the agent's switch", () => {
       await gw.authorizePackagesEgress({ token: "wek", registry: "npm" }),
     ).toMatchObject({ session_id: "sess-age", min_release_age_days: 7 });
     expect(asked).toEqual(Array(5).fill("sess-age"));
+  });
+
+  test("PyPI, its index and its files, opens and closes with the same switch", async () => {
+    let on = false;
+    const gw = gateway(undefined, async () => ({
+      enabled: on,
+      agentId: AGENT,
+      agentStatus: "active",
+    }));
+    for (const registry of ["pypi", "pypi-files"] as const) {
+      expect(
+        await gw
+          .authorizePackagesEgress({ token: "wek", registry })
+          .catch((error: unknown) => error),
+      ).toMatchObject({ status: 403, reasonCode: "packages_off" });
+    }
+    on = true;
+    expect(
+      await gw.authorizePackagesEgress({ token: "wek", registry: "pypi" }),
+    ).toMatchObject({ upstream: { url: "https://pypi.org" } });
+    expect(
+      await gw.authorizePackagesEgress({
+        token: "wek",
+        registry: "pypi-files",
+      }),
+    ).toMatchObject({ upstream: { url: "https://files.pythonhosted.org" } });
   });
 
   test("the refusal names the agent and why it is off: its switch, paused, deleted, or no agent at all", async () => {

@@ -157,6 +157,18 @@ export async function secretOwnerWorkspace(
   return workspace?.id ?? null;
 }
 
+/**
+ * A repository row's network, for what grants read. A value a later image
+ * wrote in another spelling says nothing.
+ */
+export function repositoryNetworkOf(row: { network: string | null }): {
+  network?: "public" | "private";
+} {
+  return row.network === "public" || row.network === "private"
+    ? { network: row.network }
+    : {};
+}
+
 export function createPostgresInstallationSettingsStore(
   db: Database,
   /** Null when the secret store is off: no stored value is read or set. */
@@ -217,6 +229,7 @@ export function createPostgresInstallationSettingsStore(
           const repositories: Array<{
             id: string;
             repository: CatalogRepositoryConfig;
+            network?: "public" | "private";
           }> = [];
           for (const row of await tx
             .select()
@@ -244,7 +257,11 @@ export function createPostgresInstallationSettingsStore(
               continue;
             }
             if (ref !== null) refs.push(ref);
-            repositories.push({ id: row.id, repository: parsed.data });
+            repositories.push({
+              id: row.id,
+              repository: parsed.data,
+              ...repositoryNetworkOf(row),
+            });
           }
           // `mcp_servers` is not read: the installation catalog MCP is
           // retired (0304), and its values are never opened.

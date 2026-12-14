@@ -456,7 +456,7 @@ fix for all of them, where the entry checks would stop at the first.
 {{- define "ap.checkRuntime" -}}
 {{- $name := .name -}}
 {{- $runtime := .runtime -}}
-{{- with without (keys $runtime) "engine" "sdkVersion" "cliVersion" "profileDigestScheme" "profiles" "restorableSchemes" -}}
+{{- with without (keys $runtime) "engine" "sdkVersion" "cliVersion" "profileDigestScheme" "profiles" "restorableSchemes" "restorableRuntimes" -}}
 {{- fail (printf "%s has unknown field(s): %s" $name (join ", " (sortAlpha .))) -}}
 {{- end -}}
 {{- range $key := list "engine" "sdkVersion" "cliVersion" -}}
@@ -496,6 +496,26 @@ fix for all of them, where the entry checks would stop at the first.
 {{- end -}}
 {{- if not (and $valid $hasOwn) -}}
 {{- fail (printf "%s.restorableSchemes must be positive integers that include profileDigestScheme" $name) -}}
+{{- end -}}
+{{- end -}}
+{{- if hasKey $runtime "restorableRuntimes" -}}
+{{- $builds := index $runtime "restorableRuntimes" -}}
+{{- $valid := kindIs "slice" $builds -}}
+{{- if $valid -}}
+{{- range $build := $builds -}}
+{{- if not (kindIs "map" $build) -}}
+{{- $valid = false -}}
+{{- else -}}
+{{- $sdk := index $build "sdkVersion" -}}
+{{- $cli := index $build "cliVersion" -}}
+{{- if or (without (keys $build) "sdkVersion" "cliVersion") (not (and (kindIs "string" $sdk) $sdk (kindIs "string" $cli) $cli)) (and (eq $sdk (index $runtime "sdkVersion")) (eq $cli (index $runtime "cliVersion"))) -}}
+{{- $valid = false -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- if not $valid -}}
+{{- fail (printf "%s.restorableRuntimes must be {sdkVersion, cliVersion} builds other than its own" $name) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}

@@ -47,9 +47,7 @@ export function registerSlackInstallRoutes(
 
   apiRoute(router, "startSlackInstall", async (context) => {
     const params = requireParams(context, agentIdParamsSchema);
-    const started = await mapped(() =>
-      service.start(context.get("caller"), params.id),
-    );
+    const started = await service.start(context.get("caller"), params.id);
     return jsonWithSchema(context, startSlackInstallResponseSchema, started);
   });
 

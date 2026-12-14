@@ -67,6 +67,9 @@ const PRICED = "claude-haiku-4-5";
 // Neither price table nor the LiteLLM snapshot names it.
 const UNPRICED = "werft-test-model-nothing-prices";
 const SIZE = { maxTokens: 256, maxRequestBytes: 4_096 };
+// What one PRICED call reserves, as conversationCallReserve prices SIZE:
+// unknown speed and region at their dearest.
+const RESERVE_COST = 0.056832;
 const RESERVE = conversationCallReserve({ model: UNPRICED, ...SIZE });
 // What one call for the unpriced model holds: its tokens and no amount.
 const T = RESERVE.tokens;
@@ -762,13 +765,44 @@ describe("a conversation turn's calls and a model of unknown price", () => {
         refusal: conversationTurnPermits.refusal,
         refusedBy: conversationTurnPermits.refusedBy,
         unknownPriceToo: conversationTurnPermits.unknownPriceToo,
+        refusedReserveCostUsd: conversationTurnPermits.refusedReserveCostUsd,
+      })
+      .from(conversationTurnPermits)
+      .where(eq(conversationTurnPermits.turnId, turn.turnId));
+    // Nothing spent under a micro-dollar's line: the reserve took it over.
+    expect(permit).toEqual({
+      refusal: "budget",
+      refusedBy: "budget",
+      unknownPriceToo: false,
+      refusedReserveCostUsd: RESERVE_COST,
+    });
+  });
+
+  test("a turn's call refused where the account had already reached its line keeps no reserve cost", async () => {
+    const { agentId, teamId, conversationId } = await agentOf();
+    await saveBudgetLimit(
+      db,
+      WORKSPACE,
+      { kind: "team", teamId },
+      { costUsd: 0, tokens: null },
+    );
+    const turn = await permitOf(agentId, conversationId, PRICED);
+    expect(await turn.call()).toMatchObject({
+      outcome: "refused",
+      by: "budget",
+    });
+    const [permit] = await db
+      .select({
+        refusal: conversationTurnPermits.refusal,
+        refusedBy: conversationTurnPermits.refusedBy,
+        refusedReserveCostUsd: conversationTurnPermits.refusedReserveCostUsd,
       })
       .from(conversationTurnPermits)
       .where(eq(conversationTurnPermits.turnId, turn.turnId));
     expect(permit).toEqual({
       refusal: "budget",
       refusedBy: "budget",
-      unknownPriceToo: false,
+      refusedReserveCostUsd: null,
     });
   });
 
@@ -790,13 +824,16 @@ describe("a conversation turn's calls and a model of unknown price", () => {
         refusal: conversationTurnPermits.refusal,
         refusedBy: conversationTurnPermits.refusedBy,
         unknownPriceToo: conversationTurnPermits.unknownPriceToo,
+        refusedReserveCostUsd: conversationTurnPermits.refusedReserveCostUsd,
       })
       .from(conversationTurnPermits)
       .where(eq(conversationTurnPermits.turnId, turn.turnId));
+    // Past the token line with no amount held: no cost to name.
     expect(permit).toEqual({
       refusal: "budget",
       refusedBy: "budget",
       unknownPriceToo: true,
+      refusedReserveCostUsd: null,
     });
     expect(await callCount()).toBe(0);
   });
@@ -852,12 +889,22 @@ describe("a conversation turn's calls and a model of unknown price", () => {
 
 describe("reserveBudgetIn asks the judgment of unknown price whatever the limit says", () => {
   // The four meetings of the account's limit and the judgment: refused when
-  // either refuses, as before; asked in all four.
+  // either refuses, as before; asked in all four. The limit's refusal says
+  // the reserve took it past its token line, holding no amount to name.
+  const byReserve = { reason: "reserve", reserveCostUsd: null } as const;
   test.each([
     [true, true, { outcome: "reserved" }],
     [true, false, { outcome: "refused", by: "unknown_price_tokens" }],
-    [false, true, { outcome: "refused" }],
-    [false, false, { outcome: "refused", alsoBy: "unknown_price_tokens" }],
+    [false, true, { outcome: "refused", limitBy: byReserve }],
+    [
+      false,
+      false,
+      {
+        outcome: "refused",
+        alsoBy: "unknown_price_tokens",
+        limitBy: byReserve,
+      },
+    ],
   ] as const)(
     "limit admits %p, judgment admits %p",
     async (limitAdmits, judgmentAdmits, expected) => {

@@ -115,6 +115,7 @@ import {
   dmTopicParamsSchema,
   egressAllowRequestParamsSchema,
   egressAllowRequestSchema,
+  egressCaStatusSchema,
   egressDestinationListSchema,
   egressDestinationParamsSchema,
   egressDestinationSchema,
@@ -368,6 +369,8 @@ import {
   revokeApiKeyResponseSchema,
   revokeCredentialBindingResponseSchema,
   revokeOtherLoginSessionsResponseSchema,
+  rotateEgressCaRequestSchema,
+  rotateEgressCaResponseSchema,
   type SessionScope,
   SLACK_INSTALL_STATE_TTL_SECONDS,
   saveAgentResponseSchema,
@@ -898,6 +901,9 @@ const responseComponents = {
   EgressDestinationList: egressDestinationListSchema,
   CreateEgressDestinationRequest: createEgressDestinationRequestSchema,
   DeleteEgressDestinationResponse: deleteEgressDestinationResponseSchema,
+  EgressCaStatus: egressCaStatusSchema,
+  RotateEgressCaRequest: rotateEgressCaRequestSchema,
+  RotateEgressCaResponse: rotateEgressCaResponseSchema,
   EgressAllowRequest: egressAllowRequestSchema,
   CreateEgressAllowRequest: createEgressAllowRequestSchema,
   CreateEgressAllowRequestResponse: createEgressAllowRequestResponseSchema,
@@ -1386,6 +1392,23 @@ const EXAMPLE_EGRESS_DESTINATION = {
   source: "console",
   created_by: { user_id: EXAMPLE_USER_ID, display_name: "Mina Park" },
   created_at: "2026-12-08T01:00:00.000Z",
+};
+const EGRESS_CA_KEY_NOTE =
+  "Only public certificates are ever answered: no response, receipt or log line holds a private key.";
+const EXAMPLE_EGRESS_CA_STATUS = {
+  items: [
+    {
+      id: "5a0c9e17-2b6d-4c3f-8e41-7d9a0b1c2e3f",
+      state: "current",
+      fingerprint: "9f2c".repeat(16),
+      certificate:
+        "-----BEGIN CERTIFICATE-----\nMIIB6TCCAZCgAwIBAgIQ...\n-----END CERTIFICATE-----\n",
+      created_at: "2026-12-14T01:00:00.000Z",
+      expires_at: "2028-12-13T01:00:00.000Z",
+      trusted_until: null,
+    },
+  ],
+  waiting: false,
 };
 const EXAMPLE_EGRESS_ALLOW_REQUEST_ID = "8c2f4a1e-6b3d-4e9f-a017-2d5c7e9b1f30";
 const EXAMPLE_EGRESS_ALLOW_REQUEST = {
@@ -1889,6 +1912,7 @@ const EXAMPLE_SESSION_SUMMARY = {
     release_version_no: 3,
     release_label: "2026-10-11_17:00:00",
     release_is_active: true,
+    release_unapplied_reason: null,
     archived: false,
   },
   preview: false,
@@ -4465,7 +4489,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Sessions",
     summary: "Durably accept a session and its first input",
     description:
-      "Creates a session of an agent release (`agent_release_id`, required) and queues `message` as turn `1`. A private agent (`GET /v1/agents/{id}/usage`) is used only by the members of its teams, the workspace's admins, its admins and the members of its managing team; for anyone else its release answers 404, the very answer of a release that does not exist, before the integrity and state refusals below and whatever else the caller lacks (a key without the scope, or bound to another agent, or a Slack channel past its ceiling, included). Only those inside the agent start it: the workspace's admins, its admins and its managing team's live members, or a personal key's creator who is one of them; anyone else is refused with 403 `FORBIDDEN`, `details.reason_code` `role`. The session runs the release's spec: its connection, runtime and the card's model. `repository_id` is optional; a repository named here is checked against the agent's GitHub settings list where those apply and against the workspace ceiling, else 403 GITHUB_REFUSED. A session created without one starts in an empty workspace, has no default push target (`POST /v1/sessions/{id}/push-requests` must name an attached repository, else it answers 409 PUSH_SOURCE_MISSING) and its detail's `repository_id` is null. The 201 means the input is stored, not that it ran: follow the turn with `GET /v1/sessions/{id}/turns/{turn_id}` or the event stream. `model` picks one of the models the release's connection offers; omitted, the model of the release's card runs. The session's detail reports it as `model`. A session waits in `queued` while no execution slot is free; it is never refused for that. A key bound to the agent may create it (it reads the agent's `active_release_id` from `GET /v1/agents`). Omitted, an agent with GitHub settings starts without a repository and attaches what it needs, and an agent with none uses the release's `repository_id`. A release whose connection is disabled or gone, or whose model left the connection's list, answers 409 RELEASE_SPEC_UNAVAILABLE; so does a release row this build cannot read (one a newer build stored), with `details.reason_code` `release_unreadable` and its `release_id`, and only the release named is read. An agent that is paused or archived answers 409 AGENT_NOT_RUNNABLE with `details.reason_code` `agent_inactive`, and a release no activation ever approved answers it with `release_unapproved`. An active agent no one administers (`ownerless`) is not refused for that. An older release that was approved still starts while the agent is active, and a retry of a session made earlier gets its first answer. Every credential the release names must still be bound to its agent; otherwise 409 CREDENTIAL_UNBOUND, whose `details` carry the guidance to show the requester and the agent's admins to ask (`SessionCredentialUnboundDetails`), never the missing names. The caller limits of the agent (`GET /v1/agents/{id}/caller-limits`) that reach the caller are merged (the workspace's, those of the teams the caller is in, and the Slack channel's) and fixed on the session as `caller_limit`; the first turn runs under the creator's limit, so a start is checked on all four dimensions the way an input is: a repository outside the merged `repositories`, a credential the merged `credentials_deny` names, an MCP server outside `mcp_servers`, or a tool the release loads that `tools_deny` names answers 403 `FORBIDDEN` with `details` `{reason_code: caller_limited, dimension: repository | credential | mcp_server | tool}` and no session. The write merges the limits again under lock, and its result wins over a rule changed since. The receipt settles with turn `1`: `succeeded` when it completes, parks to wait for a person's answers (`interrupted` with reason `input_wait_parked`; the turn that carries on is a turn of its own), gives its slot up (`interrupted` with reason `slot_yielded`; the turn that carries on is a turn of its own) or goes on in a new turn after a long run (`interrupted` with reason `ran_long`; the turn that carries on is a turn of its own), `failed` when it fails, is otherwise interrupted, or is cancelled, `unknown` when its outcome is unknown.",
+      "Creates a session of an agent release (`agent_release_id`, required) and queues `message` as turn `1`. A private agent (`GET /v1/agents/{id}/usage`) is used only by the members of its teams, the workspace's admins, its admins and the members of its managing team; for anyone else its release answers 404, the very answer of a release that does not exist, before the integrity and state refusals below and whatever else the caller lacks (a key without the scope, or bound to another agent, or a Slack channel past its ceiling, included). Only those inside the agent start it: the workspace's admins, its admins and its managing team's live members, or a personal key's creator who is one of them; anyone else is refused with 403 `FORBIDDEN`, `details.reason_code` `role`. `agent_release_id` names the agent: the session runs the spec of the agent's active release (its connection, runtime and the card's model), whichever of its releases is sent (a preview alone runs the release named). The session's detail shows that release in `agent` (`release_label`, `release_version_no`, `release_is_active`), and `GET /v1/admin/sessions` in `agent_release_id`. `repository_id` is optional; a repository named here is checked against the agent's GitHub settings list where those apply and against the workspace ceiling, else 403 GITHUB_REFUSED. A session created without one starts in an empty workspace, has no default push target (`POST /v1/sessions/{id}/push-requests` must name an attached repository, else it answers 409 PUSH_SOURCE_MISSING) and its detail's `repository_id` is null. The 201 means the input is stored, not that it ran: follow the turn with `GET /v1/sessions/{id}/turns/{turn_id}` or the event stream. `model` picks one of the models the release's connection offers; omitted, the model of the release's card runs. The session's detail reports it as `model`. A session waits in `queued` while no execution slot is free; it is never refused for that. A key bound to the agent may create it (it reads the agent's `active_release_id` from `GET /v1/agents`). Omitted, an agent with GitHub settings starts without a repository and attaches what it needs, and an agent with none uses the release's `repository_id`. A release whose connection is disabled or gone, or whose model left the connection's list, answers 409 RELEASE_SPEC_UNAVAILABLE; so does a release row this build cannot read (one a newer build stored) when it is the release the session would run, with `details.reason_code` `release_unreadable` and its `release_id`. An agent that is paused or archived answers 409 AGENT_NOT_RUNNABLE with `details.reason_code` `agent_inactive`, and an agent with no active release, sent a release no activation ever approved, answers it with `release_unapproved`. An active agent no one administers (`ownerless`) is not refused for that. An older release of the agent starts the session on the active release, and a retry of a session made earlier gets its first answer. Every credential the release names must still be bound to its agent; otherwise 409 CREDENTIAL_UNBOUND, whose `details` carry the guidance to show the requester and the agent's admins to ask (`SessionCredentialUnboundDetails`), never the missing names. The caller limits of the agent (`GET /v1/agents/{id}/caller-limits`) that reach the caller are merged (the workspace's, those of the teams the caller is in, and the Slack channel's) and fixed on the session as `caller_limit`; the first turn runs under the creator's limit, so a start is checked on all four dimensions the way an input is: a repository outside the merged `repositories`, a credential the merged `credentials_deny` names, an MCP server outside `mcp_servers`, or a tool the release loads that `tools_deny` names answers 403 `FORBIDDEN` with `details` `{reason_code: caller_limited, dimension: repository | credential | mcp_server | tool}` and no session. The write merges the limits again under lock, and its result wins over a rule changed since. The receipt settles with turn `1`: `succeeded` when it completes, parks to wait for a person's answers (`interrupted` with reason `input_wait_parked`; the turn that carries on is a turn of its own), gives its slot up (`interrupted` with reason `slot_yielded`; the turn that carries on is a turn of its own) or goes on in a new turn after a long run (`interrupted` with reason `ran_long`; the turn that carries on is a turn of its own), `failed` when it fails, is otherwise interrupted, or is cancelled, `unknown` when its outcome is unknown.",
     scope: "write",
     body: "CreateSessionRequest",
     requestExample: {
@@ -7007,6 +7031,46 @@ export const API_ROUTE_DECLARATIONS = [
       example: { id: EXAMPLE_EGRESS_DESTINATION_ID, deleted: true },
     },
     errors: [401, 403, 404, 503],
+    idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/workspace/egress-ca",
+    operationId: "getEgressCa",
+    tag: "Workspace settings",
+    summary: "Network access: the certificate authority of inspected HTTPS",
+    description: `${EGRESS_DESTINATION_MANAGERS} The installation's certificate authority for inspected HTTPS: one for the whole installation, whichever workspace asks. \`items\` lists the \`current\` authority (the one that signs), then \`next\` (made by a staged rotation, signing nothing yet), then each \`retired\` one, which signs nothing and whose certificate stays among those new sessions trust until \`trusted_until\`, 24 hours after it was retired. \`items\` is empty until the first authority is made, which happens when one is first needed and never on this read. A staged rotation that has become due takes over at this read, as it does whenever a certificate is asked for; \`waiting\` is true while \`next\` is still held back by a run that started before it was made. ${EGRESS_CA_KEY_NOTE}`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "EgressCaStatus",
+      description: "The authorities and whether a rotation is waiting.",
+      example: EXAMPLE_EGRESS_CA_STATUS,
+    },
+    errors: [401, 403, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/workspace/egress-ca/rotate",
+    operationId: "rotateEgressCa",
+    tag: "Workspace settings",
+    summary: "Network access: rotate the certificate authority",
+    description: `${EGRESS_DESTINATION_MANAGERS} \`mode\` \`staged\` makes a \`next\` authority. Sessions started from then on trust both; \`next\` takes over signing once no run that started before it is still open, and the old authority's private key is deleted in the same step. While such a run stays open the rotation waits (\`waiting\`), with no time limit; a second \`staged\` call then is 409 \`rotation_pending\`. \`mode\` \`now\` puts a new authority in place at once (\`next\`, when one is waiting): the old key is deleted, and sessions already running, which do not trust the new authority, get certificate errors on inspected addresses until they are started again. Either way the old authority's public certificate stays trusted by new sessions for 24 hours, as long as a certificate it signed can live. With no authority yet, either mode makes the first. ${EGRESS_CA_KEY_NOTE} Writes a \`rotate_egress_ca\` receipt (\`create_egress_ca\` for the first) holding the ids and fingerprints of the authorities it touched and nothing else.`,
+    auth: "session",
+    body: "RotateEgressCaRequest",
+    requestExample: { mode: "staged" },
+    success: {
+      status: 200,
+      schema: "RotateEgressCaResponse",
+      description: "The authorities as they are now, and the receipt.",
+      example: { ...EXAMPLE_EGRESS_CA_STATUS, receipt_id: EXAMPLE_RECEIPT_ID },
+    },
+    errors: [400, 401, 403, 409, 413, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    errorNotes: {
+      REVISION_CONFLICT:
+        "`reason_code` `rotation_pending`: a staged rotation is already waiting to take over; send `mode` `now` to put it in place at once.",
+    },
     idempotent: false,
   },
   {
@@ -10786,7 +10850,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "discoverSettingsConnectionModels",
     tag: "Installation settings",
     summary: "Read the models a connection's provider lists now",
-    description: `${SETTINGS_MANAGERS} Asks the provider behind the connection, with the connection's own key, which models it serves: \`GET /v1/models\` on the endpoint (Anthropic page by page with \`anthropic-version\`; LiteLLM as listed). Answers the ids in the provider's order, Anthropic's \`display_name\`, which ones the connection already saves (\`selected\`), and the saved ones the provider no longer lists (\`missing\`). Writes nothing and no receipt: saving stays \`POST /v1/installation/settings/connections/{id}/models\`. The key, the request's headers and the provider's body never come back or reach the log. The endpoint's host:port must be on the API's \`EGRESS_CREDENTIAL_ALLOWLIST\` or \`EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST\` and https unless on the private one: else 400 \`credential_allowlist_unset\`, \`host_not_allowed\` or \`url_insecure\`; an address the outbound policy refuses, one of the installation's own among them, is 400 \`address_not_allowed\`; for a connection that is not on the internal network, 503 \`installation_hosts_pending\` while the installation's own addresses cannot be told, as a public address may be one of them. The provider refusing the key is 400 \`provider_unauthorized\`; any other non-2xx answer below 500, a redirect included, is 400 \`provider_answered\` (\`details.provider_status\`); a provider that sends the key back is 400 \`credential_reflected\`. Unreachable or 5xx is 503 \`provider_unreachable\`, an unreadable list 503 \`provider_failed\`, a credential this replica has not resolved yet 503 \`credential_unresolved\`. A disabled connection is 409 \`disabled\`, one without its value 409 \`needs_value\`, an \`openai_decisions\` one or a stored one of a kind this release no longer runs 409 \`kind_unsupported\`, before any provider call; an id the console does not hold is 404.`,
+    description: `${SETTINGS_MANAGERS} Asks the provider behind the connection, with the connection's own key, which models it serves: \`GET /v1/models\` on the endpoint (Anthropic page by page with \`anthropic-version\`; LiteLLM as listed). Answers the ids in the provider's order, Anthropic's \`display_name\`, which ones the connection already saves (\`selected\`), and the saved ones the provider no longer lists (\`missing\`). Writes nothing and no receipt: saving stays \`POST /v1/installation/settings/connections/{id}/models\`. The key, the request's headers and the provider's body never come back or reach the log. No env list decides whether the endpoint is called: its registered network does. It must be https unless the connection is registered as private or, for one from before its network was written down, its host:port is on the API's \`EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST\`: else 400 \`url_insecure\`; an address the outbound policy refuses, one of the installation's own among them, is 400 \`address_not_allowed\`; for a connection that is not on the internal network, 503 \`installation_hosts_pending\` while the installation's own addresses cannot be told, as a public address may be one of them. The provider refusing the key is 400 \`provider_unauthorized\`; any other non-2xx answer below 500, a redirect included, is 400 \`provider_answered\` (\`details.provider_status\`); a provider that sends the key back is 400 \`credential_reflected\`. Unreachable or 5xx is 503 \`provider_unreachable\`, an unreadable list 503 \`provider_failed\`, a credential this replica has not resolved yet 503 \`credential_unresolved\`. A disabled connection is 409 \`disabled\`, one without its value 409 \`needs_value\`, an \`openai_decisions\` one or a stored one of a kind this release no longer runs 409 \`kind_unsupported\`, before any provider call; an id the console does not hold is 404.`,
     auth: "session",
     success: {
       status: 200,

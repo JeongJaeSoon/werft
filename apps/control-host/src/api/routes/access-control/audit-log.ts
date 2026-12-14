@@ -11,7 +11,7 @@ import {
 import type { AuditLogPage, AuditLogService } from "@werft-ai/platform";
 import { stream } from "hono/streaming";
 import { type ApiRouter, apiRoute, jsonWithSchema } from "../../app.ts";
-import { mapped, requireQuery } from "../errors.ts";
+import { requireQuery } from "../errors.ts";
 
 const EXPORT_PAGE_ROWS = 500;
 // As the session event stream: a credential check is good for this long,
@@ -45,9 +45,7 @@ export function registerAuditLogRoutes(
 
   apiRoute(router, "countAuditEvents", async (context) => {
     const query = requireQuery(context, countAuditEventsQuerySchema);
-    const counts = await mapped(() =>
-      service.count(context.get("caller"), query),
-    );
+    const counts = await service.count(context.get("caller"), query);
     return jsonWithSchema(context, countAuditEventsResponseSchema, counts);
   });
 
@@ -55,14 +53,14 @@ export function registerAuditLogRoutes(
     const query = requireQuery(context, listAuditEventsQuerySchema);
     const caller = context.get("caller");
     if (!wantsExport(context.req.header("Accept"))) {
-      const page = await mapped(() => service.list(caller, query));
+      const page = await service.list(caller, query);
       return jsonWithSchema(context, listAuditEventsResponseSchema, page);
     }
 
     const { cursor: after, limit: _limit, ...filter } = query;
     // Decided (and recorded) before the export joins the line, so a refused
     // caller's attempt is on record whatever else is running.
-    const exportPages = await mapped(() => service.startExport(caller, filter));
+    const exportPages = await service.startExport(caller, filter);
     const owner = caller.ownerId;
     const order = queues.get(owner) ?? [];
     queues.set(owner, order);
@@ -139,7 +137,7 @@ export function registerAuditLogRoutes(
     // or a storage outage is still an ordinary error.
     let first: AuditLogPage;
     try {
-      first = await mapped(() => exportPages.page(after, pageRows));
+      first = await exportPages.page(after, pageRows);
     } catch (error) {
       closeWith("refused");
       finish();

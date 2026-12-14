@@ -274,6 +274,7 @@ export const slackKo = {
   "slack.judgments.count": "판단 수",
   "slack.judgments.deferred": "미룸",
   "slack.judgments.unlistenedDropped": "듣기 끔으로 지움(누적)",
+  "slack.judgments.unjudgedDropped": "판단 없이 지움(누적)",
   "slack.judgments.speakRate": "끼어들기 비율",
   "slack.judgments.speakOf": "{percent}% ({speak}건)",
   "slack.judgments.reasons": "이유 코드",

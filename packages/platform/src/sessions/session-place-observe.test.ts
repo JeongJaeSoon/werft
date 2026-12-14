@@ -66,6 +66,8 @@ function setup(options: { deny?: boolean; failAsk?: boolean } = {}) {
           policy_pins: {},
         };
       },
+      activeReleaseOf: async (_workspaceId: string, releaseId: string) =>
+        releaseId,
       notRunnableReason: async () => null,
       agentGitHubSettings: async () => null,
       repositoryCeiling: async () => null,

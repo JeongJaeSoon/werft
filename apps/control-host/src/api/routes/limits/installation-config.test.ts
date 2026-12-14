@@ -65,6 +65,7 @@ const CONFIG: InstallationConfig = {
   conversation_cells: unsaved(16),
   task_proposal_open_sec: unsaved(86_400),
   task_proposals_closed_per_pass: unsaved(50),
+  packages_redirect_hosts: unsaved([] as string[]),
   session_archive: { available: false, reason: "unversioned" },
 };
 

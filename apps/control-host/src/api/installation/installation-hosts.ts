@@ -298,6 +298,14 @@ export type InstallationHostsWatch = {
 };
 
 /**
+ * A wired host one call leaves out: its name and what it answered, but not
+ * an address that anything else in the list holds. For the grant whose
+ * upstream that host is (the object store's own route); still asked, so a
+ * failure of it leaves no list as for any other call.
+ */
+export type InstallationHostsExcept = { except?: string };
+
+/**
  * Every key a call read on its way, for `InstallationHostsWatch.known`:
  * kept apart from the list, which is weighed without it.
  */
@@ -429,7 +437,10 @@ export function createInstallationHosts(deps: {
   unanswered?: (host: string, reason: string, held: boolean) => void;
   /** Told each time a list would hold more than MAX_DENIED_HOSTS hosts. */
   overflowed?: (count: number) => void;
-}): (watch?: InstallationHostsWatch) => Promise<readonly string[] | null> {
+}): (
+  watch?: InstallationHostsWatch,
+  options?: InstallationHostsExcept,
+) => Promise<readonly string[] | null> {
   const lookup = deps.lookup ?? freshLookup;
   const capped = (hosts: ReadonlySet<string>): string[] | null => {
     if (hosts.size <= MAX_DENIED_HOSTS) return [...hosts];
@@ -596,6 +607,7 @@ export function createInstallationHosts(deps: {
     first: number,
     failed: ((error: unknown) => void) | undefined,
     seen: Seen,
+    skipped: string | null,
   ): Promise<readonly string[] | null> {
     const configured =
       components !== null && reporting !== null && deps.direct !== null;
@@ -621,8 +633,8 @@ export function createInstallationHosts(deps: {
     // Asked even when no list can follow: what the names answer is known
     // all the same, and held off where a judgment takes what is known.
     const asked = await Promise.all(
-      wired.map(({ name, absentOk, leftOut }) =>
-        ask(name, absentOk, leftOut, note),
+      wired.map(({ name, key, absentOk, leftOut }) =>
+        ask(name, absentOk, leftOut, key === skipped ? () => {} : note),
       ),
     );
     if (!configured || before === null) return null;
@@ -633,7 +645,9 @@ export function createInstallationHosts(deps: {
         : await deps.reported().catch(() => null);
     for (const { addresses } of reported ?? []) note(addresses);
     if (reported === null) return null;
-    const hosts = new Set<string>(wired.map(({ key }) => key));
+    const hosts = new Set<string>(
+      wired.flatMap(({ key }) => (key === skipped ? [] : [key])),
+    );
     // This process's, and those of the processes still reporting: what a
     // name in `reporting` may answer with.
     const held = new Set<string>();
@@ -678,7 +692,7 @@ export function createInstallationHosts(deps: {
       );
     };
     const at = now();
-    for (const [index, { name }] of wired.entries()) {
+    for (const [index, { name, key }] of wired.entries()) {
       const mine = asked[index];
       if (mine === null || mine === undefined) return null;
       const state = known.get(name);
@@ -688,6 +702,7 @@ export function createInstallationHosts(deps: {
       if (state.failed > mine.question) return null;
       // Held at a memory that lapsed since: nothing stands for the name.
       if (mine.held && !remembers(state.until, at)) return null;
+      if (key === skipped) continue;
       for (const [address, end] of state.until) {
         if (end <= at) continue;
         hosts.add(address);
@@ -771,12 +786,13 @@ export function createInstallationHosts(deps: {
       mine.add(key);
     }
     const later = now();
-    for (const [index, { name }] of wired.entries()) {
+    for (const [index, { name, key }] of wired.entries()) {
       const state = known.get(name);
       if (state === undefined) continue;
       const mine = asked[index] as { question: number; held: boolean };
       if (state.failed > mine.question) return null;
       if (mine.held && !remembers(state.until, later)) return null;
+      if (key === skipped) continue;
       // An address the name first answered with meanwhile: what was asked
       // directly was asked without it.
       for (const [address, end] of state.until) {
@@ -810,10 +826,15 @@ export function createInstallationHosts(deps: {
   // older than all of them is weighed by none, and let go.
   const calls = new Set<{ first: number }>();
   /** What `watch.known` is told for a call that leaves no list. */
-  function knownOf(seen: Seen, first: number): string[] {
+  function knownOf(
+    seen: Seen,
+    first: number,
+    skipped: string | null,
+  ): string[] {
     const keys = new Set<string>(seen);
     const at = now();
     for (const { key, name } of wired) {
+      if (key === skipped) continue;
       keys.add(key);
       const state = known.get(name);
       for (const [address, end] of state?.until ?? []) {
@@ -828,19 +849,25 @@ export function createInstallationHosts(deps: {
     return [...keys];
   }
 
-  return async (watch?: InstallationHostsWatch) => {
+  return async (
+    watch?: InstallationHostsWatch,
+    options?: InstallationHostsExcept,
+  ) => {
     const call = { first: questions + 1 };
     calls.add(call);
+    const skipped =
+      options?.except === undefined ? null : hostKey(options.except);
     try {
       const seen: Seen = new Set();
       const hosts = await list(
         call.first,
         typeof watch?.failed === "function" ? watch.failed : undefined,
         seen,
+        skipped,
       );
       if (hosts === null && typeof watch?.known === "function") {
         try {
-          watch.known(knownOf(seen, call.first));
+          watch.known(knownOf(seen, call.first, skipped));
         } catch {
           // Whoever watches does not decide the list.
         }

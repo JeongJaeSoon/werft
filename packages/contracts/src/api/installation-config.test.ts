@@ -45,6 +45,17 @@ const rejected: Record<InstallationConfigKey, unknown[]> = {
   conversation_cells: [1, 8.5, 1025, "8"],
   task_proposal_open_sec: [59, 1.5, 30 * 24 * 60 * 60 + 1, "86400"],
   task_proposals_closed_per_pass: [0, 1.5, 10_001, "50"],
+  // The proxy's own parser refused each: no port, a port past 65535, a
+  // list in one string, a scheme.
+  packages_redirect_hosts: [
+    "objects.example.com:443",
+    ["objects.example.com"],
+    ["objects.example.com:0"],
+    ["objects.example.com:65536"],
+    ["a.example.com:443,b.example.com:443"],
+    ["https://objects.example.com:443"],
+    Array.from({ length: 257 }, (_, i) => `h${i}.example.com:443`),
+  ],
 };
 
 const accepted: Record<InstallationConfigKey, unknown[]> = {
@@ -80,6 +91,10 @@ const accepted: Record<InstallationConfigKey, unknown[]> = {
   conversation_cells: [2, 8, 1024],
   task_proposal_open_sec: [60, 86_400, 30 * 24 * 60 * 60],
   task_proposals_closed_per_pass: [1, 50, 10_000],
+  packages_redirect_hosts: [
+    [],
+    ["objects.githubusercontent.com:443", "[fd00::5]:9000", "10.0.0.5:9000"],
+  ],
 };
 
 test("each key holds the range its env variable held", () => {

@@ -71,7 +71,7 @@ config:
   checkpoints:
     bucket: <bucket>
   egress:
-    credentialAllowlist: "api.anthropic.com:443,registry.npmjs.org:443,rubygems.org:443,proxy.golang.org:443,sum.golang.org:443,github.com:443,<bucket>.s3.<region>.amazonaws.com:443"
+    credentialAllowlist: "api.anthropic.com:443,registry.npmjs.org:443,rubygems.org:443,proxy.golang.org:443,sum.golang.org:443,pypi.org:443,files.pythonhosted.org:443,github.com:443,<bucket>.s3.<region>.amazonaws.com:443"
 ```
 
 `config.egress.credentialAllowlist`는 기본값을 통째로 대체하므로 기본 provider·패키지 registry에 저장소 호스트(`github.com:443` 등)와 bucket 호스트를 모두 이어 적는다(api와 proxy가 같은 목록을 읽는다). `config.aws.region` 기본값은 `ap-northeast-1`이며 다른 리전이면 함께 지정한다. 연결·저장소·MCP 서버·상한은 설치 뒤 웹 콘솔에서 추가한다(`bun run settings:k8s import` 대안은 해당 버전의 저장소 checkout과 호스트 Bun·kubectl이 필요하다). 전체 기본값은 `helm show values`로 확인한다.

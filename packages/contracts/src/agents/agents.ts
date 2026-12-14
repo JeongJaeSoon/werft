@@ -39,16 +39,20 @@ import { providerKindSchema } from "../shared/provider-kind.ts";
 import { isRecord } from "../shared/record.ts";
 import { forbiddenIssue } from "./card-forbidden.ts";
 import { cardEnvDeclarationSchema } from "./env-variables.ts";
+import { releaseInstructionsSchema } from "./release-instructions.ts";
 
 export {
   AGENT_DESCRIPTION_MAX_LENGTH,
   CARD_LEGACY_INSTRUCTIONS_MAX_LENGTH,
+  REPOSITORY_INSTRUCTIONS_MAX_BYTES,
+  REPOSITORY_INSTRUCTIONS_WARN_LENGTH,
 } from "../shared/agent-card.ts";
 export {
   CARD_FORBIDDEN_MCP_ISSUE,
   CARD_FORBIDDEN_REMOVED_MESSAGE,
   CARD_FORBIDDEN_SHAPE_ISSUE,
 } from "./card-forbidden.ts";
+export * from "./release-instructions.ts";
 
 export const AGENT_STATUS_VALUES = ["active", "paused", "archived"] as const;
 export const agentStatusSchema = z.enum(AGENT_STATUS_VALUES);
@@ -895,75 +899,6 @@ export const releaseLabelSchema = z
  * edit cannot change an in-flight session. Everything but `created_by`,
  * `approved_by`, `label` and the timestamps goes into the release id.
  */
-/** How much of an agent's instruction file its conversation judgment reads. */
-export const JUDGMENT_INSTRUCTIONS_MAX_BYTES = 4_096;
-
-export const instructionsCommitSchema = z
-  .string()
-  .regex(/^[0-9a-f]{40}([0-9a-f]{24})?$/);
-const utf8Bytes = (text: string) => new TextEncoder().encode(text).length;
-
-/**
- * The repository's root instruction file as it was when the release was made,
- * chosen by the rules a session's worker reads it by. The conversation
- * judgment reads only this, never the repository: a push reaches it with
- * the next release. Sessions still read the whole file at their own commit.
- */
-export const releaseInstructionsSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("no_repository") }).strict(),
-  z
-    .object({
-      kind: z.literal("absent"),
-      repository_id: z.string().min(1).max(128),
-      commit: instructionsCommitSchema,
-    })
-    .strict(),
-  z
-    .object({
-      kind: z.literal("text"),
-      repository_id: z.string().min(1).max(128),
-      commit: instructionsCommitSchema,
-      /** The file name the text was found under (an import's target). */
-      file: z.string().min(1).max(4096),
-      /** At most JUDGMENT_INSTRUCTIONS_MAX_BYTES UTF-8 bytes. */
-      text: z
-        .string()
-        .refine((text) => utf8Bytes(text) <= JUDGMENT_INSTRUCTIONS_MAX_BYTES),
-      /** The file's UTF-8 bytes before the cut. */
-      bytes: z.number().int().nonnegative(),
-      /** Only its start is kept: the file passed JUDGMENT_INSTRUCTIONS_MAX_BYTES. */
-      truncated: z.boolean(),
-    })
-    .strict(),
-  // The file is there and the rules refuse it, as a session's worker would.
-  z
-    .object({
-      kind: z.literal("refused"),
-      repository_id: z.string().min(1).max(128),
-      commit: instructionsCommitSchema,
-      reason: z.string().min(1).max(500),
-    })
-    .strict(),
-  // Nothing was read; the release was made anyway.
-  z
-    .object({
-      kind: z.literal("read_failed"),
-      repository_id: z.string().min(1).max(128),
-      reason: z.enum(["not_on_github", "branch_missing", "github_failed"]),
-    })
-    .strict(),
-]);
-export type ReleaseInstructions = z.infer<typeof releaseInstructionsSchema>;
-
-/** The text a conversation judgment adds to its fixed criteria, or null. */
-export function judgmentInstructionsOf(
-  snapshot: ReleaseInstructions | null,
-): string | null {
-  return snapshot?.kind === "text" && snapshot.text.trim() !== ""
-    ? snapshot.text
-    : null;
-}
-
 export const agentReleaseSchema = z
   .object({
     id: agentReleaseIdSchema,
@@ -983,6 +918,13 @@ export const agentReleaseSchema = z
     policy_pins: policyPinsSchema,
     /** Null on a release made before the snapshot was taken. */
     instructions_snapshot: releaseInstructionsSchema.nullable(),
+    /**
+     * The whole instruction file's JS string length when the snapshot read it,
+     * else null (no file, or a release made before it was kept). A column of
+     * its own, outside the snapshot and the release id, so a build that does
+     * not know it still reads the row. Absent from an API older than it.
+     */
+    instructions_length: z.number().int().nonnegative().nullable().optional(),
     created_by: userIdSchema.nullable(),
     created_at: timestampSchema,
     /** Set by the first activation, never by creating the release. */

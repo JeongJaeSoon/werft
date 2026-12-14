@@ -861,6 +861,7 @@ describe("an agent's conversation turns, for its admins", () => {
         "place",
         "read_tools",
         "refusal",
+        "refusal_reserve_cost_usd",
         "requester",
         "slack_thread",
         "started_at",
@@ -1145,6 +1146,49 @@ describe("an agent's conversation turns, for its admins", () => {
     const page = await read(null);
     expect(
       new Map(page.items.map((item) => [item.id as string, item.refusal])),
+    ).toEqual(want);
+  });
+
+  test("lists a refused call's reserve cost only when the reserve alone took the account over its line, not with a model of unknown price beside", async () => {
+    const conversationId = await conversation(AGENT, PUBLIC);
+    const place = await topic(AGENT, conversationId, PUBLIC);
+    const cases = [
+      // [refused_by, unknown_price_too, listed]
+      ["budget", false, "0.056832"],
+      ["budget", null, "0.056832"],
+      ["budget", true, null],
+      ["unknown_price_tokens", false, null],
+    ] as const;
+    const want = new Map<string, string | null>();
+    let second = 0;
+    for (const [refusedBy, unknownPriceToo, listed] of cases) {
+      second += 1;
+      const id = await turn({
+        conversationId,
+        topicId: place.id,
+        at: `2026-11-25 10:00:${String(second).padStart(2, "0")}+00`,
+      });
+      await client.query(
+        "UPDATE conversation_turns SET state = 'no_decision', decision = NULL WHERE id = $1",
+        [id],
+      );
+      await client.query(
+        `UPDATE conversation_turn_permits SET refusal = 'budget',
+          refused_by = $2, unknown_price_too = $3,
+          refused_reserve_cost_usd = 0.056832
+         WHERE turn_id = $1`,
+        [id, refusedBy, unknownPriceToo],
+      );
+      want.set(id, listed);
+    }
+    const page = await read(null);
+    expect(
+      new Map(
+        page.items.map((item) => [
+          item.id as string,
+          item.refusal_reserve_cost_usd,
+        ]),
+      ),
     ).toEqual(want);
   });
 
