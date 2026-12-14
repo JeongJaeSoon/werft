@@ -3175,6 +3175,33 @@ describe("worker image upgrade impact", () => {
     expect(notResumableOnPrevious({ target, previous })).toEqual(["s2"]);
   });
 
+  test("keeps a session the target computes another profile digest for, though the previous image restores it", () => {
+    // s1 shares the target's build and differs only in its digest, so the
+    // scheduler launches it on the target; s2 is of another build and
+    // launches on the previous image.
+    const sealed = randomUUID();
+    const computed = randomUUID();
+    const target = upgradeImpact({
+      exitCode: 5,
+      output: [
+        `FAIL s1@1 plan: incompatible with the target image (checkpoint → image): profileSha256 ${sealed} → ${computed}`,
+        "FAIL s2@2 plan: incompatible with the target image (checkpoint → image): sdkVersion 0.3.270 → 0.3.280",
+        "checkpoints=2 passed=0 failed=2",
+      ].join("\n"),
+      uncollected,
+    });
+    const previous = upgradeImpact({
+      exitCode: 0,
+      output: [
+        "PASS s1@1 plan: ready under locked",
+        "PASS s2@2 plan: ready under locked",
+        "checkpoints=2 passed=2 failed=0",
+      ].join("\n"),
+      uncollected,
+    });
+    expect(notResumableOnPrevious({ target, previous })).toEqual(["s1"]);
+  });
+
   test("a check of the previous image that could not finish leaves the target's list whole", () => {
     const previous = upgradeImpact({
       exitCode: 1,

@@ -509,6 +509,8 @@ export type UpgradeImpact = {
   readonly affected: readonly string[];
   readonly failClosed: boolean;
   readonly reason?: string;
+  /** Of `affected`, those whose image computes another profile digest. */
+  readonly digestMismatched?: readonly string[];
 };
 
 /**
@@ -547,9 +549,10 @@ export function upgradeImpact(input: {
     );
 
   const incompatible: string[] = [];
+  const digestMismatched: string[] = [];
   for (const failure of failures) {
     const match =
-      /^FAIL (.+)@[0-9]+ plan: incompatible with the target image \(checkpoint → image\): /.exec(
+      /^FAIL (.+)@[0-9]+ plan: incompatible with the target image \(checkpoint → image\): (.*)$/.exec(
         failure,
       );
     if (match === null)
@@ -557,6 +560,12 @@ export function upgradeImpact(input: {
         "verify-restore found a failure other than incompatibility",
       );
     incompatible.push(match[1] as string);
+    if (
+      (match[2] as string)
+        .split(", ")
+        .some((mismatch) => mismatch.startsWith("profileSha256 "))
+    )
+      digestMismatched.push(match[1] as string);
   }
   const affected = sorted(incompatible);
   const uncollected = new Set(fallback);
@@ -564,7 +573,13 @@ export function upgradeImpact(input: {
     return failClosed(
       "verify-restore named an incompatible session outside the uncollected set",
     );
-  return { affected, failClosed: false };
+  return digestMismatched.length === 0
+    ? { affected, failClosed: false }
+    : {
+        affected,
+        failClosed: false,
+        digestMismatched: sorted(digestMismatched),
+      };
 }
 
 /**
@@ -573,6 +588,9 @@ export function upgradeImpact(input: {
  * a session neither image can restore is affected. When either check failed
  * closed the target's list stays whole: a session the target cannot be shown
  * to restore may still launch on it when both images share a combination.
+ * So does a session the target computes another profile digest for: the
+ * scheduler picks an image by its combination alone, so one the target
+ * shares launches there and fails its restore.
  */
 export function notResumableOnPrevious(input: {
   readonly target: UpgradeImpact;
@@ -581,7 +599,8 @@ export function notResumableOnPrevious(input: {
   const target = [...new Set(input.target.affected)].sort();
   if (input.target.failClosed || input.previous.failClosed) return target;
   const previous = new Set(input.previous.affected);
-  return target.filter((id) => previous.has(id));
+  const digest = new Set(input.target.digestMismatched ?? []);
+  return target.filter((id) => previous.has(id) || digest.has(id));
 }
 
 /**
