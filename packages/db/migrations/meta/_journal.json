@@ -2906,6 +2906,13 @@
       "when": 1797179345880,
       "tag": "0509_session_release_unapplied",
       "breakpoints": true
+    },
+    {
+      "idx": 510,
+      "version": "7",
+      "when": 1797214366996,
+      "tag": "0510_release_instructions_length",
+      "breakpoints": true
     }
   ]
 }
