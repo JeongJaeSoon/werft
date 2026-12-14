@@ -1,6 +1,6 @@
 {
-  "id": "ac9411c0-e421-4625-bcaa-f634baaedc52",
-  "prevId": "44ececae-0360-44ac-809c-1eaccbc59513",
+  "id": "9fbdb418-78a2-4dca-82af-26149f086746",
+  "prevId": "c1c949b0-5523-47ce-b341-3a4f94deae6d",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -14720,6 +14720,370 @@
       },
       "isRLSEnabled": false
     },
+    "public.routine_runs": {
+      "name": "routine_runs",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "routine_id": {
+          "name": "routine_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "scheduled_at": {
+          "name": "scheduled_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "missed_count": {
+          "name": "missed_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "notice_ts": {
+          "name": "notice_ts",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "session_id": {
+          "name": "session_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "turn_sequence": {
+          "name": "turn_sequence",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "session_tokens_at_start": {
+          "name": "session_tokens_at_start",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "ended_at": {
+          "name": "ended_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "routine_runs_open_uniq": {
+          "name": "routine_runs_open_uniq",
+          "columns": [
+            {
+              "expression": "routine_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"routine_runs\".\"state\" = 'open'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "routine_runs_session_idx": {
+          "name": "routine_runs_session_idx",
+          "columns": [
+            {
+              "expression": "session_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"routine_runs\".\"session_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "routine_runs_routine_id_routines_id_fk": {
+          "name": "routine_runs_routine_id_routines_id_fk",
+          "tableFrom": "routine_runs",
+          "tableTo": "routines",
+          "columnsFrom": ["routine_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "routine_runs_session_id_sessions_id_fk": {
+          "name": "routine_runs_session_id_sessions_id_fk",
+          "tableFrom": "routine_runs",
+          "tableTo": "sessions",
+          "columnsFrom": ["session_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "routine_runs_scheduled_uniq": {
+          "name": "routine_runs_scheduled_uniq",
+          "nullsNotDistinct": false,
+          "columns": ["routine_id", "scheduled_at"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "routine_runs_state_check": {
+          "name": "routine_runs_state_check",
+          "value": "\"routine_runs\".\"state\" IN ('open','ended','skipped','failed') AND (\"routine_runs\".\"state\" = 'open') = (\"routine_runs\".\"ended_at\" IS NULL)"
+        },
+        "routine_runs_reason_check": {
+          "name": "routine_runs_reason_check",
+          "value": "(\"routine_runs\".\"state\" = 'skipped') = (\"routine_runs\".\"reason\" IS NOT NULL) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"reason\" IN ('previous_run_open','server_down','failed'))"
+        },
+        "routine_runs_missed_check": {
+          "name": "routine_runs_missed_check",
+          "value": "\"routine_runs\".\"missed_count\" >= 0 AND (\"routine_runs\".\"reason\" IS NOT DISTINCT FROM 'server_down') = (\"routine_runs\".\"missed_count\" >= 1)"
+        },
+        "routine_runs_value_check": {
+          "name": "routine_runs_value_check",
+          "value": "(\"routine_runs\".\"notice_ts\" IS NULL OR \"routine_runs\".\"notice_ts\" ~ '^[0-9]{1,20}\\.[0-9]{1,20}$') AND (\"routine_runs\".\"turn_sequence\" IS NULL OR \"routine_runs\".\"turn_sequence\" >= 1) AND (\"routine_runs\".\"session_tokens_at_start\" IS NULL OR \"routine_runs\".\"session_tokens_at_start\" >= 0)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.routines": {
+      "name": "routines",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "agent_id": {
+          "name": "agent_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_by_user_id": {
+          "name": "created_by_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "instructions": {
+          "name": "instructions",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "schedule": {
+          "name": "schedule",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "time_zone": {
+          "name": "time_zone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "installation_id": {
+          "name": "installation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "channel_id": {
+          "name": "channel_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "thread_ts": {
+          "name": "thread_ts",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "run_token_max": {
+          "name": "run_token_max",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "paused_reason": {
+          "name": "paused_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "next_run_at": {
+          "name": "next_run_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "consecutive_misses": {
+          "name": "consecutive_misses",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "routines_agent_idx": {
+          "name": "routines_agent_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "agent_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "routines_due_idx": {
+          "name": "routines_due_idx",
+          "columns": [
+            {
+              "expression": "next_run_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"routines\".\"state\" = 'on' AND \"routines\".\"next_run_at\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "routines_workspace_id_workspaces_id_fk": {
+          "name": "routines_workspace_id_workspaces_id_fk",
+          "tableFrom": "routines",
+          "tableTo": "workspaces",
+          "columnsFrom": ["workspace_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "routines_agent_fk": {
+          "name": "routines_agent_fk",
+          "tableFrom": "routines",
+          "tableTo": "agents",
+          "columnsFrom": ["workspace_id", "agent_id"],
+          "columnsTo": ["workspace_id", "id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "routines_installation_fk": {
+          "name": "routines_installation_fk",
+          "tableFrom": "routines",
+          "tableTo": "slack_installations",
+          "columnsFrom": ["workspace_id", "installation_id"],
+          "columnsTo": ["workspace_id", "id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "routines_value_check": {
+          "name": "routines_value_check",
+          "value": "\"routines\".\"name\" <> '' AND \"routines\".\"instructions\" <> '' AND \"routines\".\"time_zone\" <> '' AND \"routines\".\"schedule\"->>'kind' IN ('once','daily','weekdays','weekly','monthly','every_hours') AND \"routines\".\"channel_id\" ~ '^[A-Za-z0-9_-]{1,64}$' AND (\"routines\".\"thread_ts\" IS NULL OR \"routines\".\"thread_ts\" ~ '^[0-9]{1,20}\\.[0-9]{1,20}$') AND \"routines\".\"consecutive_misses\" >= 0"
+        },
+        "routines_run_token_max_check": {
+          "name": "routines_run_token_max_check",
+          "value": "\"routines\".\"run_token_max\" IS NULL OR \"routines\".\"run_token_max\" > 0"
+        },
+        "routines_state_check": {
+          "name": "routines_state_check",
+          "value": "\"routines\".\"state\" IN ('on','paused','deleted') AND (\"routines\".\"state\" = 'paused') = (\"routines\".\"paused_reason\" IS NOT NULL) AND (\"routines\".\"paused_reason\" IS NULL OR \"routines\".\"paused_reason\" IN ('person','misses')) AND (\"routines\".\"state\" = 'deleted') = (\"routines\".\"deleted_at\" IS NOT NULL)"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.secret_values": {
       "name": "secret_values",
       "schema": "",
@@ -16844,6 +17208,18 @@
         "checkpoint_collection_settled_at": {
           "name": "checkpoint_collection_settled_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "forked_from_session_id": {
+          "name": "forked_from_session_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "forked_from_revision": {
+          "name": "forked_from_revision",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false
         },
@@ -21102,6 +21478,401 @@
       },
       "isRLSEnabled": false
     },
+    "public.egress_bundle_entries": {
+      "name": "egress_bundle_entries",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "bundle_id": {
+          "name": "bundle_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'allow'"
+        },
+        "host": {
+          "name": "host",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "port": {
+          "name": "port",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "methods": {
+          "name": "methods",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "path_patterns": {
+          "name": "path_patterns",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'"
+        },
+        "network": {
+          "name": "network",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'console'"
+        },
+        "created_by_user_id": {
+          "name": "created_by_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "egress_bundle_entries_address_idx": {
+          "name": "egress_bundle_entries_address_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "host",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "port",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "egress_bundle_entries_bundle_fk": {
+          "name": "egress_bundle_entries_bundle_fk",
+          "tableFrom": "egress_bundle_entries",
+          "tableTo": "egress_bundles",
+          "columnsFrom": ["workspace_id", "bundle_id"],
+          "columnsTo": ["workspace_id", "id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "egress_bundle_entries_key": {
+          "name": "egress_bundle_entries_key",
+          "nullsNotDistinct": true,
+          "columns": [
+            "bundle_id",
+            "kind",
+            "host",
+            "port",
+            "methods",
+            "path_patterns"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "egress_bundle_entries_value_check": {
+          "name": "egress_bundle_entries_value_check",
+          "value": "((\"egress_bundle_entries\".\"kind\" = 'allow' AND \"egress_bundle_entries\".\"network\" IS NOT NULL AND \"egress_bundle_entries\".\"network\" IN ('public', 'private')) OR (\"egress_bundle_entries\".\"kind\" = 'block' AND \"egress_bundle_entries\".\"network\" IS NULL)) AND \"egress_bundle_entries\".\"port\" BETWEEN 1 AND 65535 AND \"egress_bundle_entries\".\"source\" IN ('console', 'env_import') AND \"egress_bundle_entries\".\"host\" <> '' AND \"egress_bundle_entries\".\"host\" = lower(\"egress_bundle_entries\".\"host\") AND \"egress_bundle_entries\".\"host\" !~ '[*/ ]' AND (\"egress_bundle_entries\".\"methods\" IS NULL OR (cardinality(\"egress_bundle_entries\".\"methods\") > 0 AND \"egress_bundle_entries\".\"methods\" <@ ARRAY['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']::text[])) AND (cardinality(\"egress_bundle_entries\".\"path_patterns\") = 0 OR '' <> ALL(\"egress_bundle_entries\".\"path_patterns\"))"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.egress_bundle_places": {
+      "name": "egress_bundle_places",
+      "schema": "",
+      "columns": {
+        "bundle_id": {
+          "name": "bundle_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "agent_id": {
+          "name": "agent_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "egress_bundle_places_agent_idx": {
+          "name": "egress_bundle_places_agent_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "agent_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "egress_bundle_places_bundle_fk": {
+          "name": "egress_bundle_places_bundle_fk",
+          "tableFrom": "egress_bundle_places",
+          "tableTo": "egress_bundles",
+          "columnsFrom": ["workspace_id", "bundle_id"],
+          "columnsTo": ["workspace_id", "id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "egress_bundle_places_agent_fk": {
+          "name": "egress_bundle_places_agent_fk",
+          "tableFrom": "egress_bundle_places",
+          "tableTo": "agents",
+          "columnsFrom": ["workspace_id", "agent_id"],
+          "columnsTo": ["workspace_id", "id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "egress_bundle_places_key": {
+          "name": "egress_bundle_places_key",
+          "nullsNotDistinct": true,
+          "columns": ["bundle_id", "agent_id"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.egress_bundles": {
+      "name": "egress_bundles",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "note": {
+          "name": "note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_by_user_id": {
+          "name": "created_by_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "egress_bundles_workspace_id_workspaces_id_fk": {
+          "name": "egress_bundles_workspace_id_workspaces_id_fk",
+          "tableFrom": "egress_bundles",
+          "tableTo": "workspaces",
+          "columnsFrom": ["workspace_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "egress_bundles_name_key": {
+          "name": "egress_bundles_name_key",
+          "nullsNotDistinct": false,
+          "columns": ["workspace_id", "name"]
+        },
+        "egress_bundles_workspace_id_key": {
+          "name": "egress_bundles_workspace_id_key",
+          "nullsNotDistinct": false,
+          "columns": ["workspace_id", "id"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "egress_bundles_name_check": {
+          "name": "egress_bundles_name_check",
+          "value": "\"egress_bundles\".\"name\" <> ''"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.egress_cas": {
+      "name": "egress_cas",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "certificate": {
+          "name": "certificate",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "fingerprint": {
+          "name": "fingerprint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "not_after": {
+          "name": "not_after",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "key_version": {
+          "name": "key_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "key_nonce": {
+          "name": "key_nonce",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "key_ciphertext": {
+          "name": "key_ciphertext",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "retired_at": {
+          "name": "retired_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "egress_cas_state_key": {
+          "name": "egress_cas_state_key",
+          "columns": [
+            {
+              "expression": "state",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"egress_cas\".\"state\" <> 'retired'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "egress_cas_value_check": {
+          "name": "egress_cas_value_check",
+          "value": "\"egress_cas\".\"state\" IN ('current', 'next', 'retired') AND (\"egress_cas\".\"state\" = 'retired') = (\"egress_cas\".\"retired_at\" IS NOT NULL) AND (\"egress_cas\".\"state\" = 'retired') = (\"egress_cas\".\"key_ciphertext\" IS NULL) AND (\"egress_cas\".\"key_ciphertext\" IS NULL) = (\"egress_cas\".\"key_nonce\" IS NULL) AND (\"egress_cas\".\"key_ciphertext\" IS NULL) = (\"egress_cas\".\"key_version\" IS NULL)"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.egress_denials": {
       "name": "egress_denials",
       "schema": "",
@@ -23029,6 +23800,190 @@
         "workspace_egress_destinations_value_check": {
           "name": "workspace_egress_destinations_value_check",
           "value": "\"workspace_egress_destinations\".\"port\" BETWEEN 1 AND 65535 AND \"workspace_egress_destinations\".\"network\" IN ('public', 'private') AND \"workspace_egress_destinations\".\"host\" <> '' AND \"workspace_egress_destinations\".\"host\" = lower(\"workspace_egress_destinations\".\"host\") AND \"workspace_egress_destinations\".\"host\" !~ '[*/ ]'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.session_forks": {
+      "name": "session_forks",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "owner_id": {
+          "name": "owner_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "request_key": {
+          "name": "request_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_session_id": {
+          "name": "source_session_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_revision": {
+          "name": "source_revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_manifest_ref": {
+          "name": "source_manifest_ref",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_manifest_sha256": {
+          "name": "source_manifest_sha256",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_manifest_version": {
+          "name": "source_manifest_version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'requested'"
+        },
+        "failure_reason": {
+          "name": "failure_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "copied": {
+          "name": "copied",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "first_input": {
+          "name": "first_input",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "requested_by": {
+          "name": "requested_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "origin": {
+          "name": "origin",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "settled_at": {
+          "name": "settled_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cleaned_at": {
+          "name": "cleaned_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "session_forks_copy_idx": {
+          "name": "session_forks_copy_idx",
+          "columns": [
+            {
+              "expression": "updated_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"session_forks\".\"status\" IN ('requested', 'copying')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "session_forks_source_idx": {
+          "name": "session_forks_source_idx",
+          "columns": [
+            {
+              "expression": "source_session_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"session_forks\".\"status\" IN ('requested', 'copying')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "session_forks_uncleaned_idx": {
+          "name": "session_forks_uncleaned_idx",
+          "columns": [
+            {
+              "expression": "settled_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"session_forks\".\"status\" = 'failed' AND \"session_forks\".\"cleaned_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "session_forks_request_uniq": {
+          "name": "session_forks_request_uniq",
+          "nullsNotDistinct": false,
+          "columns": ["owner_id", "requested_by", "request_key"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "session_forks_status_check": {
+          "name": "session_forks_status_check",
+          "value": "\"session_forks\".\"status\" IN ('requested', 'copying', 'copied', 'opened', 'failed') AND (\"session_forks\".\"status\" = 'failed') = (\"session_forks\".\"failure_reason\" IS NOT NULL) AND (\"session_forks\".\"status\" IN ('copied', 'opened')) = (\"session_forks\".\"copied\" IS NOT NULL) AND (\"session_forks\".\"status\" IN ('opened', 'failed')) = (\"session_forks\".\"settled_at\" IS NOT NULL) AND (\"session_forks\".\"cleaned_at\" IS NULL OR \"session_forks\".\"status\" = 'failed')"
         }
       },
       "isRLSEnabled": false

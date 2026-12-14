@@ -466,33 +466,39 @@ describe("the registered-server mark", () => {
     }
   });
 
-  test("a marked https MCP server gets a policy of its own host:port, public only", () => {
-    expect(
-      upstreamPolicy("mcp", marked("https://Mcp.Test/v2/mcp"), operator),
-    ).toEqual({ allow: [{ host: "mcp.test", port: 443 }], allowPrivate: [] });
+  test("a marked https upstream gets a policy of its own host:port, public only", () => {
+    expect(upstreamPolicy(marked("https://Mcp.Test/v2/mcp"), operator)).toEqual(
+      { allow: [{ host: "mcp.test", port: 443 }], allowPrivate: [] },
+    );
     // The registered port, not the scheme's, and not any other.
     expect(
-      upstreamPolicy("mcp", marked("https://mcp.test:8443/mcp"), operator),
+      upstreamPolicy(marked("https://mcp.test:8443/mcp"), operator),
     ).toEqual({ allow: [{ host: "mcp.test", port: 8443 }], allowPrivate: [] });
     // A trailing dot is the same name to DNS, and to the policy.
-    expect(
-      upstreamPolicy("mcp", marked("https://mcp.test./mcp"), operator),
-    ).toEqual({ allow: [{ host: "mcp.test", port: 443 }], allowPrivate: [] });
+    expect(upstreamPolicy(marked("https://mcp.test./mcp"), operator)).toEqual({
+      allow: [{ host: "mcp.test", port: 443 }],
+      allowPrivate: [],
+    });
+    // A host the operator listed privately is held to the public rules too.
+    expect(upstreamPolicy(marked("https://upstream.test"), operator)).toEqual({
+      allow: [{ host: "upstream.test", port: 443 }],
+      allowPrivate: [],
+    });
   });
 
-  test("the mark is read on nothing else: the operator's list decides", () => {
+  test("without the mark, on plain http or on the built-in server, the operator's list decides", () => {
     // No mark: an API from before the mark.
-    expect(
-      upstreamPolicy("mcp", marked("https://mcp.test/mcp", null), operator),
-    ).toBe(operator);
+    expect(upstreamPolicy(marked("https://mcp.test/mcp", null), operator)).toBe(
+      operator,
+    );
     // Plain http.
-    expect(upstreamPolicy("mcp", marked("http://mcp.test/mcp"), operator)).toBe(
+    expect(upstreamPolicy(marked("http://mcp.test/mcp"), operator)).toBe(
       operator,
     );
     // The built-in server on the authorizer's listener, https or not.
     const builtin = marked("/mcp/github");
     expect(builtin.builtin).toBe(true);
-    expect(upstreamPolicy("mcp", builtin, operator)).toBe(operator);
+    expect(upstreamPolicy(builtin, operator)).toBe(operator);
     const tls = parseGrant(
       {
         session_id: "s",
@@ -503,19 +509,7 @@ describe("the registered-server mark", () => {
     ) as EgressGrant;
     expect(tls.builtin).toBe(true);
     expect(tls.upstream.protocol).toBe("https:");
-    expect(upstreamPolicy("mcp", tls, operator)).toBe(operator);
-    // Every other route.
-    for (const purpose of [
-      "provider",
-      "repository",
-      "packages",
-      "object_store",
-      "judgment",
-    ] as const) {
-      expect(
-        upstreamPolicy(purpose, marked("https://mcp.test/mcp"), operator),
-      ).toBe(operator);
-    }
+    expect(upstreamPolicy(tls, operator)).toBe(operator);
   });
 });
 
@@ -568,7 +562,6 @@ describe("the registered-private mark", () => {
     allow: [{ host: "listed.test", port: 443 }],
     allowPrivate: [{ host: "inside.test", port: 4000 }],
   };
-  const ROUTES = ["mcp", "provider", "judgment"] as const;
 
   test("hostKey reads a host as an upstream URL naming it is read", () => {
     const keys: Array<[string, string | null]> = [
@@ -675,23 +668,19 @@ describe("the registered-private mark", () => {
       }) as EgressGrant;
       expect(parsed).not.toBeNull();
       expect(parsed.deny).toEqual(["db", "10.0.0.7"]);
-      for (const purpose of ROUTES) {
-        expect(registeredPrivate(purpose, parsed)).toBe(false);
-        expect(registeredPublicDeny(purpose, parsed)).toBe(true);
-        expect(registeredPublicDeny(purpose, bare)).toBe(false);
-        expect(upstreamPolicy(purpose, parsed, operator)).toEqual(
-          upstreamPolicy(purpose, bare, operator),
-        );
-      }
-      // A route no workspace registers keeps to the operator's lists alone.
-      expect(registeredPublicDeny("packages", parsed)).toBe(false);
+      expect(registeredPrivate(parsed)).toBe(false);
+      expect(registeredPublicDeny(parsed)).toBe(true);
+      expect(registeredPublicDeny(bare)).toBe(false);
+      expect(upstreamPolicy(parsed, operator)).toEqual(
+        upstreamPolicy(bare, operator),
+      );
       // A list it cannot read is a grant it cannot keep to.
       expect(grant({ ...fields, deny: ["db:5432"] })).toBeNull();
       expect(grant({ ...fields, deny: null })).toBeNull();
     }
     // Nor does the built-in server, which is the API's own listener.
     const builtin = grant({ url: "/mcp/github", deny: ["db"] }) as EgressGrant;
-    expect(registeredPublicDeny("mcp", builtin)).toBe(false);
+    expect(registeredPublicDeny(builtin)).toBe(false);
   });
 
   test("installationRefusal refuses a name or any one answer the deny list holds, in any spelling", () => {
@@ -742,44 +731,38 @@ describe("the registered-private mark", () => {
     }
   });
 
-  test("a marked model endpoint or MCP server gets a policy of its own host:port, private only", () => {
-    for (const purpose of ROUTES) {
-      const named = marked("http://Model.Internal.:4000/v1");
-      expect(registeredPrivate(purpose, named)).toBe(true);
-      expect(upstreamPolicy(purpose, named, operator)).toEqual({
-        allow: [],
-        allowPrivate: [{ host: "model.internal", port: 4000 }],
-      });
-    }
+  test("a marked upstream gets a policy of its own host:port, private only", () => {
+    const named = marked("http://Model.Internal.:4000/v1");
+    expect(registeredPrivate(named)).toBe(true);
+    expect(upstreamPolicy(named, operator)).toEqual({
+      allow: [],
+      allowPrivate: [{ host: "model.internal", port: 4000 }],
+    });
     // The scheme's port when the grant names none; plain http and https alike.
+    expect(upstreamPolicy(marked("http://10.0.0.5/v1"), operator)).toEqual({
+      allow: [],
+      allowPrivate: [{ host: "10.0.0.5", port: 80 }],
+    });
     expect(
-      upstreamPolicy("provider", marked("http://10.0.0.5/v1"), operator),
-    ).toEqual({ allow: [], allowPrivate: [{ host: "10.0.0.5", port: 80 }] });
-    expect(
-      upstreamPolicy("mcp", marked("https://mcp.internal/mcp"), operator),
+      upstreamPolicy(marked("https://mcp.internal/mcp"), operator),
     ).toEqual({
       allow: [],
       allowPrivate: [{ host: "mcp.internal", port: 443 }],
     });
     // An operator-listed host is taken off the operator's list all the same.
-    expect(
-      upstreamPolicy("provider", marked("http://inside.test:4000"), operator),
-    ).toEqual({
-      allow: [],
-      allowPrivate: [{ host: "inside.test", port: 4000 }],
-    });
+    expect(upstreamPolicy(marked("http://inside.test:4000"), operator)).toEqual(
+      {
+        allow: [],
+        allowPrivate: [{ host: "inside.test", port: 4000 }],
+      },
+    );
   });
 
-  test("the private mark is read on no other route, nor on the built-in server", () => {
-    for (const purpose of ["repository", "packages", "object_store"] as const) {
-      const other = marked("http://git.internal:3000/repo");
-      expect(registeredPrivate(purpose, other)).toBe(false);
-      expect(upstreamPolicy(purpose, other, operator)).toBe(operator);
-    }
+  test("the private mark is not read on the built-in server", () => {
     const builtin = marked("/mcp/github");
     expect(builtin.builtin).toBe(true);
-    expect(registeredPrivate("mcp", builtin)).toBe(false);
-    expect(upstreamPolicy("mcp", builtin, operator)).toBe(operator);
+    expect(registeredPrivate(builtin)).toBe(false);
+    expect(upstreamPolicy(builtin, operator)).toBe(operator);
   });
 
   test("privateRefusal passes an address that is private as written, and no other", () => {
@@ -6143,24 +6126,86 @@ describe("startCredentialProxy", () => {
         expect(lines.join("\n")).toContain("destination is not allowlisted");
       });
 
-      test("the mark changes nothing on plain http or on another route", async () => {
+      test("the mark changes nothing on plain http", async () => {
         const up = upstream(() =>
           Response.json({ jsonrpc: "2.0", id: 1, result: {} }),
         );
         const { server, looked } = marked(
-          (body) =>
-            body.purpose === "mcp"
-              ? grantOf(`http://upstream.test:${up.port}/mcp`, true)
-              : grantOf(`https://${REGISTERED}`, true),
+          () => grantOf(`http://upstream.test:${up.port}/mcp`, true),
           async () => ["127.0.0.1"],
           up.port,
         );
         // Plain http stays on the operator's list, which names it privately.
         expect((await call(server.port, TOOLS_CALL)).status).toBe(200);
         expect(up.seen).toHaveLength(1);
-        // A provider grant with the mark is still refused by the list.
-        expect((await messages(server.port)).status).toBe(403);
         expect(looked).toEqual(["upstream.test"]);
+      });
+
+      test("on every route, a marked https upstream off the list is judged by its own addresses under the public rules", async () => {
+        const bearer = { authorization: `Bearer ${WORKER_TOKEN}` };
+        const calls: Record<string, (port: number) => Promise<Response>> = {
+          provider: (port) => messages(port),
+          judgment: (port) =>
+            fetch(`http://127.0.0.1:${port}/decisions/v1/decisions`, {
+              method: "POST",
+              headers: bearer,
+              body: '{"model":"m"}',
+            }),
+          repository: (port) =>
+            fetch(
+              `http://127.0.0.1:${port}/repository/info/refs?service=git-upload-pack`,
+              { headers: bearer },
+            ),
+          packages: (port) =>
+            fetch(`http://127.0.0.1:${port}/packages/npm/left-pad`, {
+              headers: bearer,
+            }),
+          object_store: (port) =>
+            fetch(`http://127.0.0.1:${port}/object-store/bucket/key`, {
+              headers: {
+                authorization: `AWS4-HMAC-SHA256 Credential=${WORKER_TOKEN}/20261008/auto/s3/aws4_request, SignedHeaders=host, Signature=0`,
+              },
+            }),
+        };
+        let mark = true;
+        const answer = (body: { purpose: string }) => {
+          const granted = grantOf(`https://${REGISTERED}/base`, mark);
+          if (body.purpose === "object_store") {
+            return {
+              ...granted,
+              upstream: { ...granted.upstream, target: "/bucket/key" },
+            };
+          }
+          if (body.purpose !== "judgment") return granted;
+          return { judgment_id: "judg-1", upstream: granted.upstream };
+        };
+        const { server, looked, lines } = marked(
+          answer as (body: { purpose: string }) => ReturnType<typeof grantOf>,
+          async () => ["93.184.216.34", "10.0.0.1"],
+        );
+        for (const [purpose, ask] of Object.entries(calls)) {
+          looked.length = 0;
+          lines.length = 0;
+          mark = true;
+          // Its one host:port is looked up and held to the public rules: a
+          // private answer beside a public one is refused, not dialled.
+          expect([purpose, (await ask(server.port)).status]).toEqual([
+            purpose,
+            403,
+          ]);
+          expect([purpose, looked]).toEqual([purpose, [REGISTERED]]);
+          expect(lines.join("\n")).toContain("10.0.0.1 is private, not public");
+          // Without the mark the operator's list refuses it unlooked.
+          looked.length = 0;
+          lines.length = 0;
+          mark = false;
+          expect([purpose, (await ask(server.port)).status]).toEqual([
+            purpose,
+            403,
+          ]);
+          expect([purpose, looked]).toEqual([purpose, []]);
+          expect(lines.join("\n")).toContain("destination is not allowlisted");
+        }
       });
 
       test("every ask says the proxy reads the mark, and the built-in server ignores it", async () => {
@@ -6209,8 +6254,8 @@ describe("startCredentialProxy", () => {
         expect(response.status).toBe(200);
         expect((await messages(server.port)).status).toBe(403);
         expect(features).toEqual([
-          "registered-upstream,registered-private-upstream,registered-public-deny,line-caller-waits",
-          "registered-upstream,registered-private-upstream,registered-public-deny,line-caller-waits",
+          "registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,line-caller-waits",
+          "registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,line-caller-waits",
         ]);
       });
     });
@@ -6309,6 +6354,67 @@ describe("startCredentialProxy", () => {
         );
         return named;
       }
+
+      test("on the git, packages and object store routes too, a marked plain http upstream is reached at a private address and refused at loopback", async () => {
+        const bearer = { authorization: `Bearer ${WORKER_TOKEN}` };
+        const calls: Record<string, (port: number) => Promise<Response>> = {
+          repository: (port) =>
+            fetch(
+              `http://127.0.0.1:${port}/repository/info/refs?service=git-upload-pack`,
+              { headers: bearer },
+            ),
+          packages: (port) =>
+            fetch(`http://127.0.0.1:${port}/packages/npm/left-pad`, {
+              headers: bearer,
+            }),
+          object_store: (port) =>
+            fetch(`http://127.0.0.1:${port}/object-store/bucket/key`, {
+              headers: {
+                authorization: `AWS4-HMAC-SHA256 Credential=${WORKER_TOKEN}/20261008/auto/s3/aws4_request, SignedHeaders=host, Signature=0`,
+              },
+            }),
+        };
+        const up = inside(() => new Response("reached"));
+        let addresses = ["127.0.0.2"];
+        const { server, looked, lines } = marked(
+          (body) => {
+            const granted = grantOf(`http://${INSIDE}:${up.port}/base`);
+            return body.purpose === "object_store"
+              ? {
+                  ...granted,
+                  upstream: { ...granted.upstream, target: "/bucket/key" },
+                }
+              : granted;
+          },
+          async () => addresses,
+        );
+        for (const [purpose, ask] of Object.entries(calls)) {
+          looked.length = 0;
+          lines.length = 0;
+          addresses = ["127.0.0.2"];
+          expect([purpose, (await ask(server.port)).status]).toEqual([
+            purpose,
+            403,
+          ]);
+          // Looked up by its own name: not refused by the operator's list.
+          expect([purpose, looked]).toEqual([purpose, [INSIDE]]);
+          expect(lines.join("\n")).toContain(
+            "127.0.0.2 is loopback, not private",
+          );
+          if (lan === undefined) continue;
+          addresses = [lan];
+          expect([purpose, (await ask(server.port)).status]).toEqual([
+            purpose,
+            200,
+          ]);
+        }
+        if (lan === undefined) return;
+        expect(up.seen.map(({ path }) => path)).toEqual([
+          "/base/info/refs",
+          "/base/left-pad",
+          "/bucket/key",
+        ]);
+      });
 
       describe("asked about once more when the connection stands", () => {
         const granted = (port: number, mark: Record<string, unknown>) =>
@@ -7096,6 +7202,72 @@ describe("startCredentialProxy", () => {
           expect(model.auth.ledgered).toEqual([]);
         });
 
+        test("on the repository, packages, object store and judgment routes too, a name that answers with an installation address is refused, not dialled", async () => {
+          const bearer = { authorization: `Bearer ${WORKER_TOKEN}` };
+          const calls: Record<string, (port: number) => Promise<Response>> = {
+            repository: (port) =>
+              fetch(
+                `http://127.0.0.1:${port}/repository/info/refs?service=git-upload-pack`,
+                { headers: bearer },
+              ),
+            packages: (port) =>
+              fetch(`http://127.0.0.1:${port}/packages/npm/left-pad`, {
+                headers: bearer,
+              }),
+            object_store: (port) =>
+              fetch(`http://127.0.0.1:${port}/object-store/bucket/key`, {
+                headers: {
+                  authorization: `AWS4-HMAC-SHA256 Credential=${WORKER_TOKEN}/20261008/auto/s3/aws4_request, SignedHeaders=host, Signature=0`,
+                },
+              }),
+            judgment: (port) =>
+              fetch(`http://127.0.0.1:${port}/decisions/v1/decisions`, {
+                method: "POST",
+                headers: bearer,
+                body: '{"model":"m"}',
+              }),
+          };
+          const answer = (body: { purpose: string }) => {
+            const granted = grantOf(`https://${REGISTERED}/base`, {
+              allow: "public_https",
+              deny: DENY,
+            });
+            if (body.purpose === "object_store") {
+              return {
+                ...granted,
+                upstream: { ...granted.upstream, target: "/bucket/key" },
+              };
+            }
+            if (body.purpose !== "judgment") return granted;
+            return { judgment_id: "judg-1", upstream: granted.upstream };
+          };
+          const { auth, server, looked, lines } = marked(answer, async () => [
+            "93.184.216.34",
+            NIC,
+          ]);
+          for (const [purpose, ask] of Object.entries(calls)) {
+            looked.length = 0;
+            lines.length = 0;
+            const refused = await ask(server.port);
+            expect([purpose, refused.status]).toEqual([purpose, 403]);
+            expect([purpose, await refused.text()]).toEqual([
+              purpose,
+              expect.stringContaining(
+                "the destination is one of the installation's own",
+              ),
+            ]);
+            expect([purpose, looked]).toEqual([purpose, [REGISTERED]]);
+            expect([purpose, lines.join("\n")]).toEqual([
+              purpose,
+              expect.stringContaining(`${NIC} ${OWN}`),
+            ]);
+          }
+          // Refused where it was judged: nothing was opened or reported for
+          // a call that never went out.
+          expect(auth.ledgered).toEqual([]);
+          expect(auth.reported).toEqual([]);
+        });
+
         test("one installation address among several answers, IPv6 in any spelling and a listed VIP are refused", async () => {
           let url = `https://${REGISTERED}/mcp`;
           let answer = ["93.184.216.34", NIC];
@@ -7747,8 +7919,8 @@ describe("startCredentialProxy", () => {
       });
       // A regrant says what the first ask said: the API may judge it alike.
       expect(auth.features.slice(0, 2)).toEqual([
-        "registered-upstream,registered-private-upstream,registered-public-deny,line-caller-waits",
-        "registered-upstream,registered-private-upstream,registered-public-deny,line-caller-waits",
+        "registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,line-caller-waits",
+        "registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,line-caller-waits",
       ]);
       await response.body?.cancel().catch(() => {});
     });

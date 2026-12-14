@@ -2913,6 +2913,34 @@
       "when": 1797214366996,
       "tag": "0510_release_instructions_length",
       "breakpoints": true
+    },
+    {
+      "idx": 511,
+      "version": "7",
+      "when": 1797215893140,
+      "tag": "0511_session_forks",
+      "breakpoints": true
+    },
+    {
+      "idx": 512,
+      "version": "7",
+      "when": 1797240804960,
+      "tag": "0512_routines",
+      "breakpoints": true
+    },
+    {
+      "idx": 513,
+      "version": "7",
+      "when": 1797242752561,
+      "tag": "0513_egress_cas",
+      "breakpoints": true
+    },
+    {
+      "idx": 514,
+      "version": "7",
+      "when": 1797243857922,
+      "tag": "0514_egress_bundles",
+      "breakpoints": true
     }
   ]
 }

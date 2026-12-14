@@ -11,9 +11,10 @@ import {
   unlinkAccountResponseSchema,
 } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
-import type {
-  GitHubOAuthStore,
-  LinkedAccountService,
+import {
+  type GitHubOAuthStore,
+  type LinkedAccountService,
+  SessionServiceError,
 } from "@werft-ai/platform";
 import {
   exchangeSlackCode,
@@ -39,7 +40,7 @@ import {
   GitHubOAuthUnavailableError,
   githubAuthorizeUrl,
 } from "../../github-link.ts";
-import { mapped, requireParams } from "../errors.ts";
+import { requireParams } from "../errors.ts";
 
 export interface LinkedAccountRouteDeps {
   /** The author App's user authorization; `redirectUri` null without a console origin. */
@@ -62,8 +63,7 @@ export interface LinkedAccountRouteDeps {
 
 function slackConfigured(deps: LinkedAccountRouteDeps) {
   if (!deps.slack) {
-    throw new ApiHttpError(
-      503,
+    throw new SessionServiceError(
       "BACKEND_UNAVAILABLE",
       "Sign in with Slack is not configured on this installation",
     );
@@ -88,11 +88,9 @@ export function registerLinkedAccountRoutes(
   apiRoute(router, "startSlackLink", async (context) => {
     const caller = context.get("caller");
     const slack = slackConfigured(deps);
-    const { userId, teams } = await mapped(() =>
-      deps.service.beginSlackLink(caller),
-    );
+    const { userId, teams } = await deps.service.beginSlackLink(caller);
     // May make the workspace's link app, so only after the caller may link.
-    const client = await mapped(() => slack.clients.clientForStart(caller));
+    const client = await slack.clients.clientForStart(caller);
     const issued = deps.linkCookies.issueSlack(context, userId);
     return jsonWithSchema(context, startSlackLinkResponseSchema, {
       authorize_url: slackLinkAuthorizeUrl(
@@ -108,15 +106,13 @@ export function registerLinkedAccountRoutes(
     const caller = context.get("caller");
     const slack = slackConfigured(deps);
     const body = await parseJsonBody(context, slackLinkCallbackRequestSchema);
-    const userId = await mapped(() => deps.service.personFor(caller));
+    const userId = await deps.service.personFor(caller);
     const nonce = deps.linkCookies.consumeSlack(context, body.state, userId);
     // The client the start used, unless the workspace has lost it since.
     const client =
-      nonce !== null
-        ? await mapped(() => slack.clients.clientFor(caller.ownerId))
-        : null;
+      nonce !== null ? await slack.clients.clientFor(caller.ownerId) : null;
     if (nonce === null || !client) {
-      throw new ApiHttpError(400, "BAD_REQUEST", LINK_MESSAGES.expired);
+      throw new SessionServiceError("BAD_REQUEST", LINK_MESSAGES.expired);
     }
     let verified: Awaited<ReturnType<typeof exchangeSlackCode>>;
     try {
@@ -131,7 +127,7 @@ export function registerLinkedAccountRoutes(
         deps.logger?.warn("Slack link refused by the IdP", {
           reason: error.message,
         });
-        throw new ApiHttpError(400, "BAD_REQUEST", LINK_MESSAGES.expired);
+        throw new SessionServiceError("BAD_REQUEST", LINK_MESSAGES.expired);
       }
       if (error instanceof SlackOidcUnavailableError) {
         deps.logger?.warn("Slack link could not reach Slack", {
@@ -146,9 +142,7 @@ export function registerLinkedAccountRoutes(
       }
       throw error;
     }
-    const linked = await mapped(() =>
-      deps.service.linkSlackAccount(caller, verified),
-    );
+    const linked = await deps.service.linkSlackAccount(caller, verified);
     deps.logger?.info("Slack account linked", {
       user_id: linked.linked_account.user_id,
       linked_account_id: linked.linked_account.id,
@@ -167,11 +161,9 @@ export function registerLinkedAccountRoutes(
     const client =
       redirectUri === null ? null : await deps.github.oauth.client(workspaceId);
     if (redirectUri === null || client === null) {
-      throw new ApiHttpError(
-        409,
+      throw new SessionServiceError(
         "GITHUB_LINK_NOT_CONFIGURED",
         LINK_MESSAGES.githubUnset,
-        false,
         undefined,
         { reason_code: "github_oauth_unset" },
       );
@@ -181,7 +173,7 @@ export function registerLinkedAccountRoutes(
 
   apiRoute(router, "startGitHubLink", async (context) => {
     const caller = context.get("caller");
-    const userId = await mapped(() => deps.service.personFor(caller));
+    const userId = await deps.service.personFor(caller);
     const { client, redirectUri } = await githubClientFor(caller.ownerId);
     const { state, expiresAt } = deps.linkCookies.issueGitHub(
       context,
@@ -197,19 +189,19 @@ export function registerLinkedAccountRoutes(
   apiRoute(router, "githubLinkCallback", async (context) => {
     const caller = context.get("caller");
     const body = await parseJsonBody(context, githubLinkCallbackRequestSchema);
-    const userId = await mapped(() => deps.service.personFor(caller));
+    const userId = await deps.service.personFor(caller);
     const issuedFor = deps.linkCookies.consumeGitHub(
       context,
       body.state,
       userId,
     );
     if (issuedFor === null) {
-      throw new ApiHttpError(400, "BAD_REQUEST", LINK_MESSAGES.expired);
+      throw new SessionServiceError("BAD_REQUEST", LINK_MESSAGES.expired);
     }
     const { client, redirectUri } = await githubClientFor(caller.ownerId);
     // Started with another connection's client: its code is not this one's.
     if (client.connectionId !== issuedFor) {
-      throw new ApiHttpError(400, "BAD_REQUEST", LINK_MESSAGES.expired);
+      throw new SessionServiceError("BAD_REQUEST", LINK_MESSAGES.expired);
     }
     let verified: Awaited<ReturnType<typeof exchangeGitHubCode>>;
     try {
@@ -219,7 +211,7 @@ export function registerLinkedAccountRoutes(
         deps.logger?.warn("GitHub link refused by GitHub", {
           reason: error.message,
         });
-        throw new ApiHttpError(400, "BAD_REQUEST", LINK_MESSAGES.expired);
+        throw new SessionServiceError("BAD_REQUEST", LINK_MESSAGES.expired);
       }
       if (error instanceof GitHubOAuthUnavailableError) {
         deps.logger?.warn("GitHub link could not reach GitHub", {
@@ -234,9 +226,7 @@ export function registerLinkedAccountRoutes(
       }
       throw error;
     }
-    const linked = await mapped(() =>
-      deps.service.linkGitHubAccount(caller, verified),
-    );
+    const linked = await deps.service.linkGitHubAccount(caller, verified);
     deps.logger?.info("GitHub account linked", {
       user_id: linked.linked_account.user_id,
       linked_account_id: linked.linked_account.id,
@@ -250,16 +240,15 @@ export function registerLinkedAccountRoutes(
   });
 
   apiRoute(router, "listLinkedAccounts", async (context) => {
-    const page = await mapped(() =>
-      deps.service.listLinkedAccounts(context.get("caller")),
-    );
+    const page = await deps.service.listLinkedAccounts(context.get("caller"));
     return jsonWithSchema(context, listLinkedAccountsResponseSchema, page);
   });
 
   apiRoute(router, "unlinkAccount", async (context) => {
     const params = requireParams(context, linkedAccountParamsSchema);
-    const receipt = await mapped(() =>
-      deps.service.unlinkAccount(context.get("caller"), params.id),
+    const receipt = await deps.service.unlinkAccount(
+      context.get("caller"),
+      params.id,
     );
     return jsonWithSchema(context, unlinkAccountResponseSchema, receipt);
   });
