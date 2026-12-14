@@ -7202,6 +7202,72 @@ describe("startCredentialProxy", () => {
           expect(model.auth.ledgered).toEqual([]);
         });
 
+        test("on the repository, packages, object store and judgment routes too, a name that answers with an installation address is refused, not dialled", async () => {
+          const bearer = { authorization: `Bearer ${WORKER_TOKEN}` };
+          const calls: Record<string, (port: number) => Promise<Response>> = {
+            repository: (port) =>
+              fetch(
+                `http://127.0.0.1:${port}/repository/info/refs?service=git-upload-pack`,
+                { headers: bearer },
+              ),
+            packages: (port) =>
+              fetch(`http://127.0.0.1:${port}/packages/npm/left-pad`, {
+                headers: bearer,
+              }),
+            object_store: (port) =>
+              fetch(`http://127.0.0.1:${port}/object-store/bucket/key`, {
+                headers: {
+                  authorization: `AWS4-HMAC-SHA256 Credential=${WORKER_TOKEN}/20261008/auto/s3/aws4_request, SignedHeaders=host, Signature=0`,
+                },
+              }),
+            judgment: (port) =>
+              fetch(`http://127.0.0.1:${port}/decisions/v1/decisions`, {
+                method: "POST",
+                headers: bearer,
+                body: '{"model":"m"}',
+              }),
+          };
+          const answer = (body: { purpose: string }) => {
+            const granted = grantOf(`https://${REGISTERED}/base`, {
+              allow: "public_https",
+              deny: DENY,
+            });
+            if (body.purpose === "object_store") {
+              return {
+                ...granted,
+                upstream: { ...granted.upstream, target: "/bucket/key" },
+              };
+            }
+            if (body.purpose !== "judgment") return granted;
+            return { judgment_id: "judg-1", upstream: granted.upstream };
+          };
+          const { auth, server, looked, lines } = marked(answer, async () => [
+            "93.184.216.34",
+            NIC,
+          ]);
+          for (const [purpose, ask] of Object.entries(calls)) {
+            looked.length = 0;
+            lines.length = 0;
+            const refused = await ask(server.port);
+            expect([purpose, refused.status]).toEqual([purpose, 403]);
+            expect([purpose, await refused.text()]).toEqual([
+              purpose,
+              expect.stringContaining(
+                "the destination is one of the installation's own",
+              ),
+            ]);
+            expect([purpose, looked]).toEqual([purpose, [REGISTERED]]);
+            expect([purpose, lines.join("\n")]).toEqual([
+              purpose,
+              expect.stringContaining(`${NIC} ${OWN}`),
+            ]);
+          }
+          // Refused where it was judged: nothing was opened or reported for
+          // a call that never went out.
+          expect(auth.ledgered).toEqual([]);
+          expect(auth.reported).toEqual([]);
+        });
+
         test("one installation address among several answers, IPv6 in any spelling and a listed VIP are refused", async () => {
           let url = `https://${REGISTERED}/mcp`;
           let answer = ["93.184.216.34", NIC];
