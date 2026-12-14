@@ -149,12 +149,12 @@ export function createPostgresSessionForks(
       return row === undefined ? null : recordOf(db, row);
     },
 
-    async refuseOpen(asker, forkId) {
+    async refuseOpen(asker, forkId, reason) {
       await db
         .update(sessionForks)
         .set({
           status: "failed",
-          failureReason: "open_refused",
+          failureReason: reason,
           // The copies are found by the fork's prefix, not by this.
           copied: null,
           settledAt: DB_NOW,

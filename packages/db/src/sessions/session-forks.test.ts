@@ -6,8 +6,11 @@ import {
   type AcceptSessionInput,
   CHECKPOINT_ROOT_PARENT,
   type CheckpointFence,
+  createSessionForks,
   FORK_REVISION,
   type ForkedCheckpoint,
+  forkExtensionsChanged,
+  forkNotCopied,
   forkSessionId,
   type SessionCatalog,
   type WorkerGateway,
@@ -864,7 +867,7 @@ describe("opening a fork's session", () => {
     }
     for (const who of [OTHER, elsewhere]) {
       expect(await forks.find(askerOf(who), fork.id)).toBeNull();
-      await forks.refuseOpen(askerOf(who), fork.id);
+      await forks.refuseOpen(askerOf(who), fork.id, "open_refused");
     }
 
     expect(await sessionCount()).toBe(before);
@@ -881,7 +884,7 @@ describe("opening a fork's session", () => {
 
   test("a fork that may not be opened is failed by its asker, and an opened one is left as it is", async () => {
     const refused = await copiedFork("refused");
-    await forks.refuseOpen(askerOf(ASKER), refused.id);
+    await forks.refuseOpen(askerOf(ASKER), refused.id, "open_refused");
     expect(await forkRow(refused.id)).toMatchObject({
       status: "failed",
       failureReason: "open_refused",
@@ -899,10 +902,80 @@ describe("opening a fork's session", () => {
     await createPostgresSessionUnitOfWork(db).acceptInputAtomic(
       await openInput(made.fork.id),
     );
-    await forks.refuseOpen(askerOf(ASKER), made.fork.id);
+    await forks.refuseOpen(askerOf(ASKER), made.fork.id, "open_refused");
 
     expect((await forkRow(made.fork.id)).status).toBe("opened");
     expect(await forks.failedUncleaned(10)).toEqual([refused.id]);
+  });
+
+  test("opened where its agent's extensions changed, the fork is failed for that reason, and opened again it answers that reason again, not as one that is not there", async () => {
+    const fork = await copiedFork();
+    await db
+      .update(sessions)
+      .set({
+        extensions: [
+          {
+            bundle_id: randomUUID(),
+            name: "review",
+            digest: digest(),
+            scope: "agent",
+          },
+        ],
+      })
+      .where(eq(sessions.id, source));
+    const before = await sessionCount();
+    const accept = createPostgresSessionUnitOfWork(db);
+    // The service over this store, with the acceptance behind it answered as
+    // the session service answers it.
+    const opening = createSessionForks({
+      authorization: {
+        authorize: async () =>
+          ({ outcome: "allow", reason_code: "ok" }) as never,
+      },
+      forks,
+      sessions: {
+        async createSession() {
+          const result = await accept.acceptInputAtomic(
+            await openInput(fork.id),
+          );
+          if (result.outcome === "fork_extensions_changed") {
+            throw forkExtensionsChanged();
+          }
+          if (result.outcome === "fork_not_copied") {
+            throw forkNotCopied(result.status);
+          }
+          throw new Error(`unexpected ${result.outcome}`);
+        },
+      },
+    });
+    // What an opening that starts nothing ends in.
+    const open = async (): Promise<Error & { code?: string }> => {
+      try {
+        await opening.openForkedSession(ASKER, fork.id);
+      } catch (thrown) {
+        return thrown as Error & { code?: string };
+      }
+      throw new Error("the fork was opened");
+    };
+
+    const first = await open();
+
+    expect(first.code).toBe("CHECKPOINT_UNAVAILABLE");
+    expect(first.message).toContain("the agent's extensions changed");
+    expect(await forkRow(fork.id)).toMatchObject({
+      status: "failed",
+      failureReason: "extensions_changed",
+      firstInput: null,
+      origin: null,
+    });
+    const again = await open();
+    expect({ code: again.code, message: again.message }).toEqual({
+      code: first.code,
+      message: first.message,
+    });
+    expect(await sessionCount()).toBe(before);
+    // Its copies are collected like any failed fork's.
+    expect(await forks.failedUncleaned(10)).toEqual([fork.id]);
   });
 });
 

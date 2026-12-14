@@ -38,13 +38,16 @@ export function forkNotCopied(
     : NOT_FOUND();
 }
 
+class ForkExtensionsChanged extends SessionServiceError {}
+
 /**
- * What opening a copied fork answers when the agent's extensions are no longer
- * the ones the source session started with: the reason, for whoever asked to
- * be told why nothing was opened.
+ * What opening a fork answers when the agent's extensions are no longer the
+ * ones the source session started with: the reason, for whoever asked to be
+ * told why nothing was opened. The fork is failed for that reason, and
+ * answers it again however often it is opened.
  */
 export function forkExtensionsChanged(): SessionServiceError {
-  return new SessionServiceError(
+  return new ForkExtensionsChanged(
     "CHECKPOINT_UNAVAILABLE",
     "Nothing was opened: the agent's extensions changed after the source session started, so that session's saved work cannot be carried on in a new one",
   );
@@ -148,12 +151,15 @@ export function createSessionForks(deps: {
       const asker = askerOf(actor);
       const fork = asker === null ? null : await forks.find(asker, forkId);
       if (asker === null || fork === null) throw NOT_FOUND();
+      if (fork.failureReason === "extensions_changed") {
+        throw forkExtensionsChanged();
+      }
       const readable = await permitted(authorization, actor, "session.read", {
         kind: "session",
         id: fork.sourceSessionId,
       });
       if (!readable) {
-        await forks.refuseOpen(asker, fork.id);
+        await forks.refuseOpen(asker, fork.id, "open_refused");
         throw NOT_FOUND();
       }
       const releaseId = fork.source?.releaseId;
@@ -189,7 +195,13 @@ export function createSessionForks(deps: {
           error instanceof SessionServiceError &&
           error.code !== "BACKEND_UNAVAILABLE"
         ) {
-          await forks.refuseOpen(asker, fork.id);
+          await forks.refuseOpen(
+            asker,
+            fork.id,
+            error instanceof ForkExtensionsChanged
+              ? "extensions_changed"
+              : "open_refused",
+          );
         }
         throw error;
       }

@@ -18,14 +18,21 @@ export type SessionForkStatus = (typeof SESSION_FORK_STATUSES)[number];
 
 /**
  * Why a fork failed: the source checkpoint's objects are gone, they are not
- * what the source pointer recorded, the object store cannot copy and hold, or
- * the session could not be opened for whoever asked.
+ * what the source pointer recorded, the object store cannot copy and hold,
+ * the session could not be opened for whoever asked, or the agent's
+ * extensions are no longer the ones the source session started with.
  */
 export type SessionForkFailure =
   | "source_missing"
   | "source_damaged"
   | "store_unsupported"
-  | "open_refused";
+  | SessionForkOpenRefusal;
+
+/**
+ * Why an open ended a copied fork. `extensions_changed` is kept apart so that
+ * opening the fork again says why, where any other refusal is not there.
+ */
+export type SessionForkOpenRefusal = "open_refused" | "extensions_changed";
 
 /**
  * What the new session's first checkpoint row records, settled when the copy
@@ -139,11 +146,15 @@ export interface SessionForkStore {
     forkId: string,
   ): Promise<SessionForkRecord | null>;
   /**
-   * Fails the asker's copied fork that may not be opened. One not `copied`
-   * stays as it is, so a fork that was opened meanwhile is never failed, and
-   * so does anyone else's.
+   * Fails the asker's copied fork that may not be opened, for `reason`. One
+   * not `copied` stays as it is, so a fork that was opened meanwhile is never
+   * failed, and so does anyone else's.
    */
-  refuseOpen(asker: SessionForkAsker, forkId: string): Promise<void>;
+  refuseOpen(
+    asker: SessionForkAsker,
+    forkId: string,
+    reason: SessionForkOpenRefusal,
+  ): Promise<void>;
 }
 
 export interface SessionForkCleanupStore {

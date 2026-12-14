@@ -16,7 +16,11 @@ import type {
   SessionForkRecord,
   SessionForkRequested,
 } from "../checkpoints/ports/session-fork-store.ts";
-import { createSessionForks, forkNotCopied } from "./session-forks.ts";
+import {
+  createSessionForks,
+  forkExtensionsChanged,
+  forkNotCopied,
+} from "./session-forks.ts";
 import type { SessionService } from "./session-service.ts";
 
 // The owner's key with no person behind it, and a person of that owner.
@@ -99,8 +103,8 @@ function scene(
         sought.push({ asker, forkId });
         return found;
       },
-      async refuseOpen(asker, forkId) {
-        refused.push({ asker, forkId });
+      async refuseOpen(asker, forkId, reason) {
+        refused.push({ asker, forkId, reason });
       },
     },
     sessions: {
@@ -264,7 +268,9 @@ describe("opening a fork's session", () => {
       code: "NOT_FOUND",
     });
     expect(created).toEqual([]);
-    expect(refused).toEqual([{ asker: ASKER, forkId: id }]);
+    expect(refused).toEqual([
+      { asker: ASKER, forkId: id, reason: "open_refused" },
+    ]);
   });
 
   test("when whether the asker may read the source session could not be decided, the open ends as unavailable, starts nothing, and the fork is left to be opened later", async () => {
@@ -284,28 +290,75 @@ describe("opening a fork's session", () => {
     expect(refused).toEqual([]);
   });
 
-  test("a refusal fails the fork; a fork still being copied, or an error that is no answer, leaves it", async () => {
+  test("a refusal fails the fork, for the reason it gave; a fork still being copied, or an error that is no answer, leaves it", async () => {
+    // The reasons the fork was failed for, by the error its opening ended in.
     const refusedFor = async (thrown: unknown) => {
       const { forks, found, refused } = scene({
         create: () => Promise.reject(thrown),
       });
       const id = (found as SessionForkRecord).id;
       await expect(forks.openForkedSession(OWNER, id)).rejects.toBe(thrown);
-      for (const entry of refused) {
-        expect(entry).toEqual({ asker: ASKER, forkId: id });
-      }
-      return refused.length;
+      return (
+        refused as { asker: unknown; forkId: string; reason: string }[]
+      ).map((entry) => {
+        expect(entry).toMatchObject({ asker: ASKER, forkId: id });
+        return entry.reason;
+      });
     };
 
-    expect(await refusedFor(NOT_FOUND())).toBe(1);
+    expect(await refusedFor(NOT_FOUND())).toEqual(["open_refused"]);
     expect(
       await refusedFor(
         new SessionServiceError("UNSUPPORTED_CAPABILITY", "model gone"),
       ),
-    ).toBe(1);
-    expect(await refusedFor(forkNotCopied("copying"))).toBe(0);
-    expect(await refusedFor(forkNotCopied("requested"))).toBe(0);
-    expect(await refusedFor(new Error("connection terminated"))).toBe(0);
+    ).toEqual(["open_refused"]);
+    // Another refusal under the same code is not that reason.
+    expect(
+      await refusedFor(
+        new SessionServiceError("CHECKPOINT_UNAVAILABLE", "nothing to restore"),
+      ),
+    ).toEqual(["open_refused"]);
+    expect(await refusedFor(forkExtensionsChanged())).toEqual([
+      "extensions_changed",
+    ]);
+    expect(await refusedFor(forkNotCopied("copying"))).toEqual([]);
+    expect(await refusedFor(forkNotCopied("requested"))).toEqual([]);
+    expect(await refusedFor(new Error("connection terminated"))).toEqual([]);
+  });
+
+  test("a fork failed because its agent's extensions changed answers that reason again when opened again, not as one that is not there, and starts nothing", async () => {
+    const { asked, created, forks, found, refused } = scene({
+      found: fork({
+        status: "failed",
+        failureReason: "extensions_changed",
+        firstInput: null,
+      }),
+    });
+    const id = (found as SessionForkRecord).id;
+
+    for (const _again of [1, 2]) {
+      const error = await forks
+        .openForkedSession(OWNER, id)
+        .catch((thrown: unknown) => thrown);
+      expect(error).toMatchObject({
+        code: "CHECKPOINT_UNAVAILABLE",
+        message: forkExtensionsChanged().message,
+      });
+    }
+    // Any other failed fork is not there.
+    const other = scene({
+      found: fork({ status: "failed", failureReason: "open_refused" }),
+      create: () => Promise.reject(forkNotCopied("failed")),
+    });
+    await expect(
+      other.forks.openForkedSession(OWNER, (other.found as { id: string }).id),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+    expect({ asked, created, refused }).toEqual({
+      asked: [],
+      created: [],
+      refused: [],
+    });
   });
 
   test("a fork that failed or never was answers as one that is not there", () => {

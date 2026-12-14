@@ -1135,7 +1135,7 @@ describe("a session pinned to an agent release", () => {
   test("a fork whose session would start with other extensions than its source started with is answered CHECKPOINT_UNAVAILABLE with that reason, and the fork is failed", async () => {
     const { service, caller } = setup({ accept: "fork_extensions_changed" });
     const forkId = "019a0000-0000-7000-8000-0000000f0a1c";
-    const refused: string[] = [];
+    const refused: { id: string; reason: string }[] = [];
     const forks = createSessionForks({
       authorization: {
         authorize: async () =>
@@ -1143,8 +1143,8 @@ describe("a session pinned to an agent release", () => {
       },
       forks: {
         request: unreached,
-        refuseOpen: async (_asker, id) => {
-          refused.push(id);
+        refuseOpen: async (_asker, id, reason) => {
+          refused.push({ id, reason });
         },
         find: async () => ({
           failureReason: null,
@@ -1175,7 +1175,8 @@ describe("a session pinned to an agent release", () => {
     expect((error as Error).message).toBe(
       "Nothing was opened: the agent's extensions changed after the source session started, so that session's saved work cannot be carried on in a new one",
     );
-    expect(refused).toEqual([forkId]);
+    // Failed for that reason, so that opening it again can say it again.
+    expect(refused).toEqual([{ id: forkId, reason: "extensions_changed" }]);
   });
 
   test("an unknown release is not found, and nothing is accepted", async () => {
