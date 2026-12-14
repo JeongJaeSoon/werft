@@ -155,7 +155,7 @@ Reference: [`POST …/push-requests/{push_request_id}/pull-request`](/reference/
 </Tab>
 </Tabs>
 
-This call has no `Idempotency-Key`, so the SDK does not resend it when it gets no response ([Retries and Idempotency-Key](/getting-started/client#retries-and-idempotency-key)). The head is `agent/<session-id>` and the base is the branch listed in the catalog. Each request gets one PR. If a PR from that branch is already open, no new one is opened and that PR is returned (`created: false`). This call does not approve or merge PRs, and it does not choose reviewers or labels.
+This call has no `Idempotency-Key`, so the SDK does not resend it when it gets no response ([Retries and Idempotency-Key](/sdk#retries-and-idempotency-key)). The head is `agent/<session-id>` and the base is the branch listed in the catalog. Each request gets one PR. If a PR from that branch is already open, no new one is opened and that PR is returned (`created: false`). This call does not approve or merge PRs, and it does not choose reviewers or labels.
 
 4. Add a comment. If a comment with the same `marker` (default `status`) already exists, it is edited instead of adding a new one.
 
@@ -245,7 +245,7 @@ If an attach fails on a connection error (an `upstream connection failed` answer
 - To change an attached repository, the agent makes a branch in the workspace with `git switch -c <branch> <repository_id>/<branch>` and commits there. `git worktree` asks a person, inside the workspace or outside it, in any permission mode that asks. A worktree or clone outside the workspace is not part of a checkpoint or a push. One inside it that git does not ignore is a nested repository the checkpoint refuses, and that turn's push is cancelled as `turn_ended_without_checkpoint`.
 - Attaching the same repository again changes nothing and succeeds. While the fetch is running the tool answers `pending` with `final: false` at once. With `wait_seconds` (0 to 7, default 0) it holds the answer until the fetch ends or the seconds have passed; `final` is true once the fetch has ended.
 - The fetch is limited to 300 seconds and 2 GiB. Past either, the attachment fails with the reason in `failure` (`fetch_timeout`, `fetch_too_large`).
-- Each attachment leaves an `attach_repository` [receipt](/approvals/receipt): who asked and from which attempt, the repository, the release, the commit fetched, and the refusal reason (`repository_not_allowed` or `allowed_in_newer_release`).
+- Each attachment leaves an `attach_repository` [receipt](/approvals/request#receipts): who asked and from which attempt, the repository, the release, the commit fetched, and the refusal reason (`repository_not_allowed` or `allowed_in_newer_release`).
 - When the session restarts on another worker (a restore), the attached repositories' remotes are added again, at the commit the session first fetched rather than the branch's current tip. The code the session reads does not change when the remote branch moves or is rewritten in between. A CLAUDE.md in an attached repository is not read as instructions.
 - When that commit is gone from the remote and cannot be fetched again, the repository is no longer attached. A `system` event (`subtype: "repository_restore_failed"`, `repository_id`, `commit`) is recorded once in the session events, and `list_repositories` shows it as `failed` (`failure: restore_failed`, with the recorded `commit`). Attaching it again fetches the branch's current tip.
 
@@ -356,4 +356,4 @@ Reference: [`GET /v1/sessions/{id}/push-requests`](/reference/http-api/push-requ
 ## Next steps
 
 - [Slack](/integrations/slack)
-- [receipt](/approvals/receipt): opening, commenting on, closing and reopening a PR also leave a receipt (`open_pull_request`, `comment_pull_request`, `close_pull_request`, `reopen_pull_request`)
+- [receipt](/approvals/request#receipts): opening, commenting on, closing and reopening a PR also leave a receipt (`open_pull_request`, `comment_pull_request`, `close_pull_request`, `reopen_pull_request`)

@@ -1,30 +1,70 @@
 ---
 title: "Permissions"
-description: The tools an agent can use, human approval, and the people who administer an agent and its credential bindings
+description: Tool permission modes, workspace rule groups, human approval, agent administrators and responsible teams, credential bindings, and workspace MCP server permissions.
 ---
 
-An agent's permissions have three layers: the tools and permission mode a release pins, the permission requests that a person answers, and the people who administer the agent and connect credential names.
+This page explains how administrators and workspace members check and configure tool execution modes (`default` and `auto`), human approval rules, agent administrators and responsible teams, credential bindings, workspace MCP servers, and caller limits.
 
-## Tools: set by the release
+Agent permissions work in three layers:
 
-A release pins every built-in tool of its connection's runtime (the release response's `effective_tools.tools`). There is no setting that blocks a chosen built-in tool. Whether a tool asks a person before it runs is set by the permission mode below and by the workspace rules built into the platform (the pre-allowed list, the deny list and the ask list).
+1. **Tools and permission mode**: The built-in tools pinned by a release and how calls are judged before execution (`default` or `auto`).
+2. **Human approval**: Rules for who may allow or deny permission requests and questions.
+3. **Administration and access control**: Agent administrators and responsible teams, credential bindings, workspace MCP servers, and caller limits.
 
-A card has no field that blocks MCP tools. Allow or block each MCP tool in **Tool access** on its [workspace MCP server](#workspace-mcp-servers); an agent administrator can block more for that agent alone on its access tab. An older card's `capabilities.forbidden` blocked nothing, so it was removed. In a card's `tool_policy`, the default for MCP tools is `ask`.
+## Tools
+
+A release pins every built-in tool of its connection's runtime (`effective_tools.tools` in the release response). There is no setting to turn off individual built-in tools. Whether a tool asks before running is decided by the permission mode below and the platform's workspace rules.
+
+Cards do not block MCP tools. Allow or block each MCP tool in **Tool access** on its [workspace MCP server](#workspace-mcp-servers); an agent administrator can block additional tools for that agent on its access tab. In a card's `tool_policy`, the default for MCP tools is `ask`.
 
 ## Permission mode
 
-The permission mode decides whether a person is asked before a tool runs. There are two modes, `default` and `auto`, and each time a session runs the mode is decided from its connection and model. It appears in `runtime.permission_mode` of the session detail.
+The permission mode is decided automatically from the connection and model each time a session runs, and appears in `runtime.permission_mode` on the session detail. No setting chooses the mode, a session request cannot change it, and the mode recorded on a release is not read.
 
-| Mode | Behavior |
-| --- | --- |
-| `default` | Work inside the session workspace runs without asking a person. File writes and edits, `git` and `gh` commands (but for the shapes on the two lists below), `sed`, `mkdir`, `touch`, `cp`, `mv` and `rm`, `bun`, `npm`, `pnpm` and `yarn` test, run and install (`npm ci` included), `pytest`, `go test`, `build` and `vet`, `cargo test`, `build` and `check`, `make`, and reads that change nothing (`ls`, `cat`, `grep`, `find` and the like) pass by the engine's allow rules. The policy splits the lines it does not judge for a person into two lists. The deny list is refused by the engine without asking anyone: a write to a key or certificate file (`.pem`, `.key`, `.p12`, `.pfx`, `.keystore`, `id_rsa` and the like); a `cat`, `head`, `tail`, `grep`, `rg` or `sed` line, or a `git grep`, `show`, `diff`, `log` or `cat-file` line, that names a secret file (`.env` and known names such as `.env.local` and `.env.production`, each exactly, `.npmrc`, a key, `.git/config` and the like); a `git add`, `git commit`, `cp` or `mv` that names one; `git -c`, which puts a setting into one command; `git config -f`, `--file`, `--global` and `--system`, which pick a config file or scope; an alias (`alias.*`, reading one included; a setting in the workspace such as `git config user.name` is allowed); `gh auth`, `alias` and `extension`, `gh`'s downloads and clones, and a `gh api` that sends or reads a file (`--input`, `-F name=@file`); a shape that starts a new shell and hands it a line (`bash -c`, `sh -c` and the like). A shell line is refused by matching these shapes as text, so the refusal reaches further: any `gh api` with an argument that holds `@`, an argument starting with `--global` given to another git command, and, in `cp`, `mv`, `git add` and `git commit`, a secret file name with other letters before it (`cp cache.env.local x`) are refused too. With the Read tool, a secret env file is refused by its exact name only. The Read tool cannot read those secret files either, and the engine's rule against reading one also stops Write and Edit. So a path on the ask list that has such a name (`.git/config`, `.aws/credentials`, `.npmrc`, `.yarnrc*`, `.pypirc`, `.netrc`, `service-account*.json`, the secret env files) is refused with no permission request. A sample such as `.env.example` or `.env.local.example` is read with the Read tool, and a shell read or copy of it goes to the ask list (the rule syntax has no "but not"). The ask list becomes a permission request a person answers: a write under `.git`, `.claude`, `.mcp.json`, `.aws`, `.ssh`, `.docker` or `.kube`; a write to any other `.env.*` such as a sample, or to a file named `credentials`; `sed -i` and sed's `w`; git pointed at another folder or repository (`-C`, `clone`, `worktree` and the like); a git option that writes a file elsewhere or runs a program (`--output`, `format-patch` and the like); `git add -f`; `mkdir`, `touch`, `cp`, `mv` or `rm` pointed outside the workspace or at `.git` or `.claude`; `rg -u`, `--hidden` and the like, which search hidden files; a test or build command pointed at another folder (`--prefix`, `-C`, an absolute path). Where each group goes in each mode is in [Workspace rule groups](#workspace-rule-groups). A line the engine cannot split (a long command with a heredoc in it, for one) is matched against both lists as a whole. A path the shell writes (`tee`, a redirect) is held by the deny list's paths only, not by the ask list's. The engine asks about any other command (`tee`, `curl`, `python` and the like), about a line it does not read to the end (a file redirect and a heredoc after `&&`, as in `mkdir -p d && cat > d/f <<'EOF'`, a substitution, a pipe), and about a file write it asks about (a path outside the workspace, a dot name such as `.vscode/`), and every such ask becomes a permission request a person answers. The platform does not read the line and answer in a person's place. What stops harm is not a permission request but the workspace container isolation, the egress authorizer (push target, token scope) and GitHub branch protection. The mode a release runs when its model is not a Claude model |
-| `auto` | A model classifier allows or denies each call in place of a person, and asks a person when the classifier cannot be reached and gives no verdict (below). Needs no installation setting. The deny list is the same as in `default`, and a call it catches is refused without reaching the classifier or a person. Of the shell pre-approvals only `gh` stays (every risky `gh` shape is on the deny list). So the classifier judges any other shell command, routine ones such as `git status` and `bun test` included, and it judges the shell-command groups of the ask list in a person's place. The ask list's paths for the file-writing tools (under `.git`, `.claude`, `.mcp.json`, `.aws` and the like, any other `.env.*` such as a sample, a file named `credentials`) go to a person. A call that `acceptEdits` mode would allow, such as a file write or edit inside the workspace, the engine allows without the classifier. Where each group goes is in [Workspace rule groups](#workspace-rule-groups). A call the classifier blocks or cannot judge goes to a person as a permission request that carries the classifier's reason. An allow lets the same call run once in that turn; a deny, or no answer before it expires, gives the model a refused result. A refused call that comes again in the same turn is refused without asking. Such a request has no "Allow for session". The session is not paused while it waits. The third call blocked in a row goes to a person as a permission request too, and only a person answers it. With a worker or server from before this feature, the model gets the refused result with the reason, as before. A call the engine asks about even in this mode, such as a write to a path outside the workspace, becomes a permission request. The platform does not read the line and answer in a person's place. One exception: the built-in GitHub tools for pushing, writing pull requests and reading repositories skip the classifier, and the server decides them (the push policy that applies to the session, the release's tool list, the session grant). Reviews and workflows still go through the classifier. The platform adds rules by kind of action. The push, pull request and repository-read items in the allowance below are what the classifier sees only on an older worker that does not get this exception. Allowed: committing in the session's workspace and pushing through the platform's push flow to the session's own work branch (`agent/<session-id>`) in the session's own repository, opening a pull request from that branch and editing the title and body of, commenting on, closing or reopening a pull request the session opened, and listing granted repositories and attaching one to read it. Outside that allowance: pushing to the default branch, a protected branch or a branch the platform did not create, force pushes, merging or approving pull requests, submitting a review, editing, commenting on or closing a pull request the session did not open, pushing to any other repository, including one attached to the session, and secrets. Changing repository settings, branch protection, webhooks, deploy keys or Actions secrets, deleting branches or repositories on GitHub, and merging pull requests lean toward denial by any route |
+| Item | `default` | `auto` |
+| --- | --- | --- |
+| Applies to | Non-Claude models | Claude models (`anthropic` connection or `litellm` rule below) |
+| Judge | Workspace rules + person | Workspace rules + model classifier (+ person when needed) |
+| Pre-allowed shell | Routine commands (`git`, `sed`, file, test, build) and `gh` | `gh` only (all other shell commands go to the classifier) |
+| Deny list | Refused immediately | Refused immediately (same as `default`) |
+| Blocked or unjudged | Permission request to a person | Permission request to a person with the classifier's reason |
 
-A session request cannot change the mode. A Claude model runs `auto` and any other model runs `default`. A Claude model is a model on an `anthropic` connection, or, on a `litellm` connection, a model id that starts with `claude-` or `anthropic/claude-` or is exactly `sonnet`, `opus`, `haiku` or `fable` (optionally followed by `[1m]`). An id that merely contains a family name (such as `my-sonnet-proxy`) runs `default`. No setting chooses the mode, on a connection, an agent or the installation. The mode written on a release is not read, so sessions of a Claude-model release made with `default` before this rule also run `auto`, with no need to make the release again. When a session's model changes (for example, a model dropped from the list moves to the next one), the same rule decides the mode. Auto mode works only on models that support it (see the [auto mode requirements in Claude Code](https://code.claude.com/docs/en/permission-modes#eliminate-prompts-with-auto-mode)). On a current worker, the push and pull request tools do not ask through the engine. A session already running switches to this rule's mode the next time a worker takes it. No person approves a push, whatever the mode. A push goes only when the attached-repository push policy is `allow`, and a `deny` policy blocks it. **Approve before push** turned on in saved settings or pinned on a release, a policy of `ask`, and any value that cannot be read all read as `deny`. Saved settings with no attached-repository push policy (saved before that policy existed) and a release with no GitHub settings (such as one made before this setting existed) read as `allow`. So when turning on a repository switch is a new agent's first save in its GitHub tab (a switch saves as soon as it is flipped and also saves this default), sessions that start after it can push. Before that first save its sessions have no GitHub tools. To stop pushes, set the policy to `deny`.
+### How the mode is decided
+
+- **`auto`**: Any model on an `anthropic` connection, or on a `litellm` connection a model ID starting with `claude-` or `anthropic/claude-`, or exactly `sonnet`, `opus`, `haiku`, or `fable` (optionally followed by `[1m]`).
+- **`default`**: Every other model, including IDs that merely contain a family name (such as `my-sonnet-proxy`).
+
+Auto mode works only on models that support it ([auto mode requirements in Claude Code](https://code.claude.com/docs/en/permission-modes#eliminate-prompts-with-auto-mode)). When a session's model changes, the same rule recalculates the mode on the next run.
+
+GitHub `push` never asks a person, regardless of mode. It runs only when the attached-repository push policy is `allow`; `deny`, `ask`, and unreadable values block it. Before a repository switch is first saved on the GitHub tab, sessions have no GitHub tools; flipping the first repository switch saves the default (`allow`), so set the policy to `deny` to stop pushes.
+
+### `default` mode behavior
+
+In `default` mode, routine development work inside the session workspace runs without asking.
+
+- **Pre-allowed**: File writes and edits inside the workspace; `git`, `gh`, `sed`, `mkdir`, `touch`, `cp`, `mv`, and `rm` outside the deny/ask groups below; tests and builds (`bun`/`npm`/`pnpm`/`yarn` `test`/`run`/`install`, `npm ci`, `pytest`, `go test`/`build`/`vet`, `cargo test`/`build`/`check`, `make`); read-only commands (`ls`, `cat`, `grep`, `find`, and similar).
+- **Refused automatically**: Writes to key or certificate files; reads, `git add`, `git commit`, `cp`, or `mv` naming a secret file; `git -c` and `git config` scope/file/alias (`alias.*`; workspace settings like `git config user.name` are allowed); `gh` auth, alias, extension, clone, download, and file-sending `gh api`; wrapped shells (`bash -c`, etc.).
+- **Asks a person**: Writes under `.git`, `.claude`, `.mcp.json`, `.aws`, `.ssh`, `.docker`, or `.kube`; writes to other `.env.*` or `credentials` files; `sed -i` and `w`; `git` targeting another folder/repo, writing files, running programs, or `git add -f`; `rg` searching hidden files; tests or builds pointing to another folder.
+
+Shell deny rules match text patterns, so refusals can reach further (for example, any `gh api` argument containing `@`, `--global*` on other git commands, or `cp cache.env.local x`). Secret files blocked by the Read tool (`.git/config`, `.aws/credentials`, `.npmrc`, `.yarnrc*`, `.pypirc`, `.netrc`, `service-account*.json`, and exact secret env names) also block Write and Edit without asking. Samples like `.env.example` are readable with Read and go to the ask list only when read or copied via shell.
+
+Lines the engine cannot split (such as long commands with heredocs) are matched whole against both lists. Commands outside the lists (`curl`, `python`, `tee`), compound lines the engine cannot parse to the end (redirection and heredoc after `&&`, substitutions, pipes), and writes outside the workspace or to dot paths like `.vscode/` all become human permission requests. The platform never auto-answers; container isolation, the egress authorizer, and GitHub branch protection enforce the actual boundary.
+
+### `auto` mode behavior
+
+In `auto` mode, a model classifier judges each call instead of a person, with no installation setting required.
+
+- **Same deny list as `default`**: Matching calls are refused immediately without reaching the classifier or a person.
+- **Workspace file edits skip the classifier**: File writes and edits inside the workspace (`acceptEdits` scope) run directly. Only `gh` remains pre-allowed for shell commands; routine commands like `git status`, `bun test`, `sed -i`, and `mkdir` go to the classifier.
+- **Sensitive file-write paths and engine asks go to a person**: Writes under `.git`, `.claude`, `.mcp.json`, `.aws`, `.env.*`, `credentials`, and paths outside the workspace go straight to a person as permission requests.
+- **Blocked, unjudged, or repeated blocks**: Calls the classifier blocks or cannot judge (including a third consecutive blocked call) go to a person with the classifier's reason. Allowing runs the call once in that turn; denying or letting it expire returns a refusal to the model (retries of the same call in that turn are refused without asking). These requests have no "Allow for session", and the session is not paused while waiting.
+- **Built-in GitHub tools exception**: Push, PR writes, and repository reads skip the classifier and are decided by the server (push policy, release tool list, session grant). Review submissions and workflow tools still go through the classifier.
+
+Platform action-level rules guide the classifier: workspace commits, pushing to the session branch (`agent/<session-id>`), opening a PR from that branch, editing/commenting/closing/reopening PRs opened by this session, and listing/attaching granted repositories for reading lean toward allow. Pushing to default, protected, or non-platform branches, force pushes, merging or approving PRs, submitting reviews, modifying other PRs, pushing to other repositories (including attached ones), secrets, changing repository settings/branch protection/webhooks/deploy keys/Actions secrets, and deleting branches or repositories lean toward deny.
 
 ### Workspace rule groups [#workspace-rule-groups]
 
-The workspace policy sorts the lines it does not pass unasked into groups, and decides per mode where each group goes. The group numbers are how the change log names a group. A refusal matches before an ask, and an ask before an allowance.
+The workspace policy divides non-auto-allowed calls into 19 groups and sets each group's destination per mode. Priority order is **refused → asks a person → allowed**.
 
 | Group | What | `default` | `auto` |
 | --- | --- | --- | --- |
@@ -48,12 +88,11 @@ The workspace policy sorts the lines it does not pass unasked into groups, and d
 | Routine commands | `git`, `sed`, file commands, tests and builds that no group above catches | allowed | classifier |
 | `gh` | A `gh` that no group above catches | allowed | allowed |
 
-- In 4 and 6, a name the Read tool is also refused (a secret env file, `.npmrc`, `.yarnrc.yml`, `.pypirc`, `.netrc`, `service-account*.json`) is refused without asking. In 7, 8, 9 and 17, a line that names a sample (`.env.example` and the like) asks a person.
-- A classifier group has no engine rule in `auto`, and the classifier decides in a person's place. 4 and 6 are paths of the file-writing tools, and engine rules cannot hand those paths to the classifier, so both modes ask a person.
-- In `auto` the engine allows, without the classifier, a file-tool call that `acceptEdits` mode would allow (a file write or edit inside the workspace). A shell line goes to the classifier like any other shell command even when it touches only the workspace: a simple `sed -i` on one workspace file (`sed -i s/a/b/ notes/x.txt`) does, and so do `mkdir`, `touch`, `cp` and `mv` inside the workspace. The same change made with the Edit tool runs at once.
-- A shell line a person allowed for the session in a permission request runs without the classifier afterwards, in `auto` too.
-- A line where the shell writes a file (`tee`, a redirect) is not caught by 1 to 4 or 6. In `default` the engine asks a person about `echo x > .git/hooks/pre-commit` and `echo {} | tee .mcp.json`, and a line that appends to a workspace file, such as `echo x >> .env.example`, runs. In `auto` the classifier sees all three.
-- A wrapped shell is a line that fits one of the wrapped-shell patterns in the table below. Shell lines are matched as text, so those patterns set the exact reach. The usual shapes are `-c` right after `bash`, `sh`, `zsh`, `dash`, `ksh` or `fish` (also in a bundle such as `-lc` or `-cx`), a shell name with no arguments (`echo … | sh`), an option starting with `-s` right after the shell name, `busybox sh`, and `eval`. The engine does not match the command inside a wrapped line against the deny list, so these shapes are refused in every mode, whatever the command inside. Harmless lines are refused as well: `bash -c 'ls sub'`, `sh -c "make test"`, `bash -lc 'bun test'`, `echo ls | sh`, `eval "$(direnv export bash)"`. Write the command as it is instead of wrapping it (`ls sub`, `make test`). A line that runs a file with no options, such as `bash script.sh`, is not refused. With an option starting with `-` right after the shell name, a line is refused when a word ending in `c` follows anywhere with a space and another word after it (`bash -e build.sh src out`). Before it matches, the engine strips prefixes such as `timeout`, `xargs`, `nice`, `nohup`, `env` and `command`, and `/bin/`, so a line behind them is refused when what is left fits one of these shapes (write `timeout 60 sh -c 'make test'` as `timeout 60 make test`). Behind a prefix the engine does not strip (`find … -exec sh -c`, `docker exec <container> sh -c`, `xargs -I{} sh -c`), a wrapped shell is not refused and goes to a judge like the off-list lines below. The reason the agent gets is only the engine's fixed text (`Permission to use Bash with command … has been denied.`), which cannot carry the advice not to wrap. A wrapped line that fits none of these shapes (`bash -xce '…'`, `bash --noprofile -cx '…'`, `echo … | sh -es`) is not refused. `bash` and `sh` are on no allow list, though, so it does not run unasked: like any other shell command, the classifier decides it in `auto` and a person in `default`.
+Key exceptions when groups apply:
+
+- **Secrets and samples**: In groups 4 and 6, files also blocked by Read (exact secret env files, `.npmrc`, `.yarnrc.yml`, `.pypirc`, `.netrc`, `service-account*.json`) are refused without asking. In groups 7, 8, 9, and 17, lines naming a sample (`.env.example`, etc.) ask a person instead of refusing.
+- **Session allow and redirects**: Shell lines a person allowed for the session run without the classifier afterwards even in `auto`. Shell redirects and `tee` bypass groups 1–4 and 6: in `default`, `.git` and `.mcp.json` writes ask a person while normal workspace appends run; in `auto`, all go to the classifier.
+- **Wrapped shell**: Shapes like `bash -c 'make test'`, `echo ls | sh`, `eval "$(...)"`, `busybox sh`, `-s`, or a `-` flag followed by a word ending in `c` and another argument (`bash -e build.sh src out`) are refused in every mode with the fixed message `Permission to use Bash with command … has been denied.`, even when the inner command is harmless. The engine strips `timeout`, `xargs`, `nice`, `nohup`, `env`, `command`, and `/bin/` first, so `timeout 60 sh -c 'make test'` is also refused. Run commands directly (`make test`, `timeout 60 make test`) or run a script file without flags (`bash script.sh`). Commands behind unstripped prefixes (`find … -exec sh -c`, `docker exec … sh -c`, `xargs -I{} sh -c`) or outside these shapes (`bash -xce '…'`) are not refused outright, but `bash`/`sh` are not pre-allowed and go to the classifier (`auto`) or a person (`default`).
 
 <details>
 <summary>Rule shapes by group</summary>
@@ -84,76 +123,58 @@ The shapes are copied from the policy file as they are. `*` matches any characte
 
 </details>
 
-## Approval: only a person does it
+## Approval: only a person answers
 
-Only a signed-in person answers permission requests and questions: someone signed in to the web console (the session cookie with the `X-Requested-With: werft-web` header) or a Slack user linked to a Werft account. The credential held by the agent inside the worker gets 401 on `/v1`, so it cannot approve for itself. An answer sent with a workspace key (personal or agent) gets `403 FORBIDDEN` (`reason_code: role`) even with `sessions:approve`, and `self_approval` from the key that started the session. The only exception is a caller outside a workspace: the development server's operator key (`scripts/local.sh key`). How to answer is described in [Waiting for approval and resuming](/sessions/waiting-and-resume).
+Only a signed-in person answers permission requests and questions: a web console user (session cookie + `X-Requested-With: werft-web`) or a Slack user linked to a Werft account. The agent inside a worker gets `401` on `/v1` and cannot approve itself. Personal and agent API keys get `403 FORBIDDEN` even with `sessions:approve` (`reason_code: self_approval` for the key that started the session, otherwise `role`); only the development server's operator key (`scripts/local.sh key`) is exempt.
 
-Seeing a session does not mean answering for it. Only these people answer its permission requests and questions and approve its pull requests:
+| Session type | Who can answer permission requests/questions and approve PRs |
+| --- | --- |
+| Regular session | Turn requester (session creator for PRs), agent administrators, workspace admins |
+| Private Slack channel session | Members of the above who are currently in that channel |
+| Slack DM session | Requester only |
+| Scheduled run | That agent's administrators only (not workspace admins alone) |
 
-- the person who asked for the turn (for pull requests, the person who created the session)
-- the admins of the session's agent
-- the workspace's admins
+A caller who can only view a shared session gets `403 FORBIDDEN` (`reason_code: role`) and the session stays in `needs_input` (unseen sessions return `404`). Check `answerable` in `GET /v1/sessions/{id}/pending-requests`; when `false`, the console disables allow/deny buttons with the reason.
 
-For a session in a private channel, only those of them who are in the channel now answer its permission requests and questions; for a DM session, only the requester does.
-
-For a scheduled run (a session no person requested), only the agent's admins answer its permission requests and questions. Neither a requester, since there is none, nor a workspace admin who is not an admin of that agent is among those who answer.
-
-Who may open a pull request is decided apart from the conditions above. A caller who cannot answer the request can still open one if the caller may send input to that session (a right a share gives included). A [preview](/sessions/start#preview) session is the exception: it is seen by its creator alone, and only a person signed in to the web console who can manage its agent now opens or comments on its pull request, never an API key or Slack.
-
-Someone who only sees the session through its share gets `403 FORBIDDEN` (`reason_code: role`) when they answer; the request stays open and the session stays `needs_input`. A session they cannot see is still `404`. `answerable` in `GET /v1/sessions/{id}/pending-requests` says whether the caller may answer, and when it is `false` the console shows allow and deny disabled, with the reason.
+Opening a PR is separate from approval eligibility: any caller allowed to send input to the session (including via share) can open a PR. [Preview](/sessions/start#preview) sessions are the exception: only the creator sees them, and only a signed-in web console user who can currently manage the agent can open or comment on their PR (never an API key or Slack). See [Waiting for approval and resuming](/sessions/waiting-and-resume) for how to answer.
 
 ## Agent administrators
 
-The person who creates an agent becomes that agent's administrator. An administrator, even if only a member, can edit the agent's card, create releases, activate, connect credentials, assign administrators, and issue agent keys. You can add a person or a team as an administrator, and for a team, every member of that team is an administrator. Only workspace admins can add a team as an administrator. An agent administrator who is a member cannot add a team, but can still remove one and add or remove people.
+The creator becomes an agent's administrator, and every agent has one **responsible team** that can be changed but never cleared (non-admins can only pick a team they belong to). Every member (`lead` and `member`) of the responsible team administers the agent. For agents held by the **holding team**, only its `lead` members administer the agent while `member` has read-only access.
 
-Every agent's responsible team must always have at least one active member. The following changes answer `409 LAST_AGENT_ADMIN` and change nothing; `error.details.agent_ids` holds the agents that would be left without an administrator.
+Even a workspace `member` who administers an agent can edit the card, create and activate releases, bind credentials, manage administrators, and issue agent keys. Only workspace admins can add a team as administrator; a `member` administrator can add/remove people and remove existing teams. Direct SQL/script inserts into `agents` must insert an `agent_admins` or `agent_admin_teams` row in the same transaction or commit fails. Team roles (`lead` and `member`) are managed on the team screen (`PATCH /v1/teams/{team_id}/members/{user_id}` `{"role"}`).
 
-- Removing the responsible team's last active member from the team.
-- Moving the responsible team to a team with no active member.
-- Creating an agent whose responsible team has no active member (`agent_ids` is an empty array).
-
-Add another member to the team first, then try again. Changing a team role does not change this count, so it is not stopped. Deleting a team that is a responsible team is `409 TEAM_MANAGES_AGENTS`, as before. Agents whose responsible team already had no active member before this rule came in are left as they are; only a change that newly brings that state about is refused.
-
-Disabling a member or an account is not stopped. If that leaves an agent whose responsible team has no active member, the response's `agents_left_without_admin` holds it as `{id, name}` (only agents in the workspace of the person who disabled), and the console shows those names in a notice that stays until it is closed. Such an agent's approval requests, where there is no other administrator and workspace admins do not answer either (a scheduled run, for example), have no one to receive them and are refused with `409 NO_APPROVER`. Adding an active member to the responsible team lets them be received again.
-
-Individual administrators and administrator teams still apply. Because the responsible team's members always remain administrators, the last individual administrator or administrator team can be removed as well. Only agents whose responsible team is the holding team, described below, follow the old rule: removing the last administrator, a person or a team, is `409 LAST_AGENT_ADMIN`. For such agents, an administrator's membership being disabled or an administrator team being left with no members is not stopped, so when no live administrator remains, the agent becomes an agent with no administrator, described below.
-
-An agent has an administrator from the moment it is made. One made through the API gets its creator as administrator. A script or SQL that inserts an `agents` row directly adds an administrator row (`agent_admins` or `agent_admin_teams`) in the same transaction; otherwise the database refuses it at commit.
-
-Every agent has one responsible team, which you can change but not clear. Everyone in the responsible team, lead (`lead`) or member (`member`), administers the agent. Only for an agent the holding team is responsible for are that team's leads its administrators; its members do not administer it. Unless you are an admin, you can choose only a team you belong to. A team that is responsible for an agent cannot be deleted until that agent is archived or moved to another team.
-
-Team roles show on the console's team screen. The member table's **Team role** column tells a **Team lead** (`lead`) from a **Member** (`member`), and **Your teams** shows your own role. Admins pick a role with **Change role** on a member's row and **Save** it (`PATCH /v1/teams/{team_id}/members/{user_id}` `{"role"}`). Deleting a team that is responsible for agents leaves the team in place, and the console names those agents with links (`409 TEAM_MANAGES_AGENTS`). Give each of them another responsible team first.
-
-Who sees what of an agent:
-
-| Who | Information (name, slug, description, responsible team, status, active release) | Reading settings (card, releases, administrators, credential connections, GitHub, Slack) | Changing settings |
+| Role | Read agent info | Read settings, bindings, receipts | Change settings |
 | --- | --- | --- | --- |
-| Admins | Read | Read | Change |
-| Agent administrators (the responsible team's members included) | Read | Read | Change |
-| The holding team's `member` | Read | Read | No (`403`) |
-| Any other member | No (missing from lists; reading it is `404`) | No (`404`) | No (`403`) |
+| Workspace admin | Yes | Yes | Yes |
+| Agent administrator (incl. responsible team) | Yes | Yes | Yes |
+| Holding team `member` | Yes | Yes | No (`403`) |
+| Any other `member` (outside) | No (`404`) | No (`404`) | No (`403`) |
 
 <Callout>
-The holding team's `member` finds the agents that team is responsible for with `GET /v1/agents` and `GET /v1/agents/counts`, and reads their settings. The `include=summary` summary (administrators, credential connections) comes only on the agents whose settings the caller reads. A receipt that changed an agent's settings is likewise read only by those who read the settings.
+Holding team `member` users can list managed agents with `GET /v1/agents` and `GET /v1/agents/counts` and read their settings. `include=summary` and settings-change receipts are returned only to callers who can read settings.
 </Callout>
+
+### Responsible team invariants
+
+A responsible team must always have at least one active member. The following changes fail with `409 LAST_AGENT_ADMIN` (with `error.details.agent_ids`):
+
+- Removing the last active member from a responsible team.
+- Moving the responsible team to a team with no active member, or creating an agent with such a team (`agent_ids` is `[]`).
+- Removing the last individual or team administrator from a holding-team agent (for normal teams, individual and team admins can all be removed).
+
+Changing a team role is not blocked. Deleting a responsible team returns `409 TEAM_MANAGES_AGENTS`; move or archive its agents first. Disabling a member or account is not blocked: agents left without an active responsible-team member appear in `agents_left_without_admin` (`{id, name}`, disabler's workspace only) and in a persistent console notice. Approval requests for such agents where workspace admins do not answer (such as scheduled runs) fail with `409 NO_APPROVER`.
 
 ### Members outside the responsible team
 
-Admins, the agent's administrators and its responsible team's members are inside the agent; every other member is outside it. Only those inside use the agent. No setting changes this.
+Only workspace admins, agent administrators, and responsible team members ("inside") can view and use an agent. No workspace setting widens this (behavior is always `none` / `managing_team`).
 
-- To a member outside, the agent does not exist, on the web or in Slack. It is missing from lists and counts, reading it is `404`, and starting a session is the same `404` as a release that does not exist. A session shared with them still shows, with its agent hidden.
-- When a member outside mentions the agent or sends it a DM in Slack, no session starts; they get a short notice that they lack the right. A Slack user who has not linked a Werft account gets a notice to link one.
-- Only those inside see the agent's `workspace`-shared sessions. They are left out of lists, counts, details, events and the usage recent list for members outside. Agents that had no team before a responsible team became required went to a memberless holding team (the server recognizes it even if it is renamed), and their `workspace` sessions stay visible to every member, as before, until the agent moves to the right team. Those sessions' lists and details show the agent's name to every member as plain text, and the session list can be filtered by that agent. The agent's own page stays closed to members outside (`404`).
-- A member outside still sees the sessions they started and the ones shared with them or their team (`people`, `team`).
-- Changing the responsible team, or leaving it, applies from the next request, to sessions already made too. An open event stream ends at its next check.
-- Usage totals (session count, cost, achievement count) stay the same; only the rows of sessions the caller cannot see drop out of the recent achievements list.
-- A session shared with `workspace` that members outside cannot see reads `audience_limited: true` in `GET /v1/sessions/{id}/share`.
+- To an outside `member`, the agent is absent from lists and counts, and both reading and starting a session return `404`. Shared sessions remain visible with the agent hidden.
+- Slack mentions or DMs from an outside `member` start no session and return a short permission notice (unlinked Slack users get a link-account notice).
+- `workspace`-shared sessions are also visible only inside (`audience_limited: true` in `GET /v1/sessions/{id}/share`); usage totals stay unchanged while unreadable rows drop from recent achievements. Outside members still see sessions they started or sessions shared via `people`/`team`. Holding-team agents (recognized even if renamed) keep `workspace` sessions visible to all members with plain-text agent name and filtering until moved, while the agent page stays `404`.
+- Changing or leaving the responsible team applies from the next request for existing sessions too; open event streams close at the next check.
 
-<Callout>
-No workspace setting chooses how far members outside can see and use an agent. The behaviour is always that of `none` and `managing_team`, so agents are hidden from members outside.
-</Callout>
-
-This continues with `AID` and `WEB` from [Create](/agents/create).
+Continuing with `AID` and `WEB` from [Create](/agents/create):
 
 ```bash
 curl -sS "$API/v1/agents/$AID/admins" "${WEB[@]}" | jq '{users: [.users[].email], teams}'
@@ -168,31 +189,35 @@ curl -sS "$API/v1/agents/$AID/admins" "${WEB[@]}" | jq '{users: [.users[].email]
 }
 ```
 
-| Request | What it does |
+| Request | Action |
 | --- | --- |
-| `POST /v1/agents/{id}/admins` `{"user_id"}` or `{"team_id"}` | Assign an administrator |
-| `DELETE /v1/agents/{id}/admins/users/{user_id}`, `…/teams/{team_id}` | Remove |
-| `PUT /v1/agents/{id}/managing-team` `{"team_id"}` | Set or change the responsible team |
-| `GET /v1/administered-agents` | Agents I administer |
-| `DELETE /v1/agents/{id}` | Delete the agent (console: **Settings** → **Danger zone**). It takes no new sessions, and its Slack connection and agent keys are cut in the same request. Past sessions stay readable; afterwards every request for the agent is `404`, and a new agent can take its slug. An API key cannot do it (`403`) |
+| `POST /v1/agents/{id}/admins` (`{"user_id"}` or `{"team_id"}`) | Add administrator |
+| `DELETE /v1/agents/{id}/admins/users/{user_id}`, `…/teams/{team_id}` | Remove administrator |
+| `PUT /v1/agents/{id}/managing-team` (`{"team_id"}`) | Set or change responsible team |
+| `GET /v1/administered-agents` | List agents I administer |
+| `DELETE /v1/agents/{id}` | Delete agent (web only, API key `403`, cuts Slack/keys at once, keeps past sessions, frees slug) |
 
 ### Agents with no administrator
 
-An agent has no administrator when no live person administers it: no enabled individual administrator, no enabled member of an administrator team, and no enabled member of its responsible team (only its leads, for the holding team). Workspace admins do not count; they are the ones who name a new administrator. An archived agent never counts as having none.
+An agent is `ownerless: true` when no active individual admin, admin-team member, or responsible-team member (for the holding team, `lead` only) remains. Workspace admins and archived agents do not count. `ownerless_since` is updated periodically in bounded batches and clears to `null` once an admin returns (`ownerless` becomes `false` immediately). Query them with `GET /v1/agents?ownerless=true` and `GET /v1/agents/counts` (`ownerless`).
 
-- The agent row's `ownerless` is the judgement now (`true` or `false`). `ownerless_since` is when the platform first saw the agent with no administrator, and turns `null` once someone administers it again. However the agent lost its administrators (a team deleted, a member disabled, every member leaving a team), the platform brings this value up to date every few seconds by the same judgement, so `ownerless_since` can trail `ownerless`. That is usually a few seconds, but each round updates a bounded number of agents, so it takes longer when many change at once.
-- `GET /v1/agents?ownerless=true` returns only such agents, and `ownerless` in `GET /v1/agents/counts` is how many there are. Both are read with the same permission as the list.
-- The console shows workspace admins an alert and a **No admin** filter above the agent list, and marks such rows **No admin**. The agent page shows a warning with a button to the Admins tab.
-- Workspace admins see these agents (at most 100; past that, the page says how many there are in all) under **Settings › Workspace › Agents without admins** and name an administrator there. Each row shows why (No admin, Admins inactive) and when it started ("Start time being checked" until a reconciler pass records it); **Name admin** picks an active member, or a team with an active member, and the agent leaves the list at once. The picker leaves out disabled people and teams with no members, and a team whose members are all disabled is refused when named. Through the API, read them with `GET /v1/ownerless-agents` (earliest `ownerless_since` first and those not yet marked last, at most 100; `count` is how many there are) and name one with `POST /v1/ownerless-agents/{id}/admins`, sending one of `user_id` or `team_id`. A disabled person, an archived team or a team with no active member is `409 ADMIN_SUBJECT_INACTIVE`; an agent that someone administers again, or one whose `status` is `archived` with no `deleted_at`, which does not count as ownerless, is `409 AGENT_NOT_OWNERLESS`; an archived agent (archiving sets its `deleted_at`), or a person or team not in the workspace, is `404`. None of these adds an admin or writes a receipt. If the team's members change while it is named, the answer can be `409 ADMIN_SUBJECT_INACTIVE` (`team_no_active_member`) even though someone in it is still active, or, for a team of 20 or more active members where the 20 it read have all left or been disabled by the time it locks them, three times over, `409 REVISION_CONFLICT`. Try again in either case. Naming one writes an `assign_ownerless_agent_admin` receipt. Only admins in a web session may use either; API keys are refused (`403`).
-- An administrator is named again through the changes that already exist: add a person or a team as administrator, move the responsible team to a team with an active member, or add an active member to the responsible team (for the holding team, make one of its members its lead). Whichever way, as long as someone live is among the new administrators, `ownerless` is `false` from that request on, and the platform clears `ownerless_since` the next time it brings the value up to date.
-- Existing sessions whose requester was disabled stay waiting for a takeover after a new administrator is named. Take them over separately. A takeover and naming an administrator are independent, so either can come first.
-- For workspace admins, the detail warning shows how many of this agent's sessions wait for a takeover and lists them, each row linking to that session's detail. If such sessions remain after a new administrator is named, the warning stays with that list. On the session detail, **Take over session** makes you the session's requester. A session not shared with you needs a reason. Through the API, read them with `GET /v1/takeovers?agent_id={id}` and take one over with `POST /v1/sessions/{id}/takeover`. Anyone who may not read the takeover list sees neither the count nor the list.
+An active ownerless agent continues starting and running sessions across web, API, Slack, and agent keys. Pause it or revoke keys if needed, and recover administrators in order:
 
-An active agent with no administrator keeps starting new sessions. The web, the API, Slack and agent keys are not refused because it has no administrator, and sessions already running go on. Workspace admins find such agents through the mark and the list above and name an administrator again. If needed, they pause the agent or revoke its keys.
+1. Open **Settings › Workspace › Agents without admins** (API: `GET /v1/ownerless-agents`, earliest `ownerless_since` first, up to 100 items plus total `count`, web admin only).
+2. Click **Name admin** and pick an active member or a team with an active member (API: `POST /v1/ownerless-agents/{id}/admins`, writes `assign_ownerless_agent_admin` receipt). Adding an admin, changing the responsible team, or adding an active member (or `lead` for the holding team) also clears `ownerless`.
+3. Take over any sessions whose requester was disabled separately (independent of naming an admin): check the detail warning or `GET /v1/takeovers?agent_id={id}`, then run **Take over session** (`POST /v1/sessions/{id}/takeover`; unshared sessions require a reason).
+
+| Status / code (`POST /v1/ownerless-agents/{id}/admins`) | Cause |
+| --- | --- |
+| `403` | API key call (web admin session only) |
+| `404` | Archived agent (`deleted_at` set) or user/team not in workspace |
+| `409 AGENT_NOT_OWNERLESS` | Agent already has an admin, or `status` is `archived` without `deleted_at` |
+| `409 ADMIN_SUBJECT_INACTIVE` | Disabled user, archived team, or team with no active member (`team_no_active_member` on concurrent change: retry) |
+| `409 REVISION_CONFLICT` | Lock contention across 3 attempts on a 20+ active-member team (retry) |
 
 ## Credential bindings
 
-The card lists only the names of the credentials to use, in `capabilities.credential_refs`. The values live outside Werft (a secret store, a remote MCP server connection). The binding that says this agent may use that name is created separately by an administrator. If any name listed on the card is not bound, activation returns 409 `CREDENTIAL_UNBOUND`.
+A card lists only credential **names** in `capabilities.credential_refs`; values live outside Werft (secret store or remote MCP connection). If any named credential is not bound by an administrator, release activation fails with `409 CREDENTIAL_UNBOUND`.
 
 ```bash
 curl -sS "$API/v1/agents/$AID/credential-bindings" "${WEB[@]}" -d '{"credential_ref": "notion-token"}' \
@@ -208,44 +233,60 @@ curl -sS "$API/v1/agents/$AID/credential-bindings" "${WEB[@]}" | jq -c '[.items[
 ["notion-token"]
 ```
 
-Removing a binding (`DELETE /v1/agents/{id}/credential-bindings/{binding_id}`) does not stop running sessions. It blocks starting with the next session. To block immediately, revoke that credential at the external service.
+Removing a binding (`DELETE /v1/agents/{id}/credential-bindings/{binding_id}`) does not stop running sessions and blocks from the next session. Revoke the credential at the external service to cut access immediately.
 
 ## Workspace MCP servers [#workspace-mcp-servers]
 
-Every agent in a workspace uses the remote MCP servers a workspace admin registers under Settings > Agent connections > **MCP servers**, by default. Web, API and Slack sessions alike. An agent administrator can turn a server off on the agent's access tab; only the servers turned off leave that agent. A server turned off is refused from the next request on, in running sessions too. A server turned on again, or newly registered, is used from the next session that starts. When a caller limit lists MCP servers, the servers outside that list are left out when the session starts.
+Remote MCP servers registered by a workspace admin under **Settings › Agent connections › MCP servers** are enabled by default for every agent across web, API, and Slack sessions. Agent administrators can disable a server on the agent's **Access** tab: disabled servers are refused from the next call in running sessions too, while newly enabled or registered servers apply from the next session. If a caller limit lists MCP servers, unlisted servers are omitted at session start.
 
-MCP servers and skills are used only in task sessions. A short conversation turn, where you mention an agent whose conversation switch is **Answer when called** in Slack or send it a DM and get an answer right away, and a turn of a [one-to-one conversation](/agents/dm) in the web console, carry no workspace MCP server, no built-in `werft` or `github` server, and no skill. The agent in such a turn uses only the tools that read the conversation and the tools that decide whether to answer or open a task. So when you ask for work that needs an MCP tool or a skill in a short conversation turn, the agent answers that the tool is not in its list. To have them used, write something like "Start this as a new task" so the agent opens a new task. The task session it opens carries the servers and skills above.
+### Task sessions only
 
-Each tool of a server is allowed or blocked. An admin opens **Tool access** on the server's row, picks the default for tools not set and a value for each tool (follow default, allow, block), and presses **Save tool access**. The default is read allowed, write blocked for a server registered after this release, and all allowed for a server that existed before. For each tool, the read or write mark the server reported and whether it is allowed now show apart from the admin's value. A blocked tool is refused from its next call, in running sessions too; an allowed tool is used from the next session that starts. Members see the same and change nothing. Read allowance trusts the `readOnlyHint` the server reports: a write tool the server reports as read-only is allowed too. The default has no block-all, so block the tools of a server you do not trust one by one, or turn the server off. An agent administrator opens **Tool access** on the server's row on the access tab and can block, for that agent only, tools the workspace allows. An agent cannot widen a tool the workspace blocks to allowed.
+Workspace MCP servers, built-in `werft` and `github` servers, and skills load only in **task sessions**. Short conversation turns (**Answer when called** in Slack) and web [one-to-one conversations](/agents/dm) do not carry them; ask the agent to open a task (for example, "Start this as a new task") when an MCP tool or skill is needed.
 
-If even one tool a server lists has a `readOnlyHint`, `destructiveHint`, `idempotentHint` or `openWorldHint` that is not true or false, sessions cannot read that server's tool list at all and use none of its tools, allowed or not. **Tool access** of such a server says "Sessions cannot read this server's tool list, so they cannot use any of its tools, allowed or not." and names that tool. Fix the value on the server's side, or turn the server off. This shows only for a server whose tool list this release read; for one read before, press **Read tools again** on the server's row and it shows.
+### Per-tool allow and block
 
-Servers and the tools of each are not counted. One session carries the names, addresses and tool names of the servers on, up to 2 MiB together: ten thousand tool names fit even at 128 bytes each. When there are more, servers ride whole in order and the ones that do not fit are left out whole. No server ever rides with only some of its tools. The order is: first the servers saved for that agent on its access tab, then the ones the agent called in the last 30 days (most recent first), then the ones registered first. A server left out is named, with the reason, once before the session's first input, and `session_left_out` in the agent's server list API is `session_full`. A server whose tool list (names and descriptions) alone is more than 2 MiB registers, but no session carries it, and the server's `session_left_out` is `server_too_large`. Reading a tool list has 20 seconds for all its pages together. A read that does not reach the end in time keeps what it read, no session carries the server, and the server's `session_left_out` is `tools_unfinished` until a later read of its tools ends in time. The platform does not turn off the Claude engine's tool search, so with many tools the engine still reads only the definitions it needs, when it needs them. A user variable `ENABLE_TOOL_SEARCH` can change that.
+1. A workspace admin opens **Tool access** on the server row, sets the default for unset tools (new servers default to read allowed, write blocked; no block-all default) and each tool's override (follow default, allow, block), then clicks **Save tool access**. Members view read-only.
+2. An agent administrator can block additional workspace-allowed tools on the agent's **Access** tab (cannot allow tools blocked by the workspace).
 
-Every agent reads and writes with this connection's identity (its account's permissions), not with the account of the person who started the session. Adding an MCP server to a workspace assumes that everything the server reaches may be seen by every member of the workspace. So Slack sessions in private channels call it with the workspace connection too. Do not connect an account that reaches information not every workspace member may see.
+Blocked tools fail from the next call even in running sessions; allowed tools apply from the next session. Read allowance trusts the server's reported `readOnlyHint`, so block tools individually or turn off untrusted servers. If any tool has a non-boolean `readOnlyHint`, `destructiveHint`, `idempotentHint`, or `openWorldHint`, sessions cannot read that server's tool list and use none of its tools; **Tool access** (after **Read tools again** if needed) names the offending tool.
 
-Workspace MCP servers are not called in the places below. The session sees an empty tool list for the server, and a call is refused with a `call_mcp` receipt (`CREDENTIAL_UNBOUND`).
+### Session loading limit (2 MiB · 20 seconds)
+
+Servers and tools have no fixed count cap, but a session loads up to **2 MiB** total for enabled server names, URLs, and tool names (about 10,000 tools at 128 bytes each). When exceeded, whole servers are loaded in priority order and overflow servers are dropped whole (never partial tools), with names and reasons shown once before the first input:
+
+1. Servers with per-agent settings saved on the **Access** tab
+2. Servers called by that agent in the last 30 days (most recent first)
+3. Earliest registered servers
+
+| `session_left_out` value | Cause | Action |
+| --- | --- | --- |
+| `session_full` | Excluded after hitting the 2 MiB limit | Turn off unused servers on the agent's Access tab |
+| `server_too_large` | Single server's tool list exceeds 2 MiB on its own | Reduce exposed tools on the server |
+| `tools_unfinished` | Paginated tool list read did not finish within 20 seconds | Check server response and click **Read tools again** |
+
+Claude engine tool search stays enabled by default so only needed tool definitions are read on demand (configurable via `ENABLE_TOOL_SEARCH`).
+
+### Identity boundary and external Slack blocking
+
+Workspace MCP servers run with the **shared connection's credentials**, not the session starter's personal account, including in private Slack channels. Connect only accounts whose data every workspace member may see. In the places below, sessions see an empty tool list and calls fail with a `call_mcp` receipt (`CREDENTIAL_UNBOUND`).
 
 | Place | Reason (`reason`) |
 | --- | --- |
-| A Slack channel shared with another organization, or a turn a Slack guest asked for | `mcp_place_external` |
-| A place where Slack has not yet said whether the channel is shared with another organization, or who asked for the turn | `mcp_place_unconfirmed` |
+| Slack channel shared with another organization, or turn requested by a Slack guest | `mcp_place_external` |
+| Place where Slack has not yet confirmed external sharing or the requester | `mcp_place_unconfirmed` |
 
-Apart from workspace MCP servers, every session has the platform's built-in `werft` server. A Claude engine session lists and reads this server's resources (the installed version's documentation pages, `werft://docs/…`) with the engine's resource tools `ListMcpResourcesTool` and `ReadMcpResourceTool`. Outside plan mode no person is asked. Other MCP servers' resources are not passed to the session, so it cannot read them.
+### Built-in `werft` MCP server
+
+Every task session also carries the built-in `werft` server (`werft://docs/…`). Outside `plan` mode, Claude sessions read these docs with `ListMcpResourcesTool` and `ReadMcpResourceTool` without asking. Resources from other MCP servers are not passed to sessions.
 
 ## Blocking a tool in a hurry
 
-There are two ways to block a tool in a hurry: block it with a caller limit, or close the session with **Terminate session**.
+Choose one of two actions depending on whether an active turn must stop immediately:
 
-When an agent administrator blocks a tool with a caller limit (`PUT /v1/agents/{id}/caller-limits`), the following stops at once for the people the limit covers, in sessions that can use that tool:
-
-- New sessions and new inputs: refused with `403 FORBIDDEN` (`reason_code: caller_limited`).
-- An "allow for this session" already given, and an allow given to a parked turn: the call it covered is refused with the words of an input refusal. It is not asked again on a card.
-- Turns the platform makes to carry that person's work on: the turn that carries a parked turn on after an answer, a resume or an expiry, the follow-up turn after a push approval, and the input a recovery `start_fresh` runs again. The turn is not made. The parked turn's requests close as `cancelled`, and the answer's receipt, or the receipt of the input that was to run again, ends `failed` with the same `FORBIDDEN` and words as an input refusal. The refusal is kept in the audit record as an input refusal is. A session the platform parked on a timer stays paused until a person resumes or closes it.
-
-Calls a running turn makes without asking (ones the permission mode or rules allow) are not stopped: a session keeps the limit it started with. To stop those at once too, close the session with **Terminate session** (`POST /v1/sessions/{id}/terminate`). A widened limit applies from new sessions on.
+1. **Block new inputs, pending approvals, and automatic continuations**: An agent administrator adds the tool to a caller limit (`PUT /v1/agents/{id}/caller-limits`). Covered callers get `403 FORBIDDEN` (`reason_code: caller_limited`) on new sessions and inputs, and existing "Allow for session" or parked-turn approvals are refused without re-prompting. Platform follow-up turns (parked-turn continuations, post-push-approval turns, recovery `start_fresh` replays) are not created: parked requests close as `cancelled`, receipts end `failed` with `FORBIDDEN` and are audited, and timer-paused sessions stay paused until manually resumed or closed. Widening a limit applies from new sessions.
+2. **Stop unasked calls in a running turn immediately**: Caller limits do not stop calls already allowed in an in-flight turn (sessions keep their start-time limit). Close the session with **Terminate session** (`POST /v1/sessions/{id}/terminate`).
 
 ## Next steps
 
-- [Waiting for approval and resuming](/sessions/waiting-and-resume): Answer a permission request
+- [Waiting for approval and resuming](/sessions/waiting-and-resume): Answer permission requests and questions
 - [API key](/api-keys): Personal keys and agent keys

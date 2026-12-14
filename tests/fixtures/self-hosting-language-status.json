@@ -245,7 +245,7 @@
     }
   },
   "P32": {
-    "paths": ["getting-started/client"],
+    "paths": ["sdk"],
     "integrated": true,
     "locales": {
       "ko": "implemented",
