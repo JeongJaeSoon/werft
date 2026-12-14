@@ -100,6 +100,9 @@ const MIGRATIONS_ONLY = [
   "function checkpoints_forget_bundle_verdicts() trigger language plpgsql volatility=v parallel=u body md5 51ee9d3f7a50cb11454d910627e52424",
   // 0143: an agent identity's credential name is never an agent's.
   "function credential_bindings_exclusive_target() trigger language plpgsql volatility=v parallel=u body md5 55270e3870adbfee5a5edd2ab0daf6a8",
+  // 0508: a row an older image takes from the old allowed addresses takes the
+  // host:port's allows out of every bundle of its workspace.
+  "function egress_destination_removed() trigger language plpgsql volatility=v parallel=u body md5 9593cca6b075475e0ffe3375bad973c6",
   // 0249: a session's copied variable values go when it closes, by one write
   // every close path passes through.
   "function env_start_without_values(snapshot jsonb) jsonb language sql volatility=i parallel=u body md5 961af7aed215f5220cdabdca4a5a3e41",
@@ -231,6 +234,7 @@ const MIGRATIONS_ONLY = [
   "trigger CREATE TRIGGER tool_calls_count_truncate AFTER TRUNCATE ON public.tool_calls FOR EACH STATEMENT EXECUTE FUNCTION tool_call_outcomes_clear() enabled=O",
   "trigger CREATE TRIGGER tool_calls_count_update AFTER UPDATE ON public.tool_calls REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION tool_call_outcomes_move() enabled=O",
   "trigger CREATE TRIGGER worker_credentials_carried_binding BEFORE INSERT ON public.worker_credentials FOR EACH ROW WHEN ((new.purpose = 'repository'::text)) EXECUTE FUNCTION worker_credentials_carried_binding() enabled=O",
+  "trigger CREATE TRIGGER workspace_egress_destinations_removed AFTER DELETE ON public.workspace_egress_destinations FOR EACH ROW EXECUTE FUNCTION egress_destination_removed() enabled=O",
 ];
 
 const databases: TempDatabase[] = [];

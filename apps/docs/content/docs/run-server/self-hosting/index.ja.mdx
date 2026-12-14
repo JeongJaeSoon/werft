@@ -44,7 +44,7 @@ Werft サーバーは API（Web コンソール含む）、scheduler、reconcile
 | 6 | GitHub App・リポジトリ・アカウント連携 | `/settings/workspace/integrations/github`、`/settings/linked-accounts/github` | [GitHub](/integrations/github) |
 | 7 | ワークスペース MCP サーバーとスキル | `/settings/workspace/mcp-servers`、`/settings/workspace/skills`、`/agents/<agent-id>?tab=access` | [ワークスペース MCP サーバー](/agents/permissions#workspace-mcp-servers)、[スキル](/agents/skills) |
 | 8 | チーム月間予算上限と実行上限 | `/members/teams/<team-id>`、`/settings/workspace/limits` | [使用量と上限](/usage-and-limits) |
-| 9 | 記憶・使用量・監査ログ | `/agents/<agent-id>?tab=memory`、`/operations/usage`、`/settings/workspace/audit-log` | [記憶](/agents/memory)、[監査ログ](/run-server/self-hosting/users-and-keys#6-감사-기록과-보존-기간) |
+| 9 | 記憶（段階の選択を含む、既定は `off`）・使用量・監査ログ | `/agents/<agent-id>?tab=memory`、`/operations/usage`、`/settings/workspace/audit-log` | [記憶](/agents/memory)、[監査ログ](/run-server/self-hosting/users-and-keys#6-감사-기록과-보존-기간) |
 
 確認用のチーム・エージェント・接続には日付付きの名前（例：`setup-test-1205`）を使うと本番データと混ざりません。Slack 接続後は `/settings/linked-accounts/slack` で自分のアカウントを連携し、スレッド承認カードとチャンネル緊急停止の動作も確認します（[Slack での利用](/integrations/slack-use)）。
 

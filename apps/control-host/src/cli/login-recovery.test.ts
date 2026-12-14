@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { UsageError } from "@werft-ai/platform";
 import {
   LOGIN_RECOVERY_EXIT,
-  LoginRecoveryUsageError,
   parseLoginRecoveryCommand,
   runLoginRecovery,
 } from "./login-recovery.ts";
@@ -50,9 +50,7 @@ describe("login-recovery arguments", () => {
       ["status", "--force"],
       ["disable-provider", "--id"],
     ]) {
-      expect(() => parseLoginRecoveryCommand(argv)).toThrow(
-        LoginRecoveryUsageError,
-      );
+      expect(() => parseLoginRecoveryCommand(argv)).toThrow(UsageError);
     }
   });
 

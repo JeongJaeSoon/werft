@@ -137,7 +137,7 @@ checkout 前の固定コストは bundle 上限の 2 倍、つまり 512 MiB に
 
 M に上限はありません。reuse の成功には M 分の quota 余裕が必要で、不足すると fetch が ENOSPC で失敗します。最初の clone（`clone`・`recreate`）は mirror なしで root に直接取得するため、W + T だけを使います。worker が途中で終了して残した scratch（fetch・capture・publish の `.git/werft-<purpose>-XXXXXX`）は、次の reuse が fetch 前に削除します。`werft-checkpoint` は残します。checkout が別の場所の object を借りる場合（`objects/info/alternates`、`commondir`、リンクの `objects`）、その参照先の可能性があるため削除しません。
 
-復元後の `.git/werft-checkpoint/checkpoint.git` には、instructions commit から到達できる object（I）だけが残ります。エンジンがその commit を prune しても、次の capture が bundle を作れるようにするためのリポジトリです。それ以降の commit、未 commit 変更の snapshot、鎖の以前の snapshot は残しません。ただし instructions commit が HEAD と同じ場合、I は commit 済み履歴全体です。エンジンが commit していないセッションが該当し、その場合に減るのは snapshot 分だけです。
+復元後の `.git/werft-checkpoint/checkpoint.git` には、instructions commit から到達できる object（I）だけが残ります。復元はこのリポジトリに session branch を取得し、復元時の session branch の先端を instructions commit にします（取得できなければ checkpoint のものを使います）。エンジンがその commit を prune しても、次の capture が bundle を作れるようにするためのリポジトリです。それ以降の commit、未 commit 変更の snapshot、鎖の以前の snapshot は残しません。ただし instructions commit が HEAD と同じ場合、I は commit 済み履歴全体です。エンジンが commit していないセッションが該当し、その場合に減るのは snapshot 分だけです。
 
 この縮小には代償があります。次の incremental capture は、鎖の tip のうち現存するものだけを除外対象にします。以前の base bundle にしかない snapshot commit は残っていません。最後の bundle の snapshot も、workspace の `.git` に参照なしで入っているだけです。通常の `git gc` はこれを 2 週間削除しませんが、エンジンが `git gc --prune=now` を実行すると消えます。その場合、残った tip（履歴に残る HEAD commit、instructions commit）を基準に bundle を作ります。結果として bundle が大きくなったり、full bundle に戻ったりする場合がありますが、正しさは維持されます。full bundle が上限を超えるリポジトリは、いずれにせよ鎖が 32 個または上限に達して再開するときにも拒否されます。
 

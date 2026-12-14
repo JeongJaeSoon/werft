@@ -127,6 +127,8 @@ aws s3api put-public-access-block --bucket "$BUCKET" --public-access-block-confi
 | Bucket | `s3:ListBucket`, `s3:ListBucketVersions`, `s3:GetBucketVersioning`, `s3:GetBucketObjectLockConfiguration`, `s3:GetEncryptionConfiguration` |
 | Object | `s3:PutObject`, `s3:GetObject`, `s3:GetObjectVersion`, `s3:GetObjectLegalHold`, `s3:PutObjectLegalHold`, `s3:DeleteObjectVersion` |
 
+Credentials go only to the API, maintenance, and reconciler containers. The reconciler copies one session's checkpoint inside the bucket to a new session's place and puts a legal hold on the copy. Where each role gets its own IAM policy, give the reconciler only `s3:GetObject`, `s3:GetObjectVersion`, `s3:PutObject` and `s3:PutObjectLegalHold` on objects and `s3:ListBucket` on the bucket. It never deletes a version or releases a hold. Without `s3:ListBucket`, S3 answers 403 instead of 404 for a missing object and the copy stalls.
+
 3. Never pass AWS keys to workers. Worker requests are signed per session by the API and routed through the egress proxy; because `EGRESS_CREDENTIAL_ALLOWLIST` replaces the default list as a whole, include model providers, package registries, Git hosts, and the bucket endpoint (path-style if the bucket name contains dots).
 
 #### Protection modes and startup checks [#보호-모드와-기동-검사]

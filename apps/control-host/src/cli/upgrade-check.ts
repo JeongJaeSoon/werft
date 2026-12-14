@@ -247,7 +247,10 @@ function countVariables(logger: StructuredLogger) {
 
 // The same address spelled two ways is one address. Not quoted: a value that
 // is not a URL may still hold a credential.
-function gatewayAddress(name: string, value: string | undefined): string {
+export function gatewayAddress(
+  name: string,
+  value: string | undefined,
+): string {
   if (!value) {
     throw new Error(
       `${name} is not set: the gateway address workers are given could not be compared`,
@@ -354,6 +357,7 @@ function deployedImages(
     } catch (error) {
       throw new Error(
         `UPGRADE_DEPLOYED_WORKER_IMAGES: ${(error as Error).message}`,
+        { cause: error },
       );
     }
   }
@@ -395,8 +399,8 @@ function approvedSessions(text: string): string[] {
   let value: unknown;
   try {
     value = JSON.parse(text);
-  } catch {
-    throw new Error("UPGRADE_APPROVED_SESSIONS is not JSON");
+  } catch (error) {
+    throw new Error("UPGRADE_APPROVED_SESSIONS is not JSON", { cause: error });
   }
   if (
     !Array.isArray(value) ||

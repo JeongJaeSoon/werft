@@ -77,8 +77,8 @@ describe("workspaceMcpHostsFromEnv", () => {
     expect(kept?.credential).toEqual(["mcp.example.com:443"]);
     // Read as a host:port string, [fd00::1:443] would name [fd00::1]:443.
     expect(
-      kept && connectionEndpointProblem(kept, "https://[fd00::1]:443/mcp"),
-    ).toBe("host_not_allowed");
+      kept && connectionEndpointProblem(kept, "http://[fd00::1]:443/mcp"),
+    ).toBe("url_insecure");
   });
 
   test("the console's credential hosts are the list registration checks", () => {
@@ -111,8 +111,9 @@ describe("connectionEndpointProblem", () => {
     ["http://mcp.example.com/v1/mcp", "url_insecure"],
     ["http://mcp.lan/mcp", "url_insecure"],
     ["ftp://mcp.lan:8080/mcp", "url_insecure"],
-    ["https://other.example.com/mcp", "host_not_allowed"],
-    ["https://mcp.example.com:8443/mcp", "host_not_allowed"],
+    // Off the lists: its addresses are judged as it is called, not a list.
+    ["https://other.example.com/mcp", null],
+    ["https://mcp.example.com:8443/mcp", null],
   ];
   for (const [url, problem] of cases) {
     test(`${url} is ${problem ?? "allowed"}`, () => {
@@ -120,10 +121,13 @@ describe("connectionEndpointProblem", () => {
     });
   }
 
-  test("no list set refuses every URL", () => {
+  test("with no list set, an https endpoint is called and plain http is not", () => {
     expect(
-      connectionEndpointProblem(null, "https://mcp.example.com/v1/mcp"),
-    ).toBe("credential_allowlist_unset");
+      connectionEndpointProblem(null, "https://api.anthropic.com/v1"),
+    ).toBeNull();
+    expect(connectionEndpointProblem(null, "http://mcp.lan:8080/mcp")).toBe(
+      "url_insecure",
+    );
   });
 });
 

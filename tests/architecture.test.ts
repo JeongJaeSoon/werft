@@ -1853,6 +1853,140 @@ export async function plainErrorClasses(repo: string): Promise<Counts> {
   return tally(found);
 }
 
+const STATUS_CARRIERS = new Set(["ApiHttpError", "WorkerGatewayError"]);
+
+/** A number, or a conditional whose two branches are each one (nested too). */
+const isNumberedStatus = (expression: ts.Expression): boolean =>
+  ts.isNumericLiteral(expression) ||
+  (ts.isConditionalExpression(expression) &&
+    isNumberedStatus(expression.whenTrue) &&
+    isNumberedStatus(expression.whenFalse));
+
+/**
+ * E3: HTTP answers built with a status written as a number, per product file
+ * from the repository root. A service error carries only its code, and the
+ * API's error hook reads the status from the code table.
+ *
+ * Not counted: a number in parentheses, a unary `+`, a class alias, a
+ * subclass calling `super(<number>)`, and an `as` form (none is in product
+ * code today).
+ */
+export async function numberedStatuses(repo: string): Promise<Counts> {
+  const found: string[] = [];
+  for (const directory of await workspacePackages(repo)) {
+    if (basename(directory) === "testkit") continue;
+    for (const file of await productSourcesIn(join(directory, "src"))) {
+      const path = slashed(relative(repo, file));
+      if (/(^|\/)testing\//.test(path)) continue;
+      const source = await parse(file);
+      walk(source, (node) => {
+        if (
+          ts.isNewExpression(node) &&
+          ts.isIdentifier(node.expression) &&
+          STATUS_CARRIERS.has(node.expression.text) &&
+          node.arguments?.[0] !== undefined &&
+          isNumberedStatus(node.arguments[0])
+        )
+          found.push(path);
+      });
+    }
+  }
+  return tally(found);
+}
+
+const MESSAGE_SEARCHES = new Set([
+  "endsWith",
+  "includes",
+  "indexOf",
+  "match",
+  "matchAll",
+  "search",
+  "startsWith",
+]);
+const ERROR_NAMES = /^(e|\w*(err|error|cause|failure|failed))$/i;
+
+/**
+ * E5: branches on the words of an error's message, per product file from the
+ * repository root: `error.message.includes(…)` and its kin, and a pattern's
+ * `.test(error.message)` or `.exec(error.message)`. What went wrong belongs
+ * in a field the error carries.
+ */
+export async function errorMessageSearches(repo: string): Promise<Counts> {
+  const found: string[] = [];
+  const isErrorMessage = (node: ts.Node) =>
+    ts.isPropertyAccessExpression(node) &&
+    node.name.text === "message" &&
+    ts.isIdentifier(node.expression) &&
+    ERROR_NAMES.test(node.expression.text);
+  for (const directory of await workspacePackages(repo)) {
+    if (basename(directory) === "testkit") continue;
+    for (const file of await productSourcesIn(join(directory, "src"))) {
+      const path = slashed(relative(repo, file));
+      if (/(^|\/)testing\//.test(path)) continue;
+      const source = await parse(file);
+      walk(source, (node) => {
+        if (
+          !ts.isCallExpression(node) ||
+          !ts.isPropertyAccessExpression(node.expression)
+        )
+          return;
+        const method = node.expression.name.text;
+        if (
+          (MESSAGE_SEARCHES.has(method) &&
+            isErrorMessage(node.expression.expression)) ||
+          ((method === "test" || method === "exec") &&
+            node.arguments.some(isErrorMessage))
+        )
+          found.push(path);
+      });
+    }
+  }
+  return tally(found);
+}
+
+/**
+ * E4: a catch that throws a new Error without `{ cause }`, per product file
+ * from the repository root. The baseline is the catches whose cause would
+ * carry a value they keep out on purpose (a URL that may hold a credential, a
+ * secrets file).
+ */
+export async function rethrowsWithoutCause(repo: string): Promise<Counts> {
+  const found: string[] = [];
+  const inCatch = (node: ts.Node) => {
+    for (let at = node.parent; at; at = at.parent) {
+      if (ts.isCatchClause(at)) return true;
+      if (ts.isFunctionLike(at)) return false;
+    }
+    return false;
+  };
+  for (const directory of await workspacePackages(repo)) {
+    if (basename(directory) === "testkit") continue;
+    for (const file of await productSourcesIn(join(directory, "src"))) {
+      const path = slashed(relative(repo, file));
+      if (/(^|\/)testing\//.test(path)) continue;
+      const source = await parse(file);
+      walk(source, (node) => {
+        if (
+          !ts.isNewExpression(node) ||
+          !ts.isThrowStatement(node.parent) ||
+          node.expression.getText(source) !== "Error" ||
+          !inCatch(node)
+        )
+          return;
+        const options = node.arguments?.[1];
+        const passed =
+          options !== undefined &&
+          (!ts.isObjectLiteralExpression(options) ||
+            options.properties.some(
+              (property) => property.name?.getText(source) === "cause",
+            ));
+        if (!passed) found.push(path);
+      });
+    }
+  }
+  return tally(found);
+}
+
 const TOOL_HANDLERS_FILE =
   "packages/platform/src/action/tools/github-handlers.ts";
 
@@ -4967,6 +5101,60 @@ describe("architecture", () => {
     ).toEqual({ "packages/a/src/bad.ts": 2 });
   });
 
+  test("E3: no HTTP answer writes its status as a number beyond the baseline", async () => {
+    expect(
+      baselineRatchet(
+        "E3",
+        await numberedStatuses(root),
+        baselineCounts("numberedStatuses"),
+      ),
+    ).toEqual([]);
+  }, 60_000);
+
+  test("E3 counts an HTTP or worker gateway answer built with a number, not one built from a variable, tests or testing helpers", async () => {
+    const workspace = JSON.stringify({ workspaces: ["packages/*"] });
+    expect(
+      await inFixture(
+        {
+          "package.json": workspace,
+          "packages/a/package.json": manifestOf("a"),
+          "packages/a/src/route.ts": [
+            'throw new ApiHttpError(404, "NOT_FOUND", "gone");',
+            'throw new WorkerGatewayError(409, "LEASE_EXPIRED", "late");',
+            'throw new ApiHttpError(status, "NOT_FOUND", "gone");',
+            'throw new SessionServiceError("NOT_FOUND", "gone");',
+            'throw new ApiHttpError(f ? 404 : 409, "NOT_FOUND", "gone");',
+          ].join("\n"),
+          "packages/a/src/route.test.ts":
+            'new ApiHttpError(400, "BAD_REQUEST", "x");',
+          "packages/a/src/testing/fake.ts":
+            'new ApiHttpError(400, "BAD_REQUEST", "x");',
+        },
+        numberedStatuses,
+      ),
+    ).toEqual({ "packages/a/src/route.ts": 3 });
+  });
+
+  test("E3 counts a conditional status only when both branches are numbers, nested ones too", async () => {
+    const workspace = JSON.stringify({ workspaces: ["packages/*"] });
+    expect(
+      await inFixture(
+        {
+          "package.json": workspace,
+          "packages/a/package.json": manifestOf("a"),
+          "packages/a/src/route.ts": [
+            'new ApiHttpError(a ? 404 : b ? 409 : 410, "X", "x");',
+            'new WorkerGatewayError(a ? 403 : 503, "X", "x");',
+            'new ApiHttpError(a ? 404 : status, "X", "x");',
+            'new ApiHttpError(a ? status : 409, "X", "x");',
+            'new ApiHttpError(a ? 404 : b ? status : 410, "X", "x");',
+          ].join("\n"),
+        },
+        numberedStatuses,
+      ),
+    ).toEqual({ "packages/a/src/route.ts": 2 });
+  });
+
   test("E2 skips only the class TxAbort in tx-abort.ts: another class there, or a TxAbort elsewhere, counts", async () => {
     const workspace = JSON.stringify({ workspaces: ["packages/*"] });
     expect(
@@ -4992,6 +5180,83 @@ describe("architecture", () => {
       "packages/db/src/elsewhere.ts": 1,
       "packages/other/src/tx-abort.ts": 1,
     });
+  });
+
+  test("E5: no branch reads an error's message for words beyond the baseline", async () => {
+    expect(
+      baselineRatchet(
+        "E5",
+        await errorMessageSearches(root),
+        baselineCounts("errorMessageSearches"),
+      ),
+    ).toEqual([]);
+  }, 60_000);
+
+  test("E5 counts searches of an error's message, and not of other messages, tests or testing helpers", async () => {
+    const workspace = JSON.stringify({ workspaces: ["packages/*"] });
+    expect(
+      await inFixture(
+        {
+          "package.json": workspace,
+          "packages/a/package.json": manifestOf("a"),
+          "packages/a/src/bad.ts": [
+            'if (error.message.includes("gone")) {}',
+            'if (failed.message.startsWith("rate")) {}',
+            "if (/too large/.test(cause.message)) {}",
+            "const hit = /no (\\w+)/.exec(e.message);",
+            'if (issue.message.includes("key")) {}',
+            'if (error.reason === "file_size") {}',
+            "if (/x/.test(error.name)) {}",
+          ].join("\n"),
+          "packages/a/src/bad.test.ts":
+            'if (error.message.includes("gone")) {}',
+          "packages/a/src/testing/fake.ts":
+            'if (error.message.includes("gone")) {}',
+          "packages/testkit/package.json": manifestOf("testkit"),
+          "packages/testkit/src/kit.ts": 'if (error.message.includes("x")) {}',
+        },
+        errorMessageSearches,
+      ),
+    ).toEqual({ "packages/a/src/bad.ts": 4 });
+  });
+
+  test("E4: no catch drops the error it throws over beyond the baseline", async () => {
+    expect(
+      baselineRatchet(
+        "E4",
+        await rethrowsWithoutCause(root),
+        baselineCounts("rethrowsWithoutCause"),
+      ),
+    ).toEqual([]);
+  }, 60_000);
+
+  test("E4 counts a catch's new Error without a cause, and not one with it, one outside a catch, tests or testing helpers", async () => {
+    const workspace = JSON.stringify({ workspaces: ["packages/*"] });
+    const bare = 'try {} catch { throw new Error("bad"); }';
+    expect(
+      await inFixture(
+        {
+          "package.json": workspace,
+          "packages/a/package.json": manifestOf("a"),
+          "packages/a/src/bad.ts": [
+            bare,
+            'try {} catch (error) { throw new Error("bad"); }',
+            'try {} catch (error) { throw new Error("bad", { retry: 1 }); }',
+            'try {} catch (e) { if (e) { throw new Error("bad"); } }',
+            'try {} catch (error) { throw new Error("ok", { cause: error }); }',
+            'try {} catch (cause) { throw new Error("ok", { cause }); }',
+            'try {} catch (error) { throw new OtherError("ok"); }',
+            'try {} catch { const f = () => { throw new Error("ok"); }; }',
+            'throw new Error("ok");',
+          ].join("\n"),
+          "packages/a/src/bad.test.ts": bare,
+          "packages/a/src/testing/fake.ts": bare,
+          "packages/testkit/package.json": manifestOf("testkit"),
+          "packages/testkit/src/kit.ts": bare,
+        },
+        rethrowsWithoutCause,
+      ),
+    ).toEqual({ "packages/a/src/bad.ts": 4 });
   });
 
   test("masking rules live in one file, and [REDACTED] is the one placeholder", async () => {

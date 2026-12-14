@@ -57,6 +57,12 @@ export const slackJudgmentChannelSchema = z
      * before it sends none, read as 0.
      */
     unlistened_dropped: z.number().int().nonnegative().default(0),
+    /**
+     * Overheard posts removed with no judgment read them (the disk was full, a
+     * channel was deleted), counted the same way. An api before it sends none,
+     * read as 0.
+     */
+    unjudged_dropped: z.number().int().nonnegative().default(0),
   })
   .strict();
 

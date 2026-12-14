@@ -12,7 +12,10 @@
     "packages/adapters/runtimes/*"
   ],
   "scripts": {
-    "typecheck": "bun run --filter '*' typecheck && tsc -p . && bun scripts/typecheck-test-imports.ts",
+    "typecheck": "bun run --parallel typecheck:packages typecheck:root typecheck:test-imports",
+    "typecheck:packages": "bun run --filter '*' typecheck",
+    "typecheck:root": "tsc -p .",
+    "typecheck:test-imports": "bun scripts/typecheck-test-imports.ts",
     "lint": "biome check .",
     "test": "bun test tests packages apps examples",
     "check": "bun run typecheck && bun run lint && bun run test",

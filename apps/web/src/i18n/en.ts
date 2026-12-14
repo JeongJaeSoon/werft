@@ -268,6 +268,7 @@ export const slackEn = {
   "slack.judgments.count": "Judgments",
   "slack.judgments.deferred": "Deferred",
   "slack.judgments.unlistenedDropped": "Dropped unlistened (all time)",
+  "slack.judgments.unjudgedDropped": "Dropped unjudged (all time)",
   "slack.judgments.speakRate": "Speak rate",
   "slack.judgments.speakOf": "{percent}% ({speak})",
   "slack.judgments.reasons": "Reason codes",

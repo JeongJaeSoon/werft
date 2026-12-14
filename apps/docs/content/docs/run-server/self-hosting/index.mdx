@@ -44,7 +44,7 @@ Werft 서버는 API(웹 콘솔 포함), scheduler, reconciler, egress proxy, Pos
 | 6 | GitHub App·저장소·계정 연결 | `/settings/workspace/integrations/github`, `/settings/linked-accounts/github` | [GitHub](/integrations/github) |
 | 7 | 워크스페이스 MCP 서버와 스킬 | `/settings/workspace/mcp-servers`, `/settings/workspace/skills`, `/agents/<agent-id>?tab=access` | [워크스페이스 MCP 서버](/agents/permissions#workspace-mcp-servers), [스킬](/agents/skills) |
 | 8 | 팀 월 예산 한도와 실행 한도 | `/members/teams/<team-id>`, `/settings/workspace/limits` | [사용량과 한도](/usage-and-limits) |
-| 9 | 기억·사용량·감사 기록 | `/agents/<agent-id>?tab=memory`, `/operations/usage`, `/settings/workspace/audit-log` | [기억](/agents/memory), [감사 기록](/run-server/self-hosting/users-and-keys#6-감사-기록과-보존-기간) |
+| 9 | 기억(단계 선택 포함, 기본 `off`)·사용량·감사 기록 | `/agents/<agent-id>?tab=memory`, `/operations/usage`, `/settings/workspace/audit-log` | [기억](/agents/memory), [감사 기록](/run-server/self-hosting/users-and-keys#6-감사-기록과-보존-기간) |
 
 확인용 팀·에이전트·연결에는 날짜를 붙인 이름(예: `setup-test-1205`)을 쓰면 기존 데이터와 섞이지 않는다. Slack 연결 뒤에는 `/settings/linked-accounts/slack`에서 본인 계정을 연결하고, 스레드 승인 카드와 채널 긴급 정지 동작까지 확인한다([Slack 사용](/integrations/slack-use)).
 

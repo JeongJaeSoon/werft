@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { UsageError } from "@werft-ai/platform";
 import {
   parseSlackNoticeCommand,
   runSlackNotice,
   SLACK_NOTICE_EXIT,
-  SlackNoticeUsageError,
 } from "./slack-notice.ts";
 
 describe("slack-notice arguments", () => {
@@ -58,9 +58,7 @@ describe("slack-notice arguments", () => {
       ["set-rollout", "--agent", id, "--rollout", "off", "--workspace", id],
       ["show", "--agent", id, "--rollout", "off"],
     ]) {
-      expect(() => parseSlackNoticeCommand(argv)).toThrow(
-        SlackNoticeUsageError,
-      );
+      expect(() => parseSlackNoticeCommand(argv)).toThrow(UsageError);
     }
   });
 

@@ -256,6 +256,63 @@ describe("에이전트 상세의 대화 목록", () => {
     expect(plain.textContent).not.toContain("모델을 부르지 못함");
   });
 
+  test("a turn only its call's reserve refused names that cost, not the limit reached; an older api's row keeps the limit's line", async () => {
+    renderAt(TAB, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/members": () =>
+        json(200, memberPage({ items: [owner], next_cursor: null })),
+      [`GET ${TURNS}`]: () =>
+        json(200, {
+          items: [
+            turn(1, {
+              state: "no_decision",
+              decision: null,
+              refusal: "budget",
+              refusal_reserve_cost_usd: "2.867200",
+              models: [],
+            }),
+            turn(2, {
+              state: "no_decision",
+              decision: null,
+              refusal: "budget",
+              refusal_reserve_cost_usd: null,
+              models: [],
+            }),
+            // An api from before the field: it is not there at all.
+            turn(3, {
+              state: "no_decision",
+              decision: null,
+              refusal: "budget",
+              models: [],
+            }),
+          ],
+          next_cursor: null,
+        }),
+    });
+    const list = await table();
+    const rows = await waitFor(() => {
+      const found = within(list).getAllByRole("row").slice(1);
+      expect(found.length).toBe(3);
+      return found;
+    });
+    const [reserve, spent, older] = rows as [
+      HTMLElement,
+      HTMLElement,
+      HTMLElement,
+    ];
+    expect(reserve.textContent).toContain(
+      "이번 호출의 최대 예상 비용($2.87)이 남은 예산 기준을 넘어 모델을 부르지 않음",
+    );
+    expect(reserve.textContent).not.toContain("예산 한도에 닿아");
+    for (const row of [spent, older]) {
+      expect(row.textContent).toContain(
+        "이번 달 예산 한도에 닿아 모델을 부르지 못함",
+      );
+      expect(row.textContent).not.toContain("최대 예상 비용");
+    }
+  });
+
   test("a requester kind this release does not know keeps its row, the requester unknown", async () => {
     renderAt(TAB, {
       ...agentServer().routes,
