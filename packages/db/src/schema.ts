@@ -11,6 +11,7 @@ export * from "./extensions/skills/schema.ts";
 export * from "./github/schema.ts";
 export * from "./limits/schema.ts";
 export * from "./memory/schema.ts";
+export * from "./routines/schema.ts";
 export {
   AUDIENCE_KIND_VALUES,
   admissionState,

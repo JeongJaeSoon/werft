@@ -3,9 +3,9 @@ import {
   slackInteractionResponseSchema,
 } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
+import { SessionServiceError } from "@werft-ai/platform";
 import type { SlackInteractionService } from "../../../wiring/chat-slack.ts";
 import {
-  ApiHttpError,
   type ApiRouter,
   apiRoute,
   ingestThenStopClockWithin,
@@ -35,17 +35,15 @@ export function registerSlackInteractionRoutes(
     switch (outcome.kind) {
       case "unauthorized":
         logger?.warn("Slack interaction refused", { agent_id: agentId });
-        throw new ApiHttpError(401, "UNAUTHORIZED", REFUSED);
+        throw new SessionServiceError("UNAUTHORIZED", REFUSED);
       case "rate_limited":
-        throw new ApiHttpError(
-          429,
+        throw new SessionServiceError(
           "RATE_LIMITED",
           "Too many Slack interactions, try again later",
-          true,
-          outcome.retryAfter,
+          { afterSeconds: outcome.retryAfter },
         );
       case "bad_request":
-        throw new ApiHttpError(400, "BAD_REQUEST", "Not a Slack interaction");
+        throw new SessionServiceError("BAD_REQUEST", "Not a Slack interaction");
       case "ok":
         logger?.info("Slack interaction received", {
           agent_id: agentId,

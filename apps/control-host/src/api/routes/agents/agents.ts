@@ -16,17 +16,16 @@ import {
   saveAgentResponseSchema,
   updateAgentRequestSchema,
 } from "@werft-ai/contracts";
-import type { AgentService } from "@werft-ai/platform";
+import { type AgentService, NOT_FOUND } from "@werft-ai/platform";
 import type { MiddlewareHandler } from "hono";
 import {
   type ApiEnvironment,
-  ApiHttpError,
   type ApiRouter,
   apiRoute,
   jsonWithSchema,
   parseJsonBody,
 } from "../../app.ts";
-import { mapped, requireParams, requireQuery } from "../errors.ts";
+import { requireParams, requireQuery } from "../errors.ts";
 
 /**
  * Answers 404 for a deleted agent on every `/v1/agents/{id}` route, ahead
@@ -40,7 +39,7 @@ export function refuseDeletedAgents(
 ) {
   const refuse: MiddlewareHandler<ApiEnvironment> = async (context, next) => {
     if (await deleted(context.get("ownerId"), context.req.param("id") ?? "")) {
-      throw new ApiHttpError(404, "NOT_FOUND", "Resource not found");
+      throw NOT_FOUND();
     }
     await next();
   };
@@ -64,16 +63,12 @@ export function registerAgentRoutes(
 ) {
   apiRoute(router, "listAgents", async (context) => {
     const query = requireQuery(context, listAgentsQuerySchema);
-    const page = await mapped(() =>
-      service.listAgents(context.get("caller"), query),
-    );
+    const page = await service.listAgents(context.get("caller"), query);
     return jsonWithSchema(context, listAgentsResponseSchema, page);
   });
 
   apiRoute(router, "listConnectionOptions", async (context) => {
-    const options = await mapped(() =>
-      service.listConnections(context.get("caller")),
-    );
+    const options = await service.listConnections(context.get("caller"));
     return jsonWithSchema(
       context,
       listConnectionOptionsResponseSchema,
@@ -83,58 +78,52 @@ export function registerAgentRoutes(
 
   apiRoute(router, "listUsableAgents", async (context) => {
     const query = requireQuery(context, listUsableAgentsQuerySchema);
-    const usable = await mapped(() =>
-      service.listUsableAgents(context.get("caller"), query),
-    );
+    const usable = await service.listUsableAgents(context.get("caller"), query);
     return jsonWithSchema(context, listUsableAgentsResponseSchema, usable);
   });
 
   // Before getAgent, so "counts" is never read as an agent id.
   apiRoute(router, "countAgents", async (context) => {
-    const counts = await mapped(() =>
-      service.countAgents(context.get("caller")),
-    );
+    const counts = await service.countAgents(context.get("caller"));
     return jsonWithSchema(context, countAgentsResponseSchema, counts);
   });
 
   apiRoute(router, "createAgent", async (context) => {
     const body = await parseJsonBody(context, createAgentRequestSchema);
-    const detail = await mapped(() =>
-      service.createAgent(context.get("caller"), body),
-    );
+    const detail = await service.createAgent(context.get("caller"), body);
     return jsonWithSchema(context, saveAgentResponseSchema, detail, 201);
   });
 
   apiRoute(router, "getAgent", async (context) => {
     const params = requireParams(context, agentIdParamsSchema);
-    const detail = await mapped(() =>
-      service.getAgent(context.get("caller"), params.id),
-    );
+    const detail = await service.getAgent(context.get("caller"), params.id);
     return jsonWithSchema(context, agentDetailSchema, detail);
   });
 
   apiRoute(router, "updateAgent", async (context) => {
     const params = requireParams(context, agentIdParamsSchema);
     const body = await parseJsonBody(context, updateAgentRequestSchema);
-    const detail = await mapped(() =>
-      service.updateAgent(context.get("caller"), params.id, body),
+    const detail = await service.updateAgent(
+      context.get("caller"),
+      params.id,
+      body,
     );
     return jsonWithSchema(context, saveAgentResponseSchema, detail);
   });
 
   apiRoute(router, "deleteAgent", async (context) => {
     const params = requireParams(context, agentIdParamsSchema);
-    const deleted = await mapped(() =>
-      service.deleteAgent(context.get("caller"), params.id),
-    );
+    const deleted = await service.deleteAgent(context.get("caller"), params.id);
     return jsonWithSchema(context, deleteAgentResponseSchema, deleted);
   });
 
   apiRoute(router, "createAgentRelease", async (context) => {
     const params = requireParams(context, agentIdParamsSchema);
     const body = await parseJsonBody(context, createAgentReleaseRequestSchema);
-    const released = await mapped(() =>
-      service.createRelease(context.get("caller"), params.id, body),
+    const released = await service.createRelease(
+      context.get("caller"),
+      params.id,
+      body,
     );
     return jsonWithSchema(context, createAgentReleaseResponseSchema, released);
   });
@@ -142,8 +131,10 @@ export function registerAgentRoutes(
   apiRoute(router, "activateAgent", async (context) => {
     const params = requireParams(context, agentIdParamsSchema);
     const body = await parseJsonBody(context, activateAgentRequestSchema);
-    const activated = await mapped(() =>
-      service.activateAgent(context.get("caller"), params.id, body),
+    const activated = await service.activateAgent(
+      context.get("caller"),
+      params.id,
+      body,
     );
     return jsonWithSchema(context, activateAgentResponseSchema, activated);
   });

@@ -15,11 +15,23 @@ export type RoutineLocalTime = string & z.$brand<"RoutineLocalTime">;
 export type RoutineWeekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 
 /**
- * Why a scheduled time was recorded as skipped instead of run: the run before
- * it is still open, the server was down when it came (or too late to run it),
- * or opening it failed.
+ * Why a scheduled time did not run through: the run before it is still open,
+ * the server was down when it came (or too late to run it), or the run failed,
+ * either while opening or after it opened.
  */
 export type RoutineSkipReason = "previous_run_open" | "server_down" | "failed";
+
+/**
+ * What a press on a run's [Pause] came to: the routine paused, or why not
+ * (it was paused or deleted already, the presser may not pause it, or it
+ * cannot pause now).
+ */
+export type RoutinePauseResult =
+  | "paused"
+  | "already_paused"
+  | "deleted"
+  | "refused"
+  | "unavailable";
 
 /**
  * When a routine runs, read in its time zone. `monthly` on a day a month

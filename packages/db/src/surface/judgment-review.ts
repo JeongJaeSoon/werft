@@ -4,12 +4,12 @@ import {
   type JudgmentRecordReason,
 } from "@werft-ai/contracts";
 import type {
+  DroppedTallyRow,
   JudgmentReviewItem,
   JudgmentReviewStore,
   JudgmentTallyRow,
   StoredTaskProposal,
   TaskProposalTallyRow,
-  UnlistenedTallyRow,
 } from "@werft-ai/platform";
 import {
   and,
@@ -68,18 +68,19 @@ export function createPostgresJudgmentReviewStore(
   return {
     now: () => dbNow(db),
 
-    async unlistenedTallies(input) {
+    async droppedTallies(input) {
       const rows = rowsOf<{
         teamId: string;
         channelId: string;
-        kind: UnlistenedTallyRow["channelKind"];
+        kind: DroppedTallyRow["channelKind"];
         cap: number | null;
-        count: number | string;
+        unlistened: number | string;
+        unjudged: number | string;
       }>(
         await db.execute(sql`
           SELECT t.slack_team_id AS "teamId", t.slack_channel_id AS "channelId",
             b.surface_kind AS kind, b.m1_judgments_per_hour AS cap,
-            t.unlistened_count AS count
+            t.unlistened_count AS unlistened, t.unjudged_count AS unjudged
           FROM ${judgmentChannelTallies} t
           LEFT JOIN LATERAL (
             SELECT sb.surface_kind, sb.m1_judgments_per_hour
@@ -93,14 +94,15 @@ export function createPostgresJudgmentReviewStore(
           ) b ON true
           WHERE t.workspace_id = ${input.workspaceId}::uuid
             AND t.agent_id = ${input.agentId}::uuid
-            AND t.unlistened_count > 0`),
+            AND (t.unlistened_count > 0 OR t.unjudged_count > 0)`),
       );
       return rows.map((row) => ({
         teamId: row.teamId,
         channelId: row.channelId,
         channelKind: row.kind,
         m1JudgmentsPerHour: row.cap,
-        count: Number(row.count),
+        unlistened: Number(row.unlistened),
+        unjudged: Number(row.unjudged),
       }));
     },
 

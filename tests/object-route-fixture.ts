@@ -6,6 +6,7 @@ import {
   createPostgresWorkerUnitOfWork,
 } from "@werft-ai/db";
 import { migrate } from "@werft-ai/db/migrate";
+import { fixtureEgressEntry } from "@werft-ai/db/testing/egress-entry";
 import {
   confirmExecutionGone,
   launchSession,
@@ -165,8 +166,7 @@ export async function startObjectRouteFixture(options: {
           .update(schema.sessions)
           .set({ workspaceId: TEST_OWNER })
           .where(eq(schema.sessions.id, sessionId));
-        await db.insert(schema.workspaceEgressDestinations).values({
-          id: crypto.randomUUID(),
+        await fixtureEgressEntry(db, {
           workspaceId: TEST_OWNER,
           host,
           port,

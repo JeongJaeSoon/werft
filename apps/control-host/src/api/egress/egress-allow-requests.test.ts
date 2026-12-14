@@ -11,6 +11,7 @@ import {
   memberships,
   users,
 } from "@werft-ai/db";
+import { fixtureEgressEntry } from "@werft-ai/db/testing/egress-entry";
 import {
   makeFixtureRelease,
   SESSION_PIN_SQL_COLUMNS,
@@ -146,16 +147,13 @@ const at = (minute: number) =>
   `2026-12-08T09:${String(minute).padStart(2, "0")}:00.000Z`;
 
 async function allowedRow(agentId: string | null, host: string, port = 443) {
-  await pool.query(
-    "INSERT INTO workspace_egress_destinations (id, workspace_id, agent_id, host, port, network) VALUES ($1, $2, $3, $4, $5, 'public')",
-    [crypto.randomUUID(), ws.a, agentId, host, port],
-  );
+  await fixtureEgressEntry(db, { workspaceId: ws.a, agentId, host, port });
 }
 
 const rows = async () =>
   (
     await pool.query<{ agent_id: string | null; network: string }>(
-      "SELECT agent_id, network FROM workspace_egress_destinations ORDER BY agent_id NULLS FIRST",
+      "SELECT p.agent_id, e.network FROM egress_bundle_entries e JOIN egress_bundle_places p ON p.bundle_id = e.bundle_id ORDER BY p.agent_id NULLS FIRST",
     )
   ).rows;
 
@@ -488,7 +486,7 @@ describe("deciding a request", () => {
         END IF;
         RETURN NEW;
       END $$;
-      CREATE TRIGGER archive_a2 AFTER INSERT ON workspace_egress_destinations
+      CREATE TRIGGER archive_a2 AFTER INSERT ON egress_bundle_places
         FOR EACH ROW EXECUTE FUNCTION archive_a2();
     `);
     expect(
