@@ -27,6 +27,7 @@ import {
   runAllReason,
   selectDomains,
   shardFiles,
+  treeReaders,
 } from "./integration-jobs.ts";
 import { reach } from "./reach.ts";
 import { suiteFiles } from "./test-files.ts";
@@ -37,7 +38,8 @@ export type NewList = { files: string[]; reason: string; deleted: string[] };
  * The test files a change would run when each file is chosen by what it
  * reaches. Everything runs for a path runAllReason names (contracts aside,
  * which reach covers) and for one the bunfig preload reaches; the policy
- * domain reads the whole tree by path, so any change runs it. A path the tree
+ * domain and the files under `treeReaders` prefixes list the tree rather than
+ * import what they check, so any change runs them. A path the tree
  * no longer has cannot be followed: it runs the files of the domains the
  * declared rules give it.
  */
@@ -47,9 +49,18 @@ export function newList(input: {
   exists: (path: string) => boolean;
   reachOf: (file: string) => string[];
   preload: string[];
+  treeReaders: string[];
   declaration: string;
 }): NewList {
-  const { domains, changed, exists, reachOf, preload, declaration } = input;
+  const {
+    domains,
+    changed,
+    exists,
+    reachOf,
+    preload,
+    treeReaders,
+    declaration,
+  } = input;
   const every = [...domains.values()].flat().sort();
   const deleted = changed.filter((path) => !exists(path));
   const present = changed.filter(exists);
@@ -70,6 +81,9 @@ export function newList(input: {
     return { files: every, reason: "a path the preload reaches", deleted };
   }
   const hit = new Set(domains.get("policy") ?? []);
+  for (const file of every) {
+    if (treeReaders.some((prefix) => file.startsWith(prefix))) hit.add(file);
+  }
   for (const path of deleted) {
     for (const domain of selectDomains(declaration, [path]).domains) {
       for (const file of domains.get(domain) ?? []) hit.add(file);
@@ -310,6 +324,7 @@ function observe(args: Record<string, string>) {
           exists: (path) => existsSync(join(cwd, path)),
           reachOf: (file) => reach([file], options),
           preload: reach(preload, options),
+          treeReaders: treeReaders(declaration),
           declaration,
         });
   const old = new Set(planned.flatMap((domain) => domains.get(domain) ?? []));

@@ -18,6 +18,11 @@
 # domain's test files reach, a whole workspace package at a time;
 # tests/ci-plan.test.ts follows those files and fails on a path they reach
 # that does not select the domain. A main push runs every domain.
+# `reads_tree` (prefixes; write whole paths, since `tests/images.` would take
+# its siblings too) names the domain's test files that list the tree (git
+# ls-files, a directory read) rather than import what they check, so
+# following imports from a changed path cannot find them: select-observe.ts
+# picks them for every change, as it does the policy files.
 # What every domain's test files reach (testkit imports db, db imports
 # platform), and what bunfig.toml preloads into every test process.
 shared:
@@ -235,6 +240,8 @@ domains:
       - tests/e2e/compose.
       - tests/fixtures/settings/
       - tests/fixtures/test-ops-release-manifest.json
+    reads_tree:
+      - tests/images.test.ts
     paths:
       - apps/control-host/src/scheduler/
       - packages/adapters/execution/local-docker/src/backend.
@@ -305,6 +312,15 @@ domains:
       packages/adapters/runtimes/claude/src/tool-catalog.integration.test.ts: 27
       apps/worker/src/worker-host.test.ts: 22
       tests/dev/hot-restart.test.ts: 20
+    reads_tree:
+      - tests/ci-images.test.ts
+      - tests/e2e/real-model.test.ts
+      - tests/e2e/shared-network.test.ts
+      - tests/local-sh.test.ts
+      - tests/seat-load.test.ts
+      - tests/shell-early-close.test.ts
+      - tests/stack-cleanup.test.ts
+      - tests/supply-chain.test.ts
     paths:
       - apps/worker/
       - packages/adapters/execution/kubernetes/

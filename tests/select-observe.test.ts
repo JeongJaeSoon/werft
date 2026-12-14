@@ -2,7 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { assign, readJobs } from "../.github/scripts/integration-jobs.ts";
+import {
+  assign,
+  readJobs,
+  treeReaders,
+} from "../.github/scripts/integration-jobs.ts";
 import {
   countFailures,
   failedFiles,
@@ -38,7 +42,11 @@ describe("newList", () => {
   };
   const list = (
     changed: string[],
-    options: { missing?: string[]; preload?: string[] } = {},
+    options: {
+      missing?: string[];
+      preload?: string[];
+      treeReaders?: string[];
+    } = {},
   ) =>
     newList({
       domains,
@@ -46,6 +54,7 @@ describe("newList", () => {
       exists: (path) => !(options.missing ?? []).includes(path),
       reachOf: (file) => reaches[file] ?? [],
       preload: options.preload ?? ["packages/ui/preload.ts"],
+      treeReaders: options.treeReaders ?? [],
       declaration,
     });
 
@@ -74,6 +83,50 @@ describe("newList", () => {
   test("a path no file reaches runs only the policy files", () => {
     expect(list(["packages/db/unused.ts"]).files).toEqual([
       "tests/policy.test.ts",
+    ]);
+  });
+
+  test("a file under a tree-reader prefix runs for a path no file reaches, like the policy files", () => {
+    expect(
+      list(["packages/db/unused.ts"], {
+        treeReaders: ["tests/w.", "apps/web/"],
+      }).files,
+    ).toEqual([
+      "apps/web/c.test.ts",
+      "tests/policy.test.ts",
+      "tests/w.test.ts",
+    ]);
+  });
+
+  test("every declared tree reader is a suite file that a change no file reaches still runs", () => {
+    const owned = assign(suiteFiles(repo), readJobs(declaration));
+    const readers = treeReaders(declaration);
+    const result = newList({
+      domains: owned,
+      changed: ["packages/db/src/no-file-reaches-this.ts"],
+      exists: () => true,
+      reachOf: () => [],
+      preload: [],
+      treeReaders: readers,
+      declaration,
+    });
+    const picked = result.files.filter((file) =>
+      readers.some((prefix) => file.startsWith(prefix)),
+    );
+    // A prefix that names no file would let a renamed reader drop silently.
+    for (const prefix of readers) {
+      expect(picked.some((file) => file.startsWith(prefix))).toBe(true);
+    }
+    expect(picked).toEqual([
+      "tests/ci-images.test.ts",
+      "tests/e2e/real-model.test.ts",
+      "tests/e2e/shared-network.test.ts",
+      "tests/images.test.ts",
+      "tests/local-sh.test.ts",
+      "tests/seat-load.test.ts",
+      "tests/shell-early-close.test.ts",
+      "tests/stack-cleanup.test.ts",
+      "tests/supply-chain.test.ts",
     ]);
   });
 
