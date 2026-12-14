@@ -13,7 +13,7 @@ import {
   type SessionBudget,
   UNMETERED_PAUSE_EVERY_TOKENS,
 } from "@werft-ai/platform";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, type SQL, sql } from "drizzle-orm";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { sessions, turns } from "../schema.ts";
@@ -51,6 +51,11 @@ export function tokenPauseDue(session: Spending, budget: SessionBudget) {
     session.providerTokens - session.tokenPauseBase >=
       UNMETERED_PAUSE_EVERY_TOKENS
   );
+}
+
+/** A session's provider tokens as a value in another table's SQL; null for none. */
+export function sessionProviderTokens(sessionId: SQL): SQL {
+  return sql`(SELECT "provider_tokens" FROM "sessions" WHERE "id" = ${sessionId})`;
 }
 
 /**

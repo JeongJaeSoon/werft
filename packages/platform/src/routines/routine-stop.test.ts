@@ -6,6 +6,7 @@ import {
   nextFailStreak,
   type RoutineRunResult,
   runTokenPauseDue,
+  runTokensUsed,
 } from "./routine-stop.ts";
 
 function streakOf(results: readonly RoutineRunResult[], from = 0) {
@@ -148,5 +149,75 @@ describe("runTokenPauseDue", () => {
         "maxTokens must be a whole number above zero",
       );
     }
+  });
+});
+
+describe("runTokensUsed", () => {
+  const used = (run: Parameters<typeof runTokensUsed>[0]) => runTokensUsed(run);
+
+  test("an open run counts its session's tokens now", () => {
+    expect(
+      used({
+        state: "open",
+        startTokens: 100,
+        endTokens: null,
+        nowTokens: 250,
+      }),
+    ).toBe(150);
+  });
+
+  test("an ended run counts to its end, not to its session now", () => {
+    expect(
+      used({
+        state: "ended",
+        startTokens: 100,
+        endTokens: 400,
+        nowTokens: 900,
+      }),
+    ).toBe(300);
+  });
+
+  test("a failed run counts to its end", () => {
+    expect(
+      used({
+        state: "failed",
+        startTokens: 100,
+        endTokens: 130,
+        nowTokens: null,
+      }),
+    ).toBe(30);
+  });
+
+  test("a skipped run used none to count", () => {
+    expect(
+      used({
+        state: "skipped",
+        startTokens: 100,
+        endTokens: 400,
+        nowTokens: 900,
+      }),
+    ).toBeNull();
+  });
+
+  test("a run with no session has none to count", () => {
+    expect(
+      used({
+        state: "ended",
+        startTokens: null,
+        endTokens: null,
+        nowTokens: null,
+      }),
+    ).toBeNull();
+  });
+
+  test("a run ended before its end was kept reads null, not its session now", () => {
+    expect(
+      used({
+        state: "ended",
+        startTokens: 100,
+        endTokens: null,
+        nowTokens: 900,
+      }),
+    ).toBeNull();
   });
 });
