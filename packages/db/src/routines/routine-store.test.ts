@@ -742,4 +742,171 @@ describe("routine store", () => {
     ).toBe("refused");
     expect(await receiptsOf(routine.id)).toEqual([]);
   });
+
+  test("due lists the channel routines that are on and whose time has come, earliest first, as many as asked", async () => {
+    const now = Date.now();
+    const later = await created({ nextRunAt: now - 60_000 });
+    const earlier = await created({ nextRunAt: now - 120_000 });
+    await created({ nextRunAt: now + 60_000 });
+    await created({ nextRunAt: null });
+    await created({ threadTs: "1700000000.000100" });
+    const stopped = await created();
+    await store.pause(stopped.id, "person");
+    const deleted = await created();
+    await store.remove(deleted.id);
+
+    expect((await store.due(10)).map((routine) => routine.id)).toEqual([
+      earlier.id,
+      later.id,
+    ]);
+    expect(await store.due(1)).toEqual([earlier]);
+  });
+
+  test("claim with a routine named holds that one alone, and none when its time has not come or it is not on", async () => {
+    const earlier = await created({ nextRunAt: Date.now() - 120_000 });
+    const named = await created({ nextRunAt: Date.now() - 60_000 });
+    const notDue = await created({ nextRunAt: Date.now() + 60_000 });
+    const stopped = await created();
+    await store.pause(stopped.id, "person");
+
+    const claim = await store.claim(startDue, { routineId: named.id });
+    expect(claim?.routine.id).toBe(named.id);
+    expect(claim?.run?.routineId).toBe(named.id);
+    expect(await runCount(earlier.id)).toBe(0);
+    expect(await store.find(world.workspaceId, earlier.id)).toEqual(earlier);
+
+    // Its time moved on with the claim: it is no longer due.
+    expect(await store.claim(startDue, { routineId: named.id })).toBeNull();
+    expect(await store.claim(startDue, { routineId: notDue.id })).toBeNull();
+    expect(await store.claim(startDue, { routineId: stopped.id })).toBeNull();
+    expect(
+      await store.claim(startDue, { routineId: crypto.randomUUID() }),
+    ).toBeNull();
+    expect(await runCount(named.id)).toBe(1);
+  });
+
+  test("openRuns lists the runs still open with their routine, earliest first, and carries on past a run", async () => {
+    const opened: string[] = [];
+    for (const minutes of [3, 2, 1]) {
+      await created({ nextRunAt: Date.now() - minutes * 60_000 });
+      const claim = await store.claim(startDue);
+      if (claim?.run == null) throw new Error("no run");
+      opened.push(claim.run.id);
+    }
+    await created();
+    await store.claim(skipDue("previous_run_open", 1, true));
+    await store.finishRun(opened[1] ?? "", "ended");
+
+    const all = await store.openRuns(10);
+    expect(all.map((open) => open.run.id)).toEqual([opened[0], opened[2]]);
+    expect(all.map((open) => open.routine.id)).toEqual(
+      all.map((open) => open.run.routineId),
+    );
+    expect(all[0]?.routine).toEqual(
+      (await store.find(
+        world.workspaceId,
+        all[0]?.run.routineId ?? "",
+      )) as never,
+    );
+    expect(all.map((open) => open.turns)).toEqual([[], []]);
+
+    const [first] = await store.openRuns(1);
+    expect(first?.run.id).toBe(opened[0]);
+    expect(
+      (await store.openRuns(1, first?.run)).map((open) => open.run.id),
+    ).toEqual([opened[2]]);
+    expect(await store.openRuns(1, all[1]?.run)).toEqual([]);
+  });
+
+  test("an open run reads the statuses of its routine's turns in its session, from its own turn on, and no one else's", async () => {
+    const routine = await created();
+    const other = await created({ nextRunAt: null });
+    const claim = await store.claim(startDue);
+    if (claim?.run == null) throw new Error("no run");
+    const asked = (kind: string, id: string) =>
+      client.query(
+        "UPDATE turns SET requester_kind = $1, requester_id = $2 WHERE session_id = $3",
+        [kind, id, world.sessionId],
+      );
+    const read = async (turnSequence: number) => {
+      await store.attachRunSession(claim.run?.id ?? "", {
+        sessionId: world.sessionId,
+        sessionTokensAtStart: 0,
+        turnSequence,
+        noticeTs: null,
+      });
+      return (await store.openRuns(10)).map((open) => open.turns);
+    };
+    const status = (
+      await client.query<{ status: string }>(
+        "SELECT status FROM turns WHERE session_id = $1",
+        [world.sessionId],
+      )
+    ).rows.map((row) => row.status);
+    expect(status.length).toBe(1);
+
+    await asked("routine", routine.id);
+    expect(await read(1)).toEqual([status as never]);
+    // A turn before the run's own is not the run's.
+    expect(await read(2)).toEqual([[]]);
+    // Another routine's turn, and a key's that happens to bear the id.
+    await asked("routine", other.id);
+    expect(await read(1)).toEqual([[]]);
+    await asked("api_key", routine.id);
+    expect(await read(1)).toEqual([[]]);
+  });
+
+  test("skipsBefore counts what did not run since the routine's last run that opened, by reason, a down server by its times", async () => {
+    const routine = await created();
+    const at = dueOf(routine);
+    const claimNext = async (decide: Parameters<RoutineStore["claim"]>[0]) => {
+      await client.query(
+        "UPDATE routines SET next_run_at = now() - interval '1 second' WHERE id = $1",
+        [routine.id],
+      );
+      const claim = await store.claim(decide, { routineId: routine.id });
+      if (claim?.run == null) throw new Error("no run");
+      return claim.run;
+    };
+    const skipAt =
+      (days: number, reason: RoutineSkipReason, count: number) =>
+      (): RoutineClaimDecision => ({
+        start: null,
+        skipped: { at: at + days * DAY, reason, count },
+        nextRunAt: null,
+        countsAsMiss: false,
+      });
+    const startAt = (days: number) => (): RoutineClaimDecision => ({
+      start: at + days * DAY,
+      skipped: null,
+      nextRunAt: null,
+      countsAsMiss: false,
+    });
+
+    // Before the last opened run: not counted.
+    await claimNext(skipAt(0, "agent_stopped", 1));
+    const first = await claimNext(startAt(1));
+    expect(await store.skipsBefore(first)).toEqual([
+      { reason: "agent_stopped", count: 1 },
+    ]);
+    await store.finishRun(first.id, "failed");
+
+    await claimNext(skipAt(2, "previous_run_open", 1));
+    await claimNext(skipAt(3, "server_down", 4));
+    await claimNext(skipAt(7, "previous_run_open", 1));
+    const second = await claimNext(startAt(8));
+    // After this run: not its.
+    await store.finishRun(second.id, "ended");
+    await claimNext(skipAt(9, "budget_refused", 1));
+
+    expect(await store.skipsBefore(second)).toEqual([
+      { reason: "previous_run_open", count: 2 },
+      { reason: "server_down", count: 4 },
+    ]);
+    // Another routine's skips are not this one's.
+    const another = await created();
+    const others = await store.claim(startDue, { routineId: another.id });
+    if (others?.run == null) throw new Error("no run");
+    expect(await store.skipsBefore(others.run)).toEqual([]);
+  });
 });
