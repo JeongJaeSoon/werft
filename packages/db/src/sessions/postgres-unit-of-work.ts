@@ -203,6 +203,7 @@ import {
 import { newTurnQueue, turnPersonFlags } from "./queue-keys.ts";
 import { insertAcceptance, principalReceipt } from "./receipt-writes.ts";
 import { startFreshAvailable } from "./recovery-control.ts";
+import { releaseStanding } from "./release-follow.ts";
 import { startupFailedAttention } from "./restore-failures.ts";
 import {
   type ArchivedEventCache,
@@ -1812,8 +1813,7 @@ export function createPostgresSessionReader(
                 name: release.name,
                 release_version_no: release.release_version_no,
                 release_label: releaseLabel(release.createdAt, release.earlier),
-                release_is_active:
-                  release.activeReleaseId === release.releaseId,
+                ...releaseStanding(row, release),
                 archived: release.status === "archived",
               }
             : null,

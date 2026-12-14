@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import {
   bootstrapClaimResponseSchema,
   GITHUB_MCP_TOOLS,
@@ -121,23 +122,49 @@ describe("run configs kept on the session row, at claim", () => {
     expect(bootstrapClaimResponseSchema.safeParse(response).success).toBe(true);
   });
 
-  test("a row's MCP servers never reach the worker: the claim binds its own", async () => {
+  test("a config kept with its MCP servers is offered with those and not this claim's: under this claim's token, without a row's token or mark, and the run names only what the claim binds", async () => {
     const stored = await kept();
+    const rowToken = `row-${randomUUID()}`;
+    const server = {
+      name: "wiki",
+      endpoint: "https://wiki.example.test/mcp",
+      binding: `sha256:${"1".repeat(64)}`,
+    };
     const held = {
       ...stored,
-      mcp_servers: Array.from({ length: 11 }, (_, i) => ({
-        name: `row${i}`,
-        endpoint: `https://row${i}.example.test/mcp`,
-        binding: `sha256:${"0".repeat(64)}`,
-        access: { kind: "egress_token", token: LEGACY_CONFIG_TOKEN },
-      })),
+      tools: [...stored.tools, "mcp__wiki__read"],
+      mcp_servers: [
+        {
+          ...server,
+          access: { kind: "egress_token", token: rowToken },
+          platform: true,
+          trusted: ["mcp__wiki__read"],
+        },
+      ],
     };
     const response = await claimWith(connection, {
       legacyRuntimeConfigs: [held],
+      githubMcp: { releaseId: "rel-2", tools: ["mcp__github__request_push"] },
     }).claimed;
-    const [offered] = response.restore_runtime_configs ?? [];
-    expect(offered?.model).toBe("sonnet-5-0");
-    expect(JSON.stringify(response)).not.toContain("row0");
+    const [github] = response.runtime_config.mcp_servers ?? [];
+    if (github === undefined) throw new Error("no server claimed");
+    expect(response.runtime_config.mcp_servers).toHaveLength(1);
+    expect(github.name).toBe("github");
+    // Once, as kept: neither the claim's server nor its tool is put on it.
+    expect(
+      response.restore_runtime_configs?.filter(
+        (config) => config.model === "sonnet-5-0",
+      ),
+    ).toEqual([
+      {
+        ...stored,
+        tools: held.tools,
+        provider: response.runtime_config.provider,
+        mcp_servers: [{ ...server, access: github.access }],
+      },
+    ]);
+    expect(JSON.stringify(response)).not.toContain(rowToken);
+    expect(bootstrapClaimResponseSchema.safeParse(response).success).toBe(true);
   });
 
   test("the same config kept twice is offered once", async () => {
