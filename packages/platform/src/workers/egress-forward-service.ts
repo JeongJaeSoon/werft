@@ -147,6 +147,8 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
       host: string;
       port: number;
       client: EgressClientAddress;
+      /** The proxy holds an entry's methods and paths. */
+      entryRules: boolean;
     }): Promise<EgressForwardOutcome> {
       const { tokenHash, port, client } = question;
       const host = forwardHostOf(question.host);
@@ -158,6 +160,7 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
         tokenHash,
         host: host ?? question.host,
         port,
+        entryRules: question.entryRules,
       });
       if (found.outcome === "invalid_token" || found.outcome === "stale") {
         return stale;

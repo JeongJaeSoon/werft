@@ -7,37 +7,31 @@ audience: "Cluster installation operators"
 outcome: "Install a production server from the published chart"
 ---
 
-<a id="무엇을-하게-되나" />
-## What you will do
+## What you will do [#무엇을-하게-되나]
 
-Install a production server using the published Helm chart. Prepare PostgreSQL and a persistent S3-compatible bucket separately. Chart installation success and session data restoration success require separate checks.
+Cluster installation operators install a production Werft server on Kubernetes using the published Helm chart and verify readiness. Prepare PostgreSQL and a persistent S3-compatible bucket outside the chart, and treat chart installation success separately from session checkpoint restoration.
 
-<a id="준비물" />
-## Before you begin
+## Before you begin [#준비물]
 
 | Item | Requirement |
 | --- | --- |
-| Cluster | Kubernetes with a CNI enforcing NetworkPolicy. Without enforcement, workers have no isolation |
+| Cluster | Kubernetes with a CNI that enforces NetworkPolicy |
 | Tools | `helm` 3, `kubectl`, `curl` |
-| PostgreSQL | 16, reachable from the cluster |
-| S3-compatible object store | One bucket. Default protection mode `locked` requires versioning, Object Lock, and default SSE-S3 encryption (`AES256`). Otherwise api refuses to start |
-| External access | Download charts and images from `ghcr.io` without signing in |
+| PostgreSQL | 16 (reachable from inside the cluster) |
+| S3-compatible object store | One bucket with versioning, Object Lock, and SSE-S3 (`AES256`) enabled |
+| External network | Anonymous pull of chart and images from `ghcr.io` |
 
-Follow the [deployment package contract](/run-server/self-hosting/reference/packages) to select charts and packages. For non-AWS endpoints, align `config.aws.endpointUrl` and the credential allowlist and verify the protection contract.
+A CNI that does not enforce NetworkPolicy provides no worker isolation. The default `locked` protection mode requires the bucket settings above, or api refuses to start. For non-AWS endpoints, align `config.aws.endpointUrl` with the credential allowlist and verify [Prepare a checkpoint bucket](/run-server/self-hosting/prepare-checkpoint-bucket) and [Storage and limits](/run-server/self-hosting/reference/storage). See [Deployment package contract](/run-server/self-hosting/reference/packages) for selecting chart and image versions.
 
-The chart does not create PostgreSQL, object storage, or Secret values. To run both inside the cluster for a test, follow [Test database and object store for the chart](/run-server/self-hosting/try-chart-dependencies). It also does not create worker Pods: the scheduler creates them per session. Published images are indexes containing `linux/amd64` and `linux/arm64`, so nodes pull their architecture.
+The chart does not create PostgreSQL, the object store, the Secret, or a Git server, and it does not pre-create worker Pods (the scheduler creates them per session). Published images are multi-architecture indexes for `linux/amd64` and `linux/arm64`, and repository URLs in the settings document must be reachable by workers through the egress proxy (the kind trial Git server is not for production). On a trial cluster with no production data, you can set up a test database and object store with [Trial database and object store for the chart](/run-server/self-hosting/try-chart-dependencies).
 
-The chart does not create a Git server. Workers must reach repository URLs in the settings document through the egress proxy. The kind test Git server is not a production repository.
+The examples below assume both the namespace and release are named `werft`. Before running commands, check `kubectl config current-context` and `KUBECONFIG` point at the right cluster. Because `helm` reads `KUBECONFIG` (or `~/.kube/config`), on k3s run `export KUBECONFIG=/etc/rancher/k3s/k3s.yaml` from a root shell. If your release name does not contain `werft`, the fullname is `<release>-werft`; replace `-n`, `--namespace`, `deploy/werft-*`, and `svc/werft-*` accordingly. Pick an installation id that is a **lowercase DNS label of 32 characters or fewer**, and prepare your [access path](/run-server/self-hosting/access) before remote bootstrap.
 
-Examples below use `werft` for both namespace and release. Before running them, confirm `kubectl config current-context` and `KUBECONFIG` select this installation's cluster. `helm` reads `KUBECONFIG` (or `~/.kube/config` when it is unset). The `kubectl` bundled with k3s reads the k3s configuration file on its own, so `helm` can fail to find the cluster even when `kubectl` works. On k3s, set `export KUBECONFIG=/etc/rancher/k3s/k3s.yaml`. Only root can read this file by default, so run the commands from a root shell. For other installations, replace every `-n`, `--namespace`, release name, `deploy/werft-*`, and `svc/werft-*` with the actual installation fullname. If the release name does not contain `werft`, fullname is `<release>-werft`.
+## Steps [#단계]
 
-Check the [checkpoint bucket](/run-server/self-hosting/prepare-checkpoint-bucket) and [workspace storage contract](/run-server/self-hosting/reference/storage) first. The backend requires the installation id to be a **lowercase DNS label of at most 32 characters**, even if the chart accepts more. Prepare [access](/run-server/self-hosting/access) before remote bootstrap.
+### 1. Choose the exact chart version [#1-정확한-chart-버전-선택]
 
-<a id="단계" />
-## Steps
-
-<a id="1-정확한-chart-버전-선택" />
-### 1. Select an exact chart version
+Inspect the published chart metadata and pinned images.
 
 ```bash
 VERSION='<published-chart-version>'
@@ -45,33 +39,31 @@ helm show chart oci://ghcr.io/jeongjaesoon/werft --version "$VERSION"
 helm show values oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" | sed -n '/^images:/,/^$/p'
 ```
 
-Check for the `controlHost` and `egressProxy` `digest` values and the `workers` list under `images`. The list holds one entry, the Claude worker. These are included in the chart. Do not repeat them in installation-specific values: doing so keeps overriding subsequent chart values. Helm replaces a list as a whole instead of merging it, so an `images.workers` in your values never gets the images of a later chart. To deploy one image only, put `images.workers: []` and that image's `images.worker` (repository, digest, runtime) in your values. Take them from the same chart's `files/release-images.json`. Such an installation upgrades through the single-image procedure in [Kubernetes upgrade](/run-server/self-hosting/upgrade-kubernetes).
+Confirm `images` prints `digest` values for `controlHost` and `egressProxy` along with the `workers` list (including the Claude worker). Do not copy these into per-install values—doing so overrides future chart updates. To deploy only a single worker image, set `images.workers: []` and `images.worker` (repository, digest, runtime) from the chart's `files/release-images.json`, and follow the single-image procedure in [Upgrade Kubernetes](/run-server/self-hosting/upgrade-kubernetes).
 
-<a id="2-namespace와-secret" />
-### 2. Namespace and Secret
+### 2. Namespace and Secret [#2-namespace와-secret]
 
-Create the Secret from a directory containing one file per key (`0700`, filenames are key names). This keeps values out of command lines and shell history.
+Create the Secret from a `0700` directory with one file per key (named after the key) so secret values stay out of command lines and shell history.
 
 | Key | Value |
 | --- | --- |
-| `DATABASE_URL` | PostgreSQL connection URL. Connect as a dedicated role that is not a superuser ([recommended setup](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)) |
-| `EGRESS_AUTHORIZER_TOKEN` | Random value shared by api and the egress proxy |
-| `PLATFORM_SECRET_KEY` | 64-character hex from `openssl rand -hex 32`, used to seal stored credentials. Without it, Pods cannot start |
-| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Object store keys. To sign through IRSA, omit both and set `secrets.objectStoreKeys: false` and `serviceAccounts.api.annotations` in values |
+| `DATABASE_URL` | PostgreSQL URL for a dedicated non-superuser role ([recommended setup](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)) |
+| `EGRESS_AUTHORIZER_TOKEN` | Random value shared between api and egress proxy |
+| `PLATFORM_SECRET_KEY` | 64-char hex from `openssl rand -hex 32` |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Object store access keys (omit when using IRSA) |
 
-Model keys do not go in the Secret. Enter them after installation in the console under **Settings > Agent connections > Model connections > Add connection**; they are kept in the database, encrypted with `PLATFORM_SECRET_KEY`.
+`PLATFORM_SECRET_KEY` seals stored credentials and Pods will not start without it. To sign S3 requests with IRSA instead, omit both AWS keys and set `secrets.objectStoreKeys: false` with `serviceAccounts.api.annotations` in values. Do not put model keys in the Secret—enter them after install in **Settings > Agent connections > Model connections > Add connection**.
 
 ```bash
 kubectl create namespace werft
 kubectl -n werft create secret generic werft --from-file=<secret-dir>
 ```
 
-Keep the Secret directory at 0700 and files readable only by operators.
+Keep the Secret directory at mode `0700` and its files readable only by the operator.
 
-<a id="3-설치별-values" />
-### 3. Installation-specific values
+### 3. Per-install values [#3-설치별-values]
 
-Keep installation-specific settings in one `values-<installation>.yaml` file. At minimum, include the checkpoint bucket and how workers reach it.
+Place per-install configuration in a single `values-<installation>.yaml` file with a unique `installationId`, checkpoint bucket, and worker allowlist (keep the chart's default `images.*` digests).
 
 ```yaml
 installationId: werft-main
@@ -82,17 +74,11 @@ config:
     credentialAllowlist: "api.anthropic.com:443,registry.npmjs.org:443,rubygems.org:443,proxy.golang.org:443,sum.golang.org:443,pypi.org:443,files.pythonhosted.org:443,github.com:443,<bucket>.s3.<region>.amazonaws.com:443"
 ```
 
-`credentialAllowlist` replaces the entire default. Restate all default entries (providers and package registries), then add repository hosts (`github.com:443` and any other Git hosts used) and the bucket host.
+`config.egress.credentialAllowlist` replaces the default entirely, so list all required providers and package registries alongside your Git host (`github.com:443`, etc.) and bucket host (api and proxy share this list). `config.aws.region` defaults to `ap-northeast-1`; override it for another region. Add connections, repositories, MCP servers, and limits in the web console after install (the `bun run settings:k8s import` alternative requires a matching repository checkout, host Bun, and kubectl). Check `helm show values` for all defaults.
 
-`config.aws.region` defaults to `ap-northeast-1`. Change it for a bucket in another region. Connections, repositories, MCP servers, and limits are not in values: add them through the web console after installation. The alternative `bun run settings:k8s import` requires a checkout matching the installed version and host Bun/kubectl. See `helm show values` for defaults and descriptions.
+Each worker Pod reserves `worker.memoryMb` (default 4608MiB), so concurrent sessions are roughly node allocatable / `worker.memoryMb` (about two on a single 16GiB allocatable node). For smaller nodes or trials, see [Small nodes and trial installations](/run-server/self-hosting/capacity#작은-노드와-시험-설치); `helm` also prints this calculation in NOTES after install.
 
-`config.egress.credentialAllowlist` replaces all defaults, so when adding GitHub and checkpoint bucket hosts, include every required provider and package registry again. API and proxy read the same two credential lists.
-
-A worker Pod reserves all of `worker.memoryMb` (default 4608MiB), so concurrent working sessions are about node allocatable / `worker.memoryMb`. With the default, a single node with 16GiB allocatable runs only about two workers. For a small node or a trial install, see the values example in [Small nodes and trial installs](/run-server/self-hosting/capacity#작은-노드와-시험-설치). The NOTES that `helm` prints after installation show this formula too.
-
-Set a unique `installationId` in the same file. Retain the published chart's `images.*` digests. Proceed after checking the database, S3, Secret, and CNI are ready.
-
-Put the console's public address in the same file as `CONSOLE_ORIGIN` under `api.extraEnv`. It is the origin (`scheme://host[:port]`) the browser opens the console on: the Ingress host for an internal ALB on AWS, or the reverse proxy's address from [step 5](#5-aws-밖-클러스터의-콘솔-접속) on other clusters.
+Set the console's public origin under `api.extraEnv` as `CONSOLE_ORIGIN` (`scheme://host[:port]`): the Ingress host for an AWS internal ALB, or the reverse proxy address from [step 5](#5-aws-밖-클러스터의-콘솔-접속) on other clusters.
 
 ```yaml
 api:
@@ -100,19 +86,22 @@ api:
     CONSOLE_ORIGIN: https://werft.example.com
 ```
 
-Installation and sign-in work without it. But the console cannot create an agent's Slack app, and Slack and GitHub account linking, creating a GitHub App in the console, and creating an [SSO sign-in](/run-server/self-hosting/sso) provider do not work either, and an MCP server's OAuth connection or re-authorization cannot be started. The Slack apps' events address is computed from this value. Slack sends events to https addresses only, so use an https origin when Slack's events enter at the console's address. If they enter through a public entrance other than the console's, an admin saves that entrance's https address in **Events entrance** under **Settings > Integrations > Slack**, and the events address uses it. To add or change the value after installation, rerun the step 4 command with the same `VERSION`; the api Pods restart with the new value.
+Install and sign-in work without it, but Slack app creation, Slack/GitHub account linking, console GitHub App creation, [SSO sign-in](/run-server/self-hosting/sso) provider creation, and MCP OAuth connect/re-auth cannot start. Because Slack event URLs are derived from this value, use an https origin if Slack events arrive at the console address, or have an admin save a separate public entrance's https address under **Settings > Integrations > Slack** ("Events entrance URL"). To add or change it later, rerun step 4 with the same `VERSION`.
 
-<a id="4-설치와-rollout" />
-### 4. Install and roll out
+### 4. Install and roll out [#4-설치와-rollout]
+
+Verify DB, S3, Secret, and CNI readiness, then install the chart.
+
+1. Run Helm install. If it fails with `Kubernetes cluster unreachable: Get "http://localhost:8080/version"`, export `KUBECONFIG` as noted in Before you begin and rerun.
 
 ```bash
 helm upgrade --install werft oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" \
   --namespace werft -f values-<installation>.yaml --timeout 10m
 ```
 
-If `helm` ends with `Kubernetes cluster unreachable: Get "http://localhost:8080/version"`, `helm` could not read a cluster configuration. Set it as described in the prerequisites and rerun the same command.
+The migrate Job updates the schema first, then api, egress-proxy, reconciler, scheduler, and slack deploy together.
 
-The migrate Job upgrades the schema first. Once it finishes, api, egress proxy, reconciler, scheduler, and slack are applied together. If the first installation fails due to image paths or pull permissions, correct the values and rerun the same command.
+2. Wait for the migrate Job and each Deployment rollout (omit `slack` if `slack.enabled: false`, and adjust `<release>-werft-…` if your release name does not contain `werft`).
 
 ```bash
 kubectl -n werft get job werft-migrate
@@ -121,19 +110,15 @@ for d in api egress-proxy reconciler scheduler slack; do
 done
 ```
 
-If your values set `slack.enabled: false`, drop `slack` from the loop. When the release name does not contain `werft`, resource names become `<release>-werft-…`.
+If the first install fails on image path or pull permissions, fix values and rerun. If Deployments already exist and you changed a worker image, upgrade checks apply—if no sessions exist yet, clean up with [Stop and remove Kubernetes](/run-server/self-hosting/remove-kubernetes) and start over.
 
-After a failed first installation, fix values and rerun the same command. If Deployments already exist and you changed the worker image, upgrade-check rules apply. With no sessions, [remove the Kubernetes installation](/run-server/self-hosting/remove-kubernetes) and start again.
-
-The first session is slow while the node that runs its worker Pod pulls the worker image. The image is several hundred MB (the Claude worker in 0.4.0 is about 395 MB). A worker Pod does not pull an image the node already has, so you can pull it in advance.
-
-To have the chart do it, set `worker.prePull.enabled: true` in your installation values. The chart then runs a DaemonSet Pod on every worker node (the nodes `worker.nodeSelector` and `worker.tolerations` select) that pulls every worker image sessions use. When an upgrade changes the images, it pulls the new ones. A node's Pod becomes Ready once it has pulled them all.
+3. Optional: pre-pull worker images to reduce first-session startup latency (images are several hundred MB and are not re-downloaded when already cached on a node). Setting `worker.prePull.enabled: true` deploys a DaemonSet on worker nodes (selected by `worker.nodeSelector` and `worker.tolerations`) that pulls all worker images on install and upgrade.
 
 ```bash
 kubectl -n werft rollout status ds/werft-worker-prepull --timeout=600s
 ```
 
-A chart without this value (0.4.0 and earlier) ignores it in your values. With such a chart, pull on the nodes yourself. The first command below prints this chart's worker image references, one per line. The 0.4.0 chart prints the Claude worker on the first line and the Codex worker on the second. On every node that runs workers, put the reference of each engine that installation deploys (Claude on the first line, Codex on the second; both when it runs both engines) in place of `<worker-image>` and pull it.
+To pre-pull manually on each node instead of using the DaemonSet, list the chart's worker image references and run `crictl pull` with the engine image(s) your installation uses in `<worker-image>` (on k3s use `sudo k3s crictl pull '<worker-image>'`, and prefix `<registry>/` when `images.registry` is set).
 
 ```bash
 helm show values oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" \
@@ -141,16 +126,13 @@ helm show values oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" \
 sudo crictl pull '<worker-image>'
 ```
 
-On a k3s node, pull with `sudo k3s crictl pull '<worker-image>'`. If your values set `images.registry`, prefix each reference with `<registry>/`.
+### 5. Console access outside AWS [#5-aws-밖-클러스터의-콘솔-접속]
 
-<a id="5-aws-밖-클러스터의-콘솔-접속" />
-### 5. Reach the console on clusters outside AWS
+On AWS, open the console with [Kubernetes: internal ALB](/run-server/self-hosting/access#kubernetes-내부망-alb). The chart renders the console Ingress (`ingress.console.enabled`) only when `ingress.className` is `alb`; on other clusters (k3s, GKE, etc.), enabling `ingress.enabled` forwards only `/v1`, `/docs`, `/healthz`, and `/readyz` without opening `/`.
 
-On AWS, open the console through the [internal ALB in Access](/run-server/self-hosting/access#kubernetes-내부망-alb). The chart's console Ingress (`ingress.console.enabled`) renders only when `ingress.className` is `alb`. On other clusters (k3s, GKE and so on), a chart Ingress turned on with `ingress.enabled` sends only `/v1`, `/docs`, `/healthz`, and `/readyz` to the api and does not open the console (`/`).
+Outside AWS, the supported console path runs a persistent loopback port-forward via systemd on a host that can reach the cluster, behind a TLS reverse proxy that blocks `/internal`. Writing a custom console Ingress is unsupported because controllers differ in how they block `/internal` (for example, k3s's default Traefik).
 
-On such clusters the docs support one console path: keep a port-forward to the api running on a host that reaches the cluster, and put a TLS reverse proxy that refuses `/internal` in front of it. A console Ingress you write yourself is not supported. How to block `/internal` differs by controller, and some controllers skip an `/internal` rule whose backend Service does not exist and send `/internal` to the api through the `/` rule (k3s's default Traefik does).
-
-Run the port-forward as a systemd unit. Save the following as `/etc/systemd/system/werft-console.service`. `<kubectl>` is the absolute path `command -v kubectl` prints, and `<kubeconfig>` is this cluster's kubeconfig path (`/etc/rancher/k3s/k3s.yaml` on k3s).
+1. Save `/etc/systemd/system/werft-console.service`, replacing `<kubectl>` with the path from `command -v kubectl` and `<kubeconfig>` with your kubeconfig path (`/etc/rancher/k3s/k3s.yaml` on k3s).
 
 ```ini
 [Unit]
@@ -168,9 +150,9 @@ RestartSec=5
 WantedBy=multi-user.target
 ```
 
-With `--address 127.0.0.1` it listens on this host's loopback only. The console is opened only through the TLS reverse proxy in front, so do not change the address or open the port in the firewall. Workers' `/internal` is not on this Service but on port 3200 of `werft-api-internal`, which this port-forward does not reach (images up to v0.4.0 also serve it on 3000). If another program uses port 3000 on the host, change the first `3000` and the proxy's upstream together.
+`--address 127.0.0.1` binds only to loopback; do not open it in the firewall. Worker `/internal` lives on port 3200 of `werft-api-internal`, unreachable via this Service. If host port 3000 is in use, change both the local `3000` and the proxy upstream together. Keep `Restart=always`: when the api Pod rotates, port-forward logs `error: lost connection to pod` and exits with code 0, so `Restart=on-failure` will not restart it (reconnecting takes at least `RestartSec`'s 5 seconds).
 
-Keep `Restart=always`. The port-forward attaches to one api Pod. When an upgrade or a restart removes that Pod, it logs `error: lost connection to pod` and exits with status 0, so `Restart=on-failure` does not start it again. Console requests fail until it reconnects. That takes at least the 5 seconds of `RestartSec`, and longer while a new api Pod becomes ready. An enabled unit also starts again after the host reboots.
+2. Enable the unit and verify loopback `/readyz` returns `200`.
 
 ```bash
 sudo systemctl daemon-reload
@@ -182,12 +164,11 @@ done
 curl --max-time 10 -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/readyz
 ```
 
-A 200 means the port-forward reaches the api. For the TLS reverse proxy in front of it, use the console entrance `server` block in [Public entrance](/run-server/self-hosting/access#공개-입구-slack-경로만-열기) in Access, with its upstream `127.0.0.1:3000` unchanged. The proxy refuses `/internal` and everything under it instead of forwarding it to the api, forwards the browser's `Host` unchanged, and turns off SSE buffering. `CONSOLE_ORIGIN` from step 3 is this proxy's https origin.
+3. For the front TLS reverse proxy, use the console entrance `server` block in [Public entrance: open only the Slack paths](/run-server/self-hosting/access#공개-입구-slack-경로만-열기) with upstream `127.0.0.1:3000`. The proxy blocks `/internal`, preserves `Host`, and disables SSE buffering; set its https origin as `CONSOLE_ORIGIN` in step 3. On ALB, any other controller, or a standalone proxy, also block requests whose path contains a backslash (`\`) or `%5C` with `400` (Bun rewrites raw backslashes to `/`, which can turn `/x/..\internal/x` into `/internal/x`).
 
-Refuse requests whose path contains a backslash (`\`) or `%5C` with 400 at the front. This holds with the chart's ALB Ingress as well as with another controller or a proxy you run yourself. The api's Bun turns a raw backslash into `/` before routing, so `/x/..\internal/x` can reach `/internal/x`. On ALB, block them with a rule as well.
+## Verify [#확인]
 
-<a id="확인" />
-## Verify
+1. Verify in-cluster api readiness (`/readyz` body with `200`, `/docs` `200`). If readiness fails after 30 attempts, the script stops its own port-forward PID and exits non-zero.
 
 ```bash
 kubectl -n werft port-forward svc/werft-api 13000:3000 &
@@ -210,37 +191,30 @@ else
 fi
 ```
 
-Check the ready response body and 200, and docs 200. If not ready within 30 attempts, clean up the port-forward PID started by this shell and record failure. Also run [access checks](/run-server/self-hosting/access) through the actual user path. These checks establish empty-installation readiness, not worker execution or checkpoint restoration.
+This checks only an empty installation's readiness and does not prove worker execution or checkpoint restore. Run the checks in [Configure user access](/run-server/self-hosting/access) on your real user path as well.
 
-Check the step 5 console path through the proxy's address. `/readyz` must answer 200, and `/internal/x` must get the proxy's refusal. An `application/json` response came from the api, which means the proxy is forwarding `/internal`. For encoded and dot-segment paths, follow the checks in [Access](/run-server/self-hosting/access).
+2. For step 5's console proxy, confirm `/readyz` returns `200` and `/internal/x` is rejected by the proxy (`application/json` means the request reached api and the proxy rules must be fixed). Follow [Configure user access](/run-server/self-hosting/access) for encoded and dot-segment path checks.
 
 ```bash
 curl -s -o /dev/null -w '%{http_code}\n' https://<host>/readyz
 curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://<host>/internal/x
 ```
 
-<a id="자주-막히는-곳" />
-## Troubleshooting
+## Troubleshooting [#자주-막히는-곳]
 
-On the first day, immediately after installation, after 1 hour, and before the end of the workday, check `kubectl -n werft get job,deploy,pods,pvc`, api/scheduler/reconciler logs, each `--health`, disk space, inodes, and PVC space. Check backup failure alerts, checkpoint GC schedules, key revocation contacts, and provider cost limits. If release or namespace differ from examples, adapt every command to this installation.
+- **Day-one checks**: Immediately after install, 1 hour later, and before end of day, inspect `kubectl -n werft get job,deploy,pods,pvc`, api/scheduler/reconciler logs, each `--health`, and disk/inode/PVC headroom; also verify backup alerts, checkpoint GC schedule, key revocation contacts, and provider cost limits (adjust names if release or namespace differ).
+- **Pod/Job failures and CNI isolation**: Use Pod and Job logs to separate missing Secret keys, invalid `installationId`, S3 protection errors, and image pull failures. A CNI without NetworkPolicy enforcement gives no worker isolation, and a fixture chart render does not prove a published chart install.
+- **Repeated egress token revocation (`Egress token revoked: its source address changed`, `revoke_egress_token`)**: Workers must reach the egress proxy only through the chart's ClusterIP Service. The proxy binds an attempt's token to the worker's starting source address and revokes it if another address presents it. Exposing the proxy via NodePort or LoadBalancer with `externalTrafficPolicy: Cluster` triggers SNAT that alters the source address, revoking healthy worker tokens and blocking [allowed addresses](/agents/network-access) for the rest of that attempt; use `externalTrafficPolicy: Local` only. Calling a dual-stack Service by name can also alternate address families, but Werft resolves the proxy to a single ClusterIP in each worker Pod's `hostAliases`, so default installs are unaffected.
+- **Slow api readiness after node reboot**: At startup, api retries for up to 90 seconds waiting for the object store and PostgreSQL, logging `Waiting for the object store before starting` or `Waiting for the database before starting`, then exits with `Refusing to start` if still unreachable so Kubernetes restarts it. Because `kubectl rollout status` can report stale pre-restart success, check `/readyz` directly with [Verify](#확인); if not ready within 30 attempts, retry after a few minutes while inspecting `kubectl -n werft get pods` (including `RESTARTS`) and `kubectl -n werft logs deploy/werft-api`.
+- **Step 5 console disconnects**: Check `sudo journalctl -u werft-console.service`. Seeing `Forwarding from 127.0.0.1:3000` after `lost connection to pod` confirms it reattached to the new api Pod.
 
-A CNI without NetworkPolicy enforcement provides no worker isolation. Use Pod and Job logs to distinguish missing Secret keys, invalid installationId, S3 protection errors, and image pull failures. A fixture chart render does not prove a published chart installation.
+## Roll back [#되돌리기]
 
-Let workers reach the egress proxy only through the in-cluster Service (ClusterIP) the chart creates. The proxy binds an attempt's token to the source address the worker sends it from at the start (for an older worker, the source address that first asked with it), and revokes the token when the same token comes from another address. So if you expose the proxy at a NodePort or LoadBalancer address for workers to reach, use it only with `externalTrafficPolicy: Local`. With `Cluster`, the node rewrites the source address (SNAT): depending on which replica a connection lands on, the proxy sees the node's address or the node's Pod network address, so a healthy worker's token is revoked too and [allowed addresses](/agents/network-access) stay closed until that attempt ends. The api log line `Egress token revoked: its source address changed` and the session's `revoke_egress_token` receipt show it. Calling a dual-stack Service (with both IPv4 and IPv6) by name does the same, because the family changes from connection to connection, but Werft resolves the proxy name to its one ClusterIP when it creates a worker Pod and writes it into that Pod's `hostAliases`, so a default installation does not take that path.
+Do not automatically roll back to a previous revision. After a failed first install, inspect namespace resources and follow [Stop and remove Kubernetes](/run-server/self-hosting/remove-kubernetes), preserving PVCs and uncollected checkpoints in the bucket. Stop step 5's port-forward with `sudo systemctl disable --now werft-console.service` and delete the unit file.
 
-After a node restarts, the api can take a while to become ready. At start the api retries for up to 90 seconds until the object store and PostgreSQL answer, and while it waits it logs `Waiting for the object store before starting` or `Waiting for the database before starting`. If one of them has not answered within 90 seconds, it logs a line that begins with `Refusing to start` and exits, and Kubernetes starts it again. Meanwhile `kubectl rollout status` can report success from the state before the restart. Check readiness by reading `/readyz` directly with the block in [Verify](#확인). If it is not ready within 30 attempts, run it again a few minutes later and check the api Pod's status and `RESTARTS` with `kubectl -n werft get pods` and its logs with `kubectl -n werft logs deploy/werft-api`.
+## Next steps [#다음에-읽을-곳]
 
-If the step 5 console drops, read the port-forward log with `sudo journalctl -u werft-console.service`. `Forwarding from 127.0.0.1:3000` again after `lost connection to pod` means it attached to a new api Pod.
-
-<a id="되돌리기" />
-## Roll back
-
-Do not automatically roll back to the previous revision. After a failed first installation, inspect this namespace's resources and follow [removal](/run-server/self-hosting/remove-kubernetes). Preserve PVCs and uncollected checkpoints in the bucket. Stop the step 5 port-forward with `sudo systemctl disable --now werft-console.service` and delete the unit file.
-
-<a id="다음에-읽을-곳" />
-## Next steps
-
-[Access](/run-server/self-hosting/access) → [First admin and keys](/run-server/self-hosting/users-and-keys) → [Model connections](/run-server/self-hosting/model-connections). For version changes, follow [Upgrade Kubernetes](/run-server/self-hosting/upgrade-kubernetes).
+[Access](/run-server/self-hosting/access) → [First admin and keys](/run-server/self-hosting/users-and-keys) → [Model connections](/run-server/self-hosting/model-connections). For version updates, follow [Upgrade Kubernetes](/run-server/self-hosting/upgrade-kubernetes).
 
 ## Previous URLs [#이전-주소-안내]
 

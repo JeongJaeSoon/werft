@@ -213,12 +213,10 @@ describe("the packages route", () => {
     const line = logged
       .map((entry) => JSON.parse(entry))
       .find((entry) => entry.message === "Credential route");
-    expect(line?.fields).toMatchObject({
-      purpose: "packages",
-      registry: "npm",
+    expect(line).toMatchObject({
       session_id: "sess-packages",
       attempt_id: "att-packages",
-      status: 200,
+      fields: { purpose: "packages", registry: "npm", status: 200 },
     });
   });
 
@@ -345,12 +343,12 @@ describe("the packages route", () => {
     expect(
       logged
         .map((entry) => JSON.parse(entry))
-        .find((entry) => entry.message === "Credential route redirect followed")
-        ?.fields,
+        .find(
+          (entry) => entry.message === "Credential route redirect followed",
+        ),
     ).toMatchObject({
       session_id: "sess-packages",
-      to_host: "cdn.test",
-      to_port: cdn.port,
+      fields: { to_host: "cdn.test", to_port: cdn.port },
     });
   });
 

@@ -138,17 +138,17 @@ forward proxy(`3128`)와 credential route(`3129`)는 요청을 바로 거절하�
 
 | 항목 | 기본값·규칙 |
 | --- | --- |
-| forward proxy 동시 연결 상한 | 오픈 파일 한도의 1/4(조회 불가 시 `256`, 로그 `Egress proxy listening`의 `max_connections`·`open_files`) |
-| forward proxy 누적 큐 상한 | 최대 `2,048` MiB(로그 `queueRoomMib`, 도달 시 송신 읽기 일시 정지) |
+| forward proxy 동시 연결 상한 | 오픈 파일 한도의 1/4, 컨테이너 메모리가 그보다 적게 담으면 그 수(조회 불가 시 `256`). 연결 몫은 본문 칸이 남긴 메모리의 1/8이고, 연결을 받을 때 터널 하나 `20` KiB를 그 몫에서 잡는다(기본 `5120` MiB에서 `245` MiB, 모두 터널이면 `12,544`개). 자리가 없으면 대기실에서 기다린다. 메모리가 몫을 남기지 않아도 터널 `256`개 몫은 둔다. 로그 `Egress proxy listening`의 `max_connections`·`open_files`·`connections_from`(`open_files` 또는 `memory`)·`connection_room_bytes` |
+| forward proxy 누적 큐 상한 | 최대 `2,048` MiB, 메모리가 모자라면 줄어든다(기본 `5120` MiB에서 `932` MiB, `7,466` MiB부터 `2,048` MiB. 로그 `queueRoomMib`·`queueRssMib`, 도달 시 송신 읽기 일시 정지. 30초 진척이 없어 끊는 경고 줄에 `cause`(`room`·`stall`)와 `queuedBytes`) |
 | worker당 동시 연결/교환 | 줄당 `32`개(초과 시 대기; control API `WORKER_GATEWAY_URL` 요청은 별도 우선 줄) |
 | credential route 동시 교환 | `256`개(초과 시 등급순 대기; 대화 판단·요약 호출은 별도 직행) |
 | 교환 대기 시간 상한 | 대화 `120`초, 작업 1등급 `240`초, 2등급·미상 `120`초(초과 시 `503` + `Retry-After`, 유휴 `30`초 후 연결 종료) |
-| 전체 대기 연결 합계 상한 | forward 두 줄 + credential 대기 합계 = 위 동시 연결 상한(초과 시 `503 proxy is at its connection limit`) |
-| 본문 메모리 칸(5120 MiB 기준) | object store `512` MiB, 모델 호출 `492` MiB, 그 밖 `123` MiB(메모리 미상 시 `512`·`512`·`128` MiB) |
+| 전체 대기 연결 합계 상한 | forward 두 줄 + credential 대기 합계 = 위 동시 연결 상한(초과 시 `503 proxy is at its connection limit`, `Retry-After: 1`) |
+| 본문 메모리 칸(5120 MiB 기준) | object store `512` MiB, 모델 호출 `512` MiB, 그 밖 `128` MiB(메모리 미상 시 같음) |
 
 credential route에서 자리를 기다리는 요청은 엔진이 `60`초 안에 재시도하면 줄(256 자리·본문 칸)의 원래 차례를 유지하지만(worker `32`개 몫은 재시도 시각 기준 맨 뒤), 대기 시간은 다시 온 때부터 새로 센다.
 
-요청 본문은 자리를 잡은 뒤 object store, 모델 호출, 그 밖(MCP·저장소·패키지·judgment) 세 칸으로 나눠 센다(chunked는 `32` MiB 예약). proxy(Bun 1.4.5)는 소켓에서 아직 읽지 않은 본문을 메모리에 올리지 않으며, 칸이 차면 줄 맨 앞이 들어갈 때까지 순서대로 기다린다(시간 초과 시 `503` + `Retry-After: 1`). 칸 크기는 cgroup 메모리(`memory.max` / `memory.limit_in_bytes`)에서 여유 `512` MiB와 고정 `2,368` MiB(응답 큐 `64` + forward 큐 `2,048` + Bun `256`)를 뺀 값을 `2.02`로 나눈 뒤 `4:4:1`로 배분한다(`5120` MiB 기준 식의 값 `4,645` MiB, 여유 `475` MiB). 각 칸 하한은 해당 route 최대 본문 크기(object store `512` MiB, 모델·그 밖 `32` MiB)이므로 메모리가 약 `4,050` MiB 미만이면 시작 시 경고 로그가 남는다. 개별 칸은 `EGRESS_BODY_ROOM_OBJECT_STORE_MIB`, `EGRESS_BODY_ROOM_MODEL_MIB`, `EGRESS_BODY_ROOM_OTHER_MIB`로 지정할 수 있으며([설정](/run-server/self-hosting/reference/configuration)), 칸보다 큰 본문이나 해당 칸의 chunked 요청은 `503 too many request bytes in flight`로 거절된다.
+요청 본문은 자리를 잡은 뒤 object store, 모델 호출, 그 밖(MCP·저장소·패키지·judgment) 세 칸으로 나눠 센다(chunked는 `32` MiB 예약). proxy(Bun 1.4.5)는 소켓에서 아직 읽지 않은 본문을 메모리에 올리지 않으며, 칸이 차면 줄 맨 앞이 들어갈 때까지 순서대로 기다린다(시간 초과 시 `503` + `Retry-After: 1`). 칸 크기는 cgroup 메모리(`memory.max` / `memory.limit_in_bytes`)에서 응답 큐 `64` MiB, Bun `256` MiB, 여유 `512` MiB를 먼저 빼고 세 단계로 채운다. 첫째, 세 칸을 기본 크기 `512`·`512`·`128` MiB까지 채운다(모자라면 `4:4:1`). 둘째, 남은 것의 1/8을 연결 몫으로 떼고, 남는 메모리로 forward 큐를 `2,048` MiB까지 채운다(큐 1바이트는 메모리 `1.84`바이트로 센다). 셋째, 그래도 남으면 세 칸을 `4:4:1`로 더 키운다(본문 1바이트는 `2.02`). 메모리가 늘면 큐가 먼저 차고 그 뒤에 칸이 커진다(`5120` MiB 기준 어림 합 `4,607` MiB, 여유 `513` MiB가 남는다). 각 칸 하한은 해당 route 최대 본문 크기(object store `512` MiB, 모델·그 밖 `32` MiB)이므로 메모리가 약 `4,050` MiB 미만이면 시작 시 경고 로그가 남는다. 개별 칸은 `EGRESS_BODY_ROOM_OBJECT_STORE_MIB`, `EGRESS_BODY_ROOM_MODEL_MIB`, `EGRESS_BODY_ROOM_OTHER_MIB`로 지정할 수 있으며([설정](/run-server/self-hosting/reference/configuration)), 칸보다 큰 본문이나 해당 칸의 chunked 요청은 `503 too many request bytes in flight`로 거절된다.
 
 ### 로그와 이벤트의 가림
 

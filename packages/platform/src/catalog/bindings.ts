@@ -154,14 +154,17 @@ const TRUSTED_ACTION_CLASSES: readonly ActionClass[] = [
 /**
  * The runtime config a claim hands over, with the session's MCP servers:
  * the current config and every restore config go through here, so a
- * checkpoint made with a server is restorable on the same terms.
+ * checkpoint made with a server is restorable on the same terms. A config
+ * that names servers already is one kept from another release, with the
+ * servers it ran with there: it stays as kept, since these carry another
+ * release's bindings and tools.
  */
 export function runtimeConfigWithMcp(
   config: RuntimeConfig,
   servers: readonly ClaimedMcpServer[],
   token: string,
 ): RuntimeConfig {
-  if (servers.length === 0) return config;
+  if (servers.length === 0 || config.mcp_servers !== undefined) return config;
   return {
     ...config,
     tools: [...config.tools, ...servers.flatMap((server) => server.tools)],

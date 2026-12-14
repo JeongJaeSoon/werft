@@ -443,12 +443,10 @@ describe("the LFS route", () => {
     expect(
       logged
         .map((line) => JSON.parse(line))
-        .find((entry) => entry.message === "Credential route LFS object")
-        ?.fields,
+        .find((entry) => entry.message === "Credential route LFS object"),
     ).toMatchObject({
-      repository_id: "docs",
       session_id: "sess-lfs",
-      to_host: "storage.test",
+      fields: { repository_id: "docs", to_host: "storage.test" },
     });
   });
 

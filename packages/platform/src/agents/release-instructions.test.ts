@@ -36,6 +36,10 @@ function sourceOf(
   };
 }
 
+const snapshotOf = async (
+  ...args: Parameters<typeof snapshotReleaseInstructions>
+) => (await snapshotReleaseInstructions(...args)).snapshot;
+
 describe("snapshotReleaseInstructions", () => {
   test("a release without a repository reads nothing", async () => {
     const opened: string[] = [];
@@ -46,7 +50,7 @@ describe("snapshotReleaseInstructions", () => {
         "claude_agent_sdk",
         READER,
       ),
-    ).toEqual({ kind: "no_repository" });
+    ).toEqual({ snapshot: { kind: "no_repository" }, length: null });
     expect(opened).toEqual([]);
   });
 
@@ -60,13 +64,16 @@ describe("snapshotReleaseInstructions", () => {
         READER,
       ),
     ).toEqual({
-      kind: "text",
-      repository_id: "app",
-      commit: COMMIT,
-      file: "CLAUDE.md",
-      text: "답은 한국어로.\n",
-      bytes: 21,
-      truncated: false,
+      snapshot: {
+        kind: "text",
+        repository_id: "app",
+        commit: COMMIT,
+        file: "CLAUDE.md",
+        text: "답은 한국어로.\n",
+        bytes: 21,
+        truncated: false,
+      },
+      length: 9,
     });
     expect(opened).toEqual(["app:claude_agent_sdk"]);
     expect(
@@ -76,13 +83,28 @@ describe("snapshotReleaseInstructions", () => {
         "claude_agent_sdk",
         READER,
       ),
-    ).toEqual({ kind: "absent", repository_id: "app", commit: COMMIT });
+    ).toEqual({
+      snapshot: { kind: "absent", repository_id: "app", commit: COMMIT },
+      length: null,
+    });
+  });
+
+  test("the length is the whole file's JS string length: an emoji outside the BMP counts 2", async () => {
+    const read = await snapshotReleaseInstructions(
+      sourceOf({ "AGENTS.md": `${"가".repeat(40_000)}👍` }),
+      "app",
+      "claude_agent_sdk",
+      READER,
+    );
+    expect(read.length).toBe(40_002);
+    // The judgment's 4 KB cut does not shorten what the length counts.
+    expect(read.snapshot.kind === "text" && read.snapshot.truncated).toBe(true);
   });
 
   test("a file past the judgment's share keeps its start, whole characters only", async () => {
     // 3 bytes a character: the cut lands one byte short of the limit.
     const long = "가".repeat(JUDGMENT_INSTRUCTIONS_MAX_BYTES);
-    const snapshot = await snapshotReleaseInstructions(
+    const snapshot = await snapshotOf(
       sourceOf({ "AGENTS.md": long }),
       "app",
       "claude_agent_sdk",
@@ -93,7 +115,7 @@ describe("snapshotReleaseInstructions", () => {
     expect(snapshot.bytes).toBe(JUDGMENT_INSTRUCTIONS_MAX_BYTES * 3);
     expect(snapshot.text).toBe("가".repeat(1365));
     // Exactly at the limit is whole.
-    const fits = await snapshotReleaseInstructions(
+    const fits = await snapshotOf(
       sourceOf({ "AGENTS.md": "a".repeat(JUDGMENT_INSTRUCTIONS_MAX_BYTES) }),
       "app",
       "claude_agent_sdk",
@@ -107,18 +129,31 @@ describe("snapshotReleaseInstructions", () => {
     expect(cutToBytes("ab👍🏽", 10)).toBe("ab👍🏽");
   });
 
-  test("a file the rules refuse is recorded as refused", async () => {
-    const snapshot = await snapshotReleaseInstructions(
-      sourceOf({ "AGENTS.md": "a".repeat(64 * 1024 + 1) }),
+  test("a file of 256 KiB is read; one byte more is recorded as refused, with no length", async () => {
+    const floor = 256 * 1024;
+    const whole = await snapshotReleaseInstructions(
+      sourceOf({ "AGENTS.md": "a".repeat(floor) }),
       "app",
       "claude_agent_sdk",
       READER,
     );
-    expect(snapshot).toEqual({
-      kind: "refused",
-      repository_id: "app",
-      commit: COMMIT,
-      reason: "it is larger than 65536 bytes",
+    expect(whole.snapshot.kind).toBe("text");
+    expect(whole.length).toBe(floor);
+    expect(
+      await snapshotReleaseInstructions(
+        sourceOf({ "AGENTS.md": "a".repeat(floor + 1) }),
+        "app",
+        "claude_agent_sdk",
+        READER,
+      ),
+    ).toEqual({
+      snapshot: {
+        kind: "refused",
+        repository_id: "app",
+        commit: COMMIT,
+        reason: `it is larger than ${floor} bytes`,
+      },
+      length: null,
     });
   });
 
@@ -134,9 +169,12 @@ describe("snapshotReleaseInstructions", () => {
         READER,
       ),
     ).toEqual({
-      kind: "read_failed",
-      repository_id: "app",
-      reason: "not_on_github",
+      snapshot: {
+        kind: "read_failed",
+        repository_id: "app",
+        reason: "not_on_github",
+      },
+      length: null,
     });
     const throwing: ReleaseInstructionsSource = {
       open: async () => ({
@@ -153,12 +191,7 @@ describe("snapshotReleaseInstructions", () => {
       }),
     };
     expect(
-      await snapshotReleaseInstructions(
-        throwing,
-        "app",
-        "claude_agent_sdk",
-        READER,
-      ),
+      await snapshotOf(throwing, "app", "claude_agent_sdk", READER),
     ).toEqual({
       kind: "read_failed",
       repository_id: "app",
@@ -168,13 +201,7 @@ describe("snapshotReleaseInstructions", () => {
       open: () => new Promise(() => {}),
     };
     expect(
-      await snapshotReleaseInstructions(
-        hanging,
-        "app",
-        "claude_agent_sdk",
-        READER,
-        10,
-      ),
+      await snapshotOf(hanging, "app", "claude_agent_sdk", READER, 10),
     ).toEqual({
       kind: "read_failed",
       repository_id: "app",

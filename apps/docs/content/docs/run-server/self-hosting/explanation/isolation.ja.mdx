@@ -149,17 +149,17 @@ forward proxy（`3128`）と credential route（`3129`）は超過トラフィ�
 
 | 項目 | 既定値・規則 |
 | --- | --- |
-| forward proxy 同時接続上限 | オープンファイル上限の 1/4（取得不可時は `256`、`Egress proxy listening` ログの `max_connections`・`open_files`） |
-| forward proxy 累積キュー上限 | 最大 `2,048` MiB（ログ `queueRoomMib`、到達時は送信側読み込みを一時停止） |
+| forward proxy 同時接続上限 | オープンファイル上限の 1/4、コンテナメモリがそれより少なく収まるならその数（取得不可時は `256`）。接続枠は本文枠が残したメモリの 1/8 で、接続を受けるたびにトンネル 1 本分の `20` KiB をそこから確保します（既定の `5120` MiB で `245` MiB、すべてトンネルなら `12,544` 本）。枠がなければ待機室で待ちます。メモリが枠を残さなくてもトンネル `256` 本分は確保します。`Egress proxy listening` ログの `max_connections`・`open_files`・`connections_from`（`open_files` または `memory`）・`connection_room_bytes` |
+| forward proxy 累積キュー上限 | 最大 `2,048` MiB、メモリが足りなければ縮小（既定の `5120` MiB で `932` MiB、`7,466` MiB 以上で `2,048` MiB。ログ `queueRoomMib`・`queueRssMib`、到達時は送信側読み込みを一時停止。`30` 秒進捗なしで切断する警告行に `cause`（`room`・`stall`）と `queuedBytes`） |
 | worker あたり同時接続/交換 | レーンごと `32` 件（超過時は待機、control API `WORKER_GATEWAY_URL` は専用の優先レーン） |
 | credential route 同時交換 | `256` 件（超過時は優先度順に待機、会話の判定・要約呼び出しは直接通過） |
 | 交換待機タイムアウト | 会話 `120` 秒、作業 tier `1` `240` 秒、tier `2`・不明 `120` 秒（超過時は `503` + `Retry-After`、無通信 `30` 秒で切断） |
-| 全体待機接続の合計上限 | forward 2 レーン + credential 待機の合計 = 上の同時接続上限（超過時は `503 proxy is at its connection limit`） |
-| 本文メモリ枠（`5120` MiB 基準） | object store `512` MiB、モデル呼び出し `492` MiB、その他 `123` MiB（メモリ不明時は `512`・`512`・`128` MiB） |
+| 全体待機接続の合計上限 | forward 2 レーン + credential 待機の合計 = 上の同時接続上限（超過時は `503 proxy is at its connection limit`、`Retry-After: 1`） |
+| 本文メモリ枠（`5120` MiB 基準） | object store `512` MiB、モデル呼び出し `512` MiB、その他 `128` MiB（メモリ不明時も同じ） |
 
 credential route で枠を待つ要求は、エンジンが `60` 秒以内に再試行すればキュー（`256` 枠・本文枠）の元の順位を保ちますが（worker の `32` 枠待ちは再試行時刻で末尾へ並ぶ）、待機時間は再到達から数え直します。
 
-要求本文は枠確保後に object store・モデル呼び出し・その他（MCP・リポジトリ・パッケージ・judgment）の三枠に分けて計算します（chunked は `32` MiB 予約）。proxy（Bun 1.4.5）は待機中の未読本文をソケットに残したままメモリへ上げず、満杯時は先頭から順に待機させます（時間切れは `503` + `Retry-After: 1`）。枠サイズは cgroup メモリ（`memory.max` / `memory.limit_in_bytes`）から余裕 `512` MiB と固定 `2,368` MiB（応答キュー `64` + forward キュー `2,048` + Bun `256`）を引いた値を `2.02` で割り `4:4:1` に配分します（`5120` MiB 基準で式の値は `4,645` MiB、余裕 `475` MiB）。各枠の下限はその route の最大単一本文サイズ（object store `512` MiB、モデル・その他 `32` MiB）のため、メモリが約 `4,050` MiB 未満だと起動時に警告ログが出ます。個別枠は `EGRESS_BODY_ROOM_OBJECT_STORE_MIB`・`EGRESS_BODY_ROOM_MODEL_MIB`・`EGRESS_BODY_ROOM_OTHER_MIB` で指定でき（[設定](/run-server/self-hosting/reference/configuration)）、枠を超える本文や縮小枠での chunked 要求は `503 too many request bytes in flight` で即拒否されます。
+要求本文は枠確保後に object store・モデル呼び出し・その他（MCP・リポジトリ・パッケージ・judgment）の三枠に分けて計算します（chunked は `32` MiB 予約）。proxy（Bun 1.4.5）は待機中の未読本文をソケットに残したままメモリへ上げず、満杯時は先頭から順に待機させます（時間切れは `503` + `Retry-After: 1`）。枠サイズは cgroup メモリ（`memory.max` / `memory.limit_in_bytes`）から応答キュー `64` MiB、Bun `256` MiB、余裕 `512` MiB を先に引き、三段階で埋めます。第一に、三つの枠を既定の `512`・`512`・`128` MiB まで埋めます（足りなければ `4:4:1`）。第二に、残りの 1/8 を接続枠として取り、残りで forward キューを `2,048` MiB まで埋めます（キュー 1 バイトはメモリ `1.84` バイトと数えます）。第三に、まだ余れば三つの枠を `4:4:1` でさらに広げます（本文 1 バイトは `2.02`）。メモリが増えるとキューが先に埋まり、その後に枠が広がります（`5120` MiB 基準で概算合計 `4,607` MiB、余裕 `513` MiB）。各枠の下限はその route の最大単一本文サイズ（object store `512` MiB、モデル・その他 `32` MiB）のため、メモリが約 `4,050` MiB 未満だと起動時に警告ログが出ます。個別枠は `EGRESS_BODY_ROOM_OBJECT_STORE_MIB`・`EGRESS_BODY_ROOM_MODEL_MIB`・`EGRESS_BODY_ROOM_OTHER_MIB` で指定でき（[設定](/run-server/self-hosting/reference/configuration)）、枠を超える本文や縮小枠での chunked 要求は `503 too many request bytes in flight` で即拒否されます。
 
 <a id="로그와-이벤트의-가림" />
 ### ログとイベントのマスキング

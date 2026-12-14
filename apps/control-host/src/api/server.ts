@@ -274,10 +274,12 @@ import {
 } from "./app.ts";
 import { AuthAttemptKeys } from "./auth-attempts.ts";
 import {
+  installedEngines,
   installedRuntimeKinds,
   installedRuntimeVersions,
   launchableKindsFromEnv,
   loadSecretKey,
+  restorableRuntimesFromEnv,
   runtimeVersionsFromEnv,
 } from "./catalog-config.ts";
 import {
@@ -1882,10 +1884,9 @@ const skills =
 const conversationCallStore = createPostgresConversationCalls(db);
 // Off unless the runtime's bearer is set.
 const conversationRuntime = conversationRuntimeConfigFromEnv(process.env);
-const conversationTurnQueue = createPostgresConversationTurnQueue(
-  db,
-  secretKey,
-);
+const turnQueueOn = (on: typeof db) =>
+  createPostgresConversationTurnQueue(on, secretKey);
+const conversationTurnQueue = turnQueueOn(db);
 const topicTurnContexts = createPostgresTopicTurnContexts(db);
 const conversationReadToolStore = createPostgresConversationReadToolStore(db);
 // What a topic's live session read, in this process's memory.
@@ -1906,14 +1907,14 @@ void conversationTurnNotifier?.start();
 const agentMemory = createMemoryService(createPostgresMemoryStore(db));
 const conversationTurns = createConversationRuntimeTurns({
   queue: conversationTurnQueue,
+  beats: turnQueueOn(heartbeatDb),
   memory: (scope) =>
     agentMemory.conversationFolder(
       scope.workspace_id as WorkspaceId,
       scope.agent_id as AgentId,
     ),
-  ...(conversationTurnNotifier === undefined
-    ? {}
-    : { wakeup: conversationTurnNotifier }),
+  earlierReads: conversationReadToolStore.earlierReads,
+  wakeup: conversationTurnNotifier,
   leased: (turn) =>
     conversationCallStore.boundTurnPermitAtomic({
       turnId: turn.turn_id,
@@ -1937,14 +1938,12 @@ const notifier = new PostgresSessionNotifier(databaseUrl, logger);
 void notifier.start();
 const workers = createWorkerGateway({
   work: createPostgresWorkerUnitOfWork(db, { logger, beats }),
-  engines: installedDescriptors.map(({ checkpointEngine, kind }) => ({
-    engine: checkpointEngine,
-    runtime: kind,
-  })),
+  engines: installedEngines,
   wakeup: notifier,
   telemetry,
   authorization,
   catalog,
+  restorableRuntimes: restorableRuntimesFromEnv(process.env),
   neutralize,
   ...(extensionBundles === undefined ? {} : { extensions: extensionBundles }),
   // The storage-backed verifier: a checkpoint is promoted only after its
