@@ -33,7 +33,8 @@ import { createEgressLeafHandler, EGRESS_LEAF_PATH } from "./egress-leaf.ts";
 /**
  * Where the egress proxy asks about a destination off its lists: does the
  * workspace of the attempt whose `egress_report` token it read allow it; and
- * where it sends on a worker's bind of that token to the address it saw. On
+ * where it sends on a worker's bind of that token to the address it saw;
+ * and whose attempt a token it let a connection through on is. On
  * the authorizer's listener, behind the proxy's bearer, beside the denial
  * reports.
  */
@@ -74,6 +75,12 @@ const questionSchema = z
 // `{ bound }` only: a refusal says nothing of why.
 const startSchema = z
   .object({ token: tokenSchema, client: clientSchema, start: z.literal(true) })
+  .strict();
+
+// Whose attempt a connection the proxy let through is, for its log line.
+// Answered `{ identity }`, null when the token names no one from `client`.
+const whoSchema = z
+  .object({ token: tokenSchema, client: clientSchema, who: z.literal(true) })
   .strict();
 
 /**
@@ -147,6 +154,37 @@ export function createEgressForwardHandler(deps: {
     }
   }
 
+  // Asked once for every connection the proxy opens, so an answer writes no
+  // line of its own; only one that fails does.
+  async function answerWho(
+    question: z.output<typeof whoSchema>,
+  ): Promise<Response> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error("the answer took too long")),
+        deadlineMs,
+      );
+    });
+    try {
+      const answer = await Promise.race([
+        deps.service.who({
+          tokenHash: hashToken(question.token),
+          client: question.client,
+        }),
+        late,
+      ]);
+      return Response.json(answer);
+    } catch (error) {
+      deps.logger.warn("Egress identity question not answered", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return unavailable("The token's attempt could not be read");
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   return async (request) => {
     if (request.method !== "POST") {
       return problem(405, "BAD_REQUEST", "POST only");
@@ -176,6 +214,8 @@ export function createEgressForwardHandler(deps: {
     }
     const start = startSchema.safeParse(body);
     if (start.success) return answerStart(start.data);
+    const who = whoSchema.safeParse(body);
+    if (who.success) return answerWho(who.data);
     const parsed = questionSchema.safeParse(body);
     if (!parsed.success) {
       return problem(400, "BAD_REQUEST", "Not a forward question");
