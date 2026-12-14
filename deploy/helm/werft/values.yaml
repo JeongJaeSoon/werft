@@ -75,8 +75,8 @@ images:
 #                           checkpoint GC, metrics (read only)
 #   EGRESS_AUTHORIZER_TOKEN api, egress-proxy (the same value on both sides)
 #   AWS_ACCESS_KEY_ID,
-#   AWS_SECRET_ACCESS_KEY   api, checkpoint GC (the checkpoint object store),
-#                           only while objectStoreKeys is true
+#   AWS_SECRET_ACCESS_KEY   api, checkpoint GC, reconciler (the checkpoint
+#                           object store), only while objectStoreKeys is true
 #   CONVERSATION_RUNTIME_TOKEN
 #                           api and the conversation runtime, only while
 #                           conversationRuntime.enabled: the bearer that opens
@@ -91,9 +91,10 @@ images:
 #                           (`openssl rand -hex 32`)
 secrets:
   name: werft
-  # Hand the two AWS keys above to the api and the checkpoint GC. false
-  # leaves them out, and the object store signs with the AWS default
-  # credential chain instead: IRSA through serviceAccounts.api on EKS.
+  # Hand the two AWS keys above to the api, the checkpoint GC and the
+  # reconciler. false leaves them out, and the object store signs with the
+  # AWS default credential chain instead: IRSA through serviceAccounts.api
+  # and serviceAccounts.reconciler on EKS.
   objectStoreKeys: true
   # Have the External Secrets Operator write the Secret above from a secret
   # store instead of creating it by hand. Needs the operator's CRDs.
@@ -115,6 +116,15 @@ serviceAccounts:
     annotations: {}
   scheduler:
     annotations: {}
+  # The reconciler copies the checkpoint of a session being forked inside the
+  # object store. With secrets.objectStoreKeys false, give it a role that may
+  # read object versions, write objects and place a legal hold on the bucket:
+  # s3:GetObject, s3:GetObjectVersion, s3:PutObject, s3:PutObjectLegalHold on
+  # its objects and s3:ListBucket on the bucket (without it S3 answers 403,
+  # not 404, for an object not copied yet). It needs no delete and lifts no
+  # hold; the checkpoint GC does both.
+  reconciler:
+    annotations: {}
 
 config:
   logLevel: info
@@ -131,7 +141,8 @@ config:
   # oldest unjudged posts are removed.
   judgmentBufferDiskMb: 1024
   # Trace export is configured with the OTEL_* and TRACE_* keys in
-  # api.extraEnv. Only the port is here, because the Service and the
+  # api.extraEnv; the slack Deployment gets the collector's and the tenant
+  # ones from there too. Only the port is here, because the Service and the
   # NetworkPolicy need it too: set TRACE_INGEST_PORT nowhere else.
   tracing:
     ingestPort: 4319
@@ -148,8 +159,8 @@ config:
     region: ap-northeast-1
     # An S3-compatible endpoint (LocalStack, MinIO); empty is AWS.
     endpointUrl: ""
-  # The api, its checkpoint-gc, session-archive and session-purge jobs and the
-  # scheduler read these alike. The chart refuses AWS_* and
+  # The api, its checkpoint-gc, session-archive and session-purge jobs, the
+  # reconciler and the scheduler read these alike. The chart refuses AWS_* and
   # CHECKPOINT_OBJECT_* in any extraEnv or config.limits: there they would
   # reach one role and split the object store.
   checkpoints:

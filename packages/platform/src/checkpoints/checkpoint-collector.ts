@@ -24,10 +24,13 @@ import type {
   StoredObjectVersion,
 } from "./ports/checkpoint-collection.ts";
 import type { CheckpointPointer } from "./ports/checkpoint-store.ts";
+import type { SessionForkCleanupStore } from "./ports/session-fork-store.ts";
 
 export type CheckpointCollectorDependencies = {
   codecs: Readonly<Record<string, CheckpointCodec>>;
   collector: CheckpointObjectCollector;
+  /** Left out, no failed fork's copies are looked for. */
+  forks?: SessionForkCleanupStore;
   /**
    * How many committed revisions below the pointer stay restorable. Must be
    * the CheckpointService's `maxRestoreFallbacks`: a smaller value here
@@ -277,8 +280,39 @@ export function createCheckpointCollector(
     return { archiveObjects: archived.length, objects: owned.length };
   }
 
+  /**
+   * Deletes what the copies of failed forks left: every version under the
+   * prefix of the session each would have opened, held or not. No session
+   * row was ever made for one, so nothing else reads there. The copy pass
+   * only records the failure; lifting a hold stays with collection.
+   */
+  async function purgeFailedForks(options: {
+    batchSize: number;
+    dryRun: boolean;
+  }): Promise<{ forks: number; purged: number }> {
+    const totals = { forks: 0, purged: 0 };
+    if (deps.forks === undefined || deps.objectProtection !== "locked") {
+      return totals;
+    }
+    for (;;) {
+      const ids = await deps.forks.failedUncleaned(options.batchSize);
+      for (const forkId of ids) {
+        const left = await collector.listVersions(sessionObjectPrefix(forkId));
+        if (!options.dryRun) {
+          await release(left);
+          await deps.forks.markCleaned(forkId);
+        }
+        totals.forks += 1;
+        totals.purged += left.length;
+      }
+      // A dry run marks none cleaned, so the next read would be this one.
+      if (options.dryRun || ids.length < options.batchSize) return totals;
+    }
+  }
+
   return {
     collectSession,
+    purgeFailedForks,
     purgeSession,
 
     /**
