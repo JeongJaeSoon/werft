@@ -1,6 +1,7 @@
 # The test-ops object store on AWS S3 itself (TEST_OPS_OBJECT_STORE=s3),
-# merged after compose.test-ops.yml: no endpoint, the IAM key on the API
-# alone. Like that layer it only requires values.
+# merged after compose.test-ops.yml: no endpoint, the IAM key on the API,
+# its maintenance jobs and the reconciler alone. Like that layer it only
+# requires values.
 services:
   api:
     environment:
@@ -11,7 +12,11 @@ services:
     environment:
       S3_BUCKET: ${S3_BUCKET:?S3_BUCKET must name the installation's bucket}
   maintenance:
-    environment:
+    environment: &s3-object-store
       S3_BUCKET: ${S3_BUCKET:?S3_BUCKET must name the installation's bucket}
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:?AWS_ACCESS_KEY_ID must be the API's S3 key}
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:?AWS_SECRET_ACCESS_KEY must be the API's S3 key}
+  # Copies a forked session's checkpoint inside the bucket: it needs to read,
+  # copy and place a hold, never to delete or lift one.
+  reconciler:
+    environment: *s3-object-store

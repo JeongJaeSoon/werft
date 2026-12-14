@@ -840,6 +840,41 @@ export const egressAllowRequestAgents = pgTable(
   ],
 );
 
+// The installation's certificate authorities for the HTTPS the egress proxy
+// opens: the one that signs (`current`), one made to take over (`next`), and
+// those a rotation retired, whose public certificate stays while new sessions
+// still trust it. The private key is sealed under the master key and is gone
+// from a retired row. Read and written by sessions/egress-ca.ts alone.
+export const egressCas = pgTable(
+  "egress_cas",
+  {
+    id: uuid().primaryKey(),
+    state: text().$type<"current" | "next" | "retired">().notNull(),
+    /** DER, public. */
+    certificate: bytea().notNull(),
+    /** SHA-256 of the certificate, lower case hex. */
+    fingerprint: text().notNull(),
+    notAfter: timestamp("not_after", { withTimezone: true }).notNull(),
+    keyVersion: integer("key_version"),
+    keyNonce: bytea("key_nonce"),
+    keyCiphertext: bytea("key_ciphertext"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    retiredAt: timestamp("retired_at", { withTimezone: true }),
+  },
+  (table) => [
+    // One `current` and one `next` at most, however many processes make one.
+    uniqueIndex("egress_cas_state_key")
+      .on(table.state)
+      .where(sql`${table.state} <> 'retired'`),
+    check(
+      "egress_cas_value_check",
+      sql`${table.state} IN ('current', 'next', 'retired') AND (${table.state} = 'retired') = (${table.retiredAt} IS NOT NULL) AND (${table.state} = 'retired') = (${table.keyCiphertext} IS NULL) AND (${table.keyCiphertext} IS NULL) = (${table.keyNonce} IS NULL) AND (${table.keyCiphertext} IS NULL) = (${table.keyVersion} IS NULL)`,
+    ),
+  ],
+);
+
 // What a running component said its own interface addresses are: every one
 // of them, on whatever network, where a name the API resolves answers with
 // one. A row per process, replaced by that process alone and read for five

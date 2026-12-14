@@ -15,16 +15,20 @@ import {
   type EgressForwardService,
   egressClientAddressOf,
   hashToken,
+  type SecretKey,
+  signEgressLeaf,
 } from "@werft-ai/platform";
 import { z } from "zod";
 import { listenerProblem } from "../listener-problem.ts";
 import type { WorkspaceMcpHosts } from "../routes/extensions/mcp/workspace-mcp.ts";
+import { egressCaStoreOf } from "./egress-ca.ts";
 import { egressCredentialRoutesOf } from "./egress-credential-route.ts";
 import {
   createEgressDenialHandler,
   DNS_NAME,
   routeEgressDenials,
 } from "./egress-denials.ts";
+import { createEgressLeafHandler, EGRESS_LEAF_PATH } from "./egress-leaf.ts";
 
 /**
  * Where the egress proxy asks about a destination off its lists: does the
@@ -226,8 +230,9 @@ export function createEgressForwardHandler(deps: {
 }
 
 /**
- * The authorizer's listener with the proxy's two reports taken off the
- * front: a refused destination, and the question about one off its lists.
+ * The authorizer's listener with the proxy's own asks taken off the front:
+ * a refused destination, the question about one off its lists, and a leaf
+ * certificate for a host it inspects.
  */
 export function routeEgressReports(
   deps: {
@@ -236,6 +241,8 @@ export function routeEgressReports(
     token: string;
     installationHosts: () => Promise<readonly string[] | null>;
     listed: WorkspaceMcpHosts | null;
+    /** Left out, this process's master key (`egressCaStoreOf`). */
+    secretKey?: SecretKey | undefined;
   },
   rest: (request: Request) => Promise<Response>,
 ): (request: Request) => Promise<Response> {
@@ -260,11 +267,18 @@ export function routeEgressReports(
     logger,
     token,
   });
+  const authorities = egressCaStoreOf(db, deps.secretKey);
+  const leaf = createEgressLeafHandler({
+    sign: (input) => signEgressLeaf(authorities, input),
+    logger,
+    token,
+  });
   return routeEgressDenials(
     createEgressDenialHandler({ record, logger, token }),
-    (request) =>
-      new URL(request.url).pathname === EGRESS_FORWARD_PATH
-        ? forward(request)
-        : rest(request),
+    (request) => {
+      const { pathname } = new URL(request.url);
+      if (pathname === EGRESS_FORWARD_PATH) return forward(request);
+      return pathname === EGRESS_LEAF_PATH ? leaf(request) : rest(request);
+    },
   );
 }

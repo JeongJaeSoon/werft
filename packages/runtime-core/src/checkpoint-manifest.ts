@@ -565,6 +565,18 @@ export interface CheckpointObjectStore {
    * a hold.
    */
   hold?(key: string, version: string): Promise<void>;
+  /**
+   * Copies one version to another key inside the store, without the bytes
+   * passing through the caller, and answers the version the copy got;
+   * undefined when the store no longer has the source version. `bytes` is the
+   * source's size, which bounds the wait. Not create-only: the caller owns
+   * the destination key. Only a store with versions offers it, and only the
+   * control plane is handed one that does.
+   */
+  copy?(
+    source: { bytes: number; key: string; version: string },
+    toKey: string,
+  ): Promise<string | undefined>;
 }
 
 /**

@@ -258,31 +258,58 @@ services:
     restart: unless-stopped
     # The proxy solves its request body rooms from this memory at start
     # (bodyRoomsFor, apps/egress-proxy/src/request-bodies.ts), so the sum
-    # below stays 512 MiB of headroom under it (BODY_ROOM_HEADROOM_MIB):
+    # below stays 512 MiB of headroom under it (BODY_ROOM_HEADROOM_MIB).
+    # Memory is filled in this order, after the response queues, Bun and the
+    # headroom: the three rooms to their defaults; one eighth of what they
+    # leave to the connections and the rest to the forward proxy's queue
+    # room, up to 2048 MiB; then what is left to the three rooms, 4:4:1.
+    # When the memory is short of the defaults the rooms share it 4:4:1, each
+    # at least its largest single body (512, 32 and 32 MiB), and the queue
+    # room falls to its 8 MiB floor. At 5120 MiB:
     #   (object store request bodies on the credential routes + model calls'
-    #     + every other credential route's, shared 4:4:1; at 5120 MiB that is
-    #     512 + 492 + 123 = 1127 MiB, each room at least its largest single
-    #     body: 512, 32 and 32 MiB)
-    #   x 2.02, the most RSS per body byte held of four runs: 1024 MiB of
-    #     bodies held took the proxy's RSS from 56 to 1711-2126 MiB, 1.62 to
-    #     2.02 times (VmRSS in /proc, oven/bun:1.3.14 on Linux) = 2277 MiB
+    #     + every other credential route's: 512 + 512 + 128 = 1152 MiB)
+    #   x 2.02, the most RSS per body byte held, measured on Linux (VmRSS in
+    #     /proc): 1.62 to 2.02 times over four runs on oven/bun:1.3.14, 1.80
+    #     on Bun 1.4.5. The sum keeps the cautious 2.02: 1024 MiB of bodies
+    #     held took the proxy's RSS from 56 to 1711-2126 MiB = 2327 MiB
     #   + 64 MiB of their response queues (256 exchanges x 256 KiB)
-    #   + 2048 MiB of forward proxy queues: what all its connections' queues
-    #     hold together, counted in bytes (queueRoomMibFor; with less memory
-    #     than this sum the proxy gives the queues what is left). At that
-    #     the proxy stops reading rather than refusing, as it does for one
-    #     queue at 4 MiB. A connection at rest holds none of it, so how many
-    #     connections there are is held by the file descriptors instead: a
-    #     quarter of the open-file limit, logged at start
-    #     (apps/egress-proxy/src/open-files.ts). On Bun 1.3.14 one read
-    #     event can push a queue tens of MiB past 4 MiB, 83 MiB at the peak
-    #     seen on macOS, but the excess does not keep growing
-    #   + 256 MiB for Bun itself = 4645 MiB, the sum while queues stay at
-    #     their set sizes, 475 MiB under 5120 MiB for queues past them
-    # At 4050 MiB and under, the rooms held at their largest single body
-    # take the sum past the memory and the proxy logs a warning at start.
-    # EGRESS_BODY_ROOM_*_MIB set a room by hand.
+    #   + 245 MiB for the connections: an eighth of the 1961 MiB the rooms
+    #     leave (connectionMibFor), spent in bytes. Each connection takes a
+    #     tunnel's 20 KiB of it when it is admitted (RSS_PER_TUNNEL_KIB: a
+    #     single tunnel measured 13 to 20 KiB while flowing on a prototype),
+    #     and one that finds no room waits in the wait room: 245 MiB / 20 KiB
+    #     = 12,544 connections if all are tunnels. The proxy works on at
+    #     most that many or a quarter of the open-file limit below, whichever
+    #     is fewer, and logs at start which one set it and the bytes
+    #     (apps/egress-proxy/src/open-files.ts)
+    #   + 932 MiB of forward proxy queues: what all its connections' queues
+    #     hold together, counted in bytes and solved from what the memory
+    #     leaves (queueRoomMibFor: 2048 MiB at most, reached at 7466 MiB).
+    #     x 1.84 RSS per queue byte (peak of the second measurement at 256
+    #     tunnels, main 3d78bb1c, Bun 1.4.5, Linux VmRSS; the roughly 1 MiB
+    #     each flowing tunnel adds is in it) = 1715 MiB. At 932 MiB the
+    #     proxy stops reading rather than refusing, as it does for one queue
+    #     at 4 MiB, so the bytes flow again as the other side reads. On Bun
+    #     1.3.14 one read event can push a queue tens of MiB past 4 MiB,
+    #     83 MiB at the peak seen on macOS, but the excess does not keep
+    #     growing; not seen on Bun 1.4.5 on Linux
+    #   + 256 MiB for Bun itself = 4607 MiB, the sum while queues stay at
+    #     their set sizes, which with the 512 MiB headroom is 5119 MiB, under
+    #     5120 MiB (2327 + 64 + 245 + 1715 + 256 = 4607)
+    # Past 7466 MiB the queue room stays at 2048 MiB and the rooms grow, 4:4:1;
+    # the 512 MiB headroom is left from 4096 MiB up. Below it the rooms' floors
+    # can take some: 461 MiB at 3072 MiB, where the proxy logs a warning at start
+    # with that number in it. Under about 2040 MiB the object store room at its
+    # largest single body takes the sum past the memory, and the proxy logs a
+    # warning at start, with the queue room and its RSS estimate beside the
+    # rooms. EGRESS_BODY_ROOM_*_MIB set a room by hand.
     mem_limit: 5120m
+    # A quarter of these is 262,144 connections, more than 5120 MiB holds,
+    # so the memory sets how many there are.
+    ulimits:
+      nofile:
+        soft: 1048576
+        hard: 1048576
 
   # `apps` profile: the sessions API and the scheduler.
   # `docker compose --profile apps up -d --build`.
@@ -677,6 +704,12 @@ services:
   # removal and confirms it. No env_file either: HEARTBEAT_TTL_SEC belongs to
   # the API, and the reconciler refuses to start if it is set.
   #
+  # The checkpoint object store, as the api reads it: a pass copies the
+  # checkpoint of a session being forked to the new session's place and holds
+  # the copies. It reads, copies and places holds; it never deletes a version
+  # or lifts a hold, which is the maintenance job's checkpoint GC alone. Its
+  # endpoint and credentials are the layer's, as for api.
+  #
   # No build either: it runs the image the api service builds, and a second
   # service building the same tag races it on export. Starting it on its own
   # needs that image first (`docker compose build api`).
@@ -704,6 +737,9 @@ services:
       # As the api reads it: past half the api catches up, past all of it
       # the reconciler removes.
       JUDGMENT_BUFFER_DISK_MB: ${JUDGMENT_BUFFER_DISK_MB:-1024}
+      AWS_REGION: ${AWS_REGION:-ap-northeast-1}
+      S3_BUCKET: ${S3_BUCKET:-claude-sessions}
+      CHECKPOINT_OBJECT_PROTECTION: ${CHECKPOINT_OBJECT_PROTECTION:-locked}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       BUN_OPTIONS: *pass-loop-bun-options
     depends_on:
