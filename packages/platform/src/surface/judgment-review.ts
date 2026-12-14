@@ -177,7 +177,8 @@ export function createJudgmentReviewService(deps: {
       const workspaceId = caller.ownerId;
       const now = (await store.now()).getTime();
       const since = new Date(now - SLACK_JUDGMENT_WINDOW_DAYS * DAY_MS);
-      // A person has as long to call the agent as to start its proposal.
+      // A person has one fixed day, the contracts' constant, to call the
+      // agent; an install's own proposal setting does not move it.
       const settledBefore = new Date(now - TASK_PROPOSAL_OPEN_FOR_MS);
       const [rows, proposalRows, dropped, speech] = await Promise.all([
         store.tallies({ workspaceId, agentId, since }),

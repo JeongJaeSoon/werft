@@ -4551,6 +4551,28 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
     ).toBeDefined();
   });
 
+  test("the shadow line shows for a window where nothing would have spoken but a quiet post was called later", async () => {
+    renderAt(DETAIL, {
+      ...routes(APP, true),
+      [`GET ${PATH}/slack/judgments`]: () =>
+        json(200, {
+          ...JUDGMENTS,
+          shadow_speech: {
+            settled_before: "2026-11-24T00:00:00.000Z",
+            speak: 0,
+            speak_called: 0,
+            quiet_called: 1,
+          },
+        }),
+    });
+    await screen.findByRole("table", { name: "최근 판단" });
+    expect(
+      screen.getByText(
+        "하루 지난 shadow 판단: 말했을 것 0건 · 그중 그 스레드에서 나중에 부름 0건 · 조용히 둔 글에 나중에 부름 1건 · 답글 스레드는 덜 셈",
+      ),
+    ).toBeDefined();
+  });
+
   test("no shadow line when nothing spoke or was called", async () => {
     renderAt(DETAIL, {
       ...routes(APP, true),

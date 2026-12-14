@@ -903,6 +903,43 @@ test("a shadow speak counts as called when a person mentions the agent in the th
   });
 });
 
+test("a shadow speak over several messages opens the thread of its target only, not of the other messages it read", async () => {
+  const judged = new Date(Date.now() - 3 * DAY_MS);
+  const later = new Date(judged.getTime() + 3_600_000);
+  const speak = (refs: string[], target: string) =>
+    judgment({
+      channel: "C0PUBLIC",
+      outcome: "judged",
+      decision: "speak",
+      reason: "needs_agent",
+      refs,
+      target,
+      judgedAt: judged,
+    });
+  // A mention in a thread the speak read but did not answer is not its call.
+  await speak(["210.000001", "210.000002"], "210.000002");
+  await mention({
+    channel: "C0PUBLIC",
+    thread: "210.000001",
+    at: later,
+    path: "turn",
+  });
+  // The same shape, called in the thread of its target.
+  await speak(["210.000011", "210.000012"], "210.000012");
+  await mention({
+    channel: "C0PUBLIC",
+    thread: "210.000012",
+    at: later,
+    path: "turn",
+  });
+  const store = createPostgresJudgmentReviewStore(db);
+  expect(await store.shadowSpeech(speechWindow())).toEqual({
+    speak: 2,
+    speakCalled: 1,
+    quietCalled: 0,
+  });
+});
+
 test("a mention counts only after the judgment and up to a day after it, that instant included", async () => {
   const judged = new Date(Date.now() - 3 * DAY_MS);
   const at = (ms: number) => new Date(judged.getTime() + ms);
