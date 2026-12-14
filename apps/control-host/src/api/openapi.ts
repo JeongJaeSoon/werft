@@ -6173,7 +6173,7 @@ export const API_ROUTE_DECLARATIONS = [
       RECOVERY_REQUIRED:
         "The session waits on a recovery decision, or is stopped with no checkpoint to resume from: `POST /v1/sessions/{id}/recovery-decisions` with `start_fresh` is the way on.",
       IDEMPOTENCY_CONFLICT:
-        "The Idempotency-Key was already used for a stop of this session: nothing was stopped or marked. Send the restart under a new key.",
+        "Here: the key was used for a stop of this session, not a restart. Nothing was stopped or marked; send the restart under a new key.",
     },
   },
   {
