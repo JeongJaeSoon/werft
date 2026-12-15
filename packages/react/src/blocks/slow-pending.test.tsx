@@ -48,7 +48,7 @@ describe("useSlowPending", () => {
   test("2.999초까지는 조용하고 3초가 되면 보이고, 끝나면 바로 사라진다", () => {
     jest.useFakeTimers();
     const view = render(<Probe pending />);
-    tick(SLOW_PENDING_MS - 1);
+    tick(2_999);
     expect(view.container.textContent).toBe("quiet");
     tick(1);
     expect(view.container.textContent).toBe("slow");
@@ -59,7 +59,7 @@ describe("useSlowPending", () => {
   test("3초 안에 끝나면 시간이 더 지나도 보이지 않는다", () => {
     jest.useFakeTimers();
     const view = render(<Probe pending />);
-    tick(SLOW_PENDING_MS - 1);
+    tick(2_999);
     view.rerender(<Probe pending={false} />);
     tick(60_000);
     expect(view.container.textContent).toBe("quiet");
@@ -68,7 +68,7 @@ describe("useSlowPending", () => {
   test("끝난 그 렌더부터 안내를 그리지 않는다", () => {
     jest.useFakeTimers();
     const view = render(<Probe pending />);
-    tick(SLOW_PENDING_MS);
+    tick(3_000);
     const before = drawn.length;
     view.rerender(<Probe pending={false} />);
     expect(drawn.slice(before).every((state) => state === "quiet")).toBe(true);
@@ -82,7 +82,7 @@ describe("useSlowPending", () => {
     view.rerender(<Probe pending={false} />);
     view.rerender(<Probe pending />);
     expect(view.container.textContent).toBe("quiet");
-    tick(SLOW_PENDING_MS - 1);
+    tick(2_999);
     expect(view.container.textContent).toBe("quiet");
     tick(1);
     expect(view.container.textContent).toBe("slow");
@@ -187,7 +187,7 @@ describe("보내기 버튼", () => {
 
   test("3초 안에 끝나면 안내가 보이지 않는다", async () => {
     const { server, view } = await sendMessage();
-    tick(SLOW_PENDING_MS - 1);
+    tick(2_999);
     await server.answer();
     tick(60_000);
     expect(view.container.textContent).not.toContain(WAIT_LINE);
@@ -195,7 +195,7 @@ describe("보내기 버튼", () => {
 
   test("2.999초에는 보이지 않고 3초가 되면 보이며, 끝나면 사라진다", async () => {
     const { server, view } = await sendMessage();
-    tick(SLOW_PENDING_MS - 1);
+    tick(2_999);
     expect(view.container.textContent).not.toContain(WAIT_LINE);
     tick(1);
     expect(view.container.textContent).toContain(WAIT_LINE);
@@ -224,7 +224,7 @@ describe("승인 버튼", () => {
 
   test("3초 안에 끝나면 안내가 보이지 않는다", async () => {
     const { server, view } = await allow();
-    tick(SLOW_PENDING_MS - 1);
+    tick(2_999);
     await server.answer();
     tick(60_000);
     expect(view.container.textContent).not.toContain(WAIT_LINE);
@@ -232,7 +232,7 @@ describe("승인 버튼", () => {
 
   test("2.999초에는 보이지 않고 3초가 되면 보이며, 끝나면 사라진다", async () => {
     const { server, view } = await allow();
-    tick(SLOW_PENDING_MS - 1);
+    tick(2_999);
     expect(view.container.textContent).not.toContain(WAIT_LINE);
     tick(1);
     expect(view.container.textContent).toContain(WAIT_LINE);
