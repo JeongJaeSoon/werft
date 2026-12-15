@@ -75,6 +75,7 @@ import { emitToolDecision } from "./tool-decisions.ts";
 import { TurnAccounting } from "./turn-accounting.ts";
 import { TurnContext } from "./turn-context.ts";
 import { namedInputs, turnEndedOf } from "./turn-ended.ts";
+import { PendingWakeups } from "./wakeups.ts";
 
 const TOOL_CALL_WAIT_MS = 10_000;
 const TOOL_CALLS_REMEMBERED = 1_000;
@@ -459,6 +460,7 @@ class ClaudeContractRun implements AgentRun {
   private readonly answered = new Set<string>();
   /** Notes handed to the engine whose call has not settled yet: tool by call id. */
   private readonly notes = new Map<string, string>();
+  private readonly wakeups = new PendingWakeups();
   private wake: (() => void) | undefined;
   private consumed = false;
   private latestInput: string | undefined;
@@ -483,6 +485,14 @@ class ClaudeContractRun implements AgentRun {
             ),
           );
         }
+      },
+      wakeupScheduled: (toolUseId, response) => {
+        if (this.wakeups.record(response)) return;
+        this.push({
+          type: "runtime.warning",
+          kind: "wakeup_unreadable",
+          detail: { tool_call_id: toolUseId },
+        });
       },
     });
   }
@@ -574,6 +584,10 @@ class ClaudeContractRun implements AgentRun {
 
   parkable(): ParkReadiness {
     return this.driver.parkable();
+  }
+
+  pendingWakeups(): readonly number[] {
+    return this.wakeups.times();
   }
 
   prepareCheckpoint(point: CheckpointPoint): Promise<CheckpointPreparation> {

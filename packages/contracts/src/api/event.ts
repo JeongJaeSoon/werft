@@ -106,7 +106,27 @@ export const PLATFORM_SYSTEM_SUBTYPE_VALUES = [
   // A turn stopped before a tool because it had run long; the turn it
   // names carries it on. Nothing failed.
   "turn_ran_long",
+  // Written by a worker: a wakeup the engine set for itself, and one that
+  // went without firing, by WAKEUP_DROP_REASON_VALUES. A control plane that
+  // lacks these stores them as engine events for good, so they reach it a
+  // release before any worker writes them.
+  "wakeup_set",
+  "wakeup_dropped",
 ] as const;
+/** Why a `wakeup_dropped` wakeup never fired. */
+export const WAKEUP_DROP_REASON_VALUES = [
+  "idle_exit",
+  "drained",
+  "parked",
+  // A person stopped the turn, so the engine's calls between turns are refused.
+  "turn_stopped",
+  "budget",
+  // The answers it woke for came out the same three times running.
+  "repeated",
+  // A person turned the session's wakeups off.
+  "turned_off",
+] as const;
+export type WakeupDropReason = (typeof WAKEUP_DROP_REASON_VALUES)[number];
 // Why an approval request waits without the checkpoint the worker tried to
 // take for it, so a crash during the wait cannot resume it: the capture
 // failed, ran past the wait's time limit, or the control plane could not
