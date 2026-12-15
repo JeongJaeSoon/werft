@@ -56,7 +56,7 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
 
 ## Web で決める実行設定 [#웹에서-정하는-실행-한도]
 
-下の値は env ではなく admin が **設定 > ワークスペース > 実行設定**（`PATCH /v1/installation-config`）で保存します。設置全体に共通で、保存すると応答 API は即時、他の replica やループ役割は `10` 秒以内、保守 job は次回実行から反映されます。カッコ内の旧 env はどの役割も読みません（アップグレード時に migrate が一度だけ移行します）。
+下の値は env ではなく admin が **設定 > ワークスペース > 実行設定**（`PATCH /v1/installation-config`）で保存します。設置全体に共通で、保存すると応答 API は即時、他の replica やループ役割は `10` 秒以内、保守 job は次回実行から反映されます。カッコ内の旧 env はどの役割も読みません。アップグレード時に migrate が一度だけ移行する値もありますが、休んでいる worker・二つの試し実行スイッチ・閉じたセッションの Slack スレッドの紐付け・新しい作業領域の保護の旧 env は migrate も読みません。
 
 | 設定（キー / 旧 env） | 既定値 | 範囲・単位 | 超過・ブロック時の動作 |
 | --- | --- | --- | --- |
@@ -216,7 +216,8 @@ Helm chart（[Kubernetes 設置](/run-server/self-hosting/kubernetes)）が valu
 | `EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB` | `worker.ephemeralStorageMb` | 既定 `1024` |
 | `SCHEDULER_NODE_CAPACITY_CHECK` | `scheduler.nodeCapacityCheck.enabled` | 既定 `false`、Node 読取 ClusterRole 作成 |
 | `PLATFORM_ALLOW_UNATTENDED_PERMISSIONS` | `api.extraEnv`（`slack.extraEnv` 優先） | api・slack 共通カタログ設定 |
-| 移行済み実行設定の旧 env | `config.limits`, `*.extraEnv`, `worker.idleTimeoutSeconds`, `worker.workspace.gcMinAgeSec`, `checkpointGc.dryRun`, `slack.inputHoldSec` | migrate Job が `1` 度移行（大きな `TRACE_*` 数値は文字列引用必須） |
+| 移行済み実行設定の旧 env | `config.limits`, `*.extraEnv`, `slack.inputHoldSec` | migrate Job が `1` 度移行（大きな `TRACE_*` 数値は文字列引用必須） |
+| 読む箇所のない旧 env: `WORKER_IDLE_TIMEOUT_SEC`, `EXECUTION_WORKSPACE_GC_MIN_AGE_SEC`, `CHECKPOINT_GC_DRY_RUN`, `RECONCILER_DRY_RUN`, `SLACK_ROLE_CLOSE_LINKS` | `worker.idleTimeoutSeconds`, `worker.workspace.gcMinAgeSec`, `checkpointGc.dryRun`, `reconciler.extraEnv`, `slack.extraEnv` | 値が残っていれば migrate Job が無視したという警告だけを出します。消して、値はコンソールの実行設定に置きます |
 
 ## probe [#probe]
 

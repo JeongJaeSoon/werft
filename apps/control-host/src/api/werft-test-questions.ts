@@ -43,7 +43,7 @@ export const WERFT_TEST_QUESTIONS: readonly WerftTestQuestion[] = [
     language: "ko",
     tools: ["get_status", "search_docs"],
     status: "slack.setup",
-    docs: ["integrations/slack", "integrations/slack-console"],
+    docs: ["integrations/slack"],
     not: "creating a Slack app and a bot token by hand",
   },
   {
