@@ -81,21 +81,17 @@ const AUTH_ATTEMPT_PURGE_BUDGET_MS = 2_000;
 /**
  * Whether this pass only reports: `--dry-run` makes it one whatever the
  * console says, and nothing turns a dry run off. Otherwise the console's
- * `reconciler_dry_run`, read once for the whole pass; null while it cannot
- * be read, and then the pass writes nothing at all.
+ * `reconciler_dry_run`, read once for the whole pass. While it cannot be
+ * read this throws, before any step: the pass writes nothing and the loop
+ * counts it failed.
  */
 export async function passDryRun(
   db: Database,
   logger: Pick<ReconcilerLogger, "warn">,
   forced: boolean,
-): Promise<boolean | null> {
+): Promise<boolean> {
   if (forced) return true;
-  try {
-    return await installationConfigOf(db, logger).get("reconciler_dry_run");
-  } catch (error) {
-    if (!(error instanceof InstallationConfigUnavailableError)) throw error;
-    return null;
-  }
+  return installationConfigOf(db, logger).get("reconciler_dry_run");
 }
 
 export async function main(
@@ -110,13 +106,6 @@ export async function main(
     logger,
     async ({ db }) => {
       const dryRun = await passDryRun(db, logger, options.dryRun === true);
-      if (dryRun === null) {
-        logger.error(
-          "Reconciler pass skipped: reconciler_dry_run cannot be read",
-          { setting: "reconciler_dry_run" },
-        );
-        return;
-      }
       await reconcileOnce(db, environment, logger, dryRun);
       // Before the ledger's pass, so a call it settles is not first logged
       // as expired unsettled.
