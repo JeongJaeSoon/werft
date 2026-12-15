@@ -30,11 +30,7 @@ import type {
   SessionShareStore,
   SessionViewer,
 } from "../sessions/ports/session-share-store.ts";
-import type {
-  AnswerMembership,
-  ChannelMemberCheckable,
-  ChannelMemberQuestion,
-} from "../surface/ports/channel-member-checkable.ts";
+import type { ChannelMemberCheckable } from "../surface/ports/channel-member-checkable.ts";
 import type { SurfaceBindingLookup } from "../surface/ports/surface-binding-store.ts";
 import {
   ACTION_SCOPES,
@@ -48,7 +44,7 @@ import {
   scopeOf,
 } from "./action-rules.ts";
 import type { UsageDecision } from "./agent-usage-decision.ts";
-import { approves } from "./approvers.ts";
+import { approves, approvesEach } from "./approvers.ts";
 import type { ConversationAccess } from "./ports/conversation-access.ts";
 import type { DecisionLog } from "./ports/decision-log.ts";
 import { AuthorizationUndecidedError } from "./service-errors.ts";
@@ -1316,58 +1312,25 @@ export function createAuthorizationPolicy(
           );
         }
         if (principal.kind !== "user") return none;
-        // Each agent and channel is asked once, however many requests wait
-        // there.
-        const once = <T>(memo: Map<string, Promise<T>>, key: string, read: () => Promise<T>) => {
-          let answer = memo.get(key);
-          if (answer === undefined) {
-            answer = read();
-            memo.set(key, answer);
-          }
-          return answer;
-        };
-        const admins = new Map<string, Promise<boolean>>();
-        const members = new Map<string, Promise<AnswerMembership>>();
-        const channelMembers = deps.channelMembers;
-        const memberCheck =
-          channelMembers === undefined
-            ? undefined
-            : {
-                answerMembership: (question: ChannelMemberQuestion) =>
-                  once(
-                    members,
-                    `${question.workspaceId}:${question.agentId}:${question.channelId}`,
-                    () => channelMembers.answerMembership(question),
-                  ),
-              };
-        return await Promise.all(
-          places.map((at) =>
-            approves(
-              at,
-              {
-                userId: principal.id,
-                role: principal.role,
-                isAgentAdmin: () => {
-                  const agentId = at.agentId;
-                  return agentId === null
-                    ? Promise.resolve(false)
-                    : once(admins, agentId.toLowerCase(), () =>
-                        agents.isAdmin(ownerScope, agentId, principal.id),
-                      );
-                },
-              },
-              memberCheck,
-            ).catch((error: unknown) => {
-              // One request's failure refuses that one, as its own
-              // decision would.
-              if (deps.storageUnavailable?.(error)) throw error;
-              deps.logger?.warn("Authorization could not decide; refusing", {
-                action: "session.approve",
-                error_name: errorName(error),
-              });
-              return false;
-            }),
-          ),
+        return await approvesEach(
+          places,
+          {
+            userId: principal.id,
+            role: principal.role,
+            isAgentAdmin: (agentId) =>
+              agents.isAdmin(ownerScope, agentId, principal.id),
+          },
+          deps.channelMembers,
+          (error) => {
+            // One request's failure refuses that one, as its own decision
+            // would.
+            if (deps.storageUnavailable?.(error)) throw error;
+            deps.logger?.warn("Authorization could not decide; refusing", {
+              action: "session.approve",
+              error_name: errorName(error),
+            });
+            return false;
+          },
         );
       } catch (error) {
         if (deps.storageUnavailable?.(error)) {
