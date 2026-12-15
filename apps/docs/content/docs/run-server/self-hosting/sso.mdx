@@ -126,7 +126,7 @@ IdP가 증명한 주소가 werft 계정 주소와 같으면 첫 공급자 로그
 - `POST /v1/auth/me/login-methods/{provider_id}/link/start`로 시작해 IdP 로그인을 마치면 이메일이 달라도 해당 공급자 계정이 연결된다(공급자의 허용 도메인·**검증된 이메일** 규칙 적용).
 - 연결과 끊기는 로그인 후 10분 이내에만 가능하며(초과 시 재로그인), 한 공급자 계정은 한 사용자에게만, 한 사용자는 한 공급자에 계정 하나만 연결할 수 있다.
 - 사용 가능한 로그인 수단이 하나만 남으면 끊을 수 없다(꺼진 공급자는 제외). 수단을 끊으면 해당 수단으로 만든 세션이 모두 종료된다.
-- 비밀번호를 끊으면 비밀번호가 삭제되며 본인이 다시 설정할 수 없다(admin은 운영자가 [로그인 복구](/run-server/self-hosting/recover-sign-in)의 `reset-password`로 재설정 가능).
+- 비밀번호를 끊으면 비밀번호가 삭제되며 본인이 다시 설정할 수 없다(admin은 운영자가 [로그인 복구](/run-server/self-hosting/recover#2-로그인-복구-sso-장애)의 `reset-password`로 재설정 가능).
 
 ### 9. 환경 변수 Google 로그인에서 옮기기
 
@@ -144,7 +144,7 @@ IdP가 증명한 주소가 werft 계정 주소와 같으면 첫 공급자 로그
 
 모든 사용자가 공급자로만 로그인하게 하려면 **설정 > 워크스페이스 > 로그인** 맨 아래 **위험 구역**에서 **비밀번호 로그인 닫기**의 **닫기**를 누른다. 닫아도 **비상 관리자** 한 명은 공급자 장애 시 진입할 수 있도록 비밀번호 로그인을 유지한다.
 
-비상 관리자는 활성 상태이고 비밀번호가 있으며 가장 오래된 활성 멤버십 역할이 admin인 사용자 한 명이다. 새 설치에서는 첫 admin이 지정되며, **비상 관리자**의 **바꾸기**로 이 워크스페이스에 멤버십이 있는 다른 admin으로 바꿀 수 있다(비울 수 없다). 비상 관리자로 지정된 사람은 비활성화·역할 하향·비밀번호 끊기가 `409`(`emergency_admin`)로 막히므로 먼저 다른 admin으로 변경한다(비밀번호가 있는 다른 admin이 없으면 [로그인 복구](/run-server/self-hosting/recover-sign-in)의 `reset-password`를 사용한다).
+비상 관리자는 활성 상태이고 비밀번호가 있으며 가장 오래된 활성 멤버십 역할이 admin인 사용자 한 명이다. 새 설치에서는 첫 admin이 지정되며, **비상 관리자**의 **바꾸기**로 이 워크스페이스에 멤버십이 있는 다른 admin으로 바꿀 수 있다(비울 수 없다). 비상 관리자로 지정된 사람은 비활성화·역할 하향·비밀번호 끊기가 `409`(`emergency_admin`)로 막히므로 먼저 다른 admin으로 변경한다(비밀번호가 있는 다른 admin이 없으면 [로그인 복구](/run-server/self-hosting/recover#2-로그인-복구-sso-장애)의 `reset-password`를 사용한다).
 
 비밀번호 로그인을 닫으려면 아래 세 조건이 모두 충족돼야 한다(미충족 시 버튼이 비활성화되고 사유 표시).
 
@@ -190,7 +190,7 @@ curl -s "$CONSOLE_ORIGIN/v1/auth/login-methods"
 - **계정 연결·끊기 API `403`(`session_too_old`)**: 로그인 후 10분이 지났다. 다시 로그인한 뒤 시도한다.
 - **IdP에서 돌아온 뒤 거절**: 콘솔을 `CONSOLE_ORIGIN`과 다른 host로 열어 cookie가 묶이지 않았다. `CONSOLE_ORIGIN` 주소로 연다.
 
-전체 이유 코드는 [SSO 공급자별 값과 이유 코드](/run-server/self-hosting/reference/sso-providers)에 있으며, 아무도 로그인할 수 없을 때는 [로그인 복구](/run-server/self-hosting/recover-sign-in)를 따른다.
+전체 이유 코드는 [SSO 공급자별 값과 이유 코드](/run-server/self-hosting/reference/sso-providers)에 있으며, 아무도 로그인할 수 없을 때는 [로그인 복구](/run-server/self-hosting/recover#2-로그인-복구-sso-장애)를 따른다.
 
 ## 되돌리기
 
@@ -211,4 +211,4 @@ curl -s "$CONSOLE_ORIGIN/v1/auth/login-methods"
 
 ## 다음에 읽을 곳
 
-[SSO 공급자별 값과 이유 코드](/run-server/self-hosting/reference/sso-providers), [로그인 복구](/run-server/self-hosting/recover-sign-in), [첫 admin과 사용자 key 발급](/run-server/self-hosting/users-and-keys).
+[SSO 공급자별 값과 이유 코드](/run-server/self-hosting/reference/sso-providers), [로그인 복구](/run-server/self-hosting/recover#2-로그인-복구-sso-장애), [첫 admin과 사용자 key 발급](/run-server/self-hosting/users-and-keys).

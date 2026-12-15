@@ -240,6 +240,7 @@ integration("agent access on PostgreSQL", () => {
         role,
         keyAgentId: who.keyAgentId ?? null,
         slackBotUserId: null,
+        routineId: null,
       };
       return lockSessionReach(tx, requester, {
         id: row.id,

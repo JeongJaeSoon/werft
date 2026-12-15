@@ -69,6 +69,11 @@ export type RecordedActor = {
    * A write re-reads the agent's allow list.
    */
   slackBotUserId?: string;
+  /**
+   * The routine whose run this is, for `agentId`; no person and no bot. A
+   * write re-reads the routine.
+   */
+  routineId?: string;
 };
 
 /** The partition a store reads and writes under. */
@@ -164,8 +169,8 @@ export type IdentityReading =
       principal: AuthenticatedPrincipal;
       keyCreator?: { userId: string; role: WorkspaceRole };
       /**
-       * Set for an agent key, and for a Slack bot the agent allows: the one
-       * agent it reaches, with no person behind it.
+       * Set for an agent key, for a Slack bot the agent allows and for a
+       * routine's run: the one agent it reaches, with no person behind it.
        */
       keyAgentId?: string;
     }
@@ -891,12 +896,23 @@ export function createAuthorizationPolicy(
     const { surface } = subject;
     if (surface.kind === "slack") {
       // Only an installation speaks for Slack, and it always says who the
-      // person is to Slack. Strangers go first: they are no one to link, and
-      // the guest setting is not theirs to pass.
+      // person is to Slack, save for a routine's run, which has no person to
+      // name. Strangers go first: they are no one to link, and the guest
+      // setting is not theirs to pass.
+      const routine = surface.routine_id !== undefined;
       if (
         subject.principal.kind !== "installation" ||
-        surface.slack_user_kind === undefined ||
+        (surface.slack_user_kind === undefined) !== routine ||
         surface.agent_id === undefined
+      ) {
+        return ["error", []];
+      }
+      // A routine's run names no one: no person, no linked account, no bot.
+      if (
+        routine &&
+        (subject.linked_account !== undefined ||
+          subject.actor_user_id !== undefined ||
+          surface.slack_bot_user_id !== undefined)
       ) {
         return ["error", []];
       }
@@ -924,9 +940,11 @@ export function createAuthorizationPolicy(
       principal: subject.principal,
     });
     if (reading.status !== "ok") return [reading.status, []];
-    // An allowed bot is let in as its agent and nothing else.
+    // An allowed bot, and a routine's run, is let in as its agent and nothing
+    // else.
     if (
-      surface.slack_bot_user_id !== undefined &&
+      (surface.slack_bot_user_id !== undefined ||
+        surface.routine_id !== undefined) &&
       reading.keyAgentId?.toLowerCase() !== surface.agent_id?.toLowerCase()
     ) {
       return ["unlinked", []];

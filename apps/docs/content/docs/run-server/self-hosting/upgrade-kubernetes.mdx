@@ -49,7 +49,7 @@ env로 가리키던 자격 증명을 DB로 옮기는 릴리스(migration `0285_c
 
 **`v0.6.10`으로 올릴 때**
 
-- 올리기 전에 도는 턴이 끝나기를 기다린다. 업그레이드가 끊은 턴은 `outcome_unknown`이 되고 그 세션은 `recovery_required`가 된다. 그런 세션은 `abandon` 뒤 resume으로 잇는다. 첫 턴 도중 끊겨 커밋된 checkpoint가 없는 세션은 resume이 409 `CHECKPOINT_UNAVAILABLE`이므로 `start_fresh`로 잇는다([세션 복구](/run-server/self-hosting/recover-sessions)).
+- 올리기 전에 도는 턴이 끝나기를 기다린다. 업그레이드가 끊은 턴은 `outcome_unknown`이 되고 그 세션은 `recovery_required`가 된다. 그런 세션은 `abandon` 뒤 resume으로 잇는다. 첫 턴 도중 끊겨 커밋된 checkpoint가 없는 세션은 resume이 409 `CHECKPOINT_UNAVAILABLE`이므로 `start_fresh`로 잇는다([세션 복구](/run-server/self-hosting/recover#1-멈춘-세션-복구)).
 - 연결의 사용할 모델에서 뺀 모델로 도는 에이전트가 있으면 올리기 전에 그 모델을 다시 켜거나 에이전트의 모델을 목록에 있는 모델로 바꿔 저장한다. 이 판부터 그 세션은 다른 모델로 옮겨 가지 않고 멈춘다.
 - 이 페이지의 1단계(egress proxy, 제어 영역)와 2단계(최종 worker) 순서를 따른다. egress proxy와 api는 어느 순서로 올려도 된다. egress proxy만 `v0.6.9`로 남으면 모델 회사의 429가 엔진에 넘어가, 엔진이 다시 시도를 다 쓰면 그 턴은 실패한다.
 - Slack 대화가 한산한 때 올린다. `v0.6.9` slack Pod가 섞여 도는 동안에는 에이전트가 낀 스레드의 사람 답글이 2분 뒤 판단 없이 버려질 수 있고, 옛 slack replica가 받은 멘션은 세 번 시도했다는 실패 문구로 끝날 수 있다.
@@ -315,7 +315,7 @@ helm upgrade --install ... --set-json 'upgrade.approvedSessions=["<sessionId>", 
 
 승인 목록은 release values에 남는다. 다음 upgrade마다 `--set-json 'upgrade.approvedSessions=[]'`로 비우고, 그 upgrade의 목록을 다시 읽고 승인한다. 남은 목록은 그 upgrade의 `affected`와 다르면 `refused`로 멈추지만, 같고 지원 창 조건도 맞으면 그대로 통과한다.
 
-**이 upgrade로 끝나는 worker.** worker는 만들어질 때 받은 gateway 주소(`WORKER_GATEWAY_URL`)만 안다. 대상 릴리스의 scheduler가 worker에 주는 주소가 지금 scheduler가 주는 주소와 다르면, 돌고 있던 worker는 올린 뒤 옛 주소에서 heartbeat를 거절당해 lease를 내려놓고 끝난다. 그때 검사는 worker가 claim했고 아직 slot을 쥔 launch의 세션을 모두 `worker_ends`로 고른다. 쉬는 worker도, turn을 돌리는 worker도 고른다. worker 이미지가 그대로인 upgrade에서도 고른다. 주소가 같으면 고르지 않는다. claim 전인 launch는 고르지 않는다. 그 launch는 새 scheduler가 새 주소로 다시 만든다. checkpoint 판정으로 이미 오른 세션은 그 이유로만 오른다. 이 세션들도 같은 승인 목록에 든다. slot이 풀린 뒤(세션을 닫거나, 쉬던 worker가 내려간 뒤) 다시 돌리면 목록에서 빠진다. 끝나도 되면 목록을 그대로 승인한다. 승인한 세션의 worker는 올린 뒤 끝난다. 쉬던 worker의 세션은 다음 입력에서 새 worker로 뜨고, 돌던 turn은 끊긴다([세션 복구](/run-server/self-hosting/recover-sessions)).
+**이 upgrade로 끝나는 worker.** worker는 만들어질 때 받은 gateway 주소(`WORKER_GATEWAY_URL`)만 안다. 대상 릴리스의 scheduler가 worker에 주는 주소가 지금 scheduler가 주는 주소와 다르면, 돌고 있던 worker는 올린 뒤 옛 주소에서 heartbeat를 거절당해 lease를 내려놓고 끝난다. 그때 검사는 worker가 claim했고 아직 slot을 쥔 launch의 세션을 모두 `worker_ends`로 고른다. 쉬는 worker도, turn을 돌리는 worker도 고른다. worker 이미지가 그대로인 upgrade에서도 고른다. 주소가 같으면 고르지 않는다. claim 전인 launch는 고르지 않는다. 그 launch는 새 scheduler가 새 주소로 다시 만든다. checkpoint 판정으로 이미 오른 세션은 그 이유로만 오른다. 이 세션들도 같은 승인 목록에 든다. slot이 풀린 뒤(세션을 닫거나, 쉬던 worker가 내려간 뒤) 다시 돌리면 목록에서 빠진다. 끝나도 되면 목록을 그대로 승인한다. 승인한 세션의 worker는 올린 뒤 끝난다. 쉬던 worker의 세션은 다음 입력에서 새 worker로 뜨고, 돌던 turn은 끊긴다([세션 복구](/run-server/self-hosting/recover#1-멈춘-세션-복구)).
 
 **엔진마다 따로 판정한다.** 이미지 목록으로 Claude와 Codex를 함께 돌리는 설치처럼 배포된 이미지와 대상 이미지에 엔진이 둘 이상이면, 위 판정을 엔진마다 한다. 대상이 어떤 엔진의 이미지를 하나라도 적으면(철회된 것만 적어도) 그 엔진은 남는다. 그 엔진의 배포된 가장 새 이미지가 봉인하는 checkpoint를 대상의 이미지가 복원하지 못하면, 승인으로 넘길 수 없는 `refused`다. 엔진이 하나뿐인 배포와 runtime 없이 배포된 이미지가 있는 배포는 엔진을 나누지 않고 지금처럼 판정한다.
 
@@ -431,4 +431,4 @@ WHERE image = '<repository>@sha256:<digest>'
 
 ## 다음에 읽을 곳
 
-[업그레이드 호환성](/run-server/self-hosting/explanation/compatibility), [Kubernetes 수명주기](/run-server/self-hosting/remove-kubernetes), [세션 복구](/run-server/self-hosting/recover-sessions).
+[업그레이드 호환성](/run-server/self-hosting/explanation/compatibility), [Kubernetes 수명주기](/run-server/self-hosting/stop-and-remove#2-kubernetes-중지와-제거), [세션 복구](/run-server/self-hosting/recover#1-멈춘-세션-복구).

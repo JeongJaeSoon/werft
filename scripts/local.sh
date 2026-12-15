@@ -10,6 +10,7 @@
 #   scripts/local.sh reset [--fake-model]
 #                                        down, then up
 #   scripts/local.sh status              containers and /readyz
+#   scripts/local.sh logs [service...]   follow the logs, one readable line per JSON log line (scripts/local-logs.jq)
 #   scripts/local.sh key <owner> --scopes <scope>[,<scope>...]
 #   scripts/local.sh key --workspace <workspace_id> --personal <user_id> --scopes <scope>[,<scope>...]
 #                                        print a new API key once (same CLI as `bun run keys create`):
@@ -470,6 +471,11 @@ status() {
   echo "readyz: $(readyz)"
 }
 
+logs() {
+  command -v jq >/dev/null || die "jq is not installed"
+  compose logs -f --no-log-prefix "$@" | jq --unbuffered -Rr -f scripts/local-logs.jq
+}
+
 key() {
   [ "$#" -ge 1 ] || die "usage: scripts/local.sh key <owner> --scopes <scope>[,<scope>...]
        scripts/local.sh key --workspace <workspace_id> --personal <user_id> --scopes <scope>[,<scope>...]"
@@ -529,6 +535,7 @@ case "${1:-}" in
   # Not `down && up`: errexit would not hold inside down.
   reset) shift; mode "$@"; preflight; secret_key; down; up ;;
   status) status ;;
+  logs) shift; logs "$@" ;;
   key) shift; key "$@" ;;
   demo-key) shift; demo_key "$@" ;;
   demo-release) shift; demo_release "$@" ;;

@@ -85,7 +85,7 @@ const tree: Root = {
         // The loader turns the meta's `index` entry into the first child.
         page("/en/run-server/self-hosting"),
         { type: "separator", name: "Trial" },
-        page("/en/run-server/self-hosting/try-kind"),
+        page("/en/run-server/self-hosting/try-locally"),
         { type: "separator", name: "Prep" },
         page("/en/run-server/self-hosting/access"),
         { type: "separator", name: "Install" },

@@ -819,6 +819,37 @@ describe("an authorizer's 503: refused for good, or an outage", () => {
     }
   });
 
+  test("the /v1 503 an authorizer fails with, retryable false and no reason, stays an outage: retry, and logged", async () => {
+    const up = provider([answered]);
+    const auth = authorizer(() =>
+      Response.json(
+        {
+          error: {
+            code: "BACKEND_UNAVAILABLE",
+            message: "Authorization unavailable",
+            retryable: false,
+            request_id: crypto.randomUUID(),
+            details: null,
+          },
+        },
+        { status: 503 },
+      ),
+    );
+    const { logger, lines } = logged();
+    const server = proxy(auth.url, up.port, { logger });
+
+    const response = await messages(server.port);
+
+    expect(response.status).toBe(503);
+    expect(response.headers.get("retry-after")).not.toBeNull();
+    expect(await response.text()).toContain(
+      "authorizer_unreachable: egress authorizer unreachable",
+    );
+    expect(lines.filter((line) => line.includes(OUTAGE_LOG))).toHaveLength(1);
+    expect(auth.asked).toHaveLength(1);
+    expect(up.bodies).toEqual([]);
+  });
+
   test("an authorizer no connection reaches is an outage: retry, and logged", async () => {
     const up = provider([answered]);
     const { logger, lines } = logged();

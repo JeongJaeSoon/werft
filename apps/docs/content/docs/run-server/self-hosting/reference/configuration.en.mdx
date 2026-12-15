@@ -272,7 +272,7 @@ The scheduler, reconciler and slack loops run on fixed timings.
 | `RECONCILER_STATUS_FILE` | `/tmp/reconciler-status.json` | Per-pass lastSuccessAt/lastDegradedAt/lastFailureAt/lastFailureReason/consecutiveFailures/lastPassDurationMs and active passDeadlineAt, read by healthcheck |
 | `SCHEDULER_STATUS_FILE` | `/tmp/scheduler-status.json` | Same shape. Entire directory must be writable |
 
-Compose does not forward RECONCILER_STATUS_FILE or SCHEDULER_STATUS_FILE. Use status files/--health. Turn reconciler dry-run on with "Reconciler dry run" in the execution settings, or run it directly once with `reconciler --once --dry-run` through [recovery](/run-server/self-hosting/recover-sessions). Only API reads HEARTBEAT_TTL_SEC; reconciler rejects it.
+Compose does not forward RECONCILER_STATUS_FILE or SCHEDULER_STATUS_FILE. Use status files/--health. Turn reconciler dry-run on with "Reconciler dry run" in the execution settings, or run it directly once with `reconciler --once --dry-run` through [recovery](/run-server/self-hosting/recover#1-멈춘-세션-복구). Only API reads HEARTBEAT_TTL_SEC; reconciler rejects it.
 
 <a id="kubernetes-env와-values" />
 ## Kubernetes env and values

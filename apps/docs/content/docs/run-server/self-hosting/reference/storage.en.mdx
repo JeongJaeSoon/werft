@@ -10,7 +10,7 @@ outcome: "Check storage guarantees and data retention conditions"
 <a id="계약" />
 ## Contract
 
-This is the source of truth for storage limits and reclamation conditions. For resizing, see [Capacity planning](/run-server/self-hosting/capacity); for post-failure decisions, see [Session recovery](/run-server/self-hosting/recover-sessions).
+This is the source of truth for storage limits and reclamation conditions. For resizing, see [Capacity planning](/run-server/self-hosting/capacity); for post-failure decisions, see [Session recovery](/run-server/self-hosting/recover#1-멈춘-세션-복구).
 
 <a id="backend별-workspace" />
 ## Workspaces by backend
@@ -167,9 +167,9 @@ To prevent tag races, containers use the **inspected image id** (`sha256:…`). 
 
 Failed quota preflight **launches nothing but runs reclamation once**. Probes need some space, so full daemons can fail preflight exactly when finished workspaces need reclamation. Exiting immediately would prevent cleanup forever. This is `reclaimWorkspaces`, not a pass: only stage ④ under the same advisory lock. A zero-slot pass is insufficient because it still recreates missing containers and replaces stale ones. After reclamation, rethrow the original error and exit nonzero.
 
-A volume quota label differing from configuration (made with no quota or another byte limit) rejects startup with `WorkspaceQuotaError`. Byte quotas cannot change later (inodes can, as above); deleting a volume destroys its working tree. Preserve the tree through [workspace migration](/run-server/self-hosting/migrate-workspaces), or restore previous settings. Quotas also enter `werft.isolation` so existing workers cannot indefinitely retain old limits.
+A volume quota label differing from configuration (made with no quota or another byte limit) rejects startup with `WorkspaceQuotaError`. Byte quotas cannot change later (inodes can, as above); deleting a volume destroys its working tree. Preserve the tree through [workspace migration](/run-server/self-hosting/docker-host-maintenance#1-기존-workspace-이전), or restore previous settings. Quotas also enter `werft.isolation` so existing workers cannot indefinitely retain old limits.
 
-Rejection must happen **before killing a running worker**. Otherwise stale → terminate → recreate could fail at the volume, stranding the session. `inspect` checks the volume read-only before reporting stale; unusable volumes raise an exception instead. The worker continues at its old limit while passes report nonzero `reconcileFailed` until [migration](/run-server/self-hosting/migrate-workspaces). Inode enforcement is tested by `assertReplaceable` immediately before replacement, rejecting failure before stopping the worker.
+Rejection must happen **before killing a running worker**. Otherwise stale → terminate → recreate could fail at the volume, stranding the session. `inspect` checks the volume read-only before reporting stale; unusable volumes raise an exception instead. The worker continues at its old limit while passes report nonzero `reconcileFailed` until [migration](/run-server/self-hosting/docker-host-maintenance#1-기존-workspace-이전). Inode enforcement is tested by `assertReplaceable` immediately before replacement, rejecting failure before stopping the worker.
 
 Stage ④ GC is fail-safe: **list volumes before querying the database**. Reversing this could delete a session volume created between calls. Retain volumes with a nonclosed session row, a live execution row, or a `workspace_retained_until` still ahead; `stopped` has the expiry exception below. Missing/invalid session-id labels, mounted volumes (409), and other installations' volumes are **retained and logged**. Volumes younger than the execution setting "New workspace protection" (`workspace_gc_min_age_sec`, default 3600 seconds) are never candidates, protecting launches between volume and container creation. **Intentional retention and failures have different exit codes.** Mounted/foreign volumes are normal (`workspacesUnresolved`) and do not change exit code. Listing/database failures (`workspaceScanFailed`) or deletion exceptions (`workspacesFailed`) cause a nonzero pass because disk can otherwise grow unobserved.
 
@@ -198,7 +198,7 @@ While claimed, resume returns **503 `BACKEND_UNAVAILABLE` (`retryable: true`)** 
 
 Default `locked` protection requires versioning, Object Lock, and SSE-S3 (`AES256`). Checkpoint object versions are protected by legal holds. Do not configure default retention or object-version-expiring lifecycles. Restoration needs exact versions referenced by database pointers. `/readyz` alone does not establish data retention.
 
-For AWS creation/minimum permissions, see [Bucket preparation](/run-server/self-hosting/prepare-checkpoint-bucket); for backup and separate-destination comparison, see [Restoration drills](/run-server/self-hosting/backup-and-restore).
+For AWS creation/minimum permissions, see [Bucket preparation](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비); for backup and separate-destination comparison, see [Restoration drills](/run-server/self-hosting/backup-and-restore).
 
 <a id="데이터별-보존" />
 ## Retention by data

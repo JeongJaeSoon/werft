@@ -10,7 +10,7 @@ outcome: "ストレージごとの保証とデータ保持条件を確認しま�
 <a id="계약" />
 ## 契約
 
-ストレージごとの上限と回収条件の正本です。サイズ変更は[容量の計画と変更](/run-server/self-hosting/capacity)、エラー後の判断は[停止したセッションの復旧](/run-server/self-hosting/recover-sessions)に従います。
+ストレージごとの上限と回収条件の正本です。サイズ変更は[容量の計画と変更](/run-server/self-hosting/capacity)、エラー後の判断は[停止したセッションの復旧](/run-server/self-hosting/recover#1-멈춘-세션-복구)に従います。
 
 <a id="backend별-workspace" />
 ## backend 別の workspace
@@ -167,9 +167,9 @@ Docker Desktop はカーネル自体が XFS quota なしでビルドされてい
 
 quota preflight が失敗したら、**何も起動しませんが、回収は一度実行します。** probe も少しディスクを使うため、既に満杯の daemon は preflight から失敗しますが、まさにそのとき終了したセッションの workspace を回収する必要があります。そのまま終了すると回収できなくなります。このとき動くのは pass ではなく `reclaimWorkspaces` で、同じ advisory lock の下で ④ 段階だけを実行します。slot limit 0 の pass では不十分です。新規予約だけを止めても、消えたコンテナの再作成や stale コンテナの交代は実行されるためです。回収後は元のエラーを再度 throw し、non-zero で終了します。
 
-volume の quota label が現在の設定と異なる場合（quota なし、または別の byte 上限で作成した volume）は、起動を拒否します（`WorkspaceQuotaError`）。volume の byte quota は後から変更できず（inode 上限は前述のとおり in-place で変更できます）、変更のために削除するとそのセッションの作業ツリーを失います。作業ツリーを維持して新しい契約へ移すには、[既存 workspace の移行](/run-server/self-hosting/migrate-workspaces)手順を使います。以前の設定に戻す方法もあります。同じ理由で quota 設定は `werft.isolation` fingerprint にも含めます。含めなければ、起動済みのコンテナが以前の上限を保持したまま動き続けます。
+volume の quota label が現在の設定と異なる場合（quota なし、または別の byte 上限で作成した volume）は、起動を拒否します（`WorkspaceQuotaError`）。volume の byte quota は後から変更できず（inode 上限は前述のとおり in-place で変更できます）、変更のために削除するとそのセッションの作業ツリーを失います。作業ツリーを維持して新しい契約へ移すには、[既存 workspace の移行](/run-server/self-hosting/docker-host-maintenance#1-기존-workspace-이전)手順を使います。以前の設定に戻す方法もあります。同じ理由で quota 設定は `werft.isolation` fingerprint にも含めます。含めなければ、起動済みのコンテナが以前の上限を保持したまま動き続けます。
 
-この拒否は**実行中の worker を終了する前に**行う必要があります。fingerprint が変わると stale 判定 → `terminate` → 再作成の順になりますが、再作成が volume によって拒否されると、そのセッションには worker も戻る手段もなくなります。そのため `inspect` は stale を報告する前に、そのセッションの volume を読み取り専用で確認し、利用できなければ stale ではなく例外を返します。コンテナは以前の上限のまま動き続け、pass は `reconcileFailed` で non-zero となり、運用者が volume を移すまで続きます。方法は [既存 workspace の移行](/run-server/self-hosting/migrate-workspaces)を参照してください。inode 上限はこの読み取り専用確認ではなく、交代直前の `assertReplaceable` が実際に設定し、設定できなければ既存 worker を終了する前に交代を拒否します。
+この拒否は**実行中の worker を終了する前に**行う必要があります。fingerprint が変わると stale 判定 → `terminate` → 再作成の順になりますが、再作成が volume によって拒否されると、そのセッションには worker も戻る手段もなくなります。そのため `inspect` は stale を報告する前に、そのセッションの volume を読み取り専用で確認し、利用できなければ stale ではなく例外を返します。コンテナは以前の上限のまま動き続け、pass は `reconcileFailed` で non-zero となり、運用者が volume を移すまで続きます。方法は [既存 workspace の移行](/run-server/self-hosting/docker-host-maintenance#1-기존-workspace-이전)を参照してください。inode 上限はこの読み取り専用確認ではなく、交代直前の `assertReplaceable` が実際に設定し、設定できなければ既存 worker を終了する前に交代を拒否します。
 
 ④ 段階の GC は fail-safe に動作します。**先に volume を列挙し、その後 DB に問い合わせます。** 逆にすると二つの呼び出しの間に作成されたセッションの volume を削除してしまいます。保持条件は、session row があり admission state が `closed` でない、生きている execution row がある、または `workspace_retained_until` がまだ来ていないことです。`stopped` は例外で、下記の期限規則に従います。session id label がない、session id の形式でない、まだコンテナが参照している（409）、別の設置環境の volume は、すべて**残してログだけを記録します。** 実行設定「新しい作業領域の保護」（`workspace_gc_min_age_sec`、既定 3600 秒）より新しい volume は候補にしません。volume はコンテナより先に作られるため、その間に回収すると進行中の launch を壊します。**判断して残した場合と、失敗して残った場合は exit code が異なります。** mount 中（409）や別環境のため残した volume は正常状態なので exit code を変えません（`workspacesUnresolved`）。一覧を読めない、DB が応答しない（`workspaceScanFailed`）、削除呼び出しが throw する（`workspacesFailed`）場合は、誰にも確認されずディスクが増える状態なので pass は non-zero で終了します。
 
@@ -198,7 +198,7 @@ claim が残る間、resume は **503 `BACKEND_UNAVAILABLE`（`retryable: true`�
 
 既定の保護モード `locked` は versioning、Object Lock、SSE-S3（`AES256`）を要求します。checkpoint の object version は legal hold で保護します。既定 retention と object version を期限切れにする lifecycle は設定しません。復元には DB ポインターが指す正確な version が必要です。`/readyz` の準備状態だけで、そのデータが保持されたと判断しないでください。
 
-AWS での作成と最小権限は [bucket の準備](/run-server/self-hosting/prepare-checkpoint-bucket)、バックアップと別の対象での照合は[復元訓練](/run-server/self-hosting/backup-and-restore)に従います。
+AWS での作成と最小権限は [bucket の準備](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비)、バックアップと別の対象での照合は[復元訓練](/run-server/self-hosting/backup-and-restore)に従います。
 
 <a id="데이터별-보존" />
 ## データごとの保持

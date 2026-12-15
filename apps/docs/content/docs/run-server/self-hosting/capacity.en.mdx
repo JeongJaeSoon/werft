@@ -97,7 +97,7 @@ Other Pod requests on the same node reduce it further. On a single node that als
 kubectl get nodes -o custom-columns=NODE:.metadata.name,ALLOCATABLE:.status.allocatable.memory
 ```
 
-The installation output (the NOTES that `helm upgrade --install` prints at the end) also shows the applied `worker.memoryMb` and this formula. When no node has room, a new session waits until one does. However long it waits, the waiting input does not fail ([Sessions waiting for room](/run-server/self-hosting/recover-sessions#서버에-빈-곳을-기다리는-세션)).
+The installation output (the NOTES that `helm upgrade --install` prints at the end) also shows the applied `worker.memoryMb` and this formula. When no node has room, a new session waits until one does. However long it waits, the waiting input does not fail ([Sessions waiting for room](/run-server/self-hosting/recover#서버에-빈-곳을-기다리는-세션)).
 
 For a small node or a trial install, set a smaller value in your installation values:
 
@@ -171,7 +171,7 @@ Raising only the transcript limit can cause restarts and recovery_required. Over
 <a id="되돌리기" />
 ## Roll back
 
-Restore memory, slot, and node settings for new launches to their previous values. Do not arbitrarily change existing workspace byte quotas or delete volumes. For quota contract changes, follow [workspace migration](/run-server/self-hosting/migrate-workspaces).
+Restore memory, slot, and node settings for new launches to their previous values. Do not arbitrarily change existing workspace byte quotas or delete volumes. For quota contract changes, follow [workspace migration](/run-server/self-hosting/docker-host-maintenance#1-기존-workspace-이전).
 
 <a id="다음에-읽을-곳" />
 ## Next steps
