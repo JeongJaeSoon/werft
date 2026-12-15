@@ -35,7 +35,11 @@ describe("conversationRuntimeConfigFromEnv", () => {
   });
 
   test("names the variable that is missing or malformed, never a value", () => {
-    for (const name of Object.keys(env) as Array<keyof typeof env>) {
+    for (const name of [
+      "CONVERSATION_TOPICS_DIR",
+      "WORKER_EGRESS_CREDENTIAL_URL",
+      "WORKER_GATEWAY_URL",
+    ] as const) {
       expect(() =>
         conversationRuntimeConfigFromEnv({ ...env, [name]: "" }),
       ).toThrow(name);
@@ -55,6 +59,17 @@ describe("conversationRuntimeConfigFromEnv", () => {
       }
       expect(message).toContain(name);
       expect(message).not.toContain("somewhere-odd");
+    }
+  });
+
+  test("starts without the shared bearer, which only a runtime that cannot enroll uses", () => {
+    for (const unset of [undefined, ""]) {
+      expect(
+        conversationRuntimeConfigFromEnv({
+          ...env,
+          CONVERSATION_RUNTIME_TOKEN: unset,
+        }).gatewayToken,
+      ).toBeUndefined();
     }
   });
 

@@ -17,10 +17,10 @@ export type ConversationRuntimeEnvironment = {
 
 export type ConversationRuntimeConfig = {
   /**
-   * The runtime bearer opens its own routes and the ingest listener for
-   * spans of the turn it holds, up to 300 s after that turn ends.
+   * The bearer of the release before, the same for every runtime: used only
+   * when the runtime cannot enroll for one of its own (enrollment.ts).
    */
-  gatewayToken: string;
+  gatewayToken: string | undefined;
   gatewayUrl: string;
   egressCredentialUrl: string;
   /** The tmpfs each topic's directory is made under. */
@@ -37,7 +37,7 @@ export function conversationRuntimeConfigFromEnv(
   environment: ConversationRuntimeEnvironment,
 ): ConversationRuntimeConfig {
   return {
-    gatewayToken: required(environment, "CONVERSATION_RUNTIME_TOKEN"),
+    gatewayToken: environment.CONVERSATION_RUNTIME_TOKEN || undefined,
     gatewayUrl: url(environment, "WORKER_GATEWAY_URL"),
     egressCredentialUrl: url(environment, "WORKER_EGRESS_CREDENTIAL_URL"),
     topicsDir: required(environment, "CONVERSATION_TOPICS_DIR"),

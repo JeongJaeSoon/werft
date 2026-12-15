@@ -23,6 +23,12 @@ import {
 import { ConversationHost } from "./conversation-host.ts";
 import { ConversationTools } from "./conversation-tools.ts";
 import {
+  ENROLLMENT_PATHS,
+  type EnrollmentPaths,
+  leave,
+  runtimeBearer,
+} from "./enrollment.ts";
+import {
   cgroupMemoryBytes,
   memoryRoom,
   TURNS_WHEN_MEMORY_UNKNOWN,
@@ -53,6 +59,7 @@ export const HEALTH_STALE_MS =
  */
 export async function main(
   environment: NodeJS.ProcessEnv & ConversationRuntimeEnvironment = process.env,
+  options: { paths?: EnrollmentPaths; exitDelayMs?: number } = {},
 ): Promise<void> {
   const config = conversationRuntimeConfigFromEnv(environment);
   const logger = createConsoleLogger({
@@ -81,10 +88,25 @@ export async function main(
     relay,
     { room: room.turns },
   );
+  const runtimeId = conversationRuntimeIdSchema.parse(crypto.randomUUID());
+  const enrollment = {
+    gatewayUrl: config.gatewayUrl,
+    runtimeId,
+    requestTimeoutMs: config.requestTimeoutMs,
+    logger,
+  };
+  const bearer = await runtimeBearer({
+    ...enrollment,
+    paths: options.paths ?? ENROLLMENT_PATHS,
+    envToken: config.gatewayToken,
+    ...(options.exitDelayMs === undefined
+      ? {}
+      : { exitDelayMs: options.exitDelayMs }),
+  });
   const source = new HttpConversationTurnSource({
     baseUrl: config.gatewayUrl,
-    token: config.gatewayToken,
-    runtimeId: conversationRuntimeIdSchema.parse(crypto.randomUUID()),
+    token: bearer.token,
+    runtimeId,
     waitMs: CONVERSATION_NEXT_TURN_MAX_WAIT_MS,
     requestTimeoutMs: config.requestTimeoutMs,
     turnsAtOnce: room.turns,
@@ -100,6 +122,9 @@ export async function main(
     sessions,
     logger,
     statusFile: config.statusFile,
+    ...(options.exitDelayMs === undefined
+      ? {}
+      : { exitDelayMs: options.exitDelayMs }),
   });
   const handlers = STOP_SIGNALS.map((signal) => {
     const handler = () => host.stop(`received ${signal}`);
@@ -112,6 +137,8 @@ export async function main(
     for (const { signal, handler } of handlers) process.off(signal, handler);
     relay.stop();
   }
+  // Reached only by a stop: a run the control host refused threw above.
+  await leave(bearer, enrollment);
 }
 
 /** Whether the loop reached the control host lately, by the file it writes. */
