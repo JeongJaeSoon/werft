@@ -2,6 +2,7 @@ import {
   type AuthorizationSubject,
   formatSurfaceRef,
   type RoutineSkipReason,
+  SCHEDULED_TURN_GRACE_MS,
   type SurfaceCeiling,
   type SurfaceChannelKind,
   type TurnStatus,
@@ -40,7 +41,7 @@ import { routineTick } from "./routine-tick.ts";
 // reads when its work is over.
 
 /** How late after its scheduled time a pass still starts a run. */
-export const ROUTINE_RUN_GRACE_MS = 10 * 60_000;
+export const ROUTINE_RUN_GRACE_MS = SCHEDULED_TURN_GRACE_MS;
 
 /** A reason no run opens that is read before the pass holds the routine. */
 export type RoutineRunBlock = Extract<
