@@ -57,7 +57,7 @@ description: チームメンバーが Slack のチャンネル・スレッド・
 
 接続済みの Slack チャンネルで、決まった時刻ごとにエージェントへ指示を実行させられます（DM の接続には作成できません）。現時点では API で作成してオンにします。Webコンソールに専用画面はまだありません。
 
-予定時刻になると、Werft がチャンネルの先頭にお知らせ（`ℹ️ Werft のお知らせ · 定期実行 · …`）と **停止** ボタンを投稿し、そのお知らせのスレッドごとに新しいセッションを開きます。そのチャンネルで作業を始められる人またはエージェント管理者が **停止** を押すと次回以降の実行が止まり、すでに開いている回は続きます。実行できなかった回が 3 回続くと自動で停止します（`state: "paused"`、`paused_reason: "misses"`）。
+予定時刻になると、Werft がチャンネルの先頭にお知らせ（`ℹ️ Werft のお知らせ · 定期実行 · …`）と **停止** ボタンを投稿し、そのお知らせのスレッドごとに新しいセッションを開きます。そのチャンネルで作業を始められる人またはエージェント管理者が **停止** を押すと次回以降の実行が止まり、すでに開いている回は続きます。実行できなかった回が続いた数は `consecutive_misses` で確認できます。現在は続けて実行できなくても自動では停止しないため、必要なら自分で停止します。
 
 | スケジュール `kind` | 必須フィールド | 実行タイミング |
 | --- | --- | --- |
@@ -70,8 +70,8 @@ description: チームメンバーが Slack のチャンネル・スレッド・
 
 routine API はサインイン済みの Web セッション（[作成](/agents/create#ログイン) の `WEB` ヘッダー）からのみ呼べ、API キーは拒否されます。
 
-1. `POST /v1/agents/{id}/routines` に `Idempotency-Key` ヘッダーとチャンネルの `binding_id`、`name`、`instructions`、`schedule`、IANA `time_zone` を送って作成します。1 回あたりの最大トークン数を指定する場合は `run_token_max`（正の整数、既定 `null`）を添えます。
-2. `GET /v1/agents/{id}/routines` で一覧を、`GET /v1/routines/{id}` で実行履歴（`state`: `open`・`ended`・`skipped`・`failed`）を確認します。`POST /v1/agents/{id}/routines/preview` は保存せずに 24 時間以内の予定回数だけ試算します。
+1. `POST /v1/agents/{id}/routines` に `Idempotency-Key` ヘッダーとチャンネルの `binding_id`、`name`、`instructions`、`schedule`、IANA `time_zone` を送って作成します。このトークン数を超えるとセッションがターンの間で止まるようにするには `run_token_max`（正の整数、既定 `null`）を添えます。既存の Slack スレッドに投稿する場合は、任意のフィールド `thread_ts`（既定 `null`）を添えます。
+2. `GET /v1/agents/{id}/routines` で一覧を、`GET /v1/routines/{id}` で実行履歴（`state`: `open`・`ended`・`skipped`・`failed`）を確認します。`POST /v1/agents/{id}/routines/preview` は保存せずに、有効な routine の数（`on_count`）と 24 時間以内の予定回数（`runs_within_day`）を試算します。
 3. 一時停止は `POST /v1/routines/{id}/pause`、再開は `POST /v1/routines/{id}/resume`、削除は `DELETE /v1/routines/{id}` を使います。
 
 ```bash

@@ -105,7 +105,7 @@ API로 관리할 때는 아래 엔드포인트를 사용한다. 등록할 수 �
 
 ## HTTPS 풀기 (설치 CA) [#https-inspection]
 
-egress proxy가 HTTPS 트래픽을 열어 검사할 때 쓰는 이 설치의 인증 기관(CA)이다. **설정 > 에이전트 연결 > 허용 주소**(`/settings/workspace/network-access`) 아래 **HTTPS 풀기** 칸에서 워크스페이스 admin이 웹 로그인 세션으로 관리하며, API 키는 거절된다.
+egress proxy가 HTTPS 트래픽을 열어 검사할 때 쓰는 이 설치의 인증 기관(CA)이다. **설정 > 에이전트 연결 > 허용 주소**(`/settings/workspace/network-access`) 아래 **HTTPS 풀기** 칸에서 워크스페이스 owner와 admin이 웹 로그인 세션으로 관리하며, API 키는 거절된다.
 
 CA는 설치 전체에 하나만 두고, 처음 필요할 때 자동으로 만들어진다. 화면과 API에는 공개 인증서와 지문(SHA-256)만 나오며 개인키는 어디에도 드러나지 않는다.
 
