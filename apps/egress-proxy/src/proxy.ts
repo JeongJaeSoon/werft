@@ -725,12 +725,13 @@ export async function startEgressProxy(
       return;
     }
     if (closed()) return;
-    const unmarked = await markListed(request, decision, state.remote, left);
+    const listed = await markListed(request, decision, state.remote, left);
     if (closed()) return;
-    if (unmarked !== null) {
-      reply(socket, unmarked.status, unmarked.message, unmarked.head);
+    if (listed.kind === "reply") {
+      reply(socket, listed.status, listed.message, listed.head);
       return;
     }
+    const { mark } = listed;
     let opened: UnlistedOpen | null = null;
     if (!decision.allowed) {
       // A CONNECT authority is only split at its last colon, so a malformed
@@ -855,7 +856,7 @@ export async function startEgressProxy(
           attempt.abandon();
           return null;
         }
-        allowedLine(request, state.remote, address, decision.scope);
+        allowedLine(request, state.remote, address, decision.scope, mark);
         dialled = address;
         return attempt;
       }

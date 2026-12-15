@@ -1,7 +1,11 @@
 import { isIP } from "node:net";
 import { withDeadline } from "./deadline.ts";
 import { reportTokenOf } from "./denial-report.ts";
-import type { ForwardAllow, ForwardMarked } from "./forward-allow.ts";
+import type {
+  ForwardAllow,
+  ForwardMarked,
+  ForwardMarkedBy,
+} from "./forward-allow.ts";
 import type { ProxyLogger } from "./logger.ts";
 import { type EgressDecision, NOT_ALLOWLISTED } from "./policy.ts";
 import { describe, loggedHost } from "./proxy-words.ts";
@@ -15,18 +19,25 @@ import {
  * A destination the proxy's own lists allow, marked on the asking attempt's
  * open turn before it is dialled: what a call there did outside is known to
  * no one, so a turn cut off after one is not a turn that touched nothing.
- * Only the worker gateway is not asked about, and a request without a token
- * names no attempt. A mark that cannot be written opens nothing, an older
- * API's refusal of the question among them; an attempt fenced out of its
- * session, or a token revoked or expired, is refused as a destination off the
- * lists would be.
+ * Only the worker gateway is not asked about. A request without a token is
+ * asked about by its peer, whose bound attempts are marked: a browser drops
+ * the token from the proxy's address and still goes out. A mark that cannot
+ * be written opens nothing, an older API's refusal of the question among
+ * them; an attempt fenced out of its session, or a token revoked or expired,
+ * is refused as a destination off the lists would be.
  */
 export type ListedMark = (
   request: UnlistedRequest,
   decision: EgressDecision,
   client: string,
   left: () => number,
-) => Promise<UnlistedReply | null>;
+) => Promise<UnlistedReply | ListedOpen>;
+
+/**
+ * Let through, with who marked it for the "Egress allowed" line; left out
+ * when no one was asked about a listed destination, or the API did not say.
+ */
+export type ListedOpen = { kind: "open"; mark?: ForwardMarkedBy };
 
 export function createListedMark(options: {
   logger: ProxyLogger;
@@ -36,25 +47,32 @@ export function createListedMark(options: {
 }): ListedMark {
   const { logger, forwardAllow, gateway } = options;
   return async (request, decision, client, left) => {
-    if (!decision.allowed || forwardAllow === undefined) return null;
+    if (!decision.allowed) return { kind: "open" };
     const control =
       gateway !== undefined &&
       request.kind === "forward" &&
       request.host === gateway.host &&
       request.port === gateway.port;
+    if (control || forwardAllow === undefined) {
+      return { kind: "open", mark: "none" };
+    }
     const token = reportTokenOf(request.proxyAuthorization());
-    if (control || token === undefined) return null;
     const destination = { host: request.host, port: request.port };
     let marked: ForwardMarked = "unread";
-    // With no peer the token is held to no one, and no turn is marked.
+    // With no peer neither a token nor an address names anyone.
     if (isIP(client) !== 0) {
       marked = await withDeadline(
-        forwardAllow.mark({ token, ...destination, client }),
+        token === undefined
+          ? forwardAllow.markAt({ ...destination, client })
+          : forwardAllow.mark({ token, ...destination, client }),
         left(),
         "marking timed out",
       ).catch(() => "unread" as const);
     }
-    if (marked === "open") return null;
+    if (marked === "open") return { kind: "open" };
+    if (marked !== "stale" && marked !== "unread") {
+      return { kind: "open", mark: marked };
+    }
     logger.warn("Egress denied", {
       ...loggedHost(request.host, {
         reason: marked === "stale" ? "stale" : "the turn could not be marked",

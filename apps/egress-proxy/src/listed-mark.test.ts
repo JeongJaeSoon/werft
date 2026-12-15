@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import type { ForwardAllow, ForwardQuestion } from "./forward-allow.ts";
+import type {
+  ForwardAddressQuestion,
+  ForwardAllow,
+  ForwardQuestion,
+} from "./forward-allow.ts";
 import { createListedMark } from "./listed-mark.ts";
 import type { ProxyLogger } from "./logger.ts";
 import type { EgressDecision } from "./policy.ts";
@@ -25,8 +29,12 @@ const request = {
   proxyAuthorization: () => `Basic ${btoa(`werft:${token}`)}`,
 };
 
-function marking(mark: ForwardAllow["mark"]) {
+function marking(
+  mark: ForwardAllow["mark"],
+  markAt: ForwardAllow["markAt"] = async () => "unread",
+) {
   const asked: ForwardQuestion[] = [];
+  const askedAt: ForwardAddressQuestion[] = [];
   const unused = () => {
     throw new Error("not asked");
   };
@@ -36,6 +44,10 @@ function marking(mark: ForwardAllow["mark"]) {
       asked.push(question);
       return mark(question);
     },
+    markAt: (question) => {
+      askedAt.push(question);
+      return markAt(question);
+    },
     bind: unused,
     judge: unused,
     deniedNow: unused,
@@ -44,6 +56,7 @@ function marking(mark: ForwardAllow["mark"]) {
   };
   return {
     asked,
+    askedAt,
     markListed: createListedMark({
       logger: silent,
       forwardAllow,
@@ -76,10 +89,11 @@ describe("the mark of a destination on the proxy's own lists", () => {
   });
 
   test("a marked turn opens, asked with the token at the peer", async () => {
-    const { asked, markListed } = marking(async () => "open");
-    expect(await markListed(request, LISTED, "10.0.3.2", () => 1_000)).toBe(
-      null,
-    );
+    const { asked, markListed } = marking(async () => "token");
+    expect(await markListed(request, LISTED, "10.0.3.2", () => 1_000)).toEqual({
+      kind: "open",
+      mark: "token",
+    });
     expect(asked).toEqual([
       {
         token,
@@ -113,9 +127,93 @@ describe("the mark of a destination on the proxy's own lists", () => {
       failure: "denied",
       reason: "destination is not allowlisted",
     };
-    expect(await markListed(request, refused, "10.0.3.2", () => 1_000)).toBe(
-      null,
+    expect(await markListed(request, refused, "10.0.3.2", () => 1_000)).toEqual(
+      { kind: "open" },
     );
     expect(asked).toEqual([]);
+  });
+});
+
+describe("a listed destination asked for without a token", () => {
+  const unnamed = { ...request, proxyAuthorization: () => undefined };
+
+  test("a request without a token asks by its peer address before a listed destination is dialled", async () => {
+    const order: string[] = [];
+    const { asked, askedAt, markListed } = marking(
+      async () => "token",
+      async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        order.push("marked");
+        return "address";
+      },
+    );
+    const opened = await markListed(unnamed, LISTED, "10.0.3.2", () => 1_000);
+    order.push("opened");
+    expect(opened).toEqual({ kind: "open", mark: "address" });
+    expect([asked, askedAt, order]).toEqual([
+      [],
+      [{ host: "registry.example.com", port: 443, client: "10.0.3.2" }],
+      ["marked", "opened"],
+    ]);
+  });
+
+  test("the worker gateway is not asked about, token or none", async () => {
+    const { asked, askedAt, markListed } = marking(
+      async () => "token",
+      async () => "address",
+    );
+    for (const sent of [request, unnamed]) {
+      expect(
+        await markListed(
+          {
+            ...sent,
+            kind: "forward",
+            host: "gateway.internal",
+            port: 8080,
+          },
+          LISTED,
+          "10.0.3.2",
+          () => 1_000,
+        ),
+      ).toEqual({ kind: "open", mark: "none" });
+    }
+    expect([asked, askedAt]).toEqual([[], []]);
+  });
+
+  test("an older API's refusal of the address question opens nothing: 503", async () => {
+    const { markListed } = marking(
+      async () => "token",
+      async () => "unread",
+    );
+    expect(await markListed(unnamed, LISTED, "10.0.3.2", () => 1_000)).toEqual(
+      UNREAD,
+    );
+  });
+
+  test("an address whose attempts all lost their session is refused: 403", async () => {
+    const { markListed } = marking(
+      async () => "token",
+      async () => "stale",
+    );
+    const refused = await markListed(unnamed, LISTED, "10.0.3.2", () => 1_000);
+    expect(refused.kind === "reply" ? refused.status : null).toBe(403);
+  });
+
+  test("who marked it is carried as the API said it, and left out when it did not say", async () => {
+    for (const said of ["token", "address", "none"] as const) {
+      const { markListed } = marking(
+        async () => said,
+        async () => said,
+      );
+      for (const sent of [request, unnamed]) {
+        expect(await markListed(sent, LISTED, "10.0.3.2", () => 1_000)).toEqual(
+          { kind: "open", mark: said },
+        );
+      }
+    }
+    const older = marking(async () => "open");
+    expect(
+      await older.markListed(request, LISTED, "10.0.3.2", () => 1_000),
+    ).toEqual({ kind: "open" });
   });
 });

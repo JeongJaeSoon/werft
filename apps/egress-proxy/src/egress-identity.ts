@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { isIP } from "node:net";
 import { withDeadline } from "./deadline.ts";
 import { reportTokenOf } from "./denial-report.ts";
+import type { ForwardMarkedBy } from "./forward-allow.ts";
 import type { ProxyLogger } from "./logger.ts";
 import { messageOf } from "./message-of.ts";
 import type { EgressDecision } from "./policy.ts";
@@ -153,7 +154,8 @@ export function createEgressWho(options: {
  * Writes a connection's "Egress allowed" line: at once when there is no one
  * to ask about or nothing to ask with, else once `who` answers or the
  * deadline passes, with the identity that came or, where a proxy that asks
- * got none, why (`identity_missing`).
+ * got none, why (`identity_missing`). `mark`, who marked a destination on
+ * the proxy's own lists, is carried as the API said it, never guessed.
  */
 export function createAllowedLine(
   logger: ProxyLogger,
@@ -164,14 +166,16 @@ export function createAllowedLine(
   client: string,
   address: string,
   scope: Extract<EgressDecision, { allowed: true }>["scope"],
+  mark?: ForwardMarkedBy,
 ) => void {
-  return (request, client, address, scope) => {
+  return (request, client, address, scope, mark) => {
     const fields = {
       address,
       host: request.host,
       method: request.kind,
       port: request.port,
       scope,
+      ...(mark === undefined ? {} : { mark }),
     };
     if (who === undefined) {
       logger.info("Egress allowed", fields);
