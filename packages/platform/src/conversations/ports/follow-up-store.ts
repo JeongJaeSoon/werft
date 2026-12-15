@@ -1,5 +1,7 @@
 import type {
+  ConversationCallKey,
   ConversationId,
+  ConversationKind,
   ConversationTopicId,
   ConversationTurnId,
   UserId,
@@ -8,6 +10,8 @@ import type {
   FollowUpEndReason,
   FollowUpState,
 } from "@werft-ai/contracts/follow-ups";
+import type { ChannelMembership } from "../../surface/ports/channel-member-checkable.ts";
+import type { FollowUpTry } from "../follow-up-rules.ts";
 
 /** The person who asked first along a chain of woken turns. */
 export type FollowUpAskedBy = { kind: "user" | "slack_user"; id: string };
@@ -53,7 +57,9 @@ export type FollowUpArm =
     }
   | { outcome: "unknown_turn" }
   // No Date holds the asked time.
-  | { outcome: "bad_time" };
+  | { outcome: "bad_time" }
+  // A person cancelled the follow-up that woke the setting turn.
+  | { outcome: "cancelled_by_person" };
 
 export type FollowUpCancelInput = {
   workspaceId: string;
@@ -61,6 +67,104 @@ export type FollowUpCancelInput = {
   /** A person cancelling from a press with no Werft user names none. */
   by: { kind: "person"; userId: UserId | null } | { kind: "agent" };
 };
+
+export type FollowUpCancel = {
+  followUp: FollowUpRecord;
+  /**
+   * What became of the turn it had woken: `none` when no try of it was in
+   * its thread's line; `stopped`, one waiting there was ended unrun;
+   * `already_started`, a runtime holds it, and it runs to its end.
+   */
+  turn: "none" | "stopped" | "already_started";
+};
+
+/** Why a follow-up could not wake. */
+export type FollowUpDropReason = Exclude<
+  FollowUpEndReason,
+  "cancelled_by_person" | "cancelled_by_agent"
+>;
+
+/** A reason no turn wakes that is read outside the store. */
+export type FollowUpBlock = Extract<
+  FollowUpDropReason,
+  "agent_stopped" | "no_admin" | "budget_refused"
+>;
+
+/** A pending follow-up whose time has come, and where its turn would go. */
+export type DueFollowUp = {
+  followUp: FollowUpRecord;
+  /** Null for a conversation that is no channel's. */
+  channelId: string | null;
+  /** The channel's live binding of the agent; null with none. */
+  binding: { installationId: string; private: boolean } | null;
+};
+
+/** A follow-up's latest try in its thread's line, and its turn. */
+export type FollowUpTryRead = FollowUpTry & { turnId: ConversationTurnId };
+
+/** The woken turn's permit, as a conversation turn's is written. */
+export type FollowUpTurnWrite = {
+  turnId: ConversationTurnId;
+  tokenHash: Uint8Array;
+  releaseId: string | null;
+  connectionId: string;
+  path: string;
+  model: string;
+  maxTokens: number;
+  maxRequestBytes: number;
+  callKey: ConversationCallKey;
+  ttlMs: number;
+};
+
+export type FollowUpWakeInput = {
+  id: string;
+  workspaceId: string;
+  block: FollowUpBlock | null;
+  /**
+   * Whether the person who asked is in the channel now, when the caller
+   * asked: a private channel's follow-up wakes on `member` alone.
+   */
+  asker: ChannelMembership | null;
+  /** Past the grace of its time: nothing runs late, and no wait goes on. */
+  late: boolean;
+  /** Judges and writes nothing. */
+  dryRun: boolean;
+  /** The turn to write when it wakes; null from a caller that writes none. */
+  turn: FollowUpTurnWrite | null;
+  /**
+   * How long a turn written and not yet queued is its writer's: past it the
+   * writer is gone, and the turn is taken over under the new permit.
+   */
+  claimMs: number;
+};
+
+/** Where the grey line of a follow-up the server let pass goes. */
+export type FollowUpLine = {
+  installationId: string;
+  channelId: string;
+  threadTs: string;
+};
+
+export type FollowUpWake =
+  // Not pending, not due, or another workspace's.
+  | { outcome: "gone" }
+  | { outcome: "wait"; on: "arming_turn" | "asker" | "writer" }
+  // With `dryRun`, as it would be dropped. `line` with `server_down` alone.
+  | {
+      outcome: "dropped";
+      reason: FollowUpDropReason;
+      line: FollowUpLine | null;
+    }
+  // Every condition held and nothing was to be written.
+  | { outcome: "would_wake" }
+  // The turn and its permit are written, or a turn its writer left unqueued
+  // was taken over: `turnId` is the one to queue.
+  | {
+      outcome: "issued";
+      turnId: ConversationTurnId;
+      expiresAt: Date;
+      place: ConversationKind;
+    };
 
 /**
  * The follow-ups an agent's turns set, one pending per thread. A row leaves
@@ -72,12 +176,39 @@ export interface FollowUpStore {
    * Sets a follow-up in the thread of `armedTurnId`, read in `workspaceId`,
    * due `afterMinutes` from the database's now (raised to the earliest).
    * One pending there already is `replaced`, never refused: two sets at
-   * once each succeed, one after the other.
+   * once each succeed, one after the other. A turn woken by a follow-up a
+   * person cancelled sets none: the person's cancel ends the chain.
    */
   armAtomic(input: FollowUpArmInput): Promise<FollowUpArm>;
   /**
-   * Ends the pending follow-up the target names as `cancelled`, once; null
-   * when none is pending there, as when it ended already.
+   * Ends the pending follow-up the target names as `cancelled`, once, and
+   * its try waiting in the thread's line with it; null when none is pending
+   * there, as when it ended already.
    */
-  cancelAtomic(input: FollowUpCancelInput): Promise<FollowUpRecord | null>;
+  cancelAtomic(input: FollowUpCancelInput): Promise<FollowUpCancel | null>;
+  /**
+   * Up to `limit` pending follow-ups whose time has come, the earliest
+   * first, after `after` when a page before ended on it.
+   */
+  due(
+    limit: number,
+    after?: Pick<FollowUpRecord, "id" | "dueAt">,
+  ): Promise<DueFollowUp[]>;
+  /** The follow-up's latest try in its thread's line; null with none queued. */
+  tryOf(id: string): Promise<FollowUpTryRead | null>;
+  /**
+   * Judges every condition a due follow-up wakes on, under its row's lock,
+   * and writes what follows: the woken turn and its permit, or the
+   * follow-up `dropped` with why. The turn is the agent's own, of root
+   * none, holding what the arming turn read; it is not queued here.
+   */
+  wakeAtomic(input: FollowUpWakeInput): Promise<FollowUpWake>;
+  /**
+   * Ends a pending follow-up `woken` by the try that ran, once: false when
+   * it is no longer pending.
+   */
+  wokenAtomic(input: {
+    id: string;
+    turnId: ConversationTurnId;
+  }): Promise<boolean>;
 }

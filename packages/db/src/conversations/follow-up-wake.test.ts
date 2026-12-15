@@ -1,0 +1,837 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import {
+  type ConversationTopicId,
+  type ConversationTurnId,
+  conversationCallKeySchema,
+  DEFAULT_USER_LOCALE,
+  SLACK_NOTICE_MESSAGES,
+} from "@werft-ai/contracts";
+import {
+  type FollowUpDropReason,
+  type FollowUpRecord,
+  type FollowUpTryRead,
+  type FollowUpTurnWrite,
+  type FollowUpWake,
+  type FollowUpWakeInput,
+  hashConversationCallToken,
+} from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import { deleteConversationRecords } from "../surface/conversation-records.ts";
+import {
+  createPostgresLateFollowUps,
+  followUpDownKey,
+} from "../surface/follow-up-notices.ts";
+import { createPostgresSlackSourceMarkStore } from "../surface/slack-source-marks.ts";
+import { endedConversationTurn } from "../testing/conversation-turn-ends.ts";
+import {
+  FOLLOW_UP_CHANNEL,
+  FOLLOW_UP_TEAM,
+  type FollowUpWorld,
+  followUpArmInput,
+  followUpDueSince,
+  followUpPlace,
+  followUpQueuedTry,
+  followUpThread,
+  followUpTurn,
+  followUpWorld,
+} from "../testing/follow-ups.ts";
+import {
+  endUnstartedAgentTurns,
+  stopChannelConversationTurns,
+} from "./channel-turn-stops.ts";
+import { dropFollowUpsOfAgent } from "./follow-up-wake.ts";
+import { createPostgresFollowUpStore } from "./follow-ups.ts";
+import { createPostgresMentionTurnStatuses } from "./mention-turn-statuses.ts";
+
+const THREAD_TS = "1700000000.000100";
+const SOURCE_TS = "1700000000.000200";
+const READ_TS = "1700000000.000150";
+const MINUTE = 60_000;
+
+describe("waking a due follow-up", () => {
+  let client: PGlite;
+  let db: Database;
+  let world: FollowUpWorld;
+  let topicId: ConversationTopicId;
+  let place: { installationId: string; bindingId: string };
+  const store = () => createPostgresFollowUpStore(db);
+
+  const turnWrite = (): FollowUpTurnWrite => {
+    const turnId = randomUUID() as ConversationTurnId;
+    return {
+      turnId,
+      tokenHash: hashConversationCallToken(randomUUID()),
+      releaseId: null,
+      connectionId: "conn-messages",
+      path: "/v1/messages",
+      model: "claude-haiku-4-5",
+      maxTokens: 256,
+      maxRequestBytes: 4_096,
+      callKey: conversationCallKeySchema.parse(`${turnId}:m2`),
+      ttlMs: 180_000,
+    };
+  };
+
+  /** A follow-up its decided arming turn set, due a minute ago unless told. */
+  async function due(
+    options: {
+      topic?: ConversationTopicId;
+      arming?: "decided" | "running" | "no_decision" | "voided_by_delete";
+      agoMs?: number;
+    } = {},
+  ): Promise<FollowUpRecord> {
+    const topic = options.topic ?? topicId;
+    const turnId = await followUpTurn(db, world, topic);
+    await client.query(
+      "UPDATE conversation_turns SET sources = $2::jsonb WHERE id = $1",
+      [
+        turnId,
+        JSON.stringify({
+          direct: [
+            {
+              team_id: FOLLOW_UP_TEAM,
+              channel_id: FOLLOW_UP_CHANNEL,
+              ts: READ_TS,
+            },
+          ],
+          inherited: [],
+        }),
+      ],
+    );
+    const armed = await store().armAtomic(followUpArmInput(world, turnId));
+    if (armed.outcome !== "armed") throw new Error(armed.outcome);
+    const arming = options.arming ?? "decided";
+    if (arming !== "running") {
+      await endedConversationTurn(db, {
+        turnId,
+        end:
+          arming === "decided"
+            ? {
+                state: "decided",
+                decision: "no_reply",
+                reason: null,
+                answer: null,
+              }
+            : { state: arming },
+      });
+    }
+    await followUpDueSince(db, armed.followUp.id, options.agoMs ?? MINUTE);
+    return armed.followUp;
+  }
+
+  const wake = (
+    followUp: Pick<FollowUpRecord, "id">,
+    overrides: Partial<FollowUpWakeInput> = {},
+  ) =>
+    store().wakeAtomic({
+      id: followUp.id,
+      workspaceId: world.workspaceId,
+      block: null,
+      asker: null,
+      late: false,
+      dryRun: false,
+      turn: turnWrite(),
+      claimMs: MINUTE,
+      ...overrides,
+    });
+
+  const rowOf = async (id: string) =>
+    (
+      await client.query<{
+        state: string;
+        end_reason: string | null;
+        note: string | null;
+        woken_turn_id: string | null;
+        ended: boolean;
+      }>(
+        `SELECT state, end_reason, note, woken_turn_id,
+           ended_at IS NOT NULL AS ended
+         FROM conversation_follow_ups WHERE id = $1`,
+        [id],
+      )
+    ).rows[0];
+
+  const ownTurns = async () =>
+    (
+      await client.query<{
+        id: string;
+        origin: string;
+        state: string;
+        requester_id: string;
+        slack_installation_id: string | null;
+        sources: { direct: { ts: string }[] } | null;
+      }>(
+        `SELECT id, origin, state, requester_id, slack_installation_id, sources
+         FROM conversation_turns WHERE requester_kind = 'agent'
+         ORDER BY created_at, id`,
+      )
+    ).rows;
+
+  const dropped = (reason: FollowUpDropReason): FollowUpWake => ({
+    outcome: "dropped",
+    reason,
+    line: null,
+  });
+  const droppedRow = (reason: string) => ({
+    state: "dropped",
+    end_reason: reason,
+    note: null,
+    woken_turn_id: null,
+    ended: true,
+  });
+
+  beforeEach(async () => {
+    client = await migratedPGlite();
+    db = drizzle(client, { schema }) as unknown as Database;
+    world = await followUpWorld(db);
+    topicId = await followUpThread(db, world, THREAD_TS);
+    place = await followUpPlace(db, world);
+  }, 60_000);
+
+  afterEach(async () => {
+    await client.close();
+  });
+
+  test("a due follow-up writes one running turn of the agent's own: m2, root none, through the channel's install, holding what its arming turn read and the post it answered; the follow-up stays pending, naming it", async () => {
+    const followUp = await due();
+    const turn = turnWrite();
+    const woke = await wake(followUp, { turn });
+    expect(woke).toMatchObject({
+      outcome: "issued",
+      turnId: turn.turnId,
+      place: "channel",
+    });
+    const turns = await ownTurns();
+    expect(turns).toEqual([
+      {
+        id: turn.turnId,
+        origin: "m2",
+        state: "running",
+        requester_id: world.agentId,
+        slack_installation_id: place.installationId,
+        sources: expect.anything(),
+      },
+    ]);
+    expect(turns[0]?.sources?.direct.map((key) => key.ts)).toEqual([
+      READ_TS,
+      SOURCE_TS,
+    ]);
+    const permit = await client.query(
+      "SELECT root_kind, requester_user_id, call_key FROM conversation_turn_permits WHERE turn_id = $1",
+      [turn.turnId],
+    );
+    expect(permit.rows).toEqual([
+      { root_kind: "none", requester_user_id: null, call_key: turn.callKey },
+    ]);
+    expect(await rowOf(followUp.id)).toEqual({
+      state: "pending",
+      end_reason: null,
+      note: "check whether the pull request merged",
+      woken_turn_id: turn.turnId,
+      ended: false,
+    });
+  });
+
+  test("not due yet, or no longer pending, wakes nothing", async () => {
+    const early = await due({ agoMs: -MINUTE });
+    expect(await wake(early)).toEqual({ outcome: "gone" });
+    const cancelled = await due({
+      topic: await followUpThread(db, world, "1700000000.000900"),
+    });
+    await store().cancelAtomic({
+      workspaceId: world.workspaceId,
+      target: { id: cancelled.id },
+      by: { kind: "agent" },
+    });
+    expect(await wake(cancelled)).toEqual({ outcome: "gone" });
+    expect(await ownTurns()).toEqual([]);
+  });
+
+  test("another workspace's call wakes nothing", async () => {
+    const followUp = await due();
+    expect(await wake(followUp, { workspaceId: randomUUID() })).toEqual({
+      outcome: "gone",
+    });
+    expect(await ownTurns()).toEqual([]);
+    expect((await rowOf(followUp.id))?.state).toBe("pending");
+  });
+
+  test("an arming turn still running is waited for while in time, and past it the follow-up is dropped: arming_turn_unfinished", async () => {
+    const followUp = await due({ arming: "running" });
+    expect(await wake(followUp)).toEqual({
+      outcome: "wait",
+      on: "arming_turn",
+    });
+    expect((await rowOf(followUp.id))?.state).toBe("pending");
+    expect(await wake(followUp, { late: true, turn: null })).toEqual(
+      dropped("arming_turn_unfinished"),
+    );
+    expect(await rowOf(followUp.id)).toEqual(
+      droppedRow("arming_turn_unfinished"),
+    );
+    expect(await ownTurns()).toEqual([]);
+  });
+
+  test.each(["no_decision", "voided_by_delete"] as const)(
+    "an arming turn that ended %s drops it: arming_turn_unfinished",
+    async (arming) => {
+      const followUp = await due({ arming });
+      expect(await wake(followUp)).toEqual(dropped("arming_turn_unfinished"));
+      expect(await rowOf(followUp.id)).toEqual(
+        droppedRow("arming_turn_unfinished"),
+      );
+      expect(await ownTurns()).toEqual([]);
+    },
+  );
+
+  test.each([
+    ["the post its arming turn answered", SOURCE_TS],
+    ["a post its arming turn read", READ_TS],
+  ])("%s deleted drops it at its time: source_deleted", async (_what, ts) => {
+    const followUp = await due();
+    await client.query(
+      `INSERT INTO deleted_sources (workspace_id, team_id, channel_id, ts, deleted_at)
+       VALUES ($1, $2, $3, $4, now())`,
+      [world.workspaceId, FOLLOW_UP_TEAM, FOLLOW_UP_CHANNEL, ts],
+    );
+    expect(await wake(followUp)).toEqual(dropped("source_deleted"));
+    expect(await rowOf(followUp.id)).toEqual(droppedRow("source_deleted"));
+    expect(await ownTurns()).toEqual([]);
+  });
+
+  test.each([
+    ["paused", "UPDATE agents SET status = 'paused' WHERE id = $1"],
+    ["archived", "UPDATE agents SET status = 'archived' WHERE id = $1"],
+  ])("an agent %s drops it: agent_stopped", async (_what, change) => {
+    const followUp = await due();
+    await client.query(change, [world.agentId]);
+    expect(await wake(followUp)).toEqual(dropped("agent_stopped"));
+    expect(await rowOf(followUp.id)).toEqual(droppedRow("agent_stopped"));
+    expect(await ownTurns()).toEqual([]);
+  });
+
+  test("an emergency stop in the channel drops it: agent_stopped", async () => {
+    const followUp = await due();
+    await client.query(
+      `UPDATE surface_bindings SET mode = 'off', emergency_stopped_at = now(),
+         emergency_stop_reason = 'stop' WHERE id = $1`,
+      [place.bindingId],
+    );
+    expect(await wake(followUp)).toEqual(dropped("agent_stopped"));
+    expect(await ownTurns()).toEqual([]);
+  });
+
+  test.each([
+    [
+      "the channel archived",
+      "UPDATE conversations SET channel_state = 'archived' WHERE id = $1",
+      "conversation",
+    ],
+    [
+      "the binding revoked",
+      "UPDATE surface_bindings SET status = 'revoked', revoked_at = now() WHERE id = $1",
+      "binding",
+    ],
+    [
+      "the binding not ready",
+      "UPDATE surface_bindings SET status = 'failed' WHERE id = $1",
+      "binding",
+    ],
+    [
+      "the channel's mode off",
+      "UPDATE surface_bindings SET mode = 'off' WHERE id = $1",
+      "binding",
+    ],
+    [
+      "the bot out of the channel",
+      "UPDATE surface_bindings SET membership = 'awaiting_invite' WHERE id = $1",
+      "binding",
+    ],
+    [
+      "the channel shared with another organization",
+      "UPDATE surface_bindings SET external_shared = true WHERE id = $1",
+      "binding",
+    ],
+    [
+      "the app's install revoked",
+      "UPDATE slack_installations SET status = 'revoked', revoked_at = now() WHERE id = $1",
+      "installation",
+    ],
+  ] as const)("%s drops it: channel_unreachable", async (_what, change, of) => {
+    const followUp = await due();
+    await client.query(change, [
+      of === "conversation"
+        ? world.conversationId
+        : of === "binding"
+          ? place.bindingId
+          : place.installationId,
+    ]);
+    expect(await wake(followUp)).toEqual(dropped("channel_unreachable"));
+    expect(await rowOf(followUp.id)).toEqual(droppedRow("channel_unreachable"));
+    expect(await ownTurns()).toEqual([]);
+  });
+
+  test("in a private channel it wakes only for one who asked and is in it now: no answer waits while in time, one who left drops it, and a public channel asks no one", async () => {
+    await client.query(
+      "UPDATE surface_bindings SET surface_kind = 'private_channel' WHERE id = $1",
+      [place.bindingId],
+    );
+    const followUp = await due();
+    for (const asker of [null, "unconfirmed"] as const) {
+      expect(await wake(followUp, { asker })).toEqual({
+        outcome: "wait",
+        on: "asker",
+      });
+    }
+    expect(await ownTurns()).toEqual([]);
+    expect((await wake(followUp, { asker: "member" })).outcome).toBe("issued");
+
+    const left = await due({
+      topic: await followUpThread(db, world, "1700000000.000900"),
+    });
+    expect(await wake(left, { asker: "not_member" })).toEqual(
+      dropped("channel_unreachable"),
+    );
+    const unanswered = await due({
+      topic: await followUpThread(db, world, "1700000000.000901"),
+    });
+    expect(
+      await wake(unanswered, { asker: "unconfirmed", late: true, turn: null }),
+    ).toEqual(dropped("channel_unreachable"));
+
+    await client.query(
+      "UPDATE surface_bindings SET surface_kind = 'public_channel' WHERE id = $1",
+      [place.bindingId],
+    );
+    const open = await due({
+      topic: await followUpThread(db, world, "1700000000.000902"),
+    });
+    expect((await wake(open, { asker: null })).outcome).toBe("issued");
+  });
+
+  test.each(["shadow", "off"])(
+    "a conversation rollout of %s drops it: conversation_off",
+    async (rollout) => {
+      const followUp = await due();
+      await client.query(
+        "UPDATE agents SET conversation_rollout = $2 WHERE id = $1",
+        [world.agentId, rollout],
+      );
+      expect(await wake(followUp)).toEqual(dropped("conversation_off"));
+      expect(await rowOf(followUp.id)).toEqual(droppedRow("conversation_off"));
+      expect(await ownTurns()).toEqual([]);
+    },
+  );
+
+  test.each(["agent_stopped", "no_admin", "budget_refused"] as const)(
+    "a block read outside the store drops it with its reason: %s",
+    async (block) => {
+      const followUp = await due();
+      expect(await wake(followUp, { block })).toEqual(dropped(block));
+      expect(await rowOf(followUp.id)).toEqual(droppedRow(block));
+      expect(await ownTurns()).toEqual([]);
+    },
+  );
+
+  test("past its grace nothing runs: it is dropped as server_down with one grey line in its thread, in the agent's notice language, and none the second time", async () => {
+    const followUp = await due({ agoMs: 11 * MINUTE });
+    const late = createPostgresLateFollowUps(db);
+    const input = { block: null, asker: null, dryRun: false, claimMs: MINUTE };
+    expect(await late(followUp, input)).toEqual({
+      outcome: "dropped",
+      reason: "server_down",
+      line: {
+        installationId: place.installationId,
+        channelId: FOLLOW_UP_CHANNEL,
+        threadTs: THREAD_TS,
+      },
+    });
+    expect(await late(followUp, input)).toEqual({ outcome: "gone" });
+    expect(await rowOf(followUp.id)).toEqual(droppedRow("server_down"));
+    expect(await ownTurns()).toEqual([]);
+    const lines = await client.query(
+      `SELECT kind, channel_id, thread_ts, body->>'text' AS text,
+         body->>'look' AS look, dedupe_key, session_id
+       FROM slack_outbox WHERE workspace_id = $1`,
+      [world.workspaceId],
+    );
+    expect(lines.rows).toEqual([
+      {
+        kind: "conversation_reply",
+        channel_id: FOLLOW_UP_CHANNEL,
+        thread_ts: THREAD_TS,
+        text: SLACK_NOTICE_MESSAGES[DEFAULT_USER_LOCALE].followUpServerDown,
+        look: "notice",
+        dedupe_key: followUpDownKey(followUp.id),
+        session_id: null,
+      },
+    ]);
+  });
+
+  test("a late follow-up whose place no longer holds gets its own reason and no grey line", async () => {
+    const followUp = await due({ agoMs: 11 * MINUTE });
+    await client.query(
+      "UPDATE surface_bindings SET mode = 'off' WHERE id = $1",
+      [place.bindingId],
+    );
+    expect(
+      await createPostgresLateFollowUps(db)(followUp, {
+        block: null,
+        asker: null,
+        dryRun: false,
+        claimMs: MINUTE,
+      }),
+    ).toEqual(dropped("channel_unreachable"));
+    const lines = await client.query(
+      "SELECT count(*)::int AS n FROM slack_outbox",
+    );
+    expect(lines.rows).toEqual([{ n: 0 }]);
+  });
+
+  test("a dry run judges and writes nothing: no turn, permit, grey line or change of the follow-up", async () => {
+    const wakes = await due();
+    expect(await wake(wakes, { dryRun: true })).toEqual({
+      outcome: "would_wake",
+    });
+    const stopped = await due({
+      topic: await followUpThread(db, world, "1700000000.000900"),
+      agoMs: 11 * MINUTE,
+    });
+    expect(
+      await createPostgresLateFollowUps(db)(stopped, {
+        block: null,
+        asker: null,
+        dryRun: true,
+        claimMs: MINUTE,
+      }),
+    ).toMatchObject({ outcome: "dropped", reason: "server_down" });
+    expect(await wake(wakes, { dryRun: true, block: "no_admin" })).toEqual(
+      dropped("no_admin"),
+    );
+    for (const followUp of [wakes, stopped]) {
+      expect(await rowOf(followUp.id)).toMatchObject({
+        state: "pending",
+        woken_turn_id: null,
+        ended: false,
+      });
+    }
+    const written = await client.query(
+      `SELECT (SELECT count(*)::int FROM conversation_turns
+           WHERE requester_kind = 'agent') AS turns,
+         (SELECT count(*)::int FROM conversation_turn_permits) AS permits,
+         (SELECT count(*)::int FROM slack_outbox) AS lines`,
+    );
+    expect(written.rows).toEqual([{ turns: 0, permits: 0, lines: 0 }]);
+  });
+
+  test("a turn written and not queued is its writer's while the claim holds; past it the same turn is taken over under the new permit, never a second turn", async () => {
+    const followUp = await due();
+    const first = turnWrite();
+    expect((await wake(followUp, { turn: first })).outcome).toBe("issued");
+    expect(await wake(followUp)).toEqual({ outcome: "wait", on: "writer" });
+    const second = turnWrite();
+    expect(await wake(followUp, { turn: second, claimMs: 0 })).toMatchObject({
+      outcome: "issued",
+      turnId: first.turnId,
+    });
+    expect((await ownTurns()).map((turn) => turn.id)).toEqual([first.turnId]);
+    const permits = await client.query<{
+      turn_id: string;
+      token_hash: Uint8Array;
+    }>("SELECT turn_id, token_hash FROM conversation_turn_permits");
+    expect(permits.rows.map((row) => row.turn_id)).toEqual([first.turnId]);
+    expect(Buffer.from(permits.rows[0]?.token_hash ?? [])).toEqual(
+      Buffer.from(second.tokenHash),
+    );
+  });
+
+  test("a try the line ended untaken gives way to the next: a new turn under the next attempt, the follow-up naming it", async () => {
+    const followUp = await due();
+    const first = turnWrite();
+    await wake(followUp, { turn: first });
+    await followUpQueuedTry(db, {
+      followUpId: followUp.id,
+      turnId: first.turnId,
+      topicId,
+      agentId: world.agentId,
+      ended: "not_taken",
+    });
+    expect(await store().tryOf(followUp.id)).toEqual({
+      turnId: first.turnId,
+      attempt: 1,
+      state: "running",
+      queued: false,
+      endReason: "not_taken",
+    });
+    const second = turnWrite();
+    expect(await wake(followUp, { turn: second })).toMatchObject({
+      outcome: "issued",
+      turnId: second.turnId,
+    });
+    expect((await rowOf(followUp.id))?.woken_turn_id).toBe(second.turnId);
+  });
+
+  test("its latest try reads as held by the line while it waits there or a runtime has it, and none before one is queued", async () => {
+    const followUp = await due();
+    expect(await store().tryOf(followUp.id)).toBeNull();
+    const turn = turnWrite();
+    await wake(followUp, { turn });
+    expect(await store().tryOf(followUp.id)).toBeNull();
+    await followUpQueuedTry(db, {
+      followUpId: followUp.id,
+      turnId: turn.turnId,
+      topicId,
+      agentId: world.agentId,
+    });
+    const held: FollowUpTryRead = {
+      turnId: turn.turnId,
+      attempt: 1,
+      state: "running",
+      queued: true,
+      endReason: null,
+    };
+    expect(await store().tryOf(followUp.id)).toEqual(held);
+    await client.query(
+      `UPDATE conversation_turn_queue SET state = 'leased',
+         turn_nonce = NULL, turn_ciphertext = NULL,
+         lease_id = gen_random_uuid(), runtime_id = gen_random_uuid(),
+         lease_expires_at = now() + interval '3 minutes'
+       WHERE turn_id = $1`,
+      [turn.turnId],
+    );
+    expect(await store().tryOf(followUp.id)).toEqual(held);
+  });
+
+  test("a try that ran ends the follow-up woken once, with no note; one no longer pending is left as it is", async () => {
+    const followUp = await due();
+    const turn = turnWrite();
+    await wake(followUp, { turn });
+    const woken = { id: followUp.id, turnId: turn.turnId };
+    expect(await store().wokenAtomic(woken)).toBe(true);
+    expect(await store().wokenAtomic(woken)).toBe(false);
+    expect(await rowOf(followUp.id)).toEqual({
+      state: "woken",
+      end_reason: null,
+      note: null,
+      woken_turn_id: turn.turnId,
+      ended: true,
+    });
+    const cancelled = await due({
+      topic: await followUpThread(db, world, "1700000000.000900"),
+    });
+    await store().cancelAtomic({
+      workspaceId: world.workspaceId,
+      target: { id: cancelled.id },
+      by: { kind: "agent" },
+    });
+    expect(
+      await store().wokenAtomic({ id: cancelled.id, turnId: turn.turnId }),
+    ).toBe(false);
+    expect((await rowOf(cancelled.id))?.state).toBe("cancelled");
+  });
+
+  test("the due ones are read a page at a time, the earliest first, with where each would wake; one not due or not pending is not among them", async () => {
+    const threads = ["1700000000.000900", "1700000000.000901"];
+    const later = await due({ agoMs: MINUTE });
+    const earlier = await due({
+      topic: await followUpThread(db, world, threads[0] as string),
+      agoMs: 5 * MINUTE,
+    });
+    await due({
+      topic: await followUpThread(db, world, threads[1] as string),
+      agoMs: -MINUTE,
+    });
+    const first = await store().due(1);
+    expect(first.map((read) => read.followUp.id)).toEqual([earlier.id]);
+    expect(first[0]).toMatchObject({
+      channelId: FOLLOW_UP_CHANNEL,
+      binding: { installationId: place.installationId, private: false },
+    });
+    const second = await store().due(1, first[0]?.followUp);
+    expect(second.map((read) => read.followUp.id)).toEqual([later.id]);
+    expect(await store().due(1, second[0]?.followUp)).toEqual([]);
+    await client.query(
+      "UPDATE surface_bindings SET status = 'revoked', revoked_at = now() WHERE id = $1",
+      [place.bindingId],
+    );
+    expect((await store().due(1))[0]?.binding).toBeNull();
+  });
+
+  test("a deleted post drops the pending follow-ups that rest on it, in that channel alone", async () => {
+    const answered = await due({ agoMs: -MINUTE });
+    const read = await due({
+      topic: await followUpThread(db, world, "1700000000.000900"),
+      agoMs: -MINUTE,
+    });
+    const marks = createPostgresSlackSourceMarkStore(db);
+    const mark = {
+      workspaceId: world.workspaceId,
+      teamId: FOLLOW_UP_TEAM,
+      ts: READ_TS,
+      at: new Date(),
+    };
+    await marks.markDeleted({ ...mark, channelId: "C0OTHER" });
+    expect((await rowOf(read.id))?.state).toBe("pending");
+    await marks.markDeleted({ ...mark, channelId: FOLLOW_UP_CHANNEL });
+    // Both arming turns read it.
+    expect(await rowOf(read.id)).toEqual(droppedRow("source_deleted"));
+    expect(await rowOf(answered.id)).toEqual(droppedRow("source_deleted"));
+  });
+
+  test("a deleted post the follow-up's arming turn answered drops it, and one it rests on nowhere leaves it", async () => {
+    const followUp = await due({ agoMs: -MINUTE });
+    const marks = createPostgresSlackSourceMarkStore(db);
+    const mark = {
+      workspaceId: world.workspaceId,
+      teamId: FOLLOW_UP_TEAM,
+      channelId: FOLLOW_UP_CHANNEL,
+      at: new Date(),
+    };
+    await marks.markDeleted({ ...mark, ts: "1700000000.000999" });
+    expect((await rowOf(followUp.id))?.state).toBe("pending");
+    await marks.markDeleted({ ...mark, ts: SOURCE_TS });
+    expect(await rowOf(followUp.id)).toEqual(droppedRow("source_deleted"));
+  });
+
+  test("a closed app's agent has its pending follow-ups dropped at once, notes gone, and no other agent's", async () => {
+    const mine = await due({ agoMs: -MINUTE });
+    const other = await followUpWorld(db);
+    const otherTopic = await followUpThread(db, other, THREAD_TS);
+    const theirs = await store().armAtomic(
+      followUpArmInput(other, await followUpTurn(db, other, otherTopic)),
+    );
+    if (theirs.outcome !== "armed") throw new Error(theirs.outcome);
+    expect(
+      await dropFollowUpsOfAgent(db, {
+        workspaceId: world.workspaceId,
+        agentId: world.agentId,
+      }),
+    ).toBe(1);
+    expect(await rowOf(mine.id)).toEqual(droppedRow("channel_unreachable"));
+    expect((await rowOf(theirs.followUp.id))?.state).toBe("pending");
+  });
+
+  test("a woken turn is ended by the pass that ends the agent's own turns: due once its writer lets it go, marked unsolicited, a try a later one replaced too", async () => {
+    const followUp = await due();
+    const first = turnWrite();
+    await wake(followUp, { turn: first });
+    const statuses = createPostgresMentionTurnStatuses(db);
+    const dueTurns = async () =>
+      (await statuses.due(10, MINUTE, new Date())).map((turn) => ({
+        turnId: turn.turnId,
+        unsolicited: "unsolicited" in turn && turn.unsolicited === true,
+      }));
+    // Its writer's until queued.
+    expect(await dueTurns()).toEqual([]);
+    await statuses.releaseReset(first.turnId);
+    expect(await dueTurns()).toEqual([
+      { turnId: first.turnId, unsolicited: true },
+    ]);
+    await followUpQueuedTry(db, {
+      followUpId: followUp.id,
+      turnId: first.turnId,
+      topicId,
+      agentId: world.agentId,
+      ended: "not_taken",
+    });
+    const second = turnWrite();
+    await wake(followUp, { turn: second });
+    await statuses.releaseReset(second.turnId);
+    expect(
+      (await dueTurns()).sort((a, b) => a.turnId.localeCompare(b.turnId)),
+    ).toEqual(
+      [
+        { turnId: first.turnId, unsolicited: true },
+        { turnId: second.turnId, unsolicited: true },
+      ].sort((a, b) => a.turnId.localeCompare(b.turnId)),
+    );
+  });
+
+  test.each([
+    ["the rollout lowered", "rollout_lowered"],
+    ["an emergency stop in its channel", "emergency_stopped"],
+  ] as const)(
+    "a woken turn waiting in the line is ended by %s",
+    async (_what, reason) => {
+      const followUp = await due();
+      const turn = turnWrite();
+      await wake(followUp, { turn });
+      await followUpQueuedTry(db, {
+        followUpId: followUp.id,
+        turnId: turn.turnId,
+        topicId,
+        agentId: world.agentId,
+      });
+      await db.transaction(async (tx) => {
+        if (reason === "rollout_lowered") {
+          await endUnstartedAgentTurns(tx, world.agentId, reason);
+        } else {
+          await stopChannelConversationTurns(
+            tx,
+            { ...world, channelId: FOLLOW_UP_CHANNEL },
+            sql`${FOLLOW_UP_TEAM}`,
+          );
+        }
+      });
+      const ended = await client.query(
+        `SELECT t.state, t.end_reason, q.state AS queue_state,
+         q.outcome->>'reason' AS queue_reason
+       FROM conversation_turns t
+       JOIN conversation_turn_queue q ON q.turn_id = t.id
+       WHERE t.id = $1`,
+        [turn.turnId],
+      );
+      expect(ended.rows).toEqual([
+        {
+          state: "no_decision",
+          end_reason: reason,
+          queue_state: "ended",
+          queue_reason: reason,
+        },
+      ]);
+    },
+  );
+
+  test("a follow-up a woken turn set goes with a delete of the conversation's records: the woken turn is of origin m2, and no row or note is left", async () => {
+    const followUp = await due();
+    const turn = turnWrite();
+    await wake(followUp, { turn });
+    const origin = await client.query(
+      "SELECT origin FROM conversation_turns WHERE id = $1",
+      [turn.turnId],
+    );
+    expect(origin.rows).toEqual([{ origin: "m2" }]);
+    await store().wokenAtomic({ id: followUp.id, turnId: turn.turnId });
+    const next = await store().armAtomic(
+      followUpArmInput(world, turn.turnId, { note: "look again tomorrow" }),
+    );
+    expect(next).toMatchObject({
+      outcome: "armed",
+      followUp: { armedTurnId: turn.turnId, note: "look again tomorrow" },
+    });
+    await client.query(
+      "INSERT INTO users (id, email, display_name) VALUES ($1, 'admin@example.invalid', 'admin')",
+      [randomUUID()],
+    );
+    await client.query(
+      "INSERT INTO memberships (workspace_id, user_id, role) SELECT $1, id, 'admin' FROM users WHERE email = 'admin@example.invalid'",
+      [world.workspaceId],
+    );
+    expect(
+      await deleteConversationRecords(db, {
+        conversationId: world.conversationId,
+        by: "admin@example.invalid",
+      }),
+    ).toMatchObject({ outcome: "deleted" });
+    const left = await client.query(
+      "SELECT id, note FROM conversation_follow_ups",
+    );
+    expect(left.rows).toEqual([]);
+  });
+});
