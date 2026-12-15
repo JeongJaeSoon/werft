@@ -199,7 +199,7 @@ node scripts/verify/stop-resume.mjs "$RUN"            # 모든 장면, 약 50분
 |---|---|---|
 | `stays` | 저장소가 막힌 동안 worker가 남는다 | 앞 worker의 `worker.idle.stop_blocked`(필드를 그대로 `stop_blocked`에 적음), 막힌 동안 컨테이너가 살아 있고 그 세션에 다른 worker가 없다. 그 전 마지막 `worker.checkpoint.failed`·`rejected`를 `cause`에 적는다(g는 `turn_in_flight`, g2는 저장 실패가 기대) |
 | `turns` | 잃은 턴이 없다 | `GET /v1/sessions/{id}/turns`의 모든 턴이 `completed` |
-| `after` | 풀린 뒤 엔진 답이 끝나고, between_turns 저장이 되고, 쉬는 시간에 내려간다 | 풀린 뒤 첫 `worker.checkpoint.committed`가 `capture_kind:"between_turns"`, 그 전에 `after_turn` result가 있음, 그 뒤 `worker.stopping {kind:"idle"}`, `worker.released {released:true}`, 종료 코드 0 |
+| `after` | 풀린 뒤 엔진 답이 끝나고, 저장이 되고, 저장 뒤에 내려간다 | 풀린 뒤 첫 `worker.checkpoint.committed`가 `capture_kind:"between_turns"`(`g2`는 `before_idle_exit`도 합격), 풀린 시각부터 그 저장까지 쉬는 시간 하나 + poll 간격 하나(20초) 안, 그 전에 `after_turn` result가 있음, 그 뒤 `worker.stopping {kind:"idle"}`, `worker.released {released:true}`, 종료 코드 0 |
 | `a` | 세션이 `active`(`recovery_required` 아님) | `admission_state` |
 | `b`, `c` | 다음 턴의 새 worker가 그 저장을 되살리고 표지를 읽는다 | 풀린 뒤 저장의 `revision` = 새 worker의 `worker.checkpoint.restored`, 다음 턴 `tool_result`에 표지 값 |
 
@@ -209,6 +209,7 @@ node scripts/verify/stop-resume.mjs "$RUN"            # 모든 장면, 약 50분
 - `gx`: 2분이 지나면 새로 보내지 않지만 이미 보낸 요청은 자르지 않는다. 그래서 둘째 보냄이 요청 한도를 다 쓴 약 3분에 턴이 끝난다. 그 턴이 바꾼 파일과 대화는 저장되지 않고, 다음 턴의 worker는 그 앞 턴의 저장본에서 시작해 끊긴 입력을 먼저 받는다. 결과의 `timings`는 `blocked_ms`, `block_to_held_ms`, `block_to_turn_end_ms`, `block_to_exit_ms`다.
 - `g`: 막힌 동안 배경 명령이 끝나면 엔진이 스스로 답을 시작하는데, 쉬는 시간의 저장은 그 답 때문에 `turn_in_flight`로 거절되고 worker가 남는다. 막지 않으면 배경이 끝난 뒤 `worker.checkpoint.committed {capture_kind:"between_turns"}`가 남고 쉬는 시간에 내려간다.
 - `g2`: 쉬는 사이 저장은 엔진 답이 끝난 뒤 첫 빈 입력 poll(20초)에 한다. 그래서 스트림에서 그 답을 보자마자 막는다. 막기 전에 저장이 끝났으면 빚이 없어 worker가 그냥 내려가고 `stays`가 빨강이다(`cause`가 null). 그때는 다시 돌린다.
+- `g2` 합격 줄(Architect 판정): 저장 서버가 풀린 뒤 늦어도 다음 쉬는 시간의 `before_idle_exit`에서 저장이 된다(`between_turns` 또는 `before_idle_exit`). 그 전에 worker는 남고, 턴을 잃지 않으며, 세션은 `active`다. 저장 뒤에 내려간다. 저장 실패 판에서는 빚이 보류(`hold`)였다가 미뤄진 상태가 되어 쉬는 사이 poll이 다시 시도하지 않으므로 보통 `before_idle_exit`로 저장된다. 시간 줄은 `unblock_to_commit_ms` ≤ (쉬는 시간 + 20초) × 1000이다. 쉬는 시간은 run의 `VERIFY_WORKER_IDLE_SEC`(스크립트의 `idleSec`)에서 읽고, 여유 20초는 입력 poll 간격 하나(스크립트의 `INPUT_POLL_SEC`)로 풀린 시각 잡기와 로그 시각 어긋남을 흡수한다.
 - 예산이 다 찬 세션의 배경 명령, 넘김 장면은 여기 없다.
 
 ## Evidence
