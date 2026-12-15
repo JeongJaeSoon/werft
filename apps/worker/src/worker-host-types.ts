@@ -553,6 +553,17 @@ export function answersNoTurnInput(ended: TurnEnded, turn: Turn): boolean {
   );
 }
 
+/**
+ * Whether a result is this turn's: one naming other inputs belongs to a batch
+ * the turn is not part of, and one naming nothing settles nothing on its own.
+ */
+export function concernsTurn(ended: TurnEnded, turn: Turn): boolean {
+  return (
+    !answersNoTurnInput(ended, turn) &&
+    (ended.inputs.length === 0 || ended.inputs.includes(turn.uuid))
+  );
+}
+
 export function failureReason(ended: TurnEnded): string {
   // The engine's budget is the session's remaining one, so this is the same
   // limit the gateway enforces between turns, reached inside one.

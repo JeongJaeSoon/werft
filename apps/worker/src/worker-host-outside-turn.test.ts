@@ -990,7 +990,188 @@ describe("WorkerHost checkpoints outside a turn", () => {
       },
     ]);
   });
+
+  test("the engine's own answer that takes the person's input in and names it completes that turn", async () => {
+    const { gateway, host } = harness(
+      [
+        { type: "await-input" },
+        { type: "emit", message: resultMessage(SESSION_ID, 1) },
+        ...ownAnswerBegins,
+        { type: "await-input" },
+        { type: "emit", message: reply("and this, too") },
+        { type: "emit", message: resultMessage(SESSION_ID, 2) },
+        { type: "await-input" },
+      ],
+      { wrapRun: holdingInputCheck(30) },
+    );
+    gateway.enqueue("build in the background");
+    gateway.enqueue("and then this");
+
+    const summary = await host.runLoop();
+
+    expect(summary.turns).toEqual([
+      { turnId: "1", status: "completed", reason: null },
+      { turnId: "2", status: "completed", reason: null },
+    ]);
+  });
+
+  test("a turn out of time before its input went out fails the worker on the engine's own answer's nameless result, as before", async () => {
+    let first: string | undefined;
+    const { gateway, host } = harness(
+      [
+        { type: "await-input" },
+        { type: "emit", message: resultMessage(SESSION_ID, 1) },
+        ...ownAnswerBegins,
+        { type: "delay", delayMs: 150 },
+        { type: "emit", message: namelessResult },
+        { type: "await-input" },
+      ],
+      {
+        timeouts: {
+          maxTurnMs: 50,
+          interruptGraceMs: 300,
+          drainTimeoutMs: 10_000,
+        },
+        wrapRun: (run) =>
+          overriding(run, {
+            // Turn 2's check never answers, so its input never goes out.
+            holdsInput: (uuid) => {
+              first ??= uuid;
+              return uuid === first
+                ? run.holdsInput(uuid)
+                : new Promise(() => {});
+            },
+            ...takesNoInterrupt,
+          }),
+      },
+    );
+    gateway.enqueue("build in the background");
+    gateway.enqueue("and then this");
+
+    const summary = await host.runLoop();
+
+    expect(summary.turns).toEqual([
+      { turnId: "1", status: "completed", reason: null },
+      { turnId: "2", status: "outcome_unknown", reason: "turn_timeout" },
+    ]);
+    expect(summary.outcome).toBe("failed");
+    expect(summary.reason).toContain("answered for no input");
+  });
+
+  test("a turn cut at a limit settles on the engine's own answer's nameless result, as before", async () => {
+    const gateway = new FakeWorkerGateway();
+    gateway.stallAfterSec = 0.1;
+    const { host } = harness(
+      [
+        { type: "await-input" },
+        { type: "emit", message: resultMessage(SESSION_ID, 1) },
+        ...ownAnswerBegins,
+        { type: "await-input" },
+        // Quiet past the stall time: the worker cuts the turn.
+        { type: "delay", delayMs: 300 },
+        { type: "emit", message: namelessResult },
+        { type: "emit", message: resultMessage(SESSION_ID, 2) },
+        { type: "await-input" },
+      ],
+      {
+        gateway,
+        timeouts: { interruptGraceMs: 1_000 },
+        wrapRun: (run) =>
+          overriding(holdingInputCheck(30)(run), takesNoInterrupt),
+      },
+    );
+    gateway.enqueue("build in the background");
+    gateway.enqueue("and then this");
+
+    const summary = await host.runLoop();
+
+    expect(summary.turns).toEqual([
+      { turnId: "1", status: "completed", reason: null },
+      {
+        turnId: "2",
+        status: "outcome_unknown",
+        reason: "The engine reported a result it attributed to no input",
+      },
+    ]);
+  });
+
+  test("a turn being parked settles on the engine's own answer's nameless result, as before", async () => {
+    const { gateway, host, log } = harness(
+      [
+        { type: "await-input" },
+        { type: "emit", message: resultMessage(SESSION_ID, 1) },
+        ...ownAnswerBegins,
+        { type: "await-input" },
+        {
+          type: "permissions",
+          requests: [
+            {
+              input: { command: "ls" },
+              requestId: "sdk-ls",
+              tool: "Bash",
+              toolUseId: "toolu_ls",
+            },
+          ],
+        },
+        { type: "delay", delayMs: 30 },
+        { type: "emit", message: namelessResult },
+        { type: "await-input" },
+      ],
+      {
+        timeouts: {
+          drainTimeoutMs: 2_000,
+          heartbeatIntervalMs: 5,
+          questionTimeoutMs: 30_000,
+        },
+        wrapRun: (run) =>
+          overriding(holdingInputCheck(30)(run), takesNoInterrupt),
+      },
+    );
+    gateway.enqueue("build in the background");
+    gateway.enqueue("and then this");
+    const loop = host.runLoop();
+    await eventually(
+      () =>
+        gateway.registrations.length === 1 &&
+        gateway.calls.lastIndexOf("pendingControl") >
+          gateway.calls.indexOf("registerPending"),
+    );
+    gateway.control = {
+      control_id: crypto.randomUUID(),
+      kind: "park",
+      target_turn_id: null,
+      issued_at: new Date().toISOString(),
+    };
+
+    const summary = await loop;
+
+    expect(log).toContain("worker.turn.parking");
+    expect(summary.turns).toEqual([
+      { turnId: "1", status: "completed", reason: null },
+      {
+        turnId: "2",
+        status: "outcome_unknown",
+        reason: "The engine reported a result it attributed to no input",
+      },
+    ]);
+  });
 });
+
+/** An engine that takes an interrupt and goes on with what it was doing. */
+const takesNoInterrupt: Pick<AgentRun, "interrupt"> = {
+  interrupt: async () => ({ stillQueued: [] }),
+};
+
+/** `run` with some of its members replaced. */
+function overriding(run: AgentRun, members: Partial<AgentRun>): AgentRun {
+  return new Proxy(run, {
+    get(target, key, receiver) {
+      if (key in members) return members[key as keyof AgentRun];
+      const value = Reflect.get(target, key, receiver);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+}
 
 /** What an answer the engine gives on its own begins with: a task ended. */
 const ownAnswerBegins: ScriptedStep[] = [

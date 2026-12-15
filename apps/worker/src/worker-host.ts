@@ -73,11 +73,11 @@ import { TurnApprovals } from "./worker-host-approvals.ts";
 import { OwedCapture } from "./worker-host-capture.ts";
 import { WorkerStartup } from "./worker-host-startup.ts";
 import {
-  answersNoTurnInput,
   type Captured,
   CLAIM_RETRY_MS,
   type ClaimedLease,
   clearTurnTimers,
+  concernsTurn,
   ENGINE_EXIT_GRACE_MS,
   frameTurn,
   GATEWAY_RETRY_MS,
@@ -2699,9 +2699,7 @@ export class WorkerHost {
               : event.type === "tool.called"
                 ? publicIsOurs
                 : event.type === "turn.ended" && turn !== undefined
-                  ? (event.turn.inputs.length === 0 &&
-                      !answersNoTurnInput(event.turn, turn)) ||
-                    event.turn.inputs.includes(turn.uuid)
+                  ? concernsTurn(event.turn, turn)
                   : true;
           if (turn?.closed === false && ours) {
             turn.spans.onEvent(event);
@@ -2828,11 +2826,8 @@ export class WorkerHost {
     const turn = this.turn;
     if (turn === undefined) return;
     const attributed = ended.inputs;
-    // A result that names other inputs belongs to a batch this turn is not
-    // part of; one that names nothing settles nothing on its own.
-    if (attributed.length > 0 && !attributed.includes(turn.uuid)) return;
-    // Its cost rides on this turn's own result, as one between turns would.
-    if (answersNoTurnInput(ended, turn)) return;
+    // Its cost, if any, rides on this turn's own result.
+    if (!concernsTurn(ended, turn)) return;
     if (turn.timedOut && attributed.length === 0) {
       // As unproven as no answer at all, and the engine as untrusted.
       this.fail(
