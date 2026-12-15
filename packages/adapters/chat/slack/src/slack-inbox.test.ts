@@ -6,6 +6,7 @@ import {
   type SlackInboxLogger,
   slackConversationKey,
   slackInboundBackoffMs,
+  slackTaskReplyWaitMs,
 } from "./slack-inbox.ts";
 import { createMemorySlackInboundEventStore } from "./testing/slack-fakes.ts";
 
@@ -72,6 +73,51 @@ describe("slackInboundBackoffMs", () => {
     expect([1, 2, 3, 4, 5, 6, 12].map(slackInboundBackoffMs)).toEqual([
       30_000, 60_000, 120_000, 240_000, 300_000, 300_000, 300_000,
     ]);
+  });
+});
+
+describe("slackTaskReplyWaitMs", () => {
+  const warned: unknown[][] = [];
+  const logger: SlackInboxLogger = {
+    info: () => {},
+    warn: (...line) => warned.push(line),
+  };
+
+  test("the wait set is the wait, 0 included, and none set is 30s, whatever the work", () => {
+    for (const open of [true, false]) {
+      expect(
+        slackTaskReplyWaitMs({ taskReplyWaitMs: 0, logger }, open, {}),
+      ).toBe(0);
+      expect(
+        slackTaskReplyWaitMs({ taskReplyWaitMs: 3_600_000, logger }, open, {}),
+      ).toBe(3_600_000);
+      expect(slackTaskReplyWaitMs({ logger }, open, {})).toBe(30_000);
+    }
+    expect(warned).toEqual([]);
+  });
+
+  test("a wait that cannot be read defers a reply of work going on 30s, naming the setting, and is none for work done", () => {
+    let thrown: unknown;
+    try {
+      slackTaskReplyWaitMs({ taskReplyWaitMs: null, logger }, true, {
+        event_id: "Ev1",
+      });
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(SlackInboundDeferred);
+    expect(thrown).toMatchObject({ retryInMs: 30_000, answering: false });
+    expect(warned).toEqual([
+      [
+        "Slack reply of work going on deferred: its wait setting cannot be read",
+        { event_id: "Ev1", setting: "slack_task_reply_wait_sec" },
+      ],
+    ]);
+    warned.length = 0;
+    expect(
+      slackTaskReplyWaitMs({ taskReplyWaitMs: null, logger }, false, {}),
+    ).toBe(0);
+    expect(warned).toEqual([]);
   });
 });
 

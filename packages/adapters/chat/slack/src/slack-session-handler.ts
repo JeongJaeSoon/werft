@@ -81,6 +81,7 @@ import {
   type SlackInboundHandler,
   type SlackInboxLogger,
   slackInboundLastTry,
+  slackTaskReplyWaitMs,
   slackTraceOf,
 } from "./slack-inbox.ts";
 import { mentionsBot, withoutBotMention } from "./slack-mention.ts";
@@ -150,12 +151,8 @@ class SlackLeaseLost extends Error {
   }
 }
 
-/** How long a reply of work going on waits for its judgment. */
-export const SLACK_TASK_REPLY_WAIT_MS = 30_000;
 /** How soon a reply waiting for its judgment is looked at again. */
 export const SLACK_TASK_REPLY_RECHECK_MS = 2_000;
-/** How soon a reply held while its wait cannot be read is looked at again. */
-export const SLACK_TASK_REPLY_UNREAD_RECHECK_MS = 30_000;
 /**
  * How often a mention looks again at work in its thread that is closing, or
  * closed with its link still open: it waits until the link closes or the close
@@ -188,9 +185,7 @@ export type SlackSessionHandlerDeps = BotTalkDeps & {
   boundReplies: BoundReplyStore;
   /**
    * How long a reply of work going on waits for M1's judgment before the
-   * work takes it anyway; SLACK_TASK_REPLY_WAIT_MS when unset. Null while
-   * its setting cannot be read: such a reply waits in the inbox, judged on
-   * no wait nobody chose, and the thread's other events wait behind it.
+   * work takes it anyway; null while unread (`slackTaskReplyWaitMs`).
    */
   taskReplyWaitMs?: number | null;
   /**
@@ -814,21 +809,9 @@ export function createSlackSessionHandler(
         held || (await deps.boundReplies.work(sessionId)) === "open"
           ? "open"
           : "closed";
-      const configuredWaitMs =
-        deps.taskReplyWaitMs === undefined
-          ? SLACK_TASK_REPLY_WAIT_MS
-          : deps.taskReplyWaitMs;
       // A mention of work done waits out its close as it always did.
       if (mentioned && work !== "open") return "current_path";
-      if (work === "open" && configuredWaitMs === null) {
-        deps.logger.warn(
-          "Slack reply of work going on deferred: its wait setting cannot be read",
-          { ...ids, setting: "slack_task_reply_wait_sec" },
-        );
-        throw new SlackInboundDeferred(SLACK_TASK_REPLY_UNREAD_RECHECK_MS);
-      }
-      // Work done is never held for the judgment, so reads no wait.
-      const waitMs = configuredWaitMs ?? 0;
+      const waitMs = slackTaskReplyWaitMs(deps, work === "open", ids);
       // A wait of none: work going on takes its replies as before.
       if (work === "open" && waitMs === 0 && !held) return "current_path";
       // Work stopped or paused takes no reply, so M1 is asked of none not

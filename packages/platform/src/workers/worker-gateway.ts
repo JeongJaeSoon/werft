@@ -767,9 +767,8 @@ export function createWorkerGateway(deps: {
     | "handDropped"
     | "recordDropped"
   >;
-  // Absent or 0, the public registries are relayed as they answer; else
-  // the proxy holds back releases younger than this many days. Asked at
-  // each grant; one that throws refuses the grant, never relays unheld.
+  // Days a public registry's release is held back, asked at each grant (a
+  // throw refuses it); absent or 0, the registries relay as they answer.
   packagesMinReleaseAgeDays?: () => Promise<number>;
   // Whether the session's agent has the public registries on, asked on
   // every request so a switch turned off holds at the next one. Absent,
@@ -2535,14 +2534,12 @@ export function createWorkerGateway(deps: {
           attemptId: result.attemptId,
         });
       }
-      const minReleaseAgeDays = (await deps.packagesMinReleaseAgeDays?.()) ?? 0;
+      const days = (await deps.packagesMinReleaseAgeDays?.()) ?? 0;
       return {
         session_id: result.sessionId,
         attempt_id: result.attemptId,
         upstream,
-        ...(minReleaseAgeDays > 0
-          ? { min_release_age_days: minReleaseAgeDays }
-          : {}),
+        ...(days > 0 ? { min_release_age_days: days } : {}),
       };
     },
 
