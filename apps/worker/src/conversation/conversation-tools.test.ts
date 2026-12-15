@@ -356,16 +356,38 @@ describe("a proposal's grounds and plan", () => {
     }
   });
 
-  test("a read of the turn before grounds nothing in the next", async () => {
-    const { t, decisions } = tools(() => ({ outcome: "read", text: "{}" }));
-    t.hold("key-1", turn);
-    await callOf(t, "key-1", "read_thread");
-    t.release("key-1");
+  test("a read of the turn before, or of an earlier try of the same turn, grounds nothing in the next", async () => {
     const next = {
       turn_id: conversationTurnIdSchema.parse(crypto.randomUUID()),
       lease_id: conversationTurnLeaseIdSchema.parse(crypto.randomUUID()),
     };
-    t.hold("key-1", next);
+    const retry = {
+      turn_id: turn.turn_id,
+      lease_id: conversationTurnLeaseIdSchema.parse(crypto.randomUUID()),
+    };
+    for (const after of [next, retry]) {
+      const { t, decisions } = tools(() => ({ outcome: "read", text: "{}" }));
+      t.hold("key-1", turn);
+      await callOf(t, "key-1", "read_thread");
+      t.release("key-1");
+      t.hold("key-1", after);
+      await callOf(t, "key-1", "propose_task", prepared);
+      expect(decisions).toEqual([
+        expect.objectContaining({
+          decision: expect.objectContaining({ body: proposal.body }),
+        }),
+      ]);
+    }
+  });
+
+  test("an earlier try's turn held again without a release reads anew", async () => {
+    const { t, decisions } = tools(() => ({ outcome: "read", text: "{}" }));
+    t.hold("key-1", turn);
+    await callOf(t, "key-1", "read_thread");
+    t.hold("key-1", {
+      turn_id: turn.turn_id,
+      lease_id: conversationTurnLeaseIdSchema.parse(crypto.randomUUID()),
+    });
     await callOf(t, "key-1", "propose_task", prepared);
     expect(decisions).toEqual([
       expect.objectContaining({
