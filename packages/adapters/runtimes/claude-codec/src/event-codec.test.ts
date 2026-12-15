@@ -198,6 +198,9 @@ describe("claudeEventCodec", () => {
     expect(
       engine({ subtype: "wakeup_dropped", reason: "idle_exit" }),
     ).toBeUndefined();
+    expect(
+      engine({ subtype: "wakeup_fired", at: "2027-01-15T08:00:00.000Z" }),
+    ).toBeUndefined();
     // What a control plane older than a worker's notice stores beside it.
     expect(engine({ subtype: "wakeup_snoozed" })).toEqual({
       name: "wakeup_snoozed",
