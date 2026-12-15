@@ -234,12 +234,12 @@ describe("CREDENTIAL_UNBOUND 안내", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain(
-      "연결되지 않은 자격이 있어 활성화하지 못했습니다",
+      "연결되지 않은 자격이 있어 이 설정을 쓰지 못했습니다",
     );
     expect(alert.textContent).toContain("github/app, slack:bot");
     // Shown in the releases section, where the button was pressed.
     const releases = screen
-      .getByRole("heading", { name: "릴리스", level: 2 })
+      .getByRole("heading", { name: "변경 이력", level: 2 })
       .closest("section") as HTMLElement;
     expect(releases.contains(alert)).toBe(true);
     expect(document.activeElement?.contains(alert)).toBe(true);
@@ -252,7 +252,7 @@ describe("CREDENTIAL_UNBOUND 안내", () => {
     expect(document.activeElement === heading).toBe(true);
     const section = await step();
     expect(
-      within(section).getAllByText("활성화에 필요 · 연결 안 됨").length,
+      within(section).getAllByText("설정을 쓰려면 필요 · 연결 안 됨").length,
     ).toBe(2);
 
     await user.click(
@@ -264,11 +264,11 @@ describe("CREDENTIAL_UNBOUND 안내", () => {
     );
     await within(section).findByText("slack:bot을(를) 연결했습니다.");
 
-    await user.click(screen.getByRole("tab", { name: "릴리스" }));
+    await user.click(screen.getByRole("tab", { name: "변경 이력" }));
     await rollBackToFirst(user);
     expect(await screen.findByText(/되돌렸습니다/)).toBeDefined();
     expect(
-      screen.queryByText("연결되지 않은 자격이 있어 활성화하지 못했습니다"),
+      screen.queryByText("연결되지 않은 자격이 있어 이 설정을 쓰지 못했습니다"),
     ).toBeNull();
     expect(api.calls.filter((c) => c.path.endsWith("/activate")).length).toBe(
       2,
