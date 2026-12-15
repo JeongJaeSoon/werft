@@ -59,7 +59,8 @@ export function createPostgresRoutineRunDownLines(
 }
 
 /**
- * A routine run's first line at the top of its channel, with its [Pause]:
+ * A routine run's first line, with its [Pause], at the top of its channel or
+ * in the thread the routine was made in:
  * written to the outbox once, then read for where Slack put it. A line whose
  * send failed, or may or may not have arrived, is `lost`: it is never sent
  * again, so its run opens no session.
@@ -95,7 +96,7 @@ export function createPostgresRoutineRunNotices(
         installationId: routine.installationId,
         kind: "routine_notice",
         channelId: routine.channelId,
-        threadTs: "",
+        threadTs: routine.threadTs ?? "",
         surfaceUserId: null,
         sessionLinkId: null,
         sessionId: null,

@@ -173,6 +173,11 @@ export type IdentityReading =
        * routine's run: the one agent it reaches, with no person behind it.
        */
       keyAgentId?: string;
+      /**
+       * Set for a routine's run alone: the channel its routine posts in, as
+       * the routine's row has it now.
+       */
+      routineChannelId?: string;
     }
   | {
       status: Extract<
@@ -789,7 +794,26 @@ export function createAuthorizationPolicy(
     if (places.length === 0 || principal.kind === "api_key") return none;
     const same = (a: string | undefined, b: string) =>
       a !== undefined && a.toLowerCase() === b.toLowerCase();
-    if (principal.kind !== "user") return none;
+    if (principal.kind !== "user") {
+      // A routine's run passes the door of the channel its routine posts in,
+      // as the routine's agent, for a decision on one session, and passes no
+      // other: the channel and the agent are the routine row's, read at this
+      // decision. A bot and an installation that names no routine pass none.
+      // Whether the one who made the routine is still in the channel is
+      // asked before each run opens, where Slack can be asked.
+      const channel = reading.routineChannelId;
+      if (channel === undefined || mode !== "inline") return none;
+      return {
+        ...none,
+        seen: places
+          .filter(
+            (place) =>
+              place.channelId === channel &&
+              same(reading.keyAgentId, place.agentId),
+          )
+          .map((place) => place.conversationId),
+      };
+    }
     const members = deps.channelMembers;
     // The signed payload stands in for the member check only; the agent
     // access is checked all the same.

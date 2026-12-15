@@ -230,12 +230,11 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
       return row === undefined ? null : routineOf(row);
     },
 
-    // Only routines made in a channel: one made in a thread is not run yet.
     async due(limit) {
       return rowsOf<RoutineRow>(
         await db.execute(sql`
           SELECT * FROM routines
-          WHERE state = 'on' AND next_run_at <= now() AND thread_ts IS NULL
+          WHERE state = 'on' AND next_run_at <= now()
           ORDER BY next_run_at, id
           LIMIT ${limit}`),
       ).map(routineOf);
