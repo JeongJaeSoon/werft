@@ -110,9 +110,10 @@ describe("HttpConversationTurnSource", () => {
           "no_reply",
           "propose_task",
         ],
-        // By name too: a retry's earlier reads go only to a runtime that
-        // says it takes them.
-        takes: ["reads_first"],
+        // By name too: a retry's earlier reads, and the repository read
+        // tools of the agent's own turn, go only to a runtime that says it
+        // takes them.
+        takes: ["reads_first", "repository_read_tools"],
       },
     });
   });
@@ -180,7 +181,7 @@ describe("HttpConversationTurnSource", () => {
     const { calls, source: s } = source(() =>
       Response.json({ outcome: "read", text: "{}" }),
     );
-    expect(await s.readTool(turn, "read_turns", live)).toEqual({
+    expect(await s.readTool(turn, { tool: "read_turns" }, live)).toEqual({
       outcome: "read",
       text: "{}",
     });
@@ -202,21 +203,49 @@ describe("HttpConversationTurnSource", () => {
       [409, "REQUEST_EXPIRED"],
     ] as const) {
       const { source: refused } = source(() => problem(status, code));
-      expect(await refused.readTool(turn, "read_thread", live)).toEqual({
+      expect(
+        await refused.readTool(turn, { tool: "read_thread" }, live),
+      ).toEqual({
         outcome: "turn_not_held",
       });
     }
     const { source: down } = source(() =>
       problem(503, "BACKEND_UNAVAILABLE", true),
     );
-    await expect(down.readTool(turn, "read_thread", live)).rejects.toThrow(
-      "503",
-    );
+    await expect(
+      down.readTool(turn, { tool: "read_thread" }, live),
+    ).rejects.toThrow("503");
     // An answer off the schema is not handed to the model.
     const { source: odd } = source(() =>
       Response.json({ outcome: "read", text: "x".repeat(20_000) }),
     );
-    await expect(odd.readTool(turn, "read_thread", live)).rejects.toThrow();
+    await expect(
+      odd.readTool(turn, { tool: "read_thread" }, live),
+    ).rejects.toThrow();
+  });
+
+  test("a repository read names the tool and carries its arguments, and its refusal is read as the control host gave it", async () => {
+    let answer = (): Response =>
+      Response.json({ outcome: "read", text: '{"read":"repository_file"}' });
+    const { calls, source: s } = source(() => answer());
+    const args = { repository: "billing", path: "src/retry.ts", from_line: 40 };
+    expect(
+      await s.readTool(turn, { tool: "read_repository_file", args }, live),
+    ).toEqual({ outcome: "read", text: '{"read":"repository_file"}' });
+    expect(calls.map((call) => call.body)).toEqual([
+      {
+        runtime_id: runtimeId,
+        turn_id: turn.turn_id,
+        lease_id: turn.lease_id,
+        tool: "read_repository_file",
+        args,
+      },
+    ]);
+    answer = () =>
+      Response.json({ outcome: "refused", reason: "private_repository" });
+    expect(
+      await s.readTool(turn, { tool: "read_repository_file", args }, live),
+    ).toEqual({ outcome: "refused", reason: "private_repository" });
   });
 
   test("a beat names the runtime and each lease alone and returns the turns lost; any refusal is thrown, never read as lost", async () => {
@@ -327,7 +356,7 @@ describe("what the runtime asks the control host again", () => {
       report: (s: ReturnType<typeof source>["source"]) =>
         s.report(turn, failed),
       readTool: (s: ReturnType<typeof source>["source"]) =>
-        s.readTool(turn, "read_turns", live),
+        s.readTool(turn, { tool: "read_turns" }, live),
       decisionTool: (s: ReturnType<typeof source>["source"]) =>
         s.decisionTool(turn, { tool: "no_reply", reason: "not for me" }, live),
     };
