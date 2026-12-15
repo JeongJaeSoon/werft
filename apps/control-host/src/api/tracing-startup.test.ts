@@ -5,7 +5,10 @@ import {
   parseTracingSettings,
 } from "@werft-ai/observability";
 
-import { warnCollectorOnEgressAllowlist } from "./tracing-startup.ts";
+import {
+  startTelemetryIngest,
+  warnCollectorOnEgressAllowlist,
+} from "./tracing-startup.ts";
 
 const ON = {
   OTEL_TRACES_EXPORTER: "otlp",
@@ -72,5 +75,26 @@ describe("collector on an egress allowlist", () => {
     expect(
       run({ EGRESS_PRIVATE_ALLOWLIST: "collector.internal:4318" }, {} as never),
     ).toEqual({ warned: false, records: [] });
+  });
+});
+
+describe("telemetry ingest", () => {
+  test("with tracing off opens nothing, reads no setting and logs nothing", async () => {
+    const sink = new MemoryLogSink();
+    let reads = 0;
+    const read = async () => {
+      reads += 1;
+      throw new Error("read with tracing off");
+    };
+    const listener = await startTelemetryIngest(
+      parseTracingSettings({}),
+      { ingestSizes: read, traceContent: read },
+      {
+        db: {} as never,
+        logger: createLogger({ sinks: [sink] }),
+        guard: {} as never,
+      },
+    );
+    expect([listener, reads, sink.records]).toEqual([undefined, 0, []]);
   });
 });

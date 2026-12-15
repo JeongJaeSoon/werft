@@ -320,11 +320,11 @@ export type CheckpointProtocol = {
  * installation's ceiling, which is the source's job to enforce.
  */
 export interface ClaimTelemetrySource {
-  claim(workspaceContentMode?: TraceContentMode): ClaimTelemetry;
+  claim(workspaceContentMode?: TraceContentMode): Promise<ClaimTelemetry>;
   /** Undefined while tracing is off. */
   contentMode(
     workspaceContentMode?: TraceContentMode,
-  ): TraceContentMode | undefined;
+  ): Promise<TraceContentMode | undefined>;
 }
 
 export type WorkerGatewayOptions = TurnSettingOptions & {
@@ -2236,7 +2236,7 @@ export function createWorkerGateway(deps: {
             ...(agentMemory ? { agent_memory: true as const } : {}),
             ...(deps.telemetry === undefined
               ? {}
-              : { telemetry: deps.telemetry.claim() }),
+              : { telemetry: await deps.telemetry.claim() }),
           };
         }
       }
@@ -2922,7 +2922,7 @@ export function createWorkerGateway(deps: {
               const coAuthor = result.input
                 ? await turnCoAuthor(fence.sessionId, result.input.actorId)
                 : undefined;
-              const contentMode = deps.telemetry?.contentMode();
+              const contentMode = await deps.telemetry?.contentMode();
               return {
                 input: result.input
                   ? {

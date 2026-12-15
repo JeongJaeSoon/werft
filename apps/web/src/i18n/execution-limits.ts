@@ -280,6 +280,92 @@ export const executionLimitsKo = {
   "limits.closeLinks.refused": "스레드 연결을 닫지 않습니다.",
   "limits.closeLinks.applies": "저장하면 10초 안에 적용됩니다.",
   "limits.closeLinks.saved": "Slack 스레드 연결 설정을 저장했습니다.",
+  "limits.replayBytes.title": "이벤트 다시 보내기 묶음",
+  "limits.replayBytes.hint":
+    "다시 붙은 이벤트 스트림에 지난 이벤트를 한 번에 보내는 크기입니다.",
+  "limits.replayBytes.detail":
+    "보낼 이벤트가 많으면 이 크기씩 나눠 보냅니다. 이벤트 하나가 이보다 크면 그 하나는 그대로 보냅니다. 작게 두면 서버 메모리를 덜 쓰고, 다시 붙은 화면이 따라잡는 데 더 걸립니다.",
+  "limits.replayBytes.label": "묶음 하나의 크기 (바이트)",
+  "limits.replayBytes.unit": "바이트",
+  "limits.replayBytes.value": "{value}바이트",
+  "limits.replayBytes.refused":
+    "새로 여는 이벤트 스트림을 받지 않고, 잠시 뒤 다시 열라고 답합니다.",
+  "limits.replayBytes.applies":
+    "저장하면 10초 안에, 그 뒤에 여는 스트림부터 적용됩니다.",
+  "limits.replayBytes.invalid": "1부터 {max}까지의 정수(바이트)를 적으세요.",
+  "limits.replayBytes.saved": "이벤트 다시 보내기 묶음 크기를 저장했습니다.",
+  "limits.contentMode.title": "트레이스 내용",
+  "limits.contentMode.hint":
+    "프롬프트·답변·도구 입출력을 트레이스에 싣는지 정합니다.",
+  "limits.contentMode.label": "트레이스에 싣는 것",
+  "limits.contentMode.full": "내용까지",
+  "limits.contentMode.metadata": "메타데이터만",
+  "limits.contentMode.options":
+    "내용까지: 프롬프트·답변·도구 입출력이 수집기로 갑니다. 메타데이터만: 내용은 싣지 않고 나머지 트레이스는 그대로 보냅니다.",
+  "limits.contentMode.refused":
+    "트레이스에 내용을 싣지 않습니다. 트레이스는 계속 보냅니다.",
+  "limits.contentMode.applies":
+    "저장하면 10초 안에, 그 뒤에 받는 트레이스와 작업자가 다음에 받는 세션·입력부터 적용됩니다.",
+  "limits.contentMode.saved": "트레이스 내용 설정을 저장했습니다.",
+  "limits.contentBytes.title": "트레이스 내용 하나의 크기",
+  "limits.contentBytes.hint":
+    "트레이스에 싣는 프롬프트·답변·도구 입출력 하나를 받는 크기입니다.",
+  "limits.contentBytes.detail":
+    "이보다 긴 내용은 이 크기까지만 싣습니다. 메타데이터만 보낼 때는 쓰지 않습니다.",
+  "limits.contentBytes.label": "내용 하나의 크기 (바이트)",
+  "limits.contentBytes.unit": "바이트",
+  "limits.contentBytes.value": "{value}바이트",
+  "limits.contentBytes.refused":
+    "트레이스에 내용을 싣지 않습니다. 트레이스는 계속 보냅니다.",
+  "limits.contentBytes.applies":
+    "저장하면 10초 안에, 그 뒤에 세션을 받는 작업자부터 적용됩니다. 이미 돌고 있는 작업자는 받을 때의 값을 씁니다.",
+  "limits.contentBytes.invalid": "1부터 {max}까지의 정수(바이트)를 적으세요.",
+  "limits.contentBytes.saved": "트레이스 내용 하나의 크기를 저장했습니다.",
+  "limits.ingestRequestBytes.title": "트레이스 요청 하나의 크기",
+  "limits.ingestRequestBytes.hint":
+    "작업자가 보내는 트레이스 요청 하나를 받는 크기입니다.",
+  "limits.ingestRequestBytes.detail":
+    "이보다 큰 요청은 받지 않고 413으로 답합니다.",
+  "limits.ingestRequestBytes.label": "요청 하나의 크기 (바이트)",
+  "limits.ingestRequestBytes.unit": "바이트",
+  "limits.ingestRequestBytes.value": "{value}바이트",
+  "limits.ingestRequestBytes.refused":
+    "트레이스를 받지 않고, 잠시 뒤 다시 보내라고 답합니다.",
+  "limits.ingestRequestBytes.applies":
+    "저장하면 10초 안에, 그 뒤에 오는 요청부터 적용됩니다.",
+  "limits.ingestRequestBytes.invalid":
+    "1부터 {max}까지의 정수(바이트)를 적으세요.",
+  "limits.ingestRequestBytes.saved":
+    "트레이스 요청 하나의 크기를 저장했습니다.",
+  "limits.ingestMinuteBytes.title": "작업자 하나의 1분 트레이스",
+  "limits.ingestMinuteBytes.hint":
+    "작업자 하나가 1분 동안 보내는 트레이스를 받는 크기입니다.",
+  "limits.ingestMinuteBytes.detail":
+    "넘으면 그 1분이 끝날 때까지 429와 다시 보낼 때(Retry-After)를 답합니다.",
+  "limits.ingestMinuteBytes.label": "1분에 받는 크기 (바이트)",
+  "limits.ingestMinuteBytes.unit": "바이트",
+  "limits.ingestMinuteBytes.value": "{value}바이트",
+  "limits.ingestMinuteBytes.refused":
+    "트레이스를 받지 않고, 잠시 뒤 다시 보내라고 답합니다.",
+  "limits.ingestMinuteBytes.applies":
+    "저장하면 10초 안에, 그 뒤에 오는 요청부터 적용됩니다.",
+  "limits.ingestMinuteBytes.invalid":
+    "1부터 {max}까지의 정수(바이트)를 적으세요.",
+  "limits.ingestMinuteBytes.saved":
+    "작업자 하나의 1분 트레이스 크기를 저장했습니다.",
+  "limits.traceBytes.title": "트레이스 하나의 크기",
+  "limits.traceBytes.hint": "트레이스 하나에 모이는 span을 받는 크기입니다.",
+  "limits.traceBytes.detail":
+    "넘은 뒤에 오는 그 트레이스의 span은 내용을 빼고 받습니다. 수집기가 받는 트레이스 하나의 크기를 이보다 크게 두세요.",
+  "limits.traceBytes.label": "트레이스 하나의 크기 (바이트)",
+  "limits.traceBytes.unit": "바이트",
+  "limits.traceBytes.value": "{value}바이트",
+  "limits.traceBytes.refused":
+    "트레이스를 받지 않고, 잠시 뒤 다시 보내라고 답합니다.",
+  "limits.traceBytes.applies":
+    "저장하면 10초 안에, 그 뒤에 오는 요청부터 적용됩니다.",
+  "limits.traceBytes.invalid": "1부터 {max}까지의 정수(바이트)를 적으세요.",
+  "limits.traceBytes.saved": "트레이스 하나의 크기를 저장했습니다.",
   "limits.enforce.title": "작업 공간 용량",
   "limits.enforce.hint": "작업자의 작업 공간이 용량을 넘었을 때 할 일입니다.",
   "limits.enforce.label": "용량을 넘으면",
@@ -642,6 +728,94 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.closeLinks.refused": "no thread link is closed.",
     "limits.closeLinks.applies": "A save applies within 10 seconds.",
     "limits.closeLinks.saved": "Saved the Slack thread link setting.",
+    "limits.replayBytes.title": "Event replay batch",
+    "limits.replayBytes.hint":
+      "How much of the missed events a reconnected event stream is sent at once.",
+    "limits.replayBytes.detail":
+      "Many events go in batches of this size. One event larger than this is sent whole. A smaller size uses less server memory and makes a reconnected screen take longer to catch up.",
+    "limits.replayBytes.label": "Size of one batch (bytes)",
+    "limits.replayBytes.unit": "bytes",
+    "limits.replayBytes.value": "{value} bytes",
+    "limits.replayBytes.refused":
+      "no new event stream is opened; it is told to open again shortly.",
+    "limits.replayBytes.applies":
+      "A save applies within 10 seconds, to streams opened after it.",
+    "limits.replayBytes.invalid":
+      "Enter a whole number of bytes from 1 to {max}.",
+    "limits.replayBytes.saved": "Saved the event replay batch size.",
+    "limits.contentMode.title": "Trace content",
+    "limits.contentMode.hint":
+      "Whether prompts, answers and tool input and output go on traces.",
+    "limits.contentMode.label": "What traces carry",
+    "limits.contentMode.full": "Content too",
+    "limits.contentMode.metadata": "Metadata only",
+    "limits.contentMode.options":
+      "Content too: prompts, answers and tool input and output reach the collector. Metadata only: no content goes on traces; the rest of each trace is still sent.",
+    "limits.contentMode.refused":
+      "no content goes on traces; traces are still sent.",
+    "limits.contentMode.applies":
+      "A save applies within 10 seconds, to traces taken after it and to the sessions and input workers take next.",
+    "limits.contentMode.saved": "Saved the trace content setting.",
+    "limits.contentBytes.title": "Size of one trace content",
+    "limits.contentBytes.hint":
+      "How much of one prompt, answer or tool input or output goes on a trace.",
+    "limits.contentBytes.detail":
+      "Longer content goes on up to this size. Not used when only metadata is sent.",
+    "limits.contentBytes.label": "Size of one content (bytes)",
+    "limits.contentBytes.unit": "bytes",
+    "limits.contentBytes.value": "{value} bytes",
+    "limits.contentBytes.refused":
+      "no content goes on traces; traces are still sent.",
+    "limits.contentBytes.applies":
+      "A save applies within 10 seconds, to workers that take a session after it. A worker already running keeps the value it took.",
+    "limits.contentBytes.invalid":
+      "Enter a whole number of bytes from 1 to {max}.",
+    "limits.contentBytes.saved": "Saved the size of one trace content.",
+    "limits.ingestRequestBytes.title": "Size of one trace request",
+    "limits.ingestRequestBytes.hint":
+      "How large one trace request from a worker is taken.",
+    "limits.ingestRequestBytes.detail":
+      "A larger request is not taken and is answered 413.",
+    "limits.ingestRequestBytes.label": "Size of one request (bytes)",
+    "limits.ingestRequestBytes.unit": "bytes",
+    "limits.ingestRequestBytes.value": "{value} bytes",
+    "limits.ingestRequestBytes.refused":
+      "no trace is taken; workers are told to send again shortly.",
+    "limits.ingestRequestBytes.applies":
+      "A save applies within 10 seconds, to requests after it.",
+    "limits.ingestRequestBytes.invalid":
+      "Enter a whole number of bytes from 1 to {max}.",
+    "limits.ingestRequestBytes.saved": "Saved the size of one trace request.",
+    "limits.ingestMinuteBytes.title": "One worker's traces a minute",
+    "limits.ingestMinuteBytes.hint":
+      "How much trace one worker's minute of requests is taken.",
+    "limits.ingestMinuteBytes.detail":
+      "Past it, requests are answered 429 with when to send again (Retry-After) until that minute ends.",
+    "limits.ingestMinuteBytes.label": "Size taken a minute (bytes)",
+    "limits.ingestMinuteBytes.unit": "bytes",
+    "limits.ingestMinuteBytes.value": "{value} bytes",
+    "limits.ingestMinuteBytes.refused":
+      "no trace is taken; workers are told to send again shortly.",
+    "limits.ingestMinuteBytes.applies":
+      "A save applies within 10 seconds, to requests after it.",
+    "limits.ingestMinuteBytes.invalid":
+      "Enter a whole number of bytes from 1 to {max}.",
+    "limits.ingestMinuteBytes.saved":
+      "Saved the size of one worker's traces a minute.",
+    "limits.traceBytes.title": "Size of one trace",
+    "limits.traceBytes.hint": "How much of one trace's spans is taken.",
+    "limits.traceBytes.detail":
+      "Spans of that trace that come after it are taken without their content. Set the collector's size for one trace above this.",
+    "limits.traceBytes.label": "Size of one trace (bytes)",
+    "limits.traceBytes.unit": "bytes",
+    "limits.traceBytes.value": "{value} bytes",
+    "limits.traceBytes.refused":
+      "no trace is taken; workers are told to send again shortly.",
+    "limits.traceBytes.applies":
+      "A save applies within 10 seconds, to requests after it.",
+    "limits.traceBytes.invalid":
+      "Enter a whole number of bytes from 1 to {max}.",
+    "limits.traceBytes.saved": "Saved the size of one trace.",
     "limits.enforce.title": "Workspace size",
     "limits.enforce.hint":
       "What to do when a worker's workspace outgrows its quota.",
@@ -1014,6 +1188,97 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.closeLinks.refused": "スレッドの紐付けを閉じません。",
     "limits.closeLinks.applies": "保存すると 10 秒以内に適用されます。",
     "limits.closeLinks.saved": "Slack スレッドの紐付けの設定を保存しました。",
+    "limits.replayBytes.title": "イベントの再送のまとまり",
+    "limits.replayBytes.hint":
+      "つなぎ直したイベントストリームに、届かなかったイベントを一度に送る大きさです。",
+    "limits.replayBytes.detail":
+      "送るイベントが多ければこの大きさずつ分けて送ります。イベント一つがこれより大きければ、その一つはそのまま送ります。小さくするとサーバーのメモリの使用が減り、つなぎ直した画面が追いつくまでに時間がかかります。",
+    "limits.replayBytes.label": "まとまり一つの大きさ (バイト)",
+    "limits.replayBytes.unit": "バイト",
+    "limits.replayBytes.value": "{value} バイト",
+    "limits.replayBytes.refused":
+      "新しく開くイベントストリームを受け付けず、少し後に開き直すよう答えます。",
+    "limits.replayBytes.applies":
+      "保存すると 10 秒以内に、その後に開くストリームから適用されます。",
+    "limits.replayBytes.invalid":
+      "1 から {max} までの整数 (バイト) を入力してください。",
+    "limits.replayBytes.saved":
+      "イベントの再送のまとまりの大きさを保存しました。",
+    "limits.contentMode.title": "トレースの内容",
+    "limits.contentMode.hint":
+      "プロンプト・回答・ツールの入出力をトレースに載せるかを決めます。",
+    "limits.contentMode.label": "トレースに載せるもの",
+    "limits.contentMode.full": "内容まで",
+    "limits.contentMode.metadata": "メタデータだけ",
+    "limits.contentMode.options":
+      "内容まで: プロンプト・回答・ツールの入出力が collector に送られます。メタデータだけ: 内容は載せず、トレースの残りはそのまま送ります。",
+    "limits.contentMode.refused":
+      "トレースに内容を載せません。トレースは送り続けます。",
+    "limits.contentMode.applies":
+      "保存すると 10 秒以内に、その後に受け取るトレースと、worker が次に受け取るセッション・入力から適用されます。",
+    "limits.contentMode.saved": "トレースの内容の設定を保存しました。",
+    "limits.contentBytes.title": "トレースの内容一つの大きさ",
+    "limits.contentBytes.hint":
+      "トレースに載せるプロンプト・回答・ツールの入出力一つを受け付ける大きさです。",
+    "limits.contentBytes.detail":
+      "これより長い内容はこの大きさまでだけ載せます。メタデータだけを送るときは使いません。",
+    "limits.contentBytes.label": "内容一つの大きさ (バイト)",
+    "limits.contentBytes.unit": "バイト",
+    "limits.contentBytes.value": "{value} バイト",
+    "limits.contentBytes.refused":
+      "トレースに内容を載せません。トレースは送り続けます。",
+    "limits.contentBytes.applies":
+      "保存すると 10 秒以内に、その後にセッションを受け取る worker から適用されます。すでに動いている worker は受け取ったときの値を使います。",
+    "limits.contentBytes.invalid":
+      "1 から {max} までの整数 (バイト) を入力してください。",
+    "limits.contentBytes.saved": "トレースの内容一つの大きさを保存しました。",
+    "limits.ingestRequestBytes.title": "トレースの要求一つの大きさ",
+    "limits.ingestRequestBytes.hint":
+      "worker が送るトレースの要求一つを受け付ける大きさです。",
+    "limits.ingestRequestBytes.detail":
+      "これより大きい要求は受け付けず、413 で答えます。",
+    "limits.ingestRequestBytes.label": "要求一つの大きさ (バイト)",
+    "limits.ingestRequestBytes.unit": "バイト",
+    "limits.ingestRequestBytes.value": "{value} バイト",
+    "limits.ingestRequestBytes.refused":
+      "トレースを受け付けず、少し後に送り直すよう答えます。",
+    "limits.ingestRequestBytes.applies":
+      "保存すると 10 秒以内に、その後に来る要求から適用されます。",
+    "limits.ingestRequestBytes.invalid":
+      "1 から {max} までの整数 (バイト) を入力してください。",
+    "limits.ingestRequestBytes.saved":
+      "トレースの要求一つの大きさを保存しました。",
+    "limits.ingestMinuteBytes.title": "worker 一つの 1 分のトレース",
+    "limits.ingestMinuteBytes.hint":
+      "worker 一つが 1 分間に送るトレースを受け付ける大きさです。",
+    "limits.ingestMinuteBytes.detail":
+      "超えると、その 1 分が終わるまで 429 と送り直す時刻 (Retry-After) を答えます。",
+    "limits.ingestMinuteBytes.label": "1 分に受け付ける大きさ (バイト)",
+    "limits.ingestMinuteBytes.unit": "バイト",
+    "limits.ingestMinuteBytes.value": "{value} バイト",
+    "limits.ingestMinuteBytes.refused":
+      "トレースを受け付けず、少し後に送り直すよう答えます。",
+    "limits.ingestMinuteBytes.applies":
+      "保存すると 10 秒以内に、その後に来る要求から適用されます。",
+    "limits.ingestMinuteBytes.invalid":
+      "1 から {max} までの整数 (バイト) を入力してください。",
+    "limits.ingestMinuteBytes.saved":
+      "worker 一つの 1 分のトレースの大きさを保存しました。",
+    "limits.traceBytes.title": "トレース一つの大きさ",
+    "limits.traceBytes.hint":
+      "トレース一つに集まる span を受け付ける大きさです。",
+    "limits.traceBytes.detail":
+      "超えた後に来るそのトレースの span は、内容を除いて受け付けます。collector が受け付けるトレース一つの大きさをこれより大きくしてください。",
+    "limits.traceBytes.label": "トレース一つの大きさ (バイト)",
+    "limits.traceBytes.unit": "バイト",
+    "limits.traceBytes.value": "{value} バイト",
+    "limits.traceBytes.refused":
+      "トレースを受け付けず、少し後に送り直すよう答えます。",
+    "limits.traceBytes.applies":
+      "保存すると 10 秒以内に、その後に来る要求から適用されます。",
+    "limits.traceBytes.invalid":
+      "1 から {max} までの整数 (バイト) を入力してください。",
+    "limits.traceBytes.saved": "トレース一つの大きさを保存しました。",
     "limits.enforce.title": "作業領域の容量",
     "limits.enforce.hint": "worker の作業領域が容量を超えたときの動作です。",
     "limits.enforce.label": "容量を超えたら",
