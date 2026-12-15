@@ -8,8 +8,10 @@ import { SLACK_UNHEARD_REASON_VALUES } from "../surface/slack/slack-audience.ts"
 
 export {
   FOLLOW_UP_END_REASON_VALUES,
+  FOLLOW_UP_HOLD_REASON_VALUES,
   FOLLOW_UP_STATE_VALUES,
   type FollowUpEndReason,
+  type FollowUpHoldReason,
   type FollowUpState,
 } from "./follow-up-states.ts";
 
@@ -23,6 +25,8 @@ export const FOLLOW_UP_SET_REFUSAL_VALUES = [
   ...SLACK_UNHEARD_REASON_VALUES,
   "budget_refused",
   "waits_for_person",
+  // No person posted in the thread for a week.
+  "thread_quiet",
   // A person cancelled the follow-up that woke the turn: their cancel ends
   // the chain.
   "cancelled_by_person",
