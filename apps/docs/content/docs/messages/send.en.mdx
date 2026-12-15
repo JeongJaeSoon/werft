@@ -78,7 +78,7 @@ Judge turn completion solely from the five terminal `status` values (`completed`
 File attachments on messages are not supported yet. The request body accepts a single UTF-8 text field (`message`) up to 32,768 bytes.
 </Callout>
 
-Messages exceeding 32,768 UTF-8 bytes fail with `413 PAYLOAD_TOO_LARGE`. To share files with the agent, commit them to the session's repository and reference their paths in the message. In a session started without a repository, the agent must attach that repository before reading files ([Sessions without a repository](/sessions/without-repository)).
+Messages exceeding 32,768 UTF-8 bytes fail with `413 PAYLOAD_TOO_LARGE`. To share files with the agent, commit them to the session's repository and reference their paths in the message. In a session started without a repository, the agent must attach that repository before reading files ([Sessions without a repository](/sessions/start#without-repository)).
 
 ## When a message is rejected
 
