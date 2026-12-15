@@ -32,7 +32,52 @@ export type EgressForwardRead = {
     tokenHash: Uint8Array;
     host: string;
     port: number;
+    /**
+     * The asking proxy holds an entry's methods and paths. Without it an
+     * address any entry narrows is unlisted.
+     */
+    entryRules: boolean;
   }): Promise<EgressForwardFinding>;
+  /**
+   * Whose attempt a live token is, with the turn it runs now and the
+   * binding the token holds as stored; null when unknown, revoked or
+   * expired. Reads only.
+   */
+  identity(input: {
+    tokenHash: Uint8Array;
+  }): Promise<EgressTokenIdentity | null>;
+};
+
+export type EgressTokenIdentity = {
+  workspaceId: string | null;
+  sessionId: string;
+  attemptId: string;
+  /** The public turn id: the running turn's place in its session. */
+  turnSequence: number | null;
+  agentId: string | null;
+  binding: string | null;
+};
+
+/**
+ * What marking the attempt's open turn found: `marked`, by this question or
+ * an earlier one of the turn; `no_turn`, the attempt has no turn open (it is
+ * starting, or between turns); `stale`, the attempt no longer holds its
+ * session, and nothing was written.
+ */
+export type EgressForwardMarkOutcome = "marked" | "no_turn" | "stale";
+
+/**
+ * The record a turn keeps once a call was let out to an address its
+ * workspace allows while it was its attempt's open turn: what such a call did
+ * outside is known to no one here, so a turn cut off after one is not a turn
+ * that touched nothing. Written before the allow is answered, once a turn,
+ * under the attempt's fence.
+ */
+export type EgressForwardMark = {
+  mark(input: {
+    sessionId: string;
+    attemptId: string;
+  }): Promise<EgressForwardMarkOutcome>;
 };
 
 /** What the token's source address finds: held to the first one that asked. */

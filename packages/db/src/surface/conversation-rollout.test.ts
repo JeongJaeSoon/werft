@@ -177,6 +177,15 @@ async function buffered(): Promise<number> {
   return rows[0]?.count ?? 0;
 }
 
+/** The agent's unlistened tally, every channel summed. */
+async function unlistenedTally(): Promise<number> {
+  const { rows } = await client.query<{ count: number }>(
+    "SELECT coalesce(sum(unlistened_count), 0)::int AS count FROM judgment_channel_tallies WHERE agent_id = $1",
+    [agentId],
+  );
+  return rows[0]?.count ?? 0;
+}
+
 async function rolloutReceipts() {
   const { rows } = await client.query<{
     result: Record<string, unknown>;
@@ -191,7 +200,7 @@ async function rolloutReceipts() {
   return rows;
 }
 
-// docs/architecture/state-machines.md, 4. rollout 스위치: every cell of the
+// The rollout switch machine: every cell of the
 // value held × the value asked × who asks, each on an agent of its own in one
 // database. A revoked install varies across the cells and is asked about by
 // none of them.
@@ -280,6 +289,7 @@ describe("the conversation switch", () => {
             receipts: await rolloutReceipts(),
             held,
             buffered: await buffered(),
+            unlistened: await unlistenedTally(),
             turns: {
               queued: await turnNow(turns.queued),
               unqueued: await turnNow(turns.unqueued),
@@ -333,6 +343,8 @@ describe("the conversation switch", () => {
                 : [],
               held: from === "off" ? 0 : 2,
               buffered: held - dropped,
+              // Each post a switch to off removed is counted, none more.
+              unlistened: dropped,
               turns: {
                 queued: lowers
                   ? {
@@ -518,7 +530,7 @@ async function endReasonOf(id: string) {
   return rows[0]?.end_reason;
 }
 
-// docs/architecture/state-machines.md, 4. rollout 스위치: what leaving on cancels.
+// The rollout switch machine: what leaving on cancels.
 describe("lowering from on", () => {
   test("a turn cancelled before it was queued is never queued, and its outcome reads as rollout_lowered", async () => {
     await set("shadow");
@@ -657,7 +669,7 @@ async function threadLines() {
 
 const OFF_EN = SLACK_NOTICE_MESSAGES.en.rolloutLowered;
 
-// docs/architecture/state-machines.md, 4. rollout 스위치: the line a thread of
+// The rollout switch machine: the line a thread of
 // cancelled turns is told.
 describe("telling the threads of cancelled turns", () => {
   beforeEach(async () => {
@@ -979,7 +991,7 @@ describe("agents as the switch holds them", () => {
   });
 });
 
-// docs/architecture/state-machines.md, 개인 대화 설정.
+// The personal conversation setting machine.
 describe("the agent's one-to-one conversations", () => {
   const principalOf = (userId: string): Principal => ({
     ownerId: ws.id,

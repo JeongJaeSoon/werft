@@ -16,7 +16,7 @@ Pin deployment inputs by digest rather than moving tags. Published images are in
 | --- | --- | --- | --- |
 | Images | `ghcr.io/jeongjaesoon/werft-control-host`, `werft-worker`, `werft-egress-proxy` | Tag `main-<12>` | Tag `v<version>` |
 | Helm chart | `oci://ghcr.io/jeongjaesoon/werft` | Version `<Chart.yaml version>-main-<12>` (only for commits that publish a chart) | Version `<version>` (without `v`) |
-| SDK | npm `@werft-ai/sdk` | Published separately from main images. Check the published version in [SDK installation](/getting-started/install) | Check the SDK release version separately |
+| SDK | npm `@werft-ai/sdk` | Published separately from main images. Check the published version in [SDK installation](/getting-started/quickstart) | Check the SDK release version separately |
 
 Images are indexes containing `linux/amd64` and `linux/arm64`; pin installations by digest. Charts include the three image digests and worker runtime. Packages are downloadable without signing in. `<12>` is the first 12 characters of the commit SHA. Main versions have no meaningful ordering: select the commit of a successful Images workflow run (for a chart, one whose run also published the chart) and specify it exactly.
 
@@ -67,7 +67,7 @@ A `main` merge publishes images (a documentation-only push does not), but the ch
 
 Published charts include all three image digests and worker runtime. The Claude worker image's `images.workers` entry (repository, digest, runtime, `releasedAt`) is also in the chart's `files/release-images.json`, beside `files/next-workers.jq`, which builds the next values from them. Repeating these in installation values or using `--reuse-values` overrides the next chart's new values. Worker runtime consists of engine/SDK/CLI/profile digest scheme; it is distinct from the image digest.
 
-Published charts also carry test dependency examples under `examples/`. `test-deps.yaml` is PostgreSQL 16 and a LocalStack S3 that meets the `locked` contract, and `values-test.yaml` is the minimal values that install the chart over them. Neither is for production, as their first line says. Charts up to `v0.4.0` do not have them. [Test database and object store for the chart](/run-server/self-hosting/try-chart-dependencies) shows how to use them.
+Published charts also carry test dependency examples under `examples/`. `test-deps.yaml` is PostgreSQL 16 and a LocalStack S3 that meets the `locked` contract, and `values-test.yaml` is the minimal values that install the chart over them. Neither is for production, as their first line says. Charts up to `v0.4.0` do not have them. [Test database and object store for the chart](/run-server/self-hosting/try-locally#3-chart-시험용-db와-object-store) shows how to use them.
 
 Nonempty `unverifiedSources` can mean the corresponding Debian sources were not actually archived. Do not treat this as the source-archive guarantee of an official release. Old `main-<12>` images from before multi-architecture publication may contain only amd64; check index platforms on ARM servers too. Do not combine three digests into a deployment set if publication is incomplete or a lookup failed.
 
@@ -85,7 +85,7 @@ GitHub Releases for `v*` include `werft-test-ops-<tag>.tar.gz`, containing Compo
 <a id="직접-빌드한-이미지의-runtime" />
 ## Runtime of custom-built images
 
-API and slack roles read current/previous worker runtime combinations from `WORKER_IMAGE_RUNTIME` and `WORKER_IMAGE_PREVIOUS_RUNTIME`. Do not type these manually: copy the `runtime` field from the worker digest JSON produced by images.yml (`{"engine":…,"sdkVersion":…,"cliVersion":…,"profileDigestScheme":…}`). The only current `engine` is `claude`; other names fail chart rendering with `images.worker.runtime.engine must be one of: claude`. Custom-built images lack that JSON. Extract it with the same command as images.yml:
+API and slack roles read current/previous worker runtime combinations from `WORKER_IMAGE_RUNTIME` and `WORKER_IMAGE_PREVIOUS_RUNTIME`. Do not type these manually: copy the `runtime` field from the worker digest JSON produced by images.yml (`{"engine":…,"sdkVersion":…,"cliVersion":…,"profileDigestScheme":…}`). When a release's runtime also carries `restorableRuntimes`, which the image does not print, keep it ([configuration reference](/run-server/self-hosting/reference/configuration)). The only current `engine` is `claude`; other names fail chart rendering with `images.worker.runtime.engine must be one of: claude`. Custom-built images lack that JSON. Extract it with the same command as images.yml:
 
 ```bash
 docker run --rm -i --network none --entrypoint bun <worker-image> \

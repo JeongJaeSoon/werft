@@ -6,6 +6,7 @@ import {
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   createCheckpointCollector,
+  InstallationConfigUnavailableError,
   purgeDeletedSessions,
 } from "@werft-ai/platform";
 import {
@@ -20,6 +21,7 @@ import {
   checkpointStorageConfigFromEnv,
 } from "../api/checkpoints.ts";
 import { openJobDatabase } from "../job-database.ts";
+import { installationConfigOf } from "../wiring/installation-config.ts";
 import { exitWithJob, openJobConnections } from "./one-shot-job.ts";
 
 type Stores = {
@@ -33,8 +35,11 @@ type Stores = {
  * One purge pass, then exit, on the API image with the API's object store
  * settings: each session deleted as long unused whose restore days ran out
  * loses its objects, then its content rows, and keeps its skeleton and a
- * receipt. It reads no setting: a session is deleted only while the cleanup
- * is on, and one already deleted is purged whatever the setting says since.
+ * receipt. It reads the cleanup's setting once, before it touches anything,
+ * and only so: a run that cannot read it deletes nothing and exits 1, and the
+ * next run that can purges the same sessions. Its value is not used: a
+ * session is deleted only while the cleanup is on, and one already deleted
+ * is purged whatever the setting says since.
  *
  * Read: the API's checkpoint storage variables (checkpoints.ts) and
  * `DATABASE_URL`. A deployment that is `unversioned` or has its object store
@@ -68,6 +73,18 @@ export async function runSessionPurge(input: {
     databaseUrl,
   });
   try {
+    try {
+      await installationConfigOf(stores.db, logger).get(
+        "session_cleanup_after_days",
+      );
+    } catch (error) {
+      if (!(error instanceof InstallationConfigUnavailableError)) throw error;
+      logger.error("Session purge refused: its setting cannot be read", {
+        error: error.message,
+        setting: error.key,
+      });
+      return 1;
+    }
     const run = await purgeDeletedSessions({
       steps: createPostgresSessionPurge(stores.db),
       objects: locked === null ? null : stores.objects,

@@ -33,6 +33,7 @@ export {
   expireByAuditRetention,
   pastAuditRetention,
 } from "./authz-decisions.ts";
+export { lockUnboundRefs } from "./credential-bindings.ts";
 export { dmTopicLinkedSince } from "./dm-topic-links.ts";
 export { ENV_START_RETENTION_MS, plainEnvOf } from "./env-variables.ts";
 export {
@@ -40,6 +41,7 @@ export {
   teamKeepsAdmin,
 } from "./managing-team-keep-one.ts";
 export {
+  enqueueReleaseUnappliedNotices,
   enqueueRuntimeRetiredNotices,
   enqueueWorkerImageReplacedNotices,
 } from "./model-cut-notices.ts";
@@ -57,6 +59,7 @@ export {
   lockPreviewManager,
   lockRequester,
   lockSessionReach,
+  NO_REQUESTER,
   type Requester,
 } from "./requester-locks.ts";
 export {

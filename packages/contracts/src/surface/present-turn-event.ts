@@ -13,6 +13,8 @@ import {
   unrestoredPathsOf,
 } from "../api/neutral-event.ts";
 import type { SessionStatus } from "../api/session.ts";
+import { costUsdSchema, noticeUsd } from "../domain/cost.ts";
+import { TURN_WORKER_GONE_REASON } from "../worker-protocol/turn-reasons.ts";
 
 /*
  * Says in words what one session event is, for every surface that shows a
@@ -45,11 +47,13 @@ export type TurnEventMessageKey =
   | "session.event.error.modelConnectionRemoved"
   | "session.event.error.budgetAccountUser"
   | "session.event.error.budgetAccountTeam"
+  | "session.event.error.budgetReserve"
   | "session.event.error.sessionSpend"
   | "session.event.error.sessionUnknownPriceTokens"
   | "session.event.noCapacity"
   | "session.event.noCapacityPaused"
   | "session.event.workerOwnershipLost"
+  | "session.event.workerGone"
   | "session.event.modelMigrated"
   | "session.event.workerImageReplaced"
   | "session.event.checkpointRestoreFallback"
@@ -546,9 +550,17 @@ function present(
         };
       }
       if (data.code === "WORKER_OWNERSHIP_LOST") {
+        // One code for both ends: the turn's reason says which. A status
+        // from before the field names none, and reads as the lost lease.
         return {
           label: message("session.event.kind.status"),
-          summary: [message("session.event.workerOwnershipLost")],
+          summary: [
+            message(
+              data.terminal_reason === TURN_WORKER_GONE_REASON
+                ? "session.event.workerGone"
+                : "session.event.workerOwnershipLost",
+            ),
+          ],
           error: true,
         };
       }
@@ -602,14 +614,21 @@ function present(
         data.code === "BUDGET_EXCEEDED" &&
         (data.budget_owner === "user" || data.budget_owner === "team")
       ) {
+        // Only the call's reserve took the account over its line; an event
+        // an older image wrote keeps none and reads as the limit reached.
+        const reserve = costUsdSchema.safeParse(data.reserve_cost_usd);
         return {
           label: message("session.event.kind.error"),
           summary: [
-            message(
-              data.budget_owner === "user"
-                ? "session.event.error.budgetAccountUser"
-                : "session.event.error.budgetAccountTeam",
-            ),
+            reserve.success
+              ? message("session.event.error.budgetReserve", {
+                  cost: noticeUsd(Number(reserve.data)),
+                })
+              : message(
+                  data.budget_owner === "user"
+                    ? "session.event.error.budgetAccountUser"
+                    : "session.event.error.budgetAccountTeam",
+                ),
           ],
           error: true,
         };

@@ -6,7 +6,7 @@
 - 주인이 아닌 폴더가 표를 읽어야 하면, 주인 폴더의 `index.ts`가 내는 함수를 부릅니다.
 - `tests/module-map.test.ts`의 M5가 이 표를 `schema.ts`와 맞춥니다. 주인이 아닌 폴더의 쓰기와 읽기는 시험이 찾지 않고 리뷰가 봅니다.
 - 표를 더하는 PR은 같은 PR에서 이 표에 줄을 더합니다.
-- 표는 주인 폴더의 `schema.ts`에 선언합니다. `sessions`는 `schema.ts`·`schema-executions.ts`·`schema-achievements.ts`·`schema-cleanups.ts`로, `extensions`는 `skills`·`bundles`·`mcp` 아래의 `schema.ts`로 나눕니다. `packages/db/src/schema.ts`는 이 파일들을 `export *`로 모으기만 하고, 여러 폴더가 함께 쓰는 열 타입과 enum은 `packages/db/src/schema-shared.ts`에 둡니다.
+- 표는 주인 폴더의 `schema.ts`에 선언합니다. `sessions`는 `schema.ts`·`schema-executions.ts`·`schema-achievements.ts`·`schema-cleanups.ts`·`schema-forks.ts`로, `conversations`는 `schema.ts`·`schema-follow-ups.ts`로, `extensions`는 `skills`·`bundles`·`mcp` 아래의 `schema.ts`로 나눕니다. `packages/db/src/schema.ts`는 이 파일들을 `export *`로 모으기만 하고, 여러 폴더가 함께 쓰는 열 타입과 enum은 `packages/db/src/schema-shared.ts`에 둡니다.
 
 주인은 지금 그 표에 가장 많이 쓰는 폴더로 정했습니다. 설계가 다른 주인을 정한 표와, 아무 폴더도 쓰지 않는 표(trigger가 쓰거나 이전 기능의 표)는 비고에 그 까닭을 적었습니다.
 
@@ -60,11 +60,13 @@
 | `channel_summary_lines` | `conversations` | Wache |
 | `channel_summary_versions` | `conversations` | Wache |
 | `conversation_engagements` | `conversations` | Wache |
+| `conversation_follow_ups` | `conversations` | Wache. 에이전트의 턴이 스레드에 건 "나중에 다시 확인" 한 줄. 한 스레드에 걸린 것은 하나이고 다시 걸면 앞의 것이 바뀐다. 메모는 걸려 있는 동안만 남는다. 건 턴이나 깬 턴이 지워지면 같이 지워진다 |
 | `conversation_inputs` | `conversations` | Wache |
 | `conversation_runtime_reports` | `conversations` | Wache |
 | `conversation_topics` | `conversations` | Wache |
 | `conversation_turn_permits` | `conversations` | Wache |
 | `conversation_turn_queue` | `conversations` | Wache |
+| `conversation_turn_repository_reads` | `conversations` | Wache. 에이전트가 스스로 도는 턴이 읽은 저장소 위치(저장소, 종류, 경로나 번호, commit)만 적고 읽은 내용도 요약도 없다. 턴이 지워지면 같이 지워진다 |
 | `conversation_turn_sessions` | `conversations` | Wache |
 | `conversation_turns` | `conversations` | Wache |
 | `conversations` | `conversations` | Wache |
@@ -119,6 +121,8 @@
 | `memory_revisions` | `memory` | Logbuch. 파일의 revision. `memory/memory-store.ts`가 쓴다 |
 | `memory_tombstones` | `memory` | Logbuch. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
 | `memory_workspace_settings` | `memory` | Logbuch. 워크스페이스의 기억 상한. 턴을 내줄 때와 거둘 때 읽는다(`memory/ceiling.ts`, `memory/memory-store.ts`) |
+| `routine_runs` | `routines` | Wache. routine의 정해진 시각마다 한 줄(돈 회차, 또는 건너뜀과 그 까닭). 한 routine에 열린 회차는 하나다. 스레드 모드의 회차들은 같은 세션을 가리킬 수 있다 |
+| `routines` | `routines` | Wache. 정해진 시간 실행. 지워도 행은 남고(`state = 'deleted'`) 회차 기록이 그 아래 남는다 |
 | `secret_values` | `secrets` | Kiel |
 | `achievement_categories` | `sessions` | Kiel |
 | `achievement_judgment_exchanges` | `sessions` | Kiel. proxy가 연 판정 호출. 보고나 추정 정산이 지운다 |
@@ -136,6 +140,10 @@
 | `control_intents` | `sessions` | Kiel |
 | `egress_allow_request_agents` | `sessions` | Kiel. 허용 요청에 붙은 에이전트 하나의 요청(누가, 한 줄 메모, 요청할 때 옮겨 적은 처음·마지막 막힌 때와 기록된 막힌 turn 수)(`sessions/egress-allow-requests.ts`) |
 | `egress_allow_requests` | `sessions` | Kiel. 막힌 host:port의 허용 요청. 주소마다 열린 줄은 하나이고, 관리자가 허용하거나 돌려보내면 닫힌 채 남는다(`sessions/egress-allow-requests.ts`) |
+| `egress_bundle_entries` | `sessions` | Kiel. 묶음의 주소 항목(허용·차단, host:port, 메서드와 경로 칸, 공개·사설). 차단이 허용을 이긴다. 옛 표 `workspace_egress_destinations`의 행이 지워지면 trigger가 그 워크스페이스 모든 묶음에서 같은 host:port의 허용을 지운다(`sessions/egress-destinations.ts`) |
+| `egress_bundle_places` | `sessions` | Kiel. 묶음을 붙인 곳: 워크스페이스 전체(에이전트 없음) 또는 에이전트 하나(`sessions/egress-destinations.ts`) |
+| `egress_bundles` | `sessions` | Kiel. 이름 붙은 주소 묶음. 붙인 곳이 없으면 아무것도 열지 않는다. 콘솔의 옛 꼴 행은 "default"(워크스페이스 전체)와 "agent:<에이전트 id>" 묶음에 든다(`sessions/egress-destinations.ts`) |
+| `egress_cas` | `sessions` | Kiel. 풀어 보는 HTTPS에 쓰는 설치의 인증 기관(CA). 서명하는 것 하나(`current`), 넘겨받을 것 하나(`next`), 물러난 것(`retired`, 공개 인증서만 24시간). 개인키는 master key로 봉해 두고, 봉한 키 칸은 `sessions/egress-ca.ts`만 읽는다 |
 | `egress_denials` | `sessions` | Kiel |
 | `events` | `sessions` | Kiel |
 | `executions` | `sessions` | Kiel |
@@ -159,6 +167,7 @@
 | `session_cleanups` | `sessions` | Kiel |
 | `session_commit_attributions` | `sessions` | Kiel |
 | `session_event_archives` | `sessions` | Kiel |
+| `session_forks` | `sessions` | Kiel |
 | `session_outcomes` | `sessions` | Kiel |
 | `session_repository_attachments` | `sessions` | Kiel |
 | `session_repository_pins` | `sessions` | Kiel |
@@ -182,7 +191,7 @@
 | `worker_image_refusals` | `sessions` | Kiel |
 | `worker_launches` | `sessions` | Kiel |
 | `workers` | `sessions` | Kiel |
-| `workspace_egress_destinations` | `sessions` | Kiel. 워크스페이스의 허용한 주소(host:port, 워크스페이스 전체 또는 에이전트 하나). 워크스페이스 owner·admin이 더하고 빼며 receipt를 남긴다(`sessions/egress-destinations.ts`) |
+| `workspace_egress_destinations` | `sessions` | Kiel. 묶음 전의 허용 주소. 옛 image만 읽고 쓴다. 이 판은 콘솔에서 항목을 뺄 때 같은 붙인 곳의 행을 지우기만 하고, 다음 릴리스가 표와 trigger를 지운다(`sessions/egress-destinations.ts`) |
 | `conversation_judgments` | `surface` | Wache |
 | `deleted_sources` | `surface` | Wache |
 | `edited_sources` | `surface` | Wache |

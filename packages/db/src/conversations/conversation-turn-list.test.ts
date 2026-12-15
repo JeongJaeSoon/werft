@@ -861,6 +861,7 @@ describe("an agent's conversation turns, for its admins", () => {
         "place",
         "read_tools",
         "refusal",
+        "refusal_reserve_cost_usd",
         "requester",
         "slack_thread",
         "started_at",
@@ -1148,6 +1149,49 @@ describe("an agent's conversation turns, for its admins", () => {
     ).toEqual(want);
   });
 
+  test("lists a refused call's reserve cost only when the reserve alone took the account over its line, not with a model of unknown price beside", async () => {
+    const conversationId = await conversation(AGENT, PUBLIC);
+    const place = await topic(AGENT, conversationId, PUBLIC);
+    const cases = [
+      // [refused_by, unknown_price_too, listed]
+      ["budget", false, "0.056832"],
+      ["budget", null, "0.056832"],
+      ["budget", true, null],
+      ["unknown_price_tokens", false, null],
+    ] as const;
+    const want = new Map<string, string | null>();
+    let second = 0;
+    for (const [refusedBy, unknownPriceToo, listed] of cases) {
+      second += 1;
+      const id = await turn({
+        conversationId,
+        topicId: place.id,
+        at: `2026-11-25 10:00:${String(second).padStart(2, "0")}+00`,
+      });
+      await client.query(
+        "UPDATE conversation_turns SET state = 'no_decision', decision = NULL WHERE id = $1",
+        [id],
+      );
+      await client.query(
+        `UPDATE conversation_turn_permits SET refusal = 'budget',
+          refused_by = $2, unknown_price_too = $3,
+          refused_reserve_cost_usd = 0.056832
+         WHERE turn_id = $1`,
+        [id, refusedBy, unknownPriceToo],
+      );
+      want.set(id, listed);
+    }
+    const page = await read(null);
+    expect(
+      new Map(
+        page.items.map((item) => [
+          item.id as string,
+          item.refusal_reserve_cost_usd,
+        ]),
+      ),
+    ).toEqual(want);
+  });
+
   test("names the read tools a turn used, first used first; a permit from before names none known", async () => {
     const conversationId = await conversation(AGENT, PUBLIC);
     const place = await topic(AGENT, conversationId, PUBLIC);
@@ -1238,6 +1282,39 @@ describe("an agent's conversation turns, for its admins", () => {
         workspaceId: WORKSPACE,
         agentId: AGENT,
         turnId: conversationTurnIdSchema.parse(ids.quiet),
+      }),
+    ).toBeNull();
+  });
+
+  test("a routine's run is not listed, nor read by its id; a person's turn beside it is", async () => {
+    const conversationId = await conversation(AGENT, PUBLIC);
+    const place = await topic(AGENT, conversationId, PUBLIC);
+    const asked = await turn({
+      conversationId,
+      topicId: place.id,
+      at: "2026-11-25 10:00:01+00",
+    });
+    const run = await turn({
+      conversationId,
+      topicId: place.id,
+      at: "2026-11-25 10:00:02+00",
+      requester: { kind: "routine", id: randomUUID() },
+    });
+    await client.query(
+      "DELETE FROM conversation_turn_permits WHERE turn_id = $1",
+      [run],
+    );
+    await client.query(
+      "UPDATE conversation_turns SET origin = 'routine_run' WHERE id = $1",
+      [run],
+    );
+    const page = await read();
+    expect(page.items.map((item): string => item.id)).toEqual([asked]);
+    expect(
+      await store().turn({
+        workspaceId: WORKSPACE,
+        agentId: AGENT,
+        turnId: conversationTurnIdSchema.parse(run),
       }),
     ).toBeNull();
   });
@@ -1343,6 +1420,7 @@ describe("one conversation turn, with what it answered", () => {
     };
     const skipped = await proposing("open_proposal");
     const proposed = await proposing("proposed");
+    const proposalId = randomUUID();
     const sessionId = randomUUID();
     await client.query(
       `INSERT INTO sessions (id, workspace_id, owner_id, repository_mode,
@@ -1358,7 +1436,7 @@ describe("one conversation turn, with what it answered", () => {
         '{"goal":"g","done_when":"d"}'::jsonb, 'started',
         now() + interval '1 day', $7, now(), $8)`,
       [
-        randomUUID(),
+        proposalId,
         WORKSPACE,
         AGENT,
         conversationId,
@@ -1373,7 +1451,9 @@ describe("one conversation turn, with what it answered", () => {
     expect((await read()).items.map((item) => item.id as string)).toEqual([
       proposed,
     ]);
+    // The posted one's id, for the console's [Start]; none for the other.
     expect((await detail(proposed))?.proposal).toEqual({
+      id: proposalId,
       effect: "proposed",
       state: "started",
       result: "completed",
@@ -1384,6 +1464,7 @@ describe("one conversation turn, with what it answered", () => {
     const conversationId = await conversation(AGENT, PUBLIC);
     const place = await topic(AGENT, conversationId, PUBLIC);
     const expiredProposal = async (firstReplyAt: string | null) => {
+      const proposalId = randomUUID();
       const turnId = await turn({
         conversationId,
         topicId: place.id,
@@ -1405,7 +1486,7 @@ describe("one conversation turn, with what it answered", () => {
           '2026-11-25 10:00:02+00', '2026-11-26 10:00:02+00',
           '2026-11-26 10:00:02+00', true, $7::timestamptz)`,
         [
-          randomUUID(),
+          proposalId,
           WORKSPACE,
           AGENT,
           conversationId,
@@ -1414,16 +1495,18 @@ describe("one conversation turn, with what it answered", () => {
           firstReplyAt,
         ],
       );
-      return turnId;
+      return { turnId, proposalId };
     };
     const ignored = await expiredProposal(null);
     const answered = await expiredProposal("2026-11-25 11:00:00+00");
-    expect((await detail(ignored))?.proposal).toEqual({
+    expect((await detail(ignored.turnId))?.proposal).toEqual({
+      id: ignored.proposalId,
       effect: "proposed",
       state: "expired",
       result: "ignored",
     });
-    expect((await detail(answered))?.proposal).toEqual({
+    expect((await detail(answered.turnId))?.proposal).toEqual({
+      id: answered.proposalId,
       effect: "proposed",
       state: "expired",
       result: "expired",

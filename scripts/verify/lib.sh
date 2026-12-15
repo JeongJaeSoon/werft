@@ -5,7 +5,7 @@
 
 # Without a loaded run every helper would fall through to the default
 # project, so refuse to define them at all.
-unset VERIFY_RUN VERIFY_REPO VERIFY_API VERIFY_BUILT_FROM VERIFY_SETUP_TOKEN API EVIDENCE \
+unset VERIFY_RUN VERIFY_REPO VERIFY_API VERIFY_BUILT_FROM VERIFY_SETUP_TOKEN VERIFY_WORKER_IDLE_SEC API EVIDENCE \
   COMPOSE_PROJECT_NAME COMPOSE_FILE EXECUTION_INSTALLATION_ID API_IMAGE WORKER_IMAGE EGRESS_PROXY_IMAGE
 unset -f _ap_refused ap_compose ap_urls ap_key ap_revoke ap_curl _ap_cookie_header ap_get ap_post ap_web ap_as 2>/dev/null
 # bash names a sourced file in BASH_SOURCE, zsh in $0.
@@ -74,10 +74,25 @@ ap_key() { ! _ap_refused || return 1; (cd "$VERIFY_REPO" && scripts/local.sh key
 ap_revoke() { ap_compose exec -T api bun run apps/control-host/src/cli/keys.ts revoke "$1"; }
 # The settings' `"stored": true` keys (fake model, fake MCP, fake GitHub App)
 # start unset; the owner web-user.mjs logged in stores them, cookie on stdin.
+# Then the run's worker idle time, a console setting (ap_worker_idle).
 ap_store_keys() {
   ! _ap_refused || return 1
   [ -s "$VERIFY_RUN/cookie.owner" ] || { echo "ap_store_keys: no cookie for 'owner'; web-user.mjs bootstrap and login owner first" >&2; return 1; }
-  (cd "$VERIFY_REPO" && scripts/local.sh store-keys <"$VERIFY_RUN/cookie.owner")
+  (cd "$VERIFY_REPO" && scripts/local.sh store-keys <"$VERIFY_RUN/cookie.owner") &&
+    ap_worker_idle owner
+}
+# ap_worker_idle <who>: saves the run's worker idle time (up.sh, 120 s
+# unless WORKER_IDLE_TIMEOUT_SEC said otherwise) as <who>, an owner with a
+# cookie (web-user.mjs login or demo-login), and returns once the scheduler
+# runs on it.
+ap_worker_idle() {
+  ! _ap_refused || return 1
+  [ -s "$VERIFY_RUN/cookie.${1:-}" ] || { echo "ap_worker_idle: no cookie for '${1:-}'; log in as an owner first" >&2; return 1; }
+  # shellcheck source=../lib/scheduler-pass.sh
+  . "$VERIFY_REPO/scripts/lib/scheduler-pass.sh"
+  (cd "$VERIFY_REPO" && bun run scripts/lib/execution-settings.ts "$API" \
+    "{\"worker_idle_sec\":${VERIFY_WORKER_IDLE_SEC:-120}}" <"$VERIFY_RUN/cookie.$1") &&
+    wait_scheduler_pass ap_compose exec -T scheduler
 }
 
 # Every secret (key, cookie, a body that may carry a token or OAuth code)

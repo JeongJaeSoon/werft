@@ -1,8 +1,11 @@
 import { writeFile } from "node:fs/promises";
-import type {
-  ConversationRuntimeTurn,
-  ConversationTopicId,
-  ConversationTurnResult,
+import {
+  CONVERSATION_TURN_LEASE_MS,
+  type ConversationRuntimeTurn,
+  type ConversationTopicId,
+  type ConversationTurnId,
+  type ConversationTurnResult,
+  WORKER_HEARTBEAT_INTERVAL_MS,
 } from "@werft-ai/contracts";
 import { isRetryable, WorkerGatewayRequestError } from "@werft-ai/runtime-core";
 import type { WorkerLogger } from "../console-logger.ts";
@@ -17,6 +20,13 @@ import type { ConversationTurnSource } from "./turn-source.ts";
  * tight loop of refused polls.
  */
 export const PERMANENT_POLL_EXIT_DELAY_MS = 30_000;
+
+/**
+ * How long a stopped runtime may take to end: its running turns run on until
+ * their leases end, and one still running then is cut and reported. The
+ * chart's termination grace and Compose's stop grace are this.
+ */
+export const STOP_GRACE_SECONDS = CONVERSATION_TURN_LEASE_MS / 1_000 + 15;
 
 /** An answer of the control host that asking again will not change. */
 function refusedForGood(error: unknown): error is WorkerGatewayRequestError {
@@ -34,7 +44,16 @@ export type ConversationHostDeps = {
   retryMs?: number;
   /** The wait before ending on a poll refused for good. */
   exitDelayMs?: number;
+  /** How often the leases held are told, and how long one beat may take. */
+  beatIntervalMs?: number;
   now?: () => number;
+};
+
+type HeldTurn = {
+  turn: ConversationRuntimeTurn;
+  fields: Record<string, unknown>;
+  /** Cuts the turn the control host says this runtime holds no longer. */
+  lost: AbortController;
 };
 
 /**
@@ -42,26 +61,40 @@ export type ConversationHostDeps = {
  * session, report it. Turns of different topics run at once, as many as its
  * sessions have room for, and a topic's turns one after another; while as
  * many run as may, no turn is asked for. Between polls, sessions whose topic
- * has been idle for its lifetime are dropped, and at stop all are.
+ * has been idle for its lifetime are dropped, and at stop all are. While any
+ * turn is held, its lease is kept by beats.
  */
 export class ConversationHost {
   private readonly stopping = new AbortController();
+  // Cuts every running turn at once: a run that ends on a refused poll.
+  private readonly cutting = new AbortController();
   // Each topic's turn running here, until it ends. The queue hands a topic
   // one turn at a time; this holds whatever the queue does, so two turns
   // never share a topic's engine.
   private readonly topicRuns = new Map<ConversationTopicId, Promise<void>>();
   private running = 0;
+  // Each turn taken and not yet reported, whether it runs, waits for its
+  // topic or is being reported: what every beat names.
+  private readonly held = new Map<ConversationTurnId, HeldTurn>();
+  private readonly beatsEnd = new AbortController();
+  // A turn just taken is told at once, not at the next beat's time.
+  private beatNow = false;
+  private wakeBeats: (() => void) | undefined;
 
   constructor(private readonly deps: ConversationHostDeps) {}
 
   /**
-   * Stops taking turns and cuts those running; `run` returns once they are
-   * reported. A poll the control host refuses for good ends `run` with that
-   * error after the exit delay, unless a stop comes first.
+   * Stops taking turns. Those running run on, and one still running when its
+   * lease ends is cut; `run` returns once they are reported. A poll the
+   * control host refuses for good ends `run` with that error after the exit
+   * delay, unless a stop comes first, and cuts the turns running at once.
    */
   stop(reason: string): void {
     if (this.stopping.signal.aborted) return;
-    this.deps.logger.info("conversation_runtime.stopping", { reason });
+    this.deps.logger.info("conversation_runtime.stopping", {
+      reason,
+      in_flight: this.running,
+    });
     this.stopping.abort();
   }
 
@@ -77,6 +110,7 @@ export class ConversationHost {
     // What a process before this one left is no topic of this one's.
     await sessions.reset();
     logger.info("conversation_runtime.started");
+    const beats = this.beats();
     while (!this.stopping.signal.aborted) {
       let turn: ConversationRuntimeTurn | null;
       if (serving.size >= concurrency) {
@@ -122,10 +156,16 @@ export class ConversationHost {
         .finally(() => serving.delete(served));
       serving.add(served);
     }
-    // A run that ends on a refused poll cuts its turns as a stop does: every
-    // turn taken is reported, or given up, before the sessions go.
+    // A run that ends on a refused poll cuts its turns, whose reports the
+    // control host would refuse too. Every turn taken is reported, or given
+    // up, before the sessions go.
+    if (refused !== undefined) this.cutting.abort();
     this.stopping.abort();
     await Promise.all(serving);
+    // Every turn is reported: none is held to beat for.
+    this.beatsEnd.abort();
+    this.wakeBeats?.();
+    await beats;
     await sessions.dropAll().catch((error) =>
       logger.error("conversation_runtime.sessions_not_dropped", {
         error: messageOf(error),
@@ -144,8 +184,6 @@ export class ConversationHost {
   }
 
   private async serve(turn: ConversationRuntimeTurn): Promise<void> {
-    const { logger, runner } = this.deps;
-    const now = this.deps.now ?? (() => performance.now());
     // Ids only: neither the input nor the answer is logged.
     const fields = {
       turn_id: turn.turn_id,
@@ -154,6 +192,24 @@ export class ConversationHost {
       topic_id: turn.scope.topic_id,
       model: turn.model,
     };
+    const lost = new AbortController();
+    this.held.set(turn.turn_id, { turn, fields, lost });
+    this.beatNow = true;
+    this.wakeBeats?.();
+    try {
+      await this.runAndReport(turn, fields, lost.signal);
+    } finally {
+      this.held.delete(turn.turn_id);
+    }
+  }
+
+  private async runAndReport(
+    turn: ConversationRuntimeTurn,
+    fields: Record<string, unknown>,
+    lost: AbortSignal,
+  ): Promise<void> {
+    const { logger, runner } = this.deps;
+    const now = this.deps.now ?? (() => performance.now());
     const result = await this.inTopic(turn.scope.topic_id, async () => {
       this.running += 1;
       // How many turns run now, this one counted.
@@ -162,9 +218,10 @@ export class ConversationHost {
         in_flight: this.running,
       });
       const startedAt = now();
+      const cut = this.cutOf(turn, lost);
       let ran: ConversationTurnResult;
       try {
-        ran = await runner.run(turn, this.stopping.signal);
+        ran = await runner.run(turn, cut.signal);
       } catch (error) {
         logger.error("conversation_turn.runner_failed", {
           ...fields,
@@ -172,6 +229,7 @@ export class ConversationHost {
         });
         ran = { outcome: "failed", reason: "runtime_failed" };
       } finally {
+        cut.release();
         this.running -= 1;
       }
       logger.info("conversation_turn.ended", {
@@ -187,6 +245,43 @@ export class ConversationHost {
     // Outside its topic's order: the topic's next turn does not wait for a
     // report that is tried again.
     await this.report(turn, result, fields);
+  }
+
+  /**
+   * What cuts a turn: after a stop, its lease's end, past which the control
+   * host has closed it; at once, the end of a run on a refused poll, or a
+   * beat's word that the turn is held no longer.
+   *
+   * The timer compares the API's `lease_expires_at` with this runtime's clock:
+   * a clock more than 15 s behind the API's cuts too late, and the process
+   * is killed first (the stop grace outlasts a lease by 15 s). No answer is lost by that, since the control
+   * host has closed the turn as `lease_expired` and would refuse it anyway.
+   */
+  private cutOf(
+    turn: ConversationRuntimeTurn,
+    lost: AbortSignal,
+  ): {
+    signal: AbortSignal;
+    release: () => void;
+  } {
+    const leaseEnded = new AbortController();
+    const stopping = this.stopping.signal;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onStop = () => {
+      timer = setTimeout(
+        () => leaseEnded.abort(),
+        Math.max(0, Date.parse(turn.lease_expires_at) - Date.now()),
+      );
+    };
+    if (stopping.aborted) onStop();
+    else stopping.addEventListener("abort", onStop, { once: true });
+    return {
+      signal: AbortSignal.any([leaseEnded.signal, this.cutting.signal, lost]),
+      release: () => {
+        clearTimeout(timer);
+        stopping.removeEventListener("abort", onStop);
+      },
+    };
   }
 
   /** Runs `work` once the topic's turn running here, if any, has ended. */
@@ -252,6 +347,75 @@ export class ConversationHost {
         await Bun.sleep(retryMs);
       }
     }
+  }
+
+  /**
+   * While any turn is held, tells the control host every lease held: at once
+   * when a turn is taken, then each interval. One beat is out at a time and
+   * is given up past the interval; the control host still applies it if it
+   * arrives. A beat that fails is one missed: the turns run on, since a lease
+   * the control host stops hearing of ends by itself. A turn it says this
+   * runtime holds no longer is cut, so its topic's next turn starts.
+   */
+  private async beats(): Promise<void> {
+    const { logger, source } = this.deps;
+    const intervalMs = this.deps.beatIntervalMs ?? WORKER_HEARTBEAT_INTERVAL_MS;
+    let due = 0;
+    let failing = false;
+    while (!this.beatsEnd.signal.aborted) {
+      if (this.held.size === 0) {
+        await this.beatsWait(undefined);
+        continue;
+      }
+      if (!this.beatNow && Date.now() < due) {
+        await this.beatsWait(due - Date.now());
+        continue;
+      }
+      this.beatNow = false;
+      due = Date.now() + intervalMs;
+      try {
+        const lost = await source.beat(
+          [...this.held.values()].map((held) => held.turn),
+          AbortSignal.any([
+            this.beatsEnd.signal,
+            AbortSignal.timeout(intervalMs),
+          ]),
+        );
+        if (failing) logger.info("conversation_runtime.beat_restored");
+        failing = false;
+        for (const turnId of lost) {
+          const held = this.held.get(turnId);
+          if (held === undefined) continue;
+          this.held.delete(turnId);
+          logger.warn("conversation_turn.lost", held.fields);
+          held.lost.abort();
+        }
+      } catch (error) {
+        if (this.beatsEnd.signal.aborted) break;
+        if (!failing) {
+          logger.warn("conversation_runtime.beat_failed", {
+            error: messageOf(error),
+            ...(error instanceof WorkerGatewayRequestError
+              ? { status: error.status, code: error.code }
+              : {}),
+          });
+        }
+        failing = true;
+      }
+    }
+  }
+
+  /** Until `ms` pass, or a turn is taken, or the beats end. */
+  private async beatsWait(ms: number | undefined): Promise<void> {
+    await new Promise<void>((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        this.wakeBeats = undefined;
+        resolve();
+      };
+      const timer = ms === undefined ? undefined : setTimeout(done, ms);
+      this.wakeBeats = done;
+    });
   }
 
   private async touchStatus(): Promise<void> {

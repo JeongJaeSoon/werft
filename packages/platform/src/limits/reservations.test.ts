@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { ProviderUsage } from "./model-prices.ts";
+import { type ProviderUsage, storedModelRates } from "./model-prices.ts";
 import {
   admitsReservations,
   priceReservation,
@@ -303,5 +303,63 @@ describe("a model of unknown price", () => {
         admits({ ...inside, unknownPriceCalls: 1, reserves: [known] }),
       ).toBe(true);
     });
+  });
+});
+
+describe("a model the operator gave its own rates", () => {
+  const SET_AT = "2026-12-15T10:00:00.000Z";
+  const own: ProviderUsage = {
+    ...nothing,
+    model: "qwen3-coder-own-rates",
+    inputTokens: 1_000_000,
+    outputTokens: 100_000,
+  };
+  const rates = storedModelRates({
+    [own.model]: {
+      billing: "per_token",
+      rates: { input: "0.5", output: "2" },
+      changed_at: SET_AT,
+    },
+  });
+  const session = {
+    costUsd: 0,
+    providerTokens: 0,
+    unknownPriceCalls: 0,
+    unmetered: false,
+    network: "public" as const,
+  };
+
+  test("its reserve is priced by them, the prompt as long-lived writes at 2.5 times input: $1.25 + $0.20", () => {
+    const priced = priceReservation(own, rates);
+    expect(priced.pricedBy).toBe("admin");
+    expect(priced.ratesSetAt).toBe(SET_AT);
+    expect(priced.costUsd).toBeCloseTo(1.45, 9);
+    expect(reservationCostUsd(own, rates)).toBeCloseTo(1.45, 9);
+  });
+
+  test("a metered session on a public endpoint opens the call, counted on its cost limit", () => {
+    expect(
+      admitsReservations({ costUsd: 1.46, tokens: null })({
+        ...session,
+        rates,
+        reserves: [own],
+      }),
+    ).toBe(true);
+    expect(
+      admitsReservations({ costUsd: 1.45, tokens: null })({
+        ...session,
+        rates,
+        reserves: [own],
+      }),
+    ).toBe("spend");
+  });
+
+  test("without the rates the same call has no price and is refused", () => {
+    expect(
+      admitsReservations({ costUsd: 1_000_000, tokens: null })({
+        ...session,
+        reserves: [own],
+      }),
+    ).toBe("unknown_price_tokens");
   });
 });

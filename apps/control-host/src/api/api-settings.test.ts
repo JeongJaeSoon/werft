@@ -19,7 +19,6 @@ type ListedSetting =
   | { name: string; kind: "header" };
 
 const LISTED: readonly ListedSetting[] = [
-  { name: "SSE_REPLAY_MAX_BYTES", kind: "integer", min: 1 },
   {
     name: "LOGIN_ACCOUNT_FAILURE_LIMIT",
     kind: "integer",
@@ -308,46 +307,6 @@ const OLD_REPRODUCTIONS: [SettingValue[]][] = [
   [
     [
       {
-        name: "SSE_REPLAY_MAX_BYTES",
-        value: "25O",
-        form: "letter in digits",
-        refused: true,
-      },
-    ],
-  ],
-  [
-    [
-      {
-        name: "SSE_REPLAY_MAX_BYTES",
-        value: "0",
-        form: "under the minimum",
-        refused: true,
-      },
-    ],
-  ],
-  [
-    [
-      {
-        name: "SSE_REPLAY_MAX_BYTES",
-        value: "-8",
-        form: "negative",
-        refused: true,
-      },
-    ],
-  ],
-  [
-    [
-      {
-        name: "SSE_REPLAY_MAX_BYTES",
-        value: "1.5",
-        form: "decimal",
-        refused: true,
-      },
-    ],
-  ],
-  [
-    [
-      {
         name: "LOG_LEVEL",
         value: "inf0",
         form: "unknown word",
@@ -529,9 +488,14 @@ describe("apiSettingsFromEnv", () => {
       ...apiSettingsFromEnv({}),
       sse: { noLongerRead: ["SSE_MAX_STREAMS", "SSE_MAX_STREAMS_PER_OWNER"] },
     });
-    expect(apiSettingsFromEnv({ SSE_REPLAY_MAX_BYTES: "1" }).sse).toEqual({
-      batchMaxBytes: 1,
-    });
+  });
+
+  test("the replay page size is read here no more, whatever it holds: migrate carried it into the installation settings", () => {
+    for (const value of ["1", "65536", "25O", "0", ""]) {
+      const environment = { SSE_REPLAY_MAX_BYTES: value };
+      expect(apiSettingsProblems(environment)).toEqual([]);
+      expect(apiSettingsFromEnv(environment)).toEqual(apiSettingsFromEnv({}));
+    }
   });
 
   test("reads what is set", () => {
@@ -539,12 +503,11 @@ describe("apiSettingsFromEnv", () => {
       apiSettingsFromEnv({
         HEARTBEAT_TTL_SEC: "45",
         LOG_LEVEL: "debug",
-        SSE_REPLAY_MAX_BYTES: "65536",
       }),
     ).toEqual({
       leaseTtlMs: 45_000,
       logLevel: "debug",
-      sse: { batchMaxBytes: 65_536 },
+      sse: {},
       signIn: {
         rules: {
           accountFailures: { limit: 5, windowMs: 900_000 },
@@ -588,7 +551,7 @@ describe("apiSettingsFromEnv", () => {
 
   test("names every problem at once", () => {
     const environment = {
-      SSE_REPLAY_MAX_BYTES: "25O",
+      HEARTBEAT_TTL_SEC: "25O",
       LOG_LEVEL: "loud",
     };
     let thrown: unknown;
@@ -599,8 +562,8 @@ describe("apiSettingsFromEnv", () => {
     }
     expect(thrown).toBeInstanceOf(ApiSettingsError);
     expect(apiSettingsProblems(environment)).toEqual([
+      `HEARTBEAT_TTL_SEC must be a number of seconds above 12 (the worker's lease safety margin plus its heartbeat interval) and up to 86400, got "25O"`,
       'LOG_LEVEL must be one of debug|info|warn|error, got "loud"',
-      "SSE_REPLAY_MAX_BYTES must be a positive integer",
     ]);
     expect(apiSettingsProblems({})).toEqual([]);
   });

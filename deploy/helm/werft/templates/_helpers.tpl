@@ -157,9 +157,12 @@ imagePullSecrets:
 The settings the console keeps (INSTALLATION_CONFIG in packages/contracts),
 by the env names earlier releases read. No role reads them now: the migrate
 Job carries one an earlier release set in, once, while it has nothing saved.
+Those the contract gives a removedEnv (the worker idle time, the GC age and
+the three switches) it carries no more, only names as ignored, for one
+release more.
 */}}
 {{- define "ap.carriedSettingNames" -}}
-PENDING_REQUEST_TTL_SEC STORAGE_LIMIT_BYTES SESSION_COST_LIMIT_USD SESSION_TOKEN_LIMIT WORKSPACE_ENFORCE MAX_TURN_SECONDS PROVIDER_MAX_RETRIES SESSION_ARCHIVE_AFTER_DAYS SESSION_ARCHIVE_DRY_RUN EXECUTION_WORKSPACE_STOPPED_TTL_SEC EXECUTION_WORKSPACE_PAUSED_TTL_SEC
+PENDING_REQUEST_TTL_SEC STORAGE_LIMIT_BYTES SESSION_COST_LIMIT_USD SESSION_TOKEN_LIMIT WORKSPACE_ENFORCE MAX_TURN_SECONDS PROVIDER_MAX_RETRIES SESSION_ARCHIVE_AFTER_DAYS SESSION_ARCHIVE_DRY_RUN EXECUTION_WORKSPACE_STOPPED_TTL_SEC EXECUTION_WORKSPACE_PAUSED_TTL_SEC WORKER_IDLE_TIMEOUT_SEC EXECUTION_WORKSPACE_GC_MIN_AGE_SEC CHECKPOINT_GC_DRY_RUN RECONCILER_DRY_RUN SLACK_ROLE_CLOSE_LINKS SSE_REPLAY_MAX_BYTES TRACE_CONTENT_MODE TRACE_CONTENT_MAX_BYTES TRACE_INGEST_MAX_REQUEST_BYTES TRACE_INGEST_MAX_BYTES_PER_MIN TRACE_MAX_BYTES_PER_TRACE SLACK_ROLE_INPUT_HOLD_SEC SLACK_ROLE_TASK_REPLY_WAIT_SEC PACKAGES_MIN_RELEASE_AGE_DAYS
 {{- end -}}
 
 {{/* config.limits as a role reads them: the carried settings left out. */}}
@@ -176,12 +179,20 @@ PENDING_REQUEST_TTL_SEC STORAGE_LIMIT_BYTES SESSION_COST_LIMIT_USD SESSION_TOKEN
 {{/*
 The carried settings where earlier releases took them from, in the order
 the reading role's env let win: for the worker limits and the workspace
-TTLs the scheduler's (scheduler.extraEnv, then config.limits), for the rest
-the api's (api.extraEnv, then config.limits, then api.workspaceEnforce), and
-for the archive settings sessionArchive.afterDays and dryRun alone, which
-were all its CronJob read. Not merge: it takes a 0 for unset and lets a
-later source win. An empty TTL stopped the scheduler before; migrate reads
-"" as unset, so it goes as a blank it refuses.
+TTLs the scheduler's (scheduler.extraEnv, then config.limits), for the
+workspace GC age the same and then worker.workspace.gcMinAgeSec, for the
+worker idle time the same and then worker.idleTimeoutSeconds, for the
+Slack link closing and reply wait the slack role's (slack.extraEnv, then
+config.limits), for the Slack input hold the same and then
+slack.inputHoldSec, for the reconciler dry run reconciler.extraEnv alone,
+for the rest the api's (api.extraEnv, then config.limits, then
+api.workspaceEnforce), and for the archive settings
+sessionArchive.afterDays and dryRun alone, and the checkpoint GC dry run
+checkpointGc.dryRun alone, which were all their CronJobs read. Not merge:
+it takes a 0 for unset and lets a later source win. An empty TTL, GC age
+or idle time stopped the scheduler before, an empty event replay size the
+API, and an empty Slack wait the slack role; migrate reads "" as unset, so
+it goes as a blank it refuses.
 */}}
 {{- define "ap.carriedSettingsEnv" -}}
 {{- $apiSources := list (.Values.api.extraEnv | default dict) (.Values.config.limits | default dict) -}}
@@ -189,6 +200,28 @@ later source win. An empty TTL stopped the scheduler before; migrate reads
 {{- $apiSources = append $apiSources (dict "WORKSPACE_ENFORCE" .) -}}
 {{- end }}
 {{- $schedulerSources := list (.Values.scheduler.extraEnv | default dict) (.Values.config.limits | default dict) -}}
+{{- $gcAgeSources := $schedulerSources -}}
+{{- $workspace := (.Values.worker | default dict).workspace | default dict -}}
+{{- if and (hasKey $workspace "gcMinAgeSec") (not (kindIs "invalid" $workspace.gcMinAgeSec)) }}
+{{- $gcAgeSources = append $gcAgeSources (dict "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC" $workspace.gcMinAgeSec) -}}
+{{- end }}
+{{- $idleSources := $schedulerSources -}}
+{{- $worker := .Values.worker | default dict -}}
+{{- if and (hasKey $worker "idleTimeoutSeconds") (not (kindIs "invalid" $worker.idleTimeoutSeconds)) }}
+{{- $idleSources = append $idleSources (dict "WORKER_IDLE_TIMEOUT_SEC" $worker.idleTimeoutSeconds) -}}
+{{- end }}
+{{- $slackValues := .Values.slack | default dict -}}
+{{- $slackSources := list ($slackValues.extraEnv | default dict) (.Values.config.limits | default dict) -}}
+{{- $inputHoldSources := $slackSources -}}
+{{- if and (hasKey $slackValues "inputHoldSec") (not (kindIs "invalid" $slackValues.inputHoldSec)) }}
+{{- $inputHoldSources = append $inputHoldSources (dict "SLACK_ROLE_INPUT_HOLD_SEC" $slackValues.inputHoldSec) -}}
+{{- end }}
+{{- $reconcilerSources := list ((.Values.reconciler | default dict).extraEnv | default dict) -}}
+{{- $checkpointGc := dict -}}
+{{- $checkpointGcValues := .Values.checkpointGc | default dict -}}
+{{- if and (hasKey $checkpointGcValues "dryRun") (not (kindIs "invalid" $checkpointGcValues.dryRun)) }}
+{{- $_ := set $checkpointGc "CHECKPOINT_GC_DRY_RUN" $checkpointGcValues.dryRun -}}
+{{- end }}
 {{- $archive := dict -}}
 {{- $archiveValues := .Values.sessionArchive | default dict -}}
 {{- if hasKey $archiveValues "afterDays" }}
@@ -199,18 +232,30 @@ later source win. An empty TTL stopped the scheduler before; migrate reads
 {{- end }}
 {{- range $name := splitList " " (include "ap.carriedSettingNames" .) }}
 {{- $sources := $apiSources }}
-{{- $ttl := hasPrefix "EXECUTION_WORKSPACE_" $name }}
-{{- if or $ttl (has $name (list "MAX_TURN_SECONDS" "PROVIDER_MAX_RETRIES")) }}
+{{- $ttl := or (hasPrefix "EXECUTION_WORKSPACE_" $name) (eq $name "WORKER_IDLE_TIMEOUT_SEC") }}
+{{- if eq $name "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC" }}
+{{- $sources = $gcAgeSources }}
+{{- else if eq $name "WORKER_IDLE_TIMEOUT_SEC" }}
+{{- $sources = $idleSources }}
+{{- else if or $ttl (has $name (list "MAX_TURN_SECONDS" "PROVIDER_MAX_RETRIES")) }}
 {{- $sources = $schedulerSources }}
 {{- else if hasPrefix "SESSION_ARCHIVE_" $name }}
 {{- $sources = list $archive }}
+{{- else if eq $name "CHECKPOINT_GC_DRY_RUN" }}
+{{- $sources = list $checkpointGc }}
+{{- else if eq $name "RECONCILER_DRY_RUN" }}
+{{- $sources = $reconcilerSources }}
+{{- else if eq $name "SLACK_ROLE_INPUT_HOLD_SEC" }}
+{{- $sources = $inputHoldSources }}
+{{- else if has $name (list "SLACK_ROLE_CLOSE_LINKS" "SLACK_ROLE_TASK_REPLY_WAIT_SEC") }}
+{{- $sources = $slackSources }}
 {{- end }}
 {{- $found := false }}
 {{- range $source := $sources }}
 {{- if and (not $found) (hasKey $source $name) }}
 {{- $found = true }}
 {{- $value := index $source $name | toString }}
-{{- if and $ttl (eq $value "") }}
+{{- if and (or $ttl (has $name (list "SSE_REPLAY_MAX_BYTES" "SLACK_ROLE_INPUT_HOLD_SEC" "SLACK_ROLE_TASK_REPLY_WAIT_SEC"))) (eq $value "") }}
 {{- $value = " " }}
 {{- end }}
 - name: {{ $name | quote }}
@@ -456,7 +501,7 @@ fix for all of them, where the entry checks would stop at the first.
 {{- define "ap.checkRuntime" -}}
 {{- $name := .name -}}
 {{- $runtime := .runtime -}}
-{{- with without (keys $runtime) "engine" "sdkVersion" "cliVersion" "profileDigestScheme" "profiles" "restorableSchemes" -}}
+{{- with without (keys $runtime) "engine" "sdkVersion" "cliVersion" "profileDigestScheme" "profiles" "restorableSchemes" "restorableRuntimes" -}}
 {{- fail (printf "%s has unknown field(s): %s" $name (join ", " (sortAlpha .))) -}}
 {{- end -}}
 {{- range $key := list "engine" "sdkVersion" "cliVersion" -}}
@@ -496,6 +541,26 @@ fix for all of them, where the entry checks would stop at the first.
 {{- end -}}
 {{- if not (and $valid $hasOwn) -}}
 {{- fail (printf "%s.restorableSchemes must be positive integers that include profileDigestScheme" $name) -}}
+{{- end -}}
+{{- end -}}
+{{- if hasKey $runtime "restorableRuntimes" -}}
+{{- $builds := index $runtime "restorableRuntimes" -}}
+{{- $valid := kindIs "slice" $builds -}}
+{{- if $valid -}}
+{{- range $build := $builds -}}
+{{- if not (kindIs "map" $build) -}}
+{{- $valid = false -}}
+{{- else -}}
+{{- $sdk := index $build "sdkVersion" -}}
+{{- $cli := index $build "cliVersion" -}}
+{{- if or (without (keys $build) "sdkVersion" "cliVersion") (not (and (kindIs "string" $sdk) $sdk (kindIs "string" $cli) $cli)) (and (eq $sdk (index $runtime "sdkVersion")) (eq $cli (index $runtime "cliVersion"))) -}}
+{{- $valid = false -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- if not $valid -}}
+{{- fail (printf "%s.restorableRuntimes must be {sdkVersion, cliVersion} builds other than its own" $name) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}

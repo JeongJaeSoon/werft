@@ -1,100 +1,57 @@
 ---
-title: "GitHub"
-description: GitHub リポジトリでセッションを動かし、ポリシーが許可した結果をブランチへ push し、そのブランチで PR を開く
+title: "GitHub 連携"
+description: GitHub App を接続し、エージェントごとのリポジトリ・push ポリシー・PR・スキルリポジトリを設定して使う方法
 ---
 
-GitHub との間でやることは三つある。開始リポジトリがあるセッションは開始時に、ないセッションはエージェントが attach したときにリポジトリを clone する。エージェントの push ポリシーが許可した commit を `agent/<session-id>` ブランチへ push する。そのブランチで PR を開き、コメントを付ける。clone は worker が API のプロキシ経由で行い、push と PR はプラットフォーム(API)が直接行う。どちらの場合も、リポジトリの認証情報は worker に渡らない。
+ワークスペース管理者が GitHub App を接続してリポジトリと権限上限を設定し、利用者がセッションの成果をブランチへ push して PR を開く手順を説明する。
 
-## 運用者がやること
+Werft はリポジトリの資格情報を worker に渡さない。clone は worker が API の egress プロキシ経由で行い、push と PR 操作は API（control-host）が直接実行する。
 
-認証情報は GitHub App で、admin がコンソールの **設定 > ワークスペース > 連携 > GitHub** で扱う。
+## GitHub App の接続とワークスペース設定
 
-- **App を追加**: GitHub で新しい App を作成する(コンソールが App ID と鍵を受け取って保存する)か、既存の App を App ID と private key(PEM ファイル)で接続する。作成用 App とレビュー承認用 App を複数置けて、一覧では役割のバッジで見分ける。鍵は暗号化して保存し、画面にも API の応答にも二度と出ない。鍵を替えるときは App の行の ⋯ メニューの **新しい鍵を登録** を使う。
-- **組織を追加**: App を組織か個人アカウントにインストールする。インストールの表にアカウントごとの種類・リポジトリの範囲・App・接続した人・状態が出て、行の ⋯ メニューの **GitHub で管理** がそのインストールの設定画面を開く。
-- **リポジトリを管理**: エージェントが選んだリポジトリをインストールごとに見て、デフォルトブランチとそのリポジトリを担当する App を変える。リポジトリはエージェントの GitHub タブで選ぶとでき、別に登録はしない。
-- **エージェントが使える機能**: ワークスペース全体の上限である。スイッチを変えるとすぐに保存される。有効にした機能に App の権限が足りないと、その App の行に必要な権限と **GitHub で権限を追加** が出る。権限を追加すると GitHub がインストール先のアカウントごとに owner へ承認を依頼し、再インストールは要らない。
-- **自分の PR のマージ**: 既定はオフである。オンにすると、人がマージを指示したとき、エージェントは自分のセッションが開いた PR を squash でマージする。必須チェックとレビューは GitHub が判断し、マージ要求は ruleset の回避をオフにして送る。変更できるのは admin だけで、ワークスペースの GitHub 設定 API(`PUT /v1/workspaces/{id}/github-settings` の `ceiling.merge`)で行う。オンにしても新しいリリースは要らず、次の呼び出しから効く。エージェントの GitHub タブでも **自分の PR のマージ** をオンにする必要がある。どちらかがオフなら `merge_off` で拒否し、拒否の `off_in` がオフの側(`agent`、`ceiling`、`both`)を示す。
+ワークスペース admin は **設定 > ワークスペース > 連携 > GitHub** で App・組織インストール・機能上限を管理する。
 
-コンソールで新しい App を作るには、API に `CONSOLE_ORIGIN`(ブラウザがコンソールを開く origin。例: `https://werft.internal.example`)が必要です。GitHub が App を作った後、このアドレスにブラウザを戻すためです。ないと、**GitHub App を作成** から開く **新しい App を作成** 画面で **GitHub で作成** ボタンが無効になり、「CONSOLE_ORIGIN が設定されていないため、GitHub がコンソールに戻る先がありません」という案内が出ます。運用者に値の設定を頼むか、**既存の App を接続** を使います。単一サーバーでは env ファイルに入れて `upgrade` で再適用します([単一サーバー](/run-server/self-hosting/single-server))。GitHub が passkey の確認(sudo mode)を求めたときは、その画面で App が作られず、空の App フォームに移ることがあります。確認を済ませてコンソールに戻り、**GitHub で作成** をもう一度押します。
+1. **App を追加**: **GitHub App を作成** で新しい App を作るか、既存の App を App ID と秘密鍵（PEM）で接続する。作成用 App とレビュー承認用 App は複数登録でき、鍵の入れ替えは行の ⋯ メニューから **新しい鍵を登録** を使う。
+2. **組織・アカウントへインストール**: **組織を追加** から対象の組織または個人アカウントにインストールする。既存 App を接続した場合は、GitHub の App 設定で **Setup URL** を `<CONSOLE_ORIGIN>/settings/workspace/integrations/github` に合わせる。
+3. **機能上限を設定**: **エージェントが使える機能** のスイッチを切り替える。変更は即座に保存され、App の権限が不足している場合は行に **GitHub で権限を追加** が表示される。
 
-| 方式 | 必要な権限 |
-| --- | --- |
-| GitHub App | Repository permissions: Contents Read and write, Pull requests Read and write |
+コンソールから新規 App を作るにはサーバーに `CONSOLE_ORIGIN`（例: `https://werft.internal.example`）が必要である（[単一サーバー設置](/run-server/self-hosting/single-server)）。GitHub が passkey 確認（sudo mode）を求めて空のフォームへ遷移した場合は、確認後にコンソールへ戻って **GitHub で作成** をもう一度押す。
 
-コンソールで作る作成用 App は、これに加えて Workflows の書き込みと Actions・Checks の読み取りを常に求める。ワークフローファイルの変更と CI 結果の確認が既定でオンだからである。**ワークフローの直接実行の権限も取得する** にチェックすると、Actions を書き込みで求める。それより前に作った App にはこの権限がないことがある。Actions・Checks の読み取りがない App では CI 結果の読み取りが `github_refused`(`reason_code` `app_permission_missing`)で拒否され、人の承認には回らない。GitHub の App 設定の **Permissions & events** で Actions と Checks を Read-only に上げ、ワークフローファイルを変更した push もさせるなら Workflows を Read and write に上げ、App をインストールしたアカウントで権限の要求を承認する。
-
-ワークフローのスイッチは二つある。ワークスペースの上限とエージェントの GitHub タブに同じ二つがあり、上限がオフにしたものはエージェント側がオンでもオフになる。
-
-| スイッチ | 既定 | トークンが求める権限 |
+| スイッチ | 既定値 | 必要な App 権限 |
 | --- | --- | --- |
-| **ワークフローファイルの変更と CI 結果の確認** | オン | push に `workflows: write`、CI 結果の読み取りに `actions: read`・`checks: read` |
-| **ワークフローの直接実行 (実行・再実行・キャンセル)** | オフ | dispatch・再実行に `actions: write` |
+| 基本リポジトリ操作（clone・push・PR） | 常に必要 | `contents: write`、`pull_requests: write` |
+| **workflow ファイルの編集と CI 結果の閲覧** | オン | `workflows: write`、`actions: read`、`checks: read` |
+| **workflow の直接実行（実行・再実行・キャンセル）** | オフ | `actions: write` |
+| **レビュー承認** | オフ | レビュー承認用 App: `contents: read`、`pull_requests: write` |
+| **自分の PR をマージ** | オフ | 作成用 App: `contents: write`、`pull_requests: read` |
 
-**ワークフローファイルの変更と CI 結果の確認**: オンにすると、エージェントが自分でワークフローファイルを変更して push し、CI 結果を読みます。CI 結果の読み取りに人の承認は求めません。CI は `get_ci_status`(PR 番号か commit sha で、その head の check run と workflow run の要約)と `get_workflow_run`(run 一つ)で読みます。どちらも読むリポジトリを `repository`(`owner/name`、github.com のリポジトリのみ)で受け取ります。セッションのリポジトリか、エージェントの GitHub 設定の一覧にあってセッションに追加したリポジトリだけを読み、それ以外(`list_repositories` に `not_attached` と出る、まだ追加していないリポジトリを含む)は `github_refused`(`reason_code` `repository_not_allowed`)で拒否します。追加したリポジトリの一覧を持たないセッションは、そのセッションに適用される GitHub 設定とワークスペースのリポジトリ上限が許可するリポジトリを、追加しなくても読みます。省略するとセッションのリポジトリを読むので、セッションのリポジトリがない Slack DM では `repository` を渡します。読むときに受け取るトークンはそのリポジトリ一つの読み取りトークン(`actions: read`・`checks: read`、PR 番号で読むときは head を探す `pull_requests: read` のトークンが別にもう一つ)で、セッションのトークンの権限は広げません。ツールの説明は、エージェントが push して PR を作成した後、CI が終わるまで読み直し、結果を返信で一度伝えるようにしています。PR がまだ `scheduled` のときは番号がありません。`request_push` が `deferred` だったときは push が返信の後に行われるので、push と PR を予定として伝え、CI は次のターンで読みます。そうでなければ `get_push_request` で push の状態と、PR が作成された後はその番号を確かめ、その間は push 済みの commit を sha で読みます。最長の待ち時間で何度か読んでも終わらなければ、読んだ分を伝えます。run ごとの状態を伝え、両方の一覧が空なら run がないと、一覧が切り詰められていれば(`truncated`)一部の結果だと伝えます。これはエージェントが従う説明です。プラットフォームが別に CI を見張ったりスレッドに書いたりはしないので、ターン内に CI が終わらないときや run が一つもないときは、結果を伝えられないことがあります。オフの間、どちらのツールも `feature_off`(`workflows_off`)で拒否され、拒否の `details` がオフになっている場所(エージェントの設定、ワークスペースの上限、その両方)とオンにできる人を伝えます。上限は呼び出しごとに読むので、変更は次の呼び出しから反映されます。セッション開始時にオフだったエージェントのスイッチはそのセッションではオフのままで、新しいセッションから反映されます。上限を変えられるのはワークスペースの admin だけです。
+各機能はワークスペース上限とエージェントの GitHub タブの両方がオンのときだけ動く。オフの機能は人への承認に回らず、理由コード（`workflows_off`、`actions_off`、`review_off`、`merge_off`、REST で上限超過時は `over_workspace_ceiling`）で拒否される。**自分の PR をマージ** は `PUT /v1/workspaces/{id}/github-settings`（`ceiling.merge`）でも切り替えられ、そのセッションが開いた PR だけを ruleset バイパスなし（`bypass_rules: false`）で squash マージする。
 
-**ワークフローの直接実行 (実行・再実行・キャンセル)**: オンにすると、エージェントが自分でワークフローを実行・再実行します。push と PR で動く CI は、このスイッチに関係なく GitHub が実行します。オフの間、dispatch・再実行は GitHub を呼ぶ前に `actions_off` で拒否され(MCP ツールは `feature_off`、REST API は `GITHUB_REFUSED`)、人の承認には回りません。トークンも `actions: write` を求めません。MCP ツールの拒否の `details` も、オフになっている場所とオンにできる人を伝えます。エージェントはオンでもワークスペースの上限がオフなら、MCP ツールは同じ `actions_off` で、REST API は `over_workspace_ceiling` で拒否します。キャンセルのツールはまだないので、オンにしても実行と再実行だけです。
+### 既定ブランチの保護
 
-GitHub タブを一度も保存していないエージェントは、リリースに固定された設定に従う。その設定の以前の Actions(`actions: true`)はワークフローファイルの変更と CI 結果の確認として読み、直接実行はオフとみなす。直接実行は GitHub タブでオンにする。ワークスペースの上限がワークフローファイルの変更をオフにすると、ワークフローファイルの push も止まる。
+プラットフォームはセッション専用ブランチ（`agent/<session-id>` または `agent/<session-id>-<suffix>`）にだけ push し、既定ブランチは拒否する。GitHub 側でも ruleset で保護しておく。
 
-エージェントの GitHub タブでオフのまま始まる権限は三つある。ワークスペースの上限が許可したものだけをオンにでき、オンにした権限のトークンだけを求める。オフの権限は人の承認に回さず、理由コードで拒否する。
+1. リポジトリの **Settings → Rules → Rulesets → New branch ruleset** で Target を `Include default branch` にする。
+2. **Restrict updates**、**Restrict deletions**、**Block force pushes**、必要に応じて **Require a pull request before merging** をオンにする。
+3. **Bypass list** に Werft の GitHub App を入れない。
 
-| 権限 | オフのときの拒否 | オンのときトークンが求める権限 |
-| --- | --- | --- |
-| **自分の PR のマージ** | MCP ツールが `github_refused`(`reason_code` `merge_off`)、`details.off_in` がオフの側 | 作成用 App の `contents: write`・`pull_requests: read` |
-| **レビュー承認** | MCP ツールは `feature_off`(`review_off`)、REST API は `GITHUB_REFUSED`(`review_off`)。エージェントはオンで上限がオフの場合、REST API は `over_workspace_ceiling` | レビュー承認用 App の `contents: read`・`pull_requests: write` |
-| **ワークフローの直接実行 (実行・再実行・キャンセル)** | `actions_off` | 作成用 App の `actions: write` |
+`agent/*` ブランチにも **Block force pushes** の ruleset を分けて置くと外部からの強制 push を防げる。`agent/*` への push で CI を動かさない場合は workflow の `on.push.branches-ignore` に `agent/**` を書く。
 
-**レビュー承認** をオンにすると、エージェントが自分でレビューを残して承認する。**自分の PR のマージ** をオンにすると、エージェントが自分で自分の PR をマージする。必須チェックとレビューの条件はリポジトリのルールが決める。ルールのないリポジトリではチェックやレビューを待たずにマージされる。競合がある PR や draft の PR のように GitHub が今はマージしない PR は、ルールがなくても `merge_blocked` で拒否する。自分の PR のマージはリリースに固定された設定にはないので、GitHub タブを保存したエージェントだけが使う。オンにする前に始まったセッションではオフのままで、新しいセッションから効く。開始時の設定を記録していない古いセッションだけは、今の設定をそのまま読む。
+### トークン発行が失敗するとき
 
-`workflows: write` のトークンを GitHub が拒否すると、インストールが実際に与えた権限を App の鍵で読む。そこに `Workflows` の書き込みがなければ (App にないか、インストールがまだ承認していない)、一つ目のスイッチがオンでも push は `contents: write` だけで行う。権限を読めなければ push は `app_permission_missing` で拒否される。このとき `.github/workflows/` のファイルを変える push だけを GitHub が拒否する。push される commit はエージェントが書いたものなので、この権限があるとエージェントが書き換えた `.github/workflows/` のファイルも push され、CI で実行される。デフォルトブランチはリポジトリの ruleset でも保護しておく([デフォルトブランチの保護](#기본-브랜치-보호))。
+clone・push・PR でインストールトークンの発行に失敗すると、リポジトリ経路は `503` になりセッションの attention は `STARTUP_FAILED` になる。API ログの `GitHub request failed` 行で `status` を確認する。
 
-### App の Setup URL
-
-コンソールで作った App は、Setup URL が `<CONSOLE_ORIGIN>/settings/workspace/integrations/github` で入る。すでにあった App を連携した場合は、GitHub の App 設定（Developer settings > GitHub Apps > その App > General）で **Setup URL** をこの住所に合わせる。組織を追加すると GitHub がブラウザーをこの住所へ戻し、コンソールは戻ってきた値でインストールを記録する。すでにインストール済みのアカウントで、インストールの設定を保存したあとコンソールへ戻るのは、App の **Redirect on update** がオンのときだけである。
-
-<a id="기본-브랜치-보호" />
-### デフォルトブランチの保護
-
-プラットフォームはそのセッションの `agent/<session-id>` ブランチ（リクエスト本文で `branch` を渡すと `agent/<session-id>-<suffix>`）にだけ push し、デフォルトブランチは拒否する。GitHub でももう一度防ぐ。
-
-1. リポジトリの Settings → Rules → Rulesets → New branch ruleset で、Target を `Include default branch` にする。
-2. **Restrict updates**、**Restrict deletions**、**Block force pushes** をオンにする。人のレビューを経たマージだけを受け付けるなら、**Require a pull request before merging** もオンにする。
-3. Bypass list に App を入れない。
-
-- `agent/*` ブランチに **Block force pushes** だけを掛ける ruleset を別に置くと、プラットフォーム以外の誰かがそのブランチを巻き戻すことも防げる。
-- `agent/*` の push で CI が要らなければ、workflow の `on.push.branches-ignore` に `agent/**` を入れる。変更されていない workflow にだけ効くため、`Workflows` 権限を与えないことと併せて使う。
-
-<a id="git-스킬-webhook" />
-### Git スキルの webhook
-
-push webhook は署名を検証したうえで `202` で受け取る。App のインストールで読むスキルリポジトリは、追っているブランチやタグに push が来ると数秒のうちに確認を始めて新しいバージョンを探し、見つけたバージョンはほかの確認と同じく検査を通ったあと管理者の承認を待つ。確認は webhook の内容を信用せず、App のインストールがそのリポジトリをまだ覆っているか(停止されておらず contents 権限があるか)を先に GitHub に問い直す。確認が動いている間に来た push は次の確認一回にまとめる。公開リポジトリ(`access` が `public`)、オンのスキルがないリポジトリ、削除したリポジトリ、App のインストールから外れた(`access_lost`)か所有者が変わった(`owner_changed`)リポジトリは push で起こさない。これらと webhook のないインストールは、一日一回の確認とリポジトリ画面の **今すぐ確認** で新しいバージョンを探す。
-
-GitHub がインターネットから届くこの API の `https` アドレスは、admin が **設定 > 連携 > GitHub** の「Webhook の入口アドレス」に保存する(`PUT /v1/github-webhook-settings`、監査記録 `update_github_webhook_settings`)。query・fragment・アカウント情報は入れられず、パスの prefix は残る。webhook のアドレスは `<保存したアドレス>/v1/github/webhook` で、この値はインストール全体で一つである。空にすると webhook はない。`GITHUB_WEBHOOK_BASE_URL` は、保存した値がないときに最初の起動で一度だけ移す最初の既定値としてだけ使う([アップグレード](/run-server/self-hosting/upgrade-compose#웹으로-옮긴-github-webhook-입구-주소))。
-
-- アドレスがあると、コンソールで新しく作る作成用 App の manifest に webhook アドレスと `push` イベントが入り、GitHub が返した webhook secret は App キーと同じく暗号化して保存される。作成中にアドレスが変わっていれば、完了するときにその App の webhook URL を今保存されているアドレスに変える。GitHub が受け付けなければ、完了画面はインストール画面に進まず理由を表示する(応答の `webhook_update`)。admin はその場で再試行するか、インストールを続ける。
-- 変えたアドレスを保存すると、webhook secret が保存された App ごとに、ほかのワークスペースの App も App ごとに一度ずつ、Werft がその App の鍵で App JWT を作り、`PATCH /app/hook/config` で webhook URL だけを変える。secret と content type はそのままにする。画面は保存の前に、変わる App とほかのワークスペースにも接続された App を示す。保存のあと GitHub が受け付けなかった App は、理由(`github_rejected`・`url_refused`・`github_unreachable`・`key_unreadable`)と「再試行」(`POST /v1/github-webhook-settings/retry`)とともに残る。それでもアドレスは保存されており、失敗した App の GitHub の設定には古い URL が残る。アドレスを空にしても App は変えない。
-- webhook secret なしで鍵だけで追加した App は Werft が変えない。GitHub の App 設定(General → Webhook)で **Active** をオンにして **Webhook URL** と **Secret** を入れ、Permissions & events で **Push** イベントをオンにする。同じ secret を admin が `PUT /v1/workspaces/{id}/github-apps/{role}/webhook-secret` で入れる。それ以降は、アドレスを変えるとこの App も一緒に変わる。
-- 受け取る経路は認証なしの `POST /v1/github/webhook` で、本文の `X-Hub-Signature-256` の署名を検証したあとでだけイベントを処理する。署名がないか誤っていれば `401`、本文が 64 KiB を超えれば `413`、App ごとの毎分の上限を超えれば `429` である。
-
-<a id="토큰-발급이-실패할-때" />
-### トークンの発行に失敗したとき
-
-clone・push・PR は、API が App キーで受け取った installation token を使う。発行に失敗すると(キーやインストールの誤り、App のアンインストール、GitHub の障害)リポジトリ route が `503` で閉じ、clone が開始段階で失敗してセッションの attention が `STARTUP_FAILED` になる。API ログの `GitHub request failed`(`request: installation token request`)の行で `status` を見る。
-
-| status | 確認すること |
+| `status` | 確認すること |
 | --- | --- |
-| `401` | App ID と private key が対になっているか |
-| `404` | そのインストールにリポジトリが含まれているか |
-| `422` | リポジトリ名 |
+| `401` | App ID と秘密鍵が一致しているか |
+| `404` | 対象リポジトリがその App インストールに含まれているか |
+| `422` | リポジトリ名の形式 |
 
-- コンソールの App がそのリポジトリにインストールされていなければ、`GitHub App is not installed on <owner>/<repo>` で同じ `503` になる。
-- ログインなしで読めないリポジトリ(存在しないリポジトリ、インストールに含まれない非公開リポジトリ)は、clone が `could not read Username` で失敗する。`http://` URL のように GitHub が redirect するアドレスは `upstream redirected` で失敗するため、カタログの URL を `https://` に直す。
-- API コンテナから `api.github.com:443` へ、egress proxy から `github.com:443`(`EGRESS_CREDENTIAL_ALLOWLIST`)へ出られる必要がある。`github.com` を forward 一覧(`EGRESS_ALLOWLIST`)に入れると proxy は起動を拒否する。
+API コンテナから `api.github.com:443`、egress プロキシから `github.com:443`（`EGRESS_CREDENTIAL_ALLOWLIST`）への通信を許可する。`github.com` は forward 一覧（`EGRESS_ALLOWLIST`）に入れない。
 
-<a id="github-enterprise-server" />
 ### GitHub Enterprise Server
 
-コンソールの App は github.com だけを使う。GHES のリポジトリは、設定文書に App を直接書いてインポートする([設定文書のインポートとエクスポート](/run-server/self-hosting/reference/configuration#설정-문서-가져오기내보내기))。
+コンソールの App は `github.com` 専用である。GHES リポジトリは設定文書で取り込んだあと（[設定文書のインポート・エクスポート](/run-server/self-hosting/reference/configuration#설정-문서-가져오기내보내기)）、admin が `POST /v1/installation/settings/repositories/{id}/credential` で RSA 秘密鍵 PEM を登録する。
 
 ```json
 {
@@ -116,17 +73,15 @@ clone・push・PR は、API が App キーで受け取った installation token 
 }
 ```
 
-- インポート後に admin が `POST /v1/installation/settings/repositories/{id}/credential` で RSA private key PEM を入れる(コンソール画面はない)。入れるまでそのリポジトリは `needs_value` で、セッションは動かない。キーを変えるときも同じ経路を使う。
-- `api_base` は `https` だけを受け付ける。運用者のネットワーク内のプライベートな host だけは `http` も受け付ける。`app_id`・`installation_id`・`api_base` を変えると binding が変わり、そのリポジトリの既存セッションは `CATALOG_MISMATCH` になる。
-- API から `<ghes-host>:443` へ出る経路を開け、proxy の `EGRESS_CREDENTIAL_ALLOWLIST`(プライベートアドレスなら `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`)に `<ghes-host>:443` を加える。
+API から `<ghes-host>:443` への経路とプロキシの `EGRESS_CREDENTIAL_ALLOWLIST`（プライベートホストなら `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`）を開く。`app_id`・`installation_id`・`api_base` を変えると既存セッションは `CATALOG_MISMATCH` になる。
 
 ## ユーザーがやること
 
-GitHub を使うには、まず管理者がエージェントの GitHub タブでリポジトリをオンにする。スイッチは切り替えるとすぐ保存される。新しいエージェント(リリースにも GitHub 設定がないエージェント)は、このタブで最初に保存するまでセッションに GitHub ツールがなく、ふつうはリポジトリをオンにすることが最初の保存になる。リポジトリをオンにすることが最初の保存なら、push のルールの既定値(**追加リポジトリへの push** は許可)も一緒に保存されるため、その後に始まるセッションからエージェントは push できる。push に人の承認はない。push を止めるには、同じタブの **push のルール** の項目で **追加リポジトリへの push** を **許可しない** に変えて保存バーで保存する。
+エージェント管理者がエージェントの **GitHub** タブで許可するリポジトリをオンにする。最初のリポジトリをオンにすると **添付リポジトリへの push** の既定ポリシー（`allow`）も一緒に保存される。push を禁止するには **push ルール** で **許可しない**（`deny`）を選んで保存する。push に人の承認はない。
 
-1. そのリポジトリの `repository_id` でセッションを作る([開始](/sessions/start))。
-2. 結果の [push をリクエスト](/approvals/request)する。ポリシーが許可すれば、リクエストは作られた時点で承認される。リクエストが `pushed` になると、リポジトリに `agent/<session-id>` ブランチができる。
-3. PR を開く。`sessions:approve` を持つ呼び出し元のほか、そのセッションに入力を送れる呼び出し元(`sessions:write`)も開ける。下の例は [push のリクエスト](/approvals/request)の `sessionId` と `push`(HTTP API は `SID`、`PUSH_ID`)を使う。
+1. リポジトリの `repository_id` でセッションを開始する（[セッション開始](/sessions/start)）。GitHub 設定があるエージェントはリポジトリなしで開始し、途中で必要なリポジトリを添付することもできる。
+2. 成果を [push リクエスト](/approvals/request)する。ポリシーが `allow` なら即座に承認され `agent/<session-id>` ブランチへ push される。
+3. 状態が `pushed` になったら PR を開く（`sessions:approve` または `sessions:write` が必要）。
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -155,9 +110,9 @@ curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID/pull-request" \
 </Tab>
 </Tabs>
 
-この呼び出しには `Idempotency-Key` がない。そのため SDK は、レスポンスを受け取れなかった場合に再送しない([リトライと Idempotency-Key](/getting-started/client#リトライと-idempotency-key))。head は `agent/<session-id>`、base はカタログに書いたブランチである。リクエスト一つにつき PR は一つである。そのブランチの PR がすでに開いている場合は、新しく開かずにその PR を返す(`created: false`)。この呼び出しは PR を承認・マージせず、レビュアーやラベルも決めない。
+この呼び出しには `Idempotency-Key` がないため SDK は自動再送しない（[リトライと Idempotency-Key](/sdk#retries-and-idempotency-key)）。同じブランチの PR がすでに開いていれば既存の PR を返す（`created: false`）。
 
-4. コメントを付ける。同じ `marker`(デフォルトは `status`)のコメントがすでにある場合は、新しく付けずにそのコメントを書き換える。
+4. 必要に応じて PR にコメントする。同じ `marker`（既定 `status`）のコメントがあれば新規追加せず編集する。
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -183,120 +138,102 @@ curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID/pull-request/comments" \
 </Tab>
 </Tabs>
 
-タイトル・本文・コメントは GitHub に送る前に整形される。秘密情報に見える行は伏せ、`@メンション` や `Closes #N` のような close キーワードは、通知や自動クローズが起きないように置き換える。
+タイトル・本文・コメントでは秘密値らしい行をマスクし、`@メンション` や `Closes #N` のような自動クローズ語を無害化する。PR 本文の末尾にはセッション id・commit・エージェント・`Requested by` のフッターが自動で付く。
 
-PR 本文の末尾には、プラットフォームが書く末尾ブロックが付く。セッション id とコミット、セッションのアドレス、エージェントとリリース、誰がどの経路で開始したか、その push を依頼した人(`Requested by`。通知が飛ばないよう `@` なしで login だけを書く)が入る。そのブランチにもう一度 push して PR をもう一度要求すると、末尾ブロックだけが新しいコミットに変わり、その上に人が書いた本文はそのまま残る。
-
-セッションの中のエージェントは、組み込み MCP ツールで同じことをする。`open_pull_request` で開き、`update_pull_request` でタイトルと本文を直し、`comment_pull_request` でコメントする。`close_pull_request` と `reopen_pull_request` で、このセッションの push 要求が開いた PR をマージせずに閉じ、また開く。人の承認は受けない。ほかのセッションの PR や、許可されていないリポジトリの PR は閉じられない。閉じた PR を閉じたり、開いている PR を再オープンしたりすると、何も変えずに `changed: false` で答える。マージ済みの PR は `PULL_REQUEST_MERGED` で拒否する。閉じても `agent/<session-id>` ブランチは消さない。そのため再オープンできる。
-
-`get_pull_request` は、このセッションの push 要求が開いた PR のタイトル、本文、状態、head を読む。プラットフォームの末尾は除き、秘密値に見える行は `[REDACTED]` で隠す。末尾を除き秘密値を隠した本文が 64 KiB を超えると先頭だけを返し、`body_truncated: true` と `body_sha256: null` で知らせる。本文は人が書いた文章なので `untrusted: true` が付く。一緒に返る `body_sha256` を `update_pull_request` の `expected_body_sha256` に渡すと、読んだあとに誰かが本文を直していた場合は何も書かずに `body_changed` で拒否する。この値と一緒に送った本文が長くて切れてしまう場合は、切らずに `body_too_long` で拒否する。切れて読まれた本文にはハッシュがないので、エージェントは書き直せない(`body_unverified`)。タイトルだけの変更はできる。読み取りも GitHub の利用スイッチとリポジトリの範囲に従う。
-
-エージェントの GitHub タブとワークスペースの上限の両方で **自分の PR のマージ** がオンなら、`merge_pull_request` でその PR を squash でマージする。どちらかがオフなら、GitHub を呼ぶ前に `github_refused`(`reason_code` `merge_off`)で拒否し、`details.off_in` でオフの側を示す。セッションに付けたリポジトリでも同じ条件でマージするが、マージする PR はそのセッションの push 要求のためにプラットフォームが GitHub で開いた PR でなければならない。ブランチにすでにあった PR を引き継いで記録したものなど、プラットフォームが開いていない PR は、スイッチとリポジトリの一覧を通ったあと `github_refused`(`reason_code` `not_own_pull_request`)で拒否する。別のセッションの push 要求は `not_found`、PR が記録されていない push 要求は `no_pull_request` である。push 要求が push 済みのままで、PR とリポジトリのカタログが変わらず、権限を判断する段階に来たとき、付けたリポジトリではリポジトリの一覧よりスイッチを先に見る。スイッチがオフなら一覧の外のリポジトリでも `merge_off` で、両方のスイッチがオンのとき一覧の外のリポジトリは `repository_not_allowed` である。エージェントの GitHub がオフなら、スイッチに関係なくマージしない。プラットフォームはチェックを自分で読んで判断せず、GitHub が拒否したマージを送り直さない。マージは push 要求が push した commit に固定する。PR の head がその commit でなければ `head_moved` で、必須チェックの待ち・レビュー待ち・未解決の会話・競合など GitHub が今はマージしない PR は `merge_blocked` で拒否する。この拒否の `details` には、GitHub が返した状態(`mergeable_state`、`mergeable`、`draft`)と、どの条件が満たされなかったかを述べる `reason` の文が載る。`reason` は状態を述べるだけで、どの必須チェックやレビューかまでは述べない。開いたときと別の base に移された PR、または base が別の開いている PR の head である PR(積まれた PR)も `merge_blocked` である。GitHub の非同期マージは、その PR が積まれている下の PR も一緒にマージするためである。マージ要求を GitHub が受け付けても待つ間に終わらなければ `forge_failed` で答える。マージはあとから終わることがあるので、PR を確かめてからもう一度呼べばよい。すでにマージ済みの PR は、同じ commit なら `changed: false` で答え、別の commit なら `head_moved` で拒否する。マージされずに閉じられた PR は `pull_request_closed` で拒否する。管理者による回避、自動マージ、ほかのマージ方式は使わない。マージ要求はルールの回避をオフにして(`bypass_rules: false`)GitHub の非同期マージ API に送るため、作成用 App がルールセットの回避対象でも、その権限で必須チェックとレビューを飛ばせない。それでもマージ用の App は回避対象に入れないほうが安全である。エージェントの Actions 許可リストに PR をマージするワークフローを入れると、このスイッチはそのマージを止められない。
+セッション内のエージェントは組み込み MCP ツールで同じ操作を行う：`open_pull_request`、`update_pull_request`（`expected_body_sha256` で競合編集を防止）、`get_pull_request`（64 KiB 超の本文は切り詰め）、`comment_pull_request`、`close_pull_request`、`reopen_pull_request`、`merge_pull_request`（スイッチ有効・自セッション PR・head 一致・ruleset 充足時に squash マージ）、CI 閲覧の `get_ci_status`・`get_workflow_run`（読み取り専用トークンで人承認なし）。
 
 <a id="push가-거절되는-경우" />
 ## push が拒否される場合
 
-承認されたリクエストは、API が数秒以内に push する。リクエストが固定した commit 一つをそのリポジトリのそのブランチ（`refs/heads/agent/<session-id>` または `refs/heads/agent/<session-id>-<suffix>`）に送り、force push はしない。同じ commit がすでにあれば、そのまま `pushed` になる。失敗すると、`push` receipt の `refusal` が理由になる。
+承認済み push リクエストは、API が固定された 1 つの commit を `refs/heads/agent/<session-id>`（または `-<suffix>`）へ fast-forward push する。失敗すると `push` receipt の `refusal` に理由が残る。
 
 | `refusal` | エラーコード | 意味 |
 | --- | --- | --- |
-| `non_fast_forward` | `REVISION_CONFLICT` | リモートブランチの commit が、push する commit の祖先ではない |
-| `target_refused` | `FORBIDDEN` | ブランチが `agent/<session-id>` でも `agent/<session-id>-<suffix>` でもない |
-| `default_branch` | `FORBIDDEN` | カタログのブランチか、リモートのデフォルトブランチである |
+| `non_fast_forward` | `REVISION_CONFLICT` | リモートブランチの commit が push 対象の祖先ではない |
+| `target_refused` | `FORBIDDEN` | ブランチが `agent/<session-id>` 形式ではない |
+| `default_branch` | `FORBIDDEN` | カタログのブランチまたはリモート既定ブランチである |
 | `no_push_credential` | `FORBIDDEN` | そのリポジトリに push する資格情報がない |
-| `catalog_changed` | `CATALOG_MISMATCH` | リクエストの後にリポジトリの URL か認証が変わったか、項目が削除された。リモートには何も送らない。新しくリクエストする |
-| `checkpoint_unavailable` | `CHECKPOINT_UNAVAILABLE` | 固定した checkpoint を読めないか、検証できなかった |
-| `lease_expired` | `LEASE_EXPIRED` | push が終わらないまま lease を何度も超えた。新しくリクエストできる |
-| `push_failed` | `BACKEND_UNAVAILABLE` | トークン発行の失敗、リモートの拒否、ネットワーク。`Workflows` 権限なしで workflow ファイルを変える push もここに入る |
+| `catalog_changed` | `CATALOG_MISMATCH` | リクエスト後にリポジトリ URL・認証が変更または削除された |
+| `checkpoint_unavailable` | `CHECKPOINT_UNAVAILABLE` | 固定した checkpoint を読めない、または検証できない |
+| `lease_expired` | `LEASE_EXPIRED` | push が終わらないまま lease が切れた |
+| `push_failed` | `BACKEND_UNAVAILABLE` | トークン発行失敗、リモート拒否、通信障害、または `Workflows` 権限なしの workflow 変更 |
 
-リモートが送ったメッセージは receipt に入れない。API ログの `Push refused`・`Push failed` の行に `push_request_id` と理由がある。push は API が直接行うため、API コンテナからリポジトリの host へ出られる必要がある。
+詳細は API ログの `Push refused`・`Push failed` 行を `push_request_id` で確認する。
 
-## push の後に PR が作られる仕組み
+## push 完了後に PR が開く仕組み
 
-push リクエストに PR のリクエストが付いていると、push が `pushed` で終わった後に control-host が PR を作成します。エージェントが続きのターンで `open_pull_request` をもう一度呼ぶ必要はありません。control-host を再起動しても、すでに始まっている PR の段階は最後まで処理されます。REST では、push が終わる前に `POST /v1/sessions/{id}/push-requests/{push_request_id}/pull-request?schedule=true` を呼ぶと、409 `PUSH_NOT_PUSHED` の代わりに 202 と `status: "scheduled"` が返り、push が終わり次第 PR が作成されます。`schedule` クエリがない場合や、`flow = legacy` で作成した push リクエストの場合は 409 です。
-
-PR の段階は push リクエストごとに 1 つで、状態は次のように変わります。
+push リクエストに PR 作成を予約すると（`POST …/pull-request?schedule=true`、202 `scheduled`）、push が `pushed` になったあと control-host が自動で PR を開く。作成前にブランチの全状態の PR を検索して重複を防ぎ、結果は連携済み Slack スレッドへセッション開始者の言語で一度だけ通知する。
 
 | 状態 | 意味 |
 | --- | --- |
-| `due` | push が終わり、PR を作る番です。作成に失敗すると間隔を空けて再試行します(最大 3 回) |
-| `opening` | control-host の 1 つが作成中です。その処理が止まると別の replica が引き継ぎます |
-| `opened` | PR が作成され、記録されました。番号とリンクは PR の行にあります |
-| `closed_unrecorded` | この push リクエストの PR が、プラットフォームが記録する前にクローズまたはマージされました。新しい PR は作りません |
-| `uncertain` | PR があるかどうかを確認できませんでした(照会が 3 回失敗したか、最初の照会が上限の 10 件で埋まり、次のページにまだあるかもしれません)。または当てはまる PR が複数あります。プラットフォームは選びません |
-| `failed` | PR を作成できませんでした。理由は `pr_error` に残ります |
-| `cancelled` | push が失敗したため、作成する PR がありません。理由は `pr_error` に残ります |
-
-作成の前に、プラットフォームはブランチをすべての状態(オープン・クローズ・マージ済み)で先に探します。応答を失った後で再試行しても PR がもう 1 つ増えないのはこのためです。すでにオープンの PR があればそれを使い、末尾だけを新しい commit に書き換えます。見つけた PR や新しく作った PR の head が push した commit と違えば、何も記録せず `head_moved` で終わります。ただし GitHub は push 直後にしばらく古い head を返すことがあるため、その head が push した commit の祖先であれば終わらせず、次の試行まで待ちます。祖先でない場合や比較が失敗した場合は、その場で終わります。作られた PR は閉じないので、人が確認します。PR 本文の目印は誰でも書けるため、同じリポジトリ・head・base の PR だけを候補にします。
-
-結果はセッションのスレッドに通知として届きます(作成した、作成できなかった、すでにクローズ済み、確認できなかった)。文言はセッションを始めた人の言語に合わせ(依頼した人ではありません)、結果ごとに 1 回だけ作られます。通知は、セッションが Slack のスレッドにつながっていて、ミュートや権限の制限がないときだけ作られます。そうでなければ状態だけが変わり、通知は届きません。
-
-既知の制限があります。プロセスが呼び出しの直前に長く止まり、すでに送ったリクエストが遅れて届くと、同じブランチに PR がもう 1 つできることがあり、プラットフォームは作成後にそれを探しません。GitHub には条件付き作成がないため、プラットフォームは呼び出しの直前に再確認し、作成の前にブランチを探すところまでしかしません。作成時に当てはまる PR が複数あれば、新しく作らず `uncertain` のままにして通知します。自動ではクローズしないので、GitHub で人が選びます。
+| `due` | push が完了し PR 作成待ち（失敗時は最大 3 回再試行） |
+| `opening` | control-host が PR を開いている |
+| `opened` | PR が開き、番号とリンクが記録された |
+| `closed_unrecorded` | 記録される前に PR が閉じられた、またはマージされた |
+| `uncertain` | 検索に 3 回失敗したか、一致する PR が複数ある |
+| `failed` | PR 作成に失敗した（`pr_error` を確認） |
+| `cancelled` | push が失敗したため PR を開かなかった |
 
 ## セッションの途中でリポジトリを付ける
 
-GitHub 設定があるエージェントのセッションはリポジトリなしで始まる(GitHub 設定がないエージェントはリリースのリポジトリで始まる)。エージェントは作業の途中で、タスクが読むか変更するリポジトリだけを、内蔵 MCP ツール `attach_repository({ repository_id })` で付ける。付けられるのは、エージェントのリリースの GitHub 設定（`github.repositories`）にあり、ワークスペースの上限が許可するリポジトリだけだ。人の承認は受けない。そのリポジトリへの書き込みは push 要求を通り、push できるのは、付けたリポジトリの push ポリシーが `allow` のエージェントだけである(どのリポジトリにも同じルール)。この push にも人の承認はない。付けられるリポジトリはエージェントが `list_repositories` で見る(付けたもの `attached`、取得中か失敗したもの `pending`・`failed`、まだ付けていないもの `not_attached`。セッションを作るときに `repository_id` で指定したリポジトリは `attached` と表示される)。セッションは始めたときのリリースを使い続ける。そのため、あとで有効なリリースにだけ加えたリポジトリは `allowed_in_newer_release` として別に表示され、`attach_repository` も `repository_not_allowed` ではなく `allowed_in_newer_release` で拒否する。もう一度許可する必要はなく、新しいセッション(Slack では新しいスレッド)で付けられる。エージェントの設定で動き、付けたリポジトリの一覧を持つセッションは異なる。開始後にエージェントが一覧でオンにしたリポジトリはすぐに付けられ、一覧から外すか GitHub をオフにすると、付けていたリポジトリ(セッションを作るときに指定したリポジトリを含む)は `revoked` と表示され、プラットフォームはエージェントによるそのリポジトリへの GitHub 操作と、他のリポジトリの新しい attach を拒否する。セッションを作るときに指定したリポジトリへの attach は何もせず、すでに付いているものとして答え、プラットフォームが記録済みの PR を読む処理は続く。作業領域のコピーは削除せず、再びオンにすればそのまま使える。
+GitHub 設定があるエージェントのセッションは既定でリポジトリなしで始まり、必要なリポジトリだけを組み込み MCP ツール `list_repositories` と `attach_repository({ repository_id })` で添付する。エージェント許可リストとワークスペース上限に含まれるリポジトリだけを人承認なしで添付できる。
 
-セッションを作るときに `attached_repository_ids` を送らなければ、何も付けずに始まる(`repository_id` を送ったセッションにはそのリポジトリだけがある)。最初から必要なリポジトリはその一覧に入れ、残りはエージェントが必要なときに付ける。push 要求は 1 つのリポジトリを送り出すので、リポジトリが複数あるときはリポジトリごとに 1 回ずつ出す。
-
-attach が接続エラー(`upstream connection failed` の応答、または HTTP 502・503)で失敗した場合、それは一時的な失敗で、リポジトリについては何も示していない。同じ引数でやり直しても安全である。`repository_not_allowed` は接続エラーではなくエージェント設定による拒否なので、やり直しても同じ答えになる。
-
-- 付けたリポジトリは、作業スペースで名前が `repository_id` の git リモートになり、デフォルトブランチを `<repository_id>/<branch>` に取得する。エージェントはトークンを見ない。
-- 付けたリポジトリを変更するときは、作業スペースで `git switch -c <ブランチ> <repository_id>/<branch>` でブランチを作って commit する。`git worktree` は作業スペースの中でも外でも、確認する権限モードなら人に確認する。作業スペースの外の worktree や clone は checkpoint にも push にも入らない。中に作り git が無視しないと checkpoint が入れ子のリポジトリとして拒否し、そのターンの push は `turn_ended_without_checkpoint` で取り消される。
-- 同じリポジトリをもう一度付けても何も変えずに成功する。取得中なら `pending` と `final: false` をすぐ返す。`wait_seconds`（0〜7 秒、既定 0）を渡すと、取得が終わるかその秒数が過ぎるまで待ってから答え、終わっていれば `final: true` になる。
-- 取得には 300 秒と 2 GiB の上限がある。超えると付けるのは失敗で終わり、`failure` に理由（`fetch_timeout`、`fetch_too_large`）が残る。
-- 付けるたびに `attach_repository` の[レシート](/approvals/receipt)が残る。要求した人と attempt、リポジトリ、リリース、取得したコミット、拒否の理由（`repository_not_allowed`・`allowed_in_newer_release`）が入る。
-- セッションが別の worker で再開すると（restore）、付けたリポジトリのリモートをもう一度付ける。このときブランチの今の先端ではなく、そのセッションが最初に取得した commit を取得する。その間にリモートのブランチが進んだり書き換えられたりしても、セッションが読むコードは変わらない。付けたリポジトリの CLAUDE.md は指示として読まない。
-- その commit がリモートから消えてもう一度取得できないと、そのリポジトリは付いていない扱いになる。セッションイベントに `system` イベント（`subtype: "repository_restore_failed"`、`repository_id`、`commit`）が一度残り、`list_repositories` はそのリポジトリを `failed`（`failure: restore_failed`、記録した `commit`）として示す。エージェントが付け直すと、ブランチの今の先端を取得する。
+- 添付したリポジトリは作業スペースに `<repository_id>` リモートとして追加され、既定ブランチが `<repository_id>/<branch>` として取得される。変更時は `git switch -c <ブランチ> <repository_id>/<branch>` でブランチを作って commit する。
+- 取得の上限は **300 秒**・**2 GiB** である。超過すると `fetch_timeout` または `fetch_too_large` で失敗する。取得中は `pending`（`final: false`）を返し、`wait_seconds`（0〜7 秒）で完了を待てる。
+- 添付ごとに `attach_repository` [receipt](/approvals/request#receipts) が残る。一時的な接続失敗（502・503）は再試行でき、`repository_not_allowed`・`allowed_in_newer_release` は設定変更または新しいセッションが必要である。
+- 別 worker でセッションが復元（restore）されると、最初に取得した commit で再添付される。リモートからその commit が消えていれば `repository_restore_failed` イベントが残り、`failed`（`restore_failed`）状態になる。
 
 <a id="내-github-계정-연결" />
 ## 自分の GitHub アカウントを連携する
 
-コミットの作成者は常に GitHub App の bot アカウント(`<App slug>[bot]`)だ。自分の GitHub アカウントを連携しておくと、自分が依頼したターンのコミットに `Co-authored-by:` トレーラーで自分の名前も入り、GitHub でそのコミットが自分の貢献としても表示される。
+commit 作成者は常に GitHub App bot（`<App slug>[bot]`）になる。自分の GitHub アカウントを連携しておくと、自分が依頼したターンの commit に `Co-authored-by:` トレーラーが付く。
 
-1. admin が **設定 > ワークスペース > 連携 > GitHub** の「メンバーの GitHub アカウント連携」の行で、連携に使う作成用 App を選び(App が複数あるとき)、⋯ メニューの callback URL をその App の Callback URL に入れ、その App で作った client secret を入力する。この準備がないと連携ボタンは無効になっている。
-2. **個人設定 > 連携アカウント** の GitHub の行で「連携」を押し、GitHub の同意画面で承認する。プラットフォームは GitHub アカウントの id と login だけを読み、GitHub のトークンは保管しない。
-3. 連携した行に、コミットに入る行(`Co-authored-by: <login> <<id>+<login>@users.noreply.github.com>`)が表示される。連携を解除すると、それ以降に依頼するターンからは入らない。
+1. ワークスペース admin が **設定 > ワークスペース > 連携 > GitHub** の **メンバーの GitHub アカウント連携** で作成用 App を選び、⋯ メニューの Callback URL を App に設定して client secret を保存する。
+2. メンバーが **個人設定 > 連携アカウント** の GitHub 行で **連携** を押し、GitHub の同意を完了する。プラットフォームは id と login だけを保存し、トークンは保管しない。
+3. 連携後は行に `Co-authored-by: <login> <<id>+<login>@users.noreply.github.com>` が表示される。
 
-Web コンソール、個人 API キー、Slack から依頼したターンは、そのターンを依頼した人の連携に従う。一つのセッションで複数の人が続けて依頼した場合、コミットごとにそのターンの依頼者が入る。エージェントキーや運用者キーで依頼したターンには依頼した人がいないため、共同作成者は入らない。どちらの場合も、コミットには `Agent-Session:` トレーラーが付く。運用者がコンソールのアドレスを設定した環境ならセッションのアドレス、そうでなければセッション id だ。セッション詳細の成果物タブの最後の行で、そのセッションがどちらかを確認できる。
-
-GitHub アカウント1つは1人にだけ連携される。他の人がすでに連携したアカウントは連携できない。
+1 つの GitHub アカウントは 1 人のメンバーにだけ連携できる。すべての commit には `Agent-Session:` トレーラー（コンソール URL 設定時はセッション URL、未設定時はセッション id）も付く。
 
 <a id="스킬-저장소" />
 ## スキルリポジトリ
 
-GitHub のリポジトリにあるスキルをワークスペースに取り込み、エージェントに渡す。リポジトリはワークスペースの作成用 GitHub App で読む。公開リポジトリは App をそのリポジトリにインストールする必要はなく、停止されていないインストールがどこか 1 つのアカウントか組織にあればよい。非公開リポジトリは、Werft GitHub App をそのリポジトリにインストールしてから追加できる。そのインストールは停止されておらず、リポジトリの内容（contents）の読み取り権限を持っている必要がある。どちらの場合も github.com のリポジトリだけを追加できる。リポジトリとスイッチは admin が、エージェントへの指定はそのエージェントを管理できる人が、コンソールで扱う。API で行うときもコンソールにログインしたセッションが必要で、API キーは 403（`reason_code` `web_session_required`）で拒否される。
+ワークスペース admin は `github.com` リポジトリのスキルを取り込み、承認してからエージェントへ割り当てられる。公開リポジトリは作成用 App の有効なインストールがいずれかのアカウント・組織にあれば読め、非公開リポジトリはそのリポジトリへの App インストールが必要である。管理 API は Web ログインセッション専用で、API キーは `403`（`web_session_required`）になる。
 
-1. **リポジトリを追加**: **設定 > エージェント接続 > スキルライブラリ** の **リポジトリ** タブで **リポジトリを追加** を押し、`owner/name` か `https://github.com/owner/name` を入力する（例: `anthropics/skills`）。ref（ブランチ、タグ、40 文字のコミット）を空にすると、そのときのデフォルトブランチの名前を保存して従う。あとで GitHub でデフォルトブランチを変えても保存した名前に従い続けるので、変えるには **ref を変更** を使う。追加はリポジトリに従うという意味だけで、スキルのバージョンは 1 つずつ admin が承認して初めて使われる。リポジトリのルートに `.claude-plugin/marketplace.json` があれば、そのファイルのプラグインが挙げたスキルだけを一覧に出し、なければ `SKILL.md` のあるフォルダをすべて一覧に出す。一覧のスキルはすべてオフの状態で始まる。リポジトリ画面の **検出方法** にどちらで見つけたかが表示され、marketplace.json で見つけた場合はスキルがプラグインごとにまとまって表示される。marketplace.json が正しくない（64 KiB 超、JSON の形式が合わない、リポジトリ外のパスを指すなど）と、フォルダの検出には切り替えずリポジトリを拒否する。リポジトリ外のソース（GitHub リポジトリ、URL、パッケージ）のプラグインは読まず、名前だけを表示する。挙げられたパスに `SKILL.md` がなければ、その行はオンにできない。 リポジトリを追加すると、そのリポジトリのソース名が決まる。リポジトリ名を小文字にし、`.`・`_`・`-` が続く所を `-` 1 つにしたもので、ワークスペースの別のリポジトリがすでにその名前を使っていれば `<owner>-<リポジトリ名>` になる。一度決まったソース名は、GitHub でリポジトリ名を変えても、リポジトリを削除して戻しても変わらない。リポジトリのスキルは、ワークスペース、エージェントの指定、セッション、モデルの `Skill` ツールのどこでも `<ソース名>:<SKILL.md の名前>` と呼ばれる（例: `anthropics/skills` の `pdf` は `skills:pdf`）。ソース名が付く前に作った版と、それを固定したセッションでは、モデルには古い版の名前（`pdf:pdf`）で見える。API のパスにこの名前を入れるときは、`:` をそのまま書いても `%3A` と書いてもよい。リポジトリ一覧に、そのリポジトリのスキル名の形が表示される。
-2. **スキルをオンにする**: 使うスキルのスイッチをオンにする。オンにするとそのスキルを自動検査し、通ったバージョンはリポジトリ画面の **承認待ち** に入る。admin が **確認して承認** で変わった内容と検査の警告を見て承認すると、そのバージョンが現在のバージョンになり、エージェントの設定画面に表示される。スキルをオンにした人も承認できる。検査は、許可しないファイルの種類、文字の向きを変えたり隠したりする Unicode 制御文字、秘密情報を止める。見えない Unicode 文字、指示のように見える文、スクリプトに加えた行（コメントを含む）にある許可リスト外の host、スクリプトの変更で新しく生じたパッケージのインストールやネットワーク呼び出しのコマンド、ライセンスの問題は警告として残し、通す。止められた理由と警告はリポジトリ画面の表に表示される。スキル画面でアップロードしたスキルも保存の前に同じ検査で止められ、承認待ちのアップロードは承認するときにもう一度検査する。すでに承認されたアップロードは検査し直さない。
-3. **エージェントに指定**: エージェント詳細の **アクセス** タブの **スキル** で **スキルを指定** を押し、スキル、バージョン、モードを選ぶ。**必須** はそのエージェントの新しいセッションごとに入り、**禁止** はそのエージェントのセッションにこのスキルが入らないようにする。スキルはエージェントごとにオンかオフかだけで、Web・Slack・API のどこから始めたセッションも同じスキルを受け取る。リポジトリのスキルはエージェントにだけ指定するので、使うエージェントごとにオンにする（アップロードしたスキルをワークスペースで必須に指定すると、すべてのエージェントが受け取る）。以前の **任意** モードはなくなった。API に `mode: optional` を送ると 400（`reason_code` `skill_mode_removed`）で拒否され、セッション作成リクエストの `extensions`（`enable`・`disable`）は受け付けるが無視する。選んだバージョンがそのエージェントの新しいセッションに入り、リポジトリの現在のバージョンが変わっても指定はそのバージョンのままである。新しいバージョンを使うには指定し直す。API で指定するときに `follow: true` を渡すと、新しいセッションごとにそのときの現在のバージョンを受け取る。このとき必須に指定したスキルに現在のバージョンがなければ、新しいセッションは `no_current_version` で拒否される。モデルは `Skill` ツールでスキルを使うので、エージェントのリリースのツールに `Skill` が必要である。
-4. **セッションで使う**: セッションは始めるときに、入るスキルのバージョンを決めて固定する。セッションの API 応答の `extensions` にその一覧がある。スキルがあとで変わったりオフになったりしても、そのセッションは固定したバージョンを使い、一時停止してから再開（resume）しても同じである。セッションには Python 3 と、パッケージ `pypdf`·`pdfplumber`·`pypdfium2`·`reportlab`·`openpyxl`·`XlsxWriter`·`python-docx`·`python-pptx`·`lxml`·`defusedxml`·`Pillow`·`pdf2image`、`pdftotext`・`pdftoppm`（poppler-utils）がある。LibreOffice はない。pip はなく PyPI にも届かないため、ほかのパッケージやツールが必要なスキルは、運用者が[派生 worker イメージ](/run-server/self-hosting/build-images#3-패키지-runtime을-추가하는-파생-worker)に入れるとスクリプトが動く。
-5. **更新**: ブランチかタグに従うリポジトリは 1 日に 1 回ほど確認し、リポジトリ画面の **今すぐ確認** ですぐに確認することもできる（すでに確認が動いていれば、その後に続けて読む）。確認が GitHub のリクエスト数の制限にかかり 1 分を超えて待つ必要があるときは、失敗にしない。リポジトリは **GitHub 待ち**（`last_sync.result` `github_waiting`）になり、制限が解ける時刻（`retry_at`）が画面に出る。その時刻から 10 分以内に 1 日 1 回の確認がもう一度読み、また制限にかかれば次の時刻まで待つ。解ける時刻が 1 日より先なら待たず、いつもの 1 日 1 回の確認の時刻にもう一度読み、画面にはその時刻が出る。待つ間、前に読んだスキル一覧とバージョンはそのまま使う。リポジトリの追加、ref の変更、App のインストールで読むことが制限にかかると 502 `GITHUB_UNAVAILABLE` に `details.retry_at` が付くので、その時刻以降にもう一度試す。自動検査は一度に 2 つずつ動き、push で始まる確認の検査と 1 日 1 回の確認の検査は、アップロードと人が始めた確認の検査の後ろで順番を待つ（push が 1 日 1 回の確認より先である）。待つ間に時間が尽きれば、次の確認がもう一度検査する。オンにしたスキルの内容が変わると自動検査をやり直し、通ったバージョンは **承認待ち** に入る。承認するまでは、その前のバージョンが現在のバージョンのまま残る。承認できるのは、スキルごとに承認待ちのうち番号が最も大きい 1 つだけである。管理者が見るべき変化（大きな変更、スクリプトの追加、説明の変更、新しい host の URL、検査の警告）は承認待ちのカードと承認の確認画面に表示され、前に承認したバージョンと比べる GitHub のリンクも出る。承認するまでの間に状況が変わっていれば、承認は 409 で拒否され、何も変わらない。自動検査が比べた承認済みのバージョンがその間に変わっていれば `baseline_changed` なので、**今すぐ確認** で新しい基準から検査し直してから承認する。リポジトリが登録し直された、スイッチがオンにし直された、ツリーが変わった、同じ内容をあらためて検査して通らなかった、画面に表示した検査の後に違う時刻の検査が記録された場合は `repository_changed`、GitHub がリポジトリを読ませなくなった、スキルがオフになった、元から消えた場合は `repository_unreadable`、より新しいバージョンが承認待ちに入った場合は `not_latest` である。元が前に承認したバージョンの内容に戻ると、そのバージョンは自動検査の記録と人の承認を両方持つときだけ再び現在のバージョンになる。そうでなければ再び承認待ちに入る。管理者が拒否または保管したバージョンと同じ内容は取り込まない。検査が止めた更新は取り込まず、その前のバージョンが現在のバージョンのまま残る。従う ref は **ref を変更** で変える。リポジトリの中でスキルのフォルダを移すと、古いパスの行は **元から消失** として残り、新しいパスの行がオフの状態で現れる。新しいパスの行をオンにすると、スキルはバージョンごとそのパスに移り、古い行はオフになる。このとき、このスキルを必須に指定していたエージェントの指定は外れ、外れた指定があればオンにした結果にそのエージェントの数が表示される。バージョンのあるスキルは、古いパスが元に残っている間は新しいパスをオンにできない（名前の衝突）。新しいパスがすでに別の名前のスキルの元のパスである場合もオンにできない。引き続き使わせるには指定し直す。marketplace.json が現れたり消えたりしても、同じパスの行が引き継がれる。新しい一覧にないパスの行は **元から消失** になり、オンにしたスキルの現在のバージョンは残る。
-6. **オフにする**: スイッチをオフにすると、そのスキルはエージェントに新しく指定する一覧から外れ、すでに指定したエージェントの **スキル** には **管理者が非表示** と表示される。新しいセッションはそのスキルなしで始まる。エージェントが必須に指定していてもセッションは拒否されず、スキルだけが抜ける。すでに始まったセッションは固定したバージョンを最後まで使う。バージョンとエージェントへの指定は消えないので、もう一度オンにすれば続きから使える。
-7. **リポジトリの登録を解除**: リポジトリ画面の **リポジトリの登録を解除** は、そのリポジトリのスキルをすべて回収する。新しいセッションとすでに始まったセッションは、オフにしたときと同じである。同じ GitHub リポジトリをもう一度追加すると元に戻り、スイッチはすべてオフの状態で始まる。
+1. **リポジトリ追加**: **設定 > エージェント接続 > スキルライブラリ > リポジトリ** で **リポジトリを追加** を押し、`owner/name` または URL と任意の ref（省略時は現在の既定ブランチ）を入力する。ルートに `.claude-plugin/marketplace.json` があればその一覧、なければ `SKILL.md` を含むディレクトリを列挙する。スキル名は `<ソース名>:<SKILL.md の名前>` になる。
+2. **有効化と承認**: スキルのスイッチをオンにすると自動検査（許可ファイル・不可視 Unicode・秘密値・外部ホスト・ライセンス）を経て **承認待ち** に入る。admin が **確認して承認** で差分と警告を見て承認すると現在バージョンになる。
+3. **エージェントへ割り当て**: エージェントの **アクセス > スキル** で **必須** または **禁止** を指定する。API で `follow: true` を指定すると新規セッションごとに最新承認版を追う。開始済みセッションは開始時のバージョンに固定される。
+4. **更新**: ブランチ・タグを追うリポジトリは 1 日 1 回ほど自動確認し、**今すぐ確認** で即時更新できる。GitHub レート制限に当たると `github_waiting` で待機して再試行する。
+5. **オフと削除**: スイッチをオフにするか **リポジトリを削除** すると新規セッションから外れ、実行中セッションは固定バージョンを使い続ける。
 
-**App のインストールで読むリポジトリ**: 作成用 App のインストールが含むリポジトリは、追加したときからそのインストールで読み、リポジトリ画面の **読み取り方法** に **App のインストール** と表示される。リポジトリを読む権限はそのインストールから来て、追加や承認をする人の GitHub 権限は見ない。非公開リポジトリから初めて読んだバージョンも、ほかのバージョンと同じく **承認待ち** に入り、admin 1 人が承認すると使われる。確認は、リポジトリのデータを読む前にインストールを確かめる。
+非公開リポジトリが App インストールから外れると `access_lost` になり、既存承認版のみ使われ続ける。公開として追加したリポジトリを App インストールが覆うようになると `access_changed` になり、**App インストールで読む** で切り替える。
 
-- インストールからリポジトリが外れた、インストールが削除または停止された、内容（contents）の読み取り権限がなくなった、のいずれかなら何も読まず、最後の確認は `access_lost` になる。承認済みのバージョンは引き続き使われ、承認待ちのバージョンの承認は `repository_unreadable` で拒否される。リポジトリ画面に GitHub で App のインストールを開くボタンが表示される。
-- App を削除してもう一度インストールし、インストール番号が変わったときは、次の確認がリポジトリを新しいインストールに移してから読み続ける。移る前は承認待ちのバージョンを承認できないので、先に **今すぐ確認** を押す。
-- 公開リポジトリとして追加したリポジトリを作成用 App のインストールが含むようになると、公開リポジトリの経路ではもう読まず、最後の確認は `access_changed` になる。有効なバージョンは引き続き使われ、ref は変更できない（`access_changed`）。リポジトリ画面の **App のインストールで読む**（アドミン）を押すとそのインストールで読み始め、新たに読んだ内容は承認を待つ。
-
-| 追加したときの応答 | 意味 |
+| 追加時のエラー | 意味 |
 | --- | --- |
-| 400 `no_installation` | 作成用 App の停止されていないインストールがない。**設定 > ワークスペース > 連携 > GitHub** で作成用 App をどこか 1 つのアカウントか組織にインストールしてから、もう一度追加する |
-| 400 `repository_not_reachable` | そのアドレスのリポジトリを読めなかった。リポジトリがない、非公開リポジトリなのに作成用 App がそのリポジトリにインストールされていない、またはインストールが停止されているか内容の読み取り権限がない。以前のリリースの API は同じ場合を `repository_not_found` で答える |
-| 400 `repository_not_public` | 作成用 App のインストールが含まないリポジトリが private か internal である。App をそのリポジトリにインストールしてから、もう一度追加する |
-| 400 `ref_not_found` | リポジトリにその ref がない |
-| 400 `listing_refused` | GitHub がツリーを途中で切って返した、marketplace.json が正しくないなどで、一覧全体を読めなかった。スキルと plugin は数を数えない。理由は `details.issues` にある（`marketplace_too_large`、`marketplace_invalid`、`path_outside_repository`、`listing_too_large` など）。`too_many_skills` はこのリリースから出ない |
-| 409 `repository_already_registered` | すでに従っているリポジトリである。ref はそのリポジトリの画面で変える |
-| 409 `source_name_taken` | ワークスペースの別のリポジトリ(削除したものを含む)が、このリポジトリの名前と `<owner>-<リポジトリ名>` の両方をソース名としてすでに使っている。大文字・小文字、Unicode 正規化(NFC)、`a-z0-9` 以外の文字、63 文字より後だけが違う名前は同じ名前とみなす。そのリポジトリは `details.holders` にある |
-| 502 `GITHUB_UNAVAILABLE` | GitHub に届かなかったか、GitHub が App を拒否した |
+| 400 `no_installation` | 有効な作成用 App インストールがない |
+| 400 `repository_not_reachable` | リポジトリが存在しない、または非公開で App 権限がない |
+| 400 `repository_not_public` | App インストール外の private・internal リポジトリである |
+| 400 `ref_not_found` | 指定したブランチ・タグ・コミットが存在しない |
+| 400 `listing_refused` | ツリー切り詰めまたは `marketplace.json` の誤り（`details.issues` を確認） |
+| 409 `repository_already_registered` | すでに登録済みのリポジトリである |
+| 409 `source_name_taken` | 別リポジトリが同じソース名を使用中（`details.holders` を確認） |
+| 502 `GITHUB_UNAVAILABLE` | GitHub 呼び出し失敗または App 拒否 |
 
-リファレンス: [`POST /v1/workspace/skill-repositories`](/reference/http-api/workspace-settings/registerSkillRepository), [`PUT …/skills/{skill_id}/switch`](/reference/http-api/workspace-settings/putSkillRepositorySkillSwitch), [`POST /v1/workspace/skills/versions/{id}/review`](/reference/http-api/workspace-settings/reviewSkillVersion), [`PUT /v1/agents/{id}/skills/{name}`](/reference/http-api/agents/putAgentSkillAttachment), [`DELETE /v1/workspace/skill-repositories/{id}`](/reference/http-api/workspace-settings/removeSkillRepository), [`POST …/{id}/access`](/reference/http-api/workspace-settings/setSkillRepositoryAccess)
+リファレンス: [`POST /v1/workspace/skill-repositories`](/reference/http-api/workspace-settings/registerSkillRepository)、[`PUT …/skills/{skill_id}/switch`](/reference/http-api/workspace-settings/putSkillRepositorySkillSwitch)、[`POST /v1/workspace/skills/versions/{id}/review`](/reference/http-api/workspace-settings/reviewSkillVersion)、[`PUT /v1/agents/{id}/skills/{name}`](/reference/http-api/agents/putAgentSkillAttachment)、[`DELETE /v1/workspace/skill-repositories/{id}`](/reference/http-api/workspace-settings/removeSkillRepository)、[`POST …/{id}/access`](/reference/http-api/workspace-settings/setSkillRepositoryAccess)
 
-## ローカルスタックでは
+<a id="git-스킬-webhook" />
+### Git スキルの webhook
 
-ローカルの `sample-app` はスタック内の Git サーバーに GitHub App として登録されているため、ポリシーが許可した push は `pushed` になり、PR も開ける。push されていないリクエスト(push 中か push が失敗したものなど)に PR を要求すると 409 `PUSH_NOT_PUSHED` になる。下の例が 409 を示すのは、そのようなリクエストがセッションに残っているときだけである。リクエストがすべて `pushed` なら SDK の例は何もせず、HTTP の例はリクエスト id の位置に `null` が入るので送らない。一覧で選んだリクエストが PR の呼び出し前に `pushed` になることもある。
+App インストールで読むスキルリポジトリの更新を数秒以内に検知するには webhook を設定する。
+
+1. admin が **設定 > 連携 > GitHub** の **Webhook 入口アドレス** に、GitHub から到達できる API の `https` アドレスを保存する（`PUT /v1/github-webhook-settings`）。Webhook URL は `<保存したアドレス>/v1/github/webhook` でインストール全体に共通である。
+2. 保存すると webhook secret を持つ作成用 App の GitHub Webhook URL が自動更新される。失敗した App は **再試行**（`POST /v1/github-webhook-settings/retry`）で再送する。
+3. 鍵だけで登録した既存 App は、GitHub 設定（General → Webhook）で Active・Webhook URL・Secret と Push イベントを有効にし、`PUT /v1/workspaces/{id}/github-apps/{role}/webhook-secret` で同じ secret を登録する。
+
+`POST /v1/github/webhook` は `X-Hub-Signature-256` 署名を検証して `202` を返す（署名不一致 `401`、64 KiB 超 `413`、App ごとの分あたり上限超過 `429`）。
+
+## ローカルスタックで
+
+ローカルスタックの `sample-app` は内部 Git サーバーに GitHub App として登録されており、push と PR 作成をローカルで試せる。まだ `pushed` でないリクエストに PR を開くと `409 PUSH_NOT_PUSHED` が返る。
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -340,20 +277,20 @@ curl -sS "$API/v1/sessions/$SID/push-requests/$UNPUSHED/pull-request" \
 }
 ```
 
-リファレンス: [`GET /v1/sessions/{id}/push-requests`](/reference/http-api/push-requests/listPushRequests), [`POST …/pull-request`](/reference/http-api/push-requests/openPullRequest)
+リファレンス: [`GET /v1/sessions/{id}/push-requests`](/reference/http-api/push-requests/listPushRequests)、[`POST …/pull-request`](/reference/http-api/push-requests/openPullRequest)
 
 </Tab>
 </Tabs>
 
-| レスポンス | 意味 |
+| 応答 | 意味 |
 | --- | --- |
-| 409 `PUSH_NOT_PUSHED` | リクエストがまだ `pushed` ではない |
-| 409 `PULL_REQUEST_MISSING` | コメントの前に PR を先に開く必要がある |
-| 409 `CATALOG_MISMATCH` | リクエストの後に運用者がリポジトリ設定を変更した |
-| 403 `FORBIDDEN` | `sessions:approve` で承認することも、そのセッションに入力を送ること(`sessions:write`)もできない(セッションを見ているだけの人を含む)、または GitHub ではないリポジトリである(`no_forge`) |
-| 503 `BACKEND_UNAVAILABLE` | GitHub 呼び出しがリトライの後も失敗した |
+| 409 `PUSH_NOT_PUSHED` | push リクエストがまだ `pushed` ではない |
+| 409 `PULL_REQUEST_MISSING` | コメント前に PR を開く必要がある |
+| 409 `CATALOG_MISMATCH` | リクエスト後にリポジトリ設定が変更された |
+| 403 `FORBIDDEN` | 承認・書き込み権限がないか GitHub リポジトリではない（`no_forge`） |
+| 503 `BACKEND_UNAVAILABLE` | 再試行後も GitHub 呼び出しに失敗した |
 
 ## 次のステップ
 
-- [Slack](/integrations/slack)
-- [receipt](/approvals/receipt): PR を開く・コメントする・閉じる・再オープンする操作も receipt(`open_pull_request`, `comment_pull_request`, `close_pull_request`, `reopen_pull_request`)を残す
+- [Slack の接続と設定](/integrations/slack): Slack アプリのインストールとチャンネル接続
+- [receipt](/approvals/request#receipts): PR の作成・コメント・クローズ・再オープンの監査記録

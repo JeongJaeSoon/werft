@@ -77,6 +77,7 @@ import {
   CLAIM_RETRY_MS,
   type ClaimedLease,
   clearTurnTimers,
+  concernsTurn,
   ENGINE_EXIT_GRACE_MS,
   frameTurn,
   GATEWAY_RETRY_MS,
@@ -514,7 +515,7 @@ export class WorkerHost {
 
     let run: AgentRun | undefined;
     try {
-      const launcher = this.options.runtimes.launcherFor(claim.runtime);
+      const launcher = this.options.runtimes.launcherFor(claim.runtime, claim);
       this.eventCodec = this.options.eventCodecFor?.(claim.runtime.kind);
       // From here on: a clone can take longer than the lease the claim gave.
       this.heartbeat.start();
@@ -550,7 +551,7 @@ export class WorkerHost {
           run = launcher.start({
             ...plan,
             committedInstructions:
-              plan.mode === "resume" && plan.committedInstructions !== undefined
+              plan.committedInstructions !== undefined
                 ? plan.committedInstructions
                 : () => this.options.workspace.committedInstructions(),
             correlationId: `${claim.session_id}:${claim.attempt_id}`,
@@ -1624,8 +1625,7 @@ export class WorkerHost {
     const held = await checking;
     // The check awaited: the deadline, the lease or the engine may be gone.
     if (held === undefined || turn.closed || turn.limit !== undefined) return;
-    // Past the deadline nothing is sent, even with the terminal still to
-    // come: the interrupt has already been asked for and would miss it.
+    // Nothing is sent past the deadline: the interrupt asked for would miss it.
     if (this.endUnsent(turn) || turn.timedOut) return;
     if (this.stopKind === "failed" || this.stopKind === "lost") return;
     if (held) {
@@ -1637,6 +1637,7 @@ export class WorkerHost {
     }
     run.send({ message, uuid: turn.uuid });
     turn.sent = true;
+    this.checkpoints.inputSent?.();
     this.armStall(run, turn);
   }
 
@@ -2698,8 +2699,7 @@ export class WorkerHost {
               : event.type === "tool.called"
                 ? publicIsOurs
                 : event.type === "turn.ended" && turn !== undefined
-                  ? event.turn.inputs.length === 0 ||
-                    event.turn.inputs.includes(turn.uuid)
+                  ? concernsTurn(event.turn, turn)
                   : true;
           if (turn?.closed === false && ours) {
             turn.spans.onEvent(event);
@@ -2826,9 +2826,8 @@ export class WorkerHost {
     const turn = this.turn;
     if (turn === undefined) return;
     const attributed = ended.inputs;
-    // A result that names other inputs belongs to a batch this turn is not
-    // part of; one that names nothing settles nothing on its own.
-    if (attributed.length > 0 && !attributed.includes(turn.uuid)) return;
+    // Its cost, if any, rides on this turn's own result.
+    if (!concernsTurn(ended, turn)) return;
     if (turn.timedOut && attributed.length === 0) {
       // As unproven as no answer at all, and the engine as untrusted.
       this.fail(

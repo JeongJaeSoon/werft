@@ -69,6 +69,11 @@ import type {
  * topic thread (`threadTs` is never ""), as the agent's words with the
  * proposal's [Start] under them (`body.proposal_id`), and ends with the AI
  * line.
+ * `routine_notice`: Werft's own line about a routine, with no AI line. A
+ * run's first line names the routine (`body.routine_id`) and carries its
+ * [Pause]; the others are grey lines with no button. A routine made in a
+ * channel posts at the top of it (`threadTs` ""), one made in a thread
+ * replies in that thread and never at the top.
  */
 export const SURFACE_OUTBOX_KIND_VALUES = [
   "instruction",
@@ -87,6 +92,7 @@ export const SURFACE_OUTBOX_KIND_VALUES = [
   "emergency_stop_notice",
   "approval_dm",
   "task_proposal",
+  "routine_notice",
 ] as const;
 export type SurfaceOutboxKind = (typeof SURFACE_OUTBOX_KIND_VALUES)[number];
 
@@ -118,6 +124,7 @@ export const SURFACE_OUTBOX_KIND_TABLE = {
   emergency_stop_notice: { send: "direct", aiLabelled: true, look: "notice" },
   approval_dm: { send: "notify", aiLabelled: true, look: "notice" },
   task_proposal: { send: "direct", aiLabelled: true, look: "answer" },
+  routine_notice: { send: "direct", aiLabelled: false, look: "notice" },
 } as const satisfies SurfaceOutboxKindTable;
 
 /** Every kind's row of the table; a kind missing any column does not compile. */
@@ -241,11 +248,13 @@ export type SurfaceOutboxBody = {
    * On the thread line of stopped work, written with the row and moved by
    * `BoundReplyStore.holdFrom`: the earliest ts of the replies it was said
    * for, and the session's last turn then. `held_kind` `hidden`: the line of
-   * a session the cleanup hides, whose mentions went unanswered too.
+   * a session the cleanup hides, whose mentions went unanswered too;
+   * `bot_talk` the line of a bot talk that waited for a person, whose allowed
+   * bots' mentions made no turn.
    */
   held_from_ts?: string;
   held_turns?: number;
-  held_kind?: "hidden";
+  held_kind?: "hidden" | "bot_talk";
   /**
    * On a `notice`: a line its person must read either way, posted in the
    * thread when Slack will not show it to them alone.
@@ -253,6 +262,8 @@ export type SurfaceOutboxBody = {
   thread_if_refused?: true;
   /** On a `task_proposal`: the proposal its [Start] names. */
   proposal_id?: TaskProposalId;
+  /** On a run's first `routine_notice` line: the routine its [Pause] names. */
+  routine_id?: string;
   /**
    * On an `approval_dm`: whether its person was told as the requester or as
    * one of the agent's admins, which is checked again before it goes.
@@ -423,9 +434,15 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
    * refusal while the limit holds (no told refusal on an earlier turn since
    * the last completed one, in the same UTC month), told in the thread; a
    * later one goes only to the person who asked, except in a direct message.
-   * Null or absent otherwise.
+   * `reserveCost`: the call's reserved cost (a decimal string) when only that
+   * reserve took the account over its line; null when it spent to the line,
+   * or an older image kept the refusal. Null or absent otherwise.
    */
-  budgetRefusal?: { owner: BudgetOwnerKind; first: boolean } | null;
+  budgetRefusal?: {
+    owner: BudgetOwnerKind;
+    first: boolean;
+    reserveCost?: string | null;
+  } | null;
   /**
    * Which of the session's own limits refused a call of the turn, as
    * recordSessionLimitRefusal kept it on the turn; null or absent when none

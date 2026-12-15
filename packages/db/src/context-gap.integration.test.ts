@@ -790,6 +790,20 @@ integration("context gap on PostgreSQL", () => {
       });
     }
     await gateway.nextInput(principalOf(claimed), scopeOf(claimed));
+    // Its worker could not say what turn 2 did, and went.
+    await gateway.finalize(principalOf(claimed), {
+      ...scopeOf(claimed, "2"),
+      turn_id: "2",
+      finalize_key: "fin-unknown-2",
+      final_source_sequence: 0,
+      terminal: {
+        status: "outcome_unknown",
+        reason: null,
+        result: null,
+        usage: null,
+      },
+      checkpoint: null,
+    });
     await confirmExecutionGone(db, l.executionId);
     expect((await sessionRow(unknown.session_id)).admissionState).toBe(
       "recovery_required",

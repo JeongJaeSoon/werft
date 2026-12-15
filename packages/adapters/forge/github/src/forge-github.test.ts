@@ -33,6 +33,10 @@ const publicKey = keys.publicKey
 const repo = { owner: "acme", name: "app" };
 const READ = { contents: "read" } as const;
 const WRITE = { contents: "write" } as const;
+// Below the ephemeral range and never listened on. A port a stopped listener
+// freed can be handed to the next listener of this process, and a connection
+// it accepts is not a refusal.
+const REFUSING_PORT = 1;
 
 let github: FakeGitHub;
 beforeAll(async () => {
@@ -214,6 +218,27 @@ describe("a GitHub App connection", () => {
       false,
     );
     expect(github.tokenRequests.length - before).toBe(2);
+  });
+
+  test("a conversation read, a release read and a session of the same repository and permissions get a token each", async () => {
+    const { connection } = appConnection();
+    const before = github.tokenRequests.length;
+    const uses = [
+      "conversation_read",
+      "release_instructions",
+      "session",
+    ] as const;
+    const first = [];
+    for (const use of uses)
+      first.push(await connection.credential(repo, READ, use));
+    expect(first.map((issued) => issued.fresh)).toEqual([true, true, true]);
+    expect(
+      new Set(first.map((issued) => issued.credential.password)).size,
+    ).toBe(3);
+    expect(
+      (await connection.credential(repo, READ, "conversation_read")).fresh,
+    ).toBe(false);
+    expect(github.tokenRequests.length - before).toBe(3);
   });
 
   test("a failing token endpoint fails the ask, naming the status and GitHub's message", async () => {
@@ -775,11 +800,19 @@ describe("createGitHubAppDirectory", () => {
     await expect(rejected).rejects.toBeInstanceOf(GitHubAppCheckError);
     const wrongId = directory.describe({ ...app(), appId: 999 });
     await expect(wrongId).rejects.toMatchObject({ reason: "github_rejected" });
-    const closed = Bun.serve({ port: 0, fetch: () => new Response("") });
-    const unreachable = `http://127.0.0.1:${closed.port}`;
-    closed.stop(true);
+    // A refusal is at once; a request still waiting after this was not
+    // refused (a host that drops the connection attempt), and fails here
+    // rather than at the 15 s request timeout.
     await expect(
-      directory.describe({ ...app(), apiBase: unreachable }),
+      Promise.race([
+        directory.describe({
+          ...app(),
+          apiBase: `http://127.0.0.1:${REFUSING_PORT}`,
+        }),
+        Bun.sleep(2_000).then(() => {
+          throw new Error("GitHub was not refused within 2 s");
+        }),
+      ]),
     ).rejects.toMatchObject({ reason: "github_unreachable" });
   });
 });

@@ -85,7 +85,7 @@ While closing, the session is `closing`. An open permission request or question 
 
 ## terminate
 
-Terminate takes the execution down immediately. It does not undo what a tool has already done outside. Terminating an idle session makes it `stopped` immediately, and you can resume it as is. If a turn was running, that turn becomes `outcome_unknown` and the session waits for a recovery decision. The session's `status` is then `stopped`, not `failed`, and its `admission_state` is `recovery_required`. A session whose turn became `outcome_unknown` because its execution went away with no request to stop it (the worker died, the lease expired) is `failed`. Terminating a session that is already waiting for a recovery decision (`recovery_required`) makes it `closed` at once, as the recovery decision `close` does, and that cannot be undone. A turn whose result is unknown stays `outcome_unknown`.
+Terminate takes the execution down immediately. It does not undo what a tool has already done outside. Terminating an idle session makes it `stopped` immediately, and you can resume it as is. If a turn was running, that turn becomes `outcome_unknown` and the session waits for a recovery decision. The session's `status` is then `stopped`, not `failed`, and its `admission_state` is `recovery_required`. When an execution goes away with no request to stop it (the worker died, the lease expired), its running turn ends `failed` (`worker_gone`) and the session neither stops nor closes: it stays `idle`. A session whose turn became `outcome_unknown` because its execution went away with an interrupt still unsettled, or while a close was draining, is `failed`. Terminating a session that is already waiting for a recovery decision (`recovery_required`) makes it `closed` at once, as the recovery decision `close` does, and that cannot be undone. A turn whose result is unknown stays `outcome_unknown`.
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -243,6 +243,6 @@ A resume does not count as activity. A paused task that is resumed with no input
 
 ## Next steps
 
-- [receipt](/approvals/receipt): read the result of a control command
-- [Sessions without a repository](/sessions/without-repository)
+- [receipt](/approvals/request#receipts): read the result of a control command
+- [Start without a repository](/sessions/start#without-repository)
 - [`close-drain.ts` sample](https://github.com/JeongJaeSoon/werft/blob/main/examples/sdk-close/src/close-drain.ts): an SDK script that runs a close blocked by an open question and `CLOSE_BLOCKED`, the close committing after the question is answered, and the cancellation of the queued turn in one go

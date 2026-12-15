@@ -31,6 +31,7 @@ import { acceptAllCheckpoints } from "@werft-ai/platform/testing/checkpoints";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
+import { errorOf } from "../../testing/api-error.ts";
 import { TEST_MODEL, testCatalog } from "../../testing/catalog.ts";
 import {
   createEgressAuthorizer,
@@ -364,15 +365,15 @@ describe("a conversation turn's provider calls", () => {
     const next = await operatorTurn();
     const refused = await providerAsk(next.token, crypto.randomUUID());
     expect(refused.status).toBe(403);
-    const problem = (await refused.json()) as { code: string; message: string };
+    const problem = await errorOf(refused);
     expect(problem.code).toBe("BUDGET_EXCEEDED");
     expect(problem.message).toContain("no known price");
     expect(problem.message).toContain("1st of next month (UTC)");
     expect(await callsOf(next.turnId)).toEqual([]);
     expect(await permitOf(next.turnId)).toMatchObject({ refusal: "budget" });
-    expect(refusals().at(-1)?.fields).toMatchObject({
+    expect(refusals().at(-1)).toMatchObject({
       turn_id: next.turnId,
-      refused_by: "unknown_price_tokens",
+      fields: { refused_by: "unknown_price_tokens" },
     });
   });
 
@@ -390,19 +391,16 @@ describe("a conversation turn's provider calls", () => {
     const second = await operatorTurn();
     const refused = await providerAsk(second.token, crypto.randomUUID());
     expect(refused.status).toBe(403);
-    expect(((await refused.json()) as { code: string }).code).toBe(
-      "BUDGET_EXCEEDED",
-    );
+    expect((await errorOf(refused)).code).toBe("BUDGET_EXCEEDED");
     expect(await callsOf(second.turnId)).toEqual([]);
     expect(await permitOf(second.turnId)).toMatchObject({
       refusal: "budget",
       calls: 0,
     });
     expect(refusals()).toHaveLength(1);
-    expect(refusals()[0]?.fields).toMatchObject({
+    expect(refusals()[0]).toMatchObject({
       turn_id: second.turnId,
-      refused_by: "budget",
-      budget_root_kind: "key",
+      fields: { refused_by: "budget", budget_root_kind: "key" },
     });
 
     expect(await calls.endTurn(second.turnId)).toEqual({
@@ -596,7 +594,7 @@ describe("a conversation turn's provider calls", () => {
     await granted(first.token);
     const limited = await providerAsk(beside.token, crypto.randomUUID());
     expect(limited.status).toBe(403);
-    expect(await limited.json()).toMatchObject({
+    expect(await errorOf(limited)).toMatchObject({
       details: { reason_code: "conversation_call_limit_topic" },
     });
     expect(await permitOf(beside.turnId)).toMatchObject({
@@ -611,10 +609,7 @@ describe("a conversation turn's provider calls", () => {
     }
     for (const turn of turns) await granted(turn.token);
     expect(
-      refusals().map((record) => [
-        record.fields?.turn_id,
-        record.fields?.limit,
-      ]),
+      refusals().map((record) => [record.turn_id, record.fields?.limit]),
     ).toEqual([[beside.turnId, "topic"]]);
     const open = await db
       .select({ id: schema.conversationCalls.id })
@@ -637,7 +632,7 @@ describe("a conversation turn's limits, held by the server", () => {
     }
     const ninth = await providerAsk(turn.token, crypto.randomUUID());
     expect(ninth.status).toBe(403);
-    expect(await ninth.json()).toMatchObject({
+    expect(await errorOf(ninth)).toMatchObject({
       details: { reason_code: "conversation_turn_call_limit" },
     });
     expect(await callsOf(turn.turnId)).toHaveLength(8);
@@ -645,9 +640,9 @@ describe("a conversation turn's limits, held by the server", () => {
       calls: 8,
       refusal: "turn_limit",
     });
-    expect(refusals().at(-1)?.fields).toMatchObject({
+    expect(refusals().at(-1)).toMatchObject({
       turn_id: turn.turnId,
-      refused_by: "turn_limit",
+      fields: { refused_by: "turn_limit" },
     });
     // The only reservations in this database: one per granted call.
     const held = await db

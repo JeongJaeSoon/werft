@@ -1,15 +1,48 @@
-import { describe, expect, test } from "bun:test";
-import { createLogger, MemoryLogSink } from "@werft-ai/observability";
-
-import { createProxyLogger } from "../apps/egress-proxy/src/logger.ts";
+import { afterEach, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
-  createConsoleLogger,
+  createLogger,
   imageVersion,
+  MemoryLogSink,
+  setLogIdentity,
+} from "@werft-ai/observability";
+
+import { LOG_SERVICES } from "../apps/control-host/src/role-start.ts";
+import {
+  createProxyLogger,
+  PROXY_SERVICE,
+} from "../apps/egress-proxy/src/logger.ts";
+import {
+  CONVERSATION_RUNTIME_SERVICE,
+  createConsoleLogger,
+  WORKER_SERVICE,
 } from "../apps/worker/src/console-logger.ts";
+import { MIGRATE_SERVICE } from "../packages/db/src/app-role.ts";
+import { DATADOG_OVERLAY, servicesOf } from "./compose-layers.ts";
+
+/** Every process's `service`, as each entry point names it. */
+const SERVICES = {
+  api: "werft-api",
+  metrics: "werft-metrics",
+  scheduler: "werft-scheduler",
+  reconciler: "werft-reconciler",
+  slack: "werft-slack",
+  cli: "werft-cli",
+  worker: "werft-worker",
+  "conversation-runtime": "werft-conversation-runtime",
+  "egress-proxy": "werft-egress-proxy",
+  migrate: "werft-migrate",
+};
+
+afterEach(() => setLogIdentity(undefined));
 
 /** One warn line from each of the three loggers, from the same facts. */
 function threeLines(identity: { service?: string; version?: string } = {}) {
   const sink = new MemoryLogSink();
+  if (identity.service !== undefined) {
+    setLogIdentity({ service: identity.service, version: identity.version });
+  }
   createLogger({ sinks: [sink] }).warn("Checkpoint capture failed", {
     event: "worker.checkpoint.failed",
     stage: "finalize",
@@ -64,12 +97,12 @@ describe("one log record shape for every process", () => {
   });
 
   test("service and version follow the level when a process names them", () => {
-    const { worker, proxy } = threeLines({
+    const { platform, worker, proxy } = threeLines({
       service: "werft-test",
       version: "v9.9.9",
     });
 
-    for (const line of [worker, proxy]) {
+    for (const line of [platform, worker, proxy]) {
       expect(Object.keys(line)).toEqual([
         "timestamp",
         "level",
@@ -81,6 +114,60 @@ describe("one log record shape for every process", () => {
       ]);
       expect(line).toMatchObject({ service: "werft-test", version: "v9.9.9" });
     }
+  });
+
+  test("the platform logger names the process on every line once it is named, loggers made before included", () => {
+    const sink = new MemoryLogSink();
+    const early = createLogger({ sinks: [sink] });
+    early.info("before");
+    setLogIdentity({ service: "werft-api", version: "v1.2.3" });
+    early.info("after");
+    setLogIdentity(undefined);
+    early.info("forgotten");
+
+    expect(sink.records.map((record) => Object.keys(record))).toEqual([
+      ["timestamp", "level", "message"],
+      ["timestamp", "level", "service", "version", "message"],
+      ["timestamp", "level", "message"],
+    ]);
+    expect(sink.records[1]).toMatchObject({
+      service: "werft-api",
+      version: "v1.2.3",
+    });
+  });
+
+  test("a process that names no version carries the image's, or a local build's", () => {
+    const saved = process.env.WERFT_VERSION;
+    const sink = new MemoryLogSink();
+    const logger = createLogger({ sinks: [sink] });
+    try {
+      process.env.WERFT_VERSION = " v0.9.0 ";
+      setLogIdentity({ service: "werft-scheduler" });
+      logger.info("built");
+      process.env.WERFT_VERSION = "";
+      setLogIdentity({ service: "werft-scheduler" });
+      logger.info("local");
+    } finally {
+      if (saved === undefined) delete process.env.WERFT_VERSION;
+      else process.env.WERFT_VERSION = saved;
+    }
+
+    expect(
+      sink.records.map(({ service, version }) => [service, version]),
+    ).toEqual([
+      ["werft-scheduler", "v0.9.0"],
+      ["werft-scheduler", "0.0.0-unknown"],
+    ]);
+  });
+
+  test("each entry point names its own werft- service", () => {
+    expect({
+      ...LOG_SERVICES,
+      worker: WORKER_SERVICE,
+      "conversation-runtime": CONVERSATION_RUNTIME_SERVICE,
+      "egress-proxy": PROXY_SERVICE,
+      migrate: MIGRATE_SERVICE,
+    }).toEqual(SERVICES);
   });
 
   test("an Error becomes the same error key between the identity keys and fields", () => {
@@ -117,10 +204,192 @@ describe("one log record shape for every process", () => {
     ]);
   });
 
+  test("the same identity keys and Error give every logger the same record", () => {
+    const facts = () => ({
+      session_id: "ses_1",
+      turn_id: 3,
+      attempt_id: "att_1",
+      workspace_id: "ws_1",
+      request_id: "req_1",
+      error: Object.assign(new TypeError("boom"), { code: "E_BOOM" }),
+      stage: "finalize",
+    });
+    const sink = new MemoryLogSink();
+    createLogger({ sinks: [sink] }).error("Checkpoint capture failed", {
+      event: "worker.checkpoint.failed",
+      ...facts(),
+    });
+    const platform = JSON.parse(JSON.stringify(sink.records[0]));
+    let worker: Record<string, unknown> = {};
+    createConsoleLogger({
+      write: (line) => {
+        worker = JSON.parse(line);
+      },
+    }).error("worker.checkpoint.failed", {
+      message: "Checkpoint capture failed",
+      ...facts(),
+    });
+    let proxy: Record<string, unknown> = {};
+    createProxyLogger("info", (line) => {
+      proxy = JSON.parse(line);
+    }).error("Checkpoint capture failed", {
+      event: "worker.checkpoint.failed",
+      ...facts(),
+    });
+    const without = ({ timestamp: _, ...rest }: Record<string, unknown>) =>
+      rest;
+
+    expect(Object.keys(platform)).toEqual([
+      "timestamp",
+      "level",
+      "event",
+      "message",
+      "request_id",
+      "session_id",
+      "turn_id",
+      "attempt_id",
+      "workspace_id",
+      "error",
+      "fields",
+    ]);
+    expect(platform).toMatchObject({
+      turn_id: "3",
+      error: { kind: "TypeError", message: "boom", code: "E_BOOM" },
+      fields: { stage: "finalize" },
+    });
+    expect(without(worker)).toEqual(without(platform));
+    expect(without(proxy)).toEqual(without(platform));
+    expect(Object.keys(worker)).toEqual(Object.keys(platform));
+    expect(Object.keys(proxy)).toEqual(Object.keys(platform));
+  });
+
   test("the image's version, and a local build's", () => {
     expect(imageVersion({ WERFT_VERSION: " v0.9.0 " })).toBe("v0.9.0");
     expect(imageVersion({ WERFT_VERSION: "" })).toBe("0.0.0-unknown");
     expect(imageVersion({})).toBe("0.0.0-unknown");
+  });
+});
+
+describe("the Datadog definitions read the record the loggers write", () => {
+  const definition = (name: string) =>
+    JSON.parse(
+      readFileSync(
+        join(import.meta.dir, "../infra/datadog/definitions", name),
+        "utf8",
+      ),
+    );
+  const IDENTITY = ["session_id", "turn_id", "attempt_id", "request_id"];
+
+  test("the identity keys are kept out of facets at the top, never under fields", () => {
+    const sink = new MemoryLogSink();
+    createLogger({ sinks: [sink] }).info("probe", {
+      session_id: "ses_1",
+      turn_id: 1,
+      attempt_id: "att_1",
+      request_id: "req_1",
+    });
+    const written = Object.keys(sink.records[0] ?? {});
+    const excluded: string[] =
+      definition("log-facets.json").excluded_high_cardinality_attributes;
+
+    for (const key of IDENTITY) {
+      expect(written).toContain(key);
+      expect(excluded).toContain(`@${key}`);
+      expect(excluded).not.toContain(`@fields.${key}`);
+    }
+    expect(excluded).toContain("@trace_id");
+  });
+
+  test("the labels, checks and monitors name the services the loggers write, and the pipeline takes them all", () => {
+    const names: string[] = Object.values(SERVICES);
+    const overlay = servicesOf(DATADOG_OVERLAY) as Record<
+      string,
+      { labels?: Record<string, string> }
+    >;
+    const labelled = Object.entries(overlay).flatMap(([compose, service]) => {
+      const logs = service.labels?.["com.datadoghq.ad.logs"];
+      if (logs === undefined) return [];
+      const [config] = JSON.parse(logs) as {
+        source: string;
+        service: string;
+      }[];
+      return [
+        {
+          compose,
+          logs: config?.service,
+          tag: service.labels?.["com.datadoghq.tags.service"],
+        },
+      ];
+    });
+    expect(labelled).toEqual([
+      { compose: "api", logs: "werft-api", tag: "werft-api" },
+      { compose: "scheduler", logs: "werft-scheduler", tag: "werft-scheduler" },
+      {
+        compose: "reconciler",
+        logs: "werft-reconciler",
+        tag: "werft-reconciler",
+      },
+      {
+        compose: "egress-proxy",
+        logs: "werft-egress-proxy",
+        tag: "werft-egress-proxy",
+      },
+    ]);
+
+    const check = Bun.YAML.parse(
+      readFileSync(
+        join(import.meta.dir, "../infra/datadog/conf.d/http_check.d/conf.yaml"),
+        "utf8",
+      ),
+    ) as { instances: { tags: string[] }[] };
+    const tagged = [
+      ...check.instances.flatMap(({ tags }) => tags),
+      ...definition("monitors.json").requests.flatMap(
+        ({ tags }: { tags: string[] }) => tags,
+      ),
+    ]
+      .filter((tag) => tag.startsWith("service:"))
+      .map((tag) => tag.slice("service:".length));
+    expect(tagged.length).toBeGreaterThan(0);
+    // The host's disk and inode monitors watch the daemon, no Werft process.
+    expect(
+      tagged.filter(
+        (service) => !names.includes(service) && service !== "docker",
+      ),
+    ).toEqual([]);
+
+    expect(definition("log-pipeline.json").requests[0].filter.query).toBe(
+      "source:werft OR service:werft-*",
+    );
+    expect(names.filter((name) => !name.startsWith("werft-"))).toEqual([]);
+  });
+
+  test("the error kind is a facet, and the pipeline's sample is a record in the loggers' order", () => {
+    const facets: { path: string }[] = definition("log-facets.json").facets;
+    expect(facets.map(({ path }) => path)).toContain("@error.kind");
+
+    const [sample] =
+      definition("log-pipeline.json").requests[0].processors[0].samples;
+    const order = [
+      "timestamp",
+      "level",
+      "service",
+      "version",
+      "event",
+      "message",
+      "request_id",
+      "session_id",
+      "turn_id",
+      "attempt_id",
+      "workspace_id",
+      "trace_id",
+      "span_id",
+      "error",
+      "fields",
+    ];
+    const keys = Object.keys(JSON.parse(sample));
+    expect(keys).toEqual(order.filter((key) => keys.includes(key)));
+    expect(keys.every((key) => order.includes(key))).toBe(true);
   });
 });
 

@@ -60,11 +60,12 @@ import {
   type TaskProposalStartResult,
   type TaskReplyKind,
 } from "@werft-ai/contracts";
-import type {
-  StoredSourceSet,
-  SurfaceOutboxBody,
-  SurfaceOutboxKind,
-  SurfaceOutboxStatus,
+import {
+  type StoredSourceSet,
+  SURFACE_OUTBOX_KIND_VALUES,
+  type SurfaceOutboxBody,
+  type SurfaceOutboxKind,
+  type SurfaceOutboxStatus,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import {
@@ -1262,7 +1263,7 @@ export const slackOutbox = pgTable(
     }),
     check(
       "slack_outbox_kind_check",
-      sql`${table.kind} IN ('instruction', 'reply', 'notice', 'failure_notice', 'input_notice', 'welcome', 'action_notice', 'model_notice', 'input_mirror', 'channel_notice', 'progress', 'reaction', 'conversation_reply', 'emergency_stop_notice', 'approval_dm', 'task_proposal')`,
+      sql`${table.kind} IN (${sqlLiterals(SURFACE_OUTBOX_KIND_VALUES)})`,
     ),
     // A conversation's answer, and a task the agent proposes in one, has a
     // turn and no session, and always goes in a thread: never at the top of

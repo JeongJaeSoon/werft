@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import * as schema from "@werft-ai/db";
+import { createPostgresInstallationConfigStore } from "@werft-ai/db";
 import { createLogger } from "@werft-ai/observability";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
@@ -41,9 +42,14 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   await client.exec(
-    "DELETE FROM receipts; DELETE FROM session_cleanups; DELETE FROM events; DELETE FROM sessions",
+    "DELETE FROM receipts; DELETE FROM session_cleanups; DELETE FROM events; DELETE FROM sessions; DELETE FROM installation_config",
   );
 });
+
+const saved = (value: unknown) =>
+  createPostgresInstallationConfigStore(
+    drizzle(client, { schema }),
+  ).importValue("session_cleanup_after_days", value);
 
 const rows = async <T>(query: string, params: unknown[] = []) =>
   (await client.query<T>(query, params)).rows;
@@ -188,6 +194,61 @@ test("a due session loses its objects and rows and keeps one receipt, and no lin
     },
   ]);
   expect(JSON.stringify(log.lines)).not.toContain(sessionId);
+});
+
+test("a run that cannot read the cleanup's setting touches no object or row, writes no receipt, exits 1, and its line names only the key", async () => {
+  const sessionId = await dueSession();
+  await saved({ refused_env: "X" });
+  const log = logger();
+  const { calls, connect } = stores(async () => {
+    throw new Error("must not be asked");
+  });
+
+  expect(
+    await runSessionPurge({ connect, environment: locked, logger: log }),
+  ).toBe(1);
+
+  expect(calls).toEqual(["close"]);
+  expect(await stateOf(sessionId)).toEqual({
+    cleanup: "deleted",
+    events: 1,
+    title: "a title a person wrote",
+    receipts: [],
+  });
+  expect(log.lines).toEqual([
+    {
+      message: "Session purge refused: its setting cannot be read",
+      fields: {
+        error:
+          "session_cleanup_after_days has no value this release accepts; save it in Settings > Workspace > Execution settings",
+        setting: "session_cleanup_after_days",
+      },
+    },
+  ]);
+  expect(JSON.stringify(log.lines)).not.toContain(sessionId);
+});
+
+test("the next run that can read the setting purges the same session, a run late and nothing lost, whatever the setting says", async () => {
+  const sessionId = await dueSession();
+  await saved({ refused_env: "X" });
+  const { connect } = stores(async () => ({ archiveObjects: 0, objects: 2 }));
+  expect(
+    await runSessionPurge({ connect, environment: locked, logger: logger() }),
+  ).toBe(1);
+
+  // An admin saves it as off: a session deleted before is still purged.
+  await client.query(
+    "UPDATE installation_config SET value = '0'::jsonb WHERE key = 'session_cleanup_after_days'",
+  );
+  expect(
+    await runSessionPurge({ connect, environment: locked, logger: logger() }),
+  ).toBe(0);
+  expect(await stateOf(sessionId)).toEqual({
+    cleanup: "purged",
+    events: 0,
+    title: null,
+    receipts: [{ objects: 2, archive_objects: 0, objects_left: 0 }],
+  });
 });
 
 test.each([

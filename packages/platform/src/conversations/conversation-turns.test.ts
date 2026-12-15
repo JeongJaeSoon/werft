@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  CONVERSATION_TURN_BEAT_LEASE_MS,
   CONVERSATION_TURN_LEASE_MS,
   CONVERSATION_TURN_LIMIT_MS,
   type ConversationTurnResult,
@@ -112,6 +113,136 @@ describe("conversation turns over the memory queue", () => {
     });
   });
 
+  test("a runtime's first poll ends the turns another runtime holds before it leases, and logs how many and whose; a poll that does not say so leaves them to their leases", async () => {
+    let clock = START.getTime();
+    const logged: unknown[] = [];
+    const queue = createMemoryConversationTurnQueue();
+    const turns = createConversationRuntimeTurns({
+      queue,
+      now: () => new Date(clock),
+      logger: { info: (message, fields) => logged.push({ message, fields }) },
+    });
+    const runtimeB = conversationRuntimeIdSchema.parse(crypto.randomUUID());
+    const held = queued();
+    const behind = queued(held);
+    await queue.enqueue(held, entryAt(new Date(clock)));
+    await queue.enqueue(behind, entryAt(new Date(clock)));
+    expect(
+      (await turns.nextTurn({ runtimeId: runtimeA, waitMs: 0 }))?.turn_id,
+    ).toBe(held.turn_id);
+
+    for (const firstPoll of [undefined, false]) {
+      expect(
+        await turns.nextTurn({
+          runtimeId: runtimeB,
+          waitMs: 0,
+          ...(firstPoll === undefined ? {} : { firstPoll }),
+        }),
+      ).toBeNull();
+    }
+    expect(await queue.outcome(held.turn_id, new Date(clock))).toBe("pending");
+    expect(logged).toEqual([]);
+
+    clock += 1_000;
+    expect(
+      (
+        await turns.nextTurn({
+          runtimeId: runtimeB,
+          waitMs: 0,
+          firstPoll: true,
+        })
+      )?.turn_id,
+    ).toBe(behind.turn_id);
+    expect(await queue.outcome(held.turn_id, new Date(clock))).toEqual({
+      outcome: "failed",
+      reason: "lease_expired",
+    });
+    expect(logged).toEqual([
+      {
+        message: "Turns of a runtime gone ended on a new one's poll",
+        fields: { turns: 1, runtime_ids: [runtimeA] },
+      },
+    ]);
+
+    // Its own turns it never ends, and with none of another's, it says nothing.
+    expect(
+      await turns.nextTurn({ runtimeId: runtimeB, waitMs: 0, firstPoll: true }),
+    ).toBeNull();
+    expect(await queue.outcome(behind.turn_id, new Date(clock))).toBe(
+      "pending",
+    );
+    expect(logged).toHaveLength(1);
+  });
+
+  test("a beat is judged on the service's clock, the one its lease was given on, through the queue it is given for beats; a lease that ran out under its beating runtime is logged with its turn, and one lost another way is not", async () => {
+    let clock = START.getTime();
+    const logged: unknown[] = [];
+    const beats: unknown[] = [];
+    const queue = createMemoryConversationTurnQueue();
+    const turns = createConversationRuntimeTurns({
+      queue,
+      beats: {
+        beat: (input) => {
+          beats.push(input);
+          return queue.beat(input);
+        },
+      },
+      now: () => new Date(clock),
+      logger: { info: (message, fields) => logged.push({ message, fields }) },
+    });
+    await queue.enqueue(queued(), entryAt(new Date(clock)));
+    await queue.enqueue(queued(), entryAt(new Date(clock)));
+    const quiet = await turns.nextTurn({ runtimeId: runtimeA, waitMs: 0 });
+    const reported = await turns.nextTurn({ runtimeId: runtimeA, waitMs: 0 });
+    if (quiet === null || reported === null) throw new Error("no turn");
+    expect(Date.parse(quiet.lease_expires_at)).toBe(
+      clock + CONVERSATION_TURN_LEASE_MS,
+    );
+    const leases = [quiet, reported].map((turn) => ({
+      turnId: turn.turn_id,
+      leaseId: turn.lease_id,
+    }));
+
+    clock += 1_000;
+    expect(await turns.beat({ runtimeId: runtimeA, leases })).toEqual([]);
+    expect(beats).toEqual([
+      {
+        runtimeId: runtimeA,
+        leases,
+        now: new Date(clock),
+        beatLeaseMs: CONVERSATION_TURN_BEAT_LEASE_MS,
+      },
+    ]);
+    await queue.report({
+      turnId: reported.turn_id,
+      leaseId: reported.lease_id,
+      runtimeId: runtimeA,
+      result: { outcome: "completed", text: "the answer" },
+      now: new Date(clock),
+    });
+    clock += CONVERSATION_TURN_BEAT_LEASE_MS - 1;
+    expect(await turns.beat({ runtimeId: runtimeA, leases })).toEqual([
+      reported.turn_id,
+    ]);
+    expect(logged).toEqual([]);
+
+    clock += CONVERSATION_TURN_BEAT_LEASE_MS;
+    expect(await turns.beat({ runtimeId: runtimeA, leases })).toEqual([
+      quiet.turn_id,
+      reported.turn_id,
+    ]);
+    expect(logged).toEqual([
+      {
+        message: "Conversation turn lease ran out under a beating runtime",
+        fields: {
+          runtime_id: runtimeA,
+          turn_count: 1,
+          turn_ids: [quiet.turn_id],
+        },
+      },
+    ]);
+  });
+
   test("a poll waits for a turn up to its wait, and says so to whoever asks if a runtime is there", async () => {
     const h = harness();
     expect(h.turns.runtimePolledWithin(60_000)).toBe(false);
@@ -170,6 +301,114 @@ describe("conversation turns over the memory queue", () => {
     });
     expect(unread.out.turn_id).toBe(unread.turn.turn_id);
     expect(unread.out).not.toHaveProperty("memory");
+  });
+
+  test("a turn carries the read tools an earlier try used only for a runtime that said it takes them; for any other it is looked up by nobody and handed out as it was", async () => {
+    const asked: unknown[] = [];
+    const taken = async (
+      takes?: readonly string[],
+      earlierReads: NonNullable<
+        Parameters<typeof createConversationRuntimeTurns>[0]["earlierReads"]
+      > = async (turnId) => {
+        asked.push(turnId);
+        return ["read_thread", "read_turns"];
+      },
+    ) => {
+      const turns = createConversationRuntimeTurns({
+        queue: createMemoryConversationTurnQueue(),
+        earlierReads,
+        now: () => START,
+      });
+      const turn = queued();
+      await turns.queue.enqueue(turn, entryAt(START));
+      const out = await turns.nextTurn({
+        runtimeId: runtimeA,
+        waitMs: 0,
+        ...(takes === undefined ? {} : { takes }),
+      });
+      if (out === null) throw new Error("not taken");
+      return { turn, out };
+    };
+
+    // A runtime from before the field, and one that names only a field this
+    // control host does not know.
+    const silent = await taken();
+    const later = await taken(["later_field"]);
+    expect(asked).toEqual([]);
+    for (const { turn, out } of [silent, later]) {
+      const { lease_id, lease_expires_at, ...rest } = out;
+      expect(JSON.stringify(rest)).toBe(JSON.stringify(turn));
+      expect(lease_id).toBeString();
+      expect(lease_expires_at).toBeString();
+    }
+
+    const named = await taken(["later_field", "reads_first"]);
+    expect(asked).toEqual([named.turn.turn_id]);
+    expect(named.out.reads_first).toEqual(["read_thread", "read_turns"]);
+    const { reads_first: _reads, ...unchanged } = named.out;
+    expect(Object.keys(unchanged)).toEqual(Object.keys(silent.out));
+
+    // A first try, and names that cannot be read: the turn runs without.
+    expect(
+      (await taken(["reads_first"], async () => [])).out,
+    ).not.toHaveProperty("reads_first");
+    const unread = await taken(["reads_first"], async () => {
+      throw new Error("the database is away");
+    });
+    expect(unread.out.turn_id).toBe(unread.turn.turn_id);
+    expect(unread.out).not.toHaveProperty("reads_first");
+  });
+
+  test("a turn queued with repository read tools carries them only to a runtime that said it takes them; the topic session check sees them either way", async () => {
+    const checked: unknown[] = [];
+    const taken = async (
+      takes: readonly string[] | undefined,
+      tools: readonly string[] | undefined,
+    ) => {
+      const turns = createConversationRuntimeTurns({
+        queue: createMemoryConversationTurnQueue(),
+        topicSessions: {
+          async handOut(turn) {
+            checked.push(turn.repository_read_tools);
+            return turn;
+          },
+          ended() {},
+        },
+        now: () => START,
+      });
+      await turns.queue.enqueue(
+        {
+          ...queued(),
+          ...(tools === undefined ? {} : { repository_read_tools: [...tools] }),
+        },
+        entryAt(START),
+      );
+      const out = await turns.nextTurn({
+        runtimeId: runtimeA,
+        waitMs: 0,
+        ...(takes === undefined ? {} : { takes }),
+      });
+      if (out === null) throw new Error("not taken");
+      return out;
+    };
+    const tools = ["list_repositories", "read_repository_file"];
+
+    // A runtime from before the field, one that takes only an earlier
+    // field, and one that names a field this control host does not know.
+    for (const takes of [undefined, [], ["reads_first"], ["later_field"]]) {
+      expect(await taken(takes, tools)).not.toHaveProperty(
+        "repository_read_tools",
+      );
+    }
+    expect(
+      (await taken(["reads_first", "repository_read_tools"], tools))
+        .repository_read_tools,
+    ).toEqual(["list_repositories", "read_repository_file"]);
+    // A person's turn is queued with none, whatever its runtime takes.
+    expect(
+      await taken(["repository_read_tools"], undefined),
+    ).not.toHaveProperty("repository_read_tools");
+    expect(checked).toEqual([tools, tools, tools, tools, tools, undefined]);
   });
 
   test("a turn is handed out through the topic session check, which learns how it ended", async () => {

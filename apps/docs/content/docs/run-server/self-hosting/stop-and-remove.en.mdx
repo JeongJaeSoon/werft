@@ -1,0 +1,77 @@
+---
+title: "Stop and remove (Compose & Kubernetes)"
+description: "Check retention scope and stop, restart, or remove a Docker Compose or Kubernetes installation"
+pageId: "P14"
+docType: "Task"
+audience: "Installation operators"
+outcome: "Check retention scope and stop, restart, or remove a Compose or Kubernetes installation"
+---
+
+## What you will do [#무엇을-하게-되나]
+
+Cleanly drain running sessions, then stop, restart, or reset a Docker Compose installation—or uninstall a Kubernetes Helm release—while verifying which data and resources remain.
+
+## Before you begin [#준비물]
+
+- **Compose**: Confirm this installation's project name, env file, state directory, and latest verified backup. Check active turns and uncollected checkpoints, and notify users before stopping.
+- **Kubernetes**: Confirm the target `kubectl` context, namespace, Helm release name, DB/bucket backups, and active sessions to end. Deleting PVCs permanently destroys uncheckpointed work.
+
+## Steps [#단계]
+
+### 1. Stop, restart, or reset Compose [#1-compose-중지재시작제거]
+
+1. Run `scripts/test-ops.sh status` to check service health and uncollected checkpoints (never treat unavailable counts as 0).
+2. Use `stop` to shut down while keeping data, and `start` to bring the installation back up on the same volumes or apply edited env values.
+
+```bash
+scripts/test-ops.sh stop
+scripts/test-ops.sh start
+```
+
+`stop` removes the api, slack, scheduler, reconciler, maintenance, and worker containers and networks while preserving DB and workspace volumes. `start` brings up the release recorded in `current.json` and waits for healthchecks. On an already deployed host, `deploy` is rejected, and if `pending.json` remains, `start` is also rejected—resolve it by re-running `upgrade` with the same release file.
+
+Across a host reboot, containers with `restart: unless-stopped` start automatically with Docker; if you stopped them first, bring them up with `start`. Because LocalStack test installations store S3 in memory, follow the [planned restart procedure](/run-server/self-hosting/try-locally#자주-막히는-곳) to keep session context.
+
+Right after install, 1 hour later, and before end of day, check `status`, logs, disk and inode headroom (act before dropping below 20%), automated backups and [GC dry-run](/run-server/self-hosting/backup-and-restore), [key revocation contacts](/run-server/self-hosting/users-and-keys), [execution settings](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도) (default session cost 25 USD), and [Datadog monitoring](/run-server/self-hosting/observability#3-datadog-agent-감시-구성).
+
+3. **Full removal (`reset`)**: `reset` is not a stop command—it deletes this project's containers, DB, LocalStack, workers, workspace volumes, sessions, checkpoints, and API keys. Run it only after confirming a [backup](/run-server/self-hosting/backup-and-restore) and a separate restore drill.
+
+```bash
+scripts/test-ops.sh reset --yes
+```
+
+### 2. Stop and remove Kubernetes [#2-kubernetes-중지와-제거]
+
+1. Stop accepting new sessions and let active turns finish. Removing the scheduler alone does not stop worker Pods, so confirm sessions are closed or checkpointed and no workers remain.
+2. Uninstall the Helm release.
+
+```bash
+helm -n werft uninstall werft
+```
+
+3. Inspect resources left behind by `helm uninstall` and clean up as needed. The chart neither creates nor deletes the database or S3 bucket.
+
+| Remaining resources | Cleanup rule and command |
+| --- | --- |
+| worker Pods, nonce Secrets, workspace PVCs | Clean up only after confirming sessions ended or checkpointed (`kubectl -n werft get pods,secrets,pvc -l app.kubernetes.io/part-of=werft,werft.installation=<installationId>`) |
+| `werft-migrate`, `werft-upgrade-check` Jobs | Do not block future installs; remove now with `kubectl -n werft delete job werft-migrate werft-upgrade-check --ignore-not-found` |
+| ExternalSecret, synced Secrets (`creationPolicy: Orphan`), user Secrets | Reuse on reinstall or delete manually per org policy |
+
+## Verify [#확인]
+
+- **Compose**: Confirm this project's containers stopped after `stop`, and that the same release, admin account, data, and `/readyz` stay intact after `start`.
+- **Kubernetes**: Confirm the Helm release and control-plane Deployments are gone, and record remaining worker Pods, PVCs, Jobs, and Secrets.
+
+## Troubleshooting [#자주-막히는-곳]
+
+- **Blocked by `pending.json` (Compose)**: An unfinished upgrade blocks `start` and earlier releases. Fix the root cause and re-run `upgrade` with the same target release.
+- **Leftover workers or PVCs (Kubernetes)**: Removing the scheduler before workers exit leaves Pods and PVCs behind. Do not delete PVCs if uncheckpointed work is still needed.
+
+## Roll back [#되돌리기]
+
+- **Compose**: Reverse `stop` with `start`. Because `reset` is destructive, restore from a pre-deletion backup.
+- **Kubernetes**: Reinstall the exact chart version into the same namespace with the preserved DB, Secrets, and bucket. Reinstalling cannot recover uncheckpointed work from deleted PVCs.
+
+## Next steps [#다음에-읽을-곳]
+
+[Backup and restore](/run-server/self-hosting/backup-and-restore), [Upgrade Compose](/run-server/self-hosting/upgrade-compose), [Upgrade Kubernetes](/run-server/self-hosting/upgrade-kubernetes).

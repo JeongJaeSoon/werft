@@ -48,6 +48,7 @@ import {
   type FinalizeInput,
   type FinalizeResult,
   type InstalledEngine,
+  mostWorkspaceServers,
   type NextInputInput,
   type NextInputPendingInput,
   type NextInputResult,
@@ -61,6 +62,7 @@ import {
   payloadHash,
   placementRefusal,
   pluginNamesApart,
+  priceVersionOf,
   publicStatus,
   type ReadyInput,
   type ReadyResult,
@@ -135,6 +137,7 @@ import { clearToldDroppedPaths } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import {
   catalogMismatchCause,
+  countLaunchGiveUp,
   modelRemovedCause,
   quarantineLaunch,
 } from "../scheduler/launch-quarantine.ts";
@@ -178,6 +181,12 @@ import {
 } from "./checkpoint-changes.ts";
 import { contextCoverage, contextGap, raiseContextGap } from "./context-gap.ts";
 import {
+  applyContextRestart,
+  holdsWorkspaceRestore,
+  restartsContext,
+  workspaceRestoreOf,
+} from "./context-restart.ts";
+import {
   type ControlResultEvent,
   logControlResult,
 } from "./control-observability.ts";
@@ -198,7 +207,7 @@ import {
   closeGoneWorkerRequests,
   endOpenAttempts,
   failDrainOnUnknownTurn,
-  failOwnershipLostTurns,
+  failLostWorkerTurns,
   judgeExitSettlement,
   lockLaunchForExit,
   lockSessionForExit,
@@ -234,7 +243,7 @@ import {
 } from "./finalize-terminal.ts";
 import { recordFirstReply } from "./first-reply.ts";
 import { leaseRemainingMs } from "./heartbeat.ts";
-import { heartbeatLane } from "./heartbeat-batch.ts";
+import { type BeatBatcher, heartbeatLane } from "./heartbeat-batch.ts";
 import { launchRuntimeOf, withLaunchRuntime } from "./launch-binding.ts";
 import { launchable, launchRefusal } from "./launch-gate.ts";
 import { retiredCatalogServerOfSession } from "./mcp-egress.ts";
@@ -246,6 +255,7 @@ import {
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { parkTurnRequests } from "./pending-requests.ts";
 import { awaitingInputAt } from "./pending-status.ts";
+import { followActiveRelease, leavesForRelease } from "./release-follow.ts";
 import { boundedReason, RESTORE_FAILURES_CLEARED } from "./restore-failures.ts";
 import { completeResume, failResume } from "./resume-control.ts";
 import { noteRetiredCatalogMcp } from "./retired-catalog-mcp-note.ts";
@@ -257,6 +267,7 @@ import {
   recordStatus,
   streamClock,
 } from "./session-events.ts";
+import { sessionRepositoryOf } from "./session-repository.ts";
 import { refuseWithoutSources } from "./source-participation.ts";
 import { RAN_TURN_STATUSES } from "./status-sets.ts";
 import { pauseForTokensIfDue } from "./token-pause.ts";
@@ -852,6 +863,7 @@ export async function advanceCheckpointPointer(
         // the session's state.
         checkpointFallbackRevision: null,
         checkpointRestoreAttemptId: null,
+        workspaceRestoreRevision: null,
         updatedAt: input.now,
         ...sessionRuntimeOnce(input.runtime),
         ...(resolvesPending
@@ -1192,24 +1204,6 @@ export async function readCheckpointPointer(
   };
 }
 
-function sessionRepositoryOf(
-  session: Pick<
-    SessionRow,
-    "id" | "repositoryMode" | "repositoryId" | "repoUrl" | "branch"
-  >,
-): { id: string | null; url: string; branch: string } | null {
-  if (session.repositoryMode === "none") return null;
-  // sessions_repository_mode_check rules this out.
-  if (session.repoUrl === null || session.branch === null) {
-    throw new Error(`Session ${session.id} has a repository but no URL`);
-  }
-  return {
-    id: session.repositoryId,
-    url: session.repoUrl,
-    branch: session.branch,
-  };
-}
-
 type RunnableFields = Pick<
   SessionRow,
   | "runtimeSpec"
@@ -1422,7 +1416,7 @@ async function giveUpOnCatalogMismatch(
   >,
   judgedAt: { budget: SessionBudget; now: () => Promise<Date> },
   now: Date,
-): Promise<"catalog_mismatch" | "context_gap" | null> {
+): Promise<"catalog_mismatch" | "context_gap" | "followed" | null> {
   const { runnable } = input;
   const [session] = await tx
     .select()
@@ -1447,6 +1441,9 @@ async function giveUpOnCatalogMismatch(
   ) {
     return null;
   }
+  // Only the pin stands in the way: when this host runs the agent's active
+  // release, the session is pinned to it and claimed, not given up on.
+  if (await followActiveRelease(tx, session, runnable, now)) return "followed";
   // Held until the claim commits: a settings write waits for this give-up
   // rather than committing a row the claim judged without. Never waited
   // for: the give-up yields and the claim is asked again.
@@ -1547,28 +1544,6 @@ async function giveUpOnCatalogMismatch(
   return "catalog_mismatch";
 }
 
-/**
- * As `recordLaunchFailure` gives a launch up: counted, the credential
- * revoked, nothing left to rebuild.
- */
-async function countLaunchGiveUp(
-  tx: Database,
-  executionId: string,
-  detail: string,
-): Promise<void> {
-  await tx
-    .update(workerLaunches)
-    .set({
-      launchFailureCount: sql`${workerLaunches.launchFailureCount} + 1`,
-      launchAttempts: sql`${workerLaunches.launchAttempts} + 1`,
-      lastLaunchError: detail,
-      launchRetryAt: null,
-      nonceHash: null,
-      replacementReason: null,
-    })
-    .where(eq(workerLaunches.executionId, executionId));
-}
-
 async function drainRequested(
   tx: Database,
   attempt: Pick<AttemptRow, "executionId" | "executionGeneration">,
@@ -1656,6 +1631,7 @@ async function bindingOf(
       session,
       restore === undefined ? await restoreRef(tx, session) : restore,
     )),
+    ...(await workspaceRestoreOf(tx, session)),
     costUsd: session.costUsd,
     providerTokens: session.providerTokens,
     workspaceMcp: await sessionWorkspaceMcpOf(tx, session),
@@ -1737,11 +1713,21 @@ async function workerCannotCarry(
     | "workspaceMcpOrdered"
     | "qualifiedExtensionNames"
     | "renamedExtensionPlugins"
+    | "workspaceRestore"
   >,
   session: SessionRow,
 ): Promise<Extract<ClaimResult, { outcome: `${string}_unsupported` }> | null> {
+  if (input.workspaceRestore !== true && restartsContext(session)) {
+    return { outcome: "workspace_restore_unsupported" };
+  }
   const servers = await sessionWorkspaceMcpOf(tx, session);
-  const mcp = workspaceMcpUncarried(input, session, servers);
+  // A config kept from another release is handed over with the servers it ran
+  // with there, so the worker's claim schema has to take those as well.
+  const mcp = workspaceMcpUncarried(
+    input,
+    session,
+    mostWorkspaceServers(servers, session.legacyRuntimeConfigs),
+  );
   if (mcp !== null) return mcp;
   if (input.qualifiedExtensionNames !== true && pinsQualifiedName(session)) {
     return { outcome: "qualified_extension_names_unsupported" };
@@ -2154,13 +2140,12 @@ export type WorkerSources = InputSources &
 export function createPostgresWorkerUnitOfWork(
   db: Database,
   sources: WorkerSources,
-  options: {
-    logger?: StructuredLogger;
-    // The heartbeat's own connections: see heartbeatLane.
-    heartbeatDb?: Database;
+  options: Parameters<typeof heartbeatLane>[1] & {
+    // A lane made outside, so its caller can read how many beats wait.
+    beats?: BeatBatcher;
   } = {},
 ): WorkerUnitOfWork {
-  const writeBeat = heartbeatLane(db, options);
+  const writeBeat = (options.beats ?? heartbeatLane(db, options)).beat;
   // First: it refuses the factory without its sources, before any statement.
   const confirmGone = confirmExecutionGone(db, sources, options);
   return {
@@ -2352,7 +2337,7 @@ export function createPostgresWorkerUnitOfWork(
             .for("update", { of: unassignedSessions, skipLocked: true });
           return found;
         };
-        const candidate = await selectCandidate();
+        let candidate = await selectCandidate();
         if (!candidate) {
           const givenUp =
             launch.sessionId === null
@@ -2365,13 +2350,17 @@ export function createPostgresWorkerUnitOfWork(
                   judgedAt,
                   input.now,
                 );
-          return { outcome: givenUp ?? "no_session" };
+          if (givenUp !== "followed") {
+            return { outcome: givenUp ?? "no_session" };
+          }
+          candidate = await selectCandidate();
+          if (!candidate) return { outcome: "no_session" };
         }
 
         // The candidate query locked only the signal; the context verdict
         // below must be read under the session's own lock, or a checkpoint
         // committing alongside could make it stale before it is acted on.
-        const [locked] = await tx
+        const [held] = await tx
           .select()
           .from(sessions)
           .where(eq(sessions.id, candidate.sessionId))
@@ -2381,12 +2370,21 @@ export function createPostgresWorkerUnitOfWork(
         // and so can an exit that starts a restore backoff, or the usage
         // report of an attempt that lost the session, which spends its budget.
         if (
-          !locked ||
-          !runsHere(locked, runnable) ||
-          (await launchRefusal("claimLocked", locked, judgedAt)) !== null
+          !held ||
+          (await launchRefusal("claimLocked", held, judgedAt)) !== null
         ) {
           return { outcome: "no_session" };
         }
+        // The claim is a turn boundary: the worker bound below is handed the
+        // agent's settings as they are now, and is not sent away at its
+        // first poll to be launched again with them. A restart asked for is
+        // applied before the context verdict: the turns it gave up are no gap.
+        const locked = await applyContextRestart(
+          tx,
+          (await followActiveRelease(tx, held, runnable, input.now)) ?? held,
+          input.now,
+        );
+        if (!runsHere(locked, runnable)) return { outcome: "no_session" };
         // A worker bound now would start an engine session without turns it
         // has no checkpoint for, and the user would never be told.
         // The session goes to an operator instead, and the launch is asked to
@@ -2733,6 +2731,16 @@ export function createPostgresWorkerUnitOfWork(
         const { budget, seats } = input;
         const seat = { fence, session, attempt, turn, budget, seats };
         if (!redelivery && (await handsSlotBack(tx, seat))) {
+          return { ...none, draining: true as const };
+        }
+        // A turn boundary: the turn about to be handed over runs the agent's
+        // settings as they are now, on the worker the next claim binds. So
+        // does one after a restart: this engine holds the context given up.
+        if (
+          !redelivery &&
+          (session.contextRestartRequestedAt !== null ||
+            (await leavesForRelease(tx, session, attempt, input.runnable, now)))
+        ) {
           return { ...none, draining: true as const };
         }
         // Reading the input may wait on a delete's source mark locks: the
@@ -3586,6 +3594,9 @@ export function createPostgresWorkerUnitOfWork(
             ...fenced.session,
             checkpointPendingReason: pendingReason,
           }),
+          ...(holdsWorkspaceRestore(fenced.session)
+            ? { workspaceRestore: true as const }
+            : {}),
           pendingReason,
         };
       });
@@ -3805,9 +3816,11 @@ export function createPostgresWorkerUnitOfWork(
           if (!leaseHeld(fenced.attempt, await dbNow(tx))) {
             return { outcome: "lease_expired" };
           }
+          // A restart's new context restores no conversation, only a workspace.
           if (
-            !hasRestorePoint(session) ||
-            session.checkpointRevision !== input.restoredRevision
+            !holdsWorkspaceRestore(session) &&
+            (!hasRestorePoint(session) ||
+              session.checkpointRevision !== input.restoredRevision)
           ) {
             await failResume(tx, {
               sessionId: session.id,
@@ -3927,26 +3940,21 @@ export function confirmExecutionGone(
         endReason: input.endReason,
         now,
       });
-      const lostTurns =
-        ownership === "lost"
-          ? await failOwnershipLostTurns(tx, {
-              sessionId: session.id,
-              now,
-              controlResults,
-              settlePushIntents: (turnRowId) =>
-                settleTurnPushIntents(tx, {
-                  turnRowId,
-                  completedRevision: null,
-                }),
-            })
-          : [];
+      const lost = await failLostWorkerTurns(tx, {
+        session,
+        now,
+        ownership,
+        controlResults,
+        settlePushIntents: (turnRowId) =>
+          settleTurnPushIntents(tx, { turnRowId, completedRevision: null }),
+      });
       const unresolved = await markUnresolvedTurns(tx, {
         sessionId: session.id,
         now,
         controlResults,
       });
       // Each thread's failure line is the Slack role's to post.
-      if (lostTurns.length + unresolved.length > 0) {
+      if (lost.turns.length + unresolved.length > 0) {
         await wakeSlack(tx, "turn_ended");
       }
       await closeGoneWorkerRequests(tx, session.id, now);
@@ -3960,7 +3968,7 @@ export function confirmExecutionGone(
         session,
         launch,
         unresolved,
-        lostTurns,
+        lost,
       });
       await writeExitSession(tx, session, settlement, now);
       const startupOutcome = await settleRunEnd(tx, session, settlement, now);
@@ -4026,6 +4034,8 @@ export async function recordProviderUsageIn(
     input,
   );
   const priced = input.priceFor(reserved);
+  const priceVersion = input.priceVersion && priceVersionOf(priced);
+  const tokens = reservationTokens(input.usage);
   // What makes two reports the same call. The price is left out: it
   // may have moved between them.
   const call = {
@@ -4055,7 +4065,7 @@ export async function recordProviderUsageIn(
       costUsd: sql`LEAST(ceil(${priced.costUsd}::numeric * 1000000) / 1000000, ${MAX_SESSION_COST_USD})`,
       pricedBy: priced.pricedBy,
       requestModel: reserved.requestModel,
-      priceVersion: input.priceVersion ?? null,
+      priceVersion: priceVersion ?? null,
       priceUnknown: priced.pricedBy === "unknown",
       adminZeroed: reserved.unmetered,
       firstHeaderMs: input.firstHeaderMs ?? null,
@@ -4095,7 +4105,7 @@ export async function recordProviderUsageIn(
     }
     const ledger = await settleProviderExchange(tx, {
       ...input,
-      actual: { costUsd, tokens: reservationTokens(input.usage) },
+      actual: { costUsd, tokens },
     });
     return {
       outcome: "replayed",
@@ -4112,10 +4122,7 @@ export async function recordProviderUsageIn(
     .where(eq(sessions.id, input.sessionId));
   const ledger = await settleProviderExchange(tx, {
     ...input,
-    actual: {
-      costUsd: inserted.costUsd,
-      tokens: reservationTokens(input.usage),
-    },
+    actual: { costUsd: inserted.costUsd, tokens },
   });
   return {
     outcome: "recorded",
@@ -4123,8 +4130,8 @@ export async function recordProviderUsageIn(
     pricedBy: inserted.pricedBy,
     ...(ledger.foreignRow ? { ledgerForeignRow: true as const } : {}),
     ...(reservedWith !== null &&
-    input.priceVersion !== undefined &&
-    reservedWith !== input.priceVersion
+    priceVersion !== undefined &&
+    reservedWith !== priceVersion
       ? { reservedWithPriceVersion: reservedWith }
       : {}),
   };

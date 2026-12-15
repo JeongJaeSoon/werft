@@ -8,6 +8,7 @@ import {
   apiKeys,
   linkedAccounts,
   memberships,
+  routines,
   users,
 } from "../schema.ts";
 import {
@@ -57,6 +58,46 @@ export async function agentAllowsSlackBot(
       ),
     )
     .limit(1);
+  return row !== undefined;
+}
+
+/**
+ * Whether the routine is on now, as `agentId`'s in the workspace, posting
+ * through the install that speaks for it. With `lock` its row is
+ * share-locked: a stop that commits later waits for the caller's
+ * transaction, and one that committed earlier is seen.
+ */
+export async function routineOnFor(
+  db: Database,
+  run: {
+    workspaceId: string;
+    installationId: string;
+    agentId: string;
+    routineId: string;
+  },
+  lock = false,
+): Promise<boolean> {
+  if (
+    !UUID.test(run.installationId) ||
+    !UUID.test(run.agentId) ||
+    !UUID.test(run.routineId)
+  ) {
+    return false;
+  }
+  const found = db
+    .select({ id: routines.id })
+    .from(routines)
+    .where(
+      and(
+        eq(routines.id, run.routineId.toLowerCase()),
+        eq(routines.workspaceId, run.workspaceId),
+        eq(routines.installationId, run.installationId.toLowerCase()),
+        eq(routines.agentId, run.agentId.toLowerCase()),
+        eq(routines.state, "on"),
+      ),
+    )
+    .limit(1);
+  const [row] = await (lock ? found.for("share") : found);
   return row !== undefined;
 }
 
@@ -155,6 +196,28 @@ export function createDatabaseIdentityReader(db: Database): IdentityReader {
           surface.agent_id,
           surface.slack_bot_user_id,
         ))
+          ? {
+              status: "ok",
+              principal,
+              keyAgentId: surface.agent_id.toLowerCase(),
+            }
+          : { status: "unlinked" };
+      }
+      // A routine's run stands for no person either: the routine, read again
+      // here as on and as that agent's, is what lets its agent act.
+      if (
+        principal.kind === "installation" &&
+        principal.workspace_id !== null &&
+        surface.kind === "slack" &&
+        surface.routine_id !== undefined &&
+        surface.agent_id !== undefined
+      ) {
+        return (await routineOnFor(db, {
+          workspaceId: principal.workspace_id,
+          installationId: principal.id,
+          agentId: surface.agent_id,
+          routineId: surface.routine_id,
+        }))
           ? {
               status: "ok",
               principal,

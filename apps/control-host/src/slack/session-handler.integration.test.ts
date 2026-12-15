@@ -8,6 +8,7 @@ import {
 } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import {
+  BOT_TALK_HELD_MORE_LINE,
   createOutboxSlackNoticeSink,
   createRowDelivery,
   createSlackAudienceCache,
@@ -26,6 +27,7 @@ import { createMemorySlackNoticeSink } from "@werft-ai/chat-slack/testing/slack"
 import {
   agentCardRequestSchema,
   BOT_SCOPES,
+  CONVERSATION_TURN_BEAT_LEASE_MS,
   CONVERSATION_TURN_LEASE_MS,
   CONVERSATION_TURN_TEXT_MAX,
   type ConversationCallId,
@@ -518,9 +520,10 @@ function handler(
   log: typeof logger = logger,
   audienceCache?: SlackAudienceCache,
   environment: Record<string, string> = LIMITS,
-  taskReplyWaitMs?: number,
+  taskReplyWaitMs?: number | null,
   sink?: ReturnType<typeof createOutboxSlackNoticeSink>,
   interrupts?: Parameters<typeof slackSessionHandler>[0]["interrupts"],
+  send?: typeof fetch,
 ) {
   const notices = createMemorySlackNoticeSink();
   // A pass reads the catalog before its first event (main); here each event
@@ -555,6 +558,7 @@ function handler(
     ...(audienceCache === undefined ? {} : { audienceCache }),
     ...(taskReplyWaitMs === undefined ? {} : { taskReplyWaitMs }),
     ...(interrupts === undefined ? {} : { interrupts }),
+    ...(send === undefined ? {} : { fetch: send }),
   });
   return {
     notices: notices.notices,
@@ -947,6 +951,30 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
       .from(surfaceBindings);
     expect(binding?.shared).toBe(false);
     expect(binding?.at).not.toBeNull();
+  });
+
+  test("a mention's conversations.info goes out through the fetch the role gives the handler", async () => {
+    const fixture = await agentInSlack();
+    const sent: string[] = [];
+    const through = ((url: string, init?: RequestInit) => {
+      sent.push(url);
+      return fetch(url, init);
+    }) as typeof fetch;
+    const { handle } = handler(
+      undefined,
+      logger,
+      undefined,
+      LIMITS,
+      undefined,
+      undefined,
+      undefined,
+      through,
+    );
+    await deliver(fixture, mention("100.000100"));
+    expect(await drain(handle)).toMatchObject({ processed: 1 });
+    expect(
+      sent.filter((url) => url === `${slack.url}/conversations.info`),
+    ).toHaveLength(1);
   });
 
   test("a turn's input has the bot's mention cut first, then Slack's escapes read once", async () => {
@@ -4060,6 +4088,208 @@ describe.each(ENGINES)("Slack bot talk that repeats on %s", (engine) => {
     expect(turns.at(-1)?.message).toBe("summarize the thread");
     expect(threadNotices).toEqual([]);
   });
+
+  describe("the bot mentions that waited", () => {
+    afterEach(() => slack.threads.clear());
+    const THREAD = "100.000100";
+    const ROOT = {
+      ts: THREAD,
+      user: PERSON,
+      text: `<@${BOT_USER}> summarize the thread`,
+    };
+    const inThread = (ts: string) => botMention(ts, { thread_ts: THREAD });
+    /** The review bot's mention of the agent as Slack gives it back. */
+    const posted = (ts: string) => ({
+      ts,
+      user: REVIEW_BOT,
+      botId: "B0REVIEW",
+      text: `<@${BOT_USER}> review this`,
+    });
+    const asHeld = (ts: string) => ({
+      ts,
+      body: `<@${BOT_USER}> review this`,
+      slackUserId: REVIEW_BOT,
+    });
+    /** Every bot talk line's mark, as its outbox row keeps it. */
+    const marks = async () =>
+      (
+        await db
+          .select({ body: schema.slackOutbox.body })
+          .from(schema.slackOutbox)
+          .where(sql`${schema.slackOutbox.body}->>'held_kind' = 'bot_talk'`)
+      ).map(({ body }) => ({
+        from: body.held_from_ts,
+        turns: body.held_turns,
+        text: body.text,
+      }));
+    /**
+     * A thread whose bot talk went the same way three times, its lines in
+     * the outbox as in the role, and the two bot mentions that then waited.
+     */
+    async function waitedTwice() {
+      const fixture = await agentInSlack();
+      await allowBots(fixture, [REVIEW_BOT]);
+      const { handle } = handler(
+        undefined,
+        logger,
+        undefined,
+        LIMITS,
+        undefined,
+        createOutboxSlackNoticeSink(schema.createPostgresSlackOutboxStore(db)),
+      );
+      await deliver(fixture, mention(THREAD));
+      await drain(handle);
+      const [session] = await sessionsOf(fixture);
+      if (session === undefined) throw new Error("the mention opened none");
+      await answerAll(session.id);
+      for (const ts of ["100.000201", "100.000202", "100.000203"]) {
+        await deliver(fixture, inThread(ts));
+        await drain(handle);
+        await answerAll(session.id);
+      }
+      await deliver(fixture, inThread("100.000204"));
+      await deliver(fixture, inThread("100.000205"));
+      expect(await drain(handle)).toMatchObject({ processed: 2 });
+      expect(await turnsOf(session.id)).toHaveLength(4);
+      return { fixture, handle, sessionId: session.id };
+    }
+
+    test("two bot mentions that waited ride the person's next turn as reference lines, and the turn after has none", async () => {
+      const { fixture, handle, sessionId } = await waitedTwice();
+      slack.threads.set(`${CHANNEL}/${THREAD}`, [
+        ROOT,
+        posted("100.000204"),
+        posted("100.000205"),
+        { ts: "100.000300", user: PERSON, text: `<@${BOT_USER}> go on` },
+      ]);
+      await deliver(fixture, mention("100.000300", { thread_ts: THREAD }));
+      expect(await drain(handle)).toMatchObject({ processed: 1 });
+      const carried = withHeldReplies(
+        "summarize the thread",
+        [asHeld("100.000204"), asHeld("100.000205")],
+        { more: false },
+      );
+      expect(carried.kept).toBe(2);
+      expect(carried.text).not.toContain(BOT_TALK_HELD_MORE_LINE);
+      expect((await turnsOf(sessionId)).at(-1)?.message).toBe(carried.text);
+
+      await answerAll(sessionId);
+      await deliver(fixture, mention("100.000400", { thread_ts: THREAD }));
+      expect(await drain(handle)).toMatchObject({ processed: 1 });
+      expect((await turnsOf(sessionId)).at(-1)?.message).toBe(
+        "summarize the thread",
+      );
+    });
+
+    test("the bot mentions that wait leave their mark on the line until a person's turn, 31 minutes on too", async () => {
+      const { fixture, handle, sessionId } = await waitedTwice();
+      const line = SLACK_NOTICE_MESSAGES.en.botTalkWaitsForPerson;
+      expect(await marks()).toEqual([
+        { from: "100.000204", turns: 4, text: line },
+      ]);
+      const earlier = (table: string, column: string) =>
+        db.execute(
+          sql.raw(
+            `UPDATE ${table} SET ${column} = ${column} - interval '31 minutes'`,
+          ),
+        );
+      await earlier("turns", "created_at");
+      await earlier("turns", "ended_at");
+      await earlier("slack_inbound_events", "received_at");
+      await earlier("slack_outbox", "created_at");
+      await deliver(fixture, inThread("100.000206"));
+      expect(await drain(handle)).toMatchObject({ processed: 1 });
+      expect(await turnsOf(sessionId)).toHaveLength(4);
+      expect(await marks()).toEqual([
+        { from: "100.000204", turns: 4, text: line },
+      ]);
+
+      slack.threads.set(`${CHANNEL}/${THREAD}`, [
+        ROOT,
+        posted("100.000204"),
+        posted("100.000205"),
+        posted("100.000206"),
+        { ts: "100.000300", user: PERSON, text: `<@${BOT_USER}> go on` },
+      ]);
+      await deliver(fixture, mention("100.000300", { thread_ts: THREAD }));
+      expect(await drain(handle)).toMatchObject({ processed: 1 });
+      expect((await turnsOf(sessionId)).at(-1)?.message).toBe(
+        withHeldReplies(
+          "summarize the thread",
+          ["100.000204", "100.000205", "100.000206"].map(asHeld),
+          { more: false },
+        ).text,
+      );
+    });
+
+    test("more bot mentions than one read of the thread gives: the turn says the rest are in the thread", async () => {
+      const { fixture, handle, sessionId } = await waitedTwice();
+      const waited = Array.from(
+        { length: 52 },
+        (_, i) => `100.${String(204 + i).padStart(6, "0")}`,
+      );
+      slack.threads.set(`${CHANNEL}/${THREAD}`, [
+        ROOT,
+        ...waited.map(posted),
+        { ts: "100.000900", user: PERSON, text: `<@${BOT_USER}> go on` },
+      ]);
+      await deliver(fixture, mention("100.000900", { thread_ts: THREAD }));
+      expect(await drain(handle)).toMatchObject({ processed: 1 });
+      const turn = (await turnsOf(sessionId)).at(-1)?.message ?? "";
+      expect(turn).toBe(
+        withHeldReplies(
+          "summarize the thread",
+          waited.slice(0, 50).map(asHeld),
+          {
+            more: true,
+          },
+        ).text,
+      );
+      expect(turn.endsWith(BOT_TALK_HELD_MORE_LINE)).toBe(true);
+    });
+
+    test("Slack would not give the thread: the person's turn says the mentions that waited are in the thread", async () => {
+      const { fixture, handle, sessionId } = await waitedTwice();
+      slack.failures.set("conversations.replies", "internal_error");
+      await deliver(fixture, mention("100.000300", { thread_ts: THREAD }));
+      expect(await drain(handle)).toMatchObject({ processed: 1 });
+      expect((await turnsOf(sessionId)).at(-1)?.message).toBe(
+        `summarize the thread\n\n${BOT_TALK_HELD_MORE_LINE}`,
+      );
+    });
+
+    test("a person's reply that is no turn lets the bot go on, and the bot's next turn carries the mentions that waited", async () => {
+      const { fixture, handle, sessionId } = await waitedTwice();
+      await deliver(
+        fixture,
+        message("100.000300", {
+          subtype: "file_share",
+          thread_ts: THREAD,
+          text: "here",
+        }),
+      );
+      expect(await drain(handle)).toMatchObject({ processed: 1 });
+      expect(await turnsOf(sessionId)).toHaveLength(4);
+      slack.threads.set(`${CHANNEL}/${THREAD}`, [
+        ROOT,
+        posted("100.000204"),
+        posted("100.000205"),
+        { ts: "100.000300", user: PERSON, subtype: "file_share", text: "here" },
+        posted("100.000301"),
+      ]);
+      await deliver(fixture, inThread("100.000301"));
+      expect(await drain(handle)).toMatchObject({ processed: 1 });
+      const turns = await turnsOf(sessionId);
+      expect(turns).toHaveLength(5);
+      expect(turns.at(-1)?.message).toBe(
+        withHeldReplies(
+          "review this",
+          [asHeld("100.000204"), asHeld("100.000205")],
+          { more: false },
+        ).text,
+      );
+    });
+  });
 });
 
 describe.each(ENGINES)(
@@ -4721,6 +4951,36 @@ describe.each(ENGINES)(
       expect(view.threadNotices).toEqual([]);
       expect(view.notices).toMatchObject([
         { slackUserId: PERSON, notice: { message: "nothingToStop" } },
+      ]);
+    });
+
+    test("`!help` mentioned in a task's thread is never judged and makes no turn: its writer alone gets the list", async () => {
+      const fixture = await agentInSlack("main", { rollout: "on" });
+      await deliver(fixture, mention("100.000100"));
+      await drain(handler().handle);
+      await spawnDecided();
+      expect(await endings()).toMatchObject({ spawned: 1 });
+      const [session] = await sessionsOf(fixture);
+      if (session === undefined) throw new Error("no task opened");
+      const before = await turnsOf(session.id);
+      const view = handler();
+      const help = { thread_ts: "100.000100", text: `<@${BOT_USER}> !help` };
+      await deliver(fixture, message("100.000300", help));
+      await deliver(fixture, mention("100.000300", help));
+      expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+      expect(await turnsOf(session.id)).toEqual(before);
+      expect(await mentionTurnsOf(fixture)).toHaveLength(1);
+      // Not held for the judgment.
+      expect(
+        (await inputsOf(fixture)).filter((row) => row.ts === "100.000300"),
+      ).toEqual([]);
+      expect(view.threadNotices).toEqual([]);
+      expect(view.notices).toMatchObject([
+        {
+          slackUserId: PERSON,
+          threadTs: "100.000100",
+          notice: { message: "commandHelpStop" },
+        },
       ]);
     });
 
@@ -5618,7 +5878,7 @@ describe.each(ENGINES)(
         }),
       );
       expect(await drain(handle)).toMatchObject({ deferred: 1 });
-      // As a drain that fails leaves it (state-machines §1).
+      // As a drain that fails leaves it (the session admission machine).
       await db
         .update(sessions)
         .set({ admissionState: "active" })
@@ -8439,6 +8699,103 @@ describe.each(ENGINES)(
       expect((await callOn(await leased())).outcome).toBe("ok");
     });
 
+    // How the lease of a runtime that died ends; each answers when.
+    const diedUnderACall: [
+      string,
+      (turn: Awaited<ReturnType<typeof leased>>) => Promise<Date>,
+    ][] = [
+      [
+        "its beats stopped",
+        async (turn) => {
+          const beatAt = new Date();
+          expect(
+            await queue().beat({
+              runtimeId: RUNTIME,
+              leases: [
+                {
+                  turnId: turn.turn_id,
+                  leaseId: conversationTurnLeaseIdSchema.parse(turn.lease_id),
+                },
+              ],
+              now: beatAt,
+              beatLeaseMs: CONVERSATION_TURN_BEAT_LEASE_MS,
+            }),
+          ).toEqual({ lost: [], expired: [] });
+          return new Date(beatAt.getTime() + CONVERSATION_TURN_BEAT_LEASE_MS);
+        },
+      ],
+      [
+        "a new runtime's first poll ended it",
+        async () => {
+          const endedAt = new Date();
+          expect(
+            await queue().endHeldByOthers({
+              runtimeId: conversationRuntimeIdSchema.parse(randomUUID()),
+              now: endedAt,
+            }),
+          ).toEqual([RUNTIME]);
+          return endedAt;
+        },
+      ],
+    ];
+    for (const [how, dies] of diedUnderACall) {
+      test(`a runtime that dies with its try's model call out, when ${how}: the try is tried again ten seconds after its lease ended, not waiting for the call and with no failure line, and the next try answers whatever the model reports late`, async () => {
+        const fixture = await agentInSlack("main", { rollout: "on" });
+        await deliver(fixture, mention("100.000100"));
+        await drain(handler().handle);
+        const dead = await leased();
+        const call = await callOn(dead);
+        expect(call.outcome).toBe("ok");
+
+        const endedAt = await dies(dead);
+        const gap = MENTION_TURN_OUTSIDE_RETRY.retryGaps[0];
+        const past = (ms: number) => new Date(endedAt.getTime() + ms);
+        expect(await endings(endedAt)).toMatchObject({ retried: 0, gaveUp: 0 });
+        expect(await endings(past(gap - 1))).toMatchObject({
+          retried: 0,
+          gaveUp: 0,
+        });
+        // The call left flight with the lease: no wait for its report.
+        expect(await endings(past(gap))).toMatchObject({
+          retried: 1,
+          gaveUp: 0,
+        });
+
+        const next = await leased();
+        expect(next.turn_id).not.toBe(dead.turn_id);
+        const nextCall = await callOn(next);
+        expect(nextCall.outcome).toBe("ok");
+        // The model's answer to the dead try's call, after all of it.
+        expect((await call.settle()).outcome).toBe("settled");
+        await nextCall.settle();
+        expect(await decide(next, "Here it is.")).toMatchObject({
+          outcome: "recorded",
+        });
+        await report(next, {
+          outcome: "completed",
+          text: "Here it is.",
+          decision: { tool: "reply", body: "Here it is.", reason: "asked" },
+        });
+        expect(
+          await endings(past(gap + MENTION_TURN_CALL_SETTLE_WAIT_MS + 1)),
+        ).toMatchObject({ retried: 0, gaveUp: 0 });
+
+        expect((await triesOf(fixture)).map((row) => row.attempt)).toEqual([
+          1, 2,
+        ]);
+        expect(
+          (await mentionTurnsOf(fixture)).map((turn) => turn.state),
+        ).toEqual(["no_decision", "decided"]);
+        slack.messages.length = 0;
+        await sendOutbox();
+        const posts = postsIn("100.000100").map((post) => post.text);
+        expect(posts).toHaveLength(2);
+        expect(posts[0]).toBe(line(SLACK_NOTICE_MESSAGES.en.mentionRetrying));
+        expect(posts[1]).toContain("Here it is.");
+        expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
+      });
+    }
+
     test("two passes at once write one next try and one retry line", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       await deliver(fixture, mention("100.000100"));
@@ -10600,7 +10957,7 @@ describe.each(ENGINES)(
       expect(await mentionTurnsOf(fixture)).toEqual([]);
     });
 
-    // docs/architecture/state-machines.md, 6. 개인 대화 설정: a DM while off.
+    // The personal conversation setting machine: a DM while off.
     const dmsOff = (fixture: Fixture, dmEnabled: boolean) =>
       db
         .update(agents)
@@ -10718,7 +11075,7 @@ describe.each(ENGINES)(
       });
     }
 
-    // docs/architecture/state-machines.md, 4. rollout 스위치: shadow → on → shadow
+    // The rollout switch machine: shadow → on → shadow
     // by the switch, as an admin or the operator command changes it.
     test("rollout shadow → on → shadow: the mention turn not taken yet is cancelled, the next mention opens its session, and work opened before goes on", async () => {
       const fixture = await agentInSlack("main", { rollout: "shadow" });
@@ -14302,7 +14659,44 @@ describe.each(ENGINES)(
         expect(await judgments()).toEqual([]);
       });
 
-      test("a wait of none (SLACK_ROLE_TASK_REPLY_WAIT_SEC=0): nothing is judged, the work takes the reply", async () => {
+      test("a wait that cannot be read defers the reply, judging and delivering nothing, and names the setting", async () => {
+        const { fixture, sessionId } = await workThread("running");
+        const warned: unknown[] = [];
+        const blocked = handler(
+          undefined,
+          new Proxy(logger, {
+            get(target, property, receiver) {
+              if (property !== "warn") {
+                const value = Reflect.get(target, property, receiver);
+                return typeof value === "function" ? value.bind(target) : value;
+              }
+              return (message: string, fields?: Record<string, unknown>) => {
+                if (
+                  message ===
+                  "Slack reply of work going on deferred: its wait setting cannot be read"
+                ) {
+                  warned.push(fields);
+                }
+              };
+            },
+          }),
+          undefined,
+          LIMITS,
+          null,
+        );
+        await deliver(fixture, reply());
+        expect(await drain(blocked.handle)).toMatchObject({
+          deferred: 1,
+          processed: 0,
+        });
+        expect(warned).toEqual([
+          expect.objectContaining({ setting: "slack_task_reply_wait_sec" }),
+        ]);
+        expect(await messagesOf(sessionId)).toEqual(["summarize the thread"]);
+        expect(await judgments()).toEqual([]);
+      });
+
+      test("a wait of none (slack_task_reply_wait_sec 0): nothing is judged, the work takes the reply", async () => {
         const { fixture, sessionId } = await workThread("running");
         const unwaiting = handler(undefined, logger, undefined, LIMITS, 0);
         await deliver(fixture, reply());
@@ -15416,6 +15810,32 @@ describe.each(ENGINES)(
       ]);
     });
 
+    test("a bot's mention after a person's reply to stopped work and a resume on the web is its turn alone: the reply was no bot talk's wait, so it is not carried", async () => {
+      const { fixture, handle, sessionId } = await workThread();
+      await allowBots(fixture, [REVIEW_BOT]);
+      await control(sessionId, "terminate");
+      await deliver(fixture, reply(1, "the staging one is flaky"));
+      await drain(handle);
+      expect(await told(fixture)).toEqual([inThread(LINES.workStopped)]);
+      await control(sessionId, "resume");
+      slack.threads.set(SLACK_THREAD, [
+        ROOT,
+        { ts: at(1), user: PERSON, text: "the staging one is flaky" },
+        {
+          ts: at(2),
+          user: REVIEW_BOT,
+          botId: "B0REVIEW",
+          text: `<@${BOT_USER}> review this`,
+        },
+      ]);
+      await deliver(fixture, botMention(at(2), { thread_ts: THREAD }));
+      expect(await drain(handle)).toMatchObject({ processed: 1, deferred: 0 });
+      expect(await messagesOf(sessionId)).toEqual([
+        "summarize the thread",
+        "review this",
+      ]);
+    });
+
     test("Slack would not give the thread: the mention still resumes the work and is its turn, without them", async () => {
       const { fixture, handle, sessionId } = await workThread();
       await control(sessionId, "terminate");
@@ -15991,3 +16411,268 @@ describe.each(ENGINES)(
     });
   },
 );
+
+// `@agent !command` (Refs 94S-2988, C1): a person's command alone is done for
+// them and is no turn; anything more is a plain post.
+describe.each(ENGINES)("Slack `!` commands on %s", (engine) => {
+  useDatabase(engine);
+  const HELP = { text: `<@${BOT_USER}> !help` };
+  const conversationTurnsOf = (fixture: Fixture) =>
+    db
+      .select({ id: schema.conversationTurns.id })
+      .from(schema.conversationTurns)
+      .where(eq(schema.conversationTurns.agentId, fixture.agentId));
+  const told = (view: ReturnType<typeof handler>) =>
+    view.notices.map(({ slackUserId, reason, notice, threadTs }) => ({
+      slackUserId,
+      reason,
+      notice,
+      threadTs,
+    }));
+  // The list names a stop only where the rollout is on.
+  const helpTo = (
+    slackUserId: string,
+    threadTs: string,
+    rollout: "off" | "shadow" | "on" = "off",
+  ) => ({
+    slackUserId,
+    reason: "command_help",
+    notice: {
+      message:
+        rollout === "on"
+          ? ("commandHelpStop" as const)
+          : ("commandHelp" as const),
+    },
+    threadTs,
+  });
+  const unknownTo = (slackUserId: string, threadTs: string) => ({
+    slackUserId,
+    reason: "command_unknown",
+    notice: { message: "commandUnknown" as const },
+    threadTs,
+  });
+
+  for (const rollout of ["off", "shadow", "on"] as const) {
+    test(`with the switch ${rollout}, a mention that is \`!help\` alone makes no turn: its writer alone gets the list, once for the post's two events`, async () => {
+      const fixture = await agentInSlack("main", { rollout });
+      const view = handler();
+      await deliver(fixture, mention("100.000100", HELP));
+      await deliver(fixture, message("100.000100", HELP));
+      expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+      expect(await sessionsOf(fixture)).toEqual([]);
+      expect(await conversationTurnsOf(fixture)).toEqual([]);
+      expect(view.threadNotices).toEqual([]);
+      expect(told(view)).toEqual([helpTo(PERSON, "100.000100", rollout)]);
+    });
+  }
+
+  test("with the switch on and the channel's listening off, a mention that is `!help` alone gets the list, no line that the channel is off and no turn", async () => {
+    const fixture = await agentInSlack("main", {
+      rollout: "on",
+      listen: "off",
+    });
+    const view = handler();
+    await deliver(fixture, mention("100.000100", HELP));
+    expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+    expect(await sessionsOf(fixture)).toEqual([]);
+    expect(await conversationTurnsOf(fixture)).toEqual([]);
+    expect(view.threadNotices).toEqual([]);
+    expect(told(view)).toEqual([helpTo(PERSON, "100.000100", "on")]);
+  });
+
+  test("two `!help` posts with the same ts in two channels are two commands: each gets its list", async () => {
+    const fixture = await agentInSlack("main", { rollout: "on" });
+    const view = handler();
+    slack.channels.set("C0NEWOPEN", { isPrivate: false });
+    await deliver(
+      fixture,
+      {
+        type: "member_joined_channel",
+        user: BOT_USER,
+        channel: "C0NEWOPEN",
+        channel_type: "C",
+      },
+      { thread: false },
+    );
+    expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+    await deliver(fixture, mention("100.000100", HELP));
+    await deliver(
+      fixture,
+      mention("100.000100", { ...HELP, channel: "C0NEWOPEN" }),
+    );
+    expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+    expect(view.notices.map(({ channelId }) => channelId).sort()).toEqual(
+      [CHANNEL, "C0NEWOPEN"].sort(),
+    );
+    expect(told(view)).toEqual([
+      helpTo(PERSON, "100.000100", "on"),
+      helpTo(PERSON, "100.000100", "on"),
+    ]);
+    expect(await conversationTurnsOf(fixture)).toEqual([]);
+  });
+
+  for (const rollout of ["off", "on"] as const) {
+    test(`with the switch ${rollout}, \`!help\` with other words is a plain mention`, async () => {
+      const fixture = await agentInSlack("main", { rollout });
+      const view = handler();
+      await deliver(
+        fixture,
+        mention("100.000100", { text: `<@${BOT_USER}> !help me deploy` }),
+      );
+      expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+      expect(view.notices).toEqual([]);
+      if (rollout === "off") {
+        const [session, ...others] = await sessionsOf(fixture);
+        expect(others).toEqual([]);
+        expect(await turnsOf(session?.id)).toMatchObject([
+          { sequence: 1, message: "!help me deploy" },
+        ]);
+      } else {
+        expect(await conversationTurnsOf(fixture)).toHaveLength(1);
+      }
+    });
+  }
+
+  test("a `!` word alone that names no command makes no turn: its writer alone is told it is unknown", async () => {
+    const fixture = await agentInSlack("main", { rollout: "on" });
+    const view = handler();
+    await deliver(
+      fixture,
+      mention("100.000100", { text: `<@${BOT_USER}> !stauts` }),
+    );
+    expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+    expect(await sessionsOf(fixture)).toEqual([]);
+    expect(await conversationTurnsOf(fixture)).toEqual([]);
+    expect(told(view)).toEqual([unknownTo(PERSON, "100.000100")]);
+  });
+
+  test("`!help` needs no linked Slack account", async () => {
+    const fixture = await agentInSlack("main", { linkPerson: false });
+    const view = handler();
+    await deliver(fixture, mention("100.000100", HELP));
+    expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+    expect(told(view)).toEqual([helpTo(PERSON, "100.000100")]);
+  });
+
+  test("`!help` unmentioned in a channel is no command", async () => {
+    const fixture = await agentInSlack("main", {
+      rollout: "on",
+      listen: "free",
+    });
+    const view = handler();
+    await deliver(fixture, message("100.000100", { text: "!help" }));
+    expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+    expect(view.notices).toEqual([]);
+    expect(await sessionsOf(fixture)).toEqual([]);
+  });
+
+  test("`!help` unmentioned in a thread bound to work is the work's input", async () => {
+    const fixture = await agentInSlack();
+    const view = handler();
+    await deliver(fixture, mention("100.000100"));
+    await deliver(
+      fixture,
+      message("100.000200", { text: "!help", thread_ts: "100.000100" }),
+    );
+    expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+    const [session] = await sessionsOf(fixture);
+    expect(await turnsOf(session?.id)).toMatchObject([
+      { sequence: 1 },
+      { sequence: 2, message: "!help" },
+    ]);
+    expect(view.notices).toEqual([]);
+  });
+
+  test("in a DM, `!help` alone is a command with no mention", async () => {
+    const fixture = await agentInSlack();
+    const view = handler();
+    await deliver(fixture, {
+      type: "message",
+      channel: "D0OWNER",
+      channel_type: "im",
+      user: PERSON,
+      ts: "100.000100",
+      text: "!help",
+    });
+    expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+    expect(await inputsOf(fixture)).toEqual([]);
+    expect(await sessionsOf(fixture)).toEqual([]);
+    expect(told(view)).toEqual([helpTo(PERSON, "100.000100")]);
+  });
+
+  for (const rollout of ["off", "on"] as const) {
+    test(`with the switch ${rollout}, a binding whose mode is off runs no command`, async () => {
+      const fixture = await agentInSlack("main", { rollout, mode: "off" });
+      const view = handler();
+      await deliver(fixture, mention("100.000100", HELP));
+      expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+      expect(
+        view.notices.filter((line) => line.reason.startsWith("command_")),
+      ).toEqual([]);
+      expect(await sessionsOf(fixture)).toEqual([]);
+      expect(await conversationTurnsOf(fixture)).toEqual([]);
+    });
+  }
+
+  test("an allowed bot's `!help` is its mention, no command", async () => {
+    const fixture = await agentInSlack();
+    await allowBots(fixture, [REVIEW_BOT]);
+    slack.users.set(REVIEW_BOT, { isBot: true, name: "code-review" });
+    try {
+      const view = handler();
+      await deliver(fixture, botMention("100.000100", HELP));
+      expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+      expect(view.notices).toEqual([]);
+      const [session] = await sessionsOf(fixture);
+      expect(await turnsOf(session?.id)).toMatchObject([
+        { sequence: 1, message: "!help" },
+      ]);
+    } finally {
+      slack.users.delete(REVIEW_BOT);
+    }
+  });
+
+  test("someone from another organization gets no list: their `!help` goes on as their mention, which is refused", async () => {
+    const fixture = await agentInSlack();
+    slack.users.set("U0STRANGER", { teamId: "T0OTHER", name: "stranger" });
+    try {
+      const view = handler();
+      await deliver(
+        fixture,
+        mention("100.000100", { ...HELP, user: "U0STRANGER" }),
+      );
+      expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+      expect(
+        view.notices.filter((line) => line.reason.startsWith("command_")),
+      ).toEqual([]);
+      expect(await sessionsOf(fixture)).toEqual([]);
+    } finally {
+      slack.users.delete("U0STRANGER");
+    }
+  });
+
+  test("in a thread bound to work, `!help` and an unknown command are no input of the work", async () => {
+    const fixture = await agentInSlack();
+    const view = handler();
+    await deliver(fixture, mention("100.000100"));
+    expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+    const [session] = await sessionsOf(fixture);
+    await deliver(
+      fixture,
+      mention("100.000200", { ...HELP, thread_ts: "100.000100" }),
+    );
+    await deliver(
+      fixture,
+      mention("100.000300", {
+        text: `<@${BOT_USER}> !stauts`,
+        thread_ts: "100.000100",
+      }),
+    );
+    expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+    expect(await turnsOf(session?.id)).toMatchObject([{ sequence: 1 }]);
+    expect(told(view)).toEqual([
+      helpTo(PERSON, "100.000100"),
+      unknownTo(PERSON, "100.000100"),
+    ]);
+  });
+});

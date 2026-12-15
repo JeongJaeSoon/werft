@@ -14,6 +14,7 @@ import {
   shardFiles,
   slowCases,
   slowNotice,
+  treeReaders,
   verifyRun,
 } from "../.github/scripts/integration-jobs.ts";
 import { suiteFiles } from "../.github/scripts/test-files.ts";
@@ -117,6 +118,38 @@ describe("integration-jobs.ts", () => {
     ).toThrow("db: paths must be a non-empty list");
     expect(() => readJobs("domains: []\n")).toThrow("has no domains list");
     expect(() => readJobs("")).toThrow("has no domains list");
+  });
+
+  test("reads every domain's reads_tree prefixes, none when a domain declares none, and refuses one that is no list", () => {
+    expect(
+      treeReaders(
+        workflow(`          - domain: db
+            postgres: true
+            localstack: false
+            docker: false
+            paths: [packages/db/]
+          - domain: worker
+            postgres: false
+            localstack: false
+            docker: false
+            paths: [tests/]
+            reads_tree: [tests/a., tests/b.]
+`),
+      ),
+    ).toEqual(["tests/a.", "tests/b."]);
+    for (const value of ["tests/a.", "[tests/a., '']"]) {
+      expect(() =>
+        treeReaders(
+          workflow(`          - domain: worker
+            postgres: false
+            localstack: false
+            docker: false
+            paths: [tests/]
+            reads_tree: ${value}
+`),
+        ),
+      ).toThrow("worker: reads_tree must be a list of prefixes");
+    }
   });
 
   const declared = workflow(`          - domain: db

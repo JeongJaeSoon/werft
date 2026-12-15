@@ -386,6 +386,9 @@ integration(
       );
       const nonce = envOf(container, "WORKER_BOOTSTRAP_NONCE");
       expect(nonce).toMatch(/^wln_/);
+      // The idle time is the console's (nothing saved: its default), read by
+      // the pass that launched it; the scheduler's env holds none.
+      expect(envOf(container, "WORKER_IDLE_TIMEOUT_SEC")).toBe("1800");
       const dump = await pool.query(
         "SELECT string_agg(t::text, ' ') AS rows FROM worker_launches t",
       );

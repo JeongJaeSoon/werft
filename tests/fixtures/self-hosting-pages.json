@@ -2,7 +2,7 @@
   {
     "id": "P01",
     "path": "index",
-    "title": "설치 방식 고르기",
+    "title": "설치 방식 고르기와 시작 전 점검",
     "type": "설명",
     "audience": "최초 설치 담당자",
     "outcome": "운영 환경에 맞는 설치 경로를 고른다",
@@ -28,38 +28,20 @@
   },
   {
     "id": "P04",
-    "path": "try-kind",
-    "title": "kind에서 시험 설치",
+    "path": "try-locally",
+    "title": "로컬 시험 설치 (kind · LocalStack)",
     "type": "설치",
     "audience": "로컬 시험 담당자",
-    "outcome": "시험 chart를 설치하고 정리한다",
-    "codeBlocks": "some"
-  },
-  {
-    "id": "P05",
-    "path": "try-localstack",
-    "title": "LocalStack으로 시험 설치",
-    "type": "설치",
-    "audience": "로컬 시험 담당자",
-    "outcome": "비영속 시험 서버를 설치하고 정리한다",
+    "outcome": "로컬에서 kind·chart 의존성·LocalStack으로 시험 설치하고 정리한다",
     "codeBlocks": "some"
   },
   {
     "id": "P06",
-    "path": "prepare-xfs",
-    "title": "XFS 디스크 준비",
-    "type": "작업",
-    "audience": "Linux 스토리지 담당자",
-    "outcome": "원본을 보존하며 quota 가능한 Docker 디스크를 준비한다",
-    "codeBlocks": "some"
-  },
-  {
-    "id": "P07",
-    "path": "prepare-checkpoint-bucket",
-    "title": "checkpoint bucket 준비",
+    "path": "prepare-storage",
+    "title": "저장소 준비 (XFS · 체크포인트 버킷)",
     "type": "작업",
     "audience": "저장소 담당자",
-    "outcome": "보호 계약에 맞는 bucket과 최소 권한을 준비한다",
+    "outcome": "작업 공간용 XFS project quota와 보호 계약에 맞는 checkpoint bucket을 준비한다",
     "codeBlocks": "some"
   },
   {
@@ -118,20 +100,11 @@
   },
   {
     "id": "P14",
-    "path": "stop-compose",
-    "title": "Compose 중지·재시작·제거",
+    "path": "stop-and-remove",
+    "title": "중지와 제거 (Compose · Kubernetes)",
     "type": "작업",
-    "audience": "Compose 운영자",
-    "outcome": "보존 범위를 확인하고 설치 수명주기를 관리한다",
-    "codeBlocks": "some"
-  },
-  {
-    "id": "P14",
-    "path": "remove-kubernetes",
-    "title": "Kubernetes 중지·제거",
-    "type": "작업",
-    "audience": "클러스터 운영자",
-    "outcome": "남는 리소스와 데이터 범위를 확인하고 chart를 제거한다",
+    "audience": "설치 운영자",
+    "outcome": "보존 범위를 확인하고 Compose 또는 Kubernetes 설치를 중지·재시작·제거한다",
     "codeBlocks": "some"
   },
   {
@@ -163,29 +136,20 @@
   },
   {
     "id": "P18",
-    "path": "recover-sessions",
-    "title": "멈춘 세션 복구",
+    "path": "recover",
+    "title": "장애 복구 (세션 · 로그인)",
     "type": "작업",
     "audience": "장애 대응 운영자",
-    "outcome": "원인과 외부 효과를 확인한 뒤 복구 결정을 적용한다",
+    "outcome": "멈춘 세션을 복구하거나 SSO·로그인 장애에서 관리 접근을 되찾는다",
     "codeBlocks": "some"
   },
   {
     "id": "P19",
-    "path": "migrate-workspaces",
-    "title": "기존 workspace 이전",
+    "path": "docker-host-maintenance",
+    "title": "Docker 호스트 정비",
     "type": "작업",
     "audience": "Docker 운영자",
-    "outcome": "원본을 보존하며 legacy workspace를 현재 quota로 옮긴다",
-    "codeBlocks": "some"
-  },
-  {
-    "id": "P20",
-    "path": "expand-network-pool",
-    "title": "worker 주소 풀 확장",
-    "type": "작업",
-    "audience": "Docker 네트워크 운영자",
-    "outcome": "다른 설치와 충돌하지 않게 주소 풀을 변경한다",
+    "outcome": "단일 서버 Docker 호스트의 기존 workspace를 이전하거나 worker 네트워크 주소 풀을 확장한다",
     "codeBlocks": "some"
   },
   {
@@ -252,13 +216,13 @@
     "codeBlocks": "none"
   },
   {
-    "id": "P30",
-    "path": "explanation/compatibility",
-    "title": "업그레이드 호환성",
-    "type": "설명",
-    "audience": "배포 운영자",
-    "outcome": "checkpoint와 runtime과 schema 지원 창을 이해한다",
-    "codeBlocks": "none"
+    "id": "P40",
+    "path": "observability",
+    "title": "관측·로그·트레이스·Datadog",
+    "type": "작업",
+    "audience": "감시 운영자",
+    "outcome": "세션 데이터 흐름과 로그·트레이스·Datadog 감시를 구성하고 검증한다",
+    "codeBlocks": "some"
   },
   {
     "id": "P34",
@@ -270,15 +234,6 @@
     "codeBlocks": "some"
   },
   {
-    "id": "P35",
-    "path": "recover-sign-in",
-    "title": "로그인 복구",
-    "type": "작업",
-    "audience": "장애 대응 운영자",
-    "outcome": "SSO가 망가진 설치에 비상 관리자나 복구 명령으로 다시 들어간다",
-    "codeBlocks": "some"
-  },
-  {
     "id": "P36",
     "path": "reference/sso-providers",
     "title": "SSO 공급자별 값과 이유 코드",
@@ -286,15 +241,6 @@
     "audience": "설치 admin",
     "outcome": "공급자별 입력 값과 화면의 이유 코드를 찾는다",
     "codeBlocks": "none"
-  },
-  {
-    "id": "P37",
-    "path": "try-chart-dependencies",
-    "title": "chart 시험용 DB와 object store",
-    "type": "작업",
-    "audience": "클러스터 시험 담당자",
-    "outcome": "게시 chart만으로 시험할 PostgreSQL과 object store를 클러스터 안에 세운다",
-    "codeBlocks": "some"
   },
   {
     "id": "P39",

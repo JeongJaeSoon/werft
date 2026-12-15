@@ -1,4 +1,4 @@
 {
   "title": "メッセージ",
-  "pages": ["send", "streaming", "attachments"]
+  "pages": ["send", "streaming"]
 }

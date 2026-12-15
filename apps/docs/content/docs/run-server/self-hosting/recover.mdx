@@ -1,0 +1,183 @@
+---
+title: "장애 복구 (세션 · 로그인)"
+description: "멈춘 세션을 복구하거나 SSO·로그인 장애에서 관리 접근을 되찾는다"
+pageId: "P18"
+docType: "작업"
+audience: "장애 대응 운영자"
+outcome: "멈춘 세션을 복구하거나 SSO·로그인 장애에서 관리 접근을 되찾는다"
+---
+
+## 무엇을 하게 되나
+
+장애 대응 운영자가 복원 실패·시작 실패·결과 불명 등으로 멈춘 세션을 진단해 명시적 복구 결정을 적용하거나, IdP·SSO 장애로 아무도 콘솔에 들어가지 못할 때 비상 관리자·복구 CLI로 로그인 접근을 되찾는다.
+
+## 준비물
+
+- **세션 복구**: 세션 상세, worker·scheduler·reconciler 로그, `sessions:recover` 스코프 API key(`abandon`·`start_fresh`는 `sessions:write` 권한 사용자도 가능), 마지막 checkpoint와 외부 도구 효과 확인. 저장소가 회복돼도 `outcome_unknown` turn은 자동 재실행하지 않는다.
+- **로그인 복구**: API 컨테이너 실행 권한(컨테이너의 `DATABASE_URL`만 쓰며 `PLATFORM_SECRET_KEY`나 IdP 설정은 불필요), 대상 admin 이메일(재설정 token 발급 시).
+
+## 단계
+
+### 1. 멈춘 세션 복구
+
+#### reconciler 1회 진단과 실행
+
+reconciler 대상만 먼저 보려면 `--dry-run`으로 직접 1회 실행한다. 반복 reconciler까지 멈추려면 콘솔의 실행 설정에서 "상태 맞추기 시험 실행"을 켠다. 두 번째 명령은 "상태 맞추기 시험 실행"이 꺼져 있으면 DB를 실제로 바꾸므로 첫 명령 결과를 검토한 뒤에만 돌린다.
+
+```bash
+RECONCILER_CONTAINER='<this-installation-reconciler-container-id>'
+docker exec "$RECONCILER_CONTAINER" \
+  bun run apps/control-host/src/main.ts reconciler --once --dry-run
+
+docker exec "$RECONCILER_CONTAINER" \
+  bun run apps/control-host/src/main.ts reconciler --once
+```
+
+최근 결과는 `/tmp/reconciler-status.json`과 `Reconciler pass completed`·`Reconciler pass failed` 로그에서 본다. reconciler는 Docker socket 없이 DB에 epoch fence와 `desired_state = terminated`만 기록하며, 실제 컨테이너 제거는 scheduler가 맡는다.
+
+#### checkpoint 복원 실패·시작 실패·lease 상실
+
+worker가 ready 보고 전이나 입력 요청 전에 끝나면 scheduler는 30초, 60초 backoff 뒤 재시도하고, 3번째 실패에서 세션을 `recovery_required`로 멈춘다(`RESTORE_FAILED` 또는 `STARTUP_FAILED`, 이벤트 `checkpoint_restore_failed`·`startup_failed`).
+
+| 상태 / `reason` | 원인 | 조치 |
+| --- | --- | --- |
+| `RESTORE_FAILED` (일시 장애 후 3회 실패) | 저장소·egress-proxy 일시 장애가 시작 예산(3600초, 1초~30초 재시도)을 넘김 | 외부 원인 수정 후 `retry_restore` |
+| `incompatible_checkpoint` | 현재 runtime·설정이 checkpoint와 호환 불가(1회 만에 멈춤) | 호환 runtime 복원 후 `retry_restore`, 또는 `start_fresh`·`close` |
+| `runtime_retired` | 복원 가능한 이미지가 철회됨([설정 레퍼런스](/run-server/self-hosting/reference/configuration)) | 수정 이미지 등록 후 `retry_restore`, 또는 `start_fresh`·`close` |
+| `STARTUP_FAILED` | 저장소 URL·branch·자격 또는 proxy 설정 오류 | 원인 수정 후 `start_fresh` 또는 `close` |
+| `worker_ownership_lost` / `worker_gone` | lease 상실(exit 75), OOM·노드 소실 등으로 worker 종료 | 세션이 `idle`로 돌아감. 외부 효과 확인 후 이어서 하기 또는 새 메시지 |
+
+일시 장애가 아닌 404/`NoSuchKey`, 401·403, checksum 불일치는 `CHECKPOINT_UNAVAILABLE`로 분류되며 `worker.checkpoint.restore_refused` 로그를 남긴다. 원인을 고친 뒤 `retry_restore`를 보내면 실패 횟수가 0으로 초기화되고 대기 입력이 다시 처리된다(한도에 닿지 않은 세션은 `409 REQUEST_STALE`).
+
+```sh
+# KEY: an API key with the sessions:recover scope
+curl -X POST "$API/v1/sessions/$SESSION/recovery-decisions" \
+  -H "Authorization: Bearer $KEY" -H "Idempotency-Key: $(uuidgen)" \
+  -H 'Content-Type: application/json' \
+  -d '{"decision":"retry_restore","expected_revision":<revision>,"reason":"proxy fixed"}'
+```
+
+제어 호스트(`API_IMAGE`)를 먼저 올린 뒤 `WORKER_IMAGE`를 바꿔야 새 worker 필드가 옛 API에서 거절되지 않는다([프로필 제거 릴리스의 업그레이드 순서](/run-server/self-hosting/upgrade-compose#프로필-제거-릴리스의-업그레이드-순서)). worker lease가 아직 살아 있는 동안 scheduler는 최대 `HEARTBEAT_TTL_SEC`까지 만료를 기다린다. terminate·close·권한 회수·미해결 interrupt 도중 worker가 사라지면 turn은 `outcome_unknown`이 된다.
+
+#### 서버에 빈 곳을 기다리는 세션
+
+Kubernetes가 worker Pod를 배치할 노드를 찾지 못하면(`PodScheduled=False`, `Unschedulable`) 세션은 실패하지 않고 `wait_reason: waiting_for_capacity`로 대기하며 `werft_sessions_waiting_for_capacity` 지표가 오른다. scheduler 로그 `Execution waiting for capacity; no node has room`의 `fields.unschedulable_reason`에서 부족 자원을 확인한다.
+
+대기 중인 launch는 15분까지 실행 자리를 유지하다 배치되지 못하면 Pod를 내리고 자리를 돌려준다(`wait_reason: waiting_after_slot_return`, PVC·checkpoint 보존). 그 뒤 15분 동안 다른 세션의 idle worker를 내리지 않으므로 배치 불가 상태가 계속되면 30분 주기로 재시도한다. `werft_sessions_waiting_for_capacity`가 15분 넘게 0보다 크면 알람이 울리게 두고([지표 수집](/run-server/self-hosting/collect-metrics)), 같은 세션이 반복되면 PVC의 zone·바인딩 상태와 노드 여유를 점검한다.
+
+#### interrupt 뒤 결과를 알 수 없는 turn
+
+interrupt가 `interrupted`로 끝나려면 engine 종료 응답(5초 grace)과 checkpoint 커밋(캡처 예산 30000ms)이 모두 필요하다. 하나라도 실패하면 turn이 `outcome_unknown` (`interrupt_checkpoint_unavailable` 또는 `interrupt_unanswered`)이 되고 세션은 `recovery_required`로 멈춘다.
+
+1. scheduler가 이전 worker 부재를 확인할 때까지 기다린다(확인 전 `abandon`·`confirm_completed`는 `409 RECOVERY_REQUIRED`, `close`는 즉시 수락).
+2. 해당 turn이 수행한 파일 쓰기·push·외부 호출을 확인한다(되돌려지지 않음).
+3. `recovery-decisions`로 결정을 보낸다.
+
+```sh
+# KEY: an API key with the sessions:recover scope
+curl -X POST "$API/v1/sessions/$SESSION/recovery-decisions" \
+  -H "Authorization: Bearer $KEY" -H "Idempotency-Key: $(uuidgen)" \
+  -H 'Content-Type: application/json' \
+  -d '{"decision":"abandon","expected_revision":<revision>,"reason":"interrupt had no confirmed effect","target_turn_id":"<turn_id>"}'
+```
+
+| 결정 | 하는 일 |
+| --- | --- |
+| `abandon` | turn을 `cancelled`로 닫고 세션을 `stopped`로 전환 |
+| `confirm_completed` | 해당 turn까지 덮는 커밋 checkpoint가 있을 때만 수락(`evidence_ref` 필수) |
+| `start_fresh` | 이전 context 없이 새 engine 세션으로 이어감(`CONTEXT_GAP` 또는 첫 turn 중단 시) |
+| `close` | 세션을 영구 종료(되돌릴 수 없음) |
+
+`abandon`·`confirm_completed` 뒤 응답의 `result.resumable`이 `true`면 resume하고, `false`(`CONTEXT_GAP`)면 `start_fresh`나 `close`를 선택한다. stopped 세션의 workspace volume이 회수 claim 중이면 resume이 `503 BACKEND_UNAVAILABLE`(retryable)을 반환하므로 회수 뒤 재시도한다([저장소와 상한](/run-server/self-hosting/reference/storage)).
+
+#### API key 없이 세션 내리기
+
+쉬는 worker가 노드 자리를 잡고 있는 등 API key 없이 세션을 닫아야 하면, `werft.session-id` label로 세션 id를 찾은 뒤 API 컨테이너에서 운영자 명령을 실행한다(`--reason` 필수, 되돌릴 수 없음).
+
+```bash
+docker ps --filter label=werft.session-id --format '{{.Names}} {{.Label "werft.session-id"}}'
+kubectl -n werft get pods -l app.kubernetes.io/component=worker -L werft.session-id
+```
+
+```bash
+API_CONTAINER='<api-container-id-from-this-installation>'
+docker exec "$API_CONTAINER" bun run apps/control-host/src/main.ts admin close-session <session_id> --reason <text>
+
+kubectl -n werft exec deploy/werft-api -c api -- \
+  bun run apps/control-host/src/main.ts admin close-session <session_id> --reason <text>
+```
+
+stdout 첫 단어가 `closing`(worker drain 중), `closed`(닫힘), `already_closed`(이미 닫힘)이면 종료 코드 0, 거절·오류는 1, 사용법 오류는 2다. `recovery_required` 세션은 위 복구 결정 `close`를 쓰고, worker가 60초 안에 drain하지 못해 `CLOSE_BLOCKED`가 되면 [실행 권한 회수](/run-server/self-hosting/users-and-keys#3-폐기-연락과-실행-권한)로 멈춘다.
+
+### 2. 로그인 복구 (SSO 장애)
+
+비상 관리자가 비밀번호를 안다면 콘솔 `/login`의 **비상 관리자 로그인**으로 바로 들어가 **설정 > 워크스페이스 > 로그인**에서 망가진 공급자를 끄거나 고친다. 비상 관리자도 못 들어가거나 없으면 API 컨테이너에서 `login-recovery.ts`를 실행한다.
+
+1. 현재 로그인 상태(`password_login`, `emergency_admin.eligible`, `providers`)를 조회한다.
+
+```bash
+API_CONTAINER='<api-container-id-from-this-installation>'
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts status
+```
+
+```bash
+kubectl -n werft exec deploy/werft-api -c api -- \
+  bun run apps/control-host/src/cli/login-recovery.ts status
+```
+
+2. 문제가 있는 공급자를 끄거나 비밀번호 로그인을 연다(Kubernetes도 위와 같이 `kubectl exec`로 실행). 켜진 공급자를 모두 끄면 같은 트랜잭션에서 비밀번호 로그인도 자동으로 열린다(`password_login_opened: true`). 다른 공급자가 남아 있으면 `enable-password`를 추가로 실행한다.
+
+```bash
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts disable-provider --id <provider-id>
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts disable-provider --all
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts enable-password
+```
+
+3. 비밀번호를 아는 admin이 없으면 활성 admin에게 60분짜리 1회 재설정 token을 발급한다(가장 오래된 활성 멤버십이 admin인 계정 대상, token은 로그·티켓에 남기지 않음).
+
+```bash
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts reset-password --email owner@example.com
+```
+
+4. 해당 admin이 API로 12자 이상 새 비밀번호를 설정한다. 성공하면 기존 세션이 모두 끊기고 그 admin이 비상 관리자가 된다.
+
+```bash
+read -rs WERFT_RESET_TOKEN
+read -rs WERFT_NEW_PASSWORD
+jq -n --arg token "$WERFT_RESET_TOKEN" --arg password "$WERFT_NEW_PASSWORD" '{token: $token, password: $password}' |
+  curl -s -X POST "$CONSOLE_ORIGIN/v1/auth/password-reset" -H 'Content-Type: application/json' --data-binary @-
+unset WERFT_RESET_TOKEN WERFT_NEW_PASSWORD
+```
+
+5. 로그인 뒤 IdP 설정을 고치고 테스트 로그인이 통과하면 공급자를 다시 켠다. 비밀번호 로그인을 다시 닫으려면 [SSO 로그인 구성](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자)을 따른다.
+
+## 확인
+
+- **세션 복구**: 결정 receipt 상태와 세션 `revision`·`admission_state`·`resumable`을 확인하고, 재개 후 새 turn이 checkpoint context를 이어받았는지 별도로 확인한다.
+- **로그인 복구**: `login-recovery.ts status`로 `password_login`, `emergency_admin.eligible`, 공급자 `enabled`를 확인한다. CLI 변경은 DB `receipts` 테이블(`operator_cli`)에 기록된다.
+
+| `login-recovery.ts` 종료 코드 | 뜻 |
+| --- | --- |
+| 0 | 완료(변경 없음 포함) |
+| 1 | 예상치 못한 오류(DB 연결 등) |
+| 2 | 사용법 오류 또는 `DATABASE_URL` 누락 |
+| 3 | 해당 공급자 또는 조건에 맞는 활성 admin 없음 |
+
+## 자주 막히는 곳
+
+| 증상 | 원인과 조치 |
+| --- | --- |
+| `incompatible_checkpoint` 재시도 실패 | runtime·설정을 되돌리지 않고 재시도함. 호환 runtime 복원 후 `retry_restore` 또는 `start_fresh` |
+| `reset-password` 종료 코드 3 | 해당 이메일의 활성 admin(가장 오래된 활성 멤버십 기준)이 없음. **구성원** 화면에서 확인 |
+| 공급자를 껐는데 비밀번호 로그인 불가 | 다른 공급자가 켜져 있어 닫힌 상태 유지됨. `enable-password` 실행 |
+| 재설정 링크 `409` 또는 `403`(`reset_link_withdrawn`) | 비밀번호 로그인 닫힘 또는 발급자·수신자의 admin 권한 변경으로 링크 철회됨. `login-recovery.ts reset-password` 사용 |
+| 로그인 거듭 실패 후 `429` | 비밀번호 로그인 실패 속도 제한에 걸림. 잠시 뒤 재시도 |
+
+## 되돌리기
+
+- **세션 복구**: 외부 파일 쓰기·push·호출은 복구 결정으로 되돌아가지 않고 `close`도 되돌릴 수 없다. 원인을 고치기 전에 반복 결정으로 덮지 않는다.
+- **로그인 복구**: 설정을 바꾸지 않고 끈 공급자는 콘솔에서 바로 다시 켤 수 있으며, 설정을 바꿨다면 테스트 로그인 통과 후 켠다. 쓰지 않은 재설정 token은 60분 뒤 자동 만료되며 같은 admin 앞으로 재발급하면 이전 token은 무효화된다.
+
+## 다음에 읽을 곳
+
+[저장소와 상한](/run-server/self-hosting/reference/storage), [업그레이드 호환성](/run-server/self-hosting/upgrade-compose#업그레이드-호환성), [SSO 로그인 구성](/run-server/self-hosting/sso), [SSO 공급자별 값과 이유 코드](/run-server/self-hosting/reference/sso-providers).

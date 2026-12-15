@@ -8,6 +8,7 @@ import {
   TURN_SLOT_YIELDED_REASON,
   TURN_STALLED_REASON,
   TURN_TOOL_CALL_LIMIT_REASON,
+  TURN_WORKER_GONE_REASON,
   TURN_WORKER_OWNERSHIP_LOST_REASON,
   TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
 } from "@werft-ai/contracts";
@@ -43,6 +44,7 @@ const TURN_REASON_CODES: readonly string[] = [
   TURN_TOOL_CALL_LIMIT_REASON,
   TURN_STALLED_REASON,
   TURN_WORKER_OWNERSHIP_LOST_REASON,
+  TURN_WORKER_GONE_REASON,
   TURN_EMERGENCY_STOPPED_REASON,
   ...BEFORE_INPUT_TURN_REASONS,
   TURN_INPUT_WAIT_PARKED_REASON,
@@ -140,6 +142,8 @@ export const SESSION_SKELETON = {
   checkpoint_restore_attempt_id: NULLED,
   context_reset_turn_sequence: NULLED,
   context_reset_checkpoint_revision: NULLED,
+  context_restart_requested_at: NULLED,
+  workspace_restore_revision: NULLED,
   last_transcript_persisted_at: "keep",
   workspace_reclaim_id: "keep",
   workspace_reclaim_workspace_id: "keep",
@@ -148,6 +152,9 @@ export const SESSION_SKELETON = {
   workspace_retained_until: "keep",
   dormant_since: "keep",
   checkpoint_collection_settled_at: "keep",
+  // Where the session came from, not what it holds.
+  forked_from_session_id: "keep",
+  forked_from_revision: "keep",
   pod_id: "keep",
   pinned: "keep",
   last_turn_at: "keep",
@@ -197,6 +204,8 @@ export const SESSION_SKELETON = {
   env_start: NULLED,
   extensions: NULLED,
   legacy_runtime_configs: NULLED,
+  release_unapplied_id: NULLED,
+  release_unapplied_reason: NULLED,
   personal_subjects: "keep",
   task_request: NULLED,
   task_interpretation: NULLED,
@@ -250,6 +259,7 @@ export const TURN_SKELETON = {
   boundary_stop_declined_at: "keep",
   sent_by_person: "keep",
   from_person_message: "keep",
+  forward_allowed_at: "keep",
 } as const satisfies Record<string, Left>;
 
 /**

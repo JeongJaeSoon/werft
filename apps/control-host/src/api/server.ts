@@ -69,6 +69,7 @@ import {
   createPostgresSessionPlaceChannels,
   createPostgresSessionReader,
   createPostgresSessionShareStore,
+  createPostgresSessionStops,
   createPostgresSessionTitleStore,
   createPostgresSessionUnitOfWork,
   createPostgresSettingsDocumentStore,
@@ -96,6 +97,7 @@ import {
   createPostgresWorkspaceKeyStore,
   createPostgresWorkspaceMcpEgressStore,
   createPostgresWorkspaceMcpStore,
+  createRepositoryNetworkCarry,
   DatabaseIdentityStore,
   DatabaseServerAddressesError,
   databaseServerAddresses,
@@ -144,7 +146,6 @@ import {
   createAuditLogService,
   createCatalogRegistry,
   createConversationCalls,
-  createConversationReadTools,
   createConversationRuntimeTurns,
   createCredentialBindingService,
   createDecisionsClient,
@@ -191,7 +192,6 @@ import {
   createTeamService,
   createThreadPostTexts,
   createTimelineService,
-  createTopicSessionChecks,
   createUsageService,
   createWerftMcpServer,
   createWorkerGateway,
@@ -219,8 +219,10 @@ import {
   forgettingChannelsOnBindingPut,
   slackOriginWording,
 } from "../wiring/chat-slack.ts";
+import { wireConversationReads } from "../wiring/conversation-repository-reads.ts";
 import { wireEgressLedgers } from "../wiring/egress-ledgers.ts";
 import { executionSeatsOf } from "../wiring/execution-seats.ts";
+import { githubAgentContextOn } from "../wiring/github-agent-context.ts";
 import {
   wireAppBotUsers,
   wireGitHubAppDirectory,
@@ -247,7 +249,7 @@ import {
   wireSlackBot,
   wireSlackChannels,
   wireSlackConfig,
-  wireSlackInteractions,
+  wireSlackPresses,
   wireSlackServices,
   wireSlackSessionPlace,
 } from "../wiring/slack-api.ts";
@@ -273,10 +275,12 @@ import {
 } from "./app.ts";
 import { AuthAttemptKeys } from "./auth-attempts.ts";
 import {
+  installedEngines,
   installedRuntimeKinds,
   installedRuntimeVersions,
   launchableKindsFromEnv,
   loadSecretKey,
+  restorableRuntimesFromEnv,
   runtimeVersionsFromEnv,
 } from "./catalog-config.ts";
 import {
@@ -294,7 +298,6 @@ import {
 } from "./checkpoints.ts";
 import { conversationConsoleRoutes } from "./conversation-console.ts";
 import {
-  assertConversationTurnDispatch,
   conversationRuntimeBearer,
   conversationRuntimeConfigFromEnv,
   createOperatorConversationTurns,
@@ -333,8 +336,7 @@ import {
   githubWebhookUrlFrom,
 } from "./github-webhook-settings.ts";
 import {
-  carryOperatorPrivateConnections,
-  carryOperatorPrivateMcpServers,
+  carryOperatorPrivateOnStart,
   componentHostNames,
   connectionNetworkCheck,
   createComponentAddressHandler,
@@ -351,6 +353,7 @@ import {
   leftOutReporter,
   noDiskQuotaFromEnv,
   noDiskQuotaWarning,
+  objectStoreOnBeat,
   privateConnectionOutbound,
   proxyAddressesDirect,
   proxyAddressesEndpoint,
@@ -371,7 +374,7 @@ import { endpointProblem } from "./oidc/provider-http.ts";
 import { oneHostOutbound, outboundUnder } from "./outbound-http.ts";
 import {
   internalRouteOriginFromEnv,
-  packagesMinReleaseAgeDaysFromEnv,
+  packagesMinReleaseAgeDaysOf,
 } from "./packages-config.ts";
 import { PasswordChecks } from "./password-checks.ts";
 import { createApiPool, createProbePool } from "./pool.ts";
@@ -459,9 +462,11 @@ import { registerSessionOutputRoutes } from "./routes/sessions/outputs.ts";
 import { registerPauseRoutes } from "./routes/sessions/pause.ts";
 import { registerPendingRoutes } from "./routes/sessions/pending.ts";
 import { registerReceiptRoutes } from "./routes/sessions/receipts.ts";
+import { registerRestartRoutes } from "./routes/sessions/restart.ts";
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
 import { registerTimelineRoutes } from "./routes/sessions/timeline.ts";
 import { registerTurnToolCallRoutes } from "./routes/sessions/turn-tool-calls.ts";
+import { createConversationRolloutAdmin } from "./routes/surface/conversation-rollout-admin.ts";
 import { registerSlackAppRoutes } from "./routes/surface/slack-apps.ts";
 import { registerSlackBindingRoutes } from "./routes/surface/slack-bindings.ts";
 import { registerSlackChannelRoutes } from "./routes/surface/slack-channels.ts";
@@ -480,7 +485,6 @@ import { PostgresSessionNotifier } from "./session-notifier.ts";
 import { createShutdown } from "./shutdown.ts";
 import { slackEnvWarnings, slackIssuerFrom } from "./slack-config.ts";
 import { signInWithSlackOff } from "./slack-link.ts";
-import { createSlackNoticeService } from "./slack-notice-service.ts";
 import {
   carryOverSlackSettings,
   createSlackSettingsAdmin,
@@ -506,7 +510,6 @@ const logger = createLogger();
 // adapter is only loaded when tracing is on.
 const tracingSettings = parseTracingSettings(process.env);
 warnCollectorOnEgressAllowlist(tracingSettings, process.env, logger);
-const telemetry = createTelemetryPolicy(tracingSettings);
 const otelTracer =
   tracingSettings === undefined
     ? undefined
@@ -589,7 +592,7 @@ await startupWait(
   isStorageUnavailable,
 );
 const databases = apiDatabases(databaseUrl, logger, pool);
-const { db, heartbeatDb } = databases;
+const { db, heartbeatDb, beats, storagePressure, rollouts } = databases;
 const installationConfigStore = createPostgresInstallationConfigStore(db);
 const installationConfig = createInstallationConfigSource({
   store: installationConfigStore,
@@ -1008,7 +1011,7 @@ void slackApps
       error_name: error instanceof Error ? error.name : typeof error,
     }),
   );
-const slackNotices = createSlackNoticeService({ authorization, db });
+const slackNotices = createConversationRolloutAdmin(authorization, rollouts);
 const slackSettingsAdmin = createSlackSettingsAdmin({
   authorization,
   store: slackSettingsStore,
@@ -1273,6 +1276,16 @@ setInterval(() => void installationHosts().catch(() => {}), 30_000).unref();
 // on: a component that reported just after the first ask is not called stuck.
 const hostsBeat = installationHostsBeat(hostsHealth, installationHosts);
 setInterval(() => void hostsBeat(), 5_000).unref();
+// The object store's own grant: its host judged on the hosts' beat, and left
+// off the installation's hosts it denies.
+const objectStoreAt =
+  checkpointStorage === "disabled"
+    ? undefined
+    : objectStoreOnBeat(
+        checkpointObjectStoreHost(checkpointStorage),
+        checkpointStorage.endpoint,
+        askInstallationHosts,
+      );
 // Where the database could not tell the hosts, a refusal says why.
 const connectionNetworkJudged = connectionNetworkCheck(
   installationHosts,
@@ -1410,63 +1423,25 @@ const settingsConsole = createSettingsConsoleService({
 // Not awaited: each name is resolved, and until a row is carried the proxy's
 // own lists hold it as they did. Both passes end on shutdown (wired below).
 const carryStop = new AbortController();
-void carryOperatorPrivateConnections({
-  rows: () => settingsDocumentStore.listRows("connection"),
-  carry: (id) => settingsDocumentStore.carryOperatorPrivate(id),
+carryOperatorPrivateOnStart({
+  logger,
   privateHosts: workspaceMcpHosts?.private ?? [],
   // Unlogged: the pass asks again until the hosts can be told.
   network: connectionNetworkJudged,
   stop: carryStop.signal,
-})
-  .then(async ({ carried, left }) => {
-    if (carried.length > 0) {
-      logger.info("Connections on the private allowlist kept as private", {
-        connection_ids: carried,
-      });
-      // Shutting down, the pools may be closing: the next start reads them.
-      if (!carryStop.signal.aborted) await rereadSettings();
-    }
-    if (left.length > 0) {
-      logger.warn(
-        "Connections on the private allowlist may not be registered as private and stay on the proxy's lists; give each an address that is not loopback or the installation's own",
-        { connection_ids: left },
-      );
-    }
-  })
-  .catch((error: unknown) => {
-    logger.warn("Connections on the private allowlist were not carried", {
-      error_name: error instanceof Error ? error.name : typeof error,
-    });
-  });
-// The same for workspace MCP servers. Not awaited: until a server is
-// carried the proxy's own lists hold it as they did.
-void carryOperatorPrivateMcpServers({
-  rows: () => workspaceMcpStore.unjudged(),
-  carry: (workspaceId, serverId) =>
-    workspaceMcpStore.carryOperatorPrivate(workspaceId, serverId),
-  privateHosts: workspaceMcpHosts?.private ?? [],
-  // Unlogged: the pass asks again until the hosts can be told.
-  network: connectionNetworkJudged,
-  stop: carryStop.signal,
-})
-  .then(({ carried, left }) => {
-    if (carried.length > 0) {
-      logger.info("MCP servers on the private allowlist kept as private", {
-        server_ids: carried,
-      });
-    }
-    if (left.length > 0) {
-      logger.warn(
-        "MCP servers on the private allowlist may not be registered as private and stay on the proxy's lists; register each again at an address that is not loopback or the installation's own",
-        { server_ids: left },
-      );
-    }
-  })
-  .catch((error: unknown) => {
-    logger.warn("MCP servers on the private allowlist were not carried", {
-      error_name: error instanceof Error ? error.name : typeof error,
-    });
-  });
+  reread: rereadSettings,
+  connections: {
+    rows: () => settingsDocumentStore.listRows("connection"),
+    carry: (id) => settingsDocumentStore.carryOperatorPrivate(id),
+  },
+  mcpServers: {
+    rows: () => workspaceMcpStore.unjudged(),
+    carry: (workspaceId, serverId) =>
+      workspaceMcpStore.carryOperatorPrivate(workspaceId, serverId),
+  },
+  // The same for repositories' git hosts.
+  repositories: createRepositoryNetworkCarry(db),
+});
 const agentAdmins = createAgentAdminService({
   authorization,
   store: createPostgresAgentAdminStore(db),
@@ -1583,6 +1558,7 @@ const github = createGitHubGate({
   catalog,
   connections: githubConnections,
   resolver: githubResolver,
+  agents: githubAgentContextOn(db, agentStore, githubSettingsStore),
 });
 const githubWorkFor = (authorization: AuthorizationPolicy) =>
   createGitHubWorkService({
@@ -1605,7 +1581,6 @@ const githubSettings = createGitHubSettingsService({
   installations: githubInstallations,
 });
 const githubPackagesConfig = githubPackagesConfigFromEnv(process.env);
-const packagesMinReleaseAgeDays = packagesMinReleaseAgeDaysFromEnv(process.env);
 const githubPackagesStore = createPostgresGitHubPackagesStore(db, secretKey);
 const githubPackages = createGitHubPackagesService({
   authorization,
@@ -1910,17 +1885,21 @@ const skills =
 const conversationCallStore = createPostgresConversationCalls(db);
 // Off unless the runtime's bearer is set.
 const conversationRuntime = conversationRuntimeConfigFromEnv(process.env);
-const conversationTurnQueue = createPostgresConversationTurnQueue(
-  db,
-  secretKey,
-);
-assertConversationTurnDispatch(process.env, conversationTurnQueue);
+const turnQueueOn = (on: typeof db) =>
+  createPostgresConversationTurnQueue(on, secretKey);
+const conversationTurnQueue = turnQueueOn(db);
 const topicTurnContexts = createPostgresTopicTurnContexts(db);
 const conversationReadToolStore = createPostgresConversationReadToolStore(db);
-// What a topic's live session read, in this process's memory.
-const topicSessionChecks = createTopicSessionChecks({
+const conversationReads = wireConversationReads({
+  store: conversationReadToolStore,
   contexts: topicTurnContexts,
-  turns: conversationReadToolStore,
+  threads: slackThreads,
+  door: slackChannelMembers,
+  events: sessionReader,
+  gate: github,
+  sharing: slackChannelKinds,
+  catalog,
+  logger,
 });
 // Wakes the polls on the turn queue; while it hears nothing they poll as before.
 const conversationTurnNotifier =
@@ -1935,29 +1914,21 @@ void conversationTurnNotifier?.start();
 const agentMemory = createMemoryService(createPostgresMemoryStore(db));
 const conversationTurns = createConversationRuntimeTurns({
   queue: conversationTurnQueue,
+  beats: turnQueueOn(heartbeatDb),
   memory: (scope) =>
     agentMemory.conversationFolder(
       scope.workspace_id as WorkspaceId,
       scope.agent_id as AgentId,
     ),
-  ...(conversationTurnNotifier === undefined
-    ? {}
-    : { wakeup: conversationTurnNotifier }),
-  // A turn's calls end at its runtime's lease's end, however late this runs.
+  earlierReads: conversationReadToolStore.earlierReads,
+  wakeup: conversationTurnNotifier,
   leased: (turn) =>
     conversationCallStore.boundTurnPermitAtomic({
       turnId: turn.turn_id,
       until: new Date(turn.lease_expires_at),
     }),
-  topicSessions: topicSessionChecks,
-});
-// A turn's read tools, answered here: the runtime holds no Slack token.
-const conversationReadTools = createConversationReadTools({
-  store: conversationReadToolStore,
-  threads: slackThreads,
-  door: slackChannelMembers,
-  contexts: topicTurnContexts,
-  events: sessionReader,
+  topicSessions: conversationReads.topicSessionChecks,
+  logger,
 });
 // Wakes SSE streams and waiting worker polls on NOTIFY. Both still re-read
 // on a clock of their own (the keepalive, the poll interval), so a listener
@@ -1965,15 +1936,13 @@ const conversationReadTools = createConversationReadTools({
 const notifier = new PostgresSessionNotifier(databaseUrl, logger);
 void notifier.start();
 const workers = createWorkerGateway({
-  work: createPostgresWorkerUnitOfWork(db, { logger, heartbeatDb }),
-  engines: installedDescriptors.map(({ checkpointEngine, kind }) => ({
-    engine: checkpointEngine,
-    runtime: kind,
-  })),
+  work: createPostgresWorkerUnitOfWork(db, { logger, beats }),
+  engines: installedEngines,
   wakeup: notifier,
-  telemetry,
+  telemetry: createTelemetryPolicy(tracingSettings, installationConfig),
   authorization,
   catalog,
+  restorableRuntimes: restorableRuntimesFromEnv(process.env),
   neutralize,
   ...(extensionBundles === undefined ? {} : { extensions: extensionBundles }),
   // The storage-backed verifier: a checkpoint is promoted only after its
@@ -2074,7 +2043,7 @@ const workers = createWorkerGateway({
           tools: werftMcpToolNames(werftMcpServerParts),
         },
       }),
-  packagesMinReleaseAgeDays,
+  packagesMinReleaseAgeDays: packagesMinReleaseAgeDaysOf(installationConfig),
   packagesSwitch: (sessionId) => sessionPackagesSwitch(db, sessionId),
   githubPackages: {
     store: githubPackagesStore,
@@ -2161,8 +2130,11 @@ const authorizerListener =
                 createEgressAuthorizer({
                   gateway: workers,
                   logger,
+                  storagePressure,
                   // Asked before a proxy writes to a private upstream.
                   privateDeny: () => installationHosts(),
+                  packagesRedirectHosts: () =>
+                    installationConfig.get("packages_redirect_hosts"),
                   ...wireEgressLedgers({
                     db,
                     logger,
@@ -2189,6 +2161,9 @@ const authorizerListener =
                     : {
                         objectStore:
                           checkpointObjectRouteSigner(checkpointStorage),
+                        ...(objectStoreAt === undefined
+                          ? {}
+                          : { objectStoreAt }),
                       }),
                   token: egressAuthorizer.token,
                 }),
@@ -2253,7 +2228,7 @@ const auth = {
   passwords,
   logger,
 };
-const slackInteractions = wireSlackInteractions({
+const slackPresses = wireSlackPresses({
   secrets: slackSecretStore,
   signingSecrets: slackSigningSecrets,
   gate: slackEventsGateOf(installationConfig),
@@ -2265,15 +2240,14 @@ const slackInteractions = wireSlackInteractions({
   pending: pendingRequests,
   sessions,
   tasks: createTaskClose({ authorization, closes: taskCloses }),
-  outbox: createPostgresSlackOutboxStore(db),
   consoleOrigin,
   logger,
 });
 const probePool = createProbePool(databaseUrl, logger);
 const slackEventResponses = createSlackEventResponses();
+const listener = { logger, tracer, storagePressure };
 const app = createApiApp({
-  logger,
-  tracer,
+  ...listener,
   keyStore: new DatabaseApiKeyStore(db),
   identity,
   authorization,
@@ -2283,7 +2257,7 @@ const app = createApiApp({
     registerPublicAuthRoutes(router, auth);
     registerSlackEventRoutes(router, { events: slackEvents, logger });
     registerSlackInteractionRoutes(router, {
-      interactions: slackInteractions,
+      interactions: slackPresses.interactions,
       logger,
     });
     // Signature checked, then 202; a push wakes the checks of the skill
@@ -2397,6 +2371,8 @@ const app = createApiApp({
       createSessionOutcomeService({ authorization, store: sessionOutcomes }),
     );
     registerInterruptRoutes(router, interrupts);
+    const stops = createPostgresSessionStops(db);
+    registerRestartRoutes(router, authorization, stops, interrupts);
     registerLinkedAccountRoutes(router, {
       service: linkedAccounts,
       linkCookies: createAccountLinkCookies(
@@ -2423,6 +2399,7 @@ const app = createApiApp({
     egressDenialRoutes({ db, authorization })(router);
     sessionCleanupRoutes({ db, authorization })(router);
     conversationConsole(router);
+    slackPresses.proposalStartRoutes(router);
     agentSettings(router);
     registerSlackInstructionsHeadRoutes(router, slackInstructionsHead);
     registerSlackChannelRoutes(router, { service: slackChannels, logger });
@@ -2454,6 +2431,8 @@ const app = createApiApp({
       wakeup: notifier,
       logger,
       stopWaiting: shutdown.stopWaiting,
+      replayBatchBytes: () =>
+        installationConfig.get("event_replay_batch_bytes"),
       ...settings.sse,
     });
   },
@@ -2497,8 +2476,7 @@ logger.info("API listening", { port: server.port });
 // Workers and the conversation runtime call /internal here, through the
 // egress proxy; the public listener above has no /internal route at all.
 const internalApp = createInternalApiApp({
-  logger,
-  tracer,
+  ...listener,
   registerInternalRoutes: (router) =>
     registerInternalApiRoutes(router, {
       workers,
@@ -2509,7 +2487,7 @@ const internalApp = createInternalApiApp({
         : {
             conversationRuntime: {
               turns: conversationTurns,
-              readTools: conversationReadTools,
+              readTools: conversationReads.readTools,
               isRuntimeBearer: conversationRuntimeBearer(
                 conversationRuntime.tokens,
               ),
@@ -2550,15 +2528,12 @@ const operatorTurns =
         guard: ambiguousPaths,
       });
 
-// Workers send spans here and never to the collector. Off with tracing, so a
-// default installation opens no extra port.
-const ingestListener =
-  tracingSettings === undefined || otelTracer === undefined
-    ? undefined
-    : await startTelemetryIngest(tracingSettings, db, logger, ambiguousPaths);
-if (ingestListener !== undefined) {
-  logger.info("Telemetry ingest listening", { port: ingestListener.port });
-}
+// Workers and the conversation runtime send spans here, not to the collector.
+const ingestListener = await startTelemetryIngest(
+  tracingSettings,
+  installationConfig,
+  { db, logger, guard: ambiguousPaths, conversationRuntime },
+);
 
 // Pools close last: requests still draining hold their clients until then.
 onStopSignals(

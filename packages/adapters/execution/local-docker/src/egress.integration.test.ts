@@ -30,7 +30,8 @@ import { DockerClient } from "./docker-client.ts";
 import { OFF_QUOTA, testDockerHost } from "./testing.ts";
 
 /**
- * The egress contract end to end, against a real daemon and no internet:
+ * The egress contract end to end, against a real daemon and no internet
+ * but the DNS lookups of the outside-name test:
  * an internal worker network, an egress proxy that is its only member with
  * a route off it, and two HTTP servers on the outer network — one
  * allowlisted, one not. Opt in with `DOCKER_BACKEND_TEST=1`.
@@ -105,7 +106,6 @@ integration("worker egress is confined to the proxy allowlist", () => {
     workspaceDir: "/workspace",
     volumeLabelNamespace: "werft",
     volumeNamePrefix: "werft-ws-",
-    workspaceGcMinAgeMs: 0,
     // Neither Docker Desktop nor a stock Linux runner puts its storage on a
     // quota-capable filesystem; the quota itself is covered by
     // workspace.integration.test.ts, which probes for one first.
@@ -619,18 +619,20 @@ console.log("TLS " + response.status + " " + (await response.text()));
   }
 
   /**
-   * Runs one busybox probe on the worker network and reports what it saw.
-   * `Tty` keeps the log stream unmultiplexed so the output reads plainly.
+   * Runs one busybox probe on the worker network, or the one named, and
+   * reports what it saw. `Tty` keeps the log stream unmultiplexed so the
+   * output reads plainly.
    */
   async function probe(
     command: string,
     environment: string[] = [],
+    network = workerNetwork,
   ): Promise<{ exitCode: number; output: string }> {
     const name = `ap-it-probe-${crypto.randomUUID().slice(0, 8)}`;
     await createContainer(name, {
       Cmd: ["sh", "-c", command],
       Env: environment,
-      HostConfig: { NetworkMode: workerNetwork },
+      HostConfig: { NetworkMode: network },
       Image: IMAGE,
       Tty: true,
     });
@@ -1260,6 +1262,79 @@ console.log("TLS " + response.status + " " + (await response.text()));
       expect(allowed.output).toContain("allowed-upstream");
       expect(allowed.exitCode).toBe(0);
     }, 60_000);
+
+    test("worker A resolves no outside name, through Docker's DNS or a server of its own", async () => {
+      // A lookup is a way out by itself: a name like <data>.attacker.example
+      // carries the data to whoever answers for it, proxy or no proxy. The
+      // one real outside dependency in this suite, since the leak is the
+      // daemon forwarding to the resolvers the host was given.
+      // A records only: worker networks carry no IPv6, and busybox otherwise
+      // also asks AAAA and fails the whole lookup when that half is refused.
+      // Every name ends in a dot, so the runner's search domain is never
+      // appended to it.
+      const lookups = [
+        "nslookup -type=a -timeout=3 example.com.",
+        "nslookup -type=a -timeout=3 example.com. 1.1.1.1",
+      ];
+      const answered = /Name:\s+example\.com/;
+      // The control for the "server of its own" lookup asks a name server
+      // that lives on the outer network instead of 1.1.1.1: a public
+      // resolver sometimes answers an empty NOERROR, which says nothing about
+      // the network. Worker A is still sent to 1.1.1.1 below.
+      const nameServer = `ap-it-dns-${suffix}`;
+      created.push(nameServer);
+      await createContainer(nameServer, {
+        Cmd: [
+          "sh",
+          "-c",
+          "echo 'example.com 192.0.2.1' > /tmp/dns.conf && exec dnsd -c /tmp/dns.conf",
+        ],
+        HostConfig: { NetworkMode: outerNetwork },
+        Image: IMAGE,
+        Tty: true,
+      });
+      await client.startContainer(nameServer);
+      const nameServerAddress =
+        (await client.inspectContainer(nameServer))?.NetworkSettings
+          ?.Networks?.[outerNetwork]?.IPAddress ?? "";
+      expect(nameServerAddress).not.toBe("");
+      // Controls: Docker's DNS is up on A's network, and from a network that
+      // is not internal the same lookups are answered, so the refusals below
+      // are the network's doing and not a dead resolver.
+      const proxyLookup = await execIn(
+        lateral.a,
+        `nslookup -type=a -timeout=3 ${proxyName}.`,
+      );
+      expect(proxyLookup.output).toMatch(
+        new RegExp(
+          `Name:\\s+${proxyName}\\.?\\s+Address:?\\s+\\d+\\.\\d+\\.\\d+\\.\\d+`,
+        ),
+      );
+      expect(proxyLookup.exitCode).toBe(0);
+      for (const lookup of lookups) {
+        const outer = await probe(
+          lookup.replace("1.1.1.1", nameServerAddress),
+          [],
+          outerNetwork,
+        );
+        expect(outer.output).toMatch(answered);
+        expect(outer.exitCode).toBe(0);
+
+        const fromWorker = await execIn(lateral.a, lookup);
+        expect(fromWorker.output).not.toMatch(answered);
+        expect(fromWorker.exitCode).not.toBe(0);
+      }
+      // The same refusal with no outside dependency: this server answers
+      // example.com from the outer network every time, so a worker that
+      // cannot resolve through it is cut off by the network alone, even on a
+      // day the public resolver above happens to answer nothing.
+      const toOwnServer = await execIn(
+        lateral.a,
+        `nslookup -type=a -timeout=3 example.com. ${nameServerAddress}`,
+      );
+      expect(toOwnServer.output).not.toMatch(answered);
+      expect(toOwnServer.exitCode).not.toBe(0);
+    }, 120_000);
 
     test("another installation's worker reaches neither our workers nor our proxy", async () => {
       const toWorker = await execIn(

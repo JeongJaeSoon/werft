@@ -1,4 +1,4 @@
-/** How many connections the forward proxy works on, from what the process may open. */
+/** How many connections the forward proxy works on, from what the process may open and its memory. */
 import { readFileSync } from "node:fs";
 
 /**
@@ -60,13 +60,60 @@ export function openFileLimit(
  * the client's and the upstream's, and as many again may wait holding one
  * each, in one room for the work line, the control line and the credential
  * routes together (main.ts); the upstream pool and the exchanges the
- * credential routes have open take the rest. A connection at rest costs a
- * descriptor and no memory to speak of, so the descriptors are what bounds
- * how many there are; what the connections hold in memory is bounded by its
+ * credential routes have open take the rest. A connection also takes
+ * memory, `RSS_PER_TUNNEL_KIB` of the bytes given to connections, so the
+ * descriptors bound how many there are unless those bytes hold fewer
+ * (`connectionsWithin`); what the connections' queues hold is bounded by its
  * own measure.
  */
 export function connectionsFor(openFiles: number | null): number {
   return Math.floor((openFiles ?? UNREAD_OPEN_FILES) / 4);
+}
+
+/**
+ * Resident memory a tunnel takes at its most while it flows, in KiB, as
+ * measured on a prototype proxy: what a connection takes of the bytes given
+ * to connections when it is admitted, and gives back when it ends.
+ */
+export const RSS_PER_TUNNEL_KIB = 20;
+
+export const TUNNEL_BYTES = RSS_PER_TUNNEL_KIB * 1024;
+
+/** What set how many connections there are: the descriptors, or the memory. */
+export type ConnectionsFrom = "open_files" | "memory";
+
+/**
+ * The bytes the forward proxy's connections may take together: the
+ * `connectionMib` the memory gives them (request-bodies.ts), but never less
+ * than the tunnels an unread limit's 256 connections take, so that memory
+ * the rooms take whole still leaves connections to serve. Null when the
+ * memory is not known: the descriptors alone then count the connections.
+ */
+export function connectionRoomBytesFor(
+  connectionMib: number | null,
+): number | null {
+  if (connectionMib === null) return null;
+  return Math.max(
+    connectionMib * 1024 * 1024,
+    connectionsFor(null) * TUNNEL_BYTES,
+  );
+}
+
+/**
+ * `connectionsFor`, or how many tunnels `roomBytes` holds where that is
+ * fewer: the most connections there can be at once, with the bytes they
+ * take together from.
+ */
+export function connectionsWithin(
+  openFiles: number | null,
+  roomBytes: number | null,
+): { count: number; from: ConnectionsFrom; roomBytes: number | null } {
+  const byFiles = connectionsFor(openFiles);
+  const byMemory =
+    roomBytes === null ? byFiles : Math.floor(roomBytes / TUNNEL_BYTES);
+  return byMemory < byFiles
+    ? { count: byMemory, from: "memory", roomBytes }
+    : { count: byFiles, from: "open_files", roomBytes };
 }
 
 let read: { limit: number | null } | undefined;

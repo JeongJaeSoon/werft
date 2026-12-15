@@ -16,21 +16,28 @@ type Dialing = ReturnType<typeof createDialing>;
 export function createRedirects({
   dialable,
   logger,
-  packagesRedirect,
   refusedOwn,
   reply,
   send,
 }: {
   dialable: Dialing["dialable"];
   logger: ProxyLogger;
-  packagesRedirect: EgressPolicy;
   refusedOwn: Dialing["refusedOwn"];
   reply: Reply;
   send: Send;
 }) {
   /**
+   * The hosts the grant names, public addresses alone. A grant from an API
+   * that names none is followed nowhere: this proxy keeps no list of its own.
+   */
+  const followedOf = (grant: EgressGrant): EgressPolicy => ({
+    allow: grant.redirectHosts ?? [],
+    allowPrivate: [],
+  });
+
+  /**
    * A registry's redirect, followed here rather than relayed, and only to a
-   * host on the packages redirect list: a relayed one would send the worker to
+   * host the grant's redirect list names: a relayed one would send the worker to
    * a host it cannot reach, and one followed anywhere would make the route an
    * open fetcher. Nothing the grant added goes along, so a credential put on
    * the registry request never reaches the host it redirected to.
@@ -69,7 +76,7 @@ export function createRedirects({
       }
       const judged = await dialable(
         next,
-        packagesRedirect,
+        followedOf(grant),
         "packages",
         { ...who, redirect: true },
         signal,
@@ -137,7 +144,7 @@ export function createRedirects({
 
   /**
    * One LFS object, from where the repository's batch answer put it: a
-   * storage host on the packages redirect list, asked with nothing the grant
+   * storage host the grant's redirect list names, asked with nothing the grant
    * added, as a followed redirect is. The location never reaches the worker.
    */
   async function lfsObject(
@@ -149,7 +156,7 @@ export function createRedirects({
   ): Promise<{ response: Response } | { refused: Response }> {
     const judged = await dialable(
       href,
-      packagesRedirect,
+      followedOf(grant),
       "repository",
       { ...who, lfs_object: true },
       signal,

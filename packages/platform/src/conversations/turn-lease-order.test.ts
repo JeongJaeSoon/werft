@@ -69,12 +69,13 @@ describe("the order a lease tries waiting turns in", () => {
     }
   });
 
-  test("called goes before engaged, and engaged before overheard, though the later class waited longer and its requester runs nothing", () => {
+  test("called goes before engaged, engaged before overheard, and overheard before scheduled, though the later class waited longer and its requester runs nothing", () => {
     const out = new Map([["user:busy", 4]]);
     expect(
       ids(
         leaseOrder(
           [
+            candidate("scheduled", "scheduled", "routine:idle", 0),
             candidate("overheard", "overheard", "agent:idle", 1),
             candidate("engaged", "engaged", "agent:idle", 2),
             candidate("called", "called", "user:busy", 3),
@@ -82,7 +83,7 @@ describe("the order a lease tries waiting turns in", () => {
           out,
         ),
       ),
-    ).toEqual(["called", "engaged", "overheard"]);
+    ).toEqual(["called", "engaged", "overheard", "scheduled"]);
   });
 
   test("a turn with no class is read as called, and one with no requester as running nothing", () => {

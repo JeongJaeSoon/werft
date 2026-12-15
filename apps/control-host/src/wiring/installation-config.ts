@@ -5,6 +5,7 @@ import {
   type InstallationConfigKey,
   type InstallationConfigValues,
   installationConfigEnvOf,
+  installationConfigRemovedEnvOf,
 } from "@werft-ai/contracts";
 import {
   createPostgresInstallationConfigStore,
@@ -12,7 +13,11 @@ import {
   INSTALLATION_CONFIG_LEGACY_KEYS,
   type InstallationConfigStore,
 } from "@werft-ai/db";
-import type { StructuredLogger } from "@werft-ai/observability";
+import type {
+  ContentSettings,
+  IngestSizes,
+  StructuredLogger,
+} from "@werft-ai/observability";
 import {
   CATALOG_REFRESH_MS,
   type ExecutionSeats,
@@ -36,18 +41,39 @@ export const INSTALLATION_CONFIG_TIMING = {
   maxStaleMs: 60_000,
 };
 
+const SWITCHES: ReadonlySet<InstallationConfigKey> = new Set([
+  "session_archive_dry_run",
+]);
+
+// The tracing parser took digits alone, around blanks it trimmed.
+const DIGITS_ONLY: ReadonlySet<InstallationConfigKey> = new Set([
+  "trace_content_bytes",
+  "trace_ingest_request_bytes",
+  "trace_ingest_bytes_per_minute",
+  "trace_bytes_per_trace",
+]);
+
 /**
  * An env value as the parser that read it before read it: a value an
  * earlier release ran on is carried in, not blocked, and one it refused is
  * not carried in. Most read a number with `Number` (so `1800.0`, `+1800`
- * and `1e3` too); the archive days took digits alone, and the dry run
- * `booleanFlag`'s four words.
+ * and `1e3` too); the archive days, the trace sizes and the package age
+ * took digits alone, and the switches `booleanFlag`'s four words.
  */
 function envValueOf(key: InstallationConfigKey, raw: string): unknown {
   if (key === "session_archive_after_days") {
     return /^\d+$/.test(raw) ? Number(raw) : raw;
   }
-  if (key === "session_archive_dry_run") {
+  if (DIGITS_ONLY.has(key)) {
+    const trimmed = raw.trim();
+    return /^\d+$/.test(trimmed) ? Number(trimmed) : trimmed;
+  }
+  // The API's parser took one to four digits around blanks it trimmed.
+  if (key === "packages_min_release_age_days") {
+    const trimmed = raw.trim();
+    return /^\d{1,4}$/.test(trimmed) ? Number(trimmed) : trimmed;
+  }
+  if (SWITCHES.has(key)) {
     if (raw === "true" || raw === "1") return true;
     if (raw === "false" || raw === "0") return false;
     return raw;
@@ -63,9 +89,12 @@ function envValueOf(key: InstallationConfigKey, raw: string): unknown {
  */
 const ONLY_EMPTY_IS_UNSET: ReadonlySet<InstallationConfigKey> = new Set([
   "session_archive_after_days",
-  "session_archive_dry_run",
+  ...SWITCHES,
   "workspace_stopped_ttl_sec",
   "workspace_paused_ttl_sec",
+  "event_replay_batch_bytes",
+  "slack_input_hold_sec",
+  "slack_task_reply_wait_sec",
 ]);
 
 /** Unset as the earlier parser saw it. */
@@ -79,30 +108,34 @@ function envUnset(key: InstallationConfigKey, raw: string): boolean {
  * with no saved value takes a valid one in. A wrong one is kept as a row no
  * rule accepts, which every role reads as blocked until an admin saves a
  * value, rather than running under a default nobody chose. A blank variable
- * is one nobody set: Compose passes `${X:-}` through. The warnings never
- * carry a value.
+ * is one nobody set: Compose passes `${X:-}` through. A variable no longer
+ * carried is only named as ignored. The warnings never carry a value.
  */
 export async function carryInstallationConfig(
   env: Record<string, string | undefined>,
   store: Pick<InstallationConfigStore, "readAll" | "importValue">,
 ): Promise<{ warnings: string[] }> {
+  const rawOf = (name: string) => env[name] ?? "";
   const present = INSTALLATION_CONFIG_KEYS.flatMap((key) => {
     const name = installationConfigEnvOf(key);
-    return name !== undefined && !envUnset(key, env[name] ?? "")
+    return name !== undefined && !envUnset(key, rawOf(name))
       ? [{ key, name }]
       : [];
   });
-  if (present.length === 0) return { warnings: [] };
-  const saved = await store.readAll();
+  const removed = INSTALLATION_CONFIG_KEYS.flatMap((key) => {
+    const name = installationConfigRemovedEnvOf(key);
+    return name !== undefined && rawOf(name).trim() !== "" ? [name] : [];
+  });
   const warnings: string[] = [];
   const ignored: string[] = [];
+  const saved = present.length === 0 ? {} : await store.readAll();
   for (const { key, name } of present) {
     const { schema } = INSTALLATION_CONFIG[key];
     if (key in saved) {
       ignored.push(name);
       continue;
     }
-    const parsed = schema.safeParse(envValueOf(key, env[name] ?? ""));
+    const parsed = schema.safeParse(envValueOf(key, rawOf(name)));
     if (!parsed.success) {
       if (await store.importValue(key, { refused_env: name })) {
         warnings.push(
@@ -121,6 +154,7 @@ export async function carryInstallationConfig(
       ignored.push(name);
     }
   }
+  ignored.push(...removed);
   if (ignored.length > 0) {
     warnings.push(`Ignored removed settings: ${ignored.join(", ")}`);
   }
@@ -385,6 +419,25 @@ export function createInstallationConfigSource(options: {
         globalPerMinute: read.get("slack_events_global_per_minute"),
         agentPerMinute: read.get("slack_events_agent_per_minute"),
         botPerMinute: read.get("slack_events_bot_per_minute"),
+      };
+    },
+
+    /** What a worker's spans may carry, both from one read. */
+    async traceContent(): Promise<ContentSettings> {
+      const read = readOf(await saved());
+      return {
+        mode: read.get("trace_content_mode"),
+        maxBytes: read.get("trace_content_bytes"),
+      };
+    },
+
+    /** The sizes the trace ingest takes, all from one read. */
+    async ingestSizes(): Promise<IngestSizes> {
+      const read = readOf(await saved());
+      return {
+        maxRequestBytes: read.get("trace_ingest_request_bytes"),
+        maxBytesPerMinute: read.get("trace_ingest_bytes_per_minute"),
+        maxBytesPerTrace: read.get("trace_bytes_per_trace"),
       };
     },
 

@@ -46,9 +46,10 @@ The prefix is `werft_`, defined in one place in the code.
 | `werft_sessions_waiting_for_capacity` | gauge | None | Sessions whose worker Pod is up but has no node with room, so it waits to start. Kubernetes has marked the Pod `Unschedulable`. On Docker, also sessions whose worker cannot be built because the daemon holds `EXECUTION_NETWORK_LIMIT` worker networks |
 | `werft_held_replies_unanswered` | gauge | None | Slack replies held for their work's judgment that M1 chose to speak to, which neither an unasked turn nor a session turn answers 10 minutes on, counted by post. When it is above 0, look for `Slack reply M1 spoke to is left unanswered` in the slack role's log. A post whose link closed first took the closed thread's path and is in this value only, not in the log |
 | `werft_input_queue_oldest_age_seconds` | gauge | None | Age of the oldest input not yet taken by a worker; 0 when empty |
-| `werft_conversation_turns_waiting` | gauge | `class` | Conversation turns the conversation runtime has not taken yet, by priority class: `called` (a post a person called the agent with: a mention, a DM, a web input), `engaged` (a reply in a thread the agent took part in), `overheard` (a channel post nobody addressed to it). All three classes are always given |
+| `werft_conversation_turns_waiting` | gauge | `class` | Conversation turns the conversation runtime has not taken yet, by priority class: `called` (a post a person called the agent with: a mention, a DM, a web input), `engaged` (a reply in a thread the agent took part in), `overheard` (a channel post nobody addressed to it), `scheduled` (a routine's run, which the server runs itself and nobody waits on). All four classes are always given |
 | `werft_conversation_turns_oldest_wait_seconds` | gauge | `class` | Seconds the longest-waiting of those turns has waited since its try was queued; 0 when none waits |
 | `werft_conversation_turns_running` | gauge | `class` | Conversation turns the conversation runtime is running now, by priority class |
+| `werft_conversation_overheard_unlistened_dropped_total` | counter | None | Overheard posts waiting for a judgment that were deleted with no judgment because the agent stopped listening to the channel (channel turned off, listening narrowed, emergency stop, channel left, deleted or archived, conversation switch off, agent archived, Slack app deleted). The sum over every channel; the console's Slack tab shows each channel's count in its judgment table |
 | `werft_input_storage_used_bytes` | gauge | None | Bytes of input messages the storage limit counts, as the installation's counter holds them |
 | `werft_input_storage_limit_bytes` | gauge | None | The storage limit (`STORAGE_LIMIT_BYTES`); absent while the installation config cannot be read |
 | `werft_input_storage_limit_reached` | gauge | `threshold` | 1 when the used bytes are at or past the `threshold` share (`0.8`, `1`) of the limit, else 0; absent while the limit cannot be read. At 1 for `threshold="1"`, new input held to the limit (sessions API, Slack) is refused with `413 STORAGE_LIMIT_EXCEEDED`; turns the platform writes itself are only counted |
@@ -133,7 +134,7 @@ The chart ships no alerting rules. Example Prometheus rules are in [Collect metr
 <a id="compose-지표와의-대응" />
 ## Mapping to Compose metrics
 
-The Compose Datadog overlay produces similar values through PostgreSQL custom queries ([Datadog guidance](/run-server/self-hosting/operate/monitoring-datadog), `infra/datadog/conf.d/postgres.d/conf.yaml`). Kubernetes installations can use the metrics here.
+The Compose Datadog overlay produces similar values through PostgreSQL custom queries ([Datadog guidance](/run-server/self-hosting/observability#3-datadog-agent-감시-구성), `infra/datadog/conf.d/postgres.d/conf.yaml`). Kubernetes installations can use the metrics here.
 
 | Compose (DB query) | This contract |
 |---|---|

@@ -26,6 +26,22 @@ export type Baseline = {
   kielToWacheImports: readonly string[];
   /** A4: contracts classes, async functions and handler-named exports, per "<file> <kind>". */
   contractsBehaviour: Readonly<Record<string, number>>;
+  /**
+   * E2: error classes that extend Error itself, per product file from the
+   * repository root. The egress proxy imports no package and the SDK and
+   * client are published alone, so theirs stay here.
+   */
+  plainErrorClasses: Readonly<Record<string, number>>;
+  /**
+   * E3: `new ApiHttpError(<number>, …)` and `new WorkerGatewayError(<number>,
+   * …)` per product file from the repository root; a conditional whose two
+   * branches are numbers counts as one.
+   */
+  numberedStatuses: Readonly<Record<string, number>>;
+  /** E5: branches on the words of an error's message, per product file. */
+  errorMessageSearches: Readonly<Record<string, number>>;
+  /** E4: a catch's new Error thrown without `{ cause }`, per product file. */
+  rethrowsWithoutCause: Readonly<Record<string, number>>;
   /** R4: platform surface/ <-> action/ imports, as pairs. */
   surfaceActionImports: readonly string[];
   /** R7: `fetch` references (call, typeof, default) per platform file. */
@@ -54,6 +70,11 @@ export type Baseline = {
    * with every route it documents.
    */
   lineCap: Readonly<Record<string, number>>;
+  /**
+   * E6: classes with no member at all that extend a name ending in "Error",
+   * per product file written from the repository root.
+   */
+  emptyErrorClasses: Readonly<Record<string, number>>;
 };
 
 export const baseline: Baseline = {
@@ -124,6 +145,92 @@ export const baseline: Baseline = {
     "packages/db/src/sessions/schema.ts -> packages/db/src/conversations/schema.ts",
   ],
   contractsBehaviour: {},
+  plainErrorClasses: {
+    "apps/control-host/src/api/api-settings.ts": 1,
+    "apps/control-host/src/api/catalog-config.ts": 1,
+    "apps/control-host/src/api/github-api-config.ts": 1,
+    "apps/control-host/src/api/oidc/errors.ts": 3,
+    "apps/control-host/src/api/provider-login.ts": 1,
+    "apps/control-host/src/api/slack-config.ts": 1,
+    "apps/control-host/src/api/startup-wait.ts": 1,
+    "apps/control-host/src/cli/settings.ts": 1,
+    "apps/control-host/src/ingest/otlp-json.ts": 1,
+    "apps/egress-proxy/src/credential.ts": 2,
+    "apps/egress-proxy/src/request-bodies.ts": 2,
+    "apps/worker/src/checkpoint-restore.ts": 1,
+    "apps/worker/src/extension-bundles.ts": 1,
+    "apps/worker/src/session-checkpoints.ts": 2,
+    "apps/worker/src/workspace.ts": 1,
+    "packages/adapters/chat/slack/src/slack-inbox.ts": 2,
+    "packages/adapters/chat/slack/src/slack-session-handler.ts": 1,
+    "packages/adapters/execution/kubernetes/src/backend.ts": 4,
+    "packages/adapters/execution/local-docker/src/backend.ts": 8,
+    "packages/adapters/execution/local-docker/src/workspace-migration.ts": 1,
+    "packages/adapters/runtimes/claude/src/component-identity.ts": 1,
+    "packages/adapters/runtimes/claude/src/plugin-skills.ts": 2,
+    "packages/adapters/runtimes/claude/src/session-store.ts": 1,
+    "packages/client/src/errors.ts": 1,
+    "packages/db/src/app-role.ts": 1,
+    "packages/db/src/control-shared.ts": 1,
+    "packages/db/src/request-deadline.ts": 1,
+    "packages/db/src/sessions/database-server-addresses.ts": 1,
+    "packages/db/src/sessions/egress-allow-requests.ts": 1,
+    "packages/db/src/surface/slack-outbox.ts": 2,
+    "packages/platform/src/access-control/ports/identity-store.ts": 3,
+    "packages/platform/src/action/change-request/pull-request-template.ts": 1,
+    "packages/platform/src/agents/release-ids.ts": 1,
+    "packages/platform/src/catalog/credentials.ts": 1,
+    "packages/platform/src/conversations/conversation-read-tools.ts": 1,
+    "packages/platform/src/conversations/ports/conversation-call-store.ts": 2,
+    "packages/platform/src/extensions/bundles/bundle-service.ts": 1,
+    "packages/platform/src/github/ports/github-gate.ts": 2,
+    "packages/platform/src/limits/installation-limits.ts": 2,
+    "packages/platform/src/scheduler/ports/execution-backend.ts": 3,
+    "packages/platform/src/secrets/secret-cipher.ts": 2,
+    "packages/platform/src/sessions/achievements/achievement-judge.ts": 1,
+    "packages/platform/src/sessions/ports/session-unit-of-work.ts": 1,
+    "packages/platform/src/sessions/settings-document.ts": 1,
+    "packages/runtime-core/src/checkpoint-manifest.ts": 1,
+    "packages/runtime-core/src/extension-bundle-archive.ts": 1,
+    "packages/runtime-core/src/module.ts": 2,
+    "packages/runtime-core/src/transcript-store.ts": 1,
+    "packages/runtime-core/src/worker-gateway-client.ts": 1,
+    "packages/sdk/src/core/errors.ts": 1,
+    "packages/storage/src/scoped-objects.ts": 1,
+  },
+  errorMessageSearches: {
+    "apps/web/src/components/agent-refusal.ts": 2,
+    "packages/adapters/forge/github/src/retry-at.ts": 1,
+    "packages/db/src/pool.ts": 1,
+    "packages/observability/src/tracing/config.ts": 1,
+    "packages/storage/src/s3.ts": 1,
+  },
+  rethrowsWithoutCause: {
+    "apps/control-host/src/cli/upgrade-check.ts": 1,
+    "apps/egress-proxy/src/config.ts": 2,
+    "packages/observability/src/tracing/config.ts": 4,
+    "packages/platform/src/scheduler/execution-urls.ts": 1,
+  },
+  numberedStatuses: {
+    "apps/control-host/src/api/app.ts": 6,
+    "apps/control-host/src/api/egress/exchanges.ts": 3,
+    "apps/control-host/src/api/egress/object-store.ts": 2,
+    "apps/control-host/src/api/egress/provider.ts": 1,
+    "apps/control-host/src/api/routes/access-control/auth.ts": 1,
+    "apps/control-host/src/api/routes/access-control/linked-accounts.ts": 2,
+    "apps/control-host/src/api/routes/errors.ts": 4,
+    "apps/control-host/src/api/routes/sessions/events.ts": 2,
+    "apps/control-host/src/api/routes/sessions/sessions.ts": 1,
+    "apps/control-host/src/api/routes/sessions/timeline.ts": 1,
+    "apps/control-host/src/api/routes/workers/conversation-runtime.ts": 12,
+    "apps/control-host/src/api/routes/workers/worker.ts": 1,
+    "packages/platform/src/workers/egress-refusals.ts": 5,
+    "packages/platform/src/workers/finalize-answer.ts": 6,
+    "packages/platform/src/workers/private-upstream.ts": 3,
+    "packages/platform/src/workers/provider-exchanges.ts": 2,
+    "packages/platform/src/workers/worker-gateway-heartbeat.ts": 4,
+    "packages/platform/src/workers/worker-gateway.ts": 66,
+  },
   surfaceActionImports: [],
   directFetch: {},
   slackFiles: [],
@@ -177,6 +284,15 @@ export const baseline: Baseline = {
     "packages/platform/src/sessions/session-service.ts": 1865,
     "packages/platform/src/workers/worker-gateway.ts": 3972,
   },
+  emptyErrorClasses: {
+    "apps/control-host/src/api/github-api-config.ts": 1,
+    "apps/control-host/src/api/slack-config.ts": 1,
+    "apps/control-host/src/ingest/otlp-json.ts": 1,
+    "apps/egress-proxy/src/credential.ts": 1,
+    "apps/egress-proxy/src/request-bodies.ts": 2,
+    "packages/platform/src/conversations/conversation-read-tools.ts": 1,
+    "packages/platform/src/sessions/achievements/achievement-judge.ts": 1,
+  },
 };
 
 /**
@@ -209,6 +325,7 @@ export const dbRootFiles: readonly string[] = [
   "packages/db/src/sql-literals.ts",
   "packages/db/src/statement-rows.ts",
   "packages/db/src/succeeded-receipt.ts",
+  "packages/db/src/tx-abort.ts",
 ];
 
 /**
@@ -223,6 +340,9 @@ export const pathFixed: readonly string[] = [
   // package.json `exports` subpaths of the packages the moves touch
   "packages/contracts/src/access-control/queue-keys.ts",
   "packages/contracts/src/api/execution-queue.ts",
+  "packages/contracts/src/conversations/follow-ups.ts",
+  "packages/contracts/src/conversations/follow-ups-api.ts",
+  "packages/contracts/src/conversations/repository-reads.ts",
   "packages/contracts/src/github/github-rules.ts",
   "packages/contracts/src/shared/agent-card.ts",
   "packages/contracts/src/shared/error-definitions.ts",
@@ -234,6 +354,7 @@ export const pathFixed: readonly string[] = [
   "packages/db/src/slack-wake.ts",
   "packages/db/src/testing/checkpoints.ts",
   "packages/db/src/testing/decision-model.ts",
+  "packages/db/src/testing/egress-entry.ts",
   "packages/db/src/testing/empty-admin-team.ts",
   "packages/db/src/testing/fixture-agent.ts",
   "packages/db/src/testing/fixture-team.ts",

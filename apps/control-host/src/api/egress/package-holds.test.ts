@@ -1,13 +1,22 @@
 import { describe, expect, test } from "bun:test";
+import * as schema from "@werft-ai/db";
+import {
+  createPostgresInstallationConfigStore,
+  type Database,
+} from "@werft-ai/db";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import { hashToken } from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
 import {
   expectRefusal,
   recordingLogger,
 } from "../../testing/listener-refusal.ts";
+import { installationConfigOf } from "../../wiring/installation-config.ts";
 import {
   internalRouteOriginFromEnv,
-  packagesMinReleaseAgeDaysFromEnv,
+  packagesMinReleaseAgeDaysOf,
 } from "../packages-config.ts";
 import {
   createPackageHoldHandler,
@@ -110,6 +119,13 @@ describe("the package hold report", () => {
     ]);
   });
 
+  test("a PyPI file's hold is recorded as PyPI's; its files host is no registry of its own", async () => {
+    const { post, recorded } = handler();
+    expect((await post({ ...BODY, registry: "pypi" })).status).toBe(204);
+    expect((await post({ ...BODY, registry: "pypi-files" })).status).toBe(400);
+    expect(recorded.map((report) => report.registry)).toEqual(["pypi"]);
+  });
+
   test("anything else is refused before it is recorded", async () => {
     const { handle, post, recorded } = handler();
     expect((await post(BODY, "x".repeat(40))).status).toBe(401);
@@ -185,27 +201,32 @@ describe("internalRouteOriginFromEnv", () => {
   });
 });
 
-describe("packagesMinReleaseAgeDaysFromEnv", () => {
-  test("seven days unless set, and 0 turns the wait off", () => {
-    expect(packagesMinReleaseAgeDaysFromEnv({})).toBe(7);
-    expect(
-      packagesMinReleaseAgeDaysFromEnv({ PACKAGES_MIN_RELEASE_AGE_DAYS: "" }),
-    ).toBe(7);
-    expect(
-      packagesMinReleaseAgeDaysFromEnv({ PACKAGES_MIN_RELEASE_AGE_DAYS: "0" }),
-    ).toBe(0);
-    expect(
-      packagesMinReleaseAgeDaysFromEnv({ PACKAGES_MIN_RELEASE_AGE_DAYS: "14" }),
-    ).toBe(14);
-  });
-
-  test("anything but a whole number of days stops the start", () => {
-    for (const value of ["-1", "1.5", "7d", "3651"]) {
-      expect(() =>
-        packagesMinReleaseAgeDaysFromEnv({
-          PACKAGES_MIN_RELEASE_AGE_DAYS: value,
-        }),
-      ).toThrow("PACKAGES_MIN_RELEASE_AGE_DAYS");
+describe("packagesMinReleaseAgeDaysOf", () => {
+  test("the gateway gets the console's release age, not a different one the API's environment still holds, and the default once none is saved", async () => {
+    const client = await migratedPGlite();
+    const previous = process.env.PACKAGES_MIN_RELEASE_AGE_DAYS;
+    process.env.PACKAGES_MIN_RELEASE_AGE_DAYS = "30";
+    try {
+      const db = drizzle(client, { schema }) as unknown as Database;
+      const logger = new StructuredLogger({ sinks: [] });
+      await createPostgresInstallationConfigStore(db).importValue(
+        "packages_min_release_age_days",
+        14,
+      );
+      expect(
+        await packagesMinReleaseAgeDaysOf(installationConfigOf(db, logger))(),
+      ).toBe(14);
+      await db.execute(sql`
+        DELETE FROM installation_config
+        WHERE key = 'packages_min_release_age_days'`);
+      expect(
+        await packagesMinReleaseAgeDaysOf(installationConfigOf(db, logger))(),
+      ).toBe(7);
+    } finally {
+      if (previous === undefined) {
+        delete process.env.PACKAGES_MIN_RELEASE_AGE_DAYS;
+      } else process.env.PACKAGES_MIN_RELEASE_AGE_DAYS = previous;
+      await client.close();
     }
   });
 });

@@ -97,8 +97,14 @@ export type RuntimeLauncher = {
 };
 
 export interface RuntimeRegistry {
-  /** Throws when this worker cannot run what the session was created with. */
-  launcherFor(runtime: SessionRuntime): RuntimeLauncher;
+  /**
+   * Throws when this worker cannot run what the session was created with,
+   * its own build or one of the earlier builds the claim names.
+   */
+  launcherFor(
+    runtime: SessionRuntime,
+    claim?: Pick<BootstrapClaimResponse, "restorable_runtimes">,
+  ): RuntimeLauncher;
 }
 
 /** A worker never cancels a turn; cancellation is the control plane's call. */
@@ -527,6 +533,34 @@ export function terminalOf(
     usage: ended.usage ?? null,
     context: ended.context ?? null,
   };
+}
+
+/**
+ * A result naming no input that ends an answer the engine began on its own
+ * (a background task ended between turns) while this turn's input waited:
+ * not this turn's end. A turn the worker cut settles on it as before: what
+ * the engine does with a queued input after a cut is unmeasured, and the
+ * turn must not wait on a result that may never come.
+ */
+export function answersNoTurnInput(ended: TurnEnded, turn: Turn): boolean {
+  return (
+    ended.unprompted === true &&
+    ended.inputs.length === 0 &&
+    !turn.interrupting &&
+    !turn.timedOut &&
+    turn.limit === undefined
+  );
+}
+
+/**
+ * Whether a result is this turn's: one naming other inputs belongs to a batch
+ * the turn is not part of, and one naming nothing settles nothing on its own.
+ */
+export function concernsTurn(ended: TurnEnded, turn: Turn): boolean {
+  return (
+    !answersNoTurnInput(ended, turn) &&
+    (ended.inputs.length === 0 || ended.inputs.includes(turn.uuid))
+  );
 }
 
 export function failureReason(ended: TurnEnded): string {

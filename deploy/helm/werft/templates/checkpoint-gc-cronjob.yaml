@@ -35,8 +35,6 @@ spec:
               args: ["bun", "run", "apps/control-host/src/cli/checkpoint-gc.ts"]
               env:
                 {{- include "ap.secretEnv" (dict "root" . "key" "DATABASE_URL") | nindent 16 }}
-                - name: CHECKPOINT_GC_DRY_RUN
-                  value: {{ .Values.checkpointGc.dryRun | quote }}
                 - name: LOG_LEVEL
                   value: {{ .Values.config.logLevel | quote }}
                 {{- include "ap.checkpointEnv" . | nindent 16 }}

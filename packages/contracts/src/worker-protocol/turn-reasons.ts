@@ -29,6 +29,14 @@ export const TURN_STALLED_REASON = "turn_stalled";
 export const TURN_WORKER_OWNERSHIP_LOST_REASON = "worker_ownership_lost";
 
 /**
+ * The terminal reason of a turn failed because its worker went away mid-turn
+ * with no word of a lease given up and no person having asked for the stop
+ * (killed, out of memory, its node gone, replaced past a drain deadline):
+ * the session stays and goes on from its last checkpoint.
+ */
+export const TURN_WORKER_GONE_REASON = "worker_gone";
+
+/**
  * The terminal reason of a turn an emergency stop of its Slack channel cut
  * off (POST /v1/agents/{id}/slack-bindings/{binding_id}/emergency-stop): the
  * session is paused and goes on from its last checkpoint only when a person
@@ -42,9 +50,25 @@ export const TURN_EMERGENCY_STOPPED_REASON = "emergency_stopped";
  */
 export const DM_TURNED_OFF_REASON = "dm_turned_off";
 
+/**
+ * A cut-off turn whose worker went away mid-turn, where no person stopped
+ * it: the turn failed, the session stays, and only a person continues it.
+ * Each is a cut-off reason too, written out there rather than spread in,
+ * which would carry this list into every bundle that reads that one.
+ */
+export const LOST_WORKER_TURN_REASONS = [
+  TURN_WORKER_OWNERSHIP_LOST_REASON,
+  TURN_WORKER_GONE_REASON,
+] as const;
+
+export function isLostWorkerTurnReason(reason: string | null | undefined) {
+  return (LOST_WORKER_TURN_REASONS as readonly unknown[]).includes(reason);
+}
+
 /** A turn that ended before its result: a person may go on from it. */
 export const CUT_OFF_TURN_REASONS = [
   TURN_WORKER_OWNERSHIP_LOST_REASON,
+  TURN_WORKER_GONE_REASON,
   TURN_EMERGENCY_STOPPED_REASON,
 ] as const;
 

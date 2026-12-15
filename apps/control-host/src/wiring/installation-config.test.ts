@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import type { InstallationConfigStore } from "@werft-ai/db";
+import {
+  createTelemetryPolicy,
+  parseTracingSettings,
+} from "@werft-ai/observability";
 import { InstallationConfigUnavailableError } from "@werft-ai/platform";
 import {
   carryInstallationConfig,
@@ -88,6 +92,11 @@ describe("carryInstallationConfig", () => {
         PROVIDER_MAX_RETRIES: "0",
         EXECUTION_WORKSPACE_STOPPED_TTL_SEC: "0",
         EXECUTION_WORKSPACE_PAUSED_TTL_SEC: "3600",
+        CHECKPOINT_GC_DRY_RUN: "true",
+        RECONCILER_DRY_RUN: "1",
+        SLACK_ROLE_CLOSE_LINKS: "false",
+        EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: "0",
+        WORKER_IDLE_TIMEOUT_SEC: "600",
       },
       memory.store,
     );
@@ -100,6 +109,220 @@ describe("carryInstallationConfig", () => {
       provider_max_retries: 0,
       workspace_stopped_ttl_sec: 0,
       workspace_paused_ttl_sec: 3600,
+    });
+  });
+
+  test("the replay page and trace sizes are carried in as the API read them: a number for the page, digits alone for the trace sizes", async () => {
+    const memory = memoryStore();
+    const { warnings } = await carryInstallationConfig(
+      {
+        SSE_REPLAY_MAX_BYTES: "6.4e4",
+        TRACE_CONTENT_MODE: " metadata ",
+        TRACE_CONTENT_MAX_BYTES: " 1000 ",
+        TRACE_INGEST_MAX_REQUEST_BYTES: "2097152",
+        TRACE_INGEST_MAX_BYTES_PER_MIN: "1048576",
+        TRACE_MAX_BYTES_PER_TRACE: "4194304",
+      },
+      memory.store,
+    );
+    expect(memory.saved).toEqual({
+      event_replay_batch_bytes: 64_000,
+      trace_content_mode: "metadata",
+      trace_content_bytes: 1000,
+      trace_ingest_request_bytes: 2_097_152,
+      trace_ingest_bytes_per_minute: 1_048_576,
+      trace_bytes_per_trace: 4_194_304,
+    });
+    expect(warnings).toEqual(
+      [
+        "SSE_REPLAY_MAX_BYTES",
+        "TRACE_CONTENT_MODE",
+        "TRACE_CONTENT_MAX_BYTES",
+        "TRACE_INGEST_MAX_REQUEST_BYTES",
+        "TRACE_INGEST_MAX_BYTES_PER_MIN",
+        "TRACE_MAX_BYTES_PER_TRACE",
+      ].map(carried),
+    );
+  });
+
+  test("an empty replay page size, or a blank trace key, is unset, as the API read it", async () => {
+    const memory = memoryStore();
+    expect(
+      await carryInstallationConfig(
+        {
+          SSE_REPLAY_MAX_BYTES: "",
+          TRACE_CONTENT_MODE: "  ",
+          TRACE_CONTENT_MAX_BYTES: "",
+          TRACE_INGEST_MAX_REQUEST_BYTES: " ",
+          TRACE_INGEST_MAX_BYTES_PER_MIN: "\t",
+          TRACE_MAX_BYTES_PER_TRACE: "",
+        },
+        memory.store,
+      ),
+    ).toEqual({ warnings: [] });
+    expect(memory.saved).toEqual({});
+  });
+
+  test("the Slack waits and the package age are carried in as their roles read them, up to each range's ends", async () => {
+    for (const [env, saved] of [
+      [
+        {
+          SLACK_ROLE_INPUT_HOLD_SEC: "1",
+          SLACK_ROLE_TASK_REPLY_WAIT_SEC: "0",
+          PACKAGES_MIN_RELEASE_AGE_DAYS: "0",
+        },
+        {
+          slack_input_hold_sec: 1,
+          slack_task_reply_wait_sec: 0,
+          packages_min_release_age_days: 0,
+        },
+      ],
+      [
+        {
+          SLACK_ROLE_INPUT_HOLD_SEC: "86400",
+          SLACK_ROLE_TASK_REPLY_WAIT_SEC: "3600",
+          PACKAGES_MIN_RELEASE_AGE_DAYS: "3650",
+        },
+        {
+          slack_input_hold_sec: 86_400,
+          slack_task_reply_wait_sec: 3600,
+          packages_min_release_age_days: 3650,
+        },
+      ],
+      // The slack role read a number with `Number`; the API took one to
+      // four digits around blanks.
+      [
+        {
+          SLACK_ROLE_INPUT_HOLD_SEC: "1.2e3",
+          SLACK_ROLE_TASK_REPLY_WAIT_SEC: " 45 ",
+          PACKAGES_MIN_RELEASE_AGE_DAYS: " 0014 ",
+        },
+        {
+          slack_input_hold_sec: 1200,
+          slack_task_reply_wait_sec: 45,
+          packages_min_release_age_days: 14,
+        },
+      ],
+    ] as const) {
+      const memory = memoryStore();
+      const { warnings } = await carryInstallationConfig(env, memory.store);
+      expect(memory.saved).toEqual(saved);
+      expect(warnings).toEqual(
+        [
+          "SLACK_ROLE_INPUT_HOLD_SEC",
+          "SLACK_ROLE_TASK_REPLY_WAIT_SEC",
+          "PACKAGES_MIN_RELEASE_AGE_DAYS",
+        ].map(carried),
+      );
+    }
+  });
+
+  test("an empty Slack wait, or a blank package age, is unset, as Compose and the API read it", async () => {
+    const memory = memoryStore();
+    expect(
+      await carryInstallationConfig(
+        {
+          SLACK_ROLE_INPUT_HOLD_SEC: "",
+          SLACK_ROLE_TASK_REPLY_WAIT_SEC: "",
+          PACKAGES_MIN_RELEASE_AGE_DAYS: "  ",
+        },
+        memory.store,
+      ),
+    ).toEqual({ warnings: [] });
+    expect(memory.saved).toEqual({});
+  });
+
+  test("a saved Slack wait or package age wins over its old variable", async () => {
+    const memory = memoryStore({
+      slack_input_hold_sec: 600,
+      slack_task_reply_wait_sec: 5,
+      packages_min_release_age_days: 3,
+    });
+    expect(
+      await carryInstallationConfig(
+        {
+          SLACK_ROLE_INPUT_HOLD_SEC: "7200",
+          SLACK_ROLE_TASK_REPLY_WAIT_SEC: "60",
+          PACKAGES_MIN_RELEASE_AGE_DAYS: "14",
+        },
+        memory.store,
+      ),
+    ).toEqual({
+      warnings: [
+        "Ignored removed settings: SLACK_ROLE_INPUT_HOLD_SEC, SLACK_ROLE_TASK_REPLY_WAIT_SEC, PACKAGES_MIN_RELEASE_AGE_DAYS",
+      ],
+    });
+    expect(memory.saved).toEqual({
+      slack_input_hold_sec: 600,
+      slack_task_reply_wait_sec: 5,
+      packages_min_release_age_days: 3,
+    });
+  });
+
+  test("a saved trace content mode wins over TRACE_CONTENT_MODE", async () => {
+    const memory = memoryStore({ trace_content_mode: "metadata" });
+    expect(
+      await carryInstallationConfig(
+        { TRACE_CONTENT_MODE: "full" },
+        memory.store,
+      ),
+    ).toEqual({ warnings: ["Ignored removed settings: TRACE_CONTENT_MODE"] });
+    expect(memory.saved).toEqual({ trace_content_mode: "metadata" });
+  });
+
+  test("the GC age, the three switches and the worker idle time are carried no more: any value, even one once refused, is only named as ignored", async () => {
+    const names = [
+      "WORKER_IDLE_TIMEOUT_SEC",
+      "CHECKPOINT_GC_DRY_RUN",
+      "RECONCILER_DRY_RUN",
+      "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC",
+      "SLACK_ROLE_CLOSE_LINKS",
+    ];
+    for (const raw of ["0", "600", "true", "-1", "yes"]) {
+      const memory = memoryStore();
+      expect(
+        await carryInstallationConfig(
+          Object.fromEntries(names.map((name) => [name, raw])),
+          memory.store,
+        ),
+      ).toEqual({
+        warnings: [
+          "Ignored removed settings: WORKER_IDLE_TIMEOUT_SEC, CHECKPOINT_GC_DRY_RUN, RECONCILER_DRY_RUN, EXECUTION_WORKSPACE_GC_MIN_AGE_SEC, SLACK_ROLE_CLOSE_LINKS",
+        ],
+      });
+      expect(memory.saved).toEqual({});
+      expect(memory.calls.readAll).toBe(0);
+    }
+    // Compose passed `${X:-}` through; a blank one was set by nobody.
+    const memory = memoryStore();
+    expect(
+      await carryInstallationConfig(
+        Object.fromEntries(names.map((name) => [name, " "])),
+        memory.store,
+      ),
+    ).toEqual({ warnings: [] });
+  });
+
+  test("a saved GC age or switch stays as saved, and its old variable is only named", async () => {
+    const memory = memoryStore({
+      reconciler_dry_run: false,
+      workspace_gc_min_age_sec: 600,
+      worker_idle_sec: 900,
+    });
+    expect(
+      await carryInstallationConfig(
+        { RECONCILER_DRY_RUN: "true", WORKER_IDLE_TIMEOUT_SEC: "600" },
+        memory.store,
+      ),
+    ).toEqual({
+      warnings: [
+        "Ignored removed settings: WORKER_IDLE_TIMEOUT_SEC, RECONCILER_DRY_RUN",
+      ],
+    });
+    expect(memory.saved).toEqual({
+      reconciler_dry_run: false,
+      workspace_gc_min_age_sec: 600,
+      worker_idle_sec: 900,
     });
   });
 
@@ -173,7 +396,50 @@ describe("carryInstallationConfig", () => {
     });
   }
 
-  test("an empty workspace TTL is unset, as Compose's ${X:-86400} made it", async () => {
+  test("the packages redirect variable is carried no more: only named as ignored, nothing read or saved", async () => {
+    for (const raw of ["objects.example.com:443", "objects.example.com"]) {
+      const memory = memoryStore();
+      expect(
+        await carryInstallationConfig(
+          { EGRESS_PACKAGES_REDIRECT_ALLOWLIST: raw },
+          memory.store,
+        ),
+      ).toEqual({
+        warnings: [
+          "Ignored removed settings: EGRESS_PACKAGES_REDIRECT_ALLOWLIST",
+        ],
+      });
+      expect(memory.saved).toEqual({});
+      expect(memory.calls.readAll).toBe(0);
+    }
+    const memory = memoryStore();
+    expect(
+      await carryInstallationConfig(
+        { EGRESS_PACKAGES_REDIRECT_ALLOWLIST: "  " },
+        memory.store,
+      ),
+    ).toEqual({ warnings: [] });
+  });
+
+  test("the packages redirect variable is named after the ones a saved value outlived", async () => {
+    const memory = memoryStore({ pending_request_ttl_sec: 60 });
+    expect(
+      await carryInstallationConfig(
+        {
+          PENDING_REQUEST_TTL_SEC: "90",
+          EGRESS_PACKAGES_REDIRECT_ALLOWLIST: "objects.example.com:443",
+        },
+        memory.store,
+      ),
+    ).toEqual({
+      warnings: [
+        "Ignored removed settings: PENDING_REQUEST_TTL_SEC, EGRESS_PACKAGES_REDIRECT_ALLOWLIST",
+      ],
+    });
+    expect(memory.saved).toEqual({ pending_request_ttl_sec: 60 });
+  });
+
+  test("an empty workspace TTL is unset, as Compose's ${X:-default} made it", async () => {
     const memory = memoryStore();
     expect(
       await carryInstallationConfig(
@@ -212,6 +478,49 @@ describe("carryInstallationConfig", () => {
     ["EXECUTION_WORKSPACE_STOPPED_TTL_SEC", "workspace_stopped_ttl_sec", "-1"],
     ["EXECUTION_WORKSPACE_PAUSED_TTL_SEC", "workspace_paused_ttl_sec", "1.5"],
     ["EXECUTION_WORKSPACE_PAUSED_TTL_SEC", "workspace_paused_ttl_sec", "abc"],
+    // A blank one stopped the API; only an unset one was the default.
+    ["SSE_REPLAY_MAX_BYTES", "event_replay_batch_bytes", "  "],
+    ["SSE_REPLAY_MAX_BYTES", "event_replay_batch_bytes", "25O"],
+    ["SSE_REPLAY_MAX_BYTES", "event_replay_batch_bytes", "1.5"],
+    ["TRACE_CONTENT_MODE", "trace_content_mode", "partial"],
+    ["TRACE_CONTENT_MODE", "trace_content_mode", "FULL"],
+    // The tracing parser took digits alone.
+    ["TRACE_CONTENT_MAX_BYTES", "trace_content_bytes", "1e3"],
+    ["TRACE_CONTENT_MAX_BYTES", "trace_content_bytes", "+5"],
+    ["TRACE_INGEST_MAX_REQUEST_BYTES", "trace_ingest_request_bytes", "4.0"],
+    ["TRACE_INGEST_MAX_BYTES_PER_MIN", "trace_ingest_bytes_per_minute", "0"],
+    ["TRACE_MAX_BYTES_PER_TRACE", "trace_bytes_per_trace", "-1"],
+    // Past the console's range, though the earlier parsers had no top.
+    ["SSE_REPLAY_MAX_BYTES", "event_replay_batch_bytes", "16777217"],
+    ["TRACE_CONTENT_MAX_BYTES", "trace_content_bytes", "1048577"],
+    [
+      "TRACE_INGEST_MAX_REQUEST_BYTES",
+      "trace_ingest_request_bytes",
+      "67108865",
+    ],
+    [
+      "TRACE_INGEST_MAX_BYTES_PER_MIN",
+      "trace_ingest_bytes_per_minute",
+      "1073741825",
+    ],
+    ["TRACE_MAX_BYTES_PER_TRACE", "trace_bytes_per_trace", "1073741825"],
+    // The slack role stopped on these; a blank one too, only "" was unset.
+    ["SLACK_ROLE_INPUT_HOLD_SEC", "slack_input_hold_sec", "0"],
+    ["SLACK_ROLE_INPUT_HOLD_SEC", "slack_input_hold_sec", "1.5"],
+    ["SLACK_ROLE_INPUT_HOLD_SEC", "slack_input_hold_sec", "  "],
+    ["SLACK_ROLE_TASK_REPLY_WAIT_SEC", "slack_task_reply_wait_sec", "-1"],
+    ["SLACK_ROLE_TASK_REPLY_WAIT_SEC", "slack_task_reply_wait_sec", "30s"],
+    ["SLACK_ROLE_TASK_REPLY_WAIT_SEC", "slack_task_reply_wait_sec", "\t"],
+    // Past the console's range, though the slack role's parser had no top.
+    ["SLACK_ROLE_INPUT_HOLD_SEC", "slack_input_hold_sec", "86401"],
+    ["SLACK_ROLE_TASK_REPLY_WAIT_SEC", "slack_task_reply_wait_sec", "3601"],
+    // The API stopped on these: one to four digits, 3650 at most.
+    ["PACKAGES_MIN_RELEASE_AGE_DAYS", "packages_min_release_age_days", "-1"],
+    ["PACKAGES_MIN_RELEASE_AGE_DAYS", "packages_min_release_age_days", "1.5"],
+    ["PACKAGES_MIN_RELEASE_AGE_DAYS", "packages_min_release_age_days", "7d"],
+    ["PACKAGES_MIN_RELEASE_AGE_DAYS", "packages_min_release_age_days", "+7"],
+    ["PACKAGES_MIN_RELEASE_AGE_DAYS", "packages_min_release_age_days", "00007"],
+    ["PACKAGES_MIN_RELEASE_AGE_DAYS", "packages_min_release_age_days", "3651"],
     // Past the console's range, though the earlier parser had no top.
     [
       "EXECUTION_WORKSPACE_STOPPED_TTL_SEC",
@@ -651,6 +960,93 @@ describe("createInstallationConfigSource", () => {
       maxTurnSeconds: 3600,
       providerMaxRetries: 2,
     });
+  });
+
+  test("the trace content and ingest sizes each come from one read, and a blocked one refuses only its own group", async () => {
+    const memory = memoryStore({
+      trace_content_mode: "metadata",
+      trace_ingest_request_bytes: 1024,
+    });
+    const { source, advance } = sourceOver(memory);
+    expect(await source.traceContent()).toEqual({
+      mode: "metadata",
+      maxBytes: 32_768,
+    });
+    expect(await source.ingestSizes()).toEqual({
+      maxRequestBytes: 1024,
+      maxBytesPerMinute: 33_554_432,
+      maxBytesPerTrace: 20_971_520,
+    });
+    expect(await source.get("event_replay_batch_bytes")).toBe(1_048_576);
+    memory.saved.trace_content_bytes = {
+      refused_env: "TRACE_CONTENT_MAX_BYTES",
+    };
+    memory.saved.trace_bytes_per_trace = {
+      refused_env: "TRACE_MAX_BYTES_PER_TRACE",
+    };
+    advance(10_000);
+    const content = await source.traceContent().catch((error) => error);
+    expect(content).toBeInstanceOf(InstallationConfigUnavailableError);
+    expect((content as InstallationConfigUnavailableError).key).toBe(
+      "trace_content_bytes",
+    );
+    const sizes = await source.ingestSizes().catch((error) => error);
+    expect((sizes as InstallationConfigUnavailableError).key).toBe(
+      "trace_bytes_per_trace",
+    );
+    expect(await source.get("event_replay_batch_bytes")).toBe(1_048_576);
+  });
+
+  // The read itself ends on the pool's connect and query timeouts; a store
+  // that rejects is what the source then sees.
+  test("with the database gone the replay page and trace settings keep the last read for 60 s, then refuse, and come back with it", async () => {
+    const memory = memoryStore({ trace_content_mode: "metadata" });
+    const { source, advance } = sourceOver(memory);
+    await source.started;
+    memory.fail(true);
+    advance(59_999);
+    expect(await source.traceContent()).toEqual({
+      mode: "metadata",
+      maxBytes: 32_768,
+    });
+    advance(1);
+    for (const read of [
+      () => source.traceContent(),
+      () => source.ingestSizes(),
+      () => source.get("event_replay_batch_bytes"),
+    ]) {
+      const error = await read().catch((thrown: unknown) => thrown);
+      expect(error).toBeInstanceOf(InstallationConfigUnavailableError);
+    }
+    memory.fail(false);
+    expect(await source.get("event_replay_batch_bytes")).toBe(1_048_576);
+    expect((await source.traceContent()).mode).toBe("metadata");
+  });
+
+  // The claim path, as the API wires it: not a loop pass, so a blocked
+  // content key closes the claim to metadata rather than failing it.
+  test("a blocked trace content key gives each claim and next input metadata with no content, and tracing stays on", async () => {
+    const memory = memoryStore({
+      trace_content_mode: { refused_env: "TRACE_CONTENT_MODE" },
+    });
+    const { source } = sourceOver(memory);
+    await source.started;
+    const tracing = parseTracingSettings({
+      OTEL_TRACES_EXPORTER: "otlp",
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://collector:4318",
+      TRACE_INGEST_URL: "http://api.internal:4319",
+    });
+    if (tracing === undefined) throw new Error("tracing should be on");
+    const policy = createTelemetryPolicy(tracing, source);
+    await expect(source.traceContent()).rejects.toBeInstanceOf(
+      InstallationConfigUnavailableError,
+    );
+    expect(await policy.claim("full")).toMatchObject({
+      enabled: true,
+      content_mode: "metadata",
+      content_max_bytes: 1,
+    });
+    expect(await policy.contentMode("full")).toBe("metadata");
   });
 
   test("a saved value that breaks the key's rule blocks the key instead of running on the default", async () => {

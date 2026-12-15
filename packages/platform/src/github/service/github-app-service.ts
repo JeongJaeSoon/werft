@@ -108,6 +108,70 @@ const ambiguousRole = () =>
     { reason_code: "ambiguous_role" },
   );
 
+const conflict = (reasonCode: string, message: string) =>
+  new SessionServiceError("GITHUB_APP_CONFLICT", message, undefined, {
+    reason_code: reasonCode,
+  });
+
+const authorAppChanged = ({ outcome }: { outcome: string }) =>
+  conflict(outcome, "The author GitHub App changed; nothing was stored");
+
+// What each refusal a GitHub App store answers becomes, whichever write
+// answered it. A kind the table lacks, `not_found` among them, is NOT_FOUND.
+const REFUSALS: Record<
+  string,
+  (result: { outcome: string }) => SessionServiceError
+> = {
+  actor_inactive: ACTOR_INACTIVE,
+  outranked: OUTRANKED,
+  ambiguous_role: ambiguousRole,
+  author_app_exists: authorAppChanged,
+  author_app_changed: authorAppChanged,
+  in_use_for_user_link: () =>
+    conflict(
+      "in_use_for_user_link",
+      "People link their GitHub accounts with this App",
+    ),
+  app_id_mismatch: () =>
+    refused(
+      "app_id_mismatch",
+      "This connection is another App: add that App as a new connection instead",
+    ),
+  same_app: () =>
+    conflict(
+      "same_app",
+      "Another GitHub App connection of the workspace is this App; GitHub refuses an approval from the App that opened the pull request",
+    ),
+  no_author_app: () =>
+    conflict(
+      "no_author_app",
+      "Register the author GitHub App before the reviewer App",
+    ),
+};
+
+/** The `success` outcome comes back, narrowed; any other throws its error. */
+function accepted<R extends { outcome: string }, S extends R["outcome"]>(
+  result: R,
+  success: S,
+  own: {
+    [K in R["outcome"]]?: (
+      result: Extract<R, { outcome: K }>,
+    ) => SessionServiceError;
+  } = {},
+): Extract<R, { outcome: S }> {
+  if (result.outcome === success) {
+    return result as Extract<R, { outcome: S }>;
+  }
+  const table: Record<string, (result: never) => SessionServiceError> = {
+    ...REFUSALS,
+    ...own,
+  };
+  const make = Object.hasOwn(table, result.outcome)
+    ? table[result.outcome]
+    : undefined;
+  throw (make ?? NOT_FOUND)(result as never);
+}
+
 // managedStore has already refused anyone but a signed-in user.
 function userOf(caller: Caller): string {
   const userId = caller.actor?.userId;
@@ -768,33 +832,25 @@ export function createGitHubAppService(deps: {
     ): Promise<DeleteGitHubAppResponse> {
       const store = await managedStore(caller, workspaceId);
       const audit = auditOf(caller);
-      const result = await store.delete(
-        workspaceId,
-        isRole(ref)
-          ? { kind: "role", role: ref }
-          : { kind: "connection", id: ref },
-        audit,
+      accepted(
+        await store.delete(
+          workspaceId,
+          isRole(ref)
+            ? { kind: "role", role: ref }
+            : { kind: "connection", id: ref },
+          audit,
+        ),
+        "deleted",
+        {
+          in_use_for_user_link: () =>
+            conflict(
+              "in_use_for_user_link",
+              "People link their GitHub accounts with this App; choose another author App for that first",
+            ),
+        },
       );
-      switch (result.outcome) {
-        case "deleted":
-          await reload();
-          return { receipt_id: audit.receiptId };
-        case "ambiguous_role":
-          throw ambiguousRole();
-        case "in_use_for_user_link":
-          throw new SessionServiceError(
-            "GITHUB_APP_CONFLICT",
-            "People link their GitHub accounts with this App; choose another author App for that first",
-            undefined,
-            { reason_code: "in_use_for_user_link" },
-          );
-        case "actor_inactive":
-          throw ACTOR_INACTIVE();
-        case "outranked":
-          throw OUTRANKED();
-        default:
-          throw NOT_FOUND();
-      }
+      await reload();
+      return { receipt_id: audit.receiptId };
     },
 
     /**
@@ -810,22 +866,16 @@ export function createGitHubAppService(deps: {
       const store = await managedStore(caller, workspaceId);
       const record = await recordOf(store, workspaceId, ref);
       if (record === null) throw NOT_FOUND();
-      const result = await store.setWebhookSecret(
-        workspaceId,
-        record.id,
-        body.secret,
-        auditOf(caller),
+      const result = accepted(
+        await store.setWebhookSecret(
+          workspaceId,
+          record.id,
+          body.secret,
+          auditOf(caller),
+        ),
+        "stored",
       );
-      switch (result.outcome) {
-        case "stored":
-          return { secret_set: true, receipt_id: result.receiptId };
-        case "actor_inactive":
-          throw ACTOR_INACTIVE();
-        case "outranked":
-          throw OUTRANKED();
-        default:
-          throw NOT_FOUND();
-      }
+      return { secret_set: true, receipt_id: result.receiptId };
     },
   };
 
@@ -892,65 +942,13 @@ export function createGitHubAppService(deps: {
   async function stored(
     result: PutGitHubAppResult,
   ): Promise<Omit<PutGitHubAppResponse, "receipt_id">> {
-    switch (result.outcome) {
-      case "stored":
-        await reload();
-        return {
-          github_app: githubAppOf(
-            result.app,
-            result.app.role,
-            await webhookUrl(),
-          ),
-          ...(result.pinsCleared > 0
-            ? { pins_cleared: result.pinsCleared }
-            : {}),
-          ...(result.pinsRestored > 0
-            ? { pins_restored: result.pinsRestored }
-            : {}),
-        };
-      case "author_app_exists":
-      case "author_app_changed":
-        throw new SessionServiceError(
-          "GITHUB_APP_CONFLICT",
-          "The author GitHub App changed; nothing was stored",
-          undefined,
-          { reason_code: result.outcome },
-        );
-      case "ambiguous_role":
-        throw ambiguousRole();
-      case "in_use_for_user_link":
-        throw new SessionServiceError(
-          "GITHUB_APP_CONFLICT",
-          "People link their GitHub accounts with this App",
-          undefined,
-          { reason_code: "in_use_for_user_link" },
-        );
-      case "app_id_mismatch":
-        throw refused(
-          "app_id_mismatch",
-          "This connection is another App: add that App as a new connection instead",
-        );
-      case "same_app":
-        throw new SessionServiceError(
-          "GITHUB_APP_CONFLICT",
-          "Another GitHub App connection of the workspace is this App; GitHub refuses an approval from the App that opened the pull request",
-          undefined,
-          { reason_code: "same_app" },
-        );
-      case "no_author_app":
-        throw new SessionServiceError(
-          "GITHUB_APP_CONFLICT",
-          "Register the author GitHub App before the reviewer App",
-          undefined,
-          { reason_code: "no_author_app" },
-        );
-      case "actor_inactive":
-        throw ACTOR_INACTIVE();
-      case "outranked":
-        throw OUTRANKED();
-      default:
-        throw NOT_FOUND();
-    }
+    const { app, pinsCleared, pinsRestored } = accepted(result, "stored");
+    await reload();
+    return {
+      github_app: githubAppOf(app, app.role, await webhookUrl()),
+      ...(pinsCleared > 0 ? { pins_cleared: pinsCleared } : {}),
+      ...(pinsRestored > 0 ? { pins_restored: pinsRestored } : {}),
+    };
   }
 }
 

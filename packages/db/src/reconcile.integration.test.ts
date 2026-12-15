@@ -247,9 +247,10 @@ integration("expired lease reconciliation on PostgreSQL", () => {
   });
 
   // permission_mode reaches only the engine: an unattended session's lost
-  // turn goes to an operator exactly as an attended one's does.
+  // turn fails as gone and keeps its session exactly as an attended one's
+  // does. The sweep asked for the kill; no person did.
   for (const mode of RECOVERY_MODES) {
-    test(`lease expired after delivery (${mode}): the turn ends outcome_unknown and the session waits for recovery`, async () => {
+    test(`lease expired after delivery (${mode}): the turn fails as worker_gone and the session stays active`, async () => {
       const b = await bound("after", mode);
       expect(b.claimed.runtime_config.permission_mode).toBe("auto");
       const next = await gateway.nextInput(b.principal, b.scope);
@@ -285,12 +286,22 @@ integration("expired lease reconciliation on PostgreSQL", () => {
         .where(eq(pendingRequests.sessionId, b.sessionId));
       expect(request?.resolvedAt).not.toBeNull();
       const [turn] = await db
-        .select({ status: turns.status, outcomeUnknown: turns.outcomeUnknown })
+        .select({
+          status: turns.status,
+          terminalReason: turns.terminalReason,
+          outcomeUnknown: turns.outcomeUnknown,
+        })
         .from(turns)
         .where(eq(turns.sessionId, b.sessionId));
-      expect(turn).toEqual({ status: "outcome_unknown", outcomeUnknown: true });
+      expect(turn).toEqual({
+        status: "failed",
+        terminalReason: "worker_gone",
+        outcomeUnknown: false,
+      });
       const session = await sessionRow(b.sessionId);
-      expect(session.admissionState).toBe("recovery_required");
+      expect(session.admissionState).toBe("active");
+      expect(session.status).toBe("idle");
+      // Nothing runs the gone turn again by itself.
       expect(
         await db
           .select()

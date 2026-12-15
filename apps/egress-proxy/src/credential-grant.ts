@@ -2,9 +2,18 @@ import { MCP_PATH } from "./credential-route.ts";
 import { type RequestLimits, requestLimitsOf } from "./granted-request.ts";
 import { addressKey, hostKey, nat64Ipv4 } from "./host-key.ts";
 import { isPrivateAddress } from "./ip-address.ts";
-import { classifyAddress, type EgressPolicy, normalizeHost } from "./policy.ts";
-import { LINE_CALLER_WAITS, type LineGrade } from "./provider-line-hold.ts";
-import type { EgressPurpose } from "./purposes.ts";
+import {
+  classifyAddress,
+  type EgressDestination,
+  type EgressPolicy,
+  normalizeHost,
+  parseDestination,
+} from "./policy.ts";
+import {
+  LINE_CALLER_WAITS,
+  type LineGrade,
+  type LineWait,
+} from "./provider-line-hold.ts";
 
 /** Who a grant's use is charged to, as the API's usage report names it. */
 export function chargedOf(grant: EgressGrant): Record<string, string | null> {
@@ -67,6 +76,11 @@ export type EgressGrant = {
    */
   minReleaseAgeDays?: number;
   /**
+   * A packages or repository grant's word on where a redirect or an LFS
+   * object may be fetched from; empty or absent, from nowhere.
+   */
+  redirectHosts?: readonly EgressDestination[];
+  /**
    * A model call's grade in its provider's line (provider-line-hold.ts):
    * its 429 is then kept from the engine and the call asked for again.
    */
@@ -74,12 +88,29 @@ export type EgressGrant = {
 };
 
 /**
+ * What an exchange is told of the call since its grant. `line`: the time the
+ * call stood in its provider's line before this exchange, for its log lines
+ * (lineWaited), nothing when it did not.
+ */
+export type ExchangeSince = {
+  denied: () => readonly string[];
+  unsure: () => boolean;
+  again?: () => Promise<boolean>;
+  caught?: (provider: Response) => number;
+  line?: () => LineWait | Record<string, never>;
+};
+
+/**
  * The grant marks this proxy keeps to, one token each, comma separated:
  * `upstream.allow: "public_https"`, `upstream.allow: "private"`, and
- * `upstream.deny` on a grant dialled under the public rules; and that it
- * hands on at once a wait whose caller waits itself (LINE_CALLER_WAITS).
+ * `upstream.deny` on a grant dialled under the public rules; that it keeps
+ * to them on every route, not on the MCP, model and judgment routes alone
+ * (`registered-upstream-routes`); and that it hands on at once a wait whose
+ * caller waits itself (LINE_CALLER_WAITS); and that a grant's
+ * `redirect_hosts` is the list its redirects are followed to
+ * (`registered-redirects`).
  */
-export const EGRESS_FEATURES = `registered-upstream,registered-private-upstream,registered-public-deny,${LINE_CALLER_WAITS}`;
+export const EGRESS_FEATURES = `registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,${LINE_CALLER_WAITS},registered-redirects`;
 
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 const HEADER_VALUE = /^[\t\x20-\x7e\x80-\xff]*$/;
@@ -108,11 +139,15 @@ export function parseGrant(
     request_limits,
     min_release_age_days,
     provider_line,
+    redirect_hosts,
   } = body as Record<string, unknown>;
   const requestLimits =
     request_limits === undefined ? undefined : requestLimitsOf(request_limits);
   // A limit it cannot read is a grant it cannot keep to.
   if (requestLimits === null) return null;
+  const redirectHosts =
+    redirect_hosts === undefined ? undefined : redirectHostsOf(redirect_hosts);
+  if (redirectHosts === null) return null;
   if (
     min_release_age_days !== undefined &&
     (!Number.isSafeInteger(min_release_age_days) ||
@@ -209,7 +244,22 @@ export function parseGrant(
     ...(provider_line === "first" || provider_line === "second"
       ? { providerLine: provider_line }
       : {}),
+    ...(redirectHosts === undefined ? {} : { redirectHosts }),
   };
+}
+
+function redirectHostsOf(value: unknown): EgressDestination[] | null {
+  if (!Array.isArray(value) || value.length > MAX_REDIRECT_HOSTS) return null;
+  const hosts: EgressDestination[] = [];
+  for (const entry of value) {
+    if (typeof entry !== "string") return null;
+    try {
+      hosts.push(parseDestination(entry, "redirect_hosts"));
+    } catch {
+      return null;
+    }
+  }
+  return hosts;
 }
 
 export function portOf(upstream: URL): number {
@@ -218,6 +268,7 @@ export function portOf(upstream: URL): number {
 }
 
 const MAX_DENIED_HOSTS = 256;
+const MAX_REDIRECT_HOSTS = 256;
 export const AUTHORIZER_ADDRESS_MEMORY_MS = 5 * 60_000;
 export const MAX_AUTHORIZER_ADDRESSES = 64;
 
@@ -232,23 +283,9 @@ export function denyOf(value: unknown): string[] | null {
   return hosts;
 }
 
-/** The routes whose upstream a workspace's admin registers: models and MCP. */
-const PRIVATE_MARK_ROUTES: ReadonlySet<EgressPurpose> = new Set<EgressPurpose>([
-  "mcp",
-  "provider",
-  "judgment",
-]);
-
 /** Whether the grant's upstream is dialled under the registered private rules. */
-export function registeredPrivate(
-  purpose: EgressPurpose,
-  grant: EgressGrant,
-): boolean {
-  return (
-    grant.allow === "private" &&
-    !grant.builtin &&
-    PRIVATE_MARK_ROUTES.has(purpose)
-  );
+export function registeredPrivate(grant: EgressGrant): boolean {
+  return grant.allow === "private" && !grant.builtin;
 }
 
 /**
@@ -256,15 +293,9 @@ export function registeredPrivate(
  * held off the installation's own hosts its grant names: an API judged the name
  * before it granted, and the name may answer this proxy with another address.
  */
-export function registeredPublicDeny(
-  purpose: EgressPurpose,
-  grant: EgressGrant,
-): boolean {
+export function registeredPublicDeny(grant: EgressGrant): boolean {
   return (
-    grant.allow !== "private" &&
-    grant.deny !== undefined &&
-    !grant.builtin &&
-    PRIVATE_MARK_ROUTES.has(purpose)
+    grant.allow !== "private" && grant.deny !== undefined && !grant.builtin
   );
 }
 
@@ -290,16 +321,14 @@ export function installationRefusal(
 }
 
 /**
- * The policy a grant's upstream is dialled under. An upstream the authorizer
- * marked as registered gets a policy of its own host:port alone: a remote
- * MCP server marked `public_https` is held to the public address rules, a
- * model endpoint or MCP server marked `private` to the private ones, with
- * `privateRefusal` on top. A mark on anything else (another route, the
- * built-in server, `public_https` on plain http) changes nothing, and the
- * operator's list decides as it did before the marks existed.
+ * The policy a grant's upstream is dialled under, on every route. An upstream
+ * the authorizer marked gets a policy of its own host:port alone: marked
+ * `public_https`, it is held to the public address rules; marked `private`,
+ * to the private ones, with `privateRefusal` on top. A mark on the built-in
+ * server or `public_https` on plain http changes nothing, and neither does
+ * no mark: the operator's list decides as it did before the marks existed.
  */
 export function upstreamPolicy(
-  purpose: EgressPurpose,
   grant: EgressGrant,
   policy: EgressPolicy,
 ): EgressPolicy {
@@ -309,11 +338,10 @@ export function upstreamPolicy(
       port: portOf(grant.upstream),
     },
   ];
-  if (registeredPrivate(purpose, grant)) {
+  if (registeredPrivate(grant)) {
     return { allow: [], allowPrivate: only };
   }
   if (
-    purpose !== "mcp" ||
     grant.builtin ||
     grant.allow !== "public_https" ||
     grant.upstream.protocol !== "https:"

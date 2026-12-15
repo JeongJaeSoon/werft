@@ -118,6 +118,7 @@ export {
 export { beginConversationTurn } from "./conversations/conversation-turns.ts";
 export { createPostgresDirectMessageReadStore } from "./conversations/direct-message-reads.ts";
 export * from "./conversations/engagements.ts";
+export { createPostgresFollowUpStore } from "./conversations/follow-ups.ts";
 export { createPostgresJudgmentBatchStore } from "./conversations/judgment-batches.ts";
 export {
   createPostgresJudgmentBufferStore,
@@ -128,11 +129,14 @@ export {
 export { createPostgresMentionTurnStatuses } from "./conversations/mention-turn-statuses.ts";
 export { providerCallGradeOf } from "./conversations/provider-call-grade.ts";
 export { createProviderLine } from "./conversations/provider-line-ask.ts";
+export { createPostgresRoutineRunTurns } from "./conversations/routine-run-turns.ts";
 export * from "./conversations/session-parents.ts";
 export * from "./conversations/session-work.ts";
 export { takeMentionCarried } from "./conversations/slack-turn-inputs.ts";
 export { syncHandOffClosing } from "./conversations/standalone-tasks.ts";
 export { createPostgresTaskProposalStore } from "./conversations/task-proposals.ts";
+export { recordTurnRepositoryRead } from "./conversations/turn-repository-reads.ts";
+export * from "./conversations/turn-telemetry.ts";
 export { decodeEventCursor, encodeEventCursor } from "./cursors.ts";
 export * from "./extensions/builtin/status.ts";
 export { createPostgresSkillDefaultInstallStore } from "./extensions/bundles/default-installs.ts";
@@ -176,6 +180,7 @@ export * from "./memory/memory-store.ts";
 export * from "./memory/refusal-list.ts";
 export * from "./migration-head.ts";
 export * from "./queries.ts";
+export { createPostgresRoutineStore } from "./routines/index.ts";
 export * from "./scheduler/pass-lock.ts";
 export * from "./scheduler/scheduler-store.ts";
 export * from "./schema.ts";
@@ -188,6 +193,7 @@ export * from "./sessions/component-addresses.ts";
 export * from "./sessions/control-unit-of-work.ts";
 export * from "./sessions/database-server-addresses.ts";
 export { createPostgresEgressAllowRequestStore } from "./sessions/egress-allow-requests.ts";
+export { createPostgresEgressCaStore } from "./sessions/egress-ca.ts";
 export {
   createPostgresEgressDenialRead,
   EGRESS_DENIALS_PER_ATTEMPT,
@@ -206,6 +212,8 @@ export * from "./sessions/ended-attempt-exchanges.ts";
 export { purgeExpiredEnvStart } from "./sessions/env-start-purge.ts";
 export * from "./sessions/execution-revocation.ts";
 export * from "./sessions/execution-seats.ts";
+export { createPostgresEgressForwardMark } from "./sessions/forward-allowed-turn.ts";
+export { heartbeatLane } from "./sessions/heartbeat-batch.ts";
 export * from "./sessions/installation-config.ts";
 export * from "./sessions/installation-settings.ts";
 export * from "./sessions/interrupt-control.ts";
@@ -478,6 +486,7 @@ export {
   restoreSessionEvents,
 } from "./sessions/session-event-archives.ts";
 export * from "./sessions/session-events.ts";
+export { createPostgresSessionForks } from "./sessions/session-forks.ts";
 export * from "./sessions/session-outcomes.ts";
 export * from "./sessions/session-titles.ts";
 export * from "./sessions/settings-document.ts";
@@ -505,10 +514,12 @@ export * from "./surface/conversation-replies.ts";
 export * from "./surface/conversation-rollout.ts";
 export * from "./surface/conversation-routes.ts";
 export * from "./surface/conversation-tasks.ts";
+export * from "./surface/follow-up-notices.ts";
 export * from "./surface/judgment-review.ts";
 export * from "./surface/link-posting.ts";
 export * from "./surface/m1-judgments.ts";
 export * from "./surface/mention-turn-retries.ts";
+export * from "./surface/routine-run-notices.ts";
 export * from "./surface/session-links.ts";
 export * from "./surface/slack-app-close.ts";
 export * from "./surface/slack-apps.ts";

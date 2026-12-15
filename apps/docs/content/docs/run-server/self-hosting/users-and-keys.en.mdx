@@ -10,7 +10,7 @@ outcome: "Issue per-user authentication and execution permissions"
 <a id="무엇을-하게-되나" />
 ## What you will do
 
-Create the first admin and workspace, then issue an API key for each user. Distinguish API key revocation from revoking a session's execution grant.
+Create the first admin and workspace, then issue an API key for each user. Distinguish API key revocation from revoking a session's execution grant, and run Slack operator CLI commands.
 
 <a id="준비물" />
 ## Before you begin
@@ -139,7 +139,7 @@ KEY="$(scripts/test-ops.sh key create <owner_id> \
 
 `<owner_id>` names the owner grouping this key's sessions. Choose a different value for each user. This is separate from web console accounts; do not use a workspace id.
 
-The SDK and HTTP API connect using this server address and key ([SDK installation](/getting-started/install)).
+The SDK and HTTP API connect using this server address and key ([From SDK install to first session](/getting-started/quickstart)).
 
 On Kubernetes, use the following command.
 
@@ -214,7 +214,7 @@ Even for admins, a session outside its share scope does not appear in lists, det
 - **Admin list.** `GET /v1/admin/sessions` shows admins the workspace's sessions, newest first, whatever their scope. Entries hold metadata only, such as who made it, the agent release, state and share scope; no messages, titles or summaries.
 - **Audit read.** `POST /v1/sessions/{id}/audit-read` (`{"justification": "…"}`) returns the session detail and one page of turns (`cursor`, `limit`), and every read adds one audit record. It only reads, so messages, answers and termination stay `404` afterwards.
 - **Admin terminate.** `POST /v1/admin/sessions/{id}/terminate` (`{"expected_revision": …, "justification": "…"}`) lets admins stop a session whatever its scope. The reason becomes the stop reason.
-- **Admin recovery.** `POST /v1/admin/sessions/{id}/recovery-decisions` lets only admins decide recovery whatever the scope. The body is the recovery decision of [Session recovery](/run-server/self-hosting/recover-sessions), and its `reason` is the justification.
+- **Admin recovery.** `POST /v1/admin/sessions/{id}/recovery-decisions` lets only admins decide recovery whatever the scope. The body is the recovery decision of [Session recovery](/run-server/self-hosting/recover#1-멈춘-세션-복구), and its `reason` is the justification.
 - **Takeover.** When a departed member's session is outside what the person taking it over can see, send `{"justification": "…"}` to `POST /v1/sessions/{id}/takeover`. Without it the answer is `403` (`reason_code: justification_required`).
 - **Taking over a private channel's session.** A `private_channel` session is taken over through the same route by a current member of its channel who may write to it, with no justification asked. An admin outside the channel gets `404`.
 
@@ -225,8 +225,121 @@ A person sees and ends only their own sign-ins, from a sign-in session of their 
 
 - `GET /v1/auth/me/login-sessions` lists the person's live sign-ins. The one asking has `current: true`.
 - `DELETE /v1/auth/me/login-sessions/{id}` ends that one sign-in, and `POST /v1/auth/me/login-sessions/revoke-others` ends every one but the sign-in asking. Ending the sign-in asking also clears that browser's cookie.
-- An ended sign-in gets `401` from its next request. From this release, a session screen (event stream) open under that sign-in closes as soon as the sign-in ends and receives no event that comes after. The same holds for a sign-in ended by logout, a password reset or admin recovery.
+- An ended sign-in gets `401` from its next request. A session screen (event stream) open under that sign-in closes as soon as the sign-in ends and receives no event that comes after. The same holds for a sign-in ended by logout, a password reset or admin recovery.
 - Some sign-ins end without the person ending them, and the same holds for all of them: those ended by disabling a member or an account, turning SSO off, removing a sign-in method or closing password sign-in, and the oldest sign-in, pushed out when a new one takes a person past 10.
+
+<a id="9-slack-운영자-cli" />
+### 9. Slack operator CLI
+
+Normally, install Slack apps and manage bot allowlists in the console ([Connect and configure Slack](/integrations/slack)). Use the operator CLIs (`slack-install.ts`, `slack-app.ts`) only to register manually created Slack apps or recover from failures.
+
+<a id="api-컨테이너에서-실행" />
+#### Running inside the API container
+
+The Slack operator CLIs are bundled inside the api image and run inside the api container without a host checkout or Bun.
+
+On a [single-server installation](/run-server/self-hosting/single-server) (test-ops bundle), locate the api container by compose project label. Replace `werft-test-ops` if you changed `TEST_OPS_PROJECT`.
+
+```bash
+API_CONTAINER="$(docker ps -q --filter label=com.docker.compose.project=werft-test-ops --filter label=com.docker.compose.service=api)"
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/slack-app.ts list-bots --agent <agent_id>
+```
+
+On [Kubernetes](/run-server/self-hosting/kubernetes), first follow [Check the installation's context, namespace and fullname](/run-server/self-hosting/kubernetes#준비물), then run inside the api container.
+
+```bash
+kubectl -n werft exec deploy/werft-api -c api -- bun run apps/control-host/src/cli/slack-app.ts list-bots --agent <agent_id>
+```
+
+On a local stack from a repository checkout:
+
+```bash
+docker compose --profile apps exec -T api bun run apps/control-host/src/cli/slack-app.ts list-bots --agent <agent_id>
+```
+
+<a id="수동-slack-설치-등록" />
+#### Registering a manual Slack installation
+
+Register a Slack app created and installed manually by passing its bot token. The app needs the `users:read` bot scope, and the token is passed only through the `SLACK_BOT_TOKEN` environment variable, never as an argument.
+
+On a single-server installation, forward the shell variable with `docker exec -e`.
+
+```bash
+API_CONTAINER="$(docker ps -q --filter label=com.docker.compose.project=werft-test-ops --filter label=com.docker.compose.service=api)"
+read -rs SLACK_BOT_TOKEN && export SLACK_BOT_TOKEN
+docker exec -e SLACK_BOT_TOKEN "$API_CONTAINER" \
+  bun run apps/control-host/src/cli/slack-install.ts register --workspace "$WS" --app-id A0123ABCD
+unset SLACK_BOT_TOKEN
+```
+
+On Kubernetes, `kubectl exec` has no environment flag, so pass the token over stdin.
+
+```bash
+read -rs SLACK_BOT_TOKEN
+printf '%s\n' "$SLACK_BOT_TOKEN" | kubectl -n werft exec -i deploy/werft-api -c api -- sh -c \
+  'IFS= read -r SLACK_BOT_TOKEN && export SLACK_BOT_TOKEN && exec bun run apps/control-host/src/cli/slack-install.ts register --workspace "$1" --app-id "$2"' \
+  sh "$WS" A0123ABCD
+unset SLACK_BOT_TOKEN
+```
+
+On a local stack, use the package script.
+
+```bash
+read -rs SLACK_BOT_TOKEN && export SLACK_BOT_TOKEN
+bun run slack-install register --workspace "$WS" --app-id A0123ABCD
+unset SLACK_BOT_TOKEN
+```
+
+Running the same command again re-verifies the existing installation. Failure exit codes:
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | Verified installation exists |
+| 1 | Unexpected error |
+| 2 | Invalid arguments or environment |
+| 3 | Slack refused the token or could not be reached |
+| 4 | App and team belong to another workspace (`workspace_conflict`) |
+| 5 | Installation was revoked during registration (`revoked`) |
+| 6 | Workspace not found (`workspace_not_found`) |
+| 7 | Token belongs to a different app than `--app-id` (`app_mismatch`) |
+
+<a id="slack-앱-생성마무리봇-허용-cli" />
+#### Slack app create, finalize, and bot CLI
+
+`slack-app.ts` uses `DATABASE_URL`, `PLATFORM_SECRET_KEY` (or `PLATFORM_SECRET_KEY_FILE`), and `CONSOLE_ORIGIN`. After a lost link-app creation reports `uncertain: true` past 60 seconds, remove any leftover app at `api.slack.com/apps` and recreate with `--replace-uncertain`.
+
+```bash
+bun run apps/control-host/src/cli/slack-app.ts create --workspace "$WORKSPACE_ID" --agent <agent_id>
+bun run apps/control-host/src/cli/slack-app.ts create --kind link --workspace "$WORKSPACE_ID" --replace-uncertain
+bun run apps/control-host/src/cli/slack-app.ts finalize --agent <agent_id>
+bun run apps/control-host/src/cli/slack-app.ts list-bots --agent <agent_id>
+bun run apps/control-host/src/cli/slack-app.ts allow-bot --agent <agent_id> --bot <bot_user_id>
+bun run apps/control-host/src/cli/slack-app.ts disallow-bot --agent <agent_id> --bot <bot_user_id>
+```
+
+| Subcommand | Purpose |
+| --- | --- |
+| `create --workspace … --agent …` | Create the agent's Slack app |
+| `create --kind link --workspace …` | Create the workspace account-linking app (use `--replace-uncertain` to replace a stuck creation) |
+| `finalize --agent …` | Resend the agent app manifest with its events request URL |
+| `list-bots --agent …` | List allowed Slack bots the agent answers |
+| `allow-bot --agent … --bot …` | Add a bot to the allowlist and write a `set_slack_allowed_bots` receipt |
+| `disallow-bot --agent … --bot …` | Remove a bot from the allowlist and write a `set_slack_allowed_bots` receipt |
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | Create, finalize, or bot command succeeded |
+| 1 | Unexpected error |
+| 2 | Usage error |
+| 3 | App Configuration Token missing or refused by Slack |
+| 4 | Agent, workspace, or created app not found |
+| 5 | Agent has no active release |
+| 6 | App is still being created (under 60 seconds) or being deleted |
+| 7 | Slack refused or could not be reached |
+| 8 | No https events URL configured (`events_url_unset`) |
+| 9 | Stored secret cannot be decrypted (`master_key_mismatch`) |
+| 10 | Bot refused or allowlist would exceed 20 bots |
+| 11 | Agent's Slack app is not installed |
 
 <a id="확인" />
 ## Verify
@@ -238,15 +351,7 @@ Reading `/v1/sessions` with each user's key must return a response within its al
 
 If the link opens on "This setup link can't be used", it was already used, is more than 24 hours old, or was replaced by running the command again. While no live admin exists, run the command again for a new link. Do not use a workspace id as the CLI owner id.
 
-If `admin bootstrap-owner` ends with `usage: bun run src/main.ts <api|metrics> | …(got admin)`, or `scripts/test-ops.sh setup-link --email …` prints only its usage, the image is from an earlier release (up to `v0.4.0`) that lacks this command. In that image, `bun run apps/control-host/src/api/setup-link.ts` (on a test-ops single server, `scripts/test-ops.sh setup-link` with no arguments) prints the link once on stdout and makes no file. The link is not bound to an email address. To create the admin without a browser, take the output into the token file instead of onto the screen, then follow [Create it without a browser](#브라우저-없이-만들기), skipping only the token step.
-
-```bash
-(umask 077 && set -C && { scripts/test-ops.sh setup-link | sed -n 's/.*#setup=//p'; } >"$DEPLOYMENT_DIR/admin-setup-token")
-(umask 077 && set -C && { kubectl -n werft exec deploy/werft-api -c api -- \
-  bun run apps/control-host/src/api/setup-link.ts | sed -n 's/.*#setup=//p'; } >admin-setup-token)
-```
-
-The first line is for a test-ops single server; the two lines below it are one command for Kubernetes. Run only the one for your installation. On a test-ops single server, a file inside the bundle directory stops the next run, so the token file goes in `DEPLOYMENT_DIR`; run the commands that follow in that directory too. If `admin-setup-token` is empty, no link came out (as happens when an admin already exists): delete the file and check the command's error.
+If `admin bootstrap-owner` ends with `usage: bun run src/main.ts <api|metrics> | …(got admin)`, or `scripts/test-ops.sh setup-link --email …` prints only its usage, the image is an old one that lacks this command. Install with the current release's images.
 
 <a id="되돌리기" />
 ## Roll back
@@ -256,4 +361,4 @@ Do not reset the installation to remove an already-created first admin. Revoke i
 <a id="다음에-읽을-곳" />
 ## Next steps
 
-[Model connections](/run-server/self-hosting/model-connections), [SDK installation](/getting-started/install).
+[Model connections](/run-server/self-hosting/model-connections), [From SDK install to first session](/getting-started/quickstart), [Connect and configure Slack](/integrations/slack).

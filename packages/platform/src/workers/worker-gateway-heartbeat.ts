@@ -5,6 +5,8 @@ import type {
   HeartbeatResponse,
   WorkerScope,
 } from "@werft-ai/contracts";
+import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
+import { AppError } from "@werft-ai/runtime-core";
 import type {
   FenceRejection,
   TokenRefusal,
@@ -25,7 +27,7 @@ export const HEARTBEAT_STATES = new Set<AttemptState>([
   "draining",
 ]);
 
-export class WorkerGatewayError extends Error {
+export class WorkerGatewayError extends AppError {
   constructor(
     readonly status: WorkerGatewayStatus,
     readonly code: ApiErrorCode,
@@ -38,7 +40,7 @@ export class WorkerGatewayError extends Error {
     // More of the refusal for the proxy, beside the reason code.
     readonly details?: Readonly<Record<string, string | null>>,
   ) {
-    super(message);
+    super(API_ERROR_DEFINITIONS[code].category, message);
   }
 }
 
@@ -68,18 +70,20 @@ export function rejected(rejection: FenceRejection): never {
 }
 
 /**
- * A 503 asking again does not mend, its reason named so the egress proxy
- * answers it as that, not as its authorizer being down.
+ * A 503 with its reason named so the egress proxy answers it as that, not as
+ * its authorizer being down. Asking again does not mend it, unless `retryable`
+ * says the proxy may ask once more.
  */
 export function unanswerable(
   message: string,
   reasonCode: string,
+  retryable = false,
 ): WorkerGatewayError {
   return new WorkerGatewayError(
     503,
     "BACKEND_UNAVAILABLE",
     message,
-    false,
+    retryable,
     undefined,
     reasonCode,
   );

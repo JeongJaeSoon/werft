@@ -87,6 +87,7 @@ import {
 } from "../limits/index.ts";
 import { payloadHash } from "../payload-hash.ts";
 import { adminContactsFrom } from "./admin-contacts.ts";
+import { budgetAccountAttention } from "./budget-account-attention.ts";
 import { egressDenialsAccess } from "./egress-denial-read.ts";
 import { fleetCounts } from "./fleet.ts";
 import { readInputLimits } from "./input-limits.ts";
@@ -115,8 +116,10 @@ import {
   agentRefsOf,
   agentRefsRowOf,
   maskAgentRefs,
+  settingsAgentOf,
   targetsHidden,
 } from "./receipt-agent-refs.ts";
+import { forkExtensionsChanged, forkNotCopied } from "./session-forks.ts";
 import { attachedRepositoriesOf } from "./session-repository.ts";
 import { deriveSessionTitle } from "./session-title.ts";
 import { pendingField, viewerFor, viewerOf } from "./session-viewer.ts";
@@ -233,29 +236,6 @@ const storageExhausted = (): SessionServiceError =>
     "The installation has no storage left for this message",
   );
 
-/**
- * The agent whose settings a receipt records: a change to the agent itself
- * or to one of its Slack bindings, read as agent.settings_read
- * (agent-rbac (b)). Null for any other receipt. A start refused for unbound
- * credentials also targets the agent, but records only what its caller
- * asked for, so it stays readable as before.
- */
-export function settingsAgentOf(receipt: ReceiptRead): string | null {
-  const target = receipt.target_ref;
-  if (!("resource" in target) || receipt.operation === "create_session") {
-    return null;
-  }
-  if (target.resource.kind === "agent") return target.resource.id;
-  if (target.resource.kind !== "surface_binding") return null;
-  const agentId = (receipt.result as { agent_id?: unknown } | null)?.agent_id;
-  // Every binding receipt names its agent; one that does not is shown to
-  // nobody rather than to everybody.
-  if (typeof agentId !== "string") {
-    throw NOT_FOUND();
-  }
-  return agentId;
-}
-
 export function callerLimitedError(
   dimension: CallerLimitDimension,
 ): SessionServiceError {
@@ -293,6 +273,8 @@ export function createSessionService(deps: {
         | "approved_at"
       >
     >;
+    // The active release of the release's agent, or null.
+    activeReleaseOf(workspaceId: string, id: string): Promise<string | null>;
     // Why a new session cannot run the release (paused or archived agent,
     // release never approved), or null.
     notRunnableReason(
@@ -484,7 +466,9 @@ export function createSessionService(deps: {
   ): Promise<
     | {
         hidden: false;
-        release: Awaited<ReturnType<typeof resolveRelease>>;
+        release: Awaited<
+          ReturnType<NonNullable<typeof deps.releases>["resolveRelease"]>
+        >;
       }
     | { hidden: true; agentId: string; releaseId: string }
   > {
@@ -510,21 +494,16 @@ export function createSessionService(deps: {
         releaseId: body.agent_release_id,
       };
     }
-    return { hidden: false, release: await resolveRelease(actor, body) };
-  }
-
-  async function resolveRelease(actor: Caller, body: CreateSessionRequest) {
-    if (!deps.releases) {
-      throw new SessionServiceError(
-        "UNSUPPORTED_CAPABILITY",
-        "This deployment does not pin sessions to agent releases",
-      );
-    }
-    // A key from before workspaces has no agents to name.
-    if ((actor.subject.principal?.workspace_id ?? null) === null) {
-      throw NOT_FOUND();
-    }
-    return deps.releases.resolveRelease(actor.ownerId, body.agent_release_id);
+    // The release sent names the agent; only a preview runs it as named.
+    const id =
+      body.preview === true
+        ? body.agent_release_id
+        : ((await deps.releases.activeReleaseOf(
+            actor.ownerId,
+            body.agent_release_id,
+          )) ?? body.agent_release_id);
+    const release = await deps.releases.resolveRelease(actor.ownerId, id);
+    return { hidden: false, release };
   }
 
   function signedInPerson(actor: Caller): boolean {
@@ -564,6 +543,136 @@ export function createSessionService(deps: {
         release_id: release.id,
       },
     );
+  }
+
+  // What each refusal a session write answers becomes, whichever write
+  // answered it; a write that words one otherwise says so where it is called.
+  const REFUSALS = {
+    conflict: idempotencyConflict,
+    not_found: NOT_FOUND,
+    revision_conflict: (result: { currentRevision: number }) =>
+      revisionConflict(result.currentRevision),
+    admission_conflict: (result: {
+      admissionState: AdmissionState;
+      currentRevision: number;
+    }) =>
+      new SessionServiceError(
+        "REVISION_CONFLICT",
+        `expected_admission_state does not match the current admission ${result.admissionState} (revision ${result.currentRevision})`,
+      ),
+    rejected: (result: {
+      admissionState: Exclude<AdmissionState, "active">;
+    }) => {
+      const rejection = ADMISSION_REJECTIONS[result.admissionState];
+      return new SessionServiceError(rejection.code, rejection.message);
+    },
+    agent_private: agentPrivateError,
+    agent_use_refused: NOT_FOUND,
+    caller_limited: (result: { dimension: CallerLimitDimension }) =>
+      callerLimitedError(result.dimension),
+    preview_refused: previewRefused,
+    superseded: () =>
+      new SessionServiceError(
+        "CONTROL_SUPERSEDED",
+        "A later turn of the session already goes on from this one",
+      ),
+    checkpoint_unavailable: (result: { reason: string }) =>
+      new SessionServiceError(
+        "CHECKPOINT_UNAVAILABLE",
+        `Session cannot be checkpointed: ${result.reason}`,
+      ),
+    awaiting_takeover: () =>
+      new SessionServiceError(
+        "TAKEOVER_REQUIRED",
+        "The person who asked for this session has left; it takes no messages until an owner takes it over",
+      ),
+    emergency_stopped: sessionEmergencyStopped,
+    source_deleted: sessionSourceDeleted,
+    actor_inactive: ACTOR_INACTIVE,
+    pin_required: () =>
+      new SessionServiceError(
+        "UNSUPPORTED_CAPABILITY",
+        "This session has no runtime spec pinned on its own model, so it cannot run again; create a new session",
+      ),
+    storage_exhausted: storageExhausted,
+    unsupported: () =>
+      new SessionServiceError(
+        "UNSUPPORTED_CAPABILITY",
+        "This session runs on a legacy pod binding that cannot be force-terminated",
+      ),
+    execution_unconfirmed: () =>
+      new SessionServiceError(
+        "RECOVERY_REQUIRED",
+        "The previous execution has not been confirmed gone; decide once its termination is observed",
+      ),
+    turn_not_unknown: (result: { turnStatus: string | null }) =>
+      result.turnStatus === null
+        ? NOT_FOUND()
+        : new SessionServiceError(
+            "REQUEST_STALE",
+            `target_turn_id names a turn whose outcome is ${result.turnStatus}, not unknown`,
+          ),
+    not_in_recovery: (result: { admissionState: AdmissionState }) =>
+      new SessionServiceError(
+        "REQUEST_STALE",
+        `Session is ${result.admissionState} with nothing to recover; a recovery close applies only to recovery_required, stopping, or a stopped session that cannot be resumed, and start_fresh only to recovery_required or a stopped session that cannot be resumed`,
+      ),
+    checkpoint_not_covering: () =>
+      new SessionServiceError(
+        "CHECKPOINT_UNAVAILABLE",
+        "No committed checkpoint reaches the target turn, so a resume would lose the confirmed work; abandon or close instead",
+      ),
+    unknown_turn_left: (result: { turnId: string }) =>
+      new SessionServiceError(
+        "RECOVERY_REQUIRED",
+        `Turn ${result.turnId} has an unknown outcome on a session with a committed checkpoint; abandon or confirm it before starting fresh`,
+      ),
+    // A claim settles within the pass that took it unless the daemon did not
+    // answer; then the next pass settles it.
+    workspace_reclaiming: WORKSPACE_RECLAIMING,
+    execution_revoked: executionRevoked,
+    not_restore_failed: (result: { admissionState: AdmissionState }) =>
+      new SessionServiceError(
+        "REQUEST_STALE",
+        `Session is ${result.admissionState} and was not stopped by failed checkpoint restores; retry_restore applies only to a recovery_required session whose RESTORE_FAILED attention reached its limit, reports incompatible_checkpoint or runtime_retired, or reports an engine that does not support the session's settings`,
+      ),
+    recovery_required: () =>
+      new SessionServiceError(
+        "RECOVERY_REQUIRED",
+        "The session needs a recovery decision, not a close; end it with a recovery close (decision: close)",
+      ),
+    budget_exceeded: () =>
+      new SessionServiceError(
+        "BUDGET_EXCEEDED",
+        "The session reached its token limit, so it cannot carry on; it can once an admin raises the limit",
+      ),
+    pause_committing: () =>
+      new SessionServiceError(
+        "PAUSE_COMMITTING",
+        "The pause has already been committed and is waiting for its execution to end; resume once the session is paused",
+      ),
+    pending_requests_open: (result: { waitingFor: number }) =>
+      new SessionServiceError(
+        "PENDING_REQUESTS_OPEN",
+        `${result.waitingFor} request(s) of the parked turn are neither answered nor expired; answer them or wait for them to expire`,
+      ),
+  };
+  type Refusal = keyof typeof REFUSALS;
+
+  /** Throws a refusal's error; any other outcome comes back, narrowed. */
+  function accepted<R extends { outcome: string }>(
+    result: R,
+    own: {
+      [K in Refusal]?: (
+        result: Extract<R, { outcome: K }>,
+      ) => SessionServiceError;
+    } = {},
+  ): Exclude<R, { outcome: Refusal }> {
+    if (Object.hasOwn(REFUSALS, result.outcome)) {
+      const outcome = result.outcome as Refusal;
+      throw (own[outcome] ?? REFUSALS[outcome])(result as never);
+    }
+    return result as Exclude<R, { outcome: Refusal }>;
   }
 
   async function detailOf(
@@ -629,16 +738,9 @@ export function createSessionService(deps: {
               reason: `The session has reached its ${reachedLimits(spend, budget)}; queued messages will not run and a pending resume will not launch`,
             }
           : null) ??
-        (budget_account_refused === null
+        (budget_account_refused == null
           ? null
-          : {
-              code: "BUDGET_EXCEEDED",
-              reason:
-                budget_account_refused === "user"
-                  ? "The requester's monthly budget account refused a model call"
-                  : "The agent team's monthly budget account refused a model call",
-              budget_owner: budget_account_refused,
-            }) ??
+          : budgetAccountAttention(budget_account_refused)) ??
         // A call its own limit refused at its open, with what is stored
         // still under it: the reserve tipped it over.
         (session_limit_refused === null
@@ -696,135 +798,38 @@ export function createSessionService(deps: {
     result: AppendMessageResult,
     agentPrivate: SessionServiceError | null,
   ): Promise<PostSessionMessageResponse | null> {
-    switch (result.outcome) {
-      case "already_queued":
-        return null;
-      case "conflict":
-        return idempotencyConflict();
-      case "agent_private":
-        throw agentPrivate ?? agentPrivateError();
-      case "caller_limited":
-        throw callerLimitedError(result.dimension);
-      case "preview_refused":
-        throw previewRefused();
-      case "not_found":
-        throw NOT_FOUND();
-      case "superseded":
-        throw new SessionServiceError(
-          "CONTROL_SUPERSEDED",
-          "A later turn of the session already goes on from this one",
-        );
-      case "rejected": {
-        const rejection = ADMISSION_REJECTIONS[result.admissionState];
-        throw new SessionServiceError(rejection.code, rejection.message);
-      }
-      case "checkpoint_unavailable":
-        throw new SessionServiceError(
-          "CHECKPOINT_UNAVAILABLE",
-          `Session cannot be checkpointed: ${result.reason}`,
-        );
-      case "awaiting_takeover":
-        throw new SessionServiceError(
-          "TAKEOVER_REQUIRED",
-          "The person who asked for this session has left; it takes no messages until an owner takes it over",
-        );
-      case "emergency_stopped":
-        throw sessionEmergencyStopped();
-      case "source_deleted":
-        if (result.sessionStopped) return sessionSourceDeleted();
-        throw sourceDeleted();
-      case "actor_inactive":
-        throw ACTOR_INACTIVE();
-      case "credential_unbound":
-        throw await credentialUnbound(
-          ownerId,
-          result.agentId,
-          result.receiptId,
-        );
-      case "pin_required":
-        throw new SessionServiceError(
+    if (result.outcome === "credential_unbound") {
+      throw await credentialUnbound(ownerId, result.agentId, result.receiptId);
+    }
+    const answer = accepted(result, {
+      agent_private: () => agentPrivate ?? agentPrivateError(),
+      source_deleted: (refused) =>
+        refused.sessionStopped ? sessionSourceDeleted() : sourceDeleted(),
+      pin_required: () =>
+        new SessionServiceError(
           "UNSUPPORTED_CAPABILITY",
           "This session has no runtime spec pinned on its own model, so it takes no more input; create a new session",
-        );
-      case "storage_exhausted":
-        throw storageExhausted();
-      default:
-        return result.response;
-    }
+        ),
+    });
+    return answer.outcome === "already_queued" ? null : answer.response;
   }
 
   function recoveryDecided(
     result: RecoveryDecisionResult,
   ): RecoveryDecisionResponse {
-    switch (result.outcome) {
-      case "conflict":
-        return idempotencyConflict();
-      case "not_found":
-        throw NOT_FOUND();
-      case "revision_conflict":
-        return revisionConflict(result.currentRevision);
-      case "rejected": {
-        const rejection = ADMISSION_REJECTIONS[result.admissionState];
-        throw new SessionServiceError(rejection.code, rejection.message);
-      }
-      case "execution_unconfirmed":
-        throw new SessionServiceError(
-          "RECOVERY_REQUIRED",
-          "The previous execution has not been confirmed gone; decide once its termination is observed",
-        );
-      case "turn_not_unknown":
-        if (result.turnStatus === null) {
-          throw NOT_FOUND();
-        }
-        throw new SessionServiceError(
-          "REQUEST_STALE",
-          `target_turn_id names a turn whose outcome is ${result.turnStatus}, not unknown`,
-        );
-      case "unsupported":
-        throw new SessionServiceError(
+    return accepted(result, {
+      unsupported: () =>
+        new SessionServiceError(
           "UNSUPPORTED_CAPABILITY",
           "This session runs on a legacy pod binding that has no recovery path",
-        );
-      case "not_in_recovery":
-        throw new SessionServiceError(
-          "REQUEST_STALE",
-          `Session is ${result.admissionState} with nothing to recover; a recovery close applies only to recovery_required, stopping, or a stopped session that cannot be resumed, and start_fresh only to recovery_required or a stopped session that cannot be resumed`,
-        );
-      case "checkpoint_not_covering":
-        throw new SessionServiceError(
-          "CHECKPOINT_UNAVAILABLE",
-          "No committed checkpoint reaches the target turn, so a resume would lose the confirmed work; abandon or close instead",
-        );
-      case "unknown_turn_left":
-        throw new SessionServiceError(
-          "RECOVERY_REQUIRED",
-          `Turn ${result.turnId} has an unknown outcome on a session with a committed checkpoint; abandon or confirm it before starting fresh`,
-        );
-      case "workspace_reclaiming":
-        throw new SessionServiceError(
+        ),
+      workspace_reclaiming: () =>
+        new SessionServiceError(
           "BACKEND_UNAVAILABLE",
           "The stopped session's workspace is being reclaimed; retry the same request shortly",
           { afterSeconds: 10 },
-        );
-      case "pin_required":
-        throw new SessionServiceError(
-          "UNSUPPORTED_CAPABILITY",
-          "This session has no runtime spec pinned on its own model, so it cannot run again; create a new session",
-        );
-      case "execution_revoked":
-        throw executionRevoked();
-      case "source_deleted":
-        throw sessionSourceDeleted();
-      case "emergency_stopped":
-        throw sessionEmergencyStopped();
-      case "not_restore_failed":
-        throw new SessionServiceError(
-          "REQUEST_STALE",
-          `Session is ${result.admissionState} and was not stopped by failed checkpoint restores; retry_restore applies only to a recovery_required session whose RESTORE_FAILED attention reached its limit, reports incompatible_checkpoint or runtime_retired, or reports an engine that does not support the session's settings`,
-        );
-      default:
-        return result.response;
-    }
+        ),
+    }).response;
   }
 
   return {
@@ -841,6 +846,11 @@ export function createSessionService(deps: {
         task?: AcceptSessionTask;
         /** As `appendMessage`'s: channels already asked about as it came. */
         placeObserved?: readonly string[];
+        /**
+         * As `AcceptSessionInput.fork`. The fork is the request, whatever
+         * `body.message` says by the time it is sent again.
+         */
+        fork?: { id: string; linkId?: string };
       },
     ): Promise<CreateSessionResponse> {
       if (
@@ -1027,7 +1037,10 @@ export function createSessionService(deps: {
       const result = await inputs.acceptInputAtomic({
         principal: actor,
         idempotencyKey: input.idempotencyKey,
-        payloadHash: payloadHash(input.body),
+        payloadHash: payloadHash(
+          input.fork === undefined ? input.body : { fork: input.fork.id },
+        ),
+        ...(input.fork === undefined ? {} : { fork: input.fork }),
         callerSubject: actor.subject,
         ...(callerLimited === null ? {} : { callerLimited }),
         ...(extensions === undefined ? {} : { extensions }),
@@ -1092,51 +1105,40 @@ export function createSessionService(deps: {
         message: input.body.message,
         limits: await inputLimits(),
       });
-      switch (result.outcome) {
-        case "conflict":
-          return idempotencyConflict();
-        // The agent turned private, or the requester left it, since the
-        // policy decided: a start answers it as a release that is not there.
-        case "agent_private":
-        case "agent_use_refused":
-          throw NOT_FOUND();
-        case "caller_limited":
-          throw callerLimitedError(result.dimension);
-        case "preview_refused":
-          throw previewRefused();
-        case "not_runnable":
-          throw notRunnable(result.reason, release);
-        case "credential_unbound":
-          throw await credentialUnbound(
-            actor.ownerId,
-            release.agent_id,
-            result.receiptId,
-          );
-        case "source_deleted":
-          throw sourceDeleted();
-        case "emergency_stopped":
-          throw sessionEmergencyStopped();
-        case "storage_exhausted":
-          throw storageExhausted();
-        case "unsupported":
-          throw (
-            extensionRefusal ??
-            new SessionServiceError(
-              "UNSUPPORTED_CAPABILITY",
-              connection === undefined
-                ? `Connection ${release.connection_id} of this release is disabled or not in this host's settings`
-                : staleRuntime
-                  ? `The release runs ${runtime?.kind ?? "an unknown runtime"} ${runtime?.version ?? ""}, which the current worker images do not ship; release the agent again`
-                  : model === undefined
-                    ? `Model ${wantedModel} is not on the model list of connection ${release.connection_id}; ${input.body.model === undefined ? "release the agent again on a model the connection offers" : "name a model the connection offers"}`
-                    : `Repository ${repositoryId} is not in this host's catalog`,
-            )
-          );
-        case "actor_inactive":
-          throw ACTOR_INACTIVE();
-        default:
-          return result.response;
+      if (result.outcome === "not_runnable") {
+        throw notRunnable(result.reason, release);
       }
+      if (result.outcome === "credential_unbound") {
+        throw await credentialUnbound(
+          actor.ownerId,
+          release.agent_id,
+          result.receiptId,
+        );
+      }
+      if (result.outcome === "fork_not_copied") {
+        throw forkNotCopied(result.status);
+      }
+      if (result.outcome === "fork_extensions_changed") {
+        throw forkExtensionsChanged();
+      }
+      return accepted(result, {
+        // The agent turned private since the policy decided: a start answers
+        // it as a release that is not there, as it does a requester who left.
+        agent_private: NOT_FOUND,
+        source_deleted: sourceDeleted,
+        unsupported: () =>
+          extensionRefusal ??
+          new SessionServiceError(
+            "UNSUPPORTED_CAPABILITY",
+            connection === undefined
+              ? `Connection ${release.connection_id} of this release is disabled or not in this host's settings`
+              : staleRuntime
+                ? `The release runs ${runtime?.kind ?? "an unknown runtime"} ${runtime?.version ?? ""}, which the current worker images do not ship; release the agent again`
+                : model === undefined
+                  ? `Model ${wantedModel} is not on the model list of connection ${release.connection_id}; ${input.body.model === undefined ? "release the agent again on a model the connection offers" : "name a model the connection offers"}`
+                  : `Repository ${repositoryId} is not in this host's catalog`,
+          ),
+      }).response;
     },
 
     async appendMessage(
@@ -1354,30 +1356,10 @@ export function createSessionService(deps: {
         reason: input.body.reason ?? input.justification ?? null,
         now: now(),
       });
-      switch (result.outcome) {
-        case "conflict":
-          return idempotencyConflict();
-        case "not_found":
-          throw NOT_FOUND();
-        case "revision_conflict":
-          return revisionConflict(result.currentRevision);
-        case "admission_conflict":
-          throw new SessionServiceError(
-            "REVISION_CONFLICT",
-            `expected_admission_state does not match the current admission ${result.admissionState} (revision ${result.currentRevision})`,
-          );
-        case "rejected": {
-          const rejection = ADMISSION_REJECTIONS[result.admissionState];
-          throw new SessionServiceError(rejection.code, rejection.message);
-        }
-        case "unsupported":
-          throw new SessionServiceError(
-            "UNSUPPORTED_CAPABILITY",
-            "This session runs on a legacy pod binding that cannot be force-terminated",
-          );
-        default:
-          return { ...result.response, external_effects_reverted: false };
-      }
+      return {
+        ...accepted(result).response,
+        external_effects_reverted: false,
+      };
     },
 
     async pauseSession(
@@ -1398,30 +1380,20 @@ export function createSessionService(deps: {
         reason: input.body.reason ?? null,
         now: now(),
       });
-      switch (result.outcome) {
-        case "conflict":
-          return idempotencyConflict();
-        case "not_found":
-          throw NOT_FOUND();
-        case "revision_conflict":
-          return revisionConflict(result.currentRevision);
-        case "rejected":
-          throw new SessionServiceError(
-            ...PAUSE_REJECTIONS[result.admissionState],
-          );
-        case "checkpoint_unavailable":
-          throw new SessionServiceError(
+      return accepted(result, {
+        rejected: (refused) =>
+          new SessionServiceError(...PAUSE_REJECTIONS[refused.admissionState]),
+        checkpoint_unavailable: () =>
+          new SessionServiceError(
             "CHECKPOINT_UNAVAILABLE",
             "No trusted committed checkpoint covers the last turn that ran, so a pause would have nothing to restore from; terminate instead",
-          );
-        case "unsupported":
-          throw new SessionServiceError(
+          ),
+        unsupported: () =>
+          new SessionServiceError(
             "UNSUPPORTED_CAPABILITY",
             "This session runs on a legacy pod binding that cannot be paused",
-          );
-        default:
-          return result.response;
-      }
+          ),
+      }).response;
     },
 
     async closeSession(
@@ -1442,35 +1414,20 @@ export function createSessionService(deps: {
         reason: input.body.reason ?? null,
         now: now(),
       });
-      switch (result.outcome) {
-        case "conflict":
-          return idempotencyConflict();
-        case "not_found":
-          throw NOT_FOUND();
-        case "revision_conflict":
-          return revisionConflict(result.currentRevision);
-        case "rejected":
-          throw new SessionServiceError(
-            ...CLOSE_REJECTIONS[result.admissionState],
-          );
-        case "recovery_required":
-          throw new SessionServiceError(
-            "RECOVERY_REQUIRED",
-            "The session needs a recovery decision, not a close; end it with a recovery close (decision: close)",
-          );
-        case "checkpoint_unavailable":
-          throw new SessionServiceError(
+      return accepted(result, {
+        rejected: (refused) =>
+          new SessionServiceError(...CLOSE_REJECTIONS[refused.admissionState]),
+        checkpoint_unavailable: () =>
+          new SessionServiceError(
             "CHECKPOINT_UNAVAILABLE",
             "No trusted committed checkpoint covers the last turn that ran, so the session cannot be closed on its work; terminate it and use a recovery close instead",
-          );
-        case "unsupported":
-          throw new SessionServiceError(
+          ),
+        unsupported: () =>
+          new SessionServiceError(
             "UNSUPPORTED_CAPABILITY",
             "This session runs on a legacy pod binding that cannot be closed",
-          );
-        default:
-          return result.response;
-      }
+          ),
+      }).response;
     },
 
     async renameSession(
@@ -1560,69 +1517,27 @@ export function createSessionService(deps: {
         now: now(),
         limits: await inputLimits(),
       });
-      switch (result.outcome) {
-        case "conflict":
-          return idempotencyConflict();
-        case "not_found":
-          throw NOT_FOUND();
-        case "revision_conflict":
-          return revisionConflict(result.currentRevision);
-        case "preview_refused":
-          throw previewRefused();
-        case "rejected":
-          throw new SessionServiceError(
-            ...RESUME_REJECTIONS[result.admissionState],
-          );
-        case "budget_exceeded":
-          throw new SessionServiceError(
-            "BUDGET_EXCEEDED",
-            "The session reached its token limit, so it cannot carry on; it can once an admin raises the limit",
-          );
-        case "recovery_required":
-          throw new SessionServiceError(
+      return accepted(result, {
+        rejected: (refused) =>
+          new SessionServiceError(...RESUME_REJECTIONS[refused.admissionState]),
+        recovery_required: (refused) =>
+          new SessionServiceError(
             "RECOVERY_REQUIRED",
-            result.unconfirmedTurnId === null
+            refused.unconfirmedTurnId === null
               ? "The previous execution has not been confirmed gone; an operator recovery decision is required"
-              : `Turn ${result.unconfirmedTurnId} has an unknown outcome; an operator recovery decision is required`,
-          );
-        case "checkpoint_unavailable":
-          throw new SessionServiceError(
+              : `Turn ${refused.unconfirmedTurnId} has an unknown outcome; an operator recovery decision is required`,
+          ),
+        checkpoint_unavailable: () =>
+          new SessionServiceError(
             "CHECKPOINT_UNAVAILABLE",
             "No committed checkpoint the session can be restored from; close it through a recovery decision or create a new session",
-          );
-        case "pause_committing":
-          throw new SessionServiceError(
-            "PAUSE_COMMITTING",
-            "The pause has already been committed and is waiting for its execution to end; resume once the session is paused",
-          );
-        case "unsupported":
-          throw new SessionServiceError(
+          ),
+        unsupported: () =>
+          new SessionServiceError(
             "UNSUPPORTED_CAPABILITY",
             "This session runs on a legacy pod binding that cannot be resumed",
-          );
-        case "workspace_reclaiming":
-          // A claim settles within the pass that took it unless the daemon
-          // did not answer; then the next pass settles it.
-          throw WORKSPACE_RECLAIMING();
-        case "pin_required":
-          throw new SessionServiceError(
-            "UNSUPPORTED_CAPABILITY",
-            "This session has no runtime spec pinned on its own model, so it cannot run again; create a new session",
-          );
-        case "execution_revoked":
-          throw executionRevoked();
-        case "source_deleted":
-          throw sessionSourceDeleted();
-        case "emergency_stopped":
-          throw sessionEmergencyStopped();
-        case "pending_requests_open":
-          throw new SessionServiceError(
-            "PENDING_REQUESTS_OPEN",
-            `${result.waitingFor} request(s) of the parked turn are neither answered nor expired; answer them or wait for them to expire`,
-          );
-        default:
-          return result.response;
-      }
+          ),
+      }).response;
     },
 
     async listSessions(

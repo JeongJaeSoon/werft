@@ -97,7 +97,7 @@ bun scripts/ui-pack-smoke.ts              # 빈 Vite+React 앱에 설치해 렌�
 키트 요소에 거는 preflight 대체 규칙은 `src/foundations/scoped-preflight.css` 한 곳에 있다. 빌드가 배포 `styles.css`에 넣는다.
 워크스페이스 `styles.css`는 import하지 않는다(콘솔은 Tailwind preflight를 쓴다).
 
-저장소 밖 앱에서 tarball을 설치해 쓰는 법은 문서 사이트의 [저장소 밖 앱에 설치](../../apps/docs/content/docs/ui/package.mdx)에 있다.
+저장소 밖 앱에서 tarball을 설치해 쓰는 법은 문서 사이트의 [외부 앱에서 @werft-ai/ui 쓰기](../../apps/docs/content/docs/ui/package.mdx)에 있다.
 
 ### 릴리스 절차
 
@@ -163,6 +163,8 @@ Tailwind에는 `theme.css`가 이어 붙인다(`--color-surface: var(--werft-col
 
 테두리는 입력칸·버튼·칩/배지·라디오 선택 카드 같은 조작 대상에만 둔다. 계정·키·App·기능·규칙 목록과 표는 외곽 프레임 없이 행 사이 선으로 구분한다(`RowList`·`GridTable`의 `framed={false}`). 안내 문단과 요약·검토 구역도 별도 테두리로 감싸지 않는다. 오류·위험 안내는 글자·아이콘·의미 있는 배경색을 유지하며 장식 테두리만 뺀다. 대화상자·시트의 경계와 내부 입력 컨트롤은 유지한다.
 
+왼쪽 색 세로선·그라데이션·글로우·이모지 라벨·대문자 작은 라벨·알약 남발 같은 AI가 만든 티를 쓰지 않는다. 구분은 배경 톤·아이콘·제목 굵기로 하고, 얇은 전체 테두리는 앞 문단대로 조작 대상(승인 카드처럼 누를 것이 있는 상자 포함)에만 쓴다. 알약 모양은 상태 표지와 개수 배지에만 쓴다. 대화에서 내가 쓴 글은 오른쪽 말풍선, 다른 사람과 에이전트의 글은 왼쪽이다.
+
 간격은 상자 경계에서 잰다. 4·8·12·16·24·32만 쓰고 6·10은 쓰지 않는다.
 
 | 사이 | 값 |
@@ -178,7 +180,7 @@ Tailwind에는 `theme.css`가 이어 붙인다(`--color-surface: var(--werft-col
 - 화면마다 콘텐츠 왼쪽 선은 하나다. 제목, 설명, 탭 글자, 표 첫 열 글자, 카드 테두리가 같은 x에 선다. line 탭은 좌우 padding 없이 `gap-6`으로 띄워 첫 탭 글자가 선 위에 온다.
 - 목록으로 돌아가는 링크는 제목 위 줄이 아니라 `PageHeader`의 `actions`(outline sm 버튼, 왼쪽 화살표)에 둔다. 그래야 제목 y가 화면마다 같다.
 - 사이드바 머리는 topbar와 높이(`--werft-topbar-h`)와 아래 경계선이 같아 한 줄로 이어진다.
-- 표의 열은 글이면 시작, 숫자·설정 스위치·행 동작이면 끝에 붙고, 머리글은 그 열의 셀과 같은 쪽에 선다. 열마다의 규칙과 근거는 [표 정렬](https://jeongjaesoon.github.io/werft/ko/ui/tables/)에 있다.
+- 표의 열은 글이면 시작(`GridTable` `align="start"` / `Table` `default`·`text`·`nowrap`), 숫자(`align="end"` / `numeric`, `tabular-nums`)·설정 스위치(`align="end"` / `switch`)·행 동작(`align="action"` / `actions`)이면 끝에 붙고, 머리글은 그 열의 셀과 같은 쪽에 선다(가운데 정렬 금지). 짧은 열은 `max-content`, 가장 긴 글 열은 `minmax(0,1fr)`로 두고, `narrowCards`로 카드를 쌓을 때는 모든 열을 시작에 붙인다.
 - 실측은 verify 스킬의 `browser.mjs measure`와 `layout-report.mjs`로 한다([web-console.md](../../.claude/skills/verify-werft/features/web-console.md)).
 
 ## 들어 있는 것
@@ -190,7 +192,7 @@ Tailwind에는 `theme.css`가 이어 붙인다(`--color-surface: var(--werft-col
 |---|---|---|
 | foundations · `src/foundations/` | 없음 | `tokens.css`·`styles.css`·`theme.css`·`fonts.css`(+`fonts/`), `cn`, `useReducedMotion`, `useMediaQuery`, `formatTimestamp` |
 | primitives · `src/primitives/` | foundations | shadcn 항목 `Button`·`Badge`·`Card*`·`Input`·`Textarea`·`NativeSelect*`·`Checkbox`·`RadioGroup*`·`Tabs*`·`Dialog*`·`Field*`, 그리고 `Skeleton`. 도메인을 모른다. 의미 있는 상태는 `Badge`가 아니라 `StatusLabel`로 |
-| patterns · `src/patterns/` | primitives | `ConfirmDialog`·`DestructiveActionDialog`(결과 설명이 필수이고, 파괴적 동작은 이름을 입력해야 열린다), `EmptyState`, `ErrorState`(제목·할 일·원문·재시도·증거 링크. 할 일 문구는 쓰는 쪽이 준다), 페이지 틀 `PageFrame`(여백 + 1620px 가운데 열)과 그 안의 `Page`(머리 + 32px 간격 섹션), 페이지 머리 `PageHeader`(h1 + 설명 + 동작 여러 개), `Stepper`, 채팅 `ChatList`·`ChatMessage`(사람은 오른쪽 파란 말풍선, 상대는 왼쪽 글만)·`ChatToolGroup`·`ChatToolItem`(이어진 도구 호출을 한 줄로 접고 펼치면 목록), 좁은 목록 `CompactList`·`CompactRow`(끝에 값이나 버튼), 줄 수 `DiffStat`(+초록 −빨강), 목록 필터 `ListFilters`(접히는 묶음, 값마다 개수)·`AppliedFilters`(지울 수 있는 칩과 모두 지우기) |
+| patterns · `src/patterns/` | primitives | `ConfirmDialog`·`DestructiveActionDialog`(결과 설명이 필수이고, 파괴적 동작은 이름을 입력해야 열린다), `EmptyState`, `ErrorState`(제목·할 일·원문·재시도·증거 링크. 할 일 문구는 쓰는 쪽이 준다), 페이지 틀 `PageFrame`(여백 + 1620px 가운데 열)과 그 안의 `Page`(머리 + 32px 간격 섹션), 페이지 머리 `PageHeader`(h1 + 설명 + 동작 여러 개), `Stepper`, 채팅 `ChatList`·`ChatMessage`(내가 쓴 글은 오른쪽 파란 말풍선, 다른 사람과 에이전트의 글은 왼쪽)·`ChatToolGroup`·`ChatToolItem`(이어진 도구 호출을 한 줄로 접고 펼치면 목록), 좁은 목록 `CompactList`·`CompactRow`(끝에 값이나 버튼), 줄 수 `DiffStat`(+초록 −빨강), 목록 필터 `ListFilters`(접히는 묶음, 값마다 개수)·`AppliedFilters`(지울 수 있는 칩과 모두 지우기) |
 
 계약 타입을 받는 도메인 조각은 `packages/react/src/components`(`@werft-ai/react/components`)에 있다: `StatusLabel`(admission·turn·receipt·execution **네 축**을 따로 그린다), `ReceiptSummary`·`ReceiptLink`(`unknown`은 성공으로 그리지 않는다), `ApiErrorState`(`error.code`별 "할 일"을 채운 `ErrorState`), `Session*`·`Timeline`·`Message`·`Composer`·`ApprovalCard`·`ApprovalRow`·`QuestionCard`·`StageIndicator`.
 

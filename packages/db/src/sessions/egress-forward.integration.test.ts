@@ -25,8 +25,8 @@ import {
   receipts,
   sessions,
   workerCredentials,
-  workspaceEgressDestinations,
 } from "../schema.ts";
+import { fixtureEgressEntry } from "../testing/egress-entry.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
@@ -34,6 +34,7 @@ import {
   createPostgresEgressForwardBinding,
   createPostgresEgressForwardRead,
 } from "./egress-forward.ts";
+import { createPostgresEgressForwardMark } from "./forward-allowed-turn.ts";
 
 /**
  * Two first questions about one forward token on separate connections: the
@@ -127,17 +128,10 @@ integration("a forward token's first questions on PostgreSQL", () => {
       .set({ workspaceId: agent.workspaceId })
       .where(eq(sessions.id, worker.sessionId));
     // Every claimed session here is the same fixture agent's: one row serves all.
-    await db
-      .insert(workspaceEgressDestinations)
-      .values({
-        id: crypto.randomUUID(),
-        workspaceId: agent.workspaceId,
-        agentId: null,
-        host: "api.example.com",
-        port: 443,
-        network: "public",
-      })
-      .onConflictDoNothing();
+    await fixtureEgressEntry(db as unknown as Database, {
+      workspaceId: agent.workspaceId,
+      host: "api.example.com",
+    });
     const [credential] = await db
       .select({ tokenHash: workerCredentials.tokenHash })
       .from(workerCredentials)
@@ -153,6 +147,7 @@ integration("a forward token's first questions on PostgreSQL", () => {
     const service = createEgressForwardService({
       read: createPostgresEgressForwardRead(asDb()),
       binding: createPostgresEgressForwardBinding(asDb()),
+      mark: createPostgresEgressForwardMark(asDb()),
       revoked: (move) => moves.push(move),
       credentialRoute: async () => false,
       credentialHosts: async () => [],
@@ -166,6 +161,7 @@ integration("a forward token's first questions on PostgreSQL", () => {
         host: "api.example.com",
         port: 443,
         client: peer(client),
+        entryRules: false,
       });
       if (outcome.kind !== "answer") throw new Error("not judged");
       return outcome.answer.decision === "allow"

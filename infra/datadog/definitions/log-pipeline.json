@@ -6,7 +6,7 @@
       "description": "Parse the JSON record emitted by @werft-ai/observability; keep message as the event fallback for records predating the top-level event field.",
       "is_enabled": true,
       "filter": {
-        "query": "source:werft OR service:werft-worker"
+        "query": "source:werft OR service:werft-*"
       },
       "processors": [
         {
@@ -15,7 +15,7 @@
           "is_enabled": true,
           "source": "message",
           "samples": [
-            "{\"timestamp\":\"2026-09-27T00:00:00.000Z\",\"level\":\"warn\",\"event\":\"worker.checkpoint.result\",\"message\":\"Checkpoint capture finished\",\"fields\":{\"outcome\":\"failed\",\"reason_code\":\"finalize\"}}"
+            "{\"timestamp\":\"2026-09-27T00:00:00.000Z\",\"level\":\"warn\",\"service\":\"werft-worker\",\"version\":\"v0.6.13\",\"event\":\"worker.checkpoint.result\",\"message\":\"Checkpoint capture finished\",\"session_id\":\"ses_example\",\"turn_id\":\"3\",\"error\":{\"kind\":\"S3Error\",\"message\":\"timeout\"},\"fields\":{\"outcome\":\"failed\",\"reason_code\":\"finalize\"}}"
           ],
           "grok": {
             "support_rules": "",

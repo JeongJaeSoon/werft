@@ -46,9 +46,10 @@ scrape ごとに DB を読んで集計します。scrape 間隔を短くする�
 | `werft_sessions_waiting_for_capacity` | gauge | なし | worker Pod は起動したが入れる node がなく、開始を待っているセッション数。Kubernetes が Pod を `Unschedulable` とした場合です。Docker では、daemon が `EXECUTION_NETWORK_LIMIT` 個の worker ネットワークを抱えていて worker を作れないセッションも含みます |
 | `werft_held_replies_unanswered` | gauge | なし | 作業の判断を待っていた Slack の返信のうち、M1 が割り込むと判断したのに、10 分たっても依頼されていないターンもセッションのターンも答えていない投稿の数。0 でなければ slack ロールのログの `Slack reply M1 spoke to is left unanswered` を見ます。リンクが先に閉じて閉じたスレッドの道に進んだ投稿はログになく、この値にだけあります |
 | `werft_input_queue_oldest_age_seconds` | gauge | なし | worker が未取得の入力のうち最も古いものの経過時間。空なら 0 |
-| `werft_conversation_turns_waiting` | gauge | `class` | 会話 runtime がまだ受け取っていない会話ターンの数を優先順位の等級別に。`called`（人がエージェントを呼んだ投稿: メンション、DM、Web の入力）、`engaged`（エージェントが加わったスレッドへの返信）、`overheard`（誰も呼んでいないチャンネルの投稿）。三つの等級が常に出ます |
+| `werft_conversation_turns_waiting` | gauge | `class` | 会話 runtime がまだ受け取っていない会話ターンの数を優先順位の等級別に。`called`（人がエージェントを呼んだ投稿: メンション、DM、Web の入力）、`engaged`（エージェントが加わったスレッドへの返信）、`overheard`（誰も呼んでいないチャンネルの投稿）、`scheduled`（routine の回。サーバーが自ら実行し、待つ人はいない）。四つの等級が常に出ます |
 | `werft_conversation_turns_oldest_wait_seconds` | gauge | `class` | そのターンのうち最も長く待つターンが、その試行が列に並んでから待った秒数。待つターンがなければ 0 |
 | `werft_conversation_turns_running` | gauge | `class` | 会話 runtime がいま動かしている会話ターンの数を優先順位の等級別に |
+| `werft_conversation_overheard_unlistened_dropped_total` | counter | なし | エージェントがチャンネルを聞かなくなったため（チャンネルをオフ、聞き取りを狭める、緊急停止、チャンネルからの退出・削除・アーカイブ、会話スイッチ off、エージェントのアーカイブ、Slack アプリの削除）、判断を待っていた聞き取った投稿を判断なしで削除した数。全チャンネルの合計。チャンネルごとの数はコンソールの Slack タブの判断表に出ます |
 | `werft_input_storage_used_bytes` | gauge | なし | 保存容量の上限が数える入力 message の bytes。環境のカウンターの値 |
 | `werft_input_storage_limit_bytes` | gauge | なし | 保存容量の上限（`STORAGE_LIMIT_BYTES`）。環境の設定を読めない間はない |
 | `werft_input_storage_limit_reached` | gauge | `threshold` | 使った bytes が上限の `threshold` 分（`0.8`、`1`）以上なら 1、それ以外は 0。上限を読めない間はない。`threshold="1"` が 1 なら、上限を守る新しい入力（セッション API・Slack）は `413 STORAGE_LIMIT_EXCEEDED` で拒否される。プラットフォームが自分で書く turn は数えるだけ |
@@ -133,7 +134,7 @@ chart はアラートルールを含みません。Prometheus ルールの例は
 <a id="compose-지표와의-대응" />
 ## compose メトリクスとの対応
 
-compose の Datadog overlay は PostgreSQL custom query で類似の値を出します（[Datadog の監視基準](/run-server/self-hosting/operate/monitoring-datadog)、`infra/datadog/conf.d/postgres.d/conf.yaml`）。Kubernetes 環境ではこのメトリクスを読み取れます。
+compose の Datadog overlay は PostgreSQL custom query で類似の値を出します（[Datadog の監視基準](/run-server/self-hosting/observability#3-datadog-agent-감시-구성)、`infra/datadog/conf.d/postgres.d/conf.yaml`）。Kubernetes 環境ではこのメトリクスを読み取れます。
 
 | compose（DB query） | このメトリクス |
 |---|---|

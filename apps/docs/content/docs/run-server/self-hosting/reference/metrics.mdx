@@ -43,9 +43,10 @@ scrape마다 DB를 읽어 값을 집계한다. scrape 간격을 짧게 잡을수
 | `werft_sessions_waiting_for_capacity` | gauge | 없음 | worker Pod를 띄웠지만 들어갈 node가 없어 시작을 기다리는 세션 수. Kubernetes가 Pod를 `Unschedulable`로 둔 경우다. Docker에서는 daemon이 worker 망을 `EXECUTION_NETWORK_LIMIT`개 쥐고 있어 worker를 만들지 못한 세션도 센다 |
 | `werft_held_replies_unanswered` | gauge | 없음 | 작업의 판단을 기다리던 Slack 답글 가운데, M1이 끼어들기로 판단했는데 10분이 지나도 청하지 않은 턴도 세션 턴도 답하지 않은 글 수. 0이 아니면 slack 역할 로그의 `Slack reply M1 spoke to is left unanswered`를 본다. 링크가 먼저 닫혀 닫힌 스레드의 길로 간 글은 로그에 없고 이 값에만 있다 |
 | `werft_input_queue_oldest_age_seconds` | gauge | 없음 | worker가 아직 가져가지 않은 입력 중 가장 오래된 것의 나이. 비면 0 |
-| `werft_conversation_turns_waiting` | gauge | `class` | 대화 runtime이 아직 가져가지 않은 대화 턴 수를 우선순위 등급별로. `called`(사람이 부른 글: 멘션, DM, 웹 입력), `engaged`(에이전트가 낀 스레드의 답글), `overheard`(아무도 부르지 않은 채널 글). 세 등급이 늘 나온다 |
+| `werft_conversation_turns_waiting` | gauge | `class` | 대화 runtime이 아직 가져가지 않은 대화 턴 수를 우선순위 등급별로. `called`(사람이 부른 글: 멘션, DM, 웹 입력), `engaged`(에이전트가 낀 스레드의 답글), `overheard`(아무도 부르지 않은 채널 글), `scheduled`(routine 회차. 서버가 직접 실행하고 기다리는 사람이 없다). 네 등급이 늘 나온다 |
 | `werft_conversation_turns_oldest_wait_seconds` | gauge | `class` | 위 턴 가운데 가장 오래 기다린 턴이 그 시도가 줄에 선 뒤 기다린 초. 기다리는 턴이 없으면 0 |
 | `werft_conversation_turns_running` | gauge | `class` | 대화 runtime이 지금 돌리는 대화 턴 수를 우선순위 등급별로 |
+| `werft_conversation_overheard_unlistened_dropped_total` | counter | 없음 | 에이전트가 채널을 듣지 않게 되어(채널 끔, 듣기 줄임, 비상 정지, 채널 나감·삭제·보관, 대화 스위치 off, 에이전트 보관, Slack 앱 삭제), 판단을 기다리던 엿들은 글을 판단 없이 지운 수. 모든 채널의 합이다. 채널별 수는 콘솔 Slack 탭의 판단 표에 나온다 |
 | `werft_input_storage_used_bytes` | gauge | 없음 | 저장 한도가 세는 입력 message의 bytes. 설치의 카운터 값이다 |
 | `werft_input_storage_limit_bytes` | gauge | 없음 | 저장 한도(`STORAGE_LIMIT_BYTES`). 설치 설정을 읽지 못하는 동안은 없다 |
 | `werft_input_storage_limit_reached` | gauge | `threshold` | 쓴 bytes가 한도의 `threshold` 몫(`0.8`, `1`) 이상이면 1, 아니면 0. 한도를 읽지 못하는 동안은 없다. `threshold="1"`이 1이면 한도를 지키는 새 입력(세션 API·Slack)이 `413 STORAGE_LIMIT_EXCEEDED`로 거절된다. 플랫폼이 스스로 쓰는 turn은 세기만 한다 |
@@ -123,7 +124,7 @@ chart는 경보 규칙을 싣지 않는다. Prometheus 규칙 예시는 [지표 
 
 ## compose 지표와의 대응
 
-compose의 Datadog overlay는 PostgreSQL custom query로 비슷한 값을 낸다([Datadog 감시 기준](/run-server/self-hosting/operate/monitoring-datadog), `infra/datadog/conf.d/postgres.d/conf.yaml`). Kubernetes 설치에서는 이 지표를 읽으면 된다.
+compose의 Datadog overlay는 PostgreSQL custom query로 비슷한 값을 낸다([Datadog 감시 기준](/run-server/self-hosting/observability#3-datadog-agent-감시-구성), `infra/datadog/conf.d/postgres.d/conf.yaml`). Kubernetes 설치에서는 이 지표를 읽으면 된다.
 
 | compose(DB query) | 이 지표 |
 |---|---|

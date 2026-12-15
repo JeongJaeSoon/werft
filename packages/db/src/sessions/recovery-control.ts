@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
-import type {
-  ControlAcceptedResponse,
-  RecoveryDecisionResult as RecoveryDecisionReceiptResult,
-  RecoveryDecisionRequest,
-  ResumeReceiptResult,
+import {
+  type ControlAcceptedResponse,
+  CUT_OFF_TURN_REASONS,
+  type RecoveryDecisionResult as RecoveryDecisionReceiptResult,
+  type RecoveryDecisionRequest,
+  type ResumeReceiptResult,
 } from "@werft-ai/contracts";
 import type {
   CallerLimitDimension,
@@ -12,11 +13,7 @@ import type {
   ResumeSessionInput,
   ResumeSessionResult,
 } from "@werft-ai/platform";
-import {
-  publicStatus,
-  receiptActorOf,
-  WORKER_OWNERSHIP_LOST_REASON,
-} from "@werft-ai/platform";
+import { publicStatus, receiptActorOf } from "@werft-ai/platform";
 import { isUnsupportedFeaturesReason } from "@werft-ai/runtime-core";
 import { and, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { lockPreviewFeed, lockRequester } from "../access-control/index.ts";
@@ -46,7 +43,13 @@ import {
 } from "../schema.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { sqlLiterals } from "../sql-literals.ts";
-import { contextCoverage, contextGap, ranAfter } from "./context-gap.ts";
+import {
+  contextCoverage,
+  contextGap,
+  distinctFromEach,
+  ranAfter,
+} from "./context-gap.ts";
+import { CONTEXT_RESTART_CLEARED, retiredContext } from "./context-restart.ts";
 import {
   controlClock,
   earliestUnknownTurn,
@@ -683,7 +686,7 @@ export async function startFreshAvailable(
  * takes no decision. The plan refuses more than this reads (a workspace
  * being reclaimed, a live execution, pins, the session's admission).
  */
-export const startFreshOffered = sql<boolean>`COALESCE(${turns.status} = 'outcome_unknown' AND ${sessions.admissionState} <> 'closed' AND ${sessions.executionRevokedAt} IS NULL AND ${sessions.sourceDeletedAt} IS NULL AND (${sessions.checkpointRevision} IS NULL OR (${sessions.checkpointRevision} <= ${sessions.contextResetCheckpointRevision} AND NOT EXISTS (SELECT 1 FROM turns ran WHERE ran.session_id = ${sessions.id} AND ran.sequence > COALESCE(${sessions.contextResetTurnSequence}, 0) AND ran.status IN (${sqlLiterals(RAN_TURN_STATUSES)}) AND ran.delivery_started_at IS NOT NULL AND ran.terminal_reason IS DISTINCT FROM ${WORKER_OWNERSHIP_LOST_REASON}) AND NOT EXISTS (SELECT 1 FROM checkpoints cp JOIN turns covered ON covered.id = cp.turn_id WHERE cp.session_id = ${sessions.id} AND cp.revision = ${sessions.checkpointRevision} AND covered.sequence > COALESCE(${sessions.contextResetTurnSequence}, 0)))), false)`;
+export const startFreshOffered = sql<boolean>`COALESCE(${turns.status} = 'outcome_unknown' AND ${sessions.admissionState} <> 'closed' AND ${sessions.executionRevokedAt} IS NULL AND ${sessions.sourceDeletedAt} IS NULL AND (${sessions.checkpointRevision} IS NULL OR (${sessions.checkpointRevision} <= ${sessions.contextResetCheckpointRevision} AND NOT EXISTS (SELECT 1 FROM turns ran WHERE ran.session_id = ${sessions.id} AND ran.sequence > COALESCE(${sessions.contextResetTurnSequence}, 0) AND ran.status IN (${sqlLiterals(RAN_TURN_STATUSES)}) AND ran.delivery_started_at IS NOT NULL AND ${distinctFromEach(sql`ran.terminal_reason`, CUT_OFF_TURN_REASONS)}) AND NOT EXISTS (SELECT 1 FROM checkpoints cp JOIN turns covered ON covered.id = cp.turn_id WHERE cp.session_id = ${sessions.id} AND cp.revision = ${sessions.checkpointRevision} AND covered.sequence > COALESCE(${sessions.contextResetTurnSequence}, 0)))), false)`;
 
 /**
  * An unknown turn start_fresh runs again: it ends cancelled and its input
@@ -818,16 +821,10 @@ async function startFresh(
       leaseEpoch: sql`${sessions.leaseEpoch} + 1`,
       admissionState: "active",
       status: queued > 0 ? "queued" : "idle",
-      contextResetTurnSequence: reset.turnSequence,
-      contextResetCheckpointRevision: reset.retiredCheckpointRevision,
-      checkpointPendingReason: null,
-      checkpointPendingAttemptId: null,
-      // A fallback base is at or below the retired pointer, so it
-      // goes with it.
-      checkpointFallbackRevision: null,
-      checkpointRestoreAttemptId: null,
-      // The failing restore was of a checkpoint that is retired now.
-      ...RESTORE_FAILURES_CLEARED,
+      ...retiredContext(session, reset.turnSequence),
+      // The operator's decision restores nothing, not a workspace either,
+      // and stands in for a restart still asked for.
+      ...CONTEXT_RESTART_CLEARED,
       updatedAt: now,
       workspaceReclaimedAt: null,
     })

@@ -51,6 +51,11 @@ import {
   type TaskProposalState,
   type TaskProposalWithdrawnReason,
 } from "@werft-ai/contracts";
+import {
+  REPOSITORY_PATH_CHARS,
+  REPOSITORY_READ_KIND_VALUES,
+  type RepositoryReadKind,
+} from "@werft-ai/contracts/repository-reads";
 import type {
   ConversationTaskDraft,
   ConversationTurnSurfaceSubject,
@@ -66,6 +71,7 @@ import {
   index,
   integer,
   jsonb,
+  numeric,
   pgTable,
   primaryKey,
   text,
@@ -553,6 +559,14 @@ export const conversationTurnPermits = pgTable(
     // Beside a refusal of the account's limit, whether the month's tokens of
     // unknown price refused it too. An older image leaves it null: not too.
     unknownPriceToo: boolean("unknown_price_too"),
+    // Beside a refusal of the account's limit, the call's reserved cost when
+    // only that reserve took the account over its line, not what it spent.
+    // Null: it spent to the line, it bills nothing, or an older image wrote it.
+    refusedReserveCostUsd: numeric("refused_reserve_cost_usd", {
+      precision: 14,
+      scale: 6,
+      mode: "number",
+    }),
     // Left waiting in its provider's line or on a 429: ended so, it was no try.
     waitedOnProvider: boolean("waited_on_provider").notNull().default(false),
     // A call of it was larger than all its provider gives: it ends on that.
@@ -688,6 +702,10 @@ export const conversationTurnQueue = pgTable(
     leaseId: uuid("lease_id"),
     runtimeId: uuid("runtime_id"),
     leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
+    // The end the lease was given, kept here from its runtime's first beat
+    // on, when lease_expires_at starts to follow the beats; null on a lease
+    // never beaten for, whose lease_expires_at is still that end.
+    leaseEndsBy: timestamp("lease_ends_by", { withTimezone: true }),
     // How it ended: the holder's result, or not_taken / lease_expired.
     outcome: jsonb(),
     endedAt: timestamp("ended_at", { withTimezone: true }),
@@ -989,6 +1007,10 @@ export const judgmentChannelTallies = pgTable(
       .default(0),
     staleCount: bigint("stale_count", { mode: "number" }).notNull().default(0),
     crowded: bigint("crowded_count", { mode: "number" }).notNull().default(0),
+    /** Removed unread as the agent stopped listening to the channel. */
+    unlistenedCount: bigint("unlistened_count", { mode: "number" })
+      .notNull()
+      .default(0),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
   },
   (table) => [
@@ -1004,6 +1026,10 @@ export const judgmentChannelTallies = pgTable(
     check(
       "judgment_channel_tallies_count_check",
       sql`${table.rateLimitedCount} >= 0 AND ${table.unjudgedCount} >= 0`,
+    ),
+    check(
+      "judgment_channel_tallies_unlistened_check",
+      sql`${table.unlistenedCount} >= 0`,
     ),
     check(
       "judgment_channel_tallies_slack_check",
@@ -1212,6 +1238,65 @@ export const taskProposalSources = pgTable(
     check(
       "task_proposal_sources_slack_check",
       sql`${table.teamId} ~ '^[A-Za-z0-9_-]{1,64}$' AND ${table.channelId} ~ '^[A-Za-z0-9_-]{1,64}$' AND ${table.ts} ~ '^[0-9]{1,20}\\.[0-9]{1,20}$'`,
+    ),
+  ],
+);
+
+/**
+ * A place in a repository an agent's own turn read, as the server saw it:
+ * never what was read, nor a summary of it. One row a place, the first read
+ * of it; two line windows of one file at one commit are one place. Goes with
+ * its turn.
+ */
+export const conversationTurnRepositoryReads = pgTable(
+  "conversation_turn_repository_reads",
+  {
+    turnId: uuid("turn_id").$type<ConversationTurnId>().notNull(),
+    // The catalog id, as a task draft's repository names it.
+    repository: text().notNull(),
+    kind: text().$type<RepositoryReadKind>().notNull(),
+    path: text(),
+    number: bigint({ mode: "number" }),
+    commitSha: text("commit_sha"),
+    readAt: timestamp("read_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    foreignKey({
+      name: "conversation_turn_repository_reads_turn_fk",
+      columns: [table.turnId],
+      foreignColumns: [conversationTurns.id],
+    }).onDelete("cascade"),
+    unique("conversation_turn_repository_reads_place_key")
+      .on(
+        table.turnId,
+        table.repository,
+        table.kind,
+        table.path,
+        table.number,
+        table.commitSha,
+      )
+      .nullsNotDistinct(),
+    check(
+      "conversation_turn_repository_reads_kind_check",
+      sql`${table.kind} IN (${sql.raw(sqlList(REPOSITORY_READ_KIND_VALUES))})`,
+    ),
+    check(
+      "conversation_turn_repository_reads_place_check",
+      sql`char_length(${table.repository}) BETWEEN 1 AND 128
+        AND (${table.path} IS NULL OR char_length(${table.path}) <= ${sql.raw(String(REPOSITORY_PATH_CHARS))})
+        AND (${table.number} IS NULL OR ${table.number} > 0)
+        AND (${table.commitSha} IS NULL OR ${table.commitSha} ~ '^[0-9a-f]{40}$')`,
+    ),
+    // As repositoryReadLocationSchema has each kind.
+    check(
+      "conversation_turn_repository_reads_shape_check",
+      sql`CASE ${table.kind}
+        WHEN 'tree' THEN ${table.path} IS NOT NULL AND ${table.number} IS NULL AND ${table.commitSha} IS NOT NULL
+        WHEN 'file' THEN ${table.path} IS NOT NULL AND ${table.path} <> '' AND ${table.number} IS NULL AND ${table.commitSha} IS NOT NULL
+        WHEN 'pull_request' THEN ${table.path} IS DISTINCT FROM '' AND ${table.number} IS NOT NULL AND ${table.commitSha} IS NULL
+        WHEN 'ci_status' THEN ${table.path} IS NULL AND num_nonnulls(${table.number}, ${table.commitSha}) = 1
+        ELSE ${table.path} IS NULL AND ${table.number} IS NOT NULL AND ${table.commitSha} IS NULL
+      END`,
     ),
   ],
 );

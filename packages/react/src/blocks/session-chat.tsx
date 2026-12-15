@@ -8,6 +8,7 @@ import {
   type SessionEgressDenial,
   stoppedBackgroundCommands,
   TURN_EMERGENCY_STOPPED_REASON,
+  TURN_WORKER_GONE_REASON,
   TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
   type TurnSummary,
   unrestoredPathsOf,
@@ -63,6 +64,8 @@ export type ChatItem =
        */
       readonly ownershipLost?: string;
       readonly emergencyStopped?: boolean;
+      /** Its worker went away with no word: the notice gives no cause. */
+      readonly workerGone?: boolean;
     }
   | {
       readonly kind: "tool";
@@ -363,6 +366,7 @@ export function chatItems(
         ownershipLost: turn.turn_id,
         emergencyStopped:
           turn.terminal_reason === TURN_EMERGENCY_STOPPED_REASON,
+        workerGone: turn.terminal_reason === TURN_WORKER_GONE_REASON,
       });
     }
   }
@@ -717,10 +721,17 @@ export function SessionChat({
                         {t(
                           item.emergencyStopped
                             ? "session.event.emergencyStopped"
-                            : "session.event.workerOwnershipLost",
+                            : item.workerGone
+                              ? "session.event.workerGone"
+                              : "session.event.workerOwnershipLost",
                         )}
                       </span>
                       {lostTurnAction?.(item.ownershipLost)}
+                      {item.workerGone ? (
+                        <span className="text-muted-foreground">
+                          {t("session.event.workerGoneNote")}
+                        </span>
+                      ) : null}
                     </div>
                   ) : item.error ? (
                     <span className="whitespace-pre-wrap">{item.text}</span>

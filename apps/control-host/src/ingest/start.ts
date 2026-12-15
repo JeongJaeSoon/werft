@@ -2,13 +2,19 @@
 // piece below the Bun.serve call is injected, so a separate process can build
 // the same thing from the same ports.
 
-import type { ContentMode, TracingSettings } from "@werft-ai/observability";
+import { TRACE_INGEST_REQUEST_BYTES_MAX } from "@werft-ai/contracts";
+import type {
+  ContentSettings,
+  IngestSizes,
+  TracingSettings,
+} from "@werft-ai/observability";
 import type { AmbiguousPathGuard } from "../api/ambiguous-path.ts";
 import type { ListenerLogger } from "../api/listener-problem.ts";
 import { ForwardQueue } from "./forward-queue.ts";
 import { createIngestHandler } from "./listener.ts";
 import type {
   AttemptAuthenticator,
+  ConversationRuntimeLane,
   DropCounter,
   SpanSink,
   TurnTraceDirectory,
@@ -16,7 +22,8 @@ import type {
 } from "./ports.ts";
 
 // Requests read or checked at once. Each holds at most one request body, so
-// this bounds the listener's memory at maxConcurrent * maxRequestBytes.
+// this bounds the listener's memory at maxConcurrent times the request size
+// the settings take.
 const MAX_CONCURRENT = 8;
 const QUEUE_CLOSE_MS = 3_000;
 
@@ -29,7 +36,10 @@ export interface IngestListener {
 }
 
 export interface StartIngestDeps {
-  readonly settings: Pick<TracingSettings, "ingest" | "content">;
+  readonly settings: Pick<TracingSettings, "ingest">;
+  /** The installation settings, read at each request. */
+  readonly sizes: () => Promise<IngestSizes>;
+  readonly content: () => Promise<ContentSettings>;
   readonly authenticator: AttemptAuthenticator;
   readonly turns: TurnTraceDirectory;
   readonly sink: SpanSink;
@@ -37,13 +47,14 @@ export interface StartIngestDeps {
   readonly drops: DropCounter;
   /** 0 asks the OS for a free port. */
   readonly port?: number;
-  readonly contentMode?: () => ContentMode;
   readonly guard: AmbiguousPathGuard;
   readonly logger: ListenerLogger;
+  /** Absent while the conversation runtime is off. */
+  readonly conversationRuntime?: ConversationRuntimeLane;
 }
 
 export function startIngestListener(deps: StartIngestDeps): IngestListener {
-  const { ingest, content } = deps.settings;
+  const { ingest } = deps.settings;
   const queue = new ForwardQueue(deps.sink, deps.drops);
   const handler = createIngestHandler({
     authenticator: deps.authenticator,
@@ -51,21 +62,22 @@ export function startIngestListener(deps: StartIngestDeps): IngestListener {
     queue,
     masker: deps.masker,
     drops: deps.drops,
-    contentMode: deps.contentMode ?? (() => content.mode),
+    sizes: deps.sizes,
+    contentMode: () => deps.content().then(({ mode }) => mode),
     logger: deps.logger,
+    ...(deps.conversationRuntime === undefined
+      ? {}
+      : { conversationRuntime: deps.conversationRuntime }),
     limits: {
-      maxRequestBytes: ingest.maxRequestBytes,
-      maxBytesPerMinute: ingest.maxBytesPerMinute,
-      maxBytesPerTrace: ingest.maxBytesPerTrace,
       fencedGraceSec: ingest.fencedGraceSec,
       maxConcurrent: MAX_CONCURRENT,
     },
   });
   const server = Bun.serve({
     port: deps.port ?? ingest.port,
-    // Bun cuts a larger body before the handler runs; this is the only
-    // place the ingest limit is set, apart from the public API's own.
-    maxRequestBodySize: ingest.maxRequestBytes,
+    // Bun cuts a body past the most any setting takes before the handler
+    // runs; the handler holds each request to the setting as it stands.
+    maxRequestBodySize: TRACE_INGEST_REQUEST_BYTES_MAX,
     fetch: deps.guard.front("telemetry-ingest", handler),
   });
   return {

@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
   apiErrorResponseSchema,
+  CONVERSATION_RUNTIME_ROUTES,
+  CONVERSATION_TURN_BEAT_LEASE_MS,
   CONVERSATION_TURN_LEASE_MS,
   type ConversationRuntimeTurn,
   conversationIdSchema,
@@ -51,8 +53,10 @@ function harness() {
     },
   };
   let clock = Date.parse("2026-11-24T00:00:00.000Z");
+  let earlierReads: string[] = [];
   const turns = createConversationRuntimeTurns({
     queue: createMemoryConversationTurnQueue(),
+    earlierReads: async () => earlierReads,
     now: () => new Date(clock),
     sleep: async (ms) => {
       clock += ms;
@@ -157,6 +161,10 @@ function harness() {
     answerDecisions(answer: typeof decideAnswer) {
       decideAnswer = answer;
     },
+    /** What an earlier try of every turn's input read. */
+    earlierTryRead(names: string[]) {
+      earlierReads = names;
+    },
     advance(ms: number) {
       clock += ms;
     },
@@ -222,6 +230,37 @@ describe("the conversation runtime's routes", () => {
     expect((await h.turns.runtimeReport())?.turnsAtOnce).toBe(30);
   });
 
+  test("a new runtime's first poll ends the turn the one before it held, and a poll without it does not; anything but true or false is refused", async () => {
+    const h = harness();
+    const turnId = await h.enqueue();
+    expect((await h.next())?.turn_id).toBe(turnId);
+    const newRuntime = crypto.randomUUID();
+    const poll = (firstPoll: unknown) =>
+      h.post("/conversation-runtime/next-turn", CURRENT, {
+        runtime_id: newRuntime,
+        first_poll: firstPoll,
+      });
+
+    expect(await h.next(CURRENT, newRuntime)).toBeNull();
+    expect((await poll(false)).status).toBe(200);
+    for (const refused of ["true", 1, null]) {
+      expect(await errorOf(await poll(refused))).toEqual({
+        status: 400,
+        code: "BAD_REQUEST",
+      });
+    }
+    // On the clock the polls ran at, long before the lease's end.
+    const outcome = () =>
+      h.turns.queue.outcome(turnId, new Date("2026-11-24T00:00:00.000Z"));
+    expect(await outcome()).toBe("pending");
+
+    expect((await poll(true)).status).toBe(200);
+    expect(await outcome()).toEqual({
+      outcome: "failed",
+      reason: "lease_expired",
+    });
+  });
+
   test("an agent's own turn hands propose_task only to a runtime that said it knows it; one that said nothing gets reply and no_reply", async () => {
     const h = harness();
     const tools = ["reply", "no_reply", "propose_task"] as const;
@@ -262,6 +301,43 @@ describe("the conversation runtime's routes", () => {
     expect(Object.hasOwn(body.turn, "decision_tools")).toBe(false);
   });
 
+  test("a retry names what an earlier try read only to a runtime that says it takes reads_first; a field name not known here is passed over, and anything but a list of names is refused", async () => {
+    const h = harness();
+    h.earlierTryRead(["read_thread", "read_turns"]);
+    const take = async (body: Record<string, unknown>) => {
+      await h.enqueue();
+      const response = await h.post(
+        "/conversation-runtime/next-turn",
+        CURRENT,
+        { runtime_id: runtimeId, ...body },
+      );
+      expect(response.status).toBe(200);
+      return ((await response.json()) as { turn: Record<string, unknown> })
+        .turn;
+    };
+    const silent = await take({});
+    for (const turn of [silent, await take({ takes: ["later_field"] })]) {
+      expect(Object.hasOwn(turn, "reads_first")).toBe(false);
+      expect(Object.keys(turn)).toEqual(Object.keys(silent));
+    }
+    const named = await take({ takes: ["later_field", "reads_first"] });
+    expect(named.reads_first).toEqual(["read_thread", "read_turns"]);
+    expect(
+      conversationNextTurnResponseSchema.safeParse({ turn: named }),
+    ).toEqual(expect.objectContaining({ success: true }));
+
+    for (const takes of ["reads_first", [""], [7], null]) {
+      expect(
+        await errorOf(
+          await h.post("/conversation-runtime/next-turn", CURRENT, {
+            runtime_id: runtimeId,
+            takes,
+          }),
+        ),
+      ).toEqual({ status: 400, code: "BAD_REQUEST" });
+    }
+  });
+
   test("the bearer being rotated out is taken beside the current one", async () => {
     const h = harness();
     const turnId = await h.enqueue();
@@ -297,12 +373,72 @@ describe("the conversation runtime's routes", () => {
     expect(await h.next()).toBeNull();
   });
 
-  test("no bearer is 401, and a session worker's credential is 403 on both routes", async () => {
+  test("a beat answers the turns its runtime holds no longer, by the API's clock: none while it beats, another runtime's all, and a lease not beaten for 30 s, whose report then finds the turn closed", async () => {
+    const h = harness();
+    await h.enqueue();
+    const turn = await h.next();
+    if (turn === null) throw new Error("no turn");
+    const beat = async (id: string = runtimeId) => {
+      const response = await h.post(
+        "/conversation-runtime/heartbeat",
+        CURRENT,
+        {
+          runtime_id: id,
+          leases: [{ turn_id: turn.turn_id, lease_id: turn.lease_id }],
+        },
+      );
+      return [response.status, await response.json()];
+    };
+
+    expect(await beat()).toEqual([200, { lost: [] }]);
+    h.advance(CONVERSATION_TURN_BEAT_LEASE_MS - 1);
+    expect(await beat()).toEqual([200, { lost: [] }]);
+    expect(await beat(crypto.randomUUID())).toEqual([
+      200,
+      { lost: [turn.turn_id] },
+    ]);
+    h.advance(CONVERSATION_TURN_BEAT_LEASE_MS);
+    expect(await beat()).toEqual([200, { lost: [turn.turn_id] }]);
+    expect(await errorOf(await h.report(turn))).toEqual({
+      status: 409,
+      code: "REQUEST_EXPIRED",
+    });
+  });
+
+  test("a beat names its runtime and at least one lease, and nothing else: one with no lease, an unknown field or a time of the runtime's is refused", async () => {
+    const h = harness();
+    await h.enqueue();
+    const turn = await h.next();
+    if (turn === null) throw new Error("no turn");
+    const lease = { turn_id: turn.turn_id, lease_id: turn.lease_id };
+    const at = new Date().toISOString();
+    for (const refused of [
+      { runtime_id: runtimeId, leases: [] },
+      { leases: [lease] },
+      { runtime_id: runtimeId, leases: [lease], unknown: true },
+      { runtime_id: runtimeId, leases: [lease], at },
+      { runtime_id: runtimeId, leases: [{ ...lease, at }] },
+      {
+        runtime_id: runtimeId,
+        leases: [{ ...lease, lease_expires_at: turn.lease_expires_at }],
+      },
+    ]) {
+      expect([
+        refused,
+        await errorOf(
+          await h.post("/conversation-runtime/heartbeat", CURRENT, refused),
+        ),
+      ]).toEqual([refused, { status: 400, code: "BAD_REQUEST" }]);
+    }
+  });
+
+  test("no bearer is 401, and a session worker's credential is 403 on every route", async () => {
     const h = harness();
     await h.enqueue();
     for (const path of [
       "/conversation-runtime/next-turn",
       "/conversation-runtime/turn-result",
+      "/conversation-runtime/heartbeat",
       "/conversation-runtime/read-tool",
       "/conversation-runtime/decision-tool",
     ]) {
@@ -438,6 +574,140 @@ describe("the conversation runtime's routes", () => {
       h.answerReads({ outcome });
       expect(await errorOf(await read(call))).toEqual({ status, code });
     }
+  });
+
+  test("a repository read call carries a served tool and its arguments to the service; a tool off the list, a foreign argument or a hidden character is refused before it", async () => {
+    const h = harness();
+    const call = {
+      runtime_id: runtimeId,
+      turn_id: crypto.randomUUID(),
+      lease_id: crypto.randomUUID(),
+    };
+    const read = (body: Record<string, unknown>) =>
+      h.post("/conversation-runtime/read-tool", CURRENT, { ...call, ...body });
+    const file = {
+      tool: "read_repository_file",
+      args: { repository: "web", path: "src/a.ts", from_line: 3 },
+    };
+
+    const answered = await read(file);
+    expect([answered.status, await answered.json()]).toEqual([
+      200,
+      { outcome: "read", text: "{}" },
+    ]);
+    expect(h.readCalls).toEqual([
+      {
+        runtimeId: call.runtime_id,
+        turnId: call.turn_id,
+        leaseId: call.lease_id,
+        tool: "read_repository_file",
+        args: { repository: "web", path: "src/a.ts", from_line: 3 },
+      },
+    ]);
+
+    for (const reason of [
+      "tool_not_allowed",
+      "channel_not_bound",
+      "external_shared_channel",
+      "audience_unconfirmed",
+      "blocked_path",
+      "repository_not_allowed",
+    ] as const) {
+      h.answerReads({ outcome: "refused", reason });
+      const refused = await read({ tool: "list_repositories", args: {} });
+      expect([refused.status, await refused.json()]).toEqual([
+        200,
+        { outcome: "refused", reason },
+      ]);
+    }
+
+    const served = h.readCalls.length;
+    for (const body of [
+      { tool: "read_ci_log", args: { repository: "web", run_id: 9 } },
+      { tool: "toString", args: {} },
+      { tool: "__proto__", args: {} },
+      { tool: "read_repository_file" },
+      {
+        tool: "read_repository_file",
+        args: { repository: "web\u0000", path: "a.ts" },
+      },
+      {
+        tool: "read_repository_file",
+        args: { repository: "web", path: "../a.ts" },
+      },
+      {
+        tool: "read_repository_file",
+        args: { repository: "web", path: "a.ts", ref: "main" },
+      },
+      {
+        tool: "read_pull_request",
+        args: { repository: "web", number: 7, path: "a.ts" },
+      },
+    ]) {
+      expect((await errorOf(await read(body))).status).toBe(400);
+    }
+    expect(h.readCalls).toHaveLength(served);
+
+    // A runtime that holds no lease of the turn reads no repository.
+    for (const [outcome, status, code] of [
+      ["unknown_turn", 404, "NOT_FOUND"],
+      ["not_holder", 403, "FORBIDDEN"],
+      ["lease_expired", 409, "REQUEST_EXPIRED"],
+    ] as const) {
+      h.answerReads({ outcome });
+      expect(await errorOf(await read(file))).toEqual({ status, code });
+    }
+  });
+
+  test("arguments the runtime's protocol lets through and the conversations contract does not take are refused before the service: 400, and nothing is served", async () => {
+    const h = harness();
+    const call = {
+      runtime_id: runtimeId,
+      turn_id: crypto.randomUUID(),
+      lease_id: crypto.randomUUID(),
+    };
+    for (const read of [
+      // A pull request's patch is not read yet.
+      {
+        tool: "read_pull_request",
+        args: { repository: "web", number: 7, path: "src/a.ts" },
+      },
+      // A field the tool does not have.
+      {
+        tool: "read_repository_file",
+        args: { repository: "web", path: "a.ts", ref: "main" },
+      },
+      { tool: "list_repositories", args: { repository: "web" } },
+      // A control character in the repository id.
+      {
+        tool: "read_repository_file",
+        args: { repository: "web\u0000", path: "a.ts" },
+      },
+      { tool: "read_repository_tree", args: { repository: "\u0000" } },
+      // A path that climbs out, and a missing argument.
+      {
+        tool: "read_repository_file",
+        args: { repository: "web", path: "../a.ts" },
+      },
+      { tool: "read_repository_file", args: { repository: "web" } },
+    ]) {
+      // The protocol alone takes each of them.
+      expect(
+        CONVERSATION_RUNTIME_ROUTES["/read-tool"].request.safeParse({
+          ...call,
+          ...read,
+        }).success,
+      ).toBe(true);
+      const refused = await h.post("/conversation-runtime/read-tool", CURRENT, {
+        ...call,
+        ...read,
+      });
+      expect(await errorOf(refused)).toEqual({
+        status: 400,
+        code: "BAD_REQUEST",
+      });
+    }
+    expect(h.readCalls).toEqual([]);
   });
 
   describe("a turn's tool calls only read", () => {

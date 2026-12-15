@@ -5,12 +5,14 @@ export * from "./action/schema.ts";
 export * from "./agents/schema.ts";
 export * from "./checkpoints/schema.ts";
 export * from "./conversations/schema.ts";
+export * from "./conversations/schema-follow-ups.ts";
 export * from "./extensions/bundles/schema.ts";
 export * from "./extensions/mcp/schema.ts";
 export * from "./extensions/skills/schema.ts";
 export * from "./github/schema.ts";
 export * from "./limits/schema.ts";
 export * from "./memory/schema.ts";
+export * from "./routines/schema.ts";
 export {
   AUDIENCE_KIND_VALUES,
   admissionState,
@@ -26,5 +28,6 @@ export * from "./sessions/schema.ts";
 export * from "./sessions/schema-achievements.ts";
 export * from "./sessions/schema-cleanups.ts";
 export * from "./sessions/schema-executions.ts";
+export * from "./sessions/schema-forks.ts";
 export * from "./surface/schema.ts";
 export * from "./usage/schema.ts";

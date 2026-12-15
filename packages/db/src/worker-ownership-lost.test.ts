@@ -16,6 +16,8 @@ import { fromDbNow } from "./db-clock.ts";
 import {
   createPostgresPendingRequests,
   createPostgresSchedulerStore,
+  createPostgresSessionControl,
+  createPostgresTurnInterrupts,
   createPostgresWorkerUnitOfWork,
 } from "./index.ts";
 import * as schema from "./schema.ts";
@@ -31,7 +33,9 @@ import {
   unassignedSessions,
   workerLaunches,
 } from "./schema.ts";
+import { contextGapAttention } from "./sessions/context-gap.ts";
 import { CUT_OFF_INPUT_LINE } from "./sessions/cut-off-input.ts";
+import { revokeExecutionAtomic } from "./sessions/execution-revocation.ts";
 import { reconcileExpiredLeases } from "./sessions/lease-reconcile.ts";
 import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
 import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
@@ -42,11 +46,12 @@ import { claimedSession } from "./testing/sessions.ts";
 import { testSessionCatalog } from "./testing/spec-pins.ts";
 
 /**
- * A turn whose worker lost its lease. The turn fails with
- * `worker_ownership_lost` and the session stays, only when both halves are
- * there: the scheduler saw the worker exit as one that gave its lease up, and
- * that lease has run out. With either half missing nothing changes from
- * before: the turn is `outcome_unknown` and an operator decides.
+ * A turn whose worker went away. The turn fails with `worker_ownership_lost`
+ * and the session stays when both halves are there: the scheduler saw the
+ * worker exit as one that gave its lease up, and that lease has run out.
+ * With either half missing the turn fails as `worker_gone` and the session
+ * stays just the same, unless a person asked for the stop the exit ends:
+ * then the turn is `outcome_unknown` and an operator decides, as before.
  */
 
 const OWNER = testCaller("00000000-0000-4000-8000-00000000000b");
@@ -120,6 +125,29 @@ function seenGone(executionId: string, endReason?: string) {
     now: new Date(),
     ...(endReason === undefined ? {} : { endReason }),
   });
+}
+
+async function revisionOf(sessionId: string) {
+  const [row] = await db
+    .select({ revision: sessions.revision })
+    .from(sessions)
+    .where(eq(sessions.id, sessionId));
+  if (!row) throw new Error("session vanished");
+  return row.revision;
+}
+
+/** A person's terminate of the session, accepted and waiting on the exit. */
+async function terminateAsked(sessionId: string) {
+  const asked = await createPostgresSessionControl(db).terminateAtomic({
+    principal: OWNER,
+    sessionId,
+    idempotencyKey: crypto.randomUUID(),
+    payloadHash: "terminate",
+    expectedRevision: await revisionOf(sessionId),
+    reason: "operator",
+    now: new Date(),
+  });
+  expect(asked.outcome).toBe("accepted");
 }
 
 async function append(sessionId: string, message: string) {
@@ -205,6 +233,11 @@ const LOST_TURN = {
   reason: WORKER_OWNERSHIP_LOST_REASON,
   unknown: false,
 };
+const GONE_TURN = {
+  status: "failed",
+  reason: "worker_gone",
+  unknown: false,
+};
 const UNKNOWN_TURN = {
   status: "outcome_unknown",
   reason: "execution_gone",
@@ -219,7 +252,8 @@ const HELD = {
 } as const;
 
 describe("a running turn whose execution is seen gone: the worker's word x its lease", () => {
-  // Every combination of the two halves. Only the first takes the new path.
+  // Every combination of the two halves. Only the first is a lost lease; a
+  // worker that went away with no word is gone, its lease run out or not.
   const TABLE = [
     {
       word: true,
@@ -234,24 +268,24 @@ describe("a running turn whose execution is seen gone: the worker's word x its l
       word: false,
       lease: "expired",
       result: RELEASED,
-      turn: UNKNOWN_TURN,
-      session: HELD,
-      receipt: { status: "unknown", code: "RECOVERY_REQUIRED" },
+      turn: GONE_TURN,
+      session: KEPT,
+      receipt: { status: "failed", code: "WORKER_OWNERSHIP_LOST" },
       attempt: { state: "lost", endReason: "execution_gone" },
     },
     {
       word: false,
       lease: "live",
       result: RELEASED,
-      turn: UNKNOWN_TURN,
-      session: HELD,
-      receipt: { status: "unknown", code: "RECOVERY_REQUIRED" },
+      turn: GONE_TURN,
+      session: KEPT,
+      receipt: { status: "failed", code: "WORKER_OWNERSHIP_LOST" },
       attempt: { state: "lost", endReason: "execution_gone" },
     },
   ] as const;
 
   for (const row of TABLE) {
-    test(`word ${row.word ? "kept" : "absent"}, lease ${row.lease}: turn ${row.turn.status}, session ${row.session.admission}`, async () => {
+    test(`word ${row.word ? "kept" : "absent"}, lease ${row.lease}: turn ${row.turn.status} (${row.turn.reason}), session ${row.session.admission}`, async () => {
       const worker = await runningTurn();
       await leaseEndsIn(
         worker.attemptId,
@@ -274,8 +308,8 @@ describe("a running turn whose execution is seen gone: the worker's word x its l
       expect(after.receipts).toEqual([row.receipt]);
       expect(after.attempt).toEqual(row.attempt);
       expect(after.slotReleased).toBe(true);
-      // A lost turn leaves the queue; an unknown one keeps its head.
-      expect(after.queueRows).toBe(row.turn === LOST_TURN ? 0 : 1);
+      // A turn its worker's going away failed leaves the queue.
+      expect(after.queueRows).toBe(0);
       // Nothing runs either turn again by itself.
       expect(after.signalled).toBe(false);
     });
@@ -341,7 +375,9 @@ describe("after the word is recorded", () => {
       phase: "idle",
       admission_state: "active",
       code: "WORKER_OWNERSHIP_LOST",
-      message: expect.any(String),
+      terminal_reason: "worker_ownership_lost",
+      message:
+        "the worker lost its lease before the turn was finalized; the session goes on from its last checkpoint",
       failed_turn_count: 1,
     });
   });
@@ -386,7 +422,9 @@ describe("a kill asked of the execution", () => {
       .set({ desiredState: "terminated" })
       .where(eq(executions.id, executionId));
 
-  test("is not held up by a live lease: the exit settles at once, the turn unknown as before", async () => {
+  // The execution's kill alone says nothing of who asked: the lease sweep
+  // writes it as a person's terminate does.
+  test("is not held up by a live lease: the exit settles at once, the turn failed as gone", async () => {
     const worker = await runningTurn();
     await leaseEndsIn(worker.attemptId, 60_000);
     await killAsked(worker.executionId);
@@ -395,8 +433,8 @@ describe("a kill asked of the execution", () => {
       await seenGone(worker.executionId, WORKER_LEASE_LOST_END_REASON),
     ).toEqual(RELEASED);
     const after = await stateOf(worker.sessionId);
-    expect(after.turns).toEqual([UNKNOWN_TURN]);
-    expect(after.session).toEqual(HELD);
+    expect(after.turns).toEqual([GONE_TURN]);
+    expect(after.session).toEqual(KEPT);
   });
 
   test("by the lease sweep still takes the new path when its look carries the worker's word", async () => {
@@ -475,7 +513,8 @@ describe("the word kept before the exited resource is removed", () => {
 });
 
 describe("a lease that ran out with no word from the worker", () => {
-  test("the sweep records lease_expired and the turn is unknown, as before", async () => {
+  // A node gone: the sweep asks for the kill, and no person did.
+  test("the sweep records lease_expired and the turn fails as gone, the session kept", async () => {
     const worker = await runningTurn();
     await leaseEndsIn(worker.attemptId, -1_000);
 
@@ -487,8 +526,15 @@ describe("a lease that ran out with no word from the worker", () => {
 
     expect(await seenGone(worker.executionId)).toEqual(RELEASED);
     const after = await stateOf(worker.sessionId);
-    expect(after.turns).toEqual([UNKNOWN_TURN]);
-    expect(after.session).toEqual(HELD);
+    expect(after.turns).toEqual([GONE_TURN]);
+    expect(after.session).toEqual(KEPT);
+    expect(after.attempt).toEqual({
+      state: "lost",
+      endReason: "lease_expired",
+    });
+    expect(after.receipts).toEqual([
+      { status: "failed", code: "WORKER_OWNERSHIP_LOST" },
+    ]);
   });
 
   test("an attempt that already ended does not take the sweep's limit away from a live one", async () => {
@@ -505,6 +551,246 @@ describe("a lease that ran out with no word from the worker", () => {
     expect((await stateOf(live.sessionId)).attempt).toEqual({
       state: "lost",
       endReason: "lease_expired",
+    });
+  });
+});
+
+describe("a worker that went away with no word, where no person asked for the stop", () => {
+  const scheduler = () =>
+    createPostgresSchedulerStore(db, {
+      sessionBudget: { costUsd: 1_000, tokens: null },
+      connectForLock: async () => {
+        throw new Error("not used");
+      },
+    });
+
+  test("the stream says the turn failed and the session stays, with the gone worker's own reason and words", async () => {
+    const worker = await runningTurn();
+
+    expect(await seenGone(worker.executionId)).toEqual(RELEASED);
+
+    expect(await statusEvents(worker.sessionId)).toContainEqual({
+      phase: "idle",
+      admission_state: "active",
+      code: "WORKER_OWNERSHIP_LOST",
+      terminal_reason: "worker_gone",
+      message:
+        "the worker went away before the turn was finalized; the session goes on from its last checkpoint",
+      failed_turn_count: 1,
+    });
+    const [receipt] = await db
+      .select({ status: receipts.status, error: receipts.error })
+      .from(receipts);
+    expect(receipt).toEqual({
+      status: "failed",
+      error: {
+        code: "WORKER_OWNERSHIP_LOST",
+        message:
+          "the worker went away before the turn was finalized; the session goes on from its last checkpoint",
+      },
+    });
+  });
+
+  test("a claimed launch asked to drain, taken down with its turn open, fails the turn as gone", async () => {
+    const worker = await runningTurn();
+    const asked = await scheduler().requestDrain(
+      { executionId: worker.executionId, generation: 1 },
+      60_000,
+    );
+    expect(asked?.busy).toBe(true);
+
+    expect(await seenGone(worker.executionId)).toEqual(RELEASED);
+
+    const after = await stateOf(worker.sessionId);
+    expect(after.turns).toEqual([GONE_TURN]);
+    expect(after.session).toEqual(KEPT);
+  });
+
+  test("a person's pause is not a stop of the turn: the turn fails as gone", async () => {
+    const worker = await runningTurn();
+    const paused = await createPostgresSessionControl(db).pauseAtomic({
+      principal: OWNER,
+      sessionId: worker.sessionId,
+      idempotencyKey: crypto.randomUUID(),
+      payloadHash: "pause",
+      expectedRevision: await revisionOf(worker.sessionId),
+      reason: null,
+      now: new Date(),
+    });
+    expect(paused.outcome).toBe("accepted");
+    expect((await stateOf(worker.sessionId)).session.admission).toBe("pausing");
+
+    expect(await seenGone(worker.executionId)).toEqual(RELEASED);
+
+    const after = await stateOf(worker.sessionId);
+    expect(after.turns).toEqual([GONE_TURN]);
+    // No checkpoint to pause on: the pause fails and the session is active.
+    expect(after.session).toEqual(KEPT);
+    expect(after.receipts).toContainEqual({
+      status: "failed",
+      code: "CHECKPOINT_UNAVAILABLE",
+    });
+  });
+
+  test("an interrupt waiting on another session's turn is no stop of this one: the turn fails as gone", async () => {
+    const worker = await runningTurn();
+    const other = await runningTurn();
+    const asked = await createPostgresTurnInterrupts(db).interruptAtomic({
+      principal: OWNER,
+      sessionId: other.sessionId,
+      idempotencyKey: crypto.randomUUID(),
+      payloadHash: "interrupt",
+      targetTurnId: "1",
+    });
+    expect(asked.outcome).toBe("accepted");
+
+    expect(await seenGone(worker.executionId)).toEqual(RELEASED);
+
+    const after = await stateOf(worker.sessionId);
+    expect(after.turns).toEqual([GONE_TURN]);
+    expect(after.session).toEqual(KEPT);
+  });
+
+  test("an interrupt of an earlier turn, settled as that turn completed, is no stop of the next: the turn fails as gone", async () => {
+    const worker = await runningTurn();
+    await append(worker.sessionId, "second input");
+    const asked = await createPostgresTurnInterrupts(db).interruptAtomic({
+      principal: OWNER,
+      sessionId: worker.sessionId,
+      idempotencyKey: crypto.randomUUID(),
+      payloadHash: "interrupt",
+      targetTurnId: "1",
+    });
+    expect(asked.outcome).toBe("accepted");
+    await gateway.finalize(worker.principal, {
+      ...worker.scope,
+      turn_id: "1",
+      finalize_key: `${worker.attemptId}:1`,
+      final_source_sequence: 0,
+      // The turn was done before the interrupt took.
+      terminal: {
+        status: "completed",
+        reason: null,
+        result: null,
+        usage: null,
+      },
+      checkpoint: null,
+    });
+    const next = await gateway.nextInput(worker.principal, worker.scope);
+    expect(next.input?.turn_id).toBe("2");
+
+    await seenGone(worker.executionId);
+
+    expect((await stateOf(worker.sessionId)).turns).toEqual([
+      { status: "completed", reason: null, unknown: false },
+      GONE_TURN,
+    ]);
+  });
+
+  // The stops a person asked for: nobody can say what the turn did, so each
+  // leaves it unknown, as before.
+  const ASKED = [
+    {
+      name: "a terminate under way",
+      ask: (worker: { sessionId: string }) => terminateAsked(worker.sessionId),
+      session: { admission: "recovery_required", status: "stopped" },
+    },
+    {
+      name: "an interrupt of the turn not yet settled",
+      ask: async (worker: { sessionId: string }) => {
+        const asked = await createPostgresTurnInterrupts(db).interruptAtomic({
+          principal: OWNER,
+          sessionId: worker.sessionId,
+          idempotencyKey: crypto.randomUUID(),
+          payloadHash: "interrupt",
+          targetTurnId: "1",
+        });
+        expect(asked.outcome).toBe("accepted");
+      },
+      session: { admission: "recovery_required", status: "failed" },
+    },
+    {
+      name: "the execution revoked",
+      ask: async (worker: { sessionId: string }) => {
+        await revokeExecutionAtomic(db, {
+          sessionId: worker.sessionId,
+          reason: "grant revoked",
+          now: new Date(),
+        });
+      },
+      session: { admission: "recovery_required", status: "stopped" },
+    },
+    {
+      name: "a close draining",
+      ask: async (worker: { sessionId: string }) => {
+        const asked = await createPostgresSessionControl(db).closeAtomic({
+          principal: OWNER,
+          sessionId: worker.sessionId,
+          idempotencyKey: crypto.randomUUID(),
+          payloadHash: "close",
+          expectedRevision: await revisionOf(worker.sessionId),
+          reason: "work is done",
+          now: new Date(),
+        });
+        expect(asked.outcome).toBe("accepted");
+        expect((await stateOf(worker.sessionId)).session.admission).toBe(
+          "closing",
+        );
+      },
+      session: { admission: "recovery_required", status: "failed" },
+    },
+    {
+      name: "a session already closed",
+      ask: (worker: { sessionId: string }) =>
+        db
+          .update(sessions)
+          .set({ admissionState: "closed", status: "stopped" })
+          .where(eq(sessions.id, worker.sessionId)),
+      session: { admission: "closed", status: "stopped" },
+    },
+  ] as const;
+
+  for (const row of ASKED) {
+    test(`${row.name}: the turn stays outcome_unknown, session ${row.session.admission}`, async () => {
+      const worker = await runningTurn();
+      await row.ask(worker);
+
+      expect(await seenGone(worker.executionId)).toEqual(RELEASED);
+
+      const after = await stateOf(worker.sessionId);
+      expect(after.turns).toEqual([UNKNOWN_TURN]);
+      expect(after.session).toEqual({ ...row.session, bound: false });
+      // An unknown turn keeps the head of the queue for the decision.
+      expect(after.queueRows).toBe(1);
+      expect(after.receipts.map((receipt) => receipt.code)).not.toContain(
+        "WORKER_OWNERSHIP_LOST",
+      );
+    });
+  }
+
+  test("a lease the worker gave up settles as lost even under an interrupt, and the interrupt's answer names that end", async () => {
+    const worker = await runningTurn();
+    const asked = await createPostgresTurnInterrupts(db).interruptAtomic({
+      principal: OWNER,
+      sessionId: worker.sessionId,
+      idempotencyKey: crypto.randomUUID(),
+      payloadHash: "interrupt",
+      targetTurnId: "1",
+    });
+    if (asked.outcome !== "accepted") throw new Error(asked.outcome);
+    await leaseEndsIn(worker.attemptId, -1_000);
+
+    await seenGone(worker.executionId, WORKER_LEASE_LOST_END_REASON);
+
+    expect((await stateOf(worker.sessionId)).turns).toEqual([LOST_TURN]);
+    // The turn failed before the interrupt took: it did nothing.
+    const [receipt] = await db
+      .select({ status: receipts.status, result: receipts.result })
+      .from(receipts)
+      .where(eq(receipts.id, asked.response.receipt_id));
+    expect(receipt).toEqual({
+      status: "succeeded",
+      result: { turn_id: "1", terminal: "failed", no_op: true },
     });
   });
 });
@@ -617,12 +903,47 @@ describe("going on from a lost turn", () => {
     ]);
   });
 
+  test("a turn its worker's going away failed is gone on from the same way: one queued turn, then superseded", async () => {
+    const worker = await runningTurn();
+    await seenGone(worker.executionId);
+    expect((await stateOf(worker.sessionId)).turns).toEqual([GONE_TURN]);
+
+    const first = await goOn(worker.sessionId, 1);
+    const second = await goOn(worker.sessionId, 1);
+    expect([first.outcome, second.outcome]).toEqual(["accepted", "replayed"]);
+    expect(await messagesOf(worker.sessionId)).toEqual([
+      { sequence: 1, message: "first input" },
+      { sequence: 2, message: "first input" },
+    ]);
+    const after = await stateOf(worker.sessionId);
+    expect(after.turns).toEqual([
+      GONE_TURN,
+      { status: "queued", reason: null, unknown: false },
+    ]);
+    expect(after.session.admission).toBe("active");
+    expect(after.signalled).toBe(true);
+
+    // A message already behind another gone turn goes on from it instead.
+    const other = await runningTurn();
+    expect((await send(other.sessionId, "m-2", "second input")).outcome).toBe(
+      "accepted",
+    );
+    await seenGone(other.executionId);
+    expect((await goOn(other.sessionId, 1)).outcome).toBe("superseded");
+    expect(await messagesOf(other.sessionId)).toEqual([
+      { sequence: 1, message: "first input" },
+      { sequence: 2, message: "second input" },
+    ]);
+  });
+
   test("a turn that did not end as a lost one has nothing to go on from", async () => {
-    // Running: not a lost turn. Unknown: the session waits on an operator
-    // and takes no input at all.
+    // Running: not a lost turn. Unknown (a person's terminate was under
+    // way): the session waits on an operator and takes no input at all.
     const worker = await runningTurn();
     expect((await goOn(worker.sessionId, 1)).outcome).toBe("not_found");
+    await terminateAsked(worker.sessionId);
     await seenGone(worker.executionId);
+    expect((await stateOf(worker.sessionId)).turns).toEqual([UNKNOWN_TURN]);
     expect((await goOn(worker.sessionId, 1)).outcome).toBe("rejected");
     // Nor a turn the session never had.
     const lost = await lostTurn();
@@ -862,6 +1183,65 @@ describe("the session after a lost turn", () => {
       `${CUT_OFF_INPUT_LINE}\n\nfirst input\n\nsecond input`,
     );
     expect((await stateOf(worker.sessionId)).session.admission).toBe("active");
+  });
+
+  test("input queued behind a turn its worker's going away failed is signalled, and the session reads queued", async () => {
+    const worker = await runningTurn();
+    await append(worker.sessionId, "second input");
+
+    await seenGone(worker.executionId);
+
+    const after = await stateOf(worker.sessionId);
+    expect(after.turns).toEqual([
+      GONE_TURN,
+      { status: "queued", reason: null, unknown: false },
+    ]);
+    expect(after.session).toEqual({
+      admission: "active",
+      status: "queued",
+      bound: false,
+    });
+    expect(after.signalled).toBe(true);
+  });
+
+  test("a turn before it that no checkpoint covers still holds the session for an operator", async () => {
+    const worker = await runningTurn();
+    await append(worker.sessionId, "second input");
+    await gateway.finalize(worker.principal, {
+      ...worker.scope,
+      turn_id: "1",
+      finalize_key: `${worker.attemptId}:1`,
+      final_source_sequence: 0,
+      terminal: {
+        status: "completed",
+        reason: null,
+        result: null,
+        usage: null,
+      },
+      checkpoint: null,
+    });
+    const next = await gateway.nextInput(worker.principal, worker.scope);
+    expect(next.input?.turn_id).toBe("2");
+
+    await seenGone(worker.executionId);
+
+    const after = await stateOf(worker.sessionId);
+    expect(after.turns).toEqual([
+      { status: "completed", reason: null, unknown: false },
+      GONE_TURN,
+    ]);
+    // The gone turn is not the gap; the completed one before it is.
+    expect(after.session).toEqual(HELD);
+    const [row] = await db
+      .select()
+      .from(sessions)
+      .where(eq(sessions.id, worker.sessionId));
+    if (!row) throw new Error("session vanished");
+    expect(await contextGapAttention(db, row)).toEqual({
+      code: "CONTEXT_GAP",
+      last_ran_turn_id: "1",
+      checkpointed_turn_id: null,
+    });
   });
 
   test("a worker with no open turn that gave its lease up settles at once, lease live or not", async () => {

@@ -7,6 +7,7 @@ import {
   test,
 } from "bun:test";
 import { PGlite } from "@electric-sql/pglite";
+import type { ConversationTurnPriorityClass } from "@werft-ai/contracts";
 import { sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { createPostgresWorkerUnitOfWork } from "../index.ts";
@@ -487,6 +488,7 @@ describe("queues", () => {
       { class: "called", waiting: 0, oldestWaitSeconds: 0, running: 0 },
       { class: "engaged", waiting: 0, oldestWaitSeconds: 0, running: 0 },
       { class: "overheard", waiting: 0, oldestWaitSeconds: 0, running: 0 },
+      { class: "scheduled", waiting: 0, oldestWaitSeconds: 0, running: 0 },
     ]);
   });
 });
@@ -494,7 +496,7 @@ describe("queues", () => {
 describe("conversation turns", () => {
   type QueueRow = {
     state: "queued" | "leased" | "ended" | "forgotten";
-    priorityClass: "called" | "engaged" | "overheard" | null;
+    priorityClass: ConversationTurnPriorityClass | null;
     agoSeconds: number;
   };
   // Only the queue's own row is under test, not the turn it points at.
@@ -539,6 +541,7 @@ describe("conversation turns", () => {
         { state: "queued", priorityClass: null, agoSeconds: 40 },
         { state: "queued", priorityClass: "engaged", agoSeconds: 12 },
         { state: "queued", priorityClass: "overheard", agoSeconds: 3 },
+        { state: "queued", priorityClass: "scheduled", agoSeconds: 7 },
         { state: "leased", priorityClass: "called", agoSeconds: 90 },
         { state: "ended", priorityClass: "engaged", agoSeconds: 600 },
         { state: "forgotten", priorityClass: "overheard", agoSeconds: 900 },
@@ -554,9 +557,12 @@ describe("conversation turns", () => {
       { class: "called", waiting: 2, running: 1 },
       { class: "engaged", waiting: 1, running: 0 },
       { class: "overheard", waiting: 1, running: 0 },
+      { class: "scheduled", waiting: 1, running: 0 },
     ]);
     // The wait is the oldest queued row's, never the leased one's 90 s.
-    const [called, engaged, overheard] = rows;
+    const [called, engaged, overheard, scheduled] = rows;
+    expect(scheduled?.oldestWaitSeconds).toBeGreaterThanOrEqual(7);
+    expect(scheduled?.oldestWaitSeconds).toBeLessThan(12);
     expect(called?.oldestWaitSeconds).toBeGreaterThanOrEqual(40);
     expect(called?.oldestWaitSeconds).toBeLessThan(90);
     expect(engaged?.oldestWaitSeconds).toBeGreaterThanOrEqual(12);
@@ -564,6 +570,39 @@ describe("conversation turns", () => {
     expect(overheard?.oldestWaitSeconds).toBeGreaterThanOrEqual(3);
     expect(overheard?.oldestWaitSeconds).toBeLessThan(12);
     await client.query("DELETE FROM conversation_turn_queue");
+  });
+});
+
+describe("overheard posts dropped as listening stopped", () => {
+  test("every channel's unlistened tally summed, other tallies left out; none reads 0", async () => {
+    await client.query("DELETE FROM judgment_channel_tallies");
+    expect((await read()).overheardUnlistenedDropped).toBe(0);
+    await client.exec("SET session_replication_role = replica");
+    try {
+      for (const [channel, unlistened, unjudged] of [
+        ["C0ONE", 3, 5],
+        ["C0TWO", 4, 0],
+        ["C0THREE", 0, 9],
+      ] as const) {
+        await client.query(
+          `INSERT INTO judgment_channel_tallies (workspace_id, agent_id,
+             slack_team_id, slack_channel_id, unlistened_count, unjudged_count,
+             updated_at)
+           VALUES ($1, $2, 'T0METRIC', $3, $4, $5, now())`,
+          [
+            crypto.randomUUID(),
+            crypto.randomUUID(),
+            channel,
+            unlistened,
+            unjudged,
+          ],
+        );
+      }
+    } finally {
+      await client.exec("SET session_replication_role = origin");
+    }
+    expect((await read()).overheardUnlistenedDropped).toBe(7);
+    await client.query("DELETE FROM judgment_channel_tallies");
   });
 });
 

@@ -4,6 +4,7 @@ import type {
   ConversationRuntimeTurn,
   ConversationTurnId,
   ConversationTurnLeaseId,
+  ConversationTurnOrigin,
   ConversationTurnPriorityClass,
   ConversationTurnRequesterKind,
   ConversationTurnResult,
@@ -68,6 +69,11 @@ export type EnqueueConversationTurn = {
   priorityClass: ConversationTurnPriorityClass;
   /** Who the turn is for, as its `conversation_turns` row says. */
   requester: { kind: ConversationTurnRequesterKind; id: string };
+  /**
+   * What wrote its `conversation_turns` row; `m2` when left out. The queue in
+   * the database reads that row instead.
+   */
+  origin?: Exclude<ConversationTurnOrigin, "web_input">;
   /** When it ends untaken, unless a runtime shows itself before. */
   takeBy: Date;
   now?: Date;
@@ -81,7 +87,8 @@ export type EnqueueConversationTurn = {
 /**
  * The conversation turns waiting for a runtime and held by one. A turn is
  * leased to one runtime at most once: it ends with that runtime's report or
- * with its lease, and is never handed out again.
+ * with its lease, and is never handed out again. A lease its runtime beats
+ * for ends sooner than its own end once the beats stop.
  */
 export interface ConversationTurnQueue {
   /**
@@ -100,7 +107,10 @@ export interface ConversationTurnQueue {
    * turn's end. Past `leaseBy` it ends `stale`. `duplicate`: that input's
    * attempt is queued already, and this turn is not. `ended`: the turn was
    * ended before it was queued (an emergency stop between its permit and
-   * here), and is not queued. A turn id queued before throws.
+   * here), and is not queued. A turn id queued before throws. A turn of any
+   * other origin than `m2` is the server's to run, never a runtime's: a
+   * runtime being there does not start its wait again, and it waits its
+   * take time only at the front of its topic's line, from when it got there.
    */
   enqueue(
     turn: QueuedConversationTurn,
@@ -109,7 +119,8 @@ export interface ConversationTurnQueue {
   /**
    * Leases a waiting turn to `runtimeId`, or null when none may go. A topic
    * has one turn out at a time, its own in the order queued; among topics
-   * the first by `leaseOrder` goes. How many turns are out at once is the
+   * the first by `leaseOrder` goes. Only an `m2` turn goes: a topic whose
+   * first open turn is of another origin hands out none until that one ends. How many turns are out at once is the
    * runtime's to say, by asking only while it has room for one; judgments
    * take none of it. A runtime may hold turns of several topics at once.
    * The turn's permit lasts from here to the lease's end, however long it
@@ -120,6 +131,34 @@ export interface ConversationTurnQueue {
     now: Date;
     leaseMs: number;
   }): Promise<ConversationRuntimeTurn | null>;
+  /**
+   * Ends every turn leased to a runtime other than `runtimeId` as
+   * `lease_expired`, as if its lease ran out at `now`: asked on a runtime
+   * process's first poll, when the runtime before it is gone and reports
+   * none of them. Answers the runtime each ended turn was leased to.
+   */
+  endHeldByOthers(input: {
+    runtimeId: ConversationRuntimeId;
+    now: Date;
+  }): Promise<string[]>;
+  /**
+   * Takes a runtime's beat for the leases it says it holds: each it does hold,
+   * its lease still running at `now`, ends `beatLeaseMs` after `now` from then
+   * on, never past the end the lease was given (a lease never beaten for runs
+   * to that end). A lease that ran out is not brought back. `lost`: the turns
+   * named that this runtime holds no longer, or never did; `expired`: those of
+   * them whose lease ran out under it (`lease_expired`), as a runtime that
+   * still beats does not expect.
+   */
+  beat(input: {
+    runtimeId: ConversationRuntimeId;
+    leases: readonly {
+      turnId: ConversationTurnId;
+      leaseId: ConversationTurnLeaseId;
+    }[];
+    now: Date;
+    beatLeaseMs: number;
+  }): Promise<{ lost: ConversationTurnId[]; expired: ConversationTurnId[] }>;
   report(input: {
     turnId: ConversationTurnId;
     leaseId: ConversationTurnLeaseId;

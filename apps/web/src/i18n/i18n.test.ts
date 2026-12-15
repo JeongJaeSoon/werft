@@ -40,6 +40,11 @@ import {
   agentCredentialsJa,
   agentCredentialsKo,
 } from "./agent-credentials.ts";
+import {
+  agentFollowUpsEn,
+  agentFollowUpsJa,
+  agentFollowUpsKo,
+} from "./agent-follow-ups.ts";
 import { agentGitHubEn, agentGitHubJa, agentGitHubKo } from "./agent-github.ts";
 import { agentListEn, agentListJa, agentListKo } from "./agent-list.ts";
 import { agentMemoryEn, agentMemoryJa, agentMemoryKo } from "./agent-memory.ts";
@@ -124,6 +129,11 @@ import {
 } from "./network-access.ts";
 import { outputsEn, outputsJa, outputsKo } from "./outputs.ts";
 import { preferencesEn, preferencesJa, preferencesKo } from "./preferences.ts";
+import {
+  sessionCleanupsEn,
+  sessionCleanupsJa,
+  sessionCleanupsKo,
+} from "./session-cleanups.ts";
 import { sessionListEn, sessionListJa, sessionListKo } from "./session-list.ts";
 import { sessionTaskEn, sessionTaskJa, sessionTaskKo } from "./session-task.ts";
 import { settingsEn, settingsJa, settingsKo } from "./settings.ts";
@@ -494,6 +504,7 @@ describe("i18n", () => {
         auditLogKo,
         outputsKo,
         sessionTaskKo,
+        sessionCleanupsKo,
         apiKeysKo,
         workspaceKo,
         workspaceMcpKo,
@@ -510,6 +521,7 @@ describe("i18n", () => {
         agentGitHubKo,
         agentAccessKo,
         agentConversationsKo,
+        agentFollowUpsKo,
         agentMemoryKo,
         memoryAccessKo,
         usageKo,
@@ -550,6 +562,7 @@ describe("i18n", () => {
         auditLogJa,
         outputsJa,
         sessionTaskJa,
+        sessionCleanupsJa,
         apiKeysJa,
         workspaceJa,
         workspaceMcpJa,
@@ -566,6 +579,7 @@ describe("i18n", () => {
         agentGitHubJa,
         agentAccessJa,
         agentConversationsJa,
+        agentFollowUpsJa,
         agentMemoryJa,
         memoryAccessJa,
         usageJa,
@@ -606,6 +620,7 @@ describe("i18n", () => {
         auditLogEn,
         outputsEn,
         sessionTaskEn,
+        sessionCleanupsEn,
         apiKeysEn,
         workspaceEn,
         workspaceMcpEn,
@@ -622,6 +637,7 @@ describe("i18n", () => {
         agentGitHubEn,
         agentAccessEn,
         agentConversationsEn,
+        agentFollowUpsEn,
         agentMemoryEn,
         memoryAccessEn,
         usageEn,

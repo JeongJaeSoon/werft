@@ -1,0 +1,191 @@
+import type {
+  RoutineSchedule,
+  RoutineSkipReason,
+  RoutineTimeZone,
+} from "@werft-ai/contracts";
+import type {
+  RoutinePausedReason,
+  RoutineRunState,
+  RoutineState,
+} from "@werft-ai/platform";
+import { sql } from "drizzle-orm";
+import {
+  bigint,
+  check,
+  foreignKey,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+import { agents, sessions, slackInstallations, workspaces } from "../schema.ts";
+import { sqlList } from "../schema-shared.ts";
+
+export const ROUTINE_STATE_VALUES = [
+  "on",
+  "paused",
+  "deleted",
+] as const satisfies readonly RoutineState[];
+export const ROUTINE_PAUSED_REASON_VALUES = [
+  "person",
+  "misses",
+] as const satisfies readonly RoutinePausedReason[];
+export const ROUTINE_RUN_STATE_VALUES = [
+  "open",
+  "ended",
+  "skipped",
+  "failed",
+] as const satisfies readonly RoutineRunState[];
+export const ROUTINE_SKIP_REASON_VALUES = [
+  "previous_run_open",
+  "server_down",
+  "failed",
+  "agent_stopped",
+  "no_agent_admin",
+  "place_unreachable",
+  "thread_work_stopped",
+  "budget_refused",
+  "membership_unconfirmed",
+] as const satisfies readonly RoutineSkipReason[];
+const ROUTINE_SCHEDULE_KIND_VALUES = [
+  "once",
+  "daily",
+  "weekdays",
+  "weekly",
+  "monthly",
+  "every_hours",
+] as const satisfies readonly RoutineSchedule["kind"][];
+
+const SLACK_ID = "'^[A-Za-z0-9_-]{1,64}$'";
+const SLACK_TS = "'^[0-9]{1,20}\\.[0-9]{1,20}$'";
+
+/**
+ * An agent's task on a schedule, posting in a Slack channel of its install:
+ * under a new notice each run, or in one thread when `thread_ts` is set.
+ * Deleting keeps the row, so its runs stay its record.
+ */
+export const routines = pgTable(
+  "routines",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    agentId: uuid("agent_id").notNull(),
+    // No foreign key: the record outlives the account.
+    createdByUserId: uuid("created_by_user_id"),
+    name: text().notNull(),
+    instructions: text().notNull(),
+    schedule: jsonb().$type<RoutineSchedule>().notNull(),
+    timeZone: text("time_zone").$type<RoutineTimeZone>().notNull(),
+    installationId: uuid("installation_id").notNull(),
+    channelId: text("channel_id").notNull(),
+    threadTs: text("thread_ts"),
+    runTokenMax: bigint("run_token_max", { mode: "number" }),
+    state: text().$type<RoutineState>().notNull(),
+    pausedReason: text("paused_reason").$type<RoutinePausedReason>(),
+    nextRunAt: timestamp("next_run_at", { withTimezone: true }),
+    consecutiveMisses: integer("consecutive_misses").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+  },
+  (table) => [
+    foreignKey({
+      name: "routines_agent_fk",
+      columns: [table.workspaceId, table.agentId],
+      foreignColumns: [agents.workspaceId, agents.id],
+    }),
+    foreignKey({
+      name: "routines_installation_fk",
+      columns: [table.workspaceId, table.installationId],
+      foreignColumns: [slackInstallations.workspaceId, slackInstallations.id],
+    }),
+    index("routines_agent_idx").on(table.workspaceId, table.agentId),
+    index("routines_due_idx")
+      .on(table.nextRunAt)
+      .where(sql`${table.state} = 'on' AND ${table.nextRunAt} IS NOT NULL`),
+    check(
+      "routines_value_check",
+      sql`${table.name} <> '' AND ${table.instructions} <> '' AND ${table.timeZone} <> '' AND ${table.schedule}->>'kind' IN (${sql.raw(sqlList(ROUTINE_SCHEDULE_KIND_VALUES))}) AND ${table.channelId} ~ ${sql.raw(SLACK_ID)} AND (${table.threadTs} IS NULL OR ${table.threadTs} ~ ${sql.raw(SLACK_TS)}) AND ${table.consecutiveMisses} >= 0`,
+    ),
+    check(
+      "routines_run_token_max_check",
+      sql`${table.runTokenMax} IS NULL OR ${table.runTokenMax} > 0`,
+    ),
+    check(
+      "routines_state_check",
+      sql`${table.state} IN (${sql.raw(sqlList(ROUTINE_STATE_VALUES))}) AND (${table.state} = 'paused') = (${table.pausedReason} IS NOT NULL) AND (${table.pausedReason} IS NULL OR ${table.pausedReason} IN (${sql.raw(sqlList(ROUTINE_PAUSED_REASON_VALUES))})) AND (${table.state} = 'deleted') = (${table.deletedAt} IS NOT NULL)`,
+    ),
+  ],
+);
+
+/**
+ * One scheduled time of a routine: run, or skipped with its reason. One row
+ * per scheduled time, and one `open` run per routine at most.
+ */
+export const routineRuns = pgTable(
+  "routine_runs",
+  {
+    id: uuid().primaryKey(),
+    routineId: uuid("routine_id")
+      .notNull()
+      .references(() => routines.id, { onDelete: "cascade" }),
+    scheduledAt: timestamp("scheduled_at", { withTimezone: true }).notNull(),
+    state: text().$type<RoutineRunState>().notNull(),
+    reason: text().$type<RoutineSkipReason>(),
+    missedCount: integer("missed_count").notNull().default(0),
+    noticeTs: text("notice_ts"),
+    // Not unique: a thread routine's runs share its thread's session.
+    sessionId: uuid("session_id").references(() => sessions.id),
+    // `turns.sequence` in the session; no foreign key to that busy table.
+    turnSequence: integer("turn_sequence"),
+    sessionTokensAtStart: bigint("session_tokens_at_start", {
+      mode: "number",
+    }),
+    // Read when the run ends: a person may go on in its thread after that.
+    sessionTokensAtEnd: bigint("session_tokens_at_end", { mode: "number" }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+  },
+  (table) => [
+    unique("routine_runs_scheduled_uniq").on(
+      table.routineId,
+      table.scheduledAt,
+    ),
+    uniqueIndex("routine_runs_open_uniq")
+      .on(table.routineId)
+      .where(sql`${table.state} = 'open'`),
+    index("routine_runs_session_idx")
+      .on(table.sessionId)
+      .where(sql`${table.sessionId} IS NOT NULL`),
+    check(
+      "routine_runs_state_check",
+      sql`${table.state} IN (${sql.raw(sqlList(ROUTINE_RUN_STATE_VALUES))}) AND (${table.state} = 'open') = (${table.endedAt} IS NULL)`,
+    ),
+    check(
+      "routine_runs_reason_check",
+      sql`(${table.state} = 'skipped') = (${table.reason} IS NOT NULL) AND (${table.reason} IS NULL OR ${table.reason} IN (${sql.raw(sqlList(ROUTINE_SKIP_REASON_VALUES))}))`,
+    ),
+    check(
+      "routine_runs_missed_check",
+      sql`${table.missedCount} >= 0 AND (${table.reason} IS NOT DISTINCT FROM 'server_down') = (${table.missedCount} >= 1)`,
+    ),
+    check(
+      "routine_runs_value_check",
+      sql`(${table.noticeTs} IS NULL OR ${table.noticeTs} ~ ${sql.raw(SLACK_TS)}) AND (${table.turnSequence} IS NULL OR ${table.turnSequence} >= 1) AND (${table.sessionTokensAtStart} IS NULL OR ${table.sessionTokensAtStart} >= 0)`,
+    ),
+    check(
+      "routine_runs_end_tokens_check",
+      sql`${table.sessionTokensAtEnd} IS NULL OR ${table.sessionTokensAtEnd} >= 0`,
+    ),
+  ],
+);

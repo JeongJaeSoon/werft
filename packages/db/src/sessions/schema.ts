@@ -179,6 +179,18 @@ export const sessions = pgTable(
     contextResetCheckpointRevision: integer(
       "context_reset_checkpoint_revision",
     ),
+    // A person asked for a new context on a session that takes work (a
+    // restart): the worker bound then is sent away at its next poll for
+    // input, and the next claim retires the turns and the pointer as a
+    // start_fresh does and clears this.
+    contextRestartRequestedAt: timestamp("context_restart_requested_at", {
+      withTimezone: true,
+    }),
+    // The pointer that claim retired: its workspace alone is what a worker
+    // brings back where the volume is gone, at every claim until a checkpoint
+    // of the new context commits. A start_fresh decision and a lost
+    // checkpoint clear it too: neither leaves anything to bring back.
+    workspaceRestoreRevision: integer("workspace_restore_revision"),
     // The worker's last successful transcript mirror write, as it reported
     // it; only ever moves forward.
     lastTranscriptPersistedAt: timestamp("last_transcript_persisted_at", {
@@ -216,6 +228,12 @@ export const sessions = pgTable(
       "checkpoint_collection_settled_at",
       { withTimezone: true },
     ),
+    // The session and the checkpoint revision this session's first checkpoint
+    // was copied from (session_forks); both null on every other session.
+    // Written with the row and never changed. No foreign key: the record
+    // outlives what the source keeps.
+    forkedFromSessionId: uuid("forked_from_session_id"),
+    forkedFromRevision: integer("forked_from_revision"),
     podId: text("pod_id"),
     pinned: boolean().notNull().default(false),
     lastTurnAt: timestamp("last_turn_at", { withTimezone: true }),
@@ -380,6 +398,13 @@ export const sessions = pgTable(
     // as restore_runtime_configs, so an older checkpoint still hashes to a
     // digest a worker can match. Null while the session ran one config only.
     legacyRuntimeConfigs: jsonb("legacy_runtime_configs").$type<unknown>(),
+    // The agent release a turn boundary last could not pin the session to,
+    // and why (`ReleaseUnappliedReason`): the session's thread is told once
+    // for each such release, and the session keeps running the one it holds.
+    // Both null once it is pinned to a release, and on a session never held
+    // back. No foreign key, as `attempts.agent_release_id`.
+    releaseUnappliedId: text("release_unapplied_id"),
+    releaseUnappliedReason: text("release_unapplied_reason"),
     // The people whose personal memory this session has read. Only its owner
     // may share or hand it over, and what it produces carries them as taint.
     personalSubjects: uuid("personal_subjects")
@@ -632,6 +657,11 @@ export const turns = pgTable(
     // turnPersonFlags (queue-keys.ts); where it waits reads sentByPerson only.
     sentByPerson: boolean("sent_by_person").notNull().default(false),
     fromPersonMessage: boolean("from_person_message").notNull().default(false),
+    // When the egress authorizer first let a call out to an address the
+    // workspace allows while the turn was its attempt's open one, written
+    // before that allow is answered (forward-allowed-turn.ts); written once.
+    // Null when none was let out, and on turns from before the column.
+    forwardAllowedAt: timestamp("forward_allowed_at", { withTimezone: true }),
   },
   (table) => [
     check(
@@ -1440,6 +1470,11 @@ export const sessionStops = pgTable(
       .notNull()
       .references(() => sessions.id, { onDelete: "cascade" }),
     idempotencyKey: text("idempotency_key").notNull(),
+    // Which request the row replays: a key used for one is a conflict for
+    // the other.
+    kind: text({ enum: ["stop", "restart"] })
+      .notNull()
+      .default("stop"),
     cancelled: integer().notNull(),
     // The turn sequence the stop interrupted; null when none was running.
     runningTurnId: text("running_turn_id"),

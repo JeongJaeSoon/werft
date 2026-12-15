@@ -77,6 +77,11 @@ import {
   providerCallbackSearch,
 } from "./routes/provider-callback.tsx";
 import {
+  SessionCleanupsScreen,
+  type SessionCleanupsSearch,
+  sessionCleanupsSearch,
+} from "./routes/session-cleanups.tsx";
+import {
   SessionDetailScreen,
   type SessionSearch,
   SessionsScreen,
@@ -473,6 +478,14 @@ const ownerlessAgents = createRoute({
   component: OwnerlessAgentsScreen,
 });
 
+const sessionCleanups = createRoute({
+  getParentRoute: () => authed,
+  path: "/settings/workspace/session-cleanups",
+  validateSearch: (search: Record<string, unknown>): SessionCleanupsSearch =>
+    sessionCleanupsSearch(search),
+  component: SessionCleanupsScreen,
+});
+
 const loadOperations = () => import("./routes/operations.tsx");
 
 const operations = createRoute({
@@ -583,6 +596,7 @@ const routeTree = root.addChildren([
     executionLimits,
     auditLog,
     ownerlessAgents,
+    sessionCleanups,
     operations.addChildren([
       operationsOverview,
       operationsUsage,

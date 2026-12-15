@@ -8,15 +8,22 @@ Werft는 회사가 AI 에이전트를 만들고 자기 인프라에서 돌리는
 
 | 하려는 일 | 문서 |
 | --- | --- |
-| 서버를 설치하고 올린다 | [셀프 호스팅](https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/), [업그레이드](https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/upgrade/) |
+| 서버를 설치하고 올린다 | [셀프 호스팅](https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/), [업그레이드](https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/upgrade-kubernetes/) |
 | 게시된 이미지·Helm chart·SDK 주소와 버전을 찾는다 | [셀프 호스팅](https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/)의 게시 패키지 |
-| SDK로 세션을 다룬다 | [SDK 설치](https://jeongjaesoon.github.io/werft/ko/getting-started/install/), [SDK 동작 상세](https://jeongjaesoon.github.io/werft/ko/sdk/) |
+| SDK로 세션을 다룬다 | [SDK 설치부터 첫 세션까지](https://jeongjaesoon.github.io/werft/ko/getting-started/quickstart/), [TypeScript SDK 레퍼런스](https://jeongjaesoon.github.io/werft/ko/sdk/) |
 | HTTP API를 부른다 | [API 유즈케이스 가이드](https://jeongjaesoon.github.io/werft/ko/reference/api-guide/) |
 | 바뀐 점과 운영자가 할 일을 본다 | [변경 기록](CHANGELOG.md) |
 
 ## 기여
 
-저장소 문서의 색인은 [docs/README.md](docs/README.md)다.
+코드를 바꾸는 사람이 읽는 저장소 문서다. 시험과 CI가 이 파일들을 읽는다.
+
+| 문서 | 내용 |
+| --- | --- |
+| [Quickstart](docs/quickstart.md) | 로컬 스택을 띄우고 curl로 세션 한 바퀴 |
+| [모듈 지도](docs/architecture/modules.md) | 패키지와 도메인 폴더가 어느 모듈에 드는지, 폴더 이름 규칙과 그것을 지키는 시험 |
+| [표 주인](docs/architecture/table-owners.md) | DB 표마다 쓰기를 맡는 주인 폴더와 그것을 맞추는 시험 |
+| [CI check 목록](docs/ci/checks.md) | 필수 check와 집계 job의 구성원, 필수가 아닌 gate, 재시도·timeout·흔들리는 시험의 규칙 |
 
 ## 라이선스
 

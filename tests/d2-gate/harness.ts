@@ -614,8 +614,8 @@ export type WorkerEvent = { [field: string]: unknown; event: string };
 
 /**
  * The worker's structured log (apps/worker/src/console-logger.ts
- * `createConsoleLogger`): one `{timestamp, level, event, message, <identity
- * keys>, error, fields}` object per line, read as one flat event with
+ * `createConsoleLogger`): one `{timestamp, level, service, version, event,
+ * message, <identity keys>, error, fields}` object per line, read as one flat event with
  * `fields` spread under the record's own keys.
  */
 export function workerEvents(text: string): WorkerEvent[] {
@@ -632,6 +632,26 @@ export function workerEvents(text: string): WorkerEvent[] {
     } catch {}
   }
   return lines;
+}
+
+/**
+ * The egress proxy's lines (apps/egress-proxy/src/logger.ts) that cut a
+ * provider call because the session's turn was stopped. The session is an
+ * identity key, on top of the record; the purpose stays under `fields`.
+ */
+export function proxyStopCuts(text: string, sessionId: string): string[] {
+  return text.split("\n").filter((line) => {
+    if (!line.includes("Credential exchange cut: its turn was stopped")) {
+      return false;
+    }
+    const record = JSON.parse(line) as {
+      session_id?: string;
+      fields?: { purpose?: string };
+    };
+    return (
+      record.fields?.purpose === "provider" && record.session_id === sessionId
+    );
+  });
 }
 
 export class Workers {

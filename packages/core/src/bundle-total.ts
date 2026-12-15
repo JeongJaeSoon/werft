@@ -12,8 +12,8 @@
  */
 export const TOTAL_BYTES: Record<string, number> = {
   ".": 4 * 1024,
-  "./schemas": 106 * 1024 + 256,
-  "./forms": 103 * 1024 + 256,
+  "./schemas": 108 * 1024 + 768,
+  "./forms": 105 * 1024 + 512,
 };
 
 /** The entries above their total; an entry with no total counts from zero. */

@@ -1,34 +1,30 @@
 ---
 title: "Instructions and description"
-description: How name and description differ from the repository's CLAUDE.md and AGENTS.md, how to tell an agent how to work, the card fields, how versions accumulate, and the instructions the model actually reads today
+description: How to configure repository instruction files (AGENTS.md and CLAUDE.md), fixed reply languages, card fields, system prompts, and card version updates.
 ---
 
-An agent has values people read and values a run uses, and they live in different places.
+This page explains how agent administrators define roles and rules in repository files and apply card model, language, and tool policy changes to releases.
 
-| Value | Where | When you change it | Does the model read it |
+| Item | Where | On change | Passed to model |
 | --- | --- | --- | --- |
-| Name (`name`) and description (`description`) | Agent row | Changes at once. No version or release is created | No |
-| The card fields (model, tools, and so on) | Card | Creates a new version. Used by sessions started on a release of that version | They choose the model and the tools. The model does not read them as text |
-| The repository's `AGENTS.md` and `CLAUDE.md` | Repository | Changes when you commit. No new version or release is needed | Yes |
-
-Name and description help people recognise the agent in lists and on its page. Neither is passed to the model. How the agent should work goes in the repository's `AGENTS.md` or `CLAUDE.md`.
+| `name`, `description` | Agent row | Immediate (no version or release) | No |
+| Card fields | Card | New version and release; applies to new sessions | Settings only |
+| `AGENTS.md` / `CLAUDE.md` | Repository root | On commit; applies to new sessions (no release needed) | System prompt |
 
 ## Write how to work in the repository file
 
-There is one way to tell an agent how to work, how to answer, and which rules to keep: put an `AGENTS.md` (else `CLAUDE.md`) at the root of the repository the session works in. The card has no field for such text.
+Put an agent's role, tone, and working rules in `AGENTS.md` (or `CLAUDE.md` if absent) at the root of the working repository, not in the card.
 
-- Commit the file. A session reads the committed content when it starts, so a change reaches new sessions without a version or a release.
-- A release pins reading this file in a session that has a repository (`project_settings.claude_md: true`). A session without a repository has no file to read.
-- A session reads the file of the repository it started in, so agents on the same repository share it.
-- Conversation judgments (whether the agent should join in on a channel's posts) never read the repository. When a release is made, the file is read once, by the same rules as a session, at the commit the release repository's branch points to, and stored on the release; judgments use only its first 4 KB. An edit to the file reaches judgments with the next release. Sessions still read the whole file (up to 64 KiB). Judgments of an agent without a repository have no instructions.
+1. Create and commit `AGENTS.md` or `CLAUDE.md` at the repository root.
+2. New sessions read the full committed file at start (`project_settings.claude_md: true` is pinned on releases). A file over 256 KiB is not handed over in part: the session does not start. Sessions restored from a checkpoint also refresh the file from the session branch tip, falling back to the checkpoint's copy if the fetch fails.
+3. Slack conversation judgments do not read the repository at runtime; they use only the first 4 KB saved when the release was created, so create a new release to update judgments.
+4. The file goes to the model on every run, so a longer one costs more on every run and affects performance. When the file a release reads is over 40,000 characters (JavaScript string length, the way Claude Code counts a `CLAUDE.md`), the release list shows a warning only; it blocks neither the release nor its sessions.
+
+Agents sharing a repository share its instruction file. Sessions and agents without a repository have no repository instructions.
 
 ### How to write it
 
-The agent's role is its author's to define. The platform adds no sentences that set a role or personality, only facts it alone knows. They are listed under [What the model reads today](#what-the-model-reads-today).
-
-- Skip years of experience and inflated adjectives. "A top senior developer with 30 years of experience" says nothing about the work the agent takes on.
-- Give the scope in one line.
-- Name allowed actions with concrete verbs and a reason. With a reason, the agent can apply the same judgment in situations you did not write down.
+The platform injects only platform facts, never role prose ([What the model reads](#what-the-model-reads)). Avoid inflated titles ("top senior developer with 30 years of experience"); state scope in one line and write allowed or forbidden actions with concrete verbs and reasons.
 
 ```text
 Analyze payment incidents.
@@ -36,53 +32,38 @@ Read logs and summarize the cause.
 Do not change code, because the owning team reviews every change.
 ```
 
-### Values from earlier cards
-
-Earlier cards had "Role" (`role`) and "Instructions" (`instructions`) fields, and after them an "Agent instructions" (`agent_instructions`) field. The first two were never passed to the model, and the agent instructions field has been removed.
-
-- New cards do not send these values. Values in versions already saved stay, but no screen shows them and no run uses them.
-- A client that still sends `agent_instructions` is not refused. The key is dropped and never stored.
-- To keep using what you wrote in the agent instructions, move it into the repository's `AGENTS.md` or `CLAUDE.md`.
-
 ## Card fields
 
 | Field | Required | Content |
 | --- | --- | --- |
-| `model` | Yes | Model name. Must be on the model list of the connection chosen when you create a release |
-| `capabilities.mcp` | Yes | The field of the retired installation catalog MCP. Leave it `null`; a new version or release that names a server is refused. Register MCP servers as [workspace MCP servers](/agents/permissions#workspace-mcp-servers): every agent uses them by default, and the agent's access tab turns them off |
-| `capabilities.tool_policy` | | `allow`, `ask`, or `deny` per MCP tool, under `per_tool` |
-| `capabilities.credential_refs` | | Names of the credentials to use (not the values). [Permissions](/agents/permissions) |
-| `language` | | Reply language: `follow-user` (default; follow the person's language), `ko`, `en` or `ja`. Left out, it is `follow-user`. `ko`, `en` and `ja` always answer in that language, even when the person writes in another one; it applies from the next release, and sessions already started keep theirs |
-| `rules` | | List of `{id, text, source}`. `source` is `user` or `correction` |
-| `role`, `instructions` | | Values from earlier cards. Not passed to the model. New cards do not send them |
+| `model` | Yes | Model name on the release connection's model list |
+| `capabilities.mcp` | Yes | Must be `null` (naming a server is refused) |
+| `capabilities.tool_policy` | | `allow`, `ask`, or `deny` per MCP tool under `per_tool` |
+| `capabilities.credential_refs` | | Credential names to use (not values; see [Permissions](/agents/permissions)) |
+| `language` | | Reply language: `follow-user` (default), `ko`, `en`, or `ja` |
+| `rules` | | List of `{id, text, source}` (`source`: `user` or `correction`; not sent to model) |
 
-Name (1–120 characters) and description (0–2,000 characters) are fields of the agent, not the card. Send them as `name` and `description` to `POST /v1/agents` and `PATCH /v1/agents/{id}`.
+- **Name & description**: `name` (1–120 chars) and `description` (0–2,000 chars) are agent fields on `POST /v1/agents` and `PATCH /v1/agents/{id}`, not card fields.
+- **Reply language**: Defaults to `follow-user`. `ko`, `en`, or `ja` passes `settings.language` to Claude Agent SDK (not the system prompt) and takes effect from the next release.
+- **Tools & MCP**: Releases pin every built-in runtime tool ([Permissions](/agents/permissions)). Manage MCP servers under [workspace MCP servers](/agents/permissions#workspace-mcp-servers) and disable per agent on its access tab.
+- **Compatibility keys**: `role`, `instructions`, `agent_instructions` (not stored), `capabilities.tools`, `tool_policy.default`, built-in names in `tool_policy.per_tool`, and empty or built-in-only `capabilities.forbidden` are ignored; MCP tool names in `capabilities.forbidden` return `400`.
 
-## Built-in tools
+## What the model reads
 
-A card does not choose built-in tools. A release pins every built-in tool of its connection's runtime, and what to ask a person about is set by the permission mode and the workspace rules built into the platform ([Permissions](/agents/permissions)).
+The worker appends only two items to the system prompt:
 
-- The older card form's `capabilities.tools`, built-in tool names in `tool_policy.per_tool`, and `tool_policy.default` are accepted without an error but not stored. Only MCP tool entries stay.
-- The removed `capabilities.forbidden` is accepted without an error and not stored when it is empty or holds only built-in tool names. If it names any MCP tool, the request is refused with 400. The field blocked nothing, so block MCP tools in the tool access of their [workspace MCP server](/agents/permissions#workspace-mcp-servers). A value an existing version stored stays there but is left out when read.
+1. Sessions without a repository: one line stating `out/` collects checkpoint outputs (also written as `AGENTS.md` with linked `CLAUDE.md` in `.git/info/exclude`, never overwriting existing files).
+2. Committed `AGENTS.md` (else `CLAUDE.md`) at repository root; a link or `@AGENTS.md` line is read once.
 
-
-## What the model reads today
-
-The worker adds these instructions to the model's system prompt, in this order.
-
-1. For a session without a repository, a single line stating that `out/` is the directory whose files a checkpoint collects as outputs.
-2. `AGENTS.md` at the repository root, else `CLAUDE.md`. The committed content is read. A `CLAUDE.md` that links to `AGENTS.md`, or is only an `@AGENTS.md` line, is read once.
-
-The text of item 1 is also placed at the workspace root as `AGENTS.md`, with `CLAUDE.md` a link to it. Both are listed in `.git/info/exclude`, so they never get into a commit. When the repository already has an `AGENTS.md` or a `CLAUDE.md`, neither is overwritten. The model still gets the same text in its system prompt.
-
-The platform adds no other paragraph to the model's prompt. It writes no sentences that set a role or behavior and passes on facts only.
 <Callout type="warn">
-The card's `role`, `instructions`, and `rules`, and the agent's name and description, are not passed to the model. Write anything the model must know in the repository's `AGENTS.md` or `CLAUDE.md`. The card's `language` is passed only as `ko`, `en` or `ja`, through the Claude Agent SDK's language setting (`settings.language`) and never in the system prompt; `follow-user` passes nothing.
+Card `role`, `instructions`, `rules`, and agent `name`/`description` are not passed to the model. Put model instructions in `AGENTS.md` or `CLAUDE.md`.
 </Callout>
 
-## Editing and versions
+## Editing cards and versions
 
-Sending a card makes `PATCH /v1/agents/{id}` add a new version. To change only the name or description, send only `name` or `description`; no version is created. Sending a card identical to an existing version adds nothing. This continues with `AID` and `WEB` from [Create](/agents/create).
+Sending only `name` or `description` to `PATCH /v1/agents/{id}` updates them immediately with no new version or release (`release.status: unchanged`). Sending a `card` creates a new version, builds a release, and activates it immediately (`release.status: applied`, incrementing `activation_revision`; pass the new `activation_revision` as `expected_revision` for subsequent manual activations). Sending an unchanged card returns `unchanged`. **Save** in console Settings does the same.
+
+Continuing with `AID` and `WEB` from [Create](/agents/create):
 
 ```bash
 curl -sS -X PATCH "$API/v1/agents/$AID" "${WEB[@]}" -d '{
@@ -101,9 +82,7 @@ curl -sS -X PATCH "$API/v1/agents/$AID" "${WEB[@]}" -d '{
 {"version_no":2,"language":"en"}
 ```
 
-A PATCH that sends a card makes a release of it and activates it at once. The response's `release.status` is `applied`, the active release becomes the new version's, and `activation_revision` goes up. To activate a release yourself after that, send the new `activation_revision` as `expected_revision`. If the card equals what the agent runs now, or only the name or description changes, `release.status` is `unchanged` and no release is made. In the web console, "Save" in Settings does the same thing and shows the difference between the two versions.
-
 ## Next steps
 
-- [Model connections](/run-server/self-hosting/model-connections): The connections a release picks from and their model lists
-- [Permissions](/agents/permissions): Tool permissions and agent administrators
+- [Model connections](/run-server/self-hosting/model-connections): Connections and model lists used by releases
+- [Permissions](/agents/permissions): Tool permission modes, workspace MCP servers, and agent administrators

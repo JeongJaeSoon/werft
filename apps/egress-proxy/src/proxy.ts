@@ -5,13 +5,20 @@ import { createAdmission, createWaitRoom, type WaitRoom } from "./admission.ts";
 import { withDeadline } from "./deadline.ts";
 import { type EgressDenial, reportTokenOf } from "./denial-report.ts";
 import { createEgressBind } from "./egress-bind.ts";
+import { createAllowedLine, type EgressWho } from "./egress-identity.ts";
 import type { ForwardAllow } from "./forward-allow.ts";
 import { addressKey } from "./host-key.ts";
 import { classifyAddress } from "./ip-address.ts";
+import { createListedMark } from "./listed-mark.ts";
 import type { ProxyLogger } from "./logger.ts";
 import { createProxyLogger } from "./logger.ts";
 import { messageOf } from "./message-of.ts";
-import { connectionsFor, openFileLimitAtStart } from "./open-files.ts";
+import {
+  type ConnectionsFrom,
+  connectionsFor,
+  openFileLimitAtStart,
+  TUNNEL_BYTES,
+} from "./open-files.ts";
 import {
   decideEgress,
   type EgressDestination,
@@ -19,6 +26,7 @@ import {
   type EgressResolver,
   NOT_ALLOWLISTED,
   normalizeHost,
+  systemResolver,
 } from "./policy.ts";
 import {
   concat,
@@ -29,7 +37,13 @@ import {
   stopReading,
 } from "./proxy-sockets.ts";
 import type { ClientState, Lane, UpstreamAttempt } from "./proxy-state.ts";
-import { resendable } from "./proxy-state.ts";
+import {
+  clearHeadTimer,
+  clearHelloTimer,
+  clearStallTimer,
+  owed,
+  resendable,
+} from "./proxy-state.ts";
 import { describe, loggedHost, nameable, plainReply } from "./proxy-words.ts";
 import { createBodyFramer, type ProxyRequest, takeRequest } from "./request.ts";
 import { createResponseRewriter, type ResponseRewriter } from "./response.ts";
@@ -61,6 +75,7 @@ import { createUpstreamPool, type UpstreamHandlers } from "./upstream-pool.ts";
  */
 
 export type { Lane };
+export { systemResolver };
 
 export const DEFAULT_PROXY_PORT = 3128;
 const MAX_HEAD_BYTES = 16 * 1024;
@@ -119,11 +134,13 @@ export type EgressProxyOptions = {
   maxBufferedBytes?: number;
   /**
    * Connections worked on at once, calls to the gateway apart. A quarter of
-   * the file descriptors this process may open when unset: a connection at
-   * rest holds a descriptor and next to no memory, so the descriptors are
-   * what bounds how many there are (open-files.ts).
+   * the file descriptors this process may open when unset (open-files.ts).
    */
   maxConnections?: number;
+  /** What set `maxConnections`, for the start log; the descriptors when unset. */
+  connectionsFrom?: ConnectionsFrom;
+  /** Bytes they may take together, a tunnel's each, or they wait (open-files.ts); unset, not counted. */
+  connectionRoomBytes?: number;
   /**
    * From one client, in each line: one worker cannot take every slot. Those
    * past it wait, counted in the wait room.
@@ -158,6 +175,8 @@ export type EgressProxyOptions = {
   reportDenial?: (denial: EgressDenial) => void;
   /** Asked about such a destination first (unlisted.ts); unset, it is not. */
   forwardAllow?: ForwardAllow;
+  /** Whose attempt an allowed line names (egress-identity.ts); unset, no one's. */
+  who?: EgressWho;
   /** Reported on `/healthz` and at start; see `sourceDigest`. */
   sourceDigest?: string;
   /** How long a queue may stay over `maxBufferedBytes` before the drop. */
@@ -196,6 +215,7 @@ export async function startEgressProxy(
   const resolve = options.resolve ?? systemResolver;
   const judgeUnlisted = createUnlisted({ ...options, logger, resolve });
   const bindToken = createEgressBind(options.forwardAllow);
+  const allowedLine = createAllowedLine(logger, options.who);
   const dial: UpstreamDialer = options.connect ?? Bun.connect;
   const selfAddresses = options.selfAddresses ?? interfaceAddresses;
   /**
@@ -224,8 +244,7 @@ export async function startEgressProxy(
       : `ok source=${options.sourceDigest}`;
   const handshakeTimeoutMs =
     options.handshakeTimeoutMs ?? DEFAULT_HANDSHAKE_TIMEOUT_MS;
-  const openFiles =
-    options.maxConnections === undefined ? openFileLimitAtStart() : null;
+  const openFiles = openFileLimitAtStart();
   const maxConnections = options.maxConnections ?? connectionsFor(openFiles);
   const queueRoom = options.queueRoomBytes ?? DEFAULT_QUEUE_ROOM_BYTES;
   /** What every connection's two queues hold, together. */
@@ -237,6 +256,7 @@ export async function startEgressProxy(
     host: normalizeHost(options.gateway.host),
     port: options.gateway.port,
   };
+  const markListed = createListedMark({ ...options, logger, gateway });
   // The control line when the proxy would dial the gateway for the request:
   // the host and port it hands the policy and then connects to, so nothing
   // but a call to the control API can stand there.
@@ -258,6 +278,7 @@ export async function startEgressProxy(
       total: maxConnections,
       perClient: maxPerClient,
       waitRoom,
+      bytes: { room: options.connectionRoomBytes, each: TUNNEL_BYTES },
     }),
     control: createAdmission({
       total: Number.POSITIVE_INFINITY,
@@ -426,7 +447,8 @@ export async function startEgressProxy(
       max_connections: maxConnections,
       lane: socket.data.lane,
     });
-    reply(socket, 503, "proxy is at its connection limit");
+    const again = "retry-after: 1\r\n";
+    reply(socket, 503, "proxy is at its connection limit", again);
   }
 
   /**
@@ -703,6 +725,12 @@ export async function startEgressProxy(
       return;
     }
     if (closed()) return;
+    const unmarked = await markListed(request, decision, state.remote, left);
+    if (closed()) return;
+    if (unmarked !== null) {
+      reply(socket, unmarked.status, unmarked.message, unmarked.head);
+      return;
+    }
     let opened: UnlistedOpen | null = null;
     if (!decision.allowed) {
       // A CONNECT authority is only split at its last colon, so a malformed
@@ -827,13 +855,7 @@ export async function startEgressProxy(
           attempt.abandon();
           return null;
         }
-        logger.info("Egress allowed", {
-          address,
-          host: request.host,
-          method: request.kind,
-          port: request.port,
-          scope: decision.scope,
-        });
+        allowedLine(request, state.remote, address, decision.scope);
         dialled = address;
         return attempt;
       }
@@ -1347,7 +1369,9 @@ export async function startEgressProxy(
   ): void {
     stopReading(source);
     if (socket.data.stallTimer !== undefined) return;
-    arm(socket, reason);
+    // "room": all queues together are past their room; "stall": this
+    // connection's own queue is past its floor.
+    arm(socket, reason, queued > queueRoom ? "room" : "stall");
   }
 
   /**
@@ -1356,21 +1380,21 @@ export async function startEgressProxy(
    * timeout to clear a full queue, and cutting it there would be the
    * truncation this exists to remove.
    */
-  function arm(socket: Socket<ClientState>, reason: string): void {
+  function arm(
+    socket: Socket<ClientState>,
+    reason: string,
+    cause: "room" | "stall",
+  ): void {
     socket.data.stallBytes = owed(socket.data);
     socket.data.stallTimer = setTimeout(() => {
       if (owed(socket.data) < socket.data.stallBytes) {
-        arm(socket, reason);
+        arm(socket, reason, cause);
         return;
       }
       socket.data.stallTimer = undefined;
-      logger.warn(reason);
+      logger.warn(reason, { cause, queuedBytes: queued });
       drop(socket);
     }, stallTimeoutMs);
-  }
-
-  function owed(state: ClientState): number {
-    return state.toClient.bytes + state.toUpstream.bytes;
   }
 
   /**
@@ -1413,24 +1437,6 @@ export async function startEgressProxy(
     socket.data.stallTimer = undefined;
   }
 
-  function clearStallTimer(state: ClientState): void {
-    if (state.stallTimer === undefined) return;
-    clearTimeout(state.stallTimer);
-    state.stallTimer = undefined;
-  }
-
-  function clearHelloTimer(state: ClientState): void {
-    if (state.helloTimer === undefined) return;
-    clearTimeout(state.helloTimer);
-    state.helloTimer = undefined;
-  }
-
-  function clearHeadTimer(state: ClientState): void {
-    if (state.headTimer === undefined) return;
-    clearTimeout(state.headTimer);
-    state.headTimer = undefined;
-  }
-
   function release(socket: Socket<ClientState>): void {
     clearHeadTimer(socket.data);
     clearHelloTimer(socket.data);
@@ -1470,9 +1476,11 @@ export async function startEgressProxy(
     allow: options.policy.allow.map(describe),
     allow_private: options.policy.allowPrivate.map(describe),
     gateway: gateway === undefined ? null : describe(gateway),
-    // What bounds the forward proxy: descriptors for how many connections,
-    // memory for what they hold.
+    // What bounds the forward proxy: descriptors or memory for how many
+    // connections, memory for what they hold.
     max_connections: maxConnections,
+    connections_from: options.connectionsFrom ?? "open_files",
+    connection_room_bytes: options.connectionRoomBytes ?? null,
     open_files: openFiles,
     queue_room_bytes: queueRoom,
     port: listener.port,
@@ -1488,13 +1496,3 @@ export async function startEgressProxy(
     },
   };
 }
-
-// libc, not node:dns: Bun's node:dns answers from c-ares, which keeps a
-// record for its TTL, and Docker's embedded DNS gives 600s, so an api, fake-git
-// or LocalStack that restarts on a new address would be dialed at its old one
-// for up to ten minutes. libc keeps no cache and asks every time (
-// packages/system/src/fresh-lookup.ts, which this image cannot import).
-export const systemResolver: EgressResolver = async (host) => {
-  const entries = await Bun.dns.lookup(host, { backend: "libc" });
-  return entries.map((entry) => entry.address);
-};

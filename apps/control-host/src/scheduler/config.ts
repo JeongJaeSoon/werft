@@ -49,6 +49,8 @@ export type SchedulerEnvironment = LocalDockerBackendEnvironment &
 
 const SCHEDULER_BACKENDS = ["local_docker", "kubernetes"] as const;
 
+const TEST_ONLY_SETTINGS = ["EXECUTION_TEST_SHARED_NETWORK"];
+
 /** Only the chosen backend's settings are read, so neither needs the other's. */
 export type SchedulerExecution =
   | { backend: "local_docker"; docker: LocalDockerBackendConfig }
@@ -206,7 +208,7 @@ function executionFromEnv(
       const docker = localDockerConfigFromEnv(environment);
       refuseTestOnlyInProduction(
         environment,
-        docker.sharedNetwork === true ? ["EXECUTION_TEST_SHARED_NETWORK"] : [],
+        docker.sharedNetwork === true ? TEST_ONLY_SETTINGS : [],
       );
       return { backend, docker: { ...docker, ...worker } };
     }

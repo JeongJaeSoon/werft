@@ -22,6 +22,7 @@ import { acceptAllCheckpoints } from "@werft-ai/platform/testing/checkpoints";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
+import { errorOf } from "../../testing/api-error.ts";
 import { testCatalog } from "../../testing/catalog.ts";
 import {
   createEgressAuthorizer,
@@ -363,7 +364,7 @@ test("a judgment call and a summary call wait in the second grade before their t
     expect(waiting.status).toBe(503);
     expect(waiting.headers.get(EGRESS_LINE_CALLER_WAITS_HEADER)).toBe("1");
     expect(waiting.headers.get(EGRESS_ASK_AGAIN_HEADER)).not.toBeNull();
-    expect(await waiting.json()).toMatchObject({
+    expect(await errorOf(waiting)).toMatchObject({
       retryable: true,
       details: { reason_code: "provider_line_second" },
     });

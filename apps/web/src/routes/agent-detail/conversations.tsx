@@ -45,6 +45,7 @@ import { LoadFailure } from "../../components/load-failure.tsx";
 import { type MessageKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
 import { TurnDetailDialog, toolLabel } from "./conversation-turn-detail.tsx";
 import { DmSetting } from "./dm-setting.tsx";
+import { FollowUpsSection } from "./follow-ups.tsx";
 
 /** Rows on one page of the list. */
 export const TURN_PAGE_SIZE = 50;
@@ -64,6 +65,8 @@ const REQUESTER_LABEL = {
   slack_bot: "agent.conversations.requester.slack_bot",
   operator: "agent.conversations.requester.operator",
   agent: "agent.conversations.initiator.agent",
+  // A routine's run is the agent's work too.
+  routine: "agent.conversations.initiator.agent",
 } as const satisfies Record<
   Exclude<ConversationTurnRequesterKind, "user">,
   MessageKey
@@ -172,6 +175,7 @@ export function ConversationsTab({
   return (
     <>
       <DmSetting agent={agent} manages={manages} />
+      <FollowUpsSection agentId={agentId} manages={manages} mounted={mounted} />
       <Section
         className="min-w-0"
         title={t("agent.conversations.title")}
@@ -380,7 +384,12 @@ function TurnTable({
                 ) : null}
                 {row.refusal ? (
                   <Text variant="meta" className="whitespace-normal">
-                    {t(REFUSAL_LABEL[row.refusal])}
+                    {row.refusal === "budget" &&
+                    row.refusal_reserve_cost_usd != null
+                      ? t("agent.conversations.refusal.budgetReserve", {
+                          cost: format.usd(row.refusal_reserve_cost_usd),
+                        })
+                      : t(REFUSAL_LABEL[row.refusal])}
                   </Text>
                 ) : null}
                 {!row.limit &&

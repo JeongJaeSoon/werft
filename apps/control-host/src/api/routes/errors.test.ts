@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import type { ApiErrorCode } from "@werft-ai/contracts";
 import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
@@ -187,14 +188,18 @@ async function answerOf(thrown: () => Promise<unknown>) {
   });
   const response = await app.request("/internal/probe");
   const requestId = response.headers.get("X-Request-Id") ?? "";
+  const unhandled = sink.records.filter(
+    ({ message }) => message === "Unhandled API request error",
+  );
   return {
     status: response.status,
     retryAfter: response.headers.get("Retry-After"),
     text: await response.text(),
     requestId,
-    errorNames: sink.records
-      .filter(({ message }) => message === "Unhandled API request error")
-      .map(({ fields }) => (fields as { error_name?: unknown }).error_name),
+    unhandled,
+    errorNames: unhandled.map(
+      ({ fields }) => (fields as { error_name?: unknown }).error_name,
+    ),
   };
 }
 
@@ -339,23 +344,39 @@ describe("the answer to each service error code, pinned byte for byte", () => {
     );
   });
 
-  test("a service error a route did not pass through mapped() is 500 INTERNAL_ERROR, logged by name alone", async () => {
+  test("a service error a route did not pass through mapped() answers as through it, and is not logged", async () => {
     const answer = await answerOf(async () => {
       throw new SessionServiceError("NOT_FOUND", "pinned");
     });
-    expect(answer.status).toBe(500);
+    expect(answer.status).toBe(404);
     expect(answer.text).toBe(
       bodyOf(answer.requestId, {
-        code: "INTERNAL_ERROR",
-        message: "Internal server error",
+        code: "NOT_FOUND",
+        message: "pinned",
         retryable: false,
         details: null,
       }),
     );
-    expect(answer.errorNames).toEqual(["Error"]);
+    expect(answer.errorNames).toEqual([]);
   });
 
-  test("any other thrown error is the same 500, logged by its class name", async () => {
+  test("an invalid cursor a route did not pass through mapped() is 400 BAD_REQUEST", async () => {
+    const answer = await answerOf(async () => {
+      throw new InvalidCursorError();
+    });
+    expect(answer.status).toBe(400);
+    expect(answer.text).toBe(
+      bodyOf(answer.requestId, {
+        code: "BAD_REQUEST",
+        message: "Invalid cursor",
+        retryable: false,
+        details: null,
+      }),
+    );
+    expect(answer.errorNames).toEqual([]);
+  });
+
+  test("any other thrown error is 500 INTERNAL_ERROR, logged by its class name", async () => {
     const answer = await answerOf(async () => {
       throw new TypeError("pinned");
     });
@@ -369,6 +390,61 @@ describe("the answer to each service error code, pinned byte for byte", () => {
       }),
     );
     expect(answer.errorNames).toEqual(["TypeError"]);
+  });
+});
+
+describe("the log line of an unhandled 500", () => {
+  // Built while the test runs, so no secret-shaped literal sits in the file.
+  const hex = () => randomBytes(16).toString("hex");
+  const base64url = () => randomBytes(24).toString("base64url");
+
+  test("carries the error's masked message and kind, and the old fields", async () => {
+    const secret = hex();
+    const answer = await answerOf(async () => {
+      throw new Error(`query failed password=${secret}`);
+    });
+    expect(answer.unhandled).toHaveLength(1);
+    const [record] = answer.unhandled;
+    expect(record?.error).toEqual({
+      kind: "Error",
+      message: "query failed password=[REDACTED]",
+    });
+    expect(record?.fields).toEqual({
+      error_name: "Error",
+      method: "GET",
+      path: "/internal/probe",
+    });
+    expect(JSON.stringify(record)).not.toContain(secret);
+  });
+
+  test("masks a bearer token in the message and keeps the class as the kind", async () => {
+    const token = base64url();
+    const answer = await answerOf(async () => {
+      throw new TypeError(`Bearer ${token}`);
+    });
+    const [record] = answer.unhandled;
+    expect(record?.error).toEqual({
+      kind: "TypeError",
+      message: "Bearer [REDACTED]",
+    });
+    expect(JSON.stringify(record)).not.toContain(token);
+  });
+
+  test("leaves the answer as it was: the same 500 body, with nothing of the error in it", async () => {
+    const secret = hex();
+    const answer = await answerOf(async () => {
+      throw new Error(`query failed password=${secret}`);
+    });
+    expect(answer.status).toBe(500);
+    expect(answer.text).toBe(
+      bodyOf(answer.requestId, {
+        code: "INTERNAL_ERROR",
+        message: "Internal server error",
+        retryable: false,
+        details: null,
+      }),
+    );
+    expect(answer.text).not.toContain(secret);
   });
 });
 

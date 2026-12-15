@@ -817,8 +817,8 @@ describe("what an emergency stop leaves the channel", () => {
       .select({ state: conversationTurns.state })
       .from(conversationTurns)
       .where(eq(conversationTurns.id, turn.turn_id));
-    // A web input's turn keeps its record; only its run is gone.
-    expect(row).toEqual({ state: "received" });
+    // Only an m2 turn is leased, and the stop ends it as it ends one running.
+    expect(row).toEqual({ state: "no_decision" });
     expect(await queue.outcome(turn.turn_id, now)).toEqual({
       outcome: "failed",
       reason: "emergency_stopped",

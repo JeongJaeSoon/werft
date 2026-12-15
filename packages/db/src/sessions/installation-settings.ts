@@ -5,10 +5,12 @@ import {
   catalogRepositorySchema,
   type InstallationSettingsStore,
   type ModelBilling,
+  type ModelRateBook,
   type SecretKey,
   type SecretOwnerRef,
   type StoredOwnerKind,
   storedModelBillings,
+  storedModelRates,
 } from "@werft-ai/platform";
 import { and, asc, eq, isNull, ne, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
@@ -157,6 +159,18 @@ export async function secretOwnerWorkspace(
   return workspace?.id ?? null;
 }
 
+/**
+ * A repository row's network, for what grants read. A value a later image
+ * wrote in another spelling says nothing.
+ */
+export function repositoryNetworkOf(row: { network: string | null }): {
+  network?: "public" | "private";
+} {
+  return row.network === "public" || row.network === "private"
+    ? { network: row.network }
+    : {};
+}
+
 export function createPostgresInstallationSettingsStore(
   db: Database,
   /** Null when the secret store is off: no stored value is read or set. */
@@ -176,6 +190,7 @@ export function createPostgresInstallationSettingsStore(
             models: string[];
             network?: "public" | "private";
             billingOverrides: Record<string, ModelBilling>;
+            modelRates: ModelRateBook;
           }> = [];
           for (const row of await tx
             .select()
@@ -212,11 +227,13 @@ export function createPostgresInstallationSettingsStore(
                 ? { network: row.network }
                 : {}),
               billingOverrides: storedModelBillings(row.billingOverrides),
+              modelRates: storedModelRates(row.billingOverrides),
             });
           }
           const repositories: Array<{
             id: string;
             repository: CatalogRepositoryConfig;
+            network?: "public" | "private";
           }> = [];
           for (const row of await tx
             .select()
@@ -244,7 +261,11 @@ export function createPostgresInstallationSettingsStore(
               continue;
             }
             if (ref !== null) refs.push(ref);
-            repositories.push({ id: row.id, repository: parsed.data });
+            repositories.push({
+              id: row.id,
+              repository: parsed.data,
+              ...repositoryNetworkOf(row),
+            });
           }
           // `mcp_servers` is not read: the installation catalog MCP is
           // retired (0304), and its values are never opened.

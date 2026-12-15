@@ -93,8 +93,6 @@ export const settingsKo = {
   "settings.connections.authKind.api_key": "API 키",
   "settings.connections.authKind.bearer": "Bearer 토큰",
   "settings.connections.key": "키 값",
-  "settings.connections.egressWarning":
-    "{host}는 egress 자격 증명 허용 목록에 없습니다. 저장은 되지만, 세션이 이 키로 나가려면 운영자가 EGRESS_CREDENTIAL_ALLOWLIST에 더해야 합니다.",
 
   "settings.connections.nav": "모델 연결",
   "settings.mcp.nav": "MCP 서버",
@@ -126,10 +124,6 @@ export const settingsKo = {
     "에이전트가 쓰지 않는 모델 {count}개(임베딩·음성·이미지 등)는 목록에서 뺐습니다.",
   "settings.models.truncated":
     "목록이 길어 앞부분만 보입니다. 빠진 모델은 저장된 것만 아래에 남습니다.",
-  "settings.models.error.credential_allowlist_unset":
-    "egress 자격 증명 허용 목록이 비어 있어 키를 보내 목록을 읽을 수 없습니다. 운영자가 EGRESS_CREDENTIAL_ALLOWLIST를 정해야 합니다.",
-  "settings.models.error.host_not_allowed":
-    "엔드포인트의 호스트가 egress 자격 증명 허용 목록에 없어 키를 보낼 수 없습니다.",
   "settings.models.error.url_insecure":
     "엔드포인트가 https가 아니어서 키를 보낼 수 없습니다. http는 사설 허용 목록의 호스트만 씁니다.",
   "settings.models.error.address_not_allowed":
@@ -158,17 +152,32 @@ export const settingsKo = {
   "settings.billing.setFor": "{id}의 모델별 비용",
   "settings.billing.title": "모델별 비용",
   "settings.billing.description":
-    "모델마다 호출을 토큰당으로 셀지 0원으로 둘지 정합니다. 바꾼 값은 그 모델의 다음 호출부터 적용됩니다. 이미 받은 세션의 '과금 없음' 표시는 세션을 받을 때의 값을 그대로 씁니다.",
+    "모델마다 호출을 토큰당으로 셀지 0원으로 둘지 정합니다. Claude·OpenAI 가격표에 없는 모델에는 단가를 넣을 수 있습니다. 바꾼 값은 그 모델의 다음 호출부터 적용됩니다. 이미 받은 세션의 '과금 없음' 표시는 세션을 받을 때의 값을 그대로 씁니다.",
   "settings.billing.per_token": "토큰당 과금",
   "settings.billing.none": "0원",
   "settings.billing.adminZeroed": "관리자가 0원으로 바꿈",
   "settings.billing.unlisted": "단가 표에 없는 모델",
+  "settings.billing.rates.legend": "{model} 단가 (백만 토큰당 USD)",
+  "settings.billing.rates.input": "입력",
+  "settings.billing.rates.output": "출력",
+  "settings.billing.rates.cache_read": "캐시 읽기",
+  "settings.billing.rates.cache_write": "캐시 쓰기",
+  "settings.billing.rates.cache_write_long": "긴 캐시 쓰기",
+  "settings.billing.rates.exactName":
+    "단가는 이 이름 그대로에만 붙습니다. 답이 가격표에 있는 모델 이름으로 오면 둘 중 비싼 쪽으로 셉니다.",
+  "settings.billing.rates.cacheFill":
+    "캐시 칸을 비우면 입력 단가에서 채웁니다: 캐시 읽기는 입력과 같게, 캐시 쓰기는 입력의 1.25배, 긴 캐시 쓰기는 입력의 2.5배입니다. 캐시 쓰기를 입력보다, 긴 캐시 쓰기를 캐시 쓰기나 캐시 읽기보다 낮게 넣어도 그 값까지 올려 셉니다.",
+  "settings.billing.rates.block":
+    "이 모델을 막으려면 연결의 모델 목록에서 빼세요. 돌고 있는 turn은 끝까지 가고, 그 뒤로 이 모델의 새 turn과 대화 호출은 나가지 않습니다.",
+  "settings.billing.rates.required": "이 칸은 꼭 넣어야 합니다.",
+  "settings.billing.rates.invalid":
+    "0부터 {max}까지, 소수 {decimals}자리까지의 숫자로 넣으세요.",
   "settings.billing.basis.table": "단가표의 단가로 셉니다.",
   "settings.billing.basis.litellm": "LiteLLM 단가표의 단가로 셉니다.",
   "settings.billing.basis.private_unlisted":
-    "사설망 연결이라 0원으로 셉니다. 단가를 몰라 토큰당으로 바꿀 수 없습니다.",
+    "사설망 연결이라 0원으로 셉니다. 단가를 넣으면 그 단가로 토큰당 셉니다.",
   "settings.billing.basis.unpriced":
-    "공개 주소 연결이라 세션에서 이 모델을 부르지 않습니다. 단가를 몰라 토큰당으로 셀 수 없습니다.",
+    "공개 주소 연결이고 단가를 몰라 세션에서 이 모델을 부르지 않습니다. 단가를 넣으면 그 단가로 셉니다.",
   "settings.billing.basis.admin": "관리자가 정한 값입니다.",
   "settings.billing.basis.admin_carried":
     "연결을 만들 때 비용 집계를 하지 않도록 둔 값입니다.",
@@ -276,8 +285,6 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
   "settings.connections.authKind.api_key": "API key",
   "settings.connections.authKind.bearer": "Bearer token",
   "settings.connections.key": "Key",
-  "settings.connections.egressWarning":
-    "{host} is not on the egress credential allowlist. It saves, but for a session to go out with this key the operator must add it to EGRESS_CREDENTIAL_ALLOWLIST.",
 
   "settings.connections.nav": "Model connections",
   "settings.mcp.nav": "MCP servers",
@@ -309,10 +316,6 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
     "{count} models no agent runs on (embeddings, speech, images and the like) are left out.",
   "settings.models.truncated":
     "The list is long, so only its first part shows. Saved models beyond it stay below.",
-  "settings.models.error.credential_allowlist_unset":
-    "The egress credential allowlist is empty, so the key cannot be sent to read the list. An operator must set EGRESS_CREDENTIAL_ALLOWLIST.",
-  "settings.models.error.host_not_allowed":
-    "The endpoint's host is not on the egress credential allowlist, so the key cannot be sent there.",
   "settings.models.error.url_insecure":
     "The endpoint is not https, so the key cannot be sent there. Only hosts on the private allowlist use http.",
   "settings.models.error.address_not_allowed":
@@ -341,18 +344,33 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
   "settings.billing.setFor": "Cost per model for {id}",
   "settings.billing.title": "Cost per model",
   "settings.billing.description":
-    "Choose for each model whether its calls are counted per token or cost nothing. A change applies from that model's next call. A session already accepted keeps the “Not billed” mark it was accepted with.",
+    "Choose for each model whether its calls are counted per token or cost nothing. A model not in the Claude or OpenAI price tables can take rates you enter. A change applies from that model's next call. A session already accepted keeps the “Not billed” mark it was accepted with.",
   "settings.billing.per_token": "Per token",
   "settings.billing.none": "No cost",
   "settings.billing.adminZeroed": "Set to no cost by an admin",
   "settings.billing.unlisted": "Not in the price tables",
+  "settings.billing.rates.legend": "Rates for {model} (USD per million tokens)",
+  "settings.billing.rates.input": "Input",
+  "settings.billing.rates.output": "Output",
+  "settings.billing.rates.cache_read": "Cache read",
+  "settings.billing.rates.cache_write": "Cache write",
+  "settings.billing.rates.cache_write_long": "Long cache write",
+  "settings.billing.rates.exactName":
+    "Rates apply to this exact name only. If an answer names a model in the price tables, the call is counted at the dearer of the two.",
+  "settings.billing.rates.cacheFill":
+    "A cache field left empty is filled from the input rate: cache read at the input rate, cache write at 1.25 times it, long cache write at 2.5 times it. A cache write entered below input, or a long cache write below cache write or cache read, is counted at that floor.",
+  "settings.billing.rates.block":
+    "To block this model, take it off the connection's model list. A turn already running finishes; after that, no new turn or conversation call goes to this model.",
+  "settings.billing.rates.required": "This field is required.",
+  "settings.billing.rates.invalid":
+    "Enter a number from 0 to {max} with at most {decimals} decimal places.",
   "settings.billing.basis.table": "Counted at the price table's rate.",
   "settings.billing.basis.litellm":
     "Counted at the LiteLLM price table's rate.",
   "settings.billing.basis.private_unlisted":
-    "Costs nothing on a private-network connection. With no known price, it can't be set to per token.",
+    "Costs nothing on a private-network connection. Enter rates to count it per token at them.",
   "settings.billing.basis.unpriced":
-    "Sessions don't call this model on a public connection. With no known price, it can't be counted per token.",
+    "On a public connection with no known price, sessions don't call this model. Enter rates to count it at them.",
   "settings.billing.basis.admin": "Set by an admin.",
   "settings.billing.basis.admin_carried":
     "Set when the connection was made without cost tracking.",
@@ -459,8 +477,6 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
   "settings.connections.authKind.api_key": "API キー",
   "settings.connections.authKind.bearer": "Bearer トークン",
   "settings.connections.key": "キーの値",
-  "settings.connections.egressWarning":
-    "{host} は egress 資格情報の許可リストにありません。保存はできますが、セッションがこのキーで外に出るには運用者が EGRESS_CREDENTIAL_ALLOWLIST に追加する必要があります。",
 
   "settings.connections.nav": "モデル接続",
   "settings.mcp.nav": "MCP サーバー",
@@ -492,10 +508,6 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
     "エージェントが使わないモデル {count} 件（埋め込み・音声・画像など）は一覧から外しました。",
   "settings.models.truncated":
     "一覧が長いため、先頭の一部だけを表示しています。それより後の保存済みモデルは下に残ります。",
-  "settings.models.error.credential_allowlist_unset":
-    "egress 認証情報の許可リストが空のため、キーを送って一覧を読めません。運用者が EGRESS_CREDENTIAL_ALLOWLIST を設定する必要があります。",
-  "settings.models.error.host_not_allowed":
-    "エンドポイントのホストが egress 認証情報の許可リストにないため、キーを送れません。",
   "settings.models.error.url_insecure":
     "エンドポイントが https ではないため、キーを送れません。http はプライベート許可リストのホストだけが使います。",
   "settings.models.error.address_not_allowed":
@@ -524,17 +536,32 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
   "settings.billing.setFor": "{id} のモデルごとの費用",
   "settings.billing.title": "モデルごとの費用",
   "settings.billing.description":
-    "モデルごとに、呼び出しをトークン単位で数えるか0円にするかを決めます。変更はそのモデルの次の呼び出しから適用されます。受け付け済みのセッションの「課金なし」表示は、受け付けたときの値のままです。",
+    "モデルごとに、呼び出しをトークン単位で数えるか0円にするかを決めます。Claude・OpenAI の単価表にないモデルには単価を入力できます。変更はそのモデルの次の呼び出しから適用されます。受け付け済みのセッションの「課金なし」表示は、受け付けたときの値のままです。",
   "settings.billing.per_token": "トークン単位で課金",
   "settings.billing.none": "0円",
   "settings.billing.adminZeroed": "管理者が0円に変更",
   "settings.billing.unlisted": "単価表にないモデル",
+  "settings.billing.rates.legend": "{model} の単価（100万トークンあたり USD）",
+  "settings.billing.rates.input": "入力",
+  "settings.billing.rates.output": "出力",
+  "settings.billing.rates.cache_read": "キャッシュ読み取り",
+  "settings.billing.rates.cache_write": "キャッシュ書き込み",
+  "settings.billing.rates.cache_write_long": "長期キャッシュ書き込み",
+  "settings.billing.rates.exactName":
+    "単価はこの名前そのものにだけ付きます。応答が単価表にあるモデル名で返ると、2つのうち高いほうで数えます。",
+  "settings.billing.rates.cacheFill":
+    "キャッシュの欄を空にすると入力の単価から埋めます: キャッシュ読み取りは入力と同じ、キャッシュ書き込みは入力の1.25倍、長期キャッシュ書き込みは入力の2.5倍です。キャッシュ書き込みを入力より、長期キャッシュ書き込みをキャッシュ書き込みやキャッシュ読み取りより低く入力しても、その値まで引き上げて数えます。",
+  "settings.billing.rates.block":
+    "このモデルを止めるには、接続のモデル一覧から外してください。実行中の turn は最後まで進み、その後はこのモデルの新しい turn と会話呼び出しは行われません。",
+  "settings.billing.rates.required": "この欄は必須です。",
+  "settings.billing.rates.invalid":
+    "0から{max}まで、小数{decimals}桁までの数値を入力してください。",
   "settings.billing.basis.table": "単価表の単価で数えます。",
   "settings.billing.basis.litellm": "LiteLLM 単価表の単価で数えます。",
   "settings.billing.basis.private_unlisted":
-    "プライベートネットワークの接続のため0円で数えます。単価が分からないため、トークン単位には変更できません。",
+    "プライベートネットワークの接続のため0円で数えます。単価を入力すると、その単価でトークン単位に数えます。",
   "settings.billing.basis.unpriced":
-    "公開アドレスの接続のため、セッションではこのモデルを呼び出しません。単価が分からないため、トークン単位では数えられません。",
+    "公開アドレスの接続で単価が分からないため、セッションではこのモデルを呼び出しません。単価を入力すると、その単価で数えます。",
   "settings.billing.basis.admin": "管理者が決めた値です。",
   "settings.billing.basis.admin_carried":
     "接続を作成したときに、コストを集計しないとした値です。",

@@ -1,110 +1,40 @@
 ---
-title: "Request"
-description: Ask to push the commit a session made to the repository's agent/<session-id> branch
+title: "Push Requests and Receipts"
+description: "Request a GitHub push from a session's checkpoint and track asynchronous command outcomes with receipts."
 ---
 
-A session does not push to the repository directly. The session's work is saved as a commit in a checkpoint, and to send that commit to the repository you create a push request. No person approves a push. If the agent's push policy (**Push to attached repositories** in the GitHub tab) allows it, the request is `approved` as soon as it is made and the platform (API) pushes it. If not, no request is made: the call is refused with 403 `FORBIDDEN` (`repository_not_allowed`), and the receipt keeps the reason. Requesting needs `sessions:write`.
+This guide shows SDK and HTTP API developers how to push a session's checkpoint commits to `agent/<session-id>` and track push and control command outcomes to completion with receipts.
 
-| State | Meaning |
+Sessions never push directly to a repository. Work is saved as commits in checkpoints, and a push request (`sessions:write` scope) asks the platform to push that checkpoint to the remote repository. There is no human approval step: if the agent's push policy (**Attached repository push** in the GitHub tab) permits the repository, the request becomes `approved` immediately and the platform pushes it. Otherwise, creation fails with `403 FORBIDDEN` (`repository_not_allowed`) and records a refusal receipt.
+
+| Push state | Meaning |
 | --- | --- |
-| `requested` | A request an earlier version left waiting for a person. The platform closes it as `rejected` without pushing |
-| `approved` → `pushing` | The policy approved it, and the platform is pushing |
-| `pushed` | The branch was created or updated in the repository |
-| `rejected` | Closed without a push. The reason is in the [receipt](/approvals/receipt) |
-| `failed` | The push could not be done. The reason is in the [receipt](/approvals/receipt) |
+| `approved` → `pushing` | Approved by policy, platform is pushing |
+| `pushed` | Remote branch created or updated |
+| `rejected` | Closed without pushing (reason in receipt) |
+| `failed` | Push failed (reason in receipt) |
 
-## Prepare a session that changes files
+## 1. Create a push request
 
-The SDK examples use the `werft` client made in [Install the SDK](/getting-started/install#create-a-client), and the HTTP API examples use the shell variables `API` (the server address) and `KEY` (the key). This script writes `.claude/NOTES.md` in the repository with the `Write` tool. The workspace rules send a write under `.claude/` to a person in every permission mode, so it asks for permission, and the turn ends once you allow the permission request. A workspace key (personal or agent) cannot answer permission requests (403 `FORBIDDEN`, `reason_code: role`). In the SDK example, a person signed in to the web console or Slack allows it while the script waits for the turn. The HTTP API example sends `POST /v1/sessions/{id}/answers` with the session cookie from `POST /v1/auth/login` and the `X-Requested-With: werft-web` header. Put the web login of the person who allows it in `EMAIL` and `PASSWORD` ([API use-case guide](/reference/api-guide)).
+The platform pins the latest checkpoint commit and the `agent/<session-id>` target branch automatically. By default it pushes the session's starting repository; for a repository attached to a session started without one, pass `repository_id` in the HTTP API JSON body (SDK `pushRequests.create` does not take `repository_id` yet). Each request pushes one repository.
 
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-import { waitForTurn } from "@werft-ai/sdk";
-
-const note = await werft.sessions.create({
-  agent_release_id: process.env.WERFT_AGENT_RELEASE_ID ?? "",
-  repository_id: "sample-app",
-  message: `GATE-SPEC ${JSON.stringify({
-    id: "note",
-    steps: [
-      {
-        tool: "Write",
-        input: {
-          file_path: ".claude/NOTES.md",
-          content: "tested\n",
-        },
-      },
-    ],
-    final: "wrote .claude/NOTES.md",
-  })}`,
-});
-const sessionId = note.session_id;
-// A workspace key cannot answer: a person allows the request in the web console or Slack.
-await waitForTurn(werft, sessionId, note.turn_id);
-```
-
-</Tab>
-<Tab>
-
-```bash
-SID=$(curl -sS "$API/v1/sessions" \
-  -H "Authorization: Bearer $KEY" \
-  -H 'Content-Type: application/json' \
-  -H "Idempotency-Key: $(uuidgen)" \
-  -d "$(jq -nc --arg m 'GATE-SPEC {"id":"note","steps":[{"tool":"Write","input":{"file_path":".claude/NOTES.md","content":"tested\n"}}],"final":"wrote .claude/NOTES.md"}' \
-    '{agent_release_id: env.WERFT_AGENT_RELEASE_ID, repository_id: "sample-app", message: $m}')" \
-  | jq -r .session_id)
-until [ "$(curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -r .status)" = needs_input ]; do
-  sleep 2
-done
-COOKIE=$(curl -sS -o /dev/null -D - "$API/v1/auth/login" \
-  -H 'Content-Type: application/json' \
-  -H 'X-Requested-With: werft-web' \
-  -d "$(jq -nc --arg e "$EMAIL" --arg p "$PASSWORD" '{email: $e, password: $p}')" \
-  | sed -n 's/^[Ss]et-[Cc]ookie: \(__Host-werft_session=[^;]*\).*/\1/p')
-REQ=$(curl -sS "$API/v1/sessions/$SID/pending-requests" -H "Authorization: Bearer $KEY" | jq -r '.items[0].request_id')
-curl -sS "$API/v1/sessions/$SID/answers" \
-  -H "Cookie: $COOKIE" \
-  -H 'X-Requested-With: werft-web' \
-  -H 'Content-Type: application/json' \
-  -H "Idempotency-Key: $(uuidgen)" \
-  -d "$(jq -nc --arg r "$REQ" '{request_id: $r, kind: "permission", action: "allow"}')" > /dev/null
-until [ "$(curl -sS "$API/v1/sessions/$SID/turns/1" -H "Authorization: Bearer $KEY" | jq -r .status)" = completed ]; do
-  sleep 2
-done
-```
-
-Reference: [`POST /v1/sessions`](/reference/http-api/sessions/createSession), [`POST /v1/sessions/{id}/answers`](/reference/http-api/pending-requests/answerPendingRequest)
-
-</Tab>
-</Tabs>
-
-## Request
-
-The SDK passes only the session id, and the HTTP API by default sends an empty JSON object (`{}`) as the request body. The requester does not choose what is sent. The platform pins the session's latest checkpoint and its commit at that moment, and the branch `agent/<session-id>`. If you omit `repository_id`, the repository is the one named when the session was created. To send a repository that an agent session, which starts without one, attached, put its `repository_id` in the HTTP API body (the SDK's `pushRequests.create` does not take it yet). One request sends one repository, so with several repositories you make one request per repository, and the push policy is the same for every repository.
+The examples below assume a session (`sessionId` or `SID`) with a committed checkpoint and the `werft` client from [Quickstart](/getting-started/quickstart#create-a-client) (or `API` and `KEY` shell variables).
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
 
 ```ts
+import { waitForPushRequest } from "@werft-ai/sdk";
+
 const push = await werft.sessions.pushRequests.create(sessionId);
-console.log({
-  state: push.state,
-  repository_id: push.repository_id,
-  checkpoint_revision: push.checkpoint_revision,
-  target_branch: push.target_branch,
+const done = await waitForPushRequest(werft, sessionId, push.id, {
+  signal: AbortSignal.timeout(5 * 60_000),
 });
-```
-
-```text
-{
-  state: 'approved',
-  repository_id: 'sample-app',
-  checkpoint_revision: 0,
-  target_branch: 'agent/…'
-}
+console.log({
+  state: done.state,
+  repository_id: done.repository_id,
+  target_branch: done.target_branch,
+});
 ```
 
 </Tab>
@@ -116,19 +46,8 @@ push=$(curl -sS "$API/v1/sessions/$SID/push-requests" \
   -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $(uuidgen)" \
   -d '{}')
-echo "$push" | jq '{state, repository_id, checkpoint_revision, git_commit, target_branch}'
+echo "$push" | jq '{id, state, repository_id, checkpoint_revision, git_commit, target_branch}'
 PUSH_ID=$(echo "$push" | jq -r .id)
-PUSH_COMMIT=$(echo "$push" | jq -r .git_commit)
-```
-
-```text
-{
-  "state": "approved",
-  "repository_id": "sample-app",
-  "checkpoint_revision": 0,
-  "git_commit": "…",
-  "target_branch": "agent/…"
-}
 ```
 
 Reference: [`POST /v1/sessions/{id}/push-requests`](/reference/http-api/push-requests/createPushRequest)
@@ -136,15 +55,72 @@ Reference: [`POST /v1/sessions/{id}/push-requests`](/reference/http-api/push-req
 </Tab>
 </Tabs>
 
-The response is 201. Use `pushRequests.list` (`GET /v1/sessions/{id}/push-requests`) for the session's list of requests and `pushRequests.get` (`GET …/push-requests/{push_request_id}`) for one request.
+The response is `201`. List requests with `pushRequests.list` (`GET /v1/sessions/{id}/push-requests`) and read one with `pushRequests.get` (`GET /v1/sessions/{id}/push-requests/{push_request_id}`).
 
-| Response | Meaning |
+| Error response | Meaning |
 | --- | --- |
-| 403 `FORBIDDEN` | The agent's push policy does not allow a push to this repository (`details.refusal`: `repository_not_allowed`). No request is made |
-| 409 `PUSH_SOURCE_MISSING` | The session has no repository or checkpoint yet |
-| 409 `PUSH_REQUEST_OPEN` | An open request already exists for the same repository and target branch. One per repository and branch |
+| `403 FORBIDDEN` | Agent push policy blocks this repository (`details.refusal`: `repository_not_allowed`) |
+| `409 PUSH_SOURCE_MISSING` | Session has no repository or checkpoint yet |
+| `409 PUSH_REQUEST_OPEN` | An open request already exists for this repository and branch |
+
+## 2. Track outcomes with receipts [#receipts]
+
+Messages, session controls (`interrupt`, `pause`, `resume`, `close`, `terminate`, recovery decisions), push requests and resolutions, and account/key operations all write a receipt. A receipt records `actor`, `operation`, `target_ref`, `status`, `result`, and `error` (`sessions:read` scope).
+
+| `status` | Meaning |
+| --- | --- |
+| `accepted` | Accepted and still in progress |
+| `succeeded` | Finished (details in `result`) |
+| `failed` | Refused or failed (reason in `error` and `result.refusal`) |
+| `unknown` | Outcome cannot be determined |
+
+Message receipts (`create_session`, `append_message`) report `succeeded` even when a turn pauses for human input; check the turn status for work completion. Policy-approved pushes record a `resolve_push` receipt with `actor: null`, and refused requests expose their receipt ID in `error.details.receipt_id`. Receipts never contain secrets, and receipts outside your scope return `404`.
+
+<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
+<Tab>
+
+```ts
+import { waitForReceipt } from "@werft-ai/sdk";
+
+const pr = await werft.sessions.pushRequests.get(sessionId, push.id);
+for (const id of [pr.request_receipt_id, pr.resolution_receipt_id]) {
+  if (!id) continue;
+  const receipt = await werft.receipts.get(id);
+  const result = receipt.result as { action?: string | null } | null;
+  console.log(receipt.operation, receipt.status, result?.action);
+}
+
+// For asynchronous control commands (e.g. pause or close), wait until settled:
+const settled = await waitForReceipt(werft, receiptId, {
+  signal: AbortSignal.timeout(5 * 60_000),
+});
+console.log(settled.operation, settled.status, settled.result);
+```
+
+</Tab>
+<Tab>
+
+```bash
+pr=$(curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID" -H "Authorization: Bearer $KEY")
+for id in $(echo "$pr" | jq -r '.request_receipt_id, .resolution_receipt_id // empty'); do
+  curl -sS "$API/v1/receipts/$id" -H "Authorization: Bearer $KEY" \
+    | jq -c '{operation, status, actor: .actor.principal.kind, action: .result.action}'
+done
+
+# Poll an asynchronous control receipt ($RID) until settled:
+until curl -sS "$API/v1/receipts/$RID" -H "Authorization: Bearer $KEY" \
+  | jq -e '.status | IN("succeeded", "failed", "unknown")' >/dev/null; do
+  sleep 2
+done
+curl -sS "$API/v1/receipts/$RID" -H "Authorization: Bearer $KEY" | jq '{operation, status, result, error}'
+```
+
+Reference: [`GET /v1/receipts/{id}`](/reference/http-api/limits-and-receipts/getReceipt)
+
+</Tab>
+</Tabs>
 
 ## Next steps
 
-- [Receipt](/approvals/receipt): read the push result and the reason for a refusal
-- [GitHub](/integrations/github): open a PR from the pushed branch
+- [GitHub integration](/integrations/github): open and comment on pull requests from a pushed branch
+- [Closing a session](/sessions/close): close sessions and download `out/` artifacts

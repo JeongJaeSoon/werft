@@ -33,8 +33,19 @@ import {
 } from "./chat-slack.ts";
 import { type Param, slackAgentsUrl, slackConnectUrl } from "./slack-shared.ts";
 
+/** The Slack client's address, and what sends to it when the role gives one. */
+function slackBotApi(deps: { apiUrl: string; fetch?: typeof fetch }) {
+  return createSlackBotApi(
+    deps.fetch === undefined
+      ? { apiUrl: deps.apiUrl }
+      : { apiUrl: deps.apiUrl, fetch: deps.fetch },
+  );
+}
+
 export interface SlackInboundDeps {
   apiUrl: string;
+  /** What the handler's Slack calls send through; the global fetch when unset. */
+  fetch?: typeof fetch;
   secrets: Parameters<typeof slackBotToken>[0];
   consoleOrigin: string | null;
   leaseMs: number;
@@ -65,8 +76,11 @@ export interface SlackInboundDeps {
   welcomeOutbox: Param<typeof createSlackWelcome>["outbox"];
   buffer: JudgmentBufferStore;
   boundReplies: BoundReplyStore;
-  /** How long a reply of work going on waits for its judgment. */
-  taskReplyWaitMs?: number;
+  /**
+   * How long a reply of work going on waits for its judgment; null while its
+   * setting cannot be read.
+   */
+  taskReplyWaitMs?: number | null;
   mentionTurns: Param<typeof createSlackSessionHandler>["mentionTurns"];
   /** Slack's answers about channels and people, kept across passes. */
   audienceCache?: SlackAudienceCache;
@@ -84,7 +98,7 @@ export function wireSlackInbound(deps: SlackInboundDeps): SlackInboundHandler {
   const { secrets } = deps;
   const botToken = (workspaceId: string, slackAppId: string) =>
     slackBotToken(secrets, workspaceId, slackAppId);
-  const slackApi = createSlackBotApi({ apiUrl: deps.apiUrl });
+  const slackApi = slackBotApi(deps);
   const audience = createSlackAudience({
     slack: slackApi,
     bindings: deps.bindings,
@@ -173,6 +187,8 @@ export function wireSlackInbound(deps: SlackInboundDeps): SlackInboundHandler {
 
 export interface SlackOutboundDeps {
   apiUrl: string;
+  /** What the delivery's Slack calls send through; the global fetch when unset. */
+  fetch?: typeof fetch;
   secrets: Parameters<typeof slackBotToken>[0];
   consoleOrigin: string | null;
   logger: NonNullable<Param<typeof createRowDelivery>["logger"]>;
@@ -185,7 +201,7 @@ export interface SlackOutbound {
 }
 
 export function wireSlackOutbound(deps: SlackOutboundDeps): SlackOutbound {
-  const api = createSlackBotApi({ apiUrl: deps.apiUrl });
+  const api = slackBotApi(deps);
   const botToken = (workspaceId: string, slackAppId: string) =>
     slackBotToken(deps.secrets, workspaceId, slackAppId);
   return {

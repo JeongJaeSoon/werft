@@ -231,7 +231,10 @@ function unreadableActiveOf(
 
 /** The release readers a session service takes, over one agent store. */
 export function agentReleaseReaders(
-  store: Pick<AgentStore, "findRelease" | "findVersion" | "agentStatus">,
+  store: Pick<
+    AgentStore,
+    "findRelease" | "findVersion" | "agentStatus" | "get"
+  >,
   catalog: Pick<SessionCatalogView, "connections">,
 ) {
   return {
@@ -241,6 +244,17 @@ export function agentReleaseReaders(
       agentId?: string,
     ) =>
       resolveAgentRelease({ store, catalog }, workspaceId, releaseId, agentId),
+    // Read raw: the release named only identifies its agent, so its own
+    // connection or readability must not refuse a start on the active one.
+    async activeReleaseOf(
+      workspaceId: string,
+      releaseId: string,
+    ): Promise<string | null> {
+      const named = await store.findRelease(workspaceId, releaseId);
+      if (named === null) return null;
+      const record = await store.get(workspaceId, named.agent_id);
+      return record?.agent.active_release_id ?? null;
+    },
     notRunnableReason: (
       workspaceId: string,
       release: Pick<AgentRelease, "agent_id" | "approved_at">,
@@ -267,6 +281,28 @@ function carriedPin(
  */
 function storedPin(pin: AgentGitHub & { push_approval?: boolean | undefined }) {
   return { push_approval: false, ...pin };
+}
+
+// What each refusal an agent store answers becomes, whichever write answered it.
+const REFUSALS = {
+  not_found: NOT_FOUND,
+  actor_inactive: ACTOR_INACTIVE,
+  outranked: OUTRANKED,
+  team_not_found: TEAM_NOT_FOUND,
+  team_not_allowed: TEAM_NOT_ALLOWED,
+  team_holding: TEAM_HOLDING,
+  team_empty: () => MANAGING_TEAM_EMPTIED([]),
+};
+type Refusal = keyof typeof REFUSALS;
+
+/** Throws a refusal's error; any other outcome comes back, narrowed. */
+function accepted<R extends { outcome: string }>(
+  result: R,
+): Exclude<R, { outcome: Refusal }> {
+  if (Object.hasOwn(REFUSALS, result.outcome)) {
+    throw REFUSALS[result.outcome as Refusal]();
+  }
+  return result as Exclude<R, { outcome: Refusal }>;
 }
 
 export function createAgentService(deps: {
@@ -314,9 +350,12 @@ export function createAgentService(deps: {
     agentId: string,
     repositoryId: string | null,
     run: ReleaseRun,
-  ): Promise<ReleaseInstructions | null> =>
+  ): Promise<{
+    snapshot: ReleaseInstructions | null;
+    length: number | null;
+  }> =>
     deps.releaseInstructions === undefined || !run.project_settings.claude_md
-      ? Promise.resolve(null)
+      ? Promise.resolve({ snapshot: null, length: null })
       : snapshotReleaseInstructions(
           deps.releaseInstructions,
           repositoryId,
@@ -631,6 +670,12 @@ export function createAgentService(deps: {
             : "release_refused",
       );
     }
+    const instructions = await instructionsSnapshot(
+      caller,
+      input.agentId,
+      repositoryId,
+      run,
+    );
     const identity = {
       agent_id: version.agent_id,
       card_sha256: version.content_sha256,
@@ -640,42 +685,31 @@ export function createAgentService(deps: {
         ...resolved.content.policy_pins,
         ...(github === undefined ? {} : { github: storedPin(github) }),
       },
-      instructions_snapshot: await instructionsSnapshot(
-        caller,
-        input.agentId,
-        repositoryId,
-        run,
-      ),
+      instructions_snapshot: instructions.snapshot,
     };
     const releaseId = deriveReleaseId(identity);
-    const inserted = await store.insertRelease({
-      principal: caller,
-      workspaceId: caller.ownerId,
-      managerRoles: AGENT_MANAGERS,
-      // Judged under the agent's lock: a first settings row saved since the
-      // read above makes what was carried wrong.
-      refuseGitHubWhenSettings: carry,
-      reason: input.reason,
-      release: {
-        id: releaseId,
-        version_id: version.id,
-        created_by: userId,
-        ...identity,
-        spec: specOf(releaseId, identity, run),
-      },
-    });
-    switch (inserted.outcome) {
-      case "not_found":
-        throw NOT_FOUND();
-      case "actor_inactive":
-        throw ACTOR_INACTIVE();
-      case "outranked":
-        throw OUTRANKED();
-      case "github_settings_exist":
-        return { status: "retry" };
-      default:
-        assertReleaseIdentity(inserted.release);
-    }
+    const inserted = accepted(
+      await store.insertRelease({
+        principal: caller,
+        workspaceId: caller.ownerId,
+        managerRoles: AGENT_MANAGERS,
+        // Judged under the agent's lock: a first settings row saved since the
+        // read above makes what was carried wrong.
+        refuseGitHubWhenSettings: carry,
+        reason: input.reason,
+        release: {
+          id: releaseId,
+          version_id: version.id,
+          created_by: userId,
+          ...identity,
+          instructions_length: instructions.length,
+          spec: specOf(releaseId, identity, run),
+        },
+      }),
+    );
+    if (inserted.outcome === "github_settings_exist")
+      return { status: "retry" };
+    assertReleaseIdentity(inserted.release);
     if (input.activate === false && input.intent.kind === "save") {
       // As activation judges a save: a newer save that landed while this
       // release was made takes over, and the release stays unactivated.
@@ -690,27 +724,23 @@ export function createAgentService(deps: {
     // The id it was inserted under, the one derived above.
     const missing = await credentials.unboundRefs(caller.ownerId, releaseId);
     if (missing.length > 0) return failed("credential_unbound");
-    const activated = await store.activate({
-      principal: caller,
-      workspaceId: caller.ownerId,
-      agentId: input.agentId,
-      releaseId,
-      expectedRevision: input.expectedActivationRevision,
-      approvedBy: userId,
-      managerRoles: AGENT_MANAGERS,
-      intent: input.intent,
-      reason: input.reason,
-      runtimeKinds: installedKinds,
-    });
+    const activated = accepted(
+      await store.activate({
+        principal: caller,
+        workspaceId: caller.ownerId,
+        agentId: input.agentId,
+        releaseId,
+        expectedRevision: input.expectedActivationRevision,
+        approvedBy: userId,
+        managerRoles: AGENT_MANAGERS,
+        intent: input.intent,
+        reason: input.reason,
+        runtimeKinds: installedKinds,
+      }),
+    );
     switch (activated.outcome) {
-      case "not_found":
-        throw NOT_FOUND();
       case "runtime_unsupported":
         return failed("runtime_unsupported");
-      case "actor_inactive":
-        throw ACTOR_INACTIVE();
-      case "outranked":
-        throw OUTRANKED();
       case "conflict":
         return { status: "retry" };
       case "superseded":
@@ -810,12 +840,9 @@ export function createAgentService(deps: {
         null
       );
     };
-    const refused = (outcome: "not_found" | "actor_inactive" | "outranked") => {
-      if (outcome === "not_found") return NOT_FOUND();
-      return outcome === "actor_inactive" ? ACTOR_INACTIVE() : OUTRANKED();
-    };
     const asked =
       fields.card !== undefined || fields.connection_id !== undefined;
+    let staleOn: string | undefined;
     for (let attempt = 1; ; attempt++) {
       const record = await store.get(caller.ownerId, agentId);
       if (!record) throw NOT_FOUND();
@@ -840,53 +867,69 @@ export function createAgentService(deps: {
         active?.connection_id ??
         null;
       if (!asked || connectionId === null || base === undefined) {
-        const result = await store.update({
-          principal: caller,
-          workspaceId: caller.ownerId,
-          agentId,
-          ...identity,
-          ...(fields.card === undefined
-            ? {}
-            : {
-                card: {
-                  card: fields.card,
-                  contentSha256: cardContentSha256(fields.card),
-                },
-              }),
-          updatedBy: userId,
-          managerRoles: AGENT_MANAGERS,
-        });
+        const result = accepted(
+          await store.update({
+            principal: caller,
+            workspaceId: caller.ownerId,
+            agentId,
+            ...identity,
+            ...(fields.card === undefined
+              ? {}
+              : {
+                  card: {
+                    card: fields.card,
+                    contentSha256: cardContentSha256(fields.card),
+                  },
+                }),
+            updatedBy: userId,
+            managerRoles: AGENT_MANAGERS,
+          }),
+        );
         if (result.outcome === "updated")
           return done(result.detail, {
             ...nothing,
             version_id: versionOfCard(result.detail, fields.card),
           });
-        if (result.outcome === "stale") continue;
-        throw refused(result.outcome);
+        if (result.outcome === "stale") {
+          // The two revisions are what the store judges a save stale by: read
+          // again unchanged, asking again gets the same answer.
+          const revisions = `${record.behavior_revision}:${record.agent.activation_revision}`;
+          if (revisions === staleOn)
+            throw new SessionServiceError(
+              "REVISION_CONFLICT",
+              "The save is out of date and the agent has not changed since; try the save again",
+            );
+          staleOn = revisions;
+          continue;
+        }
+        // An outcome the store does not name is taken as a lost right.
+        throw OUTRANKED();
       }
       const card = base;
       const explicit =
         fields.card !== undefined && fields.connection_id !== undefined;
-      const result = await store.update({
-        principal: caller,
-        workspaceId: caller.ownerId,
-        agentId,
-        ...identity,
-        card: { card, contentSha256: cardContentSha256(card) },
-        behavior: {
-          connectionId,
-          ...(explicit
-            ? {}
-            : {
-                basedOn: {
-                  behaviorRevision: record.behavior_revision,
-                  activationRevision: record.agent.activation_revision,
-                },
-              }),
-        },
-        updatedBy: userId,
-        managerRoles: AGENT_MANAGERS,
-      });
+      const result = accepted(
+        await store.update({
+          principal: caller,
+          workspaceId: caller.ownerId,
+          agentId,
+          ...identity,
+          card: { card, contentSha256: cardContentSha256(card) },
+          behavior: {
+            connectionId,
+            ...(explicit
+              ? {}
+              : {
+                  basedOn: {
+                    behaviorRevision: record.behavior_revision,
+                    activationRevision: record.agent.activation_revision,
+                  },
+                }),
+          },
+          updatedBy: userId,
+          managerRoles: AGENT_MANAGERS,
+        }),
+      );
       if (result.outcome === "stale") {
         if (attempt < MAX_SAVE_ATTEMPTS) continue;
         throw new SessionServiceError(
@@ -894,7 +937,7 @@ export function createAgentService(deps: {
           "The agent keeps changing; try the save again",
         );
       }
-      if (result.outcome !== "updated") throw refused(result.outcome);
+      if (result.outcome !== "updated") throw OUTRANKED();
       const { saved } = result;
       const version = result.detail.versions.find(
         (v) => v.id === saved?.versionId,
@@ -1151,42 +1194,31 @@ export function createAgentService(deps: {
         contentSha256: cardContentSha256(card),
         createdBy: userId,
       });
-      switch (result.outcome) {
-        case "slug_taken":
-          throw new SessionServiceError(
-            "ALREADY_EXISTS",
-            `An agent with slug ${request.slug} already exists`,
-          );
-        case "team_not_found":
-          throw TEAM_NOT_FOUND();
-        case "team_not_allowed":
-          throw TEAM_NOT_ALLOWED();
-        case "team_holding":
-          throw TEAM_HOLDING();
-        case "team_empty":
-          throw MANAGING_TEAM_EMPTIED([]);
-        case "actor_inactive":
-          throw ACTOR_INACTIVE();
-        default:
-          if (request.connection_id === undefined) {
-            return {
-              ...withBehavior(result.detail),
-              release: {
-                status: "unchanged",
-                reason: null,
-                release_id: null,
-                version_id: result.detail.versions.at(-1)?.id ?? null,
-              },
-            };
-          }
-          return saveAgent(caller, userId, result.detail.agent.id, {
-            card,
-            connection_id: request.connection_id,
-            ...(request.activate === undefined
-              ? {}
-              : { activate: request.activate }),
-          });
+      if (result.outcome === "slug_taken") {
+        throw new SessionServiceError(
+          "ALREADY_EXISTS",
+          `An agent with slug ${request.slug} already exists`,
+        );
       }
+      const { detail } = accepted(result);
+      if (request.connection_id === undefined) {
+        return {
+          ...withBehavior(detail),
+          release: {
+            status: "unchanged",
+            reason: null,
+            release_id: null,
+            version_id: detail.versions.at(-1)?.id ?? null,
+          },
+        };
+      }
+      return saveAgent(caller, userId, detail.agent.id, {
+        card,
+        connection_id: request.connection_id,
+        ...(request.activate === undefined
+          ? {}
+          : { activate: request.activate }),
+      });
     },
 
     async updateAgent(
@@ -1218,23 +1250,18 @@ export function createAgentService(deps: {
       agentId: string,
     ): Promise<DeleteAgentResponse> {
       const userId = await manageAgent(caller, agentId);
-      const result = await store.archive({
-        principal: caller,
-        workspaceId: caller.ownerId,
-        agentId,
-        managerRoles: AGENT_MANAGERS,
-        deletedBy: userId,
-      });
-      switch (result.outcome) {
-        case "archived":
-          return { receipt_id: result.receiptId };
-        case "not_found":
-          throw NOT_FOUND();
-        case "actor_inactive":
-          throw ACTOR_INACTIVE();
-        default:
-          throw OUTRANKED();
-      }
+      const result = accepted(
+        await store.archive({
+          principal: caller,
+          workspaceId: caller.ownerId,
+          agentId,
+          managerRoles: AGENT_MANAGERS,
+          deletedBy: userId,
+        }),
+      );
+      // An outcome the store does not name is taken as a lost right.
+      if (result.outcome !== "archived") throw OUTRANKED();
+      return { receipt_id: result.receiptId };
     },
 
     async createRelease(
@@ -1296,6 +1323,12 @@ export function createAgentService(deps: {
           request.github !== undefined,
         );
       }
+      const instructions = await instructionsSnapshot(
+        caller,
+        agentId,
+        repositoryId,
+        run,
+      );
       const identity = {
         // As stored: PostgreSQL returns a uuid in lower case.
         agent_id: version.agent_id,
@@ -1306,43 +1339,30 @@ export function createAgentService(deps: {
           ...resolved.content.policy_pins,
           ...(github === undefined ? {} : { github: storedPin(github) }),
         },
-        instructions_snapshot: await instructionsSnapshot(
-          caller,
-          agentId,
-          repositoryId,
-          run,
-        ),
+        instructions_snapshot: instructions.snapshot,
       };
-      const result = await store.insertRelease({
-        principal: caller,
-        workspaceId: caller.ownerId,
-        managerRoles: AGENT_MANAGERS,
-        refuseGitHubWhenSettings: request.github !== undefined,
-        reason: "direct",
-        release: {
-          id: deriveReleaseId(identity),
-          version_id: version.id,
-          created_by: userId,
-          ...identity,
-          spec: specOf(deriveReleaseId(identity), identity, run),
-        },
-      });
-      switch (result.outcome) {
-        case "not_found":
-          throw NOT_FOUND();
-        case "actor_inactive":
-          throw ACTOR_INACTIVE();
-        case "outranked":
-          throw OUTRANKED();
-        case "github_settings_exist":
-          throw githubSettingsOwned();
-        default:
-          assertReleaseIdentity(result.release);
-          return {
-            release: result.release,
-            created: result.outcome === "created",
-          };
+      const result = accepted(
+        await store.insertRelease({
+          principal: caller,
+          workspaceId: caller.ownerId,
+          managerRoles: AGENT_MANAGERS,
+          refuseGitHubWhenSettings: request.github !== undefined,
+          reason: "direct",
+          release: {
+            id: deriveReleaseId(identity),
+            version_id: version.id,
+            created_by: userId,
+            ...identity,
+            instructions_length: instructions.length,
+            spec: specOf(deriveReleaseId(identity), identity, run),
+          },
+        }),
+      );
+      if (result.outcome === "github_settings_exist") {
+        throw githubSettingsOwned();
       }
+      assertReleaseIdentity(result.release);
+      return { release: result.release, created: result.outcome === "created" };
     },
 
     async activateAgent(
@@ -1389,31 +1409,27 @@ export function createAgentService(deps: {
           { reason_code: extensions.code, bundle: extensions.name },
         );
       }
-      const result = await store.activate({
-        principal: caller,
-        workspaceId: caller.ownerId,
-        agentId,
-        releaseId: release.id,
-        expectedRevision: request.expected_revision,
-        approvedBy: userId,
-        managerRoles: AGENT_MANAGERS,
-        // A person's own activation, a rollback included: it takes a new
-        // behavior revision.
-        intent: { kind: "direct" },
-        reason: "direct",
-        runtimeKinds: installedKinds,
-      });
+      const result = accepted(
+        await store.activate({
+          principal: caller,
+          workspaceId: caller.ownerId,
+          agentId,
+          releaseId: release.id,
+          expectedRevision: request.expected_revision,
+          approvedBy: userId,
+          managerRoles: AGENT_MANAGERS,
+          // A person's own activation, a rollback included: it takes a new
+          // behavior revision.
+          intent: { kind: "direct" },
+          reason: "direct",
+          runtimeKinds: installedKinds,
+        }),
+      );
       switch (result.outcome) {
         case "superseded":
           throw new Error("a direct activation was superseded");
         case "runtime_unsupported":
           throw removedRuntime(release.connection_id);
-        case "not_found":
-          throw NOT_FOUND();
-        case "actor_inactive":
-          throw ACTOR_INACTIVE();
-        case "outranked":
-          throw OUTRANKED();
         case "conflict":
           throw new SessionServiceError(
             "REVISION_CONFLICT",

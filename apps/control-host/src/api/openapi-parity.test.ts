@@ -19,12 +19,16 @@ import type {
   AgentWorkspaceMcpService,
   ApiKeyService,
   AuditLogService,
+  AuthorizationPolicy,
+  ConsoleTaskProposalStart,
+  ConversationFollowUpService,
   ConversationTurnListService,
   CredentialBindingService,
   DirectMessageReadService,
   DirectMessageWriteService,
   DmSettingsService,
   EgressAllowRequestService,
+  EgressCaService,
   EgressDenialReadService,
   EgressDestinationService,
   EnvVariableService,
@@ -46,6 +50,7 @@ import type {
   PendingRequestService,
   PullRequestService,
   PushRequestService,
+  RoutineService,
   SessionAchievementService,
   SessionAttributionService,
   SessionCleanupAdminService,
@@ -53,6 +58,7 @@ import type {
   SessionOutputService,
   SessionService,
   SessionShareService,
+  SessionStops,
   SettingsConsoleService,
   SettingsDocumentService,
   SkillRepositoryService,
@@ -104,6 +110,7 @@ import { registerPullRequestRoutes } from "./routes/action/pull-requests.ts";
 import { registerPushRequestRoutes } from "./routes/action/push-requests.ts";
 import { registerAgentRoutes } from "./routes/agents/agents.ts";
 import { registerDmSettingsRoutes } from "./routes/agents/dm-settings.ts";
+import { registerRoutineRoutes } from "./routes/agents/routines.ts";
 import { registerAgentWorkspaceMcpRoutes } from "./routes/extensions/mcp/agent-mcp.ts";
 import { registerWorkspaceMcpServerRoutes } from "./routes/extensions/mcp/workspace-mcp-servers.ts";
 import { registerSkillRepositoryRoutes } from "./routes/extensions/skills/skill-repositories.ts";
@@ -141,10 +148,13 @@ import { registerSessionOutputRoutes } from "./routes/sessions/outputs.ts";
 import { registerPauseRoutes } from "./routes/sessions/pause.ts";
 import { registerPendingRoutes } from "./routes/sessions/pending.ts";
 import { registerReceiptRoutes } from "./routes/sessions/receipts.ts";
+import { registerRestartRoutes } from "./routes/sessions/restart.ts";
 import { registerSessionCleanupRoutes } from "./routes/sessions/session-cleanups.ts";
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
 import { registerTimelineRoutes } from "./routes/sessions/timeline.ts";
 import { registerTurnToolCallRoutes } from "./routes/sessions/turn-tool-calls.ts";
+import { registerConversationFollowUpRoutes } from "./routes/surface/conversation-follow-ups.ts";
+import type { ConversationRolloutAdmin } from "./routes/surface/conversation-rollout-admin.ts";
 import { registerConversationTurnRoutes } from "./routes/surface/conversation-turns.ts";
 import { registerDirectMessageWriteRoutes } from "./routes/surface/direct-message-writes.ts";
 import { registerDirectMessageRoutes } from "./routes/surface/direct-messages.ts";
@@ -159,10 +169,11 @@ import { registerSlackJudgmentRoutes } from "./routes/surface/slack-judgments.ts
 import { registerSlackNoticeRoutes } from "./routes/surface/slack-notice.ts";
 import { registerSlackSecretRoutes } from "./routes/surface/slack-secrets.ts";
 import { registerSlackSettingsRoutes } from "./routes/surface/slack-settings.ts";
+import { registerTaskProposalStartRoutes } from "./routes/surface/task-proposal-start.ts";
 import { registerUsageRoutes } from "./routes/usage/usage.ts";
 import { registerEgressAllowRequestRoutes } from "./routes/workers/egress-allow-requests.ts";
+import { registerEgressCaRoutes } from "./routes/workers/egress-ca.ts";
 import { registerEgressDestinationRoutes } from "./routes/workers/egress-destinations.ts";
-import type { SlackNoticeService } from "./slack-notice-service.ts";
 import type { SlackSettingsAdmin } from "./slack-settings.ts";
 
 // Routes the OpenAPI table declares but no Hono handler serves yet. Shrink
@@ -215,6 +226,12 @@ function apiApp() {
       registerPushRequestRoutes(router, {} as PushRequestService);
       registerPullRequestRoutes(router, {} as PullRequestService);
       registerInterruptRoutes(router, {} as InterruptService);
+      registerRestartRoutes(
+        router,
+        {} as AuthorizationPolicy,
+        {} as SessionStops,
+        {} as InterruptService,
+      );
       registerMemberRoutes(router, {} as MemberService, {} as InviteService);
       registerAgentRoutes(router, {} as AgentService);
       registerAgentIdentityRoutes(router, {
@@ -229,11 +246,17 @@ function apiApp() {
       registerSlackJudgmentRoutes(router, {} as JudgmentReviewService);
       registerSessionEgressDenialRoutes(router, {} as EgressDenialReadService);
       registerConversationTurnRoutes(router, {} as ConversationTurnListService);
+      registerConversationFollowUpRoutes(
+        router,
+        {} as ConversationFollowUpService,
+      );
+      registerTaskProposalStartRoutes(router, {} as ConsoleTaskProposalStart);
       registerDirectMessageRoutes(router, {} as DirectMessageReadService);
       registerDirectMessageWriteRoutes(router, {} as DirectMessageWriteService);
       registerMemoryRefusalRoutes(router, {} as MemoryRefusalListService);
       registerMemoryAccessRoutes(router, {} as MemoryAccessService);
       registerDmSettingsRoutes(router, {} as DmSettingsService);
+      registerRoutineRoutes(router, {} as RoutineService);
       registerSlackInstructionsHeadRoutes(
         router,
         {} as InstructionsHeadService,
@@ -253,6 +276,7 @@ function apiApp() {
       registerWorkspaceMcpServerRoutes(router, {} as WorkspaceMcpService);
       registerEgressDestinationRoutes(router, {} as EgressDestinationService);
       registerEgressAllowRequestRoutes(router, {} as EgressAllowRequestService);
+      registerEgressCaRoutes(router, {} as EgressCaService);
       registerSkillRoutes(router, {} as SkillService);
       registerSkillRepositoryRoutes(router, {} as SkillRepositoryService);
       registerPauseRoutes(router, {} as SessionService);
@@ -270,7 +294,7 @@ function apiApp() {
         router,
         {} as GitHubWebhookSettingsAdmin,
       );
-      registerSlackNoticeRoutes(router, {} as SlackNoticeService);
+      registerSlackNoticeRoutes(router, {} as ConversationRolloutAdmin);
       registerInstallationConfigRoutes(router, {} as InstallationConfigAdmin);
       registerLostCheckpointNoticeRoutes(
         router,

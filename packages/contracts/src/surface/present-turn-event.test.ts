@@ -332,6 +332,25 @@ describe("presentTurnEvent", () => {
     });
   });
 
+  test("the same code reads by the turn's reason: a worker that went away is not told as a lost connection", () => {
+    const summary = (terminal_reason: string | undefined) =>
+      presentTurnEvent({
+        event: "status",
+        data: {
+          phase: "idle",
+          code: "WORKER_OWNERSHIP_LOST",
+          admission_state: "active",
+          ...(terminal_reason === undefined ? {} : { terminal_reason }),
+        },
+      }).summary;
+    expect(summary("worker_gone")).toEqual([
+      { key: "session.event.workerGone" },
+    ]);
+    expect(summary("worker_ownership_lost")).toEqual([
+      { key: "session.event.workerOwnershipLost" },
+    ]);
+  });
+
   test("a stored status failure whose code this build no longer words still reads as a failure, by its code", () => {
     expect(
       presentTurnEvent({
@@ -370,6 +389,33 @@ describe("presentTurnEvent", () => {
     expect(
       presentTurnEvent({ event: "error", data: refused() }).summary,
     ).not.toContainEqual({ key: "session.event.error.budgetAccountUser" });
+  });
+
+  test("a budget account's refusal only the call's reserve made names its cost; one an older image wrote reads as the limit reached", () => {
+    const refused = (reserve_cost_usd?: unknown) => ({
+      code: contracts.BUDGET_ACCOUNT_REFUSED_EVENT_CODE,
+      message: "refused",
+      budget_owner: "team",
+      ...(reserve_cost_usd === undefined ? {} : { reserve_cost_usd }),
+    });
+    expect(
+      presentTurnEvent({ event: "error", data: refused("2.867200") }),
+    ).toEqual({
+      label: { key: "session.event.kind.error" },
+      summary: [
+        {
+          key: "session.event.error.budgetReserve",
+          params: { cost: "$2.87" },
+        },
+      ],
+      error: true,
+    });
+    // No cost kept, or one that reads as no amount: the limit's line.
+    for (const data of [refused(), refused("2.87 USD"), refused(2.87)]) {
+      expect(presentTurnEvent({ event: "error", data }).summary).toEqual([
+        { key: "session.event.error.budgetAccountTeam" },
+      ]);
+    }
   });
 
   test("a session's own limit's refusal names the limit by key; an unknown one keeps its text", () => {

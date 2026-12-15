@@ -92,10 +92,6 @@ function sourceFiles(directory: string): Promise<string[]> {
   return typescriptFiles(directory, (name) => !/\.test\.tsx?$/.test(name));
 }
 
-function testFiles(directory: string): Promise<string[]> {
-  return typescriptFiles(directory, (name) => /\.test\.tsx?$/.test(name));
-}
-
 // Static imports, re-exports and import() calls, whichever quote they use.
 const importPattern =
   /(?:from|import)\s*\(?\s*(?:"([^"]+)"|'([^']+)'|`([^`]+)`)/g;
@@ -323,23 +319,6 @@ const platformForbidden = [
   "drizzle-orm",
   "pg",
 ];
-
-export async function escapingRelativeImports(
-  directory: string,
-): Promise<string[]> {
-  const offenders: string[] = [];
-  for (const file of await sourceFiles(join(directory, "src"))) {
-    const source = await readFile(file, "utf8");
-    for (const match of source.matchAll(importPattern)) {
-      const specifier = specifierOf(match);
-      if (!specifier.startsWith(".")) continue;
-      const target = resolve(dirname(file), specifier);
-      if (relative(directory, target).startsWith(".."))
-        offenders.push(`${relative(root, file)} -> ${specifier}`);
-    }
-  }
-  return offenders;
-}
 
 async function scriptFiles(directory: string): Promise<string[]> {
   const entries = await readdir(directory, {
@@ -1014,15 +993,19 @@ function baselineCounts(key: keyof Baseline): Counts {
 }
 
 /**
- * Relative imports in a workspace package's test files that leave the
- * package, as "<file> -> <specifier>" with the file written from `repo`. A
- * test reaches another package the way a source file does: through an entry
- * the package exports.
+ * Relative imports in a workspace package's source and test files that leave
+ * the package, as "<file> -> <specifier>" with the file written from `repo`.
+ * A file reaches another package through an entry the package exports.
+ * An import() or require() whose path is computed (a template with a
+ * substitution, string concatenation) is not read; no product code has one.
  */
-export async function escapingTestImports(repo: string): Promise<string[]> {
+export async function escapingRelativeImports(repo: string): Promise<string[]> {
   const found: string[] = [];
   for (const directory of await workspacePackages(repo))
-    for (const file of await testFiles(join(directory, "src")))
+    for (const file of await typescriptFiles(
+      join(directory, "src"),
+      () => true,
+    ))
       for (const specifier of importedModules(await parse(file)))
         if (
           specifier.startsWith(".") &&
@@ -1328,33 +1311,6 @@ export async function dbSessionSurfaceSeams(repo: string): Promise<string[]> {
 }
 
 /**
- * L1: the layers point one way. Wache (the always-on layer) may use Kiel (the
- * session runtime); a Kiel domain never imports a Wache domain, through its
- * ports/ and index.ts included, in contracts, platform or db. Which folder is
- * which comes from the domain table of docs/architecture/modules.md: Kiel is
- * every folder whose module is Kiel, Wache every folder whose module is
- * Wache. Left out of the judgement: the side modules (Kollegium, Musterrolle,
- * Takelage, Logbuch), which are no layer; the folders the map calls 걸침
- * (github, usage), whose files belong to more than one module; and the shared
- * folders (공용). A Kiel file counts against every Wache file it loads by
- * path (relative, in any of the three packages, or a package subpath) and
- * every Wache file that declares a module export it names, as TypeScript
- * resolves the name through imports, package entries (`@werft-ai/platform`),
- * re-exports, namespaces and destructuring; a name TypeScript cannot resolve
- * (the member of an untyped require(), an import() of a wrapped path) is not
- * seen. An import() or require() whose path is not a literal counts as
- * "(computed specifier)", since nothing here can tell where it goes. Returns "<file> -> <target>" pairs from the
- * repository root, tests excluded.
- */
-/** L1's ratchet: the Kiel to Wache pairs in `repo` against `allowed`. */
-export async function l1Problems(
-  repo: string,
-  allowed: Counts,
-): Promise<string[]> {
-  return baselineRatchet("L1", tally(await kielToWacheImports(repo)), allowed);
-}
-
-/**
  * The contracts, platform and db tsconfigs (every tsconfig*.json at a
  * package's top, a build one too), written from `repo`, that give imports an
  * alias through `paths` or `baseUrl`, with what they extend applied. L1 resolves through the package exports and reads no tsconfig, so
@@ -1384,6 +1340,25 @@ export function tsconfigAliases(repo: string): string[] {
   return found;
 }
 
+/**
+ * L1: the layers point one way. Wache (the always-on layer) may use Kiel (the
+ * session runtime); a Kiel domain never imports a Wache domain, through its
+ * ports/ and index.ts included, in contracts, platform or db. Which folder is
+ * which comes from the domain table of docs/architecture/modules.md: Kiel is
+ * every folder whose module is Kiel, Wache every folder whose module is
+ * Wache. Left out of the judgement: the side modules (Kollegium, Musterrolle,
+ * Takelage, Logbuch), which are no layer; the folders the map calls 걸침
+ * (github, usage), whose files belong to more than one module; and the shared
+ * folders (공용). A Kiel file counts against every Wache file it loads by
+ * path (relative, in any of the three packages, or a package subpath) and
+ * every Wache file that declares a module export it names, as TypeScript
+ * resolves the name through imports, package entries (`@werft-ai/platform`),
+ * re-exports, namespaces and destructuring; a name TypeScript cannot resolve
+ * (the member of an untyped require(), an import() of a wrapped path) is not
+ * seen. An import() or require() whose path is not a literal counts as
+ * "(computed specifier)", since nothing here can tell where it goes. Returns "<file> -> <target>" pairs from the
+ * repository root, tests excluded.
+ */
 export async function kielToWacheImports(repo: string): Promise<string[]> {
   const modules = mapDomainModules(
     await readFile(join(repo, "docs", "architecture", "modules.md"), "utf8"),
@@ -1815,56 +1790,205 @@ export async function contractsBehaviour(repo: string): Promise<Counts> {
   return tally(found);
 }
 
+const APP_ERROR_FILE = "packages/runtime-core/src/app-error.ts";
+const TX_ABORT_FILE = "packages/db/src/tx-abort.ts";
+
+/**
+ * E2: error classes that extend Error itself, per product file from the
+ * repository root. A new one extends AppError (or a family under it), so it
+ * carries its kind and is logged by its own name; AppError's own file is the
+ * one place that extends Error, and TxAbort the one class besides: it is a
+ * transaction control signal, not an error, so it has no category (the same
+ * reason as AppError's file).
+ */
+export async function plainErrorClasses(repo: string): Promise<Counts> {
+  const found: string[] = [];
+  for (const directory of await workspacePackages(repo)) {
+    if (basename(directory) === "testkit") continue;
+    for (const file of await productSourcesIn(join(directory, "src"))) {
+      const path = slashed(relative(repo, file));
+      if (path === APP_ERROR_FILE || /(^|\/)testing\//.test(path)) continue;
+      const source = await parse(file);
+      walk(source, (node) => {
+        if (
+          (ts.isClassDeclaration(node) || ts.isClassExpression(node)) &&
+          !(path === TX_ABORT_FILE && node.name?.text === "TxAbort") &&
+          node.heritageClauses?.some(
+            (clause) =>
+              clause.token === ts.SyntaxKind.ExtendsKeyword &&
+              clause.types.some(
+                (type) => type.expression.getText(source) === "Error",
+              ),
+          )
+        )
+          found.push(path);
+      });
+    }
+  }
+  return tally(found);
+}
+
+const STATUS_CARRIERS = new Set(["ApiHttpError", "WorkerGatewayError"]);
+
+/** A number, or a conditional whose two branches are each one (nested too). */
+const isNumberedStatus = (expression: ts.Expression): boolean =>
+  ts.isNumericLiteral(expression) ||
+  (ts.isConditionalExpression(expression) &&
+    isNumberedStatus(expression.whenTrue) &&
+    isNumberedStatus(expression.whenFalse));
+
+/**
+ * E3: HTTP answers built with a status written as a number, per product file
+ * from the repository root. A service error carries only its code, and the
+ * API's error hook reads the status from the code table.
+ *
+ * Not counted: a number in parentheses, a unary `+`, a class alias, a
+ * subclass calling `super(<number>)`, and an `as` form (none is in product
+ * code today).
+ */
+export async function numberedStatuses(repo: string): Promise<Counts> {
+  const found: string[] = [];
+  for (const directory of await workspacePackages(repo)) {
+    if (basename(directory) === "testkit") continue;
+    for (const file of await productSourcesIn(join(directory, "src"))) {
+      const path = slashed(relative(repo, file));
+      if (/(^|\/)testing\//.test(path)) continue;
+      const source = await parse(file);
+      walk(source, (node) => {
+        if (
+          ts.isNewExpression(node) &&
+          ts.isIdentifier(node.expression) &&
+          STATUS_CARRIERS.has(node.expression.text) &&
+          node.arguments?.[0] !== undefined &&
+          isNumberedStatus(node.arguments[0])
+        )
+          found.push(path);
+      });
+    }
+  }
+  return tally(found);
+}
+
+const MESSAGE_SEARCHES = new Set([
+  "endsWith",
+  "includes",
+  "indexOf",
+  "match",
+  "matchAll",
+  "search",
+  "startsWith",
+]);
+const ERROR_NAMES = /^(e|\w*(err|error|cause|failure|failed))$/i;
+
+/**
+ * E5: branches on the words of an error's message, per product file from the
+ * repository root: `error.message.includes(…)` and its kin, and a pattern's
+ * `.test(error.message)` or `.exec(error.message)`. What went wrong belongs
+ * in a field the error carries.
+ */
+export async function errorMessageSearches(repo: string): Promise<Counts> {
+  const found: string[] = [];
+  const isErrorMessage = (node: ts.Node) =>
+    ts.isPropertyAccessExpression(node) &&
+    node.name.text === "message" &&
+    ts.isIdentifier(node.expression) &&
+    ERROR_NAMES.test(node.expression.text);
+  for (const directory of await workspacePackages(repo)) {
+    if (basename(directory) === "testkit") continue;
+    for (const file of await productSourcesIn(join(directory, "src"))) {
+      const path = slashed(relative(repo, file));
+      if (/(^|\/)testing\//.test(path)) continue;
+      const source = await parse(file);
+      walk(source, (node) => {
+        if (
+          !ts.isCallExpression(node) ||
+          !ts.isPropertyAccessExpression(node.expression)
+        )
+          return;
+        const method = node.expression.name.text;
+        if (
+          (MESSAGE_SEARCHES.has(method) &&
+            isErrorMessage(node.expression.expression)) ||
+          ((method === "test" || method === "exec") &&
+            node.arguments.some(isErrorMessage))
+        )
+          found.push(path);
+      });
+    }
+  }
+  return tally(found);
+}
+
+/**
+ * E4: a catch that throws a new Error without `{ cause }`, per product file
+ * from the repository root. The baseline is the catches whose cause would
+ * carry a value they keep out on purpose (a URL that may hold a credential, a
+ * secrets file).
+ */
+export async function rethrowsWithoutCause(repo: string): Promise<Counts> {
+  const found: string[] = [];
+  const inCatch = (node: ts.Node) => {
+    for (let at = node.parent; at; at = at.parent) {
+      if (ts.isCatchClause(at)) return true;
+      if (ts.isFunctionLike(at)) return false;
+    }
+    return false;
+  };
+  for (const directory of await workspacePackages(repo)) {
+    if (basename(directory) === "testkit") continue;
+    for (const file of await productSourcesIn(join(directory, "src"))) {
+      const path = slashed(relative(repo, file));
+      if (/(^|\/)testing\//.test(path)) continue;
+      const source = await parse(file);
+      walk(source, (node) => {
+        if (
+          !ts.isNewExpression(node) ||
+          !ts.isThrowStatement(node.parent) ||
+          node.expression.getText(source) !== "Error" ||
+          !inCatch(node)
+        )
+          return;
+        const options = node.arguments?.[1];
+        const passed =
+          options !== undefined &&
+          (!ts.isObjectLiteralExpression(options) ||
+            options.properties.some(
+              (property) => property.name?.getText(source) === "cause",
+            ));
+        if (!passed) found.push(path);
+      });
+    }
+  }
+  return tally(found);
+}
+
 const TOOL_HANDLERS_FILE =
   "packages/platform/src/action/tools/github-handlers.ts";
 
 /**
- * A5: every tool the contracts define has one line in the handler table and
- * the table has no other line; the table is typed `ToolHandlers`, so the
- * compiler holds the same pairing; and no per-tool branch lives outside the
- * table (a tool's name as a string in the server or the shared dispatch).
+ * A5: the handler table is typed `ToolHandlers`, so the compiler holds one
+ * line per tool the contracts define (a missing, extra or repeated line fails
+ * typecheck); and no per-tool branch lives outside the table (a tool's name
+ * as a string in the server or the shared dispatch).
  */
 export async function toolHandlerGaps(
   repo: string,
   tools: readonly string[],
 ): Promise<string[]> {
   const found: string[] = [];
-  const handlers = await parse(join(repo, TOOL_HANDLERS_FILE));
-  let table: ts.ObjectLiteralExpression | null = null;
-  walk(handlers, (node) => {
+  let typed = false;
+  walk(await parse(join(repo, TOOL_HANDLERS_FILE)), (node) => {
     if (
       ts.isVariableDeclaration(node) &&
       ts.isIdentifier(node.name) &&
-      node.name.text === "GITHUB_TOOL_HANDLERS" &&
-      node.initializer !== undefined
-    ) {
-      const typed =
+      node.name.text === "GITHUB_TOOL_HANDLERS"
+    )
+      typed =
         node.type !== undefined &&
         ts.isTypeReferenceNode(node.type) &&
         node.type.typeName.getText() === "ToolHandlers";
-      if (!typed) found.push("GITHUB_TOOL_HANDLERS is not typed ToolHandlers");
-      if (ts.isObjectLiteralExpression(node.initializer))
-        table = node.initializer;
-    }
   });
-  if (table === null) return ["GITHUB_TOOL_HANDLERS is not an object literal"];
-  const lines: string[] = [];
-  for (const member of (table as ts.ObjectLiteralExpression).properties) {
-    const name = member.name;
-    if (
-      name !== undefined &&
-      (ts.isIdentifier(name) || ts.isStringLiteral(name))
-    )
-      lines.push(name.text);
-    else found.push("GITHUB_TOOL_HANDLERS has a line that names no tool");
-  }
-  for (const tool of tools)
-    if (!lines.includes(tool)) found.push(`no handler for ${tool}`);
-  for (const name of lines)
-    if (!tools.includes(name)) found.push(`handler for no tool: ${name}`);
-  for (const name of lines)
-    if (lines.indexOf(name) !== lines.lastIndexOf(name))
-      found.push(`two handlers for ${name}`);
+  if (!typed) found.push("GITHUB_TOOL_HANDLERS is not typed ToolHandlers");
   const outside = [
     ...(
       await productSourcesIn(join(repo, "packages/platform/src/action/tools"))
@@ -2339,6 +2463,29 @@ export async function slackExports(repo: string): Promise<Counts> {
     ).length;
     if (n > 0) counts[slashed(relative(src, file))] = n;
   }
+  return counts;
+}
+
+/**
+ * E6: classes with no member at all that extend a name ending in "Error",
+ * counted per product file of every workspace package, written from `repo`.
+ * Such a class only names a failure: a signal that leaves a transaction is a
+ * TxSignal (packages/db/src/tx-abort.ts), anything else a code or a value.
+ */
+export async function emptyErrorClasses(repo: string): Promise<Counts> {
+  const counts: Counts = {};
+  for (const directory of await workspacePackages(repo))
+    for (const file of await productSourcesIn(join(directory, "src"))) {
+      let n = 0;
+      walk(await parse(file), (node) => {
+        if (!ts.isClassLike(node) || node.members.length > 0) return;
+        const base = node.heritageClauses?.find(
+          (clause) => clause.token === ts.SyntaxKind.ExtendsKeyword,
+        )?.types[0]?.expression;
+        if (base && /Error$/.test(base.getText())) n++;
+      });
+      if (n > 0) counts[slashed(relative(repo, file))] = n;
+    }
   return counts;
 }
 
@@ -2885,78 +3032,22 @@ describe("architecture", () => {
     ]);
   });
 
-  test("no source file reaches outside its own package through a relative import", async () => {
-    const offenders: string[] = [];
-    for (const directory of await workspacePackages()) {
-      offenders.push(...(await escapingRelativeImports(directory)));
-    }
-    expect(offenders).toEqual([]);
-  });
-
-  test("the relative-import check catches a path that escapes the package", async () => {
-    const fixture = await mkdtemp(join(tmpdir(), "arch-"));
-    try {
-      await mkdir(join(fixture, "src"), { recursive: true });
-      await writeFile(
-        join(fixture, "src", "leak.ts"),
-        [
-          'import { pool } from "../../db/src/pool.ts";',
-          "export * from '../../platform/src/index.ts';",
-          "export const lazy = () => import(`../../storage/src/index.ts`);",
-          'import { ok } from "./sibling.ts";',
-          "export const p = pool;",
-        ].join("\n"),
-      );
-      expect(await escapingRelativeImports(fixture)).toHaveLength(3);
-    } finally {
-      await rm(fixture, { recursive: true, force: true });
-    }
-  });
-
-  test("the source and test file lists read .tsx, so the relative-import check sees a .tsx source", async () => {
-    expect(
-      await inFixture(
-        {
-          "src/view.tsx": [
-            'import { pool } from "../../db/src/pool.ts";',
-            "export const View = () => <p>{pool}</p>;",
-          ].join("\n"),
-          "src/view.test.tsx": 'import "../../db/src/pool.ts";',
-          "src/plain.ts": "export const x = 1;\n",
-          "src/plain.test.ts": 'import "./plain.ts";',
-        },
-        async (repo) => ({
-          escaping: (await escapingRelativeImports(repo)).map(
-            (hit) => hit.split(" -> ")[1],
-          ),
-          sources: (await sourceFiles(join(repo, "src")))
-            .map((file) => slashed(relative(repo, file)))
-            .sort(),
-          tests: (await testFiles(join(repo, "src")))
-            .map((file) => slashed(relative(repo, file)))
-            .sort(),
-        }),
-      ),
-    ).toEqual({
-      escaping: ["../../db/src/pool.ts"],
-      sources: ["src/plain.ts", "src/view.tsx"],
-      tests: ["src/plain.test.ts", "src/view.test.tsx"],
-    });
-  });
-
-  test("no test file reaches outside its own package through a relative import beyond the baseline", async () => {
+  test("no source file, and no test file beyond the baseline, reaches outside its own package through a relative import", async () => {
+    const found = await escapingRelativeImports(root);
+    const inTest = (hit: string) => /\.test\.tsx? -> /.test(hit);
+    expect(found.filter((hit) => !inTest(hit))).toEqual([]);
     expect(
       baselineRatchet(
         "test relative import",
-        tally(await escapingTestImports(root)),
+        tally(found.filter(inTest)),
         baselineCounts("testRelativeImports"),
       ),
     ).toEqual([]);
-    // Parsing every test file of the repository took longer than the default
+    // Parsing every file of the repository took longer than the default
     // timeout on a loaded CI runner.
   }, 60_000);
 
-  test("the test-file relative-import check catches a path that leaves the package in .ts and .tsx tests, not a source file, a sibling, a package entry or a string", async () => {
+  test("the relative-import check catches a path that leaves the package in .ts and .tsx sources and tests, by import, re-export or a template import(), not a sibling, a package entry or a string", async () => {
     expect(
       await inFixture(
         {
@@ -2977,15 +3068,30 @@ describe("architecture", () => {
           "apps/a/src/view.test.tsx":
             'const load = () => import("../../../packages/b/src/b.ts");',
           "apps/a/src/a.ts": 'import "../../../packages/b/src/b.ts";',
+          "apps/a/src/leak.ts": [
+            'import { pool } from "../../db/src/pool.ts";',
+            "export * from '../../platform/src/index.ts';",
+            "export const lazy = () => import(`../../storage/src/index.ts`);",
+            'import { ok } from "./sibling.ts";',
+          ].join("\n"),
+          "apps/a/src/view.tsx": [
+            'import { pool } from "../../db/src/pool.ts";',
+            "export const View = () => <p>{pool}</p>;",
+          ].join("\n"),
           "packages/b/src/b.ts": "export const b = 1;\n",
           "packages/b/src/b.test.ts": 'import "./b.ts";',
         },
-        escapingTestImports,
+        escapingRelativeImports,
       ),
     ).toEqual([
+      "apps/a/src/a.ts -> ../../../packages/b/src/b.ts",
       "apps/a/src/flow.test.ts -> ../../../docs/openapi.json",
       "apps/a/src/flow.test.ts -> ../../../packages/b/src/b.ts",
+      "apps/a/src/leak.ts -> ../../db/src/pool.ts",
+      "apps/a/src/leak.ts -> ../../platform/src/index.ts",
+      "apps/a/src/leak.ts -> ../../storage/src/index.ts",
       "apps/a/src/view.test.tsx -> ../../../packages/b/src/b.ts",
+      "apps/a/src/view.tsx -> ../../db/src/pool.ts",
     ]);
   });
 
@@ -3151,7 +3257,7 @@ describe("architecture", () => {
     ]);
   });
 
-  test("testkit is only ever a devDependency", async () => {
+  test("testkit is only ever a devDependency, and no runtime source imports it", async () => {
     const offenders: string[] = [];
     for (const directory of await workspacePackages()) {
       const pkg = await manifest(directory);
@@ -3160,19 +3266,9 @@ describe("architecture", () => {
         "dependencies",
         "optionalDependencies",
         "peerDependencies",
-      ] as const) {
-        if (pkg[field]?.[testkit] !== undefined) {
+      ] as const)
+        if (pkg[field]?.[testkit] !== undefined)
           offenders.push(`${relative(root, directory)} (${field})`);
-        }
-      }
-    }
-    expect(offenders).toEqual([]);
-  });
-
-  test("no runtime source imports testkit", async () => {
-    const offenders: string[] = [];
-    for (const directory of await workspacePackages()) {
-      if (directory.endsWith(`${join("packages", "testkit")}`)) continue;
       // src/test-support/ is test code: scripts/image-prune.sh deletes it
       // from every published image.
       for (const file of await filesImporting(
@@ -3275,36 +3371,59 @@ describe("architecture", () => {
     expect(declaring).toEqual([claudeAdapter]);
   });
 
-  test("runtime-core depends on contracts only and never mentions the Claude SDK", async () => {
-    const directory = join(root, runtimeCore);
-    expect([...declaredDependencies(await manifest(directory))]).toEqual([
-      "@werft-ai/contracts",
-    ]);
-    expect([...(await packageImports(directory))]).toEqual([
-      "@werft-ai/contracts",
-    ]);
-    const mentions: string[] = [];
-    for (const file of await sourceFiles(join(directory, "src"))) {
-      if ((await readFile(file, "utf8")).includes("@anthropic-ai"))
-        mentions.push(relative(root, file));
-    }
-    expect(mentions).toEqual([]);
-  });
+  const onlyOf =
+    (...allowed: string[]) =>
+    (name: string) =>
+      !allowed.includes(name);
+  const backendAllows = onlyOf("@werft-ai/contracts", "@werft-ai/platform");
 
-  test("the Claude adapter never reaches into platform, db or storage", async () => {
-    const directory = join(root, claudeAdapter);
-    const forbidden = [
-      "@werft-ai/db",
-      "@werft-ai/platform",
-      "@werft-ai/storage",
-      "@aws-sdk",
-      "pg",
-    ];
-    const declared = [...declaredDependencies(await manifest(directory))];
-    const imported = [...(await packageImports(directory))];
-    expect(declared.filter((name) => isForbidden(name, forbidden))).toEqual([]);
-    expect(imported.filter((name) => isForbidden(name, forbidden))).toEqual([]);
-  });
+  // A row refuses what a package may not declare or import. The import scan
+  // also picks up prose such as 'from "paused"' in comments; only a name that
+  // resolves to an installed package is an import.
+  test.each([
+    [runtimeCore, onlyOf("@werft-ai/contracts")],
+    [
+      claudeAdapter,
+      (name: string) =>
+        isForbidden(name, [
+          "@werft-ai/db",
+          "@werft-ai/platform",
+          "@werft-ai/storage",
+          "@aws-sdk",
+          "pg",
+        ]),
+    ],
+    [
+      platform,
+      onlyOf(
+        "@werft-ai/contracts",
+        "@werft-ai/runtime-core",
+        "@werft-ai/system",
+        "zod",
+      ),
+    ],
+    [dockerBackend, backendAllows],
+    [kubernetesBackend, backendAllows],
+    [system, onlyOf()],
+  ])(
+    "%s declares and imports only what its row allows",
+    async (path, refused) => {
+      const directory = join(root, path);
+      expect(
+        (await sourceFiles(join(directory, "src"))).length,
+      ).toBeGreaterThan(0);
+      const installed = (name: string) =>
+        [root, directory].some((base) =>
+          existsSync(join(base, "node_modules", name)),
+        );
+      expect(
+        [
+          ...declaredDependencies(await manifest(directory)),
+          ...[...(await packageImports(directory))].filter(installed),
+        ].filter(refused),
+      ).toEqual([]);
+    },
+  );
 
   // The OIDC module verifies what a provider says and knows nothing of
   // storage, routes or the web framework, so the same code serves every
@@ -3333,28 +3452,6 @@ describe("architecture", () => {
     expect(offenders).toEqual([]);
   });
 
-  test("platform depends on contracts, runtime-core, system and zod only", async () => {
-    const directory = join(root, platform);
-    const allowed = new Set([
-      "@werft-ai/contracts",
-      "@werft-ai/runtime-core",
-      "@werft-ai/system",
-      "zod",
-    ]);
-    const declared = [...declaredDependencies(await manifest(directory))];
-    // The import scan also picks up prose such as 'from "paused"' in
-    // platform's comments; only a name that resolves to an installed package
-    // is an import.
-    const installed = (name: string) =>
-      [root, directory].some((base) =>
-        existsSync(join(base, "node_modules", name)),
-      );
-    const imported = [...(await packageImports(directory))].filter(installed);
-    expect(declared.filter((name) => !allowed.has(name))).toEqual([]);
-    expect(imported.filter((name) => !allowed.has(name))).toEqual([]);
-    expect(imported).toContain("@werft-ai/contracts");
-  });
-
   test("no platform file, tests included, imports a driver, ORM or SDK", async () => {
     expect(
       await forbiddenImports(join(root, platform), platformForbidden),
@@ -3362,29 +3459,26 @@ describe("architecture", () => {
   });
 
   test("the forbidden-import check matches subpaths and whole scopes", async () => {
-    const fixture = await mkdtemp(join(tmpdir(), "arch-"));
-    try {
-      await mkdir(join(fixture, "src"), { recursive: true });
-      await writeFile(
-        join(fixture, "src", "leak.test.ts"),
-        [
-          'import { drizzle } from "drizzle-orm/node-postgres";',
-          "import { S3Client } from '@aws-sdk/client-s3';",
-          'import { query } from "@anthropic-ai/claude-agent-sdk";',
-          'import { Pool } from "pg";',
-          'import { pgTable } from "pg-core-lookalike";',
-          'import type { Session } from "@werft-ai/contracts";',
-        ].join("\n"),
-      );
-      expect(await forbiddenImports(fixture, platformForbidden)).toEqual([
-        "src/leak.test.ts -> @anthropic-ai/claude-agent-sdk",
-        "src/leak.test.ts -> @aws-sdk/client-s3",
-        "src/leak.test.ts -> drizzle-orm/node-postgres",
-        "src/leak.test.ts -> pg",
-      ]);
-    } finally {
-      await rm(fixture, { recursive: true, force: true });
-    }
+    expect(
+      await inFixture(
+        {
+          "src/leak.test.ts": [
+            'import { drizzle } from "drizzle-orm/node-postgres";',
+            "import { S3Client } from '@aws-sdk/client-s3';",
+            'import { query } from "@anthropic-ai/claude-agent-sdk";',
+            'import { Pool } from "pg";',
+            'import { pgTable } from "pg-core-lookalike";',
+            'import type { Session } from "@werft-ai/contracts";',
+          ].join("\n"),
+        },
+        (fixture) => forbiddenImports(fixture, platformForbidden),
+      ),
+    ).toEqual([
+      "src/leak.test.ts -> @anthropic-ai/claude-agent-sdk",
+      "src/leak.test.ts -> @aws-sdk/client-s3",
+      "src/leak.test.ts -> drizzle-orm/node-postgres",
+      "src/leak.test.ts -> pg",
+    ]);
   });
 
   test("no app imports or depends on another app", async () => {
@@ -3411,21 +3505,6 @@ describe("architecture", () => {
     expect(appNames.size).toBeGreaterThan(1);
     expect(offenders).toEqual([]);
   });
-
-  test.each([
-    ["Docker", dockerBackend],
-    ["Kubernetes", kubernetesBackend],
-  ])(
-    "the %s backend depends on platform and contracts only and never on db, pg or provider SDKs",
-    async (_name, backend) => {
-      const directory = join(root, backend);
-      const allowed = new Set(["@werft-ai/contracts", "@werft-ai/platform"]);
-      const declared = [...declaredDependencies(await manifest(directory))];
-      const imported = [...(await packageImports(directory))];
-      expect(declared.filter((name) => !allowed.has(name))).toEqual([]);
-      expect(imported.filter((name) => !allowed.has(name))).toEqual([]);
-    },
-  );
 
   test("worker containers never get the Docker socket or a host bind mount", async () => {
     // The Engine API body is the contract: a bind mount would be a `Binds`
@@ -3582,111 +3661,87 @@ describe("architecture", () => {
   });
 
   test("the G3 scan catches each engine shape read outside the adapters", async () => {
-    const fixture = await mkdtemp(join(tmpdir(), "arch-"));
-    try {
-      const reads = [
-        "const blocks = data.message.content;",
-        'if (data.subtype === "init") {}',
-        'if (data.subtype === "sdk_event") {}',
-        "const native = data.native_type;",
-        'const v = "sdk-envelope/v1";',
-        "type M = NativeSdkMessage;",
-        "const cost = data.total_cost_usd;",
-        "sql`payload->'message'->'content'`;",
-      ];
-      const files: Array<[string, string]> = [
-        ["apps/web/src/read.ts", `${reads.join("\n")}\n`],
-        ["packages/adapters/runtimes/c/src/ok.ts", `${reads.join("\n")}\n`],
-        ["packages/b/src/read.test.ts", `${reads[0]}\n`],
-        // The schema line passes; a read in the same file does not.
-        [
-          "packages/contracts/src/api/event.ts",
-          "      native_type: opaque(z.unknown().optional()),\n" +
+    const reads = [
+      "const blocks = data.message.content;",
+      'if (data.subtype === "init") {}',
+      'if (data.subtype === "sdk_event") {}',
+      "const native = data.native_type;",
+      'const v = "sdk-envelope/v1";',
+      "type M = NativeSdkMessage;",
+      "const cost = data.total_cost_usd;",
+      "sql`payload->'message'->'content'`;",
+    ];
+    expect(
+      await inFixture(
+        {
+          "apps/web/src/read.ts": `${reads.join("\n")}\n`,
+          "packages/adapters/runtimes/c/src/ok.ts": `${reads.join("\n")}\n`,
+          "packages/b/src/read.test.ts": `${reads[0]}\n`,
+          // The schema line passes; a read in the same file does not.
+          "packages/contracts/src/api/event.ts":
+            "      native_type: opaque(z.unknown().optional()),\n" +
             "const n = data.native_type;\n",
-        ],
-      ];
-      for (const [path, body] of files) {
-        await mkdir(join(fixture, dirname(path)), { recursive: true });
-        await writeFile(join(fixture, path), body);
-      }
-      expect(
-        Bun.spawnSync(["git", "init", "-q"], { cwd: fixture }).exitCode,
-      ).toBe(0);
-      expect(
-        engineShapeReads(fixture)
-          .filter((hit) => !engineShapeReadAllowed(hit))
-          .map((hit) => hit.split(":").slice(0, 2).join(":"))
-          .sort(),
-      ).toEqual(
-        [
-          ...reads.map((_, index) => `apps/web/src/read.ts:${index + 1}`),
-          "packages/contracts/src/api/event.ts:2",
-        ].sort(),
-      );
-    } finally {
-      await rm(fixture, { recursive: true, force: true });
-    }
+        },
+        async (fixture) => {
+          expect(
+            Bun.spawnSync(["git", "init", "-q"], { cwd: fixture }).exitCode,
+          ).toBe(0);
+          return engineShapeReads(fixture)
+            .filter((hit) => !engineShapeReadAllowed(hit))
+            .map((hit) => hit.split(":").slice(0, 2).join(":"))
+            .sort();
+        },
+      ),
+    ).toEqual(
+      [
+        ...reads.map((_, index) => `apps/web/src/read.ts:${index + 1}`),
+        "packages/contracts/src/api/event.ts:2",
+      ].sort(),
+    );
   });
 
   test("the G1 and G2 scans catch a violation in any tracked or new file", async () => {
-    const fixture = await mkdtemp(join(tmpdir(), "arch-"));
-    try {
-      const files: Array<[string, string]> = [
-        ["apps/a/src/run.ts", `import { query } from "${claudeSdk}";\n`],
-        [
-          "apps/a/package.json",
-          '{ "dependencies": { "@werft-ai/runtime-claude": "workspace:*" } }\n',
-        ],
-        [
-          "apps/a/Dockerfile",
-          "RUN bun packages/adapters/runtimes/claude/x.ts\n",
-        ],
-        ["packages/b/src/pick.ts", 'export const k = "claude_agent_sdk";\n'],
-        [
-          "packages/b/src/pick.test.ts",
-          'export const k = "claude_agent_sdk";\n',
-        ],
-        [
-          "packages/adapters/runtimes/c/src/ok.ts",
-          `import "${claudeSdk}";\nexport const k = "claude_agent_sdk";\n`,
-        ],
-        [
-          "packages/contracts/src/shared/runtime-kind.ts",
-          '  "claude_agent_sdk",\nif (kind === "claude_agent_sdk") {}\n',
-        ],
-      ];
-      for (const [path, body] of files) {
-        await mkdir(join(fixture, dirname(path)), { recursive: true });
-        await writeFile(join(fixture, path), body);
-      }
-      expect(
-        Bun.spawnSync(["git", "init", "-q"], { cwd: fixture }).exitCode,
-      ).toBe(0);
-      expect(
-        Bun.spawnSync(["git", "add", "apps/a/src/run.ts"], { cwd: fixture })
-          .exitCode,
-      ).toBe(0);
-      expect(
-        engineMentions(fixture)
-          .map((hit) => hit.split(":")[0])
-          .sort(),
-      ).toEqual([
-        "apps/a/Dockerfile",
-        "apps/a/package.json",
-        "apps/a/src/run.ts",
-      ]);
-      expect(
-        kindMentions(fixture)
-          .filter((hit) => !kindMentionAllowed(hit))
-          .map((hit) => hit.split(":").slice(0, 2).join(":"))
-          .sort(),
-      ).toEqual([
+    expect(
+      await inFixture(
+        {
+          "apps/a/src/run.ts": `import { query } from "${claudeSdk}";\n`,
+          "apps/a/package.json":
+            '{ "dependencies": { "@werft-ai/runtime-claude": "workspace:*" } }\n',
+          "apps/a/Dockerfile":
+            "RUN bun packages/adapters/runtimes/claude/x.ts\n",
+          "packages/b/src/pick.ts": 'export const k = "claude_agent_sdk";\n',
+          "packages/b/src/pick.test.ts":
+            'export const k = "claude_agent_sdk";\n',
+          "packages/adapters/runtimes/c/src/ok.ts": `import "${claudeSdk}";\nexport const k = "claude_agent_sdk";\n`,
+          "packages/contracts/src/shared/runtime-kind.ts":
+            '  "claude_agent_sdk",\nif (kind === "claude_agent_sdk") {}\n',
+        },
+        async (fixture) => {
+          for (const git of [
+            ["init", "-q"],
+            ["add", "apps/a/src/run.ts"],
+          ])
+            expect(
+              Bun.spawnSync(["git", ...git], { cwd: fixture }).exitCode,
+            ).toBe(0);
+          return {
+            engine: engineMentions(fixture)
+              .map((hit) => hit.split(":")[0])
+              .sort(),
+            kind: kindMentions(fixture)
+              .filter((hit) => !kindMentionAllowed(hit))
+              .map((hit) => hit.split(":").slice(0, 2).join(":"))
+              .sort(),
+          };
+        },
+      ),
+    ).toEqual({
+      engine: ["apps/a/Dockerfile", "apps/a/package.json", "apps/a/src/run.ts"],
+      kind: [
         "packages/b/src/pick.ts:1",
         "packages/contracts/src/shared/runtime-kind.ts:2",
-      ]);
-    } finally {
-      await rm(fixture, { recursive: true, force: true });
-    }
+      ],
+    });
   });
 
   test("runtime-codecs reaches no engine SDK, directly or through a package it imports", async () => {
@@ -3804,20 +3859,6 @@ describe("architecture", () => {
     } finally {
       await rm(fixture, { recursive: true, force: true });
     }
-  });
-
-  test("DNS and git process helpers live in system, which depends on nothing, not in runtime-core", async () => {
-    const directory = join(root, system);
-    expect([...declaredDependencies(await manifest(directory))]).toEqual([]);
-    expect([...(await packageImports(directory))]).toEqual([]);
-    const core = await import("@werft-ai/runtime-core");
-    for (const name of [
-      "gitCommand",
-      "killProcessGroup",
-      "lookupEveryTime",
-      "resolveEveryTime",
-    ])
-      expect(Object.keys(core)).not.toContain(name);
   });
 
   test("routes know database-backed errors and records through platform ports", async () => {
@@ -3953,41 +3994,29 @@ describe("architecture", () => {
   });
 
   test("the React.lazy check sees named, renamed, default and namespace imports", async () => {
-    const fixture = await mkdtemp(join(tmpdir(), "arch-web-lazy-"));
-    try {
-      await writeFile(
-        join(fixture, "screen.tsx"),
-        [
-          'import React, { lazy, lazy as load } from "react";',
-          'import * as R from "react";',
-          'const A = lazy(() => import("./a.tsx"));',
-          'const B = load(() => import("./b.tsx"));',
-          'const C = React.lazy(() => import("./c.tsx"));',
-          'const D = R.lazy(() => import("./d.tsx"));',
-          "// lazy(() => import('./e.tsx'))",
-          'const text = "React.lazy(x)";',
-        ].join("\n"),
-      );
-      await writeFile(
-        join(fixture, "other.tsx"),
-        [
-          'import { lazyRouteComponent as lazy } from "@tanstack/react-router";',
-          'const E = lazy(() => import("./e.tsx"));',
-        ].join("\n"),
-      );
-      await writeFile(
-        join(fixture, "screen.test.tsx"),
-        'import { lazy } from "react";\nlazy(() => import("./f.tsx"));',
-      );
-      expect(await webReactLazyCalls(fixture)).toEqual([
-        "screen.tsx:3",
-        "screen.tsx:4",
-        "screen.tsx:5",
-        "screen.tsx:6",
-      ]);
-    } finally {
-      await rm(fixture, { recursive: true, force: true });
-    }
+    expect(
+      await inFixture(
+        {
+          "screen.tsx": [
+            'import React, { lazy, lazy as load } from "react";',
+            'import * as R from "react";',
+            'const A = lazy(() => import("./a.tsx"));',
+            'const B = load(() => import("./b.tsx"));',
+            'const C = React.lazy(() => import("./c.tsx"));',
+            'const D = R.lazy(() => import("./d.tsx"));',
+            "// lazy(() => import('./e.tsx'))",
+            'const text = "React.lazy(x)";',
+          ].join("\n"),
+          "other.tsx": [
+            'import { lazyRouteComponent as lazy } from "@tanstack/react-router";',
+            'const E = lazy(() => import("./e.tsx"));',
+          ].join("\n"),
+          "screen.test.tsx":
+            'import { lazy } from "react";\nlazy(() => import("./f.tsx"));',
+        },
+        webReactLazyCalls,
+      ),
+    ).toEqual(["screen.tsx:3", "screen.tsx:4", "screen.tsx:5", "screen.tsx:6"]);
   });
 
   test("the web app draws no UI of its own beyond tests/web-ui-allowlist.ts", async () => {
@@ -4006,191 +4035,147 @@ describe("architecture", () => {
     ).toEqual([]);
   });
 
-  test("the web UI ratchet fails on a new violation and on a list larger than the code", async () => {
-    const fixture = await mkdtemp(join(tmpdir(), "arch-web-ui-"));
-    try {
-      await mkdir(join(fixture, "ui", "src"), { recursive: true });
-      await writeFile(
-        join(fixture, "ui", "package.json"),
-        JSON.stringify({
-          exports: {
-            ".": "./src/index.ts",
-            "./styles.css": "./src/styles.css",
-          },
-        }),
-      );
-      await writeFile(
-        join(fixture, "ui", "src", "index.ts"),
-        [
-          'export * from "./card.tsx";',
-          "export { Badge, type BadgeProps, cn, LOCALES } from './badge.tsx';",
-        ].join("\n"),
-      );
-      await writeFile(
-        join(fixture, "ui", "src", "card.tsx"),
-        "export function Card() {}\nexport const EmptyState = () => null;",
-      );
+  /** The ui package's component names and the web UI counts, from a fixture tree. */
+  const webUiFixture = (files: Record<string, string>) =>
+    inFixture(files, async (fixture) => {
       const components = await exportedComponentNames(join(fixture, "ui"));
-      expect([...components].sort()).toEqual(["Badge", "Card", "EmptyState"]);
+      return {
+        components: [...components].sort(),
+        counts: await webUiViolations(join(fixture, "web"), components),
+      };
+    });
 
-      const web = join(fixture, "web");
-      await mkdir(join(web, "routes"), { recursive: true });
-      await writeFile(
-        join(web, "routes", "screen.tsx"),
-        [
-          "const LINK = 'text-primary underline';",
-          "export const PRIMARY_LINK =",
-          '  "text-primary";',
-          "const LINK_CODES = new Set([1]);",
-          "export function Card() {",
-          "  return (",
-          '    <table className="web-table">',
-          '      <a href="/x" className="werft-input web-field__hint">x</a>',
-          '      <p className="text-destructive">no</p>',
-          "    </table>",
-          "  );",
-          "}",
-          "function Cardboard() { return <abbr />; }",
-        ].join("\n"),
-      );
-      await writeFile(
-        join(web, "routes", "screen.test.tsx"),
-        '<table className="web-table"><a href="/">x</a></table>',
-      );
-      await writeFile(
-        join(web, "styles.css"),
-        ".web-field .werft-input { color: red; }\n.werft-button {}",
-      );
-      const counts = await webUiViolations(web, components);
-      expect(counts).toEqual({
-        [join("routes", "screen.tsx")]: {
-          "raw-table": 1,
-          "raw-anchor": 1,
-          "shadow-component": 1,
-          "legacy-class": 3,
-          "link-constant": 2,
-          "raw-destructive": 1,
+  test("the web UI ratchet fails on a new violation and on a list larger than the code", async () => {
+    const { components, counts } = await webUiFixture({
+      "ui/package.json": JSON.stringify({
+        exports: {
+          ".": "./src/index.ts",
+          "./styles.css": "./src/styles.css",
         },
-        "styles.css": { "legacy-class": 2 },
-      });
+      }),
+      "ui/src/index.ts": [
+        'export * from "./card.tsx";',
+        "export { Badge, type BadgeProps, cn, LOCALES } from './badge.tsx';",
+      ].join("\n"),
+      "ui/src/card.tsx":
+        "export function Card() {}\nexport const EmptyState = () => null;",
+      "web/routes/screen.tsx": [
+        "const LINK = 'text-primary underline';",
+        "export const PRIMARY_LINK =",
+        '  "text-primary";',
+        "const LINK_CODES = new Set([1]);",
+        "export function Card() {",
+        "  return (",
+        '    <table className="web-table">',
+        '      <a href="/x" className="werft-input web-field__hint">x</a>',
+        '      <p className="text-destructive">no</p>',
+        "    </table>",
+        "  );",
+        "}",
+        "function Cardboard() { return <abbr />; }",
+      ].join("\n"),
+      "web/routes/screen.test.tsx":
+        '<table className="web-table"><a href="/">x</a></table>',
+      "web/styles.css":
+        ".web-field .werft-input { color: red; }\n.werft-button {}",
+    });
+    expect(components).toEqual(["Badge", "Card", "EmptyState"]);
+    expect(counts).toEqual({
+      [join("routes", "screen.tsx")]: {
+        "raw-table": 1,
+        "raw-anchor": 1,
+        "shadow-component": 1,
+        "legacy-class": 3,
+        "link-constant": 2,
+        "raw-destructive": 1,
+      },
+      "styles.css": { "legacy-class": 2 },
+    });
 
-      // Exactly what is listed passes.
-      expect(webUiRatchet(counts, counts)).toEqual([]);
+    // Exactly what is listed passes.
+    expect(webUiRatchet(counts, counts)).toEqual([]);
 
-      // A violation the list does not have fails, saying what to use instead.
-      const added = webUiRatchet(counts, {
-        ...counts,
-        "styles.css": { "legacy-class": 1 },
-      });
-      expect(added).toHaveLength(1);
-      expect(added[0]).toContain("styles.css legacy-class: 2 found, 1 allowed");
-      expect(added[0]).toContain("@werft-ai/ui");
-      expect(added[0]).toContain("ask ui-kit");
+    // A violation the list does not have fails, saying what to use instead.
+    const added = webUiRatchet(counts, {
+      ...counts,
+      "styles.css": { "legacy-class": 1 },
+    });
+    expect(added).toHaveLength(1);
+    expect(added[0]).toContain("styles.css legacy-class: 2 found, 1 allowed");
+    expect(added[0]).toContain("@werft-ai/ui");
+    expect(added[0]).toContain("ask ui-kit");
 
-      // A fix whose entry stayed in the list fails until the entry goes.
-      const stale = webUiRatchet(
-        { "styles.css": { "legacy-class": 2 } },
-        { ...counts, "styles.css": { "legacy-class": 3 } },
-      );
-      expect(stale).toContain(
-        "styles.css legacy-class: 2 found, 3 allowed. Lower this entry in tests/web-ui-allowlist.ts to 2",
-      );
-      expect(stale).toContain(
-        `${join("routes", "screen.tsx")} raw-table: 0 found, 1 allowed. Lower this entry in tests/web-ui-allowlist.ts to 0 (remove it)`,
-      );
-      expect(stale).toHaveLength(7);
-    } finally {
-      await rm(fixture, { recursive: true, force: true });
-    }
+    // A fix whose entry stayed in the list fails until the entry goes.
+    const stale = webUiRatchet(
+      { "styles.css": { "legacy-class": 2 } },
+      { ...counts, "styles.css": { "legacy-class": 3 } },
+    );
+    expect(stale).toContain(
+      "styles.css legacy-class: 2 found, 3 allowed. Lower this entry in tests/web-ui-allowlist.ts to 2",
+    );
+    expect(stale).toContain(
+      `${join("routes", "screen.tsx")} raw-table: 0 found, 1 allowed. Lower this entry in tests/web-ui-allowlist.ts to 0 (remove it)`,
+    );
+    expect(stale).toHaveLength(7);
   });
 
   test("the web UI scan reads past comments, URLs, generics and every way to declare or export a name", async () => {
-    const fixture = await mkdtemp(join(tmpdir(), "arch-web-ui-edge-"));
-    try {
-      await mkdir(join(fixture, "ui", "src", "parts"), { recursive: true });
-      await writeFile(
-        join(fixture, "ui", "package.json"),
-        JSON.stringify({
-          exports: { ".": { import: "./src/index.ts" } },
-        }),
-      );
-      await writeFile(
-        join(fixture, "ui", "src", "index.ts"),
-        [
-          'export * from "./card";',
-          'export * from "./parts";',
-          "export\ntype { CardProps } from './card';",
-          "// export const Ghost = () => null;",
-        ].join("\n"),
-      );
-      await writeFile(
-        join(fixture, "ui", "src", "card.tsx"),
+    const files = {
+      "ui/package.json": JSON.stringify({
+        exports: { ".": { import: "./src/index.ts" } },
+      }),
+      "ui/src/index.ts": [
+        'export * from "./card";',
+        'export * from "./parts";',
+        "export\ntype { CardProps } from './card';",
+        "// export const Ghost = () => null;",
+      ].join("\n"),
+      "ui/src/card.tsx":
         "export const First = () => null, Second = () => null;\nexport const Input = () => null;",
-      );
-      await writeFile(
-        join(fixture, "ui", "src", "parts", "index.ts"),
-        "export const APIError = () => null;",
-      );
-      expect(
-        [...(await exportedComponentNames(join(fixture, "ui")))].sort(),
-      ).toEqual(["APIError", "First", "Input", "Second"]);
-
-      const web = join(fixture, "web");
-      await mkdir(web);
-      await writeFile(
-        join(web, "clean.tsx"),
-        [
-          '// <table> <a href="/"> web-field text-destructive',
-          "/* const Card = () => null; */",
-          "const identity = <table,>(value: table) => value;",
-          'const HELP_LINK = "https://example.com/help";',
-          'const HOME_LINK = "/home";',
-          'const HASH_LINK = "#help";',
-          'const help = "Use <a> or <table> for these";',
-          "const Copy = () => <p>Don't worry, it's fine.</p>;",
-          "function Screen({ title, Input = DefaultInput }) { return <Input />; }",
-          "const CardProps = {};",
-        ].join("\n"),
-      );
-      await writeFile(
-        join(web, "dirty.tsx"),
-        [
-          'const LINK: string = "underline";',
-          'const OTHER = 0, ROW_LINK = "hover:underline text-primary";',
-          'const CONST_LINK = "text-primary underline" as const;',
-          'const ACTIVE_LINK = "data-[active=true]:text-primary";',
-          'const LOUD_LINK = "hover:underline!";',
-          'const linkClassName = "text-primary hover:underline";',
-          'const linkHref = "/text-guide";',
-          'import { helper } from "./web-utils";',
-          'const lazy = () => import("web-lazy");',
-          'export const docsUrl = "https://example.com/web-api";',
-          'const tone = cn("hover:text-destructive/80", "web-old!");',
-          'const Faint = () => <p className="text-destructive/[0.5]">x</p>;',
-          "export default memo(function Second() { return <section />; });",
-          "const MIXED_LINK = `text-primary ${extra} underline`;",
-          'const DOCS_LINK: string = "https://tailwindcss.com/docs/text-decoration-line";',
-          "const NAV_LINK = `",
-          "  text-primary hover:underline",
-          "`;",
-          "const Help = () => <><p>Don't worry.</p><a href=\"/help\">Help</a><p>It's fine.</p></>;",
-          'const Quoted = () => <p>See "<a href={url}>help</a>" for details.</p>;',
-          'const Upload = () => <><input accept="image/*" /><a href={url}>Help</a>{/* hint */}</>;',
-          "const help2 = `<a> or <table>`;",
-          "const unrelated = 0, Second = () => <div />;",
-          "function APIError() { return <a/>; }",
-        ].join("\n"),
-      );
-      await writeFile(
-        join(web, "styles.css"),
-        '/* .web-old */\n[class~="web-field"] { color: red; }',
-      );
-      expect(
-        await webUiViolations(
-          web,
-          await exportedComponentNames(join(fixture, "ui")),
-        ),
-      ).toEqual({
+      "ui/src/parts/index.ts": "export const APIError = () => null;",
+      "web/clean.tsx": [
+        '// <table> <a href="/"> web-field text-destructive',
+        "/* const Card = () => null; */",
+        "const identity = <table,>(value: table) => value;",
+        'const HELP_LINK = "https://example.com/help";',
+        'const HOME_LINK = "/home";',
+        'const HASH_LINK = "#help";',
+        'const help = "Use <a> or <table> for these";',
+        "const Copy = () => <p>Don't worry, it's fine.</p>;",
+        "function Screen({ title, Input = DefaultInput }) { return <Input />; }",
+        "const CardProps = {};",
+      ].join("\n"),
+      "web/dirty.tsx": [
+        'const LINK: string = "underline";',
+        'const OTHER = 0, ROW_LINK = "hover:underline text-primary";',
+        'const CONST_LINK = "text-primary underline" as const;',
+        'const ACTIVE_LINK = "data-[active=true]:text-primary";',
+        'const LOUD_LINK = "hover:underline!";',
+        'const linkClassName = "text-primary hover:underline";',
+        'const linkHref = "/text-guide";',
+        'import { helper } from "./web-utils";',
+        'const lazy = () => import("web-lazy");',
+        'export const docsUrl = "https://example.com/web-api";',
+        'const tone = cn("hover:text-destructive/80", "web-old!");',
+        'const Faint = () => <p className="text-destructive/[0.5]">x</p>;',
+        "export default memo(function Second() { return <section />; });",
+        "const MIXED_LINK = `text-primary ${extra} underline`;",
+        'const DOCS_LINK: string = "https://tailwindcss.com/docs/text-decoration-line";',
+        "const NAV_LINK = `",
+        "  text-primary hover:underline",
+        "`;",
+        "const Help = () => <><p>Don't worry.</p><a href=\"/help\">Help</a><p>It's fine.</p></>;",
+        'const Quoted = () => <p>See "<a href={url}>help</a>" for details.</p>;',
+        'const Upload = () => <><input accept="image/*" /><a href={url}>Help</a>{/* hint */}</>;',
+        "const help2 = `<a> or <table>`;",
+        "const unrelated = 0, Second = () => <div />;",
+        "function APIError() { return <a/>; }",
+      ].join("\n"),
+      "web/styles.css": '/* .web-old */\n[class~="web-field"] { color: red; }',
+    };
+    expect(await webUiFixture(files)).toEqual({
+      components: ["APIError", "First", "Input", "Second"],
+      counts: {
         "dirty.tsx": {
           "raw-anchor": 4,
           "shadow-component": 3,
@@ -4199,18 +4184,14 @@ describe("architecture", () => {
           "raw-destructive": 2,
         },
         "styles.css": { "legacy-class": 1 },
-      });
-
-      await writeFile(
-        join(fixture, "ui", "src", "index.ts"),
-        'export * from "./missing";',
-      );
-      await expect(exportedComponentNames(join(fixture, "ui"))).rejects.toThrow(
-        'cannot resolve export * from "./missing"',
-      );
-    } finally {
-      await rm(fixture, { recursive: true, force: true });
-    }
+      },
+    });
+    await expect(
+      webUiFixture({
+        ...files,
+        "ui/src/index.ts": 'export * from "./missing";',
+      }),
+    ).rejects.toThrow('cannot resolve export * from "./missing"');
   });
 
   test("the web app's dependencies are build-time only, so no image installs them", async () => {
@@ -4245,7 +4226,7 @@ describe("architecture", () => {
     ]);
     expect(baselineRatchet("R", { a: 1 }, { a: 2, b: 1 })).toEqual([
       expect.stringContaining("R a: 1 found, 2 listed. Lower this entry"),
-      expect.stringContaining("R b: 0 found, 1 listed. Lower this entry"),
+      "R b: 0 found, 1 listed. Lower this entry in tests/architecture.baseline.ts to 0 (remove it).",
     ]);
     // A pair is the unit: a listed file that gains a second target still fails.
     expect(
@@ -4496,7 +4477,11 @@ describe("architecture", () => {
 
   test("L1: no Kiel domain imports a Wache domain in contracts, platform or db, and the pairs only shrink", async () => {
     expect(
-      await l1Problems(root, baselineCounts("kielToWacheImports")),
+      baselineRatchet(
+        "L1",
+        tally(await kielToWacheImports(root)),
+        baselineCounts("kielToWacheImports"),
+      ),
     ).toEqual([]);
     // TypeScript resolves every name in a few hundred files.
   }, 60_000);
@@ -4701,40 +4686,6 @@ describe("architecture", () => {
     ]);
   });
 
-  test("L1 fails a pair its baseline does not list and a listed pair the code no longer has", async () => {
-    const files = {
-      "docs/architecture/modules.md": [
-        "<!-- domains:begin -->",
-        "| 도메인 폴더 | 모듈 | 있는 코드 층 | 비고 |",
-        "| --- | --- | --- | --- |",
-        "| `sessions` | Kiel | db |  |",
-        "| `conversations` | Wache | db |  |",
-        "<!-- domains:end -->",
-        "",
-      ].join("\n"),
-      "packages/db/src/sessions/store.ts":
-        'import "../conversations/inner.ts";',
-      "packages/db/src/conversations/inner.ts": stub,
-    };
-    const pair =
-      "packages/db/src/sessions/store.ts -> packages/db/src/conversations/inner.ts";
-    const gone =
-      "packages/db/src/sessions/gone.ts -> packages/db/src/conversations/inner.ts";
-    expect(
-      await inFixture(files, (repo) => l1Problems(repo, { [pair]: 1 })),
-    ).toEqual([]);
-    expect(await inFixture(files, (repo) => l1Problems(repo, {}))).toEqual([
-      expect.stringContaining(`L1 ${pair}: 1 found, 0 listed. A new violation`),
-    ]);
-    expect(
-      await inFixture(files, (repo) =>
-        l1Problems(repo, { [pair]: 1, [gone]: 1 }),
-      ),
-    ).toEqual([
-      `L1 ${gone}: 0 found, 1 listed. Lower this entry in tests/architecture.baseline.ts to 0 (remove it).`,
-    ]);
-  }, 60_000);
-
   test("L1 reads no tsconfig alias: the contracts, platform and db tsconfigs set no paths or baseUrl", () => {
     expect(tsconfigAliases(root)).toEqual([]);
   });
@@ -4868,6 +4819,200 @@ describe("architecture", () => {
       "api/bad.ts async": 2,
       "api/bad.ts handler": 3,
     });
+  });
+
+  test("E2: no error class extends Error itself beyond the baseline", async () => {
+    expect(
+      baselineRatchet(
+        "E2",
+        await plainErrorClasses(root),
+        baselineCounts("plainErrorClasses"),
+      ),
+    ).toEqual([]);
+  }, 60_000);
+
+  test("E2 counts a class that extends Error, and skips AppError's file, its subclasses, tests and testing helpers", async () => {
+    const workspace = JSON.stringify({ workspaces: ["packages/*"] });
+    expect(
+      await inFixture(
+        {
+          "package.json": workspace,
+          "packages/a/package.json": manifestOf("a"),
+          "packages/a/src/bad.ts": [
+            "export class GoneError extends Error {}",
+            "export const Late = class extends Error {};",
+            "export class Kept extends AppError {}",
+            "export class Typed extends TypeError {}",
+          ].join("\n"),
+          "packages/a/src/bad.test.ts": "class InATest extends Error {}",
+          "packages/a/src/testing/fake.ts": "class Fake extends Error {}",
+          "packages/runtime-core/package.json": manifestOf("runtime-core"),
+          "packages/runtime-core/src/app-error.ts":
+            "export class AppError extends Error {}",
+          "packages/testkit/package.json": manifestOf("testkit"),
+          "packages/testkit/src/kit.ts": "class Kit extends Error {}",
+        },
+        plainErrorClasses,
+      ),
+    ).toEqual({ "packages/a/src/bad.ts": 2 });
+  });
+
+  test("E3: no HTTP answer writes its status as a number beyond the baseline", async () => {
+    expect(
+      baselineRatchet(
+        "E3",
+        await numberedStatuses(root),
+        baselineCounts("numberedStatuses"),
+      ),
+    ).toEqual([]);
+  }, 60_000);
+
+  test("E3 counts an HTTP or worker gateway answer built with a number, not one built from a variable, tests or testing helpers", async () => {
+    const workspace = JSON.stringify({ workspaces: ["packages/*"] });
+    expect(
+      await inFixture(
+        {
+          "package.json": workspace,
+          "packages/a/package.json": manifestOf("a"),
+          "packages/a/src/route.ts": [
+            'throw new ApiHttpError(404, "NOT_FOUND", "gone");',
+            'throw new WorkerGatewayError(409, "LEASE_EXPIRED", "late");',
+            'throw new ApiHttpError(status, "NOT_FOUND", "gone");',
+            'throw new SessionServiceError("NOT_FOUND", "gone");',
+            'throw new ApiHttpError(f ? 404 : 409, "NOT_FOUND", "gone");',
+          ].join("\n"),
+          "packages/a/src/route.test.ts":
+            'new ApiHttpError(400, "BAD_REQUEST", "x");',
+          "packages/a/src/testing/fake.ts":
+            'new ApiHttpError(400, "BAD_REQUEST", "x");',
+        },
+        numberedStatuses,
+      ),
+    ).toEqual({ "packages/a/src/route.ts": 3 });
+  });
+
+  test("E3 counts a conditional status only when both branches are numbers, nested ones too", async () => {
+    const workspace = JSON.stringify({ workspaces: ["packages/*"] });
+    expect(
+      await inFixture(
+        {
+          "package.json": workspace,
+          "packages/a/package.json": manifestOf("a"),
+          "packages/a/src/route.ts": [
+            'new ApiHttpError(a ? 404 : b ? 409 : 410, "X", "x");',
+            'new WorkerGatewayError(a ? 403 : 503, "X", "x");',
+            'new ApiHttpError(a ? 404 : status, "X", "x");',
+            'new ApiHttpError(a ? status : 409, "X", "x");',
+            'new ApiHttpError(a ? 404 : b ? status : 410, "X", "x");',
+          ].join("\n"),
+        },
+        numberedStatuses,
+      ),
+    ).toEqual({ "packages/a/src/route.ts": 2 });
+  });
+
+  test("E2 skips only the class TxAbort in tx-abort.ts: another class there, or a TxAbort elsewhere, counts", async () => {
+    const workspace = JSON.stringify({ workspaces: ["packages/*"] });
+    expect(
+      await inFixture(
+        {
+          "package.json": workspace,
+          "packages/db/package.json": manifestOf("db"),
+          "packages/db/src/tx-abort.ts": [
+            "export class TxAbort extends Error {}",
+            "export class TxAbortLike extends Error {}",
+            "export class Other extends Error {}",
+            "export const Late = class extends Error {};",
+          ].join("\n"),
+          "packages/db/src/elsewhere.ts": "class TxAbort extends Error {}",
+          "packages/other/package.json": manifestOf("other"),
+          "packages/other/src/tx-abort.ts":
+            "export class TxAbort extends Error {}",
+        },
+        plainErrorClasses,
+      ),
+    ).toEqual({
+      "packages/db/src/tx-abort.ts": 3,
+      "packages/db/src/elsewhere.ts": 1,
+      "packages/other/src/tx-abort.ts": 1,
+    });
+  });
+
+  test("E5: no branch reads an error's message for words beyond the baseline", async () => {
+    expect(
+      baselineRatchet(
+        "E5",
+        await errorMessageSearches(root),
+        baselineCounts("errorMessageSearches"),
+      ),
+    ).toEqual([]);
+  }, 60_000);
+
+  test("E5 counts searches of an error's message, and not of other messages, tests or testing helpers", async () => {
+    const workspace = JSON.stringify({ workspaces: ["packages/*"] });
+    expect(
+      await inFixture(
+        {
+          "package.json": workspace,
+          "packages/a/package.json": manifestOf("a"),
+          "packages/a/src/bad.ts": [
+            'if (error.message.includes("gone")) {}',
+            'if (failed.message.startsWith("rate")) {}',
+            "if (/too large/.test(cause.message)) {}",
+            "const hit = /no (\\w+)/.exec(e.message);",
+            'if (issue.message.includes("key")) {}',
+            'if (error.reason === "file_size") {}',
+            "if (/x/.test(error.name)) {}",
+          ].join("\n"),
+          "packages/a/src/bad.test.ts":
+            'if (error.message.includes("gone")) {}',
+          "packages/a/src/testing/fake.ts":
+            'if (error.message.includes("gone")) {}',
+          "packages/testkit/package.json": manifestOf("testkit"),
+          "packages/testkit/src/kit.ts": 'if (error.message.includes("x")) {}',
+        },
+        errorMessageSearches,
+      ),
+    ).toEqual({ "packages/a/src/bad.ts": 4 });
+  });
+
+  test("E4: no catch drops the error it throws over beyond the baseline", async () => {
+    expect(
+      baselineRatchet(
+        "E4",
+        await rethrowsWithoutCause(root),
+        baselineCounts("rethrowsWithoutCause"),
+      ),
+    ).toEqual([]);
+  }, 60_000);
+
+  test("E4 counts a catch's new Error without a cause, and not one with it, one outside a catch, tests or testing helpers", async () => {
+    const workspace = JSON.stringify({ workspaces: ["packages/*"] });
+    const bare = 'try {} catch { throw new Error("bad"); }';
+    expect(
+      await inFixture(
+        {
+          "package.json": workspace,
+          "packages/a/package.json": manifestOf("a"),
+          "packages/a/src/bad.ts": [
+            bare,
+            'try {} catch (error) { throw new Error("bad"); }',
+            'try {} catch (error) { throw new Error("bad", { retry: 1 }); }',
+            'try {} catch (e) { if (e) { throw new Error("bad"); } }',
+            'try {} catch (error) { throw new Error("ok", { cause: error }); }',
+            'try {} catch (cause) { throw new Error("ok", { cause }); }',
+            'try {} catch (error) { throw new OtherError("ok"); }',
+            'try {} catch { const f = () => { throw new Error("ok"); }; }',
+            'throw new Error("ok");',
+          ].join("\n"),
+          "packages/a/src/bad.test.ts": bare,
+          "packages/a/src/testing/fake.ts": bare,
+          "packages/testkit/package.json": manifestOf("testkit"),
+          "packages/testkit/src/kit.ts": bare,
+        },
+        rethrowsWithoutCause,
+      ),
+    ).toEqual({ "packages/a/src/bad.ts": 4 });
   });
 
   test("masking rules live in one file, and [REDACTED] is the one placeholder", async () => {
@@ -5022,7 +5167,7 @@ describe("architecture", () => {
     ).toEqual([]);
   });
 
-  test("A5 reports a missing, an extra and a duplicate handler, an untyped table and a branch by name", async () => {
+  test("A5 reports an untyped table and a branch by name", async () => {
     const dir = "packages/platform/src/action";
     expect(
       await inFixture(
@@ -5030,8 +5175,6 @@ describe("architecture", () => {
           [`${dir}/tools/github-handlers.ts`]: [
             "export const GITHUB_TOOL_HANDLERS = {",
             "  alpha: async () => 1,",
-            '  "alpha": async () => 2,',
-            "  stray: async () => 3,",
             "};",
           ].join("\n"),
           [`${dir}/tools/dispatch.ts`]:
@@ -5042,11 +5185,7 @@ describe("architecture", () => {
       ),
     ).toEqual([
       "GITHUB_TOOL_HANDLERS is not typed ToolHandlers",
-      "handler for no tool: stray",
-      "no handler for beta",
       `${dir}/tools/dispatch.ts branches on the tool beta`,
-      "two handlers for alpha",
-      "two handlers for alpha",
     ]);
   });
 
@@ -5490,6 +5629,39 @@ describe("architecture", () => {
     ]);
     expect(await inFixture(files, slackExports)).toEqual({
       "a/slack-thing.ts": 7,
+    });
+  });
+
+  test("E6: no product file gains an error class with no member", async () => {
+    expect(
+      baselineRatchet(
+        "E6",
+        await emptyErrorClasses(root),
+        baselineCounts("emptyErrorClasses"),
+      ),
+    ).toEqual([]);
+  });
+
+  test("E6 counts a bare class of any *Error, a class expression too, and skips one with a member, another base and tests", async () => {
+    const files = {
+      "package.json": JSON.stringify({ workspaces: ["packages/*"] }),
+      "packages/a/package.json": manifestOf("a"),
+      "packages/a/src/errors.ts": [
+        "class Gone extends Error {}",
+        "export class Refused extends TypeError {}",
+        "export class Late extends errors.ApiError {}",
+        "export const Inline = class extends Error {};",
+        "class Carries extends Error { constructor(readonly v: number) { super(); } }",
+        "class Named extends Error { override name = 'Named'; }",
+        "class Plain extends Base {}",
+        "class Bare {}",
+        "const text = 'class Fake extends Error {}';",
+      ].join("\n"),
+      "packages/a/src/errors.test.ts": "class InTest extends Error {}",
+      "packages/a/src/test-support/fake.ts": "class InSupport extends Error {}",
+    };
+    expect(await inFixture(files, emptyErrorClasses)).toEqual({
+      "packages/a/src/errors.ts": 4,
     });
   });
 

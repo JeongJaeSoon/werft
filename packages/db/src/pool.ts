@@ -474,16 +474,37 @@ const SOCKET_ERROR_CODES = new Set([
 
 // What pg raises without a code when the socket drops, a timeout fires, or a
 // saturated pool cannot hand out a client (pg/lib/client.js, pg-pool/index.js).
-const PG_CONNECTION_MESSAGES =
-  /^(Connection terminated|timeout expired|Query read timeout|timeout exceeded when trying to connect|Client has encountered a connection error|Client was closed and is not queryable)/;
+// No connection within connectMs: every pooled client busy past the wait, or
+// a new one not open in time; the pool's counts beside it tell the two apart.
+const PG_POOL_WAIT_MESSAGES =
+  /^(timeout exceeded when trying to connect|timeout expired|Connection terminated due to connection timeout)/;
+const PG_READ_TIMEOUT_MESSAGE = /^Query read timeout/;
+const PG_CONNECTION_LOST_MESSAGES =
+  /^(Connection terminated|Client has encountered a connection error|Client was closed and is not queryable)/;
+
+export type ConnectionFailureKind =
+  | "pool_wait"
+  | "connection_lost"
+  | "read_timeout";
+
+// In the order the messages are tried.
+const PG_MESSAGE_KINDS: readonly (readonly [RegExp, ConnectionFailureKind])[] =
+  [
+    [PG_POOL_WAIT_MESSAGES, "pool_wait"],
+    [PG_READ_TIMEOUT_MESSAGE, "read_timeout"],
+    [PG_CONNECTION_LOST_MESSAGES, "connection_lost"],
+  ];
 
 /**
- * One link of a cause chain says the connection is gone: a 08xxx connection
- * exception, a node socket error, or one of pg's code-less connection
- * failures. Callers walk the chain themselves (Drizzle and pg-pool both wrap
- * the driver's error) and add the SQLSTATEs their own policy counts.
+ * Which way one link of a cause chain says the connection is gone, or null:
+ * a 08xxx connection exception, a node socket error, or one of pg's
+ * code-less connection failures. Callers walk the chain themselves (Drizzle
+ * and pg-pool both wrap the driver's error) and add the SQLSTATEs their own
+ * policy counts.
  */
-export function isConnectionFailure(error: unknown): boolean {
+export function connectionFailureKind(
+  error: unknown,
+): ConnectionFailureKind | null {
   const { code, syscall } = (error ?? {}) as {
     code?: unknown;
     syscall?: unknown;
@@ -497,7 +518,15 @@ export function isConnectionFailure(error: unknown): boolean {
         code.startsWith("ECONN") ||
         SOCKET_ERROR_CODES.has(code)))
   ) {
-    return true;
+    return "connection_lost";
   }
-  return error instanceof Error && PG_CONNECTION_MESSAGES.test(error.message);
+  if (!(error instanceof Error)) return null;
+  for (const [pattern, kind] of PG_MESSAGE_KINDS) {
+    if (pattern.test(error.message)) return kind;
+  }
+  return null;
+}
+
+export function isConnectionFailure(error: unknown): boolean {
+  return connectionFailureKind(error) !== null;
 }

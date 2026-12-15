@@ -942,9 +942,10 @@ integration("close on PostgreSQL", () => {
       "active",
     );
 
+    // Its worker could not say what the turn did, and went.
     const recovering = await newSession("recovering");
     const w3 = await claim(recovering);
-    await deliver(w3);
+    await finalize(w3, await deliver(w3), null, "outcome_unknown");
     await confirmExecutionGone(db, w3.executionId);
     expect((await sessionRow(recovering.sessionId)).admissionState).toBe(
       "recovery_required",
@@ -1097,7 +1098,7 @@ integration("close on PostgreSQL", () => {
   test("recovery close and terminate stay distinct from close on the stream and the receipt", async () => {
     const recovering = await newSession("recovery-close");
     const w = await claim(recovering);
-    await deliver(w);
+    await finalize(w, await deliver(w), null, "outcome_unknown");
     await confirmExecutionGone(db, w.executionId);
     const decided = await recoveryClose(recovering);
     if (decided.outcome !== "accepted") throw new Error(decided.outcome);

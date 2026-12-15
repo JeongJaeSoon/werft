@@ -10,12 +10,15 @@ outcome: "セッションが使うモデル接続とそのモデル一覧を設�
 <a id="무엇을-하게-되나" />
 ## 作業内容
 
-設置のモデル接続と、その接続で使えるモデル一覧を構成し、その接続でリリースしたエージェントのセッションの一つの turn で実際の呼び出しを確認します。モデルの資格情報はユーザーの API キーとは別です。
+このページでは、ワークスペースのアドミンがモデル接続と使用可能なモデル一覧を設定し、実際のセッションターンでモデル呼び出しを検証する手順を説明します。モデルの資格情報はユーザーの API キーとは別に DB へ保存されます。
 
 <a id="준비물" />
 ## 準備
 
-admin のログイン、使うモデルのキーまたはプライベートなモデルの endpoint、セッションがアクセスするリポジトリが必要です。費用の上限と[設定の契約](/run-server/self-hosting/reference/configuration)を確認します。
+- ワークスペースのアドミンログイン
+- 利用するモデルプロバイダーの API キー（または Bearer トークン）とプライベートモデルのエンドポイントアドレス
+- セッションからアクセスするリポジトリ
+- 費用の上限と[設定の契約](/run-server/self-hosting/reference/configuration)の確認
 
 <a id="단계" />
 ## 手順
@@ -24,35 +27,32 @@ admin のログイン、使うモデルのキーまたはプライベートな�
 <a id="1-콘솔-연결과-모델-목록" />
 ### 1. コンソールの接続とモデル一覧
 
-セッションは、エージェントのリリースが選んだモデル接続でモデルを呼びます。接続にはキーと、使用するモデルの一覧が必要です。admin でログインした状態で次の順に行います。
+セッションはエージェントのリリースが指定したモデル接続を使ってモデルを呼び出します。接続ごとに資格情報と使用するモデル一覧の両方を設定する必要があります。
 
-1. **設定 > エージェントの接続 > モデル接続**で**接続を追加**を押します。種類は `anthropic`、アドレスは既定値（`https://api.anthropic.com`）のままにし、Anthropic のキーを貼り付けて**作成**を押します。キーを 8 文字以上入れるまで**作成**は押せません。キーは DB に封印して保存され、画面には末尾 4 文字だけが表示されます。
-2. 作成するとすぐに**使用するモデル**のダイアログが開き、サーバーがそのキーでプロバイダーのモデル一覧（`GET /v1/models`）を読み込みます。ダイアログには接続の id とアドレスが表示されます。使うモデル（例: `claude-sonnet-5`）にチェックを入れて**モデルを保存**を押します。あとで変えるときは同じ行の端にある ⋯ メニューから**モデル**を選び、**一覧を更新**で読み直します。保存できるモデルは 64 件までです。
-   - LiteLLM はプロキシが返した一覧をそのまま示します。
-   - 保存済みのモデルをプロバイダーがもう示さなければ、チェックされたまま**一覧にない**と表示されます。自動では外れず、チェックを外して保存したときだけ外れます。
-   - サーバーは、egress 認証情報の許可リスト（`EGRESS_CREDENTIAL_ALLOWLIST`、プライベートなサーバーは `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`）にあるホストにだけキーを送ります。許可リストが空のとき、ホストが載っていないとき、プロバイダーがキーを拒否したり届かなかったりしたときは、その理由がダイアログに出ます。一覧を読めなくても、保存済みの一覧はそのまま保存できます。キーとプロバイダーの答えの本文は、応答にもログにも残りません。
-   - 名前がインストールの内部ネットワークのアドレスに解決されるモデルサーバーは、リクエスト本文に `acknowledge_private: true` があるときだけ作れ、なければ `private_address_unacknowledged` で拒否されます。Web コンソールの **接続を追加** はこの値を送らないので、そのような接続は API(`POST /v1/installation/settings/connections`)で作ります。
-   - 一覧から外したモデルで動いていたセッションは、実行中のターンを最後まで終え、次のターンからは開始しません。別のモデルへ自動で移ることはありません。セッションは削除されず、送ったメッセージは待機します。セッション画面と Slack スレッドに、どのモデルがどの接続から外れたかが表示されます。そのモデルにもう一度チェックを入れて保存したあと、そのセッションにメッセージをもう一度送ったときに、待機していたメッセージから順に再開します。オンに戻しただけでは再開しません。そのモデルを使うエージェントは新しいセッションを開始できません。エージェントのモデルを一覧にあるモデルに変えて保存すると、新しいセッションからそのモデルで動きます。
-3. エージェントを作るとき、**リリース**ステップでこの接続を選びます（[作成](/agents/create)）。この接続のリリースは `auto` の権限モードで動きます。
+1. Web コンソールの**設定 > エージェントの接続 > モデル接続**で**接続を追加**を押します。
+2. 種類に `anthropic`、アドレスは既定値（`https://api.anthropic.com`）のままにして Anthropic のキーを入力し、**作成**を押します。キーが 8 文字以上になるまで作成ボタンは有効にならず、DB に暗号化保存されたあと画面には末尾 4 文字だけが表示されます。
+3. 接続を作成すると**使用するモデル**ダイアログが開き、サーバーがプロバイダーの `GET /v1/models` からモデル一覧を取得します。使うモデル（例: `claude-sonnet-5`）にチェックを入れて**モデルを保存**を押します（1 接続あたり最大 64 件）。
+4. エージェント作成時の**リリース**ステップでこの接続を選択します（[作成](/agents/create)）。`anthropic` 接続のリリースは `auto` 権限モードで動作します。
 
-エージェントが使うリポジトリは接続では選ばず、そのエージェントの **GitHub** タブで、ワークスペースが許可した範囲から選びます。何を人に確認するかは[権限](/agents/permissions)にあります。
+あとからモデル一覧を変更するときは、該当行の末尾にある ⋯ メニューから**モデル**を開き、**一覧を更新**で再取得します。LiteLLM 接続ではプロキシが返した一覧をそのまま表示し、プロバイダーの一覧から消えた保存済みモデルは**一覧にない**と表示されるため、チェックを外して保存するまで外れません。
 
-キーを入れる前にこの接続のリリースでセッションを始めると、「モデル接続に使えるキーがない」という趣旨のエラーになり、エラーが手順 1 の画面の場所を教えます。キーを変えるときも同じ画面で、その行の ⋯ メニューにある**API キーを設定**（Bearer トークンの接続では**Bearer トークンを設定**）を使います。
+キーをローテーションするときも同じ ⋯ メニューの**API キーを設定**（Bearer トークン接続では**Bearer トークンを設定**）を使います。キーを入れる前にセッションを開始すると、キーがない旨のエラーと設定画面のパスが表示されます。リポジトリは接続ではなくエージェントの **GitHub** タブで選び、承認ルールは[権限](/agents/permissions)で確認します。
 
-Codex エンジン（種類 `openai_responses`）の接続はもう作れません。保存済みの Codex の記録は、`v0.6.4` から `v0.6.7` までの API が起動時とその後 10 分ごとに削除します。その後のリリースは削除しないため、`v0.6.4` より前のリリースからはまずそれらのリリースに上げて整理を終えます([Codex の整理をなくしたリリース](/run-server/self-hosting/upgrade-compose#codex-정리를-지운-릴리스))。削除するのは `openai_responses` 接続とそのキー、`codex_app_server` runtime の release、その release を指すか Codex の runtime・エンジンが保存されたセッション（動く前でも）とそれに付く記録、その release を指す有効化の記録です。削除した接続に保存していたエージェントの下書きは空にします。Codex の release が有効だったエージェントは有効な release がなくなる（有効化 revision `-1`）ので、別の接続で release を公開して有効化します。
+<a id="연결-등록과-목록-변경-시-동작" />
+#### 接続登録・モデル一覧変更時の動作
 
-- `v0.6.4` から `v0.6.7` までの api は、1 回の実行の件数のどれかが 0 でなければ、api ログに `Stored Codex rows deleted` の 1 行を件数とともに残します。すべて 0 なら行はありません。`failed` は失敗した段階の数です。0 でなければ残りがあるかもしれず、次の実行が再び試みます。
-- 監査記録（ツール呼び出しの監査、権限の判定）は保持期間まで残ります。保存済みの合計（予算の支出、ストレージ使用量、日ごとのツール呼び出し数、モデル別の使用量の集計）はそのままで、Codex の分も差し引きません。使用量の画面でセッションから数え直す値（セッション数とその費用、人・キー・エージェント別の表示）は削除したセッションの分だけ減ります。
-- Codex セッションの provider 使用量と checkpoint の合計は削除した分だけ減ります。`/metrics` で削除したセッションから数える counter（`werft_provider_tokens_total`、`werft_provider_cost_usd_total`、`werft_turns_total`）は reset に見えることがあります。
-- まだ予算を確保している provider 呼び出しの記録は、セッションを削除した後も残ります。reconciler が結果を `unknown` と記録したら、運用者が保留額を解放します。
-- receipt は削除せず、ずっと残ります。削除したセッションが対象の receipt を読むと `404` です。ツール呼び出しの記録も残ります。
+- **egress 許可リストの検査**: サーバーは `EGRESS_CREDENTIAL_ALLOWLIST`（プライベートサーバーは `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`）に登録されたホストにだけキーを送ります。許可リストにない場合やプロバイダー応答に失敗した場合はダイアログに理由が表示され、一覧を読めなくても保存済みの一覧は保存できます。キーとプロバイダー応答の本文は API 応答やログに残りません。
+- **内部ネットワークアドレスへの接続**: 設置先の内部ネットワークアドレスへ名前解決されるモデルサーバーは、リクエスト本文に `acknowledge_private: true` がある場合のみ作成できます（なければ `private_address_unacknowledged` で拒否）。Web コンソールの**接続を追加**はこの値を送らないため、API（`POST /v1/installation/settings/connections`）から登録します。
+- **一覧から外したモデルのセッション**: 実行中のターンは最後まで完了し、次のターンからは別モデルへ移らず待機します。セッションは保持されメッセージは待機状態になり、セッション画面と Slack スレッドに外れたモデルと接続名が表示されます。再開するにはモデルを再びチェックして保存したあと、セッションにもう一度メッセージを送る必要があります。そのモデルを使うエージェントは新規セッションを開始できないため、一覧にあるモデルへ変更して保存してください。
 
-成果判定器 Luna（OpenAI Decisions API）が使う接続（種類 `openai_decisions`）はこの画面には表示されません。[成果ルール](/achievements)画面の**判定モデルを設定**で作成し、キーの変更や使用停止もそこで行います。アドレスの既定値は `https://api.openai.com` で、認証は API キーのみ、判定の費用は常に別に数えます。
+Codex（`openai_responses`）接続は新規作成できません。成果判定器 Luna が使う `openai_decisions` 接続はこの画面には表示されず、[成果ルール](/achievements)画面の**判定モデルを設定**で管理します（既定アドレス `https://api.openai.com`、API キー認証のみ、費用は別台帳で集計）。
 
 <a id="2-설정-문서로-연결-더하기" />
 ### 2. 設定文書で接続を加える
 
-接続は[単一サーバーの手順 2 の設定文書](/run-server/self-hosting/single-server#2-비밀과-설정-문서)でも加えられます。資格情報は常に DB に保存された値だけを使います。文書には値の代わりに `"stored": true` だけを書くので秘密はありません。環境変数名（`value_env`）や AWS Secrets Manager の id（`secret_id`）を書いた項目は、import が 400 `invalid_document` で拒否します。`connections` を次のように埋め、`models` にエージェントが選ぶモデルを書いたら、[単一サーバーの手順 3](/run-server/self-hosting/single-server#3-release-입력-생성)で settings digest と release 入力を作り直します。すでに設置済みなら [Compose のアップグレード](/run-server/self-hosting/upgrade-compose)で適用します。設定文書に `profiles` 項目があると import は拒否します。
+[単一サーバーの手順 2 の設定文書](/run-server/self-hosting/single-server#2-비밀과-설정-문서)でも接続を追加できます。資格情報は常に DB に保存された値だけを使うため、文書には `"stored": true` のみを記述します。`value_env`、`secret_id`、または `profiles` 項目があると、インポートは 400 `invalid_document` で拒否されます。
+
+1. 設定文書の `connections` に接続定義と `models` 一覧を記述します。
 
 ```json
 {
@@ -67,10 +67,17 @@ Codex エンジン（種類 `openai_responses`）の接続はもう作れませ�
 }
 ```
 
-こうして import した接続は、値が入るまで `needs_value`（画面では**値が必要**）の状態で、その接続でリリースしたセッションは動きません。**モデル接続**の該当行の ⋯ メニューから**API キーを設定**（Bearer トークンの接続では**Bearer トークンを設定**）を選んでキーを入れます。API では admin のセッションで `POST /v1/installation/settings/connections/{id}/credential` を呼びます。値は 8 バイト以上で、制御文字と前後の空白を含んではいけません。値は `PLATFORM_SECRET_KEY` で暗号化して DB に保存されます。そのあとで設定文書に同じ接続が残っていても、import は DB の行をそのままにします。
+2. [単一サーバーの手順 3](/run-server/self-hosting/single-server#3-release-입력-생성)で settings digest と release 入力を再生成します。既存のサーバーへ反映する場合は [Compose のアップグレード](/run-server/self-hosting/upgrade-compose)手順に従います。
+3. インポートした接続はキーを入れるまで `needs_value`（画面表示: **値が必要**）状態となり、セッションは動きません。**モデル接続**行の ⋯ メニューから**API キーを設定**（または**Bearer トークンを設定**）でキーを入れるか、admin セッションで `POST /v1/installation/settings/connections/{id}/credential` を呼び出します。
+
+資格情報の値は 8 バイト以上で、制御文字や前後の空白を含んではいけません。値は `PLATFORM_SECRET_KEY` で暗号化されて DB に保存され、そのあとで同じ接続を含む設定文書を再インポートしても DB の行は維持されます。
 
 <a id="3-설정-문서-가져오기내보내기" />
-### 3. 設定文書の import・export
+### 3. 設定文書のインポート・エクスポート
+
+稼働中の設置から設定文書をエクスポート・インポートするときは、必ず先に `--dry-run` で追加項目とエラーを確認します。
+
+1. 設置の status と project label で特定した `API_CONTAINER` で設定をエクスポートし、dry-run を実行します。
 
 ```bash
 API_CONTAINER='<api-container-id-from-this-installation>'
@@ -78,16 +85,20 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/settings.ts expor
 docker exec -i "$API_CONTAINER" bun run apps/control-host/src/cli/settings.ts import --document - --dry-run < settings.json
 ```
 
-API_CONTAINER はこの設置の status と project label で確認します。Kubernetes では、次の package script に設置バージョンのリポジトリ checkout とホストの Bun・kubectl が必要です。`bun run settings:k8s export` と `bun run settings:k8s import --document - --dry-run` に置き換えます。dry-run の追加項目とエラーを確認してから、同じコマンドから `--dry-run` を外して import します。既存の DB の行をファイルの内容で無条件に上書きするツールではありません。接続の `models` は新しい接続を加えるときに一緒に入り、既存の接続の一覧はコンソールで変えます。以前のバージョンが書き出したドキュメントの `model_families` は、読み込んで捨てます。資格情報は文書に `"stored": true` とだけ書き、値はコンソールで入れます。
+2. Kubernetes 設置では、設置バージョンと一致するリポジトリの checkout でホストの Bun と kubectl を使い、`bun run settings:k8s export` と `bun run settings:k8s import --document - --dry-run` を実行します。
+3. dry-run 出力に問題がなければ、同じコマンドから `--dry-run` を外してインポートを実行します。
+
+インポートは既存の DB 行をファイルで無条件に上書きしません。接続の `models` は新しい接続を追加するときだけ反映され、既存接続のモデル一覧はコンソールで変更します。文書に `model_families` が残っていても無視され、資格情報は常に `"stored": true` と書いたうえでコンソールまたは API から値を入れます。
 
 <a id="4-과금-없는-사설-모델" />
 ### 4. 課金のないプライベートモデル
 
 <a id="과금-없는-profile-billing-none" />
 <a id="과금-없는-연결-billing-none" />
-### 課金のない接続（`billing: none`）
 
-セルフホストしたモデル（Ollama、プライベートネットワークの LiteLLM など）にはトークンごとの請求がありません。プライベートネットワークの接続（登録時にプライベートアドレスと判定された接続。判定が記録されていない古い接続は、下の `none` と同じホストの規則で判断します）では、価格表にも LiteLLM の単価 snapshot にもないモデルの呼び出しは費用 0、ledger の `priced_by=unmetered` として記録され、トークンだけを数えます。リクエストの名前と応答の名前のどちらかが表にあればその単価で数え、両方にあれば高い方で数えます。そのため、中継が有料モデルを別名（`fast` など）で呼んでも 0 円にはなりません。公開アドレスの接続では、表にないモデルはこれまでどおり単価不明となり、呼び出し前に拒否されます（[設定リファレンス](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)）。表にあるモデルも含めてすべて 0 円にする接続だけを `billing: none` と宣言します。
+Ollama やプライベートネットワークの LiteLLM などのセルフホストモデルにはトークン単価がありません。プライベートネットワーク接続で価格表にも LiteLLM 単価 snapshot にも載っていないモデルは、既定で費用 0（`priced_by=unmetered`）として記録されトークンだけを数えます。一方、リクエスト名または応答名のどちらかが表にあればその単価で課金し（両方あれば高い方）、公開アドレス接続で表にないモデルは単価不明として呼び出し前に拒否されます（[設定リファレンス](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)）。
+
+価格表にあるモデルも含めて接続全体を 0 円にする場合のみ、プライベートネットワーク接続に `billing: none` を宣言します（省略時は `per_token`）。有効化する前に[アップグレードのゲート](/run-server/self-hosting/upgrade-compose#실행-전-게이트)を満たしてください。
 
 ```yaml
 kind: litellm
@@ -100,38 +111,67 @@ models:
   - qwen3-coder
 ```
 
-- 省略時は `per_token` で、価格表と LiteLLM の単価 snapshot で計算します。どこにもないモデルは、プライベートネットワークの接続なら費用 0 で、公開アドレスの接続なら金額なしで単価不明と記します。
-- `none` の接続でリリースしたセッションの provider 呼び出しは（下のモデル別課金で `per_token` にしたモデルを除き）、応答の model 名によらず費用 0、ledger の `priced_by=unmetered` として記録されます。トークンはそのまま記録されます。セッションの費用が増えないので、費用上限の判定 4 か所（egress 認可、`nextInput`、メッセージ受付、エンジン）にかかりません。
-- claim の `remaining_budget_usd` は `null` で、worker は SDK に `maxBudgetUsd` を渡しません。SDK は知らない model を独自の推定単価で計算し、予算で turn を切るためです。縛る予算がないので、`/clear` などで SDK の費用集計がやり直されても worker は drain しません。
-- `GET /v1/sessions/{id}/usage` は `cost.kind: "unmetered"` で答え、`amount_usd` は `"0.000000"` です。このセッションには費用上限がかからないので `cost_limit_usd` は `null` で、上限到達の案内（`attention.reason`）にもドルの上限は出ません。`budget_exceeded` はトークン上限に達したときだけ `true` になります。
-- 呼び出し 1 回が 0 円かどうかは、その呼び出しを開くときに接続の値（モデル別課金、なければ `billing`）で決めてその呼び出しの行に記録し、精算はその値を使います。そのため変えた値は次の呼び出しから効き、すでに開いた呼び出しは開いたときの値で精算されます。セッションの usage 表示・claim 予算・費用上限を見るかどうかは、セッション作成時にセッションのモデルの値でセッション行（`sessions.unmetered`）へ固定されます。接続が指す先（endpoint・種類・`billing`・資格情報の出どころ）は変わりません。別の endpoint が必要なら新しい id で接続を加え、エージェントをリリースし直します。
-- **モデル別課金。** 接続のモデルごとに課金を別に決められます。admin セッションで `POST /v1/installation/settings/connections/{id}/model-billing`（`{"model": "<モデル>", "billing": "none"}` または `"per_token"`）を呼びます。設定ドキュメントでは `connections.<id>.model_billing`（`{"<モデル>": "none"}`）と書きます。接続の定義（`billing`）はそのままで、設定はその横に別に保存されます。
-- `none` はプライベートネットワークの接続でだけ受け付けます。公開アドレスの接続なら 400 `invalid_entry`（インポートでは `invalid_document`）です。`per_token` は価格表か LiteLLM の単価 snapshot にあるモデルだけ受け付けます。決められるのは接続のモデル一覧にあるモデルだけで、接続の定義と同じ値にするとそのモデルの設定を消します。`openai_decisions` の接続は判定が常に課金されるため決められません。
-- 単価表が値を知っているモデルが 0 円になる書き込み（モデル別課金、`billing: none` の接続のモデル一覧にそのようなモデルを加えるとき、`billing: none` の接続や `model_billing` をインポートするとき）は、応答に `warning: "paid_model_zeroed"` とそのモデル（`zeroed_models`）を載せ、レシートにも `zeroed_models` を残します。モデル別課金はレシート `set_connection_model_billing`（誰が・いつ・モデル・前の値・新しい値）として残ります。
-- 接続一覧（`GET /v1/installation/settings/connections`）の `model_billing` は、モデルごとに今の値と根拠（`basis`）を返します。`table`・`litellm` はその単価で課金、`private_unlisted` はプライベートネットワークの接続なので表にないモデルが 0 円、`unpriced` は公開アドレスの接続なので単価不明、`admin` は運用者がモデル別に決めた値（`changed_by`・`changed_at` 付き）、`admin_carried` は接続の定義の `billing: none` から来た値です。
-- Web コンソールでは、**設定 > エージェント接続 > モデル接続**で、接続の ⋯ メニュー **モデルごとの費用** から変えます。単価表が知らないモデル（`private_unlisted`・`unpriced`）は欄がロックされ、「単価表にないモデル」と表示されます。単価表が知っているモデルを 0 円にすると、保存の前に警告が 1 行出ます。「管理者が0円に変更」の表示は、値が `none` で根拠が `admin`・`admin_carried` のモデルにだけ付きます。接続を追加するダイアログには費用の欄がありません。接続の課金はモデルごとに上の規則で決まり、変えるものは作成後にこのメニューから変えます。変更はそのモデルの次の呼び出しから適用され、受け付け済みのセッションの「課金なし」表示と上限の対象は、受け付けたときの値のままです。
-- セッションのトークン上限と時間・同時実行の上限（turn の時間、`EXECUTION_SLOT_LIMIT`）はそのままかかります（[Web で決める実行の設定](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)）。`unmetered` 行のトークンも `sessions.provider_tokens` に加算されます。
-- API は endpoint の host がプライベートアドレス（10/8、172.16/12、192.168/16、100.64/10、127/8、`::1`、fc00::/7。link-local アドレスと、`::ffff:10.0.0.1` のように IPv6 の中に書いた IPv4 はプライベートとみなしません）か、公開 DNS にない名前（ドットのない compose のサービス名、`localhost`、`.internal`・`.local`・`.localhost`・`.lan`・`.home.arpa`）のときだけ `none` を受け付けます。egress proxy 側ではその host を `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` に置きます。
-- プライベートアドレスは必要条件にすぎません。プライベートネットワークの LiteLLM も有料の upstream を代理できます。`none` の宣言が正しいかは運用者の責任です。誤って宣言すると、有料の呼び出しが費用上限なしに出ていきます。セッションのトークン上限を決めておけば、そのときもセッションごとのトークンは縛られます。Datadog の `werft.provider.unmetered_tokens_1h`（直近 1 時間の `unmetered` 行のトークン合計）と provider のコンソールの使用量を一緒に見ます。
+<a id="과금-없는-연결의-동작-규칙" />
+#### 課金のない接続の動作規則
 
-有効にする前に[アップグレードのゲート](/run-server/self-hosting/upgrade-compose#실행-전-게이트)を満たす必要があります。
+- **費用と予算上限**: `billing: none` 接続の呼び出し（下のモデル別課金で `per_token` にしたモデルを除く）は、応答モデル名にかかわらず費用 0、台帳 `priced_by=unmetered` として記録されます。費用が増えないため、4 か所の費用上限判定（egress 認可、`nextInput`、メッセージ受付、エンジン）にはかかりません。
+- **ワーカーと使用量 API**: claim の `remaining_budget_usd` は `null` になり、worker は SDK へ `maxBudgetUsd` を渡さないため、`/clear` 等で SDK 側の費用集計がリセットされても worker は drain しません。`GET /v1/sessions/{id}/usage` は `cost.kind: "unmetered"`、`amount_usd: "0.000000"`、`cost_limit_usd: null` を返し、`attention.reason` にドル上限は出ず、`budget_exceeded` はトークン上限に達したときのみ `true` になります。
+- **引き続き適用される上限**: セッションのトークン上限、ターン時間、同時実行上限（`EXECUTION_SLOT_LIMIT`）はそのまま適用されます（[Web で決める実行の設定](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)）。`unmetered` 行のトークンも `sessions.provider_tokens` に加算されます。
+- **適用タイミングと不変性**: 呼び出しが 0 円かどうかは呼び出し開始時の値（モデル別課金、なければ接続の `billing`）で行に固定され、精算にその値が使われます。セッションの usage 表示・claim 予算・費用上限の対象有無はセッション作成時に `sessions.unmetered` へ固定されます。接続の endpoint・種類・`billing`・資格情報の出どころは変更できないため、別の endpoint が必要な場合は新しい id で接続を追加しエージェントをリリースし直します。
+
+<a id="모델별-과금-설정하기" />
+#### モデル別課金を設定する
+
+接続定義（`billing`）を変えずに、個別のモデルごとに課金を上書きできます。
+
+1. Web コンソールの**設定 > エージェント接続 > モデル接続**で、対象接続行の ⋯ メニューから**モデルごとの費用**を開きます。
+2. 単価表にあるモデルの課金設定を変更して保存します。有料モデルを 0 円にすると保存前に警告が 1 行表示されます。Claude・OpenAI の価格表にないモデル（LiteLLM 単価 snapshot のモデルを含む）と、すでに単価を入れたモデルには単価の欄（入力・出力・キャッシュ読み取り・キャッシュ書き込み・長期キャッシュ書き込み、百万トークンあたりの USD）があり、入力と出力を入れるとそのモデルはトークン単位になります。単価を消すボタンはありません。単価を入れたモデルを再び止めるには、接続のモデル一覧から外します。そのモデルで実行中の turn は最後まで進み、その後は新しい turn と会話呼び出しは行われません。
+3. API で設定するには admin セッションで `POST /v1/installation/settings/connections/{id}/model-billing` に `{"model": "<モデル>", "billing": "none"}` または `"per_token"` を送ります。設定文書では `connections.<id>.model_billing` に `{"<モデル>": "none"}` と書きます。
+
+モデル別課金は接続のモデル一覧にあるモデルにだけ設定できます。`none` はプライベートネットワーク接続でのみ許可され（公開アドレス接続では 400 `invalid_entry`、インポートでは `invalid_document`）、`per_token` は価格表または LiteLLM 単価 snapshot にあるモデル、または運用者単価を一緒に入れたモデルのみ指定可能です。接続定義と同じ値を指定すると個別設定は削除され、`openai_decisions` 接続では指定できません。
+
+Claude・OpenAI の価格表にないモデルには、admin が単価を直接入れられます。コンソールでは**モデルごとの費用**の単価の欄に、API では `per_token` と一緒に `rates` を、設定ドキュメントでは `connections.<id>.model_rates` に `{"<モデル>": {"input": "0.5", "output": "2"}}` の形式で書きます。値は百万トークンあたりの USD を文字列で書きます（`0` から `10000` まで、小数 6 桁まで）。空のキャッシュ欄は `input` から埋めます（`cache_read` は `input` と同じ、`cache_write` は 1.25 倍、`cache_write_long` は 2.5 倍）。呼び出しは次に開くときからこの単価で予約・精算し、台帳に `priced_by=admin`、`price_version=admin@<単価を入れた時刻>` として記録されます。リクエストしたモデルに運用者単価があれば、応答名が単価不明でもその単価で数え、応答名が価格表にあれば両者の高い方で数えます。単価のない未登録モデルは上記のとおりです（プライベートネットワークでは 0、公開アドレスでは拒否）。
+
+単価表にあるモデルを 0 円にする書き込み（モデル別課金、`billing: none` 接続への有料モデル追加、`billing: none` 接続や `model_billing` のインポート）は、応答に `warning: "paid_model_zeroed"` と `zeroed_models` を返し、レシートにも残します。モデル別課金の変更は `set_connection_model_billing` レシート（実行者・時刻・モデル・変更前・変更後）として記録されます。
+
+`GET /v1/installation/settings/connections` の `model_billing` は各モデルの現在の値と根拠（`basis`）を返します。コンソールでは単価表にないモデル（`private_unlisted`・`unpriced`）に「単価表にないモデル」が付き、単価を入れるまで課金の選択がロックされ、値が `none` で根拠が `admin` または `admin_carried` のモデルにだけ「管理者が0円に変更」が付きます。
+
+| `basis` 値 | 意味 |
+| --- | --- |
+| `table` | 内蔵の価格表単価で課金 |
+| `litellm` | LiteLLM 単価 snapshot で課金 |
+| `private_unlisted` | プライベートネットワーク接続の未登録モデルのため費用 0 |
+| `unpriced` | 公開アドレス接続の未登録モデルのため単価不明 |
+| `admin` | 運用者がモデル別に指定した値（`changed_by`・`changed_at` 付き） |
+| `admin_carried` | 接続定義の `billing: none` から引き継がれた値 |
+
+<a id="사설-주소-허용-기준과-운영-주의사항" />
+#### プライベートアドレスの基準と運用上の注意
+
+API はエンドポイントのホストがプライベート IP 範囲（`10/8`、`172.16/12`、`192.168/16`、`100.64/10`、`127/8`、`::1`、`fc00::/7`）か、公開 DNS に存在しない名前（ドットのない compose サービス名、`localhost`、`.internal`、`.local`、`.localhost`、`.lan`、`.home.arpa`）の場合だけ `none` を許可します。link-local アドレスおよび IPv6 内に表記した IPv4（`::ffff:10.0.0.1` など）はプライベートとみなしません。egress proxy 側では該当ホストを `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` に登録してください。
+
+プライベートネットワーク上の LiteLLM プロキシも有料の upstream を代理できるため、`none` 宣言の妥当性は運用者が責任を持ちます。誤って宣言すると有料呼び出しが費用上限なしで送出されるため、セッショントークン上限を併用し、Datadog の `werft.provider.unmetered_tokens_1h`（直近 1 時間の `unmetered` トークン合計）とプロバイダーコンソールの使用量をあわせて監視します。
 
 <a id="확인" />
 ## 確認
 
-この接続でリリースしたエージェントでセッションを作り、turn が completed になることを確認します。ready 200 はモデルのキーや呼び出しの成功を検査しません。設定文書で import した接続にキーを入れたあとは、状態が `needs_value` でなくなったことと新しい呼び出しを確認します。
+この接続でリリースしたエージェントでセッションを開始し、ターンが `completed` で終わることを確認します。`/readyz` の 200 応答はモデルキーや呼び出し成功を検査しません。設定文書からインポートした接続にキーを入れた場合は、状態が `needs_value` から抜けたことと新しい呼び出しの成功をあわせて確認します。
 
 <a id="자주-막히는-곳" />
 ## よくある問題
 
-モデルキーがないエラーは、接続画面の場所を確認します。モデル一覧が空の接続ではリリースを作れません。プライベートな endpoint だというだけで billing:none が安全になるわけではありません。有料の upstream を代理するモデルを none と宣言すると、費用上限なしに呼び出されます。
+- **モデルキーがないエラー**: 手順 1 の**モデル接続**画面で該当接続にキーが保存されているか確認します。
+- **リリースを作成できない**: 接続のモデル一覧が空だと、その接続でリリースを作成できません。
+- **有料モデルの費用上限漏れ**: プライベートエンドポイントであるだけでは `billing: none` は安全になりません。有料 upstream を代理するモデルを `none` にすると費用上限なしで呼び出されます。
 
 <a id="되돌리기" />
 ## 元に戻す
 
-接続を無効にすると、その接続のリリースで動くセッションが止まります（`CATALOG_MISMATCH`）。無効にする前に画面の影響数（エージェント・セッション）を確認し、エージェントを別の接続でリリースし直します。コンソールに保存したキーを破棄するときは、provider 側の権限もあわせて整理します。
+接続を無効にすると、その接続のリリースで実行中のセッションが `CATALOG_MISMATCH` で停止します。無効化する前に画面の影響数（エージェント・セッション）を確認し、対象エージェントを別の接続でリリースし直します。コンソールに保存したキーを破棄するときは、モデルプロバイダー側のキーと権限もあわせて取り消します。
 
 <a id="다음에-읽을-곳" />
 ## 次に読む
 
-初回設置の途中なら、[初回設置から Slack の応答までの手順 5](/run-server/self-hosting/first-install#5-slack-앱-생성-토큰)に進みます。[容量とコストの計画](/run-server/self-hosting/capacity)、[バックアップと復元](/run-server/self-hosting/backup-and-restore)。
+- 初回設置の途中なら[初回設置から Slack の応答までの手順 5](/run-server/self-hosting/first-install#5-slack-앱-생성-토큰)
+- [容量とコストの計画](/run-server/self-hosting/capacity)
+- [バックアップと復元](/run-server/self-hosting/backup-and-restore)

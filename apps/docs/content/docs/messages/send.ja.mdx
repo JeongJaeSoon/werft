@@ -1,43 +1,13 @@
 ---
-title: "送信"
-description: セッションにメッセージを送って次のターンを作り、そのターンの結果を読む
+title: "メッセージを送る"
+description: "実行中または待機中のセッションに後続メッセージを送り、ターン結果の読み方と現在の入力制限を確認します。"
 ---
 
-メッセージ 1 つがターン 1 つである。同じセッションのメッセージは、同じ worker、同じ作業ツリー、同じ Claude Code の会話で順に実行される。scope は `sessions:write` である。SDK の例は [SDK のインストール](/getting-started/install#クライアントを作る)で作った `werft` クライアントを、HTTP API の例はサーバーのアドレス `API` とキー `KEY` のシェル変数を使う。例の `GATE-SPEC {…}` メッセージは、開発用サーバーの fake モデルが読むスクリプトである([開始](/sessions/start))。
+このページでは、SDK・HTTP API 開発者が実行中または待機中のセッションに後続ターンを送り結果を読む手順と、現在の入力制限（添付ファイル未対応）を説明します。
 
-## セッションを 1 つ用意する
+メッセージ 1 つがターン 1 つになり、同じセッションのメッセージは同じ worker・作業ツリー・Claude Code 会話で順に実行されます（`sessions:write` スコープ）。SDK の例は[SDK のインストールから最初のセッションまで](/getting-started/quickstart#create-a-client)の `werft` クライアントを、HTTP API の例はシェル変数 `API`・`KEY`・`SID` を使います。`GATE-SPEC {…}` は開発用サーバーの `--fake-model` 用スクリプトです（[セッション開始](/sessions/start)）。
 
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-const created = await werft.sessions.create({
-  agent_release_id: process.env.WERFT_AGENT_RELEASE_ID ?? "",
-  repository_id: "sample-app",
-  message: 'GATE-SPEC {"id":"m1","steps":[],"final":"ready"}',
-});
-const sessionId = created.session_id;
-```
-
-</Tab>
-<Tab>
-
-```bash
-SID=$(curl -sS "$API/v1/sessions" \
-  -H "Authorization: Bearer $KEY" \
-  -H 'Content-Type: application/json' \
-  -H "Idempotency-Key: $(uuidgen)" \
-  -d "$(jq -nc --arg m 'GATE-SPEC {"id":"m1","steps":[],"final":"ready"}' \
-    '{agent_release_id: env.WERFT_AGENT_RELEASE_ID, repository_id: "sample-app", message: $m}')" \
-  | jq -r .session_id)
-```
-
-リファレンス: [`POST /v1/sessions`](/reference/http-api/sessions/createSession)
-
-</Tab>
-</Tabs>
-
-## 送信する
+## 1. 後続メッセージを送る
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -48,14 +18,6 @@ const sent = await werft.sessions.messages.send(sessionId, {
     'GATE-SPEC {"id":"m2","steps":[{"tool":"Bash","input":{"command":"ls","description":"list files"}}],"final":"listed"}',
 });
 console.log(sent);
-```
-
-```text
-{
-  turn_id: '2',
-  receipt_id: '…',
-  receipt_status: 'accepted'
-}
 ```
 
 </Tab>
@@ -71,26 +33,14 @@ echo "$sent" | jq .
 TURN=$(echo "$sent" | jq -r .turn_id)
 ```
 
-```text
-{
-  "turn_id": "2",
-  "receipt_id": "…",
-  "receipt_status": "accepted"
-}
-```
-
 リファレンス: [`POST /v1/sessions/{id}/messages`](/reference/http-api/messages-and-turns/appendSessionMessage)
 
 </Tab>
 </Tabs>
 
-レスポンスは 202 である。前のターンがまだ実行中なら、新しいターンは `queued` で待機し、順番が来たら実行される。
+応答は `202` で `turn_id`・`receipt_id`・`receipt_status: "accepted"` が返ります。前のターンが実行中なら新しいターンは `queued` として順番待ちし、インストールの入力ストレージが満杯のときだけ `413 STORAGE_LIMIT_EXCEEDED` で拒否されます。`Idempotency-Key` は必須で、応答を受け取れなかった場合に同じキーと本文で再送するとターンが重複しません（SDK は自動生成・再利用）。
 
-- `message` は UTF-8 で 32,768 バイトまでである。超えると 413 になる。
-- セッションに待機中の入力がいくつあっても、新しい入力はその後ろに並ぶ。インストールの入力の保管量が尽きたときだけ 413 `STORAGE_LIMIT_EXCEEDED` で拒否される。
-- `Idempotency-Key` が必要である。レスポンスを受け取れなかったときは、同じキーと同じ本文でもう一度送る。ターンは 1 回だけ作られる。SDK はキーを作って付け、再試行にも同じキーを使う。
-
-## 結果を読む
+## 2. ターン結果を確認する
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -104,10 +54,6 @@ const turn = await waitForTurn(werft, sessionId, sent.turn_id, {
 console.log(`turn ${turn.turn_id}: ${turn.status}`);
 ```
 
-```text
-turn 2: completed
-```
-
 </Tab>
 <Tab>
 
@@ -119,35 +65,36 @@ done
 curl -sS "$API/v1/sessions/$SID/turns/$TURN" -H "Authorization: Bearer $KEY" | jq '{turn_id, status}'
 ```
 
-```text
-{
-  "turn_id": "2",
-  "status": "completed"
-}
-```
-
 リファレンス: [`GET /v1/sessions/{id}/turns/{turn_id}`](/reference/http-api/messages-and-turns/getSessionTurn)
 
 </Tab>
 </Tabs>
 
-ターンが終わったかどうかは、この `status` だけで判断する。5 つの値のどれかであれば終了している。`completed` は、エンジンがターンを正常に終えたという意味であり、依頼した作業をすべて終えたという意味ではない。モデルがツールを 1 つ呼んだだけで応答を終えても、ツールがエラーを受け取っても `completed` である。作業ができたかどうかは、[ストリーミング](/messages/streaming)の `assistant`・`tool_result` イベントを読んで判断し、不十分なら同じセッションに次のメッセージを送る。
+ターンの終了は 5 つの終了状態（`completed`・`failed`・`interrupted`・`cancelled`・`outcome_unknown`）のみで判断します。`completed` はエンジンが正常終了した意味であり、依頼内容の達成を保証しません。実際の結果は[ストリーミングの受信](/messages/streaming)の `assistant`・`tool_result` イベントで確認し、不足があれば同じセッションに後続メッセージを送ります。
+
+## 添付ファイルと入力制限 [#attachments]
+
+<Callout type="warn">
+メッセージへのファイル添付にはまだ対応していません。本文は UTF-8 テキストの `message` フィールド 1 つのみで、上限は 32,768 バイトです。
+</Callout>
+
+`message` が UTF-8 で 32,768 バイトを超えると `413 PAYLOAD_TOO_LARGE` になります。エージェントに読ませたいファイルはセッションのリポジトリへコミットし、メッセージ内でパスを指定します。リポジトリなしで開始したセッションでは、エージェントがそのリポジトリを先に attach する必要があります（[リポジトリなしのセッション](/sessions/start#without-repository)）。
 
 ## 送信できないとき
 
-SDK では、下のレスポンスが `APIError` として届き、`isApiError(error, "SESSION_PAUSED")` のように判別する。409 は SDK が再送しない。
+SDK では以下の応答が `APIError` になり、`isApiError(error, code)` で判別できます。409 応答は自動再試行されません。
 
-| レスポンス | 意味 |
+| 応答 | 原因と対処 |
 | --- | --- |
-| 409 `SESSION_PAUSED` | セッションが paused である。先に resume する([承認待ちと再開](/sessions/waiting-and-resume)) |
-| 409 `RECOVERY_REQUIRED` | 先に復旧判断が必要である([クローズ](/sessions/close)) |
-| 409 `SESSION_CLOSING`, `SESSION_CLOSED` | 閉じている途中、または閉じている |
-| 409 `CHECKPOINT_UNAVAILABLE` | checkpoint の問題で新しいターンを受け付けない。原因はレスポンスの `message` にある。会話履歴が上限を超えた場合は、新しいセッションを開く |
-| 409 `SOURCE_DELETED` | セッションに Slack で削除されたメッセージが含まれるため、新しいターンを受け付けない。新しいセッションを開く |
-| 413 | メッセージが長すぎる |
-| 413 `STORAGE_LIMIT_EXCEEDED` | インストールの入力の保管量が尽きた |
+| `409 SESSION_PAUSED` | セッション一時停止中 — 先に resume（[承認待ちと再開](/sessions/waiting-and-resume)） |
+| `409 RECOVERY_REQUIRED` | 復旧判断が必要（[クローズ](/sessions/close)） |
+| `409 SESSION_CLOSING` · `SESSION_CLOSED` | クローズ中またはクローズ済み |
+| `409 CHECKPOINT_UNAVAILABLE` | checkpoint の問題（会話上限超過など）— 新規セッション開始 |
+| `409 SOURCE_DELETED` | Slack で削除された投稿を含むセッション — 新規セッション開始 |
+| `413 PAYLOAD_TOO_LARGE` | メッセージが UTF-8 32,768 バイトを超過 |
+| `413 STORAGE_LIMIT_EXCEEDED` | インストールの入力ストレージが満杯 |
 
 ## 次のステップ
 
-- [ストリーミングの受信](/messages/streaming): ターンの実行中に進行状況を見る
-- [添付](/messages/attachments)
+- [ストリーミングの受信](/messages/streaming): ターン実行中のイベントをリアルタイム購読
+- [push リクエストとレシート追跡](/approvals/request): セッションのコミットをリポジトリブランチへ出力

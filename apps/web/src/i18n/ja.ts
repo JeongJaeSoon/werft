@@ -5,6 +5,7 @@ import { agentAccessJa } from "./agent-access.ts";
 import { agentAdminsJa } from "./agent-admins.ts";
 import { agentConversationsJa } from "./agent-conversations.ts";
 import { agentCredentialsJa } from "./agent-credentials.ts";
+import { agentFollowUpsJa } from "./agent-follow-ups.ts";
 import { agentGitHubJa } from "./agent-github.ts";
 import { agentListJa } from "./agent-list.ts";
 import { agentMemoryJa } from "./agent-memory.ts";
@@ -35,6 +36,7 @@ import { modelsJa } from "./models.ts";
 import { networkAccessJa } from "./network-access.ts";
 import { outputsJa } from "./outputs.ts";
 import { preferencesJa } from "./preferences.ts";
+import { sessionCleanupsJa } from "./session-cleanups.ts";
 import { sessionListJa } from "./session-list.ts";
 import { sessionTaskJa } from "./session-task.ts";
 import { settingsJa } from "./settings.ts";
@@ -268,12 +270,19 @@ export const slackJa = {
   "slack.judgments.byChannel": "チャンネル別の判断",
   "slack.judgments.count": "判断数",
   "slack.judgments.deferred": "見送り",
+  "slack.judgments.unlistenedDropped": "聞き取り停止で破棄（累計）",
+  "slack.judgments.unjudgedDropped": "判断なしで破棄（累計）",
   "slack.judgments.speakRate": "発言の割合",
   "slack.judgments.speakOf": "{percent}%({speak}件)",
   "slack.judgments.reasons": "理由コード",
   "slack.judgments.reasonCount": "{reason} {count}",
   "slack.judgments.proposals": "直近{days}日間の作業の提案 {count}件",
   "slack.judgments.proposalResultCount": "{result} {count}件",
+  "slack.judgments.shadowSpeak": "1日経ったshadow判断: 発言したはず {count}件",
+  "slack.judgments.shadowSpeakCalled":
+    "うち後でそのスレッドで呼ばれた {count}件",
+  "slack.judgments.shadowQuietCalled": "黙った投稿で後で呼ばれた {count}件",
+  "slack.judgments.shadowSpeechHint": "返信スレッドは少なめに数えます",
   "slack.judgments.recent": "最近の判断",
   "slack.judgments.when": "判断日時",
   "slack.judgments.decision": "判断",
@@ -478,6 +487,7 @@ export const ja: Record<MessageKey, string> = {
   ...auditLogJa,
   ...outputsJa,
   ...sessionTaskJa,
+  ...sessionCleanupsJa,
   ...apiKeysJa,
   ...workspaceJa,
   ...workspaceMcpJa,
@@ -494,6 +504,7 @@ export const ja: Record<MessageKey, string> = {
   ...agentGitHubJa,
   ...agentAccessJa,
   ...agentConversationsJa,
+  ...agentFollowUpsJa,
   ...agentMemoryJa,
   ...memoryAccessJa,
   ...usageJa,

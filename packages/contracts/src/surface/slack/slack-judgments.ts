@@ -51,6 +51,18 @@ export const slackJudgmentChannelSchema = z
         })
         .strict(),
     ),
+    /**
+     * Overheard posts removed unread since counting began, because the agent
+     * stopped listening to the channel; not bound to the window. An api
+     * before it sends none, read as 0.
+     */
+    unlistened_dropped: z.number().int().nonnegative().default(0),
+    /**
+     * Overheard posts removed with no judgment read them (the disk was full, a
+     * channel was deleted), counted the same way. An api before it sends none,
+     * read as 0.
+     */
+    unjudged_dropped: z.number().int().nonnegative().default(0),
   })
   .strict();
 
@@ -118,6 +130,25 @@ export const getSlackJudgmentsResponseSchema = z
             })
             .strict(),
         ),
+      })
+      .strict()
+      .optional(),
+    /**
+     * The window's judgments set against a person's later call: of those
+     * judged before `settled_before` alone, so each had a day for one.
+     * `speak`: the ones that spoke and made no turn, as under `shadow`;
+     * `speak_called`, of those, the ones whose message a person then
+     * mentioned the agent in the thread of, within that day; `quiet_called`,
+     * the same of the quiet ones, whatever the rollout. Only the thread a
+     * judged message starts is matched: a reply in another's goes uncounted.
+     * Absent from an older server.
+     */
+    shadow_speech: z
+      .object({
+        settled_before: timestampSchema,
+        speak: z.number().int().nonnegative(),
+        speak_called: z.number().int().nonnegative(),
+        quiet_called: z.number().int().nonnegative(),
       })
       .strict()
       .optional(),

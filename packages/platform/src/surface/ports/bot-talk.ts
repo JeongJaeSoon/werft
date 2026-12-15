@@ -1,5 +1,8 @@
 import { type GitHubMcpTool, githubMcpToolNames } from "@werft-ai/contracts";
 
+// The next two values are thresholds for telling that bot talk repeats or has
+// stalled, not a cap on how much work is taken.
+
 /**
  * How many times one shape of bot talk in a row (turn on turn, or every
  * other turn) makes the thread's next bot mention wait for a person.
@@ -86,7 +89,7 @@ export type BotTalkVerdict =
   | { outcome: "wait_for_person"; reason: "same_shape" | "no_progress" };
 
 /** Text as compared: no mentions, links or runs of white space. */
-function plain(text: string): string {
+export function plain(text: string): string {
   return text
     .replace(/<[@#!][^>]*>/g, " ")
     .replace(/<https?:[^>]*>/g, " ")

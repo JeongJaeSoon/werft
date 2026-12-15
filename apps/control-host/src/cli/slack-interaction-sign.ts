@@ -4,14 +4,19 @@ import {
   apiErrorResponseSchema,
   slackBlockActionsPayloadSchema,
 } from "@werft-ai/contracts";
-import { createLogger } from "@werft-ai/observability";
-import { SecretDecryptError, type SecretKey } from "@werft-ai/platform";
+import { createLogger, setLogIdentity } from "@werft-ai/observability";
+import {
+  SecretDecryptError,
+  type SecretKey,
+  UsageError,
+} from "@werft-ai/platform";
 import {
   loadSecretKey,
   MASTER_KEY_MISMATCH,
   MasterKeyError,
 } from "../api/catalog-config.ts";
 import { openJobDatabase } from "../job-database.ts";
+import { LOG_SERVICES } from "../role-start.ts";
 import {
   postgresSlackInteractionTargets,
   type SlackInteractionTarget,
@@ -51,8 +56,6 @@ Exit codes: 0 the API answered 2xx; 1 unexpected error; 2 usage;
             5 master_key_mismatch: the stored signing secret does not open with this key
               (not the key the API runs with), or the two settings hold different keys`;
 
-export class SlackInteractionSignUsageError extends Error {}
-
 export type SlackInteractionPress = {
   agentId: string;
   actionId: string;
@@ -68,8 +71,7 @@ export type SlackInteractionPress = {
 export function parseSlackInteractionPress(
   argv: string[],
 ): SlackInteractionPress {
-  const usage = (message?: string) =>
-    new SlackInteractionSignUsageError(withUsage(USAGE, message));
+  const usage = (message?: string) => new UsageError(withUsage(USAGE, message));
   const { values } = readArgs(
     argv,
     {
@@ -275,7 +277,7 @@ export async function runSlackInteractionSign(
       ? SLACK_INTERACTION_SIGN_EXIT.ok
       : SLACK_INTERACTION_SIGN_EXIT.refused;
   } catch (error) {
-    if (error instanceof SlackInteractionSignUsageError) {
+    if (error instanceof UsageError) {
       return fail(usage, error.message);
     }
     if (error instanceof MasterKeyError) {
@@ -323,6 +325,7 @@ async function answerOf(response: Response) {
 }
 
 if (import.meta.main) {
+  setLogIdentity({ service: LOG_SERVICES.cli });
   process.exitCode = await runSlackInteractionSign(Bun.argv.slice(2), {
     env: process.env,
     out: (line) => console.log(line),

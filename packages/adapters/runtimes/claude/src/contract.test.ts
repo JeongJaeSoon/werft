@@ -52,6 +52,18 @@ describe("assertCompatible", () => {
       `Session needs runtime version 0.3.1; this worker ships Agent SDK ${CLAUDE_AGENT_SDK_VERSION}`,
     );
   });
+
+  test("takes an earlier build the claim names as one this image resumes, under either spelling", () => {
+    const restorable = [{ sdkVersion: "0.3.1", cliVersion: "2.1.1" }];
+    for (const version of ["0.3.1", "2.1.1"]) {
+      expect(() =>
+        claudeRuntimeModule.assertCompatible(session(version), restorable),
+      ).not.toThrow();
+    }
+    expect(() =>
+      claudeRuntimeModule.assertCompatible(session("0.3.2"), restorable),
+    ).toThrow("Session needs runtime version 0.3.2");
+  });
 });
 
 function scriptedDriver() {
@@ -758,6 +770,17 @@ describe("claudeContractRun events", () => {
         inputs: ["in-1"],
       },
     });
+  });
+
+  test("a result that ends the engine's own answer says so on its turn.ended, and only that one", async () => {
+    const result = { type: "result", subtype: "success", session_id: "s1" };
+    const marks = (
+      await eventsFor({ ...frame(result), unprompted: true }, frame(result))
+    ).flatMap((event) =>
+      event.type === "turn.ended" ? [event.turn.unprompted ?? null] : [],
+    );
+
+    expect(marks).toEqual([true, null]);
   });
 
   test("costs each result from the running total across turns", async () => {

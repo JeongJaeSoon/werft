@@ -8,12 +8,17 @@ import type { GitHubPackagesRegistry } from "@werft-ai/contracts";
  *
  * `gosum` is the Go checksum database, reached through the route because
  * proxy.golang.org answers its `/sumdb/` proxy endpoints with 404.
+ *
+ * `pypi-files` is where PyPI's index points for the files themselves; the
+ * proxy rewrites those addresses in the index to this route.
  */
 export const PUBLIC_PACKAGE_REGISTRIES = {
   npm: "https://registry.npmjs.org",
   rubygems: "https://rubygems.org",
   go: "https://proxy.golang.org",
   gosum: "https://sum.golang.org",
+  pypi: "https://pypi.org",
+  "pypi-files": "https://files.pythonhosted.org",
 } as const;
 
 /**

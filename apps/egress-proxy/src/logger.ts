@@ -8,6 +8,9 @@ import { sanitizeFields, sanitizeText } from "./redaction.ts";
  * record shape matches the platform logger's so the lines parse the same way.
  */
 
+/** The `service` of every line the proxy writes. */
+export const PROXY_SERVICE = "werft-egress-proxy";
+
 const PROXY_LOG_LEVELS = ["debug", "info", "warn", "error"] as const;
 
 export type ProxyLogLevel = (typeof PROXY_LOG_LEVELS)[number];
@@ -41,6 +44,15 @@ export function resolveProxyLogLevel(value: string | undefined): ProxyLogLevel {
   return normalized as ProxyLogLevel;
 }
 
+/** Kept at the top of the record rather than under `fields`. */
+const IDENTITY_KEYS = [
+  "request_id",
+  "session_id",
+  "turn_id",
+  "attempt_id",
+  "workspace_id",
+] as const;
+
 /** An Error as the record's `error`; the stack only when debug is asked for. */
 function errorRecord(error: Error, withStack: boolean) {
   const code = (error as { code?: unknown }).code;
@@ -71,6 +83,14 @@ export function createProxyLogger(
         given === undefined ? undefined : { ...sanitizeFields(given) };
       const event = typeof kept?.event === "string" ? kept.event : undefined;
       if (event !== undefined) delete kept?.event;
+      const top: Record<string, unknown> = {};
+      for (const key of IDENTITY_KEYS) {
+        if (kept === undefined || !(key in kept)) continue;
+        const value = kept[key];
+        delete kept[key];
+        if (value === undefined || value === null) continue;
+        top[key] = key === "turn_id" ? String(value) : value;
+      }
       write(
         JSON.stringify({
           timestamp: new Date().toISOString(),
@@ -79,11 +99,15 @@ export function createProxyLogger(
           version: identity.version,
           event,
           message: sanitizeText(message),
+          ...top,
           error:
             lifted === undefined
               ? undefined
               : errorRecord(lifted, level === "debug"),
-          fields: kept,
+          fields:
+            kept === undefined || Object.keys(kept).length === 0
+              ? undefined
+              : kept,
         }),
       );
     };

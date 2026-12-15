@@ -18,12 +18,14 @@ import {
   type CallNetwork,
   chargedOn,
   connectionNetworkOf,
+  type ModelRateBook,
   operatorUnmetered,
-  PRICE_VERSION,
   priceReservation,
+  priceVersionOf,
   reservationCostUsd,
   reservationTokens,
   storedModelBillings,
+  storedModelRates,
 } from "@werft-ai/platform";
 import { and, eq, isNull, type SQL, sql } from "drizzle-orm";
 import { fromDbNow } from "../db-clock.ts";
@@ -91,7 +93,8 @@ export async function lockProviderExchange(
  * row of the reporter's: an open that never landed, a row the reconciler took
  * after an older API's report, or one another owner holds. A release's mark
  * keeps the reserve it was sent, so a report after it still finds the model.
- * With them, the network of the session's connection.
+ * With them, the network of the session's connection and the operator's
+ * rates on it as it is now.
  */
 export async function reservedCallOf(
   tx: Database,
@@ -100,6 +103,7 @@ export async function reservedCallOf(
   requestModel: string | null;
   priceVersion: string | null;
   network: CallNetwork;
+  rates: ModelRateBook;
   /**
    * The operator's word the call opened under; the session's without one,
    * an open by an older API among them.
@@ -114,6 +118,7 @@ export async function reservedCallOf(
       priceVersion: providerExchanges.priceVersion,
       unmetered: sql<boolean>`COALESCE(${providerExchanges.unmetered}, ${sessions.unmetered})`,
       ...sessionConnectionNetwork(),
+      ...sessionConnectionBilling(),
     })
     .from(sessions)
     .leftJoin(
@@ -131,6 +136,7 @@ export async function reservedCallOf(
     requestModel,
     priceVersion: requestModel === null ? null : (row?.priceVersion ?? null),
     network: row === undefined ? "public" : networkOf(row),
+    rates: row === undefined ? {} : connectionRates(row),
     unmetered: row?.unmetered ?? false,
   };
 }
@@ -151,6 +157,13 @@ export function connectionNetworkColumns(id: SQL) {
       sql`${providerConnections.definition} ->> 'endpoint'`,
     ),
   };
+}
+
+/** The operator's rates on the connection row `id` names as it is now. */
+export function connectionRatesColumn(id: SQL) {
+  return sql<unknown>`(SELECT ${providerConnections.billingOverrides} FROM ${providerConnections} WHERE ${providerConnections.id} = ${id})`.mapWith(
+    storedModelRates,
+  );
 }
 
 /** connectionNetworkColumns for the connection a session runs on. */
@@ -194,6 +207,10 @@ function callUnmetered(
     billingOverrides: storedModelBillings(held.connectionOverrides),
   });
 }
+
+/** The operator's rates on the session's connection row as it is now. */
+const connectionRates = (held: { connectionOverrides: unknown }) =>
+  storedModelRates(held.connectionOverrides);
 
 export function networkOf(row: {
   connectionNetwork: string | null;
@@ -335,6 +352,7 @@ function budgetReserveOf(
   input: ProviderExchangeInput,
   choice: BudgetChoice,
   session: { workspaceId: string | null; unmetered: boolean },
+  rates: ModelRateBook,
 ): BudgetReserveInput {
   if (session.workspaceId === null) {
     throw new Error(
@@ -346,7 +364,7 @@ function budgetReserveOf(
     workspaceId: session.workspaceId,
     choice,
     reserve: {
-      costUsd: reservationCostUsd(input.reserve),
+      costUsd: reservationCostUsd(input.reserve, rates),
       tokens: reservationTokens(input.reserve),
     },
     unmetered: session.unmetered,
@@ -412,6 +430,7 @@ export function createProviderExchangeLedger(
               .select({
                 workspaceId: sessions.workspaceId,
                 unmetered: sql<boolean>`COALESCE(${providerExchanges.unmetered}, ${sessions.unmetered})`,
+                ...sessionConnectionBilling(),
               })
               .from(sessions)
               .leftJoin(
@@ -423,7 +442,12 @@ export function createProviderExchangeLedger(
             // The row's reservation exists, so this only compares.
             const replay = await reserveBudgetIn(
               tx,
-              budgetReserveOf(input, input.budget, session),
+              budgetReserveOf(
+                input,
+                input.budget,
+                session,
+                connectionRates(session),
+              ),
             );
             if (replay.outcome === "conflict") return { outcome: "conflict" };
             if (replay.outcome !== "replayed") {
@@ -478,12 +502,14 @@ export function createProviderExchangeLedger(
         if ("error" in admission) throw admission.error;
         const network = networkOf(held);
         const unmetered = callUnmetered(held, input.reserve.model);
+        const rates = connectionRates(held);
         const admitted = admission.admits({
           costUsd: held.costUsd,
           providerTokens: held.providerTokens,
           unknownPriceCalls: held.unknownPriceCalls,
           unmetered,
           network,
+          rates,
           reserves: [...held.reserves, { ...input.reserve, unmetered }],
         });
         if (admitted !== true) {
@@ -504,7 +530,7 @@ export function createProviderExchangeLedger(
         if (input.budget !== undefined) {
           const reserved = await reserveBudgetIn(
             tx,
-            budgetReserveOf(input, input.budget, { ...held, unmetered }),
+            budgetReserveOf(input, input.budget, { ...held, unmetered }, rates),
           );
           switch (reserved.outcome) {
             case "refused":
@@ -513,6 +539,10 @@ export function createProviderExchangeLedger(
                 by: "account",
                 accountId: reserved.accountId,
                 owner: input.budget.owner?.kind ?? null,
+                ...(reserved.limitBy?.reason === "reserve" &&
+                reserved.limitBy.reserveCostUsd !== null
+                  ? { reserveCostUsd: reserved.limitBy.reserveCostUsd }
+                  : {}),
               };
             case "conflict":
               return { outcome: "conflict" };
@@ -535,6 +565,10 @@ export function createProviderExchangeLedger(
               };
           }
         }
+        const reserved = chargedOn(priceReservation(input.reserve, rates), {
+          unmetered,
+          network,
+        });
         await tx.insert(providerExchanges).values({
           exchangeId: input.exchangeId,
           sessionId: input.sessionId,
@@ -542,11 +576,8 @@ export function createProviderExchangeLedger(
           reserve: input.reserve,
           leaseExpiresAt: fromDbNow(PROVIDER_EXCHANGE_LEASE_MS),
           ...budget,
-          pricedBy: chargedOn(priceReservation(input.reserve), {
-            unmetered,
-            network,
-          }).pricedBy,
-          priceVersion: PRICE_VERSION,
+          pricedBy: reserved.pricedBy,
+          priceVersion: priceVersionOf(reserved),
           unmetered,
         });
         return { outcome: "created" };
@@ -793,18 +824,22 @@ export type EndedAttemptExchange = {
  * has ended (exited or lost): the oldest lease first, at most `limit`. With
  * `exchangeId`, that row alone, locked unless another transaction holds it,
  * for a caller that judges it again under the exchange's lock. A call of an
- * attempt still running is left: it may yet stream and report.
+ * attempt still running is left: it may yet stream and report. With each,
+ * the operator's rates on its session's connection as it is now.
  */
 export async function endedAttemptExchanges(
   db: Database,
   input: { limit: number; exchangeId?: string },
-): Promise<EndedAttemptExchange[]> {
+): Promise<(EndedAttemptExchange & { rates: ModelRateBook })[]> {
   const query = db
     .select({
       exchangeId: providerExchanges.exchangeId,
       sessionId: providerExchanges.sessionId,
       attemptId: providerExchanges.attemptId,
       reserve: providerExchanges.reserve,
+      rates: connectionRatesColumn(
+        sql`(SELECT ${sessions.runtimeSpec} -> 'connection' ->> 'id' FROM ${sessions} WHERE ${sessions.id} = ${providerExchanges.sessionId})`,
+      ),
     })
     .from(providerExchanges)
     .where(

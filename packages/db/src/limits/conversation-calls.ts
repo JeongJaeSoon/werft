@@ -13,6 +13,7 @@ import {
   type CallNetwork,
   type MeteredCallPricedBy,
   type MeteredCallSettle,
+  type ModelRateBook,
   type ProviderUsage,
   reservationTokens,
 } from "@werft-ai/platform";
@@ -47,6 +48,7 @@ import {
 } from "./budget-accounts.ts";
 import {
   connectionNetworkColumns,
+  connectionRatesColumn,
   networkOf,
   PROVIDER_EXCHANGE_LEASE_MS,
 } from "./provider-exchanges.ts";
@@ -492,6 +494,7 @@ export type ConversationCallLedger = {
       unmetered: boolean;
       requestModel: string;
       network: CallNetwork;
+      rates: ModelRateBook;
     }): {
       costUsd: number;
       pricedBy: MeteredCallPricedBy;
@@ -633,6 +636,19 @@ export function createPostgresCallLedger(
           .from(budgetReservations)
           .where(eq(budgetReservations.callId, input.callId));
         const unmetered = reservation?.unmetered ?? false;
+        const [connection] = await tx
+          .select({
+            ...connectionNetworkColumns(sql`${conversationCalls.connectionId}`),
+            rates: connectionRatesColumn(
+              sql`${conversationCalls.connectionId}`,
+            ),
+          })
+          .from(conversationCalls)
+          .where(eq(conversationCalls.id, input.callId));
+        // A replay of a call an older image settled, which stored nothing of
+        // what priced it, carries the rates the gateway reads the answer by.
+        const replayRates =
+          call.pricedBy === null ? { rates: connection?.rates ?? {} } : {};
         if (call.state === "settled") {
           return Bun.deepEquals(call.usage, input.usage)
             ? {
@@ -641,15 +657,10 @@ export function createPostgresCallLedger(
                 unmetered,
                 model: call.model,
                 pricedBy: call.pricedBy,
+                ...replayRates,
               }
             : { outcome: "conflict" };
         }
-        const [connection] = await tx
-          .select(
-            connectionNetworkColumns(sql`${conversationCalls.connectionId}`),
-          )
-          .from(conversationCalls)
-          .where(eq(conversationCalls.id, input.callId));
         const priced = unmetered
           ? { costUsd: 0, pricedBy: "unmetered" as const }
           : input.priceFor({
@@ -657,6 +668,7 @@ export function createPostgresCallLedger(
               requestModel: call.model,
               network:
                 connection === undefined ? "public" : networkOf(connection),
+              rates: connection?.rates ?? {},
             });
         const costUsd = unmetered ? 0 : toStoredCost(priced.costUsd);
         // A timed-out call an older image resolved keeps its state there.
@@ -699,6 +711,7 @@ export function createPostgresCallLedger(
             unmetered,
             model: call.model,
             pricedBy: call.pricedBy,
+            ...replayRates,
           };
         }
         // Bound and not settled is in flight or timed out, its end unknown or
@@ -946,4 +959,43 @@ export async function expireTurnCalls(
     UPDATE conversation_calls
     SET expires_at = LEAST(expires_at, clock_timestamp())
     WHERE conversation_turn_id IN (${ids}) AND state = 'in_flight'`);
+}
+
+/**
+ * The conversation turns' leases ended under them with no report: each takes
+ * no provider call from here on, and each call it has in flight leaves flight
+ * as one given up, its reservation held as of unknown end. Run in the
+ * transaction that ends the leases, so the try after such a turn never finds
+ * a call of it out. A call's state and end alone change, and no row goes: a
+ * late report still settles the call at what it says.
+ */
+export async function closeLeaseEndedTurnCalls(
+  tx: Database,
+  turnIds: readonly ConversationTurnId[],
+): Promise<void> {
+  if (turnIds.length === 0) return;
+  const ids = sql.join(
+    turnIds.map((id) => sql`${id}::uuid`),
+    sql`, `,
+  );
+  // The permits first: a call granted on one while this waited for it is in
+  // flight by the read below.
+  await tx.execute(sql`
+    UPDATE conversation_turn_permits
+    SET expires_at = LEAST(expires_at, clock_timestamp())
+    WHERE turn_id IN (${ids})`);
+  const open = await tx
+    .select({ id: conversationCalls.id })
+    .from(conversationCalls)
+    .where(
+      and(
+        inArray(conversationCalls.conversationTurnId, [...turnIds]),
+        eq(conversationCalls.state, "in_flight"),
+      ),
+    )
+    .orderBy(conversationCalls.id);
+  for (const { id } of open) {
+    await lockBudgetCall(tx, id);
+    await timeOutIn(tx, id);
+  }
 }

@@ -12,6 +12,7 @@ import {
   Badge,
   Button,
   formatClockTime,
+  formatTimestamp,
   PageFrame,
   Tabs,
   TabsContent,
@@ -147,6 +148,22 @@ export interface SessionOutputsSummary {
 const CHAT_FRAME =
   "h-[calc(100dvh-var(--werft-topbar-h)-var(--werft-shell-notice-h))] min-h-min pb-4 [&>[data-slot=page-frame-body]]:min-h-0";
 
+/**
+ * When the cleanup of unused sessions hid it: the API says so on the 404, and
+ * only to one who could see the session.
+ */
+function cleanedUpAt(error: unknown): string | undefined {
+  if (!isApiError(error, "NOT_FOUND")) return undefined;
+  const details = error.details as {
+    readonly reason_code?: unknown;
+    readonly cleaned_up_at?: unknown;
+  } | null;
+  return details?.reason_code === "cleaned_up" &&
+    typeof details.cleaned_up_at === "string"
+    ? details.cleaned_up_at
+    : undefined;
+}
+
 export function SessionDetail({
   id,
   loading,
@@ -160,7 +177,7 @@ export function SessionDetail({
   unavailable,
   refusal,
 }: SessionDetailProps) {
-  const { t } = useBlockText();
+  const { t, locale } = useBlockText();
   const session = useSession(id);
   const [draft, setDraft] = useState("");
   const [draftFor, setDraftFor] = useState(id);
@@ -184,6 +201,7 @@ export function SessionDetail({
   const lostAccess =
     isApiError(session.error, "NOT_FOUND") ||
     isApiError(session.error, "FORBIDDEN");
+  const cleanedUp = cleanedUpAt(session.error);
   const detail = lostAccess ? undefined : session.data;
   const readable = detail !== undefined;
   const usage = useSessionUsage(id, readable);
@@ -235,7 +253,11 @@ export function SessionDetail({
         ) : isApiError(session.error, "NOT_FOUND") ? (
           <>
             <p className="m-0 text-destructive" role="alert">
-              {t("session.notFound")}
+              {cleanedUp === undefined
+                ? t("session.notFound")
+                : t("session.cleanedUp", {
+                    at: formatTimestamp(cleanedUp, locale),
+                  })}
             </p>
             {notice?.(undefined)}
           </>
@@ -1094,20 +1116,25 @@ function BudgetExceeded({
   readonly usage: SessionUsageResponse | undefined;
   readonly attention: SessionDetailData["attention"];
 }) {
-  const { t } = useBlockText();
+  const { t, locale } = useBlockText();
   const refused = attention?.code === "BUDGET_EXCEEDED" ? attention : undefined;
   const owner = refused?.budget_owner;
+  const reserve = refused?.budget_reserve_cost_usd;
   const text = usage?.budget_exceeded
     ? t("session.usage.budgetExceeded")
-    : owner === "user"
-      ? t("session.event.error.budgetAccountUser")
-      : owner === "team"
-        ? t("session.event.error.budgetAccountTeam")
-        : refused?.session_limit === "spend"
-          ? t("session.event.error.sessionSpend")
-          : refused?.session_limit === "unknown_price_tokens"
-            ? t("session.event.error.sessionUnknownPriceTokens")
-            : null;
+    : owner !== undefined && reserve !== undefined
+      ? t("session.event.error.budgetReserve", {
+          cost: OPERATIONS_MESSAGES[locale].format.usd(reserve),
+        })
+      : owner === "user"
+        ? t("session.event.error.budgetAccountUser")
+        : owner === "team"
+          ? t("session.event.error.budgetAccountTeam")
+          : refused?.session_limit === "spend"
+            ? t("session.event.error.sessionSpend")
+            : refused?.session_limit === "unknown_price_tokens"
+              ? t("session.event.error.sessionUnknownPriceTokens")
+              : null;
   return text === null ? null : (
     <output className="rounded-control border border-[var(--werft-tone-attention-border)] bg-card px-3 py-2 text-body">
       {text}

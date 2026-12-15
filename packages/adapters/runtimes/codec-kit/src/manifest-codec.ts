@@ -289,6 +289,7 @@ export function createCheckpointCodec(options: {
     } catch (error) {
       throw new Error(
         `Checkpoint manifest is not JSON: ${(error as Error).message}`,
+        { cause: error },
       );
     }
     const result = manifestSchema.safeParse(parsed);

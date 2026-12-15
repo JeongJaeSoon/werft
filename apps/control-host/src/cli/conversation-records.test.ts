@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { conversationIdSchema } from "@werft-ai/contracts";
+import { UsageError } from "@werft-ai/platform";
 import {
   CONVERSATION_RECORDS_EXIT,
-  ConversationRecordsUsageError,
   parseConversationRecordsCommand,
   runConversationRecords,
 } from "./conversation-records.ts";
@@ -51,9 +51,7 @@ describe("conversation-records arguments", () => {
       ["delete", "--conversation", id, "--by", "admin@example.com", "--all"],
       ["delete", "--conversation"],
     ]) {
-      expect(() => parseConversationRecordsCommand(argv)).toThrow(
-        ConversationRecordsUsageError,
-      );
+      expect(() => parseConversationRecordsCommand(argv)).toThrow(UsageError);
     }
   });
 

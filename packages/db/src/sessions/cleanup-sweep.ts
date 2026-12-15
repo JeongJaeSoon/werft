@@ -16,6 +16,7 @@ import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { TxSignal } from "../tx-abort.ts";
 import { cleanupKeep } from "./cleanup-keep.ts";
 import {
   type CleanupFacts,
@@ -99,11 +100,7 @@ const CLOSE_PAYLOAD = "inactive_cleanup_close";
 type Outcome = Exclude<keyof SessionCleanupApplied, "periodDays" | "failed">;
 
 /** A deleted session, read under its lock, that is not to be closed now. */
-class NotDue extends Error {
-  constructor(readonly outcome: "waiting" | null) {
-    super("not due");
-  }
-}
+const notDue = new TxSignal<"waiting" | null>("not_due");
 
 type Judged = CleanupFacts & { id: string; task: boolean; idleDays: number };
 
@@ -410,12 +407,12 @@ export function createPostgresSessionCleanup(
                 WHERE s.id = ${sessionId}::uuid AND c.state = 'deleted'
                   AND c.purge_after <= now()`),
             );
-            if (!due) throw new NotDue(null);
-            if (due.keep !== "none") throw new NotDue("waiting");
+            if (!due) throw notDue.abort(null);
+            if (due.keep !== "none") throw notDue.abort("waiting");
           },
         });
       } catch (error) {
-        if (error instanceof NotDue) return error.outcome;
+        if (notDue.caught(error)) return error.value;
         throw error;
       }
       switch (result.outcome) {

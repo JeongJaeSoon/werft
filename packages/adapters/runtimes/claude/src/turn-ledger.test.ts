@@ -380,6 +380,84 @@ describe("checkpoint quiescence", () => {
     expect(ledger.prepareCheckpoint()).toEqual(ready);
   });
 
+  test("an init with no input pending opens the engine's answer before a word of it", () => {
+    const ledger = new TurnLedger("s1");
+    // A wakeup's answer: no notification comes ahead of it.
+    ledger.observe({ type: "system", subtype: "init", session_id: "s1" });
+    expect(ledger.prepareCheckpoint()).toEqual({
+      status: "rejected",
+      reason: "turn_in_flight",
+      detail: "A turn is still running",
+    });
+    ledger.observe({ type: "result", session_id: "s1" });
+    expect(ledger.prepareCheckpoint()).toEqual(ready);
+    expect(ledger.endedUnprompted()).toBe(true);
+  });
+
+  test("an init with no input pending under a lease refuses that lease's capture until it is given back", () => {
+    const ledger = new TurnLedger("s1");
+    const grant = ledger.leaseCheckpoint();
+    ledger.observe({ type: "system", subtype: "init", session_id: "s1" });
+    ledger.observe({ type: "result", session_id: "s1" });
+    expect(ledger.prepareCheckpoint()).toEqual({
+      status: "rejected",
+      reason: "turn_in_flight",
+      detail: "A turn is still running",
+    });
+    grant.lease?.release();
+    expect(ledger.prepareCheckpoint()).toEqual(ready);
+  });
+
+  test("the init of a turn whose input is pending marks no answer of the engine's own", () => {
+    const ledger = new TurnLedger("s1");
+    ledger.queued("a");
+    ledger.observe({ type: "system", subtype: "init", session_id: "s1" });
+    ledger.observe({
+      type: "result",
+      session_id: "s1",
+      user_message_uuid: "a",
+    });
+    expect(ledger.endedUnprompted()).toBe(false);
+    expect(ledger.prepareCheckpoint()).toEqual(ready);
+  });
+
+  test("a subagent's init or reply with no input pending opens no answer", () => {
+    const ledger = new TurnLedger("s1");
+    ledger.observe({
+      type: "system",
+      subtype: "init",
+      session_id: "s1",
+      parent_tool_use_id: "toolu_task",
+    });
+    ledger.observe({
+      type: "assistant",
+      session_id: "s1",
+      parent_tool_use_id: "toolu_task",
+      message: { role: "assistant", content: [{ type: "text", text: "sub" }] },
+    });
+    expect(ledger.prepareCheckpoint()).toEqual(ready);
+  });
+
+  test("the result of an answer the engine began on its own is marked so, though an input was queued while it ran", () => {
+    const ledger = new TurnLedger("s1");
+    ledger.observe({
+      type: "system",
+      subtype: "task_notification",
+      session_id: "s1",
+    });
+    ledger.observe({ type: "system", subtype: "init", session_id: "s1" });
+    ledger.queued("b");
+    ledger.observe({ type: "result", session_id: "s1" });
+    expect(ledger.endedUnprompted()).toBe(true);
+    expect(ledger.pendingUuids()).toEqual(["b"]);
+    ledger.observe({
+      type: "result",
+      session_id: "s1",
+      user_message_uuid: "b",
+    });
+    expect(ledger.endedUnprompted()).toBe(false);
+  });
+
   test("the notification of an ambient task, or of one kept out of the transcript, opens no answer", () => {
     const ledger = new TurnLedger("s1");
     ledger.observe({

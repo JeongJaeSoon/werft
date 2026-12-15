@@ -325,9 +325,9 @@ suite_jobs() {
 }
 
 # Every job of the suite passed its test step in one ci.yml push or manual run
-# of GITHUB_SHA. A main push that reused its tree's PR run ran none of them, so
-# that run proves nothing here: ci.yml's `changes` does not reuse for a release
-# push. Each job is judged by its newest attempt, read over every attempt as
+# of GITHUB_SHA. No pull request run counts: none runs these suites. A main
+# push runs each one its plan reaches, reused or not. Each job is judged by
+# its newest attempt, read over every attempt as
 # k8s_smoke does.
 suite() {
   local only="$1" sha="${GITHUB_SHA:?}" want ids id lines job step newest missing

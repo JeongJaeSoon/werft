@@ -5,6 +5,7 @@ import { agentAccessEn } from "./agent-access.ts";
 import { agentAdminsEn } from "./agent-admins.ts";
 import { agentConversationsEn } from "./agent-conversations.ts";
 import { agentCredentialsEn } from "./agent-credentials.ts";
+import { agentFollowUpsEn } from "./agent-follow-ups.ts";
 import { agentGitHubEn } from "./agent-github.ts";
 import { agentListEn } from "./agent-list.ts";
 import { agentMemoryEn } from "./agent-memory.ts";
@@ -35,6 +36,7 @@ import { modelsEn } from "./models.ts";
 import { networkAccessEn } from "./network-access.ts";
 import { outputsEn } from "./outputs.ts";
 import { preferencesEn } from "./preferences.ts";
+import { sessionCleanupsEn } from "./session-cleanups.ts";
 import { sessionListEn } from "./session-list.ts";
 import { sessionTaskEn } from "./session-task.ts";
 import { settingsEn } from "./settings.ts";
@@ -266,6 +268,8 @@ export const slackEn = {
   "slack.judgments.byChannel": "Judgments by channel",
   "slack.judgments.count": "Judgments",
   "slack.judgments.deferred": "Deferred",
+  "slack.judgments.unlistenedDropped": "Dropped unlistened (all time)",
+  "slack.judgments.unjudgedDropped": "Dropped unjudged (all time)",
   "slack.judgments.speakRate": "Speak rate",
   "slack.judgments.speakOf": "{percent}% ({speak})",
   "slack.judgments.reasons": "Reason codes",
@@ -273,6 +277,11 @@ export const slackEn = {
   "slack.judgments.proposals":
     "Task proposals in the last {days} days: {count}",
   "slack.judgments.proposalResultCount": "{result} {count}",
+  "slack.judgments.shadowSpeak":
+    "Shadow judgments over a day old: would have spoken {count}",
+  "slack.judgments.shadowSpeakCalled": "called in that thread later {count}",
+  "slack.judgments.shadowQuietCalled": "called after staying quiet {count}",
+  "slack.judgments.shadowSpeechHint": "reply threads are undercounted",
   "slack.judgments.recent": "Recent judgments",
   "slack.judgments.when": "Judged",
   "slack.judgments.decision": "Decision",
@@ -476,6 +485,7 @@ export const en: Record<MessageKey, string> = {
   ...auditLogEn,
   ...outputsEn,
   ...sessionTaskEn,
+  ...sessionCleanupsEn,
   ...apiKeysEn,
   ...workspaceEn,
   ...workspaceMcpEn,
@@ -492,6 +502,7 @@ export const en: Record<MessageKey, string> = {
   ...agentGitHubEn,
   ...agentAccessEn,
   ...agentConversationsEn,
+  ...agentFollowUpsEn,
   ...agentMemoryEn,
   ...memoryAccessEn,
   ...usageEn,

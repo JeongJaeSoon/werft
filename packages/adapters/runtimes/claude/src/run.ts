@@ -83,11 +83,40 @@ export class InputStream implements AsyncIterable<SDKUserMessage> {
   private finished = false;
   private abandoned = false;
 
+  /** `prelude` goes ahead of the first input, in the same message. */
+  constructor(private prelude?: string) {}
+
   push(input: AgentInput): void {
     if (this.finished) throw new Error("Input stream is closed");
+    const prelude = this.prelude;
+    this.prelude = undefined;
+    const attachments = input.attachments ?? [];
     const message: SDKUserMessage = {
       type: "user",
-      message: { role: "user", content: input.message },
+      message: {
+        role: "user",
+        // With neither a prelude nor attachments the content stays the bare
+        // string, as every input was sent before them: its request bytes do not
+        // change.
+        content:
+          prelude === undefined && attachments.length === 0
+            ? input.message
+            : [
+                ...(prelude === undefined
+                  ? []
+                  : [{ type: "text" as const, text: prelude }]),
+                { type: "text" as const, text: input.message },
+                ...attachments.map(({ title, text }) => ({
+                  type: "document" as const,
+                  source: {
+                    type: "text" as const,
+                    media_type: "text/plain" as const,
+                    data: text,
+                  },
+                  title,
+                })),
+              ],
+      },
       parent_tool_use_id: null,
       uuid: input.uuid as NonNullable<SDKUserMessage["uuid"]>,
     };
@@ -397,13 +426,16 @@ export class ClaudeSdkRun implements DriverRun {
           continue;
         }
         this.ledger.observe(native);
-        yield frameFromNativeMessage(
+        const frame = frameFromNativeMessage(
           native,
           this.correlationId,
           `sdk:${cursor}`,
           isEngineInit(native) ? this.toolDescriptions() : undefined,
           (toolUseId) => this.ledger.notRun(toolUseId),
         );
+        yield native.type === "result" && this.ledger.endedUnprompted()
+          ? { ...frame, unprompted: true }
+          : frame;
         cursor += 1;
       }
     } finally {

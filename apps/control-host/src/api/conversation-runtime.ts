@@ -14,6 +14,7 @@ import {
   conversationDecisionTools,
   conversationIdSchema,
   conversationInputIdSchema,
+  conversationRepositoryReadTools,
   conversationTopicIdSchema,
   conversationTurnIdSchema,
   workspaceIdSchema,
@@ -52,11 +53,11 @@ import {
 } from "@werft-ai/platform";
 import type { Server } from "bun";
 import { z } from "zod";
-import { booleanFlag } from "../boolean-flag.ts";
 import type { AmbiguousPathGuard } from "./ambiguous-path.ts";
 
 // A bearer an operator could type from memory is not a lock.
 const MIN_TOKEN_LENGTH = 32;
+const SESSION_CREDENTIAL_PREFIX = "wsc_";
 export const DEFAULT_CONVERSATION_TURN_SOCKET =
   "/tmp/werft-conversation-turns.sock";
 
@@ -104,33 +105,19 @@ export function conversationRuntimeConfigFromEnv(
         `${name} must be at least ${MIN_TOKEN_LENGTH} characters`,
       );
     }
+    // A session credential's prefix: the ingest listener picks its lane by
+    // the bearer alone, so a runtime bearer never looks like one.
+    if (value?.startsWith(SESSION_CREDENTIAL_PREFIX)) {
+      throw new Error(
+        `${name} must not start with ${SESSION_CREDENTIAL_PREFIX}, a session credential's prefix`,
+      );
+    }
   }
   return {
     tokens: previous === undefined ? [current] : [current, previous],
     socketPath:
       env.CONVERSATION_TURN_SOCKET || DEFAULT_CONVERSATION_TURN_SOCKET,
   };
-}
-
-/**
- * Whether conversation turns are dispatched from people's messages. The
- * switch exists so that turning it on over a queue held in one process's
- * memory stops the API at start rather than losing turns at its next
- * restart. The Slack role's mention turns (rollout `on`) are queued in the
- * database itself, whatever it says.
- */
-export function assertConversationTurnDispatch(
-  env: Record<string, string | undefined>,
-  queue: Pick<ConversationTurnQueue, "durable">,
-): void {
-  const value = env.CONVERSATION_TURN_DISPATCH;
-  if (value === undefined || value === "") return;
-  if (!booleanFlag(value, "CONVERSATION_TURN_DISPATCH")) return;
-  if (!queue.durable) {
-    throw new Error(
-      "CONVERSATION_TURN_DISPATCH is on, but conversation turns are queued in this process's memory: a restart loses them and a second API process does not see them. Leave it off until the queue is in the database.",
-    );
-  }
 }
 
 /** Whether a bearer is one of the runtime's, compared as digests. */
@@ -788,6 +775,10 @@ export function createUnsolicitedConversationTurns(deps: {
       default:
         return { outcome: issued.outcome };
     }
+    const repositoryReadTools = conversationRepositoryReadTools(
+      "agent",
+      issued.place,
+    );
     let queued: "queued" | "duplicate" | "ended";
     try {
       const at = now();
@@ -826,6 +817,11 @@ export function createUnsolicitedConversationTurns(deps: {
               CONVERSATION_TURN_DECISION_VALUES,
             ),
           ],
+          // The repository read tools of the agent's own turn in a channel;
+          // a runtime that did not say it takes them is handed none.
+          ...(repositoryReadTools.length === 0
+            ? {}
+            : { repository_read_tools: [...repositoryReadTools] }),
         },
         {
           inputId: request.target.inputId,

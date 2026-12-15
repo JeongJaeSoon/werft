@@ -11,9 +11,11 @@ import {
   conversationTurnLeaseIdSchema,
   type SseEvent,
 } from "@werft-ai/contracts";
+import type { ConversationRepositoryRead } from "@werft-ai/contracts/repository-reads";
 import type { SessionViewer } from "../sessions/ports/session-share-store.ts";
 import type { ChannelMembership } from "../surface/ports/channel-member-checkable.ts";
 import {
+  type ConversationReadToolOutcome,
   createConversationReadTools,
   READ_TOOL_DATA_NOTE,
   TASK_PROGRESS_EVENT_COUNT,
@@ -86,6 +88,10 @@ function setup(turn: ConversationToolTurn = turnOf()) {
     recorded: { outcome: "recorded", state: "decided" } as Awaited<
       ReturnType<ConversationReadToolStore["recordDecision"]>
     >,
+    repositoryAnswer: {
+      outcome: "read",
+      text: "repository",
+    } as ConversationReadToolOutcome,
   };
   const seen = {
     admitted: [] as unknown[],
@@ -98,6 +104,7 @@ function setup(turn: ConversationToolTurn = turnOf()) {
     decisions: [] as unknown[],
     taskAsks: [] as unknown[],
     eventReads: [] as unknown[],
+    repositoryReads: [] as unknown[],
   };
   const store: ConversationReadToolStore = {
     async admit(input) {
@@ -132,9 +139,24 @@ function setup(turn: ConversationToolTurn = turnOf()) {
     async previousTurn() {
       return null;
     },
+    async earlierReads() {
+      return [];
+    },
+    async channelBinding() {
+      throw new Error("The read tools ask of no binding themselves");
+    },
+    async recordRepositoryRead() {
+      throw new Error("The read tools keep no place themselves");
+    },
   };
   const tools = createConversationReadTools({
     store,
+    repositories: {
+      async call(held, read) {
+        seen.repositoryReads.push({ turn: held, read });
+        return state.repositoryAnswer;
+      },
+    },
     threads: {
       async read(input) {
         seen.threadReads += 1;
@@ -193,8 +215,106 @@ function setup(turn: ConversationToolTurn = turnOf()) {
       leaseId: conversationTurnLeaseIdSchema.parse(crypto.randomUUID()),
       decision,
     });
-  return { state, seen, call, data, decide, turn };
+  const readRepository = (read: ConversationRepositoryRead) =>
+    tools.call({
+      runtimeId: conversationRuntimeIdSchema.parse(crypto.randomUUID()),
+      turnId: turn.turnId,
+      leaseId: conversationTurnLeaseIdSchema.parse(crypto.randomUUID()),
+      ...read,
+    });
+  return { state, seen, call, data, decide, turn, readRepository };
 }
+
+describe("a repository read through the read tools", () => {
+  const read: ConversationRepositoryRead = {
+    tool: "read_repository_file",
+    args: { repository: "web", path: "src/a.ts" },
+  };
+
+  test("is admitted and counted as a tool call, then answered by the repository reads with the turn the server holds", async () => {
+    const s = setup(turnOf({ requester: { kind: "agent", id: "a" } }));
+    expect(await s.readRepository(read)).toEqual({
+      outcome: "read",
+      text: "repository",
+    });
+    expect(s.seen.admitted).toEqual([
+      expect.objectContaining({
+        turnId: s.turn.turnId,
+        tool: "read_repository_file",
+      }),
+    ]);
+    expect(s.seen.repositoryReads).toEqual([{ turn: s.turn, read }]);
+  });
+
+  test("of a turn the server does not hold, or past its tool calls, is not handed to the repository reads", async () => {
+    for (const outcome of [
+      "unknown_turn",
+      "not_holder",
+      "lease_expired",
+    ] as const) {
+      const s = setup();
+      s.state.admission = { outcome };
+      expect(await s.readRepository(read)).toEqual({ outcome });
+      expect(s.seen.repositoryReads).toEqual([]);
+    }
+    const s = setup();
+    s.state.admission = { outcome: "tool_call_limit" };
+    expect(await s.readRepository(read)).toEqual({
+      outcome: "refused",
+      reason: "tool_call_limit",
+    });
+    expect(s.seen.repositoryReads).toEqual([]);
+  });
+
+  test("in a private channel does not ask the requester's door: the repository reads judge whose turn it is", async () => {
+    const s = setup(
+      turnOf({
+        place: {
+          kind: "channel",
+          teamId: "T1",
+          channelId: "C1",
+          private: true,
+        },
+      }),
+    );
+    s.state.member = "not_member";
+    s.state.repositoryAnswer = {
+      outcome: "refused",
+      reason: "tool_not_allowed",
+    };
+    expect(await s.readRepository(read)).toEqual({
+      outcome: "refused",
+      reason: "tool_not_allowed",
+    });
+    expect(s.seen.doors).toEqual([]);
+  });
+
+  test("with no repository reads wired is refused as a tool not allowed", async () => {
+    const turn = turnOf({ requester: { kind: "agent", id: "a" } });
+    const tools = createConversationReadTools({
+      store: {
+        admit: async () => ({ outcome: "admitted", turn }),
+      } as unknown as ConversationReadToolStore,
+      threads: { read: async () => ({ outcome: "unavailable" }) },
+      door: {
+        membership: async () => "member",
+        slackMembership: async () => "member",
+      },
+      contexts: {
+        channelSummary: async () => ({ outcome: "read", lines: [] }),
+      },
+      events: { readEvents: async () => null },
+    });
+    expect(
+      await tools.call({
+        runtimeId: conversationRuntimeIdSchema.parse(crypto.randomUUID()),
+        turnId: turn.turnId,
+        leaseId: conversationTurnLeaseIdSchema.parse(crypto.randomUUID()),
+        ...read,
+      }),
+    ).toEqual({ outcome: "refused", reason: "tool_not_allowed" });
+  });
+});
 
 describe("createConversationReadTools", () => {
   test("a turn the server does not hold for the caller reads nothing", async () => {

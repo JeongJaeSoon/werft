@@ -1,53 +1,70 @@
 ---
-title: "設置方法の選択"
-description: "運用環境に合う設置経路を選びます"
+title: "設置方法の選択と事前確認"
+description: "運用環境に合った設置経路を選び、設置後のコンソール設定を確認する"
 pageId: "P01"
-docType: "説明"
+docType: "解説"
 audience: "初回設置担当者"
-outcome: "運用環境に合う設置経路を選びます"
+outcome: "運用環境に合った設置経路を選ぶ"
 ---
 
-<a id="설치-방식-고르기" />
-## 設置方法の選択
+初回設置担当者がチームで使う Werft サーバーの設置方式（単一サーバーまたは Kubernetes）を選び、事前要件と設置後のコンソール基本設定を確認します。
 
-チームで使う Werft サーバーの設置経路を選びます。運用環境は永続 object store を使います。Compose test-ops は AWS S3 のみに対応し、独自 endpoint は指定できません。Kubernetes は保護契約を満たす S3 互換 endpoint を設定できます。LocalStack と kind は試験環境です。
+## 設置方法を選ぶ [#설치-방식-고르기]
 
-| 方法 | 実行基盤 | 前提 | ページ |
+Werft サーバーは API（Web コンソール含む）、scheduler、reconciler、egress proxy、PostgreSQL、S3 互換 object store で構成されます。Git サーバーは含まれないため、セッションが使う GitHub リポジトリはコンソールまたは設定ドキュメントで接続します。どちらの方式でも `ghcr.io` からサインインなしで公開パッケージを取得できる必要があります。
+
+| 方式 | 実行基盤 | 主な前提 | ガイド |
 | --- | --- | --- | --- |
-| 単一サーバー | 一台の Linux サーバー、Docker Compose。セッションごとに worker コンテナ。HA は対象外です | Docker 28 以上、Compose 2.24.6 以上、Docker データルートが `prjquota` 付きで mount された XFS、リポジトリ checkout または `v*` リリースバンドル、永続 AWS S3 bucket | [単一サーバー設置](/run-server/self-hosting/single-server) |
-| Kubernetes | 公開 Helm chart。セッションごとに worker Pod | NetworkPolicy を強制する CNI、`helm` 3、PostgreSQL 16、S3 互換 object store（既定の保護モードでは versioning、Object Lock、SSE-S3 が有効な bucket が必要）。設置にリポジトリ checkout は不要です。運用コマンドのうち `bun run keys:k8s`（key の廃止）、`bun run grants:k8s`（セッション実行権限の取り消し・復元）、`bun run settings:k8s`（設定文書の import・export）だけは、設置バージョンのリポジトリ checkout とホストの Bun・kubectl が必要です（[廃止時の連絡と実行権限](/run-server/self-hosting/users-and-keys#3-폐기-연락과-실행-권한)、[設定文書の import・export](/run-server/self-hosting/model-connections#3-설정-문서-가져오기내보내기)） | [Kubernetes 設置](/run-server/self-hosting/kubernetes) |
+| 単一サーバー | Linux 1 台、Docker Compose（セッションごとに worker コンテナ） | Docker 28+、Compose 2.24.6+、XFS `prjquota`、永続 AWS S3 | [単一サーバー設置](/run-server/self-hosting/single-server) |
+| Kubernetes | 公開 Helm chart（セッションごとに worker Pod） | `helm` 3、NetworkPolicy 対応 CNI、PostgreSQL 16、S3 互換ストレージ | [Kubernetes 設置](/run-server/self-hosting/kubernetes) |
 
-選択基準は単純です。一台のサーバーに設置して `scripts/test-ops.sh` で運用するなら単一サーバー、既にクラスタ・PostgreSQL・object store があり chart で設置するなら Kubernetes です。どちらも `ghcr.io` から公開パッケージをログインなしで取得できる必要があります。設置済みなら [Compose アップグレード](/run-server/self-hosting/upgrade-compose)または [Kubernetes アップグレード](/run-server/self-hosting/upgrade-kubernetes)を選びます。
-
-どちらもサーバーは API（Web コンソールを含む）、scheduler、reconciler、egress proxy、PostgreSQL、S3 互換 object store で構成されます。Git サーバーは含まないため、セッションで使う GitHub リポジトリは設定文書またはコンソールで追加します。
+サーバー 1 台を `scripts/test-ops.sh` で運用するなら単一サーバー、既存のクラスター・PostgreSQL・object store があり高可用性やカスタム S3 endpoint が必要なら Kubernetes を選びます。単一サーバー経路は永続 AWS S3 のみをサポートし、HA は対象外です。Kubernetes の設置自体にリポジトリの checkout は不要で、運用コマンドのうち `bun run keys:k8s`、`bun run grants:k8s`、`bun run settings:k8s` のみ設置バージョンの checkout とホスト Bun・`kubectl` を使います（[失効連絡と実行権限](/run-server/self-hosting/users-and-keys#3-폐기-연락과-실행-권한)、[設定ドキュメントのインポート・エクスポート](/run-server/self-hosting/model-connections#3-설정-문서-가져오기내보내기)）。
 
 | 目的 | 最初に読むページ |
 | --- | --- |
-| 一台の Linux サーバーに運用環境を設置 | [単一サーバー設置](/run-server/self-hosting/single-server) |
-| 既存クラスタに運用環境を設置 | [Kubernetes 設置](/run-server/self-hosting/kubernetes) |
-| ノート PC で chart を試験 | [kind 試験](/run-server/self-hosting/try-kind) |
-| Linux で Compose を試験 | [LocalStack 試験](/run-server/self-hosting/try-localstack) |
-| 設置から Slack メンションへの応答まで通して進める | [初回設置から Slack の応答まで](/run-server/self-hosting/first-install) |
+| Linux サーバー 1 台に本番設置 | [単一サーバー設置](/run-server/self-hosting/single-server) |
+| 既存クラスターに本番設置 | [Kubernetes 設置](/run-server/self-hosting/kubernetes) |
+| ローカルで kind・LocalStack を使って試用 | [ローカル試用設置](/run-server/self-hosting/try-locally) |
+| XFS ディスクと checkpoint bucket の準備 | [ストレージの準備](/run-server/self-hosting/prepare-storage) |
+| 設置から Slack の初回応答まで一気に進める | [初回設置から Slack 応答まで](/run-server/self-hosting/first-install) |
 
-## 設置後の運用 [#설치-후-운영]
+既存設置を新しいバージョンへ上げる場合は [Compose アップグレード](/run-server/self-hosting/upgrade-compose) または [Kubernetes アップグレード](/run-server/self-hosting/upgrade-kubernetes) に従います。
 
-リモート利用者は、まず[アクセス経路](/run-server/self-hosting/access)を準備し、[最初の admin と key](/run-server/self-hosting/users-and-keys)、[モデル接続](/run-server/self-hosting/model-connections)の順で進めます。ready 応答は DB・schema・設定の準備状態であり、実際のモデル呼び出しやデータがある状態での復元の証拠ではありません。
+## 設置後の設定確認 [#설치-뒤-설정-점검]
 
-- [バックアップと復元](/run-server/self-hosting/backup-and-restore)
-- [Compose アップグレード](/run-server/self-hosting/upgrade-compose)・[Kubernetes アップグレード](/run-server/self-hosting/upgrade-kubernetes)
-- [容量の計画と変更](/run-server/self-hosting/capacity)・[停止したセッションの復旧](/run-server/self-hosting/recover-sessions)
-- [設定・key・ポート](/run-server/self-hosting/reference/configuration)・[ストレージと上限](/run-server/self-hosting/reference/storage)
-- [セッションデータの流れ](/run-server/self-hosting/operate/session-data-flow)・[Datadog 監視](/run-server/self-hosting/operate/monitoring-datadog)
+リモート利用がある設置では、[接続経路](/run-server/self-hosting/access)、[最初の admin と key](/run-server/self-hosting/users-and-keys)、[モデル接続](/run-server/self-hosting/model-connections) の順に初期設定を終えます。ワークスペースは最初の admin を作成するときに一緒に作られ、コンソールに新規ワークスペース作成画面はありません。ready 応答は DB・schema・設定の準備状態のみを確認するため、設置後に次の項目をコンソールで順に確認します。
 
-<a id="기여자와-sdk-문서" />
-## コントリビューター向け文書と SDK 文書
+| 順 | 確認する設定 | コンソール経路 | 参照 |
+| --- | --- | --- | --- |
+| 1 | 最初の admin ログイン | `/login` | [最初の admin 作成](/run-server/self-hosting/users-and-keys#1-첫-admin-만들기) |
+| 2 | モデル接続と既定モデル | `/settings/workspace/model-connections` | [コンソール接続とモデル一覧](/run-server/self-hosting/model-connections#1-콘솔-연결과-모델-목록) |
+| 3 | チーム作成とメンバー招待・ロール | `/members/teams`、`/members` | [メンバー](/members)、[権限](/agents/permissions) |
+| 4 | エージェント作成・カード編集・公開 | `/agents/new`、`/agents/<agent-id>?tab=card` | [エージェント作成](/agents/create)、[指示と役割](/agents/instructions-and-roles) |
+| 5 | Slack 接続・ホームチャンネル・ゲスト設定 | `/settings/workspace/integrations/slack`、`/agents/<agent-id>?tab=slack` | [Slack](/integrations/slack)、[初回設置](/run-server/self-hosting/first-install) |
+| 6 | GitHub App・リポジトリ・アカウント連携 | `/settings/workspace/integrations/github`、`/settings/linked-accounts/github` | [GitHub](/integrations/github) |
+| 7 | ワークスペース MCP サーバーとスキル | `/settings/workspace/mcp-servers`、`/settings/workspace/skills`、`/agents/<agent-id>?tab=access` | [ワークスペース MCP サーバー](/agents/permissions#workspace-mcp-servers)、[スキル](/agents/skills) |
+| 8 | チーム月間予算上限と実行上限 | `/members/teams/<team-id>`、`/settings/workspace/limits` | [使用量と上限](/usage-and-limits) |
+| 9 | 記憶（段階の選択を含む、既定は `off`）・使用量・監査ログ | `/agents/<agent-id>?tab=memory`、`/operations/usage`、`/settings/workspace/audit-log` | [記憶](/agents/memory)、[監査ログ](/run-server/self-hosting/users-and-keys#6-감사-기록과-보존-기간) |
 
-[配布パッケージ契約](/run-server/self-hosting/reference/packages)は設置担当者が読む契約です。[SDK サンプル](/reference/examples)は SDK 文書にあります。
+確認用のチーム・エージェント・接続には日付付きの名前（例：`setup-test-1205`）を使うと本番データと混ざりません。Slack 接続後は `/settings/linked-accounts/slack` で自分のアカウントを連携し、スレッド承認カードとチャンネル緊急停止の動作も確認します（[Slack での利用](/integrations/slack-use)）。
 
-## 以前の URL [#이전-주소-안내]
+### チーム月間予算上限 [#팀-월-예산-한도]
+
+チーム画面（`/members/teams/<team-id>`）の月間予算上限は UTC 基準の月単位で区切られ、エージェントが自律実行する作業に適用されます。上限が未設定の場合、自律作業は実行されず、設定されている場合は上限の 80% に達すると停止します。
+
+人が Web・連携済み Slack アカウント・個人 API key から開始した作業はその人の月間予算アカウントを使い、他ボットのメンションや個人以外の key によるリクエストはチームアカウントを使って上限の 100% まで実行されます。予算アカウントで拒否された場合、Slack に案内が 1 行残り自動再試行はしません。
+
+## 運用とリファレンス [#운영과-레퍼런스]
+
+- [バックアップと復元](/run-server/self-hosting/backup-and-restore) · [停止と削除](/run-server/self-hosting/stop-and-remove)
+- [容量計画・変更](/run-server/self-hosting/capacity) · [障害復旧](/run-server/self-hosting/recover) · [Docker ホスト保守](/run-server/self-hosting/docker-host-maintenance)
+- [設定・キー・ポート](/run-server/self-hosting/reference/configuration) · [ストレージと上限](/run-server/self-hosting/reference/storage) · [配布パッケージ契約](/run-server/self-hosting/reference/packages)
+- [観測・ログ・トレース・Datadog](/run-server/self-hosting/observability) · [SDK サンプル](/reference/examples)
+
+## 旧 URL 案内 [#이전-주소-안내]
 
 <details>
-<summary>以前の節から現在の文書を探す</summary>
+<summary>以前のセクションから現在のページを探す</summary>
 
 <a id="choose-an-install-method" />
 <a id="operating-after-the-install" />
@@ -76,6 +93,6 @@ outcome: "運用環境に合う設置経路を選びます"
 <a id="サーバーに接続する" />
 <a id="서버에-붙기" />
 
-[SDK クライアント](/getting-started/client)
+[SDK クライアント](/sdk)
 
 </details>

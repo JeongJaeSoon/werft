@@ -296,6 +296,8 @@ get "/v1/sessions/$SID/turns/6" | jq -e '.status == "completed"'
 docker compose logs -f api scheduler
 ```
 
+프로세스 출력은 늘 한 줄 JSON이라 그대로는 읽기 어렵다. `scripts/local.sh logs [서비스…]`는 같은 로그를 따라가며 줄마다 시각·수준·서비스·메시지로 풀어 보인다(`scripts/local-logs.jq`, jq가 필요하다). JSON이 아닌 줄(postgres 등)은 그대로 나온다.
+
 worker 컨테이너는 끝나면 scheduler가 바로 지우므로 `docker logs`로 나중에 볼 수 없다. 남기려면 스택을 띄운 동안 다른 터미널에서 시작되는 worker마다 로그를 따라가는 루프를 하나 걸어 둔다(`tests/e2e/run.sh`가 같은 방법을 쓴다).
 
 ```sh

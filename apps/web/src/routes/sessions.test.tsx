@@ -1103,6 +1103,7 @@ describe("sessions list", () => {
                 release_version_no: 2,
                 release_label: "2026-10-30_14:30:28",
                 release_is_active: true,
+                release_unapplied_reason: null,
                 archived: false,
               },
               created_by: { user_id: OTHER_ID, display_name: "김하나" },
@@ -2169,6 +2170,30 @@ describe("session detail", () => {
     expect(
       screen.queryByText("한도에 도달해 새 턴을 시작하지 않습니다."),
     ).toBeNull();
+  });
+
+  test("a budget account's refusal only the call's reserve made names that cost, not the limit reached", async () => {
+    const refused = {
+      ...detail,
+      attention: {
+        code: "BUDGET_EXCEEDED",
+        reason: "The requester's monthly budget account refused a model call",
+        budget_owner: "user",
+        budget_reserve_cost_usd: "2.867200",
+      },
+    };
+    renderAt(`/sessions/${SESSION_ID}`, {
+      ...detailRoutes,
+      [`GET /v1/sessions/${SESSION_ID}`]: () => json(200, refused),
+      [`GET /v1/sessions/${SESSION_ID}/usage`]: () =>
+        json(200, { ...usage, budget_exceeded: false }),
+    });
+    expect(
+      await screen.findByText(
+        "이번 호출의 최대 예상 비용($2.87)이 남은 예산 기준을 넘어 모델을 부르지 않았습니다.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/이번 달 예산 한도/)).toBeNull();
   });
 
   for (const [session_limit, words] of [
@@ -3245,6 +3270,8 @@ describe("a turn its worker's lost lease cut off", () => {
   } as SessionDetail;
   const CUT =
     "작업이 중간에 끊겼습니다. 서버 연결이 잠시 끊겼습니다. 마지막 저장 지점 뒤에 한 일은 확인이 필요합니다.";
+  const GONE = "하던 턴이 끊겼습니다.";
+  const GONE_NOTE = "마지막 저장 뒤에 한 일은 남아 있을 수 있습니다.";
   const CONTINUE = { name: "이어서 하기" };
   const continuePath = `/v1/sessions/${SESSION_ID}/turns/1/continue`;
 
@@ -3276,6 +3303,23 @@ describe("a turn its worker's lost lease cut off", () => {
       expect((await head()).textContent).toContain("중단됨"),
     );
     expect((await head()).textContent).not.toContain("쉬는 중");
+    // What may remain is said only of a worker that went away.
+    expect(screen.queryByText(GONE_NOTE)).toBeNull();
+  });
+
+  test("a turn whose worker went away says so with no cause, with the way on and what may remain beside it", async () => {
+    render(() => [{ ...lost, terminal_reason: "worker_gone" }]);
+    const notice = (await screen.findAllByText(GONE))
+      .map((line) => line.closest("[data-slot='chat-message']"))
+      .find((message) => message !== null) as HTMLElement;
+    expect(notice.getAttribute("data-side")).toBe("other");
+    expect(within(notice).getByRole("button", CONTINUE)).toBeTruthy();
+    expect(within(notice).getByText(GONE_NOTE)).toBeTruthy();
+    // Not the lost lease's words: no connection dropped.
+    expect(screen.queryByText(CUT)).toBeNull();
+    await waitFor(async () =>
+      expect((await head()).textContent).toContain("중단됨"),
+    );
   });
 
   test("a press queues one turn, and the button goes with the turn it went on from", async () => {
@@ -4712,6 +4756,53 @@ describe("session runtime", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   });
 
+  test("starting over asks first, says what it keeps, sends no body and reports it done", async () => {
+    const user = await setupUser();
+    const { api } = renderAt(`/sessions/${SESSION_ID}`, {
+      ...detailRoutes,
+      [`POST /v1/sessions/${SESSION_ID}/restart`]: () =>
+        json(200, {
+          interrupted: true,
+          cancelled_turn_count: 1,
+          closed: false,
+        }),
+    });
+    await user.click(await screen.findByRole("button", { name: "새로 시작" }));
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "앞 대화를 잊고 새로 시작할까요?",
+    });
+    expect(dialog.textContent).toContain(
+      "작업 파일은 커밋하지 않은 것까지 그대로 둡니다",
+    );
+    expect(api.calls.some((call) => call.method === "POST")).toBe(false);
+    await user.click(within(dialog).getByRole("button", { name: "새로 시작" }));
+    await waitFor(() =>
+      expect(
+        api.calls
+          .filter((call) => call.method === "POST")
+          .map((call) => [call.path, call.body]),
+      ).toEqual([[`/v1/sessions/${SESSION_ID}/restart`, null]]),
+    );
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(
+      await screen.findByText(
+        "새로 시작했습니다. 앞 대화는 이어받지 않고, 작업 파일은 그대로입니다. 할 일을 다시 보내 주세요.",
+      ),
+    ).toBeTruthy();
+  });
+
+  test("backing out of the start-over dialog sends nothing", async () => {
+    const user = await setupUser();
+    const { api } = renderAt(`/sessions/${SESSION_ID}`, detailRoutes);
+    await user.click(await screen.findByRole("button", { name: "새로 시작" }));
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "앞 대화를 잊고 새로 시작할까요?",
+    });
+    await user.click(within(dialog).getByRole("button", { name: "취소" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(api.calls.some((call) => call.method === "POST")).toBe(false);
+  });
+
   test("a terminate dialog opened on a running session sends the admission it showed, even after the session moved to recovery", async () => {
     const user = await setupUser();
     let state = { ...detail };
@@ -5196,6 +5287,7 @@ describe("세션 상세 레이아웃", () => {
     ).toEqual([
       ["interrupt", "지금 턴 멈추기"],
       ["pause", "일시 정지"],
+      ["restart", "새로 시작"],
       ["terminate", "세션 종료"],
     ]);
     expect(
@@ -5251,6 +5343,7 @@ describe("세션 상세 레이아웃", () => {
         expect(buttons.map((button) => button.textContent)).toEqual([
           "지금 턴 멈추기",
           "일시 정지",
+          "새로 시작",
           "세션 종료",
         ]);
 
@@ -7053,6 +7146,52 @@ describe("session steps", () => {
         name: "이 단계 이어서 하기",
       }),
     ).toBeTruthy();
+    expect(
+      within(only as HTMLElement).queryByText(
+        "마지막 저장 뒤에 한 일은 남아 있을 수 있습니다.",
+      ),
+    ).toBeNull();
+  });
+
+  test("a step whose worker went away says so with no cause, and what may remain beside the way on", async () => {
+    renderAt(`/sessions/${SESSION_ID}`, {
+      ...detailRoutes,
+      [`GET /v1/sessions/${SESSION_ID}`]: () =>
+        json(200, {
+          ...detail,
+          status: "idle",
+          current_turn_id: null,
+          pending_request_count: 0,
+          attention: null,
+        }),
+      [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
+        json(200, { answerable: true, items: [] }),
+      [`GET /v1/sessions/${SESSION_ID}/turns`]: () =>
+        json(200, {
+          items: [turn("1", "failed", { terminal_reason: "worker_gone" })],
+          next_cursor: null,
+        }),
+    });
+    const list = await openSteps();
+    const [only] = within(list).getAllByRole("listitem");
+    expect(
+      await within(only as HTMLElement).findByText("하던 턴이 끊겼습니다."),
+    ).toBeTruthy();
+    expect(
+      within(only as HTMLElement).getByText(
+        "마지막 저장 뒤에 한 일은 남아 있을 수 있습니다.",
+      ),
+    ).toBeTruthy();
+    expect(
+      within(only as HTMLElement).getByRole("button", {
+        name: "이 단계 이어서 하기",
+      }),
+    ).toBeTruthy();
+    expect(
+      within(only as HTMLElement).queryByText(
+        "작업자가 세션을 놓쳐 이 단계가 중간에 끊겼습니다.",
+      ),
+    ).toBeNull();
   });
 
   test.each([

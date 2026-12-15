@@ -9,422 +9,306 @@ outcome: "입력 형식과 범위와 반영 시점을 찾는다"
 
 ## 계약
 
-`WERFT_API_KEY`와 `WERFT_BASE_URL`은 서버 설정이 아니라 SDK 호출자의 설정이다. [SDK 클라이언트 설정](/getting-started/client)을 따른다.
-
-설정값의 형식·필수성·반영 시점을 찾는 문서다. 실행 전 활성화·롤백 게이트는 [Compose 업그레이드](/run-server/self-hosting/upgrade-compose)와 [Kubernetes 업그레이드](/run-server/self-hosting/upgrade-kubernetes)를 먼저 읽는다.
+설치 운영자가 Werft가 읽는 모든 환경변수·실행 설정·Helm values의 이름, 기본값, 단위, 반영 시점을 찾아본다. `WERFT_API_KEY`와 `WERFT_BASE_URL`은 서버 설정이 아니라 호출자 설정이다([SDK 레퍼런스](/sdk)). 업그레이드 순서와 롤백 게이트는 [Compose 업그레이드](/run-server/self-hosting/upgrade-compose)와 [Kubernetes 업그레이드](/run-server/self-hosting/upgrade-kubernetes)를 먼저 읽는다.
 
 ## 설치 상한
 
-API와 scheduler는 아래 값이 없거나 형식이 틀리면 문제를 한 줄에 모두 로그로 남기고 기동하지 않는다. 두 프로세스는 같은 parser를 쓴다. 코드에 기본값이 없고, compose의 `x-installation-limits` 블록과 chart의 `config.limits`가 로컬 기본값을 준다. 떠 있는 API의 `/readyz`는 같은 검증을 `config` 체크로 다시 수행한다. 세션의 입력 보관·비용·토큰 상한과 turn 시간·provider 재시도는 env가 아니라 [웹에서 정하는 실행 설정](#웹에서-정하는-실행-한도)이다.
+API와 scheduler는 같은 parser로 아래 값을 검사하며, 누락되거나 형식이 틀리면 오류를 로그에 남기고 기동하지 않는다(`/readyz`의 `config` 체크도 동일). 코드 기본값은 없으며 Compose `x-installation-limits`와 chart `config.limits`가 기본값을 채운다.
 
-| 변수 | 의미 | 넘었을 때 |
-|---|---|---|
-| `EXECUTION_SLOT_LIMIT` | 동시에 슬롯을 잡는 worker 수. 0이면 접수만 받고 아무것도 띄우지 않는다 | 입력은 거부하지 않고 `queued`로 둔다 |
+| 변수 | 기본값 | 단위·범위 | 초과 시 동작 |
+| --- | --- | --- | --- |
+| `EXECUTION_SLOT_LIMIT` | 없음(필수) | `0` 이상 정수(동시 worker 수) | 입력을 거부하지 않고 `queued`로 대기(`0`이면 띄우지 않음) |
 
 ## API 설정
 
-API는 설치 상한 말고도 아래 값을 기동 때 한 parser로 읽는다. 설정하지 않으면 기본값을 쓴다. 설정했는데 틀린 값이면(빈 문자열 포함) 기본값으로 돌아가지 않는다. 숫자 설정은 API·scheduler·reconciler·worker와 설치 상한이 모두 이 규칙을 따른다. 기본값이 없는 값은 설정하지 않으면 `X is required`로, 틀린 값은 `X must be a positive integer`처럼 기대한 범위를 적어 거부한다. 받은 값은 적지 않는다. 로그에 남고, 다른 변수에 잘못 넣은 비밀일 수 있어서다. 이때 `Refusing to start: API settings are invalid` 한 줄에 문제를 모두 남기고 기동하지 않는다. 떠 있는 API의 `/readyz`도 같은 검증을 `config` 체크로 다시 수행한다.
+미설정 변수는 기본값을 쓰고, 틀린 값이나 빈 문자열은 기본값으로 돌아가지 않고 `Refusing to start: API settings are invalid`로 기동을 거부한다(입력 원문은 로그에 적지 않는다).
 
-| 변수 | 기본값 | 허용 범위 |
-|---|---|---|
-| `HEARTBEAT_TTL_SEC` | 30 | 12 초과 86400 이하. worker는 lease가 끝나기 10초 전에 lease를 내려놓고, 2초마다 heartbeat를 보낸다. 두 값은 코드에 고정돼 있다. 둘의 합 이하이면 attempt가 첫 heartbeat 무렵 lease를 잃는다. heartbeat가 403을 받으면 worker는 바로 끝난다. 404를 받으면 1초 뒤에, 그다음부터는 heartbeat 간격(2초)마다 다시 보내고, lease를 내려놓는 시각까지 받아들여지지 않으면 끝난다(기본값에서는 다시 보내기 9–10회). 다시 보내는 동안 worker는 gateway의 다른 호출과 checkpoint 올리기를 보내지 않고, heartbeat가 받아들여지면 이어서 보낸다 |
-| `SSE_REPLAY_MAX_BYTES` | 1 MiB | 양의 정수. `SSE_MAX_STREAMS`·`SSE_MAX_STREAMS_PER_OWNER`는 더 읽지 않는다. 남아 있으면 이름만 적은 경고 한 줄을 남기고 기동한다. 스트림 수의 묶임은 사람마다 깨어 있는 8개뿐이고, 넘으면 그 사람의 가장 오래 조용한 스트림이 쉰다 |
-| `LOG_LEVEL` | `info` | `debug`·`info`·`warn`·`error`(대소문자 무관, 빈 값은 `info`). scheduler·reconciler loop와 egress-proxy도 같은 규칙으로 기동을 거부한다. worker는 scheduler의 값을 받는다 |
-| `WEB_DIST_DIR` | 없음(웹 콘솔을 서빙하지 않음). control-host 이미지는 `/app/apps/web/dist` | `index.html`이 있는 절대 경로. 웹 콘솔(`apps/web`)의 빌드 결과다 |
-| `LOGIN_ACCOUNT_FAILURE_LIMIT` · `LOGIN_ACCOUNT_FAILURE_WINDOW_SEC` | 5 · 900 | 횟수는 1 이상 1,000,000 이하, 창은 1 이상 86400초 이하. 이메일 하나의 비밀번호 실패 수와 그 창 |
-| `LOGIN_IP_FAILURE_LIMIT` · `LOGIN_IP_FAILURE_WINDOW_SEC` | 20 · 900 | 같은 범위. 클라이언트 네트워크 하나(IPv4는 주소 하나, IPv6는 /64)의 비밀번호 실패 수와 그 창 |
-| `AUTH_IP_REQUEST_LIMIT` · `AUTH_IP_REQUEST_WINDOW_SEC` | 30 · 60 | 같은 범위. token을 받는 로그인 route(setup link, 초대, 비밀번호 재설정, 로그인 provider)에 네트워크 하나가 보내는 요청 수와 그 창. 성공한 요청도 센다 |
-| `CLIENT_IP_HEADER` | 없음(소켓 peer 주소로 센다) | 앞단 proxy가 클라이언트 주소를 쓰는 헤더 이름 하나(영문·숫자·`-`). Cloudflare Tunnel 뒤라면 `CF-Connecting-IP` |
+| 변수 | 기본값 | 범위·단위 | 설명 |
+| --- | --- | --- | --- |
+| `HEARTBEAT_TTL_SEC` | `30` | `13`–`86400`초 | worker lease 만료 시간(API만 읽음; reconciler는 거부) |
+| `LOG_LEVEL` | `info` | `debug`·`info`·`warn`·`error` | API·scheduler·reconciler·egress-proxy·worker 로그 수준 |
+| `WEB_DIST_DIR` | 없음(이미지는 `/app/apps/web/dist`) | `index.html`이 있는 절대 경로 | 같은 origin 웹 콘솔 정적 파일 경로 |
+| `AUTH_MODE` | `api-key` | `api-key` | `/v1` 인증 방식(그 밖의 값은 `/readyz` `503`) |
+| `INSTALLATION_PROFILE` | `production` | `production`·`test` | 운영 설치에서는 시험 전용 변수(`MOCK_SLACK_API_URL`·`MOCK_SLACK_OIDC_ISSUER`) 거절 |
+| `LOGIN_ACCOUNT_FAILURE_LIMIT` | `5` | `1`–`1000000`회 | 이메일 하나의 비밀번호 실패 수와 그 창 |
+| `LOGIN_ACCOUNT_FAILURE_WINDOW_SEC` | `900` | `1`–`86400`초 | 이메일 실패 집계 창 |
+| `LOGIN_IP_FAILURE_LIMIT` | `20` | `1`–`1000000`회 | 클라이언트 네트워크 하나(IPv4는 주소 하나, IPv6는 `/64`)의 비밀번호 실패 수와 그 창 |
+| `LOGIN_IP_FAILURE_WINDOW_SEC` | `900` | `1`–`86400`초 | 네트워크 실패 집계 창 |
+| `AUTH_IP_REQUEST_LIMIT` | `30` | `1`–`1000000`회 | 로그인·초대·setup·재설정 token route에 네트워크 하나가 보내는 요청 수와 그 창 |
+| `AUTH_IP_REQUEST_WINDOW_SEC` | `60` | `1`–`86400`초 | token route 요청 집계 창 |
+| `CLIENT_IP_HEADER` | 없음(소켓 peer 주소) | HTTP 헤더 이름(영문·숫자·`-`) | 앞단 proxy가 덮어쓰는 클라이언트 IP 헤더(예: `CF-Connecting-IP`) |
+| `GITHUB_PACKAGES_API_URL` | `https://api.github.com` | `http(s)` URL | GitHub Packages token scope 확인(`GET /user`) 주소 |
+| `GITHUB_PACKAGES_NPM_URL` | `https://npm.pkg.github.com` | `http(s)` URL | `github-npm` route upstream |
+| `GITHUB_PACKAGES_RUBYGEMS_URL` | `https://rubygems.pkg.github.com` | `http(s)` URL | `github-rubygems` route upstream |
 
-로그인 시도는 모든 API replica가 DB 표 하나에서 함께 센다. 창은 첫 시도부터 정해진 길이만큼이고, 이메일과 주소는 원문 없이 HMAC으로만 남는다. 맞는 비밀번호로 들어오면 그 이메일의 실패 수는 지워진다. 계정이 잠기는 순간 그 계정이 속한 살아 있는 workspace마다 `lock_login` receipt가 창당 하나 남는다. 없는 이메일이나 네트워크가 잠기면 `Login locked` 경고 로그 한 줄만 남고, 응답은 있는 이메일과 같다. `CLIENT_IP_HEADER`가 없으면 소켓 peer 주소로 센다. 터널이나 proxy 뒤에서는 그 주소가 사설·loopback 주소라 모든 사용자가 한 주소로 보인다. 그래서 그때는 네트워크 창을 건너뛰고(처음 건너뛸 때 경고 한 줄) 이메일 창만 적용한다. 헤더를 정하면 그 헤더의 마지막 항목만 믿는다. 앞단 proxy가 그 헤더를 늘 덮어쓰는 구성에서만 정한다.
-
-모든 `/v1` 응답은 `api.request.completed`를 남긴다. 실제 id가 없는 Hono `route_template`, `method`, `status`, 인증과 route 처리를 포함한 `duration_ms`, `operation=api_request`, `outcome`, `reason_code`가 있고 `request_id`는 log context에 있다. request body·credential·provider key는 넣지 않는다. terminate 요청은 같은 `request_id`의 `Terminate control transaction completed`도 남기며, 여기에는 pool checkout, binding·launch·session lock, 각 SQL, commit 또는 rollback, control transaction 전체의 millisecond 계측이 들어간다. 배포 환경에서 수락 지연을 조사할 때는 두 로그를 `request_id`로 묶어 어느 단계가 느렸는지 판단한다.
-
-terminate가 이미 사라진 execution에서 즉시 끝나거나 scheduler/reconciler가 execution 부재를 확인하면 `control.result`가 `operation=terminate`, receipt id인 `control_id`, `outcome`, `reason_code`, durable 수락부터 확인까지의 `effect_ms`(`duration_ms`와 같음)를 남긴다. 기한을 넘긴 receipt는 먼저 `outcome=unknown`·`reason_code=deadline_exceeded`를 남기며, 이후 execution 부재를 확인해 receipt를 성공으로 올리면 `outcome=succeeded`·`reason_code=execution_gone` 결과를 추가로 남긴다.
-
-`WEB_DIST_DIR`가 있으면 API가 웹 콘솔을 같은 origin에서 서빙한다. `/v1`·`/internal` 밖의 GET·HEAD는 그 디렉터리의 파일을 돌려주고, 파일이 없으면 `index.html`을 돌려준다(SPA fallback). 그래서 `/login`·`/bootstrap`을 새로고침해도 화면이 열린다. `/v1`·`/internal` 아래는 fallback하지 않는다. 인증된 `/v1/nope`는 JSON `404 NOT_FOUND`다. `/assets/` 아래 파일은 content hash가 붙은 이름이라 `immutable`로 캐시하고, 없는 asset은 페이지 대신 404를 준다. `index.html`은 `no-cache`이며 inline script를 허용하지 않는 CSP(`script-src 'self'`)를 붙인다. control-host 이미지는 `web` build stage에서 `apps/web`을 빌드하고 `dist/`만 담는다. 별도 web 이미지는 없다. 로컬에서 웹만 고칠 때는 `bun run --cwd apps/web dev`(Vite, `/v1`을 `VITE_API_TARGET` 기본 `http://127.0.0.1:3000`으로 proxy)를 쓴다.
-
-`AUTH_MODE`는 `api-key`만 받는다. `/v1`은 API key와 웹 로그인 세션만 인증한다. 다른 값(예전의 `none` 포함)이면 readiness가 `config` 검사에서 503을 내고 로그에 `configuration: AUTH_MODE must be one of api-key`를 남긴다. 이 변수는 다음 릴리스에서 없어진다.
-
-worker도 기동 때 교차 검사를 한다. `WORKER_PROVIDER_MAX_RETRIES`가 없으면 기동하지 않는다. 코드 기본값이 없는 설치 한도이고, scheduler가 launch에 고정된 값을 항상 넘긴다. scheduler와 reconciler는 빈 `DATABASE_URL`을 설정하지 않은 것으로 보고 `QUEUE_DATABASE_URL`을 쓴다.
-
-API와 slack role은 `WORKER_IMAGE_RUNTIME`과 `WORKER_IMAGE_PREVIOUS_RUNTIME`으로 현재·직전 worker 이미지의 런타임 조합을 읽는다. 값은 손으로 적지 않고, images.yml이 남긴 worker digest JSON의 `runtime` 필드를 그대로 넣는다(`{"engine":…,"sdkVersion":…,"cliVersion":…,"profileDigestScheme":…}`). `engine`은 `claude`다. chart는 다른 이름을 렌더링 때 `images.worker.runtime.engine must be one of: claude`로 거절하고, 예전 `codex`이면 그 설정에서 할 일을 함께 말하며 거절한다(`images.worker.runtime.engine is codex, which no control host installs any more: set images.worker to the target release's Claude image from its files/release-images.json, repository, digest and runtime together; where an earlier values file set images.worker.runtime, pass images.worker.runtime: null in a file between it and the new image, so its keys do not merge in`). `images.workerPrevious`도 같은 꼴로 거절하고, `images.workers`는 Codex 항목을 모두 적어 거절한다(`images.workers lists Codex images, which no control host installs any more (images.workers[0]): …`). chart 없이 env로 주어도 이 빌드가 설치하지 않은 엔진의 runtime이면 scheduler와 API가 시작하지 않는다. 직접 빌드한 이미지에는 그 JSON이 없다. images.yml과 같은 명령으로 이미지에서 읽는다.
+- **Heartbeat와 스트림**: worker는 lease 만료 `10`초 전에 반납하고 `2`초마다 heartbeat를 보낸다(`403`이면 즉시 종료, `404`면 재시도 후 만료 시 종료). `SSE_MAX_STREAMS`·`SSE_MAX_STREAMS_PER_OWNER`는 더 읽지 않으며, 사용자당 활성 스트림은 `8`개로 고정된다.
+- **로그인 잠금**: 모든 API replica가 DB에서 이메일·주소의 HMAC으로 실패 횟수를 공유한다. 잠길 때 워크스페이스마다 `lock_login` receipt가 남고, 사설·loopback peer 주소에는 네트워크 창을 건너뛴다(`CLIENT_IP_HEADER`는 마지막 항목만 신뢰).
+- **요청 계측과 웹 콘솔**: 모든 `/v1` 응답은 `api.request.completed`(`route_template`, `method`, `status`, `duration_ms`, `request_id`)를 남기고, terminate는 같은 `request_id`의 `Terminate control transaction completed`와 `control.result`를 남긴다. `WEB_DIST_DIR`이 있으면 `/v1`·`/internal` 밖 GET/HEAD에 SPA fallback을 제공하며(`/assets/`는 `immutable`, `index.html`은 `no-cache`·`script-src 'self'`), 로컬 웹 개발은 `VITE_API_TARGET`(기본 `http://127.0.0.1:3000`)을 쓴다.
+- **worker 기동 교차 검사 및 DB URL**: worker는 `WORKER_PROVIDER_MAX_RETRIES` 없이 기동하지 않으며, scheduler·reconciler는 빈 `DATABASE_URL`일 때 `QUEUE_DATABASE_URL`을 쓴다.
+- **worker runtime 선언(`WORKER_IMAGE_RUNTIME`, `WORKER_IMAGE_PREVIOUS_RUNTIME`)**: API·slack·scheduler가 현재·직전 worker 이미지의 런타임 조합(`engine`, `sdkVersion`, `cliVersion`, `profileDigestScheme`, `restorableRuntimes`)을 읽는다. `engine`은 `claude`만 지원하며 직접 빌드한 이미지에서는 아래 명령으로 읽는다.
 
 ```bash
 docker run --rm -i --network none --entrypoint bun <worker-image> \
   run apps/worker/src/image-runtime.ts <<<'{}' | jq -c 'del(.profiles)'
 ```
 
-**세션은 자기 엔진의 이미지로 뜬다.** scheduler는 세션 spec의 runtime kind로 엔진을 정하고(`claude_agent_sdk`는 claude), 그 엔진의 이미지 가운데서만 아래 규칙으로 이미지를 고른다. worker도 자기 엔진의 세션만 claim한다. 그 엔진의 이미지가 하나도 없으면 체크포인트가 없거나 조합을 기록하지 않은 옛 체크포인트만 있는 세션은 slot을 쓰지 않고 기다리고(scheduler 로그의 `waiting_for_engine_count`), 조합을 기록한 체크포인트가 있는 세션은 launch 전에 `recovery_required`로 멈춘다(attention `RESTORE_FAILED`, reason `incompatible_checkpoint`). 업그레이드 검사(`upgrade-check`)는 엔진마다 따로 판정하고, 한 엔진의 이미지를 모두 빼는 업그레이드는 그 엔진의 열린 세션을 승인 목록에 올린다([엔진을 빼는 upgrade](/run-server/self-hosting/upgrade-kubernetes#3-검사-결과와-예외)).
-
-둘 다 없으면 런타임 조합을 읽지 않으므로 아래 pin 유지도 적용되지 않는다. `WORKER_IMAGE_PREVIOUS_RUNTIME`만 있거나 값을 읽을 수 없으면 기동하지 않는다. 설정하면 직전 이미지 버전으로 만든 release와 그 세션도 계속 돈다. release는 만들 때 이미지가 싣던 런타임 버전을 고정한다. 현재·직전 이미지 어느 쪽도 그 버전을 싣지 않아도, 그 버전의 내장 도구 목록(도구 이름과 각 도구의 boundary `local`·`egress`·`provider`, 별칭)이 이미지 버전의 목록과 같으면 새 세션을 받는다. 다르면 받지 않으므로 그 에이전트를 다시 release한다. 새 세션은 release의 고정 버전이 아니라 띄운 worker 이미지의 엔진 버전으로 돌고, 고정 버전의 동작을 따르지 않는다(예: 0.3.334가 `claude-sonnet-5` 대화를 약 367,000 토큰에서 자동 요약하는 동작은 0.3.319 이미지에 없고, 그 이미지는 약 967,000 토큰에서 요약한다). 0.3.334의 그 기준에서 세션의 첫 turn은 예외로, 엔진이 그 turn의 기준을 늘린다. 새 엔진 동작을 원하면 worker 이미지를 함께 올린다.
-
-GitHub Packages bot token을 다른 host로 보내야 할 때만 아래 값을 둔다. GitHub Enterprise Server나 테스트용 가짜 레지스트리가 그런 경우다. 값은 http(s) URL이고 userinfo·query·fragment가 있으면 API가 기동하지 않는다. 레지스트리 host는 proxy의 `EGRESS_CREDENTIAL_ALLOWLIST`(사설 주소면 `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`)에도 있어야 한다. API는 token 확인을 `GITHUB_PACKAGES_API_URL`의 host:port에만 보내고 redirect는 따라가지 않는다. 기본값(`https://api.github.com`)은 공인 주소로 풀릴 때만 부르고, 직접 정한 주소는 http이거나 사설 주소여도 된다. 메타데이터·link-local 주소로 풀리는 이름은 어느 쪽이든 거절한다.
-
-| 변수 | 기본값 | 의미 |
-|---|---|---|
-| `GITHUB_PACKAGES_API_URL` | `https://api.github.com` | 등록하는 token의 scope를 묻는 곳(`GET /user`) |
-| `GITHUB_PACKAGES_NPM_URL` | `https://npm.pkg.github.com` | `github-npm` route의 upstream |
-| `GITHUB_PACKAGES_RUBYGEMS_URL` | `https://rubygems.pkg.github.com` | `github-rubygems` route의 upstream |
-
-공개 레지스트리의 새 버전을 며칠 기다렸다가 세션에 줄지는 API의 아래 값으로 정한다. `0`이면 기다리지 않는다. 0~3650의 정수가 아니면 API가 기동하지 않는다. 공개 npm·RubyGems·Go 레지스트리에 적용되고(GitHub Packages와 Go checksum DB는 아니다), 동작은 [격리 설명](/run-server/self-hosting/explanation/isolation)에 있다. Compose는 `docker compose`를 실행한 셸의 이 값을 API에 넘기고(api 컨테이너를 다시 만들면 바뀐다), 차트는 `api.extraEnv`로 준다.
-
-| 변수 | 기본값 | 의미 |
-|---|---|---|
-| `PACKAGES_MIN_RELEASE_AGE_DAYS` | `7` | 나온 지 이 일수가 안 된 버전은 목록에서 빠지고 받기가 거절된다 |
+- **웹으로 옮긴 GitHub webhook 입구 주소**: API는 `GITHUB_WEBHOOK_BASE_URL`을 읽지 않는다. GitHub가 인터넷에서 닿는 이 API의 https 주소는 admin이 **설정 > 연동 > GitHub**의 "웹훅 입구 주소"에 저장한다(`PUT /v1/github-webhook-settings`). 새 API가 처음 뜰 때 `github_webhook_settings` 표가 비어 있고 API 컨테이너에 이 env가 들어와 있으면 그 값을 한 번 옮겨 담고 값 없이 경고를 남긴다. 옮긴 뒤 env의 줄을 지운다. 남아 있으면 시작할 때마다 `Ignored removed settings: GITHUB_WEBHOOK_BASE_URL` 경고가 남는다. 값이 https가 아니거나 query가 있으면 옮기지 않고 경고하며, 시작은 멈추지 않는다.
+- **GitHub Packages 주소**: 기본 `GITHUB_PACKAGES_API_URL`은 공인 주소만 허용하고, 직접 지정한 URL은 사설·`http`를 허용하되 메타데이터·link-local 주소와 redirect는 거절한다. 레지스트리 host는 proxy의 `EGRESS_CREDENTIAL_ALLOWLIST`(사설이면 `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`)에도 있어야 한다.
 
 ## 웹에서 정하는 실행 설정 [#웹에서-정하는-실행-한도]
 
-아래 값은 env가 아니라 admin이 **설정 > 워크스페이스 > 실행 설정**에서 저장한다(`PATCH /v1/installation-config`). 설치 전체에 하나이고, 저장하면 그 API는 바로, 다른 replica와 scheduler·slack·metrics role은 10초 안에 따른다. 저장한 값이 없으면 기본값을 쓴다. 어느 role도 옛 env를 읽지 않는다. migrate가 업그레이드 때 한 번만 옮겨 담는다([웹으로 옮긴 실행 한도](/run-server/self-hosting/upgrade-compose#웹으로-옮긴-실행-한도)).
+아래 값은 env가 아니라 admin이 **설정 > 워크스페이스 > 실행 설정**(`PATCH /v1/installation-config`)에서 저장한다. 설치 전체에 하나이며 저장 시 API는 즉시, 다른 replica와 루프 역할은 `10`초 안에, 정리 job은 다음 실행부터 반영된다. 어느 역할도 괄호 안의 옛 env를 읽지 않는다. 업그레이드 시 migrate가 한 번 옮겨 담는 값이 있지만, 쉬는 작업자·두 시험 실행 스위치·끝난 세션의 Slack 스레드 연결·새 작업 공간 보호의 옛 env는 migrate도 더 읽지 않는다.
 
-| 화면의 칸 (옛 env) | 기본값 | 의미와 허용 범위 | 넘었을 때 |
-|---|---|---|---|
-| 사람 응답 (`PENDING_REQUEST_TTL_SEC`) | 1800 | 정수 1–604800초. 승인·질문 요청을 받는 기간이다. 등록된 요청은 worker가 이 값만큼 기다리고, 이미 등록된 요청은 바꾼 값을 따르지 않는다. gateway가 등록하기 전까지는 worker가 30분 기다린다. 턴 시간은 이 대기를 끝내지 않는다. park할 수 있는 요청은 park 대기 뒤 park되어 park 뒤 수명까지 답을 받으므로, 이 기간에 닫히는 것은 park하지 못한 요청이다 | 답이 없는 요청을 닫는다 |
-| 턴 시간 (`MAX_TURN_SECONDS`) | 3600 | 정수 1–604800초. turn 하나가 이만큼 돌면 새 turn으로 이어 가는 기준 시간이다. 사람의 답을 기다리는 turn은 이 시간으로 끝나지 않는다. worker env `WORKER_MAX_TURN_SEC`로 전달된다 | turn은 실패하지 않는다. 돌던 도구 호출과 모델 요청을 마친 뒤 다음 도구 호출 앞에서 멈추고 `interrupted`(`ran_long`)로 끝나며, 같은 worker가 새 `queued` turn으로 사람 없이 이어 간다. 멈춤 자체는 slot을 놓지 않는다. 다만 이어 가는 turn이 시작될 때, 그 세션이 checkpoint로 덮여 있으면 줄 선 다른 세션에 slot을 넘길 수 있다. 그 세션에 먼저 줄 선 입력이 있으면 그 turn이 먼저 돈다. background task가 있는 turn과 checkpoint를 남길 수 없는 turn은 멈추지 않고 계속 돌며 다음 도구 호출마다 다시 본다. 입력이 엔진에 가기 전에 이 시간이 찬 turn은 `failed(turn_timeout_before_input)`이다. 입력이 갔는지 확인하지 못한 채 찬 turn은 `failed(turn_timeout)`, 엔진이 응답하지 않으면 `outcome_unknown(turn_timeout)`이다. `billing: none` 연결에서는 세션 비용이 쌓이지 않아, 긴 실행을 멈추는 것은 멈춘 턴 감시(활동이 없을 때)와 사람의 interrupt뿐이다. 운영자가 막으려면 세션 토큰(`SESSION_TOKEN_LIMIT`)을 정한다 |
-| 멈춘 턴 (`turn_stall_after_sec`, 옛 env 없음) | 1800 | 정수 60–604800초. turn 하나가 모델 응답도 도구 출력도 없이 지날 수 있는 시간이다. 사람의 답을 기다리는 동안은 세지 않는다. worker는 turn마다 next-input 답으로 값을 받으므로, 바꾸면 다음 turn부터 닿고 worker를 다시 띄우지 않는다. 도구의 출력은 그 호출이 끝날 때 오고, 아직 스트리밍 중인 모델 응답은 조각이 올 때마다 활동으로 센다. 출력 없는 도구도 이 시간을 넘으면 끝납니다. 긴 빌드나 MCP 도구를 쓰면 더 길게 잡으세요 | 그 turn만 `failed(turn_stalled)`로 끝나고 세션은 다음 입력을 받는다. Slack 스레드에 멈췄다는 한 줄이 남는다. 엔진이 멈추라는 요청에 답하지 않으면 `outcome_unknown(turn_stalled_interrupt_unanswered)`. 값을 읽지 못하면 worker에 새 turn을 넘기지 않는다(재시도할 수 있는 503) |
-| 모델 요청 재시도 (`PROVIDER_MAX_RETRIES`) | 2 | 정수 0–10. 실패한 provider 요청을 다시 보내는 횟수. worker env `WORKER_PROVIDER_MAX_RETRIES`를 거쳐 SDK `CLAUDE_CODE_MAX_RETRIES`로 전달된다. 0이면 첫 실패에서 turn이 끝난다 | turn `failed(api_error)`. turn 상세 `result`에 `api_error_status`·`provider_error`·`last_retry_status`가 남는다 |
-| 세션 비용 (`SESSION_COST_LIMIT_USD`) | 25 | 0보다 크고 1000000 이하인 USD. 세션 누적 비용(egress proxy가 계측한 provider 호출별 usage를 플랫폼 가격표로 환산한 합, 추정치) | 새 turn을 dispatch하지 않는다. 세션 상세 `attention.code=BUDGET_EXCEEDED`가 뜨고 worker는 슬롯을 반납한다. 입력은 계속 `queued`로 받는다 |
-| 세션 토큰 (`SESSION_TOKEN_LIMIT`) | 0 (상한 없음) | 정수 0–9007199254740991. 세션 누적 provider token 수. 비용 상한과 같은 호출을 세되 단가와 무관하다 | 세션 비용과 같다. 두 상한은 같은 판정(`budgetExceeded`)을 지나며 어느 쪽이 먼저 닿아도 `BUDGET_EXCEEDED`다. `attention.reason`은 닿은 상한만 적는다 |
-| 먼저 내주는 기준 (`queue_owner_share_percent`, 옛 env 없음) | 10 | 정수 1–100(%). 주인 하나(사람, agent, API key)가 slot을 이 기준보다 많이 쓰면, slot이 모자랄 때 그 주인이 먼저 내준다. 기준은 아무리 작아도 slot 하나다. 이 기준은 차례만 정하고 누구도 거절하지 않는다. scheduler와 api가 같은 값을 읽고, 바꾸면 worker를 다시 띄우지 않고 다음 차례부터 닿는다 | 기준보다 많이 쓰는 주인의 slot은 기준보다 적게 쓰는 다른 주인이 기다리면 turn이 끝날 때 바로 내준다. 값을 읽지 못하면 scheduler는 새 worker를 띄우지 않고, api는 worker에 새 turn을 넘기지 않는다(재시도할 수 있는 503) |
-| 자리 지키는 시간 (`queue_slot_hold_sec`, 옛 env 없음) | 120 | 정수 0–86400초. slot이 모두 찼을 때, slot을 받은 세션이 turn이 끝나도 그 slot을 지키는 가장 긴 시간이다. slot을 예약한 때부터 센다. 0이면 turn이 끝날 때마다 기다리는 다른 일과 차례를 다시 겨룬다. 쉬는 worker를 떼는 시간과는 다른 설정이다 | 이 시간이 지난 뒤 turn이 끝났을 때 차례가 앞서는 세션이 기다리면 worker가 내려가고 slot을 넘긴다. 넘긴 세션의 다음 turn은 `queued`로 남아 차례를 기다렸다가 checkpoint에서 이어 간다(다음 답이 다시 붙는 시간만큼 늦는다). 도는 turn은 끊지 않는다. 값을 읽지 못하면 worker에 새 turn을 넘기지 않는다(재시도할 수 있는 503) |
-| 긴 턴 시간 (`queue_long_turn_sec`, 옛 env 없음) | 300 | 정수 1–604800초. 최근 24시간 안에 마지막으로 끝난 turn이 이만큼 돌았으면 그 세션을 긴 일로 본다. turn 끝에서도, 줄에서 기다릴 때도 같다. 턴 양보도 이만큼 넘게 돈 turn에만 요청한다. scheduler와 api가 같은 값을 읽는다 | 긴 일은 기다리는 짧은 일이 있을 때만 그 뒤에 선다. 그 turn은 끊지 않는다. 값을 읽지 못하면 scheduler는 새 worker를 띄우지 않고, api는 worker에 새 turn을 넘기지 않는다(재시도할 수 있는 503) |
-| 턴 양보 (`turn_yield_enabled`, 옛 env 없음) | 켜짐 (`true`) | `true`·`false`. 켜면 slot이 모두 찼을 때, 긴 턴 시간 넘게 돈 turn이 10초 넘게 기다린 다른 주인의 짧은 세션에 slot을 내준다. slot이 비면 차례에서 다른 주인의 세션이 뽑히는 경우에만 요청한다. 꺼져 있으면 어느 turn에도 요청하지 않는다. slot이 남는 설치에서는 달라지는 것이 없다 | 요청받은 turn은 보내던 모델 요청을 마친 뒤 다음 도구 호출 앞에서 멈추고 `interrupted`(`slot_yielded`)로 끝난다. checkpoint를 남기고 worker가 내려가 slot이 기다리던 세션으로 간다. 일은 slot이 다시 나면 같은 주인의 새 `queued` turn이 사람 없이 checkpoint에서 이어 간다. 도구를 부르지 않는 turn, background task가 있는 turn, checkpoint를 남길 수 없는 turn은 멈추지 않는다. 자리 지키는 시간(`queue_slot_hold_sec`)보다 일찍 요청하지 않는다. 이어 가는 turn은 새 turn이라 턴 시간(`MAX_TURN_SECONDS`)을 처음부터 다시 센다. 값을 읽지 못하면 어느 turn에도 요청하지 않는다 |
-| 대화 칸 (`conversation_cells`, 옛 env 없음) | 8 | 읽지 않는다. 대화 turn을 몇 개 함께 돌릴지는 대화 runtime이 제 메모리에 맞춰 정하고, 판단(M1)은 egress proxy의 동시 호출 줄과 provider의 줄에서만 기다린다. API는 이 키를 보내도 받고(200) 아무것도 바꾸지 않으며, 화면에는 이 칸이 없다. 다음 릴리스에서 계약에서 빠지고, DB에 저장된 값은 두 릴리스 규칙을 따른다. 옛 이름 `conversation_slots`로 보내는 API 요청은 그대로 거절된다 | 없음. 판단은 대화 turn 수와 상관없이 돌고, 대화 turn은 판단 수와 상관없이 runtime이 자리가 나는 대로 받아 간다 |
-| 입력 보관 (`STORAGE_LIMIT_BYTES`) | 1073741824 (1 GiB) | 정수 1–9007199254740991 bytes. 설치 전체가 보존하는 입력 message의 UTF-8 bytes. event·checkpoint object·worker 디스크는 세지 않는다(디스크는 workspace quota가 맡는다) | `413 STORAGE_LIMIT_EXCEEDED`, `retryable:false` |
-| 작업 공간 용량 (`WORKSPACE_ENFORCE`) | `warn` | `warn`·`fail`·`off`. worker의 workspace가 quota를 넘었을 때 할 일이다. worker는 claim할 때 값을 받으므로, 이미 돌고 있는 worker는 받은 값을 계속 쓴다 | `warn`은 로그 `worker.turn.workspace_quota_exceeded`만 남기고, `fail`은 넘은 turn을 멈추며, `off`는 재지 않는다. `EXECUTION_WORKSPACE_QUOTA=off`인 Docker 설치의 worker는 이 값과 상관없이 `fail`로 돈다 |
-| 체크포인트 저장본 (`checkpoint_workspace_limit_bytes`, 옛 env 없음) | 10737418240 (10 GiB) | 정수 268435456(256 MiB)–1099511627776(1 TiB) bytes. checkpoint 하나가 붙드는 작업 공간의 양이다. git bundle 사슬과 커밋하지 않은 파일(untracked)을 더하고, 내용이 같은 파일은 경로가 여럿이거나 앞 checkpoint가 이미 올린 것이어도 한 번만 센다. `.gitignore`가 무시하는 파일은 저장하지 않는다. worker는 claim할 때 값을 받고, control plane은 checkpoint를 확정할 때 그때의 값으로 다시 잰다 | 그 checkpoint를 저장하지 않는다. worker는 세션을 내려놓지 않고 자리(실행 슬롯)를 계속 쓰며, 세션의 Slack 스레드에 한 번 알린다. 커밋한 내용의 bundle이 256 MiB를 넘을 때도 같다. 큰 파일을 지우거나 작업 공간 밖으로 옮기고(큰 파일을 커밋했다면 그 커밋도 되돌리고) 다음 checkpoint가 저장되면 풀린다 |
-| 세션 기록 보관: 보관까지 쉰 기간 (`SESSION_ARCHIVE_AFTER_DAYS`) | 180 | 0(끔) 또는 정수 30–3650일. 마지막 활동이 이보다 오래된 세션의 이벤트를 보관 job이 bucket의 object로 옮긴다. job은 실행마다 DB에서 읽는다([세션 이벤트 보관](/run-server/self-hosting/reference/storage#세션-이벤트-보관)) | 해당 없음 |
-| 세션 기록 보관: 보관 작업이 할 일 (`SESSION_ARCHIVE_DRY_RUN`) | 세기만 함 (`true`) | 세기만 함·실제로 옮김. 세기만 하면 옮길 수만 로그에 남긴다. 화면은 API의 object store 설정으로 보아 보관할 수 없는 설치이면 그렇다고 알린다 | 해당 없음 |
-| 멈춘 세션의 작업 공간 (`EXECUTION_WORKSPACE_STOPPED_TTL_SEC`) | 86400 (하루) | 정수 0–315360000초(3650일). `stopped` 세션의 workspace(Docker volume, Kubernetes PVC)를 stop한 때부터 남겨 두는 시간이다. 0이면 다음 회수 때 바로 회수한다. scheduler가 회수할 때마다 DB에서 읽는다([worker 작업 공간](/run-server/self-hosting/reference/storage)) | scheduler가 workspace를 회수하고, 다음 resume은 checkpoint에서 복원한다 |
-| 일시 정지한 세션의 작업 공간 (`EXECUTION_WORKSPACE_PAUSED_TTL_SEC`) | 86400 (하루) | 정수 0–315360000초(3650일). resume이 받아들일 checkpoint가 있는 `paused` 세션의 workspace를 pause한 때부터 남겨 두는 시간이다 | 멈춘 세션과 같다 |
-| park 대기 (`pending_request_park_after_sec`, 화면 없음) | 300 | 정수 1–604800초. 승인 대기 checkpoint가 있는 승인·질문 요청이 등록한 때부터 이만큼 답을 받지 못하면 그 turn을 park하고 worker를 내려놓는다. slot이 모두 찼고 slot이 나면 뜰 세션이 기다리면 이 시간을 기다리지 않고 바로 park한다. 기다리는 세션이 모두 그 turn과 같은 주인의 세션이면 그러지 않는다. 사람이 요청하지 않은 turn(API 키, Slack 봇, 에이전트)은 바로 park한다. 세션의 `permission_wait`는 줄이기만 한다 | park한 세션은 `paused`(답을 기다림)가 되고 slot을 돌려준다. 묶음의 마지막 답이 turn을 잇고, 그 세션은 다시 차례를 기다려 slot을 받는다. 묶음의 요청이 답 없이 모두 만료되면 세션은 slot 없이 멈춘 채 남고, 사람이 늦게 답하거나 새 메시지를 보내거나 resume하면 잇는다. 작업은 열린 채로 두고, 요청자에게 세션 스레드의 줄이나 Slack DM으로 알린다. 사람이 넘겨받은 pause는 사람의 resume을 기다린다 |
-| park 뒤 수명 (`parked_request_ttl_sec`, 화면 없음) | 604800 (7일) | 정수 1–604800초. park된 요청이 등록한 때부터 답을 받는 기간이다. 세션의 `permission_wait`는 줄이기만 한다 | 답이 없는 요청은 만료되고 세션은 일시 정지한 채 남는다. 사람이 늦게 답하거나, 새 메시지를 보내거나, 다시 시작하면 잇는다 |
-| Slack 이벤트 전체 (`slack_events_global_per_minute`, 화면 없음) | 1000 | 정수 1–100000. api 프로세스 하나가 1분에 받는 서명이 맞는 Slack 이벤트 수(모든 에이전트 합). 서명이 틀린 요청은 세지 않는다 | `429 RATE_LIMITED`와 `Retry-After`. Slack이 다시 보낸다 |
-| Slack 이벤트 에이전트 (`slack_events_agent_per_minute`, 화면 없음) | 600 | 정수 1–100000. 에이전트 하나에 온 사람의 글과 그 에이전트 앱 자신의 글을 1분에 센 수 | Slack 이벤트 전체와 같다 |
-| Slack 이벤트 봇 (`slack_events_bot_per_minute`, 화면 없음) | 120 | 정수 1–100000. 에이전트 하나에 온 다른 봇의 글을 1분에 센 수. 사람의 글과 따로 세므로 봇 글이 몰려도 사람의 멘션은 429를 받지 않는다 | Slack 이벤트 전체와 같다 |
-| 작업 제안이 열린 시간 (`task_proposal_open_sec`, 화면 없음) | 86400 (하루) | 정수 60–2592000초(30일). 에이전트가 Slack 스레드에 낸 작업 제안의 **시작** 버튼을 누를 수 있는 시간이다. 제안을 낼 때 읽으므로, 바꾸면 그 뒤에 낸 제안부터 닿는다 | reconciler가 제안을 `expired`로 닫고, Slack role이 그 글에서 **시작** 버튼을 지우고 기한이 지났다는 줄을 단다. 아직 Slack에 올리지 못한 제안은 올리지 않는다 |
-| pass마다 닫는 작업 제안 (`task_proposals_closed_per_pass`, 화면 없음) | 50 | 정수 1–10000. reconciler가 pass 하나(10초마다)에 닫는 기한 지난 제안의 수다. pass마다 읽는다 | 남은 제안은 다음 pass에서 닫는다. 그동안 **시작**을 누르면 기한이 지났다고 답한다 |
+| 설정 (키 / 옛 env) | 기본값 | 범위·단위 | 초과·차단 시 동작 |
+| --- | --- | --- | --- |
+| 사람 응답 (`PENDING_REQUEST_TTL_SEC`) | `1800` | `1`–`604800`초 | 미응답 비-park 요청 만료 종료 |
+| 턴 시간 (`MAX_TURN_SECONDS`) | `3600` | `1`–`604800`초 | 다음 도구 앞 `interrupted(ran_long)` 후 새 `queued` 턴으로 자동 연속 |
+| 멈춘 턴 (`turn_stall_after_sec`) | `1800` | `60`–`604800`초 | 모델·도구 출력 없으면 `failed(turn_stalled)` |
+| 모델 요청 재시도 (`PROVIDER_MAX_RETRIES`) | `2` | `0`–`10`회 | 소진 시 `failed(api_error)` (`WORKER_PROVIDER_MAX_RETRIES` → `CLAUDE_CODE_MAX_RETRIES`) |
+| 쉬는 작업자 (`worker_idle_sec` / `WORKER_IDLE_TIMEOUT_SEC`) | `1800` | `60`–`7200`초 | 입력 없는 worker 종료 후 슬롯 반환 |
+| 세션 비용 (`SESSION_COST_LIMIT_USD`) | `25` | `0` 초과 `1000000` 이하 USD | `BUDGET_EXCEEDED`, 새 턴 보류 및 슬롯 반환 |
+| 세션 토큰 (`SESSION_TOKEN_LIMIT`) | `0` (토큰 수는 보지 않음) | `0`–`9007199254740991` 토큰 | `BUDGET_EXCEEDED`, 세션 비용과 동일 처리 |
+| 먼저 내주는 기준 (`queue_owner_share_percent`) | `10` | `1`–`100`% | 기준 초과 소유자가 슬롯 부족 시 턴 끝에 우선 양보 |
+| 자리 지키는 시간 (`queue_slot_hold_sec`) | `120` | `0`–`86400`초 | 경과 후 턴 종료 시 대기 세션에 슬롯 전환 |
+| 긴 턴 시간 (`queue_long_turn_sec`) | `300` | `1`–`604800`초 | 최근 `24`시간 마지막 턴이 넘으면 짧은 세션 뒤에 배치 |
+| 턴 양보 (`turn_yield_enabled`) | `true` | `true`·`false` | 슬롯 포화 시 긴 턴이 `interrupted(slot_yielded)` 후 양보 |
+| 입력 보관 (`STORAGE_LIMIT_BYTES`) | `1073741824` (`1` GiB) | `1`–`9007199254740991` bytes | `413 STORAGE_LIMIT_EXCEEDED`(`retryable:false`) |
+| 작업 공간 용량 (`WORKSPACE_ENFORCE`) | `warn` | `warn`·`fail`·`off` | `warn` 로그, `fail` 턴 중지, `off` 미측정 |
+| 체크포인트 저장본 (`checkpoint_workspace_limit_bytes`) | `10737418240` (`10` GiB) | `268435456`–`1099511627776` bytes | checkpoint 미저장 및 Slack 스레드 경고 |
+| 세션 기록 보관: 보관까지 쉰 기간 (`SESSION_ARCHIVE_AFTER_DAYS`) | `180` | `0`(끔) 또는 `30`–`3650`일 | 경과 세션 이벤트를 bucket으로 보관([세션 이벤트 보관](/run-server/self-hosting/reference/storage#세션-이벤트-보관)) |
+| 세션 기록 보관: 보관 작업이 할 일 (`SESSION_ARCHIVE_DRY_RUN`) | `true` (세기만 함) | `true`·`false` | `true`면 대상 수만 기록 |
+| 체크포인트 정리 시험 실행 (`CHECKPOINT_GC_DRY_RUN`) | `false` | `true`·`false` | `true`면 삭제 없이 대상만 집계([checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc)) |
+| 상태 맞추기 시험 실행 (`RECONCILER_DRY_RUN`) | `false` | `true`·`false` | `true`면 DB 변경 없이 로그만 기록([세션 복구](/run-server/self-hosting/recover#1-멈춘-세션-복구)) |
+| 끝난 세션의 Slack 스레드 연결 (`SLACK_ROLE_CLOSE_LINKS`) | `true` | `true`·`false` | `true`면 닫힌 세션 스레드 연결 해제 |
+| 안 쓰는 세션 정리 (`session_cleanup_after_days`) | `0` (꺼짐) | `0`(끔) 또는 `30`–`3650`일 | `7`일 전 알림 → 숨김 → `7`일 후 purge([안 쓰는 세션 정리](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리)) |
+| 멈춘 세션의 작업 공간 (`EXECUTION_WORKSPACE_STOPPED_TTL_SEC`) | `86400` (`1`일) | `0`–`315360000`초 | 경과 후 scheduler가 workspace 회수([저장소](/run-server/self-hosting/reference/storage)) |
+| 일시 정지한 세션의 작업 공간 (`EXECUTION_WORKSPACE_PAUSED_TTL_SEC`) | `86400` (`1`일) | `0`–`315360000`초 | 복원 가능한 `paused` 세션 workspace 회수 |
+| 새 작업 공간 보호 (`EXECUTION_WORKSPACE_GC_MIN_AGE_SEC`) | `3600` (`1`시간) | `0`–`315360000`초 | 미만 연령 workspace는 회수 후보 제외 |
+| 이벤트 다시 보내기 묶음 (`SSE_REPLAY_MAX_BYTES`) | `1048576` (`1` MiB) | `1`–`16777216` bytes | 스트림이 따라잡을 때 이 크기씩 나눠 보낸다 |
+| 트레이스 내용 (`TRACE_CONTENT_MODE`) | `full` | `full`·`metadata` | `metadata`면 프롬프트·답변·도구 입출력 제외 |
+| 트레이스 내용 하나의 크기 (`TRACE_CONTENT_MAX_BYTES`) | `32768` | `1`–`1048576` bytes | span 속성 하나 최대 바이트 |
+| 트레이스 요청 하나의 크기 (`TRACE_INGEST_MAX_REQUEST_BYTES`) | `4194304` (`4` MiB) | `1`–`67108864` bytes | 초과 시 `413` |
+| 작업자 하나의 1분 트레이스 (`TRACE_INGEST_MAX_BYTES_PER_MIN`) | `33554432` (`32` MiB) | `1`–`1073741824` bytes | 창 종료까지 `429` + `Retry-After` |
+| 트레이스 하나의 크기 (`TRACE_MAX_BYTES_PER_TRACE`) | `20971520` (`20` MiB) | `1`–`1073741824` bytes | 초과 후 span은 내용 제외하고 수신 |
+| 웹 입력의 Slack 글 기다림 (`SLACK_ROLE_INPUT_HOLD_SEC`) | `3600` (`1`시간) | `1`–`86400`초 | 경과 시 보류 줄 `failed(input_unplaced)` |
+| 작업 중 답글의 판단 기다림 (`SLACK_ROLE_TASK_REPLY_WAIT_SEC`) | `30` | `0`–`3600`초 | 경과 시 작업 세션으로 바로 전달 |
+| 새 패키지 버전 보류 (`PACKAGES_MIN_RELEASE_AGE_DAYS`) | `7` | `0`–`3650`일 | 미만 버전은 목록 제외 및 `403` 거절([실행 격리](/run-server/self-hosting/explanation/isolation)) |
+| park 대기 (`pending_request_park_after_sec`, API 전용) | `300` | `1`–`604800`초 | 미응답 시 턴 park 후 슬롯 반환 |
+| park 뒤 수명 (`parked_request_ttl_sec`, API 전용) | `604800` (`7`일) | `1`–`604800`초 | 만료 시 요청 종료, 세션 `paused` 유지 |
+| Slack 이벤트 전체 (`slack_events_global_per_minute`, API 전용) | `1000` | `1`–`100000`/분 | `429 RATE_LIMITED` + `Retry-After` |
+| Slack 이벤트 에이전트 (`slack_events_agent_per_minute`, API 전용) | `600` | `1`–`100000`/분 | `429 RATE_LIMITED` + `Retry-After` |
+| Slack 이벤트 봇 (`slack_events_bot_per_minute`, API 전용) | `120` | `1`–`100000`/분 | `429 RATE_LIMITED` + `Retry-After` |
+| 작업 제안이 열린 시간 (`task_proposal_open_sec`, API 전용) | `86400` (`1`일) | `60`–`2592000`초 | 만료 시 `expired` 처리 및 시작 버튼 제거 |
+| pass마다 닫는 작업 제안 (`task_proposals_closed_per_pass`, API 전용) | `50` | `1`–`10000`건 | 잔여 제안은 다음 `10`초 pass에서 종료 |
+| 패키지 다운로드 주소 (`packages_redirect_hosts`) | 빈 목록 | `host:port` `0`–`256`개 | 목록 밖·사설 redirect와 Git LFS 요청 `502` |
 
-세션은 받은 메시지를 몇 개든 그 세션의 줄에 받은 차례로 세운다. 앞 turn이 끝나면 다음 turn이 돈다. 쌓인 메시지가 쓰는 자리는 입력 보관 한도가 막는다. 메시지 수를 막는 키는 없다. 옛 키 `queued_input_limit_per_session`은 지워졌다. 이 키를 담은 `PATCH /v1/installation-config`는 `400 BAD_REQUEST`를 받고, 전에 저장한 값은 DB에 남지만 읽는 곳이 없다. 옛 env `QUEUED_INPUT_LIMIT_PER_SESSION`도 migrate가 더는 옮기지 않으니 설정에서 지운다.
-
-옛 키 `queue_long_share_percent`는 지워졌다. 긴 일은 기다리는 짧은 일이 있을 때만 그 뒤에 서므로 이 값을 읽는 곳이 없었다. 이 키를 담은 `PATCH /v1/installation-config`는 `400 BAD_REQUEST`를 받고, 전에 저장한 값은 DB에 남지만 읽는 곳이 없다.
-
-`queue_long_session_sec`와 `turn_yield_after_sec`도 화면에서 빠졌다. 긴 일은 마지막 turn 하나로만 가르고, 양보는 긴 턴 시간 넘게 돈 turn에 요청하므로 두 값을 읽는 곳이 없다. API는 두 키를 받아 저장하고, 두 릴리스 뒤에 지운다.
-
-Slack 이벤트 세 키도 아직 화면에 칸이 없어 `PATCH /v1/installation-config`로만 저장한다. 세 수는 api 프로세스(replica)마다 따로 센다. 이벤트는 서명을 확인한 뒤에만 세고, 자기 통(에이전트 또는 봇)과 전체 통이 모두 받을 때만 센다. 이와 따로, 그 api 프로세스가 아직 찾은 적 없는 에이전트의 서명 비밀을 DB에서 읽는 일(모르는 에이전트 ID로 온 요청 등)은 프로세스마다 1분에 1,000번까지이고, 넘으면 429다. 찾은 적 있는 에이전트의 비밀은 캐시 시간(60초)이 지나 다시 읽어도 이 수에 세지 않는다. 이 수는 설정이 아니다.
-
-park 두 키는 아직 화면에 칸이 없어 `PATCH /v1/installation-config`로만 저장한다. park 대기가 사람 응답 기간보다 짧고 사람 응답 기간이 park 뒤 수명보다 길지 않을 때만 요청이 park 시각을 받는다. 그렇지 않으면 요청은 사람 응답 기간까지 기다리다 만료된다. park 시각을 받은 요청은 worker가 내려가며(drain) park한 turn에서도 park 뒤 수명까지 답을 받는다. park 시각을 받지 않은 요청은 drain park 뒤에도 사람 응답 기간에 끝난다.
-
-park 시각을 받지 못하는 요청은 사람 응답 기간(기본 30분)에 거절로 닫힌다. 승인 대기 checkpoint를 남기지 못한 요청, `auto` 모드에서 분류기가 거절해 사람에게 묻는 호출, park를 모르는 옛 worker의 요청이 그렇다. worker가 park를 끝내 거절한 turn의 요청도 같다.
-
-옛 키 `timed_park_enabled`는 park를 켜고 끄던 키다. park는 이제 늘 켜져 있고 끄는 설정은 없다. 이 키는 지워졌다. 이 키를 담은 `PATCH /v1/installation-config`는 `400 BAD_REQUEST`를 받고, 전에 저장한 값(`false` 포함)은 DB에 남지만 읽는 곳이 없어 park를 끄지 못한다.
-
-옛 키 `judgment_buffer_limit_per_channel`(화면 없음, 기본 100)은 에이전트가 채널마다 판단 버퍼에 두는 엿들은 글의 수였다. 넘으면 오래된 글부터 판단 없이 지웠다. 이제 개수로도 시간으로도 지우지 않는다. 판단 버퍼의 글은 몇 개든 판단이나 따라잡기가 읽을 때까지 남고, 판단 없이 지우는 것은 아래 `JUDGMENT_BUFFER_DISK_MB`의 디스크가 찼을 때뿐이다. 이 키는 지워졌다. 이 키를 담은 `PATCH /v1/installation-config`는 `400 BAD_REQUEST`를 받고, 전에 저장한 값은 DB에 남지만 읽는 곳이 없다. 버린 글 수를 적던 DB 표는 뒤의 릴리스에서 지운다.
-
-과금하는 연결(`billing: none`이 아닌 연결)에서는 단가를 모르는 모델을 부르지 않는다. 단가 미상 호출에는 금액을 붙일 수 없어 비용 상한이 그 호출을 세지 못하기 때문이다(아래 "사용량과 비용 계측"). 세션은 단가 미상 모델로 여는 호출을 `BUDGET_EXCEEDED`로 거절하고 아무것도 잡지 않는다. 요청한 모델의 단가를 알아도 답이 단가 미상 모델을 대면 그 호출은 단가 미상으로 표시되고, 그 세션은 다음 모델 호출부터 단가를 아는 모델의 것까지 거절한다. 판정은 호출을 열 때 하므로, 이미 열려 있던 호출은 그대로 끝난다. 새 turn의 dispatch는 이 판정으로 막지 않으므로, 이렇게 멈춘 세션의 turn은 시작한 뒤 첫 호출에서 실패한다. 단가를 아는 모델만 부르고, 단가 미상으로 표시된 호출도 단가 미상 모델로 열린 예약도 없는 세션은 이 판정으로 거절되지 않는다. 과금 없음 연결의 호출은 판정하지 않는다. 이 거절은 비용·토큰 상한의 거절과 다른 이유로 세션 상세에 보인다(`attention.session_limit`: `unknown_price_tokens`. 비용·토큰 상한은 `spend`). 세션이 비용·토큰 상한에 닿았거나 앞서 예산 계정에 거절된 적이 있으면 세션 상세는 그쪽을 먼저 보인다. 올려서 풀 설정은 없다. 단가를 아는 모델로 새 세션을 시작하거나, 과금하지 않는 자체 호스팅 모델이면 admin이 비용 집계를 하지 않는 연결([모델 연결](/run-server/self-hosting/model-connections)의 `billing: none`)을 추가해 쓴다.
-
-세션 밖의 대화 호출(채널 판정, 채널 요약 접기)과 대화 턴의 호출도 과금하는 연결에서는 단가 미상 모델을 부르지 않는다. 단가 미상 모델로 요청한 호출은 발급할 때(대화 턴의 호출은 proxy가 새 exchange를 물을 때) 거절되고 아무것도 잡지 않는다. 호출이 잡히는 예산 계정(사람이나 팀)의 그 달(UTC)에 단가 미상으로 표시된 호출이 있으면, 그 계정의 대화 호출은 단가를 아는 모델의 것까지 다음 달 1일(UTC)까지 거절된다. 계정 없이 잡히는 호출(팀이 없는 에이전트의 호출)은 에이전트의 그 달로 본다. 대화 턴의 호출은 `BUDGET_EXCEEDED`로 거절되고, 아직 판단하지 않은 턴은 판단 없이 끝난다(이미 판단한 턴은 그 판단이 남는다). 이전 릴리스가 단가 미상 모델로 잡아 둔 호출은 쓰이지 않고 풀리면 더는 세지 않는다. 단가를 아는 모델만 요청하고 단가 미상 호출을 한 번도 하지 않은 계정은 이 판정으로 거절되지 않는다. 과금 없음(`billing: none`) 연결의 호출은 판정하지 않는다. 이렇게 거절된 멘션 턴의 Slack 스레드에는 요청한 모델의 단가를 모르거나 그 달 그 예산에 비용을 셀 수 없는 호출이 있어 비용을 셀 수 없어 부르지 않았다는 안내가 붙는다. 앞의 경우에는 단가를 아는 모델로 바꾸거나 워크스페이스 admin에게 문의하라고, 뒤의 경우에는 다음 달 1일(UTC)에 풀린다고 알린다. 예산 한도를 올려도 풀리지 않으므로 한도를 올리라는 말은 없다. 웹의 에이전트 › 대화 탭은 그 턴의 거절 이유(`refusal`)를 한 줄로 보인다.
-
-턴 시간·모델 요청 재시도는 scheduler가 pass마다 읽어, 그 pass가 예약하는 launch에 고정한다. worker는 고정된 값으로 뜬다. 값을 바꾸면 다른 값으로 뜬 worker 가운데 쉬고 있는 것은 바로 내려가고, turn을 돌고 있는 것은 받은 값으로 그 turn을 마친 뒤 내려간다. 세션의 다음 launch가 새 값을 받는다([turn 시간과 재시도를 바꿀 때](/run-server/self-hosting/explanation/isolation#turn-시간과-재시도를-바꿀-때)).
-
-**쓸 수 있는 값이 없을 때.** 옮겨 오지 못한 env 값(범위 밖)이나 이 릴리스가 받지 않는 저장값이 있는 키는 막힌다. 기본값으로 돌지 않는다. 그 키를 읽는 일만 거절되고, 화면은 그 칸에 안내를 보이며, 값을 저장하면 풀린다. 설정을 60초 넘게 읽지 못할 때(DB 장애)도 모든 키가 같다.
-
-- 사람 응답: 새 권한 요청·질문의 등록이 `503 BACKEND_UNAVAILABLE`(`retryable:true`)로 거절된다. worker가 다시 보낸다.
-- 세션 비용·토큰·입력 보관: 세션 생성과 메시지 접수가 `503 BACKEND_UNAVAILABLE`로 거절된다. 이미 받은 요청을 같은 `Idempotency-Key`로 다시 보내면 저장된 응답을 그대로 받는다. 이 세 값과 턴 시간·재시도를 보여 주는 `GET /v1/limits`와 `GET /v1/sessions/{id}/usage`도 그중 하나가 막히면 `503`이다. 세션 비용·토큰은 그 밖에도 막는다. scheduler는 launch만 건너뛰고(로그 `Launches skipped: the session limits cannot be read`) 종료·workspace 회수는 계속한다. worker의 claim·다음 입력·provider 호출 열기·finalize는 `503`(재시도)을 받는다. 이미 연 provider 호출을 다시 여는 것과 이미 끝난 finalize의 답은 그대로 받는다. metrics는 launch 대기열 gauge(`werft_launch_queue_*`)를 비운다.
-- 작업 공간 용량·체크포인트 저장본: worker의 claim이 `503`을 받아 세션이 시작되지 않는다.
-- Slack 이벤트 한도: 서명이 맞는 Slack 이벤트가 `503`을 받고 Slack이 다시 보낸다.
-- 턴 시간·모델 요청 재시도: scheduler가 새 launch를 예약하지 않는다(로그 `Launches skipped: the worker limits cannot be read`). 값이 고정되기 전에 예약된 launch는 다시 만들지 않고 지금 자원을 둔다(로그 `Launch held: the worker limits it would start with cannot be read`). 값이 고정된 launch와 떠 있는 worker는 그 값으로 계속 돌고, 종료·workspace 회수도 계속한다.
-- 멈춘·일시 정지한 세션의 작업 공간: 둘 중 하나라도 막히면 scheduler는 `stopped`·`paused` 세션의 workspace를 새로 회수하지 않는다(로그 `Workspace TTLs cannot be read; keeping every stopped and paused session's workspace`). 끝난 세션의 workspace와 앞선 회수가 마치지 못한 것은 계속 회수하고, launch도 그대로 한다.
-
-**비용·토큰 상한은 provider 호출 하나하나에도 걸린다.** egress proxy는 세션의 과금되는 provider 호출(엔진과 세션 제목의 `/v1/messages`)을 보내기 전에 API에 그 호출을 연다. `count_tokens`와 판정(Decisions) 호출은 이 원장에 열지 않는다. API는 세션의 누적 비용·토큰에, 아직 끝나지 않은 호출들의 예약과 이번 호출의 예약을 더한다. 그 합이 상한에 닿으면 `403 BUDGET_EXCEEDED`로 거절하고, proxy는 그 호출을 provider로 보내지 않는다. 예약은 요청 바이트 수를 입력 token으로 보고 가장 비싼 cache write 단가(Claude 2배, OpenAI 2.5배)로 매기고, 출력은 요청의 출력 상한(`max_tokens`) 전체로 매긴다. 단가가 정해진 프롬프트 길이에 끝이 있는 모델(옛 Claude 모델은 200,000 token, OpenAI 모델은 그 카드의 길이)은 바이트로 센 입력이 그보다 길어도 비용 예약을 그 길이로 매긴다(토큰 예약은 바이트를 그대로 센다). 정산에서 보고된 프롬프트가 그 길이를 넘었으면 그 호출은 단가 미상으로 표시된다. `claude-sonnet-5`나 `gpt-5.5` 호출 하나에 대략 1–2달러다.
-
-- 세션은 상한보다 호출 하나의 예약만큼 일찍 멈춘다. 세션 비용 한도가 호출 하나의 예약보다 작으면 첫 호출부터 거절된다.
-- 내린 한도는 실행 중인 세션의 다음 provider 호출부터 걸린다. 올린 한도는 실행 중인 worker에는 다음 claim에서 닿는다(worker가 claim 때 남은 예산을 SDK `maxBudgetUsd`로 받기 때문이다).
-- 세션에 기록되는 비용은 예약이 아니라 provider가 알린 사용량이다. 사용량 보고가 끝내 실패한 호출은 그 예약을 계속 센다.
-- API가 5초 안에 호출을 열지 못하면 proxy는 호출을 보내지 않고 `503`으로 답한다. 엔진은 다시 시도한다.
-- 상한은 추정이다. 긴 응답 하나는 그 호출의 예약까지 갈 수 있다.
+- **턴 시간·재시도·쉬는 작업자 반영 시점**: `MAX_TURN_SECONDS`(`WORKER_MAX_TURN_SEC`)와 `PROVIDER_MAX_RETRIES`는 launch에 고정되므로 바꾸면 쉬는 worker는 즉시, 도는 worker는 현재 턴 종료 후 교체된다([실행 격리](/run-server/self-hosting/explanation/isolation#turn-시간과-재시도를-바꿀-때)). 반대로 `worker_idle_sec`(`WORKER_IDLE_TIMEOUT_SEC`)은 launch에 고정하지 않아 새로 뜨는 worker부터 적용되며 떠 있는 worker는 교체하지 않는다. Kubernetes에서 새 Pod가 자리가 없어 못 뜨면 대기 시간 전이라도 가장 오래 쉰 worker를 내린다. `turn_stall_after_sec`은 다음 턴부터 적용된다.
+- **대기열·park·Slack 이벤트 수**: 세션 입력 대기열은 개수를 막지 않으며(`QUEUED_INPUT_LIMIT_PER_SESSION` 미사용) `STORAGE_LIMIT_BYTES`로만 막는다. `pending_request_park_after_sec`·`parked_request_ttl_sec`과 Slack 이벤트 세 키는 `PATCH /v1/installation-config`로만 설정한다(Slack 이벤트 수는 API replica별 집계, 미등록 에이전트 서명 조회는 분당 `1000`회 고정).
+- **단가 미상 모델 차단과 호출별 예산 예약**: 과금 연결(`billing: none` 제외)에서는 단가 미상 모델 호출을 `BUDGET_EXCEEDED`(`unknown_price_tokens`)로 거절한다. egress proxy는 각 `/v1/messages` 호출 전에 요청 바이트와 `max_tokens`로 보수적 예약을 열어 예산을 넘는지 검사한다(API가 `5`초 안에 답하지 않으면 `503`).
+- **설정을 읽지 못할 때(fail-closed)**: 범위 밖 이전 값이나 `60`초 초과 DB 장애로 키가 막히면 기본값으로 돌아가지 않고 해당 기능만 거부한다(`503 BACKEND_UNAVAILABLE`, 트레이스 내용은 `metadata`로 강등, 루프 역할은 pass 실패 후 `3`회 연속 시 재시작). 콘솔에서 유효 값을 저장하면 해제된다.
 
 ## scheduler·worker 컨테이너·egress 설정
 
-scheduler가 worker 컨테이너를 만들 때 읽는 값이다. 없으면 기본값을 쓰고, 형식이 틀리면 기동하지 않는다. user, HOME·workspace 경로, tmpfs 크기, credential 포트, stop timeout은 `werft.isolation` 지문에 들어간다([실행 기반과 worker 격리](/run-server/self-hosting/explanation/isolation)). 그래서 바꾸면 실행 중인 worker가 교체된다. CPU·메모리·PID 한도는 다음 launch부터 적용된다.
+scheduler가 worker 컨테이너를 만들 때 읽는 값이다. user, HOME·workspace 경로, tmpfs 크기, credential 포트, 정지 유예는 `werft.isolation` 지문에 포함되어 변경 시 실행 중 worker가 교체된다([실행 격리](/run-server/self-hosting/explanation/isolation)). `WORKER_MEMORY_MB`와 `MAX_TRANSCRIPT_BYTES`의 관계는 [용량 계획](/run-server/self-hosting/capacity)을 본다.
 
-`WORKER_MEMORY_MB`는 transcript 상한(`MAX_TRANSCRIPT_BYTES`)과 함께 정한 값이다. 둘의 관계, 노드당 세션 수, 바꾸는 방법은 [용량 관리](/run-server/self-hosting/capacity)에 있다.
-
-scheduler는 `WORKER_IMAGE`와 `WORKER_IMAGE_RUNTIME`으로 현재 이미지를, `WORKER_IMAGE_PREVIOUS`와 `WORKER_IMAGE_PREVIOUS_RUNTIME`으로 직전 릴리스 이미지를 받는다. 런타임 값은 API와 같은 값이다(위 API 설정). 직전 이미지는 두 값을 함께 설정하고, 하나만 있으면 기동하지 않는다. `WORKER_IMAGE_RUNTIME`이 없으면 모든 launch가 `WORKER_IMAGE`로 뜬다. 설정하면 launch마다 세션의 checkpoint 포인터가 기록한 조합(engine·SDK·CLI·profile digest scheme)과 같은 이미지를 고르고, 둘 다 맞으면 현재 이미지를 쓴다. 새 세션, checkpoint가 없는 세션, 조합을 기록하지 않은 옛 checkpoint는 세션 엔진의 가장 새 이미지(현재 이미지, 그 엔진을 직전 이미지만 돌리면 직전 이미지)로 뜬다. 그 엔진의 이미지가 없으면 slot을 쓰지 않고 기다린다. 어느 이미지와도 맞지 않는 세션은 worker를 띄우지 않고 `recovery_required`(`incompatible_checkpoint`)로 멈추며, 세션 이벤트 `checkpoint_restore_failed`에 `detected_at: "launch"`가 남는다. `retry_restore`로 다시 시도할 수 있다.
-
-**이미지 목록(`WORKER_IMAGES`).** 위 네 값 대신 JSON 배열 하나로 이미지를 줄 수도 있다. 원소는 `{"image": "<repository>@sha256:<digest>", "runtime": {…}, "released_at": "2026-11-10T00:00:00Z"}`이고, 엔진마다 가장 새 이미지부터 적는다. 엔진마다 철회되지 않은 첫 원소가 그 엔진의 새 세션 이미지이고, 나머지는 그 조합으로 봉인된 checkpoint를 이어 받는다. 고르는 규칙은 위와 같다. `runtime`은 images.yml의 값을 그대로 넣고, `released_at`은 같은 엔진의 원소끼리 배열 순서대로 엄격히 줄어야 한다(같거나 거꾸로면 기동하지 않는다). 태그 참조, 같은 digest 두 번, 모르는 필드, 한 엔진에 철회되지 않은 이미지가 셋 이상인 목록도 기동하지 않는다. `WORKER_IMAGES`와 위 네 값을 함께 주면 기동하지 않는다. scheduler·API·slack role이 같은 값을 읽고, workspace quota helper는 철회되지 않은 첫 원소의 이미지로 뜬다. 업그레이드 검사(`upgrade-check`)는 목록도 판단한다([업그레이드 전 검사](/run-server/self-hosting/upgrade-kubernetes#업그레이드-전-검사)). chart에서는 `images.workers`에 `{repository, digest, runtime, releasedAt}` 원소를 가장 새 이미지부터 적으면 `WORKER_IMAGES`를 렌더링한다. 이때 `images.worker`와 `images.workerPrevious`의 digest·runtime은 비워 둔다. 게시 chart는 기본값으로 그 릴리스의 Claude 이미지를 `images.workers`에 담는다. `images.worker`로 이미지 하나만 주려면 `images.workers: []`를 함께 적는다. Helm은 목록을 기본값과 합치지 않고 통째로 바꾸므로, values에 적은 목록에는 다음 chart의 이미지가 들어가지 않는다. 위에서 기동하지 않는 목록은 chart도 렌더링하지 않는다. `releasedAt`은 초까지 적은 RFC 3339 시각이어야 하고, 소수 초는 세 자리까지 쓴다. compose 스택은 목록을 쓰지 않는다. 그 scheduler는 늘 `WORKER_IMAGE`를 가지므로 `WORKER_IMAGES`를 주면 기동하지 않는다.
-
-**철회(`retracted`).** 다시 빌드할 수 없는 취약점처럼 이미지를 더 쓰면 안 될 때는 그 원소에 `"retracted": true`를 붙여 목록에 남긴다(chart에서는 `images.workers[].retracted: true`). 철회된 이미지로는 어떤 세션도 띄우지 않는다. 그 이미지로 봉인된 checkpoint는 엔진·SDK·CLI가 같은 철회되지 않은 이미지(수정 빌드)가 목록에 있으면 그 이미지로 재개한다. 직전 launch가 철회된 이미지였던 세션이 다른 이미지로 옮기면, 그 launch를 예약할 때 세션 기록에 `worker_image_replaced` 이벤트(옮기기 전과 후의 이미지, reason `retracted`)가 남고, 세션에 Slack 스레드가 있으면 그 스레드에 안내가 올라간다. 없으면 세션은 launch 전에 `recovery_required`로 멈추고, attention `RESTORE_FAILED`의 reason이 `runtime_retired`가 된다. 수정 이미지를 넣은 뒤 `retry_restore`로 다시 시도하거나, `start_fresh`로 checkpoint 없이 이어 가거나, 닫는다. 철회된 이미지로 이미 떠 있는 launch도 그대로 두지 않는다. 아직 worker가 붙지 않은 launch는 다시 만들지 않고 내려 돌려보내, 세션이 이미지를 다시 고르게 한다. worker가 붙어 실행 중인 launch는 진행 중인 turn이 끝나기를 기다린 뒤 내린다(`stale_isolation`과 같은 drain이다. turn 최대 시간에 마무리 여유를 더한 시간이 지나면 더 기다리지 않는다). 그 세션도 다음 launch에서 이미지를 다시 고르고, 고를 이미지가 없으면 위처럼 멈춘다. 이미지를 기록하기 전에 예약된 launch에 worker가 붙어 있으면, 무엇을 돌리는지 알 수 없어 그대로 둔다. 이 교체는 scheduler 로그에 `Execution resource runs a retracted worker image`로 남고, 교체 기록의 사유는 `stale_isolation`과 같다(그 값을 모르는 이전 scheduler로 롤백해도 읽히도록). 철회하지 않고 목록에서 빼기만 한 이미지는 이렇게 내리지 않는다. 그 이미지로 예약된 launch는 worker가 붙기 전에 다시 만들 때 저장된 대로 그 이미지로 다시 만들고(그 엔진의 철회되지 않은 이미지가 목록에 없거나, 그 이미지가 철회된 이미지와 같은지 확인하지 못하면 다시 만들지 않고 돌려보낸다), worker가 붙은 launch는 그대로 돈다. 그 이미지로 더는 띄우지 않으려면 빼지 말고 철회한다. 개수 제한은 철회되지 않은 이미지에만 적용되고, 모든 이미지가 철회된 목록도 기동한다. 이때는 어떤 세션도 launch하지 않고(목록에서 빠진 이미지의 launch도 다시 만들지 않는다), workspace quota 검사도 하지 않으며, checkpoint가 있는 세션은 `runtime_retired`로 멈추며, scheduler가 기동할 때 오류 로그를 한 번 남긴다. 한 엔진의 이미지만 모두 철회돼도 그 엔진의 세션에는 같은 일이 일어난다. checkpoint가 없어 launch를 기다리는 그 엔진의 세션은 attention `NO_WORKER_IMAGE`(reason `runtime_retired`)를 보이고, 그 엔진의 철회되지 않은 이미지를 넣으면 사라진다. 업그레이드 검사는 철회된 이미지를 복원 이미지로 세지 않는다.
-
-프로필 제거 전에 빌드한 worker 이미지는 프로필 제거 릴리스의 control-host 응답을 읽지 못하므로 지원 창에 들지 않는다. 그 릴리스로 올리는 upgrade에서는 업그레이드 검사 때문에 `WORKER_IMAGE_PREVIOUS`가 그 이미지일 수 있지만, 그 이미지로 뜨는 세션은 없다([프로필 제거 릴리스의 업그레이드 순서](/run-server/self-hosting/upgrade-compose#프로필-제거-릴리스의-업그레이드-순서)).
-
-worker는 claim 때 자기 이미지가 실제로 싣는 조합을 보낸다. 설정한 조합과 다르면 API가 claim을 거절하고(`LAUNCH_FAILED`, `reason_code` `worker_image_mismatch`), 그 이미지를 그 설정값에 대해 거부한 것으로 기록한다. 이후 그 이미지로 뜰 세션은 launch되지 않고 기다리며, scheduler pass는 `images_refused`를 error 로그로 남기고 exit 1로 끝난다. 이미지 설정을 바로잡으면(값이 달라지면) 다음 pass부터 다시 launch한다. 세션 자체는 실패로 바뀌지 않는다.
-
-배포 순서: 새 worker는 claim에 `image_runtime`을 싣는다. 이 필드를 모르는 옛 API는 요청을 거절하므로, API를 먼저 올린 뒤 scheduler의 `WORKER_IMAGE`를 새 이미지로 바꾼다. 프로필 제거 릴리스로 올릴 때는 예외로, 둘을 한 upgrade로 함께 바꾼다([프로필 제거 릴리스의 업그레이드 순서](/run-server/self-hosting/upgrade-compose#프로필-제거-릴리스의-업그레이드-순서)).
-
-| 변수 | 기본값 | 의미 |
-|---|---|---|
-| `WORKER_CPUS` | 1 | worker 하나의 CPU 몫. 0.01 이상 |
-| `WORKER_MEMORY_MB` | 4608 | worker 하나의 메모리 한도(MiB). 압축 없는 512MiB transcript를 resume한 엔진이 한도의 절반 아래에 들도록 잡은 값이다. 개발용 `.env.example`의 2048은 이 기준을 충족하지 않으므로 큰 transcript 복원 시험에서는 그 줄을 지우거나 4608로 바꾼다 |
-| `WORKER_IDLE_TIMEOUT_SEC` | 1800 | 입력이 없는 worker가 끝나기 전에 기다리는 시간(초). 60~7200 밖의 값이면 scheduler가 시작하지 않는다. 그동안 worker는 자리를 쥐고 있다. Kubernetes에서는 새 세션의 worker Pod가 자리가 없어 못 뜨면, 이 시간을 기다리지 않고 가장 오래 쉰 worker를 하나씩 내린다. 턴이 열린 worker는 내리지 않는다. 사람의 답을 기다리는 턴도 열린 턴이다. 내려간 세션은 다음 입력이 오면 새 worker로 checkpoint에서 이어진다. |
-| `WORKER_PIDS_LIMIT` | 512 | worker 하나의 PID 한도. compose는 넘기지 않는다 |
-| `EXECUTION_DOCKER_USER` | `1000:1000` | worker의 숫자 `uid[:gid]`. uid나 gid가 0이면 기동을 거부한다. worker 이미지의 `/workspace` 소유자와 같아야 한다 |
-| `EXECUTION_DOCKER_HOME_DIR` | `/home/worker` | tmpfs로 마운트하는 HOME. 절대 경로 |
-| `EXECUTION_DOCKER_WORKSPACE_DIR` | `/workspace` | 세션 volume을 마운트하는 곳. 절대 경로이고 HOME과 달라야 하며 공백·역슬래시를 쓸 수 없다. worker에는 `WORKER_WORKSPACE_DIR`로 간다 |
-| `EXECUTION_DOCKER_TMPFS_SIZE_MB` | 256 | HOME과 `/tmp` tmpfs 각각의 크기(MiB) |
-| `EXECUTION_NETWORK_LIMIT` | 없음 | Docker daemon 하나에 동시에 둘 worker 네트워크 수. 이 설치만이 아니라 daemon에 있는 모든 설치의 worker 네트워크를 센다. 다 차면 새 worker는 만들지 않고 다음 pass에서 다시 해 본다. 그동안 자리는 쥐고 있고 launch 실패로 세지 않는다. 쉬는 worker를 내리지 않으므로 앞선 worker가 끝나야 자리가 난다. 데몬 전체에서 센다(다른 설치·프로젝트의 worker 망 포함). 망이 날 때까지 기다리고, 기다리던 입력은 실패하지 않는다. compose는 넘기지 않는다 |
-| `EXECUTION_DOCKER_COMMAND` | 없음 | 이미지 entrypoint 대신 돌릴 명령(공백으로 나눈다). 테스트용이다 |
+| 변수 | 기본값 | 단위·설명 |
+| --- | --- | --- |
+| `WORKER_CPUS` | `1` | worker당 CPU 몫(`0.01` 이상) |
+| `WORKER_MEMORY_MB` | `4608` | worker 하나의 메모리 MiB(`512` MiB transcript 복원 기준) |
+| `WORKER_PIDS_LIMIT` | `512` | worker 하나가 띄울 수 있는 PID 수 |
+| `EXECUTION_DOCKER_USER` | `1000:1000` | 숫자 `uid[:gid]`(`0` 금지, `/workspace` 소유자와 일치) |
+| `EXECUTION_DOCKER_HOME_DIR` | `/home/worker` | tmpfs HOME 절대 경로 |
+| `EXECUTION_DOCKER_WORKSPACE_DIR` | `/workspace` | 세션 volume 마운트 절대 경로(worker에는 `WORKER_WORKSPACE_DIR`) |
+| `EXECUTION_DOCKER_TMPFS_SIZE_MB` | `256` | HOME과 `/tmp` 각각의 tmpfs 크기(MiB) |
+| `EXECUTION_NETWORK_LIMIT` | 없음 | Docker daemon 하나에 동시에 둘 worker 네트워크 수 |
+| `EXECUTION_DOCKER_COMMAND` | 없음 | 테스트용 entrypoint 대체 명령 |
 | `DOCKER_HOST` | `unix:///var/run/docker.sock` | Docker daemon 주소 |
-| `DOCKER_API_VERSION` | `v1.44` | 요청에 쓰는 Engine API 버전 |
-| `EXECUTION_EGRESS_CREDENTIAL_PORT` | 3129 | proxy credential route의 포트. proxy의 `EGRESS_CREDENTIAL_PORT`와 같아야 하고, `EXECUTION_EGRESS_PROXY_URL`의 포트와는 달라야 한다 |
+| `DOCKER_API_VERSION` | `v1.44` | Docker Engine API 버전 |
+| `EXECUTION_EGRESS_CREDENTIAL_PORT` | `3129` | proxy credential 포트(`EGRESS_CREDENTIAL_PORT`와 일치) |
+| `API_MEMORY_MB` | `7168` | Compose `api` 컨테이너 `mem_limit`(MiB) |
+| `CHECKPOINT_GIT_MEMORY_MB` | `1536` | bundle 검증 git 프로세스 하나의 주소 공간 MiB(최소 `512`) |
+| `JUDGMENT_BUFFER_DISK_MB` | `1024` | 판단 버퍼 본문의 합계가 이 MiB를 넘으면 오래된 글부터 지운다(API·reconciler 동일 값, 최소 `1`) |
 
-`EXECUTION_DOCKER_NETWORK`·`EXECUTION_DOCKER_NETWORK_ALLOWLIST`는 더 이상 읽지 않는다. 값이 있으면 기동을 거부한다.
+- **worker 이미지 선택(`WORKER_IMAGE`, `WORKER_IMAGE_PREVIOUS`, `WORKER_IMAGES`)**: `WORKER_IMAGE`+`WORKER_IMAGE_RUNTIME`과 직전 이미지(`WORKER_IMAGE_PREVIOUS`+`WORKER_IMAGE_PREVIOUS_RUNTIME`) 또는 JSON 배열 `WORKER_IMAGES`(엔진당 미철회 최대 `2`개, `released_at` 내림차순, 단일 변수와 혼용 금지)를 쓴다. 취약 이미지는 목록에서 빼지 말고 `"retracted": true`로 철회하면 진행 중 worker가 drain 기한 후 교체되고 복원 불가 세션은 `RESTORE_FAILED`(`runtime_retired`) 또는 `NO_WORKER_IMAGE`로 멈춘다. 실제 이미지 조합이 선언과 다르면 `LAUNCH_FAILED`(`worker_image_mismatch`)로 거절된다.
+- **거부·고정·DB 변수**: `EXECUTION_DOCKER_NETWORK`·`EXECUTION_DOCKER_NETWORK_ALLOWLIST`는 값이 있으면 기동을 거부한다. Compose Postgres는 `POSTGRES_USER`(`postgres`), `POSTGRES_PASSWORD`(`dev`), `POSTGRES_DB`(`sessions`), 앱 role `werft_app`용 `POSTGRES_APP_PASSWORD`(`dev-app`)를 쓴다([DB 레퍼런스](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)). worker 정지 유예(`WORKER_STOP_GRACE_SEC`, `120`초)와 `WORKER_CLAUDE_CONFIG_DIR`(`$HOME/.claude`), 내부 기한(heartbeat `2`초, drain `100`초, 기동 `3600`초 등)은 코드 고정값이며 제거된 env는 `Ignored removed settings` 경고만 남긴다.
+- **판단 버퍼**: `JUDGMENT_BUFFER_DISK_MB`의 절반을 넘으면 API가 즉시 채널 따라잡기를 수행하고, 전부를 넘으면 reconciler가 가장 오래된 미판단 글부터 삭제한다(`octet_length(body)` 합계 기준).
 
-egress-proxy와 API의 authorizer listener는 아래 값을 읽는다. 목록 변수는 기본값에 덧붙이지 않고 기본값을 통째로 대체한다. GitHub·bucket host를 넣을 때 provider와 패키지 registry 등 필요한 항목을 모두 다시 적는다. 공개 credential 목록(`EGRESS_CREDENTIAL_ALLOWLIST`)은 proxy와 API에서 같은 값으로 맞춘다. private 목록(`EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`)은 proxy가 거절하는 기준이다. API에서는 콘솔 경고와, 내부 네트워크 표시가 생기기 전에 등록된 모델 연결·워크스페이스 MCP 서버를 시작 때 사설로 옮기는 데 쓴다. 새로 등록하는 사설 주소는 이 목록이 아니라 등록하는 사람의 확인으로 연다. private 목록도 같게 두기를 권장하지만 강제되지는 않으며 core 레이어의 역할별 기본값도 다르다. API는 두 credential 목록을 proxy와 같은 방식으로 기동 때 한 번 읽는다. 대소문자, host 끝의 점, IPv6 주소의 대괄호는 구별하지 않고, 두 목록에 모두 있는 host는 공개 목록 쪽으로 친다. proxy가 기동을 거절하는 항목(포트가 없거나 1~65535의 정수가 아닌 항목)은 아무것도 허용하지 않는다. 모델 연결의 콘솔 경고가 이 결과를 쓴다. 워크스페이스 MCP 서버 등록은 이 공개 목록을 요구하지 않는다. https 이름의 풀린 주소가 모두 공개 주소이면 공개 목록에 그 host를 추가하지 않아도 등록되고 호출된다([격리 설명](/run-server/self-hosting/explanation/isolation)).
+### egress proxy와 설치 주소 보호
 
-| 변수 | 기본값 | Helm values | 의미와 기동 제약 |
+목록 변수는 기본값에 덧붙이지 않고 **통째로 대체**한다. `EGRESS_CREDENTIAL_ALLOWLIST`는 API와 proxy에서 같게 맞추며, Compose의 포트·URL은 `infra/compose.core.yml`의 `x-egress-ports`로 맞춘다.
+
+| 변수 | 기본값 | Helm values | 설명 |
 | --- | --- | --- | --- |
-| `EGRESS_PROXY_HOST` | `0.0.0.0` | 별도 키 없음 | proxy의 forward·credential listener 주소 |
-| `EGRESS_PROXY_PORT` | 3128 | 별도 키 없음 | forward proxy 포트 |
-| `EGRESS_CREDENTIAL_PORT` | 3129 | 별도 키 없음 | credential route 포트 |
-| `WORKER_GATEWAY_URL` | proxy 코드: 없음. Compose: `http://api:3200`, chart: scheduler가 받는 값과 같음 | 자동 생성 | proxy가 읽을 때는 worker가 control API로 보내는 요청을 알아보는 주소다. forward proxy가 이 host와 포트로 보내는 http 요청은 다른 연결 뒤에 줄 서지 않는다([격리](/run-server/self-hosting/explanation/isolation)의 붐빌 때). scheduler가 worker에게 주는 값과 같아야 한다. 없거나 https면 그 요청도 다른 요청과 한 줄에 서고 시작 로그에 경고가 남는다 |
-| `EGRESS_BODY_ROOM_OBJECT_STORE_MIB` | 컨테이너 메모리에서 계산([격리 설명](/run-server/self-hosting/explanation/isolation)) | 별도 키 없음(`egressProxy.extraEnv`) | object store 올리기 본문 칸(MiB). 양의 정수가 아니면 proxy 기동 거부. 512 아래면 기동하되 경고 로그 |
-| `EGRESS_BODY_ROOM_MODEL_MIB` | 컨테이너 메모리에서 계산([격리 설명](/run-server/self-hosting/explanation/isolation)) | 별도 키 없음(`egressProxy.extraEnv`) | 모델 호출 본문 칸(MiB). 양의 정수가 아니면 proxy 기동 거부. 32 아래면 기동하되 경고 로그 |
-| `EGRESS_BODY_ROOM_OTHER_MIB` | 컨테이너 메모리에서 계산([격리 설명](/run-server/self-hosting/explanation/isolation)) | 별도 키 없음(`egressProxy.extraEnv`) | 그 밖의 credential route(MCP, 저장소, 패키지, judgment) 본문 칸(MiB). 양의 정수가 아니면 proxy 기동 거부. 32 아래면 기동하되 경고 로그 |
-| `LOG_LEVEL` | `info` | `config.logLevel` | 로그 수준. API와 같은 형식 |
-| `EGRESS_ALLOWLIST` | 빈 목록 | `config.egress.allowlist` | forward public 목적지의 쉼표 구분 `host:port`. credential·redirect 목록과 중복 금지. migrate가 한 번 모든 워크스페이스의 허용 주소로 옮긴다. 다음 릴리스에서 proxy가 읽지 않으므로 그 전에 지운다([옮기는 릴리스](/run-server/self-hosting/upgrade-compose#egress_allowlist를-허용-주소로-옮기는-릴리스)) |
-| `EGRESS_PRIVATE_ALLOWLIST` | Compose: `api:3200,host.docker.internal:3200`. chart: API internal Service(`<fullname>-api-internal`)의 3200 | `config.egress.privateAllowlist`(비면 API internal Service) | forward private 목적지. link-local·reserved 주소는 허용하지 않음. 두 forward 목록이 모두 비면 proxy 기동 거부 |
-| `EGRESS_CREDENTIAL_ALLOWLIST` | Compose(core·local): `api.anthropic.com:443,api.openai.com:443,registry.npmjs.org:443,rubygems.org:443,proxy.golang.org:443,sum.golang.org:443`. 단일 서버(test-ops): 기본값 없음, 필수. chart: core·local과 같은 기본값 | `config.egress.credentialAllowlist` | API·proxy의 credential public 목적지. test-ops는 값이 없으면 Compose가 실패함. 값이 기본값을 통째로 대체하므로 GitHub·checkpoint bucket host를 넣을 때 필요한 항목을 모두 다시 적음. 워크스페이스 MCP 서버 등록에는 필수가 아님(옛 proxy와 섞이면 호출에서 읽힘) |
-| `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` | chart·Compose core proxy: 빈 목록. Compose core API·local proxy 레이어: `fake-git:3000,fake-messages:4010,fake-mcp:4020,localstack:4566` | `config.egress.credentialPrivateAllowlist` | proxy 거절, API의 콘솔 경고와 기존 행을 사설로 옮기는 데 쓰는 private 목적지. test-ops LocalStack 경로는 `localstack:4566`이 필수이며 예시도 이 값만 사용. local-model 오버레이는 API와 proxy 모두 `fake-git:3000,localstack:4566,ollama.internal:11434,litellm:4000`. 운영 설치는 시험 host를 사용하지 않음 |
-| `EGRESS_PRIVATE_DENY_HOSTS` | 빈 목록 | `config.egress.privateDenyHosts` | API만 읽는다. 내부 네트워크로 등록한 모델 연결과 워크스페이스 MCP 서버가 절대 닿지 않을 host의 쉼표 구분 목록(이름 또는 IP, 포트 없음). API는 이 값을 시작할 때 읽으므로, 더한 항목은 요청을 받는 모든 API replica가 그 값으로 다시 뜬 뒤부터 막힌다(Compose는 api 컨테이너를 다시 만든다). 새로 생길 주소를 막으려고 더할 때는 그 뒤에 네트워크를 붙이거나 주소를 연다. 이 변수에는 Werft가 스스로 알아내지 못하는 주소(운영자의 다른 내부 서비스, 설치의 앞단 VIP·NAT·bridge gateway 등)를 반드시 더한다(아래). 그런 주소가 없어 비워 두어도 cloud metadata 같은 주소는 늘 막히고, 내부 네트워크 연결의 등록은 `acknowledge_private`가 있어야 통과한다. API는 자기 interface 주소와 `DATABASE_URL`·`WORKER_GATEWAY_URL`·`AWS_ENDPOINT_URL`(없으면 `AWS_ENDPOINT_URL_S3`)·`EGRESS_AUTHORIZER_HOST`·`KUBERNETES_SERVICE_HOST`의 host(이름과 그 이름이 풀리는 주소. `DATABASE_URL`은 URL 자리의 host와 드라이버가 붙는 host 둘 다다. 드라이버는 `connectionString` 매개변수가 있으면 그 안의 host에, 없고 `?host=` 매개변수가 있으면 그 값에 붙는다)를 스스로 모아 그런 연결의 호출마다 proxy에 넘긴다. object store를 켠 설치에서 endpoint 변수가 없으면 bucket의 AWS S3 이름도 같이 모은다. Compose는 API 서비스 이름(`api`)을, 차트는 자기 API Service 이름들(모든 API Pod를 답하는 headless Service 포함)을 이 값 앞에 붙인다. Werft 자신의 컴포넌트(egress proxy의 두 리스너, scheduler, reconciler, maintenance, Slack, conversation runtime 등)는 이 값과 상관없이 닫힌다. 그 이름, 이름이 답한 주소, 프로세스가 알린 주소로 막는다. 배포가 `INSTALLATION_COMPONENT_HOSTS`로 그 이름(Compose는 서비스 이름, 차트는 자기 Service 이름 전부)을 넘기고, API가 그 이름과 풀리는 주소를 등록·discover·호출에서 막는다. DNS가 그런 이름이 없다고 답한 컴포넌트는 그 이름과 최근 5분 안에 답했던 주소로 막는다. 끝에 `?`가 붙은 이름(Compose의 `migrate`처럼 늘 떠 있지 않은 서비스)은 not implemented 답도 그렇게 본다. 그 밖의 조회 실패는 목록을 모르는 것으로 본다. API·egress proxy·scheduler·reconciler·Slack은 자기 프로세스의 interface 주소를 모두 알리고(proxy는 authorizer로, 나머지는 DB로), API는 알린 주소를 모두 막는다. 그래서 내부망 MCP 서버를 등록과 세션 양쪽에서 닿게 하려고 API와 egress proxy를 다른 네트워크에 더 붙여도, `INSTALLATION_PROXY_ADDRESSES_URL`의 이름이 모든 proxy 프로세스를 답하는 배포(Compose와 chart)에서는 proxy가 그 네트워크에서 받은 주소가 받은 뒤에 목록을 읽는 요청부터 막힌다. API가 목록을 만들 때마다 그 이름이 답한 proxy에 그 순간의 주소를 직접 묻기 때문이다. API가 받은 주소는 그 API 자신이 바로 막고, 다른 API replica는 그 알림이 닿은 뒤부터 막는다. 이름은 기본 네트워크의 주소 하나만 답하므로 이름만으로는 그 주소를 알 수 없다. `INSTALLATION_PROXY_ADDRESSES_URL`의 이름이 모든 proxy 프로세스를 답하면(Compose와 chart) 이 배치에서 운영자가 따로 할 일은 없다. 일부만 답하는 배포는 503이 나지 않더라도 그 고정 주소를 이 변수에 더하고, 요청을 받는 모든 API replica가 그 값으로 다시 뜬 뒤에 proxy에 네트워크를 붙인다(API는 이 변수를 시작할 때 읽는다). 배포는 `INSTALLATION_REPORTING_HOSTS`로 주소를 알리는 컴포넌트의 이름(Compose는 `api,egress-proxy,scheduler,reconciler,slack`, 차트는 API와 proxy의 headless Service에 `이름=컴포넌트` 꼴로 그 Pod의 컴포넌트를 붙인다)을 넘긴다. 그 이름이 답한 주소 가운데 그 이름의 컴포넌트로 지금 알리고 있는 프로세스의 것도, API의 이름일 때 목록을 만드는 API 프로세스 자신의 것도 아닌 주소가 있으면 목록을 모르는 것으로 본다. 다른 컴포넌트의 프로세스가 알린 주소는 그 이름의 답을 대신하지 못한다. `?`가 없는 그 이름이 아무 주소도 답하지 않을 때도 그렇다. 알림 전의 egress proxy 이미지가 새 API와 함께 돌 때가 그렇고, proxy를 올리면 풀린다. 알림은 10초마다 온다. 프로세스마다 가장 최근 알림에 든 주소를 그 알림 뒤 5분 동안 막는다. 새 알림에서 빠진 주소는 그 알림으로는 더 막지 않는다. 45초 넘게 알림이 없는 프로세스와 멈췄다고 알린 프로세스는 지금 도는 것으로 보지 않는다. 그래서 멈춤을 알리지 못하고 끝난 프로세스(SIGKILL, OOM)의 주소를 같은 컴포넌트의 이름으로 답하는 다른 프로세스가 곧바로 물려받으면, 옛 알림이 최대 45초 동안 그 주소의 알림을 대신할 수 있다. 다른 컴포넌트의 이름으로 답하는 프로세스가 물려받으면 옛 알림은 대신하지 못하고, 그 컴포넌트의 프로세스가 그 주소를 알릴 때까지 목록을 모르는 것으로 본다. 실행 중인 컨테이너에 네트워크를 붙이면(`docker network connect`) 새 주소는 보통 1초 안에 알려지고, 알림이 실패하면 다시 보낼 때까지 더 걸린다. egress proxy의 새 주소는 그 알림을 기다리지 않고 막힌다(위. `INSTALLATION_PROXY_ADDRESSES_URL`의 이름이 모든 proxy 프로세스를 답할 때). scheduler·reconciler·Slack의 새 주소와, 다른 API replica가 보는 API의 새 주소는 알림이 닿기 전에 읽은 목록에 없을 수 있다(이 변수에 미리 더해 두었거나 다른 알림에 이미 든 주소는 있다). 그 틈을 두지 않으려면 그 주소를 이 변수에 더하고(고정 주소로 붙인다), 요청을 받는 모든 API replica가 그 값으로 다시 뜬 뒤에 붙인다(Compose는 api 컨테이너를 다시 만든다). postgres는 Werft 코드가 아니어서 주소를 알리지 않는다. `DATABASE_URL`의 그 host 가운데 하나가 `INSTALLATION_COMPONENT_HOSTS`에 든 이름이면(Compose의 `postgres`) API가 목록을 만들 때마다 드라이버로 붙은 PostgreSQL 서버(pooler를 거치면 그 뒤의 서버)에 그 서버의 interface 주소를 물어 모두 막는다. 그래서 그 postgres를 다른 네트워크에 더 붙여도 그 주소는 그 뒤에 만드는 목록부터 막히고, 운영자가 따로 할 일이 없다. URL 자리의 host와 드라이버가 붙는 host가 서로 다른 서버를 가리키면 드라이버가 붙는 서버에만 물으므로, 다른 서버의 주소는 이 변수에 더한다. 드라이버가 pooler에 붙으면 pooler의 주소는 이 질문으로 모이지 않으므로 이 변수에 더한다. 묻지 못하거나 답을 읽지 못하면 목록을 모르는 것으로 본다. 서버 파일을 읽을 권한이 없는 role로 migrate한 설치가 그렇다([DB 서버의 주소를 읽는 함수](/run-server/self-hosting/reference/database#db-서버의-주소를-읽는-함수)). 두 host가 모두 그런 이름이 아니면(차트, 외부·관리형 DB, URL 자리에도 IP를 적은 `DATABASE_URL`) 묻지 않으므로, DB 서버나 그 앞의 pooler가 가진 다른 주소는 운영자가 이 변수에 더한다. conversation runtime, maintenance, 짧게 도는 job, 로컬 object store도 주소를 스스로 알리지 않는다. Compose에서는 scheduler가 자기 Compose project에 속한 그 컨테이너들의 주소를 Docker에서 읽어 대신 알리므로(아래 `INSTALLATION_INSPECTED_SERVICES`), 이들을 다른 네트워크에 더 붙여도 그 주소를 이 변수에 더할 필요가 없다. 차트에서는 conversation runtime Pod를 답하는 headless Service(`<fullname>-conversation-runtime`)의 이름으로 그 Pod의 주소를 막는다. 두 값은 운영자가 정하는 것이 아니다. Compose는 보간하지 않는 고정값으로 쓰고, 차트는 `api.extraEnv`나 `config.limits`로 그 이름을 주면 렌더를 거절한다. 둘 중 하나라도 비어 있으면 새 내부 네트워크 등록·discover, control-host의 사설 직접 전송, 사설 표시 grant가 모두 거절된다. 설치 주소 목록도 서지 않으므로 공개 대상의 등록·discover, 저장된 공개 연결로 가는 요청, 공개 모델 호출도 503 `installation_hosts_pending`으로 실패한다. `INSTALLATION_REPORTING_HOSTS`에 `INSTALLATION_COMPONENT_HOSTS`에 없는 이름이 있으면(`INSTALLATION_COMPONENT_HOSTS`가 비었을 때 포함) API가 뜨지 않는다. 주소를 알리지 않는 컴포넌트를 적은 항목이 있어도 API가 뜨지 않는다(`INSTALLATION_REPORTING_HOSTS names a component that reports no addresses`. 문구에 그 항목이 나온다). 주소를 알리는 컴포넌트는 `api`, `egress-proxy`, `scheduler`, `reconciler`, `slack`이고, 이름이 그와 다른 host는 `이름=컴포넌트`로 적는다. Compose 파일의 서비스 이름을 바꾸고 이 값을 그 이름으로 고쳐 쓴 설치(예: `api,proxy`)는 `api,proxy=egress-proxy`처럼 고친다. 운영자 자신의 다른 내부 서비스(같은 네트워크의 다른 앱, 사내 DB나 관리 화면)와 거기 나타나지 않는 설치 자신의 주소(앞단 VIP, NAT 주소, Docker bridge gateway)는 운영자가 반드시 이 변수에 더한다. 포트나 경로가 붙은 항목이 있으면 API가 기동하지 않는다. 답해야 하는 이름이 하나라도 풀리지 않거나(없어도 되는 컴포넌트가 없다고 답한 것은 여기 들지 않는다) 전체가 256개를 넘으면(알린 주소도 센다. Compose의 proxy는 도는 worker마다 주소가 하나씩 는다) 그런 연결의 호출은 503으로 거절된다. 목록을 모르는 동안에도 아는 것은 막는다. 위에서 모은 host 이름과 컴포넌트 이름, 그 이름들이 최근 5분 안에 답한 주소, 목록을 만들다 읽은 주소(API의 interface, 프로세스가 알린 주소, egress proxy와 DB 서버가 답한 주소), 이 변수의 항목(앞단 VIP 등)은 공개 주소로 풀려도 새 등록과 discover에서 `address_not_allowed`로 거절된다. 그 밖의 내부 네트워크 대상은 503 `installation_hosts_unavailable`이다. 공개 대상도 첫 목록 전과 proxy 무응답 동안 503(`installation_hosts_pending`)이다. 공개 주소도 아직 아무도 말하지 않은 컴포넌트의 주소(공개 대역의 NIC)일 수 있기 때문이다. 이미 등록한 공개 워크스페이스 MCP 서버도 쓸 때마다 다시 판정한다. control-host가 보내는 요청(tool 다시 읽기, token 갱신·폐기)과 세션의 tool 호출은 그 이름이 설치 자신의 주소로 풀리면 거절되고(`address_not_allowed`), 목록을 모르는 동안에는 나가지 않는다. 내부 네트워크가 아닌 모델 연결도 같다. 모델 목록 읽기와, 그 연결로 가는 세션·title·판정 호출의 grant는 이름이 설치 자신의 주소로 풀리면 거절되고(`address_not_allowed`), 목록을 모르는 동안에는 503(`installation_hosts_pending`)이다. 설정 파일의 연결과 network가 적히기 전의 연결(기본 `api.anthropic.com` 등)도 들고, `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`에만 있는 host만 전처럼 사설 규칙을 따른다. egress proxy는 이렇게 거절된 모델 호출을 20초까지 붙들고 다시 묻는다. 그래서 목록을 잠깐 모르면(재시작) 턴이 늦어지고, 오래 모르면(새 API 옆의 옛 proxy 이미지, 거절되는 DB 함수) 모든 모델 호출이 실패한다. egress proxy는 API보다 늦지 않게 함께 올린다. egress proxy도 공개 규칙의 upstream이 자기 interface 주소로 풀리면 거절한다. 그 목록을 읽는다고 알린 egress proxy에는 API가 공개로 판정한 연결의 grant에 설치 주소 목록을 함께 싣는다. 그 proxy는 판정할 때와 연결하기 직전에 그 이름과 자기가 푼 답 주소 전부(NAT64 주소는 그 안의 IPv4로도)를 목록과 다시 대조해 설치 주소면 거절한다. 그래서 API와 proxy가 다른 DNS 답을 받아도(DNS rebinding) 목록에 든 설치 주소로는 나가지 않는다. 목록은 API가 그 grant를 내주며 물은 것이고, 그 뒤 생긴 설치 주소는 API가 그 주소를 안 뒤에 준 grant나 regrant부터 든다. 내부 네트워크로 등록한 연결은 보내기 직전에 한 번 더 본다. egress proxy는 upstream과 연결이 선 뒤, 요청을 쓰기 전에 API에 그때의 목록을 다시 물어 대조한다(호출의 토큰과 무관한 물음이라, 토큰을 한 번만 쓰는 제목 호출도 같다. 이 물음에 답하는 API가 준 grant에 대해서만 물으므로, 앞선 API와 도는 proxy는 전처럼 grant의 목록만 본다). control-host도 직접 보내는 요청에서 연결이 선 뒤 목록을 다시 읽는다. 그때 설치 주소이면 아무것도 쓰지 않고 거절한다. 그래서 grant 뒤 새 주소로 다시 뜬 구성 요소와, 주인 없는 주소로 걸어 둔 연결이 그 주소를 구성 요소가 받는 순간 서는 경우에도 요청이 나가지 않는다. 그때 목록을 얻지 못하면 보내지 않는다(egress proxy는 503과 `Retry-After`로 답한다). 목록을 읽지 않는 옛 proxy가 남아 있는 동안에는 공개 grant의 deny가 API 판정에만 기대므로 egress proxy를 API보다 먼저 또는 함께 올린다. 내부 DNS를 쓰는 배치는 둘이 같은 resolver를 쓰게 한다. 부하 분산기, 앞단 VIP, 공개 이름은 interface 주소가 아니라서 목록이 완전해도 막히지 않는다. 이것들은 `EGRESS_PRIVATE_DENY_HOSTS`에 적는다. 내부 네트워크 연결의 보장은 내부 네트워크 표시를 읽는 egress proxy에서만 선다. 표시를 읽지 않는 옛 proxy에는 운영자 private 목록에 있는 host만 그 proxy의 목록대로 나가고, 나머지는 거절된다. 워크스페이스 [허용 주소](/agents/network-access) 표의 행으로 여는 forward 연결도 이 변수의 항목과 설치 주소 목록의 주소로는 나가지 않는다 |
-| `EGRESS_PACKAGES_REDIRECT_ALLOWLIST` | 빈 목록 | `config.egress.packagesRedirectAllowlist` | packages redirect와 Git LFS 객체의 public 목적지. 자격 증명 없이 받으며 forward 목록과 중복 금지 |
-| `INTERNAL_API_PORT` | 3200 | 별도 키 없음 | API의 `/internal` listener 포트. worker와 대화 런타임이 egress proxy를 거쳐 부른다. 공개 포트(`PORT`, 3000)에는 `/internal` route가 없다. Compose는 호스트에 묶지 않고, chart는 ClusterIP Service `<fullname>-api-internal`로만 열며 NetworkPolicy로 egress-proxy만 들인다 |
-| `EGRESS_AUTHORIZER_HOST` | `0.0.0.0` | 별도 키 없음 | API authorizer listener 주소 |
-| `METRICS_PORT` | API 코드: 미설정 시 listener 없음. chart: `api.metrics.enabled`일 때 `api.metrics.port`(9464) | 별도 키 없음 | API의 `/metrics`·`/healthz` listener 포트. Slack 이벤트 응답 counter(`werft_slack_event_responses_total`)를 낸다. 공개 포트와 `/internal` 포트에는 `/metrics`가 없다. Compose는 설정하지 않는다 |
-| `EGRESS_AUTHORIZER_PORT` | API 코드: 미설정 시 listener 없음. Compose·chart: 3100 | 자동 생성 | API에서는 토큰과 함께 설정하거나 둘 다 생략 |
-| `EGRESS_AUTHORIZER_URL` | proxy 코드: 없음. Compose: `http://api:3100`, chart: API authorizer Service | 자동 생성 | http/https URL. proxy에서는 토큰과 함께 설정하거나 둘 다 생략. API listener 포트와 일치해야 함. proxy는 forward 목록에 없는 목적지를 이 주소에 물어 워크스페이스 [허용 주소](/agents/network-access) 표로 연다. 묻지 못하면 `503`과 `Retry-After: 1`이다([격리](/run-server/self-hosting/explanation/isolation)). 값이 없으면 표를 묻지 않는다 |
-| `EGRESS_AUTHORIZER_TOKEN` | 운영 기본값 없음 | Secret의 같은 이름 key | API·proxy가 공유하는 최소 32자 비밀. API에서는 PORT, proxy에서는 URL과 짝으로 필수. 운영에서는 설치별로 생성하며 로컬 시험 값을 쓰지 않음 |
-| `INSTALLATION_PROXY_ADDRESSES_URL` | 코드: 없음. Compose: `http://egress-proxy:3129`. chart: 모든 proxy Pod를 답하는 headless Service(`<fullname>-proxy-pods`)의 3129 | 별도 키 없음 | API만 읽는다. 배포가 정하는 값이고 운영자가 바꾸지 않는다(chart는 `extraEnv`·`config.limits`로 주면 렌더를 거절한다). API는 설치 자신의 주소 목록을 만들 때마다, 이 이름이 답한 모든 egress proxy 프로세스에 그 순간의 interface 주소를 묻는다(`GET /own-addresses`, `EGRESS_AUTHORIZER_TOKEN`). 답한 주소는 모두 내부 네트워크로 등록한 연결에서 막는다. 그래서 실행 중인 proxy에 네트워크를 붙여도(`docker network connect`) 그 주소는 알림을 기다리지 않고 첫 요청부터 막히며, 붙이기 전에 `EGRESS_PRIVATE_DENY_HOSTS`에 더할 필요가 없다(이 이름이 모든 proxy 프로세스를 답할 때. 아래). proxy 하나라도 답하지 못하면(멈춤, 2초 안에 답 없음, 이 경로가 없는 앞선 이미지) API는 목록을 얻지 못하고, 그 목록에 기대는 것이 모두 닫힌다. 설치 구성 요소로 이미 아는 host는 400(`address_not_allowed`)이고, 그 밖의 내부 네트워크 연결의 등록·discover의 네트워크 판정은 503이며(`installation_hosts_unavailable`. 요청을 보내는 단계에서는 `provider_unreachable`, `mcp_unreachable`), control-host는 내부 네트워크 대상에 직접 보내지 않으며, 사설 표시를 단 grant는 503(`private_deny_unavailable`)이다. 사설 표시를 읽는다고 알리지 않은 앞선 proxy가 받는 grant는 표시가 없고 이 목록을 읽지 않으므로, 운영자가 `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`에 적은 대상에는 전처럼 나간다. 공개 대상도 첫 목록 전과 proxy 무응답 동안 503이다(`installation_hosts_pending`. 위의 `EGRESS_PRIVATE_DENY_HOSTS`). 답하지 않는 proxy를 기다리는 동안에는 공개 연결의 등록·discover도 그만큼(목록을 읽을 때마다 2초까지) 늦어진다. 값이 없으면 API는 뜨되 내부 네트워크 연결을 열지 않는다. 설치 주소 목록도 서지 않으므로 공개 대상의 등록·discover, 저장된 공개 연결로 가는 요청, 공개 모델 호출도 503 `installation_hosts_pending`으로 실패한다. 값이 있는데 `http://<이름>:<포트>` 꼴이 아니거나 그 이름이 `INSTALLATION_REPORTING_HOSTS`에 없으면(`INSTALLATION_REPORTING_HOSTS`가 비었을 때 포함) API가 뜨지 않는다. 이 이름은 모든 proxy 프로세스를 답해야 한다(Compose는 하나, chart는 headless Service). 일부만 답하는 DNS에서는 API가 답에 없는 proxy에 묻지 못해, 그 proxy가 방금 받은 주소를 알림이 닿기 전까지 막지 못한다. 또 겹쳐 도는 요청이 서로 다른 답을 받으면, 자기가 묻지 않은 주소를 본 쪽은 그때 만들던 목록을 버린다. 끝내 목록을 얻지 못한 요청은 위와 같이 닫힌다. 내부 네트워크 연결의 등록·discover나 사설 표시를 단 grant가 되풀이해 503이면 이 이름의 DNS가 proxy 전체를 답하는지 본다. 그 DNS를 고치기 전에는 proxy에 붙일 고정 주소를 `EGRESS_PRIVATE_DENY_HOSTS`에 더하고, 요청을 받는 모든 API replica가 그 값으로 다시 뜬 뒤에 붙인다. chart의 NetworkPolicy는 이 질문을 위해 API Pod를 proxy의 3129에만 들인다. 주소를 알리는 프로세스(API, egress proxy, scheduler, reconciler, Slack)는 멈출 때(SIGTERM) 멈췄다고 알린다. 그 프로세스의 주소는 마지막 알림부터 5분 동안 계속 막고, 그 알림은 그 주소로 답하는 다른 프로세스를 더는 대신하지 않는다. 멈춤 알림을 보냈으나 닿았는지 확인하지 못하면 그 프로세스가 `Stop not reported`를 로그에 남긴다. 그래서 API가 이름으로 알림을 기다리는 컴포넌트(Compose는 이 다섯 모두, chart는 API와 egress proxy)를 재시작하거나 처음 띄우면 새 프로세스의 첫 알림이 닿을 때까지 내부 네트워크 연결이 열리지 않을 수 있다(API 자신의 주소는 알림 없이도 그 API가 안다). 그 알림은 보통 1초 안에 닿는다. 알림을 받는 쪽(egress proxy는 API, 나머지는 DB)보다 먼저 뜬 프로세스도(Compose에서는 egress proxy가 API보다 먼저 뜨는 일이 많다) 받는 쪽이 받기 시작한 뒤 1초쯤 안에 닿는다. 실패한 알림은 250ms 뒤, 500ms 뒤, 그다음부터 1초마다 다시 보낸다(각 간격은 ±25% 무작위). 한 번 닿은 뒤에도 받는 쪽이 재시작하는 동안이면 그렇다(egress proxy는 연결 실패·404·5xx일 때이고, 그 밖의 거절은 5초 뒤). 실패가 1분 넘게 이어지면 5초마다 보낸다. 알리지 못하고 끝난 프로세스(SIGKILL, OOM)의 알림은 전처럼 최대 45초 동안 그 주소를 대신할 수 있다 |
-| `INSTALLATION_INSPECTED_SERVICES` | 코드: 없음. Compose: `postgres,migrate,worker,conversation-runtime,maintenance,localstack`. chart: 없음 | 별도 키 없음 | API와 scheduler가 읽는다. 배포가 정하는 값이고 운영자가 바꾸지 않는다(chart는 `extraEnv`·`config.limits`로 주면 렌더를 거절한다). 자기 주소를 스스로 알리지 않는 Compose 서비스의 이름이다. scheduler는 `INSTALLATION_INSPECTED_PROJECT`의 Compose project에 속한 컨테이너 가운데 이 서비스의 것만 Docker에서 1초마다 읽고, 그 컨테이너가 어느 네트워크에서든 가진 주소를 모두 대신 알린다. 같은 project에 있는 운영자의 서버(사설 MCP·모델 서버)는 읽지 않는다. 알린 주소는 모두 내부 네트워크로 등록한 연결에서 막는다(400 `address_not_allowed`). 실행 중인 컨테이너에 네트워크를 붙이면(`docker network connect`) 다음 읽기와 알림이 닿을 때까지(1초 남짓) 그 주소는 목록에 없다. 네트워크를 떼면(`docker network disconnect`) 반대로 다음 읽기와 알림이 닿을 때까지(1초 남짓) 그 주소가 계속 막힌다. 닫힌 쪽으로만 늦는다. 이 값이 있는 API는 그 알림을 기다린다. 실행 중인 scheduler가 45초 안에 알린 것이 없으면(scheduler가 멈춤, Docker나 DB에 닿지 못함, 이 알림이 없는 앞선 이미지) 설치 주소 목록이 서지 않고, 그 목록에 기대는 것이 모두 닫힌다(원인 `address_unreported`. 닫히는 범위는 위의 `INSTALLATION_PROXY_ADDRESSES_URL`과 같다). 그래서 API와 scheduler는 함께 올린다. 이 값이 있는데 `INSTALLATION_INSPECTED_PROJECT`가 비었거나 `EXECUTION_BACKEND`가 `local_docker`가 아니면 scheduler가 뜨지 않는다. |
-| `INSTALLATION_INSPECTED_PROJECT` | 코드: 없음. Compose: Compose project 이름(`COMPOSE_PROJECT_NAME`). chart: 없음 | 별도 키 없음 | scheduler만 읽는다. 배포가 정하는 값이고 운영자가 바꾸지 않는다. scheduler가 속한 Compose project의 이름이다. scheduler는 Docker의 `com.docker.compose.project` label이 이 값인 컨테이너만 읽으므로, 같은 Docker daemon의 다른 project는 읽지 않는다. |
+| `EGRESS_PROXY_HOST` | `0.0.0.0` | 없음 | proxy listener 바인드 주소 |
+| `EGRESS_PROXY_PORT` | `3128` | 없음 | forward proxy 포트 |
+| `EGRESS_CREDENTIAL_PORT` | `3129` | 없음 | credential route 포트 |
+| `WORKER_GATEWAY_URL` | Compose `http://api:3200` | 자동 생성 | worker가 control API로 보내는 우선 처리 주소 |
+| `EGRESS_BODY_ROOM_OBJECT_STORE_MIB` | 메모리 비례 계산 | `egressProxy.extraEnv` | object store 본문 버퍼(MiB, `512` 미만 경고) |
+| `EGRESS_BODY_ROOM_MODEL_MIB` | 메모리 비례 계산 | `egressProxy.extraEnv` | 모델 호출 본문 버퍼(MiB, `32` 미만 경고) |
+| `EGRESS_BODY_ROOM_OTHER_MIB` | 메모리 비례 계산 | `egressProxy.extraEnv` | 기타 credential route 본문 버퍼(MiB, `32` 미만 경고) |
+| `EGRESS_ALLOWLIST` | 빈 목록 | `config.egress.allowlist` | forward public `host:port` 목록(허용 주소로 이관 후 제거) |
+| `EGRESS_PRIVATE_ALLOWLIST` | Compose `api:3200,host.docker.internal:3200` | `config.egress.privateAllowlist` | forward private 목적지(link-local·reserved 금지) |
+| `EGRESS_CREDENTIAL_ALLOWLIST` | 주요 provider·패키지 레지스트리(test-ops 필수) | `config.egress.credentialAllowlist` | credential public `host:port` 목록 |
+| `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` | chart 빈 목록(로컬 시험용 host 포함) | `config.egress.credentialPrivateAllowlist` | credential private `host:port` 목록 |
+| `EGRESS_PRIVATE_DENY_HOSTS` | 빈 목록 | `config.egress.privateDenyHosts` | 내부망 연결에서 항상 차단할 host·IP(포트 금지) |
+| `EGRESS_PACKAGES_REDIRECT_ALLOWLIST` | 빈 목록 | `config.egress.packagesRedirectAllowlist` | 미사용(제거 대상; 실행 설정 `packages_redirect_hosts` 사용) |
+| `INTERNAL_API_PORT` | `3200` | 없음 | worker·대화 런타임용 `/internal` listener 포트 |
+| `EGRESS_AUTHORIZER_HOST` | `0.0.0.0` | 없음 | API authorizer listener 주소 |
+| `EGRESS_AUTHORIZER_PORT` | Compose·chart `3100` | 자동 생성 | API authorizer 포트(토큰과 짝으로 필수) |
+| `EGRESS_AUTHORIZER_URL` | Compose `http://api:3100` | 자동 생성 | proxy가 워크스페이스 [허용 주소](/agents/network-access)를 묻는 주소 |
+| `EGRESS_AUTHORIZER_TOKEN` | 운영 기본값 없음 | Secret 동명 key | API·proxy 공유 최소 `32`자 비밀 |
+| `INSTALLATION_PROXY_ADDRESSES_URL` | Compose `http://egress-proxy:3129` | 자동 생성 | API가 proxy interface 주소를 조회(`GET /own-addresses`)하는 주소 |
+| `INSTALLATION_INSPECTED_SERVICES` | Compose 내부 서비스 목록 | 없음 | scheduler가 Docker에서 주소를 대신 수집하는 Compose 서비스 |
+| `INSTALLATION_INSPECTED_PROJECT` | `COMPOSE_PROJECT_NAME` | 없음 | scheduler가 감시할 Compose project 이름 |
 
-compose의 세 포트와 두 내부 URL은 `infra/compose.core.yml` 상단의 `x-egress-ports` 한 곳에서 정한다. proxy의 `EGRESS_PROXY_PORT`·`EGRESS_CREDENTIAL_PORT`·`EGRESS_AUTHORIZER_URL`, api의 `EGRESS_AUTHORIZER_PORT`, scheduler와 api의 `EXECUTION_EGRESS_PROXY_URL`·`EXECUTION_EGRESS_CREDENTIAL_PORT`는 모두 그 anchor를 쓴다. api는 이 두 값으로 worker가 받는 credential route 주소를 만들고, 그 주소를 더하는 push를 거절한다. 그래서 api와 scheduler의 두 값은 같아야 한다. Helm chart도 둘에게 같은 값을 준다. api에 값이 없으면 host와 상관없이 `/packages/<route>/` 경로로 찾고, 기동 로그에 경고를 남긴다. 포트를 바꿀 때는 같은 블록의 listener와 URL 짝을 함께 바꾼다.
+**설치 주소 보호 동작**: API는 자기 interface 주소, `DATABASE_URL`·`WORKER_GATEWAY_URL`·`AWS_ENDPOINT_URL`(`AWS_ENDPOINT_URL_S3`)·`EGRESS_AUTHORIZER_HOST`·`KUBERNETES_SERVICE_HOST`의 host, 배포가 넘기는 `INSTALLATION_COMPONENT_HOSTS`·`INSTALLATION_REPORTING_HOSTS`, 각 프로세스의 `10`초 주기 주소 알림(마지막 알림 후 `5`분간 차단, `45`초 무응답 시 비활성), `INSTALLATION_PROXY_ADDRESSES_URL` 실시간 조회(`2`초 타임아웃), Compose `INSTALLATION_INSPECTED_SERVICES` 조회를 합쳐 설치 주소 목록(최대 `256` host)을 구성한다.
 
-API 컨테이너의 메모리는 checkpoint bundle 검증이 정한다. 검증은 동시에 두 개까지 돌고, 검증마다 git fetch와 index-pack이 각자 `CHECKPOINT_GIT_MEMORY_MB`의 주소 공간 상한 아래에서 함께 돈다. 두 값은 함께 바꾼다. 상한만 올리면 OOM killer가 무엇을 죽일지 정하게 된다. 계산은 `infra/compose.core.yml`의 api 서비스 주석에 있다.
-
-| 변수 | 기본값 | 의미 |
-|---|---|---|
-| `API_MEMORY_MB` | 7168 | compose api 컨테이너의 `mem_limit`(MiB) |
-| `CHECKPOINT_GIT_MEMORY_MB` | 1536 | bundle 검증 git 프로세스 하나의 주소 공간 상한(MiB). 512 미만이면 기동을 거부한다 |
-
-아무도 부르지 않은 Slack 채널 글(엿들은 글)은 판단 버퍼에서 판단을 기다리고, 판단이 끝나면(보통 1분 안) 본문을 지운다. 판단을 받지 못한 글은 시간이 지나도 지우지 않는다. 받은 지 3분이 지난 글은 끼어들 때를 놓쳤으므로 끼어들기 판단 없이 채널 요약에만 읽어 넣는다(따라잡기). 판단이 실패하거나 하지 못한 묶음의 글도 1분 뒤 따라잡기가 읽는다. `JUDGMENT_BUFFER_DISK_MB`는 판단 버퍼가 DB 디스크에 둘 수 있는 엿들은 글의 양이다. 버퍼가 그 절반을 넘으면 api가 모든 채널을 곧바로 따라잡는다. 전부를 넘으면 reconciler가 판단 중이 아닌 가장 오래된 글부터 판단 없이 지워 그 아래로 되돌리고, 지운 수를 채널 tally(`judgment_channel_tallies.unjudged_count`)와 pass 로그(`disk_dropped_count`)에 남긴다. 버퍼의 양을 읽지 못한 pass는 아무것도 지우지 않고 경고를 남긴다.
-
-값은 DB 디스크 크기에 맞춰 정한다. 양은 버퍼에 담긴 글의 본문 바이트(`octet_length(body)`의 합)로 잰다. 표가 디스크에서 차지하는 크기(`pg_total_relation_size`)를 쓰지 않는 까닭은, 행을 지워도 그 크기가 줄지 않아(빈자리는 VACUUM이 다시 쓸 뿐이다) 한 번 넘은 뒤에는 지우고 또 지워도 계속 넘은 것으로 읽히기 때문이다. 본문 바이트는 행 머리와 색인을 세지 않아 디스크에서 실제로 쓰는 양보다 작으므로, 디스크에 그만큼 여유를 두고 정한다.
-
-| 변수 | 기본값 | 의미 |
-|---|---|---|
-| `JUDGMENT_BUFFER_DISK_MB` | 1024 | 판단 버퍼가 둘 수 있는 엿들은 글 본문의 양(MiB). api와 reconciler가 함께 읽으므로 둘에 같은 값을 준다(Compose와 chart의 `config.judgmentBufferDiskMb`는 둘에 같은 값을 준다). 1 이상의 정수가 아니면 api는 기동하지 않고 reconciler는 pass가 실패한다 |
-
-compose의 Postgres는 `POSTGRES_USER`(`postgres`)·`POSTGRES_PASSWORD`(`dev`)·`POSTGRES_DB`(`sessions`)로 만든다. 이 superuser로는 migrate만 붙는다. 앱(api·scheduler·reconciler·slack·maintenance)은 migrate가 만드는 role `werft_app`과 `POSTGRES_APP_PASSWORD`(`dev-app`)로 붙는다([앱이 DB에 붙는 role](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)). 괄호 안은 로컬 스택의 기본값이다. test-ops 설치는 두 비밀번호를 env 파일에서 받고, 하나라도 없으면 compose가 멈춘다.
-
-worker의 기다림과 기한은 코드에 고정된 값이다. 답을 다시 보는 간격 1초, 세션 도중 붙인 저장소 하나를 받아 오는 시간 300초와 그 저장소를 받은 scratch mirror의 크기 2048 MiB, claim 60초, drain 100초(stop 유예 안으로 줄어든다), heartbeat 2초, lease 여유 10초, 다음 입력 다시 받기 60초, long poll 20초(요청 기한 30초보다 짧다), 요청 30초, 기동 3600초다. Docker backend가 SIGTERM에서 SIGKILL까지 주는 정지 유예는 120초이고, worker에는 `WORKER_STOP_GRACE_SEC`로 가서 drain을 그 안에 맞춘다. Docker Engine API 요청 하나의 기한은 30초다. worker는 `WORKER_CLAUDE_CONFIG_DIR`(`$HOME/.claude`)도 env로 읽지만 scheduler가 넘기지 않는다.
-
-예전에는 이 값들과 아래 감독 루프 값을 env로 바꿀 수 있었다. 지금은 그 이름이 env에 남아 있어도 읽지 않는다. api·scheduler·reconciler·slack·worker는 기동 때 남은 이름만 적은 경고 한 줄(`Ignored removed settings: …`)을 남기고, 값은 적지 않으며 기동을 거부하지도 않는다.
+목록에 포함된 주소로 풀리는 모델·MCP·허용 주소 요청은 `address_not_allowed`로 차단되며, 목록을 구성할 수 없을 때는 공개 대상은 `503 installation_hosts_pending`, 내부망 대상은 `503 installation_hosts_unavailable`로 fail-closed 동작한다. 부하 분산기·앞단 VIP·NAT·Docker bridge gateway·운영자의 다른 사내 서비스는 Werft가 스스로 알 수 없으므로 반드시 `EGRESS_PRIVATE_DENY_HOSTS`에 추가한다(API 시작 시 읽음). Compose `postgres` 등 DB 서버 주소 수집 권한은 [DB 레퍼런스](/run-server/self-hosting/reference/database#db-서버의-주소를-읽는-함수)를 따른다.
 
 ## 감독 루프
 
-scheduler·reconciler·slack 루프의 주기와 기한은 코드에 고정돼 있다.
+scheduler·reconciler·slack 루프의 주기와 기한은 코드에 고정된다.
 
 | 루프 | pass 사이 대기 | pass 제한 시간 | 연속 실패 | health 기한 |
-|---|---|---|---|---|
-| reconciler | 10초 | 60초 | 3 | 90초 |
-| scheduler | 5초 | 180초 | 3 | 200초 |
-| slack | 2초 | 60초 | 3 | 90초 |
+| --- | --- | --- | --- | --- |
+| reconciler | `10`초 | `60`초 | `3` | `90`초 |
+| scheduler | `5`초 | `180`초 | `3` | `200`초 |
+| slack | `2`초 | `60`초 | `3` | `90`초 |
 
-- **pass 제한 시간**을 넘긴 pass는 SIGTERM, 10초 뒤 SIGKILL로 끝내고 실패로 센다. reconciler의 60초는 DB가 멈춘 pass가 pool timeout으로 스스로 끝나는 약 45초보다 크다. scheduler의 180초는 worker 하나의 정지(Docker 정지 유예 120초 + 요청 기한 30초, Kubernetes도 150초)보다 크다.
-- 실패 pass가 **연속 실패** 수만큼 이어지면 루프가 exit 1 하고 `restart: unless-stopped`가 재시작한다. 그보다 적으면 다음 pass가 곧 재시도다.
-- healthcheck는 마지막으로 끝난 pass가 실패했거나, 진행 중인 pass가 제한 시간을 넘겼거나, **health 기한** 동안 성공한 pass가 없으면 unhealthy다. 성공 직후 멈춘 pass도 제한 시간에서 바로 unhealthy가 된다. health 기한은 대기와 제한 시간의 합보다 크다.
-- scheduler 한 pass는 첫 실행을 띄운 뒤 10초 동안만 새 실행을 띄운다. 남은 줄은 대기 없이 바로 시작하는 다음 pass가 이어서 띄운다.
-- reconciler pass의 각 단계(lease·interrupt 회수, 기한을 넘긴 interrupt·terminate receipt의 `unknown` 마감, 입력 대기 알림, provider 호출 장부의 정산 확인·만료 경고·정리)는 한 번에 100 row까지 처리한다. scheduler의 terminate 기한 sweep도 pass마다 100개씩이다. 남은 row는 다음 pass가 처리한다.
-- slack 루프는 한 pass에 멘션 턴과 보낼 Slack 글을 각각 10개까지 잡고, 보낼 글은 60초 lease로 잡는다.
+| 변수 | 기본값 | 설명 |
+| --- | --- | --- |
+| `RECONCILER_STATUS_FILE` | `/tmp/reconciler-status.json` | reconciler pass 상태 파일(`--health`가 읽음) |
+| `SCHEDULER_STATUS_FILE` | `/tmp/scheduler-status.json` | scheduler pass 상태 파일(디렉터리 쓰기 권한 필수) |
 
-| 설정 | 기본 | 의미 |
-|---|---|---|
-| `RECONCILER_STATUS_FILE` | `/tmp/reconciler-status.json` | 루프가 pass마다 갱신하는 상태(`lastSuccessAt`·`lastDegradedAt`·`lastFailureAt`·`lastFailureReason`·`consecutiveFailures`·`lastPassDurationMs`, 진행 중인 pass의 `passDeadlineAt`). healthcheck가 읽는다 |
-| `SCHEDULER_STATUS_FILE` | `/tmp/scheduler-status.json` | 같은 꼴. 디렉터리 전체가 쓰기 가능해야 함 |
-
-compose는 `RECONCILER_STATUS_FILE`, `SCHEDULER_STATUS_FILE`, `RECONCILER_DRY_RUN`을 전달하지 않는다. 상태 확인은 각 status file과 `--health`를 사용한다. reconciler dry-run은 [복구 작업](/run-server/self-hosting/recover-sessions)에서 직접 1회 실행한다. `HEARTBEAT_TTL_SEC`는 API만 읽으며 reconciler에 넣으면 기동을 거부한다.
+제한 시간을 넘긴 pass는 SIGTERM 후 `10`초 뒤 SIGKILL로 종료되며, 연속 실패 횟수에 닿으면 exit `1`로 재시작된다. reconciler·scheduler sweep은 pass당 `100`행, slack은 멘션·outbox 각 `10`건(`60`초 lease)씩 처리한다. reconciler dry-run은 실행 설정이나 `reconciler --once --dry-run`([세션 복구](/run-server/self-hosting/recover#1-멈춘-세션-복구))을 사용한다.
 
 ## Kubernetes env와 values
 
-scheduler는 `EXECUTION_BACKEND`로 backend를 고른다. 값은 `local_docker`(기본값, 비워 둬도 같다)와 `kubernetes` 둘이고, 그 밖의 값이면 그 값을 적은 오류로 기동을 거부한다. `kubernetes`이면 Docker 설정(`DOCKER_HOST`, `EXECUTION_DOCKER_*`, `EXECUTION_WORKSPACE_QUOTA`)을 읽지 않고 Docker socket도 쓰지 않는다. Docker 전용 preflight인 egress proxy 격리 확인과 workspace quota probe도 돌지 않는다. kubernetes에서 worker 격리는 chart의 NetworkPolicy가 맡고, workspace는 PVC 크기를 요청하지만 실제 상한 강제는 저장소에 달려 있다. 정지·요청 timeout은 Docker와 같은 고정값(120s + 30s)이고, scheduler pass 제한 시간 180초가 그보다 크다. `migrate-workspace`는 Docker volume을 옮기는 도구라서 `local_docker`에서만 돈다.
+`EXECUTION_BACKEND`는 `local_docker`(기본) 또는 `kubernetes`다. `kubernetes` 모드에서는 `EXECUTION_DOCKER_*`·`DOCKER_HOST`·`EXECUTION_WORKSPACE_QUOTA`를 쓰지 않으며 `WORKER_IMAGE`는 `repository@sha256:<digest>`, `EXECUTION_INSTALLATION_ID`는 `32`자 이하 소문자 DNS label이어야 한다. 공유 env는 `WORKER_IMAGE`, `WORKER_GATEWAY_URL`, `EXECUTION_EGRESS_PROXY_URL`, `EXECUTION_EGRESS_CREDENTIAL_PORT`, `EXECUTION_INSTALLATION_ID`, `EXECUTION_WORKSPACE_QUOTA_MB`, `S3_BUCKET`, `AWS_REGION`이다.
 
-readOnlyRootFilesystem인 Pod에서는 status file을 쓰기 가능한 경로에 둔다. 기본 경로 `/tmp/scheduler-status.json`·`/tmp/reconciler-status.json`은 `/tmp`에 emptyDir를 마운트하면 그대로 쓸 수 있다. 다른 경로라면 `SCHEDULER_STATUS_FILE`·`RECONCILER_STATUS_FILE`로 바꾼다. 루프는 status file과 같은 디렉터리에 임시 파일(`<status file>.<pid>.tmp`)을 쓴 뒤 rename한다. scheduler는 그 옆에 `.quota-verified` 기록도 둔다. 그래서 파일 하나가 아니라 디렉터리 전체가 쓰기 가능해야 한다.
+| 변수 | 기본값 | 설명 |
+| --- | --- | --- |
+| `EXECUTION_K8S_NAMESPACE` | scheduler namespace | worker Pod·Secret·PVC 배치 namespace |
+| `EXECUTION_K8S_WORKER_SERVICE_ACCOUNT` | chart `<fullname>-worker` | worker Pod ServiceAccount(token 미마운트) |
+| `EXECUTION_K8S_STORAGE_CLASS` | 클러스터 기본값 | workspace PVC StorageClass |
+| `EXECUTION_K8S_IMAGE_PULL_SECRETS` | 없음 | 쉼표 구분 imagePullSecrets 이름 |
+| `EXECUTION_K8S_WORKER_NODE_SELECTOR` | 없음 | JSON object 형식 nodeSelector |
+| `EXECUTION_K8S_WORKER_TOLERATIONS` | 없음 | JSON array 형식 tolerations |
+| `EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB` | `1024` | worker ephemeral-storage requests·limits(MiB) |
+| `EXECUTION_WORKSPACE_ENFORCED_BY_STORAGE` | `false` | `true`·`false`만 허용; 저장소 하드 강제 운영자 선언([저장소](/run-server/self-hosting/reference/storage)) |
+| `SCHEDULER_NODE_CAPACITY_CHECK` | `false` | `true`면 시작 시 worker `2`개 미만 노드 경고([용량 계획](/run-server/self-hosting/capacity#설치-때-노드-크기-경고선택)) |
 
-공유 env(`WORKER_IMAGE`, `WORKER_GATEWAY_URL`, `EXECUTION_EGRESS_PROXY_URL`, `EXECUTION_EGRESS_CREDENTIAL_PORT`, `EXECUTION_INSTALLATION_ID`, `EXECUTION_WORKSPACE_QUOTA_MB`, `EXECUTION_WORKSPACE_GC_MIN_AGE_SEC`, `S3_BUCKET`, `AWS_REGION`)는 Docker backend와 같다. kubernetes 모드에서는 다음 두 값에 제약이 더 붙는다.
-
-- `WORKER_IMAGE`는 `repository@sha256:<digest>` 형식이어야 한다.
-- `EXECUTION_INSTALLATION_ID`는 32자 이하의 소문자 DNS label이어야 한다.
-
-kubernetes 모드에서만 읽는 설정은 다음과 같다.
-
-`EXECUTION_WORKSPACE_ENFORCED_BY_STORAGE`는 미설정이면 `false`이며 정확히 `true`/`false`만 받는다. 빈 값·공백·대문자·`1`/`0`·`on`/`off`는 원본 값을 노출하지 않는 오류로 기동을 거부한다. Helm의 `worker.workspace.enforcedByStorage`(기본 `false`)에서 생성하며, 이 설치의 모든 workspace PVC(기존 것 포함)에 저장소가 요청 바이트를 하드로 강제한다는 운영자 선언이다. StorageClass가 비면 클러스터 기본값이므로 각 PVC의 강제를 운영자가 확인한다. Werft는 검증하지 않는다. 전용 쓰기 가능 마운트(`/` 아님, `rw` 있고 `ro` 없음), 파일시스템 총량이 요청의 0.95~1.05배, PVC capacity가 요청 이상이라는 휴리스틱을 통과한 선언 경로만 바이트 `hard`/inode `unknown`으로 판별한다. [저장소와 상한](/run-server/self-hosting/reference/storage)을 따른다. 선언 변경은 PVC·isolation stamp·기존 Pod env를 바꾸지 않고 새 Pod만 새 값을 받는다.
-
-| 변수 | 뜻 |
-| --- | --- |
-| `EXECUTION_K8S_NAMESPACE` | worker Pod·Secret·PVC를 두는 namespace. 기본값은 scheduler 자신의 namespace다. 클러스터 밖에서 돌리면 반드시 줘야 한다. |
-| `EXECUTION_K8S_WORKER_SERVICE_ACCOUNT` | worker Pod의 ServiceAccount. token은 늘 마운트하지 않는다. |
-| `EXECUTION_K8S_STORAGE_CLASS` | workspace PVC의 StorageClass. 비우면 클러스터 기본값을 쓴다. |
-| `EXECUTION_K8S_IMAGE_PULL_SECRETS` | 선택. 쉼표로 구분한 Secret 이름. |
-| `EXECUTION_K8S_WORKER_NODE_SELECTOR` | 선택. JSON object. |
-| `EXECUTION_K8S_WORKER_TOLERATIONS` | 선택. JSON array. |
-| `EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB` | worker 컨테이너의 ephemeral-storage requests·limits(MiB). 기본 1024. 넘으면 kubelet이 Pod를 evict한다. |
-| `SCHEDULER_NODE_CAPACITY_CHECK` | 선택. `true`면 scheduler가 시작할 때 worker 둘을 받지 못하는 노드마다 경고 로그를 남긴다. 미설정이면 `false`이며 `true`/`false` 밖의 값은 기동을 거부한다. Node를 읽을 권한이 필요하다. |
-
-실패한 worker의 종료 사유와 로그 tail(마지막 8 KiB)은 scheduler 로그의 `Execution resource failed; log tail kept` 줄에 남는다. 로그 마스킹 규칙은 tail을 줄 단위로 가린다. 비밀 모양의 값은 그 값이 걸친 줄만 가린다. `input:` 같은 조각은 그 줄부터 끝까지 가린다. 그 앞의 줄은 남는다(URL login은 그 부분만 가린다). worker가 lease를 잃어 끝났으면 같은 줄의 `cause`가 `worker.ownership.lost`이고, heartbeat가 거절된 상태 코드와 오류 코드가 `heartbeat_status`·`heartbeat_code`에 남는다. 저장 위치와 보존 기간은 저장소의 Kubernetes 실행 어댑터 README(종료 사유와 로그 tail 절)에 있다.
+실패한 worker의 마지막 `8` KiB 로그는 마스킹 후 scheduler 로그 `Execution resource failed; log tail kept`에 남는다.
 
 ## chart가 넣는 값
 
-Helm chart(`deploy/helm/werft`, 설치 절차는 [Kubernetes 설치 (Helm chart)](/run-server/self-hosting/kubernetes))로 설치하면 위 env를 직접 적지 않는다. chart가 values에서 만든다.
+Helm chart([Kubernetes 설치](/run-server/self-hosting/kubernetes))가 values에서 자동 생성하는 주요 env 대응이다.
 
-| env | values | 비고 |
+| env | Helm values | 비고 |
 | --- | --- | --- |
-| `EXECUTION_BACKEND` | 없음 | 늘 `kubernetes` |
-| `EXECUTION_K8S_WORKER_SERVICE_ACCOUNT` | 없음 | chart가 만든 `<fullname>-worker`. token은 마운트하지 않는다 |
-| `EXECUTION_K8S_NAMESPACE` | 없음 | 넣지 않는다. scheduler 자신의 namespace(release namespace)가 된다 |
-| `EXECUTION_K8S_STORAGE_CLASS` | `worker.storageClass` | 비면 넣지 않는다 |
-| `EXECUTION_K8S_IMAGE_PULL_SECRETS` | `images.pullSecrets` | 제어 영역 Pod에도 같은 Secret을 쓴다 |
-| `EXECUTION_K8S_WORKER_NODE_SELECTOR`, `EXECUTION_K8S_WORKER_TOLERATIONS` | `worker.nodeSelector`, `worker.tolerations` | JSON으로 바꿔 넣는다 |
-| `WORKER_IMAGE` | `images.registry`, `images.worker.*` | `<registry>/<repository>@<digest>`. digest가 없으면 render가 실패한다 |
-| `WORKER_GATEWAY_URL`, `EXECUTION_EGRESS_PROXY_URL`, `EXECUTION_EGRESS_CREDENTIAL_PORT` | 없음 | api internal Service(`<fullname>-api-internal`)의 3200, egress-proxy Service의 3128, 3129 |
-| `EXECUTION_INSTALLATION_ID` | `installationId` | worker NetworkPolicy의 label 값이기도 하다 |
-| `EXECUTION_WORKSPACE_QUOTA_MB`, `EXECUTION_WORKSPACE_GC_MIN_AGE_SEC`, `EXECUTION_WORKSPACE_ENFORCED_BY_STORAGE` | `worker.workspace.quotaMb`, `worker.workspace.gcMinAgeSec`, `worker.workspace.enforcedByStorage` | 요청 크기·회수 최소 나이·설치 전체 강제 선언 |
-| `WORKER_CPUS`, `WORKER_MEMORY_MB` | `worker.cpus`, `worker.memoryMb` | |
-| `WORKER_IDLE_TIMEOUT_SEC` | `worker.idleTimeoutSeconds` | 60~7200 밖이면 chart가 렌더를 거부한다 |
-| `EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB` | `worker.ephemeralStorageMb` | 기본 1024 |
-| `SCHEDULER_NODE_CAPACITY_CHECK` | `scheduler.nodeCapacityCheck.enabled` | 기본 `false`. 켜면 chart가 Node를 읽기만 하는 ClusterRole을 scheduler에 만든다. [설치 때 노드 크기 경고](/run-server/self-hosting/capacity#설치-때-노드-크기-경고선택) |
-| 설치 상한(`EXECUTION_SLOT_LIMIT` 등) | `config.limits` | api와 scheduler에 같은 값 |
-| `SLACK_ROLE_INPUT_HOLD_SEC` | `slack.inputHoldSec` | 기본 3600. 웹 입력의 Slack 글 위치를 기다리는 줄이 보내지 않은 채 닫히기까지의 초다. `slack.enabled: false`면 slack Deployment를 그리지 않는다 |
-| `PLATFORM_ALLOW_UNATTENDED_PERMISSIONS`(slack) | `api.extraEnv` | slack은 api와 같은 카탈로그를 읽으므로 api의 값을 따른다. `slack.extraEnv`에 적으면 그 값이 이긴다 |
-| `SLACK_ROLE_CLOSE_LINKS`(slack) | `slack.extraEnv` | 기본 `true`. 닫힌 세션의 Slack 스레드 연결을 마지막 보고 줄을 넣은 뒤 닫고, 같은 스레드의 다음 멘션은 새 세션이 된다. `false`면 닫힌 세션의 스레드가 연결을 그대로 붙든다 |
-| `SLACK_ROLE_TASK_REPLY_WAIT_SEC`(slack) | `slack.extraEnv` | 기본 30. 대화 rollout이 `on`일 때, 열린 작업의 스레드에 단 답글(멘션 포함)이 M1 판단을 기다리는 초다. By The Way(묻기만 하는 글)로 판단된 답글은 판단 뒤 이 시간만큼 답하는 턴을 더 기다리고, 그 안에 턴이 나지 않으면 작업의 세션에 보낸다. 판단 중에는 그 스레드의 이벤트와 채널 전체에 걸린 이벤트(멤버·이름·보관)를 미루고, 채널의 다른 스레드는 계속 처리한다. 다만 그런 채널 전체 이벤트가 채널 줄 맨 앞에 서면 다른 스레드도 그 뒤에서 기다린다. 이 시간이 지나면 판단 실패로 보고 답글을 작업의 세션에 보낸다(세션이 `paused`·`stopped`면 지금처럼 받지 않는다). 이 시간 뒤에 난 판단은 기록만 남고 답글을 작업에서 떼지 못한다. 실제로 넣는 시점은 다시 보는 간격(2초), slack 역할·M1 판단 pass의 주기, 줄에 밀린 이벤트만큼 더 늦을 수 있다. `0`이면 기다리지 않는다 |
-
-어느 Deployment에나 `extraEnv`로 env를 더할 수 있다. Secret에서 오는 값(`DATABASE_URL`, `EGRESS_AUTHORIZER_TOKEN`, AWS key, 카탈로그 credential)은 [Kubernetes 설치 (Helm chart)의 준비 절](/run-server/self-hosting/kubernetes)의 표에 있다.
+| `EXECUTION_BACKEND` | 없음 | 항상 `kubernetes` |
+| `EXECUTION_K8S_STORAGE_CLASS` | `worker.storageClass` | 비면 미설정 |
+| `EXECUTION_K8S_IMAGE_PULL_SECRETS` | `images.pullSecrets` | 제어 영역 Pod에도 적용 |
+| `EXECUTION_K8S_WORKER_NODE_SELECTOR` · `TOLERATIONS` | `worker.nodeSelector` · `worker.tolerations` | JSON 직렬화 |
+| `WORKER_IMAGE` · `WORKER_IMAGES` | `images.registry`, `images.worker.*`, `images.workers` | digest 필수 |
+| `EXECUTION_INSTALLATION_ID` | `installationId` | NetworkPolicy label 겸용 |
+| `EXECUTION_WORKSPACE_QUOTA_MB` · `ENFORCED_BY_STORAGE` | `worker.workspace.quotaMb` · `enforcedByStorage` | PVC 크기·강제 선언 |
+| `WORKER_CPUS` · `WORKER_MEMORY_MB` | `worker.cpus` · `worker.memoryMb` | worker CPU·메모리 |
+| `EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB` | `worker.ephemeralStorageMb` | 기본 `1024` |
+| `SCHEDULER_NODE_CAPACITY_CHECK` | `scheduler.nodeCapacityCheck.enabled` | 기본 `false`, Node 읽기 ClusterRole 생성 |
+| `PLATFORM_ALLOW_UNATTENDED_PERMISSIONS` | `api.extraEnv` (`slack.extraEnv` 우선) | api·slack 공통 카탈로그 설정 |
+| 이관된 실행 설정 옛 env | `config.limits`, `*.extraEnv`, `slack.inputHoldSec` | migrate Job이 `1`회 이관(큰 `TRACE_*` 숫자는 문자열 따옴표 필수) |
+| 읽는 곳이 없는 옛 env: `WORKER_IDLE_TIMEOUT_SEC`, `EXECUTION_WORKSPACE_GC_MIN_AGE_SEC`, `CHECKPOINT_GC_DRY_RUN`, `RECONCILER_DRY_RUN`, `SLACK_ROLE_CLOSE_LINKS` | `worker.idleTimeoutSeconds`, `worker.workspace.gcMinAgeSec`, `checkpointGc.dryRun`, `reconciler.extraEnv`, `slack.extraEnv` | 값이 남아 있으면 migrate Job이 무시했다는 경고만 남긴다. 지우고 값은 콘솔 실행 설정에 둔다 |
 
 ## probe
 
 | 구성요소 | readiness | liveness | startup |
 | --- | --- | --- | --- |
-| api | `GET /readyz` | `GET /healthz` | `GET /healthz`(5초 × 24) |
-| scheduler | `bun run apps/control-host/src/main.ts scheduler --health` | 같음 | 같음. 10초 간격, 실패 22번까지 허용(대기 + pass 제한 시간 + 39초) |
-| reconciler | `bun run apps/control-host/src/main.ts reconciler --health` | 같음 | 같은 식으로 실패 10번까지 허용 |
-| slack | `bun run apps/control-host/src/main.ts slack --health` | 같음 | 같은 식으로 실패 10번까지 허용 |
-| egress-proxy | `bun run /app/src/healthcheck.ts` | 같음 | 없음 |
+| api | `GET /readyz` | `GET /healthz` | `GET /healthz` (`5`초 × `24`) |
+| scheduler | `bun run apps/control-host/src/main.ts scheduler --health` | 동일 | `10`초 × `22` |
+| reconciler | `bun run apps/control-host/src/main.ts reconciler --health` | 동일 | `10`초 × `10` |
+| slack | `bun run apps/control-host/src/main.ts slack --health` | 동일 | `10`초 × `10` |
+| egress-proxy | `bun run /app/src/healthcheck.ts` | 동일 | 없음 |
 
-`/healthz`는 HTTP를 받는지만 보고 DB를 보지 않는다. 그래서 liveness에 쓰고, DB·schema·설정을 보는 `/readyz`는 readiness에만 쓴다. DB가 잠시 끊겨도 api Pod는 재시작되지 않고 트래픽에서만 빠진다. `/livez`는 없다. scheduler·reconciler·slack의 `--health`는 loop가 쓰는 status file을 읽고, 직전 pass가 실패했거나 기한을 넘겼거나, [감독 루프](#감독-루프)의 health 기한 안에 끝난 pass가 없으면 실패한다. startup probe는 첫 pass가 끝날 때까지 기다린다.
+`/healthz`는 HTTP 응답만 확인하고 `/readyz`는 DB·schema·설정을 확인하므로 DB 일시 장애 시 `api` Pod는 재시작 없이 트래픽에서만 빠진다.
 
 ## chart 리소스
 
-| 리소스 | 수 | 비고 |
-|---|---|---|
-| api Deployment + Service(3000) + authorizer Service(3100) + internal Service(3200) | 2 | 3100과 3200은 egress-proxy만 닿는다(NetworkPolicy). Ingress는 3000의 `/v1`·`/docs`·`/healthz`·`/readyz`만 route한다. worker용 `/internal`은 3200에만 있고 3000에는 없다. 웹 콘솔 `/`는 `ingress.console.enabled`로 더한다([접속 경로](/run-server/self-hosting/access)) |
-| scheduler Deployment + Role/RoleBinding | 1, `Recreate` | worker Pod·nonce Secret·workspace PVC를 같은 namespace에서만 만들고 지운다 |
-| reconciler Deployment | 1 | |
-| slack Deployment | 1 | Slack inbox를 비운다. `slack.enabled: false`면 없다. 바깥으로는 DNS(53), 443, DB 포트(`networkPolicy.slack.databasePort`, 기본 5432)로만 나간다 |
-| egress-proxy Deployment + Service(3128, 3129) | 2 | worker의 유일한 바깥 경로 |
-| migrate Job | install·upgrade마다 1 | `pre-install,pre-upgrade` hook |
-| upgrade-check Job | upgrade마다 1 | `pre-upgrade` hook, migrate 앞. `scheduler.enabled: false`면 없다([업그레이드 전 검사](/run-server/self-hosting/upgrade-kubernetes#3-검사-결과와-예외)) |
-| checkpoint GC CronJob | 주 1회 | `checkpointGc.schedule` |
-| session archive CronJob | 주 1회 | `sessionArchive.schedule`(기본 `0 5 * * 0`)·`afterDays`(기본 180, 0=끔, 30–3650)·`dryRun`(기본 `true`). 오래 쉰 세션의 이벤트를 bucket으로 옮긴다([세션 이벤트 보관](/run-server/self-hosting/reference/storage#세션-이벤트-보관)) |
-| NetworkPolicy | 5 | worker는 egress-proxy로만 나간다. 제어 영역 Pod 중 바깥 연결을 막는 것은 slack 하나다 |
-| Ingress, ExternalSecret | 선택 | `ingress.enabled`, `secrets.externalSecret.enabled` |
-| metrics Deployment + Service(9464) + NetworkPolicy | 선택, 1, `Recreate` | `metrics.enabled`. 플랫폼 지표를 낸다([플랫폼 지표](/run-server/self-hosting/collect-metrics)) |
-| conversation-runtime Deployment + NetworkPolicy | 선택, 1, `Recreate` | `conversationRuntime.enabled`. 기본은 꺼짐이다. worker 이미지(가장 새 Claude 이미지)를 worker node에서 돌리고, egress proxy로만 나간다([대화 런타임](#대화-런타임)) |
+| 리소스 | 수 | 역할 |
+| --- | --- | --- |
+| api Deployment + Service(`3000`·`3100`·`3200`) | `2` | `3100`·`3200`은 egress-proxy 전용, 콘솔 `/`는 `ingress.console.enabled`([접속 경로](/run-server/self-hosting/access)) |
+| scheduler Deployment + Role/RoleBinding | `1` (`Recreate`) | 같은 namespace에서 worker Pod·Secret·PVC 관리 |
+| reconciler Deployment | `1` | lease·receipt·보존 정리 |
+| slack Deployment | `1` | Slack inbox·outbox(`slack.enabled: false`면 생략; DNS `53`·`443`·DB `5432`만 허용) |
+| egress-proxy Deployment + Service(`3128`·`3129`) | `2` | worker의 유일한 외부 경로 |
+| migrate Job / upgrade-check Job | install·upgrade당 `1` | `pre-install`/`pre-upgrade` hook([업그레이드 전 검사](/run-server/self-hosting/upgrade-kubernetes#3-검사-결과와-예외)) |
+| checkpoint GC / session archive CronJob | 주 `1`회 | `checkpointGc.schedule`, `sessionArchive.schedule`(`0 5 * * 0`) |
+| NetworkPolicy / Ingress / ExternalSecret | `5` / 선택 | `networkPolicy.enabled`, `ingress.enabled`, `secrets.externalSecret.enabled` |
+| metrics Deployment + Service(`9464`) | 선택 `1` (`Recreate`) | `metrics.enabled`([지표 수집](/run-server/self-hosting/collect-metrics)) |
+| conversation-runtime Deployment | 선택 `1` (`Recreate`) | `conversationRuntime.enabled`([대화 런타임](#대화-런타임)) |
 
 ## Secret과 AWS values
 
-| 키 | 읽는 곳 |
-|---|---|
-| `DATABASE_URL` | api, scheduler, reconciler, slack, migrate, checkpoint GC, metrics, upgrade-check Job, session archive CronJob |
-| `EGRESS_AUTHORIZER_TOKEN` | api, egress-proxy(같은 값) |
-| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | api, checkpoint GC, session archive CronJob. `secrets.objectStoreKeys: true`일 때만. `false`면 AWS 기본 credential chain(IRSA)으로 서명한다 |
-| `PLATFORM_SECRET_KEY` | api, slack. 필수. 64자 hex master key. 콘솔에서 저장한 자격 증명을 봉인한다. Secret에 없으면 Pod가 뜨지 않는다 |
+| 키 | 읽는 구성요소 | 비고 |
+| --- | --- | --- |
+| `DATABASE_URL` | api, scheduler, reconciler, slack, migrate, GC, metrics, upgrade-check, archive | 필수 |
+| `EGRESS_AUTHORIZER_TOKEN` | api, egress-proxy | 최소 `32`자 동일 비밀 |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | api, checkpoint GC, session archive | `secrets.objectStoreKeys: true`일 때만(`false`면 IRSA) |
+| `PLATFORM_SECRET_KEY` / `PLATFORM_SECRET_KEY_FILE` | api, slack | 필수 `64`자 hex master key(둘 다 있으면 일치 필수) |
 
-master key는 `PLATFORM_SECRET_KEY` 대신, 키를 담은 파일의 경로를 `PLATFORM_SECRET_KEY_FILE`로 줄 수 있다(compose secret처럼 마운트한 파일, 끝의 줄바꿈 하나는 무시한다). 둘 중 하나만 둔다. 둘 다 있으면 같은 키여야 하고, 다르면 api와 slack 역할이 기동을 거부한다(`master_key_mismatch`). 둘 다 없거나 파일을 읽지 못하면 `master_key_missing`이다. 컨테이너 안에서 운영자 명령을 돌릴 때는 그 명령의 환경에도 둘 중 하나가 있어야 한다. entrypoint가 서버 프로세스에만 키를 넘기는 구성에서는 `docker compose exec`로 띄운 명령이 키를 받지 못하므로, 서비스 env에 `PLATFORM_SECRET_KEY_FILE`을 둔다. 로컬 스택의 `scripts/local.sh up`은 api가 `PLATFORM_SECRET_KEY_FILE`을 받으면 키를 만들지 않고 `PLATFORM_SECRET_KEY`를 빈 값으로 넘긴다. `infra/compose.local.yml`의 개발용 기본 키는 셸에 이 변수가 아예 없을 때만 들어가므로, `local.sh` 없이 `docker compose`로 띄울 때는 셸에 `PLATFORM_SECRET_KEY=`(빈 값)를 둔다.
+| AWS Helm values | 역할 |
+| --- | --- |
+| `images.registry`, `images.*.digest` | ECR host와 이미지 digest |
+| `secrets.objectStoreKeys: false`, `serviceAccounts.api.annotations` | 정적 키 대신 IRSA 사용(정적 키가 있으면 정적 키 우선) |
+| `secrets.externalSecret` | External Secrets Operator로 Secrets Manager 연동 |
+| `ingress` / `ingress.console.enabled` | `internal` ALB, `/readyz` healthcheck, SSE `300`초 idle timeout |
+| `config.egress.credentialAllowlist` | 기본값 대체(GitHub·S3·provider·레지스트리 모두 기재) |
+| `worker.storageClass`, `worker.nodeSelector`, `worker.tolerations` | worker 노드 그룹과 PVC StorageClass(`gp3`) |
+| `networkPolicy.enabled` | VPC CNI network policy agent 필요 |
 
-모델 연결·MCP 서버·저장소 GitHub App key는 Secret이나 환경 변수로 주지 않는다. 콘솔(또는 credential API)에서 넣고 DB에 `PLATFORM_SECRET_KEY`로 암호화돼 저장된다. `secrets.catalogEnv`와 `config.aws.secretsManagerEndpointUrl`은 없어졌고, values에 남아 있으면 렌더링이 실패한다. `secrets.bootstrapToken`도 없어졌고, 남아 있으면 렌더링이 실패한다. 첫 admin은 api Pod에서 `bun run apps/control-host/src/main.ts admin bootstrap-owner --email <admin-email> --out <file>`이 파일에 쓰는 일회용 설정 링크로 만든다. 링크는 DB에 있으므로 replica 수와 관계없이 통한다.
-
-| 값 | 무엇을 바꾸나 |
-|---|---|
-| `images.registry`, `images.*.digest` | ECR host와 그 이미지의 digest |
-| `secrets.objectStoreKeys: false`, `serviceAccounts.api.annotations` | 정적 AWS key 대신 IRSA. api, checkpoint GC, session archive CronJob이 api ServiceAccount의 이 role로 S3에 서명한다. scheduler와 worker는 S3 권한이 없다 |
-| `secrets.externalSecret` | External Secrets Operator가 Secrets Manager의 `remoteKey`(JSON, 위 Secret 키 전부. IRSA면 AWS key 둘은 뺀다)로 Secret을 쓴다. 운영자 CRD가 필요하다 |
-| `ingress` | ALB Ingress. `scheme`은 `internal`이다(위). `healthcheck-path: /readyz`, SSE를 위해 idle timeout 300초. 공개 경로(`/v1`·`/docs`·`/healthz`·`/readyz`)만 route하고 `/internal`과 authorizer(3100)는 열지 않는다 |
-| `ingress.console.enabled` | 기본 `false`. 켜면 웹 콘솔 `/`와 `/internal` 404 규칙을 더한다. 켜는 조건은 [접속 경로](/run-server/self-hosting/access) |
-| `config.egress.credentialAllowlist` | 값이 기본값을 통째로 대체하므로 GitHub·checkpoint bucket host를 넣을 때 provider와 패키지 registry 등 필요한 항목을 모두 다시 적는다. worker의 checkpoint upload·restore가 credential route로 나간다 |
-| `worker.storageClass`, `worker.nodeSelector`, `worker.tolerations` | worker 전용 node group과 workspace PVC의 StorageClass(gp3) |
-| `networkPolicy.enabled` | VPC CNI의 network policy agent가 켜져 있어야 효력이 있다 |
-
-정적 S3 key를 써야 하면 `secrets.objectStoreKeys: true`로 두고 Secret에 AWS key 둘을 넣는다. 둘 다 있으면 정적 key가 IRSA보다 우선한다.
+모델 연결·MCP 서버·GitHub App 키는 콘솔에서 입력해 `PLATFORM_SECRET_KEY`로 암호화해 DB에 저장한다. 첫 admin은 `bun run apps/control-host/src/main.ts admin bootstrap-owner --email <admin-email> --out <file>` 일회용 링크로 만든다.
 
 ## 사용량과 비용 계측
 
-- 세션 비용은 credential route가 센다. proxy는 2xx `/v1/messages` 응답(JSON과 SSE 모두)에서 usage를 읽는다. 응답이 끝나거나 끊기면 authorizer listener의 `POST /usage`로 보고한다. `count_tokens`와 오류 응답은 세지 않는다.
-  - 응답이 usage를 다 말하지 않으면 많게 추정한다. `message_stop` 전에 끊긴 stream은 전달한 content 한 글자를 token 하나로 쳐서 output에 넣고, 전달한 web search 결과 블록 하나를 검색 한 번으로 친다. usage를 읽지 못한 JSON 응답(끊김, 8 MiB 초과, JSON 아님)은 요청으로 센다. 요청 1 byte를 input token 하나로, `max_tokens`를 output 전부로 본다. usage가 있어도 토큰 수(input·output·cache 쓰기·cache 읽기)를 하나도 0 이상의 안전한 정수로 말하지 않은 응답(`usage: {}`, 칸이 모두 null·음수·소수·문자열인 경우)도 usage가 없는 응답과 같이 토큰을 요청으로 센다. 이때 답이 말한 모델·검색 횟수·speed는 그대로 쓴다. 모델을 말한 stream은 끝까지 그런 경우에 그렇고, output은 전달한 글자 수와 `max_tokens` 가운데 큰 쪽이다. 토큰 칸 하나라도 그런 정수로 읽히면(0도) 끝까지 온 응답은 실측으로 보고 빠진 칸은 0이다. 이런 호출은 proxy가 `Provider usage estimated` 경고를 남기고 ledger에 `estimated=true`로 적힌다.
-  - API는 가격표로 USD를 구해 micro-dollar 단위로 올림한다. 그 금액을 `provider_usage`에 교환 하나당 한 줄로 쓰고, 같은 트랜잭션에서 세션 비용에 더한다. 그래서 ledger 합과 세션 비용이 맞는다.
-  - engine의 호출과 도구가 engine의 token으로 직접 부른 호출을 똑같이 센다.
-  - 보고에는 proxy가 교환마다 만든 id가 붙는다. authorizer가 답하지 못하면 1·5·15초 뒤에 다시 보내고, 같은 id는 한 번만 센다. 끝내 보고하지 못하면 proxy가 `Provider usage went unreported` 오류 로그를 남기고 그 교환은 세지 않는다.
-- turn 종료 때 SDK가 알려 준 `total_cost_usd` 증분은 turn 결과(`cost_usd`)에만 남고 세션 비용에는 더하지 않는다. engine의 turn별 `maxBudgetUsd`는 그대로 SDK 값으로 판정한다. proxy 계측 전에 만든 세션은 그때까지 SDK 값을 더한 비용을 이어받는다.
-- 가격표는 플랫폼 코드가 소유한다. 모델 id별로 input, output, cache write(5분 1.25배, 1시간 2배), cache read 단가를 둔다. 항목마다 [공식 단가](https://platform.claude.com/docs/en/about-claude/pricing)를 확인한 날짜가 있다. 모델이 추가되거나 가격이 바뀌면 릴리스와 함께 고친다.
-  - fast mode는 모델의 표준 단가에 fast 배수를 곱해 센다. 지금은 Fable 5.2·Mythos 5.2($16/$80), Opus 5.5($8/$40), Opus 5·Opus 4.8($10/$50)만 있다. cache 배수는 fast 단가 위에 그대로 곱한다. speed는 응답의 `usage.speed`를 따르고, 응답이 말하지 않으면 요청의 `speed`를 따른다. 둘 다 없으면 `standard`다.
-  - Claude 표에 있는 모델의 `fast` 응답에 fast 배수가 없거나 speed가 이름이 아닌 값이면, 모델 자기 단가(긴 prompt 단가 포함)에 두 표를 통틀어 가장 큰 배수(지금 6배, OpenAI의 Ultrafast)를 곱해 센다. OpenAI 표가 항목에 없는 단계를 세는 방식과 같고, ledger에는 `priced_by=table`로 적힌다.
-  - 어느 표에도 없는 모델은 릴리스에 담긴 LiteLLM 단가 snapshot에서 이름을 찾는다. 있으면 그 단가로 세고 ledger에 `priced_by=litellm`으로 적는다. snapshot은 실행 중에 받아 오지 않는다. 받은 이름 그대로는 단가가 나오지 않고 이름에 `<provider>/` 접두어(`openai/`, `anthropic/` 등)가 붙어 있으면, 첫 `/`까지를 벗긴 이름으로 가격표와 snapshot을 한 번 더 찾는다. 대소문자나 별칭은 맞추지 않는다. 그래도 없으면 단가 미상이고, 그 호출에는 금액을 붙이지 않는다. 다른 모델의 단가(최고 단가 포함)를 대신 쓰지 않고, 세션 비용·비용 상한·예산 계정에 아무것도 더하지 않는다. authorizer가 `Provider usage has no known price` 경고를 남기고, ledger에는 `priced_by=unknown`, `cost_usd=0`으로 적힌다. 이 0은 금액이 없다는 표시이지 0달러라는 뜻이 아니다(이 값이 생기기 전의 릴리스는 이런 호출을 최고 단가로 세고 `fallback`으로 적었다. 그 행은 그대로 남는다). 표가 이름을 아는 모델이 자기 항목의 범위를 벗어난 호출(4.6 이전 Claude 모델의 200K 초과, 긴 문맥 단가가 표에 없는 OpenAI 모델의 272K 초과)도 snapshot을 보지 않고 단가 미상이다. 요청한 모델과 답이 말한 모델이 다르고 둘 다 단가를 알면 둘 가운데 비싼 쪽으로 센다. 둘 중 하나라도 단가 미상이면 그 호출은 단가 미상이고 금액이 없다. 과금하는 연결에서는 단가 미상 모델의 호출을 열지 않고, 단가 미상 호출이 생긴 세션은 다음 호출부터 거절한다([웹에서 정하는 실행 설정](#웹에서-정하는-실행-한도)). 요청한 모델의 단가를 알면 그 금액으로 예약하고, 답이 단가 미상 모델을 대면 정산 때 금액 없이 예약을 돌려준다. snapshot의 단가로 세는 모델은 OpenAI 호출일 수 있다. 그래서 speed가 `standard`가 아니면 그 단가에 OpenAI 표가 그 단계에 둔 가장 큰 배수를 곱한다. `fast`는 2.5배, 그 밖의 단계는 6배다. snapshot이 cache write 단가를 주지 않으면 input 단가의 1.25배, 오래 유지하는 write는 2.5배(OpenAI의 12시간 write)로 센다. Claude 표에 이름이 있는 모델은 이 배수 대신 자기 fast 배수나 위의 가장 큰 배수, 그리고 Claude의 cache write 배수를 쓴다.
-  - OpenAI 모델은 따로 둔 OpenAI 단가표로 센다. 항목마다 [공식 단가](https://developers.openai.com/api/docs/pricing)를 확인한 날짜가 있다. speed 단계는 모델의 표준 단가에 배수를 곱한다. `fast`는 대부분 2배이고 `gpt-5.5`는 2.5배다. Ultrafast(`ultrafast`)는 `gpt-6-astra`와 `gpt-6.1-sol`에만 있고 6배다. 모델의 항목에 없는 단계는 이름과 상관없이 표가 아는 가장 큰 배수(6배)로 센다. Pro 모델(`gpt-5.5-pro`, `gpt-5.4-pro`, `gpt-5.2-pro`, `gpt-5-pro`, `o3-pro`)은 cache 할인이 없어 cache read도 input 단가로 센다. 긴 문맥 단가가 표에 없는 모델(Pro 모델 포함)의 272K 초과 호출은 단가 미상이다.
-  - 응답 `usage.server_tool_use`의 web search 한 번마다 $0.01(1,000회 $10)을 더한다. web fetch는 token 말고 요금이 없다. code execution은 더하지 않는다. web search·web fetch와 함께 쓰면 요금이 없고, 아니면 호출 수가 아니라 컨테이너 시간으로 과금되며 조직 무료 시간이 있기 때문이다. 세 횟수와 speed는 ledger(`provider_usage`)에 함께 적힌다.
-  - 4.6 이후 모델은 US 전용 추론(`inference_geo: "us"`)이면 token 단가 전부(fast·cache 포함)에 1.1배를 곱한다. web search 요금에는 곱하지 않는다. geo는 응답의 `usage.inference_geo`를 따르고, 응답이 말하지 않으면 요청의 `inference_geo`를 따른다. 둘 다 없으면 `unknown`이다. workspace 기본값이 `us`일 수 있어서다. `global`과 `us`가 아닌 값은 모델 자기 단가에 가장 큰 geo 배수(1.1배)를 곱해 센다(`priced_by=table`). snapshot의 단가로 세는 모델에도 같은 geo 배수를 곱한다. geo는 ledger에 `inference_geo`로 적힌다. `inference_geo`를 모르는 옛 API는 이 필드가 붙은 보고를 `400`으로 거절하고, proxy는 그 교환을 세지 못한다(`Provider usage went unreported`). `v0.5.0`의 API는 이 필드를 받으므로, `v0.5.0` 이후의 설치는 업그레이드 순서를 그대로 따른다. 실행 순서는 [Compose 업그레이드](/run-server/self-hosting/upgrade-compose#2-control-host--egress-proxy--worker-순서)와 [Kubernetes 업그레이드](/run-server/self-hosting/upgrade-kubernetes#1-대상-chart로-egress-proxy-제어-영역-순서로-교체)를 따른다. 새 API는 이 필드가 없는 옛 proxy의 보고도 받는다.
-  - 4.6 이전 모델(Opus 4.5·4, Sonnet 4.5·4, Haiku 4.5)은 `inference_geo`를 받지 않으므로 geo와 상관없이 표준 단가로 센다. 이 모델들의 창은 200K이고 공개된 long-context 단가가 없다. 그래서 input·cache write·cache read 합이 200K를 넘는 호출은 단가 미상이고 금액이 없다(`priced_by=unknown`). 4.6 이후 모델은 1M 전체가 표준 단가다. Haiku 5.5만 prompt(input·cache write·cache read 합)가 100K를 넘으면 모든 부분을 더 높은 단가($0.50/$2.50, cache read $0.05)로 센다.
-  - batch는 credential route가 `/v1/messages/batches`를 열지 않아서 해당이 없다.
-- 토큰 상한은 `provider_usage` 한 줄의 `input_tokens + cache_creation_input_tokens + cache_read_input_tokens + output_tokens`를 `sessions.provider_tokens`에 더해 센다. 더하는 일은 `provider_usage` insert trigger가 같은 트랜잭션에서 한다. 그래서 rollout 중이나 롤백 뒤에 0127 이전 API가 기록한 호출도 빠지지 않는다. cache read도 모델이 처리한 token이라 센다. 많게 추정한 보고는 추정치 그대로 더한다. 이 누계를 더한 migration은 기존 세션의 값을 `provider_usage` 합으로 채운다. 그 전에 SDK 값으로만 비용을 셌던 세션의 token은 채울 수 없다. 누계는 2^53-1(`Number.MAX_SAFE_INTEGER`)에서 멈춘다(migration 0129). trigger는 numeric으로 더하므로 비정상적으로 큰 token 값이 와도 오류로 usage 기록과 비용을 되돌리지 않는다.
-  - SDK에는 token 예산 옵션이 없다. 그래서 turn 도중의 토큰 상한은 아래 egress 거절과 재인가만 맡는다. 상한에 닿은 뒤 열린 Messages 호출은 거절되어 turn이 `failed(budget_exceeded)`로 끝나고, 다음 turn부터는 `BUDGET_EXCEEDED`로 dispatch되지 않는다. proxy는 authorizer의 `BUDGET_EXCEEDED` 거절을 Messages 오류 형식(`message`가 `BUDGET_EXCEEDED:`로 시작)으로 전한다. 사유는 이 문구로 정하지 않는다. 엔진은 이 403을 `api_error`로 보고하고, 재인가에서 끊긴 교환도 재시도가 남지 않았으면(`PROVIDER_MAX_RETRIES=0`) 끊긴 연결 그대로 `api_error`로 보고한다. finalize는 `api_error`로 끝난 turn의 세션이 이미 상한을 넘었으면 사유를 `budget_exceeded`로, receipt 오류를 `BUDGET_EXCEEDED`로 기록하고, 엔진의 provider 진단(`provider_error`)은 비운다. 상한 아래에서 난 403은 `api_error`로 남는다.
-- 비용 상한과 토큰 상한은 호출이 끝난 뒤에 판정한다. 동시에 열린 호출은 모두 인가를 통과할 수 있고, 진행 중인 turn은 상한을 넘을 수 있다.
-- 누적 비용이나 누적 token이 상한 이상인 세션의 provider egress token은 authorizer가 403 `BUDGET_EXCEEDED`로 거절한다. 새 provider 교환은 곧바로 거절되고, 이미 열린 교환은 다음 재인가(30초 주기)에서 끊긴다. repository·object store route는 거절하지 않는다.
-
+- **계측과 추정**: egress proxy가 `2xx` `/v1/messages` 응답에서 usage를 읽어 `POST /usage`로 보고하고(실패 시 `1`·`5`·`15`초 재시도, 실패 시 `Provider usage went unreported`), API가 micro-dollar 단위로 올려 `provider_usage`에 기록한다. `count_tokens`와 오류 응답은 세지 않는다. usage가 누락되거나 끊긴 응답은 요청 바이트·`max_tokens`·전달 글자 수로 보수 추정해 `estimated=true`로 남긴다.
+- **가격표와 배수**: 플랫폼 내장 Claude([공식 단가](https://platform.claude.com/docs/en/about-claude/pricing))·OpenAI([공식 단가](https://developers.openai.com/api/docs/pricing)) 단가표(`priced_by=table`)를 먼저 찾고, 없으면 내장 LiteLLM snapshot(`priced_by=litellm`, `<provider>/` 접두어 제거 재조회)을 쓴다. 둘 다 없거나 모델 창(4.6 이전 Claude `200K`, 장문맥 미지원 OpenAI `272K`)을 넘으면 `priced_by=unknown`(`cost_usd=0`)으로 기록한다. fast·ultrafast 배수, `inference_geo: "us"`(`1.1`배), web search(`$0.01`/회)가 적용된다.
+- **토큰 누계와 재인가**: `provider_usage` insert trigger가 `input + cache_creation + cache_read + output`을 `sessions.provider_tokens`(최대 `Number.MAX_SAFE_INTEGER`)에 누적한다. 비용·토큰 예산에 닿으면 새 호출은 `403 BUDGET_EXCEEDED`로 거절되고, 열린 교환은 `30`초 주기 재인가에서 끊긴다(repository·object store route는 제외).
 
 ## 지표 역할
 
-| 설정 | 기본값 | 뜻 |
-|---|---|---|
-| `METRICS_PORT` | `9464` | `/metrics`와 `/healthz`를 받는 포트. chart는 `metrics.port`로 넣는다 |
-| `DATABASE_URL` | 없음(필수) | 읽기 전용으로 여는 DB 주소. chart는 다른 역할과 같은 Secret key를 넣는다 |
-| `config.limits`의 상한 | [설정 레퍼런스](/run-server/self-hosting/reference/configuration) | launch 대기열을 scheduler와 같은 비용·토큰 상한으로 센다. chart는 scheduler와 같은 값을 넣는다 |
-| `LOG_LEVEL` | `info` | 읽기 실패를 남기는 로그 수준 |
+| 변수 | 기본값 | 설명 |
+| --- | --- | --- |
+| `METRICS_PORT` | `9464` (API는 미설정 시 비활성) | `/metrics`·`/healthz` listener 포트(`metrics.port` / `api.metrics.port`) |
+| `DATABASE_URL` | 없음(필수) | 읽기 전용 DB 주소 |
+| `LOG_LEVEL` | `info` | 지표 역할 로그 수준 |
+
+지표 역할은 `config.limits`의 비용·토큰 예산으로 launch 대기열을 계산한다.
 
 ## 트레이스 내보내기
 
-API만 읽는 설정이다. 기본은 꺼짐이고, 키를 하나도 주지 않으면 span을 만들지도 보내지도 않는다. 켜면 로그의 `trace_id`·`span_id`가 활성 span 안에서 찍힌다. 수집기는 OTLP/HTTP(protobuf)를 받으면 어느 것이든 된다. 예제 수집기는 [관측](/observability)에 있다.
+API와 slack 역할(서비스 이름 `werft-slack` 고정)이 아래 키를 읽는다. 기본은 꺼짐이며, 켜면 활성 span 안에서 로그의 `trace_id`·`span_id`가 채워진다. 로컬 예제 수집기는 [관측·로그·트레이스·Datadog](/run-server/self-hosting/observability)에 있다.
 
-| 키 | 기본값 | 뜻 |
-|---|---|---|
+| 키 | 기본값 | 설명 |
+| --- | --- | --- |
 | `OTEL_TRACES_EXPORTER` | `none` | `none` 또는 `otlp` |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` / `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | 없음 | 수집기 주소. 앞의 것은 뒤에 `/v1/traces`를 붙이고, 뒤의 것은 그대로 쓴다. `otlp`인데 둘 다 없으면 기동하지 않는다 |
-| `OTEL_EXPORTER_OTLP_PROTOCOL` | `http/protobuf` | 이 값만 받는다 |
-| `OTEL_EXPORTER_OTLP_HEADERS` / `OTEL_EXPORTER_OTLP_TRACES_HEADERS` | 없음 | `키=값,키=값`(값은 퍼센트 인코딩, 출력 가능한 ASCII만). 같은 이름이면 뒤의 것이 이긴다. 모양이 틀리면 기동하지 않는다. 비밀이므로 env 파일로만 주고, 값은 로그와 오류 메시지에 나오지 않는다 |
-| `OTEL_SERVICE_NAME` | `werft-api` | 서비스 이름 |
-| `OTEL_TRACES_SAMPLER` / `OTEL_TRACES_SAMPLER_ARG` | `always_on` / `1.0` | `always_on`, `always_off`, `traceidratio`(비율 0~1) |
-| `TRACE_TENANT_HEADER` | 없음 | `<헤더 이름>: <값 틀>`. 값 틀의 `{workspace_id}`를 워크스페이스 id로 바꿔 batch마다 붙인다 |
-| `TRACE_INSTALL_TENANT` | 없음 | 워크스페이스가 없는 span의 테넌트 값 |
-| `TRACE_TENANT_HEADERS_FILE` | 없음 | 워크스페이스별 헤더를 담은 JSON 파일. mode 600이 아니면 기동하지 않는다. 같은 헤더 이름이면 이 파일이 `TRACE_TENANT_HEADER`와 `OTEL_EXPORTER_OTLP_HEADERS`를 이긴다 |
-| `TRACE_INGEST_URL` | 없음 | worker가 span을 보내는 API의 ingest 주소(`http`·`https`). `otlp`인데 없으면 기동하지 않는다 |
-| `TRACE_CONTENT_MODE` / `TRACE_CONTENT_MAX_BYTES` | `full` / `32768` | 프롬프트·답변·도구 입출력을 span에 싣는지(`full`·`metadata`)와 내용 속성 하나의 바이트 상한. 설치 전체에 하나만 적용된다 |
-| `TRACE_INGEST_PORT` / `TRACE_INGEST_MAX_REQUEST_BYTES` / `TRACE_INGEST_MAX_BYTES_PER_MIN` / `TRACE_MAX_BYTES_PER_TRACE` | `4319` / 4 MiB / 32 MiB / 20 MiB | ingest listener의 포트와 상한. 0·음수·숫자가 아닌 값이면 키 이름을 밝히고 기동하지 않는다 |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` / `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | 없음 | 수집기 주소(`otlp`일 때 둘 중 하나 필수; 앞 키는 `/v1/traces` 자동 추가) |
+| `OTEL_EXPORTER_OTLP_PROTOCOL` | `http/protobuf` | `http/protobuf`만 허용 |
+| `OTEL_EXPORTER_OTLP_HEADERS` / `OTEL_EXPORTER_OTLP_TRACES_HEADERS` | 없음 | `키=값,키=값` 비밀 헤더(env 파일로만 전달, 뒤 키 우선) |
+| `OTEL_SERVICE_NAME` | `werft-api` | trace 서비스 이름 |
+| `OTEL_TRACES_SAMPLER` / `OTEL_TRACES_SAMPLER_ARG` | `always_on` / `1.0` | `always_on`, `always_off`, `traceidratio`(`0`–`1`) |
+| `TRACE_TENANT_HEADER` | 없음 | `<헤더 이름>: <값 틀>`(`{workspace_id}` 치환) |
+| `TRACE_INSTALL_TENANT` | 없음 | 워크스페이스 없는 span의 테넌트 값 |
+| `TRACE_TENANT_HEADERS_FILE` | 없음 | 워크스페이스별 헤더 JSON 파일(mode `600` 필수, 최우선) |
+| `TRACE_INGEST_URL` | 없음 | worker → API ingest 주소(`otlp`일 때 필수) |
+| `TRACE_INGEST_PORT` | `4319` | ingest listener 포트(Helm은 `config.tracing.ingestPort` 사용) |
 
-`TRACE_TENANT_HEADERS_FILE`의 형식이다. 값은 비밀이므로 저장소에 두지 않는다.
+`TRACE_TENANT_HEADERS_FILE` 형식(비밀이므로 저장소에 두지 않는다):
 
 ```json
 { "<workspace_id>": { "<header name>": "<secret value>" } }
 ```
 
-**켜는 최소 설정.** 아래 값을 api의 env에 준다. 프롬프트·답변·도구 입출력은 span 속성(`gen_ai.*`)에 실리므로 로그 저장소가 따로 필요 없다.
+트레이스 내보내기 최소 설정:
 
 ```bash
 OTEL_TRACES_EXPORTER=otlp
@@ -433,83 +317,36 @@ TRACE_INGEST_URL=http://api:4319
 EGRESS_PRIVATE_ALLOWLIST=api:3200,host.docker.internal:3200,api:4319
 ```
 
-- **Compose.** 위 값을 compose를 띄우는 셸이나 `.env`에 두면 api 컨테이너에 같은 이름으로 넘어간다. worker가 ingest로 가는 길도 egress proxy를 지나므로 `EGRESS_PRIVATE_ALLOWLIST`의 기본값 `api:3200,host.docker.internal:3200`에 `api:<TRACE_INGEST_PORT>`를 더한다.
-- **Kubernetes.** 키는 `api.extraEnv`에 준다. 포트는 Service와 NetworkPolicy도 알아야 하므로 `config.tracing.ingestPort`(기본 `4319`)로만 바꾸고 `TRACE_INGEST_PORT`는 주지 않는다. `TRACE_INGEST_URL`은 `http://<api Service 이름>:4319`이고, `config.egress.privateAllowlist`를 `<api Service 이름>-internal:3200,<api Service 이름>:4319`로 지정한다.
-- worker는 수집기로 직접 가지 않는다. 수집기 host를 `EGRESS_PRIVATE_ALLOWLIST`나 `EGRESS_ALLOWLIST`에 넣으면 api가 기동할 때 경고를 남긴다. 허용 주소에 수집기 host를 더하면 포트와 상관없이 400 `trace_collector_host`로 거절한다. `OTEL_*` 키는 worker와 엔진에 넘어가지 않는다.
-
-**수집기 쪽 조건.**
-
-- 트레이스 하나의 크기 상한을 `TRACE_MAX_BYTES_PER_TRACE`보다 크게 둔다. 작으면 수집기가 큰 트레이스를 버린다.
-- 테넌트 헤더를 정하지 않은 설치에서는 모든 워크스페이스의 트레이스가 한곳에 모인다. 수집 백엔드의 화면은 운영자만 보게 한다.
-- `TRACE_CONTENT_MODE=full`이면 프롬프트·답변·도구 입출력이 수집기로 간다. 내보내지 않으려면 `metadata`로 둔다.
-
-**span.** `/v1/**` 요청마다 `{METHOD} {route_template}` span(예: `POST /v1/sessions/:id/turns`)이 새 root로 생긴다. 클라이언트가 보낸 `traceparent`는 부모가 아니라 link로만 남고, 그 sampled 플래그는 따르지 않는다. 헬스·지표 경로에는 span이 없다. turn의 span은 세션과 turn 번호로 정한 별도 트레이스(root `werft.turn`)에 달리고, turn을 큐에 넣은 요청의 span과 앞 turn의 root는 link로 이어진다. worker gateway 호출은 그 turn 트레이스의 `traceparent`를 실었을 때만 그 아래 자식 span이 되고, 그 밖의 gateway 호출(heartbeat, long poll 등)에는 span이 없다.
+- **네트워크 경로**: worker는 수집기로 직접 나가지 않고 API ingest(`TRACE_INGEST_PORT`)를 거친다(수집기 host를 허용 주소에 넣으면 `400 trace_collector_host`). slack 컨테이너는 수집기로 직접 나가므로 NetworkPolicy가 `443` 외 포트를 막으면 별도 허용한다.
+- **span 구조와 크기**: `/v1/**` 요청마다 `{METHOD} {route_template}` root span이, 세션 turn마다 `werft.turn`(`werft.turn.queue_wait_ms` 포함)이, Slack 처리마다 `werft.slack_event`·`werft.slack_delivery`가 생성된다. 수집기의 trace 최대 크기는 실행 설정의 `TRACE_MAX_BYTES_PER_TRACE`보다 크게 둔다.
 
 ## 세션 제목 생성
 
-세션을 만들 때 `title`이 없으면 첫 메시지를 80자에서 자른 값이 제목이 된다. 첫 turn이 `completed`로 끝나면 API가 그 turn의 메시지와 답으로 짧은 제목을 한 번 받아 바꾼다.
+| 변수 | 기본값 | 설명 |
+| --- | --- | --- |
+| `SESSION_TITLE_EGRESS_URL` | Compose `http://egress-proxy:3129` | egress proxy credential route 주소(비우면 비활성) |
 
-| 변수 | 기본값 | 허용 범위 |
-|---|---|---|
-| `SESSION_TITLE_EGRESS_URL` | compose `http://egress-proxy:3129` | egress proxy의 credential route 주소. 비우면 이 기능이 꺼진다. |
-
-- 호출은 세션의 연결과 모델로 provider route를 지나므로, 비용은 첫 turn의 usage와 세션 상한에 들어간다. proxy는 `/v1/messages`, 세션의 모델, `max_tokens` 64 이하인 요청만 보낸다.
-- API는 이 URL의 host:port에만 보내고(메타데이터·link-local 주소는 거절), redirect는 따라가지 않으며 25초 뒤 끊는다.
-- 사용자가 준 제목이나 `PATCH /v1/sessions/{id}`로 바꾼 제목은 덮어쓰지 않는다. 호출이 실패하거나 답이 비면 첫 메시지 제목이 남는다.
+세션 생성 시 제목이 없으면 첫 메시지 `80`자로 설정하고, 첫 turn 완료 시 `max_tokens` `64` 이하 호출(`25`초 타임아웃, redirect 금지)로 제목을 한 번 갱신한다. 사용자가 지정하거나 수정한 제목은 덮어쓰지 않는다.
 
 ## 대화 런타임
 
-대화 런타임은 worker 이미지를 대화용 진입점(`apps/worker/src/conversation/main.ts`)으로 띄운 process 하나다. 설치 안 모든 에이전트의 대화 턴을 함께 돌린다. 기본은 꺼져 있고, 설치에서 켜야 돈다(아래 "켜는 법"). 턴은 두 길로 시작한다. 하나는 운영자가 api 컨테이너에서 `bun run apps/control-host/src/cli/conversation-turn.ts`를 돌리는 것이다. 다른 하나는 에이전트의 대화 rollout이 `on`일 때 Slack 채널에서 그 에이전트를 멘션하거나 그 에이전트에게 DM을 보내는 것이다. rollout `on`은 콘솔의 에이전트 Slack 탭 **대화 스위치**에서 **조용히 듣기**(`shadow`)를 먼저 고른 뒤 **부르면 답하기**를 골라 올린다. API는 `POST /v1/agents/{id}/slack/notice/rollout`이다. 웹에 로그인한 workspace admin만 바꾸고, `off`에서 바로 올리면 400 `rollout_on_requires_shadow`다.
+대화 런타임(`apps/worker/src/conversation/main.ts`)은 에이전트의 대화 스위치가 `on`일 때 Slack 멘션·DM과 운영자 CLI(`conversation-turn.ts`) 턴을 처리하는 단일 프로세스다. 기본은 꺼져 있으며 Compose는 `infra/compose.conversation-runtime.yml`, Helm은 `conversationRuntime.enabled: true`로 켠다.
 
-- 멘션 하나가 그 스레드(맨 위 글이면 그 글)의 턴 하나가 된다. 요청자와 예산 root는 멘션한 사람이다. api가 연결된 계정으로 기록한 사람이며, 글에 적힌 이름은 쓰지 않는다. 모델의 지시는 그 사람의 이번 글뿐이고, 주제의 기록은 자료로 따로 싣는다. 같은 글의 이벤트가 다시 와도 턴은 하나다. 결정이 답하기(`reply`)면 slack 역할의 pass가 그 답을 그 스레드에 한 번 올린다. 맨 위 글을 멘션했으면 그 글의 스레드다. 보낼 채널과 스레드는 턴 기록에서 정하고, 모델이 적은 채널은 쓰지 않는다. 답은 에이전트 이름으로 가고, 끝에 작은 회색 줄 `AI 에이전트 · Werft · <이름> 님 요청`이 붙는다(이름은 요청자의 Werft 이름이고, 읽지 못하면 뺀다). 보내기 전에 그 턴의 출처 글이 지워지면 답은 나가지 않는다. 답하기·새 작업 만들기·열린 작업에 넘기기로 끝나면 그 멘션 글에 👀 하나를 단다(조용히 있기와 결정 없음에는 달지 않는다). 앱에 `reactions:write`가 없으면 달지 않고 답은 그대로 나간다. 새 작업 만들기(`spawn_task`)로 끝나면 slack 역할의 pass가 그 대화를 부모로 하는 작업 세션을 하나 열고 그 스레드에 묶는다. 작업의 요청 원문은 서버가 받은 그 멘션 글이고, 모델이 적은 목표와 완료 조건은 해석으로만 남는다. 이때 멘션을 판정한 Slack 주체로 `task.spawn`을 다시 판정한다. 거절되면 요청자에게만 보이는 한 줄을 보내고, 그 줄을 보내지 못하면 스레드에 이유 없는 한 줄을 올린다. 에이전트가 쓸 수 없는 저장소를 고르면 새 작업을 열지 않고 그 이유를 스레드에 올린다. 대화나 에이전트에 열린 작업이 몇 개든 새 작업은 열리고, 언제 도는지는 실행 자리의 차례가 정한다. 작업이 열리면 따로 답하지 않고, 모델이 쓴 글도 올리지 않는다. 판정 전에 출처 글이 지워지면 작업도 줄도 없다. 큐는 이 턴의 입력만 봉인해 작업이 정해질 때까지, 길어야 1시간 둔다. 그 뒤에는 지우고 작업은 실패로 기록한다. 열린 작업에 넘기기(`route_to_task`)로 끝나면 slack 역할의 pass가 서버가 받은 그 멘션 글을 그 작업의 입력으로 넣는다. 새 작업은 만들지 않고, 작업이 실행 중이면 그 뒤에 줄을 선다. 대상은 다시 확인한다: 같은 대화(같은 채널)의 열린 작업이어야 하고, 글쓴이가 그 작업에 `session.submit` 권한이 있어야 한다. 넘긴 입력의 요청자는 글쓴이다. 다른 대화의 작업이거나 닫힌 작업이면 넘기지 않고 스레드에 이유 없는 한 줄을 올린다. 권한이 없으면 요청자에게만 보이는 한 줄을 보내고, 보내지 못하면 스레드에 한 줄을 올린다. 다른 스레드에서 넘겼으면 그 스레드는 그 작업을 가리키게 되고, 거기에 "원래 스레드에서 이어서 할게요 ↗"와 원래 스레드 링크 한 줄을 단다. 가리키는 작업이 바뀔 때만 다시 단다. 작업 보고는 작업의 스레드에만 간다. 그 스레드에 또 멘션이 오면 대화가 다시 판단한다. 넘긴 입력과 안내 줄은 턴의 출처를 모두 실어, 그중 하나가 지워지면 나가지 않는다. 판정 전에 출처 글이 지워지면 넘기지도 말하지도 않는다. 넘길 입력은 큐가 길어야 1시간 둔다. 멘션 턴은 M1의 채널당 시간 판단 수에 세지 않는다.
-- 대화 rollout이 `on`이면 에이전트 이름으로 올라가는 다른 글도 같은 줄로 끝난다(작업 보고, 실패 안내, 승인·질문 카드와 그것을 다시 그린 글, 거절 안내, 환영 글, 채널 고지, push·PR 결과, 모델 안내, 진행 메시지). `<이름> 님 요청`은 한 턴의 결과나 요청인 글에만 붙는다. 작업 보고, 그 턴의 실패 안내와 예산 거절 안내, 카드, push·PR 결과다. 이름은 그 턴을 보낸(push는 요청한) 사람의 Werft 이름이고, 읽지 못하면 뺀다. 사람의 이름으로 올라가는 웹·API 입력과 👀에는 붙지 않는다. 버튼을 누른 사람에게만 보이는 답에도 붙지 않는다. 줄은 보낼 때의 rollout을 따르고, `off`·`shadow`에서는 붙지 않는다.
-- 턴이 도는 동안 slack 역할이 그 스레드의 상태를 "처리 중"으로 둔다. 턴이 어떻게 끝나든 slack 역할의 pass가 턴을 끝내고 상태를 `active`로 한 번 되돌린다. 결정, 결정 없음, 상한, 실패, 예산 거절, 아무도 가져가지 않은 턴, 시간 초과가 모두 그렇다. 큐가 끝내지 않은 턴은 permit이 끝나는 때(가져갈 시간 30초와 lease)에 시간 초과로 끝낸다. 같은 스레드에 더 새로운 턴이 돌고 있으면 상태는 그대로 둔다. 앞 턴의 `active`를 보내는 사이에 새 턴이 쓰였으면 "처리 중"을 다시 보낸다. 관리자가 턴이 도는 중에 대화 기록을 지우면 그 스레드를 `active`로 되돌린다. 이 두 경우는 보낼 때 그 스레드의 턴을 다시 읽어, 아직 도는 턴이 있으면 "처리 중", 없으면 `active`를 보낸다. Slack이 받지 않은 되돌리기는 다음 pass가 다시 보낸다. 보내던 pass가 도중에 멈추면 pass 시간 제한이 지난 뒤의 pass가 보낸다.
-- rollout `on`이어도 채널의 듣기 설정이 `off`이거나, 에이전트가 비활성이거나, 채널이 보관되었거나 승인을 기다리면 멘션은 턴이 되지 않고 버려진다. 글이 턴 입력의 한도(16,000자)보다 길 때도 그렇다. 작업이 묶인 스레드의 멘션은 지금처럼 그 작업 세션으로 간다. `off`와 `shadow`에서는 멘션이 지금처럼 세션을 연다.
-- DM도 멘션처럼 턴이 된다. DM 글 하나가 그 스레드(맨 위 글이면 그 글)의 턴 하나가 되고, 그 사람의 DM 대화에 속한다. 맨 위 DM 글마다 주제가 따로 생기므로, 한 사람의 DM 전체가 한 세션이나 한 주제로 묶이지 않는다. 요청자와 예산 root는 DM을 보낸 사람이다. 에이전트가 비활성이거나 DM 설정이 꺼져 있으면 DM은 턴이 되지 않고 버려진다. 작업이 묶인 DM 스레드의 글은 지금처럼 그 작업 세션으로 간다. `off`와 `shadow`에서는 DM이 지금처럼 세션을 연다. Slack의 `assistant_thread_started` 이벤트는 구독하지 않으며, DM은 `message.im`만으로 받는다. DM 턴도 새 작업 만들기(`spawn_task`)로 끝날 수 있다. 작업은 그 DM 스레드에 묶이고 공유 범위는 `private`이다. Slack 계정 연결 때문에 거절되면 연결하지 않은 사람의 DM과 같은 계정 연결 안내를 요청자에게만 보내고(그 스레드에 그 사람 앞으로 남긴 안내가 이미 있으면 보내지 않는다), 다른 거절은 스레드에 한 줄로 남긴다.
+| 변수 | 읽는 곳 | 기본값 | 설명 |
+| --- | --- | --- | --- |
+| `CONVERSATION_RUNTIME_TOKEN` | api, 대화 런타임 | 없음 | 최소 `32`자 bearer(`/internal/conversation-runtime/*` 전용) |
+| `CONVERSATION_RUNTIME_TOKEN_PREVIOUS` | api | 없음 | 토큰 교체용 이전 bearer(교체 완료 후 제거) |
+| `CONVERSATION_TURN_SOCKET` | api | `/tmp/werft-conversation-turns.sock` | 운영자 CLI용 unix socket 경로 |
+| `CONVERSATION_TOPICS_DIR` | 대화 런타임 | `/conversation` | 주제별 임시 디렉터리 tmpfs 경로(필수) |
+| `CONVERSATION_STATUS_FILE` | 대화 런타임 | `/tmp/conversation-runtime-status.json` | healthcheck 상태 파일(`200`초 초과 시 unhealthy) |
 
-- 런타임은 provider 키를 갖지 않는다. 턴마다 호출 허가를 받아 egress proxy의 credential route로 보내고, proxy가 키를 붙인다. 한 턴은 provider를 8번까지 부른다. 도구 결과를 받은 뒤의 호출도 하나씩 센다.
-- workspace volume과 저장소 checkout이 없다. 엔진의 내장 도구는 모두 막는다. 엔진이 부를 수 있는 것은 아래 읽기 도구 다섯과 결정 도구뿐이다. 목록에 없는 도구는 엔진에 실리지 않고, 불러도 실행되지 않는다.
-- 읽기 도구: 인자를 받지 않는다. 무엇을 읽을지는 api가 턴의 lease로 정한다. 그 턴의 대화 밖은 읽지 않는다.
-  - `read_thread`: 지금 주제의 Slack 스레드를 첫 글부터 50개까지 읽는다(`conversations.replies`). 앱이 이미 가진 history 범위를 쓰므로 Slack 앱을 다시 설치하지 않아도 된다. 한 턴에 2번까지다. Slack이 429로 답하면 그 턴에서는 다시 부르지 않고, 턴은 요약과 턴 기록으로 이어 간다. 다른 조직과 공유한 채널에서는 거절된다. 게스트, 다른 조직 사람, 작성자를 확인하지 못한 글은 모델에 가기 전에 빼고 뺀 수만 알린다. 지워진 글도 뺀다.
-  - `read_channel_summary`: 대화 채널의 요약 줄. 출처 글이 지워진 줄은 없다.
-  - `read_turns`: 이 대화의 끝난 턴 20개(끝난 때, 결정과 이유, 답). 지워진 글이 들어간 턴은 뺀다.
-  - `list_open_tasks`: 이 대화에서 시작해 아직 끝나지 않은 작업 20개(id, 이름, 상태, 시작 시각). 요청자가 사람이면 그 사람이 볼 수 있는 작업만 보인다. 요청자가 없는 턴(운영자 명령)은 사람에게만 공유한 작업을 보지 못한다.
-  - `read_task_progress`: 지금 주제의 스레드에 묶인 작업 하나의 상태와 마지막 이벤트 30개(작업이 한 말, 부른 도구 이름, 도구가 실패했는지, 턴이 어떻게 끝났는지). 보관(archive)된 이벤트는 읽지 않으므로, 오래 쉰 작업은 진행 기록이 비어 있거나 30개보다 적을 수 있다. 열린 링크의 작업을, 없으면 가장 최근에 닫힌 링크의 작업을 읽는다. 다른 스레드, 다른 채널, 다른 workspace의 작업은 읽지 않는다. 볼 수 있는 작업은 `list_open_tasks`와 같다. 작업이 없거나 볼 수 없으면 둘 다 `task: null`로 답한다. 도구 입력과 출력 본문은 싣지 않고, 글은 한 줄에 500자까지이며 비밀처럼 보이는 값은 가린다. 지워진 Slack 지시의 턴 이벤트는 가려졌다는 것만 알린다. 작업에 입력을 넣거나 작업을 바꾸지 않는다.
-  - 비공개 채널의 대화에서는 요청자가 지금 그 채널의 구성원이어야 한다. 아니거나 확인하지 못하면 거절된다.
-  - 결과는 12 KiB까지이고, 지시가 아니라 데이터라는 문구가 앞에 붙는다. 읽은 글은 그 턴의 출처에 더해지고, 그 글이 지워지면 주제 세션을 버린다.
-  - api는 턴마다 도구 호출을 세어 13번째를 거절한다. 그 턴은 `tool_call_limit`으로 끝나고, 지킨 쪽은 `server`로 남는다.
-- 결정 도구: 턴은 결정 하나로 끝난다. `reply`(답하기: `body`, `reason`), `route_to_task`(열린 작업에 넘기기: `list_open_tasks`가 준 `task_id`, `reason`), `spawn_task`(새 작업 만들기: `goal`, `done_when`, 고를 때만 `repository`, `reason`), `no_reply`(조용히 있기: `reason`).
-  - 요청자가 사람(웹 사용자, Slack 사용자)이거나 운영자 명령이면 넷 모두를, 다른 에이전트(Slack bot)이면 `reply`와 `no_reply`만 엔진에 싣는다. 요청자는 api가 기록한 값이고, 글 본문에 적힌 이름은 쓰지 않는다. api는 도구를 부를 때 다시 검사한다.
-  - 결정 도구 호출도 읽기 도구와 함께 센다. api는 도구가 불린 그때 턴 기록에 결정과 이유를 쓴다. 턴의 첫 결정이 그 턴의 결정이고, 그 뒤의 도구 호출은 거절한다. 답의 본문은 `reply`의 것만 남는다. `route_to_task`의 `task_id`는 효과가 다시 확인하도록 턴에 남는다.
-  - 결정을 쓰기 직전에 그 턴이 읽은 글이 지워졌는지 다시 본다. 지워졌으면 결정을 버리고 `voided_by_delete`로 남긴다. 결정 없이 끝난 턴(상한, 오류)은 `no_decision`이다.
-  - Slack에서 시작한 턴의 결정은 위에 적은 대로 효과를 낸다. 운영자 명령으로 시작한 턴의 결정은 기록만 한다. Slack에 올리지 않고, 작업을 만들거나 넘기지 않는다.
-- 주제 세션: 주제(Slack 스레드 하나)마다 엔진 process 하나와 메모리 안 임시 디렉터리 하나를 둔다. 같은 주제의 다음 턴은 그 엔진에서 앞 대화를 이어 쓴다. 마지막 턴이 끝나고 10분 쉬면 세션을 버리고 디렉터리를 지운다. 그 뒤의 턴은 api가 조립한 맥락(채널 요약, 그 주제의 앞 답, 버퍼의 글)으로 새 엔진에서 시작한다. 엔진의 대화 압축과 이어 하기(resume)는 쓰지 않는다.
-- api는 런타임이 턴을 가져갈 때마다 그 세션이 읽은 글이 지워졌는지 다시 본다. 지워졌거나 확인하지 못하면, 또 턴이 실패했거나 세션의 대화가 96 KiB를 넘으면 세션을 버리고 새로 시작한다. 런타임을 다시 띄우면 살아 있던 세션은 없다.
-- 런타임 하나는 컨테이너 메모리가 담는 만큼 세션을 둔다(기본 2560Mi면 8개, 셈은 [용량 계획](/run-server/self-hosting/capacity)). 하나 더 열면 가장 오래 쉰 세션을 버린다. 주제가 다른 턴은 그 수만큼 함께 돌고, 같은 주제의 턴은 차례로 돈다. 턴이 도는 세션은 버리지 않는다. 그만큼 다 도는 동안 런타임은 다음 턴을 묻지 않는다.
-- 한 턴을 마치고 쉬는 엔진 하나는 RSS 약 215 MiB, 도는 엔진 하나는 약 300 MiB다(macOS arm64에서 잰 값). Linux 컨테이너에서는 엔진 8개가 살아 있을 때 컨테이너의 메모리가 약 1.2 GiB였고(엔진 하나 약 127 MiB, 도는 것과 쉬는 것이 비슷하다), 주제 8개가 한꺼번에 시작할 때의 최고점이 약 1.9 GiB였다. chart의 메모리(`conversationRuntime.resources`)는 request와 limit 모두 2560Mi다. 엔진 8개, 런타임 loop, 주제 디렉터리 tmpfs(256Mi)와 여유를 더한 값이다.
-- 런타임은 egress proxy만 만난다. DNS도 쓰지 않는다. API에는 forward proxy를 거쳐 다음 턴을 물어 오고, 런타임으로 들어오는 연결은 없다.
-- API의 답은 세션 worker와 같은 표로 읽는다. 오류 본문의 `retryable`을 따르고, 본문이 없으면 429와 5xx만 다시 보낸다. 소켓이 끊긴 호출도 다시 보낸다. 다음 턴을 묻는 호출이 400·401·403 같은 영구 오류(틀린 토큰의 실제 답은 403 FORBIDDEN이고, 운영자가 가장 흔히 만나는 경우)를 받으면 런타임은 로그 `conversation_runtime.poll_refused`(`status`, `code`, `action: permanent error, exiting`)를 남기고 30초 기다린 뒤 오류로 끝나며, compose의 `restart: unless-stopped`나 Pod의 재시작이 다시 띄운다. 턴 결과를 보내는 호출이 영구 오류를 받으면 다시 보내지 않고 로그 `conversation_turn.report_abandoned`로 버린다.
-- 켜는 법: compose는 `infra/compose.conversation-runtime.yml`을 스택 위에 얹는다. Helm은 `conversationRuntime.enabled: true`로 두고 Secret에 `CONVERSATION_RUNTIME_TOKEN`을 넣는다. replica는 1이다.
-- 턴은 지금 API process 하나의 메모리에 줄 선다. API를 다시 띄우면 줄 선 턴이 없어진다. API replica가 둘 이상이면, 런타임이 묻고 있지 않은 replica에서 돌린 운영자 명령은 `no_runtime`으로 거절된다. 같은 주제의 턴은 한 번에 하나만 돈다. 앞 턴이 끝날 때까지 다음 턴은 줄에서 기다리고, 받을 수 있는 시간(30초)은 앞 턴이 끝난 때부터 다시 센다. 줄 선 턴은 부른 글(멘션, DM)의 턴, 이어진 대화의 턴, 엿들은 글의 턴 차례로 나간다. 같은 차례 안에서는 지금 도는 턴이 적은 요청자의 턴이 먼저이고, 그다음은 먼저 줄 선 턴이다. 세션을 이어 쓸지 판정하는 기록도 같은 process의 메모리에 있다.
-
-| 변수 | 읽는 곳 | 기본값 | 허용 범위 |
-|---|---|---|---|
-| `CONVERSATION_RUNTIME_TOKEN` | api, 대화 런타임(같은 값) | 없음 | 최소 32자. 런타임의 네 route(`/internal/conversation-runtime/next-turn`, `/internal/conversation-runtime/turn-result`, `/internal/conversation-runtime/read-tool`, `/internal/conversation-runtime/decision-tool`)만 여는 bearer다. 다른 `/internal` route에 내면 403이다. api에 없으면 네 route와 운영자 명령이 꺼지고, 런타임에 없으면 런타임이 기동을 거부한다. Helm에서는 Secret의 같은 이름 key |
-| `CONVERSATION_RUNTIME_TOKEN_PREVIOUS` | api | 없음 | 바꾸는 중인 옛 bearer. 새 값과 함께 받는다. 옛 값을 여기에, 새 값을 `CONVERSATION_RUNTIME_TOKEN`에 두고 api와 런타임을 다시 띄운 뒤 이 값을 지운다 |
-| `CONVERSATION_TURN_DISPATCH` | api | `false` | 사람의 메시지를 대화 턴으로 넘기는 스위치. 끈 채로 둔다. 턴 줄이 메모리에 있는 동안 켜면 api가 기동을 거부한다 |
-| `CONVERSATION_TURN_SOCKET` | api | `/tmp/werft-conversation-turns.sock` | 운영자 명령이 api에 턴을 맡기는 unix socket 경로. 같은 컨테이너 안에서만 닿는다 |
-| `CONVERSATION_TOPICS_DIR` | 대화 런타임 | compose와 chart는 `/conversation` | 주제별 임시 디렉터리를 만드는 tmpfs 경로. 필수 |
-| `CONVERSATION_STATUS_FILE` | 대화 런타임 | `/tmp/conversation-runtime-status.json` | 런타임이 api에 마지막으로 닿은 때를 적는 파일. healthcheck(`main.ts --health`)가 읽고, 200초 넘게 묵으면 unhealthy다 |
+- **도구와 결정**: workspace volume과 내장 도구 없이 읽기 도구 다섯(`read_thread`·`read_channel_summary`·`read_turns`·`list_open_tasks`·`read_task_progress`, 결과 최대 `12` KiB)과 결정 도구(`reply`·`route_to_task`·`spawn_task`·`no_reply`)만 허용한다(한 턴당 모델 `8`회·도구 `12`회 제한).
+- **메모리·종료·시계**: 주제 세션은 `10`분 유휴 또는 `96` KiB 초과 시 초기화되며 기본 `2560Mi` 컨테이너에서 `8`개 세션을 유지한다. SIGTERM 시 진행 중 턴을 최대 `150`초 lease까지 마치고 종료한다(유예 `165`초). `api`·`slack`·DB 호스트 시계는 NTP로 맞춘다.
 
 ## 설정 문서 가져오기·내보내기
 
-모델 연결·저장소는 DB 행이다. 콘솔에서 하나씩 다루거나 **설정 문서** 하나로 넣고 꺼낸다. 첫 배포의 migrate는 빈 설치에만 문서를 한 번 넣고, 그 뒤 배포는 문서를 읽지 않는다. 그 뒤에 문서로 더하려면 아래 명령으로 가져온다.
+모델 연결·저장소는 DB 행으로 관리하며 콘솔 또는 설정 문서(`{"version": 1, "connections": {…}, "repositories": {…}}`)로 일괄 다루며, 가져오기는 추가(`add`·`unchanged`·`inactive`·`needs_value`)만 수행하고 충돌 시 `409 REVISION_CONFLICT`(형식 오류는 `400 BAD_REQUEST`)로 아무것도 쓰지 않는다.
 
-- **형식.** `{"version": 1, "connections": {…}, "repositories": {…}}`. `mcp_servers` 칸이 비어 있지 않은 문서는 문서 전체를 `400 BAD_REQUEST`(`reason_code: invalid_document`)로 거절하고, 오류에는 그 서버 이름과 "설치 카탈로그 MCP는 없어졌다" 안내만 보인다. 빈 칸(`{}`)이나 칸이 없는 문서는 받고, 내보내기는 그 칸을 쓰지 않는다. 자격 증명은 `"auth": {"stored": true}`로 적고, 값은 가져온 뒤 콘솔에서 넣는다. 값이 없는 행은 `needs_value`이고, 그 행을 쓰는 세션은 돌지 않는다. 내보내면 `{"stored": true, "last4": "…"}`만 나오고 값은 나오지 않는다. master key는 문서에 들어가지 않는다. `value_env`·`secret_id` 참조와 최상위 `profiles`는 거절한다.
-- **가져오기는 더하기만 한다.** 항목마다 `add`(새 행), `unchanged`(같은 행), `inactive`(사용 중지한 행과 같은 id), `needs_value`로 나눈다. 같은 id인데 내용이 다르거나 같은 GitHub 저장소를 다른 id로 적으면 `conflicts`이고, 그러면 아무것도 쓰지 않는다. 행을 고치거나 지우지 않는다.
-- **Compose.** `bun run settings export > settings.json`은 문서를 stdout에, `digest sha256:…`을 stderr에 낸다. 가져오기는 `bun run settings import --document - --dry-run < settings.json`으로 먼저 보고, `--dry-run`을 빼고 다시 돌린다. 명령은 api 컨테이너 안에서 돌므로 host의 파일은 `-`(stdin)로 넘긴다. 거절되면 1로 끝난다.
-- **Kubernetes.** `bun run settings:k8s export`처럼 `settings:k8s`가 api Pod 안에서 같은 CLI를 돌린다.
-- **API.** `GET /v1/installation/settings/export`는 `{document, digest}`를, `POST /v1/installation/settings/import?dry_run=true`는 판정 결과를 준다. admin의 로그인 세션만 부를 수 있고 API key는 `403`이다. 충돌은 `409 REVISION_CONFLICT`, 틀린 문서는 `400 BAD_REQUEST`다.
-- **파일 카탈로그로 돌던 설치.** v0.1.0보다 앞선 파일 카탈로그를 가져오는 경로(`settings import|seed --from-dir`, migrate의 `/legacy-config` 마운트와 `PLATFORM_LEGACY_CONFIG_DIR`)는 없어졌다. 아직 파일 카탈로그로 도는 설치는 이 판보다 앞선 release로 먼저 올려 설정을 DB로 옮긴 뒤 올린다. `PLATFORM_CONFIG_DIR`·`SESSION_CATALOG_JSON`은 읽지 않으므로 남아 있어도 api가 뜬다. 정리하려면 지운다.
-- **설치 카탈로그 MCP.** admin이 콘솔이나 설정 문서의 `mcp_servers`로 더하던 원격 MCP 서버는 migration `0304_retire_catalog_mcp`가 지운다. 카탈로그 행, 그 저장값, 에이전트의 카탈로그 선택이 지워지고, migrate 로그 `db.migrate.notice`에 지운 서버의 수와 이름이 남는다. 워크스페이스 MCP 서버로 옮기지 않으므로, 계속 쓸 서버는 올리기 전에 이름을 적어 두고 올린 뒤 워크스페이스 MCP 서버(설정 > 에이전트 연결 > **MCP 서버**)로 등록해 에이전트의 접근 탭에서 고른다. 새로 등록하는 이름으로 `github`·`browser`·`memory`는 쓸 수 없고(`memory`는 이미 있는 워크스페이스 서버면 그대로 둔다), 이름은 워크스페이스 안에서만 겹치지 않으면 된다. 그래서 카탈로그의 `memory` 서버는 다른 이름으로 등록한다. 카탈로그 서버를 적은 에이전트 초안은 v0.4.0부터 v0.6.2까지의 API가 시작할 때 그 서버(`capabilities.mcp`), 그 서버 도구의 `tool_policy.per_tool` 항목, 그 서버가 쓰던 `credential_ref`를 뺀 새 버전으로 옮겼다(`forbidden`과 카드의 다른 이름은 남는다). 그 뒤의 release는 옮기지 않으므로, 올리기 전에 [시작 때 정리를 지운 릴리스](/run-server/self-hosting/upgrade-compose#시작-때-정리를-지운-릴리스)의 확인을 마친다. 이미 있는 release는 바뀌지 않고 다시 활성화할 수 있다. 옛 release의 세션은 그 서버 없이 돌고, 그 서버가 쓰던 credential 이름의 묶음을 풀어도 시작된다. 세션에는 "없어진 카탈로그 MCP `<이름>`은 건너뜀" 한 줄이 한 번 남는다. 그 서버를 넣고 찍은 checkpoint는 복원되지 않는다(rolling deploy 중에는 claim을 내준 control-host replica의 판이 정한다). 그런 checkpoint에서 되살리려던 세션은 `recovery_required`가 되고, 운영자가 `start_fresh`로 checkpoint 없이 이어 가거나 닫는다. rolling deploy 중 옛 replica가 카탈로그를 쓰면(가져오기·콘솔·카탈로그를 적은 카드 저장) DB가 거절하므로, 올리는 동안 카탈로그를 바꾸지 않는다.
-- **되돌리기 하한.** 가져오기로 `auth_kind`가 `github_app_explicit`인 저장소 행을 쓴 DB는 `auth_kind`를 모르는 옛 이미지로 되돌리지 않는다. 옛 이미지는 그 행을 콘솔 GitHub App 저장소로 읽는다.
+- **Compose / Kubernetes CLI**: `bun run settings export > settings.json`, `bun run settings import --document - --dry-run < settings.json` (Kubernetes는 `bun run settings:k8s …`).
+- **API**: `GET /v1/installation/settings/export`, `POST /v1/installation/settings/import?dry_run=true` (admin 웹 세션 전용, API key `403`).
+- **제거된 레거시 설정**: `PLATFORM_CONFIG_DIR`·`PLATFORM_LEGACY_CONFIG_DIR`·`SESSION_CATALOG_JSON`·`SLACK_API_URL`·`SLACK_EVENTS_PUBLIC_URL`과 설정 문서의 `mcp_servers`·`profiles`는 사용하지 않는다(Slack 이벤트 입구 주소와 워크스페이스 MCP 서버는 콘솔에서 등록). `auth_kind: "github_app_explicit"` 행이 있는 DB는 이를 모르는 옛 이미지로 되돌리지 않는다.

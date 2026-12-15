@@ -9,17 +9,22 @@ outcome: "자기 registry의 digest로 배포 입력을 만든다"
 
 ## 무엇을 하게 되나
 
-게시 이미지를 쓸 수 없거나 별도 패키지 runtime이 필요할 때 자기 registry에 이미지를 만들고 그 digest로 배포 입력을 만든다.
+이 페이지에서는 배포 이미지 제작자가 게시 이미지를 쓸 수 없거나 추가 패키지 런타임이 필요할 때, 자체 레지스트리에 control-host·worker·egress-proxy 이미지를 빌드하고 그 digest로 배포 입력을 만드는 절차를 안내한다.
 
 ## 준비물
 
-소스 commit·Buildx·대상 registry 쓰기 권한과 아키텍처가 필요하다. 코드와 의존성을 바꾼 이미지는 별도의 안전성·라이선스·취약점 검증이 필요하다. worker의 engine·SDK·CLI 조합을 임의로 바꾸지 않는다.
+- 설치할 소스 커밋의 저장소 checkout
+- Docker Buildx와 대상 레지스트리 쓰기 권한
+- 배포 호스트와 같은 CPU 아키텍처의 빌드 머신(`amd64` 또는 `arm64`만 지원)
+- 코드나 의존성을 변경한 이미지는 별도의 안전성·라이선스·취약점 검증이 필요하며, worker의 engine·SDK·CLI 조합은 임의로 바꾸지 않는다
 
 ## 단계
 
 ### 1. registry에 빌드
 
-게시된 이미지를 받을 수 없을 때(게시되지 않은 commit)의 경로다. 지원하는 아키텍처는 `amd64`와 `arm64`뿐이다. 설치할 commit의 checkout에서 세 이미지를 빌드해 호스트가 받을 수 있는 registry에 올리고, push가 돌려준 digest를 2단계의 release 파일에 적는다. 이미지는 빌드한 머신의 아키텍처로 만들어지므로 호스트와 같은 아키텍처에서 빌드한다.
+게시되지 않은 커밋을 배포할 때는 호스트와 같은 아키텍처 머신에서 세 이미지를 빌드해 자체 레지스트리에 올린다.
+
+1. 사용할 레지스트리 주소와 repository 이름(`REGISTRY`, `PREFIX`, `TAG`)을 정하고, 설치할 커밋의 checkout 루트에서 세 이미지를 빌드해 push한다.
 
 ```bash
 REGISTRY=<your-registry>
@@ -36,13 +41,17 @@ done
 unset API_IMAGE WORKER_IMAGE EGRESS_PROXY_IMAGE
 ```
 
-자기 registry 이름과 세 repository 이름을 정해 모든 build·push·digest 조회에 같은 값을 사용한다. 공식 ghcr 주소에서 다시 digest를 읽으면 직접 빌드한 이미지를 배포하지 않게 된다.
+2. 모든 build·push·digest 조회에 같은 레지스트리와 repository 이름을 사용한다. 공식 `ghcr` 주소에서 digest를 다시 읽으면 직접 빌드한 이미지가 배포되지 않는다.
 
-control-host는 저장소 루트를 context로 `release` target을 빌드한다. `infra/compose.yml`의 api 빌드는 개발용 `local` target이며 testkit과 데모 도구를 포함하므로 운영 이미지로 배포하지 않는다. 같은 control-host 이미지를 api·scheduler·reconciler·slack이 함께 사용한다. 게시 이미지에는 데모 CLI가 없어 `DEMO_ACCOUNTS=local`로 부르면 실패한다.
+control-host는 반드시 저장소 루트를 context로 `release` target을 빌드한다. `infra/compose.yml`의 `api` 빌드는 testkit과 데모 도구가 포함된 개발용 `local` target이므로 운영에 쓰지 않는다. 같은 control-host 이미지를 `api`, `scheduler`, `reconciler`, `slack`이 함께 사용하며, `release` 이미지에는 데모 CLI가 없어 `DEMO_ACCOUNTS=local`로 기동하면 실패한다.
 
-base digest를 고정해도 Debian 보안 갱신은 빌드 시점에 따라 달라질 수 있으므로 실제 배포 digest를 기록한다. `APT_UPGRADE_KEY`는 갱신 layer의 cache를 나눈다. 위 control-host 빌드는 UTC 날짜를 넘기며, worker의 Compose 빌드도 새 보안 수정을 받으려면 `--build-arg APT_UPGRADE_KEY="$(date -u +%F)"` 또는 `--no-cache`를 준다.
+base digest를 고정해도 Debian 보안 갱신은 빌드 시점에 따라 달라지므로 실제 push된 digest를 기록한다. `APT_UPGRADE_KEY`는 갱신 layer 캐시를 날짜별로 나눈다. worker의 Compose 빌드에서도 최신 보안 수정을 받으려면 `--build-arg APT_UPGRADE_KEY="$(date -u +%F)"` 또는 `--no-cache`를 추가한다.
 
 ### 2. 배포 입력에 같은 digest 유지
+
+1단계에서 사용한 `REGISTRY`, `PREFIX`, `TAG` 그대로 각 이미지의 manifest digest를 읽어 배포 입력을 생성한다.
+
+1. Compose 설치에서는 `release.json`을 생성한다.
 
 ```bash
 CONTROL_IMAGE="$REGISTRY/$PREFIX-control-host@$(docker buildx imagetools inspect "$REGISTRY/$PREFIX-control-host:$TAG" --format '{{.Manifest.Digest}}')"
@@ -55,27 +64,37 @@ jq -n --arg commit "$(git rev-parse HEAD)" --arg control "$CONTROL_IMAGE" \
   > /var/lib/werft/test-ops/release.json
 ```
 
-위 registry/prefix/tag는 1단계에 실제 사용한 값과 같아야 한다. Kubernetes는 `images.registry`와 각 `images.*.repository`·digest, worker runtime을 같은 자체 이미지 값으로 설정한다. runtime 추출은 [패키지 계약](/run-server/self-hosting/reference/packages#직접-빌드한-이미지의-runtime)을 따른다.
+2. Kubernetes 설치에서는 `images.registry`, 각 `images.*.repository`와 digest, worker runtime을 같은 자체 이미지 값으로 설정한다. runtime 추출 방법은 [패키지 계약](/run-server/self-hosting/reference/packages#직접-빌드한-이미지의-runtime)을 따른다.
 
 ### 3. 패키지 runtime을 추가하는 파생 worker
 
-출하 worker 이미지에는 Bun(Node 호환 shim 포함)과 engine, 그리고 Python 3와 그 패키지(`pypdf`·`pdfplumber`·`pypdfium2`·`reportlab`·`openpyxl`·`XlsxWriter`·`python-docx`·`python-pptx`·`lxml`·`defusedxml`·`Pillow`·`pdf2image`), `pdftotext`·`pdftoppm`(poppler-utils)가 있다. npm·pnpm·yarn·Ruby·Bundler·Go와 pip는 없고, PyPI는 `packages` route의 레지스트리가 아니다. 세션에서 이 도구로 의존 패키지를 설치하려면 운영자가 `WORKER_IMAGE`를 이 이미지에서 파생한 이미지로 바꾼다. 파생 이미지는 `/workspace` 외의 `VOLUME`을 선언하지 않아야 하고(실행 기반 문서의 이미지 계약), engine·SDK·CLI 조합을 바꾸지 않아야 한다. 레지스트리 접근은 이미지와 상관없이 egress proxy의 `packages` route로만 된다([실행 기반 § egress](/run-server/self-hosting/explanation/isolation)). worker가 claim 때 HOME에 npm·Bundler·Go user 설정을 쓰므로 파생 이미지에 레지스트리 설정을 넣을 필요는 없다.
+출하 worker 이미지에는 Bun(Node 호환 shim 포함), engine, Python 3와 문서 처리 패키지(`pypdf`·`pdfplumber`·`pypdfium2`·`reportlab`·`openpyxl`·`XlsxWriter`·`python-docx`·`python-pptx`·`lxml`·`defusedxml`·`Pillow`·`pdf2image`), `pdftotext`·`pdftoppm`(`poppler-utils`)이 들어 있다. `npm`·`pnpm`·`yarn`·Ruby·Bundler·Go·`pip`는 없다.
 
-skill 파일은 읽기 전용으로 설치된다. Python의 `shutil`로 skill 폴더 밖에 만든 사본에는 템플릿을 고쳐 쓸 수 있게 소유자 쓰기 권한을 더하고 원본은 그대로 둔다. shell의 `cp`나 Node의 `copyFile`로 만든 사본은 읽기 전용으로 남으므로 고치려면 `chmod u+w`가 필요하다.
+세션에서 이 도구들로 의존성을 설치하려면 출하 worker 이미지에서 파생 이미지를 만들어 `WORKER_IMAGE`에 지정한다. 파생 이미지를 만들 때는 아래 규칙을 지킨다.
 
-worker가 쓰는 npm 설정은 user 수준이라, 저장소의 `.npmrc`가 `registry=`를 정하면 그쪽이 이긴다. 그 레지스트리 host에는 forward proxy로 닿지 않으므로 설치가 `403`으로 실패한다. 파생 이미지의 `config get registry` 우선순위는 아래와 같다(저장소 `.npmrc`에 `registry=https://registry.npmjs.org/`, user 설정에 route).
+- `/workspace` 외의 `VOLUME`을 선언하지 않고, engine·SDK·CLI 조합을 바꾸지 않는다.
+- 레지스트리 접근은 이미지와 무관하게 egress proxy의 `packages` route로만 허용된다([실행 기반과 격리](/run-server/self-hosting/explanation/isolation)). worker가 claim 시 `HOME`에 npm·Bundler·Go user 설정을 쓰므로 파생 이미지에 레지스트리 설정을 넣을 필요가 없다.
+- skill 파일은 읽기 전용으로 설치된다. Python `shutil`로 skill 폴더 밖에 만든 사본에는 소유자 쓰기 권한이 더해지지만, shell `cp`나 Node `copyFile`로 복사한 파일은 읽기 전용으로 남으므로 수정 전에 `chmod u+w`를 실행한다.
+
+#### npm·pnpm·yarn·Bun 레지스트리 우선순위
+
+worker가 기록하는 `.npmrc`는 user 수준이므로 저장소의 `.npmrc`에 `registry=`가 고정되어 있으면 저장소 값이 이긴다. forward proxy는 공개 레지스트리 호스트를 막으므로, 고정된 프로젝트에서 그냥 `npm ci`를 실행하면 `403 Forbidden - GET https://registry.npmjs.org/...`로 실패하고, `pnpm install`은 route 전용 token을 찾지 못해 `No authorization header was set for the request`로 실패한다. 고정하지 않은 프로젝트의 `npm ci`와 `bundle install`은 `packages` route로 정상 설치된다.
+
+저장소 `.npmrc`에 `registry=https://registry.npmjs.org/`, user 설정에 route가 있을 때 `config get registry`의 우선순위는 다음과 같다.
 
 | 도구 | user 설정만 | `npm_config_registry` 환경 변수 | CLI `--registry` | 비고 |
-|---|---|---|---|---|
-| npm 10.9.9 | 저장소 값이 이김 | 환경 변수가 이김 | CLI가 이김 | 저장소 `.npmrc`가 없으면 user 설정(route)을 쓴다 |
-| pnpm 9.15.0 | 저장소 값이 이김 | 환경 변수가 이김 | `config get`은 옵션을 받지 않음 | npm과 같은 순서 |
-| yarn 1.22.22 | npm user 설정을 읽지 않음(`registry.yarnpkg.com`) | 읽지 않음 | CLI가 이김 | `YARN_REGISTRY`가 이김. `registry.yarnpkg.com`은 목록에 없다 |
+| --- | --- | --- | --- | --- |
+| npm 10.9.9 | 저장소 값이 이김 | 환경 변수가 이김 | CLI가 이김 | 저장소 `.npmrc`가 없으면 user 설정 사용 |
+| pnpm 9.15.0 | 저장소 값이 이김 | 환경 변수가 이김 | `config get` 옵션 미지원 | npm과 같은 순서 |
+| yarn 1.22.22 | 읽지 않음(`registry.yarnpkg.com`) | 읽지 않음 | CLI가 이김 | `YARN_REGISTRY`가 이김(`registry.yarnpkg.com` 미허용) |
 
-그래서 저장소가 registry를 고정했으면 세션에서 `npm ci --registry <route>/packages/npm/`처럼 CLI로 덮는다. worker는 engine 환경 변수를 정해진 목록만 넘기므로 `npm_config_registry`를 넣지 않는다. yarn 1은 `--registry` 또는 `YARN_REGISTRY`를 써야 한다.
+저장소가 registry를 고정했다면 세션에서 `npm ci --registry <route>/packages/npm/`처럼 CLI 옵션으로 덮는다. worker는 정해진 목록의 환경 변수만 engine에 넘기므로 `npm_config_registry`를 주입하지 않으며, yarn 1은 `--registry` 또는 `YARN_REGISTRY`를 사용한다.
 
-npm 캐시가 없는 세션에서도 같은 제약이 적용된다. 저장소가 공개 registry를 고정한 프로젝트에서 `npm ci`는 `403 Forbidden - GET https://registry.npmjs.org/...`로 실패했다. `pnpm install`은 저장소 registry로 가면서 route 주소에만 걸린 token을 찾지 못해 `No authorization header was set for the request`로 실패했다. 고정하지 않은 프로젝트의 `npm ci`·`bundle install`은 route로 받았다.
+출하 이미지의 `bun install`은 metadata를 `packages` route에서 받지만 tarball은 metadata의 `dist.tarball`(`https://registry.npmjs.org/...`)로 직접 요청해 forward proxy에서 `403`으로 막힌다. Bun에는 npm의 `replace-registry-host`(기본값 `npmjs`)에 해당하는 설정이 없어 공개 npm 패키지 설치에 사용할 수 없다.
 
-Go는 공식 릴리스 tarball을 checksum으로 고정해 파생 이미지의 `/usr/local/go`에 풀고 `PATH`에 더한다. `GOTOOLCHAIN=local`을 함께 둔다. 그러지 않으면 `go.mod`의 `go` 줄이 이미지보다 새로울 때 Go가 새 툴체인을 받으러 나간다. 사용자는 이미지의 원래 사용자(`USER 1000:1000`)로 되돌린다. local-docker 실행 기반의 worker `/tmp`는 tmpfs 옵션에 `exec`가 없어 Docker가 `noexec`로 올린다. 그래서 `go run`과 `go test`가 `/tmp`에 만든 실행 파일을 띄우지 못하고 `fork/exec /tmp/go-build…: permission denied`로 실패한다. HOME도 같은 tmpfs라 `go install`이 `~/go/bin`에 둔 파일도 실행되지 않는다. `go test`는 `GOTMPDIR`를 workspace 안의 이미 있는 디렉터리로 지정하면 통과한다. `go run`은 실행 파일을 `GOCACHE`(기본값은 HOME 아래)에서 띄우므로 `GOCACHE`도 workspace로 옮겨야 한다(예: `mkdir -p .gotmp && export GOTMPDIR=$PWD/.gotmp GOCACHE=$PWD/.gotmp/cache`). 실행 파일은 `go build -o`로 workspace에 만든다.
+#### Go 툴체인 추가와 tmpfs `noexec` 대응
+
+Go는 공식 릴리스 tarball을 checksum으로 고정해 `/usr/local/go`에 풀고 `PATH`와 `GOTOOLCHAIN=local`을 함께 설정한다(`go.mod` 버전이 더 높아도 외부 툴체인을 내려받지 않도록 방지). 마지막에는 원래 사용자(`USER 1000:1000`)로 되돌린다.
 
 ```dockerfile
 FROM <shipped worker image>
@@ -86,26 +105,34 @@ ENV PATH=/usr/local/go/bin:$PATH GOTOOLCHAIN=local
 USER 1000:1000
 ```
 
-출하 이미지의 `bun install`은 user `.npmrc`의 registry와 token으로 metadata를 route에서 받는다. 하지만 tarball은 metadata의 `dist.tarball`에 적힌 `https://registry.npmjs.org/...` 주소로 직접 받으려 해서 forward proxy가 `403`으로 막는다. npm은 `replace-registry-host` 기본값(`npmjs`)으로 그 host를 설정한 registry로 바꿔 받는다. Bun에는 그런 설정이 없어 지금은 Bun으로 공개 npm 패키지를 설치할 수 없다.
+`local-docker` 실행 기반의 worker `/tmp`와 `HOME` tmpfs는 `noexec`로 마운트되므로, `/tmp`나 `~/go/bin`에 생성된 실행 파일은 `fork/exec /tmp/go-build…: permission denied`로 실패한다. `go test`와 `go run`을 실행할 때는 `GOTMPDIR`과 `GOCACHE`를 workspace 안의 디렉터리로 옮기고(예: `mkdir -p .gotmp && export GOTMPDIR=$PWD/.gotmp GOCACHE=$PWD/.gotmp/cache`), 실행 파일은 `go build -o`로 workspace에 생성한다.
 
 #### 사설 패키지 registry 허용
 
-1. `EGRESS_CREDENTIAL_ALLOWLIST`에 `npm.pkg.github.com:443,rubygems.pkg.github.com:443`을 포함해 필요한 기본 항목까지 모두 다시 적는다. 빠져 있으면 등록해 둔 token이 있어도 요청이 `403 egress denied`다.
-2. `EGRESS_PACKAGES_REDIRECT_ALLOWLIST`에 `pkg-npm.githubusercontent.com:443,rubygemsregistryv2prod.blob.core.windows.net:443`을 더한다. GitHub는 tarball과 `.gem`을 이 host로 302 redirect한다. proxy는 이 redirect를 token 없이 따라간다.
-3. GitHub Enterprise Server라면 `GITHUB_PACKAGES_*_URL`을 설정한다([설정 레퍼런스](/run-server/self-hosting/reference/configuration)).
+GitHub Packages(사설 npm·RubyGems)를 쓰려면 아래 세 가지를 설정한다.
+
+1. `EGRESS_CREDENTIAL_ALLOWLIST`에 `npm.pkg.github.com:443,rubygems.pkg.github.com:443`을 포함해 필요한 기본 항목까지 모두 함께 적는다. 빠져 있으면 token을 등록해도 `403 egress denied`가 반환된다.
+2. **설정 > 워크스페이스 > 실행 설정**의 패키지 다운로드 주소에 `pkg-npm.githubusercontent.com:443`과 `rubygemsregistryv2prod.blob.core.windows.net:443`을 한 줄에 하나씩 추가한다(옛 env `EGRESS_PACKAGES_REDIRECT_ALLOWLIST`는 더 읽지 않는다). GitHub가 tarball과 `.gem`을 이 호스트로 302 redirect하며, proxy는 token 없이 따라간다.
+3. GitHub Enterprise Server를 쓴다면 `GITHUB_PACKAGES_*_URL`을 설정한다([설정 레퍼런스](/run-server/self-hosting/reference/configuration)).
 
 ## 확인
 
-각 digest를 target 아키텍처에서 pull하고 image smoke·의존성 검사와 설치 준비 검사를 통과해야 한다. release 입력이나 helm template의 최종 이미지가 자기 registry의 정확한 digest인지 대조한다. 이미지가 pull된 것과 실제 세션 실행은 별도 검사다.
+- 대상 아키텍처에서 각 digest를 pull해 image smoke, 의존성 검사, 설치 준비 검사를 통과하는지 확인한다.
+- `release.json` 또는 `helm template` 출력의 최종 이미지가 자체 레지스트리의 정확한 digest인지 대조한다.
+- 이미지 pull 성공과 실제 세션 실행 성공은 별도로 검증한다.
 
 ## 자주 막히는 곳
 
-출하 Bun은 metadata의 tarball URL을 직접 요청해 proxy에서 403이 날 수 있다. npm·pnpm·yarn의 registry 우선순위는 다르다. Go의 실행 캐시는 tmpfs noexec 경로를 피하고 workspace로 옮긴다. 자세한 경계는 [격리 설명](/run-server/self-hosting/explanation/isolation)을 따른다.
+- **출하 Bun의 `403` 실패**: `bun install`이 `dist.tarball` 주소를 직접 요청해 proxy에서 차단된다. npm·pnpm·yarn이 포함된 파생 이미지를 사용한다.
+- **저장소 `.npmrc` 충돌**: npm·pnpm·yarn의 registry 우선순위가 다르다. 위 표를 확인하고 `--registry` 또는 `YARN_REGISTRY`를 사용한다.
+- **Go `permission denied`**: tmpfs `noexec` 경로(`/tmp`, `HOME`)를 피해 `GOTMPDIR`과 `GOCACHE`를 workspace로 지정한다. 자세한 경계는 [격리 설명](/run-server/self-hosting/explanation/isolation)을 따른다.
 
 ## 되돌리기
 
-대상 digest를 적용하기 전이면 배포 입력을 이전 것으로 되돌린다. 이미 적용했으면 [업그레이드 게이트](/run-server/self-hosting/upgrade-compose#실행-전-게이트)의 runtime·checkpoint 지원 창을 확인한 뒤 되돌린다.
+새 digest를 적용하기 전이라면 배포 입력을 이전 버전으로 되돌린다. 이미 적용했다면 [업그레이드 게이트](/run-server/self-hosting/upgrade-compose#실행-전-게이트)의 runtime·checkpoint 지원 창을 확인한 뒤 롤백한다.
 
 ## 다음에 읽을 곳
 
-[단일 서버 설치](/run-server/self-hosting/single-server), [Kubernetes 설치](/run-server/self-hosting/kubernetes), [패키지 계약](/run-server/self-hosting/reference/packages).
+- [단일 서버 설치](/run-server/self-hosting/single-server)
+- [Kubernetes 설치](/run-server/self-hosting/kubernetes)
+- [패키지 계약](/run-server/self-hosting/reference/packages)
