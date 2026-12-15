@@ -60,6 +60,12 @@ export async function main(
     service: PROXY_SERVICE,
     version: environment.WERFT_VERSION?.trim() || "0.0.0-unknown",
   });
+  if (config.removed.length > 0) {
+    logger.warn(
+      `Ignored removed settings: ${config.removed.join(", ")}. The packages redirect hosts are kept in Settings > Workspace > Execution settings; remove it`,
+      {},
+    );
+  }
   if (config.gateway === null) {
     logger.warn(
       "No worker gateway named (WORKER_GATEWAY_URL unset, or https); workers' calls to the control API stand in line with all other work",
@@ -259,8 +265,6 @@ export function listenerOptions(
       allow: [...config.allow, ...routes.allow],
       allowPrivate: [...config.allowPrivate, ...routes.allowPrivate],
     },
-    // Public only: a registry's redirect is never a way into the private plane.
-    packagesRedirect: { allow: routes.packagesRedirect, allowPrivate: [] },
     ...(parts.reportPackageHold === undefined
       ? {}
       : { reportPackageHold: parts.reportPackageHold }),

@@ -2035,7 +2035,8 @@ describe("limitValueOf", () => {
       ]);
     }
     const redirects = INSTALLATION_CONFIG.packages_redirect_hosts;
-    expect(REDIRECTS_ENV).toBe(redirects.env);
+    // Carried no more, but a row refused before still names it.
+    expect(REDIRECTS_ENV).toBe(redirects.removedEnv);
     for (const probe of [
       ["a.example:443", "[fd00::1]:8443", "10.0.0.5:1"],
       ["a.example"],

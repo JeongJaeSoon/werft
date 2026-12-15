@@ -201,7 +201,9 @@ config:
     # separated names or IPs, no port. Each name must resolve from the api
     # Pod: while one does not, those connections' calls are refused.
     privateDenyHosts: ""
-    # Public hosts the packages route follows a registry's redirect to.
+    # Read by nothing now: the packages redirect hosts are kept in the
+    # console's Execution settings. Handed to the migrate Job one release
+    # more so it names the value as ignored; remove it.
     packagesRedirectAllowlist: ""
 
 api:

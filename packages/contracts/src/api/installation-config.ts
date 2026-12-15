@@ -80,7 +80,9 @@ const hostPortSchema = z
  * The settings of the whole installation an owner keeps in the console, by
  * key. `env` is the variable they were read from before: migrate carries it
  * in once, while the key has no saved value, and nothing reads it again. A
- * key born in the console has none.
+ * key born in the console has none. `removedEnv` is such a variable a
+ * release on carries no more: migrate only says it ignored it, and a row it
+ * refused before still names it.
  */
 export const INSTALLATION_CONFIG = {
   /** How long a registered permission or question takes answers. */
@@ -397,11 +399,11 @@ export const INSTALLATION_CONFIG = {
    * Where a package registry's redirect, or a repository's LFS object, may be
    * fetched from: the egress proxy follows one only to a host:port here, with
    * nothing the grant added. Sent on those grants to a proxy that reads it;
-   * an older proxy keeps to its own variable. Its bound is the proxy's on a
-   * grant's lists.
+   * a proxy keeps no list of its own. Its bound is the proxy's on a grant's
+   * lists.
    */
   packages_redirect_hosts: {
-    env: "EGRESS_PACKAGES_REDIRECT_ALLOWLIST",
+    removedEnv: "EGRESS_PACKAGES_REDIRECT_ALLOWLIST",
     schema: z.array(hostPortSchema).max(256),
     default: [] as string[],
   },
@@ -489,6 +491,14 @@ export function installationConfigEnvOf(
 ): string | undefined {
   const entry = INSTALLATION_CONFIG[key];
   return "env" in entry ? entry.env : undefined;
+}
+
+/** The env variable a key was carried from once, and is carried from no more. */
+export function installationConfigRemovedEnvOf(
+  key: InstallationConfigKey,
+): string | undefined {
+  const entry = INSTALLATION_CONFIG[key];
+  return "removedEnv" in entry ? entry.removedEnv : undefined;
 }
 
 export type InstallationConfigKey = keyof typeof INSTALLATION_CONFIG;

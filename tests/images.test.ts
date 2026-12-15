@@ -1015,14 +1015,11 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     );
   });
 
-  test("migrate carries the packages redirect hosts as the proxy reads them", () => {
+  test("the packages redirect hosts reach migrate alone, to be named as ignored; the proxy is handed none", () => {
     const services = layeredServices<ComposeService>(LOCAL_LAYERS);
-    const proxy = services["egress-proxy"];
     const key = "EGRESS_PACKAGES_REDIRECT_ALLOWLIST";
-    expect(proxy?.environment?.[key]).toBe(`\${${key}:-}`);
-    expect(services.migrate?.environment?.[key]).toBe(
-      proxy?.environment?.[key],
-    );
+    expect(services["egress-proxy"]?.environment).not.toHaveProperty(key);
+    expect(services.migrate?.environment?.[key]).toBe(`\${${key}:-}`);
   });
 
   test("migrate reads the trace collector's address as the api does, and none of its other trace settings", () => {
