@@ -6,11 +6,13 @@ import type {
   TurnStatus,
 } from "@werft-ai/contracts";
 import {
+  nextFailStreak,
   type RoutineCreateInput,
   type RoutinePausedReason,
   type RoutineRecord,
   type RoutineRunRead,
   type RoutineRunRecord,
+  type RoutineRunResult,
   type RoutineRunState,
   type RoutineState,
   type RoutineStore,
@@ -179,6 +181,38 @@ async function moveRoutine(
   return routineOf(row);
 }
 
+/**
+ * Writes the routine's misses in a row after one more result, under the
+ * routine's lock, and pauses it there when it is `on` and the result stops
+ * it: a crash between the two cannot leave it on past its stop.
+ */
+async function recordResult(
+  tx: Database,
+  routineId: string,
+  result: RoutineRunResult,
+): Promise<{ routine: RoutineRecord; stopped: boolean }> {
+  const [held] = rowsOf<RoutineRow>(
+    await tx.execute(sql`
+      SELECT * FROM routines WHERE id = ${routineId}::uuid FOR UPDATE`),
+  );
+  if (held === undefined) throw new Error("routine store: run's routine lost");
+  const { streak, stop } = nextFailStreak(held.consecutive_misses, result);
+  const [counted] = rowsOf<RoutineRow>(
+    await tx.execute(sql`
+      UPDATE routines SET consecutive_misses = ${streak}
+      WHERE id = ${routineId}::uuid
+      RETURNING *`),
+  );
+  if (counted === undefined) throw new Error("routine store: held row lost");
+  if (!stop || counted.state !== "on") {
+    return { routine: routineOf(counted), stopped: false };
+  }
+  return {
+    routine: await moveRoutine(tx, routineId, "paused", pausedSet("misses")),
+    stopped: true,
+  };
+}
+
 async function insertRoutine(
   executor: Database,
   input: RoutineCreateInput,
@@ -287,19 +321,20 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           );
           run = inserted === undefined ? null : runOf(inserted);
         }
-        const miss = run?.state === "skipped" && decision.countsAsMiss ? 1 : 0;
         const [moved] = rowsOf<RoutineRow>(
           await tx.execute(sql`
             UPDATE routines
-            SET next_run_at = ${instant(decision.nextRunAt)}::timestamptz,
-              consecutive_misses = consecutive_misses + ${miss}
+            SET next_run_at = ${instant(decision.nextRunAt)}::timestamptz
             WHERE id = ${routine.id}::uuid
             RETURNING *`),
         );
         if (moved === undefined) {
           throw new Error("routine store: held row lost");
         }
-        return { routine: routineOf(moved), run };
+        if (run?.state !== "skipped" || run.reason === null) {
+          return { routine: routineOf(moved), run, stopped: false };
+        }
+        return { ...(await recordResult(tx, routine.id, run.reason)), run };
       }),
 
     async openRuns(limit, after) {
@@ -414,13 +449,12 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         if (row === undefined) {
           throw new RoutineTransitionRefusedError("run", runId, state);
         }
-        await tx.execute(sql`
-          UPDATE routines
-          SET consecutive_misses = ${
-            state === "ended" ? sql`0` : sql`consecutive_misses + 1`
-          }
-          WHERE id = ${row.routine_id}::uuid`);
-        return runOf(row);
+        const { routine, stopped } = await recordResult(
+          tx,
+          row.routine_id,
+          state === "ended" ? "succeeded" : "failed",
+        );
+        return { run: runOf(row), stopped: stopped ? routine : null };
       }),
 
     async skipRun(runId) {

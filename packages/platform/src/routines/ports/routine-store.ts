@@ -129,15 +129,20 @@ export type ClaimedRoutine = {
 };
 
 /** What a pass does with the routine it holds: `routineTick`'s answer. */
-export type RoutineClaimDecision = RoutineTick & {
-  /** The skip counts toward the misses in a row that pause a routine. */
-  countsAsMiss: boolean;
-};
+export type RoutineClaimDecision = RoutineTick;
 
 export type RoutineClaim = {
   routine: RoutineRecord;
   /** Null when the decision recorded nothing or the time already had its run. */
   run: RoutineRunRecord | null;
+  /** The skip it recorded paused the routine for misses in a row. */
+  stopped: boolean;
+};
+
+export type RoutineRunFinish = {
+  run: RoutineRunRecord;
+  /** The routine, when this end paused it for misses in a row. */
+  stopped: RoutineRecord | null;
 };
 
 export type RoutineRunSession = {
@@ -197,8 +202,9 @@ export interface RoutineStore {
   /**
    * Holds one `on` routine whose next run time has come, skipping any another
    * pass holds, and in the same transaction records what `decide` says: at
-   * most one run per scheduled time, the next run time, the misses in a row.
-   * With `only`, that routine or none. Null when none is due.
+   * most one run per scheduled time, the next run time, the misses in a row
+   * (`nextFailStreak`), and the pause they call for. With `only`, that
+   * routine or none. Null when none is due.
    */
   claim(
     decide: (claimed: ClaimedRoutine) => RoutineClaimDecision,
@@ -229,12 +235,12 @@ export interface RoutineStore {
   ): Promise<RoutineRunRecord>;
   /**
    * `open` to `ended`, which clears the misses in a row, or to `failed`,
-   * which adds one.
+   * which adds one and pauses an `on` routine it brings to the stop.
    */
   finishRun(
     runId: string,
     state: "ended" | "failed",
-  ): Promise<RoutineRunRecord>;
+  ): Promise<RoutineRunFinish>;
   /**
    * `open` to `skipped` as one time the server was down (`server_down`):
    * the misses in a row stay as they are.

@@ -79,7 +79,6 @@ integration("routine claims racing on PostgreSQL", () => {
       start: dueOf(routine),
       skipped: null,
       nextRunAt: dueOf(routine) + DAY,
-      countsAsMiss: false,
     }));
     expect(runs.map((run) => run.scheduledAt)).toEqual([dueOf(routine)]);
     expect(counted).toEqual({ runs: "1", scheduled: "1" });
@@ -99,7 +98,6 @@ integration("routine claims racing on PostgreSQL", () => {
       start: dueOf(routine),
       skipped: null,
       nextRunAt: dueOf(routine) + DAY,
-      countsAsMiss: false,
     });
     const held = await store.create(
       routineInput(world, { nextRunAt: Date.now() - 120_000 }),
@@ -160,7 +158,6 @@ integration("routine claims racing on PostgreSQL", () => {
       start: dueOf(routine),
       skipped: null,
       nextRunAt: dueOf(routine),
-      countsAsMiss: false,
     }));
     expect(runs.map((run) => run.scheduledAt)).toEqual([dueOf(routine)]);
     expect(counted).toEqual({ runs: "1", scheduled: "1" });
@@ -182,7 +179,6 @@ integration("routine claims racing on PostgreSQL", () => {
         start: dueOf(held),
         skipped: null,
         nextRunAt: dueOf(held) + DAY,
-        countsAsMiss: false,
       }));
       if (claim?.run == null || claim.routine.id !== routine.id) {
         throw new Error("no run of the new routine");
