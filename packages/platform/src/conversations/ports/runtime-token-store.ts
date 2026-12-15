@@ -49,6 +49,61 @@ export type EnvRuntimeTokenAdoption = {
   readonly stillRevoked: number;
 };
 
+/**
+ * Why a token was taken back: its seat enrolled again, its runtime left, an
+ * operator revoked it, or another process than its own used it.
+ */
+export type ConversationRuntimeRevokeReason =
+  | "reenrolled"
+  | "left"
+  | "operator"
+  | "misuse";
+
+/** How a runtime proved it may enrol: a Pod's signed token, or the socket. */
+export type ConversationRuntimeEnrolledVia = "kubernetes" | "socket";
+
+/** A live token as a bearer names it, with the one process it was given to. */
+export type ConversationRuntimeBearer = ConversationRuntimeToken & {
+  /** Null for an env token, which any process holding its text may use. */
+  readonly runtimeId: string | null;
+};
+
+/** Everything the table keeps of a token but its hash. */
+export type ConversationRuntimeTokenRecord = ConversationRuntimeBearer & {
+  readonly enrolledVia: ConversationRuntimeEnrolledVia | null;
+  readonly podUid: string | null;
+  readonly createdAt: Date;
+  readonly firstUsedAt: Date | null;
+  readonly turnsAtOnce: number | null;
+  readonly reportedAt: Date | null;
+  readonly revokedAt: Date | null;
+  readonly revokeReason: ConversationRuntimeRevokeReason | null;
+};
+
+/** The admin revoking a token in the console, and the receipt it leaves. */
+export type ConversationRuntimeRevokeAudit = {
+  readonly userId: string;
+  readonly workspaceId: string;
+  readonly receiptId: string;
+  readonly requestId: string;
+};
+
+/** A token taken back, with the turns it held: each ended `lease_expired`. */
+export type ConversationRuntimeRevocation = {
+  readonly token: ConversationRuntimeTokenRecord;
+  readonly endedTurnIds: readonly string[];
+};
+
+export type ConversationRuntimeEnrollment =
+  | {
+      readonly outcome: "enrolled";
+      readonly token: ConversationRuntimeTokenRecord;
+      /** The seat's tokens this one pushed out, as they were, and their turns. */
+      readonly replaced: readonly ConversationRuntimeRevocation[];
+    }
+  /** An operator revoked this Pod, or this hostname: it enrols no more. */
+  | { readonly outcome: "seat_revoked" };
+
 export interface ConversationRuntimeTokenStore {
   /**
    * Makes the launch environment's bearers, by hash, the `default` seat's
@@ -62,5 +117,49 @@ export interface ConversationRuntimeTokenStore {
     now: Date,
   ): Promise<EnvRuntimeTokenAdoption>;
   /** The live token with this hash; an unknown and a revoked one are alike null. */
-  byHash(hash: Uint8Array): Promise<ConversationRuntimeToken | null>;
+  byHash(hash: Uint8Array): Promise<ConversationRuntimeBearer | null>;
+  /**
+   * Gives `seat` a token for `runtimeId`, in one transaction with taking
+   * back every live token the seat had (`reenrolled`) and ending the turns
+   * each held: the later enrolment wins, and a seat has one live token.
+   * Other seats keep theirs.
+   */
+  enroll(input: {
+    tokenHash: Uint8Array;
+    seat: string;
+    runtimeId: string;
+    via:
+      | { readonly kind: "kubernetes"; readonly podUid: string }
+      | { readonly kind: "socket" };
+    now: Date;
+  }): Promise<ConversationRuntimeEnrollment>;
+  /**
+   * Takes a live token back, that one alone, and ends the turns it holds,
+   * in one transaction; null for an unknown one and one taken back already.
+   * With `audit` its receipt is written with it.
+   */
+  revoke(input: {
+    id: string;
+    reason: ConversationRuntimeRevokeReason;
+    now: Date;
+    audit?: ConversationRuntimeRevokeAudit;
+  }): Promise<ConversationRuntimeRevocation | null>;
+  /**
+   * Notes that the token's runtime asked for a turn at `now`: when it was
+   * last used, when first, and what it says it runs at once when it says.
+   */
+  used(input: { id: string; now: Date; turnsAtOnce?: number }): Promise<void>;
+  /**
+   * Forgets a token taken back, with a receipt. `live`: it has to be revoked
+   * first. `holds_turns`: a turn leased under it has not ended yet.
+   */
+  remove(input: { id: string; audit: ConversationRuntimeRevokeAudit }): Promise<
+    | {
+        readonly outcome: "removed";
+        readonly token: ConversationRuntimeTokenRecord;
+      }
+    | { readonly outcome: "unknown" | "live" | "holds_turns" }
+  >;
+  /** Every token: live ones first, then the newest. */
+  list(): Promise<ConversationRuntimeTokenRecord[]>;
 }

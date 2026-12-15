@@ -23,7 +23,7 @@ import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type AgentStore,
   type ConversationCalls,
-  type ConversationRuntimeToken,
+  type ConversationRuntimeBearer,
   type ConversationRuntimeTokenStore,
   type ConversationRuntimeTurns,
   type ConversationTurnLimitReached,
@@ -69,6 +69,8 @@ const WORKER_BEARER_PREFIXES = ["wln_", "wsc_"] as const;
 const SERVER_MADE_PREFIXES = [...WORKER_BEARER_PREFIXES, "wrt_"] as const;
 export const DEFAULT_CONVERSATION_TURN_SOCKET =
   "/tmp/werft-conversation-turns.sock";
+/** Under it the operator's socket lists and revokes runtime tokens. */
+export const OPERATOR_RUNTIME_TOKENS_PATH = "/conversation-runtime-tokens";
 
 // What an operator's turn may use at most. The engine's own request (its
 // system prompt, with no tools) is about 16 KiB before the input.
@@ -151,7 +153,7 @@ export function conversationRuntimeBearer(
  */
 export function conversationRuntimeTokenOf(
   tokens: Pick<ConversationRuntimeTokenStore, "byHash">,
-): (token: string | null) => Promise<ConversationRuntimeToken | null> {
+): (token: string | null) => Promise<ConversationRuntimeBearer | null> {
   return async (token) => {
     if (
       token === null ||
@@ -945,6 +947,11 @@ export function createUnsolicitedConversationTurns(deps: {
 export async function serveOperatorConversationTurns(deps: {
   socketPath: string;
   operator: ReturnType<typeof createOperatorConversationTurns>;
+  /**
+   * The operator's other errand at this door, listing and revoking runtime
+   * tokens: answers a request under `OPERATOR_RUNTIME_TOKENS_PATH`.
+   */
+  runtimeTokens?: (request: Request, path: string) => Promise<Response>;
   logger: StructuredLogger;
   guard: AmbiguousPathGuard;
 }): Promise<{ stop(): Promise<void> }> {
@@ -956,6 +963,13 @@ export async function serveOperatorConversationTurns(deps: {
       async (request: Request, server: Server<undefined>) => {
         // A turn is held open until it ends, longer than the idle default.
         server.timeout(request, 0);
+        const path = new URL(request.url).pathname;
+        if (
+          deps.runtimeTokens !== undefined &&
+          path.startsWith(OPERATOR_RUNTIME_TOKENS_PATH)
+        ) {
+          return deps.runtimeTokens(request, path);
+        }
         if (request.method !== "POST") {
           return Response.json({ outcome: "invalid_request" }, { status: 405 });
         }

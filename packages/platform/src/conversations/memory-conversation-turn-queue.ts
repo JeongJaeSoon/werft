@@ -69,7 +69,12 @@ type Entry = {
  * this API process alone. For tests; the API serves the queue in the
  * database, which keeps the same rules.
  */
-export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
+export function createMemoryConversationTurnQueue(
+  options: {
+    /** Whether a runtime token still stands, as the table beside the database's queue says. */
+    tokenLive?: (tokenId: string) => Promise<boolean>;
+  } = {},
+): ConversationTurnQueue {
   const entries = new Map<ConversationTurnId, Entry>();
   // Each input's attempt queued, kept after its turn is forgotten.
   const attempts = new Set<string>();
@@ -249,6 +254,15 @@ export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
     },
 
     async lease({ runtimeId, now, leaseMs, token }) {
+      // A token taken back since its caller was let in leases nothing, and
+      // is no runtime being there.
+      if (
+        token !== undefined &&
+        options.tokenLive !== undefined &&
+        !(await options.tokenLive(token.id))
+      ) {
+        return null;
+      }
       restartWaits(now, true);
       sweep(now);
       // One turn of a topic at a time: the next waits for the one out to end.
@@ -315,6 +329,31 @@ export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
         );
       }
       return holders;
+    },
+
+    async endHeldByToken({ tokenId, now }) {
+      const ended: ConversationTurnId[] = [];
+      for (const [id, entry] of entries) {
+        if (entry.state !== "leased" || entry.lease.token?.id !== tokenId) {
+          continue;
+        }
+        ended.push(id);
+        settle(
+          id,
+          { ...entry, lease: { ...entry.lease, expiresAt: now } },
+          now,
+        );
+      }
+      return ended;
+    },
+
+    async heldByToken() {
+      const held = new Map<string, number>();
+      for (const entry of entries.values()) {
+        const tokenId = entry.state === "leased" ? entry.lease.token?.id : null;
+        if (tokenId != null) held.set(tokenId, (held.get(tokenId) ?? 0) + 1);
+      }
+      return held;
     },
 
     async beat({ runtimeId, leases, now, beatLeaseMs, token }) {

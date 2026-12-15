@@ -30,7 +30,7 @@ import {
   AppError,
   type AuthorizationPolicy,
   type Caller,
-  type ConversationRuntimeToken,
+  type ConversationRuntimeBearer,
   callerFor,
   EXTENSION_MANAGER_ROLES,
   type IdentityStore,
@@ -81,7 +81,7 @@ interface ApiVariables {
   // The error answer's code, for the request's span.
   apiError?: ApiErrorNote;
   // The conversation runtime token its own routes were asked with.
-  runtimeToken?: ConversationRuntimeToken;
+  runtimeToken?: ConversationRuntimeBearer;
 }
 
 interface ApiBindings {

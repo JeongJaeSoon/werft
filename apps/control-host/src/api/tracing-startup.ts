@@ -10,6 +10,7 @@ import type {
   StructuredLogger,
   TracingSettings,
 } from "@werft-ai/observability";
+import type { ConversationRuntimeEnrollmentService } from "@werft-ai/platform";
 import {
   LoggedDropCounter,
   postgresAttemptAuthenticator,
@@ -76,6 +77,12 @@ export async function startTelemetryIngest(
     readonly logger: Pick<StructuredLogger, "info" | "warn" | "withContext">;
     readonly guard: AmbiguousPathGuard;
     readonly conversationRuntime: ConversationRuntimeConfig | null;
+    /** Tells a runtime token's own process from another using it. */
+    readonly runtimeEnrollment?: {
+      doors: {
+        service: Pick<ConversationRuntimeEnrollmentService, "usedByOwn">;
+      };
+    };
     /** 0 asks the OS for a free port; the settings' port otherwise. */
     readonly port?: number;
   },
@@ -105,6 +112,9 @@ export async function startTelemetryIngest(
               createPostgresConversationRuntimeTokenStore(db),
             ),
             turns: createPostgresConversationTurnTelemetryStore(db),
+            ...(deps.runtimeEnrollment === undefined
+              ? {}
+              : { usedByOwn: deps.runtimeEnrollment.doors.service.usedByOwn }),
           },
         }),
   });

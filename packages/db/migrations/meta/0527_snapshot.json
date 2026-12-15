@@ -1,6 +1,6 @@
 {
-  "id": "b5679140-cdd7-4545-b399-fc3d0c061144",
-  "prevId": "8720c101-ae4f-48c8-be29-d954aaf9ef16",
+  "id": "85b3686d-ca5c-45ce-94fa-83578c4ff976",
+  "prevId": "b5679140-cdd7-4545-b399-fc3d0c061144",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -9440,6 +9440,22 @@
             }
           ],
           "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "conversation_runtime_tokens_live_seat_uniq": {
+          "name": "conversation_runtime_tokens_live_seat_uniq",
+          "columns": [
+            {
+              "expression": "seat",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"conversation_runtime_tokens\".\"origin\" = 'enrolled' AND \"conversation_runtime_tokens\".\"revoked_at\" IS NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}

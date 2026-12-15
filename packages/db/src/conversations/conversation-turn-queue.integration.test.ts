@@ -11,6 +11,7 @@ import {
   type M1Subject,
   SecretKey,
 } from "@werft-ai/platform";
+import { conversationRuntimeTokenContract } from "@werft-ai/platform/testing/conversation-runtime-tokens";
 import { conversationTurnQueueContract } from "@werft-ai/platform/testing/conversation-turn-queue";
 import {
   createTempDatabase,
@@ -28,6 +29,7 @@ import {
 } from "../testing/conversation-turn-queue.ts";
 import { staleOverheardTurnScene } from "../testing/stale-overheard-turn.ts";
 import { createPostgresConversationTurnQueue } from "./conversation-turn-queue.ts";
+import { createPostgresConversationRuntimeTokenStore } from "./runtime-tokens.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
@@ -86,6 +88,23 @@ if (testDatabaseUrl()) {
     return {
       queue: createPostgresConversationTurnQueue(db, key),
       turn: fixture.turn,
+    };
+  });
+
+  conversationRuntimeTokenContract("database (Postgres)", async () => {
+    const { db, pool } = await apiProcess();
+    // The queue and the tokens are one for the installation: nothing of
+    // another test waits or stands.
+    await pool.query("DELETE FROM conversation_turn_queue");
+    await pool.query("DELETE FROM conversation_runtime_tokens");
+    const fixture = await conversationTurnQueueFixture(db);
+    const queue = createPostgresConversationTurnQueue(db, key);
+    return {
+      queue,
+      tokens: createPostgresConversationRuntimeTokenStore(db, {
+        endHeldByTokenIn: queue.endHeldByTokenIn,
+      }),
+      turn: () => fixture.turn(),
     };
   });
 }
@@ -1017,3 +1036,59 @@ integration("turns and judgments across API processes", () => {
     }
   }, 120_000);
 });
+
+integration(
+  "a runtime token taken back while its runtime asks for a turn",
+  () => {
+    test("B8 leaves no turn leased under it, whichever of the two got there first", async () => {
+      const asking = await apiProcess();
+      const revoking = await apiProcess();
+      await asking.pool.query("DELETE FROM conversation_turn_queue");
+      await asking.pool.query("DELETE FROM conversation_runtime_tokens");
+      const fixture = await conversationTurnQueueFixture(asking.db);
+      const queue = createPostgresConversationTurnQueue(asking.db, key);
+      const revokingQueue = createPostgresConversationTurnQueue(
+        revoking.db,
+        key,
+      );
+      const tokens = createPostgresConversationRuntimeTokenStore(revoking.db, {
+        endHeldByTokenIn: revokingQueue.endHeldByTokenIn,
+      });
+      const outcomes = new Set<string>();
+      for (let round = 0; round < 12; round += 1) {
+        const runtimeId = runtime();
+        const enrolled = await tokens.enroll({
+          tokenHash: randomBytes(32),
+          seat: `runtime-${round}`,
+          runtimeId,
+          via: { kind: "socket" },
+          now,
+        });
+        if (enrolled.outcome !== "enrolled") throw new Error(enrolled.outcome);
+        const { id, seat, origin } = enrolled.token;
+        const turn = await fixture.turn();
+        expect(await queue.enqueue(turn, entry())).toBe("queued");
+
+        const [leased, revoked] = await Promise.all([
+          queue.lease({ runtimeId, ...lease, token: { id, seat, origin } }),
+          tokens.revoke({ id, reason: "operator", now }),
+        ]);
+
+        const { rows } = await asking.pool.query<{ state: string }>(
+          "SELECT state FROM conversation_turn_queue WHERE turn_id = $1",
+          [turn.turn_id],
+        );
+        const state = rows[0]?.state;
+        // Leased first: the revoke ended it. Revoked first: it was never leased.
+        expect(state).not.toBe("leased");
+        expect(revoked?.endedTurnIds).toEqual(
+          leased === null ? [] : [turn.turn_id],
+        );
+        expect(state).toBe(leased === null ? "queued" : "ended");
+        outcomes.add(leased === null ? "revoked first" : "leased first");
+        await asking.pool.query("DELETE FROM conversation_turn_queue");
+      }
+      expect(outcomes.size).toBeGreaterThan(0);
+    }, 120_000);
+  },
+);

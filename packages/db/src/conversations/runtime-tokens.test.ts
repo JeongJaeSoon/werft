@@ -1,15 +1,19 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   type ConversationRuntimeTokenStore,
   createMemoryConversationRuntimeTokenStore,
   hashToken,
+  SecretKey,
 } from "@werft-ai/platform";
+import { conversationRuntimeTokenContract } from "@werft-ai/platform/testing/conversation-runtime-tokens";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { conversationTurnQueueFixture } from "../testing/conversation-turn-queue.ts";
+import { createPostgresConversationTurnQueue } from "./conversation-turn-queue.ts";
 import { createPostgresConversationRuntimeTokenStore } from "./runtime-tokens.ts";
 
 const bearer = () => ["runtime", "bearer", randomUUID()].join("-");
@@ -27,6 +31,23 @@ async function postgresStore(): Promise<ConversationRuntimeTokenStore> {
 afterEach(async () => {
   await client?.close();
   client = undefined;
+});
+
+conversationRuntimeTokenContract("database (PGlite)", async () => {
+  client = await migratedPGlite();
+  const db = drizzle(client, { schema }) as unknown as Database;
+  const queue = createPostgresConversationTurnQueue(
+    db,
+    SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
+  );
+  const fixture = await conversationTurnQueueFixture(db);
+  return {
+    queue,
+    tokens: createPostgresConversationRuntimeTokenStore(db, {
+      endHeldByTokenIn: queue.endHeldByTokenIn,
+    }),
+    turn: () => fixture.turn(),
+  };
 });
 
 for (const [kind, make] of [
@@ -51,6 +72,7 @@ for (const [kind, make] of [
         id: expect.any(String),
         seat: "default",
         origin: "env",
+        runtimeId: null,
       });
       expect(await store.byHash(hashToken(bearer()))).toBeNull();
     });
@@ -147,7 +169,7 @@ describe("the runtime token table", () => {
     const insert = (columns: string, values: string) =>
       db
         .query(
-          `INSERT INTO conversation_runtime_tokens (id, seat, token_hash, origin, ${columns}) VALUES ('${randomUUID()}', 'werft-conversation-runtime-0', decode(md5('${randomUUID()}'), 'hex'), ${values})`,
+          `INSERT INTO conversation_runtime_tokens (id, seat, token_hash, origin, ${columns}) VALUES ('${randomUUID()}', 'werft-conversation-runtime-${randomUUID()}', decode(md5('${randomUUID()}'), 'hex'), ${values})`,
         )
         .then(
           () => "kept",
@@ -197,5 +219,118 @@ describe("the runtime token table", () => {
       "conversation_runtime_tokens_revoke_reason_check",
       "conversation_runtime_tokens_revoke_reason_check",
     ]);
+  });
+
+  test("a seat keeps one live enrolled token, whatever writes the row", async () => {
+    await postgresStore();
+    const db = client as PGlite;
+    const seat = `werft-conversation-runtime-${randomUUID()}`;
+    const insert = (revoked: string) =>
+      db
+        .query(
+          `INSERT INTO conversation_runtime_tokens (id, seat, token_hash, origin, enrolled_via, runtime_id, revoked_at) VALUES ('${randomUUID()}', '${seat}', decode(md5('${randomUUID()}'), 'hex'), 'enrolled', 'socket', '${randomUUID()}', ${revoked})`,
+        )
+        .then(
+          () => "kept",
+          (error: Error) =>
+            /conversation_runtime_tokens_\w+_uniq/.exec(error.message)?.[0] ??
+            error.message,
+        );
+    expect(await insert("NULL")).toBe("kept");
+    expect(await insert("NULL")).toBe(
+      "conversation_runtime_tokens_live_seat_uniq",
+    );
+    expect(await insert("now()")).toBe("kept");
+  });
+
+  test("B25 an enrolled token and an admin's receipts keep its id and seat, never its text or hash", async () => {
+    const store = await postgresStore();
+    const db = client as PGlite;
+    const text = bearer();
+    const hash = hashToken(text);
+    const enrolled = await store.enroll({
+      tokenHash: hash,
+      seat: "werft-conversation-runtime-0",
+      runtimeId: randomUUID(),
+      via: { kind: "kubernetes", podUid: randomUUID() },
+      now: at(0),
+    });
+    if (enrolled.outcome !== "enrolled") throw new Error(enrolled.outcome);
+    const audit = () => ({
+      userId: randomUUID(),
+      workspaceId: randomUUID(),
+      receiptId: randomUUID(),
+      requestId: randomUUID(),
+    });
+    const revoking = audit();
+    await store.revoke({
+      id: enrolled.token.id,
+      reason: "operator",
+      now: at(1),
+      audit: revoking,
+    });
+    const { rows: kept } = await db.query<Record<string, unknown>>(
+      "SELECT * FROM conversation_runtime_tokens",
+    );
+    const deleting = audit();
+    expect(
+      await store.remove({ id: enrolled.token.id, audit: deleting }),
+    ).toMatchObject({ outcome: "removed" });
+
+    const { rows: receipts } = await db.query<Record<string, unknown>>(
+      "SELECT id, owner_id, operation, status, target_ref, result, actor FROM receipts ORDER BY created_at, operation DESC",
+    );
+    expect(receipts).toEqual([
+      {
+        id: revoking.receiptId,
+        owner_id: revoking.workspaceId,
+        operation: "revoke_conversation_runtime_token",
+        status: "succeeded",
+        target_ref: {
+          resource: { kind: "workspace", id: revoking.workspaceId },
+          workspace_id: revoking.workspaceId,
+        },
+        result: {
+          token_id: enrolled.token.id,
+          seat: "werft-conversation-runtime-0",
+          ended_turn_ids: [],
+        },
+        actor: {
+          principal: { kind: "user", id: revoking.userId },
+          actor_user_id: revoking.userId,
+          agent_id: null,
+        },
+      },
+      {
+        id: deleting.receiptId,
+        owner_id: deleting.workspaceId,
+        operation: "delete_conversation_runtime_token",
+        status: "succeeded",
+        target_ref: {
+          resource: { kind: "workspace", id: deleting.workspaceId },
+          workspace_id: deleting.workspaceId,
+        },
+        result: {
+          token_id: enrolled.token.id,
+          seat: "werft-conversation-runtime-0",
+        },
+        actor: {
+          principal: { kind: "user", id: deleting.userId },
+          actor_user_id: deleting.userId,
+          agent_id: null,
+        },
+      },
+    ]);
+    // Everything kept but the hash column itself, as text.
+    const written = JSON.stringify([
+      receipts,
+      kept.map(({ token_hash: _hash, ...row }) => row),
+    ]);
+    expect(written).not.toContain(text);
+    expect(written).not.toContain(Buffer.from(hash).toString("hex"));
+    expect(written).not.toContain(Buffer.from(hash).toString("base64"));
+    expect(Buffer.from(kept[0]?.token_hash as Uint8Array)).toEqual(
+      Buffer.from(hash),
+    );
   });
 });

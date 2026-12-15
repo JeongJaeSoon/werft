@@ -305,6 +305,7 @@ import {
   createOperatorConversationTurns,
   serveOperatorConversationTurns,
 } from "./conversation-runtime.ts";
+import { startConversationRuntimeEnrollment } from "./conversation-runtime-enrollment.ts";
 import { PostgresConversationTurnNotifier } from "./conversation-turn-notifier.ts";
 import { apiDatabases } from "./databases.ts";
 import { skillGateHosts } from "./egress/egress-allowlist.ts";
@@ -446,6 +447,7 @@ import {
   registerSessionAttributionRoutes,
   registerSessionOutcomeRoutes,
 } from "./routes/github/github-work.ts";
+import { registerConversationRuntimeTokenRoutes } from "./routes/limits/conversation-runtime-tokens.ts";
 import { registerInstallationConfigRoutes } from "./routes/limits/installation-config.ts";
 import { registerInstallationStatusRoutes } from "./routes/limits/installation-status.ts";
 import { registerLostCheckpointNoticeRoutes } from "./routes/limits/lost-checkpoint-notices.ts";
@@ -1887,8 +1889,13 @@ const skills =
 const conversationCallStore = createPostgresConversationCalls(db);
 // Off unless the runtime's bearer is set.
 const conversationRuntime = conversationRuntimeConfigFromEnv(process.env);
-const conversationRuntimeTokens =
-  createPostgresConversationRuntimeTokenStore(db);
+const turnQueueOn = (on: typeof db) =>
+  createPostgresConversationTurnQueue(on, secretKey);
+const conversationTurnQueue = turnQueueOn(db);
+const conversationRuntimeTokens = createPostgresConversationRuntimeTokenStore(
+  db,
+  conversationTurnQueue,
+);
 if (conversationRuntime !== null) {
   await adoptEnvRuntimeTokens(
     conversationRuntimeTokens,
@@ -1896,9 +1903,6 @@ if (conversationRuntime !== null) {
     logger,
   );
 }
-const turnQueueOn = (on: typeof db) =>
-  createPostgresConversationTurnQueue(on, secretKey);
-const conversationTurnQueue = turnQueueOn(db);
 const topicTurnContexts = createPostgresTopicTurnContexts(db);
 const conversationReadToolStore = createPostgresConversationReadToolStore(db);
 const conversationReads = wireConversationReads({
@@ -2257,6 +2261,15 @@ const slackPresses = wireSlackPresses({
 const probePool = createProbePool(databaseUrl, logger);
 const slackEventResponses = createSlackEventResponses();
 const listener = { logger, tracer, storagePressure };
+// Before the listeners: an API that answers ready has its enrolment socket.
+const runtimeEnrollment = await startConversationRuntimeEnrollment({
+  tokens: conversationRuntimeTokens,
+  held: conversationTurnQueue.heldByToken,
+  authorization,
+  guard: ambiguousPaths,
+  listener,
+  open: conversationRuntime !== null,
+});
 const app = createApiApp({
   ...listener,
   keyStore: new DatabaseApiKeyStore(db),
@@ -2355,6 +2368,7 @@ const app = createApiApp({
     registerSlackSettingsRoutes(router, slackSettingsAdmin);
     registerGitHubWebhookSettingsRoutes(router, githubWebhookSettingsAdmin);
     registerInstallationConfigRoutes(router, installationConfigAdmin);
+    registerConversationRuntimeTokenRoutes(router, runtimeEnrollment.admin);
     registerLostCheckpointNoticeRoutes(router, lostCheckpointNoticesAdmin);
     registerInstallationStatusRoutes(router, installationStatusReader);
     registerAchievementRoutes(router, achievementRules);
@@ -2502,6 +2516,7 @@ const internalApp = createInternalApiApp({
               runtimeTokenOf: conversationRuntimeTokenOf(
                 conversationRuntimeTokens,
               ),
+              enrollment: runtimeEnrollment.doors,
               logger,
             },
           }),
@@ -2536,6 +2551,7 @@ const operatorTurns =
           catalog,
           runtimeKinds: installedRuntimeKinds,
         }),
+        runtimeTokens: runtimeEnrollment.operator,
         logger,
         guard: ambiguousPaths,
       });
@@ -2544,7 +2560,7 @@ const operatorTurns =
 const ingestListener = await startTelemetryIngest(
   tracingSettings,
   installationConfig,
-  { db, logger, guard: ambiguousPaths, conversationRuntime },
+  { db, logger, guard: ambiguousPaths, conversationRuntime, runtimeEnrollment },
 );
 
 // Pools close last: requests still draining hold their clients until then.
@@ -2590,6 +2606,7 @@ onStopSignals(
                 close: () => operatorTurns.stop(),
               },
             ]),
+        { name: "runtime-enrollment", close: runtimeEnrollment.stop },
         // Spans already accepted get a bounded time to reach the collector.
         ...(ingestListener === undefined
           ? []

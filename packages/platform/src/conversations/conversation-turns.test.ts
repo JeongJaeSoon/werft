@@ -14,11 +14,13 @@ import type {
   ConversationTurnQueue,
   QueuedConversationTurn,
 } from "../ports/conversation-turn-queue.ts";
+import { conversationRuntimeTokenContract } from "../testing/conversation-runtime-token-contract.ts";
 import { conversationTurnQueueContract } from "../testing/conversation-turn-queue-contract.ts";
 import {
   createConversationRuntimeTurns,
   createMemoryConversationTurnQueue,
 } from "./conversation-turns.ts";
+import { createMemoryConversationRuntimeTokenStore } from "./memory-runtime-token-store.ts";
 
 const START = new Date("2026-11-24T00:00:00.000Z");
 const runtimeA = conversationRuntimeIdSchema.parse(crypto.randomUUID());
@@ -57,6 +59,18 @@ conversationTurnQueueContract("memory", async () => ({
   queue: createMemoryConversationTurnQueue(),
   turn: async (sameTopicAs) => queued(sameTopicAs),
 }));
+
+conversationRuntimeTokenContract("memory", async () => {
+  // Each reads the other, as the table and the queue in the database do.
+  const queue: ConversationTurnQueue = createMemoryConversationTurnQueue({
+    tokenLive: async (tokenId) =>
+      (await tokens.list()).some(
+        (token) => token.id === tokenId && token.revokedAt === null,
+      ),
+  });
+  const tokens = createMemoryConversationRuntimeTokenStore({ queue });
+  return { queue, tokens, turn: async () => queued() };
+});
 
 /** The service over a memory queue, on a clock the test moves. */
 function harness(

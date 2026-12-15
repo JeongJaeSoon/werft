@@ -77,6 +77,15 @@ export interface ConversationTurnHolders {
 export interface ConversationRuntimeLane {
   runtimeTokenOf(token: string): Promise<ConversationRuntimeToken | null>;
   readonly turns: ConversationTurnHolders;
+  /**
+   * Whether the process a lease names is the one the bearer was given to.
+   * Another process holds a copy: the bearer is taken back. Left out, a
+   * bearer is any process's that holds it.
+   */
+  usedByOwn?(
+    token: Parameters<ConversationTurnHolders["holdOf"]>[1],
+    runtimeId: string,
+  ): Promise<boolean>;
 }
 
 /** What a credential's row says of its spans, stamped over whatever they say. */

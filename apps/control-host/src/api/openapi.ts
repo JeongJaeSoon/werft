@@ -63,6 +63,8 @@ import {
   completeSlackInstallRequestSchema,
   completeSlackInstallResponseSchema,
   completeWorkspaceMcpOAuthRequestSchema,
+  conversationRuntimeTokenParamsSchema,
+  conversationRuntimeTokensSchema,
   conversationTurnParamsSchema,
   countAgentsResponseSchema,
   countAuditEventsQuerySchema,
@@ -96,6 +98,7 @@ import {
   credentialBindingParamsSchema,
   decideEgressAllowRequestSchema,
   deleteAgentResponseSchema,
+  deleteConversationRuntimeTokenResponseSchema,
   deleteEgressDestinationResponseSchema,
   deleteEnvVariableResponseSchema,
   deleteGitHubAppResponseSchema,
@@ -373,6 +376,7 @@ import {
   reviewSkillVersionRequestSchema,
   revokeAgentIdentityResponseSchema,
   revokeApiKeyResponseSchema,
+  revokeConversationRuntimeTokenResponseSchema,
   revokeCredentialBindingResponseSchema,
   revokeOtherLoginSessionsResponseSchema,
   rotateEgressCaRequestSchema,
@@ -794,6 +798,11 @@ const responseComponents = {
   InstallationConfig: installationConfigSchema,
   UpdateInstallationConfigResponse: updateInstallationConfigResponseSchema,
   LostCheckpointNotices: lostCheckpointNoticesSchema,
+  ConversationRuntimeTokens: conversationRuntimeTokensSchema,
+  RevokeConversationRuntimeTokenResponse:
+    revokeConversationRuntimeTokenResponseSchema,
+  DeleteConversationRuntimeTokenResponse:
+    deleteConversationRuntimeTokenResponseSchema,
   InstallationStatus: installationStatusSchema,
   GetGitHubAppResponse: getGitHubAppResponseSchema,
   StartGitHubAppManifestResponse: startGitHubAppManifestResponseSchema,
@@ -1828,6 +1837,22 @@ const LOST_CHECKPOINT_NOTICES_EXAMPLE = {
 
 const SETTINGS_MANAGERS =
   "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes.";
+
+const EXAMPLE_CONVERSATION_RUNTIME_TOKEN = {
+  id: "0d3f6b1a-52c7-4e0a-9b8e-7a1f4c2d9e60",
+  seat: "werft-conversation-runtime-7c9d8b6f5-x2k4q",
+  origin: "enrolled",
+  enrolled_via: "kubernetes",
+  pod_uid: "3a7e1c94-6b2d-4f08-8e5a-1d9c0b7f2a36",
+  runtime_id: "c41b7e02-9f5a-4d3c-b6e8-0a2f1d7c5e94",
+  created_at: "2026-12-16T09:00:00.000Z",
+  first_used_at: "2026-12-16T09:00:01.000Z",
+  turns_at_once: 8,
+  reported_at: "2026-12-16T09:04:40.000Z",
+  revoked_at: null,
+  revoke_reason: null,
+  held_turns: 1,
+} as const;
 
 /** Every key at its default, nothing saved, on an installation that archives. */
 const INSTALLATION_CONFIG_EXAMPLE = {
@@ -4208,6 +4233,66 @@ export const API_ROUTE_DECLARATIONS = [
       example: { notices: [] },
     },
     errors: [400, 401, 403, 503],
+    idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/conversation-runtime-tokens",
+    operationId: "listConversationRuntimeTokens",
+    tag: "Installation settings",
+    summary: "The conversation runtimes' tokens",
+    description: `${SETTINGS_MANAGERS} One row per token a conversation runtime was given, live ones first, then the newest. A runtime gets its token by enrolling when it starts: \`seat\` is its Pod's name (\`enrolled_via: kubernetes\`) or its container's hostname (\`socket\`), and \`default\` for a token read from the API's environment (\`origin: env\`). \`reported_at\` is when its runtime last asked for a turn or beat for one. A token's text and its hash are never returned.`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "ConversationRuntimeTokens",
+      description: "Every token.",
+      example: { tokens: [EXAMPLE_CONVERSATION_RUNTIME_TOKEN] },
+    },
+    errors: [401, 403, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/conversation-runtime-tokens/{token_id}/revoke",
+    operationId: "revokeConversationRuntimeToken",
+    tag: "Installation settings",
+    summary: "Take a conversation runtime's token back",
+    description: `${SETTINGS_MANAGERS} In one transaction the token stops opening anything, the turns it holds end as \`lease_expired\` (a called turn is tried again) and a \`revoke_conversation_runtime_token\` receipt is written. Its runtime is refused from then on and goes down; the same Pod, or the same hostname, enrols no more, so a new Pod or container has to take its place. A token that is not live, or unknown, answers 404.`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "RevokeConversationRuntimeTokenResponse",
+      description: "The token as it is now and the turns that ended with it.",
+      example: {
+        token: {
+          ...EXAMPLE_CONVERSATION_RUNTIME_TOKEN,
+          revoked_at: "2026-12-16T09:05:00.000Z",
+          revoke_reason: "operator",
+          held_turns: 0,
+        },
+        ended_turn_ids: ["5f0c3a52-0a43-4b62-9d0e-2c1b8a7e6f11"],
+        receipt_id: "9b6d2f0e-7a1c-4e55-8f3a-6c2d1e0b4a97",
+      },
+    },
+    errors: [401, 403, 404, 503],
+    idempotent: false,
+  },
+  {
+    method: "delete",
+    path: "/v1/conversation-runtime-tokens/{token_id}",
+    operationId: "deleteConversationRuntimeToken",
+    tag: "Installation settings",
+    summary: "Forget a conversation runtime's token that was taken back",
+    description: `${SETTINGS_MANAGERS} Removes the row of a token that is no longer live, such as one a dead node left behind, and writes a \`delete_conversation_runtime_token\` receipt. 409 \`REQUEST_STALE\` with \`details.reason_code\`: \`runtime_token_live\`, the token has to be revoked first; \`runtime_token_holds_turns\`, a turn leased under it has not ended yet. Forgetting a token an operator revoked also forgets that its Pod or hostname may not enrol.`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "DeleteConversationRuntimeTokenResponse",
+      description: "The receipt of the removal.",
+      example: { receipt_id: "9b6d2f0e-7a1c-4e55-8f3a-6c2d1e0b4a97" },
+    },
+    errors: [401, 403, 404, 409, 503],
+    errorCodes: { 409: ["REQUEST_STALE"] },
     idempotent: false,
   },
   {
@@ -12024,6 +12109,8 @@ const PATH_PARAMETER_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "admins/{kind}":
     "`users` for an admin who is a member, `teams` for one that is a team.",
   "agents/{id}": "The agent's id.",
+  "conversation-runtime-tokens/{token_id}":
+    "The token's id, from the list. Not the token.",
   "api-keys/{id}": "The API key's id.",
   "app-pins/{role}": "The GitHub App role the pin is for.",
   "apps/{app_id}": "The Slack app's id.",
@@ -12294,6 +12381,9 @@ function paramsSchemaFor(path: string): z.ZodObject {
   }
   if (path === "/v1/auth/me/login-methods/{provider_id}/link/start") {
     return linkMyLoginMethodParamsSchema;
+  }
+  if (path.startsWith("/v1/conversation-runtime-tokens/{token_id}")) {
+    return conversationRuntimeTokenParamsSchema;
   }
   throw new Error(`No params schema registered for ${path}`);
 }

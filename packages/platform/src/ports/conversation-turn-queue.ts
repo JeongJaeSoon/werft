@@ -158,6 +158,17 @@ export interface ConversationTurnQueue {
     } & ConversationRuntimeTokenCaller,
   ): Promise<string[]>;
   /**
+   * Ends every turn leased under the token `tokenId` as `lease_expired`, as
+   * if its lease ran out at `now`: asked when that token is taken back.
+   * Turns leased under any other token stay. Answers the turns ended.
+   */
+  endHeldByToken(input: {
+    tokenId: string;
+    now: Date;
+  }): Promise<ConversationTurnId[]>;
+  /** How many turns each token holds now, by token id; none for a token holding none. */
+  heldByToken(): Promise<Map<string, number>>;
+  /**
    * Takes a runtime's beat for the leases it says it holds: each it does hold,
    * its lease still running at `now`, ends `beatLeaseMs` after `now` from then
    * on, never past the end the lease was given (a lease never beaten for runs

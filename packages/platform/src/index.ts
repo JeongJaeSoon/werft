@@ -136,6 +136,7 @@ export * from "./conversations/task-proposal-expiry.ts";
 export * from "./conversations/task-proposal-start.ts";
 export * from "./conversations/ports/follow-up-store.ts";
 export * from "./conversations/ports/runtime-token-store.ts";
+export * from "./conversations/conversation-runtime-enrollment.ts";
 export * from "./conversations/memory-runtime-token-store.ts";
 export * from "./conversations/task-proposal-console-start.ts";
 export * from "./conversations/ports/task-proposal-store.ts";
