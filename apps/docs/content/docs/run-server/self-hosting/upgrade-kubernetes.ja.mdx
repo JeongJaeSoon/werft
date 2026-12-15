@@ -85,6 +85,8 @@ deployed_values && next_workers control > control-phase.json \
 
 `next_workers control` は現行の worker イメージを維持します（単一イメージ設置では `images.workers: []` を併記して既定一覧の上書きを防ぎます）。migration と全 `api` Pod の交換完了後に手順 `2` へ進みます。
 
+会話ランタイムは手順 `2` で再起動するとき、自分で api に登録します([会話ランタイム](/run-server/self-hosting/reference/configuration#대화-런타임))。chart がランタイム専用の ServiceAccount とその Pod の projected トークンを作り、api Pod に自分の ServiceAccount トークンを付けるので、手で作る値はありません。新しい Role はありません。Secret の `CONVERSATION_RUNTIME_TOKEN` は任意の値になり、そのまま残してかまいません(古いイメージに戻したときに使う道です)。次のリリースでなくなります。
+
 ### 2. 最終 worker の交換 [#2-최종-worker-교체]
 
 単一イメージ設置（`images.worker`）では対象 chart の `files/release-images.json` から Claude イメージを `worker.json` へ抽出し、digest が変わるときのみ現行イメージを `worker-previous.json` 候補へ保存して渡します。

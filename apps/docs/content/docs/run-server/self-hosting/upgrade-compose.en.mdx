@@ -172,6 +172,15 @@ This release's migrate no longer carries `WORKER_IDLE_TIMEOUT_SEC`, `CHECKPOINT_
 - If a value is left, the migrate log shows `Ignored removed settings: <name>`. Remove it from the Compose env, from Helm `worker.idleTimeoutSeconds`, `worker.workspace.gcMinAgeSec` and `checkpointGc.dryRun`, and from the same names in `extraEnv` or `config.limits`. The release's compose file and chart pass the names to migrate alone, one release more, for this warning. As before, compose does not pass `RECONCILER_DRY_RUN`.
 - An installation that starts the roles from its own Compose file removes those lines from the scheduler, maintenance and slack. Left in place, nothing reads them.
 
+<a id="대화-런타임이-스스로-등록하는-릴리스" />
+#### Release where the conversation runtime enrolls by itself
+
+At start the conversation runtime enrolls with the api for a bearer of its own ([Conversation runtime](/run-server/self-hosting/reference/configuration#대화-런타임)). The release's compose file adds a `conversation-enroll` volume (tmpfs) and mounts it on the api and `conversation-runtime` only. Besides the migration, this is all there is to do.
+
+- **Upgrade the api before the runtime.** The "control-host → egress proxy → worker" order above does this. The runtime starts after the api is healthy.
+- `CONVERSATION_RUNTIME_TOKEN` becomes optional. The current value may stay (it is the way back for an older image). It goes away in the next release.
+- An installation that starts from its own Compose file mounts the same volume at `/run/werft-conversation-runtime` on the api (writable) and the runtime (read-only), and on no other service. Reaching that socket is the enrollment credential.
+
 <a id="v0614로-올릴-때" />
 ### Upgrading to `v0.6.14`
 

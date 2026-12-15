@@ -334,12 +334,13 @@ EGRESS_PRIVATE_ALLOWLIST=api:3200,host.docker.internal:3200,api:4319
 
 | 변수 | 읽는 곳 | 기본값 | 설명 |
 | --- | --- | --- | --- |
-| `CONVERSATION_RUNTIME_TOKEN` | api, 대화 런타임 | 없음 | 최소 `32`자 bearer(`/internal/conversation-runtime/*` 전용) |
+| `CONVERSATION_RUNTIME_TOKEN` | api, 대화 런타임 | 없음 | 선택. 등록을 모르는 api 앞에서만 쓰는 공용 bearer(최소 `32`자, `/internal/conversation-runtime/*` 전용). 새 설치에서는 넣지 않는다 |
 | `CONVERSATION_RUNTIME_TOKEN_PREVIOUS` | api | 없음 | 토큰 교체용 이전 bearer(교체 완료 후 제거) |
-| `CONVERSATION_TURN_SOCKET` | api | `/tmp/werft-conversation-turns.sock` | 운영자 CLI용 unix socket 경로 |
+| `CONVERSATION_TURN_SOCKET` | api | `/tmp/werft-conversation-turns.sock` | 운영자 CLI용 unix socket 경로. 등록 소켓과 다른 소켓이며 런타임과 함께 쓰는 볼륨에 두지 않는다 |
 | `CONVERSATION_TOPICS_DIR` | 대화 런타임 | `/conversation` | 주제별 임시 디렉터리 tmpfs 경로(필수) |
 | `CONVERSATION_STATUS_FILE` | 대화 런타임 | `/tmp/conversation-runtime-status.json` | healthcheck 상태 파일(`200`초 초과 시 unhealthy) |
 
+- **등록**: 런타임은 뜰 때 api에 등록해 자기만 쓰는 bearer를 받고 메모리에만 둔다. 다시 뜨면 새로 등록하고, 정상 종료 때는 돌던 턴을 다 보고한 뒤 돌려준다. 거둬지면 `30`초 뒤 내려갔다가 다시 떠서 다시 등록한다. 등록 자격은 사람이 만들지 않는다. Helm은 kubelet이 런타임 Pod에 넣는 projected ServiceAccount 토큰(audience `werft-conversation-runtime`, `600`초, `/var/run/secrets/werft/conversation-runtime/token`)이고, 런타임은 자기 ServiceAccount(`<이름>-conversation-runtime`, 권한 없음)를 쓴다. api Pod는 그 토큰을 확인하려고 자기 ServiceAccount 토큰을 마운트한다. Compose는 api와 `conversation-runtime`만 붙이는 `conversation-enroll` 볼륨(tmpfs, uid `1000`, 런타임은 읽기 전용)의 `/run/werft-conversation-runtime/enroll.sock`에 닿는 것이 자격이고, 런타임은 api가 healthy가 된 뒤에 뜬다. 등록 길이 없거나 api가 등록을 모르면 `CONVERSATION_RUNTIME_TOKEN`으로 돌고, api가 판정해 거절하면 그 값이 있어도 내려간다.
 - **도구와 결정**: workspace volume과 내장 도구 없이 읽기 도구 다섯(`read_thread`·`read_channel_summary`·`read_turns`·`list_open_tasks`·`read_task_progress`, 결과 최대 `12` KiB)과 결정 도구(`reply`·`route_to_task`·`spawn_task`·`no_reply`)만 허용한다(한 턴당 모델 `8`회·도구 `12`회 제한).
 - **메모리·종료·시계**: 주제 세션은 `10`분 유휴 또는 `96` KiB 초과 시 초기화되며 기본 `2560Mi` 컨테이너에서 `8`개 세션을 유지한다. SIGTERM 시 진행 중 턴을 최대 `150`초 lease까지 마치고 종료한다(유예 `165`초). `api`·`slack`·DB 호스트 시계는 NTP로 맞춘다.
 

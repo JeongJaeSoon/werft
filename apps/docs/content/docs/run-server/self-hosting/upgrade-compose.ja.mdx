@@ -172,6 +172,15 @@ SDK が上がるとイメージ搭載のランタイムバージョンが変わ�
 - 値が残っていると migrate のログに `Ignored removed settings: <名前>` が出ます。Compose の env と Helm の `worker.idleTimeoutSeconds`・`worker.workspace.gcMinAgeSec`・`checkpointGc.dryRun`、そして `extraEnv`・`config.limits` に書いた同じ名前から消します。release の compose ファイルと chart はこの警告のため、migrate にだけその名前をもう一版渡します。compose はこれまでどおり `RECONCILER_DRY_RUN` を渡しません。
 - 自分の Compose ファイルで role を起動するインストールは、scheduler・maintenance・slack のその行を消します。残しても読むところはありません。
 
+<a id="대화-런타임이-스스로-등록하는-릴리스" />
+#### 会話ランタイムが自分で登録するリリース
+
+会話ランタイムは起動時に api へ登録し、自分だけの鍵を受け取ります([会話ランタイム](/run-server/self-hosting/reference/configuration#대화-런타임))。release の compose ファイルは `conversation-enroll` ボリューム(tmpfs)を新たに作り、api と `conversation-runtime` にだけ付けます。migration のほかにすることは以下だけです。
+
+- **api をランタイムより先に上げます。** 上の「control-host → egress proxy → worker の順序」に従えばそうなります。ランタイムは api が healthy になってから起動します。
+- `CONVERSATION_RUNTIME_TOKEN` は任意の値になります。今の値はそのまま残してかまいません(古いイメージに戻したときに使う道です)。次のリリースでなくなります。
+- 自分の Compose ファイルで起動するインストールは、同じボリュームを api(書き込み)とランタイム(読み取り専用)に `/run/werft-conversation-runtime` で付け、ほかのサービスには付けません。そのソケットに届くことが登録資格です。
+
 <a id="v0614로-올릴-때" />
 ### `v0.6.14` へ上げるとき
 

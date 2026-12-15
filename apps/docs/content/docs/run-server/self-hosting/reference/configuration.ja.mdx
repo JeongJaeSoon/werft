@@ -334,12 +334,13 @@ EGRESS_PRIVATE_ALLOWLIST=api:3200,host.docker.internal:3200,api:4319
 
 | 変数 | 参照元 | 既定値 | 説明 |
 | --- | --- | --- | --- |
-| `CONVERSATION_RUNTIME_TOKEN` | api, 会話ランタイム | なし | 最小 `32` 文字 bearer（`/internal/conversation-runtime/*` 専用） |
+| `CONVERSATION_RUNTIME_TOKEN` | api, 会話ランタイム | なし | 任意。登録を知らない api に対してのみ使う共用 bearer（最小 `32` 文字、`/internal/conversation-runtime/*` 専用）。新規インストールでは設定しません |
 | `CONVERSATION_RUNTIME_TOKEN_PREVIOUS` | api | なし | トークン切替用の旧 bearer（切替完了後削除） |
-| `CONVERSATION_TURN_SOCKET` | api | `/tmp/werft-conversation-turns.sock` | 運用者 CLI 用 unix socket パス |
+| `CONVERSATION_TURN_SOCKET` | api | `/tmp/werft-conversation-turns.sock` | 運用者 CLI 用 unix socket パス。登録用ソケットとは別のソケットで、ランタイムと共有するボリュームには置きません |
 | `CONVERSATION_TOPICS_DIR` | 会話ランタイム | `/conversation` | トピック別一時ディレクトリ tmpfs パス（必須） |
 | `CONVERSATION_STATUS_FILE` | 会話ランタイム | `/tmp/conversation-runtime-status.json` | healthcheck 状態ファイル（`200` 秒超で unhealthy） |
 
+- **登録**: ランタイムは起動時に api へ登録して自分だけの bearer を受け取り、メモリにのみ保持します。再起動すると新たに登録し、正常終了時は実行中ターンをすべて報告してから返却します。取り消されたランタイムは `30` 秒後に終了し、再起動時に再登録します。登録資格は人が作りません。Helm では kubelet がランタイム Pod に入れる projected ServiceAccount トークン（audience `werft-conversation-runtime`、`600` 秒、`/var/run/secrets/werft/conversation-runtime/token`）で、ランタイムは専用 ServiceAccount（`<名前>-conversation-runtime`、権限なし）で動きます。api Pod はそれを検証するため自分の ServiceAccount トークンをマウントします。Compose では api と `conversation-runtime` だけが付ける `conversation-enroll` ボリューム（tmpfs、uid `1000`、ランタイムは読み取り専用）の `/run/werft-conversation-runtime/enroll.sock` に届くことが資格で、ランタイムは api が healthy になってから起動します。登録手段がないか api が登録を知らない場合は `CONVERSATION_RUNTIME_TOKEN` で動き、api が判定して拒否した場合はその値があっても終了します。
 - **ツールと決定**: workspace volume や組み込みツールなしで、読み取りツール五つ（`read_thread`・`read_channel_summary`・`read_turns`・`list_open_tasks`・`read_task_progress`、出力最大 `12` KiB）と決定ツール（`reply`・`route_to_task`・`spawn_task`・`no_reply`）のみ許可します（1 ターンにモデル最大 `8` 回・ツール最大 `12` 回）。
 - **メモリ・終了・時計**: トピックセッションは `10` 分アイドルまたは `96` KiB 超で初期化され、既定 `2560Mi` コンテナで `8` セッションを保持します。SIGTERM 時は実行中ターンを最大 `150` 秒 lease まで完了してから終了します（猶予 `165` 秒）。`api`・`slack`・DB ホストの時計は NTP で同期します。
 

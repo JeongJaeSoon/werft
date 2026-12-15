@@ -334,12 +334,13 @@ Conversation runtime (`apps/worker/src/conversation/main.ts`) is a single proces
 
 | Variable | Readers | Default | Description |
 | --- | --- | --- | --- |
-| `CONVERSATION_RUNTIME_TOKEN` | api, conversation runtime | None | `>= 32`-char bearer for `/internal/conversation-runtime/*` only |
+| `CONVERSATION_RUNTIME_TOKEN` | api, conversation runtime | None | Optional. Shared bearer used only against an api without enrollment (`>= 32` chars, `/internal/conversation-runtime/*` only). Leave unset on a new installation |
 | `CONVERSATION_RUNTIME_TOKEN_PREVIOUS` | api | None | Previous bearer during rotation (remove after rollout) |
-| `CONVERSATION_TURN_SOCKET` | api | `/tmp/werft-conversation-turns.sock` | Unix socket path for operator CLI |
+| `CONVERSATION_TURN_SOCKET` | api | `/tmp/werft-conversation-turns.sock` | Unix socket path for operator CLI. A different socket from enrollment's, never on a volume shared with the runtime |
 | `CONVERSATION_TOPICS_DIR` | conversation runtime | `/conversation` | tmpfs path for per-topic temp dirs (required) |
 | `CONVERSATION_STATUS_FILE` | conversation runtime | `/tmp/conversation-runtime-status.json` | Healthcheck status file (unhealthy past `200`s) |
 
+- **Enrollment**: at start the runtime enrolls with the api for a bearer of its own and keeps it in memory only. A restart enrolls anew; a graceful stop reports every running turn, then gives the bearer back. A revoked runtime exits after `30`s and enrolls again when it restarts. Nobody creates the enrollment credential. On Helm it is a projected ServiceAccount token the kubelet puts in the runtime Pod (audience `werft-conversation-runtime`, `600`s, `/var/run/secrets/werft/conversation-runtime/token`), and the runtime runs under its own ServiceAccount (`<name>-conversation-runtime`, no permissions). The api Pod mounts its own ServiceAccount token to verify it. On Compose, reaching `/run/werft-conversation-runtime/enroll.sock` on the `conversation-enroll` volume (tmpfs, uid `1000`, mounted by api and `conversation-runtime` only, read-only on the runtime) is the credential, and the runtime starts after the api is healthy. With no way to enroll, or an api without enrollment, the runtime uses `CONVERSATION_RUNTIME_TOKEN`; an enrollment the api judged and refused stops it even with that value set.
 - **Tools and decisions**: runs with no workspace volume or built-in tools—only five read tools (`read_thread`, `read_channel_summary`, `read_turns`, `list_open_tasks`, `read_task_progress`; max `12` KiB output) and decision tools (`reply`, `route_to_task`, `spawn_task`, `no_reply`), at most `8` model calls and `12` tool calls per turn.
 - **Memory, shutdown, and clocks**: topic sessions reset after `10`m idle or `96` KiB, holding `8` concurrent sessions in default `2560Mi`. On SIGTERM, in-flight turns finish up to the `150`s lease (`165`s grace). Keep NTP synchronized across `api`, `slack`, and DB hosts.
 

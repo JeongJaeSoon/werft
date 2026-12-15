@@ -85,6 +85,8 @@ deployed_values && next_workers control > control-phase.json \
 
 `next_workers control` preserves the deployed worker image (and sets `images.workers: []` on single-image installs so the chart default list does not override it). Proceed to step `2` after migrations and all `api` Pods are ready.
 
+When the conversation runtime starts again in step `2`, it enrolls with the api by itself ([Conversation runtime](/run-server/self-hosting/reference/configuration#대화-런타임)). The chart creates the runtime's own ServiceAccount and its Pod's projected token, and mounts the api Pod's own ServiceAccount token, so there is no value to create by hand. No new Role is added. `CONVERSATION_RUNTIME_TOKEN` in the Secret becomes optional and may stay (it is the way back for an older image); it goes away in the next release.
+
 ### 2. Final worker replacement [#2-최종-worker-교체]
 
 For single-image installs (`images.worker`), extract the target Claude image from `files/release-images.json` into `worker.json` and save the current image into a candidate `worker-previous.json` when the digest changes.
