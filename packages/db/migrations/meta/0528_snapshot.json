@@ -1,6 +1,6 @@
 {
-  "id": "665fa5aa-a676-48fe-9171-4d464837547c",
-  "prevId": "dd39d3e2-24d8-4918-a29b-546137faf575",
+  "id": "a4738a21-ede2-4a1e-ba3b-f4e3c9eed33b",
+  "prevId": "665fa5aa-a676-48fe-9171-4d464837547c",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -22458,6 +22458,30 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true
+        },
+        "sessions_idle": {
+          "name": "sessions_idle",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sessions_failed": {
+          "name": "sessions_failed",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sessions_stopped": {
+          "name": "sessions_stopped",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sessions_total": {
+          "name": "sessions_total",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
