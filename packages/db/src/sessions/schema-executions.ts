@@ -18,6 +18,7 @@ import {
   bigint,
   boolean,
   check,
+  doublePrecision,
   foreignKey,
   index,
   integer,
@@ -579,6 +580,37 @@ export const executionQueueSamples = pgTable("execution_queue_samples", {
   executionSlotLimit: integer("execution_slot_limit").notNull(),
 });
 
+// The scheduler's passes summed since the first, one row (id always true):
+// each pass that ran under the lock adds itself at its end, and the metrics
+// role reads the row at a scrape. `duration_le[i]` counts the passes within
+// SCHEDULER_PASS_DURATION_BUCKETS[i] seconds.
+export const schedulerPassTotals = pgTable(
+  "scheduler_pass_totals",
+  {
+    id: boolean().primaryKey().default(true),
+    completed: bigint({ mode: "number" }).notNull(),
+    more: bigint({ mode: "number" }).notNull(),
+    durationSeconds: doublePrecision("duration_seconds").notNull(),
+    durationLe: bigint("duration_le", { mode: "number" }).array().notNull(),
+    launches: bigint({ mode: "number" }).notNull(),
+    reconciled: bigint({ mode: "number" }).notNull(),
+    idleStops: bigint("idle_stops", { mode: "number" }).notNull(),
+    workspacesScanned: bigint("workspaces_scanned", {
+      mode: "number",
+    }).notNull(),
+    reconcileSeconds: doublePrecision("reconcile_seconds").notNull(),
+    makeRoomSeconds: doublePrecision("make_room_seconds").notNull(),
+    fillSeconds: doublePrecision("fill_seconds").notNull(),
+    workspacesSeconds: doublePrecision("workspaces_seconds").notNull(),
+    lastPassEndAt: timestamp("last_pass_end_at", {
+      withTimezone: true,
+    }).notNull(),
+  },
+  (table) => [
+    check("scheduler_pass_totals_single_row_check", sql`${table.id}`),
+  ],
+);
+
 // The slot count each scheduler pass writes and the API reads, and why. One
 // row (id always true); machine columns are null unless it came from them.
 export const executionSeats = pgTable(
@@ -668,6 +700,10 @@ export const workerCredentials = pgTable(
     // (a restart with an edited config) no longer matches, and the proxy is
     // refused rather than sent somewhere the attempt never agreed to.
     binding: text("binding"),
+    // When the worker's own bind (`egress_start_bind`) first held this
+    // `egress_report` token, written with its binding. A worker whose bind
+    // failed hands its engine no token, so the engine's calls go out unmarked.
+    startBoundAt: timestamp("start_bound_at", { withTimezone: true }),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })

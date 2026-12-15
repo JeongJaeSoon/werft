@@ -351,6 +351,27 @@ describe("presentTurnEvent", () => {
     ]);
   });
 
+  test("a cut-off turn run again by itself says so, and its last run says the retries ended", () => {
+    const summary = (retry: string | undefined) =>
+      presentTurnEvent({
+        event: "status",
+        data: {
+          phase: "idle",
+          code: "WORKER_OWNERSHIP_LOST",
+          admission_state: "active",
+          terminal_reason: "worker_gone",
+          ...(retry === undefined ? {} : { retry }),
+        },
+      }).summary;
+    expect(summary("again")).toEqual([
+      { key: "session.event.cutTurnRetrying" },
+    ]);
+    expect(summary("gave_up")).toEqual([
+      { key: "session.event.cutTurnGaveUp" },
+    ]);
+    expect(summary(undefined)).toEqual([{ key: "session.event.workerGone" }]);
+  });
+
   test("a stored status failure whose code this build no longer words still reads as a failure, by its code", () => {
     expect(
       presentTurnEvent({

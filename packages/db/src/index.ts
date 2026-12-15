@@ -16,6 +16,7 @@ import {
 } from "./limits/exchange-budget.ts";
 import { createProviderExchangeLedger as createProviderExchangeLedgerWith } from "./limits/provider-exchanges.ts";
 import type { Database } from "./queries.ts";
+import { routineCutTurnRequester } from "./routines/cut-turn-requester.ts";
 import { createPostgresSchedulerStore as createSchedulerStoreWith } from "./scheduler/scheduler-store.ts";
 import {
   remindParkedGroups as remindParkedGroupsWith,
@@ -193,6 +194,7 @@ export { SESSION_DEFER_REASON_SQL } from "./sessions/cleanup-sweep.ts";
 export * from "./sessions/commit-attributions.ts";
 export * from "./sessions/component-addresses.ts";
 export * from "./sessions/control-unit-of-work.ts";
+export { markCutTurnRetrySince } from "./sessions/cut-turn-retry-since.ts";
 export * from "./sessions/database-server-addresses.ts";
 export { createPostgresEgressAllowRequestStore } from "./sessions/egress-allow-requests.ts";
 export { createPostgresEgressCaStore } from "./sessions/egress-ca.ts";
@@ -380,8 +382,15 @@ export const createPostgresSessionControl = (
     options,
   );
 
-/** What the worker's side reads of a session's sources and Slack place. */
-const workerSources = { ...sessionSources, ...slackSessionPlaceParticipation };
+/**
+ * What the worker's side reads of a session's sources and Slack place, and
+ * whether a cut-off turn's routine still runs.
+ */
+const workerSources = {
+  ...sessionSources,
+  ...slackSessionPlaceParticipation,
+  ...routineCutTurnRequester,
+};
 
 /** The requester's stops: cancelled input changes the thread's status. */
 export const createPostgresSessionStops = (db: Database) =>

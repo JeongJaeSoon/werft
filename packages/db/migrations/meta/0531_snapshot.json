@@ -1,6 +1,6 @@
 {
-  "id": "5382d37b-20f1-4246-a44f-eea1306db8c4",
-  "prevId": "665fa5aa-a676-48fe-9171-4d464837547c",
+  "id": "d7930633-f362-4f82-b282-37138f46da3d",
+  "prevId": "735210b2-2bbd-41e6-a8a8-2023bed12c56",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -19669,7 +19669,7 @@
         },
         "turns_prepend_skip_reason_check": {
           "name": "turns_prepend_skip_reason_check",
-          "value": "\"turns\".\"prepend_skip_reason\" IS NULL OR (\"turns\".\"prepended_turn\" IS NOT NULL AND \"turns\".\"prepend_skip_reason\" IN ('continuation','deleted_source','unreadable_web_input','emergency_stopped'))"
+          "value": "\"turns\".\"prepend_skip_reason\" IS NULL OR (\"turns\".\"prepended_turn\" IS NOT NULL AND \"turns\".\"prepend_skip_reason\" IN ('continuation','deleted_source','unreadable_web_input','emergency_stopped','retry','left_trace'))"
         }
       },
       "isRLSEnabled": false
@@ -23307,6 +23307,109 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.scheduler_pass_totals": {
+      "name": "scheduler_pass_totals",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "boolean",
+          "primaryKey": true,
+          "notNull": true,
+          "default": true
+        },
+        "completed": {
+          "name": "completed",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "more": {
+          "name": "more",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "duration_seconds": {
+          "name": "duration_seconds",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "duration_le": {
+          "name": "duration_le",
+          "type": "bigint[]",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "launches": {
+          "name": "launches",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reconciled": {
+          "name": "reconciled",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "idle_stops": {
+          "name": "idle_stops",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "workspaces_scanned": {
+          "name": "workspaces_scanned",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reconcile_seconds": {
+          "name": "reconcile_seconds",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "make_room_seconds": {
+          "name": "make_room_seconds",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "fill_seconds": {
+          "name": "fill_seconds",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "workspaces_seconds": {
+          "name": "workspaces_seconds",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_pass_end_at": {
+          "name": "last_pass_end_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "scheduler_pass_totals_single_row_check": {
+          "name": "scheduler_pass_totals_single_row_check",
+          "value": "\"scheduler_pass_totals\".\"id\""
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.session_commit_attributions": {
       "name": "session_commit_attributions",
       "schema": "",
@@ -23728,6 +23831,12 @@
         "binding": {
           "name": "binding",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "start_bound_at": {
+          "name": "start_bound_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
