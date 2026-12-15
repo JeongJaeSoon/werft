@@ -103,7 +103,9 @@ describe("the quota-off warning", () => {
         info: () => undefined,
         warn: (message: string) => warnings.push(message),
       },
-      probeQuota: false,
+      // As the scheduler passes it: the quota probe writes its own fingerprint
+      // beside the warning's note and must not displace it.
+      probeQuota: true,
       quotaMarker,
     } as unknown as PreflightContext);
   }

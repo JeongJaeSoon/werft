@@ -80,6 +80,8 @@ async function dockerPreflight(
           ? undefined
           : quotaOffNoteOf(context.quotaMarker),
       settings: docker.workspaceQuota,
+      unnotedWarning:
+        "The quota-off warning could not be noted; the next pass warns again",
       verify: async () => {
         logger.warn(
           "Worker workspaces have no disk or inode quota (EXECUTION_WORKSPACE_QUOTA=off); " +

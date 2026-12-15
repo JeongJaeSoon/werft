@@ -32,6 +32,8 @@ export async function verifyWorkspaceQuotaOnce(input: {
   settings: unknown;
   verify: () => Promise<void>;
   logger: Pick<PassLoopLogger, "warn">;
+  /** The warning when the note cannot be written; says what the next pass does. */
+  unnotedWarning?: string;
 }): Promise<void> {
   const { marker } = input;
   if (marker === undefined) return input.verify();
@@ -43,7 +45,8 @@ export async function verifyWorkspaceQuotaOnce(input: {
   await input.verify();
   await writeFile(marker, fingerprint).catch((error: unknown) => {
     input.logger.warn(
-      "Workspace quota preflight passed but could not be noted; the next pass probes again",
+      input.unnotedWarning ??
+        "Workspace quota preflight passed but could not be noted; the next pass probes again",
       {
         error: messageOf(error),
         path: marker,
