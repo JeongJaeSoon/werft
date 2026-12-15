@@ -5,6 +5,11 @@ import {
 } from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
+import {
+  type Expression,
+  firstTurnActor,
+  releaseOfSession,
+} from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 
@@ -25,6 +30,32 @@ export function noticeLocale(
      AND nr.runtime_config_snapshot ->> 'language' IN (${sqlLiterals(RESPONSE_LANGUAGE_VALUES)})),
   ${person}
 )`;
+}
+
+/**
+ * `noticeLocale` for a notice in a session's Slack thread: the session's
+ * release, and the person whose work it is: who asked its first turn, else
+ * whose message opened the thread (`linkCreatedBy`), else, for a session a
+ * routine's run opened, who made the routine, as the run's own line reads.
+ */
+export function sessionNoticeLocale(
+  session: Expression,
+  linkCreatedBy: SQL,
+): SQL<UserLocale | null> {
+  return noticeLocale(
+    releaseOfSession(session),
+    sql<UserLocale | null>`(
+  SELECT su.locale FROM users su
+  WHERE su.id = coalesce(
+    ${firstTurnActor(session)},
+    ${linkCreatedBy},
+    (SELECT r.created_by_user_id FROM turns rt
+     JOIN routines r ON r.id::text = rt.requester_id
+     WHERE rt.session_id = ${session} AND rt.sequence = 1
+       AND rt.requester_kind = 'routine')
+  )
+)`,
+  );
 }
 
 /**
