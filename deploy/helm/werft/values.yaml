@@ -282,6 +282,14 @@ scheduler:
   # cannot create; false creates none. A failed read is logged and skipped.
   nodeCapacityCheck:
     enabled: false
+  # true also creates a PodDisruptionBudget that allows no eviction of worker
+  # Pods, so a node drain, or a Cluster Autoscaler or Karpenter scale-down,
+  # waits until the node's workers exit on their own instead of cutting a turn.
+  # Worker Pods have no controller, so `kubectl drain` then also needs --force
+  # and stalls until the node is emptied by hand; see the Kubernetes upgrade
+  # page. false creates none.
+  workerDisruptionBudget:
+    enabled: false
 
 # Passes are re-judged under row locks, so no leader election is needed;
 # one replica is enough.
@@ -425,6 +433,17 @@ upgrade:
   resources:
     requests: {cpu: 100m, memory: 256Mi}
     limits: {memory: 512Mi}
+
+# After an install or upgrade, a hook writes the time from which a cut-off
+# turn that left no trace is run again by itself, once every control-host
+# Deployment has rolled out and the longest terminationGracePeriodSeconds of
+# them has passed. Until it is written, none is run again by itself. A
+# rollout not over within waitSeconds writes nothing and the upgrade still
+# succeeds; run apps/control-host/src/cli/cut-turn-retry-since.ts by hand once
+# it is over. waitSeconds with that grace stays inside helm's --timeout (5m
+# by default), which the hook is waited on for.
+cutTurnRetrySince:
+  waitSeconds: 180
 
 # Must not run while a backup is being taken.
 checkpointGc:

@@ -24,6 +24,8 @@ import { startFreshAvailable, startFreshOffered } from "./recovery-control.ts";
 
 const OWNER = testCaller("00000000-0000-4000-8000-00000000000d");
 const LIMITS = { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 };
+// No turn here names a routine.
+const NO_ROUTINES = { routineOn: async () => false };
 
 let client: PGlite;
 let db: PgliteDatabase<typeof schema>;
@@ -95,6 +97,11 @@ test("which exits fail their open turns, and as what: the lost lease first, then
       "the worker went away before the turn was finalized; the session goes on from its last checkpoint",
   });
   const sessionId = await sessionWithTurns(0);
+  const [row] = await db
+    .select()
+    .from(sessions)
+    .where(eq(sessions.id, sessionId));
+  if (!row) throw new Error("session vanished");
   const revokedAt = new Date();
   const TABLE = [
     ["lost", "active", null, "worker_ownership_lost"],
@@ -112,9 +119,10 @@ test("which exits fail their open turns, and as what: the lost lease first, then
   for (const [ownership, admissionState, executionRevokedAt] of TABLE) {
     const { end } = await db.transaction((tx) =>
       failLostWorkerTurns(tx, {
-        session: { id: sessionId, admissionState, executionRevokedAt },
+        session: { ...row, admissionState, executionRevokedAt },
         now: new Date(),
         ownership,
+        requesters: NO_ROUTINES,
         controlResults: [],
         settlePushIntents: async () => {},
       }),
@@ -261,19 +269,21 @@ test("a lost worker's turn ends with the reason and words it is given", async ()
 
   // An exit that ends a stop a person asked for fails nothing.
   const { sessionId: _, ...picked } = steps;
+  const [row] = await db
+    .select()
+    .from(sessions)
+    .where(eq(sessions.id, sessionId));
+  if (!row) throw new Error("session vanished");
   const kept = await db.transaction((tx) =>
     failLostWorkerTurns(tx, {
       ...picked,
-      session: {
-        id: sessionId,
-        admissionState: "stopping",
-        executionRevokedAt: null,
-      },
+      session: { ...row, admissionState: "stopping", executionRevokedAt: null },
       now: new Date(),
       ownership: "no",
+      requesters: NO_ROUTINES,
     }),
   );
-  expect(kept).toEqual({ turns: [], end: null });
+  expect(kept).toEqual({ turns: [], end: null, retry: null, passedOver: [] });
   expect((await queued()).length).toBe(1);
 
   const lost = await db.transaction((tx) =>

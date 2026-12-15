@@ -9,6 +9,7 @@ export type { SessionCloseParticipation } from "./close-participation.ts";
 export { contextCoverage, contextGap } from "./context-gap.ts";
 export { controlClock, lockSessionForControl } from "./control-locks.ts";
 export { expireOverdueTerminations } from "./control-unit-of-work.ts";
+export type { CutTurnRequesterParticipation } from "./cut-turn-retry.ts";
 export { keptWithoutClaim, setAsideReclaimable } from "./dormant.ts";
 export { CLOSE, openDrainReceipt } from "./drain.ts";
 export {
@@ -102,6 +103,11 @@ export {
   returnSlotAfterRoomWait,
   waitedSinceCapacityWait,
 } from "./room-wait.ts";
+export {
+  readSchedulerPassTotals,
+  recordSchedulerPass,
+  type SchedulerPassTotals,
+} from "./scheduler-pass-totals.ts";
 export {
   sessionCallTarget,
   sessionCallTargetOf,
@@ -214,6 +220,7 @@ export {
   budgetRefusalOfTurn,
   capacityWaitMark,
   closedReasonMark,
+  cutTurnRetryOf,
   executionsJoined,
   firstAnswerableTurn,
   firstAnswerableTurnRow,
@@ -232,6 +239,7 @@ export {
   previousAfterTurnResult,
   releaseOfSession,
   requestsAskedIn,
+  retryRunAgain,
   sessionAwaitsRecovery,
   sessionClosed,
   sessionIsTask,
@@ -242,6 +250,7 @@ export {
   sourcedTurnsOf,
   sourcesThroughTurn,
   turnCompleted,
+  turnIsRetry,
   turnRequester,
   turnsJoined,
   turnsNamingSource,

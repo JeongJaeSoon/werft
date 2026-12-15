@@ -16,6 +16,7 @@ import {
   ENDED_TURN_KEPT_MS,
 } from "../conversations/conversation-turns.ts";
 import { PERSON_TURN_TAKE_MS } from "../conversations/mention-turn-retry-store.ts";
+import type { ConversationRuntimeToken } from "../conversations/ports/runtime-token-store.ts";
 import {
   type LeaseCandidate,
   leaseOrder,
@@ -38,12 +39,20 @@ export type ConversationTurnQueueSubject = {
     sameTopicAs?: QueuedConversationTurn,
     origin?: NonNullable<EnqueueConversationTurn["origin"]>,
   ): Promise<QueuedConversationTurn>;
+  /** A live runtime token of `seat` the queue can name. */
+  token(
+    seat: string,
+    origin: ConversationRuntimeToken["origin"],
+  ): Promise<ConversationRuntimeToken>;
 };
 
 const START = new Date("2026-11-24T00:00:00.000Z");
 const runtimeA = conversationRuntimeIdSchema.parse(crypto.randomUUID());
 const runtimeB = conversationRuntimeIdSchema.parse(crypto.randomUUID());
+const runtimeC = conversationRuntimeIdSchema.parse(crypto.randomUUID());
 const done: ConversationTurnResult = { outcome: "completed", text: "answer" };
+// A seat no other test names: a database queue may be shared.
+const seatOf = () => `runtime-${crypto.randomUUID()}`;
 
 /** The runtime's side over the subject's queue, on a clock the test moves. */
 function harness(subject: ConversationTurnQueueSubject) {
@@ -97,8 +106,15 @@ function harness(subject: ConversationTurnQueueSubject) {
       return turn;
     },
     /** The next turn, which the test expects there to be. */
-    async take(runtimeId = runtimeA): Promise<ConversationRuntimeTurn> {
-      const turn = await turns.nextTurn({ runtimeId, waitMs: 0 });
+    async take(
+      runtimeId = runtimeA,
+      token?: ConversationRuntimeToken,
+    ): Promise<ConversationRuntimeTurn> {
+      const turn = await turns.nextTurn({
+        runtimeId,
+        waitMs: 0,
+        ...(token === undefined ? {} : { token }),
+      });
       if (turn === null) throw new Error("no turn was taken");
       return turn;
     },
@@ -106,6 +122,7 @@ function harness(subject: ConversationTurnQueueSubject) {
     beat(
       held: readonly Pick<ConversationRuntimeTurn, "turn_id" | "lease_id">[],
       runtimeId = runtimeA,
+      token?: ConversationRuntimeToken,
     ) {
       return turns.queue.beat({
         runtimeId,
@@ -115,18 +132,29 @@ function harness(subject: ConversationTurnQueueSubject) {
         })),
         now: at(),
         beatLeaseMs: CONVERSATION_TURN_BEAT_LEASE_MS,
+        ...(token === undefined ? {} : { token }),
       });
     },
     report(
       taken: ConversationRuntimeTurn,
       result = done,
       runtimeId = runtimeA,
+      token?: ConversationRuntimeToken,
     ) {
       return turns.turnResult({
         runtimeId,
         turnId: taken.turn_id,
         leaseId: taken.lease_id,
         result,
+        ...(token === undefined ? {} : { token }),
+      });
+    },
+    /** A runtime process's first poll, under `token`: the turns it ended, by their runtime. */
+    firstPoll(runtimeId: typeof runtimeA, token?: ConversationRuntimeToken) {
+      return turns.queue.endHeldByOthers({
+        runtimeId,
+        now: at(),
+        ...(token === undefined ? {} : { token }),
       });
     },
   };
@@ -243,6 +271,96 @@ export function conversationTurnQueueContract(
       ).toBe("unknown_turn");
       expect(await h.turns.queue.outcome(turn.turn_id, h.at())).toBe("pending");
       expect(await h.report(taken)).toBe("recorded");
+    });
+
+    test("B1 a report under another runtime token than the lease's, or under none, is refused with the lease's own ids, and the holder's still lands", async () => {
+      const h = harness(subject);
+      const mine = await subject.token(seatOf(), "enrolled");
+      const other = await subject.token(seatOf(), "enrolled");
+      const env = await subject.token(seatOf(), "env");
+      const turn = await h.enqueue();
+      const taken = await h.take(runtimeA, mine);
+
+      expect([
+        await h.report(taken, done, runtimeA, other),
+        await h.report(taken, done, runtimeA, env),
+        await h.report(taken, done, runtimeA),
+      ]).toEqual(["not_holder", "not_holder", "not_holder"]);
+      expect(await h.turns.queue.outcome(turn.turn_id, h.at())).toBe("pending");
+      expect(await h.report(taken, done, runtimeA, mine)).toBe("recorded");
+    });
+
+    test("B4 a beat under another runtime token than the lease's is lost and moves no lease's end", async () => {
+      const h = harness(subject);
+      const mine = await subject.token(seatOf(), "enrolled");
+      const other = await subject.token(seatOf(), "enrolled");
+      const turn = await h.enqueue();
+      const taken = await h.take(runtimeA, mine);
+
+      h.advance(1_000);
+      expect(await h.beat([taken], runtimeA, other)).toEqual({
+        lost: [taken.turn_id],
+        expired: [],
+      });
+      // Taken, that beat would have ended the lease 30 s on.
+      h.advance(CONVERSATION_TURN_BEAT_LEASE_MS);
+      expect(await h.turns.queue.outcome(turn.turn_id, h.at())).toBe("pending");
+      expect(await h.beat([taken], runtimeA, mine)).toEqual({
+        lost: [],
+        expired: [],
+      });
+    });
+
+    test("B6 a first poll ends what its own seat's earlier processes hold, under an earlier token of the seat or the same env token, and no other seat's turn", async () => {
+      const h = harness(subject);
+      const seat = seatOf();
+      const earlier = await subject.token(seat, "enrolled");
+      const now = await subject.token(seat, "enrolled");
+      const elsewhere = await subject.token(seatOf(), "enrolled");
+      const env = await subject.token(seatOf(), "env");
+      const expired = { outcome: "failed", reason: "lease_expired" } as const;
+      const gone = await h.enqueue();
+      const other = await h.enqueue();
+      const a = await h.take(runtimeA, earlier);
+      const b = await h.take(runtimeB, elsewhere);
+      expect([a.turn_id, b.turn_id]).toEqual([gone.turn_id, other.turn_id]);
+
+      expect(await h.firstPoll(runtimeC, now)).toEqual([runtimeA]);
+      expect(await h.turns.ended(gone.turn_id)).toEqual(expired);
+      expect(await h.turns.queue.outcome(other.turn_id, h.at())).toBe(
+        "pending",
+      );
+
+      // One env token, its process started again.
+      const held = await h.enqueue();
+      const e = await h.take(runtimeA, env);
+      expect(e.turn_id).toBe(held.turn_id);
+      expect(await h.firstPoll(runtimeC, env)).toEqual([runtimeA]);
+      expect(await h.turns.ended(held.turn_id)).toEqual(expired);
+      expect(await h.turns.queue.outcome(other.turn_id, h.at())).toBe(
+        "pending",
+      );
+      expect(await h.report(b, done, runtimeB, elsewhere)).toBe("recorded");
+    });
+
+    test("B14 a lease that names no token is the env tokens' alone: an enrolled token neither reports it nor ends it on a first poll", async () => {
+      const h = harness(subject);
+      const env = await subject.token(seatOf(), "env");
+      const enrolled = await subject.token(seatOf(), "enrolled");
+      const first = await h.enqueue();
+      const second = await h.enqueue();
+      // Taken as an older API takes them: naming no token.
+      const a = await h.take(runtimeA);
+      const b = await h.take(runtimeB);
+      expect([a.turn_id, b.turn_id]).toEqual([first.turn_id, second.turn_id]);
+
+      expect(await h.report(a, done, runtimeA, enrolled)).toBe("not_holder");
+      expect(await h.firstPoll(runtimeC, enrolled)).toEqual([]);
+      expect(await h.turns.queue.outcome(first.turn_id, h.at())).toBe(
+        "pending",
+      );
+      expect(await h.report(a, done, runtimeA, env)).toBe("recorded");
+      expect(await h.firstPoll(runtimeC, env)).toEqual([runtimeB]);
     });
 
     test("a lease that ends closes the turn as failed: the late report is refused and the turn is never handed out again", async () => {
