@@ -291,6 +291,9 @@ export const RECEIPT_OPERATION_VALUES = [
   // Installation settings by key: each changed key's value and the one
   // before it.
   "update_installation_config",
+  // A conversation runtime's bearer taken back by an admin: the token's id
+  // and seat and the turns it held. Never its text or its hash.
+  "revoke_conversation_runtime_token",
   // A workspace's remote MCP servers. The server's id and name and the
   // connection's generation; of a static token the last four characters.
   "create_workspace_mcp_server",

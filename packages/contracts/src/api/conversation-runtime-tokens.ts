@@ -1,0 +1,69 @@
+import { z } from "zod";
+import { receiptIdSchema, timestampSchema } from "../shared/index.ts";
+
+export const CONVERSATION_RUNTIME_TOKEN_ORIGIN_VALUES = [
+  "enrolled",
+  "env",
+] as const;
+export const CONVERSATION_RUNTIME_ENROLLED_VIA_VALUES = [
+  "kubernetes",
+  "socket",
+] as const;
+/**
+ * Why a token was taken back: its seat enrolled again, its runtime left, an
+ * operator revoked it, or another process than the one it was given to used
+ * it.
+ */
+export const CONVERSATION_RUNTIME_REVOKE_REASON_VALUES = [
+  "reenrolled",
+  "left",
+  "operator",
+  "misuse",
+] as const;
+
+/** One conversation runtime's bearer as the server tells it: never its text, nor its hash. */
+export const conversationRuntimeTokenSchema = z
+  .object({
+    id: z.uuid(),
+    /** The Pod's name, the container's hostname, or `default` for an env token. */
+    seat: z.string().min(1),
+    origin: z.enum(CONVERSATION_RUNTIME_TOKEN_ORIGIN_VALUES),
+    enrolled_via: z.enum(CONVERSATION_RUNTIME_ENROLLED_VIA_VALUES).nullable(),
+    pod_uid: z.uuid().nullable(),
+    /** The process the token was given to; null for an env token. */
+    runtime_id: z.uuid().nullable(),
+    created_at: timestampSchema,
+    first_used_at: timestampSchema.nullable(),
+    /** What its runtime last said it runs at once, and when. */
+    turns_at_once: z.number().int().min(1).nullable(),
+    reported_at: timestampSchema.nullable(),
+    revoked_at: timestampSchema.nullable(),
+    /** Null on a live token, and on an env token the environment stopped naming. */
+    revoke_reason: z.enum(CONVERSATION_RUNTIME_REVOKE_REASON_VALUES).nullable(),
+    /** Turns it holds now. */
+    held_turns: z.number().int().min(0),
+  })
+  .strict();
+export type ConversationRuntimeTokenView = z.infer<
+  typeof conversationRuntimeTokenSchema
+>;
+
+/** Every token, live ones first, then the newest. */
+export const conversationRuntimeTokensSchema = z
+  .object({ tokens: z.array(conversationRuntimeTokenSchema) })
+  .strict();
+export type ConversationRuntimeTokens = z.infer<
+  typeof conversationRuntimeTokensSchema
+>;
+
+export const revokeConversationRuntimeTokenResponseSchema = z
+  .object({
+    token: conversationRuntimeTokenSchema,
+    /** The turns it held, ended as `lease_expired`. */
+    ended_turn_ids: z.array(z.uuid()),
+    receipt_id: receiptIdSchema,
+  })
+  .strict();
+export type RevokeConversationRuntimeTokenResponse = z.infer<
+  typeof revokeConversationRuntimeTokenResponseSchema
+>;
