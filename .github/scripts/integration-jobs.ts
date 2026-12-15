@@ -63,7 +63,9 @@ export type MatrixEntry = Services & {
 
 const DECLARATION = ".github/integration-domains.yml";
 
-function readEntries(declaration: string): (IntegrationJob & Services)[] {
+type Entry = IntegrationJob & Services & { readsTree: string[] };
+
+function readEntries(declaration: string): Entry[] {
   const parsed = Bun.YAML.parse(declaration) as {
     domains?: Record<string, unknown>[];
   } | null;
@@ -72,7 +74,14 @@ function readEntries(declaration: string): (IntegrationJob & Services)[] {
     throw new Error(`${DECLARATION} has no domains list`);
   }
   return entries.map((entry, index) => {
-    const { domain, paths, skips = [], shards = 1, weights = {} } = entry;
+    const {
+      domain,
+      paths,
+      skips = [],
+      shards = 1,
+      weights = {},
+      reads_tree: readsTree = [],
+    } = entry;
     if (typeof domain !== "string" || domain === "") {
       throw new Error(`${DECLARATION} entry ${index + 1} has no domain`);
     }
@@ -89,6 +98,12 @@ function readEntries(declaration: string): (IntegrationJob & Services)[] {
       !paths.every((path) => typeof path === "string" && path !== "")
     ) {
       throw new Error(`${domain}: paths must be a non-empty list of prefixes`);
+    }
+    if (
+      !Array.isArray(readsTree) ||
+      !readsTree.every((path) => typeof path === "string" && path !== "")
+    ) {
+      throw new Error(`${domain}: reads_tree must be a list of prefixes`);
     }
     if (
       !Array.isArray(skips) ||
@@ -126,8 +141,14 @@ function readEntries(declaration: string): (IntegrationJob & Services)[] {
       skips: skips as DeclaredSkip[],
       shards,
       weights: weights as Record<string, number>,
+      readsTree: readsTree as string[],
     };
   });
+}
+
+/** Every domain's `reads_tree` prefixes, in declaration order. */
+export function treeReaders(declaration: string): string[] {
+  return readEntries(declaration).flatMap(({ readsTree }) => readsTree);
 }
 
 /** The domains declared in .github/integration-domains.yml, in order. */

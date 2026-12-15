@@ -16,7 +16,10 @@ export type ConversationRuntimeEnvironment = {
 };
 
 export type ConversationRuntimeConfig = {
-  /** Opens the control host's two conversation runtime routes, and nothing else. */
+  /**
+   * The runtime bearer opens its own routes and the ingest listener for
+   * spans of the turn it holds, up to 300 s after that turn ends.
+   */
   gatewayToken: string;
   gatewayUrl: string;
   egressCredentialUrl: string;

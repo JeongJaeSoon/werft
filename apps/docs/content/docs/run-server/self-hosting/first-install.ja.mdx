@@ -35,8 +35,8 @@ Slack のイベントアドレスは `CONSOLE_ORIGIN` から計算するため h
 
 [設置方法の選択](/run-server/self-hosting)で運用環境に合う経路を選びます。
 
-1. 単一サーバーは [XFS ディスクの準備](/run-server/self-hosting/prepare-xfs)と [checkpoint bucket の準備](/run-server/self-hosting/prepare-checkpoint-bucket)を終えてから [単一サーバー設置](/run-server/self-hosting/single-server)に進みます。
-2. Kubernetes は [Kubernetes 設置](/run-server/self-hosting/kubernetes)に進みます。運用データのない試験クラスタでは、[chart 試験用の DB と object store](/run-server/self-hosting/try-chart-dependencies) で DB・bucket・chart をまとめて構築できます。
+1. 単一サーバーは [XFS ディスクの準備](/run-server/self-hosting/prepare-storage#1-xfs-디스크-준비-단일-서버)と [checkpoint bucket の準備](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비)を終えてから [単一サーバー設置](/run-server/self-hosting/single-server)に進みます。
+2. Kubernetes は [Kubernetes 設置](/run-server/self-hosting/kubernetes)に進みます。運用データのない試験クラスタでは、[chart 試験用の DB と object store](/run-server/self-hosting/try-locally#3-chart-시험용-db와-object-store) で DB・bucket・chart をまとめて構築できます。
 3. この手順で `CONSOLE_ORIGIN` を設定します。単一サーバーは [手順 2 の秘密と設定文書](/run-server/self-hosting/single-server#2-비밀과-설정-문서)、Kubernetes は [手順 3 の設置ごとの values](/run-server/self-hosting/kubernetes#3-설치별-values) の `api.extraEnv`（試験設置は `values-test.yaml`）です。未設定でも設置とログインはできますが、コンソールから Slack アプリを作成できません。
 
 設置ページの確認手順どおり `/readyz` が `200` を返したら次の手順に進みます。
@@ -114,8 +114,8 @@ admin が [コンソールの接続とモデル一覧](/run-server/self-hosting/
 
 ## 元に戻す [#되돌리기]
 
-Slack 連携だけを取り消す場合は、エージェントの **Slack** タブにある **危険な操作** から接続解除またはアプリ削除を行います（[コンソールで Slack に接続する](/integrations/slack-console)）。サーバーを停止・削除する場合は、単一サーバーなら [Compose の停止・再起動・削除](/run-server/self-hosting/stop-compose)、Kubernetes なら [Kubernetes の停止・削除](/run-server/self-hosting/remove-kubernetes)に従います。
+Slack 連携だけを取り消す場合は、エージェントの **Slack** タブにある **危険な操作** から接続解除またはアプリ削除を行います（[コンソールで Slack に接続する](/integrations/slack-console)）。サーバーを停止・削除する場合は、単一サーバーなら [Compose の停止・再起動・削除](/run-server/self-hosting/stop-and-remove#1-compose-중지재시작제거)、Kubernetes なら [Kubernetes の停止・削除](/run-server/self-hosting/stop-and-remove#2-kubernetes-중지와-제거)に従います。
 
 ## 次に読む [#다음에-읽을-곳]
 
-[設定の確認表](/run-server/self-hosting/setup-checklist)、[利用者ごとの key 発行](/run-server/self-hosting/users-and-keys#2-사용자별-key-발급)、[メンバー](/members)、[Slack](/integrations/slack)、[GitHub](/integrations/github)、[バックアップと復元](/run-server/self-hosting/backup-and-restore)。
+[設定の確認表](/run-server/self-hosting#설치-뒤-설정-점검)、[利用者ごとの key 発行](/run-server/self-hosting/users-and-keys#2-사용자별-key-발급)、[メンバー](/members)、[Slack](/integrations/slack)、[GitHub](/integrations/github)、[バックアップと復元](/run-server/self-hosting/backup-and-restore)。

@@ -262,7 +262,7 @@ export function createConversationCalls(deps: {
       billing: connection.provider.billing,
       billingOverrides: connection.billingOverrides,
     });
-    const reserve = conversationCallReserve(input);
+    const reserve = conversationCallReserve(input, connection.modelRates);
     const issued = await deps.store.issueAtomic({
       ...input,
       callId,

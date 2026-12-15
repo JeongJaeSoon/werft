@@ -21,6 +21,12 @@ type Seen = {
   overflow: boolean;
   /** Null while a turn of the topic is out. */
   endedAt: number | null;
+  /**
+   * What the turn's agent could read of its repositories when the turn was
+   * handed out; "" for a turn given no repository read tool, null when that
+   * could not be told.
+   */
+  repositoryReads: string | null;
 };
 
 /**
@@ -30,7 +36,10 @@ type Seen = {
  * from, assembled then, and `keep` only when the topic's last turn ended
  * within the idle time, as the last of the topic's turns, and none of what
  * its session read was deleted since; what that turn's tools read is in its
- * row, as another API process may have served them. Whatever cannot be told
+ * row, as another API process may have served them. A turn given repository
+ * read tools goes on only while its agent may read what it could when the
+ * topic's last turn was handed out: a session that read a repository since
+ * taken from the agent is not gone on in. Whatever cannot be told
  * is `drop`. A runtime that holds no session of the
  * topic starts anew either way, so this errs only towards a new session.
  */
@@ -42,6 +51,11 @@ export function createTopicSessionChecks(deps: {
   turns: Pick<ConversationReadToolStore, "previousTurn">;
   /** The agent's instructions a new session starts from. */
   instructions?: (turn: ConversationRuntimeTurn) => string;
+  /**
+   * What the agent of a turn given repository read tools may read now, as
+   * one string. Absent, such a turn always starts anew.
+   */
+  repositoryReads?: (turn: ConversationRuntimeTurn) => Promise<string>;
   now?: () => number;
   idleMs?: number;
 }) {
@@ -67,9 +81,14 @@ export function createTopicSessionChecks(deps: {
     entry: Seen | undefined,
     turnId: ConversationTurnId,
     recordsDeletedAt: number | null,
+    repositoryReads: string | null,
   ): Promise<SourceKey[] | null> {
     // A turn still out is one that never reported: its session is gone.
     if (entry === undefined || entry.endedAt === null || entry.overflow) {
+      return null;
+    }
+    // Null, unread either time, is equal to nothing.
+    if (repositoryReads === null || repositoryReads !== entry.repositoryReads) {
       return null;
     }
     // NaN, unread either time, is equal to nothing.
@@ -119,7 +138,18 @@ export function createTopicSessionChecks(deps: {
       const recordsDeletedAt = await deps.contexts
         .recordsDeletedAt(topic)
         .catch(() => Number.NaN);
-      const held = await goesOnWith(entry, turn.turn_id, recordsDeletedAt);
+      const repositoryReads =
+        turn.repository_read_tools === undefined
+          ? ""
+          : await (deps.repositoryReads?.(turn) ?? Promise.resolve(null)).catch(
+              () => null,
+            );
+      const held = await goesOnWith(
+        entry,
+        turn.turn_id,
+        recordsDeletedAt,
+        repositoryReads,
+      );
       const keep = held !== null;
       for (const [turnId, topic] of out)
         if (topic === topicId) out.delete(turnId);
@@ -145,6 +175,7 @@ export function createTopicSessionChecks(deps: {
           keys: [],
           overflow: false,
           endedAt: null,
+          repositoryReads,
         });
         return {
           ...turn,
@@ -162,6 +193,7 @@ export function createTopicSessionChecks(deps: {
         keys: merged.keys,
         overflow,
         endedAt: null,
+        repositoryReads,
       });
       return {
         ...turn,

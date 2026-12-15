@@ -376,6 +376,9 @@ export const RECEIPT_OPERATION_VALUES = [
   "pause_routine",
   "resume_routine",
   "delete_routine",
+  // A follow-up an agent set, cancelled by a person from the console: which
+  // one and its conversation; never its note.
+  "cancel_follow_up",
 ] as const;
 /**
  * Receipts that settle on the observed absence of the execution they asked

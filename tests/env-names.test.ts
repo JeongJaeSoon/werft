@@ -307,7 +307,6 @@ const SEEN = [
   "EXECUTION_VOLUME_LABEL_NAMESPACE",
   "EXECUTION_VOLUME_NAME_PREFIX",
   "EXECUTION_WORKSPACE_ENFORCED_BY_STORAGE",
-  "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC",
   "EXECUTION_WORKSPACE_MIGRATION_IMAGE",
   "EXECUTION_WORKSPACE_PAUSED_TTL_SEC",
   "EXECUTION_WORKSPACE_QUOTA",
@@ -364,7 +363,6 @@ const SEEN = [
   "PROVIDER_MAX_RETRIES",
   "QUEUE_DATABASE_URL",
   "RECONCILER_BATCH_SIZE",
-  "RECONCILER_DRY_RUN",
   "RECONCILER_HEALTH_STALE_SEC",
   "RECONCILER_INTERVAL_SEC",
   "RECONCILER_MAX_CONSECUTIVE_FAILURES",
@@ -389,7 +387,6 @@ const SEEN = [
   "SLACK_OIDC_ISSUER",
   "SLACK_OIDC_REDIRECT_URI",
   "SLACK_ROLE_BATCH_SIZE",
-  "SLACK_ROLE_CLOSE_LINKS",
   "SLACK_ROLE_HEALTH_STALE_SEC",
   "SLACK_ROLE_INPUT_HOLD_SEC",
   "SLACK_ROLE_INTERVAL_SEC",
@@ -489,7 +486,10 @@ const UNSEEN: Readonly<Record<string, string>> = {
 };
 
 /** Each name added since, with why it cannot be a setting or a code constant. */
-const ADDED: Readonly<Record<string, string>> = {};
+const ADDED: Readonly<Record<string, string>> = {
+  GIT_HTTP_PROXY_AUTHMETHOD:
+    "git's own variable, written into the engine's environment and never read: it makes the git a tool runs send the egress report token to the proxy with its first request. Its value is a code constant, and no operator sets it",
+};
 
 /**
  * Service files that index the environment by a variable, each with the
@@ -505,10 +505,9 @@ const INDEXES_BY_NAME: Readonly<Record<string, number>> = {
   "apps/control-host/src/api/readiness.ts": 1,
   "apps/control-host/src/api/slack-config.ts": 2,
   "apps/control-host/src/api/tracing-startup.ts": 1,
-  "apps/control-host/src/reconciler/main.ts": 1,
   "apps/control-host/src/scheduler/config.ts": 1,
   "apps/control-host/src/scheduler/main.ts": 1,
-  "apps/control-host/src/wiring/installation-config.ts": 2,
+  "apps/control-host/src/wiring/installation-config.ts": 1,
   "apps/egress-proxy/src/config.ts": 2,
   "apps/worker/src/conversation/config.ts": 1,
   "apps/worker/src/workspace.ts": 5,
@@ -609,6 +608,27 @@ describe("environment variable names", () => {
       if (Object.keys(identifiers).length > 0) passing[path] = identifiers;
     });
     expect(passing).toEqual(NOT_NAMES_PASSED);
+  }, 60_000);
+
+  test("the Slack waits and the package age are read only where migrate carries them from", () => {
+    const files = Bun.spawnSync(["git", "ls-files", "apps", "packages"], {
+      cwd: root,
+    })
+      .stdout.toString()
+      .split("\n")
+      .filter(isServiceFile);
+    for (const name of [
+      "SLACK_ROLE_INPUT_HOLD_SEC",
+      "SLACK_ROLE_TASK_REPLY_WAIT_SEC",
+      "PACKAGES_MIN_RELEASE_AGE_DAYS",
+    ]) {
+      expect([
+        name,
+        files.filter((path) =>
+          namesRead(readFileSync(join(root, path), "utf8"), path).has(name),
+        ),
+      ]).toEqual([name, [CARRIED_TABLE]]);
+    }
   }, 60_000);
 
   test("each read form gives its name", () => {

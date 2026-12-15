@@ -40,7 +40,9 @@ import { acceptAllCheckpoints } from "@werft-ai/platform/testing/checkpoints";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
+import { errorOf } from "../testing/api-error.ts";
 import { testCatalog } from "../testing/catalog.ts";
+import { authorizerError } from "../testing/listener-refusal.ts";
 import {
   createEgressAuthorizer,
   EGRESS_AUTHORIZER_PATH,
@@ -611,6 +613,14 @@ describe("the built-in github MCP server on stored rows", () => {
       }),
     );
     expect(unsigned.status).toBe(401);
+    // The engine's MCP client reads only the status; the body is the
+    // authorizer's `/v1` shape, as each of its other answers.
+    expect(await errorOf(unsigned)).toEqual(
+      authorizerError({
+        code: "UNAUTHORIZED",
+        message: "A GitHub MCP grant is required",
+      }),
+    );
     const granted = (await (
       await authorize({
         token,

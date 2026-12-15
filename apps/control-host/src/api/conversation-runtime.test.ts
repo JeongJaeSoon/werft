@@ -87,6 +87,32 @@ describe("conversationRuntimeConfigFromEnv", () => {
       expect(message).not.toContain(PREVIOUS);
     }
   });
+
+  test("refuses a bearer, current or previous, that starts as a session credential does, without echoing it", () => {
+    const sessionLike = ["wsc", "a".repeat(40)].join("_");
+    const fresh = ["runtime", "bearer", "fresh", "a".repeat(24)].join("-");
+    for (const env of [
+      { CONVERSATION_RUNTIME_TOKEN: sessionLike },
+      {
+        CONVERSATION_RUNTIME_TOKEN: fresh,
+        CONVERSATION_RUNTIME_TOKEN_PREVIOUS: sessionLike,
+      },
+    ]) {
+      let message = "";
+      try {
+        conversationRuntimeConfigFromEnv(env);
+      } catch (error) {
+        message = (error as Error).message;
+      }
+      expect(message).toMatch(/must not start with wsc_/);
+      expect(message).not.toContain(sessionLike);
+    }
+    const inside = ["runtime", "wsc", "a".repeat(32)].join("_");
+    expect(
+      conversationRuntimeConfigFromEnv({ CONVERSATION_RUNTIME_TOKEN: inside })
+        ?.tokens,
+    ).toEqual([inside]);
+  });
 });
 
 describe("conversationRuntimeBearer", () => {
@@ -516,7 +542,11 @@ describe("an operator's conversation turn", () => {
     const h = operatorHarness({ realTime: true, decided: true });
     expect(await h.turns.nextTurn({ runtimeId, waitMs: 0 })).toBeNull();
     const running = h.operator.run(h.request);
-    const turn = await h.turns.nextTurn({ runtimeId, waitMs: 2_000 });
+    const turn = await h.turns.nextTurn({
+      runtimeId,
+      waitMs: 2_000,
+      takes: ["repository_read_tools"],
+    });
     if (turn === null) throw new Error("the turn was not queued");
     expect(turn.decision_tools).toEqual([
       "reply",
@@ -524,6 +554,9 @@ describe("an operator's conversation turn", () => {
       "spawn_task",
       "no_reply",
     ]);
+    // Not the agent's own turn: no repository read tool, whatever its
+    // runtime takes.
+    expect(turn).not.toHaveProperty("repository_read_tools");
     const result = {
       outcome: "completed",
       text: "",

@@ -1,0 +1,162 @@
+import type { AgentIdentityStore } from "../access-control/ports/agent-identity-store.ts";
+import type {
+  TeamBudgetUsage,
+  TeamStore,
+} from "../access-control/ports/team-store.ts";
+import type { AgentStore } from "../agents/ports/agent-store.ts";
+import type { JudgmentBufferStore } from "../conversations/ports/conversation-store.ts";
+import { inboundHandling, lifecycleStopOf } from "../surface/index.ts";
+import type { ChannelMemberCheckable } from "../surface/ports/channel-member-checkable.ts";
+import type { SurfaceAppLookup } from "../surface/ports/surface-app-store.ts";
+import type { SurfaceBindingLookup } from "../surface/ports/surface-binding-store.ts";
+import type { RoutineRecord } from "./ports/routine-store.ts";
+import type { RoutinePassDeps } from "./routine-pass.ts";
+
+/**
+ * Whether a team's budget, as read, takes the agent's own work: not without
+ * a limit, and not once a part of it has stopped that work. The judgment is
+ * the one a reserve of nothing gets, read from the same account.
+ */
+export function budgetTakesAgentWork(
+  read: { usage: Pick<TeamBudgetUsage, "costUsd" | "tokens"> } | null,
+): boolean {
+  if (read === null) return false;
+  const stopped = [
+    read.usage.costUsd.agentStopped,
+    read.usage.tokens.agentStopped,
+  ];
+  return stopped.some((part) => part !== null) && !stopped.includes(true);
+}
+
+// An agent has one Slack app; its installs are few.
+const IDENTITIES_READ = 20;
+
+/**
+ * Reads, for a routine, why none of its runs may open now, or where one
+ * opens. Checked in order: the agent (stopped, or stopped in an emergency in
+ * the channel), someone administering it, the channel (the install, the
+ * binding, the bot in it, and in a private channel the one who made the
+ * routine), the team's budget. The channel's listen setting
+ * and the agent's conversation switch are not asked: a person turned the
+ * routine on, and nothing of it is heard in the channel.
+ */
+export function routineRunPlaces(deps: {
+  agents: Pick<AgentStore, "get">;
+  identities: Pick<AgentIdentityStore, "list" | "resolveSlackEvent">;
+  bindings: Pick<SurfaceBindingLookup, "findLiveSlackChannel">;
+  places: Pick<JudgmentBufferStore, "place">;
+  apps: Pick<SurfaceAppLookup, "findForAgent">;
+  members: Pick<ChannelMemberCheckable, "answerMembership">;
+  budgets: Pick<TeamStore, "getBudgetLimit">;
+}): RoutinePassDeps["placeOf"] {
+  return async (routine: RoutineRecord) => {
+    const { workspaceId, agentId, installationId, channelId } = routine;
+    const detail = await deps.agents.get(workspaceId, agentId);
+    const release = detail?.active_release ?? null;
+    if (
+      detail === null ||
+      detail.agent.status !== "active" ||
+      release === null
+    ) {
+      return { block: "agent_stopped" };
+    }
+    if (detail.agent.ownerless) return { block: "no_agent_admin" };
+
+    const identity = (
+      await deps.identities.list(workspaceId, agentId, IDENTITIES_READ)
+    ).find(
+      (held) =>
+        held.installationId === installationId && held.status === "active",
+    );
+    // As an event from that app and team is read: an install revoked, or
+    // now another agent's, moves nothing.
+    const installed =
+      identity === undefined
+        ? null
+        : await deps.identities.resolveSlackEvent({
+            appId: identity.appId,
+            teamId: identity.teamId,
+          });
+    const live =
+      installed?.status !== "resolved" ||
+      installed.installationId !== installationId ||
+      installed.agentId.toLowerCase() !== agentId.toLowerCase()
+        ? null
+        : await deps.bindings.findLiveSlackChannel(installationId, channelId);
+    const app =
+      live === null ? null : await deps.apps.findForAgent(workspaceId, agentId);
+    if (
+      identity === undefined ||
+      live === null ||
+      app === null ||
+      live.agentId.toLowerCase() !== agentId.toLowerCase()
+    ) {
+      return { block: "place_unreachable" };
+    }
+    const place = await deps.places.place({
+      kind: "channel",
+      workspaceId,
+      agentId,
+      teamId: identity.teamId,
+      channelId,
+    });
+    const lifecycleStop = lifecycleStopOf(place, live);
+    if (lifecycleStop === "agent_inactive" || live.emergencyStop != null) {
+      return { block: "agent_stopped" };
+    }
+    const handling = inboundHandling({
+      place: "channel",
+      work: "none",
+      engaged: false,
+      input: "routine_run",
+      rollout: place.rollout,
+      mode: live.mode,
+      listen: live.listen,
+      lifecycleStop,
+    });
+    if (
+      handling.kind !== "table" ||
+      handling.handling !== "start_task" ||
+      (live.membership != null && live.membership.state !== "joined")
+    ) {
+      return { block: "place_unreachable" };
+    }
+    // A private channel takes the routine of one who is in it now. Nothing
+    // is written there on a guess; only a Slack that may answer later is
+    // told apart, so that its silence does not stop the routine.
+    if (live.channelKind === "private_channel") {
+      const maker =
+        routine.createdByUserId === null
+          ? "not_member"
+          : await deps.members.answerMembership({
+              workspaceId,
+              agentId,
+              channelId,
+              userId: routine.createdByUserId,
+            });
+      if (maker === "unconfirmed") return { block: "membership_unconfirmed" };
+      if (maker !== "member") return { block: "place_unreachable" };
+    }
+    if (
+      !budgetTakesAgentWork(
+        await deps.budgets.getBudgetLimit(
+          workspaceId,
+          detail.agent.managing_team_id,
+        ),
+      )
+    ) {
+      return { block: "budget_refused" };
+    }
+    return {
+      block: null,
+      place: {
+        bindingId: live.id,
+        teamId: identity.teamId,
+        channelKind: live.channelKind,
+        ceiling: live.ceiling,
+        releaseId: release.id,
+        slackAppId: app.id,
+      },
+    };
+  };
+}

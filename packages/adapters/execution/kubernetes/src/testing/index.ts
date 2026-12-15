@@ -60,7 +60,6 @@ export function testConfig(
     workerServiceAccount: null,
     workspaceDir: "/workspace",
     volumeNamePrefix: "werft-ws-",
-    workspaceGcMinAgeMs: 0,
     workspaceSizeBytes: 64 * 1024 * 1024,
   };
 }

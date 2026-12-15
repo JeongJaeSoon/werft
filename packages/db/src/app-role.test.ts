@@ -2,10 +2,12 @@ import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { createHash, createHmac } from "node:crypto";
 import { join } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
+import { imageVersion } from "@werft-ai/observability";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import {
   APP_ROLE,
   AppRoleError,
+  appRoleReadyLine,
   ensureAppRole,
   scramVerifier,
 } from "./app-role.ts";
@@ -91,6 +93,33 @@ test("the verifier holds the keys the RFC's example exchange proves, for its pas
   );
 });
 
+test("the step's ready line names werft-migrate and the image's version, in the platform logger's order", () => {
+  const line = JSON.parse(
+    appRoleReadyLine({ WERFT_VERSION: " v7.7.7 " }),
+  ) as Record<string, unknown>;
+
+  expect(Object.keys(line)).toEqual([
+    "timestamp",
+    "level",
+    "service",
+    "version",
+    "message",
+    "fields",
+  ]);
+  expect(line).toMatchObject({
+    level: "info",
+    service: "werft-migrate",
+    version: "v7.7.7",
+    message: "db.app_role.ready",
+    fields: { role: "werft_app" },
+  });
+  for (const environment of [{ WERFT_VERSION: "" }, {}]) {
+    expect(JSON.parse(appRoleReadyLine(environment)).version).toBe(
+      imageVersion(environment),
+    );
+  }
+});
+
 describe("the role the apps connect as", () => {
   test("it is the one compose's apps name in their URL", async () => {
     const compose = await Bun.file(
@@ -109,6 +138,15 @@ describe("the role the apps connect as", () => {
         .map(({ path }) => path)
         .sort(),
     ).toEqual(["node:crypto", "pg"]);
+  });
+
+  test("its run ends with the ready line, once the role is prepared", async () => {
+    const source = await Bun.file(join(import.meta.dir, "app-role.ts")).text();
+    const entry = source.slice(source.indexOf("if (import.meta.main) {"));
+    expect(entry).toContain("await ensureAppRole(client, {");
+    expect(entry.trimEnd()).toEndWith(
+      "console.log(appRoleReadyLine(process.env));\n}",
+    );
   });
 
   test("it may log in and holds no attribute past that; its password is stored as the verifier made here, never as text", async () => {

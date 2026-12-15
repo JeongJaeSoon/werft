@@ -85,7 +85,12 @@ function inspect(text: string) {
   return result;
 }
 
-function targetExists(href: string, current: string, locale: string) {
+function targetExists(
+  href: string,
+  current: string,
+  locale: string,
+  followMove = false,
+): boolean {
   if (!href.startsWith("/") && !href.startsWith("#")) return true;
   const url = new URL(href, `https://docs.invalid/${locale}/${current}`);
   const targetLocale = url.pathname.match(/^\/(ko|en|ja)\//)?.[1] ?? locale;
@@ -95,6 +100,17 @@ function targetExists(href: string, current: string, locale: string) {
     .replace(/\/$/, "");
   if (path.startsWith("reference/http-api/")) return true;
   if (!path) path = "index";
+  if (followMove && !pageFileExists(path)) {
+    const move = moves.get(`/${path}`);
+    if (move) {
+      const id = decodeURIComponent(url.hash.slice(1));
+      const next = id
+        ? (move.anchors[id] ??
+          (move.to.includes("#") ? move.to : `${move.to}#${id}`))
+        : move.to;
+      return targetExists(next, path, targetLocale, false);
+    }
+  }
   const source = existsSync(join(root, `${path}.mdx`)) ? path : `${path}/index`;
   try {
     const target = inspect(readPage(source, targetLocale));
@@ -255,7 +271,7 @@ describe("self-hosting public URL contract", () => {
       const path = file.replace(/\.mdx$/, "");
       for (const locale of ["ko", "en", "ja"]) {
         for (const href of inspect(readPage(path, locale)).links) {
-          if (!targetExists(href, path, locale))
+          if (!targetExists(href, path, locale, true))
             broken.push(`${locale}/${file} -> ${href}`);
         }
       }

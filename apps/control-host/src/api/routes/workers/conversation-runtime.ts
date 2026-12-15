@@ -3,6 +3,7 @@ import {
   CONVERSATION_RUNTIME_ROUTES,
   conversationDecisionToolsKnown,
 } from "@werft-ai/contracts";
+import { conversationRepositoryReadSchema } from "@werft-ai/contracts/repository-reads";
 import type {
   ConversationReadTools,
   ConversationRuntimeTurns,
@@ -26,10 +27,12 @@ const routePaths = new Set(
 );
 
 /**
- * The conversation runtime's routes, behind a bearer of its own. That
- * bearer opens nothing else under /internal, and nothing but that bearer
- * opens these: register this before the worker routes, so a runtime's bearer
- * on one of them is refused here and never reaches their credential lookup.
+ * The conversation runtime's routes, behind a bearer of its own. The runtime
+ * bearer opens its own routes and the ingest listener for spans of the turn
+ * it holds, up to 300 s after that turn ends. Under /internal it opens
+ * nothing else, and nothing but that bearer opens these: register this
+ * before the worker routes, so a runtime's bearer on one of them is refused
+ * here and never reaches their credential lookup.
  * `stop` ends a waiting poll when the API shuts down, as does its caller
  * leaving.
  */
@@ -166,7 +169,12 @@ export function registerConversationRuntimeRoutes(
         runtimeId: body.runtime_id,
         turnId: body.turn_id,
         leaseId: body.lease_id,
-        tool: body.tool,
+        // The protocol names a repository read's tool; what its arguments
+        // may be is the conversations contract's, read from the same body
+        // and refused the same way before anything is served.
+        ...("args" in body
+          ? await parseJsonBody(context, conversationRepositoryReadSchema)
+          : { tool: body.tool }),
       });
       switch (answered.outcome) {
         case "read":

@@ -2,7 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { WORKER_EXIT_LEASE_LOST } from "@werft-ai/contracts";
 
 import { createProxyLogger } from "../../apps/egress-proxy/src/logger.ts";
-import { createConsoleLogger } from "../../apps/worker/src/console-logger.ts";
+import {
+  createConsoleLogger,
+  WORKER_SERVICE,
+} from "../../apps/worker/src/console-logger.ts";
 import { proxyStopCuts, workerEvents } from "./harness.ts";
 import { leaseLossPassed } from "./lease-loss.ts";
 
@@ -52,6 +55,25 @@ describe("the gate reads the worker's log as the worker writes it", () => {
       turn_id: "2",
       input_id: "i-1",
     });
+  });
+
+  test("the service and version on top read beside the line's fields", () => {
+    const lines: string[] = [];
+    createConsoleLogger({
+      service: WORKER_SERVICE,
+      version: "v0.6.13",
+      write: (line) => lines.push(line),
+    }).info("worker.probe", { revision: 1, status: "kept" });
+
+    expect(workerEvents(`${lines.join("\n")}\n`)).toEqual([
+      expect.objectContaining({
+        event: "worker.probe",
+        service: "werft-worker",
+        version: "v0.6.13",
+        revision: 1,
+        status: "kept",
+      }),
+    ]);
   });
 });
 

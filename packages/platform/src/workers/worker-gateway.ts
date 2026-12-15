@@ -185,6 +185,10 @@ import type { SessionPlaceObserver } from "../sessions/ports/session-place-obser
 import type { SessionTitleStore } from "../sessions/ports/session-title-store.ts";
 import { hashToken } from "../token-hash.ts";
 import { claimCapabilitiesOf, UNCARRIED_CLAIMS } from "./claim-carry.ts";
+import {
+  workspaceOnlyPlan,
+  workspaceRestoreOnWire,
+} from "./context-restart.ts";
 import { finalizeAnswer } from "./finalize-answer.ts";
 import { earlierGitHubServers } from "./github-tool-additions.ts";
 import {
@@ -316,11 +320,11 @@ export type CheckpointProtocol = {
  * installation's ceiling, which is the source's job to enforce.
  */
 export interface ClaimTelemetrySource {
-  claim(workspaceContentMode?: TraceContentMode): ClaimTelemetry;
+  claim(workspaceContentMode?: TraceContentMode): Promise<ClaimTelemetry>;
   /** Undefined while tracing is off. */
   contentMode(
     workspaceContentMode?: TraceContentMode,
-  ): TraceContentMode | undefined;
+  ): Promise<TraceContentMode | undefined>;
 }
 
 export type WorkerGatewayOptions = TurnSettingOptions & {
@@ -763,9 +767,9 @@ export function createWorkerGateway(deps: {
     | "handDropped"
     | "recordDropped"
   >;
-  // Absent or 0, the public registries are relayed as they answer; else
-  // the proxy holds back releases younger than this many days.
-  packagesMinReleaseAgeDays?: number;
+  // Days a public registry's release is held back, asked at each grant (a
+  // throw refuses it); absent or 0, the registries relay as they answer.
+  packagesMinReleaseAgeDays?: () => Promise<number>;
   // Whether the session's agent has the public registries on, asked on
   // every request so a switch turned off holds at the next one. Absent,
   // every session reaches them.
@@ -1700,7 +1704,7 @@ export function createWorkerGateway(deps: {
           billingOverrides: connection.billingOverrides,
         });
         const network = connectionNetworkOf(connection);
-        const reserve = meteredCallReserve(permit);
+        const reserve = meteredCallReserve(permit, connection.modelRates);
         return {
           reserve: { costUsd: reserve.costUsd, tokens: reserve.tokens },
           unmetered,
@@ -2032,6 +2036,7 @@ export function createWorkerGateway(deps: {
         case "workspace_mcp_ordered_unsupported":
         case "qualified_extension_names_unsupported":
         case "renamed_extension_plugins_unsupported":
+        case "workspace_restore_unsupported":
           throw new WorkerGatewayError(
             503,
             "BACKEND_UNAVAILABLE",
@@ -2188,6 +2193,7 @@ export function createWorkerGateway(deps: {
             egress_report: { kind: "egress_token", token: reportToken },
             ...(await imagePackages.wanted(request)),
             restore: binding.restore,
+            ...workspaceRestoreOnWire(binding),
             ...restorableOnWire(deps.restorableRuntimes, request, binding),
             // A replay can bind a session that has since spent its budget; its
             // engine gets nothing to spend, and nextInput hands it no turn. An
@@ -2230,7 +2236,7 @@ export function createWorkerGateway(deps: {
             ...(agentMemory ? { agent_memory: true as const } : {}),
             ...(deps.telemetry === undefined
               ? {}
-              : { telemetry: deps.telemetry.claim() }),
+              : { telemetry: await deps.telemetry.claim() }),
           };
         }
       }
@@ -2528,13 +2534,12 @@ export function createWorkerGateway(deps: {
           attemptId: result.attemptId,
         });
       }
+      const days = (await deps.packagesMinReleaseAgeDays?.()) ?? 0;
       return {
         session_id: result.sessionId,
         attempt_id: result.attemptId,
         upstream,
-        ...((deps.packagesMinReleaseAgeDays ?? 0) > 0
-          ? { min_release_age_days: deps.packagesMinReleaseAgeDays }
-          : {}),
+        ...(days > 0 ? { min_release_age_days: days } : {}),
       };
     },
 
@@ -2855,7 +2860,7 @@ export function createWorkerGateway(deps: {
             pricedBy:
               result.pricedBy ??
               chargeSettledUsage(report.usage, {
-                unmetered: result.unmetered,
+                ...result,
                 network: "public",
                 requestModel: result.model,
               }).pricedBy,
@@ -2916,7 +2921,7 @@ export function createWorkerGateway(deps: {
               const coAuthor = result.input
                 ? await turnCoAuthor(fence.sessionId, result.input.actorId)
                 : undefined;
-              const contentMode = deps.telemetry?.contentMode();
+              const contentMode = await deps.telemetry?.contentMode();
               return {
                 input: result.input
                   ? {
@@ -3582,6 +3587,12 @@ export function createWorkerGateway(deps: {
       const service = requireProtocol();
       const state = await work.checkpointStateAtomic({ fence, now: now() });
       if (state.outcome !== "ok") rejected(state);
+      if (request.workspace_only === true) {
+        const input = workspaceOnlyPlan(request, fence.sessionId, state);
+        return restorePlanOnWire(
+          await checkpointInfrastructure(() => service.getRestorePlan(input)),
+        );
+      }
       const result = await checkpointInfrastructure(() =>
         service.getRestorePlan({
           runtime: {

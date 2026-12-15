@@ -4,7 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as schema from "@werft-ai/db";
 import {
+  createPostgresInstallationConfigStore,
   executions,
+  installationConfig,
   recordedExecutionSeats,
   sessions,
   turns,
@@ -549,13 +551,74 @@ integration("scheduler pass against Docker and PostgreSQL", () => {
       Name: name,
     });
 
-    await expect(
-      main({
+    // The volume was made just now: only a GC age of 0 lets it be judged,
+    // and the scheduler takes it from the console, not its old variable.
+    await createPostgresInstallationConfigStore(db).importValue(
+      "workspace_gc_min_age_sec",
+      0,
+    );
+    try {
+      await expect(
+        main({
+          ...environment(),
+          EXECUTION_WORKSPACE_QUOTA: "on",
+          EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: "3600",
+        }),
+      ).rejects.toThrow("cannot put a size and inode quota");
+    } finally {
+      await db
+        .delete(installationConfig)
+        .where(eq(installationConfig.key, "workspace_gc_min_age_sec"));
+    }
+
+    expect(await client.inspectVolume(name)).toBeNull();
+  }, 180_000);
+
+  test("a pass reclaims by the console's GC age, not by the old variable", async () => {
+    const closedSession = crypto.randomUUID();
+    sessionIds.push(closedSession);
+    await db.insert(sessions).values({
+      id: closedSession,
+      ownerId: runLabel,
+      repoUrl: "https://example.invalid/repo.git",
+      branch: `session/${closedSession}`,
+      admissionState: "closed",
+    });
+    const naming = {
+      installationId: runLabel,
+      volumeLabelNamespace: "werft",
+      volumeNamePrefix: "werft-ws-",
+    };
+    const volumeKeys = volumeLabelsOf(naming);
+    const name = `${workspaceVolumePrefixFor(closedSession, naming)}${crypto.randomUUID().slice(0, 8)}`;
+    await client.createVolume({
+      Driver: "local",
+      Labels: {
+        [volumeKeys.installation]: runLabel,
+        [volumeKeys.managed]: "true",
+        [volumeKeys.sessionId]: closedSession,
+        [volumeKeys.workspaceQuota]: "off",
+      },
+      Name: name,
+    });
+
+    // Made just now: the default age, and the old variable's 3600, keep it
+    // out of this pass; only the console's 0 lets the pass judge it.
+    await createPostgresInstallationConfigStore(db).importValue(
+      "workspace_gc_min_age_sec",
+      0,
+    );
+    try {
+      const summary = await main({
         ...environment(),
-        EXECUTION_WORKSPACE_QUOTA: "on",
-        EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: "0",
-      }),
-    ).rejects.toThrow("cannot put a size and inode quota");
+        EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: "3600",
+      });
+      expect(summary.workspacesReclaimed).toContain(name);
+    } finally {
+      await db
+        .delete(installationConfig)
+        .where(eq(installationConfig.key, "workspace_gc_min_age_sec"));
+    }
 
     expect(await client.inspectVolume(name)).toBeNull();
   }, 180_000);

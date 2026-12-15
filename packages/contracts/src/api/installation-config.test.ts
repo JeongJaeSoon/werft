@@ -5,6 +5,7 @@ import {
   INSTALLATION_CONFIG_KEYS,
   type InstallationConfigKey,
   installationConfigEnvOf,
+  installationConfigRemovedEnvOf,
   updateInstallationConfigRequestSchema,
 } from "./installation-config.ts";
 
@@ -19,11 +20,15 @@ const rejected: Record<InstallationConfigKey, unknown[]> = {
   workspace_enforce: ["strict", ""],
   max_turn_seconds: [0, 1.5, 7 * 24 * 60 * 60 + 1, "3600"],
   provider_max_retries: [-1, 1.5, 11, "2"],
+  worker_idle_sec: [59, 7201, 90.5, "1800", null],
   session_archive_after_days: [1, 29, 45.5, 3651, -30, "180"],
   session_archive_dry_run: ["true", 1, 0, null],
+  checkpoint_gc_dry_run: ["true", 1, 0, null],
+  reconciler_dry_run: ["false", 1, 0, null],
   session_cleanup_after_days: [1, 29, 30.5, 3651, -1, "30", null],
   workspace_stopped_ttl_sec: [-1, 1.5, 315_360_001, "86400"],
   workspace_paused_ttl_sec: [-1, 1.5, 315_360_001, "86400"],
+  workspace_gc_min_age_sec: [-1, 1.5, 315_360_001, "3600", null],
   pending_request_park_after_sec: [0, 1.5, 7 * 24 * 60 * 60 + 1, "300"],
   parked_request_ttl_sec: [0, 1.5, 7 * 24 * 60 * 60 + 1, "604800"],
   checkpoint_workspace_limit_bytes: [
@@ -35,6 +40,7 @@ const rejected: Record<InstallationConfigKey, unknown[]> = {
   slack_events_global_per_minute: [0, 1.5, 100_001, "1000"],
   slack_events_agent_per_minute: [0, 1.5, 100_001, "600"],
   slack_events_bot_per_minute: [0, 1.5, 100_001, "120"],
+  slack_close_links: ["true", 1, 0, null],
   turn_stall_after_sec: [59, 1.5, 7 * 24 * 60 * 60 + 1, "1800"],
   queue_owner_share_percent: [0, 1.5, 101, "10"],
   queue_slot_hold_sec: [-1, 1.5, 86_401, "120"],
@@ -56,6 +62,17 @@ const rejected: Record<InstallationConfigKey, unknown[]> = {
     ["https://objects.example.com:443"],
     Array.from({ length: 257 }, (_, i) => `h${i}.example.com:443`),
   ],
+  // The env parsers took any positive integer; the top ends are new.
+  event_replay_batch_bytes: [0, 1.5, 16 * 1024 * 1024 + 1, "1048576", null],
+  trace_content_mode: ["partial", "", "FULL", null],
+  trace_content_bytes: [0, -1, 1.5, 1024 * 1024 + 1, "32768"],
+  trace_ingest_request_bytes: [0, 1.5, 64 * 1024 * 1024 + 1, "4194304"],
+  trace_ingest_bytes_per_minute: [0, 1.5, 1024 ** 3 + 1, "33554432"],
+  trace_bytes_per_trace: [0, 1.5, 1024 ** 3 + 1, "20971520"],
+  // The slack role's parser had no top end; the API's took 0 to 3650.
+  slack_input_hold_sec: [0, -1, 1.5, 86_401, "3600", null],
+  slack_task_reply_wait_sec: [-1, 0.5, 3601, "30", null],
+  packages_min_release_age_days: [-1, 1.5, 3651, "7", null],
 };
 
 const accepted: Record<InstallationConfigKey, unknown[]> = {
@@ -66,11 +83,15 @@ const accepted: Record<InstallationConfigKey, unknown[]> = {
   workspace_enforce: ["warn", "fail", "off"],
   max_turn_seconds: [1, 7 * 24 * 60 * 60],
   provider_max_retries: [0, 10],
+  worker_idle_sec: [60, 1800, 7200],
   session_archive_after_days: [0, 30, 3650],
   session_archive_dry_run: [true, false],
+  checkpoint_gc_dry_run: [true, false],
+  reconciler_dry_run: [true, false],
   session_cleanup_after_days: [0, 30, 3650],
   workspace_stopped_ttl_sec: [0, 86_400, 315_360_000],
   workspace_paused_ttl_sec: [0, 86_400, 315_360_000],
+  workspace_gc_min_age_sec: [0, 3600, 315_360_000],
   pending_request_park_after_sec: [1, 300, 7 * 24 * 60 * 60],
   parked_request_ttl_sec: [1, 7 * 24 * 60 * 60],
   checkpoint_workspace_limit_bytes: [
@@ -81,6 +102,7 @@ const accepted: Record<InstallationConfigKey, unknown[]> = {
   slack_events_global_per_minute: [1, 1000, 100_000],
   slack_events_agent_per_minute: [1, 600, 100_000],
   slack_events_bot_per_minute: [1, 120, 100_000],
+  slack_close_links: [true, false],
   turn_stall_after_sec: [60, 1800, 7 * 24 * 60 * 60],
   queue_owner_share_percent: [1, 50, 100],
   queue_slot_hold_sec: [0, 300, 86_400],
@@ -95,7 +117,67 @@ const accepted: Record<InstallationConfigKey, unknown[]> = {
     [],
     ["objects.githubusercontent.com:443", "[fd00::5]:9000", "10.0.0.5:9000"],
   ],
+  event_replay_batch_bytes: [1, 1024 * 1024, 16 * 1024 * 1024],
+  trace_content_mode: ["full", "metadata"],
+  trace_content_bytes: [1, 32_768, 1024 * 1024],
+  trace_ingest_request_bytes: [1, 4 * 1024 * 1024, 64 * 1024 * 1024],
+  trace_ingest_bytes_per_minute: [1, 32 * 1024 * 1024, 1024 ** 3],
+  trace_bytes_per_trace: [1, 20 * 1024 * 1024, 1024 ** 3],
+  slack_input_hold_sec: [1, 3600, 86_400],
+  slack_task_reply_wait_sec: [0, 30, 3600],
+  packages_min_release_age_days: [0, 7, 3650],
 };
+
+test("the Slack waits and the package age keep the defaults their env parsers had", () => {
+  expect(
+    Object.fromEntries(
+      (
+        [
+          "slack_input_hold_sec",
+          "slack_task_reply_wait_sec",
+          "packages_min_release_age_days",
+        ] as const
+      ).map((key) => [
+        key,
+        [installationConfigEnvOf(key), INSTALLATION_CONFIG[key].default],
+      ]),
+    ),
+  ).toEqual({
+    slack_input_hold_sec: ["SLACK_ROLE_INPUT_HOLD_SEC", 3600],
+    slack_task_reply_wait_sec: ["SLACK_ROLE_TASK_REPLY_WAIT_SEC", 30],
+    packages_min_release_age_days: ["PACKAGES_MIN_RELEASE_AGE_DAYS", 7],
+  });
+});
+
+test("the replay and trace keys keep the defaults their env parsers had", () => {
+  expect(
+    Object.fromEntries(
+      (
+        [
+          "event_replay_batch_bytes",
+          "trace_content_mode",
+          "trace_content_bytes",
+          "trace_ingest_request_bytes",
+          "trace_ingest_bytes_per_minute",
+          "trace_bytes_per_trace",
+        ] as const
+      ).map((key) => [
+        key,
+        [installationConfigEnvOf(key), INSTALLATION_CONFIG[key].default],
+      ]),
+    ),
+  ).toEqual({
+    event_replay_batch_bytes: ["SSE_REPLAY_MAX_BYTES", 1_048_576],
+    trace_content_mode: ["TRACE_CONTENT_MODE", "full"],
+    trace_content_bytes: ["TRACE_CONTENT_MAX_BYTES", 32_768],
+    trace_ingest_request_bytes: ["TRACE_INGEST_MAX_REQUEST_BYTES", 4_194_304],
+    trace_ingest_bytes_per_minute: [
+      "TRACE_INGEST_MAX_BYTES_PER_MIN",
+      33_554_432,
+    ],
+    trace_bytes_per_trace: ["TRACE_MAX_BYTES_PER_TRACE", 20_971_520],
+  });
+});
 
 test("each key holds the range its env variable held", () => {
   for (const key of INSTALLATION_CONFIG_KEYS) {
@@ -166,6 +248,24 @@ test("a change naming the removed long-share or timed-park key is refused, with 
       updateInstallationConfigRequestSchema.safeParse(change).success,
       JSON.stringify(change),
     ).toBe(false);
+  }
+});
+
+test("the keys carried from no variable any more name the one they once were as removed, and none is carried too", () => {
+  const removed = INSTALLATION_CONFIG_KEYS.flatMap((key) => {
+    const name = installationConfigRemovedEnvOf(key);
+    return name === undefined ? [] : [[key, name] as const];
+  });
+  expect<(readonly [InstallationConfigKey, string])[]>(removed).toEqual([
+    ["worker_idle_sec", "WORKER_IDLE_TIMEOUT_SEC"],
+    ["checkpoint_gc_dry_run", "CHECKPOINT_GC_DRY_RUN"],
+    ["reconciler_dry_run", "RECONCILER_DRY_RUN"],
+    ["workspace_gc_min_age_sec", "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC"],
+    ["slack_close_links", "SLACK_ROLE_CLOSE_LINKS"],
+    ["packages_redirect_hosts", "EGRESS_PACKAGES_REDIRECT_ALLOWLIST"],
+  ]);
+  for (const [key] of removed) {
+    expect(installationConfigEnvOf(key), key).toBeUndefined();
   }
 });
 

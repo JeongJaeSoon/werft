@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   type ConversationId,
@@ -27,6 +27,7 @@ import {
 } from "./conversation-turns.ts";
 import { inputTexts } from "./input-texts.ts";
 import { dropBufferedInputs } from "./judgment-buffer.ts";
+import { recordTurnRepositoryRead } from "./turn-repository-reads.ts";
 
 const TEAM = "T0TURNS";
 const CHANNEL = "C0TURNS";
@@ -305,6 +306,16 @@ describe("conversation turns (0345)", () => {
   test("an admin delete removes the conversation's turns, counts them, and a turn under way writes no result", async () => {
     const turnId = await begun({ engage: "1700000000.001000" });
     const callId = await call(turnId);
+    const place = {
+      kind: "file",
+      repository: "catalog-repo-1",
+      path: "src/a.ts",
+      number: null,
+      commit: randomBytes(20).toString("hex"),
+    } as const;
+    expect(await recordTurnRepositoryRead(db, { turnId, place })).toBe(
+      "recorded",
+    );
     const result = await deleteConversationRecords(db, {
       conversationId,
       by: "admin@example.invalid",
@@ -314,6 +325,11 @@ describe("conversation turns (0345)", () => {
       counts: { engagements: 1, turns: 1 },
     });
     expect(await count("SELECT count(*) AS n FROM conversation_turns")).toBe(0);
+    expect(
+      await count(
+        "SELECT count(*) AS n FROM conversation_turn_repository_reads",
+      ),
+    ).toBe(0);
     expect(
       (await createPostgresConversationCalls(db).endTurnAtomic({ turnId }))
         .ended,

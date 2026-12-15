@@ -196,6 +196,13 @@ export type SchedulerOptions = {
    * is judged against them: what runs keeps the limits it was started with.
    */
   workerLimits?: Setting<WorkerLimits>;
+  /**
+   * How long a worker built this pass waits for input before it ends, read
+   * once per pass and not stored with the launch: a running worker keeps
+   * the value it was started with. Left out, the worker keeps its own
+   * default. While a read fails nothing is built, rebuilds included.
+   */
+  workerIdleSec?: Setting<number>;
   slotLimit: number;
   /**
    * The percent of the slots from which an owner runs many (`ownerThreshold`),
@@ -224,6 +231,14 @@ export type SchedulerOptions = {
    */
   workspaceTtls?: Setting<WorkspaceTtls>;
   /**
+   * How old a listed workspace must be before a reclaim judges it, in
+   * seconds, read once per reclaim: a launch makes its workspace before its
+   * worker, and a younger one may be such a launch's. Left out,
+   * `DEFAULT_WORKSPACE_GC_MIN_AGE_SEC`. While a read fails no listed
+   * workspace is reclaimed.
+   */
+  workspaceGcMinAgeSec?: Setting<number>;
+  /**
    * Shutdown: the pass stops where it would stop on losing its lock, so
    * nothing is reserved or launched after it and the next pass re-observes
    * whatever was in flight.
@@ -236,7 +251,7 @@ export type SchedulerOptions = {
 
 export type ReclaimOptions = Pick<
   SchedulerOptions,
-  "backend" | "logger" | "store" | "workspaceTtls"
+  "backend" | "logger" | "store" | "workspaceTtls" | "workspaceGcMinAgeSec"
 >;
 
 /**
@@ -403,6 +418,13 @@ export type SchedulerRunSummary = {
   networksRepaired: string[];
   /** true when the backend could not even list its worker networks. */
   networkScanFailed: boolean;
+  /**
+   * true when this pass skipped a step, the launches or the reclaim of
+   * listed workspaces, because an installation setting it needs could not
+   * be read. The rest of the pass still ran; the exit code carries it as a
+   * failure.
+   */
+  settingsUnread: boolean;
   /** Terminate receipts flipped to unknown because the kill took too long. */
   terminationsOverdue: number;
   /**

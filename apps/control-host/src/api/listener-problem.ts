@@ -25,16 +25,35 @@ export function listenerProblem(
     if (status >= 500) logger.warn("Listener request failed", { status, code });
     else logger.info("Listener request refused", { status, code });
   });
+  return problemResponse(status, code, message, { requestId, headers });
+}
+
+/**
+ * The `/v1` error body alone, with no log line: for an answer whose route
+ * already logs its own, or one asked again many times a minute.
+ * `retryable` falls back to the error table's.
+ */
+export function problemResponse(
+  status: number,
+  code: ApiErrorCode,
+  message: string,
+  options: {
+    retryable?: boolean;
+    details?: Readonly<Record<string, unknown>> | null;
+    headers?: Record<string, string>;
+    requestId?: string;
+  } = {},
+): Response {
   return Response.json(
     {
       error: {
         code,
         message,
-        retryable: API_ERROR_DEFINITIONS[code].retryable,
-        request_id: requestId,
-        details: null,
+        retryable: options.retryable ?? API_ERROR_DEFINITIONS[code].retryable,
+        request_id: options.requestId ?? crypto.randomUUID(),
+        details: options.details ?? null,
       },
     },
-    { status, headers },
+    { status, headers: options.headers ?? {} },
   );
 }

@@ -28,14 +28,12 @@ describe("localDockerConfigFromEnv", () => {
         region: "ap-northeast-1",
       },
       requestTimeoutMs: 30_000,
-      idleTimeoutSeconds: 1800,
       stopTimeoutSeconds: 120,
       tmpfsSizeBytes: 256 * 1024 * 1024,
       user: "1000:1000",
       volumeLabelNamespace: "werft",
       volumeNamePrefix: "werft-ws-",
       workspaceDir: "/workspace",
-      workspaceGcMinAgeMs: 3_600_000,
       workspaceQuota: {
         helperImage: "werft-worker:dev",
         inodes: 1_000_000,
@@ -44,6 +42,15 @@ describe("localDockerConfigFromEnv", () => {
       },
     });
   });
+
+  test.each(["600", "59", "soon"])(
+    "WORKER_IDLE_TIMEOUT_SEC=%j is not read: the scheduler takes the console's",
+    (value) => {
+      expect(
+        localDockerConfigFromEnv({ ...base, WORKER_IDLE_TIMEOUT_SEC: value }),
+      ).toEqual(localDockerConfigFromEnv(base));
+    },
+  );
 
   test("an install whose volumes carry other names points the two settings at them", () => {
     expect(
@@ -184,22 +191,13 @@ describe("localDockerConfigFromEnv", () => {
         EXECUTION_WORKSPACE_QUOTA_MB: "1023",
       }),
     ).toThrow("under the 1024 a checkpoint restore needs");
-    expect(() =>
+    // The GC age is the console's now: a leftover value stops nothing.
+    expect(
       localDockerConfigFromEnv({
         ...base,
         EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: "-1",
       }),
-    ).toThrow(
-      "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC must be a non-negative integer",
-    );
-    // Zero says "reclaim as soon as the session is finished with it", which
-    // is what the tests that want a deterministic pass ask for.
-    expect(
-      localDockerConfigFromEnv({
-        ...base,
-        EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: "0",
-      }).workspaceGcMinAgeMs,
-    ).toBe(0);
+    ).toEqual(localDockerConfigFromEnv(base));
   });
 
   test("the worker network limit is off unless set, and a set one is a positive integer", () => {

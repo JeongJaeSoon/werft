@@ -10,7 +10,7 @@ outcome: "Understand backend trust boundaries and failure behavior"
 <a id="개요" />
 ## Overview
 
-This page explains to security operators how Docker and Kubernetes backends isolate workers, enforce network and credential boundaries, and reclaim executions on failures or configuration changes. Use the [configuration contract](/run-server/self-hosting/reference/configuration) for settings and [Recover stuck sessions](/run-server/self-hosting/recover-sessions) for recovery procedures.
+This page explains to security operators how Docker and Kubernetes backends isolate workers, enforce network and credential boundaries, and reclaim executions on failures or configuration changes. Use the [configuration contract](/run-server/self-hosting/reference/configuration) for settings and [Recover stuck sessions](/run-server/self-hosting/recover#1-멈춘-세션-복구) for recovery procedures.
 
 <a id="제어-역할과-실행" />
 ## Control roles and execution
@@ -75,6 +75,8 @@ After receiving a claim response, the worker sends its first heartbeat before wr
 
 On startup, the worker process calls `prctl(PR_SET_DUMPABLE, 0)` to mark itself non-dumpable (startup fails if `prctl` fails; no core dumps). Although the engine and tool commands share the worker UID, they cannot read the worker process's environment, memory, open descriptors, or memory maps under `/proc`, protecting session credentials, object store tokens, and MCP upstream tokens. Same-UID signaling, modifying `HOME`/`/tmp`/`/workspace` files, and viewing `cmdline`/process names remain possible. Inspecting a worker process requires both root and `CAP_SYS_PTRACE` (Docker: `docker exec --privileged -u 0`; Kubernetes: `kubectl debug --target=<container>`).
 
+The engine is not non-dumpable, so what keeps tool commands from reading its memory (model token included) is the host kernel's `kernel.yama.ptrace_scope`. Keep it at 1 or higher. When it is 0 or Yama is absent, the Docker backend scheduler logs a warning on startup.
+
 <a id="docker-네트워크와-credential-경계" />
 ## Docker network and credential boundaries
 
@@ -108,7 +110,7 @@ Public package registries open through `GET`/`HEAD /packages/<registry>/<path>` 
 
 Requests carry a per-attempt `wek_`-prefixed token via `Authorization: Bearer`, URL userinfo (Basic), or the path segment `/packages/<registry>/_token/<token>/<path>` (for Go; stripped by the proxy before forwarding and omitted from logs; sending both header and path returns `401`). The API marks the registry's address public on the grant, so the proxy judges that one address under the public rules without reading `EGRESS_CREDENTIAL_ALLOWLIST` (a name that resolves to a private address returns `403 egress denied`). Only an older proxy that does not know the mark follows that list ([configuration table](/run-server/self-hosting/reference/configuration#schedulerworker-컨테이너egress-설정); unlisted returns `403 egress denied`). Per-agent control uses the Access tab's package registry toggle (`packages_enabled` via `PATCH /v1/agents/{id}`, off by default for new agents). Toggling records an `update_agent` receipt (`packages_enabled`, `packages_enabled_before`).
 
-Redirects are followed server-side without credentials only for the `packages` route and Git LFS objects on the repository route (for example `github-cloud.githubusercontent.com:443`) to public `host:port` entries in the installation setting [Package download hosts](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도), up to `5` hops (more hops, unlisted hosts, private addresses, non-HTTP schemes, or userinfo return `502`; `304` passes through). The API puts the list on every grant. Only a proxy attached to an API without that setting follows `EGRESS_PACKAGES_REDIRECT_ALLOWLIST`, and refuses to start if a host on that env list is also on a forward allowlist.
+Redirects are followed server-side without credentials only for the `packages` route and Git LFS objects on the repository route (for example `github-cloud.githubusercontent.com:443`) to public `host:port` entries in the installation setting [Package download hosts](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도), up to `5` hops (more hops, unlisted hosts, private addresses, non-HTTP schemes, or userinfo return `502`; `304` passes through). The API puts the list on every grant. The proxy keeps no list of its own, so a grant that carries none is followed nowhere.
 
 When the toggle is off, the agent is paused/deleted, or the session has no agent, the authorizer refuses with `packages_off` (and `x-werft-refusal` header), and the proxy logs `Credential route packages off` (`registry`, `agent_id`, `cause`: `switched_off`, `agent_paused`, `agent_deleted`, `no_agent`) without creating a receipt (recorded in API log `Egress authorization refused`).
 
@@ -123,7 +125,7 @@ When the toggle is off, the agent is paused/deleted, or the session has no agent
 <a id="새-버전-대기-기간과-lockfile-보호" />
 #### New-release waiting period and lockfile protection
 
-New versions on public registries (npm, RubyGems, Go, PyPI; excludes GitHub Packages and Go checksum DB) are held until `PACKAGES_MIN_RELEASE_AGE_DAYS` days old (default `7`; `0` disables). Downloads of held versions fail with `403`, logged as `Credential route release held` / `Credential route releases withheld` and recorded as a failed `fetch_package` receipt.
+New versions on public registries (npm, RubyGems, Go, PyPI; excludes GitHub Packages and Go checksum DB) are held until they are as many days old as "New package versions held back" in the [execution settings](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도) says (`packages_min_release_age_days`, default `7`; `0` disables). Downloads of held versions fail with `403`, logged as `Credential route release held` / `Credential route releases withheld` and recorded as a failed `fetch_package` receipt.
 
 - **npm**: Fetches the full package document (`> 64` MiB returns `502`), strips held versions and their `time` entries, rewrites `dist-tags` to the highest remaining version (`latest` excludes prereleases), and computes a new `ETag`. Tarballs check `Last-Modified` or publish time and return `403` if held (`502` if publish time is unknown). For Bun (`User-Agent: Bun/`), `dist.tarball` fields pointing to `https://registry.npmjs.org/` are removed so Bun fetches through the route. Use `bun install --frozen-lockfile` in sessions and check `bun.lock` after `bun add` so no route URL (`http://<proxy>:3129/packages/npm/…`) is committed.
 - **RubyGems**: Filters held or timestamp-less lines from compact index `/info/<gem>` using `created_at` and recomputes `ETag`, `Repr-Digest`, and `Digest`. `.gem` fetches check `Last-Modified` or `/info` time and return `403` (a lockfile pinning a held version makes Bundler stop with `the author of <gem> (<version>) has removed it`).
@@ -194,7 +196,7 @@ Each container carries its creation-time isolation stamp in the `werft.isolation
 
 `AWS_ENDPOINT_URL` and object store credentials are excluded from the fingerprint, so changing them takes effect on the next request after restarting the API. CPU, memory, and pids limits are fixed at reservation in `worker_launches.resources` and `werft.launch-spec`, so lowering limits applies to new launches rather than replacing active workers en masse.
 
-The scheduler marks containers whose `werft.isolation` differs as `stale` and replaces them; containers with a higher `ISOLATION_CONTRACT` version indicate a rollback and are rejected with `IsolationContractError` (operators must roll forward or remove them manually). If pre-replacement checks (`assertReplaceable`: image, workspace, proxy, new network) fail or a network with a host address (`gives the host an address on it`) is encountered, the old container is left intact and retried next pass. Unclaimed stale containers are replaced immediately; claimed workers follow the turn-boundary drain rules below. See [Applying isolation contract changes](/run-server/self-hosting/recover-sessions#격리-계약-변경을-적용할-때) for rollout steps.
+The scheduler marks containers whose `werft.isolation` differs as `stale` and replaces them; containers with a higher `ISOLATION_CONTRACT` version indicate a rollback and are rejected with `IsolationContractError` (operators must roll forward or remove them manually). If pre-replacement checks (`assertReplaceable`: image, workspace, proxy, new network) fail or a network with a host address (`gives the host an address on it`) is encountered, the old container is left intact and retried next pass. Unclaimed stale containers are replaced immediately; claimed workers follow the turn-boundary drain rules below. See [Applying isolation contract changes](/run-server/self-hosting/recover#1-멈춘-세션-복구) for rollout steps.
 
 <a id="계약이-오를-때-claim된-worker의-drain" />
 ### Draining claimed workers when the contract changes
@@ -227,7 +229,7 @@ When console values change, existing launches with different values are handled 
 - **Unclaimed launches**: Returned without recreating so they do not restart with stale pinned values (closed with a replacement record and new `replacement_count` starting at `0`; logged as `launchesLimitsChanged`, `launch_limits_changed_count`, and warning `Launch was reserved with other worker limits; torn down unbuilt so its session launches with the current ones`).
 - **Launches without pinned values**: Compared against container/Pod env (`WORKER_MAX_TURN_SEC`, `WORKER_PROVIDER_MAX_RETRIES`); claimed ones drain and unclaimed ones recreate (kept intact if env cannot be read).
 
-While console values cannot be read (e.g. DB outage), the scheduler skips new reservations (`Launches skipped: the worker limits cannot be read`) and holds unpinned launches as is (`Launch held: the worker limits it would start with cannot be read`), while pinned launches keep running. Follow [Applying isolation contract changes](/run-server/self-hosting/recover-sessions#격리-계약-변경을-적용할-때) for rollout, emergency terminate, and rollback decisions.
+While console values cannot be read (e.g. DB outage), the scheduler skips new reservations (`Launches skipped: the worker limits cannot be read`) and holds unpinned launches as is (`Launch held: the worker limits it would start with cannot be read`), while pinned launches keep running. Follow [Applying isolation contract changes](/run-server/self-hosting/recover#1-멈춘-세션-복구) for rollout, emergency terminate, and rollback decisions.
 
 <a id="kubernetes-격리" />
 ## Kubernetes isolation

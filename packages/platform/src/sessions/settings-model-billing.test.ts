@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   listSettingsConnectionsResponseSchema,
   type Principal,
+  type SetConnectionModelBillingRequest,
   scopesForRole,
   type UserId,
 } from "@werft-ai/contracts";
@@ -288,6 +289,163 @@ describe("an operator sets one model's charge", () => {
       code: "REVISION_CONFLICT",
       message: "relay no longer lists the model",
     });
+  });
+});
+
+describe("an operator gives a model no price table names its own rates", () => {
+  const RATES = {
+    input: "1.5",
+    output: "6",
+    cache_read: "0.15",
+  } as SetConnectionModelBillingRequest["rates"];
+  const ROUTED = row("routed", {
+    network: "public",
+    entry: { endpoint: "https://litellm.example.invalid" },
+    models: [UNLISTED, "deepseek-chat", "anthropic/claude-sonnet-5"],
+  });
+
+  test("a model nothing prices, and one only the LiteLLM snapshot prices, take rates with per_token on any network", async () => {
+    const { settings, writes, rereads } = service([RELAY, ROUTED]);
+    for (const [id, model] of [
+      ["relay", UNLISTED],
+      ["routed", UNLISTED],
+      ["routed", "deepseek-chat"],
+    ] as const) {
+      expect(
+        await settings.setConnectionModelBilling(admin, id, {
+          model,
+          billing: "per_token",
+          rates: RATES,
+        }),
+      ).toEqual({ id, receipt_id: RECEIPT });
+    }
+    expect(writes).toEqual([
+      ["relay", { model: UNLISTED, billing: "per_token", rates: RATES }],
+      ["routed", { model: UNLISTED, billing: "per_token", rates: RATES }],
+      [
+        "routed",
+        { model: "deepseek-chat", billing: "per_token", rates: RATES },
+      ],
+    ]);
+    expect(rereads()).toBe(3);
+  });
+
+  test("a model the price tables price is refused rates, by its own name or after a gateway's prefix", async () => {
+    const { settings, writes } = service([RELAY, ROUTED]);
+    expect(
+      await refusal(
+        settings.setConnectionModelBilling(admin, "relay", {
+          model: "claude-sonnet-5",
+          billing: "per_token",
+          rates: RATES,
+        }),
+      ),
+    ).toEqual({
+      code: "BAD_REQUEST",
+      message:
+        "connections.relay.model_billing.claude-sonnet-5: rates are refused for a model the price tables price",
+      reason_code: "invalid_entry",
+    });
+    expect(
+      await refusal(
+        settings.setConnectionModelBilling(admin, "routed", {
+          model: "anthropic/claude-sonnet-5",
+          billing: "per_token",
+          rates: RATES,
+        }),
+      ),
+    ).toEqual({
+      code: "BAD_REQUEST",
+      message:
+        "connections.routed.model_billing.anthropic/claude-sonnet-5: rates are refused for a model the price tables price",
+      reason_code: "invalid_entry",
+    });
+    expect(writes).toEqual([]);
+  });
+
+  test("rates come only with per_token", async () => {
+    const { settings, writes } = service([RELAY]);
+    expect(
+      await refusal(
+        settings.setConnectionModelBilling(admin, "relay", {
+          model: UNLISTED,
+          billing: "none",
+          rates: RATES,
+        }),
+      ),
+    ).toEqual({
+      code: "BAD_REQUEST",
+      message: `connections.relay.model_billing.${UNLISTED}: rates need billing per_token`,
+      reason_code: "invalid_entry",
+    });
+    expect(writes).toEqual([]);
+  });
+
+  test("a member or an API key may not set rates", async () => {
+    const { settings, writes } = service([RELAY]);
+    const apiKey = callerFor(
+      {
+        kind: "api_key",
+        id: "key-1",
+        owner_id: WORKSPACE,
+        workspace_id: WORKSPACE,
+        scopes: [...scopesForRole("admin")],
+      } as Principal,
+      { kind: "api" },
+      ADMIN,
+    );
+    for (const who of [caller(MEMBER, "member"), apiKey]) {
+      expect(
+        (
+          await refusal(
+            settings.setConnectionModelBilling(who, "relay", {
+              model: UNLISTED,
+              billing: "per_token",
+              rates: RATES,
+            }),
+          )
+        ).code,
+      ).toBe("FORBIDDEN");
+    }
+    expect(writes).toEqual([]);
+  });
+
+  test("the list answers a model's rates beside its charge, and leaves rates out of a model with none", async () => {
+    const changedAt = "2026-12-15T09:00:00.000Z";
+    const { settings } = service([
+      row("relay", {
+        network: "private",
+        models: [UNLISTED, "claude-sonnet-5"],
+        billingOverrides: {
+          [UNLISTED]: {
+            billing: "per_token",
+            rates: RATES as NonNullable<typeof RATES>,
+            changed_by: ADMIN as UserId,
+            changed_at: changedAt,
+          },
+        },
+      }),
+    ]);
+    const listed = await settings.listConnections(admin);
+    expect(listSettingsConnectionsResponseSchema.parse(listed)).toEqual(listed);
+    expect(listed.items[0]?.model_billing as unknown).toEqual([
+      {
+        // Charged by its rates, though nothing else prices it in the network.
+        model: UNLISTED,
+        billing: "per_token",
+        basis: "admin",
+        rates: { input: "1.5", output: "6", cache_read: "0.15" },
+        changed_by: ADMIN,
+        changed_at: changedAt,
+      },
+      {
+        model: "claude-sonnet-5",
+        billing: "per_token",
+        basis: "table",
+        changed_by: null,
+        changed_at: null,
+      },
+    ]);
   });
 });
 
