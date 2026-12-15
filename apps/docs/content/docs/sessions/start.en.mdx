@@ -233,7 +233,7 @@ Reference: [`GET /v1/sessions`](/reference/http-api/sessions/listSessions), [`GE
 
 `GET /v1/sessions/counts` (HTTP API only) returns per-status counts, `total`, and `cut_off` (idle sessions whose last turn lost its worker lease). Each session includes `agent` (agent and release info), `created_by` (unchanged after takeover), `channel` (`web`, `api`, `slack`), and `slack_permalink` for Slack-originated sessions. `repository` snapshots `id`, `full_name`, and the cloned `branch` at creation time and never exposes the repository URL.
 
-## Share scope
+## Share scope [#공유-범위]
 
 Anyone who can view a session (`sessions:read`) can read its share scope. Changing the share scope (`POST /v1/sessions/{id}/share`) requires web login ([`setSessionShare`](/reference/http-api/sessions/setSessionShare)).
 
