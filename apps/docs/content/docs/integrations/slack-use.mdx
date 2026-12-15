@@ -53,6 +53,46 @@ description: 팀원이 Slack 채널·스레드·DM에서 에이전트에게 작�
 
 5분 동안 답이 없거나(실행 자리가 모두 차고 대기 작업이 있으면 바로) 일시 정지 안내가 올라온다. 안내된 만료 시각까지 답이 없어도 세션은 닫히지 않으며, 이후 카드 버튼으로 답하거나 에이전트를 멘션해(요청을 거절로 처리) 이어 갈 수 있다. 대기 중 멘션한 글은 받아 두었다가 승인 응답 뒤 순서대로 처리한다([승인 대기와 재개](/sessions/waiting-and-resume)).
 
+## 정해진 시간 실행 (routine) [#routine]
+
+에이전트가 연결된 Slack 채널에서 정해진 시각마다 지시를 실행하게 맡길 수 있다(DM 채널 연결에는 만들 수 없다). 지금은 API로 만들고 켠다. 콘솔 화면은 아직 없다.
+
+회차 시각이 되면 Werft가 채널 맨 위에 공지(`ℹ️ Werft 안내 · 정해진 시간 실행 · …`)와 **멈춤** 버튼을 올리고, 그 공지의 스레드마다 새 세션을 연다. 채널에서 작업을 시작할 수 있는 사람이나 에이전트 관리자가 **멈춤**을 누르면 다음 회차부터 멈추며, 이미 열린 회차는 계속 돈다. 실행하지 못한 회차가 세 번 이어지면 스스로 멈춘다(`state: "paused"`, `paused_reason: "misses"`).
+
+| 일정 `kind` | 필수 필드 | 실행 시각 |
+| --- | --- | --- |
+| `once` | `date` (`YYYY-MM-DD`), `time` (`HH:MM`, 24시) | 지정한 날짜와 시각에 한 번 |
+| `daily` | `time` | 매일 |
+| `weekdays` | `time` | 월요일~금요일 |
+| `weekly` | `days` (`0` 일요일~`6` 토요일), `time` | 고른 요일마다 |
+| `monthly` | `day` (`1`~`31`), `time` | 매달 지정일(해당 일이 없는 달은 말일) |
+| `every_hours` | `hours` (1 이상 정수), `date`, `time` | 첫 실행 시각부터 경과 시간마다 |
+
+routine API는 웹 로그인 세션(`WEB` 헤더, [에이전트 만들기](/agents/create#로그인))으로만 부르며 API 키는 거절된다.
+
+1. `POST /v1/agents/{id}/routines`에 `Idempotency-Key` 헤더와 채널 `binding_id`, `name`, `instructions`, `schedule`, IANA `time_zone`을 보내 routine을 만든다. 한 회차 최대 토큰을 두려면 `run_token_max`(양의 정수, 기본값 `null`)를 함께 보낸다.
+2. `GET /v1/agents/{id}/routines`로 목록을 보고, `GET /v1/routines/{id}`로 회차 기록(`state`: `open`·`ended`·`skipped`·`failed`)을 확인한다. `POST /v1/agents/{id}/routines/preview`는 저장하지 않고 24시간 안 예정 회차 수만 미리 계산한다.
+3. 멈추기는 `POST /v1/routines/{id}/pause`, 다시 켜기는 `POST /v1/routines/{id}/resume`, 삭제는 `DELETE /v1/routines/{id}`를 부른다.
+
+```bash
+curl -sS -X POST "$API/v1/agents/$AID/routines" "${WEB[@]}" \
+  -H "Idempotency-Key: routine-$(date +%s)" \
+  -d '{
+    "name": "Daily deploy check",
+    "instructions": "Summarize failed deploys from the last 24 hours.",
+    "schedule": { "kind": "weekdays", "time": "09:00" },
+    "time_zone": "Asia/Seoul",
+    "binding_id": "'"$BINDING_ID"'",
+    "run_token_max": 200000
+  }' | jq '{id: .routine.id, state: .routine.state, next: .routine.next_run_at}'
+```
+
+```bash
+curl -sS "$API/v1/routines/$RID" "${WEB[@]}" | jq '{state: .routine.state, runs: [.runs[] | {scheduled_at, state}]}'
+curl -sS -X POST "$API/v1/routines/$RID/pause" "${WEB[@]}" | jq '.routine.state'
+curl -sS -X POST "$API/v1/routines/$RID/resume" "${WEB[@]}" | jq '{state: .routine.state, next: .routine.next_run_at}'
+```
+
 ## 켜고 끄기
 
 관리자가 에이전트의 Slack 응답 범위를 제어하는 방법이다.

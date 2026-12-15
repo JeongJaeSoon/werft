@@ -53,6 +53,46 @@ description: チームメンバーが Slack のチャンネル・スレッド・
 
 5 分間回答がない場合（または実行枠が満杯で待機作業がある場合はすぐ）一時停止案内が出る。期限切れ後もセッションは閉じず、カードで回答するかエージェントをメンション（リクエストを拒否扱い）して再開できる。待機中のメンションは保持され、回答後に順に処理される（[承認待ちと再開](/sessions/waiting-and-resume)）。
 
+## 定期実行（routine） [#routine]
+
+接続済みの Slack チャンネルで、決まった時刻ごとにエージェントへ指示を実行させられます（DM の接続には作成できません）。現時点では API で作成してオンにします。Webコンソールに専用画面はまだありません。
+
+予定時刻になると、Werft がチャンネルの先頭にお知らせ（`ℹ️ Werft のお知らせ · 定期実行 · …`）と **停止** ボタンを投稿し、そのお知らせのスレッドごとに新しいセッションを開きます。そのチャンネルで作業を始められる人またはエージェント管理者が **停止** を押すと次回以降の実行が止まり、すでに開いている回は続きます。実行できなかった回が 3 回続くと自動で停止します（`state: "paused"`、`paused_reason: "misses"`）。
+
+| スケジュール `kind` | 必須フィールド | 実行タイミング |
+| --- | --- | --- |
+| `once` | `date`（`YYYY-MM-DD`）、`time`（`HH:MM`、24 時間表記） | 指定した日時に 1 回だけ |
+| `daily` | `time` | 毎日 |
+| `weekdays` | `time` | 月曜日〜金曜日 |
+| `weekly` | `days`（`0` 日曜〜`6` 土曜）、`time` | 選んだ曜日ごと |
+| `monthly` | `day`（`1`〜`31`）、`time` | 毎月指定日（その日がない月は月末） |
+| `every_hours` | `hours`（1 以上の整数）、`date`、`time` | 初回実行からの経過時間ごと |
+
+routine API はサインイン済みの Web セッション（[作成](/agents/create#ログイン) の `WEB` ヘッダー）からのみ呼べ、API キーは拒否されます。
+
+1. `POST /v1/agents/{id}/routines` に `Idempotency-Key` ヘッダーとチャンネルの `binding_id`、`name`、`instructions`、`schedule`、IANA `time_zone` を送って作成します。1 回あたりの最大トークン数を指定する場合は `run_token_max`（正の整数、既定 `null`）を添えます。
+2. `GET /v1/agents/{id}/routines` で一覧を、`GET /v1/routines/{id}` で実行履歴（`state`: `open`・`ended`・`skipped`・`failed`）を確認します。`POST /v1/agents/{id}/routines/preview` は保存せずに 24 時間以内の予定回数だけ試算します。
+3. 一時停止は `POST /v1/routines/{id}/pause`、再開は `POST /v1/routines/{id}/resume`、削除は `DELETE /v1/routines/{id}` を使います。
+
+```bash
+curl -sS -X POST "$API/v1/agents/$AID/routines" "${WEB[@]}" \
+  -H "Idempotency-Key: routine-$(date +%s)" \
+  -d '{
+    "name": "Daily deploy check",
+    "instructions": "Summarize failed deploys from the last 24 hours.",
+    "schedule": { "kind": "weekdays", "time": "09:00" },
+    "time_zone": "Asia/Seoul",
+    "binding_id": "'"$BINDING_ID"'",
+    "run_token_max": 200000
+  }' | jq '{id: .routine.id, state: .routine.state, next: .routine.next_run_at}'
+```
+
+```bash
+curl -sS "$API/v1/routines/$RID" "${WEB[@]}" | jq '{state: .routine.state, runs: [.runs[] | {scheduled_at, state}]}'
+curl -sS -X POST "$API/v1/routines/$RID/pause" "${WEB[@]}" | jq '.routine.state'
+curl -sS -X POST "$API/v1/routines/$RID/resume" "${WEB[@]}" | jq '{state: .routine.state, next: .routine.next_run_at}'
+```
+
 ## オンとオフ
 
 管理者がエージェントの Slack 応答を制御する手順は以下のとおりである。
