@@ -9,20 +9,20 @@ outcome: "Verify per-storage guarantees and data retention conditions"
 
 ## Contract [#계약]
 
-Look up per-backend workspace guarantees, transcript and output limits, object-store protection, and data retention/deletion rules. For resizing see [Capacity planning](/run-server/self-hosting/capacity); for post-failure recovery decisions see [Recover stalled sessions](/run-server/self-hosting/recover#1-멈춘-세션-복구).
+Look up per-backend workspace guarantees, transcript and output sizes, object-store protection, and data retention/deletion rules. For resizing see [Capacity planning](/run-server/self-hosting/capacity); for post-failure recovery decisions see [Recover stalled sessions](/run-server/self-hosting/recover#1-멈춘-세션-복구).
 
 ## Workspaces by backend [#backend별-workspace]
 
 | Aspect | Single server (Compose) | Kubernetes (Helm) |
 | --- | --- | --- |
 | Location | Per-session Docker `local` volume (XFS data root) | Per-session RWO PVC (`werft-ws-<installationId>-<sessionId>`) |
-| Size limit | `EXECUTION_WORKSPACE_QUOTA_MB` (default `4096` MiB, min `1024`) | `worker.workspace.quotaMb` (default `4096` MiB, min `1024`) |
+| Capacity limit | `EXECUTION_WORKSPACE_QUOTA_MB` (default `4096` MiB, min `1024`) | `worker.workspace.quotaMb` (default `4096` MiB, min `1024`) |
 | Inode limit | `EXECUTION_WORKSPACE_QUOTA_INODES` (default `1,000,000`) | None (filesystem default) |
 | Enforcement | Kernel XFS `prjquota` (verified by scheduler preflight) | CSI driver and filesystem (no Werft preflight) |
 | When exceeded | Worker write gets `ENOSPC` | `ENOSPC` if StorageClass enforces; node disk evicts past `worker.ephemeralStorageMb` (default `1024` MiB) |
-| Key settings | Host XFS filesystem and the two limits above | `worker.storageClass`, `worker.workspace.quotaMb`, `worker.workspace.enforcedByStorage`, `worker.ephemeralStorageMb` |
+| Key settings | Host XFS filesystem and the two values above | `worker.storageClass`, `worker.workspace.quotaMb`, `worker.workspace.enforcedByStorage`, `worker.ephemeralStorageMb` |
 
-Check single-server quota with `findmnt -no FSTYPE,OPTIONS -T "$(docker info -f '{{.DockerRootDir}}')"` and `xfs_quota -x -c 'report -p'`, and Kubernetes PVCs with:
+Check single-server enforcement with `findmnt -no FSTYPE,OPTIONS -T "$(docker info -f '{{.DockerRootDir}}')"` and `xfs_quota -x -c 'report -p'`, and Kubernetes PVCs with:
 
 ```bash
 kubectl get storageclass
@@ -35,7 +35,7 @@ kubectl -n werft exec <worker-pod> -- df -i /workspace
 - **Kubernetes PVCs and enforcement declaration**: worker Pods always mount a PVC (`/tmp` and HOME use memory emptyDir) and reattach to the same PVC across Pod replacements. Verify at the infrastructure level whether your `StorageClass` enforces size (kind's `local-path` does not) and whether zonal PVCs (such as EBS) reattach in the same AZ. Changing `worker.workspace.quotaMb` mismatches existing `werft.workspace-size` annotations and refuses launches, so change it only with no active sessions.
 - **`worker.workspace.enforcedByStorage: true` (default `false`)**: operator declaration that every workspace PVC hard-enforces requested bytes. When a dedicated `rw` mount (not `/`) reports total size within `0.95`–`1.05`× of request and PVC `capacity >= request`, the worker reports `hard`/`unknown` (otherwise `unknown` or `soft`). Changing this declaration leaves PVCs and isolation stamps unchanged and applies to newly created Pods.
 
-## Transcript limit [#transcript-상한]
+## Transcript limits [#transcript-상한]
 
 Total transcript size per checkpoint (root plus all subagent JSONL files) must not exceed `512` MiB, and no single part may exceed `16` MiB. Three points enforce this: worker pre-upload (`captureTranscripts`), API finalize (authoritative), and restore pre-download (`#checkManifest`).
 
@@ -43,7 +43,7 @@ Total transcript size per checkpoint (root plus all subagent JSONL files) must n
 
 When a committed checkpoint's transcript first reaches `80`% (`409.6` MiB), Werft emits one SSE `system` event (`transcript_near_limit`) and sets session `attention` to `TRANSCRIPT_LIMIT` without blocking execution.
 
-### When exceeded [#상한을-넘으면]
+### Exceeding the limit [#상한을-넘으면]
 
 - `durability.checkpoint_pending_reason` records `transcript_too_large` (or `transcript_part_too_large`) and emits SSE `transcript_limit_reached`.
 - The exceeding turn finishes `completed` without committing a checkpoint; subsequent messages and normal `close` fail with `409 CHECKPOINT_UNAVAILABLE` (start a new session, or use `start_fresh` / terminate + recovery close).
@@ -54,21 +54,21 @@ When a committed checkpoint's transcript first reaches `80`% (`409.6` MiB), Werf
 
 On each checkpoint, the worker indexes regular files under `out/` into manifest `outputs` and uploads objects to `sessions/<id>/checkpoints/<revision>/<attempt>/<publish>/outputs/<sha256>`.
 
-| Limit | Default | When exceeded |
+| Value | Default | When exceeded |
 | --- | --- | --- |
 | Single file (`maxFileBytes`) | `64` MiB | Recorded as `{path, bytes, omitted: "too_large"}` without upload |
 | Total upload per checkpoint (`maxTotalBytes`) | `256` MiB | Subsequent files marked `too_large` |
 | File count (`maxFiles`) | `1,000` | Paths past `1,000` omitted (`outputs_dropped` log) |
 
-Exceeding output or manifest limits (`20,000` objects, `8` MiB) does not fail the checkpoint (`outputs_refused` logged). Files stream one at a time (at most `64` MiB extra memory), and symlinks, `.git`, and non-UTF-8 names are excluded. Identical digests are deduplicated and protected with legal hold at finalize.
+Going past the output index or manifest sizes (`20,000` objects, `8` MiB) does not fail the checkpoint (`outputs_refused` logged). Files stream one at a time (at most `64` MiB extra memory), and symlinks, `.git`, and non-UTF-8 names are excluded. Identical digests are deduplicated and protected with legal hold at finalize.
 
-## Docker quota and reclamation [#docker-quota와-회수]
+## Docker quotas and reclamation [#docker-quota와-회수]
 
-Each session mounts a Docker `local` volume `werft-ws-<installationId>-<sessionId>-<suffix>` at `/workspace` tracked via labels (`werft.managed`, `.installation`, `.session-id`, `.workspace-quota`). `terminate` deletes only containers; scheduler pass step `4` reclaims volumes. Random suffixes avoid an XFS `local`-driver bug where recreating the same volume name loses quota enforcement.
+Each session mounts a Docker `local` volume `werft-ws-<installationId>-<sessionId>-<suffix>` at `/workspace` tracked via labels (`werft.managed`, `.installation`, `.session-id`, `.workspace-quota`). `terminate` deletes only containers; scheduler pass step `4` reclaims volumes. Random suffixes avoid an XFS `local`-driver bug where recreating the same volume name loses size enforcement.
 
-- **Preflight and opt-out**: on loop startup and config changes, scheduler probes XFS byte quota and `EXECUTION_WORKSPACE_QUOTA_INODES` (caching the hash of `DOCKER_HOST` etc. in `<SCHEDULER_STATUS_FILE>.quota-verified`, passed via `SCHEDULER_QUOTA_PREFLIGHT_MARKER`) and refuses to start if unsupported. Even when preflight fails, it runs `reclaimWorkspaces` once to free disk space. To run without kernel quotas, explicitly set `EXECUTION_WORKSPACE_QUOTA=off` (worker polls usage and stops exceeding turns regardless of `WORKSPACE_ENFORCE`).
+- **Preflight and opt-out**: on loop startup and config changes, scheduler probes XFS byte size and `EXECUTION_WORKSPACE_QUOTA_INODES` (caching the hash of `DOCKER_HOST` etc. in `<SCHEDULER_STATUS_FILE>.quota-verified`, passed via `SCHEDULER_QUOTA_PREFLIGHT_MARKER`) and refuses to start if unsupported. Even when preflight fails, it runs `reclaimWorkspaces` once to free disk space. To run without kernel size enforcement, explicitly set `EXECUTION_WORKSPACE_QUOTA=off` (worker polls usage and stops exceeding turns regardless of `WORKSPACE_ENFORCE`).
 - **Inode helper and image checks**: a short-lived helper container (`WORKER_IMAGE`, `CAP_SYS_ADMIN` and `MKNOD`, `NetworkMode none`, read-only rootfs) applies XFS project `ihard`/`isoft` and feeds into `ISOLATION_CONTRACT`. Images declaring any `VOLUME` outside `/workspace` fail with `ImageVolumeError`.
-- **Minimum byte quota (`1024` MiB) and restore headroom**: checkpoint restore uses bundle chain `B` (max `256` MiB), untracked files `U` (within `checkpoint_workspace_limit_bytes`, default `10` GiB; files over `256` MiB split into `256` MiB parts), workspace `.git` (`W≈B`), instructions objects `I`, and working tree `T`.
+- **Minimum byte size (`1024` MiB) and restore headroom**: checkpoint restore uses bundle chain `B` (max `256` MiB), untracked files `U` (within `checkpoint_workspace_limit_bytes`, default `10` GiB; files over `256` MiB split into `256` MiB parts), workspace `.git` (`W≈B`), instructions objects `I`, and working tree `T`.
 
 | Stage | Concurrent usage | Peak |
 | --- | --- | --- |
@@ -79,7 +79,7 @@ Each session mounts a Docker `local` volume `werft-ws-<installationId>-<sessionI
 | Fresh fetch (reuse without checkpoint) | Existing `W, I, T, U` + bare mirror `M` + `Δ` | Session usage + `M + Δ` |
 
 - **Reclamation rules and TTLs**: scheduler lists volumes first, then queries PostgreSQL for fail-safe GC. Volumes younger than Execution setting "New workspace protection" (default `3600`s) or still mounted (`409`) are skipped. `stopped` sessions (`sessions.updated_at`, legacy `EXECUTION_WORKSPACE_STOPPED_TTL_SEC`) and restorable `paused` sessions (`sessions.paused_at`, legacy `EXECUTION_WORKSPACE_PAUSED_TTL_SEC`) expire after `86400`s (`24`h) by default; sessions closed by task rules without recovery decision stay until `sessions.workspace_retained_until` (`14`d).
-- **Serialization with resume**: before deletion, scheduler records a DB claim (`workspace_reclaim_id`); resume and parked answers arriving during a claim receive `503 BACKEND_UNAVAILABLE` (`retryable: true`). A mismatched byte-quota label aborts replacement with `WorkspaceQuotaError` while keeping the running worker intact ([Migrate workspaces](/run-server/self-hosting/docker-host-maintenance#1-기존-workspace-이전)).
+- **Serialization with resume**: before deletion, scheduler records a DB claim (`workspace_reclaim_id`); resume and parked answers arriving during a claim receive `503 BACKEND_UNAVAILABLE` (`retryable: true`). A mismatched byte-size label aborts replacement with `WorkspaceQuotaError` while keeping the running worker intact ([Migrate workspaces](/run-server/self-hosting/docker-host-maintenance#1-기존-workspace-이전)).
 
 ## Shared object-store protection [#공통-object-store-보호]
 
@@ -100,7 +100,7 @@ Werft provides no API to delete sessions. Only installations enabling [Unused se
 | Slack install state | PostgreSQL | `600`s | On use or reissue | None |
 | Slack event inbox raw `payload` | PostgreSQL | Until processed (`7`d if failed) | Slack role immediately; reconciler (`7`d) | None |
 | Conversation input rows (`conversation_inputs`) | PostgreSQL | Indefinite | None | None |
-| Judgment buffer (`conversation_inputs` buffered rows) | PostgreSQL | Until judged/caught up (`3`m/`10`m or disk cap) | Reconciler or [Admin delete](#대화-기록의-관리자-삭제) | `JUDGMENT_BUFFER_DISK_MB` ([Configuration](/run-server/self-hosting/reference/configuration)) |
+| Judgment buffer (`conversation_inputs` buffered rows) | PostgreSQL | Until judged/caught up (`3`m/`10`m, or when the disk fills) | Reconciler or [Admin delete](#대화-기록의-관리자-삭제) | `JUDGMENT_BUFFER_DISK_MB` ([Configuration](/run-server/self-hosting/reference/configuration)) |
 | Engagement records (`conversation_engagements`) | PostgreSQL | Indefinite | [Admin delete](#대화-기록의-관리자-삭제) | None |
 | Conversation turns (`conversation_turns`) and permits (`conversation_turn_permits`) | PostgreSQL | Indefinite (permits follow turn lease) | [Admin delete](#대화-기록의-관리자-삭제) (keeps web input rows) | None |
 | Channel summaries (`channel_summaries`, etc.) | PostgreSQL | Current indefinite; old versions `7`d | Reconciler, source delete/edit, [Admin delete](#대화-기록의-관리자-삭제) | None |

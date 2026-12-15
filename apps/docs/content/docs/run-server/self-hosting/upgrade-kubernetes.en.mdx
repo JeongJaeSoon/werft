@@ -204,8 +204,8 @@ Helm migrations run before rollouts, and changing the worker image does not imme
 | Change | Running worker Pods | Session continuity |
 | --- | --- | --- |
 | Worker image (`images.worker` / `images.workers`) | Finish on the old image | Next launch picks matching image in current → previous order (`recovery_required` if neither matches) |
-| Egress proxy address or credential port | Marked stale; drain until turn end (turn limit + `5`m deadline) | New Pod resumes from latest checkpoint (overdue turns end as `worker_gone`) |
-| Other isolation stamp fields (region, quota, ServiceAccount) | Marked stale; drain until turn end without deadline | Resumes from latest checkpoint (isolation contract bump adds `5`m deadline) |
+| Egress proxy address or credential port | Marked stale; drain until turn end (turn time + `5`m deadline) | New Pod resumes from latest checkpoint (overdue turns end as `worker_gone`) |
+| Other isolation stamp fields (region, workspace size, ServiceAccount) | Marked stale; drain until turn end without deadline | Resumes from latest checkpoint (isolation contract bump adds `5`m deadline) |
 | Turn time or provider retries (execution settings) | Finish current turn with launch-pinned values | Next launch receives updated values |
 | Node replacement or Kubernetes upgrade | Pod disappears (SIGTERM drain or lease-expiry reclaim) | Resumes from latest checkpoint (in-flight turn becomes `worker_gone`; gap triggers `CONTEXT_GAP`) |
 | Checkpoint bucket (`config.checkpoints.bucket`) | Replaced as stale | Not automatic (never change bucket while uncollected checkpoints exist) |
@@ -252,7 +252,7 @@ fi
 
 - **Non-approvable `refused`**: `images.workerPrevious` does not match the currently deployed image. Omitting `--revision` from `helm get values` can read a failed revision's candidate values.
 - **New sessions stay `queued` with `Worker image refused`**: `images.worker.runtime` does not match what the image reports. Re-upgrade with the exact runtime from `files/release-images.json` ([Configuration reference](/run-server/self-hosting/reference/configuration)).
-- **Rollback revision disappears after repeated failures**: failed `refused`/`check_failed` upgrades consume Helm history (default `10` revisions). Pass a larger `--history-max` (`0` for unlimited).
+- **Rollback revision disappears after repeated failures**: failed `refused`/`check_failed` upgrades consume Helm history (`10` revisions by default). Pass a larger `--history-max` (`0` keeps all).
 
 ## Roll back [#되돌리기]
 

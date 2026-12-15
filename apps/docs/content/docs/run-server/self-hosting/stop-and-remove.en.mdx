@@ -32,7 +32,7 @@ scripts/test-ops.sh start
 
 Across a host reboot, containers with `restart: unless-stopped` start automatically with Docker; if you stopped them first, bring them up with `start`. Because LocalStack test installations store S3 in memory, follow the [planned restart procedure](/run-server/self-hosting/try-locally#자주-막히는-곳) to keep session context.
 
-Right after install, 1 hour later, and before end of day, check `status`, logs, disk and inode headroom (act before dropping below 20%), automated backups and [GC dry-run](/run-server/self-hosting/backup-and-restore), [key revocation contacts](/run-server/self-hosting/users-and-keys), [execution limits](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도) (default session cost limit 25 USD), and [Datadog monitoring](/run-server/self-hosting/observability#3-datadog-agent-감시-구성).
+Right after install, 1 hour later, and before end of day, check `status`, logs, disk and inode headroom (act before dropping below 20%), automated backups and [GC dry-run](/run-server/self-hosting/backup-and-restore), [key revocation contacts](/run-server/self-hosting/users-and-keys), [execution settings](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도) (default session cost 25 USD), and [Datadog monitoring](/run-server/self-hosting/observability#3-datadog-agent-감시-구성).
 
 3. **Full removal (`reset`)**: `reset` is not a stop command—it deletes this project's containers, DB, LocalStack, workers, workspace volumes, sessions, checkpoints, and API keys. Run it only after confirming a [backup](/run-server/self-hosting/backup-and-restore) and a separate restore drill.
 

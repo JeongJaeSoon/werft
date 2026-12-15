@@ -13,7 +13,7 @@ Look up names, defaults, units, and activation timing for all environment variab
 
 ## Installation limits [#설치-상한]
 
-The API and scheduler validate the limit below with the same parser and refuse to start if missing or malformed (`/readyz` `config` check runs the same validation). Code has no default; Compose `x-installation-limits` and chart `config.limits` supply local defaults.
+The API and scheduler validate the values below with the same parser and refuse to start if missing or malformed (`/readyz` `config` check runs the same validation). Code has no default; Compose `x-installation-limits` and chart `config.limits` supply local defaults.
 
 | Variable | Default | Unit / range | When exceeded |
 | --- | --- | --- | --- |
@@ -30,11 +30,11 @@ Unset variables use their defaults; invalid or empty values never fall back to d
 | `WEB_DIST_DIR` | None (image `/app/apps/web/dist`) | Absolute path containing `index.html` | Same-origin web console static bundle directory |
 | `AUTH_MODE` | `api-key` | `api-key` | `/v1` authentication mode (any other value returns `/readyz` `503`) |
 | `INSTALLATION_PROFILE` | `production` | `production`, `test` | Production rejects test-only overrides (`MOCK_SLACK_API_URL`, `MOCK_SLACK_OIDC_ISSUER`) |
-| `LOGIN_ACCOUNT_FAILURE_LIMIT` | `5` | `1`–`1000000` | Password failure limit per email |
+| `LOGIN_ACCOUNT_FAILURE_LIMIT` | `5` | `1`–`1000000` | Failed passwords per email, and their window |
 | `LOGIN_ACCOUNT_FAILURE_WINDOW_SEC` | `900` | `1`–`86400`s | Email failure counting window |
-| `LOGIN_IP_FAILURE_LIMIT` | `20` | `1`–`1000000` | Password failure limit per network (IPv4 host or IPv6 `/64`) |
+| `LOGIN_IP_FAILURE_LIMIT` | `20` | `1`–`1000000` | Failed passwords per client network (one IPv4 address, or an IPv6 `/64`), and their window |
 | `LOGIN_IP_FAILURE_WINDOW_SEC` | `900` | `1`–`86400`s | Network failure counting window |
-| `AUTH_IP_REQUEST_LIMIT` | `30` | `1`–`1000000` | Request limit per network on login/invite/setup/reset token routes |
+| `AUTH_IP_REQUEST_LIMIT` | `30` | `1`–`1000000` | Requests per network to the login/invite/setup/reset token routes, and their window |
 | `AUTH_IP_REQUEST_WINDOW_SEC` | `60` | `1`–`86400`s | Token route request counting window |
 | `CLIENT_IP_HEADER` | None (socket peer address) | HTTP header name (alphanumeric, `-`) | Client IP header overwritten by upstream proxy (e.g. `CF-Connecting-IP`) |
 | `GITHUB_PACKAGES_API_URL` | `https://api.github.com` | `http(s)` URL | Endpoint to verify GitHub Packages token scopes (`GET /user`) |
@@ -60,49 +60,49 @@ Admins configure these under **Settings > Workspace > Execution settings** (`PAT
 
 | Setting (key / legacy env) | Default | Range / unit | When exceeded or blocked |
 | --- | --- | --- | --- |
-| Human response (`PENDING_REQUEST_TTL_SEC`) | `1800` | `1`–`604800`s | Expires unanswered non-parked requests |
-| Turn duration (`MAX_TURN_SECONDS`) | `3600` | `1`–`604800`s | Stops at next tool as `interrupted(ran_long)` and queues continuation |
+| Human answers (`PENDING_REQUEST_TTL_SEC`) | `1800` | `1`–`604800`s | Expires unanswered non-parked requests |
+| Turn time (`MAX_TURN_SECONDS`) | `3600` | `1`–`604800`s | Stops at next tool as `interrupted(ran_long)` and queues continuation |
 | Stalled turn (`turn_stall_after_sec`) | `1800` | `60`–`604800`s | Ends turn as `failed(turn_stalled)` if silent |
-| Model retries (`PROVIDER_MAX_RETRIES`) | `2` | `0`–`10` | Ends turn as `failed(api_error)` (`WORKER_PROVIDER_MAX_RETRIES` → `CLAUDE_CODE_MAX_RETRIES`) |
+| Model request retries (`PROVIDER_MAX_RETRIES`) | `2` | `0`–`10` | Ends turn as `failed(api_error)` (`WORKER_PROVIDER_MAX_RETRIES` → `CLAUDE_CODE_MAX_RETRIES`) |
 | Idle worker (`worker_idle_sec` / `WORKER_IDLE_TIMEOUT_SEC`) | `1800` | `60`–`7200`s | Exits idle worker and releases slot |
 | Session cost (`SESSION_COST_LIMIT_USD`) | `25` | `> 0` to `1000000` USD | `BUDGET_EXCEEDED`, holds new turns and releases slot |
-| Session tokens (`SESSION_TOKEN_LIMIT`) | `0` (unlimited) | `0`–`9007199254740991` tokens | `BUDGET_EXCEEDED`, same handling as session cost |
-| Owner share (`queue_owner_share_percent`) | `10` | `1`–`100`% | Owners above share yield slots first at turn end |
+| Session tokens (`SESSION_TOKEN_LIMIT`) | `0` (tokens not checked) | `0`–`9007199254740991` tokens | `BUDGET_EXCEEDED`, same handling as session cost |
+| Give-way threshold (`queue_owner_share_percent`) | `10` | `1`–`100`% | Owners above share yield slots first at turn end |
 | Slot hold time (`queue_slot_hold_sec`) | `120` | `0`–`86400`s | After expiry, waiting higher-priority sessions take slot at turn end |
-| Long turn threshold (`queue_long_turn_sec`) | `300` | `1`–`604800`s | Sessions whose last turn in `24`h exceeded this queue behind short work |
-| Turn yield (`turn_yield_enabled`) | `true` | `true`, `false` | Long turns yield as `interrupted(slot_yielded)` when slots are full |
-| Input storage (`STORAGE_LIMIT_BYTES`) | `1073741824` (`1` GiB) | `1`–`9007199254740991` bytes | `413 STORAGE_LIMIT_EXCEEDED` (`retryable:false`) |
-| Workspace enforcement (`WORKSPACE_ENFORCE`) | `warn` | `warn`, `fail`, `off` | `warn` logs, `fail` stops turn, `off` skips checks |
-| Checkpoint workspace limit (`checkpoint_workspace_limit_bytes`) | `10737418240` (`10` GiB) | `268435456`–`1099511627776` bytes | Skips checkpoint save and warns in Slack thread |
-| Session archive age (`SESSION_ARCHIVE_AFTER_DAYS`) | `180` | `0` (off) or `30`–`3650` days | Moves idle session events to bucket ([Session event archive](/run-server/self-hosting/reference/storage#세션-이벤트-보관)) |
-| Session archive mode (`SESSION_ARCHIVE_DRY_RUN`) | `true` (count only) | `true`, `false` | `true` logs counts without moving rows |
+| Long turn time (`queue_long_turn_sec`) | `300` | `1`–`604800`s | Sessions whose last turn in `24`h exceeded this queue behind short work |
+| Turn yield (`turn_yield_enabled`) | `true` | `true`, `false` | Long turns yield as `interrupted(slot_yielded)` when no slot is free |
+| Kept input (`STORAGE_LIMIT_BYTES`) | `1073741824` (`1` GiB) | `1`–`9007199254740991` bytes | `413 STORAGE_LIMIT_EXCEEDED` (`retryable:false`) |
+| Workspace size (`WORKSPACE_ENFORCE`) | `warn` | `warn`, `fail`, `off` | `warn` logs, `fail` stops turn, `off` skips checks |
+| Checkpoint size (`checkpoint_workspace_limit_bytes`) | `10737418240` (`10` GiB) | `268435456`–`1099511627776` bytes | Skips checkpoint save and warns in Slack thread |
+| Session event archive: idle before archiving (`SESSION_ARCHIVE_AFTER_DAYS`) | `180` | `0` (off) or `30`–`3650` days | Moves idle session events to bucket ([Session event archive](/run-server/self-hosting/reference/storage#세션-이벤트-보관)) |
+| Session event archive: what the archive job does (`SESSION_ARCHIVE_DRY_RUN`) | `true` (count only) | `true`, `false` | `true` logs counts without moving rows |
 | Checkpoint cleanup dry run (`CHECKPOINT_GC_DRY_RUN`) | `false` | `true`, `false` | `true` counts without deleting ([Checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc)) |
 | Reconciler dry run (`RECONCILER_DRY_RUN`) | `false` | `true`, `false` | `true` logs actions without DB writes ([Session recovery](/run-server/self-hosting/recover#1-멈춘-세션-복구)) |
-| Closed session Slack links (`SLACK_ROLE_CLOSE_LINKS`) | `true` | `true`, `false` | `true` unlinks closed session threads |
+| Slack thread links of closed sessions (`SLACK_ROLE_CLOSE_LINKS`) | `true` | `true`, `false` | `true` unlinks closed session threads |
 | Unused session cleanup (`session_cleanup_after_days`) | `0` (off) | `0` (off) or `30`–`3650` days | Notifies `7`d early → hides → purges `7`d later ([Unused session cleanup](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리)) |
-| Stopped workspace TTL (`EXECUTION_WORKSPACE_STOPPED_TTL_SEC`) | `86400` (`1`d) | `0`–`315360000`s | Scheduler reclaims workspace after expiry ([Storage](/run-server/self-hosting/reference/storage)) |
-| Paused workspace TTL (`EXECUTION_WORKSPACE_PAUSED_TTL_SEC`) | `86400` (`1`d) | `0`–`315360000`s | Reclaims restorable `paused` session workspace |
+| Stopped sessions' workspaces (`EXECUTION_WORKSPACE_STOPPED_TTL_SEC`) | `86400` (`1`d) | `0`–`315360000`s | Scheduler reclaims workspace after expiry ([Storage](/run-server/self-hosting/reference/storage)) |
+| Paused sessions' workspaces (`EXECUTION_WORKSPACE_PAUSED_TTL_SEC`) | `86400` (`1`d) | `0`–`315360000`s | Reclaims restorable `paused` session workspace |
 | New workspace protection (`EXECUTION_WORKSPACE_GC_MIN_AGE_SEC`) | `3600` (`1`h) | `0`–`315360000`s | Skips reclaiming workspaces younger than threshold |
 | Event replay batch (`SSE_REPLAY_MAX_BYTES`) | `1048576` (`1` MiB) | `1`–`16777216` bytes | Chunk size for SSE catch-up replay |
-| Trace content mode (`TRACE_CONTENT_MODE`) | `full` | `full`, `metadata` | `metadata` omits prompts, replies, and tool I/O |
-| Max trace attribute size (`TRACE_CONTENT_MAX_BYTES`) | `32768` | `1`–`1048576` bytes | Max bytes per content span attribute |
-| Max trace ingest request (`TRACE_INGEST_MAX_REQUEST_BYTES`) | `4194304` (`4` MiB) | `1`–`67108864` bytes | Returns `413` when exceeded |
-| Max worker traces per minute (`TRACE_INGEST_MAX_BYTES_PER_MIN`) | `33554432` (`32` MiB) | `1`–`1073741824` bytes | Returns `429` + `Retry-After` until window resets |
-| Max bytes per trace (`TRACE_MAX_BYTES_PER_TRACE`) | `20971520` (`20` MiB) | `1`–`1073741824` bytes | Drops content from subsequent spans in that trace |
-| Slack hold for web inputs (`SLACK_ROLE_INPUT_HOLD_SEC`) | `3600` (`1`h) | `1`–`86400`s | Closes held rows as `failed(input_unplaced)` |
-| Reply judgment wait (`SLACK_ROLE_TASK_REPLY_WAIT_SEC`) | `30` | `0`–`3600`s | Forwards reply straight to active task session |
-| New package age hold (`PACKAGES_MIN_RELEASE_AGE_DAYS`) | `7` | `0`–`3650` days | Hides newer versions and denies downloads with `403` ([Execution isolation](/run-server/self-hosting/explanation/isolation)) |
-| Park delay (`pending_request_park_after_sec`, API only) | `300` | `1`–`604800`s | Parks unanswered turn and releases slot |
-| Parked request TTL (`parked_request_ttl_sec`, API only) | `604800` (`7`d) | `1`–`604800`s | Expires parked request, leaving session `paused` |
-| Slack events global (`slack_events_global_per_minute`, API only) | `1000` | `1`–`100000`/min | `429 RATE_LIMITED` + `Retry-After` |
-| Slack events agent (`slack_events_agent_per_minute`, API only) | `600` | `1`–`100000`/min | `429 RATE_LIMITED` + `Retry-After` |
-| Slack events bot (`slack_events_bot_per_minute`, API only) | `120` | `1`–`100000`/min | `429 RATE_LIMITED` + `Retry-After` |
+| Trace content (`TRACE_CONTENT_MODE`) | `full` | `full`, `metadata` | `metadata` omits prompts, replies, and tool I/O |
+| Size of one trace content (`TRACE_CONTENT_MAX_BYTES`) | `32768` | `1`–`1048576` bytes | Max bytes per content span attribute |
+| Size of one trace request (`TRACE_INGEST_MAX_REQUEST_BYTES`) | `4194304` (`4` MiB) | `1`–`67108864` bytes | Returns `413` when exceeded |
+| One worker's traces a minute (`TRACE_INGEST_MAX_BYTES_PER_MIN`) | `33554432` (`32` MiB) | `1`–`1073741824` bytes | Returns `429` + `Retry-After` until window resets |
+| Size of one trace (`TRACE_MAX_BYTES_PER_TRACE`) | `20971520` (`20` MiB) | `1`–`1073741824` bytes | Drops content from subsequent spans in that trace |
+| Slack wait for a web input's post (`SLACK_ROLE_INPUT_HOLD_SEC`) | `3600` (`1`h) | `1`–`86400`s | Closes held rows as `failed(input_unplaced)` |
+| Judgment wait for a reply to work going on (`SLACK_ROLE_TASK_REPLY_WAIT_SEC`) | `30` | `0`–`3600`s | Forwards reply straight to active task session |
+| New package versions held back (`PACKAGES_MIN_RELEASE_AGE_DAYS`) | `7` | `0`–`3650` days | Hides newer versions and denies downloads with `403` ([Execution isolation](/run-server/self-hosting/explanation/isolation)) |
+| Park wait (`pending_request_park_after_sec`, API only) | `300` | `1`–`604800`s | Parks unanswered turn and releases slot |
+| Parked lifetime (`parked_request_ttl_sec`, API only) | `604800` (`7`d) | `1`–`604800`s | Expires parked request, leaving session `paused` |
+| Slack events, all (`slack_events_global_per_minute`, API only) | `1000` | `1`–`100000`/min | `429 RATE_LIMITED` + `Retry-After` |
+| Slack events, per agent (`slack_events_agent_per_minute`, API only) | `600` | `1`–`100000`/min | `429 RATE_LIMITED` + `Retry-After` |
+| Slack events, bots (`slack_events_bot_per_minute`, API only) | `120` | `1`–`100000`/min | `429 RATE_LIMITED` + `Retry-After` |
 | Task proposal open time (`task_proposal_open_sec`, API only) | `86400` (`1`d) | `60`–`2592000`s | Marks proposal `expired` and removes Start button |
-| Proposals closed per pass (`task_proposals_closed_per_pass`, API only) | `50` | `1`–`10000` | Remaining expired proposals close on next `10`s pass |
+| Task proposals closed per pass (`task_proposals_closed_per_pass`, API only) | `50` | `1`–`10000` | Remaining expired proposals close on next `10`s pass |
 | Package download hosts (`packages_redirect_hosts`) | Empty list | `0`–`256` `host:port` entries | Off-list or private redirects and Git LFS return `502` |
 
 - **When turn, retry, and idle settings take effect**: `MAX_TURN_SECONDS` (`WORKER_MAX_TURN_SEC`) and `PROVIDER_MAX_RETRIES` are pinned at launch, so changing them drains idle workers immediately and active workers at turn end ([Execution isolation](/run-server/self-hosting/explanation/isolation#turn-시간과-재시도를-바꿀-때)). By contrast, `worker_idle_sec` (`WORKER_IDLE_TIMEOUT_SEC`) is not pinned at launch: it applies from the next launched worker without replacing running ones. On Kubernetes, unschedulable new Pods evict the oldest idle worker early. `turn_stall_after_sec` applies from the next turn.
-- **Queues, parking, and Slack limits**: queued message counts are unbounded (`QUEUED_INPUT_LIMIT_PER_SESSION` is unused) and capped only by `STORAGE_LIMIT_BYTES`. `pending_request_park_after_sec`, `parked_request_ttl_sec`, and the three Slack rate keys are set via `PATCH /v1/installation-config` only (Slack counters are per API replica; unknown-agent secret lookups cap at `1000`/min).
+- **Queues, parking, and Slack event counts**: the number of queued messages is not counted (`QUEUED_INPUT_LIMIT_PER_SESSION` is unused); only `STORAGE_LIMIT_BYTES` bounds the space they take. `pending_request_park_after_sec`, `parked_request_ttl_sec`, and the three Slack rate keys are set via `PATCH /v1/installation-config` only (Slack counters are per API replica; unknown-agent secret lookups are fixed at `1000`/min).
 - **Unknown-price blocking and per-call reservations**: billed connections (everything except `billing: none`) refuse unknown-price models with `BUDGET_EXCEEDED` (`unknown_price_tokens`). Before forwarding `/v1/messages`, egress proxy reserves conservative cost from request bytes and `max_tokens` (returning `503` if API does not answer within `5`s).
 - **When settings cannot be read (fail-closed)**: if a key is blocked by an out-of-range carried value or a DB outage exceeding `60`s, Werft never falls back to defaults—affected actions fail closed (`503 BACKEND_UNAVAILABLE`, trace content downgrades to `metadata`, loop passes fail and restart after `3` consecutive failures) until a valid value is saved in the console.
 
@@ -113,24 +113,24 @@ Settings read by the scheduler when creating worker containers. User, HOME/works
 | Variable | Default | Unit / description |
 | --- | --- | --- |
 | `WORKER_CPUS` | `1` | CPU share per worker (`>= 0.01`) |
-| `WORKER_MEMORY_MB` | `4608` | Memory limit per worker (MiB, sized for `512` MiB transcript resume) |
-| `WORKER_PIDS_LIMIT` | `512` | PID limit per worker |
+| `WORKER_MEMORY_MB` | `4608` | Memory of one worker (MiB, sized for `512` MiB transcript resume) |
+| `WORKER_PIDS_LIMIT` | `512` | Number of PIDs one worker may start |
 | `EXECUTION_DOCKER_USER` | `1000:1000` | Numeric `uid[:gid]` (`0` rejected; must match `/workspace` owner) |
 | `EXECUTION_DOCKER_HOME_DIR` | `/home/worker` | tmpfs HOME absolute path |
 | `EXECUTION_DOCKER_WORKSPACE_DIR` | `/workspace` | Session volume mount path (passed as `WORKER_WORKSPACE_DIR`) |
 | `EXECUTION_DOCKER_TMPFS_SIZE_MB` | `256` | Size of each HOME and `/tmp` tmpfs (MiB) |
-| `EXECUTION_NETWORK_LIMIT` | None | Max concurrent worker networks across the Docker daemon |
+| `EXECUTION_NETWORK_LIMIT` | None | How many worker networks one Docker daemon holds at once |
 | `EXECUTION_DOCKER_COMMAND` | None | Test-only entrypoint override |
 | `DOCKER_HOST` | `unix:///var/run/docker.sock` | Docker daemon address |
 | `DOCKER_API_VERSION` | `v1.44` | Docker Engine API version |
 | `EXECUTION_EGRESS_CREDENTIAL_PORT` | `3129` | Proxy credential port (must match `EGRESS_CREDENTIAL_PORT`) |
 | `API_MEMORY_MB` | `7168` | Compose `api` container `mem_limit` (MiB) |
-| `CHECKPOINT_GIT_MEMORY_MB` | `1536` | Address-space cap per bundle-verification git process (MiB, min `512`) |
-| `JUDGMENT_BUFFER_DISK_MB` | `1024` | Max total judgment buffer body size (MiB, same on API & reconciler, min `1`) |
+| `CHECKPOINT_GIT_MEMORY_MB` | `1536` | Per-git-process address-space MiB for bundle verification (min `512`) |
+| `JUDGMENT_BUFFER_DISK_MB` | `1024` | Once the buffered bodies add up past this many MiB, the oldest are deleted (same on API & reconciler, min `1`) |
 
 - **Worker image selection (`WORKER_IMAGE`, `WORKER_IMAGE_PREVIOUS`, `WORKER_IMAGES`)**: configure either `WORKER_IMAGE`+`WORKER_IMAGE_RUNTIME` (plus optional `WORKER_IMAGE_PREVIOUS`+`WORKER_IMAGE_PREVIOUS_RUNTIME`) or JSON array `WORKER_IMAGES` (at most `2` non-retracted per engine, strictly descending `released_at`; cannot be combined with single-image vars). Retract vulnerable images via `"retracted": true` rather than deleting them so active workers drain with a deadline and unrecoverable sessions stop with `RESTORE_FAILED` (`runtime_retired`) or `NO_WORKER_IMAGE`. A runtime mismatch rejects claims with `LAUNCH_FAILED` (`worker_image_mismatch`).
 - **Rejected, fixed, and DB settings**: `EXECUTION_DOCKER_NETWORK` and `EXECUTION_DOCKER_NETWORK_ALLOWLIST` abort startup if set. Compose Postgres uses `POSTGRES_USER` (`postgres`), `POSTGRES_PASSWORD` (`dev`), `POSTGRES_DB` (`sessions`), and `POSTGRES_APP_PASSWORD` (`dev-app`) for app role `werft_app` ([Database reference](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)). Worker stop grace (`WORKER_STOP_GRACE_SEC`, `120`s), `WORKER_CLAUDE_CONFIG_DIR` (`$HOME/.claude`), and internal timeouts (heartbeat `2`s, drain `100`s, startup `3600`s) are fixed in code; removed env vars emit `Ignored removed settings` warnings.
-- **Judgment buffer**: above half of `JUDGMENT_BUFFER_DISK_MB`, the API immediately runs channel catch-up; above the full cap, the reconciler drops oldest unjudged messages (`octet_length(body)` sum).
+- **Judgment buffer**: above half of `JUDGMENT_BUFFER_DISK_MB`, the API immediately runs channel catch-up; above all of it, the reconciler drops oldest unjudged messages (`octet_length(body)` sum).
 
 ### Egress proxy and installation host protection [#egress-proxy와-설치-주소-보호]
 
@@ -179,7 +179,7 @@ Cadences and timeouts for scheduler, reconciler, and slack loops are fixed in co
 | `RECONCILER_STATUS_FILE` | `/tmp/reconciler-status.json` | Reconciler pass status file (read by `--health`) |
 | `SCHEDULER_STATUS_FILE` | `/tmp/scheduler-status.json` | Scheduler pass status file (parent directory must be writable) |
 
-Overdue passes receive SIGTERM followed `10`s later by SIGKILL; hitting the consecutive failure limit exits `1` for container restart. Reconciler and scheduler sweeps process `100` rows per pass; slack processes `10` mentions and `10` outbox posts (`60`s lease). For reconciler dry-runs, use Execution settings or `reconciler --once --dry-run` ([Session recovery](/run-server/self-hosting/recover#1-멈춘-세션-복구)).
+Overdue passes receive SIGTERM followed `10`s later by SIGKILL; reaching the consecutive failure count exits `1` for container restart. Reconciler and scheduler sweeps process `100` rows per pass; slack processes `10` mentions and `10` outbox posts (`60`s lease). For reconciler dry-runs, use Execution settings or `reconciler --once --dry-run` ([Session recovery](/run-server/self-hosting/recover#1-멈춘-세션-복구)).
 
 ## Kubernetes env and values [#kubernetes-env와-values]
 
@@ -194,7 +194,7 @@ Overdue passes receive SIGTERM followed `10`s later by SIGKILL; hitting the cons
 | `EXECUTION_K8S_WORKER_NODE_SELECTOR` | None | JSON object nodeSelector |
 | `EXECUTION_K8S_WORKER_TOLERATIONS` | None | JSON array tolerations |
 | `EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB` | `1024` | Worker ephemeral-storage requests and limits (MiB) |
-| `EXECUTION_WORKSPACE_ENFORCED_BY_STORAGE` | `false` | Strictly `true` or `false`; operator hard-quota declaration ([Storage](/run-server/self-hosting/reference/storage)) |
+| `EXECUTION_WORKSPACE_ENFORCED_BY_STORAGE` | `false` | Strictly `true` or `false`; operator declaration that storage enforces the requested size ([Storage](/run-server/self-hosting/reference/storage)) |
 | `SCHEDULER_NODE_CAPACITY_CHECK` | `false` | When `true`, warns at startup for nodes fitting `< 2` workers ([Capacity](/run-server/self-hosting/capacity#설치-때-노드-크기-경고선택)) |
 
 Failed workers record their masked last `8` KiB log tail in scheduler log `Execution resource failed; log tail kept`.
@@ -212,7 +212,7 @@ Key env mappings generated by the Helm chart ([Kubernetes install](/run-server/s
 | `WORKER_IMAGE` / `WORKER_IMAGES` | `images.registry`, `images.worker.*`, `images.workers` | Digest required |
 | `EXECUTION_INSTALLATION_ID` | `installationId` | Also used as NetworkPolicy label |
 | `EXECUTION_WORKSPACE_QUOTA_MB` / `ENFORCED_BY_STORAGE` | `worker.workspace.quotaMb` / `enforcedByStorage` | PVC request and enforcement declaration |
-| `WORKER_CPUS` / `WORKER_MEMORY_MB` | `worker.cpus` / `worker.memoryMb` | Worker resource limits |
+| `WORKER_CPUS` / `WORKER_MEMORY_MB` | `worker.cpus` / `worker.memoryMb` | Worker CPU and memory |
 | `EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB` | `worker.ephemeralStorageMb` | Default `1024` |
 | `SCHEDULER_NODE_CAPACITY_CHECK` | `scheduler.nodeCapacityCheck.enabled` | Default `false`; adds read-only Node ClusterRole |
 | `PLATFORM_ALLOW_UNATTENDED_PERMISSIONS` | `api.extraEnv` (`slack.extraEnv` overrides) | Shared catalog setting for api and slack |
@@ -270,7 +270,7 @@ Model connections, MCP servers, and GitHub App keys are entered in the console a
 
 - **Metering and estimation**: egress proxy reads usage from `2xx` `/v1/messages` responses and posts to `POST /usage` (retrying at `1`, `5`, `15`s; logging `Provider usage went unreported` on failure), where API rounds up to micro-dollars and writes `provider_usage`. `count_tokens` and error responses are not billed. Truncated or missing-usage responses are conservatively estimated from request bytes, `max_tokens`, and streamed characters (`estimated=true`).
 - **Price tables and multipliers**: API looks up built-in Claude ([official pricing](https://platform.claude.com/docs/en/about-claude/pricing)) and OpenAI ([official pricing](https://developers.openai.com/api/docs/pricing)) tables (`priced_by=table`), then falls back to the bundled LiteLLM snapshot (`priced_by=litellm`, retrying without `<provider>/`). Unknown models or out-of-window prompts (`200K` for pre-4.6 Claude, `272K` for non-long-context OpenAI) record `priced_by=unknown` (`cost_usd=0`). Fast/ultrafast multipliers, `inference_geo: "us"` (`1.1`×), and web search (`$0.01`/call) apply.
-- **Token totals and reauthorization**: a `provider_usage` insert trigger sums `input + cache_creation + cache_read + output` into `sessions.provider_tokens` (capped at `Number.MAX_SAFE_INTEGER`). Exceeding cost or token limits rejects new calls with `403 BUDGET_EXCEEDED` and cuts active streams at the `30`s reauthorization check (repository and object store routes are exempt).
+- **Token totals and reauthorization**: a `provider_usage` insert trigger sums `input + cache_creation + cache_read + output` into `sessions.provider_tokens` (up to `Number.MAX_SAFE_INTEGER`). Reaching the cost or token budget rejects new calls with `403 BUDGET_EXCEEDED` and cuts active streams at the `30`s reauthorization check (repository and object store routes are exempt).
 
 ## Metrics role [#지표-역할]
 
@@ -280,7 +280,7 @@ Model connections, MCP servers, and GitHub App keys are entered in the console a
 | `DATABASE_URL` | None (required) | Read-only database URL |
 | `LOG_LEVEL` | `info` | Metrics role log level |
 
-The metrics role reads cost and token limits from `config.limits` to compute launch queues.
+The metrics role reads the cost and token budgets from `config.limits` to compute launch queues.
 
 ## Trace export [#트레이스-내보내기]
 

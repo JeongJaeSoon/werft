@@ -74,7 +74,7 @@ Idle sessions have their `events` rows archived to object storage and served tra
 
 #### Structured log format [#구조화-로그-형식]
 
-Every stdout log line is a single JSON object containing top-level `timestamp`, `level`, `service`, `version`, `event`, `message`, identity fields (`request_id`, `session_id`, `turn_id`, `attempt_id`, `workspace_id`), `trace_id`, `span_id`, and `error` (`kind`, `message`, `code`, plus `stack` when `LOG_LEVEL=debug`), with all other data under `fields`. Because every component shares this schema, filtering by `@session_id` gathers the full session trail.
+Every stdout log line is a single JSON object containing top-level `timestamp`, `level`, `service`, `version`, `event`, `message`, identity fields (`request_id`, `session_id`, `turn_id`, `attempt_id`, `workspace_id`), `trace_id`, `span_id`, and `error` (`kind`, `message`, `code`, plus `stack` when `LOG_LEVEL=debug`), with all other data under `fields`. Because every component shares this schema, filtering by `@session_id` gathers the whole session trail.
 
 `service` identifies the process: `werft-api`, `werft-metrics`, `werft-scheduler`, `werft-reconciler`, `werft-slack`, `werft-worker`, `werft-conversation-runtime`, `werft-egress-proxy`, `werft-cli` (operator commands and one-off jobs), and `werft-migrate` (migrations). Changing `OTEL_SERVICE_NAME` affects trace service names only, not log `service`; local builds report `version` as `0.0.0-unknown`. When trace export is enabled, `trace_id` and `span_id` populate inside active spans.
 
@@ -196,7 +196,7 @@ All thresholds are initial baselines tagged `threshold_stage:first-week-tuning` 
 | Provider cost and unknown price | `werft.provider.cost_usd_1h`, `werft.provider.fallback_pricing_count_1h`, `werft.provider.unmetered_tokens_1h` | cost `> 20` USD/1h, unknown `> 0`/1h | [Installation limits](/run-server/self-hosting/reference/configuration#설치-상한) |
 | Host disk and inodes | `system.disk.in_use`, `system.fs.inodes.in_use`, manual `xfs_quota` | `> 0.8` (`10`m) | [Storage reference](/run-server/self-hosting/reference/storage#계약) |
 
-No monitor definitions exist yet for S3 5xx/stalls ([Prepare checkpoint bucket](/run-server/self-hosting/prepare-storage#보호-모드와-기동-검사)), provider 429/5xx ([Execution isolation](/run-server/self-hosting/explanation/isolation#provider-키와-저장소-자격-증명)), post-outage convergence duration, per-workspace XFS quota, legal hold/orphans ([Storage reference](/run-server/self-hosting/reference/storage#공통-object-store-보호)), or backup failures ([Backup and restore](/run-server/self-hosting/backup-and-restore#1-백업)); rely on logs and manual checks for these.
+No monitor definitions exist yet for S3 5xx/stalls ([Prepare checkpoint bucket](/run-server/self-hosting/prepare-storage#보호-모드와-기동-검사)), provider 429/5xx ([Execution isolation](/run-server/self-hosting/explanation/isolation#provider-키와-저장소-자격-증명)), post-outage convergence duration, per-workspace XFS usage, legal hold/orphans ([Storage reference](/run-server/self-hosting/reference/storage#공통-object-store-보호)), or backup failures ([Backup and restore](/run-server/self-hosting/backup-and-restore#1-백업)); rely on logs and manual checks for these.
 
 #### DB check query contract and applying definitions [#db-점검-query-계약과-정의-적용]
 

@@ -252,7 +252,7 @@ fi
 
 - **승인으로 넘길 수 없는 `refused`**: `images.workerPrevious`가 현재 deployed 이미지와 다르면 거절된다. `helm get values`에서 `--revision`을 빼면 실패한 revision의 후보 값이 읽힐 수 있다.
 - **upgrade 후 새 세션이 `queued`에 머물고 `Worker image refused`가 찍힌다**: `images.worker.runtime`이 실제 이미지 값과 다르다. `files/release-images.json`의 정확한 runtime을 넣어 다시 upgrade한다([설정 레퍼런스](/run-server/self-hosting/reference/configuration)).
-- **반복 실패로 롤백할 revision이 사라진다**: `refused`·`check_failed`로 멈춘 upgrade도 Helm history(`10`개 기본 한도)를 소비한다. 필요하면 `--history-max`를 늘린다(`0`은 무제한).
+- **반복 실패로 롤백할 revision이 사라진다**: `refused`·`check_failed`로 멈춘 upgrade도 Helm history(기본 `10`개)를 소비한다. 필요하면 `--history-max`를 늘린다(`0`은 모두 보존).
 
 ## 되돌리기
 

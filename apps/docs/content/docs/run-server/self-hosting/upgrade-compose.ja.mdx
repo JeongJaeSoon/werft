@@ -65,7 +65,7 @@ API の `/readyz` 応答だけではアップグレードの安全性を判定�
 - **現在・直前イメージのサポート窓口**: scheduler は checkpoint ポインターに記録された runtime 組み合わせ（engine・SDK・CLI・profile digest scheme）に合うイメージを現在 → 直前の順で選びます。どちらも合わなければ `recovery_required` で停止します。窓口は 1 リリース分のため、次の worker 更新までに旧イメージのセッションを継続または終了してください。
 - **ローリング更新の順序**: migration と control-host が worker より先でないと、厳格な API が新 worker の報告を拒否します。`billing: none`、session prompt、transcript reason、`outputs` のように DB にデータが残る機能は、設定をオフにすることと旧バイナリへ戻すことが同じではありません。
 - **checkpoint と復元**: incremental bundle 連鎖と release ツール一覧も復元契約に含まれます。旧ビルドが知らない形式は `/readyz` が成功しても読めず、`start_fresh` は以前の context を破棄する復旧判断です。
-- **schema と実行中 worker**: migration は rollout より先に走るため拡張 → 切替 → 整理の順を守ります。worker イメージ更新で実行中コンテナを即座には止めず、隔離 stamp が変わった worker は現行 turn 境界まで drain します。隔離契約バージョン上昇、egress proxy アドレス・credential ポート変更、撤回済みイメージで動く worker には drain 期限（turn 上限 + `5` 分）があり、超過した turn は `worker_gone` で終わって人が再開します（[実行隔離](/run-server/self-hosting/explanation/isolation#계약이-오를-때-claim된-worker의-drain)）。
+- **schema と実行中 worker**: migration は rollout より先に走るため拡張 → 切替 → 整理の順を守ります。worker イメージ更新で実行中コンテナを即座には止めず、隔離 stamp が変わった worker は現行 turn 境界まで drain します。隔離契約バージョン上昇、egress proxy アドレス・credential ポート変更、撤回済みイメージで動く worker には drain 期限（turn の時間 + `5` 分）があり、超過した turn は `worker_gone` で終わって人が再開します（[実行隔離](/run-server/self-hosting/explanation/isolation#계약이-오를-때-claim된-worker의-drain)）。
 
 ## 実行前ゲート [#실행-전-게이트]
 

@@ -228,6 +228,32 @@ describe("self-hosting public URL contract", () => {
     expect(broken).toEqual([]);
   });
 
+  test("every public page removed by the observability consolidation redirects to a page in all three languages", () => {
+    const removed = [
+      "/observability",
+      "/run-server/self-hosting/explanation/compatibility",
+      "/run-server/self-hosting/operate/monitoring-datadog",
+      "/run-server/self-hosting/operate/session-data-flow",
+    ];
+    const broken: string[] = [];
+    for (const from of removed) {
+      const move = moves.get(from);
+      if (!move) {
+        broken.push(`${from} has no redirect`);
+        continue;
+      }
+      const path = (move.to.split("#")[0] ?? "").slice(1);
+      for (const suffix of ["", ".en", ".ja"]) {
+        const found = [
+          join(root, `${path}${suffix}.mdx`),
+          join(root, path, `index${suffix}.mdx`),
+        ].some(existsSync);
+        if (!found) broken.push(`${from} -> ${path}${suffix}.mdx is missing`);
+      }
+    }
+    expect(broken).toEqual([]);
+  });
+
   for (const old of baseline.pages) {
     const path = `${prefix}${old.page ? `/${old.page}` : "/index"}`;
     test(`${old.locale}/${old.page}: previous public fragments survive`, () => {

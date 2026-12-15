@@ -9,7 +9,7 @@ outcome: "ストレージ別の保証とデータ保存条件を確認する"
 
 ## 契約 [#계약]
 
-ストレージ運用者が Werft の backend 別ワークスペース保証、transcript・成果物上限、object store 保護、データ別保存・削除規則を調べるリファレンスです。サイズ変更は[容量計画・変更](/run-server/self-hosting/capacity)、エラー後の復旧判断は[停止セッションの復旧](/run-server/self-hosting/recover#1-멈춘-세션-복구)を参照してください。
+ストレージ運用者が Werft の backend 別ワークスペース保証、transcript・成果物のサイズ基準、object store 保護、データ別保存・削除規則を調べるリファレンスです。サイズ変更は[容量計画・変更](/run-server/self-hosting/capacity)、エラー後の復旧判断は[停止セッションの復旧](/run-server/self-hosting/recover#1-멈춘-세션-복구)を参照してください。
 
 ## backend 別の workspace [#backend별-workspace]
 
@@ -19,8 +19,8 @@ outcome: "ストレージ別の保証とデータ保存条件を確認する"
 | 容量上限 | `EXECUTION_WORKSPACE_QUOTA_MB`（既定 `4096` MiB、最小 `1024`） | `worker.workspace.quotaMb`（既定 `4096` MiB、最小 `1024`） |
 | inode 上限 | `EXECUTION_WORKSPACE_QUOTA_INODES`（既定 `1,000,000`） | なし（ファイルシステム既定） |
 | 強制主体 | カーネル XFS `prjquota`（scheduler preflight で検証） | CSI ドライバーとファイルシステム（Werft preflight なし） |
-| 上限超過時 | worker 書き込みが `ENOSPC` | StorageClass 強制時は `ENOSPC`、ノードディスクは `worker.ephemeralStorageMb`（既定 `1024` MiB）超過で evict |
-| 主な設定 | ホスト XFS ファイルシステムと上の上限二つ | `worker.storageClass`, `worker.workspace.quotaMb`, `worker.workspace.enforcedByStorage`, `worker.ephemeralStorageMb` |
+| 超過時 | worker 書き込みが `ENOSPC` | StorageClass 強制時は `ENOSPC`、ノードディスクは `worker.ephemeralStorageMb`（既定 `1024` MiB）超過で evict |
+| 主な設定 | ホスト XFS ファイルシステムと上の値二つ | `worker.storageClass`, `worker.workspace.quotaMb`, `worker.workspace.enforcedByStorage`, `worker.ephemeralStorageMb` |
 
 単一サーバーでは `findmnt -no FSTYPE,OPTIONS -T "$(docker info -f '{{.DockerRootDir}}')"` と `xfs_quota -x -c 'report -p'` で、Kubernetes では下のコマンドで確認します。
 
@@ -43,32 +43,32 @@ checkpoint 一つの transcript 合計（root と全 subagent JSONL 全体）は
 
 コミット済み checkpoint の transcript が初めて `80`%（`409.6` MiB）以上になると、SSE `system` イベント（`transcript_near_limit`）を一度送りセッション `attention` を `TRANSCRIPT_LIMIT` にします（実行は止めません）。
 
-### 上限を超えたとき [#상한을-넘으면]
+### 上限を超えた場合 [#상한을-넘으면]
 
 - `durability.checkpoint_pending_reason` に `transcript_too_large`（または `transcript_part_too_large`）を記録し SSE `transcript_limit_reached` を送ります。
 - 当該 turn は `completed` で終わりますが checkpoint はコミットされず、以後の新規メッセージと通常 `close` は `409 CHECKPOINT_UNAVAILABLE` で拒否されます（新規セッションまたは `start_fresh`・terminate 後の recovery close を使用）。
 - interrupt された turn で checkpoint が拒否されると `outcome_unknown`（`interrupt_checkpoint_unavailable`）となりセッションが `recovery_required` になります。最後にコミットされた checkpoint のみが復元点として残ります（`CONTEXT_GAP`）。
 
 <a id="결과물out-색인-상한" />
-## 成果物（`out/`）索引上限 [#성과물out-색인-상한]
+## 成果物（`out/`）の索引上限 [#성과물out-색인-상한]
 
 worker は checkpoint ごとに `out/` 配下の通常ファイルを索引して manifest `outputs` に載せ、`sessions/<id>/checkpoints/<revision>/<attempt>/<publish>/outputs/<sha256>` へ送信します。
 
-| 項目 | 既定上限 | 超過時の動作 |
+| 値 | 既定値 | 超過時 |
 | --- | --- | --- |
 | 単一ファイル（`maxFileBytes`） | `64` MiB | `{path, bytes, omitted: "too_large"}` と記録して未送信 |
 | checkpoint 合計（`maxTotalBytes`） | `256` MiB | 合計を超えるファイルから `too_large` 扱い |
 | ファイル数（`maxFiles`） | `1,000` 件 | パス順 `1,000` 件以降は除外（`outputs_dropped` ログ） |
 
-索引上限や manifest 上限（`20,000` オブジェクト、`8` MiB）を超えても checkpoint 自体は失敗しません（`outputs_refused` 記録）。ファイルは一件ずつ読み込むためメモリ増は最大 `64` MiB で、symlink・`.git`・非 UTF-8 名は除外されます。同一 digest は重複送信せず、finalize 時に legal hold で保護します。
+索引や manifest の大きさ（`20,000` オブジェクト、`8` MiB）を超えても checkpoint 自体は失敗しません（`outputs_refused` 記録）。ファイルは一件ずつ読み込むためメモリ増は最大 `64` MiB で、symlink・`.git`・非 UTF-8 名は除外されます。同一 digest は重複送信せず、finalize 時に legal hold で保護します。
 
 ## Docker quota と回収 [#docker-quota와-회수]
 
 セッションごとに `werft-ws-<installationId>-<sessionId>-<接尾辞>` の Docker `local` volume が `/workspace` に接続され、ラベル（`werft.managed`・`.installation`・`.session-id`・`.workspace-quota`）で管理されます。`terminate` はコンテナのみ削除し、volume 回収は scheduler pass 手順 `4` が担います。XFS `local` ドライバーの同名再利用バグを避けるため毎回ランダム接尾辞を付けます。
 
-- **preflight と opt-out**: scheduler は起動初回 pass と設定変更時に probe volume で XFS バイト quota と `EXECUTION_WORKSPACE_QUOTA_INODES` を検証し（`DOCKER_HOST` 等のハッシュを `<SCHEDULER_STATUS_FILE>.quota-verified` に保存、`SCHEDULER_QUOTA_PREFLIGHT_MARKER` で伝達）、非対応環境では起動を拒否します。preflight 失敗時も `reclaimWorkspaces` を一度走らせてディスクを確保します。カーネル quota なしで動かすには `EXECUTION_WORKSPACE_QUOTA=off` を明示します（worker が定期計測して超過 turn を停止、`WORKSPACE_ENFORCE` 無関係）。
+- **preflight と opt-out**: scheduler は起動初回 pass と設定変更時に probe volume で XFS バイト容量と `EXECUTION_WORKSPACE_QUOTA_INODES` を検証し（`DOCKER_HOST` 等のハッシュを `<SCHEDULER_STATUS_FILE>.quota-verified` に保存、`SCHEDULER_QUOTA_PREFLIGHT_MARKER` で伝達）、非対応環境では起動を拒否します。preflight 失敗時も `reclaimWorkspaces` を一度走らせてディスクを確保します。カーネルの容量強制なしで動かすには `EXECUTION_WORKSPACE_QUOTA=off` を明示します（worker が定期計測して超過 turn を停止、`WORKSPACE_ENFORCE` 無関係）。
 - **inode helper とイメージ検査**: 短命 helper コンテナ（`WORKER_IMAGE`、`CAP_SYS_ADMIN`・`MKNOD`、`NetworkMode none`、read-only rootfs）が `xfs_quota` で project `ihard`/`isoft` を設定し `ISOLATION_CONTRACT` 指紋に含めます。`/workspace` 以外の `VOLUME` 宣言があるイメージは `ImageVolumeError` で拒否されます。
-- **バイト quota 最小値（`1024` MiB）と復元余裕**: checkpoint 復元は bundle 連鎖 `B`（最大 `256` MiB）、untracked `U`（既定 `checkpoint_workspace_limit_bytes` `10` GiB 以内、`256` MiB 超は `256` MiB 分割）、workspace `.git`（`W≈B`）、instructions オブジェクト `I`、作業ツリー `T` を段階的に消費します。
+- **バイト容量の最小値（`1024` MiB）と復元余裕**: checkpoint 復元は bundle 連鎖 `B`（最大 `256` MiB）、untracked `U`（既定 `checkpoint_workspace_limit_bytes` `10` GiB 以内、`256` MiB 超は `256` MiB 分割）、workspace `.git`（`W≈B`）、instructions オブジェクト `I`、作業ツリー `T` を段階的に消費します。
 
 | 段階 | 同時占有 | 最大サイズ |
 | --- | --- | --- |
@@ -79,7 +79,7 @@ worker は checkpoint ごとに `out/` 配下の通常ファイルを索引し�
 | fresh fetch（checkpoint なし再利用） | 既存 `W, I, T, U` + bare mirror `M` + `Δ` | セッション使用量 + `M + Δ` |
 
 - **回収条件と TTL**: scheduler は volume 一覧を先に取得してから DB 照会する fail-safe 方式で回収します。実行設定「新規作業領域保護」（既定 `3600` 秒）未満の volume やマウント中（`409`）は除外します。`stopped` セッション（基準 `sessions.updated_at`、旧 `EXECUTION_WORKSPACE_STOPPED_TTL_SEC`）と復元可能な `paused` セッション（基準 `sessions.paused_at`、旧 `EXECUTION_WORKSPACE_PAUSED_TTL_SEC`）は既定 `86400` 秒（`24` 時間）後に回収対象となり、作業規則が復旧判断なしで閉じたセッションは `sessions.workspace_retained_until`（`14` 日）まで残ります。
-- **resume との直列化**: 削除前に DB で claim（`workspace_reclaim_id`）を取り、claim 中の resume・parked 回答は `503 BACKEND_UNAVAILABLE`（`retryable: true`）で拒否します。既存 volume のバイト quota ラベルが新設定と異なる場合は `WorkspaceQuotaError` で交換を止めて稼働 worker を保ちます（[既存 workspace の移行](/run-server/self-hosting/docker-host-maintenance#1-기존-workspace-이전)）。
+- **resume との直列化**: 削除前に DB で claim（`workspace_reclaim_id`）を取り、claim 中の resume・parked 回答は `503 BACKEND_UNAVAILABLE`（`retryable: true`）で拒否します。既存 volume のバイト容量ラベルが新設定と異なる場合は `WorkspaceQuotaError` で交換を止めて稼働 worker を保ちます（[既存 workspace の移行](/run-server/self-hosting/docker-host-maintenance#1-기존-workspace-이전)）。
 
 ## 共通 object store 保護 [#공통-object-store-보호]
 
@@ -100,7 +100,7 @@ Werft はセッション削除 API を持ちません。[未使用セッショ�
 | Slack 設置 state | PostgreSQL | `600` 秒 | 使用または再発行時 | なし |
 | Slack イベント inbox 原文（`payload`） | PostgreSQL | 処理完了まで（失敗は `7` 日） | slack ロール即時・reconciler（`7` 日） | なし |
 | 会話入力受付行（`conversation_inputs`） | PostgreSQL | 無期限 | なし | なし |
-| 判断バッファ（`conversation_inputs` バッファ行） | PostgreSQL | 判断・追いつき完了まで（`3` 分/`10` 分・ディスク上限） | reconciler・[管理者削除](#대화-기록의-관리자-삭제) | `JUDGMENT_BUFFER_DISK_MB`（[設定](/run-server/self-hosting/reference/configuration)） |
+| 判断バッファ（`conversation_inputs` バッファ行） | PostgreSQL | 判断・追いつき完了まで（`3` 分/`10` 分、またはディスクが満杯になるまで） | reconciler・[管理者削除](#대화-기록의-관리자-삭제) | `JUDGMENT_BUFFER_DISK_MB`（[設定](/run-server/self-hosting/reference/configuration)） |
 | 関与記録（`conversation_engagements`） | PostgreSQL | 無期限 | [管理者削除](#대화-기록의-관리자-삭제) | なし |
 | 会話ターン（`conversation_turns`）・許可（`conversation_turn_permits`） | PostgreSQL | 無期限（許可はターン lease 連動） | [管理者削除](#대화-기록의-관리자-삭제)（Web 入力行は維持） | なし |
 | チャンネル要約（`channel_summaries` 等） | PostgreSQL | 現行版は無期限、旧版は `7` 日 | reconciler・出典削除/編集・[管理者削除](#대화-기록의-관리자-삭제) | なし |
@@ -116,7 +116,7 @@ Werft はセッション削除 API を持ちません。[未使用セッショ�
 | 未精算 provider 使用量予約 | PostgreSQL | 精算時即時（非課金解放 `7` 日、未解放は維持） | API・reconciler・運用者 CLI | なし |
 
 - **本文保存とマスキング**: プロンプト・応答・ツール入出力は `turns.message`、セッションイベント、transcript、保管イベントに残ります。イベント・ログのマスク規則は[実行隔離](/run-server/self-hosting/explanation/isolation#로그와-이벤트의-가림)にあり、`turns.message` と transcript は原文のまま保持されます。
-- **会話記録・バッファの補足**: Slack 投稿削除やチャンネル聴取オフ時は判断バッファ行を即時削除し（`werft_conversation_overheard_unlistened_dropped_total` 集計）、チャンネル要約が `4,608` バイトを超えると `10` 分間隔で古い行を畳みます。未精算使用量予約はセッション費用上限へ加算され続け、lease 超過時に reconciler が警告を出します。トレース出力は[トレース出力](/run-server/self-hosting/reference/configuration#트레이스-내보내기)を参照してください。
+- **会話記録・バッファの補足**: Slack 投稿削除やチャンネル聴取オフ時は判断バッファ行を即時削除し（`werft_conversation_overheard_unlistened_dropped_total` 集計）、チャンネル要約が `4,608` バイトを超えると `10` 分間隔で古い行を畳みます。未精算使用量予約はセッション費用の予算へ加算され続け、lease 超過時に reconciler が警告を出します。トレース出力は[トレース出力](/run-server/self-hosting/reference/configuration#트레이스-내보내기)を参照してください。
 
 ## 未使用セッション整理 [#안-쓰는-세션-정리]
 

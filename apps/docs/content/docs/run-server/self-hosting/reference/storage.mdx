@@ -9,7 +9,7 @@ outcome: "저장소별 보장과 데이터 보존 조건을 확인한다"
 
 ## 계약
 
-스토리지 운영자가 Werft의 backend별 작업 공간, transcript·성과물 상한, object store 보호, 데이터별 보존·삭제 규칙을 찾아본다. 크기 변경은 [용량 계획·변경](/run-server/self-hosting/capacity), 오류 뒤 복구 결정은 [멈춘 세션 복구](/run-server/self-hosting/recover#1-멈춘-세션-복구)를 따른다.
+스토리지 운영자가 Werft의 backend별 작업 공간, transcript·성과물 크기 기준, object store 보호, 데이터별 보존·삭제 규칙을 찾아본다. 크기 변경은 [용량 계획·변경](/run-server/self-hosting/capacity), 오류 뒤 복구 결정은 [멈춘 세션 복구](/run-server/self-hosting/recover#1-멈춘-세션-복구)를 따른다.
 
 ## backend별 workspace
 
@@ -19,8 +19,8 @@ outcome: "저장소별 보장과 데이터 보존 조건을 확인한다"
 | 용량 상한 | `EXECUTION_WORKSPACE_QUOTA_MB` (기본 `4096` MiB, 최소 `1024`) | `worker.workspace.quotaMb` (기본 `4096` MiB, 최소 `1024`) |
 | inode 상한 | `EXECUTION_WORKSPACE_QUOTA_INODES` (기본 `1,000,000`) | 없음(파일시스템 기본값) |
 | 강제 주체 | XFS `prjquota` 커널 강제(scheduler preflight 검증) | CSI 드라이버와 파일시스템(Werft preflight 없음) |
-| 상한 초과 시 | worker 쓰기 `ENOSPC` | StorageClass 강제 시 `ENOSPC`, 노드 디스크는 `worker.ephemeralStorageMb`(기본 `1024` MiB) 초과 시 evict |
-| 주요 설정 | 호스트 XFS 파일시스템 및 위 두 상한 | `worker.storageClass`, `worker.workspace.quotaMb`, `worker.workspace.enforcedByStorage`, `worker.ephemeralStorageMb` |
+| 넘었을 때 | worker 쓰기 `ENOSPC` | StorageClass 강제 시 `ENOSPC`, 노드 디스크는 `worker.ephemeralStorageMb`(기본 `1024` MiB) 초과 시 evict |
+| 주요 설정 | 호스트 XFS 파일시스템 및 위 두 값 | `worker.storageClass`, `worker.workspace.quotaMb`, `worker.workspace.enforcedByStorage`, `worker.ephemeralStorageMb` |
 
 단일 서버 확인은 `findmnt -no FSTYPE,OPTIONS -T "$(docker info -f '{{.DockerRootDir}}')"`와 `xfs_quota -x -c 'report -p'`로, Kubernetes 확인은 아래 명령으로 한다.
 
@@ -37,7 +37,7 @@ kubectl -n werft exec <worker-pod> -- df -i /workspace
 
 ## transcript 상한
 
-checkpoint 하나의 transcript 합계(root + 모든 subagent JSONL 전체)는 `512` MiB, part 하나는 `16` MiB를 넘을 수 없다. worker 업로드 전(`captureTranscripts`), API finalize(기준 판정), restore 전(`#checkManifest`) 세 지점이 같은 상한으로 검사한다.
+checkpoint 하나의 transcript 합계(root + 모든 subagent JSONL 전체)는 `512` MiB, part 하나는 `16` MiB를 넘을 수 없다. worker 업로드 전(`captureTranscripts`), API finalize(기준 판정), restore 전(`#checkManifest`) 세 지점이 같은 값으로 검사한다.
 
 ### `80`% 경고 [#80-경고]
 
@@ -54,21 +54,21 @@ checkpoint 하나의 transcript 합계(root + 모든 subagent JSONL 전체)는 `
 
 worker는 checkpoint마다 `out/` 아래 일반 파일을 색인해 manifest `outputs`에 기록하고 파일별 객체를 `sessions/<id>/checkpoints/<revision>/<attempt>/<publish>/outputs/<sha256>`에 올린다.
 
-| 항목 | 기본 상한 | 초과 시 동작 |
+| 값 | 기본값 | 넘으면 |
 | --- | --- | --- |
 | 파일 하나 (`maxFileBytes`) | `64` MiB | `{path, bytes, omitted: "too_large"}`로 기록하고 미업로드 |
 | checkpoint 합계 (`maxTotalBytes`) | `256` MiB | 합계를 넘기는 파일부터 `too_large` 처리 |
 | 파일 수 (`maxFiles`) | `1,000`개 | 경로 순 `1,000`개 이후 제외(`outputs_dropped` 로그) |
 
-색인 상한이나 manifest 상한(객체 `20,000`개, `8` MiB)을 넘어도 checkpoint 자체는 실패하지 않는다(`outputs_refused` 기록). 파일은 한 번에 하나씩 읽어 메모리 증가는 최대 `64` MiB이며, symlink·`.git`·비-UTF-8 이름은 제외된다. 같은 digest는 재업로드하지 않고, control plane이 legal hold로 보존한다.
+색인이나 manifest가 담는 객체 수·크기(객체 `20,000`개, `8` MiB)를 넘어도 checkpoint 자체는 실패하지 않는다(`outputs_refused` 기록). 파일은 한 번에 하나씩 읽어 메모리 증가는 최대 `64` MiB이며, symlink·`.git`·비-UTF-8 이름은 제외된다. 같은 digest는 재업로드하지 않고, control plane이 legal hold로 보존한다.
 
 ## Docker quota와 회수
 
 세션마다 `werft-ws-<installationId>-<sessionId>-<접미사>` Docker `local` volume이 `/workspace`에 붙고, label(`werft.managed`·`.installation`·`.session-id`·`.workspace-quota`)로 관리된다. `terminate`는 컨테이너만 지우며 volume 회수는 scheduler pass `4`단계가 맡는다. XFS `local` 드라이버의 이름 재사용 버그를 피하기 위해 매번 무작위 접미사를 붙인다.
 
-- **preflight와 opt-out**: scheduler는 기동 첫 pass와 설정 변경 시 probe volume으로 XFS byte quota와 `EXECUTION_WORKSPACE_QUOTA_INODES`를 검증하고(`<SCHEDULER_STATUS_FILE>.quota-verified` 마커에 `DOCKER_HOST` 등 해시 저장, `SCHEDULER_QUOTA_PREFLIGHT_MARKER`로 전달), 미지원 환경에서는 기동을 거절한다. preflight 실패 시에도 `reclaimWorkspaces`를 한 번 돌려 디스크를 확보한다. 커널 quota 없이 돌리려면 `EXECUTION_WORKSPACE_QUOTA=off`를 명시한다(worker가 주기 측정 후 초과 턴 중단, `WORKSPACE_ENFORCE` 무관).
+- **preflight와 opt-out**: scheduler는 기동 첫 pass와 설정 변경 시 probe volume으로 XFS 바이트 용량과 `EXECUTION_WORKSPACE_QUOTA_INODES`를 검증하고(`<SCHEDULER_STATUS_FILE>.quota-verified` 마커에 `DOCKER_HOST` 등 해시 저장, `SCHEDULER_QUOTA_PREFLIGHT_MARKER`로 전달), 미지원 환경에서는 기동을 거절한다. preflight 실패 시에도 `reclaimWorkspaces`를 한 번 돌려 디스크를 확보한다. 커널 용량 강제 없이 돌리려면 `EXECUTION_WORKSPACE_QUOTA=off`를 명시한다(worker가 주기 측정 후 초과 턴 중단, `WORKSPACE_ENFORCE` 무관).
 - **inode helper와 이미지 검사**: 짧은 helper 컨테이너(`WORKER_IMAGE`, `CAP_SYS_ADMIN`·`MKNOD`, `NetworkMode none`, read-only rootfs)가 `xfs_quota`로 project `ihard`/`isoft`를 적용하며 `ISOLATION_CONTRACT` 지문에 반영한다. `/workspace` 외 `VOLUME` 선언 이미지는 `ImageVolumeError`로 거절한다.
-- **byte quota 최솟값(`1024` MiB)과 복원 여유**: checkpoint 복원은 bundle 사슬 `B`(최대 `256` MiB), untracked `U`(기본 `checkpoint_workspace_limit_bytes` `10` GiB 이내, `256` MiB 초과 파일은 `256` MiB 조각 분할), workspace `.git`(`W≈B`), instructions 객체 `I`, 작업 트리 `T`를 단계별로 차지한다.
+- **바이트 용량 최솟값(`1024` MiB)과 복원 여유**: checkpoint 복원은 bundle 사슬 `B`(최대 `256` MiB), untracked `U`(기본 `checkpoint_workspace_limit_bytes` `10` GiB 이내, `256` MiB 초과 파일은 `256` MiB 조각 분할), workspace `.git`(`W≈B`), instructions 객체 `I`, 작업 트리 `T`를 단계별로 차지한다.
 
 | 단계 | 동시 점유 | 최대 크기 |
 | --- | --- | --- |
@@ -79,7 +79,7 @@ worker는 checkpoint마다 `out/` 아래 일반 파일을 색인해 manifest `ou
 | fresh fetch (checkpoint 없이 reuse) | 기존 `W, I, T, U` + bare mirror `M` + `Δ` | 세션 사용량 + `M + Δ` |
 
 - **회수 기준과 TTL**: scheduler는 volume을 먼저 나열한 뒤 DB를 조회해 안전하게 회수한다. 실행 설정 "새 작업 공간 보호"(기본 `3600`초)보다 어린 volume과 마운트 중인 volume(`409`)은 건너뛴다. `stopped` 세션(기준 `sessions.updated_at`, 옛 `EXECUTION_WORKSPACE_STOPPED_TTL_SEC`)과 복원 가능한 `paused` 세션(기준 `sessions.paused_at`, 옛 `EXECUTION_WORKSPACE_PAUSED_TTL_SEC`)은 기본 `86400`초(`24`시간) 후 회수 대상이 되며, 작업 규칙이 복구 결정 없이 닫은 세션은 `sessions.workspace_retained_until`(`14`일)까지 보존한다.
-- **회수와 resume 직렬화**: 회수 전 DB에 claim(`workspace_reclaim_id`)을 잡고, claim 중 들어오는 resume·parked 응답은 `503 BACKEND_UNAVAILABLE`(`retryable: true`)로 거절한다. 기존 volume의 byte quota label이 새 설정과 다르면 `WorkspaceQuotaError`로 교체를 막고 기존 worker를 유지한다([기존 workspace 이전](/run-server/self-hosting/docker-host-maintenance#1-기존-workspace-이전)).
+- **회수와 resume 직렬화**: 회수 전 DB에 claim(`workspace_reclaim_id`)을 잡고, claim 중 들어오는 resume·parked 응답은 `503 BACKEND_UNAVAILABLE`(`retryable: true`)로 거절한다. 기존 volume의 바이트 용량 label이 새 설정과 다르면 `WorkspaceQuotaError`로 교체를 막고 기존 worker를 유지한다([기존 workspace 이전](/run-server/self-hosting/docker-host-maintenance#1-기존-workspace-이전)).
 
 ## 공통 object store 보호
 
@@ -100,7 +100,7 @@ Werft는 세션을 지우는 API를 제공하지 않는다. [안 쓰는 세션 �
 | Slack 설치 state | PostgreSQL | `600`초 | 사용 또는 재발급 시 | 없음 |
 | Slack 이벤트 inbox 원문(`payload`) | PostgreSQL | 처리 완료까지(실패 시 `7`일) | slack 역할 즉시·reconciler(`7`일) | 없음 |
 | 입력 접수 줄(`conversation_inputs`) | PostgreSQL | 무기한 | 없음 | 없음 |
-| 판단 버퍼(`conversation_inputs` 버퍼 행) | PostgreSQL | 판단·따라잡기 완료까지(`3`분/`10`분·디스크 상한) | reconciler·[관리자 삭제](#대화-기록의-관리자-삭제) | `JUDGMENT_BUFFER_DISK_MB`([설정](/run-server/self-hosting/reference/configuration)) |
+| 판단 버퍼(`conversation_inputs` 버퍼 행) | PostgreSQL | 판단·따라잡기 완료까지(`3`분/`10`분, 또는 디스크 용량이 찰 때) | reconciler·[관리자 삭제](#대화-기록의-관리자-삭제) | `JUDGMENT_BUFFER_DISK_MB`([설정](/run-server/self-hosting/reference/configuration)) |
 | 관여 기록(`conversation_engagements`) | PostgreSQL | 무기한 | [관리자 삭제](#대화-기록의-관리자-삭제) | 없음 |
 | 대화 턴(`conversation_turns`)·허가(`conversation_turn_permits`) | PostgreSQL | 무기한(허가는 턴 lease와 연동) | [관리자 삭제](#대화-기록의-관리자-삭제)(웹 입력 행 유지) | 없음 |
 | 채널 요약(`channel_summaries` 등) | PostgreSQL | 현재 판 무기한, 옛 판 `7`일 | reconciler·출처 삭제/수정·[관리자 삭제](#대화-기록의-관리자-삭제) | 없음 |
@@ -116,7 +116,7 @@ Werft는 세션을 지우는 API를 제공하지 않는다. [안 쓰는 세션 �
 | 미정산 provider 사용량 예약 | PostgreSQL | 정산 시 즉시(비과금 해제 `7`일, 미해제는 유지) | API·reconciler·운영자 CLI | 없음 |
 
 - **본문 저장과 마스킹**: 프롬프트·답변·도구 입출력은 `turns.message`, 세션 이벤트, transcript, 보관 이벤트에 남는다. 이벤트·로그 가림 규칙은 [실행 격리](/run-server/self-hosting/explanation/isolation#로그와-이벤트의-가림)에 있으며 `turns.message`와 transcript는 원문 그대로 보존된다.
-- **대화 기록·버퍼 세부 규칙**: Slack 글이 삭제되거나 에이전트가 채널 듣기를 끄면 판단 버퍼 행은 즉시 삭제되고(`werft_conversation_overheard_unlistened_dropped_total` 집계), 채널 요약이 `4,608`바이트를 넘으면 `10`분 간격으로 오래된 줄을 접는다. 미정산 사용량 예약은 세션 비용 상한에 계속 합산되며 lease 만료 시 reconciler가 경고를 남긴다. 트레이스 내보내기 규칙은 [트레이스 내보내기](/run-server/self-hosting/reference/configuration#트레이스-내보내기)를 본다.
+- **대화 기록·버퍼 세부 규칙**: Slack 글이 삭제되거나 에이전트가 채널 듣기를 끄면 판단 버퍼 행은 즉시 삭제되고(`werft_conversation_overheard_unlistened_dropped_total` 집계), 채널 요약이 `4,608`바이트를 넘으면 `10`분 간격으로 오래된 줄을 접는다. 미정산 사용량 예약은 세션 비용 예산에 계속 합산되며 lease 만료 시 reconciler가 경고를 남긴다. 트레이스 내보내기 규칙은 [트레이스 내보내기](/run-server/self-hosting/reference/configuration#트레이스-내보내기)를 본다.
 
 ## 안 쓰는 세션 정리
 
