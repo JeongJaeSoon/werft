@@ -11,6 +11,7 @@ import {
   SLACK_JUDGMENT_WINDOW_DAYS,
   type SlackJudgmentChannel,
   slackMessageUrl,
+  TASK_PROPOSAL_OPEN_FOR_MS,
   TASK_PROPOSAL_OUTCOME_VALUES,
   type TaskClosedReason,
   type TaskProposalState,
@@ -72,6 +73,16 @@ export type DroppedTallyRow = Pick<
   "teamId" | "channelId" | "channelKind" | "m1JudgmentsPerHour"
 > & { unlistened: number; unjudged: number };
 
+/**
+ * The window's judgments against a person's later mention of the agent in the
+ * thread their message starts: `speak` the ones that spoke and made no turn.
+ */
+export type ShadowSpeechTally = {
+  speak: number;
+  speakCalled: number;
+  quietCalled: number;
+};
+
 /** M1's judgment records as an agent's admins read them; codes only. */
 export interface JudgmentReviewStore {
   /** The database's clock. */
@@ -104,6 +115,17 @@ export interface JudgmentReviewStore {
     agentId: string;
     since: Date;
   }): Promise<TaskProposalTallyRow[]>;
+  /**
+   * The judgments of `since` to `settledBefore`, each against a mention up to
+   * `calledWithinMs` after it.
+   */
+  shadowSpeech(input: {
+    workspaceId: string;
+    agentId: string;
+    since: Date;
+    settledBefore: Date;
+    calledWithinMs: number;
+  }): Promise<ShadowSpeechTally>;
 }
 
 type TaskProposalResult = NonNullable<TaskProposalView["result"]>;
@@ -153,13 +175,22 @@ export function createJudgmentReviewService(deps: {
         id: agentId,
       });
       const workspaceId = caller.ownerId;
-      const since = new Date(
-        (await store.now()).getTime() - SLACK_JUDGMENT_WINDOW_DAYS * DAY_MS,
-      );
-      const [rows, proposalRows, dropped] = await Promise.all([
+      const now = (await store.now()).getTime();
+      const since = new Date(now - SLACK_JUDGMENT_WINDOW_DAYS * DAY_MS);
+      // A person has one fixed day, the contracts' constant, to call the
+      // agent; an install's own proposal setting does not move it.
+      const settledBefore = new Date(now - TASK_PROPOSAL_OPEN_FOR_MS);
+      const [rows, proposalRows, dropped, speech] = await Promise.all([
         store.tallies({ workspaceId, agentId, since }),
         store.proposalTallies({ workspaceId, agentId, since }),
         store.droppedTallies({ workspaceId, agentId }),
+        store.shadowSpeech({
+          workspaceId,
+          agentId,
+          since,
+          settledBefore,
+          calledWithinMs: TASK_PROPOSAL_OPEN_FOR_MS,
+        }),
       ]);
       const byChannel = new Map<string, SlackJudgmentChannel>();
       const channelOf = (
@@ -245,6 +276,12 @@ export function createJudgmentReviewService(deps: {
           judged_at: item.judgedAt.toISOString(),
         })),
         proposals: proposalSummary(proposalRows),
+        shadow_speech: {
+          settled_before: settledBefore.toISOString(),
+          speak: speech.speak,
+          speak_called: speech.speakCalled,
+          quiet_called: speech.quietCalled,
+        },
       };
     },
   };

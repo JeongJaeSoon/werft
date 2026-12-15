@@ -10,7 +10,7 @@ outcome: "backend ごとの信頼境界と失敗時の動作を理解します"
 <a id="개요" />
 ## 概要
 
-このページでは、セキュリティ運用者が Docker backend と Kubernetes backend で worker がどのように隔離され、資格情報とネットワーク境界がどう強制され、障害や設定変更時に実行がどう回収されるかを理解できるように説明します。運用設定は[設定契約](/run-server/self-hosting/reference/configuration)、停止したセッションの復旧手順は[停止したセッションの復旧](/run-server/self-hosting/recover-sessions)に従います。
+このページでは、セキュリティ運用者が Docker backend と Kubernetes backend で worker がどのように隔離され、資格情報とネットワーク境界がどう強制され、障害や設定変更時に実行がどう回収されるかを理解できるように説明します。運用設定は[設定契約](/run-server/self-hosting/reference/configuration)、停止したセッションの復旧手順は[停止したセッションの復旧](/run-server/self-hosting/recover#1-멈춘-세션-복구)に従います。
 
 <a id="제어-역할과-실행" />
 ## 制御ロールと実行
@@ -75,6 +75,8 @@ worker は claim 応答を受けると最初に heartbeat を送り、API に受
 
 worker プロセスは起動直後に `prctl(PR_SET_DUMPABLE, 0)` を呼び出して non-dumpable にします（`prctl` 失敗時は起動拒否、core dump 非出力）。同じユーザーで動く engine やツールコマンドが `/proc` から worker プロセスの環境・メモリ・開いた descriptor・メモリマップを読むことを防ぎ、session credential・object store token・MCP upstream token を保護します。ただし同一ユーザーからのシグナル送信、`HOME`・`/tmp`・`/workspace` ファイルの書き換え、`cmdline`・プロセス名参照は防ぎません。worker プロセスを調査するには root と `CAP_SYS_PTRACE` の両方が必要です（Docker: `docker exec --privileged -u 0`、Kubernetes: `kubectl debug --target=<container>`）。
 
+engine は non-dumpable ではないため、ツールコマンドが engine のメモリ（モデル token を含む）を読むことを防ぐのはホストカーネルの `kernel.yama.ptrace_scope` です。1 以上を推奨します。0 または Yama がない場合、Docker backend の scheduler が起動時にログへ warn を出します。
+
 <a id="docker-네트워크와-credential-경계" />
 ## Docker ネットワークと credential 境界
 
@@ -104,11 +106,11 @@ CONNECT トンネルは TLS のみ通します。proxy は `200 Connection Estab
 <a id="공개-패키지-레지스트리와-packages-route" />
 ### 公開パッケージレジストリと `packages` route
 
-公開パッケージレジストリは forward リストではなく credential route の `GET`・`HEAD /packages/<registry>/<パス>` で開きます（`PUT`・`POST`・`DELETE` や `.`・`..` セグメントは `404`）。対応 `<registry>` は `npm`（`https://registry.npmjs.org`）・`rubygems`（`https://rubygems.org`）・`go`（`https://proxy.golang.org`）・`gosum`（`https://sum.golang.org`）の四つです。
+公開パッケージレジストリは forward リストではなく credential route の `GET`・`HEAD /packages/<registry>/<パス>` で開きます（`PUT`・`POST`・`DELETE` や `.`・`..` セグメントは `404`）。対応 `<registry>` は `npm`（`https://registry.npmjs.org`）・`rubygems`（`https://rubygems.org`）・`go`（`https://proxy.golang.org`）・`gosum`（`https://sum.golang.org`）・`pypi`（`https://pypi.org`）・`pypi-files`（`https://files.pythonhosted.org`）の六つです。proxy は `pypi` 応答のファイルリンク（`https://files.pythonhosted.org/` で始まる HTML `href`・JSON `url` の値）を `/packages/pypi-files/…` のパスに書き換えるため、pip は index URL の userinfo token を同じ proxy アドレスにだけ送ります。ほかのホストのアドレスは書き換えません。書き換えた応答は `ETag` を新しく作り、部分応答（`206`）や `64` MiB を超える応答は `502` で拒否します。
 
-要求には attempt ごとに発行される `wek_` 接頭辞 token を `Authorization: Bearer`、URL userinfo（Basic）、またはパスセグメント `/packages/<registry>/_token/<token>/<パス>`（Go 用、proxy が除去して転送しログ未記録）のいずれかで載せます（ヘッダーとパスの同時指定は `401`）。全体の許可は `EGRESS_CREDENTIAL_ALLOWLIST`（[設定表](/run-server/self-hosting/reference/configuration#schedulerworker-컨테이너egress-설정)、未登録は `403 egress denied`）で制御し、エージェント単位の切替はアクセスタブの「パッケージレジストリ」（`PATCH /v1/agents/{id}` の `packages_enabled`、新規エージェント既定オフ）で行います。切替は `update_agent` receipt（`packages_enabled`・`packages_enabled_before`）に記録されます。
+要求には attempt ごとに発行される `wek_` 接頭辞 token を `Authorization: Bearer`、URL userinfo（Basic）、またはパスセグメント `/packages/<registry>/_token/<token>/<パス>`（Go 用、proxy が除去して転送しログ未記録）のいずれかで載せます（ヘッダーとパスの同時指定は `401`）。API が grant でレジストリのアドレスを公開と表示するため、proxy は `EGRESS_CREDENTIAL_ALLOWLIST` を見ずにそのアドレス一つを公開の規則で判定します（プライベートアドレスに解決されると `403 egress denied`）。この表示を知らない旧 proxy だけがそのリスト（[設定表](/run-server/self-hosting/reference/configuration#schedulerworker-컨테이너egress-설정)、未登録は `403 egress denied`）に従います。エージェント単位の切替はアクセスタブの「パッケージレジストリ」（`PATCH /v1/agents/{id}` の `packages_enabled`、新規エージェント既定オフ）で行います。切替は `update_agent` receipt（`packages_enabled`・`packages_enabled_before`）に記録されます。
 
-redirect は `packages` route とリポジトリ route の Git LFS オブジェクト（例: `github-cloud.githubusercontent.com:443`）に限り、`EGRESS_PACKAGES_REDIRECT_ALLOWLIST` のパブリック `host:port` へ最大 `5` 回まで資格情報なしでサーバー側追跡します（超過・リスト外・非 HTTP・userinfo 含有は `502`、`304` はそのまま返却、redirect リストが forward リストと重複すると起動拒否）。
+redirect は `packages` route とリポジトリ route の Git LFS オブジェクト（例: `github-cloud.githubusercontent.com:443`）に限り、インストール設定[パッケージのダウンロード先](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)のパブリック `host:port` へ最大 `5` 回まで資格情報なしでサーバー側追跡します（超過・リスト外・プライベートアドレス・非 HTTP・userinfo 含有は `502`、`304` はそのまま返却）。API がこの一覧を grant ごとに載せて送ります。この設定を知らない API につながる proxy だけが `EGRESS_PACKAGES_REDIRECT_ALLOWLIST` に従い、その env 一覧のホストが forward リストと重複すると起動を拒否します。
 
 スイッチがオフ、エージェントが停止・削除済み、またはエージェントなしセッションの場合、authorizer は `packages_off` で拒否し（`x-werft-refusal` ヘッダー付与）、proxy は `Credential route packages off` ログ（`registry`・`agent_id`・`cause`: `switched_off`・`agent_paused`・`agent_deleted`・`no_agent`）を残します（receipt 非作成、API ログ `Egress authorization refused` に記録）。
 
@@ -123,13 +125,14 @@ redirect は `packages` route とリポジトリ route の Git LFS オブジェ�
 <a id="새-버전-대기-기간과-lockfile-보호" />
 #### 新バージョン待機期間と lockfile 保護
 
-公開レジストリ（npm・RubyGems・Go。GitHub Packages と Go checksum DB は除外）の新バージョンは `PACKAGES_MIN_RELEASE_AGE_DAYS`（既定 `7`、`0` で無効）日経過するまで保留されます。保留中バージョンの取得は `403` で拒否され、proxy ログ `Credential route release held`・`Credential route releases withheld` と失敗 `fetch_package` receipt に記録されます。
+公開レジストリ（npm・RubyGems・Go・PyPI。GitHub Packages と Go checksum DB は除外）の新バージョンは `PACKAGES_MIN_RELEASE_AGE_DAYS`（既定 `7`、`0` で無効）日経過するまで保留されます。保留中バージョンの取得は `403` で拒否され、proxy ログ `Credential route release held`・`Credential route releases withheld` と失敗 `fetch_package` receipt に記録されます。
 
 - **npm**: 完全なパッケージ文書（`64` MiB 超は `502`）から保留中バージョンと `time` を除き、`dist-tags` を残存最新（`latest` は prerelease 除外）へ書き換えて新しい `ETag` を生成します。tarball は `Last-Modified` または公開時刻を検査して保留中なら `403` を返します（公開時刻不明時は `502`）。Bun（`User-Agent: Bun/`）向け応答では `https://registry.npmjs.org/` を指す `dist.tarball` を除去して route 経由に誘導します。セッションでは `bun install --frozen-lockfile` を使い、`bun add` 後に `bun.lock` へ route URL（`http://<proxy>:3129/packages/npm/…`）が残っていないか確認します。
 - **RubyGems**: compact index（`/info/<gem>`）から `created_at` 基準で保留行と時刻なし行を除外し、`ETag`・`Repr-Digest`・`Digest` を再計算します。`.gem` は `Last-Modified` または `/info` 時刻で検査して `403` を返します（lockfile に保留バージョンが固定されていると Bundler は `the author of <gem> (<バージョン>) has removed it` で停止）。
 - **Go**: `/@v/list` では上位 `20` 件の `.info` `Time` を確認して保留バージョンを除き、`.info`・`@latest`・`.mod`・`.zip` は `Last-Modified` または `.info` 時刻で検査して `403` を返します。
+- **PyPI**: 公開時刻（PEP 700 `upload-time`）は JSON index（`Accept: application/vnd.pypi.simple.v1+json`、pip 22.2 以降の既定）にしかないため、待機中は HTML index と JSON API（`/pypi/<名前>/json`）を `403` で拒否します。JSON index ではバージョンごとに最後にアップロードされたファイルの時刻をそのバージョンの時刻とし、保留中のバージョンと時刻なしファイルを含むバージョンのファイルをすべて除いて `ETag` を再生成します。`pypi-files` のファイルはファイル名のバージョンで `Last-Modified` または先に読んだ index の時刻を検査して保留中なら `403` を返し、時刻が不明（index 未取得、時刻なしファイル）またはファイル名からバージョンを読めないファイルも `403` です。
 
-作業セッションの `request_push` は追加行に内部パッケージ route URL（`/packages/<npm|github-npm|rubygems|github-rubygems|go|gosum>/`）が含まれると `internal_registry_address` で拒否し、`get_push_request` の `push_error` に理由とファイルパスを返します（リモート既存行・削除行や別登録のリモート MCP サーバー書き込みは除外）。proxy ログには `Credential route`（`purpose: packages`・`registry`・`session_id`・`attempt_id`）、`Credential route redirect followed`（`to_host`・`to_port`）、`Credential route redirect refused`、`Credential route denied` が残ります。
+作業セッションの `request_push` は追加行に内部パッケージ route URL（`/packages/<npm|github-npm|rubygems|github-rubygems|go|gosum|pypi|pypi-files>/`）が含まれると `internal_registry_address` で拒否し、`get_push_request` の `push_error` に理由とファイルパスを返します（リモート既存行・削除行や別登録のリモート MCP サーバー書き込みは除外）。proxy ログには `Credential route`（`purpose: packages`・`registry`・`session_id`・`attempt_id`）、`Credential route redirect followed`（`to_host`・`to_port`）、`Credential route redirect refused`、`Credential route denied` が残ります。
 
 <a id="provider-키와-저장소-자격-증명" />
 ### provider キーとリポジトリ資格情報
@@ -180,6 +183,7 @@ worker は claim 時に `HOME` tmpfs へ `0600` 権限のユーザー設定の�
 | npm（pnpm・Bun も参照） | `.npmrc` | `registry=<route>/packages/npm/`、`//<route host>/packages/npm/:_authToken=<token>` |
 | Bundler | `.bundle/config` | `BUNDLE_MIRROR__HTTPS://RUBYGEMS__ORG/` を `<route, userinfo に token>/packages/rubygems` に指定 |
 | Go | `.config/go/env` | `GOPROXY=<route>/packages/go/_token/<token>`（`direct` なし）、`GOSUMDB=sum.golang.org <route>/packages/gosum/_token/<token>`、`GOFLAGS=-mod=readonly` |
+| pip | `.config/pip/pip.conf` | `[global]` の `index-url = <route、userinfo に token>/packages/pypi/simple/`（route が `http` なら pip が index を無視しないよう `trusted-host = <route host>` も書く） |
 
 許可リストに GitHub owner がある場合、claim の `packages.github` には owner 名のみが入り（token なし）、worker が `.npmrc` に `replace-registry-host=always`、`@<owner>:registry=<route>/packages/github-npm/`、`//<route host>/packages/github-npm/:_authToken=<token>` を、`.bundle/config` に `https://rubygems.pkg.github.com/<owner>/` mirror を追記します（Bundler は小文字キーを読むため `Gemfile` の `source` も小文字 owner を使用。リポジトリ `.npmrc` の `@<owner>:registry=https://npm.pkg.github.com` は削除が必要）。Go は `GOPROXY` に `direct` を置かず `GONOSUMDB`・`GOPRIVATE`・`GONOSUMCHECK` も未設定のため全モジュールが checksum DB 検証を通ります。
 
@@ -192,7 +196,7 @@ proxy は lockfile を検査しないため、セッションでは frozen イ�
 
 `AWS_ENDPOINT_URL` と object store 資格情報はフィンガープリントに含まれないため、変更後は API 再起動だけで次の要求から反映されます。CPU・メモリ・pids 上限は予約時に `worker_launches.resources` と `werft.launch-spec` へ固定されるため、上限を引き下げても稼働中 worker を一斉交代せず次の launch から適用します。
 
-scheduler は `werft.isolation` が現在値と異なるコンテナを `stale` として交代し、`ISOLATION_CONTRACT` バージョンがより高いコンテナはロールバック状況とみなして `IsolationContractError` で拒否します（運用者がロールフォワードまたは手動削除）。交代前チェック（`assertReplaceable`: イメージ・workspace・proxy・新ネットワーク）の失敗やホストアドレスを持つネットワーク（`gives the host an address on it`）検出時は旧コンテナを残して次回 pass で再試行します。未 claim の stale コンテナは即座に交代し、claim 済み worker は下の turn 境界 drain 規則に従います。適用手順は[隔離契約変更の適用](/run-server/self-hosting/recover-sessions#격리-계약-변경을-적용할-때)に従います。
+scheduler は `werft.isolation` が現在値と異なるコンテナを `stale` として交代し、`ISOLATION_CONTRACT` バージョンがより高いコンテナはロールバック状況とみなして `IsolationContractError` で拒否します（運用者がロールフォワードまたは手動削除）。交代前チェック（`assertReplaceable`: イメージ・workspace・proxy・新ネットワーク）の失敗やホストアドレスを持つネットワーク（`gives the host an address on it`）検出時は旧コンテナを残して次回 pass で再試行します。未 claim の stale コンテナは即座に交代し、claim 済み worker は下の turn 境界 drain 規則に従います。適用手順は[隔離契約変更の適用](/run-server/self-hosting/recover#1-멈춘-세션-복구)に従います。
 
 <a id="계약이-오를-때-claim된-worker의-drain" />
 ### 契約変更時の claim 済み worker の drain
@@ -225,7 +229,7 @@ turn 時間とモデル要求再試行は Web コンソールの**設定 > ワ�
 - **未 claim の launch**: 古い固定値で再起動しないよう返還して新 launch を予約します（交代記録後に閉じ、新 launch の `replacement_count` は `0` から開始。`launchesLimitsChanged`、`launch_limits_changed_count`、警告 `Launch was reserved with other worker limits; torn down unbuilt so its session launches with the current ones`）。
 - **固定値のない launch**: コンテナ・Pod env（`WORKER_MAX_TURN_SEC`・`WORKER_PROVIDER_MAX_RETRIES`）と比較し、claim 済みは drain、未 claim は再作成します（env 取得不可時は維持）。
 
-DB 障害などでコンソール値を読めない間は新規予約をスキップし（`Launches skipped: the worker limits cannot be read`）、固定値のない launch も再作成せず保持します（`Launch held: the worker limits it would start with cannot be read`）。固定済み launch はそのまま継続します。rollout・緊急 terminate・rollback 判断は[隔離契約変更の適用](/run-server/self-hosting/recover-sessions#격리-계약-변경을-적용할-때)に従います。
+DB 障害などでコンソール値を読めない間は新規予約をスキップし（`Launches skipped: the worker limits cannot be read`）、固定値のない launch も再作成せず保持します（`Launch held: the worker limits it would start with cannot be read`）。固定済み launch はそのまま継続します。rollout・緊急 terminate・rollback 判断は[隔離契約変更の適用](/run-server/self-hosting/recover#1-멈춘-세션-복구)に従います。
 
 <a id="kubernetes-격리" />
 ## Kubernetes 隔離

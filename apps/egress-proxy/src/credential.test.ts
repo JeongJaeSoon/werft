@@ -1326,6 +1326,15 @@ describe("startCredentialProxy", () => {
         : new Response("unknown", { status: 401 });
   }
 
+  // Below the ephemeral range and never listened on. A port a stopped
+  // listener freed can be handed to the next listener of this process, and a
+  // connection it accepts is not a refusal.
+  const REFUSING_PORT = 1;
+  // A refusal comes back at once; a call still waiting after this was not
+  // refused (a host that drops the connection attempt), and fails the test
+  // here rather than at its timeout.
+  const REFUSAL_DEADLINE_MS = 2_000;
+
   function proxy(
     authorizerUrl: string,
     upstreamPort: number,
@@ -1354,12 +1363,14 @@ describe("startCredentialProxy", () => {
       headers?: Record<string, string>;
       body?: string;
       path?: string;
+      signal?: AbortSignal;
     } = {},
   ) {
     return fetch(
       `http://127.0.0.1:${port}${init.path ?? "/provider/v1/messages?beta=true"}`,
       {
         method: "POST",
+        ...(init.signal === undefined ? {} : { signal: init.signal }),
         headers: init.headers ?? { "x-api-key": WORKER_TOKEN },
         body: init.body ?? '{"model":"m"}',
       },
@@ -2117,27 +2128,49 @@ describe("startCredentialProxy", () => {
     });
 
     test("a call whose upstream refused the connection or failed its certificate is released", async () => {
-      const closed = Bun.serve({
-        hostname: "127.0.0.1",
-        port: 0,
-        fetch: () => new Response(),
-      });
-      const closedPort = closed.port ?? 0;
-      closed.stop(true);
       const tls = upstream(() => answered(), certificate);
       for (const [url, port] of [
-        [`http://upstream.test:${closedPort}`, closedPort],
+        [`http://upstream.test:${REFUSING_PORT}`, REFUSING_PORT],
         // No upstreamCa: its certificate is from no trusted root.
         [`https://upstream.test:${tls.port}`, tls.port],
       ] as const) {
         const auth = authorizer(granting(url, [["x-api-key", PROVIDER_KEY]]));
         const server = proxy(auth.url, port);
-        expect((await messages(server.port)).status).toBe(502);
+        const answered = await messages(server.port, {
+          signal: AbortSignal.timeout(REFUSAL_DEADLINE_MS),
+        });
+        expect(answered.status).toBe(502);
         await until(() => auth.ledgered.length === 2);
         expect(auth.ledgered.map((one) => one.op)).toEqual(["open", "release"]);
       }
       expect(tls.seen).toEqual([]);
     }, 20_000);
+
+    test("a call whose connection a listener took and dropped after the request is cut, not released", async () => {
+      let asked = 0;
+      const dropping = Bun.listen<undefined>({
+        hostname: "127.0.0.1",
+        port: 0,
+        socket: {
+          open() {},
+          data(socket) {
+            asked += 1;
+            socket.end();
+          },
+        },
+      });
+      servers.push(dropping);
+      const auth = authorizer(
+        granting(`http://upstream.test:${dropping.port}`, [
+          ["x-api-key", PROVIDER_KEY],
+        ]),
+      );
+      const server = proxy(auth.url, dropping.port);
+      expect((await messages(server.port)).status).toBe(502);
+      await until(() => auth.ledgered.length === 2);
+      expect(asked).toBe(1);
+      expect(auth.ledgered.map((one) => one.op)).toEqual(["open", "cut"]);
+    });
 
     /**
      * A call whose request reached an upstream that never answers, cut by
@@ -5809,9 +5842,15 @@ describe("startCredentialProxy", () => {
 
   describe("the remote MCP route", () => {
     const SERVICE_ACCOUNT = "sa-value-kept-from-the-worker";
-    const call = (port: number, body: string, method = "POST") =>
+    const call = (
+      port: number,
+      body: string,
+      method = "POST",
+      signal?: AbortSignal,
+    ) =>
       fetch(`http://127.0.0.1:${port}/mcp/fake`, {
         method,
+        ...(signal === undefined ? {} : { signal }),
         headers: {
           authorization: `Bearer ${WORKER_TOKEN}`,
           "content-type": "application/json",
@@ -6208,6 +6247,33 @@ describe("startCredentialProxy", () => {
         }
       });
 
+      test("an object store the API last judged public that now answers privately is refused as it connects, not dialled", async () => {
+        const up = upstream(() => new Response("reached"));
+        const { server, looked, lines } = marked(
+          () => {
+            // The API's judgment is a beat old: still public.
+            const granted = grantOf(`https://${REGISTERED}:${up.port}`, true);
+            return {
+              ...granted,
+              upstream: { ...granted.upstream, target: "/bucket/key" },
+            };
+          },
+          async () => ["10.0.0.5"],
+        );
+        const response = await fetch(
+          `http://127.0.0.1:${server.port}/object-store/bucket/key`,
+          {
+            headers: {
+              authorization: `AWS4-HMAC-SHA256 Credential=${WORKER_TOKEN}/20261008/auto/s3/aws4_request, SignedHeaders=host, Signature=0`,
+            },
+          },
+        );
+        expect(response.status).toBe(403);
+        expect(looked).toEqual([REGISTERED]);
+        expect(lines.join("\n")).toContain("10.0.0.5 is private, not public");
+        expect(up.seen).toEqual([]);
+      });
+
       test("every ask says the proxy reads the mark, and the built-in server ignores it", async () => {
         const GRANT = "signed-grant-for-one-exchange";
         const features: Array<string | null> = [];
@@ -6254,8 +6320,8 @@ describe("startCredentialProxy", () => {
         expect(response.status).toBe(200);
         expect((await messages(server.port)).status).toBe(403);
         expect(features).toEqual([
-          "registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,line-caller-waits",
-          "registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,line-caller-waits",
+          "registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,line-caller-waits,registered-redirects",
+          "registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,line-caller-waits,registered-redirects",
         ]);
       });
     });
@@ -7765,19 +7831,17 @@ describe("startCredentialProxy", () => {
       });
 
       test("a catalog server that refuses the connection keeps its 502", async () => {
-        const gone = Bun.serve({
-          hostname: "127.0.0.1",
-          port: 0,
-          fetch: () => new Response(),
-        });
-        const deadPort = gone.port ?? 0;
-        gone.stop(true);
         const auth = authorizer(
-          granting(`http://upstream.test:${deadPort}/mcp`, []),
+          granting(`http://upstream.test:${REFUSING_PORT}/mcp`, []),
         );
-        const server = proxy(auth.url, deadPort);
+        const server = proxy(auth.url, REFUSING_PORT);
         const started = Date.now();
-        const response = await call(server.port, TOOLS_CALL);
+        const response = await call(
+          server.port,
+          TOOLS_CALL,
+          "POST",
+          AbortSignal.timeout(REFUSAL_DEADLINE_MS),
+        );
         expect(response.status).toBe(502);
         expect(response.headers.get("retry-after")).toBeNull();
         // A retry would wait at least 200 ms and then 400 ms more.
@@ -7919,8 +7983,8 @@ describe("startCredentialProxy", () => {
       });
       // A regrant says what the first ask said: the API may judge it alike.
       expect(auth.features.slice(0, 2)).toEqual([
-        "registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,line-caller-waits",
-        "registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,line-caller-waits",
+        "registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,line-caller-waits,registered-redirects",
+        "registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,line-caller-waits,registered-redirects",
       ]);
       await response.body?.cancel().catch(() => {});
     });

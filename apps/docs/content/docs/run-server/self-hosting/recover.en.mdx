@@ -1,0 +1,183 @@
+---
+title: "Recovery (sessions & sign-in)"
+description: "Recover stalled sessions with explicit decisions or regain admin access after an SSO outage"
+pageId: "P18"
+docType: "Task"
+audience: "Incident recovery operators"
+outcome: "Recover stalled sessions or regain admin access after an SSO or sign-in outage"
+---
+
+## What you will do [#무엇을-하게-되나]
+
+Diagnose stalled sessions (restore failures, startup failures, or unknown turn outcomes) and apply an explicit recovery decision, or regain console access via the emergency admin or recovery CLI when an IdP or SSO outage locks everyone out.
+
+## Before you begin [#준비물]
+
+- **Session recovery**: Session details, worker/scheduler/reconciler logs, an API key with `sessions:recover` (`abandon` and `start_fresh` are also allowed for users with `sessions:write`), and verification of the latest checkpoint and external tool side effects. Even after storage recovers, Werft never auto-retries an `outcome_unknown` turn.
+- **Sign-in recovery**: Permission to exec into the API container (uses only `DATABASE_URL`; `PLATFORM_SECRET_KEY` and IdP config are not needed) and the target admin email if issuing a reset token.
+
+## Steps [#단계]
+
+### 1. Recover stalled sessions [#1-멈춘-세션-복구]
+
+#### Run a one-shot reconciler inspection [#reconciler-1회-진단과-실행]
+
+Compose does not forward dry-run flags to the looping reconciler, so run a single dry-run pass directly first. Run the second command (`RECONCILER_DRY_RUN=false`) only after reviewing the dry-run output.
+
+```bash
+RECONCILER_CONTAINER='<this-installation-reconciler-container-id>'
+docker exec -e RECONCILER_DRY_RUN=true "$RECONCILER_CONTAINER" \
+  bun run apps/control-host/src/main.ts reconciler --once
+
+docker exec -e RECONCILER_DRY_RUN=false "$RECONCILER_CONTAINER" \
+  bun run apps/control-host/src/main.ts reconciler --once
+```
+
+Check recent results in `/tmp/reconciler-status.json` and `Reconciler pass completed` / `Reconciler pass failed` logs. The reconciler has no Docker socket; it writes epoch fences and `desired_state = terminated` in the DB, while the scheduler removes containers.
+
+#### Checkpoint restore failures, startup failures, and lost leases [#checkpoint-복원-실패시작-실패lease-상실]
+
+If a worker exits before reporting ready or requesting input, the scheduler retries after 30s and 60s, then stops the session in `recovery_required` on the 3rd failure (`RESTORE_FAILED` or `STARTUP_FAILED`, events `checkpoint_restore_failed` / `startup_failed`).
+
+| State / `reason` | Cause | Action |
+| --- | --- | --- |
+| `RESTORE_FAILED` (3 failures after transient outage) | Storage or egress-proxy outage exceeded the startup budget (3600s, 1s–30s backoff) | Fix external cause, then send `retry_restore` |
+| `incompatible_checkpoint` | Current runtime/config cannot restore the checkpoint (stops after 1 failure) | Restore compatible runtime and `retry_restore`, or choose `start_fresh` / `close` |
+| `runtime_retired` | The only compatible worker image was retired ([Configuration reference](/run-server/self-hosting/reference/configuration)) | Register a patched image and `retry_restore`, or choose `start_fresh` / `close` |
+| `STARTUP_FAILED` | Repository URL/branch/credentials or proxy configuration error | Fix root cause, then send `start_fresh` or `close` |
+| `worker_ownership_lost` / `worker_gone` | Worker exited on lease loss (exit 75), OOM, or node loss | Session returns to `idle`. Verify external effects, then resume or send a new message |
+
+Non-transient 404/`NoSuchKey`, 401/403, or checksum mismatches map to `CHECKPOINT_UNAVAILABLE` and log `worker.checkpoint.restore_refused`. After fixing the cause, `retry_restore` resets the failure count to 0 and re-signals queued input (sessions not at the limit return `409 REQUEST_STALE`).
+
+```sh
+# KEY: an API key with the sessions:recover scope
+curl -X POST "$API/v1/sessions/$SESSION/recovery-decisions" \
+  -H "Authorization: Bearer $KEY" -H "Idempotency-Key: $(uuidgen)" \
+  -H 'Content-Type: application/json' \
+  -d '{"decision":"retry_restore","expected_revision":<revision>,"reason":"proxy fixed"}'
+```
+
+Upgrade the control host (`API_IMAGE`) before changing `WORKER_IMAGE` so new worker fields are not rejected by an older API ([Upgrade order for the profile-removal release](/run-server/self-hosting/upgrade-compose#프로필-제거-릴리스의-업그레이드-순서)). While a worker lease is still live, the scheduler waits up to `HEARTBEAT_TTL_SEC` for expiry. If a worker disappears during terminate, close, grant revocation, or an unresolved interrupt, the turn becomes `outcome_unknown`.
+
+#### Sessions waiting for room [#서버에-빈-곳을-기다리는-세션]
+
+When Kubernetes cannot schedule a worker Pod (`PodScheduled=False`, `Unschedulable`), the session does not fail; it waits with `wait_reason: waiting_for_capacity` and increments `werft_sessions_waiting_for_capacity`. Inspect `fields.unschedulable_reason` in scheduler log `Execution waiting for capacity; no node has room`.
+
+A waiting launch holds its execution slot for up to 15 minutes before deleting the Pod and returning the slot (`wait_reason: waiting_after_slot_return`, preserving PVC and checkpoints). For the next 15 minutes it does not evict idle workers from other sessions, retrying every 30 minutes if still unschedulable. Alert when `werft_sessions_waiting_for_capacity` stays above 0 for over 15 minutes ([Collect metrics](/run-server/self-hosting/collect-metrics)), and check PVC zone binding and node capacity if the same session repeats.
+
+#### Turns with an unknown outcome after interrupt [#interrupt-뒤-결과를-알-수-없는-turn]
+
+An interrupt settles as `interrupted` only with both an engine terminal response (5s grace) and a committed checkpoint (30000ms capture budget). Missing either leaves the turn `outcome_unknown` (`interrupt_checkpoint_unavailable` or `interrupt_unanswered`) and stops the session in `recovery_required`.
+
+1. Wait until the scheduler confirms the previous worker is gone (`abandon` and `confirm_completed` return `409 RECOVERY_REQUIRED` before that; `close` is accepted immediately).
+2. Inspect any file writes, pushes, or external tool calls made by that turn (they are not rolled back).
+3. Submit a decision to `recovery-decisions`.
+
+```sh
+# KEY: an API key with the sessions:recover scope
+curl -X POST "$API/v1/sessions/$SESSION/recovery-decisions" \
+  -H "Authorization: Bearer $KEY" -H "Idempotency-Key: $(uuidgen)" \
+  -H 'Content-Type: application/json' \
+  -d '{"decision":"abandon","expected_revision":<revision>,"reason":"interrupt had no confirmed effect","target_turn_id":"<turn_id>"}'
+```
+
+| Decision | Effect |
+| --- | --- |
+| `abandon` | Closes the turn as `cancelled` and moves the session to `stopped` |
+| `confirm_completed` | Accepted only if a committed checkpoint covers that turn (`evidence_ref` required) |
+| `start_fresh` | Continues with a new engine session without prior context (for `CONTEXT_GAP` or failed first turn) |
+| `close` | Permanently closes the session (irreversible) |
+
+After `abandon` or `confirm_completed`, resume if `result.resumable` is `true`, or choose `start_fresh` / `close` if `false` (`CONTEXT_GAP`). If a stopped workspace volume is mid-reclamation, resume returns `503 BACKEND_UNAVAILABLE` (retryable); retry after reclamation finishes ([Storage and limits](/run-server/self-hosting/reference/storage)).
+
+#### Close a session without an API key [#api-key-없이-세션-내리기]
+
+When you lack an API key (for example, an idle worker holding node capacity), find the session ID via the `werft.session-id` label and run the operator close command in the API container (`--reason` is required and irreversible).
+
+```bash
+docker ps --filter label=werft.session-id --format '{{.Names}} {{.Label "werft.session-id"}}'
+kubectl -n werft get pods -l app.kubernetes.io/component=worker -L werft.session-id
+```
+
+```bash
+API_CONTAINER='<api-container-id-from-this-installation>'
+docker exec "$API_CONTAINER" bun run apps/control-host/src/main.ts admin close-session <session_id> --reason <text>
+
+kubectl -n werft exec deploy/werft-api -c api -- \
+  bun run apps/control-host/src/main.ts admin close-session <session_id> --reason <text>
+```
+
+Stdout starts with `closing` (draining), `closed`, or `already_closed` (exit code 0); rejections/errors return 1 and usage errors return 2. Use the `close` recovery decision for `recovery_required` sessions; if a worker fails to drain within 60s (`CLOSE_BLOCKED`), stop it via [revoke execution grants](/run-server/self-hosting/users-and-keys#3-폐기-연락과-실행-권한).
+
+### 2. Sign-in recovery (SSO outage) [#2-로그인-복구-sso-장애]
+
+If the emergency admin knows their password, sign in via **Emergency admin sign-in** on `/login` and disable or fix the broken provider under **Settings > Workspace > Sign-in**. Otherwise run `login-recovery.ts` inside the API container.
+
+1. Inspect the current sign-in state (`password_login`, `emergency_admin.eligible`, `providers`).
+
+```bash
+API_CONTAINER='<api-container-id-from-this-installation>'
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts status
+```
+
+```bash
+kubectl -n werft exec deploy/werft-api -c api -- \
+  bun run apps/control-host/src/cli/login-recovery.ts status
+```
+
+2. Disable broken providers or re-open password sign-in (run via `kubectl exec` on Kubernetes). Disabling the last enabled provider automatically opens password sign-in in the same transaction (`password_login_opened: true`); if another provider remains enabled, run `enable-password` as well.
+
+```bash
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts disable-provider --id <provider-id>
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts disable-provider --all
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts enable-password
+```
+
+3. If no admin has a password, issue a 60-minute single-use reset token to an active admin (whose oldest active membership is admin; never paste the token into logs or tickets).
+
+```bash
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/login-recovery.ts reset-password --email owner@example.com
+```
+
+4. That admin sets a new password of at least 12 characters via the API. On success, all existing sessions for that admin are revoked and they become the emergency admin.
+
+```bash
+read -rs WERFT_RESET_TOKEN
+read -rs WERFT_NEW_PASSWORD
+jq -n --arg token "$WERFT_RESET_TOKEN" --arg password "$WERFT_NEW_PASSWORD" '{token: $token, password: $password}' |
+  curl -s -X POST "$CONSOLE_ORIGIN/v1/auth/password-reset" -H 'Content-Type: application/json' --data-binary @-
+unset WERFT_RESET_TOKEN WERFT_NEW_PASSWORD
+```
+
+5. Sign in, fix the IdP configuration, and re-enable it after test sign-in passes. To close password sign-in again, follow [Configure SSO sign-in](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자).
+
+## Verify [#확인]
+
+- **Session recovery**: Check the decision receipt along with session `revision`, `admission_state`, and `resumable`, then verify the next turn actually resumed checkpoint context.
+- **Sign-in recovery**: Re-run `login-recovery.ts status` to confirm `password_login`, `emergency_admin.eligible`, and provider `enabled` flags. CLI changes are recorded in DB `receipts` (`operator_cli`).
+
+| `login-recovery.ts` exit code | Meaning |
+| --- | --- |
+| 0 | Succeeded (including no-op) |
+| 1 | Unexpected error (such as DB connection failure) |
+| 2 | Usage error or missing `DATABASE_URL` |
+| 3 | No matching provider or eligible active admin |
+
+## Troubleshooting [#자주-막히는-곳]
+
+| Symptom | Cause and action |
+| --- | --- |
+| `incompatible_checkpoint` retry fails again | Retried without restoring compatible runtime/config. Restore runtime then `retry_restore`, or use `start_fresh` |
+| `reset-password` exits 3 | No active admin (by oldest active membership) matches that email. Check **Members** |
+| Password sign-in still closed after disabling provider | Another provider is still enabled. Run `enable-password` |
+| Reset link returns `409` or `403` (`reset_link_withdrawn`) | Password sign-in is closed or issuer/recipient admin status changed. Use `login-recovery.ts reset-password` |
+| Repeated failures return `429` | Password sign-in rate-limit window triggered. Wait and retry |
+
+## Roll back [#되돌리기]
+
+- **Session recovery**: External file writes, pushes, and tool calls are not undone by recovery decisions, and `close` is irreversible. Fix the root cause before issuing further decisions.
+- **Sign-in recovery**: A provider disabled without edits can be re-enabled directly; edited providers require a passing test sign-in first. Unused reset tokens expire after 60 minutes, and issuing a new token for the same admin invalidates the previous one.
+
+## Next steps [#다음에-읽을-곳]
+
+[Storage and limits](/run-server/self-hosting/reference/storage), [Upgrade compatibility](/run-server/self-hosting/explanation/compatibility), [Configure SSO sign-in](/run-server/self-hosting/sso), [SSO provider values and reason codes](/run-server/self-hosting/reference/sso-providers).

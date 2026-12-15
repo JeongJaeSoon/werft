@@ -5,11 +5,12 @@ import {
   conversationRuntimeIdSchema,
 } from "@werft-ai/contracts";
 import { removedTimerSettingsWarning } from "@werft-ai/contracts/settings";
+import { imageVersion } from "@werft-ai/observability";
 import { WorkerGatewayRequestError } from "@werft-ai/runtime-core";
 import { imageRuntime } from "../composition.ts";
 import {
+  CONVERSATION_RUNTIME_SERVICE,
   createConsoleLogger,
-  imageVersion,
   type WorkerLogger,
 } from "../console-logger.ts";
 import { messageOf } from "../message-of.ts";
@@ -56,6 +57,7 @@ export async function main(
   const config = conversationRuntimeConfigFromEnv(environment);
   const logger = createConsoleLogger({
     level: environment.LOG_LEVEL,
+    service: CONVERSATION_RUNTIME_SERVICE,
     version: imageVersion(environment),
   });
   const ignored = removedTimerSettingsWarning(environment);
@@ -167,6 +169,7 @@ if (import.meta.main) {
       () => main(),
       createConsoleLogger({
         level: process.env.LOG_LEVEL,
+        service: CONVERSATION_RUNTIME_SERVICE,
         version: imageVersion(process.env),
       }),
     ),

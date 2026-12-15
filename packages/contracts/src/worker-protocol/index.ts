@@ -679,6 +679,8 @@ export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
     .strict(),
   principal: claimPrincipalSchema,
   restore: checkpointRefSchema.nullable(),
+  // With `restore` null: the checkpoint of the `workspace_restore` capability.
+  workspace_restore: checkpointRefSchema.optional(),
   // Present when the session's checkpoints up to `restore` were committed
   // under other configs than the one it runs now (its model was moved):
   // the checkpoint restored, the pointer's or a fallback's, may be checked
@@ -1489,6 +1491,8 @@ export const restorePlanRequestSchema = workerScopeSchema
       .min(1)
       .max(MAX_RESTORE_ALTERNATES)
       .optional(),
+    // The plan of the claim's `workspace_restore`, whatever runtime asks.
+    workspace_only: z.literal(true).optional(),
   })
   .strict();
 

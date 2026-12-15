@@ -2741,7 +2741,7 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
   });
 
   describe("what the engine said after its turn ended", () => {
-    // Stored as the gateway stores it (state-machines §2 T3): on the turn its
+    // Stored as the gateway stores it (the turn and attempt machine's T3 checkpoint): on the turn its
     // attempt ended last, past that turn's own events, marked after_turn, and
     // ended by a result.
     async function sayAfterTurn(

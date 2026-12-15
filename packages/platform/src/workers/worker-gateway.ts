@@ -90,7 +90,6 @@ import type {
 import {
   type CatalogConnection,
   type ClaimedMcpServer,
-  type ConnectionNetwork,
   claimCatalogOf,
   connectionModels,
   connectionNetworkOf,
@@ -186,6 +185,10 @@ import type { SessionPlaceObserver } from "../sessions/ports/session-place-obser
 import type { SessionTitleStore } from "../sessions/ports/session-title-store.ts";
 import { hashToken } from "../token-hash.ts";
 import { claimCapabilitiesOf, UNCARRIED_CLAIMS } from "./claim-carry.ts";
+import {
+  workspaceOnlyPlan,
+  workspaceRestoreOnWire,
+} from "./context-restart.ts";
 import { finalizeAnswer } from "./finalize-answer.ts";
 import { earlierGitHubServers } from "./github-tool-additions.ts";
 import {
@@ -228,15 +231,14 @@ import type {
 } from "./ports/worker-unit-of-work.ts";
 import type { WorkspaceMcpEgressStore } from "./ports/workspace-mcp-egress.ts";
 import {
-  PRIVATE_UPSTREAM_REFUSALS,
+  createUpstreamMarking,
+  type NetworkedUpstream,
   type PrivateUpstreamGate,
+  type ProxyAsks,
   type ProxyReads,
-  PUBLIC_UPSTREAM_UNDECIDED,
   type PublicUpstreamGate,
   proxyReads,
-  publicDenied,
-  publicDenyAsked,
-  registeredUpstream,
+  publicRegistry,
 } from "./private-upstream.ts";
 import {
   type RestorePlanInput,
@@ -260,6 +262,7 @@ const ATTACHED_ONLY_BINDING = "attached-only";
 
 export {
   HEARTBEAT_STATES,
+  unanswerable,
   WorkerGatewayError,
   type WorkerGatewayStatus,
 } from "./worker-gateway-heartbeat.ts";
@@ -1511,113 +1514,7 @@ export function createWorkerGateway(deps: {
       `The ${what} changed in the catalog since this attempt was claimed`,
     );
   }
-  // A connection registered as private goes out marked, with the
-  // installation's own hosts to deny, or is not granted at all. One judged
-  // public here goes out with them too, to a proxy that reads them.
-  async function marked(
-    upstream: EgressUpstream,
-    network: ConnectionNetwork | undefined,
-    proxy: ProxyReads,
-    session?: { sessionId: string; attemptId: string },
-  ): Promise<EgressUpstream> {
-    const asked = judging(upstream.url, network)
-      ? publicDenyAsked(proxy.publicDeny, deps.privateUpstream)
-      : undefined;
-    const judged = await judgedPublic(upstream.url, network, session);
-    const out = await registeredUpstream(
-      upstream,
-      network,
-      proxy.privateMark,
-      deps.privateUpstream,
-    );
-    if (judged && typeof out === "object") {
-      const fenced = await publicDenied(out, asked);
-      if (typeof fenced === "object") return fenced;
-      heldPublic(fenced, session);
-    }
-    if (typeof out !== "string") return out;
-    if (out === "private_deny_unavailable") {
-      toldHeld(session, "installation_hosts_unavailable");
-    }
-    const outdated = out === "egress_proxy_outdated";
-    throw new WorkerGatewayError(
-      outdated ? 403 : 503,
-      outdated ? "FORBIDDEN" : "BACKEND_UNAVAILABLE",
-      PRIVATE_UPSTREAM_REFUSALS[out],
-      !outdated,
-      undefined,
-      out,
-    );
-  }
-  // A row from before the network column, or from the settings file, is
-  // public unless the operator's private list alone names its host: that
-  // one keeps to the private rules it always had.
-  function judging(
-    url: string,
-    network: ConnectionNetwork | undefined,
-  ): boolean {
-    if (deps.publicUpstream === undefined || network === "private") {
-      return false;
-    }
-    return (
-      network !== undefined ||
-      (deps.privateUpstream !== undefined &&
-        !deps.privateUpstream.operatorListed(url))
-    );
-  }
-  // True when it was judged public.
-  async function judgedPublic(
-    url: string,
-    network: ConnectionNetwork | undefined,
-    session: { sessionId: string; attemptId: string } | undefined,
-  ): Promise<boolean> {
-    const gate = deps.publicUpstream;
-    if (gate === undefined || !judging(url, network)) return false;
-    const judged = await gate.judge(url);
-    if (judged === "public") return true;
-    if (judged === "address_not_allowed") {
-      throw new WorkerGatewayError(
-        403,
-        "FORBIDDEN",
-        "The connection's endpoint resolves to an address it may not reach, such as one of the installation's own",
-        false,
-        undefined,
-        judged,
-      );
-    }
-    heldPublic(judged, session);
-  }
-  function heldPublic(
-    judged: keyof typeof PUBLIC_UPSTREAM_UNDECIDED,
-    session: { sessionId: string; attemptId: string } | undefined,
-  ): never {
-    if (judged === "installation_hosts_pending") toldHeld(session, judged);
-    throw new WorkerGatewayError(
-      503,
-      "BACKEND_UNAVAILABLE",
-      PUBLIC_UPSTREAM_UNDECIDED[judged],
-      true,
-      undefined,
-      judged,
-    );
-  }
-  function toldHeld(
-    session: { sessionId: string; attemptId: string } | undefined,
-    reason: InstallationHostsHeldReason,
-  ): void {
-    if (session === undefined) return;
-    const stuck = deps.publicUpstream?.stuck?.();
-    if (stuck == null) return;
-    void Promise.resolve()
-      .then(() =>
-        deps.onInstallationHostsHeld?.({
-          ...session,
-          cause: stuck.cause,
-          reason,
-        }),
-      )
-      .catch(() => {});
-  }
+  const { marked, heldPublic } = createUpstreamMarking(deps);
   function forgeUnavailable(): never {
     throw new WorkerGatewayError(
       503,
@@ -1644,7 +1541,7 @@ export function createWorkerGateway(deps: {
   async function additionalRepositoryUpstream(
     sessionId: string,
     repositoryId: string,
-  ): Promise<EgressUpstream> {
+  ): Promise<NetworkedUpstream> {
     if (deps.github === undefined) moved("session's repository");
     let issued: GitHubGrant | null;
     try {
@@ -1659,7 +1556,10 @@ export function createWorkerGateway(deps: {
     }
     const entry = own(catalog.repositories, repositoryId);
     if (issued === null || entry === undefined) forgeUnavailable();
-    return repositoryUpstreamOf(entry, issued.gitCredential);
+    return {
+      upstream: repositoryUpstreamOf(entry, issued.gitCredential),
+      network: entry.network,
+    };
   }
 
   // A title request's token, held to the session's budget and connection as
@@ -2136,6 +2036,7 @@ export function createWorkerGateway(deps: {
         case "workspace_mcp_ordered_unsupported":
         case "qualified_extension_names_unsupported":
         case "renamed_extension_plugins_unsupported":
+        case "workspace_restore_unsupported":
           throw new WorkerGatewayError(
             503,
             "BACKEND_UNAVAILABLE",
@@ -2292,6 +2193,7 @@ export function createWorkerGateway(deps: {
             egress_report: { kind: "egress_token", token: reportToken },
             ...(await imagePackages.wanted(request)),
             restore: binding.restore,
+            ...workspaceRestoreOnWire(binding),
             ...restorableOnWire(deps.restorableRuntimes, request, binding),
             // A replay can bind a session that has since spent its budget; its
             // engine gets nothing to spend, and nextInput hands it no turn. An
@@ -2550,13 +2452,15 @@ export function createWorkerGateway(deps: {
     // fence: only a token whose attempt still owns its session reaches one.
     // A GitHub Packages registry also needs the workspace's bot token, which
     // only the allowlist hands out.
-    async authorizePackagesEgress(request: {
-      token: string;
-      registry: PackageRegistry;
-      /** Path and query below the registry; required for GitHub's. */
-      path?: string | undefined;
-      regrant?: boolean | undefined;
-    }): Promise<EgressGrant> {
+    async authorizePackagesEgress(
+      request: {
+        token: string;
+        registry: PackageRegistry;
+        /** Path and query below the registry; required for GitHub's. */
+        path?: string | undefined;
+        regrant?: boolean | undefined;
+      } & ProxyAsks,
+    ): Promise<EgressGrant> {
       const result = await authorizedEgress({
         token: request.token,
         purpose: "packages",
@@ -2617,31 +2521,37 @@ export function createWorkerGateway(deps: {
           { agent_id: packages.agentId, cause: packagesOffCause(packages) },
         );
       }
+      const upstream = await publicRegistry(
+        PUBLIC_PACKAGE_REGISTRIES[
+          request.registry as keyof typeof PUBLIC_PACKAGE_REGISTRIES
+        ],
+        proxyReads(request),
+        deps.privateUpstream,
+      );
+      if (typeof upstream !== "object") {
+        return heldPublic(upstream, {
+          sessionId: result.sessionId,
+          attemptId: result.attemptId,
+        });
+      }
       return {
         session_id: result.sessionId,
         attempt_id: result.attemptId,
-        upstream: {
-          url: PUBLIC_PACKAGE_REGISTRIES[
-            request.registry as keyof typeof PUBLIC_PACKAGE_REGISTRIES
-          ],
-          headers: [],
-        },
+        upstream,
         ...((deps.packagesMinReleaseAgeDays ?? 0) > 0
           ? { min_release_age_days: deps.packagesMinReleaseAgeDays }
           : {}),
       };
     },
 
-    async authorizeEgress(request: {
-      token: string;
-      purpose: "provider" | "repository";
-      /** repository only: another repository than the session's own. */
-      repository_id?: string | undefined;
-      /** provider only: the proxy said it reads the `private` mark. */
-      registeredPrivateUpstream?: boolean | undefined;
-      /** The proxy said it reads a deny list on a public grant. */
-      registeredPublicDeny?: boolean | undefined;
-    }): Promise<EgressGrant> {
+    async authorizeEgress(
+      request: {
+        token: string;
+        purpose: "provider" | "repository";
+        /** repository only: another repository than the session's own. */
+        repository_id?: string | undefined;
+      } & ProxyAsks,
+    ): Promise<EgressGrant> {
       if (request.purpose === "provider") {
         // Before the fence, whose first call closes the claim's replay.
         await settingsCaughtUp();
@@ -2704,6 +2614,23 @@ export function createWorkerGateway(deps: {
           ),
         );
       }
+      // A git host is held to its network's rules by a proxy that keeps to
+      // the marks on every route; an older one keeps to its own lists.
+      const repositoryGrant = async ({
+        upstream,
+        network,
+      }: NetworkedUpstream) => {
+        const proxy = proxyReads(request);
+        const session = {
+          sessionId: result.sessionId,
+          attemptId: result.attemptId,
+        };
+        return grant(
+          proxy.routes
+            ? await marked(upstream, network, proxy, session)
+            : upstream,
+        );
+      };
       const other = request.repository_id;
       // A session started without a repository reaches only the ones it
       // attached.
@@ -2711,13 +2638,13 @@ export function createWorkerGateway(deps: {
         if (other === undefined || result.binding !== ATTACHED_ONLY_BINDING) {
           moved("session's repository");
         }
-        return grant(
+        return repositoryGrant(
           await additionalRepositoryUpstream(result.sessionId, other),
         );
       }
       const { id, url, branch } = result.repository;
       if (other !== undefined && other !== id) {
-        return grant(
+        return repositoryGrant(
           await additionalRepositoryUpstream(result.sessionId, other),
         );
       }
@@ -2751,21 +2678,18 @@ export function createWorkerGateway(deps: {
       if (issued === null) {
         forgeUnavailable();
       }
-      return grant(
-        repositoryUpstreamOf(listedRepository, issued.gitCredential),
-      );
+      return repositoryGrant({
+        upstream: repositoryUpstreamOf(listedRepository, issued.gitCredential),
+        network: listedRepository.network,
+      });
     },
 
     // The judgment route's question: a judgment token stands for one
     // running judgment while the judge holds its lease. Held to the
     // workspace's judgment budget, never a session's.
-    async authorizeJudgmentEgress(request: {
-      token: string;
-      /** The proxy said it reads the `private` mark. */
-      registeredPrivateUpstream?: boolean | undefined;
-      /** The proxy said it reads a deny list on a public grant. */
-      registeredPublicDeny?: boolean | undefined;
-    }): Promise<JudgmentEgressGrant> {
+    async authorizeJudgmentEgress(
+      request: { token: string } & ProxyAsks,
+    ): Promise<JudgmentEgressGrant> {
       const invalid = () =>
         new WorkerGatewayError(
           401,
@@ -2887,14 +2811,13 @@ export function createWorkerGateway(deps: {
 
     // A provider request's grant when its token is a metered call's; null
     // for any other token, which authorizeEgress then judges.
-    authorizeMeteredCallEgress(request: {
-      token: string;
-      /** The proxy's exchange, which the call's token is bound to. */
-      exchange_id?: string | undefined;
-      registeredPrivateUpstream?: boolean | undefined;
-      /** The proxy said it reads a deny list on a public grant. */
-      registeredPublicDeny?: boolean | undefined;
-    }): Promise<MeteredCallEgressGrant | MeteredCallRefused | null> {
+    authorizeMeteredCallEgress(
+      request: {
+        token: string;
+        /** The proxy's exchange, which the call's token is bound to. */
+        exchange_id?: string | undefined;
+      } & ProxyAsks,
+    ): Promise<MeteredCallEgressGrant | MeteredCallRefused | null> {
       return authorizedMeteredEgress(
         request.token,
         request.exchange_id,
@@ -3665,6 +3588,12 @@ export function createWorkerGateway(deps: {
       const service = requireProtocol();
       const state = await work.checkpointStateAtomic({ fence, now: now() });
       if (state.outcome !== "ok") rejected(state);
+      if (request.workspace_only === true) {
+        const input = workspaceOnlyPlan(request, fence.sessionId, state);
+        return restorePlanOnWire(
+          await checkpointInfrastructure(() => service.getRestorePlan(input)),
+        );
+      }
       const result = await checkpointInfrastructure(() =>
         service.getRestorePlan({
           runtime: {

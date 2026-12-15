@@ -13,6 +13,7 @@ import {
   parseRoutineLocalTime,
   parseRoutineTimeZone,
   type RoutineScheduleProblem,
+  routineCounts,
   routineScheduleProblem,
   runsWithinDay,
 } from "./routine-schedule.ts";
@@ -567,5 +568,57 @@ describe("runsWithinDay", () => {
         },
       ),
     );
+  });
+});
+
+describe("routineCounts", () => {
+  const now = Date.parse("2026-12-14T00:30:00.000Z");
+  const at = time("10:00");
+  const daily = { kind: "daily", time: at } as const;
+  const sixHourly = {
+    kind: "every_hours",
+    hours: 6,
+    date: date("2026-12-01"),
+    time: time("00:00"),
+  } as const;
+
+  test("counts the routines on and their runs within a day, literally", () => {
+    const cases: [
+      { state: "on" | "paused" | "deleted"; schedule: RoutineSchedule }[],
+      { on: number; runsWithinDay: number },
+    ][] = [
+      [[], { on: 0, runsWithinDay: 0 }],
+      [[{ state: "on", schedule: daily }], { on: 1, runsWithinDay: 1 }],
+      [
+        [
+          { state: "on", schedule: daily },
+          { state: "on", schedule: sixHourly },
+        ],
+        { on: 2, runsWithinDay: 5 },
+      ],
+      [
+        [
+          { state: "paused", schedule: sixHourly },
+          { state: "deleted", schedule: daily },
+        ],
+        { on: 0, runsWithinDay: 0 },
+      ],
+      [
+        [{ state: "on", schedule: { kind: "weekly", days: [], time: at } }],
+        { on: 1, runsWithinDay: 0 },
+      ],
+      [
+        [{ state: "on", schedule: { kind: "monthly", day: 32, time: at } }],
+        { on: 1, runsWithinDay: 0 },
+      ],
+    ];
+    for (const [routines, counts] of cases) {
+      expect(
+        routineCounts(
+          routines.map((r) => ({ ...r, timeZone: SEOUL })),
+          now,
+        ),
+      ).toEqual(counts);
+    }
   });
 });

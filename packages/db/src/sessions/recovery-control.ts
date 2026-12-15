@@ -49,6 +49,7 @@ import {
   distinctFromEach,
   ranAfter,
 } from "./context-gap.ts";
+import { CONTEXT_RESTART_CLEARED, retiredContext } from "./context-restart.ts";
 import {
   controlClock,
   earliestUnknownTurn,
@@ -820,16 +821,10 @@ async function startFresh(
       leaseEpoch: sql`${sessions.leaseEpoch} + 1`,
       admissionState: "active",
       status: queued > 0 ? "queued" : "idle",
-      contextResetTurnSequence: reset.turnSequence,
-      contextResetCheckpointRevision: reset.retiredCheckpointRevision,
-      checkpointPendingReason: null,
-      checkpointPendingAttemptId: null,
-      // A fallback base is at or below the retired pointer, so it
-      // goes with it.
-      checkpointFallbackRevision: null,
-      checkpointRestoreAttemptId: null,
-      // The failing restore was of a checkpoint that is retired now.
-      ...RESTORE_FAILURES_CLEARED,
+      ...retiredContext(session, reset.turnSequence),
+      // The operator's decision restores nothing, not a workspace either,
+      // and stands in for a restart still asked for.
+      ...CONTEXT_RESTART_CLEARED,
       updatedAt: now,
       workspaceReclaimedAt: null,
     })

@@ -88,6 +88,7 @@ describe("carryInstallationConfig", () => {
         PROVIDER_MAX_RETRIES: "0",
         EXECUTION_WORKSPACE_STOPPED_TTL_SEC: "0",
         EXECUTION_WORKSPACE_PAUSED_TTL_SEC: "3600",
+        WORKER_IDLE_TIMEOUT_SEC: "600",
       },
       memory.store,
     );
@@ -100,6 +101,7 @@ describe("carryInstallationConfig", () => {
       provider_max_retries: 0,
       workspace_stopped_ttl_sec: 0,
       workspace_paused_ttl_sec: 3600,
+      worker_idle_sec: 600,
     });
   });
 
@@ -112,6 +114,19 @@ describe("carryInstallationConfig", () => {
       ),
     ).toEqual({ warnings: [IGNORED] });
     expect(memory.saved).toEqual({ pending_request_ttl_sec: 600 });
+  });
+
+  test("a saved worker idle time wins over the scheduler's old variable", async () => {
+    const memory = memoryStore({ worker_idle_sec: 900 });
+    expect(
+      await carryInstallationConfig(
+        { WORKER_IDLE_TIMEOUT_SEC: "600" },
+        memory.store,
+      ),
+    ).toEqual({
+      warnings: ["Ignored removed settings: WORKER_IDLE_TIMEOUT_SEC"],
+    });
+    expect(memory.saved).toEqual({ worker_idle_sec: 900 });
   });
 
   // What the earlier env parser took (`Number`), so an upgrade keeps it.
@@ -173,13 +188,34 @@ describe("carryInstallationConfig", () => {
     });
   }
 
-  test("an empty workspace TTL is unset, as Compose's ${X:-86400} made it", async () => {
+  test("the packages redirect hosts are carried in as the proxy split them: by comma, blanks dropped", async () => {
+    const memory = memoryStore();
+    expect(
+      await carryInstallationConfig(
+        {
+          EGRESS_PACKAGES_REDIRECT_ALLOWLIST:
+            " objects.example.com:443, ,[FD00::1]:8443,Blobs.Example.COM.:0443",
+        },
+        memory.store,
+      ),
+    ).toEqual({ warnings: [carried("EGRESS_PACKAGES_REDIRECT_ALLOWLIST")] });
+    expect(memory.saved).toEqual({
+      packages_redirect_hosts: [
+        "objects.example.com:443",
+        "[fd00::1]:8443",
+        "blobs.example.com:443",
+      ],
+    });
+  });
+
+  test("an empty workspace TTL or worker idle time is unset, as Compose's ${X:-default} made it", async () => {
     const memory = memoryStore();
     expect(
       await carryInstallationConfig(
         {
           EXECUTION_WORKSPACE_STOPPED_TTL_SEC: "",
           EXECUTION_WORKSPACE_PAUSED_TTL_SEC: "",
+          WORKER_IDLE_TIMEOUT_SEC: "",
         },
         memory.store,
       ),
@@ -212,6 +248,16 @@ describe("carryInstallationConfig", () => {
     ["EXECUTION_WORKSPACE_STOPPED_TTL_SEC", "workspace_stopped_ttl_sec", "-1"],
     ["EXECUTION_WORKSPACE_PAUSED_TTL_SEC", "workspace_paused_ttl_sec", "1.5"],
     ["EXECUTION_WORKSPACE_PAUSED_TTL_SEC", "workspace_paused_ttl_sec", "abc"],
+    ["WORKER_IDLE_TIMEOUT_SEC", "worker_idle_sec", "59"],
+    ["WORKER_IDLE_TIMEOUT_SEC", "worker_idle_sec", "7201"],
+    ["WORKER_IDLE_TIMEOUT_SEC", "worker_idle_sec", "90.5"],
+    ["WORKER_IDLE_TIMEOUT_SEC", "worker_idle_sec", "  "],
+    // The proxy refused to start on an entry with no port.
+    [
+      "EGRESS_PACKAGES_REDIRECT_ALLOWLIST",
+      "packages_redirect_hosts",
+      "objects.example.com",
+    ],
     // Past the console's range, though the earlier parser had no top.
     [
       "EXECUTION_WORKSPACE_STOPPED_TTL_SEC",

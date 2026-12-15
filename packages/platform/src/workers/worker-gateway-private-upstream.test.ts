@@ -69,6 +69,8 @@ function harness(
     stuck?: { cause: string | null } | null;
     /** Run as a token is consumed, after its upstream was judged ahead. */
     onConsume?: (catalog: SessionCatalog) => void;
+    /** The connection's endpoint; INSIDE when left out. */
+    endpoint?: string;
   } = {},
 ) {
   // Each token a grant consumed: a title's claim, a call's bind, a turn
@@ -86,7 +88,7 @@ function harness(
       "conn-1": testConnection({
         provider: {
           kind: "anthropic",
-          endpoint: INSIDE,
+          endpoint: options.endpoint ?? INSIDE,
           auth: {
             kind: "api_key",
             value: "provider-key",
@@ -208,13 +210,17 @@ function harness(
 
 type Gateway = ReturnType<typeof harness>["gateway"];
 // What the proxy says it reads: the private mark, or that and a deny list
-// on a public grant too.
-type Reads = boolean | "public-deny";
+// on a public grant too, or those and the marks on every route.
+type Reads = boolean | "public-deny" | "routes";
 const readsOf = (reads: Reads | undefined) =>
   reads === undefined
     ? {}
-    : reads === "public-deny"
-      ? { registeredPrivateUpstream: true, registeredPublicDeny: true }
+    : reads === "public-deny" || reads === "routes"
+      ? {
+          registeredPrivateUpstream: true,
+          registeredPublicDeny: true,
+          ...(reads === "routes" ? { registeredUpstreamRoutes: true } : {}),
+        }
       : { registeredPrivateUpstream: reads };
 const session = (gateway: Gateway, reads?: Reads) =>
   gateway.authorizeEgress({
@@ -623,6 +629,45 @@ describe("a connection judged public, for a proxy that reads a deny list on it",
         },
       ]);
     }
+  });
+
+  test("for a proxy that keeps to the marks on every route, an https one is marked public_https with the hosts; an older proxy is sent no mark", async () => {
+    const OUTSIDE = "https://llm.example.com";
+    const made = () =>
+      harness({
+        network: "public",
+        endpoint: OUTSIDE,
+        publicJudge: () => "public",
+      });
+    const marked = {
+      url: OUTSIDE,
+      headers: [["x-api-key", "provider-key"]] as Array<[string, string]>,
+      allow: "public_https" as const,
+      deny: OWN,
+    };
+    for (const ask of [session, title, call, turnCall]) {
+      expect((await ask(made().gateway, "routes")).upstream).toEqual(marked);
+      // Without the feature name the mark would be dropped and the
+      // proxy's own lists decide, as before.
+      const { allow: _, ...unmarked } = marked;
+      expect((await ask(made().gateway, "public-deny")).upstream).toEqual(
+        unmarked,
+      );
+    }
+    // Plain http is never marked public: the proxy's lists keep it.
+    const plain = harness({
+      network: "public",
+      judgeNetwork: "public",
+      publicJudge: () => "public",
+    });
+    expect((await session(plain.gateway, "routes")).upstream).toEqual({
+      ...UNMARKED,
+      deny: OWN,
+    });
+    expect((await judgment(plain.gateway, "routes")).upstream).toEqual({
+      ...JUDGE,
+      deny: OWN,
+    });
   });
 
   test("an unjudged row stays as it was, and a private one keeps its private mark", async () => {

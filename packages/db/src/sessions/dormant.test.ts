@@ -36,7 +36,7 @@ function everyFact(): TimeRuleFacts[] {
 }
 
 /**
- * The transition table of docs/architecture/state-machines.md, a row each,
+ * The dormant-session transition table, a row each,
  * written apart from the verdict: the first row a session matches wins.
  */
 const TABLE: [

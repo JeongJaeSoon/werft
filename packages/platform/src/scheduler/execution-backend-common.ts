@@ -169,7 +169,6 @@ export type WorkerEnvironmentSettings = {
   egressProxyUrl: string;
   gatewayUrl: string;
   homeDir: string;
-  idleTimeoutSeconds?: number;
   logLevel?: string;
   objectStore: { bucket: string; region: string };
   stopTimeoutSeconds: number;
@@ -178,7 +177,7 @@ export type WorkerEnvironmentSettings = {
 
 type WorkerEnvironmentIntent = Pick<
   LaunchIntent,
-  "executionId" | "generation" | "sessionId"
+  "executionId" | "generation" | "sessionId" | "idleTimeoutSeconds"
 > & {
   resources?: Pick<LaunchIntent["resources"], "workerLimits">;
 };
@@ -221,8 +220,8 @@ export function workerEnvironmentTail(
     [ENV.objectRegion, settings.objectStore.region],
     [ENV.stopGrace, String(settings.stopTimeoutSeconds)],
   ];
-  if (settings.idleTimeoutSeconds !== undefined) {
-    entries.push([ENV.idleTimeout, String(settings.idleTimeoutSeconds)]);
+  if (intent.idleTimeoutSeconds !== undefined) {
+    entries.push([ENV.idleTimeout, String(intent.idleTimeoutSeconds)]);
   }
   if (workerLimits !== undefined) {
     entries.push(

@@ -23,6 +23,7 @@ import {
   Skeleton,
   Switch,
   Text,
+  Textarea,
   Link as TextLink,
 } from "@werft-ai/ui";
 import {
@@ -53,6 +54,7 @@ type NumberKey = Exclude<
   | "session_archive_dry_run"
   | "session_cleanup_after_days"
   | "turn_yield_enabled"
+  | "packages_redirect_hosts"
 >;
 type Enforce = InstallationConfig["workspace_enforce"]["value"];
 type DaysEntry = InstallationConfig["session_archive_after_days"];
@@ -69,10 +71,17 @@ type Drafts = Partial<
     workspace_enforce: Enforce;
     session_archive_dry_run: boolean;
     turn_yield_enabled: boolean;
+    packages_redirect_hosts: string;
   }
 >;
 /** One row of the form: a number limit's name, or one of the others. */
-type Row = NumberLimit["name"] | "yield" | "enforce" | "archive" | "cleanup";
+type Row =
+  | NumberLimit["name"]
+  | "yield"
+  | "enforce"
+  | "archive"
+  | "cleanup"
+  | "redirects";
 /** A control that carries its own error: the archive row has two. */
 type Field = Row | "archiveMode";
 
@@ -84,6 +93,7 @@ export type NumberLimit = {
     | "turn"
     | "stall"
     | "retries"
+    | "idle"
     | "cost"
     | "tokens"
     | "share"
@@ -139,6 +149,15 @@ export const NUMBER_LIMITS: readonly NumberLimit[] = [
     min: 0,
     aboveMin: false,
     max: 10,
+    whole: true,
+  },
+  {
+    key: "worker_idle_sec",
+    name: "idle",
+    env: "WORKER_IDLE_TIMEOUT_SEC",
+    min: 60,
+    aboveMin: false,
+    max: 7200,
     whole: true,
   },
   {
@@ -252,6 +271,22 @@ function daysOf(
 export const archiveDaysOf = (text: string) => daysOf(ARCHIVE_DAYS, text);
 export const cleanupDaysOf = (text: string) => daysOf(CLEANUP_DAYS, text);
 
+export const REDIRECTS_ENV = "EGRESS_PACKAGES_REDIRECT_ALLOWLIST";
+export const REDIRECT_HOSTS_MAX = 256;
+const HOST_PORT =
+  /^(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?):(\d{1,5})$/;
+
+/** The hosts, one `host:port` a line (or comma), blanks dropped; else null. */
+export function redirectHostsOf(text: string): string[] | null {
+  const hosts = text.split(/[\s,]+/).filter((entry) => entry !== "");
+  if (hosts.length > REDIRECT_HOSTS_MAX) return null;
+  const valid = hosts.every((entry) => {
+    const port = Number(HOST_PORT.exec(entry)?.[1] ?? 0);
+    return port >= 1 && port <= 65_535;
+  });
+  return valid ? hosts : null;
+}
+
 /** The cleanup's period; an API older than the key answers without it. */
 const cleanupOf = (config: InstallationConfig): DaysEntry | undefined =>
   "session_cleanup_after_days" in config
@@ -301,6 +336,7 @@ const ROWS: readonly Row[] = [
   "enforce",
   "archive",
   "cleanup",
+  "redirects",
 ];
 const ROW_OF = Object.fromEntries([
   ...NUMBER_LIMITS.map((limit) => [limit.key, limit.name]),
@@ -309,6 +345,7 @@ const ROW_OF = Object.fromEntries([
   ["session_archive_after_days", "archive"],
   ["session_archive_dry_run", "archive"],
   ["session_cleanup_after_days", "cleanup"],
+  ["packages_redirect_hosts", "redirects"],
 ]) as Record<string, Row | undefined>;
 
 /** The rows of these keys, in the form's order. */
@@ -386,6 +423,20 @@ function pendingOf(
       patch.session_cleanup_after_days = cleanupDays;
     }
   }
+  // An older API answers without it, as with the number limits above.
+  const redirects = config.packages_redirect_hosts;
+  if (redirects !== undefined) {
+    const hosts = redirectHostsOf(
+      drafts.packages_redirect_hosts ?? redirects.value.join("\n"),
+    );
+    if (hosts === null) invalid.push("redirects");
+    else if (
+      hosts.join("\n") !== redirects.value.join("\n") ||
+      redirects.blocked
+    ) {
+      patch.packages_redirect_hosts = hosts;
+    }
+  }
   return { patch, invalid };
 }
 
@@ -433,6 +484,9 @@ function Limits({
         min: range.min,
         max: new Intl.NumberFormat(locale).format(range.max),
       });
+    }
+    if (row === "redirects") {
+      return t("limits.redirects.invalid", { max: REDIRECT_HOSTS_MAX });
     }
     // A choice or a switch is never invalid here; only the server refuses.
     if (row === "enforce" || row === "archiveMode" || row === "yield") {
@@ -619,6 +673,18 @@ function Limits({
             error={errors.cleanup}
             controlRef={controlOf("cleanup")}
             onChange={(text) => change({ session_cleanup_after_days: text })}
+          />
+        )}
+        {config.packages_redirect_hosts === undefined ? null : (
+          <RedirectsRow
+            entry={config.packages_redirect_hosts}
+            typed={
+              drafts.packages_redirect_hosts ??
+              config.packages_redirect_hosts.value.join("\n")
+            }
+            error={errors.redirects}
+            controlRef={controlOf("redirects")}
+            onChange={(text) => change({ packages_redirect_hosts: text })}
           />
         )}
       </div>
@@ -1141,6 +1207,68 @@ function CleanupRow({
             { value: daysText(entry.default) },
           ),
           t("limits.cleanup.applies"),
+        ]}
+      />
+      <FieldError id={`${id}-error`}>{error}</FieldError>
+    </FormRow>
+  );
+}
+
+/** Where a registry's redirect and a repository's LFS file are fetched from. */
+function RedirectsRow({
+  entry,
+  typed,
+  error,
+  controlRef,
+  onChange,
+}: {
+  readonly entry: InstallationConfig["packages_redirect_hosts"];
+  readonly typed: string;
+  readonly error: string | undefined;
+  readonly controlRef: Ref<HTMLTextAreaElement>;
+  readonly onChange: (text: string) => void;
+}) {
+  const { t } = useI18n();
+  const id = useId();
+  return (
+    <FormRow
+      label={t("limits.redirects.title")}
+      hint={t("limits.redirects.hint")}
+    >
+      {entry.blocked ? (
+        <Blocked
+          id={`${id}-blocked`}
+          env={REDIRECTS_ENV}
+          refused={t("limits.redirects.refused")}
+        />
+      ) : null}
+      <Textarea
+        ref={controlRef}
+        name="packages_redirect_hosts"
+        rows={3}
+        spellCheck={false}
+        autoCapitalize="off"
+        value={typed}
+        aria-label={t("limits.redirects.label")}
+        aria-invalid={error !== undefined || undefined}
+        aria-describedby={describedBy(
+          entry.blocked && `${id}-blocked`,
+          `${id}-notes`,
+          error !== undefined && `${id}-error`,
+        )}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      <Notes
+        id={`${id}-notes`}
+        lines={[
+          t("limits.redirects.detail"),
+          t(
+            entry.saved || entry.blocked
+              ? "limits.defaultIs"
+              : "limits.defaultApplies",
+            { value: t("limits.redirects.none") },
+          ),
+          t("limits.redirects.applies"),
         ]}
       />
       <FieldError id={`${id}-error`}>{error}</FieldError>

@@ -25,6 +25,7 @@ import {
   createPostgresMemberStore,
   createPostgresPendingRequests,
 } from "./index.ts";
+import { createPostgresRoutineStore } from "./routines/routine-store.ts";
 import * as schema from "./schema.ts";
 import {
   agentReleases,
@@ -35,6 +36,7 @@ import {
   linkedAccounts,
   memberships,
   pendingRequests,
+  slackInstallations,
   turns,
   users,
   workspaces,
@@ -48,6 +50,7 @@ import {
   joinFixtureTeam,
 } from "./testing/fixture-team.ts";
 import { allowFor, allowOf } from "./testing/member-manage-allow.ts";
+import { routineInput } from "./testing/routines.ts";
 import {
   fixtureRelease,
   releaseSpecColumns,
@@ -1006,6 +1009,69 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
       );
       await revocationWaits(held(creator), () =>
         setDisabled(owner, creator, true),
+      );
+    }, 30_000);
+
+    test("a routine's stop and its delete wait for an input of its run", async () => {
+      const ws = await workspace();
+      const speaker = await person(ws);
+      const { agentId, releaseId } = await agentRelease(ws);
+      const sessionId = await session(speaker, releaseId);
+      const installationId = randomUUID();
+      await db.insert(slackInstallations).values({
+        id: installationId,
+        workspaceId: ws,
+        appId: `A${installationId.slice(0, 8)}`,
+        teamId: "T0",
+      });
+      const routines = createPostgresRoutineStore(db);
+      // A routine of the agent that is on, and the caller its run writes as.
+      const run = async () => {
+        const routine = await routines.create(
+          routineInput({
+            workspaceId: ws,
+            agentId,
+            installationId,
+            sessionId,
+          }),
+        );
+        const caller: Caller = {
+          ownerId: ws,
+          actor: {
+            principal: { kind: "installation", id: installationId },
+            userId: null,
+            workspaceId: ws,
+            apiKeyId: null,
+            agentId,
+            routineId: routine.id,
+          },
+          subject: {
+            principal: {
+              kind: "installation",
+              id: installationId,
+              owner_id: ws,
+              workspace_id: ws,
+              scopes: ["sessions:read", "sessions:write"],
+            },
+            surface: {
+              kind: "slack",
+              agent_id: agentId,
+              routine_id: routine.id,
+            },
+          },
+          requestId: randomUUID(),
+        };
+        return { routineId: routine.id, caller };
+      };
+      const stopped = await run();
+      await revocationWaits(
+        append(stopped.caller, sessionId, undefined, HOLD),
+        () => routines.pause(stopped.routineId, "person"),
+      );
+      const deleted = await run();
+      await revocationWaits(
+        append(deleted.caller, sessionId, undefined, HOLD),
+        () => routines.remove(deleted.routineId),
       );
     }, 30_000);
 

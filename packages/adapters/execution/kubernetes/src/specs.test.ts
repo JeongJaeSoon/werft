@@ -137,24 +137,27 @@ describe("worker Pod", () => {
     );
   });
 
-  test("the operator's idle lifetime reaches the worker, and none is set without one", () => {
-    const envOf = (idleTimeoutSeconds?: number) =>
-      (
-        podFor(
-          idleTimeoutSeconds === undefined
-            ? config
-            : { ...config, idleTimeoutSeconds },
-          intent,
-          "secret-name",
-          "fingerprint",
-          PROXY_ADDRESS,
-        ) as PodShape
-      ).spec.containers[0]?.env.find((e) => e.name === ENV.idleTimeout);
-    expect(envOf(600)).toEqual({
-      name: "WORKER_IDLE_TIMEOUT_SEC",
-      value: "600",
-    });
-    expect(envOf()).toBeUndefined();
+  test("the idle time its launch carries reaches the worker, none without one, and the stamp leaves it out", () => {
+    const podOf = (idleTimeoutSeconds?: number) =>
+      podFor(
+        config,
+        idleTimeoutSeconds === undefined
+          ? intent
+          : { ...intent, idleTimeoutSeconds },
+        "secret-name",
+        "fingerprint",
+        PROXY_ADDRESS,
+      ) as PodShape;
+    const idleOf = (shape: PodShape) =>
+      shape.spec.containers[0]?.env.filter((e) => e.name === ENV.idleTimeout);
+    expect(idleOf(podOf(600))).toEqual([
+      { name: "WORKER_IDLE_TIMEOUT_SEC", value: "600" },
+    ]);
+    expect(idleOf(podOf())).toEqual([]);
+    expect(podOf(600).metadata.annotations).toEqual(
+      podOf(900).metadata.annotations,
+    );
+    expect(podOf(600).metadata.labels).toEqual(podOf(900).metadata.labels);
   });
 
   test("asks no DNS server and finds the proxy in its hosts file", () => {

@@ -44,6 +44,7 @@ const CONFIG: InstallationConfig = {
   workspace_enforce: unsaved("warn" as const),
   max_turn_seconds: unsaved(3600),
   provider_max_retries: unsaved(2),
+  worker_idle_sec: unsaved(1800),
   session_archive_after_days: unsaved(180),
   session_archive_dry_run: unsaved(true),
   session_cleanup_after_days: unsaved(0),
@@ -65,6 +66,7 @@ const CONFIG: InstallationConfig = {
   conversation_cells: unsaved(16),
   task_proposal_open_sec: unsaved(86_400),
   task_proposals_closed_per_pass: unsaved(50),
+  packages_redirect_hosts: unsaved([] as string[]),
   session_archive: { available: false, reason: "unversioned" },
 };
 

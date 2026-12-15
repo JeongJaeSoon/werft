@@ -200,7 +200,7 @@ async function rolloutReceipts() {
   return rows;
 }
 
-// docs/architecture/state-machines.md, 4. rollout 스위치: every cell of the
+// The rollout switch machine: every cell of the
 // value held × the value asked × who asks, each on an agent of its own in one
 // database. A revoked install varies across the cells and is asked about by
 // none of them.
@@ -530,7 +530,7 @@ async function endReasonOf(id: string) {
   return rows[0]?.end_reason;
 }
 
-// docs/architecture/state-machines.md, 4. rollout 스위치: what leaving on cancels.
+// The rollout switch machine: what leaving on cancels.
 describe("lowering from on", () => {
   test("a turn cancelled before it was queued is never queued, and its outcome reads as rollout_lowered", async () => {
     await set("shadow");
@@ -669,7 +669,7 @@ async function threadLines() {
 
 const OFF_EN = SLACK_NOTICE_MESSAGES.en.rolloutLowered;
 
-// docs/architecture/state-machines.md, 4. rollout 스위치: the line a thread of
+// The rollout switch machine: the line a thread of
 // cancelled turns is told.
 describe("telling the threads of cancelled turns", () => {
   beforeEach(async () => {
@@ -991,7 +991,7 @@ describe("agents as the switch holds them", () => {
   });
 });
 
-// docs/architecture/state-machines.md, 개인 대화 설정.
+// The personal conversation setting machine.
 describe("the agent's one-to-one conversations", () => {
   const principalOf = (userId: string): Principal => ({
     ownerId: ws.id,

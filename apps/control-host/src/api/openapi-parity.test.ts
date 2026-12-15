@@ -19,6 +19,7 @@ import type {
   AgentWorkspaceMcpService,
   ApiKeyService,
   AuditLogService,
+  AuthorizationPolicy,
   ConversationTurnListService,
   CredentialBindingService,
   DirectMessageReadService,
@@ -47,6 +48,7 @@ import type {
   PendingRequestService,
   PullRequestService,
   PushRequestService,
+  RoutineService,
   SessionAchievementService,
   SessionAttributionService,
   SessionCleanupAdminService,
@@ -54,6 +56,7 @@ import type {
   SessionOutputService,
   SessionService,
   SessionShareService,
+  SessionStops,
   SettingsConsoleService,
   SettingsDocumentService,
   SkillRepositoryService,
@@ -105,6 +108,7 @@ import { registerPullRequestRoutes } from "./routes/action/pull-requests.ts";
 import { registerPushRequestRoutes } from "./routes/action/push-requests.ts";
 import { registerAgentRoutes } from "./routes/agents/agents.ts";
 import { registerDmSettingsRoutes } from "./routes/agents/dm-settings.ts";
+import { registerRoutineRoutes } from "./routes/agents/routines.ts";
 import { registerAgentWorkspaceMcpRoutes } from "./routes/extensions/mcp/agent-mcp.ts";
 import { registerWorkspaceMcpServerRoutes } from "./routes/extensions/mcp/workspace-mcp-servers.ts";
 import { registerSkillRepositoryRoutes } from "./routes/extensions/skills/skill-repositories.ts";
@@ -142,6 +146,7 @@ import { registerSessionOutputRoutes } from "./routes/sessions/outputs.ts";
 import { registerPauseRoutes } from "./routes/sessions/pause.ts";
 import { registerPendingRoutes } from "./routes/sessions/pending.ts";
 import { registerReceiptRoutes } from "./routes/sessions/receipts.ts";
+import { registerRestartRoutes } from "./routes/sessions/restart.ts";
 import { registerSessionCleanupRoutes } from "./routes/sessions/session-cleanups.ts";
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
 import { registerTimelineRoutes } from "./routes/sessions/timeline.ts";
@@ -217,6 +222,12 @@ function apiApp() {
       registerPushRequestRoutes(router, {} as PushRequestService);
       registerPullRequestRoutes(router, {} as PullRequestService);
       registerInterruptRoutes(router, {} as InterruptService);
+      registerRestartRoutes(
+        router,
+        {} as AuthorizationPolicy,
+        {} as SessionStops,
+        {} as InterruptService,
+      );
       registerMemberRoutes(router, {} as MemberService, {} as InviteService);
       registerAgentRoutes(router, {} as AgentService);
       registerAgentIdentityRoutes(router, {
@@ -236,6 +247,7 @@ function apiApp() {
       registerMemoryRefusalRoutes(router, {} as MemoryRefusalListService);
       registerMemoryAccessRoutes(router, {} as MemoryAccessService);
       registerDmSettingsRoutes(router, {} as DmSettingsService);
+      registerRoutineRoutes(router, {} as RoutineService);
       registerSlackInstructionsHeadRoutes(
         router,
         {} as InstructionsHeadService,

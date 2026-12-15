@@ -15,6 +15,8 @@ export interface CatalogRepositoryRow {
   version: number;
   created_at: string;
   updated_at: string;
+  /** Its git host's network, where one is written: `readCatalog` only. */
+  network?: "public" | "private" | undefined;
 }
 
 interface RepositoryWrite {

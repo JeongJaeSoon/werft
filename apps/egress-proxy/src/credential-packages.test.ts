@@ -120,6 +120,7 @@ describe("the packages route", () => {
   function authorizer(
     registryUrl: string,
     headers: Array<[string, string]> = [],
+    grantMore: Record<string, unknown> = {},
   ): { url: string; asked: Array<Record<string, unknown>> } {
     const asked: Array<Record<string, unknown>> = [];
     const server = Bun.serve({
@@ -138,6 +139,7 @@ describe("the packages route", () => {
               session_id: "sess-packages",
               attempt_id: "att-packages",
               upstream: { url: registryUrl, headers },
+              ...grantMore,
             })
           : new Response("no", { status: 401 });
       },
@@ -462,6 +464,94 @@ describe("the packages route", () => {
       reason: "destination is not allowlisted",
     });
     expect(elsewhere.seen).toHaveLength(0);
+  });
+
+  describe("a grant that names where its redirects go", () => {
+    const redirectRefusal = async (
+      redirectHosts: unknown,
+      to: { host: string; port: number },
+    ) => {
+      const registry = upstream(
+        () =>
+          new Response(null, {
+            status: 302,
+            headers: { location: `https://${to.host}:${to.port}/blobs/x.tgz` },
+          }),
+      );
+      const auth = authorizer(`http://registry.test:${registry.port}`, [], {
+        redirect_hosts: redirectHosts,
+      });
+      const { server, logged } = proxy(
+        auth.url,
+        registry.port,
+        // This proxy's own list names the host the registry sends to.
+        [{ host: to.host, port: to.port }],
+        [],
+        {
+          publicRedirect: [{ host: to.host, port: to.port }],
+          resolve: async (host) =>
+            host === "registry.test" ? ["127.0.0.1"] : ["93.184.215.22"],
+          // Public, but this proxy's own: refused before any dial.
+          selfAddresses: () => ["127.0.0.1", "93.184.215.22"],
+        },
+      );
+      const response = await fetch(
+        `http://127.0.0.1:${server.port}/packages/npm/left-pad/-/left-pad-1.3.0.tgz`,
+        { headers: { authorization: `Bearer ${PACKAGES_TOKEN}` } },
+      );
+      return {
+        status: response.status,
+        registryAsked: registry.seen.length,
+        reason: logged
+          .map((entry) => JSON.parse(entry))
+          .find(
+            (entry) =>
+              entry.message === "Credential route denied" &&
+              entry.fields?.redirect === true,
+          )?.fields?.reason,
+      };
+    };
+
+    test("follows to a host it names, under the public rules, whatever this proxy's list says", async () => {
+      expect(
+        await redirectRefusal(["cdn.test:8443"], {
+          host: "cdn.test",
+          port: 8443,
+        }),
+      ).toEqual({
+        status: 502,
+        registryAsked: 1,
+        reason: "93.184.215.22 is this proxy's own",
+      });
+    });
+
+    test("follows to no host it leaves out, even one on this proxy's list; an empty list, to none", async () => {
+      for (const named of [["other.test:443"], []]) {
+        expect(
+          await redirectRefusal(named, { host: "cdn.test", port: 8443 }),
+        ).toEqual({
+          status: 502,
+          registryAsked: 1,
+          reason: "destination is not allowlisted",
+        });
+      }
+    });
+
+    test("a list it cannot read is a grant it cannot keep to", async () => {
+      for (const named of [
+        "cdn.test:8443",
+        ["cdn.test"],
+        ["cdn.test:0"],
+        [8443],
+        Array.from({ length: 257 }, (_, i) => `h${i}.test:443`),
+      ]) {
+        const { status, registryAsked } = await redirectRefusal(named, {
+          host: "cdn.test",
+          port: 8443,
+        });
+        expect([named, status, registryAsked]).toEqual([named, 503, 0]);
+      }
+    });
   });
 
   test("a revalidation's 304 reaches the client, and HEAD reads too", async () => {

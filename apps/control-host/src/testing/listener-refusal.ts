@@ -1,4 +1,5 @@
 import { expect } from "bun:test";
+import type { ApiErrorCode } from "@werft-ai/contracts";
 import { createLogger, type LogRecord } from "@werft-ai/observability";
 import { errorOf } from "./api-error.ts";
 
@@ -9,6 +10,28 @@ export function recordingLogger() {
     sinks: [{ write: (record) => void records.push(record) }],
   });
   return { logger, records };
+}
+
+const REQUEST_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+/**
+ * The `error` an egress authorizer answers with, as {@link errorOf} reads
+ * it: no retry and no details unless the test names them, and a request id
+ * made for this one answer.
+ */
+export function authorizerError(error: {
+  code: ApiErrorCode;
+  message: string;
+  retryable?: boolean;
+  details?: unknown;
+}) {
+  return {
+    retryable: false,
+    details: null,
+    ...error,
+    request_id: expect.stringMatching(REQUEST_ID),
+  };
 }
 
 /**

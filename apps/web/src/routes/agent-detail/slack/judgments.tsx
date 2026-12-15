@@ -234,6 +234,24 @@ export function SlackJudgments({
                 ].join(" · ")}
               </Text>
             ) : null}
+            {data.shadow_speech &&
+            (data.shadow_speech.speak > 0 ||
+              data.shadow_speech.quiet_called > 0) ? (
+              <Text variant="sub">
+                {[
+                  t("slack.judgments.shadowSpeak", {
+                    count: data.shadow_speech.speak,
+                  }),
+                  t("slack.judgments.shadowSpeakCalled", {
+                    count: data.shadow_speech.speak_called,
+                  }),
+                  t("slack.judgments.shadowQuietCalled", {
+                    count: data.shadow_speech.quiet_called,
+                  }),
+                  t("slack.judgments.shadowSpeechHint"),
+                ].join(" · ")}
+              </Text>
+            ) : null}
             <GridTable
               aria-label={t("slack.judgments.byChannel")}
               columns={CHANNEL_COLUMNS}

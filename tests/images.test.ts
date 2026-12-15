@@ -995,6 +995,16 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     }
   });
 
+  test("migrate carries the packages redirect hosts as the proxy reads them", () => {
+    const services = layeredServices<ComposeService>(LOCAL_LAYERS);
+    const proxy = services["egress-proxy"];
+    const key = "EGRESS_PACKAGES_REDIRECT_ALLOWLIST";
+    expect(proxy?.environment?.[key]).toBe(`\${${key}:-}`);
+    expect(services.migrate?.environment?.[key]).toBe(
+      proxy?.environment?.[key],
+    );
+  });
+
   test("migrate reads the trace collector's address as the api does, and none of its other trace settings", () => {
     const { api, migrate } = layeredServices<ComposeService>(LOCAL_LAYERS);
     for (const key of [
@@ -3628,16 +3638,16 @@ describe("compose layers", () => {
     expect(LOCAL_LAYERS).not.toContain(DATADOG_OVERLAY);
     expect(TEST_OPS_LAYERS).not.toContain(DATADOG_OVERLAY);
     const overlay = composeServices(DATADOG_OVERLAY);
-    for (const service of [
-      "api",
-      "scheduler",
-      "reconciler",
-      "egress-proxy",
-      "postgres",
-    ]) {
+    for (const [service, tagged] of [
+      ["api", "werft-api"],
+      ["scheduler", "werft-scheduler"],
+      ["reconciler", "werft-reconciler"],
+      ["egress-proxy", "werft-egress-proxy"],
+      ["postgres", "postgres"],
+    ] as const) {
       expect(overlay[service]?.labels).toEqual(
         expect.objectContaining({
-          "com.datadoghq.tags.service": service,
+          "com.datadoghq.tags.service": tagged,
           "com.datadoghq.tags.env": expect.stringContaining("${DD_ENV:"),
           "com.datadoghq.tags.version":
             expect.stringContaining("${DD_VERSION:"),

@@ -727,6 +727,9 @@ export const authorizationSurfaceSchema = z
     // The Slack bot user whose direct mention this is. It names no person:
     // the agent's allow list is read again instead of a linked account.
     slack_bot_user_id: opaqueIdSchema.optional(),
+    // The routine whose run this is. It names no person and no bot: the
+    // routine is read again, and its agent is who acts.
+    routine_id: z.uuid().optional(),
   })
   .strict()
   .superRefine((surface, ctx) => {
@@ -737,6 +740,7 @@ export const authorizationSurfaceSchema = z
       "agent_id",
       "channel_id",
       "slack_bot_user_id",
+      "routine_id",
     ] as const) {
       if (surface[key] !== undefined) {
         ctx.addIssue({

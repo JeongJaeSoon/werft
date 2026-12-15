@@ -1,0 +1,87 @@
+import {
+  agentIdParamsSchema,
+  createRoutineRequestSchema,
+  deleteRoutineResponseSchema,
+  getRoutineQuerySchema,
+  listRoutinesResponseSchema,
+  previewRoutineRequestSchema,
+  routineCountsSchema,
+  routineDetailSchema,
+  routineIdParamsSchema,
+  routineReceiptResponseSchema,
+} from "@werft-ai/contracts";
+import type { RoutineService } from "@werft-ai/platform";
+import {
+  type ApiRouter,
+  apiRoute,
+  jsonWithSchema,
+  parseJsonBody,
+} from "../../app.ts";
+import {
+  requireIdempotencyKey,
+  requireParams,
+  requireQuery,
+} from "../errors.ts";
+
+export function registerRoutineRoutes(
+  router: ApiRouter,
+  service: RoutineService,
+) {
+  apiRoute(router, "listAgentRoutines", async (context) => {
+    const params = requireParams(context, agentIdParamsSchema);
+    const listed = await service.list(context.get("caller"), params.id);
+    return jsonWithSchema(context, listRoutinesResponseSchema, listed);
+  });
+
+  apiRoute(router, "previewAgentRoutine", async (context) => {
+    const params = requireParams(context, agentIdParamsSchema);
+    const body = await parseJsonBody(context, previewRoutineRequestSchema);
+    const counts = await service.preview(
+      context.get("caller"),
+      params.id,
+      body,
+    );
+    return jsonWithSchema(context, routineCountsSchema, counts);
+  });
+
+  apiRoute(router, "createAgentRoutine", async (context) => {
+    const params = requireParams(context, agentIdParamsSchema);
+    const key = requireIdempotencyKey(context);
+    const body = await parseJsonBody(context, createRoutineRequestSchema);
+    const made = await service.create(context.get("caller"), params.id, {
+      idempotencyKey: key,
+      body,
+    });
+    return jsonWithSchema(
+      context,
+      routineReceiptResponseSchema,
+      made.response,
+      made.created ? 201 : 200,
+    );
+  });
+
+  apiRoute(router, "getRoutine", async (context) => {
+    const params = requireParams(context, routineIdParamsSchema);
+    const query = requireQuery(context, getRoutineQuerySchema);
+    const detail = await service.get(context.get("caller"), params.id, query);
+    return jsonWithSchema(context, routineDetailSchema, detail);
+  });
+
+  apiRoute(router, "pauseRoutine", async (context) => {
+    const params = requireParams(context, routineIdParamsSchema);
+    const paused = await service.pause(context.get("caller"), params.id);
+    return jsonWithSchema(context, routineReceiptResponseSchema, paused);
+  });
+
+  apiRoute(router, "resumeRoutine", async (context) => {
+    const params = requireParams(context, routineIdParamsSchema);
+    const resumed = await service.resume(context.get("caller"), params.id);
+    return jsonWithSchema(context, routineReceiptResponseSchema, resumed);
+  });
+
+  apiRoute(router, "deleteRoutine", async (context) => {
+    const params = requireParams(context, routineIdParamsSchema);
+    const deleted = await service.remove(context.get("caller"), params.id);
+    return jsonWithSchema(context, deleteRoutineResponseSchema, deleted);
+  });
+}

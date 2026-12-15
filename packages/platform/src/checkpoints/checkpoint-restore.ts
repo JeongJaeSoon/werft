@@ -47,6 +47,7 @@ export function checkpointRestore(core: CheckpointCore) {
     { runtime, alternates, restorable }: RestoreRuntime,
     protect: () => Promise<void> | undefined,
     fallback?: RestoreFallback,
+    workspaceOnly = false,
   ): Promise<RestorePlanResult> {
     const codec = own(codecs, manifest.engine);
     if (codec === undefined) {
@@ -56,10 +57,14 @@ export function checkpointRestore(core: CheckpointCore) {
         reason: `no codec for checkpoint engine: ${manifest.engine}`,
       };
     }
-    const compatibility = codec.validateCompatibility(
-      manifest,
-      runtimeFor(manifest, runtime, alternates, restorable),
-    );
+    // A workspace is no engine's: only a conversation to resume holds the
+    // runtime asking to the one that wrote it.
+    const compatibility = workspaceOnly
+      ? { status: "compatible" as const }
+      : codec.validateCompatibility(
+          manifest,
+          runtimeFor(manifest, runtime, alternates, restorable),
+        );
     // Judged on the newest intact revision only. Walking further back past
     // an incompatible one would make how much history a session loses
     // depend on which runtime happens to ask.
@@ -114,6 +119,13 @@ export function checkpointRestore(core: CheckpointCore) {
       sessionId: string;
       /** As for requestCheckpoint: the caller's fenced snapshot, when it has one. */
       pointer?: CheckpointPointer | null;
+      /**
+       * The plan is for the checkpoint's workspace alone, its conversation
+       * given up: any runtime may have it, and a damaged checkpoint is
+       * reported, never stood in for by an earlier one, whose workspace
+       * would be an older state nobody was told of.
+       */
+      workspaceOnly?: true;
     }): Promise<RestorePlanResult> {
       const pointer: CheckpointPointer | null =
         input.pointer === undefined
@@ -141,8 +153,14 @@ export function checkpointRestore(core: CheckpointCore) {
         // none of it, and is held before any worker is told to download it.
         // The pointer keeps saying it was not, so the next restore hashes it
         // again: restore does not write the pointer.
-        return restoreFrom(verdict.manifest, pointer, asked, () =>
-          protection === "locked" ? holdAll(pinned.unheld()) : undefined,
+        return restoreFrom(
+          verdict.manifest,
+          pointer,
+          asked,
+          () =>
+            protection === "locked" ? holdAll(pinned.unheld()) : undefined,
+          undefined,
+          input.workspaceOnly,
         );
       }
       const unavailable = (reason: string): RestorePlanResult => ({
@@ -150,7 +168,11 @@ export function checkpointRestore(core: CheckpointCore) {
         code: "CHECKPOINT_UNAVAILABLE",
         reason,
       });
-      if (!("damaged" in verdict) || maxRestoreFallbacks === 0) {
+      if (
+        !("damaged" in verdict) ||
+        maxRestoreFallbacks === 0 ||
+        input.workspaceOnly
+      ) {
         return unavailable(verdict.reason);
       }
       const skipped: RestoreFallbackSkip[] = [

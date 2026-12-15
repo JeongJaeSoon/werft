@@ -50,6 +50,17 @@ export const TURN_YIELD_AFTER_SEC_DEFAULT = 1800;
 /** Read by nothing; kept with its key until the contract drops it. */
 export const CONVERSATION_CELLS_DEFAULT = 8;
 
+/** `host:port`, or `[address]:port`, as the egress proxy's lists write one. */
+const hostPortSchema = z
+  .string()
+  .regex(
+    /^(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?):\d{1,5}$/,
+  )
+  .refine((value) => {
+    const port = Number(value.slice(value.lastIndexOf(":") + 1));
+    return port >= 1 && port <= 65_535;
+  }, "port must be 1 to 65535");
+
 /**
  * The settings of the whole installation an owner keeps in the console, by
  * key. `env` is the variable they were read from before: migrate carries it
@@ -108,6 +119,16 @@ export const INSTALLATION_CONFIG = {
     env: "PROVIDER_MAX_RETRIES",
     schema: z.number().int().min(0).max(PROVIDER_MAX_RETRIES_MAX),
     default: 2,
+  },
+  /**
+   * How long a worker with no input waits before it ends and gives its room
+   * back. A worker is started with it and keeps it; a change reaches the
+   * next launch, and never makes a running worker one to replace.
+   */
+  worker_idle_sec: {
+    env: "WORKER_IDLE_TIMEOUT_SEC",
+    schema: z.number().int().min(60).max(7200),
+    default: 1800,
   },
   /**
    * Days a session stays idle before its events move into held objects;
@@ -319,6 +340,18 @@ export const INSTALLATION_CONFIG = {
     schema: z.number().int().min(1).max(10_000),
     default: 50,
   },
+  /**
+   * Where a package registry's redirect, or a repository's LFS object, may be
+   * fetched from: the egress proxy follows one only to a host:port here, with
+   * nothing the grant added. Sent on those grants to a proxy that reads it;
+   * an older proxy keeps to its own variable. Its bound is the proxy's on a
+   * grant's lists.
+   */
+  packages_redirect_hosts: {
+    env: "EGRESS_PACKAGES_REDIRECT_ALLOWLIST",
+    schema: z.array(hostPortSchema).max(256),
+    default: [] as string[],
+  },
 } as const;
 
 /** The env variable a key was read from before, if it ever was. */
@@ -382,6 +415,7 @@ export const installationConfigEntriesSchema = z
     workspace_enforce: entrySchema(rule("workspace_enforce")),
     max_turn_seconds: entrySchema(rule("max_turn_seconds")),
     provider_max_retries: entrySchema(rule("provider_max_retries")),
+    worker_idle_sec: entrySchema(rule("worker_idle_sec")),
     session_archive_after_days: entrySchema(rule("session_archive_after_days")),
     session_archive_dry_run: entrySchema(rule("session_archive_dry_run")),
     session_cleanup_after_days: entrySchema(rule("session_cleanup_after_days")),
@@ -415,6 +449,7 @@ export const installationConfigEntriesSchema = z
     task_proposals_closed_per_pass: entrySchema(
       rule("task_proposals_closed_per_pass"),
     ),
+    packages_redirect_hosts: entrySchema(rule("packages_redirect_hosts")),
   } satisfies Record<InstallationConfigKey, z.ZodType>)
   .strict();
 
@@ -443,6 +478,7 @@ export const updateInstallationConfigRequestSchema = z
     workspace_enforce: rule("workspace_enforce").optional(),
     max_turn_seconds: rule("max_turn_seconds").optional(),
     provider_max_retries: rule("provider_max_retries").optional(),
+    worker_idle_sec: rule("worker_idle_sec").optional(),
     session_archive_after_days: rule("session_archive_after_days").optional(),
     session_archive_dry_run: rule("session_archive_dry_run").optional(),
     session_cleanup_after_days: rule("session_cleanup_after_days").optional(),
@@ -474,6 +510,7 @@ export const updateInstallationConfigRequestSchema = z
     task_proposals_closed_per_pass: rule(
       "task_proposals_closed_per_pass",
     ).optional(),
+    packages_redirect_hosts: rule("packages_redirect_hosts").optional(),
   } satisfies Record<InstallationConfigKey, z.ZodType>)
   .strict();
 

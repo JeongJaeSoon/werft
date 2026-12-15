@@ -315,6 +315,11 @@ export type RepositoryCredential =
   | { kind: "github_app"; registered: true };
 export type CatalogRepository = Omit<CatalogRepositoryConfig, "auth"> & {
   auth: RepositoryCredential;
+  /**
+   * Its git host's network where the row says one, as a connection's: not
+   * part of what a binding hashes, so writing it moves no session.
+   */
+  network?: ConnectionNetwork | undefined;
 };
 export type CredentialRef = { stored: string };
 

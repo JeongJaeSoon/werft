@@ -1126,6 +1126,7 @@ integration("the managing team on PostgreSQL", () => {
             role: "member",
             keyAgentId: null,
             slackBotUserId: null,
+            routineId: null,
           },
           { workspaceId, place, agentId, requesterUserId: idOf(owner) },
         ),

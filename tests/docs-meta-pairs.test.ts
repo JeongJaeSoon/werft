@@ -76,7 +76,7 @@ const tree: Root = {
   name: "docs",
   children: [
     page("/en"),
-    folder("Get started", [page("/en/getting-started/install")]),
+    folder("Get started", [page("/en/getting-started/quickstart")]),
     folder("Sessions", [page("/en/sessions/start")]),
     page("/en/observability"),
     folder("Run", [
@@ -85,7 +85,7 @@ const tree: Root = {
         // The loader turns the meta's `index` entry into the first child.
         page("/en/run-server/self-hosting"),
         { type: "separator", name: "Trial" },
-        page("/en/run-server/self-hosting/try-kind"),
+        page("/en/run-server/self-hosting/try-locally"),
         { type: "separator", name: "Prep" },
         page("/en/run-server/self-hosting/access"),
         { type: "separator", name: "Install" },

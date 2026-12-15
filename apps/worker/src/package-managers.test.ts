@@ -65,12 +65,28 @@ describe("packageManagerFiles", () => {
     );
   });
 
+  test("pip reads PyPI's index through the route, trusting the route's http host alone", () => {
+    expect(packageManagerFiles(ROUTE, "tok").pip).toBe(
+      [
+        "[global]",
+        "index-url = http://werft:tok@egress-proxy:3129/packages/pypi/simple/",
+        "trusted-host = egress-proxy:3129",
+        "",
+      ].join("\n"),
+    );
+    // Over https pip checks the certificate; nothing is trusted unchecked.
+    expect(
+      packageManagerFiles("https://egress-proxy:3129", "tok").pip,
+    ).not.toContain("trusted-host");
+  });
+
   test("a token that would break a URL is escaped", () => {
     const files = packageManagerFiles(ROUTE, "a@b/c");
     expect(files.bundler).toContain(
       "http://werft:a%40b%2Fc@egress-proxy:3129/packages/rubygems",
     );
     expect(files.go).toContain("/packages/go/_token/a%40b%2Fc\n");
+    expect(files.pip).toContain("http://werft:a%40b%2Fc@egress-proxy:3129/");
   });
 
   test("GitHub owners send their scopes and Gemfile sources to the GitHub routes", () => {

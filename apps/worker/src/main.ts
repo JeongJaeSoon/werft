@@ -1,10 +1,11 @@
 import { lstat, mkdir } from "node:fs/promises";
 import { WORKER_EXIT_LEASE_LOST } from "@werft-ai/contracts";
 import { removedTimerSettingsWarning } from "@werft-ai/contracts/settings";
+import { imageVersion } from "@werft-ai/observability";
 
 import { createWorkerHost } from "./composition.ts";
 import { type WorkerEnvironment, workerConfigFromEnv } from "./config.ts";
-import { createConsoleLogger, imageVersion } from "./console-logger.ts";
+import { createConsoleLogger, WORKER_SERVICE } from "./console-logger.ts";
 import { denySameUserInspection } from "./process-hardening.ts";
 import type { WorkerHost, WorkerRunSummary } from "./worker-host.ts";
 import type { WorkspaceLimitEvidence } from "./workspace-limit-mode.ts";
@@ -37,6 +38,7 @@ export async function main(
   await verifyWorkspace(config.runtime.cwd);
   const logger = createConsoleLogger({
     level: environment.LOG_LEVEL,
+    service: WORKER_SERVICE,
     version: imageVersion(environment),
   });
   const ignored = removedTimerSettingsWarning(environment);

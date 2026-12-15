@@ -2567,6 +2567,65 @@ describe("WorkerGateway", () => {
     expect(seen).toEqual([null]);
   });
 
+  test("restorePlan for a workspace alone plans the pointer a restart kept, and none where the session keeps none", async () => {
+    const pointer = {
+      committedAt: new Date("2026-09-23T00:00:00Z"),
+      manifestRef: "sessions/s/checkpoints/0000000000/att_1/m.json",
+      manifestSha256: "a".repeat(64),
+      revision: 0,
+      turnId: "1",
+    };
+    const seen: unknown[] = [];
+    const gatewayOver = (kept: boolean) =>
+      createWorkerGateway({
+        work: work({
+          async checkpointStateAtomic() {
+            return {
+              outcome: "ok",
+              pointer,
+              // Retired: no conversation is restored from it.
+              restorable: false,
+              ...(kept ? { workspaceRestore: true as const } : {}),
+              pendingReason: null,
+            };
+          },
+          // A workspace plan is no resume: nothing of one is failed or
+          // recorded for it.
+          failResumeAtomic: unimplemented,
+          recordRestoreBaseAtomic: unimplemented,
+        }),
+        catalog: { connections: {}, repositories: {} },
+        checkpoints: acceptAllCheckpoints,
+        checkpointProtocol: {
+          requestCheckpoint: unimplemented,
+          async getRestorePlan(input) {
+            seen.push({
+              pointer: input.pointer?.revision ?? null,
+              workspaceOnly: input.workspaceOnly,
+            });
+            return { status: "none" };
+          },
+        },
+        options: {
+          sessionBudget: { costUsd: 1_000, tokens: null },
+          leaseTtlMs: 30_000,
+        },
+      });
+    const asked = {
+      ...scope,
+      runtime: fingerprint,
+      workspace_only: true as const,
+    };
+
+    await gatewayOver(true).restorePlan(principal, asked);
+    await gatewayOver(false).restorePlan(principal, asked);
+
+    expect(seen).toEqual([
+      { pointer: 0, workspaceOnly: true },
+      { pointer: null, workspaceOnly: true },
+    ]);
+  });
+
   test("restorePlan judges with the earlier builds the configured images of the worker's build name", async () => {
     const asked: unknown[] = [];
     const builds: unknown[] = [];
@@ -3255,6 +3314,7 @@ describe("authorizeEgress", () => {
       connections: { [TEST_CONNECTION_ID]: provider },
       repositories: { app: repository },
     },
+    more: Partial<Parameters<typeof createWorkerGateway>[0]> = {},
   ) {
     const asked: Array<{ tokenHash: Uint8Array; purpose: string }> = [];
     const cuts: Array<{
@@ -3289,9 +3349,96 @@ describe("authorizeEgress", () => {
         sessionBudget: { costUsd: 1_000, tokens: null },
         leaseTtlMs: 30_000,
       },
+      ...more,
     });
     return { asked, cuts, instance };
   }
+
+  describe("a repository's git host and the marks", () => {
+    const OWN = ["api", "postgres", "172.20.0.3"];
+    const lib: CatalogRepository = {
+      url: "https://ghe.lan:8443/team/lib.git",
+      branch: "main",
+      auth: { kind: "github_app", registered: true },
+      network: "private",
+    };
+    const judged: string[] = [];
+    const gates = {
+      privateUpstream: {
+        deny: async () => OWN,
+        operatorListed: () => false,
+      },
+      publicUpstream: {
+        judge: async (url: string) => {
+          judged.push(url);
+          return "public" as const;
+        },
+      },
+    };
+    const ROUTES = {
+      registeredPrivateUpstream: true,
+      registeredPublicDeny: true,
+      registeredUpstreamRoutes: true,
+    };
+    const ask = (
+      reads: Partial<typeof ROUTES>,
+      repositoryId?: string,
+      own: CatalogRepository = repository,
+    ) =>
+      authorizer(
+        granted(repositoryBinding("app", repository)),
+        {
+          connections: { [TEST_CONNECTION_ID]: provider },
+          repositories: { app: own, lib },
+        },
+        gates,
+      )
+        .instance.authorizeEgress({
+          token: "tok",
+          purpose: "repository",
+          ...(repositoryId === undefined
+            ? {}
+            : { repository_id: repositoryId }),
+          ...reads,
+        })
+        .then(({ upstream: { url, allow, deny } }) => ({ url, allow, deny }));
+
+    test("for a proxy that keeps to the marks on every route, a host with no network is judged public and one carried as private goes private", async () => {
+      judged.length = 0;
+      expect(await ask(ROUTES)).toEqual({
+        url: repository.url,
+        allow: "public_https",
+        deny: OWN,
+      });
+      expect(judged).toEqual([repository.url]);
+      // Another repository the release lets the session work on.
+      expect(await ask(ROUTES, "lib")).toEqual({
+        url: lib.url,
+        allow: "private",
+        deny: OWN,
+      });
+      // The session's own, carried after its claim: the same entry still.
+      expect(
+        await ask(ROUTES, undefined, { ...repository, network: "private" }),
+      ).toEqual({ url: repository.url, allow: "private", deny: OWN });
+    });
+
+    test("an older proxy is sent no mark and nothing is judged", async () => {
+      judged.length = 0;
+      const older = {
+        registeredPrivateUpstream: true,
+        registeredPublicDeny: true,
+      };
+      for (const repositoryId of [undefined, "lib"]) {
+        expect(await ask(older, repositoryId)).toEqual({
+          url: repositoryId === undefined ? repository.url : lib.url,
+          allow: undefined,
+          deny: undefined,
+        });
+      }
+      expect(judged).toEqual([]);
+    });
+  });
 
   test("a model taken off the list is still granted to the attempt running on it, a connection that is gone is cut with the reason written", async () => {
     // The turn the attempt holds runs to its end; the session's next claim

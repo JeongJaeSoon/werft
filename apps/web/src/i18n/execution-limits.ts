@@ -79,6 +79,20 @@ export const executionLimitsKo = {
     "저장하면 그 뒤에 띄우는 작업자부터 적용됩니다. 쉬고 있는 작업자는 바로 내리고, 턴을 돌고 있는 작업자는 그 턴을 받을 때의 값으로 마친 뒤 내립니다. 세션은 다음에 작업자를 받을 때 새 값을 씁니다.",
   "limits.retries.invalid": "0부터 {max}까지의 정수를 적으세요.",
   "limits.retries.saved": "재시도 횟수를 저장했습니다.",
+  "limits.idle.title": "쉬는 작업자",
+  "limits.idle.hint":
+    "입력이 없는 작업자가 끝나기 전에 기다리는 시간입니다. 그동안 작업자는 실행 자리를 쥐고 있습니다.",
+  "limits.idle.detail":
+    "지나면 작업자가 끝나고 자리를 돌려줍니다. 세션은 다음 입력이 오면 새 작업자로 저장한 곳에서 이어 갑니다. 턴이 열린 작업자는 내리지 않습니다.",
+  "limits.idle.label": "쉬는 작업자 대기 시간 (초)",
+  "limits.idle.unit": "초",
+  "limits.idle.value": "{value}초",
+  "limits.idle.refused":
+    "새 작업자를 띄우지 않습니다. 떠 있는 작업자는 뜰 때 받은 값으로 계속 돕니다.",
+  "limits.idle.applies":
+    "저장하면 다음에 뜨는 작업자부터 적용됩니다. 떠 있는 작업자는 뜰 때 받은 값을 쓰고, 그 때문에 내리지 않습니다.",
+  "limits.idle.invalid": "60부터 {max}까지의 정수(초)를 적으세요.",
+  "limits.idle.saved": "쉬는 작업자 대기 시간을 저장했습니다.",
   "limits.cost.title": "세션 비용",
   "limits.cost.hint": "세션 하나가 쓸 수 있는 모델 비용입니다.",
   "limits.cost.detail":
@@ -283,6 +297,19 @@ export const executionLimitsKo = {
   "limits.cleanup.confirmSpared":
     "알림 뒤 스레드에 말을 걸거나, 사람의 답을 기다리거나, 지금 도는 세션은 지우지 않습니다.",
   "limits.cleanup.confirm": "켜기",
+  "limits.redirects.title": "패키지 다운로드 주소",
+  "limits.redirects.hint":
+    "패키지 저장소가 파일을 넘겨주는 주소와 저장소의 LFS 파일이 있는 주소 중 받아 올 곳입니다.",
+  "limits.redirects.detail":
+    "패키지 저장소가 다른 주소로 넘기거나 저장소의 LFS 파일이 다른 주소에 있으면, 여기 적은 공개 주소에서만 받아 옵니다. 적지 않은 주소와 사설 주소에서는 받지 않고, 자격 증명은 함께 보내지 않습니다.",
+  "limits.redirects.label": "패키지 다운로드 주소 (한 줄에 호스트:포트 하나)",
+  "limits.redirects.none": "없음",
+  "limits.redirects.refused":
+    "패키지 저장소가 넘겨주는 주소와 LFS 파일을 어디에서도 받아 오지 않습니다.",
+  "limits.redirects.applies": "저장하면 몇 초 안에 다음 요청부터 적용됩니다.",
+  "limits.redirects.invalid":
+    "한 줄에 하나씩 호스트:포트(예: cdn.example.com:443)를 {max}개까지 적으세요.",
+  "limits.redirects.saved": "패키지 다운로드 주소를 저장했습니다.",
   "limits.archive.unavailable.object_store_disabled":
     "API의 오브젝트 스토리지 설정으로 보면 이 설치는 세션 기록을 보관하지 않습니다. 오브젝트 스토리지가 꺼져 있습니다(CHECKPOINT_OBJECT_STORE=disabled). 값은 저장해 둘 수 있고, 보관할 수 있게 된 뒤의 실행부터 씁니다.",
   "limits.archive.unavailable.unversioned":
@@ -368,6 +395,20 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
       "A save applies to workers started after it. An idle worker is stopped at once; one in a turn finishes that turn under the value it took it with, then stops. The session takes the new value with its next worker.",
     "limits.retries.invalid": "Enter a whole number from 0 to {max}.",
     "limits.retries.saved": "Saved the retries.",
+    "limits.idle.title": "Idle worker",
+    "limits.idle.hint":
+      "How long a worker with no input waits before it ends. It keeps its execution slot until then.",
+    "limits.idle.detail":
+      "Past it, the worker ends and gives its slot back. The session goes on from where it was saved, on a new worker, when its next input arrives. A worker with a turn open is never stopped.",
+    "limits.idle.label": "Idle worker wait (seconds)",
+    "limits.idle.unit": "seconds",
+    "limits.idle.value": "{value} seconds",
+    "limits.idle.refused":
+      "no new worker starts; a running worker keeps the value it started with.",
+    "limits.idle.applies":
+      "A save applies from the next worker that starts. A running worker keeps the value it started with and is not stopped for it.",
+    "limits.idle.invalid": "Enter a whole number of seconds from 60 to {max}.",
+    "limits.idle.saved": "Saved the idle worker wait.",
     "limits.cost.title": "Session cost",
     "limits.cost.hint": "The model cost one session may spend.",
     "limits.cost.detail":
@@ -575,6 +616,20 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.cleanup.confirmSpared":
       "A session spoken to in its thread after the notice, waiting for a person's answer, or running now is not deleted.",
     "limits.cleanup.confirm": "Turn on",
+    "limits.redirects.title": "Package download hosts",
+    "limits.redirects.hint":
+      "Where a package registry's redirect and a repository's LFS files may be fetched from.",
+    "limits.redirects.detail":
+      "When a package registry redirects, or a repository keeps its LFS files on another host, they are fetched only from the public hosts listed here. Unlisted and private hosts are never reached, and no credential goes along.",
+    "limits.redirects.label": "Package download hosts (one host:port per line)",
+    "limits.redirects.none": "none",
+    "limits.redirects.refused":
+      "Package registry redirects and LFS files are fetched from nowhere.",
+    "limits.redirects.applies":
+      "Saved values apply to the next request within seconds.",
+    "limits.redirects.invalid":
+      "Enter one host:port per line (for example cdn.example.com:443), up to {max}.",
+    "limits.redirects.saved": "Package download hosts saved.",
     "limits.archive.unavailable.object_store_disabled":
       "By the API's object store settings, this installation does not archive session events: the object store is off (CHECKPOINT_OBJECT_STORE=disabled). The values can still be saved, and apply from the first run after archiving becomes possible.",
     "limits.archive.unavailable.unversioned":
@@ -661,6 +716,20 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
       "保存すると、そのあとに起動する worker から適用されます。待機中の worker はすぐに止め、ターン中の worker はそのターンを受けたときの値で終えてから止めます。セッションは次に worker を受けるときに新しい値を使います。",
     "limits.retries.invalid": "0 から {max} までの整数を入力してください。",
     "limits.retries.saved": "再試行の回数を保存しました。",
+    "limits.idle.title": "休んでいる worker",
+    "limits.idle.hint":
+      "入力のない worker が終わるまで待つ時間です。その間 worker は実行の枠を確保したままです。",
+    "limits.idle.detail":
+      "過ぎると worker は終わり、枠を返します。セッションは次の入力が来たときに新しい worker で保存した所から続けます。ターンが開いている worker は止めません。",
+    "limits.idle.label": "休んでいる worker の待ち時間 (秒)",
+    "limits.idle.unit": "秒",
+    "limits.idle.value": "{value} 秒",
+    "limits.idle.refused":
+      "新しい worker を起動しません。起動中の worker は起動したときの値で動き続けます。",
+    "limits.idle.applies":
+      "保存すると次に起動する worker から適用されます。起動中の worker は起動したときの値を使い、そのために止めることはありません。",
+    "limits.idle.invalid": "60 から {max} までの整数 (秒) を入力してください。",
+    "limits.idle.saved": "休んでいる worker の待ち時間を保存しました。",
     "limits.cost.title": "セッションの費用",
     "limits.cost.hint": "1 つのセッションが使えるモデルの費用です。",
     "limits.cost.detail":
@@ -877,6 +946,21 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.cleanup.confirmSpared":
       "お知らせの後にスレッドで話しかけられたセッション、人の返答を待つセッション、いま動いているセッションは削除しません。",
     "limits.cleanup.confirm": "オンにする",
+    "limits.redirects.title": "パッケージのダウンロード先",
+    "limits.redirects.hint":
+      "パッケージレジストリのリダイレクト先とリポジトリの LFS ファイルを取得できる場所です。",
+    "limits.redirects.detail":
+      "パッケージレジストリが別の場所へリダイレクトしたとき、またはリポジトリの LFS ファイルが別の場所にあるときは、ここに書いた公開アドレスからだけ取得します。書いていないアドレスとプライベートアドレスには接続せず、認証情報も送りません。",
+    "limits.redirects.label":
+      "パッケージのダウンロード先(1 行に host:port を 1 つ)",
+    "limits.redirects.none": "なし",
+    "limits.redirects.refused":
+      "パッケージレジストリのリダイレクト先と LFS ファイルをどこからも取得しません。",
+    "limits.redirects.applies":
+      "保存すると数秒以内に次のリクエストから適用されます。",
+    "limits.redirects.invalid":
+      "1 行に 1 つずつ host:port(例: cdn.example.com:443)を {max} 個まで書いてください。",
+    "limits.redirects.saved": "パッケージのダウンロード先を保存しました。",
     "limits.archive.unavailable.object_store_disabled":
       "API の object store の設定から見ると、このインストールはセッション記録を保管しません。object store が無効です (CHECKPOINT_OBJECT_STORE=disabled)。値は保存しておけ、保管できるようになったあとの実行から使います。",
     "limits.archive.unavailable.unversioned":

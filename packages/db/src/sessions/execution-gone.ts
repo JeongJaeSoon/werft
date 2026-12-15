@@ -676,7 +676,12 @@ export async function judgeExitSettlement(
     !closed && unresolved.length === 0 && activeNow
       ? await contextCoverage(tx, session)
       : null;
-  const contextLost = coverage !== null && contextGap(session, coverage);
+  // Not under a restart a person asked for: the turns this worker left
+  // uncovered are the context given up, which the next claim writes off.
+  const contextLost =
+    coverage !== null &&
+    session.contextRestartRequestedAt === null &&
+    contextGap(session, coverage);
   // The worker claimed and ended before it was ready for input: its
   // restore never reported ready, or it never asked for input
   // . Without counting it the session goes straight back in
