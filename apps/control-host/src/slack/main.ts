@@ -181,6 +181,18 @@ export async function slackWaitMs(
 }
 
 /**
+ * What one inbox pass runs by: how long a task's reply is waited for, from the
+ * console, or null while it cannot be read (nothing is judged on a time nobody
+ * chose).
+ */
+export async function slackInboxPassSettings(
+  config: Pick<InstallationConfigSource, "get">,
+): Promise<{ taskReplyWaitMs: number | null }> {
+  const wait = await slackWaitMs(config, "slack_task_reply_wait_sec");
+  return { taskReplyWaitMs: wait.ms };
+}
+
+/**
  * Whether this pass lets closed sessions' threads go, by the console's
  * `slack_close_links`. While it cannot be read no link closes and `unread`
  * holds why: the rest of the pass runs, then the pass fails on it, and a
@@ -875,7 +887,7 @@ export async function main(
     // The pass's one read of the console's settings: the inbox's wait now,
     // the outbox's hold and switch from the same.
     const config = installationConfigOf(db, logger);
-    const replyWait = await slackWaitMs(config, "slack_task_reply_wait_sec");
+    const { taskReplyWaitMs } = await slackInboxPassSettings(config);
     const catalog = slackCatalog(db, environment);
     await catalog.refresh();
     const outbox = createPostgresSlackOutboxStore(db, {
@@ -896,7 +908,7 @@ export async function main(
           notices: createOutboxSlackNoticeSink(outbox),
           catalog,
           audienceCache,
-          taskReplyWaitMs: replyWait.ms,
+          taskReplyWaitMs,
         }),
       ),
       logger,

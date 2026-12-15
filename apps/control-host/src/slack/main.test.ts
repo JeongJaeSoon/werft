@@ -21,6 +21,7 @@ import { installationConfigOf } from "../wiring/installation-config.ts";
 import {
   main,
   slackCloseLinks,
+  slackInboxPassSettings,
   slackOutboxPass,
   slackOutboxPassSettings,
   slackRepositoryViews,
@@ -272,6 +273,41 @@ describe("slackCloseLinks", () => {
         },
       },
     ]);
+  });
+});
+
+describe("slackInboxPassSettings", () => {
+  test("the reply wait is the saved reply seconds and the hold is the saved hold seconds, each from its own key", async () => {
+    const client = await migratedPGlite();
+    try {
+      const db = drizzle(client, { schema }) as unknown as Database;
+      const store = createPostgresInstallationConfigStore(db);
+      await store.importValue("slack_input_hold_sec", 120);
+      await store.importValue("slack_task_reply_wait_sec", 45);
+      const logger = createLogger({ sinks: [] });
+      const config = installationConfigOf(db, logger);
+      expect(await slackInboxPassSettings(config)).toEqual({
+        taskReplyWaitMs: 45_000,
+      });
+      expect(
+        (await slackOutboxPassSettings(config, slackRoleSettings(), logger))
+          .inputHoldMs,
+      ).toBe(120_000);
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("a reply wait that cannot be read is none", async () => {
+    expect(
+      await slackInboxPassSettings({
+        get: async () => {
+          throw new InstallationConfigUnavailableError(
+            "slack_task_reply_wait_sec",
+          );
+        },
+      }),
+    ).toEqual({ taskReplyWaitMs: null });
   });
 });
 
