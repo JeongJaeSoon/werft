@@ -1692,7 +1692,11 @@ describe("a settlement by the operator's own rates", () => {
       changed_at: SET_AT,
     },
   });
-  const byOwn = { costUsd: 0.7, pricedBy: "admin", ratesSetAt: SET_AT };
+  const byOwn = {
+    costUsd: 0.7,
+    pricedBy: "admin",
+    ratesSetAt: SET_AT,
+  } as const;
 
   test("a model only the operator prices settles at its rates, on either network", () => {
     for (const network of ["public", "private"] as const) {
@@ -1810,7 +1814,7 @@ describe("a settlement by the operator's own rates", () => {
       });
     const settled = (asked: string, answered: string) =>
       priceSettledUsage(call(answered), asked, "public", named(asked));
-    const TABLE = { costUsd: 3, pricedBy: "table" };
+    const TABLE = { costUsd: 3, pricedBy: "table" } as const;
 
     test("openrouter/anthropic/claude-sonnet-5, which no table or snapshot prices: the rates, else the table the answer names", () => {
       const asked = "openrouter/anthropic/claude-sonnet-5";

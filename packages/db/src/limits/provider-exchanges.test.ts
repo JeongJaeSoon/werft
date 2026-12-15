@@ -7,6 +7,7 @@ import {
   type CallNetwork,
   chargeSettledUsage,
   type HeldSpend,
+  type ModelRateBook,
   PRICE_VERSION,
   type ProviderUsage,
   reservationCostUsd,
@@ -1340,6 +1341,7 @@ describe("a model nothing prices", () => {
       unmetered: boolean;
       requestModel: string | null;
       network: CallNetwork;
+      rates: ModelRateBook;
     }[] = [];
     return createPostgresWorkerUnitOfWork(db)
       .recordProviderUsageAtomic({

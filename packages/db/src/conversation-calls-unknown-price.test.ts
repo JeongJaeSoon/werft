@@ -15,6 +15,7 @@ import {
   conversationIdSchema,
   conversationTopicIdSchema,
   conversationTurnIdSchema,
+  modelRatesSchema,
   type SpecSource,
 } from "@werft-ai/contracts";
 import {
@@ -380,8 +381,8 @@ describe("a conversation call and a model of unknown price, by account and month
       billingOverrides: {
         [UNPRICED]: {
           billing: "per_token",
-          rates: { input: "0.5", output: "2" },
-          changed_by: userId,
+          rates: modelRatesSchema.parse({ input: "0.5", output: "2" }),
+          changed_by: null,
           changed_at: "2026-12-15T10:00:00Z",
         },
       },
