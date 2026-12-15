@@ -3004,6 +3004,13 @@
       "when": 1797337978951,
       "tag": "0523_conversation_follow_ups",
       "breakpoints": true
+    },
+    {
+      "idx": 524,
+      "version": "7",
+      "when": 1797340485167,
+      "tag": "0524_operator_rate_priced_by",
+      "breakpoints": true
     }
   ]
 }

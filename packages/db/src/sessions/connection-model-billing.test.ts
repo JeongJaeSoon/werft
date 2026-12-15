@@ -36,6 +36,8 @@ import {
   users,
   workspaces,
 } from "../schema.ts";
+import { settleEndedAttemptExchanges } from "./ended-attempt-exchanges.ts";
+import { createPostgresInstallationSettingsStore } from "./installation-settings.ts";
 import { createPostgresSettingsDocumentStore } from "./settings-document.ts";
 
 // Neither price table nor the LiteLLM snapshot names it.
@@ -643,7 +645,8 @@ describe("an operator's own rates for a model no price table names", () => {
           connection_id: "lite-internal",
           model: UNLISTED,
           billing: "per_token",
-          previous: "none",
+          // Charged by the rates it drops, not as a model nothing prices.
+          previous: "per_token",
           previous_rates: { input: "1.5", output: "6", cache_read: "0.15" },
         },
         by: owner.userId,
@@ -807,6 +810,190 @@ describe("an operator's own rates for a model no price table names", () => {
     expect(await overrides("lite-internal")).toEqual(before);
     expect(before).toMatchObject({
       [UNLISTED]: { rates: { input: "1.5", output: "6", cache_read: "0.15" } },
+    });
+  });
+});
+
+describe("a call of a model the operator gave rates", () => {
+  // On callU: $0.50 in and $2 out per million make $0.70.
+  const RATES = { input: "0.5", output: "2" } as never;
+  const rated = async (id: string, network: "private" | "public") => {
+    await made(id, {
+      endpoint: network === "private" ? RELAY : "https://llm.example.com",
+      network,
+      models: [UNLISTED],
+    });
+    expect(
+      await store().setConnectionModelBilling(
+        id,
+        { model: UNLISTED, billing: "per_token", rates: RATES },
+        owner,
+      ),
+    ).toMatchObject({ outcome: "done" });
+    const set = (await overrides(id)) as Record<string, { changed_at: string }>;
+    return `admin@${set[UNLISTED]?.changed_at}`;
+  };
+  const versions = async (exchangeId: string) => {
+    const [row] = await db
+      .select({
+        pricedBy: providerUsage.pricedBy,
+        priceVersion: providerUsage.priceVersion,
+      })
+      .from(providerUsage)
+      .where(eq(providerUsage.exchangeId, exchangeId));
+    return row;
+  };
+
+  test("on a public endpoint opens, reserves and settles at the rates, recording them and when they were set", async () => {
+    await made("lite-public", {
+      endpoint: "https://llm.example.com",
+      network: "public",
+      models: [UNLISTED],
+    });
+    const before = await sessionOn("lite-public", false);
+    expect(
+      await createProviderExchangeLedger(db, {
+        admits: async () => admitsReservations({ costUsd: 25, tokens: null }),
+      }).open({
+        exchangeId: randomUUID(),
+        ...before,
+        reserve: callU(UNLISTED),
+      }),
+    ).toMatchObject({
+      outcome: "budget_exceeded",
+      limit: "unknown_price_tokens",
+    });
+
+    const version = await rated("lite-rated", "public");
+    expect(version).toMatch(/^admin@\d{4}-\d{2}-\d{2}T/);
+    const who = await sessionOn("lite-rated", false);
+    const exchangeId = await opened(who, UNLISTED);
+    const [open] = await db
+      .select({
+        pricedBy: providerExchanges.pricedBy,
+        priceVersion: providerExchanges.priceVersion,
+      })
+      .from(providerExchanges)
+      .where(eq(providerExchanges.exchangeId, exchangeId));
+    expect(open).toEqual({ pricedBy: "admin", priceVersion: version });
+    expect(await reported(who, exchangeId, UNLISTED)).toEqual({
+      costUsd: 0.7,
+      pricedBy: "admin",
+      adminZeroed: false,
+    });
+    expect(await versions(exchangeId)).toEqual({
+      pricedBy: "admin",
+      priceVersion: version,
+    });
+  });
+
+  test("an answer naming a model the table prices dearer settles at the table and records the table", async () => {
+    await rated("lite-rated", "public");
+    const who = await sessionOn("lite-rated", false);
+    const exchangeId = await opened(who, UNLISTED);
+    expect(await reported(who, exchangeId, "claude-sonnet-5")).toEqual(CHARGED);
+    expect(await versions(exchangeId)).toEqual({
+      pricedBy: "table",
+      priceVersion: PRICE_VERSION,
+    });
+  });
+
+  test("an open on a budget account holds the reserve the rates price there, $1.25 + $0.20, and the same open again replays it", async () => {
+    await rated("lite-rated", "public");
+    const who = await sessionOn("lite-rated", false);
+    const ledger = createProviderExchangeLedger(db, {
+      admits: async () => admitsReservations({ costUsd: 25, tokens: null }),
+    });
+    const budget: BudgetChoice = {
+      rootKind: "user",
+      owner: { kind: "user", userId: owner.userId },
+    };
+    const open = {
+      exchangeId: randomUUID(),
+      ...who,
+      reserve: callU(UNLISTED),
+      budget,
+    };
+    expect(await ledger.open(open)).toEqual({ outcome: "created" });
+    const held = async () =>
+      db
+        .select({ costUsd: budgetReservations.costUsd })
+        .from(budgetReservations)
+        .where(eq(budgetReservations.callId, open.exchangeId));
+    expect(await held()).toEqual([{ costUsd: 1.45 }]);
+    expect(await ledger.open(open)).toEqual({ outcome: "open" });
+    expect(await held()).toEqual([{ costUsd: 1.45 }]);
+  });
+
+  test("a dry run of an ended attempt's call prices it at the rates, not as a model nothing prices", async () => {
+    await rated("lite-rated", "public");
+    const who = await sessionOn("lite-rated", false);
+    const exchangeId = await opened(who, UNLISTED);
+    await db
+      .update(attempts)
+      .set({ state: "exited" })
+      .where(eq(attempts.id, who.attemptId));
+    await db
+      .update(providerExchanges)
+      .set({ leaseExpiresAt: new Date("2000-01-01T00:00:00Z") })
+      .where(eq(providerExchanges.exchangeId, exchangeId));
+    // A quarter of the reserve's million input tokens at $0.50, no output.
+    expect(
+      await settleEndedAttemptExchanges(db, { limit: 10, dryRun: true }),
+    ).toEqual([
+      {
+        exchangeId,
+        ...who,
+        usage: {
+          ...callU(UNLISTED),
+          inputTokens: 250_000,
+          outputTokens: 0,
+          estimated: true,
+        },
+        costUsd: 0.125,
+        pricedBy: "admin",
+      },
+    ]);
+  });
+
+  test("the settings a catalog is built from carry the rates as numbers, with when they were set", async () => {
+    const version = await rated("lite-rated", "public");
+    const settings = await createPostgresInstallationSettingsStore(
+      db,
+      null,
+    ).read();
+    expect(
+      settings.connections.find(({ id }) => id === "lite-rated")?.modelRates,
+    ).toEqual({
+      [UNLISTED]: {
+        input: 0.5,
+        output: 2,
+        setAt: version.slice("admin@".length),
+      },
+    });
+  });
+
+  test("inside the operator's network a model nothing priced settled at nothing, and with rates settles at them", async () => {
+    await made("lite-internal", {
+      endpoint: RELAY,
+      network: "private",
+      models: [UNLISTED],
+    });
+    const who = await sessionOn("lite-internal", false);
+    expect(await called(who, UNLISTED)).toEqual({
+      costUsd: 0,
+      pricedBy: "unmetered",
+      adminZeroed: false,
+    });
+    await store().setConnectionModelBilling(
+      "lite-internal",
+      { model: UNLISTED, billing: "per_token", rates: RATES },
+      owner,
+    );
+    expect(await called(who, UNLISTED)).toEqual({
+      costUsd: 0.7,
+      pricedBy: "admin",
+      adminZeroed: false,
     });
   });
 });

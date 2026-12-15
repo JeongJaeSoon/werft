@@ -399,8 +399,9 @@ export const providerUsage = pgTable(
       scale: 6,
       mode: "number",
     }).notNull(),
-    // Whose rates won: the platform's tables or the LiteLLM snapshot
-    // (`litellm`). `unknown`: neither prices the model, and the call has
+    // Whose rates won: the platform's tables, the operator's own rates on
+    // the connection (`admin`) or the LiteLLM snapshot (`litellm`).
+    // `unknown`: none prices the model, and the call has
     // no amount. `fallback`: rows from before the snapshot, which charged
     // such a model the highest rates the tables had. `unmetered`: the call
     // cost nothing, its connection having declared `billing: none`, or
@@ -409,9 +410,12 @@ export const providerUsage = pgTable(
     // The model the request asked for, from the call's exchange row; null
     // when the report found none, and in rows from before. The call is
     // charged the dearer of it and `model`, the one that answered; on a
-    // public endpoint nothing when either has no price.
+    // public endpoint nothing when either has no price, unless the operator
+    // gave the model asked for rates.
     requestModel: text("request_model"),
-    // The price data that settled the call (PRICE_VERSION); null before.
+    // The price data that settled the call: PRICE_VERSION, or
+    // `admin@<when the rates were set>` when the operator's rates won; null
+    // before.
     priceVersion: text("price_version"),
     // Nothing prices the model asked for or the one that answered (the row
     // says `unknown`): a metered session on a public endpoint calls no model
@@ -435,7 +439,7 @@ export const providerUsage = pgTable(
       .where(sql`${table.priceUnknown}`),
     check(
       "provider_usage_priced_by_check",
-      sql`${table.pricedBy} IN ('table', 'litellm', 'unknown', 'fallback', 'unmetered')`,
+      sql`${table.pricedBy} IN ('table', 'admin', 'litellm', 'unknown', 'fallback', 'unmetered')`,
     ),
     check("provider_usage_cost_usd_nonneg", sql`${table.costUsd} >= 0`),
   ],

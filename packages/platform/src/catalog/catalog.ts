@@ -366,6 +366,25 @@ export type CatalogConnection = {
    * `billing`; a model absent here is charged as that says.
    */
   billingOverrides?: Readonly<Record<string, "per_token" | "none">> | undefined;
+  /**
+   * The operator's own rates for models no price table names, in USD per
+   * million tokens: the limits module's ModelRateBook.
+   */
+  modelRates?:
+    | Readonly<
+        Record<
+          string,
+          {
+            input: number;
+            output: number;
+            cacheRead?: number;
+            cacheWrite?: number;
+            cacheWriteLong?: number;
+            setAt: string;
+          }
+        >
+      >
+    | undefined;
 };
 
 /**

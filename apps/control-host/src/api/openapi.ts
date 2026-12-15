@@ -519,6 +519,12 @@ import {
   EXECUTION_QUEUE_WINDOW_SEC,
   executionQueueFlowSchema,
 } from "@werft-ai/contracts/execution-queue";
+import {
+  cancelFollowUpResponseSchema,
+  followUpParamsSchema,
+  listFollowUpsQuerySchema,
+  listFollowUpsResponseSchema,
+} from "@werft-ai/contracts/follow-ups-api";
 import { z } from "zod";
 import {
   API_INFO_DESCRIPTION,
@@ -546,6 +552,7 @@ const requestComponents = {
   ListApiKeysQuery: listApiKeysQuerySchema,
   ListTeamsQuery: listTeamsQuerySchema,
   ListConversationTurnsQuery: listConversationTurnsQuerySchema,
+  ListFollowUpsQuery: listFollowUpsQuerySchema,
   ListSessionEgressDenialsQuery: listSessionEgressDenialsQuerySchema,
   ListEgressDenialSummariesQuery: listEgressDenialSummariesQuerySchema,
   ListEgressAllowRequestsQuery: listEgressAllowRequestsQuerySchema,
@@ -973,6 +980,8 @@ const responseComponents = {
   GetSlackJudgmentsResponse: getSlackJudgmentsResponseSchema,
   ListConversationTurnsResponse: listConversationTurnsResponseSchema,
   ReadConversationTurnResponse: readConversationTurnResponseSchema,
+  ListFollowUpsResponse: listFollowUpsResponseSchema,
+  CancelFollowUpResponse: cancelFollowUpResponseSchema,
   StartTaskProposalResponse: startTaskProposalResponseSchema,
   ListDmTopicsResponse: listDmTopicsResponseSchema,
   ReadDmTopicResponse: readDmTopicResponseSchema,
@@ -8346,6 +8355,95 @@ export const API_ROUTE_DECLARATIONS = [
   },
   {
     method: "get",
+    path: "/v1/agents/{id}/follow-ups",
+    operationId: "listAgentFollowUps",
+    tag: "Agents",
+    summary: "The follow-ups the agent set in its threads, newest first",
+    description:
+      "The follow-ups the agent's conversation turns set: each a line to look at a Slack thread again at `due_at`, one pending per thread. Newest `created_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100); pass `next_cursor` back as `cursor`, null on the last page, and a cursor that does not decode answers 400. `state` keeps those still `pending` or those `ended` (`woken`, `cancelled`, `replaced` by another set in its thread, or `dropped` with its `end_reason`); without it, both. Each says when it was set, when it wakes and when it ended, who asked first (`asked_by`: a Werft user with `user_id`, or `slack_user` with no Slack id), who cancelled it from the console (`ended_by_user_id`), the turn that set it and the turn it woke, and its Slack thread with a `url`. `note` is what the agent wrote it would check, kept only while pending; when `withheld` is true the note is not the caller's to see and is null. Whoever may see the agent reads the follow-ups of the conversations they may view, notes included; the agent's admins and the workspace's admins read every one, a private channel's (or one no binding calls public) with its note withheld unless they are a member now. `pending_count` counts the pending follow-ups the caller sees, whatever the page holds. Whoever may not see the agent gets 404. Signed in; API keys are refused. It changes nothing.",
+    auth: "session",
+    query: "ListFollowUpsQuery",
+    success: {
+      status: 200,
+      schema: "ListFollowUpsResponse",
+      description: "A page of the agent's follow-ups the caller may see.",
+      example: {
+        items: [
+          {
+            id: "019a0000-0000-7000-8000-0000000000f1",
+            state: "pending",
+            end_reason: null,
+            due_at: "2026-11-25T00:00:00.000Z",
+            created_at: "2026-11-24T00:00:09.000Z",
+            ended_at: null,
+            asked_by: {
+              kind: "user",
+              user_id: "019a0000-0000-7000-8000-0000000000a1",
+            },
+            ended_by_user_id: null,
+            armed_turn_id: "019a0000-0000-7000-8000-0000000000c1",
+            woken_turn_id: null,
+            slack_thread: {
+              team_id: "T0123456",
+              channel_id: "C0123456",
+              thread_ts: "1763942400.000100",
+              url: "https://slack.com/archives/C0123456/p1763942400000100",
+            },
+            note: "Check whether the pull request merged",
+            withheld: false,
+          },
+        ],
+        next_cursor: null,
+        pending_count: 1,
+      },
+    },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/agents/{id}/follow-ups/{follow_up_id}/cancel",
+    operationId: "cancelAgentFollowUp",
+    tag: "Agents",
+    summary: "Cancel a pending follow-up",
+    description:
+      "Cancels the follow-up: it ends `cancelled` with `end_reason` `cancelled_by_person`, its note cleared, and does not wake. Those with `routine.manage` on the agent may cancel any of its follow-ups, and the person who asked first (`asked_by.user_id`) their own; anyone else who may see the agent gets 403, and whoever may not, or a follow-up of another agent or none, 404. Writes a `cancel_follow_up` receipt on the agent. Two cancels at once end it once: a follow-up that had ended already, however it ended, is returned as it is with `receipt_id` null and nothing written. Signed in; API keys are refused.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "CancelFollowUpResponse",
+      description: "Cancelled; the receipt, or null when it had ended already.",
+      example: {
+        follow_up: {
+          id: "019a0000-0000-7000-8000-0000000000f1",
+          state: "cancelled",
+          end_reason: "cancelled_by_person",
+          due_at: "2026-11-25T00:00:00.000Z",
+          created_at: "2026-11-24T00:00:09.000Z",
+          ended_at: "2026-11-24T01:00:00.000Z",
+          asked_by: {
+            kind: "user",
+            user_id: "019a0000-0000-7000-8000-0000000000a1",
+          },
+          ended_by_user_id: "019a0000-0000-7000-8000-0000000000a1",
+          armed_turn_id: "019a0000-0000-7000-8000-0000000000c1",
+          woken_turn_id: null,
+          slack_thread: {
+            team_id: "T0123456",
+            channel_id: "C0123456",
+            thread_ts: "1763942400.000100",
+            url: "https://slack.com/archives/C0123456/p1763942400000100",
+          },
+          note: null,
+          withheld: false,
+        },
+        receipt_id: EXAMPLE_RECEIPT_ID,
+      },
+    },
+    errors: [401, 403, 404, 503],
+    idempotent: false,
+  },
+  {
+    method: "get",
     path: "/v1/agents/{id}/dm/topics",
     operationId: "listDmTopics",
     tag: "Agents",
@@ -11072,7 +11170,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "setSettingsConnectionModelBilling",
     tag: "Installation settings",
     summary: "Set how one model of a connection is charged",
-    description: `${SETTINGS_MANAGERS} Sets one of the connection's \`models\` to \`per_token\` or \`none\`, beside its definition as the models are: the list answers it in \`model_billing\` with \`basis: admin\`, who and when. A value the definition already says (its \`billing\`, else \`per_token\`) drops the model's own setting, and the price data decide again. \`none\` is 400 \`invalid_entry\` on a connection that is not on the internal network; \`per_token\` is 400 \`invalid_entry\` for a model the price tables and the LiteLLM snapshot do not price, whose calls could not be charged, unless \`rates\` come with it; a model the connection does not list is 400 \`invalid_entry\`. \`rates\` are the operator's own, in USD per million tokens as decimal strings from \`0\` to \`10000\` with at most 6 decimal places (another value is 400 naming the range): \`input\` and \`output\`, and the cache parts, each left out charged from \`input\`. They come only with \`per_token\` and only for a model the price tables do not price (else 400 \`invalid_entry\`), and the list answers them in the model's \`rates\`; a write without \`rates\` drops the model's rates. This release stores and lists them; calls are not yet priced by them. Making a model the price data price cost nothing answers \`warning: paid_model_zeroed\` with \`zeroed_models\`. A call reads the setting from its next open; a session keeps what it shows as unbilled, and its pause after many tokens, from when it was accepted. A disabled connection is 409 \`disabled\`, a stored one of a kind this release no longer runs 409 \`kind_unsupported\`. Writes a \`set_connection_model_billing\` receipt with the model, \`billing\` and the \`previous\` charge, also when the setting is dropped.`,
+    description: `${SETTINGS_MANAGERS} Sets one of the connection's \`models\` to \`per_token\` or \`none\`, beside its definition as the models are: the list answers it in \`model_billing\` with \`basis: admin\`, who and when. A value the definition already says (its \`billing\`, else \`per_token\`) drops the model's own setting, and the price data decide again. \`none\` is 400 \`invalid_entry\` on a connection that is not on the internal network; \`per_token\` is 400 \`invalid_entry\` for a model the price tables and the LiteLLM snapshot do not price, whose calls could not be charged, unless \`rates\` come with it; a model the connection does not list is 400 \`invalid_entry\`. \`rates\` are the operator's own, in USD per million tokens as decimal strings from \`0\` to \`10000\` with at most 6 decimal places (another value is 400 naming the range): \`input\` and \`output\`, and the cache parts, each left out charged from \`input\`. They come only with \`per_token\` and only for a model the price tables do not price (else 400 \`invalid_entry\`), and the list answers them in the model's \`rates\`; a write without \`rates\` drops the model's rates. A call that asked for the model is priced by them from its next open, recorded \`priced_by: admin\` with \`price_version\` \`admin@<when they were set>\`, even when the answer names a model nothing prices; an answer naming a model the price tables price is charged the dearer of the two. Making a model the price data price cost nothing answers \`warning: paid_model_zeroed\` with \`zeroed_models\`. A call reads the setting from its next open; a session keeps what it shows as unbilled, and its pause after many tokens, from when it was accepted. A disabled connection is 409 \`disabled\`, a stored one of a kind this release no longer runs 409 \`kind_unsupported\`. Writes a \`set_connection_model_billing\` receipt with the model, \`billing\` and the \`previous\` charge, also when the setting is dropped.`,
     auth: "session",
     body: "SetConnectionModelBillingRequest",
     requestExample: { model: "claude-sonnet-5", billing: "none" },
@@ -12098,6 +12196,9 @@ function paramsSchemaFor(path: string): z.ZodObject {
   }
   if (path === "/v1/agents/{id}/conversation-turns/{turn_id}") {
     return conversationTurnParamsSchema;
+  }
+  if (path === "/v1/agents/{id}/follow-ups/{follow_up_id}/cancel") {
+    return followUpParamsSchema;
   }
   if (path === "/v1/agents/{id}/task-proposals/{proposal_id}/start") {
     return taskProposalParamsSchema;

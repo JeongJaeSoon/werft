@@ -1,17 +1,30 @@
-import type { PriceSource, ProviderUsage } from "./model-prices.ts";
+import type {
+  ModelRateBook,
+  PriceSource,
+  ProviderUsage,
+} from "./model-prices.ts";
 import { priceReservation, reservationTokens } from "./reservations.ts";
 
 /**
  * What a metered call may use at most: its request's bytes read as input
  * tokens, as the proxy's open estimates them, and its output cap. Unknown
  * speed and region price as the dearest. A model nothing prices reserves no
- * amount, only its tokens (`pricedBy` says so).
+ * amount, only its tokens (`pricedBy` says so). `rates` are the operator's
+ * on the call's connection.
  */
-export function meteredCallReserve(call: {
-  model: string;
-  maxTokens: number;
-  maxRequestBytes: number;
-}): { costUsd: number; tokens: number; pricedBy: PriceSource } {
+export function meteredCallReserve(
+  call: {
+    model: string;
+    maxTokens: number;
+    maxRequestBytes: number;
+  },
+  rates?: ModelRateBook,
+): {
+  costUsd: number;
+  tokens: number;
+  pricedBy: PriceSource;
+  ratesSetAt?: string;
+} {
   const usage: ProviderUsage = {
     model: call.model,
     inputTokens: call.maxRequestBytes,
@@ -26,10 +39,13 @@ export function meteredCallReserve(call: {
     codeExecutionRequests: 0,
     estimated: true,
   };
-  const priced = priceReservation(usage);
+  const priced = priceReservation(usage, rates);
   return {
     costUsd: priced.costUsd,
     tokens: reservationTokens(usage),
     pricedBy: priced.pricedBy,
+    ...(priced.ratesSetAt === undefined
+      ? {}
+      : { ratesSetAt: priced.ratesSetAt }),
   };
 }

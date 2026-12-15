@@ -41,7 +41,11 @@ import {
   installationHostsUnknown,
 } from "../extensions/ports/installation-hosts.ts";
 import { rsaPrivateKey } from "../github/index.ts";
-import { modelBillingOf, modelBillingRefusal } from "../limits/index.ts";
+import {
+  modelBillingOf,
+  modelBillingRefusal,
+  storedModelRates,
+} from "../limits/index.ts";
 import type { OutboundHttp } from "../ports/outbound-http.ts";
 import { listProviderModels, ModelDiscoveryError } from "./model-discovery.ts";
 import type {
@@ -118,6 +122,7 @@ function billingInputsOf(provider: Provider, row: SettingsRow) {
         set.billing,
       ]),
     ),
+    rates: storedModelRates(row.billingOverrides),
     network: connectionNetworkOf({
       network: row.network,
       endpoint: provider.endpoint,
