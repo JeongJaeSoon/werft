@@ -5,8 +5,8 @@ import type {
   ConversationId,
   ConversationTopicId,
   ConversationTurnId,
-  RepositoryReadLocation,
 } from "@werft-ai/contracts";
+import type { RepositoryReadLocation } from "@werft-ai/contracts/repository-reads";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
@@ -246,7 +246,12 @@ describe("the repository places a turn read", () => {
 
   test("the table refuses a kind it does not know, a place of another kind's shape, and a commit that is not a sha", async () => {
     const turnId = await turn();
-    const insert = (kind: string, path: string | null, number: number | null, commit: string | null) =>
+    const insert = (
+      kind: string,
+      path: string | null,
+      number: number | null,
+      commit: string | null,
+    ) =>
       client.query(
         "INSERT INTO conversation_turn_repository_reads (turn_id, repository, kind, path, number, commit_sha) VALUES ($1, $2, $3, $4, $5, $6)",
         [turnId, REPOSITORY, kind, path, number, commit],

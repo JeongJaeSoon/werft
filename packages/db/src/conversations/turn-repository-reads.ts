@@ -1,7 +1,5 @@
-import type {
-  ConversationTurnId,
-  RepositoryReadLocation,
-} from "@werft-ai/contracts";
+import type { ConversationTurnId } from "@werft-ai/contracts";
+import type { RepositoryReadLocation } from "@werft-ai/contracts/repository-reads";
 import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";

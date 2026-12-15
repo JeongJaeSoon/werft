@@ -43,9 +43,6 @@ import {
   DM_NOT_STARTED_REASON_VALUES,
   ENGAGEMENT_KIND_VALUES,
   type EngagementKind,
-  REPOSITORY_PATH_CHARS,
-  REPOSITORY_READ_KIND_VALUES,
-  type RepositoryReadKind,
   type SessionId,
   SLACK_CHANNEL_NAME_MAX,
   TASK_PROPOSAL_STATE_VALUES,
@@ -54,6 +51,11 @@ import {
   type TaskProposalState,
   type TaskProposalWithdrawnReason,
 } from "@werft-ai/contracts";
+import {
+  REPOSITORY_PATH_CHARS,
+  REPOSITORY_READ_KIND_VALUES,
+  type RepositoryReadKind,
+} from "@werft-ai/contracts/repository-reads";
 import type {
   ConversationTaskDraft,
   ConversationTurnSurfaceSubject,
