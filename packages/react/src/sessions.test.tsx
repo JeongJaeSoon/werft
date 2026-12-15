@@ -484,7 +484,70 @@ describe("useRecheckSessionReads", () => {
 });
 
 describe("useAnswer", () => {
-  test("posts the answer with an idempotency key, then refreshes the detail and the pending list", async () => {
+  const request = (request_id: string) => ({
+    request_id,
+    turn_id: "1",
+    attempt_id: "att_1",
+    kind: "permission",
+    tool: "Bash",
+    input: { command: "ls" },
+    created_at: AT,
+    expires_at: AT,
+  });
+  const allow = {
+    request_id: "req_1",
+    kind: "permission",
+    action: "allow",
+  } as const;
+
+  /**
+   * Five waiting sessions, SESSION_ID first with `open` requests, each listed
+   * across the workspace too; the answer waits until the test lets it go.
+   */
+  function seeded(open: string[]) {
+    let release: (response: Response) => void = () => {};
+    const gate = new Promise<Response>((resolve) => {
+      release = resolve;
+    });
+    const h = harness(() => gate as unknown as Response);
+    const waiting = {
+      items: [SESSION_ID, ...[2, 3, 4, 5].map((n) => `session-${n}`)].map(
+        (id) => ({ id, status: "needs_input" }),
+      ),
+      next_cursor: null,
+    };
+    const pending = { answerable: true, items: open.map(request) };
+    const answerable = {
+      items: open.map((id) => ({
+        session_id: SESSION_ID,
+        session_title: null,
+        agent_name: null,
+        request: request(id),
+      })),
+      more: false,
+    };
+    const answerableKey = queryKeysOf(h.client).answerablePendingRequests;
+    h.queryClient.setQueryData(h.keys.waiting, waiting as never);
+    h.queryClient.setQueryData(h.keys.pending, pending as never);
+    h.queryClient.setQueryData(answerableKey, answerable as never);
+    const data = (key: readonly unknown[]) =>
+      h.queryClient.getQueryData<{ items: unknown[] }>(key);
+    const { result } = renderHook(() => useAnswer(SESSION_ID), {
+      wrapper: h.wrapper,
+    });
+    return {
+      h,
+      result,
+      release,
+      before: { waiting, pending, answerable },
+      waiting: () => data(h.keys.waiting),
+      pending: () => data(h.keys.pending),
+      answerable: () => data(answerableKey),
+      answerableKey,
+    };
+  }
+
+  test("posts the answer with an idempotency key, then refreshes the detail, the pending list, the badge's list and the answerable list", async () => {
     const h = harness(receipt);
     const { result } = renderHook(() => useAnswer(SESSION_ID), {
       wrapper: h.wrapper,
@@ -507,7 +570,81 @@ describe("useAnswer", () => {
     expect(h.invalidated()).toEqual([
       [h.keys.detail, true],
       [h.keys.pending, false],
+      [h.keys.waiting, true],
+      [queryKeysOf(h.client).answerablePendingRequests, true],
     ]);
+  });
+
+  test("누르면 서버 답 전에 요청이 목록에서 빠지고, 세션의 마지막 요청이면 배지의 대기 목록이 5에서 4가 된다", async () => {
+    const s = seeded(["req_1"]);
+    act(() => s.result.current.mutate(allow));
+    await waitFor(() => expect(s.waiting()?.items).toHaveLength(4));
+    expect(s.h.sent).toHaveLength(1);
+    expect(s.pending()?.items).toEqual([]);
+    expect(s.answerable()?.items).toEqual([]);
+    expect(
+      s.waiting()?.items.map((item) => (item as { id: string }).id),
+    ).toEqual([2, 3, 4, 5].map((n) => `session-${n}`));
+    expect(s.result.current.isPending).toBe(true);
+    s.release(receipt());
+    await waitFor(() => expect(s.result.current.isSuccess).toBe(true));
+  });
+
+  test("다른 요청이 남은 세션은 배지에서 빠지지 않는다", async () => {
+    const s = seeded(["req_1", "req_2"]);
+    act(() => s.result.current.mutate(allow));
+    await waitFor(() => expect(s.pending()?.items).toHaveLength(1));
+    expect(s.waiting()).toEqual(s.before.waiting);
+    expect(s.answerable()?.items).toHaveLength(1);
+    s.release(receipt());
+    await waitFor(() => expect(s.result.current.isSuccess).toBe(true));
+  });
+
+  test("서버가 거절하면 배지가 다시 5가 되고 요청이 돌아오며, 호출한 쪽은 오류를 받고 목록은 다시 읽힌다", async () => {
+    const s = seeded(["req_1"]);
+    act(() => s.result.current.mutate(allow));
+    await waitFor(() => expect(s.waiting()?.items).toHaveLength(4));
+    s.release(serverError());
+    await waitFor(() => expect(s.result.current.isError).toBe(true));
+    expect(s.result.current.error?.code).toBe("INTERNAL_ERROR");
+    expect(s.waiting()).toEqual(s.before.waiting);
+    expect(s.pending()).toEqual(s.before.pending);
+    expect(s.answerable()).toEqual(s.before.answerable);
+    // Refused or not, the reads then say what the server holds.
+    expect(s.h.invalidated()).toEqual([
+      [s.h.keys.detail, true],
+      [s.h.keys.pending, false],
+      [s.h.keys.waiting, true],
+      [s.answerableKey, true],
+    ]);
+  });
+
+  test("답이 가는 사이 새로 읽은 목록은 거절 뒤 되돌리기가 덮지 않는다", async () => {
+    const s = seeded(["req_1"]);
+    act(() => s.result.current.mutate(allow));
+    await waitFor(() => expect(s.pending()?.items).toEqual([]));
+    // An event's read lands while the answer is held: someone else answered.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const fresh = { answerable: true, items: [] };
+    act(() => {
+      s.h.queryClient.setQueryData(s.h.keys.pending, fresh as never);
+    });
+    s.release(serverError());
+    await waitFor(() => expect(s.result.current.isError).toBe(true));
+    expect(s.pending()).toEqual(fresh);
+    // The lists the read did not touch come back as they were.
+    expect(s.waiting()).toEqual(s.before.waiting);
+  });
+
+  test("성공하면 미리 고친 값을 두지 않고 다시 읽어 실제 값으로 맞춘다", async () => {
+    const s = seeded(["req_1"]);
+    act(() => s.result.current.mutate(allow));
+    await waitFor(() => expect(s.waiting()?.items).toHaveLength(4));
+    s.release(receipt());
+    await waitFor(() => expect(s.result.current.isSuccess).toBe(true));
+    for (const key of [s.h.keys.waiting, s.h.keys.pending, s.answerableKey]) {
+      expect(s.h.queryClient.getQueryState(key)?.isInvalidated).toBe(true);
+    }
   });
 });
 
@@ -640,24 +777,10 @@ describe("a retried command", () => {
   });
 });
 
+// An answer reads its lists again refused or not; useAnswer's own tests cover it.
 describe("a refused command", () => {
   const cases: [string, (h: ReturnType<typeof harness>) => Promise<unknown>][] =
     [
-      [
-        "useAnswer",
-        async (h) => {
-          const { result } = renderHook(() => useAnswer(SESSION_ID), {
-            wrapper: h.wrapper,
-          });
-          return act(() =>
-            result.current.mutateAsync({
-              request_id: "req_1",
-              kind: "permission",
-              action: "allow",
-            }),
-          );
-        },
-      ],
       [
         "useSendMessage",
         async (h) => {

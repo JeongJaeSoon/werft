@@ -3,6 +3,7 @@ import {
   type QueryClient,
   useInfiniteQuery,
   useMutation,
+  useMutationState,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
@@ -19,6 +20,9 @@ import {
 import {
   eventToolCall,
   eventToolResult,
+  type ListAnswerablePendingRequestsResponse,
+  type ListPendingRequestsResponse,
+  type ListSessionsResponse,
   type PostSessionAnswerResponse,
   type PostSessionMessageResponse,
   type ReceiptAcceptedResponse,
@@ -32,7 +36,9 @@ import {
 import {
   agentQuery,
   agentSessionListsFilter,
+  answerablePendingRequestsQuery,
   pendingRequestsQuery,
+  scopedKey,
   sessionEgressDenialsQuery,
   sessionGithubWorkQuery,
   sessionOutcomesQuery,
@@ -199,19 +205,109 @@ function refreshSession(
 // an explicit undefined the client's types refuse.
 type Body = components["schemas"];
 
-// Each mutation refreshes the cache only once the server took the command; a
-// refused one leaves every query as it was and hands the caller the error.
+// Each mutation but an answer refreshes the cache only once the server took
+// the command; a refused one leaves every query as it was and hands the
+// caller the error.
 
-/** Answers one of the session's pending permission or question requests. */
+/**
+ * What the cache held before an answer took its request out, each with when
+ * the answer wrote over it.
+ */
+type BeforeAnswer = readonly {
+  readonly key: ReturnType<QueryClient["getQueriesData"]>[number][0];
+  readonly data: unknown;
+  readonly writtenAt: number | undefined;
+}[];
+
+/**
+ * Takes the answered request out of the lists that show it, and its session
+ * out of the waiting list (the badge) when it was the session's last.
+ */
+async function takeAnswered(
+  queryClient: QueryClient,
+  client: ApiClient,
+  id: string,
+  requestId: string,
+): Promise<BeforeAnswer> {
+  const pending = { ...pendingRequestsQuery(client, id), exact: true };
+  const answerable = {
+    ...answerablePendingRequestsQuery(client),
+    exact: true,
+  };
+  const waiting = { ...waitingSessionsQuery(client), exact: true };
+  const lists = [pending, answerable, waiting];
+  // A read on its way would put the request back.
+  await Promise.all(lists.map((list) => queryClient.cancelQueries(list)));
+  const before = lists.flatMap((list) => queryClient.getQueriesData(list));
+  const [left] = queryClient.setQueriesData<ListPendingRequestsResponse>(
+    pending,
+    (list) =>
+      list && {
+        ...list,
+        items: list.items.filter((item) => item.request_id !== requestId),
+      },
+  );
+  queryClient.setQueriesData<ListAnswerablePendingRequestsResponse>(
+    answerable,
+    (list) =>
+      list && {
+        ...list,
+        items: list.items.filter(
+          (item) => item.request.request_id !== requestId,
+        ),
+      },
+  );
+  // Only the session's own list knows no other request keeps it waiting.
+  if (left?.[1]?.items.length === 0) {
+    queryClient.setQueriesData<ListSessionsResponse>(
+      waiting,
+      (page) =>
+        page && {
+          ...page,
+          items: page.items.filter((session) => session.id !== id),
+        },
+    );
+  }
+  return before.map(([key, data]) => ({
+    key,
+    data,
+    writtenAt: queryClient.getQueryState(key)?.dataUpdatedAt,
+  }));
+}
+
+const answerKey = (client: ApiClient, id: string) =>
+  scopedKey(client, "answer", id);
+
+/** The sessions an answer from this page is still on its way for. */
+export function useAnswering(): ReadonlySet<string> {
+  const { client } = useWerft();
+  return new Set(
+    useMutationState({
+      filters: { mutationKey: scopedKey(client, "answer"), status: "pending" },
+      select: (mutation) => String(mutation.options.mutationKey?.[2]),
+    }),
+  );
+}
+
+/**
+ * Answers one of the session's pending permission or question requests. The
+ * request leaves the cache as it goes; a refusal puts back what was there,
+ * and either way the reads then say what the server holds.
+ */
 export function useAnswer(id: string) {
   const { client } = useWerft();
   const queryClient = useQueryClient();
   return useMutation<
     PostSessionAnswerResponse,
     ApiError,
-    Body["PostSessionAnswerRequest"]
+    Body["PostSessionAnswerRequest"],
+    BeforeAnswer
   >({
-    onMutate: newCommand,
+    mutationKey: answerKey(client, id),
+    onMutate: (body, context) => {
+      newCommand(body, context);
+      return takeAnswered(queryClient, client, id, body.request_id);
+    },
     mutationFn: (body, context) =>
       unwrap(
         client.POST("/v1/sessions/{id}/answers", {
@@ -219,8 +315,24 @@ export function useAnswer(id: string) {
           body,
         }),
       ) as Promise<PostSessionAnswerResponse>,
-    onSuccess: () =>
-      refreshSession(queryClient, client, id, ["detail", "pending"]),
+    // A list read since the answer went already says what the server holds.
+    onError: (_error, _body, before) => {
+      for (const { key, data, writtenAt } of before ?? []) {
+        if (queryClient.getQueryState(key)?.dataUpdatedAt === writtenAt) {
+          queryClient.setQueryData(key, data);
+        }
+      }
+    },
+    // Someone else may have answered first, or the request lapsed.
+    onSettled: () => {
+      refreshSession(queryClient, client, id, ["detail", "pending"]);
+      for (const query of [
+        waitingSessionsQuery(client),
+        answerablePendingRequestsQuery(client),
+      ]) {
+        void queryClient.invalidateQueries({ ...query, exact: true });
+      }
+    },
   });
 }
 

@@ -617,10 +617,10 @@ describe("ApprovalInbox", () => {
     expect(document.activeElement?.closest("[hidden]")).toBeNull();
   });
 
-  test("답이 가는 동안 누른 버튼이 돌고 줄은 aria-busy, 두 번 눌러도 한 번만 보낸다", async () => {
+  test("답이 가는 동안 답한 줄은 바로 숨고 남은 줄의 버튼은 꺼지며, 두 번 눌러도 한 번만 보낸다", async () => {
     const user = await setupUser();
     const view = renderInbox({
-      open: [permission("req_1", "Bash")],
+      open: [permission("req_1", "Bash"), permission("req_2", "Write")],
       layout: "summary",
       hold: true,
     });
@@ -628,15 +628,18 @@ describe("ApprovalInbox", () => {
       name: `Allow: Bash · ${SHORT}`,
     });
     await user.click(allow);
-    // Off but not `disabled`, which would take the keyboard's focus away.
-    await waitFor(() =>
-      expect(allow.getAttribute("aria-disabled")).toBe("true"),
-    );
-    expect(allow.hasAttribute("disabled")).toBe(false);
-    expect(document.activeElement === allow).toBe(true);
-    expect(allow.querySelector("[data-slot='busy']")).not.toBeNull();
+    await waitFor(() => expect(allow.closest("[hidden]")).not.toBeNull());
+    // The one still on its way keeps its busy state where nobody sees it.
     expect(allow.closest("[aria-busy='true']")).not.toBeNull();
+    // Off but not `disabled`, which would take the keyboard's focus away.
+    expect(allow.getAttribute("aria-disabled")).toBe("true");
+    expect(allow.hasAttribute("disabled")).toBe(false);
+    const other = view.getByRole("button", {
+      name: `Allow: Write · ${SHORT}`,
+    }) as HTMLButtonElement;
+    expect(other.disabled).toBe(true);
     await user.click(allow);
+    await user.click(other);
     expect(view.posted).toHaveLength(1);
   });
 
@@ -1004,5 +1007,137 @@ describe("ApprovalInbox", () => {
     );
     await waitFor(() => expect(document.activeElement?.tagName).toBe("H2"));
     expect(document.activeElement?.textContent).toBe("Waiting for an answer");
+  });
+});
+
+describe("수신함에서 내가 누른 답", () => {
+  /**
+   * Five sessions, each waiting on one request. An answer waits for the
+   * test's word: `refuse` sends a refusal, `take` a receipt, after which the
+   * server no longer lists the request, nor any session in `alsoClosed`.
+   */
+  function renderFive() {
+    const ids = Array.from({ length: 5 }, (): string => crypto.randomUUID());
+    const open = new Map(ids.map((id) => [id, [permission("req_1", "Bash")]]));
+    let waitingReads = 0;
+    let answer: ((response: Response) => void) | undefined;
+    const fakeFetch = async (request: Request) => {
+      const url = new URL(request.url);
+      const route = `${request.method} ${url.pathname}${url.search}`;
+      if (route === "GET /v1/sessions?status=needs_input") {
+        waitingReads += 1;
+        return json(200, {
+          items: ids
+            .filter((id) => open.get(id)?.length)
+            .map((id) => ({ id, title: null, status: "needs_input" })),
+          next_cursor: null,
+        });
+      }
+      const list = /^GET \/v1\/sessions\/([\w-]+)\/pending-requests$/.exec(
+        route,
+      )?.[1];
+      if (list !== undefined) {
+        return json(200, { answerable: true, items: open.get(list) ?? [] });
+      }
+      if (/^POST \/v1\/sessions\/[\w-]+\/answers$/.test(route)) {
+        return new Promise<Response>((resolve) => {
+          answer = resolve;
+        });
+      }
+      return json(404, { error: { code: "NOT_FOUND", message: route } });
+    };
+    const client = withQueryScope(
+      createApiClient({
+        baseUrl: "https://console.test",
+        fetch: fakeFetch as unknown as NonNullable<ApiClientOptions["fetch"]>,
+      }),
+      { actor: "user:u-1", workspace: "w-1" },
+    );
+    const queryClient = new QueryClient();
+    const view = render(
+      <QueryClientProvider client={queryClient}>
+        <WerftProvider client={client} locale="en" renderLink={() => null}>
+          <ApprovalInbox renderError={() => <p>failed</p>} layout="row" />
+        </WerftProvider>
+      </QueryClientProvider>,
+    );
+    const first = ids[0] as string;
+    return {
+      ...view,
+      allowFirst: () =>
+        view.findByRole("button", {
+          name: `Allow: Bash · ${first.slice(0, 8)}`,
+        }),
+      /** The waiting list the shell's badge counts. */
+      badge: () =>
+        queryClient.getQueryData<{ items: unknown[] }>(
+          queryKeysOf(client).waitingSessions,
+        )?.items.length,
+      waitingReads: () => waitingReads,
+      refuse: async () => {
+        await waitFor(() => expect(answer).toBeDefined());
+        answer?.(
+          json(400, {
+            error: {
+              code: "BAD_REQUEST",
+              message: "refused",
+              details: { reason_code: "something_else" },
+            },
+          }),
+        );
+      },
+      take: async (alsoClosed: number) => {
+        await waitFor(() => expect(answer).toBeDefined());
+        for (const id of ids.slice(0, 1 + alsoClosed)) open.set(id, []);
+        answer?.(
+          json(202, { receipt_id: "rcpt_1", receipt_status: "accepted" }),
+        );
+      },
+    };
+  }
+
+  test("누르면 서버 답 전에 배지가 5에서 4가 되고 그 줄이 빠진다", async () => {
+    const user = await setupUser();
+    const view = renderFive();
+    const allow = await view.allowFirst();
+    await view.findByText("5 sessions waiting for an answer");
+    expect(view.badge()).toBe(5);
+    await user.click(allow);
+    await view.findByText("4 sessions waiting for an answer");
+    expect(view.badge()).toBe(4);
+    expect(allow.closest("[hidden]")).not.toBeNull();
+    expect(view.getAllByRole("button", { name: /^Allow: / })).toHaveLength(4);
+    await view.take(0);
+  });
+
+  test("서버가 거절하면 배지가 다시 5가 되고, 돌아온 줄에 거절 글귀가 보인다", async () => {
+    const user = await setupUser();
+    const view = renderFive();
+    const allow = await view.allowFirst();
+    await view.findByText("5 sessions waiting for an answer");
+    await user.click(allow);
+    await view.findByText("4 sessions waiting for an answer");
+    await view.refuse();
+    await view.findByText("5 sessions waiting for an answer");
+    expect(view.badge()).toBe(5);
+    expect(allow.closest("[hidden]")).toBeNull();
+    expect(view.getByText("The request was refused.")).toBeTruthy();
+    // The keyboard is back where the answer was sent from.
+    expect(document.activeElement === allow).toBe(true);
+  });
+
+  test("성공하면 다시 읽어 실제 값으로 맞춘다: 그사이 다른 사람이 닫은 세션도 빠진다", async () => {
+    const user = await setupUser();
+    const view = renderFive();
+    const allow = await view.allowFirst();
+    await view.findByText("5 sessions waiting for an answer");
+    const reads = view.waitingReads();
+    await user.click(allow);
+    await view.findByText("4 sessions waiting for an answer");
+    await view.take(1);
+    await view.findByText("3 sessions waiting for an answer");
+    expect(view.badge()).toBe(3);
+    expect(view.waitingReads()).toBeGreaterThan(reads);
+    expect(allow.isConnected).toBe(false);
   });
 });
