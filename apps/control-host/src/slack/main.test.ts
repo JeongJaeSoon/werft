@@ -19,6 +19,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import {
   main,
   slackCloseLinks,
+  slackOutboxPass,
   slackOutboxPassSettings,
   slackRepositoryViews,
   slackRoleSettings,
@@ -250,6 +251,56 @@ describe("slackOutboxPassSettings", () => {
     } finally {
       await client.close();
     }
+  });
+});
+
+describe("slackOutboxPass", () => {
+  const idle = {
+    enqueued: 0,
+    claimed: 0,
+    uncertain: 0,
+    linksClosed: 0,
+  } as never;
+
+  async function run(saved: unknown) {
+    const client = await migratedPGlite();
+    try {
+      const db = drizzle(client, { schema }) as unknown as Database;
+      await createPostgresInstallationConfigStore(db).importValue(
+        "slack_close_links",
+        saved,
+      );
+      const drained: boolean[] = [];
+      const outcome = await slackOutboxPass(
+        db,
+        slackRoleSettings({}),
+        createLogger({ sinks: [] }),
+        async (settings) => {
+          drained.push(settings.closeLinks);
+          return idle;
+        },
+      ).then(
+        () => "ended" as const,
+        (error: unknown) => error,
+      );
+      return { drained, outcome };
+    } finally {
+      await client.close();
+    }
+  }
+
+  test("a saved slack_close_links that is blocked still drains the outbox, closes no link, then fails the pass", async () => {
+    const { drained, outcome } = await run({
+      refused_env: "SLACK_ROLE_CLOSE_LINKS",
+    });
+    expect(drained).toEqual([false]);
+    expect(outcome).toBeInstanceOf(InstallationConfigUnavailableError);
+  });
+
+  test("a readable slack_close_links ends the pass", async () => {
+    const { drained, outcome } = await run(true);
+    expect(drained).toEqual([true]);
+    expect(outcome).toBe("ended");
   });
 });
 

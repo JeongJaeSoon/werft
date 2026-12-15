@@ -205,6 +205,33 @@ export async function slackOutboxPassSettings(
   };
 }
 
+/**
+ * The outbox half of a pass: `drain` runs by the pass's settings, and the pass
+ * then fails on a setting it could not read.
+ */
+export async function slackOutboxPass(
+  db: Database,
+  settings: ReturnType<typeof slackRoleSettings>,
+  logger: Pick<StructuredLogger, "info" | "warn">,
+  drain: (
+    outboxSettings: Omit<
+      Awaited<ReturnType<typeof slackOutboxPassSettings>>,
+      "unread"
+    >,
+  ) => ReturnType<typeof drainSlackOutbox>,
+): Promise<void> {
+  const { unread, ...outboxSettings } = await slackOutboxPassSettings(
+    db,
+    settings,
+    logger,
+  );
+  const sent = await drain(outboxSettings);
+  if (sent.enqueued + sent.claimed + sent.uncertain + sent.linksClosed > 0) {
+    logger.info("Slack outbox pass", sent);
+  }
+  if (unread !== null) throw unread;
+}
+
 /** The inbox a pass drains. */
 export function slackInbox(
   db: Database,
@@ -800,38 +827,31 @@ export async function main(
     ) {
       logger.info("Slack mention turns pass", mentions);
     }
-    const { unread, ...outboxSettings } = await slackOutboxPassSettings(
-      db,
-      settings,
-      logger,
-    );
-    const sent = await drainSlackOutbox({
-      outbox,
-      slack: slackApi,
-      botToken,
-      delivery: tracedSlackDelivery(tracer, delivery),
-      bindings: createPostgresSurfaceBindingStore(db),
-      // An approval wait's direct message the reconciler could not place in
-      // a private channel asks Slack here, where Slack may be asked.
-      members: wireSlackChannelMembers({
-        apiUrl: slackApiUrlFrom(environment),
-        ...send,
-        appStore: createPostgresSlackAppStore(db, secretKey),
-        secrets: () => createPostgresSecretStore(db, secretKey),
-        store: createPostgresChannelMemberStore(db),
+    await slackOutboxPass(db, settings, logger, (outboxSettings) =>
+      drainSlackOutbox({
+        outbox,
+        slack: slackApi,
+        botToken,
+        delivery: tracedSlackDelivery(tracer, delivery),
+        bindings: createPostgresSurfaceBindingStore(db),
+        // An approval wait's direct message the reconciler could not place in
+        // a private channel asks Slack here, where Slack may be asked.
+        members: wireSlackChannelMembers({
+          apiUrl: slackApiUrlFrom(environment),
+          ...send,
+          appStore: createPostgresSlackAppStore(db, secretKey),
+          secrets: () => createPostgresSecretStore(db, secretKey),
+          store: createPostgresChannelMemberStore(db),
+          logger,
+        }),
         logger,
+        consoleOrigin,
+        deadline,
+        statusesFirst: nextStatusesFirst(),
+        dmOpenWait,
+        ...outboxSettings,
       }),
-      logger,
-      consoleOrigin,
-      deadline,
-      statusesFirst: nextStatusesFirst(),
-      dmOpenWait,
-      ...outboxSettings,
-    });
-    if (sent.enqueued + sent.claimed + sent.uncertain + sent.linksClosed > 0) {
-      logger.info("Slack outbox pass", sent);
-    }
-    if (unread !== null) throw unread;
+    );
     return drain;
   } finally {
     await pool.end();
