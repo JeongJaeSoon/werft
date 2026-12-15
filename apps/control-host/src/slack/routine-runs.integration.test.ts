@@ -1455,7 +1455,13 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
     const somewhere = randomUUID();
     const rowOf = async (id: string) =>
       (
-        await rows(sql`
+        await rows<{
+          origin: string;
+          state: string;
+          decision: string | null;
+          effect: string | null;
+          routed: string | null;
+        }>(sql`
           SELECT origin, state, decision, task_effect AS effect,
             routed_session_id::text AS routed
           FROM conversation_turns WHERE id = ${id}::uuid`)
