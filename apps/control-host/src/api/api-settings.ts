@@ -26,7 +26,6 @@ export type ApiSettings = {
   leaseTtlMs: number;
   logLevel: LogLevel;
   sse: {
-    batchMaxBytes?: number;
     /** Removed settings still set, named in a warning when streams start. */
     noLongerRead?: readonly string[];
   };
@@ -60,14 +59,6 @@ export function apiSettingsFromEnv(
     heartbeatTtlMsFromEnv(environment.HEARTBEAT_TTL_SEC),
   );
   const logLevel = read(() => logLevelFromEnv(environment.LOG_LEVEL));
-  const sse = {
-    // Unset keeps the platform default.
-    batchMaxBytes: read(() =>
-      environment.SSE_REPLAY_MAX_BYTES === undefined
-        ? undefined
-        : integerSetting(environment, "SSE_REPLAY_MAX_BYTES", { min: 1 }),
-    ),
-  };
   const rule = (
     prefix: string,
     fallback: { limit: number; windowMs: number },
@@ -132,12 +123,7 @@ export function apiSettingsFromEnv(
   return {
     leaseTtlMs: leaseTtlMs as number,
     logLevel: logLevel as LogLevel,
-    sse: {
-      ...(sse.batchMaxBytes === undefined
-        ? {}
-        : { batchMaxBytes: sse.batchMaxBytes }),
-      ...(noLongerRead.length === 0 ? {} : { noLongerRead }),
-    },
+    sse: noLongerRead.length === 0 ? {} : { noLongerRead },
     ...(webDistDir === undefined ? {} : { webDistDir }),
     signIn: {
       ...(clientIpHeader === undefined
