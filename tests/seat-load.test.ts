@@ -28,6 +28,9 @@ import {
   apiErrorRow,
   buildRun,
   checksOf,
+  fakeDelaySec,
+  lineWaits,
+  type Planned,
   RequestError,
   type RunInput,
   refusedRequests,
@@ -59,7 +62,7 @@ describe("seat-load scenes", () => {
     const files = (await readdir(sceneDir))
       .filter((f) => f.endsWith(".json"))
       .sort();
-    expect(files).toHaveLength(10);
+    expect(files).toHaveLength(13);
     for (const file of files) {
       const parsed = parseScenario(
         JSON.parse(await readFile(join(sceneDir, file), "utf8")),
@@ -624,6 +627,20 @@ const companyScene = () => ({
   ],
 });
 
+const planOfTurn = (
+  tag: string,
+  seconds: number,
+  more: Partial<NonNullable<ReturnType<Planned["get"]>>> = {},
+) => ({
+  tag,
+  seconds,
+  owner: "a",
+  calls: 1,
+  sleepSec: 0,
+  asked: false,
+  ...more,
+});
+
 function modelRequest(text: string, tools: unknown[] = []): RecordedRequest {
   return {
     body: {
@@ -865,9 +882,9 @@ describe("seat-load company scenes", () => {
     const running = `seat-${crypto.randomUUID()}`;
     const session = crypto.randomUUID();
     const planned = new Map([
-      [ask, { tag: "ask", seconds: 12.346 }],
-      [job, { tag: "bglong", seconds: 300 }],
-      [running, { tag: "ask", seconds: 5 }],
+      [ask, planOfTurn("ask", 12.346)],
+      [job, planOfTurn("bglong", 300)],
+      [running, planOfTurn("ask", 5)],
     ]);
     const row = { session_id: session, reason: null, started: 10, ended: null };
     expect(
@@ -939,7 +956,7 @@ describe("seat-load company scenes", () => {
   test("refused_requests: each 429 by time from the run's start, class (a person waits or not) and spec, counting what the log let go", () => {
     const ask = `seat-${crypto.randomUUID()}`;
     const started = Date.parse("2026-12-07T09:00:00.000Z");
-    const planned = new Map([[ask, { tag: "ask", seconds: 10 }]]);
+    const planned = new Map([[ask, planOfTurn("ask", 10)]]);
     expect(
       refusedRequests(
         [
@@ -973,7 +990,7 @@ describe("seat-load company scenes", () => {
   test("admitted_requests: each request the fake let through by time, class and tokens; past its 1,000 kept the run counts the rest as missed", () => {
     const ask = `seat-${crypto.randomUUID()}`;
     const started = Date.parse("2026-12-13T09:00:00.000Z");
-    const planned = new Map([[ask, { tag: "ask", seconds: 10 }]]);
+    const planned = new Map([[ask, planOfTurn("ask", 10)]]);
     let at = started;
     const log = createAdmissionLog(1000, () => {
       at += 250;
@@ -1016,6 +1033,192 @@ describe("seat-load company scenes", () => {
       missed: 0,
       requests: [],
     });
+  });
+
+  test("a company turn says how many calls it makes and how long its tools run between two", () => {
+    const model = { in_tok: 2000, out_tok: 100, class: 2 };
+    const long = companyTurn(65, null, 20, model);
+    expect(long.calls).toBe(4);
+    expect(long.sleepSec).toBeCloseTo(21.667, 3);
+    // A question is one more call after its answer.
+    expect(companyTurn(65, 0.5, 20, model).calls).toBe(5);
+    const short = companyTurn(12.3, null, 20, model);
+    expect([short.calls, short.sleepSec]).toEqual([1, 0]);
+    expect(companyTurn(12.3, 0.5, 20, model).calls).toBe(2);
+  });
+
+  test("fakeDelaySec: a fixed delay, a log-normal one's median, else none", () => {
+    expect(fakeDelaySec("fixed:2000")).toBe(2);
+    expect(fakeDelaySec("lognormal:1500:4000")).toBe(1.5);
+    expect(fakeDelaySec("")).toBe(0);
+    expect(fakeDelaySec(undefined)).toBe(0);
+    expect(fakeDelaySec("slow:3000")).toBe(0);
+    expect(fakeDelaySec("fixed:x")).toBe(0);
+  });
+
+  describe("line_wait: how long each agent's model calls stood in the provider's line", () => {
+    const started = Date.parse("2026-12-16T09:00:00.000Z");
+    const id = () => `seat-${crypto.randomUUID()}`;
+    const input = {
+      delaySec: 2,
+      startedMs: started,
+      window: [300, 1500] as [number, number],
+    };
+    let n = 0;
+    const admit = (spec: string | null, sec: number) => {
+      n += 1;
+      return {
+        n,
+        at: new Date(started + sec * 1000).toISOString(),
+        spec_id: spec,
+        class: 2,
+        input_tokens: 500,
+        output_tokens: 50,
+      };
+    };
+
+    test("each later call's wait is its gap to the call before, less the tools and the fake's delay; the first call and calls before the window are left out", () => {
+      const hot = id();
+      const early = id();
+      const calm = id();
+      const planned: Planned = new Map([
+        [
+          hot,
+          planOfTurn("bghot", 60, { owner: "hot", calls: 4, sleepSec: 20 }),
+        ],
+        [
+          early,
+          planOfTurn("bghot", 60, { owner: "hot", calls: 2, sleepSec: 20 }),
+        ],
+        [calm, planOfTurn("bg", 60, { owner: "bg0", calls: 3, sleepSec: 30 })],
+      ]);
+      const waits = lineWaits(
+        [
+          admit(hot, 400),
+          admit(hot, 450),
+          admit(hot, 480),
+          admit(hot, 560),
+          admit(calm, 400),
+          admit(calm, 431),
+          admit(calm, 465),
+          // Its second call comes before the window starts.
+          admit(early, 100),
+          admit(early, 160),
+          // Not a turn this run planned.
+          admit("m1", 420),
+          admit(null, 421),
+        ],
+        planned,
+        input,
+      );
+      expect(waits.by_agent).toEqual({
+        hot: { tag: "bghot", calls: 3, p50: 28, p95: 58, max: 58 },
+        // 31 - 30 - 2 is below 0: the delay is a median, so a wait is cut there.
+        bg0: { tag: "bg", calls: 2, p50: 0, p95: 2, max: 2 },
+      });
+      expect(waits.by_tag).toEqual({
+        bghot: { agents: 1, calls: 3, p50: 28, p95: 58, max: 58 },
+        bg: { agents: 1, calls: 2, p50: 0, p95: 2, max: 2 },
+      });
+      expect(waits.skipped_turns).toBe(0);
+      expect(waits.fake_delay_sec).toBe(2);
+    });
+
+    test("an agent is told from the others by its name, a group by its tag; a turn with a question or a retried call is skipped and counted", () => {
+      const turns = [id(), id(), id(), id()];
+      const [flood, quiet, asked, retried] = turns as [
+        string,
+        string,
+        string,
+        string,
+      ];
+      const planned: Planned = new Map([
+        [flood, planOfTurn("bghot", 60, { owner: "hot", calls: 2 })],
+        [quiet, planOfTurn("bg", 60, { owner: "bg3", calls: 2 })],
+        [asked, planOfTurn("ask", 30, { owner: "p0", calls: 2, asked: true })],
+        [retried, planOfTurn("bg", 60, { owner: "bg4", calls: 2 })],
+      ]);
+      const waits = lineWaits(
+        [
+          admit(flood, 400),
+          admit(flood, 520),
+          admit(quiet, 400),
+          admit(quiet, 410),
+          admit(asked, 500),
+          admit(asked, 900),
+          admit(retried, 500),
+          admit(retried, 520),
+          admit(retried, 540),
+        ],
+        planned,
+        { ...input, delaySec: 0 },
+      );
+      expect(waits.by_agent.hot?.p50).toBe(120);
+      expect(waits.by_agent.bg3?.p50).toBe(10);
+      expect(Object.keys(waits.by_agent).sort()).toEqual(["bg3", "hot"]);
+      expect(waits.by_tag.bghot?.p50).toBe(120);
+      expect(waits.by_tag.bg?.p50).toBe(10);
+      expect(waits.skipped_turns).toBe(2);
+    });
+
+    test("a turn the run read only part of still gives the waits of the calls it has, and no admissions give no agents", () => {
+      const open = id();
+      const planned: Planned = new Map([
+        [open, planOfTurn("bg", 90, { owner: "bg0", calls: 4, sleepSec: 30 })],
+      ]);
+      const partial = lineWaits([admit(open, 600), admit(open, 640)], planned, {
+        ...input,
+        delaySec: 0,
+      });
+      expect(partial.by_agent.bg0).toEqual({
+        tag: "bg",
+        calls: 1,
+        p50: 10,
+        p95: 10,
+        max: 10,
+      });
+      expect(lineWaits([], planned, input)).toEqual({
+        fake_delay_sec: 2,
+        window: [300, 1500],
+        skipped_turns: 0,
+        by_agent: {},
+        by_tag: {},
+      });
+    });
+  });
+
+  test("agent-flood scenes: one hot agent opens 1, 2 or 5 times the background sessions and nothing else differs", async () => {
+    const scenes = await Promise.all(
+      ["agent-flood-x1", "agent-flood-x2", "agent-flood-x5"].map(scene),
+    );
+    const hotSessions = scenes.map(
+      (s) => s.owners.find((o) => o.id === "hot")?.sessions,
+    );
+    expect(hotSessions).toEqual([2, 4, 10]);
+    const rest = (s: (typeof scenes)[number]) =>
+      JSON.stringify({
+        ...s,
+        id: "",
+        description: "",
+        owners: s.owners.map((o) =>
+          o.id === "hot" ? { ...o, sessions: 0 } : o,
+        ),
+      });
+    expect(new Set(scenes.map(rest)).size).toBe(1);
+    for (const s of scenes) {
+      const holding = openingsOf(s, s.duration_sec).filter(
+        (o) => o.at === null,
+      );
+      // Every loop holds a slot from t0, so the line is the only thing that waits, and the four people fit.
+      expect(holding.length + 4).toBeLessThanOrEqual(s.slots);
+      expect(holding.every((o) => o.model?.class === 2 && o.continuous)).toBe(
+        true,
+      );
+      expect(bucketSpecOf(s.provider as NonNullable<typeof s.provider>)).toBe(
+        "30:-:-:20",
+      );
+      expect(s.owners.find((o) => o.id === "hot")?.tag).toBe("bghot");
+    }
   });
 
   test("a long job's work is log-normal from p50 and p90, held within min and max", () => {

@@ -1,0 +1,50 @@
+{
+  "id": "agent-flood-x5",
+  "description": "[에이전트 몰림 5배] agent-flood-x1에서 한 에이전트(hot)의 배경 세션만 둘에서 열로. 나머지는 같다",
+  "slots": 24,
+  "duration_sec": 1500,
+  "seed": 17,
+  "window": [300, 1500],
+  "overflow": null,
+  "people_demand_pct": 10,
+  "req_gap_sec": 20,
+  "provider": {
+    "rpm": 30,
+    "itpm": null,
+    "otpm": null,
+    "burst_sec": 20,
+    "order": "raw"
+  },
+  "owners": [
+    {
+      "id": "bg",
+      "kind": "agent",
+      "count": 5,
+      "sessions": 2,
+      "start_attached": true,
+      "continuous": true,
+      "tag": "bg",
+      "turn": { "p50_sec": 60, "p90_sec": 90, "max_sec": 120 },
+      "model": { "in_tok": 500, "out_tok": 50, "class": 2 }
+    },
+    {
+      "id": "hot",
+      "kind": "agent",
+      "sessions": 10,
+      "start_attached": true,
+      "continuous": true,
+      "tag": "bghot",
+      "turn": { "p50_sec": 60, "p90_sec": 90, "max_sec": 120 },
+      "model": { "in_tok": 500, "out_tok": 50, "class": 2 }
+    },
+    {
+      "id": "p",
+      "kind": "person",
+      "count": 4,
+      "tag": "ask",
+      "arrivals": { "type": "uniform", "from": 360, "to": 1380, "seed": 5 },
+      "turn": { "p50_sec": 30, "p90_sec": 60, "max_sec": 90 },
+      "model": { "in_tok": 2000, "out_tok": 100, "class": 0 }
+    }
+  ]
+}

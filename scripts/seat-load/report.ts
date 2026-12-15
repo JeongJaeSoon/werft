@@ -630,8 +630,22 @@ export function checksOf(
   return { checks, raw };
 }
 
-/** Every company turn the run sent, by its spec id: its group and the scene's length for it. */
-export type Planned = Map<string, { tag: string | null; seconds: number }>;
+/**
+ * Every company turn the run sent, by its spec id: its owner and group, the
+ * scene's length for it, how many model calls it makes with `sleepSec` of
+ * tools between two, and whether a person's answer comes in the middle.
+ */
+export type Planned = Map<
+  string,
+  {
+    tag: string | null;
+    seconds: number;
+    owner: string;
+    calls: number;
+    sleepSec: number;
+    asked: boolean;
+  }
+>;
 
 /** A turn row with the spec id its message carries and how it ended (turns.status, terminal_reason). */
 export type OutcomeRow = {
@@ -726,6 +740,108 @@ export function admittedRequests(
     input_tokens: a.input_tokens,
     output_tokens: a.output_tokens,
   }));
+}
+
+/** The fake model's own delay per reply in seconds: a fixed one, or a log-normal one's median; 0 for none. */
+export function fakeDelaySec(spec: string | undefined): number {
+  const [kind, first] = (spec ?? "").trim().split(":");
+  const ms = Number(first);
+  return (kind === "fixed" || kind === "lognormal") && Number.isFinite(ms)
+    ? ms / 1000
+    : 0;
+}
+
+export type LineWaitInput = {
+  /** The fake model's own delay per reply, in seconds (fakeDelaySec). */
+  delaySec: number;
+  startedMs: number;
+  window: [number, number];
+};
+
+type CallWaits = {
+  calls: number;
+  p50: number | null;
+  p95: number | null;
+  max: number | null;
+};
+
+function callWaits(waits: number[]): CallWaits {
+  return {
+    calls: waits.length,
+    p50: round(pct(waits, 0.5), 2),
+    p95: round(pct(waits, 0.95), 2),
+    max: round(waits.length === 0 ? null : Math.max(...waits), 2),
+  };
+}
+
+/**
+ * How long each agent's model calls stood in the provider's line, read from
+ * the requests the fake let through. A company turn is a call, `sleepSec` of
+ * tools, a call again, so a later call is let through once the line sends it:
+ * the time from the call before it to its admission, less the tools and the
+ * fake's own delay, is what it waited. A turn's first call is left out: it
+ * also waits for the turn to start (`started_to_model` has that). A turn with
+ * a question, or more admissions than calls (a retry), says nothing and counts
+ * in `skipped_turns`. Only calls admitted inside `window` count. The delay is
+ * a median, so a wait is cut at 0; an agent is told by its owner name, and a
+ * group (the flooding agent against the rest) by its tag.
+ */
+export function lineWaits(
+  admissions: Admission[],
+  planned: Planned,
+  { delaySec, startedMs, window }: LineWaitInput,
+) {
+  const turns = new Map<string, Admission[]>();
+  for (const a of [...admissions].sort((x, y) => x.n - y.n)) {
+    if (a.spec_id === null || !planned.has(a.spec_id)) continue;
+    const list = turns.get(a.spec_id) ?? [];
+    list.push(a);
+    turns.set(a.spec_id, list);
+  }
+  const byAgent = new Map<string, { tag: string | null; waits: number[] }>();
+  let skipped = 0;
+  for (const [id, list] of turns) {
+    const plan = planned.get(id);
+    if (plan === undefined) continue;
+    if (plan.asked || list.length > plan.calls) {
+      skipped += 1;
+      continue;
+    }
+    const agent = byAgent.get(plan.owner) ?? { tag: plan.tag, waits: [] };
+    byAgent.set(plan.owner, agent);
+    for (const [index, call] of list.entries()) {
+      const before = list[index - 1];
+      const at = (Date.parse(call.at) - startedMs) / 1000;
+      if (before === undefined || at < window[0] || at > window[1]) continue;
+      const gap = (Date.parse(call.at) - Date.parse(before.at)) / 1000;
+      agent.waits.push(Math.max(0, gap - plan.sleepSec - delaySec));
+    }
+  }
+  const byTag = new Map<string, { agents: number; waits: number[] }>();
+  for (const { tag, waits } of byAgent.values()) {
+    const group = byTag.get(tag ?? "none") ?? { agents: 0, waits: [] };
+    byTag.set(tag ?? "none", {
+      agents: group.agents + 1,
+      waits: [...group.waits, ...waits],
+    });
+  }
+  return {
+    fake_delay_sec: round(delaySec, 3),
+    window,
+    skipped_turns: skipped,
+    by_agent: Object.fromEntries(
+      [...byAgent].map(([owner, { tag, waits }]) => [
+        owner,
+        { tag, ...callWaits(waits) },
+      ]),
+    ),
+    by_tag: Object.fromEntries(
+      [...byTag].map(([tag, { agents, waits }]) => [
+        tag,
+        { agents, ...callWaits(waits) },
+      ]),
+    ),
+  };
 }
 
 function numberedRequests<T extends Refusal, M extends object>(
