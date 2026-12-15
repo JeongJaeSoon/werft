@@ -777,6 +777,17 @@ describe("claudeContractRun events", () => {
     });
   });
 
+  test("a result that ends the engine's own answer says so on its turn.ended, and only that one", async () => {
+    const result = { type: "result", subtype: "success", session_id: "s1" };
+    const marks = (
+      await eventsFor({ ...frame(result), unprompted: true }, frame(result))
+    ).flatMap((event) =>
+      event.type === "turn.ended" ? [event.turn.unprompted ?? null] : [],
+    );
+
+    expect(marks).toEqual([true, null]);
+  });
+
   test("costs each result from the running total across turns", async () => {
     const result = (total: number) =>
       frame({ type: "result", subtype: "success", total_cost_usd: total });
