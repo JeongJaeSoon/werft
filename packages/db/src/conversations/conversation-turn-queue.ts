@@ -32,6 +32,7 @@ import {
   inArray,
   isNotNull,
   isNull,
+  lt,
   max,
   ne,
   type SQL,
@@ -80,6 +81,33 @@ const candidateOf = (row: {
   // An int8 comes back as text.
   seq: Number(row.seq),
 });
+
+// settleTopic's take time as a time, for the waiting row aliased `w`; null
+// while its clock stands. An m2 turn waits it from its topic's last turn
+// out, while none is out; a turn of any other origin from when it came to
+// the front of its topic's line, and only there.
+const untakenAt = (w: SQL) => sql`CASE
+  WHEN EXISTS (SELECT 1 FROM ${conversationTurns} t
+    WHERE t.id = ${w}.turn_id AND t.origin = 'm2')
+  THEN CASE WHEN NOT EXISTS (
+      SELECT 1 FROM ${queue} leased
+      WHERE leased.state = 'leased' AND leased.topic_id = ${w}.topic_id)
+    THEN greatest(${w}.take_by,
+      (SELECT max(ended.ended_at) FROM ${queue} ended
+        WHERE ended.topic_id = ${w}.topic_id
+          AND ended.state IN ('ended', 'forgotten')
+          AND ended.lease_id IS NOT NULL
+      ) + ${w}.take_ms * interval '1 millisecond') END
+  WHEN NOT EXISTS (
+      SELECT 1 FROM ${queue} ahead
+      WHERE ahead.topic_id = ${w}.topic_id AND ahead.seq < ${w}.seq
+        AND ahead.state IN ('queued', 'leased'))
+  THEN greatest(${w}.take_by, greatest(${w}.created_at,
+      (SELECT max(earlier.ended_at) FROM ${queue} earlier
+        WHERE earlier.topic_id = ${w}.topic_id AND earlier.seq < ${w}.seq
+          AND earlier.state IN ('ended', 'forgotten'))
+    ) + ${w}.take_ms * interval '1 millisecond')
+END`;
 
 // The sealed turn opens under its own row alone.
 const aadOf = (turnId: string) =>
@@ -645,8 +673,12 @@ export function createPostgresConversationTurnQueue(
         takeMs: queue.takeMs,
         usableUntil: queue.usableUntil,
         priorityClass: queue.priorityClass,
+        seq: queue.seq,
+        createdAt: queue.createdAt,
+        origin: conversationTurns.origin,
       })
       .from(queue)
+      .innerJoin(conversationTurns, eq(conversationTurns.id, queue.turnId))
       .where(and(eq(queue.topicId, topicId), inArray(queue.state, [...OPEN])))
       .orderBy(queue.seq);
     const waiting = open.filter((row) => row.state === "queued");
@@ -665,12 +697,39 @@ export function createPostgresConversationTurnQueue(
       );
     const freed = last?.at?.getTime() ?? 0;
     const ended = new Set<ConversationTurnId>();
+    // No runtime takes a turn of any other origin than m2, so the turns
+    // ahead of it hold its clock: it waits its take time from when it came
+    // to the front of its topic's line, and only there.
+    const frontWaitOver = async (row: (typeof open)[number]) => {
+      if (open.some((o) => o.seq < row.seq && !ended.has(o.turnId))) {
+        return false;
+      }
+      const [ahead] = await tx
+        .select({ at: max(queue.endedAt) })
+        .from(queue)
+        .where(
+          and(
+            eq(queue.topicId, topicId),
+            lt(queue.seq, row.seq),
+            inArray(queue.state, ["ended", "forgotten"]),
+          ),
+        );
+      const front = Math.max(
+        row.createdAt.getTime(),
+        ahead?.at?.getTime() ?? 0,
+      );
+      return (
+        now.getTime() >= Math.max(row.takeBy.getTime(), front + row.takeMs)
+      );
+    };
     for (const row of waiting) {
       const late = tooLate(row.usableUntil, now);
       if (
         late ||
-        (!busy &&
-          now.getTime() >= Math.max(row.takeBy.getTime(), freed + row.takeMs))
+        (row.origin === "m2"
+          ? !busy &&
+            now.getTime() >= Math.max(row.takeBy.getTime(), freed + row.takeMs)
+          : await frontWaitOver(row))
       ) {
         await end(tx, row.turnId, late ? stale : notTaken, now);
         await keepInputAlone(tx, row.turnId);
@@ -682,9 +741,10 @@ export function createPostgresConversationTurnQueue(
 
   // A runtime that asks for a turn (`asked`) is there, and so is one that
   // holds a turn (one with no room asks for none; one that reports still
-  // holds its turn): a waiting turn with less than half its take time left
-  // waits a take time from now. A row another call holds is left to that
-  // call, so this waits on none.
+  // holds its turn): a waiting m2 turn with less than half its take time
+  // left waits a take time from now. A turn of any other origin is no
+  // runtime's to take, so a runtime being there leaves its wait as it is. A
+  // row another call holds is left to that call, so this waits on none.
   async function restartWaits(now: Date, asked: boolean) {
     const at = sql`${now.toISOString()}::timestamptz`;
     const out = sql`EXISTS (SELECT 1 FROM ${queue} leased
@@ -696,6 +756,8 @@ export function createPostgresConversationTurnQueue(
           SELECT waiting.turn_id FROM ${queue} waiting
           WHERE waiting.state = 'queued'
             AND waiting.take_by < ${at} + waiting.take_ms * interval '1 millisecond' / 2
+            AND EXISTS (SELECT 1 FROM ${conversationTurns} t
+              WHERE t.id = waiting.turn_id AND t.origin = 'm2')
             AND ${asked ? sql`true` : out}
           FOR UPDATE SKIP LOCKED)`),
     );
@@ -743,16 +805,7 @@ export function createPostgresConversationTurnQueue(
         WHERE (q.state = 'leased' AND q.lease_expires_at <= ${at})
           OR (q.state = 'queued' AND (
             q.usable_until < ${at} + ${CONVERSATION_TURN_LEASE_MS}::int * interval '1 millisecond'
-            OR (NOT EXISTS (
-                SELECT 1 FROM ${queue} leased
-                WHERE leased.state = 'leased' AND leased.topic_id = q.topic_id
-              ) AND ${at} >= greatest(
-                q.take_by,
-                (SELECT max(ended.ended_at) FROM ${queue} ended
-                  WHERE ended.topic_id = q.topic_id
-                    AND ended.state IN ('ended', 'forgotten')
-                    AND ended.lease_id IS NOT NULL
-                ) + q.take_ms * interval '1 millisecond'))))`),
+            OR ${at} >= ${untakenAt(sql.raw("q"))}))`),
     ).map((row) => row.topic_id);
     await firstOnTopics(
       due,
@@ -949,9 +1002,10 @@ export function createPostgresConversationTurnQueue(
         const first = await inQueue(async (tx) => {
           const out = await turnsOut(tx);
           // Each topic with none out, by its first waiting turn not too late
-          // to hand out. Which of a topic's turns goes is read under its
-          // lock: a list read before it may name a turn that another queued
-          // before it still waits in front of.
+          // to hand out, unless that turn is one the server runs itself.
+          // Which of a topic's turns goes is read under its lock: a list
+          // read before it may name a turn that another queued before it
+          // still waits in front of.
           const heads = rowsOf<{
             topic_id: ConversationTopicId;
             priority_class: ConversationTurnPriorityClass | null;
@@ -960,20 +1014,27 @@ export function createPostgresConversationTurnQueue(
             seq: number | string;
           }>(
             await tx.execute(sql`
-              SELECT DISTINCT ON (q.topic_id)
-                q.topic_id::text AS topic_id,
-                q.priority_class,
-                q.requester_kind,
-                q.requester_id,
-                q.seq
-              FROM ${queue} q
-              WHERE q.state = 'queued'
-                AND (q.usable_until IS NULL OR q.usable_until >=
-                  ${at} + ${CONVERSATION_TURN_LEASE_MS}::int * interval '1 millisecond')
-                AND NOT EXISTS (
-                  SELECT 1 FROM ${queue} leased
-                  WHERE leased.state = 'leased' AND leased.topic_id = q.topic_id)
-              ORDER BY q.topic_id, q.seq`),
+              SELECT head.topic_id, head.priority_class, head.requester_kind,
+                head.requester_id, head.seq
+              FROM (
+                SELECT DISTINCT ON (q.topic_id)
+                  q.topic_id::text AS topic_id,
+                  q.priority_class,
+                  q.requester_kind,
+                  q.requester_id,
+                  q.seq,
+                  t.origin
+                FROM ${queue} q
+                JOIN ${conversationTurns} t ON t.id = q.turn_id
+                WHERE q.state = 'queued'
+                  AND (q.usable_until IS NULL OR q.usable_until >=
+                    ${at} + ${CONVERSATION_TURN_LEASE_MS}::int * interval '1 millisecond')
+                  AND NOT EXISTS (
+                    SELECT 1 FROM ${queue} leased
+                    WHERE leased.state = 'leased' AND leased.topic_id = q.topic_id)
+                ORDER BY q.topic_id, q.seq
+              ) head
+              WHERE head.origin = 'm2'`),
           ).map((row) => ({
             topicId: row.topic_id,
             ...candidateOf({
@@ -1035,6 +1096,9 @@ export function createPostgresConversationTurnQueue(
           if (row.state !== "queued" || tooLate(row.usableUntil, now)) {
             continue;
           }
+          // Only an m2 turn is the runtime's: one of any other origin the
+          // server runs itself, and the topic's later turns wait behind it.
+          if (row.origin !== "m2") return null;
           // Only the turn about to be handed out is read sealed, its row
           // locked for the lease's write.
           const [sealed] = await tx
@@ -1203,19 +1267,8 @@ export function createPostgresConversationTurnQueue(
             SELECT usable_until - (${CONVERSATION_TURN_LEASE_MS}::int - 1) * interval '1 millisecond'
               FROM ${queue} WHERE state = 'queued' AND usable_until IS NOT NULL
             UNION ALL
-            SELECT greatest(
-                waiting.take_by,
-                (SELECT max(ended.ended_at) FROM ${queue} ended
-                  WHERE ended.topic_id = waiting.topic_id
-                    AND ended.state IN ('ended', 'forgotten')
-                    AND ended.lease_id IS NOT NULL
-                ) + waiting.take_ms * interval '1 millisecond'
-              )
-              FROM ${queue} waiting
-              WHERE waiting.state = 'queued' AND NOT EXISTS (
-                SELECT 1 FROM ${queue} leased
-                WHERE leased.state = 'leased' AND leased.topic_id = waiting.topic_id
-              )
+            SELECT ${untakenAt(sql.raw("waiting"))}
+              FROM ${queue} waiting WHERE waiting.state = 'queued'
           ) timed`),
       );
       return row?.at == null ? null : new Date(row.at);

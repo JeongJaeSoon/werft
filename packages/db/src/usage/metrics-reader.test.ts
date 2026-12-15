@@ -7,6 +7,7 @@ import {
   test,
 } from "bun:test";
 import { PGlite } from "@electric-sql/pglite";
+import type { ConversationTurnPriorityClass } from "@werft-ai/contracts";
 import { sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { createPostgresWorkerUnitOfWork } from "../index.ts";
@@ -487,6 +488,7 @@ describe("queues", () => {
       { class: "called", waiting: 0, oldestWaitSeconds: 0, running: 0 },
       { class: "engaged", waiting: 0, oldestWaitSeconds: 0, running: 0 },
       { class: "overheard", waiting: 0, oldestWaitSeconds: 0, running: 0 },
+      { class: "scheduled", waiting: 0, oldestWaitSeconds: 0, running: 0 },
     ]);
   });
 });
@@ -494,7 +496,7 @@ describe("queues", () => {
 describe("conversation turns", () => {
   type QueueRow = {
     state: "queued" | "leased" | "ended" | "forgotten";
-    priorityClass: "called" | "engaged" | "overheard" | null;
+    priorityClass: ConversationTurnPriorityClass | null;
     agoSeconds: number;
   };
   // Only the queue's own row is under test, not the turn it points at.
@@ -539,6 +541,7 @@ describe("conversation turns", () => {
         { state: "queued", priorityClass: null, agoSeconds: 40 },
         { state: "queued", priorityClass: "engaged", agoSeconds: 12 },
         { state: "queued", priorityClass: "overheard", agoSeconds: 3 },
+        { state: "queued", priorityClass: "scheduled", agoSeconds: 7 },
         { state: "leased", priorityClass: "called", agoSeconds: 90 },
         { state: "ended", priorityClass: "engaged", agoSeconds: 600 },
         { state: "forgotten", priorityClass: "overheard", agoSeconds: 900 },
@@ -554,9 +557,12 @@ describe("conversation turns", () => {
       { class: "called", waiting: 2, running: 1 },
       { class: "engaged", waiting: 1, running: 0 },
       { class: "overheard", waiting: 1, running: 0 },
+      { class: "scheduled", waiting: 1, running: 0 },
     ]);
     // The wait is the oldest queued row's, never the leased one's 90 s.
-    const [called, engaged, overheard] = rows;
+    const [called, engaged, overheard, scheduled] = rows;
+    expect(scheduled?.oldestWaitSeconds).toBeGreaterThanOrEqual(7);
+    expect(scheduled?.oldestWaitSeconds).toBeLessThan(12);
     expect(called?.oldestWaitSeconds).toBeGreaterThanOrEqual(40);
     expect(called?.oldestWaitSeconds).toBeLessThan(90);
     expect(engaged?.oldestWaitSeconds).toBeGreaterThanOrEqual(12);
