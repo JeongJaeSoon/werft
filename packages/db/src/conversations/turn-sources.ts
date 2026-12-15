@@ -183,6 +183,11 @@ export function sourcesHoldPlace(
   );
 }
 
+/** Whether the conversation turn aliased `ct` has the place among its sources. */
+export const conversationTurnHoldsPlace = (
+  place: Parameters<typeof sourcesHoldPlace>[1],
+): Condition => sourcesHoldPlace(ownSourcesColumn("ct.sources"), place);
+
 /**
  * Whether a turn, a conversation turn or a Slack outbox row of the
  * workspace has the message among its sources, so the message's delete or

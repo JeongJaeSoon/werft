@@ -34,13 +34,16 @@ export type FakeRuntimeOptions = ScriptedRuntimeOptions;
 const claudeDialect: ScriptDialect<AgentFrame> = {
   initialSessionId: "fake-session",
   ledger: (resume) => new TurnLedger(resume),
-  frame: (message, correlationId, cursor, inputs) => {
-    const frame = frameFromNativeMessage(
-      message as NativeSdkMessage,
-      correlationId,
-      cursor,
-    );
-    return inputs === undefined ? frame : { ...frame, inputs };
+  frame: (message, correlationId, cursor, inputs, ledger) => {
+    const native = message as NativeSdkMessage;
+    const frame = frameFromNativeMessage(native, correlationId, cursor);
+    return {
+      ...frame,
+      ...(inputs === undefined ? {} : { inputs }),
+      ...(native.type === "result" && ledger.endedUnprompted()
+        ? { unprompted: true as const }
+        : {}),
+    };
   },
   sessionIdOf: (message) => {
     const sessionId = (message as NativeSdkMessage).session_id;
