@@ -2962,7 +2962,7 @@ describe("Slack management", () => {
       await screen.findByText("Slack에서는 세션을 시작할 수 없습니다"),
     ).toBeDefined();
     expect(document.body.textContent).toContain(
-      "활성 릴리스(sha256:rel-1)의 모델 연결이 꺼졌거나, 그 모델이 연결의 모델 목록에서 빠졌습니다.",
+      "지금 설정(sha256:rel-1)의 모델 연결이 꺼졌거나, 그 모델이 연결의 모델 목록에서 빠졌습니다.",
     );
   });
 
@@ -2972,7 +2972,7 @@ describe("Slack management", () => {
       [`GET ${PATH}/slack/app`]: () =>
         json(200, appResponse(null, [{ code: "no_active_release" }])),
     });
-    expect(await screen.findByText("활성 릴리스가 없습니다")).toBeDefined();
+    expect(await screen.findByText("지금 설정이 없습니다")).toBeDefined();
   });
 
   test("shows no repository warning when the release has no warning", async () => {
@@ -3345,7 +3345,7 @@ describe("Slack management", () => {
     expect(document.body.textContent).toContain(
       "앱을 만든 Slack 사용자(U0MOCK)와 지금 App Configuration Token의 사용자(U123)가 다릅니다.",
     );
-    expect(screen.getByText("활성 릴리스가 없습니다")).toBeDefined();
+    expect(screen.getByText("지금 설정이 없습니다")).toBeDefined();
     const user = await setupUser();
     const button = screen.getByRole("button", { name: "Slack 앱 설치" });
     button.focus();

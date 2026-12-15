@@ -223,7 +223,7 @@ describe("GitHub 연결 › 에이전트가 쓸 수 있는 기능", () => {
       name: "기능을 끌까요?",
     });
     expect(
-      within(confirm).getByText(/활성 릴리스에서 켠 에이전트 2개/),
+      within(confirm).getByText(/지금 설정에서 켠 에이전트 2개/),
     ).toBeDefined();
     await user.click(within(confirm).getByRole("button", { name: "끄기" }));
     await waitFor(() =>
