@@ -36,6 +36,20 @@ function recordingTracer() {
   return { tracer, spans };
 }
 
+// The error namespace is a closed set: free text next to these keys would
+// leave the span outside log masking.
+const ERROR_KEYS = [
+  "werft.error.category",
+  "werft.error.code",
+  "werft.error.retryable",
+];
+
+function errorKeys(span: Exported | undefined): string[] {
+  return Object.keys(span?.attributes ?? {})
+    .filter((key) => key.startsWith("werft.error."))
+    .sort();
+}
+
 const SESSION = "00000000-0000-4000-8000-000000000001";
 const OWNER = { headers: { Authorization: bearerFor("owner-1") } };
 const CLIENT = {
@@ -183,6 +197,7 @@ describe("API request span", () => {
       "werft.error.category": "conflict",
       "werft.error.retryable": false,
     });
+    expect(errorKeys(conflict)).toEqual(ERROR_KEYS);
     expect(conflict?.status.code).toBe(0);
     expect(Object.keys(conflict?.attributes ?? {})).not.toContain("error.type");
 
@@ -193,14 +208,17 @@ describe("API request span", () => {
       "werft.error.category": "unavailable",
       "werft.error.retryable": false,
     });
+    expect(errorKeys(down)).toEqual(ERROR_KEYS);
     expect(down?.status.code).toBe(2);
 
-    expect(byName.get("GET /v1/crash")?.attributes).toMatchObject({
+    const crash = byName.get("GET /v1/crash");
+    expect(crash?.attributes).toMatchObject({
       "error.type": "500",
       "werft.error.code": "INTERNAL_ERROR",
       "werft.error.category": "internal",
       "werft.error.retryable": false,
     });
+    expect(errorKeys(crash)).toEqual(ERROR_KEYS);
   });
 
   test("with tracing off the responses and log lines are unchanged", async () => {
@@ -309,6 +327,7 @@ describe("worker gateway call span", () => {
         "werft.error.category": category,
         "werft.error.retryable": retryable,
       });
+      expect(errorKeys(span)).toEqual(ERROR_KEYS);
     },
   );
 
