@@ -171,6 +171,7 @@ import {
   type SessionCloseParticipation,
 } from "./close-participation.ts";
 import { contextGapAttention } from "./context-gap.ts";
+import { givenUpContext } from "./context-restart.ts";
 import { drainAttention } from "./drain.ts";
 import { enqueueWithin } from "./enqueue.ts";
 import {
@@ -900,6 +901,8 @@ export function createPostgresSessionUnitOfWork(
             admissionState: sessions.admissionState,
             pauseReason: sessions.pauseReason,
             checkpointPendingReason: sessions.checkpointPendingReason,
+            contextRestartRequestedAt: sessions.contextRestartRequestedAt,
+            contextResetTurnSequence: sessions.contextResetTurnSequence,
             status: sessions.status,
             takeoverRequiredAt: sessions.takeoverRequiredAt,
             sourceDeletedAt: sessions.sourceDeletedAt,
@@ -1120,7 +1123,8 @@ export function createPostgresSessionUnitOfWork(
               ),
             )
             .limit(1);
-          if (later) return { outcome: "superseded" };
+          if (later || givenUpContext(session, input.continueTurn))
+            return { outcome: "superseded" };
         }
         const message = lost?.message ?? input.message;
         // The sources the turn would carry, its own and those of the turns

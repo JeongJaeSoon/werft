@@ -35,7 +35,7 @@ Screens are written as paths after the console address. `<team id>` and `<agent 
 | 18 | Slack guest switch | `/settings/workspace/integrations/slack` | Turning it on shows "Slack guests can now use agents." | [Guest access](/integrations/slack#enable-guest-use) |
 | 19 | Approval card (auto mode) | The Slack thread where the agent's session started | A call the auto mode classifier blocked or could not judge arrives as a card with only **Allow** and **Deny**. Allowing it reruns the same call once in this turn | [Approvals and answers](/integrations/slack#approvals-and-answers), [Permission modes](/agents/permissions#permission-mode) |
 | 20 | Emergency stop for a channel, and turning it back on | **Connected channels** in `/agents/<agent id>?tab=slack` | The work in that channel stops at once and the channel is turned off. After you turn the channel back on, restart the session from the web | [Turn on and off](/integrations/slack-use#turn-it-on-and-off) |
-| 21 | Memory tab | `/agents/<agent id>?tab=memory` | The **Not taken into memory** and **Held outside the folder** lists show, empty for a new agent. There is no screen to turn memory on yet | [Memory](/agents/memory) |
+| 21 | Memory tab | `/agents/<agent id>?tab=memory` | The **Not taken into memory** and **Held outside the folder** lists show, empty for a new agent. The memory access level (`off` by default) is also chosen on this tab | [Memory](/agents/memory) |
 | 22 | Usage and audit log | `/operations/usage`, `/settings/workspace/audit-log` | **Usage & limits** in the sidebar shows usage by period, and **Audit log** shows the audit list | [Audit log and retention](/run-server/self-hosting/users-and-keys#6-감사-기록과-보존-기간) |
 
 ## Team monthly budget limit [#팀-월-예산-한도]
@@ -46,7 +46,7 @@ A session a person starts on the web, and a mention from a person who linked a S
 
 ## Not in the table [#표에-넣지-않은-것]
 
-- Turning memory on: the memory screen exists, but there is no screen or API yet to change an agent's memory access, so row 21 only checks the screen ([Access levels and limits](/agents/memory#access-levels-and-the-ceiling)).
+- Turning memory on: an agent's memory access is `off` by default. The **Memory** tab of the agent detail and an API change it, but row 21 only checks the lists ([Access levels and limits](/agents/memory#access-levels-and-the-ceiling)).
 - Budget refusals: when a budget account refuses a model call, Slack gets one budget notice and the call is not retried (the retry rules in [Slack](/integrations/slack#approvals-and-answers)).
 
 ## Next steps [#다음에-읽을-곳]

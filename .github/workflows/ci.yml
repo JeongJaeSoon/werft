@@ -58,16 +58,19 @@ jobs:
       actions: read
     outputs:
       tests: ${{ steps.reuse.outputs.reused != '' && 'false' || steps.plan.outputs.tests }}
-      product: ${{ steps.reuse.outputs.reused != '' && 'false' || steps.plan.outputs.product }}
+      # No pull request runs e2e, the guides or workspace-quota, so a reused
+      # run has none of them: product, quickstart and domains stay the plan's,
+      # and the push runs those suites itself.
+      product: ${{ steps.plan.outputs.product }}
       # Judged one by one on a reused run, like helm: a PR plan may leave it
       # out where a main push plans it, and then main still runs it.
       ui_pack: ${{ steps.reuse.outputs.ui_pack == 'true' && 'false' || steps.plan.outputs.ui_pack }}
       site: ${{ steps.plan.outputs.site }}
-      quickstart: ${{ steps.reuse.outputs.reused != '' && 'false' || steps.plan.outputs.quickstart }}
+      quickstart: ${{ steps.plan.outputs.quickstart }}
       docs_only: ${{ steps.plan.outputs.docs_only }}
       helm: ${{ steps.reuse.outputs.helm == 'true' && 'false' || steps.plan.outputs.helm }}
       k8s: ${{ steps.reuse.outputs.k8s == 'true' && 'false' || steps.plan.outputs.k8s }}
-      domains: ${{ steps.reuse.outputs.reused != '' && '[]' || steps.plan.outputs.domains }}
+      domains: ${{ steps.plan.outputs.domains }}
       sdk_pack: ${{ steps.reuse.outputs.sdk_pack == 'true' && 'false' || steps.sdk.outputs.run }}
       reused: ${{ steps.reuse.outputs.reused }}
       # The newest earlier main commit whose push run passed, when it is not
@@ -245,8 +248,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           BEFORE_SHA: ${{ github.event.before }}
           TESTS: ${{ steps.plan.outputs.tests }}
-          PRODUCT: ${{ steps.plan.outputs.product }}
-          QUICKSTART: ${{ steps.plan.outputs.quickstart }}
           HELM: ${{ steps.plan.outputs.helm }}
           K8S: ${{ steps.plan.outputs.k8s }}
           UI_PACK: ${{ steps.plan.outputs.ui_pack }}
@@ -273,22 +274,24 @@ jobs:
   # spends this one runner rather than a dozen. The plan, static and
   # baseline-ratchet jobs do not wait. Pull requests, manual runs, pushes that
   # may carry a release commit and pushes that reuse their tree's PR run (little
-  # is left to hold) pass straight through. The skip is the step's, not the
-  # job's: a skipped job would skip every job behind it, reused unit parts too.
+  # is left to hold) skip the job, so they spend no runner waiting for it.
+  # A skipped need skips every job behind it unless that job's condition says
+  # otherwise, so each job behind this one accepts its success or its skip,
+  # and nothing else.
   # A sleep, not an environment wait timer: that timer's minutes live in the
   # repository settings, outside this file.
   main-push-delay:
     needs: changes
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main'
+      && !github.event.commits[1]
+      && !contains(github.event.head_commit.message, 'release')
+      && !contains(github.event.head_commit.message, 'changelog')
+      && needs.changes.outputs.reused == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
       - name: Wait for a newer push to cancel this run
-        if: >-
-          github.event_name == 'push' && github.ref == 'refs/heads/main'
-          && !github.event.commits[1]
-          && !contains(github.event.head_commit.message, 'release')
-          && !contains(github.event.head_commit.message, 'changelog')
-          && needs.changes.outputs.reused == ''
         env:
           DELAY_MINUTES: 5
         run: sleep "$((DELAY_MINUTES * 60))"
@@ -398,6 +401,8 @@ jobs:
           && needs.changes.outputs.unit_parts != ''
           && needs.changes.outputs.unit_parts != '[]'))
       && contains(fromJSON('["all","check"]'), github.event.inputs.only || 'all')
+      && !cancelled()
+      && contains(fromJSON('["success","skipped"]'), needs.main-push-delay.result)
     runs-on: ubuntu-24.04
     # The database fixtures took 20 minutes as one part and run as two; the
     # slowest part has taken over 16 minutes.
@@ -413,7 +418,7 @@ jobs:
       - name: Tests of this part
         env:
           UNIT: ${{ matrix.unit }}
-          # A reused run plans no domains, but its parts are the web-only plan's.
+          # A reused run still plans domains, but its parts are the web-only plan's, so the domains are pinned to ["surface"].
           DOMAINS: ${{ needs.changes.outputs.reused != '' && '["surface"]' || needs.changes.outputs.domains }}
           ONLY: ${{ github.event.inputs.only || 'all' }}
         # An assignment, not process substitution, so a planner failure fails
@@ -472,9 +477,11 @@ jobs:
         env:
           RESULTS: ${{ toJSON(needs) }}
           ONLY: ${{ github.event.inputs.only || 'all' }}
+          EVENT: ${{ github.event_name }}
         run: |
           [ -n "$RESULTS" ] || exit 1
-          if ! jq -e --arg only "$ONLY" '
+          [ -n "$EVENT" ] || exit 1
+          if ! jq -e --arg only "$ONLY" --arg event "$EVENT" '
             . as $needs
             | .changes.outputs as $plan
             | ($plan.domains | fromjson) as $domains
@@ -485,7 +492,7 @@ jobs:
                 "pages": ($plan.site == "true"),
                 "ui-pack": ($plan.ui_pack == "true"),
                 "sdk-pack-smoke": ($plan.sdk_pack == "true"),
-                "workspace-quota": ($plan.product == "true" and ($domains | index("docker") != null))
+                "workspace-quota": ($event != "pull_request" and $plan.product == "true" and ($domains | index("docker") != null))
               } as $expected
             | (["all", "check"] | index($only) != null)
               and (.changes.result == "success")
@@ -512,6 +519,8 @@ jobs:
     if: >-
       needs.changes.outputs.tests == 'true'
       && contains(fromJSON('["all","integration"]'), github.event.inputs.only || 'all')
+      && !cancelled()
+      && contains(fromJSON('["success","skipped"]'), needs.main-push-delay.result)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -773,7 +782,10 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
-  # The required `e2e` and `quickstart` checks. The scenario and guide jobs
+  # The required `e2e` and `quickstart` checks. No pull request runs the
+  # scenario or the guides: there each gate says so, and a breakage shows on
+  # the main push, which runs them (a red suite fails the gate and the run),
+  # the nightly run and a release. Elsewhere the scenario and guide jobs
   # start only when the plan gives them work; each gate holds that job's result
   # to the plan, and a skip passes only where the plan says so. They are jobs
   # of this workflow, not check runs created through the API: such a run joins
@@ -797,20 +809,18 @@ jobs:
           PLAN: ${{ needs.changes.result }}
           PRODUCT: ${{ needs.changes.outputs.product }}
           DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
-          REUSED: ${{ needs.changes.outputs.reused }}
           SCENARIO: ${{ needs.e2e.result }}
           EVENT: ${{ github.event_name }}
-          TESTS: ${{ needs.changes.outputs.tests }}
         run: |
           [ "$PLAN" = success ] || exit 1
-          case "$PRODUCT:$DOCS_ONLY:$SCENARIO:${REUSED:+reused}" in
-            true:false:success:) echo "e2e: scenario passed" ;;
-            false:true:skipped:) echo "e2e: intentionally omitted for documentation-only inputs" ;;
-            false:false:skipped:reused) echo "e2e: passed in the PR run that tested this exact tree: ${REUSED}" ;;
-            # Only a pull request's plan leaves e2e out of a run with tests.
-            false:false:skipped:)
-              [ "$EVENT:$TESTS" = pull_request:true ] || { echo "::error::e2e may be left out only of a pull request"; exit 1; }
-              echo "e2e: intentionally omitted; no changed path reaches what the scenario runs" ;;
+          if [ "$EVENT" = pull_request ]; then
+            [ "$SCENARIO" = skipped ] || { echo "::error::e2e does not run on a pull request, yet it was ${SCENARIO:-missing}"; exit 1; }
+            echo "e2e: not run on pull requests; the main push of this change, the nightly run and a release run it"
+            exit 0
+          fi
+          case "$PRODUCT:$DOCS_ONLY:$SCENARIO" in
+            true:false:success) echo "e2e: scenario passed" ;;
+            false:true:skipped) echo "e2e: intentionally omitted for documentation-only inputs" ;;
             *) echo "::error::required e2e scenario did not pass"; exit 1 ;;
           esac
       - id: cancelled
@@ -835,8 +845,14 @@ jobs:
           QUICKSTART: ${{ needs.changes.outputs.quickstart }}
           DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
           GUIDES: ${{ needs.quickstart.result }}
+          EVENT: ${{ github.event_name }}
         run: |
           [ "$PLAN" = success ] || exit 1
+          if [ "$EVENT" = pull_request ]; then
+            [ "$GUIDES" = skipped ] || { echo "::error::the guides do not run on a pull request, yet they were ${GUIDES:-missing}"; exit 1; }
+            echo "quickstart: not run on pull requests; the main push of this change, the nightly run and a release run the guides"
+            exit 0
+          fi
           case "$QUICKSTART:$DOCS_ONLY:$GUIDES" in
             true:false:success | true:true:success) echo "quickstart: both guides passed" ;;
             false:true:skipped | false:false:skipped) echo "quickstart: intentionally omitted; executable guides unchanged" ;;
@@ -855,6 +871,8 @@ jobs:
       needs.changes.outputs.site == 'true'
       && github.event_name != 'push'
       && contains(fromJSON('["all","docs"]'), github.event.inputs.only || 'all')
+      && !cancelled()
+      && contains(fromJSON('["success","skipped"]'), needs.main-push-delay.result)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -884,6 +902,8 @@ jobs:
     if: >-
       needs.changes.outputs.ui_pack == 'true'
       && contains(fromJSON('["all","ui-pack"]'), github.event.inputs.only || 'all')
+      && !cancelled()
+      && contains(fromJSON('["success","skipped"]'), needs.main-push-delay.result)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -919,6 +939,8 @@ jobs:
     if: >-
       needs.changes.outputs.sdk_pack == 'true'
       && contains(fromJSON('["all","sdk-pack-smoke"]'), github.event.inputs.only || 'all')
+      && !cancelled()
+      && contains(fromJSON('["success","skipped"]'), needs.main-push-delay.result)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -949,6 +971,9 @@ jobs:
   # requests and manual runs only; the deploy is pages.yml's.
   pages:
     needs: [docs]
+    # The implicit success() also reads docs' own needs, and a pull request
+    # skips main-push-delay, so it would skip this job after a passing docs.
+    if: "!cancelled() && needs.docs.result == 'success'"
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -980,14 +1005,17 @@ jobs:
   # with prjquota on a loop file, handed to a nested daemon as its data root —
   # and points the workspace suite at it. Everywhere else that suite asserts
   # the other half of the contract: refusing to start rather than running
-  # unbounded.
+  # unbounded. Like e2e, no pull request runs it; `check` holds a main push
+  # with the docker domain planned to its pass.
   workspace-quota:
     needs: [changes, main-push-delay]
     if: >-
       !cancelled()
+      && github.event_name != 'pull_request'
       && needs.changes.outputs.product == 'true'
       && contains(fromJSON(needs.changes.outputs.domains), 'docker')
       && contains(fromJSON('["all","workspace-quota"]'), github.event.inputs.only || 'all')
+      && contains(fromJSON('["success","skipped"]'), needs.main-push-delay.result)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -1064,8 +1092,8 @@ jobs:
 
   # Exercise the real worker CLI against the compose fake Messages API.
   # The scenario records the tested SHA, images and declared skips.
-  # Only a plan with product inputs starts it, so a run with nothing for it
-  # takes no runner. The required `e2e` check is not this job: `e2e-gate`
+  # No pull request runs it (see e2e-gate). Only a plan with product inputs
+  # starts it, so a run with nothing for it takes no runner. The required `e2e` check is not this job: `e2e-gate`
   # carries it, holding the result of every shard to the plan. Each shard
   # runs its suites (tests/e2e/run.sh --shard) on a runner and stack of its own.
   e2e:
@@ -1073,8 +1101,10 @@ jobs:
     needs: [changes, main-push-delay]
     if: >-
       !cancelled()
+      && github.event_name != 'pull_request'
       && needs.changes.outputs.product == 'true'
       && contains(fromJSON('["all","e2e"]'), github.event.inputs.only || 'all')
+      && contains(fromJSON('["success","skipped"]'), needs.main-push-delay.result)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -1119,6 +1149,7 @@ jobs:
       !cancelled()
       && needs.changes.outputs.conformance == 'true'
       && contains(fromJSON('["all","conformance"]'), github.event.inputs.only || 'all')
+      && contains(fromJSON('["success","skipped"]'), needs.main-push-delay.result)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -1150,15 +1181,18 @@ jobs:
 
   # Execute both guides as written, with the CI mirror compose overlay, each
   # on a runner and stack of its own so they run side by side.
-  # Only a plan that reaches the guides starts it; like e2e, the required
+  # No pull request runs it (see e2e-gate). Only a plan that reaches the
+  # guides starts it; like e2e, the required
   # `quickstart` check is `quickstart-gate`'s verdict on this job's result.
   quickstart:
     name: quickstart (${{ matrix.guide }})
     needs: [changes, main-push-delay]
     if: >-
       !cancelled()
+      && github.event_name != 'pull_request'
       && (needs.changes.outputs.quickstart == 'true' || github.event.inputs.only == 'quickstart')
       && contains(fromJSON('["all","quickstart"]'), github.event.inputs.only || 'all')
+      && contains(fromJSON('["success","skipped"]'), needs.main-push-delay.result)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -1227,6 +1261,8 @@ jobs:
     if: >-
       needs.changes.outputs.helm == 'true'
       && contains(fromJSON('["all","helm-chart"]'), github.event.inputs.only || 'all')
+      && !cancelled()
+      && contains(fromJSON('["success","skipped"]'), needs.main-push-delay.result)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
@@ -1287,6 +1323,8 @@ jobs:
     if: >-
       needs.changes.outputs.k8s == 'true'
       && contains(fromJSON('["all","k8s-smoke"]'), github.event.inputs.only || 'all')
+      && !cancelled()
+      && contains(fromJSON('["success","skipped"]'), needs.main-push-delay.result)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -1345,6 +1383,7 @@ jobs:
         || needs.changes.outputs.dropped != '')
       && github.event_name != 'pull_request'
       && contains(fromJSON('["all","agent-sdk-compat"]'), github.event.inputs.only || 'all')
+      && contains(fromJSON('["success","skipped"]'), needs.main-push-delay.result)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     continue-on-error: true
