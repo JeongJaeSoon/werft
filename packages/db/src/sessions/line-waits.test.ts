@@ -13,6 +13,7 @@ import { newPartitionedSession } from "../testing/sessions.ts";
 import { createPostgresUsageReader } from "../usage/usage-reader.ts";
 import { awaitingLaunch, readLineFacts } from "./line-facts.ts";
 import { linePlace, lineWaits } from "./line-waits.ts";
+import { turnPersonFlags } from "./queue-keys.ts";
 
 const ANY_SPEND: SessionBudget = {
   costUsd: Number.POSITIVE_INFINITY,
@@ -460,5 +461,176 @@ describe("a turn another app's bot started", () => {
       const other = await queuedBy(kind, "agent:b", 60);
       expect(await longOf(other)).toBe(false);
     }
+  });
+});
+
+describe("whether a person waits on a session in line", () => {
+  type Requester = {
+    kind: string | null;
+    method?: string;
+    carried?: boolean;
+    handedOn?: boolean;
+  };
+
+  /** The turn as the store writes it for its requester (`turnPersonFlags`). */
+  const asWritten = (requester: Requester) => {
+    const requesterAuth =
+      requester.method === undefined
+        ? null
+        : {
+            method: requester.method,
+            ...(requester.carried
+              ? { carried_from: { turn: "1", reason: "boundary_stop" } }
+              : {}),
+          };
+    return {
+      requesterKind: requester.kind,
+      requesterAuth,
+      ...turnPersonFlags({
+        requesterKind: requester.kind,
+        requesterAuth,
+        handedOn: requester.handedOn ?? false,
+      }),
+    };
+  };
+
+  /** A session whose first input, queued for `owner`, came from `requester`. */
+  async function queuedFrom(requester: Requester, owner = "user:p1", ago = 60) {
+    const session = await waiting(owner, ago);
+    await db
+      .update(turns)
+      .set(asWritten(requester))
+      .where(eq(turns.sessionId, session.sessionId));
+    return session;
+  }
+
+  const lineRead = (limit = 10, personFirst?: number) =>
+    readLineFacts(db, {
+      limit,
+      excluding: [],
+      eligible: awaitingLaunch(db, ANY_SPEND),
+      ...(personFirst === undefined ? {} : { personFirst }),
+    });
+
+  const entryOf = async (session: { sessionId: string }) =>
+    (await lineRead()).waiting.find((w) => w.sessionId === session.sessionId);
+
+  const personWaits = async (session: { sessionId: string }) =>
+    (await entryOf(session))?.personWaits === true;
+
+  test("a person waits on a turn they sent on the web, on their own key or on Slack", async () => {
+    for (const method of ["web_session", "personal_key", "slack_link"]) {
+      const sent = await queuedFrom({ kind: "user", method });
+      expect(await personWaits(sent)).toBe(true);
+    }
+  });
+
+  test("no person waits on a key's, a bot's, a routine's or the agent's own turn, nor on a person's turn carried on after a stop", async () => {
+    const none: Requester[] = [
+      { kind: "api_key", method: "api_key" },
+      { kind: "slack_bot" },
+      { kind: "routine" },
+      { kind: "agent" },
+      { kind: "user", method: "web_session", carried: true },
+    ];
+    for (const requester of none) {
+      // In a person's own line, so the owner key alone would mark it.
+      const session = await queuedFrom(requester, "user:p1");
+      expect(await entryOf(session)).toBeDefined();
+      expect(await personWaits(session)).toBe(false);
+    }
+  });
+
+  test("a person waits on a turn their own mention or DM handed on to the session", async () => {
+    const handedOn = await queuedFrom(
+      { kind: "user", method: "slack_link", handedOn: true },
+      "agent:a",
+    );
+    const [turn] = await db
+      .select({ sent: turns.sentByPerson, from: turns.fromPersonMessage })
+      .from(turns)
+      .where(eq(turns.sessionId, handedOn.sessionId));
+    expect(turn).toEqual({ sent: false, from: true });
+
+    expect(await personWaits(handedOn)).toBe(true);
+  });
+
+  test("a person waits on a turn back from their answer to a parked request, though it carries the parked turn on", async () => {
+    const answered = await queuedFrom({
+      kind: "user",
+      method: "web_session",
+      carried: true,
+    });
+    await db
+      .update(turns)
+      .set({ sentByPerson: true })
+      .where(eq(turns.sessionId, answered.sessionId));
+
+    expect(await personWaits(answered)).toBe(true);
+  });
+
+  test("a person's turn queued behind a routine's still has a person waiting on the session", async () => {
+    const session = await queuedFrom({ kind: "routine" }, "agent:a");
+    await db.insert(turns).values({
+      sessionId: session.sessionId,
+      sequence: 2,
+      message: "mine",
+      status: "queued",
+      ...asWritten({ kind: "user", method: "web_session" }),
+    });
+
+    expect(await personWaits(session)).toBe(true);
+  });
+
+  test("a person's turn that already ran waits on nothing: only a routine's turn is queued", async () => {
+    const session = await queuedFrom(
+      { kind: "user", method: "web_session" },
+      "agent:a",
+    );
+    await db
+      .update(turns)
+      .set({ status: "completed" })
+      .where(eq(turns.sessionId, session.sessionId));
+    await db.insert(turns).values({
+      sessionId: session.sessionId,
+      sequence: 2,
+      message: "scheduled",
+      status: "queued",
+      ...asWritten({ kind: "routine" }),
+    });
+
+    expect(await entryOf(session)).toBeDefined();
+    expect(await personWaits(session)).toBe(false);
+  });
+
+  test("a session that holds a slot is not in line: its person's next turn goes to its worker", async () => {
+    const held = await queuedFrom({ kind: "user", method: "web_session" });
+    await launchSession(db, { sessionId: held.sessionId });
+
+    expect(await entryOf(held)).toBeUndefined();
+  });
+
+  test("the sessions a person waits on are read past an owner's source's limit for the first seats, and only when asked", async () => {
+    // One person's line: three of their turns carried on after a stop stand
+    // ahead of their new message.
+    const carried = { kind: "user", method: "web_session", carried: true };
+    const oldest = await queuedFrom(carried, "user:p1", 300);
+    await queuedFrom(carried, "user:p1", 200);
+    await queuedFrom(carried, "user:p1", 100);
+    const sent = await queuedFrom(
+      { kind: "user", method: "web_session" },
+      "user:p1",
+      10,
+    );
+    const ids = (line: Awaited<ReturnType<typeof lineRead>>) =>
+      line.waiting.map((w): string => w.sessionId);
+
+    const asked = await lineRead(1, 1);
+    expect(ids(asked)).toEqual([oldest.sessionId, sent.sessionId]);
+    expect(asked.truncated).toBe(true);
+
+    const plain = await lineRead(1);
+    expect(ids(plain)).toEqual([oldest.sessionId]);
+    expect(plain.truncated).toBe(true);
   });
 });
