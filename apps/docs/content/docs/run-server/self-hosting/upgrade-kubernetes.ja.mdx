@@ -248,6 +248,13 @@ fi
 
 3. Job ログの `verdict`、既存セッション再開と checkpoint context、メトリクス規則（[指標収集](/run-server/self-hosting/collect-metrics#4-기존-규칙-갱신)）を確認し、開いていたコンソールタブを再読み込みします。
 
+worker がいなくなって途切れたターンのうち外に届いた痕跡のないものをプラットフォームが自動で再実行するのは([セッションのライフサイクル](/sessions/lifecycle))、`cut_turn_retry_since` の時刻より後に始まったターンだけです。値がなければ再試行は行われません。この時刻は `helm upgrade` のたびに hook Job `werft-cut-turn-retry-since` が書きます。Job は api、reconciler、egress-proxy と、有効にした scheduler・slack・metrics の Deployment の rollout がすべて終わり、古い Pod の `terminationGracePeriodSeconds` が過ぎてから書きます。`cutTurnRetrySince.waitSeconds`(既定 180 秒)のうちに rollout が終わらなければ何も書かずに `Cut-off turns are not run again by themselves yet` のログを一行残し、upgrade はそのまま成功します。ログ行の `pending` に終わっていない Deployment の名前が載ります。この場合は rollout が終わった後にコマンドを手で実行します。実行する前に、control-host の Deployment だけでなく egress-proxy の Deployment の rollout も終わったか確かめます。
+
+```bash
+kubectl -n werft logs job/werft-cut-turn-retry-since
+kubectl -n werft exec deploy/werft-api -- bun run apps/control-host/src/cli/cut-turn-retry-since.ts
+```
+
 ## よくある問題 [#자주-막히는-곳]
 
 - **承認で越えられない `refused`**: `images.workerPrevious` が現行配備イメージと一致しません。`helm get values` に `--revision` を付けないと失敗 revision の候補値が読まれることがあります。

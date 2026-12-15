@@ -119,6 +119,9 @@ release_id="$(printf '%s\n' "$release_vars" | sed -n 's/^D2_GATE_RELEASE_ID=//p'
 
 # The reconciler runs as the product runs it, on its own loop.
 dc up -d --wait scheduler reconciler slack >>"$out/up.log" 2>&1
+# Every control-host is of this build now, as an upgrade's last step says.
+dc exec -T api bun run apps/control-host/src/cli/cut-turn-retry-since.ts >>"$out/up.log" 2>&1 ||
+  { echo "writing cut_turn_retry_since failed" >&2; exit 1; }
 
 echo "== gate" >&2
 export D2_GATE=1
