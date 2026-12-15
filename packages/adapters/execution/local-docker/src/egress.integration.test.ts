@@ -1325,6 +1325,16 @@ console.log("TLS " + response.status + " " + (await response.text()));
         expect(fromWorker.output).not.toMatch(answered);
         expect(fromWorker.exitCode).not.toBe(0);
       }
+      // The same refusal with no outside dependency: this server answers
+      // example.com from the outer network every time, so a worker that
+      // cannot resolve through it is cut off by the network alone, even on a
+      // day the public resolver above happens to answer nothing.
+      const toOwnServer = await execIn(
+        lateral.a,
+        `nslookup -type=a -timeout=3 example.com. ${nameServerAddress}`,
+      );
+      expect(toOwnServer.output).not.toMatch(answered);
+      expect(toOwnServer.exitCode).not.toBe(0);
     }, 120_000);
 
     test("another installation's worker reaches neither our workers nor our proxy", async () => {
