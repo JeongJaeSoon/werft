@@ -23,8 +23,6 @@ export const SSE_KEEPALIVE_MS = 15_000;
 // streams are open. A stream past its place waits for one; none is refused.
 const SSE_REPLAY_BATCH = 100;
 const SSE_CONCURRENT_REPLAYS = 32;
-// As long as the settings source waits before it reads them again.
-const SETTINGS_RETRY_AFTER_SEC = 30;
 
 // A person keeps this many streams awake. Opening one more puts to rest the
 // one that sent its last event longest ago, the way a browser lets its least
@@ -38,8 +36,8 @@ export interface EventStreamOptions {
   batchSize?: number;
   /**
    * The installation's replay page bytes, read when a stream opens: one
-   * that cannot read it is answered 503, to be opened again. Absent, the
-   * key's default.
+   * that cannot read it is answered a retryable 503. Absent, the key's
+   * default.
    */
   replayBatchBytes?: () => Promise<number>;
   concurrentReplays?: number;
@@ -209,18 +207,8 @@ export function registerEventRoutes(
     const actor = context.get("caller");
     const reauthenticate = context.get("reauthenticate");
     const after = requireLastEventId(context.req.header("Last-Event-ID"));
-    let batchMaxBytes: number;
-    try {
-      batchMaxBytes = await replayBatchBytes();
-    } catch {
-      throw new ApiHttpError(
-        503,
-        "BACKEND_UNAVAILABLE",
-        "The installation's event replay setting cannot be read",
-        true,
-        SETTINGS_RETRY_AFTER_SEC,
-      );
-    }
+    // Blocked or unread, it is the error hook's retryable 503.
+    const batchMaxBytes = await replayBatchBytes();
     const read = (cursor: string | undefined) =>
       mapped(() =>
         service.readEvents(actor, sessionId, {

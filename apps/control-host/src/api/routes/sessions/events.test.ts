@@ -411,7 +411,7 @@ describe("GET /v1/sessions/{id}/events", () => {
     await second.cancel();
   });
 
-  test("while the replay page setting cannot be read a stream is answered 503 with Retry-After 30 and reads nothing", async () => {
+  test("while the replay page setting is unavailable a stream is answered a retryable 503 and reads nothing", async () => {
     const { app, store } = harness({
       replayBatchBytes: async () => {
         throw new InstallationConfigUnavailableError(
@@ -422,8 +422,11 @@ describe("GET /v1/sessions/{id}/events", () => {
     store.append(event(1));
     const response = await open(app);
     expect(response.status).toBe(503);
-    expect(response.headers.get("retry-after")).toBe("30");
-    expect((await errorOf(response)).code).toBe("BACKEND_UNAVAILABLE");
+    const error = await errorOf(response);
+    expect([error.code, error.retryable]).toEqual([
+      "BACKEND_UNAVAILABLE",
+      true,
+    ]);
     expect(store.reads).toEqual([]);
   });
 

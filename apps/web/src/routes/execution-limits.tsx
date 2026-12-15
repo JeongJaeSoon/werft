@@ -489,6 +489,12 @@ function Limits({
                 name="contentMode"
                 env={CONTENT_MODE_ENV}
                 values={CONTENT_MODE_VALUES}
+                label={(value) =>
+                  value === "full"
+                    ? t("limits.contentMode.full")
+                    : t("limits.contentMode.metadata")
+                }
+                options={t("limits.contentMode.options")}
                 entry={config.trace_content_mode}
                 chosen={
                   drafts.trace_content_mode ?? config.trace_content_mode.value
@@ -533,6 +539,8 @@ function Limits({
           name="enforce"
           env={ENFORCE_ENV}
           values={ENFORCE_VALUES}
+          label={(value) => t(`limits.enforce.${value}`)}
+          options={t("limits.enforce.options")}
           entry={config.workspace_enforce}
           chosen={drafts.workspace_enforce ?? config.workspace_enforce.value}
           error={errors.enforce}
@@ -1221,6 +1229,8 @@ function ChoiceRow<V extends Enforce | ContentMode>({
   name,
   env,
   values,
+  label,
+  options,
   entry,
   chosen,
   error,
@@ -1231,6 +1241,9 @@ function ChoiceRow<V extends Enforce | ContentMode>({
   readonly name: "enforce" | "contentMode";
   readonly env: string;
   readonly values: readonly V[];
+  readonly label: (value: V) => string;
+  /** What each value does. */
+  readonly options: string;
   readonly entry: {
     readonly default: V;
     readonly saved: boolean;
@@ -1243,9 +1256,6 @@ function ChoiceRow<V extends Enforce | ContentMode>({
 }) {
   const { t } = useI18n();
   const id = useId();
-  // Each name's own values have messages; the types do not pair them.
-  const label = (value: V) =>
-    t(`limits.${name}.${value}` as Parameters<typeof t>[0]);
 
   return (
     <FormRow label={t(`limits.${name}.title`)} hint={t(`limits.${name}.hint`)}>
@@ -1289,7 +1299,7 @@ function ChoiceRow<V extends Enforce | ContentMode>({
       <Notes
         id={`${id}-notes`}
         lines={[
-          t(`limits.${name}.options`),
+          options,
           t(
             entry.saved || entry.blocked
               ? "limits.defaultIs"
