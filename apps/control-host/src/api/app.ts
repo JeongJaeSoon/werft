@@ -216,7 +216,8 @@ export class ApiHttpError extends AppError {
   }
 }
 
-// A lost connection (isConnectionFailure), insufficient resources (53xxx:
+// A lost connection or a pool line that stopped moving (isConnectionFailure;
+// a line that moves is waited out, never answered), insufficient resources (53xxx:
 // too many connections, disk full), operator intervention (57xxx: admin
 // shutdown, and 57014 for a statement_timeout cancel), a transaction rolled
 // back for losing to a concurrent one (40001 serialization, 40P01 deadlock,

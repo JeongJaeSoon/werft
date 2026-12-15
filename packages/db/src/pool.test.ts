@@ -1,10 +1,12 @@
-import { describe, expect, spyOn, test } from "bun:test";
+import { describe, expect, jest, spyOn, test } from "bun:test";
 import { createServer, type Socket } from "node:net";
 import { createLogger } from "@werft-ai/observability";
 import { drizzle } from "drizzle-orm/node-postgres";
-import { Client } from "pg";
+import { Client, type PoolClient } from "pg";
 import { parseIntoClientConfig } from "pg-connection-string";
 import {
+  ConnectionLineStalledError,
+  connectionFailureKind,
   connectionHost,
   createEnforcedPool,
   EvictOnReadTimeoutClient,
@@ -12,6 +14,7 @@ import {
   IDLE_IN_TRANSACTION_MS,
   isConnectionFailure,
   JOB_POOL_TIMEOUTS,
+  LINE_STALL_MS,
   LookupEveryTimeSocket,
   RequestDeadline,
   RequestDeadlineExceededError,
@@ -104,12 +107,12 @@ describe("pool configuration", () => {
   });
 });
 
-describe("a client whose connection is gone", () => {
-  // AuthenticationOk and ReadyForQuery: all pg needs to call itself connected.
-  const STARTUP_DONE = Buffer.from([
-    0x52, 0, 0, 0, 8, 0, 0, 0, 0, 0x5a, 0, 0, 0, 5, 0x49,
-  ]);
+// AuthenticationOk and ReadyForQuery: all pg needs to call itself connected.
+const STARTUP_DONE = Buffer.from([
+  0x52, 0, 0, 0, 8, 0, 0, 0, 0, 0x5a, 0, 0, 0, 5, 0x49,
+]);
 
+describe("a client whose connection is gone", () => {
   // Finishes the startup, then drops the connection on the first statement,
   // as a backend terminated with a BEGIN in flight does.
   const fakePostgres = async () => {
@@ -523,6 +526,215 @@ describe("a connection string inside the connection string", () => {
       for (const key of limits) expect(byPool[key]).not.toBe("0");
       expect(byPool.statement_timeout).toBe(2_000);
       expect(byPool.query_timeout).toBe(4_000);
+    }
+  });
+});
+
+describe("the line in front of the pool", () => {
+  // Opens connections that never answer a statement; the line only needs
+  // clients to hand out and take back. A startup held back by `startupMs`
+  // is a connection slow to open.
+  const fakePostgres = async (
+    max: number,
+    { connectMs = 2_000, startupMs = 0 } = {},
+  ) => {
+    const sockets = new Set<Socket>();
+    const server = createServer((socket) => {
+      sockets.add(socket);
+      socket.on("error", () => {});
+      socket.on("close", () => sockets.delete(socket));
+      socket.once("data", () => {
+        setTimeout(() => socket.write(STARTUP_DONE), startupMs);
+      });
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, "127.0.0.1", resolve),
+    );
+    const { port } = server.address() as { port: number };
+    const pool = createEnforcedPool(
+      `postgresql://user@127.0.0.1:${port}/sessions`,
+      createLogger(),
+      "api",
+      { connectMs, statementMs: 2_000, queryMs: 4_000 },
+      { max },
+    );
+    return {
+      pool,
+      close: () => {
+        void pool.end();
+        for (const socket of sockets) socket.destroy();
+        server.close();
+      },
+    };
+  };
+  const settled = (checkout: Promise<PoolClient>) =>
+    checkout.then(
+      (client) => ({ client, error: null }),
+      (error: unknown) => ({ client: null, error }),
+    );
+  const pending = Symbol("pending");
+  const state = async (checkout: Promise<unknown>) =>
+    Promise.race([checkout, Promise.resolve(pending)]);
+
+  test("a line longer than the connect timeout gets its turn, every one of it, while it moves", async () => {
+    const { pool, close } = await fakePostgres(2, { connectMs: 300 });
+    try {
+      // Ten holders of 100 ms each through two connections: the last one
+      // waits about 400 ms, past the 300 ms pg-pool would have allowed.
+      const started = performance.now();
+      const results = await Promise.all(
+        Array.from({ length: 10 }, async () => {
+          const client = await pool.connect();
+          await Bun.sleep(100);
+          client.release();
+        }).map((work) =>
+          work.then(
+            () => null,
+            (error: unknown) => error,
+          ),
+        ),
+      );
+      expect(results).toEqual(Array.from({ length: 10 }, () => null));
+      expect(performance.now() - started).toBeGreaterThan(300);
+      expect(pool.totalCount).toBe(2);
+    } finally {
+      close();
+    }
+  });
+
+  test("a line that lets nobody in for 5 seconds gives up on every waiter, and not a millisecond sooner", async () => {
+    const { pool, close } = await fakePostgres(1);
+    const holder = await pool.connect();
+    jest.useFakeTimers();
+    try {
+      const first = settled(pool.connect());
+      const second = settled(pool.connect());
+      expect(pool.waitingCount).toBe(2);
+      jest.advanceTimersByTime(4_999);
+      expect(await state(first)).toBe(pending);
+      expect(await state(second)).toBe(pending);
+      jest.advanceTimersByTime(1);
+      for (const result of [await first, await second]) {
+        expect(result.error).toBeInstanceOf(ConnectionLineStalledError);
+        expect(isConnectionFailure(result.error)).toBe(true);
+      }
+      expect(pool.waitingCount).toBe(0);
+      expect(LINE_STALL_MS).toBe(5_000);
+    } finally {
+      jest.useRealTimers();
+      holder.release();
+      close();
+    }
+  });
+
+  test("the 5 seconds start again each time the line moves", async () => {
+    const { pool, close } = await fakePostgres(1);
+    const holder = await pool.connect();
+    jest.useFakeTimers();
+    try {
+      const first = settled(pool.connect());
+      const second = settled(pool.connect());
+      jest.advanceTimersByTime(4_000);
+      holder.release();
+      const admitted = await first;
+      expect(admitted.error).toBeNull();
+      // The second has waited 8.999 s, but the line moved 4.999 s ago.
+      jest.advanceTimersByTime(4_999);
+      expect(await state(second)).toBe(pending);
+      jest.advanceTimersByTime(1);
+      expect((await second).error).toBeInstanceOf(ConnectionLineStalledError);
+      admitted.client?.release();
+    } finally {
+      jest.useRealTimers();
+      close();
+    }
+  });
+
+  test("a waiter whose deadline passes leaves the line, and the client goes to the one behind it", async () => {
+    const { pool, close } = await fakePostgres(1);
+    try {
+      const holder = await pool.connect();
+      const late = settled(
+        runWithDeadline(new RequestDeadline(performance.now() + 50), () =>
+          pool.connect(),
+        ),
+      );
+      const behind = settled(pool.connect());
+      expect((await late).error).toBeInstanceOf(RequestDeadlineExceededError);
+      expect(pool.waitingCount).toBe(1);
+      holder.release();
+      const next = await behind;
+      expect(next.error).toBeNull();
+      next.client?.release();
+      expect(pool.totalCount).toBe(1);
+    } finally {
+      close();
+    }
+  });
+
+  test("a request that answers without its handler takes its waiter out of the line at once", async () => {
+    const { pool, close } = await fakePostgres(1);
+    try {
+      const holder = await pool.connect();
+      const deadline = new RequestDeadline(performance.now() + 60_000);
+      const waiting = settled(runWithDeadline(deadline, () => pool.connect()));
+      expect(pool.waitingCount).toBe(1);
+      deadline.expire();
+      expect((await waiting).error).toBeInstanceOf(
+        RequestDeadlineExceededError,
+      );
+      expect(pool.waitingCount).toBe(0);
+      holder.release();
+    } finally {
+      close();
+    }
+  });
+
+  test("a connection that fails to open gives its place back", async () => {
+    const closed = createServer();
+    await new Promise<void>((resolve) =>
+      closed.listen(0, "127.0.0.1", resolve),
+    );
+    const { port } = closed.address() as { port: number };
+    await new Promise((resolve) => closed.close(resolve));
+    const pool = createEnforcedPool(
+      `postgresql://user@127.0.0.1:${port}/sessions`,
+      createLogger(),
+      "api",
+      { connectMs: 1_000, statementMs: 2_000, queryMs: 4_000 },
+      { max: 1 },
+    );
+    try {
+      const started = performance.now();
+      const failures = await Promise.all(
+        Array.from({ length: 3 }, () => settled(pool.connect())),
+      );
+      for (const { error } of failures) {
+        expect(connectionFailureKind(error)).toBe("connection_lost");
+      }
+      expect(performance.now() - started).toBeLessThan(LINE_STALL_MS);
+    } finally {
+      void pool.end();
+    }
+  });
+
+  test("a client that opens after its waiter's deadline goes back to the pool and frees the place", async () => {
+    const { pool, close } = await fakePostgres(1, { startupMs: 200 });
+    try {
+      const late = await settled(
+        runWithDeadline(new RequestDeadline(performance.now() + 50), () =>
+          pool.connect(),
+        ),
+      );
+      expect(late.error).toBeInstanceOf(RequestDeadlineExceededError);
+      await Bun.sleep(300);
+      expect(pool.idleCount).toBe(1);
+      const next = await settled(pool.connect());
+      expect(next.error).toBeNull();
+      expect(pool.waitingCount).toBe(0);
+      next.client?.release();
+    } finally {
+      close();
     }
   });
 });

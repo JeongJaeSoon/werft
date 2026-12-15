@@ -7,7 +7,10 @@ import {
   healthResponseSchema,
   postSessionMessageRequestSchema,
 } from "@werft-ai/contracts";
-import { RequestDeadlineExceededError } from "@werft-ai/db/pool";
+import {
+  ConnectionLineStalledError,
+  RequestDeadlineExceededError,
+} from "@werft-ai/db/pool";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import {
   AuthorizationUndecidedError,
@@ -514,6 +517,12 @@ describe("API authentication", () => {
         }),
       }),
       "pool_wait",
+      null,
+    ],
+    [
+      "pool line that let nobody in for 5 s",
+      new ConnectionLineStalledError(),
+      "line_stalled",
       null,
     ],
     [
