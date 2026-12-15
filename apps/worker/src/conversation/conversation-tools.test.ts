@@ -430,4 +430,94 @@ describe("a proposal's grounds and plan", () => {
     });
     expect(decisions).toEqual([]);
   });
+
+  test("a read that threw grounds nothing, so the proposal is posted alone", async () => {
+    const { t, decisions } = tools(() => {
+      throw new Error("503 with a body that quotes a request");
+    });
+    t.hold("key-1", turn);
+    expect((await callOf(t, "key-1", "read_thread")).isError).toBe(true);
+    expect((await callOf(t, "key-1", "propose_task", prepared)).isError).toBe(
+      false,
+    );
+    expect(decisions).toEqual([
+      {
+        turn,
+        decision: {
+          tool: "propose_task",
+          ...proposal,
+          evidence: prepared.evidence,
+        },
+      },
+    ]);
+  });
+
+  test("a read answered turn_not_held grounds nothing, so the proposal is posted alone", async () => {
+    const { t, decisions } = tools(() => ({ outcome: "turn_not_held" }));
+    t.hold("key-1", turn);
+    expect((await callOf(t, "key-1", "read_thread")).isError).toBe(true);
+    expect((await callOf(t, "key-1", "propose_task", prepared)).isError).toBe(
+      false,
+    );
+    expect(decisions).toEqual([
+      {
+        turn,
+        decision: {
+          tool: "propose_task",
+          ...proposal,
+          evidence: prepared.evidence,
+        },
+      },
+    ]);
+  });
+
+  test("after a read, a body of blank space is refused with grounds and a plan beside it, and nothing is sent", async () => {
+    const { t, decisions } = tools(() => ({ outcome: "read", text: "{}" }));
+    t.hold("key-1", turn);
+    await callOf(t, "key-1", "read_thread");
+    const answer = await callOf(t, "key-1", "propose_task", {
+      ...prepared,
+      body: " \n ",
+    });
+    expect(answer.isError).toBe(true);
+    expect(decisions).toEqual([]);
+    expect(t.decision("key-1")).toBeUndefined();
+  });
+
+  test("a body, grounds and plan of exactly one post's length are sent, and one character more is not", async () => {
+    const { t, decisions } = tools(() => ({ outcome: "read", text: "{}" }));
+    t.hold("key-1", turn);
+    await callOf(t, "key-1", "read_thread");
+    // Three parts and the two blank-line joins between them.
+    const room = CONVERSATION_PROPOSAL_TEXT_MAX - (1 + 1 + 4);
+    const input = (plan: string) => ({
+      ...prepared,
+      body: "b",
+      grounds: "g",
+      plan,
+    });
+    const over = await callOf(
+      t,
+      "key-1",
+      "propose_task",
+      input("x".repeat(room + 1)),
+    );
+    expect(over.isError).toBe(true);
+    expect(over.text).toContain(
+      `${CONVERSATION_PROPOSAL_TEXT_MAX + 1} characters`,
+    );
+    expect(decisions).toEqual([]);
+    const exact = "x".repeat(room);
+    expect(
+      (await callOf(t, "key-1", "propose_task", input(exact))).isError,
+    ).toBe(false);
+    expect(decisions).toEqual([
+      expect.objectContaining({
+        decision: expect.objectContaining({
+          body: `b\n\ng\n\n${exact}`,
+        }),
+      }),
+    ]);
+    expect(`b\n\ng\n\n${exact}`).toHaveLength(CONVERSATION_PROPOSAL_TEXT_MAX);
+  });
 });
