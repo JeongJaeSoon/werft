@@ -512,16 +512,18 @@ export type ConversationReadToolRefusal =
   (typeof CONVERSATION_READ_TOOL_REFUSAL_VALUES)[number];
 
 /**
- * The repository read tools the control host serves now, by the names the
- * conversations contract gives them: a CI log, and a pull request's files
- * and patches, come later.
+ * The repository read tools the control host serves, by the names the
+ * conversations contract gives them. A runtime offers only those it knows of
+ * a turn's list, so a name added later is never offered by an older one.
  */
 export const CONVERSATION_TURN_REPOSITORY_READ_TOOLS = [
   "list_repositories",
   "read_repository_tree",
   "read_repository_file",
   "read_pull_request",
+  "read_pull_request_files",
   "read_ci_status",
+  "read_ci_log",
 ] as const;
 /**
  * The repository read tools a turn is given: the agent's own turn in a

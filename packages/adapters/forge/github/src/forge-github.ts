@@ -35,13 +35,13 @@ import {
   type GitHubSkillRepository,
   type GitHubTokenUse,
   type GitHubTreeEntry,
-  type GitHubWorkflowRun,
   type GitTreeEntry,
   type RegisteredGitHubConnection,
   type RepoRef,
   repoKeyOf,
   type SessionCatalog,
 } from "@werft-ai/platform";
+import { ciReadsOf } from "./ci-reads.ts";
 import { githubRetryAt, rateLimitOf } from "./retry-at.ts";
 import { readSkillBlobs, SKILL_BLOB_READS, unexpected } from "./skill-blobs.ts";
 
@@ -684,59 +684,17 @@ export function createGitHubConnection(
           ? { id: run.workflow_run_id, html_url: run.html_url }
           : null;
       },
-      async getWorkflowRun(runId): Promise<GitHubWorkflowRun> {
-        const { data } = await quiet("workflow run lookup", () =>
-          client.request("GET /repos/{owner}/{repo}/actions/runs/{run_id}", {
-            ...target,
-            run_id: runId,
-            headers,
-          }),
-        );
-        return {
-          id: Number(data.id),
-          path: data.path,
-          head_branch: data.head_branch ?? null,
-          status: data.status ?? null,
-          conclusion: data.conclusion ?? null,
-          html_url: data.html_url,
-        };
-      },
-      async getCommitCi(sha, perPage) {
-        const [checks, runs] = await Promise.all([
-          quiet("check run lookup", () =>
-            client.request(
-              "GET /repos/{owner}/{repo}/commits/{ref}/check-runs",
-              { ...target, ref: sha, per_page: perPage, headers },
-            ),
-          ),
-          quiet("workflow run lookup", () =>
-            client.request("GET /repos/{owner}/{repo}/actions/runs", {
-              ...target,
-              head_sha: sha,
-              per_page: perPage,
-              headers,
-            }),
-          ),
-        ]);
-        return {
-          checkRuns: checks.data.check_runs.map((run) => ({
-            name: run.name,
-            status: run.status ?? null,
-            conclusion: run.conclusion ?? null,
-            html_url: run.html_url ?? null,
-          })),
-          workflowRuns: runs.data.workflow_runs.map((run) => ({
-            id: Number(run.id),
-            name: run.name ?? run.path,
-            status: run.status ?? null,
-            conclusion: run.conclusion ?? null,
-            html_url: run.html_url,
-          })),
-          truncated:
-            checks.data.total_count > checks.data.check_runs.length ||
-            runs.data.total_count > runs.data.workflow_runs.length,
-        };
-      },
+      ...ciReadsOf({
+        client,
+        once,
+        quiet,
+        failed: (what, error) => onceFailure(logger, what, error),
+        send: options.fetch ?? fetch,
+        apiBase,
+        target,
+        headers,
+        timeoutMs: REQUEST_TIMEOUT_MS,
+      }),
       async rerunWorkflow(runId, failedOnly) {
         await quiet("workflow rerun", () =>
           request(

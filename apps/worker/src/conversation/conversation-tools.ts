@@ -50,7 +50,9 @@ export const REPOSITORY_READ_TOOL_DESCRIPTIONS: Record<
   read_repository_tree: `Lists one level of a repository's default branch: each entry's name, type and size. \`path\` is the folder; none is the root. ${SUMMARY_ONLY}`,
   read_repository_file: `Reads a window of a file's lines on a repository's default branch, from \`from_line\` (none is the first). The answer says the file's line count and where the next window starts: ask again from there to read on. A file too large or not of text gives its type and size alone. ${SUMMARY_ONLY}`,
   read_pull_request: `Reads a pull request of a repository by its \`number\`: its title, state, head, base, how many files it changes, and its description. ${SUMMARY_ONLY}`,
-  read_ci_status: `Reads the checks and workflow runs of a repository's pull request, by \`pull_request_number\`, or of a commit, by \`commit_sha\`: one of the two, never both. Each run's name, status, conclusion and link. ${SUMMARY_ONLY}`,
+  read_pull_request_files: `Lists the files a repository's pull request \`number\` changes, a \`page\` at a time (none is the first; the answer names the next): each one's name, its old name if renamed, status and lines added and removed. With \`path\`, a file's name as listed, reads a window of that file's patch from \`from_line\` instead. ${SUMMARY_ONLY}`,
+  read_ci_status: `Reads the checks and workflow runs of a repository's pull request, by \`pull_request_number\`, or of a commit, by \`commit_sha\`: one of the two, never both. Each run's name, status, conclusion and link, and a workflow run's \`run_id\`. ${SUMMARY_ONLY}`,
+  read_ci_log: `Reads a workflow run's log from its end back, by the \`run_id\` read_ci_status gives: its failed job's, or the job \`job_id\` names. The answer says the job, the run's failed jobs, and \`earlier_before_line\`: pass it as \`before_line\` to read the lines before. A run with no failed job lists its jobs instead. ${SUMMARY_ONLY}`,
 };
 
 /**
@@ -199,12 +201,25 @@ export const REPOSITORY_READ_INPUT_SCHEMAS: Record<
     ["path"],
   ),
   read_pull_request: repositoryArgs({ number: line }, ["number"]),
+  read_pull_request_files: repositoryArgs(
+    {
+      number: line,
+      page: line,
+      path: text(REPOSITORY_PATH_CHARS),
+      from_line: line,
+    },
+    ["number"],
+  ),
   read_ci_status: repositoryArgs(
     {
       pull_request_number: line,
       commit_sha: { type: "string", pattern: "^[0-9a-f]{40}$" },
     },
     [],
+  ),
+  read_ci_log: repositoryArgs(
+    { run_id: line, job_id: line, before_line: line },
+    ["run_id"],
   ),
 };
 
@@ -283,7 +298,7 @@ export class ConversationTools {
     }));
     return {
       name: CONVERSATION_TOOL_SERVER,
-      binding: `${CONVERSATION_TOOL_SERVER}-tools-5:${decisions.join(",")};${repositoryReads.join(",")}`,
+      binding: `${CONVERSATION_TOOL_SERVER}-tools-6:${decisions.join(",")};${repositoryReads.join(",")}`,
       tools: [...reads, ...repositories, ...decides],
     };
   }

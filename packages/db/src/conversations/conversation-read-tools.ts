@@ -346,6 +346,23 @@ export function createPostgresConversationReadToolStore(
         WHERE turn_id = ${turnId}::uuid`);
     },
 
+    async closeRepositoryReads(turnId) {
+      await db.execute(sql`
+        UPDATE conversation_turn_permits
+        SET repository_reads_closed_at = COALESCE(repository_reads_closed_at, now())
+        WHERE turn_id = ${turnId}::uuid`);
+    },
+
+    async repositoryReadsClosed(turnId) {
+      const [row] = rowsOf<{ closed: boolean }>(
+        await db.execute(sql`
+          SELECT repository_reads_closed_at IS NOT NULL AS closed
+          FROM conversation_turn_permits
+          WHERE turn_id = ${turnId}::uuid`),
+      );
+      return row?.closed === true;
+    },
+
     addDirectSources(turnId, keys) {
       return db.transaction(async (tx) => {
         const [turn] = rowsOf<{ sources: unknown }>(

@@ -113,6 +113,9 @@ function fakeApi(): GitHubApi {
     listPullRequestFileStatuses: async () => {
       throw new Error("not used");
     },
+    listPullRequestFiles: unused,
+    listWorkflowRunJobs: unused,
+    readJobLog: unused,
     getPullRequest: unused,
     updatePullRequestBody: unused,
     setPullRequestState: unused,

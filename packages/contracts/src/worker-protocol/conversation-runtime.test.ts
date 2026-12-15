@@ -336,13 +336,15 @@ describe("the earlier reads a conversation turn carries", () => {
 });
 
 describe("the repository read tools a conversation turn carries", () => {
-  test("the agent's own turn in a channel is given the five served now, and no other turn any", () => {
+  test("the agent's own turn in a channel is given the seven served, and no other turn any", () => {
     expect(conversationRepositoryReadTools("agent", "channel")).toEqual([
       "list_repositories",
       "read_repository_tree",
       "read_repository_file",
       "read_pull_request",
+      "read_pull_request_files",
       "read_ci_status",
+      "read_ci_log",
     ]);
     expect(conversationRepositoryReadTools("agent", "dm")).toEqual([]);
     for (const kind of [
@@ -416,13 +418,15 @@ describe("a read tool call", () => {
     }
   });
 
-  test("a repository read names one of the five served tools, by an enum, and carries an object of arguments", () => {
+  test("a repository read names one of the seven served tools, by an enum, and carries an object of arguments", () => {
     for (const tool of [
       "list_repositories",
       "read_repository_tree",
       "read_repository_file",
       "read_pull_request",
+      "read_pull_request_files",
       "read_ci_status",
+      "read_ci_log",
     ]) {
       expect(parses({ tool, args: {} })).toBe(true);
       expect(parses({ tool, args: { repository: "web" } })).toBe(true);
@@ -437,8 +441,7 @@ describe("a read tool call", () => {
 
   test("a tool not served, or a name every object has, is no call whatever it carries", () => {
     for (const tool of [
-      // Not served yet.
-      "read_ci_log",
+      "read_pull_request_patch",
       "toString",
       "__proto__",
       "constructor",
@@ -451,28 +454,28 @@ describe("a read tool call", () => {
   });
 
   test("the tools the protocol names are the ones the conversations contract serves, in the same order", () => {
-    const FIVE: string[] = [
+    const SEVEN: string[] = [
       "list_repositories",
       "read_repository_tree",
       "read_repository_file",
       "read_pull_request",
+      "read_pull_request_files",
       "read_ci_status",
+      "read_ci_log",
     ];
     expect<string[]>([...CONVERSATION_TURN_REPOSITORY_READ_TOOLS]).toEqual(
-      FIVE,
+      SEVEN,
     );
     expect<string[]>(
       conversationRepositoryReadSchema.options.map(
         (option) => option.shape.tool.value,
       ),
-    ).toEqual(FIVE);
-    expect(conversationRepositoryReadTools("agent", "channel")).toEqual(FIVE);
-    // Each is a tool of the contract, and the one not served is the CI log.
-    expect(
-      CONVERSATION_REPOSITORY_READ_TOOL_VALUES.filter(
-        (tool) => !FIVE.includes(tool),
-      ),
-    ).toEqual(["read_ci_log"]);
+    ).toEqual(SEVEN);
+    expect(conversationRepositoryReadTools("agent", "channel")).toEqual(SEVEN);
+    // Every tool of the contract is served.
+    expect<string[]>([...CONVERSATION_REPOSITORY_READ_TOOL_VALUES]).toEqual(
+      SEVEN,
+    );
     // What the contract takes of each, the protocol's call takes too.
     for (const read of [
       { tool: "list_repositories", args: {} },
@@ -483,12 +486,20 @@ describe("a read tool call", () => {
       },
       { tool: "read_pull_request", args: { repository: "web", number: 7 } },
       {
+        tool: "read_pull_request_files",
+        args: { repository: "web", number: 7, path: "src/a.ts", from_line: 2 },
+      },
+      {
         tool: "read_ci_status",
         args: { repository: "web", pull_request_number: 7 },
       },
       {
         tool: "read_ci_status",
         args: { repository: "web", commit_sha: commit },
+      },
+      {
+        tool: "read_ci_log",
+        args: { repository: "web", run_id: 9, job_id: 4, before_line: 30 },
       },
     ]) {
       expect(conversationRepositoryReadSchema.safeParse(read).success).toBe(

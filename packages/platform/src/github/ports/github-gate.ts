@@ -242,8 +242,8 @@ export interface GitHubReleaseReadGate {
   ): Promise<{ repo: RepoRef; api: GitHubApi } | null>;
 }
 
-/** The reads a conversation turn's token is granted for; CI logs come later. */
-export type GitHubConversationReadKind = Exclude<RepositoryReadKind, "ci_log">;
+/** The reads a conversation turn's token is granted for. */
+export type GitHubConversationReadKind = RepositoryReadKind;
 
 /**
  * Read only, one row per kind. A CI status by pull request number asks a
@@ -256,7 +256,12 @@ export const CONVERSATION_READ_PERMISSIONS: Readonly<
   file: Object.freeze({ contents: "read" }),
   pull_request: Object.freeze({ pull_requests: "read" }),
   ci_status: Object.freeze({ actions: "read", checks: "read" }),
+  ci_log: Object.freeze({ actions: "read" }),
 });
+
+/** The kinds that read CI, which the workflows feature opens. */
+export const CONVERSATION_CI_READ_KINDS: readonly GitHubConversationReadKind[] =
+  ["ci_status", "ci_log"];
 
 /** An agent's own conversation turn reading one of its repositories. */
 export type GitHubConversationRead = {

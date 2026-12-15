@@ -26,6 +26,7 @@ import {
   additionalRepositoryAllowed,
 } from "../../sessions/index.ts";
 import {
+  CONVERSATION_CI_READ_KINDS,
   CONVERSATION_READ_PERMISSIONS,
   type GitHubAgentContext,
   type GitHubAgentContextReader,
@@ -680,7 +681,7 @@ export function createGitHubGate(deps: {
       if (entry === undefined || settings === null) {
         return refuse("repository_not_allowed");
       }
-      if (read.kind === "ci_status") {
+      if (CONVERSATION_CI_READ_KINDS.includes(read.kind)) {
         const off = ciReadOff(agent, settings);
         if (off !== null) return refuse(off);
       }

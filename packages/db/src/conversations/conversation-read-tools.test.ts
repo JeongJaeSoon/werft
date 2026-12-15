@@ -1078,6 +1078,31 @@ describe("the read tools' store on PostgreSQL", () => {
       );
       expect(await kept(ended.turnId)).toBe(0);
     });
+
+    test("a turn's repository reads are open until closed, stay closed when closed again, and closing one turn's leaves another's open", async () => {
+      const closedAt = async (turnId: ConversationTurnId) =>
+        rowsOf<{ at: string | null }>(
+          await db.execute(sql`
+            SELECT repository_reads_closed_at::text AS at
+            FROM conversation_turn_permits WHERE turn_id = ${turnId}::uuid`),
+        )[0]?.at;
+      const turn = await leased(bound);
+      const other = await leased(bound);
+      expect(await store().repositoryReadsClosed(turn.turnId)).toBe(false);
+      await store().closeRepositoryReads(turn.turnId);
+      expect(await store().repositoryReadsClosed(turn.turnId)).toBe(true);
+      const first = await closedAt(turn.turnId);
+      expect(first).toEqual(expect.any(String));
+      await new Promise((settle) => setTimeout(settle, 20));
+      await store().closeRepositoryReads(turn.turnId);
+      expect(await closedAt(turn.turnId)).toBe(first);
+      expect(await store().repositoryReadsClosed(other.turnId)).toBe(false);
+      expect(await closedAt(other.turnId)).toBeNull();
+      // A turn with no permit is not closed, and closing it writes nothing.
+      const none = conversationTurnIdSchema.parse(randomUUID());
+      await store().closeRepositoryReads(none);
+      expect(await store().repositoryReadsClosed(none)).toBe(false);
+    });
   });
 
   // The server's decision tool call, as the runtime makes it: neither a

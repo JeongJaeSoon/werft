@@ -118,6 +118,10 @@ function setup(turn: ConversationToolTurn = turnOf()) {
     async closeThreadReads(turnId) {
       seen.closed.push(turnId);
     },
+    async closeRepositoryReads() {},
+    async repositoryReadsClosed() {
+      return false;
+    },
     async addDirectSources(_turnId, keys) {
       seen.added.push([...keys]);
       return state.running;

@@ -162,6 +162,10 @@ export interface ConversationReadToolStore {
   >;
   /** Slack answered 429: the turn reads no thread again. */
   closeThreadReads(turnId: ConversationTurnId): Promise<void>;
+  /** GitHub refused a repository read for its rate limit: none again. */
+  closeRepositoryReads(turnId: ConversationTurnId): Promise<void>;
+  /** Whether closeRepositoryReads was called for the turn. */
+  repositoryReadsClosed(turnId: ConversationTurnId): Promise<boolean>;
   /**
    * Adds what a tool read to the turn's direct sources; false when the turn is
    * no longer running, and keeps none.

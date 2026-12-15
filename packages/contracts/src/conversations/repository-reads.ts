@@ -14,6 +14,8 @@ export const CONVERSATION_REPOSITORY_READ_TOOL_VALUES = [
   "read_repository_tree",
   "read_repository_file",
   "read_pull_request",
+  // A pull request's changed files, or one file's patch.
+  "read_pull_request_files",
   "read_ci_status",
   "read_ci_log",
 ] as const;
@@ -42,6 +44,7 @@ const KIND_OF_TOOL: Record<
   read_repository_tree: "tree",
   read_repository_file: "file",
   read_pull_request: "pull_request",
+  read_pull_request_files: "pull_request",
   read_ci_status: "ci_status",
   read_ci_log: "ci_log",
 };
@@ -142,10 +145,15 @@ export const conversationRepositoryReadArgsSchemas = {
     })
     .strict(),
   read_pull_request: z
+    .object({ repository: repositorySchema, number: numberSchema })
+    .strict(),
+  read_pull_request_files: z
     .object({
       repository: repositorySchema,
       number: numberSchema,
-      // A changed file whose patch to read a window of.
+      // GitHub's page of the list, from 1. None: the first.
+      page: numberSchema.optional(),
+      // A changed file, by its name now, whose patch to read a window of.
       path: repositoryPathSchema.optional(),
       from_line: numberSchema.optional(),
     })
@@ -183,10 +191,9 @@ const served = <T extends ConversationRepositoryReadTool, A extends z.ZodType>(
   args: A,
 ) => z.object({ tool: z.literal(tool), args });
 /**
- * A repository read as the control host serves it now: one of the tools a
- * turn is given, and its arguments. A CI log is not served yet, nor a pull
- * request's patch, so that read takes no `path`. The runtime's protocol
- * checks the call's other fields; none of them is read here.
+ * A repository read as the control host serves it: one of the tools a turn is
+ * given, and its arguments. The runtime's protocol checks the call's other
+ * fields; none of them is read here.
  */
 export const conversationRepositoryReadSchema = z.discriminatedUnion("tool", [
   served(
@@ -203,15 +210,17 @@ export const conversationRepositoryReadSchema = z.discriminatedUnion("tool", [
   ),
   served(
     "read_pull_request",
-    conversationRepositoryReadArgsSchemas.read_pull_request.omit({
-      path: true,
-      from_line: true,
-    }),
+    conversationRepositoryReadArgsSchemas.read_pull_request,
+  ),
+  served(
+    "read_pull_request_files",
+    conversationRepositoryReadArgsSchemas.read_pull_request_files,
   ),
   served(
     "read_ci_status",
     conversationRepositoryReadArgsSchemas.read_ci_status,
   ),
+  served("read_ci_log", conversationRepositoryReadArgsSchemas.read_ci_log),
 ]);
 export type ConversationRepositoryRead = z.infer<
   typeof conversationRepositoryReadSchema

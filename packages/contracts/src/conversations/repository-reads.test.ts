@@ -99,17 +99,33 @@ describe("a repository read tool's arguments", () => {
     );
   });
 
-  test("a read the control host serves takes its tool's arguments and no other: no patch of a pull request yet, no CI log, no foreign field", () => {
+  test("a read the control host serves takes its tool's arguments and no other: a patch is read_pull_request_files', no foreign field", () => {
     const takes = (read: unknown) =>
       conversationRepositoryReadSchema.safeParse(read).success;
-    expect(
-      takes({
-        tool: "read_pull_request",
-        args: { repository: "web", number: 7 },
-      }),
-    ).toBe(true);
     for (const read of [
-      // A pull request's patch is not read yet.
+      { tool: "read_pull_request", args: { repository: "web", number: 7 } },
+      {
+        tool: "read_pull_request_files",
+        args: { repository: "web", number: 7 },
+      },
+      {
+        tool: "read_pull_request_files",
+        args: { repository: "web", number: 7, page: 2 },
+      },
+      {
+        tool: "read_pull_request_files",
+        args: { repository: "web", number: 7, path: "src/a.ts", from_line: 3 },
+      },
+      { tool: "read_ci_log", args: { repository: "web", run_id: 9 } },
+      {
+        tool: "read_ci_log",
+        args: { repository: "web", run_id: 9, job_id: 4, before_line: 40 },
+      },
+    ]) {
+      expect(takes(read)).toBe(true);
+    }
+    for (const read of [
+      // A pull request's patch is read_pull_request_files'.
       {
         tool: "read_pull_request",
         args: { repository: "web", number: 7, path: "src/a.ts" },
@@ -118,8 +134,20 @@ describe("a repository read tool's arguments", () => {
         tool: "read_pull_request",
         args: { repository: "web", number: 7, from_line: 2 },
       },
-      // Not served yet, and names every object has.
-      { tool: "read_ci_log", args: { repository: "web", run_id: 9 } },
+      {
+        tool: "read_pull_request_files",
+        args: { repository: "web", number: 7, path: "../a.ts" },
+      },
+      {
+        tool: "read_pull_request_files",
+        args: { repository: "web", number: 7, page: 0 },
+      },
+      { tool: "read_ci_log", args: { repository: "web", run_id: 0 } },
+      {
+        tool: "read_ci_log",
+        args: { repository: "web", run_id: 9, cursor: "x" },
+      },
+      // Names every object has.
       { tool: "toString", args: {} },
       { tool: "__proto__", args: {} },
       // Missing, another tool's, or a field the tool does not have.
@@ -195,13 +223,20 @@ describe("a repository read tool's arguments", () => {
 });
 
 describe("the kind of a tool's read", () => {
-  test("each kind is one tool's, and listing repositories reads nothing", () => {
+  test("every kind is some tool's, and listing repositories reads nothing", () => {
     const kinds =
       CONVERSATION_REPOSITORY_READ_TOOL_VALUES.map(repositoryReadKindOf);
     expect(repositoryReadKindOf("list_repositories")).toBeNull();
-    expect(kinds.filter((kind) => kind !== null).sort()).toEqual(
+    expect([...new Set(kinds.filter((kind) => kind !== null))].sort()).toEqual(
       [...REPOSITORY_READ_KIND_VALUES].sort(),
     );
+  });
+
+  test("a pull request's files are read as the pull request is, a CI log as its own kind", () => {
+    expect(repositoryReadKindOf("read_pull_request_files")).toBe(
+      "pull_request",
+    );
+    expect(repositoryReadKindOf("read_ci_log")).toBe("ci_log");
   });
 });
 

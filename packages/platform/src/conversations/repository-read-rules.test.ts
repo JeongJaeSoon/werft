@@ -4,9 +4,13 @@ import {
   CONVERSATION_TURN_REQUESTER_KIND_VALUES,
 } from "@werft-ai/contracts";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
+import { MASKED } from "../text-checks.ts";
 import {
+  LogTail,
   linesOf,
+  logLines,
   PRIVATE_REPOSITORY_IN_INTERNAL_CHANNEL,
+  privateKeyLines,
   REPOSITORY_FILE_WHOLE_READ_BYTES,
   REPOSITORY_READ_BLOCKED_PATHS,
   repositoryFileIsText,
@@ -15,6 +19,7 @@ import {
   repositoryLogPage,
   repositoryPathBlocked,
   repositoryReadAudience,
+  tidyLogLine,
 } from "./repository-read-rules.ts";
 
 type AudienceInput = Parameters<typeof repositoryReadAudience>[0];
@@ -730,5 +735,184 @@ describe("a window or page whose next number is null", () => {
       expect((read.text.length - shift) % 2).toBe(0);
       expect(MAX - bytes(raw)).toBeLessThan(4);
     }
+  });
+});
+
+/** Chunks made one at a time as they are taken, so none is held ahead. */
+async function* produced(
+  count: number,
+  chunk: (index: number) => string,
+  pulled: { chunks: number },
+): AsyncGenerator<Uint8Array> {
+  const encoder = new TextEncoder();
+  for (let index = 0; index < count; index += 1) {
+    pulled.chunks += 1;
+    yield encoder.encode(chunk(index));
+  }
+}
+
+async function* streamOf(...chunks: Uint8Array[]): AsyncGenerator<Uint8Array> {
+  yield* chunks;
+}
+
+async function collected(stream: AsyncIterable<string>): Promise<string[]> {
+  const lines: string[] = [];
+  for await (const line of stream) lines.push(line);
+  return lines;
+}
+
+describe("logLines", () => {
+  test("lines across chunks, a character split between two, CR LF, and a last line with no break", async () => {
+    const bytes = new TextEncoder().encode("one\r\ntwo é\nthree");
+    // Split inside the two bytes of é.
+    const at = bytes.indexOf(0xc3) + 1;
+    expect(
+      await collected(
+        logLines(streamOf(bytes.subarray(0, at), bytes.subarray(at))),
+      ),
+    ).toEqual(["one", "two é", "three"]);
+    expect(await collected(logLines(streamOf()))).toEqual([]);
+    expect(
+      await collected(logLines(streamOf(new TextEncoder().encode("a\n\nb\n")))),
+    ).toEqual(["a", "", "b"]);
+  });
+
+  test("a line that never ends is held to one result's characters, its last cut word dropped, and the next line comes whole", async () => {
+    const pulled = { chunks: 0 };
+    const word = "abcdefghij ";
+    const lines = await collected(
+      logLines(
+        produced(
+          10_001,
+          // 10,000 chunks of one endless line, then the next line.
+          (index) => (index < 10_000 ? word.repeat(10) : "\nnext\n"),
+          pulled,
+        ),
+      ),
+    );
+    expect(pulled.chunks).toBe(10_001);
+    expect(lines).toHaveLength(2);
+    const [long] = lines;
+    expect(long?.length).toBeLessThanOrEqual(MAX);
+    // Cut between words: no part of a word, so no part of a secret, is left.
+    expect(long?.endsWith(" ")).toBe(true);
+    expect(lines[1]).toBe("next");
+  });
+
+  test("a secret cut at the line's end is not left partly shown", async () => {
+    const value = `ghp_${"A1".repeat(MAX)}`;
+    const [line] = await collected(
+      logLines(streamOf(new TextEncoder().encode(`token ${value}\n`))),
+    );
+    expect(line).toBe("token ");
+  });
+});
+
+describe("tidyLogLine", () => {
+  test("GitHub's time stamp and a terminal's color codes are taken out; the rest is kept", () => {
+    expect(
+      tidyLogLine(
+        "2026-12-15T00:00:01.1234567Z \u001b[31;1mError\u001b[0m: failed",
+      ),
+    ).toBe("Error: failed");
+    expect(tidyLogLine("2026-12-15T00:00:01Z plain")).toBe("plain");
+    expect(tidyLogLine("no stamp 2026-12-15T00:00:01Z here")).toBe(
+      "no stamp 2026-12-15T00:00:01Z here",
+    );
+  });
+});
+
+describe("privateKeyLines", () => {
+  const begin = ["-----BEGIN", "OPENSSH PRIVATE", "KEY-----"].join(" ");
+  const end = ["-----END", "OPENSSH PRIVATE", "KEY-----"].join(" ");
+
+  test("the lines after a BEGIN line, to its END line, are inside; the BEGIN line is left to the masking", () => {
+    const inside = privateKeyLines();
+    expect(["a", begin, "b64one", "b64two", end, "after"].map(inside)).toEqual([
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+    ]);
+  });
+
+  test("a block begun and ended on one line leaves the next line outside", () => {
+    const inside = privateKeyLines();
+    expect([`${begin} x ${end}`, "next"].map(inside)).toEqual([false, false]);
+  });
+
+  test("a block that never ends keeps every later line inside", () => {
+    const inside = privateKeyLines();
+    expect([begin, "x", "y", "z"].map(inside)).toEqual([
+      false,
+      true,
+      true,
+      true,
+    ]);
+  });
+});
+
+describe("LogTail", () => {
+  const head = { read: "ci_log" };
+
+  test("however long the log, what is held stays under two results' characters", () => {
+    const tail = new LogTail();
+    let most = 0;
+    for (let n = 1; n <= 200_000; n += 1) {
+      tail.push(`line ${n} ${"x".repeat(n % 300)}`);
+      most = Math.max(most, tail.heldChars);
+    }
+    expect(most).toBeLessThan(2 * MAX);
+    expect(most).toBeGreaterThanOrEqual(MAX);
+    const page = JSON.parse(tail.page(head)) as Record<string, unknown>;
+    expect(page).toMatchObject({ to_line: 200_000, total_lines: 200_000 });
+  });
+
+  test("lines from the one asked before on are counted, not held", () => {
+    const tail = new LogTail(4);
+    for (let n = 1; n <= 10; n += 1) tail.push(`line ${n}`);
+    expect(JSON.parse(tail.page(head))).toMatchObject({
+      from_line: 1,
+      to_line: 3,
+      total_lines: 10,
+      earlier_before_line: null,
+      text: "line 1\nline 2\nline 3",
+    });
+  });
+
+  test("a line asked before past the log's end reads its end; before the first reads nothing", () => {
+    const past = new LogTail(50);
+    const first = new LogTail(1);
+    for (let n = 1; n <= 3; n += 1) {
+      past.push(`line ${n}`);
+      first.push(`line ${n}`);
+    }
+    expect(JSON.parse(past.page(head))).toMatchObject({
+      to_line: 3,
+      text: "line 1\nline 2\nline 3",
+    });
+    expect(JSON.parse(first.page(head))).toMatchObject({
+      to_line: 0,
+      total_lines: 3,
+      text: "",
+      earlier_before_line: null,
+    });
+  });
+
+  test("a private key's block is masked whole, held or not when it began", () => {
+    const begin = ["-----BEGIN", "EC PRIVATE", "KEY-----"].join(" ");
+    const end = ["-----END", "EC PRIVATE", "KEY-----"].join(" ");
+    const tail = new LogTail();
+    tail.push(begin);
+    // Enough lines of the block that its start is let go.
+    for (let n = 0; n < 2_000; n += 1) tail.push(`MHcCAQEEI${n}`);
+    tail.push(end);
+    tail.push("after");
+    const text = (JSON.parse(tail.page(head)) as { text: string }).text;
+    const lines = text.split("\n");
+    expect(lines.at(-1)).toBe("after");
+    expect(lines.slice(0, -1).every((line) => line === MASKED)).toBe(true);
   });
 });

@@ -13,6 +13,7 @@ export type PullRequestReadable = Pick<
   GitHubApi,
   | "getPullRequest"
   | "listPullRequestFileStatuses"
+  | "listPullRequestFiles"
   | "findPullRequestForBranch"
   | "findPullRequestsForBranch"
   | "isAncestor"
@@ -35,4 +36,10 @@ export type Reviewable = Pick<GitHubApi, "maxBodyLength" | "submitReview">;
 export type WorkflowRunnable = Pick<
   GitHubApi,
   "dispatchWorkflow" | "getWorkflowRun" | "getCommitCi" | "rerunWorkflow"
+>;
+
+/** A run's jobs and a job's log. */
+export type WorkflowLogReadable = Pick<
+  GitHubApi,
+  "listWorkflowRunJobs" | "readJobLog"
 >;

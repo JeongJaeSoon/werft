@@ -181,7 +181,9 @@ describe("an unasked turn's start (v1-b/U1)", () => {
       "read_repository_tree",
       "read_repository_file",
       "read_pull_request",
+      "read_pull_request_files",
       "read_ci_status",
+      "read_ci_log",
     ]);
     const dm = harness({
       issue: {

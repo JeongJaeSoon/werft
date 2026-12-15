@@ -14,6 +14,8 @@ import type { ForgePullRequestDetail } from "../action/ports/forge.ts";
 import type {
   GitHubApi,
   GitHubCommitCi,
+  GitHubPullRequestFile,
+  GitHubWorkflowJob,
   GitTreeEntry,
 } from "../action/ports/github-api.ts";
 import {
@@ -149,8 +151,16 @@ function setup(
       ],
       truncated: false,
     } as GitHubCommitCi,
+    // The pull request's changed files, a page each.
+    filePages: [[]] as GitHubPullRequestFile[][],
+    jobs: [] as GitHubWorkflowJob[],
+    // Each job's log, as the chunks it arrives in.
+    logs: new Map<number, Uint8Array[]>(),
+    // Set: the log arrives this far, then waits on its signal.
+    logHangs: false,
     api: null as Error | "never" | null,
     recorded: "recorded" as "recorded" | "turn_ended",
+    closed: false,
     clock: NOW,
   };
   const seen = {
@@ -161,12 +171,16 @@ function setup(
     calls: [] as string[],
     places: [] as RepositoryReadLocation[],
     logs: [] as { message: string; fields: Record<string, unknown> }[],
+    closes: 0,
+    // Whether each log read's signal had stopped it, once it ended.
+    logSignals: [] as AbortSignal[],
   };
   const PERMISSIONS: Record<string, GitHubPermissions> = {
     tree: { contents: "read" },
     file: { contents: "read" },
     pull_request: { pull_requests: "read" },
     ci_status: { actions: "read", checks: "read" },
+    ci_log: { actions: "read" },
   };
   // Each GitHub call takes 40 ms of the clock, and fails or hangs as set.
   const called = async (kind: string, name: string) => {
@@ -205,6 +219,38 @@ function setup(
         await called(kind, `getCommitCi ${perPage}`);
         seen.calls.push(`ci of ${of === state.pull.headSha ? "head" : of}`);
         return state.ci;
+      },
+      async listPullRequestFiles(number: number, page: number) {
+        await called(kind, `listPullRequestFiles ${number} ${page}`);
+        return { files: state.filePages[page - 1] ?? [] };
+      },
+      async listWorkflowRunJobs(runId: number, page: number) {
+        await called(kind, `listWorkflowRunJobs ${runId} ${page}`);
+        const jobs = state.jobs.filter((job) => job.runId === runId);
+        if (jobs.length === 0) throw new GitHubCallError("jobs", 404, null);
+        return {
+          jobs: jobs.slice((page - 1) * 100, page * 100),
+          total: jobs.length,
+        };
+      },
+      async readJobLog(jobId: number, signal: AbortSignal) {
+        await called(kind, `readJobLog ${jobId}`);
+        seen.logSignals.push(signal);
+        const chunks = state.logs.get(jobId) ?? [];
+        const hangs = state.logHangs;
+        return new ReadableStream<Uint8Array>({
+          async start(controller) {
+            for (const chunk of chunks) controller.enqueue(chunk);
+            if (!hangs) {
+              controller.close();
+              return;
+            }
+            await new Promise((resolve) =>
+              signal.addEventListener("abort", resolve),
+            );
+            controller.error(signal.reason);
+          },
+        });
       },
     }) as unknown as GitHubApi;
   const reads = createConversationRepositoryReads({
@@ -248,6 +294,15 @@ function setup(
         seen.places.push(place);
         return state.recorded;
       },
+      async closeRepositoryReads(turnId) {
+        expect(turnId).toBe(turn.turnId);
+        seen.closes += 1;
+        state.closed = true;
+      },
+      async repositoryReadsClosed(turnId) {
+        expect(turnId).toBe(turn.turnId);
+        return state.closed;
+      },
     },
     sharing: {
       async sharingOf(...asked) {
@@ -287,6 +342,56 @@ const FILE: ConversationRepositoryRead = {
 };
 const refused = (reason: ConversationRepositoryReadRefusal) =>
   ({ outcome: "refused", reason }) as const;
+const PULL_FILES: ConversationRepositoryRead = {
+  tool: "read_pull_request_files",
+  args: { repository: "web", number: 7 },
+};
+const patchOf = (path: string, from_line?: number) =>
+  ({
+    tool: "read_pull_request_files",
+    args: {
+      repository: "web",
+      number: 7,
+      path,
+      ...(from_line === undefined ? {} : { from_line }),
+    },
+  }) as ConversationRepositoryRead;
+const CI_LOG: ConversationRepositoryRead = {
+  tool: "read_ci_log",
+  args: { repository: "web", run_id: 9 },
+};
+const job = (
+  id: number,
+  conclusion: string | null,
+  runId = 9,
+): GitHubWorkflowJob => ({
+  id,
+  runId,
+  name: `job ${id}`,
+  status: "completed",
+  conclusion,
+});
+const changed = (
+  filename: string,
+  overrides: Partial<GitHubPullRequestFile> = {},
+): GitHubPullRequestFile => ({
+  filename,
+  previousFilename: null,
+  status: "modified",
+  additions: 1,
+  deletions: 1,
+  patch: "@@ -1 +1 @@\n-old\n+new",
+  ...overrides,
+});
+/** A log's bytes, cut into chunks of an odd size so lines span them. */
+const chunked = (text: string, size = 997) => {
+  const bytes = bytesOf(text);
+  const chunks: Uint8Array[] = [];
+  for (let at = 0; at < bytes.length; at += size) {
+    chunks.push(bytes.subarray(at, at + size));
+  }
+  return chunks;
+};
 
 describe("the agent's own turn reads a repository it may read", () => {
   test("a file's line window, with the place kept before the answer is handed on", async () => {
@@ -361,6 +466,8 @@ describe("the agent's own turn reads a repository it may read", () => {
             keep = resolve;
           });
         },
+        closeRepositoryReads: async () => {},
+        repositoryReadsClosed: async () => false,
       },
       sharing: { sharingOf: async () => "internal" },
       catalog: { repositories: {} } as never,
@@ -520,6 +627,7 @@ describe("the agent's own turn reads a repository it may read", () => {
           status: "completed",
           conclusion: "failure",
           url: "https://github.com/acme/web/actions/runs/9",
+          run_id: 9,
         },
       ],
     });
@@ -681,6 +789,8 @@ describe("only the agent's own turn in a channel reads", () => {
       for (const asked of [
         FILE,
         { tool: "list_repositories", args: {} },
+        PULL_FILES,
+        CI_LOG,
       ] as ConversationRepositoryRead[]) {
         expect(await s.read(asked)).toEqual(refused("tool_not_allowed"));
       }
@@ -696,7 +806,9 @@ describe("only the agent's own turn in a channel reads", () => {
     const s = setup(
       turnOf({ place: { kind: "dm", personUserId: crypto.randomUUID() } }),
     );
-    expect(await s.read(FILE)).toEqual(refused("tool_not_allowed"));
+    for (const asked of [FILE, PULL_FILES, CI_LOG]) {
+      expect(await s.read(asked)).toEqual(refused("tool_not_allowed"));
+    }
     expect(s.seen.bindingAsks).toBe(0);
     expect(s.seen.grants).toEqual([]);
   });
@@ -882,16 +994,20 @@ describe("the gate decides what the agent may read", () => {
     }
   });
 
-  test("the kinds asked of the gate are tree, file, pull_request and ci_status, each a read", async () => {
+  test("the kinds asked of the gate are tree, file, pull_request, ci_status and ci_log, each a read", async () => {
     const s = setup();
+    s.state.jobs = [job(4, "failure")];
+    s.state.logs.set(4, [bytesOf("done\n")]);
     for (const asked of [
       { tool: "read_repository_tree", args: { repository: "web" } },
       FILE,
       { tool: "read_pull_request", args: { repository: "web", number: 7 } },
+      PULL_FILES,
       {
         tool: "read_ci_status",
         args: { repository: "web", pull_request_number: 7 },
       },
+      CI_LOG,
     ] as ConversationRepositoryRead[]) {
       expect((await s.read(asked)).outcome).toBe("read");
     }
@@ -899,8 +1015,10 @@ describe("the gate decides what the agent may read", () => {
       "tree",
       "file",
       "pull_request",
+      "pull_request",
       "ci_status",
       "pull_request",
+      "ci_log",
     ]);
   });
 });
@@ -1041,11 +1159,11 @@ describe("what a read never hands on", () => {
 });
 
 describe("when GitHub does not answer", () => {
-  test("a 404 is not found; a 429, a failure and an App that cannot be used are unavailable; anything else is thrown", async () => {
+  test("a 404 is not found; a failure and an App that cannot be used are unavailable; anything else is thrown", async () => {
     const s = setup();
     s.state.api = new GitHubCallError("repository", 404, null);
     expect(await s.read(FILE)).toEqual(refused("not_found"));
-    for (const status of [429, 500, null]) {
+    for (const status of [500, null]) {
       s.state.api = new GitHubCallError("repository", status, null);
       expect(await s.read(FILE)).toEqual(refused("unavailable"));
     }
@@ -1152,6 +1270,8 @@ describe("what the agent may read now, as one string", () => {
         store: {
           channelBinding: async () => null,
           recordRepositoryRead: async () => "recorded",
+          closeRepositoryReads: async () => {},
+          repositoryReadsClosed: async () => false,
         },
         sharing: { sharingOf: async () => null },
         catalog: { repositories: {} } as never,
@@ -1171,5 +1291,429 @@ describe("what the agent may read now, as one string", () => {
     await expect(s.reads.readable("w", "a")).rejects.toThrow(
       "The agent was not found",
     );
+  });
+});
+
+describe("a pull request's changed files and their patches", () => {
+  test("its files are listed a page at a time, renamed ones with their old name; the place is its number", async () => {
+    const s = setup();
+    s.state.filePages = [
+      [
+        changed("src/a.ts"),
+        changed("src/b.ts", {
+          previousFilename: "src/old.ts",
+          status: "renamed",
+        }),
+      ],
+    ];
+    expect(await s.data(PULL_FILES)).toEqual({
+      note: READ_TOOL_DATA_NOTE,
+      read: "pull_request_files",
+      repository: "web",
+      number: 7,
+      page: 1,
+      next_page: null,
+      files: [
+        { name: "src/a.ts", status: "modified", additions: 1, deletions: 1 },
+        {
+          name: "src/b.ts",
+          previous_name: "src/old.ts",
+          status: "renamed",
+          additions: 1,
+          deletions: 1,
+        },
+      ],
+    });
+    expect(s.seen.grants.map((grant) => grant.kind)).toEqual(["pull_request"]);
+    expect(s.seen.calls).toEqual([
+      "pull_request:getRepository",
+      "pull_request:listPullRequestFiles 7 1",
+    ]);
+    expect(s.seen.places).toEqual([
+      {
+        kind: "pull_request",
+        repository: "web",
+        path: null,
+        number: 7,
+        commit: null,
+      },
+    ]);
+  });
+
+  test("a full page says the next one, which is read when asked", async () => {
+    const s = setup();
+    s.state.filePages = [
+      Array.from({ length: 100 }, (_, n) => changed(`f${n}.ts`)),
+      [changed("last.ts")],
+    ];
+    expect(await s.data(PULL_FILES)).toMatchObject({ page: 1, next_page: 2 });
+    expect(
+      await s.data({
+        tool: "read_pull_request_files",
+        args: { repository: "web", number: 7, page: 2 },
+      }),
+    ).toMatchObject({
+      page: 2,
+      next_page: null,
+      files: [{ name: "last.ts" }],
+    });
+  });
+
+  test("a file's patch is read a window at a time, masked, and kept as the file of the pull request", async () => {
+    const s = setup();
+    s.state.filePages = [
+      [
+        changed("src/a.ts", {
+          patch: `@@ -1,2 +1,3 @@\n-old\n+new\n+Authorization: Bearer ${secret}`,
+        }),
+      ],
+    ];
+    expect(await s.data(patchOf("src/a.ts"))).toEqual({
+      note: READ_TOOL_DATA_NOTE,
+      read: "pull_request_file",
+      repository: "web",
+      number: 7,
+      path: "src/a.ts",
+      status: "modified",
+      from_line: 1,
+      to_line: 4,
+      total_lines: 4,
+      next_from_line: null,
+      text: `@@ -1,2 +1,3 @@\n-old\n+new\n+Authorization: Bearer ${MASKED}`,
+    });
+    expect(await s.data(patchOf("src/a.ts", 3))).toMatchObject({
+      from_line: 3,
+      text: `+new\n+Authorization: Bearer ${MASKED}`,
+    });
+    expect(s.seen.places.at(-1)).toEqual({
+      kind: "pull_request",
+      repository: "web",
+      path: "src/a.ts",
+      number: 7,
+      commit: null,
+    });
+  });
+
+  test("the file is looked for page after page, and a file GitHub gives no patch of is named and not read", async () => {
+    const s = setup();
+    s.state.filePages = [
+      Array.from({ length: 100 }, (_, n) => changed(`f${n}.ts`)),
+      [changed("logo.png", { patch: null, status: "added" })],
+    ];
+    expect(await s.data(patchOf("logo.png"))).toEqual({
+      note: READ_TOOL_DATA_NOTE,
+      read: "pull_request_file",
+      repository: "web",
+      number: 7,
+      path: "logo.png",
+      status: "added",
+      content: "not_read",
+    });
+    expect(s.seen.calls).toEqual([
+      "pull_request:getRepository",
+      "pull_request:listPullRequestFiles 7 1",
+      "pull_request:listPullRequestFiles 7 2",
+    ]);
+    expect(await s.read(patchOf("absent.ts"))).toEqual(refused("not_found"));
+  });
+
+  test("a file renamed from a path never read is refused: its patch would show what that file held", async () => {
+    const s = setup();
+    s.state.filePages = [
+      [
+        changed("config/app.txt", {
+          previousFilename: ".env",
+          status: "renamed",
+        }),
+        changed("deploy/site.txt", {
+          previousFilename: "deploy/.ssh/id_ed25519",
+          status: "renamed",
+        }),
+      ],
+    ];
+    for (const path of ["config/app.txt", "deploy/site.txt"]) {
+      expect(await s.read(patchOf(path))).toEqual(refused("blocked_path"));
+    }
+    expect(s.seen.places).toEqual([]);
+    // Listed by name all the same: only a patch is judged.
+    expect(
+      ((await s.data(PULL_FILES)).files as { previous_name?: string }[]).map(
+        (file) => file.previous_name,
+      ),
+    ).toEqual([".env", "deploy/.ssh/id_ed25519"]);
+  });
+
+  test("a file is found by its name now, never by its old one; a name never read is refused before a token is asked", async () => {
+    const s = setup();
+    s.state.filePages = [
+      [
+        changed(".env.production", {
+          previousFilename: "notes.txt",
+          status: "renamed",
+        }),
+      ],
+    ];
+    expect(await s.read(patchOf("notes.txt"))).toEqual(refused("not_found"));
+    const grants = s.seen.grants.length;
+    expect(await s.read(patchOf(".env.production"))).toEqual(
+      refused("blocked_path"),
+    );
+    expect(s.seen.grants).toHaveLength(grants);
+    expect(s.seen.places).toEqual([]);
+  });
+});
+
+describe("a CI run's log", () => {
+  const LINES = 3_000;
+  const logText = Array.from(
+    { length: LINES },
+    (_, n) => `2026-12-15T00:00:01.1234567Z \u001b[32mline ${n + 1}\u001b[0m é`,
+  ).join("\n");
+
+  test("with no job named, the failed job's log is read from its end, and each page asks for the one before it until the start", async () => {
+    const s = setup();
+    s.state.jobs = [job(3, "success"), job(4, "failure"), job(5, "failure")];
+    s.state.logs.set(4, chunked(`${logText}\n`));
+    const seenLines: string[] = [];
+    let before: number | undefined;
+    let pages = 0;
+    for (;;) {
+      const page = await s.data({
+        tool: "read_ci_log",
+        args: {
+          repository: "web",
+          run_id: 9,
+          ...(before === undefined ? {} : { before_line: before }),
+        },
+      });
+      pages += 1;
+      expect(page).toMatchObject({
+        read: "ci_log",
+        repository: "web",
+        run_id: 9,
+        job: {
+          id: 4,
+          name: "job 4",
+          status: "completed",
+          conclusion: "failure",
+        },
+        failed_job_ids: [4, 5],
+        total_lines: LINES,
+        to_line: before === undefined ? LINES : before - 1,
+      });
+      const text = (page.text as string).split("\n");
+      expect(text).toEqual(
+        Array.from(
+          { length: (page.to_line as number) - (page.from_line as number) + 1 },
+          (_, n) => `line ${(page.from_line as number) + n} é`,
+        ),
+      );
+      seenLines.unshift(...text);
+      if (page.earlier_before_line === null) break;
+      expect(page.earlier_before_line).toBe(page.from_line as number);
+      before = page.earlier_before_line as number;
+    }
+    expect(pages).toBeGreaterThan(1);
+    expect(seenLines).toEqual(
+      Array.from({ length: LINES }, (_, n) => `line ${n + 1} é`),
+    );
+    expect(s.seen.calls.filter((call) => call.includes("readJobLog"))).toEqual(
+      Array.from({ length: pages }, () => "ci_log:readJobLog 4"),
+    );
+    expect(s.seen.places.at(-1)).toEqual({
+      kind: "ci_log",
+      repository: "web",
+      path: null,
+      number: 9,
+      commit: null,
+    });
+  });
+
+  test("a job named of the run is read, failed or not", async () => {
+    const s = setup();
+    s.state.jobs = [job(3, "success"), job(4, "failure")];
+    s.state.logs.set(3, chunked("ok\n"));
+    expect(
+      await s.data({
+        tool: "read_ci_log",
+        args: { repository: "web", run_id: 9, job_id: 3 },
+      }),
+    ).toMatchObject({ job: { id: 3 }, text: "ok", total_lines: 1 });
+  });
+
+  test("a run with no failed job lists its jobs and reads no log", async () => {
+    const s = setup();
+    s.state.jobs = Array.from({ length: 25 }, (_, n) => job(n + 1, "success"));
+    const page = await s.data(CI_LOG);
+    expect(page).toMatchObject({ read: "ci_log", content: "no_failed_job" });
+    expect((page.jobs as unknown[]).length).toBe(20);
+    expect(s.seen.calls.some((call) => call.includes("readJobLog"))).toBe(
+      false,
+    );
+    expect(s.seen.places).toHaveLength(1);
+  });
+
+  test("another repository's run is not found, as GitHub answers; a job not of the run is not found and its log not read", async () => {
+    const s = setup();
+    s.state.jobs = [job(4, "failure"), job(6, "failure", 10)];
+    expect(
+      await s.read({
+        tool: "read_ci_log",
+        args: { repository: "web", run_id: 11 },
+      }),
+    ).toEqual(refused("not_found"));
+    expect(
+      await s.read({
+        tool: "read_ci_log",
+        args: { repository: "web", run_id: 9, job_id: 6 },
+      }),
+    ).toEqual(refused("not_found"));
+    expect(s.seen.calls.some((call) => call.includes("readJobLog"))).toBe(
+      false,
+    );
+    expect(s.seen.places).toEqual([]);
+  });
+
+  test("with the workflows feature off the log is refused as a CI read, and GitHub is not asked", async () => {
+    for (const reason of ["feature_off", "over_workspace_ceiling"]) {
+      const s = setup();
+      s.state.gate = new GitHubGateError(reason as never, null);
+      expect(await s.read(CI_LOG)).toEqual(refused("ci_read_disabled"));
+      expect(s.seen.grants.map((grant) => grant.kind)).toEqual(["ci_log"]);
+      expect(s.seen.calls).toEqual([]);
+    }
+  });
+
+  test("a log that takes too long is unavailable: it is stopped, and no place is kept", async () => {
+    const s = setup();
+    s.state.jobs = [job(4, "failure")];
+    s.state.logs.set(4, chunked("first\n"));
+    s.state.logHangs = true;
+    expect(await s.read(CI_LOG)).toEqual(refused("unavailable"));
+    expect(s.seen.logSignals).toHaveLength(1);
+    expect(s.seen.logSignals[0]?.aborted).toBe(true);
+    expect(s.seen.places).toEqual([]);
+    expect(s.seen.logs.at(-1)?.fields.detail).toBe("late");
+  });
+
+  test("secret shapes are masked, and every line of a private key's block, even on a page that ends inside it", async () => {
+    const s = setup();
+    const begin = ["-----BEGIN", "RSA PRIVATE", "KEY-----"].join(" ");
+    const end = ["-----END", "RSA PRIVATE", "KEY-----"].join(" ");
+    const body = Array.from({ length: 3 }, () =>
+      Buffer.from(crypto.getRandomValues(new Uint8Array(48))).toString(
+        "base64",
+      ),
+    );
+    s.state.jobs = [job(4, "failure")];
+    s.state.logs.set(
+      4,
+      chunked(
+        [
+          "start",
+          `Authorization: Bearer ${secret}`,
+          begin,
+          ...body,
+          end,
+          "after",
+        ].join("\n"),
+      ),
+    );
+    const whole = await s.data(CI_LOG);
+    expect(whole.text).toBe(
+      [
+        "start",
+        `Authorization: Bearer ${MASKED}`,
+        MASKED,
+        MASKED,
+        MASKED,
+        MASKED,
+        MASKED,
+        "after",
+      ].join("\n"),
+    );
+    // From the middle of the block back: its lines are masked all the same.
+    const part = await s.data({
+      tool: "read_ci_log",
+      args: { repository: "web", run_id: 9, before_line: 6 },
+    });
+    expect(part.text).toBe(
+      ["start", `Authorization: Bearer ${MASKED}`, MASKED, MASKED, MASKED].join(
+        "\n",
+      ),
+    );
+    for (const line of body) {
+      expect(JSON.stringify([whole, part])).not.toContain(line.slice(0, 16));
+    }
+  });
+
+  test("a read's log line holds neither the job's name nor what was read", async () => {
+    const s = setup();
+    s.state.jobs = [job(4, "failure")];
+    s.state.logs.set(4, chunked("some line\n"));
+    await s.data(CI_LOG);
+    const logged = s.seen.logs.at(-1);
+    expect(Object.keys(logged?.fields ?? {}).sort()).toEqual([
+      "agent_id",
+      "bytes",
+      "ms",
+      "repository_id",
+      "tool",
+      "turn_id",
+    ]);
+    expect(JSON.stringify(logged)).not.toContain("job 4");
+    expect(JSON.stringify(logged)).not.toContain("some line");
+  });
+});
+
+describe("GitHub's rate limit closes the turn's repository reads", () => {
+  test("a 429 is unavailable, and the turn's next read asks GitHub nothing; listing its repositories still answers", async () => {
+    const s = setup();
+    s.state.api = new GitHubCallError("repository", 429, null);
+    expect(await s.read(FILE)).toEqual(refused("unavailable"));
+    expect(s.seen.closes).toBe(1);
+    s.state.api = null;
+    const calls = s.seen.calls.length;
+    const grants = s.seen.grants.length;
+    for (const asked of [FILE, PULL_FILES, CI_LOG]) {
+      expect(await s.read(asked)).toEqual(refused("unavailable"));
+    }
+    expect(s.seen.calls).toHaveLength(calls);
+    expect(s.seen.grants).toHaveLength(grants);
+    expect(s.seen.logs.slice(-3).map((log) => log.fields.detail)).toEqual([
+      "closed",
+      "closed",
+      "closed",
+    ]);
+    expect(
+      (await s.read({ tool: "list_repositories", args: {} })).outcome,
+    ).toBe("read");
+  });
+
+  test("a refusal GitHub names a time to retry after closes them too; a failure that is no rate limit does not", async () => {
+    const limited = setup();
+    limited.state.api = new GitHubCallError(
+      "repository",
+      403,
+      null,
+      null,
+      new Date(NOW + 60_000),
+    );
+    expect(await limited.read(FILE)).toEqual(refused("unavailable"));
+    expect(limited.seen.closes).toBe(1);
+    const failing = setup();
+    failing.state.api = new GitHubCallError("repository", 502, null);
+    expect(await failing.read(FILE)).toEqual(refused("unavailable"));
+    failing.state.api = null;
+    expect((await failing.read(FILE)).outcome).toBe("read");
+    expect(failing.seen.closes).toBe(0);
+  });
+
+  test("another turn is not closed by this one's", async () => {
+    const closedTurn = setup();
+    closedTurn.state.api = new GitHubCallError("repository", 429, null);
+    await closedTurn.read(FILE);
+    const other = setup();
+    expect((await other.read(FILE)).outcome).toBe("read");
   });
 });

@@ -556,14 +556,16 @@ describe("a session's repository read tools", () => {
       "read_repository_tree",
       "read_repository_file",
       "read_pull_request",
+      "read_pull_request_files",
       "read_ci_status",
+      "read_ci_log",
       "reply",
       "no_reply",
       "propose_task",
     ]);
     expect(
       all.tools.map((tool) => (tool.inputSchema === undefined ? 0 : 1)),
-    ).toEqual([0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1]);
+    ).toEqual([0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1]);
     const some = t.server("key-2", decisions, ["read_repository_file"]);
     expect(some.tools.map((tool) => tool.name)).toEqual([
       "read_thread",
@@ -583,7 +585,7 @@ describe("a session's repository read tools", () => {
     // Sessions given other repository read tools are not the same server.
     expect(new Set([all.binding, some.binding, none.binding]).size).toBe(3);
     expect(none.binding).toBe(
-      "conversation-tools-5:reply,no_reply,propose_task;",
+      "conversation-tools-6:reply,no_reply,propose_task;",
     );
   });
 
@@ -603,6 +605,10 @@ describe("a session's repository read tools", () => {
       number: 12,
       pull_request_number: 12,
       commit_sha: sha(),
+      page: 2,
+      run_id: 9,
+      job_id: 71,
+      before_line: 300,
     };
     // read_ci_status takes one of its two keys, the contract's union.
     const ONE_OF: Partial<Record<string, string[]>> = {

@@ -623,7 +623,11 @@ describe("the conversation runtime's routes", () => {
 
     const served = h.readCalls.length;
     for (const body of [
-      { tool: "read_ci_log", args: { repository: "web", run_id: 9 } },
+      {
+        tool: "read_pull_request_patch",
+        args: { repository: "web", number: 7 },
+      },
+      { tool: "read_ci_log", args: { repository: "web", run_id: 0 } },
       { tool: "toString", args: {} },
       { tool: "__proto__", args: {} },
       { tool: "read_repository_file" },
@@ -667,7 +671,7 @@ describe("the conversation runtime's routes", () => {
       lease_id: crypto.randomUUID(),
     };
     for (const read of [
-      // A pull request's patch is not read yet.
+      // A pull request's patch is read_pull_request_files', not read_pull_request's.
       {
         tool: "read_pull_request",
         args: { repository: "web", number: 7, path: "src/a.ts" },

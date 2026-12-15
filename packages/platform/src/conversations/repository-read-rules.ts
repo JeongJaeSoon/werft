@@ -4,6 +4,8 @@ import {
   type SlackChannelSharing,
 } from "@werft-ai/contracts";
 import type { ConversationRepositoryReadRefusal } from "@werft-ai/contracts/repository-reads";
+import { PRIVATE_KEY_BEGIN, PRIVATE_KEY_END } from "@werft-ai/system";
+import { MASKED, maskSecrets } from "../text-checks.ts";
 import { READ_TOOL_DATA_NOTE } from "./conversation-read-tools.ts";
 
 // The pure rules of an agent's repository reads: where a turn may read at
@@ -299,6 +301,141 @@ export function repositoryLineWindow(input: {
     }),
     join: (kept) => kept.join("\n"),
   });
+}
+
+/**
+ * The characters of a log line held: no more than one result takes. A line
+ * cut here loses its last word too, so no part of a secret it was cut through
+ * is left to be shown unmasked.
+ */
+const LOG_LINE_CHARS = CONVERSATION_READ_TOOL_RESULT_MAX_BYTES;
+
+function cutLogLine(line: string): string {
+  return line.length <= LOG_LINE_CHARS
+    ? line
+    : line.slice(0, LOG_LINE_CHARS).replace(/\S+$/, "");
+}
+
+/**
+ * A log's lines as they arrive, the line break dropped. A line never ends is
+ * held no longer than LOG_LINE_CHARS; past that its characters are dropped
+ * as they come.
+ */
+export async function* logLines(
+  stream: AsyncIterable<Uint8Array>,
+): AsyncGenerator<string> {
+  const decoder = new TextDecoder();
+  let partial = "";
+  let long = false;
+  const take = (text: string) => {
+    if (long) return;
+    partial += text;
+    if (partial.length > LOG_LINE_CHARS + 1) {
+      partial = partial.slice(0, LOG_LINE_CHARS + 1);
+      long = true;
+    }
+  };
+  const done = () => {
+    const line = cutLogLine(partial.replace(/\r$/, ""));
+    partial = "";
+    long = false;
+    return line;
+  };
+  for await (const chunk of stream) {
+    const parts = decoder.decode(chunk, { stream: true }).split("\n");
+    for (const [index, part] of parts.entries()) {
+      if (index > 0) yield done();
+      take(part);
+    }
+  }
+  take(decoder.decode());
+  if (partial !== "") yield done();
+}
+
+// GitHub's time at the start of each line, and a terminal's color codes.
+const LOG_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z ?/;
+// biome-ignore lint/suspicious/noControlCharactersInRegex: the escape is what it removes
+const TERMINAL_CODES = /\u001b\[[0-?]*[ -/]*[@-~]/g;
+
+/** A log line as the model reads it: no time stamp, no color codes. */
+export function tidyLogLine(line: string): string {
+  return line.replace(LOG_TIME, "").replace(TERMINAL_CODES, "");
+}
+
+/**
+ * Whether each line, in the log's order, lies inside a private key's block:
+ * after its BEGIN line, to its END line. The secret masking finds such a
+ * block in a text whole; a log is read a line at a time, so the lines of a
+ * block are masked whole by this.
+ */
+export function privateKeyLines(): (line: string) => boolean {
+  let inside = false;
+  return (line) => {
+    if (inside) {
+      if (PRIVATE_KEY_END.test(line)) inside = false;
+      return true;
+    }
+    const begin = PRIVATE_KEY_BEGIN.exec(line);
+    if (begin !== null && !PRIVATE_KEY_END.test(line.slice(begin.index))) {
+      inside = true;
+    }
+    return false;
+  };
+}
+
+/**
+ * The end of a log, held as it streams: the lines before `beforeLine` (from
+ * 1; none, the log's end) that one page can show, and no more. A page takes
+ * no more characters than a result's bytes, so lines past that many back are
+ * let go; what is held stays under two results' worth, however long the log.
+ */
+export class LogTail {
+  private readonly held: { line: string; masked: boolean }[] = [];
+  private start = 0;
+  private chars = 0;
+  private count = 0;
+  // The number of the last line held.
+  private last = 0;
+  private readonly inKey = privateKeyLines();
+
+  constructor(private readonly beforeLine?: number) {}
+
+  push(raw: string): void {
+    this.count += 1;
+    const line = tidyLogLine(raw);
+    const masked = this.inKey(line);
+    if (this.beforeLine !== undefined && this.count >= this.beforeLine) return;
+    this.held.push({ line, masked });
+    this.last = this.count;
+    this.chars += line.length;
+    const room = CONVERSATION_READ_TOOL_RESULT_MAX_BYTES;
+    while (this.chars - (this.held[this.start]?.line.length ?? 0) >= room) {
+      this.chars -= this.held[this.start]?.line.length ?? 0;
+      this.start += 1;
+    }
+    if (this.start > 1_024) {
+      this.held.splice(0, this.start);
+      this.start = 0;
+    }
+  }
+
+  /** The characters held now. */
+  get heldChars(): number {
+    return this.chars;
+  }
+
+  /** One page from the end of what was held, as repositoryLogPage gives it. */
+  page(head: Record<string, unknown>): string {
+    const lines = this.held
+      .slice(this.start)
+      .map(({ line, masked }) => (masked ? MASKED : maskSecrets(line)));
+    return repositoryLogPage({
+      lines,
+      lastLine: this.last,
+      totalLines: this.count,
+      head,
+    });
+  }
 }
 
 /**
