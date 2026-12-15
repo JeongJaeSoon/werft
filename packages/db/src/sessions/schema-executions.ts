@@ -662,6 +662,10 @@ export const workerCredentials = pgTable(
     // (a restart with an edited config) no longer matches, and the proxy is
     // refused rather than sent somewhere the attempt never agreed to.
     binding: text("binding"),
+    // When the worker's own bind (`egress_start_bind`) first held this
+    // `egress_report` token, written with its binding. A worker whose bind
+    // failed hands its engine no token, so the engine's calls go out unmarked.
+    startBoundAt: timestamp("start_bound_at", { withTimezone: true }),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })

@@ -16,7 +16,7 @@ import {
 } from "../schema.ts";
 import { usageOf } from "../usage/index.ts";
 import { cutTurnAfterRetrySince } from "./cut-turn-retry-since.ts";
-import { cutTurnLeftTrace } from "./cut-turn-trace.ts";
+import { cutTurnLeftTrace, cutTurnTokenHeld } from "./cut-turn-trace.ts";
 import { enqueueWithin } from "./enqueue.ts";
 import type { SessionRow } from "./fence.ts";
 import { APPEND_MESSAGE } from "./postgres-unit-of-work.ts";
@@ -69,7 +69,8 @@ export type CutTurnSession = Pick<
  * (cut-off-input.ts); not under an admission other than active; not for a
  * requester, agent or routine that could not ask for it now; not for a turn
  * or attempt that began before every control-host marked what a turn let
- * out (cutTurnAfterRetrySince). A turn passed
+ * out (cutTurnAfterRetrySince); not for an attempt whose calls may have gone
+ * out without its token (cutTurnTokenHeld). A turn passed
  * over is left to a person's [Continue], as every cut-off turn was before.
  * Who started the session is not read: only the turn row and what it names.
  *
@@ -109,6 +110,11 @@ export async function retryCutTurn(
     !(await turnBehind(tx, cut)) &&
     (await findIdempotent(tx, continuation)) === undefined &&
     (await cutTurnAfterRetrySince(tx, cut.id)) &&
+    (await cutTurnTokenHeld(tx, {
+      ownerId: session.ownerId,
+      sessionId: session.id,
+      turnRowId: cut.id,
+    })) &&
     !(await cutTurnLeftTrace(tx, {
       ownerId: session.ownerId,
       sessionId: session.id,

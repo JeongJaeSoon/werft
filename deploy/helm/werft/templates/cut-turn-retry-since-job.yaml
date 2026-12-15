@@ -1,16 +1,17 @@
 {{- /*
 After an install or an upgrade, writes the time from which a cut-off turn
 that left no trace is run again by itself (apps/control-host/src/cli/cut-turn-retry-since.ts),
-once every control-host Deployment below has rolled out and its old Pods'
-grace has passed: only then does no control-host of an older release answer
-for a turn. A rollout not over within cutTurnRetrySince.waitSeconds writes
+once every control-host Deployment below and the egress proxy's have rolled
+out and their old Pods' grace has passed: only then does no control-host or
+proxy of an older release answer for a turn. A rollout not over within cutTurnRetrySince.waitSeconds writes
 nothing and the Job still succeeds; the command is then run by hand. Its
 ServiceAccount, the only one besides the scheduler's that mounts a token,
 may read these Deployments and nothing else.
 */}}
 {{- $fullname := include "ap.fullname" . }}
-{{- $deployments := list (include "ap.apiHost" .) (printf "%s-reconciler" $fullname) }}
-{{- $graces := list (.Values.api.terminationGracePeriodSeconds | int) (.Values.reconciler.terminationGracePeriodSeconds | int) }}
+{{- /* The egress proxy marks a turn's calls to its own lists' addresses; its Pod keeps Kubernetes' default grace. */}}
+{{- $deployments := list (include "ap.apiHost" .) (printf "%s-reconciler" $fullname) (include "ap.proxyHost" .) }}
+{{- $graces := list (.Values.api.terminationGracePeriodSeconds | int) (.Values.reconciler.terminationGracePeriodSeconds | int) 30 }}
 {{- if .Values.scheduler.enabled }}
 {{- $deployments = append $deployments (printf "%s-scheduler" $fullname) }}
 {{- $graces = append $graces (.Values.scheduler.terminationGracePeriodSeconds | int) }}

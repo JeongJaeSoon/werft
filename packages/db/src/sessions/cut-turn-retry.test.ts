@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  type EgressClientAddress,
+  egressClientAddressOf,
   payloadHash,
   type SessionCatalog,
   WORKER_LEASE_LOST_END_REASON,
@@ -12,7 +14,10 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, asc, eq, type SQL, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { dbNow, fromDbNow } from "../db-clock.ts";
-import { createPostgresWorkerUnitOfWork } from "../index.ts";
+import {
+  createPostgresEgressForwardBinding,
+  createPostgresWorkerUnitOfWork,
+} from "../index.ts";
 import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
 import {
@@ -29,6 +34,7 @@ import {
   turns,
   unassignedSessions,
   users,
+  workerCredentials,
 } from "../schema.ts";
 import { createPostgresSlackOutboxStore } from "../surface/slack-outbox.ts";
 import { testWorkerGateway, workerOf } from "../testing/gateway.ts";
@@ -45,7 +51,7 @@ import {
   cutTurnAfterRetrySince,
   markCutTurnRetrySince,
 } from "./cut-turn-retry-since.ts";
-import { cutTurnLeftTrace } from "./cut-turn-trace.ts";
+import { cutTurnLeftTrace, cutTurnTokenHeld } from "./cut-turn-trace.ts";
 import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 import { startupFailedAttention } from "./restore-failures.ts";
 
@@ -56,7 +62,8 @@ import { startupFailedAttention } from "./restore-failures.ts";
  * after the startup backoff; a turn with a trace, one with input waiting
  * behind it, and one whose requester, agent or routine could not ask for it
  * now go to a person's [Continue] as before, as does one begun before every
- * control-host marked what a turn let out. Who started the session is not
+ * control-host marked what a turn let out, and one whose worker's own bind
+ * never held its token or whose token was revoked for another address. Who started the session is not
  * read. worker-ownership-lost.test.ts has the exits themselves.
  */
 
@@ -112,9 +119,47 @@ afterEach(async () => {
 
 type Run = Awaited<ReturnType<typeof claimedSession>> & { turnId: string };
 
-/** A session whose first turn a claimed worker is running. */
-async function firstRun(): Promise<Run> {
-  const worker = await claimedSession(db, gateway, owner);
+const WORKER_ADDRESS = "10.0.3.2";
+const BINDS = { egress_start_bind: true } as const;
+
+function address(text: string): EgressClientAddress {
+  const parsed = egressClientAddressOf(text);
+  if (parsed === null) throw new Error(`${text} is no address`);
+  return parsed;
+}
+
+/** The hash of the attempt's `egress_report` token. */
+async function reportToken(attemptId: string): Promise<Uint8Array> {
+  const [credential] = await db
+    .select({ tokenHash: workerCredentials.tokenHash })
+    .from(workerCredentials)
+    .where(
+      and(
+        eq(workerCredentials.attemptId, attemptId),
+        eq(workerCredentials.purpose, "egress_report"),
+      ),
+    );
+  if (!credential) throw new Error("no egress_report credential");
+  return credential.tokenHash;
+}
+
+/** The worker's own bind of its token, before its engine runs. */
+async function startBind(attemptId: string, client = WORKER_ADDRESS) {
+  return createPostgresEgressForwardBinding(db).start({
+    tokenHash: await reportToken(attemptId),
+    client: address(client),
+  });
+}
+
+/**
+ * A session whose first turn a claimed worker is running, its token held by
+ * the worker's bind unless `bind` is false.
+ */
+async function firstRun({ bind = true } = {}): Promise<Run> {
+  const worker = await claimedSession(db, gateway, owner, {
+    capabilities: BINDS,
+  });
+  if (bind) await startBind(worker.scope.attempt_id);
   const next = await gateway.nextInput(worker.principal, worker.scope);
   if (!next.input) throw new Error("no input delivered");
   return { ...worker, turnId: next.input.turn_id };
@@ -146,9 +191,11 @@ async function nextRun(sessionId: string): Promise<Run> {
       execution_id: launch.executionId,
       execution_generation: launch.generation,
       credential: { kind: "launch_nonce", nonce: launch.nonce },
+      capabilities: BINDS,
     },
   );
   const worker = { ...workerOf(claimed, launch.executionId), sessionId };
+  await startBind(worker.scope.attempt_id);
   const next = await gateway.nextInput(worker.principal, worker.scope);
   if (!next.input) throw new Error("no input delivered");
   return { ...worker, turnId: next.input.turn_id };
@@ -562,6 +609,93 @@ describe("input that waited behind the cut-off turn", () => {
       prependedTurn: 1,
       prependSkipReason: "left_trace",
     });
+  });
+});
+
+describe("an attempt whose calls may have gone out without its token", () => {
+  const notRunAgain = async (sessionId: string) => {
+    expect(await turnsOf(sessionId)).toEqual([{ ...first, status: FAILED }]);
+    expect((await sessionOf(sessionId)).restoreRetryAt).toBeNull();
+    expect(await lostStatuses(sessionId)).toEqual([
+      { phase: "idle", retry: null },
+    ]);
+  };
+
+  test("the worker's bind never held the token (it failed, or no answer came): no retry", async () => {
+    const run = await firstRun({ bind: false });
+    await cutOff(run);
+    await notRunAgain(run.sessionId);
+  });
+
+  test("an older worker's token, bound by its first /forward and not by the worker: no retry", async () => {
+    const worker = await claimedSession(db, gateway, owner);
+    expect(
+      await createPostgresEgressForwardBinding(db).bind({
+        tokenHash: await reportToken(worker.scope.attempt_id),
+        client: address(WORKER_ADDRESS),
+      }),
+    ).toEqual({ outcome: "held" });
+    const next = await gateway.nextInput(worker.principal, worker.scope);
+    if (!next.input) throw new Error("no input delivered");
+    await cutOff(worker);
+    await notRunAgain(worker.sessionId);
+  });
+
+  test("the token revoked when another address used it, after the worker's bind: no retry", async () => {
+    const run = await firstRun();
+    expect(
+      await createPostgresEgressForwardBinding(db).revoke({
+        tokenHash: await reportToken(run.scope.attempt_id),
+        first: address(WORKER_ADDRESS),
+        entrance: { via: "forward", host: "api.example.com", port: 443 },
+      }),
+    ).toMatchObject({ revoked: true });
+    await cutOff(run);
+    await notRunAgain(run.sessionId);
+  });
+
+  test("another session's revoked token says nothing of this attempt's", async () => {
+    const run = await firstRun();
+    const other = await firstRun();
+    await createPostgresEgressForwardBinding(db).revoke({
+      tokenHash: await reportToken(other.scope.attempt_id),
+      first: address(WORKER_ADDRESS),
+      entrance: { via: "start_bind" },
+    });
+    await cutOff(run);
+    expect(await turnsOf(run.sessionId)).toEqual([
+      { ...first, status: FAILED },
+      retryOf(1, "queued"),
+    ]);
+  });
+
+  test("a turn whose attempt is not found, or is another session's, is not taken as holding its token", async () => {
+    const run = await firstRun();
+    const other = await firstRun();
+    const [turn] = await db
+      .select({ id: turns.id })
+      .from(turns)
+      .where(eq(turns.sessionId, run.sessionId));
+    if (!turn) throw new Error("no turn");
+    const held = () =>
+      cutTurnTokenHeld(db, {
+        ownerId: owner.ownerId,
+        sessionId: run.sessionId,
+        turnRowId: turn.id,
+      });
+    expect(await held()).toBe(true);
+
+    await db
+      .update(turns)
+      .set({ attemptId: other.scope.attempt_id })
+      .where(eq(turns.id, turn.id));
+    expect(await held()).toBe(false);
+
+    await db
+      .update(turns)
+      .set({ attemptId: randomUUID() })
+      .where(eq(turns.id, turn.id));
+    expect(await held()).toBe(false);
   });
 });
 

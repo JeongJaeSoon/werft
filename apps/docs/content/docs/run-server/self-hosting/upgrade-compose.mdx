@@ -60,7 +60,7 @@ worker 이미지가 바뀌면 새 이미지로 미수거 checkpoint의 복원 �
 
 ### 4. 끊긴 턴 재시도 시각 적기
 
-마지막 단계로, control-host 컨테이너(api, scheduler, reconciler, slack)가 모두 새 판으로 뜬 것을 확인한 뒤 아래 명령을 한 번 부른다. worker가 사라져 끊긴 턴 가운데 밖에 닿은 흔적이 없는 턴을 플랫폼이 스스로 다시 돌리는 일([세션 수명주기](/sessions/lifecycle))은 이 명령이 적은 시각 뒤에 시작한 턴에만 일어난다. 값이 없으면 재시도는 돌지 않고, 끊긴 턴은 전처럼 "이어서 하기"를 기다린다. 다시 부르면 그때 시각으로 바뀌므로, 옛 판 컨테이너가 남았을 수 있으면 그것이 내려간 뒤에 다시 부른다.
+마지막 단계로, control-host 컨테이너(api, scheduler, reconciler, slack)와 egress-proxy 컨테이너가 모두 새 판으로 뜬 것을 확인한 뒤 아래 명령을 한 번 부른다. worker가 사라져 끊긴 턴 가운데 밖에 닿은 흔적이 없는 턴을 플랫폼이 스스로 다시 돌리는 일([세션 수명주기](/sessions/lifecycle))은 이 명령이 적은 시각 뒤에 시작한 턴에만 일어난다. 값이 없으면 재시도는 돌지 않고, 끊긴 턴은 전처럼 "이어서 하기"를 기다린다. 다시 부르면 그때 시각으로 바뀌므로, 옛 판 컨테이너가 남았을 수 있으면 그것이 내려간 뒤에 다시 부른다.
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/cut-turn-retry-since.ts

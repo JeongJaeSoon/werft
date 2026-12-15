@@ -145,10 +145,14 @@ afterEach(async () => {
 });
 
 /** The command, with the database and the cluster as given. */
-async function run(argv: string[], read: () => Promise<DeploymentRead>) {
+async function run(
+  argv: string[],
+  read: (namespace: string, name: string) => Promise<DeploymentRead>,
+) {
   const out: string[] = [];
   const err: string[] = [];
   const warned: string[] = [];
+  const warnedFields: Record<string, unknown>[] = [];
   let opened = 0;
   const time = clock();
   const exit = await cutTurnRetrySinceMain(argv, {
@@ -162,9 +166,12 @@ async function run(argv: string[], read: () => Promise<DeploymentRead>) {
     readDeployment: read,
     sleep: time.sleep,
     now: time.now,
-    warn: (message) => warned.push(message),
+    warn: (message, fields) => {
+      warned.push(message);
+      warnedFields.push(fields);
+    },
   });
-  return { exit, out, err, warned, opened, slept: time.slept };
+  return { exit, out, err, warned, warnedFields, opened, slept: time.slept };
 }
 
 async function written(): Promise<string | null> {
@@ -215,6 +222,22 @@ describe("the cut-turn-retry-since command", () => {
     ]);
     expect(ran.warned).toEqual([
       "Cut-off turns are not run again by themselves yet: the rollout was not over in time, so no time was written; run cut-turn-retry-since once it is",
+    ]);
+  });
+
+  test("the control-hosts rolled out but the egress proxy not: nothing written, the line names the proxy", async () => {
+    const ran = await run(
+      [...AFTER_ROLLOUT, "--deployment", "werft-egress-proxy"],
+      async (_namespace, name) =>
+        name === "werft-egress-proxy"
+          ? { ...DONE, status: { ...DONE.status, availableReplicas: 1 } }
+          : DONE,
+    );
+    expect(ran.exit).toBe(0);
+    expect(ran.opened).toBe(0);
+    expect(await written()).toBeNull();
+    expect(ran.warnedFields).toEqual([
+      { namespace: "werft", pending: ["werft-egress-proxy"] },
     ]);
   });
 

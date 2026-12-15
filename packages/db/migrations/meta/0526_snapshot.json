@@ -23590,6 +23590,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "start_bound_at": {
+          "name": "start_bound_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "expires_at": {
           "name": "expires_at",
           "type": "timestamp with time zone",

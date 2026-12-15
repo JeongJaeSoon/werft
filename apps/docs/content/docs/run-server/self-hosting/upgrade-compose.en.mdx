@@ -60,7 +60,7 @@ If `upgrade` stops before the new release comes up, `pending.json` remains in th
 
 ### 4. Write the cut-off turn retry time [#4-끊긴-턴-재시도-시각-적기]
 
-As the last step, once every control-host container (api, scheduler, reconciler, slack) runs the new release, run the command below once. The platform runs a turn cut off by a lost worker again by itself, when it left no trace of reaching outside ([session lifecycle](/sessions/lifecycle)), only for turns begun after the time this command writes. With no value, no turn is run again: a cut-off turn waits for "Continue" as before. Running it again moves the time to then, so if a container of the old release may still be running, run it again once that container is gone.
+As the last step, once every control-host container (api, scheduler, reconciler, slack) and the egress-proxy container run the new release, run the command below once. The platform runs a turn cut off by a lost worker again by itself, when it left no trace of reaching outside ([session lifecycle](/sessions/lifecycle)), only for turns begun after the time this command writes. With no value, no turn is run again: a cut-off turn waits for "Continue" as before. Running it again moves the time to then, so if a container of the old release may still be running, run it again once that container is gone.
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/cut-turn-retry-since.ts

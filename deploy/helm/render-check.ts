@@ -1089,7 +1089,8 @@ function checkApiMetrics(
 // only, once, and see nothing but the database and the release's own values.
 /**
  * The hook that writes cut_turn_retry_since: its Role may get the rendered
- * control-host Deployments by name and nothing else, its Job alone mounts
+ * control-host Deployments and the egress proxy's by name and nothing else,
+ * and it waits on each of them; its Job alone mounts
  * that ServiceAccount's token, and it waits the longest grace of them.
  */
 function checkCutTurnRetrySinceHook(
@@ -2236,6 +2237,7 @@ const errors = [
     deployments: [
       "ap-werft-api",
       "ap-werft-reconciler",
+      "ap-werft-egress-proxy",
       "ap-werft-scheduler",
       "ap-werft-slack",
     ],
@@ -2256,7 +2258,12 @@ const errors = [
       "metrics.terminationGracePeriodSeconds=50",
     ]),
     {
-      deployments: ["ap-werft-api", "ap-werft-reconciler", "ap-werft-metrics"],
+      deployments: [
+        "ap-werft-api",
+        "ap-werft-reconciler",
+        "ap-werft-egress-proxy",
+        "ap-werft-metrics",
+      ],
       grace: 50,
     },
   ),
