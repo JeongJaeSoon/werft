@@ -31,6 +31,7 @@ import { acceptAllCheckpoints } from "@werft-ai/platform/testing/checkpoints";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
+import { errorOf } from "../../testing/api-error.ts";
 import { TEST_MODEL, testCatalog } from "../../testing/catalog.ts";
 import {
   createEgressAuthorizer,
@@ -364,7 +365,7 @@ describe("a conversation turn's provider calls", () => {
     const next = await operatorTurn();
     const refused = await providerAsk(next.token, crypto.randomUUID());
     expect(refused.status).toBe(403);
-    const problem = (await refused.json()) as { code: string; message: string };
+    const problem = await errorOf(refused);
     expect(problem.code).toBe("BUDGET_EXCEEDED");
     expect(problem.message).toContain("no known price");
     expect(problem.message).toContain("1st of next month (UTC)");
@@ -390,9 +391,7 @@ describe("a conversation turn's provider calls", () => {
     const second = await operatorTurn();
     const refused = await providerAsk(second.token, crypto.randomUUID());
     expect(refused.status).toBe(403);
-    expect(((await refused.json()) as { code: string }).code).toBe(
-      "BUDGET_EXCEEDED",
-    );
+    expect((await errorOf(refused)).code).toBe("BUDGET_EXCEEDED");
     expect(await callsOf(second.turnId)).toEqual([]);
     expect(await permitOf(second.turnId)).toMatchObject({
       refusal: "budget",
@@ -595,7 +594,7 @@ describe("a conversation turn's provider calls", () => {
     await granted(first.token);
     const limited = await providerAsk(beside.token, crypto.randomUUID());
     expect(limited.status).toBe(403);
-    expect(await limited.json()).toMatchObject({
+    expect(await errorOf(limited)).toMatchObject({
       details: { reason_code: "conversation_call_limit_topic" },
     });
     expect(await permitOf(beside.turnId)).toMatchObject({
@@ -633,7 +632,7 @@ describe("a conversation turn's limits, held by the server", () => {
     }
     const ninth = await providerAsk(turn.token, crypto.randomUUID());
     expect(ninth.status).toBe(403);
-    expect(await ninth.json()).toMatchObject({
+    expect(await errorOf(ninth)).toMatchObject({
       details: { reason_code: "conversation_turn_call_limit" },
     });
     expect(await callsOf(turn.turnId)).toHaveLength(8);
