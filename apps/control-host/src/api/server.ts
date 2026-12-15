@@ -249,7 +249,7 @@ import {
   wireSlackBot,
   wireSlackChannels,
   wireSlackConfig,
-  wireSlackInteractions,
+  wireSlackPresses,
   wireSlackServices,
   wireSlackSessionPlace,
 } from "../wiring/slack-api.ts";
@@ -2230,7 +2230,7 @@ const auth = {
   passwords,
   logger,
 };
-const slackInteractions = wireSlackInteractions({
+const slackPresses = wireSlackPresses({
   secrets: slackSecretStore,
   signingSecrets: slackSigningSecrets,
   gate: slackEventsGateOf(installationConfig),
@@ -2242,7 +2242,6 @@ const slackInteractions = wireSlackInteractions({
   pending: pendingRequests,
   sessions,
   tasks: createTaskClose({ authorization, closes: taskCloses }),
-  outbox: createPostgresSlackOutboxStore(db),
   consoleOrigin,
   logger,
 });
@@ -2260,7 +2259,7 @@ const app = createApiApp({
     registerPublicAuthRoutes(router, auth);
     registerSlackEventRoutes(router, { events: slackEvents, logger });
     registerSlackInteractionRoutes(router, {
-      interactions: slackInteractions,
+      interactions: slackPresses.interactions,
       logger,
     });
     // Signature checked, then 202; a push wakes the checks of the skill
@@ -2402,6 +2401,7 @@ const app = createApiApp({
     egressDenialRoutes({ db, authorization })(router);
     sessionCleanupRoutes({ db, authorization })(router);
     conversationConsole(router);
+    slackPresses.proposalStartRoutes(router);
     agentSettings(router);
     registerSlackInstructionsHeadRoutes(router, slackInstructionsHead);
     registerSlackChannelRoutes(router, { service: slackChannels, logger });
