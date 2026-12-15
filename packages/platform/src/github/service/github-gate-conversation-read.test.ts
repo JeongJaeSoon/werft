@@ -263,7 +263,6 @@ describe("conversationRead: allowed", () => {
     expect((await read("app", "file"))?.permissions).toEqual({
       contents: "read",
     });
-    expect(await refusal(read("docs", "file"))).toBe("repository_not_allowed");
   });
 });
 
@@ -295,8 +294,15 @@ describe("conversationRead: refused, each door alone", () => {
   });
 
   test("a repository the catalog lacks is repository_not_allowed", async () => {
+    // Listed by the agent and the workspace both: only the catalog lacks it.
     const { read } = harness({
-      context: { settings: row({ repositories: ["gone"] }) },
+      context: {
+        settings: row({ repositories: ["gone"] }),
+        repositoryCeiling: {
+          repository_ids: ["gone"],
+          github_app_repositories: "listed",
+        },
+      },
     });
     expect(await refusal(read("gone", "file"))).toBe("repository_not_allowed");
   });
