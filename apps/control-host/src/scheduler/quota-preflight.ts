@@ -12,6 +12,15 @@ import type { PassLoopLogger } from "../pass-loop/loop.ts";
 export const QUOTA_PREFLIGHT_MARKER_ENV = "SCHEDULER_QUOTA_PREFLIGHT_MARKER";
 
 /**
+ * Where the passes of one loop note the quota-off warning they already gave.
+ * Each pass is its own process, so the note has to be a file, and the loop
+ * removes it with the marker.
+ */
+export function quotaOffNoteOf(marker: string) {
+  return `${marker}.off-warned`;
+}
+
+/**
  * Runs `verify` unless a pass of this loop already passed it on the same
  * `settings`. The probe is a volume and a CAP_SYS_ADMIN helper, several
  * Docker round trips; repeated every few seconds on settings the daemon

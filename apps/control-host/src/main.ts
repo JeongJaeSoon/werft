@@ -175,7 +175,7 @@ async function supervise(role: PassLoopRoleName): Promise<number> {
       "./scheduler/config.ts"
     );
     startupWarnings = schedulerEnvWarnings(process.env);
-    const { QUOTA_PREFLIGHT_MARKER_ENV } = await import(
+    const { QUOTA_PREFLIGHT_MARKER_ENV, quotaOffNoteOf } = await import(
       "./scheduler/quota-preflight.ts"
     );
     const { databaseUrl, execution, image, resources, retractedImages } =
@@ -192,6 +192,7 @@ async function supervise(role: PassLoopRoleName): Promise<number> {
     // The first pass of every loop probes the workspace quota afresh.
     const marker = `${config.statusFile}.quota-verified`;
     await rm(marker, { force: true });
+    await rm(quotaOffNoteOf(marker), { force: true });
     passEnv = { [QUOTA_PREFLIGHT_MARKER_ENV]: marker };
     const { nodeCapacityCheckFor } = await import(
       "./scheduler/node-capacity.ts"
