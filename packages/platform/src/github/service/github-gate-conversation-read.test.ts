@@ -11,10 +11,15 @@ import { REPOSITORY_READ_KIND_VALUES } from "@werft-ai/contracts/repository-read
 import type { GitCredential, RepoRef } from "../../action/ports/forge.ts";
 import type { GitHubApi } from "../../action/ports/github-api.ts";
 import type { SessionCatalog } from "../../catalog/catalog.ts";
+import type {
+  GitHubPinStore,
+  GitHubRepositoryPin,
+} from "../ports/github-app-store.ts";
 import {
   CONVERSATION_READ_PERMISSIONS,
   type GitHubAgentContext,
   type GitHubConnection,
+  type GitHubConnections,
   type GitHubConversationReadKind,
   GitHubGateError,
   type GitHubGateReceipt,
@@ -22,7 +27,9 @@ import {
   type GitHubPermissions,
   type GitHubTokenUse,
   GitHubUnavailableError,
+  type RegisteredGitHubConnection,
 } from "../ports/github-gate.ts";
+import { createGitHubConnectionResolver } from "./github-connection-resolver.ts";
 import { createGitHubGate } from "./github-gate.ts";
 
 const WORKSPACE = crypto.randomUUID();
@@ -135,7 +142,16 @@ function fakeConnection(options: { githubCom?: boolean } = {}) {
   };
 }
 
-function harness(options: { context?: Partial<GitHubAgentContext> } = {}) {
+function harness(
+  options: {
+    context?: Partial<GitHubAgentContext>;
+    /** Console Apps registered for `app`, chosen and pinned as a session's. */
+    registered?: {
+      candidates: RegisteredGitHubConnection[];
+      pins: Pick<GitHubPinStore, "get" | "pinFirst">;
+    };
+  } = {},
+) {
   const author = fakeConnection();
   const ghes = fakeConnection({ githubCom: false });
   const state: { found: boolean } & GitHubAgentContext = {
@@ -153,6 +169,15 @@ function harness(options: { context?: Partial<GitHubAgentContext> } = {}) {
   };
   const receipts: GitHubGateReceipt[] = [];
   const agentReads: Array<[string, string]> = [];
+  const { registered } = options;
+  const connections: GitHubConnections = (repositoryId) =>
+    registered !== undefined && repositoryId === "app"
+      ? { kind: "registered", candidates: registered.candidates }
+      : repositoryId === "ghes"
+        ? { kind: "fixed", connection: ghes.connection }
+        : repositoryId === "app" || repositoryId === "docs"
+          ? { kind: "fixed", connection: author.connection }
+          : null;
   const gate = createGitHubGate({
     store: {
       // A session of the same agent on `app`, for the clone beside a read.
@@ -184,12 +209,15 @@ function harness(options: { context?: Partial<GitHubAgentContext> } = {}) {
       ownPullRequest: async () => null,
     },
     catalog: CATALOG,
-    connections: (repositoryId) =>
-      repositoryId === "ghes"
-        ? { kind: "fixed", connection: ghes.connection }
-        : repositoryId === "app" || repositoryId === "docs"
-          ? { kind: "fixed", connection: author.connection }
-          : null,
+    connections,
+    ...(registered === undefined
+      ? {}
+      : {
+          resolver: createGitHubConnectionResolver({
+            connections,
+            pins: registered.pins,
+          }),
+        }),
     agents: {
       agentContext: async (workspaceId, agentId) => {
         agentReads.push([workspaceId, agentId]);
@@ -393,6 +421,28 @@ describe("conversationRead: refused, each door alone", () => {
     ]);
   });
 
+  test("a kind outside the table, an inherited key too, is unavailable before the agent is read or a token asked for", async () => {
+    const { gate, author, receipts, agentReads } = harness();
+    for (const kind of ["toString", "constructor", "ci_log", "workflow_run"]) {
+      const error = await gate
+        .conversationRead({
+          workspaceId: WORKSPACE,
+          agentId: AGENT,
+          repositoryId: "app",
+          kind: kind as GitHubConversationReadKind,
+        })
+        .then(
+          () => null,
+          (caught: unknown) => caught,
+        );
+      expect(error).toBeInstanceOf(GitHubUnavailableError);
+      expect((error as Error).message).toBe("Not a conversation read kind");
+    }
+    expect(author.issued).toEqual([]);
+    expect(receipts).toEqual([]);
+    expect(agentReads).toEqual([]);
+  });
+
   test("without an agent reader every read is unavailable", async () => {
     const { connection } = fakeConnection();
     const gate = createGitHubGate({
@@ -413,6 +463,138 @@ describe("conversationRead: refused, each door alone", () => {
         kind: "file",
       }),
     ).rejects.toBeInstanceOf(GitHubUnavailableError);
+  });
+});
+
+function memoryPins(initial: GitHubRepositoryPin[] = []) {
+  const rows = new Map(
+    initial.map((pin) => [`${pin.repositoryId}:${pin.role}`, pin]),
+  );
+  const pins: Pick<GitHubPinStore, "get" | "pinFirst"> = {
+    get: async (repositoryId, role) =>
+      rows.get(`${repositoryId}:${role}`) ?? null,
+    pinFirst: async (input) => {
+      const key = `${input.repositoryId}:${input.role}`;
+      const held = rows.get(key);
+      if (held !== undefined) return { pin: held, created: false };
+      const pin: GitHubRepositoryPin = {
+        repositoryId: input.repositoryId,
+        role: input.role,
+        connectionId: input.connectionId,
+        appId: input.appId,
+        pinnedBy: input.pinnedBy,
+      };
+      rows.set(key, pin);
+      return { pin, created: true };
+    },
+  };
+  return { pins, rows };
+}
+
+/** A console App of its own id, installed on `app` or not. */
+function consoleApp(appId: number, reaches: boolean) {
+  const fake = fakeConnection();
+  const entry: RegisteredGitHubConnection = {
+    id: crypto.randomUUID(),
+    appId,
+    connection: { ...fake.connection, appId, installed: async () => reaches },
+  };
+  return { issued: fake.issued, entry };
+}
+
+describe("conversationRead: choosing among registered author Apps", () => {
+  test("an unpinned repository's first read pins the one author App that reaches it, and its receipt says pinned_by first_mint", async () => {
+    const one = consoleApp(101, true);
+    const other = consoleApp(102, false);
+    const { pins, rows } = memoryPins();
+    const { read, receipts } = harness({
+      registered: { candidates: [one.entry, other.entry], pins },
+    });
+    expect((await read("app", "file"))?.permissions).toEqual({
+      contents: "read",
+    });
+    expect(rows.get("app:author")).toEqual({
+      repositoryId: "app",
+      role: "author",
+      connectionId: one.entry.id,
+      appId: 101,
+      pinnedBy: "first_mint",
+    });
+    // The next read keeps the pin and names no new one.
+    await read("app", "pull_request");
+    expect(receipts.map(({ result }) => result)).toEqual([
+      {
+        agent_id: AGENT,
+        agent_settings_revision: 5,
+        workspace_ceiling_revision: 3,
+        policy_source: "agent",
+        repository_id: "app",
+        purpose: "conversation_read",
+        read: "file",
+        role: "author",
+        connection_id: one.entry.id,
+        pinned_by: "first_mint",
+        app_id: 101,
+        permissions: { contents: "read" },
+        expires_at: "2026-12-15T01:00:00.000Z",
+      },
+      {
+        agent_id: AGENT,
+        agent_settings_revision: 5,
+        workspace_ceiling_revision: 3,
+        policy_source: "agent",
+        repository_id: "app",
+        purpose: "conversation_read",
+        read: "pull_request",
+        role: "author",
+        connection_id: one.entry.id,
+        app_id: 101,
+        permissions: { pull_requests: "read" },
+        expires_at: "2026-12-15T01:00:00.000Z",
+      },
+    ]);
+    expect(one.issued).toHaveLength(2);
+    expect(other.issued).toEqual([]);
+  });
+
+  test("two author Apps reaching an unpinned repository refuse as ambiguous_app, with no token, receipt or pin", async () => {
+    const a = consoleApp(101, true);
+    const b = consoleApp(102, true);
+    const { pins, rows } = memoryPins();
+    const { read, receipts } = harness({
+      registered: { candidates: [a.entry, b.entry], pins },
+    });
+    expect(await refusal(read("app", "file"))).toBe("ambiguous_app");
+    expect(a.issued).toEqual([]);
+    expect(b.issued).toEqual([]);
+    expect(receipts).toEqual([]);
+    expect(rows.size).toBe(0);
+  });
+
+  test("a pin naming an App this replica cannot reach is unavailable; it never falls back to the App that does", async () => {
+    const reaching = consoleApp(101, true);
+    const { pins } = memoryPins([
+      {
+        repositoryId: "app",
+        role: "author",
+        connectionId: crypto.randomUUID(),
+        appId: 102,
+        pinnedBy: "admin",
+      },
+    ]);
+    const { read, receipts } = harness({
+      registered: { candidates: [reaching.entry], pins },
+    });
+    const error = await read("app", "file").then(
+      () => null,
+      (caught: unknown) => caught,
+    );
+    expect(error).toBeInstanceOf(GitHubUnavailableError);
+    expect((error as Error).message).toBe(
+      "No author App to read: pinned_unreachable",
+    );
+    expect(reaching.issued).toEqual([]);
+    expect(receipts).toEqual([]);
   });
 });
 

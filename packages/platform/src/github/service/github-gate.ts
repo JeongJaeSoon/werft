@@ -616,6 +616,11 @@ export function createGitHubGate(deps: {
       if (deps.agents === undefined) {
         throw new GitHubUnavailableError("Conversation reads are not wired");
       }
+      // An inherited key such as toString would yield a function, which JSON
+      // drops: GitHub would then mint a token with every access the App has.
+      if (!Object.hasOwn(CONVERSATION_READ_PERMISSIONS, read.kind)) {
+        throw new GitHubUnavailableError("Not a conversation read kind");
+      }
       const agent = await deps.agents.agentContext(
         read.workspaceId,
         read.agentId,
