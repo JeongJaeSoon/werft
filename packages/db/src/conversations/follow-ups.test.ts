@@ -275,12 +275,19 @@ describe("follow-ups", () => {
     ).rejects.toThrow(/conversation_follow_ups_pending_uniq/);
   });
 
-  test("the table refuses a note past pending, pending with none, and states, reasons and places it does not know", async () => {
+  test("the table refuses a note past pending, pending with none, a due time not after its set, a reason of the wrong kind, a woken one with a reason, a pending one with an end, and states, reasons and places it does not know", async () => {
     const { followUp } = await armed(await followUpTurn(db, world, topicId));
+    const woken = await followUpTurn(db, world, topicId);
     const refused = [
       ["state = 'replaced', ended_at = now()", "shape"],
       ["note = NULL", "shape"],
+      ["due_at = created_at", "shape"],
+      ["ended_at = now()", "shape"],
       ["state = 'dropped', note = NULL, ended_at = now()", "shape"],
+      [
+        "state = 'dropped', note = NULL, ended_at = now(), end_reason = 'cancelled_by_agent'",
+        "shape",
+      ],
       [
         "state = 'cancelled', note = NULL, ended_at = now(), end_reason = 'server_down'",
         "shape",
@@ -291,6 +298,10 @@ describe("follow-ups", () => {
         "shape",
       ],
       ["state = 'woken', note = NULL, ended_at = now()", "shape"],
+      [
+        `state = 'woken', note = NULL, ended_at = now(), woken_turn_id = '${woken}', end_reason = 'server_down'`,
+        "shape",
+      ],
       [
         "state = 'sleeping', note = NULL, ended_at = now(), end_reason = 'server_down'",
         "state",
@@ -309,8 +320,26 @@ describe("follow-ups", () => {
           `UPDATE conversation_follow_ups SET ${set} WHERE id = $1`,
           [followUp.id],
         ),
-      ).rejects.toThrow(`conversation_follow_ups_${check}_check`);
+      ).rejects.toMatchObject({
+        code: "23514",
+        constraint: `conversation_follow_ups_${check}_check`,
+      });
     }
     expect((await rows()).map((row) => row.state)).toEqual(["pending"]);
+  });
+
+  test("a time too far to be a date is refused as bad_time and writes no row", async () => {
+    const turnId = await followUpTurn(db, world, topicId);
+    for (const afterMinutes of [Number.POSITIVE_INFINITY, 1e15]) {
+      expect(
+        await store().armAtomic(
+          followUpArmInput(world, turnId, { afterMinutes }),
+        ),
+      ).toEqual({ outcome: "bad_time" });
+    }
+    const count = await client.query<{ n: number }>(
+      "SELECT count(*)::int AS n FROM conversation_follow_ups",
+    );
+    expect(count.rows).toEqual([{ n: 0 }]);
   });
 });
