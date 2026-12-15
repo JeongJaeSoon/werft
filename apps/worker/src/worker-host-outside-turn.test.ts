@@ -2109,7 +2109,7 @@ describe("WorkerHost asked to stop its background work for a person waiting for 
 
   test("work that ended on its own meanwhile is not signalled or announced; the worker captures and goes", async () => {
     const work = running();
-    const { gateway, host } = harness(oneTurn, {
+    const { gateway, host, log } = harness(oneTurn, {
       ...unhurried,
       engines: work.engines,
     });
@@ -2125,6 +2125,7 @@ describe("WorkerHost asked to stop its background work for a person waiting for 
     expect(summary.reason).toContain("waiting person");
     expect(work.signals).toEqual([]);
     expect(stoppedNotices(gateway)).toEqual([]);
+    expect(log).not.toContain("worker.idle.background_stopped");
     expect(gateway.checkpointCommits.map((commit) => commit.turn_id)).toEqual([
       "1",
     ]);
