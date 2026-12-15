@@ -152,7 +152,7 @@ RUN=<run id>
 node scripts/verify/web-user.mjs "$RUN" bootstrap owner && node scripts/verify/web-user.mjs "$RUN" login owner
 . scripts/verify/lib.sh "$RUN" && ap_store_keys
 node scripts/verify/web-user.mjs "$RUN" key owner personal sessions:read,sessions:write,sessions:control
-node scripts/verify/stop-resume.mjs "$RUN"            # gt 말고 모든 장면, 약 40분. 장면만: … "$RUN" b d
+node scripts/verify/stop-resume.mjs "$RUN"            # 모든 장면, 약 45분. 장면만: … "$RUN" b d
 ```
 
 - 스크립트가 모든 도구를 쓰는 에이전트 하나를 따로 만든다. 표지 파일은 저장소의 보통 파일(`marker-<장면>.txt`)이라 권한을 묻지 않는다.
@@ -183,9 +183,17 @@ node scripts/verify/stop-resume.mjs "$RUN"            # gt 말고 모든 장면,
 | `f` | 배경 명령을 남긴 턴 끝 → `docker kill` | `recovery_required`와 `context_gap_detected`가 보인다. 지금 동작을 기록하는 장면이다(저장 안 된 턴을 조용히 잃지 않는다) |
 | `g` | 30초 배경 명령을 남긴 턴 끝(턴 끝 저장은 `background_writer`로 거절, 저장이 빚짐) → 바로 localstack을 `docker pause` → 쉬는 시간이 지남 → 풀기 | 아래 저장소 막힘 합격 줄 |
 | `g2` | g와 같은 턴 → 배경 명령과 엔진 답(스트림의 `after_turn` result)이 모두 끝난 순간 localstack을 `docker pause` → 쉬는 시간이 지남 → 풀기. 남는 까닭이 저장 실패인 판 | 아래 저장소 막힘 합격 줄 |
-| `gt` | 알려진 빈 곳. 90초 걸리는 턴 도중 localstack을 `docker pause` → 풀기. 이름을 줘야만 돈다(`… "$RUN" gt`) | 지금 main에서는 빨강(아래). 고침 PR 뒤 아래 저장소 막힘 합격 줄 |
+| `gt` | 20초 걸리는 단계가 도는 턴 도중 localstack을 `docker pause` → worker가 `worker.transcript.held`를 내면(쓰기 하나가 약 90초 뒤 실패해 batch를 쥐고 다시 보내기 시작) 3초 뒤 풀기. 막힌 시간은 약 110초 | 턴 `completed`, a~f(d는 줄 없음, e는 `worker.transcript.held` → `worker.transcript.resent` → `worker.checkpoint.published` → `worker.stopping` → `worker.released`), 아래 `turn`·`stays`·`after` |
 
-저장소 막힘 합격 줄(`g`, `g2`, `gt`):
+`gt`의 합격 줄:
+
+| | 본다 | 어떻게 |
+|---|---|---|
+| `turn` | 막힌 동안 돌던 턴이 끝까지 간다 | 그 턴이 `completed` |
+| `stays` | worker가 스스로 내려가지 않는다 | 턴이 끝난 때 그 worker가 살아 있고 `worker.stopping`이 없으며, 그 세션에 다른 worker가 없다. `held`에 `worker.transcript.held`의 필드를 적는다 |
+| `after` | 저장은 풀린 뒤에 된다 | 막은 뒤 첫 저장(`worker.checkpoint.published`)이 푼 시각 뒤, `worker.transcript.resent`가 있음, 그 뒤 `worker.stopping {kind:"idle"}` |
+
+저장소 막힘 합격 줄(`g`, `g2`):
 
 | | 본다 | 어떻게 |
 |---|---|---|
@@ -195,9 +203,9 @@ node scripts/verify/stop-resume.mjs "$RUN"            # gt 말고 모든 장면,
 | `a` | 세션이 `active`(`recovery_required` 아님) | `admission_state` |
 | `b`, `c` | 다음 턴의 새 worker가 그 저장을 되살리고 표지를 읽는다 | 풀린 뒤 저장의 `revision` = 새 worker의 `worker.checkpoint.restored`, 다음 턴 `tool_result`에 표지 값 |
 
-- 결과의 `timings`는 `signal_to_exit_ms`(신호 → 컨테이너 끝)와 `signal_to_commit_ms`(신호 → 그 뒤 첫 `worker.checkpoint.committed`)다. 저장소 장면은 `blocked_ms`, `unblock_to_commit_ms`, `unblock_to_exit_ms`다.
+- 결과의 `timings`는 `signal_to_exit_ms`(신호 → 컨테이너 끝)와 `signal_to_commit_ms`(신호 → 그 뒤 첫 `worker.checkpoint.committed`)다. 저장소 장면은 `blocked_ms`, `unblock_to_commit_ms`, `unblock_to_exit_ms`다(`gt`는 `blocked_ms`, `block_to_held_ms`, `unblock_to_save_ms`).
 - `f`의 세션은 `recovery_required`로 남는다. 다른 장면은 끝날 때 자기 worker가 모두 내려갈 때까지 기다려 다음 장면이 빈 자리에서 시작한다. `e2`는 `VERIFY_SLOT_LIMIT`에서 하나 뺀 수만큼 긴 턴 세션으로 자리를 채운다.
-- `gt`(알려진 빈 곳): 저장소를 턴 도중에 막으면 대화 기록을 옮기는 mirror가 60초 뒤 `SessionStore.append() timed out`으로 묶음을 잃고, worker가 스스로 drain해 그 턴이 `failed`(`worker_gone`)로 끝난다. 그래서 `g`·`g2`는 턴이 끝난 뒤에 막는다.
+- `gt`: `docker pause`는 요청을 받고 답하지 않는다. 그래서 대화 기록 쓰기 하나가 요청 한도(30초)를 세 번 쓴 뒤에야 실패하고, 그때 worker가 `worker.transcript.held`를 낸다. worker는 엔진에 50초에 먼저 답하고 batch를 쥔 채 2분까지 다시 보낸다. 그 안에 풀면 턴이 그대로 끝난다. 2분 넘게 막아 두면 그 턴은 `failed`(`storage_unavailable`)로 끝나고 worker가 내려간다(이 장면은 그 길을 보지 않는다. 단위 시험 `apps/worker/src/worker-host-storage-lost.test.ts`가 본다).
 - `g`: 막힌 동안 배경 명령이 끝나면 엔진이 스스로 답을 시작하는데, 쉬는 시간의 저장은 그 답 때문에 `turn_in_flight`로 거절되고 worker가 남는다. 막지 않으면 배경이 끝난 뒤 `worker.checkpoint.committed {capture_kind:"between_turns"}`가 남고 쉬는 시간에 내려간다.
 - `g2`: 쉬는 사이 저장은 엔진 답이 끝난 뒤 첫 빈 입력 poll(20초)에 한다. 그래서 스트림에서 그 답을 보자마자 막는다. 막기 전에 저장이 끝났으면 빚이 없어 worker가 그냥 내려가고 `stays`가 빨강이다(`cause`가 null). 그때는 다시 돌린다.
 - 예산이 다 찬 세션의 배경 명령, 넘김 장면은 여기 없다.

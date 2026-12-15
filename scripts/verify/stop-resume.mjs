@@ -9,11 +9,7 @@
 //   e  the old worker's log order, signal to exit within 120 s, exit 0
 //   f  the slot comes back: a new worker starts
 //
-//   stop-resume.mjs <run id> [scene ...]    scenes: a b c d e1 e2 f g g2 (default all)
-//
-// Scene gt (storage blocked during a turn) is a known gap and runs only when
-// named: it passes once the transcript mirror's timeout no longer drains the
-// worker.
+//   stop-resume.mjs <run id> [scene ...]    scenes: a b c d e1 e2 f g g2 gt (default all)
 //
 // Needs, on a run up.sh started with WORKER_IDLE_TIMEOUT_SEC=60 and
 // VERIFY_SLOT_LIMIT=2: the owner's cookie (web-user.mjs bootstrap and login
@@ -48,9 +44,8 @@ const TERMINAL = [
   "cancelled",
   "outcome_unknown",
 ];
-const ALL_SCENES = ["a", "b", "c", "d", "e1", "e2", "f", "g", "g2"];
-const KNOWN_GAPS = ["gt"];
-const NAMED = [...ALL_SCENES, ...KNOWN_GAPS];
+const ALL_SCENES = ["a", "b", "c", "d", "e1", "e2", "f", "g", "g2", "gt"];
+const NAMED = ALL_SCENES;
 
 const [runArg, ...picked] = process.argv.slice(2);
 if (!runArg) {
@@ -964,10 +959,106 @@ const SCENES = {
   // As g, but storage is blocked only once the background command and the
   // engine's answer have both ended: the capture owed fails on storage.
   g2: () => SCENES.storageBlocked("g2", blockAfterAnswer),
-  // Known gap: storage blocked during a turn. The transcript mirror times out
-  // and the worker drains, so the turn ends worker_gone; passes once that is
-  // fixed.
-  gt: () => SCENES.storageBlocked("gt", blockInTurn),
+  // Storage blocked during a turn for longer than the engine waits for a
+  // transcript append (60 s), then let go. `docker pause` takes requests and
+  // never answers them, so one send runs out its request bound three times
+  // (about 90 s) before the worker says it holds the batch and sends it
+  // again; storage comes back while that second send waits. The worker stays,
+  // the turn completes, and its checkpoint is published only afterwards.
+  async gt() {
+    const m = marker("gt");
+    const storage = stackContainer("localstack");
+    const first = script(specId("gt", 1), [
+      writeMarker(m),
+      // The step's result is the batch the block catches.
+      bash("sleep 20", { timeout: 300000 }),
+    ]);
+    const { sid, tid } = await createSession(first.message);
+    const old = await workerOf(sid);
+    await stepAsked(first.id, 1);
+    await sleep(3000);
+    docker(["pause", storage]);
+    const blockedAt = Date.now();
+    let held;
+    try {
+      held = await until(
+        "the worker holds a transcript batch, or exits",
+        () =>
+          lastOf(old, "worker.transcript.held") ??
+          (old.diedAt === undefined ? undefined : { gone: true }),
+        300_000,
+      );
+      if (!held.gone) await sleep(3000);
+    } finally {
+      docker(["unpause", storage]);
+    }
+    const unblockedAt = Date.now();
+    const done = await settled(sid, tid);
+    const stoppingAtEnd = lastOf(old, "worker.stopping");
+    const stayed = old.diedAt === undefined && stoppingAtEnd === undefined;
+    const others = [...workers.values()].filter(
+      (w) => w.session === sid && w !== old,
+    );
+    const saved = checkpoints(old).find((line) => line.at >= blockedAt);
+    const resent = lastOf(old, "worker.transcript.resent");
+    await exited(old, (idleSec + 300) * 1000);
+    const { nextTid, next, nextTurn } = await readBack(
+      "gt",
+      sid,
+      old,
+      m,
+      "none",
+    );
+    const checks = await resumed({
+      name: "gt",
+      sid,
+      old,
+      next,
+      nextTid,
+      nextTurn,
+      token: m.token,
+      lead: "none",
+      order: [
+        "worker.transcript.held",
+        "worker.transcript.resent",
+        "worker.checkpoint.published",
+        "worker.stopping",
+        "worker.released",
+      ],
+    });
+    const stopping = lastOf(old, "worker.stopping");
+    checks.turn = {
+      pass: done.status === "completed",
+      status: done.status,
+      terminal_reason: done.terminal_reason,
+    };
+    checks.stays = {
+      pass: held.gone !== true && stayed && others.length === 0,
+      held: held.gone ? null : held.fields,
+      stopping_at_turn_end: stoppingAtEnd?.fields ?? null,
+      other_workers: others.length,
+    };
+    checks.after = {
+      pass:
+        saved !== undefined &&
+        saved.at >= unblockedAt &&
+        resent !== undefined &&
+        stopping?.fields.kind === "idle",
+      resent: resent?.fields ?? null,
+      revision: saved?.fields.revision ?? null,
+      stopping: stopping?.fields ?? null,
+    };
+    await slotsBack([sid]);
+    return {
+      sid,
+      checks,
+      timings: {
+        blocked_ms: unblockedAt - blockedAt,
+        block_to_held_ms: held.gone ? null : held.at - blockedAt,
+        unblock_to_save_ms: saved === undefined ? null : saved.at - unblockedAt,
+      },
+    };
+  },
 
   /**
    * Storage blocked by `block` while the worker owes a capture: the worker
@@ -1131,19 +1222,6 @@ async function blockAfterTurn(scene, m, pause) {
 async function blockAfterAnswer(scene, m, pause) {
   const { sid, old } = await turnWithShortBackground(scene, m);
   await afterTurnAnswer(sid, 300_000);
-  return { sid, old, blockedAt: pause() };
-}
-
-// Blocked during a 90 s step: longer than the mirror's 60 s append timeout.
-async function blockInTurn(scene, m, pause) {
-  const first = script(specId(scene, 1), [
-    writeMarker(m),
-    bash("sleep 90", { timeout: 300000 }),
-  ]);
-  const { sid } = await createSession(first.message);
-  const old = await workerOf(sid);
-  await stepAsked(first.id, 1);
-  await sleep(3000);
   return { sid, old, blockedAt: pause() };
 }
 
