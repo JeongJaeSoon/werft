@@ -11,7 +11,7 @@ import { conversationTurnIdSchema } from "../worker-protocol/conversation-runtim
 import {
   FOLLOW_UP_END_REASON_VALUES,
   FOLLOW_UP_STATE_VALUES,
-} from "./follow-ups.ts";
+} from "./follow-up-states.ts";
 
 // An agent's follow-ups as the console reads and cancels them. A follow-up's
 // note is the agent's own words, kept only while it is pending.
