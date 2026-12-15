@@ -1798,6 +1798,62 @@ describe("a settlement by the operator's own rates", () => {
     ).toBeCloseTo(6.1, 9);
   });
 
+  describe("a gateway's name for a model, rates on that exact name", () => {
+    // Each name holds the same rates as OWN: $0.70 on this call.
+    const named = (model: string) =>
+      storedModelRates({
+        [model]: {
+          billing: "per_token",
+          rates: { input: "0.5", output: "2" },
+          changed_at: SET_AT,
+        },
+      });
+    const settled = (asked: string, answered: string) =>
+      priceSettledUsage(call(answered), asked, "public", named(asked));
+    const TABLE = { costUsd: 3, pricedBy: "table" };
+
+    test("openrouter/anthropic/claude-sonnet-5, which no table or snapshot prices: the rates, else the table the answer names", () => {
+      const asked = "openrouter/anthropic/claude-sonnet-5";
+      expect(settled(asked, asked)).toEqual(byOwn);
+      expect(settled(asked, "anthropic/claude-sonnet-5")).toEqual(TABLE);
+      expect(settled(asked, "claude-sonnet-5")).toEqual(TABLE);
+    });
+
+    test("openrouter/anthropic/claude-fable-5.2, which the snapshot prices at $12: the rates in its place, the snapshot when the answer names it without the gateway", () => {
+      const asked = "openrouter/anthropic/claude-fable-5.2";
+      expect(priceSettledUsage(call(asked), asked, "public")).toEqual({
+        costUsd: 12,
+        pricedBy: "litellm",
+      });
+      expect(settled(asked, asked)).toEqual(byOwn);
+      expect(settled(asked, "anthropic/claude-fable-5.2")).toEqual({
+        costUsd: 12,
+        pricedBy: "litellm",
+      });
+      expect(settled(asked, "claude-sonnet-5")).toEqual(TABLE);
+    });
+
+    test("vertex_ai/claude-3-5-haiku, which the snapshot prices at $1.50: the rates in its place, the snapshot when the answer names it without the gateway", () => {
+      const asked = "vertex_ai/claude-3-5-haiku";
+      expect(settled(asked, asked)).toEqual(byOwn);
+      expect(settled(asked, "claude-3-5-haiku")).toEqual({
+        costUsd: 1.5,
+        pricedBy: "litellm",
+      });
+    });
+
+    test("a name that differs from a table's only by case or a leading space is another name: its rates, the table when the answer names the table's", () => {
+      for (const asked of ["Claude-Sonnet-5", " claude-sonnet-5"]) {
+        expect(settled(asked, asked)).toEqual(byOwn);
+        expect(settled(asked, "claude-sonnet-5")).toEqual(TABLE);
+        expect(priceSettledUsage(call(asked), asked, "public")).toEqual({
+          costUsd: 0,
+          pricedBy: "unknown",
+        });
+      }
+    });
+  });
+
   test("a stored entry gives rates only with per_token and rates that parse", () => {
     expect(
       Object.keys(
