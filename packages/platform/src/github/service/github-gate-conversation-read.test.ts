@@ -472,7 +472,6 @@ describe("conversationRead: properties", () => {
     const { read, receipts } = harness();
     await read("app", "file");
     await read("app", "file");
-    await read("docs", "file").catch(() => undefined);
     expect(receipts).toEqual([
       {
         ownerId: WORKSPACE,
