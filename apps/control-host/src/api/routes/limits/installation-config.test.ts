@@ -71,6 +71,12 @@ const CONFIG: InstallationConfig = {
   task_proposal_open_sec: unsaved(86_400),
   task_proposals_closed_per_pass: unsaved(50),
   packages_redirect_hosts: unsaved([] as string[]),
+  event_replay_batch_bytes: unsaved(1_048_576),
+  trace_content_mode: unsaved("full" as const),
+  trace_content_bytes: unsaved(32_768),
+  trace_ingest_request_bytes: unsaved(4_194_304),
+  trace_ingest_bytes_per_minute: unsaved(33_554_432),
+  trace_bytes_per_trace: unsaved(20_971_520),
   session_archive: { available: false, reason: "unversioned" },
 };
 

@@ -79,10 +79,33 @@ export const REPOSITORY_READ_BLOCKED_PATHS = {
     "id_dsa",
     "id_ecdsa",
     "id_ed25519",
+    ".envrc",
+    ".dev.vars",
+    "secrets.yml",
+    "secrets.yaml",
+    "secrets.json",
+    "secrets.toml",
+    ".vault-token",
+    "credentials.toml",
+    "credentials.tfrc.json",
+    "auth.json",
+    ".my.cnf",
+    ".mylogin.cnf",
+    "_netrc",
+    "id_ecdsa_sk",
+    "id_ed25519_sk",
+    "identity",
+    "application_default_credentials.json",
+    "kubeconfig.yaml",
   ],
   // Example env files too: they often hold real values.
   namePrefixes: [".env."],
+  // A name that starts with the one and ends with the other.
+  namePrefixSuffixes: [["gha-creds-", ".json"]],
   nameSuffixes: [
+    ".env",
+    ".ppk",
+    ".kubeconfig",
     ".pem",
     ".key",
     ".p8",
@@ -109,10 +132,14 @@ export const REPOSITORY_READ_BLOCKED_PATHS = {
     [".kube"],
     [".docker"],
     [".config", "gcloud"],
+    [".config", "gh"],
+    [".config", "hub"],
+    [".config", "rclone"],
   ],
 } as const satisfies {
   names: readonly string[];
   namePrefixes: readonly string[];
+  namePrefixSuffixes: readonly (readonly [string, string])[];
   nameSuffixes: readonly string[];
   folders: readonly (readonly string[])[];
 };
@@ -123,6 +150,13 @@ export function repositoryPathBlocked(path: string): boolean {
   const blocked = REPOSITORY_READ_BLOCKED_PATHS;
   if ((blocked.names as readonly string[]).includes(name)) return true;
   if (blocked.namePrefixes.some((prefix) => name.startsWith(prefix))) {
+    return true;
+  }
+  if (
+    blocked.namePrefixSuffixes.some(
+      ([prefix, suffix]) => name.startsWith(prefix) && name.endsWith(suffix),
+    )
+  ) {
     return true;
   }
   if (blocked.nameSuffixes.some((suffix) => name.endsWith(suffix))) {
@@ -167,29 +201,31 @@ export function linesOf(text: string): string[] {
 }
 
 /**
- * How many of `lines`, in the order given, fit `room` bytes once joined
- * with line breaks. When not even the first fits, that line is cut short
- * and its kept start returned.
+ * How many of `lines`, in the order given, fit once joined with line
+ * breaks, `room(count)` being the bytes left for the text of that many.
+ * When not even the first fits, that line is cut short and its kept start
+ * returned.
  */
 function taken(
   lines: readonly string[],
-  room: number,
+  room: (count: number) => number,
 ): { count: number; cut: string | null } {
   let used = 0;
   let count = 0;
   for (const line of lines) {
     const cost = escapedBytes(line) + (count === 0 ? 0 : 2);
-    if (used + cost > room) break;
+    if (used + cost > room(count + 1)) break;
     used += cost;
     count += 1;
   }
   const first = lines[0];
   if (count > 0 || first === undefined) return { count, cut: null };
+  const space = room(1) - CUT_FIELD_BYTES;
   let kept = "";
   let size = 0;
   for (const char of first) {
     const cost = escapedBytes(char);
-    if (size + cost > room - CUT_FIELD_BYTES) break;
+    if (size + cost > space) break;
     kept += char;
     size += cost;
   }
@@ -218,22 +254,11 @@ function fittedLines(input: {
       text,
       ...(cut ? { cut: true } : {}),
     });
-  // The room for the text, with every number as wide as it can get here.
-  const widest = Math.max(
-    0,
-    ...Object.values(input.numbers(input.lines.length)).map((n) => n ?? 0),
-    ...Object.values(input.numbers(0)).map((n) => n ?? 0),
-  );
-  const wide = Object.fromEntries(
-    Object.keys(input.numbers(0)).map((key) => [key, widest]),
-  );
-  const empty = JSON.stringify({
-    note: READ_TOOL_DATA_NOTE,
-    ...input.head,
-    ...wide,
-    text: "",
-  });
-  const room = CONVERSATION_READ_TOOL_RESULT_MAX_BYTES - bytesOf(empty);
+  // Measured on the result as it renders with that many lines: the numbers
+  // change width with the count, and a null at either end is wider than a
+  // small number.
+  const room = (count: number) =>
+    CONVERSATION_READ_TOOL_RESULT_MAX_BYTES - bytesOf(render(count, "", false));
   const { count, cut } = taken(input.lines, room);
   const lines = cut === null ? input.lines.slice(0, count) : [cut];
   const text = render(count, input.join([...lines]), cut !== null);

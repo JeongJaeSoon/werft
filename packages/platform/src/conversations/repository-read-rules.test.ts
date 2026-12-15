@@ -121,6 +121,13 @@ describe("repositoryReadAudience", () => {
         expect(seen.outcome).toBe("refused");
       }),
     );
+    expect(
+      repositoryReadAudience({
+        ...agentInChannel,
+        place: "dm",
+        visibility: "public",
+      }),
+    ).toEqual({ outcome: "refused", reason: "tool_not_allowed" });
   });
 
   test("an internal channel reads a public repository", () => {
@@ -185,13 +192,108 @@ const blockedNames = fc.oneof(
     .map(([prefix, rest]) => `${prefix}${rest}`),
   fc
     .tuple(
+      fc.constantFrom(...REPOSITORY_READ_BLOCKED_PATHS.namePrefixSuffixes),
+      segment,
+    )
+    .map(([[prefix, suffix], middle]) => `${prefix}${middle}${suffix}`),
+  fc
+    .tuple(
       segment,
       fc.constantFrom(...REPOSITORY_READ_BLOCKED_PATHS.nameSuffixes),
     )
     .map(([stem, suffix]) => `${stem}${suffix}`),
 );
 
+// One path per entry of the list, written out so that an entry dropped from
+// the list fails here instead of leaving the samples above with it.
+const BLOCKED_EXAMPLES = [
+  // Names.
+  ".env",
+  "home/.netrc",
+  "web/.npmrc",
+  ".pypirc",
+  "db/.pgpass",
+  ".yarnrc.yml",
+  "home/.git-credentials",
+  "nginx/.htpasswd",
+  ".dockercfg",
+  ".terraformrc",
+  "infra/terraform.rc",
+  ".boto",
+  ".s3cfg",
+  "app/credentials",
+  "app/credentials.json",
+  "ops/kubeconfig",
+  "deploy/id_rsa",
+  "deploy/id_dsa",
+  "deploy/id_ecdsa",
+  "deploy/id_ed25519",
+  ".envrc",
+  "worker/.dev.vars",
+  "config/secrets.yml",
+  "config/secrets.yaml",
+  "config/secrets.json",
+  ".streamlit/secrets.toml",
+  ".vault-token",
+  ".cargo/credentials.toml",
+  ".terraform.d/credentials.tfrc.json",
+  "composer/auth.json",
+  ".my.cnf",
+  ".mylogin.cnf",
+  "home/_netrc",
+  "deploy/id_ecdsa_sk",
+  "deploy/id_ed25519_sk",
+  "home/identity",
+  "ci/application_default_credentials.json",
+  "ops/kubeconfig.yaml",
+  // Name starts.
+  ".env.local",
+  "a/.env.example",
+  // Name start and end together.
+  "gha-creds-build.json",
+  // Name ends.
+  "x/server.pem",
+  "x/server.key",
+  "apple/AuthKey.p8",
+  "x/cert.p12",
+  "x/cert.pfx",
+  "android/release.jks",
+  "android/debug.keystore",
+  "x/service.keytab",
+  "tls/ca.crt",
+  "tls/ca.cer",
+  "tls/ca.der",
+  "vpn/client.ovpn",
+  "vault/team.kdbx",
+  "infra/prod.tfvars",
+  "infra/terraform.tfstate",
+  "infra/terraform.tfstate.backup",
+  "deploy/production.env",
+  "putty/server.ppk",
+  "ops/prod.kubeconfig",
+  // Folders.
+  ".ssh/known_hosts",
+  "home/.gnupg/pubring.kbx",
+  ".aws/config",
+  ".azure/azureProfile.json",
+  ".kube/config",
+  "home/.docker/config.json",
+  ".config/gcloud/x",
+  ".config/gh/hosts.yml",
+  ".config/hub/hosts",
+  ".config/rclone/rclone.conf",
+];
+
 describe("repositoryPathBlocked", () => {
+  test("every entry of the list blocks its own written-out path", () => {
+    for (const path of BLOCKED_EXAMPLES) {
+      expect({ path, blocked: repositoryPathBlocked(path) }).toEqual({
+        path,
+        blocked: true,
+      });
+    }
+  });
+
   test("a listed name, prefix or suffix is blocked under any folders, in any case", () => {
     assertProperty(
       fc.property(
@@ -246,6 +348,11 @@ describe("repositoryPathBlocked", () => {
       ".ssh.md",
       "src/key.ts",
       "credentials.md",
+      "gha-creds-build.yaml",
+      "ci/my-gha-creds.json",
+      "production.env.ts",
+      ".config/github/settings.json",
+      "gh/hosts.yml",
     ]) {
       expect(repositoryPathBlocked(path)).toBe(false);
     }
@@ -254,6 +361,7 @@ describe("repositoryPathBlocked", () => {
 
 describe("a file read whole or not", () => {
   test("up to the size, and no further", () => {
+    expect(REPOSITORY_FILE_WHOLE_READ_BYTES).toBe(1_048_576);
     expect(repositoryFileReadWhole(REPOSITORY_FILE_WHOLE_READ_BYTES)).toBe(
       true,
     );
@@ -471,5 +579,137 @@ describe("repositoryLogPage", () => {
       earlier_before_line: null,
       text: "",
     });
+  });
+});
+
+const MAX = CONVERSATION_READ_TOOL_RESULT_MAX_BYTES;
+const loneSurrogate = /[\uD800-\uDFFF]/u;
+const logHead = { read: "ci_log", run_id: 1 };
+
+type NearRoom = { around: number; offset: number | "twice"; unit: string };
+// A last line some units either side of the room the result leaves it, or
+// twice a whole result; one-byte units or four-byte ones.
+const nearRoom = fc.record({
+  around: fc.integer({ min: 0, max: 120 }),
+  offset: fc.oneof(
+    fc.integer({ min: -20, max: 20 }),
+    fc.constant("twice" as const),
+  ),
+  unit: fc.constantFrom("a", "😀"),
+});
+const nearRoomExamples: [NearRoom][] = [
+  [{ around: 0, offset: 0, unit: "a" }],
+  [{ around: 0, offset: 1, unit: "a" }],
+  [{ around: 0, offset: 3, unit: "a" }],
+  [{ around: 0, offset: "twice", unit: "a" }],
+  [{ around: 0, offset: 1, unit: "😀" }],
+];
+const lineNear = (room: number, { offset, unit }: NearRoom) =>
+  unit.repeat(
+    offset === "twice"
+      ? 2 * MAX
+      : Math.max(0, Math.floor(room / bytes(unit)) + offset),
+  );
+
+/** Whole if the line fits the room, else cut at the last unit that fits. */
+function expectFitted(raw: string, line: string, unit: string, room: number) {
+  expect(bytes(raw)).toBeLessThanOrEqual(MAX);
+  const read = JSON.parse(raw) as { text: string; cut?: true };
+  if (bytes(line) <= room) {
+    expect(read.cut).toBeUndefined();
+    expect(read.text).toBe(line);
+    return;
+  }
+  expect(read.cut).toBe(true);
+  expect(line.startsWith(read.text)).toBe(true);
+  expect(loneSurrogate.test(read.text)).toBe(false);
+  expect(MAX - bytes(raw)).toBeLessThan(bytes(unit));
+}
+
+describe("a window or page whose next number is null", () => {
+  test("the last window of a file fits, its line near the room or twice a result", () => {
+    assertProperty(
+      fc.property(nearRoom, (near) => {
+        const above = Array.from({ length: near.around }, () => "x");
+        const fromLine = near.around + 1;
+        const at = (line: string) =>
+          repositoryLineWindow({
+            text: [...above, line].join("\n"),
+            fromLine,
+            head,
+          });
+        const room = MAX - (bytes(at("a")) - 1);
+        const line = lineNear(room, near);
+        const raw = at(line);
+        expect(JSON.parse(raw)).toMatchObject({
+          to_line: fromLine,
+          next_from_line: null,
+        });
+        expectFitted(raw, line, near.unit, room);
+      }),
+      { examples: nearRoomExamples },
+    );
+  });
+
+  test("the first page of a log fits, its line near the room or twice a result", () => {
+    assertProperty(
+      fc.property(nearRoom, (near) => {
+        const at = (line: string) =>
+          repositoryLogPage({
+            lines: [line],
+            lastLine: 1,
+            totalLines: near.around + 1,
+            head: logHead,
+          });
+        const room = MAX - (bytes(at("a")) - 1);
+        const line = lineNear(room, near);
+        const raw = at(line);
+        expect(JSON.parse(raw)).toMatchObject({
+          from_line: 1,
+          to_line: 1,
+          earlier_before_line: null,
+        });
+        expectFitted(raw, line, near.unit, room);
+      }),
+      { examples: nearRoomExamples },
+    );
+  });
+
+  test("a one-line file or log longer than a window is cut to fit, escapes and four-byte characters too", () => {
+    for (const line of [
+      "a".repeat(2 * MAX),
+      '{"key":"value","list":[1,2,3]},'.repeat(1_000),
+      "😀".repeat(MAX),
+      "a😀".repeat(MAX),
+    ]) {
+      for (const raw of [
+        repositoryLineWindow({ text: line, head }),
+        repositoryLogPage({
+          lines: [line],
+          lastLine: 1,
+          totalLines: 1,
+          head: logHead,
+        }),
+      ]) {
+        expect(bytes(raw)).toBeLessThanOrEqual(MAX);
+        const read = JSON.parse(raw) as { text: string; cut?: true };
+        expect(read.cut).toBe(true);
+        expect(read.text.length).toBeGreaterThan(0);
+        expect(line.startsWith(read.text)).toBe(true);
+      }
+    }
+  });
+
+  test("a four-byte character at the cut is kept whole or left out, never split", () => {
+    for (const shift of [0, 1, 2, 3]) {
+      const line = `${"a".repeat(shift)}${"😀".repeat(MAX)}`;
+      const raw = repositoryLineWindow({ text: line, head });
+      const read = JSON.parse(raw) as { text: string; cut?: true };
+      expect(read.cut).toBe(true);
+      expect(line.startsWith(read.text)).toBe(true);
+      expect(loneSurrogate.test(read.text)).toBe(false);
+      expect((read.text.length - shift) % 2).toBe(0);
+      expect(MAX - bytes(raw)).toBeLessThan(4);
+    }
   });
 });

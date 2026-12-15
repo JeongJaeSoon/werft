@@ -2904,6 +2904,38 @@
               "type": "string",
               "pattern": "^(?:\\[[0-9A-Fa-f:.]+\\]|[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?):\\d{1,5}$"
             }
+          },
+          "event_replay_batch_bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 16777216
+          },
+          "trace_content_mode": {
+            "type": "string",
+            "enum": [
+              "full",
+              "metadata"
+            ]
+          },
+          "trace_content_bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1048576
+          },
+          "trace_ingest_request_bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 67108864
+          },
+          "trace_ingest_bytes_per_minute": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1073741824
+          },
+          "trace_bytes_per_trace": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1073741824
           }
         },
         "additionalProperties": false
@@ -21150,6 +21182,178 @@
             ],
             "additionalProperties": false
           },
+          "event_replay_batch_bytes": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 16777216
+              },
+              "default": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 16777216
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
+          "trace_content_mode": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "string",
+                "enum": [
+                  "full",
+                  "metadata"
+                ]
+              },
+              "default": {
+                "type": "string",
+                "enum": [
+                  "full",
+                  "metadata"
+                ]
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
+          "trace_content_bytes": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1048576
+              },
+              "default": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1048576
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
+          "trace_ingest_request_bytes": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 67108864
+              },
+              "default": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 67108864
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
+          "trace_ingest_bytes_per_minute": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1073741824
+              },
+              "default": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1073741824
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
+          "trace_bytes_per_trace": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1073741824
+              },
+              "default": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1073741824
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
           "session_archive": {
             "type": "object",
             "properties": {
@@ -21237,6 +21441,12 @@
           "task_proposal_open_sec",
           "task_proposals_closed_per_pass",
           "packages_redirect_hosts",
+          "event_replay_batch_bytes",
+          "trace_content_mode",
+          "trace_content_bytes",
+          "trace_ingest_request_bytes",
+          "trace_ingest_bytes_per_minute",
+          "trace_bytes_per_trace",
           "session_archive"
         ],
         "additionalProperties": false
@@ -22220,6 +22430,178 @@
             ],
             "additionalProperties": false
           },
+          "event_replay_batch_bytes": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 16777216
+              },
+              "default": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 16777216
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
+          "trace_content_mode": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "string",
+                "enum": [
+                  "full",
+                  "metadata"
+                ]
+              },
+              "default": {
+                "type": "string",
+                "enum": [
+                  "full",
+                  "metadata"
+                ]
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
+          "trace_content_bytes": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1048576
+              },
+              "default": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1048576
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
+          "trace_ingest_request_bytes": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 67108864
+              },
+              "default": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 67108864
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
+          "trace_ingest_bytes_per_minute": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1073741824
+              },
+              "default": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1073741824
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
+          "trace_bytes_per_trace": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1073741824
+              },
+              "default": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1073741824
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
           "session_archive": {
             "type": "object",
             "properties": {
@@ -22312,6 +22694,12 @@
           "task_proposal_open_sec",
           "task_proposals_closed_per_pass",
           "packages_redirect_hosts",
+          "event_replay_batch_bytes",
+          "trace_content_mode",
+          "trace_content_bytes",
+          "trace_ingest_request_bytes",
+          "trace_ingest_bytes_per_minute",
+          "trace_bytes_per_trace",
           "session_archive"
         ],
         "additionalProperties": false
@@ -74942,6 +75330,42 @@
                     "saved": false,
                     "blocked": false
                   },
+                  "event_replay_batch_bytes": {
+                    "value": 1048576,
+                    "default": 1048576,
+                    "saved": false,
+                    "blocked": false
+                  },
+                  "trace_content_mode": {
+                    "value": "full",
+                    "default": "full",
+                    "saved": false,
+                    "blocked": false
+                  },
+                  "trace_content_bytes": {
+                    "value": 32768,
+                    "default": 32768,
+                    "saved": false,
+                    "blocked": false
+                  },
+                  "trace_ingest_request_bytes": {
+                    "value": 4194304,
+                    "default": 4194304,
+                    "saved": false,
+                    "blocked": false
+                  },
+                  "trace_ingest_bytes_per_minute": {
+                    "value": 33554432,
+                    "default": 33554432,
+                    "saved": false,
+                    "blocked": false
+                  },
+                  "trace_bytes_per_trace": {
+                    "value": 20971520,
+                    "default": 20971520,
+                    "saved": false,
+                    "blocked": false
+                  },
                   "session_archive": {
                     "available": true,
                     "reason": null
@@ -75318,6 +75742,42 @@
                   "packages_redirect_hosts": {
                     "value": [],
                     "default": [],
+                    "saved": false,
+                    "blocked": false
+                  },
+                  "event_replay_batch_bytes": {
+                    "value": 1048576,
+                    "default": 1048576,
+                    "saved": false,
+                    "blocked": false
+                  },
+                  "trace_content_mode": {
+                    "value": "full",
+                    "default": "full",
+                    "saved": false,
+                    "blocked": false
+                  },
+                  "trace_content_bytes": {
+                    "value": 32768,
+                    "default": 32768,
+                    "saved": false,
+                    "blocked": false
+                  },
+                  "trace_ingest_request_bytes": {
+                    "value": 4194304,
+                    "default": 4194304,
+                    "saved": false,
+                    "blocked": false
+                  },
+                  "trace_ingest_bytes_per_minute": {
+                    "value": 33554432,
+                    "default": 33554432,
+                    "saved": false,
+                    "blocked": false
+                  },
+                  "trace_bytes_per_trace": {
+                    "value": 20971520,
+                    "default": 20971520,
                     "saved": false,
                     "blocked": false
                   },
