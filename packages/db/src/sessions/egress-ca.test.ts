@@ -495,7 +495,7 @@ describe("a staged rotation", () => {
       (attempt?.startedAt.getTime() ?? 0) >
         (next?.created_at.getTime() ?? Number.POSITIVE_INFINITY),
     ).toBe(true);
-    expect(attempt?.fingerprints).toEqual([first?.fingerprint]);
+    expect(attempt?.fingerprints).toEqual([first?.fingerprint ?? ""]);
     expect((await store.read()).waiting).toBe(true);
     expect(await signerOfNewLeaf(store, await store.trusted())).toBe(
       first?.fingerprint,
