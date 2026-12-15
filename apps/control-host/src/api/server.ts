@@ -24,6 +24,7 @@ import {
   createPostgresCallerLimitGate,
   createPostgresCatalogRepositoryStore,
   createPostgresCommitAttributionLedger,
+  createPostgresConsoleChanges,
   createPostgresConversationCalls,
   createPostgresConversationReadToolStore,
   createPostgresConversationTurnQueue,
@@ -145,6 +146,7 @@ import {
   createApiKeyService,
   createAuditLogService,
   createCatalogRegistry,
+  createConsoleChanges,
   createConversationCalls,
   createConversationRuntimeTurns,
   createCredentialBindingService,
@@ -296,6 +298,7 @@ import {
   extensionBundleObjects,
   extensionBundleSource,
 } from "./checkpoints.ts";
+import { ConsoleNotifier } from "./console-notifier.ts";
 import { conversationConsoleRoutes } from "./conversation-console.ts";
 import {
   conversationRuntimeBearer,
@@ -451,6 +454,7 @@ import {
   registerSessionAchievementRoutes,
 } from "./routes/sessions/achievements.ts";
 import { registerCloseRoutes } from "./routes/sessions/close.ts";
+import { registerConsoleRoutes } from "./routes/sessions/console-stream.ts";
 import { registerEventRoutes } from "./routes/sessions/events.ts";
 import {
   registerInstallationSettingsRoutes,
@@ -1934,6 +1938,14 @@ const conversationTurns = createConversationRuntimeTurns({
 // on a clock of their own (the keepalive, the poll interval), so a listener
 // that is down only adds latency, never loses an event or an input.
 const notifier = new PostgresSessionNotifier(databaseUrl, logger);
+const consoleNotifier = new ConsoleNotifier({
+  feed: notifier,
+  changes: createConsoleChanges({
+    authorization,
+    reader: createPostgresConsoleChanges(db),
+  }),
+  logger,
+});
 void notifier.start();
 const workers = createWorkerGateway({
   work: createPostgresWorkerUnitOfWork(db, { logger, beats }),
@@ -2435,6 +2447,12 @@ const app = createApiApp({
         installationConfig.get("event_replay_batch_bytes"),
       ...settings.sse,
     });
+    registerConsoleRoutes(router, {
+      notifier: consoleNotifier,
+      wakeup: notifier,
+      logger,
+      stopWaiting: shutdown.stopWaiting,
+    });
   },
   ...(settings.webDistDir === undefined
     ? {}
@@ -2561,6 +2579,10 @@ onStopSignals(
         ...(m1Judgments === undefined
           ? []
           : [{ name: "m1-judgments", close: () => m1Judgments.stop() }]),
+        {
+          name: "console-notifier",
+          close: async () => consoleNotifier.close(),
+        },
         { name: "event-listener", close: () => notifier.close() },
         ...(conversationTurnNotifier === undefined
           ? []
