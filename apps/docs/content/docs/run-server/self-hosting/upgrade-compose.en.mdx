@@ -201,6 +201,15 @@ This release's egress proxy does not read `EGRESS_PACKAGES_REDIRECT_ALLOWLIST`. 
 - **Upgrade the api before the egress proxy, or together.** An api before `v0.6.13` puts no list on its grants, so this release's proxy attached to it follows nothing.
 - If a value is left, the migrate log and the egress proxy's start log show `Ignored removed settings: EGRESS_PACKAGES_REDIRECT_ALLOWLIST`. Remove it from the Compose env and from Helm `config.egress.packagesRedirectAllowlist`. The release's compose file passes the name to migrate alone, one release more, for this warning.
 
+<a id="실행-설정으로-옮긴-다섯-env를-버리는-릴리스" />
+#### Release that drops the five env variables moved into Execution settings
+
+This release's migrate no longer carries `WORKER_IDLE_TIMEOUT_SEC`, `CHECKPOINT_GC_DRY_RUN`, `RECONCILER_DRY_RUN`, `SLACK_ROLE_CLOSE_LINKS` or `EXECUTION_WORKSPACE_GC_MIN_AGE_SEC`. Since `v0.6.14` the five are set by the console's Execution settings ("Idle worker", "Checkpoint cleanup dry run", "Reconciler dry run", "Slack thread links of closed sessions", "New workspace protection"), and no role has read the env since. The release's compose file and chart no longer pass these names to the scheduler, maintenance, slack or the checkpoint GC CronJob. There is no migration.
+
+- **Upgrading straight from a release before `v0.6.14` carries no old value.** The defaults run instead (1800 s, off, off, on, 3600 s). Save the values in the console after upgrading.
+- If a value is left, the migrate log shows `Ignored removed settings: <name>`. Remove it from the Compose env, from Helm `worker.idleTimeoutSeconds`, `worker.workspace.gcMinAgeSec` and `checkpointGc.dryRun`, and from the same names in `extraEnv` or `config.limits`. The release's compose file and chart pass the names to migrate alone, one release more, for this warning. As before, compose does not pass `RECONCILER_DRY_RUN`.
+- An installation that starts the roles from its own Compose file removes those lines from the scheduler, maintenance and slack. Left in place, nothing reads them.
+
 <a id="v0614로-올릴-때" />
 ### Upgrading to `v0.6.14`
 

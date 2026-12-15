@@ -8,7 +8,8 @@
 # (infra/compose.fake-model.yml — the stack docs/quickstart.md starts with
 # `--fake-model`) under a project of its own with ephemeral loopback ports
 # (tests/e2e/compose.yml), issues an API key with the key CLI, stores the
-# imported settings' keys as the first owner (scripts/lib/seed-credentials.sh), then runs
+# imported settings' keys as the first owner (scripts/lib/seed-credentials.sh),
+# saves the stack's execution settings as that owner, then runs
 # tests/e2e against the public HTTP API. The run record (command, tested
 # SHA, image ids, SDK and Claude Code versions), the test output with its
 # pass/skip list, compose logs and every worker container's log land in
@@ -351,6 +352,16 @@ fi
 seed_credentials e2e_owner_cookie "${seeds[@]}" -- \
   dc exec -T -e SEED_COOKIE fake-git bun run packages/testkit/src/seed-credentials-main.ts \
   >"$out/seed.log" 2>&1 || { cat "$out/seed.log" >&2; exit 1; }
+
+echo "== execution settings" >&2
+# The worker idle time is the console's: 120 s here, the reasons in
+# tests/e2e/compose.yml. A load run (scripts/seat-load) exports its own.
+# shellcheck source=../../scripts/lib/scheduler-pass.sh
+. scripts/lib/scheduler-pass.sh
+{ e2e_owner_cookie | bun run scripts/lib/execution-settings.ts "$E2E_API_URL" \
+  "{\"worker_idle_sec\":${WORKER_IDLE_TIMEOUT_SEC:-120}}" &&
+  wait_scheduler_pass dc exec -T scheduler; } >"$out/execution-settings.log" 2>&1 ||
+  { cat "$out/execution-settings.log" >&2; exit 1; }
 export CONFORMANCE_RUNTIME_KIND="$conformance"
 # Lets a scenario read this stack's container logs and no other stack's.
 export E2E_COMPOSE_PROJECT="$project"

@@ -182,6 +182,14 @@ SDK를 올리는 릴리스는 이미지가 싣는 런타임 버전을 바꾼다.
 - **api를 egress proxy보다 먼저 또는 함께 올린다.** `v0.6.13`보다 앞선 api는 grant에 목록을 싣지 않으므로, 그 api에 붙은 이 릴리스의 proxy는 아무 데도 따라가지 않는다.
 - 값이 남아 있으면 migrate 로그와 egress proxy 시작 로그에 `Ignored removed settings: EGRESS_PACKAGES_REDIRECT_ALLOWLIST`가 남는다. Compose env와 Helm `config.egress.packagesRedirectAllowlist`에서 지운다. release의 compose 파일은 이 경고를 위해 migrate에만 그 이름을 한 판 더 넘긴다.
 
+#### 실행 설정으로 옮긴 다섯 env를 버리는 릴리스
+
+이 릴리스의 migrate는 `WORKER_IDLE_TIMEOUT_SEC`·`CHECKPOINT_GC_DRY_RUN`·`RECONCILER_DRY_RUN`·`SLACK_ROLE_CLOSE_LINKS`·`EXECUTION_WORKSPACE_GC_MIN_AGE_SEC`를 더 옮기지 않는다. 다섯 값은 `v0.6.14`부터 콘솔의 실행 설정("쉬는 작업자", "체크포인트 정리 시험 실행", "상태 맞추기 시험 실행", "끝난 세션의 Slack 스레드 연결", "새 작업 공간 보호")이 정하고, role은 그때부터 이 env를 읽지 않았다. release의 compose 파일과 chart는 scheduler·maintenance·slack과 checkpoint GC CronJob에 이 이름을 더 넘기지 않는다. migration은 없다.
+
+- **`v0.6.14`보다 앞선 판에서 바로 올리면 옛 값이 옮겨지지 않는다.** 그 값 대신 기본값(1800초, 꺼짐, 꺼짐, 켜짐, 3600초)으로 돈다. 올린 뒤 콘솔에서 저장한다.
+- 값이 남아 있으면 migrate 로그에 `Ignored removed settings: <이름>`이 남는다. Compose env와 Helm `worker.idleTimeoutSeconds`·`worker.workspace.gcMinAgeSec`·`checkpointGc.dryRun`, 그리고 `extraEnv`·`config.limits`에 적은 같은 이름에서 지운다. release의 compose 파일과 chart는 이 경고를 위해 migrate에만 그 이름을 한 판 더 넘긴다. compose는 전처럼 `RECONCILER_DRY_RUN`을 넘기지 않는다.
+- 자기 Compose 파일로 role을 띄우는 설치는 scheduler·maintenance·slack의 그 줄을 지운다. 남겨도 읽는 곳은 없다.
+
 ### `v0.6.14`로 올릴 때
 
 #### 쉬는 작업자 대기 시간을 실행 설정으로 옮기는 릴리스
