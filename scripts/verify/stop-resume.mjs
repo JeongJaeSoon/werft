@@ -9,7 +9,11 @@
 //   e  the old worker's log order, signal to exit within 120 s, exit 0
 //   f  the slot comes back: a new worker starts
 //
-//   stop-resume.mjs <run id> [scene ...]    scenes: a b c d e1 e2 f g (default all)
+//   stop-resume.mjs <run id> [scene ...]    scenes: a b c d e1 e2 f g g2 (default all)
+//
+// Scene gt (storage blocked during a turn) is a known gap and runs only when
+// named: it passes once the transcript mirror's timeout no longer drains the
+// worker.
 //
 // Needs, on a run up.sh started with WORKER_IDLE_TIMEOUT_SEC=60 and
 // VERIFY_SLOT_LIMIT=2: the owner's cookie (web-user.mjs bootstrap and login
@@ -44,21 +48,21 @@ const TERMINAL = [
   "cancelled",
   "outcome_unknown",
 ];
-const ALL_SCENES = ["a", "b", "c", "d", "e1", "e2", "f", "g"];
+const ALL_SCENES = ["a", "b", "c", "d", "e1", "e2", "f", "g", "g2"];
+const KNOWN_GAPS = ["gt"];
+const NAMED = [...ALL_SCENES, ...KNOWN_GAPS];
 
 const [runArg, ...picked] = process.argv.slice(2);
 if (!runArg) {
   console.error(
-    `usage: stop-resume.mjs <run id> [scene ...]  (${ALL_SCENES.join(" ")})`,
+    `usage: stop-resume.mjs <run id> [scene ...]  (${NAMED.join(" ")})`,
   );
   process.exit(2);
 }
 const scenes = picked.length > 0 ? picked : ALL_SCENES;
 for (const scene of scenes)
-  if (!ALL_SCENES.includes(scene)) {
-    console.error(
-      `stop-resume.mjs: no scene '${scene}' (${ALL_SCENES.join(" ")})`,
-    );
+  if (!NAMED.includes(scene)) {
+    console.error(`stop-resume.mjs: no scene '${scene}' (${NAMED.join(" ")})`);
     process.exit(2);
   }
 const root =
@@ -365,10 +369,52 @@ async function eventStream(sid, name) {
     clearTimeout(timer);
   }
   writeFileSync(join(evidence, `${name}-events.txt`), text);
-  return text.split("\n\n").map((block) => ({
-    event: block.match(/^event: (.*)$/m)?.[1],
-    data: block.match(/^data: (.*)$/m)?.[1] ?? "",
-  }));
+  return text.split("\n\n").map(parseBlock);
+}
+
+const parseBlock = (block) => ({
+  event: block.match(/^event: (.*)$/m)?.[1],
+  data: block.match(/^data: (.*)$/m)?.[1] ?? "",
+});
+
+/** When each answer the engine gave on its own after a turn ended, in ms. */
+function afterTurnAnswers(blocks) {
+  return blocks.flatMap((b) => {
+    if (b.event !== "result") return [];
+    const row = JSON.parse(b.data);
+    return row.data?.after_turn === true ? [Date.parse(row.occurred_at)] : [];
+  });
+}
+
+/** Resolves as soon as the session's stream shows an answer the engine gave on its own after a turn. */
+async function afterTurnAnswer(sid, ms) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  try {
+    const response = await fetch(`${apiUrl}/v1/sessions/${sid}/events`, {
+      headers: { authorization: `Bearer ${key}`, accept: "text/event-stream" },
+      signal: controller.signal,
+    });
+    const decoder = new TextDecoder();
+    let rest = "";
+    for await (const chunk of response.body) {
+      const parts = (rest + decoder.decode(chunk, { stream: true })).split(
+        "\n\n",
+      );
+      rest = parts.pop() ?? "";
+      if (afterTurnAnswers(parts.map(parseBlock)).length > 0) return;
+    }
+  } catch (error) {
+    if (error.name === "AbortError")
+      throw new Error(
+        `timed out after ${ms / 1000}s: an answer after the turn`,
+      );
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+  }
+  throw new Error("the event stream closed before an answer after the turn");
 }
 
 // ---------------------------------------------------------------- scripts
@@ -811,8 +857,10 @@ const SCENES = {
     return { sid, checks, timings: timings(old, signalAt) };
   },
 
-  // The scheduler takes an idle worker's slot back for a queued session
-  // while docker stop reaches the same worker: the first stop wins.
+  // Stops one after the other: the scheduler takes an idle worker's slot
+  // back for a queued session and docker stop reaches the same worker. The
+  // first stop to arrive is the only one, with one release. Two stops at the
+  // very same moment are the unit tests' to show.
   async e2() {
     const busy = [];
     for (let i = 1; i < slots; i += 1) {
@@ -907,78 +955,203 @@ const SCENES = {
     return { sid, checks, timings: timings(old, signalAt) };
   },
 
-  // Object storage blocked when the idle time comes: the worker cannot
-  // capture what it owes, stays, and takes the next input itself; with
-  // storage back it goes at the next idle time. The turn leaves a short
-  // background command, so its own checkpoint is refused and a capture is
-  // owed; storage is blocked only after the turn, since blocking it during
-  // one drops the transcript mirror and the worker drains instead.
-  async g() {
-    const m = marker("g");
-    const first = script(specId("g", 1), [
-      writeMarker(m),
-      bash("sleep 30", { run_in_background: true }),
-    ]);
-    const { sid, tid } = await createSession(first.message);
-    const old = await workerOf(sid);
-    const done = await settled(sid, tid);
-    if (done.status !== "completed")
-      throw new Error(`turn 1 ended ${done.status} (${done.terminal_reason})`);
+  // Object storage blocked while a capture is owed (storageBlocked): the
+  // turn leaves a short background command, so its own checkpoint is
+  // refused, and storage is blocked right after it. The background command
+  // ends while storage is blocked, so the engine answers on its own and the
+  // idle capture is refused while that answer runs.
+  g: () => SCENES.storageBlocked("g", blockAfterTurn),
+  // As g, but storage is blocked only once the background command and the
+  // engine's answer have both ended: the capture owed fails on storage.
+  g2: () => SCENES.storageBlocked("g2", blockAfterAnswer),
+  // Known gap: storage blocked during a turn. The transcript mirror times out
+  // and the worker drains, so the turn ends worker_gone; passes once that is
+  // fixed.
+  gt: () => SCENES.storageBlocked("gt", blockInTurn),
+
+  /**
+   * Storage blocked by `block` while the worker owes a capture: the worker
+   * stays (worker.idle.stop_blocked) and loses no turn; once storage is back
+   * the engine's answer has ended, a between-turns capture lands and the
+   * worker goes at the idle time; the session stays active. A next turn on a
+   * new worker then restores that capture and reads the marker.
+   */
+  async storageBlocked(scene, block) {
+    const m = marker(scene);
     const storage = stackContainer("localstack");
-    docker(["pause", storage]);
+    let paused = false;
+    const pause = () => {
+      docker(["pause", storage]);
+      paused = true;
+      return Date.now();
+    };
+    let sid;
+    let old;
+    let blockedAt;
     let blocked;
+    let stayed;
     try {
+      ({ sid, old, blockedAt } = await block(scene, m, pause));
       blocked = await until(
-        "the idle stop is blocked",
-        () => lastOf(old, "worker.idle.stop_blocked"),
+        "the idle stop is blocked, or the worker exits",
+        () =>
+          lastOf(old, "worker.idle.stop_blocked") ??
+          (old.diedAt === undefined ? undefined : { gone: true }),
         (idleSec + 600) * 1000,
         2000,
       );
+      stayed = old.diedAt === undefined;
     } finally {
-      docker(["unpause", storage]);
+      if (paused) docker(["unpause", storage]);
     }
-    const stayed = old.diedAt === undefined;
-    const second = script(specId("g", 2), [bash(`cat ${m.file}`)]);
-    const nextTid = await send(sid, second.message);
-    const nextTurn = await settled(sid, nextTid);
+    const unblockedAt = Date.now();
+    const stopBlocked = blocked.gone ? undefined : blocked;
     const others = [...workers.values()].filter(
-      (w) => w.session === sid && w !== old,
+      (w) => w.session === sid && w !== old && w.startedAt < unblockedAt,
     );
-    const blocks = await eventStream(sid, "g");
-    await exited(old, (idleSec + 300) * 1000);
-    const committed = checkpoints(old).find((line) => line.at >= blocked.at);
+    // What made the capture before the blocked stop fail.
+    const cause = old.lines
+      .filter(
+        (line) =>
+          (line.event === "worker.checkpoint.failed" ||
+            line.event === "worker.checkpoint.rejected") &&
+          line.at >= blockedAt &&
+          line.at <= (stopBlocked?.at ?? unblockedAt),
+      )
+      .at(-1);
+    const gone = await exited(old, (idleSec + 300) * 1000).then(
+      () => true,
+      () => false,
+    );
+    let nextTid;
+    let next;
+    let nextTurn;
+    if (gone)
+      ({ nextTid, next, nextTurn } = await readBack(scene, sid, old, m));
+    const blocks = await eventStream(sid, scene);
     const row = await session(sid);
+    const turns = (await must(200, `/v1/sessions/${sid}/turns?limit=100`))
+      .items;
+    const lost = turns.filter((t) => t.status !== "completed");
+    const commit = old.lines.find(
+      (line) =>
+        line.event === "worker.checkpoint.committed" && line.at >= unblockedAt,
+    );
+    const answerEnd =
+      commit === undefined
+        ? undefined
+        : afterTurnAnswers(blocks)
+            .filter((at) => at <= commit.at)
+            .at(-1);
+    const stopping = lastOf(old, "worker.stopping");
+    const restored = next && lastOf(next, "worker.checkpoint.restored");
     const checks = {
       a: {
         pass: row.admission_state === "active",
         admission_state: row.admission_state,
       },
       stays: {
-        pass: stayed && others.length === 0 && nextTurn.status === "completed",
+        pass: stopBlocked !== undefined && stayed && others.length === 0,
+        stop_blocked: stopBlocked?.fields ?? null,
+        cause:
+          cause === undefined ? null : { event: cause.event, ...cause.fields },
         stayed,
         other_workers: others.length,
-        next_turn: nextTurn.status,
+      },
+      turns: {
+        pass: lost.length === 0,
+        turns: turns.map((t) => ({
+          turn_id: t.turn_id,
+          status: t.status,
+          terminal_reason: t.terminal_reason,
+          checkpoint_revision: t.checkpoint_revision,
+        })),
+      },
+      after: {
+        pass:
+          answerEnd !== undefined &&
+          commit?.fields.capture_kind === "between_turns" &&
+          stopping?.fields.kind === "idle" &&
+          stopping.at > commit.at &&
+          lastOf(old, "worker.released")?.fields.released === true &&
+          old.exitCode === 0,
+        answer_end_from_unblock_ms:
+          answerEnd === undefined ? null : answerEnd - unblockedAt,
+        capture_kind: commit?.fields.capture_kind ?? null,
+        revision: commit?.fields.revision ?? null,
+        stopping: stopping?.fields ?? null,
+        exit_code: old.exitCode ?? null,
+      },
+      b: {
+        pass:
+          commit !== undefined &&
+          restored?.fields.revision === commit.fields.revision,
+        committed: commit?.fields.revision ?? null,
+        restored: restored?.fields.revision ?? null,
+        next_turn: nextTurn?.status ?? null,
       },
       c: { pass: tookTokenIn(blocks, nextTid, m.token) },
-      e: {
-        pass:
-          committed !== undefined &&
-          old.exitCode === 0 &&
-          lastOf(old, "worker.released")?.fields.released === true,
-        committed_after_unblock: committed?.fields.revision ?? null,
-        exit_code: old.exitCode ?? null,
-        blocked: blocked.fields,
+    };
+    await slotsBack([sid]);
+    return {
+      sid,
+      checks,
+      timings: {
+        blocked_ms: unblockedAt - blockedAt,
+        unblock_to_commit_ms:
+          commit === undefined ? null : commit.at - unblockedAt,
+        unblock_to_exit_ms:
+          old.diedAt === undefined ? null : old.diedAt - unblockedAt,
       },
     };
-    return { sid, checks, timings: {} };
   },
 };
+
+/** A turn that writes the marker and leaves a 30 s background command, run to its end. */
+async function turnWithShortBackground(scene, m) {
+  const first = script(specId(scene, 1), [
+    writeMarker(m),
+    bash("sleep 30", { run_in_background: true }),
+  ]);
+  const { sid, tid } = await createSession(first.message);
+  const old = await workerOf(sid);
+  const done = await settled(sid, tid);
+  if (done.status !== "completed")
+    throw new Error(`turn 1 ended ${done.status} (${done.terminal_reason})`);
+  return { sid, old };
+}
+
+async function blockAfterTurn(scene, m, pause) {
+  const { sid, old } = await turnWithShortBackground(scene, m);
+  return { sid, old, blockedAt: pause() };
+}
+
+// The between-turns capture is taken at the first empty input poll after the
+// answer, so storage is blocked the moment the stream shows that answer.
+async function blockAfterAnswer(scene, m, pause) {
+  const { sid, old } = await turnWithShortBackground(scene, m);
+  await afterTurnAnswer(sid, 300_000);
+  return { sid, old, blockedAt: pause() };
+}
+
+// Blocked during a 90 s step: longer than the mirror's 60 s append timeout.
+async function blockInTurn(scene, m, pause) {
+  const first = script(specId(scene, 1), [
+    writeMarker(m),
+    bash("sleep 90", { timeout: 300000 }),
+  ]);
+  const { sid } = await createSession(first.message);
+  const old = await workerOf(sid);
+  await stepAsked(first.id, 1);
+  await sleep(3000);
+  return { sid, old, blockedAt: pause() };
+}
 
 // ---------------------------------------------------------------- main
 
 if (idleSec !== 60)
   console.error(
-    `stop-resume.mjs: the run's worker idle time is ${idleSec}s, not 60s; scenes a and g wait longer`,
+    `stop-resume.mjs: the run's worker idle time is ${idleSec}s, not 60s; scenes a, g, g2 and gt wait longer`,
   );
 watchWorkers();
 await sleep(1000);
