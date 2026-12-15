@@ -143,7 +143,7 @@ export const INSTALLATION_CONFIG = {
    * next launch, and never makes a running worker one to replace.
    */
   worker_idle_sec: {
-    env: "WORKER_IDLE_TIMEOUT_SEC",
+    removedEnv: "WORKER_IDLE_TIMEOUT_SEC",
     schema: z.number().int().min(60).max(7200),
     default: 1800,
   },
@@ -174,7 +174,7 @@ export const INSTALLATION_CONFIG = {
    * start of each run.
    */
   checkpoint_gc_dry_run: {
-    env: "CHECKPOINT_GC_DRY_RUN",
+    removedEnv: "CHECKPOINT_GC_DRY_RUN",
     schema: z.boolean(),
     default: false,
   },
@@ -183,7 +183,7 @@ export const INSTALLATION_CONFIG = {
    * read at the start of each pass.
    */
   reconciler_dry_run: {
-    env: "RECONCILER_DRY_RUN",
+    removedEnv: "RECONCILER_DRY_RUN",
     schema: z.boolean(),
     default: false,
   },
@@ -228,7 +228,7 @@ export const INSTALLATION_CONFIG = {
    * reclaimed in between; 0 judges every workspace at once.
    */
   workspace_gc_min_age_sec: {
-    env: "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC",
+    removedEnv: "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC",
     schema: z.number().int().min(0).max(WORKSPACE_TTL_SEC_MAX),
     default: 3600,
   },
@@ -293,7 +293,7 @@ export const INSTALLATION_CONFIG = {
    * the thread keeps the closed session. Read at each Slack pass.
    */
   slack_close_links: {
-    env: "SLACK_ROLE_CLOSE_LINKS",
+    removedEnv: "SLACK_ROLE_CLOSE_LINKS",
     schema: z.boolean(),
     default: true,
   },
