@@ -636,12 +636,14 @@ const sessionKey = alias(apiKeys, "session_key");
 const turnKey = alias(apiKeys, "turn_key");
 const rootKey = alias(apiKeys, "root_key");
 
-function placeQuery(db: Database, where: SQL) {
+// `turnRowId` adds the turn's row id; the other reads' statements stay as
+// they were.
+function placeQuery(db: Database, where: SQL, turnRowId = false) {
   return db
     .select({
       ownerId: sessions.ownerId,
       sessionId: sessions.id,
-      turnRowId: turns.id,
+      ...(turnRowId ? { turnRowId: turns.id } : {}),
       workspaceId: sessions.workspaceId,
       // Where this turn was asked; older turns kept none.
       channel: sql<
@@ -777,9 +779,9 @@ export async function turnPlacesWithoutChannels(
   db: Database,
   where: (turnRowId: SQL) => SQL,
 ): Promise<(RequestPlace & { sessionId: string; turnRowId: number })[]> {
-  return (await placeQuery(db, where(sql`${turns.id}`))).map((row) => ({
+  return (await placeQuery(db, where(sql`${turns.id}`), true)).map((row) => ({
     sessionId: row.sessionId,
-    turnRowId: row.turnRowId,
+    turnRowId: row.turnRowId as number,
     workspaceId: row.workspaceId,
     agentId: row.agentId,
     place: approvalPlaceOf(row),
