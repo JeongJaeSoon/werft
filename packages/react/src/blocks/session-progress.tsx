@@ -1,6 +1,7 @@
 import {
   type PendingRequest,
   type SessionDetail as SessionDetailData,
+  TURN_STORAGE_UNAVAILABLE_REASON,
   TURN_WORKER_GONE_REASON,
 } from "@werft-ai/contracts";
 import { Badge, Button, cn, formatDuration, Text } from "@werft-ai/ui";
@@ -565,7 +566,9 @@ function StepRow({
               {t(
                 workerGone
                   ? "session.event.workerGone"
-                  : "session.steps.cutOff",
+                  : turn.terminal_reason === TURN_STORAGE_UNAVAILABLE_REASON
+                    ? "session.event.storageUnavailable"
+                    : "session.steps.cutOff",
               )}
             </Text>
             {cutOffAction?.(step)}

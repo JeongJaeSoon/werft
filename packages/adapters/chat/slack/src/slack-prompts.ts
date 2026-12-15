@@ -9,7 +9,7 @@ import {
   SLACK_QUESTION_VIEW_CALLBACK,
   type SlackInteractionValue,
   type SlackQuestionViewMetadata,
-  TURN_WORKER_GONE_REASON,
+  slackCutOffWords,
   type UserLocale,
 } from "@werft-ai/contracts";
 import type { SurfacePromptCard, ToolSummaryContext } from "@werft-ai/platform";
@@ -394,9 +394,9 @@ export const mention = (slackUserId: string) =>
   SLACK_ID.test(slackUserId) ? `<@${slackUserId}>` : "";
 
 /**
- * The notice of a turn its worker's going away ended: what happened, the
- * button that goes on from it, and the console link. A `worker_gone` reason
- * gives no cause and adds what may remain; `continued`: pressed, no button.
+ * The notice of a cut-off turn a person goes on from: what happened, the
+ * button that goes on from it, and the console link. A reason with words of
+ * its own (`slackCutOffWords`) rides on the button; `continued`: no button.
  */
 export function slackOwnershipLostNotice(input: {
   locale: UserLocale;
@@ -407,11 +407,11 @@ export function slackOwnershipLostNotice(input: {
   continued?: boolean;
 }): { text: string; blocks: unknown[] } {
   const copy = SLACK_NOTICE_MESSAGES[input.locale];
-  const gone = input.reason === TURN_WORKER_GONE_REASON;
+  const own = slackCutOffWords(input.locale, input.reason);
   const value: SlackInteractionValue = {
     s: input.sessionId,
     r: String(input.turnId),
-    ...(gone ? { o: TURN_WORKER_GONE_REASON } : {}),
+    ...(own && input.reason ? { o: input.reason } : {}),
   };
   const elements = [
     ...(input.continued
@@ -438,11 +438,11 @@ export function slackOwnershipLostNotice(input: {
         ]
       : []),
   ];
-  const said = gone ? copy.workerGone : copy.ownershipLost;
-  const note = gone ? copy.workerGoneNote : "";
+  const said = own?.said ?? copy.ownershipLost;
+  const note = own?.note ?? "";
   const aside = input.continued ? copy.ownershipLostContinued : note;
   return {
-    text: gone ? `${said} ${note}` : said,
+    text: note === "" ? said : `${said} ${note}`,
     blocks: [
       { type: "section", text: plain(said) },
       ...(aside === "" ? [] : [{ type: "context", elements: [plain(aside)] }]),

@@ -8,6 +8,7 @@ import {
   type SessionEgressDenial,
   stoppedBackgroundCommands,
   TURN_EMERGENCY_STOPPED_REASON,
+  TURN_STORAGE_UNAVAILABLE_REASON,
   TURN_WORKER_GONE_REASON,
   TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
   type TurnSummary,
@@ -66,6 +67,8 @@ export type ChatItem =
       readonly emergencyStopped?: boolean;
       /** Its worker went away with no word: the notice gives no cause. */
       readonly workerGone?: boolean;
+      /** Its worker ended it for an object store it could not reach. */
+      readonly storageUnavailable?: boolean;
     }
   | {
       readonly kind: "tool";
@@ -367,6 +370,8 @@ export function chatItems(
         emergencyStopped:
           turn.terminal_reason === TURN_EMERGENCY_STOPPED_REASON,
         workerGone: turn.terminal_reason === TURN_WORKER_GONE_REASON,
+        storageUnavailable:
+          turn.terminal_reason === TURN_STORAGE_UNAVAILABLE_REASON,
       });
     }
   }
@@ -723,7 +728,9 @@ export function SessionChat({
                             ? "session.event.emergencyStopped"
                             : item.workerGone
                               ? "session.event.workerGone"
-                              : "session.event.workerOwnershipLost",
+                              : item.storageUnavailable
+                                ? "session.event.storageUnavailable"
+                                : "session.event.workerOwnershipLost",
                         )}
                       </span>
                       {lostTurnAction?.(item.ownershipLost)}
