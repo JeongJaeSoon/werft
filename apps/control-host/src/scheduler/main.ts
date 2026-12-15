@@ -109,6 +109,7 @@ export async function main(
         proxyRefusalNotice,
         resources: config.resources,
         workerLimits: installationConfig.workerLimits,
+        workerIdleSec: () => installationConfig.get("worker_idle_sec"),
         slotLimit: config.slotLimit,
         ownerSharePercent: () =>
           installationConfig.get("queue_owner_share_percent"),

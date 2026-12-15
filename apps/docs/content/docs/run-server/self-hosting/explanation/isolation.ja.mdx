@@ -75,6 +75,8 @@ worker は claim 応答を受けると最初に heartbeat を送り、API に受
 
 worker プロセスは起動直後に `prctl(PR_SET_DUMPABLE, 0)` を呼び出して non-dumpable にします（`prctl` 失敗時は起動拒否、core dump 非出力）。同じユーザーで動く engine やツールコマンドが `/proc` から worker プロセスの環境・メモリ・開いた descriptor・メモリマップを読むことを防ぎ、session credential・object store token・MCP upstream token を保護します。ただし同一ユーザーからのシグナル送信、`HOME`・`/tmp`・`/workspace` ファイルの書き換え、`cmdline`・プロセス名参照は防ぎません。worker プロセスを調査するには root と `CAP_SYS_PTRACE` の両方が必要です（Docker: `docker exec --privileged -u 0`、Kubernetes: `kubectl debug --target=<container>`）。
 
+engine は non-dumpable ではないため、ツールコマンドが engine のメモリ（モデル token を含む）を読むことを防ぐのはホストカーネルの `kernel.yama.ptrace_scope` です。1 以上を推奨します。0 または Yama がない場合、Docker backend の scheduler が起動時にログへ warn を出します。
+
 <a id="docker-네트워크와-credential-경계" />
 ## Docker ネットワークと credential 境界
 

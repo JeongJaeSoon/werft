@@ -59,6 +59,7 @@ export {
   lockPreviewManager,
   lockRequester,
   lockSessionReach,
+  NO_REQUESTER,
   type Requester,
 } from "./requester-locks.ts";
 export {

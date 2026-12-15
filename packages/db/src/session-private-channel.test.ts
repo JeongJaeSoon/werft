@@ -394,6 +394,7 @@ describe("private_channel sessions on the reads", () => {
             role: "member",
             keyAgentId: null,
             slackBotUserId: null,
+            routineId: null,
           },
           {
             id: sessionId,
@@ -431,6 +432,7 @@ describe("private_channel sessions on the reads", () => {
             role: "member",
             keyAgentId: null,
             slackBotUserId: null,
+            routineId: null,
           },
           {
             workspaceId: ws,
@@ -506,7 +508,13 @@ describe("private_channel sessions on the reads", () => {
       db.transaction((tx) =>
         lockSessionReach(
           tx as unknown as Database,
-          { ...who, role: "member", keyAgentId: null, slackBotUserId: null },
+          {
+            ...who,
+            role: "member",
+            keyAgentId: null,
+            slackBotUserId: null,
+            routineId: null,
+          },
           {
             id: ids.privateMine,
             workspaceId: ws,

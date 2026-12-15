@@ -159,8 +159,22 @@ Follow every section for a version newer than the deployed one. Each version's c
 <a id="모델-안내를-사람에게-바로-보내지-않는-릴리스" />
 <a id="성과-판정-연결과-되돌리기" />
 
-<a id="v0612-다음-판으로-올릴-때" />
-### Upgrading past `v0.6.12`
+<a id="v0613-다음-판으로-올릴-때" />
+### Upgrading past `v0.6.13`
+
+<a id="쉬는-작업자-대기-시간을-실행-설정으로-옮기는-릴리스" />
+#### Release that moves the idle worker time into Execution settings
+
+From this release, how long a worker with no input waits before it ends is set by the installation setting `worker_idle_sec` ("Idle worker" in the console's Execution settings, 60–7200 seconds, default 1800). migrate reads `WORKER_IDLE_TIMEOUT_SEC` once and carries it in only while nothing is saved. The scheduler reads the setting every pass and hands it to the workers it starts; it no longer reads `WORKER_IDLE_TIMEOUT_SEC`. A changed value applies from the next worker that starts. A running worker keeps the value it started with and is not stopped because the value changed. There is no migration.
+
+- **Nothing extra to do when upgrading.** The release's compose file passes `WORKER_IDLE_TIMEOUT_SEC` to migrate. An installation that runs migrate from its own Compose file adds `WORKER_IDLE_TIMEOUT_SEC: ${WORKER_IDLE_TIMEOUT_SEC:-}` to migrate's `environment`. Without it the default of 1800 seconds applies; add the line and run migrate again, or save the value in the console. On Kubernetes the chart passes the same name from `scheduler.extraEnv` or `config.limits`, or else `worker.idleTimeoutSeconds`, in that order, to the migrate Job.
+- After upgrading, `WORKER_IDLE_TIMEOUT_SEC was carried into Settings > Workspace > Execution settings and is no longer read; remove it` in the migrate log means it was carried. A value that is not a whole number from 60 to 7200 is not carried and blocks the key. While it is blocked the scheduler starts no new worker, so save a value in the console. Running workers keep going.
+- Helm `worker.idleTimeoutSeconds` is now empty by default, and the chart no longer checks its range (migrate does). A value set there still goes to the migrate Job and, for a rollback, to the scheduler.
+- **Keep the Compose scheduler line and the value in your values file.** This release's scheduler does not read them, but after a rollback the earlier scheduler does. Before rolling back, write a value changed in the console back into the env (Helm: `worker.idleTimeoutSeconds`).
+- **Upgrade the api before or with the web.** A new web still shows and saves the other execution settings when an older api answers without this key, but the Idle worker row appears only once the api is upgraded.
+
+<a id="v0613으로-올릴-때" />
+### Upgrading to `v0.6.13`
 
 <a id="안-쓰는-세션-정리를-켤-수-있는-릴리스" />
 #### The release that lets you turn on the unused session cleanup

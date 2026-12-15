@@ -159,7 +159,7 @@ by the env names earlier releases read. No role reads them now: the migrate
 Job carries one an earlier release set in, once, while it has nothing saved.
 */}}
 {{- define "ap.carriedSettingNames" -}}
-PENDING_REQUEST_TTL_SEC STORAGE_LIMIT_BYTES SESSION_COST_LIMIT_USD SESSION_TOKEN_LIMIT WORKSPACE_ENFORCE MAX_TURN_SECONDS PROVIDER_MAX_RETRIES SESSION_ARCHIVE_AFTER_DAYS SESSION_ARCHIVE_DRY_RUN EXECUTION_WORKSPACE_STOPPED_TTL_SEC EXECUTION_WORKSPACE_PAUSED_TTL_SEC
+PENDING_REQUEST_TTL_SEC STORAGE_LIMIT_BYTES SESSION_COST_LIMIT_USD SESSION_TOKEN_LIMIT WORKSPACE_ENFORCE MAX_TURN_SECONDS PROVIDER_MAX_RETRIES SESSION_ARCHIVE_AFTER_DAYS SESSION_ARCHIVE_DRY_RUN EXECUTION_WORKSPACE_STOPPED_TTL_SEC EXECUTION_WORKSPACE_PAUSED_TTL_SEC WORKER_IDLE_TIMEOUT_SEC
 {{- end -}}
 
 {{/* config.limits as a role reads them: the carried settings left out. */}}
@@ -176,12 +176,13 @@ PENDING_REQUEST_TTL_SEC STORAGE_LIMIT_BYTES SESSION_COST_LIMIT_USD SESSION_TOKEN
 {{/*
 The carried settings where earlier releases took them from, in the order
 the reading role's env let win: for the worker limits and the workspace
-TTLs the scheduler's (scheduler.extraEnv, then config.limits), for the rest
+TTLs the scheduler's (scheduler.extraEnv, then config.limits), for the
+worker idle time the same and then worker.idleTimeoutSeconds, for the rest
 the api's (api.extraEnv, then config.limits, then api.workspaceEnforce), and
 for the archive settings sessionArchive.afterDays and dryRun alone, which
 were all its CronJob read. Not merge: it takes a 0 for unset and lets a
-later source win. An empty TTL stopped the scheduler before; migrate reads
-"" as unset, so it goes as a blank it refuses.
+later source win. An empty TTL or idle time stopped the scheduler before;
+migrate reads "" as unset, so it goes as a blank it refuses.
 */}}
 {{- define "ap.carriedSettingsEnv" -}}
 {{- $apiSources := list (.Values.api.extraEnv | default dict) (.Values.config.limits | default dict) -}}
@@ -189,6 +190,11 @@ later source win. An empty TTL stopped the scheduler before; migrate reads
 {{- $apiSources = append $apiSources (dict "WORKSPACE_ENFORCE" .) -}}
 {{- end }}
 {{- $schedulerSources := list (.Values.scheduler.extraEnv | default dict) (.Values.config.limits | default dict) -}}
+{{- $idleSources := $schedulerSources -}}
+{{- $worker := .Values.worker | default dict -}}
+{{- if and (hasKey $worker "idleTimeoutSeconds") (not (kindIs "invalid" $worker.idleTimeoutSeconds)) }}
+{{- $idleSources = append $idleSources (dict "WORKER_IDLE_TIMEOUT_SEC" $worker.idleTimeoutSeconds) -}}
+{{- end }}
 {{- $archive := dict -}}
 {{- $archiveValues := .Values.sessionArchive | default dict -}}
 {{- if hasKey $archiveValues "afterDays" }}
@@ -199,8 +205,10 @@ later source win. An empty TTL stopped the scheduler before; migrate reads
 {{- end }}
 {{- range $name := splitList " " (include "ap.carriedSettingNames" .) }}
 {{- $sources := $apiSources }}
-{{- $ttl := hasPrefix "EXECUTION_WORKSPACE_" $name }}
-{{- if or $ttl (has $name (list "MAX_TURN_SECONDS" "PROVIDER_MAX_RETRIES")) }}
+{{- $ttl := or (hasPrefix "EXECUTION_WORKSPACE_" $name) (eq $name "WORKER_IDLE_TIMEOUT_SEC") }}
+{{- if eq $name "WORKER_IDLE_TIMEOUT_SEC" }}
+{{- $sources = $idleSources }}
+{{- else if or $ttl (has $name (list "MAX_TURN_SECONDS" "PROVIDER_MAX_RETRIES")) }}
 {{- $sources = $schedulerSources }}
 {{- else if hasPrefix "SESSION_ARCHIVE_" $name }}
 {{- $sources = list $archive }}

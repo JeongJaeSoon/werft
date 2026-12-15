@@ -69,6 +69,7 @@ import {
   createPostgresSessionPlaceChannels,
   createPostgresSessionReader,
   createPostgresSessionShareStore,
+  createPostgresSessionStops,
   createPostgresSessionTitleStore,
   createPostgresSessionUnitOfWork,
   createPostgresSettingsDocumentStore,
@@ -461,6 +462,7 @@ import { registerSessionOutputRoutes } from "./routes/sessions/outputs.ts";
 import { registerPauseRoutes } from "./routes/sessions/pause.ts";
 import { registerPendingRoutes } from "./routes/sessions/pending.ts";
 import { registerReceiptRoutes } from "./routes/sessions/receipts.ts";
+import { registerRestartRoutes } from "./routes/sessions/restart.ts";
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
 import { registerTimelineRoutes } from "./routes/sessions/timeline.ts";
 import { registerTurnToolCallRoutes } from "./routes/sessions/turn-tool-calls.ts";
@@ -2373,6 +2375,8 @@ const app = createApiApp({
       createSessionOutcomeService({ authorization, store: sessionOutcomes }),
     );
     registerInterruptRoutes(router, interrupts);
+    const stops = createPostgresSessionStops(db);
+    registerRestartRoutes(router, authorization, stops, interrupts);
     registerLinkedAccountRoutes(router, {
       service: linkedAccounts,
       linkCookies: createAccountLinkCookies(

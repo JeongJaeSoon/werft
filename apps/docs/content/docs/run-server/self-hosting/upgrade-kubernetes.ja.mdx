@@ -37,12 +37,10 @@ env で指していた資格情報を DB へ移すリリース（migration `0285
 
 現在デプロイしているバージョンより新しいバージョンの項目をすべて実行します。各バージョンの変更と、ここに書いていない小さな作業は、[変更履歴](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md)のそのバージョンの節にあります。migration が表や列を追加する作業は migrate Job が行います。長く動く書き込み transaction がないときに更新し、ロックを取れずに migrate Job が失敗したら Job をもう一度実行します。コンソールは api Pod が配信するので、api Pod を一つずつ入れ替えるときは、すべて新しいバージョンになってからコンソールを開くか再読み込みします。
 
-**`v0.6.12` より新しいバージョンへ更新するとき**
+**`v0.6.13` へ更新するとき**
 
-- 外部の資格情報の出所をなくしたリリース（migration `0288_remove_external_credentials`）は、values から `secrets.catalogEnv` と `config.aws.secretsManagerEndpointUrl` を削除します。残っていると render が止まります。Secret のモデル key は api に渡らなくなるので、上げる前にコンソールで入力します。無効にした行と `needs_value` は [外部の資格情報の出所をなくしたリリース](/run-server/self-hosting/upgrade-compose#외부-자격-증명-출처를-없앤-릴리스)に従います。
-- 最初の admin を一回限りの設定リンクで作るリリースは、values から `secrets.bootstrapToken` を、Secret から `BOOTSTRAP_TOKEN` を削除します。残っていると render が止まります。生きている admin をすべて失ったときの復旧も同じ設定リンク（[最初の admin を作る](/run-server/self-hosting/users-and-keys#1-첫-admin-만들기)の `admin bootstrap-owner`）で行います。
+- 更新の順序と運用者の作業は、[変更履歴](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md)の `v0.6.13` の節を先頭から読みます。Helm の環境は、`extraEnv` と values から削除する名前、reconciler の IRSA annotation、`conversationRuntime.terminationGracePeriodSeconds`（既定 165 秒）の行を見ます。
 - `EGRESS_ALLOWLIST` を許可アドレスへ移すリリースは、values をそのまま渡すと migrate Job がすべてのワークスペースの許可アドレスへ一度移します。trace 収集先のアドレスは移しません。egress proxy はこのリリースでも `config.egress.allowlist` を読み、次のリリースでは読まないので、その前に values から削除します（[`EGRESS_ALLOWLIST` を許可アドレスへ移すリリース](/run-server/self-hosting/upgrade-compose#egress_allowlist를-허용-주소로-옮기는-릴리스)）。
-- 実行の上限、セッション記録の保管、作業領域の保持の設定、あわせて十二個を Web へ移したリリースは、環境ごとの values をそのまま渡します。migrate Job のログの `note: … was carried into Settings > Workspace > Execution limits` の行を確認してから、values のそのキーを削除します。範囲外の値は `note: … was not carried in` と表示されて移されず、そのキーが止まるので、コンソールで保存します（[Web に移した実行の上限](/run-server/self-hosting/upgrade-compose#웹으로-옮긴-실행-한도)）。
 
 **`v0.6.11` へ更新するとき**
 
@@ -91,6 +89,12 @@ env で指していた資格情報を DB へ移すリリース（migration `0285
 - Codex エンジンを削除したバージョンです。上げる前に DB をバックアップし、アクティブな release が Codex の release であるエージェントには、別の接続の release を置きます。新しい API は、起動時とその後 10 分ごとに、保存済みの Codex の記録（`openai_responses` 接続とそのキー、`codex_app_server` runtime の release、その release を指すセッションとそれに付く記録、有効化の記録）を削除します。元に戻せず、[アップグレード前検査](#3-검사-결과와-예외)の承認とも関係ありません。削除した件数は api ログの `Stored Codex rows deleted` の行に残ります。`upgrade-check` が `affected` に上げたセッションすべての影響を見て、受け入れられるならその `sessionId` をすべて承認します。
 - このページのコマンドで更新すると、`next_workers` は control と final の両方の段階で、デプロイ済みの一覧から Codex イメージを除き、除いたイメージを stderr に `next-workers: left out …` と書きます。デプロイ済みの worker イメージが Codex だけだと、control の段階が `helm upgrade` の前に止まります（`next-workers: every deployed image runs the codex engine, which no control host installs any more: skip the control phase and upgrade with the final phase, which lists the target release's images`、単一イメージの環境は `next-workers: images.worker … runs the codex engine, which no control host installs any more: …`）。そのときは、対象 chart を取得して関数と reset ファイルを作る前のコマンドは実行し、`next_workers control` を使うこの段階の二つの upgrade コマンドのブロックは丸ごと飛ばして、[2. 最終的な worker の更新](#2-최종-worker-교체)へ進みます。一覧の環境は、2 段階目の `next_workers final` が一覧に対象リリースの Claude イメージを入れます（[イメージ一覧の環境の upgrade](#이미지-목록-설치의-upgrade)）。単一イメージの環境は、2 段階目の単一イメージのコマンドで Claude イメージに変えます（2 段階目の `ENGINE` の段落）。この停止は、Codex イメージの runtime（`engine: codex`）がデプロイ済みの values か `KNOWN` に書かれているときだけ起きます（[Codex エンジンを削除したリリース](/run-server/self-hosting/upgrade-compose#codex-엔진을-지운-릴리스)）。
 - 会話スイッチを `on` に上げられるリリースは、slack ロールを api より先に、または同じ upgrade で入れ替えます。制御領域の `helm upgrade` が api と slack を一緒に入れ替えるので、slack を別に古いイメージに固定しなければ構いません。すべての slack Pod が新しいイメージで ready になるまでは、スイッチを `on` から下げません（[会話スイッチを `on` に上げられるリリース](/run-server/self-hosting/upgrade-compose#대화-스위치를-on으로-올리는-릴리스)）。
+
+**`v0.4.0` へ更新するとき**
+
+- 外部の資格情報の出所をなくしたリリース（migration `0288_remove_external_credentials`）は、values から `secrets.catalogEnv` と `config.aws.secretsManagerEndpointUrl` を削除します。残っていると render が止まります。Secret のモデル key は api に渡らなくなるので、上げる前にコンソールで入力します。無効にした行と `needs_value` は [外部の資格情報の出所をなくしたリリース](/run-server/self-hosting/upgrade-compose#외부-자격-증명-출처를-없앤-릴리스)に従います。
+- 最初の admin を一回限りの設定リンクで作るリリースは、values から `secrets.bootstrapToken` を、Secret から `BOOTSTRAP_TOKEN` を削除します。残っていると render が止まります。生きている admin をすべて失ったときの復旧も同じ設定リンク（[最初の admin を作る](/run-server/self-hosting/users-and-keys#1-첫-admin-만들기)の `admin bootstrap-owner`）で行います。
+- 実行の上限、セッション記録の保管、作業領域の保持の設定、あわせて十二個を Web へ移したリリースは、環境ごとの values をそのまま渡します。migrate Job のログの `note: … was carried into Settings > Workspace > Execution limits` の行を確認してから、values のそのキーを削除します。範囲外の値は `note: … was not carried in` と表示されて移されず、そのキーが止まるので、コンソールで保存します（[Web に移した実行の上限](/run-server/self-hosting/upgrade-compose#웹으로-옮긴-실행-한도)）。
 
 **Codex の整理をなくしたリリース。** `v0.6.4` から `v0.6.7` までの api は、起動時とその後 10 分ごとに保存済みの Codex の記録(接続とそのキー、release、セッションとそれに付く記録、有効化の記録)を削除していた。このリリースの api にはその整理がない。そのため上げる前に整理が終わったことを確かめる。
 

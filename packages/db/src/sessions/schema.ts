@@ -179,6 +179,18 @@ export const sessions = pgTable(
     contextResetCheckpointRevision: integer(
       "context_reset_checkpoint_revision",
     ),
+    // A person asked for a new context on a session that takes work (a
+    // restart): the worker bound then is sent away at its next poll for
+    // input, and the next claim retires the turns and the pointer as a
+    // start_fresh does and clears this.
+    contextRestartRequestedAt: timestamp("context_restart_requested_at", {
+      withTimezone: true,
+    }),
+    // The pointer that claim retired: its workspace alone is what a worker
+    // brings back where the volume is gone, at every claim until a checkpoint
+    // of the new context commits. A start_fresh decision and a lost
+    // checkpoint clear it too: neither leaves anything to bring back.
+    workspaceRestoreRevision: integer("workspace_restore_revision"),
     // The worker's last successful transcript mirror write, as it reported
     // it; only ever moves forward.
     lastTranscriptPersistedAt: timestamp("last_transcript_persisted_at", {
@@ -1453,6 +1465,11 @@ export const sessionStops = pgTable(
       .notNull()
       .references(() => sessions.id, { onDelete: "cascade" }),
     idempotencyKey: text("idempotency_key").notNull(),
+    // Which request the row replays: a key used for one is a conflict for
+    // the other.
+    kind: text({ enum: ["stop", "restart"] })
+      .notNull()
+      .default("stop"),
     cancelled: integer().notNull(),
     // The turn sequence the stop interrupted; null when none was running.
     runningTurnId: text("running_turn_id"),

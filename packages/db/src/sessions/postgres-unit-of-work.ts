@@ -115,6 +115,7 @@ import {
   lockPreviewManager,
   lockRequester,
   lockSessionReach,
+  NO_REQUESTER,
   type Requester,
 } from "../access-control/index.ts";
 import {
@@ -171,6 +172,7 @@ import {
   type SessionCloseParticipation,
 } from "./close-participation.ts";
 import { contextGapAttention } from "./context-gap.ts";
+import { givenUpContext } from "./context-restart.ts";
 import { drainAttention } from "./drain.ts";
 import { enqueueWithin } from "./enqueue.ts";
 import {
@@ -282,18 +284,12 @@ async function recordAcceptance(
  * this can name (a caller assembled without a login) gets none; the input
  * is not refused for it.
  */
-const NO_REQUESTER: Requester = {
-  userId: null,
-  apiKeyId: null,
-  role: null,
-  keyAgentId: null,
-  slackBotUserId: null,
-};
-
 function requesterAuthOf(
   actor: RecordedActor | undefined,
   requester: Requester,
 ): RequesterAuth | null {
+  // A routine's run came in on no credential; its kind and id say whose it is.
+  if (requester.routineId !== null) return null;
   const installationId =
     actor?.principal.kind === "installation" ? actor.principal.id : null;
   if (requester.slackBotUserId !== null) {
@@ -897,6 +893,8 @@ export function createPostgresSessionUnitOfWork(
             admissionState: sessions.admissionState,
             pauseReason: sessions.pauseReason,
             checkpointPendingReason: sessions.checkpointPendingReason,
+            contextRestartRequestedAt: sessions.contextRestartRequestedAt,
+            contextResetTurnSequence: sessions.contextResetTurnSequence,
             status: sessions.status,
             takeoverRequiredAt: sessions.takeoverRequiredAt,
             sourceDeletedAt: sessions.sourceDeletedAt,
@@ -1117,7 +1115,8 @@ export function createPostgresSessionUnitOfWork(
               ),
             )
             .limit(1);
-          if (later) return { outcome: "superseded" };
+          if (later || givenUpContext(session, input.continueTurn))
+            return { outcome: "superseded" };
         }
         const message = lost?.message ?? input.message;
         // The sources the turn would carry, its own and those of the turns

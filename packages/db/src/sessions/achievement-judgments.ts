@@ -961,6 +961,7 @@ export function createPostgresAchievementJudgments(
             role: me.role as WorkspaceRole,
             keyAgentId: null,
             slackBotUserId: null,
+            routineId: null,
           },
           session,
         );
