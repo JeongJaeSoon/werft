@@ -215,7 +215,11 @@ import {
   type PackageRegistry,
   PUBLIC_PACKAGE_REGISTRIES,
 } from "./package-registries.ts";
-import { controlIntentOf, pollPendingControl } from "./pending-control-wire.ts";
+import {
+  controlIntentOf,
+  pollPendingControl,
+  quietPoll,
+} from "./pending-control-wire.ts";
 import type { McpEgressStore } from "./ports/mcp-egress.ts";
 import type {
   ClaimInput as ClaimInputOf,
@@ -3146,9 +3150,16 @@ export function createWorkerGateway(deps: {
     async pendingControl(
       principal: WorkerPrincipal,
       request: PendingControlRequest,
+      // quietPendingControl already asked, and was not answered empty.
+      asked = false,
     ): Promise<PendingControlResponse> {
       const fence = requireScope(principal, request);
-      const result = await pollPendingControl(requirePending(), fence, request);
+      const result = await pollPendingControl(
+        requirePending(),
+        fence,
+        request,
+        asked,
+      );
       if (result.outcome !== "ok") return rejected(result);
       if (request.attached !== undefined && deps.attachments !== undefined) {
         // Not in the poll's transaction: a report that arrives after the
@@ -3175,6 +3186,28 @@ export function createWorkerGateway(deps: {
             ? {}
             : { answer_surface: item.answerSurface }),
         })),
+      };
+    },
+
+    /**
+     * The answer pendingControl would give a poll that reports and finds
+     * nothing, from one statement that judges its token, before anything
+     * else reads storage. Null leaves the poll to authenticate and
+     * pendingControl.
+     */
+    async quietPendingControl(
+      token: string | null,
+      request: PendingControlRequest,
+    ): Promise<PendingControlResponse | null> {
+      if (token === null || pending === undefined) return null;
+      if (!(await quietPoll(pending, workerTokenHash(token), request))) {
+        return null;
+      }
+      // As attachOrders answers a session with none waiting.
+      return {
+        ...(deps.attachments === undefined ? {} : { attachments: [] }),
+        control: null,
+        answers: [],
       };
     },
 

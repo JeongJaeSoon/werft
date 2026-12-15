@@ -1389,4 +1389,70 @@ describe("/internal/worker bundles", () => {
       expect(heartbeat.status).not.toBe(200);
     }
   });
+
+  test("a pending-control poll with nothing due is answered empty, and refused byte for byte as any other call for its token or body", async () => {
+    const { nonce, binding } = await claimed((await seedSession()).session_id);
+    const { binding: revoked } = await claimed(
+      (await seedSession()).session_id,
+    );
+    const quiet = await post("pending-control", binding.session_credential, {
+      ...scope(binding),
+      answers_after: 0,
+    });
+    expect(quiet.status).toBe(200);
+    expect(await quiet.json()).toEqual({ control: null, answers: [] });
+    await db
+      .update(schema.workerCredentials)
+      .set({ revokedAt: new Date() })
+      .where(eq(schema.workerCredentials.attemptId, revoked.attempt_id));
+    const said = async (response: Response) => ({
+      status: response.status,
+      type: response.headers.get("content-type"),
+      body: (await response.text()).replace(
+        /"request_id":"[^"]+"/,
+        '"request_id":""',
+      ),
+    });
+    const tokens: [string, string | null, BootstrapClaimResponse][] = [
+      ["no token", null, binding],
+      ["an unknown token", "wsc_nope", binding],
+      ["a revoked token", revoked.session_credential, revoked],
+      ["the bootstrap nonce", nonce, binding],
+      ["a token on another binding", binding.session_credential, revoked],
+    ];
+    for (const [what, token, of] of tokens) {
+      for (const extra of [{}, { unknown_field: true }]) {
+        const polled = await said(
+          await post("pending-control", token, {
+            ...scope(of),
+            answers_after: 0,
+            ...extra,
+          }),
+        );
+        const nextInput = await said(
+          await post("next-input", token, {
+            ...scope(of),
+            wait_ms: 0,
+            ...extra,
+          }),
+        );
+        expect({ what, extra, ...polled }).toEqual({
+          what,
+          extra,
+          ...nextInput,
+        });
+        expect(polled.status).not.toBe(200);
+      }
+    }
+    // A body that will not parse, under a token that holds, is a bad request.
+    expect(
+      await errorOf(
+        await post("pending-control", binding.session_credential, {
+          ...scope(binding),
+          answers_after: 0,
+          unknown_field: true,
+        }),
+      ),
+    ).toEqual({ status: 400, code: "BAD_REQUEST" });
+  });
 });

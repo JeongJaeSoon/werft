@@ -8,7 +8,11 @@ import type {
   PendingControlResult,
   WorkerPendingStore,
 } from "../sessions/ports/pending-requests.ts";
-import type { WorkerFence } from "./ports/worker-unit-of-work.ts";
+import type {
+  WorkerFence,
+  WorkerTokenHash,
+} from "./ports/worker-unit-of-work.ts";
+import { fenceOf } from "./worker-gateway-heartbeat.ts";
 
 /**
  * A turn polls every second whether or not anything waits, and the fenced
@@ -22,16 +26,41 @@ export async function pollPendingControl(
   store: WorkerPendingStore,
   fence: WorkerFence,
   request: PendingControlRequest,
+  // The question was already put by quietPoll and found something.
+  asked = false,
 ): Promise<PendingControlResult> {
   const input = pendingControlInputOf(fence, request);
-  const reports =
-    input.settled.length > 0 ||
-    input.delivered !== undefined ||
-    request.attached !== undefined;
-  if (!reports && !(await store.pendingControlDue(input))) {
+  if (!asked && !reports(request) && !(await store.pendingControlDue(input))) {
     return { outcome: "ok", answers: [], control: null };
   }
   return store.pendingControlAtomic(input);
+}
+
+/**
+ * The same question, with the poll's bearer token judged in it, so a poll
+ * with nothing to hand over borrows one connection for one statement. True
+ * is an empty answer; anything else (a token or fence that would be refused,
+ * something to hand over) goes to authenticate and pollPendingControl,
+ * which answer it as they always did.
+ */
+export function quietPoll(
+  store: WorkerPendingStore,
+  tokenHash: WorkerTokenHash,
+  request: PendingControlRequest,
+): Promise<boolean> {
+  if (reports(request)) return Promise.resolve(false);
+  return store.pendingControlQuiet({
+    ...pendingControlInputOf(fenceOf(request), request),
+    tokenHash,
+  });
+}
+
+function reports(request: PendingControlRequest): boolean {
+  return (
+    (request.settled?.length ?? 0) > 0 ||
+    request.delivered !== undefined ||
+    request.attached !== undefined
+  );
 }
 
 /** A pending-control poll as the store takes it. */
