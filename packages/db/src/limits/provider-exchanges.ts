@@ -824,18 +824,22 @@ export type EndedAttemptExchange = {
  * has ended (exited or lost): the oldest lease first, at most `limit`. With
  * `exchangeId`, that row alone, locked unless another transaction holds it,
  * for a caller that judges it again under the exchange's lock. A call of an
- * attempt still running is left: it may yet stream and report.
+ * attempt still running is left: it may yet stream and report. With each,
+ * the operator's rates on its session's connection as it is now.
  */
 export async function endedAttemptExchanges(
   db: Database,
   input: { limit: number; exchangeId?: string },
-): Promise<EndedAttemptExchange[]> {
+): Promise<(EndedAttemptExchange & { rates: ModelRateBook })[]> {
   const query = db
     .select({
       exchangeId: providerExchanges.exchangeId,
       sessionId: providerExchanges.sessionId,
       attemptId: providerExchanges.attemptId,
       reserve: providerExchanges.reserve,
+      rates: connectionRatesColumn(
+        sql`(SELECT ${sessions.runtimeSpec} -> 'connection' ->> 'id' FROM ${sessions} WHERE ${sessions.id} = ${providerExchanges.sessionId})`,
+      ),
     })
     .from(providerExchanges)
     .where(

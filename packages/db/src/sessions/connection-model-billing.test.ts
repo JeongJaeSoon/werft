@@ -36,6 +36,7 @@ import {
   users,
   workspaces,
 } from "../schema.ts";
+import { settleEndedAttemptExchanges } from "./ended-attempt-exchanges.ts";
 import { createPostgresInstallationSettingsStore } from "./installation-settings.ts";
 import { createPostgresSettingsDocumentStore } from "./settings-document.ts";
 
@@ -895,6 +896,64 @@ describe("a call of a model the operator gave rates", () => {
       pricedBy: "table",
       priceVersion: PRICE_VERSION,
     });
+  });
+
+  test("an open on a budget account holds the reserve the rates price there, $1.25 + $0.20, and the same open again replays it", async () => {
+    await rated("lite-rated", "public");
+    const who = await sessionOn("lite-rated", false);
+    const ledger = createProviderExchangeLedger(db, {
+      admits: async () => admitsReservations({ costUsd: 25, tokens: null }),
+    });
+    const budget: BudgetChoice = {
+      rootKind: "user",
+      owner: { kind: "user", userId: owner.userId },
+    };
+    const open = {
+      exchangeId: randomUUID(),
+      ...who,
+      reserve: callU(UNLISTED),
+      budget,
+    };
+    expect(await ledger.open(open)).toEqual({ outcome: "created" });
+    const held = async () =>
+      db
+        .select({ costUsd: budgetReservations.costUsd })
+        .from(budgetReservations)
+        .where(eq(budgetReservations.callId, open.exchangeId));
+    expect(await held()).toEqual([{ costUsd: 1.45 }]);
+    expect(await ledger.open(open)).toEqual({ outcome: "open" });
+    expect(await held()).toEqual([{ costUsd: 1.45 }]);
+  });
+
+  test("a dry run of an ended attempt's call prices it at the rates, not as a model nothing prices", async () => {
+    await rated("lite-rated", "public");
+    const who = await sessionOn("lite-rated", false);
+    const exchangeId = await opened(who, UNLISTED);
+    await db
+      .update(attempts)
+      .set({ state: "exited" })
+      .where(eq(attempts.id, who.attemptId));
+    await db
+      .update(providerExchanges)
+      .set({ leaseExpiresAt: new Date("2000-01-01T00:00:00Z") })
+      .where(eq(providerExchanges.exchangeId, exchangeId));
+    // A quarter of the reserve's million input tokens at $0.50, no output.
+    expect(
+      await settleEndedAttemptExchanges(db, { limit: 10, dryRun: true }),
+    ).toEqual([
+      {
+        exchangeId,
+        ...who,
+        usage: {
+          ...callU(UNLISTED),
+          inputTokens: 250_000,
+          outputTokens: 0,
+          estimated: true,
+        },
+        costUsd: 0.125,
+        pricedBy: "admin",
+      },
+    ]);
   });
 
   test("the settings a catalog is built from carry the rates as numbers, with when they were set", async () => {

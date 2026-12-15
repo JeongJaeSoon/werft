@@ -636,17 +636,6 @@ export function createPostgresCallLedger(
           .from(budgetReservations)
           .where(eq(budgetReservations.callId, input.callId));
         const unmetered = reservation?.unmetered ?? false;
-        if (call.state === "settled") {
-          return Bun.deepEquals(call.usage, input.usage)
-            ? {
-                outcome: "already_settled",
-                costUsd: call.costUsd ?? 0,
-                unmetered,
-                model: call.model,
-                pricedBy: call.pricedBy,
-              }
-            : { outcome: "conflict" };
-        }
         const [connection] = await tx
           .select({
             ...connectionNetworkColumns(sql`${conversationCalls.connectionId}`),
@@ -656,6 +645,22 @@ export function createPostgresCallLedger(
           })
           .from(conversationCalls)
           .where(eq(conversationCalls.id, input.callId));
+        // A replay of a call an older image settled, which stored nothing of
+        // what priced it, carries the rates the gateway reads the answer by.
+        const replayRates =
+          call.pricedBy === null ? { rates: connection?.rates ?? {} } : {};
+        if (call.state === "settled") {
+          return Bun.deepEquals(call.usage, input.usage)
+            ? {
+                outcome: "already_settled",
+                costUsd: call.costUsd ?? 0,
+                unmetered,
+                model: call.model,
+                pricedBy: call.pricedBy,
+                ...replayRates,
+              }
+            : { outcome: "conflict" };
+        }
         const priced = unmetered
           ? { costUsd: 0, pricedBy: "unmetered" as const }
           : input.priceFor({
@@ -706,6 +711,7 @@ export function createPostgresCallLedger(
             unmetered,
             model: call.model,
             pricedBy: call.pricedBy,
+            ...replayRates,
           };
         }
         // Bound and not settled is in flight or timed out, its end unknown or

@@ -2861,7 +2861,7 @@ export function createWorkerGateway(deps: {
             pricedBy:
               result.pricedBy ??
               chargeSettledUsage(report.usage, {
-                unmetered: result.unmetered,
+                ...result,
                 network: "public",
                 requestModel: result.model,
               }).pricedBy,

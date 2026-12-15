@@ -603,9 +603,11 @@ describe("a conversation call and a model of unknown price, by account and month
       .update(conversationCalls)
       .set({ pricedBy: null })
       .where(eq(conversationCalls.id, call.callId));
+    // With the rates on its connection, none here, to read it by.
     expect(await report("unknown")).toMatchObject({
       outcome: "already_settled",
       pricedBy: null,
+      rates: {},
     });
   });
 });

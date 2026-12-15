@@ -4034,12 +4034,8 @@ export async function recordProviderUsageIn(
     input,
   );
   const priced = input.priceFor(reserved);
-  const priceVersion =
-    input.priceVersion === undefined
-      ? undefined
-      : priced.pricedBy === "admin"
-        ? priceVersionOf(priced)
-        : input.priceVersion;
+  const priceVersion = input.priceVersion && priceVersionOf(priced);
+  const tokens = reservationTokens(input.usage);
   // What makes two reports the same call. The price is left out: it
   // may have moved between them.
   const call = {
@@ -4109,7 +4105,7 @@ export async function recordProviderUsageIn(
     }
     const ledger = await settleProviderExchange(tx, {
       ...input,
-      actual: { costUsd, tokens: reservationTokens(input.usage) },
+      actual: { costUsd, tokens },
     });
     return {
       outcome: "replayed",
@@ -4126,10 +4122,7 @@ export async function recordProviderUsageIn(
     .where(eq(sessions.id, input.sessionId));
   const ledger = await settleProviderExchange(tx, {
     ...input,
-    actual: {
-      costUsd: inserted.costUsd,
-      tokens: reservationTokens(input.usage),
-    },
+    actual: { costUsd: inserted.costUsd, tokens },
   });
   return {
     outcome: "recorded",

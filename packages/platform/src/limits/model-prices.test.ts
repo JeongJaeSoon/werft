@@ -1802,6 +1802,55 @@ describe("a settlement by the operator's own rates", () => {
     ).toBeCloseTo(6.1, 9);
   });
 
+  describe("a cache part given below the floor the changelog names", () => {
+    const given = (parts: Record<string, string>) =>
+      storedModelRates({
+        [OWN]: {
+          billing: "per_token",
+          rates: { input: "1", output: "2", ...parts },
+          changed_at: SET_AT,
+        },
+      });
+    const writes = (short: number, long: number): ProviderUsage => ({
+      ...nothing,
+      model: OWN,
+      cacheCreationInputTokens: short + long,
+      cacheCreation1hInputTokens: long,
+    });
+
+    test("a cache_write given below input is charged at input: 1M short writes at $1, not $0.20", () => {
+      expect(
+        priceProviderUsage(writes(1_000_000, 0), given({ cache_write: "0.2" }))
+          .costUsd,
+      ).toBeCloseTo(1, 9);
+    });
+
+    test("a cache_write_long given below cache_read is charged at cache_read: 1M long writes at $4, not $0.50", () => {
+      expect(
+        priceProviderUsage(
+          writes(0, 1_000_000),
+          given({ cache_read: "4", cache_write_long: "0.5" }),
+        ).costUsd,
+      ).toBeCloseTo(4, 9);
+    });
+  });
+
+  test("on a public endpoint an answer named by rates does not price a call whose asked-for model has none: no price", () => {
+    expect(priceSettledUsage(call(OWN), UNNAMED, "public", rates)).toEqual({
+      costUsd: 0,
+      pricedBy: "unknown",
+    });
+  });
+
+  test("an answer named constructor is a model no rates name, never a number from the object's prototype", () => {
+    expect(
+      priceSettledUsage(call("constructor"), OWN, "public", rates),
+    ).toEqual(byOwn);
+    expect(
+      priceSettledUsage(call("constructor"), "constructor", "public", rates),
+    ).toEqual({ costUsd: 0, pricedBy: "unknown" });
+  });
+
   describe("a gateway's name for a model, rates on that exact name", () => {
     // Each name holds the same rates as OWN: $0.70 on this call.
     const named = (model: string) =>
