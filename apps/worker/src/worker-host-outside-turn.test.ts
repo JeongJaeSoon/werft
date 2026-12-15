@@ -853,6 +853,8 @@ describe("WorkerHost checkpoints outside a turn", () => {
         // The person's input reaches the engine while that answer runs.
         { type: "await-input" },
         { type: "emit", message: costed(namelessResult, 0.5) },
+        // The model at work on turn 2, after the other answer's result.
+        { type: "delay", delayMs: 100 },
         { type: "emit", message: reply("turn 2") },
         { type: "emit", message: costed(resultMessage(SESSION_ID, 2), 1) },
         { type: "await-input" },
@@ -879,6 +881,11 @@ describe("WorkerHost checkpoints outside a turn", () => {
       ["1", "completed", 0.25],
       ["2", "completed", 0.75],
     ]);
+    // That result did not end turn 2's own time: what followed it is still
+    // the model's, not the wrap-up.
+    const phases = gateway.finalized[1]?.terminal.phases_ms;
+    expect(phases?.model).toBeGreaterThanOrEqual(90);
+    expect(phases?.wrap_up).toBeLessThan(90);
     expect(
       entries.flatMap((entry) =>
         entry.event === "worker.stopping" ? [entry.fields?.kind] : [],
