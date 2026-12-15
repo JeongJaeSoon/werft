@@ -42,6 +42,7 @@ export async function fetchBranchInstructions(
     instructionFiles: readonly string[];
     /** The egress proxy's credential routes, as `GitWorkspace` takes them. */
     egressTransport: string | null;
+    egressReportToken?: string | undefined;
   },
 ): Promise<PinnedInstructions | null> {
   const { repository } = input.descriptor;
@@ -54,6 +55,7 @@ export async function fetchBranchInstructions(
   const git: Git = (args, options = {}) =>
     runGit(args, {
       cwd: options.cwd ?? input.into,
+      egressReportToken: input.egressReportToken,
       extra: { env: { GIT_DIR: input.into } },
       network: options.network === true ? remote : null,
       overrides: [],

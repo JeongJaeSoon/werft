@@ -65,7 +65,7 @@ Admins configure these under **Settings > Workspace > Execution settings** (`PAT
 | Turn time (`MAX_TURN_SECONDS`) | `3600` | `1`–`604800`s | Stops at next tool as `interrupted(ran_long)` and queues continuation |
 | Stalled turn (`turn_stall_after_sec`) | `1800` | `60`–`604800`s | Ends turn as `failed(turn_stalled)` if silent |
 | Model request retries (`PROVIDER_MAX_RETRIES`) | `2` | `0`–`10` | Ends turn as `failed(api_error)` (`WORKER_PROVIDER_MAX_RETRIES` → `CLAUDE_CODE_MAX_RETRIES`) |
-| Idle worker (`worker_idle_sec` / `WORKER_IDLE_TIMEOUT_SEC`) | `1800` | `60`–`7200`s | Exits idle worker and releases slot |
+| Idle worker (`worker_idle_sec` / `WORKER_IDLE_TIMEOUT_SEC`) | `120` | `60`–`7200`s | Exits idle worker and releases slot |
 | Session cost (`SESSION_COST_LIMIT_USD`) | `25` | `> 0` to `1000000` USD | `BUDGET_EXCEEDED`, holds new turns and releases slot |
 | Session tokens (`SESSION_TOKEN_LIMIT`) | `0` (tokens not checked) | `0`–`9007199254740991` tokens | `BUDGET_EXCEEDED`, same handling as session cost |
 | Give-way threshold (`queue_owner_share_percent`) | `10` | `1`–`100`% | Owners above share yield slots first at turn end |
@@ -194,6 +194,7 @@ Overdue passes receive SIGTERM followed `10`s later by SIGKILL; reaching the con
 | `EXECUTION_K8S_IMAGE_PULL_SECRETS` | None | Comma-separated imagePullSecrets names |
 | `EXECUTION_K8S_WORKER_NODE_SELECTOR` | None | JSON object nodeSelector |
 | `EXECUTION_K8S_WORKER_TOLERATIONS` | None | JSON array tolerations |
+| `EXECUTION_K8S_WORKER_RUNTIME_CLASS` | None | Worker Pod `runtimeClassName` (values `worker.runtimeClassName`, [stronger isolation](/run-server/self-hosting/kubernetes#6-더-강한-격리gvisor-선택)) |
 | `EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB` | `1024` | Worker ephemeral-storage requests and limits (MiB) |
 | `EXECUTION_WORKSPACE_ENFORCED_BY_STORAGE` | `false` | Strictly `true` or `false`; operator declaration that storage enforces the requested size ([Storage](/run-server/self-hosting/reference/storage)) |
 | `SCHEDULER_NODE_CAPACITY_CHECK` | `false` | When `true`, warns at startup for nodes fitting `< 2` workers ([Capacity](/run-server/self-hosting/capacity#설치-때-노드-크기-경고선택)) |
@@ -335,7 +336,7 @@ Conversation runtime (`apps/worker/src/conversation/main.ts`) is a single proces
 | Variable | Readers | Default | Description |
 | --- | --- | --- | --- |
 | `CONVERSATION_RUNTIME_TOKEN` | api, conversation runtime | None | `>= 32`-char bearer for `/internal/conversation-runtime/*` only |
-| `CONVERSATION_RUNTIME_TOKEN_PREVIOUS` | api | None | Previous bearer during rotation (remove after rollout) |
+| `CONVERSATION_RUNTIME_TOKEN_PREVIOUS` | api | None | Previous bearer during rotation (remove after rollout). Once the api starts again, a value in neither variable is refused; put it back and start again to accept it |
 | `CONVERSATION_TURN_SOCKET` | api | `/tmp/werft-conversation-turns.sock` | Unix socket path for operator CLI |
 | `CONVERSATION_TOPICS_DIR` | conversation runtime | `/conversation` | tmpfs path for per-topic temp dirs (required) |
 | `CONVERSATION_STATUS_FILE` | conversation runtime | `/tmp/conversation-runtime-status.json` | Healthcheck status file (unhealthy past `200`s) |
