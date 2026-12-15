@@ -16,7 +16,7 @@ description: /v1 HTTP API のベース URL、認証ヘッダー、共通エラ�
 | 管理 API・承認回答 | `Cookie: __Host-werft_session=…` + `X-Requested-With: werft-web`（GET 以外） |
 
 - **エラー形式**: すべてのエラーは `{ "error": { "code", "message", "retryable", "request_id", "details" } }` を返します。同じリクエストの再送は `retryable: true` または `429`・`503`（`Retry-After` 秒待機後）のみ行います。
-- **冪等性とページネーション**: セッション API の全 `POST` に UUID の `Idempotency-Key` ヘッダーが必須です（同一キーで本文が異なると `409 IDEMPOTENCY_CONFLICT`）。一覧応答は `next_cursor` を次の `cursor` クエリに渡します。
+- **冪等性とページネーション**: セッションを変更するコマンド（セッション作成、メッセージ、回答、制御、復旧、push リクエストなど）の `POST` には UUID の `Idempotency-Key` ヘッダーが必須で、operation ごとに必要かはリファレンスのヘッダー欄で確認します（必須のリクエストで同一キーに異なる本文を送ると `409 IDEMPOTENCY_CONFLICT`）。一覧応答は `next_cursor` を次の `cursor` クエリに渡します。
 
 ## リファレンス一覧
 

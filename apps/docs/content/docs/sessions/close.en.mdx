@@ -183,6 +183,8 @@ Reference: [`POST /v1/sessions/{id}/recovery-decisions`](/reference/http-api/rec
 
 For a Slack task session in `recovery_required` whose execution stop is confirmed, if 14 days pass without activity or decision (always 14 days, not 7, even when task thresholds were reached; a human `abandon` resets the 14-day clock) or a post-task PR merges or closes with no open PR left, Werft records a system `abandon` (`recovery_decision` event, actor `{kind: system}`) and closes the session (`closed`), leaving the turn `outcome_unknown`. Any remaining workspace is kept for 14 days (`workspace_retained_until`, console **Workspace kept until …**) before reclamation.
 
+<a id="오래-쉬는-작업" />
+
 ## Dormant tasks
 
 Task sessions (started in Slack or promoted from DM) with a checkpoint covering the last turn have their workspace volume set aside without closing after 14 days without activity (7 days if task thresholds were reached; see `task.dormant_since` and console **Closing rules**). The session and thread stay open, and the next input brings the workspace back within seconds. Calling `resume` without sending input does not count as activity, so the workspace is set aside again once idle; `recovery_required` tasks follow the recovery close rules above instead.

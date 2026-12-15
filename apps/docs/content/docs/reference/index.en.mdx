@@ -16,7 +16,7 @@ This page gives SDK and HTTP API developers a quick reference to the Werft `/v1`
 | Admin API and approval answers | `Cookie: __Host-werft_session=…` + `X-Requested-With: werft-web` (non-GET) |
 
 - **Errors**: Every error returns `{ "error": { "code", "message", "retryable", "request_id", "details" } }`. Retry the exact same request only when `retryable` is `true` or on `429`/`503` (after waiting `Retry-After` seconds).
-- **Idempotency and pagination**: Every session `POST` requires a UUID `Idempotency-Key` header (reusing a key with a different body returns `409 IDEMPOTENCY_CONFLICT`). List endpoints return `next_cursor` to pass as the `cursor` query parameter.
+- **Idempotency and pagination**: `POST` commands that change a session (create, message, answer, control, recovery, push request, and so on) require a UUID `Idempotency-Key` header; check each operation's header column in the reference to see whether it is needed (for a required one, reusing a key with a different body returns `409 IDEMPOTENCY_CONFLICT`). List endpoints return `next_cursor` to pass as the `cursor` query parameter.
 
 ## Where to go next
 

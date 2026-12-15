@@ -248,6 +248,7 @@ OpenAPI: [`closeSession`](/reference/http-api/session-control/closeSession), [`t
 | Aspect | `close` | `terminate` | `recovery close` |
 | --- | --- | --- | --- |
 | Path | `POST …/close` | `POST …/terminate` | `POST …/recovery-decisions` (`decision: "close"`) |
+| When to use | Close a session that has finished its work | Take down at once an execution that runs away or must stop | An operator ends a session that cannot be recovered |
 | Scope | `sessions:control` | `sessions:control` | `sessions:recover` |
 | Accepted states | `active`, `paused`, resumable `stopped` | Everything except `closed` | `recovery_required`, `stopping`, non-resumable `stopped` |
 | Active turn | Finishes and commits checkpoint | Killed (`outcome_unknown` possible) | Already stopped |

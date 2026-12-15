@@ -183,6 +183,8 @@ curl -sS "$API/v1/receipts/$RID" -H "Authorization: Bearer $KEY" | jq '{operatio
 
 Slack で開始した作業セッションが `recovery_required` で実行停止が確認された後、14 日間動きや判断がないか（作業の基準値に達していても 7 日ではなく 14 日、人が `abandon` を選ぶと 14 日を再計測）、作業化後の PR がマージまたは未マージのまま閉じて開いている PR がなくなると、Werft がシステム `abandon`（`recovery_decision` イベント、actor `{kind: system}`）を記録して `closed` にします（`outcome_unknown` は維持）。残っていた作業スペースは 14 日間保管（`workspace_retained_until`、コンソール **作業スペースは…まで保管します**）された後回収されます。
 
+<a id="오래-쉬는-작업" />
+
 ## 長時間休止中の作業
 
 Slack の作業セッションや DM から移行した作業は、最終ターンが checkpoint に保存された状態で 14 日間（作業の基準値に達した場合は 7 日間）動きがないと、閉じずに作業スペースのボリュームだけ寝かせます（`task.dormant_since`、コンソール **終了条件**）。セッションとスレッド連携は開いたままで、次の入力で数秒以内に復元します。`resume` だけでは活動とみなされずアイドル後に再び寝かせられ、`recovery_required` の作業は上の復旧ルールに従って閉じます。

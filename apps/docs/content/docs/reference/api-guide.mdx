@@ -248,6 +248,7 @@ OpenAPI: [`closeSession`](/reference/http-api/session-control/closeSession), [`t
 | 항목 | `close` | `terminate` | `recovery close` |
 | --- | --- | --- | --- |
 | 경로 | `POST …/close` | `POST …/terminate` | `POST …/recovery-decisions` (`decision: "close"`) |
+| 쓰는 때 | 할 일을 마친 세션을 닫는다 | 폭주하거나 멈춰야 하는 실행을 당장 내린다 | 복구할 수 없는 세션을 운영자가 끝낸다 |
 | scope | `sessions:control` | `sessions:control` | `sessions:recover` |
 | 대상 상태 | `active`, `paused`, 재개 가능 `stopped` | `closed` 제외 전부 | `recovery_required`, `stopping`, 재개 불가 `stopped` |
 | 실행 중 턴 | 끝까지 돌고 checkpoint 확정 | 즉시 종료(`outcome_unknown` 가능) | 이미 멈춘 세션 대상 |

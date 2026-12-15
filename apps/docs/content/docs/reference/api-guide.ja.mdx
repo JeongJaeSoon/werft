@@ -248,6 +248,7 @@ OpenAPI: [`closeSession`](/reference/http-api/session-control/closeSession), [`t
 | 項目 | `close` | `terminate` | `recovery close` |
 | --- | --- | --- | --- |
 | パス | `POST …/close` | `POST …/terminate` | `POST …/recovery-decisions`（`decision: "close"`） |
+| いつ使うか | 作業を終えたセッションを閉じる | 暴走した、または止めるべき実行を今すぐ落とす | 運営者が復旧できないセッションを終える |
 | scope | `sessions:control` | `sessions:control` | `sessions:recover` |
 | 対象状態 | `active`、`paused`、再開可能な `stopped` | `closed` 以外すべて | `recovery_required`、`stopping`、再開不可な `stopped` |
 | 実行中ターン | 完了まで待ち checkpoint 確定 | 即時終了（`outcome_unknown` あり） | 停止済みセッション対象 |
