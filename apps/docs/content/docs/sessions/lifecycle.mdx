@@ -216,6 +216,23 @@ curl -sS "$API/v1/usage/summary?scope=me&since=2026-10-01&group_by=agent" -H "Au
 
 공개 채널 답은 workspace admin과 해당 에이전트 관리자에게만 보이고, 비공개 채널·DM은 홈 대신 **대화** 탭에서 확인한다. 대화 탭 상단의 **개인 대화** 스위치는 누구나 상태를 보고 관리자만 켜고 끈다. 대화 탭 상세에서 비공개 채널·DM 본문과 판단 까닭은 참여자에게만 보이며(비참여자에게는 "이 대화의 내용은 참여한 사람만 볼 수 있습니다", 도구 이름은 관리자에게 표시), Slack 원문은 Werft에 저장하지 않아 필요 시 Slack에서 읽거나 링크만 제공한다.
 
+## 지켜보는 일 [#follow-ups]
+
+에이전트가 Slack 스레드에서 나중에 다시 보기로 걸어 둔 리마인드는 에이전트 상세 **대화** 탭의 **지켜보는 일** 구역에 모인다(스레드마다 열린 리마인드는 최대 하나). 본인이 볼 수 있는 대화의 일만 표시되며, 비공개 채널의 메모는 그 채널에 있는 사람만 본다. 현재 깨우는 단계는 판단 결과만 서버 로그에 남기고 에이전트를 실제로 깨우지는 않는다.
+
+1. 에이전트 상세 **대화** 탭을 열어 **지켜보는 일** 구역으로 이동한다.
+2. **열린 것**과 **끝난 것**을 전환해 상태를 본다. **열린 것**에는 줄마다 **메모**(상태 **지켜보는 중**), **다음 리마인드**, **청한 사람**, **스레드**(**Slack 스레드** 링크)가 나오고, **끝난 것**에는 **어떻게 끝났나**(`woken`·`cancelled`·`replaced`·`dropped`와 사유), **끝난 때**, **청한 사람**, **스레드**가 나온다.
+3. 열린 리마인드를 멈추려면 해당 줄의 **끄기**를 누른다. **끄기**는 해당 에이전트 관리자(`routine.manage`)와 처음 청한 Werft 사용자만 할 수 있다.
+
+API는 웹 로그인 세션(`WEB` 헤더, [에이전트 만들기](/agents/create#로그인))으로 호출하며 API 키는 거절된다. `GET /v1/agents/{id}/follow-ups`는 `state=pending` 또는 `state=ended`로 거르고 `cursor`·`next_cursor`로 다음 쪽을 읽으며 `pending_count`를 함께 돌려준다. `POST /v1/agents/{id}/follow-ups/{follow_up_id}/cancel`은 리마인드를 `cancelled`(`end_reason: "cancelled_by_person"`)로 끝내고 메모를 비운다(이미 끝난 리마인드는 그대로 반환하며 `receipt_id`는 `null`).
+
+```bash
+curl -sS "$API/v1/agents/$AID/follow-ups?state=pending" "${WEB[@]}" \
+  | jq '{pending_count, items: [.items[] | {id, due_at, note, withheld, url: .slack_thread.url}]}'
+curl -sS -X POST "$API/v1/agents/$AID/follow-ups/$FID/cancel" "${WEB[@]}" \
+  | jq '{state: .follow_up.state, receipt_id}'
+```
+
 ## 막은 주소
 
 egress proxy가 허용 목록에 없는 연결을 막으면 세션 기록에 `막은 주소: api.example.com:443 (허용 목록에 없음)`이 남는다. `host:port`만 기록하고 경로나 본문은 남기지 않는다. 같은 턴의 중복 호출과 같은 실행 시도(attempt) 안 5초 캐시 내 재시도는 합쳐지며, 시도 하나당 최대 50개까지 기록된다.

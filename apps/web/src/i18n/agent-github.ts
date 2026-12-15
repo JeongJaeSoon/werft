@@ -55,7 +55,7 @@ export const agentGitHubKo = {
   "agentGitHub.stale":
     "다른 곳에서 GitHub 설정이 바뀌어 이 변경은 저장할 수 없습니다. 버리고 새로 읽으세요.",
   "agentGitHub.legacy":
-    "이 에이전트에는 저장한 GitHub 설정이 아직 없습니다. 지금은 활성 릴리스의 설정(없으면 워크스페이스가 허용하는 저장소 전체)으로 동작하고, 저장하면 이후 세션부터 아래 설정을 씁니다.",
+    "이 에이전트에는 저장한 GitHub 설정이 아직 없습니다. 그동안은 지금 설정의 GitHub 값(없으면 워크스페이스가 허용하는 저장소 전체)으로 동작하고, 저장하면 이후 세션부터 아래 설정을 씁니다.",
   "agentGitHub.repositoriesHint":
     '이 에이전트가 쓸 GitHub 저장소를 켭니다. 켜고 끄는 즉시 저장되고, 처음 켜면 나머지 GitHub 설정도 지금 적용 중인 값으로 함께 저장됩니다. 켠 저장소는 붙인 저장소 목록을 가진 세션(에이전트 설정으로 도는 세션)이면 실행 중에도 붙일 수 있고, 그 밖의 세션(release로 도는 세션)은 다음 세션부터 씁니다. 끈 저장소는 진행 중인 세션에서도 바로 쓸 수 없습니다. 토큰은 켠 저장소 하나로만 좁혀 발급합니다. 자세한 내용은 문서 GitHub 연동의 "세션 도중 저장소 붙이기"를 보세요.',
   "agentGitHub.repositoriesNone":
@@ -148,7 +148,7 @@ export const agentGitHubKo = {
   "agentGitHub.activity.set_agent_github.off": "GitHub 사용 끔",
   "agentGitHub.activity.set_agent_github.settings": "GitHub 설정 저장",
   "agentGitHub.activity.create_agent_release": "GitHub 설정을 바꾼 릴리스",
-  "agentGitHub.activity.activate_agent": "GitHub 설정을 바꾼 활성화",
+  "agentGitHub.activity.activate_agent": "GitHub 설정을 바꾼 설정 전환",
   "agentGitHub.activity.mint_github_token": "토큰 발급",
   "agentGitHub.activity.mint_github_token.failed": "토큰 거절",
   "agentGitHub.activity.dispatch_workflow": "워크플로 실행",
@@ -255,7 +255,7 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.stale":
     "The GitHub settings changed elsewhere, so these changes cannot be saved. Discard them and reload.",
   "agentGitHub.legacy":
-    "This agent has no saved GitHub settings yet. It runs on the active release's settings (every repository the workspace allows, if none). Saving makes later sessions use the settings below.",
+    "This agent has no saved GitHub settings yet. It runs on the current settings' GitHub values (every repository the workspace allows, if none). Saving makes later sessions use the settings below.",
   "agentGitHub.repositoriesHint":
     'Turn on the GitHub repositories this agent may use. A switch saves as soon as you flip it, and the first one you turn on also saves the other GitHub settings as they currently apply. A repository you turn on can be attached mid-run in a session that has an attached-repository list (one that runs on the agent settings); any other session (one that runs on a release) uses it from the next session. One you turn off is refused in running sessions too. Each token is narrowed to a single enabled repository. See "Attaching a repository mid-session" in the GitHub integration docs.',
   "agentGitHub.repositoriesNone":
@@ -351,7 +351,7 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.activity.create_agent_release":
     "Release with changed GitHub settings",
   "agentGitHub.activity.activate_agent":
-    "Activation that changed GitHub settings",
+    "Settings switch that changed GitHub settings",
   "agentGitHub.activity.mint_github_token": "Token issued",
   "agentGitHub.activity.mint_github_token.failed": "Token refused",
   "agentGitHub.activity.dispatch_workflow": "Workflow run",
@@ -461,7 +461,7 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.stale":
     "別の場所で GitHub の設定が変わったため、この変更は保存できません。破棄して読み込み直してください。",
   "agentGitHub.legacy":
-    "このエージェントにはまだ保存された GitHub の設定がありません。有効なリリースの設定(なければワークスペースが許可するすべてのリポジトリ)で動きます。保存すると、以降のセッションは以下の設定を使います。",
+    "このエージェントにはまだ保存された GitHub の設定がありません。現在の設定の GitHub の値(なければワークスペースが許可するすべてのリポジトリ)で動きます。保存すると、以降のセッションは以下の設定を使います。",
   "agentGitHub.repositoriesHint":
     "このエージェントが使う GitHub リポジトリをオンにします。スイッチは切り替えるとすぐ保存され、最初にオンにしたときは残りの GitHub 設定も今適用中の値で一緒に保存されます。オンにしたリポジトリは、付けたリポジトリの一覧を持つセッション(エージェントの設定で動くセッション)なら実行中でも付けられ、それ以外のセッション(リリースで動くセッション)は次のセッションから使われます。オフにしたリポジトリは実行中のセッションでもすぐ使えなくなります。トークンはオンのリポジトリ 1 つに絞って発行します。詳しくはドキュメント GitHub 連携の「セッションの途中でリポジトリを付ける」を参照してください。",
   "agentGitHub.repositoriesNone":
@@ -555,7 +555,7 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.activity.set_agent_github.off": "GitHub をオフ",
   "agentGitHub.activity.set_agent_github.settings": "GitHub 設定を保存",
   "agentGitHub.activity.create_agent_release": "GitHub 設定を変えたリリース",
-  "agentGitHub.activity.activate_agent": "GitHub 設定を変えた有効化",
+  "agentGitHub.activity.activate_agent": "GitHub 設定を変えた設定の切り替え",
   "agentGitHub.activity.mint_github_token": "トークン発行",
   "agentGitHub.activity.mint_github_token.failed": "トークン拒否",
   "agentGitHub.activity.dispatch_workflow": "ワークフロー実行",

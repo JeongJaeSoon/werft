@@ -65,7 +65,7 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
 | ターンの時間（`MAX_TURN_SECONDS`） | `3600` | `1`–`604800` 秒 | 次のツール前で `interrupted(ran_long)` となり新 `queued` ターンへ継続 |
 | 止まったターン（`turn_stall_after_sec`） | `1800` | `60`–`604800` 秒 | モデル・ツール出力がなければ `failed(turn_stalled)` |
 | モデル呼び出しの再試行（`PROVIDER_MAX_RETRIES`） | `2` | `0`–`10` 回 | 尽きると `failed(api_error)`（`WORKER_PROVIDER_MAX_RETRIES` → `CLAUDE_CODE_MAX_RETRIES`） |
-| 休んでいる worker（`worker_idle_sec` / `WORKER_IDLE_TIMEOUT_SEC`） | `1800` | `60`–`7200` 秒 | 入力のない worker を終了してスロット返却 |
+| 休んでいる worker（`worker_idle_sec` / `WORKER_IDLE_TIMEOUT_SEC`） | `120` | `60`–`7200` 秒 | 入力のない worker を終了してスロット返却 |
 | セッションの費用（`SESSION_COST_LIMIT_USD`） | `25` | `0` 超 `1000000` 以下 USD | `BUDGET_EXCEEDED`、新ターン保留・スロット返却 |
 | セッションのトークン（`SESSION_TOKEN_LIMIT`） | `0`（トークン数は見ない） | `0`–`9007199254740991` トークン | `BUDGET_EXCEEDED`、セッション費用と同様 |
 | 先に譲る基準（`queue_owner_share_percent`） | `10` | `1`–`100`% | 基準超過の所有者がスロット不足時にターン末で優先譲与 |
@@ -194,6 +194,7 @@ scheduler・reconciler・slack ループの周期と期限はコード固定で�
 | `EXECUTION_K8S_IMAGE_PULL_SECRETS` | なし | カンマ区切りの imagePullSecrets 名 |
 | `EXECUTION_K8S_WORKER_NODE_SELECTOR` | なし | JSON object 形式の nodeSelector |
 | `EXECUTION_K8S_WORKER_TOLERATIONS` | なし | JSON array 形式の tolerations |
+| `EXECUTION_K8S_WORKER_RUNTIME_CLASS` | なし | worker Pod の `runtimeClassName`（values `worker.runtimeClassName`、[より強い隔離](/run-server/self-hosting/kubernetes#6-더-강한-격리gvisor-선택)） |
 | `EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB` | `1024` | worker ephemeral-storage の requests・limits（MiB） |
 | `EXECUTION_WORKSPACE_ENFORCED_BY_STORAGE` | `false` | `true`・`false` のみ許可；ストレージ強制の運用者宣言（[ストレージ](/run-server/self-hosting/reference/storage)） |
 | `SCHEDULER_NODE_CAPACITY_CHECK` | `false` | `true` で起動時に worker `2` 基未満ノードを警告（[容量計画](/run-server/self-hosting/capacity#설치-때-노드-크기-경고선택)） |
@@ -335,7 +336,7 @@ EGRESS_PRIVATE_ALLOWLIST=api:3200,host.docker.internal:3200,api:4319
 | 変数 | 参照元 | 既定値 | 説明 |
 | --- | --- | --- | --- |
 | `CONVERSATION_RUNTIME_TOKEN` | api, 会話ランタイム | なし | 最小 `32` 文字 bearer（`/internal/conversation-runtime/*` 専用） |
-| `CONVERSATION_RUNTIME_TOKEN_PREVIOUS` | api | なし | トークン切替用の旧 bearer（切替完了後削除） |
+| `CONVERSATION_RUNTIME_TOKEN_PREVIOUS` | api | なし | トークン切替用の旧 bearer（切替完了後削除）。api を再起動すると両変数から外した値は拒否され、戻して再起動すると受け付ける |
 | `CONVERSATION_TURN_SOCKET` | api | `/tmp/werft-conversation-turns.sock` | 運用者 CLI 用 unix socket パス |
 | `CONVERSATION_TOPICS_DIR` | 会話ランタイム | `/conversation` | トピック別一時ディレクトリ tmpfs パス（必須） |
 | `CONVERSATION_STATUS_FILE` | 会話ランタイム | `/tmp/conversation-runtime-status.json` | healthcheck 状態ファイル（`200` 秒超で unhealthy） |

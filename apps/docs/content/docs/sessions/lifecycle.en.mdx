@@ -216,6 +216,23 @@ On web console Home, **Since your last visit** (`GET /v1/timeline`, web login on
 
 Public channel replies are visible only to workspace admins and that agent's admins. Private channels and DMs appear on the **Conversations** tab instead, where the **One-to-one conversations** toggle is visible to all and editable by admins. In detail views, private/DM text and reasoning are visible only to participants (non-participants see "Only the people in this conversation can see what was said", while admins still see read tool names); Slack text is never stored by Werft and is fetched on demand or linked to Slack.
 
+## Watching [#follow-ups]
+
+Reminders an agent sets to check a Slack thread again appear in the **Watching** section on the agent's **Conversations** tab (at most one open reminder per thread). You see items from conversations you can view, and a private channel's note is shown only to members of that channel. At present, the wake pass only records its decision in server logs and does not wake the agent in the thread yet.
+
+1. Open the agent's **Conversations** tab and go to the **Watching** section.
+2. Switch between **Open** and **Ended**. **Open** shows each row's **Note** (state **Watching**), **Next reminder**, **Asked by**, and **Thread** (**Slack thread** link). **Ended** shows **How it ended** (`woken`, `cancelled`, `replaced`, or `dropped`, plus reason), **Ended**, **Asked by**, and **Thread**.
+3. To cancel an open reminder, click **Turn off** on its row. Only managers of that agent (`routine.manage`) and the Werft user who originally asked can turn one off.
+
+Through the API, call these endpoints from a signed-in web session (`WEB` headers from [Create](/agents/create#log-in)); API keys are refused. `GET /v1/agents/{id}/follow-ups` filters with `state=pending` or `state=ended`, paginates with `cursor` and `next_cursor`, and includes `pending_count`. `POST /v1/agents/{id}/follow-ups/{follow_up_id}/cancel` ends the reminder as `cancelled` (`end_reason: "cancelled_by_person"`) and clears its note (an already-ended reminder is returned as is with `receipt_id: null`).
+
+```bash
+curl -sS "$API/v1/agents/$AID/follow-ups?state=pending" "${WEB[@]}" \
+  | jq '{pending_count, items: [.items[] | {id, due_at, note, withheld, url: .slack_thread.url}]}'
+curl -sS -X POST "$API/v1/agents/$AID/follow-ups/$FID/cancel" "${WEB[@]}" \
+  | jq '{state: .follow_up.state, receipt_id}'
+```
+
 ## Blocked destinations
 
 When the egress proxy blocks an unlisted host, the session log records `Blocked destination: api.example.com:443 (not on the allow list)` with `host:port` only (no path or payload). Duplicate blocks in the same turn or within the proxy's 5-second cache per attempt collapse into one entry, storing at most 50 entries per attempt.

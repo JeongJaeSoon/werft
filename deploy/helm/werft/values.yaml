@@ -458,6 +458,10 @@ worker:
   # A dedicated node group, e.g. with podPidsLimit set on its kubelet.
   nodeSelector: {}
   tolerations: []
+  # A RuntimeClass the cluster already has (gVisor's runsc, for one), named
+  # on worker Pods only; the chart does not create it. Empty: the node's
+  # default runtime.
+  runtimeClassName: ""
   cpus: 1
   # Requests equal limits on worker pods; sized so a resumed engine holding
   # a transcript at the 512 MiB checkpoint limit stays under half of it.
