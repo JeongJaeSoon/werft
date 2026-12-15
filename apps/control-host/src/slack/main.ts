@@ -267,6 +267,22 @@ export async function slackRoutineStep(
   }
 }
 
+/**
+ * The routines' step, then the outbox's: a run's line goes out in the pass
+ * that wrote it, and a setting either step could not read fails the pass
+ * once the outbox has gone, the outbox's own first.
+ */
+export async function slackRoutinesThenOutbox(
+  db: Database,
+  settings: ReturnType<typeof slackRoleSettings>,
+  logger: Pick<StructuredLogger, "info" | "warn">,
+  routines: () => Promise<RoutinePassResult>,
+  drain: Parameters<typeof slackOutboxPass>[3],
+): Promise<void> {
+  const routinesUnread = await slackRoutineStep(routines, logger);
+  await slackOutboxPass(db, settings, logger, drain, routinesUnread);
+}
+
 /** The inbox a pass drains. */
 export function slackInbox(
   db: Database,
@@ -908,9 +924,11 @@ export async function main(
     ) {
       logger.info("Slack mention turns pass", mentions);
     }
-    // Before the outbox too: a run's line goes out in the pass that wrote
-    // it. A step that fails is logged and leaves the answers their pass.
-    const routinesUnread = await slackRoutineStep(
+    // A routines' step that fails is logged and leaves the answers their pass.
+    await slackRoutinesThenOutbox(
+      db,
+      settings,
+      logger,
       () =>
         slackRoutineRuns({
           db,
@@ -922,12 +940,6 @@ export async function main(
           outbox,
           ...send,
         })({ limit: settings.batchSize, deadline }),
-      logger,
-    );
-    await slackOutboxPass(
-      db,
-      settings,
-      logger,
       (outboxSettings) =>
         drainSlackOutbox({
           outbox,
@@ -952,7 +964,6 @@ export async function main(
           dmOpenWait,
           ...outboxSettings,
         }),
-      routinesUnread,
     );
     return drain;
   } finally {

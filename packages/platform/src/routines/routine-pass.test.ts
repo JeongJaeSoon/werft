@@ -1093,6 +1093,44 @@ describe("runRoutinePass", () => {
     expect(world.runs.map((r) => r.state)).toEqual(["open", "ended"]);
   });
 
+  test("V6c: a pass that reaches its deadline after a run's session could not read a setting fails on it", async () => {
+    const unread = new InstallationConfigUnavailableError(
+      "session_cost_limit_usd",
+    );
+    const deadline = DUE + 1;
+    const staged = stage({
+      notice: "pending",
+      open: () => {
+        staged.world.nowMs = deadline;
+        throw unread;
+      },
+    });
+    const { world, deps, pass } = staged;
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1 });
+    // A run behind it the deadline leaves for the next pass.
+    world.runs.push({
+      ...(world.runs[0] as RoutineRunRecord),
+      id: crypto.randomUUID(),
+      scheduledAt: DUE + 1,
+      sessionId: crypto.randomUUID(),
+    });
+    world.turns = ["completed"];
+    world.notice = { ts: "1792800000.000100" };
+
+    expect(
+      await runRoutinePass(deps, {
+        limit: 10,
+        deadline,
+        now: () => world.nowMs,
+      }).then(
+        () => "ended",
+        (error) => error,
+      ),
+    ).toBe(unread);
+    expect(world.opened.length).toBe(1);
+    expect(world.runs.map((r) => r.state)).toEqual(["open", "open"]);
+  });
+
   test("N1: the session a run opens and the turn it hands over are asked as one routine: the recorded actor's routineId and the surface's routine_id are both the run's routine", async () => {
     const opens = stage();
     await opens.pass();

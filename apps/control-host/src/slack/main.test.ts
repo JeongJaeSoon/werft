@@ -25,6 +25,7 @@ import {
   slackRoleSettings,
   slackRoleStartup,
   slackRoutineStep,
+  slackRoutinesThenOutbox,
   slackSessionHandler,
   tellSlackRequester,
 } from "./main.ts";
@@ -356,6 +357,72 @@ describe("slackRoutineStep", () => {
           ({ opened: 1, skipped: 0, started: 1, ended: 0, failed: 0 }) as never,
       ),
     ).toEqual({ unread: null, warned: [] });
+  });
+});
+
+describe("slackRoutinesThenOutbox", () => {
+  async function run(saved: unknown, routinesUnread: Error) {
+    const client = await migratedPGlite();
+    try {
+      const db = drizzle(client, { schema }) as unknown as Database;
+      await createPostgresInstallationConfigStore(db).importValue(
+        "slack_close_links",
+        saved,
+      );
+      const drained: boolean[] = [];
+      const outcome = await slackRoutinesThenOutbox(
+        db,
+        slackRoleSettings({}),
+        createLogger({ sinks: [] }),
+        async () => {
+          throw routinesUnread;
+        },
+        async (settings) => {
+          drained.push(settings.closeLinks);
+          return {
+            enqueued: 0,
+            claimed: 0,
+            uncertain: 0,
+            linksClosed: 0,
+          } as never;
+        },
+      ).then(
+        () => "ended" as const,
+        (error: unknown) => error,
+      );
+      return { drained, outcome };
+    } finally {
+      await client.close();
+    }
+  }
+
+  test("V9: a setting the routines could not read still drains the outbox, then fails the pass on it", async () => {
+    const unread = new InstallationConfigUnavailableError(
+      "session_cost_limit_usd",
+    );
+    expect(await run(true, unread)).toEqual({
+      drained: [true],
+      outcome: unread,
+    });
+  });
+
+  test("any other failure of the routines drains the outbox and ends the pass", async () => {
+    expect(await run(true, new Error("the database went away"))).toEqual({
+      drained: [true],
+      outcome: "ended",
+    });
+  });
+
+  test("V7b: with a setting each step could not read, the pass fails on the outbox's", async () => {
+    const { drained, outcome } = await run(
+      { refused_env: "SLACK_ROLE_CLOSE_LINKS" },
+      new InstallationConfigUnavailableError("session_cost_limit_usd"),
+    );
+    expect(drained).toEqual([false]);
+    expect(outcome).toBeInstanceOf(InstallationConfigUnavailableError);
+    expect((outcome as InstallationConfigUnavailableError).key).toBe(
+      "slack_close_links",
+    );
   });
 });
 
