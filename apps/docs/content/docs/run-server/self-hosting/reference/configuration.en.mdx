@@ -65,7 +65,7 @@ Admins configure these under **Settings > Workspace > Execution settings** (`PAT
 | Turn time (`MAX_TURN_SECONDS`) | `3600` | `1`–`604800`s | Stops at next tool as `interrupted(ran_long)` and queues continuation |
 | Stalled turn (`turn_stall_after_sec`) | `1800` | `60`–`604800`s | Ends turn as `failed(turn_stalled)` if silent |
 | Model request retries (`PROVIDER_MAX_RETRIES`) | `2` | `0`–`10` | Ends turn as `failed(api_error)` (`WORKER_PROVIDER_MAX_RETRIES` → `CLAUDE_CODE_MAX_RETRIES`) |
-| Idle worker (`worker_idle_sec` / `WORKER_IDLE_TIMEOUT_SEC`) | `1800` | `60`–`7200`s | Exits idle worker and releases slot |
+| Idle worker (`worker_idle_sec` / `WORKER_IDLE_TIMEOUT_SEC`) | `120` | `60`–`7200`s | Exits idle worker and releases slot |
 | Session cost (`SESSION_COST_LIMIT_USD`) | `25` | `> 0` to `1000000` USD | `BUDGET_EXCEEDED`, holds new turns and releases slot |
 | Session tokens (`SESSION_TOKEN_LIMIT`) | `0` (tokens not checked) | `0`–`9007199254740991` tokens | `BUDGET_EXCEEDED`, same handling as session cost |
 | Give-way threshold (`queue_owner_share_percent`) | `10` | `1`–`100`% | Owners above share yield slots first at turn end |
