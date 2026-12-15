@@ -413,4 +413,71 @@ integration("a forward token's first questions on PostgreSQL", () => {
     expect(await refusals()).toEqual([]);
     expect(await answer(WORKER)).toBe("allow");
   }, 20_000);
+
+  test("a first allow waits on a fenced writer's session lock, holding nothing the writer takes next", async () => {
+    const { worker, attemptId, answer, start } = await forwarding({
+      egress_start_bind: true,
+    });
+    expect(await start(WORKER)).toEqual({ bound: true });
+    // A fenced write takes the session row, then the attempt row (lockFenceRows).
+    const writer: PoolClient = await pool.connect();
+    await writer.query("BEGIN");
+    let asked: Promise<string> | undefined;
+    let writerError: unknown = null;
+    try {
+      await writer.query("SELECT id FROM sessions WHERE id = $1 FOR UPDATE", [
+        worker.sessionId,
+      ]);
+      asked = answer(WORKER);
+      expect(await waitingOnLocks(1)).toBe(1);
+      try {
+        await writer.query("SELECT id FROM attempts WHERE id = $1 FOR UPDATE", [
+          attemptId,
+        ]);
+      } catch (error) {
+        writerError = error;
+      }
+    } finally {
+      await writer.query(writerError === null ? "COMMIT" : "ROLLBACK");
+      writer.release();
+    }
+    expect(String(writerError)).toBe("null");
+    expect(await asked).toBe("allow");
+  }, 20_000);
+
+  test("two first allows of one attempt queue on its row, and the attempt keeps the first one's time", async () => {
+    const { worker, attemptId, answer, start } = await forwarding({
+      egress_start_bind: true,
+    });
+    expect(await start(WORKER)).toEqual({ bound: true });
+    const next = await testWorkerGateway(asDb(), CATALOG).nextInput(
+      worker.principal,
+      worker.scope,
+    );
+    if (!next.input) throw new Error("no input delivered");
+    // Both read the attempt unmarked, then wait on its row. Were they not
+    // queued there, each would hold a share lock the other's write waits on.
+    const holder: PoolClient = await pool.connect();
+    await holder.query("BEGIN");
+    let asked: Promise<string[]> | undefined;
+    try {
+      await holder.query("SELECT id FROM attempts WHERE id = $1 FOR UPDATE", [
+        attemptId,
+      ]);
+      asked = Promise.all([answer(WORKER), answer(WORKER)]);
+      expect(await waitingOnLocks(2)).toBe(2);
+    } finally {
+      await holder.query("COMMIT");
+      holder.release();
+    }
+    expect(await asked).toEqual(["allow", "allow"]);
+    // The first allow marks the attempt, then its turn; the second keeps both.
+    const { rows } = await pool.query<{ kept: boolean }>(
+      `SELECT a.forward_allowed_at <= t.forward_allowed_at AS kept
+       FROM attempts a JOIN turns t ON t.attempt_id = a.id
+       WHERE a.id = $1`,
+      [attemptId],
+    );
+    expect(rows).toEqual([{ kept: true }]);
+  }, 20_000);
 });
