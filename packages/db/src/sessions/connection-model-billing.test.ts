@@ -12,6 +12,7 @@ import {
   parseSettingsDocument,
   SecretKey,
   type SettingsImportAdd,
+  settingsDocumentOf,
   type TeamActor,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -581,6 +582,232 @@ describe("no write makes a priced model cost nothing without the warning and a r
     const receipt = await importReceipt();
     expect(receipt).toMatchObject({ billing: "none" });
     expect(receipt).not.toHaveProperty("zeroed_models");
+  });
+});
+
+describe("an operator's own rates for a model no price table names", () => {
+  const RATES = { input: "1.5", output: "6", cache_read: "0.15" } as never;
+
+  test("are kept on the model with who and when and written in the receipt; a write without rates drops them, and its receipt keeps what it dropped", async () => {
+    await made("lite-internal", {
+      endpoint: RELAY,
+      network: "private",
+      models: [UNLISTED],
+    });
+    expect(
+      await store().setConnectionModelBilling(
+        "lite-internal",
+        { model: UNLISTED, billing: "per_token", rates: RATES },
+        owner,
+      ),
+    ).toEqual({
+      outcome: "done",
+      receiptId: expect.any(String),
+      zeroedModels: [],
+    });
+    expect(await overrides("lite-internal")).toEqual({
+      [UNLISTED]: {
+        billing: "per_token",
+        rates: { input: "1.5", output: "6", cache_read: "0.15" },
+        changed_by: owner.userId,
+        changed_at: expect.any(String),
+      },
+    });
+    const listed = await store().listRows("connection");
+    expect(
+      listed.find((row) => row.id === "lite-internal")?.billingOverrides,
+    ).toMatchObject({
+      [UNLISTED]: { rates: { input: "1.5", output: "6", cache_read: "0.15" } },
+    });
+
+    // The definition says per_token already: with no rates the setting goes.
+    await store().setConnectionModelBilling(
+      "lite-internal",
+      { model: UNLISTED, billing: "per_token" },
+      owner,
+    );
+    expect(await overrides("lite-internal")).toEqual({});
+    expect(await receiptsOf("set_connection_model_billing")).toEqual([
+      {
+        result: {
+          connection_id: "lite-internal",
+          model: UNLISTED,
+          billing: "per_token",
+          rates: { input: "1.5", output: "6", cache_read: "0.15" },
+          previous: "none",
+        },
+        by: owner.userId,
+      },
+      {
+        result: {
+          connection_id: "lite-internal",
+          model: UNLISTED,
+          billing: "per_token",
+          previous: "none",
+          previous_rates: { input: "1.5", output: "6", cache_read: "0.15" },
+        },
+        by: owner.userId,
+      },
+    ]);
+  });
+
+  test("an export names them under model_rates and not model_billing, and importing it on a new connection keeps them", async () => {
+    await made("lite-internal", {
+      endpoint: RELAY,
+      network: "private",
+      models: [UNLISTED, "claude-sonnet-5"],
+    });
+    await store().setConnectionModelBilling(
+      "lite-internal",
+      { model: UNLISTED, billing: "per_token", rates: RATES },
+      owner,
+    );
+    await store().setConnectionModelBilling(
+      "lite-internal",
+      { model: "claude-sonnet-5", billing: "none" },
+      owner,
+    );
+    const exported = await store().exportEntries();
+    const document = settingsDocumentOf(exported.entries, exported.last4);
+    const connection = document.connections["lite-internal"] as Record<
+      string,
+      unknown
+    >;
+    expect({
+      model_billing: connection.model_billing,
+      model_rates: connection.model_rates,
+    }).toEqual({
+      model_billing: { "claude-sonnet-5": "none" },
+      model_rates: {
+        [UNLISTED]: { input: "1.5", output: "6", cache_read: "0.15" },
+      },
+    });
+
+    // The same document on another id stands for a new installation's import.
+    const result = await store().importEntries(
+      parseSettingsDocument({
+        ...document,
+        connections: { "lite-copy": connection },
+      }),
+      { dryRun: false, actor: owner },
+    );
+    expect(result).toMatchObject({ outcome: "applied", conflicts: [] });
+    expect(await overrides("lite-copy")).toEqual({
+      "claude-sonnet-5": {
+        billing: "none",
+        changed_by: owner.userId,
+        changed_at: expect.any(String),
+      },
+      [UNLISTED]: {
+        billing: "per_token",
+        rates: { input: "1.5", output: "6", cache_read: "0.15" },
+        changed_by: owner.userId,
+        changed_at: expect.any(String),
+      },
+    });
+    expect((await receiptsOf("import_connection"))[0]?.result).toMatchObject({
+      connection_id: "lite-copy",
+      model_billing: { "claude-sonnet-5": "none" },
+      model_rates: {
+        [UNLISTED]: { input: "1.5", output: "6", cache_read: "0.15" },
+      },
+    });
+  });
+
+  test("the exported document imported again as it is changes nothing", async () => {
+    await made("lite-internal", {
+      endpoint: RELAY,
+      network: "private",
+      models: [UNLISTED],
+    });
+    await store().setConnectionModelBilling(
+      "lite-internal",
+      { model: UNLISTED, billing: "per_token", rates: RATES },
+      owner,
+    );
+    const before = await overrides("lite-internal");
+    const exported = await store().exportEntries();
+    const result = await store().importEntries(
+      parseSettingsDocument(
+        settingsDocumentOf(exported.entries, exported.last4),
+      ),
+      { dryRun: false, actor: owner },
+    );
+    expect(result).toMatchObject({
+      outcome: "applied",
+      add: [],
+      conflicts: [],
+      unchanged: ["connection:lite-internal"],
+    });
+    expect(await overrides("lite-internal")).toEqual(before);
+    expect(await receiptsOf("import_connection")).toEqual([]);
+  });
+
+  test("a model a document names in both model_billing (per_token) and model_rates keeps its rates", async () => {
+    const parsed = parseSettingsDocument({
+      version: 1,
+      connections: {
+        "lite-both": {
+          kind: "litellm",
+          endpoint: RELAY,
+          auth: { kind: "api_key", stored: true },
+          billing: "none",
+          models: [UNLISTED],
+          model_billing: { [UNLISTED]: "per_token" },
+          model_rates: {
+            [UNLISTED]: { input: "1.5", output: "6", cache_read: "0.15" },
+          },
+        },
+      },
+      repositories: {},
+    });
+    expect(
+      await store().importEntries(parsed, { dryRun: false, actor: owner }),
+    ).toMatchObject({ outcome: "applied", conflicts: [] });
+    expect(await overrides("lite-both")).toEqual({
+      [UNLISTED]: {
+        billing: "per_token",
+        rates: { input: "1.5", output: "6", cache_read: "0.15" },
+        changed_by: owner.userId,
+        changed_at: expect.any(String),
+      },
+    });
+  });
+
+  test("importing an older document with no model_rates leaves the connection's rates as they are", async () => {
+    await made("lite-internal", {
+      endpoint: RELAY,
+      network: "private",
+      models: [UNLISTED],
+    });
+    await store().setConnectionModelBilling(
+      "lite-internal",
+      { model: UNLISTED, billing: "per_token", rates: RATES },
+      owner,
+    );
+    const before = await overrides("lite-internal");
+    const exported = await store().exportEntries();
+    const document = settingsDocumentOf(exported.entries, exported.last4);
+    const { model_rates: _dropped, ...older } = document.connections[
+      "lite-internal"
+    ] as Record<string, unknown>;
+    const result = await store().importEntries(
+      parseSettingsDocument({
+        ...document,
+        connections: { "lite-internal": older },
+      }),
+      { dryRun: false, actor: owner },
+    );
+    expect(result).toMatchObject({
+      outcome: "applied",
+      add: [],
+      conflicts: [],
+      unchanged: ["connection:lite-internal"],
+    });
+    expect(await overrides("lite-internal")).toEqual(before);
+    expect(before).toMatchObject({
+      [UNLISTED]: { rates: { input: "1.5", output: "6", cache_read: "0.15" } },
+    });
   });
 });
 

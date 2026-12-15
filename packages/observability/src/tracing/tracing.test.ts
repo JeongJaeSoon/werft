@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { createHash, randomUUID } from "node:crypto";
 
 import { createLogger, MemoryLogSink } from "../index.ts";
 import { parseTracingSettings } from "./config.ts";
 import { createOtelTracer, type OtelTracer } from "./otel-tracer.ts";
-import { turnTraceId } from "./trace-id.ts";
+import { conversationTurnTraceId, turnTraceId } from "./trace-id.ts";
 import {
   currentSpanContext,
   formatTraceparent,
@@ -44,7 +45,7 @@ const HEX16 = /^[0-9a-f]{16}$/;
 
 describe("turnTraceId", () => {
   test("reproduces the design's test vector", () => {
-    expect(turnTraceId("00000000-0000-4000-8000-000000000001", 1)).toBe(
+    expect<string>(turnTraceId("00000000-0000-4000-8000-000000000001", 1)).toBe(
       "49195af5635b4ac7af24c52c73de7491",
     );
   });
@@ -53,6 +54,20 @@ describe("turnTraceId", () => {
     const a = turnTraceId("00000000-0000-4000-8000-000000000001", 1);
     expect(turnTraceId("00000000-0000-4000-8000-000000000002", 1)).not.toBe(a);
     expect(turnTraceId("00000000-0000-4000-8000-000000000001", 2)).not.toBe(a);
+  });
+});
+
+describe("conversationTurnTraceId", () => {
+  test("is the first 32 hex of the sha256 of its prefixed turn id, never a session turn's", () => {
+    const turnId = randomUUID();
+    const expected = createHash("sha256")
+      .update(`werft.conversation_turn:${turnId}`)
+      .digest("hex")
+      .slice(0, 32);
+    expect<string>(conversationTurnTraceId(turnId)).toBe(expected);
+    expect(conversationTurnTraceId(turnId)).toMatch(HEX32);
+    expect(conversationTurnTraceId(turnId)).not.toBe(turnTraceId(turnId, 1));
+    expect(conversationTurnTraceId(randomUUID())).not.toBe(expected);
   });
 });
 

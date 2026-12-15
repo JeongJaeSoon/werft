@@ -1,4 +1,4 @@
-import type { UserId } from "@werft-ai/contracts";
+import type { ModelRates, UserId } from "@werft-ai/contracts";
 import type { TeamActor } from "../../access-control/ports/team-store.ts";
 import type { ConnectionNetwork } from "../../catalog/index.ts";
 import type { ModelBilling } from "../../limits/index.ts";
@@ -142,13 +142,14 @@ export interface SettingsDocumentStore {
   ): Promise<SettingsConsoleResult>;
   /**
    * One listed model's charge, beside the definition as the models are: an
-   * entry the same as the definition's `billing` is dropped. The caller
+   * entry the same as the definition's `billing` with no `rates` is
+   * dropped, and a write without `rates` drops the model's rates. The caller
    * checked the value against the connection's network and the price data;
    * a model the connection no longer lists is `model_not_listed`.
    */
   setConnectionModelBilling(
     id: string,
-    set: { model: string; billing: ModelBilling },
+    set: { model: string; billing: ModelBilling; rates?: ModelRates },
     actor: TeamActor,
   ): Promise<SettingsConsoleResult>;
   /** For a repository: removed. Never undone; the id stays taken. */
@@ -191,6 +192,8 @@ export type SettingsRow = {
  */
 export type StoredModelBilling = {
   billing: ModelBilling;
+  /** The operator's own rates, only beside `per_token`. */
+  rates?: ModelRates;
   changed_by: UserId | null;
   changed_at: string;
 };

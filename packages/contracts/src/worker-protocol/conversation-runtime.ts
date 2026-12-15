@@ -22,8 +22,9 @@ import { runtimeProviderSchema } from "./index.ts";
  * The conversation runtime's protocol: one shared process that runs the
  * conversation turns of every agent and topic of an installation. It pulls a
  * turn from the control host, runs it, and reports its result; a turn's read
- * tools are answered there too. Nothing connects to it. Its bearer opens
- * these routes and no other.
+ * tools are answered there too. Nothing connects to it. The runtime bearer
+ * opens its own routes and the ingest listener for spans of the turn it
+ * holds, up to 300 s after that turn ends.
  */
 
 export const conversationTurnIdSchema = z.uuid().brand<"ConversationTurnId">();

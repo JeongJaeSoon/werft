@@ -38,6 +38,13 @@ describe("providerCallGrade", () => {
     expect(conversation("m2", "overheard")).toBe("second");
   });
 
+  test("an m2 turn that woke on a schedule is second; called and engaged stay first", () => {
+    expect(conversation("m2", "scheduled")).toBe("second");
+    expect(conversation("m2", "called")).toBe("first");
+    expect(conversation("m2", "engaged")).toBe("first");
+    expect(conversation(null, "scheduled")).toBe("first");
+  });
+
   test("judgment and summary calls are second, whatever the turn", () => {
     for (const priority of [null, ...CONVERSATION_TURN_PRIORITY_CLASS_VALUES]) {
       expect(conversation("m1", priority)).toBe("second");
