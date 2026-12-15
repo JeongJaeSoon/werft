@@ -2530,18 +2530,11 @@ const operatorTurns =
         guard: ambiguousPaths,
       });
 
-// Workers and the conversation runtime send spans here and never to the
-// collector. Off with tracing, so a default installation opens no extra port.
+// Workers and the conversation runtime send spans here, not to the collector.
 const ingestListener = await startTelemetryIngest(
   tracingSettings,
   installationConfig,
-  {
-    tracerOn: otelTracer !== undefined,
-    db,
-    logger,
-    guard: ambiguousPaths,
-    conversationRuntime,
-  },
+  { db, logger, guard: ambiguousPaths, conversationRuntime },
 );
 
 // Pools close last: requests still draining hold their clients until then.

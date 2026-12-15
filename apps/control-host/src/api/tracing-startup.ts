@@ -59,11 +59,10 @@ export function warnCollectorOnEgressAllowlist(
 
 /**
  * Opens the telemetry ingest listener and the collector sink behind it, and
- * says so; off with tracing (`settings` undefined, or no tracer to export
- * with), so a default installation opens no extra port. The SDK adapter is
- * loaded here so an installation with tracing off never imports it. With the
- * conversation runtime on, its bearer opens the listener's conversation
- * lane.
+ * says so; off with tracing (`settings` undefined), so a default installation
+ * opens no extra port. The SDK adapter is loaded here so an installation with
+ * tracing off never imports it. With the conversation runtime on, its bearer
+ * opens the listener's conversation lane.
  */
 export async function startTelemetryIngest(
   settings: TracingSettings | undefined,
@@ -72,7 +71,6 @@ export async function startTelemetryIngest(
     traceContent: () => Promise<ContentSettings>;
   },
   deps: {
-    readonly tracerOn: boolean;
     readonly db: Database;
     readonly logger: Pick<StructuredLogger, "info" | "warn" | "withContext">;
     readonly guard: AmbiguousPathGuard;
@@ -81,7 +79,7 @@ export async function startTelemetryIngest(
     readonly port?: number;
   },
 ): Promise<IngestListener | undefined> {
-  if (settings === undefined || !deps.tracerOn) return undefined;
+  if (settings === undefined) return undefined;
   const { db, logger, conversationRuntime } = deps;
   const { createOtelSpanSink } = await import("@werft-ai/observability/otel");
   const sink = createOtelSpanSink(settings);
