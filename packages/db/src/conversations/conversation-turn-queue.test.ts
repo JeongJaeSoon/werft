@@ -2230,6 +2230,31 @@ describe("a routine's run in the database's queue", () => {
     });
   }, 60_000);
 
+  test("one that comes to the front under its topic's lock is not handed out: the m2 turn the head query saw there ends untaken, sealed under another key, and the run stays queued", async () => {
+    const { db } = await database();
+    const fixture = await conversationTurnQueueFixture(db);
+    const mention = await fixture.turn();
+    await createPostgresConversationTurnQueue(db, key()).enqueue(
+      mention,
+      mentionEntry(),
+    );
+    const queue = createPostgresConversationTurnQueue(db, key());
+    const run = await fixture.turn(mention, "routine_run");
+    await queue.enqueue(run, runEntry());
+
+    const taken = await queue.lease({
+      runtimeId,
+      now,
+      leaseMs: CONVERSATION_TURN_LEASE_MS,
+    });
+    expect(taken?.turn_id ?? null).toBeNull();
+    expect(await queue.outcome(mention.turn_id, now)).toEqual({
+      outcome: "failed",
+      reason: "not_taken",
+    });
+    expect(await queue.outcome(run.turn_id, now)).toBe("pending");
+  }, 60_000);
+
   test("one whose take_by is later than its take time from the front waits to its take_by", async () => {
     const { client, db } = await database();
     const fixture = await conversationTurnQueueFixture(db);

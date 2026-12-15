@@ -60,7 +60,6 @@ import { runProviderExchangeReconciler } from "./provider-exchanges.ts";
 import {
   type ReconcilerLogger,
   type ReconcilerRun,
-  reconcilerSettings,
   runReconciler,
 } from "./reconcile.ts";
 import {
@@ -79,23 +78,29 @@ const TOOL_CALL_BUDGET_MS = 10_000;
 // Sign-in keys can be made faster than one batch a pass deletes.
 const AUTH_ATTEMPT_PURGE_BUDGET_MS = 2_000;
 
-const PASS_SETTINGS = ["RECONCILER_DRY_RUN"] as const;
-
-/** The named variables that are set; an unset one stays absent, not undefined. */
-function setVariables<K extends string>(
-  environment: NodeJS.ProcessEnv,
-  names: readonly K[],
-): { [name in K]?: string } {
-  const set: { [name in K]?: string } = {};
-  for (const name of names) {
-    const value = environment[name];
-    if (value !== undefined) set[name] = value;
+/**
+ * Whether this pass only reports: `--dry-run` makes it one whatever the
+ * console says, and nothing turns a dry run off. Otherwise the console's
+ * `reconciler_dry_run`, read once for the whole pass; null while it cannot
+ * be read, and then the pass writes nothing at all.
+ */
+export async function passDryRun(
+  db: Database,
+  logger: Pick<ReconcilerLogger, "warn">,
+  forced: boolean,
+): Promise<boolean | null> {
+  if (forced) return true;
+  try {
+    return await installationConfigOf(db, logger).get("reconciler_dry_run");
+  } catch (error) {
+    if (!(error instanceof InstallationConfigUnavailableError)) throw error;
+    return null;
   }
-  return set;
 }
 
 export async function main(
   environment: NodeJS.ProcessEnv = process.env,
+  options: { dryRun?: boolean } = {},
 ): Promise<void> {
   const databaseUrl = queueDatabaseUrl(environment);
   const logger = roleLogger(environment);
@@ -104,27 +109,35 @@ export async function main(
     databaseUrl,
     logger,
     async ({ db }) => {
-      await reconcileOnce(db, environment, logger);
+      const dryRun = await passDryRun(db, logger, options.dryRun === true);
+      if (dryRun === null) {
+        logger.error(
+          "Reconciler pass skipped: reconciler_dry_run cannot be read",
+          { setting: "reconciler_dry_run" },
+        );
+        return;
+      }
+      await reconcileOnce(db, environment, logger, dryRun);
       // Before the ledger's pass, so a call it settles is not first logged
       // as expired unsettled.
       await runEndedAttemptExchangeSettle({
-        environment: setVariables(environment, PASS_SETTINGS),
+        dryRun,
         logger,
         settle: (options) => settleEndedAttemptExchanges(db, options),
       });
       await runJudgmentExchangeSettle({
-        environment: setVariables(environment, PASS_SETTINGS),
+        dryRun,
         logger,
         settle: (options) => settleExpiredJudgmentExchanges(db, options),
       });
       await runProviderExchangeReconciler({
-        environment: setVariables(environment, PASS_SETTINGS),
+        dryRun,
         logger,
         reconcile: (options) => reconcileProviderExchanges(db, options),
       });
       const conversationCalls = createPostgresConversationCalls(db);
       await runConversationCallReconciler({
-        environment: setVariables(environment, PASS_SETTINGS),
+        dryRun,
         logger,
         releaseExpired: (options) => conversationCalls.releaseExpired(options),
         timeOutStale: (options) => conversationCalls.timeOutStale(options),
@@ -132,19 +145,17 @@ export async function main(
         unknownByAgent: (options) => conversationCalls.unknownByAgent(options),
       });
       await runDeadUnknownBudgetSettle({
-        environment: setVariables(environment, PASS_SETTINGS),
+        dryRun,
         logger,
         settle: settleDeadUnknownIn(db),
       });
       await runUnknownBudgetReport({
-        environment: {},
         logger,
         unknownByAccount: (limit) => unknownBudgetByAccount(db, limit),
       });
       await runTaskProposalExpiry({
         logger,
-        dryRun: reconcilerSettings(setVariables(environment, PASS_SETTINGS))
-          .dryRun,
+        dryRun,
         closedPerPass: () =>
           installationConfigOf(db, logger).get(
             "task_proposals_closed_per_pass",
@@ -159,8 +170,7 @@ export async function main(
       // Last: it may spend its whole budget on one large object.
       await runSessionForkCopy({
         logger,
-        dryRun: reconcilerSettings(setVariables(environment, PASS_SETTINGS))
-          .dryRun,
+        dryRun,
         ...sessionForkCopyOver(db, environment, logger),
       });
     },
@@ -207,13 +217,15 @@ export function reconcileOnce(
   db: NodePgDatabase<typeof schema>,
   environment: NodeJS.ProcessEnv,
   logger: ReconcilerLogger,
+  dryRun: boolean,
 ): Promise<ReconcilerRun> {
   const diskBytes = judgmentBufferDiskBytesFromEnv(environment);
   return runReconciler({
-    environment: setVariables(environment, [
-      "HEARTBEAT_TTL_SEC",
-      ...PASS_SETTINGS,
-    ]),
+    environment:
+      environment.HEARTBEAT_TTL_SEC === undefined
+        ? {}
+        : { HEARTBEAT_TTL_SEC: environment.HEARTBEAT_TTL_SEC },
+    dryRun,
     logger,
     reconcileLeases: (options) => reconcileExpiredLeases(db, options),
     reconcileInterrupts: (options) =>

@@ -47,6 +47,10 @@ import { SECTIONS } from "./workspace-settings.tsx";
 
 const PERMISSION = "installation.settings.manage";
 
+type SwitchKey =
+  | "checkpoint_gc_dry_run"
+  | "reconciler_dry_run"
+  | "slack_close_links";
 type NumberKey = Exclude<
   InstallationConfigKey,
   | "workspace_enforce"
@@ -55,6 +59,7 @@ type NumberKey = Exclude<
   | "session_cleanup_after_days"
   | "turn_yield_enabled"
   | "packages_redirect_hosts"
+  | SwitchKey
 >;
 type Enforce = InstallationConfig["workspace_enforce"]["value"];
 type DaysEntry = InstallationConfig["session_archive_after_days"];
@@ -67,16 +72,18 @@ type Drafts = Partial<
   Record<
     NumberKey | "session_archive_after_days" | "session_cleanup_after_days",
     string
-  > & {
-    workspace_enforce: Enforce;
-    session_archive_dry_run: boolean;
-    turn_yield_enabled: boolean;
-    packages_redirect_hosts: string;
-  }
+  > &
+    Record<SwitchKey, boolean> & {
+      workspace_enforce: Enforce;
+      session_archive_dry_run: boolean;
+      turn_yield_enabled: boolean;
+      packages_redirect_hosts: string;
+    }
 >;
 /** One row of the form: a number limit's name, or one of the others. */
 type Row =
   | NumberLimit["name"]
+  | SwitchSetting["name"]
   | "yield"
   | "enforce"
   | "archive"
@@ -102,7 +109,8 @@ export type NumberLimit = {
     | "storage"
     | "checkpoint"
     | "stopped"
-    | "paused";
+    | "paused"
+    | "gcAge";
   /** What migrate carried the value in from; none for a key born here. */
   readonly env: string | undefined;
   readonly min: number;
@@ -241,6 +249,41 @@ export const NUMBER_LIMITS: readonly NumberLimit[] = [
     max: 315_360_000,
     whole: true,
   },
+  {
+    key: "workspace_gc_min_age_sec",
+    name: "gcAge",
+    env: "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC",
+    min: 0,
+    aboveMin: false,
+    max: 315_360_000,
+    whole: true,
+  },
+];
+
+export type SwitchSetting = {
+  readonly key: SwitchKey;
+  /** Its messages, under `limits.<name>.`. */
+  readonly name: "checkpointDryRun" | "reconcilerDryRun" | "closeLinks";
+  /** What migrate carried the value in from. */
+  readonly env: string;
+};
+
+export const SWITCH_SETTINGS: readonly SwitchSetting[] = [
+  {
+    key: "checkpoint_gc_dry_run",
+    name: "checkpointDryRun",
+    env: "CHECKPOINT_GC_DRY_RUN",
+  },
+  {
+    key: "reconciler_dry_run",
+    name: "reconcilerDryRun",
+    env: "RECONCILER_DRY_RUN",
+  },
+  {
+    key: "slack_close_links",
+    name: "closeLinks",
+    env: "SLACK_ROLE_CLOSE_LINKS",
+  },
 ];
 
 export const ENFORCE_ENV = "WORKSPACE_ENFORCE";
@@ -335,11 +378,13 @@ const ROWS: readonly Row[] = [
   ),
   "enforce",
   "archive",
+  ...SWITCH_SETTINGS.map((setting) => setting.name),
   "cleanup",
   "redirects",
 ];
 const ROW_OF = Object.fromEntries([
   ...NUMBER_LIMITS.map((limit) => [limit.key, limit.name]),
+  ...SWITCH_SETTINGS.map((setting) => [setting.key, setting.name]),
   ["turn_yield_enabled", "yield"],
   ["workspace_enforce", "enforce"],
   ["session_archive_after_days", "archive"],
@@ -374,6 +419,8 @@ const fieldsOf = (keys: readonly string[]): Field[] =>
  */
 const answeredOf = (config: InstallationConfig) =>
   NUMBER_LIMITS.filter((limit) => config[limit.key] !== undefined);
+const switchesOf = (config: InstallationConfig) =>
+  SWITCH_SETTINGS.filter((setting) => config[setting.key] !== undefined);
 
 function pendingOf(
   config: InstallationConfig,
@@ -412,6 +459,11 @@ function pendingOf(
     drafts.session_archive_dry_run ?? config.session_archive_dry_run.value;
   if (differs("session_archive_dry_run", dryRun)) {
     patch.session_archive_dry_run = dryRun;
+  }
+  // An older API answers without them, as with the number limits above.
+  for (const { key } of switchesOf(config)) {
+    const on = drafts[key] ?? config[key].value;
+    if (differs(key, on)) patch[key] = on;
   }
   const cleanup = cleanupOf(config);
   if (cleanup !== undefined) {
@@ -488,13 +540,13 @@ function Limits({
     if (row === "redirects") {
       return t("limits.redirects.invalid", { max: REDIRECT_HOSTS_MAX });
     }
+    const limit = NUMBER_LIMITS.find((each) => each.name === row);
     // A choice or a switch is never invalid here; only the server refuses.
-    if (row === "enforce" || row === "archiveMode" || row === "yield") {
+    if (limit === undefined) {
       return error ? refusalText(t, error, PERMISSION, role) : "";
     }
-    const limit = NUMBER_LIMITS.find((each) => each.name === row);
-    return t(`limits.${row}.invalid`, {
-      max: new Intl.NumberFormat(locale).format(limit?.max ?? 0),
+    return t(`limits.${limit.name}.invalid`, {
+      max: new Intl.NumberFormat(locale).format(limit.max),
     });
   };
   const showErrors = (fields: readonly Field[], error?: ApiError) => {
@@ -625,7 +677,9 @@ function Limits({
             />
             {limit.name === "longTurn" &&
             config.turn_yield_enabled !== undefined ? (
-              <YieldRow
+              <SwitchRow
+                name="yield"
+                env={undefined}
                 entry={config.turn_yield_enabled}
                 enabled={
                   drafts.turn_yield_enabled ?? config.turn_yield_enabled.value
@@ -666,6 +720,18 @@ function Limits({
           modeRef={controlOf("archiveMode")}
           onChange={change}
         />
+        {switchesOf(config).map(({ key, name, env }) => (
+          <SwitchRow
+            key={key}
+            name={name}
+            env={env}
+            entry={config[key]}
+            enabled={drafts[key] ?? config[key].value}
+            error={errors[name]}
+            controlRef={controlOf(name)}
+            onChange={(value) => change({ [key]: value })}
+          />
+        ))}
         {cleanup === undefined ? null : (
           <CleanupRow
             entry={cleanup}
@@ -835,14 +901,18 @@ function NumberRow({
   );
 }
 
-/** Whether a turn that ran long is asked to give its slot up. */
-function YieldRow({
+/** One on/off setting: the turn yield, or one of SWITCH_SETTINGS. */
+function SwitchRow({
+  name,
+  env,
   entry,
   enabled,
   error,
   controlRef,
   onChange,
 }: {
+  readonly name: "yield" | SwitchSetting["name"];
+  readonly env: string | undefined;
   readonly entry: InstallationConfig["turn_yield_enabled"];
   readonly enabled: boolean;
   readonly error: string | undefined;
@@ -852,22 +922,22 @@ function YieldRow({
   const { t } = useI18n();
   const id = useId();
   const stateText = (on: boolean) =>
-    t(on ? "limits.yield.on" : "limits.yield.off");
+    t(on ? "limits.switch.on" : "limits.switch.off");
 
   return (
-    <FormRow label={t("limits.yield.title")} hint={t("limits.yield.hint")}>
+    <FormRow label={t(`limits.${name}.title`)} hint={t(`limits.${name}.hint`)}>
       {entry.blocked ? (
         <Blocked
           id={`${id}-blocked`}
-          env={undefined}
-          refused={t("limits.yield.refused")}
+          env={env}
+          refused={t(`limits.${name}.refused`)}
         />
       ) : null}
       <div className="flex items-center gap-2">
         <Switch
           ref={controlRef}
           checked={enabled}
-          aria-label={t("limits.yield.label")}
+          aria-label={t(`limits.${name}.label`)}
           aria-invalid={error !== undefined || undefined}
           aria-describedby={describedBy(
             entry.blocked && `${id}-blocked`,
@@ -884,14 +954,14 @@ function YieldRow({
       <Notes
         id={`${id}-notes`}
         lines={[
-          t("limits.yield.detail"),
+          t(`limits.${name}.detail`),
           t(
             entry.saved || entry.blocked
               ? "limits.defaultIs"
               : "limits.defaultApplies",
             { value: stateText(entry.default) },
           ),
-          t("limits.yield.applies"),
+          t(`limits.${name}.applies`),
         ]}
       />
       <FieldError id={`${id}-error`}>{error}</FieldError>

@@ -165,6 +165,9 @@ services:
       EXECUTION_WORKSPACE_STOPPED_TTL_SEC: ${EXECUTION_WORKSPACE_STOPPED_TTL_SEC:-}
       EXECUTION_WORKSPACE_PAUSED_TTL_SEC: ${EXECUTION_WORKSPACE_PAUSED_TTL_SEC:-}
       WORKER_IDLE_TIMEOUT_SEC: ${WORKER_IDLE_TIMEOUT_SEC:-}
+      EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: ${EXECUTION_WORKSPACE_GC_MIN_AGE_SEC:-}
+      CHECKPOINT_GC_DRY_RUN: ${CHECKPOINT_GC_DRY_RUN:-}
+      SLACK_ROLE_CLOSE_LINKS: ${SLACK_ROLE_CLOSE_LINKS:-}
       # Carried once into every workspace's allowed addresses. The proxy
       # still reads it below in this release.
       EGRESS_ALLOWLIST: ${EGRESS_ALLOWLIST:-}
@@ -661,6 +664,9 @@ services:
       EXECUTION_WORKSPACE_QUOTA: ${EXECUTION_WORKSPACE_QUOTA:-off}
       EXECUTION_WORKSPACE_QUOTA_MB: ${EXECUTION_WORKSPACE_QUOTA_MB:-4096}
       EXECUTION_WORKSPACE_QUOTA_INODES: ${EXECUTION_WORKSPACE_QUOTA_INODES:-1000000}
+      # Read by this release's scheduler no more: migrate carries it into
+      # the console once. Kept for a scheduler of the release before, which
+      # a rollback starts.
       EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: ${EXECUTION_WORKSPACE_GC_MIN_AGE_SEC:-3600}
       # Empty means the built-in names. An install whose volumes were made
       # under other names sets both, or its sessions start on empty workspaces.
@@ -780,6 +786,9 @@ services:
     restart: unless-stopped
     environment:
       DATABASE_URL: *app-database-url
+      # Read by this release's checkpoint GC no more: migrate carries it into
+      # the console once. Kept for the release before, which a rollback
+      # starts.
       CHECKPOINT_GC_DRY_RUN: ${CHECKPOINT_GC_DRY_RUN:-false}
       AWS_REGION: ${AWS_REGION:-ap-northeast-1}
       S3_BUCKET: ${S3_BUCKET:-claude-sessions}
@@ -807,6 +816,9 @@ services:
     environment:
       DATABASE_URL: *app-database-url
       SLACK_ROLE_INPUT_HOLD_SEC: ${SLACK_ROLE_INPUT_HOLD_SEC:-3600}
+      # Read by this release's slack role no more: migrate carries it into
+      # the console once. Kept for the release before, which a rollback
+      # starts.
       SLACK_ROLE_CLOSE_LINKS: ${SLACK_ROLE_CLOSE_LINKS:-true}
       SLACK_ROLE_TASK_REPLY_WAIT_SEC: ${SLACK_ROLE_TASK_REPLY_WAIT_SEC:-30}
       WORKER_IMAGE_RUNTIME: *worker-image-runtime

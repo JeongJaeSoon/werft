@@ -2782,6 +2782,12 @@
           "session_archive_dry_run": {
             "type": "boolean"
           },
+          "checkpoint_gc_dry_run": {
+            "type": "boolean"
+          },
+          "reconciler_dry_run": {
+            "type": "boolean"
+          },
           "session_cleanup_after_days": {
             "anyOf": [
               {
@@ -2801,6 +2807,11 @@
             "maximum": 315360000
           },
           "workspace_paused_ttl_sec": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 315360000
+          },
+          "workspace_gc_min_age_sec": {
             "type": "integer",
             "minimum": 0,
             "maximum": 315360000
@@ -2834,6 +2845,9 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 100000
+          },
+          "slack_close_links": {
+            "type": "boolean"
           },
           "turn_stall_after_sec": {
             "type": "integer",
@@ -20458,6 +20472,54 @@
             ],
             "additionalProperties": false
           },
+          "checkpoint_gc_dry_run": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "boolean"
+              },
+              "default": {
+                "type": "boolean"
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
+          "reconciler_dry_run": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "boolean"
+              },
+              "default": {
+                "type": "boolean"
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
           "session_cleanup_after_days": {
             "type": "object",
             "properties": {
@@ -20531,6 +20593,34 @@
             "additionalProperties": false
           },
           "workspace_paused_ttl_sec": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 315360000
+              },
+              "default": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 315360000
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
+          "workspace_gc_min_age_sec": {
             "type": "object",
             "properties": {
               "value": {
@@ -20710,6 +20800,30 @@
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 100000
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
+          "slack_close_links": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "boolean"
+              },
+              "default": {
+                "type": "boolean"
               },
               "saved": {
                 "type": "boolean"
@@ -21099,15 +21213,19 @@
           "worker_idle_sec",
           "session_archive_after_days",
           "session_archive_dry_run",
+          "checkpoint_gc_dry_run",
+          "reconciler_dry_run",
           "session_cleanup_after_days",
           "workspace_stopped_ttl_sec",
           "workspace_paused_ttl_sec",
+          "workspace_gc_min_age_sec",
           "pending_request_park_after_sec",
           "parked_request_ttl_sec",
           "checkpoint_workspace_limit_bytes",
           "slack_events_global_per_minute",
           "slack_events_agent_per_minute",
           "slack_events_bot_per_minute",
+          "slack_close_links",
           "turn_stall_after_sec",
           "queue_owner_share_percent",
           "queue_slot_hold_sec",
@@ -21424,6 +21542,54 @@
             ],
             "additionalProperties": false
           },
+          "checkpoint_gc_dry_run": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "boolean"
+              },
+              "default": {
+                "type": "boolean"
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
+          "reconciler_dry_run": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "boolean"
+              },
+              "default": {
+                "type": "boolean"
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
           "session_cleanup_after_days": {
             "type": "object",
             "properties": {
@@ -21497,6 +21663,34 @@
             "additionalProperties": false
           },
           "workspace_paused_ttl_sec": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 315360000
+              },
+              "default": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 315360000
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
+          "workspace_gc_min_age_sec": {
             "type": "object",
             "properties": {
               "value": {
@@ -21676,6 +21870,30 @@
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 100000
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
+          "slack_close_links": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "boolean"
+              },
+              "default": {
+                "type": "boolean"
               },
               "saved": {
                 "type": "boolean"
@@ -22070,15 +22288,19 @@
           "worker_idle_sec",
           "session_archive_after_days",
           "session_archive_dry_run",
+          "checkpoint_gc_dry_run",
+          "reconciler_dry_run",
           "session_cleanup_after_days",
           "workspace_stopped_ttl_sec",
           "workspace_paused_ttl_sec",
+          "workspace_gc_min_age_sec",
           "pending_request_park_after_sec",
           "parked_request_ttl_sec",
           "checkpoint_workspace_limit_bytes",
           "slack_events_global_per_minute",
           "slack_events_agent_per_minute",
           "slack_events_bot_per_minute",
+          "slack_close_links",
           "turn_stall_after_sec",
           "queue_owner_share_percent",
           "queue_slot_hold_sec",
@@ -74576,6 +74798,18 @@
                     "saved": false,
                     "blocked": false
                   },
+                  "checkpoint_gc_dry_run": {
+                    "value": false,
+                    "default": false,
+                    "saved": false,
+                    "blocked": false
+                  },
+                  "reconciler_dry_run": {
+                    "value": false,
+                    "default": false,
+                    "saved": false,
+                    "blocked": false
+                  },
                   "session_cleanup_after_days": {
                     "value": 0,
                     "default": 0,
@@ -74591,6 +74825,12 @@
                   "workspace_paused_ttl_sec": {
                     "value": 86400,
                     "default": 86400,
+                    "saved": false,
+                    "blocked": false
+                  },
+                  "workspace_gc_min_age_sec": {
+                    "value": 3600,
+                    "default": 3600,
                     "saved": false,
                     "blocked": false
                   },
@@ -74627,6 +74867,12 @@
                   "slack_events_bot_per_minute": {
                     "value": 120,
                     "default": 120,
+                    "saved": false,
+                    "blocked": false
+                  },
+                  "slack_close_links": {
+                    "value": true,
+                    "default": true,
                     "saved": false,
                     "blocked": false
                   },
@@ -74931,6 +75177,18 @@
                     "saved": false,
                     "blocked": false
                   },
+                  "checkpoint_gc_dry_run": {
+                    "value": false,
+                    "default": false,
+                    "saved": false,
+                    "blocked": false
+                  },
+                  "reconciler_dry_run": {
+                    "value": false,
+                    "default": false,
+                    "saved": false,
+                    "blocked": false
+                  },
                   "session_cleanup_after_days": {
                     "value": 0,
                     "default": 0,
@@ -74946,6 +75204,12 @@
                   "workspace_paused_ttl_sec": {
                     "value": 86400,
                     "default": 86400,
+                    "saved": false,
+                    "blocked": false
+                  },
+                  "workspace_gc_min_age_sec": {
+                    "value": 3600,
+                    "default": 3600,
                     "saved": false,
                     "blocked": false
                   },
@@ -74982,6 +75246,12 @@
                   "slack_events_bot_per_minute": {
                     "value": 120,
                     "default": 120,
+                    "saved": false,
+                    "blocked": false
+                  },
+                  "slack_close_links": {
+                    "value": true,
+                    "default": true,
                     "saved": false,
                     "blocked": false
                   },

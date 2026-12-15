@@ -599,7 +599,6 @@ export class LocalDockerBackend implements ExecutionBackend {
       `${keys.managed}=true`,
       `${keys.installation}=${installationId}`,
     ]);
-    const youngerThan = Date.now() - this.config.workspaceGcMinAgeMs;
     // A migration that has not removed its source yet: the copy is not
     // known to be whole and the source is the only tree that is, so neither is
     // anyone's to reclaim until `migrate-workspace` finishes.
@@ -616,12 +615,11 @@ export class LocalDockerBackend implements ExecutionBackend {
     for (const volume of labelled) {
       if (migrating.has(volume.Name)) continue;
       const createdAt = volume.CreatedAt ? new Date(volume.CreatedAt) : null;
-      // The age gate is what keeps a launch in flight — volume created,
-      // container not yet — from being reaped between the two calls. A
-      // volume the daemon will not date cannot pass a gate it cannot be
-      // measured against, so it is left alone.
+      // The scheduler's age gate is what keeps a launch in flight — volume
+      // created, container not yet — from being reaped between the two
+      // calls. A volume the daemon will not date cannot pass a gate it
+      // cannot be measured against, so it is left alone.
       if (createdAt === null || Number.isNaN(createdAt.getTime())) continue;
-      if (createdAt.getTime() > youngerThan) continue;
       workspaces.push({
         createdAt,
         id: volume.Name,

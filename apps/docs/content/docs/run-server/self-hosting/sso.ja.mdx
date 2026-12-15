@@ -126,7 +126,7 @@ IdP が証明したアドレスが werft アカウントと同じなら初回プ
 - `POST /v1/auth/me/login-methods/{provider_id}/link/start` で開始し IdP ログインを終えるとメールが異なっても連携されます（許可ドメイン・**検証済みメール** ルール適用）。
 - 連携と解除はログインから 10 分以内のみ可能です（超過時は再ログイン）。一つのプロバイダーアカウントは一人のユーザーにのみ、一人のユーザーは一つのプロバイダーにつき一アカウントのみ連携できます。
 - 利用可能なログイン手段が一つだけ残っている場合は解除できません（無効プロバイダーは数えません）。解除するとその手段で作成したセッションがすべて終了します。
-- パスワードを解除するとパスワードが削除され本人からは再設定できません（admin は運用者が [ログインの復旧](/run-server/self-hosting/recover-sign-in)の `reset-password` で再設定できます）。
+- パスワードを解除するとパスワードが削除され本人からは再設定できません（admin は運用者が [ログインの復旧](/run-server/self-hosting/recover#2-로그인-복구-sso-장애)の `reset-password` で再設定できます）。
 
 ### 9. 環境変数 Google ログインからの移行 [#9-환경-변수-google-로그인에서-옮기기]
 
@@ -144,7 +144,7 @@ IdP が証明したアドレスが werft アカウントと同じなら初回プ
 
 全員を OIDC プロバイダーのみでログインさせるには、**設定 > ワークスペース > ログイン** 最下部の **危険な操作** で **パスワードログインを閉じる** の **閉じる** を押します。閉じてもプロバイダー障害時に復旧できるよう、**非常時管理者** 一名だけはパスワードログインを維持します。
 
-非常時管理者は有効でパスワードを持ち、最も古い有効メンバーシップのロールが admin である一名です。新規設置では最初の admin が指定され、**非常時管理者** の **変更** からこのワークスペースにメンバーシップを持つ別の admin に変更できます（空にはできません）。非常時管理者に指定されたユーザーは無効化・ロール降格・パスワード解除が `409`（`emergency_admin`）で拒否されるため、先に別の admin へ切り替えます（パスワードを持つ別の admin がいない場合は [ログインの復旧](/run-server/self-hosting/recover-sign-in)の `reset-password` を使います）。
+非常時管理者は有効でパスワードを持ち、最も古い有効メンバーシップのロールが admin である一名です。新規設置では最初の admin が指定され、**非常時管理者** の **変更** からこのワークスペースにメンバーシップを持つ別の admin に変更できます（空にはできません）。非常時管理者に指定されたユーザーは無効化・ロール降格・パスワード解除が `409`（`emergency_admin`）で拒否されるため、先に別の admin へ切り替えます（パスワードを持つ別の admin がいない場合は [ログインの復旧](/run-server/self-hosting/recover#2-로그인-복구-sso-장애)の `reset-password` を使います）。
 
 パスワードログインを閉じるには次の条件をすべて満たす必要があります（未達時はボタンが無効化され理由が表示されます）。
 
@@ -190,7 +190,7 @@ curl -s "$CONSOLE_ORIGIN/v1/auth/login-methods"
 - **アカウント連携・解除 API の `403`（`session_too_old`）**: ログインから 10 分経過しています。再ログインしてから実行します。
 - **IdP から戻った後に拒否される**: `CONSOLE_ORIGIN` とは別の host でコンソールを開いたため cookie が紐づきません。`CONSOLE_ORIGIN` で開き直します。
 
-全理由コードは [SSO プロバイダーごとの値と理由コード](/run-server/self-hosting/reference/sso-providers) にあり、誰もログインできない場合は [ログインの復旧](/run-server/self-hosting/recover-sign-in)に従います。
+全理由コードは [SSO プロバイダーごとの値と理由コード](/run-server/self-hosting/reference/sso-providers) にあり、誰もログインできない場合は [ログインの復旧](/run-server/self-hosting/recover#2-로그인-복구-sso-장애)に従います。
 
 ## 元に戻す [#되돌리기]
 
@@ -211,4 +211,4 @@ curl -s "$CONSOLE_ORIGIN/v1/auth/login-methods"
 
 ## 次に読む [#다음에-읽을-곳]
 
-[SSO プロバイダーごとの値と理由コード](/run-server/self-hosting/reference/sso-providers)、[ログインの復旧](/run-server/self-hosting/recover-sign-in)、[最初の admin と利用者 key の発行](/run-server/self-hosting/users-and-keys)。
+[SSO プロバイダーごとの値と理由コード](/run-server/self-hosting/reference/sso-providers)、[ログインの復旧](/run-server/self-hosting/recover#2-로그인-복구-sso-장애)、[最初の admin と利用者 key の発行](/run-server/self-hosting/users-and-keys)。

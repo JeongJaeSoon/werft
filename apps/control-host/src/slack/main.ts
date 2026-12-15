@@ -74,6 +74,7 @@ import {
   createSessionStop,
   createThreadSessionRouter,
   endMentionTurns,
+  InstallationConfigUnavailableError,
   type MentionTurnStatusStore,
   type PendingConversationTask,
   registryCatalog,
@@ -104,7 +105,6 @@ import {
 import { extensionDepsFor } from "../api/extension-deps.ts";
 import { eventNeutralizer } from "../api/neutral-fields.ts";
 import { consoleOriginFrom, slackApiUrlFrom } from "../api/slack-config.ts";
-import { booleanFlag } from "../boolean-flag.ts";
 import { queueDatabaseUrl } from "../database-url.ts";
 import { PASS_LOOP_ROLES } from "../pass-loop/loop.ts";
 import { roleLogger } from "../role-logger.ts";
@@ -125,7 +125,10 @@ import {
   slackOriginWording,
   slackWerftNoticeEphemeral,
 } from "../wiring/chat-slack.ts";
-import { installationConfigOf } from "../wiring/installation-config.ts";
+import {
+  type InstallationConfigSource,
+  installationConfigOf,
+} from "../wiring/installation-config.ts";
 import { releaseStartableIn } from "../wiring/release-startable.ts";
 import {
   wireSlackChannelMembers,
@@ -152,7 +155,6 @@ export function slackRoleSettings(environment: Environment): {
   leaseMs: number;
   passBudgetMs: number;
   inputHoldMs: number;
-  closeLinks: boolean;
   taskReplyWaitMs: number;
 } {
   return {
@@ -164,15 +166,46 @@ export function slackRoleSettings(environment: Environment): {
         min: 1,
         default: SLACK_INPUT_HOLD_MS / 1000,
       }) * 1000,
-    closeLinks: booleanFlag(
-      environment.SLACK_ROLE_CLOSE_LINKS ?? "true",
-      "SLACK_ROLE_CLOSE_LINKS",
-    ),
     taskReplyWaitMs:
       integerSetting(environment, "SLACK_ROLE_TASK_REPLY_WAIT_SEC", {
         min: 0,
         default: SLACK_TASK_REPLY_WAIT_MS / 1000,
       }) * 1000,
+  };
+}
+
+/**
+ * Whether this pass lets closed sessions' threads go, by the console's
+ * `slack_close_links`. While it cannot be read no link closes; the rest of
+ * the pass runs, and a later pass closes what this one left.
+ */
+export async function slackCloseLinks(
+  config: Pick<InstallationConfigSource, "get">,
+  logger: Pick<StructuredLogger, "warn">,
+): Promise<boolean> {
+  try {
+    return await config.get("slack_close_links");
+  } catch (error) {
+    if (!(error instanceof InstallationConfigUnavailableError)) throw error;
+    logger.warn("Slack link closing skipped: its setting cannot be read", {
+      error: error.message,
+      setting: error.key,
+    });
+    return false;
+  }
+}
+
+/** What one outbox pass runs by: the role's settings, and the console's switch. */
+export async function slackOutboxPassSettings(
+  db: Database,
+  settings: ReturnType<typeof slackRoleSettings>,
+  logger: Pick<StructuredLogger, "warn">,
+) {
+  return {
+    batchSize: settings.batchSize,
+    leaseMs: settings.leaseMs,
+    inputHoldMs: settings.inputHoldMs,
+    closeLinks: await slackCloseLinks(installationConfigOf(db, logger), logger),
   };
 }
 
@@ -856,13 +889,10 @@ export async function main(
       }),
       logger,
       consoleOrigin,
-      batchSize: settings.batchSize,
-      leaseMs: settings.leaseMs,
       deadline,
       statusesFirst: nextStatusesFirst(),
-      inputHoldMs: settings.inputHoldMs,
       dmOpenWait,
-      closeLinks: settings.closeLinks,
+      ...(await slackOutboxPassSettings(db, settings, logger)),
     });
     if (sent.enqueued + sent.claimed + sent.uncertain + sent.linksClosed > 0) {
       logger.info("Slack outbox pass", sent);
