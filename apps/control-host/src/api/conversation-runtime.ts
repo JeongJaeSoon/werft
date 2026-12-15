@@ -183,12 +183,13 @@ export async function adoptEnvRuntimeTokens(
   logger.info("conversation_runtime.env_tokens_adopted", {
     adopted: adoption.adopted,
     revoked: adoption.revoked,
+    restored: adoption.restored,
   });
   if (adoption.stillRevoked > 0) {
     logger.warn("conversation_runtime.env_token_revoked", {
       count: adoption.stillRevoked,
       reason:
-        "환경 변수의 runtime 토큰 가운데 이미 거둔 것이 있어 그 값은 계속 거절합니다",
+        "환경 변수의 runtime 토큰 가운데 운영자나 서버가 까닭을 적어 거둔 것이 있어 그 값은 계속 거절합니다",
     });
   }
 }

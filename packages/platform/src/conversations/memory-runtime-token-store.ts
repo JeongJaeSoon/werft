@@ -4,7 +4,11 @@ import {
   ENV_RUNTIME_TOKEN_SEAT,
 } from "./ports/runtime-token-store.ts";
 
-type Row = ConversationRuntimeToken & { revokedAt: Date | null };
+// `revokeReason` is null for a row the environment stopped naming.
+type Row = ConversationRuntimeToken & {
+  revokedAt: Date | null;
+  revokeReason: string | null;
+};
 
 /**
  * The runtime tokens in this process's memory, by hash, under the same rules
@@ -18,6 +22,7 @@ export function createMemoryConversationRuntimeTokenStore(): ConversationRuntime
       const named = new Set(hashes.map(keyOf));
       let adopted = 0;
       let revoked = 0;
+      let restored = 0;
       let stillRevoked = 0;
       for (const key of named) {
         const row = rows.get(key);
@@ -27,8 +32,16 @@ export function createMemoryConversationRuntimeTokenStore(): ConversationRuntime
             seat: ENV_RUNTIME_TOKEN_SEAT,
             origin: "env",
             revokedAt: null,
+            revokeReason: null,
           });
           adopted += 1;
+        } else if (
+          row.revokedAt !== null &&
+          row.origin === "env" &&
+          row.revokeReason === null
+        ) {
+          row.revokedAt = null;
+          restored += 1;
         } else if (row.revokedAt !== null) {
           stillRevoked += 1;
         }
@@ -39,7 +52,7 @@ export function createMemoryConversationRuntimeTokenStore(): ConversationRuntime
           revoked += 1;
         }
       }
-      return { adopted, revoked, stillRevoked };
+      return { adopted, revoked, restored, stillRevoked };
     },
     async byHash(hash) {
       const row = rows.get(keyOf(hash));

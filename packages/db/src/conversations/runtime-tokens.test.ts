@@ -44,6 +44,7 @@ for (const [kind, make] of [
       expect(await store.adoptEnv([hashToken(current)], at(0))).toEqual({
         adopted: 1,
         revoked: 0,
+        restored: 0,
         stillRevoked: 0,
       });
       const token = await store.byHash(hashToken(current));
@@ -64,6 +65,7 @@ for (const [kind, make] of [
       expect(await store.adoptEnv(hashes, at(1))).toEqual({
         adopted: 0,
         revoked: 0,
+        restored: 0,
         stillRevoked: 0,
       });
       expect(await store.byHash(hashToken(current))).toEqual(first);
@@ -82,25 +84,94 @@ for (const [kind, make] of [
       expect(await store.adoptEnv([hashToken(current)], at(1))).toEqual({
         adopted: 0,
         revoked: 1,
+        restored: 0,
         stillRevoked: 0,
       });
       expect(await store.byHash(hashToken(previous))).toBeNull();
       expect(await store.byHash(hashToken(current))).not.toBeNull();
     });
 
-    test("a revoked env bearer stays refused when the environment names it again", async () => {
-      const first = bearer();
-      const second = bearer();
-      await store.adoptEnv([hashToken(first)], at(0));
-      await store.adoptEnv([hashToken(second)], at(1));
+    test("S1 a rotation's next bearer, dropped by an old replica's restart, is live again once every API names it", async () => {
+      const next = bearer();
+      const old = bearer();
+      await store.adoptEnv([hashToken(old)], at(0));
+      await store.adoptEnv([hashToken(next), hashToken(old)], at(1));
+      const before = await store.byHash(hashToken(next));
+      // A replica still on the old values starts in the middle of the rotation.
+      await store.adoptEnv([hashToken(old)], at(2));
+      expect(await store.byHash(hashToken(next))).toBeNull();
       expect(
-        await store.adoptEnv([hashToken(first), hashToken(second)], at(2)),
-      ).toEqual({ adopted: 0, revoked: 0, stillRevoked: 1 });
-      expect(await store.byHash(hashToken(first))).toBeNull();
-      expect(await store.byHash(hashToken(second))).not.toBeNull();
+        await store.adoptEnv([hashToken(next), hashToken(old)], at(3)),
+      ).toEqual({ adopted: 0, revoked: 0, restored: 1, stillRevoked: 0 });
+      expect(await store.byHash(hashToken(next))).toEqual(before);
+      expect(await store.byHash(hashToken(old))).not.toBeNull();
+    });
+
+    test("S2 the real bearer, dropped by one start on a mistyped value, is live again once the value is fixed", async () => {
+      const real = bearer();
+      const typo = `${real.slice(0, -1)}X`;
+      await store.adoptEnv([hashToken(real)], at(0));
+      expect(await store.adoptEnv([hashToken(typo)], at(1))).toEqual({
+        adopted: 1,
+        revoked: 1,
+        restored: 0,
+        stillRevoked: 0,
+      });
+      expect(await store.byHash(hashToken(real))).toBeNull();
+      expect(await store.adoptEnv([hashToken(real)], at(2))).toEqual({
+        adopted: 0,
+        revoked: 1,
+        restored: 1,
+        stillRevoked: 0,
+      });
+      expect(await store.byHash(hashToken(real))).not.toBeNull();
+      expect(await store.byHash(hashToken(typo))).toBeNull();
     });
   });
 }
+
+describe("an env token revoked for a reason", () => {
+  test("a revoked env bearer stays refused when the environment names it again, whatever the reason it was revoked for", async () => {
+    const store = await postgresStore();
+    const db = client as PGlite;
+    const reasons = ["operator", "misuse", "reenrolled", "left"] as const;
+    const bearers = reasons.map(() => bearer());
+    const hashes = bearers.map((value) => hashToken(value));
+    await store.adoptEnv(hashes, at(0));
+    for (const [index, reason] of reasons.entries()) {
+      await db.query(
+        "UPDATE conversation_runtime_tokens SET revoked_at = now(), revoke_reason = $1 WHERE token_hash = $2",
+        [reason, hashes[index]],
+      );
+    }
+    expect(await store.adoptEnv(hashes, at(1))).toEqual({
+      adopted: 0,
+      revoked: 0,
+      restored: 0,
+      stillRevoked: 4,
+    });
+    for (const hash of hashes) {
+      expect(await store.byHash(hash)).toBeNull();
+    }
+  });
+
+  test("one dropped from the environment, then revoked by an operator, stays refused when named again", async () => {
+    const store = await postgresStore();
+    const dropped = bearer();
+    const kept = bearer();
+    await store.adoptEnv([hashToken(dropped), hashToken(kept)], at(0));
+    await store.adoptEnv([hashToken(kept)], at(1));
+    await (client as PGlite).query(
+      "UPDATE conversation_runtime_tokens SET revoke_reason = 'operator' WHERE token_hash = $1",
+      [hashToken(dropped)],
+    );
+    expect(
+      await store.adoptEnv([hashToken(dropped), hashToken(kept)], at(2)),
+    ).toEqual({ adopted: 0, revoked: 0, restored: 0, stillRevoked: 1 });
+    expect(await store.byHash(hashToken(dropped))).toBeNull();
+    expect(await store.byHash(hashToken(kept))).not.toBeNull();
+  });
+});
 
 describe("the runtime token table", () => {
   test("B11 keeps a token's hash and never its text, in exactly these columns", async () => {

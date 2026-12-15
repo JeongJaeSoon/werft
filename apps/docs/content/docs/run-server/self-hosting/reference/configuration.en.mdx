@@ -335,7 +335,7 @@ Conversation runtime (`apps/worker/src/conversation/main.ts`) is a single proces
 | Variable | Readers | Default | Description |
 | --- | --- | --- | --- |
 | `CONVERSATION_RUNTIME_TOKEN` | api, conversation runtime | None | `>= 32`-char bearer for `/internal/conversation-runtime/*` only |
-| `CONVERSATION_RUNTIME_TOKEN_PREVIOUS` | api | None | Previous bearer during rotation (remove after rollout) |
+| `CONVERSATION_RUNTIME_TOKEN_PREVIOUS` | api | None | Previous bearer during rotation (remove after rollout). Once the api starts again, a value in neither variable is refused; put it back and start again to accept it |
 | `CONVERSATION_TURN_SOCKET` | api | `/tmp/werft-conversation-turns.sock` | Unix socket path for operator CLI |
 | `CONVERSATION_TOPICS_DIR` | conversation runtime | `/conversation` | tmpfs path for per-topic temp dirs (required) |
 | `CONVERSATION_STATUS_FILE` | conversation runtime | `/tmp/conversation-runtime-status.json` | Healthcheck status file (unhealthy past `200`s) |
