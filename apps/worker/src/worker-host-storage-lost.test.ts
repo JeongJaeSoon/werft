@@ -1,0 +1,256 @@
+import { describe, expect, test } from "bun:test";
+import {
+  isCutOffTurnReason,
+  isLostWorkerTurnReason,
+  TURN_STORAGE_UNAVAILABLE_REASON,
+} from "@werft-ai/contracts";
+import type {
+  EngineMessage,
+  ScriptedStep,
+} from "@werft-ai/runtime-core/testing";
+import { installedRuntimes } from "@werft-ai/runtime-registry";
+import type { WorkerCheckpointPort } from "./checkpoint.ts";
+import type { WorkerTimeouts } from "./config.ts";
+import { FakeWorkerGateway } from "./testing/fake-gateway.ts";
+import { noWorkspace } from "./testing/no-workspace.ts";
+import {
+  SCRIPTED_KIND,
+  scriptedRuntime,
+  startScripted,
+} from "./testing/scripted-engine.ts";
+import { unwiredCheckpoints } from "./testing/unwired-checkpoints.ts";
+import { waitFor } from "./testing/wait-for.ts";
+import {
+  inputUuid,
+  type RuntimeRegistry,
+  WorkerHost,
+  type WorkerLogger,
+} from "./worker-host.ts";
+
+const SESSION_ID = crypto.randomUUID();
+
+const codec = installedRuntimes.find(
+  (runtime) => runtime.descriptor.kind === SCRIPTED_KIND,
+)?.eventCodec;
+
+const silent: WorkerLogger = {
+  info: () => {},
+  warn: () => {},
+  error: () => {},
+};
+
+const timeouts: WorkerTimeouts = {
+  answerPollIntervalMs: 2,
+  claimTimeoutMs: 200,
+  // Long enough that a turn only ends inside it by being cut.
+  drainTimeoutMs: 5_000,
+  heartbeatIntervalMs: 10_000,
+  idleTimeoutMs: 60,
+  maxTurnMs: 60_000,
+  nextInputRetryTimeoutMs: 60_000,
+  nextInputWaitMs: 15,
+  questionTimeoutMs: 5_000,
+  requestTimeoutMs: 1_000,
+  startupTimeoutMs: 60_000,
+};
+
+const session = { parent_tool_use_id: null, session_id: "fake-session" };
+
+function assistant(text: string): EngineMessage {
+  return {
+    type: "assistant",
+    message: { role: "assistant", content: [{ type: "text", text }] },
+    ...session,
+  };
+}
+
+function result(turn: number): EngineMessage {
+  return {
+    type: "result",
+    subtype: "success",
+    session_id: "fake-session",
+    is_error: false,
+    usage: { input_tokens: 3 },
+    user_message_uuid: inputUuid(SESSION_ID, String(turn), `msg-${turn}`),
+  };
+}
+
+/** A mirror is bound, so every beat says what the mirror's error is. */
+const mirrored: WorkerCheckpointPort = {
+  ...unwiredCheckpoints,
+  mirror: () => ({ persistedAt: null }),
+};
+
+function harness(
+  steps: ScriptedStep[],
+  checkpoints: WorkerCheckpointPort = mirrored,
+) {
+  const gateway = new FakeWorkerGateway({ sessionId: SESSION_ID });
+  const runtime = scriptedRuntime(steps);
+  const runtimes: RuntimeRegistry = {
+    launcherFor: () => ({
+      start: (launch) => startScripted(runtime, launch),
+    }),
+  };
+  const host = new WorkerHost({
+    checkpoints,
+    execution: { bootstrapNonce: "wln_test", generation: 1, id: "exec-1" },
+    gateway,
+    logger: silent,
+    runtimes,
+    timeouts,
+    workspace: noWorkspace,
+    eventCodecFor: () => codec,
+  });
+  return { gateway, host, runtime };
+}
+
+const recordedMirrorError = (gateway: FakeWorkerGateway) =>
+  gateway.heartbeats.some(
+    (beat) => (beat.transcript?.mirror_error ?? null) !== null,
+  );
+
+describe("WorkerHost whose mirror lost a batch to a storage outage", () => {
+  test("the turn in flight ends storage_unavailable and the worker drains, with no mirror error recorded against the session", async () => {
+    const { gateway, host, runtime } = harness([
+      { type: "await-input" },
+      { type: "emit", message: assistant("working") },
+      // Far past the test: only a cut ends this turn.
+      { type: "delay", delayMs: 60_000 },
+      { type: "emit", message: result(1) },
+      { type: "await-input" },
+      { type: "emit", message: result(2) },
+      { type: "await-input" },
+    ]);
+    gateway.enqueue("work while the store is away");
+    gateway.enqueue("never run here");
+
+    const running = host.runLoop();
+    await waitFor(() => runtime.inputs.length === 1, "the turn to start");
+    host.transcriptLost("status 503", true);
+    const summary = await running;
+
+    expect(summary.outcome).toBe("drained");
+    expect(summary.turns).toEqual([
+      {
+        turnId: "1",
+        status: "failed",
+        reason: TURN_STORAGE_UNAVAILABLE_REASON,
+      },
+    ]);
+    expect(gateway.finalized).toHaveLength(1);
+    expect(gateway.finalized[0]?.terminal.status).toBe("failed");
+    expect(gateway.finalized[0]?.terminal.reason).toBe("storage_unavailable");
+    expect(gateway.finalized[0]?.checkpoint).toBeNull();
+    // The second input stays queued for the worker that restores the last
+    // checkpoint; this one cannot checkpoint what it would do.
+    expect(runtime.inputs).toHaveLength(1);
+    // A recorded mirror error would refuse the session's next input.
+    expect(recordedMirrorError(gateway)).toBe(false);
+    expect(gateway.releases).toHaveLength(1);
+  });
+
+  test("a turn the engine had finished is not reported completed: its capture is given up and it ends storage_unavailable", async () => {
+    let capturing = 0;
+    const { gateway, host } = harness(
+      [
+        { type: "await-input" },
+        { type: "emit", message: assistant("done") },
+        { type: "emit", message: result(1) },
+        { type: "await-input" },
+      ],
+      {
+        ...mirrored,
+        // Waits on the held batch, as a capture does, and never gets it.
+        capture: () => {
+          capturing += 1;
+          return new Promise(() => {});
+        },
+      },
+    );
+    gateway.enqueue("finish while the store is away");
+
+    const running = host.runLoop();
+    await waitFor(() => capturing === 1, "the turn's capture to start");
+    host.transcriptLost("status 503", true);
+    const summary = await running;
+
+    expect(summary.outcome).toBe("drained");
+    expect(summary.turns).toEqual([
+      {
+        turnId: "1",
+        status: "failed",
+        reason: TURN_STORAGE_UNAVAILABLE_REASON,
+      },
+    ]);
+    expect(gateway.finalized[0]?.checkpoint).toBeNull();
+    // Nothing is captured again on the way out.
+    expect(capturing).toBe(1);
+    expect(recordedMirrorError(gateway)).toBe(false);
+  });
+
+  test("with no turn in flight the worker drains and captures nothing more", async () => {
+    let captures = 0;
+    const { gateway, host } = harness(
+      [
+        { type: "await-input" },
+        { type: "emit", message: result(1) },
+        { type: "await-input" },
+      ],
+      {
+        ...mirrored,
+        capture: async () => {
+          captures += 1;
+          return null;
+        },
+      },
+    );
+    gateway.enqueue("a turn before the outage");
+
+    const running = host.runLoop();
+    await waitFor(() => gateway.finalized.length === 1, "the turn to end");
+    const before = captures;
+    host.transcriptLost("status 503", true);
+    const summary = await running;
+
+    expect(summary.outcome).toBe("drained");
+    expect(summary.turns).toEqual([
+      { turnId: "1", status: "completed", reason: null },
+    ]);
+    expect(captures).toBe(before);
+    expect(recordedMirrorError(gateway)).toBe(false);
+  });
+
+  test("a batch lost to anything else is the mirror error it always was", async () => {
+    const { gateway, host, runtime } = harness([
+      { type: "await-input" },
+      { type: "emit", message: assistant("working") },
+      { type: "delay", delayMs: 50 },
+      { type: "emit", message: result(1) },
+      { type: "await-input" },
+    ]);
+    gateway.enqueue("work while the store refuses");
+
+    const running = host.runLoop();
+    await waitFor(() => runtime.inputs.length === 1, "the turn to start");
+    host.transcriptLost("status 403", false);
+    const summary = await running;
+
+    expect(summary.outcome).toBe("drained");
+    expect(
+      gateway.heartbeats.some(
+        (beat) => beat.transcript?.mirror_error?.includes("403") === true,
+      ),
+    ).toBe(true);
+    expect(
+      summary.turns.some(
+        (turn) => turn.reason === TURN_STORAGE_UNAVAILABLE_REASON,
+      ),
+    ).toBe(false);
+  });
+
+  test("storage_unavailable is a cut-off turn a person goes on from, and no lost-worker turn", () => {
+    expect(isCutOffTurnReason(TURN_STORAGE_UNAVAILABLE_REASON)).toBe(true);
+    expect(isLostWorkerTurnReason(TURN_STORAGE_UNAVAILABLE_REASON)).toBe(false);
+  });
+});

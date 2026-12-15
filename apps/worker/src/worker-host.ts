@@ -18,6 +18,7 @@ import {
   TURN_INPUT_WAIT_PARKED_REASON,
   TURN_INTERRUPTED_BEFORE_INPUT_REASON,
   TURN_STALLED_REASON,
+  TURN_STORAGE_UNAVAILABLE_REASON,
   TURN_TIMEOUT_BEFORE_INPUT_REASON,
   TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
 } from "@werft-ai/contracts";
@@ -78,6 +79,7 @@ import {
   type ClaimedLease,
   clearTurnTimers,
   concernsTurn,
+  cuttable,
   ENGINE_EXIT_GRACE_MS,
   frameTurn,
   GATEWAY_RETRY_MS,
@@ -96,6 +98,7 @@ import {
   type TurnOutcome,
   terminalOf,
   unknownOutcome,
+  unsavedTerminal,
   type WorkerHostOptions,
   type WorkerRunSummary,
 } from "./worker-host-types.ts";
@@ -1320,7 +1323,8 @@ export class WorkerHost {
     if (
       this.stopKind === "failed" ||
       this.stopKind === "lost" ||
-      this.mirrorError !== undefined
+      this.mirrorError !== undefined ||
+      this.owedCapture.storageLost !== undefined
     ) {
       return;
     }
@@ -1721,16 +1725,7 @@ export class WorkerHost {
     if (turn.closed || this.ownerLost) return;
     const quota = new WorkspaceQuota(monitoring.limits, baseline);
     return monitoring.observer.watch((usage, mode) => {
-      if (
-        this.turn !== turn ||
-        turn.closed ||
-        turn.interrupting ||
-        turn.askingForStop === true ||
-        turn.timedOut ||
-        turn.limit !== undefined ||
-        this.ownerLost
-      )
-        return;
+      if (this.turn !== turn || !cuttable(turn) || this.ownerLost) return;
       const exceeded =
         this.workspaceEnforce === "fail"
           ? quota.exceeded(usage, mode)
@@ -1764,16 +1759,7 @@ export class WorkerHost {
       afterMs: afterSec * 1000,
       waiting: () => (this.pending?.outstanding ?? 0) > 0,
       onStall: () => {
-        if (
-          this.turn !== turn ||
-          turn.closed ||
-          turn.interrupting ||
-          turn.askingForStop === true ||
-          turn.timedOut ||
-          turn.limit !== undefined ||
-          this.ownerLost
-        )
-          return;
+        if (this.turn !== turn || !cuttable(turn) || this.ownerLost) return;
         this.logger.warn("worker.turn.stalled", {
           turn_id: turn.turnId,
           stall_after_sec: afterSec,
@@ -1981,10 +1967,15 @@ export class WorkerHost {
         settlement.reason === TURN_INTERRUPTED_BEFORE_INPUT_REASON;
       // Nor does a turn stopped at a boundary whose capture failed: this
       // worker keeps the engine, and carries the turn on in the next one.
+      const unsaved =
+        this.owedCapture.storageLost === undefined || unsent
+          ? undefined
+          : unsavedTerminal(settlement);
       let terminal: Settlement =
-        interrupted && checkpoint === null && !beforeInput && !stopped
+        unsaved ??
+        (interrupted && checkpoint === null && !beforeInput && !stopped
           ? unconfirm()
-          : settlement;
+          : settlement);
       // Taken once: a retry has to send the very body the first try did.
       const phasesMs = phases?.report();
       const finalize = (outcome: Settlement, ref: CheckpointRef | null) => {
@@ -2804,6 +2795,28 @@ export class WorkerHost {
     // handed a turn that could not be checkpointed. A turn in flight still
     // finishes and is finalized.
     this.stop({ kind: "drain", reason: this.mirrorError });
+  }
+
+  /**
+   * A batch the mirror had answered the engine for was lost: a mirror error
+   * like the engine's own, unless a storage outage lost it. Then the turn in
+   * flight ends `storage_unavailable` and the attempt drains, with nothing
+   * recorded against the session (`OwedCapture.storageLost`).
+   */
+  transcriptLost(error: string, outage: boolean): void {
+    if (!outage) {
+      const kind = "transcript_mirror_failed";
+      this.onWarning({ type: "runtime.warning", kind, detail: { error } });
+      return;
+    }
+    const reason = `Transcript mirror lost a batch to a storage outage: ${error}`;
+    if (this.mirrorError !== undefined) return;
+    if (!this.owedCapture.loseStorage(reason)) return;
+    const { engine, turn } = this;
+    if (engine && turn && cuttable(turn) && !this.ownerLost) {
+      this.cutAtLimit(engine, turn, TURN_STORAGE_UNAVAILABLE_REASON);
+    }
+    this.stop({ kind: "drain", reason });
   }
 
   /**

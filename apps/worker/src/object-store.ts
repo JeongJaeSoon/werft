@@ -136,25 +136,30 @@ export class ObjectStoreToken {
 }
 
 /**
- * No send of one transcript write starts later than this after its first,
- * however long the lease goes on being renewed: the engine's SDK waits 60 s
- * for an append and then gives the batch up itself. A send already under way
- * is not cut short by it; how long one may take is the store's own bound.
+ * How long a transcript append keeps the engine waiting for its write
+ * (`TranscriptStoreOptions.answerWithinMs`): the engine's SDK waits 60 s for
+ * an append, does not send one that timed out again, and gives the batch up.
+ * A store that takes a request and never answers holds one send for longer
+ * than that, so the append answers first and the batch stays ours to send.
  */
-export const TRANSCRIPT_RESEND_CEILING_MS = 50_000;
+export const TRANSCRIPT_ANSWER_WITHIN_MS = 50_000;
 
 /**
  * Runs a transcript write and, while the store only failed to answer it
  * (`isObjectStoreOutage`), runs it again on the heartbeat's backoff until
  * this attempt gives its lease up: the batch is kept rather than dropped for
- * as long as the attempt still owns what it writes, up to the ceiling above,
- * and nothing is sent once it does not. An outage is never an answer: the
- * write is done only once the store took it, and at the lease's end it fails
- * with the outage it last met. Any other failure fails it at once.
+ * as long as the attempt still owns what it writes, and nothing is sent once
+ * it does not. No send starts later than `holdMs` after the first, however
+ * long the lease goes on being renewed; one already under way is not cut
+ * short by it, and how long that may take is the store's own bound. An
+ * outage is never an answer: the write is done only once the store took it,
+ * and at the lease's or the hold's end it fails with the outage it last met.
+ * Any other failure fails it at once.
  */
 export async function resentUntilLeaseEnds(
   write: () => Promise<void>,
   leaseLeftMs: () => number,
+  holdMs: number,
   hooks: {
     /** The first outage of this write, before it is sent again. */
     onHeld?: (error: unknown) => void;
@@ -165,7 +170,7 @@ export async function resentUntilLeaseEnds(
   } = {},
 ): Promise<void> {
   const now = hooks.now ?? (() => performance.now());
-  const until = now() + TRANSCRIPT_RESEND_CEILING_MS;
+  const until = now() + holdMs;
   // The lease as it stands at each look: a beat that landed meanwhile
   // extends it.
   const left = () => Math.min(leaseLeftMs(), until - now());

@@ -44,6 +44,7 @@ import {
   type TranscriptSizeProblem,
   type TranscriptStore,
   type TranscriptStoreOptions,
+  type TranscriptWriteOptions,
   TranscriptTooLargeError,
   transcriptBytes,
   transcriptParts,
@@ -187,8 +188,8 @@ export type SessionCheckpointsOptions = {
   transcriptLimits?: TranscriptLimits;
   /** `OBJECT_UPLOAD_BYTES_IN_FLIGHT`; smaller only in tests. */
   uploadBytesInFlight?: number;
-  /** How a mirror append's write is sent again (`TranscriptStoreOptions.resend`). */
-  resendTranscriptWrite?: (write: () => Promise<void>) => Promise<void>;
+  /** How a mirror append's write is sent again, answered and given up. */
+  transcriptWrites?: TranscriptWriteOptions;
   now?: () => Date;
   /**
    * Waits out a restore's or an upload's backoff; resolves early once
@@ -870,14 +871,12 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     return this.#options.transcriptLimits ?? TRANSCRIPT_LIMITS;
   }
 
-  #storeSettings(): Pick<
-    TranscriptStoreOptions,
-    "resend" | "transcriptLimits"
-  > {
-    const { resendTranscriptWrite: resend, transcriptLimits } = this.#options;
+  #storeSettings(): TranscriptWriteOptions &
+    Pick<TranscriptStoreOptions, "transcriptLimits"> {
+    const { transcriptWrites, transcriptLimits } = this.#options;
     return {
       ...(transcriptLimits === undefined ? {} : { transcriptLimits }),
-      ...(resend === undefined ? {} : { resend }),
+      ...transcriptWrites,
     };
   }
 

@@ -46,8 +46,10 @@ import { sessionMemoryFolder } from "./memory-folder.ts";
 import { messageOf } from "./message-of.ts";
 import {
   createWorkerObjectStore,
+  isObjectStoreOutage,
   ObjectStoreToken,
   resentUntilLeaseEnds,
+  TRANSCRIPT_ANSWER_WITHIN_MS,
 } from "./object-store.ts";
 import { writePackageManagerConfig } from "./package-managers.ts";
 import { createPushPrecheck } from "./push-precheck.ts";
@@ -59,6 +61,7 @@ import {
   type TelemetryFactory,
 } from "./telemetry/session.ts";
 import {
+  OUTSIDE_TURN_CHECKPOINT,
   type RuntimeLaunch,
   type RuntimeLauncher,
   type RuntimeRegistry,
@@ -168,15 +171,28 @@ export function createWorkerHost(
             () => host?.ownershipUnconfirmed,
             (message, fields) => checkpointLogger.warn(message, fields),
           ),
-        resendTranscriptWrite: (write) =>
-          resentUntilLeaseEnds(write, () => host?.leaseLeftMs ?? 0, {
-            onHeld: (error) =>
-              checkpointLogger.warn("worker.transcript.held", {
-                reason: messageOf(error),
-              }),
-            onResent: (outages) =>
-              checkpointLogger.info("worker.transcript.resent", { outages }),
-          }),
+        transcriptWrites: {
+          answerWithinMs: TRANSCRIPT_ANSWER_WITHIN_MS,
+          // Held for as long as a failed publish holds the next input.
+          resend: (write) =>
+            resentUntilLeaseEnds(
+              write,
+              () => host?.leaseLeftMs ?? 0,
+              OUTSIDE_TURN_CHECKPOINT.retryHoldMs,
+              {
+                onHeld: (error) =>
+                  checkpointLogger.warn("worker.transcript.held", {
+                    reason: messageOf(error),
+                  }),
+                onResent: (outages) =>
+                  checkpointLogger.info("worker.transcript.resent", {
+                    outages,
+                  }),
+              },
+            ),
+          lost: (error) =>
+            host?.transcriptLost(messageOf(error), isObjectStoreOutage(error)),
+        },
         workspaceRoot: config.runtime.cwd,
         home: config.runtime.home,
         // Only the worker image installs the tool.
