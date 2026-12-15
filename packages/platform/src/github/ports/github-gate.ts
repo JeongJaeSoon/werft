@@ -10,8 +10,8 @@ import type {
   GitHubReviewEvent,
   ReceiptActor,
   RepositoryCeiling,
-  RepositoryReadKind,
 } from "@werft-ai/contracts";
+import type { RepositoryReadKind } from "@werft-ai/contracts/repository-reads";
 import { OutsideError } from "@werft-ai/runtime-core";
 import type { GitCredential, RepoRef } from "../../action/ports/forge.ts";
 import type {

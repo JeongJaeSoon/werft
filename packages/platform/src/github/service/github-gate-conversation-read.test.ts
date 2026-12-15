@@ -5,9 +5,9 @@ import {
   type GitHubCeiling,
   type GitHubRefusal,
   newSessionGitHubPolicy,
-  REPOSITORY_READ_KIND_VALUES,
   type RepositoryCeiling,
 } from "@werft-ai/contracts";
+import { REPOSITORY_READ_KIND_VALUES } from "@werft-ai/contracts/repository-reads";
 import type { GitCredential, RepoRef } from "../../action/ports/forge.ts";
 import type { GitHubApi } from "../../action/ports/github-api.ts";
 import type { SessionCatalog } from "../../catalog/catalog.ts";
