@@ -18,5 +18,6 @@ export {
 export {
   shareScopeOf,
   type ThreadOpening,
+  type ThreadRoute,
   type ThreadSessionRouter,
 } from "./thread-sessions.ts";

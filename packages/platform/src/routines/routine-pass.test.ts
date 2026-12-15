@@ -7,6 +7,7 @@ import {
 } from "@werft-ai/contracts";
 import { type Caller, SessionServiceError } from "../access-control/index.ts";
 import type { ThreadOpening } from "../conversations/index.ts";
+import { InstallationConfigUnavailableError } from "../limits/index.ts";
 import type {
   SessionLinkRecord,
   SessionLinkReservation,
@@ -430,6 +431,8 @@ function stage(
     appendedBy: [] as Caller[],
     sessionTokens: new Map<string, number>(),
     downLines: [] as string[],
+    /** Tries whose open-a-task choice became a hand-over. */
+    rerouted: [] as string[],
   };
   const deps: RoutinePassDeps = {
     store: {
@@ -568,6 +571,19 @@ function stage(
         const at = tryOf(turnId);
         if (at.state !== "running") return false;
         Object.assign(at, { state: "decided", choice });
+        return true;
+      },
+      reroute: async (turnId, sessionId) => {
+        const at = tryOf(turnId);
+        if (
+          at.state !== "decided" ||
+          at.choice?.kind !== "spawn" ||
+          at.effect !== null
+        ) {
+          return false;
+        }
+        at.choice = { kind: "route", sessionId };
+        world.rerouted.push(turnId);
         return true;
       },
       settle: async (turnId, effect) => {
@@ -955,6 +971,126 @@ describe("runRoutinePass", () => {
     // Again: the same turn, keyed by the run.
     expect(await pass()).toEqual(NOTHING);
     expect(world.appended.length).toBe(1);
+    // Its turn done, the run ends as any run does: not failed.
+    world.turns = ["completed"];
+    expect(await pass()).toEqual({ ...NOTHING, ended: 1 });
+    expect(world.runs.map((r) => r.state)).toEqual(["ended"]);
+  });
+
+  /**
+   * The pass's decision to open the run's task, then, before the session
+   * opens, a person's message on the path with no line (the conversation
+   * switch off) takes the run's link for its own opening.
+   */
+  const takenAfterDecision = (
+    world: ReturnType<typeof stage>["world"],
+    deps: RoutinePassDeps,
+    sessionId: string | null,
+  ) => {
+    const decide = deps.turns.decide;
+    deps.turns.decide = async (turnId, choice) => {
+      const decided = await decide(turnId, choice);
+      const link = world.links[0];
+      if (link === undefined) throw new Error("the run reserved no link");
+      Object.assign(link, { openedByTs: "1792800000.000300", sessionId });
+      return decided;
+    };
+  };
+
+  test("C9: a person's message that took the run's link after it chose to open its task, its session open: the run hands its input to that task instead, opens none, and ends as any run, not failed", async () => {
+    const { world, deps, pass } = stage();
+    const theirs = crypto.randomUUID();
+    world.sessionTokens.set(theirs, 40);
+    takenAfterDecision(world, deps, theirs);
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1, started: 1 });
+    expect(world.opened).toEqual([]);
+    const [run] = world.runs;
+    expect(world.appended).toEqual([
+      [
+        theirs,
+        run?.id ?? "",
+        `${ROUTINE_RUN_FIRST_LINE}\n\n${world.routine.instructions}`,
+      ],
+    ]);
+    expect(world.rerouted).toEqual([world.tries[0]?.turnId ?? ""]);
+    expect(world.tries).toMatchObject([
+      {
+        state: "decided",
+        choice: { kind: "route", sessionId: theirs },
+        effect: "routed",
+        queued: false,
+      },
+    ]);
+    expect(run).toMatchObject({
+      state: "open",
+      sessionId: theirs,
+      sessionTokensAtStart: 40,
+      turnSequence: 7,
+    });
+    expect(world.dropped).toEqual([]);
+
+    world.turns = ["completed"];
+    expect(await pass()).toEqual({ ...NOTHING, ended: 1 });
+    expect(world.runs.map((r) => r.state)).toEqual(["ended"]);
+  });
+
+  test("C9: a person's message that took the run's link after it chose to open its task, no session yet: the run waits, and hands its input over once that session is there", async () => {
+    const { world, deps, pass } = stage();
+    takenAfterDecision(world, deps, null);
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1 });
+    expect(world.opened).toEqual([]);
+    expect(world.appended).toEqual([]);
+    expect(world.tries).toMatchObject([
+      { state: "decided", choice: { kind: "spawn" }, effect: null },
+    ]);
+    expect(world.runs[0]?.state).toBe("open");
+
+    const theirs = crypto.randomUUID();
+    world.sessionTokens.set(theirs, 0);
+    Object.assign(world.links[0] ?? {}, { sessionId: theirs });
+    expect(await pass()).toEqual({ ...NOTHING, started: 1 });
+    expect(world.appended.map(([id]) => id)).toEqual([theirs]);
+    expect(world.tries).toMatchObject([
+      { choice: { kind: "route", sessionId: theirs }, effect: "routed" },
+    ]);
+  });
+
+  test("a setting a run's session could not read leaves that run open and the other runs go on; then the pass fails on it", async () => {
+    const unread = new InstallationConfigUnavailableError(
+      "session_cost_limit_usd",
+    );
+    let readable = false;
+    const { world, pass } = stage({
+      notice: "pending",
+      open: () => {
+        if (!readable) throw unread;
+        return crypto.randomUUID();
+      },
+    });
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1 });
+    // A run of the routine before, its session's work over.
+    world.runs.push({
+      ...(world.runs[0] as RoutineRunRecord),
+      id: crypto.randomUUID(),
+      scheduledAt: DUE + 1,
+      sessionId: crypto.randomUUID(),
+    });
+    world.turns = ["completed"];
+    world.notice = { ts: "1792800000.000100" };
+
+    expect(
+      await pass().then(
+        () => "ended",
+        (error) => error,
+      ),
+    ).toBe(unread);
+    expect(world.runs.map((r) => r.state)).toEqual(["open", "ended"]);
+    expect(world.opened.length).toBe(1);
+    expect(world.dropped).toEqual([]);
+
+    readable = true;
+    expect(await pass()).toEqual({ ...NOTHING, started: 1 });
+    expect(world.runs.map((r) => r.state)).toEqual(["open", "ended"]);
   });
 
   test("N1: the session a run opens and the turn it hands over are asked as one routine: the recorded actor's routineId and the surface's routine_id are both the run's routine", async () => {

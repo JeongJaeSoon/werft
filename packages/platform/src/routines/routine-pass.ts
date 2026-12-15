@@ -11,8 +11,10 @@ import { type Caller, SessionServiceError } from "../access-control/index.ts";
 import {
   RETRYABLE_SESSION_CODES,
   shareScopeOf,
+  type ThreadRoute,
   type ThreadSessionRouter,
 } from "../conversations/index.ts";
+import { InstallationConfigUnavailableError } from "../limits/index.ts";
 import type { SessionLinkRecord } from "../surface/ports/session-link-store.ts";
 import type {
   ClaimedRoutine,
@@ -413,6 +415,19 @@ export async function runRoutinePass(
       });
       next = routineRunNext(await deps.turns.latest(run.id), true);
     }
+    const reserveOwnLink = () =>
+      deps.threads.reserveLink({
+        workspaceId: routine.workspaceId,
+        installationId: routine.installationId,
+        surfaceBindingId: place.bindingId,
+        surfaceRef,
+        channelId: routine.channelId,
+        threadId: notice.ts,
+        openedByTs: notice.ts,
+        agentId: routine.agentId,
+        releaseId: place.releaseId,
+        createdBy: null,
+      });
     if (next.do === "run") {
       if (!(await deps.turns.atFront(next.turnId))) return;
       const route = await deps.threads.route(
@@ -420,20 +435,7 @@ export async function runRoutinePass(
         surfaceRef,
       );
       if (route === "revoked") return failOpen("thread_revoked");
-      const link =
-        route.link ??
-        (await deps.threads.reserveLink({
-          workspaceId: routine.workspaceId,
-          installationId: routine.installationId,
-          surfaceBindingId: place.bindingId,
-          surfaceRef,
-          channelId: routine.channelId,
-          threadId: notice.ts,
-          openedByTs: notice.ts,
-          agentId: routine.agentId,
-          releaseId: place.releaseId,
-          createdBy: null,
-        }));
+      const link = route.link ?? (await reserveOwnLink());
       // Another's link with no session yet: its message is opening it.
       const choice = routineRunChoice(link, route.sessionId, notice.ts);
       if (choice === "wait") return;
@@ -442,13 +444,34 @@ export async function runRoutinePass(
     }
     if (next.do !== "effect") return;
 
-    const { turnId, choice } = next.try;
+    const { turnId } = next.try;
+    let { choice } = next.try;
     const caller = routineRunCaller(
       routine,
       place,
       deps.newRequestId?.() ?? crypto.randomUUID(),
     );
     let link: SessionLinkRecord | null = null;
+    let route: Exclude<ThreadRoute, "revoked"> | null = null;
+    if (choice.kind === "spawn") {
+      const read = await deps.threads.route(routine.installationId, surfaceRef);
+      if (read === "revoked") {
+        await deps.turns.settle(turnId, "failed");
+        return fail(run, "thread_revoked");
+      }
+      route = read;
+      link = read.link ?? (await reserveOwnLink());
+      // Another's message took the thread after the run chose to open its
+      // task, on the path a message takes with no line: as at the front, the
+      // run hands its input to the task opened there, or waits for it.
+      const handed = routineRunChoice(link, read.sessionId, notice.ts);
+      if (handed === "wait") return;
+      if (handed.kind === "route") {
+        if (!(await deps.turns.reroute(turnId, handed.sessionId))) return;
+        choice = handed;
+        link = null;
+      }
+    }
     let session: Omit<RoutineRunSession, "noticeTs">;
     try {
       if (choice.kind === "route") {
@@ -468,15 +491,10 @@ export async function runRoutinePass(
           turnSequence: Number(added.turn_id),
         };
       } else {
-        const route = await deps.threads.route(
-          routine.installationId,
-          surfaceRef,
-        );
-        link = route === "revoked" ? null : route.link;
-        if (route === "revoked" || link?.openedByTs !== notice.ts) {
-          await deps.turns.settle(turnId, "failed");
-          return fail(run, "thread_taken");
+        if (link === null || route === null) {
+          throw new Error("a task the run opens has its own link");
         }
+        const own = link;
         // As a message in the channel opens one: a private channel's
         // session is its members', under the channel's conversation.
         const parent = await deps.threads.conversationOf(
@@ -487,7 +505,7 @@ export async function runRoutinePass(
         session = {
           sessionId:
             route.sessionId ??
-            (await deps.threads.open(caller, link, {
+            (await deps.threads.open(caller, own, {
               message: await message(),
               // Named as its routine: every run's message starts the same.
               title: routine.name,
@@ -521,12 +539,20 @@ export async function runRoutinePass(
     result.started += 1;
   };
 
+  // A setting a run's session could not read fails the pass once every other
+  // run has had its turn.
+  let unread: InstallationConfigUnavailableError | null = null;
+  const passOver = () => {
+    if (unread !== null) throw unread;
+    return result;
+  };
+
   // Every open run is read, a page at a time: one waiting on a person stays
   // open for long, and must not keep the pass from the runs behind it.
   let page = await deps.store.openRuns(options.limit);
   while (page.length > 0) {
     for (const open of page) {
-      if (now() >= options.deadline) return result;
+      if (now() >= options.deadline) return passOver();
       const { run } = open;
       try {
         if (run.sessionId === null) {
@@ -538,6 +564,10 @@ export async function runRoutinePass(
         await deps.store.finishRun(run.id, end);
         result[end] += 1;
       } catch (error) {
+        // The run stays open for a pass that can read the settings.
+        if (error instanceof InstallationConfigUnavailableError) {
+          unread ??= error;
+        }
         deps.logger.warn("Routine run not advanced", {
           routine_id: run.routineId,
           run_id: run.id,
@@ -548,5 +578,5 @@ export async function runRoutinePass(
     if (page.length < options.limit) break;
     page = await deps.store.openRuns(options.limit, page.at(-1)?.run);
   }
-  return result;
+  return passOver();
 }

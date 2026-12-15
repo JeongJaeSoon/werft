@@ -63,6 +63,12 @@ export type RoutineRunTurns = {
   atFront(turnId: string): Promise<boolean>;
   /** Decides the waiting try; false when it no longer waits to. */
   decide(turnId: string, choice: RoutineRunChoice): Promise<boolean>;
+  /**
+   * Turns a try decided to open a task, with nothing come of it yet, into
+   * one that hands its input to `sessionId`: another's message took the
+   * thread before the run's task opened. False for any other try.
+   */
+  reroute(turnId: string, sessionId: string): Promise<boolean>;
   /** Notes what came of the decision, and its row leaves the line. */
   settle(
     turnId: string,

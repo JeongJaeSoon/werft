@@ -24,6 +24,7 @@ import {
   slackRepositoryViews,
   slackRoleSettings,
   slackRoleStartup,
+  slackRoutineStep,
   slackSessionHandler,
   tellSlackRequester,
 } from "./main.ts";
@@ -262,7 +263,10 @@ describe("slackOutboxPass", () => {
     linksClosed: 0,
   } as never;
 
-  async function run(saved: unknown) {
+  async function run(
+    saved: unknown,
+    unreadBefore: InstallationConfigUnavailableError | null = null,
+  ) {
     const client = await migratedPGlite();
     try {
       const db = drizzle(client, { schema }) as unknown as Database;
@@ -279,6 +283,7 @@ describe("slackOutboxPass", () => {
           drained.push(settings.closeLinks);
           return idle;
         },
+        unreadBefore,
       ).then(
         () => "ended" as const,
         (error: unknown) => error,
@@ -301,6 +306,56 @@ describe("slackOutboxPass", () => {
     const { drained, outcome } = await run(true);
     expect(drained).toEqual([true]);
     expect(outcome).toBe("ended");
+  });
+
+  test("a setting an earlier step could not read still drains the outbox, then fails the pass", async () => {
+    const before = new InstallationConfigUnavailableError(
+      "session_cost_limit_usd",
+    );
+    const { drained, outcome } = await run(true, before);
+    expect(drained).toEqual([true]);
+    expect(outcome).toBe(before);
+  });
+});
+
+describe("slackRoutineStep", () => {
+  const step = async (run: () => Promise<never>) => {
+    const warned: string[] = [];
+    const logger = {
+      info: () => {},
+      warn: (message: string) => {
+        warned.push(message);
+      },
+    };
+    return { unread: await slackRoutineStep(run, logger), warned };
+  };
+
+  test("a setting the routines could not read is handed back for the pass to fail on, and logged", async () => {
+    const unread = new InstallationConfigUnavailableError(
+      "session_cost_limit_usd",
+    );
+    expect(
+      await step(async () => {
+        throw unread;
+      }),
+    ).toEqual({ unread, warned: ["Slack routine runs pass failed"] });
+  });
+
+  test("any other failure of the routines is logged and leaves the pass its outbox", async () => {
+    expect(
+      await step(async () => {
+        throw new Error("the database went away");
+      }),
+    ).toEqual({ unread: null, warned: ["Slack routine runs pass failed"] });
+  });
+
+  test("routines that ran hand back nothing", async () => {
+    expect(
+      await step(
+        async () =>
+          ({ opened: 1, skipped: 0, started: 1, ended: 0, failed: 0 }) as never,
+      ),
+    ).toEqual({ unread: null, warned: [] });
   });
 });
 

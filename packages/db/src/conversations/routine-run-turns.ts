@@ -179,6 +179,19 @@ export function createPostgresRoutineRunTurns(
       return decided.length > 0;
     },
 
+    async reroute(turnId, sessionId) {
+      const rerouted = rowsOf(
+        await db.execute(sql`
+          UPDATE conversation_turns SET decision = 'route_to_task',
+            routed_session_id = ${sessionId}::uuid
+          WHERE id = ${turnId}::uuid AND origin = 'routine_run'
+            AND state = 'decided' AND decision = 'spawn_task'
+            AND task_effect IS NULL
+          RETURNING id`),
+      );
+      return rerouted.length > 0;
+    },
+
     async settle(turnId, effect) {
       await onTopic(turnId, async (tx) => {
         await tx.execute(sql`
