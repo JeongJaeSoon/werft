@@ -27,7 +27,7 @@ API と scheduler は同一のパーサーで下の値を検証し、欠落や�
 | --- | --- | --- | --- |
 | `HEARTBEAT_TTL_SEC` | `30` | `13`–`86400` 秒 | worker lease 期限（API 専用；reconciler は拒否） |
 | `LOG_LEVEL` | `info` | `debug`・`info`・`warn`・`error` | API・scheduler・reconciler・egress-proxy・worker のログレベル |
-| `WEB_DIST_DIR` | なし（イメージは `/app/apps/web/dist`） | `index.html` のある絶対パス | 同一 origin Web コンソール静的配信ディレクトリ |
+| `WEB_DIST_DIR` | なし（イメージは `/app/apps/web/dist`） | `index.html` のある絶対パス | 同一 origin Webコンソール静的配信ディレクトリ |
 | `AUTH_MODE` | `api-key` | `api-key` | `/v1` 認証方式（それ以外は `/readyz` `503`） |
 | `INSTALLATION_PROFILE` | `production` | `production`・`test` | 本番設置では試験専用変数（`MOCK_SLACK_API_URL`・`MOCK_SLACK_OIDC_ISSUER`）を拒否 |
 | `LOGIN_ACCOUNT_FAILURE_LIMIT` | `5` | `1`–`1000000` 回 | メールアドレス 1 つあたりのパスワード失敗数とその窓 |
@@ -43,7 +43,7 @@ API と scheduler は同一のパーサーで下の値を検証し、欠落や�
 
 - **Heartbeat とストリーム**: worker は lease 期限の `10` 秒前に返却し `2` 秒ごとに heartbeat を送ります（`403` で即時終了、`404` は期限まで再試行）。`SSE_MAX_STREAMS`・`SSE_MAX_STREAMS_PER_OWNER` は無視され、ユーザーあたり有効ストリームは `8` 本固定です。
 - **ログインロック**: 全 API replica が PostgreSQL で HMAC 化されたメール・IP 回数を共有します。ロック時はワークスペースごとに `lock_login` receipt を残し、プライベート・loopback の peer アドレスではネットワーク枠を飛ばします（`CLIENT_IP_HEADER` は末尾要素のみ信頼）。
-- **計測と Web コンソール**: 全 `/v1` 応答は `api.request.completed`（`route_template`, `method`, `status`, `duration_ms`, `request_id`）を記録し、terminate は同一 `request_id` の `Terminate control transaction completed` と `control.result` を残します。`WEB_DIST_DIR` 指定時は `/v1`・`/internal` 外の GET/HEAD に SPA fallback を返します（`/assets/` は `immutable`、`index.html` は `no-cache`・`script-src 'self'`）。ローカル開発では `VITE_API_TARGET`（既定 `http://127.0.0.1:3000`）を使います。
+- **計測と Webコンソール**: 全 `/v1` 応答は `api.request.completed`（`route_template`, `method`, `status`, `duration_ms`, `request_id`）を記録し、terminate は同一 `request_id` の `Terminate control transaction completed` と `control.result` を残します。`WEB_DIST_DIR` 指定時は `/v1`・`/internal` 外の GET/HEAD に SPA fallback を返します（`/assets/` は `immutable`、`index.html` は `no-cache`・`script-src 'self'`）。ローカル開発では `VITE_API_TARGET`（既定 `http://127.0.0.1:3000`）を使います。
 - **worker 起動検査と DB URL**: worker は `WORKER_PROVIDER_MAX_RETRIES` なしでは起動せず、scheduler・reconciler は `DATABASE_URL` が空のとき `QUEUE_DATABASE_URL` を読みます。
 - **worker runtime 宣言（`WORKER_IMAGE_RUNTIME`, `WORKER_IMAGE_PREVIOUS_RUNTIME`）**: API・slack・scheduler が現在・直前 worker イメージのランタイム組（`engine`, `sdkVersion`, `cliVersion`, `profileDigestScheme`, `restorableRuntimes`）を読みます。`engine` は `claude` のみ対応で、独自ビルドイメージは下のコマンドで確認します。
 

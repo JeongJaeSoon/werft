@@ -1,15 +1,15 @@
 ---
 title: "エージェントの作成と公開"
-description: Web コンソールと HTTP API でエージェントを作成し、カードを編集してリリースを公開・切り替え・保管する。
+description: Webコンソールと HTTP API でエージェントを作成し、カードを編集してリリースを公開・切り替え・保管する。
 ---
 
-ワークスペースのメンバーと管理者が、Web コンソールまたは HTTP API でエージェントを作成し、カードとリリースを公開・プレビュー・保管する手順を説明する。
+ワークスペースのメンバーと管理者が、Webコンソールまたは HTTP API でエージェントを作成し、カードとリリースを公開・プレビュー・保管する手順を説明する。
 
 エージェントはワークスペース内の名前付き実行単位である。名前と説明は人向けの値でモデルには渡されず、実際の実行定義は**カード**（モデルやツールポリシーなど）に書かれる。カードを変更するたびに新しい `version` が追加され、`version` 1 つとモデル接続（`connection_id`）1 つを結び付けてランタイム・組み込みツール・権限モードを固定したものが**リリース**である。エージェントが指しているリリースが**有効なリリース**であり、動作の指示はリポジトリの `AGENTS.md`・`CLAUDE.md` や指示設定で伝える（[指示文と説明](/agents/instructions-and-roles)、[権限](/agents/permissions)）。
 
-## Web コンソールで作成する
+## Webコンソールで作成する
 
-ローカル開発スタックの Web コンソールは `http://127.0.0.1:3000/` にある。admin とチームに所属する member のどちらもエージェントを作成でき、作成者と担当チームのメンバーが管理者になる。
+ローカル開発スタックの Webコンソールは `http://127.0.0.1:3000/` にある。admin とチームに所属する member のどちらもエージェントを作成でき、作成者と担当チームのメンバーが管理者になる。
 
 1. ワークスペースの初回利用時は、運用者から受け取った一度限りの設定リンク（`/bootstrap#setup=…`）で最初の admin を作成してログインする（[最初の admin とキー](/run-server/self-hosting/users-and-keys)）。
 2. 左サイドバーから **エージェント** → **新しいエージェント** を開く。
@@ -21,7 +21,7 @@ description: Web コンソールと HTTP API でエージェントを作成し�
 
 ## API で作成して公開する
 
-エージェント管理 API は Web コンソールと同じ cookie ログインでのみ呼び出せる。API キーでは `403` になる。
+エージェント管理 API は Webコンソールと同じ cookie ログインでのみ呼び出せる。API キーでは `403` になる。
 
 ### ログイン
 
@@ -172,7 +172,7 @@ curl -sS "$API/v1/agents/$AID" -X PATCH "${WEB[@]}" -d '{
 
 `POST /v1/sessions` に渡す `agent_release_id` は**エージェントを識別する欄**である。通常のセッションでは古いリリース ID を送っても常にエージェントの現在有効なリリースで開始され、[プレビュー](#公開する前に試す)セッションだけが指定したリリースに固定される。使うリリースの接続が無効になったり、モデルが接続の一覧から外れていたりすると `409 RELEASE_SPEC_UNAVAILABLE` になる。
 
-いまセッションを開始できるエージェントと `active_release_id` は `GET /v1/usable-agents` で調べる（古い順、1 ページ最大 200 件、`next_cursor` で次ページ取得）。エージェント API キーは Web コンソールか `POST /v1/api-keys`（`kind: "agent"`）で発行する（[API キー](/api-keys)）。`repository_id` は任意で、省略時の挙動は[リポジトリなしで始める](/sessions/start#without-repository)を参照する。
+いまセッションを開始できるエージェントと `active_release_id` は `GET /v1/usable-agents` で調べる（古い順、1 ページ最大 200 件、`next_cursor` で次ページ取得）。エージェント API キーは Webコンソールか `POST /v1/api-keys`（`kind: "agent"`）で発行する（[API キー](/api-keys)）。`repository_id` は任意で、省略時の挙動は[リポジトリなしで始める](/sessions/start#without-repository)を参照する。
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -190,7 +190,7 @@ const started = await agent.sessions.create({
 console.log(started.status, started.turn_id);
 ```
 
-エージェントキーで作ったセッションの権限要求や質問には、Web コンソールまたは Slack にログインした人が回答する。
+エージェントキーで作ったセッションの権限要求や質問には、Webコンソールまたは Slack にログインした人が回答する。
 
 </Tab>
 <Tab>
@@ -232,7 +232,7 @@ curl -sS "$API/v1/sessions" \
 
 使わなくなったエージェントは保管（削除）して新規セッションと外部連携を停止する。
 
-1. **Web コンソール**: エージェント詳細画面で **エージェントを削除** を押して確定する。
+1. **Webコンソール**: エージェント詳細画面で **エージェントを削除** を押して確定する。
 2. **HTTP API**: Web ログイン cookie で `DELETE /v1/agents/{id}` を呼び出す。
 
 ```bash
