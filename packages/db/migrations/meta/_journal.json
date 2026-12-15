@@ -3011,6 +3011,13 @@
       "when": 1797340485167,
       "tag": "0524_operator_rate_priced_by",
       "breakpoints": true
+    },
+    {
+      "idx": 525,
+      "version": "7",
+      "when": 1797348336969,
+      "tag": "0525_turn_forward_allowed",
+      "breakpoints": true
     }
   ]
 }

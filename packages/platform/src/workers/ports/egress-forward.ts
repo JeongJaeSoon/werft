@@ -58,6 +58,28 @@ export type EgressTokenIdentity = {
   binding: string | null;
 };
 
+/**
+ * What marking the attempt's open turn found: `marked`, by this question or
+ * an earlier one of the turn; `no_turn`, the attempt has no turn open (it is
+ * starting, or between turns); `stale`, the attempt no longer holds its
+ * session, and nothing was written.
+ */
+export type EgressForwardMarkOutcome = "marked" | "no_turn" | "stale";
+
+/**
+ * The record a turn keeps once a call was let out to an address its
+ * workspace allows while it was its attempt's open turn: what such a call did
+ * outside is known to no one here, so a turn cut off after one is not a turn
+ * that touched nothing. Written before the allow is answered, once a turn,
+ * under the attempt's fence.
+ */
+export type EgressForwardMark = {
+  mark(input: {
+    sessionId: string;
+    attemptId: string;
+  }): Promise<EgressForwardMarkOutcome>;
+};
+
 /** What the token's source address finds: held to the first one that asked. */
 export type EgressForwardBindFinding =
   /** The first question bound it here, or an earlier one did. */
