@@ -388,7 +388,7 @@ function ModelBillingField({
       </Field>
       {rateable(entry) ? (
         <FieldSet className="gap-3" aria-describedby={hintId}>
-          <FieldLegend variant="label" className="mb-0">
+          <FieldLegend variant="label">
             {t("settings.billing.rates.legend", { model: entry.model })}
           </FieldLegend>
           <div className="grid grid-cols-[repeat(auto-fill,minmax(8rem,1fr))] gap-3">
