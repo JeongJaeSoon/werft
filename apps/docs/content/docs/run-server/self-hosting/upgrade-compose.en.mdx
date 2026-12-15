@@ -159,8 +159,8 @@ Follow every section for a version newer than the deployed one. Each version's c
 <a id="모델-안내를-사람에게-바로-보내지-않는-릴리스" />
 <a id="성과-판정-연결과-되돌리기" />
 
-<a id="v0614로-올릴-때" />
-### Upgrading to `v0.6.14`
+<a id="v0615로-올릴-때" />
+### Upgrading to `v0.6.15`
 
 <a id="routine정해진-시간-실행의-회차가-도는-릴리스" />
 #### The release that runs routines
@@ -170,6 +170,9 @@ From this release the slack role opens the runs of routines that are on. At a ro
 - **Go through the release that carries migration `0521_routine_queue_values`.** This release's runs write rows to the conversation turn queue with the values that migration allows (`routine_run`, `scheduled`). Upgrading straight from a release that cannot read those values lets its conversation turn handling mishandle these rows. A slack role of `v0.6.12` or earlier that picks up a routine's Slack post stops the whole Slack send step of that pass, and repeats it until that pod is gone.
 - **Roll back no further than the `0521` release.** On that release routines stay and only their runs do not open. After you upgrade again, the scheduled times that passed do not run and are recorded as one "server was down" entry. The session of a run already opened carries on as an ordinary session.
 - A run takes one place in its thread's conversation turn line. Held at the front for more than 30 seconds, it queues again at the back until 10 minutes after its scheduled time; after that it is skipped as "server was down" and leaves one grey line in the thread.
+
+<a id="v0614로-올릴-때" />
+### Upgrading to `v0.6.14`
 
 <a id="쉬는-작업자-대기-시간을-실행-설정으로-옮기는-릴리스" />
 #### Release that moves the idle worker time into Execution settings
