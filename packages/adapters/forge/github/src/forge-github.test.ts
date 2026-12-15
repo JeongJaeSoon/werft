@@ -220,6 +220,27 @@ describe("a GitHub App connection", () => {
     expect(github.tokenRequests.length - before).toBe(2);
   });
 
+  test("a conversation read, a release read and a session of the same repository and permissions get a token each", async () => {
+    const { connection } = appConnection();
+    const before = github.tokenRequests.length;
+    const uses = [
+      "conversation_read",
+      "release_instructions",
+      "session",
+    ] as const;
+    const first = [];
+    for (const use of uses)
+      first.push(await connection.credential(repo, READ, use));
+    expect(first.map((issued) => issued.fresh)).toEqual([true, true, true]);
+    expect(
+      new Set(first.map((issued) => issued.credential.password)).size,
+    ).toBe(3);
+    expect(
+      (await connection.credential(repo, READ, "conversation_read")).fresh,
+    ).toBe(false);
+    expect(github.tokenRequests.length - before).toBe(3);
+  });
+
   test("a failing token endpoint fails the ask, naming the status and GitHub's message", async () => {
     const { connection, warnings } = appConnection();
     const before = github.tokenRequests.length;
