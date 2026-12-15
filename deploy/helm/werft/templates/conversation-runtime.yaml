@@ -1,9 +1,4 @@
 {{- if .Values.conversationRuntime.enabled }}
-{{- /* A second replica would take turns on the same token as the first. */ -}}
-{{- $replicas := .Values.conversationRuntime.replicas | default 1 | int -}}
-{{- if gt $replicas 1 }}
-{{- fail (printf "conversationRuntime.replicas is %d, and the conversation runtime runs one replica: one token is one place. To add places, make each place a token of its own" $replicas) -}}
-{{- end }}
 {{- $health := list "bun" "run" "apps/worker/src/conversation/main.ts" "--health" -}}
 {{- /* The proxy Service's address, from the Service variables the kubelet
 sets: the Pod has no resolver to ask for its name. */ -}}

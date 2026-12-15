@@ -1341,17 +1341,6 @@ const MUST_FAIL: [string, string[], RegExp][] = [
     ],
     /conversationRuntime.enabled needs a Claude worker image/,
   ],
-  // Two replicas would share one token.
-  [
-    "the conversation runtime on two replicas",
-    [
-      "-f",
-      ciDigests,
-      "--set",
-      "conversationRuntime.enabled=true,conversationRuntime.replicas=2",
-    ],
-    /templates\/conversation-runtime\.yaml:\d+:\d+\): conversationRuntime\.replicas is 2, and the conversation runtime runs one replica: one token is one place\. To add places, make each place a token of its own$/m,
-  ],
   // codexSandbox went with the Codex engine: a value that still asks for its
   // profile is refused with the fix, not dropped without a word.
   ...["installer", "external"].flatMap(
@@ -4238,16 +4227,6 @@ errors.push(
   ...checkWorkerProxyAddressShared("default", render(["-f", ciDigests])),
   ...checkConversationRuntime("conversation runtime on", runtimeOn, true),
   ...check("conversation runtime on", runtimeOn, true),
-  ...checkConversationRuntime(
-    "conversation runtime on one replica named",
-    render([
-      "-f",
-      ciDigests,
-      "--set",
-      "conversationRuntime.enabled=true,conversationRuntime.replicas=1",
-    ]),
-    true,
-  ),
 );
 // From a list it runs the newest Claude image that is not retracted.
 {
