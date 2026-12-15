@@ -50,6 +50,7 @@ import {
   apiAtLeast,
   assertOnlyOn,
   membersFrom,
+  type NetworkReadingLog,
   onlyOnProblem,
   sharedNetworkStrangers,
   strangersIn,
@@ -476,8 +477,14 @@ export class LocalDockerBackend implements ExecutionBackend {
    */
   private readonly replacementWorkspaces = new Map<string, string>();
   private readonly room: NetworkRoom;
+  private readonly debug: NetworkReadingLog | undefined;
 
-  constructor(config: LocalDockerBackendConfig, client?: DockerClient) {
+  constructor(
+    config: LocalDockerBackendConfig,
+    client?: DockerClient,
+    options: { debug?: NetworkReadingLog | undefined } = {},
+  ) {
+    this.debug = options.debug;
     this.config = validateLocalDockerConfig(config);
     this.client =
       client ??
@@ -1094,6 +1101,7 @@ export class LocalDockerBackend implements ExecutionBackend {
       network,
       proxyIds,
       this.config.installationId,
+      this.debug,
     );
     const problem =
       workerNetworkProblem(network, null, this.config.installationId) ??
@@ -1274,6 +1282,7 @@ export class LocalDockerBackend implements ExecutionBackend {
           network,
           new Set([proxy.Id]),
           installationId,
+          this.debug,
         )
       : strangersIn(
           await this.membersOf(network),

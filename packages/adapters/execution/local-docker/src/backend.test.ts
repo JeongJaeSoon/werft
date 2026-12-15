@@ -40,6 +40,7 @@ import {
   DockerClient,
   DockerTimeoutError,
 } from "./docker-client.ts";
+import type { NetworkReadingLog } from "./network-checks.ts";
 import { OFF_QUOTA } from "./testing.ts";
 import { INODE_HELPER_LABEL } from "./workspace-inodes.ts";
 
@@ -167,6 +168,14 @@ class FakeDocker {
    * lists each as `ep-<endpoint id>` under the container's name.
    */
   readonly unjoined = new Map<string, { name: string; network: string }>();
+  /**
+   * The endpoint id a listing shows for a container, by container id. A
+   * running one is given one the first time it is listed; one that is not
+   * running shows none unless a test sets it.
+   */
+  readonly listedEndpoints = new Map<string, string>();
+  /** A worker that is starting shows its endpoint in a listing already. */
+  listStartingEndpoints = false;
   /** Runs before a request is answered; where a test stages a race. */
   before:
     | ((request: {
@@ -245,6 +254,31 @@ class FakeDocker {
       if (on === network.name) members[`ep-${endpoint}`] = { Name: name };
     }
     return members;
+  }
+
+  /** What a listing reports under `NetworkSettings.Networks`. */
+  listedNetworksOf(
+    id: string,
+    status: string,
+    networkMode?: string,
+  ): Record<string, { EndpointID: string }> {
+    const listed: Record<string, { EndpointID: string }> = {};
+    for (const network of this.networks.values()) {
+      if (
+        networkMode !== network.id &&
+        networkMode !== network.name &&
+        !network.attached.has(id)
+      ) {
+        continue;
+      }
+      let endpoint = this.listedEndpoints.get(id);
+      if (endpoint === undefined && status === "running") {
+        endpoint = randomBytes(8).toString("hex");
+        this.listedEndpoints.set(id, endpoint);
+      }
+      listed[network.name] = { EndpointID: endpoint ?? "" };
+    }
+    return listed;
   }
 
   /** What a container inspect reports under `NetworkSettings.Networks`. */
@@ -417,12 +451,22 @@ class FakeDocker {
           Id: c.id,
           Labels: c.body.Labels,
           Names: [`/${c.name}`],
+          NetworkSettings: {
+            Networks: this.listedNetworksOf(
+              c.id,
+              c.status,
+              c.body.HostConfig.NetworkMode,
+            ),
+          },
           State: c.status,
         })),
         ...others.map((o) => ({
           Id: o.id,
           Labels: o.labels,
           Names: [`/${o.name}`],
+          NetworkSettings: {
+            Networks: this.listedNetworksOf(o.id, o.status),
+          },
           State: o.status,
         })),
       ]);
@@ -710,6 +754,9 @@ class FakeDocker {
           name: container.name,
           network: on?.name ?? "",
         });
+        if (this.listStartingEndpoints) {
+          this.listedEndpoints.set(container.id, endpoint);
+        }
         await this.holdWorkerStarts;
         this.unjoined.delete(endpoint);
       }
@@ -2966,8 +3013,12 @@ describe("LocalDockerBackend worker networks", () => {
 describe("LocalDockerBackend shared test network", () => {
   const PROXY = "id-egress-proxy-a";
   const SHARED = "werft-net-test-a-shared";
-  const shared = () =>
-    new LocalDockerBackend({ ...configFor(docker.host), sharedNetwork: true });
+  const shared = (debug?: NetworkReadingLog) =>
+    new LocalDockerBackend(
+      { ...configFor(docker.host), sharedNetwork: true },
+      undefined,
+      { debug },
+    );
   const second = () =>
     intentFor({
       executionId: "exec-second",
@@ -3127,30 +3178,30 @@ describe("LocalDockerBackend shared test network", () => {
     expect((await one.ensureExecution(second())).created).toBe(true);
   });
 
-  test("two launches sent at once: a worker still starting, which the inspect names by its endpoint, is not taken for a stranger", async () => {
-    const one = shared();
-    const started = Promise.withResolvers<void>();
-    docker.holdWorkerStarts = started.promise;
-    const launched = outcomeOf(one.ensureExecution(intentFor()));
-    try {
-      while (docker.unjoined.size === 0) await Bun.sleep(1);
-      let inspects = 0;
-      docker.before = async (asked) => {
-        if (!isInspect(asked)) return;
-        inspects += 1;
-        if (inspects === 2) {
-          // By the second look the first worker has joined its endpoint.
-          started.resolve();
-          while (docker.unjoined.size > 0) await Bun.sleep(1);
-        }
-      };
+  for (const listed of [false, true]) {
+    test(`two launches sent at once: a worker still starting, which the inspect names by its endpoint, is taken for its container in the same reading (endpoint id ${listed ? "" : "not "}listed)`, async () => {
+      const one = shared();
+      docker.listStartingEndpoints = listed;
+      const started = Promise.withResolvers<void>();
+      docker.holdWorkerStarts = started.promise;
+      const launched = outcomeOf(one.ensureExecution(intentFor()));
+      try {
+        while (docker.unjoined.size === 0) await Bun.sleep(1);
+        docker.before = (asked) => {
+          // The first worker joins only once the second launch is past its
+          // check: nothing a reading taken again could see changes before.
+          if (asked.method === "POST" && asked.path.endsWith("/start")) {
+            started.resolve();
+          }
+        };
 
-      expect(await outcomeOf(one.ensureExecution(second()))).toBe("launched");
-    } finally {
-      started.resolve();
-    }
-    expect(await launched).toBe("launched");
-  });
+        expect(await outcomeOf(one.ensureExecution(second()))).toBe("launched");
+      } finally {
+        started.resolve();
+      }
+      expect(await launched).toBe("launched");
+    });
+  }
 
   test("a worker that takes 350 ms to join its endpoint is waited for", async () => {
     const one = shared();
@@ -3212,6 +3263,199 @@ describe("LocalDockerBackend shared test network", () => {
       started.resolve();
     }
     expect(await launched).toBe("launched");
+  });
+
+  /**
+   * A container on the shared network that the inspect keys by its endpoint,
+   * as while it joins or leaves, built from the launched worker's create
+   * body. `listed` is the endpoint id the listing shows for it: none, the
+   * one the inspect keys, or another.
+   */
+  const keyedByEndpoint = async (
+    labels: Record<string, string>,
+    status: string,
+    listed: "none" | "same" | "other",
+  ) => {
+    const first = intentFor();
+    await shared().ensureExecution(first);
+    const worker = docker.containers.get(containerNameFor(first, "test-a"));
+    if (!worker) throw new Error("no worker");
+    const name = containerNameFor(
+      { executionId: `exec-${randomBytes(4).toString("hex")}`, generation: 1 },
+      "test-a",
+    );
+    const container = docker.add(
+      name,
+      { ...worker.body, Labels: labels },
+      status,
+    );
+    const endpoint = randomBytes(8).toString("hex");
+    docker.listedEndpoints.set(
+      container.id,
+      { none: "", other: randomBytes(8).toString("hex"), same: endpoint }[
+        listed
+      ],
+    );
+    docker.unjoined.set(endpoint, { name, network: SHARED });
+    return { container, endpoint, name };
+  };
+  const ourWorker = (executionId: string) => ({
+    [LABELS.executionId]: executionId,
+    [LABELS.installation]: "test-a",
+  });
+
+  test("a member keyed by an endpoint the listing shows for a worker of this installation is taken for that worker", async () => {
+    await keyedByEndpoint(ourWorker("exec-joining"), "created", "same");
+
+    expect((await shared().ensureExecution(second())).created).toBe(true);
+  });
+
+  for (const status of ["created", "running"]) {
+    test(`a member keyed by an endpoint no listed container shows is taken for the ${status} worker of this installation under its name`, async () => {
+      await keyedByEndpoint(ourWorker("exec-joining"), status, "none");
+
+      expect((await shared().ensureExecution(second())).created).toBe(true);
+    });
+  }
+
+  test("every member taken for its container is logged at debug with its endpoint key, the container and what tied them", async () => {
+    const byEndpoint = await keyedByEndpoint(
+      ourWorker("exec-by-endpoint"),
+      "created",
+      "same",
+    );
+    const byName = await keyedByEndpoint(
+      ourWorker("exec-by-name"),
+      "running",
+      "none",
+    );
+    const logged: Array<[string, Record<string, unknown>]> = [];
+
+    await shared((message, fields) =>
+      logged.push([message, fields]),
+    ).ensureExecution(second());
+    const message =
+      "Network member keyed by its endpoint taken for its container";
+    expect(logged).toEqual([
+      [
+        message,
+        {
+          by: "endpoint_id",
+          container: byEndpoint.container.id,
+          key: `ep-${byEndpoint.endpoint}`,
+          network: SHARED,
+          reading: 1,
+        },
+      ],
+      [
+        message,
+        {
+          by: "name",
+          container: byName.container.id,
+          key: `ep-${byName.endpoint}`,
+          network: SHARED,
+          reading: 1,
+        },
+      ],
+    ]);
+  });
+
+  test("a backend given no debug function judges the same members the same way", async () => {
+    const { container, name } = await keyedByEndpoint(
+      ourWorker("exec-joining"),
+      "created",
+      "none",
+    );
+    const third = (n: number) =>
+      intentFor({
+        executionId: `exec-third-${n}`,
+        operationId: `op-3-${n}`,
+        sessionId: crypto.randomUUID(),
+      });
+    const logged: unknown[] = [];
+    const outcomes = async (n: number) => [
+      await outcomeOf(shared().ensureExecution(third(n))),
+      await outcomeOf(
+        shared((...line) => logged.push(line)).ensureExecution(third(n + 1)),
+      ),
+    ];
+
+    expect(await outcomes(1)).toEqual(["launched", "launched"]);
+    expect(logged).toHaveLength(1);
+    container.status = "exited";
+    const refused = await outcomes(3);
+    expect(refused[0]).toContain(refusal(name));
+    expect(refused[1]).toBe(refused[0]);
+  });
+
+  test("a member keyed by its endpoint under a worker's name is a stranger when that worker holds another endpoint on the network", async () => {
+    const { name } = await keyedByEndpoint(
+      ourWorker("exec-joining"),
+      "created",
+      "other",
+    );
+
+    await expect(shared().ensureExecution(second())).rejects.toThrow(
+      refusal(name),
+    );
+  });
+
+  test("a member keyed by its endpoint is a stranger when the container under its name is no worker of this installation, or another's", async () => {
+    // Both the container and the endpoint keyed after it are strangers.
+    const mimic = await keyedByEndpoint({}, "created", "none");
+    await expect(shared().ensureExecution(second())).rejects.toThrow(
+      refusal(mimic.name, mimic.name),
+    );
+
+    docker.containers.delete(mimic.name);
+    docker.unjoined.delete(mimic.endpoint);
+    const foreign = await keyedByEndpoint(
+      { [LABELS.executionId]: "exec-other", [LABELS.installation]: "test-b" },
+      "created",
+      "none",
+    );
+    await expect(shared().ensureExecution(second())).rejects.toThrow(
+      refusal(foreign.name, foreign.name),
+    );
+  });
+
+  test("a member keyed by its endpoint under the name of a worker of this installation that has exited is a stranger", async () => {
+    const { name } = await keyedByEndpoint(
+      ourWorker("exec-exited"),
+      "exited",
+      "none",
+    );
+
+    await expect(shared().ensureExecution(second())).rejects.toThrow(
+      refusal(name),
+    );
+  });
+
+  test("a member keyed by its endpoint is judged by the listing of its own reading, not an earlier one", async () => {
+    const { name } = await keyedByEndpoint(
+      ourWorker("exec-leaving"),
+      "created",
+      "none",
+    );
+    const network = docker.networks.get(SHARED);
+    if (!network) throw new Error("no network");
+    // Keeps the first reading from passing, and leaves before the second.
+    const passing = docker.addOther("passer-by", {});
+    network.attached.set(passing.id, { aliases: [] });
+    let inspects = 0;
+    docker.before = (asked) => {
+      if (!isInspect(asked)) return;
+      inspects += 1;
+      if (inspects === 2) {
+        network.attached.delete(passing.id);
+        // Its container is gone from every later listing; the endpoint stays.
+        docker.containers.delete(name);
+      }
+    };
+
+    await expect(shared().ensureExecution(second())).rejects.toThrow(
+      refusal(name),
+    );
   });
 
   test("a member the inspect names by its endpoint every time it is read is refused, even under a worker's name, and loses the proxy in the reconcile", async () => {
