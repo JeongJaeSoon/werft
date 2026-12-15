@@ -20,7 +20,7 @@ import {
 import { testWorkerGateway } from "../testing/gateway.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
-import { cutTurnLeftTrace } from "./cut-turn-trace.ts";
+import { cutTurnTrace } from "./cut-turn-trace.ts";
 import { createPostgresEgressForwardMark } from "./forward-allowed-turn.ts";
 import { recordMcpRefusal } from "./mcp-egress.ts";
 import { insertPrincipalReceipt } from "./receipt-writes.ts";
@@ -78,7 +78,7 @@ async function running(ownerId: string = crypto.randomUUID()) {
   return {
     ...session,
     trace: (turnSequence = 1) =>
-      cutTurnLeftTrace(db, {
+      cutTurnTrace(db, {
         ownerId,
         sessionId: session.sessionId,
         turnSequence,
@@ -161,30 +161,30 @@ async function workspaceCall(session: Running, turnId: string | null = "1") {
 describe("whether a turn left a trace of having reached outside (PGlite)", () => {
   test("a turn that called nothing outside left none", async () => {
     const session = await running();
-    expect(await session.trace()).toBe(false);
+    expect(await session.trace()).toBeNull();
   });
 
   test("a turn marked for a call let out to an allowed address left one; unmarked, none", async () => {
     const session = await running();
-    expect(await session.trace()).toBe(false);
+    expect(await session.trace()).toBeNull();
     expect(await createPostgresEgressForwardMark(db).mark(session)).toBe(
       "marked",
     );
-    expect(await session.trace()).toBe(true);
+    expect(await session.trace()).toBe("turn_marked");
   });
 
   test("a turn with a GitHub write tool's record left one; before the record, none", async () => {
     const session = await running();
-    expect(await session.trace()).toBe(false);
+    expect(await session.trace()).toBeNull();
     await githubWrite(session);
-    expect(await session.trace()).toBe(true);
+    expect(await session.trace()).toBe("call_mcp");
   });
 
   test("a turn with a workspace MCP call's record left one; before the record, none", async () => {
     const session = await running();
-    expect(await session.trace()).toBe(false);
+    expect(await session.trace()).toBeNull();
     await workspaceCall(session);
-    expect(await session.trace()).toBe(true);
+    expect(await session.trace()).toBe("call_mcp");
   });
 
   test("another session's record, the same owner's and the same turn number, is not this turn's", async () => {
@@ -193,8 +193,8 @@ describe("whether a turn left a trace of having reached outside (PGlite)", () =>
     const other = await running(ownerId);
     await githubWrite(other);
     await workspaceCall(other);
-    expect(await other.trace()).toBe(true);
-    expect(await session.trace()).toBe(false);
+    expect(await other.trace()).toBe("call_mcp");
+    expect(await session.trace()).toBeNull();
   });
 
   test("another session's mark is not this turn's", async () => {
@@ -204,7 +204,7 @@ describe("whether a turn left a trace of having reached outside (PGlite)", () =>
     expect(await createPostgresEgressForwardMark(db).mark(other)).toBe(
       "marked",
     );
-    expect(await session.trace()).toBe(false);
+    expect(await session.trace()).toBeNull();
   });
 
   test("a record of another turn of the session, or of no turn, is not this turn's", async () => {
@@ -215,18 +215,19 @@ describe("whether a turn left a trace of having reached outside (PGlite)", () =>
       sequence: 2,
       message: "the next turn",
       status: "queued",
+      attemptId: session.attemptId,
     });
     // Turn 1 runs: its records name turn 1.
     await githubWrite(session);
     await workspaceCall(session, null);
-    expect(await session.trace(1)).toBe(true);
-    expect(await session.trace(2)).toBe(false);
+    expect(await session.trace(1)).toBe("call_mcp");
+    expect(await session.trace(2)).toBeNull();
   });
 
   test("a call between turns names no turn and is no turn's trace", async () => {
     const session = await running();
     await workspaceCall(session, null);
-    expect(await session.trace()).toBe(false);
+    expect(await session.trace()).toBeNull();
   });
 
   test("a refused call left none", async () => {
@@ -249,7 +250,7 @@ describe("whether a turn left a trace of having reached outside (PGlite)", () =>
       },
       message: "the tool is not allowed",
     });
-    expect(await session.trace()).toBe(false);
+    expect(await session.trace()).toBeNull();
   });
 
   // The accepted receipts of the same shape, naming the same turn, that are
@@ -270,7 +271,7 @@ describe("whether a turn left a trace of having reached outside (PGlite)", () =>
         result: null,
       }),
     );
-    expect(await session.trace()).toBe(false);
+    expect(await session.trace()).toBeNull();
   });
 
   test("an accepted interrupt receipt naming the turn is no call out", async () => {
@@ -289,23 +290,108 @@ describe("whether a turn left a trace of having reached outside (PGlite)", () =>
         result: null,
       }),
     );
-    expect(await session.trace()).toBe(false);
+    expect(await session.trace()).toBeNull();
   });
 
   test("another owner's read finds no record of the turn", async () => {
     const session = await running();
     await githubWrite(session);
     expect(
-      await cutTurnLeftTrace(db, {
+      await cutTurnTrace(db, {
         ownerId: crypto.randomUUID(),
         sessionId: session.sessionId,
         turnSequence: 1,
       }),
-    ).toBe(false);
+    ).toBeNull();
   });
 
   test("a turn that is not found is not known to have reached nothing", async () => {
     const session = await running();
-    expect(await session.trace(9)).toBe(true);
+    expect(await session.trace(9)).toBe("turn_unknown");
+  });
+
+  /** Turn 2 of the session, running on `attemptId`, turn 1 ended. */
+  async function nextTurn(session: Running, attemptId: string | null) {
+    await db
+      .update(turns)
+      .set({ status: "completed" })
+      .where(eq(turns.sessionId, session.sessionId));
+    await db.insert(turns).values({
+      sessionId: session.sessionId,
+      sequence: 2,
+      message: "the next turn",
+      status: "running",
+      attemptId,
+    });
+  }
+
+  test("a turn after one whose call was let out, on the same attempt, carries the attempt's mark", async () => {
+    const session = await running();
+    expect(await createPostgresEgressForwardMark(db).mark(session)).toBe(
+      "marked",
+    );
+    await nextTurn(session, session.attemptId);
+    expect(await session.trace(1)).toBe("turn_marked");
+    expect(await session.trace(2)).toBe("attempt_marked");
+  });
+
+  test("a call let out with no turn open marks the attempt, and the turn it runs next carries that mark", async () => {
+    const ownerId = crypto.randomUUID();
+    const worker = await claimedSession(db, gateway, { ownerId });
+    const fence = {
+      sessionId: worker.sessionId,
+      attemptId: worker.scope.attempt_id,
+    };
+    expect(await createPostgresEgressForwardMark(db).mark(fence)).toBe(
+      "no_turn",
+    );
+    const next = await gateway.nextInput(worker.principal, worker.scope);
+    if (!next.input) throw new Error("no input delivered");
+    expect(
+      await cutTurnTrace(db, {
+        ownerId,
+        sessionId: fence.sessionId,
+        turnSequence: 1,
+      }),
+    ).toBe("attempt_marked");
+  });
+
+  test("a turn whose attempt is not found, or is another session's, is not known to have reached nothing", async () => {
+    const session = await running();
+    const other = await running();
+    await nextTurn(session, other.attemptId);
+    expect(await session.trace(2)).toBe("attempt_unknown");
+    await db
+      .update(turns)
+      .set({ attemptId: crypto.randomUUID() })
+      .where(eq(turns.sessionId, session.sessionId));
+    expect(await session.trace(2)).toBe("attempt_unknown");
+  });
+
+  test("a turn with no attempt is not known to have reached nothing", async () => {
+    const session = await running();
+    await nextTurn(session, null);
+    expect(await session.trace(2)).toBe("attempt_unknown");
+  });
+
+  test("a read that fails says no 'none': it throws", async () => {
+    const session = await running();
+    const failing = new Proxy(db, {
+      get(target, property, receiver) {
+        if (property === "select") {
+          return () => {
+            throw new Error("canceling statement due to lock timeout");
+          };
+        }
+        return Reflect.get(target, property, receiver);
+      },
+    });
+    await expect(
+      cutTurnTrace(failing, {
+        ownerId: session.ownerId,
+        sessionId: session.sessionId,
+        turnSequence: 1,
+      }),
+    ).rejects.toThrow("canceling statement due to lock timeout");
   });
 });
