@@ -314,6 +314,27 @@ describe("chatItems for a turn its worker's lost lease cut off", () => {
       workerGone: false,
       emergencyStopped: true,
     });
+    // Cut off like the others, so it carries the same action to go on.
+    expect(marks("storage_unavailable")).toMatchObject({
+      ownershipLost: "1",
+      workerGone: false,
+      emergencyStopped: false,
+      storageUnavailable: true,
+    });
+    expect(marks("worker_gone")).toMatchObject({ storageUnavailable: false });
+  });
+
+  test("a storage outage's notice reads in each language as the product says it", async () => {
+    const { defaultMessages } = await import("../messages/index.ts");
+    expect(
+      (["ko", "en", "ja"] as const).map(
+        (locale) => defaultMessages[locale]["session.event.storageUnavailable"],
+      ),
+    ).toEqual([
+      "저장 서버에 닿지 못해 이 요청이 멈췄습니다. 이 요청에서 바뀐 파일은 저장되지 않았습니다.",
+      "Stopped because the storage server couldn't be reached. Files changed in this request weren't saved.",
+      "保存サーバーに接続できず、この依頼は止まりました。この依頼で変更したファイルは保存されていません。",
+    ]);
   });
 
   test("a gone worker's notice reads in each language as the product says it", async () => {

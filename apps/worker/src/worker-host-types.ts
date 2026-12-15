@@ -560,7 +560,9 @@ export function answersNoTurnInput(ended: TurnEnded, turn: Turn): boolean {
  * storage outage: nothing of it can be saved, whatever the engine made of
  * it. An interrupted turn and one of unknown outcome stay as they are.
  */
-export function unsavedTerminal(settlement: Settlement): Settlement | undefined {
+export function unsavedTerminal(
+  settlement: Settlement,
+): Settlement | undefined {
   if (settlement.status !== "completed" && settlement.status !== "failed") {
     return undefined;
   }
