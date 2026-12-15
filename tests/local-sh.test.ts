@@ -72,6 +72,7 @@ printf '%s\\n' "$*" | head -n 1 >> "${dir}/docker-calls"
 echo "\${PLATFORM_SECRET_KEY-unset}" | awk '{ print ($0 == "unset" ? $0 : length($0)) }' >> "${dir}/key-env"
 case "$*" in
   *" exec -T fake-git bun -e "*) echo "__Host-werft_session=stub-cookie" ;;
+  *" logs -f --no-log-prefix"*) printf '%s\\n' "$STUB_LOGS" ;;
   *" ps -aq migrate") echo "$STUB_MIGRATE_ID" ;;
   "inspect --format {{json .}} migrate-id") cat "${dir}/migrate.json" ;;
   *" exec -T -e SEED_COOKIE fake-git bun run packages/testkit/src/seed-credentials-main.ts")
@@ -303,6 +304,93 @@ echo '{"status":"ready"}'
     // The usage ends with the command list, not the notes after it.
     expect(result.stderr).not.toContain("The local S3 server");
     expect(await calls("docker-calls")).toEqual([]);
+  });
+
+  test("logs follows the named services without a line prefix and shows each JSON line on its own lines, other lines as they are", async () => {
+    const lines = [
+      JSON.stringify({
+        timestamp: "2026-12-15T00:00:01.000Z",
+        level: "warn",
+        service: "werft-api",
+        message: "x",
+        fields: { n: 1 },
+      }),
+      "postgres ready",
+    ];
+    const result = await run(["logs", "api", "scheduler"], {
+      STUB_LOGS: lines.join("\n"),
+    });
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toBe(
+      '00:00:01.000 WARN werft-api x\n    {"n":1}\npostgres ready\n',
+    );
+    expect(await calls("docker-calls")).toEqual([
+      `${noMode} logs -f --no-log-prefix api scheduler`,
+    ]);
+  });
+
+  describe("scripts/local-logs.jq", () => {
+    const view = async (...input: string[]) => {
+      const handle = Bun.spawn(
+        [
+          "jq",
+          "-Rr",
+          "-f",
+          join(import.meta.dir, "..", "scripts/local-logs.jq"),
+        ],
+        { stdin: new Blob([`${input.join("\n")}\n`]), stdout: "pipe" },
+      );
+      return new Response(handle.stdout).text();
+    };
+    const line = (record: Record<string, unknown>) =>
+      JSON.stringify({
+        timestamp: "2026-12-15T00:00:02.500Z",
+        level: "info",
+        ...record,
+      });
+
+    test("a record is its time, level, service, event, message and identity, then its error and fields", async () => {
+      expect(
+        await view(
+          line({
+            level: "error",
+            service: "werft-worker",
+            event: "turn_failed",
+            message: "boom",
+            request_id: "r1",
+            session_id: "s1",
+            turn_id: "7",
+            error: { kind: "TypeError", message: "bad" },
+            fields: { n: 1 },
+          }),
+        ),
+      ).toBe(
+        '00:00:02.500 ERROR werft-worker [turn_failed] boom  (s1 7 r1)\n    TypeError: bad\n    {"n":1}\n',
+      );
+    });
+
+    test("a record with no fields, event, identity or service stays on one line", async () => {
+      expect(await view(line({ message: "ready" }))).toBe(
+        "00:00:02.500 INFO - ready\n",
+      );
+    });
+
+    test("a line that is not a log record passes through as it is, in order", async () => {
+      const masked = line({ message: "password=[REDACTED]" });
+      expect(
+        await view(
+          "postgres ready",
+          "password=[REDACTED]",
+          "123",
+          "null",
+          "[1]",
+          '{"message":"no level"}',
+          masked,
+        ),
+      ).toBe(
+        'postgres ready\npassword=[REDACTED]\n123\nnull\n[1]\n{"message":"no level"}\n00:00:02.500 INFO - password=[REDACTED]\n',
+      );
+    });
   });
 
   test("down refuses any other argument without calling docker", async () => {
