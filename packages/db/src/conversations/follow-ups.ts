@@ -176,7 +176,11 @@ export function createPostgresFollowUpStore(db: Database): FollowUpStore {
             LIMIT 1`),
         );
         if (shut !== undefined) return { outcome: "cancelled_by_person" };
-        const [replaced] = rowsOf<{ note: string }>(
+        const [replaced] = rowsOf<{
+          id: string;
+          note: string;
+          woken_turn_id: string | null;
+        }>(
           await tx.execute(sql`
             UPDATE conversation_follow_ups f
             SET state = 'replaced', note = NULL, ended_at = now()
@@ -184,8 +188,15 @@ export function createPostgresFollowUpStore(db: Database): FollowUpStore {
             WHERE f.id = prev.id AND f.state = 'pending'
               AND f.agent_id = ${turn.agent_id}::uuid
               AND f.topic_id = ${turn.topic_id}::uuid
-            RETURNING prev.note`),
+            RETURNING f.id::text AS id, prev.note,
+              f.woken_turn_id::text AS woken_turn_id`),
         );
+        // As a cancel: a try of the one replaced that has not started ends
+        // with it, so it does not run on the note handed back. The turn
+        // setting this, when it is that try, is out to its runtime and left.
+        if (replaced !== undefined) {
+          await stopUnstartedTry(tx, { ...replaced, topic_id: turn.topic_id });
+        }
         const [armed] = rowsOf<FollowUpRow>(
           await tx.execute(sql`
             INSERT INTO conversation_follow_ups (

@@ -400,7 +400,7 @@ describe("follow-ups", () => {
     }
   });
 
-  describe("a cancel of a follow-up whose turn is in its thread's line", () => {
+  describe("a follow-up ended while its turn is in its thread's line", () => {
     /** The follow-up with the turn it woke, as the wake leaves it. */
     async function wokenTry() {
       const { followUp } = await armed(await followUpTurn(db, world, topicId));
@@ -598,6 +598,79 @@ describe("follow-ups", () => {
       expect(
         (await store().armAtomic(followUpArmInput(world, turnId))).outcome,
       ).toBe("armed");
+    });
+
+    const notes = async () =>
+      Object.fromEntries(
+        (await rows()).map((row) => [row.id, [row.state, row.note]]),
+      );
+
+    test("a set by another turn replaces one whose turn waits there: that try is ended unrun as a cancel ends it, no runtime is handed it, and the new one alone is pending", async () => {
+      const { followUp, turnId } = await wokenTry();
+      await followUpQueuedTry(db, {
+        followUpId: followUp.id,
+        turnId,
+        topicId,
+        agentId: world.agentId,
+      });
+      const next = await armed(await followUpTurn(db, world, topicId), {
+        note: "the next note",
+      });
+      expect(next.replacedNote).toBe("check whether the pull request merged");
+      expect(await tryOf(turnId)).toEqual([
+        {
+          state: "no_decision",
+          end_reason: "interrupted",
+          queue_state: "ended",
+          queue_reason: "interrupted",
+          unsealed: true,
+          permit_over: true,
+        },
+      ]);
+      expect(await leased()).toBeNull();
+      expect(await notes()).toEqual({
+        [followUp.id]: ["replaced", null],
+        [next.followUp.id]: ["pending", "the next note"],
+      });
+    });
+
+    test("a set by another turn replaces one whose turn was written and not queued yet: that turn is ended too", async () => {
+      const { followUp, turnId } = await wokenTry();
+      const next = await armed(await followUpTurn(db, world, topicId));
+      expect(await tryOf(turnId)).toMatchObject([
+        { state: "no_decision", end_reason: "interrupted", permit_over: true },
+      ]);
+      expect(await notes()).toMatchObject({
+        [followUp.id]: ["replaced", null],
+        [next.followUp.id]: ["pending", expect.any(String)],
+      });
+    });
+
+    test("the woken turn a runtime holds sets the next one itself: it replaces the follow-up that woke it and runs on untouched", async () => {
+      const { followUp, turnId } = await wokenTry();
+      await followUpQueuedTry(db, {
+        followUpId: followUp.id,
+        turnId,
+        topicId,
+        agentId: world.agentId,
+        state: "leased",
+      });
+      const next = await armed(turnId, { note: "the next note" });
+      expect(next.replacedNote).toBe("check whether the pull request merged");
+      expect(await tryOf(turnId)).toEqual([
+        {
+          state: "running",
+          end_reason: null,
+          queue_state: "leased",
+          queue_reason: null,
+          unsealed: true,
+          permit_over: false,
+        },
+      ]);
+      expect(await notes()).toEqual({
+        [followUp.id]: ["replaced", null],
+        [next.followUp.id]: ["pending", "the next note"],
+      });
     });
   });
 
