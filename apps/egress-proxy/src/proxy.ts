@@ -60,11 +60,6 @@ import { createUpstreamPool, type UpstreamHandlers } from "./upstream-pool.ts";
  * the same address serves every name behind it — so the name in the
  * handshake is what the allowlist is really held to.
  *
- * An absolute-form request's method and path are read here, so an address
- * whose entries name methods or paths judges each such request by them
- * (entry-rules.ts). A tunnel to such an address is refused: nothing inside
- * its TLS is read.
- *
  * It is the only member of the worker network that can route off it, so the
  * allowlist it enforces is the whole of a worker's reachable world — and one
  * worker must not be able to take that route away from the others, which is
