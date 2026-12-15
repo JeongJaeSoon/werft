@@ -4,8 +4,10 @@ import {
   conversationDecisionToolsKnown,
 } from "@werft-ai/contracts";
 import { conversationRepositoryReadSchema } from "@werft-ai/contracts/repository-reads";
+import type { StructuredLogger } from "@werft-ai/observability";
 import type {
   ConversationReadTools,
+  ConversationRuntimeToken,
   ConversationRuntimeTurns,
 } from "@werft-ai/platform";
 import {
@@ -41,15 +43,19 @@ export function registerConversationRuntimeRoutes(
   deps: {
     turns: ConversationRuntimeTurns;
     readTools: Pick<ConversationReadTools, "call" | "decide">;
-    isRuntimeBearer: (token: string | null) => boolean;
+    runtimeTokenOf: (
+      token: string | null,
+    ) => Promise<ConversationRuntimeToken | null>;
+    /** Whose request lines carry the runtime token's id. */
+    logger?: Pick<StructuredLogger, "withContext">;
     stop?: AbortSignal;
   },
 ) {
   router.use("*", async (context, next) => {
     const token = bearerToken(context.req.header("Authorization"));
-    const runtime = deps.isRuntimeBearer(token);
+    const runtime = await deps.runtimeTokenOf(token);
     const own = routePaths.has(context.req.path.replace(/\/$/, ""));
-    if (runtime !== own) {
+    if ((runtime !== null) !== own) {
       // A worker's credential on these routes, or the runtime's on any other.
       if (own && token === null) {
         throw new ApiHttpError(401, "UNAUTHORIZED", "A bearer is required");
@@ -62,7 +68,11 @@ export function registerConversationRuntimeRoutes(
           : "The conversation runtime's bearer opens its own routes only",
       );
     }
-    await next();
+    if (runtime === null || deps.logger === undefined) {
+      await next();
+      return;
+    }
+    await deps.logger.withContext({ runtime_token_id: runtime.id }, next);
   });
 
   router.post(

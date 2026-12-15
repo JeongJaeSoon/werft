@@ -26,6 +26,7 @@ import {
   createPostgresCommitAttributionLedger,
   createPostgresConversationCalls,
   createPostgresConversationReadToolStore,
+  createPostgresConversationRuntimeTokenStore,
   createPostgresConversationTurnQueue,
   createPostgresCredentialBindingStore,
   createPostgresEnvVariableStore,
@@ -298,8 +299,9 @@ import {
 } from "./checkpoints.ts";
 import { conversationConsoleRoutes } from "./conversation-console.ts";
 import {
-  conversationRuntimeBearer,
+  adoptEnvRuntimeTokens,
   conversationRuntimeConfigFromEnv,
+  conversationRuntimeTokenOf,
   createOperatorConversationTurns,
   serveOperatorConversationTurns,
 } from "./conversation-runtime.ts";
@@ -1885,6 +1887,15 @@ const skills =
 const conversationCallStore = createPostgresConversationCalls(db);
 // Off unless the runtime's bearer is set.
 const conversationRuntime = conversationRuntimeConfigFromEnv(process.env);
+const conversationRuntimeTokens =
+  createPostgresConversationRuntimeTokenStore(db);
+if (conversationRuntime !== null) {
+  await adoptEnvRuntimeTokens(
+    conversationRuntimeTokens,
+    conversationRuntime,
+    logger,
+  );
+}
 const turnQueueOn = (on: typeof db) =>
   createPostgresConversationTurnQueue(on, secretKey);
 const conversationTurnQueue = turnQueueOn(db);
@@ -2488,9 +2499,10 @@ const internalApp = createInternalApiApp({
             conversationRuntime: {
               turns: conversationTurns,
               readTools: conversationReads.readTools,
-              isRuntimeBearer: conversationRuntimeBearer(
-                conversationRuntime.tokens,
+              runtimeTokenOf: conversationRuntimeTokenOf(
+                conversationRuntimeTokens,
               ),
+              logger,
             },
           }),
     }),

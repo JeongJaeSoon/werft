@@ -1,5 +1,7 @@
+import type { StructuredLogger } from "@werft-ai/observability";
 import type {
   ConversationReadTools,
+  ConversationRuntimeToken,
   ConversationRuntimeTurns,
   WorkerGateway,
 } from "@werft-ai/platform";
@@ -22,7 +24,10 @@ export function registerInternalApiRoutes(
     conversationRuntime?: {
       turns: ConversationRuntimeTurns;
       readTools: Pick<ConversationReadTools, "call" | "decide">;
-      isRuntimeBearer: (token: string | null) => boolean;
+      runtimeTokenOf: (
+        token: string | null,
+      ) => Promise<ConversationRuntimeToken | null>;
+      logger?: Pick<StructuredLogger, "withContext">;
     };
     stop?: AbortSignal;
   },

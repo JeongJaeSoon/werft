@@ -23,6 +23,8 @@ import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type AgentStore,
   type ConversationCalls,
+  type ConversationRuntimeToken,
+  type ConversationRuntimeTokenStore,
   type ConversationRuntimeTurns,
   type ConversationTurnLimitReached,
   type ConversationTurnOutcome,
@@ -57,7 +59,14 @@ import type { AmbiguousPathGuard } from "./ambiguous-path.ts";
 
 // A bearer an operator could type from memory is not a lock.
 const MIN_TOKEN_LENGTH = 32;
-const SESSION_CREDENTIAL_PREFIX = "wsc_";
+// A worker's bearers: its launch nonce and its session credential. The
+// runtime token table is never asked about one, so a worker's calls read
+// nothing more than they did.
+const WORKER_BEARER_PREFIXES = ["wln_", "wsc_"] as const;
+// Prefixes of bearers the server makes. The ingest listener picks its lane by
+// the bearer alone, and a token the server issued is never the API's own, so
+// a runtime bearer put in the API's environment never looks like one.
+const SERVER_MADE_PREFIXES = [...WORKER_BEARER_PREFIXES, "wrt_"] as const;
 export const DEFAULT_CONVERSATION_TURN_SOCKET =
   "/tmp/werft-conversation-turns.sock";
 
@@ -105,11 +114,10 @@ export function conversationRuntimeConfigFromEnv(
         `${name} must be at least ${MIN_TOKEN_LENGTH} characters`,
       );
     }
-    // A session credential's prefix: the ingest listener picks its lane by
-    // the bearer alone, so a runtime bearer never looks like one.
-    if (value?.startsWith(SESSION_CREDENTIAL_PREFIX)) {
+    const prefix = SERVER_MADE_PREFIXES.find((made) => value?.startsWith(made));
+    if (prefix !== undefined) {
       throw new Error(
-        `${name} must not start with ${SESSION_CREDENTIAL_PREFIX}, a session credential's prefix`,
+        `${name} must not start with ${prefix}, the prefix of a bearer the server makes`,
       );
     }
   }
@@ -135,6 +143,52 @@ export function conversationRuntimeBearer(
     }
     return matched;
   };
+}
+
+/**
+ * The live runtime token a bearer is, by its hash; null for no bearer, a
+ * worker's, an unknown one and a revoked one alike.
+ */
+export function conversationRuntimeTokenOf(
+  tokens: Pick<ConversationRuntimeTokenStore, "byHash">,
+): (token: string | null) => Promise<ConversationRuntimeToken | null> {
+  return async (token) => {
+    if (
+      token === null ||
+      token === "" ||
+      WORKER_BEARER_PREFIXES.some((prefix) => token.startsWith(prefix))
+    ) {
+      return null;
+    }
+    return tokens.byHash(hashToken(token));
+  };
+}
+
+/**
+ * Takes the launch environment's bearers into the token table, once per
+ * start. Logs counts and never a bearer or its hash.
+ */
+export async function adoptEnvRuntimeTokens(
+  tokens: Pick<ConversationRuntimeTokenStore, "adoptEnv">,
+  config: ConversationRuntimeConfig,
+  logger: Pick<StructuredLogger, "info" | "warn">,
+  now = new Date(),
+): Promise<void> {
+  const adoption = await tokens.adoptEnv(
+    config.tokens.map((token) => hashToken(token)),
+    now,
+  );
+  logger.info("conversation_runtime.env_tokens_adopted", {
+    adopted: adoption.adopted,
+    revoked: adoption.revoked,
+  });
+  if (adoption.stillRevoked > 0) {
+    logger.warn("conversation_runtime.env_token_revoked", {
+      count: adoption.stillRevoked,
+      reason:
+        "환경 변수의 runtime 토큰 가운데 이미 거둔 것이 있어 그 값은 계속 거절합니다",
+    });
+  }
 }
 
 export const operatorTurnRequestSchema = z

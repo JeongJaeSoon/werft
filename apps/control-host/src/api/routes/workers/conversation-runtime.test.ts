@@ -20,8 +20,8 @@ import {
   type WorkerGateway,
   WorkerGatewayError,
 } from "@werft-ai/platform";
+import { envRuntimeTokenOf } from "../../../testing/runtime-tokens.ts";
 import { createApiApp } from "../../app.ts";
-import { conversationRuntimeBearer } from "../../conversation-runtime.ts";
 import { registerConversationRuntimeRoutes } from "./conversation-runtime.ts";
 import { registerWorkerRoutes } from "./worker.ts";
 
@@ -81,7 +81,7 @@ function harness() {
       registerConversationRuntimeRoutes(router, {
         turns,
         readTools,
-        isRuntimeBearer: conversationRuntimeBearer([CURRENT, PREVIOUS]),
+        runtimeTokenOf: envRuntimeTokenOf([CURRENT, PREVIOUS]),
       });
       registerWorkerRoutes(router, gateway);
     },
@@ -822,7 +822,7 @@ describe("the conversation runtime's routes", () => {
               call: async () => ({ outcome: "read", text: "{}" }),
               decide: async () => ({ outcome: "accepted" }),
             },
-            isRuntimeBearer: conversationRuntimeBearer([CURRENT]),
+            runtimeTokenOf: envRuntimeTokenOf([CURRENT]),
             stop: api.signal,
           }),
       });
