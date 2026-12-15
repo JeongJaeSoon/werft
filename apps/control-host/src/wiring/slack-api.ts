@@ -4,7 +4,12 @@
 // whose output it takes. The stores a stage takes are already built when it
 // runs, the outbox store included: constructing that store only closes over
 // the database handle, so where it is built changes nothing observable.
-import { createPostgresLinkedAccountStore, type Database } from "@werft-ai/db";
+import {
+  createPostgresAgentStore,
+  createPostgresLinkedAccountStore,
+  createPostgresSlackOutboxStore,
+  type Database,
+} from "@werft-ai/db";
 import {
   currentSpanContext,
   formatTraceparent,
@@ -21,6 +26,8 @@ import type {
   SurfaceBindingStore,
   SurfaceInstallStore,
 } from "@werft-ai/platform";
+import type { ApiRouter } from "../api/app.ts";
+import { registerTaskProposalStartRoutes } from "../api/routes/surface/task-proposal-start.ts";
 import {
   agentSlackBotToken,
   composeSlackFinalize,
@@ -50,7 +57,10 @@ import {
   slackBotToken,
   slackPublicUrlsOf,
 } from "./chat-slack.ts";
-import { slackTaskProposalStarter } from "./slack-proposal-start.ts";
+import {
+  consoleTaskProposalStart,
+  slackTaskProposalStarter,
+} from "./slack-proposal-start.ts";
 import { slackRoutinePauser } from "./slack-routine-pause.ts";
 import { type Param, slackConnectUrl } from "./slack-shared.ts";
 
@@ -446,4 +456,25 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
     connectUrl: slackConnectUrl(deps.consoleOrigin),
     logger: deps.logger,
   });
+}
+
+/**
+ * What presses a proposal's [Start]: the interactions service for a press in
+ * Slack, and the console's route for a press there, both over the one
+ * starter. The stores a press reads that only close over `db` are built here.
+ */
+export function wireSlackPresses(
+  deps: Omit<SlackInteractionsStageDeps, "outbox">,
+) {
+  const stage = { ...deps, outbox: createPostgresSlackOutboxStore(deps.db) };
+  const proposalStart = consoleTaskProposalStart({
+    ...stage,
+    links: createPostgresLinkedAccountStore(deps.db),
+    agentStore: createPostgresAgentStore(deps.db),
+  });
+  return {
+    interactions: wireSlackInteractions(stage),
+    proposalStartRoutes: (router: ApiRouter) =>
+      registerTaskProposalStartRoutes(router, proposalStart),
+  };
 }

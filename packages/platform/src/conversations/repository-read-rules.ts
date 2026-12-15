@@ -14,11 +14,12 @@ import { READ_TOOL_DATA_NOTE } from "./conversation-read-tools.ts";
 export type PrivateRepositoryInChannel = "read" | "refused";
 
 /**
- * The one cell the owner's answer moves: whether an agent's own turn in a
- * channel of this organization reads a private repository. Refused until then.
+ * Whether an agent's own turn in a channel of this organization reads a
+ * private repository. It does: the agent holds the access, as it would for
+ * work a person asked of it, and the channel is one it is bound to.
  */
 export const PRIVATE_REPOSITORY_IN_INTERNAL_CHANNEL: PrivateRepositoryInChannel =
-  "refused";
+  "read";
 
 export type RepositoryVisibility = "public" | "private";
 
@@ -30,7 +31,8 @@ export type RepositoryReadAudience =
  * Whether a turn may read a repository where it is. The agent's own turns in
  * a channel only, as no one asked them: a person's turn, a routine's or a
  * DM's never. A channel another organization shares, or one Slack would not
- * say of, is never read for; a repository not known to be public is private.
+ * say of, is never read for. A repository known to be private is read as the
+ * cell says; one whose visibility is not known is never read.
  */
 export function repositoryReadAudience(input: {
   requesterKind: ConversationTurnRequesterKind;
@@ -48,7 +50,10 @@ export function repositoryReadAudience(input: {
   if (input.visibility === "public") return { outcome: "read" };
   const cell =
     input.privateInInternalChannel ?? PRIVATE_REPOSITORY_IN_INTERNAL_CHANNEL;
-  return cell === "read" ? { outcome: "read" } : refused("private_repository");
+  if (input.visibility === "private" && cell === "read") {
+    return { outcome: "read" };
+  }
+  return refused("private_repository");
 }
 
 /**

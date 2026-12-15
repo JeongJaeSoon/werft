@@ -1420,6 +1420,7 @@ describe("one conversation turn, with what it answered", () => {
     };
     const skipped = await proposing("open_proposal");
     const proposed = await proposing("proposed");
+    const proposalId = randomUUID();
     const sessionId = randomUUID();
     await client.query(
       `INSERT INTO sessions (id, workspace_id, owner_id, repository_mode,
@@ -1435,7 +1436,7 @@ describe("one conversation turn, with what it answered", () => {
         '{"goal":"g","done_when":"d"}'::jsonb, 'started',
         now() + interval '1 day', $7, now(), $8)`,
       [
-        randomUUID(),
+        proposalId,
         WORKSPACE,
         AGENT,
         conversationId,
@@ -1450,7 +1451,9 @@ describe("one conversation turn, with what it answered", () => {
     expect((await read()).items.map((item) => item.id as string)).toEqual([
       proposed,
     ]);
+    // The posted one's id, for the console's [Start]; none for the other.
     expect((await detail(proposed))?.proposal).toEqual({
+      id: proposalId,
       effect: "proposed",
       state: "started",
       result: "completed",
@@ -1461,6 +1464,7 @@ describe("one conversation turn, with what it answered", () => {
     const conversationId = await conversation(AGENT, PUBLIC);
     const place = await topic(AGENT, conversationId, PUBLIC);
     const expiredProposal = async (firstReplyAt: string | null) => {
+      const proposalId = randomUUID();
       const turnId = await turn({
         conversationId,
         topicId: place.id,
@@ -1482,7 +1486,7 @@ describe("one conversation turn, with what it answered", () => {
           '2026-11-25 10:00:02+00', '2026-11-26 10:00:02+00',
           '2026-11-26 10:00:02+00', true, $7::timestamptz)`,
         [
-          randomUUID(),
+          proposalId,
           WORKSPACE,
           AGENT,
           conversationId,
@@ -1491,16 +1495,18 @@ describe("one conversation turn, with what it answered", () => {
           firstReplyAt,
         ],
       );
-      return turnId;
+      return { turnId, proposalId };
     };
     const ignored = await expiredProposal(null);
     const answered = await expiredProposal("2026-11-25 11:00:00+00");
-    expect((await detail(ignored))?.proposal).toEqual({
+    expect((await detail(ignored.turnId))?.proposal).toEqual({
+      id: ignored.proposalId,
       effect: "proposed",
       state: "expired",
       result: "ignored",
     });
-    expect((await detail(answered))?.proposal).toEqual({
+    expect((await detail(answered.turnId))?.proposal).toEqual({
+      id: answered.proposalId,
       effect: "proposed",
       state: "expired",
       result: "expired",

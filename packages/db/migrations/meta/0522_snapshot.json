@@ -1,6 +1,6 @@
 {
-  "id": "fdeb6a5c-0a35-402b-aedb-9d9d932cc83f",
-  "prevId": "1fc33ef9-706f-44f0-846c-ea34e3d7f4b7",
+  "id": "5b5fac0c-c550-44c5-a301-d8bdd87fd3bc",
+  "prevId": "fdeb6a5c-0a35-402b-aedb-9d9d932cc83f",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -7502,6 +7502,98 @@
         "conversation_turn_queue_priority_check": {
           "name": "conversation_turn_queue_priority_check",
           "value": "(\"conversation_turn_queue\".\"priority_class\" IS NULL) = (\"conversation_turn_queue\".\"requester_kind\" IS NULL) AND (\"conversation_turn_queue\".\"requester_kind\" IS NULL) = (\"conversation_turn_queue\".\"requester_id\" IS NULL) AND (\"conversation_turn_queue\".\"priority_class\" IS NULL OR \"conversation_turn_queue\".\"priority_class\" IN ('called','engaged','overheard','scheduled'))"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.conversation_turn_repository_reads": {
+      "name": "conversation_turn_repository_reads",
+      "schema": "",
+      "columns": {
+        "turn_id": {
+          "name": "turn_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "repository": {
+          "name": "repository",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "path": {
+          "name": "path",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "number": {
+          "name": "number",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "commit_sha": {
+          "name": "commit_sha",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "read_at": {
+          "name": "read_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "conversation_turn_repository_reads_turn_fk": {
+          "name": "conversation_turn_repository_reads_turn_fk",
+          "tableFrom": "conversation_turn_repository_reads",
+          "tableTo": "conversation_turns",
+          "columnsFrom": ["turn_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "conversation_turn_repository_reads_place_key": {
+          "name": "conversation_turn_repository_reads_place_key",
+          "nullsNotDistinct": true,
+          "columns": [
+            "turn_id",
+            "repository",
+            "kind",
+            "path",
+            "number",
+            "commit_sha"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "conversation_turn_repository_reads_kind_check": {
+          "name": "conversation_turn_repository_reads_kind_check",
+          "value": "\"conversation_turn_repository_reads\".\"kind\" IN ('tree','file','pull_request','ci_status','ci_log')"
+        },
+        "conversation_turn_repository_reads_place_check": {
+          "name": "conversation_turn_repository_reads_place_check",
+          "value": "char_length(\"conversation_turn_repository_reads\".\"repository\") BETWEEN 1 AND 128\n        AND (\"conversation_turn_repository_reads\".\"path\" IS NULL OR char_length(\"conversation_turn_repository_reads\".\"path\") <= 1024)\n        AND (\"conversation_turn_repository_reads\".\"number\" IS NULL OR \"conversation_turn_repository_reads\".\"number\" > 0)\n        AND (\"conversation_turn_repository_reads\".\"commit_sha\" IS NULL OR \"conversation_turn_repository_reads\".\"commit_sha\" ~ '^[0-9a-f]{40}$')"
+        },
+        "conversation_turn_repository_reads_shape_check": {
+          "name": "conversation_turn_repository_reads_shape_check",
+          "value": "CASE \"conversation_turn_repository_reads\".\"kind\"\n        WHEN 'tree' THEN \"conversation_turn_repository_reads\".\"path\" IS NOT NULL AND \"conversation_turn_repository_reads\".\"number\" IS NULL AND \"conversation_turn_repository_reads\".\"commit_sha\" IS NOT NULL\n        WHEN 'file' THEN \"conversation_turn_repository_reads\".\"path\" IS NOT NULL AND \"conversation_turn_repository_reads\".\"path\" <> '' AND \"conversation_turn_repository_reads\".\"number\" IS NULL AND \"conversation_turn_repository_reads\".\"commit_sha\" IS NOT NULL\n        WHEN 'pull_request' THEN \"conversation_turn_repository_reads\".\"path\" IS DISTINCT FROM '' AND \"conversation_turn_repository_reads\".\"number\" IS NOT NULL AND \"conversation_turn_repository_reads\".\"commit_sha\" IS NULL\n        WHEN 'ci_status' THEN \"conversation_turn_repository_reads\".\"path\" IS NULL AND num_nonnulls(\"conversation_turn_repository_reads\".\"number\", \"conversation_turn_repository_reads\".\"commit_sha\") = 1\n        ELSE \"conversation_turn_repository_reads\".\"path\" IS NULL AND \"conversation_turn_repository_reads\".\"number\" IS NOT NULL AND \"conversation_turn_repository_reads\".\"commit_sha\" IS NULL\n      END"
         }
       },
       "isRLSEnabled": false
