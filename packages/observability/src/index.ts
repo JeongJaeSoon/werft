@@ -27,7 +27,11 @@ export type {
 export { SPAN_ATTRIBUTES, SPAN_NAMES } from "./tracing/names.ts";
 export { tracedFetch } from "./tracing/outbound-fetch.ts";
 export { createTelemetryPolicy } from "./tracing/telemetry-policy.ts";
-export { turnTraceId } from "./tracing/trace-id.ts";
+export {
+  conversationTurnTraceId,
+  type TraceId,
+  turnTraceId,
+} from "./tracing/trace-id.ts";
 export {
   currentSpanContext,
   formatTraceparent,

@@ -87,6 +87,32 @@ describe("conversationRuntimeConfigFromEnv", () => {
       expect(message).not.toContain(PREVIOUS);
     }
   });
+
+  test("refuses a bearer, current or previous, that starts as a session credential does, without echoing it", () => {
+    const sessionLike = ["wsc", "a".repeat(40)].join("_");
+    const fresh = ["runtime", "bearer", "fresh", "a".repeat(24)].join("-");
+    for (const env of [
+      { CONVERSATION_RUNTIME_TOKEN: sessionLike },
+      {
+        CONVERSATION_RUNTIME_TOKEN: fresh,
+        CONVERSATION_RUNTIME_TOKEN_PREVIOUS: sessionLike,
+      },
+    ]) {
+      let message = "";
+      try {
+        conversationRuntimeConfigFromEnv(env);
+      } catch (error) {
+        message = (error as Error).message;
+      }
+      expect(message).toMatch(/must not start with wsc_/);
+      expect(message).not.toContain(sessionLike);
+    }
+    const inside = ["runtime", "wsc", "a".repeat(32)].join("_");
+    expect(
+      conversationRuntimeConfigFromEnv({ CONVERSATION_RUNTIME_TOKEN: inside })
+        ?.tokens,
+    ).toEqual([inside]);
+  });
 });
 
 describe("conversationRuntimeBearer", () => {

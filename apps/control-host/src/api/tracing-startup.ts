@@ -1,4 +1,5 @@
 import {
+  createPostgresConversationTurnTelemetryStore,
   createPostgresTelemetryIngestStore,
   type Database,
 } from "@werft-ai/db";
@@ -14,6 +15,10 @@ import {
 } from "../ingest/adapters.ts";
 import { type IngestListener, startIngestListener } from "../ingest/start.ts";
 import type { AmbiguousPathGuard } from "./ambiguous-path.ts";
+import {
+  type ConversationRuntimeConfig,
+  conversationRuntimeBearer,
+} from "./conversation-runtime.ts";
 import {
   WORKER_EGRESS_LISTS as EGRESS_LISTS,
   normalizeEgressHost,
@@ -51,16 +56,27 @@ export function warnCollectorOnEgressAllowlist(
 }
 
 /**
- * Opens the telemetry ingest listener and the collector sink behind it.
- * The SDK adapter is loaded here so an installation with tracing off never
- * imports it.
+ * Opens the telemetry ingest listener and the collector sink behind it, and
+ * says so; off with tracing (`settings` undefined, or no tracer to export
+ * with), so a default installation opens no extra port. The SDK adapter is
+ * loaded here so an installation with tracing off never imports it. With the
+ * conversation runtime on, its bearer opens the listener's conversation
+ * lane.
  */
 export async function startTelemetryIngest(
-  settings: TracingSettings,
-  db: Database,
-  logger: Pick<StructuredLogger, "info" | "warn" | "withContext">,
-  guard: AmbiguousPathGuard,
-): Promise<IngestListener> {
+  settings: TracingSettings | undefined,
+  deps: {
+    readonly tracerOn: boolean;
+    readonly db: Database;
+    readonly logger: Pick<StructuredLogger, "info" | "warn" | "withContext">;
+    readonly guard: AmbiguousPathGuard;
+    readonly conversationRuntime: ConversationRuntimeConfig | null;
+    /** 0 asks the OS for a free port; the settings' port otherwise. */
+    readonly port?: number;
+  },
+): Promise<IngestListener | undefined> {
+  if (settings === undefined || !deps.tracerOn) return undefined;
+  const { db, logger, conversationRuntime } = deps;
   const { createOtelSpanSink } = await import("@werft-ai/observability/otel");
   const sink = createOtelSpanSink(settings);
   const store = createPostgresTelemetryIngestStore(db);
@@ -71,9 +87,21 @@ export async function startTelemetryIngest(
     sink,
     masker: valueMasker,
     drops: new LoggedDropCounter(logger),
-    guard,
+    guard: deps.guard,
     logger,
+    ...(deps.port === undefined ? {} : { port: deps.port }),
+    ...(conversationRuntime === null
+      ? {}
+      : {
+          conversationRuntime: {
+            isRuntimeBearer: conversationRuntimeBearer(
+              conversationRuntime.tokens,
+            ),
+            turns: createPostgresConversationTurnTelemetryStore(db),
+          },
+        }),
   });
+  logger.info("Telemetry ingest listening", { port: listener.port });
   return {
     get port() {
       return listener.port;

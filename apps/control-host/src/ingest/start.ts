@@ -9,6 +9,7 @@ import { ForwardQueue } from "./forward-queue.ts";
 import { createIngestHandler } from "./listener.ts";
 import type {
   AttemptAuthenticator,
+  ConversationRuntimeLane,
   DropCounter,
   SpanSink,
   TurnTraceDirectory,
@@ -40,6 +41,8 @@ export interface StartIngestDeps {
   readonly contentMode?: () => ContentMode;
   readonly guard: AmbiguousPathGuard;
   readonly logger: ListenerLogger;
+  /** Absent while the conversation runtime is off. */
+  readonly conversationRuntime?: ConversationRuntimeLane;
 }
 
 export function startIngestListener(deps: StartIngestDeps): IngestListener {
@@ -53,6 +56,9 @@ export function startIngestListener(deps: StartIngestDeps): IngestListener {
     drops: deps.drops,
     contentMode: deps.contentMode ?? (() => content.mode),
     logger: deps.logger,
+    ...(deps.conversationRuntime === undefined
+      ? {}
+      : { conversationRuntime: deps.conversationRuntime }),
     limits: {
       maxRequestBytes: ingest.maxRequestBytes,
       maxBytesPerMinute: ingest.maxBytesPerMinute,
