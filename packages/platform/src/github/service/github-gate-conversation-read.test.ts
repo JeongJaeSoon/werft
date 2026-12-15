@@ -101,7 +101,7 @@ function fakeApi(): GitHubApi {
 }
 
 /** A connection whose cache is keyed by repository, permissions and use. */
-function fakeConnection(options: { githubCom?: boolean } = {}) {
+function fakeConnection(options: { githubCom?: boolean; appId?: number } = {}) {
   const issued: Array<{
     repo: RepoRef;
     permissions: GitHubPermissions;
@@ -112,7 +112,7 @@ function fakeConnection(options: { githubCom?: boolean } = {}) {
   const connection: GitHubConnection = {
     kind: "app",
     githubCom: options.githubCom ?? true,
-    appId: 7,
+    appId: options.appId ?? 7,
     installed: async () => true,
     installedOn: async (repos) =>
       new Map(repos.map((repo) => [`${repo.owner}/${repo.name}`, true])),
@@ -148,11 +148,14 @@ function harness(
     /** Console Apps registered for `app`, chosen and pinned as a session's. */
     registered?: {
       candidates: RegisteredGitHubConnection[];
+      /** The reviewer role's own App: a read never takes it. */
+      reviewerCandidates?: RegisteredGitHubConnection[];
       pins: Pick<GitHubPinStore, "get" | "pinFirst">;
     };
   } = {},
 ) {
   const author = fakeConnection();
+  const reviewer = fakeConnection({ appId: 8 });
   const ghes = fakeConnection({ githubCom: false });
   const state: { found: boolean } & GitHubAgentContext = {
     found: true,
@@ -170,13 +173,24 @@ function harness(
   const receipts: GitHubGateReceipt[] = [];
   const agentReads: Array<[string, string]> = [];
   const { registered } = options;
-  const connections: GitHubConnections = (repositoryId) =>
+  // The reviewer role always has an App of its own, never the author's.
+  const connections: GitHubConnections = (repositoryId, role) =>
     registered !== undefined && repositoryId === "app"
-      ? { kind: "registered", candidates: registered.candidates }
+      ? {
+          kind: "registered",
+          candidates:
+            role === "author"
+              ? registered.candidates
+              : (registered.reviewerCandidates ?? []),
+        }
       : repositoryId === "ghes"
         ? { kind: "fixed", connection: ghes.connection }
         : repositoryId === "app" || repositoryId === "docs"
-          ? { kind: "fixed", connection: author.connection }
+          ? {
+              kind: "fixed",
+              connection:
+                role === "author" ? author.connection : reviewer.connection,
+            }
           : null;
   const gate = createGitHubGate({
     store: {
@@ -236,7 +250,7 @@ function harness(
       repositoryId,
       kind,
     });
-  return { gate, read, state, receipts, author, ghes, agentReads };
+  return { gate, read, state, receipts, author, reviewer, ghes, agentReads };
 }
 
 async function refusal(promise: Promise<unknown>): Promise<GitHubRefusal> {
@@ -595,6 +609,36 @@ describe("conversationRead: choosing among registered author Apps", () => {
     );
     expect(reaching.issued).toEqual([]);
     expect(receipts).toEqual([]);
+  });
+
+  test("a reviewer App that reaches the repository is never asked for a token or pinned, only the author App is", async () => {
+    const author = consoleApp(101, true);
+    const reviewerApp = consoleApp(103, true);
+    const { pins, rows } = memoryPins();
+    const { read, receipts } = harness({
+      registered: {
+        candidates: [author.entry],
+        reviewerCandidates: [reviewerApp.entry],
+        pins,
+      },
+    });
+    await read("app", "file");
+    expect(reviewerApp.issued).toEqual([]);
+    expect([...rows.keys()]).toEqual(["app:author"]);
+    expect(receipts.at(-1)?.result).toMatchObject({
+      role: "author",
+      connection_id: author.entry.id,
+      app_id: 101,
+    });
+    expect(author.issued).toHaveLength(1);
+  });
+
+  test("a repository served by one fixed App per role reads with the author's, never the reviewer's", async () => {
+    const { read, author, reviewer, receipts } = harness();
+    await read("app", "file");
+    expect(reviewer.issued).toEqual([]);
+    expect(author.issued).toHaveLength(1);
+    expect(receipts.at(-1)?.result).toMatchObject({ app_id: 7 });
   });
 });
 

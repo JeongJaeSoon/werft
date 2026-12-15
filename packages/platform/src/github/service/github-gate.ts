@@ -667,10 +667,8 @@ export function createGitHubGate(deps: {
       const repo = repoRefOf(entry.url);
       if (repo === null) return null;
       // The App a session of the agent would use: the repository's pin.
-      const source = connections(read.repositoryId, "author");
       const choice = await resolver.resolve(read.repositoryId, "author", repo, {
         pin: true,
-        source,
       });
       if (choice.kind === "none") return null;
       if (choice.kind === "refused") return refuse(choice.reason);
