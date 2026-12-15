@@ -16,7 +16,7 @@ that are illustrative rather than executable in `sh`, `json`, or `text` blocks.*
 
 OpenAPI: [`getApiRoot`](/reference/http-api/auth/getApiRoot)
 
-로컬 스택을 `--fake-model`([개발용 서버 실행](/run-server/dev-server))로 띄우고 `sessions:read`·`sessions:write`·`sessions:approve`·`sessions:control`·`sessions:recover` scope 키(`KEY`)와 `release-notes` 활성 release(`WERFT_AGENT_RELEASE_ID`), push 영수증 조회용 두 번째 키(`APPROVER_KEY`)를 준비한다. 권한 요청·질문은 API 키로 답할 수 없어(`403 FORBIDDEN`, `reason_code: role`) 데모 owner의 웹 로그인 쿠키(`ANSWER`, GET 외 요청은 `X-Requested-With: werft-web` 필수)를 사용한다. 운영에서는 `scripts/local.sh` 줄을 빼고 본인 키와 에이전트 릴리스 탭의 활성 release ID를 넣는다.
+로컬 스택을 `--fake-model`([개발용 서버 실행](/run-server/dev-server))로 띄우고 `sessions:read`·`sessions:write`·`sessions:approve`·`sessions:control`·`sessions:recover` scope 키(`KEY`)와 `release-notes` 활성 release(`WERFT_AGENT_RELEASE_ID`), push 영수증 조회용 두 번째 키(`APPROVER_KEY`)를 준비한다. 권한 요청·질문은 API 키로 답할 수 없어(`403 FORBIDDEN`, `reason_code: role`) 데모 owner의 웹 로그인 쿠키(`ANSWER`, GET 외 요청은 `X-Requested-With: werft-web` 필수)를 사용한다. 운영에서는 `scripts/local.sh` 줄을 빼고 본인 키와 에이전트 변경 이력 탭의 활성 release ID를 넣는다.
 
 ```bash
 scripts/local.sh up --fake-model

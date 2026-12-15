@@ -336,7 +336,7 @@ EGRESS_PRIVATE_ALLOWLIST=api:3200,host.docker.internal:3200,api:4319
 | 변수 | 읽는 곳 | 기본값 | 설명 |
 | --- | --- | --- | --- |
 | `CONVERSATION_RUNTIME_TOKEN` | api, 대화 런타임 | 없음 | 최소 `32`자 bearer(`/internal/conversation-runtime/*` 전용) |
-| `CONVERSATION_RUNTIME_TOKEN_PREVIOUS` | api | 없음 | 토큰 교체용 이전 bearer(교체 완료 후 제거) |
+| `CONVERSATION_RUNTIME_TOKEN_PREVIOUS` | api | 없음 | 토큰 교체용 이전 bearer(교체 완료 후 제거). api가 다시 뜨면 두 변수에서 뺀 값은 거절되고, 다시 넣고 띄우면 받는다 |
 | `CONVERSATION_TURN_SOCKET` | api | `/tmp/werft-conversation-turns.sock` | 운영자 CLI용 unix socket 경로 |
 | `CONVERSATION_TOPICS_DIR` | 대화 런타임 | `/conversation` | 주제별 임시 디렉터리 tmpfs 경로(필수) |
 | `CONVERSATION_STATUS_FILE` | 대화 런타임 | `/tmp/conversation-runtime-status.json` | healthcheck 상태 파일(`200`초 초과 시 unhealthy) |
