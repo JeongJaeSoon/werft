@@ -1,6 +1,7 @@
 import {
   PROVIDER_LINE_ASKING_MS,
   PROVIDER_LINE_CALM_MS,
+  PROVIDER_LINE_LATER_BY_SENT_MS,
   PROVIDER_LINE_OUTS_KEPT_MS,
   PROVIDER_LINE_PLACE_KEPT_MS,
   type ProviderCallGrade,
@@ -60,7 +61,9 @@ export async function lockProviderLine(
  * stay, so a 429 within their kept time puts them back where they stood.
  * While the line stands the call takes its row, or finds the one its turn
  * stood in before with the time it first waited from, and goes only in its
- * turn, a send interval after the call the line let out before it.
+ * turn, a send interval after the call the line let out before it. A
+ * second-grade call's turn comes later the more of its owner's the line let
+ * out in the last minute.
  */
 export async function askProviderLine(
   db: Database,
@@ -104,6 +107,12 @@ export async function askProviderLine(
         RETURNING (passed_at IS NOT NULL) AS out`),
     );
     if (mine?.out === true) return { go: true };
+    // A second-grade row stands later by its owner's sends kept above, the
+    // ones past the minute gone; a row of no owner key, as an older image
+    // writes, by none. A first-grade row stands where it first waited.
+    const standsFrom = sql`CASE WHEN l.grade = 'second'
+      THEN l.waiting_since + ${ms(PROVIDER_LINE_LATER_BY_SENT_MS)} * COALESCE(s.sent, 0)
+      ELSE l.waiting_since END`;
     const [state] = rowsOf<{
       wait_left_ms: number | string | null;
       head_out_ms: number | string | null;
@@ -112,6 +121,15 @@ export async function askProviderLine(
       ahead: number;
     }>(
       await tx.execute(sql`
+        WITH sent AS (
+          SELECT x.owner_key, count(*)::int AS sent FROM ${providerLineOuts} x
+          WHERE ${here(sql`x`)} GROUP BY x.owner_key
+        ), stood AS (
+          SELECT l.line_key, l.grade, l.passed_at, l.last_asked_at,
+            ${standsFrom} AS stands_from
+          FROM ${providerCallLine} l LEFT JOIN sent s ON s.owner_key = l.owner_key
+          WHERE ${here(sql`l`)}
+        )
         SELECT
           (SELECT pt.minute_input_tokens
             FROM ${providerThrottles} pt WHERE ${here(sql`pt`)}) AS minute_input_tokens,
@@ -121,13 +139,12 @@ export async function askProviderLine(
             FROM ${providerThrottles} pt WHERE ${here(sql`pt`)}) AS head_out_ms,
           (SELECT extract(epoch FROM clock_timestamp() - pt.last_out_at) * 1000
             FROM ${providerThrottles} pt WHERE ${here(sql`pt`)}) AS since_last_out_ms,
-          (SELECT count(*)::int FROM ${providerCallLine} o, ${providerCallLine} me
-            WHERE ${here(sql`me`)} AND me.line_key = ${call.key}
-              AND ${here(sql`o`)} AND o.line_key <> me.line_key
+          (SELECT count(*)::int FROM stood o, stood me
+            WHERE me.line_key = ${call.key} AND o.line_key <> me.line_key
               AND ${providerLineAsking(sql`o`)}
               AND ((o.grade = 'first' AND me.grade = 'second')
                 OR (o.grade = me.grade
-                  AND (o.waiting_since, o.line_key) < (me.waiting_since, me.line_key)))
+                  AND (o.stands_from, o.line_key) < (me.stands_from, me.line_key)))
           ) AS ahead`),
     );
     const told = (value: number | string | null | undefined) =>
