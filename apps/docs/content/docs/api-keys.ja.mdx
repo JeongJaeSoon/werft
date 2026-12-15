@@ -26,13 +26,13 @@ API キーは `/v1` セッション API を呼ぶ Bearer トークン（`Authori
 | `sessions:approve` | PR の作成・コメント（権限リクエスト・質問への回答は不可） |
 | `sessions:recover` | 復旧判断（`write`・`control` には含まれない） |
 
-必要な scope がないと本文を読む前に `403 FORBIDDEN` が返ります。個人キー・エージェントキーのどちらも `sessions:approve` を付けて発行できますが、権限リクエストと質問に回答すると `403 FORBIDDEN`（`reason_code: role`）で拒否されます。回答は Web コンソールや Slack でログインした人のみ行え、開発用サーバーの運用者キー（`scripts/local.sh key`）だけが例外です。PR は `sessions:write`（セッション作成キー）か、共有範囲内の別キー（`sessions:read`・`sessions:approve`）で開けます（[権限](/agents/permissions)、[承認用のキーを分けて使う](/sdk#separate-approval-key)）。
+必要な scope がないと本文を読む前に `403 FORBIDDEN` が返ります。個人キー・エージェントキーのどちらも `sessions:approve` を付けて発行できますが、権限リクエストと質問に回答すると `403 FORBIDDEN`（`reason_code: role`）で拒否されます。回答は Webコンソールや Slack でログインした人のみ行え、開発用サーバーの運用者キー（`scripts/local.sh key`）だけが例外です。PR は `sessions:write`（セッション作成キー）か、共有範囲内の別キー（`sessions:read`・`sessions:approve`）で開けます（[権限](/agents/permissions)、[承認用のキーを分けて使う](/sdk#separate-approval-key)）。
 
-任意の `name` は前後空白を除き 1〜64 文字（未指定は `null`）です。`expires_at` を省略すると取り消すまで有効になり、Web コンソールの **新しいエージェントキー** 画面では既定で 90 日後が入力されます（空欄で期限なし）。**組織管理キー**（Terraform・CI・SCIM 用）は未提供で admin 画面に **準備中です** と表示され、提供時は有効期限が必須になります。
+任意の `name` は前後空白を除き 1〜64 文字（未指定は `null`）です。`expires_at` を省略すると取り消すまで有効になり、Webコンソールの **新しいエージェントキー** 画面では既定で 90 日後が入力されます（空欄で期限なし）。**組織管理キー**（Terraform・CI・SCIM 用）は未提供で admin 画面に **準備中です** と表示され、提供時は有効期限が必須になります。
 
 ## 1. API キーを発行する
 
-Web コンソールの **個人設定 › API キー** で作成するか、Web ログイン cookie（[作成](/agents/create#ログイン)の `WEB` ヘッダー）で `POST /v1/api-keys` を呼びます。秘密値（`secret`）は応答に一度しか現れないため変数に保存し、出力しません。発行者の権限を超える scope を指定すると `403 SCOPE_NOT_GRANTABLE` になります。
+Webコンソールの **個人設定 › API キー** で作成するか、Web ログイン cookie（[作成](/agents/create#ログイン)の `WEB` ヘッダー）で `POST /v1/api-keys` を呼びます。秘密値（`secret`）は応答に一度しか現れないため変数に保存し、出力しません。発行者の権限を超える scope を指定すると `403 SCOPE_NOT_GRANTABLE` になります。
 
 ```bash
 issued=$(curl -sS "$API/v1/api-keys" "${WEB[@]}" \
@@ -97,7 +97,7 @@ scripts/local.sh key <owner> --scopes sessions:read,sessions:write
 scripts/local.sh key --workspace <workspace-id> --personal <user-id> --scopes sessions:read,sessions:write
 ```
 
-`--workspace` は `--personal` と組でのみ使用でき、単独指定や `<owner>` へのワークスペース ID 指定は拒否されます。エージェントキーは Web コンソールか `POST /v1/api-keys` で発行し、セッション実行には `sessions:read`・`sessions:write`・`sessions:control` を付けます。
+`--workspace` は `--personal` と組でのみ使用でき、単独指定や `<owner>` へのワークスペース ID 指定は拒否されます。エージェントキーは Webコンソールか `POST /v1/api-keys` で発行し、セッション実行には `sessions:read`・`sessions:write`・`sessions:control` を付けます。
 
 ## 次のステップ
 

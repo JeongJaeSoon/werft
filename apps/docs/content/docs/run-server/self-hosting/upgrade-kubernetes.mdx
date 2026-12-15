@@ -248,6 +248,13 @@ fi
 
 3. Job 로그의 `verdict`, 기존 세션 재개·checkpoint context, 지표 규칙([지표 수집](/run-server/self-hosting/collect-metrics#4-기존-규칙-갱신))을 확인하고 열려 있던 콘솔 탭을 새로 고친다.
 
+worker가 사라져 끊긴 턴 가운데 밖에 닿은 흔적이 없는 턴을 플랫폼이 스스로 다시 돌리는 일([세션 수명주기](/sessions/lifecycle))은 `cut_turn_retry_since` 시각 뒤에 시작한 턴에만 일어난다. 값이 없으면 재시도는 돌지 않는다. 이 시각은 `helm upgrade`마다 hook Job `werft-cut-turn-retry-since`가 적는다. Job은 api, reconciler, egress-proxy와 켠 scheduler·slack·metrics Deployment의 rollout이 모두 끝나고 옛 Pod의 `terminationGracePeriodSeconds`가 지난 뒤에 적는다. `cutTurnRetrySince.waitSeconds`(기본 180초) 안에 rollout이 끝나지 않으면 적지 않고 `Cut-off turns are not run again by themselves yet` 로그 한 줄을 남기며, upgrade는 그대로 성공한다. 로그 줄의 `pending`에 끝나지 않은 Deployment 이름이 실린다. 이 경우 rollout이 끝난 뒤 명령을 손으로 부른다. 부르기 전에 control-host Deployment뿐 아니라 egress-proxy Deployment의 rollout도 끝났는지 본다.
+
+```bash
+kubectl -n werft logs job/werft-cut-turn-retry-since
+kubectl -n werft exec deploy/werft-api -- bun run apps/control-host/src/cli/cut-turn-retry-since.ts
+```
+
 ## 자주 막히는 곳
 
 - **승인으로 넘길 수 없는 `refused`**: `images.workerPrevious`가 현재 deployed 이미지와 다르면 거절된다. `helm get values`에서 `--revision`을 빼면 실패한 revision의 후보 값이 읽힐 수 있다.

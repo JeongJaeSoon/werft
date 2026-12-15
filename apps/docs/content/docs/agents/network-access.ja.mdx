@@ -103,6 +103,30 @@ API で操作する場合は次のエンドポイントを使います。登録�
 | `409 request_closed` | すでに許可または差し戻し済みの申請 |
 | `403` / `404` | 権限不足（API キー含む）または別ワークスペースの ID |
 
+## HTTPS の検査（インストール CA） [#https-inspection]
+
+egress proxy が HTTPS 通信を開いて検査する際に使う、このインストールの認証局（CA）です。ワークスペースの owner と admin がサインイン済みの Web セッションで、**設定 > エージェント接続 > 許可するアドレス**（`/settings/workspace/network-access`）の下にある **HTTPS の検査** 欄から管理します（API キーは拒否されます）。
+
+CA はインストール全体で 1 つだけ存在し、最初に必要になったときに自動で作成されます。画面と API には公開証明書とフィンガープリント（SHA-256）だけが表示され、秘密鍵はどこにも表示されません。
+
+通常の許可アドレス（メソッドやパスを絞らない `host:port` の許可）は TLS を開かずそのまま通過させるため、この CA は使いません。現時点で HTTPS を開く許可方式はないため、事前に作成しない限り CA は未作成のままです。
+
+CA に削除する方法はなく、ローテーション（入れ替え）だけができます。
+
+1. 必要になる前に最初の CA を作っておくには、**HTTPS の検査** 欄で **今すぐ作成** を押します。
+2. 既存の CA を安全に入れ替えるには **ローテーション** を押します。新しい CA が **次**（`next`）として作成され、それ以降に始まるセッションは両方を信頼します。それより前に始まった実行がすべて終わると、新しい CA が **現在**（`current`）として署名を引き継ぎ、古い秘密鍵は削除されます。
+3. 実行中のセッションを待たずにすぐ切り替えるには **今すぐ切り替え** を押します。古い秘密鍵はすぐに削除され、実行中のセッションは検査対象のアドレスで証明書エラーになりますが、新しいセッションはすぐ使えます。
+4. 手動で信頼設定が必要なツールには、各行の **証明書をダウンロード** から公開証明書（`.crt`）を保存します。**退役**（`retired`）になった古い CA の公開証明書は、24 時間（`trusted_until`）新しいセッションから信頼され続けます。
+
+API ではサインイン済みの Web セッション（[作成](/agents/create#ログイン) の `WEB` ヘッダー）で `/v1/workspace/egress-ca` を呼びます。`GET` は状態を読むだけで CA は作成しません。`POST /v1/workspace/egress-ca/rotate` は未作成なら最初の CA を作り、作成済みなら `mode`（`"staged"` または `"now"`）に従って切り替えます。`next` が引き継ぎ待ち（`waiting: true`）のときに `"staged"` を再度送ると `409 rotation_pending` になります。
+
+```bash
+curl -sS "$API/v1/workspace/egress-ca" "${WEB[@]}" \
+  | jq '{waiting, items: [.items[] | {state, fingerprint, expires_at, trusted_until}]}'
+curl -sS -X POST "$API/v1/workspace/egress-ca/rotate" "${WEB[@]}" \
+  -d '{"mode": "staged"}' | jq '{receipt_id, waiting, states: [.items[].state]}'
+```
+
 ## 次に読む
 
 - [権限](/agents/permissions): ツール権限モード、エージェント管理者、ワークスペース MCP サーバー

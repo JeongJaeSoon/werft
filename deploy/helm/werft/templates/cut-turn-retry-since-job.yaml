@@ -1,0 +1,133 @@
+{{- /*
+After an install or an upgrade, writes the time from which a cut-off turn
+that left no trace is run again by itself (apps/control-host/src/cli/cut-turn-retry-since.ts),
+once every control-host Deployment below and the egress proxy's have rolled
+out and their old Pods' grace has passed: only then does no control-host or
+proxy of an older release answer for a turn. A rollout not over within cutTurnRetrySince.waitSeconds writes
+nothing and the Job still succeeds; the command is then run by hand. Its
+ServiceAccount, the only one besides the scheduler's that mounts a token,
+may read these Deployments and nothing else.
+*/}}
+{{- $fullname := include "ap.fullname" . }}
+{{- /* The egress proxy marks a turn's calls to its own lists' addresses; its Pod keeps Kubernetes' default grace. */}}
+{{- $deployments := list (include "ap.apiHost" .) (printf "%s-reconciler" $fullname) (include "ap.proxyHost" .) }}
+{{- $graces := list (.Values.api.terminationGracePeriodSeconds | int) (.Values.reconciler.terminationGracePeriodSeconds | int) 30 }}
+{{- if .Values.scheduler.enabled }}
+{{- $deployments = append $deployments (printf "%s-scheduler" $fullname) }}
+{{- $graces = append $graces (.Values.scheduler.terminationGracePeriodSeconds | int) }}
+{{- end }}
+{{- if .Values.slack.enabled }}
+{{- $deployments = append $deployments (printf "%s-slack" $fullname) }}
+{{- $graces = append $graces (.Values.slack.terminationGracePeriodSeconds | int) }}
+{{- end }}
+{{- if .Values.metrics.enabled }}
+{{- $deployments = append $deployments (printf "%s-metrics" $fullname) }}
+{{- $graces = append $graces (.Values.metrics.terminationGracePeriodSeconds | int) }}
+{{- end }}
+{{- $grace := 0 }}
+{{- range $graces }}{{- $grace = max $grace . }}{{- end }}
+{{- $name := printf "%s-cut-turn-retry-since" $fullname }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "ap.labels" (dict "root" . "component" "cut-turn-retry-since") | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "ap.labels" (dict "root" . "component" "cut-turn-retry-since") | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation
+rules:
+  - apiGroups: [apps]
+    resources: [deployments]
+    resourceNames:
+      {{- range $deployments }}
+      - {{ . }}
+      {{- end }}
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "ap.labels" (dict "root" . "component" "cut-turn-retry-since") | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "ap.labels" (dict "root" . "component" "cut-turn-retry-since") | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  # Running it again would wait again: one run is the hook's answer.
+  backoffLimit: 0
+  activeDeadlineSeconds: {{ add .Values.cutTurnRetrySince.waitSeconds $grace 60 }}
+  template:
+    metadata:
+      labels:
+        {{- include "ap.labels" (dict "root" . "component" "cut-turn-retry-since") | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      serviceAccountName: {{ $name }}
+      automountServiceAccountToken: true
+      securityContext:
+        {{- include "ap.podSecurityContext" . | nindent 8 }}
+      {{- include "ap.imagePullSecrets" . | nindent 6 }}
+      containers:
+        - name: cut-turn-retry-since
+          image: {{ include "ap.image" (dict "root" . "name" "controlHost") }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          args:
+            - bun
+            - run
+            - apps/control-host/src/cli/cut-turn-retry-since.ts
+            - --after-rollout
+            - --namespace
+            - {{ .Release.Namespace }}
+            {{- range $deployments }}
+            - --deployment
+            - {{ . }}
+            {{- end }}
+            - --wait-seconds
+            - {{ .Values.cutTurnRetrySince.waitSeconds | quote }}
+            - --grace-seconds
+            - {{ $grace | quote }}
+          env:
+            {{- include "ap.secretEnv" (dict "root" . "key" "DATABASE_URL") | nindent 12 }}
+          resources:
+            {{- toYaml .Values.upgrade.resources | nindent 12 }}
+          securityContext:
+            {{- include "ap.containerSecurityContext" . | nindent 12 }}
+          volumeMounts:
+            {{- include "ap.tmpMount" . | nindent 12 }}
+      volumes:
+        {{- include "ap.tmpVolume" . | nindent 8 }}
