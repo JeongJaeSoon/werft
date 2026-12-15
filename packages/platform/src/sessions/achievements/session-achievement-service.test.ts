@@ -121,8 +121,9 @@ const ROWS: OutcomeRow<Method>[] = [
   ["rejudge", { outcome: "actor_inactive" }, OUTRANKED],
   ["rejudge", { outcome: "not_found" }, NOT_FOUND],
   // A kind no write answers, and a name every object inherits, are no
-  // refusal. Neither is in a result type; a review answers nothing for it, a
-  // rejudge takes it for a queued judgment.
+  // refusal. Neither is in a result type, so no store gives one: a review
+  // takes it for a reviewed achievement with none, a rejudge for a queued
+  // judgment.
   ...(["confirm", "reject", "rejudge"] as const).flatMap((method) =>
     ["unheard_of", "toString", "constructor", "__proto__"].map(
       (outcome): OutcomeRow<Method> => [
@@ -130,7 +131,7 @@ const ROWS: OutcomeRow<Method>[] = [
         { outcome, judgmentId: JUDGMENT },
         method === "rejudge"
           ? { judgment_id: JUDGMENT, receipt_id: RECEIPT }
-          : undefined,
+          : { achievement: undefined, receipt_id: RECEIPT },
       ],
     ),
   ),
