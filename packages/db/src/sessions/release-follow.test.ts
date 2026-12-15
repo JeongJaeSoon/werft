@@ -414,6 +414,33 @@ describe("a session with no worker when its agent's settings changed", () => {
     expect(await pinned(sessionId)).toMatchObject({ release: relB });
   });
 
+  test("stopped because its model left the list, runs from the message that waited on the model its agent was saved with, once one more message is sent", async () => {
+    const relA = await makeFixtureRelease(db);
+    const sessionId = await queuedSession(relA);
+    const withoutHeldModel = testWorkerGateway(db, catalogOf([OPUS]));
+    const refused = await launchSession(db, { sessionId });
+    await expect(
+      withoutHeldModel.bootstrapClaim(
+        { kind: "bootstrap" },
+        {
+          execution_id: refused.executionId,
+          execution_generation: refused.generation,
+          credential: { kind: "launch_nonce", nonce: refused.nonce },
+        },
+      ),
+    ).rejects.toMatchObject({ code: "CATALOG_MISMATCH" });
+    await confirmExecutionGone(db, refused.executionId);
+
+    const relB = await activated(relA, { model: OPUS });
+    await send(sessionId, "second input");
+    const { claimed, worker } = await claim(sessionId, withoutHeldModel);
+    expect(claimed.runtime_config.model).toBe("claude-opus-5");
+    expect((await poll(worker, withoutHeldModel)).input?.message).toBe(
+      "first input",
+    );
+    expect(await pinned(sessionId)).toMatchObject({ release: relB });
+  });
+
   test("goes back to an earlier release made active again, keeping first the config it ran until then", async () => {
     const relA = await makeFixtureRelease(db);
     const sessionId = await queuedSession(relA);

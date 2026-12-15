@@ -146,6 +146,7 @@ import {
   wireSlackInbound,
   wireSlackOutbound,
 } from "../wiring/slack-worker.ts";
+import { slackFollowUpStep, slackFollowUpWakes } from "./follow-up-wakes.ts";
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
@@ -978,6 +979,30 @@ export async function main(
     ) {
       logger.info("Slack mention turns pass", mentions);
     }
+    // An approval wait's direct message the reconciler could not place in a
+    // private channel, and a follow-up set there, ask Slack here, where Slack
+    // may be asked.
+    const members = wireSlackChannelMembers({
+      apiUrl: slackApiUrlFrom(environment),
+      ...send,
+      appStore: createPostgresSlackAppStore(db, secretKey),
+      secrets: () => createPostgresSecretStore(db, secretKey),
+      store: createPostgresChannelMemberStore(db),
+      logger,
+    });
+    // Before the outbox: a follow-up the server let pass leaves its line now.
+    await slackFollowUpStep(
+      () =>
+        slackFollowUpWakes({
+          db,
+          secretKey,
+          catalog,
+          door: members,
+          logger,
+          claimMs: 2 * settings.passBudgetMs,
+        })({ limit: settings.batchSize, deadline }),
+      logger,
+    );
     // A routines' step that fails is logged and leaves the answers their pass.
     await slackRoutinesThenOutbox(
       config,
@@ -1001,16 +1026,7 @@ export async function main(
           botToken,
           delivery: tracedSlackDelivery(tracer, delivery),
           bindings: createPostgresSurfaceBindingStore(db),
-          // An approval wait's direct message the reconciler could not place
-          // in a private channel asks Slack here, where Slack may be asked.
-          members: wireSlackChannelMembers({
-            apiUrl: slackApiUrlFrom(environment),
-            ...send,
-            appStore: createPostgresSlackAppStore(db, secretKey),
-            secrets: () => createPostgresSecretStore(db, secretKey),
-            store: createPostgresChannelMemberStore(db),
-            logger,
-          }),
+          members,
           logger,
           consoleOrigin,
           deadline,
