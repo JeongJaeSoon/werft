@@ -474,6 +474,60 @@ describe("follow-ups", () => {
       ]);
     });
 
+    test("a list narrowed to a conversation shows only that one's follow-ups, and pending counts only it", async () => {
+      const mine = await armed(await followUpTurn(db, world, topicId));
+      const secondChannel = "C0SECOND";
+      const conversations = createPostgresConversationStore(db);
+      const second = await conversations.findOrCreateConversation({
+        kind: "channel",
+        workspaceId: world.workspaceId,
+        agentId: world.agentId,
+        teamId: FOLLOW_UP_TEAM,
+        channelId: secondChannel,
+      });
+      const secondTopic = await conversations.findOrCreateThreadTopic(
+        second.id,
+        {
+          teamId: FOLLOW_UP_TEAM,
+          channelId: secondChannel,
+          threadTs: "1700000000.000500",
+        },
+      );
+      const theirs = await armed(
+        await followUpTurn(
+          db,
+          { ...world, conversationId: second.id },
+          secondTopic.id,
+        ),
+      );
+
+      // PGlite's clock is ms-grained: two rows may tie, so compare unordered.
+      expect(ids(await page({ conversationIds: null })).sort()).toEqual(
+        [mine.followUp.id, theirs.followUp.id].sort(),
+      );
+      expect(
+        ids(await page({ conversationIds: [world.conversationId] })),
+      ).toEqual([mine.followUp.id]);
+      expect(ids(await page({ conversationIds: [second.id] }))).toEqual([
+        theirs.followUp.id,
+      ]);
+      const counts = await store().conversations(
+        world.workspaceId,
+        world.agentId,
+      );
+      expect(counts).toHaveLength(2);
+      expect(counts).toContainEqual({
+        conversationId: world.conversationId,
+        closed: true,
+        pending: 1,
+      });
+      expect(counts).toContainEqual({
+        conversationId: second.id,
+        closed: true,
+        pending: 1,
+      });
+    });
+
     test("another workspace's call neither finds, lists nor cancels the follow-up", async () => {
       const { followUp } = await armed(await followUpTurn(db, world, topicId));
       const elsewhere = randomUUID();

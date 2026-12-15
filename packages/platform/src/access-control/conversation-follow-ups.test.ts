@@ -330,6 +330,33 @@ describe("who cancels an agent's follow-up", () => {
     expect(cancelled).toEqual([]);
   });
 
+  test("a closed channel's line the person may not view is 404 though they asked it, and one they may view is 403 unless they asked or administer", async () => {
+    const hidden = listed(PRIVATE);
+    const visible = listed(SEEN_PRIVATE);
+    const { followUps, cancelled } = service([hidden, visible]);
+    for (const [caller, row] of [
+      [person(ASKER), hidden],
+      [person(MEMBER), hidden],
+    ] as const) {
+      expect(
+        codeOf(
+          await followUps
+            .cancel(caller, AGENT, row.id)
+            .catch((error: unknown) => error),
+        ),
+      ).toBe("NOT_FOUND");
+    }
+    expect(
+      codeOf(
+        await followUps
+          .cancel(person(MEMBER), AGENT, visible.id)
+          .catch((error: unknown) => error),
+      ),
+    ).toBe("FORBIDDEN");
+    expect(cancelled).toEqual([]);
+    expect(hidden.state).toBe("pending");
+  });
+
   test("a Slack person's follow-up has no asker to cancel it from the console", async () => {
     const row = listed(PUBLIC, { askedBy: { kind: "slack_user", id: ASKER } });
     const { followUps, cancelled } = service([row]);

@@ -60,7 +60,8 @@ function itemOf(row: FollowUpListed, noteShown: boolean): FollowUpItem {
  * agent reads those in the conversations they may view, notes included; its
  * admins read every one, a closed channel's note only as conversation.view
  * allows, as the conversation turns' list shows them. Cancelling is for
- * those with `routine.manage` on the agent and for the person who asked.
+ * those with `routine.manage` on the agent and for the person who asked; a
+ * closed channel's or DM's line the list would not show them is 404 to them.
  */
 export function createConversationFollowUpService(deps: {
   authorization: AuthorizationPolicy;
@@ -100,6 +101,12 @@ export function createConversationFollowUpService(deps: {
     }
   }
 
+  const isAdmin = (caller: Caller, agentId: string) =>
+    wouldAllow(authorization, caller, "conversation_turn.read", {
+      kind: "agent",
+      id: agentId,
+    });
+
   /**
    * Per conversation, once: whether its follow-ups are listed and whether a
    * pending one's note is shown. A list offers a line, so no decision is kept.
@@ -137,12 +144,7 @@ export function createConversationFollowUpService(deps: {
     ): Promise<ListFollowUpsResponse> {
       const agentId = rawAgentId.toLowerCase();
       await seenAgent(caller, agentId);
-      const admin = await wouldAllow(
-        authorization,
-        caller,
-        "conversation_turn.read",
-        { kind: "agent", id: agentId },
-      );
+      const admin = await isAdmin(caller, agentId);
       const conversations = await store.conversations(caller.ownerId, agentId);
       const sight = await sightOf(caller, admin, conversations);
       const listed = conversations.filter(
@@ -181,6 +183,15 @@ export function createConversationFollowUpService(deps: {
       const row = await store.find(caller.ownerId, followUpId);
       if (row === null || row.agentId.toLowerCase() !== agentId) {
         throw NOT_FOUND();
+      }
+      if (row.closed) {
+        // A line the list would not show this person is not theirs to end.
+        const sight = await sightOf(
+          caller,
+          await isAdmin(caller, agentId),
+          [{ conversationId: row.conversationId, closed: true, pending: 0 }],
+        );
+        if (!sight.get(row.conversationId)?.listed) throw NOT_FOUND();
       }
       const person = personOf(caller);
       const asker =
