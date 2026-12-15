@@ -124,7 +124,7 @@ chart는 경보 규칙을 싣지 않는다. Prometheus 규칙 예시는 [지표 
 
 ## compose 지표와의 대응
 
-compose의 Datadog overlay는 PostgreSQL custom query로 비슷한 값을 낸다([Datadog 감시 기준](/run-server/self-hosting/operate/monitoring-datadog), `infra/datadog/conf.d/postgres.d/conf.yaml`). Kubernetes 설치에서는 이 지표를 읽으면 된다.
+compose의 Datadog overlay는 PostgreSQL custom query로 비슷한 값을 낸다([Datadog 감시 기준](/run-server/self-hosting/observability#3-datadog-agent-감시-구성), `infra/datadog/conf.d/postgres.d/conf.yaml`). Kubernetes 설치에서는 이 지표를 읽으면 된다.
 
 | compose(DB query) | 이 지표 |
 |---|---|
