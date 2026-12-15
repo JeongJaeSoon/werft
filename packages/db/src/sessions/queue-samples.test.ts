@@ -163,13 +163,11 @@ describe("the scheduler's queue samples", () => {
     const [cleaned] = await seedSessions(1, "idle");
     if (cleaned === undefined) throw new Error("session missing");
     const workspaceId = crypto.randomUUID();
-    await db
-      .insert(workspaces)
-      .values({
-        id: workspaceId,
-        slug: `ws-${workspaceId.slice(0, 8)}`,
-        name: "ws",
-      });
+    await db.insert(workspaces).values({
+      id: workspaceId,
+      slug: `ws-${workspaceId.slice(0, 8)}`,
+      name: "ws",
+    });
     await db
       .update(sessions)
       .set({ workspaceId })

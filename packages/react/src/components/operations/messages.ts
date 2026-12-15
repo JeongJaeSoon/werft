@@ -238,6 +238,9 @@ export interface UsageBasisMessages {
 export interface SessionCountsMessages {
   readonly title: string;
   readonly description: string;
+  /** The title and description over every owner's sessions. */
+  readonly installationTitle: string;
+  readonly installationDescription: string;
   readonly status: (status: SessionStatus) => string;
   readonly slots: string;
   readonly slotsUsed: (
@@ -482,6 +485,9 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         title: "지금 · 내가 볼 수 있는 세션",
         description:
           "공유받았거나 내가 시작한 세션만 셉니다 · 상태를 누르면 세션 목록으로 갑니다 · 30초마다 새로 읽음",
+        installationTitle: "지금 · 설치 전체 세션",
+        installationDescription:
+          "모든 사람의 세션을 셉니다 · 1,000을 넘는 수는 1분마다 다시 센 값입니다 · 30초마다 새로 읽음",
         status: (status) => STATUS_KO[status],
         slots: "동시 실행 슬롯 · 설치 전체",
         slotsUsed: (used, limit) => [used, ` / ${limit} 사용`],
@@ -746,6 +752,9 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         title: "現在 · 閲覧できるセッション",
         description:
           "共有されたか自分が開始したセッションのみ数えます · 状態を押すとセッション一覧へ移動します · 30秒ごとに再読み込み",
+        installationTitle: "現在 · インストール全体のセッション",
+        installationDescription:
+          "全員のセッションを数えます · 1,000を超える数は1分ごとに数え直した値です · 30秒ごとに再読み込み",
         status: (status) => STATUS_JA[status],
         slots: "同時実行スロット · インストール全体",
         slotsUsed: (used, limit) => [used, ` / ${limit} 使用中`],
@@ -1018,6 +1027,9 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         title: "Now · sessions you can see",
         description:
           "Counts only sessions shared with you or started by you · Pick a status to open the session list · Refreshed every 30 seconds",
+        installationTitle: "Now · sessions across the installation",
+        installationDescription:
+          "Counts everyone's sessions · A count over 1,000 is the one taken each minute · Refreshed every 30 seconds",
         status: (status) => STATUS_EN[status],
         slots: "Concurrent slots · whole installation",
         slotsUsed: (used, limit) => [used, ` / ${limit} in use`],
