@@ -375,6 +375,34 @@ describe("the conversation runtime's routes", () => {
     expect(await h.next()).toBeNull();
   });
 
+  test("a report or beat under another bearer than the one the turn was taken under is refused, with the runtime's and the lease's own ids", async () => {
+    const h = harness();
+    const turnId = await h.enqueue();
+    const turn = await h.next(CURRENT);
+    if (turn === null) throw new Error("no turn");
+    const result = { outcome: "completed", text: "answer" };
+    const body = {
+      runtime_id: runtimeId,
+      turn_id: turn.turn_id,
+      lease_id: turn.lease_id,
+      result,
+    };
+
+    expect(
+      await errorOf(
+        await h.post("/conversation-runtime/turn-result", PREVIOUS, body),
+      ),
+    ).toEqual({ status: 403, code: "FORBIDDEN" });
+    const beat = await h.post("/conversation-runtime/heartbeat", PREVIOUS, {
+      runtime_id: runtimeId,
+      leases: [{ turn_id: turn.turn_id, lease_id: turn.lease_id }],
+    });
+    expect([beat.status, await beat.json()]).toEqual([200, { lost: [turnId] }]);
+    expect(
+      (await h.post("/conversation-runtime/turn-result", CURRENT, body)).status,
+    ).toBe(200);
+  });
+
   test("a beat answers the turns its runtime holds no longer, by the API's clock: none while it beats, another runtime's all, and a lease not beaten for 30 s, whose report then finds the turn closed", async () => {
     const h = harness();
     await h.enqueue();
