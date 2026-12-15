@@ -219,7 +219,7 @@ function issueIn(
  * change of its rollout and an approval of its channel lock it before the
  * binding, and each waits for the turn or the turn for it.
  */
-async function shareAgentRow(tx: Database, agentId: string) {
+export async function shareAgentRow(tx: Database, agentId: string) {
   await tx
     .select({ id: agents.id })
     .from(agents)
@@ -311,7 +311,7 @@ async function turnScopeIn(
 }
 
 /** The permit of a turn written in `tx`. */
-async function insertTurnPermitIn(
+export async function insertTurnPermitIn(
   tx: Database,
   input: Omit<ConversationTurnPermitInput, "requester" | "root">,
   root: BudgetRoot,

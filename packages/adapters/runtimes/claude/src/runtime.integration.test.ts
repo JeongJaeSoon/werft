@@ -394,6 +394,8 @@ describe("actual Claude SDK adapter with local Messages API", () => {
     const serialized = JSON.stringify(frames);
     expect(serialized).not.toContain("INTERRUPTED_RESPONSE_MUST_NOT_SURFACE");
     expect(serialized).toContain("FOLLOW_UP_AFTER_INTERRUPT");
+    // Nor does an init after the interrupt, ahead of the next input.
+    expect(await run.prepareCheckpoint()).toMatchObject({ status: "ready" });
     await waitFor(() => exitedPids.length === 1, 5_000);
   }, 30_000);
 
@@ -691,18 +693,19 @@ describe("transcript mirror against the actual SDK", () => {
       objects,
       prefix,
     });
+    const resumed = runtime.start(
+      {
+        ...baseConfig,
+        claudeConfigDir: resumedHome,
+        home: resumedHome,
+        mode: "resume",
+        resume: sessionId,
+        sessionStore: second,
+      },
+      hooks,
+    );
     const secondFrames = await drive(
-      runtime.start(
-        {
-          ...baseConfig,
-          claudeConfigDir: resumedHome,
-          home: resumedHome,
-          mode: "resume",
-          resume: sessionId,
-          sessionStore: second,
-        },
-        hooks,
-      ),
+      resumed,
       "what did I ask you to remember?",
     );
 
@@ -712,6 +715,11 @@ describe("transcript mirror against the actual SDK", () => {
     expect(resumedRequest).toContain("TURN_ONE_CONTEXT");
     expect(resumedRequest).not.toContain("ZOMBIE_SUFFIX");
     expect(sessionIdOf(secondFrames)).toBe(sessionId);
+    // No init the resumed engine sends ahead of its input leaves an answer
+    // of its own open.
+    expect(await resumed.prepareCheckpoint()).toMatchObject({
+      status: "ready",
+    });
 
     // The next checkpoint is the adopted parts followed by the second
     // generation's own, and restores to the conversation the engine had.
@@ -1490,6 +1498,49 @@ describe("checkpoint quiescence against the actual SDK", () => {
     run.close();
     await consume.catch(() => {});
   }, 30_000);
+
+  test("the result of the engine's own answer to a background command's end is marked, the turn's own is not", async () => {
+    isolated = await createIsolatedWorkspace({ prefix: "g1-own-answer-" });
+    const { home, workspace } = isolated;
+    server = startFakeAnthropicServer((_request, index) =>
+      index === 0
+        ? toolReply(
+            "Bash",
+            { command: "sleep 1", run_in_background: true },
+            "toolu_background",
+          )
+        : textReply(index === 1 ? "started" : "OWN_ANSWER_AFTER_TASK"),
+    );
+    const runtime = new ClaudeSdkRuntime({
+      endpoints: [server.url],
+      models: ["claude-sonnet-4-5"],
+    });
+    const run = runtime.start(bashConfig(workspace, home, server.url), {
+      onPermission: async () => ({ behavior: "allow" }),
+    });
+    const results: AgentFrame[] = [];
+    const consume = (async () => {
+      for await (const frame of run) {
+        if (frame.envelope.message.type !== "result") continue;
+        results.push(frame);
+        if (results.length === 2) run.finishInput();
+      }
+    })();
+    const uuid = crypto.randomUUID();
+    run.send({ message: "start a build in the background", uuid });
+    await withTimeout(consume, 30_000, "The engine did not answer on its own");
+
+    expect(
+      results.map((frame) => [
+        frame.envelope.message.user_message_uuid ?? null,
+        frame.unprompted ?? null,
+      ]),
+    ).toEqual([
+      [uuid, null],
+      [null, true],
+    ]);
+    expect(JSON.stringify(results[1])).toContain("OWN_ANSWER_AFTER_TASK");
+  }, 40_000);
 
   test("a tool that asks to start under a checkpoint lease never runs", async () => {
     isolated = await createIsolatedWorkspace({ prefix: "94s-208-" });

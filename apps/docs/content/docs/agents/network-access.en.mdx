@@ -49,6 +49,7 @@ In `POST /v1/workspace/egress-destinations`, omitting `port` uses `443`, and omi
 | --- | --- |
 | `400 host_invalid` | `host` contains a wildcard, scheme, path, port, or zone id |
 | `400 credential_route_host` | `host:port` belongs to a credential route (model endpoint, MCP server, package registry, etc.) |
+| `400 packages_redirect_host` | `host:port` is on the Execution setting "Package download hosts" (case, a trailing dot and IPv6 brackets aside) |
 | `400 address_not_allowed` | Metadata, loopback, link-local, multicast, reserved, unspecified, installation host, or mixed public/private |
 | `400 private_address_unacknowledged` | Private address sent without `"acknowledge_private": true` |
 | `404 agent_not_found` | `agent_id` does not belong to this workspace |

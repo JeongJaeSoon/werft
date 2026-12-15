@@ -203,7 +203,10 @@ export {
   expireEgressDenials,
   recordEgressDenial,
 } from "./sessions/egress-denials.ts";
-export { createPostgresEgressDestinationStore } from "./sessions/egress-destinations.ts";
+export {
+  createPostgresEgressDestinationStore,
+  savedRedirectHosts,
+} from "./sessions/egress-destinations.ts";
 export {
   createPostgresEgressForwardBinding,
   createPostgresEgressForwardRead,
@@ -515,6 +518,7 @@ export * from "./surface/conversation-replies.ts";
 export * from "./surface/conversation-rollout.ts";
 export * from "./surface/conversation-routes.ts";
 export * from "./surface/conversation-tasks.ts";
+export * from "./surface/follow-up-notices.ts";
 export * from "./surface/judgment-review.ts";
 export * from "./surface/link-posting.ts";
 export * from "./surface/m1-judgments.ts";

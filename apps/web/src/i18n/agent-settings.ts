@@ -15,7 +15,7 @@ export const agentSettingsKo = {
   "agentCard.language": "답변 언어",
   "agentCard.language.followUser": "사용자 언어 따라가기",
   "agentCard.language.hint":
-    "사용자 언어 따라가기는 사용자가 쓴 언어로 답합니다. 언어를 고르면 사용자가 다른 언어로 써도 그 언어로만 답합니다. 새 릴리스부터 적용되고 이미 시작한 세션은 그대로입니다.",
+    "사용자 언어 따라가기는 사용자가 쓴 언어로 답합니다. 언어를 고르면 사용자가 다른 언어로 써도 그 언어로만 답합니다. 새 릴리스부터 적용되고, 진행 중인 세션은 다음 턴부터 따릅니다.",
   "agentCard.model": "모델",
   "agentCard.modelHint": "고른 연결이 제공하는 모델 중에서 고릅니다",
   "agent.noActive": "없음",
@@ -49,7 +49,7 @@ export const agentSettingsKo = {
     "다른 곳에서 카드를 저장해 최신이 버전 {version}입니다. 고치던 내용은 그대로 두었습니다. 이대로 저장하면 이 내용이 다음 버전이 됩니다.",
   "agent.card.takeLatest": "최신 카드 불러오기",
   "agent.save.applied":
-    "저장하고 새 세션에 적용했습니다. 카드는 버전 {version}입니다.",
+    "저장했습니다. 새 세션은 바로, 진행 중인 세션은 다음 턴부터 이 설정을 씁니다. 카드는 버전 {version}입니다.",
   "agent.save.failed": "저장했지만 적용하지 못했습니다: {reason}",
   "agent.save.failedVersion":
     "저장했습니다 — 버전 {version}. 새 세션에는 적용하지 못했습니다: {reason}",
@@ -66,9 +66,9 @@ export const agentSettingsKo = {
   "agent.save.reason.release_unreadable":
     "활성 릴리스를 이 판이 읽을 수 없습니다 — 이 판보다 새 판으로 올리거나 다른 릴리스를 활성으로 바꾸세요",
   "agent.save.reason.other": "이유를 알 수 없습니다",
-  "agent.effective.title": "새 세션에 적용되는 값",
+  "agent.effective.title": "지금 적용되는 값",
   "agent.effective.hint":
-    "지금 활성 릴리스 기준입니다. 이미 시작한 세션은 시작할 때의 값을 그대로 씁니다.",
+    "지금 활성 릴리스 기준입니다. 진행 중인 턴은 앞 값으로 끝나고, 다음 턴부터 이 값을 씁니다.",
   "agent.effective.none": "아직 릴리스가 없어 적용되는 값이 없습니다.",
   "agent.draft.pendingTitle": "적용 대기",
   "agent.draft.failedTitle": "적용 실패",
@@ -131,7 +131,7 @@ export const agentSettingsEn: Record<keyof typeof agentSettingsKo, string> = {
   "agentCard.language": "Reply language",
   "agentCard.language.followUser": "Follow the user's language",
   "agentCard.language.hint":
-    "Follow the user's language answers in whatever language the person writes. A chosen language is always used, even when the person writes in another one. It applies from the next release; sessions already started keep theirs.",
+    "Follow the user's language answers in whatever language the person writes. A chosen language is always used, even when the person writes in another one. It applies from the next release; sessions under way follow it from their next turn.",
   "agentCard.model": "Model",
   "agentCard.modelHint": "Choose among the models the chosen connection offers",
   "agent.noActive": "None",
@@ -165,7 +165,7 @@ export const agentSettingsEn: Record<keyof typeof agentSettingsKo, string> = {
     "Someone else saved this card; the latest is now version {version}. Your edits are kept, and saving now makes them the next version.",
   "agent.card.takeLatest": "Load the latest card",
   "agent.save.applied":
-    "Saved and applied to new sessions. The card is version {version}.",
+    "Saved. New sessions use these settings at once, and sessions under way from their next turn. The card is version {version}.",
   "agent.save.failed": "Saved, but it could not be applied: {reason}",
   "agent.save.failedVersion":
     "Saved as version {version}. Not applied to new sessions: {reason}",
@@ -182,9 +182,9 @@ export const agentSettingsEn: Record<keyof typeof agentSettingsKo, string> = {
   "agent.save.reason.release_unreadable":
     "this version can't read the active release — upgrade to a newer version than this one, or activate another release",
   "agent.save.reason.other": "the reason is unknown",
-  "agent.effective.title": "Values for new sessions",
+  "agent.effective.title": "Values in use now",
   "agent.effective.hint":
-    "Read from the active release. Sessions already started keep the values they started with.",
+    "Read from the active release. A turn under way ends on the earlier values, and the next turn uses these.",
   "agent.effective.none": "There is no release yet, so no values apply.",
   "agent.draft.pendingTitle": "Waiting to apply",
   "agent.draft.failedTitle": "Could not apply",
@@ -246,7 +246,7 @@ export const agentSettingsJa: Record<keyof typeof agentSettingsKo, string> = {
   "agentCard.language": "回答言語",
   "agentCard.language.followUser": "ユーザーの言語に合わせる",
   "agentCard.language.hint":
-    "「ユーザーの言語に合わせる」は相手が書いた言語で答えます。言語を選ぶと、相手が別の言語で書いてもその言語だけで答えます。次のリリースから適用され、開始済みのセッションは変わりません。",
+    "「ユーザーの言語に合わせる」は相手が書いた言語で答えます。言語を選ぶと、相手が別の言語で書いてもその言語だけで答えます。次のリリースから適用され、進行中のセッションは次のターンから従います。",
   "agentCard.model": "モデル",
   "agentCard.modelHint": "選んだ接続が提供するモデルから選びます",
   "agent.noActive": "なし",
@@ -280,7 +280,7 @@ export const agentSettingsJa: Record<keyof typeof agentSettingsKo, string> = {
     "ほかの人がこのカードを保存し、最新はバージョン {version} になりました。編集内容は残っており、このまま保存すると次のバージョンになります。",
   "agent.card.takeLatest": "最新のカードを読み込む",
   "agent.save.applied":
-    "保存し、新しいセッションに適用しました。カードはバージョン {version} です。",
+    "保存しました。新しいセッションはすぐに、進行中のセッションは次のターンからこの設定を使います。カードはバージョン {version} です。",
   "agent.save.failed": "保存しましたが適用できませんでした: {reason}",
   "agent.save.failedVersion":
     "バージョン {version} として保存しました。新しいセッションには適用できませんでした: {reason}",
@@ -298,9 +298,9 @@ export const agentSettingsJa: Record<keyof typeof agentSettingsKo, string> = {
   "agent.save.reason.release_unreadable":
     "有効なリリースをこのバージョンでは読み取れません — このバージョンより新しいバージョンに上げるか、別のリリースを有効にしてください",
   "agent.save.reason.other": "理由は不明です",
-  "agent.effective.title": "新しいセッションに適用される値",
+  "agent.effective.title": "今適用されている値",
   "agent.effective.hint":
-    "有効なリリースの値です。すでに開始したセッションは開始時の値のまま動きます。",
+    "有効なリリースの値です。実行中のターンは前の値のまま終わり、次のターンからこの値を使います。",
   "agent.effective.none": "まだリリースがないため、適用される値はありません。",
   "agent.draft.pendingTitle": "適用待ち",
   "agent.draft.failedTitle": "適用失敗",
