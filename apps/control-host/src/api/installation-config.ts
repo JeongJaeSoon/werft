@@ -72,22 +72,17 @@ export function createInstallationConfigAdmin(deps: {
       const values = Object.fromEntries(
         Object.entries(body).filter(([, value]) => value !== undefined),
       );
+      const { changed, redirectOverlaps: hosts = [] } =
+        await deps.store.setValues({ values, audit });
       // A worker would reach a host the packages route alone follows to.
-      if (body.packages_redirect_hosts !== undefined) {
-        const hosts = redirectHostOverlaps(
-          body.packages_redirect_hosts,
-          await deps.allowedAddresses(),
-        );
-        if (hosts.length > 0) {
-          const message = `Package download hosts that a workspace also allows its agents to reach directly: ${hosts.join(", ")}. Remove them there, or leave them off this list`;
-          throw new SessionServiceError("BAD_REQUEST", message, undefined, {
-            reason_code: "allowed_address_overlap",
-            issues: [{ path: "packages_redirect_hosts", message }],
-            hosts,
-          });
-        }
+      if (hosts.length > 0) {
+        const message = `Package download hosts that a workspace also allows its agents to reach directly: ${hosts.join(", ")}. Remove them there, or leave them off this list`;
+        throw new SessionServiceError("BAD_REQUEST", message, undefined, {
+          reason_code: "allowed_address_overlap",
+          issues: [{ path: "packages_redirect_hosts", message }],
+          hosts,
+        });
       }
-      const { changed } = await deps.store.setValues({ values, audit });
       return {
         ...(await answer()),
         ...(changed ? { receipt_id: audit.receiptId } : {}),

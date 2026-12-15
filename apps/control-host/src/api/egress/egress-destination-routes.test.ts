@@ -539,6 +539,20 @@ describe("what is never an allowed address", () => {
     expect(await rowCount()).toBe(0);
   });
 
+  test("[보안] a package download host saved after the list was read is refused by the store under its lock, and nothing is saved", async () => {
+    await pool.query(
+      "INSERT INTO installation_config (key, value) VALUES ('packages_redirect_hosts', $1)",
+      [JSON.stringify(["api.example.com:443"])],
+    );
+    expect(
+      await refusal(service.add(admin(), { host: "api.example.com" })),
+    ).toEqual({
+      code: "BAD_REQUEST",
+      reason: "packages_redirect_host",
+    });
+    expect(await rowCount()).toBe(0);
+  });
+
   test("the same host at another port, or a name beside a package download host, is added", async () => {
     redirectHosts = ["api.example.com:443", "example.com:443"];
     await service.add(admin(), { host: "api.example.com", port: 8443 });

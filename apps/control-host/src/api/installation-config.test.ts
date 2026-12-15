@@ -1,9 +1,10 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
   type InstallationConfigEntries,
   scopesForRole,
 } from "@werft-ai/contracts";
 import {
+  addedRedirectHostOverlaps,
   callerFor,
   createAuthorizationPolicy,
   SessionServiceError,
@@ -128,9 +129,17 @@ test("a member who saves installation settings is refused and nothing is stored 
   expect(saves).toEqual([]);
 });
 
-/** An admin over a saved redirect list and every workspace's allowed addresses. */
+/**
+ * An admin over a saved redirect list and every workspace's allowed
+ * addresses, whose store refuses as the Postgres one does under its lock.
+ */
 function overlapAdmin(saved: string[]) {
   const saves: unknown[] = [];
+  const allowed = [
+    { host: "cdn.example.test", port: 443 },
+    { host: "fd00::15", port: 8443 },
+    { host: "10.0.3.15", port: 443 },
+  ];
   const admin = createInstallationConfigAdmin({
     authorization: authorization(),
     source: {
@@ -138,16 +147,20 @@ function overlapAdmin(saved: string[]) {
     } as InstallationConfigSource,
     store: {
       setValues: async (input) => {
+        const after = input.values.packages_redirect_hosts;
+        const redirectOverlaps = Array.isArray(after)
+          ? addedRedirectHostOverlaps(saved, after, allowed)
+          : [];
+        if (redirectOverlaps.length > 0) {
+          return { changed: false, redirectOverlaps };
+        }
         saves.push(input.values);
         return { changed: true };
       },
     },
     sessionArchive: { available: true, reason: null },
     runtimeReport: async () => null,
-    allowedAddresses: async () => [
-      { host: "cdn.example.test", port: 443 },
-      { host: "fd00::15", port: 8443 },
-    ],
+    allowedAddresses: async () => allowed,
   });
   return { admin, saves };
 }
@@ -220,4 +233,51 @@ test("a list saved before the overlap was refused stays: other settings still sa
   });
   expect(saves).toEqual([{ session_archive_dry_run: false }]);
   expect(answer.packages_redirect_overlaps).toEqual(["cdn.example.test:443"]);
+});
+
+describe("a list that already overlaps (PM 12-15: only a save adding an overlap is refused)", () => {
+  const saved = [
+    "cdn.example.test:443",
+    "[fd00::15]:8443",
+    "free.example.test:443",
+  ];
+
+  test("taking one overlapping entry off while another stays is saved", async () => {
+    const { admin, saves } = overlapAdmin(saved);
+    const answer = await admin.change(signInAdmin(), {
+      packages_redirect_hosts: ["[fd00::15]:8443", "free.example.test:443"],
+    });
+    expect(saves).toEqual([
+      { packages_redirect_hosts: ["[fd00::15]:8443", "free.example.test:443"] },
+    ]);
+    expect(answer.receipt_id).toBeString();
+  });
+
+  test("adding an entry that overlaps nothing is saved", async () => {
+    const { admin, saves } = overlapAdmin(saved);
+    const answer = await admin.change(signInAdmin(), {
+      packages_redirect_hosts: [...saved, "mirror.example.test:443"],
+    });
+    expect(saves).toEqual([
+      { packages_redirect_hosts: [...saved, "mirror.example.test:443"] },
+    ]);
+    expect(answer.receipt_id).toBeString();
+  });
+
+  test("[보안] adding an entry that newly overlaps is refused, naming only it, and nothing is stored", async () => {
+    const { admin, saves } = overlapAdmin(saved);
+    const refusal = await refusalOf(
+      admin.change(signInAdmin(), {
+        packages_redirect_hosts: [...saved, "10.0.3.15:443"],
+      }),
+    );
+    expect(refusal).toMatchObject({
+      code: "BAD_REQUEST",
+      details: {
+        reason_code: "allowed_address_overlap",
+        hosts: ["10.0.3.15:443"],
+      },
+    });
+    expect(saves).toEqual([]);
+  });
 });

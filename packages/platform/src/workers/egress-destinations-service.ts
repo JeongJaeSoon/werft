@@ -70,6 +70,12 @@ const refused = (reasonCode: string, message: string) =>
     reason_code: reasonCode,
   });
 
+export const packagesRedirectHostRefused = () =>
+  refused(
+    "packages_redirect_host",
+    "This host:port is on the installation's package download hosts (Execution settings), which only the packages route follows a redirect to; it cannot also be an allowed address",
+  );
+
 /**
  * The host as it is kept and compared: a name in lower case ASCII (an
  * international one as punycode) without a trailing dot, or an address as
@@ -114,12 +120,34 @@ export function redirectHostOverlaps(
     allowed.map(({ host, port }) => `${egressHostOf(host) ?? host}:${port}`),
   );
   return redirectHosts.filter((entry) => {
-    const colon = entry.lastIndexOf(":");
-    const host = egressHostOf(entry.slice(0, colon));
-    return (
-      host !== null && keys.has(`${host}:${Number(entry.slice(colon + 1))}`)
-    );
+    const key = redirectKeyOf(entry);
+    return key !== null && keys.has(key);
   });
+}
+
+function redirectKeyOf(entry: string): string | null {
+  const colon = entry.lastIndexOf(":");
+  const host = egressHostOf(entry.slice(0, colon));
+  return host === null ? null : `${host}:${Number(entry.slice(colon + 1))}`;
+}
+
+/**
+ * The entries of a new package download list that overlap an allowed
+ * address the list it replaces did not already overlap. Removing an
+ * overlapping entry, or adding or removing one that overlaps nothing, adds
+ * none: a list held by an address in another workspace can still be edited.
+ */
+export function addedRedirectHostOverlaps(
+  before: readonly string[],
+  after: readonly string[],
+  allowed: readonly { host: string; port: number }[],
+): string[] {
+  const kept = new Set(
+    redirectHostOverlaps(before, allowed).map(redirectKeyOf),
+  );
+  return redirectHostOverlaps(after, allowed).filter(
+    (entry) => !kept.has(redirectKeyOf(entry)),
+  );
 }
 
 const viewOf = (record: EgressDestinationRecord): EgressDestination => ({
@@ -277,10 +305,7 @@ export function createEgressDestinationService(
       redirectHostOverlaps(await deps.redirectHosts(), [{ host, port }])
         .length > 0
     ) {
-      throw refused(
-        "packages_redirect_host",
-        "This host:port is on the installation's package download hosts (Execution settings), which only the packages route follows a redirect to; it cannot also be an allowed address",
-      );
+      throw packagesRedirectHostRefused();
     }
     return { host, network: await judged(host, port, acknowledgedPrivate) };
   }
@@ -337,6 +362,9 @@ export function createEgressDestinationService(
         network,
       });
       if (added.outcome === "actor_inactive") throw ACTOR_INACTIVE();
+      if (added.outcome === "packages_redirect_host") {
+        throw packagesRedirectHostRefused();
+      }
       if (added.outcome === "agent_not_found") {
         throw new SessionServiceError(
           "NOT_FOUND",

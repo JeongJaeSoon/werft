@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  addedRedirectHostOverlaps,
   egressHostOf,
   redirectHostOverlaps,
 } from "./egress-destinations-service.ts";
@@ -106,5 +107,52 @@ describe("redirectHostOverlaps", () => {
     ).toEqual(["10.0.3.15:443", "CDN.example.test:443"]);
     expect(redirectHostOverlaps([], allowed)).toEqual([]);
     expect(redirectHostOverlaps(["cdn.example.test:443"], [])).toEqual([]);
+  });
+});
+
+describe("addedRedirectHostOverlaps", () => {
+  const allowed = [
+    { host: "cdn.example.test", port: 443 },
+    { host: "fd00::15", port: 8443 },
+    { host: "10.0.3.15", port: 443 },
+  ];
+  const saved = [
+    "cdn.example.test:443",
+    "[fd00::15]:8443",
+    "free.example.test:443",
+  ];
+
+  test("taking one overlapping entry off while another stays adds no overlap", () => {
+    expect(
+      addedRedirectHostOverlaps(
+        saved,
+        ["[fd00::15]:8443", "free.example.test:443"],
+        allowed,
+      ),
+    ).toEqual([]);
+  });
+
+  test("adding an entry that overlaps nothing, with the overlapping ones kept as written another way, adds none", () => {
+    expect(
+      addedRedirectHostOverlaps(
+        saved,
+        [
+          "CDN.example.test.:443",
+          "[FD00:0::15]:8443",
+          "free.example.test:443",
+          "10.0.3.15:444",
+        ],
+        allowed,
+      ),
+    ).toEqual([]);
+  });
+
+  test("[보안] an entry that newly overlaps is named, as written, beside the ones that already did", () => {
+    expect(
+      addedRedirectHostOverlaps(saved, [...saved, "10.0.3.15:443"], allowed),
+    ).toEqual(["10.0.3.15:443"]);
+    expect(
+      addedRedirectHostOverlaps([], ["CDN.example.test:443"], allowed),
+    ).toEqual(["CDN.example.test:443"]);
   });
 });

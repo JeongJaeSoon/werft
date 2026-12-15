@@ -565,6 +565,22 @@ describe("deciding a request", () => {
     expect(await rows()).toEqual([]);
   });
 
+  test("[보안] a package download host saved after the judge read the list is refused by the store under its lock, and the request stays open", async () => {
+    const { request } = await ask(agentAdmin(), agentsOf.a1);
+    await pool.query(
+      "INSERT INTO installation_config (key, value) VALUES ('packages_redirect_hosts', $1)",
+      [JSON.stringify(["api.example.com:443"])],
+    );
+    expect(
+      await refusal(requests.decide(admin(), request.id, allowAll)),
+    ).toEqual({
+      code: "BAD_REQUEST",
+      reason: "packages_redirect_host",
+    });
+    expect(await states()).toEqual([{ workspace_id: ws.a, state: "open" }]);
+    expect(await rows()).toEqual([]);
+  });
+
   test("[보안] an address on the internal network is allowed only once acknowledged", async () => {
     const { request } = await ask(agentAdmin(), agentsOf.a1);
     judgment.network = "private";

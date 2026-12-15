@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
@@ -6,6 +6,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { installationConfig, receipts, workspaces } from "../schema.ts";
+import { fixtureEgressEntry } from "../testing/egress-entry.ts";
 import { createPostgresInstallationConfigStore } from "./installation-config.ts";
 
 let client: PGlite;
@@ -148,4 +149,63 @@ test("a save of conversation_cells with no row under either key has a previous o
 
   await store.setValues({ values: { conversation_cells: 9 }, audit: audit() });
   expect(await previousOf()).toEqual([{ conversation_cells: null }]);
+});
+
+describe("package download hosts saved over allowed addresses that already overlap them (PM 12-15)", () => {
+  const saved = [
+    "cdn.example.test:443",
+    "[fd00::15]:8443",
+    "free.example.test:443",
+  ];
+  const overlapping = async () => {
+    await db
+      .insert(workspaces)
+      .values({ id: workspaceId, name: "W", slug: `w-${workspaceId}` });
+    await fixtureEgressEntry(db, { workspaceId, host: "cdn.example.test" });
+    await fixtureEgressEntry(db, { workspaceId, host: "fd00::15", port: 8443 });
+    await fixtureEgressEntry(db, { workspaceId, host: "10.0.3.15" });
+    await db
+      .insert(installationConfig)
+      .values({ key: "packages_redirect_hosts", value: saved });
+    return createPostgresInstallationConfigStore(db);
+  };
+
+  test("taking one overlapping entry off while another stays is saved", async () => {
+    const store = await overlapping();
+    const after = ["[fd00::15]:8443", "free.example.test:443"];
+    expect(
+      await store.setValues({
+        values: { packages_redirect_hosts: after },
+        audit: audit(),
+      }),
+    ).toEqual({ changed: true });
+    expect(await store.readAll()).toEqual({ packages_redirect_hosts: after });
+  });
+
+  test("adding an entry that overlaps nothing is saved", async () => {
+    const store = await overlapping();
+    const after = [...saved, "mirror.example.test:443"];
+    expect(
+      await store.setValues({
+        values: { packages_redirect_hosts: after },
+        audit: audit(),
+      }),
+    ).toEqual({ changed: true });
+    expect(await store.readAll()).toEqual({ packages_redirect_hosts: after });
+  });
+
+  test("[보안] adding an entry that newly overlaps refuses the whole save, naming only it, and writes nothing", async () => {
+    const store = await overlapping();
+    expect(
+      await store.setValues({
+        values: {
+          packages_redirect_hosts: [...saved, "10.0.3.15:443"],
+          session_archive_dry_run: true,
+        },
+        audit: audit(),
+      }),
+    ).toEqual({ changed: false, redirectOverlaps: ["10.0.3.15:443"] });
+    expect(await store.readAll()).toEqual({ packages_redirect_hosts: saved });
+    expect(await previousOf()).toEqual([]);
+  });
 });
