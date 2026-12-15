@@ -1,6 +1,6 @@
 {
-  "id": "dd39d3e2-24d8-4918-a29b-546137faf575",
-  "prevId": "3bcd7a87-a681-4e56-9098-192ed746a930",
+  "id": "0beef10e-e369-4b25-8042-09b12eab8f0b",
+  "prevId": "dd39d3e2-24d8-4918-a29b-546137faf575",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -23651,6 +23651,22 @@
           ],
           "isUnique": true,
           "where": "\"worker_credentials\".\"revoked_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "worker_credentials_egress_address_idx": {
+          "name": "worker_credentials_egress_address_idx",
+          "columns": [
+            {
+              "expression": "binding",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"worker_credentials\".\"purpose\" = 'egress_report' AND \"worker_credentials\".\"revoked_at\" IS NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}

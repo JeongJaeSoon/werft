@@ -46,6 +46,22 @@ export type EgressForwardRead = {
   identity(input: {
     tokenHash: Uint8Array;
   }): Promise<EgressTokenIdentity | null>;
+  /**
+   * Every attempt whose live `egress_report` token is bound to `client`, for
+   * a request that carries no token. An address handed on to a new worker
+   * before the old one's token is revoked has two; both are listed, none
+   * chosen. Reads only.
+   */
+  boundAt(input: {
+    client: EgressClientAddress;
+  }): Promise<EgressBoundAttempt[]>;
+};
+
+export type EgressBoundAttempt = {
+  sessionId: string;
+  attemptId: string;
+  /** The attempt still holds its session, as `find` judges it. */
+  holds: boolean;
 };
 
 export type EgressTokenIdentity = {

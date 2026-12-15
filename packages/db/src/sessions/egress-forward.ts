@@ -213,6 +213,29 @@ export function createPostgresEgressForwardRead(
         .limit(1);
       return { ...token, turnSequence: turn?.sequence ?? null };
     },
+
+    async boundAt({ client }) {
+      // The address index holds live rows alone and leaves `expires_at` out,
+      // which every heartbeat moves; expiry is read off the rows it finds.
+      return db
+        .select({
+          sessionId: attempts.sessionId,
+          attemptId: attempts.id,
+          holds: sql<boolean>`${and(...attemptHoldsConditions("egressDenial", DB_NOW))}`,
+        })
+        .from(workerCredentials)
+        .innerJoin(attempts, eq(attempts.id, workerCredentials.attemptId))
+        .innerJoin(sessions, eq(sessions.id, attempts.sessionId))
+        .where(
+          and(
+            eq(workerCredentials.binding, client),
+            eq(workerCredentials.purpose, "egress_report"),
+            isNull(workerCredentials.revokedAt),
+            gt(workerCredentials.expiresAt, DB_NOW),
+          ),
+        )
+        .orderBy(attempts.id);
+    },
   };
 }
 

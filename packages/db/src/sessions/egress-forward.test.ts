@@ -894,3 +894,115 @@ describe("the forward token its worker binds at the attempt's start", () => {
     });
   });
 });
+
+describe("the attempts bound to the address a request without a token came from", () => {
+  const BINDS = { egress_start_bind: true } as const;
+  const boundAt = (client: string) =>
+    createPostgresEgressForwardRead(db).boundAt({ client: peer(client) });
+  const bound = async () => {
+    const one = await forwarding(BINDS);
+    expect(await one.start(WORKER)).toEqual({ bound: true });
+    return one;
+  };
+
+  test("an address finds the live attempt whose token is bound to it", async () => {
+    const { worker, attemptId } = await bound();
+    expect(await boundAt(WORKER)).toEqual([
+      { sessionId: worker.sessionId, attemptId, holds: true },
+    ]);
+    expect(await boundAt(THIEF)).toEqual([]);
+  });
+
+  test("two live tokens bound to one address are both found", async () => {
+    const old = await bound();
+    const next = await bound();
+    // The old worker is gone, its token not yet revoked.
+    await db
+      .update(attempts)
+      .set({ leaseExpiresAt: new Date(Date.now() - 1_000) })
+      .where(eq(attempts.id, old.attemptId));
+    const found = await boundAt(WORKER);
+    expect(found).toHaveLength(2);
+    expect(found).toContainEqual({
+      sessionId: old.worker.sessionId,
+      attemptId: old.attemptId,
+      holds: false,
+    });
+    expect(found).toContainEqual({
+      sessionId: next.worker.sessionId,
+      attemptId: next.attemptId,
+      holds: true,
+    });
+  });
+
+  test("a revoked or expired token's address finds no one", async () => {
+    const expired = await bound();
+    await db
+      .update(workerCredentials)
+      .set({ expiresAt: new Date(Date.now() - 1_000) })
+      .where(eq(workerCredentials.attemptId, expired.attemptId));
+    expect(await boundAt(WORKER)).toEqual([]);
+    const released = await bound();
+    expect(await boundAt(WORKER)).toHaveLength(1);
+    await gateway.release(released.worker.principal, {
+      ...released.worker.scope,
+      reason: "idle_timeout",
+    });
+    expect(await boundAt(WORKER)).toEqual([]);
+  });
+
+  test("a token still waiting for its worker's bind is found by no address", async () => {
+    const { credentials } = await forwarding(BINDS);
+    expect(
+      (await credentials()).find((one) => one.purpose === "egress_report")
+        ?.binding,
+    ).toBe("start_bind_pending");
+    expect(await boundAt(WORKER)).toEqual([]);
+  });
+
+  test("the address question can be answered from the address index", async () => {
+    await bound();
+    const sent: Array<{ query: string; params: unknown[] }> = [];
+    const logged = drizzle(client, {
+      schema,
+      logger: { logQuery: (query, params) => sent.push({ query, params }) },
+    });
+    await createPostgresEgressForwardRead(logged).boundAt({
+      client: peer(WORKER),
+    });
+    const [question] = sent;
+    if (question === undefined) throw new Error("nothing was asked");
+    // A table this small is scanned whole unless that is ruled out, and the
+    // live-row indexes would serve it as well as any. Without them, the
+    // address index is taken only when the question's own conditions imply
+    // its predicate. This database is the test's alone.
+    await client.exec(
+      "DROP INDEX worker_credentials_live_idx; DROP INDEX worker_credentials_live_purpose_idx",
+    );
+    await client.exec("SET enable_seqscan = off");
+    const plan = await client.query<{ "QUERY PLAN": string }>(
+      `EXPLAIN ${question.query}`,
+      question.params,
+    );
+    await client.exec("RESET enable_seqscan");
+    expect(plan.rows.map((line) => line["QUERY PLAN"]).join("\n")).toContain(
+      "worker_credentials_egress_address_idx",
+    );
+  });
+
+  test("a row of another purpose with the same binding text is not found", async () => {
+    const { attemptId, tokenOf } = await forwarding(BINDS);
+    const tokenHash = await tokenOf("provider");
+    await db
+      .update(workerCredentials)
+      .set({ binding: WORKER })
+      .where(eq(workerCredentials.tokenHash, tokenHash));
+    expect(
+      await db
+        .select({ attemptId: workerCredentials.attemptId })
+        .from(workerCredentials)
+        .where(eq(workerCredentials.binding, WORKER)),
+    ).toEqual([{ attemptId }]);
+    expect(await boundAt(WORKER)).toEqual([]);
+  });
+});

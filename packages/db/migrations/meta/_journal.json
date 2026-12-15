@@ -3025,6 +3025,13 @@
       "when": 1797351566399,
       "tag": "0526_attempt_forward_allowed",
       "breakpoints": true
+    },
+    {
+      "idx": 527,
+      "version": "7",
+      "when": 1797356357297,
+      "tag": "0527_worker_credentials_egress_address_index",
+      "breakpoints": true
     }
   ]
 }
