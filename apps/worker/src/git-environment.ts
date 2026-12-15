@@ -1,3 +1,5 @@
+import { proxyUrlWithReportToken } from "@werft-ai/runtime-core";
+
 export type Secret = {
   host: string;
   password: string;
@@ -32,6 +34,28 @@ export const GIT_HOST_VARIABLES = [
   "https_proxy",
   "no_proxy",
 ] as const;
+
+/**
+ * `GIT_HOST_VARIABLES` as the host sets them, the proxy's with the claim's
+ * bound egress report token as their userinfo, as the engine's carry it: the
+ * proxy can then name the attempt a listed address was opened for. Told
+ * Basic, git sends it with its first request; libcurl otherwise waits for a
+ * 407 the egress proxy never answers.
+ */
+export function hostVariables(
+  egressReportToken: string | undefined,
+): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const name of GIT_HOST_VARIABLES) {
+    const value = process.env[name];
+    if (value === undefined) continue;
+    env[name] = /^https?_proxy$/i.test(name)
+      ? proxyUrlWithReportToken(value, egressReportToken)
+      : value;
+  }
+  if (egressReportToken !== undefined) env.GIT_HTTP_PROXY_AUTHMETHOD = "basic";
+  return env;
+}
 
 /**
  * Answers `get` only for the descriptor's protocol and host; git writes

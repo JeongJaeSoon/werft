@@ -123,6 +123,7 @@ export function createWorkerHost(
       instructionFiles,
       config.egressCredentialUrl,
       config.attachLimits,
+      () => host?.egressReportToken,
     );
   const objectToken = new ObjectStoreToken();
   // Built before the host that learns the claim's secrets, so it asks the
@@ -146,6 +147,7 @@ export function createWorkerHost(
                   ...input,
                   instructionFiles,
                   egressTransport: config.egressCredentialUrl,
+                  egressReportToken: host?.egressReportToken,
                 }),
             }
           : {}),

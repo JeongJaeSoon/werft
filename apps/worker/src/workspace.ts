@@ -37,8 +37,8 @@ import {
 } from "@werft-ai/system";
 import {
   bypassProxyFor,
-  GIT_HOST_VARIABLES,
   type GitExtras,
+  hostVariables,
   type Remote,
   SCOPED_HELPER,
   type Secret,
@@ -211,6 +211,8 @@ export class GitWorkspace implements WorkspacePreparer {
      */
     private readonly egressTransport: string | null = null,
     private readonly attachLimits: AttachLimits = DEFAULT_ATTACH_LIMITS,
+    /** The claim's `egress_report` token, which a claim keeps once bound. */
+    private readonly egressReportToken = (): string | undefined => undefined,
   ) {}
 
   committedInstructions(): string | null {
@@ -239,6 +241,7 @@ export class GitWorkspace implements WorkspacePreparer {
     const git: Git = (args, options = {}) =>
       runGit(args, {
         cwd: options.cwd ?? this.root,
+        egressReportToken: this.egressReportToken(),
         network: options.network === true ? remote : null,
         overrides: neutralized,
         redact,
@@ -359,6 +362,7 @@ export class GitWorkspace implements WorkspacePreparer {
     const git: Git = (args, options = {}) =>
       runGit(args, {
         cwd: options.cwd ?? this.root,
+        egressReportToken: this.egressReportToken(),
         network: options.network === true ? remote : null,
         overrides: [],
         redact: redactor(
@@ -1092,16 +1096,15 @@ function gitEnvironment(
   network: Remote | null,
   overrides: Array<[string, string]>,
   extra: GitExtras = {},
+  egressReportToken?: string,
 ): Record<string, string> {
   const env: Record<string, string> = {
     // A credential prompt would hang the claim; fail instead.
     ...UNTRUSTED_GIT_ENV,
     GIT_ALLOW_PROTOCOL: network?.protocol ?? "file",
+    // Only a call that leaves this machine names the attempt to the proxy.
+    ...hostVariables(network === null ? undefined : egressReportToken),
   };
-  for (const name of GIT_HOST_VARIABLES) {
-    const value = process.env[name];
-    if (value !== undefined) env[name] = value;
-  }
   // Config through the environment outranks the repository's own, which
   // the last attempt's engine could write.
   const config: Array<readonly [string, string]> = [
@@ -1146,6 +1149,8 @@ export type GitRunOptions = {
   input?: string;
   /** For tests; otherwise set by whether git may reach the network. */
   deadlineMs?: number;
+  /** The userinfo of a network call's proxy variables (`hostVariables`). */
+  egressReportToken?: string | undefined;
   extra?: GitExtras;
   /**
    * Caps git and every helper it forks (Linux only, see `gitCommand`); one
@@ -1234,12 +1239,17 @@ export async function runGitBytes(
   args: string[],
   options: GitRunOptions & { maxStdoutBytes?: number },
 ): Promise<{ code: number; stderr: string; stdout: Uint8Array }> {
-  const { network, redact, signal } = options;
+  const { egressReportToken, network, redact, signal } = options;
   signal.throwIfAborted();
   const child = Bun.spawn(gitCommand(args, options.limits), {
     cwd: options.cwd,
     detached: true,
-    env: gitEnvironment(network, options.overrides, options.extra),
+    env: gitEnvironment(
+      network,
+      options.overrides,
+      options.extra,
+      egressReportToken,
+    ),
     stderr: "pipe",
     stdin:
       options.input === undefined
@@ -1279,7 +1289,7 @@ export async function runGitBytes(
   const [stdout, stderr, code] = collected;
   signal.throwIfAborted();
   if (stdout.overflowed) throw new GitOutputLimitError(limit);
-  const said = redact(stderr);
+  const said = new SecretScrubber([egressReportToken]).scrub(redact(stderr));
   const late = `git ran past its ${deadlineMs}ms deadline`;
   if (options.limits !== undefined) {
     if (timedOut) throw new GitResourceLimitError(late);
