@@ -81,6 +81,31 @@ export class SlackInboundDeferred extends Error {
   }
 }
 
+/** How long a reply of work going on waits for its judgment. */
+export const SLACK_TASK_REPLY_WAIT_MS = 30_000;
+
+/**
+ * The wait a reply gets for its judgment: SLACK_TASK_REPLY_WAIT_MS unset.
+ * Null, its setting cannot be read: a reply of work going on is deferred
+ * that long, judged on no wait nobody chose, and the thread's other events
+ * wait behind it; work done is never held for the judgment, so reads none.
+ */
+export function slackTaskReplyWaitMs(
+  deps: { taskReplyWaitMs?: number | null; logger: SlackInboxLogger },
+  open: boolean,
+  fields: Record<string, unknown>,
+): number {
+  const waitMs = deps.taskReplyWaitMs;
+  if (waitMs === undefined) return SLACK_TASK_REPLY_WAIT_MS;
+  if (waitMs !== null) return waitMs;
+  if (!open) return 0;
+  deps.logger.warn(
+    "Slack reply of work going on deferred: its wait setting cannot be read",
+    { ...fields, setting: "slack_task_reply_wait_sec" },
+  );
+  throw new SlackInboundDeferred(SLACK_TASK_REPLY_WAIT_MS);
+}
+
 /** Thrown by a handler to end the event `dropped` instead of retrying it. */
 export class SlackInboundDropped extends Error {
   constructor(readonly reason: SlackInboundDropReason) {

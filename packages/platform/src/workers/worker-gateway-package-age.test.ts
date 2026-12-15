@@ -12,7 +12,7 @@ const catalog: SessionCatalog = { connections: {}, repositories: {} };
 const AGENT = "0b7c6d5e-4f3a-4b2c-9d1e-0f9a8b7c6d5e";
 
 function gateway(
-  packagesMinReleaseAgeDays?: number,
+  days?: number | (() => Promise<number>),
   packagesSwitch?: (sessionId: string) => Promise<PackagesSwitch>,
   /** The installation's own hosts; null when they cannot all be told. */
   deny?: readonly string[] | null,
@@ -35,9 +35,12 @@ function gateway(
     work,
     catalog,
     checkpoints: acceptAllCheckpoints,
-    ...(packagesMinReleaseAgeDays === undefined
+    ...(days === undefined
       ? {}
-      : { packagesMinReleaseAgeDays }),
+      : {
+          packagesMinReleaseAgeDays:
+            typeof days === "number" ? async () => days : days,
+        }),
     ...(packagesSwitch === undefined ? {} : { packagesSwitch }),
     ...(deny === undefined
       ? {}
@@ -76,6 +79,44 @@ describe("a public registry's grant and the wait on new releases", () => {
       });
       expect(grant).not.toHaveProperty("min_release_age_days");
     }
+  });
+
+  test("carries the range's ends as they are: one day and ten years", async () => {
+    for (const days of [1, 3650]) {
+      expect(
+        await gateway(days).authorizePackagesEgress({
+          token: "wek",
+          registry: "npm",
+        }),
+      ).toMatchObject({ min_release_age_days: days });
+    }
+  });
+
+  test("asks the days at each grant, so a saved change holds at the next one", async () => {
+    let days = 7;
+    let asked = 0;
+    const gw = gateway(async () => {
+      asked += 1;
+      return days;
+    });
+    const grant = () =>
+      gw.authorizePackagesEgress({ token: "wek", registry: "npm" });
+    expect(await grant()).toMatchObject({ min_release_age_days: 7 });
+    days = 30;
+    expect(await grant()).toMatchObject({ min_release_age_days: 30 });
+    days = 0;
+    expect(await grant()).not.toHaveProperty("min_release_age_days");
+    expect(asked).toBe(3);
+  });
+
+  test("days that cannot be read refuse the grant rather than relay releases unheld", async () => {
+    const unread = new Error("the days cannot be read");
+    const refused = await gateway(async () => {
+      throw unread;
+    })
+      .authorizePackagesEgress({ token: "wek", registry: "npm" })
+      .catch((error: unknown) => error);
+    expect(refused).toBe(unread);
   });
 });
 

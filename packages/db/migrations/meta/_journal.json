@@ -2992,10 +2992,17 @@
       "breakpoints": true
     },
     {
-      "idx": 524,
+      "idx": 522,
       "version": "7",
-      "when": 1797333046254,
-      "tag": "0524_operator_rate_priced_by",
+      "when": 1797322279947,
+      "tag": "0522_conversation_turn_repository_reads",
+      "breakpoints": true
+    },
+    {
+      "idx": 523,
+      "version": "7",
+      "when": 1797337978951,
+      "tag": "0523_conversation_follow_ups",
       "breakpoints": true
     }
   ]

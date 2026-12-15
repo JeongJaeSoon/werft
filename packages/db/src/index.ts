@@ -118,6 +118,7 @@ export {
 export { beginConversationTurn } from "./conversations/conversation-turns.ts";
 export { createPostgresDirectMessageReadStore } from "./conversations/direct-message-reads.ts";
 export * from "./conversations/engagements.ts";
+export { createPostgresFollowUpStore } from "./conversations/follow-ups.ts";
 export { createPostgresJudgmentBatchStore } from "./conversations/judgment-batches.ts";
 export {
   createPostgresJudgmentBufferStore,
@@ -134,6 +135,7 @@ export * from "./conversations/session-work.ts";
 export { takeMentionCarried } from "./conversations/slack-turn-inputs.ts";
 export { syncHandOffClosing } from "./conversations/standalone-tasks.ts";
 export { createPostgresTaskProposalStore } from "./conversations/task-proposals.ts";
+export { recordTurnRepositoryRead } from "./conversations/turn-repository-reads.ts";
 export * from "./conversations/turn-telemetry.ts";
 export { decodeEventCursor, encodeEventCursor } from "./cursors.ts";
 export * from "./extensions/builtin/status.ts";

@@ -20,6 +20,7 @@ import type {
   ApiKeyService,
   AuditLogService,
   AuthorizationPolicy,
+  ConsoleTaskProposalStart,
   ConversationTurnListService,
   CredentialBindingService,
   DirectMessageReadService,
@@ -166,6 +167,7 @@ import { registerSlackJudgmentRoutes } from "./routes/surface/slack-judgments.ts
 import { registerSlackNoticeRoutes } from "./routes/surface/slack-notice.ts";
 import { registerSlackSecretRoutes } from "./routes/surface/slack-secrets.ts";
 import { registerSlackSettingsRoutes } from "./routes/surface/slack-settings.ts";
+import { registerTaskProposalStartRoutes } from "./routes/surface/task-proposal-start.ts";
 import { registerUsageRoutes } from "./routes/usage/usage.ts";
 import { registerEgressAllowRequestRoutes } from "./routes/workers/egress-allow-requests.ts";
 import { registerEgressCaRoutes } from "./routes/workers/egress-ca.ts";
@@ -242,6 +244,7 @@ function apiApp() {
       registerSlackJudgmentRoutes(router, {} as JudgmentReviewService);
       registerSessionEgressDenialRoutes(router, {} as EgressDenialReadService);
       registerConversationTurnRoutes(router, {} as ConversationTurnListService);
+      registerTaskProposalStartRoutes(router, {} as ConsoleTaskProposalStart);
       registerDirectMessageRoutes(router, {} as DirectMessageReadService);
       registerDirectMessageWriteRoutes(router, {} as DirectMessageWriteService);
       registerMemoryRefusalRoutes(router, {} as MemoryRefusalListService);

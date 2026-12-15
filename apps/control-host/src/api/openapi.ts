@@ -452,10 +452,12 @@ import {
   startProviderLoginResponseSchema,
   startSlackInstallResponseSchema,
   startSlackLinkResponseSchema,
+  startTaskProposalResponseSchema,
   startWorkspaceMcpOAuthResponseSchema,
   submitPullRequestReviewRequestSchema,
   submitPullRequestReviewResponseSchema,
   takeOverSessionRequestSchema,
+  taskProposalParamsSchema,
   teamBudgetLimitResponseSchema,
   teamChangeResponseSchema,
   teamDetailSchema,
@@ -971,6 +973,7 @@ const responseComponents = {
   GetSlackJudgmentsResponse: getSlackJudgmentsResponseSchema,
   ListConversationTurnsResponse: listConversationTurnsResponseSchema,
   ReadConversationTurnResponse: readConversationTurnResponseSchema,
+  StartTaskProposalResponse: startTaskProposalResponseSchema,
   ListDmTopicsResponse: listDmTopicsResponseSchema,
   ReadDmTopicResponse: readDmTopicResponseSchema,
   PostDmMessageRequest: postDmMessageRequestSchema,
@@ -8324,6 +8327,24 @@ export const API_ROUTE_DECLARATIONS = [
     errors: [401, 403, 404, 503],
   },
   {
+    method: "post",
+    path: "/v1/agents/{id}/task-proposals/{proposal_id}/start",
+    operationId: "startTaskProposal",
+    tag: "Agents",
+    summary: "Start a task the agent proposed, as its requester",
+    description:
+      "Presses the proposal's [Start] as the caller's own Slack account linked in the proposal's Slack team, as if they had pressed it in its thread: the same judgment makes the caller the task's requester (their linked account, `task.spawn`, a private channel's membership), the proposal starts once whoever presses it in Slack or here, and one past its time does not start. `result` is `started`, `already_started` (someone started it first; nothing opens), `expired`, `refused` (the caller may not ask for a task there) or `unavailable` (it cannot start now). A refusal or a task that did not open is also told to the caller in Slack, as a press there is; a line that cannot be sent changes no result. With no active Slack account of the caller's linked in that team nothing is pressed: `result` is `refused` and `reason` `unlinked`; `reason` is null otherwise. The proposal's id is the `proposal.id` of GET /v1/agents/{id}/conversation-turns/{turn_id}. Its readers only (admins and the agent's admins); a proposal of another agent's, or none, answers 404. API keys are refused.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "StartTaskProposalResponse",
+      description: "What the press came to.",
+      example: { result: "started", reason: null },
+    },
+    errors: [401, 403, 404, 503],
+    idempotent: false,
+  },
+  {
     method: "get",
     path: "/v1/agents/{id}/dm/topics",
     operationId: "listDmTopics",
@@ -12077,6 +12098,9 @@ function paramsSchemaFor(path: string): z.ZodObject {
   }
   if (path === "/v1/agents/{id}/conversation-turns/{turn_id}") {
     return conversationTurnParamsSchema;
+  }
+  if (path === "/v1/agents/{id}/task-proposals/{proposal_id}/start") {
+    return taskProposalParamsSchema;
   }
   if (path.startsWith("/v1/agents/{id}")) return agentIdParamsSchema;
   if (path.startsWith("/v1/routines/{id}")) return routineIdParamsSchema;

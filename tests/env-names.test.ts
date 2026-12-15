@@ -613,6 +613,27 @@ describe("environment variable names", () => {
     expect(passing).toEqual(NOT_NAMES_PASSED);
   }, 60_000);
 
+  test("the Slack waits and the package age are read only where migrate carries them from", () => {
+    const files = Bun.spawnSync(["git", "ls-files", "apps", "packages"], {
+      cwd: root,
+    })
+      .stdout.toString()
+      .split("\n")
+      .filter(isServiceFile);
+    for (const name of [
+      "SLACK_ROLE_INPUT_HOLD_SEC",
+      "SLACK_ROLE_TASK_REPLY_WAIT_SEC",
+      "PACKAGES_MIN_RELEASE_AGE_DAYS",
+    ]) {
+      expect([
+        name,
+        files.filter((path) =>
+          namesRead(readFileSync(join(root, path), "utf8"), path).has(name),
+        ),
+      ]).toEqual([name, [CARRIED_TABLE]]);
+    }
+  }, 60_000);
+
   test("each read form gives its name", () => {
     const forms = {
       "process.env.A_ONE": "A_ONE",
