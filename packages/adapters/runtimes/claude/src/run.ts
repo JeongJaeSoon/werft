@@ -426,13 +426,16 @@ export class ClaudeSdkRun implements DriverRun {
           continue;
         }
         this.ledger.observe(native);
-        yield frameFromNativeMessage(
+        const frame = frameFromNativeMessage(
           native,
           this.correlationId,
           `sdk:${cursor}`,
           isEngineInit(native) ? this.toolDescriptions() : undefined,
           (toolUseId) => this.ledger.notRun(toolUseId),
         );
+        yield native.type === "result" && this.ledger.endedUnprompted()
+          ? { ...frame, unprompted: true }
+          : frame;
         cursor += 1;
       }
     } finally {

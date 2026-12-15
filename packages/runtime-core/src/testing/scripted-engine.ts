@@ -71,6 +71,8 @@ export interface ScriptedRuntime extends AgentRuntime {
 /** The engine's bookkeeping of inputs, tools and checkpoint readiness. */
 export interface ScriptLedger {
   claimConsumer(): void;
+  /** The last result ended an answer the engine began with no input pending. */
+  endedUnprompted(): boolean;
   leaseCheckpoint(): CheckpointLeaseGrant;
   observe(message: unknown): void;
   parkable(): ParkReadiness;
@@ -98,6 +100,8 @@ export interface ScriptDialect<TFrame> {
     correlationId: string,
     cursor: string,
     inputs: readonly string[] | undefined,
+    /** The run's ledger, which has observed `message` already. */
+    ledger: ScriptLedger,
   ): TFrame;
   sessionIdOf(message: unknown): string | undefined;
   /** The message announcing the calls a permissions step asks about. */
@@ -439,6 +443,7 @@ class ScriptedRun<TFrame> implements ScriptedDriverRun<TFrame> {
       this.correlationId,
       cursor,
       current === undefined ? undefined : [current],
+      this.ledger,
     );
   }
 

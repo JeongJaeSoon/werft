@@ -1,15 +1,18 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type {
-  ConversationTopicId,
-  ConversationTurnId,
-  UserId,
+import {
+  CONVERSATION_TURN_LEASE_MS,
+  type ConversationTopicId,
+  type ConversationTurnId,
+  conversationRuntimeIdSchema,
+  type UserId,
 } from "@werft-ai/contracts";
 import {
   type FollowUpArmInput,
   type FollowUpPageInput,
   InvalidCursorError,
+  SecretKey,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
@@ -23,11 +26,13 @@ import {
   FOLLOW_UP_TEAM,
   type FollowUpWorld,
   followUpArmInput,
+  followUpQueuedTry,
   followUpThread,
   followUpTurn,
   followUpWorld,
 } from "../testing/follow-ups.ts";
 import { createPostgresConversationStore } from "./conversation-store.ts";
+import { createPostgresConversationTurnQueue } from "./conversation-turn-queue.ts";
 import { createPostgresFollowUpStore } from "./follow-ups.ts";
 
 describe("follow-ups", () => {
@@ -168,11 +173,14 @@ describe("follow-ups", () => {
         by: { kind: "person", userId: person },
       });
     expect(await cancel()).toMatchObject({
-      id: followUp.id,
-      state: "cancelled",
-      endReason: "cancelled_by_person",
-      endedByUserId: person,
-      note: null,
+      followUp: {
+        id: followUp.id,
+        state: "cancelled",
+        endReason: "cancelled_by_person",
+        endedByUserId: person,
+        note: null,
+      },
+      turn: "none",
     });
     const before = await client.query(
       "SELECT ended_at::text FROM conversation_follow_ups",
@@ -192,9 +200,12 @@ describe("follow-ups", () => {
       by: { kind: "agent" },
     });
     expect(taken).toMatchObject({
-      state: "cancelled",
-      endReason: "cancelled_by_agent",
-      endedByUserId: null,
+      followUp: {
+        state: "cancelled",
+        endReason: "cancelled_by_agent",
+        endedByUserId: null,
+      },
+      turn: "none",
     });
   });
 
@@ -207,7 +218,7 @@ describe("follow-ups", () => {
       target: { agentId: world.agentId, topicId },
       by: { kind: "agent" },
     });
-    expect(taken?.id).toBe(mine.followUp.id);
+    expect(taken?.followUp.id).toBe(mine.followUp.id);
     const states = await client.query(
       "SELECT id, state, end_reason FROM conversation_follow_ups WHERE id = ANY($1::uuid[]) ORDER BY state",
       [[mine.followUp.id, theirs.followUp.id]],
@@ -361,22 +372,23 @@ describe("follow-ups", () => {
     expect((await rows()).map((row) => row.state)).toEqual(["pending"]);
   });
 
-  describe("the console's reads and cancels", () => {
-    const audit = () => ({
-      principal: { ownerId: world.workspaceId },
-      receiptId: randomUUID(),
-    });
-    const cancelReceipts = async () =>
-      (
-        await client.query<{
-          operation: string;
-          resource: unknown;
-          result: unknown;
-        }>(
-          `SELECT operation, target_ref->'resource' AS resource, result
+  const audit = () => ({
+    principal: { ownerId: world.workspaceId },
+    receiptId: randomUUID(),
+  });
+  const cancelReceipts = async () =>
+    (
+      await client.query<{
+        operation: string;
+        resource: unknown;
+        result: unknown;
+      }>(
+        `SELECT operation, target_ref->'resource' AS resource, result
            FROM receipts WHERE operation = 'cancel_follow_up'`,
-        )
-      ).rows;
+      )
+    ).rows;
+
+  describe("the console's reads and cancels", () => {
     const page = (overrides: Partial<FollowUpPageInput> = {}) =>
       store().page({
         workspaceId: world.workspaceId,
@@ -588,6 +600,14 @@ describe("follow-ups", () => {
         "UPDATE conversation_follow_ups SET woken_turn_id = $2 WHERE id = $1",
         [followUp.id, woken],
       );
+      // A runtime holds it.
+      await followUpQueuedTry(db, {
+        followUpId: followUp.id,
+        turnId: woken,
+        topicId,
+        agentId: world.agentId,
+        state: "leased",
+      });
       const result = await store().cancelAudited(
         { workspaceId: world.workspaceId, id: followUp.id, userId: null },
         audit(),
@@ -600,6 +620,13 @@ describe("follow-ups", () => {
         note: null,
       });
       expect((await cancelReceipts()).length).toBe(1);
+      // That turn runs on to its end.
+      const turn = await client.query(
+        `SELECT t.state, q.state AS queue_state FROM conversation_turns t
+         JOIN conversation_turn_queue q ON q.turn_id = t.id WHERE t.id = $1`,
+        [woken],
+      );
+      expect(turn.rows).toEqual([{ state: "running", queue_state: "leased" }]);
     });
 
     test("a cancel of one ended otherwise writes no receipt and leaves it as it ended", async () => {
@@ -704,6 +731,330 @@ describe("follow-ups", () => {
         },
       ]);
     }
+  });
+
+  describe("a follow-up ended while its turn is in its thread's line", () => {
+    /** The follow-up with the turn it woke, as the wake leaves it. */
+    async function wokenTry() {
+      const { followUp } = await armed(await followUpTurn(db, world, topicId));
+      const turnId = await followUpTurn(db, world, topicId);
+      await client.query(
+        "UPDATE conversation_follow_ups SET woken_turn_id = $2 WHERE id = $1",
+        [followUp.id, turnId],
+      );
+      await client.query(
+        `INSERT INTO conversation_turn_permits (turn_id, token_hash, root_kind,
+           connection_id, path, model, max_tokens, max_request_bytes, call_key,
+           expires_at)
+         VALUES ($1, $2, 'none', 'conn-messages', '/v1/messages',
+           'claude-haiku-4-5', 256, 4096, $3, now() + interval '3 minutes')`,
+        [turnId, randomBytes(32), `${turnId}:m2`],
+      );
+      return { followUp, turnId };
+    }
+    const cancelBy = (id: string, userId: UserId | null) =>
+      store().cancelAtomic({
+        workspaceId: world.workspaceId,
+        target: { id },
+        by: { kind: "person", userId },
+      });
+    const tryOf = async (turnId: string) =>
+      (
+        await client.query(
+          `SELECT t.state, t.end_reason, q.state AS queue_state,
+             q.outcome->>'reason' AS queue_reason,
+             q.turn_ciphertext IS NULL AS unsealed,
+             p.expires_at <= now() AS permit_over
+           FROM conversation_turns t
+           LEFT JOIN conversation_turn_queue q ON q.turn_id = t.id
+           JOIN conversation_turn_permits p ON p.turn_id = t.id
+           WHERE t.id = $1`,
+          [turnId],
+        )
+      ).rows;
+    const queue = () =>
+      createPostgresConversationTurnQueue(
+        db,
+        SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
+      );
+    const leased = () =>
+      queue().lease({
+        runtimeId: conversationRuntimeIdSchema.parse(randomUUID()),
+        now: new Date(),
+        leaseMs: CONVERSATION_TURN_LEASE_MS,
+      });
+
+    test("one waiting there is ended unrun with the cancel: the follow-up cancelled, its note gone, the answer stopped, and no runtime is handed the turn", async () => {
+      const { followUp, turnId } = await wokenTry();
+      await followUpQueuedTry(db, {
+        followUpId: followUp.id,
+        turnId,
+        topicId,
+        agentId: world.agentId,
+      });
+      const person = await newUser();
+      expect(await cancelBy(followUp.id, person)).toMatchObject({
+        followUp: {
+          id: followUp.id,
+          state: "cancelled",
+          endReason: "cancelled_by_person",
+          endedByUserId: person,
+          note: null,
+          wokenTurnId: turnId,
+        },
+        turn: "stopped",
+      });
+      expect(await tryOf(turnId)).toEqual([
+        {
+          state: "no_decision",
+          end_reason: "interrupted",
+          queue_state: "ended",
+          queue_reason: "interrupted",
+          unsealed: true,
+          permit_over: true,
+        },
+      ]);
+      expect(await leased()).toBeNull();
+      expect(await cancelBy(followUp.id, person)).toBeNull();
+    });
+
+    test("one written and not queued yet is ended too, so its writer queues nothing", async () => {
+      const { followUp, turnId } = await wokenTry();
+      expect(await cancelBy(followUp.id, null)).toMatchObject({
+        followUp: { state: "cancelled", note: null },
+        turn: "stopped",
+      });
+      expect(await tryOf(turnId)).toEqual([
+        {
+          state: "no_decision",
+          end_reason: "interrupted",
+          queue_state: null,
+          queue_reason: null,
+          unsealed: true,
+          permit_over: true,
+        },
+      ]);
+    });
+
+    test("one a runtime holds runs to its end, and the answer says already_started: the follow-up is cancelled at once all the same, its note gone, still naming that turn", async () => {
+      const { followUp, turnId } = await wokenTry();
+      await followUpQueuedTry(db, {
+        followUpId: followUp.id,
+        turnId,
+        topicId,
+        agentId: world.agentId,
+        state: "leased",
+      });
+      const person = await newUser();
+      expect(await cancelBy(followUp.id, person)).toMatchObject({
+        followUp: {
+          id: followUp.id,
+          state: "cancelled",
+          endReason: "cancelled_by_person",
+          endedByUserId: person,
+          note: null,
+          wokenTurnId: turnId,
+        },
+        turn: "already_started",
+      });
+      expect(await tryOf(turnId)).toEqual([
+        {
+          state: "running",
+          end_reason: null,
+          queue_state: "leased",
+          queue_reason: null,
+          unsealed: true,
+          permit_over: false,
+        },
+      ]);
+    });
+
+    test("a try the line ended before the cancel is left as it ended, and the answer says none", async () => {
+      const { followUp, turnId } = await wokenTry();
+      await followUpQueuedTry(db, {
+        followUpId: followUp.id,
+        turnId,
+        topicId,
+        agentId: world.agentId,
+        ended: "not_taken",
+      });
+      expect(await cancelBy(followUp.id, null)).toMatchObject({
+        followUp: { state: "cancelled" },
+        turn: "none",
+      });
+      expect(await tryOf(turnId)).toMatchObject([
+        { state: "running", queue_state: "ended", queue_reason: "not_taken" },
+      ]);
+    });
+
+    test("the turn a person's cancel left running sets no next follow-up: cancelled_by_person, and nothing is written", async () => {
+      const { followUp, turnId } = await wokenTry();
+      await followUpQueuedTry(db, {
+        followUpId: followUp.id,
+        turnId,
+        topicId,
+        agentId: world.agentId,
+        state: "leased",
+      });
+      await cancelBy(followUp.id, await newUser());
+      expect(await store().armAtomic(followUpArmInput(world, turnId))).toEqual({
+        outcome: "cancelled_by_person",
+      });
+      expect((await rows()).map((row) => row.state)).toEqual(["cancelled"]);
+      // A person calling the agent there again sets one as ever.
+      await armed(await followUpTurn(db, world, topicId));
+      expect((await rows()).map((row) => row.state)).toEqual([
+        "cancelled",
+        "pending",
+      ]);
+    });
+
+    test("the agent's own take-back does not shut its running turn out: that turn sets the next one", async () => {
+      const { followUp, turnId } = await wokenTry();
+      await followUpQueuedTry(db, {
+        followUpId: followUp.id,
+        turnId,
+        topicId,
+        agentId: world.agentId,
+        state: "leased",
+      });
+      expect(
+        await store().cancelAtomic({
+          workspaceId: world.workspaceId,
+          target: { agentId: world.agentId, topicId },
+          by: { kind: "agent" },
+        }),
+      ).toMatchObject({
+        followUp: { state: "cancelled", endReason: "cancelled_by_agent" },
+        turn: "already_started",
+      });
+      expect(
+        (await store().armAtomic(followUpArmInput(world, turnId))).outcome,
+      ).toBe("armed");
+    });
+
+    test("a cancel from the console of one whose turn waits there: that try is ended and never handed out, with one receipt, and a second cancel adds none", async () => {
+      const { followUp, turnId } = await wokenTry();
+      await followUpQueuedTry(db, {
+        followUpId: followUp.id,
+        turnId,
+        topicId,
+        agentId: world.agentId,
+      });
+      const person = await newUser();
+      const cancel = () =>
+        store().cancelAudited(
+          { workspaceId: world.workspaceId, id: followUp.id, userId: person },
+          audit(),
+        );
+      const first = await cancel();
+      expect(first?.receiptId).toEqual(expect.any(String));
+      expect(first?.followUp).toMatchObject({
+        id: followUp.id,
+        state: "cancelled",
+        endReason: "cancelled_by_person",
+        endedByUserId: person,
+        note: null,
+        wokenTurnId: turnId,
+      });
+      expect(await tryOf(turnId)).toEqual([
+        {
+          state: "no_decision",
+          end_reason: "interrupted",
+          queue_state: "ended",
+          queue_reason: "interrupted",
+          unsealed: true,
+          permit_over: true,
+        },
+      ]);
+      expect(await leased()).toBeNull();
+      expect((await cancel())?.receiptId).toBeNull();
+      expect(await cancelReceipts()).toEqual([
+        {
+          operation: "cancel_follow_up",
+          resource: { kind: "agent", id: world.agentId },
+          result: {
+            follow_up_id: followUp.id,
+            conversation_id: world.conversationId,
+            state_before: "pending",
+            state_after: "cancelled",
+          },
+        },
+      ]);
+    });
+
+    const notes = async () =>
+      Object.fromEntries(
+        (await rows()).map((row) => [row.id, [row.state, row.note]]),
+      );
+
+    test("a set by another turn replaces one whose turn waits there: that try is ended unrun as a cancel ends it, no runtime is handed it, and the new one alone is pending", async () => {
+      const { followUp, turnId } = await wokenTry();
+      await followUpQueuedTry(db, {
+        followUpId: followUp.id,
+        turnId,
+        topicId,
+        agentId: world.agentId,
+      });
+      const next = await armed(await followUpTurn(db, world, topicId), {
+        note: "the next note",
+      });
+      expect(next.replacedNote).toBe("check whether the pull request merged");
+      expect(await tryOf(turnId)).toEqual([
+        {
+          state: "no_decision",
+          end_reason: "interrupted",
+          queue_state: "ended",
+          queue_reason: "interrupted",
+          unsealed: true,
+          permit_over: true,
+        },
+      ]);
+      expect(await leased()).toBeNull();
+      expect(await notes()).toEqual({
+        [followUp.id]: ["replaced", null],
+        [next.followUp.id]: ["pending", "the next note"],
+      });
+    });
+
+    test("a set by another turn replaces one whose turn was written and not queued yet: that turn is ended too", async () => {
+      const { followUp, turnId } = await wokenTry();
+      const next = await armed(await followUpTurn(db, world, topicId));
+      expect(await tryOf(turnId)).toMatchObject([
+        { state: "no_decision", end_reason: "interrupted", permit_over: true },
+      ]);
+      expect(await notes()).toMatchObject({
+        [followUp.id]: ["replaced", null],
+        [next.followUp.id]: ["pending", expect.any(String)],
+      });
+    });
+
+    test("the woken turn a runtime holds sets the next one itself: it replaces the follow-up that woke it and runs on untouched", async () => {
+      const { followUp, turnId } = await wokenTry();
+      await followUpQueuedTry(db, {
+        followUpId: followUp.id,
+        turnId,
+        topicId,
+        agentId: world.agentId,
+        state: "leased",
+      });
+      const next = await armed(turnId, { note: "the next note" });
+      expect(next.replacedNote).toBe("check whether the pull request merged");
+      expect(await tryOf(turnId)).toEqual([
+        {
+          state: "running",
+          end_reason: null,
+          queue_state: "leased",
+          queue_reason: null,
+          unsealed: true,
+          permit_over: false,
+        },
+      ]);
+      expect(await notes()).toEqual({
+        [followUp.id]: ["replaced", null],
+        [next.followUp.id]: ["pending", "the next note"],
+      });
+    });
   });
 
   test("a time too far to be a date is refused as bad_time and writes no row", async () => {

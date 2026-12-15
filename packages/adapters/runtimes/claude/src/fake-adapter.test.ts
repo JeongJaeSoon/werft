@@ -619,6 +619,39 @@ describe("fake agent runtime", () => {
     expect(asked).toBe(0);
   });
 
+  test("marks the result of an answer the script's engine began on its own, as the real run does", async () => {
+    const result = { type: "result", subtype: "success", session_id: "s" };
+    const run = new FakeAgentRuntime([
+      { type: "await-input" },
+      { type: "emit", message: { ...result, user_message_uuid: "a" } },
+      {
+        type: "emit",
+        message: { type: "system", subtype: "task_notification" },
+      },
+      { type: "emit", message: result },
+    ]).start(config, {
+      onPermission: async () => ({ behavior: "allow" as const }),
+    });
+    const frames: AgentFrame[] = [];
+    const consume = (async () => {
+      for await (const frame of run) frames.push(frame);
+    })();
+    run.send({ message: "a", uuid: "a" });
+    run.finishInput();
+    await within(consume, 1_000);
+
+    expect(
+      frames.map((frame) => [
+        frame.envelope.message.type,
+        frame.unprompted ?? null,
+      ]),
+    ).toEqual([
+      ["result", null],
+      ["system", null],
+      ["result", true],
+    ]);
+  });
+
   test("await-input holds the script until each turn's input arrives", async () => {
     const runtime = new FakeAgentRuntime([
       { type: "await-input" },
