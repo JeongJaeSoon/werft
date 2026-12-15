@@ -280,9 +280,24 @@ class DeadlinePool extends Pool {
     return undefined as never;
   }
 
+  // Once ending, pg-pool refuses every checkout with a plain error (a 500
+  // in the API), so a line it can no longer let in is turned away now, as
+  // the stall clock would, and the end waits only on the clients out.
+  override end(...args: unknown[]): never {
+    clearTimeout(this.stall);
+    this.stall = undefined;
+    for (const waiter of this.line.splice(0)) {
+      waiter.refuse(new ConnectionLineStalledError());
+    }
+    return (super.end as (...a: unknown[]) => never)(...args);
+  }
+
   private turn(deadline: RequestDeadline | undefined): Promise<void> {
     if (deadline && deadline.remainingMs() <= 0) {
       return Promise.reject(new RequestDeadlineExceededError());
+    }
+    if (this.ending) {
+      return Promise.reject(new ConnectionLineStalledError());
     }
     if (this.line.length === 0 && this.admitted < this.options.max) {
       this.admitted += 1;

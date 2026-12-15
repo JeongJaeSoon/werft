@@ -561,7 +561,7 @@ describe("the line in front of the pool", () => {
     return {
       pool,
       close: () => {
-        void pool.end();
+        if (!pool.ending) void pool.end();
         for (const socket of sockets) socket.destroy();
         server.close();
       },
@@ -704,6 +704,28 @@ describe("the line in front of the pool", () => {
       );
       expect(pool.waitingCount).toBe(0);
       holder.release();
+    } finally {
+      close();
+    }
+  });
+
+  test("a line still waiting when the pool ends is turned away at once, and the end waits only on the clients out", async () => {
+    const { pool, close } = await fakePostgres(1);
+    try {
+      const holder = await pool.connect();
+      const waiting = watched(pool.connect());
+      const ended = pool.end();
+      await drain();
+      expect(waiting.done).toBe(true);
+      const { error } = await waiting.result;
+      expect(error).toBeInstanceOf(ConnectionLineStalledError);
+      expect(isConnectionFailure(error)).toBe(true);
+      expect(pool.waitingCount).toBe(0);
+      // A checkout asked for after the end is turned away the same way.
+      const after = await settled(pool.connect());
+      expect(after.error).toBeInstanceOf(ConnectionLineStalledError);
+      holder.release();
+      await ended;
     } finally {
       close();
     }

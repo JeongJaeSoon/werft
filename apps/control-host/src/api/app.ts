@@ -545,7 +545,8 @@ export function storageFailureFields(
 ): Record<string, string | number | null> | null {
   const failure = storageFailure(error);
   if (failure === null) return null;
-  return { ...failure, ...pressure?.() };
+  // Where the request stood in the pool's line; the line has no ranks yet.
+  return { ...failure, line_rank: null, ...pressure?.() };
 }
 
 function useErrorHandlers(
