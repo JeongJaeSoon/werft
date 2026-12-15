@@ -7,9 +7,10 @@ import {
   type SessionOverviewRowMessages,
   type SessionOverviewRowProps,
   SessionOverviewTable,
+  sessionReminderOf,
   sessionWaitMessage,
 } from "@werft-ai/react/components";
-import { formatElapsed } from "@werft-ai/ui";
+import { formatClockTime, formatElapsed } from "@werft-ai/ui";
 import { useEffect, useState } from "react";
 import { useI18n } from "../i18n/i18n.tsx";
 
@@ -95,7 +96,7 @@ function Row({
   readonly session: SessionSummary;
   readonly now: number;
 }) {
-  const { locale } = useI18n();
+  const { locale, t } = useI18n();
   const messages = useSessionOverviewRowMessages();
   // "답변 대기 · 12분" reads the oldest open request, the inbox's own read.
   const waiting = session.status === "needs_input";
@@ -104,12 +105,22 @@ function Row({
     .map((item) => item.created_at)
     .sort()
     .at(0);
+  const reminder = sessionReminderOf(session);
   return (
     <SessionOverviewRow
       session={session}
       locale={locale}
       statusDetail={
-        waiting && since ? formatElapsed(since, locale, now) : undefined
+        waiting && since
+          ? formatElapsed(since, locale, now)
+          : reminder?.state === "next"
+            ? `${t("session.chat.reminder.watching")} · ${t(
+                "session.chat.reminder.next",
+                { time: formatClockTime(reminder.at, locale) },
+              )}`
+            : reminder?.state === "paused"
+              ? t("session.chat.reminder.paused")
+              : undefined
       }
       messages={messages}
       renderLink={sessionLink(session.id)}

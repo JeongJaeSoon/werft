@@ -181,6 +181,33 @@ export interface SessionOverviewRowProps {
   readonly className?: string | undefined;
 }
 
+const REMINDER_STATES = { next: true, paused: true } as const;
+
+export interface SessionReminder {
+  /** `next`: set and still to come. `paused`: it went without firing. */
+  readonly state: keyof typeof REMINDER_STATES;
+  /** When it was due. */
+  readonly at: string;
+}
+
+/**
+ * The summary's wakeup (`wakeup`), from a server that sends one; null for
+ * none and for a state or time this build cannot read.
+ */
+export function sessionReminderOf(
+  session: SessionSummary,
+): SessionReminder | null {
+  const wakeup = (session as { readonly wakeup?: unknown }).wakeup;
+  if (typeof wakeup !== "object" || wakeup === null) return null;
+  const { state, at } = wakeup as Record<string, unknown>;
+  return typeof state === "string" &&
+    Object.hasOwn(REMINDER_STATES, state) &&
+    typeof at === "string" &&
+    !Number.isNaN(Date.parse(at))
+    ? { state: state as SessionReminder["state"], at }
+    : null;
+}
+
 /** A session's status as a pill; there is no "done" status to draw green. */
 const STATUS_VARIANT = {
   queued: "gray",

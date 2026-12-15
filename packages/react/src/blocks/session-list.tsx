@@ -141,11 +141,6 @@ function Sessions({
     created: t("sessions.column.created"),
     queuedTurns: (count) => `${t("session.queuedTurns")} ${count}`,
     none: t("sessions.none"),
-    reminder: {
-      watching: t("session.chat.reminder.watching"),
-      next: (time) => t("session.chat.reminder.next", { time }),
-      paused: t("session.chat.reminder.paused"),
-    },
   };
   return (
     <SessionTable

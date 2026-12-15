@@ -695,6 +695,40 @@ describe("sessions list", () => {
     expect(screen.queryByText("비공개 채널 확인 중…")).toBeNull();
   });
 
+  test("says beside a session's status that it watches for a reminder, or that its reminders paused", async () => {
+    // 10:20 in Seoul.
+    const at = "2026-11-23T01:20:00.000Z";
+    const idle = (id: string, title: string, wakeup?: unknown) =>
+      ({
+        ...summary(id, { status: "idle", title }),
+        ...(wakeup === undefined ? {} : { wakeup }),
+      }) as SessionSummary;
+    renderAt("/sessions", {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      "GET /v1/sessions": () =>
+        json(200, {
+          items: [
+            idle(SESSION_ID, "지켜보기", { state: "next", at }),
+            idle(OTHER_ID, "멈춘 것", { state: "paused", at }),
+            idle(crypto.randomUUID(), "모르는 값", { state: "toString", at }),
+            idle(crypto.randomUUID(), "옛 서버"),
+          ],
+          next_cursor: null,
+        }),
+      "GET /v1/sessions/counts": () => json(200, sessionCounts(4)),
+    });
+    const status = async (title: string) =>
+      (await screen.findByRole("link", { name: opener(title) }))
+        .closest("[role='row']")
+        ?.querySelectorAll("[role='cell']")[3]?.textContent;
+    expect(await status("지켜보기")).toBe(
+      "작업 상태: 쉬는 중지켜보는 중 · 다음 리마인드 오전 10:20",
+    );
+    expect(await status("멈춘 것")).toBe("작업 상태: 쉬는 중리마인드 멈춤");
+    expect(await status("모르는 값")).toBe("작업 상태: 쉬는 중");
+    expect(await status("옛 서버")).toBe("작업 상태: 쉬는 중");
+  });
+
   test("an address with a page opens on it, reading the pages before it in turn", async () => {
     const { api } = renderAt("/sessions?page=3", {
       "GET /v1/auth/me": () => json(200, memberMe()),
