@@ -27,7 +27,8 @@ export const ENROLLMENT_PATHS: EnrollmentPaths = {
 };
 
 /** The API's answer when it judged an enrollment and refused it. */
-export const ENROLLMENT_REFUSED_CODE = "RUNTIME_ENROLLMENT_REFUSED";
+export const ENROLLMENT_REFUSED_CODE =
+  "CONVERSATION_RUNTIME_ENROLLMENT_REFUSED";
 
 export type RuntimeBearer = {
   /** Held in this process's memory alone: never written anywhere. */

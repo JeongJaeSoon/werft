@@ -181,6 +181,7 @@ describe("runtimeBearer", () => {
   test.each([
     ["an unknown path", 404, "NOT_FOUND"],
     ["a credential it does not know", 401, "UNAUTHORIZED"],
+    ["a bearer that is no worker's", 403, "FORBIDDEN"],
     ["a body it cannot read", 403, null],
   ])(
     "an API without enrollment, answering %s, leaves the shared bearer",
