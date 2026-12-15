@@ -242,6 +242,40 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
     },
 
     /**
+     * A destination on the proxy's own lists, which it opens without asking
+     * `answer`: the attempt's open turn is marked before it is dialled. The
+     * lists' allow stands for a dead token and for one held elsewhere, which
+     * mark no one's turn; an attempt fenced out of its session is `stale`, as
+     * `answer` refuses it, for it may run on past its turn's end. A mark that
+     * cannot be written throws.
+     */
+    async mark(question: {
+      tokenHash: Uint8Array;
+      host: string;
+      port: number;
+      client: EgressClientAddress;
+    }): Promise<"allow" | "stale"> {
+      const { tokenHash, port, client } = question;
+      const found = await deps.read.find({
+        tokenHash,
+        host: forwardHostOf(question.host) ?? question.host,
+        port,
+        entryRules: false,
+      });
+      if (found.outcome === "invalid_token") return "allow";
+      if (found.outcome === "stale") return "stale";
+      const bound = await deps.binding.bind({ tokenHash, client });
+      if (bound.outcome !== "held") return "allow";
+      const whose = await deps.read.identity({ tokenHash });
+      if (whose === null) return "allow";
+      const marked = await deps.mark.mark({
+        sessionId: whose.sessionId,
+        attemptId: whose.attemptId,
+      });
+      return marked === "stale" ? "stale" : "allow";
+    },
+
+    /**
      * The worker's own bind, through the proxy that saw `client`, before its
      * engine holds the token. One from a second address revokes the token as
      * a question from one does: whoever bound it first is not the worker, or
