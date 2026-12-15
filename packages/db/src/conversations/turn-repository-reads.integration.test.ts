@@ -76,8 +76,8 @@ integration("a turn's repository reads on PostgreSQL", () => {
     await pool.query(
       `INSERT INTO conversation_turns (id, workspace_id, agent_id,
          conversation_id, topic_id, origin, state, requester_kind, requester_id)
-       VALUES ($1, $2, $3, $4, $5, 'm2', 'running', 'agent', $3)`,
-      [turnId, workspaceId, agentId, conversationId, topicId],
+       VALUES ($1, $2, $3, $4, $5, 'm2', 'running', 'agent', $6)`,
+      [turnId, workspaceId, agentId, conversationId, topicId, agentId],
     );
     // The decision, as a turn's end writes it, not yet committed.
     const decision = await pool.connect();
