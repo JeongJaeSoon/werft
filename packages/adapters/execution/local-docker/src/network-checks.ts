@@ -6,7 +6,12 @@ import {
   NetworkIsolationError,
   networkNameFor,
 } from "./backend.ts";
-import type { ContainerInspect, NetworkInspect } from "./docker-client.ts";
+import type {
+  ContainerInspect,
+  ContainerSummary,
+  DockerClient,
+  NetworkInspect,
+} from "./docker-client.ts";
 
 /**
  * What is wrong with a network under this execution's network name, or null
@@ -138,6 +143,78 @@ export function strangersIn(
     .filter(([id]) => !allowed.has(id))
     .map(([, name]) => name)
     .sort();
+}
+
+/**
+ * Everything attached to the network, id → name: the running endpoints the
+ * inspect lists and, from `listed`, the stopped or never-started containers
+ * it leaves out, which rejoin the moment they start.
+ */
+export function membersFrom(
+  network: NetworkInspect,
+  listed: ContainerSummary[],
+): Map<string, string> {
+  const members = new Map<string, string>();
+  for (const [id, member] of Object.entries(network.Containers ?? {})) {
+    members.set(id, member.Name);
+  }
+  for (const container of listed) {
+    members.set(
+      container.Id,
+      container.Names[0]?.replace(/^\//, "") ?? container.Id,
+    );
+  }
+  return members;
+}
+
+/** How often the shared network is read before a member is called a stranger. */
+const SHARED_NETWORK_READINGS = 5;
+const SHARED_NETWORK_READING_PAUSE_MS = 100;
+
+/**
+ * Members of the shared network outside `allowed` and this installation's
+ * workers. One listing says both who is on the network and which of them
+ * are workers, so a worker created meanwhile is never in one answer and
+ * missing from the other. The inspect is older than the listing, and for a
+ * moment names a worker that is starting or leaving by its endpoint rather
+ * than its container; so a reading with a stranger in it is taken again,
+ * inspect and listing both. Only a whole reading without one passes: a
+ * stranger that stays is in every reading, under whatever name.
+ */
+export async function sharedNetworkStrangers(
+  client: Pick<DockerClient, "inspectNetwork" | "listContainersOn">,
+  network: NetworkInspect,
+  allowed: Set<string>,
+  installationId: string,
+): Promise<string[]> {
+  let read: NetworkInspect | null = network;
+  let strangers: string[] = [];
+  for (let reading = 1; reading <= SHARED_NETWORK_READINGS; reading += 1) {
+    if (reading > 1) {
+      await Bun.sleep(SHARED_NETWORK_READING_PAUSE_MS);
+      read = await client.inspectNetwork(network.Id);
+      if (read === null) {
+        throw new NetworkIsolationError(
+          network.Name,
+          "vanished while its members were read",
+        );
+      }
+    }
+    const listed = await client.listContainersOn(network);
+    const workers = listed
+      .filter(
+        (container) =>
+          container.Labels?.[LABELS.installation] === installationId &&
+          (container.Labels?.[LABELS.executionId] ?? "") !== "",
+      )
+      .map((container) => container.Id);
+    strangers = strangersIn(
+      membersFrom(read, listed),
+      new Set([...allowed, ...workers]),
+    );
+    if (strangers.length === 0) break;
+  }
+  return strangers;
 }
 
 /** `"1.48"` against `[1, 48]`; anything unparsable is not at least. */

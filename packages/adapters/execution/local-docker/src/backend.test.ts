@@ -157,6 +157,24 @@ class FakeDocker {
   holdHelperCreates: Promise<void> | null = null;
   /** Every worker create waits on this before the daemon takes it. */
   holdWorkerCreates: Promise<void> | null = null;
+  /**
+   * Every worker start waits on this the way the daemon is while it starts
+   * one: the endpoint made, the container not yet joined to it.
+   */
+  holdWorkerStarts: Promise<void> | null = null;
+  /**
+   * Endpoints no container has joined yet, by endpoint id. A network inspect
+   * lists each as `ep-<endpoint id>` under the container's name.
+   */
+  readonly unjoined = new Map<string, { name: string; network: string }>();
+  /** Runs before a request is answered; where a test stages a race. */
+  before:
+    | ((request: {
+        method: string;
+        path: string;
+        query: string;
+      }) => void | Promise<void>)
+    | null = null;
   /** Every inode helper started, in order. */
   readonly inodeHelperRuns: ContainerCreateBody[] = [];
   /** Ids of every inode helper ever created, removed or not. */
@@ -222,6 +240,9 @@ class FakeDocker {
       if (other?.status === "running" || worker?.status === "running") {
         members[id] = { Name: other?.name ?? worker?.name ?? id };
       }
+    }
+    for (const [endpoint, { name, network: on }] of this.unjoined) {
+      if (on === network.name) members[`ep-${endpoint}`] = { Name: name };
     }
     return members;
   }
@@ -302,7 +323,9 @@ class FakeDocker {
   private async handle(request: Request): Promise<Response> {
     const url = new URL(request.url);
     const path = url.pathname.replace(/^\/v1\.\d+/, "");
-    this.requests.push({ method: request.method, path, query: url.search });
+    const asked = { method: request.method, path, query: url.search };
+    this.requests.push(asked);
+    await this.before?.(asked);
     const json = (body: unknown, status = 200) =>
       new Response(JSON.stringify(body), {
         headers: { "content-type": "application/json" },
@@ -677,6 +700,18 @@ class FakeDocker {
       }
       if (this.stallStartsMs > 0 && !isHelper) {
         await Bun.sleep(this.stallStartsMs);
+      }
+      if (this.holdWorkerStarts !== null && !isHelper) {
+        const endpoint = randomBytes(8).toString("hex");
+        const on = this.networkByIdOrName(
+          container.body.HostConfig.NetworkMode ?? "",
+        );
+        this.unjoined.set(endpoint, {
+          name: container.name,
+          network: on?.name ?? "",
+        });
+        await this.holdWorkerStarts;
+        this.unjoined.delete(endpoint);
       }
       if (container.status === "running")
         return new Response(null, { status: 304 });
@@ -3005,6 +3040,240 @@ describe("LocalDockerBackend shared test network", () => {
     const result = await one.reconcileNetworks();
     expect(result.failed.map((f) => f.id)).toEqual([SHARED]);
     expect(docker.networks.get(SHARED)?.attached.has(PROXY)).toBe(false);
+  });
+
+  type Asked = { method: string; path: string; query: string };
+  /** A network inspect: the running members of the network. */
+  const isInspect = (asked: Asked) =>
+    asked.method === "GET" && /^\/networks\/[^/]+$/.test(asked.path);
+  /** The listing of every container on a network. */
+  const isListing = (asked: Asked) =>
+    asked.path === "/containers/json" &&
+    decodeURIComponent(asked.query).includes('"network"');
+  const outcomeOf = (launch: Promise<unknown>) =>
+    launch.then(
+      () => "launched",
+      (error: unknown) => String(error),
+    );
+  const refusal = (...names: string[]) =>
+    `has members other than this installation's workers and the egress proxy (${names.join(", ")})`;
+
+  test("two launches sent at once: the one checking the network while the other's container is created is not refused", async () => {
+    const one = shared();
+    const first = intentFor();
+    const created = Promise.withResolvers<void>();
+    docker.holdWorkerCreates = created.promise;
+    const atCreate = Promise.withResolvers<void>();
+    // Counted from the moment the first launch is at its create: every
+    // listing after that is the second launch's.
+    let listings = -1;
+    docker.before = async (asked) => {
+      if (
+        asked.path === "/containers/create" &&
+        !asked.query.includes("ap-inodes-")
+      ) {
+        if (listings < 0) {
+          listings = 0;
+          atCreate.resolve();
+        } else {
+          // The second launch is past its check.
+          created.resolve();
+        }
+        return;
+      }
+      if (listings < 0 || !isListing(asked)) return;
+      listings += 1;
+      if (listings === 2) {
+        // Between two listings of one check, the first launch's create lands.
+        created.resolve();
+        while (!docker.containers.has(containerNameFor(first, "test-a"))) {
+          await Bun.sleep(1);
+        }
+      }
+    };
+    const launched = outcomeOf(one.ensureExecution(first));
+    await atCreate.promise;
+    try {
+      expect(await outcomeOf(one.ensureExecution(second()))).toBe("launched");
+    } finally {
+      created.resolve();
+    }
+    expect(await launched).toBe("launched");
+  });
+
+  test("a worker created after the listing a check is judged by is not a stranger, however often one is", async () => {
+    const one = shared();
+    const first = intentFor();
+    await one.ensureExecution(first);
+    const worker = docker.containers.get(containerNameFor(first, "test-a"));
+    if (!worker) throw new Error("no worker");
+    let listings = 0;
+    docker.before = (asked) => {
+      if (!isListing(asked)) return;
+      listings += 1;
+      if (listings % 2 === 1) return;
+      // Another launch's create, landing ahead of every second listing.
+      const executionId = `exec-burst-${listings}`;
+      docker.add(
+        containerNameFor({ executionId, generation: 1 }, "test-a"),
+        {
+          ...worker.body,
+          Labels: { ...worker.body.Labels, [LABELS.executionId]: executionId },
+        },
+        "created",
+      );
+    };
+
+    expect((await one.ensureExecution(second())).created).toBe(true);
+  });
+
+  test("two launches sent at once: a worker still starting, which the inspect names by its endpoint, is not taken for a stranger", async () => {
+    const one = shared();
+    const started = Promise.withResolvers<void>();
+    docker.holdWorkerStarts = started.promise;
+    const launched = outcomeOf(one.ensureExecution(intentFor()));
+    try {
+      while (docker.unjoined.size === 0) await Bun.sleep(1);
+      let inspects = 0;
+      docker.before = async (asked) => {
+        if (!isInspect(asked)) return;
+        inspects += 1;
+        if (inspects === 2) {
+          // By the second look the first worker has joined its endpoint.
+          started.resolve();
+          while (docker.unjoined.size > 0) await Bun.sleep(1);
+        }
+      };
+
+      expect(await outcomeOf(one.ensureExecution(second()))).toBe("launched");
+    } finally {
+      started.resolve();
+    }
+    expect(await launched).toBe("launched");
+  });
+
+  test("a worker removed between the inspect and the listing is not taken for a stranger", async () => {
+    const one = shared();
+    const first = intentFor();
+    await one.ensureExecution(first);
+    let removed = false;
+    docker.before = (asked) => {
+      if (removed || !isListing(asked)) return;
+      removed = true;
+      docker.containers.delete(containerNameFor(first, "test-a"));
+    };
+
+    expect((await one.ensureExecution(second())).created).toBe(true);
+  });
+
+  test("the reconcile neither fails the network nor takes the proxy off it over a worker that is still starting", async () => {
+    const one = shared();
+    const started = Promise.withResolvers<void>();
+    docker.holdWorkerStarts = started.promise;
+    const launched = outcomeOf(one.ensureExecution(intentFor()));
+    try {
+      while (docker.unjoined.size === 0) await Bun.sleep(1);
+      let inspects = 0;
+      docker.before = async (asked) => {
+        if (!isInspect(asked)) return;
+        inspects += 1;
+        if (inspects === 2) {
+          started.resolve();
+          while (docker.unjoined.size > 0) await Bun.sleep(1);
+        }
+      };
+
+      expect(await one.reconcileNetworks()).toEqual({
+        failed: [],
+        removed: [],
+        repaired: [],
+      });
+      expect(docker.networks.get(SHARED)?.attached.has(PROXY)).toBe(true);
+    } finally {
+      started.resolve();
+    }
+    expect(await launched).toBe("launched");
+  });
+
+  test("a member the inspect names by its endpoint every time it is read is refused, even under a worker's name, and loses the proxy in the reconcile", async () => {
+    const one = shared();
+    const first = intentFor();
+    await one.ensureExecution(first);
+    const name = containerNameFor(first, "test-a");
+    docker.unjoined.set(randomBytes(8).toString("hex"), {
+      name,
+      network: SHARED,
+    });
+
+    await expect(one.ensureExecution(second())).rejects.toThrow(refusal(name));
+    const result = await one.reconcileNetworks();
+    expect(result.failed.map((f) => f.id)).toEqual([SHARED]);
+    expect(docker.networks.get(SHARED)?.attached.has(PROXY)).toBe(false);
+  });
+
+  test("a stranger that leaves between two readings does not clear the one that stays", async () => {
+    const one = shared();
+    await one.ensureExecution(intentFor());
+    const network = docker.networks.get(SHARED);
+    if (!network) throw new Error("no network");
+    const leaving = docker.addOther("passer-by", {});
+    network.attached.set(leaving.id, { aliases: [] });
+    network.attached.set(docker.addOther("snooper", {}).id, { aliases: [] });
+    let inspects = 0;
+    docker.before = (asked) => {
+      if (!isInspect(asked)) return;
+      inspects += 1;
+      if (inspects === 2) network.attached.delete(leaving.id);
+    };
+
+    await expect(one.ensureExecution(second())).rejects.toThrow(
+      refusal("snooper"),
+    );
+  });
+
+  test("another installation's worker, and a container of this one that is no worker, are strangers", async () => {
+    const one = shared();
+    await one.ensureExecution(intentFor());
+    const network = docker.networks.get(SHARED);
+    if (!network) throw new Error("no network");
+    const foreign = docker.addOther("ap-worker-test-b-exec-other-g1", {
+      [LABELS.executionId]: "exec-other",
+      [LABELS.installation]: "test-b",
+    });
+    network.attached.set(foreign.id, { aliases: [] });
+
+    await expect(one.ensureExecution(second())).rejects.toThrow(
+      refusal(foreign.name),
+    );
+
+    network.attached.delete(foreign.id);
+    const sidecar = docker.addOther("sidecar", {
+      [LABELS.installation]: "test-a",
+    });
+    network.attached.set(sidecar.id, { aliases: [] });
+
+    await expect(one.ensureExecution(second())).rejects.toThrow(
+      refusal(sidecar.name),
+    );
+  });
+
+  test("a shared network that is gone when it is read again fails the launch", async () => {
+    const one = shared();
+    await one.ensureExecution(intentFor());
+    docker.unjoined.set(randomBytes(8).toString("hex"), {
+      name: containerNameFor(second(), "test-a"),
+      network: SHARED,
+    });
+    let inspects = 0;
+    docker.before = (asked) => {
+      if (!isInspect(asked)) return;
+      inspects += 1;
+      if (inspects === 2) docker.networks.delete(SHARED);
+    };
+
+    await expect(one.ensureExecution(second())).rejects.toThrow(
+      `Worker network ${SHARED} vanished while its members were read`,
+    );
   });
 
   test("with the setting off again, the reconcile removes the shared network once no worker is on it", async () => {

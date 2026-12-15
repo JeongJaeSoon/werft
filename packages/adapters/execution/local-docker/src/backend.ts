@@ -49,7 +49,9 @@ import {
 import {
   apiAtLeast,
   assertOnlyOn,
+  membersFrom,
   onlyOnProblem,
+  sharedNetworkStrangers,
   strangersIn,
   workerNetworkProblem,
 } from "./network-checks.ts";
@@ -1087,7 +1089,12 @@ export class LocalDockerBackend implements ExecutionBackend {
     network: NetworkInspect,
     proxyIds: Set<string>,
   ): Promise<void> {
-    const strangers = await this.sharedNetworkStrangers(network, proxyIds);
+    const strangers = await sharedNetworkStrangers(
+      this.client,
+      network,
+      proxyIds,
+      this.config.installationId,
+    );
     const problem =
       workerNetworkProblem(network, null, this.config.installationId) ??
       (strangers.length > 0
@@ -1099,25 +1106,6 @@ export class LocalDockerBackend implements ExecutionBackend {
         `${problem}; ${await this.detachProxies(network, proxyIds)}`,
       );
     }
-  }
-
-  /** Members of the shared network outside `allowed` and this installation's workers. */
-  private async sharedNetworkStrangers(
-    network: NetworkInspect,
-    allowed: Set<string>,
-  ): Promise<string[]> {
-    const workers = (await this.client.listContainersOn(network))
-      .filter(
-        (container) =>
-          container.Labels?.[LABELS.installation] ===
-            this.config.installationId &&
-          (container.Labels?.[LABELS.executionId] ?? "") !== "",
-      )
-      .map((container) => container.Id);
-    return strangersIn(
-      await this.membersOf(network),
-      new Set([...allowed, ...workers]),
-    );
   }
 
   /**
@@ -1150,25 +1138,11 @@ export class LocalDockerBackend implements ExecutionBackend {
     return true;
   }
 
-  /**
-   * Everything attached to the network, id → name: the running endpoints
-   * the inspect lists and the stopped or never-started containers it
-   * leaves out, which rejoin the moment they start.
-   */
+  /** Everything attached to the network, id → name, as the daemon has it now. */
   private async membersOf(
     network: NetworkInspect,
   ): Promise<Map<string, string>> {
-    const members = new Map<string, string>();
-    for (const [id, member] of Object.entries(network.Containers ?? {})) {
-      members.set(id, member.Name);
-    }
-    for (const container of await this.client.listContainersOn(network)) {
-      members.set(
-        container.Id,
-        container.Names[0]?.replace(/^\//, "") ?? container.Id,
-      );
-    }
-    return members;
+    return membersFrom(network, await this.client.listContainersOn(network));
   }
 
   /**
@@ -1295,7 +1269,12 @@ export class LocalDockerBackend implements ExecutionBackend {
     // By id, not by name: a container under the worker's name that is not
     // this launch's was already refused by `launchedContainer`.
     const strangers = shared
-      ? await this.sharedNetworkStrangers(network, new Set([proxy.Id]))
+      ? await sharedNetworkStrangers(
+          this.client,
+          network,
+          new Set([proxy.Id]),
+          installationId,
+        )
       : strangersIn(
           await this.membersOf(network),
           new Set(worker === null ? [proxy.Id] : [proxy.Id, worker.Id]),
