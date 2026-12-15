@@ -18,6 +18,7 @@ import {
   createPostgresEgressForwardBinding,
   createPostgresEgressForwardRead,
 } from "../packages/db/src/sessions/egress-forward.ts";
+import { createPostgresEgressForwardMark } from "../packages/db/src/sessions/forward-allowed-turn.ts";
 import { testWorkerGateway } from "../packages/db/src/testing/gateway.ts";
 import { claimedSession } from "../packages/db/src/testing/sessions.ts";
 import { testSessionCatalog } from "../packages/db/src/testing/spec-pins.ts";
@@ -95,6 +96,7 @@ async function scene(refusalMemoryMs?: number) {
     service: createEgressForwardService({
       read: createPostgresEgressForwardRead(db),
       binding: createPostgresEgressForwardBinding(db),
+      mark: createPostgresEgressForwardMark(db),
       revoked: () => {},
       credentialRoute: async () => false,
       credentialHosts: async () => [],

@@ -4,17 +4,26 @@ import {
   CONVERSATION_RUNTIME_ENROLL_SOCKET,
   REQUEST_BODY_MAX_BYTES,
 } from "@werft-ai/contracts";
+import {
+  createPostgresConversationRuntimeTokenStore,
+  type createPostgresConversationTurnQueue,
+  type Database,
+} from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type AuthorizationPolicy,
+  type ConversationReadTools,
   type ConversationRuntimeEnrollmentService,
-  type ConversationRuntimeTokenStore,
+  type ConversationRuntimeTurns,
   createConversationRuntimeEnrollment,
 } from "@werft-ai/platform";
 import type { AmbiguousPathGuard } from "./ambiguous-path.ts";
 import { type ApiRouter, createInternalApiApp } from "./app.ts";
 import {
-  type ConversationRuntimeTokensAdmin,
+  type ConversationRuntimeConfig,
+  conversationRuntimeRoutes,
+} from "./conversation-runtime.ts";
+import {
   createConversationRuntimeTokensAdmin,
   operatorRuntimeTokenRequests,
 } from "./conversation-runtime-tokens-admin.ts";
@@ -92,53 +101,90 @@ export function serveConversationRuntimeEnrollment(deps: {
  * Nothing here is waited for, so the socket is open before the API listens.
  */
 export function startConversationRuntimeEnrollment(deps: {
-  tokens: ConversationRuntimeTokenStore;
-  /** How many turns each token holds now. */
-  held: () => Promise<Map<string, number>>;
+  db: Database;
+  /** Ends the turns a token taken back holds, and counts each token's. */
+  queue: Pick<
+    ReturnType<typeof createPostgresConversationTurnQueue>,
+    "endHeldByTokenIn" | "heldByToken"
+  >;
+  /** The runtime's launch settings: null while it is off, and no door opens. */
+  config: ConversationRuntimeConfig | null;
   authorization: AuthorizationPolicy;
   guard: AmbiguousPathGuard;
   /** The listeners' logger, and what else the internal app is built with. */
   listener: Parameters<typeof conversationRuntimeEnrollmentSocketApp>[1] & {
     logger: StructuredLogger;
   };
-  open: boolean;
-}): {
-  doors: {
+}) {
+  const { logger } = deps.listener;
+  const open = deps.config !== null;
+  const tokens = createPostgresConversationRuntimeTokenStore(
+    deps.db,
+    deps.queue,
+  );
+  const held = deps.queue.heldByToken;
+  const service = createConversationRuntimeEnrollment({ tokens, logger });
+  const doors: {
     service: ConversationRuntimeEnrollmentService;
     kubernetes: RuntimeTokenCheck | null;
+  } = {
+    service,
+    kubernetes: open ? kubernetesEnrollmentFromServiceAccount() : null,
   };
-  admin: ConversationRuntimeTokensAdmin;
-  /** The operator socket's errand: listing and revoking. */
-  operator: (request: Request, path: string) => Promise<Response>;
-  stop(): Promise<void>;
-} {
-  const { logger } = deps.listener;
-  const service = createConversationRuntimeEnrollment({
-    tokens: deps.tokens,
-    logger,
-  });
-  const kubernetes = deps.open
-    ? kubernetesEnrollmentFromServiceAccount()
-    : null;
-  const socket = deps.open
+  const socket = open
     ? serveConversationRuntimeEnrollment({
         app: conversationRuntimeEnrollmentSocketApp(service, deps.listener),
         guard: deps.guard,
       })
     : undefined;
-  if (deps.open) {
+  if (open) {
     logger.info("conversation_runtime.enrollment_doors", {
-      kubernetes: kubernetes !== null,
+      kubernetes: doors.kubernetes !== null,
       socket: socket !== undefined,
     });
   }
   return {
-    doors: { service, kubernetes },
+    doors,
     admin: createConversationRuntimeTokensAdmin({
-      ...deps,
+      authorization: deps.authorization,
+      tokens,
+      held,
       enrollment: service,
     }),
-    operator: operatorRuntimeTokenRequests({ ...deps, enrollment: service }),
-    stop: async () => socket?.stop(),
+    /** The operator socket's errand: listing and revoking. */
+    operator: operatorRuntimeTokenRequests({
+      tokens,
+      held,
+      enrollment: service,
+    }),
+    /**
+     * The internal listener's runtime routes, none while the runtime is off.
+     * This API's own bearers go into the token table first, which waits on
+     * the database: called once the API listens.
+     */
+    routes: (
+      turns: ConversationRuntimeTurns,
+      reads: { readTools: Pick<ConversationReadTools, "call" | "decide"> },
+    ) =>
+      conversationRuntimeRoutes(tokens, deps.config, logger, {
+        turns,
+        readTools: reads.readTools,
+        enrollment: doors,
+      }),
+    /**
+     * What the API closes as it stops: the operator's socket, served while
+     * the runtime is on, and the enrolment socket.
+     */
+    closers: (operatorSocket: { stop(): Promise<void> } | undefined) => [
+      ...(operatorSocket === undefined
+        ? []
+        : [
+            {
+              name: "operator-conversation-turns",
+              close: () => operatorSocket.stop(),
+            },
+          ]),
+      { name: "runtime-enrollment", close: async () => socket?.stop() },
+    ],
   };
 }

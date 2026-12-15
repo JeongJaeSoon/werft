@@ -26,7 +26,6 @@ import {
   createPostgresCommitAttributionLedger,
   createPostgresConversationCalls,
   createPostgresConversationReadToolStore,
-  createPostgresConversationRuntimeTokenStore,
   createPostgresConversationTurnQueue,
   createPostgresCredentialBindingStore,
   createPostgresEnvVariableStore,
@@ -299,9 +298,7 @@ import {
 } from "./checkpoints.ts";
 import { conversationConsoleRoutes } from "./conversation-console.ts";
 import {
-  adoptEnvRuntimeTokens,
   conversationRuntimeConfigFromEnv,
-  conversationRuntimeTokenOf,
   createOperatorConversationTurns,
   serveOperatorConversationTurns,
 } from "./conversation-runtime.ts";
@@ -1892,17 +1889,6 @@ const conversationRuntime = conversationRuntimeConfigFromEnv(process.env);
 const turnQueueOn = (on: typeof db) =>
   createPostgresConversationTurnQueue(on, secretKey);
 const conversationTurnQueue = turnQueueOn(db);
-const conversationRuntimeTokens = createPostgresConversationRuntimeTokenStore(
-  db,
-  conversationTurnQueue,
-);
-if (conversationRuntime !== null) {
-  await adoptEnvRuntimeTokens(
-    conversationRuntimeTokens,
-    conversationRuntime,
-    logger,
-  );
-}
 const topicTurnContexts = createPostgresTopicTurnContexts(db);
 const conversationReadToolStore = createPostgresConversationReadToolStore(db);
 const conversationReads = wireConversationReads({
@@ -2261,14 +2247,13 @@ const slackPresses = wireSlackPresses({
 const probePool = createProbePool(databaseUrl, logger);
 const slackEventResponses = createSlackEventResponses();
 const listener = { logger, tracer, storagePressure };
-// Before the listeners: an API that answers ready has its enrolment socket.
 const runtimeEnrollment = startConversationRuntimeEnrollment({
-  tokens: conversationRuntimeTokens,
-  held: conversationTurnQueue.heldByToken,
+  db,
+  queue: conversationTurnQueue,
+  config: conversationRuntime,
   authorization,
   guard: ambiguousPaths,
   listener,
-  open: conversationRuntime !== null,
 });
 const app = createApiApp({
   ...listener,
@@ -2498,6 +2483,11 @@ const server = serveApiApp(app, {
 // With PORT=0 the OS picks the port; this line is the only place it shows.
 logger.info("API listening", { port: server.port });
 
+const runtimeRoutes = await startupWait(
+  "database",
+  () => runtimeEnrollment.routes(conversationTurns, conversationReads),
+  isStorageUnavailable,
+);
 // Workers and the conversation runtime call /internal here, through the
 // egress proxy; the public listener above has no /internal route at all.
 const internalApp = createInternalApiApp({
@@ -2507,19 +2497,7 @@ const internalApp = createInternalApiApp({
       workers,
       tracing: new RequestTracing(tracer),
       stop: shutdown.stopWaiting,
-      ...(conversationRuntime === null
-        ? {}
-        : {
-            conversationRuntime: {
-              turns: conversationTurns,
-              readTools: conversationReads.readTools,
-              runtimeTokenOf: conversationRuntimeTokenOf(
-                conversationRuntimeTokens,
-              ),
-              enrollment: runtimeEnrollment.doors,
-              logger,
-            },
-          }),
+      ...runtimeRoutes,
     }),
 });
 const internalServer = serveApiApp(internalApp, {
@@ -2598,15 +2576,7 @@ onStopSignals(
                 close: () => conversationTurnNotifier.close(),
               },
             ]),
-        ...(operatorTurns === undefined
-          ? []
-          : [
-              {
-                name: "operator-conversation-turns",
-                close: () => operatorTurns.stop(),
-              },
-            ]),
-        { name: "runtime-enrollment", close: runtimeEnrollment.stop },
+        ...runtimeEnrollment.closers(operatorTurns),
         // Spans already accepted get a bounded time to reach the collector.
         ...(ingestListener === undefined
           ? []

@@ -47,6 +47,11 @@ integration("0521 on a database with a mention's turn queued", () => {
     before = migrationsThrough(MIGRATION, { exclusive: true });
     through = migrationsThrough(MIGRATION);
     await migrate(drizzle(pool), { migrationsFolder: before });
+    // Today's queue names every column it has in an insert, this one from a
+    // later migration too.
+    await pool.query(
+      "ALTER TABLE conversation_turn_queue ADD COLUMN runtime_token_id uuid",
+    );
     db = drizzle(pool, { schema }) as unknown as Database;
     fixture = await conversationTurnQueueFixture(db);
     queue = createPostgresConversationTurnQueue(db, key);
