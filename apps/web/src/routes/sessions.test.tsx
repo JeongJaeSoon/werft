@@ -6483,7 +6483,7 @@ describe("세션의 릴리스", () => {
     },
   );
 
-  test("이 판이 모르는 이유가 오면 meta 줄이 깨지지 않고 활성 릴리스가 아니라고만 적는다", async () => {
+  test("이 판이 모르는 이유가 오면 meta 줄이 깨지지 않고 지금 설정이 아니라고만 적는다", async () => {
     renderAt(
       `/sessions/${SESSION_ID}`,
       withSession({
@@ -6498,7 +6498,7 @@ describe("세션의 릴리스", () => {
     );
     const { piece } = await agentPiece();
     expect(piece.textContent).toBe(
-      "에이전트: Release helper· 이 세션이 쓰는 릴리스: 2026-10-30_14:30:28-2 · 활성 릴리스 아님",
+      "에이전트: Release helper· 이 세션이 쓰는 릴리스: 2026-10-30_14:30:28-2 · 지금 설정 아님",
     );
   });
 
