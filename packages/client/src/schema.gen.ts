@@ -17136,6 +17136,9 @@ export interface components {
                 } | {
                     /** @constant */
                     kind: "agent";
+                } | {
+                    /** @constant */
+                    kind: "routine";
                 }) | {
                     kind: string;
                 };
@@ -17197,6 +17200,9 @@ export interface components {
                 } | {
                     /** @constant */
                     kind: "agent";
+                } | {
+                    /** @constant */
+                    kind: "routine";
                 }) | {
                     kind: string;
                 };

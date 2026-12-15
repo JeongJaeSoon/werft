@@ -64,6 +64,8 @@ const REQUESTER_LABEL = {
   slack_bot: "agent.conversations.requester.slack_bot",
   operator: "agent.conversations.requester.operator",
   agent: "agent.conversations.initiator.agent",
+  // A routine's run is the agent's work too.
+  routine: "agent.conversations.initiator.agent",
 } as const satisfies Record<
   Exclude<ConversationTurnRequesterKind, "user">,
   MessageKey

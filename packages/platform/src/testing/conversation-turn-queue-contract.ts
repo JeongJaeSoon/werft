@@ -30,8 +30,14 @@ import type {
 /** What the queue contract runs against. */
 export type ConversationTurnQueueSubject = {
   queue: ConversationTurnQueue;
-  /** A new turn the queue may hold: of `sameTopicAs`'s topic when given. */
-  turn(sameTopicAs?: QueuedConversationTurn): Promise<QueuedConversationTurn>;
+  /**
+   * A new turn the queue may hold: of `sameTopicAs`'s topic when given, its
+   * row written by `origin` (`m2` when left out).
+   */
+  turn(
+    sameTopicAs?: QueuedConversationTurn,
+    origin?: NonNullable<EnqueueConversationTurn["origin"]>,
+  ): Promise<QueuedConversationTurn>;
 };
 
 const START = new Date("2026-11-24T00:00:00.000Z");
@@ -64,17 +70,28 @@ function harness(subject: ConversationTurnQueueSubject) {
         leaseBy?: Date;
         priorityClass?: ConversationTurnPriorityClass;
         requester?: EnqueueConversationTurn["requester"];
+        /** A routine's run: the server's to run, never a runtime's. */
+        routine?: true;
       } = {},
     ) {
-      const turn = await subject.turn(options.sameTopicAs);
+      const routine = options.routine === true;
+      const turn = await subject.turn(
+        options.sameTopicAs,
+        routine ? "routine_run" : "m2",
+      );
       const queued = await turns.queue.enqueue(turn, {
         inputId: conversationInputIdSchema.parse(crypto.randomUUID()),
         attempt: 1,
-        priorityClass: options.priorityClass ?? "called",
-        requester: options.requester ?? { kind: "user", id: "U0QUEUE" },
+        priorityClass: routine
+          ? "scheduled"
+          : (options.priorityClass ?? "called"),
+        requester: routine
+          ? { kind: "routine", id: crypto.randomUUID() }
+          : (options.requester ?? { kind: "user", id: "U0QUEUE" }),
         takeBy: new Date(clock + (options.takeInMs ?? 30_000)),
         now: at(),
         ...(options.leaseBy === undefined ? {} : { leaseBy: options.leaseBy }),
+        ...(routine ? { origin: "routine_run" as const } : {}),
       });
       expect(queued).toBe("queued");
       return turn;
@@ -1219,6 +1236,75 @@ export function conversationTurnQueueContract(
       // Past its own take time, inside its take time again from the first's end.
       expect((await h.take()).turn_id).toBe(second.turn_id);
       expect(await h.turns.queue.outcome(first.turn_id, h.at())).toBeNull();
+    });
+
+    test("a routine's run at the front of its topic's line is never handed out and holds the turn behind it for its take time, however often a runtime asks; then it ends untaken and that turn goes", async () => {
+      const h = harness(subject);
+      const run = await h.enqueue({ routine: true, takeInMs: 30_000 });
+      const mention = await h.enqueue({
+        sameTopicAs: run,
+        takeInMs: 120_000,
+      });
+      const ask = () => h.turns.nextTurn({ runtimeId: runtimeA, waitMs: 0 });
+      const outcome = (turn: QueuedConversationTurn) =>
+        h.turns.queue.outcome(turn.turn_id, h.at());
+      // A runtime asking all along starts no wait of the run's again.
+      for (let asked = 0; asked < 6; asked += 1) {
+        expect(await ask()).toBeNull();
+        h.advance(5_000);
+      }
+      h.advance(-1);
+      expect(await ask()).toBeNull();
+      expect(await outcome(run)).toBe("pending");
+      expect(await outcome(mention)).toBe("pending");
+
+      h.advance(1);
+      expect((await ask())?.turn_id).toBe(mention.turn_id);
+      expect(await outcome(run)).toEqual({
+        outcome: "failed",
+        reason: "not_taken",
+      });
+    });
+
+    test("a routine's run behind a turn a runtime holds waits no take time while that turn runs: it counts from that turn's end", async () => {
+      const h = harness(subject);
+      const mention = await h.enqueue();
+      const run = await h.enqueue({
+        sameTopicAs: mention,
+        routine: true,
+        takeInMs: 30_000,
+      });
+      const outcome = () => h.turns.queue.outcome(run.turn_id, h.at());
+      const taken = await h.take();
+      expect(taken.turn_id).toBe(mention.turn_id);
+      h.advance(2 * 60_000);
+      expect(await outcome()).toBe("pending");
+      await h.report(taken);
+
+      h.advance(30_000 - 1);
+      expect(await outcome()).toBe("pending");
+      h.advance(1);
+      expect(await outcome()).toEqual({
+        outcome: "failed",
+        reason: "not_taken",
+      });
+    });
+
+    test("a routine's run past its leaseBy ends stale, wherever it stands in its topic's line", async () => {
+      const h = harness(subject);
+      const mention = await h.enqueue();
+      const run = await h.enqueue({
+        sameTopicAs: mention,
+        routine: true,
+        takeInMs: 30_000,
+        leaseBy: new Date(h.at().getTime() + 10_000),
+      });
+      await h.take();
+      h.advance(10_001);
+      expect(await h.turns.queue.outcome(run.turn_id, h.at())).toEqual({
+        outcome: "failed",
+        reason: "stale",
+      });
     });
 
     test("a turn id is queued once, and an unknown one has no end", async () => {

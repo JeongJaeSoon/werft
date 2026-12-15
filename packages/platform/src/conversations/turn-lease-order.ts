@@ -23,6 +23,7 @@ const CLASS_RANK: Record<ConversationTurnPriorityClass, number> = {
   called: 0,
   engaged: 1,
   overheard: 2,
+  scheduled: 3,
 };
 
 /** Where a candidate's class goes in `leaseOrder`: the lower, the sooner. */

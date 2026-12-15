@@ -39,6 +39,10 @@ import {
   heldReply,
 } from "../testing/conversation-turn-queue.ts";
 import { staleOverheardTurnScene } from "../testing/stale-overheard-turn.ts";
+import {
+  endUnstartedAgentTurns,
+  stopChannelConversationTurns,
+} from "./channel-turn-stops.ts";
 import { createPostgresConversationCalls } from "./conversation-call-store.ts";
 import {
   CONVERSATION_TURN_QUEUE_CHANNEL,
@@ -2167,4 +2171,169 @@ describe("a lease that ends with its turn's model call in flight", () => {
       expect(await s.lease(asking, later)).toBeNull();
     }, 60_000);
   });
+});
+
+describe("a routine's run in the database's queue", () => {
+  const runtimeId = conversationRuntimeIdSchema.parse(crypto.randomUUID());
+  const now = new Date("2026-12-15T00:00:00.000Z");
+  const at = (ms: number) => new Date(now.getTime() + ms);
+  const mentionEntry = () => ({
+    inputId: conversationInputIdSchema.parse(crypto.randomUUID()),
+    attempt: 1,
+    priorityClass: "called" as const,
+    requester: { kind: "user" as const, id: "U0QUEUE" },
+    takeBy: at(30_000),
+    now,
+  });
+  const runEntry = () => ({
+    inputId: conversationInputIdSchema.parse(crypto.randomUUID()),
+    attempt: 1,
+    priorityClass: "scheduled" as const,
+    requester: { kind: "routine" as const, id: crypto.randomUUID() },
+    takeBy: at(30_000),
+    now,
+    origin: "routine_run" as const,
+  });
+
+  test("its end is a timed change only once it stands at the front of its topic's line, its take time from then", async () => {
+    const { db } = await database();
+    const fixture = await conversationTurnQueueFixture(db);
+    const queue = createPostgresConversationTurnQueue(db, key());
+    const mention = await fixture.turn();
+    await queue.enqueue(mention, mentionEntry());
+    const run = await fixture.turn(mention, "routine_run");
+    await queue.enqueue(run, runEntry());
+    const taken = await queue.lease({
+      runtimeId,
+      now,
+      leaseMs: CONVERSATION_TURN_LEASE_MS,
+    });
+    if (taken === null) throw new Error("not taken");
+    // Its own take time is past long before the lease's end: no time yet.
+    expect(await queue.nextTimedChange?.()).toEqual(
+      at(CONVERSATION_TURN_LEASE_MS),
+    );
+    expect(await queue.outcome(run.turn_id, at(60_000))).toBe("pending");
+
+    await queue.report({
+      turnId: taken.turn_id,
+      leaseId: taken.lease_id,
+      runtimeId,
+      result: { outcome: "completed", text: "answer" },
+      now: at(60_000),
+    });
+    expect(await queue.nextTimedChange?.()).toEqual(at(90_000));
+    expect(await queue.outcome(run.turn_id, at(89_999))).toBe("pending");
+    expect(await queue.outcome(run.turn_id, at(90_000))).toEqual({
+      outcome: "failed",
+      reason: "not_taken",
+    });
+  }, 60_000);
+
+  test("one whose take_by is later than its take time from the front waits to its take_by", async () => {
+    const { client, db } = await database();
+    const fixture = await conversationTurnQueueFixture(db);
+    const queue = createPostgresConversationTurnQueue(db, key());
+    const run = await fixture.turn(undefined, "routine_run");
+    await queue.enqueue(run, runEntry());
+    await client.query(
+      "UPDATE conversation_turn_queue SET take_by = $1 WHERE turn_id = $2",
+      [at(90_000).toISOString(), run.turn_id],
+    );
+    expect(await queue.nextTimedChange?.()).toEqual(at(90_000));
+    expect(await queue.outcome(run.turn_id, at(89_999))).toBe("pending");
+    expect(await queue.outcome(run.turn_id, at(90_000))).toEqual({
+      outcome: "failed",
+      reason: "not_taken",
+    });
+  }, 60_000);
+
+  test("its input's attempt is queued once: a second is a duplicate and adds no row", async () => {
+    const { client, db } = await database();
+    const fixture = await conversationTurnQueueFixture(db);
+    const queue = createPostgresConversationTurnQueue(db, key());
+    const first = await fixture.turn(undefined, "routine_run");
+    const entry = runEntry();
+    expect(await queue.enqueue(first, entry)).toBe("queued");
+    const again = await fixture.turn(first, "routine_run");
+    expect(await queue.enqueue(again, entry)).toBe("duplicate");
+    const rows = await client.query<{ n: number }>(
+      "SELECT count(*)::int AS n FROM conversation_turn_queue WHERE input_id = $1",
+      [entry.inputId],
+    );
+    expect(rows.rows[0]?.n).toBe(1);
+  }, 60_000);
+
+  test("lowering the agent's rollout leaves it queued while the mention beside it ends; an emergency stop of its channel ends it too", async () => {
+    const { client, db } = await database();
+    const fixture = await conversationTurnQueueFixture(db);
+    const queue = createPostgresConversationTurnQueue(db, key());
+    const mention = await fixture.turn();
+    await queue.enqueue(mention, mentionEntry());
+    const run = await fixture.turn(undefined, "routine_run");
+    await queue.enqueue(run, runEntry());
+    const states = async () =>
+      (
+        await client.query<{ id: string; turn: string; queued: string }>(
+          `SELECT t.id, t.state AS turn, q.state AS queued
+           FROM conversation_turns t
+           JOIN conversation_turn_queue q ON q.turn_id = t.id
+           WHERE t.id = ANY($1::uuid[]) ORDER BY q.seq`,
+          [[mention.turn_id, run.turn_id]],
+        )
+      ).rows;
+
+    expect(
+      await endUnstartedAgentTurns(db, run.scope.agent_id, "rollout_lowered"),
+    ).toEqual([mention.turn_id]);
+    expect(await states()).toEqual([
+      { id: mention.turn_id, turn: "no_decision", queued: "ended" },
+      { id: run.turn_id, turn: "running", queued: "queued" },
+    ]);
+
+    await stopChannelConversationTurns(
+      db,
+      {
+        workspaceId: run.scope.workspace_id,
+        agentId: run.scope.agent_id,
+        channelId: "C0QUEUE",
+      },
+      sql`${"T0QUEUE"}`,
+    );
+    expect((await states())[1]).toEqual({
+      id: run.turn_id,
+      turn: "no_decision",
+      queued: "ended",
+    });
+  }, 60_000);
+
+  test("routine_run and scheduled pass their CHECKs, and a value no release knows is still refused", async () => {
+    const { client, db } = await database();
+    const fixture = await conversationTurnQueueFixture(db);
+    const queue = createPostgresConversationTurnQueue(db, key());
+    const run = await fixture.turn(undefined, "routine_run");
+    expect(await queue.enqueue(run, runEntry())).toBe("queued");
+    const stored = await client.query<{ origin: string; priority: string }>(
+      `SELECT t.origin, q.priority_class AS priority
+       FROM conversation_turns t
+       JOIN conversation_turn_queue q ON q.turn_id = t.id
+       WHERE t.id = $1`,
+      [run.turn_id],
+    );
+    expect(stored.rows).toEqual([
+      { origin: "routine_run", priority: "scheduled" },
+    ]);
+    await expect(
+      client.query(
+        "UPDATE conversation_turns SET origin = 'later_source' WHERE id = $1",
+        [run.turn_id],
+      ),
+    ).rejects.toThrow(/conversation_turns_origin_check/);
+    await expect(
+      client.query(
+        "UPDATE conversation_turn_queue SET priority_class = 'later_class' WHERE turn_id = $1",
+        [run.turn_id],
+      ),
+    ).rejects.toThrow(/conversation_turn_queue_priority_check/);
+  }, 60_000);
 });
