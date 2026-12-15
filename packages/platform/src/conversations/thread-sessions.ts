@@ -41,12 +41,15 @@ export type ThreadRoute =
 /** What a message that opens the link's session starts it with. */
 export type ThreadOpening = {
   message: string;
+  /** The session's name; absent for one derived from the message. */
+  title?: string;
   /** The repository the session works in; absent for the release's own. */
   repositoryId?: string;
   shareScope: "private" | "private_channel" | undefined;
   /** The session's parent and the channels its input already asked about. */
   parent: { conversationId: ConversationId; placeObserved?: string[] } | null;
-  origin: SessionOrigin;
+  /** The message behind it; absent when none is, as for a routine's run. */
+  origin?: SessionOrigin;
   /** The terms of a session opened as a task. */
   task?: SessionTask;
   /** The traceparent its first turn links back to: the Slack event's. */
@@ -209,6 +212,7 @@ export function createThreadSessionRouter(deps: {
         body: {
           agent_release_id: link.releaseId,
           message: opening.message,
+          ...(opening.title === undefined ? {} : { title: opening.title }),
           ...(opening.repositoryId === undefined
             ? {}
             : { repository_id: opening.repositoryId }),
@@ -224,7 +228,7 @@ export function createThreadSessionRouter(deps: {
                 ? {}
                 : { placeObserved: opening.parent.placeObserved }),
             }),
-        origin: opening.origin,
+        ...(opening.origin === undefined ? {} : { origin: opening.origin }),
         ...(opening.task === undefined ? {} : { task: opening.task }),
         ...(opening.traceContext === undefined
           ? {}
