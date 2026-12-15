@@ -110,6 +110,9 @@ describe("HttpConversationTurnSource", () => {
           "no_reply",
           "propose_task",
         ],
+        // By name too: a retry's earlier reads go only to a runtime that
+        // says it takes them.
+        takes: ["reads_first"],
       },
     });
   });

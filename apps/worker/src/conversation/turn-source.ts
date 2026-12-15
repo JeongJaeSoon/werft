@@ -2,6 +2,7 @@ import {
   apiErrorResponseSchema,
   CONVERSATION_RUNTIME_ROUTE_PREFIX,
   CONVERSATION_TURN_DECISION_VALUES,
+  CONVERSATION_TURN_TAKES,
   type ConversationDecision,
   type ConversationDecisionToolResponse,
   type ConversationReadTool,
@@ -134,6 +135,9 @@ export class HttpConversationTurnSource implements ConversationTurnSource {
         // What this runtime can parse and offer: a tool past the first four
         // is handed only to a runtime that names it.
         known_decision_tools: CONVERSATION_TURN_DECISION_VALUES,
+        // The turn fields past the first release's this runtime reads: the
+        // control host puts none in a turn for a runtime that names none.
+        takes: CONVERSATION_TURN_TAKES,
       },
       AbortSignal.any([
         signal,

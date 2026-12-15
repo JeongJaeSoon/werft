@@ -159,6 +159,20 @@ export class ConversationTools {
     };
   }
 
+  /**
+   * What `tool` reads for `turn`, asked of the control host as the engine's
+   * own call is, under the turn's lease and on its counts; null when it was
+   * refused or did not arrive.
+   */
+  async readNow(
+    turn: HeldTurn,
+    tool: ConversationReadTool,
+    signal: AbortSignal,
+  ): Promise<string | null> {
+    const answer = await this.ask(turn, tool, signal);
+    return answer.isError ? null : answer.text;
+  }
+
   private async read(
     key: string,
     tool: ConversationReadTool,
@@ -168,6 +182,14 @@ export class ConversationTools {
     if (turn === undefined) {
       return { text: "No turn is running in this session.", isError: true };
     }
+    return this.ask(turn, tool, signal);
+  }
+
+  private async ask(
+    turn: HeldTurn,
+    tool: ConversationReadTool,
+    signal: AbortSignal,
+  ): Promise<Answer> {
     let answer: Awaited<ReturnType<ConversationTurnSource["readTool"]>>;
     try {
       answer = await this.source.readTool(turn, tool, signal);
