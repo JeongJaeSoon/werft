@@ -37,6 +37,7 @@ export const CONVERSATION_TURN_REQUESTER_KIND_VALUES = [
   "slack_bot",
   "operator",
   "agent",
+  "routine",
 ] as const;
 export type ConversationTurnRequesterKind =
   (typeof CONVERSATION_TURN_REQUESTER_KIND_VALUES)[number];
@@ -75,6 +76,10 @@ const knownConversationTurnRequesterSchema = z.discriminatedUnion("kind", [
   // The agent's own turn of an unasked message it stepped in for.
   z
     .object({ kind: z.literal("agent") })
+    .strict(),
+  // A routine's run; which routine stays with the agent's routines.
+  z
+    .object({ kind: z.literal("routine") })
     .strict(),
 ]);
 
