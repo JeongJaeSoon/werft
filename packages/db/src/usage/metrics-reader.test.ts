@@ -15,6 +15,7 @@ import { migrate } from "../migrate.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { MAX_SESSION_COST_USD } from "../schema.ts";
+import { recordSchedulerPass } from "../sessions/index.ts";
 import { readPlatformMetrics } from "./metrics-reader.ts";
 import { createPostgresUsageReader } from "./usage-reader.ts";
 
@@ -771,5 +772,38 @@ describe("seat handovers", () => {
       le: [0, 0, 1, 1, 2, 2],
     });
     expect(seatHandovers.seconds).toBeCloseTo(120, 0);
+  });
+});
+
+describe("scheduler passes", () => {
+  test("null before any pass added itself, then the totals as the pass wrote them", async () => {
+    await client.query("DELETE FROM scheduler_pass_totals");
+    expect((await read()).schedulerPasses).toBeNull();
+
+    await recordSchedulerPass(db as unknown as Database, {
+      durationMs: 2_000,
+      outcome: "more",
+      launches: 4,
+      reconciled: 3,
+      idleStops: 2,
+      workspacesScanned: 6,
+      phaseMs: { reconcile: 250, make_room: 500, fill: 1_000, workspaces: 250 },
+    });
+
+    expect((await read()).schedulerPasses).toMatchObject({
+      completed: 0,
+      more: 1,
+      durationSeconds: 2,
+      launches: 4,
+      reconciled: 3,
+      idleStops: 2,
+      workspacesScanned: 6,
+      phaseSeconds: {
+        reconcile: 0.25,
+        make_room: 0.5,
+        fill: 1,
+        workspaces: 0.25,
+      },
+    });
   });
 });

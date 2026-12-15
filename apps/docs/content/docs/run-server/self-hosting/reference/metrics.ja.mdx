@@ -43,6 +43,14 @@ scrape ごとに DB を読んで集計します。scrape 間隔を短くする�
 | `werft_provider_throttles_total` | counter | `connection`、`model` | provider が呼び出しに混んでいると答えた 429・529・503 の数 |
 | `werft_launch_queue_sessions` | gauge | なし | worker launch を待つセッション数 |
 | `werft_launch_queue_oldest_wait_seconds` | gauge | なし | launch キューで最も長く待つセッションの待ち時間。空なら 0 |
+| `werft_scheduler_pass_duration_seconds` | histogram | `le` | scheduler pass 一回の長さ。bucket は 0.1、0.25、0.5、1、2.5、5、10、20、30、60、180 秒 |
+| `werft_scheduler_passes_total` | counter | `outcome` | scheduler pass の数。`completed`、`more`（時間で起動を打ち切り、列を残した） |
+| `werft_scheduler_pass_launches_total` | counter | なし | pass が起動した worker の数 |
+| `werft_scheduler_pass_reconciled_total` | counter | なし | pass が provider と突き合わせた実行の数の合計 |
+| `werft_scheduler_pass_idle_stops_total` | counter | なし | 待つセッションに場所を渡すため、pass が停止を求めた空き worker の数 |
+| `werft_scheduler_pass_workspaces_scanned_total` | counter | なし | pass が回収のために一覧した作業領域 volume の数の合計。古さに関係なく一覧に入ったものをすべて数えます |
+| `werft_scheduler_pass_phase_seconds_total` | counter | `phase` | pass が段階ごとに使った秒数。`reconcile`（実行の突き合わせ、持ち主のない資源、ネットワーク）、`make_room`（空き worker の停止、park の前倒し、席の引き渡し依頼、譲り依頼）、`fill`（起動）、`workspaces`（volume の回収） |
+| `werft_scheduler_last_pass_end_timestamp_seconds` | gauge | なし | 最後の pass が終わった時刻。DB の時計の Unix 秒 |
 | `werft_sessions_waiting_for_capacity` | gauge | なし | worker Pod は起動したが入れる node がなく、開始を待っているセッション数。Kubernetes が Pod を `Unschedulable` とした場合です。Docker では、daemon が `EXECUTION_NETWORK_LIMIT` 個の worker ネットワークを抱えていて worker を作れないセッションも含みます |
 | `werft_seat_handover_requested_total` | counter | なし | スロットがすべて埋まっているとき、待っている人にスロットを渡すためにバックグラウンド作業を止めるよう伝えた idle worker の数。launch ごとに 1 回数えます。この値から `werft_seat_handover_duration_seconds_count` を引くと、伝えられてもスロットを保持した worker（checkpoint の保存失敗、または止めない設定で起動した worker）と、まだ停止中の worker の数になります |
 | `werft_seat_handover_duration_seconds` | histogram | `le` | 上記 worker のうちスロットを手放したものについて、scheduler の要求からスロットが戻るまでの時間。bucket は 5、15、30、60、120、300 秒 |
@@ -113,6 +121,7 @@ scrape ごとに DB を読んで集計します。scrape 間隔を短くする�
 - **launch キュー**：scheduler が次の pass に worker を起動できるセッションです。scheduler と同じ SQL 条件で数えます。launch 可能な admission、execution 回収・takeover なし、費用・トークン上限以内、restore 再試行時刻を経過、slot を取得した launch なし、が条件です。上限は scheduler と同じ `config.limits` から読みます。待ち時間は `unassigned_sessions.signaled_at` から測ります。
 - **入力キュー**：`queue_messages` のうち、どの worker も取得しておらず、可視時刻を過ぎた入力です。compose の `werft.queue.oldest_age_seconds` と同じ意味です。
 - **空き待ち**：worker Pod の `PodScheduled` 条件が `Unschedulable` であることを scheduler が最初に見た時点から測ります。待つ間、scheduler はその Pod を作り直したり置き換えたりせず、待っていた入力を失敗させることもありません。launch の失敗としては数えないため `recovery_required` にはなりません。15 分たつと scheduler はその Pod を下ろし、実行枠を列に返します。セッションはすでに待っていたセッションの後ろに並び直し、新しい Pod でもう一度試します。この launch は gauge から外れます。scheduler のログには、待ち始めたときに `Execution waiting for capacity; no node has room`（warn）が、Kubernetes が示す理由が変わったときに `Execution still waiting for capacity`（warn）が、枠を返したときに `Execution waited long for a node with room; its slot goes back to the line`（warn）が残ります。終わらない待ちは `werft_sessions_waiting_for_capacity` の短い窓の最大値で知らせます。Kubernetes が示す理由（Pod イベント `FailedScheduling` と同じ文）は `fields.unschedulable_reason` にあります。
+- **scheduler pass**：pass ロックを取って回った pass だけが、終わるときに DB の一行に足します。ロックを取れずに飛ばした pass、DB が止まっている間の pass、180 秒で打ち切られた pass は書かれません。そのときは `time() - werft_scheduler_last_pass_end_timestamp_seconds` が伸びます。10 秒を超えた pass の数は `_count` から `_bucket{le="10"}` を引いた値で、その pass は scheduler のログに `Scheduling pass ran long`（warn）を一行残します。すべての pass の `Scheduling pass completed` に `duration_ms` と `phase_ms` があります。まだどの pass も書いていなければ（古い scheduler を含む）、これらのメトリクスは 0 ではなく series がありません。
 
 chart はアラートルールを含みません。Prometheus ルールの例は[メトリクス収集](/run-server/self-hosting/collect-metrics#5-경보-규칙-예시)にあります。
 
@@ -126,7 +135,7 @@ chart はアラートルールを含みません。Prometheus ルールの例は
 ## label の規則
 
 - セッション id、turn id、利用者 id、API key id、エージェント id、attempt id は label にしません。エージェント別費用は `GET /v1/usage/*` で確認します。
-- `state`・`status`・`admission`・`outcome`・`priced_by`・`kind`・`le` には定義済みの値だけが出ます。
+- `state`・`status`・`admission`・`outcome`・`priced_by`・`kind`・`phase`・`le` には定義済みの値だけが出ます。
 - `code` には `200`・`400`・`401`・`408`・`413`・`429`・`500`・`503`・`other` だけが出ます。それ以外の status は `other` として数えます。
 - `image` はインストール設定の worker イメージ参照です。値の数は、まだセッションが残っているイメージの数に収まります。
 - `connection` はインストール設定の provider 接続名です。値の数は設定した接続の数に収まります。

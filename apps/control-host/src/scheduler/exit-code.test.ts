@@ -59,6 +59,7 @@ const clean: SchedulerRunSummary = {
   terminatedObserved: [],
   terminationsOverdue: 0,
   workspaceScanFailed: false,
+  workspacesScanned: 0,
   workspacesFailed: [],
   workspacesReclaimed: [],
   workspacesUnresolved: [],

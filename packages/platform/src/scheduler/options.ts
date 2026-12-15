@@ -443,6 +443,11 @@ export type SchedulerRunSummary = {
    * judgement, so the exit code carries it.
    */
   workspaceScanFailed: boolean;
+  /**
+   * Workspaces the backend listed, every one of them, young or not. The
+   * sessions of the old enough ones go to the store in one query.
+   */
+  workspacesScanned: number;
   /** Workspaces whose removal threw; neither reclaimed nor deliberately kept. */
   workspacesFailed: string[];
   /** Workspaces of finished sessions, reclaimed by this pass. */

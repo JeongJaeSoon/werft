@@ -34,6 +34,8 @@ import {
 } from "../schema.ts";
 import {
   actionableOfSession,
+  readSchedulerPassTotals,
+  type SchedulerPassTotals,
   SETTLED_TURN_STATUSES,
 } from "../sessions/index.ts";
 import { INSTALLATION_STORAGE_SCOPE } from "../sessions/input-limits.ts";
@@ -151,6 +153,8 @@ export type PlatformMetricsSnapshot = {
     seconds: number;
     le: number[];
   };
+  /** Null before any scheduler pass added itself, as under an older scheduler. */
+  schedulerPasses: SchedulerPassTotals | null;
 };
 
 /**
@@ -197,6 +201,7 @@ export async function readPlatformMetrics(
     storageUsedBytes,
     providerThrottles,
     seatHandovers,
+    schedulerPasses,
   ] = await Promise.all([
     readSessions(db),
     readSettledTurns(db, options.buckets),
@@ -213,6 +218,7 @@ export async function readPlatformMetrics(
     readStorageUsed(db),
     readProviderThrottles(db),
     readSeatHandovers(db),
+    readSchedulerPassTotals(db),
   ]);
   return {
     sessions: sessionRows,
@@ -233,6 +239,7 @@ export async function readPlatformMetrics(
     },
     providerThrottles,
     seatHandovers,
+    schedulerPasses,
   };
 }
 

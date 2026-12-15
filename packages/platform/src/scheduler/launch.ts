@@ -834,8 +834,8 @@ async function startOf(
   return "launched";
 }
 
-/** Step 3: fill free slots. */
-export async function fillSlots(ctx: PassContext): Promise<void> {
+/** Step 3: fill free slots. Returns the ms spent making room at its end. */
+export async function fillSlots(ctx: PassContext): Promise<number> {
   const { backend, lock, logger, now, options, store, summary } = ctx;
   // Read once, before anything is reserved: a pass that cannot read it
   // launches nothing rather than order the line by a threshold nobody chose.
@@ -1090,6 +1090,7 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
     free,
     launchableBlocked: blocked,
   };
+  const roomFrom = now().getTime();
   // The cheapest room first: an idle worker, then a turn that only waits on
   // a person. Each counts what the one before is already getting back.
   const stopping =
@@ -1117,4 +1118,5 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
   // Last, after the cheaper ways to a slot: what an idle worker, a parking
   // turn or a handover gives back counts as room on its way.
   await requestYields(ctx, line);
+  return Math.max(0, now().getTime() - roomFrom);
 }

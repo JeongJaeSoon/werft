@@ -103,6 +103,11 @@ export {
   waitedSinceCapacityWait,
 } from "./room-wait.ts";
 export {
+  readSchedulerPassTotals,
+  recordSchedulerPass,
+  type SchedulerPassTotals,
+} from "./scheduler-pass-totals.ts";
+export {
   sessionCallTarget,
   sessionCallTargetOf,
   sessionConnectionId,
