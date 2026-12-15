@@ -108,6 +108,17 @@ export const agentConversationsKo = {
   "agent.conversations.proposal.result.expired": "만료됨",
   "agent.conversations.proposal.result.completed": "완료됨",
   "agent.conversations.proposal.result.failed": "실패함",
+  "agent.conversations.proposal.start": "시작",
+  "agent.conversations.proposal.start.started": "작업을 시작했습니다.",
+  "agent.conversations.proposal.start.already_started": "이미 시작되었습니다.",
+  "agent.conversations.proposal.start.expired":
+    "만료됨: 기한이 지나 시작하지 않았습니다.",
+  "agent.conversations.proposal.start.refused":
+    "이 채널에서 작업을 요청할 권한이 없어 시작하지 않았습니다.",
+  "agent.conversations.proposal.start.unavailable":
+    "지금은 시작할 수 없습니다.",
+  "agent.conversations.proposal.start.unlinked":
+    "Slack 계정을 연결해야 시작할 수 있습니다.",
   "agent.conversations.detail.body.loading":
     "Slack에서 글을 불러오는 중입니다. 잠시 뒤 다시 엽니다.",
   "agent.conversations.detail.body.not_loaded":
@@ -232,6 +243,16 @@ export const agentConversationsEn: Record<
   "agent.conversations.proposal.result.expired": "Expired",
   "agent.conversations.proposal.result.completed": "Completed",
   "agent.conversations.proposal.result.failed": "Failed",
+  "agent.conversations.proposal.start": "Start",
+  "agent.conversations.proposal.start.started": "Task started.",
+  "agent.conversations.proposal.start.already_started": "Already started.",
+  "agent.conversations.proposal.start.expired":
+    "Expired: past its time, so it did not start.",
+  "agent.conversations.proposal.start.refused":
+    "You may not ask for a task in this channel, so it did not start.",
+  "agent.conversations.proposal.start.unavailable": "It cannot start now.",
+  "agent.conversations.proposal.start.unlinked":
+    "Link your Slack account to start it.",
   "agent.conversations.detail.body.loading":
     "Loading the message from Slack. Open it again shortly.",
   "agent.conversations.detail.body.not_loaded":
@@ -356,6 +377,17 @@ export const agentConversationsJa: Record<
   "agent.conversations.proposal.result.expired": "期限切れ",
   "agent.conversations.proposal.result.completed": "完了",
   "agent.conversations.proposal.result.failed": "失敗",
+  "agent.conversations.proposal.start": "開始",
+  "agent.conversations.proposal.start.started": "作業を開始しました。",
+  "agent.conversations.proposal.start.already_started":
+    "すでに開始されています。",
+  "agent.conversations.proposal.start.expired":
+    "期限切れ: 期限が過ぎたため開始しませんでした。",
+  "agent.conversations.proposal.start.refused":
+    "このチャンネルで作業を依頼する権限がないため開始しませんでした。",
+  "agent.conversations.proposal.start.unavailable": "今は開始できません。",
+  "agent.conversations.proposal.start.unlinked":
+    "開始するには Slack アカウントの連携が必要です。",
   "agent.conversations.detail.body.loading":
     "Slackからメッセージを読み込み中です。少し後でもう一度開いてください。",
   "agent.conversations.detail.body.not_loaded":

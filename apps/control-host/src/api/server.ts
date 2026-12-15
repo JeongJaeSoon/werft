@@ -249,7 +249,7 @@ import {
   wireSlackBot,
   wireSlackChannels,
   wireSlackConfig,
-  wireSlackInteractions,
+  wireSlackPresses,
   wireSlackServices,
   wireSlackSessionPlace,
 } from "../wiring/slack-api.ts";
@@ -374,7 +374,7 @@ import { endpointProblem } from "./oidc/provider-http.ts";
 import { oneHostOutbound, outboundUnder } from "./outbound-http.ts";
 import {
   internalRouteOriginFromEnv,
-  packagesMinReleaseAgeDaysFromEnv,
+  packagesMinReleaseAgeDaysOf,
 } from "./packages-config.ts";
 import { PasswordChecks } from "./password-checks.ts";
 import { createApiPool, createProbePool } from "./pool.ts";
@@ -1581,7 +1581,6 @@ const githubSettings = createGitHubSettingsService({
   installations: githubInstallations,
 });
 const githubPackagesConfig = githubPackagesConfigFromEnv(process.env);
-const packagesMinReleaseAgeDays = packagesMinReleaseAgeDaysFromEnv(process.env);
 const githubPackagesStore = createPostgresGitHubPackagesStore(db, secretKey);
 const githubPackages = createGitHubPackagesService({
   authorization,
@@ -2044,7 +2043,7 @@ const workers = createWorkerGateway({
           tools: werftMcpToolNames(werftMcpServerParts),
         },
       }),
-  packagesMinReleaseAgeDays,
+  packagesMinReleaseAgeDays: packagesMinReleaseAgeDaysOf(installationConfig),
   packagesSwitch: (sessionId) => sessionPackagesSwitch(db, sessionId),
   githubPackages: {
     store: githubPackagesStore,
@@ -2229,7 +2228,7 @@ const auth = {
   passwords,
   logger,
 };
-const slackInteractions = wireSlackInteractions({
+const slackPresses = wireSlackPresses({
   secrets: slackSecretStore,
   signingSecrets: slackSigningSecrets,
   gate: slackEventsGateOf(installationConfig),
@@ -2241,7 +2240,6 @@ const slackInteractions = wireSlackInteractions({
   pending: pendingRequests,
   sessions,
   tasks: createTaskClose({ authorization, closes: taskCloses }),
-  outbox: createPostgresSlackOutboxStore(db),
   consoleOrigin,
   logger,
 });
@@ -2259,7 +2257,7 @@ const app = createApiApp({
     registerPublicAuthRoutes(router, auth);
     registerSlackEventRoutes(router, { events: slackEvents, logger });
     registerSlackInteractionRoutes(router, {
-      interactions: slackInteractions,
+      interactions: slackPresses.interactions,
       logger,
     });
     // Signature checked, then 202; a push wakes the checks of the skill
@@ -2401,6 +2399,7 @@ const app = createApiApp({
     egressDenialRoutes({ db, authorization })(router);
     sessionCleanupRoutes({ db, authorization })(router);
     conversationConsole(router);
+    slackPresses.proposalStartRoutes(router);
     agentSettings(router);
     registerSlackInstructionsHeadRoutes(router, slackInstructionsHead);
     registerSlackChannelRoutes(router, { service: slackChannels, logger });

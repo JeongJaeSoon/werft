@@ -168,6 +168,102 @@ describe("carryInstallationConfig", () => {
     expect(memory.saved).toEqual({});
   });
 
+  test("the Slack waits and the package age are carried in as their roles read them, up to each range's ends", async () => {
+    for (const [env, saved] of [
+      [
+        {
+          SLACK_ROLE_INPUT_HOLD_SEC: "1",
+          SLACK_ROLE_TASK_REPLY_WAIT_SEC: "0",
+          PACKAGES_MIN_RELEASE_AGE_DAYS: "0",
+        },
+        {
+          slack_input_hold_sec: 1,
+          slack_task_reply_wait_sec: 0,
+          packages_min_release_age_days: 0,
+        },
+      ],
+      [
+        {
+          SLACK_ROLE_INPUT_HOLD_SEC: "86400",
+          SLACK_ROLE_TASK_REPLY_WAIT_SEC: "3600",
+          PACKAGES_MIN_RELEASE_AGE_DAYS: "3650",
+        },
+        {
+          slack_input_hold_sec: 86_400,
+          slack_task_reply_wait_sec: 3600,
+          packages_min_release_age_days: 3650,
+        },
+      ],
+      // The slack role read a number with `Number`; the API took one to
+      // four digits around blanks.
+      [
+        {
+          SLACK_ROLE_INPUT_HOLD_SEC: "1.2e3",
+          SLACK_ROLE_TASK_REPLY_WAIT_SEC: " 45 ",
+          PACKAGES_MIN_RELEASE_AGE_DAYS: " 0014 ",
+        },
+        {
+          slack_input_hold_sec: 1200,
+          slack_task_reply_wait_sec: 45,
+          packages_min_release_age_days: 14,
+        },
+      ],
+    ] as const) {
+      const memory = memoryStore();
+      const { warnings } = await carryInstallationConfig(env, memory.store);
+      expect(memory.saved).toEqual(saved);
+      expect(warnings).toEqual(
+        [
+          "SLACK_ROLE_INPUT_HOLD_SEC",
+          "SLACK_ROLE_TASK_REPLY_WAIT_SEC",
+          "PACKAGES_MIN_RELEASE_AGE_DAYS",
+        ].map(carried),
+      );
+    }
+  });
+
+  test("an empty Slack wait, or a blank package age, is unset, as Compose and the API read it", async () => {
+    const memory = memoryStore();
+    expect(
+      await carryInstallationConfig(
+        {
+          SLACK_ROLE_INPUT_HOLD_SEC: "",
+          SLACK_ROLE_TASK_REPLY_WAIT_SEC: "",
+          PACKAGES_MIN_RELEASE_AGE_DAYS: "  ",
+        },
+        memory.store,
+      ),
+    ).toEqual({ warnings: [] });
+    expect(memory.saved).toEqual({});
+  });
+
+  test("a saved Slack wait or package age wins over its old variable", async () => {
+    const memory = memoryStore({
+      slack_input_hold_sec: 600,
+      slack_task_reply_wait_sec: 5,
+      packages_min_release_age_days: 3,
+    });
+    expect(
+      await carryInstallationConfig(
+        {
+          SLACK_ROLE_INPUT_HOLD_SEC: "7200",
+          SLACK_ROLE_TASK_REPLY_WAIT_SEC: "60",
+          PACKAGES_MIN_RELEASE_AGE_DAYS: "14",
+        },
+        memory.store,
+      ),
+    ).toEqual({
+      warnings: [
+        "Ignored removed settings: SLACK_ROLE_INPUT_HOLD_SEC, SLACK_ROLE_TASK_REPLY_WAIT_SEC, PACKAGES_MIN_RELEASE_AGE_DAYS",
+      ],
+    });
+    expect(memory.saved).toEqual({
+      slack_input_hold_sec: 600,
+      slack_task_reply_wait_sec: 5,
+      packages_min_release_age_days: 3,
+    });
+  });
+
   test("a saved trace content mode wins over TRACE_CONTENT_MODE", async () => {
     const memory = memoryStore({ trace_content_mode: "metadata" });
     expect(
@@ -390,6 +486,23 @@ describe("carryInstallationConfig", () => {
       "1073741825",
     ],
     ["TRACE_MAX_BYTES_PER_TRACE", "trace_bytes_per_trace", "1073741825"],
+    // The slack role stopped on these; a blank one too, only "" was unset.
+    ["SLACK_ROLE_INPUT_HOLD_SEC", "slack_input_hold_sec", "0"],
+    ["SLACK_ROLE_INPUT_HOLD_SEC", "slack_input_hold_sec", "1.5"],
+    ["SLACK_ROLE_INPUT_HOLD_SEC", "slack_input_hold_sec", "  "],
+    ["SLACK_ROLE_TASK_REPLY_WAIT_SEC", "slack_task_reply_wait_sec", "-1"],
+    ["SLACK_ROLE_TASK_REPLY_WAIT_SEC", "slack_task_reply_wait_sec", "30s"],
+    ["SLACK_ROLE_TASK_REPLY_WAIT_SEC", "slack_task_reply_wait_sec", "\t"],
+    // Past the console's range, though the slack role's parser had no top.
+    ["SLACK_ROLE_INPUT_HOLD_SEC", "slack_input_hold_sec", "86401"],
+    ["SLACK_ROLE_TASK_REPLY_WAIT_SEC", "slack_task_reply_wait_sec", "3601"],
+    // The API stopped on these: one to four digits, 3650 at most.
+    ["PACKAGES_MIN_RELEASE_AGE_DAYS", "packages_min_release_age_days", "-1"],
+    ["PACKAGES_MIN_RELEASE_AGE_DAYS", "packages_min_release_age_days", "1.5"],
+    ["PACKAGES_MIN_RELEASE_AGE_DAYS", "packages_min_release_age_days", "7d"],
+    ["PACKAGES_MIN_RELEASE_AGE_DAYS", "packages_min_release_age_days", "+7"],
+    ["PACKAGES_MIN_RELEASE_AGE_DAYS", "packages_min_release_age_days", "00007"],
+    ["PACKAGES_MIN_RELEASE_AGE_DAYS", "packages_min_release_age_days", "3651"],
     // The proxy refused to start on an entry with no port.
     [
       "EGRESS_PACKAGES_REDIRECT_ALLOWLIST",

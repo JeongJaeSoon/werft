@@ -452,10 +452,12 @@ import {
   startProviderLoginResponseSchema,
   startSlackInstallResponseSchema,
   startSlackLinkResponseSchema,
+  startTaskProposalResponseSchema,
   startWorkspaceMcpOAuthResponseSchema,
   submitPullRequestReviewRequestSchema,
   submitPullRequestReviewResponseSchema,
   takeOverSessionRequestSchema,
+  taskProposalParamsSchema,
   teamBudgetLimitResponseSchema,
   teamChangeResponseSchema,
   teamDetailSchema,
@@ -517,6 +519,12 @@ import {
   EXECUTION_QUEUE_WINDOW_SEC,
   executionQueueFlowSchema,
 } from "@werft-ai/contracts/execution-queue";
+import {
+  cancelFollowUpResponseSchema,
+  followUpParamsSchema,
+  listFollowUpsQuerySchema,
+  listFollowUpsResponseSchema,
+} from "@werft-ai/contracts/follow-ups-api";
 import { z } from "zod";
 import {
   API_INFO_DESCRIPTION,
@@ -544,6 +552,7 @@ const requestComponents = {
   ListApiKeysQuery: listApiKeysQuerySchema,
   ListTeamsQuery: listTeamsQuerySchema,
   ListConversationTurnsQuery: listConversationTurnsQuerySchema,
+  ListFollowUpsQuery: listFollowUpsQuerySchema,
   ListSessionEgressDenialsQuery: listSessionEgressDenialsQuerySchema,
   ListEgressDenialSummariesQuery: listEgressDenialSummariesQuerySchema,
   ListEgressAllowRequestsQuery: listEgressAllowRequestsQuerySchema,
@@ -971,6 +980,9 @@ const responseComponents = {
   GetSlackJudgmentsResponse: getSlackJudgmentsResponseSchema,
   ListConversationTurnsResponse: listConversationTurnsResponseSchema,
   ReadConversationTurnResponse: readConversationTurnResponseSchema,
+  ListFollowUpsResponse: listFollowUpsResponseSchema,
+  CancelFollowUpResponse: cancelFollowUpResponseSchema,
+  StartTaskProposalResponse: startTaskProposalResponseSchema,
   ListDmTopicsResponse: listDmTopicsResponseSchema,
   ReadDmTopicResponse: readDmTopicResponseSchema,
   PostDmMessageRequest: postDmMessageRequestSchema,
@@ -8324,6 +8336,113 @@ export const API_ROUTE_DECLARATIONS = [
     errors: [401, 403, 404, 503],
   },
   {
+    method: "post",
+    path: "/v1/agents/{id}/task-proposals/{proposal_id}/start",
+    operationId: "startTaskProposal",
+    tag: "Agents",
+    summary: "Start a task the agent proposed, as its requester",
+    description:
+      "Presses the proposal's [Start] as the caller's own Slack account linked in the proposal's Slack team, as if they had pressed it in its thread: the same judgment makes the caller the task's requester (their linked account, `task.spawn`, a private channel's membership), the proposal starts once whoever presses it in Slack or here, and one past its time does not start. `result` is `started`, `already_started` (someone started it first; nothing opens), `expired`, `refused` (the caller may not ask for a task there) or `unavailable` (it cannot start now). A refusal or a task that did not open is also told to the caller in Slack, as a press there is; a line that cannot be sent changes no result. With no active Slack account of the caller's linked in that team nothing is pressed: `result` is `refused` and `reason` `unlinked`; `reason` is null otherwise. The proposal's id is the `proposal.id` of GET /v1/agents/{id}/conversation-turns/{turn_id}. Its readers only (admins and the agent's admins); a proposal of another agent's, or none, answers 404. API keys are refused.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "StartTaskProposalResponse",
+      description: "What the press came to.",
+      example: { result: "started", reason: null },
+    },
+    errors: [401, 403, 404, 503],
+    idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/agents/{id}/follow-ups",
+    operationId: "listAgentFollowUps",
+    tag: "Agents",
+    summary: "The follow-ups the agent set in its threads, newest first",
+    description:
+      "The follow-ups the agent's conversation turns set: each a line to look at a Slack thread again at `due_at`, one pending per thread. Newest `created_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100); pass `next_cursor` back as `cursor`, null on the last page, and a cursor that does not decode answers 400. `state` keeps those still `pending` or those `ended` (`woken`, `cancelled`, `replaced` by another set in its thread, or `dropped` with its `end_reason`); without it, both. Each says when it was set, when it wakes and when it ended, who asked first (`asked_by`: a Werft user with `user_id`, or `slack_user` with no Slack id), who cancelled it from the console (`ended_by_user_id`), the turn that set it and the turn it woke, and its Slack thread with a `url`. `note` is what the agent wrote it would check, kept only while pending; when `withheld` is true the note is not the caller's to see and is null. Whoever may see the agent reads the follow-ups of the conversations they may view, notes included; the agent's admins and the workspace's admins read every one, a private channel's (or one no binding calls public) with its note withheld unless they are a member now. `pending_count` counts the pending follow-ups the caller sees, whatever the page holds. Whoever may not see the agent gets 404. Signed in; API keys are refused. It changes nothing.",
+    auth: "session",
+    query: "ListFollowUpsQuery",
+    success: {
+      status: 200,
+      schema: "ListFollowUpsResponse",
+      description: "A page of the agent's follow-ups the caller may see.",
+      example: {
+        items: [
+          {
+            id: "019a0000-0000-7000-8000-0000000000f1",
+            state: "pending",
+            end_reason: null,
+            due_at: "2026-11-25T00:00:00.000Z",
+            created_at: "2026-11-24T00:00:09.000Z",
+            ended_at: null,
+            asked_by: {
+              kind: "user",
+              user_id: "019a0000-0000-7000-8000-0000000000a1",
+            },
+            ended_by_user_id: null,
+            armed_turn_id: "019a0000-0000-7000-8000-0000000000c1",
+            woken_turn_id: null,
+            slack_thread: {
+              team_id: "T0123456",
+              channel_id: "C0123456",
+              thread_ts: "1763942400.000100",
+              url: "https://slack.com/archives/C0123456/p1763942400000100",
+            },
+            note: "Check whether the pull request merged",
+            withheld: false,
+          },
+        ],
+        next_cursor: null,
+        pending_count: 1,
+      },
+    },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/agents/{id}/follow-ups/{follow_up_id}/cancel",
+    operationId: "cancelAgentFollowUp",
+    tag: "Agents",
+    summary: "Cancel a pending follow-up",
+    description:
+      "Cancels the follow-up: it ends `cancelled` with `end_reason` `cancelled_by_person`, its note cleared, and does not wake. Those with `routine.manage` on the agent may cancel any of its follow-ups, and the person who asked first (`asked_by.user_id`) their own; anyone else who may see the agent gets 403, and whoever may not, or a follow-up of another agent or none, 404. Writes a `cancel_follow_up` receipt on the agent. Two cancels at once end it once: a follow-up that had ended already, however it ended, is returned as it is with `receipt_id` null and nothing written. Signed in; API keys are refused.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "CancelFollowUpResponse",
+      description: "Cancelled; the receipt, or null when it had ended already.",
+      example: {
+        follow_up: {
+          id: "019a0000-0000-7000-8000-0000000000f1",
+          state: "cancelled",
+          end_reason: "cancelled_by_person",
+          due_at: "2026-11-25T00:00:00.000Z",
+          created_at: "2026-11-24T00:00:09.000Z",
+          ended_at: "2026-11-24T01:00:00.000Z",
+          asked_by: {
+            kind: "user",
+            user_id: "019a0000-0000-7000-8000-0000000000a1",
+          },
+          ended_by_user_id: "019a0000-0000-7000-8000-0000000000a1",
+          armed_turn_id: "019a0000-0000-7000-8000-0000000000c1",
+          woken_turn_id: null,
+          slack_thread: {
+            team_id: "T0123456",
+            channel_id: "C0123456",
+            thread_ts: "1763942400.000100",
+            url: "https://slack.com/archives/C0123456/p1763942400000100",
+          },
+          note: null,
+          withheld: false,
+        },
+        receipt_id: EXAMPLE_RECEIPT_ID,
+      },
+    },
+    errors: [401, 403, 404, 503],
+    idempotent: false,
+  },
+  {
     method: "get",
     path: "/v1/agents/{id}/dm/topics",
     operationId: "listDmTopics",
@@ -12077,6 +12196,12 @@ function paramsSchemaFor(path: string): z.ZodObject {
   }
   if (path === "/v1/agents/{id}/conversation-turns/{turn_id}") {
     return conversationTurnParamsSchema;
+  }
+  if (path === "/v1/agents/{id}/follow-ups/{follow_up_id}/cancel") {
+    return followUpParamsSchema;
+  }
+  if (path === "/v1/agents/{id}/task-proposals/{proposal_id}/start") {
+    return taskProposalParamsSchema;
   }
   if (path.startsWith("/v1/agents/{id}")) return agentIdParamsSchema;
   if (path.startsWith("/v1/routines/{id}")) return routineIdParamsSchema;

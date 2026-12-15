@@ -153,11 +153,10 @@ describe("control host executable", () => {
     async () => {
       const once = await run(["slack", "--once"], {
         DATABASE_URL: "postgres://nobody@127.0.0.1:1/none",
-        PLATFORM_SECRET_KEY: "ab".repeat(32),
-        SLACK_ROLE_INPUT_HOLD_SEC: "0",
+        PLATFORM_SECRET_KEY: "abc",
       });
       expect(once.exitCode).not.toBe(0);
-      expect(once.stderr).toContain("SLACK_ROLE_INPUT_HOLD_SEC");
+      expect(once.stderr).toContain("PLATFORM_SECRET_KEY");
     },
     TIMEOUT_MS,
   );
