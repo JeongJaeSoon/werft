@@ -108,7 +108,7 @@ describe("a chain of woken turns", () => {
     expect(followUpChainTimes([quiet, quiet, person, quiet])).toBe(1);
   });
 
-  test("a woken turn sets the next one; the same shape a third time waits for a person", () => {
+  test("a woken turn sets the next one; the same shape a third time waits for a person, never a person's call", () => {
     expect(WOKEN_TURN_REARM).toEqual({ waitsForPersonAt: 3 });
     expect(
       followUpSetting({ ...woken, thread: [person, quiet, quiet] }),
@@ -121,6 +121,9 @@ describe("a chain of woken turns", () => {
         ...woken,
         thread: [quiet, quiet, quiet, person],
       }),
+    ).toEqual({ outcome: "set" });
+    expect(
+      followUpSetting({ ...call, thread: [person, quiet, quiet, quiet] }),
     ).toEqual({ outcome: "set" });
   });
 
