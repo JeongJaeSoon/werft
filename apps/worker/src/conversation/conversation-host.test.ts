@@ -901,14 +901,18 @@ describe("the beats that keep a held turn's lease", () => {
     expect(gap).toBeLessThan(2_500);
   }, 10_000);
 
-  test("a turn taken is told at once, not an interval later", async () => {
-    const turn = turnOf();
+  test("a turn taken is told at once, not an interval later, also one taken an instant after a beat", async () => {
+    const [first, second] = [turnOf(), turnOf()];
     const h = harness({
-      script: [turn],
+      // One at a time: the second is taken after the first's beat went out.
+      script: [first, second],
+      room: 1,
       // Far past the test's own time limit: only a beat sent at once is seen.
       beatIntervalMs: 60_000,
-      run: async () => {
-        await until(() => h.beats.length >= 1);
+      run: async (turn) => {
+        await until(() =>
+          h.beats.some((beat) => ids(beat).includes(turn.turn_id)),
+        );
         return { outcome: "completed", text: ANSWER };
       },
     });
@@ -916,7 +920,8 @@ describe("the beats that keep a held turn's lease", () => {
     await h.host.run();
 
     expect(h.beats).toEqual([
-      [{ turn_id: turn.turn_id, lease_id: turn.lease_id }],
+      [{ turn_id: first.turn_id, lease_id: first.lease_id }],
+      [{ turn_id: second.turn_id, lease_id: second.lease_id }],
     ]);
   });
 
