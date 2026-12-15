@@ -202,7 +202,10 @@ export {
   expireEgressDenials,
   recordEgressDenial,
 } from "./sessions/egress-denials.ts";
-export { createPostgresEgressDestinationStore } from "./sessions/egress-destinations.ts";
+export {
+  createPostgresEgressDestinationStore,
+  type EgressAllowlistCarry,
+} from "./sessions/egress-destinations.ts";
 export {
   createPostgresEgressForwardBinding,
   createPostgresEgressForwardRead,

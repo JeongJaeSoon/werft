@@ -173,8 +173,11 @@ const recordOf = (row: Row): EgressDestinationRecord => ({
  * No installation setting reads it: an unknown key is passed over.
  */
 export const EGRESS_ALLOWLIST_CARRIED_KEY = "egress_allowlist_carried";
+/** The same for the API's carry of EGRESS_PRIVATE_ALLOWLIST at its start. */
+export const EGRESS_PRIVATE_ALLOWLIST_CARRIED_KEY =
+  "egress_private_allowlist_carried";
 
-/** What migrate's carry of the installation's EGRESS_ALLOWLIST did. */
+/** What a carry of one of the installation's forward lists did. */
 export type EgressAllowlistCarry =
   | { outcome: "carried"; workspaces: number; added: number }
   | { outcome: "already_carried" }
@@ -400,20 +403,27 @@ export function createPostgresEgressDestinationStore(db: Database) {
     },
 
     /**
-     * Migrate's one carry of the installation's EGRESS_ALLOWLIST: every
-     * entry, as a public address of the whole workspace, into every
-     * workspace there is, each with a receipt by `env_import`. The setting
-     * it leaves stops a second carry, so a row an admin took away stays
-     * away. With no workspace yet it leaves none, and a later migrate
-     * carries. Entries arrive as the proxy keeps them: a lower case host
-     * without brackets or a trailing dot.
+     * One carry of an installation's forward list: migrate's of
+     * EGRESS_ALLOWLIST as public addresses, the API's of
+     * EGRESS_PRIVATE_ALLOWLIST as private ones. Every entry, as an address
+     * of the whole workspace, into every workspace there is, each with a
+     * receipt by `env_import`. The setting it leaves, one per list, stops a
+     * second carry, so a row an admin took away stays away. With no
+     * workspace yet it leaves none, and a later start carries. Entries arrive
+     * as the proxy kept them: a lower case host without brackets or a
+     * trailing dot.
      */
     carryEnvAllowlist(
       entries: readonly { host: string; port: number }[],
+      network: "public" | "private" = "public",
     ): Promise<EgressAllowlistCarry> {
       if (entries.length === 0) {
         throw new Error("an empty allowlist carries nothing");
       }
+      const carriedKey =
+        network === "public"
+          ? EGRESS_ALLOWLIST_CARRIED_KEY
+          : EGRESS_PRIVATE_ALLOWLIST_CARRIED_KEY;
       return db.transaction(async (tx) => {
         // Queued with the installation settings' saves and imports.
         await tx.execute(
@@ -422,7 +432,7 @@ export function createPostgresEgressDestinationStore(db: Database) {
         const [carried] = await tx
           .select({ key: installationConfig.key })
           .from(installationConfig)
-          .where(eq(installationConfig.key, EGRESS_ALLOWLIST_CARRIED_KEY));
+          .where(eq(installationConfig.key, carriedKey));
         if (carried !== undefined) return { outcome: "already_carried" };
         const all = await tx.select({ id: workspaces.id }).from(workspaces);
         if (all.length === 0) return { outcome: "no_workspace" };
@@ -437,14 +447,14 @@ export function createPostgresEgressDestinationStore(db: Database) {
               workspaceId,
               host: entry.host,
               port: entry.port,
-              network: "public" as const,
+              network,
               source: "env_import" as const,
             })),
           );
           for (const row of inserted.map((one) => ({
             ...one,
             agentId: null,
-            network: "public" as const,
+            network,
           }))) {
             await insertReceipt(
               tx,
@@ -465,7 +475,7 @@ export function createPostgresEgressDestinationStore(db: Database) {
           added += inserted.length;
         }
         await tx.insert(installationConfig).values({
-          key: EGRESS_ALLOWLIST_CARRIED_KEY,
+          key: carriedKey,
           value: { workspaces: all.length, added },
         });
         return { outcome: "carried", workspaces: all.length, added };

@@ -105781,7 +105781,7 @@
           "Workspace settings"
         ],
         "summary": "Network access: the workspace's allowed addresses",
-        "description": "Workspace owners and admins signed in to the console as a person; anyone else, and any API key, is 403. The host:port addresses the workspace's agents may reach without a credential, for the whole workspace (`agent_id` null) or one agent. `source` `env_import` marks one migrate carried from the installation's `EGRESS_ALLOWLIST`: removing it here closes it only once the operator takes it out there too.\n\n**Auth:** cookie session only; no scope.",
+        "description": "Workspace owners and admins signed in to the console as a person; anyone else, and any API key, is 403. The host:port addresses the workspace's agents may reach without a credential, for the whole workspace (`agent_id` null) or one agent. `source` `env_import` marks one carried once from the installation's `EGRESS_ALLOWLIST` or `EGRESS_PRIVATE_ALLOWLIST`, which nothing reads now: removing it here closes it.\n\n**Auth:** cookie session only; no scope.",
         "security": [
           {
             "cookieSession": []

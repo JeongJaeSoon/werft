@@ -39,10 +39,11 @@ spec:
           env:
             {{- include "ap.secretEnv" (dict "root" . "key" "DATABASE_URL") | nindent 12 }}
             {{- include "ap.carriedSettingsEnv" . | nindent 12 }}
-            # Carried once into every workspace's allowed addresses; the
-            # proxy still reads it in this release.
+            # Carried once into every workspace's allowed addresses; read by
+            # nothing else. Handed one release more for an installation that
+            # skipped the release that carried it.
             - name: EGRESS_ALLOWLIST
-              value: {{ .Values.config.egress.allowlist | quote }}
+              value: {{ .Values.config.egress.allowlist | default "" | quote }}
             # Carried no more, nor read by the proxy (its extraEnv wins
             # here): passed one release more so migrate names it as ignored.
             - name: EGRESS_PACKAGES_REDIRECT_ALLOWLIST

@@ -163,6 +163,19 @@ SDK が上がるとイメージ搭載のランタイムバージョンが変わ�
 - **api を egress proxy より先に、または同時に上げます。** `v0.6.13` より前の api は grant に一覧を載せないため、その api につながるこのリリースの proxy はどこにも追跡しません。
 - 値が残っていると migrate のログと egress proxy の起動ログに `Ignored removed settings: EGRESS_PACKAGES_REDIRECT_ALLOWLIST` が出ます。Compose の env と Helm の `config.egress.packagesRedirectAllowlist` から消します。release の compose ファイルはこの警告のため、migrate にだけその名前をもう一版渡します。
 
+<a id="egress-proxy가-forward-목록-둘을-버리는-릴리스" />
+#### egress proxy が forward 一覧の二つを捨てるリリース
+
+このリリースの egress proxy は `EGRESS_ALLOWLIST`・`EGRESS_PRIVATE_ALLOWLIST` を読みません。worker が API に問い合わせずに届くのは `WORKER_GATEWAY_URL` のホストとポート、そして値があるときの `TRACE_INGEST_URL` のホストとポートだけで、それ以外の forward 接続はワークスペースの[許可するアドレス](/agents/network-access)でだけ開きます。migration はありません。
+
+- **egress proxy は `WORKER_GATEWAY_URL` がないと起動しません。** release の compose ファイルと chart はすでに渡しています。自前の Compose ファイルで egress proxy を起動するインストールは、その `environment` に `WORKER_GATEWAY_URL: ${WORKER_GATEWAY_URL:-http://api:3200}` を加えます。api をホストで起動する場合は `.env` に `WORKER_GATEWAY_URL=http://host.docker.internal:3200` を書きます。
+- **`EGRESS_PRIVATE_ALLOWLIST` は api の起動時に一度、すべてのワークスペースのプライベート許可アドレスへ移します。** 移した行はすべてのエージェントにかかり、出どころは `env_import` です。古い一覧がインストール全体にかかっていたのと同じ範囲です。worker gateway(`WORKER_GATEWAY_URL` と古い既定値 `api:3200`・`host.docker.internal:3200`)は黙って外します。コンソールがプライベートアドレスとして受け付けない項目(loopback、インストール自身のアドレス、解決できない名前や公開アドレスに解決される名前)は移さず、ログには何番目の項目かだけを残します。一度移したあとは二度と移さないため、コンソールで消したアドレスは戻りません。
+- **OTLP トレースを有効にしたインストールは特にすることはありません。** これまで `EGRESS_PRIVATE_ALLOWLIST` に入れて開いていた trace ingest(`api:4319` など)は proxy が `TRACE_INGEST_URL` で開きます。release の compose ファイルと chart(`api.extraEnv`)が proxy に同じ値を渡します。自前の Compose ファイルで egress proxy を起動するインストールは、その `environment` に `TRACE_INGEST_URL: ${TRACE_INGEST_URL:-}` も加えます。
+- **`EGRESS_ALLOWLIST` は `v0.6.13` から migrate が移しています。** それより前の版から直接上げると、このリリースの migrate が移します。
+- 上げたあと api のログに `EGRESS_PRIVATE_ALLOWLIST … is no longer read; remove it`、migrate のログに `EGRESS_ALLOWLIST … is no longer read; remove it` が出たら、Compose の env と Helm の `config.egress.allowlist`・`config.egress.privateAllowlist` から消します。release の compose ファイルは移すために migrate に `EGRESS_ALLOWLIST` を、api に `EGRESS_PRIVATE_ALLOWLIST` をもう一版渡します。egress proxy に値が残っていると起動ログに `Ignored removed settings` が出ます。
+- **forward 一覧にだけあった credential route の upstream は credential 一覧へ移します。** 以前の proxy は forward 一覧の Git ホスト・object store・provider を credential route でも受け付けていました。このリリースは `EGRESS_CREDENTIAL_ALLOWLIST`(プライベートアドレスは `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`)にあるものだけを受け付けます。
+- **api を egress proxy より先に、または同時に上げます。** プライベート一覧は api の起動時に移すため、それまでこのリリースの proxy は古い一覧のプライベートアドレスを拒否します。Kubernetes は egress proxy を先に上げるため、二つの `helm upgrade` の間はそのアドレスが拒否されます。
+
 <a id="실행-설정으로-옮긴-다섯-env를-버리는-릴리스" />
 #### 実行設定に移した五つの env を捨てるリリース
 

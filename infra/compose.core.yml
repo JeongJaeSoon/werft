@@ -178,8 +178,9 @@ services:
       EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: ${EXECUTION_WORKSPACE_GC_MIN_AGE_SEC:-}
       CHECKPOINT_GC_DRY_RUN: ${CHECKPOINT_GC_DRY_RUN:-}
       SLACK_ROLE_CLOSE_LINKS: ${SLACK_ROLE_CLOSE_LINKS:-}
-      # Carried once into every workspace's allowed addresses. The proxy
-      # still reads it below in this release.
+      # Carried once into every workspace's allowed addresses; no service
+      # reads it otherwise. Passed one release more so migrate carries it
+      # for an installation that skipped the release that did.
       EGRESS_ALLOWLIST: ${EGRESS_ALLOWLIST:-}
       # Carried no more, nor read by the proxy: the console's packages
       # redirect hosts are the list. Passed one release more so migrate
@@ -211,17 +212,20 @@ services:
     image: ${EGRESS_PROXY_IMAGE:-werft-egress-proxy:dev}
     logging: *logging
     environment:
-      # Nothing public: a worker's one public destination is its provider,
-      # which it reaches through the credential route below.
-      EGRESS_ALLOWLIST: ${EGRESS_ALLOWLIST:-}
-      # The worker gateway alone: the API's /internal listener. api:3200 is
-      # the compose-run API (`apps` profile); host.docker.internal stays for
-      # an API started on the host with `bun run --cwd apps/control-host start`.
-      EGRESS_PRIVATE_ALLOWLIST: ${EGRESS_PRIVATE_ALLOWLIST:-api:3200,host.docker.internal:3200}
-      # The same address the scheduler hands workers. What a worker sends
-      # there (heartbeat, polls, the end of a turn) stands in a line of its
-      # own, ahead of every tunnel and download the forward proxy carries.
+      # The same address the scheduler hands workers, and the one
+      # destination a worker reaches without the API allowing it: the API's
+      # /internal listener. api:3200 is the compose-run API (`apps`
+      # profile); for an API started on the host with
+      # `bun run --cwd apps/control-host start`, set
+      # WORKER_GATEWAY_URL=http://host.docker.internal:3200. What a worker
+      # sends there (heartbeat, polls, the end of a turn) stands in a line
+      # of its own, ahead of every tunnel and download the proxy carries.
+      # Past it only the API's trace ingest opens without asking, the same
+      # value the api hands workers: as the installation's own address no
+      # workspace row opens it. Every other address is a workspace's allowed
+      # address, asked of the API.
       WORKER_GATEWAY_URL: *worker-gateway-url
+      TRACE_INGEST_URL: ${TRACE_INGEST_URL:-}
       EGRESS_PROXY_PORT: *egress-forward-port
       # The credential routes: workers send their provider and git
       # calls here with an attempt-scoped token, and the proxy puts the
@@ -372,10 +376,10 @@ services:
       # env file must not get migrated by starting the local stack. An
       # external database is run against by the apps outside compose.
       DATABASE_URL: *app-database-url
-      # The proxy's lists, read only to warn when the trace collector's host
-      # is on one. Same defaults as the egress-proxy service.
-      EGRESS_ALLOWLIST: ${EGRESS_ALLOWLIST:-}
-      EGRESS_PRIVATE_ALLOWLIST: ${EGRESS_PRIVATE_ALLOWLIST:-api:3200,host.docker.internal:3200}
+      # Read no more by the egress proxy: the API carries what it names,
+      # once, into every workspace's allowed addresses as private ones when
+      # it starts. Passed one release more for that.
+      EGRESS_PRIVATE_ALLOWLIST: ${EGRESS_PRIVATE_ALLOWLIST:-}
       # /v1 takes API keys only; readiness fails on any other value. Issue one
       # with `docker compose exec api bun run apps/control-host/src/cli/keys.ts create <owner>
       # --scopes sessions:read,sessions:write`.
@@ -653,7 +657,7 @@ services:
       DATABASE_URL: *app-database-url
       DOCKER_HOST: unix:///var/run/docker.sock
       # Workers reach the API only through the proxy; `api` resolves on the
-      # default network the proxy also sits on (EGRESS_PRIVATE_ALLOWLIST).
+      # default network the proxy also sits on (its own WORKER_GATEWAY_URL).
       WORKER_GATEWAY_URL: *worker-gateway-url
       WORKER_IMAGE: ${WORKER_IMAGE:-werft-worker:dev}
       WORKER_IMAGE_RUNTIME: *worker-image-runtime
