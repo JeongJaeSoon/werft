@@ -1,6 +1,6 @@
 {
-  "id": "5382d37b-20f1-4246-a44f-eea1306db8c4",
-  "prevId": "665fa5aa-a676-48fe-9171-4d464837547c",
+  "id": "9ba01169-ba26-44f7-9f7b-f8b32ba0260e",
+  "prevId": "5382d37b-20f1-4246-a44f-eea1306db8c4",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -13609,6 +13609,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "owner_key": {
+          "name": "owner_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "waiting_since": {
           "name": "waiting_since",
           "type": "timestamp with time zone",
@@ -13799,6 +13805,77 @@
           "value": "\"provider_exchanges\".\"budget_account_id\" IS NULL OR \"provider_exchanges\".\"budget_root_kind\" IS NOT NULL"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.provider_line_outs": {
+      "name": "provider_line_outs",
+      "schema": "",
+      "columns": {
+        "connection_id": {
+          "name": "connection_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "model": {
+          "name": "model",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "owner_key": {
+          "name": "owner_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "out_at": {
+          "name": "out_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "provider_line_outs_line_idx": {
+          "name": "provider_line_outs_line_idx",
+          "columns": [
+            {
+              "expression": "connection_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "model",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "owner_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "out_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.provider_throttles": {
