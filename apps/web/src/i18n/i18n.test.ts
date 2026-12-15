@@ -40,6 +40,11 @@ import {
   agentCredentialsJa,
   agentCredentialsKo,
 } from "./agent-credentials.ts";
+import {
+  agentFollowUpsEn,
+  agentFollowUpsJa,
+  agentFollowUpsKo,
+} from "./agent-follow-ups.ts";
 import { agentGitHubEn, agentGitHubJa, agentGitHubKo } from "./agent-github.ts";
 import { agentListEn, agentListJa, agentListKo } from "./agent-list.ts";
 import { agentMemoryEn, agentMemoryJa, agentMemoryKo } from "./agent-memory.ts";
@@ -516,6 +521,7 @@ describe("i18n", () => {
         agentGitHubKo,
         agentAccessKo,
         agentConversationsKo,
+        agentFollowUpsKo,
         agentMemoryKo,
         memoryAccessKo,
         usageKo,
@@ -573,6 +579,7 @@ describe("i18n", () => {
         agentGitHubJa,
         agentAccessJa,
         agentConversationsJa,
+        agentFollowUpsJa,
         agentMemoryJa,
         memoryAccessJa,
         usageJa,
@@ -630,6 +637,7 @@ describe("i18n", () => {
         agentGitHubEn,
         agentAccessEn,
         agentConversationsEn,
+        agentFollowUpsEn,
         agentMemoryEn,
         memoryAccessEn,
         usageEn,

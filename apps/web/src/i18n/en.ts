@@ -5,6 +5,7 @@ import { agentAccessEn } from "./agent-access.ts";
 import { agentAdminsEn } from "./agent-admins.ts";
 import { agentConversationsEn } from "./agent-conversations.ts";
 import { agentCredentialsEn } from "./agent-credentials.ts";
+import { agentFollowUpsEn } from "./agent-follow-ups.ts";
 import { agentGitHubEn } from "./agent-github.ts";
 import { agentListEn } from "./agent-list.ts";
 import { agentMemoryEn } from "./agent-memory.ts";
@@ -501,6 +502,7 @@ export const en: Record<MessageKey, string> = {
   ...agentGitHubEn,
   ...agentAccessEn,
   ...agentConversationsEn,
+  ...agentFollowUpsEn,
   ...agentMemoryEn,
   ...memoryAccessEn,
   ...usageEn,
