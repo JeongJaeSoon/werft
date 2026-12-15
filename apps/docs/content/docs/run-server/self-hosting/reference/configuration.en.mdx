@@ -52,6 +52,7 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
   run apps/worker/src/image-runtime.ts <<<'{}' | jq -c 'del(.profiles)'
 ```
 
+- **GitHub webhook entrance address moved to the web**: the API no longer reads `GITHUB_WEBHOOK_BASE_URL`. An admin saves the https address of this API that GitHub reaches from the internet under **Settings > Integrations > GitHub** (`PUT /v1/github-webhook-settings`). When a new API first starts with the `github_webhook_settings` table empty and this env set in the API container, it carries the value in once and logs a warning without the value. After that, delete the line from your env: while it stays, every start logs `Ignored removed settings: GITHUB_WEBHOOK_BASE_URL`. A value that is not https or has a query is not carried in and a warning says so; the start does not stop.
 - **GitHub Packages endpoints**: the default `GITHUB_PACKAGES_API_URL` requires public IPs, whereas custom URLs allow private/`http` targets while still rejecting metadata/link-local addresses and redirects. Registry hosts must also appear in `EGRESS_CREDENTIAL_ALLOWLIST` (or `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` if private).
 
 ## Execution settings in the web console [#웹에서-정하는-실행-한도]
