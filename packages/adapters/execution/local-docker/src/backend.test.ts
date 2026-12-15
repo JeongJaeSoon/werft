@@ -3152,6 +3152,25 @@ describe("LocalDockerBackend shared test network", () => {
     expect(await launched).toBe("launched");
   });
 
+  test("a worker that takes 350 ms to join its endpoint is waited for", async () => {
+    const one = shared();
+    await one.ensureExecution(intentFor());
+    const endpoint = randomBytes(8).toString("hex");
+    docker.unjoined.set(endpoint, {
+      name: containerNameFor(
+        { executionId: "exec-joining", generation: 1 },
+        "test-a",
+      ),
+      network: SHARED,
+    });
+    const joined = setTimeout(() => docker.unjoined.delete(endpoint), 350);
+    try {
+      expect((await one.ensureExecution(second())).created).toBe(true);
+    } finally {
+      clearTimeout(joined);
+    }
+  });
+
   test("a worker removed between the inspect and the listing is not taken for a stranger", async () => {
     const one = shared();
     const first = intentFor();
