@@ -18,7 +18,6 @@ import type {
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import { channelKindOf } from "../access-control/index.ts";
-import { notifyAfterCommit } from "../commit-notices.ts";
 import {
   decodeCreatedAtCursor,
   encodeCreatedAtCursor,
@@ -27,11 +26,7 @@ import {
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
-import {
-  CONVERSATION_TURN_QUEUE_CHANNEL,
-  lockTurnTopic,
-} from "./conversation-turn-queue.ts";
-import { followUpWakes } from "./follow-up-wake.ts";
+import { followUpWakes, stopUnstartedTry } from "./follow-up-wake.ts";
 
 type FollowUpRow = {
   id: string;
@@ -85,72 +80,6 @@ function cancelTarget(target: FollowUpCancelInput["target"]) {
   return "id" in target
     ? sql`id = ${target.id}::uuid`
     : sql`agent_id = ${target.agentId}::uuid AND topic_id = ${target.topicId}::uuid`;
-}
-
-// What a cancel ends a try with: the turn's reason and its queue row's.
-const CANCELLED_TRY = "interrupted";
-
-/**
- * Ends the try of a follow-up that has not started: one waiting in its
- * thread's line, or written and not queued yet, which the queue then finds
- * ended. One a runtime holds is left to run. Under the queue's shared lock
- * and the topic's, as a lease takes a turn, so a turn is ended here or
- * handed out, never both; its permit before the turn, as a turn's end takes
- * them.
- */
-async function stopUnstartedTry(
-  tx: Database,
-  followUp: { id: string; topic_id: string; woken_turn_id: string | null },
-): Promise<FollowUpCancel["turn"]> {
-  await tx.execute(
-    sql`SELECT pg_advisory_xact_lock_shared(hashtext('conversation_turn_queue'))`,
-  );
-  await lockTurnTopic(tx, followUp.topic_id);
-  const [open] = rowsOf<{ turn_id: string; state: string }>(
-    await tx.execute(sql`
-      SELECT turn_id::text AS turn_id, state FROM conversation_turn_queue
-      WHERE input_id = ${followUp.id}::uuid AND state IN ('queued', 'leased')
-      ORDER BY attempt DESC
-      LIMIT 1`),
-  );
-  if (open?.state === "leased") return "already_started";
-  const [unqueued] =
-    open !== undefined || followUp.woken_turn_id === null
-      ? []
-      : rowsOf<{ id: string }>(
-          await tx.execute(sql`
-            SELECT t.id::text AS id FROM conversation_turns t
-            WHERE t.id = ${followUp.woken_turn_id}::uuid
-              AND t.state = 'running'
-              AND NOT EXISTS (SELECT 1 FROM conversation_turn_queue q
-                WHERE q.turn_id = t.id)`),
-        );
-  const turnId = open?.turn_id ?? unqueued?.id;
-  if (turnId === undefined) return "none";
-  await tx.execute(sql`
-    SELECT 1 FROM conversation_turn_permits
-    WHERE turn_id = ${turnId}::uuid FOR UPDATE`);
-  await tx.execute(sql`
-    UPDATE conversation_turns SET state = 'no_decision',
-      ended_at = clock_timestamp(), end_reason = ${CANCELLED_TRY}
-    WHERE id = ${turnId}::uuid AND state = 'running'`);
-  await tx.execute(sql`
-    UPDATE conversation_turn_permits
-    SET expires_at = LEAST(expires_at, clock_timestamp())
-    WHERE turn_id = ${turnId}::uuid`);
-  const left = rowsOf(
-    await tx.execute(sql`
-      UPDATE conversation_turn_queue SET state = 'ended',
-        outcome = ${JSON.stringify({ outcome: "failed", reason: CANCELLED_TRY })}::jsonb,
-        ended_at = clock_timestamp(), turn_nonce = NULL,
-        turn_ciphertext = NULL
-      WHERE turn_id = ${turnId}::uuid AND state = 'queued'
-      RETURNING turn_id`),
-  );
-  if (left.length > 0) {
-    await notifyAfterCommit(tx, CONVERSATION_TURN_QUEUE_CHANNEL, turnId);
-  }
-  return "stopped";
 }
 
 // A follow-up still open: one per thread, pending or held for a person.

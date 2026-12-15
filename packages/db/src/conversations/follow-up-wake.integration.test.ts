@@ -18,14 +18,17 @@ import {
 import { createTempDatabase, type TempDatabase } from "@werft-ai/testkit";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
-import { Pool } from "pg";
+import { Pool, type PoolClient } from "pg";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { lockStopScope, stopChannelWork } from "../surface/channel-stop.ts";
+import { closeSlackApp } from "../surface/slack-app-close.ts";
+import { createPostgresSlackSourceMarkStore } from "../surface/slack-source-marks.ts";
 import { endedConversationTurn } from "../testing/conversation-turn-ends.ts";
 import {
   FOLLOW_UP_CHANNEL,
+  FOLLOW_UP_TEAM,
   type FollowUpWorld,
   followUpArmInput,
   followUpDueSince,
@@ -34,6 +37,7 @@ import {
   followUpTurn,
   followUpWorld,
 } from "../testing/follow-ups.ts";
+import { waitsOn } from "../testing/lock-wait.ts";
 import { createPostgresConversationTurnQueue } from "./conversation-turn-queue.ts";
 import { createPostgresFollowUpStore } from "./follow-ups.ts";
 
@@ -227,6 +231,77 @@ integration("waking follow-ups beside other writes on PostgreSQL", () => {
     queue_state: "leased",
     queue_reason: null,
   };
+
+  /** Rows whose foreign keys are not under test. */
+  async function asReplica(text: string, values: unknown[]) {
+    const client = await pool.connect();
+    try {
+      await client.query("SET session_replication_role = replica");
+      await client.query(text, values);
+    } finally {
+      await client.query("SET session_replication_role = DEFAULT");
+      client.release();
+    }
+  }
+
+  /** A buffered post of the agent's, held for judgment in `channelId`. */
+  async function buffered(channelId: string, ts: string): Promise<string> {
+    const id = randomUUID();
+    await asReplica(
+      `INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id,
+         seq, slack_team_id, slack_channel_id, slack_ts, requester_kind,
+         requester_id, body, buffer_expires_at)
+       VALUES ($1, $2, $3, $4, 1, $5, $6, $7, 'slack_user', 'U0HELD', 'held',
+         now() + interval '10 minutes')`,
+      [
+        id,
+        world.workspaceId,
+        world.agentId,
+        randomUUID(),
+        FOLLOW_UP_TEAM,
+        channelId,
+        ts,
+      ],
+    );
+    return id;
+  }
+
+  /**
+   * `run` beside what a channel's emergency stop and an agent's rollout
+   * lowering do: the queue's lock first, then the buffer and outbox rows.
+   * Another connection holds the queue until `run` waits on it, then takes
+   * `rows` and commits. A `run` that took those rows before the queue waits
+   * on that connection while it waits on `run`: a deadlock, or a lock_timeout.
+   */
+  async function besideQueueHolder<T>(
+    run: () => Promise<T>,
+    rows: (holder: PoolClient) => Promise<void>,
+  ): Promise<T> {
+    const holder = await pool.connect();
+    try {
+      await holder.query("BEGIN");
+      await holder.query("SET LOCAL lock_timeout = '5s'");
+      await holder.query(
+        "SELECT pg_advisory_xact_lock(hashtext('conversation_turn_queue'))",
+      );
+      const pid = (
+        await holder.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")
+      ).rows[0]?.pid;
+      if (pid === undefined) throw new Error("no backend pid");
+      let settled = false;
+      const ran = run().finally(() => {
+        settled = true;
+      });
+      ran.catch(() => {});
+      expect(await waitsOn(db, pid, () => settled)).toBe(true);
+      await rows(holder);
+      await holder.query("COMMIT");
+      return await ran;
+    } finally {
+      await holder.query("ROLLBACK").catch(() => {});
+      holder.release();
+    }
+  }
 
   test("passes that wake one due follow-up at once write one turn of it: the others wait for its writer", async () => {
     const { followUp, topicId } = await due();
@@ -553,4 +628,103 @@ integration("waking follow-ups beside other writes on PostgreSQL", () => {
       expect(await take()).toBeNull();
     }
   });
+
+  test("a deleted post and an emergency stop of its channel at once: the delete takes the queue before the post's buffered row, as the stop does, so neither waits on the other and its follow-up's waiting try ends", async () => {
+    const { followUp, topicId, turnId } = await wokenInLine();
+    // A post no other follow-up here rests on, so its mark stays its own.
+    const ts = "1700000000.009001";
+    await pool.query(
+      "UPDATE conversation_follow_ups SET source_ts = $2 WHERE id = $1",
+      [followUp.id, ts],
+    );
+    const held = await buffered(FOLLOW_UP_CHANNEL, ts);
+    const recorded = await besideQueueHolder(
+      () =>
+        createPostgresSlackSourceMarkStore(db).markDeleted({
+          workspaceId: world.workspaceId,
+          teamId: FOLLOW_UP_TEAM,
+          channelId: FOLLOW_UP_CHANNEL,
+          ts,
+          at: new Date(),
+        }),
+      async (stop) => {
+        // As the stop, its channel turned off, drops the channel's buffer.
+        const dropped = await stop.query(
+          "DELETE FROM conversation_inputs WHERE id = $1",
+          [held],
+        );
+        expect(dropped.rowCount).toBe(1);
+      },
+    );
+    expect(recorded).toBe("recorded");
+    expect(await tryOf(turnId)).toEqual([STOPPED_TRY]);
+    expect(await followUps(topicId)).toEqual([
+      {
+        state: "dropped",
+        end_reason: "source_deleted",
+        note: null,
+        woken_turn_id: turnId,
+      },
+    ]);
+  }, 30_000);
+
+  test("an app's close and its agent's rollout lowering at once: the close takes the queue before its outbox and buffer rows, as the lowering does, so neither waits on the other and its follow-up's waiting try ends", async () => {
+    const { topicId, turnId } = await wokenInLine();
+    const slackAppId = randomUUID();
+    const post = randomUUID();
+    await asReplica(
+      `INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
+         installation_id, kind, channel_id, thread_ts, body, dedupe_key)
+       VALUES ($1, $2, $3, $4, $5, 'reply', $6, '', '{"text":"hi"}', $7)`,
+      [
+        post,
+        world.workspaceId,
+        world.agentId,
+        slackAppId,
+        place.installationId,
+        FOLLOW_UP_CHANNEL,
+        `close-${post}`,
+      ],
+    );
+    // In a channel the agent is not bound in: the close drops it too.
+    const held = await buffered("C0UNBOUND", "1700000000.009002");
+    const closed = await besideQueueHolder(
+      () =>
+        db.transaction((tx) =>
+          // Slack's id unknown: the world's install and binding stay.
+          closeSlackApp(tx, {
+            workspaceId: world.workspaceId,
+            slackAppId,
+            appId: null,
+            agentId: world.agentId,
+            closedBy: null,
+          }),
+        ),
+      async (lowering) => {
+        // As the lowering drops the agent's buffer, and a stop its posts.
+        const dropped = await lowering.query(
+          "DELETE FROM conversation_inputs WHERE id = $1",
+          [held],
+        );
+        expect(dropped.rowCount).toBe(1);
+        const cancelled = await lowering.query(
+          `UPDATE slack_outbox SET status = 'failed',
+             error_code = 'emergency_stopped'
+           WHERE id = $1 AND status = 'pending'`,
+          [post],
+        );
+        expect(cancelled.rowCount).toBe(1);
+      },
+    );
+    expect(closed).toMatchObject({ outbox: 0, buffered: 0 });
+    expect(await tryOf(turnId)).toEqual([STOPPED_TRY]);
+    expect(await followUps(topicId)).toEqual([
+      {
+        state: "dropped",
+        end_reason: "channel_unreachable",
+        note: null,
+        woken_turn_id: turnId,
+      },
+    ]);
+  }, 30_000);
 });

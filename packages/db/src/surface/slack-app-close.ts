@@ -29,7 +29,9 @@ export type SlackAppClosed = {
  * its installs, the agent identities pinned to them with their channel
  * bindings, its outbox rows not yet sending (`app_deleted`), and its agent's
  * judgment buffer for the channels it no longer listens to. The caller holds
- * the app row's lock; sessions and their turns stay. A repeat closes nothing.
+ * the app row's lock; sessions and their turns stay, a follow-up's try not
+ * started ends. A repeat closes nothing. The queue's lock before any outbox
+ * or buffer row, as a channel's emergency stop takes them.
  */
 export async function closeSlackApp(
   tx: Database,
@@ -108,6 +110,15 @@ export async function closeSlackApp(
       .returning({ id: surfaceBindings.id });
     closed.bindings += left.length;
   }
+  // Its channels are gone with it: a follow-up set there is closed now, its
+  // note with it, not at its time. Its try takes the queue's lock: before
+  // any outbox or buffer row below.
+  if (app.agentId !== null) {
+    await dropFollowUpsOfAgent(tx, {
+      workspaceId: app.workspaceId,
+      agentId: app.agentId,
+    });
+  }
   // A row already sending is left: Slack may hold it. A claimed row is
   // still pending, and its beginSend finds it closed.
   const cancelled = await tx
@@ -136,12 +147,6 @@ export async function closeSlackApp(
   }
   if (app.agentId !== null) {
     closed.buffered = await dropUnlistenedBuffer(tx, { agentId: app.agentId });
-    // Its channels are gone with it: a follow-up set there is closed now,
-    // its note with it, not at its time.
-    await dropFollowUpsOfAgent(tx, {
-      workspaceId: app.workspaceId,
-      agentId: app.agentId,
-    });
   }
   return closed;
 }
