@@ -1939,6 +1939,245 @@ describe("WorkerHost the scheduler asks to stop while it owes the last turn a ch
   });
 });
 
+describe("WorkerHost asked to stop its background work for a person waiting for the slot", () => {
+  let root: string;
+
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), "seat-handover-"));
+  });
+
+  afterEach(async () => {
+    await rm(root, { force: true, recursive: true });
+  });
+
+  // Neither the idle timeout nor the background grace comes due in a test:
+  // only the gateway's answer can stop the work.
+  const unhurried = {
+    outsideTurnCheckpoint: { idleBackgroundGraceMs: 60_000 },
+    timeouts: { idleTimeoutMs: 60_000 },
+  };
+
+  function stoppedNotices(gateway: FakeWorkerGateway) {
+    return gateway.events
+      .filter((event) => event.event === "system")
+      .map((event) => event.data as Record<string, unknown>)
+      .filter((data) => data.subtype === "background_tasks_stopped");
+  }
+
+  /** Background work that ends only when it is signalled. */
+  function running() {
+    const work: {
+      alive: number[];
+      signals: string[];
+      engines: EngineExitWatch;
+    } = {
+      alive: [4243],
+      signals: [],
+      engines: {
+        descendants: async () => work.alive,
+        commands: async () => ["npm"],
+        signal: (_pids, signal) => {
+          work.signals.push(signal);
+          work.alive = [];
+        },
+        exited: async () => true,
+        running: [],
+        kill() {},
+      },
+    };
+    return work;
+  }
+
+  test("an idle worker stops the work at once, says why, captures what it wrote, and gives the slot back", async () => {
+    const serverLog = join(root, "server.log");
+    await writeFile(serverLog, "listening\n");
+    const work = loggingServer(serverLog);
+    let snapshot: ReturnType<typeof snapshotPort> | undefined;
+    const { gateway, host, log } = harness(oneTurn, {
+      ...unhurried,
+      engines: work.engines,
+      port: (fake) => {
+        snapshot = snapshotPort(fake, root);
+        return snapshot.port;
+      },
+    });
+    gateway.enqueue("start a dev server and leave it");
+    const loop = host.runLoop();
+    await eventually(() => gateway.finalized.length === 1);
+    await appendFile(serverLog, "GET / 200\n");
+
+    gateway.askBackgroundStop();
+    const summary = await loop;
+
+    expect(summary.outcome).toBe("idle");
+    expect(summary.reason).toContain("waiting person");
+    expect(work.signals).toEqual([["SIGTERM", [4243]]]);
+    expect(log).not.toContain("worker.idle.background_grace");
+    expect(stoppedNotices(gateway)).toEqual([
+      {
+        type: "system",
+        subtype: "background_tasks_stopped",
+        commands: ["dev-server"],
+        reason: "seat_handover",
+      },
+    ]);
+    expect(snapshot?.captures).toEqual([
+      { status: "rejected", kind: "turn_end" },
+      { status: "ready", kind: "before_idle_exit" },
+    ]);
+    expect(snapshot?.snapshots.get(0)).toEqual({
+      "server.log": "listening\nGET / 200\nstopped\n",
+    });
+    expect(gateway.calls.lastIndexOf("commitCheckpoint")).toBeLessThan(
+      gateway.calls.indexOf("release"),
+    );
+    expect(gateway.releases.map((release) => release.stop_kind)).toEqual([
+      undefined,
+    ]);
+  });
+
+  test("a capture that fails keeps the worker on, its work already stopped, and the session's next input runs on the same attempt", async () => {
+    const work = running();
+    const { captures, gateway, host, log } = harness(twoTurns, {
+      ...unhurried,
+      engines: work.engines,
+      failures: [REFUSED],
+    });
+    gateway.enqueue("start a build and leave it");
+    const loop = host.runLoop();
+    await eventually(() => gateway.finalized.length === 1);
+
+    gateway.askBackgroundStop();
+    await untilLogged(log, "worker.idle.stop_blocked");
+    // The release a drain would send is what leaves the session to a
+    // recovery decision: none goes out.
+    await Bun.sleep(50);
+    expect(log).not.toContain("worker.stopping");
+    expect(gateway.releases).toEqual([]);
+    expect(work.signals).toEqual(["SIGTERM"]);
+    gateway.enqueue("go on");
+    await eventually(() => gateway.finalized.length === 2);
+    gateway.requestDrain();
+    const summary = await loop;
+
+    expect(summary.turns.map((turn) => turn.status)).toEqual([
+      "completed",
+      "completed",
+    ]);
+    expect(
+      gateway.calls.filter((call) => call === "bootstrapClaim"),
+    ).toHaveLength(1);
+    expect(captures.map((capture) => capture.kind)).toEqual([
+      "turn_end",
+      "before_idle_exit",
+      "turn_end",
+    ]);
+    // The second turn's own checkpoint covers both.
+    expect(gateway.finalized.map((call) => call.checkpoint?.revision)).toEqual([
+      undefined,
+      0,
+    ]);
+  });
+
+  test("a worker set to wait the work out stops nothing and stays", async () => {
+    const work = running();
+    const { gateway, host, log } = harness(oneTurn, {
+      engines: work.engines,
+      outsideTurnCheckpoint: {
+        idleBackgroundGraceMs: 60_000,
+        afterIdleGrace: "wait",
+      },
+      timeouts: { idleTimeoutMs: 60_000 },
+    });
+    gateway.enqueue("start a dev server and leave it");
+    const loop = host.runLoop();
+    await eventually(() => gateway.finalized.length === 1);
+
+    gateway.askBackgroundStop();
+    await untilLogged(log, "worker.idle.background_grace");
+    await Bun.sleep(50);
+    expect(work.signals).toEqual([]);
+    expect(stoppedNotices(gateway)).toEqual([]);
+    expect(log).not.toContain("worker.stopping");
+    expect(gateway.releases).toEqual([]);
+
+    work.alive = [];
+    gateway.requestDrain();
+    const summary = await loop;
+    expect(summary.reason).toContain("no more input");
+  });
+
+  test("work that ended on its own meanwhile is not signalled or announced; the worker captures and goes", async () => {
+    const work = running();
+    const { gateway, host } = harness(oneTurn, {
+      ...unhurried,
+      engines: work.engines,
+    });
+    gateway.enqueue("run the tests in the background");
+    const loop = host.runLoop();
+    await eventually(() => gateway.finalized.length === 1);
+    work.alive = [];
+
+    gateway.askBackgroundStop();
+    const summary = await loop;
+
+    expect(summary.outcome).toBe("idle");
+    expect(summary.reason).toContain("waiting person");
+    expect(work.signals).toEqual([]);
+    expect(stoppedNotices(gateway)).toEqual([]);
+    expect(gateway.checkpointCommits.map((commit) => commit.turn_id)).toEqual([
+      "1",
+    ]);
+  });
+
+  test("an answer that hands a turn runs it and stops nothing, whatever else it carries", async () => {
+    const work = running();
+    const { gateway, host, log } = harness(twoTurns, {
+      ...unhurried,
+      engines: work.engines,
+    });
+    gateway.enqueue("start a dev server and leave it");
+    const loop = host.runLoop();
+    await eventually(() => gateway.finalized.length === 1);
+
+    // Both in one tick: the poll that wakes hands the turn with the ask.
+    gateway.askBackgroundStop();
+    gateway.enqueue("now say hi");
+    await eventually(() => gateway.finalized.length === 2);
+
+    expect(work.signals).toEqual([]);
+    expect(stoppedNotices(gateway)).toEqual([]);
+    expect(log).not.toContain("worker.idle.background_stopped");
+    gateway.requestDrain();
+    const summary = await loop;
+    expect(summary.turns.map((turn) => turn.status)).toEqual([
+      "completed",
+      "completed",
+    ]);
+  });
+
+  test("an answer with no stop_background leaves an idle worker's work running, as before", async () => {
+    const work = running();
+    const { gateway, host } = harness(oneTurn, {
+      ...unhurried,
+      engines: work.engines,
+    });
+    gateway.enqueue("start a dev server and leave it");
+    const loop = host.runLoop();
+    await eventually(() => gateway.finalized.length === 1);
+    await eventually(
+      () => gateway.calls.filter((call) => call === "nextInput").length >= 5,
+    );
+
+    expect(work.signals).toEqual([]);
+    expect(stoppedNotices(gateway)).toEqual([]);
+    expect(gateway.releases).toEqual([]);
+    work.alive = [];
+    gateway.requestDrain();
+    await loop;
+  });
+});
+
 describe("WorkerHost holding a publish one stage of which fails", () => {
   test("an upload the store fails is retried in the lease on the backoff, and the next input stays queued until it lands", async () => {
     const objects = createMemoryCheckpointObjectStore();

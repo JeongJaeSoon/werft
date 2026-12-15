@@ -185,6 +185,8 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
   refuseDraining = true;
   /** Set by `requestDrain`: every poll comes back at once, empty and `draining`. */
   private drainRequested = false;
+  /** Set by `askBackgroundStop`: the next poll carries `stop_background`. */
+  private backgroundStopAsked = false;
   /** Handed with every input when set, as the installation setting is. */
   stallAfterSec: number | undefined;
   /** Set to answer every poll, and record each finalize, the way the gateway does for a session past its cost limit. */
@@ -499,6 +501,7 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
       (this.draining && this.refuseDraining) || this.recoveryRequired;
     if (
       !handsNothing &&
+      !this.backgroundStopAsked &&
       this.queue.length === 0 &&
       (request.wait_ms ?? 0) > 0
     ) {
@@ -508,7 +511,10 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
       ]);
     }
     const next = handsNothing ? undefined : this.queue.shift();
+    const stopBackground = this.backgroundStopAsked;
+    this.backgroundStopAsked = false;
     return {
+      ...(stopBackground ? { stop_background: true as const } : {}),
       input:
         next === undefined
           ? null
@@ -547,6 +553,16 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
    */
   requestDrain(): void {
     this.drainRequested = true;
+    for (const wake of this.waiting.splice(0)) wake();
+  }
+
+  /**
+   * What a seat handover asks of an idle worker: the poll waiting now, or
+   * the next one, carries `stop_background` beside whatever input it hands
+   * out; the polls after it do not.
+   */
+  askBackgroundStop(): void {
+    this.backgroundStopAsked = true;
     for (const wake of this.waiting.splice(0)) wake();
   }
 

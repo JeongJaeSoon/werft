@@ -440,6 +440,8 @@ export const sessionsKo = {
     "붙인 저장소 {repository}을(를) 이 세션이 기록한 commit {commit}(으)로 다시 받지 못해 붙이지 않았습니다. 에이전트가 다시 붙이면 브랜치의 지금 끝을 받습니다.",
   "session.event.backgroundTasksStopped":
     "쉬는 동안 배경 작업을 멈췄습니다: {commands}. 다시 필요하면 띄워 달라고 요청해 주세요.",
+  "session.event.backgroundTasksStopped.seatHandover":
+    "작업 자리가 모두 차서, 기다리는 사람에게 자리를 넘기려고 배경 작업을 멈췄습니다: {commands}. 대화와 파일은 그대로입니다. 다시 필요하면 띄워 달라고 요청해 주세요.",
   "session.event.catalogMcpSkipped": "없어진 카탈로그 MCP {server}은 건너뜀",
   "session.event.noApprover":
     "이 요청을 승인할 수 있는 사람이 없어 진행하지 않았습니다. 에이전트 관리자를 지정해 주세요.",
@@ -919,6 +921,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "The attached repository {repository} could not be fetched again at the commit this session recorded ({commit}), so it was not attached. If the agent attaches it again, it gets the branch's current tip.",
   "session.event.backgroundTasksStopped":
     "Background work was stopped while the session was idle: {commands}. Ask the agent to start it again if you still need it.",
+  "session.event.backgroundTasksStopped.seatHandover":
+    "Every work slot was in use, so background work was stopped to give this slot to someone waiting: {commands}. The conversation and files are kept. Ask the agent to start it again if you still need it.",
   "session.event.catalogMcpSkipped":
     "Skipped the retired catalog MCP server {server}",
   "session.event.noApprover":
@@ -1388,6 +1392,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "接続したリポジトリ {repository} を、このセッションが記録したコミット {commit} で取得し直せなかったため、接続しませんでした。エージェントが接続し直すと、ブランチの現在の先端を取得します。",
   "session.event.backgroundTasksStopped":
     "アイドル中にバックグラウンド作業を停止しました: {commands}。まだ必要な場合は、もう一度起動するよう依頼してください。",
+  "session.event.backgroundTasksStopped.seatHandover":
+    "作業枠がすべて使用中のため、待っている人に枠を譲るためにバックグラウンド作業を停止しました: {commands}。会話とファイルはそのままです。まだ必要な場合は、もう一度起動するよう依頼してください。",
   "session.event.catalogMcpSkipped":
     "廃止されたカタログ MCP {server} をスキップしました",
   "session.event.noApprover":

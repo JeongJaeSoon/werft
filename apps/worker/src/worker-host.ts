@@ -15,6 +15,7 @@ import {
   DEFAULT_WORKSPACE_ENFORCE,
   EGRESS_TURN_STOPPED_REASON,
   MAX_TURN_COST_USD,
+  SEAT_HANDOVER_REASON,
   TURN_INPUT_WAIT_PARKED_REASON,
   TURN_INTERRUPTED_BEFORE_INPUT_REASON,
   TURN_STALLED_REASON,
@@ -1098,10 +1099,16 @@ export class WorkerHost {
           return;
         }
         const idleFor = performance.now() - lastInputAt;
-        if (idleFor >= this.options.timeouts.idleTimeoutMs) {
+        // A person waits for this slot: the background grace is over now.
+        // Not a drain: a capture that fails keeps the worker on here too.
+        const handover = next.stop_background === true;
+        if (handover || idleFor >= this.options.timeouts.idleTimeoutMs) {
           const ready = await this.owedCapture.readyToIdleOut(
             run,
-            idleFor - this.options.timeouts.idleTimeoutMs,
+            handover
+              ? Number.POSITIVE_INFINITY
+              : idleFor - this.options.timeouts.idleTimeoutMs,
+            handover ? SEAT_HANDOVER_REASON : undefined,
           );
           if (this.stopping !== undefined) return;
           if (ready === "uncovered") {
@@ -1113,7 +1120,9 @@ export class WorkerHost {
           if (ready === "wait") continue;
           this.stop({
             kind: "idle",
-            reason: `No input for ${Math.round((performance.now() - lastInputAt) / 1000)}s`,
+            reason: handover
+              ? "Background work stopped to give the slot to a waiting person"
+              : `No input for ${Math.round((performance.now() - lastInputAt) / 1000)}s`,
           });
           return;
         }

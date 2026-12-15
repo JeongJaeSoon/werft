@@ -810,11 +810,12 @@ export const nextInputResponseSchema = z.object({
     })
     .nullable(),
   lease_expires_at: timestampSchema,
-  // Nothing more is coming to this attempt: release and exit rather than
-  // hold the execution slot. `reason` says why when it is not the attempt's
-  // own drain. Optional so older workers still parse it.
+  // Nothing more comes to this attempt: release and exit. `reason` says why
+  // when it is not its own drain. Optional so older workers still parse it.
   draining: z.boolean().optional(),
   reason: z.enum(["BUDGET_EXCEEDED"]).optional(),
+  // A person waits for the slot: stop background work, go once checkpointed.
+  stop_background: z.literal(true).optional(),
 });
 
 // Why a run refuses to be checkpointed right now, or why the publisher

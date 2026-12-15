@@ -1,5 +1,8 @@
 import type { CheckpointRef, WorkerScope } from "@werft-ai/contracts";
-import { BACKGROUND_TASKS_STOPPED_SUBTYPE } from "@werft-ai/contracts";
+import {
+  BACKGROUND_TASKS_STOPPED_SUBTYPE,
+  type SEAT_HANDOVER_REASON,
+} from "@werft-ai/contracts";
 import {
   type AgentRun,
   type CheckpointCaptureKind,
@@ -546,10 +549,13 @@ export class OwedCapture {
    * decision, so the worker stays on (`uncovered`) and the session's next
    * input carries on here; the debt is tried again at the next idle
    * timeout, and once a capture lands, or a turn's own does, it may go.
+   * `stopReason` is said with the stopped commands when the grace was cut
+   * short for it.
    */
   async readyToIdleOut(
     run: AgentRun,
     overMs: number,
+    stopReason?: typeof SEAT_HANDOVER_REASON,
   ): Promise<"exit" | "uncovered" | "wait"> {
     // The last turn is covered: nothing to capture, so nothing to wait for.
     this.oweForOutput();
@@ -577,7 +583,7 @@ export class OwedCapture {
         }
         return "wait";
       }
-      await this.stopBackground(run, below);
+      await this.stopBackground(run, below, stopReason);
       if (this.deps.stopping !== undefined) return "exit";
     }
     this.captureCutInto = false;
@@ -616,7 +622,11 @@ export class OwedCapture {
    * by command name only. What they wrote since the last commit is owed a
    * capture, taken once the run has gone quiet.
    */
-  private async stopBackground(run: AgentRun, below: number[]): Promise<void> {
+  private async stopBackground(
+    run: AgentRun,
+    below: number[],
+    reason?: typeof SEAT_HANDOVER_REASON,
+  ): Promise<void> {
     const engines = this.deps.options.engines;
     const config = this.outsideTurn;
     const naming = engines?.commands?.(below);
@@ -663,6 +673,7 @@ export class OwedCapture {
       commands,
       processes: below.length,
       left: left?.length ?? null,
+      ...(reason === undefined ? {} : { reason }),
     });
     // A stop that cut this short leaves the work to the drain's own pass,
     // which announces it; an attempt announces it once.
@@ -678,6 +689,7 @@ export class OwedCapture {
               type: "system",
               subtype: BACKGROUND_TASKS_STOPPED_SUBTYPE,
               commands,
+              ...(reason === undefined ? {} : { reason }),
             },
           },
         ],
