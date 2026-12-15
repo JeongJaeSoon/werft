@@ -116,7 +116,6 @@ export {
   tellPlaceFreed,
 } from "./conversations/conversation-turn-queue.ts";
 export { beginConversationTurn } from "./conversations/conversation-turns.ts";
-export { createPostgresRoutineRunTurns } from "./conversations/routine-run-turns.ts";
 export { createPostgresDirectMessageReadStore } from "./conversations/direct-message-reads.ts";
 export * from "./conversations/engagements.ts";
 export { createPostgresJudgmentBatchStore } from "./conversations/judgment-batches.ts";
@@ -129,6 +128,7 @@ export {
 export { createPostgresMentionTurnStatuses } from "./conversations/mention-turn-statuses.ts";
 export { providerCallGradeOf } from "./conversations/provider-call-grade.ts";
 export { createProviderLine } from "./conversations/provider-line-ask.ts";
+export { createPostgresRoutineRunTurns } from "./conversations/routine-run-turns.ts";
 export * from "./conversations/session-parents.ts";
 export * from "./conversations/session-work.ts";
 export { takeMentionCarried } from "./conversations/slack-turn-inputs.ts";

@@ -332,7 +332,8 @@ export async function runRoutinePass(
     // A try still waiting in its line leaves it with the run.
     const failOpen = async (reason: string) => {
       const last = await deps.turns.latest(run.id);
-      if (last?.state === "running") await deps.turns.close(last.turnId, "stale");
+      if (last?.state === "running")
+        await deps.turns.close(last.turnId, "stale");
       return fail(run, reason);
     };
     // Stopped or deleted since the run opened: its session would be refused.
@@ -388,7 +389,8 @@ export async function runRoutinePass(
         place.teamId,
         routine,
       );
-      if (conversation === null) throw new Error("a channel has a conversation");
+      if (conversation === null)
+        throw new Error("a channel has a conversation");
       await deps.turns.queue({
         runId: run.id,
         attempt: next.attempt,

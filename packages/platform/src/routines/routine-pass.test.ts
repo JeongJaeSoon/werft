@@ -243,7 +243,10 @@ describe("routineRunNext", () => {
       "decided, its row ended, past its time",
       tried({ state: "decided", queued: false, choice: spawn }),
       false,
-      { do: "effect", try: tried({ state: "decided", queued: false, choice: spawn }) },
+      {
+        do: "effect",
+        try: tried({ state: "decided", queued: false, choice: spawn }),
+      },
     ],
     [
       "decided and done",
@@ -491,7 +494,11 @@ function stage(
         const tokens = world.sessionTokens.get(sessionId);
         return tokens === undefined
           ? null
-          : { lastTurn: "completed", awaitsInput: false, providerTokens: tokens };
+          : {
+              lastTurn: "completed",
+              awaitsInput: false,
+              providerTokens: tokens,
+            };
       },
       skipRun: async (runId) => {
         const run = world.runs.find((r) => r.id === runId);

@@ -21,7 +21,9 @@ import {
   type RoutineLocalTime,
   type RoutineSkipReason,
   type RoutineTimeZone,
+  routineNoticeText,
   SESSION_SCOPE_VALUES,
+  type UserLocale,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
@@ -29,6 +31,8 @@ import {
   createDatabaseIdentityReader,
   createPostgresAgentIdentityStore,
   createPostgresAgentStore,
+  createPostgresConversationStore,
+  createPostgresConversationTurnQueue,
   createPostgresCredentialBindingStore,
   createPostgresLinkedAccountStore,
   createPostgresRoutineStore,
@@ -57,6 +61,7 @@ import {
   createAgentService,
   createAuthorizationPolicy,
   ROUTINE_RUN_FIRST_LINE,
+  ROUTINE_TURN_TAKE_MS,
   type RoutineCreateInput,
   SecretKey,
 } from "@werft-ai/platform";
@@ -914,6 +919,196 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
     ]);
     expect(await sessionsOf(fixture)).toEqual([]);
   });
+
+  const rows = async <T>(query: ReturnType<typeof sql>) =>
+    ((await db.execute(query)) as unknown as { rows: T[] }).rows;
+
+  const runIdOf = async (routineId: string) =>
+    (
+      await rows<{ id: string }>(sql`
+        SELECT id::text AS id FROM routine_runs
+        WHERE routine_id = ${routineId}::uuid`)
+    )[0]?.id ?? "";
+
+  /** The run's tries in its thread's line, oldest first: each one's turn and row. */
+  const triesOf = (runId: string) =>
+    rows<Record<string, unknown>>(sql`
+      SELECT q.attempt, q.state AS line, q.priority_class AS class,
+        q.take_ms AS "takeMs", t.origin, t.state, t.decision,
+        t.task_effect AS effect, t.end_reason AS "endReason",
+        t.requester_kind AS "requesterKind", t.requester_id AS "requesterId",
+        (SELECT count(*)::int FROM conversation_calls c
+          WHERE c.conversation_turn_id = t.id) AS calls,
+        (SELECT count(*)::int FROM conversation_turn_permits p
+          WHERE p.turn_id = t.id) AS permits
+      FROM conversation_turn_queue q
+      JOIN conversation_turns t ON t.id = q.turn_id
+      WHERE q.input_id = ${runId}::uuid
+      ORDER BY q.attempt`);
+
+  /**
+   * A person's mention turn in the thread under the run's line that decided
+   * a task not opened yet: what goes before the run's try in that thread.
+   */
+  const taskStillToHappen = async (
+    routine: { workspaceId: string; agentId: string },
+    ownerId: string,
+    ts: string,
+  ) => {
+    const store = createPostgresConversationStore(db);
+    const conversation = await store.findOrCreateConversation({
+      kind: "channel",
+      workspaceId: routine.workspaceId,
+      agentId: routine.agentId,
+      teamId: TEAM,
+      channelId: CHANNEL,
+    });
+    const topic = await store.findOrCreateThreadTopic(conversation.id, {
+      teamId: TEAM,
+      channelId: CHANNEL,
+      threadTs: ts,
+    });
+    const turnId = randomUUID();
+    await db.execute(sql`
+      INSERT INTO conversation_turns (id, workspace_id, agent_id,
+        conversation_id, topic_id, origin, state, requester_kind,
+        requester_id, decision, ended_at)
+      VALUES (${turnId}::uuid, ${routine.workspaceId}::uuid,
+        ${routine.agentId}::uuid, ${conversation.id}::uuid,
+        ${topic.id}::uuid, 'm2', 'decided', 'user', ${ownerId},
+        'spawn_task', now())`);
+    return turnId;
+  };
+
+  test("C1: the run waits its turn as one try in its thread's line and the server runs it with no model: spawn_task decided, opened, no call and no permit, and the step again adds none", async () => {
+    const fixture = await agentInSlack();
+    const routine = await routineOf(fixture);
+    await pass();
+    await sendOutbox();
+    expect(await pass()).toEqual({ ...NOTHING, started: 1 });
+    expect(await pass()).toEqual(NOTHING);
+    expect(await triesOf(await runIdOf(routine.id))).toEqual([
+      {
+        attempt: 1,
+        line: "ended",
+        class: "scheduled",
+        takeMs: ROUTINE_TURN_TAKE_MS,
+        origin: "routine_run",
+        state: "decided",
+        decision: "spawn_task",
+        effect: "opened",
+        endReason: null,
+        requesterKind: "routine",
+        requesterId: routine.id,
+        calls: 0,
+        permits: 0,
+      },
+    ]);
+    expect((await sessionsOf(fixture)).length).toBe(1);
+  });
+
+  test("C3/C7: a try held back at the front of its thread's line ends untaken by the line's own clock at 30 s, not a millisecond before; the run then queues again at the back as attempt 2 and opens its one session", async () => {
+    const fixture = await agentInSlack();
+    const routine = await routineOf(fixture);
+    await pass();
+    await sendOutbox();
+    const held = await taskStillToHappen(
+      routine,
+      fixture.ownerId,
+      slack.messages[0]?.ts ?? "",
+    );
+    expect(await pass()).toEqual(NOTHING);
+    const runId = await runIdOf(routine.id);
+    expect(await triesOf(runId)).toMatchObject([
+      { attempt: 1, line: "queued", state: "running" },
+    ]);
+    expect(await sessionsOf(fixture)).toEqual([]);
+
+    const [queuedAt] = await rows<{ at: number }>(sql`
+      SELECT (extract(epoch FROM created_at) * 1000)::float8 AS at
+      FROM conversation_turn_queue WHERE input_id = ${runId}::uuid`);
+    const queue = createPostgresConversationTurnQueue(db, key);
+    const lease = (at: number) =>
+      queue.lease({
+        runtimeId: randomUUID() as never,
+        now: new Date(at),
+        leaseMs: 60_000,
+      });
+    const at = queuedAt?.at ?? 0;
+    expect(await lease(at + ROUTINE_TURN_TAKE_MS - 1)).toBeNull();
+    expect((await triesOf(runId)).map((t) => t.line)).toEqual(["queued"]);
+    expect(await lease(at + ROUTINE_TURN_TAKE_MS)).toBeNull();
+    expect((await triesOf(runId)).map((t) => [t.line, t.state])).toEqual([
+      ["ended", "running"],
+    ]);
+
+    await db.execute(
+      sql`UPDATE conversation_turns SET task_effect = 'failed' WHERE id = ${held}::uuid`,
+    );
+    expect(await pass()).toEqual({ ...NOTHING, started: 1 });
+    expect(await triesOf(runId)).toMatchObject([
+      {
+        attempt: 1,
+        line: "ended",
+        state: "no_decision",
+        endReason: "not_taken",
+      },
+      { attempt: 2, line: "ended", state: "decided", effect: "opened" },
+    ]);
+    expect((await sessionsOf(fixture)).length).toBe(1);
+    expect(
+      (
+        await rows<{ misses: number }>(sql`
+        SELECT consecutive_misses AS misses FROM routines
+        WHERE id = ${routine.id}::uuid`)
+      )[0]?.misses,
+    ).toBe(0);
+  });
+
+  test.each(["ko", "en", "ja"] as UserLocale[])(
+    "C7: past ten minutes after its time a run the server held and never ran is skipped as server_down once, the misses stay, and one grey line in its first line's language (%s) goes in its thread, none at the top",
+    async (locale) => {
+      const fixture = await agentInSlack();
+      await db.execute(
+        sql`UPDATE users SET locale = ${locale} WHERE id = ${fixture.ownerId}::uuid`,
+      );
+      const routine = await routineOf(fixture);
+      await pass();
+      await sendOutbox();
+      const ts = slack.messages[0]?.ts ?? "";
+      const runId = await runIdOf(routine.id);
+      await db.execute(sql`
+        UPDATE routine_runs SET scheduled_at = scheduled_at - interval '11 minutes'
+        WHERE id = ${runId}::uuid`);
+      expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
+      expect(await pass()).toEqual(NOTHING);
+      expect(
+        await rows(sql`
+          SELECT r.state, r.reason, r.missed_count AS missed,
+            u.consecutive_misses AS misses
+          FROM routine_runs r JOIN routines u ON u.id = r.routine_id
+          WHERE r.id = ${runId}::uuid`),
+      ).toEqual([
+        { state: "skipped", reason: "server_down", missed: 1, misses: 0 },
+      ]);
+      expect(await triesOf(runId)).toEqual([]);
+      expect(await sessionsOf(fixture)).toEqual([]);
+
+      await sendOutbox();
+      expect(
+        slack.messages.filter((message) => message.threadTs === null).length,
+      ).toBe(1);
+      const under = slack.messages.filter((message) => message.threadTs === ts);
+      expect(under.length).toBe(1);
+      expect(under[0]?.text).toContain(
+        routineNoticeText(locale, {
+          kind: "server_down",
+          name: "Monday pull requests",
+          count: 1,
+        }),
+      );
+    },
+  );
 
   describe("[Pause] on a run's line", () => {
     const pauser = () =>

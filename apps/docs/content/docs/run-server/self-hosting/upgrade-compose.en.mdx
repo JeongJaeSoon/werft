@@ -167,8 +167,9 @@ Follow every section for a version newer than the deployed one. Each version's c
 
 From this release the slack role opens the runs of routines that are on. At a routine's scheduled time it posts one line at the top of the routine's channel and runs a new work session in the thread under it. There is no migration. An installation with no routine turned on sees no change.
 
-- **Do not upgrade straight from `v0.6.12` or earlier. Go through `v0.6.13`.** A slack role of `v0.6.12` or earlier that picks up a routine's Slack post stops the whole Slack send step of that pass, and repeats it until that pod is gone. Until then the Slack posts that pod holds wait.
-- **Roll back no further than `v0.6.13`.** On `v0.6.13` routines stay and only their runs do not open. After you upgrade again, the scheduled times that passed do not run and are recorded as one "server was down" entry. The session of a run already opened carries on as an ordinary session.
+- **Go through the release that carries migration `0521_routine_queue_values`.** This release's runs write rows to the conversation turn queue with the values that migration allows (`routine_run`, `scheduled`). Upgrading straight from a release that cannot read those values lets its conversation turn handling mishandle these rows. A slack role of `v0.6.12` or earlier that picks up a routine's Slack post stops the whole Slack send step of that pass, and repeats it until that pod is gone.
+- **Roll back no further than the `0521` release.** On that release routines stay and only their runs do not open. After you upgrade again, the scheduled times that passed do not run and are recorded as one "server was down" entry. The session of a run already opened carries on as an ordinary session.
+- A run takes one place in its thread's conversation turn line. Held at the front for more than 30 seconds, it queues again at the back until 10 minutes after its scheduled time; after that it is skipped as "server was down" and leaves one grey line in the thread.
 
 <a id="쉬는-작업자-대기-시간을-실행-설정으로-옮기는-릴리스" />
 #### Release that moves the idle worker time into Execution settings
