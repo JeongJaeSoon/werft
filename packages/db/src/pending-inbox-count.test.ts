@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import { parseSessionId, type WorkspaceRole } from "@werft-ai/contracts";
+import {
+  parseSessionId,
+  SESSION_SCOPE_VALUES,
+  type WorkspaceRole,
+} from "@werft-ai/contracts";
 import {
   type AuthorizationPolicy,
   type Caller,
@@ -9,11 +13,14 @@ import {
   callerFor,
   createAuthorizationPolicy,
   createPendingRequestService,
+  type IdentityReader,
   type PendingRequestStore,
   type SessionViewer,
+  viewerFor,
 } from "@werft-ai/platform";
 import { userPrincipal } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   createDatabaseAgentAuthority,
@@ -27,6 +34,7 @@ import * as schema from "./schema.ts";
 import {
   agentReleases,
   agentVersions,
+  apiKeys,
   attempts,
   conversations,
   memberships,
@@ -95,6 +103,13 @@ async function world(on: Database = db) {
     });
     await on.insert(memberships).values({ workspaceId, userId, role });
   }
+  const agent = await addAgent(on, workspaceId, people.agentAdmin);
+  return { workspaceId, ...agent, people };
+}
+
+/** An agent of the workspace and its release; `admin` alone administers it. */
+async function addAgent(on: Database, workspaceId: string, admin?: string) {
+  await client.exec("SET session_replication_role = replica");
   const agentId = randomUUID();
   await fixtureAgent(
     on,
@@ -105,7 +120,7 @@ async function world(on: Database = db) {
       name: "agent",
       managingTeamId: await fixtureTeam(on, workspaceId),
     },
-    { userId: people.agentAdmin },
+    admin === undefined ? undefined : { userId: admin },
   );
   const versionId = randomUUID();
   await on.insert(agentVersions).values({
@@ -127,7 +142,7 @@ async function world(on: Database = db) {
     effectiveTools: { tools: [], mcp: [] },
   });
   await client.exec("SET session_replication_role = DEFAULT");
-  return { workspaceId, agentId, releaseId, people };
+  return { agentId, releaseId };
 }
 
 type World = Awaited<ReturnType<typeof world>>;
@@ -145,7 +160,7 @@ let clock = Date.UTC(2026, 11, 1);
  * `requester` at `place`, each asked a second after the one before.
  * `lapsed` makes the request one that expired unanswered (resolved as
  * expired): `held` with its session still paused on it, `moved_on` with
- * the session going on without it.
+ * the session going on without it. A private channel is `channelId`.
  */
 async function ask(
   w: World,
@@ -154,8 +169,8 @@ async function ask(
   count = 1,
   on: Database = db,
   lapsed?: "held" | "moved_on",
+  channelId = "C0PRIV",
 ): Promise<string[]> {
-  const past = new Date(Date.now() - 60 * 60 * 1000);
   await client.exec("SET session_replication_role = replica");
   const conversationId = place === "private_channel" ? randomUUID() : null;
   if (conversationId !== null) {
@@ -165,7 +180,7 @@ async function ask(
       agentId: w.agentId,
       kind: "channel",
       teamId: "T0TEAM",
-      channelId: "C0PRIV",
+      channelId,
     });
   }
   const channel: "web" | "slack" = place === "console" ? "web" : "slack";
@@ -220,33 +235,52 @@ async function ask(
     )
     .returning({ id: turns.id, sessionId: turns.sessionId });
   const turnOf = new Map(turnRows.map((row) => [row.sessionId, row.id]));
-  await on.insert(pendingRequests).values(
-    ids.map((id) => {
-      clock += 1000;
-      return {
-        requestId: `req_${randomUUID()}`,
-        sessionId: id,
-        turnId: turnOf.get(id) as number,
-        attemptId: `att-${id}`,
-        kind: "permission" as const,
-        payload: { kind: "permission", tool: "Bash", input: { command: "ls" } },
-        inputHash: "a".repeat(64),
-        createdAt: new Date(clock),
-        ...(lapsed === undefined
-          ? { expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000) }
-          : {
-              expiresAt: past,
-              resolvedAt: past,
-              settledAt: past,
-              settledOutcome: "expired",
-            }),
-        parkAt: new Date(clock),
-        parkedAt: new Date(clock),
-      };
-    }),
-  );
+  await on
+    .insert(pendingRequests)
+    .values(ids.map((id) => requestRow(id, turnOf.get(id) as number, lapsed)));
   await client.exec("SET session_replication_role = DEFAULT");
   return ids;
+}
+
+/** One more open request on the turn `ask` made the session. */
+async function askAgain(sessionId: string) {
+  const [turn] = await db
+    .select({ id: turns.id })
+    .from(turns)
+    .where(eq(turns.sessionId, sessionId));
+  await db
+    .insert(pendingRequests)
+    .values(requestRow(sessionId, turn?.id as number));
+}
+
+/** A parked permission request, asked a second after the one before. */
+function requestRow(
+  sessionId: string,
+  turnId: number,
+  lapsed?: "held" | "moved_on",
+): typeof pendingRequests.$inferInsert {
+  const past = new Date(Date.now() - 60 * 60 * 1000);
+  clock += 1000;
+  return {
+    requestId: `req_${randomUUID()}`,
+    sessionId,
+    turnId,
+    attemptId: `att-${sessionId}`,
+    kind: "permission",
+    payload: { kind: "permission", tool: "Bash", input: { command: "ls" } },
+    inputHash: "a".repeat(64),
+    createdAt: new Date(clock),
+    ...(lapsed === undefined
+      ? { expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000) }
+      : {
+          expiresAt: past,
+          resolvedAt: past,
+          settledAt: past,
+          settledOutcome: "expired",
+        }),
+    parkAt: new Date(clock),
+    parkedAt: new Date(clock),
+  };
 }
 
 /** Slack says the private channel's members are `members`, no one else. */
@@ -262,12 +296,39 @@ function channelOf(members: readonly string[]): ChannelMemberCheckable {
   };
 }
 
-function wire(on: Database = db, members: readonly string[] = []) {
+/**
+ * Slack says each channel's members are `byChannel`'s; asked whether one may
+ * answer in `failing`, the check throws.
+ */
+function channelsOf(
+  byChannel: Readonly<Record<string, readonly string[]>>,
+  failing?: string,
+): ChannelMemberCheckable {
+  const member = (input: { channelId: string; userId: string }) =>
+    (byChannel[input.channelId] ?? []).includes(input.userId);
+  return {
+    isMember: async (input) => member(input),
+    membership: async (input) => (member(input) ? "member" : "not_member"),
+    cachedMembership: async (input) =>
+      member(input) ? "member" : "not_member",
+    answerMembership: async (input) => {
+      if (input.channelId === failing) throw new Error("membership failed");
+      return member(input) ? "member" : "not_member";
+    },
+  };
+}
+
+function wire(
+  on: Database = db,
+  members: readonly string[] | ChannelMemberCheckable = [],
+  identity: IdentityReader = createDatabaseIdentityReader(on),
+) {
   const authorization = createAuthorizationPolicy({
-    identity: createDatabaseIdentityReader(on),
+    identity,
     agents: createDatabaseAgentAuthority(on),
     sessions: createPostgresSessionShareStore(on),
-    channelMembers: channelOf(members),
+    channelMembers:
+      "answerMembership" in members ? members : channelOf(members),
   });
   const store = createPostgresPendingRequests(on);
   return {
@@ -560,6 +621,303 @@ describe("the fleet counts every open request it shows", () => {
     expect(
       (await fleetCounted(authorization, admin, outside)).get(w.agentId),
     ).toBe(2);
+  });
+});
+
+/**
+ * Whether `caller` may answer each of the workspace's open requests: judged
+ * together as the counts judge them, and each by its own decision.
+ */
+async function bothWays(
+  authorization: AuthorizationPolicy,
+  store: PendingRequestStore,
+  workspaceId: string,
+  caller: Caller,
+) {
+  const open = (await store.openPlacesAcross?.(workspaceId)) ?? [];
+  const judged = await authorization.answerableAmong?.(
+    caller.subject,
+    caller.ownerId,
+    open.map((ref) => ref.place),
+  );
+  const together: Record<string, boolean> = {};
+  const alone: Record<string, boolean> = {};
+  for (const [index, ref] of open.entries()) {
+    together[ref.requestId] = judged?.[index] === true;
+    const decision = await authorization.authorize(
+      {
+        subject: caller.subject,
+        action: "session.approve",
+        resource: {
+          kind: "session",
+          id: ref.sessionId,
+          owner_scope: caller.ownerId,
+          pending_request_id: ref.requestId,
+        },
+        request_id: caller.requestId,
+      },
+      { record: false },
+    );
+    alone[ref.requestId] = decision.outcome === "allow";
+  }
+  return {
+    together,
+    alone,
+    count: Object.values(together).filter(Boolean).length,
+  };
+}
+
+describe("the counts judge each request as its own decision does", () => {
+  test("for every kind of caller, request by request", async () => {
+    const w = await world();
+    const second = { ...w, ...(await addAgent(db, w.workspaceId)) };
+    await ask(w, w.people.requester, "console");
+    await ask(w, w.people.requester, "dm");
+    await ask(w, w.people.requester, "scheduled");
+    await ask(w, w.people.requester, "private_channel");
+    await ask(second, w.people.requester, "console");
+    // A personal key and an agent key whose ids are a person's: a key is
+    // still never that person.
+    const keys = {
+      personal: w.people.requester,
+      agent: w.people.agentAdmin,
+      operator: randomUUID(),
+      boundOperator: randomUUID(),
+    };
+    const stored = {
+      keyHash: Buffer.from(randomUUID()),
+      ownerId: w.workspaceId,
+      scopes: [...SESSION_SCOPE_VALUES],
+    };
+    await db.insert(apiKeys).values([
+      {
+        ...stored,
+        id: keys.personal,
+        workspaceId: w.workspaceId,
+        kind: "personal",
+        createdByUserId: w.people.requester,
+      },
+      {
+        ...stored,
+        keyHash: Buffer.from(randomUUID()),
+        id: keys.agent,
+        workspaceId: w.workspaceId,
+        kind: "agent",
+        agentId: w.agentId,
+      },
+      {
+        ...stored,
+        keyHash: Buffer.from(randomUUID()),
+        id: keys.operator,
+        kind: "operator",
+      },
+      {
+        ...stored,
+        keyHash: Buffer.from(randomUUID()),
+        id: keys.boundOperator,
+        kind: "operator",
+      },
+    ]);
+    // A key from before workspaces held to one agent, as a reader other than
+    // the stored keys' may give it.
+    const readers = createDatabaseIdentityReader(db);
+    const identity: IdentityReader = {
+      async reread(subject) {
+        const reading = await readers.reread(subject);
+        return reading.status === "ok" &&
+          reading.principal.id === keys.boundOperator
+          ? { ...reading, keyAgentId: w.agentId }
+          : reading;
+      },
+    };
+    const { service, store, authorization } = wire(
+      db,
+      [w.people.requester, w.people.admin],
+      identity,
+    );
+    const key = (
+      id: string,
+      workspaceId: string | null,
+      creatorId: string | null,
+    ) =>
+      callerFor(
+        {
+          kind: "api_key",
+          id,
+          owner_id: w.workspaceId,
+          workspace_id: workspaceId,
+          scopes: [...SESSION_SCOPE_VALUES],
+        },
+        { kind: "api" },
+        randomUUID(),
+        { creatorId },
+      );
+    const admin = callerOf(w, "admin");
+    const callers: Record<string, Caller> = {
+      requester: callerOf(w, "requester"),
+      other: callerOf(w, "other"),
+      admin,
+      agentAdmin: callerOf(w, "agentAdmin"),
+      "admin acting as an agent": {
+        ...admin,
+        subject: {
+          ...admin.subject,
+          agent: { agent_id: w.agentId, release_id: w.releaseId },
+        },
+      },
+      "admin asking about another workspace": {
+        ...admin,
+        ownerId: randomUUID(),
+      },
+      "admin claiming to be another person": {
+        ...admin,
+        subject: { ...admin.subject, actor_user_id: w.people.other },
+      },
+      "personal key": key(keys.personal, w.workspaceId, w.people.requester),
+      "agent key": key(keys.agent, w.workspaceId, null),
+      "operator key": key(keys.operator, null, null),
+      "operator key held to the agent": key(keys.boundOperator, null, null),
+    };
+    const counted: Record<string, number> = {};
+    for (const [name, caller] of Object.entries(callers)) {
+      const { together, alone, count } = await bothWays(
+        authorization,
+        store,
+        w.workspaceId,
+        caller,
+      );
+      expect({ name, together }).toEqual({ name, together: alone });
+      counted[name] = count;
+    }
+    expect(counted).toEqual({
+      // The console, their DM, the private channel and the second agent's
+      // console; never a routine's run.
+      requester: 4,
+      other: 0,
+      // The consoles and the private channel they are in.
+      admin: 3,
+      // Their agent's console and routine run; not the second agent's.
+      agentAdmin: 2,
+      "admin acting as an agent": 0,
+      "admin asking about another workspace": 0,
+      "admin claiming to be another person": 0,
+      "personal key": 0,
+      "agent key": 0,
+      "operator key": 5,
+      // Every request of its agent, none of the second agent's.
+      "operator key held to the agent": 4,
+    });
+
+    // Neither key is counted waiting in the inbox or the fleet.
+    for (const name of ["personal key", "agent key"]) {
+      const caller = callers[name] as Caller;
+      expect((await service.listAnswerable(caller)).session_count).toBe(0);
+      const { viewer } = await viewerFor(authorization, caller);
+      expect(await fleetCounted(authorization, caller, viewer)).toEqual(
+        new Map(),
+      );
+    }
+  });
+
+  test("two private channels, each person in one: only the request asked in theirs", async () => {
+    const w = await world();
+    await ask(
+      w,
+      w.people.requester,
+      "private_channel",
+      1,
+      db,
+      undefined,
+      "C0ONE",
+    );
+    await ask(
+      w,
+      w.people.requester,
+      "private_channel",
+      1,
+      db,
+      undefined,
+      "C0TWO",
+    );
+    const { service, store, authorization } = wire(
+      db,
+      channelsOf({ C0ONE: [w.people.requester], C0TWO: [w.people.admin] }),
+    );
+    const counted: Record<string, number | undefined> = {};
+    for (const person of ["requester", "admin"] as const) {
+      const caller = callerOf(w, person);
+      counted[person] = (await service.listAnswerable(caller)).session_count;
+      expect(await judgedOneByOne(authorization, store, caller)).toBe(
+        counted[person] as number,
+      );
+      const viewer = await viewerOf(authorization, w, person);
+      expect(await fleetCounted(authorization, caller, viewer)).toEqual(
+        await fleetOneByOne(authorization, caller, viewer),
+      );
+    }
+    expect(counted).toEqual({ requester: 1, admin: 1 });
+  });
+
+  test("two agents, a person administering one: only that agent's request", async () => {
+    const w = await world();
+    const second = { ...w, ...(await addAgent(db, w.workspaceId)) };
+    // A routine's run: only its agent's admins answer.
+    await ask(w, w.people.requester, "scheduled");
+    await ask(second, w.people.requester, "scheduled");
+    const { service, store, authorization } = wire();
+    const caller = callerOf(w, "agentAdmin");
+    expect((await service.listAnswerable(caller)).session_count).toBe(1);
+    expect(await judgedOneByOne(authorization, store, caller)).toBe(1);
+  });
+
+  test("a session waiting on two requests is one session", async () => {
+    const w = await world();
+    const [twice] = await ask(w, w.people.requester, "console");
+    await askAgain(twice as string);
+    await ask(w, w.people.requester, "console");
+    const { service } = wire();
+    const read = await service.listAnswerable(callerOf(w, "requester"));
+    expect([read.items.length, read.session_count]).toEqual([3, 2]);
+  });
+
+  test("a request whose judgement fails is left out, and that one alone", async () => {
+    const w = await world();
+    await ask(w, w.people.requester, "console");
+    await ask(
+      w,
+      w.people.requester,
+      "private_channel",
+      1,
+      db,
+      undefined,
+      "C0ONE",
+    );
+    await ask(
+      w,
+      w.people.requester,
+      "private_channel",
+      1,
+      db,
+      undefined,
+      "C0FAIL",
+    );
+    const { service, store, authorization } = wire(
+      db,
+      channelsOf(
+        { C0ONE: [w.people.requester], C0FAIL: [w.people.requester] },
+        "C0FAIL",
+      ),
+    );
+    const caller = callerOf(w, "requester");
+    const { together, alone, count } = await bothWays(
+      authorization,
+      store,
+      w.workspaceId,
+      caller,
+    );
+    expect(together).toEqual(alone);
+    expect(count).toBe(2);
+    expect((await service.listAnswerable(caller)).session_count).toBe(2);
   });
 });
 
