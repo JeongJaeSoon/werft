@@ -922,6 +922,13 @@ function AgentRelease({
       ? t("session.release.version", { version })
       : null);
   if (name === null) return null;
+  const reason = agent.release_unapplied_reason;
+  // A reason a newer server sends that this build does not know reads as
+  // the plain "not active".
+  const notActive =
+    reason != null && Object.hasOwn(RELEASE_UNAPPLIED, reason)
+      ? RELEASE_UNAPPLIED[reason]
+      : "session.release.notActive";
   return (
     <Text
       as="span"
@@ -945,11 +952,7 @@ function AgentRelease({
           <Text as="span" variant="meta" className={MUTED} aria-hidden="true">
             {"· "}
           </Text>
-          {t(
-            agent.release_unapplied_reason == null
-              ? "session.release.notActive"
-              : RELEASE_UNAPPLIED[agent.release_unapplied_reason],
-          )}
+          {t(notActive)}
         </>
       ) : null}
     </Text>

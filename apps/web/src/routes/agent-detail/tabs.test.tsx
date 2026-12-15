@@ -262,6 +262,10 @@ describe("에이전트 상세 탭", () => {
         ?.textContent,
     ).toBe("-");
     expect(within(summary).getByText("v1")).toBeDefined();
+    // What applies now, not only to new sessions.
+    expect(
+      screen.getByRole("region", { name: "지금 적용되는 값" }),
+    ).toBeDefined();
     // Not released yet: the raw card is the latest version's.
     expect(screen.getByText("최신 버전 기준 · 읽기 전용")).toBeDefined();
     expect(screen.queryByLabelText("답변 언어")).toBeNull();

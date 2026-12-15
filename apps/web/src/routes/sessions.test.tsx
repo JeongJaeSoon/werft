@@ -6430,12 +6430,6 @@ describe("세션의 릴리스", () => {
       "2026-10-30_14:30:28-2",
       "2026-10-30_14:30:28-2",
     ],
-    // Why the active release was not applied stands in for "not active".
-    [
-      { release_is_active: false, release_unapplied_reason: "model_removed" },
-      "2026-10-30_14:30:28-2 · 새 설정을 적용하지 못함: 모델이 연결의 사용할 모델에서 빠짐",
-      "2026-10-30_14:30:28-2 새 설정을 적용하지 못함: 모델이 연결의 사용할 모델에서 빠짐",
-    ],
   ])(
     "에이전트 이름 뒤에 그 세션이 쓰는 릴리스를 보이고, 활성이 아니라고 할 때만 그렇게 적으며, 새 설정을 적용하지 못한 이유가 있으면 그 이유를 적는다: %o",
     async (over, text, said) => {
@@ -6456,6 +6450,57 @@ describe("세션의 릴리스", () => {
       expectMetaParts(piece);
     },
   );
+
+  // Why the active release was not applied stands in for "not active".
+  test.each([
+    ["engine_changed", "엔진이 다름"],
+    ["connection_missing", "모델 연결이 꺼졌거나 없음"],
+    ["model_removed", "모델이 연결의 사용할 모델에서 빠짐"],
+    ["runtime_unshipped", "worker 이미지에 그 런타임 버전이 없음"],
+    ["credential_unbound", "자격 증명이 에이전트에 연결되지 않음"],
+    [
+      "caller_limited",
+      "기다리는 메시지를 보낸 사람이 새 설정을 쓸 수 없게 제한됨",
+    ],
+    ["spec_unverified", "설정을 확인하지 못함"],
+  ])(
+    "새 설정을 적용하지 못한 이유 %s는 그 이유를 적는다",
+    async (reason, why) => {
+      renderAt(
+        `/sessions/${SESSION_ID}`,
+        withSession({
+          agent: {
+            ...AGENT,
+            release_is_active: false,
+            release_unapplied_reason: reason,
+          },
+        }),
+      );
+      const { piece } = await agentPiece();
+      expect(piece.textContent).toBe(
+        `에이전트: Release helper· 이 세션이 쓰는 릴리스: 2026-10-30_14:30:28-2 · 새 설정을 적용하지 못함: ${why}`,
+      );
+    },
+  );
+
+  test("이 판이 모르는 이유가 오면 meta 줄이 깨지지 않고 활성 릴리스가 아니라고만 적는다", async () => {
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      withSession({
+        agent: {
+          ...AGENT,
+          release_is_active: false,
+          release_unapplied_reason: "vl_newer_reason",
+        },
+      }),
+      "ko",
+      "warn",
+    );
+    const { piece } = await agentPiece();
+    expect(piece.textContent).toBe(
+      "에이전트: Release helper· 이 세션이 쓰는 릴리스: 2026-10-30_14:30:28-2 · 활성 릴리스 아님",
+    );
+  });
 
   test("에이전트를 열 수 없는 사람에게도 이름 글 뒤에 릴리스를 보인다", async () => {
     let asked = 0;
