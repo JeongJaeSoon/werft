@@ -218,6 +218,16 @@ describe("the agents waiting in the scheduler's line", () => {
       .where(eq(turns.sessionId, sessionId));
     await waitingFor(first, 100);
     const second = await makeFixtureRelease(db);
+    // Named so that its name sorts after the first's: the wait orders them.
+    for (const [release, slug] of [
+      [first, "a-first"],
+      [second, "z-second"],
+    ] as const) {
+      await db
+        .update(agents)
+        .set({ slug })
+        .where(eq(agents.id, (await agentOf(release)).id));
+    }
     await waitingFor(second, 300);
     // Running already: out of the line.
     await launchSession(db, { sessionId: await waitingFor(second, 900) });
