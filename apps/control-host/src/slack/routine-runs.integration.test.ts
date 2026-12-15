@@ -35,6 +35,7 @@ import {
   createPostgresConversationTurnQueue,
   createPostgresCredentialBindingStore,
   createPostgresLinkedAccountStore,
+  createPostgresRoutineRunTurns,
   createPostgresRoutineStore,
   createPostgresSecretStore,
   createPostgresSlackAppStore,
@@ -946,37 +947,62 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       WHERE q.input_id = ${runId}::uuid
       ORDER BY q.attempt`);
 
-  /**
-   * A person's mention turn in the thread under the run's line that decided
-   * a task not opened yet: what goes before the run's try in that thread.
-   */
-  const taskStillToHappen = async (
-    routine: { workspaceId: string; agentId: string },
-    ownerId: string,
-    ts: string,
-  ) => {
+  type Thread = { workspaceId: string; agentId: string; ts: string };
+
+  /** The topic of the thread under the run's line, as a mention makes it. */
+  const topicOf = async (thread: Thread) => {
     const store = createPostgresConversationStore(db);
     const conversation = await store.findOrCreateConversation({
       kind: "channel",
-      workspaceId: routine.workspaceId,
-      agentId: routine.agentId,
+      workspaceId: thread.workspaceId,
+      agentId: thread.agentId,
       teamId: TEAM,
       channelId: CHANNEL,
     });
     const topic = await store.findOrCreateThreadTopic(conversation.id, {
       teamId: TEAM,
       channelId: CHANNEL,
-      threadTs: ts,
+      threadTs: thread.ts,
     });
+    return { conversationId: conversation.id, topicId: topic.id };
+  };
+
+  /**
+   * A person's mention turn in the thread under the run's line that decided
+   * a task not opened yet: what goes before the run's try in that thread.
+   */
+  const taskStillToHappen = async (thread: Thread, ownerId: string) => {
+    const { conversationId, topicId } = await topicOf(thread);
     const turnId = randomUUID();
     await db.execute(sql`
       INSERT INTO conversation_turns (id, workspace_id, agent_id,
         conversation_id, topic_id, origin, state, requester_kind,
         requester_id, decision, ended_at)
-      VALUES (${turnId}::uuid, ${routine.workspaceId}::uuid,
-        ${routine.agentId}::uuid, ${conversation.id}::uuid,
-        ${topic.id}::uuid, 'm2', 'decided', 'user', ${ownerId},
+      VALUES (${turnId}::uuid, ${thread.workspaceId}::uuid,
+        ${thread.agentId}::uuid, ${conversationId}::uuid,
+        ${topicId}::uuid, 'm2', 'decided', 'user', ${ownerId},
         'spawn_task', now())`);
+    return turnId;
+  };
+
+  /** A person's mention turn still waiting in that thread's line. */
+  const turnWaiting = async (thread: Thread, ownerId: string) => {
+    const { conversationId, topicId } = await topicOf(thread);
+    const turnId = randomUUID();
+    await db.execute(sql`
+      INSERT INTO conversation_turns (id, workspace_id, agent_id,
+        conversation_id, topic_id, origin, state, requester_kind,
+        requester_id)
+      VALUES (${turnId}::uuid, ${thread.workspaceId}::uuid,
+        ${thread.agentId}::uuid, ${conversationId}::uuid,
+        ${topicId}::uuid, 'm2', 'running', 'user', ${ownerId})`);
+    await db.execute(sql`
+      INSERT INTO conversation_turn_queue (turn_id, input_id, attempt,
+        topic_id, state, take_by, take_ms, priority_class, requester_kind,
+        requester_id, turn_nonce, turn_ciphertext)
+      VALUES (${turnId}::uuid, ${randomUUID()}::uuid, 1, ${topicId}::uuid,
+        'queued', now() + interval '1 hour', 30000, 'called', 'user',
+        ${ownerId}, '\\x00'::bytea, '\\x00'::bytea)`);
     return turnId;
   };
 
@@ -1013,9 +1039,8 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
     await pass();
     await sendOutbox();
     const held = await taskStillToHappen(
-      routine,
+      { ...routine, ts: slack.messages[0]?.ts ?? "" },
       fixture.ownerId,
-      slack.messages[0]?.ts ?? "",
     );
     expect(await pass()).toEqual(NOTHING);
     const runId = await runIdOf(routine.id);
@@ -1063,6 +1088,74 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
         WHERE id = ${routine.id}::uuid`)
       )[0]?.misses,
     ).toBe(0);
+  });
+
+  test("C3: a person's turn queued before the run in its thread's line goes first: the run's try waits behind it, and opens its session once that turn has left the line", async () => {
+    const fixture = await agentInSlack();
+    const routine = await routineOf(fixture);
+    await pass();
+    await sendOutbox();
+    const ahead = await turnWaiting(
+      { ...routine, ts: slack.messages[0]?.ts ?? "" },
+      fixture.ownerId,
+    );
+    expect(await pass()).toEqual(NOTHING);
+    expect(await pass()).toEqual(NOTHING);
+    const runId = await runIdOf(routine.id);
+    expect(await triesOf(runId)).toMatchObject([
+      { attempt: 1, line: "queued", state: "running", decision: null },
+    ]);
+    expect(await sessionsOf(fixture)).toEqual([]);
+
+    await db.execute(sql`
+      UPDATE conversation_turns SET state = 'no_decision',
+        end_reason = 'not_taken', ended_at = now()
+      WHERE id = ${ahead}::uuid`);
+    await db.execute(sql`
+      UPDATE conversation_turn_queue SET state = 'ended',
+        outcome = '{"outcome":"failed","reason":"not_taken"}'::jsonb,
+        ended_at = now(), turn_nonce = NULL, turn_ciphertext = NULL
+      WHERE turn_id = ${ahead}::uuid`);
+    expect(await pass()).toEqual({ ...NOTHING, started: 1 });
+    expect(await triesOf(runId)).toMatchObject([
+      { attempt: 1, line: "ended", state: "decided", effect: "opened" },
+    ]);
+    expect((await sessionsOf(fixture)).length).toBe(1);
+  });
+
+  test("C10: a try an emergency stop ended between the run reaching the front and its decision stays ended: the late decision is refused, and the next step fails the run with no session", async () => {
+    const fixture = await agentInSlack();
+    const routine = await routineOf(fixture);
+    await pass();
+    await sendOutbox();
+    const held = await taskStillToHappen(
+      { ...routine, ts: slack.messages[0]?.ts ?? "" },
+      fixture.ownerId,
+    );
+    expect(await pass()).toEqual(NOTHING);
+    const runId = await runIdOf(routine.id);
+    const turns = createPostgresRoutineRunTurns(db, key);
+    const tried = await turns.latest(runId);
+    await db.execute(
+      sql`UPDATE conversation_turns SET task_effect = 'failed' WHERE id = ${held}::uuid`,
+    );
+    expect(await turns.atFront(tried?.turnId ?? "")).toBe(true);
+
+    await db.execute(sql`
+      UPDATE conversation_turns SET state = 'no_decision',
+        end_reason = 'emergency_stopped', ended_at = now()
+      WHERE id = ${tried?.turnId ?? ""}::uuid`);
+    expect(await turns.decide(tried?.turnId ?? "", { kind: "spawn" })).toBe(
+      false,
+    );
+    expect(await triesOf(runId)).toMatchObject([
+      { state: "no_decision", decision: null, endReason: "emergency_stopped" },
+    ]);
+    expect(await pass()).toEqual({ ...NOTHING, failed: 1 });
+    expect(
+      (await runsOf(routine.id)).map((run) => [run.state, run.reason]),
+    ).toEqual([["failed", null]]);
+    expect(await sessionsOf(fixture)).toEqual([]);
   });
 
   test.each(["ko", "en", "ja"] as UserLocale[])(
