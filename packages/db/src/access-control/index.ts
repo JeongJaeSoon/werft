@@ -68,6 +68,7 @@ export {
   channelKindOf,
   createPostgresSessionShareStore,
   requestPlace,
+  sessionVisibilityBranches,
   sessionVisibleTo,
   turnPlace,
   turnRowPlace,

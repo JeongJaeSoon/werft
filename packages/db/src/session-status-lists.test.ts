@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { ListSessionsQuery, SessionStatus } from "@werft-ai/contracts";
 import {
@@ -17,13 +18,20 @@ import * as schema from "./schema.ts";
 import {
   attempts,
   executions,
+  memberships,
   pendingRequests,
+  sessionShares,
   sessions,
   turns,
+  users,
+  workspaces,
 } from "./schema.ts";
 import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
+import { joinFixtureTeam } from "./testing/fixture-team.ts";
 import {
   fixtureRelease,
+  makeFixtureRelease,
+  sessionPinColumns,
   TEST_MODEL,
   testSessionCatalog,
 } from "./testing/spec-pins.ts";
@@ -201,5 +209,98 @@ describe("status-filtered session lists (94S-2279)", () => {
       idle: 1,
       stopped: 1,
     });
+  });
+});
+
+describe("session counts read piled-up sessions up to one past 1,000", () => {
+  const ws = randomUUID();
+  const creator = randomUUID();
+  const member = randomUUID();
+  let release = "";
+
+  beforeEach(async () => {
+    await db
+      .insert(workspaces)
+      .values({ id: ws, slug: `ws-${ws.slice(0, 8)}`, name: "ws" });
+    for (const id of [creator, member]) {
+      await db.insert(users).values({
+        id,
+        email: `${id}@example.invalid`,
+        passwordHash: "argon2id$placeholder",
+        displayName: "person",
+      });
+      await db
+        .insert(memberships)
+        .values({ workspaceId: ws, userId: id, role: "member" });
+      await joinFixtureTeam(db, ws, id);
+    }
+    release = await makeFixtureRelease(db, { workspaceId: ws });
+  });
+
+  /** `n` sessions of `creator` stored as `status`; `private` shares them with no one. */
+  async function seed(
+    n: number,
+    status: "running" | "idle" | "failed",
+    share: "workspace" | "private" = "workspace",
+  ) {
+    const rows = Array.from({ length: n }, () => ({
+      id: randomUUID(),
+      ownerId: ws,
+      workspaceId: ws,
+      repoUrl: "https://example.invalid/repo.git",
+      branch: "main",
+      createdByUserId: creator,
+      agentReleaseId: release,
+      ...sessionPinColumns(),
+      status,
+    }));
+    await db.insert(sessions).values(rows);
+    if (share === "private") {
+      await db.insert(sessionShares).values(
+        rows.map((row) => ({
+          sessionId: row.id,
+          ownerId: ws,
+          workspaceId: ws,
+          scope: "private",
+        })),
+      );
+    }
+  }
+
+  const countFor = async (userId: string) =>
+    createPostgresSessionReader(db).countSessions(
+      ws,
+      {},
+      { userId, apiKeyId: null, privateChannels: [] },
+    );
+
+  test("1,000 idle sessions count 1,000; past it the count stops at 1,001", async () => {
+    await seed(1_000, "idle");
+    expect(await countFor(member)).toMatchObject({
+      counts: { idle: 1_000, failed: 0 },
+      total: 1_000,
+    });
+
+    await seed(1, "idle");
+    await seed(1_004, "failed");
+    const { counts, total } = await countFor(member);
+    expect(counts).toMatchObject({ idle: 1_001, failed: 1_001 });
+    expect(total).toBe(2_002);
+  });
+
+  test("running sessions past 1,000 are counted to the end", async () => {
+    await seed(1_002, "running");
+    await seed(3, "idle");
+    const { counts, total } = await countFor(member);
+    expect(counts).toMatchObject({ running: 1_002, idle: 3 });
+    expect(total).toBe(1_005);
+  });
+
+  test("a session the viewer cannot see is not counted, however many there are", async () => {
+    await seed(1_001, "idle", "private");
+    await seed(2, "idle");
+    expect((await countFor(member)).counts.idle).toBe(2);
+    // Its creator still sees all of them, through the branch of their own.
+    expect((await countFor(creator)).counts.idle).toBe(1_001);
   });
 });
