@@ -32,7 +32,7 @@ A session calls its model through the model connection chosen by its agent relea
 1. In the web console, go to **Settings > Agent connections > Model connections** and choose **Add connection**.
 2. Choose kind `anthropic`, leave the default address (`https://api.anthropic.com`), paste the Anthropic key, and choose **Create**. **Create** stays disabled until the key has at least 8 characters; the key is encrypted in the database and only its last four characters appear on screen.
 3. When the connection is created, the **Models in use** dialog opens and the server fetches the provider's model list via `GET /v1/models`. Check the models to allow (for example `claude-sonnet-5`) and choose **Save models** (up to 64 models per connection).
-4. When creating an agent, pick this connection in the **Release** step ([Create](/agents/create)). Releases on an `anthropic` connection run in the `auto` permission mode.
+4. When creating an agent, pick this connection in the **What it does** step ([Create](/agents/create)). Releases on an `anthropic` connection run in the `auto` permission mode.
 
 To change the model list later, open **Models** from the ⋯ menu at the end of the connection row and choose **Refresh list**. LiteLLM connections display the list returned by the proxy as is; any saved model the provider no longer lists stays checked as **Not listed** until you uncheck it and save.
 

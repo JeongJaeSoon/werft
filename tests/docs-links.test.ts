@@ -522,6 +522,7 @@ describe("Operator settings", () => {
 test.each([
   ["agents/create.mdx", "게시하기-전에-미리-써-보기"],
   ["agents/create.en.mdx", "try-it-before-you-publish"],
+  ["agents/create.ja.mdx", "公開する前に試す"],
 ])("%s keeps the heading anchor #%s", (page, anchor) => {
   const text = readFileSync(join(root, "apps/docs/content/docs", page), "utf8");
   expect(

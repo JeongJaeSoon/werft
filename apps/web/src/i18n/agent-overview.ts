@@ -87,7 +87,7 @@ export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
     "This cannot be undone. A new agent can use the same identifier.",
   "agent.panel.none": "None",
   "agent.overview.notActive":
-    "Not published yet. Try a saved release, then publish it, and the responsible team's new sessions will use this agent.",
+    "Not published yet. Test your saved settings, then publish them, and the responsible team's new sessions will use this agent.",
   "agent.overview.newerVersion":
     "Version {latest}, the latest, is not in use yet. New sessions start on version {active}.",
   "agent.overview.upToDate": "New sessions start on the latest version.",

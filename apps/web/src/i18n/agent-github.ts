@@ -148,7 +148,7 @@ export const agentGitHubKo = {
   "agentGitHub.activity.set_agent_github.off": "GitHub 사용 끔",
   "agentGitHub.activity.set_agent_github.settings": "GitHub 설정 저장",
   "agentGitHub.activity.create_agent_release": "GitHub 설정을 바꾼 릴리스",
-  "agentGitHub.activity.activate_agent": "GitHub 설정을 바꾼 활성화",
+  "agentGitHub.activity.activate_agent": "GitHub 설정을 바꾼 설정 전환",
   "agentGitHub.activity.mint_github_token": "토큰 발급",
   "agentGitHub.activity.mint_github_token.failed": "토큰 거절",
   "agentGitHub.activity.dispatch_workflow": "워크플로 실행",
@@ -351,7 +351,7 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.activity.create_agent_release":
     "Release with changed GitHub settings",
   "agentGitHub.activity.activate_agent":
-    "Activation that changed GitHub settings",
+    "Settings switch that changed GitHub settings",
   "agentGitHub.activity.mint_github_token": "Token issued",
   "agentGitHub.activity.mint_github_token.failed": "Token refused",
   "agentGitHub.activity.dispatch_workflow": "Workflow run",
@@ -555,7 +555,7 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.activity.set_agent_github.off": "GitHub をオフ",
   "agentGitHub.activity.set_agent_github.settings": "GitHub 設定を保存",
   "agentGitHub.activity.create_agent_release": "GitHub 設定を変えたリリース",
-  "agentGitHub.activity.activate_agent": "GitHub 設定を変えた有効化",
+  "agentGitHub.activity.activate_agent": "GitHub 設定を変えた設定の切り替え",
   "agentGitHub.activity.mint_github_token": "トークン発行",
   "agentGitHub.activity.mint_github_token.failed": "トークン拒否",
   "agentGitHub.activity.dispatch_workflow": "ワークフロー実行",

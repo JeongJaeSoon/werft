@@ -103,7 +103,7 @@ export const agentNewEn: Record<keyof typeof agentNewKo, string> = {
   "agents.flow.job": "What it does",
   "agents.flow.next": "Next",
   "agents.flow.jobIntro":
-    "Choose the model connection and model the agent uses. Saving makes the first release on that connection, which you can try before you publish it. Instructions for how it works go in the repository's CLAUDE.md or AGENTS.md.",
+    "Choose the model connection and model the agent uses. Saving makes the first release on that connection, which you can test before you publish it. Instructions for how it works go in the repository's CLAUDE.md or AGENTS.md.",
   "agents.flow.saveNext": "Save and test",
   "agents.flow.saving": "Saving…",
   "agents.flow.releaseFailed":
