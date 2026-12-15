@@ -46,6 +46,13 @@ export type LaunchIntent = {
   image: string;
   resources: ExecutionResources;
   /**
+   * How long the worker waits for input before it ends, as the pass that
+   * builds it read it. Not stored with the launch, so a changed value never
+   * makes a running worker one to replace. Absent, the worker keeps its own
+   * default.
+   */
+  idleTimeoutSeconds?: number;
+  /**
    * `launchSpecFingerprint` of the stored image and resources, for the
    * backend to label the resource with and to hold an existing one against
    * before adopting it. Null for a launch reserved before the spec was

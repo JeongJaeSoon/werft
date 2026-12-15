@@ -85,4 +85,8 @@ services:
       EXECUTION_NETWORK_LIMIT: ${E2E_EXECUTION_NETWORK_LIMIT:-4}
       EXECUTION_TEST_SHARED_NETWORK: ${E2E_EXECUTION_SHARED_NETWORK:-}
       INSTALLATION_PROFILE: test
+  # The idle time is the console's; migrate carries this into it on the
+  # stack's empty database.
+  migrate:
+    environment:
       WORKER_IDLE_TIMEOUT_SEC: ${WORKER_IDLE_TIMEOUT_SEC:-120}
