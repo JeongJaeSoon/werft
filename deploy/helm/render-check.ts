@@ -17,13 +17,13 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { packageChart } from "../../.github/scripts/chart-package.ts";
+import { parseImageRuntime } from "../../packages/runtime-core/src/image-runtime.ts";
 import {
   ENROLL_AUDIENCE,
   ENROLL_SOCKET,
   ENROLL_TOKEN_PATH,
   OPERATOR_TURN_SOCKET,
 } from "./conversation-runtime-paths.ts";
-import { parseImageRuntime } from "../../packages/runtime-core/src/image-runtime.ts";
 
 const dir = import.meta.dir;
 const chart = join(dir, "werft");

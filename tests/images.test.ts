@@ -34,7 +34,6 @@ import {
   releaseImages,
 } from "../.github/scripts/chart-package.ts";
 import { DEFAULT_CONVERSATION_TURN_SOCKET } from "../apps/control-host/src/api/conversation-runtime.ts";
-import * as helmRuntimePaths from "../deploy/helm/conversation-runtime-paths.ts";
 import {
   SHUTDOWN_CLOSE_MS,
   SHUTDOWN_DRAIN_MS,
@@ -46,6 +45,7 @@ import {
   DEFAULT_OTHER_BODY_BYTES_IN_FLIGHT,
 } from "../apps/egress-proxy/src/request-bodies.ts";
 import { ENROLLMENT_PATHS } from "../apps/worker/src/conversation/enrollment.ts";
+import * as helmRuntimePaths from "../deploy/helm/conversation-runtime-paths.ts";
 import { commandsOn, debianPackages } from "../scripts/image-packages.ts";
 import {
   GH_VERSION,
