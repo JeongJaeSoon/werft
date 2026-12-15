@@ -377,7 +377,10 @@ function FollowUpTable({
                   : t("agent.conversations.requester.slack_user")}
               </Text>
             </GridTableCell>
-            <GridTableCell cardLabel={column.thread}>
+            {/* A card names only the values it has. */}
+            <GridTableCell
+              cardLabel={row.slack_thread ? column.thread : undefined}
+            >
               {row.slack_thread ? (
                 <Link
                   href={row.slack_thread.url}
@@ -389,7 +392,9 @@ function FollowUpTable({
                 </Link>
               ) : null}
             </GridTableCell>
-            <GridTableCell cardLabel={column.actions}>
+            <GridTableCell
+              cardLabel={mayCancel(row) ? column.actions : undefined}
+            >
               {mayCancel(row) ? (
                 <Button
                   variant="outline"
