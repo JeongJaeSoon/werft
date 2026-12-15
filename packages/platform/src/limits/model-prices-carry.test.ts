@@ -18,7 +18,7 @@ const { ratesFor: lookup } = liteLlmPrices(
     ["acme/odd-1", 0.2659574468, 1.0638297872],
     ["acme/tiered-1", 1, 4, 0.1, 0, 0, 200000, 2, 8, 0.2],
     // The name past its prefix is a Claude card: the table prices it.
-    ["azure/claude-sonnet-5", 9, 9],
+    ["azure/claude-sonnet-5", 9, 9, 0, 0, 0, 1000, 18, 18],
     ["claude-sonnet-5", 9, 9],
   ],
   [],
@@ -66,6 +66,8 @@ describe("what migrate carries of the LiteLLM snapshot into a connection's opera
     });
     expect(snapshotPromptTiers("acme/tiered-1", lookup)).toBe(true);
     expect(snapshotPromptTiers("acme/flat-1", lookup)).toBe(false);
+    // Its tiers do not count: without the snapshot the table prices it.
+    expect(snapshotPromptTiers("azure/claude-sonnet-5", lookup)).toBe(false);
   });
 
   test("a model the operator set, one nothing prices and one a table names, with or without a prefix, are left as they are", () => {
@@ -101,10 +103,19 @@ describe("what migrate carries of the LiteLLM snapshot into a connection's opera
       ["tiered-alias", ["acme/flat-1", "acme/tiered-1"]],
       ["unknown-alias", ["nothing-prices-it"]],
       ["unlisted-alias", ["acme/flat-1"]],
+      // A table prices the answer, or the name asked for: not the snapshot's.
+      ["table-answered", ["claude-sonnet-5", "azure/claude-sonnet-5"]],
+      ["claude-sonnet-5", ["acme/flat-1"]],
     ]);
     expect(
       plan(
-        on(["relay-alias", "tiered-alias", "unknown-alias"]),
+        on([
+          "relay-alias",
+          "tiered-alias",
+          "unknown-alias",
+          "table-answered",
+          "claude-sonnet-5",
+        ]),
         answered,
         lookup,
       ),
