@@ -3264,6 +3264,7 @@ describe("runScheduler", () => {
         const summary = await run();
         expect(summary.launched).toEqual([]);
         expect(summary.draining).toEqual([]);
+        expect(summary.settingsUnread).toBe(true);
         expect(backend.ensureCalls).toEqual([]);
         expect(backend.terminateCalls).toEqual([]);
         expect(store.executions.size).toBe(1);
@@ -3433,6 +3434,7 @@ describe("runScheduler", () => {
 
       const summary = await run();
       expect(summary.launched).toEqual([]);
+      expect(summary.settingsUnread).toBe(true);
       expect(backend.ensureCalls).toEqual([]);
       expect(backend.terminateCalls).toEqual([]);
       expect(store.executions.size).toBe(1);
@@ -7187,7 +7189,7 @@ describe("runScheduler workspace GC", () => {
   });
 
   for (const via of ["run", "reclaim"] as const) {
-    test(`an unread GC age reclaims no listed workspace, after the pending claims (${via})`, async () => {
+    test(`an unread GC age reclaims no listed workspace, after the pending claims, and fails the pass (${via})`, async () => {
       const h = harness(10, {
         workspaceGcMinAgeSec: async () => {
           throw new InstallationConfigUnavailableError(
@@ -7209,6 +7211,7 @@ describe("runScheduler workspace GC", () => {
       ]);
       expect([...h.backend.workspaces.keys()]).toEqual(["ap-ws-done"]);
       expect(summary.workspacesReclaimed).not.toContain("ap-ws-done");
+      expect(summary.settingsUnread).toBe(true);
       expect(
         h.records.filter((r) => r.message.startsWith("Workspace GC age")),
       ).toEqual([
@@ -7240,6 +7243,7 @@ describe("runScheduler workspace GC", () => {
     expect(summary.launched).toEqual([]);
     expect(backend.ensureCalls).toHaveLength(0);
     expect(summary.workspacesReclaimed).toEqual(["ap-ws-done"]);
+    expect(summary.settingsUnread).toBe(true);
     expect(
       records.filter((r) => r.message.startsWith("Launches skipped")),
     ).toEqual([

@@ -147,16 +147,18 @@ park 時刻を受けられないリクエストは、人の応答の期間（既
 **使える値がないとき。** 移せなかった env 値（範囲外）や、このリリースが受け付けない保存値のあるキーは止まります。既定値では動きません。そのキーを読む処理だけが拒否され、画面はその欄に案内を出し、値を保存すると解けます。設定を 60 秒を超えて読めないとき（DB 障害）も、すべてのキーが同じです。
 
 - 人の応答: 新しい権限リクエスト・質問の登録が `503 BACKEND_UNAVAILABLE`（`retryable:true`）で拒否されます。worker が再送します。
-- セッションの費用・トークン・入力の保管: セッション作成とメッセージの受付が `503 BACKEND_UNAVAILABLE` で拒否されます。すでに受け付けた要求を同じ `Idempotency-Key` で送り直すと、保存した応答をそのまま受けます。この三つの値とターンの時間・再試行を見せる `GET /v1/limits` と `GET /v1/sessions/{id}/usage` も、どれか一つが止まると `503` です。セッションの費用・トークンはほかにも止めます。scheduler は launch だけを飛ばし（ログ `Launches skipped: the session limits cannot be read`）、終了と workspace の回収は続けます。worker の claim・次の入力・provider 呼び出しの開始・finalize は `503`（再試行）を受けます。すでに開いた provider 呼び出しを開き直すことと、すでに確定した finalize の応答はそのまま通ります。metrics は launch 待ち行列の gauge（`werft_launch_queue_*`）を空にします。
+- セッションの費用・トークン・入力の保管: セッション作成とメッセージの受付が `503 BACKEND_UNAVAILABLE` で拒否されます。すでに受け付けた要求を同じ `Idempotency-Key` で送り直すと、保存した応答をそのまま受けます。この三つの値とターンの時間・再試行を見せる `GET /v1/limits` と `GET /v1/sessions/{id}/usage` も、どれか一つが止まると `503` です。セッションの費用・トークンはほかにも止めます。scheduler は launch だけを飛ばし（ログ `Launches skipped: the session limits cannot be read`）、終了と workspace の回収は続けたうえで、その pass を失敗で終えます（ログ `Scheduler pass failed`）。worker の claim・次の入力・provider 呼び出しの開始・finalize は `503`（再試行）を受けます。すでに開いた provider 呼び出しを開き直すことと、すでに確定した finalize の応答はそのまま通ります。metrics は launch 待ち行列の gauge（`werft_launch_queue_*`）を空にします。
 - 作業領域の容量・チェックポイントの保存量: worker の claim が `503` を受け、セッションが始まりません。
 - Slack イベントの上限: 署名の正しい Slack イベントが `503` を受け、Slack が送り直します。
-- ターンの時間・モデル呼び出しの再試行: scheduler は新しい launch を予約しません（ログ `Launches skipped: the worker limits cannot be read`）。値が固定される前に予約された launch は作り直さず、いまの資源をそのまま残します（ログ `Launch held: the worker limits it would start with cannot be read`）。値が固定された launch と起動中の worker はその値で動き続け、終了と workspace の回収も続けます。
-- 休んでいる worker: scheduler は新しい launch を予約せず（ログ `Launches skipped: the worker limits cannot be read`、`setting: worker_idle_sec`）、どの launch も作り直さず、いまの資源をそのまま残します（ログ `Launch held: the worker limits it would start with cannot be read`）。launch に固定する値ではないため、ターンの時間と違い値が固定された launch も待ちます。起動中の worker は起動したときの値で動き続け、終了と workspace の回収も続けます。
+- ターンの時間・モデル呼び出しの再試行: scheduler は新しい launch を予約しません（ログ `Launches skipped: the worker limits cannot be read`）。値が固定される前に予約された launch は作り直さず、いまの資源をそのまま残します（ログ `Launch held: the worker limits it would start with cannot be read`）。値が固定された launch と起動中の worker はその値で動き続け、終了と workspace の回収も続けたうえで、その pass は失敗で終わります。
+- 休んでいる worker: scheduler は新しい launch を予約せず（ログ `Launches skipped: the worker limits cannot be read`、`setting: worker_idle_sec`）、どの launch も作り直さず、いまの資源をそのまま残します（ログ `Launch held: the worker limits it would start with cannot be read`）。launch に固定する値ではないため、ターンの時間と違い値が固定された launch も待ちます。起動中の worker は起動したときの値で動き続け、終了と workspace の回収も続けたうえで、その pass は失敗で終わります。
 - 停止・一時停止したセッションの作業領域: どちらか一つでも止まると、scheduler は `stopped`・`paused` セッションの workspace を新たに回収しません（ログ `Workspace TTLs cannot be read; keeping every stopped and paused session's workspace`）。終了したセッションの workspace と、前の回収が終えられなかったものは回収を続け、launch もそのまま行います。
-- 新しい作業領域の保護: scheduler は一覧で見つけた workspace を一つも回収しません（ログ `Workspace GC age cannot be read; reclaiming no listed workspace`）。前の回収が終えられなかったものは回収を続け、launch もそのまま行います。
+- 新しい作業領域の保護: scheduler は一覧で見つけた workspace を一つも回収しません（ログ `Workspace GC age cannot be read; reclaiming no listed workspace`）。前の回収が終えられなかったものは回収を続け、launch もそのまま行ったうえで、その pass は失敗で終わります。
 - checkpoint 整理の試し実行: checkpoint GC は何も消さずに exit 1 で終わります（ログ `Checkpoint GC refused: its setting cannot be read`）。`--dry-run` を付けた実行は設定を読まずに数えるだけです。
-- 状態合わせの試し実行: reconciler は pass ごとに何も書かずに飛ばします（ログ `Reconciler pass skipped: reconciler_dry_run cannot be read`）。飛ばした pass は失敗と数えないので、ループは再起動しません。`reconciler --once --dry-run` は設定を読まずに動きます。
-- 閉じたセッションの Slack スレッドの紐付け: slack role は紐付けを閉じず（ログ `Slack link closing skipped: its setting cannot be read`）、ほかの仕事はそのまま行います。
+- 状態合わせの試し実行: reconciler の pass は何も書かずに失敗で終わります（ログ `Reconciler pass failed`）。`reconciler --once --dry-run` は設定を読まずに動きます。
+- 閉じたセッションの Slack スレッドの紐付け: slack role は紐付けを閉じず（ログ `Slack link closing skipped: its setting cannot be read`）、ほかの仕事はそのまま行ったうえで、その pass を失敗で終えます（ログ `Slack pass failed`）。
+
+失敗で終わった pass はその role の連続失敗に数え、3 回続くと role が再起動します。値を保存すると次の pass から解けます。
 
 **コストとトークンの上限は provider 呼び出し一つずつにもかかります。** egress proxy はセッションの課金される provider 呼び出し(エンジンとセッションタイトルの `/v1/messages`)を送る前に、API でその呼び出しを開きます。`count_tokens` と判定(Decisions)の呼び出しはこの台帳に開きません。API はセッションの累計コスト・トークンに、まだ終わっていない呼び出しの予約と今回の呼び出しの予約を足します。その合計が上限に届くと `403 BUDGET_EXCEEDED` で拒否し、proxy はその呼び出しを provider に送りません。予約は要求のバイト数を入力トークンとみなして最も高い cache write 単価(Claude は 2 倍、OpenAI は 2.5 倍)で数え、出力は要求の出力上限(`max_tokens`)すべてで数えます。単価が決まっているプロンプトの長さに上限があるモデル(古い Claude モデルは 200,000 トークン、OpenAI モデルはそのカードの長さ)は、バイト数で数えた入力がそれより長くても、コストの予約をその長さで数えます(トークンの予約はバイト数のまま数えます)。精算で報告されたプロンプトがその長さを超えていれば、その呼び出しは単価不明として記録されます。`claude-sonnet-5` や `gpt-5.5` の呼び出し一つでおよそ 1〜2 ドルです。
 
