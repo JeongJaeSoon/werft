@@ -855,13 +855,15 @@ describe("the channel is judged again at every read", () => {
   test("with no answer from Slack the audience is unconfirmed", async () => {
     for (const observedAt of [new Date(NOW - 301_000), null]) {
       for (const slack of [null, new Error("Slack is down")]) {
-        const s = setup();
-        s.state.binding = bound(observedAt);
-        s.state.slack = slack;
-        expect(await s.read(FILE)).toEqual(refused("audience_unconfirmed"));
-        expect(s.seen.slackAsks.length).toBe(1);
-        expect(s.seen.grants).toEqual([]);
-        expect(s.seen.places).toEqual([]);
+        for (const asked of [FILE, PULL_FILES, CI_LOG]) {
+          const s = setup();
+          s.state.binding = bound(observedAt);
+          s.state.slack = slack;
+          expect(await s.read(asked)).toEqual(refused("audience_unconfirmed"));
+          expect(s.seen.slackAsks.length).toBe(1);
+          expect(s.seen.grants).toEqual([]);
+          expect(s.seen.places).toEqual([]);
+        }
       }
     }
   });
@@ -877,6 +879,8 @@ describe("the channel is judged again at every read", () => {
       for (const asked of [
         FILE,
         { tool: "list_repositories", args: {} },
+        PULL_FILES,
+        CI_LOG,
       ] as ConversationRepositoryRead[]) {
         expect(await s.read(asked)).toEqual(refused("external_shared_channel"));
       }
@@ -892,10 +896,12 @@ describe("the channel is judged again at every read", () => {
     for (const asked of [
       FILE,
       { tool: "list_repositories", args: {} },
+      PULL_FILES,
+      CI_LOG,
     ] as ConversationRepositoryRead[]) {
       expect(await s.read(asked)).toEqual(refused("channel_not_bound"));
     }
-    expect(s.seen.bindingAsks).toBe(2);
+    expect(s.seen.bindingAsks).toBe(4);
     expect(s.seen.slackAsks).toEqual([]);
     expect(s.seen.grants).toEqual([]);
     expect(s.seen.listings).toEqual([]);
