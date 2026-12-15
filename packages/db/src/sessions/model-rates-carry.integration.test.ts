@@ -6,7 +6,8 @@ import {
   expect,
   test,
 } from "bun:test";
-import type { SnapshotLookup } from "@werft-ai/platform";
+import { randomBytes, randomUUID } from "node:crypto";
+import { SecretKey, type SnapshotLookup } from "@werft-ai/platform";
 import {
   createTempDatabase,
   type TempDatabase,
@@ -17,7 +18,12 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { installationConfig, providerConnections } from "../schema.ts";
+import {
+  installationConfig,
+  providerConnections,
+  workspaces,
+} from "../schema.ts";
+import { writeSecretInTx } from "../secrets/secret-values.ts";
 import {
   carrySnapshotModelRates,
   MODEL_RATES_CARRIED_KEY,
@@ -54,11 +60,17 @@ integration(
     let database: TempDatabase;
     let pool: Pool;
     let db: NodePgDatabase<typeof schema>;
+    let workspaceId: string;
+    const key = SecretKey.fromHex(randomBytes(32).toString("hex"), "test key");
 
     beforeAll(async () => {
       database = await createTempDatabase({ prefix: "model_rates_carry_it" });
       pool = new Pool({ connectionString: database.url, max: 6 });
       db = drizzle(pool, { schema });
+      workspaceId = randomUUID();
+      await db
+        .insert(workspaces)
+        .values({ id: workspaceId, slug: "acme", name: "acme" });
     });
 
     afterAll(async () => {
@@ -71,16 +83,30 @@ integration(
         .delete(installationConfig)
         .where(eq(installationConfig.key, MODEL_RATES_CARRIED_KEY));
       await db.delete(providerConnections);
-      await db.insert(providerConnections).values({
-        id: "relay",
-        definition: {
-          kind: "litellm",
-          endpoint: "http://litellm:4000",
-          auth: { kind: "api_key", stored: "connection:relay" },
-        },
-        credentialSource: "stored",
-        origin: "console",
-        models: ["acme/flat-1"],
+      // A console connection commits with its value, as the console makes it.
+      await db.transaction(async (tx) => {
+        await tx.insert(providerConnections).values({
+          id: "relay",
+          definition: {
+            kind: "litellm",
+            endpoint: "http://litellm:4000",
+            auth: { kind: "api_key", stored: "connection:relay" },
+          },
+          credentialSource: "stored",
+          origin: "console",
+          models: ["acme/flat-1"],
+        });
+        await writeSecretInTx(
+          tx as unknown as Database,
+          key,
+          {
+            workspaceId,
+            owner: { kind: "connection", id: "relay" },
+            purpose: "settings_credential",
+          },
+          `value-${randomUUID()}`,
+          null,
+        );
       });
     });
 

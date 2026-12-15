@@ -47,6 +47,8 @@ const SNAPSHOT: Record<string, ReturnType<typeof flat>> = {
   "acme/flat-1": flat(2, 8, 0.2),
   "acme/flat-2": flat(3, 6, 0.3),
   "admin-set": flat(4, 4, 0.4),
+  // Known by its name past the first `/` only.
+  "deepseek-chat": flat(0.28, 0.42, 0.028),
 };
 // 5x its rates past 100K prompt tokens.
 const lookup: SnapshotLookup = (model, promptTokens) =>
@@ -253,6 +255,66 @@ const carried = (rates: unknown) => ({
   changed_by: null,
   changed_at: expect.any(String),
   carried_from: PRICE_VERSION,
+});
+
+describe("which connections and names the carry reaches", () => {
+  test("a connection the judge runs on is left alone, though it lists a model the snapshot prices", async () => {
+    await db.insert(providerConnections).values({
+      id: "judge",
+      definition: {
+        kind: "openai_decisions",
+        endpoint: "https://api.openai.com",
+        auth: { kind: "api_key", stored: "connection:judge" },
+      },
+      credentialSource: "stored",
+      origin: "import",
+      models: ["acme/flat-1"],
+    });
+    expect(await carrySnapshotModelRates(db, lookup)).toEqual({
+      outcome: "carried",
+      connections: 0,
+      models: 0,
+      notCarried: 0,
+      unlinked: 0,
+    });
+    expect(await overridesOf("judge")).toEqual({});
+    expect(await carryReceipts()).toEqual([]);
+  });
+
+  test("a disabled connection's models are carried too", async () => {
+    await made("off", { network: "private", models: ["acme/flat-1"] });
+    await db
+      .update(providerConnections)
+      .set({ disabledAt: new Date("2026-12-01T00:00:00Z") })
+      .where(eq(providerConnections.id, "off"));
+    expect(await carrySnapshotModelRates(db, lookup)).toMatchObject({
+      outcome: "carried",
+      connections: 1,
+      models: 1,
+    });
+    expect(await overridesOf("off")).toEqual({
+      "acme/flat-1": carried(FLAT_1),
+    });
+  });
+
+  test("a listed name the snapshot knows past its first slash is carried at that name's rates", async () => {
+    await made("proxy", {
+      network: "private",
+      models: ["relay/deepseek-chat"],
+    });
+    expect(await carrySnapshotModelRates(db, lookup)).toMatchObject({
+      outcome: "carried",
+      connections: 1,
+      models: 1,
+    });
+    expect(await overridesOf("proxy")).toEqual({
+      "relay/deepseek-chat": carried({
+        input: "0.28",
+        output: "0.42",
+        cache_read: "0.028",
+      }),
+    });
+  });
 });
 
 describe("migrate carries the snapshot's rates into the operator's own", () => {
