@@ -566,6 +566,16 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
     for (const wake of this.waiting.splice(0)) wake();
   }
 
+  /**
+   * The session's next attempt, which a new worker claims: the last one's
+   * draining and event sequence are its own, and the session's queue
+   * carries over.
+   */
+  nextAttempt(): void {
+    this.draining = false;
+    this.acceptedThrough = 0;
+  }
+
   async heartbeat(request: HeartbeatRequest): Promise<HeartbeatResponse> {
     this.calls.push("heartbeat");
     this.heartbeats.push(request);

@@ -814,8 +814,7 @@ export const nextInputResponseSchema = z.object({
   // when it is not its own drain. Optional so older workers still parse it.
   draining: z.boolean().optional(),
   reason: z.enum(["BUDGET_EXCEEDED"]).optional(),
-  // A person waits for the slot: stop background work, go once checkpointed.
-  stop_background: z.literal(true).optional(),
+  stop_background: z.literal(true).optional(), // a person waits for the slot
 });
 
 // Why a run refuses to be checkpointed right now, or why the publisher

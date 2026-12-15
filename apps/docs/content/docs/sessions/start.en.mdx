@@ -130,7 +130,7 @@ Without a starting repository, no repository `CLAUDE.md` is read, and sending a 
 
 ## Preview
 
-An agent administrator can test a release privately before publishing by adding `"preview": true` ([Try it before you publish](/agents/create#try-it-before-you-publish)).
+An agent administrator can test a release privately before publishing by adding `"preview": true` ([Test before you publish](/agents/create#try-it-before-you-publish)).
 
 - **Pinned to the requested release**: Starts even on a release that has never been activated, and unlike regular sessions, does not follow active release updates across turn boundaries.
 - **Web-logged-in admins only**: Calling with an API key or from Slack returns `400 BAD_REQUEST` (`reason_code: preview_web_only`). Callers outside the agent receive `404`; read-only viewers receive `403 FORBIDDEN` (`reason_code: role`).

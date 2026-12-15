@@ -13,7 +13,7 @@ import { Werft } from "@werft-ai/sdk";
 const werft = new Werft({
   baseUrl: "https://werft.example.com",
   apiKey: process.env.WERFT_API_KEY,
-  maxRetries: 2,
+  maxRetries: 3,
   timeoutMs: 60_000,
 });
 ```
@@ -22,7 +22,7 @@ const werft = new Werft({
 | --- | --- | --- |
 | `baseUrl` | `WERFT_BASE_URL` | サーバーアドレス（必須、既定ホストなし） |
 | `apiKey` | `WERFT_API_KEY` | `Authorization: Bearer` ヘッダーでのみ送信 |
-| `maxRetries` | `2` | 初回以降の再試行回数 |
+| `maxRetries` | `3` | 初回以降の再試行回数。`0` で再試行しない |
 | `maxRetryDelayMs` | `60000` | 単一待機の最大時間（ms） |
 | `timeoutMs` | `60000` | 試行ごとのタイムアウト（ms、ストリーム除く） |
 | `defaultHeaders` | なし | 共通ヘッダー（`Authorization`・`Idempotency-Key` 不可） |
@@ -89,7 +89,7 @@ try {
 
 ## リトライと Idempotency-Key [#retries-and-idempotency-key]
 
-SDK は応答本文に `retryable: true` があるエラー（429 を含む）、API エラー本文を持たないプロキシの 502・504、応答を読めなかった接続失敗と試行タイムアウトを再試行します。ただしプロキシの 502・504、接続失敗、タイムアウトは `GET` と `Idempotency-Key` を持つコマンドのみ再送し、キーのない `openPullRequest`・`commentPullRequest` は応答喪失時に再送しません。すべての 409、500、および `retryable: true` でない 4xx は再試行しません。
+SDK が自動で再試行するのは読み取り（`GET`）と `Idempotency-Key` を持つコマンドだけで、既定の回数は初回のあと 3 回です。対象は応答本文に `retryable: true` があるエラー（サーバー混雑時の 503 `BACKEND_UNAVAILABLE` と 429 を含む）、API エラー本文を持たないプロキシの 502・503・504、応答を読めなかった接続失敗と試行タイムアウトです。キーのない `openPullRequest`・`commentPullRequest` はサーバーがすでに実行した可能性があるため、応答に関係なく一度だけ送ります。すべての 409、500、および `retryable: true` でない 4xx は再試行しません。再試行を止めるには、クライアントまたは呼び出しのオプションに `maxRetries: 0` を渡します。再試行がすべて失敗すると、最後の応答のエラーをそのまま投げます。
 
 `Retry-After` ヘッダーがあればその時間だけ待ち、`maxRetryDelayMs`（既定 60 秒）を超える場合は待たずに即失敗して `retryAfterMs` に値を入れます。ヘッダーがなければ `min(0.5 秒·2^n, 8 秒, maxRetryDelayMs)` の範囲でランダムに待機します。`waitForTurn`・`waitForReceipt`・`waitForPushRequest` は再試行可能な読み取り失敗を次回確認へ回し、`Retry-After` があればイベントが届いても早めません。
 

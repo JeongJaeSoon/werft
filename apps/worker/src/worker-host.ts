@@ -15,7 +15,6 @@ import {
   DEFAULT_WORKSPACE_ENFORCE,
   EGRESS_TURN_STOPPED_REASON,
   MAX_TURN_COST_USD,
-  SEAT_HANDOVER_REASON,
   TURN_INPUT_WAIT_PARKED_REASON,
   TURN_INTERRUPTED_BEFORE_INPUT_REASON,
   TURN_STALLED_REASON,
@@ -71,7 +70,7 @@ import { TurnPhases } from "./turn-phases.ts";
 import { isActivity, watchStall } from "./turn-stall.ts";
 import { settledWithin, until } from "./waits.ts";
 import { TurnApprovals } from "./worker-host-approvals.ts";
-import { OwedCapture } from "./worker-host-capture.ts";
+import { idleStopReason, OwedCapture } from "./worker-host-capture.ts";
 import { WorkerStartup } from "./worker-host-startup.ts";
 import {
   type Captured,
@@ -1074,8 +1073,7 @@ export class WorkerHost {
       // before the pause is committed or refused.
       if (next.input === null && this.pauseControl !== undefined) continue;
       if (next.input === null) {
-        // Nothing will come however long this waits: give the slot back now
-        // rather than at the idle timeout.
+        // Nothing will come: give the slot back now, not at the idle timeout.
         if (next.reason === "BUDGET_EXCEEDED" || next.draining === true) {
           // A drain asked for the slot captures as a signalled one does.
           await (next.reason === "BUDGET_EXCEEDED"
@@ -1099,16 +1097,11 @@ export class WorkerHost {
           return;
         }
         const idleFor = performance.now() - lastInputAt;
-        // A person waits for this slot: the background grace is over now.
-        // Not a drain: a capture that fails keeps the worker on here too.
         const handover = next.stop_background === true;
         if (handover || idleFor >= this.options.timeouts.idleTimeoutMs) {
           const ready = await this.owedCapture.readyToIdleOut(
             run,
-            handover
-              ? Number.POSITIVE_INFINITY
-              : idleFor - this.options.timeouts.idleTimeoutMs,
-            handover ? SEAT_HANDOVER_REASON : undefined,
+            handover ? null : idleFor - this.options.timeouts.idleTimeoutMs,
           );
           if (this.stopping !== undefined) return;
           if (ready === "uncovered") {
@@ -1120,9 +1113,7 @@ export class WorkerHost {
           if (ready === "wait") continue;
           this.stop({
             kind: "idle",
-            reason: handover
-              ? "Background work stopped to give the slot to a waiting person"
-              : `No input for ${Math.round((performance.now() - lastInputAt) / 1000)}s`,
+            reason: idleStopReason(handover, performance.now() - lastInputAt),
           });
           return;
         }
