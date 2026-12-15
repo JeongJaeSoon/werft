@@ -159,8 +159,8 @@ SDK を上げるリリースでは、イメージが載せるランタイムの�
 <a id="모델-안내를-사람에게-바로-보내지-않는-릴리스" />
 <a id="성과-판정-연결과-되돌리기" />
 
-<a id="v0613-다음-판으로-올릴-때" />
-### `v0.6.13` より新しい版へ上げるとき
+<a id="v0614로-올릴-때" />
+### `v0.6.14` へ上げるとき
 
 <a id="routine정해진-시간-실행의-회차가-도는-릴리스" />
 #### routine(決まった時刻の実行)の回が動くリリース
@@ -189,7 +189,7 @@ SDK を上げるリリースでは、イメージが載せるランタイムの�
 
 - **`docker exec -e CHECKPOINT_GC_DRY_RUN=1 …` や `-e RECONCILER_DRY_RUN=true` で試し実行していたコマンドは、これからは実際に消して直します。** どちらも env の代わりに `--dry-run` 引数を受けます(`checkpoint-gc.ts --dry-run`、`main.ts reconciler --once --dry-run`)。引数は設定がオフでもその実行を試し実行にし、オンの設定をオフにはできません。更新前にそのようなスクリプトを直します。
 - **ほかに更新時に別途することはありません。** リリースの compose ファイルが migrate に `CHECKPOINT_GC_DRY_RUN`・`SLACK_ROLE_CLOSE_LINKS`・`EXECUTION_WORKSPACE_GC_MIN_AGE_SEC` を渡します。自前の Compose ファイルで migrate を起動するインストールは、migrate の `environment` にこの三つを `CHECKPOINT_GC_DRY_RUN: ${CHECKPOINT_GC_DRY_RUN:-}` の形で足します。足さないと既定値で動きます。行を足して migrate をもう一度実行するか、コンソールで保存します。compose は reconciler に `RECONCILER_DRY_RUN` を渡したことがないので、migrate にも渡しません。override ファイルで reconciler に入れていたなら、コンソールでオンにします。Kubernetes では chart が新しい作業領域の保護を `scheduler.extraEnv`・`config.limits`・`worker.workspace.gcMinAgeSec`、Slack スレッドの紐付けを `slack.extraEnv`・`config.limits` の順で選び、状態合わせの試し実行は `reconciler.extraEnv`、checkpoint 整理の試し実行は `checkpointGc.dryRun` から選んで migrate Job に渡します。
-- 更新後、migrate ログに `<名前> was carried into Settings > Workspace > Execution settings and is no longer read; remove it` が出れば移されています。スイッチの値が `true`・`false`・`1`・`0` のどれでもないか、新しい作業領域の保護が 0 から 315360000 までの整数でなければ、移さずにキーをブロックします。ブロック中、checkpoint GC は何も消さずに exit 1 で終わり、reconciler は pass を飛ばし、slack role はスレッドの紐付けを閉じず、scheduler は一覧で見つけた workspace を回収しません。コンソールで値を保存します。
+- 更新後、migrate ログに `<名前> was carried into Settings > Workspace > Execution settings and is no longer read; remove it` が出れば移されています。スイッチの値が `true`・`false`・`1`・`0` のどれでもないか、新しい作業領域の保護が 0 から 315360000 までの整数でなければ、移さずにキーをブロックします。ブロック中、checkpoint GC は何も消さずに exit 1 で終わり、reconciler は何も書かずに pass を失敗で終え、slack role はスレッドの紐付けを閉じずにほかの仕事を行ったうえで pass を失敗で終え、scheduler は一覧で見つけた workspace を回収せずにほかの仕事を行ったうえで pass を失敗で終えます。失敗が 3 回続くとその role が再起動します。コンソールで値を保存します。
 - Helm の `checkpointGc.dryRun` と `worker.workspace.gcMinAgeSec` の既定は空になりました。書いておいた値は migrate Job と、戻すときのために CronJob と scheduler にもそのまま渡ります。
 - **Compose の role の行と values の値は消しません。** このリリースの role は読みませんが、戻すと以前の role が読みます。戻す前にコンソールで変えた値があれば、その値を env(Helm は values)に書き戻します。
 - **api は web より先か同時に更新します。** 新しい web は以前の api がこれらのキーなしで答えても他の実行設定を表示・保存しますが、四つの欄は api を更新してから表示されます。
