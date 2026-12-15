@@ -87,7 +87,10 @@ export function createLimitsService(deps: {
     // Every owner's turns, so the installation readers' alone, as the limits.
     async getExecutionQueueFlow(actor: Caller): Promise<ExecutionQueueFlow> {
       await requireInstallationReader(authorization, actor);
-      const flow = await reader.executionQueueFlow(EXECUTION_QUEUE_WINDOW_SEC);
+      const flow = await reader.executionQueueFlow(
+        EXECUTION_QUEUE_WINDOW_SEC,
+        sessionBudgetOf(await limitsNow()),
+      );
       return {
         window_sec: EXECUTION_QUEUE_WINDOW_SEC,
         refreshed_at: flow.readAt.toISOString(),
@@ -100,6 +103,13 @@ export function createLimitsService(deps: {
           execution_slots_used: flow.history.executionSlotsUsed,
           execution_slot_limit: flow.history.executionSlotLimit,
         },
+        agents: flow.agents.map(({ agent, seatLine }) => ({
+          agent,
+          seat_line: {
+            waiting: seatLine.waiting,
+            oldest_wait_sec: seatLine.oldestWaitSec,
+          },
+        })),
       };
     },
 

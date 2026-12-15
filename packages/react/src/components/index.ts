@@ -65,6 +65,11 @@ export {
   type OperationsHeadProps,
 } from "./operations/operations-head.tsx";
 export {
+  QueueAgents,
+  type QueueAgentsProps,
+} from "./operations/queue-agents.tsx";
+export type { QueueAgentsMessages } from "./operations/queue-agents-messages.ts";
+export {
   QueueFlow,
   type QueueFlowFigures,
   type QueueFlowProps,

@@ -474,6 +474,33 @@ describe("사용량·한도", () => {
     };
     const statCard = (label: string) =>
       screen.getByText(label).closest("[data-slot='stat-card']");
+    const AGENTS = [
+      {
+        agent: {
+          id: crypto.randomUUID(),
+          slug: "queue-reviewer",
+          name: "Reviewer",
+        },
+        seat_line: { waiting: 3, oldest_wait_sec: 420 },
+      },
+      { agent: null, seat_line: { waiting: 1, oldest_wait_sec: 4 } },
+    ];
+
+    test("member: 에이전트별 줄이 오는 api여도 그 줄을 읽지도 보이지도 않는다", async () => {
+      setSystemTime(NOW);
+      const { api } = renderAt("/operations", {
+        "GET /v1/auth/me": () => json(200, memberMe()),
+        "GET /v1/limits": () => json(200, LIMITS),
+        "GET /v1/execution-queue": () => json(200, { ...FLOW, agents: AGENTS }),
+        ...usageRoutes,
+      });
+      expect(await screen.findByText("17")).toBeTruthy();
+      expect(
+        api.calls.some((call) => call.path === "/v1/execution-queue"),
+      ).toBe(false);
+      expect(screen.queryByText("에이전트별 실행 대기 · 지금")).toBeNull();
+      expect(screen.queryByText("queue-reviewer")).toBeNull();
+    });
 
     test("owner: /v1/execution-queue의 끝난 턴 수와 대기 p95를 slot 줄 아래에 보인다", async () => {
       setSystemTime(NOW);
@@ -534,6 +561,44 @@ describe("사용량·한도", () => {
       });
       await screen.findByText("8.2초");
       expect(screen.queryByText("시간별 실행 대기열")).toBeNull();
+      expect(screen.queryByText("에이전트별 실행 대기 · 지금")).toBeNull();
+    });
+
+    test("agents가 오면 에이전트별로 기다리는 세션 수와 가장 오래 기다린 시간을 온 순서대로 보인다", async () => {
+      setSystemTime(NOW);
+      renderAt("/operations", {
+        "GET /v1/auth/me": () => json(200, me()),
+        "GET /v1/limits": () => json(200, LIMITS),
+        "GET /v1/execution-queue": () => json(200, { ...FLOW, agents: AGENTS }),
+        ...usageRoutes,
+      });
+      const section = await screen.findByRole("region", {
+        name: "에이전트별 실행 대기 · 지금",
+      });
+      await within(section).findByText("Reviewer");
+      const rows = within(section)
+        .getAllByRole("row")
+        .slice(1)
+        .map((row) =>
+          [...row.querySelectorAll("th, td")].map((cell) => cell.textContent),
+        );
+      expect(rows).toEqual([
+        ["Reviewer queue-reviewer", "3", "7분"],
+        ["에이전트 없음", "1", "4.0초"],
+      ]);
+    });
+
+    test("기다리는 세션이 없으면 빈 표 대신 없다고 말한다", async () => {
+      setSystemTime(NOW);
+      renderAt("/operations", {
+        "GET /v1/auth/me": () => json(200, me()),
+        "GET /v1/limits": () => json(200, LIMITS),
+        "GET /v1/execution-queue": () => json(200, { ...FLOW, agents: [] }),
+        ...usageRoutes,
+      });
+      expect(
+        await screen.findByText("지금 슬롯을 기다리는 세션이 없습니다."),
+      ).toBeTruthy();
     });
 
     test("잰 턴이 없으면 두 칸 모두 0이 아니라 잴 수 없음이다", async () => {

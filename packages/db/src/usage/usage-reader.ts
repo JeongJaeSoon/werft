@@ -847,7 +847,8 @@ function counted(condition: SQL | undefined) {
 
 export function createPostgresUsageReader(db: Database): UsageReader {
   return {
-    executionQueueFlow: (windowSec) => executionQueueFlow(db, windowSec),
+    executionQueueFlow: (windowSec, budget) =>
+      executionQueueFlow(db, windowSec, budget),
     async installationUsage(budget) {
       const [row] = await db
         .select({

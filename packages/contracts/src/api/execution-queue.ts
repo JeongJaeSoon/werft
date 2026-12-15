@@ -27,6 +27,33 @@ const executionQueueHistorySchema = z
   })
   .strict();
 
+/** How many of one agent's wait in a line, and since when the first. */
+const agentLineWaitSchema = z
+  .object({
+    waiting: z.number().int().positive(),
+    oldest_wait_sec: z.number().int().nonnegative(),
+  })
+  .strict();
+
+/**
+ * One agent's sessions waiting in the scheduler's line now. `agent` is null
+ * for the sessions no agent runs.
+ */
+const executionQueueAgentSchema = z
+  .object({
+    agent: z
+      .object({
+        id: z.uuid(),
+        slug: z.string().min(1),
+        name: z.string(),
+      })
+      .strict()
+      .nullable(),
+    seat_line: agentLineWaitSchema,
+  })
+  .strict();
+export type ExecutionQueueAgent = z.infer<typeof executionQueueAgentSchema>;
+
 /**
  * GET /v1/execution-queue: how the execution queue moved over the last
  * `window_sec`. A figure with no turn behind it is null, never 0.
@@ -43,6 +70,11 @@ export const executionQueueFlowSchema = z
      */
     claim_wait_p95_ms: z.number().int().nonnegative().nullable(),
     history: executionQueueHistorySchema.optional(),
+    /**
+     * Only agents with a session waiting, the longest wait first. Absent
+     * from an older server.
+     */
+    agents: z.array(executionQueueAgentSchema).optional(),
   })
   .strict();
 export type ExecutionQueueFlow = z.infer<typeof executionQueueFlowSchema>;

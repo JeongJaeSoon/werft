@@ -12630,6 +12630,18 @@ export interface components {
                 execution_slots_used: (number | null)[];
                 execution_slot_limit: (number | null)[];
             };
+            agents?: {
+                agent: {
+                    /** Format: uuid */
+                    id: string;
+                    slug: string;
+                    name: string;
+                } | null;
+                seat_line: {
+                    waiting: number;
+                    oldest_wait_sec: number;
+                };
+            }[];
         };
         UsageSummaryResponse: {
             /** @enum {string} */
