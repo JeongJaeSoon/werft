@@ -1490,7 +1490,17 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
         requester_kind = 'routine', requester_id = ${routine.id},
         state = 'no_decision', end_reason = 'not_taken', ended_at = now()
       WHERE id = ${undecided}::uuid`);
-    const others = [person, waiting, undecided];
+    const opened = await turnWaiting(
+      { workspaceId: fixture.workspaceId, agentId: fixture.agentId, ts },
+      fixture.ownerId,
+    );
+    await db.execute(sql`
+      UPDATE conversation_turns SET origin = 'routine_run',
+        requester_kind = 'routine', requester_id = ${routine.id},
+        state = 'decided', decision = 'spawn_task', task_effect = 'opened',
+        ended_at = now()
+      WHERE id = ${opened}::uuid`);
+    const others = [person, waiting, undecided, opened];
     const before = await Promise.all(others.map(rowOf));
     for (const id of others) {
       expect(await turns.reroute(id, somewhere)).toBe(false);
