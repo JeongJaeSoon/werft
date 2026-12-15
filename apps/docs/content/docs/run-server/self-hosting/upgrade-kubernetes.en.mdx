@@ -248,6 +248,13 @@ fi
 
 3. Record the Job `verdict`, confirm an existing session resumes with checkpoint context, update metric rules if renamed ([Collect metrics](/run-server/self-hosting/collect-metrics#4-기존-규칙-갱신)), and refresh open console tabs.
 
+The platform runs a turn cut off by a lost worker again by itself, when it left no trace of reaching outside ([session lifecycle](/sessions/lifecycle)), only for turns begun after the `cut_turn_retry_since` time. With no value, no turn is run again. Each `helm upgrade` writes this time through the hook Job `werft-cut-turn-retry-since`, once the api and reconciler Deployments, and the scheduler, slack and metrics Deployments that are on, have rolled out and the old Pods' `terminationGracePeriodSeconds` has passed. If the rollout is not over within `cutTurnRetrySince.waitSeconds` (180 seconds by default), the Job writes nothing, logs one `Cut-off turns are not run again by themselves yet` line, and the upgrade still succeeds. In that case, run the command by hand once the rollout is over.
+
+```bash
+kubectl -n werft logs job/werft-cut-turn-retry-since
+kubectl -n werft exec deploy/werft-api -- bun run apps/control-host/src/cli/cut-turn-retry-since.ts
+```
+
 ## Troubleshooting [#자주-막히는-곳]
 
 - **Non-approvable `refused`**: `images.workerPrevious` does not match the currently deployed image. Omitting `--revision` from `helm get values` can read a failed revision's candidate values.

@@ -9,7 +9,7 @@ import {
 } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, type SQL, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { dbNow, fromDbNow } from "../db-clock.ts";
 import { createPostgresWorkerUnitOfWork } from "../index.ts";
@@ -21,6 +21,7 @@ import {
   apiKeys,
   attempts,
   events,
+  installationConfig,
   memberships,
   receipts,
   routines,
@@ -39,6 +40,11 @@ import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { CUT_OFF_INPUT_LINE } from "./cut-off-input.ts";
 import { CUT_TURN_RUNS } from "./cut-turn-retry.ts";
+import {
+  CUT_TURN_RETRY_SINCE_KEY,
+  cutTurnAfterRetrySince,
+  markCutTurnRetrySince,
+} from "./cut-turn-retry-since.ts";
 import { cutTurnLeftTrace } from "./cut-turn-trace.ts";
 import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 import { startupFailedAttention } from "./restore-failures.ts";
@@ -49,7 +55,8 @@ import { startupFailedAttention } from "./restore-failures.ts";
  * accepted call_mcp receipt. CUT_TURN_RUNS runs of one input at most, each
  * after the startup backoff; a turn with a trace, one with input waiting
  * behind it, and one whose requester, agent or routine could not ask for it
- * now go to a person's [Continue] as before. Who started the session is not
+ * now go to a person's [Continue] as before, as does one begun before every
+ * control-host marked what a turn let out. Who started the session is not
  * read. worker-ownership-lost.test.ts has the exits themselves.
  */
 
@@ -84,7 +91,20 @@ beforeEach(async () => {
   db = drizzle(client, { schema });
   gateway = testWorkerGateway(db, CATALOG);
   owner = testCaller(randomUUID());
+  // Every control-host marked what a turn let out since a minute ago.
+  await retrySince(sql`clock_timestamp() - interval '1 minute'`);
 });
+
+/** The time the `cut-turn-retry-since` command writes, set to `at`. */
+async function retrySince(at: SQL) {
+  await db
+    .insert(installationConfig)
+    .values({ key: CUT_TURN_RETRY_SINCE_KEY, value: sql`to_jsonb(${at})` })
+    .onConflictDoUpdate({
+      target: installationConfig.key,
+      set: { value: sql`to_jsonb(${at})` },
+    });
+}
 
 afterEach(async () => {
   await client.close();
@@ -542,6 +562,116 @@ describe("input that waited behind the cut-off turn", () => {
       prependedTurn: 1,
       prependSkipReason: "left_trace",
     });
+  });
+});
+
+describe("a turn begun before every control-host marked what a turn let out", () => {
+  const noTimeWritten = () =>
+    db
+      .delete(installationConfig)
+      .where(eq(installationConfig.key, CUT_TURN_RETRY_SINCE_KEY));
+
+  test("with no time written, nothing runs again and the stream names no retry", async () => {
+    await noTimeWritten();
+    const run = await firstRun();
+    await cutOff(run);
+
+    expect(await turnsOf(run.sessionId)).toEqual([
+      { ...first, status: FAILED },
+    ]);
+    expect((await sessionOf(run.sessionId)).restoreRetryAt).toBeNull();
+    expect(await lostStatuses(run.sessionId)).toEqual([
+      { phase: "idle", retry: null },
+    ]);
+  });
+
+  test("a turn queued before the time, on an attempt begun after it, is not run again", async () => {
+    const run = await firstRun();
+    await db
+      .update(turns)
+      .set({ createdAt: sql`clock_timestamp() - interval '2 minutes'` })
+      .where(eq(turns.sessionId, run.sessionId));
+    await cutOff(run);
+
+    expect(await turnsOf(run.sessionId)).toEqual([
+      { ...first, status: FAILED },
+    ]);
+  });
+
+  test("a turn queued after the time, on an attempt begun before it, is not run again", async () => {
+    const run = await firstRun();
+    await db
+      .update(attempts)
+      .set({ startedAt: sql`clock_timestamp() - interval '2 minutes'` })
+      .where(eq(attempts.id, run.scope.attempt_id));
+    await cutOff(run);
+
+    expect(await turnsOf(run.sessionId)).toEqual([
+      { ...first, status: FAILED },
+    ]);
+  });
+
+  test("a turn whose attempt is not found, or is another session's, is not taken as begun after it", async () => {
+    const run = await firstRun();
+    const other = await firstRun();
+    const [turn] = await db
+      .select({ id: turns.id })
+      .from(turns)
+      .where(eq(turns.sessionId, run.sessionId));
+    if (!turn) throw new Error("no turn");
+    expect(await cutTurnAfterRetrySince(db, turn.id)).toBe(true);
+
+    await db
+      .update(turns)
+      .set({ attemptId: other.scope.attempt_id })
+      .where(eq(turns.id, turn.id));
+    expect(await cutTurnAfterRetrySince(db, turn.id)).toBe(false);
+
+    await db
+      .update(turns)
+      .set({ attemptId: randomUUID() })
+      .where(eq(turns.id, turn.id));
+    expect(await cutTurnAfterRetrySince(db, turn.id)).toBe(false);
+  });
+
+  test("with no time written, the input that waited behind it is not put first: the skip says why", async () => {
+    await noTimeWritten();
+    const run = await firstRun();
+    await createPostgresSessionUnitOfWork(db).appendInputAtomic({
+      principal: owner,
+      sessionId: run.sessionId,
+      idempotencyKey: randomUUID(),
+      payloadHash: randomUUID(),
+      message: "second input",
+      limits: LIMITS,
+    });
+    await cutOff(run);
+    const next = await nextRun(run.sessionId);
+    expect(next.turnId).toBe("2");
+    const [delivered] = await db
+      .select({
+        prependedTurn: turns.prependedTurn,
+        prependSkipReason: turns.prependSkipReason,
+      })
+      .from(turns)
+      .where(and(eq(turns.sessionId, run.sessionId), eq(turns.sequence, 2)));
+    expect(delivered).toEqual({
+      prependedTurn: 1,
+      prependSkipReason: "left_trace",
+    });
+  });
+
+  test("the command's time moves to now each time it is written, never kept from before", async () => {
+    await retrySince(sql`'2026-01-02T03:04:05Z'::timestamptz`);
+    const written = await markCutTurnRetrySince(db);
+    const [row] = await db
+      .select({
+        moved: sql<boolean>`(${installationConfig.value} #>> '{}')::timestamptz > '2026-01-02T03:04:05Z'::timestamptz`,
+        same: sql<boolean>`(${installationConfig.value} #>> '{}') = ${written}`,
+      })
+      .from(installationConfig)
+      .where(eq(installationConfig.key, CUT_TURN_RETRY_SINCE_KEY));
+    expect(row).toEqual({ moved: true, same: true });
   });
 });
 

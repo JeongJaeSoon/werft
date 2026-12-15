@@ -9,6 +9,7 @@ import { and, desc, eq, isNotNull, lt, ne, sql } from "drizzle-orm";
 import { followUpFact } from "../action/push-follow-ups.ts";
 import type { Database } from "../queries.ts";
 import { events, type PrependSkipReason, sessions, turns } from "../schema.ts";
+import { cutTurnAfterRetrySince } from "./cut-turn-retry-since.ts";
 import { cutTurnLeftTrace } from "./cut-turn-trace.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 
@@ -222,6 +223,7 @@ async function cutOffInput(
   if (input.redelivery) return none;
   const [cut] = await tx
     .select({
+      id: turns.id,
       sequence: turns.sequence,
       message: turns.message,
       sources: turns.sources,
@@ -259,7 +261,9 @@ async function cutOffInput(
     };
   }
   // What reached outside would reach it again: only a person's [Continue]
-  // runs that input, as it does a turn the platform does not run again.
+  // runs that input, as it does a turn the platform does not run again. So
+  // does one begun while a control-host of an older release could have let
+  // a call out unmarked.
   const [session] = await tx
     .select({ ownerId: sessions.ownerId })
     .from(sessions)
@@ -267,6 +271,7 @@ async function cutOffInput(
     .limit(1);
   if (
     session === undefined ||
+    !(await cutTurnAfterRetrySince(tx, cut.id)) ||
     (await cutTurnLeftTrace(tx, {
       ownerId: session.ownerId,
       sessionId: turn.sessionId,

@@ -58,6 +58,14 @@ worker イメージが変わると、未回収 checkpoint の復元可否を新�
 
 新 release 起動前に止まると状態ディレクトリに `pending.json` が残り、`start` や旧 release への `upgrade` が拒否されます。原因を直してから同じ対象 release ファイルで `upgrade` を再実行します。`compose down` や再起動からの単純な立ち上げ直しは `upgrade` ではなく `scripts/test-ops.sh start` を使います（[Compose の停止・再起動](/run-server/self-hosting/stop-and-remove#1-compose-중지재시작제거)）。
 
+### 4. 途切れたターンの再試行時刻を書く [#4-끊긴-턴-재시도-시각-적기]
+
+最後の手順として、control-host のコンテナ(api、scheduler、reconciler、slack)がすべて新しい版で起動したことを確かめてから、次のコマンドを一度実行します。worker がいなくなって途切れたターンのうち外に届いた痕跡のないものをプラットフォームが自動で再実行するのは([セッションのライフサイクル](/sessions/lifecycle))、このコマンドが書いた時刻より後に始まったターンだけです。値がなければ再試行は行われず、途切れたターンは以前と同じく「続きから進める」を待ちます。もう一度実行するとその時刻に変わるので、古い版のコンテナが残っているかもしれないときは、それが止まった後にもう一度実行します。
+
+```bash
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/cut-turn-retry-since.ts
+```
+
 ## アップグレード互換性 [#업그레이드-호환성]
 
 API の `/readyz` 応答だけではアップグレードの安全性を判定できません。DB schema、worker protocol、engine・SDK・CLI・profile digest 方式、checkpoint 形式が揃って初めて既存セッションを継続できます。
