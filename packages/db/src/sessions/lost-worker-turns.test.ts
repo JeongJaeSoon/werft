@@ -95,6 +95,11 @@ test("which exits fail their open turns, and as what: the lost lease first, then
       "the worker went away before the turn was finalized; the session goes on from its last checkpoint",
   });
   const sessionId = await sessionWithTurns(0);
+  const [row] = await db
+    .select()
+    .from(sessions)
+    .where(eq(sessions.id, sessionId));
+  if (!row) throw new Error("session vanished");
   const revokedAt = new Date();
   const TABLE = [
     ["lost", "active", null, "worker_ownership_lost"],
@@ -112,7 +117,7 @@ test("which exits fail their open turns, and as what: the lost lease first, then
   for (const [ownership, admissionState, executionRevokedAt] of TABLE) {
     const { end } = await db.transaction((tx) =>
       failLostWorkerTurns(tx, {
-        session: { id: sessionId, admissionState, executionRevokedAt },
+        session: { ...row, admissionState, executionRevokedAt },
         now: new Date(),
         ownership,
         controlResults: [],
@@ -261,19 +266,20 @@ test("a lost worker's turn ends with the reason and words it is given", async ()
 
   // An exit that ends a stop a person asked for fails nothing.
   const { sessionId: _, ...picked } = steps;
+  const [row] = await db
+    .select()
+    .from(sessions)
+    .where(eq(sessions.id, sessionId));
+  if (!row) throw new Error("session vanished");
   const kept = await db.transaction((tx) =>
     failLostWorkerTurns(tx, {
       ...picked,
-      session: {
-        id: sessionId,
-        admissionState: "stopping",
-        executionRevokedAt: null,
-      },
+      session: { ...row, admissionState: "stopping", executionRevokedAt: null },
       now: new Date(),
       ownership: "no",
     }),
   );
-  expect(kept).toEqual({ turns: [], end: null });
+  expect(kept).toEqual({ turns: [], end: null, retry: null });
   expect((await queued()).length).toBe(1);
 
   const lost = await db.transaction((tx) =>

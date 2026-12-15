@@ -137,6 +137,8 @@ import {
   taskCloseReason,
   titleSources,
   turnCompleted,
+  turnIsRetry,
+  turnRunAgain,
   turnsJoined,
   unfinishedTurnMark,
   type WaitingTurnAlias,
@@ -1045,6 +1047,9 @@ export function createPostgresSlackOutboxStore(
                      || ':' || l2.id || ':' || t.sequence
                  ))
                  OR ${completedPassed("t", sql.raw("l2"))}
+                 -- A run again that was run again: the thread hears once a
+                 -- request goes on by itself, and of its last run.
+                 OR (t.status = 'failed' AND ${turnIsRetry("t")} AND ${turnRunAgain("t")})
                )),
             (SELECT max(t.sequence) ${fromTurns("t")} WHERE t.session_id = l2.session_id),
             0
@@ -1348,6 +1353,10 @@ export function createPostgresSlackOutboxStore(
           terminalReason: joinedTurns.terminalReason,
           sessionPaused,
           startFreshOffered,
+          cutTurnRetry: sql<"again" | "gave_up" | null>`CASE
+            WHEN ${turnRunAgain('"turns"')} THEN 'again'
+            WHEN ${turnIsRetry('"turns"')} THEN 'gave_up'
+          END`,
           attemptId: joinedTurns.attemptId,
           requesterSlackUserId: linkedAccounts.externalUserId,
           locale: workLocale,
@@ -1406,6 +1415,7 @@ export function createPostgresSlackOutboxStore(
                   )
                   AND NOT ${owesInstruction("ot", sql.raw("ol"), true)}
                   AND NOT ${completedWaits("ot", sql.raw("ol"))}
+                  AND NOT (ot.status = 'failed' AND ${turnIsRetry("ot")} AND ${turnRunAgain("ot")})
                 ORDER BY ot.sequence
                 LIMIT ${limit}
               ) open

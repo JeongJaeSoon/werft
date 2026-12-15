@@ -397,6 +397,8 @@ export const mention = (slackUserId: string) =>
  * The notice of a turn its worker's going away ended: what happened, the
  * button that goes on from it, and the console link. A `worker_gone` reason
  * gives no cause and adds what may remain; `continued`: pressed, no button.
+ * `gaveUp`: the turn was the platform's last run of the input again, which
+ * the first line says; what may remain is added whatever the reason.
  */
 export function slackOwnershipLostNotice(input: {
   locale: UserLocale;
@@ -405,6 +407,7 @@ export function slackOwnershipLostNotice(input: {
   reason?: string | null | undefined;
   linkUrl?: string;
   continued?: boolean;
+  gaveUp?: boolean;
 }): { text: string; blocks: unknown[] } {
   const copy = SLACK_NOTICE_MESSAGES[input.locale];
   const gone = input.reason === TURN_WORKER_GONE_REASON;
@@ -438,11 +441,15 @@ export function slackOwnershipLostNotice(input: {
         ]
       : []),
   ];
-  const said = gone ? copy.workerGone : copy.ownershipLost;
-  const note = gone ? copy.workerGoneNote : "";
+  const said = input.gaveUp
+    ? copy.cutTurnGaveUp
+    : gone
+      ? copy.workerGone
+      : copy.ownershipLost;
+  const note = gone || input.gaveUp ? copy.workerGoneNote : "";
   const aside = input.continued ? copy.ownershipLostContinued : note;
   return {
-    text: gone ? `${said} ${note}` : said,
+    text: note === "" ? said : `${said} ${note}`,
     blocks: [
       { type: "section", text: plain(said) },
       ...(aside === "" ? [] : [{ type: "context", elements: [plain(aside)] }]),

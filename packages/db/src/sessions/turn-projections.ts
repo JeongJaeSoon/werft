@@ -273,6 +273,20 @@ export const turnsJoined = () => ({
 /** The outer statement's turns rows under `as`, as its FROM names them. */
 export const fromTurns = (as: "ot" | "t") => sql`FROM ${turns} ${sql.raw(as)}`;
 
+/**
+ * Whether the platform runs the outer statement's cut-off turn `as` again by
+ * itself: a `retry` turn goes on from it (execution-gone.ts, retryCutTurn).
+ */
+export const turnRunAgain = (as: '"turns"' | "ot" | "t") =>
+  sql<boolean>`EXISTS (SELECT 1 FROM turns rt
+    WHERE rt.session_id = ${sql.raw(as)}.session_id
+      AND rt.prepended_turn = ${sql.raw(as)}.sequence
+      AND rt.prepend_skip_reason = 'retry')`;
+
+/** Whether turn `as` is itself such a run of a cut-off turn's input. */
+export const turnIsRetry = (as: '"turns"' | "ot" | "t") =>
+  sql<boolean>`(${sql.raw(as)}.prepend_skip_reason = 'retry')`;
+
 /** Turn `turnId` joined to the outer statement under `as`. */
 export const joinTurn = (
   kind: "JOIN" | "LEFT JOIN",

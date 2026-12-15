@@ -8,7 +8,8 @@ import {
 import { and, desc, eq, isNotNull, lt, ne, sql } from "drizzle-orm";
 import { followUpFact } from "../action/push-follow-ups.ts";
 import type { Database } from "../queries.ts";
-import { events, type PrependSkipReason, turns } from "../schema.ts";
+import { events, type PrependSkipReason, sessions, turns } from "../schema.ts";
+import { cutTurnLeftTrace } from "./cut-turn-trace.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 
 const notBeforeInput = sql`coalesce(${turns.terminalReason}, '') NOT IN (${sql.join(
@@ -67,8 +68,9 @@ export async function turnInputText(
  * The input handed to the worker for a turn: its own, with the input of the
  * cut-off turn right before it (its worker's lost lease, or its worker
  * gone) put first. A turn an
- * emergency stop cut off is never put first: what goes on from it is a
- * person's continuation, so the skip is recorded instead. That input
+ * emergency stop cut off is never put first, nor one that left a trace of
+ * reaching outside: what goes on from it is a person's continuation, so the
+ * skip is recorded instead. That input
  * came after the last checkpoint the turn starts from, so the engine would
  * not have it otherwise. The first delivery's decision is recorded on the
  * turn (recordCutOff); a redelivery reads the record and never adds it
@@ -254,6 +256,26 @@ async function cutOffInput(
         prependedTurn: cut.sequence,
         prependSkipReason: TURN_EMERGENCY_STOPPED_REASON,
       },
+    };
+  }
+  // What reached outside would reach it again: only a person's [Continue]
+  // runs that input, as it does a turn the platform does not run again.
+  const [session] = await tx
+    .select({ ownerId: sessions.ownerId })
+    .from(sessions)
+    .where(eq(sessions.id, turn.sessionId))
+    .limit(1);
+  if (
+    session === undefined ||
+    (await cutTurnLeftTrace(tx, {
+      ownerId: session.ownerId,
+      sessionId: turn.sessionId,
+      turnSequence: cut.sequence,
+    }))
+  ) {
+    return {
+      text: null,
+      record: { prependedTurn: cut.sequence, prependSkipReason: "left_trace" },
     };
   }
   const read = await readCutOff(tx, cut, input.workspaceId, sources);
