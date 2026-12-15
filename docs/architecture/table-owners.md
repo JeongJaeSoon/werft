@@ -6,7 +6,7 @@
 - 주인이 아닌 폴더가 표를 읽어야 하면, 주인 폴더의 `index.ts`가 내는 함수를 부릅니다.
 - `tests/module-map.test.ts`의 M5가 이 표를 `schema.ts`와 맞춥니다. 주인이 아닌 폴더의 쓰기와 읽기는 시험이 찾지 않고 리뷰가 봅니다.
 - 표를 더하는 PR은 같은 PR에서 이 표에 줄을 더합니다.
-- 표는 주인 폴더의 `schema.ts`에 선언합니다. `sessions`는 `schema.ts`·`schema-executions.ts`·`schema-achievements.ts`·`schema-cleanups.ts`·`schema-forks.ts`로, `conversations`는 `schema.ts`·`schema-follow-ups.ts`로, `extensions`는 `skills`·`bundles`·`mcp` 아래의 `schema.ts`로 나눕니다. `packages/db/src/schema.ts`는 이 파일들을 `export *`로 모으기만 하고, 여러 폴더가 함께 쓰는 열 타입과 enum은 `packages/db/src/schema-shared.ts`에 둡니다.
+- 표는 주인 폴더의 `schema.ts`에 선언합니다. `sessions`는 `schema.ts`·`schema-executions.ts`·`schema-achievements.ts`·`schema-cleanups.ts`·`schema-forks.ts`로, `conversations`는 `schema.ts`·`schema-follow-ups.ts`·`schema-runtime-tokens.ts`로, `extensions`는 `skills`·`bundles`·`mcp` 아래의 `schema.ts`로 나눕니다. `packages/db/src/schema.ts`는 이 파일들을 `export *`로 모으기만 하고, 여러 폴더가 함께 쓰는 열 타입과 enum은 `packages/db/src/schema-shared.ts`에 둡니다.
 
 주인은 지금 그 표에 가장 많이 쓰는 폴더로 정했습니다. 설계가 다른 주인을 정한 표와, 아무 폴더도 쓰지 않는 표(trigger가 쓰거나 이전 기능의 표)는 비고에 그 까닭을 적었습니다.
 
@@ -63,6 +63,7 @@
 | `conversation_follow_ups` | `conversations` | Wache. 에이전트의 턴이 스레드에 건 "나중에 다시 확인" 한 줄. 한 스레드에 걸린 것은 하나이고 다시 걸면 앞의 것이 바뀐다. 메모는 걸려 있는 동안만 남는다. 건 턴이나 깬 턴이 지워지면 같이 지워진다 |
 | `conversation_inputs` | `conversations` | Wache |
 | `conversation_runtime_reports` | `conversations` | Wache |
+| `conversation_runtime_tokens` | `conversations` | Wache. 대화 runtime이 turn을 받을 때 내미는 토큰. 원문은 두지 않고 해시만 둔다. api가 뜰 때 자기 env의 값을 `default` 자리의 `env` 토큰으로 올리고, env에서 빠진 `env` 토큰은 거둔다 |
 | `conversation_topics` | `conversations` | Wache |
 | `conversation_turn_permits` | `conversations` | Wache |
 | `conversation_turn_queue` | `conversations` | Wache |

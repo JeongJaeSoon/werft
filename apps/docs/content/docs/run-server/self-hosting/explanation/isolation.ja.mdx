@@ -101,6 +101,8 @@ provider・リポジトリ・object store は forward リストに置かず、cr
 
 両リストにない宛先は `EGRESS_AUTHORIZER_URL` が設定されている場合、authorizer（`POST /forward`）へワークスペースの[許可アドレス](/agents/network-access)表を問い合わせます（エージェント行優先）。`public` 行は public unicast のみ、`private` 行はプライベートアドレスのみ許可しつつ、metadata アドレス・設置自身のアドレス（`EGRESS_PRIVATE_DENY_HOSTS` を含む）・credential route ホストが解決するアドレスは常に遮断します（`private` 行は upstream 接続後の書き込み前に設置アドレスを再照合し、無応答時は `503`）。authorizer 障害時は `503 allow list could not be read`（`Retry-After: 1`）で fail-closed します。拒否は `5` 秒キャッシュし許可はキャッシュしません。確立済み CONNECT トンネルは `30` 秒ごとに再確認し、最後の許可から `90` 秒超無応答なら切断します。既定 compose では gateway（`api:3200`）も `api` 内にあるため、`api` 停止が `20` 秒を超えると lease（`HEARTBEAT_TTL_SEC` 既定 `30` 秒 − `10` 秒余裕）によりターン所有権を手放します。平文ポート（`80` 等）行は平文で開きます。
 
+proxy ログに `Egress allowed` 行が `20` 秒間隔で繰り返し出て、フィールドが `method: forward`、`host`(Compose では `api`、Helm では `<api 名>-internal`)、`port: 3200`、`scope: private`、`identity_missing: no_token`、`source: unknown` なら、conversation-runtime が次のターンを待つリクエストです。runtime はターンがない間、api に `20` 秒の待機リクエストを続けて開き、このリクエストには proxy の身元 token を載せないため身元が空になります。正常な動作なので対応は不要です。ターンがない間の間隔は `20` 秒です。ターンを処理している間は同じ形の行がより頻繁に出て、runtime か api が再起動すると間隔が途切れます。worker 自身の gateway 呼び出し(claim、heartbeat)も `api:3200` の `no_token` 行を残すため、`source: unknown` の `api:3200` 行がすべて runtime のものとは限りません。`20` 秒ごとに繰り返される行が runtime の待機リクエストです。
+
 CONNECT トンネルは TLS のみ通します。proxy は `200 Connection Established` 後の先頭バイトを TLS ClientHello として検査し、DNS authority は `server_name` 一致（大文字小文字無視）、IP リテラル authority は `server_name` 不在を要求します。`encrypted_client_hello`（`0xfe0d`）は GREASE 有無によらず拒否し、非 handshake レコード・複数 `host_name`・`16KiB` または `15` 秒（`handshakeTimeoutMs`）以内に完結しない hello は切断します。proxy は外側の SNI のみ検査して TLS を終端しないため、内部 HTTP `Host`・パス・本文や CDN domain fronting は別統制の対象であり、共有 CDN edge IP は allowlist に載せません。worker の object store 要求は CONNECT を使わず proxy の object store route へ平文 HTTP で送り、proxy が upstream TLS を張ります（AWS では `<bucket>.s3.<region>.amazonaws.com:443`、ドット入り bucket は path-style の `s3.<region>.amazonaws.com:443` を `EGRESS_CREDENTIAL_ALLOWLIST` へ登録）。worker の Bun HTTP クライアントから HTTPS upstream へ CONNECT する経路は非対応です。
 
 <a id="공개-패키지-레지스트리와-packages-route" />
@@ -221,7 +223,7 @@ claim 済みコンテナが stale の場合、scheduler は直ちに破棄せず
 <a id="turn-시간과-재시도를-바꿀-때" />
 ### turn 時間と再試行を変更するとき
 
-turn 時間とモデル要求再試行は Web コンソールの**設定 > ワークスペース > 実行設定**で管理します（レガシー env `MAX_TURN_SECONDS`・`PROVIDER_MAX_RETRIES` は migrate 時に移行）。どちらも隔離 stamp には含まれず、scheduler が pass ごとにコンソール値を読み新規予約 launch の `worker_launches.resources` へ固定します。
+turn 時間とモデル要求再試行は Webコンソールの**設定 > ワークスペース > 実行設定**で管理します（レガシー env `MAX_TURN_SECONDS`・`PROVIDER_MAX_RETRIES` は migrate 時に移行）。どちらも隔離 stamp には含まれず、scheduler が pass ごとにコンソール値を読み新規予約 launch の `worker_launches.resources` へ固定します。
 
 コンソール値を変えると別値で予約済みの launch は次のように扱われます（ログ `Execution resource runs other worker limits`）。
 

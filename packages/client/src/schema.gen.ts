@@ -4784,7 +4784,7 @@ export interface paths {
         };
         /**
          * A routine and its runs
-         * @description The routine and its runs, newest scheduled time first, `limit` per page; pass `next_cursor` back as `cursor` for the next page. Each run's `tokens_used` is what its session used from the run's start: to now while it is `open`, to its end once ended; null for a skipped run, one with no session, and one that ended before this was kept. A `skipped` run with `reason` `server_down` stands for `missed_count` scheduled times the server was down for. Whoever may read the agent sees its routines, instructions included. Someone who may start work in the routine's channel but not read the agent gets `instructions` null in the answer to stopping or making one. A deleted routine, or one of another workspace, is 404. Signed in; API keys are refused. It changes nothing.
+         * @description The routine and its runs, newest scheduled time first, `limit` per page; pass `next_cursor` back as `cursor` for the next page. Each run's `tokens_used` is what its session used from the run's start: to now while it is `open`, to its end once ended; null for a skipped run, one with no session, and one that ended before this was kept. A `skipped` run with `reason` `server_down` stands for `missed_count` scheduled times the server was down for. A `failed` run says why in `reason` too: `budget_refused` when a budget refused its model call, what was in the way when that stopped it, else `failed`; null only on one that failed before reasons were kept. A paused routine's `next_run_at` is null: it does not run until it is on again. Whoever may read the agent sees its routines, instructions included. Someone who may start work in the routine's channel but not read the agent gets `instructions` null in the answer to stopping or making one. A deleted routine, or one of another workspace, is 404. Signed in; API keys are refused. It changes nothing.
          *
          *     **Auth:** cookie session only; no scope.
          */
@@ -13451,6 +13451,8 @@ export interface components {
                     };
                     /** @enum {string} */
                     basis: "table" | "litellm" | "private_unlisted" | "unpriced" | "admin" | "admin_carried";
+                    /** @enum {string} */
+                    not_carried?: "prompt_tiers";
                     changed_by: string | null;
                     changed_at: string | null;
                 }[];
@@ -27683,8 +27685,8 @@ export interface operations {
                      *         "blocked": false
                      *       },
                      *       "worker_idle_sec": {
-                     *         "value": 1800,
-                     *         "default": 1800,
+                     *         "value": 120,
+                     *         "default": 120,
                      *         "saved": false,
                      *         "blocked": false
                      *       },
@@ -28030,8 +28032,8 @@ export interface operations {
                      *         "blocked": false
                      *       },
                      *       "worker_idle_sec": {
-                     *         "value": 1800,
-                     *         "default": 1800,
+                     *         "value": 120,
+                     *         "default": 120,
                      *         "saved": false,
                      *         "blocked": false
                      *       },
