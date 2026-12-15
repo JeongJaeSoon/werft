@@ -4,6 +4,7 @@ import {
   type Principal,
   type SetConnectionModelBillingRequest,
   scopesForRole,
+  settingsModelBillingSchema,
   type UserId,
 } from "@werft-ai/contracts";
 import { userPrincipal } from "@werft-ai/testkit/callers";
@@ -13,6 +14,7 @@ import {
   callerFor,
   createAuthorizationPolicy,
 } from "../access-control/policy.ts";
+import { PRICE_VERSION } from "../limits/index.ts";
 import type {
   SettingsConsoleResult,
   SettingsDocumentStore,
@@ -446,6 +448,76 @@ describe("an operator gives a model no price table names its own rates", () => {
         changed_at: null,
       },
     ]);
+  });
+});
+
+describe("a model migrate left out of the operator's rates for its prompt-length tiers", () => {
+  // In the snapshot: anthropic.claude-haiku-5-5 costs 5x past 100K prompt
+  // tokens; deepseek-chat costs the same whatever the length.
+  const TIERED = "anthropic.claude-haiku-5-5";
+  const carriedAt = "2026-12-15T09:00:00.000Z";
+  const relay = row("relay", {
+    network: "private",
+    models: [TIERED, "deepseek-chat", "qwen3-carried"],
+    billingOverrides: {
+      "qwen3-carried": {
+        billing: "per_token",
+        rates: { input: "0.5", output: "2" } as never,
+        changed_by: null,
+        changed_at: carriedAt,
+        carried_from: PRICE_VERSION,
+      },
+    },
+  });
+
+  test("is listed as not carried; a snapshot model without tiers and a carried one say nothing of it", async () => {
+    const { settings } = service([relay]);
+    const listed = await settings.listConnections(admin);
+    expect(listSettingsConnectionsResponseSchema.parse(listed)).toEqual(listed);
+    const unset = { changed_by: null, changed_at: null };
+    expect(listed.items[0]?.model_billing as unknown).toEqual([
+      {
+        model: TIERED,
+        billing: "per_token",
+        basis: "litellm",
+        not_carried: "prompt_tiers",
+        ...unset,
+      },
+      {
+        model: "deepseek-chat",
+        billing: "per_token",
+        basis: "litellm",
+        ...unset,
+      },
+      {
+        model: "qwen3-carried",
+        billing: "per_token",
+        basis: "admin",
+        rates: { input: "0.5", output: "2" },
+        changed_by: null,
+        changed_at: carriedAt,
+      },
+    ]);
+  });
+
+  test("a client of the release before reads the rest of the entry, the field its only complaint", async () => {
+    const { settings } = service([relay]);
+    const [entry] =
+      (await settings.listConnections(admin)).items[0]?.model_billing ?? [];
+    const before = settingsModelBillingSchema.omit({ not_carried: true });
+    expect(
+      before.safeParse(entry).error?.issues.map(({ code, path }) => ({
+        code,
+        path,
+      })),
+    ).toEqual([{ code: "unrecognized_keys", path: [] }]);
+    expect(before.strip().parse(entry)).toEqual({
+      model: TIERED,
+      billing: "per_token",
+      basis: "litellm",
+      changed_by: null,
+      changed_at: null,
+    });
   });
 });
 

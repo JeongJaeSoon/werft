@@ -13427,6 +13427,8 @@ export interface components {
                     };
                     /** @enum {string} */
                     basis: "table" | "litellm" | "private_unlisted" | "unpriced" | "admin" | "admin_carried";
+                    /** @enum {string} */
+                    not_carried?: "prompt_tiers";
                     changed_by: string | null;
                     changed_at: string | null;
                 }[];
