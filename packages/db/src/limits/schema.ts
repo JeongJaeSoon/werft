@@ -92,8 +92,8 @@ export const providerExchanges = pgTable(
     budgetRootKind: text("budget_root_kind").$type<BudgetRootKind>(),
     budgetAccountId: uuid("budget_account_id").$type<BudgetAccountId>(),
     // What priced the reserve when the call opened, and with which price
-    // data (PRICE_VERSION): `unknown` is a request for a model nothing
-    // prices. Null in a row an older API opened and in a release's mark; an
+    // data (PRICE_VERSION, or `admin@<when set>` for the operator's rates):
+    // `unknown` is a request for a model nothing prices. Null in a row an older API opened and in a release's mark; an
     // open judges every held reserve again from `reserve`, never from these.
     pricedBy: text("priced_by").$type<PricedBy>(),
     priceVersion: text("price_version"),
