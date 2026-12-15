@@ -409,6 +409,7 @@ export function slackSessionHandler(deps: {
       ? {}
       : { audienceCache: deps.audienceCache }),
     apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(environment),
+    ...(deps.fetch === undefined ? {} : { fetch: deps.fetch }),
     secrets,
     consoleOrigin,
     inbox: deps.inbox ?? createPostgresSlackInboundEventStore(db),
@@ -925,6 +926,7 @@ export async function main(
       delivery,
     } = wireSlackOutbound({
       apiUrl: slackApiUrlFrom(environment),
+      ...send,
       secrets,
       consoleOrigin,
       logger,
