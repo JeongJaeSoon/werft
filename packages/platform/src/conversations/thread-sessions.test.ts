@@ -197,6 +197,27 @@ describe("the thread session router", () => {
     ]);
   });
 
+  test("an opening that names its session gives the name as the session's title; one that does not leaves it to the message", async () => {
+    const { router, calls } = routerOf({});
+    await router.open(caller, link(), {
+      message: "hello",
+      title: "Monday pull requests",
+      shareScope: undefined,
+      parent: null,
+    });
+    expect(calls[0]).toEqual([
+      "createSession",
+      {
+        idempotencyKey: "link-1",
+        body: {
+          agent_release_id: "rel",
+          message: "hello",
+          title: "Monday pull requests",
+        },
+      },
+    ]);
+  });
+
   test("a task's opening names its repository and terms, under a parent with no place observed", async () => {
     const { router, calls } = routerOf({});
     const made = await router.open(caller, link(), {

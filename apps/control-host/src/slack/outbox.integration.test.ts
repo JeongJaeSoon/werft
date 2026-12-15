@@ -2623,6 +2623,14 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
           errorCode: "input_unplaced",
         });
         expect(await mirrorState(receipt.inputId)).toBe("unconfirmed");
+        // A hold that cannot be read closes none, however old the row; the
+        // next pass that reads one does.
+        await db.execute(sql`
+          UPDATE slack_outbox SET created_at = now() - interval '2 days'
+          WHERE dedupe_key = 'held:7b'`);
+        expect(
+          await outboxPass({ botToken: null, inputHoldMs: null }),
+        ).toMatchObject({ heldClosed: 0 });
         // A shorter limit set for the role closes the newer row too.
         expect(
           await outboxPass({ botToken: null, inputHoldMs: 1 }),
@@ -2741,7 +2749,7 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
   });
 
   describe("what the engine said after its turn ended", () => {
-    // Stored as the gateway stores it (state-machines §2 T3): on the turn its
+    // Stored as the gateway stores it (the turn and attempt machine's T3 checkpoint): on the turn its
     // attempt ended last, past that turn's own events, marked after_turn, and
     // ended by a result.
     async function sayAfterTurn(

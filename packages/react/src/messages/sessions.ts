@@ -289,6 +289,13 @@ export const sessionsKo = {
   "session.control.terminate.consequence.recovery":
     "세션이 닫히고 다시 열 수 없습니다. 기다리는 메시지와 요청이 취소됩니다. 결과를 알 수 없는 턴은 그대로 남고, 이미 밖에서 한 일(커밋·푸시 등)은 되돌리지 않습니다.",
   "session.control.terminate.confirm": "종료",
+  "session.control.restart": "새로 시작",
+  "session.control.restart.title": "앞 대화를 잊고 새로 시작할까요?",
+  "session.control.restart.consequence":
+    "하던 턴을 멈추고 기다리는 메시지와 요청을 처리하지 않습니다. 다음 메시지부터 앞 대화를 이어받지 않습니다. 작업 파일은 커밋하지 않은 것까지 그대로 둡니다. 이미 밖에서 한 일(커밋·푸시 등)은 되돌리지 않습니다.",
+  "session.control.restart.confirm": "새로 시작",
+  "session.control.restart.done":
+    "새로 시작했습니다. 앞 대화는 이어받지 않고, 작업 파일은 그대로입니다. 할 일을 다시 보내 주세요.",
   "session.control.cancel": "취소",
   "session.control.sent":
     "요청을 보냈습니다. 바뀐 상태는 제목 옆 배지에 보입니다.",
@@ -377,6 +384,8 @@ export const sessionsKo = {
     "요청한 사람의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일(UTC)에 풀리며, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀립니다.",
   "session.event.error.budgetAccountTeam":
     "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일(UTC)에 풀리며, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀립니다.",
+  "session.event.error.budgetReserve":
+    "이번 호출의 최대 예상 비용({cost})이 남은 예산 기준을 넘어 모델을 부르지 않았습니다.",
   "session.event.error.sessionSpend":
     "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도를 넘어 모델을 부르지 못했습니다. 관리자가 실행 설정의 '세션 비용 한도 (USD)'나 '세션 토큰 한도'를 올리면 풀립니다.",
   "session.event.error.sessionUnknownPriceTokens":
@@ -758,6 +767,13 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.control.terminate.consequence.recovery":
     "The session is closed and cannot be reopened. Waiting messages and requests are cancelled. A turn whose result is unknown stays as it is, and nothing already done outside (commits, pushes) is undone.",
   "session.control.terminate.confirm": "Terminate",
+  "session.control.restart": "Start over",
+  "session.control.restart.title": "Start over and forget the conversation?",
+  "session.control.restart.consequence":
+    "The running turn is stopped, and waiting messages and requests are not processed. From the next message on, the session does not remember the conversation so far. The work files stay as they are, uncommitted ones included. Nothing already done outside (commits, pushes) is undone.",
+  "session.control.restart.confirm": "Start over",
+  "session.control.restart.done":
+    "Started over. The conversation so far is not carried over, and the work files are as they were. Send what you want done again.",
   "session.control.cancel": "Cancel",
   "session.control.sent":
     "Request sent. The new state shows in the badges beside the title.",
@@ -846,6 +862,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "The requester's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit.",
   "session.event.error.budgetAccountTeam":
     "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit.",
+  "session.event.error.budgetReserve":
+    "This call's highest expected cost ({cost}) goes past what is left of the budget, so the model was not called.",
   "session.event.error.sessionSpend":
     "With this call's expected usage, this session would pass its cost or token limit, so the model could not be called. An admin can raise “Session cost limit (USD)” or “Session token limit” under Execution settings.",
   "session.event.error.sessionUnknownPriceTokens":
@@ -1224,6 +1242,13 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.control.terminate.consequence.recovery":
     "セッションは閉じられ、再び開くことはできません。待機中のメッセージとリクエストは取り消されます。結果が不明なターンはそのまま残り、すでに外部で行った操作（コミット・プッシュなど）は元に戻りません。",
   "session.control.terminate.confirm": "終了",
+  "session.control.restart": "新しく始める",
+  "session.control.restart.title": "これまでの会話を忘れて新しく始めますか？",
+  "session.control.restart.consequence":
+    "実行中のターンを停止し、待機中のメッセージとリクエストは処理しません。次のメッセージからは、これまでの会話を引き継ぎません。作業ファイルは、コミットしていないものも含めてそのまま残ります。すでに外部で行った操作（コミット・プッシュなど）は元に戻りません。",
+  "session.control.restart.confirm": "新しく始める",
+  "session.control.restart.done":
+    "新しく始めました。これまでの会話は引き継がず、作業ファイルはそのままです。やりたいことをもう一度送ってください。",
   "session.control.cancel": "キャンセル",
   "session.control.sent":
     "リクエストを送信しました。変更後の状態はタイトル横のバッジに表示されます。",
@@ -1306,6 +1331,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "依頼した人の今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください。",
   "session.event.error.budgetAccountTeam":
     "エージェントのチームの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください。",
+  "session.event.error.budgetReserve":
+    "この呼び出しの最大見込み費用（{cost}）が予算の残りの基準を超えるため、モデルを呼び出しませんでした。",
   "session.event.error.sessionSpend":
     "この呼び出しの見込み使用量を加えると、このセッションの費用またはトークンの上限を超えるため、モデルを呼び出せませんでした。管理者が「実行の設定」の「セッションの費用上限 (USD)」または「セッションのトークン上限」を上げると解除されます。",
   "session.event.error.sessionUnknownPriceTokens":

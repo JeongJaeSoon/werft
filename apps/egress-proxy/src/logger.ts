@@ -8,6 +8,9 @@ import { sanitizeFields, sanitizeText } from "./redaction.ts";
  * record shape matches the platform logger's so the lines parse the same way.
  */
 
+/** The `service` of every line the proxy writes. */
+export const PROXY_SERVICE = "werft-egress-proxy";
+
 const PROXY_LOG_LEVELS = ["debug", "info", "warn", "error"] as const;
 
 export type ProxyLogLevel = (typeof PROXY_LOG_LEVELS)[number];

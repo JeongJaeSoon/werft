@@ -94,8 +94,10 @@ export const budgetRefusalOfTurn = sql<NonNullable<
   SurfaceUnansweredTurn["budgetRefusal"]
 > | null>`(
   CASE WHEN ${turns.status} <> 'completed' THEN (
-    SELECT jsonb_build_object(
+    -- An event an older image wrote keeps no reserve cost: the key is left out.
+    SELECT jsonb_strip_nulls(jsonb_build_object(
       'owner', r.payload->>'budget_owner',
+      'reserveCost', r.payload->>'reserve_cost_usd',
       'first', NOT EXISTS (
         SELECT 1 FROM events p
         WHERE p.session_id = r.session_id
@@ -113,7 +115,7 @@ export const budgetRefusalOfTurn = sql<NonNullable<
             SELECT max(ct.ended_at) FROM ${turns} ct
             WHERE ct.session_id = r.session_id
               AND ct.status = 'completed'
-              AND ct.sequence < ${turns.sequence}), '-infinity')))
+              AND ct.sequence < ${turns.sequence}), '-infinity'))))
     FROM events r
     WHERE r.session_id = ${turns.sessionId}
       AND r.attempt_id = ${turns.attemptId}

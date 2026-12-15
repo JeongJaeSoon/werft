@@ -47,6 +47,7 @@ import { reasonCode, reasonRefusal } from "../components/refusal.ts";
 import { useScreenWrite } from "../components/screen-write.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
+import { InspectedHttps } from "./network-access-ca.tsx";
 import { AddressRequests } from "./network-access-requests.tsx";
 import { FormDialog } from "./settings-entries.tsx";
 
@@ -230,6 +231,7 @@ function NetworkAccess() {
           <AddressRequests names={names} />
         </TabsContent>
       </Tabs>
+      <InspectedHttps />
       <AddDestination
         open={adding}
         onOpenChange={setAdding}

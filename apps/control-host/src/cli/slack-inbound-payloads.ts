@@ -2,6 +2,7 @@ import {
   countSlackInboundPayloads,
   purgeProcessedSlackInboundPayloads,
 } from "@werft-ai/db";
+import { UsageError } from "@werft-ai/platform";
 import { readArgs, withUsage } from "./cli-args.ts";
 import {
   type DatabaseCommandIo,
@@ -38,13 +39,10 @@ Exit codes: 0 done (also when nothing had to change); 1 unexpected error; 2 usag
             3 processed rows still hold a payload afterwards; a host on an earlier release is
               still running. Run it again once it is gone.`;
 
-export class SlackInboundPayloadsUsageError extends Error {}
-
 export function parseSlackInboundPayloadsCommand(argv: string[]): {
   batchSize: number;
 } {
-  const usage = (message: string) =>
-    new SlackInboundPayloadsUsageError(withUsage(USAGE, message));
+  const usage = (message: string) => new UsageError(withUsage(USAGE, message));
   const { values } = readArgs(
     argv,
     { "batch-size": { type: "string" } },
@@ -76,7 +74,6 @@ export async function runSlackInboundPayloads(
   return runDatabaseCommand(argv, io, {
     name: "slack-inbound-payloads",
     exit: SLACK_INBOUND_PAYLOADS_EXIT,
-    usageError: SlackInboundPayloadsUsageError,
     parse: parseSlackInboundPayloadsCommand,
     async run({ batchSize }, db) {
       const started = now();

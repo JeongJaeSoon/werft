@@ -15,6 +15,7 @@ import {
 // epoch ms.
 
 const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
 
 export function parseRoutineTimeZone(value: string): RoutineTimeZone | null {
   return resolvedTimeZone(value) as RoutineTimeZone | null;
@@ -101,6 +102,50 @@ export function nextRunAt(
     if (at > afterMs) return at;
   }
   throw new Error("routine schedule: no run within 31 days");
+}
+
+/**
+ * How many runs come after `nowMs` and no later than 24 elapsed hours from
+ * it. Shown as a count only, so a daily routine near a daylight saving change
+ * may show 0 or 2.
+ */
+export function runsWithinDay(
+  schedule: RoutineSchedule,
+  timeZone: RoutineTimeZone,
+  nowMs: number,
+): number {
+  const end = nowMs + DAY_MS;
+  let count = 0;
+  for (
+    let at = nextRunAt(schedule, timeZone, nowMs);
+    at !== null && at <= end;
+    at = nextRunAt(schedule, timeZone, at)
+  ) {
+    count++;
+  }
+  return count;
+}
+
+/**
+ * An agent's routines that are on, and their runs due within the next 24
+ * hours: shown where a routine is made, never a refusal. A schedule that can
+ * never run is counted on but adds no run.
+ */
+export function routineCounts(
+  routines: readonly {
+    state: string;
+    schedule: RoutineSchedule;
+    timeZone: RoutineTimeZone;
+  }[],
+  nowMs: number,
+): { on: number; runsWithinDay: number } {
+  const on = routines.filter((routine) => routine.state === "on");
+  let runs = 0;
+  for (const routine of on) {
+    if (routineScheduleProblem(routine.schedule) !== null) continue;
+    runs += runsWithinDay(routine.schedule, routine.timeZone, nowMs);
+  }
+  return { on: on.length, runsWithinDay: runs };
 }
 
 type CalendarDay = Pick<LocalDateTime, "year" | "month" | "day">;

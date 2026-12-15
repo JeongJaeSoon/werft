@@ -268,6 +268,7 @@ export const slackEn = {
   "slack.judgments.count": "Judgments",
   "slack.judgments.deferred": "Deferred",
   "slack.judgments.unlistenedDropped": "Dropped unlistened (all time)",
+  "slack.judgments.unjudgedDropped": "Dropped unjudged (all time)",
   "slack.judgments.speakRate": "Speak rate",
   "slack.judgments.speakOf": "{percent}% ({speak})",
   "slack.judgments.reasons": "Reason codes",
@@ -275,6 +276,11 @@ export const slackEn = {
   "slack.judgments.proposals":
     "Task proposals in the last {days} days: {count}",
   "slack.judgments.proposalResultCount": "{result} {count}",
+  "slack.judgments.shadowSpeak":
+    "Shadow judgments over a day old: would have spoken {count}",
+  "slack.judgments.shadowSpeakCalled": "called in that thread later {count}",
+  "slack.judgments.shadowQuietCalled": "called after staying quiet {count}",
+  "slack.judgments.shadowSpeechHint": "reply threads are undercounted",
   "slack.judgments.recent": "Recent judgments",
   "slack.judgments.when": "Judged",
   "slack.judgments.decision": "Decision",

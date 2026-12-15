@@ -121,6 +121,7 @@ function rootOfColumns(turn: StoredTurnRequester): BudgetRoot | null {
     case "slack_bot":
       return { kind: "slack_bot" };
     case "agent":
+    case "routine":
       return { kind: "none" };
     default:
       return null;
@@ -193,6 +194,24 @@ export function admitsBudgetReserve(input: {
   if (limit.tokens !== null && reached(tokens, BigInt(limit.tokens)))
     return false;
   return true;
+}
+
+/**
+ * Why admitsBudgetReserve refused a reserve: what the account spent and holds
+ * already reaches its line (`spent`), or only this call's reserve on top of
+ * it does (`reserve`). The same sums; it judges nothing admitsBudgetReserve
+ * does not.
+ */
+export type BudgetRefusalReason = "spent" | "reserve";
+
+export function budgetRefusalReason(input: {
+  rootKind: BudgetRootKind;
+  limit: BudgetLimit | null;
+  held: BudgetHeld | null;
+}): BudgetRefusalReason {
+  return admitsBudgetReserve({ ...input, reserve: { costUsd: 0, tokens: 0 } })
+    ? "reserve"
+    : "spent";
 }
 
 /** A cost at the ledger's scale (six decimals), as an integer. */

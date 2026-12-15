@@ -2,10 +2,8 @@ import { readFileSync } from "node:fs";
 import {
   DEFAULT_INSTALLATION_ID,
   DEFAULT_WORKER_USER,
-  DEFAULT_WORKSPACE_GC_MIN_AGE_SEC,
   DEFAULT_WORKSPACE_QUOTA_MB,
   MIN_WORKSPACE_QUOTA_MB,
-  workerIdleTimeoutSecondsOf,
 } from "@werft-ai/contracts/execution";
 import { integerSetting } from "@werft-ai/contracts/settings";
 import {
@@ -54,8 +52,6 @@ export type KubernetesBackendConfig = {
   workspaceSizeBytes: number;
   /** Operator declaration covering all workspace PVCs, including existing ones. */
   workspaceEnforcedByStorage?: boolean;
-  /** See `LocalDockerBackendConfig.workspaceGcMinAgeMs`. */
-  workspaceGcMinAgeMs: number;
   /**
    * The name prefix of workspace PVCs, trailing `-` included. A claim is
    * found by this derived name, which Kubernetes cannot change, so an install
@@ -67,11 +63,6 @@ export type KubernetesBackendConfig = {
    * `WORKER_STOP_GRACE_SEC` so it sizes its drain to fit.
    */
   stopTimeoutSeconds: number;
-  /**
-   * Handed to the worker as `WORKER_IDLE_TIMEOUT_SEC`: how long it waits
-   * for input before it ends. Absent, the worker keeps its own default.
-   */
-  idleTimeoutSeconds?: number;
   /** Deadline for each API server call. */
   requestTimeoutMs: number;
   /** `uid:gid`, numeric and not root. */
@@ -169,7 +160,6 @@ export function kubernetesConfigFromEnv(
       bucket: required(environment, "S3_BUCKET"),
       region: required(environment, "AWS_REGION"),
     },
-    idleTimeoutSeconds: workerIdleTimeoutSecondsOf(environment),
     requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
     stopTimeoutSeconds: DEFAULT_STOP_TIMEOUT_SECONDS,
     storageClass: nonEmpty(environment.EXECUTION_K8S_STORAGE_CLASS),
@@ -185,12 +175,6 @@ export function kubernetesConfigFromEnv(
     ),
     workspaceDir: "/workspace",
     workspaceEnforcedByStorage: workspaceEnforcedByStorageFromEnv(environment),
-    // Zero is a real setting: reclaim as soon as the session is finished.
-    workspaceGcMinAgeMs:
-      integerSetting(environment, "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC", {
-        default: DEFAULT_WORKSPACE_GC_MIN_AGE_SEC,
-        min: 0,
-      }) * 1_000,
     workspaceSizeBytes: quotaMb * 1024 * 1024,
     volumeNamePrefix:
       nonEmpty(environment.EXECUTION_VOLUME_NAME_PREFIX) ??
@@ -270,12 +254,6 @@ export function validateKubernetesConfig(
       throw new Error(`${name} ${value} is not a positive integer`);
     }
   }
-  if (
-    !Number.isSafeInteger(config.workspaceGcMinAgeMs) ||
-    config.workspaceGcMinAgeMs < 0
-  ) {
-    throw new Error("workspaceGcMinAgeMs must be a non-negative integer");
-  }
   checkObjectStoreAccess(config.objectStore);
   return config;
 }
@@ -297,8 +275,8 @@ function jsonSetting(
   if (raw === null) return fallback;
   try {
     return JSON.parse(raw);
-  } catch {
-    throw new Error(`${name} is not valid JSON`);
+  } catch (error) {
+    throw new Error(`${name} is not valid JSON`, { cause: error });
   }
 }
 

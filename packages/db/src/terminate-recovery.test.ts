@@ -32,7 +32,7 @@ import { claimedSession } from "./testing/sessions.ts";
 import { testSessionCatalog } from "./testing/spec-pins.ts";
 
 // The session admission machine's recovery_required → closed by a person's
-// terminate (docs/architecture/state-machines.md, section 1), and the stops a
+// terminate (the session admission machine), and the stops a
 // terminate still makes from every other state.
 
 const CATALOG: SessionCatalog = testSessionCatalog({

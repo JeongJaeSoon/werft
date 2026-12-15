@@ -342,7 +342,7 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
     {
       name: "conversation_turns_waiting",
       type: "gauge",
-      help: "Conversation turns queued for the conversation runtime and not yet taken, by priority class: called (a person called the agent), engaged (a reply in a thread it took part in), overheard (channel posts nobody addressed to it).",
+      help: "Conversation turns queued for the conversation runtime and not yet taken, by priority class: called (a person called the agent), engaged (a reply in a thread it took part in), overheard (channel posts nobody addressed to it), scheduled (a routine's run, which the server runs itself and nobody waits on).",
       samples: snapshot.conversationTurns.map((row) => ({
         labels: { class: row.class },
         value: row.waiting,

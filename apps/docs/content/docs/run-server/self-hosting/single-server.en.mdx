@@ -29,7 +29,7 @@ Install Docker Engine and Compose at or above the versions below from the [Docke
 | Object store | Persistent AWS S3 bucket (custom endpoints unsupported) |
 | External network | `ghcr.io` and Docker Hub (anonymous pull), `api.anthropic.com`, `github.com` |
 
-`preflight` probes the Docker data-root quota directly and stops if it is missing. On ext4 servers finish [Prepare an XFS disk](/run-server/self-hosting/prepare-xfs) first, and finish [Prepare a checkpoint bucket](/run-server/self-hosting/prepare-checkpoint-bucket) for S3. Plan your [access path](/run-server/self-hosting/access) before remote bootstrap, and use a separate project, installation id, secret file, and state directory for each installation on the same host.
+`preflight` probes the Docker data-root quota directly and stops if it is missing. On ext4 servers finish [Prepare an XFS disk](/run-server/self-hosting/prepare-storage#1-xfs-디스크-준비-단일-서버) first, and finish [Prepare a checkpoint bucket](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비) for S3. Plan your [access path](/run-server/self-hosting/access) before remote bootstrap, and use a separate project, installation id, secret file, and state directory for each installation on the same host.
 
 There are two install sources. The default is the bundle attached to a `v*` GitHub Release (`werft-test-ops-<tag>.tar.gz`), which needs no checkout and no host Bun. Use a repository checkout for `main-<12>` tags or when you need a checkout; either way, Compose files and `scripts/test-ops.sh` are read from the downloaded directory and no image is built.
 
@@ -149,7 +149,7 @@ If default host ports are in use, override them with `init-config` flags or the 
 | --- | --- | --- |
 | `TEST_OPS_API_PORT` | `3000` | Host port for API and web console (1–65535) |
 | `TEST_OPS_POSTGRES_PORT` | `5432` | Host port for PostgreSQL (1–65535) |
-| `TEST_OPS_LOCALSTACK_PORT` | `4566` | Host port for [LocalStack trial](/run-server/self-hosting/try-localstack) (1–65535, ignored for S3) |
+| `TEST_OPS_LOCALSTACK_PORT` | `4566` | Host port for [LocalStack trial](/run-server/self-hosting/try-locally#4-linux에서-localstack으로-compose-시험) (1–65535, ignored for S3) |
 | `TEST_OPS_API_URL` | `http://127.0.0.1:<TEST_OPS_API_PORT>` | URL that `deploy`, `upgrade`, and `status` check for `/readyz` (`scheme://host[:port]`, only behind a proxy) |
 
 `preflight` rejects out-of-range ports, duplicate ports across services, and malformed URLs. After changing ports, reapply with `scripts/test-ops.sh start` and update your tunnel and `curl` commands to match. Changing `TEST_OPS_LOCALSTACK_PORT` recreates the LocalStack container and wipes its objects, so `preflight` blocks changing a running port; back up with `scripts/test-ops.sh backup --stop`, update the env file, and run `reseed` from that backup.
@@ -250,7 +250,7 @@ printf '%s\n' '{"services":{"x":{"image":"alpine:3"}},"networks":{"default":{}}}
 ```
 
 - **`path(s) the containers mount cannot be read by the user their container runs as`**: postgres (uid 999) and migrate (uid 1000) do not run as your host user, so restrictive umasks (`077`, `027`) or non-world-readable settings documents trigger this error. Run `chmod -R o+rX` on the checkout or bundle directory and `chmod o+r` on the settings document, or download again under umask `022`. Even installations with an already initialized postgres volume can stop at this check on `upgrade` or `start`.
-- **Quota, bucket, env, or digest errors**: Check [Prepare an XFS disk](/run-server/self-hosting/prepare-xfs) for quota errors, [Prepare a checkpoint bucket](/run-server/self-hosting/prepare-checkpoint-bucket) for bucket protection or permission errors, [step 2](#2-비밀과-설정-문서) for env file permissions, and [step 3](#3-release-입력-생성) for settings digest mismatches. Do not assume healthy deployment state files exist after a failed first `deploy`.
+- **Quota, bucket, env, or digest errors**: Check [Prepare an XFS disk](/run-server/self-hosting/prepare-storage#1-xfs-디스크-준비-단일-서버) for quota errors, [Prepare a checkpoint bucket](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비) for bucket protection or permission errors, [step 2](#2-비밀과-설정-문서) for env file permissions, and [step 3](#3-release-입력-생성) for settings digest mismatches. Do not assume healthy deployment state files exist after a failed first `deploy`.
 - **Missing repository `auth` or `conflicts` error**: If a repository entry lacks `"auth": {"kind": "github_app"}`, `preflight`, `deploy`, and `upgrade` refuse before pulling images and create neither containers nor `pending.json`. Recompute `settings_digest` in the release file after editing the document. If the database already has a row with the same id and refuses with `conflicts`, remove that entry or give it a new id; if that conflict left `pending.json` behind during `upgrade`, overwrite `pending.json` with the updated release file and rerun `upgrade`.
 
 ```bash
@@ -260,7 +260,7 @@ TEST_OPS_OBJECT_STORE=s3 scripts/test-ops.sh upgrade "$DEPLOYMENT_DIR/release.js
 
 ## Roll back [#되돌리기]
 
-Manage a healthy installation with [Stop, restart, and remove Compose](/run-server/self-hosting/stop-compose) to preserve data. After a failed first `deploy`, inspect the cause and created resources first instead of using reset or volume deletion as default cleanup. Follow a separate removal procedure only after confirming no needed data remains.
+Manage a healthy installation with [Stop, restart, and remove Compose](/run-server/self-hosting/stop-and-remove#1-compose-중지재시작제거) to preserve data. After a failed first `deploy`, inspect the cause and created resources first instead of using reset or volume deletion as default cleanup. Follow a separate removal procedure only after confirming no needed data remains.
 
 ## Next steps [#다음에-읽을-곳]
 
@@ -301,7 +301,7 @@ Manage a healthy installation with [Stop, restart, and remove Compose](/run-serv
 <a id="ディスクの準備-xfs-prjquota" />
 <a id="디스크-준비-xfs-prjquota" />
 
-[Prepare an XFS disk](/run-server/self-hosting/prepare-xfs#무엇을-하게-되나)
+[Prepare an XFS disk](/run-server/self-hosting/prepare-storage#1-xfs-디스크-준비-단일-서버)
 
 <a id="install-without-a-checkout-the-release-bundle" />
 <a id="checkout-なしでインストールする-リリースバンドル" />
@@ -346,7 +346,7 @@ Manage a healthy installation with [Stop, restart, and remove Compose](/run-serv
 <a id="첫날-운영" />
 <a id="다음-단계" />
 
-[Stop, restart, and remove Compose](/run-server/self-hosting/stop-compose#무엇을-하게-되나)
+[Stop, restart, and remove Compose](/run-server/self-hosting/stop-and-remove#1-compose-중지재시작제거)
 
 <a id="access-path" />
 <a id="アクセス経路" />
@@ -358,7 +358,7 @@ Manage a healthy installation with [Stop, restart, and remove Compose](/run-serv
 <a id="専用の-s3-bucket" />
 <a id="전용-s3-bucket" />
 
-[Prepare a checkpoint bucket](/run-server/self-hosting/prepare-checkpoint-bucket#무엇을-하게-되나)
+[Prepare a checkpoint bucket](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비)
 
 <a id="backup-and-restore" />
 <a id="バックアップと復元" />

@@ -22,8 +22,8 @@ import {
   egressDenials,
   receipts,
   sessions,
+  turns,
   workerCredentials,
-  workspaceEgressDestinations,
   workspaces,
 } from "../schema.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
@@ -31,6 +31,10 @@ import { fixtureTeam } from "../testing/fixture-team.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
+import {
+  insertEgressBundleEntries,
+  placedBundle,
+} from "./egress-destinations.ts";
 import {
   createPostgresEgressForwardBinding,
   createPostgresEgressForwardRead,
@@ -108,8 +112,12 @@ async function asking(capabilities?: WorkerCapabilities) {
   };
   const tokenHash = await tokenOf("egress_report");
   const read = createPostgresEgressForwardRead(db);
-  const find = (host = "api.example.com", port = 443, hash = tokenHash) =>
-    read.find({ tokenHash: hash, host, port });
+  const find = (
+    host = "api.example.com",
+    port = 443,
+    hash = tokenHash,
+    entryRules = false,
+  ) => read.find({ tokenHash: hash, host, port, entryRules });
   return {
     worker,
     attemptId,
@@ -126,15 +134,54 @@ async function row(values: {
   host?: string;
   port?: number;
   network?: "public" | "private";
+  kind?: "allow" | "block";
 }) {
-  await db.insert(workspaceEgressDestinations).values({
-    id: crypto.randomUUID(),
-    agentId: null,
-    host: "api.example.com",
-    port: 443,
-    network: "public",
-    ...values,
-  });
+  const { workspaceId, agentId = null, ...entry } = values;
+  await insertEgressBundleEntries(db, [
+    {
+      id: crypto.randomUUID(),
+      bundleId: await placedBundle(db, workspaceId, agentId),
+      workspaceId,
+      host: "api.example.com",
+      port: 443,
+      network: entry.kind === "block" ? null : "public",
+      ...entry,
+    },
+  ]);
+}
+
+/**
+ * Entries of the whole workspace that name methods or paths, as a later image
+ * that reads inside HTTPS writes them: past the store's one way in.
+ */
+async function narrowed(
+  workspaceId: string,
+  entries: {
+    kind?: "allow" | "block";
+    methods?: ("GET" | "HEAD" | "POST" | "OPTIONS")[];
+    pathPatterns?: string[];
+  }[],
+) {
+  const bundleId = await placedBundle(db, workspaceId, null);
+  await db.insert(schema.egressBundleEntries).values(
+    entries.map((entry) => ({
+      id: crypto.randomUUID(),
+      bundleId,
+      workspaceId,
+      host: "api.example.com",
+      port: 443,
+      network: entry.kind === "block" ? null : ("public" as const),
+      ...entry,
+    })),
+  );
+}
+
+async function anotherWorkspace(): Promise<string> {
+  const id = crypto.randomUUID();
+  await db
+    .insert(workspaces)
+    .values({ id, slug: `other-${id.slice(0, 8)}`, name: "other" });
+  return id;
 }
 
 async function anotherAgent(workspaceId: string): Promise<string> {
@@ -182,14 +229,115 @@ describe("the proxy's question about a destination", () => {
     expect(await find()).toEqual({ outcome: "unlisted" });
   });
 
+  test("a block wins over every allow placed where the session reads", async () => {
+    const { workspaceId, agentId, find } = await asking();
+    await row({ workspaceId, agentId, network: "private" });
+    await row({ workspaceId });
+    expect((await find()).outcome).toBe("listed");
+    await row({ workspaceId, kind: "block" });
+    expect(await find()).toEqual({ outcome: "unlisted" });
+  });
+
+  test("a block of the agent's own bundle shuts the whole workspace's allow for it", async () => {
+    const { workspaceId, agentId, find } = await asking();
+    await row({ workspaceId });
+    await row({ workspaceId, agentId, kind: "block" });
+    expect(await find()).toEqual({ outcome: "unlisted" });
+  });
+
+  test("another agent's block, or one on another port, leaves the allow open", async () => {
+    const { workspaceId, find } = await asking();
+    await row({ workspaceId });
+    await row({
+      workspaceId,
+      agentId: await anotherAgent(workspaceId),
+      kind: "block",
+    });
+    await row({ workspaceId, port: 8443, kind: "block" });
+    expect(await find()).toEqual({
+      outcome: "listed",
+      workspaceId,
+      network: "public",
+    });
+  });
+
+  test("an allow narrowed to some methods or paths opens nothing, even to a proxy keeping entry rules", async () => {
+    const { workspaceId, find } = await asking();
+    await narrowed(workspaceId, [
+      { methods: ["GET"] },
+      { pathPatterns: ["^/docs/"] },
+    ]);
+    expect(await find("api.example.com", 443, undefined, true)).toEqual({
+      outcome: "unlisted",
+    });
+  });
+
+  test("a proxy without entry rules is not opened an address an entry narrows", async () => {
+    const { workspaceId, find } = await asking();
+    await row({ workspaceId });
+    await narrowed(workspaceId, [{ methods: ["GET", "HEAD", "OPTIONS"] }]);
+    expect(await find("api.example.com", 443, undefined, true)).toEqual({
+      outcome: "listed",
+      workspaceId,
+      network: "public",
+    });
+    expect(await find()).toEqual({ outcome: "unlisted" });
+    // Another port is not that address.
+    await row({ workspaceId, port: 8443 });
+    expect((await find("api.example.com", 8443)).outcome).toBe("listed");
+  });
+
+  test("a block narrowed to some methods shuts the whole address while nothing reads them", async () => {
+    const { workspaceId, find } = await asking();
+    await row({ workspaceId });
+    await narrowed(workspaceId, [{ kind: "block", methods: ["POST"] }]);
+    expect(await find("api.example.com", 443, undefined, true)).toEqual({
+      outcome: "unlisted",
+    });
+  });
+
   test("another workspace's row opens nothing", async () => {
     const { find } = await asking();
-    const other = crypto.randomUUID();
-    await db
-      .insert(workspaces)
-      .values({ id: other, slug: `other-${other.slice(0, 8)}`, name: "other" });
-    await row({ workspaceId: other });
+    await row({ workspaceId: await anotherWorkspace() });
     expect(await find()).toEqual({ outcome: "unlisted" });
+  });
+
+  test("a bundle with an allow and no place opens nothing", async () => {
+    const { workspaceId, find } = await asking();
+    const bundleId = crypto.randomUUID();
+    await db
+      .insert(schema.egressBundles)
+      .values({ id: bundleId, workspaceId, name: "unplaced" });
+    await db.insert(schema.egressBundleEntries).values({
+      id: crypto.randomUUID(),
+      bundleId,
+      workspaceId,
+      host: "api.example.com",
+      port: 443,
+      network: "public",
+    });
+    expect(await find()).toEqual({ outcome: "unlisted" });
+    expect(await find("api.example.com", 443, undefined, true)).toEqual({
+      outcome: "unlisted",
+    });
+  });
+
+  test("another workspace's block or narrowed entry for the address leaves this workspace's allow open", async () => {
+    const { workspaceId, find } = await asking();
+    await row({ workspaceId });
+    const other = await anotherWorkspace();
+    await row({ workspaceId: other, kind: "block" });
+    await narrowed(other, [
+      { methods: ["GET"] },
+      { pathPatterns: ["^/docs/"] },
+    ]);
+    const listed = {
+      outcome: "listed",
+      workspaceId,
+      network: "public",
+    } as const;
+    expect(await find()).toEqual(listed);
+    expect(await find("api.example.com", 443, undefined, true)).toEqual(listed);
   });
 
   test("a session of no workspace has no allowed addresses", async () => {
@@ -298,6 +446,7 @@ async function forwarding(capabilities?: WorkerCapabilities) {
       host,
       port: 443,
       client: peer(client),
+      entryRules: false,
     });
     if (outcome.kind !== "answer") throw new Error("not judged");
     return outcome.answer.decision === "allow"
@@ -631,6 +780,103 @@ describe("the forward token its worker binds at the attempt's start", () => {
     });
     expect((await reportOf(legacy.credentials))?.binding).toBe(
       legacy.worker.sessionId,
+    );
+  });
+
+  test("whose attempt a token is: its ids, its running turn and its binding as stored", async () => {
+    const { worker, attemptId, workspaceId, agentId, tokenOf } = await asking();
+    const tokenHash = await tokenOf("egress_report");
+    const read = createPostgresEgressForwardRead(db);
+    // The session's first turn, run by this attempt.
+    const [turn] = await db
+      .update(turns)
+      .set({ attemptId, status: "running" })
+      .where(eq(turns.sessionId, worker.sessionId))
+      .returning({ sequence: turns.sequence });
+    if (!turn) throw new Error("the session has no turn");
+    const [stored] = await db
+      .select({ binding: workerCredentials.binding })
+      .from(workerCredentials)
+      .where(eq(workerCredentials.tokenHash, tokenHash));
+    const named = {
+      workspaceId,
+      sessionId: worker.sessionId,
+      attemptId,
+      turnSequence: turn.sequence,
+      agentId,
+      binding: stored?.binding ?? null,
+    };
+    expect(await read.identity({ tokenHash })).toEqual(named);
+    // Between turns the attempt is still named, its turn is not.
+    await db
+      .update(turns)
+      .set({ status: "completed" })
+      .where(eq(turns.sessionId, worker.sessionId));
+    expect(await read.identity({ tokenHash })).toEqual({
+      ...named,
+      turnSequence: null,
+    });
+    // Another purpose's token, an unknown one, a revoked one: no one.
+    expect(
+      await read.identity({ tokenHash: await tokenOf("provider") }),
+    ).toBeNull();
+    expect(
+      await read.identity({
+        tokenHash: crypto.getRandomValues(new Uint8Array(32)),
+      }),
+    ).toBeNull();
+    await db
+      .update(workerCredentials)
+      .set({ revokedAt: new Date() })
+      .where(eq(workerCredentials.tokenHash, tokenHash));
+    expect(await read.identity({ tokenHash })).toBeNull();
+  });
+
+  test("a token past its expiry names no one", async () => {
+    const { tokenOf } = await asking();
+    const tokenHash = await tokenOf("egress_report");
+    const read = createPostgresEgressForwardRead(db);
+    expect(await read.identity({ tokenHash })).not.toBeNull();
+    await db
+      .update(workerCredentials)
+      .set({ expiresAt: new Date(Date.now() - 1_000) })
+      .where(eq(workerCredentials.tokenHash, tokenHash));
+    expect(await read.identity({ tokenHash })).toBeNull();
+  });
+
+  test("a running turn of the session's other attempt is not the asking attempt's turn", async () => {
+    const { worker, attemptId, tokenOf } = await asking();
+    const tokenHash = await tokenOf("egress_report");
+    const read = createPostgresEgressForwardRead(db);
+    const [first] = await db
+      .select()
+      .from(attempts)
+      .where(eq(attempts.id, attemptId));
+    if (!first) throw new Error("the attempt is gone");
+    const otherAttemptId = `other-${crypto.randomUUID()}`;
+    await db.insert(attempts).values({ ...first, id: otherAttemptId });
+    const [turn] = await db
+      .update(turns)
+      .set({ attemptId: otherAttemptId, status: "running" })
+      .where(eq(turns.sessionId, worker.sessionId))
+      .returning({ sequence: turns.sequence });
+    if (!turn) throw new Error("the session has no turn");
+    // Only the other attempt runs a turn: this attempt has none.
+    expect((await read.identity({ tokenHash }))?.turnSequence).toBeNull();
+    // This attempt runs the earlier turn, the other one a later turn.
+    await db
+      .update(turns)
+      .set({ attemptId })
+      .where(eq(turns.sessionId, worker.sessionId));
+    await db.insert(turns).values({
+      sessionId: worker.sessionId,
+      sequence: turn.sequence + 1,
+      message: "the other attempt's turn",
+      status: "running",
+      attemptId: otherAttemptId,
+    });
+    expect((await read.identity({ tokenHash }))?.turnSequence).toBe(
+      turn.sequence,
     );
   });
 

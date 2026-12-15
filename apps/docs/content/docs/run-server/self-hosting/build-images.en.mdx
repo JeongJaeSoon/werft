@@ -74,7 +74,7 @@ jq -n --arg commit "$(git rev-parse HEAD)" --arg control "$CONTROL_IMAGE" \
 <a id="3-패키지-runtime을-추가하는-파생-worker" />
 ### 3. Derived worker image with package runtimes
 
-The shipped worker image includes Bun (with Node-compatible shim), the engine, Python 3 with document packages (`pypdf`, `pdfplumber`, `pypdfium2`, `reportlab`, `openpyxl`, `XlsxWriter`, `python-docx`, `python-pptx`, `lxml`, `defusedxml`, `Pillow`, `pdf2image`), and `pdftotext`/`pdftoppm` (`poppler-utils`). It does not include `npm`, `pnpm`, `yarn`, Ruby, Bundler, Go, or `pip`, and PyPI is not a supported registry on the `packages` route.
+The shipped worker image includes Bun (with Node-compatible shim), the engine, Python 3 with document packages (`pypdf`, `pdfplumber`, `pypdfium2`, `reportlab`, `openpyxl`, `XlsxWriter`, `python-docx`, `python-pptx`, `lxml`, `defusedxml`, `Pillow`, `pdf2image`), and `pdftotext`/`pdftoppm` (`poppler-utils`). It does not include `npm`, `pnpm`, `yarn`, Ruby, Bundler, Go, or `pip`.
 
 To install dependencies with those tools inside sessions, build a derived image from the shipped worker image and point `WORKER_IMAGE` to it. Follow these rules when building a derived worker:
 
@@ -118,10 +118,10 @@ Under the `local-docker` backend, worker `/tmp` and `HOME` tmpfs mounts are `noe
 <a id="사설-패키지-registry-허용" />
 #### Allow private package registries
 
-To enable GitHub Packages (private npm and RubyGems), update three egress proxy settings:
+To enable GitHub Packages (private npm and RubyGems), set these three:
 
 1. Include `npm.pkg.github.com:443,rubygems.pkg.github.com:443` alongside all required defaults in `EGRESS_CREDENTIAL_ALLOWLIST`. If omitted, requests fail with `403 egress denied` even with a registered token.
-2. Add `pkg-npm.githubusercontent.com:443,rubygemsregistryv2prod.blob.core.windows.net:443` to `EGRESS_PACKAGES_REDIRECT_ALLOWLIST`. GitHub returns 302 redirects to these hosts for tarballs and `.gem` files, and the proxy follows them without forwarding tokens.
+2. Add `pkg-npm.githubusercontent.com:443` and `rubygemsregistryv2prod.blob.core.windows.net:443`, one per line, to Package download hosts in **Settings > Workspace > Execution settings** (the old env `EGRESS_PACKAGES_REDIRECT_ALLOWLIST` is read no more). GitHub returns 302 redirects to these hosts for tarballs and `.gem` files, and the proxy follows them without forwarding tokens.
 3. For GitHub Enterprise Server, configure `GITHUB_PACKAGES_*_URL` ([Configuration reference](/run-server/self-hosting/reference/configuration)).
 
 <a id="확인" />

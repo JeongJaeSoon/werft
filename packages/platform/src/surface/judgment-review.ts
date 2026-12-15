@@ -11,6 +11,7 @@ import {
   SLACK_JUDGMENT_WINDOW_DAYS,
   type SlackJudgmentChannel,
   slackMessageUrl,
+  TASK_PROPOSAL_OPEN_FOR_MS,
   TASK_PROPOSAL_OUTCOME_VALUES,
   type TaskClosedReason,
   type TaskProposalState,
@@ -63,21 +64,34 @@ export type TaskProposalTallyRow = {
   count: number;
 };
 
-/** One channel's overheard posts removed unread as its listening stopped. */
-export type UnlistenedTallyRow = Pick<
+/**
+ * One channel's overheard posts removed unread: as its listening stopped, and
+ * with no judgment (the disk, a deleted channel).
+ */
+export type DroppedTallyRow = Pick<
   JudgmentTallyRow,
   "teamId" | "channelId" | "channelKind" | "m1JudgmentsPerHour"
-> & { count: number };
+> & { unlistened: number; unjudged: number };
+
+/**
+ * The window's judgments against a person's later mention of the agent in the
+ * thread their message starts: `speak` the ones that spoke and made no turn.
+ */
+export type ShadowSpeechTally = {
+  speak: number;
+  speakCalled: number;
+  quietCalled: number;
+};
 
 /** M1's judgment records as an agent's admins read them; codes only. */
 export interface JudgmentReviewStore {
   /** The database's clock. */
   now(): Promise<Date>;
   /** The agent's channels with any, since counting began; no window. */
-  unlistenedTallies(input: {
+  droppedTallies(input: {
     workspaceId: string;
     agentId: string;
-  }): Promise<UnlistenedTallyRow[]>;
+  }): Promise<DroppedTallyRow[]>;
   tallies(input: {
     workspaceId: string;
     agentId: string;
@@ -101,6 +115,17 @@ export interface JudgmentReviewStore {
     agentId: string;
     since: Date;
   }): Promise<TaskProposalTallyRow[]>;
+  /**
+   * The judgments of `since` to `settledBefore`, each against a mention up to
+   * `calledWithinMs` after it.
+   */
+  shadowSpeech(input: {
+    workspaceId: string;
+    agentId: string;
+    since: Date;
+    settledBefore: Date;
+    calledWithinMs: number;
+  }): Promise<ShadowSpeechTally>;
 }
 
 type TaskProposalResult = NonNullable<TaskProposalView["result"]>;
@@ -150,16 +175,27 @@ export function createJudgmentReviewService(deps: {
         id: agentId,
       });
       const workspaceId = caller.ownerId;
-      const since = new Date(
-        (await store.now()).getTime() - SLACK_JUDGMENT_WINDOW_DAYS * DAY_MS,
-      );
-      const [rows, proposalRows, unlistened] = await Promise.all([
+      const now = (await store.now()).getTime();
+      const since = new Date(now - SLACK_JUDGMENT_WINDOW_DAYS * DAY_MS);
+      // A person has one fixed day, the contracts' constant, to call the
+      // agent; an install's own proposal setting does not move it.
+      const settledBefore = new Date(now - TASK_PROPOSAL_OPEN_FOR_MS);
+      const [rows, proposalRows, dropped, speech] = await Promise.all([
         store.tallies({ workspaceId, agentId, since }),
         store.proposalTallies({ workspaceId, agentId, since }),
-        store.unlistenedTallies({ workspaceId, agentId }),
+        store.droppedTallies({ workspaceId, agentId }),
+        store.shadowSpeech({
+          workspaceId,
+          agentId,
+          since,
+          settledBefore,
+          calledWithinMs: TASK_PROPOSAL_OPEN_FOR_MS,
+        }),
       ]);
       const byChannel = new Map<string, SlackJudgmentChannel>();
-      const channelOf = (row: UnlistenedTallyRow) => {
+      const channelOf = (
+        row: Omit<DroppedTallyRow, "unlistened" | "unjudged">,
+      ) => {
         const key = channelKey(row.teamId, row.channelId);
         let channel = byChannel.get(key);
         if (channel === undefined) {
@@ -176,13 +212,14 @@ export function createJudgmentReviewService(deps: {
             speak: 0,
             reasons: [],
             unlistened_dropped: 0,
+            unjudged_dropped: 0,
           };
           byChannel.set(key, channel);
         }
         return channel;
       };
       for (const row of rows) {
-        const channel = channelOf({ ...row, count: 0 });
+        const channel = channelOf(row);
         channel.judgments += row.count;
         if (row.decision === "speak") channel.speak += row.count;
         const reason = channel.reasons.find((r) => r.reason === row.reason);
@@ -190,8 +227,10 @@ export function createJudgmentReviewService(deps: {
         else channel.reasons.push({ reason: row.reason, count: row.count });
       }
       // A channel with posts removed so shows them, judged in the window or not.
-      for (const row of unlistened) {
-        channelOf(row).unlistened_dropped += row.count;
+      for (const row of dropped) {
+        const channel = channelOf(row);
+        channel.unlistened_dropped += row.unlistened;
+        channel.unjudged_dropped += row.unjudged;
       }
       const visible = [...byChannel.values()];
       for (const channel of visible) {
@@ -237,6 +276,12 @@ export function createJudgmentReviewService(deps: {
           judged_at: item.judgedAt.toISOString(),
         })),
         proposals: proposalSummary(proposalRows),
+        shadow_speech: {
+          settled_before: settledBefore.toISOString(),
+          speak: speech.speak,
+          speak_called: speech.speakCalled,
+          quiet_called: speech.quietCalled,
+        },
       };
     },
   };

@@ -44,6 +44,7 @@ import {
   type SessionRecord,
 } from "./ports/session-unit-of-work.ts";
 import { createRepositoryAttachmentService } from "./repository-attachment-service.ts";
+import { createSessionForks } from "./session-forks.ts";
 import { createSessionService } from "./session-service.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000f1";
@@ -80,7 +81,11 @@ function setup(
     unbound?: string[];
     contacts?: AgentContact[];
     /** What the acceptance finds: an earlier acceptance, or an unbind. */
-    accept?: "replayed" | "credential_unbound" | "unsupported";
+    accept?:
+      | "replayed"
+      | "credential_unbound"
+      | "unsupported"
+      | "fork_extensions_changed";
     catalog?: SessionCatalogView;
     /** The runtime release rel-1's snapshot names; absent, 0.3.270. */
     releaseRuntime?: string;
@@ -204,6 +209,9 @@ function setup(
           (input.credentialsUnbound && options.accept !== "replayed")
         ) {
           return { outcome: "credential_unbound", receiptId: RECEIPT };
+        }
+        if (options.accept === "fork_extensions_changed") {
+          return { outcome: options.accept };
         }
         return {
           outcome: options.accept ?? "accepted",
@@ -765,19 +773,39 @@ describe("a session pinned to an agent release", () => {
       const s = setup({ session: { ...sessionOn(), ...session } });
       return (await s.service.getSession(s.caller, SESSION)).attention;
     };
-    expect(await attentionOf({ budget_account_refused: "team" })).toEqual({
+    const spentTo = (owner: "user" | "team") => ({
+      owner,
+      reserveCostUsd: null,
+    });
+    expect(
+      await attentionOf({ budget_account_refused: spentTo("team") }),
+    ).toEqual({
       code: "BUDGET_EXCEEDED",
       reason: "The agent team's monthly budget account refused a model call",
       budget_owner: "team",
     });
-    expect(await attentionOf({ budget_account_refused: "user" })).toEqual({
+    expect(
+      await attentionOf({ budget_account_refused: spentTo("user") }),
+    ).toEqual({
       code: "BUDGET_EXCEEDED",
       reason: "The requester's monthly budget account refused a model call",
       budget_owner: "user",
     });
+    // Only the call's reserve took the account over its line: its cost too.
+    expect(
+      await attentionOf({
+        budget_account_refused: { owner: "team", reserveCostUsd: 2.8672 },
+      }),
+    ).toEqual({
+      code: "BUDGET_EXCEEDED",
+      reason:
+        "The agent team's monthly budget account refused a model call: the call's highest expected cost goes past what is left of it",
+      budget_owner: "team",
+      budget_reserve_cost_usd: "2.867200",
+    });
     // The session's own limit keeps its words and says nothing of an account.
     const spent = await attentionOf({
-      budget_account_refused: "user",
+      budget_account_refused: spentTo("user"),
       spent_usd: 2_000,
     });
     expect(spent).toMatchObject({ code: "BUDGET_EXCEEDED" });
@@ -807,7 +835,7 @@ describe("a session pinned to an agent release", () => {
       session_limit: "spend",
     });
     const both = await attentionOf({
-      budget_account_refused: "team",
+      budget_account_refused: { owner: "team", reserveCostUsd: null },
       session_limit_refused: "spend",
     });
     expect(both).toMatchObject({ budget_owner: "team" });
@@ -1076,6 +1104,102 @@ describe("a session pinned to an agent release", () => {
     });
     expect(accepted[0]?.agentReleaseId).toBe("rel-1");
     expect(accepted[0]?.preview).toBe(true);
+  });
+
+  test("a fork's session starts on the agent's active release as any session does, not on the one its source ran, and is no preview", async () => {
+    const { service, caller, accepted } = setup({
+      activeRelease: "rel-active",
+    });
+    const forkId = "019a0000-0000-7000-8000-0000000f0a1c";
+    const forks = createSessionForks({
+      // The asker may still read the source session.
+      authorization: {
+        authorize: async () =>
+          ({ outcome: "allow", reason_code: "ok" }) as never,
+      },
+      forks: {
+        request: unreached,
+        refuseOpen: unreached,
+        find: async () => ({
+          failureReason: null,
+          firstInput: "do it on v2 too",
+          id: forkId,
+          origin: null,
+          // The release the source session was pinned to.
+          source: {
+            attachedRepositoryIds: null,
+            model: null,
+            releaseId: "rel-1",
+            repositoryId: "app",
+          },
+          sourceRevision: 3,
+          sourceSessionId: "019a0000-0000-7000-8000-0000000050a1",
+          status: "copied",
+        }),
+      },
+      sessions: service,
+    });
+
+    await forks.openForkedSession(caller, forkId);
+
+    expect(accepted).toHaveLength(1);
+    expect(accepted[0]).toMatchObject({
+      agentReleaseId: "rel-active",
+      fork: { id: forkId },
+      idempotencyKey: forkId,
+      message: "do it on v2 too",
+    });
+    expect(accepted[0]?.preview).toBeUndefined();
+  });
+
+  test("a fork whose session would start with other extensions than its source started with is answered CHECKPOINT_UNAVAILABLE with that reason, and the fork is failed", async () => {
+    const { service, caller } = setup({ accept: "fork_extensions_changed" });
+    const forkId = "019a0000-0000-7000-8000-0000000f0a1c";
+    const refused: { id: string; reason: string }[] = [];
+    const forks = createSessionForks({
+      authorization: {
+        authorize: async () =>
+          ({ outcome: "allow", reason_code: "ok" }) as never,
+      },
+      forks: {
+        request: unreached,
+        refuseOpen: async (_asker, id, reason) => {
+          refused.push({ id, reason });
+        },
+        find: async () => ({
+          failureReason: null,
+          firstInput: "do it on v2 too",
+          id: forkId,
+          origin: null,
+          source: {
+            attachedRepositoryIds: null,
+            model: null,
+            releaseId: "rel-1",
+            repositoryId: "app",
+          },
+          sourceRevision: 3,
+          sourceSessionId: "019a0000-0000-7000-8000-0000000050a1",
+          status: "copied",
+        }),
+      },
+      sessions: service,
+    });
+
+    const error = await forks
+      .openForkedSession(caller, forkId)
+      .catch((thrown: unknown) => thrown);
+
+    expect(error).toBeInstanceOf(SessionServiceError);
+    expect(error).toMatchObject({
+      code: "CHECKPOINT_UNAVAILABLE",
+      details: { reason_code: "extensions_changed" },
+    });
+    // What the person who asked is told: why, not only that it failed.
+    expect((error as Error).message).toBe(
+      "Nothing was opened: the agent's extensions changed after the source session started, so that session's saved work cannot be carried on in a new one",
+    );
+    // Failed for that reason, so that opening it again can say it again.
+    expect(refused).toEqual([{ id: forkId, reason: "extensions_changed" }]);
   });
 
   test("an unknown release is not found, and nothing is accepted", async () => {

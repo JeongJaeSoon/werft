@@ -33,6 +33,7 @@ import type {
 } from "../../checkpoints/ports/checkpoint-verifier.ts";
 import type {
   CallNetwork,
+  ModelRateBook,
   PricedBy,
   ProviderUsage,
   SessionBudget,
@@ -99,6 +100,10 @@ export type WorkerBinding = {
   // Null for a session accepted without a repository.
   repository: WorkspaceRepository | null;
   restore: CheckpointRef | null;
+  // The retired pointer of a session whose context was restarted, while no
+  // checkpoint of the new one has committed: `restore` is then null, and the
+  // worker brings this one's workspace back where the volume holds none.
+  workspaceRestore?: CheckpointRef;
   // `sessions.legacy_runtime_configs` as stored: the run configs the earlier
   // checkpoints were made under, before the session's model moved.
   // Unvalidated; the claim reads what still parses. Absent or null when it
@@ -205,6 +210,10 @@ export type ClaimInput = {
   // sources give the engine one plugin name is not bound to one that did not:
   // that worker would hand the engine both under it.
   renamedExtensionPlugins?: true;
+  // The worker announced `workspace_restore`. A session whose context was
+  // restarted is not bound to one that did not: where the volume is gone
+  // that worker would clone anew and the uncommitted files would be lost.
+  workspaceRestore?: true;
   // The worker announced `egress_start_bind`: its `egress_report` token waits
   // for the worker's own bind, and no `/forward` question binds it.
   egressStartBind?: true;
@@ -275,9 +284,9 @@ export type EgressAuthorization =
 // asked with the session row locked, since whether the session is billed
 // decides the price. `requestModel` is the model the call's open reserved
 // for, read from its exchange row; null when the report finds no row of its
-// own. `network` is the session's connection's, from its stored row. A call
-// priced by `unknown` has no amount (`costUsd` 0): it is marked, and the
-// session calls no model of unknown price after it.
+// own. `network` and the operator's `rates` are the session's connection's,
+// from its stored row. A call priced by `unknown` has no amount (`costUsd`
+// 0): it is marked, and the session calls no model of unknown price after it.
 export type ProviderUsageInput = {
   exchangeId: string;
   sessionId: string;
@@ -287,11 +296,14 @@ export type ProviderUsageInput = {
     unmetered: boolean;
     requestModel: string | null;
     network: CallNetwork;
+    rates: ModelRateBook;
   }): {
     costUsd: number;
     pricedBy: PricedBy;
+    ratesSetAt?: string;
   };
-  // The price data `priceFor` reads, recorded with the call.
+  // The price data `priceFor` reads, recorded with the call; a call the
+  // operator's rates priced records those (`admin@<when they were set>`).
   priceVersion?: string;
   // How long the answer's head took from the request's going, when the
   // proxy said: a time, and nothing of the request or the answer.
@@ -350,6 +362,9 @@ export type ClaimResult =
   // The session's pins need a plugin renamed and this worker did not announce
   // `renamed_extension_plugins`. Nothing was bound and no token rotated.
   | { outcome: "renamed_extension_plugins_unsupported" }
+  // The session's context was restarted and this worker did not announce
+  // `workspace_restore`. Nothing was bound, counted or marked.
+  | { outcome: "workspace_restore_unsupported" }
   // The worker runs another combination than its launch was reserved under:
   // the image's configured runtime is wrong. Nothing was bound and the
   // session is untouched; the launch was asked to go and the image refused
@@ -633,6 +648,9 @@ export type CheckpointStateResult =
       // a blocking reason, and not retired by a start_fresh decision. The next
       // revision still counts from `pointer` either way.
       restorable: boolean;
+      // Set when that pointer is the one a restart retired and left for its
+      // workspace alone (`WorkerBinding.workspaceRestore`).
+      workspaceRestore?: true;
       pendingReason: CheckpointBlockReason | null;
     }
   | FenceRejection;

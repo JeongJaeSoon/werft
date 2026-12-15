@@ -2547,15 +2547,28 @@ async function nextPin(
   claim: BootstrapClaimResponse,
   objects: MemoryCheckpointObjectStore,
 ): Promise<string | null> {
+  return pinOf(await nextCapture(h, claim, objects));
+}
+
+/** The checkpoint the next capture after `h`'s restore publishes. */
+async function nextCapture(
+  h: ReturnType<typeof harness>,
+  claim: BootstrapClaimResponse,
+  objects: MemoryCheckpointObjectStore,
+): Promise<Published> {
   await writeFile(join(workspace, "README.md"), "edited again\n");
-  const next = await h.port.capture(ready, {
+  const ref = await h.port.capture(ready, {
     scope: scopeOf(claim),
     recheck: async () => ready,
   });
-  if (next === null) throw new Error(`nothing published: ${h.warnings}`);
-  const bytes = await objects.get(next.manifest_ref);
+  if (ref === null) throw new Error(`nothing published: ${h.warnings}`);
+  const bytes = await objects.get(ref.manifest_ref);
   if (bytes === undefined) throw new Error("manifest missing");
-  const manifest = claudeCheckpointCodec.decode(bytes);
+  return { manifest: claudeCheckpointCodec.decode(bytes), objects, ref };
+}
+
+/** The instructions commit `published`'s bundle pins. */
+async function pinOf({ manifest, objects }: Published): Promise<string | null> {
   const bundle = await objects.get(manifest.workspace.bundle.key);
   if (bundle === undefined) throw new Error("bundle missing");
   await writeFile(join(scratch, "next.bundle"), bundle);
@@ -2879,7 +2892,7 @@ describe("SessionCheckpoints restoring a checkpoint", () => {
     expect(staged.instructions).toBe(pinned);
   });
 
-  test("hands the engine the instructions at the session branch's tip, not the checkpoint's, and pins that commit next", async () => {
+  test("hands the engine the instructions at the session branch's tip, not the checkpoint's, and pins that commit once an input went to the engine", async () => {
     const from = await published({ instructions: true });
     const pinned = (await git(workspace, "rev-parse", "HEAD")).trim();
     const origin = await originOfWorkspace();
@@ -2909,7 +2922,35 @@ describe("SessionCheckpoints restoring a checkpoint", () => {
       "rules the engine wrote\n",
     );
     expect(await git(workspace, "rev-parse", "HEAD")).toBe(`${pinned}\n`);
+    h.port.inputSent();
     expect(await nextPin(h, claim, from.objects)).toBe(tip);
+  });
+
+  test("a turn that ended before its input went to the engine pins the checkpoint's instructions, so the next restore finds them changed again", async () => {
+    const from = await published({ instructions: true });
+    const pinned = (await git(workspace, "rev-parse", "HEAD")).trim();
+    const origin = await originOfWorkspace();
+    await pushInstructions(origin, "rules as changed\n");
+    await replaceWorkspaceWithLeftovers();
+    const h = restoring(from, { refreshInstructions: refreshFrom(origin) });
+    const claim = await claimOf(h.gateway);
+    const plan = await h.port.restorePlan(claim, neverStopped());
+    if (plan.mode !== "resume") throw new Error("expected a resume plan");
+    expect(plan.instructionsChanged).toBe(true);
+
+    // The turn's own capture, with no input sent; the attempt ends there.
+    const next = await nextCapture(h, claim, from.objects);
+    expect(await pinOf(next)).toBe(pinned);
+
+    await replaceWorkspaceWithLeftovers();
+    const again = restoring(next, { refreshInstructions: refreshFrom(origin) });
+    const resumed = await again.port.restorePlan(
+      await claimOf(again.gateway),
+      neverStopped(),
+    );
+    if (resumed.mode !== "resume") throw new Error("expected a resume plan");
+    expect(resumed.committedInstructions?.()).toBe("rules as changed\n");
+    expect(resumed.instructionsChanged).toBe(true);
   });
 
   test("a branch whose instructions did not change resumes with them and says nothing changed", async () => {
@@ -2962,6 +3003,7 @@ describe("SessionCheckpoints restoring a checkpoint", () => {
     expect(plan.committedInstructions?.()).toBeNull();
     expect(plan.instructionsChanged).toBe(true);
     expect(h.warnings).toEqual([]);
+    h.port.inputSent();
     expect(await nextPin(h, claim, from.objects)).toBe(tip);
   });
 
@@ -3217,6 +3259,34 @@ describe("SessionCheckpoints restoring a checkpoint", () => {
     ).rejects.toMatchObject({ code: "INCOMPATIBLE_CHECKPOINT" });
   });
 
+  test("a worker of a later build resumes a checkpoint of the earlier build its claim names, and only that one", async () => {
+    const from = await published();
+    await replaceWorkspaceWithLeftovers();
+    const later = { ...runtime, sdkVersion: "9.9.9", cliVersion: "8.8.8" };
+    const sealed = {
+      sdk_version: runtime.sdkVersion,
+      cli_version: runtime.cliVersion,
+    };
+    const h = restoring(from, { fingerprint: later });
+    const claimed = await claimOf(h.gateway);
+
+    await expect(
+      h.port.restorePlan(
+        { ...claimed, restorable_runtimes: [{ ...sealed, cli_version: "1" }] },
+        neverStopped(),
+      ),
+    ).rejects.toMatchObject({ code: "INCOMPATIBLE_CHECKPOINT" });
+    const plan = await h.port.restorePlan(
+      { ...claimed, restorable_runtimes: [sealed] },
+      neverStopped(),
+    );
+
+    expect(plan.mode).toBe("resume");
+    expect(h.gateway.restorePlans.at(-1)).toMatchObject({
+      runtime: { sdk_version: "9.9.9", cli_version: "8.8.8" },
+    });
+  });
+
   test("holds the manifest to this worker's runtime even when the gateway plans it", async () => {
     const from = await published();
     await replaceWorkspaceWithLeftovers();
@@ -3436,6 +3506,195 @@ describe("SessionCheckpoints restoring a checkpoint", () => {
       "stale\n",
     );
     expect(h.port.mirror()).toBeUndefined();
+  });
+});
+
+// A restarted session: the claim names no checkpoint to resume and keeps the
+// retired one for its workspace alone.
+describe("SessionCheckpoints bringing back a workspace without its conversation", () => {
+  async function restarted(
+    from: Published,
+    options: Parameters<typeof restoring>[1] = {},
+  ) {
+    const h = restoring(from, options);
+    const claim: BootstrapClaimResponse = {
+      ...(await claimOf(h.gateway)),
+      restore: null,
+      workspace_restore: from.ref,
+    };
+    return { h, claim };
+  }
+
+  async function workspaceGone(): Promise<void> {
+    await rm(workspace, { force: true, recursive: true });
+    await mkdir(workspace);
+  }
+
+  test("keeps the workspace the volume still holds as it is, and asks for no plan", async () => {
+    const from = await published({ instructions: true });
+    // Written after the last checkpoint: only the volume has it.
+    await writeFile(join(workspace, "README.md"), "edited since the save\n");
+    await writeFile(join(workspace, "later.txt"), "never saved\n");
+    const { h, claim } = await restarted(from);
+
+    expect(await h.port.workspaceRestore(claim)).toBeNull();
+    const plan = await h.port.restorePlan(claim, neverStopped());
+
+    expect(h.errors).toEqual([]);
+    expect(plan.mode).toBe("new");
+    expect(plan.sessionStore).toBeDefined();
+    expect(h.gateway.restorePlans).toEqual([]);
+    expect(await readFile(join(workspace, "README.md"), "utf8")).toBe(
+      "edited since the save\n",
+    );
+    expect(await readFile(join(workspace, "later.txt"), "utf8")).toBe(
+      "never saved\n",
+    );
+  });
+
+  test("brings the checkpoint's tree back onto an empty volume, uncommitted edits included, and starts a new engine session with no transcript", async () => {
+    const from = await published({ instructions: true });
+    await workspaceGone();
+    const config = join(scratch, "home", ".claude");
+    const { h, claim } = await restarted(from, { engineStateDir: config });
+
+    expect(await h.port.workspaceRestore(claim)).toEqual(from.ref);
+    const plan = await h.port.restorePlan(claim, neverStopped());
+
+    expect(h.errors).toEqual([]);
+    expect(h.gateway.restorePlans).toMatchObject([{ workspace_only: true }]);
+    // No conversation: nothing to resume, and no transcript on the volume.
+    expect(plan).toMatchObject({ mode: "new" });
+    expect("resume" in plan).toBe(false);
+    expect(plan.sessionStore).toBeDefined();
+    expect(await plan.sessionStore?.load(root)).toBeNull();
+    expect(
+      existsSync(join(config, "projects", root.projectKey, `${resume}.jsonl`)),
+    ).toBe(false);
+    // The files, as the turn left them: uncommitted before, uncommitted again.
+    expect(await readFile(join(workspace, "README.md"), "utf8")).toBe(
+      "edited\n",
+    );
+    expect(await git(workspace, "status", "--porcelain")).toBe(
+      " M CLAUDE.md\n M README.md\n",
+    );
+    // CLAUDE.md as fetched, which the preparer read none of.
+    expect(plan.committedInstructions?.()).toBe("rules as fetched\n");
+  });
+
+  test.skipIf(!existsSync("/proc/self/fd"))(
+    "brings back a file the turn created but never added, still untracked",
+    async () => {
+      const from = await published({ untracked: true });
+      await workspaceGone();
+      const { h, claim } = await restarted(from);
+
+      await h.port.restorePlan(claim, neverStopped());
+
+      expect(h.errors).toEqual([]);
+      expect(await readFile(join(workspace, "notes", "new.txt"), "utf8")).toBe(
+        "never added\n",
+      );
+      expect(
+        await git(workspace, "status", "--porcelain", "--untracked-files=all"),
+      ).toBe(" M README.md\n?? notes/new.txt\n");
+    },
+  );
+
+  test("starts over a restore an earlier attempt was stopped in the middle of", async () => {
+    const from = await published();
+    await workspaceGone();
+    // What that attempt left: its spool, and part of a tree.
+    await mkdir(join(workspace, ".werft-restore-a1B2c3"));
+    await writeFile(join(workspace, "README.md"), "half written\n");
+    const { h, claim } = await restarted(from);
+
+    expect(await h.port.workspaceRestore(claim)).toEqual(from.ref);
+    await h.port.restorePlan(claim, neverStopped());
+
+    expect(h.errors).toEqual([]);
+    expect(await readFile(join(workspace, "README.md"), "utf8")).toBe(
+      "edited\n",
+    );
+    expect(existsSync(join(workspace, ".werft-restore-a1B2c3"))).toBe(false);
+  });
+
+  test("brings back a workspace another runtime build saved: the same checkpoint is refused only when its conversation is resumed", async () => {
+    const from = await published();
+    await workspaceGone();
+    const other = { ...runtime, sdkVersion: "9.9.9" };
+    const { h, claim } = await restarted(from, { fingerprint: other });
+
+    const plan = await h.port.restorePlan(claim, neverStopped());
+
+    expect(plan.mode).toBe("new");
+    expect(await readFile(join(workspace, "README.md"), "utf8")).toBe(
+      "edited\n",
+    );
+
+    await workspaceGone();
+    const resuming = restoring(from, { fingerprint: other });
+    await expect(
+      resuming.port.restorePlan(
+        await claimOf(resuming.gateway),
+        neverStopped(),
+      ),
+    ).rejects.toMatchObject({ code: "INCOMPATIBLE_CHECKPOINT" });
+  });
+
+  test("fails the claim when the gateway cannot plan the workspace, rather than start on an empty one", async () => {
+    const from = await published();
+    await workspaceGone();
+    const { h, claim } = await restarted(from, {
+      answer: () => ({
+        status: "unavailable",
+        code: "CHECKPOINT_UNAVAILABLE",
+        reason: "the bundle is gone",
+      }),
+    });
+
+    await expect(
+      h.port.restorePlan(claim, neverStopped()),
+    ).rejects.toMatchObject({ code: "CHECKPOINT_UNAVAILABLE" });
+    expect(h.port.mirror()).toBeUndefined();
+  });
+
+  test("the first checkpoint after it stands on its own: no bundle of the retired ones under it, and the new conversation's id", async () => {
+    const from = await published();
+    await workspaceGone();
+    const { h, claim } = await restarted(from);
+    // As on the server: the pointer still stands at the retired checkpoint,
+    // so the next revision is the one right after it.
+    h.gateway.checkpointRevision = from.ref.revision;
+    const plan = await h.port.restorePlan(claim, neverStopped());
+    if (plan.sessionStore === undefined) throw new Error("no mirror");
+    const fresh = {
+      projectKey: root.projectKey,
+      sessionId: "engine-session-2",
+    };
+    await plan.sessionStore.append(fresh, [
+      { type: "user", uuid: "n1", message: "again" },
+    ]);
+    await writeFile(
+      join(workspace, "README.md"),
+      "edited in the new context\n",
+    );
+
+    const renewed: CheckpointPreparation = {
+      status: "ready",
+      checkpoint: { ...engineBuild, resume: fresh.sessionId },
+    };
+    const next = await h.port.capture(renewed, {
+      scope: scopeOf(claim),
+      recheck: async () => renewed,
+    });
+
+    if (next === null) throw new Error(`nothing published: ${h.warnings}`);
+    const bytes = await from.objects.get(next.manifest_ref);
+    if (bytes === undefined) throw new Error("manifest missing");
+    const manifest = claudeCheckpointCodec.decode(bytes);
+    expect(manifest.workspace.baseBundles ?? []).toEqual([]);
+    expect(manifest.resume).toBe(fresh.sessionId);
   });
 });
 

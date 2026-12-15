@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { behind, type Place } from "./exchange-line.ts";
 import type { ProxyLogger } from "./logger.ts";
+import { connectionsFor } from "./open-files.ts";
 import type { EgressPurpose } from "./purposes.ts";
 
 /**
@@ -38,10 +39,24 @@ export const BODY_ROOM_FLOOR_MIB: Readonly<Record<BodyRoom, number>> = {
 };
 
 /**
- * Measured on Linux (oven/bun:1.3.14, VmRSS): the most resident memory per
- * body byte held across four runs. The working is in infra/compose.core.yml.
+ * Measured on Linux (VmRSS): the most resident memory per body byte held
+ * across four runs on oven/bun:1.3.14. Bun 1.4.5 measured 1.80; this stays at
+ * the more cautious 2.02. The working is in infra/compose.core.yml.
  */
 const RSS_PER_BODY_BYTE = 2.02;
+
+/**
+ * Resident memory per forward proxy queue byte: the peak of the second
+ * measurement, at 256 tunnels (main 3d78bb1c, Bun 1.4.5, Linux VmRSS). The
+ * roughly 1 MiB each flowing tunnel adds beside its queues is already in it.
+ */
+export const RSS_PER_QUEUE_BYTE = 1.84;
+
+/**
+ * Connections are given one part in eight of what the rooms leave, before
+ * the queue room is.
+ */
+const CONNECTION_PARTS = 8;
 
 /**
  * What all the forward proxy's queues together may hold when the
@@ -52,9 +67,6 @@ export const QUEUE_ROOM_MIB = 2048;
 /** Response queues 64 + Bun itself 256. */
 const BESIDE_QUEUES_MIB = 64 + 256;
 
-/** Response queues, forward proxy queues and Bun itself. */
-const BESIDE_BODIES_MIB = BESIDE_QUEUES_MIB + QUEUE_ROOM_MIB;
-
 /** One connection's two queues at their floors (proxy.ts): never less. */
 const QUEUE_ROOM_FLOOR_MIB = 8;
 
@@ -62,7 +74,7 @@ const QUEUE_ROOM_FLOOR_MIB = 8;
  * Memory the solved rooms leave untaken: a forward queue can run tens of MiB
  * past its 4 MiB in one read event (infra/compose.core.yml), and several at
  * once would otherwise meet the OOM killer. Only the solving takes it off;
- * `fits` does not.
+ * `fits` does not, and the start log warns when the rooms' floors leave less.
  */
 export const BODY_ROOM_HEADROOM_MIB = 512;
 
@@ -97,57 +109,165 @@ export function containerMemoryMib(
   return null;
 }
 
+/** The three rooms' shares of what is left over: 4:4:1, as the defaults are. */
+const ROOM_PARTS: Readonly<Record<BodyRoom, number>> = {
+  stored: 4,
+  called: 4,
+  other: 1,
+};
+const ROOM_PARTS_SUM = 9;
+
+const DEFAULT_BODIES_MIB =
+  DEFAULT_BODY_ROOM_MIB.stored +
+  DEFAULT_BODY_ROOM_MIB.called +
+  DEFAULT_BODY_ROOM_MIB.other;
+
 /**
- * Each room in MiB, solved from the container's memory:
- * rooms x 2.02 + 2368 MiB + 512 MiB headroom < memory, shared 4:4:1 as the
- * defaults are, each at least its largest single body. `given` (the env)
- * wins. `fits` is false when the rooms take more than the memory leaves for
- * them, headroom not counted.
+ * Each room in MiB, solved from the container's memory, once the response
+ * queues, Bun and the headroom are taken off, in this order:
+ * 1. the three rooms to their defaults (512, 512, 128); when the memory is
+ *    short of that, shared 4:4:1, each at least its largest single body;
+ * 2. one part in eight of what they leave to connections
+ *    (`connectionMib`), and the rest to the forward proxy's queue room, up to
+ *    2048 MiB, at 1.84 RSS per queue byte;
+ * 3. what is still left to the three rooms, 4:4:1, at 2.02 RSS per body byte.
+ * "The rooms first" only says who is served first when memory is short. A
+ * room the env gives (`given`) wins and stands in for step 1 of its own.
+ * `fits` is false when the rooms, the connections and the queue room take
+ * more than the memory, headroom not counted.
  */
 export function bodyRoomsFor(
   memoryMib: number | null,
   given: Partial<Record<BodyRoom, number>>,
-): { rooms: Record<BodyRoom, number>; fits: boolean } {
+): {
+  rooms: Record<BodyRoom, number>;
+  fits: boolean;
+  connectionMib: number | null;
+} {
   const spare =
     memoryMib === null
       ? null
-      : (memoryMib - BESIDE_BODIES_MIB - BODY_ROOM_HEADROOM_MIB) /
+      : (memoryMib - BESIDE_QUEUES_MIB - BODY_ROOM_HEADROOM_MIB) /
         RSS_PER_BODY_BYTE;
-  const solved = (room: BodyRoom, parts: number) =>
-    spare === null
+  const first = (room: BodyRoom) =>
+    given[room] ??
+    (spare === null || spare >= DEFAULT_BODIES_MIB
       ? DEFAULT_BODY_ROOM_MIB[room]
-      : Math.max(BODY_ROOM_FLOOR_MIB[room], Math.floor((spare * parts) / 9));
-  const rooms = {
-    stored: given.stored ?? solved("stored", 4),
-    called: given.called ?? solved("called", 4),
-    other: given.other ?? solved("other", 1),
+      : Math.max(
+          BODY_ROOM_FLOOR_MIB[room],
+          Math.floor((spare * ROOM_PARTS[room]) / ROOM_PARTS_SUM),
+        ));
+  const firstRooms = {
+    stored: first("stored"),
+    called: first("called"),
+    other: first("other"),
   };
-  const bodies = rooms.stored + rooms.called + rooms.other;
+  const connectionMib = connectionMibFor(memoryMib, firstRooms);
+  // The body MiB the memory carries once the connections and a full queue
+  // room have theirs.
+  const pastQueues =
+    memoryMib === null || connectionMib === null
+      ? 0
+      : (pastRoomsMib(memoryMib, firstRooms) -
+          connectionMib -
+          QUEUE_ROOM_MIB * RSS_PER_QUEUE_BYTE) /
+        RSS_PER_BODY_BYTE;
+  const grown = (room: BodyRoom) =>
+    firstRooms[room] +
+    (given[room] === undefined
+      ? Math.floor(
+          (Math.max(0, pastQueues) * ROOM_PARTS[room]) / ROOM_PARTS_SUM,
+        )
+      : 0);
+  const rooms = {
+    stored: grown("stored"),
+    called: grown("called"),
+    other: grown("other"),
+  };
   const fits =
     memoryMib === null ||
-    bodies * RSS_PER_BODY_BYTE + BESIDE_BODIES_MIB <= memoryMib;
-  return { rooms, fits };
+    leftMibOf(
+      memoryMib,
+      rooms,
+      queueRoomMibFor(memoryMib, rooms, connectionMib),
+      connectionMib,
+    ) >= 0;
+  return { rooms, fits, connectionMib };
+}
+
+/** What the memory leaves past Bun, the response queues, the headroom and the rooms' RSS, in MiB. */
+function pastRoomsMib(
+  memoryMib: number,
+  rooms: Record<BodyRoom, number> | null,
+): number {
+  const bodies = rooms === null ? 0 : rooms.stored + rooms.called + rooms.other;
+  return (
+    memoryMib -
+    bodies * RSS_PER_BODY_BYTE -
+    BESIDE_QUEUES_MIB -
+    BODY_ROOM_HEADROOM_MIB
+  );
 }
 
 /**
- * What all the forward proxy's queues together may hold, in MiB: the 2048
- * the body rooms are solved beside, or what the container's memory leaves
- * once the rooms (none without credential routes), the response queues
- * and Bun are taken, where that is less. As for `fits`, the headroom is not
- * counted. The forward proxy counts what its queues hold rather than how
+ * The resident memory connections are given, in whole MiB: one part in
+ * eight of what the rooms of step 1 leave (`bodyRoomsFor`; none without
+ * credential routes), nothing when they leave nothing. Each admitted
+ * connection takes its tunnel's bytes of it (open-files.ts). Null when the
+ * memory is not known: the descriptors alone then count the connections.
+ */
+export function connectionMibFor(
+  memoryMib: number | null,
+  firstRooms: Record<BodyRoom, number> | null,
+): number | null {
+  if (memoryMib === null) return null;
+  const left = Math.max(0, pastRoomsMib(memoryMib, firstRooms));
+  return Math.floor(left / CONNECTION_PARTS);
+}
+
+/**
+ * What the memory has left, in MiB, with the rooms, the connections and the
+ * queue room full: their RSS and Bun and the response queues taken off, the
+ * headroom not.
+ */
+function leftMibOf(
+  memoryMib: number,
+  rooms: Record<BodyRoom, number>,
+  queueRoomMib: number,
+  connectionMib: number | null,
+): number {
+  return (
+    pastRoomsMib(memoryMib, rooms) +
+    BODY_ROOM_HEADROOM_MIB -
+    (connectionMib ?? 0) -
+    queueRoomMib * RSS_PER_QUEUE_BYTE
+  );
+}
+
+/**
+ * What all the forward proxy's queues together may hold, in MiB: 2048, or
+ * what the container's memory leaves once the rooms (none without credential
+ * routes), the response queues, Bun, the headroom and the connections'
+ * `connectionMib` are taken, counted at what a queue byte costs in RSS, where
+ * that is less. The forward proxy counts what its queues hold rather than how
  * many connections it has: a connection at rest holds nothing.
  */
 export function queueRoomMibFor(
   memoryMib: number | null,
   rooms: Record<BodyRoom, number> | null,
+  connectionMib: number | null,
 ): number {
   if (memoryMib === null) return QUEUE_ROOM_MIB;
-  const bodies = rooms === null ? 0 : rooms.stored + rooms.called + rooms.other;
-  const left = memoryMib - bodies * RSS_PER_BODY_BYTE - BESIDE_QUEUES_MIB;
+  const left = pastRoomsMib(memoryMib, rooms) - (connectionMib ?? 0);
   return Math.max(
     QUEUE_ROOM_FLOOR_MIB,
-    Math.min(QUEUE_ROOM_MIB, Math.floor(left)),
+    Math.min(QUEUE_ROOM_MIB, Math.floor(left / RSS_PER_QUEUE_BYTE)),
   );
+}
+
+/** What a queue room of `queueRoomMib` full costs in resident memory, in MiB. */
+export function queueRssMibOf(queueRoomMib: number): number {
+  return Math.round(queueRoomMib * RSS_PER_QUEUE_BYTE);
 }
 
 /** `bodyRoomsFor`, with the startup log lines it calls for. */
@@ -155,18 +275,37 @@ export function bodyRoomsAtStart(
   memoryMib: number | null,
   given: Partial<Record<BodyRoom, number>>,
   logger: ProxyLogger,
-): Record<BodyRoom, number> {
-  const { rooms, fits } = bodyRoomsFor(memoryMib, given);
+): { rooms: Record<BodyRoom, number>; connectionMib: number | null } {
+  const { rooms, fits, connectionMib } = bodyRoomsFor(memoryMib, given);
+  const queueRoomMib = queueRoomMibFor(memoryMib, rooms, connectionMib);
+  const leftMib =
+    memoryMib === null
+      ? null
+      : leftMibOf(memoryMib, rooms, queueRoomMib, connectionMib);
   const roomFields = {
     memoryMib,
     objectStoreMib: rooms.stored,
     modelMib: rooms.called,
     otherMib: rooms.other,
+    connectionMib,
+    queueRoomMib,
+    queueRssMib: queueRssMibOf(queueRoomMib),
+    leftMib: leftMib === null ? null : Math.round(leftMib),
   };
   logger.info("Request body rooms set from container memory", roomFields);
   if (!fits) {
     logger.warn(
       "Request body rooms take more than the container memory leaves for them; bodies piling up may run the proxy out of memory",
+      roomFields,
+    );
+  } else if (leftMib !== null && leftMib < BODY_ROOM_HEADROOM_MIB) {
+    // The rooms' floors can keep the solving from leaving the headroom.
+    const floor =
+      connectionMib === 0
+        ? `; the connections get no memory share and run at their floor of ${connectionsFor(null)}`
+        : "";
+    logger.warn(
+      `Request body rooms and the queue room leave ${Math.round(leftMib)} MiB of the container memory free when full, under the ${BODY_ROOM_HEADROOM_MIB} MiB headroom${floor}; queues running past their sizes in one read may run the proxy out of memory`,
       roomFields,
     );
   }
@@ -182,7 +321,7 @@ export function bodyRoomsAtStart(
       { underFloor: underFloor.join(", ") },
     );
   }
-  return rooms;
+  return { rooms, connectionMib };
 }
 
 const ROOM_FIELD: Readonly<Record<BodyRoom, string>> = {

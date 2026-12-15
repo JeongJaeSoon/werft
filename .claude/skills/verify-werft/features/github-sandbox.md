@@ -167,8 +167,10 @@ orch release verify-stack
 sandbox에는 LFS 업로드 경로가 없다(worker도 egress proxy도 업로드를 열지 않는다). 그래서 앞선 검증이 올려 둔 객체 하나(oid `e503fa2e603377bc54e3173205a6a06e7392907ddcfc1bda377172df82a4f5d9`, 38 bytes, 한 줄짜리 텍스트)를 pointer로 다시 쓴다. pointer는 sandbox `main`에 없으므로 세션 안에서 로컬 브랜치에 commit하고 받는다. 4단계의 에이전트와 key로 새 세션을 만든다. 이 세션은 push하지 않는다.
 
 ```sh
-# L1. pointer commit → git lfs pull
+# L0. 객체를 받을 곳: GitHub가 LFS 객체를 두는 host를 설치 설정에 넣는다(200)
 . "$VERIFY_RUN/ids.sh"; ap_as owner
+ap_web PATCH /v1/installation-config '{"packages_redirect_hosts":["github-cloud.githubusercontent.com:443"]}'
+# L1. pointer commit → git lfs pull
 CMD='git switch -qc lfs-check && mkdir -p lfs && printf "version https://git-lfs.github.com/spec/v1\noid sha256:e503fa2e603377bc54e3173205a6a06e7392907ddcfc1bda377172df82a4f5d9\nsize 38\n" > lfs/hello.bin && printf "lfs/hello.bin filter=lfs diff=lfs merge=lfs -text\n" > .gitattributes && git add .gitattributes lfs/hello.bin && git commit -qm "test: lfs pointer" && git lfs version && git lfs pull origin && cat lfs/hello.bin && sha256sum lfs/hello.bin'
 SPEC="GATE-SPEC $(jq -nc --arg c "$CMD" '{id:"lfs1",steps:[{tool:"Bash",input:{command:$c,description:"pull the LFS object"}}],final:"pulled"}')"
 LSID=$(ap_post /v1/sessions "$(jq -nc --arg r "$REL" --arg m "$SPEC" '{agent_release_id:$r, message:$m}')" | head -1 | jq -r .session_id)
@@ -182,7 +184,7 @@ ap_compose exec -T postgres psql -U postgres -d sessions -At -c "select payload-
 ap_compose logs egress-proxy 2>&1 | grep -c "lfs"
 ```
 
-기대: `git-lfs/…` 한 줄, `werft-sandbox LFS object for `로 시작하는 파일 내용 한 줄, `sha256sum`이 위 oid와 같다. oid가 내용의 sha256이므로 내용은 이 일치로 확인한다. LFS batch는 저장소 route(`/repository/sandbox/.git/info/lfs/objects/batch`)로, 객체는 `EGRESS_PACKAGES_REDIRECT_ALLOWLIST`의 `github-cloud.githubusercontent.com`으로 받는다. egress proxy 로그에는 `Credential route LFS object` 줄이 남는다. 객체 주소는 batch 응답에서 온다. 그 host를 빼면(`egress-proxy`의 `EGRESS_PACKAGES_REDIRECT_ALLOWLIST: ""`를 둔 overlay를 up.sh에 마지막으로 더한다. 빈 값은 host 없음이다) proxy가 그 주소를 처음 검사할 때 거절해 객체 다운로드가 `502`다(`apps/egress-proxy/src/credential.ts`의 `lfsObject`). `git lfs pull`은 `Server error … from HTTP 502`로 exit 2다. 파일은 pointer 그대로였고, proxy 로그에 `Credential route denied`(`purpose: repository`, `host: github-cloud.…`)가 git-lfs의 재시도마다 남았다. 끝나면 세션을 terminate한다.
+기대: `git-lfs/…` 한 줄, `werft-sandbox LFS object for `로 시작하는 파일 내용 한 줄, `sha256sum`이 위 oid와 같다. oid가 내용의 sha256이므로 내용은 이 일치로 확인한다. LFS batch는 저장소 route(`/repository/sandbox/.git/info/lfs/objects/batch`)로, 객체는 설치 설정 `packages_redirect_hosts`(설정 › 워크스페이스 › 실행 설정의 "패키지 다운로드 주소". L0이 넣은 값. egress proxy는 자기 목록이 없어 이 목록만 따른다)의 `github-cloud.githubusercontent.com`으로 받는다. API가 그 목록을 저장소 grant의 `redirect_hosts`로 보낸다. egress proxy 로그에는 `Credential route LFS object` 줄이 남는다. 객체 주소는 batch 응답에서 온다. 그 host를 빼면(관리자 세션으로 `PATCH /v1/installation-config`에 `{"packages_redirect_hosts": []}`를 보낸다. 몇 초 안에 다음 grant부터 빈 목록이 간다) proxy가 그 주소를 처음 검사할 때 거절해 객체 다운로드가 `502`다(`apps/egress-proxy/src/credential.ts`의 `lfsObject`). `git lfs pull`은 `Server error … from HTTP 502`로 exit 2다. 파일은 pointer 그대로였고, proxy 로그에 `Credential route denied`(`purpose: repository`, `host: github-cloud.…`)가 git-lfs의 재시도마다 남았다. 끝나면 세션을 terminate한다.
 
 ## npm 의존성 설치 (파생 worker 이미지)
 

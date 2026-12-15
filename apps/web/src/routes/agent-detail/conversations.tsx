@@ -64,6 +64,8 @@ const REQUESTER_LABEL = {
   slack_bot: "agent.conversations.requester.slack_bot",
   operator: "agent.conversations.requester.operator",
   agent: "agent.conversations.initiator.agent",
+  // A routine's run is the agent's work too.
+  routine: "agent.conversations.initiator.agent",
 } as const satisfies Record<
   Exclude<ConversationTurnRequesterKind, "user">,
   MessageKey
@@ -380,7 +382,12 @@ function TurnTable({
                 ) : null}
                 {row.refusal ? (
                   <Text variant="meta" className="whitespace-normal">
-                    {t(REFUSAL_LABEL[row.refusal])}
+                    {row.refusal === "budget" &&
+                    row.refusal_reserve_cost_usd != null
+                      ? t("agent.conversations.refusal.budgetReserve", {
+                          cost: format.usd(row.refusal_reserve_cost_usd),
+                        })
+                      : t(REFUSAL_LABEL[row.refusal])}
                   </Text>
                 ) : null}
                 {!row.limit &&

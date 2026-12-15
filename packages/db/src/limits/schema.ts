@@ -92,8 +92,8 @@ export const providerExchanges = pgTable(
     budgetRootKind: text("budget_root_kind").$type<BudgetRootKind>(),
     budgetAccountId: uuid("budget_account_id").$type<BudgetAccountId>(),
     // What priced the reserve when the call opened, and with which price
-    // data (PRICE_VERSION): `unknown` is a request for a model nothing
-    // prices. Null in a row an older API opened and in a release's mark; an
+    // data (PRICE_VERSION, or `admin@<when set>` for the operator's rates):
+    // `unknown` is a request for a model nothing prices. Null in a row an older API opened and in a release's mark; an
     // open judges every held reserve again from `reserve`, never from these.
     pricedBy: text("priced_by").$type<PricedBy>(),
     priceVersion: text("price_version"),
@@ -532,7 +532,7 @@ export const conversationCalls = pgTable(
       .where(sql`${table.conversationTurnId} IS NOT NULL`),
     check(
       "conversation_calls_priced_by_check",
-      sql`${table.reservePricedBy} IN ('table', 'litellm', 'unknown', 'unmetered') AND ${table.pricedBy} IN ('table', 'litellm', 'unknown', 'unmetered')`,
+      sql`${table.reservePricedBy} IN ('table', 'admin', 'litellm', 'unknown', 'unmetered') AND ${table.pricedBy} IN ('table', 'admin', 'litellm', 'unknown', 'unmetered')`,
     ),
     check(
       "conversation_calls_conversation_turn_check",

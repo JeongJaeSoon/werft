@@ -24,6 +24,7 @@ export type LifecycleStop = (typeof LIFECYCLE_STOP_VALUES)[number];
  * sent to a session itself. `stop_request`: the requester's "stop" alone in
  * the work's thread. `command`: a person's `!` command alone, mentioning the
  * agent (or in a DM). `report` is outgoing: the work reporting to its thread.
+ * `routine_run`: a routine's scheduled time, which no one wrote in the channel.
  */
 export const INBOUND_INPUT_VALUES = [
   "mention",
@@ -37,6 +38,7 @@ export const INBOUND_INPUT_VALUES = [
   "allowed_bot_mention",
   "other_bot",
   "report",
+  "routine_run",
 ] as const;
 export type InboundInput = (typeof INBOUND_INPUT_VALUES)[number];
 
@@ -121,8 +123,9 @@ export function inboundHandling(context: InboundContext): InboundHandling {
     return { kind: "table", handling: "not_received" };
   }
   // A command is heard whatever the agent's switch: the current path has no
-  // commands to fall back on.
-  if (context.input === "command") {
+  // commands to fall back on. So is a routine's run: a person turned the
+  // routine on, and nothing of it was heard in the channel.
+  if (context.input === "command" || context.input === "routine_run") {
     return { kind: "table", handling: tableHandling(context) };
   }
   if (context.rollout === "off") return { kind: "current_path", shadow: null };
@@ -157,6 +160,8 @@ export function tableHandling(
       return "drop";
     case "start_button":
       return listen === "off" ? "expire_start" : "start_task";
+    case "routine_run": // whatever the listen setting
+      return work === "open" ? "to_task" : "start_task";
   }
 
   // A DM has no listen setting.

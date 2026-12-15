@@ -1,12 +1,43 @@
+import type { ApiErrorCode } from "@werft-ai/contracts";
+import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
 import {
   noopTracer,
   parseTraceparent,
+  SPAN_ATTRIBUTES,
+  type Span,
   type SpanContext,
   type Tracer,
   turnTraceId,
 } from "@werft-ai/observability";
 import type { Context } from "hono";
 import { routePath } from "hono/route";
+
+/** What an error answer told its caller, as the app's error answer sets it. */
+export interface ApiErrorNote {
+  readonly code: ApiErrorCode;
+  readonly retryable: boolean;
+}
+
+/**
+ * The code on any answer that has one, a 4xx included: the span status and
+ * `error.type` follow the HTTP convention, so this is where a 409's cause is.
+ */
+function setErrorNote(span: Span, note: ApiErrorNote | undefined): void {
+  if (note === undefined) return;
+  span.setAttribute(SPAN_ATTRIBUTES.errorCode, note.code);
+  span.setAttribute(
+    SPAN_ATTRIBUTES.errorCategory,
+    API_ERROR_DEFINITIONS[note.code].category,
+  );
+  span.setAttribute(SPAN_ATTRIBUTES.errorRetryable, note.retryable);
+}
+
+/** The HTTP convention's `error.type` on a failed span: the status as text. */
+function setServerError(span: Span, status: number): void {
+  if (status < 500) return;
+  span.setAttribute("error.type", String(status));
+  span.setError(`HTTP ${status}`);
+}
 
 // The route hono reports when nothing but the catch-all matched.
 const UNMATCHED_ROUTES = new Set(["*", "/*"]);
@@ -26,6 +57,16 @@ function httpStatusOf(error: unknown): number | undefined {
   const status = (error as { status?: unknown }).status;
   return typeof status === "number" && status >= 400 && status < 600
     ? status
+    : undefined;
+}
+
+function errorNoteOf(error: unknown): ApiErrorNote | undefined {
+  if (typeof error !== "object" || error === null) return undefined;
+  const { code, retryable } = error as { code?: unknown; retryable?: unknown };
+  return typeof code === "string" &&
+    Object.hasOwn(API_ERROR_DEFINITIONS, code) &&
+    typeof retryable === "boolean"
+    ? { code: code as ApiErrorCode, retryable }
     : undefined;
 }
 
@@ -80,10 +121,11 @@ export class RequestTracing {
           if (sessionId !== undefined) {
             span.setAttribute("werft.session_id", sessionId);
           }
-          if (status >= 500) {
-            span.setAttribute("error.type", `http_${status}`);
-            span.setError(`HTTP ${status}`);
-          }
+          setErrorNote(
+            span,
+            context.get("apiError") as ApiErrorNote | undefined,
+          );
+          setServerError(span, status);
         }
       },
     );
@@ -128,10 +170,8 @@ export class RequestTracing {
           const status = httpStatusOf(error);
           if (status === undefined) throw error;
           span.setAttribute("http.response.status_code", status);
-          if (status >= 500) {
-            span.setAttribute("error.type", `http_${status}`);
-            span.setError(`HTTP ${status}`);
-          }
+          setErrorNote(span, errorNoteOf(error));
+          setServerError(span, status);
           return { refusal: error };
         }
       },

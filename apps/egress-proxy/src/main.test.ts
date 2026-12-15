@@ -1,7 +1,9 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { egressProxyConfigFromEnv } from "./config.ts";
 import { createProxyLogger } from "./logger.ts";
-import { listenerOptions, main } from "./main.ts";
+import { listenerOptions, main, sizedFromMemory } from "./main.ts";
+import { connectionsWithin, RSS_PER_TUNNEL_KIB } from "./open-files.ts";
+import { startEgressProxy } from "./proxy.ts";
 
 const AUTHORIZER_TOKEN = "authorizer-token-for-the-main-test-000000";
 const WORKER_TOKEN = "worker-attempt-token";
@@ -150,18 +152,139 @@ test("stopped, the proxy says so to the authorizer while it still answers, and u
   ).rejects.toThrow();
 });
 
-test("the forward proxy and the credential routes count their waiting connections in one room, a quarter of the open files", () => {
+test("the proxy's lines name it werft-egress-proxy, at the image's version", async () => {
+  const authorizer = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: () => new Response(null, { status: 204 }),
+  });
+  cleanups.push(() => authorizer.stop(true));
+  const lines: string[] = [];
+  const log = spyOn(console, "log").mockImplementation((line: string) => {
+    lines.push(line);
+  });
+  try {
+    const server = await main({
+      EGRESS_PRIVATE_ALLOWLIST: `127.0.0.1:${freePort()}`,
+      EGRESS_AUTHORIZER_URL: `http://127.0.0.1:${authorizer.port}`,
+      EGRESS_AUTHORIZER_TOKEN: AUTHORIZER_TOKEN,
+      EGRESS_CREDENTIAL_PORT: String(freePort()),
+      EGRESS_PROXY_HOST: "127.0.0.1",
+      EGRESS_PROXY_PORT: String(freePort()),
+      LOG_LEVEL: "warn",
+      WERFT_VERSION: "v7.7.7",
+    });
+    cleanups.push(() => server.stop());
+  } finally {
+    log.mockRestore();
+  }
+
+  const warned = lines
+    .map((line) => JSON.parse(line) as Record<string, unknown>)
+    .find((record) =>
+      String(record.message).startsWith("No worker gateway named"),
+    );
+  expect(warned).toMatchObject({
+    service: "werft-egress-proxy",
+    version: "v7.7.7",
+  });
+});
+
+test("the forward proxy and the credential routes count their waiting connections in one room, as large as the connections: a quarter of the open files, or what the memory holds", () => {
   const config = egressProxyConfigFromEnv({
     EGRESS_PRIVATE_ALLOWLIST: "127.0.0.1:1",
     EGRESS_AUTHORIZER_URL: "http://127.0.0.1:2",
     EGRESS_AUTHORIZER_TOKEN: AUTHORIZER_TOKEN,
   });
-  const { forward, credential } = listenerOptions(config, {
-    logger: createProxyLogger("error"),
-    openFiles: 1024,
-    queueRoomMib: 64,
-    rooms: { stored: 1, called: 1, other: 1 },
+  const optionsWith = (connections: ReturnType<typeof connectionsWithin>) =>
+    listenerOptions(config, {
+      logger: createProxyLogger("error"),
+      connections,
+      queueRoomMib: 64,
+      rooms: { stored: 1, called: 1, other: 1 },
+    });
+  const byFiles = optionsWith(connectionsWithin(1024, null));
+  expect(byFiles.forward.waitRoom?.size).toBe(256);
+  expect(byFiles.forward.maxConnections).toBe(256);
+  expect(byFiles.forward.connectionsFrom).toBe("open_files");
+  expect(byFiles.forward.connectionRoomBytes).toBeUndefined();
+  expect(byFiles.credential?.waitRoom).toBe(byFiles.forward.waitRoom);
+  const roomBytes = 245 * MIB;
+  const byMemory = optionsWith(connectionsWithin(1_048_576, roomBytes));
+  const tunnels = Math.floor(roomBytes / (RSS_PER_TUNNEL_KIB * 1024));
+  expect(byMemory.forward.waitRoom?.size).toBe(tunnels);
+  expect(byMemory.forward.maxConnections).toBe(tunnels);
+  expect(byMemory.forward.connectionsFrom).toBe("memory");
+  expect(byMemory.forward.connectionRoomBytes).toBe(roomBytes);
+  expect(byMemory.credential?.waitRoom).toBe(byMemory.forward.waitRoom);
+});
+
+// 5120 MiB less Bun and the response queues (320) and the headroom (512):
+// 4288. With credential routes the default rooms' 1152 MiB at 2.02 leave
+// 1960.96, an eighth of it 245 MiB; without them an eighth of 4288 is 536.
+// Each connection takes a tunnel's RSS_PER_TUNNEL_KIB of those bytes.
+const OPEN_FILES = 1_048_576;
+const MIB = 1024 * 1024;
+const tunnelsIn = (mib: number) =>
+  Math.floor((mib * 1024) / RSS_PER_TUNNEL_KIB);
+
+test("with credential routes, 5120 MiB of memory gives the connections 245 MiB, a tunnel's bytes each, fewer than the open files allow", () => {
+  const sized = sizedFromMemory(
+    5120,
+    OPEN_FILES,
+    {},
+    createProxyLogger("error"),
+  );
+  expect(sized.connections).toEqual({
+    count: tunnelsIn(245),
+    from: "memory",
+    roomBytes: 245 * MIB,
   });
-  expect(forward.waitRoom?.size).toBe(256);
-  expect(credential?.waitRoom).toBe(forward.waitRoom);
+  expect(sized.rooms).toEqual({ stored: 512, called: 512, other: 128 });
+  expect(sized.queueRoomMib).toBe(932);
+});
+
+test("without credential routes, 5120 MiB of memory gives the connections 536 MiB and a 2039 MiB queue room", () => {
+  const sized = sizedFromMemory(
+    5120,
+    OPEN_FILES,
+    null,
+    createProxyLogger("error"),
+  );
+  expect(sized.connections).toEqual({
+    count: tunnelsIn(536),
+    from: "memory",
+    roomBytes: 536 * MIB,
+  });
+  expect(sized.rooms).toBeNull();
+  expect(sized.queueRoomMib).toBe(2039);
+});
+
+test("the forward proxy's start line says the memory set its connections", async () => {
+  const lines: string[] = [];
+  const logger = createProxyLogger("info", (line) => lines.push(line));
+  const config = egressProxyConfigFromEnv({
+    EGRESS_PRIVATE_ALLOWLIST: "127.0.0.1:1",
+    EGRESS_PROXY_HOST: "127.0.0.1",
+    EGRESS_PROXY_PORT: String(freePort()),
+  });
+  const { rooms, connections, queueRoomMib } = sizedFromMemory(
+    5120,
+    OPEN_FILES,
+    null,
+    logger,
+  );
+  const proxy = await startEgressProxy(
+    listenerOptions(config, { logger, connections, queueRoomMib, rooms })
+      .forward,
+  );
+  cleanups.push(() => proxy.stop());
+  const listening = lines
+    .map((line) => JSON.parse(line))
+    .find((record) => record.message === "Egress proxy listening");
+  expect(listening?.fields).toMatchObject({
+    max_connections: tunnelsIn(536),
+    connections_from: "memory",
+    connection_room_bytes: 536 * MIB,
+  });
 });

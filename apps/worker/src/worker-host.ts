@@ -514,7 +514,7 @@ export class WorkerHost {
 
     let run: AgentRun | undefined;
     try {
-      const launcher = this.options.runtimes.launcherFor(claim.runtime);
+      const launcher = this.options.runtimes.launcherFor(claim.runtime, claim);
       this.eventCodec = this.options.eventCodecFor?.(claim.runtime.kind);
       // From here on: a clone can take longer than the lease the claim gave.
       this.heartbeat.start();
@@ -550,7 +550,7 @@ export class WorkerHost {
           run = launcher.start({
             ...plan,
             committedInstructions:
-              plan.mode === "resume" && plan.committedInstructions !== undefined
+              plan.committedInstructions !== undefined
                 ? plan.committedInstructions
                 : () => this.options.workspace.committedInstructions(),
             correlationId: `${claim.session_id}:${claim.attempt_id}`,
@@ -1624,8 +1624,7 @@ export class WorkerHost {
     const held = await checking;
     // The check awaited: the deadline, the lease or the engine may be gone.
     if (held === undefined || turn.closed || turn.limit !== undefined) return;
-    // Past the deadline nothing is sent, even with the terminal still to
-    // come: the interrupt has already been asked for and would miss it.
+    // Nothing is sent past the deadline: the interrupt asked for would miss it.
     if (this.endUnsent(turn) || turn.timedOut) return;
     if (this.stopKind === "failed" || this.stopKind === "lost") return;
     if (held) {
@@ -1637,6 +1636,7 @@ export class WorkerHost {
     }
     run.send({ message, uuid: turn.uuid });
     turn.sent = true;
+    this.checkpoints.inputSent?.();
     this.armStall(run, turn);
   }
 

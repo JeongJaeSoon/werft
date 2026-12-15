@@ -17,6 +17,7 @@ import type {
 const WORKSPACE = crypto.randomUUID();
 const ATTEMPT = crypto.randomUUID();
 const SESSION = crypto.randomUUID();
+const AGENT = `agt_${crypto.randomUUID()}`;
 
 const address = (text: string): EgressClientAddress => {
   const parsed = egressClientAddressOf(text);
@@ -46,6 +47,10 @@ function service(
         calls.push("find");
         found.push({ host, port });
         return finding;
+      },
+      async identity() {
+        calls.push("identity");
+        return null;
       },
     },
     binding: {
@@ -93,7 +98,13 @@ function service(
     port = 443,
     client = address("10.0.3.2"),
   ) =>
-    createEgressForwardService(deps).answer({ tokenHash, host, port, client });
+    createEgressForwardService(deps).answer({
+      tokenHash,
+      host,
+      port,
+      client,
+      entryRules: false,
+    });
   return { answer, calls, recorded, found, bound, revokes, moves };
 }
 
@@ -362,6 +373,17 @@ function startBoundToken() {
           ? { outcome: "invalid_token" }
           : LISTED("public");
       },
+      async identity() {
+        if (binding === "revoked") return null;
+        return {
+          workspaceId: WORKSPACE,
+          sessionId: SESSION,
+          attemptId: ATTEMPT,
+          turnSequence: 7,
+          agentId: AGENT,
+          binding: binding === "pending" ? "start_bind_pending" : binding,
+        };
+      },
     },
     binding: {
       async bind({ client }) {
@@ -397,11 +419,78 @@ function startBoundToken() {
         host: "api.example.com",
         port: 443,
         client: address(client),
+        entryRules: false,
       }),
+    who: (client: string) =>
+      forward.who({ tokenHash, client: address(client) }),
+    revoke: () => {
+      binding = "revoked";
+    },
     revokes,
     moves,
   };
 }
+
+describe("whose attempt a token the proxy let through is", () => {
+  const NAMED = {
+    identity: {
+      workspace_id: WORKSPACE,
+      session_id: SESSION,
+      attempt_id: ATTEMPT,
+      turn_id: "7",
+      agent_id: AGENT,
+    },
+  };
+
+  test("a token held to the asking address names its attempt and running turn", async () => {
+    const token = startBoundToken();
+    await token.start("10.0.3.2");
+    expect(await token.who("10.0.3.2")).toEqual(NAMED);
+    // The proxy's other spelling of the same peer is the same peer.
+    expect(await token.who("::ffff:10.0.3.2")).toEqual(NAMED);
+  });
+
+  test("from another address, before its bind, or once revoked it names no one and revokes nothing", async () => {
+    const token = startBoundToken();
+    expect(await token.who("10.0.3.2")).toEqual({ identity: null });
+    await token.start("10.0.3.2");
+    expect(await token.who("10.0.9.9")).toEqual({ identity: null });
+    expect(token.revokes).toEqual([]);
+    expect(token.moves).toEqual([]);
+    token.revoke();
+    expect(await token.who("10.0.3.2")).toEqual({ identity: null });
+  });
+
+  test("what the attempt does not have is left out, not sent as null", async () => {
+    const tokenHash = crypto.getRandomValues(new Uint8Array(32));
+    const unused = async (): Promise<never> => {
+      throw new Error("not asked");
+    };
+    const forward = createEgressForwardService({
+      read: {
+        find: unused,
+        identity: async () => ({
+          workspaceId: null,
+          sessionId: SESSION,
+          attemptId: ATTEMPT,
+          turnSequence: null,
+          agentId: null,
+          binding: "10.0.3.2",
+        }),
+      },
+      binding: { bind: unused, start: unused, revoke: unused },
+      revoked: () => {},
+      credentialRoute: unused,
+      credentialHosts: unused,
+      installationHosts: unused,
+      recordDenial: unused,
+      recordFailed: () => {},
+    });
+    expect(
+      await forward.who({ tokenHash, client: address("10.0.3.2") }),
+    ).toEqual({ identity: { session_id: SESSION, attempt_id: ATTEMPT } });
+  });
+});
 
 describe("the token its worker binds at the attempt's start", () => {
   test("after the worker's bind, a thief's first question revokes the token", async () => {

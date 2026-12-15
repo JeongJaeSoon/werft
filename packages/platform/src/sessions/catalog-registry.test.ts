@@ -80,6 +80,15 @@ describe("withConsoleRepositories", () => {
     });
     expect(withConsoleRepositories(null)).toEqual({});
   });
+
+  test("a console row's git host network comes with it, and none when the row has none", () => {
+    const merged = withConsoleRepositories([
+      { ...row("ghe"), network: "private" },
+      row("app"),
+    ]);
+    expect(merged.ghe?.network).toBe("private");
+    expect(merged.app !== undefined && "network" in merged.app).toBe(false);
+  });
 });
 
 describe("the catalog a registry makes", () => {

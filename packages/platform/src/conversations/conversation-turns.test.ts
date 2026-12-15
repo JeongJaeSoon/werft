@@ -303,6 +303,114 @@ describe("conversation turns over the memory queue", () => {
     expect(unread.out).not.toHaveProperty("memory");
   });
 
+  test("a turn carries the read tools an earlier try used only for a runtime that said it takes them; for any other it is looked up by nobody and handed out as it was", async () => {
+    const asked: unknown[] = [];
+    const taken = async (
+      takes?: readonly string[],
+      earlierReads: NonNullable<
+        Parameters<typeof createConversationRuntimeTurns>[0]["earlierReads"]
+      > = async (turnId) => {
+        asked.push(turnId);
+        return ["read_thread", "read_turns"];
+      },
+    ) => {
+      const turns = createConversationRuntimeTurns({
+        queue: createMemoryConversationTurnQueue(),
+        earlierReads,
+        now: () => START,
+      });
+      const turn = queued();
+      await turns.queue.enqueue(turn, entryAt(START));
+      const out = await turns.nextTurn({
+        runtimeId: runtimeA,
+        waitMs: 0,
+        ...(takes === undefined ? {} : { takes }),
+      });
+      if (out === null) throw new Error("not taken");
+      return { turn, out };
+    };
+
+    // A runtime from before the field, and one that names only a field this
+    // control host does not know.
+    const silent = await taken();
+    const later = await taken(["later_field"]);
+    expect(asked).toEqual([]);
+    for (const { turn, out } of [silent, later]) {
+      const { lease_id, lease_expires_at, ...rest } = out;
+      expect(JSON.stringify(rest)).toBe(JSON.stringify(turn));
+      expect(lease_id).toBeString();
+      expect(lease_expires_at).toBeString();
+    }
+
+    const named = await taken(["later_field", "reads_first"]);
+    expect(asked).toEqual([named.turn.turn_id]);
+    expect(named.out.reads_first).toEqual(["read_thread", "read_turns"]);
+    const { reads_first: _reads, ...unchanged } = named.out;
+    expect(Object.keys(unchanged)).toEqual(Object.keys(silent.out));
+
+    // A first try, and names that cannot be read: the turn runs without.
+    expect(
+      (await taken(["reads_first"], async () => [])).out,
+    ).not.toHaveProperty("reads_first");
+    const unread = await taken(["reads_first"], async () => {
+      throw new Error("the database is away");
+    });
+    expect(unread.out.turn_id).toBe(unread.turn.turn_id);
+    expect(unread.out).not.toHaveProperty("reads_first");
+  });
+
+  test("a turn queued with repository read tools carries them only to a runtime that said it takes them; the topic session check sees them either way", async () => {
+    const checked: unknown[] = [];
+    const taken = async (
+      takes: readonly string[] | undefined,
+      tools: readonly string[] | undefined,
+    ) => {
+      const turns = createConversationRuntimeTurns({
+        queue: createMemoryConversationTurnQueue(),
+        topicSessions: {
+          async handOut(turn) {
+            checked.push(turn.repository_read_tools);
+            return turn;
+          },
+          ended() {},
+        },
+        now: () => START,
+      });
+      await turns.queue.enqueue(
+        {
+          ...queued(),
+          ...(tools === undefined ? {} : { repository_read_tools: [...tools] }),
+        },
+        entryAt(START),
+      );
+      const out = await turns.nextTurn({
+        runtimeId: runtimeA,
+        waitMs: 0,
+        ...(takes === undefined ? {} : { takes }),
+      });
+      if (out === null) throw new Error("not taken");
+      return out;
+    };
+    const tools = ["list_repositories", "read_repository_file"];
+
+    // A runtime from before the field, one that takes only an earlier
+    // field, and one that names a field this control host does not know.
+    for (const takes of [undefined, [], ["reads_first"], ["later_field"]]) {
+      expect(await taken(takes, tools)).not.toHaveProperty(
+        "repository_read_tools",
+      );
+    }
+    expect(
+      (await taken(["reads_first", "repository_read_tools"], tools))
+        .repository_read_tools,
+    ).toEqual(["list_repositories", "read_repository_file"]);
+    // A person's turn is queued with none, whatever its runtime takes.
+    expect(
+      await taken(["repository_read_tools"], undefined),
+    ).not.toHaveProperty("repository_read_tools");
+    expect(checked).toEqual([tools, tools, tools, tools, tools, undefined]);
+  });
+
   test("a turn is handed out through the topic session check, which learns how it ended", async () => {
     const ended: unknown[] = [];
     const h = harness({

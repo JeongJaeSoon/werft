@@ -1,5 +1,10 @@
 import type { BudgetAccountId, BudgetRootKind } from "@werft-ai/contracts";
-import type { CallNetwork, PricedBy, ProviderUsage } from "../model-prices.ts";
+import type {
+  CallNetwork,
+  ModelRateBook,
+  PricedBy,
+  ProviderUsage,
+} from "../model-prices.ts";
 import type { BudgetAmount } from "./budget-ledger.ts";
 
 /** What priced a metered call; no call is given `fallback`. */
@@ -20,12 +25,14 @@ export type MeteredCalls = {
     usage: ProviderUsage;
     /**
      * `requestModel` is the one the call was issued for, which its request
-     * names; `network` its connection's, from the connection's stored row.
+     * names; `network` and the operator's `rates` its connection's, from
+     * the connection's stored row.
      */
     priceFor(call: {
       unmetered: boolean;
       requestModel: string;
       network: CallNetwork;
+      rates: ModelRateBook;
     }): {
       costUsd: number;
       pricedBy: MeteredCallPricedBy;
@@ -120,6 +127,9 @@ export type MeteredCallSettle =
       model: string;
       // What settled it as stored; null on a call an older image settled.
       pricedBy: MeteredCallPricedBy | null;
+      // With a null `pricedBy`, the operator's rates on the call's connection
+      // as it is now, which the answer is read again by.
+      rates?: ModelRateBook;
     }
   | { outcome: "unknown_call" }
   // Another exchange's call, or the same exchange reported other usage.

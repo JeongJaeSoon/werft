@@ -13,6 +13,7 @@ import {
   unknownBudgetByAccount,
   unknownBudgetLines,
 } from "@werft-ai/db";
+import { UsageError } from "@werft-ai/platform";
 import { readArgs, UNREADABLE_ARGS, withUsage } from "./cli-args.ts";
 import {
   type DatabaseCommandIo,
@@ -54,8 +55,6 @@ Output: one line of JSON on stdout.
 Exit codes: 0 done (also when nothing was left to resolve); 1 unexpected error; 2 usage;
             4 refused: --by is not an admin of a workspace named, or lost the role mid-run`;
 
-export class BudgetUnknownUsageError extends Error {}
-
 export type BudgetUnknownCommand =
   | { command: "list"; accountId?: BudgetAccountId; limit: number }
   | {
@@ -72,8 +71,7 @@ export type BudgetUnknownCommand =
 export function parseBudgetUnknownCommand(
   argv: string[],
 ): BudgetUnknownCommand {
-  const usage = (message?: string) =>
-    new BudgetUnknownUsageError(withUsage(USAGE, message));
+  const usage = (message?: string) => new UsageError(withUsage(USAGE, message));
   const parsed = readArgs(
     argv,
     {
@@ -289,7 +287,6 @@ export async function runBudgetUnknown(
   return runDatabaseCommand(argv, io, {
     name: "budget-unknown",
     exit: BUDGET_UNKNOWN_EXIT,
-    usageError: BudgetUnknownUsageError,
     parse: parseBudgetUnknownCommand,
     run,
   });

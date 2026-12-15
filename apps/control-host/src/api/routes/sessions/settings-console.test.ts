@@ -286,7 +286,7 @@ describe("POST /v1/installation/settings/connections/{id}/models/discover", () =
 
   test("every refusal maps to its status with its reason", async () => {
     for (const [code, status, reason] of [
-      ["BAD_REQUEST", 400, "host_not_allowed"],
+      ["BAD_REQUEST", 400, "url_insecure"],
       ["FORBIDDEN", 403, "role"],
       ["NOT_FOUND", 404, undefined],
       ["REVISION_CONFLICT", 409, "disabled"],
@@ -352,6 +352,40 @@ describe("settings console writes", () => {
     expect(settingsChangeResponseSchema.parse(await answered.json())).toEqual(
       warned as never,
     );
+  });
+
+  test("a model billing save passes the operator's rates on, and a rate out of range is 400 naming the range, the service never asked", async () => {
+    const asked: unknown[][] = [];
+    const service = {
+      setConnectionModelBilling: async (
+        _caller: unknown,
+        ...args: unknown[]
+      ) => {
+        asked.push(args);
+        return CHANGED;
+      },
+    };
+    const path = `${BASE}/connections/console/model-billing`;
+    const rates = { input: "1.5", output: "6" };
+    const saved = await request(service, "POST", path, {
+      model: "deepseek-chat",
+      billing: "per_token",
+      rates,
+    });
+    expect(saved.status).toBe(200);
+    expect(asked).toEqual([
+      ["console", { model: "deepseek-chat", billing: "per_token", rates }],
+    ]);
+    const refused = await request(service, "POST", path, {
+      model: "deepseek-chat",
+      billing: "per_token",
+      rates: { input: "10000.000001", output: "6" },
+    });
+    expect(refused.status).toBe(400);
+    expect(JSON.stringify(await refused.json())).toContain(
+      "must be a decimal string from 0 to 10000 with at most 6 decimal places",
+    );
+    expect(asked).toHaveLength(1);
   });
 
   for (const write of WRITES) {

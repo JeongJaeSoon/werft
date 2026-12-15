@@ -1,12 +1,19 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type {
-  PlatformPrompt,
-  RuntimeConfig,
-  SpecSource,
+import {
+  GITHUB_FEATURES_NONE,
+  type PlatformPrompt,
+  type RuntimeConfig,
+  type SpecSource,
+  type WorkerCapabilities,
 } from "@werft-ai/contracts";
-import type { SessionCatalog, WorkerGateway } from "@werft-ai/platform";
+import {
+  type Caller,
+  LEGACY_CONFIG_TOKEN,
+  type SessionCatalog,
+  type WorkerGateway,
+} from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { asc, eq, sql } from "drizzle-orm";
@@ -147,7 +154,11 @@ async function activate(releaseId: string): Promise<void> {
     .where(eq(schema.agents.id, row.agentId));
 }
 
-async function claim(sessionId: string, through = gateway) {
+async function claim(
+  sessionId: string,
+  through = gateway,
+  capabilities?: WorkerCapabilities,
+) {
   const launch = await launchSession(db, { sessionId });
   const claimed = await through.bootstrapClaim(
     { kind: "bootstrap" },
@@ -155,6 +166,7 @@ async function claim(sessionId: string, through = gateway) {
       execution_id: launch.executionId,
       execution_generation: launch.generation,
       credential: { kind: "launch_nonce", nonce: launch.nonce },
+      ...(capabilities === undefined ? {} : { capabilities }),
     },
   );
   return { claimed, worker: workerOf(claimed, launch.executionId) };
@@ -535,6 +547,283 @@ describe("the config a session ran, kept when its pin moves", () => {
     expect(ran.tools).toEqual(["Read", "Edit"]);
     expect(ran.project_settings).toBeUndefined();
     expect(offered).toContainEqual(asServedNow);
+  });
+});
+
+/**
+ * An MCP server's binding names the release, and its tools are what that
+ * release leaves, so a checkpoint made on one release restores only under a
+ * config that names the servers as that release gave them.
+ */
+describe("the MCP servers a session ran with, kept with its config when its pin moves", () => {
+  const WIKI_TOOLS = ["mcp__wiki__read", "mcp__wiki__search"];
+  const CARRIES: WorkerCapabilities = { workspace_mcp: true };
+
+  /** Every token of a config under one value: only the claims' tokens differ. */
+  const tokenless = (config: RuntimeConfig): RuntimeConfig => ({
+    ...config,
+    provider: {
+      ...config.provider,
+      auth: { kind: "egress_token", token: "any" },
+    },
+    ...(config.mcp_servers === undefined
+      ? {}
+      : {
+          mcp_servers: config.mcp_servers.map((server) => ({
+            ...server,
+            access: { kind: "egress_token" as const, token: "any" },
+          })),
+        }),
+  });
+
+  const tokensOf = (config: RuntimeConfig): string[] => [
+    ...(config.provider.auth.kind === "egress_token"
+      ? [config.provider.auth.token]
+      : []),
+    ...(config.mcp_servers ?? []).map((server) => server.access.token),
+  ];
+
+  type ReleaseColumns = Partial<typeof schema.agentReleases.$inferInsert>;
+
+  /**
+   * A session that ran one turn on a release and left a checkpoint, with
+   * another release made active and an input waiting: the next claim pins it
+   * there. `held` and `next` are what each release's row holds apart.
+   */
+  async function ranOneTurn(
+    servers: { wiki?: true; github?: true },
+    next: ReleaseColumns,
+    carries: WorkerCapabilities,
+    held: ReleaseColumns,
+  ) {
+    // A session of a workspace: its servers are read for that workspace.
+    const workspaceId = randomUUID();
+    const made = await makeFixtureRelease(db, { workspaceId });
+    // A release's row is never rewritten: another one holds what differs.
+    const relA =
+      Object.keys(held).length === 0 ? made : await activated(made, {}, held);
+    const by = await person(db, workspaceId, "admin");
+    const uow = createPostgresSessionUnitOfWork(db);
+    const accepted = await uow.acceptInputAtomic({
+      limits: LIMITS,
+      principal: by,
+      idempotencyKey: randomUUID(),
+      payloadHash: randomUUID(),
+      agentReleaseId: relA,
+      model: TEST_MODEL,
+      repository: "none",
+      message: "first input",
+    });
+    if (accepted.outcome !== "accepted") throw new Error(accepted.outcome);
+    const sessionId = accepted.response.session_id;
+    await db
+      .update(schema.sessions)
+      .set({
+        ...(servers.wiki
+          ? {
+              workspaceMcpStart: {
+                servers: [
+                  {
+                    id: randomUUID(),
+                    name: "wiki",
+                    url: "https://wiki.example.invalid/mcp",
+                    tools: WIKI_TOOLS,
+                  },
+                ],
+              },
+            }
+          : {}),
+        // The agent's own GitHub settings: the built-in server with its
+        // fixed tools, whatever the release pins.
+        ...(servers.github ? { githubPolicySource: "agent" } : {}),
+      })
+      .where(eq(schema.sessions.id, sessionId));
+    const first = await claim(sessionId, gateway, carries);
+    await runTurn(first.worker);
+    await confirmExecutionGone(db, first.worker.executionId);
+    await activated(relA, { model: OPUS }, next);
+    const appended = await uow.appendInputAtomic({
+      principal: by,
+      sessionId,
+      idempotencyKey: randomUUID(),
+      payloadHash: randomUUID(),
+      message: "second input",
+      limits: LIMITS,
+    });
+    if (appended.outcome !== "accepted") throw new Error(appended.outcome);
+    return { sessionId, first };
+  }
+
+  /** The first claim of `ranOneTurn` and the one after the pin moved. */
+  async function movedAfterOneTurn(
+    servers: { wiki?: true; github?: true },
+    next: ReleaseColumns = {},
+    announced: WorkerCapabilities = {},
+    held: ReleaseColumns = {},
+  ) {
+    const carries = { ...CARRIES, ...announced };
+    const { sessionId, first } = await ranOneTurn(servers, next, carries, held);
+    const second = await claim(sessionId, gateway, carries);
+    const [row] = await db
+      .select({ legacy: schema.sessions.legacyRuntimeConfigs })
+      .from(schema.sessions)
+      .where(eq(schema.sessions.id, sessionId));
+    return {
+      ran: first.claimed.runtime_config,
+      now: second.claimed.runtime_config,
+      restore: second.claimed.restore,
+      offered: second.claimed.restore_runtime_configs ?? [],
+      stored: row?.legacy as RuntimeConfig[],
+    };
+  }
+
+  const bindingsOf = (config: RuntimeConfig) =>
+    (config.mcp_servers ?? []).map(({ name, binding }) => ({ name, binding }));
+
+  /**
+   * The configs offered on the model the earlier release ran, tokens apart:
+   * the one kept, once, with no server or tool of the claim that offers it.
+   */
+  const earlierOf = (offered: RuntimeConfig[], ran: RuntimeConfig) =>
+    offered.filter((config) => config.model === ran.model).map(tokenless);
+
+  test("a workspace server: the claim after a release that changed the model only still offers the config the first claim ran, with that release's binding", async () => {
+    const { ran, now, restore, offered } = await movedAfterOneTurn({
+      wiki: true,
+    });
+    expect(ran.tools).toEqual(["Read", "Edit", "Bash", ...WIKI_TOOLS]);
+    expect(bindingsOf(ran).map(({ name }) => name)).toEqual(["wiki"]);
+    // The same server and tools on the release it runs now, under another
+    // binding: no config built from this claim's servers matches the first.
+    expect(now.tools).toEqual(ran.tools);
+    expect(bindingsOf(now)[0]?.binding).not.toBe(bindingsOf(ran)[0]?.binding);
+    expect(restore).toMatchObject({ revision: 0 });
+    expect(earlierOf(offered, ran)).toEqual([tokenless(ran)]);
+  });
+
+  test("a workspace server: a later release that denies one of its tools still offers the first claim's config, with both tools", async () => {
+    const { ran, now, offered } = await movedAfterOneTurn(
+      { wiki: true },
+      { runtimeConfigSnapshot: { mcp_deny: ["mcp__wiki__read"] } },
+    );
+    expect(now.tools).toEqual(["Read", "Edit", "Bash", "mcp__wiki__search"]);
+    expect(ran.tools).toEqual(["Read", "Edit", "Bash", ...WIKI_TOOLS]);
+    expect(earlierOf(offered, ran)).toEqual([tokenless(ran)]);
+  });
+
+  test("the built-in github server: the claim after the pin moved still offers the first claim's config, with the earlier release's binding", async () => {
+    const { ran, now, offered } = await movedAfterOneTurn({ github: true });
+    expect(bindingsOf(ran).map(({ name }) => name)).toEqual(["github"]);
+    expect(now.tools).toEqual(ran.tools);
+    expect(bindingsOf(now)[0]?.binding).not.toBe(bindingsOf(ran)[0]?.binding);
+    expect(earlierOf(offered, ran)).toEqual([tokenless(ran)]);
+  });
+
+  test("both: the config kept names the workspace server and github in the claim's order", async () => {
+    const { ran, offered } = await movedAfterOneTurn({
+      wiki: true,
+      github: true,
+    });
+    expect(bindingsOf(ran).map(({ name }) => name)).toEqual(["wiki", "github"]);
+    expect(earlierOf(offered, ran)).toEqual([tokenless(ran)]);
+  });
+
+  test("the row holds no token of any claim, only the stand-in; the claim that offers the config puts its own in", async () => {
+    const { ran, now, offered, stored } = await movedAfterOneTurn({
+      wiki: true,
+      github: true,
+    });
+    expect(stored.flatMap(bindingsOf)).toEqual(bindingsOf(ran));
+    expect(stored.flatMap(tokensOf)).toEqual(
+      stored.flatMap(tokensOf).map(() => LEGACY_CONFIG_TOKEN),
+    );
+    expect(stored.flatMap(tokensOf).length).toBe(3);
+    const kept = JSON.stringify(stored);
+    for (const issued of [...tokensOf(ran), ...tokensOf(now)]) {
+      expect(kept).not.toContain(issued);
+    }
+    expect(new Set(offered.flatMap(tokensOf))).toEqual(new Set(tokensOf(now)));
+  });
+
+  test("the marks a claim sets for a worker that announced platform_tool_trust are not kept: the config offered is the first claim's without them", async () => {
+    const { ran, offered, stored } = await movedAfterOneTurn(
+      { github: true },
+      {},
+      { platform_tool_trust: true },
+    );
+    const [marked] = ran.mcp_servers ?? [];
+    expect(marked?.platform).toBe(true);
+    expect(marked?.trusted?.length).toBeGreaterThan(0);
+    expect(JSON.stringify(stored)).not.toContain("trusted");
+    const { platform: _platform, trusted: _trusted, ...plain } = marked ?? {};
+    expect(earlierOf(offered, ran)).toEqual([
+      tokenless({ ...ran, mcp_servers: [plain] } as RuntimeConfig),
+    ]);
+  });
+
+  /** A release that leaves the workspace server no tool: it is not claimed. */
+  const WIKI_DENIED = { runtimeConfigSnapshot: { mcp_deny: WIKI_TOOLS } };
+
+  test("no server on the earlier release: the claim on a release that brings the workspace server and github still offers the first claim's config, with none", async () => {
+    const { ran, now, offered } = await movedAfterOneTurn(
+      { wiki: true },
+      {
+        runtimeConfigSnapshot: {},
+        policyPins: {
+          github: {
+            repositories: ["sample-app"],
+            features: GITHUB_FEATURES_NONE,
+            actions_allow: [],
+          },
+        },
+      },
+      {},
+      WIKI_DENIED,
+    );
+    expect(ran.mcp_servers).toBeUndefined();
+    expect(ran.tools).toEqual(["Read", "Edit", "Bash"]);
+    expect(bindingsOf(now).map(({ name }) => name)).toEqual(["wiki", "github"]);
+    // The first claim's config, under the token of the claim that offers it.
+    expect(offered).toContainEqual({
+      ...ran,
+      provider: { ...ran.provider, auth: now.provider.auth },
+    });
+  });
+
+  test("a config kept with a workspace server, on a release that leaves the session none: a worker that did not announce workspace_mcp is told to wait, and one that did is offered that config", async () => {
+    const { sessionId, first } = await ranOneTurn(
+      { wiki: true },
+      WIKI_DENIED,
+      CARRIES,
+      {},
+    );
+    const launch = await launchSession(db, { sessionId });
+    // One launch, as a worker of each kind would claim it.
+    const ask = (capabilities: WorkerCapabilities) =>
+      gateway.bootstrapClaim(
+        { kind: "bootstrap" },
+        {
+          execution_id: launch.executionId,
+          execution_generation: launch.generation,
+          credential: { kind: "launch_nonce", nonce: launch.nonce },
+          capabilities,
+        },
+      );
+    const refused = await ask({}).catch((error: unknown) => error);
+    expect(refused).toMatchObject({
+      status: 503,
+      code: "BACKEND_UNAVAILABLE",
+      retryable: true,
+    });
+    expect((refused as Error).message).toContain("workspace MCP servers");
+    const claimed = await ask(CARRIES);
+    // Nothing the session holds now needs the announcement: the config kept does.
+    expect(claimed.runtime_config.mcp_servers).toBeUndefined();
+    const ran = first.claimed.runtime_config;
+    expect(bindingsOf(ran).map(({ name }) => name)).toEqual(["wiki"]);
+    expect(earlierOf(claimed.restore_runtime_configs ?? [], ran)).toEqual([
+      tokenless(ran),
+    ]);
   });
 });
 
@@ -956,9 +1245,9 @@ describe("a session that cannot run its agent's active release", () => {
     });
     if (accepted.outcome !== "accepted") throw new Error(accepted.outcome);
     const sessionId = accepted.response.session_id;
-    const send = async (message: string) => {
+    const send = async (message: string, as: Caller = by) => {
       const appended = await uow.appendInputAtomic({
-        principal: by,
+        principal: as,
         sessionId,
         idempotencyKey: randomUUID(),
         payloadHash: randomUUID(),
@@ -1001,6 +1290,12 @@ describe("a session that cannot run its agent's active release", () => {
       requesterTeam: async () => {
         await joinFixtureTeam(db, workspaceId, by.actor?.userId ?? "");
         return fixtureTeam(db, workspaceId);
+      },
+      /** Another member, on the fixture team a caller limit can name. */
+      teamMember: async () => {
+        const other = await person(db, workspaceId, "admin");
+        await joinFixtureTeam(db, workspaceId, other.actor?.userId ?? "");
+        return { other, teamId: await fixtureTeam(db, workspaceId) };
       },
       /** An input let in from the limited channel: the release it met has no Bash. */
       sendFromLimited: async (message: string, sequence: number) => {
@@ -1113,4 +1408,44 @@ describe("a session that cannot run its agent's active release", () => {
     });
     expect(await told(sessionId)).toEqual([key(relB)]);
   });
+
+  // Each turn is judged by the person who sent it: a limit on a team reaches
+  // one sender of the line, not the first or the last one's turns for all.
+  test.each([
+    {
+      order: "an unlimited sender first, the limited one behind",
+      limitedFirst: false,
+    },
+    {
+      order: "the limited sender first, an unlimited one behind",
+      limitedFirst: true,
+    },
+  ])(
+    "keeps its release while two senders have turns in line, $order",
+    async ({ limitedFirst }) => {
+      const scene = await sessionWithoutBash();
+      const { sessionId, relA, worker, send, key } = scene;
+      const { other, teamId } = await scene.teamMember();
+      await scene.denyBash({ targetKind: "team", teamId });
+      const relB = await scene.activateWithBash();
+      if (limitedFirst) {
+        await send("from the limited sender", other);
+        await send("from the unlimited sender");
+      } else {
+        await send("from the unlimited sender");
+        await send("from the limited sender", other);
+      }
+
+      expect((await poll(worker)).input?.message).toBe(
+        limitedFirst ? "from the limited sender" : "from the unlimited sender",
+      );
+      expect(await pinned(sessionId)).toEqual({
+        release: relA,
+        model: "claude-sonnet-5",
+        unapplied: relB,
+        reason: "caller_limited",
+      });
+      expect(await told(sessionId)).toEqual([key(relB)]);
+    },
+  );
 });

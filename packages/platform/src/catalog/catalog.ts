@@ -315,6 +315,11 @@ export type RepositoryCredential =
   | { kind: "github_app"; registered: true };
 export type CatalogRepository = Omit<CatalogRepositoryConfig, "auth"> & {
   auth: RepositoryCredential;
+  /**
+   * Its git host's network where the row says one, as a connection's: not
+   * part of what a binding hashes, so writing it moves no session.
+   */
+  network?: ConnectionNetwork | undefined;
 };
 export type CredentialRef = { stored: string };
 
@@ -361,6 +366,25 @@ export type CatalogConnection = {
    * `billing`; a model absent here is charged as that says.
    */
   billingOverrides?: Readonly<Record<string, "per_token" | "none">> | undefined;
+  /**
+   * The operator's own rates for models no price table names, in USD per
+   * million tokens: the limits module's ModelRateBook.
+   */
+  modelRates?:
+    | Readonly<
+        Record<
+          string,
+          {
+            input: number;
+            output: number;
+            cacheRead?: number;
+            cacheWrite?: number;
+            cacheWriteLong?: number;
+            setAt: string;
+          }
+        >
+      >
+    | undefined;
 };
 
 /**

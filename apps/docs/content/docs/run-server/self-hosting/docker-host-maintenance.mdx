@@ -1,0 +1,83 @@
+---
+title: "Docker 호스트 정비"
+description: "단일 서버 Docker 호스트의 기존 workspace를 이전하거나 worker 네트워크 주소 풀을 확장한다"
+pageId: "P19"
+docType: "작업"
+audience: "Docker 운영자"
+outcome: "단일 서버 Docker 호스트의 기존 workspace를 이전하거나 worker 네트워크 주소 풀을 확장한다"
+---
+
+## 무엇을 하게 되나
+
+Docker 운영자가 단일 서버 호스트에서 이전 quota 설정으로 만든 workspace volume을 원본 보존 방식으로 현재 quota 계약으로 옮기거나, Docker daemon의 worker 네트워크 주소 풀을 다른 설치·LAN·VPN과 겹치지 않게 확장한다.
+
+## 준비물
+
+- **workspace 이전**: 대상 세션에 붙은 컨테이너가 없어야 한다(정지된 컨테이너 포함, 실행 중이면 먼저 terminate). 세션이 `closed`가 아니고 끝나지 않은 회수 claim이 없어야 하며, quota preflight(`verifyWorkspaceQuota`)가 통과해야 한다. helper 이미지는 digest로 고정돼 daemon에 미리 있어야 한다(기본값 `DEFAULT_MIGRATION_HELPER_IMAGE`, `--helper-image` 또는 `EXECUTION_WORKSPACE_MIGRATION_IMAGE`로 변경).
+- **주소 풀 확장**: Docker daemon 관리 권한, 유지보수 시간, 같은 호스트의 모든 compose project와 합의된 비충돌 CIDR, 각 설치의 `EXECUTION_INSTALLATION_ID`와 `EXECUTION_SLOT_LIMIT` 목록.
+
+## 단계
+
+### 1. 기존 workspace 이전
+
+1. 기본 helper 이미지를 digest로 미리 pull한다.
+
+```bash
+docker pull busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662
+```
+
+2. 이번 설치의 status와 project label로 확인한 scheduler 컨테이너 안에서 이전 명령을 실행한다.
+
+```bash
+SCHEDULER_CONTAINER='<this-installation-scheduler-container-id>'
+docker exec "$SCHEDULER_CONTAINER" \
+  bun run apps/control-host/src/scheduler/migrate-workspace.ts <session-id>
+```
+
+명령은 scheduler pass lock을 잡은 뒤 다음 순서로 실행한다.
+
+1. 현재 quota 계약으로 새 volume을 만들고 `werft.migration-source`와 `werft.migration-source-created-at` label을 붙인다.
+2. 정지된 pin 컨테이너(`werft-ws-migrate-pin-`)로 원본을 읽기 전용으로 붙잡아 GC 회수를 막은 뒤, 네트워크 없는 helper 컨테이너(`CHOWN`·`DAC_OVERRIDE`·`FOWNER`·`FSETID`만 부여)가 `cp -a`로 복사한다.
+3. 양쪽의 경로 집합·종류·mode·uid/gid·symlink 대상·일반 파일 크기·초 단위 mtime·SHA-256을 대조한다(xattr·ACL·디렉터리 크기/시각은 미비교, busybox `cp -a`로 hard link는 별개 파일이 됨).
+4. 일치하고 다른 복사본이나 컨테이너 점유가 없으면 helper·pin을 정리한 뒤 원본을 삭제한다. 이후 다음 scheduler pass가 새 volume으로 worker를 띄운다.
+
+복사 실패(quota 초과 등), 불일치, 시간 초과(`--deadline-sec`, 기본 3600초), lock 유실 시 원본·pin·helper는 모두 보존된다. 다시 실행하면 새 pin으로 원본을 보호한 뒤 미완성 복사본을 정리하고 처음부터 복사한다.
+
+### 2. worker 네트워크 주소 풀 확장
+
+Docker 기본 주소 풀은 총 31개 subnet(`172.17.0.0/16`~`172.31.0.0/16` 15개 + `192.168.0.0/16` `/20` 16개)이며 `docker0`과 compose `default` 네트워크를 빼면 대략 30개 미만만 남는다. worker 실행 하나가 네트워크 1개를 쓰므로 동시 사용량은 `EXECUTION_SLOT_LIMIT`(기본 10)과 같고, 풀은 daemon 전역에서 모든 프로젝트가 나눠 쓴다.
+
+1. LAN·VPN과 겹치지 않는 대역으로 `/etc/docker/daemon.json`의 `default-address-pools`를 넓힌다(예: `{"default-address-pools":[{"base":"10.210.0.0/16","size":24}]}`는 `/24` 256개). `size`를 `/28`처럼 너무 작게 잡으면 같은 daemon의 다른 자동 네트워크도 컨테이너 13개 제한을 받는다.
+2. Docker daemon을 재시작해 새 풀을 적용한다(이미 생성된 네트워크는 바뀌지 않음). 같은 daemon을 여러 설치가 공유하면 설치마다 고유한 `EXECUTION_INSTALLATION_ID`와 별도 egress proxy를 둔다.
+3. 재시작 뒤 이번 설치의 실행 중 egress proxy healthcheck와 worker 네트워크 label을 확인한다.
+
+```bash
+PROXY_CONTAINER='<this-installation-egress-proxy-container-id>'
+INSTALLATION_ID='<this-installation-id>'
+docker exec "$PROXY_CONTAINER" bun run /app/src/healthcheck.ts
+docker network ls --filter label=werft.worker-network=true \
+  --filter "label=werft.installation=$INSTALLATION_ID" \
+  --format '{{.Name}} {{.Labels}}'
+```
+
+주소 풀이 소진되면 Werft는 `LAUNCH_FAILED`로 실패시키지 않고 `wait_reason: waiting_for_capacity`로 대기하며 scheduler 로그에 `Execution waiting for room; nothing was built`를 남긴다. 네트워크 회수는 `terminate`와 매 5초 scheduler pass의 `reconcileNetworks`가 이중으로 수행하며, proxy가 재생성되면 다음 pass에서 다시 붙인다.
+
+## 확인
+
+- **workspace 이전**: 명령이 manifest 일치를 보고하고 원본이 제거됐는지 확인한 뒤, 새 worker에서 작업 트리와 세션 재개를 확인한다.
+- **주소 풀 확장**: 새 worker 네트워크가 지정한 CIDR에서 생성되고, `docker network inspect <name>`에 해당 worker와 실행 중 proxy 1개만 붙으며, scheduler 로그에 `networksFailed`·`networkScanFailed`가 없는지 확인한다. Compose healthcheck는 연속 12회(약 60초) 실패해야 Docker 상태를 unhealthy로 바꾼다.
+
+## 자주 막히는 곳
+
+- **이전 거절**: 컨테이너가 원본 volume을 물고 있거나, pass lock이 바쁘거나, 회수 claim이 남아 있으면 거절된다. 원본 이름의 volume이 재생성돼 생성 시각이 달라진 경우 복사본이 유일한 정상 데이터일 수 있으므로 자동 삭제하지 않고 거절한다(직접 비교 후 정리).
+- **풀 소진·외부 네트워크 점유**: 같은 daemon의 다른 프로젝트가 풀을 채우면 Werft worker가 끝나도 주소가 돌아오지 않으므로 풀을 넓히거나 외부 네트워크를 정리한다.
+- **알 수 없는 구성원 감지**: worker 네트워크에 모르는 컨테이너가 붙어 있으면 흔적 보존을 위해 그 컨테이너를 떼지 않고 이 설치의 proxy만 뗀 뒤 `networksFailed`를 보고한다. `docker network inspect <name>`으로 조사한 뒤 정리한다.
+
+## 되돌리기
+
+- **workspace 이전**: 실패 상태에서는 원본·pin·helper가 유지되므로 로그를 확인하고 명령을 재실행한다. 원본 삭제까지 완료된 뒤 되돌려야 한다면 별도 백업에서 복원한다.
+- **주소 풀 확장**: `/etc/docker/daemon.json`을 백업본으로 되돌리고 Docker daemon을 재시작한다. 이미 만들어진 네트워크는 옛 풀로 바뀌지 않으므로 세션을 종료하고 설치 label을 확인한 리소스만 정리한다.
+
+## 다음에 읽을 곳
+
+[저장소와 상한](/run-server/self-hosting/reference/storage), [실행 기반과 격리](/run-server/self-hosting/explanation/isolation), [용량 계획·변경](/run-server/self-hosting/capacity), [장애 복구](/run-server/self-hosting/recover).

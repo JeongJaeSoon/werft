@@ -9,6 +9,10 @@ import { sourceDigest } from "./source.ts";
 
 const silent = createProxyLogger("error", () => undefined);
 const policy = { allow: [], allowPrivate: [{ host: "api", port: 3000 }] };
+// Below the ephemeral range and never listened on. A port a stopped listener
+// freed can be handed to the next listener of this process, and a connection
+// it accepts is not a refusal.
+const REFUSING_PORT = 1;
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -82,11 +86,15 @@ describe("checkHealth", () => {
       await checkHealth({ dir, url: healthz(server), credentialUrl }),
     ).toEqual({ healthy: true });
     credential.stop(true);
+    const started = performance.now();
     const verdict = await checkHealth({
       dir,
       url: healthz(server),
-      credentialUrl,
+      credentialUrl: `http://127.0.0.1:${REFUSING_PORT}/healthz`,
     });
+    // A refusal is at once; a check that used up its 2 s timeout was not
+    // refused (a host that drops the connection attempt).
+    expect(performance.now() - started).toBeLessThan(1_000);
     expect(verdict.healthy).toBe(false);
     if (!verdict.healthy) {
       expect(verdict.reason).toStartWith("credential /healthz failed");

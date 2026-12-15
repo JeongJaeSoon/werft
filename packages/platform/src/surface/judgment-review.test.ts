@@ -8,10 +8,11 @@ import { testCaller } from "@werft-ai/testkit/callers";
 import { type Caller, SessionServiceError } from "../access-control/index.ts";
 import {
   createJudgmentReviewService,
+  type DroppedTallyRow,
   type JudgmentReviewItem,
   type JudgmentTallyRow,
+  type ShadowSpeechTally,
   type TaskProposalTallyRow,
-  type UnlistenedTallyRow,
 } from "./judgment-review.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-000000000011";
@@ -68,12 +69,14 @@ function service(options: {
   allow?: boolean;
   proposals?: TaskProposalTallyRow[];
   proposal?: JudgmentReviewItem["proposal"];
-  unlistened?: UnlistenedTallyRow[];
+  dropped?: DroppedTallyRow[];
+  speech?: ShadowSpeechTally;
 }) {
   const listed: string[][] = [];
   const reasons: (string | undefined)[] = [];
   const answers: (string | undefined)[] = [];
   const proposalReads: unknown[] = [];
+  const speechReads: unknown[] = [];
   const review = createJudgmentReviewService({
     authorization: {
       authorize: async () =>
@@ -87,7 +90,7 @@ function service(options: {
     store: {
       now: async () => NOW,
       tallies: async () => options.tallies,
-      unlistenedTallies: async () => options.unlistened ?? [],
+      droppedTallies: async () => options.dropped ?? [],
       recent: async (input) => {
         listed.push(input.channels.map((channel) => channel.channelId));
         reasons.push(input.reason);
@@ -101,9 +104,13 @@ function service(options: {
         proposalReads.push(input);
         return options.proposals ?? [];
       },
+      shadowSpeech: async (input) => {
+        speechReads.push(input);
+        return options.speech ?? { speak: 0, speakCalled: 0, quietCalled: 0 };
+      },
     },
   });
-  return { review, listed, reasons, answers, proposalReads };
+  return { review, listed, reasons, answers, proposalReads, speechReads };
 }
 
 describe("who sees M1's shadow records (a1/S3)", () => {
@@ -139,6 +146,7 @@ describe("who sees M1's shadow records (a1/S3)", () => {
           { reason: "rate_limited", count: 1 },
         ],
         unlistened_dropped: 0,
+        unjudged_dropped: 0,
       },
     ]);
     // A link and codes only: no text of any message.
@@ -161,23 +169,25 @@ describe("who sees M1's shadow records (a1/S3)", () => {
     expect(read.proposals).toEqual({ count: 0, results: [] });
   });
 
-  test("posts dropped as listening stopped join their channel's row, and a channel with no judgment in the window gets a row of its own", async () => {
+  test("posts dropped as listening stopped or with no judgment join their channel's row, and a channel with no judgment in the window gets a row of its own", async () => {
     const { review, listed } = service({
       tallies: [tally("C0PUBLIC", "public_channel", { count: 2 })],
-      unlistened: [
+      dropped: [
         {
           teamId: TEAM,
           channelId: "C0PUBLIC",
           channelKind: "public_channel",
           m1JudgmentsPerHour: 12,
-          count: 4,
+          unlistened: 4,
+          unjudged: 6,
         },
         {
           teamId: TEAM,
           channelId: "C0QUIET",
           channelKind: null,
           m1JudgmentsPerHour: null,
-          count: 3,
+          unlistened: 3,
+          unjudged: 0,
         },
       ],
     });
@@ -192,6 +202,7 @@ describe("who sees M1's shadow records (a1/S3)", () => {
         speak: 0,
         reasons: [{ reason: "human_conversation", count: 2 }],
         unlistened_dropped: 4,
+        unjudged_dropped: 6,
       },
       {
         slack_team_id: TEAM,
@@ -202,6 +213,7 @@ describe("who sees M1's shadow records (a1/S3)", () => {
         speak: 0,
         reasons: [],
         unlistened_dropped: 3,
+        unjudged_dropped: 0,
       },
     ]);
     expect(listed).toEqual([["C0PUBLIC", "C0QUIET"]]);
@@ -317,6 +329,29 @@ describe("who sees M1's shadow records (a1/S3)", () => {
     ]);
   });
 
+  test("the shadow speech counts are the store's, over the window's judgments a day old, each given a day to be called", async () => {
+    const { review, speechReads } = service({
+      tallies: [tally("C0PUBLIC", "public_channel")],
+      speech: { speak: 12, speakCalled: 3, quietCalled: 2 },
+    });
+    const read = await review.getSlackJudgments(person, AGENT);
+    expect(read.shadow_speech).toEqual({
+      settled_before: "2026-11-24T00:00:00.000Z",
+      speak: 12,
+      speak_called: 3,
+      quiet_called: 2,
+    });
+    expect(speechReads).toEqual([
+      {
+        workspaceId: WORKSPACE,
+        agentId: AGENT,
+        since: new Date("2026-11-18T00:00:00.000Z"),
+        settledBefore: new Date("2026-11-24T00:00:00.000Z"),
+        calledWithinMs: 86_400_000,
+      },
+    ]);
+  });
+
   test("a reason narrows the list only: the store is asked for it, the counts stay whole", async () => {
     const { review, reasons } = service({
       tallies: [
@@ -405,7 +440,7 @@ describe("who sees M1's shadow records (a1/S3)", () => {
   });
 
   test("a caller the policy refuses gets FORBIDDEN and nothing is read", async () => {
-    const { review, listed, proposalReads } = service({
+    const { review, listed, proposalReads, speechReads } = service({
       tallies: [tally("C0PUBLIC", "public_channel")],
       allow: false,
       proposals: [
@@ -419,5 +454,6 @@ describe("who sees M1's shadow records (a1/S3)", () => {
     expect((refused as SessionServiceError).code).toBe("FORBIDDEN");
     expect(listed).toEqual([]);
     expect(proposalReads).toEqual([]);
+    expect(speechReads).toEqual([]);
   });
 });

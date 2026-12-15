@@ -139,7 +139,7 @@ KEY="$(scripts/test-ops.sh key create <owner_id> \
 
 `<owner_id>` は、この key のセッションをまとめる名前です。利用者ごとに異なる値を決めます。Web コンソールのアカウントとは別であり、workspace id は使いません。
 
-SDK と HTTP API はこのサーバーアドレスと key で接続します（[SDK のインストール](/getting-started/install)）。
+SDK と HTTP API はこのサーバーアドレスと key で接続します（[SDK のインストール](/getting-started/quickstart)）。
 
 Kubernetes では次を使います。
 
@@ -214,7 +214,7 @@ admin でも、共有範囲外のセッションは一覧・詳細・turn に表
 - **管理一覧.** `GET /v1/admin/sessions` で、admin は範囲に関係なく workspace のセッションを新しい順に見ます。項目は作成者、agent release、状態、共有範囲などのメタデータだけで、メッセージ・タイトル・要約はありません。
 - **監査閲覧.** `POST /v1/sessions/{id}/audit-read`（`{"justification": "…"}`）はセッション詳細と turn の 1 ページ（`cursor`・`limit`）を返し、読むたびに監査記録が一つ残ります。読むだけなので、その後もメッセージ・回答・終了は `404` です。
 - **管理終了.** `POST /v1/admin/sessions/{id}/terminate`（`{"expected_revision": …, "justification": "…"}`）で、admin は範囲に関係なくセッションを止めます。理由が停止理由になります。
-- **管理復旧.** `POST /v1/admin/sessions/{id}/recovery-decisions` で、admin だけが範囲に関係なく復旧の決定を出します。本文は[セッションの復旧](/run-server/self-hosting/recover-sessions)の復旧決定と同じで、その `reason` が理由です。
+- **管理復旧.** `POST /v1/admin/sessions/{id}/recovery-decisions` で、admin だけが範囲に関係なく復旧の決定を出します。本文は[セッションの復旧](/run-server/self-hosting/recover#1-멈춘-세션-복구)の復旧決定と同じで、その `reason` が理由です。
 - **引き継ぎ.** 離れたメンバーのセッションが引き継ぐ人に見えない範囲なら、`POST /v1/sessions/{id}/takeover` に `{"justification": "…"}` を渡します。なければ `403`（`reason_code: justification_required`）です。
 - **プライベートチャンネルのセッションの引き継ぎ.** `private_channel` セッションは、そのチャンネルの現在のメンバーでセッションに書き込める人が同じ経路で引き継ぎ、理由は求めません。admin もチャンネルのメンバーでなければ `404` です。
 
@@ -248,4 +248,4 @@ admin でも、共有範囲外のセッションは一覧・詳細・turn に表
 <a id="다음에-읽을-곳" />
 ## 次に読む
 
-[モデル接続](/run-server/self-hosting/model-connections)、[SDK のインストール](/getting-started/install)。
+[モデル接続](/run-server/self-hosting/model-connections)、[SDK のインストール](/getting-started/quickstart)。

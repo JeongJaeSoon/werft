@@ -1,6 +1,7 @@
 import { RequestDeadline, runWithDeadline } from "@werft-ai/db/pool";
 import { WorkerGatewayError } from "@werft-ai/platform";
 import { storageFailureFields } from "../app.ts";
+import { problemResponse } from "../listener-problem.ts";
 import type { EgressAuthorizerDeps } from "./deps.ts";
 import { problem, undecided } from "./http.ts";
 
@@ -51,9 +52,14 @@ export async function answerWithinDeadline(
       return undecided("Authorization timed out");
     }
     deadline.finish();
-    return outcome instanceof Response
-      ? outcome
-      : Response.json(rechecked(deps.privateDeny, outcome));
+    if (outcome instanceof Response) return outcome;
+    // The object store's grant denies every host of the installation's but
+    // its own, which the route a recheck asks would name again.
+    return Response.json(
+      fields.purpose === "object_store"
+        ? outcome
+        : rechecked(deps.privateDeny, outcome),
+    );
   } catch (error) {
     if (error instanceof WorkerGatewayError) {
       // The reason, never the token: a refused token is still a secret
@@ -77,32 +83,18 @@ export async function answerWithinDeadline(
       ) {
         return undecided(error.message, error.reasonCode);
       }
-      if (error.receiptId !== undefined || error.reasonCode !== undefined) {
-        return Response.json(
-          {
-            code: error.code,
-            message: error.message,
-            // Said outright: a 503 that names no retry has always read as
-            // the authorizer being down, which asking again may mend.
-            ...(error.status === 503 && !error.retryable
-              ? { retryable: false }
-              : {}),
-            ...(error.receiptId === undefined
-              ? {}
-              : { receipt_id: error.receiptId }),
-            ...(error.reasonCode === undefined
-              ? {}
-              : {
-                  details: {
-                    ...error.details,
-                    reason_code: error.reasonCode,
-                  },
-                }),
-          },
-          { status: error.status },
-        );
-      }
-      return problem(error.status, error.code, error.message);
+      const details = {
+        ...(error.reasonCode === undefined
+          ? {}
+          : { ...error.details, reason_code: error.reasonCode }),
+        ...(error.receiptId === undefined
+          ? {}
+          : { receipt_id: error.receiptId }),
+      };
+      return problemResponse(error.status, error.code, error.message, {
+        retryable: false,
+        details: Object.keys(details).length === 0 ? null : details,
+      });
     }
     const storage = storageFailureFields(error, deps.storagePressure);
     if (storage !== null) {

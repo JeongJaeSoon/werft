@@ -11,7 +11,11 @@ export {
   sanitizeText,
 } from "@werft-ai/system";
 export {
+  type CollectorSettings,
   type ContentMode,
+  type ContentSettings,
+  type IngestSizes,
+  parseCollectorSettings,
   parseTracingSettings,
   type TracingSettings,
   traceCollectorEndpoint,
@@ -25,7 +29,11 @@ export type {
 export { SPAN_ATTRIBUTES, SPAN_NAMES } from "./tracing/names.ts";
 export { tracedFetch } from "./tracing/outbound-fetch.ts";
 export { createTelemetryPolicy } from "./tracing/telemetry-policy.ts";
-export { turnTraceId } from "./tracing/trace-id.ts";
+export {
+  conversationTurnTraceId,
+  type TraceId,
+  turnTraceId,
+} from "./tracing/trace-id.ts";
 export {
   currentSpanContext,
   formatTraceparent,
@@ -83,13 +91,46 @@ export interface LogError {
   readonly code?: string;
 }
 
+/** The release the image was built as; a local build has none. */
+export function imageVersion(environment: NodeJS.ProcessEnv): string {
+  return environment.WERFT_VERSION?.trim() || "0.0.0-unknown";
+}
+
+export interface LogIdentity {
+  readonly service: string;
+  readonly version: string;
+}
+
+let logIdentity: LogIdentity | undefined;
+
 /**
- * Key order is the record's: `timestamp, level, event, message`, the identity
- * keys, `trace_id, span_id, error, fields`. A key with no value is left out.
+ * Names the process on every record from here on, loggers made before this
+ * call included: an entry point calls it once, before it logs. `undefined`
+ * forgets the name again.
+ */
+export function setLogIdentity(
+  identity: { service: string; version?: string | undefined } | undefined,
+): void {
+  logIdentity =
+    identity === undefined
+      ? undefined
+      : {
+          service: identity.service,
+          version: identity.version ?? imageVersion(process.env),
+        };
+}
+
+/**
+ * Key order is the record's: `timestamp, level, service, version, event,
+ * message`, the identity keys, `trace_id, span_id, error, fields`. A key with
+ * no value is left out; `service` and `version` are there once the process
+ * named itself with setLogIdentity.
  */
 export interface LogRecord {
   readonly timestamp: string;
   readonly level: LogLevel;
+  readonly service?: string;
+  readonly version?: string;
   readonly event?: string;
   readonly message: string;
   readonly request_id?: string;
@@ -250,6 +291,7 @@ export class StructuredLogger {
       record = {
         timestamp: this.now().toISOString(),
         level,
+        ...logIdentity,
         ...(event === undefined ? {} : { event }),
         message: sanitizeText(message),
         ...top,

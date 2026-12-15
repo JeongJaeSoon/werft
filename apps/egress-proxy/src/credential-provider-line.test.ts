@@ -188,10 +188,25 @@ function proxy(
   return server;
 }
 
+// Below the ephemeral range and never listened on. A port a stopped listener
+// freed can be handed to the next listener of this process, and a connection
+// it accepts is not a refusal.
+const REFUSING_PORT = 1;
+// A refusal comes back at once; a call still waiting after this was not
+// refused (a host that drops the connection attempt), and fails the test here
+// rather than at its timeout.
+const REFUSAL_DEADLINE_MS = 2_000;
+
 const BODY = '{"model":"m-call","max_tokens":64,"messages":[]}';
-const messages = (port: number, body = BODY, path = "/provider/v1/messages") =>
+const messages = (
+  port: number,
+  body = BODY,
+  path = "/provider/v1/messages",
+  signal?: AbortSignal,
+) =>
   fetch(`http://127.0.0.1:${port}${path}`, {
     method: "POST",
+    ...(signal === undefined ? {} : { signal }),
     headers: { "x-api-key": WORKER_SECRET },
     body,
   });
@@ -804,19 +819,50 @@ describe("an authorizer's 503: refused for good, or an outage", () => {
     }
   });
 
-  test("an authorizer no connection reaches is an outage: retry, and logged", async () => {
+  test("the /v1 503 an authorizer fails with, retryable false and no reason, stays an outage: retry, and logged", async () => {
     const up = provider([answered]);
-    const gone = Bun.serve({
-      hostname: "127.0.0.1",
-      port: 0,
-      fetch: () => new Response(),
-    });
-    const goneUrl = `http://127.0.0.1:${gone.port}`;
-    gone.stop(true);
+    const auth = authorizer(() =>
+      Response.json(
+        {
+          error: {
+            code: "BACKEND_UNAVAILABLE",
+            message: "Authorization unavailable",
+            retryable: false,
+            request_id: crypto.randomUUID(),
+            details: null,
+          },
+        },
+        { status: 503 },
+      ),
+    );
     const { logger, lines } = logged();
-    const server = proxy(goneUrl, up.port, { logger });
+    const server = proxy(auth.url, up.port, { logger });
 
     const response = await messages(server.port);
+
+    expect(response.status).toBe(503);
+    expect(response.headers.get("retry-after")).not.toBeNull();
+    expect(await response.text()).toContain(
+      "authorizer_unreachable: egress authorizer unreachable",
+    );
+    expect(lines.filter((line) => line.includes(OUTAGE_LOG))).toHaveLength(1);
+    expect(auth.asked).toHaveLength(1);
+    expect(up.bodies).toEqual([]);
+  });
+
+  test("an authorizer no connection reaches is an outage: retry, and logged", async () => {
+    const up = provider([answered]);
+    const { logger, lines } = logged();
+    const server = proxy(`http://127.0.0.1:${REFUSING_PORT}`, up.port, {
+      logger,
+    });
+
+    const response = await messages(
+      server.port,
+      BODY,
+      "/provider/v1/messages",
+      AbortSignal.timeout(REFUSAL_DEADLINE_MS),
+    );
 
     expect(response.status).toBe(503);
     expect(response.headers.get("retry-after")).not.toBeNull();

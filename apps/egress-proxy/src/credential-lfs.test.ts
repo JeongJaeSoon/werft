@@ -8,7 +8,6 @@ import {
   startCredentialProxy,
 } from "./credential.ts";
 import { createProxyLogger } from "./logger.ts";
-import type { EgressDestination } from "./policy.ts";
 
 const AUTHORIZER_TOKEN = "a".repeat(40);
 const REPOSITORY_TOKEN = "wek_repository_lfs";
@@ -244,7 +243,10 @@ describe("the LFS route", () => {
 
   // The repository the session attached is `docs`; `tools` is refused with
   // the gate's receipt, as the gateway answers for one outside the list.
-  function authorizer(repositoryUrl: string): {
+  function authorizer(
+    repositoryUrl: string,
+    grantMore: Record<string, unknown> = {},
+  ): {
     url: string;
     asked: Array<Record<string, unknown>>;
   } {
@@ -282,6 +284,7 @@ describe("the LFS route", () => {
               ["authorization", "Basic eC1hY2Nlc3MtdG9rZW46Z2hzX3NlY3JldA=="],
             ],
           },
+          ...grantMore,
         });
       },
     });
@@ -292,13 +295,12 @@ describe("the LFS route", () => {
   function proxy(
     authorizerUrl: string,
     githubPort: number,
-    storage: EgressDestination[] = [],
     more: Partial<
       Pick<
         Parameters<typeof startCredentialProxy>[0],
         "resolve" | "selfAddresses"
       >
-    > & { publicRedirect?: EgressDestination[] } = {},
+    > = {},
   ): { server: CredentialProxyServer; logged: string[] } {
     const logged: string[] = [];
     const server = startCredentialProxy({
@@ -308,10 +310,6 @@ describe("the LFS route", () => {
       policy: {
         allow: [],
         allowPrivate: [{ host: "github.test", port: githubPort }],
-      },
-      packagesRedirect: {
-        allow: more.publicRedirect ?? [],
-        allowPrivate: storage,
       },
       port: 0,
       resolve:
@@ -406,98 +404,43 @@ describe("the LFS route", () => {
     expect(storage.seen).toHaveLength(0);
   });
 
-  test("an object is fetched from the batch's location on a listed host, without the credential", async () => {
-    const storage = upstream(
-      () =>
-        new Response("bytes", {
-          headers: { "x-amz-request-id": "storage-only" },
-        }),
-    );
+  test("an object's location on a host the grant names is asked for its batch first, and refused on a private address, not dialled", async () => {
+    const storage = upstream(() => new Response("bytes"));
     const repo = github(storage.port);
-    const auth = authorizer(`http://github.test:${repo.port}/o/docs.git`);
-    const { server, logged } = proxy(auth.url, repo.port, [
-      { host: "storage.test", port: storage.port },
-    ]);
+    const auth = authorizer(`http://github.test:${repo.port}/o/docs.git`, {
+      redirect_hosts: [`storage.test:${storage.port}`],
+    });
+    const { server, logged } = proxy(auth.url, repo.port);
     const response = await fetch(
       `http://127.0.0.1:${server.port}/repository/docs/.git/info/lfs/objects/${OID}?size=5`,
       { headers: { authorization: `Bearer ${REPOSITORY_TOKEN}` } },
     );
-    expect(response.status).toBe(200);
-    expect(response.headers.get("x-amz-request-id")).toBeNull();
-    expect(await response.text()).toBe("bytes");
+    expect(response.status).toBe(502);
+    expect(await response.text()).toBe(
+      "the LFS object is on a host this route does not reach\n",
+    );
     expect(JSON.parse(repo.seen[0]?.body ?? "")).toEqual({
       operation: "download",
       transfers: ["basic"],
       objects: [{ oid: OID, size: 5 }],
     });
-    const fetched = storage.seen[0];
-    expect(fetched?.method).toBe("GET");
-    expect(fetched?.url).toBe(
-      `http://storage.test:${storage.port}/alambic/media/${OID}?X-Amz-Signature=sig&token=presigned`,
-    );
-    expect(fetched?.headers.authorization).toBeUndefined();
     expect(
       logged
         .map((line) => JSON.parse(line))
-        .find((entry) => entry.message === "Credential route LFS object"),
+        .find(
+          (entry) =>
+            entry.message === "Credential route denied" &&
+            entry.fields?.lfs_object === true,
+        ),
     ).toMatchObject({
       session_id: "sess-lfs",
-      fields: { repository_id: "docs", to_host: "storage.test" },
+      fields: {
+        repository_id: "docs",
+        host: "storage.test",
+        reason: "127.0.0.1 is loopback, not public",
+      },
     });
-  });
-
-  test("a storage error is not relayed, even one echoing a location it redirected to", async () => {
-    const storage = upstream((request) => {
-      const { search } = new URL(request.url);
-      if (search.includes("X-Amz-Signature=sig")) {
-        return new Response(null, {
-          status: 302,
-          headers: {
-            location: "/alambic/again?X-Amz-Signature=fresh-signature",
-          },
-        });
-      }
-      return new Response(`SignatureDoesNotMatch for ${search}`, {
-        status: 403,
-        headers: { "x-echo": search },
-      });
-    });
-    const repo = github(storage.port);
-    const auth = authorizer(`http://github.test:${repo.port}/o/docs`);
-    const { server } = proxy(auth.url, repo.port, [
-      { host: "storage.test", port: storage.port },
-    ]);
-    const response = await fetch(
-      `http://127.0.0.1:${server.port}/repository/docs/.git/info/lfs/objects/${OID}?size=5`,
-      { headers: { authorization: `Bearer ${REPOSITORY_TOKEN}` } },
-    );
-    expect(response.status).toBe(502);
-    expect(response.headers.get("x-echo")).toBeNull();
-    const text = await response.text();
-    expect(text).toContain("403");
-    expect(text).not.toContain("presigned");
-    expect(text).not.toContain("fresh-signature");
-    expect(storage.seen).toHaveLength(2);
-  });
-
-  test("an encoded object is refused, not passed on as plain bytes", async () => {
-    const storage = upstream(
-      () =>
-        new Response(new Uint8Array([31, 139, 8, 0]), {
-          headers: { "content-encoding": "gzip" },
-        }),
-    );
-    const repo = github(storage.port);
-    const auth = authorizer(`http://github.test:${repo.port}/o/docs`);
-    const { server } = proxy(auth.url, repo.port, [
-      { host: "storage.test", port: storage.port },
-    ]);
-    const response = await fetch(
-      `http://127.0.0.1:${server.port}/repository/docs/.git/info/lfs/objects/${OID}?size=5`,
-      { headers: { authorization: `Bearer ${REPOSITORY_TOKEN}` } },
-    );
-    expect(response.status).toBe(502);
-    expect(await response.text()).toContain("encoded body");
+    expect(storage.seen).toHaveLength(0);
   });
 
   test("an object on a host off the list is refused and not dialled", async () => {
@@ -515,11 +458,12 @@ describe("the LFS route", () => {
 
   test("an object on a public host that is this proxy's own address by the time it connects is refused there, not dialled", async () => {
     const repo = github(8443);
-    const auth = authorizer(`http://github.test:${repo.port}/o/docs`);
+    const auth = authorizer(`http://github.test:${repo.port}/o/docs`, {
+      redirect_hosts: ["storage.test:8443"],
+    });
     let resolved = false;
     let readsAfter = 0;
-    const { server, logged } = proxy(auth.url, repo.port, [], {
-      publicRedirect: [{ host: "storage.test", port: 8443 }],
+    const { server, logged } = proxy(auth.url, repo.port, {
       resolve: async (host) => {
         if (host !== "storage.test")
           return host === "github.test" ? ["127.0.0.1"] : [];
@@ -548,13 +492,44 @@ describe("the LFS route", () => {
     ).toBe("93.184.215.22 is this proxy's own");
   });
 
+  test("a grant that names where objects are fetched from is followed there alone, under the public rules", async () => {
+    const reasonFor = async (redirectHosts: string[]) => {
+      const repo = github(8443);
+      const auth = authorizer(`http://github.test:${repo.port}/o/docs`, {
+        redirect_hosts: redirectHosts,
+      });
+      const { server, logged } = proxy(auth.url, repo.port, {
+        resolve: async (host) =>
+          host === "github.test" ? ["127.0.0.1"] : ["93.184.215.22"],
+        // Public, but this proxy's own: refused before any dial.
+        selfAddresses: () => ["127.0.0.1", "93.184.215.22"],
+      });
+      const response = await fetch(
+        `http://127.0.0.1:${server.port}/repository/docs/.git/info/lfs/objects/${OID}?size=5`,
+        { headers: { authorization: `Bearer ${REPOSITORY_TOKEN}` } },
+      );
+      expect(response.status).toBe(502);
+      return logged
+        .map((line) => JSON.parse(line))
+        .find(
+          (entry) =>
+            entry.message === "Credential route denied" &&
+            entry.fields?.lfs_object === true,
+        )?.fields?.reason;
+    };
+    expect(await reasonFor(["storage.test:8443"])).toBe(
+      "93.184.215.22 is this proxy's own",
+    );
+    expect(await reasonFor(["other.test:443"])).toBe(
+      "destination is not allowlisted",
+    );
+  });
+
   test("a repository outside the session's list is refused with its receipt, for a batch and an object alike", async () => {
     const storage = upstream(() => new Response("bytes"));
     const repo = github(storage.port);
     const auth = authorizer(`http://github.test:${repo.port}/o/docs`);
-    const { server } = proxy(auth.url, repo.port, [
-      { host: "storage.test", port: storage.port },
-    ]);
+    const { server } = proxy(auth.url, repo.port);
     const base = `http://127.0.0.1:${server.port}/repository/tools/.git/info/lfs/objects`;
     const batch = await fetch(`${base}/batch`, {
       method: "POST",

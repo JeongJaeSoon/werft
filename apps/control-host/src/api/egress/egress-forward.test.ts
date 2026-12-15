@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import { createLogger } from "@werft-ai/observability";
 import {
   type EgressClientAddress,
@@ -39,6 +40,7 @@ function setup(
     host: string;
     port: number;
     client: string;
+    entryRules: boolean;
   }> = [];
   const lines: string[] = [];
   const service: EgressForwardService = {
@@ -50,6 +52,7 @@ function setup(
       started.push(question);
       return start(question);
     },
+    who: async () => ({ identity: null }),
   };
   const handler = createEgressForwardHandler({
     service,
@@ -121,6 +124,12 @@ describe("refusals", () => {
       [400, "BAD_REQUEST", ask({ body: "not json" })],
       [400, "BAD_REQUEST", ask({ body: { host: "api.example.com" } })],
       [503, "BACKEND_UNAVAILABLE", ask({ body: bound }), { start: fails }],
+      [
+        503,
+        "BACKEND_UNAVAILABLE",
+        ask({ body: { token: bound.token, client: bound.client, who: true } }),
+        { who: fails },
+      ],
       [503, "BACKEND_UNAVAILABLE", ask(), { answer: fails }],
       [
         503,
@@ -148,6 +157,7 @@ describe("refusals", () => {
             },
           }),
           start: async () => ({ bound: true }),
+          who: async () => ({ identity: null }),
           ...service,
         },
         logger,
@@ -162,6 +172,75 @@ describe("refusals", () => {
       }
       await expectRefusal(response, records, status, code);
     }
+  });
+});
+
+describe("the proxy's question whose attempt a token is", () => {
+  const bearer = randomBytes(24).toString("base64url");
+  const reportToken = `wed_${randomBytes(32).toString("base64url")}`;
+  const identity = {
+    workspace_id: crypto.randomUUID(),
+    session_id: crypto.randomUUID(),
+    attempt_id: `att_${crypto.randomUUID()}`,
+    turn_id: "3",
+    agent_id: `agt_${crypto.randomUUID()}`,
+  };
+  function whoHandler(who: EgressForwardService["who"], deadlineMs?: number) {
+    const asked: Array<{ tokenHash: Uint8Array; client: string }> = [];
+    const { logger, records } = recordingLogger();
+    const never = async (): Promise<never> => {
+      throw new Error("not asked");
+    };
+    const handler = createEgressForwardHandler({
+      service: {
+        answer: never,
+        start: never,
+        who: async (question) => {
+          asked.push(question);
+          return who(question);
+        },
+      },
+      logger,
+      token: bearer,
+      ...(deadlineMs === undefined ? {} : { deadlineMs }),
+    });
+    const ask = () =>
+      handler(
+        post(
+          { token: reportToken, client: "::ffff:172.18.0.5", who: true },
+          `Bearer ${bearer}`,
+        ),
+      );
+    return { ask, asked, records };
+  }
+
+  test("is answered by the token's hash and the peer, and writes no line of its own", async () => {
+    const { ask, asked, records } = whoHandler(async () => ({ identity }));
+    const response = await ask();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ identity });
+    expect(asked).toEqual([
+      { tokenHash: hashToken(reportToken), client: "172.18.0.5" },
+    ]);
+    expect(records).toEqual([]);
+  });
+
+  test("a token that names no one is answered null", async () => {
+    const { ask } = whoHandler(async () => ({ identity: null }));
+    const response = await ask();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ identity: null });
+  });
+
+  test("one not answered in time is a 503, and its line holds no token", async () => {
+    const { ask, records } = whoHandler(() => new Promise(() => {}), 5);
+    const response = await ask();
+    expect(response.status).toBe(503);
+    await response.body?.cancel();
+    expect(records.map((record) => record.message)).toContain(
+      "Egress identity question not answered",
+    );
+    expect(JSON.stringify(records)).not.toContain(reportToken);
   });
 });
 
@@ -182,10 +261,29 @@ describe("the proxy's question about a destination off its lists", () => {
         host: "api.example.com",
         port: 443,
         client: "172.18.0.5",
+        entryRules: false,
       },
     ]);
     expect(lines.join("\n")).not.toContain(attemptToken);
     expect(lines.join("\n")).toContain('"answer_ms"');
+  });
+
+  test("only a proxy naming the entry-rules feature is judged by narrowed entries", async () => {
+    const { asked, handler } = setup();
+    for (const features of [
+      ["entry-rules"],
+      ["other", "entry-rules"],
+      ["other"],
+      [],
+    ]) {
+      expect((await handler(post({ ...question, features }))).status).toBe(200);
+    }
+    expect(asked.map((one) => one.entryRules)).toEqual([
+      true,
+      true,
+      false,
+      false,
+    ]);
   });
 
   test("a refusal is answered with its reason", async () => {

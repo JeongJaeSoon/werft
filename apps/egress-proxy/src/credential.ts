@@ -321,11 +321,6 @@ export type CredentialProxyOptions = {
   /** Rooms in bytes, as main solves them from the container's memory. */
   bodyRooms?: Partial<Record<BodyRoom, number>>;
   policy: EgressPolicy;
-  /**
-   * Where the packages route follows a registry's redirect, and where the
-   * repository route fetches an LFS object from; nowhere when absent.
-   */
-  packagesRedirect?: EgressPolicy;
   /** Where a download refused for its release's age is reported; nowhere when absent. */
   reportPackageHold?: (hold: PackageHold) => void;
   port?: number;
@@ -458,10 +453,6 @@ export function startCredentialProxy(
   // A usage report still being tried when the proxy stops is given up: a
   // later try would reach whatever has the authorizer's address by then.
   const stopped = new AbortController();
-  const packagesRedirect = options.packagesRedirect ?? {
-    allow: [],
-    allowPrivate: [],
-  };
   const releaseTimes = new ReleaseTimes();
   const bodyRooms = {
     stored: DEFAULT_MAX_BODY_BYTES_IN_FLIGHT,
@@ -470,7 +461,6 @@ export function startCredentialProxy(
     ...options.bodyRooms,
   };
   const reserveBody = createHeldBodies(bodyRooms);
-
   const {
     reply,
     retryLater,
@@ -763,18 +753,16 @@ export function startCredentialProxy(
       exchange,
     );
   }
-
   const { followRedirects, lfsObject } = createRedirects({
     dialable,
     logger,
-    packagesRedirect,
     refusedOwn,
     reply,
     send,
   });
-
   const {
     listingForWorker,
+    pypiForWorker,
     releaseTimesAt,
     refusedYoung,
     manifestForWorker,
@@ -830,14 +818,14 @@ export function startCredentialProxy(
     const dialUpstream = () =>
       dialable(
         grant.upstream,
-        retryable ? null : upstreamPolicy(route.purpose, grant, options.policy),
+        retryable ? null : upstreamPolicy(grant, options.policy),
         route.purpose,
         who,
         signal,
-        registeredPrivate(route.purpose, grant)
+        registeredPrivate(grant)
           ? () => [...(grant.deny ?? []), ...(since?.denied() ?? [])]
           : null,
-        registeredPublicDeny(route.purpose, grant)
+        registeredPublicDeny(grant)
           ? () => [...(grant.deny ?? []), ...(since?.denied() ?? [])]
           : null,
       );
@@ -1173,6 +1161,8 @@ export function startCredentialProxy(
         route.purpose,
       );
     }
+    if (route.registry === "pypi")
+      return pypiForWorker(response, headers, request, fields, days);
     if (
       aged !== null &&
       days === undefined &&

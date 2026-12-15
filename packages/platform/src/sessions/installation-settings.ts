@@ -70,6 +70,7 @@ export function settingsSnapshot(
     models,
     network,
     billingOverrides,
+    modelRates,
   } of settings.connections) {
     try {
       const resolved = resolveProvider(id, provider, lookup);
@@ -85,6 +86,7 @@ export function settingsSnapshot(
         models: models ?? [],
         ...(network === undefined ? {} : { network }),
         ...(billingOverrides === undefined ? {} : { billingOverrides }),
+        ...(modelRates === undefined ? {} : { modelRates }),
       };
     } catch (error) {
       unavailableConnections.add(id);
@@ -95,13 +97,18 @@ export function settingsSnapshot(
     }
   }
   const repositories: Record<string, CatalogRepository> = {};
-  for (const { id, repository } of settings.repositories) {
+  for (const { id, repository, network } of settings.repositories) {
     try {
       const resolved = resolveSessionCatalog(
         { repositories: { [id]: repository } },
         lookup,
       ).repositories[id];
-      if (resolved) repositories[id] = resolved;
+      if (resolved) {
+        repositories[id] = {
+          ...resolved,
+          ...(network === undefined ? {} : { network }),
+        };
+      }
     } catch (error) {
       unavailable.add(id);
       left_out.push({
@@ -132,12 +139,13 @@ export function settingsView(
   credential: () => string,
 ): SettingsSnapshot {
   const repositories: Record<string, CatalogRepository> = {};
-  for (const { id, repository } of settings.repositories) {
+  for (const { id, repository, network } of settings.repositories) {
     const { auth, ...rest } = repository;
     const ref = credentialRefOf(auth);
     const value = credential();
     repositories[id] = {
       ...rest,
+      ...(network === undefined ? {} : { network }),
       auth: {
         kind: "github_app",
         app_id: auth.app_id as number,
@@ -172,6 +180,9 @@ export function settingsView(
             ...(row.billingOverrides === undefined
               ? {}
               : { billingOverrides: row.billingOverrides }),
+            ...(row.modelRates === undefined
+              ? {}
+              : { modelRates: row.modelRates }),
           },
         ];
         return [entry];

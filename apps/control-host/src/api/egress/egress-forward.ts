@@ -15,21 +15,26 @@ import {
   type EgressForwardService,
   egressClientAddressOf,
   hashToken,
+  type SecretKey,
+  signEgressLeaf,
 } from "@werft-ai/platform";
 import { z } from "zod";
 import { listenerProblem } from "../listener-problem.ts";
 import type { WorkspaceMcpHosts } from "../routes/extensions/mcp/workspace-mcp.ts";
+import { egressCaStoreOf } from "./egress-ca.ts";
 import { egressCredentialRoutesOf } from "./egress-credential-route.ts";
 import {
   createEgressDenialHandler,
   DNS_NAME,
   routeEgressDenials,
 } from "./egress-denials.ts";
+import { createEgressLeafHandler, EGRESS_LEAF_PATH } from "./egress-leaf.ts";
 
 /**
  * Where the egress proxy asks about a destination off its lists: does the
  * workspace of the attempt whose `egress_report` token it read allow it; and
- * where it sends on a worker's bind of that token to the address it saw. On
+ * where it sends on a worker's bind of that token to the address it saw;
+ * and whose attempt a token it let a connection through on is. On
  * the authorizer's listener, behind the proxy's bearer, beside the denial
  * reports.
  */
@@ -60,6 +65,9 @@ const questionSchema = z
     port: z.number().int().min(1).max(65_535),
     // The connection's peer: the token is held to the first that asks.
     client: clientSchema,
+    // What the asking proxy keeps to. Without "entry-rules" it holds no
+    // method or path, so an address with an entry naming one stays shut.
+    features: z.array(z.string().min(1).max(64)).max(16).optional(),
   })
   .strict();
 
@@ -67,6 +75,12 @@ const questionSchema = z
 // `{ bound }` only: a refusal says nothing of why.
 const startSchema = z
   .object({ token: tokenSchema, client: clientSchema, start: z.literal(true) })
+  .strict();
+
+// Whose attempt a connection the proxy let through is, for its log line.
+// Answered `{ identity }`, null when the token names no one from `client`.
+const whoSchema = z
+  .object({ token: tokenSchema, client: clientSchema, who: z.literal(true) })
   .strict();
 
 /**
@@ -140,6 +154,37 @@ export function createEgressForwardHandler(deps: {
     }
   }
 
+  // Asked once for every connection the proxy opens, so an answer writes no
+  // line of its own; only one that fails does.
+  async function answerWho(
+    question: z.output<typeof whoSchema>,
+  ): Promise<Response> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error("the answer took too long")),
+        deadlineMs,
+      );
+    });
+    try {
+      const answer = await Promise.race([
+        deps.service.who({
+          tokenHash: hashToken(question.token),
+          client: question.client,
+        }),
+        late,
+      ]);
+      return Response.json(answer);
+    } catch (error) {
+      deps.logger.warn("Egress identity question not answered", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return unavailable("The token's attempt could not be read");
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   return async (request) => {
     if (request.method !== "POST") {
       return problem(405, "BAD_REQUEST", "POST only");
@@ -169,11 +214,13 @@ export function createEgressForwardHandler(deps: {
     }
     const start = startSchema.safeParse(body);
     if (start.success) return answerStart(start.data);
+    const who = whoSchema.safeParse(body);
+    if (who.success) return answerWho(who.data);
     const parsed = questionSchema.safeParse(body);
     if (!parsed.success) {
       return problem(400, "BAD_REQUEST", "Not a forward question");
     }
-    const { token, host, port, client } = parsed.data;
+    const { token, host, port, client, features } = parsed.data;
     const started = performance.now();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<never>((_, reject) => {
@@ -189,6 +236,7 @@ export function createEgressForwardHandler(deps: {
           host,
           port,
           client,
+          entryRules: features?.includes("entry-rules") === true,
         }),
         late,
       ]);
@@ -226,8 +274,9 @@ export function createEgressForwardHandler(deps: {
 }
 
 /**
- * The authorizer's listener with the proxy's two reports taken off the
- * front: a refused destination, and the question about one off its lists.
+ * The authorizer's listener with the proxy's own asks taken off the front:
+ * a refused destination, the question about one off its lists, and a leaf
+ * certificate for a host it inspects.
  */
 export function routeEgressReports(
   deps: {
@@ -236,6 +285,8 @@ export function routeEgressReports(
     token: string;
     installationHosts: () => Promise<readonly string[] | null>;
     listed: WorkspaceMcpHosts | null;
+    /** Left out, this process's master key (`egressCaStoreOf`). */
+    secretKey?: SecretKey | undefined;
   },
   rest: (request: Request) => Promise<Response>,
 ): (request: Request) => Promise<Response> {
@@ -260,11 +311,18 @@ export function routeEgressReports(
     logger,
     token,
   });
+  const authorities = egressCaStoreOf(db, deps.secretKey);
+  const leaf = createEgressLeafHandler({
+    sign: (input) => signEgressLeaf(authorities, input),
+    logger,
+    token,
+  });
   return routeEgressDenials(
     createEgressDenialHandler({ record, logger, token }),
-    (request) =>
-      new URL(request.url).pathname === EGRESS_FORWARD_PATH
-        ? forward(request)
-        : rest(request),
+    (request) => {
+      const { pathname } = new URL(request.url);
+      if (pathname === EGRESS_FORWARD_PATH) return forward(request);
+      return pathname === EGRESS_LEAF_PATH ? leaf(request) : rest(request);
+    },
   );
 }

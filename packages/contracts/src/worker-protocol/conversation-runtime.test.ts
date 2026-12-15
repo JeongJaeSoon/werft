@@ -1,15 +1,26 @@
 import { describe, expect, test } from "bun:test";
+import {
+  CONVERSATION_REPOSITORY_READ_REFUSAL_VALUES,
+  CONVERSATION_REPOSITORY_READ_TOOL_VALUES,
+  conversationRepositoryReadSchema,
+} from "../conversations/repository-reads.ts";
 import { CONVERSATION_TURN_DECISION_VALUES } from "../domain/conversation.ts";
 import {
   CONVERSATION_DECISION_TOOL_NAMES,
   CONVERSATION_PROPOSAL_EVIDENCE_MAX,
+  CONVERSATION_READ_TOOL_REFUSAL_VALUES,
   CONVERSATION_RUNTIME_ROUTES,
   CONVERSATION_TURN_BEAT_LEASE_MS,
   CONVERSATION_TURN_LEASE_MS,
+  CONVERSATION_TURN_REPOSITORY_READ_TOOLS,
+  CONVERSATION_TURN_TAKES,
   conversationDecisionSchema,
   conversationDecisionTools,
   conversationHeartbeatRequestSchema,
   conversationNextTurnRequestSchema,
+  conversationReadToolRequestSchema,
+  conversationReadToolResponseSchema,
+  conversationRepositoryReadTools,
   conversationRuntimeTurnSchema,
 } from "./conversation-runtime.ts";
 
@@ -165,7 +176,49 @@ describe("what a runtime says it knows when it asks for a turn", () => {
       }).known_decision_tools,
     ).toEqual(["reply", "later_tool"]);
   });
+
+  test("a runtime from before the field names no turn field it takes, and a later runtime's name is no error", () => {
+    expect(
+      conversationNextTurnRequestSchema.parse(request).takes,
+    ).toBeUndefined();
+    expect(
+      conversationNextTurnRequestSchema.parse({
+        ...request,
+        takes: [...CONVERSATION_TURN_TAKES, "later_field"],
+      }).takes,
+    ).toEqual(["reads_first", "repository_read_tools", "later_field"]);
+    for (const takes of ["reads_first", [""], [7]]) {
+      expect(
+        conversationNextTurnRequestSchema.safeParse({ ...request, takes })
+          .success,
+      ).toBe(false);
+    }
+  });
 });
+
+const turn = {
+  turn_id: crypto.randomUUID(),
+  lease_id: crypto.randomUUID(),
+  lease_expires_at: "2026-11-24T00:02:30.000Z",
+  scope: {
+    workspace_id: crypto.randomUUID(),
+    agent_id: crypto.randomUUID(),
+    conversation_id: crypto.randomUUID(),
+    topic_id: crypto.randomUUID(),
+  },
+  model: "claude-haiku-5",
+  provider: {
+    kind: "anthropic",
+    endpoint: "https://api.anthropic.com",
+    auth: {
+      kind: "egress_token",
+      token: ["wec", "one-call-token"].join("_"),
+    },
+  },
+  call: { max_tokens: 2_048 },
+  input: { id: crypto.randomUUID(), text: "hello" },
+  fresh_input: { id: crypto.randomUUID(), text: "assembled: hello" },
+};
 
 describe("a runtime's beat for the leases it holds", () => {
   const lease = () => ({
@@ -222,29 +275,6 @@ describe("a runtime's beat for the leases it holds", () => {
 });
 
 describe("the memory folder a conversation turn carries", () => {
-  const turn = {
-    turn_id: crypto.randomUUID(),
-    lease_id: crypto.randomUUID(),
-    lease_expires_at: "2026-11-24T00:02:30.000Z",
-    scope: {
-      workspace_id: crypto.randomUUID(),
-      agent_id: crypto.randomUUID(),
-      conversation_id: crypto.randomUUID(),
-      topic_id: crypto.randomUUID(),
-    },
-    model: "claude-haiku-5",
-    provider: {
-      kind: "anthropic",
-      endpoint: "https://api.anthropic.com",
-      auth: {
-        kind: "egress_token",
-        token: ["wec", "one-call-token"].join("_"),
-      },
-    },
-    call: { max_tokens: 2_048 },
-    input: { id: crypto.randomUUID(), text: "hello" },
-    fresh_input: { id: crypto.randomUUID(), text: "assembled: hello" },
-  };
   const file = { path: "notes/a.md", body: "a\n" };
 
   test("a turn without it parses, and one with it keeps path and body alone", () => {
@@ -275,5 +305,240 @@ describe("the memory folder a conversation turn carries", () => {
         conversationRuntimeTurnSchema.parse({ ...turn, memory }),
       ).toThrow();
     }
+  });
+});
+
+describe("the earlier reads a conversation turn carries", () => {
+  test("every field a runtime may say it takes is one a turn may leave out", () => {
+    for (const field of CONVERSATION_TURN_TAKES) {
+      expect(
+        conversationRuntimeTurnSchema.shape[field].safeParse(undefined),
+      ).toEqual({ success: true, data: undefined });
+    }
+  });
+
+  test("a turn names the read tools an earlier try used, in order; a first try names none, and an empty list is no turn", () => {
+    expect(conversationRuntimeTurnSchema.parse(turn)).not.toHaveProperty(
+      "reads_first",
+    );
+    const names = ["read_thread", "read_turns", "later_read"];
+    expect(
+      conversationRuntimeTurnSchema.parse({ ...turn, reads_first: names })
+        .reads_first,
+    ).toEqual(names);
+    for (const reads_first of [[], [""], "read_thread", [{ tool: "x" }]]) {
+      expect(
+        conversationRuntimeTurnSchema.safeParse({ ...turn, reads_first })
+          .success,
+      ).toBe(false);
+    }
+  });
+});
+
+describe("the repository read tools a conversation turn carries", () => {
+  test("the agent's own turn in a channel is given the five served now, and no other turn any", () => {
+    expect(conversationRepositoryReadTools("agent", "channel")).toEqual([
+      "list_repositories",
+      "read_repository_tree",
+      "read_repository_file",
+      "read_pull_request",
+      "read_ci_status",
+    ]);
+    expect(conversationRepositoryReadTools("agent", "dm")).toEqual([]);
+    for (const kind of [
+      "user",
+      "slack_user",
+      "operator",
+      "slack_bot",
+      "routine",
+      "",
+      "toString",
+    ]) {
+      expect(conversationRepositoryReadTools(kind, "channel")).toEqual([]);
+    }
+  });
+
+  test("a turn from a control host before the field has none, and one with it names them as plain names", () => {
+    expect(conversationRuntimeTurnSchema.parse(turn)).not.toHaveProperty(
+      "repository_read_tools",
+    );
+    // By name, not by this release's list: a later control host's tool is
+    // no error to a runtime that does not know it.
+    const names = ["read_repository_file", "read_ci_log", "later_tool"];
+    expect(
+      conversationRuntimeTurnSchema.parse({
+        ...turn,
+        repository_read_tools: names,
+      }).repository_read_tools,
+    ).toEqual(names);
+    for (const repository_read_tools of [[], [""], "read_ci_log", [7]]) {
+      expect(
+        conversationRuntimeTurnSchema.safeParse({
+          ...turn,
+          repository_read_tools,
+        }).success,
+      ).toBe(false);
+    }
+  });
+
+  test("a runtime says it takes them by the field's name, which a control host before the field passes over", () => {
+    expect(CONVERSATION_TURN_TAKES).toEqual([
+      "reads_first",
+      "repository_read_tools",
+    ]);
+  });
+});
+
+describe("a read tool call", () => {
+  const lease = () => ({
+    runtime_id: crypto.randomUUID(),
+    turn_id: crypto.randomUUID(),
+    lease_id: crypto.randomUUID(),
+  });
+  const commit = Array.from(
+    crypto.getRandomValues(new Uint8Array(20)),
+    (byte) => byte.toString(16).padStart(2, "0"),
+  ).join("");
+  const parses = (body: Record<string, unknown>) =>
+    conversationReadToolRequestSchema.safeParse({ ...lease(), ...body })
+      .success;
+
+  test("one of the five read tools takes no argument, as a runtime before repository reads sends it", () => {
+    for (const tool of [
+      "read_thread",
+      "read_channel_summary",
+      "read_turns",
+      "list_open_tasks",
+      "read_task_progress",
+    ]) {
+      expect(parses({ tool })).toBe(true);
+      expect(parses({ tool, args: {} })).toBe(false);
+    }
+  });
+
+  test("a repository read names one of the five served tools, by an enum, and carries an object of arguments", () => {
+    for (const tool of [
+      "list_repositories",
+      "read_repository_tree",
+      "read_repository_file",
+      "read_pull_request",
+      "read_ci_status",
+    ]) {
+      expect(parses({ tool, args: {} })).toBe(true);
+      expect(parses({ tool, args: { repository: "web" } })).toBe(true);
+      // No arguments, arguments that are no object, or a field beside them.
+      expect(parses({ tool })).toBe(false);
+      expect(parses({ tool, args: "web" })).toBe(false);
+      expect(parses({ tool, args: ["web"] })).toBe(false);
+      expect(parses({ tool, args: null })).toBe(false);
+      expect(parses({ tool, args: {}, repository: "web" })).toBe(false);
+    }
+  });
+
+  test("a tool not served, or a name every object has, is no call whatever it carries", () => {
+    for (const tool of [
+      // Not served yet.
+      "read_ci_log",
+      "toString",
+      "__proto__",
+      "constructor",
+      "later_tool",
+      "",
+    ]) {
+      expect(parses({ tool, args: {} })).toBe(false);
+      expect(parses({ tool })).toBe(false);
+    }
+  });
+
+  test("the tools the protocol names are the ones the conversations contract serves, in the same order", () => {
+    const FIVE: string[] = [
+      "list_repositories",
+      "read_repository_tree",
+      "read_repository_file",
+      "read_pull_request",
+      "read_ci_status",
+    ];
+    expect<string[]>([...CONVERSATION_TURN_REPOSITORY_READ_TOOLS]).toEqual(
+      FIVE,
+    );
+    expect<string[]>(
+      conversationRepositoryReadSchema.options.map(
+        (option) => option.shape.tool.value,
+      ),
+    ).toEqual(FIVE);
+    expect(conversationRepositoryReadTools("agent", "channel")).toEqual(FIVE);
+    // Each is a tool of the contract, and the one not served is the CI log.
+    expect(
+      CONVERSATION_REPOSITORY_READ_TOOL_VALUES.filter(
+        (tool) => !FIVE.includes(tool),
+      ),
+    ).toEqual(["read_ci_log"]);
+    // What the contract takes of each, the protocol's call takes too.
+    for (const read of [
+      { tool: "list_repositories", args: {} },
+      { tool: "read_repository_tree", args: { repository: "web" } },
+      {
+        tool: "read_repository_file",
+        args: { repository: "web", path: "src/a.ts", from_line: 40 },
+      },
+      { tool: "read_pull_request", args: { repository: "web", number: 7 } },
+      {
+        tool: "read_ci_status",
+        args: { repository: "web", pull_request_number: 7 },
+      },
+      {
+        tool: "read_ci_status",
+        args: { repository: "web", commit_sha: commit },
+      },
+    ]) {
+      expect(conversationRepositoryReadSchema.safeParse(read).success).toBe(
+        true,
+      );
+      expect(parses(read)).toBe(true);
+    }
+  });
+
+  test("the reasons its answer refuses with are a read tool's and every one a repository read gives, and no other", () => {
+    const refused = conversationReadToolResponseSchema.options[1];
+    expect([...refused.shape.reason.options].sort()).toEqual(
+      [
+        ...new Set([
+          ...CONVERSATION_READ_TOOL_REFUSAL_VALUES,
+          ...CONVERSATION_REPOSITORY_READ_REFUSAL_VALUES,
+        ]),
+      ].sort(),
+    );
+  });
+
+  test("its answer refuses with a read tool's reason or a repository read's", () => {
+    for (const reason of [
+      "tool_call_limit",
+      "thread_read_limit",
+      "not_channel_member",
+      "external_shared_channel",
+      "unavailable",
+      "tool_not_allowed",
+      "channel_not_bound",
+      "audience_unconfirmed",
+      "private_repository",
+      "blocked_path",
+      "repository_not_allowed",
+      "github_disabled",
+      "ci_read_disabled",
+      "not_found",
+    ]) {
+      expect(
+        conversationReadToolResponseSchema.safeParse({
+          outcome: "refused",
+          reason,
+        }).success,
+      ).toBe(true);
+    }
+    expect(
+      conversationReadToolResponseSchema.safeParse({
+        outcome: "refused",
+        reason: "unknown_task",
+      }).success,
+    ).toBe(false);
   });
 });

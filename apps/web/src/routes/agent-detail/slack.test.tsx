@@ -4081,6 +4081,7 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
           { reason: "rate_limited", count: 1 },
         ],
         unlistened_dropped: 0,
+        unjudged_dropped: 0,
       },
     ],
     recent: [
@@ -4189,6 +4190,7 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
       "판단 수",
       "미룸",
       "듣기 끔으로 지움(누적)",
+      "판단 없이 지움(누적)",
       "끼어들기 비율",
       "이유 코드",
     ]);
@@ -4230,6 +4232,27 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
       "듣기 끔으로 지움(누적)5",
       "듣기 끔으로 지움(누적)0",
     ]);
+  });
+
+  test("each channel's posts removed with no judgment are a column of their own; an api that sends none reads as 0", async () => {
+    const { unjudged_dropped: _, ...older } = JUDGMENTS.channels[0] ?? {};
+    renderAt(DETAIL, {
+      ...routes(APP, true),
+      [`GET ${PATH}/slack/judgments`]: () =>
+        json(200, {
+          ...JUDGMENTS,
+          channels: [
+            { ...JUDGMENTS.channels[0], unjudged_dropped: 7 },
+            { ...older, channel_id: "C456" },
+          ],
+        }),
+    });
+    const table = await screen.findByRole("table", { name: "채널별 판단" });
+    const dropped = within(table)
+      .getAllByRole("row")
+      .slice(1)
+      .map((row) => within(row).getAllByRole("cell")[4]?.textContent);
+    expect(dropped).toEqual(["판단 없이 지움(누적)7", "판단 없이 지움(누적)0"]);
   });
 
   test("the judgments' note names the listening setting, the instructions and the team's monthly budget, with no hourly limit", async () => {
@@ -4504,6 +4527,77 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
     });
     await screen.findByRole("table", { name: "최근 판단" });
     expect(document.body.textContent).not.toContain("작업 제안");
+  });
+
+  test("a line over the tables sets the shadow speaks a day old against later calls, and says reply threads are undercounted", async () => {
+    renderAt(DETAIL, {
+      ...routes(APP, true),
+      [`GET ${PATH}/slack/judgments`]: () =>
+        json(200, {
+          ...JUDGMENTS,
+          shadow_speech: {
+            settled_before: "2026-11-24T00:00:00.000Z",
+            speak: 12,
+            speak_called: 3,
+            quiet_called: 2,
+          },
+        }),
+    });
+    await screen.findByRole("table", { name: "최근 판단" });
+    expect(
+      screen.getByText(
+        "하루 지난 shadow 판단: 말했을 것 12건 · 그중 그 스레드에서 나중에 부름 3건 · 조용히 둔 글에 나중에 부름 2건 · 답글 스레드는 덜 셈",
+      ),
+    ).toBeDefined();
+  });
+
+  test("the shadow line shows for a window where nothing would have spoken but a quiet post was called later", async () => {
+    renderAt(DETAIL, {
+      ...routes(APP, true),
+      [`GET ${PATH}/slack/judgments`]: () =>
+        json(200, {
+          ...JUDGMENTS,
+          shadow_speech: {
+            settled_before: "2026-11-24T00:00:00.000Z",
+            speak: 0,
+            speak_called: 0,
+            quiet_called: 1,
+          },
+        }),
+    });
+    await screen.findByRole("table", { name: "최근 판단" });
+    expect(
+      screen.getByText(
+        "하루 지난 shadow 판단: 말했을 것 0건 · 그중 그 스레드에서 나중에 부름 0건 · 조용히 둔 글에 나중에 부름 1건 · 답글 스레드는 덜 셈",
+      ),
+    ).toBeDefined();
+  });
+
+  test("no shadow line when nothing spoke or was called", async () => {
+    renderAt(DETAIL, {
+      ...routes(APP, true),
+      [`GET ${PATH}/slack/judgments`]: () =>
+        json(200, {
+          ...JUDGMENTS,
+          shadow_speech: {
+            settled_before: "2026-11-24T00:00:00.000Z",
+            speak: 0,
+            speak_called: 0,
+            quiet_called: 0,
+          },
+        }),
+    });
+    await screen.findByRole("table", { name: "최근 판단" });
+    expect(document.body.textContent).not.toContain("shadow 판단");
+  });
+
+  test("no shadow line from an older server, which sends no counts", async () => {
+    renderAt(DETAIL, {
+      ...routes(APP, true),
+      [`GET ${PATH}/slack/judgments`]: () => json(200, JUDGMENTS),
+    });
+    await screen.findByRole("table", { name: "최근 판단" });
+    expect(document.body.textContent).not.toContain("shadow 판단");
   });
 
   test("picking an outcome asks the server for it, alone or with a reason, and keeps both in the URL", async () => {

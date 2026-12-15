@@ -1,0 +1,182 @@
+---
+title: "ストレージの準備（XFS・チェックポイントバケット）"
+description: "作業空間用の XFS project quota と保護契約を満たす checkpoint bucket を準備する"
+pageId: "P06"
+docType: "作業"
+audience: "ストレージ担当者"
+outcome: "作業空間用の XFS project quota と保護契約を満たす checkpoint bucket を準備する"
+---
+
+## 作業内容 [#무엇을-하게-되나]
+
+ストレージ担当者が単一サーバー向けの Docker data-root の XFS `prjquota` と、単一サーバー・Kubernetes 共通で使う S3 互換 checkpoint bucket（既定保護モード `locked` と最小 IAM 権限）を準備します。
+
+Kubernetes では scheduler が XFS quota を検査しないため、Kubernetes 設置では [2. checkpoint bucket の準備](#2-checkpoint-bucket-준비) のみ行います。
+
+## 準備 [#준비물]
+
+| 対象 | 要件 |
+| --- | --- |
+| XFS（単一サーバー） | Linux サーバー（Docker Desktop 非対応）、root 権限、systemd Docker Engine、`xfsprogs`、`rsync`、保守時間 |
+| チェックポイントバケット | bucket 作成権限、費用承認、設置ごとに専用 bucket 1 つ、復元訓練用の空 bucket 別途 1 つ |
+
+単一サーバー用スクリプト（`scripts/prepare-xfs.sh`）は [リリースバンドル](/run-server/self-hosting/single-server#릴리스-번들로-받기) またはリポジトリ checkout に含まれます。AWS 以外の S3 互換ストレージは [共通 object store 保護](/run-server/self-hosting/reference/storage#공통-object-store-보호) と条件付き書き込み・legal hold・version 読み取り/削除に対応している必要があり、Compose の `TEST_OPS_OBJECT_STORE=s3` 経路は AWS endpoint のみを受け付けます。
+
+```bash
+sudo apt-get install -y xfsprogs rsync
+```
+
+## 手順 [#단계]
+
+### 1. XFS ディスクの準備（単一サーバー） [#1-xfs-디스크-준비-단일-서버]
+
+1. Docker data-root の現在のファイルシステムと quota 対応を確認します。すでに XFS・`prjquota` が有効で probe が成功する場合は XFS 手順を省略します。
+
+```bash
+findmnt -no FSTYPE,OPTIONS -T "$(docker info -f '{{.DockerRootDir}}')"
+P="quota-probe-$(date +%s)"; docker volume create --driver local --opt size=64m "$P" && docker volume rm "$P"
+```
+
+2. バンドルディレクトリで `--dry-run` を実行して事前検査を行います。ホストは変更せず、root 権限・`mkfs.xfs`・`rsync`・`findmnt`、systemd Docker（live-restore 無効、`/var/lib/docker` が通常ディレクトリ）、既存の `/var/lib/docker.xfs.img`・`/var/lib/docker.old`・`/etc/fstab.before-prepare-xfs` 不在、`/var/lib` の空き容量、一時 512M XFS loop 試用 mount を確認します。
+
+```bash
+sudo bash scripts/prepare-xfs.sh --dry-run
+```
+
+3. 事前検査が通ったらディスク準備を実行します。既定サイズは 60G sparse イメージ（`/var/lib/docker.xfs.img`）で、`--size 100G` のように整数 GB で変更できます。Docker 29 以降で既定の containerd image store を使う場合、イメージ層は `/var/lib/containerd` に積まれるため空き容量を別途確認します。
+
+```bash
+sudo bash scripts/prepare-xfs.sh
+```
+
+スクリプトは Docker 停止 → `/var/lib/docker` を `/var/lib/docker.old` へ移動 → XFS イメージ作成・`loop,prjquota` mount → `rsync -aHAX` コピー → `/etc/fstab` バックアップ（`/etc/fstab.before-prepare-xfs`）後に下の行を追記・`findmnt --verify`・`systemctl daemon-reload` → Docker 起動 → quota probe の順に進み、失敗した場合は前の手順を逆順に巻き戻します。
+
+```text
+/var/lib/docker.xfs.img /var/lib/docker xfs loop,prjquota 0 0
+```
+
+| 終了コード | 意味 |
+| --- | --- |
+| 0 | 準備完了、またはすでに準備済みで変更なし |
+| 1 | 事前検査で拒否（変更なし） |
+| 2 | 引数エラー |
+| 3 | 手順失敗後にすべて巻き戻し済み（元の data-root で Docker 再起動済み） |
+| 4 | 手順失敗後に巻き戻しが一部失敗（Docker 停止のまま） |
+
+#### XFS project quota を手動で有効にする [#xfs-project-quota를-직접-켜기]
+
+Docker data-root 専用の XFS ディスクやパーティションがすでにある場合は mount オプションのみ有効にします。`prjquota`（`pquota`）は `mount -o remount` では有効にならず再起動が必要です。LocalStack 試用設置では再起動前に [計画再起動手順](/run-server/self-hosting/try-locally#자주-막히는-곳) で `backup --stop` を済ませ、再起動後に `reseed` を使います。
+
+1. mount ポイント・デバイス・UUID を確認します。ファイルシステムが `xfs` でなければ中止します。
+
+```bash
+DATA="$(docker info -f '{{.DockerRootDir}}')"
+findmnt -no TARGET,SOURCE,FSTYPE -T "$DATA"
+sudo blkid -s UUID -o value "$(findmnt -no SOURCE -T "$DATA")"
+```
+
+2. mount ポイントがルート（`/`）ならカーネル起動引数に `rootflags=prjquota` を追加して再起動します。ルート以外なら `/etc/fstab` をバックアップし、既存行のオプションに `prjquota` を加えるか下の行を追記します。
+
+```bash
+sudo cp -n -p /etc/fstab /etc/fstab.before-prjquota
+```
+
+```text
+UUID=<filesystem-uuid> /var/lib/docker xfs defaults,prjquota 0 0
+```
+
+3. `findmnt --verify` にエラーがない場合のみ再起動します。
+
+```bash
+sudo findmnt --verify && sudo reboot
+```
+
+#### Werft が quota を検出する仕組み [#werft가-quota를-검사하는-방식]
+
+`EXECUTION_WORKSPACE_QUOTA=on` の場合、scheduler は `local` ドライバの `size` オプション付き probe volume（`ap-quota-probe-` 接頭辞）を作成し、`SYS_ADMIN`・`MKNOD` capability を持つ helper コンテナで XFS mount・`xfs_io` project・`xfs_quota` inode 上限を検証します。失敗すると worker を起動せず停止し、計測モードへ自動切替はしません。
+
+運用者が試用設置で `EXECUTION_WORKSPACE_QUOTA=off` を明示した場合のみ、worker が最短 1 分間隔で作業空間を計測します。ディスク準備後は値を `on` に変えて `scripts/test-ops.sh start`（LocalStack 再起動後は `reseed`）で反映し、`off` で作った workspace は [Docker ホスト保守](/run-server/self-hosting/docker-host-maintenance) で移行します。
+
+### 2. checkpoint bucket の準備 [#2-checkpoint-bucket-준비]
+
+すべての object store は次の共通契約を満たす必要があります。
+
+- versioning、Object Lock、既定 SSE-S3（`AES256`）を有効にする。
+- public access をすべてブロックする。
+- 既定 retention や object version を期限切れにする lifecycle ルールを置かない（組織ポリシーから除外）。
+- 運用資格情報に bucket 作成権限を付与しない。
+
+1. グローバルに一意な `BUCKET` 名で AWS S3 bucket を作成し、暗号化とパブリックアクセス遮断を設定します。Object Lock を有効にすると versioning も有効になります。
+
+```bash
+BUCKET=<unique-bucket>
+AWS_REGION=ap-northeast-1
+aws s3api create-bucket --bucket "$BUCKET" --region "$AWS_REGION" \
+  --create-bucket-configuration "LocationConstraint=$AWS_REGION" \
+  --object-lock-enabled-for-bucket
+aws s3api put-bucket-encryption --bucket "$BUCKET" --server-side-encryption-configuration \
+  '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"}}]}'
+aws s3api put-public-access-block --bucket "$BUCKET" --public-access-block-configuration \
+  BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+```
+
+2. API・maintenance コンテナ用の IAM ユーザー（または EKS IRSA role）に、この設置 bucket と訓練 bucket（`<bucket>-drill-*`）ARN 範囲で下の最小権限のみ付与します。`s3:DeleteObject` と bucket 作成権限は付与しません。
+
+| 範囲 | 許可アクション |
+| --- | --- |
+| Bucket | `s3:ListBucket`, `s3:ListBucketVersions`, `s3:GetBucketVersioning`, `s3:GetBucketObjectLockConfiguration`, `s3:GetEncryptionConfiguration` |
+| Object | `s3:PutObject`, `s3:GetObject`, `s3:GetObjectVersion`, `s3:GetObjectLegalHold`, `s3:PutObjectLegalHold`, `s3:DeleteObjectVersion` |
+
+認証情報は API、maintenance、reconciler コンテナにだけ渡します。reconciler は 1 つのセッションの checkpoint を bucket の中で新しいセッションの場所へコピーし、コピーに legal hold をかけます。role ごとに IAM ポリシーを分ける設置では、reconciler にはオブジェクトの `s3:GetObject`、`s3:GetObjectVersion`、`s3:PutObject`、`s3:PutObjectLegalHold` と、bucket の `s3:ListBucket` だけを付与します。version の削除と hold の解除はしません。`s3:ListBucket` がないと、S3 は存在しないオブジェクトに 404 ではなく 403 を返し、コピーが止まります。
+
+3. worker には AWS key を渡しません。worker のリクエストは API がセッション範囲で署名して egress proxy を通るため、`EGRESS_CREDENTIAL_ALLOWLIST` に bucket endpoint（ドットを含む bucket は path-style endpoint）を入れる際は provider・パッケージ registry・Git ホストを含めた一覧全体を書きます。
+
+#### 保護モードと起動検査 [#보호-모드와-기동-검사]
+
+API は `S3_BUCKET` と `AWS_REGION`（任意で `AWS_ENDPOINT_URL`）がなければ起動しません。
+
+- **資格情報**: `AWS_ACCESS_KEY_ID`・`AWS_SECRET_ACCESS_KEY` は両方指定するか両方省略します。両方省略すると AWS SDK 既定 credential chain（例：EKS IRSA、chart `secrets.objectStoreKeys: false`）を使います。
+- **保護モード（`CHECKPOINT_OBJECT_PROTECTION`）**: 既定は `locked` です。versioning 無効の bucket は `unversioned` を明示すれば起動しますが、hold・GC・セッションイベント保管が動かず復元時の digest 不一致でのみ破損を検知します。`unversioned` から `locked` へ変えると既存 checkpoint は初回復元時に再ハッシュして hold を掛けます。
+- **object store 無効化**: `CHECKPOINT_OBJECT_STORE=disabled` では全 checkpoint が拒否され、worker に `409 CHECKPOINT_UNAVAILABLE` が返ります。
+- **暗号化検査**: 起動時に既定暗号化が `AES256` でなければ（`aws:kms` 含む）起動を拒否します。SSE-KMS は非対応で、別設定で起動する場合は `CHECKPOINT_OBJECT_ENCRYPTION_CHECK=warn` を明示します。
+
+#### 空になった bucket [#비워진-bucket]
+
+DB に未回収 checkpoint 行があるのに bucket に object version が 1 つもない場合（delete marker のみ残る場合含む）、API は起動を拒否します。未回収 checkpoint がある間は bucket を変更しないでください。
+
+例外は `INSTALLATION_PROFILE=test`（chart `config.installation.profile: test`）かつ `AWS_ENDPOINT_URL` の先頭ホスト部が `localstack` の試用設置で `CHECKPOINT_OBJECTS_LOST=forget`（chart `config.checkpoints.objectsLost: forget`）を指定した場合のみです。この場合、API は失われた checkpoint を放棄して起動し、影響を受けた未終了セッションは `recovery_required` になり、`/readyz` の `detail.checkpoints_forgotten_on_boot` とコンソールバナーに件数が表示されます。
+
+checkpoint のバイト数は実行設定のストレージ上限に含まれません。`locked` では GC が hold を解除して削除するまで減らないため、週次 checkpoint GC と bucket サイズをあわせて監視します。
+
+## 確認 [#확인]
+
+### XFS の確認 [#켜졌는지-확인하기]
+
+```bash
+DATA="$(docker info -f '{{.DockerRootDir}}')"
+findmnt -no TARGET,FSTYPE,OPTIONS -T "$DATA"
+sudo xfs_quota -x -c 'state -p' "$(findmnt -no TARGET -T "$DATA")"
+P="quota-probe-$(date +%s)-$$"; docker volume create --driver local --opt size=64m "$P" && docker volume rm "$P"
+```
+
+`findmnt` に `xfs` と `prjquota`、`xfs_quota` の Project quota で Accounting・Enforcement ともに `ON` が出て、probe volume 名が 2 回表示されることを確認します。空き容量は `df -h`、`df -i`、`xfs_quota -x -c 'report -p'` で確認します。
+
+### チェックポイントバケットの確認 [#체크포인트-버킷-확인]
+
+単一サーバーでは [単一サーバーの手順 4](/run-server/self-hosting/single-server#4-s3를-명시해-검사설치) の `TEST_OPS_OBJECT_STORE=s3` preflight で scratch object の put → hold → 確認/version 読み取り → hold 解除 → version 削除の往復が成功する必要があります。API 起動検査だけでは書き込み・hold・削除権限を証明できません。
+
+## よくある問題 [#자주-막히는-곳]
+
+- **`already exists` 拒否（`prepare-xfs.sh`）**: 前回残った `/var/lib/docker.xfs.img`・`/var/lib/docker.old`・`/etc/fstab.before-prepare-xfs` を確認します。`/var/lib/docker.old` は原本のため削除せず先に復元し、原本へ戻し終えた後にのみ `sudo rm -f /var/lib/docker.xfs.img /etc/fstab.before-prepare-xfs` で片付けます。
+- **`the trial XFS loop mount` 拒否**: ホストが loop デバイスまたは XFS `prjquota` に非対応です。別サーバーを使うか専用 XFS ディスクを接続します。
+- **終了コード 4（`prepare-xfs.sh`）**: Docker は停止状態のまま残ります。空の data-root で起動せず、出力された状態に従い下の巻き戻しを先に終えます。
+- **既定 retention・暗号化・allowlist エラー**: 既定 retention は scratch 削除と GC を妨げ、暗号化（`AES256`）・versioning・Object Lock のいずれかが欠けると API が起動を拒否します。allowlist endpoint が合わないと worker が checkpoint を保存できません。
+
+## 元に戻す [#되돌리기]
+
+- **XFS**: 新しい XFS 上で作成したデータは `/var/lib/docker.old` にないため必要なら先にバックアップします。Docker と socket を止め、新しい XFS を unmount して `/etc/fstab` を `/etc/fstab.before-prepare-xfs` から復元し、`sudo systemctl daemon-reload` を実行します。元のディレクトリがあったサーバーでは空の mount ポイントを `sudo rmdir /var/lib/docker` で消し、`sudo mv /var/lib/docker.old /var/lib/docker` で戻してから Docker を起動します。
+- **チェックポイントバケット**: 既存の本番 bucket を削除したり hold を一括解除したりしないでください。新規作成した空の試用 bucket のみ、object version と delete marker がないことを確認して削除します。保存データがある場合は先に [バックアップと復元](/run-server/self-hosting/backup-and-restore) を行います。
+
+## 次に読む [#다음에-읽을-곳]
+
+[本番用単一サーバー設置](/run-server/self-hosting/single-server)、[Kubernetes 設置](/run-server/self-hosting/kubernetes)、[ストレージと上限](/run-server/self-hosting/reference/storage)。

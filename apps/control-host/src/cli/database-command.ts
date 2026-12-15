@@ -1,7 +1,8 @@
 import type { Database } from "@werft-ai/db";
-import { createLogger } from "@werft-ai/observability";
-import { messageOf } from "@werft-ai/platform";
+import { createLogger, setLogIdentity } from "@werft-ai/observability";
+import { messageOf, UsageError } from "@werft-ai/platform";
 import { openJobDatabase, withJobDatabase } from "../job-database.ts";
+import { LOG_SERVICES } from "../role-start.ts";
 
 /** What a command that opens its own database is handed; tests hand their own. */
 export type DatabaseCommandIo = {
@@ -16,7 +17,7 @@ export type DatabaseCommandIo = {
 /**
  * A command that reads its arguments, opens the database and prints one line
  * of JSON. Each line it writes to stderr starts with `name: `; an error other
- * than `usageError` is named by its class alone. Returns the exit code.
+ * than a `UsageError` is named by its class alone. Returns the exit code.
  */
 export async function runDatabaseCommand<C>(
   argv: string[],
@@ -24,7 +25,6 @@ export async function runDatabaseCommand<C>(
   command: {
     name: string;
     exit: { usage: number; unexpected: number };
-    usageError: abstract new (...args: never[]) => Error;
     parse: (argv: string[]) => C;
     run: (command: C, db: Database) => Promise<{ exit: number; line: unknown }>;
   },
@@ -48,7 +48,7 @@ export async function runDatabaseCommand<C>(
       await database.close();
     }
   } catch (error) {
-    if (error instanceof command.usageError) {
+    if (error instanceof UsageError) {
       return fail(command.exit.usage, error.message);
     }
     return fail(
@@ -67,6 +67,7 @@ export async function runIoCommand<E extends object = object>(
   main: (argv: string[], io: DatabaseCommandIo & E) => Promise<number>,
   extra?: E,
 ): Promise<void> {
+  setLogIdentity({ service: LOG_SERVICES.cli });
   process.exitCode = await main(Bun.argv.slice(2), {
     env: process.env,
     out: (line) => console.log(line),
@@ -89,6 +90,7 @@ export async function runParsedDatabaseCommand<C>(
   parse: (argv: string[]) => C,
   work: (command: C, db: Database) => Promise<void>,
 ): Promise<void> {
+  setLogIdentity({ service: LOG_SERVICES.cli });
   let command: C;
   try {
     command = parse(Bun.argv.slice(2));

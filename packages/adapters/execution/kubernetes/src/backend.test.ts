@@ -964,14 +964,20 @@ describe("workspaces", () => {
     expect(mounted.sort()).toEqual([other, own, other].sort());
   });
 
-  test("a young claim is not listed while the age gate is on", async () => {
+  test("a claim made just now is listed with its date; the scheduler judges its age", async () => {
     const api = new FakeKubernetes();
     const backend = new KubernetesBackend(
-      { ...testConfig(NS, INSTALLATION), workspaceGcMinAgeMs: 3_600_000 },
+      testConfig(NS, INSTALLATION),
       api.asClient(),
       testResolver,
     );
-    await backend.ensureExecution(intentFor().intent);
-    expect(await backend.listWorkspaces()).toEqual([]);
+    const { intent } = intentFor();
+    const before = Date.now();
+    await backend.ensureExecution(intent);
+    const listed = await backend.listWorkspaces();
+    expect(listed.map((w) => w.sessionId)).toEqual([intent.sessionId]);
+    expect(listed[0]?.createdAt.getTime()).toBeGreaterThanOrEqual(
+      before - 1_000,
+    );
   });
 });

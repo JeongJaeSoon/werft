@@ -16,6 +16,7 @@ import {
   conversationTurnLeaseIdSchema,
   ENDED_SESSION_STATUSES,
 } from "@werft-ai/contracts";
+import type { ConversationRepositoryReadTool } from "@werft-ai/contracts/repository-reads";
 import {
   conversationTurnLimitReached,
   createConversationReadTools,
@@ -158,6 +159,10 @@ describe("the read tools' store on PostgreSQL", () => {
       leaseMs?: number;
       overflow?: boolean;
       requester?: { kind: string; id: string };
+      /** The input it is a try of, and which try; its own input's first. */
+      tryOf?: { inputId: string; attempt: number };
+      /** The Slack install the turn came through; the fixture's own. */
+      installationId?: string;
     } = {},
   ) {
     const topicId = await topicOf(conversationId);
@@ -174,7 +179,7 @@ describe("the read tools' store on PostgreSQL", () => {
       state: "running",
       requesterKind: options.requester?.kind ?? "user",
       requesterId: options.requester?.id ?? userId,
-      slackInstallationId: installationId,
+      slackInstallationId: options.installationId ?? installationId,
       sources: storedSourceSet({
         direct: options.sources ?? [],
         inherited: [],
@@ -197,7 +202,8 @@ describe("the read tools' store on PostgreSQL", () => {
     await db.execute(sql`
       INSERT INTO conversation_turn_queue (turn_id, input_id, attempt, topic_id,
         state, take_by, take_ms, lease_id, runtime_id, lease_expires_at)
-      VALUES (${turnId}::uuid, ${randomUUID()}::uuid, 1, ${topicId}::uuid,
+      VALUES (${turnId}::uuid, ${options.tryOf?.inputId ?? randomUUID()}::uuid,
+        ${options.tryOf?.attempt ?? 1}, ${topicId}::uuid,
         'leased', now(), 0, ${leaseId}::uuid, ${runtimeId}::uuid,
         now() + make_interval(secs => ${(options.leaseMs ?? 150_000) / 1000}))`);
     return { turnId, leaseId, runtimeId, topicId, conversationId };
@@ -209,7 +215,7 @@ describe("the read tools' store on PostgreSQL", () => {
       leaseId: ConversationTurnLeaseId;
       runtimeId: ConversationRuntimeId;
     },
-    tool: ConversationReadTool = "read_turns",
+    tool: ConversationReadTool | ConversationRepositoryReadTool = "read_turns",
   ) =>
     store().admit({
       turnId: turn.turnId,
@@ -226,6 +232,83 @@ describe("the read tools' store on PostgreSQL", () => {
         .from(conversationTurnPermits)
         .where(eq(conversationTurnPermits.turnId, turnId))
     )[0];
+
+  describe("the read tools an earlier try of a turn's input used", () => {
+    const tryOf = (inputId: string, attempt: number) =>
+      leased(open, { tryOf: { inputId, attempt } });
+    const earlier = (turn: { turnId: ConversationTurnId }) =>
+      store().earlierReads(turn.turnId);
+
+    test("a first try has none; a later one has those of the latest earlier try that read, in the order it first used them", async () => {
+      const inputId = randomUUID();
+      const first = await tryOf(inputId, 1);
+      expect(await earlier(first)).toEqual([]);
+      for (const tool of ["read_turns", "read_thread", "read_turns"] as const) {
+        expect((await admit(first, tool)).outcome).toBe("admitted");
+      }
+      // What it read itself is not an earlier try's.
+      expect(await earlier(first)).toEqual([]);
+
+      // Refused its place: it ran nothing, and holds the number all the same.
+      const second = await tryOf(inputId, 2);
+      expect(await earlier(second)).toEqual(["read_turns", "read_thread"]);
+      const third = await tryOf(inputId, 3);
+      expect(await earlier(third)).toEqual(["read_turns", "read_thread"]);
+      // A decision tool is counted as a call and is no read.
+      expect((await admit(third, "list_open_tasks")).outcome).toBe("admitted");
+      expect(
+        (
+          await store().admit({
+            turnId: third.turnId,
+            leaseId: third.leaseId,
+            runtimeId: third.runtimeId,
+            tool: "reply",
+            now: new Date(),
+          })
+        ).outcome,
+      ).toBe("admitted");
+      const fourth = await tryOf(inputId, 4);
+      expect(await earlier(fourth)).toEqual(["list_open_tasks"]);
+      // Not a later try's, read from an earlier one.
+      expect(await earlier(third)).toEqual(["read_turns", "read_thread"]);
+
+      // Another input's second try, whose first read nothing.
+      const otherInput = randomUUID();
+      await tryOf(otherInput, 1);
+      expect(await earlier(await tryOf(otherInput, 2))).toEqual([]);
+      expect(
+        await store().earlierReads(
+          conversationTurnIdSchema.parse(randomUUID()),
+        ),
+      ).toEqual([]);
+    });
+
+    test("however the earlier try ended, and after its row is forgotten; a permit from before the names were kept has none", async () => {
+      for (const reason of ["lease_expired", "engine_failed", "interrupted"]) {
+        const inputId = randomUUID();
+        const first = await tryOf(inputId, 1);
+        await admit(first, "read_thread");
+        await db.execute(sql`
+          UPDATE conversation_turn_queue
+          SET state = 'ended', ended_at = now(),
+            outcome = ${JSON.stringify({ outcome: "failed", reason })}::jsonb
+          WHERE turn_id = ${first.turnId}::uuid`);
+        const second = await tryOf(inputId, 2);
+        expect(await earlier(second)).toEqual(["read_thread"]);
+
+        await db.execute(sql`
+          UPDATE conversation_turn_queue SET state = 'forgotten', outcome = NULL
+          WHERE turn_id = ${first.turnId}::uuid`);
+        expect(await earlier(second)).toEqual(["read_thread"]);
+
+        await db
+          .update(conversationTurnPermits)
+          .set({ readTools: null })
+          .where(eq(conversationTurnPermits.turnId, first.turnId));
+        expect(await earlier(second)).toEqual([]);
+      }
+    });
+  });
 
   describe("a turn's decision, written as its tool is called", () => {
     const decide = (
@@ -677,6 +760,324 @@ describe("the read tools' store on PostgreSQL", () => {
     );
     await admit(older, "read_turns");
     expect((await permitOf(older.turnId))?.readTools).toBeNull();
+  });
+
+  describe("a repository read's side of the store", () => {
+    // A private channel the agent is bound to and in, on a verified install.
+    const install = randomUUID();
+    const bindingId = randomUUID();
+    const bound = conversationIdSchema.parse(randomUUID());
+    const READY = {
+      status: "ready",
+      revokedAt: null,
+      mode: "on",
+      listen: "free",
+      emergencyStoppedAt: null,
+      emergencyStopReason: null,
+      membership: "joined",
+      externalShared: false,
+      externalSharedAt: null,
+    } as const;
+    const binding = (values: Partial<typeof surfaceBindings.$inferInsert>) =>
+      db
+        .update(surfaceBindings)
+        .set(values)
+        .where(eq(surfaceBindings.id, bindingId));
+    const installation = (
+      values: Partial<typeof slackInstallations.$inferInsert>,
+    ) =>
+      db
+        .update(slackInstallations)
+        .set(values)
+        .where(eq(slackInstallations.id, install));
+
+    beforeAll(async () => {
+      await db.insert(slackInstallations).values({
+        id: install,
+        workspaceId: ws,
+        appId: "A0REPO",
+        teamId: TEAM,
+        botUserId: "U0REPO",
+        status: "verified",
+        verifiedAt: new Date(),
+      });
+      await db.insert(surfaceBindings).values({
+        id: bindingId,
+        workspaceId: ws,
+        agentId,
+        surface: "slack",
+        installationId: install,
+        externalSurfaceId: "C0REPO",
+        surfaceKind: "private_channel",
+        mode: "on",
+        membership: "joined",
+        ceilingActions: [],
+        ceilingDisclosure: "summary",
+      });
+      await db.insert(channelContexts).values({
+        id: randomUUID(),
+        workspaceId: ws,
+        teamId: TEAM,
+        channelId: "C0REPO",
+      });
+      await db.insert(conversations).values({
+        id: bound,
+        workspaceId: ws,
+        agentId,
+        kind: "channel",
+        teamId: TEAM,
+        channelId: "C0REPO",
+      });
+    });
+
+    /** The agent's own turn in the bound channel, as a read is admitted. */
+    async function ownTurn(installationId: string = install) {
+      const turn = await leased(bound, {
+        requester: { kind: "agent", id: agentId },
+        installationId,
+      });
+      const admitted = await admit(turn, "read_repository_file");
+      if (admitted.outcome !== "admitted") throw new Error(admitted.outcome);
+      return admitted.turn;
+    }
+    const bindingNow = async () => store().channelBinding(await ownTurn());
+
+    test("a channel the agent is bound to and in, its install verified, is its binding with what Slack last said of its sharing", async () => {
+      expect(await bindingNow()).toEqual({
+        channelId: "C0REPO",
+        externalShared: false,
+        sharingObservedAt: null,
+      });
+      await binding({
+        externalShared: true,
+        externalSharedAt: new Date("2026-12-15T00:00:00.000Z"),
+      });
+      const shared = await bindingNow();
+      expect({
+        channelId: shared?.channelId,
+        externalShared: shared?.externalShared,
+        sharingObservedAt: shared?.sharingObservedAt?.toISOString(),
+      }).toEqual({
+        channelId: "C0REPO",
+        externalShared: true,
+        sharingObservedAt: "2026-12-15T00:00:00.000Z",
+      });
+      await binding(READY);
+    });
+
+    test("the agent is not bound once it left, the channel is gone or waits for approval, or the binding is revoked", async () => {
+      for (const values of [
+        { status: "left" },
+        { status: "gone" },
+        { status: "pending_approval" },
+        { status: "revoked", revokedAt: new Date() },
+      ] as const) {
+        await binding(values);
+        expect({ ...values, bound: await bindingNow() }).toEqual({
+          ...values,
+          bound: null,
+        });
+        await binding(READY);
+      }
+      expect(await bindingNow()).not.toBeNull();
+    });
+
+    test("the agent is not bound while the channel is off or stopped", async () => {
+      await binding({ mode: "off" });
+      expect(await bindingNow()).toBeNull();
+      await binding({
+        mode: "off",
+        emergencyStoppedAt: new Date(),
+        emergencyStopReason: "incident",
+      });
+      expect(await bindingNow()).toBeNull();
+      await binding(READY);
+      expect(await bindingNow()).not.toBeNull();
+    });
+
+    test("the agent is not bound while its bot awaits an invite, could not join, or was never seen in the channel", async () => {
+      for (const membership of [
+        "awaiting_invite",
+        "config_error",
+        "join_failed",
+        null,
+      ] as const) {
+        await binding({ membership });
+        expect({ membership, bound: await bindingNow() }).toEqual({
+          membership,
+          bound: null,
+        });
+      }
+      await binding(READY);
+      expect(await bindingNow()).not.toBeNull();
+    });
+
+    test("the agent is not bound once its app is uninstalled, or while its install is not verified", async () => {
+      await installation({ status: "revoked", revokedAt: new Date() });
+      expect(await bindingNow()).toBeNull();
+      await installation({ status: "pending", revokedAt: null });
+      expect(await bindingNow()).toBeNull();
+      await installation({ status: "verified" });
+      expect(await bindingNow()).not.toBeNull();
+    });
+
+    test("an agent paused or archived while its turn runs is not bound at the turn's next read (channel_not_bound)", async () => {
+      const turn = await ownTurn();
+      const agentStatus = (status: string) =>
+        db
+          .update(schema.agents)
+          .set({ status })
+          .where(eq(schema.agents.id, agentId));
+      for (const status of ["paused", "archived"]) {
+        await agentStatus(status);
+        expect({ status, bound: await store().channelBinding(turn) }).toEqual({
+          status,
+          bound: null,
+        });
+      }
+      await agentStatus("active");
+      expect(await store().channelBinding(turn)).not.toBeNull();
+    });
+
+    test("a channel archived while the turn runs is not bound at the turn's next read (channel_not_bound)", async () => {
+      const turn = await ownTurn();
+      const channelState = (state: "active" | "archived") =>
+        db
+          .update(conversations)
+          .set({ channelState: state })
+          .where(eq(conversations.id, bound));
+      await channelState("archived");
+      expect(await store().channelBinding(turn)).toBeNull();
+      await channelState("active");
+      expect(await store().channelBinding(turn)).not.toBeNull();
+    });
+
+    test("what the channel listens to does not unbind it", async () => {
+      for (const listen of ["mention", "off"] as const) {
+        await binding({ listen });
+        expect(await bindingNow()).not.toBeNull();
+      }
+      await binding(READY);
+    });
+
+    test("the binding is the turn's own: another install's, another agent's, another channel's, a DM's and a row that is not Slack's are none", async () => {
+      const turn = await ownTurn();
+      expect(await store().channelBinding(turn)).not.toBeNull();
+      // The fixture's other install, which has no binding of this channel.
+      expect(
+        await store().channelBinding(await ownTurn(installationId)),
+      ).toBeNull();
+      expect(
+        await store().channelBinding({ ...turn, installationId: null }),
+      ).toBeNull();
+      expect(
+        await store().channelBinding({ ...turn, agentId: randomUUID() }),
+      ).toBeNull();
+      expect(
+        await store().channelBinding({
+          ...turn,
+          place: {
+            kind: "channel",
+            teamId: TEAM,
+            channelId: "C0OPEN",
+            private: false,
+          },
+        }),
+      ).toBeNull();
+      expect(
+        await store().channelBinding({
+          ...turn,
+          place: { kind: "dm", personUserId: userId },
+        }),
+      ).toBeNull();
+      await db.insert(surfaceBindings).values({
+        id: randomUUID(),
+        workspaceId: ws,
+        agentId,
+        surface: "web",
+        installationId: install,
+        externalSurfaceId: "C0WEB",
+        surfaceKind: "public_channel",
+        mode: "on",
+        membership: "joined",
+        ceilingActions: [],
+        ceilingDisclosure: "summary",
+      });
+      expect(
+        await store().channelBinding({
+          ...turn,
+          place: {
+            kind: "channel",
+            teamId: TEAM,
+            channelId: "C0WEB",
+            private: false,
+          },
+        }),
+      ).toBeNull();
+    });
+
+    test("a repository read tool is counted as a tool call and refused past the twelfth; its name is not kept among the read tools", async () => {
+      const turn = await leased(bound, {
+        requester: { kind: "agent", id: agentId },
+        installationId: install,
+      });
+      const outcomes = [];
+      for (let n = 0; n < 13; n++) {
+        outcomes.push((await admit(turn, "read_repository_file")).outcome);
+      }
+      expect(outcomes.slice(0, 12).every((o) => o === "admitted")).toBe(true);
+      expect(outcomes[12]).toBe("tool_call_limit");
+      expect(await permitOf(turn.turnId)).toMatchObject({
+        toolCalls: 13,
+        readTools: [],
+      });
+
+      const mixed = await leased(bound, {
+        requester: { kind: "agent", id: agentId },
+        installationId: install,
+      });
+      await admit(mixed, "list_repositories");
+      await admit(mixed, "read_turns");
+      await admit(mixed, "read_ci_status");
+      expect(await permitOf(mixed.turnId)).toMatchObject({
+        toolCalls: 3,
+        readTools: ["read_turns"],
+      });
+    });
+
+    test("a place a running turn read is kept; an ended turn keeps none", async () => {
+      const commit = Array.from(
+        crypto.getRandomValues(new Uint8Array(20)),
+        (byte) => byte.toString(16).padStart(2, "0"),
+      ).join("");
+      const place = {
+        kind: "file",
+        repository: "web",
+        path: "src/a.ts",
+        number: null,
+        commit,
+      } as const;
+      const kept = async (turnId: ConversationTurnId) =>
+        rowsOf<{ n: number }>(
+          await db.execute(sql`
+            SELECT count(*)::int AS n FROM conversation_turn_repository_reads
+            WHERE turn_id = ${turnId}::uuid`),
+        )[0]?.n;
+      const turn = await leased(bound);
+      expect(await store().recordRepositoryRead(turn.turnId, place)).toBe(
+        "recorded",
+      );
+      expect(await kept(turn.turnId)).toBe(1);
+      const ended = await leased(bound);
+      await db
+        .update(conversationTurns)
+        .set({ state: "no_decision", endedAt: new Date() })
+        .where(eq(conversationTurns.id, ended.turnId));
+      expect(await store().recordRepositoryRead(ended.turnId, place)).toBe(
+        "turn_ended",
+      );
+      expect(await kept(ended.turnId)).toBe(0);
+    });
   });
 
   // The server's decision tool call, as the runtime makes it: neither a

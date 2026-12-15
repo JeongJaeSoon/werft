@@ -256,6 +256,63 @@ describe("에이전트 상세의 대화 목록", () => {
     expect(plain.textContent).not.toContain("모델을 부르지 못함");
   });
 
+  test("a turn only its call's reserve refused names that cost, not the limit reached; an older api's row keeps the limit's line", async () => {
+    renderAt(TAB, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/members": () =>
+        json(200, memberPage({ items: [owner], next_cursor: null })),
+      [`GET ${TURNS}`]: () =>
+        json(200, {
+          items: [
+            turn(1, {
+              state: "no_decision",
+              decision: null,
+              refusal: "budget",
+              refusal_reserve_cost_usd: "2.867200",
+              models: [],
+            }),
+            turn(2, {
+              state: "no_decision",
+              decision: null,
+              refusal: "budget",
+              refusal_reserve_cost_usd: null,
+              models: [],
+            }),
+            // An api from before the field: it is not there at all.
+            turn(3, {
+              state: "no_decision",
+              decision: null,
+              refusal: "budget",
+              models: [],
+            }),
+          ],
+          next_cursor: null,
+        }),
+    });
+    const list = await table();
+    const rows = await waitFor(() => {
+      const found = within(list).getAllByRole("row").slice(1);
+      expect(found.length).toBe(3);
+      return found;
+    });
+    const [reserve, spent, older] = rows as [
+      HTMLElement,
+      HTMLElement,
+      HTMLElement,
+    ];
+    expect(reserve.textContent).toContain(
+      "이번 호출의 최대 예상 비용($2.87)이 남은 예산 기준을 넘어 모델을 부르지 않음",
+    );
+    expect(reserve.textContent).not.toContain("예산 한도에 닿아");
+    for (const row of [spent, older]) {
+      expect(row.textContent).toContain(
+        "이번 달 예산 한도에 닿아 모델을 부르지 못함",
+      );
+      expect(row.textContent).not.toContain("최대 예상 비용");
+    }
+  });
+
   test("a requester kind this release does not know keeps its row, the requester unknown", async () => {
     renderAt(TAB, {
       ...agentServer().routes,
@@ -473,6 +530,7 @@ describe("대화 턴의 판단 까닭과 상세", () => {
     items: ConversationTurnItem[],
     read: unknown,
     validate: "strict" | "warn" = "strict",
+    more: Record<string, () => Response> = {},
   ) {
     return renderAt(
       TAB,
@@ -483,6 +541,7 @@ describe("대화 턴의 판단 까닭과 상세", () => {
           json(200, memberPage({ items: [owner], next_cursor: null })),
         [`GET ${TURNS}`]: () => json(200, { items, next_cursor: null }),
         [`GET ${TURNS}/${id(1)}`]: () => json(200, read),
+        ...more,
       },
       "ko",
       validate,
@@ -636,6 +695,145 @@ describe("대화 턴의 판단 까닭과 상세", () => {
       .closest("section");
     expect(words?.textContent).toContain("이 오류를 고치는 작업을 열까요?");
     expect(dialog.textContent).not.toContain("에이전트 답");
+  });
+
+  describe("a proposal's [Start]", () => {
+    const proposing = turn(1, { decision: "propose_task" });
+    const proposalId = crypto.randomUUID();
+    const START = `POST /v1/agents/${AGENT_ID}/task-proposals/${proposalId}/start`;
+    const withProposal = (
+      proposal: Record<string, unknown>,
+      over: Record<string, unknown> = {},
+    ) => detail(1, { turn: proposing, proposal, ...over });
+    const open = {
+      id: proposalId,
+      effect: "proposed",
+      state: "open",
+      result: null,
+    };
+
+    async function openDetail() {
+      const user = await setupUser();
+      await user.click(
+        await within(await table()).findByRole("button", {
+          name: /대화 턴 자세히 보기/,
+        }),
+      );
+      const dialog = await screen.findByRole("dialog", { name: "대화 턴" });
+      const part = (
+        await within(dialog).findByRole("heading", { name: "작업 제안" })
+      ).closest("section") as HTMLElement;
+      return { user, part };
+    }
+
+    test("an open one's [Start] presses it, says it started, and reads the turn again, the button gone once it started", async () => {
+      let reads = 0;
+      const { api } = serve([proposing], null, "strict", {
+        [`GET ${TURNS}/${id(1)}`]: () => {
+          reads += 1;
+          return json(
+            200,
+            withProposal(
+              reads === 1
+                ? open
+                : { ...open, state: "started", result: "started" },
+            ),
+          );
+        },
+        [START]: () => json(200, { result: "started", reason: null }),
+      });
+      const { user, part } = await openDetail();
+      await user.click(within(part).getByRole("button", { name: "시작" }));
+
+      await within(part).findByText("작업을 시작했습니다.");
+      await waitFor(() =>
+        expect(within(part).queryByRole("button", { name: "시작" })).toBeNull(),
+      );
+      expect(part.textContent).toContain("시작됨");
+      expect(
+        api.calls.filter((c) => `${c.method} ${c.path}` === START),
+      ).toHaveLength(1);
+      expect(reads).toBe(2);
+    });
+
+    test.each([
+      [{ result: "already_started", reason: null }, "이미 시작되었습니다."],
+      [
+        { result: "expired", reason: null },
+        "만료됨: 기한이 지나 시작하지 않았습니다.",
+      ],
+      [
+        { result: "refused", reason: null },
+        "이 채널에서 작업을 요청할 권한이 없어 시작하지 않았습니다.",
+      ],
+      [{ result: "unavailable", reason: null }, "지금은 시작할 수 없습니다."],
+    ])("a press that did not start says why: %o", async (answer, line) => {
+      serve([proposing], withProposal(open), "strict", {
+        [START]: () => json(200, answer),
+      });
+      const { user, part } = await openDetail();
+      await user.click(within(part).getByRole("button", { name: "시작" }));
+      expect((await within(part).findByRole("status")).textContent).toBe(line);
+    });
+
+    test("a result a later server release added shows as named and does not take the dialog down", async () => {
+      serve(
+        [proposing],
+        withProposal(open),
+        // Production only warns on a value a later release added.
+        "warn",
+        { [START]: () => json(200, { result: "paused", reason: null }) },
+      );
+      const { user, part } = await openDetail();
+      await user.click(within(part).getByRole("button", { name: "시작" }));
+      expect((await within(part).findByRole("status")).textContent).toBe(
+        "paused",
+      );
+      expect(screen.getByRole("dialog", { name: "대화 턴" })).toBeDefined();
+    });
+
+    test("a person with no Slack link is told to link it, with the way there", async () => {
+      serve([proposing], withProposal(open), "strict", {
+        [START]: () => json(200, { result: "refused", reason: "unlinked" }),
+      });
+      const { user, part } = await openDetail();
+      await user.click(within(part).getByRole("button", { name: "시작" }));
+      const status = await within(part).findByRole("status");
+      expect(status.textContent).toContain(
+        "Slack 계정을 연결해야 시작할 수 있습니다.",
+      );
+      expect(within(status).getByRole("link").getAttribute("href")).toBe(
+        "/settings/linked-accounts",
+      );
+    });
+
+    test.each([
+      ["started", "started", "시작됨"],
+      ["expired", "expired", "만료됨"],
+    ])(
+      "a %s one shows no [Start], only where it stands",
+      async (state, result, label) => {
+        serve([proposing], withProposal({ ...open, state, result }));
+        const { part } = await openDetail();
+        expect(part.textContent).toBe(`작업 제안${label}`);
+        expect(within(part).queryByRole("button")).toBeNull();
+      },
+    );
+
+    test("a withheld turn's open proposal shows no [Start]", async () => {
+      const hidden = turn(1, { decision: "propose_task", withheld: true });
+      serve(
+        [hidden],
+        detail(1, {
+          turn: hidden,
+          proposal: open,
+          answer: { body: null, body_state: "withheld" },
+        }),
+      );
+      const { part } = await openDetail();
+      expect(part.textContent).toBe("작업 제안열려 있음");
+      expect(within(part).queryByRole("button")).toBeNull();
+    });
   });
 
   test("a proposal whose effect this screen does not know still shows under the proposal's title, as named", async () => {

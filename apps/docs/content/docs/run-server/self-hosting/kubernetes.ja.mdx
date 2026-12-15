@@ -21,9 +21,9 @@ outcome: "公開 chart で運用サーバーを設置します"
 | S3 互換 object store | versioning・Object Lock・SSE-S3（`AES256`）が有効な bucket |
 | 外部ネットワーク | `ghcr.io` から chart とイメージをログイン不要で pull 可能 |
 
-NetworkPolicy を強制しない CNI では worker の隔離が働きません。既定の保護モード `locked` は上記の bucket 設定を要求し、満たさない場合 api は起動を拒否します。AWS 以外の endpoint を使う場合は `config.aws.endpointUrl` と credential allowlist を併せて設定し、[checkpoint bucket の準備](/run-server/self-hosting/prepare-checkpoint-bucket)と [ストレージと上限](/run-server/self-hosting/reference/storage)を確認します。chart とイメージの選定基準は [配布パッケージ契約](/run-server/self-hosting/reference/packages)にあります。
+NetworkPolicy を強制しない CNI では worker の隔離が働きません。既定の保護モード `locked` は上記の bucket 設定を要求し、満たさない場合 api は起動を拒否します。AWS 以外の endpoint を使う場合は `config.aws.endpointUrl` と credential allowlist を併せて設定し、[checkpoint bucket の準備](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비)と [ストレージと上限](/run-server/self-hosting/reference/storage)を確認します。chart とイメージの選定基準は [配布パッケージ契約](/run-server/self-hosting/reference/packages)にあります。
 
-chart は PostgreSQL・object store・Secret・Git サーバーを作成せず、worker Pod も事前作成しません（scheduler がセッションごとに作成します）。公開イメージは `linux/amd64`・`linux/arm64` のマルチアーキテクチャ index であり、設定文書のリポジトリ URL は worker が egress proxy 経由で到達できる必要があります（kind 試験用 Git サーバーは運用向けではありません）。運用データのない試験クラスタでは [chart 試験用の DB と object store](/run-server/self-hosting/try-chart-dependencies) を使って試験用 DB と object store をまとめて構築できます。
+chart は PostgreSQL・object store・Secret・Git サーバーを作成せず、worker Pod も事前作成しません（scheduler がセッションごとに作成します）。公開イメージは `linux/amd64`・`linux/arm64` のマルチアーキテクチャ index であり、設定文書のリポジトリ URL は worker が egress proxy 経由で到達できる必要があります（kind 試験用 Git サーバーは運用向けではありません）。運用データのない試験クラスタでは [chart 試験用の DB と object store](/run-server/self-hosting/try-locally#3-chart-시험용-db와-object-store) を使って試験用 DB と object store をまとめて構築できます。
 
 以下の例は namespace と release 名がいずれも `werft` の構成です。実行前に `kubectl config current-context` と `KUBECONFIG` が対象クラスタを指しているか確認します。`helm` は `KUBECONFIG`（未設定時は `~/.kube/config`）を読むため、k3s では root シェルで `export KUBECONFIG=/etc/rancher/k3s/k3s.yaml` を指定します。release 名に `werft` を含まない場合 fullname は `<release>-werft` になるため、`-n`・`--namespace`・`deploy/werft-*`・`svc/werft-*` を実際の名前に置き換えます。設置 id は **32 文字以下の小文字 DNS label** で決め、リモート bootstrap 前に [アクセス経路](/run-server/self-hosting/access)も準備します。
 
@@ -71,7 +71,7 @@ config:
   checkpoints:
     bucket: <bucket>
   egress:
-    credentialAllowlist: "api.anthropic.com:443,registry.npmjs.org:443,rubygems.org:443,proxy.golang.org:443,sum.golang.org:443,github.com:443,<bucket>.s3.<region>.amazonaws.com:443"
+    credentialAllowlist: "api.anthropic.com:443,registry.npmjs.org:443,rubygems.org:443,proxy.golang.org:443,sum.golang.org:443,pypi.org:443,files.pythonhosted.org:443,github.com:443,<bucket>.s3.<region>.amazonaws.com:443"
 ```
 
 `config.egress.credentialAllowlist` は既定値を丸ごと置き換えるため、既定の provider・パッケージ registry に加えて Git ホスト（`github.com:443` など）と bucket ホストをすべて列挙します（api と proxy が同じ一覧を読みます）。`config.aws.region` の既定値は `ap-northeast-1` なので別リージョンでは変更します。接続・リポジトリ・MCP サーバー・上限は設置後に Web コンソールから追加します（`bun run settings:k8s import` を使う代替手段には対応バージョンのリポジトリ checkout とホスト Bun・kubectl が必要です）。既定値全体は `helm show values` で確認できます。
@@ -110,7 +110,7 @@ for d in api egress-proxy reconciler scheduler slack; do
 done
 ```
 
-初回設置がイメージ経路や pull 権限エラーで失敗した場合は値を修正して同じコマンドを再実行します。Deployment 作成後に worker イメージを変更した場合はアップグレード検査規則が適用されるため、セッションがなければ [Kubernetes の停止・削除](/run-server/self-hosting/remove-kubernetes)で整理してやり直します。
+初回設置がイメージ経路や pull 権限エラーで失敗した場合は値を修正して同じコマンドを再実行します。Deployment 作成後に worker イメージを変更した場合はアップグレード検査規則が適用されるため、セッションがなければ [Kubernetes の停止・削除](/run-server/self-hosting/stop-and-remove#2-kubernetes-중지와-제거)で整理してやり直します。
 
 3. 任意: 初回セッションの起動待ちを減らすため worker イメージをノードへ事前取得できます（イメージは数百 MB あり、取得済みノードでは再取得されません）。values に `worker.prePull.enabled: true` を設定すると、chart が worker ノード（`worker.nodeSelector`・`worker.tolerations` 対象）ごとに DaemonSet Pod を起動し、設置・アップグレード時に必要な worker イメージをすべて取得します。
 
@@ -210,7 +210,7 @@ curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://<host>/internal
 
 ## 元に戻す [#되돌리기]
 
-前の revision へ自動 rollback はしません。初回設置が失敗した場合は該当 namespace のリソースを確認したうえで [Kubernetes の停止・削除](/run-server/self-hosting/remove-kubernetes)に従い、PVC と bucket の未回収 checkpoint は保持します。手順 5 の port-forward は `sudo systemctl disable --now werft-console.service` で停止して unit ファイルを削除します。
+前の revision へ自動 rollback はしません。初回設置が失敗した場合は該当 namespace のリソースを確認したうえで [Kubernetes の停止・削除](/run-server/self-hosting/stop-and-remove#2-kubernetes-중지와-제거)に従い、PVC と bucket の未回収 checkpoint は保持します。手順 5 の port-forward は `sudo systemctl disable --now werft-console.service` で停止して unit ファイルを削除します。
 
 ## 次に読む [#다음에-읽을-곳]
 
@@ -260,12 +260,12 @@ curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://<host>/internal
 <a id="まず-kind-で試す" />
 <a id="kind에서-먼저-해-보기" />
 
-[kind での試験設置](/run-server/self-hosting/try-kind#무엇을-하게-되나)
+[kind での試験設置](/run-server/self-hosting/try-locally#무엇을-하게-되나)
 
 <a id="upgrade-and-remove" />
 <a id="アップグレードと削除" />
 <a id="업그레이드와-제거" />
 
-[Kubernetes の停止・削除](/run-server/self-hosting/remove-kubernetes#무엇을-하게-되나)
+[Kubernetes の停止・削除](/run-server/self-hosting/stop-and-remove#2-kubernetes-중지와-제거)
 
 </details>

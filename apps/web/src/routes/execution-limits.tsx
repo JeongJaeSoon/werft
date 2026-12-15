@@ -23,6 +23,7 @@ import {
   Skeleton,
   Switch,
   Text,
+  Textarea,
   Link as TextLink,
 } from "@werft-ai/ui";
 import {
@@ -40,21 +41,22 @@ import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
+import {
+  NUMBER_LIMITS,
+  type NumberKey,
+  type NumberLimit,
+  SWITCH_SETTINGS,
+  type SwitchKey,
+  type SwitchSetting,
+} from "./execution-limits-data.ts";
 import { ExecutionNow } from "./execution-now.tsx";
 import { useDeletedCount } from "./session-cleanups.tsx";
 import { SECTIONS } from "./workspace-settings.tsx";
 
 const PERMISSION = "installation.settings.manage";
 
-type NumberKey = Exclude<
-  InstallationConfigKey,
-  | "workspace_enforce"
-  | "session_archive_after_days"
-  | "session_archive_dry_run"
-  | "session_cleanup_after_days"
-  | "turn_yield_enabled"
->;
 type Enforce = InstallationConfig["workspace_enforce"]["value"];
+type ContentMode = InstallationConfig["trace_content_mode"]["value"];
 type DaysEntry = InstallationConfig["session_archive_after_days"];
 /** Only the keys to change. */
 type Patch = {
@@ -65,167 +67,32 @@ type Drafts = Partial<
   Record<
     NumberKey | "session_archive_after_days" | "session_cleanup_after_days",
     string
-  > & {
-    workspace_enforce: Enforce;
-    session_archive_dry_run: boolean;
-    turn_yield_enabled: boolean;
-  }
+  > &
+    Record<SwitchKey, boolean> & {
+      workspace_enforce: Enforce;
+      trace_content_mode: ContentMode;
+      session_archive_dry_run: boolean;
+      turn_yield_enabled: boolean;
+      packages_redirect_hosts: string;
+    }
 >;
 /** One row of the form: a number limit's name, or one of the others. */
-type Row = NumberLimit["name"] | "yield" | "enforce" | "archive" | "cleanup";
+type Row =
+  | NumberLimit["name"]
+  | SwitchSetting["name"]
+  | "yield"
+  | "contentMode"
+  | "enforce"
+  | "archive"
+  | "cleanup"
+  | "redirects";
 /** A control that carries its own error: the archive row has two. */
 type Field = Row | "archiveMode";
 
-export type NumberLimit = {
-  readonly key: NumberKey;
-  /** Its messages, under `limits.<name>.`. */
-  readonly name:
-    | "wait"
-    | "turn"
-    | "stall"
-    | "retries"
-    | "cost"
-    | "tokens"
-    | "share"
-    | "hold"
-    | "longTurn"
-    | "storage"
-    | "checkpoint"
-    | "stopped"
-    | "paused";
-  /** What migrate carried the value in from; none for a key born here. */
-  readonly env: string | undefined;
-  readonly min: number;
-  /** True when min itself is refused. */
-  readonly aboveMin: boolean;
-  readonly max: number;
-  readonly whole: boolean;
-};
-
-// The server's ranges; the web takes contracts as types only, so a test
-// keeps these equal to the contract's.
-export const NUMBER_LIMITS: readonly NumberLimit[] = [
-  {
-    key: "pending_request_ttl_sec",
-    name: "wait",
-    env: "PENDING_REQUEST_TTL_SEC",
-    min: 1,
-    aboveMin: false,
-    max: 604_800,
-    whole: true,
-  },
-  {
-    key: "max_turn_seconds",
-    name: "turn",
-    env: "MAX_TURN_SECONDS",
-    min: 1,
-    aboveMin: false,
-    max: 604_800,
-    whole: true,
-  },
-  {
-    key: "turn_stall_after_sec",
-    name: "stall",
-    env: undefined,
-    min: 60,
-    aboveMin: false,
-    max: 604_800,
-    whole: true,
-  },
-  {
-    key: "provider_max_retries",
-    name: "retries",
-    env: "PROVIDER_MAX_RETRIES",
-    min: 0,
-    aboveMin: false,
-    max: 10,
-    whole: true,
-  },
-  {
-    key: "session_cost_limit_usd",
-    name: "cost",
-    env: "SESSION_COST_LIMIT_USD",
-    min: 0,
-    aboveMin: true,
-    max: 1_000_000,
-    whole: false,
-  },
-  {
-    key: "session_token_limit",
-    name: "tokens",
-    env: "SESSION_TOKEN_LIMIT",
-    min: 0,
-    aboveMin: false,
-    max: Number.MAX_SAFE_INTEGER,
-    whole: true,
-  },
-  {
-    key: "queue_owner_share_percent",
-    name: "share",
-    env: undefined,
-    min: 1,
-    aboveMin: false,
-    max: 100,
-    whole: true,
-  },
-  {
-    key: "queue_slot_hold_sec",
-    name: "hold",
-    env: undefined,
-    min: 0,
-    aboveMin: false,
-    max: 86_400,
-    whole: true,
-  },
-  {
-    key: "queue_long_turn_sec",
-    name: "longTurn",
-    env: undefined,
-    min: 1,
-    aboveMin: false,
-    max: 604_800,
-    whole: true,
-  },
-  {
-    key: "storage_limit_bytes",
-    name: "storage",
-    env: "STORAGE_LIMIT_BYTES",
-    min: 1,
-    aboveMin: false,
-    max: Number.MAX_SAFE_INTEGER,
-    whole: true,
-  },
-  {
-    key: "checkpoint_workspace_limit_bytes",
-    name: "checkpoint",
-    env: undefined,
-    min: 268_435_456,
-    aboveMin: false,
-    max: 1_099_511_627_776,
-    whole: true,
-  },
-  {
-    key: "workspace_stopped_ttl_sec",
-    name: "stopped",
-    env: "EXECUTION_WORKSPACE_STOPPED_TTL_SEC",
-    min: 0,
-    aboveMin: false,
-    max: 315_360_000,
-    whole: true,
-  },
-  {
-    key: "workspace_paused_ttl_sec",
-    name: "paused",
-    env: "EXECUTION_WORKSPACE_PAUSED_TTL_SEC",
-    min: 0,
-    aboveMin: false,
-    max: 315_360_000,
-    whole: true,
-  },
-];
-
 export const ENFORCE_ENV = "WORKSPACE_ENFORCE";
 export const ENFORCE_VALUES: readonly Enforce[] = ["warn", "fail", "off"];
+export const CONTENT_MODE_ENV = "TRACE_CONTENT_MODE";
+export const CONTENT_MODE_VALUES: readonly ContentMode[] = ["full", "metadata"];
 
 /** 0 archives nothing; otherwise a whole number of days in this range. */
 export const ARCHIVE_DAYS = {
@@ -251,6 +118,22 @@ function daysOf(
 
 export const archiveDaysOf = (text: string) => daysOf(ARCHIVE_DAYS, text);
 export const cleanupDaysOf = (text: string) => daysOf(CLEANUP_DAYS, text);
+
+export const REDIRECTS_ENV = "EGRESS_PACKAGES_REDIRECT_ALLOWLIST";
+export const REDIRECT_HOSTS_MAX = 256;
+const HOST_PORT =
+  /^(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?):(\d{1,5})$/;
+
+/** The hosts, one `host:port` a line (or comma), blanks dropped; else null. */
+export function redirectHostsOf(text: string): string[] | null {
+  const hosts = text.split(/[\s,]+/).filter((entry) => entry !== "");
+  if (hosts.length > REDIRECT_HOSTS_MAX) return null;
+  const valid = hosts.every((entry) => {
+    const port = Number(HOST_PORT.exec(entry)?.[1] ?? 0);
+    return port >= 1 && port <= 65_535;
+  });
+  return valid ? hosts : null;
+}
 
 /** The cleanup's period; an API older than the key answers without it. */
 const cleanupOf = (config: InstallationConfig): DaysEntry | undefined =>
@@ -294,21 +177,31 @@ export function ExecutionLimitsScreen() {
 }
 
 const ROWS: readonly Row[] = [
-  // The yield switch sits right below the turn time it goes by.
+  // The yield switch sits right below the turn time it goes by, and the
+  // trace content mode right above the content size it goes with.
   ...NUMBER_LIMITS.flatMap((limit): Row[] =>
-    limit.name === "longTurn" ? [limit.name, "yield"] : [limit.name],
+    limit.name === "longTurn"
+      ? [limit.name, "yield"]
+      : limit.name === "contentBytes"
+        ? ["contentMode", limit.name]
+        : [limit.name],
   ),
   "enforce",
   "archive",
+  ...SWITCH_SETTINGS.map((setting) => setting.name),
   "cleanup",
+  "redirects",
 ];
 const ROW_OF = Object.fromEntries([
   ...NUMBER_LIMITS.map((limit) => [limit.key, limit.name]),
+  ...SWITCH_SETTINGS.map((setting) => [setting.key, setting.name]),
   ["turn_yield_enabled", "yield"],
+  ["trace_content_mode", "contentMode"],
   ["workspace_enforce", "enforce"],
   ["session_archive_after_days", "archive"],
   ["session_archive_dry_run", "archive"],
   ["session_cleanup_after_days", "cleanup"],
+  ["packages_redirect_hosts", "redirects"],
 ]) as Record<string, Row | undefined>;
 
 /** The rows of these keys, in the form's order. */
@@ -337,6 +230,8 @@ const fieldsOf = (keys: readonly string[]): Field[] =>
  */
 const answeredOf = (config: InstallationConfig) =>
   NUMBER_LIMITS.filter((limit) => config[limit.key] !== undefined);
+const switchesOf = (config: InstallationConfig) =>
+  SWITCH_SETTINGS.filter((setting) => config[setting.key] !== undefined);
 
 function pendingOf(
   config: InstallationConfig,
@@ -361,6 +256,10 @@ function pendingOf(
       patch.turn_yield_enabled = yields;
     }
   }
+  if (config.trace_content_mode !== undefined) {
+    const mode = drafts.trace_content_mode ?? config.trace_content_mode.value;
+    if (differs("trace_content_mode", mode)) patch.trace_content_mode = mode;
+  }
   const enforce = drafts.workspace_enforce ?? config.workspace_enforce.value;
   if (differs("workspace_enforce", enforce)) patch.workspace_enforce = enforce;
   const days = archiveDaysOf(
@@ -376,6 +275,11 @@ function pendingOf(
   if (differs("session_archive_dry_run", dryRun)) {
     patch.session_archive_dry_run = dryRun;
   }
+  // An older API answers without them, as with the number limits above.
+  for (const { key } of switchesOf(config)) {
+    const on = drafts[key] ?? config[key].value;
+    if (differs(key, on)) patch[key] = on;
+  }
   const cleanup = cleanupOf(config);
   if (cleanup !== undefined) {
     const cleanupDays = cleanupDaysOf(
@@ -384,6 +288,20 @@ function pendingOf(
     if (cleanupDays === null) invalid.push("cleanup");
     else if (cleanupDays !== cleanup.value || cleanup.blocked) {
       patch.session_cleanup_after_days = cleanupDays;
+    }
+  }
+  // An older API answers without it, as with the number limits above.
+  const redirects = config.packages_redirect_hosts;
+  if (redirects !== undefined) {
+    const hosts = redirectHostsOf(
+      drafts.packages_redirect_hosts ?? redirects.value.join("\n"),
+    );
+    if (hosts === null) invalid.push("redirects");
+    else if (
+      hosts.join("\n") !== redirects.value.join("\n") ||
+      redirects.blocked
+    ) {
+      patch.packages_redirect_hosts = hosts;
     }
   }
   return { patch, invalid };
@@ -434,13 +352,16 @@ function Limits({
         max: new Intl.NumberFormat(locale).format(range.max),
       });
     }
-    // A choice or a switch is never invalid here; only the server refuses.
-    if (row === "enforce" || row === "archiveMode" || row === "yield") {
-      return error ? refusalText(t, error, PERMISSION, role) : "";
+    if (row === "redirects") {
+      return t("limits.redirects.invalid", { max: REDIRECT_HOSTS_MAX });
     }
     const limit = NUMBER_LIMITS.find((each) => each.name === row);
-    return t(`limits.${row}.invalid`, {
-      max: new Intl.NumberFormat(locale).format(limit?.max ?? 0),
+    // A choice or a switch is never invalid here; only the server refuses.
+    if (limit === undefined) {
+      return error ? refusalText(t, error, PERMISSION, role) : "";
+    }
+    return t(`limits.${limit.name}.invalid`, {
+      max: new Intl.NumberFormat(locale).format(limit.max),
     });
   };
   const showErrors = (fields: readonly Field[], error?: ApiError) => {
@@ -561,6 +482,28 @@ function Limits({
       <div>
         {answeredOf(config).map((limit) => (
           <Fragment key={limit.key}>
+            {limit.name === "contentBytes" &&
+            config.trace_content_mode !== undefined ? (
+              <ChoiceRow
+                configKey="trace_content_mode"
+                name="contentMode"
+                env={CONTENT_MODE_ENV}
+                values={CONTENT_MODE_VALUES}
+                label={(value) =>
+                  value === "full"
+                    ? t("limits.contentMode.full")
+                    : t("limits.contentMode.metadata")
+                }
+                options={t("limits.contentMode.options")}
+                entry={config.trace_content_mode}
+                chosen={
+                  drafts.trace_content_mode ?? config.trace_content_mode.value
+                }
+                error={errors.contentMode}
+                controlRef={controlOf("contentMode")}
+                onChange={(value) => change({ trace_content_mode: value })}
+              />
+            ) : null}
             <NumberRow
               limit={limit}
               entry={config[limit.key]}
@@ -571,7 +514,9 @@ function Limits({
             />
             {limit.name === "longTurn" &&
             config.turn_yield_enabled !== undefined ? (
-              <YieldRow
+              <SwitchRow
+                name="yield"
+                env={undefined}
                 entry={config.turn_yield_enabled}
                 enabled={
                   drafts.turn_yield_enabled ?? config.turn_yield_enabled.value
@@ -589,7 +534,13 @@ function Limits({
             ) : null}
           </Fragment>
         ))}
-        <EnforceRow
+        <ChoiceRow
+          configKey="workspace_enforce"
+          name="enforce"
+          env={ENFORCE_ENV}
+          values={ENFORCE_VALUES}
+          label={(value) => t(`limits.enforce.${value}`)}
+          options={t("limits.enforce.options")}
           entry={config.workspace_enforce}
           chosen={drafts.workspace_enforce ?? config.workspace_enforce.value}
           error={errors.enforce}
@@ -612,6 +563,18 @@ function Limits({
           modeRef={controlOf("archiveMode")}
           onChange={change}
         />
+        {switchesOf(config).map(({ key, name, env }) => (
+          <SwitchRow
+            key={key}
+            name={name}
+            env={env}
+            entry={config[key]}
+            enabled={drafts[key] ?? config[key].value}
+            error={errors[name]}
+            controlRef={controlOf(name)}
+            onChange={(value) => change({ [key]: value })}
+          />
+        ))}
         {cleanup === undefined ? null : (
           <CleanupRow
             entry={cleanup}
@@ -619,6 +582,18 @@ function Limits({
             error={errors.cleanup}
             controlRef={controlOf("cleanup")}
             onChange={(text) => change({ session_cleanup_after_days: text })}
+          />
+        )}
+        {config.packages_redirect_hosts === undefined ? null : (
+          <RedirectsRow
+            entry={config.packages_redirect_hosts}
+            typed={
+              drafts.packages_redirect_hosts ??
+              config.packages_redirect_hosts.value.join("\n")
+            }
+            error={errors.redirects}
+            controlRef={controlOf("redirects")}
+            onChange={(text) => change({ packages_redirect_hosts: text })}
           />
         )}
       </div>
@@ -769,14 +744,18 @@ function NumberRow({
   );
 }
 
-/** Whether a turn that ran long is asked to give its slot up. */
-function YieldRow({
+/** One on/off setting: the turn yield, or one of SWITCH_SETTINGS. */
+function SwitchRow({
+  name,
+  env,
   entry,
   enabled,
   error,
   controlRef,
   onChange,
 }: {
+  readonly name: "yield" | SwitchSetting["name"];
+  readonly env: string | undefined;
   readonly entry: InstallationConfig["turn_yield_enabled"];
   readonly enabled: boolean;
   readonly error: string | undefined;
@@ -786,22 +765,22 @@ function YieldRow({
   const { t } = useI18n();
   const id = useId();
   const stateText = (on: boolean) =>
-    t(on ? "limits.yield.on" : "limits.yield.off");
+    t(on ? "limits.switch.on" : "limits.switch.off");
 
   return (
-    <FormRow label={t("limits.yield.title")} hint={t("limits.yield.hint")}>
+    <FormRow label={t(`limits.${name}.title`)} hint={t(`limits.${name}.hint`)}>
       {entry.blocked ? (
         <Blocked
           id={`${id}-blocked`}
-          env={undefined}
-          refused={t("limits.yield.refused")}
+          env={env}
+          refused={t(`limits.${name}.refused`)}
         />
       ) : null}
       <div className="flex items-center gap-2">
         <Switch
           ref={controlRef}
           checked={enabled}
-          aria-label={t("limits.yield.label")}
+          aria-label={t(`limits.${name}.label`)}
           aria-invalid={error !== undefined || undefined}
           aria-describedby={describedBy(
             entry.blocked && `${id}-blocked`,
@@ -818,14 +797,14 @@ function YieldRow({
       <Notes
         id={`${id}-notes`}
         lines={[
-          t("limits.yield.detail"),
+          t(`limits.${name}.detail`),
           t(
             entry.saved || entry.blocked
               ? "limits.defaultIs"
               : "limits.defaultApplies",
             { value: stateText(entry.default) },
           ),
-          t("limits.yield.applies"),
+          t(`limits.${name}.applies`),
         ]}
       />
       <FieldError id={`${id}-error`}>{error}</FieldError>
@@ -1148,6 +1127,68 @@ function CleanupRow({
   );
 }
 
+/** Where a registry's redirect and a repository's LFS file are fetched from. */
+function RedirectsRow({
+  entry,
+  typed,
+  error,
+  controlRef,
+  onChange,
+}: {
+  readonly entry: InstallationConfig["packages_redirect_hosts"];
+  readonly typed: string;
+  readonly error: string | undefined;
+  readonly controlRef: Ref<HTMLTextAreaElement>;
+  readonly onChange: (text: string) => void;
+}) {
+  const { t } = useI18n();
+  const id = useId();
+  return (
+    <FormRow
+      label={t("limits.redirects.title")}
+      hint={t("limits.redirects.hint")}
+    >
+      {entry.blocked ? (
+        <Blocked
+          id={`${id}-blocked`}
+          env={REDIRECTS_ENV}
+          refused={t("limits.redirects.refused")}
+        />
+      ) : null}
+      <Textarea
+        ref={controlRef}
+        name="packages_redirect_hosts"
+        rows={3}
+        spellCheck={false}
+        autoCapitalize="off"
+        value={typed}
+        aria-label={t("limits.redirects.label")}
+        aria-invalid={error !== undefined || undefined}
+        aria-describedby={describedBy(
+          entry.blocked && `${id}-blocked`,
+          `${id}-notes`,
+          error !== undefined && `${id}-error`,
+        )}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      <Notes
+        id={`${id}-notes`}
+        lines={[
+          t("limits.redirects.detail"),
+          t(
+            entry.saved || entry.blocked
+              ? "limits.defaultIs"
+              : "limits.defaultApplies",
+            { value: t("limits.redirects.none") },
+          ),
+          t("limits.redirects.applies"),
+        ]}
+      />
+      <FieldError id={`${id}-error`}>{error}</FieldError>
+    </FormRow>
+  );
+}
+
 /**
  * Turning the cleanup off stops its notices and deletions, not the purge of
  * what it already deleted: said while 0 is typed over a period.
@@ -1182,47 +1223,64 @@ function CleanupOffNotice({ id }: { readonly id: string }) {
   );
 }
 
-function EnforceRow({
+/** One setting chosen from a few values: workspace size or trace content. */
+function ChoiceRow<V extends Enforce | ContentMode>({
+  configKey,
+  name,
+  env,
+  values,
+  label,
+  options,
   entry,
   chosen,
   error,
   controlRef,
   onChange,
 }: {
-  readonly entry: InstallationConfig["workspace_enforce"];
-  readonly chosen: Enforce;
+  readonly configKey: "workspace_enforce" | "trace_content_mode";
+  readonly name: "enforce" | "contentMode";
+  readonly env: string;
+  readonly values: readonly V[];
+  readonly label: (value: V) => string;
+  /** What each value does. */
+  readonly options: string;
+  readonly entry: {
+    readonly default: V;
+    readonly saved: boolean;
+    readonly blocked: boolean;
+  };
+  readonly chosen: V;
   readonly error: string | undefined;
   readonly controlRef: Ref<HTMLSelectElement>;
-  readonly onChange: (value: Enforce) => void;
+  readonly onChange: (value: V) => void;
 }) {
   const { t } = useI18n();
   const id = useId();
-  const label = (value: Enforce) => t(`limits.enforce.${value}`);
 
   return (
-    <FormRow label={t("limits.enforce.title")} hint={t("limits.enforce.hint")}>
+    <FormRow label={t(`limits.${name}.title`)} hint={t(`limits.${name}.hint`)}>
       {entry.blocked ? (
         <Blocked
           id={`${id}-blocked`}
-          env={ENFORCE_ENV}
-          refused={t("limits.enforce.refused")}
+          env={env}
+          refused={t(`limits.${name}.refused`)}
         />
       ) : null}
       <div className="flex items-center gap-2">
         <NativeSelect
           ref={controlRef}
-          name="workspace_enforce"
+          name={configKey}
           value={chosen}
-          aria-label={t("limits.enforce.label")}
+          aria-label={t(`limits.${name}.label`)}
           aria-invalid={error !== undefined || undefined}
           aria-describedby={describedBy(
             entry.blocked && `${id}-blocked`,
             `${id}-notes`,
             error !== undefined && `${id}-error`,
           )}
-          onChange={(event) => onChange(event.target.value as Enforce)}
+          onChange={(event) => onChange(event.target.value as V)}
         >
-          {ENFORCE_VALUES.map((value) => (
+          {values.map((value) => (
             <NativeSelectOption key={value} value={value}>
               {label(value)}
             </NativeSelectOption>
@@ -1241,14 +1299,14 @@ function EnforceRow({
       <Notes
         id={`${id}-notes`}
         lines={[
-          t("limits.enforce.options"),
+          options,
           t(
             entry.saved || entry.blocked
               ? "limits.defaultIs"
               : "limits.defaultApplies",
             { value: label(entry.default) },
           ),
-          t("limits.enforce.applies"),
+          t(`limits.${name}.applies`),
         ]}
       />
       <FieldError id={`${id}-error`}>{error}</FieldError>

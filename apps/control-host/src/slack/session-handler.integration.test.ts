@@ -520,7 +520,7 @@ function handler(
   log: typeof logger = logger,
   audienceCache?: SlackAudienceCache,
   environment: Record<string, string> = LIMITS,
-  taskReplyWaitMs?: number,
+  taskReplyWaitMs?: number | null,
   sink?: ReturnType<typeof createOutboxSlackNoticeSink>,
   interrupts?: Parameters<typeof slackSessionHandler>[0]["interrupts"],
 ) {
@@ -5852,7 +5852,7 @@ describe.each(ENGINES)(
         }),
       );
       expect(await drain(handle)).toMatchObject({ deferred: 1 });
-      // As a drain that fails leaves it (state-machines §1).
+      // As a drain that fails leaves it (the session admission machine).
       await db
         .update(sessions)
         .set({ admissionState: "active" })
@@ -10931,7 +10931,7 @@ describe.each(ENGINES)(
       expect(await mentionTurnsOf(fixture)).toEqual([]);
     });
 
-    // docs/architecture/state-machines.md, 6. 개인 대화 설정: a DM while off.
+    // The personal conversation setting machine: a DM while off.
     const dmsOff = (fixture: Fixture, dmEnabled: boolean) =>
       db
         .update(agents)
@@ -11049,7 +11049,7 @@ describe.each(ENGINES)(
       });
     }
 
-    // docs/architecture/state-machines.md, 4. rollout 스위치: shadow → on → shadow
+    // The rollout switch machine: shadow → on → shadow
     // by the switch, as an admin or the operator command changes it.
     test("rollout shadow → on → shadow: the mention turn not taken yet is cancelled, the next mention opens its session, and work opened before goes on", async () => {
       const fixture = await agentInSlack("main", { rollout: "shadow" });
@@ -14633,7 +14633,44 @@ describe.each(ENGINES)(
         expect(await judgments()).toEqual([]);
       });
 
-      test("a wait of none (SLACK_ROLE_TASK_REPLY_WAIT_SEC=0): nothing is judged, the work takes the reply", async () => {
+      test("a wait that cannot be read defers the reply, judging and delivering nothing, and names the setting", async () => {
+        const { fixture, sessionId } = await workThread("running");
+        const warned: unknown[] = [];
+        const blocked = handler(
+          undefined,
+          new Proxy(logger, {
+            get(target, property, receiver) {
+              if (property !== "warn") {
+                const value = Reflect.get(target, property, receiver);
+                return typeof value === "function" ? value.bind(target) : value;
+              }
+              return (message: string, fields?: Record<string, unknown>) => {
+                if (
+                  message ===
+                  "Slack reply of work going on deferred: its wait setting cannot be read"
+                ) {
+                  warned.push(fields);
+                }
+              };
+            },
+          }),
+          undefined,
+          LIMITS,
+          null,
+        );
+        await deliver(fixture, reply());
+        expect(await drain(blocked.handle)).toMatchObject({
+          deferred: 1,
+          processed: 0,
+        });
+        expect(warned).toEqual([
+          expect.objectContaining({ setting: "slack_task_reply_wait_sec" }),
+        ]);
+        expect(await messagesOf(sessionId)).toEqual(["summarize the thread"]);
+        expect(await judgments()).toEqual([]);
+      });
+
+      test("a wait of none (slack_task_reply_wait_sec 0): nothing is judged, the work takes the reply", async () => {
         const { fixture, sessionId } = await workThread("running");
         const unwaiting = handler(undefined, logger, undefined, LIMITS, 0);
         await deliver(fixture, reply());

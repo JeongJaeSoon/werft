@@ -40,7 +40,7 @@ describe("the provider exchange ledger's reconciler pass", () => {
     };
     expect(
       await runProviderExchangeReconciler({
-        environment: {},
+        dryRun: false,
         logger: sink,
         reconcile: async (options) => {
           asked.push(options);
@@ -79,7 +79,7 @@ describe("the provider exchange ledger's reconciler pass", () => {
     const sink = logger();
     const asked: unknown[] = [];
     await runProviderExchangeReconciler({
-      environment: { RECONCILER_DRY_RUN: "true" },
+      dryRun: true,
       logger: sink,
       reconcile: async (options) => {
         asked.push(options);

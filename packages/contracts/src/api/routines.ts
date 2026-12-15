@@ -1,0 +1,154 @@
+import { z } from "zod";
+import {
+  agentIdSchema,
+  opaqueCursorSchema,
+  paginationQuerySchema,
+  receiptIdSchema,
+  sessionIdSchema,
+  timestampSchema,
+  userIdSchema,
+} from "../shared/index.ts";
+import { messageInputSchema, sessionTitleSchema } from "./session.ts";
+
+// Routines from the console: an agent's task on a schedule, in a Slack
+// channel of its install. Calendar dates, time zones and schedules that can
+// never run are judged by the service.
+
+export const routineIdParamsSchema = z.object({ id: z.uuid() });
+
+const localTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+const localDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+export const routineScheduleSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("once"), date: localDate, time: localTime }),
+  z.object({ kind: z.literal("daily"), time: localTime }),
+  z.object({ kind: z.literal("weekdays"), time: localTime }),
+  z.object({
+    kind: z.literal("weekly"),
+    days: z.array(z.int().min(0).max(6)).min(1),
+    time: localTime,
+  }),
+  z.object({
+    kind: z.literal("monthly"),
+    day: z.int().min(1).max(31),
+    time: localTime,
+  }),
+  z.object({
+    kind: z.literal("every_hours"),
+    hours: z.int().min(1),
+    date: localDate,
+    time: localTime,
+  }),
+]);
+export type RoutineScheduleInput = z.infer<typeof routineScheduleSchema>;
+
+const placeFields = {
+  schedule: routineScheduleSchema,
+  time_zone: z.string().min(1),
+  /** The agent's Slack channel binding the routine posts in. */
+  binding_id: z.uuid(),
+};
+
+export const previewRoutineRequestSchema = z.object(placeFields).strict();
+export type PreviewRoutineRequest = z.infer<typeof previewRoutineRequestSchema>;
+
+export const createRoutineRequestSchema = z
+  .object({
+    ...placeFields,
+    name: sessionTitleSchema,
+    instructions: messageInputSchema,
+    thread_ts: z
+      .string()
+      .regex(/^[0-9]{1,20}\.[0-9]{1,20}$/)
+      .nullable()
+      .default(null),
+    run_token_max: z.int().positive().nullable().default(null),
+  })
+  .strict();
+export type CreateRoutineRequest = z.infer<typeof createRoutineRequestSchema>;
+
+/** The agent's routines on, and their runs due within the next 24 hours. */
+export const routineCountsSchema = z
+  .object({
+    on_count: z.int().min(0),
+    runs_within_day: z.int().min(0),
+  })
+  .strict();
+export type RoutineCounts = z.infer<typeof routineCountsSchema>;
+
+export const routineSchema = z
+  .object({
+    id: z.uuid(),
+    agent_id: agentIdSchema,
+    name: z.string(),
+    /** Null for a caller who may start work in its channel but not read the agent. */
+    instructions: z.string().nullable(),
+    schedule: routineScheduleSchema,
+    time_zone: z.string(),
+    channel_id: z.string(),
+    thread_ts: z.string().nullable(),
+    run_token_max: z.int().nullable(),
+    state: z.enum(["on", "paused"]),
+    paused_reason: z.enum(["person", "misses"]).nullable(),
+    next_run_at: timestampSchema.nullable(),
+    consecutive_misses: z.int().min(0),
+    created_by_user_id: userIdSchema.nullable(),
+    created_at: timestampSchema,
+  })
+  .strict();
+export type Routine = z.infer<typeof routineSchema>;
+
+export const routineRunSchema = z
+  .object({
+    id: z.uuid(),
+    scheduled_at: timestampSchema,
+    state: z.enum(["open", "ended", "skipped", "failed"]),
+    reason: z
+      .enum([
+        "previous_run_open",
+        "server_down",
+        "failed",
+        "agent_stopped",
+        "no_agent_admin",
+        "place_unreachable",
+        "thread_work_stopped",
+        "budget_refused",
+        "membership_unconfirmed",
+      ])
+      .nullable(),
+    missed_count: z.int().min(0),
+    session_id: sessionIdSchema.nullable(),
+    tokens_used: z.int().min(0).nullable(),
+    ended_at: timestampSchema.nullable(),
+  })
+  .strict();
+export type RoutineRun = z.infer<typeof routineRunSchema>;
+
+export const listRoutinesResponseSchema = routineCountsSchema
+  .extend({ items: z.array(routineSchema) })
+  .strict();
+export type ListRoutinesResponse = z.infer<typeof listRoutinesResponseSchema>;
+
+export const routineReceiptResponseSchema = z
+  .object({ routine: routineSchema, receipt_id: receiptIdSchema.nullable() })
+  .strict();
+export type RoutineReceiptResponse = z.infer<
+  typeof routineReceiptResponseSchema
+>;
+
+export const deleteRoutineResponseSchema = z
+  .object({ receipt_id: receiptIdSchema })
+  .strict();
+export type DeleteRoutineResponse = z.infer<typeof deleteRoutineResponseSchema>;
+
+export const getRoutineQuerySchema = paginationQuerySchema;
+export type GetRoutineQuery = z.infer<typeof getRoutineQuerySchema>;
+
+export const routineDetailSchema = z
+  .object({
+    routine: routineSchema,
+    runs: z.array(routineRunSchema),
+    next_cursor: opaqueCursorSchema.nullable(),
+  })
+  .strict();
+export type RoutineDetail = z.infer<typeof routineDetailSchema>;

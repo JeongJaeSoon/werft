@@ -995,6 +995,33 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     }
   });
 
+  test("migrate carries the GC age and the switches; the roles keep their lines for a rollback", () => {
+    const services = layeredServices<ComposeService>(LOCAL_LAYERS);
+    for (const [role, key, old] of [
+      ["scheduler", "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC", "3600"],
+      ["maintenance", "CHECKPOINT_GC_DRY_RUN", "false"],
+      ["slack", "SLACK_ROLE_CLOSE_LINKS", "true"],
+      ["slack", "SLACK_ROLE_INPUT_HOLD_SEC", "3600"],
+      ["slack", "SLACK_ROLE_TASK_REPLY_WAIT_SEC", "30"],
+      ["api", "PACKAGES_MIN_RELEASE_AGE_DAYS", "7"],
+    ] as const) {
+      expect(services.migrate?.environment?.[key]).toBe(`\${${key}:-}`);
+      expect(services[role]?.environment?.[key]).toBe(`\${${key}:-${old}}`);
+    }
+    // No compose service ever handed the reconciler a dry run, so an env
+    // file's value is no setting anyone made.
+    expect(services.migrate?.environment).not.toHaveProperty(
+      "RECONCILER_DRY_RUN",
+    );
+  });
+
+  test("the packages redirect hosts reach migrate alone, to be named as ignored; the proxy is handed none", () => {
+    const services = layeredServices<ComposeService>(LOCAL_LAYERS);
+    const key = "EGRESS_PACKAGES_REDIRECT_ALLOWLIST";
+    expect(services["egress-proxy"]?.environment).not.toHaveProperty(key);
+    expect(services.migrate?.environment?.[key]).toBe(`\${${key}:-}`);
+  });
+
   test("migrate reads the trace collector's address as the api does, and none of its other trace settings", () => {
     const { api, migrate } = layeredServices<ComposeService>(LOCAL_LAYERS);
     for (const key of [
@@ -1009,6 +1036,33 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     expect(migrate?.environment).not.toHaveProperty(
       "TRACE_TENANT_HEADERS_FILE",
     );
+  });
+
+  test("slack exports to the api's collector under the api's tenant rule, and reads none of the api's own trace settings", () => {
+    const { api, slack } = layeredServices<ComposeService>(LOCAL_LAYERS);
+    for (const key of [
+      "OTEL_TRACES_EXPORTER",
+      "OTEL_EXPORTER_OTLP_ENDPOINT",
+      "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+      "OTEL_EXPORTER_OTLP_PROTOCOL",
+      "OTEL_EXPORTER_OTLP_HEADERS",
+      "OTEL_EXPORTER_OTLP_TRACES_HEADERS",
+      "OTEL_TRACES_SAMPLER",
+      "OTEL_TRACES_SAMPLER_ARG",
+      "TRACE_TENANT_HEADER",
+      "TRACE_TENANT_HEADERS_FILE",
+      "TRACE_INSTALL_TENANT",
+    ]) {
+      expect(slack?.environment?.[key]).toBeDefined();
+      expect(slack?.environment?.[key]).toBe(api?.environment?.[key]);
+    }
+    for (const key of [
+      "OTEL_SERVICE_NAME",
+      "TRACE_INGEST_URL",
+      "TRACE_CONTENT_MODE",
+    ]) {
+      expect(slack?.environment).not.toHaveProperty(key);
+    }
   });
 
   // After a host restart only services with a restart policy come back.
@@ -3211,6 +3265,7 @@ type ComposeService = {
   cap_drop?: string[];
   security_opt?: string[];
   mem_limit?: string;
+  ulimits?: { nofile?: { soft?: number; hard?: number } };
 };
 
 const composeServices = (path: string) =>
@@ -3345,17 +3400,6 @@ describe("the worker proxy address in compose", () => {
       ]);
     }
   });
-
-  // The docs and changelog tell a compose operator to set it in the shell.
-  test("the api takes the public registries' release wait from the shell, 7 days unless set", () => {
-    const services = servicesOf(CORE) as Record<
-      string,
-      { environment?: Record<string, unknown> }
-    >;
-    expect(services.api?.environment?.PACKAGES_MIN_RELEASE_AGE_DAYS).toBe(
-      "${PACKAGES_MIN_RELEASE_AGE_DAYS:-7}",
-    );
-  });
 });
 
 describe("compose publishes nothing beyond loopback and runs pinned images", () => {
@@ -3450,8 +3494,14 @@ describe("compose publishes nothing beyond loopback and runs pinned images", () 
     // The budget comment in compose is arithmetic over the rooms the proxy
     // solves from this memory; these defaults are the rooms when none is set.
     expect(bodyRoomsFor(5120, {})).toEqual({
-      rooms: { stored: 512, called: 492, other: 123 },
+      rooms: { stored: 512, called: 512, other: 128 },
       fits: true,
+      connectionMib: 245,
+    });
+    // A quarter of these descriptors is more connections than the memory
+    // holds, so the memory sets the count.
+    expect(proxy?.ulimits).toEqual({
+      nofile: { soft: 1_048_576, hard: 1_048_576 },
     });
     expect(DEFAULT_MAX_BODY_BYTES_IN_FLIGHT).toBe(512 * 1024 * 1024);
     expect(DEFAULT_OTHER_BODY_BYTES_IN_FLIGHT).toBe(128 * 1024 * 1024);
@@ -3561,9 +3611,11 @@ describe("compose layers", () => {
   const S3_ONLY = ["S3_BUCKET", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"];
   // And what only LocalStack's does: on s3 no upstream is private.
   const LOCALSTACK_ONLY = ["EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST"];
+  // The reconciler copies a session fork's checkpoint with the bucket key.
   const holdsKey = (service: string, variable: string) =>
     service === "api" ||
-    (service === "maintenance" && variable.startsWith("AWS_"));
+    (["maintenance", "reconciler"].includes(service) &&
+      variable.startsWith("AWS_"));
   const S3_LAYERS = [...TEST_OPS_LAYERS, TEST_OPS_STORE_LAYERS.s3];
   const LOCALSTACK_LAYERS = [
     ...TEST_OPS_LAYERS,
@@ -3592,16 +3644,16 @@ describe("compose layers", () => {
     expect(LOCAL_LAYERS).not.toContain(DATADOG_OVERLAY);
     expect(TEST_OPS_LAYERS).not.toContain(DATADOG_OVERLAY);
     const overlay = composeServices(DATADOG_OVERLAY);
-    for (const service of [
-      "api",
-      "scheduler",
-      "reconciler",
-      "egress-proxy",
-      "postgres",
-    ]) {
+    for (const [service, tagged] of [
+      ["api", "werft-api"],
+      ["scheduler", "werft-scheduler"],
+      ["reconciler", "werft-reconciler"],
+      ["egress-proxy", "werft-egress-proxy"],
+      ["postgres", "postgres"],
+    ] as const) {
       expect(overlay[service]?.labels).toEqual(
         expect.objectContaining({
-          "com.datadoghq.tags.service": service,
+          "com.datadoghq.tags.service": tagged,
           "com.datadoghq.tags.env": expect.stringContaining("${DD_ENV:"),
           "com.datadoghq.tags.version":
             expect.stringContaining("${DD_VERSION:"),
@@ -4171,7 +4223,8 @@ describe("compose layers", () => {
           TEST_OPS_SECRETS.EGRESS_AUTHORIZER_TOKEN,
         );
       // The keys reach the API and nothing else, but for the bucket key the
-      // maintenance jobs hold and delete objects with.
+      // maintenance jobs hold and delete objects with and the reconciler
+      // copies them with.
       for (const [name, service] of Object.entries(services))
         for (const [variable, value] of Object.entries(API_KEYS))
           expect({
@@ -4547,7 +4600,8 @@ describe("compose layers", () => {
         expect(Object.keys(services[name]?.depends_on ?? {})).toContain(
           "localstack",
         );
-      // LocalStack's key signs for the API and the maintenance jobs alone.
+      // LocalStack's key signs for the API, the maintenance jobs and the
+      // reconciler alone.
       for (const [name, service] of Object.entries(services)) {
         if (name === "localstack") continue;
         for (const variable of S3_ONLY.slice(1))

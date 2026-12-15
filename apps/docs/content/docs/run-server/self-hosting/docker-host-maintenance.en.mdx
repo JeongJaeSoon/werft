@@ -1,0 +1,83 @@
+---
+title: "Docker host maintenance"
+description: "Migrate legacy workspaces to the current quota contract or expand the Docker worker network address pool"
+pageId: "P19"
+docType: "Task"
+audience: "Docker operators"
+outcome: "Migrate legacy workspaces or expand the worker network address pool on a single-server Docker host"
+---
+
+## What you will do [#무엇을-하게-되나]
+
+Migrate single-server Docker workspaces created under an older quota setting to the current quota contract without losing the original volume, or expand the Docker daemon's worker network address pool without colliding with other installations, LANs, or VPNs.
+
+## Before you begin [#준비물]
+
+- **Workspace migration**: No container may hold the target volume (including stopped ones; terminate running sessions first). The session must not be `closed`, must have no pending reclaim claim, and quota preflight (`verifyWorkspaceQuota`) must pass. The digest-pinned helper image must already be pulled on the daemon (default `DEFAULT_MIGRATION_HELPER_IMAGE`; override with `--helper-image` or `EXECUTION_WORKSPACE_MIGRATION_IMAGE`).
+- **Network pool expansion**: Docker daemon admin access, a maintenance window, a non-overlapping CIDR agreed across all compose projects on the host, and each installation's `EXECUTION_INSTALLATION_ID` and `EXECUTION_SLOT_LIMIT`.
+
+## Steps [#단계]
+
+### 1. Migrate legacy workspaces [#1-기존-workspace-이전]
+
+1. Pull the default digest-pinned helper image first.
+
+```bash
+docker pull busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662
+```
+
+2. Run the migration command inside this installation's scheduler container (identified by status and project label).
+
+```bash
+SCHEDULER_CONTAINER='<this-installation-scheduler-container-id>'
+docker exec "$SCHEDULER_CONTAINER" \
+  bun run apps/control-host/src/scheduler/migrate-workspace.ts <session-id>
+```
+
+After taking the scheduler pass lock, the command runs these steps:
+
+1. Creates a new volume under the current quota contract with `werft.migration-source` and `werft.migration-source-created-at` labels.
+2. Attaches a non-running pin container (`werft-ws-migrate-pin-`) read-only to prevent GC from reclaiming the source, then copies files via `cp -a` in a networkless helper container (`CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `FSETID` only).
+3. Compares paths, types, modes, uid/gid, symlink targets, regular file sizes, second-precision mtimes, and SHA-256 hashes (xattrs, ACLs, and directory size/mtime are skipped; busybox `cp -a` turns hard links into separate files).
+4. Re-checks that no other copy or container holds the source, removes the helper and pin, and deletes the original volume. The next scheduler pass launches workers on the new volume.
+
+On copy failure (such as quota overflow), mismatch, timeout (`--deadline-sec`, default 3600s), or lost lock, the original volume, pin, and helper stay intact. Re-running protects the original with a fresh pin, removes incomplete copies, and retries from scratch.
+
+### 2. Expand the worker network address pool [#2-worker-네트워크-주소-풀-확장]
+
+Docker's default address pool provides 31 subnets (`172.17.0.0/16`–`172.31.0.0/16`, 15 `/16`s, plus 16 `/20`s from `192.168.0.0/16`), leaving fewer than 30 after `docker0` and compose `default`. Each execution holds 1 worker network, so concurrent usage matches `EXECUTION_SLOT_LIMIT` (default 10), shared daemon-wide across all projects.
+
+1. Expand `default-address-pools` in `/etc/docker/daemon.json` using a range that does not overlap your LAN or VPN (for example, `{"default-address-pools":[{"base":"10.210.0.0/16","size":24}]}` yields 256 `/24`s). Choosing too small a `size` such as `/28` caps other auto-allocated networks on the same daemon at 13 containers.
+2. Restart the Docker daemon to apply the pool (existing networks are unchanged). When multiple installations share one daemon, give each a unique `EXECUTION_INSTALLATION_ID` and its own egress proxy.
+3. After restart, verify this installation's running egress proxy healthcheck and worker network labels.
+
+```bash
+PROXY_CONTAINER='<this-installation-egress-proxy-container-id>'
+INSTALLATION_ID='<this-installation-id>'
+docker exec "$PROXY_CONTAINER" bun run /app/src/healthcheck.ts
+docker network ls --filter label=werft.worker-network=true \
+  --filter "label=werft.installation=$INSTALLATION_ID" \
+  --format '{{.Name}} {{.Labels}}'
+```
+
+If the pool is exhausted, Werft does not count `LAUNCH_FAILED`; the launch waits with `wait_reason: waiting_for_capacity` and logs `Execution waiting for room; nothing was built`. Reclamation runs in two layers—`terminate` and `reconcileNetworks` on every 5s scheduler pass—which also re-attaches a recreated proxy on the next pass.
+
+## Verify [#확인]
+
+- **Workspace migration**: Confirm the command reports manifest parity and source removal, then verify the working tree and session resume on a new worker.
+- **Network pool expansion**: Confirm new worker networks allocate from the new CIDR, `docker network inspect <name>` shows only the worker and 1 running proxy, and scheduler logs show no `networksFailed` or `networkScanFailed`. Compose healthcheck marks a container unhealthy after 12 consecutive failures (about 60s).
+
+## Troubleshooting [#자주-막히는-곳]
+
+- **Migration rejected**: Rejected if any container holds the source volume, the pass lock is busy, or a reclaim claim is pending. If a volume with the original name was recreated with a different creation timestamp, the command refuses to delete the copy so you can compare both manually.
+- **Pool exhaustion by external projects**: If other projects on the same daemon fill the pool, stopping Werft workers will not free subnets; expand the pool or remove unused external networks.
+- **Unknown network member detected**: To preserve evidence, Werft leaves unknown containers attached, detaches this installation's proxy, and reports `networksFailed`. Inspect with `docker network inspect <name>` before cleaning up.
+
+## Roll back [#되돌리기]
+
+- **Workspace migration**: On failure, the original volume, pin, and helper stay preserved; inspect logs and re-run. Once the original has been deleted on success, restore from a separate backup if rollback is needed.
+- **Network pool expansion**: Restore `/etc/docker/daemon.json` from backup and restart the Docker daemon. Existing networks keep their current subnets, so end sessions and clean up only resources matching this installation's labels.
+
+## Next steps [#다음에-읽을-곳]
+
+[Storage and limits](/run-server/self-hosting/reference/storage), [Execution foundation and isolation](/run-server/self-hosting/explanation/isolation), [Capacity planning](/run-server/self-hosting/capacity), [Recovery](/run-server/self-hosting/recover).

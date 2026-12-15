@@ -17,6 +17,7 @@ import {
   isSafeLink,
   mapCodeAndText,
 } from "./slack-presentation.ts";
+import { slackRoutineRunBlocks } from "./slack-routine-notice.ts";
 import { slackContextLine, slackTextSections } from "./slack-sections.ts";
 import { slackTaskProposalMessage } from "./slack-task-proposal.ts";
 
@@ -331,6 +332,21 @@ export function slackOutboxPresentation(
       blocks: withSlackAiLabel(blocks, locale, label),
       fallback: false,
     };
+  }
+  // A routine run's first line, as Werft's line with its [Pause].
+  if (claim.kind === "routine_notice" && claim.body.routine_id !== undefined) {
+    const text = slackOutboxText(claim.body, guard);
+    const line = slackWerftNoticeLine(text, locale, guard);
+    const said = line === null ? slackTextSections(text) : [line];
+    if (said !== null) {
+      const routineId = claim.body.routine_id;
+      const blocks = slackRoutineRunBlocks({
+        locale: locale ?? DEFAULT_USER_LOCALE,
+        routineId,
+        said,
+      });
+      return { kind: "blocks", blocks, fallback: false };
+    }
   }
   // A card's own blocks are far under a message's 50, the line included.
   if (claim.body.blocks !== undefined) {

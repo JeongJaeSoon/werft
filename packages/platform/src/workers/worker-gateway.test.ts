@@ -22,6 +22,10 @@ import {
 import type { GitHubConnectionResolver } from "../github/service/github-connection-resolver.ts";
 import { createGitHubGate } from "../github/service/github-gate.ts";
 import {
+  type ModelRateBook,
+  storedModelRates,
+} from "../limits/model-prices.ts";
+import {
   TEST_CONNECTION_ID,
   testBinding,
   testCatalog,
@@ -2567,6 +2571,166 @@ describe("WorkerGateway", () => {
     expect(seen).toEqual([null]);
   });
 
+  test("restorePlan for a workspace alone plans the pointer a restart kept, and none where the session keeps none", async () => {
+    const pointer = {
+      committedAt: new Date("2026-09-23T00:00:00Z"),
+      manifestRef: "sessions/s/checkpoints/0000000000/att_1/m.json",
+      manifestSha256: "a".repeat(64),
+      revision: 0,
+      turnId: "1",
+    };
+    const seen: unknown[] = [];
+    const gatewayOver = (kept: boolean) =>
+      createWorkerGateway({
+        work: work({
+          async checkpointStateAtomic() {
+            return {
+              outcome: "ok",
+              pointer,
+              // Retired: no conversation is restored from it.
+              restorable: false,
+              ...(kept ? { workspaceRestore: true as const } : {}),
+              pendingReason: null,
+            };
+          },
+          // A workspace plan is no resume: nothing of one is failed or
+          // recorded for it.
+          failResumeAtomic: unimplemented,
+          recordRestoreBaseAtomic: unimplemented,
+        }),
+        catalog: { connections: {}, repositories: {} },
+        checkpoints: acceptAllCheckpoints,
+        checkpointProtocol: {
+          requestCheckpoint: unimplemented,
+          async getRestorePlan(input) {
+            seen.push({
+              pointer: input.pointer?.revision ?? null,
+              workspaceOnly: input.workspaceOnly,
+            });
+            return { status: "none" };
+          },
+        },
+        options: {
+          sessionBudget: { costUsd: 1_000, tokens: null },
+          leaseTtlMs: 30_000,
+        },
+      });
+    const asked = {
+      ...scope,
+      runtime: fingerprint,
+      workspace_only: true as const,
+    };
+
+    await gatewayOver(true).restorePlan(principal, asked);
+    await gatewayOver(false).restorePlan(principal, asked);
+
+    expect(seen).toEqual([
+      { pointer: 0, workspaceOnly: true },
+      { pointer: null, workspaceOnly: true },
+    ]);
+  });
+
+  test("restorePlan judges with the earlier builds the configured images of the worker's build name", async () => {
+    const asked: unknown[] = [];
+    const builds: unknown[] = [];
+    const earlier = { sdkVersion: "0.3.260", cliVersion: "2.1.260" };
+    const make = (
+      restorableRuntimes?: Parameters<
+        typeof createWorkerGateway
+      >[0]["restorableRuntimes"],
+    ) =>
+      createWorkerGateway({
+        work: work({
+          async checkpointStateAtomic() {
+            return {
+              outcome: "ok",
+              pointer: null,
+              restorable: false,
+              pendingReason: null,
+            };
+          },
+          async failResumeAtomic() {
+            return { outcome: "ok", failed: false };
+          },
+        }),
+        catalog: { connections: {}, repositories: {} },
+        checkpoints: acceptAllCheckpoints,
+        checkpointProtocol: {
+          requestCheckpoint: unimplemented,
+          async getRestorePlan(input) {
+            asked.push(input.restorableRuntimes);
+            return { status: "none" };
+          },
+        },
+        ...(restorableRuntimes === undefined ? {} : { restorableRuntimes }),
+        options: {
+          sessionBudget: { costUsd: 1_000, tokens: null },
+          leaseTtlMs: 30_000,
+        },
+      });
+    await make((build) => {
+      builds.push(build);
+      return [earlier];
+    }).restorePlan(principal, { ...scope, runtime: fingerprint });
+    await make().restorePlan(principal, { ...scope, runtime: fingerprint });
+    expect(builds).toEqual([
+      expect.objectContaining({
+        engine: "claude",
+        sdkVersion: "0.3.270",
+        cliVersion: "2.1.270",
+      }),
+    ]);
+    expect(asked).toEqual([[earlier], undefined]);
+  });
+
+  test("bootstrapClaim names the earlier builds the worker's image resumes, and only when there are some", async () => {
+    const earlier = { sdkVersion: "0.3.270", cliVersion: "2.1.270" };
+    const builds: unknown[] = [];
+    const claimWith = (restorable: (typeof earlier)[]) =>
+      createWorkerGateway({
+        work: work({
+          claimAtomic: async () => ({
+            outcome: "claimed",
+            binding: testBinding(),
+          }),
+        }),
+        catalog: testCatalog(),
+        checkpoints: acceptAllCheckpoints,
+        restorableRuntimes: (build) => {
+          builds.push(build);
+          return restorable;
+        },
+        options: {
+          sessionBudget: { costUsd: 1_000, tokens: null },
+          leaseTtlMs: 30_000,
+        },
+      }).bootstrapClaim(
+        { kind: "bootstrap" },
+        {
+          execution_id: "e",
+          execution_generation: 1,
+          credential: { kind: "launch_nonce", nonce: "n" },
+          image_runtime: {
+            engine: "claude",
+            sdk_version: "0.3.280",
+            cli_version: "2.1.280",
+            profile_digest_scheme: 1,
+          },
+        },
+      );
+    const named = await claimWith([earlier]);
+    const none = await claimWith([]);
+    expect(named.restorable_runtimes).toEqual([
+      { sdk_version: "0.3.270", cli_version: "2.1.270" },
+    ]);
+    expect("restorable_runtimes" in none).toBe(false);
+    expect(builds).toEqual([
+      { engine: "claude", sdkVersion: "0.3.280", cliVersion: "2.1.280" },
+      { engine: "claude", sdkVersion: "0.3.280", cliVersion: "2.1.280" },
+    ]);
+    expect(bootstrapClaimResponseSchema.safeParse(named).success).toBe(true);
+  });
+
   test("restorePlan puts the service's plan on the wire and passes refusals through", async () => {
     const seen: unknown[] = [];
     const recorded: RestoreBaseInput[] = [];
@@ -3154,6 +3318,7 @@ describe("authorizeEgress", () => {
       connections: { [TEST_CONNECTION_ID]: provider },
       repositories: { app: repository },
     },
+    more: Partial<Parameters<typeof createWorkerGateway>[0]> = {},
   ) {
     const asked: Array<{ tokenHash: Uint8Array; purpose: string }> = [];
     const cuts: Array<{
@@ -3188,9 +3353,96 @@ describe("authorizeEgress", () => {
         sessionBudget: { costUsd: 1_000, tokens: null },
         leaseTtlMs: 30_000,
       },
+      ...more,
     });
     return { asked, cuts, instance };
   }
+
+  describe("a repository's git host and the marks", () => {
+    const OWN = ["api", "postgres", "172.20.0.3"];
+    const lib: CatalogRepository = {
+      url: "https://ghe.lan:8443/team/lib.git",
+      branch: "main",
+      auth: { kind: "github_app", registered: true },
+      network: "private",
+    };
+    const judged: string[] = [];
+    const gates = {
+      privateUpstream: {
+        deny: async () => OWN,
+        operatorListed: () => false,
+      },
+      publicUpstream: {
+        judge: async (url: string) => {
+          judged.push(url);
+          return "public" as const;
+        },
+      },
+    };
+    const ROUTES = {
+      registeredPrivateUpstream: true,
+      registeredPublicDeny: true,
+      registeredUpstreamRoutes: true,
+    };
+    const ask = (
+      reads: Partial<typeof ROUTES>,
+      repositoryId?: string,
+      own: CatalogRepository = repository,
+    ) =>
+      authorizer(
+        granted(repositoryBinding("app", repository)),
+        {
+          connections: { [TEST_CONNECTION_ID]: provider },
+          repositories: { app: own, lib },
+        },
+        gates,
+      )
+        .instance.authorizeEgress({
+          token: "tok",
+          purpose: "repository",
+          ...(repositoryId === undefined
+            ? {}
+            : { repository_id: repositoryId }),
+          ...reads,
+        })
+        .then(({ upstream: { url, allow, deny } }) => ({ url, allow, deny }));
+
+    test("for a proxy that keeps to the marks on every route, a host with no network is judged public and one carried as private goes private", async () => {
+      judged.length = 0;
+      expect(await ask(ROUTES)).toEqual({
+        url: repository.url,
+        allow: "public_https",
+        deny: OWN,
+      });
+      expect(judged).toEqual([repository.url]);
+      // Another repository the release lets the session work on.
+      expect(await ask(ROUTES, "lib")).toEqual({
+        url: lib.url,
+        allow: "private",
+        deny: OWN,
+      });
+      // The session's own, carried after its claim: the same entry still.
+      expect(
+        await ask(ROUTES, undefined, { ...repository, network: "private" }),
+      ).toEqual({ url: repository.url, allow: "private", deny: OWN });
+    });
+
+    test("an older proxy is sent no mark and nothing is judged", async () => {
+      judged.length = 0;
+      const older = {
+        registeredPrivateUpstream: true,
+        registeredPublicDeny: true,
+      };
+      for (const repositoryId of [undefined, "lib"]) {
+        expect(await ask(older, repositoryId)).toEqual({
+          url: repositoryId === undefined ? repository.url : lib.url,
+          allow: undefined,
+          deny: undefined,
+        });
+      }
+      expect(judged).toEqual([]);
+    });
+  });
 
   test("a model taken off the list is still granted to the attempt running on it, a connection that is gone is cut with the reason written", async () => {
     // The turn the attempt holds runs to its end; the session's next claim
@@ -3613,6 +3865,7 @@ describe("a conversation call's usage report", () => {
     replay = false,
     issuedFor = usage.model,
     stored: "table" | "unknown" | null = null,
+    rates: ModelRateBook = {},
   ) {
     const unused = async (): Promise<never> => {
       throw new Error("not under test");
@@ -3642,11 +3895,13 @@ describe("a conversation call's usage report", () => {
               unmetered,
               requestModel: issuedFor,
               network: "public",
+              rates: {},
             }).costUsd,
         unmetered,
         model: issuedFor,
         // Null as a call an older image settled: the answer is read again.
         pricedBy: stored,
+        ...(stored === null ? { rates } : {}),
       }),
     };
     const instance = createWorkerGateway({
@@ -3698,6 +3953,25 @@ describe("a conversation call's usage report", () => {
       pricedBy: "unknown",
     });
   });
+
+  test("a replay of a call an older image settled reads the answer again by the rates on its connection", async () => {
+    const asked = "werft-test-model-own-rates";
+    const rates = storedModelRates({
+      [asked]: {
+        billing: "per_token",
+        rates: { input: "10000", output: "10000" },
+        changed_at: "2026-12-15T10:00:00.000Z",
+      },
+    });
+    expect(await reported(false, true, asked, null, rates)).toEqual({
+      costUsd: 0,
+      pricedBy: "admin",
+    });
+    expect(await reported(false, true, asked, null)).toEqual({
+      costUsd: 0,
+      pricedBy: "unknown",
+    });
+  });
 });
 
 describe("unmetered sessions", () => {
@@ -3728,7 +4002,12 @@ describe("unmetered sessions", () => {
       work: work({
         recordProviderUsageAtomic: async (input) => ({
           outcome: "recorded",
-          ...input.priceFor({ unmetered, requestModel, network: "public" }),
+          ...input.priceFor({
+            unmetered,
+            requestModel,
+            network: "public",
+            rates: {},
+          }),
         }),
       }),
       catalog: { connections: {}, repositories: {} },

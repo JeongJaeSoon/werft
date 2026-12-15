@@ -24,7 +24,7 @@
     }
   },
   "P04": {
-    "paths": ["run-server/self-hosting/try-kind"],
+    "paths": ["run-server/self-hosting/try-locally"],
     "locales": {
       "ko": "implemented",
       "en": "implemented",
@@ -32,7 +32,8 @@
     }
   },
   "P05": {
-    "paths": ["run-server/self-hosting/try-localstack"],
+    "paths": ["run-server/self-hosting/try-locally"],
+    "mergedInto": "P04",
     "locales": {
       "ko": "implemented",
       "en": "implemented",
@@ -40,7 +41,7 @@
     }
   },
   "P06": {
-    "paths": ["run-server/self-hosting/prepare-xfs"],
+    "paths": ["run-server/self-hosting/prepare-storage"],
     "locales": {
       "ko": "implemented",
       "en": "implemented",
@@ -48,7 +49,8 @@
     }
   },
   "P07": {
-    "paths": ["run-server/self-hosting/prepare-checkpoint-bucket"],
+    "paths": ["run-server/self-hosting/prepare-storage"],
+    "mergedInto": "P06",
     "locales": {
       "ko": "implemented",
       "en": "implemented",
@@ -104,10 +106,7 @@
     }
   },
   "P14": {
-    "paths": [
-      "run-server/self-hosting/stop-compose",
-      "run-server/self-hosting/remove-kubernetes"
-    ],
+    "paths": ["run-server/self-hosting/stop-and-remove"],
     "locales": {
       "ko": "implemented",
       "en": "implemented",
@@ -139,7 +138,7 @@
     }
   },
   "P18": {
-    "paths": ["run-server/self-hosting/recover-sessions"],
+    "paths": ["run-server/self-hosting/recover"],
     "locales": {
       "ko": "implemented",
       "en": "implemented",
@@ -147,7 +146,7 @@
     }
   },
   "P19": {
-    "paths": ["run-server/self-hosting/migrate-workspaces"],
+    "paths": ["run-server/self-hosting/docker-host-maintenance"],
     "locales": {
       "ko": "implemented",
       "en": "implemented",
@@ -155,7 +154,8 @@
     }
   },
   "P20": {
-    "paths": ["run-server/self-hosting/expand-network-pool"],
+    "paths": ["run-server/self-hosting/docker-host-maintenance"],
+    "mergedInto": "P19",
     "locales": {
       "ko": "implemented",
       "en": "implemented",
@@ -245,7 +245,7 @@
     }
   },
   "P32": {
-    "paths": ["getting-started/client"],
+    "paths": ["sdk"],
     "integrated": true,
     "locales": {
       "ko": "implemented",
@@ -262,7 +262,8 @@
     }
   },
   "P35": {
-    "paths": ["run-server/self-hosting/recover-sign-in"],
+    "paths": ["run-server/self-hosting/recover"],
+    "mergedInto": "P18",
     "locales": {
       "ko": "implemented",
       "en": "implemented",
@@ -278,7 +279,8 @@
     }
   },
   "P37": {
-    "paths": ["run-server/self-hosting/try-chart-dependencies"],
+    "paths": ["run-server/self-hosting/try-locally"],
+    "mergedInto": "P04",
     "locales": {
       "ko": "implemented",
       "en": "implemented",

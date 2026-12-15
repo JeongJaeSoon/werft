@@ -15,6 +15,7 @@ import {
   type ConversationTurnPriorityClass,
   type ConversationTurnResult,
   type ConversationTurnState,
+  type ConversationTurnTake,
   type JudgmentAnswer,
 } from "@werft-ai/contracts";
 import { delayOrAbort } from "../polling.ts";
@@ -1038,11 +1039,16 @@ export function createConversationRuntimeTurns(deps: {
   memory?: (
     scope: ConversationRuntimeTurn["scope"],
   ) => Promise<readonly { path: string; body: string }[] | null>;
+  /**
+   * The read tools an earlier try of a turn's input used, by name, for a
+   * runtime that takes them to read again first. Absent, no turn carries any.
+   */
+  earlierReads?: (turnId: ConversationTurnId) => Promise<readonly string[]>;
   now?: () => Date;
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   /** How often a waiting poll looks at the queue again. */
   pollMs?: number;
-  wakeup?: ConversationTurnWakeup;
+  wakeup?: ConversationTurnWakeup | undefined;
   /** How often a poll that hears the queue change looks again all the same. */
   fallbackPollMs?: number;
   leaseMs?: number;
@@ -1121,6 +1127,11 @@ export function createConversationRuntimeTurns(deps: {
        */
       firstPoll?: boolean;
       /**
+       * The turn fields the runtime said it reads (`CONVERSATION_TURN_TAKES`);
+       * an older runtime says none, and a name not known here is passed over.
+       */
+      takes?: readonly string[];
+      /**
        * Ends the wait early, with no turn. Once it is aborted nothing more is
        * leased: a runtime that left would never report a turn handed to it,
        * and the queue never takes a lease back.
@@ -1146,6 +1157,13 @@ export function createConversationRuntimeTurns(deps: {
           );
         }
       }
+      const takesReadsFirst =
+        input.takes?.includes("reads_first" satisfies ConversationTurnTake) ===
+        true;
+      const takesRepositoryReadTools =
+        input.takes?.includes(
+          "repository_read_tools" satisfies ConversationTurnTake,
+        ) === true;
       const deadline = now().getTime() + input.waitMs;
       for (;;) {
         if (input.stop?.aborted === true) return null;
@@ -1159,22 +1177,37 @@ export function createConversationRuntimeTurns(deps: {
             leaseMs,
           });
           if (turn !== null) {
-            const handed =
+            // Checked with the repository read tools the turn was queued
+            // with; a runtime that did not say it takes them is handed none.
+            const { repository_read_tools: repositoryReadTools, ...checked } =
               deps.topicSessions === undefined
                 ? turn
                 : await deps.topicSessions.handOut(turn);
+            const handed: ConversationRuntimeTurn =
+              takesRepositoryReadTools && repositoryReadTools !== undefined
+                ? { ...checked, repository_read_tools: repositoryReadTools }
+                : checked;
             // A folder that cannot be read is left out: the turn is leased
             // already, and runs without it rather than not at all.
             const files = await deps.memory?.(handed.scope).catch(() => null);
-            const carried =
-              files == null
-                ? handed
+            // Names that cannot be read are left out the same way: the turn
+            // then starts as a first try does.
+            const reads = takesReadsFirst
+              ? ((await deps
+                  .earlierReads?.(handed.turn_id)
+                  .catch(() => undefined)) ?? [])
+              : [];
+            const carried: ConversationRuntimeTurn = {
+              ...handed,
+              ...(files == null
+                ? {}
                 : {
-                    ...handed,
                     memory: {
                       files: files.map(({ path, body }) => ({ path, body })),
                     },
-                  };
+                  }),
+              ...(reads.length === 0 ? {} : { reads_first: [...reads] }),
+            };
             await deps.leased?.(carried);
             return carried;
           }

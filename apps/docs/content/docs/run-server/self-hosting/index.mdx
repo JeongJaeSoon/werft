@@ -1,47 +1,65 @@
 ---
-title: "설치 방식 고르기"
-description: "운영 환경에 맞는 설치 경로를 고른다"
+title: "설치 방식 고르기와 시작 전 점검"
+description: "운영 환경에 맞는 설치 방식을 고르고 설치 뒤 콘솔 설정을 점검한다"
 pageId: "P01"
 docType: "설명"
 audience: "최초 설치 담당자"
 outcome: "운영 환경에 맞는 설치 경로를 고른다"
 ---
 
+최초 설치 담당자가 팀에서 쓸 Werft 서버의 설치 방식(단일 서버 또는 Kubernetes)을 고르고, 설치 전 준비물과 설치 뒤 콘솔 기본 설정을 점검한다.
+
 ## 설치 방식 고르기
 
-팀이 함께 쓸 Werft 서버의 설치 경로를 고른다. 운영 설치는 영속 object store를 사용한다. Compose test-ops는 AWS S3만 지원하며 사용자 endpoint를 받지 않는다. Kubernetes는 보호 계약을 충족하는 S3 호환 endpoint를 설정할 수 있다. LocalStack과 kind는 시험 환경이다.
+Werft 서버는 API(웹 콘솔 포함), scheduler, reconciler, egress proxy, PostgreSQL, S3 호환 object store로 이뤄진다. Git 서버는 포함하지 않으므로 세션이 쓸 GitHub 저장소는 콘솔이나 설정 문서에서 연결한다. 두 방식 모두 `ghcr.io`에서 로그인 없이 게시 패키지를 받을 수 있어야 한다.
 
-| 방식 | 실행 기반 | 전제 | 페이지 |
+| 방식 | 실행 기반 | 핵심 전제 | 가이드 |
 | --- | --- | --- | --- |
-| 단일 서버 | Linux 서버 한 대, Docker Compose. 세션마다 worker 컨테이너. HA는 범위 밖 | Docker 28 이상, Compose 2.24.6 이상, Docker 데이터 루트가 `prjquota`로 mount된 XFS, 저장소 checkout 또는 `v*` 릴리스 번들, 영속 AWS S3 bucket | [단일 서버 설치](/run-server/self-hosting/single-server) |
-| Kubernetes | 게시된 Helm chart. 세션마다 worker Pod | NetworkPolicy를 강제하는 CNI, `helm` 3, PostgreSQL 16, S3 호환 object store(기본 보호 모드는 versioning, Object Lock, SSE-S3가 켜진 bucket을 요구한다). 설치에는 저장소 checkout이 필요 없다. 운영 명령 가운데 `bun run keys:k8s`(key 폐기), `bun run grants:k8s`(세션 실행 권한 회수·복원), `bun run settings:k8s`(설정 문서 가져오기·내보내기)만 설치 버전의 저장소 checkout과 호스트 Bun·kubectl이 필요하다([폐기 연락과 실행 권한](/run-server/self-hosting/users-and-keys#3-폐기-연락과-실행-권한), [설정 문서 가져오기·내보내기](/run-server/self-hosting/model-connections#3-설정-문서-가져오기내보내기)) | [Kubernetes 설치](/run-server/self-hosting/kubernetes) |
+| 단일 서버 | Linux 1대, Docker Compose (세션당 worker 컨테이너) | Docker 28+, Compose 2.24.6+, XFS `prjquota`, 영속 AWS S3 | [단일 서버 설치](/run-server/self-hosting/single-server) |
+| Kubernetes | 게시 Helm chart (세션당 worker Pod) | `helm` 3, NetworkPolicy 지원 CNI, PostgreSQL 16, S3 호환 저장소 | [Kubernetes 설치](/run-server/self-hosting/kubernetes) |
 
-고르는 기준은 단순하다. 서버 한 대에 올리고 `scripts/test-ops.sh`로 운영하려면 단일 서버, 이미 클러스터와 PostgreSQL, object store가 있고 chart로 올리려면 Kubernetes다. 두 방식 모두 `ghcr.io`에서 게시 패키지를 로그인 없이 받을 수 있어야 한다. 이미 설치했다면 [Compose 업그레이드](/run-server/self-hosting/upgrade-compose) 또는 [Kubernetes 업그레이드](/run-server/self-hosting/upgrade-kubernetes)를 선택한다.
-
-어느 방식이든 서버는 API(웹 콘솔 포함), scheduler, reconciler, egress proxy, PostgreSQL, S3 호환 object store로 이뤄진다. Git 서버는 없으므로 세션이 쓸 GitHub 저장소는 설정 문서나 콘솔로 더한다.
+서버 한 대를 `scripts/test-ops.sh`로 운영하려면 단일 서버를, 기존 클러스터·PostgreSQL·object store가 있고 고가용성이나 사용자 정의 S3 endpoint가 필요하면 Kubernetes를 고른다. 단일 서버 경로는 영속 AWS S3만 지원하며 고가용성(HA)은 범위 밖이다. Kubernetes 설치 자체에는 저장소 checkout이 필요 없으며, `bun run keys:k8s`·`bun run grants:k8s`·`bun run settings:k8s` 운영 명령만 설치 버전의 checkout과 호스트 Bun·`kubectl`을 쓴다([폐기 연락과 실행 권한](/run-server/self-hosting/users-and-keys#3-폐기-연락과-실행-권한), [설정 문서 가져오기·내보내기](/run-server/self-hosting/model-connections#3-설정-문서-가져오기내보내기)).
 
 | 목적 | 먼저 읽을 곳 |
 | --- | --- |
-| Linux 서버 한 대에 운영 설치 | [단일 서버 설치](/run-server/self-hosting/single-server) |
+| Linux 서버 1대에 운영 설치 | [단일 서버 설치](/run-server/self-hosting/single-server) |
 | 기존 클러스터에 운영 설치 | [Kubernetes 설치](/run-server/self-hosting/kubernetes) |
-| 노트북에서 chart 시험 | [kind 시험](/run-server/self-hosting/try-kind) |
-| Linux에서 Compose 시험 | [LocalStack 시험](/run-server/self-hosting/try-localstack) |
-| 설치부터 Slack 멘션 답까지 한 번에 따라가기 | [첫 설치에서 Slack 답까지](/run-server/self-hosting/first-install) |
+| 로컬에서 kind·LocalStack으로 시험 | [로컬 시험 설치](/run-server/self-hosting/try-locally) |
+| XFS 디스크와 체크포인트 버킷 준비 | [저장소 준비](/run-server/self-hosting/prepare-storage) |
+| 설치부터 Slack 첫 답까지 한 번에 따라가기 | [첫 설치에서 Slack 답까지](/run-server/self-hosting/first-install) |
 
-## 설치 후 운영
+이미 설치한 서버를 새 버전으로 올리려면 [Compose 업그레이드](/run-server/self-hosting/upgrade-compose) 또는 [Kubernetes 업그레이드](/run-server/self-hosting/upgrade-kubernetes)를 따른다.
 
-원격 사용자는 [접속 경로](/run-server/self-hosting/access)를 먼저 준비한 뒤 [첫 admin과 key](/run-server/self-hosting/users-and-keys), [모델 연결](/run-server/self-hosting/model-connections) 순서로 진행한다. ready 응답은 DB·schema·설정의 준비 상태이며 실제 모델 호출이나 데이터가 있는 복원의 증거는 아니다.
+## 설치 뒤 설정 점검
 
-- [백업과 복원](/run-server/self-hosting/backup-and-restore)
-- [Compose 업그레이드](/run-server/self-hosting/upgrade-compose) · [Kubernetes 업그레이드](/run-server/self-hosting/upgrade-kubernetes)
-- [용량 계획·변경](/run-server/self-hosting/capacity) · [멈춘 세션 복구](/run-server/self-hosting/recover-sessions)
-- [설정·키·포트](/run-server/self-hosting/reference/configuration) · [저장소와 상한](/run-server/self-hosting/reference/storage)
-- [세션 데이터 흐름](/run-server/self-hosting/operate/session-data-flow) · [Datadog 감시](/run-server/self-hosting/operate/monitoring-datadog)
+원격 사용자가 접속할 설치라면 [접속 경로](/run-server/self-hosting/access), [첫 admin과 key](/run-server/self-hosting/users-and-keys), [모델 연결](/run-server/self-hosting/model-connections) 순서로 초기 구성을 마친다. 워크스페이스는 첫 admin을 만들 때 함께 생기며, 콘솔에서 새 워크스페이스를 따로 만들지는 않는다. ready 응답은 DB·schema·설정의 준비 상태만 확인하므로, 설치 뒤 아래 항목을 콘솔에서 차례로 확인한다.
 
-## 기여자와 SDK 문서
+| 순서 | 확인할 설정 | 콘솔 경로 | 참고 |
+| --- | --- | --- | --- |
+| 1 | 첫 admin 로그인 | `/login` | [첫 admin 만들기](/run-server/self-hosting/users-and-keys#1-첫-admin-만들기) |
+| 2 | 모델 연결과 기본 모델 | `/settings/workspace/model-connections` | [콘솔 연결과 모델 목록](/run-server/self-hosting/model-connections#1-콘솔-연결과-모델-목록) |
+| 3 | 팀 생성과 구성원 초대·역할 | `/members/teams`, `/members` | [구성원](/members), [권한](/agents/permissions) |
+| 4 | 에이전트 생성·카드 편집·게시 | `/agents/new`, `/agents/<agent-id>?tab=card` | [에이전트 만들기](/agents/create), [지시와 역할](/agents/instructions-and-roles) |
+| 5 | Slack 연결·홈 채널·게스트 설정 | `/settings/workspace/integrations/slack`, `/agents/<agent-id>?tab=slack` | [Slack](/integrations/slack), [첫 설치](/run-server/self-hosting/first-install) |
+| 6 | GitHub App·저장소·계정 연결 | `/settings/workspace/integrations/github`, `/settings/linked-accounts/github` | [GitHub](/integrations/github) |
+| 7 | 워크스페이스 MCP 서버와 스킬 | `/settings/workspace/mcp-servers`, `/settings/workspace/skills`, `/agents/<agent-id>?tab=access` | [워크스페이스 MCP 서버](/agents/permissions#workspace-mcp-servers), [스킬](/agents/skills) |
+| 8 | 팀 월 예산 한도와 실행 한도 | `/members/teams/<team-id>`, `/settings/workspace/limits` | [사용량과 한도](/usage-and-limits) |
+| 9 | 기억(단계 선택 포함, 기본 `off`)·사용량·감사 기록 | `/agents/<agent-id>?tab=memory`, `/operations/usage`, `/settings/workspace/audit-log` | [기억](/agents/memory), [감사 기록](/run-server/self-hosting/users-and-keys#6-감사-기록과-보존-기간) |
 
-[배포 패키지계약](/run-server/self-hosting/reference/packages)은 설치자가 읽는 계약이다. [SDK 샘플](/reference/examples)은 SDK 문서에 있다.
+확인용 팀·에이전트·연결에는 날짜를 붙인 이름(예: `setup-test-1205`)을 쓰면 기존 데이터와 섞이지 않는다. Slack 연결 뒤에는 `/settings/linked-accounts/slack`에서 본인 계정을 연결하고, 스레드 승인 카드와 채널 긴급 정지 동작까지 확인한다([Slack 사용](/integrations/slack-use)).
 
+### 팀 월 예산 한도
+
+팀 화면(`/members/teams/<team-id>`)의 월 예산 한도는 UTC 기준으로 월 단위를 나누며, 에이전트가 스스로 실행하는 작업에 적용된다. 한도를 정하지 않으면 자율 작업은 실행되지 않고, 정한 경우 한도의 80%에 이르면 멈춘다.
+
+사람이 웹이나 연결된 Slack 계정, 개인 API key로 시작한 작업은 해당 사용자의 월 예산 계정을 쓰며, 다른 봇 멘션이나 비개인 key 요청은 팀 계정을 써 한도의 100%까지 실행된다. 예산 계정에 거절되면 Slack에 안내 한 줄이 남고 자동 재시도하지 않는다.
+
+## 운영과 레퍼런스
+
+- [백업과 복원](/run-server/self-hosting/backup-and-restore) · [중지와 제거](/run-server/self-hosting/stop-and-remove)
+- [용량 계획·변경](/run-server/self-hosting/capacity) · [장애 복구](/run-server/self-hosting/recover) · [Docker 호스트 정비](/run-server/self-hosting/docker-host-maintenance)
+- [설정·키·포트](/run-server/self-hosting/reference/configuration) · [저장소와 상한](/run-server/self-hosting/reference/storage) · [배포 패키지 계약](/run-server/self-hosting/reference/packages)
+- [세션 데이터 흐름](/run-server/self-hosting/operate/session-data-flow) · [Datadog 감시](/run-server/self-hosting/operate/monitoring-datadog) · [SDK 샘플](/reference/examples)
 
 ## 이전 주소 안내
 
@@ -75,6 +93,6 @@ outcome: "운영 환경에 맞는 설치 경로를 고른다"
 <a id="サーバーに接続する" />
 <a id="서버에-붙기" />
 
-[SDK 클라이언트](/getting-started/client)
+[SDK 클라이언트](/sdk)
 
 </details>

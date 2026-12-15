@@ -215,6 +215,13 @@ export function runtimeEnvironment(
       ? value
       : proxyUrlWithReportToken(value, config.egressReportToken);
   }
+  // git lets libcurl pick any proxy auth method, and libcurl then sends no
+  // credentials until a 407 names one. The egress proxy never answers 407,
+  // so git's requests would carry no token; told Basic, it sends the
+  // userinfo with the first request, as curl and node do.
+  if (config.egressReportToken !== undefined) {
+    environment.GIT_HTTP_PROXY_AUTHMETHOD = "basic";
+  }
   // What makes a `bun` or `node` script a tool runs follow those variables:
   // without it their node:http looks its destination up itself.
   if (host.NODE_USE_ENV_PROXY !== undefined) {

@@ -63,13 +63,13 @@ scripts/test-ops.sh restore-drill /var/lib/werft/test-ops/backups/backup-<timest
 
 ```bash
 API_CONTAINER='<api-container-id-from-this-installation>'
-docker exec -e CHECKPOINT_GC_DRY_RUN=1 "$API_CONTAINER" \
-  bun run apps/control-host/src/cli/checkpoint-gc.ts
+docker exec "$API_CONTAINER" \
+  bun run apps/control-host/src/cli/checkpoint-gc.ts --dry-run
 ```
 
-2. 出力された保持・削除対象を確認し、問題なければ `-e CHECKPOINT_GC_DRY_RUN=1` を外して同じコマンドを実行します。
+2. 出力された保持・削除対象を確認し、問題なければ `--dry-run` を外して同じコマンドを実行します。実行設定の「checkpoint 整理の試し実行」がオンなら、引数なしでも数えるだけです。
 
-自動実行も dry-run のみにする場合は env ファイルに `CHECKPOINT_GC_DRY_RUN=true` を入れて `scripts/test-ops.sh start` で反映します。`backup` はバックアップ中に `maintenance` を停止します。Kubernetes では chart の `checkpointGc.schedule` を使います。
+自動実行も dry-run のみにする場合は、コンソールの **設定 > ワークスペース > 実行の設定** で「checkpoint 整理の試し実行」をオンにします。次の実行から従います。`backup` はバックアップ中に `maintenance` を停止します。Kubernetes では chart の `checkpointGc.schedule` を使います。
 
 <a id="확인" />
 ## 確認

@@ -2172,6 +2172,30 @@ describe("session detail", () => {
     ).toBeNull();
   });
 
+  test("a budget account's refusal only the call's reserve made names that cost, not the limit reached", async () => {
+    const refused = {
+      ...detail,
+      attention: {
+        code: "BUDGET_EXCEEDED",
+        reason: "The requester's monthly budget account refused a model call",
+        budget_owner: "user",
+        budget_reserve_cost_usd: "2.867200",
+      },
+    };
+    renderAt(`/sessions/${SESSION_ID}`, {
+      ...detailRoutes,
+      [`GET /v1/sessions/${SESSION_ID}`]: () => json(200, refused),
+      [`GET /v1/sessions/${SESSION_ID}/usage`]: () =>
+        json(200, { ...usage, budget_exceeded: false }),
+    });
+    expect(
+      await screen.findByText(
+        "이번 호출의 최대 예상 비용($2.87)이 남은 예산 기준을 넘어 모델을 부르지 않았습니다.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/이번 달 예산 한도/)).toBeNull();
+  });
+
   for (const [session_limit, words] of [
     [
       "unknown_price_tokens",
@@ -4732,6 +4756,53 @@ describe("session runtime", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   });
 
+  test("starting over asks first, says what it keeps, sends no body and reports it done", async () => {
+    const user = await setupUser();
+    const { api } = renderAt(`/sessions/${SESSION_ID}`, {
+      ...detailRoutes,
+      [`POST /v1/sessions/${SESSION_ID}/restart`]: () =>
+        json(200, {
+          interrupted: true,
+          cancelled_turn_count: 1,
+          closed: false,
+        }),
+    });
+    await user.click(await screen.findByRole("button", { name: "새로 시작" }));
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "앞 대화를 잊고 새로 시작할까요?",
+    });
+    expect(dialog.textContent).toContain(
+      "작업 파일은 커밋하지 않은 것까지 그대로 둡니다",
+    );
+    expect(api.calls.some((call) => call.method === "POST")).toBe(false);
+    await user.click(within(dialog).getByRole("button", { name: "새로 시작" }));
+    await waitFor(() =>
+      expect(
+        api.calls
+          .filter((call) => call.method === "POST")
+          .map((call) => [call.path, call.body]),
+      ).toEqual([[`/v1/sessions/${SESSION_ID}/restart`, null]]),
+    );
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(
+      await screen.findByText(
+        "새로 시작했습니다. 앞 대화는 이어받지 않고, 작업 파일은 그대로입니다. 할 일을 다시 보내 주세요.",
+      ),
+    ).toBeTruthy();
+  });
+
+  test("backing out of the start-over dialog sends nothing", async () => {
+    const user = await setupUser();
+    const { api } = renderAt(`/sessions/${SESSION_ID}`, detailRoutes);
+    await user.click(await screen.findByRole("button", { name: "새로 시작" }));
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "앞 대화를 잊고 새로 시작할까요?",
+    });
+    await user.click(within(dialog).getByRole("button", { name: "취소" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(api.calls.some((call) => call.method === "POST")).toBe(false);
+  });
+
   test("a terminate dialog opened on a running session sends the admission it showed, even after the session moved to recovery", async () => {
     const user = await setupUser();
     let state = { ...detail };
@@ -5216,6 +5287,7 @@ describe("세션 상세 레이아웃", () => {
     ).toEqual([
       ["interrupt", "지금 턴 멈추기"],
       ["pause", "일시 정지"],
+      ["restart", "새로 시작"],
       ["terminate", "세션 종료"],
     ]);
     expect(
@@ -5271,6 +5343,7 @@ describe("세션 상세 레이아웃", () => {
         expect(buttons.map((button) => button.textContent)).toEqual([
           "지금 턴 멈추기",
           "일시 정지",
+          "새로 시작",
           "세션 종료",
         ]);
 

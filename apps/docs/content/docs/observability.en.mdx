@@ -12,9 +12,11 @@ Werft does not export OpenTelemetry traces until you configure it (off by defaul
 | What | Where |
 | --- | --- |
 | What happened in a session (model replies, tool calls and results, permission requests, state changes) | The event stream `GET /v1/sessions/{id}/events` ([Receiving a stream](/messages/streaming)) |
-| The result of one command | The receipt `GET /v1/receipts/{id}` ([receipt](/approvals/receipt)) |
+| The result of one command | The receipt `GET /v1/receipts/{id}` ([receipt](/approvals/request#receipts)) |
 | Cost and tokens | `GET /v1/sessions/{id}/usage` ([Status and lifecycle](/sessions/lifecycle#usage)) |
 | Server health | `GET /readyz`, and the stdout JSON logs of the API and worker |
+
+The stdout logs are one JSON object per line, and every line has the process name `service` (`werft-api`, `werft-worker` and so on) and the image's Werft `version`. Changing `OTEL_SERVICE_NAME` changes only the trace's service name; the logs' `service` stays `werft-api`.
 
 Events are the canonical record stored in the DB. Values in engine messages that look like secrets are masked as `[REDACTED]` before they are stored, by the same rules as the logs. Only the value changes; the text around it stays. Events can be read only by principals with `sessions:read` who can see that session.
 

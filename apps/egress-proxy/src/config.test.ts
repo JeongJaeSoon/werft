@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import { egressProxyConfigFromEnv } from "./config.ts";
 
 describe("egressProxyConfigFromEnv", () => {
@@ -23,6 +24,7 @@ describe("egressProxyConfigFromEnv", () => {
       hostname: "127.0.0.1",
       logLevel: "warn",
       port: 8080,
+      removed: [],
     });
   });
 
@@ -121,7 +123,6 @@ describe("egressProxyConfigFromEnv", () => {
     ).toEqual({
       allow: [],
       allowPrivate: [],
-      packagesRedirect: [],
       authorizerToken: token,
       authorizerUrl: "http://api:3100/",
       port: 3129,
@@ -169,6 +170,44 @@ describe("egressProxyConfigFromEnv", () => {
       }),
     ).toThrow("http or https");
   });
+
+  // Bun prints a cause's own fields, and a URL's TypeError keeps its input,
+  // userinfo included.
+  test.each([
+    [
+      "WORKER_GATEWAY_URL",
+      { EGRESS_PRIVATE_ALLOWLIST: "api:3200" },
+      "WORKER_GATEWAY_URL is not a URL",
+    ],
+    [
+      "EGRESS_AUTHORIZER_URL",
+      {
+        EGRESS_ALLOWLIST: "a.test:443",
+        EGRESS_AUTHORIZER_TOKEN: "t".repeat(32),
+      },
+      "EGRESS_AUTHORIZER_URL is not a URL",
+    ],
+  ])(
+    "a %s that is not a URL is kept out of the error, its cause and its printout",
+    (key, base, message) => {
+      const secret = `FAKE_SECRET_${randomBytes(8).toString("hex")}`;
+      let thrown: unknown;
+      try {
+        egressProxyConfigFromEnv({
+          ...base,
+          [key]: `http://operator:${secret}@gateway:99999999`,
+        });
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(Error);
+      const error = thrown as Error;
+      expect(error.message).toBe(message);
+      expect(error.cause).toBeUndefined();
+      for (const shown of [String(error), Bun.inspect(error)])
+        expect(shown).not.toContain(secret);
+    },
+  );
 });
 
 describe("forward and credential allowlists", () => {
@@ -189,7 +228,7 @@ describe("forward and credential allowlists", () => {
         EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST: "fake-git:3000,localstack:4566",
       }),
     ).toThrow(
-      "api.anthropic.com:443, fake-git:3000, localstack:4566 must be on EGRESS_CREDENTIAL_(PRIVATE_)ALLOWLIST or EGRESS_PACKAGES_REDIRECT_ALLOWLIST alone",
+      "api.anthropic.com:443, fake-git:3000, localstack:4566 must be on EGRESS_CREDENTIAL_(PRIVATE_)ALLOWLIST alone",
     );
     const split = egressProxyConfigFromEnv({
       ...routes,
@@ -205,22 +244,30 @@ describe("forward and credential allowlists", () => {
     ).toEqual([{ host: "fake-git", port: 3000 }]);
   });
 
-  // A host the packages route follows a redirect to would otherwise be
-  // reachable straight from a worker.
-  test("refuse a packages redirect host that is also forwarded", () => {
-    expect(() =>
-      egressProxyConfigFromEnv({
-        ...routes,
-        EGRESS_ALLOWLIST: "cdn.example.test:443",
-        EGRESS_PACKAGES_REDIRECT_ALLOWLIST: "cdn.example.test:443",
-      }),
-    ).toThrow("cdn.example.test:443 must be on");
-    expect(
-      egressProxyConfigFromEnv({
-        ...routes,
-        EGRESS_PRIVATE_ALLOWLIST: "api:3000",
-        EGRESS_PACKAGES_REDIRECT_ALLOWLIST: "cdn.example.test:443",
-      }).credential?.packagesRedirect,
-    ).toEqual([{ host: "cdn.example.test", port: 443 }]);
+  // The console's packages redirect hosts come on each grant; a list the
+  // proxy kept of its own would be one more way out nobody saved.
+  test("the packages redirect variable is read no more: it neither stops the start nor reaches the routes, and is named as removed", () => {
+    const config = egressProxyConfigFromEnv({
+      ...routes,
+      EGRESS_ALLOWLIST: "cdn.example.test:443",
+      EGRESS_PACKAGES_REDIRECT_ALLOWLIST: "cdn.example.test:443",
+    });
+    expect(Object.keys(config.credential ?? {}).sort()).toEqual([
+      "allow",
+      "allowPrivate",
+      "authorizerToken",
+      "authorizerUrl",
+      "port",
+    ]);
+    expect(config.removed).toEqual(["EGRESS_PACKAGES_REDIRECT_ALLOWLIST"]);
+    for (const unset of [{}, { EGRESS_PACKAGES_REDIRECT_ALLOWLIST: " " }]) {
+      expect(
+        egressProxyConfigFromEnv({
+          ...routes,
+          ...unset,
+          EGRESS_ALLOWLIST: "a.test:443",
+        }).removed,
+      ).toEqual([]);
+    }
   });
 });
