@@ -184,6 +184,7 @@ const full = {
   site: "true",
   quickstart: "true",
   docs_only: "false",
+  docs_pages: "false",
   helm: "true",
   k8s: "true",
   domains: JSON.stringify(allDomains),
@@ -229,6 +230,7 @@ function prPlan(path: string) {
   return {
     ...full,
     k8s: K8S_PATHS.has(path) ? "true" : "false",
+    docs_pages: path.startsWith("apps/docs/content/") ? "true" : "false",
     site: on(/^(apps\/docs|packages\/ui)\//.test(path)),
     helm: on(path.startsWith("deploy/helm/")),
     ui_pack: on(path.startsWith("packages/ui/")),
@@ -244,6 +246,7 @@ test("prose-only PRs keep a small explicit plan", () => {
     site: "false",
     quickstart: "false",
     docs_only: "true",
+    docs_pages: "false",
     helm: "false",
     k8s: "false",
     domains: "[]",
@@ -372,6 +375,7 @@ test("a web-only PR drops the domains, chart jobs and guides no changed path rea
       site: "false",
       quickstart: "false",
       docs_only: "false",
+      docs_pages: "false",
       helm: "false",
       k8s: "false",
       domains: '["surface"]',
@@ -521,6 +525,7 @@ describe("a main push after push runs ci.yml's main group cancelled", () => {
     site: "false",
     quickstart: "false",
     docs_only: "true",
+    docs_pages: "false",
     helm: "false",
     k8s: "false",
     domains: "[]",
@@ -835,6 +840,45 @@ test("site content keeps the current docs and assembly chain", () => {
   expect(result.exitCode).toBe(0);
   expect(result.output.site).toBe("true");
   expect(result.output.product).toBe("false");
+});
+
+describe("the docs page tests", () => {
+  const page = "apps/docs/content/docs/intro.mdx";
+
+  test("a docs-only PR runs them through docs-checks as before", () => {
+    const result = plan(fixture(undefined, [page]));
+    expect(result.output.docs_only).toBe("true");
+    expect(result.output.docs_pages).toBe("false");
+  });
+
+  test("a PR of code and docs pages runs them too", () => {
+    for (const code of ["apps/web/src/app.tsx", "packages/db/src/query.ts"]) {
+      const result = plan(fixture(undefined, [code, page]));
+      expect(result.exitCode).toBe(0);
+      expect(result.output.docs_only).toBe("false");
+      expect(result.output.tests).toBe("true");
+      expect(result.output.docs_pages).toBe("true");
+    }
+  });
+
+  test("a PR of code alone, or of code and other prose, does not", () => {
+    for (const paths of [
+      ["apps/web/src/app.tsx"],
+      ["apps/web/src/app.tsx", "docs/settings.md", "changelog.d/94S-1.md"],
+    ]) {
+      const result = plan(fixture(undefined, paths));
+      expect(result.output.docs_only).toBe("false");
+      expect(result.output.docs_pages).toBe("false");
+    }
+  });
+
+  test("a main push runs every domain, so it plans no extra docs job", () => {
+    const result = plan(
+      fixture(undefined, ["apps/web/src/app.tsx", page]),
+      "push",
+    );
+    expect(result.output.docs_pages).toBe("false");
+  });
 });
 
 test("both executable guides keep quickstart even in a docs-only PR", () => {

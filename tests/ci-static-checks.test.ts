@@ -279,12 +279,34 @@ test("required check only accepts verified product or documentation results", ()
   }
   expect(verdict("check", { ...docs, DOCS_ONLY: "" })).not.toBe(0);
   expect(verdict("check", { ...docs, RESULT: "failure" })).not.toBe(0);
+  // Code next to docs pages: the page tests run, and `check` holds the run to
+  // that plan. Without the plan flag a docs job that ran is not accepted, and
+  // a planned one that was skipped or failed is not either.
+  const mixed = {
+    ...product,
+    DOCS: "success",
+    DOCS_PAGES: "true",
+  };
+  expect(verdict("check", mixed)).toBe(0);
+  for (const result of ["failure", "cancelled", "skipped", ""]) {
+    expect(verdict("check", { ...mixed, DOCS: result })).not.toBe(0);
+  }
+  expect(verdict("check", { ...mixed, DOCS_PAGES: "false" })).not.toBe(0);
+  expect(verdict("check", { ...mixed, DOCS_PAGES: "" })).not.toBe(0);
+  expect(verdict("check", { ...product, DOCS_PAGES: "true" })).not.toBe(0);
+  expect(verdict("check", { ...mixed, RESULT: "failure" })).not.toBe(0);
   expect(workflow.jobs["docs-checks"]?.if).toContain(
     "needs.changes.outputs.docs_only == 'true'",
   );
+  expect(workflow.jobs["docs-checks"]?.if).toContain(
+    "needs.changes.outputs.docs_pages == 'true'",
+  );
   expect(workflow.jobs["docs-checks"]?.steps.at(-1)?.run).toBe(
     [
-      'files=$(bun .github/scripts/unit-part.ts docs "$PART")',
+      "args=()",
+      '[ "$DOCS_ONLY" = true ] || args+=(--pages)',
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
+      'files=$(bun .github/scripts/unit-part.ts docs "$PART" "${args[@]}")',
       'mapfile -t files <<<"$files"',
       // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
       'bun test --timeout=15000 "${files[@]}"',
