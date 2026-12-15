@@ -3188,9 +3188,16 @@ describe("LocalDockerBackend shared test network", () => {
       try {
         while (docker.unjoined.size === 0) await Bun.sleep(1);
         docker.before = (asked) => {
-          // The first worker joins only once the second launch is past its
-          // check: nothing a reading taken again could see changes before.
-          if (asked.method === "POST" && asked.path.endsWith("/start")) {
+          // The first worker joins only once the second launch starts its
+          // own worker, past its check: nothing a reading taken again could
+          // see changes before. The inode helper's start comes earlier.
+          const id = /^\/containers\/([^/]+)\/start$/.exec(asked.path)?.[1];
+          const starting = id === undefined ? undefined : docker.byIdOrName(id);
+          if (
+            asked.method === "POST" &&
+            starting !== undefined &&
+            starting.body.Labels[INODE_HELPER_LABEL] === undefined
+          ) {
             started.resolve();
           }
         };
