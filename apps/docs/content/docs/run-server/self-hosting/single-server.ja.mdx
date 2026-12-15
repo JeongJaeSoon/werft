@@ -147,7 +147,7 @@ env ファイルを手動作成する場合は、`infra/test-ops.env.example` �
 
 | 変数 | 既定値 | 説明 |
 | --- | --- | --- |
-| `TEST_OPS_API_PORT` | `3000` | API・Web コンソールのホストポート（1〜65535） |
+| `TEST_OPS_API_PORT` | `3000` | API・Webコンソールのホストポート（1〜65535） |
 | `TEST_OPS_POSTGRES_PORT` | `5432` | PostgreSQL のホストポート（1〜65535） |
 | `TEST_OPS_LOCALSTACK_PORT` | `4566` | [LocalStack 試験設置](/run-server/self-hosting/try-locally#4-linux에서-localstack으로-compose-시험)のホストポート（1〜65535、S3 設置では無視） |
 | `TEST_OPS_API_URL` | `http://127.0.0.1:<TEST_OPS_API_PORT>` | `deploy`・`upgrade`・`status` が `/readyz` を確認する URL（`scheme://host[:port]`、プロキシ前面でのみ指定） |
