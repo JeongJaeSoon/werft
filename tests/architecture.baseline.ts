@@ -341,6 +341,7 @@ export const pathFixed: readonly string[] = [
   "packages/contracts/src/access-control/queue-keys.ts",
   "packages/contracts/src/api/execution-queue.ts",
   "packages/contracts/src/conversations/follow-ups.ts",
+  "packages/contracts/src/conversations/repository-reads.ts",
   "packages/contracts/src/github/github-rules.ts",
   "packages/contracts/src/shared/agent-card.ts",
   "packages/contracts/src/shared/error-definitions.ts",
