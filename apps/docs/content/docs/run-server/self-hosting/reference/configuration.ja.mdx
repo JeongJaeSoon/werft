@@ -74,7 +74,7 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
 | ターンの譲り（`turn_yield_enabled`） | `true` | `true`・`false` | スロット満杯時に長ターンが `interrupted(slot_yielded)` で譲与 |
 | 入力の保管（`STORAGE_LIMIT_BYTES`） | `1073741824`（`1` GiB） | `1`–`9007199254740991` bytes | `413 STORAGE_LIMIT_EXCEEDED`（`retryable:false`） |
 | 作業領域の容量（`WORKSPACE_ENFORCE`） | `warn` | `warn`・`fail`・`off` | `warn` ログ、`fail` ターン停止、`off` 計測なし |
-| チェックポイント保存量（`checkpoint_workspace_limit_bytes`） | `10737418240`（`10` GiB） | `268435456`–`1099511627776` bytes | checkpoint 保存スキップ・Slack スレッド警告 |
+| チェックポイントの保存量（`checkpoint_workspace_limit_bytes`） | `10737418240`（`10` GiB） | `268435456`–`1099511627776` bytes | checkpoint 保存スキップ・Slack スレッド警告 |
 | セッション記録の保管: 保管までの未使用期間（`SESSION_ARCHIVE_AFTER_DAYS`） | `180` | `0`（オフ）または `30`–`3650` 日 | 経過セッションイベントを bucket へ保管（[セッションイベント保管](/run-server/self-hosting/reference/storage#세션-이벤트-보관)） |
 | セッション記録の保管: 保管ジョブの動作（`SESSION_ARCHIVE_DRY_RUN`） | `true`（件数のみ） | `true`・`false` | `true` は移動せず件数のみ記録 |
 | checkpoint 整理の試し実行（`CHECKPOINT_GC_DRY_RUN`） | `false` | `true`・`false` | `true` は削除せず対象のみ集計（[checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc)） |
