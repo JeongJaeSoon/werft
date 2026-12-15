@@ -348,11 +348,6 @@ export class WorkerHost {
     return this.scrubber;
   }
 
-  /** The claim's `egress_report` token; a claim keeps it only once bound. */
-  get egressReportToken(): string | undefined {
-    return this.claimValue?.egress_report?.token;
-  }
-
   /**
    * Asks the loop to wind down at the next safe point; safe from a signal
    * handler. A turn waiting only on a person is parked rather than held to

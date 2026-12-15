@@ -9,6 +9,7 @@ import {
   EGRESS_BIND_REVOKED_REASON,
   type EgressBindOutcome,
   egressProxyOf,
+  rememberingBound,
   sendBind,
 } from "./egress-bind.ts";
 import { HttpWorkerGatewayClient } from "./gateway-client.ts";
@@ -89,6 +90,25 @@ function proxyAnswering(status: string) {
   listeners.push(listener);
   return { heads, url: new URL(`http://127.0.0.1:${listener.port}`) };
 }
+
+describe("the token the worker's own git carries", () => {
+  test("only one the proxy bound, and none once a later bind fails", async () => {
+    let answer: EgressBindOutcome = { bound: false, reason: "refused" };
+    const remembered = rememberingBound(async () => answer);
+    const first = reportToken();
+    await remembered.bind(first);
+    expect(remembered.bound()).toBeUndefined();
+
+    answer = { bound: true };
+    await remembered.bind(first);
+    // Compared, never shown: a failure prints no token.
+    expect(remembered.bound() === first).toBe(true);
+
+    answer = { bound: false, reason: "refused" };
+    await remembered.bind(reportToken());
+    expect(remembered.bound()).toBeUndefined();
+  });
+});
 
 describe("the claim's token, bound before the engine holds it", () => {
   test("a bound token stays on the claim", async () => {

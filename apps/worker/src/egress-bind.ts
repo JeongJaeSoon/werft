@@ -35,6 +35,27 @@ export type EgressBindOutcome =
   | { bound: true }
   | { bound: false; reason: string };
 
+/**
+ * `bind`, and the token it bound last, for the worker's own git: none once a
+ * later bind fails, so a claim the proxy did not bind is fetched without it.
+ */
+export function rememberingBound(
+  bind: (token: string) => Promise<EgressBindOutcome>,
+): {
+  bind: (token: string) => Promise<EgressBindOutcome>;
+  bound: () => string | undefined;
+} {
+  let bound: string | undefined;
+  return {
+    bind: async (token) => {
+      const outcome = await bind(token);
+      bound = outcome.bound ? token : undefined;
+      return outcome;
+    },
+    bound: () => bound,
+  };
+}
+
 /** Sends one bind and answers the proxy's status; throws when none came. */
 export type BindSend = (
   proxy: URL,
