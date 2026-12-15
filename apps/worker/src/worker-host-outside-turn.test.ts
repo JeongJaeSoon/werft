@@ -1,4 +1,11 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  spyOn,
+  test,
+} from "bun:test";
 import { appendFileSync, existsSync } from "node:fs";
 import {
   appendFile,
@@ -33,6 +40,7 @@ import { noWorkspace } from "./testing/no-workspace.ts";
 import { scriptedRuntime, startScripted } from "./testing/scripted-engine.ts";
 import { resultMessage } from "./testing/sdk-messages.ts";
 import {
+  OUTSIDE_TURN_CHECKPOINT,
   type OutsideTurnCheckpoint,
   type RuntimeRegistry,
   WorkerHost,
@@ -2058,6 +2066,94 @@ describe("WorkerHost holding a publish one stage of which fails", () => {
     ]);
     expect(gateway.checkpointRevision).toBe(1);
     expect(gateway.finalized[1]?.checkpoint?.revision).toBe(1);
+  });
+});
+
+describe("WorkerHost idle exit with the default background grace", () => {
+  const GRACE_MS = OUTSIDE_TURN_CHECKPOINT.idleBackgroundGraceMs;
+  // Minutes of idleness without waiting them out: the loop reads its idle
+  // time from performance.now().
+  let skewMs = 0;
+  let clock: { mockRestore(): void };
+
+  beforeEach(() => {
+    skewMs = 0;
+    const real = performance.now.bind(performance);
+    clock = spyOn(performance, "now").mockImplementation(() => real() + skewMs);
+  });
+
+  afterEach(() => {
+    clock.mockRestore();
+  });
+
+  function hostOnDefaults(engines: EngineExitWatch) {
+    return harness(oneTurn, {
+      engines,
+      // A lease that outlasts the skewed clock.
+      gateway: new FakeWorkerGateway({ leaseTtlMs: 4 * 60 * 60_000 }),
+      outsideTurnCheckpoint: { idleBackgroundGraceMs: GRACE_MS },
+    });
+  }
+
+  test("work left running is not stopped for thirty minutes past the idle timeout, then it is", async () => {
+    const work = oneProcess();
+    const { gateway, host, log } = hostOnDefaults(work.engines);
+    gateway.enqueue("start a dev server and leave it");
+    const loop = host.runLoop();
+    let settled = false;
+    void loop.then(() => {
+      settled = true;
+    });
+    await eventually(() => log.includes("worker.idle.background_grace"));
+
+    skewMs = 29 * 60_000;
+    await Bun.sleep(150);
+    expect(work.signals).toEqual([]);
+    expect(settled).toBe(false);
+
+    skewMs = 31 * 60_000;
+    const summary = await loop;
+
+    expect(summary.outcome).toBe("idle");
+    expect(work.signals).toEqual([["SIGTERM", [4243]]]);
+    expect(log).toContain("worker.idle.background_stopped");
+  });
+
+  test("work that ends by itself during the grace lets the worker go at once, nothing stopped", async () => {
+    const work = oneProcess();
+    const { gateway, host, log } = hostOnDefaults(work.engines);
+    gateway.enqueue("start a dev server and leave it");
+    const loop = host.runLoop();
+    let settled = false;
+    void loop.then(() => {
+      settled = true;
+    });
+    await eventually(() => log.includes("worker.idle.background_grace"));
+    expect(settled).toBe(false);
+
+    work.end();
+    await eventually(() => settled);
+
+    expect((await loop).outcome).toBe("idle");
+    expect(work.signals).toEqual([]);
+    expect(log).not.toContain("worker.idle.background_stopped");
+  });
+
+  test("with nothing running the worker goes at the idle timeout, with no grace", async () => {
+    const work = oneProcess();
+    work.end();
+    const { gateway, host, log } = hostOnDefaults(work.engines);
+    gateway.enqueue("say hi");
+
+    const summary = await host.runLoop();
+
+    expect(summary.outcome).toBe("idle");
+    expect(log).not.toContain("worker.idle.background_grace");
+    expect(work.signals).toEqual([]);
+  });
+
+  test("the default grace is thirty minutes", () => {
+    expect(GRACE_MS).toBe(30 * 60_000);
   });
 });
 

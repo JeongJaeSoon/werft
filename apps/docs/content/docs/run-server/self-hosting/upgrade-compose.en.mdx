@@ -178,7 +178,7 @@ This release's migrate no longer carries `WORKER_IDLE_TIMEOUT_SEC`, `CHECKPOINT_
 From this release the default of the Execution setting "Idle worker" (`worker_idle_sec`) is 120 seconds instead of 1800. An installation that saved a value keeps it. In one that never saved one, each worker started after the upgrade ends when no input comes for two minutes after an answer. A running worker keeps the value it started with. There is no migration.
 
 - A message that comes after the worker ended carries on from where it was saved, and its first response comes about 3 seconds later.
-- A background command left running at the end of a turn (a build, a dev server) also stops when the worker ends. If the last turn is not saved yet, the worker waits five more minutes before it stops it.
+- A background command left running at the end of a turn (a build, a dev server) also stops when the worker ends. If the last turn is not saved yet, the worker waits thirty more minutes before it stops it.
 - **To keep 30 minutes, save 1800 in the console under Settings > Workspace > Execution settings, "Idle worker".** `worker_idle_sec.saved` in `GET /v1/installation-config` shows whether a value is saved.
 - After a rollback, newly started workers use 1800 seconds again. Nothing else to do.
 
