@@ -249,11 +249,10 @@ import {
   wireSlackBot,
   wireSlackChannels,
   wireSlackConfig,
-  wireSlackInteractions,
+  wireSlackPresses,
   wireSlackServices,
   wireSlackSessionPlace,
 } from "../wiring/slack-api.ts";
-import { consoleTaskProposalStart } from "../wiring/slack-proposal-start.ts";
 import { createAccountLinkCookies } from "./account-link-cookie.ts";
 import {
   createAddressPool,
@@ -479,7 +478,6 @@ import { registerSlackJudgmentRoutes } from "./routes/surface/slack-judgments.ts
 import { registerSlackNoticeRoutes } from "./routes/surface/slack-notice.ts";
 import { registerSlackSecretRoutes } from "./routes/surface/slack-secrets.ts";
 import { registerSlackSettingsRoutes } from "./routes/surface/slack-settings.ts";
-import { registerTaskProposalStartRoutes } from "./routes/surface/task-proposal-start.ts";
 import { registerUsageRoutes } from "./routes/usage/usage.ts";
 import { registerInternalApiRoutes } from "./routes/workers/internal.ts";
 import { sessionCleanupRoutes } from "./session-cleanup-routes.ts";
@@ -2232,7 +2230,7 @@ const auth = {
   passwords,
   logger,
 };
-const slackInteractions = wireSlackInteractions({
+const slackPresses = wireSlackPresses({
   secrets: slackSecretStore,
   signingSecrets: slackSigningSecrets,
   gate: slackEventsGateOf(installationConfig),
@@ -2244,21 +2242,6 @@ const slackInteractions = wireSlackInteractions({
   pending: pendingRequests,
   sessions,
   tasks: createTaskClose({ authorization, closes: taskCloses }),
-  outbox: createPostgresSlackOutboxStore(db),
-  consoleOrigin,
-  logger,
-});
-const taskProposalStarts = consoleTaskProposalStart({
-  db,
-  secrets: slackSecretStore,
-  botApi: slackBotApi,
-  authorization,
-  agents: slackIdentityStore,
-  agentStore,
-  links: createPostgresLinkedAccountStore(db),
-  bindings: surfaceBindingStore,
-  sessions,
-  outbox: createPostgresSlackOutboxStore(db),
   consoleOrigin,
   logger,
 });
@@ -2276,7 +2259,7 @@ const app = createApiApp({
     registerPublicAuthRoutes(router, auth);
     registerSlackEventRoutes(router, { events: slackEvents, logger });
     registerSlackInteractionRoutes(router, {
-      interactions: slackInteractions,
+      interactions: slackPresses.interactions,
       logger,
     });
     // Signature checked, then 202; a push wakes the checks of the skill
@@ -2418,7 +2401,7 @@ const app = createApiApp({
     egressDenialRoutes({ db, authorization })(router);
     sessionCleanupRoutes({ db, authorization })(router);
     conversationConsole(router);
-    registerTaskProposalStartRoutes(router, taskProposalStarts);
+    slackPresses.proposalStartRoutes(router);
     agentSettings(router);
     registerSlackInstructionsHeadRoutes(router, slackInstructionsHead);
     registerSlackChannelRoutes(router, { service: slackChannels, logger });
