@@ -51,7 +51,6 @@ test("the Kubernetes backend tells the worker exactly what the Docker backend te
       workspaceDir: checkoutDirOf(config),
       volumeLabelNamespace: "werft",
       volumeNamePrefix: "werft-ws-",
-      workspaceGcMinAgeMs: 0,
       workspaceQuota: {
         mode: "off",
         sizeBytes: 4096 * 1024 * 1024,

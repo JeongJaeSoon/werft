@@ -37,7 +37,6 @@ describe("the reconciler's unknown ends", () => {
     ];
     const asked: number[] = [];
     await runUnknownBudgetReport({
-      environment: {},
       logger: sink,
       unknownByAccount: async (limit) => {
         asked.push(limit);
@@ -93,7 +92,7 @@ describe("the reconciler's unknown ends", () => {
     const asked: unknown[] = [];
     expect(
       await runConversationCallReconciler({
-        environment: { RECONCILER_DRY_RUN: "true" },
+        dryRun: true,
         logger: sink,
         releaseExpired: async (options) => {
           asked.push(["release", options]);

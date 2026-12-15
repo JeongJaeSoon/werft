@@ -72,6 +72,11 @@ describe("control host executable", () => {
         ["metrics", "--health"],
         ["scheduler", "--loop"],
         ["reconciler", "--once", "--health"],
+        // A dry run is one reconciler pass, nothing else.
+        ["reconciler", "--dry-run"],
+        ["reconciler", "--health", "--dry-run"],
+        ["scheduler", "--once", "--dry-run"],
+        ["reconciler", "--once", "--dry-run", "--dry-run"],
       ]) {
         const { exitCode, stderr } = await run(args);
         expect(exitCode, args.join(" ")).toBe(2);
@@ -117,6 +122,7 @@ describe("control host executable", () => {
       for (const args of [
         ["reconciler"],
         ["reconciler", "--once"],
+        ["reconciler", "--once", "--dry-run"],
         ["scheduler"],
         ["scheduler", "--once"],
         ["slack"],
@@ -133,10 +139,10 @@ describe("control host executable", () => {
       // address shows no connection is needed to find it.
       const loop = await run(["reconciler"], {
         DATABASE_URL: "postgres://nobody@127.0.0.1:1/none",
-        RECONCILER_DRY_RUN: "maybe",
+        HEARTBEAT_TTL_SEC: "30",
       });
       expect(loop.exitCode).not.toBe(0);
-      expect(loop.stderr).toContain("RECONCILER_DRY_RUN");
+      expect(loop.stderr).toContain("HEARTBEAT_TTL_SEC");
       expect(loop.stdout).not.toContain("Reconciler loop started");
     },
     TIMEOUT_MS,

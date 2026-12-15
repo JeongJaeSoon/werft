@@ -3,10 +3,22 @@ import { randomBytes } from "node:crypto";
 import { slackOutboxPresentation, slackOutboxText } from "@werft-ai/chat-slack";
 import { createMemorySlackNoticeSink } from "@werft-ai/chat-slack/testing/slack";
 import { SLACK_NOTICE_MESSAGES } from "@werft-ai/contracts";
-import type { Database } from "@werft-ai/db";
-import { createLogger } from "@werft-ai/observability";
-import { SecretKey, usesConsoleApp } from "@werft-ai/platform";
+import * as schema from "@werft-ai/db";
 import {
+  createPostgresInstallationConfigStore,
+  type Database,
+} from "@werft-ai/db";
+import { createLogger } from "@werft-ai/observability";
+import {
+  InstallationConfigUnavailableError,
+  SecretKey,
+  usesConsoleApp,
+} from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import {
+  slackCloseLinks,
+  slackOutboxPassSettings,
   slackRepositoryViews,
   slackRoleSettings,
   slackRoleStartup,
@@ -105,7 +117,6 @@ describe("slack role startup", () => {
       leaseMs: 60_000,
       passBudgetMs: 30_000,
       inputHoldMs: 3_600_000,
-      closeLinks: true,
       taskReplyWaitMs: 30_000,
     });
     expect(
@@ -127,19 +138,93 @@ describe("slack role startup", () => {
     ).toThrow("SLACK_ROLE_TASK_REPLY_WAIT_SEC");
   });
 
-  test("link closing is on unless SLACK_ROLE_CLOSE_LINKS turns it off", () => {
+  test("the old link closing variable no longer stops the role or decides anything", () => {
     expect(
-      slackRoleSettings({ SLACK_ROLE_CLOSE_LINKS: "false" }).closeLinks,
+      slackRoleSettings({ SLACK_ROLE_CLOSE_LINKS: "on" }),
+    ).not.toHaveProperty("closeLinks");
+  });
+});
+
+describe("slackCloseLinks", () => {
+  function warnings() {
+    const lines: Array<{ message: string; fields?: unknown }> = [];
+    return {
+      lines,
+      warn: (message: string, fields?: unknown) => {
+        lines.push({ message, fields });
+      },
+    };
+  }
+
+  test("each pass closes links as the console says", async () => {
+    for (const saved of [true, false]) {
+      const log = warnings();
+      const asked: string[] = [];
+      expect(
+        await slackCloseLinks(
+          {
+            get: async (key) => {
+              asked.push(key);
+              return saved as never;
+            },
+          },
+          log,
+        ),
+      ).toBe(saved);
+      expect(asked).toEqual(["slack_close_links"]);
+      expect(log.lines).toEqual([]);
+    }
+  });
+
+  test("a blocked setting closes no link this pass and says so, naming only the key", async () => {
+    const log = warnings();
+    expect(
+      await slackCloseLinks(
+        {
+          get: async () => {
+            throw new InstallationConfigUnavailableError("slack_close_links");
+          },
+        },
+        log,
+      ),
     ).toBe(false);
-    expect(slackRoleSettings({ SLACK_ROLE_CLOSE_LINKS: "1" }).closeLinks).toBe(
-      true,
-    );
-    expect(slackRoleSettings({ SLACK_ROLE_CLOSE_LINKS: "0" }).closeLinks).toBe(
-      false,
-    );
-    expect(() => slackRoleSettings({ SLACK_ROLE_CLOSE_LINKS: "on" })).toThrow(
-      "SLACK_ROLE_CLOSE_LINKS must be true, false, 1, or 0",
-    );
+    expect(log.lines).toEqual([
+      {
+        message: "Slack link closing skipped: its setting cannot be read",
+        fields: {
+          error: new InstallationConfigUnavailableError("slack_close_links")
+            .message,
+          setting: "slack_close_links",
+        },
+      },
+    ]);
+  });
+});
+
+describe("slackOutboxPassSettings", () => {
+  test("a pass closes links only as the console's saved slack_close_links says", async () => {
+    const client = await migratedPGlite();
+    try {
+      const db = drizzle(client, { schema }) as unknown as Database;
+      const settings = slackRoleSettings({});
+      const pass = () =>
+        slackOutboxPassSettings(db, settings, createLogger({ sinks: [] }));
+      // Nothing saved: the default closes them.
+      expect(await pass()).toEqual({
+        batchSize: settings.batchSize,
+        leaseMs: settings.leaseMs,
+        inputHoldMs: settings.inputHoldMs,
+        closeLinks: true,
+      });
+
+      await createPostgresInstallationConfigStore(db).importValue(
+        "slack_close_links",
+        false,
+      );
+      expect((await pass()).closeLinks).toBe(false);
+    } finally {
+      await client.close();
+    }
   });
 });
 

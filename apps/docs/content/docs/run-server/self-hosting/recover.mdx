@@ -22,14 +22,14 @@ outcome: "멈춘 세션을 복구하거나 SSO·로그인 장애에서 관리 �
 
 #### reconciler 1회 진단과 실행
 
-Compose의 반복 reconciler에는 dry-run 변수가 전달되지 않으므로, 대상만 먼저 보려면 dry-run을 직접 1회 실행한다. 결과를 검토한 뒤에만 두 번째 명령(`RECONCILER_DRY_RUN=false`)을 돌린다.
+reconciler 대상만 먼저 보려면 `--dry-run`으로 직접 1회 실행한다. 반복 reconciler까지 멈추려면 콘솔의 실행 설정에서 "상태 맞추기 시험 실행"을 켠다. 두 번째 명령은 "상태 맞추기 시험 실행"이 꺼져 있으면 DB를 실제로 바꾸므로 첫 명령 결과를 검토한 뒤에만 돌린다.
 
 ```bash
 RECONCILER_CONTAINER='<this-installation-reconciler-container-id>'
-docker exec -e RECONCILER_DRY_RUN=true "$RECONCILER_CONTAINER" \
-  bun run apps/control-host/src/main.ts reconciler --once
+docker exec "$RECONCILER_CONTAINER" \
+  bun run apps/control-host/src/main.ts reconciler --once --dry-run
 
-docker exec -e RECONCILER_DRY_RUN=false "$RECONCILER_CONTAINER" \
+docker exec "$RECONCILER_CONTAINER" \
   bun run apps/control-host/src/main.ts reconciler --once
 ```
 

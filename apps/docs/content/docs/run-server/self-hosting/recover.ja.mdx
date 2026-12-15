@@ -22,14 +22,14 @@ outcome: "停止したセッションを復旧するか、SSO・ログイン障�
 
 #### reconciler の 1 回診断と実行 [#reconciler-1회-진단과-실행]
 
-Compose の常駐 reconciler には dry-run 変数が渡されないため、対象のみ先に確認するには dry-run を 1 回直接実行します。結果を確認した後にのみ 2 つ目のコマンド（`RECONCILER_DRY_RUN=false`）を実行します。
+reconciler の対象だけを先に見るには、`--dry-run` を付けて直接一度実行します。繰り返しの reconciler も止めるには、コンソールの実行設定で「状態合わせの試し実行」をオンにします。2 つ目のコマンドは「状態合わせの試し実行」がオフなら実際に DB を変更するため、最初の結果を確認した後にのみ実行します。
 
 ```bash
 RECONCILER_CONTAINER='<this-installation-reconciler-container-id>'
-docker exec -e RECONCILER_DRY_RUN=true "$RECONCILER_CONTAINER" \
-  bun run apps/control-host/src/main.ts reconciler --once
+docker exec "$RECONCILER_CONTAINER" \
+  bun run apps/control-host/src/main.ts reconciler --once --dry-run
 
-docker exec -e RECONCILER_DRY_RUN=false "$RECONCILER_CONTAINER" \
+docker exec "$RECONCILER_CONTAINER" \
   bun run apps/control-host/src/main.ts reconciler --once
 ```
 

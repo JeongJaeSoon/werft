@@ -75,7 +75,7 @@ GitHub Packages bot token을 다른 host로 보내야 할 때만 아래 값을 �
 
 ## 웹에서 정하는 실행 설정 [#웹에서-정하는-실행-한도]
 
-아래 값은 env가 아니라 admin이 **설정 > 워크스페이스 > 실행 설정**에서 저장한다(`PATCH /v1/installation-config`). 설치 전체에 하나이고, 저장하면 그 API는 바로, 다른 replica와 scheduler·slack·metrics role은 10초 안에 따른다. 저장한 값이 없으면 기본값을 쓴다. 어느 role도 옛 env를 읽지 않는다. migrate가 업그레이드 때 한 번만 옮겨 담는다([웹으로 옮긴 실행 한도](/run-server/self-hosting/upgrade-compose#웹으로-옮긴-실행-한도)).
+아래 값은 env가 아니라 admin이 **설정 > 워크스페이스 > 실행 설정**에서 저장한다(`PATCH /v1/installation-config`). 설치 전체에 하나이고, 저장하면 그 API는 바로, 다른 replica와 scheduler·reconciler·slack·metrics role은 10초 안에, 정리 job은 다음 실행부터 따른다. 저장한 값이 없으면 기본값을 쓴다. 어느 role도 옛 env를 읽지 않는다. migrate가 업그레이드 때 한 번만 옮겨 담는다([웹으로 옮긴 실행 한도](/run-server/self-hosting/upgrade-compose#웹으로-옮긴-실행-한도)).
 
 | 화면의 칸 (옛 env) | 기본값 | 의미와 허용 범위 | 넘었을 때 |
 |---|---|---|---|
@@ -96,9 +96,13 @@ GitHub Packages bot token을 다른 host로 보내야 할 때만 아래 값을 �
 | 체크포인트 저장본 (`checkpoint_workspace_limit_bytes`, 옛 env 없음) | 10737418240 (10 GiB) | 정수 268435456(256 MiB)–1099511627776(1 TiB) bytes. checkpoint 하나가 붙드는 작업 공간의 양이다. git bundle 사슬과 커밋하지 않은 파일(untracked)을 더하고, 내용이 같은 파일은 경로가 여럿이거나 앞 checkpoint가 이미 올린 것이어도 한 번만 센다. `.gitignore`가 무시하는 파일은 저장하지 않는다. worker는 claim할 때 값을 받고, control plane은 checkpoint를 확정할 때 그때의 값으로 다시 잰다 | 그 checkpoint를 저장하지 않는다. worker는 세션을 내려놓지 않고 자리(실행 슬롯)를 계속 쓰며, 세션의 Slack 스레드에 한 번 알린다. 커밋한 내용의 bundle이 256 MiB를 넘을 때도 같다. 큰 파일을 지우거나 작업 공간 밖으로 옮기고(큰 파일을 커밋했다면 그 커밋도 되돌리고) 다음 checkpoint가 저장되면 풀린다 |
 | 세션 기록 보관: 보관까지 쉰 기간 (`SESSION_ARCHIVE_AFTER_DAYS`) | 180 | 0(끔) 또는 정수 30–3650일. 마지막 활동이 이보다 오래된 세션의 이벤트를 보관 job이 bucket의 object로 옮긴다. job은 실행마다 DB에서 읽는다([세션 이벤트 보관](/run-server/self-hosting/reference/storage#세션-이벤트-보관)) | 해당 없음 |
 | 세션 기록 보관: 보관 작업이 할 일 (`SESSION_ARCHIVE_DRY_RUN`) | 세기만 함 (`true`) | 세기만 함·실제로 옮김. 세기만 하면 옮길 수만 로그에 남긴다. 화면은 API의 object store 설정으로 보아 보관할 수 없는 설치이면 그렇다고 알린다 | 해당 없음 |
+| 체크포인트 정리 시험 실행 (`CHECKPOINT_GC_DRY_RUN`) | 꺼짐 (`false`) | 켜면 checkpoint GC가 지울 것을 세기만 하고 아무것도 지우지 않는다. job은 실행마다 DB에서 읽는다. 명령줄의 `--dry-run`은 이 설정이 꺼져 있어도 그 실행을 세기만 하게 하고, 켜진 설정을 끄지는 못한다([checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc)) | 해당 없음 |
+| 상태 맞추기 시험 실행 (`RECONCILER_DRY_RUN`) | 꺼짐 (`false`) | 켜면 reconciler가 고칠 것을 로그에 남기기만 하고 아무것도 바꾸지 않는다. pass마다 한 번 읽는다. 켜 둔 동안 lease 회수·만료·정산이 쌓인다. `reconciler --once --dry-run`은 이 설정이 꺼져 있어도 그 한 번을 dry-run으로 돌린다([복구 작업](/run-server/self-hosting/recover#1-멈춘-세션-복구)) | 해당 없음 |
+| 끝난 세션의 Slack 스레드 연결 (`SLACK_ROLE_CLOSE_LINKS`) | 켜짐 (`true`) | 켜면 닫힌 세션의 Slack 스레드 연결을 마지막 보고 줄을 넣은 뒤 닫고, 같은 스레드의 다음 멘션은 새 세션이 된다. 끄면 닫힌 세션의 스레드가 연결을 그대로 붙든다. slack role이 pass마다 읽는다 | 해당 없음 |
 | 안 쓰는 세션 정리 (`session_cleanup_after_days`, 옛 env 없음) | 0 (꺼짐) | 0(끔) 또는 정수 30–3650일. 이만큼 쓰지 않은 세션을 7일 전에 알린 뒤 가리고, 7일 뒤 purge job이 완전히 지운다. reconciler는 pass마다 읽는다. 켜기 전에 모든 구성요소를 이 키가 있는 릴리스로 올린다([안 쓰는 세션 정리](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리)) | 값을 읽지 못하면 reconciler는 그 pass의 정리를 건너뛰고, purge job은 아무것도 지우지 않고 exit 1로 끝난다 |
 | 멈춘 세션의 작업 공간 (`EXECUTION_WORKSPACE_STOPPED_TTL_SEC`) | 86400 (하루) | 정수 0–315360000초(3650일). `stopped` 세션의 workspace(Docker volume, Kubernetes PVC)를 stop한 때부터 남겨 두는 시간이다. 0이면 다음 회수 때 바로 회수한다. scheduler가 회수할 때마다 DB에서 읽는다([worker 작업 공간](/run-server/self-hosting/reference/storage)) | scheduler가 workspace를 회수하고, 다음 resume은 checkpoint에서 복원한다 |
 | 일시 정지한 세션의 작업 공간 (`EXECUTION_WORKSPACE_PAUSED_TTL_SEC`) | 86400 (하루) | 정수 0–315360000초(3650일). resume이 받아들일 checkpoint가 있는 `paused` 세션의 workspace를 pause한 때부터 남겨 두는 시간이다 | 멈춘 세션과 같다 |
+| 새 작업 공간 보호 (`EXECUTION_WORKSPACE_GC_MIN_AGE_SEC`) | 3600 (한 시간) | 정수 0–315360000초. 만든 지 이보다 덜 된 workspace는 주인 세션이 끝났거나 보이지 않아도 회수 후보가 아니다. 막 띄운 세션의 workspace를 그 세션 row가 보이기 전에 지우지 않게 한다. 0이면 나이를 보지 않는다. scheduler가 회수할 때마다 DB에서 읽고, 만든 시각을 알 수 없는 workspace는 backend가 목록에서 뺀다 | 해당 없음 |
 | park 대기 (`pending_request_park_after_sec`, 화면 없음) | 300 | 정수 1–604800초. 승인 대기 checkpoint가 있는 승인·질문 요청이 등록한 때부터 이만큼 답을 받지 못하면 그 turn을 park하고 worker를 내려놓는다. slot이 모두 찼고 slot이 나면 뜰 세션이 기다리면 이 시간을 기다리지 않고 바로 park한다. 기다리는 세션이 모두 그 turn과 같은 주인의 세션이면 그러지 않는다. 사람이 요청하지 않은 turn(API 키, Slack 봇, 에이전트)은 바로 park한다. 세션의 `permission_wait`는 줄이기만 한다 | park한 세션은 `paused`(답을 기다림)가 되고 slot을 돌려준다. 묶음의 마지막 답이 turn을 잇고, 그 세션은 다시 차례를 기다려 slot을 받는다. 묶음의 요청이 답 없이 모두 만료되면 세션은 slot 없이 멈춘 채 남고, 사람이 늦게 답하거나 새 메시지를 보내거나 resume하면 잇는다. 작업은 열린 채로 두고, 요청자에게 세션 스레드의 줄이나 Slack DM으로 알린다. 사람이 넘겨받은 pause는 사람의 resume을 기다린다 |
 | park 뒤 수명 (`parked_request_ttl_sec`, 화면 없음) | 604800 (7일) | 정수 1–604800초. park된 요청이 등록한 때부터 답을 받는 기간이다. 세션의 `permission_wait`는 줄이기만 한다 | 답이 없는 요청은 만료되고 세션은 일시 정지한 채 남는다. 사람이 늦게 답하거나, 새 메시지를 보내거나, 다시 시작하면 잇는다 |
 | Slack 이벤트 전체 (`slack_events_global_per_minute`, 화면 없음) | 1000 | 정수 1–100000. api 프로세스 하나가 1분에 받는 서명이 맞는 Slack 이벤트 수(모든 에이전트 합). 서명이 틀린 요청은 세지 않는다 | `429 RATE_LIMITED`와 `Retry-After`. Slack이 다시 보낸다 |
@@ -139,6 +143,10 @@ park 시각을 받지 못하는 요청은 사람 응답 기간(기본 30분)에 
 - 턴 시간·모델 요청 재시도: scheduler가 새 launch를 예약하지 않는다(로그 `Launches skipped: the worker limits cannot be read`). 값이 고정되기 전에 예약된 launch는 다시 만들지 않고 지금 자원을 둔다(로그 `Launch held: the worker limits it would start with cannot be read`). 값이 고정된 launch와 떠 있는 worker는 그 값으로 계속 돌고, 종료·workspace 회수도 계속한다.
 - 쉬는 작업자: scheduler가 새 launch를 예약하지 않고(로그 `Launches skipped: the worker limits cannot be read`, `setting: worker_idle_sec`), 어느 launch도 다시 만들지 않고 지금 자원을 둔다(로그 `Launch held: the worker limits it would start with cannot be read`). launch에 고정하는 값이 아니어서 턴 시간과 달리 값이 고정된 launch도 기다린다. 떠 있는 worker는 뜰 때 받은 값으로 계속 돌고, 종료·workspace 회수도 계속한다.
 - 멈춘·일시 정지한 세션의 작업 공간: 둘 중 하나라도 막히면 scheduler는 `stopped`·`paused` 세션의 workspace를 새로 회수하지 않는다(로그 `Workspace TTLs cannot be read; keeping every stopped and paused session's workspace`). 끝난 세션의 workspace와 앞선 회수가 마치지 못한 것은 계속 회수하고, launch도 그대로 한다.
+- 새 작업 공간 보호: scheduler가 목록에서 찾은 workspace를 하나도 회수하지 않는다(로그 `Workspace GC age cannot be read; reclaiming no listed workspace`). 앞선 회수가 마치지 못한 것은 계속 회수하고, launch도 그대로 한다.
+- 체크포인트 정리 시험 실행: checkpoint GC가 아무것도 지우지 않고 exit 1로 끝난다(로그 `Checkpoint GC refused: its setting cannot be read`). `--dry-run`을 붙인 실행은 설정을 읽지 않고 세기만 한다.
+- 상태 맞추기 시험 실행: reconciler가 pass마다 아무것도 쓰지 않고 건너뛴다(로그 `Reconciler pass skipped: reconciler_dry_run cannot be read`). 건너뛴 pass는 실패로 세지 않아 루프가 다시 시작하지 않는다. `reconciler --once --dry-run`은 설정을 읽지 않고 돈다.
+- 끝난 세션의 Slack 스레드 연결: slack role이 연결을 닫지 않고(로그 `Slack link closing skipped: its setting cannot be read`) 나머지 일은 그대로 한다.
 
 **비용·토큰 상한은 provider 호출 하나하나에도 걸린다.** egress proxy는 세션의 과금되는 provider 호출(엔진과 세션 제목의 `/v1/messages`)을 보내기 전에 API에 그 호출을 연다. `count_tokens`와 판정(Decisions) 호출은 이 원장에 열지 않는다. API는 세션의 누적 비용·토큰에, 아직 끝나지 않은 호출들의 예약과 이번 호출의 예약을 더한다. 그 합이 상한에 닿으면 `403 BUDGET_EXCEEDED`로 거절하고, proxy는 그 호출을 provider로 보내지 않는다. 예약은 요청 바이트 수를 입력 token으로 보고 가장 비싼 cache write 단가(Claude 2배, OpenAI 2.5배)로 매기고, 출력은 요청의 출력 상한(`max_tokens`) 전체로 매긴다. 단가가 정해진 프롬프트 길이에 끝이 있는 모델(옛 Claude 모델은 200,000 token, OpenAI 모델은 그 카드의 길이)은 바이트로 센 입력이 그보다 길어도 비용 예약을 그 길이로 매긴다(토큰 예약은 바이트를 그대로 센다). 정산에서 보고된 프롬프트가 그 길이를 넘었으면 그 호출은 단가 미상으로 표시된다. `claude-sonnet-5`나 `gpt-5.5` 호출 하나에 대략 1–2달러다.
 
@@ -258,7 +266,7 @@ scheduler·reconciler·slack 루프의 주기와 기한은 코드에 고정돼 �
 | `RECONCILER_STATUS_FILE` | `/tmp/reconciler-status.json` | 루프가 pass마다 갱신하는 상태(`lastSuccessAt`·`lastDegradedAt`·`lastFailureAt`·`lastFailureReason`·`consecutiveFailures`·`lastPassDurationMs`, 진행 중인 pass의 `passDeadlineAt`). healthcheck가 읽는다 |
 | `SCHEDULER_STATUS_FILE` | `/tmp/scheduler-status.json` | 같은 꼴. 디렉터리 전체가 쓰기 가능해야 함 |
 
-compose는 `RECONCILER_STATUS_FILE`, `SCHEDULER_STATUS_FILE`, `RECONCILER_DRY_RUN`을 전달하지 않는다. 상태 확인은 각 status file과 `--health`를 사용한다. reconciler dry-run은 [복구 작업](/run-server/self-hosting/recover#1-멈춘-세션-복구)에서 직접 1회 실행한다. `HEARTBEAT_TTL_SEC`는 API만 읽으며 reconciler에 넣으면 기동을 거부한다.
+compose는 `RECONCILER_STATUS_FILE`, `SCHEDULER_STATUS_FILE`을 전달하지 않는다. 상태 확인은 각 status file과 `--health`를 사용한다. reconciler dry-run은 실행 설정의 "상태 맞추기 시험 실행"으로 켜거나, [복구 작업](/run-server/self-hosting/recover#1-멈춘-세션-복구)에서 `reconciler --once --dry-run`으로 직접 1회 실행한다. `HEARTBEAT_TTL_SEC`는 API만 읽으며 reconciler에 넣으면 기동을 거부한다.
 
 ## Kubernetes env와 values
 
@@ -266,7 +274,7 @@ scheduler는 `EXECUTION_BACKEND`로 backend를 고른다. 값은 `local_docker`(
 
 readOnlyRootFilesystem인 Pod에서는 status file을 쓰기 가능한 경로에 둔다. 기본 경로 `/tmp/scheduler-status.json`·`/tmp/reconciler-status.json`은 `/tmp`에 emptyDir를 마운트하면 그대로 쓸 수 있다. 다른 경로라면 `SCHEDULER_STATUS_FILE`·`RECONCILER_STATUS_FILE`로 바꾼다. 루프는 status file과 같은 디렉터리에 임시 파일(`<status file>.<pid>.tmp`)을 쓴 뒤 rename한다. scheduler는 그 옆에 `.quota-verified` 기록도 둔다. 그래서 파일 하나가 아니라 디렉터리 전체가 쓰기 가능해야 한다.
 
-공유 env(`WORKER_IMAGE`, `WORKER_GATEWAY_URL`, `EXECUTION_EGRESS_PROXY_URL`, `EXECUTION_EGRESS_CREDENTIAL_PORT`, `EXECUTION_INSTALLATION_ID`, `EXECUTION_WORKSPACE_QUOTA_MB`, `EXECUTION_WORKSPACE_GC_MIN_AGE_SEC`, `S3_BUCKET`, `AWS_REGION`)는 Docker backend와 같다. kubernetes 모드에서는 다음 두 값에 제약이 더 붙는다.
+공유 env(`WORKER_IMAGE`, `WORKER_GATEWAY_URL`, `EXECUTION_EGRESS_PROXY_URL`, `EXECUTION_EGRESS_CREDENTIAL_PORT`, `EXECUTION_INSTALLATION_ID`, `EXECUTION_WORKSPACE_QUOTA_MB`, `S3_BUCKET`, `AWS_REGION`)는 Docker backend와 같다. kubernetes 모드에서는 다음 두 값에 제약이 더 붙는다.
 
 - `WORKER_IMAGE`는 `repository@sha256:<digest>` 형식이어야 한다.
 - `EXECUTION_INSTALLATION_ID`는 32자 이하의 소문자 DNS label이어야 한다.
@@ -303,7 +311,10 @@ Helm chart(`deploy/helm/werft`, 설치 절차는 [Kubernetes 설치 (Helm chart)
 | `WORKER_IMAGE` | `images.registry`, `images.worker.*` | `<registry>/<repository>@<digest>`. digest가 없으면 render가 실패한다 |
 | `WORKER_GATEWAY_URL`, `EXECUTION_EGRESS_PROXY_URL`, `EXECUTION_EGRESS_CREDENTIAL_PORT` | 없음 | api internal Service(`<fullname>-api-internal`)의 3200, egress-proxy Service의 3128, 3129 |
 | `EXECUTION_INSTALLATION_ID` | `installationId` | worker NetworkPolicy의 label 값이기도 하다 |
-| `EXECUTION_WORKSPACE_QUOTA_MB`, `EXECUTION_WORKSPACE_GC_MIN_AGE_SEC`, `EXECUTION_WORKSPACE_ENFORCED_BY_STORAGE` | `worker.workspace.quotaMb`, `worker.workspace.gcMinAgeSec`, `worker.workspace.enforcedByStorage` | 요청 크기·회수 최소 나이·설치 전체 강제 선언 |
+| `EXECUTION_WORKSPACE_QUOTA_MB`, `EXECUTION_WORKSPACE_ENFORCED_BY_STORAGE` | `worker.workspace.quotaMb`, `worker.workspace.enforcedByStorage` | 요청 크기·설치 전체 강제 선언 |
+| `EXECUTION_WORKSPACE_GC_MIN_AGE_SEC` | `worker.workspace.gcMinAgeSec` | 기본은 비어 있다. 적으면 migrate Job이 실행 설정 "새 작업 공간 보호"에 한 번 옮겨 담고, scheduler에도 넣지만 이 릴리스의 scheduler는 읽지 않는다(되돌린 앞 릴리스의 scheduler가 읽는다). 범위는 migrate가 본다 |
+| `CHECKPOINT_GC_DRY_RUN` | `checkpointGc.dryRun` | 기본은 비어 있다. 적으면 migrate Job이 실행 설정 "체크포인트 정리 시험 실행"에 한 번 옮겨 담고, CronJob에도 넣지만 이 릴리스의 job은 읽지 않는다 |
+| `RECONCILER_DRY_RUN` | `reconciler.extraEnv` | migrate Job이 실행 설정 "상태 맞추기 시험 실행"에 한 번 옮겨 담는다. reconciler는 읽지 않는다 |
 | `WORKER_CPUS`, `WORKER_MEMORY_MB` | `worker.cpus`, `worker.memoryMb` | |
 | `WORKER_IDLE_TIMEOUT_SEC` | `worker.idleTimeoutSeconds` | 기본은 비어 있다. 적으면 migrate Job이 실행 설정에 한 번 옮겨 담고, scheduler에도 넣지만 이 릴리스의 scheduler는 읽지 않는다(되돌린 앞 릴리스의 scheduler가 읽는다). 범위는 migrate가 본다 |
 | `EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB` | `worker.ephemeralStorageMb` | 기본 1024 |
@@ -311,7 +322,7 @@ Helm chart(`deploy/helm/werft`, 설치 절차는 [Kubernetes 설치 (Helm chart)
 | 설치 상한(`EXECUTION_SLOT_LIMIT` 등) | `config.limits` | api와 scheduler에 같은 값 |
 | `SLACK_ROLE_INPUT_HOLD_SEC` | `slack.inputHoldSec` | 기본 3600. 웹 입력의 Slack 글 위치를 기다리는 줄이 보내지 않은 채 닫히기까지의 초다. `slack.enabled: false`면 slack Deployment를 그리지 않는다 |
 | `PLATFORM_ALLOW_UNATTENDED_PERMISSIONS`(slack) | `api.extraEnv` | slack은 api와 같은 카탈로그를 읽으므로 api의 값을 따른다. `slack.extraEnv`에 적으면 그 값이 이긴다 |
-| `SLACK_ROLE_CLOSE_LINKS`(slack) | `slack.extraEnv` | 기본 `true`. 닫힌 세션의 Slack 스레드 연결을 마지막 보고 줄을 넣은 뒤 닫고, 같은 스레드의 다음 멘션은 새 세션이 된다. `false`면 닫힌 세션의 스레드가 연결을 그대로 붙든다 |
+| `SLACK_ROLE_CLOSE_LINKS`(slack) | `slack.extraEnv`, `config.limits` | 이 순서로 고른 값을 migrate Job이 실행 설정 "끝난 세션의 Slack 스레드 연결"에 한 번 옮겨 담는다. slack role은 읽지 않는다 |
 | `SLACK_ROLE_TASK_REPLY_WAIT_SEC`(slack) | `slack.extraEnv` | 기본 30. 대화 rollout이 `on`일 때, 열린 작업의 스레드에 단 답글(멘션 포함)이 M1 판단을 기다리는 초다. By The Way(묻기만 하는 글)로 판단된 답글은 판단 뒤 이 시간만큼 답하는 턴을 더 기다리고, 그 안에 턴이 나지 않으면 작업의 세션에 보낸다. 판단 중에는 그 스레드의 이벤트와 채널 전체에 걸린 이벤트(멤버·이름·보관)를 미루고, 채널의 다른 스레드는 계속 처리한다. 다만 그런 채널 전체 이벤트가 채널 줄 맨 앞에 서면 다른 스레드도 그 뒤에서 기다린다. 이 시간이 지나면 판단 실패로 보고 답글을 작업의 세션에 보낸다(세션이 `paused`·`stopped`면 지금처럼 받지 않는다). 이 시간 뒤에 난 판단은 기록만 남고 답글을 작업에서 떼지 못한다. 실제로 넣는 시점은 다시 보는 간격(2초), slack 역할·M1 판단 pass의 주기, 줄에 밀린 이벤트만큼 더 늦을 수 있다. `0`이면 기다리지 않는다 |
 
 어느 Deployment에나 `extraEnv`로 env를 더할 수 있다. Secret에서 오는 값(`DATABASE_URL`, `EGRESS_AUTHORIZER_TOKEN`, AWS key, 카탈로그 credential)은 [Kubernetes 설치 (Helm chart)의 준비 절](/run-server/self-hosting/kubernetes)의 표에 있다.

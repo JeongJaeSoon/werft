@@ -22,14 +22,14 @@ Diagnose stalled sessions (restore failures, startup failures, or unknown turn o
 
 #### Run a one-shot reconciler inspection [#reconciler-1회-진단과-실행]
 
-Compose does not forward dry-run flags to the looping reconciler, so run a single dry-run pass directly first. Run the second command (`RECONCILER_DRY_RUN=false`) only after reviewing the dry-run output.
+To inspect reconciler candidates first, explicitly run one pass with `--dry-run`. To hold the recurring reconciler too, turn on "Reconciler dry run" in the console's execution settings. With "Reconciler dry run" off, the second command changes the database: run it only after reviewing the first command's results.
 
 ```bash
 RECONCILER_CONTAINER='<this-installation-reconciler-container-id>'
-docker exec -e RECONCILER_DRY_RUN=true "$RECONCILER_CONTAINER" \
-  bun run apps/control-host/src/main.ts reconciler --once
+docker exec "$RECONCILER_CONTAINER" \
+  bun run apps/control-host/src/main.ts reconciler --once --dry-run
 
-docker exec -e RECONCILER_DRY_RUN=false "$RECONCILER_CONTAINER" \
+docker exec "$RECONCILER_CONTAINER" \
   bun run apps/control-host/src/main.ts reconciler --once
 ```
 

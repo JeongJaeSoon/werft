@@ -36,11 +36,18 @@ export const INSTALLATION_CONFIG_TIMING = {
   maxStaleMs: 60_000,
 };
 
+const SWITCHES: ReadonlySet<InstallationConfigKey> = new Set([
+  "session_archive_dry_run",
+  "checkpoint_gc_dry_run",
+  "reconciler_dry_run",
+  "slack_close_links",
+]);
+
 /**
  * An env value as the parser that read it before read it: a value an
  * earlier release ran on is carried in, not blocked, and one it refused is
  * not carried in. Most read a number with `Number` (so `1800.0`, `+1800`
- * and `1e3` too); the archive days took digits alone, and the dry run
+ * and `1e3` too); the archive days took digits alone, and the switches
  * `booleanFlag`'s four words.
  */
 function envValueOf(key: InstallationConfigKey, raw: string): unknown {
@@ -64,7 +71,7 @@ function envValueOf(key: InstallationConfigKey, raw: string): unknown {
   if (key === "session_archive_after_days") {
     return /^\d+$/.test(raw) ? Number(raw) : raw;
   }
-  if (key === "session_archive_dry_run") {
+  if (SWITCHES.has(key)) {
     if (raw === "true" || raw === "1") return true;
     if (raw === "false" || raw === "0") return false;
     return raw;
@@ -80,9 +87,10 @@ function envValueOf(key: InstallationConfigKey, raw: string): unknown {
  */
 const ONLY_EMPTY_IS_UNSET: ReadonlySet<InstallationConfigKey> = new Set([
   "session_archive_after_days",
-  "session_archive_dry_run",
+  ...SWITCHES,
   "workspace_stopped_ttl_sec",
   "workspace_paused_ttl_sec",
+  "workspace_gc_min_age_sec",
   "worker_idle_sec",
 ]);
 

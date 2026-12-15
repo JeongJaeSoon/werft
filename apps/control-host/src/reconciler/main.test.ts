@@ -13,7 +13,7 @@ import { createLogger } from "@werft-ai/observability";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { queueDatabaseUrl as reconcilerDatabaseUrl } from "../database-url.ts";
-import { sessionCleanupStep } from "./main.ts";
+import { passDryRun, sessionCleanupStep } from "./main.ts";
 
 describe("reconcilerDatabaseUrl", () => {
   test("a blank DATABASE_URL does not hide QUEUE_DATABASE_URL", () => {
@@ -219,5 +219,28 @@ describe("sessionCleanupStep", () => {
       },
     });
     expect(JSON.stringify(log.lines)).not.toContain(sessionId);
+  });
+
+  const savedDryRun = (value: unknown) =>
+    createPostgresInstallationConfigStore(db()).importValue(
+      "reconciler_dry_run",
+      value,
+    );
+
+  test("a pass writes unless the console's dry run is saved on", async () => {
+    expect(await passDryRun(db(), logger(), false)).toBe(false);
+    await savedDryRun(true);
+    expect(await passDryRun(db(), logger(), false)).toBe(true);
+  });
+
+  test("--dry-run beats a console that says write", async () => {
+    await savedDryRun(false);
+    expect(await passDryRun(db(), logger(), true)).toBe(true);
+  });
+
+  test("a blocked dry run is no answer, so the pass writes nothing; --dry-run still runs", async () => {
+    await savedDryRun({ refused_env: "RECONCILER_DRY_RUN" });
+    expect(await passDryRun(db(), logger(), false)).toBeNull();
+    expect(await passDryRun(db(), logger(), true)).toBe(true);
   });
 });

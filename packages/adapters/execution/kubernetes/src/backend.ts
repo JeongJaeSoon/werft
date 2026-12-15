@@ -470,15 +470,13 @@ export class KubernetesBackend implements ExecutionBackend {
       "persistentvolumeclaims",
       selectorFor("workspace", this.config.installationId),
     );
-    // The age gate keeps a launch in flight — claim created, Pod not yet —
-    // from being reaped between the two calls.
-    const youngerThan = Date.now() - this.config.workspaceGcMinAgeMs;
     const workspaces: ManagedWorkspace[] = [];
     for (const claim of claims) {
       if (claim.metadata.deletionTimestamp !== undefined) continue;
+      // Undated, it cannot pass the scheduler's age gate, which keeps a
+      // launch in flight (claim created, Pod not yet) from being reaped.
       const createdAt = new Date(claim.metadata.creationTimestamp ?? "");
       if (Number.isNaN(createdAt.getTime())) continue;
-      if (createdAt.getTime() > youngerThan) continue;
       workspaces.push({
         createdAt,
         id: claim.metadata.name,
