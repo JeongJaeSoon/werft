@@ -30,14 +30,25 @@ bun build "$root/scripts/seat-load/pod-worker.ts" --target=bun \
   --outfile "$context/pod-worker.js" >/dev/null
 docker build -q -f "$root/scripts/seat-load/pod-worker.Dockerfile" \
   --build-arg "BUN_IMAGE=$bun_image" -t "$tag" "$context" >/dev/null
-kind load docker-image --name "$cluster" "$tag" >/dev/null
+kind load docker-image --name "$cluster" "$tag" >/dev/null 2>&1
 
-node="$(kind get nodes --name "$cluster" | head -n 1)"
-digest="$(docker exec "$node" crictl inspecti -o go-template \
-  --template '{{range .status.repoDigests}}{{println .}}{{end}}' "$tag" |
-  sed -n 's/^.*@//p' | head -n 1)"
-[[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || {
-  echo "no digest for ${tag} on ${node}: '${digest}'" >&2
-  exit 1
-}
+# A loaded image has its tag alone: a Pod naming it by digest finds nothing
+# on the node and is sent to pull from Docker Hub. So each node also gets
+# the name <repository>@<digest> for the image the tag points at.
+digest=""
+for node in $(kind get nodes --name "$cluster"); do
+  found="$(docker exec "$node" ctr -n k8s.io images ls "name==${tag}" |
+    awk 'NR == 2 { print $3 }')"
+  [[ "$found" =~ ^sha256:[0-9a-f]{64}$ ]] || {
+    echo "no digest for ${tag} on ${node}: '${found}'" >&2
+    exit 1
+  }
+  [ -z "$digest" ] || [ "$digest" = "$found" ] || {
+    echo "${node} holds ${tag} as ${found}, another node as ${digest}" >&2
+    exit 1
+  }
+  digest="$found"
+  docker exec "$node" ctr -n k8s.io images tag --force "$tag" \
+    "${repository}@${digest}" >/dev/null
+done
 echo "--set images.worker.repository=${repository} --set images.worker.digest=${digest}"
