@@ -275,7 +275,6 @@ export async function seatsHandedOver(db: Database): Promise<number> {
     .where(
       and(
         isNotNull(workerLaunches.handoverToldAt),
-        isNotNull(workerLaunches.handoverRequestedAt),
         seatHandoverTold(),
         sql`${workerLaunches.slotReleasedAt} > ${fromDbNow(-SEAT_RULES.yieldEntrustMs)}`,
       ),

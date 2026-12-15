@@ -371,10 +371,51 @@ function stage({ db, connectForLock }: Opened) {
   const ask = (worker: Worker) =>
     store.requestSeatHandover(worker.ref, IDLE_SEC);
 
+  /**
+   * A worker of `who` whose first turn ended under a checkpoint, with a
+   * second input queued, holding its slot past the hold time: at its turn's
+   * end it competes for the slot again.
+   */
+  async function atTurnEnd(who: string) {
+    const worker = await attached();
+    await turnEnds(worker, "1", 0);
+    await append(worker, "second input");
+    const owner = queueOwnerKeySchema.parse(who);
+    await db
+      .update(turns)
+      .set({ queueOwner: owner })
+      .where(eq(turns.sessionId, worker.sessionId));
+    await db
+      .update(workerLaunches)
+      .set({
+        queueOwner: owner,
+        slotReservedAt: ago(SEAT_RULES.slotHoldSec + 1),
+      })
+      .where(eq(workerLaunches.executionId, worker.executionId));
+    return worker;
+  }
+
+  /** The worker asks for its next turn, its slot judged over `slotLimit` slots. */
+  const turnEnd = (worker: Worker, slotLimit: number) =>
+    testWorkerGateway(db, CATALOG, {
+      options: {
+        sessionBudget: BUDGET,
+        leaseTtlMs: 60_000,
+        sleep: async () => {},
+        seats: {
+          slotLimit,
+          ownerSharePercent: SEAT_RULES.ownerSharePercent,
+          slotHoldSec: SEAT_RULES.slotHoldSec,
+          longTurnSec: SEAT_RULES.longTurnSec,
+        },
+      },
+    }).nextInput(worker.principal, worker.scope);
+
   return {
     ago,
     append,
     ask,
+    atTurnEnd,
     attached,
     background,
     backend,
@@ -388,6 +429,7 @@ function stage({ db, connectForLock }: Opened) {
     stateOf,
     stopsAndCaptures,
     store,
+    turnEnd,
     turnEnds,
     waits,
     work,
@@ -993,6 +1035,34 @@ function seatHandover(open: () => Promise<Opened>) {
       told: false,
     });
     expect((await s.poll(worker)).stop_background).toBeUndefined();
+  }, 60_000);
+
+  test("with no slot coming back, a session at its turn's end gives its slot to the person waiting in line", async () => {
+    const s = await staged();
+    await s.background(600);
+    const ending = await s.atTurnEnd("agent:a");
+    await s.inLine(WEB, "user:newcomer", 60);
+
+    const answer = await s.turnEnd(ending, 2);
+
+    expect(answer.input).toBeNull();
+    expect(answer.draining).toBe(true);
+    expect((await s.stateOf(ending)).attempt).toBe("draining");
+  }, 60_000);
+
+  test("a handover under way is a slot coming back at a turn's end too: the same session keeps its slot and takes its next turn", async () => {
+    const s = await staged();
+    const background = await s.background(600);
+    const ending = await s.atTurnEnd("agent:a");
+    await s.inLine(WEB, "user:newcomer", 60);
+    expect(await s.ask(background)).toBe("requested");
+
+    const answer = await s.turnEnd(ending, 2);
+
+    // The person's slot is the one the handover brings: no second slot goes.
+    expect(answer.input?.message).toBe("second input");
+    expect(answer.draining).toBeUndefined();
+    expect((await s.stateOf(ending)).attempt).toBe("running");
   }, 60_000);
 
   test("the pure verdict over what the store read asks the longest idle of the workers it listed", async () => {
