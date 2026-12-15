@@ -42,6 +42,7 @@ function snapshot(
     inputStorage: { usedBytes: 0, limitBytes: null },
     providerThrottles: [],
     providerLineWaits: [],
+    providerLineOuts: [],
     ...overrides,
   };
 }
@@ -146,6 +147,7 @@ const ALLOWED_LABELS: Record<string, string[]> = {
     "grade",
     "agent",
   ],
+  provider_line_agent_sent_last_minute: ["connection", "model", "agent"],
   launch_queue_sessions: [],
   launch_queue_oldest_wait_seconds: [],
   sessions_waiting_for_capacity: [],
@@ -210,6 +212,12 @@ describe("cardinality", () => {
       agent: `agent-${i}`,
       waiting: 1,
       oldestWaitSeconds: i,
+    })),
+    providerLineOuts: Array.from({ length: 80 }, (_, i) => ({
+      connectionId: "anthropic-main",
+      model: `model-${i}`,
+      agent: `agent-${i}`,
+      sent: 1,
     })),
   });
 
@@ -601,6 +609,30 @@ describe("provider line waits", () => {
       `werft_provider_line_oldest_wait_seconds{${place},grade="first"} 0`,
       `werft_provider_line_oldest_wait_seconds{${place},grade="second"} 0`,
     ]);
+  });
+
+  test("calls let out in the last minute are given by agent, only for agents with one", () => {
+    const sent = (
+      providerLineOuts: PlatformMetricsSnapshot["providerLineOuts"],
+    ) =>
+      renderMetrics(
+        snapshot({ providerThrottles: [throttle], providerLineOuts }),
+      )
+        .split("\n")
+        .filter((line) =>
+          line.startsWith("werft_provider_line_agent_sent_last_minute"),
+        );
+    const out = (agent: string, count: number) => ({
+      connectionId: "anthropic-main",
+      model: "claude-sonnet-5-5",
+      agent,
+      sent: count,
+    });
+    expect(sent([out("helper", 12), out("_unknown", 2)])).toEqual([
+      `werft_provider_line_agent_sent_last_minute{${place},agent="helper"} 12`,
+      `werft_provider_line_agent_sent_last_minute{${place},agent="_unknown"} 2`,
+    ]);
+    expect(sent([])).toEqual([]);
   });
 });
 

@@ -264,6 +264,17 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
     agentWaiting.add({ ...labels, agent: row.agent }, BigInt(row.waiting));
     agentOldest.add({ ...labels, agent: row.agent }, row.oldestWaitSeconds);
   }
+  const agentSent = new Tally();
+  for (const row of snapshot.providerLineOuts) {
+    agentSent.add(
+      {
+        connection: row.connectionId,
+        model: throttledModel(row.model),
+        agent: row.agent,
+      },
+      BigInt(row.sent),
+    );
+  }
 
   const durations: Sample[] = [];
   for (const row of snapshot.settledTurns) {
@@ -390,6 +401,12 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
       type: "gauge",
       help: "provider_line_oldest_wait_seconds by the agent's slug; only agents with a call in a line.",
       samples: agentOldest.samples(),
+    },
+    {
+      name: "provider_line_agent_sent_last_minute",
+      type: "gauge",
+      help: "Second-grade model calls a standing line let out for the agent's own work in the last minute, by the agent's slug; only agents it let one out for. A call the provider turned away and the line let out again counts again. agent _unknown is an agent no longer read back.",
+      samples: agentSent.samples(),
     },
     {
       name: "launch_queue_sessions",

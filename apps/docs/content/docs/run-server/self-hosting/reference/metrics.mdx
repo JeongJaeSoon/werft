@@ -42,6 +42,7 @@ scrape마다 DB를 읽어 값을 집계한다. scrape 간격을 짧게 잡을수
 | `werft_provider_line_oldest_wait_seconds` | gauge | `connection`, `model`, `grade` | 위 호출 가운데 가장 오래 기다린 호출이 처음 물은 뒤 기다린 초. 다시 보낸 호출도 처음 물은 때부터 잰다. 비면 0 |
 | `werft_provider_line_agent_waiting` | gauge | `connection`, `model`, `grade`, `agent` | `werft_provider_line_waiting`을 에이전트별로. 줄에 호출이 선 에이전트만 나오고, 기다림이 끝나면 그 series는 사라진다. `agent="_none"`은 에이전트가 없는 세션의 호출, `agent="_unknown"`은 에이전트를 되읽지 않는 호출(대화의 판단·요약 호출)이다 |
 | `werft_provider_line_agent_oldest_wait_seconds` | gauge | `connection`, `model`, `grade`, `agent` | `werft_provider_line_oldest_wait_seconds`를 에이전트별로. 나오는 series는 바로 위 지표와 같다 |
+| `werft_provider_line_agent_sent_last_minute` | gauge | `connection`, `model`, `agent` | 줄이 서 있는 동안 그 연결과 모델의 줄이 최근 1분에 내보낸 `second` 등급 호출 가운데 에이전트 자신의 일(예약, 엿들은 글, 판단, 요약, 에이전트 키로 띄운 일 등)의 수를 에이전트별로. 사람이 시킨 일을 이어서 도는 호출과 에이전트가 없는 세션의 호출은 세지 않는다. 모델 회사가 돌려보내 다시 나간 호출은 또 센다. 최근 1분에 내보낸 호출이 있는 에이전트만 나온다. `agent="_unknown"`은 더는 되읽히지 않는 에이전트다 |
 | `werft_launch_queue_sessions` | gauge | 없음 | worker launch를 기다리는 세션 수 |
 | `werft_launch_queue_oldest_wait_seconds` | gauge | 없음 | launch 대기열에서 가장 오래 기다린 세션의 대기 시간. 비면 0 |
 | `werft_sessions_waiting_for_capacity` | gauge | 없음 | worker Pod를 띄웠지만 들어갈 node가 없어 시작을 기다리는 세션 수. Kubernetes가 Pod를 `Unschedulable`로 둔 경우다. Docker에서는 daemon이 worker 망을 `EXECUTION_NETWORK_LIMIT`개 쥐고 있어 worker를 만들지 못한 세션도 센다 |

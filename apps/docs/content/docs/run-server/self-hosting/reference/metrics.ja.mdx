@@ -45,6 +45,7 @@ scrape ごとに DB を読んで集計します。scrape 間隔を短くする�
 | `werft_provider_line_oldest_wait_seconds` | gauge | `connection`、`model`、`grade` | 上の呼び出しのうち最も長く待った呼び出しが、最初に問い合わせてから待った秒数。送り直した呼び出しも最初の問い合わせから測ります。空なら 0 |
 | `werft_provider_line_agent_waiting` | gauge | `connection`、`model`、`grade`、`agent` | `werft_provider_line_waiting` をエージェント別に。列に呼び出しが並んでいるエージェントだけが出て、待ちが終わるとその series は消えます。`agent="_none"` はエージェントのないセッションの呼び出し、`agent="_unknown"` はエージェントを読み戻さない呼び出し（会話の判断・要約の呼び出し）です |
 | `werft_provider_line_agent_oldest_wait_seconds` | gauge | `connection`、`model`、`grade`、`agent` | `werft_provider_line_oldest_wait_seconds` をエージェント別に。出る series はすぐ上のメトリクスと同じです |
+| `werft_provider_line_agent_sent_last_minute` | gauge | `connection`、`model`、`agent` | 列が立っている間にその接続とモデルの列が直近 1 分に送り出した `second` 等級の呼び出しのうち、エージェント自身の作業（予約、聞こえた投稿、判断、要約、エージェントキーで始めた作業など）の数をエージェント別に。人が頼んだ作業を引き継いで回る呼び出しと、エージェントのないセッションの呼び出しは数えません。provider に断られて列がもう一度送り出した呼び出しはもう一度数えます。直近 1 分に送り出した呼び出しのあるエージェントだけが出ます。`agent="_unknown"` はもう読み戻せないエージェントです |
 | `werft_launch_queue_sessions` | gauge | なし | worker launch を待つセッション数 |
 | `werft_launch_queue_oldest_wait_seconds` | gauge | なし | launch キューで最も長く待つセッションの待ち時間。空なら 0 |
 | `werft_sessions_waiting_for_capacity` | gauge | なし | worker Pod は起動したが入れる node がなく、開始を待っているセッション数。Kubernetes が Pod を `Unschedulable` とした場合です。Docker では、daemon が `EXECUTION_NETWORK_LIMIT` 個の worker ネットワークを抱えていて worker を作れないセッションも含みます |

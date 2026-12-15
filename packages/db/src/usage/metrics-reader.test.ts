@@ -736,6 +736,63 @@ describe("provider line waits", () => {
   });
 });
 
+describe("provider line outs", () => {
+  async function out(
+    ownerKey: string | null,
+    secondsAgo = 1,
+    model = "claude-sonnet-5-5",
+  ) {
+    await client.query(
+      `INSERT INTO provider_line_outs (connection_id, model, owner_key, out_at)
+       VALUES ('anthropic-main', $1, $2, now() - ($3 || ' seconds')::interval)`,
+      [model, ownerKey, secondsAgo],
+    );
+  }
+  const outs = async () =>
+    (await read()).providerLineOuts.sort((a, b) => {
+      const [x, y] = [`${a.model} ${a.agent}`, `${b.model} ${b.agent}`];
+      return x < y ? -1 : x > y ? 1 : 0;
+    });
+
+  beforeEach(async () => {
+    await client.query("DELETE FROM provider_line_outs");
+  });
+
+  test("an agent's own calls of the last minute, by slug and model; an id no agent has is _unknown; a person's, a key's, a session's and none are left out", async () => {
+    const helper = crypto.randomUUID();
+    await client.exec("SET session_replication_role = replica");
+    try {
+      await client.query(
+        `INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status)
+         VALUES ($1, $2, $3, 'helper', 'helper', 'active')`,
+        [helper, crypto.randomUUID(), crypto.randomUUID()],
+      );
+    } finally {
+      await client.exec("SET session_replication_role = origin");
+    }
+    for (let i = 0; i < 3; i += 1) await out(`agent:${helper}`);
+    await out(`agent:${helper}`, 1, "claude-haiku-5");
+    // Past the minute.
+    await out(`agent:${helper}`, 61);
+    await out(`agent:${crypto.randomUUID()}`);
+    await out(`user:${crypto.randomUUID()}`);
+    await out(`key:${crypto.randomUUID()}`);
+    await out(`session:${crypto.randomUUID()}`);
+    await out("slack_user:U0PERSON");
+    await out(null);
+    const place = { connectionId: "anthropic-main" };
+    expect(await outs()).toEqual([
+      { ...place, model: "claude-haiku-5", agent: "helper", sent: 1 },
+      { ...place, model: "claude-sonnet-5-5", agent: "_unknown", sent: 1 },
+      { ...place, model: "claude-sonnet-5-5", agent: "helper", sent: 3 },
+    ]);
+  });
+
+  test("no call let out: no row", async () => {
+    expect(await outs()).toEqual([]);
+  });
+});
+
 describe("overheard posts dropped as listening stopped", () => {
   test("every channel's unlistened tally summed, other tallies left out; none reads 0", async () => {
     await client.query("DELETE FROM judgment_channel_tallies");

@@ -3,10 +3,11 @@ import {
   type ConversationTurnPriorityClass,
   ENDED_ADMISSION_STATES,
 } from "@werft-ai/contracts";
-import type {
-  PricedBy,
-  ProviderCallGrade,
-  SessionBudget,
+import {
+  PROVIDER_LINE_OUTS_KEPT_MS,
+  type PricedBy,
+  type ProviderCallGrade,
+  type SessionBudget,
 } from "@werft-ai/platform";
 import {
   type AnyColumn,
@@ -34,6 +35,7 @@ import {
   executions,
   judgmentChannelTallies,
   providerCallLine,
+  providerLineOuts,
   providerUsageTotals,
   queueMessages,
   sessions,
@@ -96,6 +98,15 @@ export type ProviderLineWaitRow = {
   waiting: number;
   /** Since the earliest first ask of `waiting`. */
   oldestWaitSeconds: number;
+};
+
+/** Second-grade calls a standing line let out in the last minute, one agent's. */
+export type ProviderLineOutRow = {
+  connectionId: string;
+  model: string;
+  /** The agent's slug, or UNKNOWN_AGENT for an id no agent row has. */
+  agent: string;
+  sent: number;
 };
 
 export type PlatformMetricsSnapshot = {
@@ -170,6 +181,8 @@ export type PlatformMetricsSnapshot = {
   providerThrottles: ProviderThrottleRow[];
   /** Only agents with a call in a line; none at all while no line stands. */
   providerLineWaits: ProviderLineWaitRow[];
+  /** Only agents a standing line let a call out for in the last minute. */
+  providerLineOuts: ProviderLineOutRow[];
 };
 
 export type PlatformMetricsOptions = {
@@ -209,6 +222,7 @@ export async function readPlatformMetrics(
     storageUsedBytes,
     providerThrottles,
     providerLineWaits,
+    providerLineOuts,
   ] = await Promise.all([
     readSessions(db),
     readSettledTurns(db, options.buckets),
@@ -225,6 +239,7 @@ export async function readPlatformMetrics(
     readStorageUsed(db),
     readProviderThrottles(db),
     readProviderLineWaits(db),
+    readProviderLineOuts(db),
   ]);
   return {
     sessions: sessionRows,
@@ -245,7 +260,42 @@ export async function readPlatformMetrics(
     },
     providerThrottles,
     providerLineWaits,
+    providerLineOuts,
   };
+}
+
+/**
+ * Only an agent's own work is labelled: an owner key of a person, a key or a
+ * session is left out, so no person's id reaches a label.
+ */
+async function readProviderLineOuts(
+  db: Database,
+): Promise<ProviderLineOutRow[]> {
+  const rows = rowsOf<{
+    connection_id: string;
+    model: string;
+    agent: string;
+    sent: number | string;
+  }>(
+    await db.execute(sql`
+    SELECT o.connection_id, o.model,
+      coalesce(CASE
+        WHEN o.owner_key ~ '^agent:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+          THEN (SELECT a.slug FROM ${agents} a
+            WHERE a.id = substr(o.owner_key, 7)::uuid)
+      END, ${UNKNOWN_AGENT}) AS agent,
+      count(*)::int AS sent
+    FROM ${providerLineOuts} o
+    WHERE o.owner_key LIKE 'agent:%'
+      AND o.out_at > clock_timestamp() - ${PROVIDER_LINE_OUTS_KEPT_MS}::int * interval '1 millisecond'
+    GROUP BY 1, 2, 3`),
+  );
+  return rows.map((row) => ({
+    connectionId: row.connection_id,
+    model: row.model,
+    agent: row.agent,
+    sent: Number(row.sent),
+  }));
 }
 
 /**
