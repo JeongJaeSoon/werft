@@ -909,22 +909,25 @@ const SCENES = {
 
   // Object storage blocked when the idle time comes: the worker cannot
   // capture what it owes, stays, and takes the next input itself; with
-  // storage back it goes at the next idle time.
+  // storage back it goes at the next idle time. The turn leaves a short
+  // background command, so its own checkpoint is refused and a capture is
+  // owed; storage is blocked only after the turn, since blocking it during
+  // one drops the transcript mirror and the worker drains instead.
   async g() {
     const m = marker("g");
     const first = script(specId("g", 1), [
-      bash(`printf '%s\\n' ${m.token} > ${m.file} && sleep 20`),
+      writeMarker(m),
+      bash("sleep 30", { run_in_background: true }),
     ]);
     const { sid, tid } = await createSession(first.message);
     const old = await workerOf(sid);
-    await stepAsked(first.id);
+    const done = await settled(sid, tid);
+    if (done.status !== "completed")
+      throw new Error(`turn 1 ended ${done.status} (${done.terminal_reason})`);
     const storage = stackContainer("localstack");
     docker(["pause", storage]);
     let blocked;
     try {
-      const done = await settled(sid, tid);
-      if (done.status !== "completed")
-        throw new Error(`turn 1 ended ${done.status}`);
       blocked = await until(
         "the idle stop is blocked",
         () => lastOf(old, "worker.idle.stop_blocked"),

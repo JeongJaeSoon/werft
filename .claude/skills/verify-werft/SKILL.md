@@ -181,10 +181,11 @@ node scripts/verify/stop-resume.mjs "$RUN"            # 모든 장면, 약 30분
 | `e1` | 배경 명령을 남긴 worker에 `docker stop` 둘을 함께 | b와 같고, `worker.stopping`·`worker.released`·배경 멈춤 알림이 한 번씩 |
 | `e2` | 자리를 다 채운 채 쉬는 worker가 있을 때 새 세션을 만들고(scheduler가 그 자리를 거둠) 같은 worker에 `docker stop` | 먼저 온 멈춤 하나만(`worker.stopping` 하나), release 하나, a, 줄 선 세션이 뜬다 |
 | `f` | 배경 명령을 남긴 턴 끝 → `docker kill` | `recovery_required`와 `context_gap_detected`가 보인다. 지금 동작을 기록하는 장면이다(저장 안 된 턴을 조용히 잃지 않는다) |
-| `g` | 턴 중에 localstack을 `docker pause` → 쉬는 시간이 지남 → 풀고 메시지 | `worker.idle.stop_blocked`, worker가 남아 같은 worker가 다음 턴을 받고, 저장소가 돌아오면 commit 뒤 다음 쉬는 시간에 내려간다 |
+| `g` | 30초 배경 명령을 남긴 턴 끝(턴 끝 저장은 `background_writer`로 거절, 저장이 빚짐) → localstack을 `docker pause` → 쉬는 시간이 지남 → 풀고 메시지 | `worker.idle.stop_blocked`, worker가 남아 같은 worker가 다음 턴을 받고, 저장소가 돌아오면 저장 뒤 다음 쉬는 시간에 내려간다 |
 
 - 결과의 `timings`는 `signal_to_exit_ms`(신호 → 컨테이너 끝)와 `signal_to_commit_ms`(신호 → 그 뒤 첫 `worker.checkpoint.committed`)다.
 - `f`의 세션은 `recovery_required`로 남는다. 다른 장면은 끝날 때 자기 worker가 모두 내려갈 때까지 기다려 다음 장면이 빈 자리에서 시작한다. `e2`는 `VERIFY_SLOT_LIMIT`에서 하나 뺀 수만큼 긴 턴 세션으로 자리를 채운다.
+- `g`에서 저장소를 턴 도중에 막으면 이 장면이 되지 않는다. 대화 기록을 옮기는 mirror가 60초 뒤 `SessionStore.append() timed out`으로 묶음을 잃고, worker가 스스로 drain해 그 턴이 `failed`(`worker_gone`)로 끝난다. 그래서 턴이 끝난 뒤에 막는다. 막힌 동안 배경 명령이 끝나면 엔진이 스스로 답을 시작하는데, 쉬는 시간의 저장은 그 답 때문에 `turn_in_flight`로 거절되고 worker가 남는다. 막지 않으면 배경이 끝난 뒤 `worker.checkpoint.committed {capture_kind:"between_turns"}`가 남고 쉬는 시간에 내려간다.
 - 예산이 다 찬 세션의 배경 명령, 넘김 장면은 여기 없다.
 
 ## Evidence
