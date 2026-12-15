@@ -715,8 +715,8 @@ describe("conversation runtime lane", () => {
     const table = new TurnTable();
     table.add(lease);
     const turns: ConversationTurnHolders = {
-      holdOf: async (asked) => {
-        const hold = await table.holdOf(asked);
+      holdOf: async (asked, token) => {
+        const hold = await table.holdOf(asked, token);
         table.add(lease, { state: "ended", lostForMs: 300_001 });
         return hold;
       },

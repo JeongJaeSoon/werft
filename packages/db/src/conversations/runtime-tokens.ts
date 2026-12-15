@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  type ConversationRuntimeToken,
   type ConversationRuntimeTokenStore,
   ENV_RUNTIME_TOKEN_SEAT,
 } from "@werft-ai/platform";
@@ -10,10 +11,31 @@ import {
   isNotNull,
   isNull,
   notInArray,
+  type SQL,
   sql,
 } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { conversationRuntimeTokens as tokens } from "./schema-runtime-tokens.ts";
+
+/** `holdsLease` over a lease's token column, never null. */
+export function leaseHeldUnder(
+  column: SQL,
+  token: ConversationRuntimeToken | undefined,
+): SQL {
+  if (token === undefined) return sql`${column} IS NULL`;
+  const own = sql`(${column} IS NOT NULL AND ${column} = ${token.id}::uuid)`;
+  return token.origin === "env" ? sql`(${own} OR ${column} IS NULL)` : own;
+}
+
+/** `succeedsHolder` over a lease's token column, never null. */
+export function leaseSucceededBy(
+  column: SQL,
+  token: ConversationRuntimeToken | undefined,
+): SQL {
+  if (token === undefined) return sql`${column} IS NULL`;
+  const seat = sql`(${column} IS NOT NULL AND ${column} IN (SELECT ${tokens.id} FROM ${tokens} WHERE ${tokens.seat} = ${token.seat}))`;
+  return token.origin === "env" ? sql`(${seat} OR ${column} IS NULL)` : seat;
+}
 
 export function createPostgresConversationRuntimeTokenStore(
   db: Database,

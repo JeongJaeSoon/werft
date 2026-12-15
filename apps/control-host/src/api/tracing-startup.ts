@@ -1,4 +1,5 @@
 import {
+  createPostgresConversationRuntimeTokenStore,
   createPostgresConversationTurnTelemetryStore,
   createPostgresTelemetryIngestStore,
   type Database,
@@ -19,7 +20,7 @@ import { type IngestListener, startIngestListener } from "../ingest/start.ts";
 import type { AmbiguousPathGuard } from "./ambiguous-path.ts";
 import {
   type ConversationRuntimeConfig,
-  conversationRuntimeBearer,
+  conversationRuntimeTokenOf,
 } from "./conversation-runtime.ts";
 import {
   WORKER_EGRESS_LISTS as EGRESS_LISTS,
@@ -100,8 +101,8 @@ export async function startTelemetryIngest(
       ? {}
       : {
           conversationRuntime: {
-            isRuntimeBearer: conversationRuntimeBearer(
-              conversationRuntime.tokens,
+            runtimeTokenOf: conversationRuntimeTokenOf(
+              createPostgresConversationRuntimeTokenStore(db),
             ),
             turns: createPostgresConversationTurnTelemetryStore(db),
           },

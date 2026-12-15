@@ -11,6 +11,34 @@ export type ConversationRuntimeToken = {
   readonly origin: ConversationRuntimeTokenOrigin;
 };
 
+/**
+ * Whether `token` may act on a lease taken under the token `heldBy`: that
+ * token alone. A lease that names no token, taken by an older API or by a
+ * caller that named none, is open to a caller that names none and to an
+ * `env` token, the bearers such a lease was taken under.
+ */
+export function holdsLease(
+  heldBy: string | null,
+  token: ConversationRuntimeToken | undefined,
+): boolean {
+  if (heldBy === null) return token === undefined || token.origin === "env";
+  return token?.id === heldBy;
+}
+
+/**
+ * Whether a new process asking under `token` succeeds the one that took a
+ * lease under `heldBy`: a token of the same seat, the token itself included.
+ * A lease that names no token is succeeded by a caller that names none and
+ * by an `env` token.
+ */
+export function succeedsHolder(
+  heldBy: Pick<ConversationRuntimeToken, "id" | "seat"> | null,
+  token: ConversationRuntimeToken | undefined,
+): boolean {
+  if (heldBy === null) return token === undefined || token.origin === "env";
+  return token?.seat === heldBy.seat;
+}
+
 /** What taking up the launch environment's bearers did. */
 export type EnvRuntimeTokenAdoption = {
   /** Rows made for a bearer the table did not know. */
