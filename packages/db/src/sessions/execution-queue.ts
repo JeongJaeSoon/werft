@@ -49,7 +49,50 @@ export async function agentLineWaits(
       waiting: Number(row.waiting),
       oldestWaitSec: Number(row.oldest_wait_sec),
     },
+    modelLine: null,
   }));
+}
+
+/** A model call waiting in a provider's line, by the agent it is read back to. */
+export type ModelLineWait = {
+  agentRow: { id: string; slug: string; name: string } | null;
+  waiting: number;
+  oldestWaitSeconds: number;
+};
+
+/**
+ * `seat` with each agent's model calls in a provider's line beside it,
+ * summed over connections, models and grades. A call read back to no agent
+ * stands with the sessions no agent runs. The longest wait in either line
+ * comes first.
+ */
+export function withModelLine(
+  seat: readonly ExecutionQueueAgentRecord[],
+  model: readonly ModelLineWait[],
+): ExecutionQueueAgentRecord[] {
+  const byAgent = new Map<string | null, ExecutionQueueAgentRecord>(
+    seat.map((row) => [row.agent?.id ?? null, { ...row }]),
+  );
+  for (const call of model) {
+    const id = call.agentRow?.id ?? null;
+    const row = byAgent.get(id) ?? {
+      agent: call.agentRow,
+      seatLine: null,
+      modelLine: null,
+    };
+    const oldest = Math.floor(call.oldestWaitSeconds);
+    row.modelLine = {
+      waiting: (row.modelLine?.waiting ?? 0) + call.waiting,
+      oldestWaitSec: Math.max(row.modelLine?.oldestWaitSec ?? 0, oldest),
+    };
+    byAgent.set(id, row);
+  }
+  const longest = (row: ExecutionQueueAgentRecord) =>
+    Math.max(
+      row.seatLine?.oldestWaitSec ?? 0,
+      row.modelLine?.oldestWaitSec ?? 0,
+    );
+  return [...byAgent.values()].sort((a, b) => longest(b) - longest(a));
 }
 
 /**

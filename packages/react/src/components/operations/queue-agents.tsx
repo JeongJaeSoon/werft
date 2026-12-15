@@ -16,7 +16,34 @@ export interface QueueAgentsProps {
   readonly messages?: Partial<QueueAgentsMessages> | undefined;
 }
 
-/** Each agent's sessions waiting for a slot now, longest wait first. */
+/** None waiting in that line: 0 and no wait, never left blank. */
+function LineCells({
+  wait,
+  format,
+  none,
+}: {
+  readonly wait: ExecutionQueueAgent["seat_line"];
+  readonly format: (typeof OPERATIONS_MESSAGES)["ko"]["format"];
+  readonly none: string;
+}) {
+  return (
+    <>
+      <td>{format.count(wait?.waiting ?? 0)}</td>
+      <td>
+        {wait === null ? (
+          <span className="text-muted-foreground">{none}</span>
+        ) : (
+          format.elapsed(wait.oldest_wait_sec * 1000)
+        )}
+      </td>
+    </>
+  );
+}
+
+/**
+ * Each agent's sessions waiting for a slot and model calls waiting in a
+ * provider's line now, longest wait first.
+ */
 export function QueueAgents({
   agents,
   messages: override,
@@ -49,10 +76,16 @@ export function QueueAgents({
                   <th scope="col" className="font-normal">
                     {messages.oldestWait}
                   </th>
+                  <th scope="col" className="font-normal">
+                    {messages.modelWaiting}
+                  </th>
+                  <th scope="col" className="font-normal">
+                    {messages.modelOldestWait}
+                  </th>
                 </tr>
               </thead>
               <tbody>
-                {agents.map(({ agent, seat_line }) => (
+                {agents.map(({ agent, seat_line, model_line }) => (
                   <tr key={agent?.id ?? ""}>
                     <th scope="row" className="py-1 font-normal">
                       {agent === null ? (
@@ -68,8 +101,16 @@ export function QueueAgents({
                         </>
                       )}
                     </th>
-                    <td>{format.count(seat_line.waiting)}</td>
-                    <td>{format.elapsed(seat_line.oldest_wait_sec * 1000)}</td>
+                    <LineCells
+                      wait={seat_line}
+                      format={format}
+                      none={messages.none}
+                    />
+                    <LineCells
+                      wait={model_line}
+                      format={format}
+                      none={messages.none}
+                    />
                   </tr>
                 ))}
               </tbody>

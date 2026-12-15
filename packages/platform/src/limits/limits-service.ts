@@ -37,6 +37,11 @@ export function decimalUsd(value: number): string {
   return `0.${"0".repeat(Number(power) - 1)}${lead}${fraction}`;
 }
 
+const lineWait = (wait: { waiting: number; oldestWaitSec: number } | null) =>
+  wait === null
+    ? null
+    : { waiting: wait.waiting, oldest_wait_sec: wait.oldestWaitSec };
+
 export function requireInstallationReader(
   authorization: AuthorizationPolicy,
   actor: Caller,
@@ -103,12 +108,10 @@ export function createLimitsService(deps: {
           execution_slots_used: flow.history.executionSlotsUsed,
           execution_slot_limit: flow.history.executionSlotLimit,
         },
-        agents: flow.agents.map(({ agent, seatLine }) => ({
+        agents: flow.agents.map(({ agent, seatLine, modelLine }) => ({
           agent,
-          seat_line: {
-            waiting: seatLine.waiting,
-            oldest_wait_sec: seatLine.oldestWaitSec,
-          },
+          seat_line: lineWait(seatLine),
+          model_line: lineWait(modelLine),
         })),
       };
     },

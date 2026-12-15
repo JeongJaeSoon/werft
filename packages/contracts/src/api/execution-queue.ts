@@ -36,8 +36,9 @@ const agentLineWaitSchema = z
   .strict();
 
 /**
- * One agent's sessions waiting in the scheduler's line now. `agent` is null
- * for the sessions no agent runs.
+ * One agent's sessions waiting in the scheduler's line now, and its model
+ * calls waiting in a provider's line; null where none waits. `agent` is null
+ * for what no agent runs.
  */
 const executionQueueAgentSchema = z
   .object({
@@ -49,7 +50,8 @@ const executionQueueAgentSchema = z
       })
       .strict()
       .nullable(),
-    seat_line: agentLineWaitSchema,
+    seat_line: agentLineWaitSchema.nullable(),
+    model_line: agentLineWaitSchema.nullable(),
   })
   .strict();
 export type ExecutionQueueAgent = z.infer<typeof executionQueueAgentSchema>;
@@ -71,8 +73,8 @@ export const executionQueueFlowSchema = z
     claim_wait_p95_ms: z.number().int().nonnegative().nullable(),
     history: executionQueueHistorySchema.optional(),
     /**
-     * Only agents with a session waiting, the longest wait first. Absent
-     * from an older server.
+     * Only agents with something waiting in either line, the longest wait
+     * first. Absent from an older server.
      */
     agents: z.array(executionQueueAgentSchema).optional(),
   })

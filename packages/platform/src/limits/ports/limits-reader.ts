@@ -39,14 +39,20 @@ export type ExecutionQueueFlowRecord = {
   /** Over the turns a worker took in the window; null when it took none. */
   claimWaitP95Ms: number | null;
   history: ExecutionQueueHistoryRecord;
-  /** Only agents with a session in the scheduler's line, longest wait first. */
+  /** Only agents with something waiting in either line, longest wait first. */
   agents: ExecutionQueueAgentRecord[];
 };
 
-/** One agent's sessions in the scheduler's line; `agent` null for none. */
+type LineWaitRecord = { waiting: number; oldestWaitSec: number };
+
+/**
+ * One agent's sessions in the scheduler's line and model calls in a
+ * provider's line, each null with none; `agent` null for no agent.
+ */
 export type ExecutionQueueAgentRecord = {
   agent: { id: string; slug: string; name: string } | null;
-  seatLine: { waiting: number; oldestWaitSec: number };
+  seatLine: LineWaitRecord | null;
+  modelLine: LineWaitRecord | null;
 };
 
 /**

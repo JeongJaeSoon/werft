@@ -12640,7 +12640,11 @@ export interface components {
                 seat_line: {
                     waiting: number;
                     oldest_wait_sec: number;
-                };
+                } | null;
+                model_line: {
+                    waiting: number;
+                    oldest_wait_sec: number;
+                } | null;
             }[];
         };
         UsageSummaryResponse: {

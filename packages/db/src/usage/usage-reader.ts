@@ -62,12 +62,14 @@ import {
   toolCallPage,
   toolCallTotals,
   toolDescriptionsOf,
+  withModelLine,
 } from "../sessions/index.ts";
 import { INSTALLATION_STORAGE_SCOPE } from "../sessions/input-limits.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { mentionsWaitingLate } from "../surface/ports/mentions-waiting.ts";
 import { adminZeroedUsageIn } from "./admin-zeroed-usage.ts";
+import { readProviderLineAgentWaits } from "./metrics-reader.ts";
 import {
   type RecentAchievementRow,
   recentAchievement,
@@ -847,8 +849,11 @@ function counted(condition: SQL | undefined) {
 
 export function createPostgresUsageReader(db: Database): UsageReader {
   return {
-    executionQueueFlow: (windowSec, budget) =>
-      executionQueueFlow(db, windowSec, budget),
+    async executionQueueFlow(windowSec, budget) {
+      const flow = await executionQueueFlow(db, windowSec, budget);
+      const model = await readProviderLineAgentWaits(db);
+      return { ...flow, agents: withModelLine(flow.agents, model) };
+    },
     async installationUsage(budget) {
       const [row] = await db
         .select({

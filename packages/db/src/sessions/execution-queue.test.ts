@@ -239,18 +239,87 @@ describe("the agents waiting in the scheduler's line", () => {
       {
         agent: await agentOf(second),
         seatLine: { waiting: 1, oldestWaitSec: 300 },
+        modelLine: null,
       },
       {
         agent: await agentOf(first),
         seatLine: { waiting: 2, oldestWaitSec: 100 },
+        modelLine: null,
       },
-      { agent: null, seatLine: { waiting: 1, oldestWaitSec: 10 } },
+      {
+        agent: null,
+        seatLine: { waiting: 1, oldestWaitSec: 10 },
+        modelLine: null,
+      },
     ]);
     const usage =
       await createPostgresUsageReader(db).installationUsage(ANY_SPEND);
     expect(
-      flow.agents.reduce((sum, row) => sum + row.seatLine.waiting, 0),
+      flow.agents.reduce((sum, row) => sum + (row.seatLine?.waiting ?? 0), 0),
     ).toBe(usage.sessionsInLine);
+  });
+
+  test("puts each agent's model calls in a provider's line beside its sessions, an agent with calls only too, the longest wait in either first", async () => {
+    const first = await fixtureRelease(db);
+    await db
+      .update(turns)
+      .set({ queueSince: sql`clock_timestamp() - interval '100 seconds'` })
+      .where(eq(turns.sessionId, sessionId));
+    const second = await makeFixtureRelease(db);
+    await waitingFor(second, 300);
+    // Running, so its calls alone stand for its agent.
+    const third = await makeFixtureRelease(db);
+    const running = await waitingFor(third, 900);
+    await launchSession(db, { sessionId: running });
+    const turnKey = async (session: string) => {
+      const [row] = await db
+        .select({ id: turns.id })
+        .from(turns)
+        .where(eq(turns.sessionId, session));
+      return `turn:${row?.id}`;
+    };
+    const call = async (key: string, waited: number, model = "model-a") => {
+      await db.execute(sql`
+        INSERT INTO provider_call_line (connection_id, model, line_key, grade,
+          waiting_since, last_asked_at)
+        VALUES ('connection-a', ${model}, ${key}, 'second',
+          clock_timestamp() - make_interval(secs => ${waited}),
+          clock_timestamp())`);
+    };
+    // One agent's calls on two models count together, since the earliest.
+    await call(await turnKey(sessionId), 500);
+    await call(await turnKey(sessionId), 20, "model-b");
+    await call(await turnKey(running), 50);
+    // Read back to no agent: beside the sessions no agent runs.
+    await call("call:conversation-key:m1", 5);
+
+    const flow = await createPostgresUsageReader(db).executionQueueFlow(
+      HOUR,
+      ANY_SPEND,
+    );
+
+    expect(flow.agents).toEqual([
+      {
+        agent: await agentOf(first),
+        seatLine: { waiting: 1, oldestWaitSec: 100 },
+        modelLine: { waiting: 2, oldestWaitSec: 500 },
+      },
+      {
+        agent: await agentOf(second),
+        seatLine: { waiting: 1, oldestWaitSec: 300 },
+        modelLine: null,
+      },
+      {
+        agent: await agentOf(third),
+        seatLine: null,
+        modelLine: { waiting: 1, oldestWaitSec: 50 },
+      },
+      {
+        agent: null,
+        seatLine: null,
+        modelLine: { waiting: 1, oldestWaitSec: 5 },
+      },
+    ]);
   });
 
   test("leaves out a session its budget keeps out of the line", async () => {

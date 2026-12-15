@@ -482,8 +482,22 @@ describe("사용량·한도", () => {
           name: "Reviewer",
         },
         seat_line: { waiting: 3, oldest_wait_sec: 420 },
+        model_line: { waiting: 5, oldest_wait_sec: 95 },
       },
-      { agent: null, seat_line: { waiting: 1, oldest_wait_sec: 4 } },
+      {
+        agent: null,
+        seat_line: { waiting: 1, oldest_wait_sec: 4 },
+        model_line: null,
+      },
+      {
+        agent: {
+          id: crypto.randomUUID(),
+          slug: "night-triage",
+          name: "Triage",
+        },
+        seat_line: null,
+        model_line: { waiting: 2, oldest_wait_sec: 3 },
+      },
     ];
 
     test("member: 에이전트별 줄이 오는 api여도 그 줄을 읽지도 보이지도 않는다", async () => {
@@ -498,7 +512,7 @@ describe("사용량·한도", () => {
       expect(
         api.calls.some((call) => call.path === "/v1/execution-queue"),
       ).toBe(false);
-      expect(screen.queryByText("에이전트별 실행 대기 · 지금")).toBeNull();
+      expect(screen.queryByText("에이전트별 대기 · 지금")).toBeNull();
       expect(screen.queryByText("queue-reviewer")).toBeNull();
     });
 
@@ -561,7 +575,7 @@ describe("사용량·한도", () => {
       });
       await screen.findByText("8.2초");
       expect(screen.queryByText("시간별 실행 대기열")).toBeNull();
-      expect(screen.queryByText("에이전트별 실행 대기 · 지금")).toBeNull();
+      expect(screen.queryByText("에이전트별 대기 · 지금")).toBeNull();
     });
 
     test("agents가 오면 에이전트별로 기다리는 세션 수와 가장 오래 기다린 시간을 온 순서대로 보인다", async () => {
@@ -573,7 +587,7 @@ describe("사용량·한도", () => {
         ...usageRoutes,
       });
       const section = await screen.findByRole("region", {
-        name: "에이전트별 실행 대기 · 지금",
+        name: "에이전트별 대기 · 지금",
       });
       await within(section).findByText("Reviewer");
       const rows = within(section)
@@ -583,8 +597,9 @@ describe("사용량·한도", () => {
           [...row.querySelectorAll("th, td")].map((cell) => cell.textContent),
         );
       expect(rows).toEqual([
-        ["Reviewer queue-reviewer", "3", "7분"],
-        ["에이전트 없음", "1", "4.0초"],
+        ["Reviewer queue-reviewer", "3", "7분", "5", "1분"],
+        ["에이전트 없음", "1", "4.0초", "0", "없음"],
+        ["Triage night-triage", "0", "없음", "2", "3.0초"],
       ]);
     });
 
@@ -597,7 +612,7 @@ describe("사용량·한도", () => {
         ...usageRoutes,
       });
       expect(
-        await screen.findByText("지금 슬롯을 기다리는 세션이 없습니다."),
+        await screen.findByText("지금 기다리는 세션도 모델 호출도 없습니다."),
       ).toBeTruthy();
     });
 
