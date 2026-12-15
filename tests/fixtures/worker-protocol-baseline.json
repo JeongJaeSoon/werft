@@ -1,6 +1,6 @@
 {
-  "release": "v0.6.11",
-  "commit": "810c22304bfdbe27c406d27bcccb723bad6ad4e2",
+  "release": "v0.6.12",
+  "commit": "d547a7f83664af477eb0ba7aec4f877c2f887321",
   "routes": {
     "/bootstrap-claim": {
       "request": {
@@ -54,6 +54,10 @@
                   "type": "boolean",
                   "const": true
                 },
+                "workspace_mcp_ordered": {
+                  "type": "boolean",
+                  "const": true
+                },
                 "qualified_extension_names": {
                   "type": "boolean",
                   "const": true
@@ -87,6 +91,10 @@
                   "const": true
                 },
                 "boundary_stop": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "egress_start_bind": {
                   "type": "boolean",
                   "const": true
                 }
@@ -527,7 +535,6 @@
                 },
                 "mcp_servers": {
                   "minItems": 1,
-                  "maxItems": 66,
                   "type": "array",
                   "items": {
                     "type": "object",
@@ -574,6 +581,38 @@
                     },
                     "required": ["name", "endpoint", "binding", "access"],
                     "additionalProperties": false
+                  }
+                },
+                "workspace_mcp_left_out": {
+                  "minItems": 1,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "name": {
+                        "type": "string",
+                        "pattern": "^[a-z0-9](?:[a-z0-9-]|_(?!_)){0,31}$"
+                      },
+                      "tools": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "reason": {
+                        "type": "string",
+                        "enum": [
+                          "server_too_large",
+                          "tools_unfinished",
+                          "session_full"
+                        ]
+                      }
+                    },
+                    "required": ["id", "name", "tools", "reason"]
                   }
                 },
                 "platform_prompt": {
@@ -1137,7 +1176,6 @@
                   },
                   "mcp_servers": {
                     "minItems": 1,
-                    "maxItems": 66,
                     "type": "array",
                     "items": {
                       "type": "object",
@@ -1184,6 +1222,38 @@
                       },
                       "required": ["name", "endpoint", "binding", "access"],
                       "additionalProperties": false
+                    }
+                  },
+                  "workspace_mcp_left_out": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "name": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9](?:[a-z0-9-]|_(?!_)){0,31}$"
+                        },
+                        "tools": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "reason": {
+                          "type": "string",
+                          "enum": [
+                            "server_too_large",
+                            "tools_unfinished",
+                            "session_full"
+                          ]
+                        }
+                      },
+                      "required": ["id", "name", "tools", "reason"]
                     }
                   },
                   "platform_prompt": {
@@ -4423,6 +4493,10 @@
                   "type": "boolean",
                   "const": true
                 },
+                "workspace_mcp_ordered": {
+                  "type": "boolean",
+                  "const": true
+                },
                 "qualified_extension_names": {
                   "type": "boolean",
                   "const": true
@@ -4456,6 +4530,10 @@
                   "const": true
                 },
                 "boundary_stop": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "egress_start_bind": {
                   "type": "boolean",
                   "const": true
                 }

@@ -170,8 +170,8 @@ From this release the slack role opens the runs of routines that are on. At a ro
 - **Do not upgrade straight from `v0.6.12` or earlier. Go through `v0.6.13`.** A slack role of `v0.6.12` or earlier that picks up a routine's Slack post stops the whole Slack send step of that pass, and repeats it until that pod is gone. Until then the Slack posts that pod holds wait.
 - **Roll back no further than `v0.6.13`.** On `v0.6.13` routines stay and only their runs do not open. After you upgrade again, the scheduled times that passed do not run and are recorded as one "server was down" entry. The session of a run already opened carries on as an ordinary session.
 
-<a id="v0612-다음-판으로-올릴-때" />
-### Upgrading past `v0.6.12`
+<a id="v0613으로-올릴-때" />
+### Upgrading to `v0.6.13`
 
 <a id="안-쓰는-세션-정리를-켤-수-있는-릴리스" />
 #### The release that lets you turn on the unused session cleanup

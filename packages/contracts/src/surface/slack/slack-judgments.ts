@@ -133,6 +133,25 @@ export const getSlackJudgmentsResponseSchema = z
       })
       .strict()
       .optional(),
+    /**
+     * The window's judgments set against a person's later call: of those
+     * judged before `settled_before` alone, so each had a day for one.
+     * `speak`: the ones that spoke and made no turn, as under `shadow`;
+     * `speak_called`, of those, the ones whose message a person then
+     * mentioned the agent in the thread of, within that day; `quiet_called`,
+     * the same of the quiet ones, whatever the rollout. Only the thread a
+     * judged message starts is matched: a reply in another's goes uncounted.
+     * Absent from an older server.
+     */
+    shadow_speech: z
+      .object({
+        settled_before: timestampSchema,
+        speak: z.number().int().nonnegative(),
+        speak_called: z.number().int().nonnegative(),
+        quiet_called: z.number().int().nonnegative(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 
