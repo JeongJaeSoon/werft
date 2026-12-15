@@ -122,4 +122,24 @@ describe("settingsSnapshot", () => {
       expect("network" in (repositories.app ?? {})).toBe(false);
     }
   });
+
+  test("a connection's operator rates come with it, read or viewed", () => {
+    const modelRates = {
+      "gemma4-local": { input: 0.5, output: 2, setAt: "2026-12-15T10:00:00Z" },
+    };
+    const rated: InstallationSettings = {
+      ...settings,
+      connections: settings.connections.map((connection) =>
+        connection.id === "readable"
+          ? { ...connection, modelRates }
+          : connection,
+      ),
+    };
+    expect(settingsSnapshot(rated).connections.readable?.modelRates).toEqual(
+      modelRates,
+    );
+    expect(
+      settingsView(rated, () => "x").connections.readable?.modelRates,
+    ).toEqual(modelRates);
+  });
 });

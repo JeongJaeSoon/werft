@@ -93,6 +93,19 @@ const catalog = {
       },
       models: [UNPRICED],
     },
+    // On a public endpoint, the operator's own rates for UNPRICED.
+    "conn-rated": {
+      provider: {
+        kind: "litellm",
+        endpoint: "https://llm.example.com",
+        auth: { kind: "api_key", value: "k", ref: { stored: "c" } },
+      },
+      models: [PRICED, UNPRICED],
+      network: "public",
+      modelRates: {
+        [UNPRICED]: { input: 0.5, output: 2, setAt: "2026-12-15T10:00:00Z" },
+      },
+    },
     // Inside the operator's network, with no billing declared.
     "conn-relay": {
       provider: {
@@ -347,6 +360,57 @@ describe("a conversation call and a model of unknown price, by account and month
     }
     expect(
       (await issue(agentId, person(userId), PRICED, "conn-relay")).outcome,
+    ).toBe("issued");
+  });
+
+  test("a model the operator gave rates is issued, reserved and settled at them on a public endpoint, and the account's next call is granted", async () => {
+    const { agentId } = await agentOf();
+    const userId = randomUUID();
+    await costOnly(userId);
+    await db.insert(schema.providerConnections).values({
+      id: "conn-rated",
+      definition: {
+        kind: "litellm",
+        endpoint: "https://llm.example.com",
+        auth: { kind: "api_key", stored: "connection:conn-rated" },
+      },
+      credentialSource: "stored",
+      origin: "console",
+      network: "public",
+      billingOverrides: {
+        [UNPRICED]: {
+          billing: "per_token",
+          rates: { input: "0.5", output: "2" },
+          changed_by: userId,
+          changed_at: "2026-12-15T10:00:00Z",
+        },
+      },
+    });
+    const call = await issued(agentId, person(userId), UNPRICED, "conn-rated");
+    // A million in and a hundred thousand out: $0.50 + $0.20.
+    expect(
+      await used(call, {
+        ...usageOf(UNPRICED, 1_000_000),
+        outputTokens: 100_000,
+        inferenceGeo: "global",
+      }),
+    ).toEqual({
+      outcome: "settled",
+      costUsd: 0.7,
+      unmetered: false,
+      model: UNPRICED,
+      pricedBy: "admin",
+    });
+    expect(
+      await db
+        .select({
+          reservePricedBy: conversationCalls.reservePricedBy,
+          pricedBy: conversationCalls.pricedBy,
+        })
+        .from(conversationCalls),
+    ).toEqual([{ reservePricedBy: "admin", pricedBy: "admin" }]);
+    expect(
+      (await issue(agentId, person(userId), UNPRICED, "conn-rated")).outcome,
     ).toBe("issued");
   });
 

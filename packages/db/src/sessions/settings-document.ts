@@ -35,6 +35,7 @@ import {
   type SettingsSeedDecision,
   type SettingsSeedResult,
   type StoredModelBilling,
+  storedModelRates,
   type TeamActor,
   zeroedModelsOfAdd,
 } from "@werft-ai/platform";
@@ -220,6 +221,7 @@ function billingOf(
         set.billing,
       ]),
     ),
+    rates: storedModelRates(overrides),
     network: connectionNetworkOf({
       network: held.network,
       endpoint: entry.endpoint,

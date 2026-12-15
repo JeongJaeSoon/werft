@@ -3890,6 +3890,7 @@ describe("a conversation call's usage report", () => {
               unmetered,
               requestModel: issuedFor,
               network: "public",
+              rates: {},
             }).costUsd,
         unmetered,
         model: issuedFor,
@@ -3976,7 +3977,12 @@ describe("unmetered sessions", () => {
       work: work({
         recordProviderUsageAtomic: async (input) => ({
           outcome: "recorded",
-          ...input.priceFor({ unmetered, requestModel, network: "public" }),
+          ...input.priceFor({
+            unmetered,
+            requestModel,
+            network: "public",
+            rates: {},
+          }),
         }),
       }),
       catalog: { connections: {}, repositories: {} },

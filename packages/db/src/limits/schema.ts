@@ -532,7 +532,7 @@ export const conversationCalls = pgTable(
       .where(sql`${table.conversationTurnId} IS NOT NULL`),
     check(
       "conversation_calls_priced_by_check",
-      sql`${table.reservePricedBy} IN ('table', 'litellm', 'unknown', 'unmetered') AND ${table.pricedBy} IN ('table', 'litellm', 'unknown', 'unmetered')`,
+      sql`${table.reservePricedBy} IN ('table', 'admin', 'litellm', 'unknown', 'unmetered') AND ${table.pricedBy} IN ('table', 'admin', 'litellm', 'unknown', 'unmetered')`,
     ),
     check(
       "conversation_calls_conversation_turn_check",

@@ -62,6 +62,7 @@ import {
   payloadHash,
   placementRefusal,
   pluginNamesApart,
+  priceVersionOf,
   publicStatus,
   type ReadyInput,
   type ReadyResult,
@@ -4033,6 +4034,12 @@ export async function recordProviderUsageIn(
     input,
   );
   const priced = input.priceFor(reserved);
+  const priceVersion =
+    input.priceVersion === undefined
+      ? undefined
+      : priced.pricedBy === "admin"
+        ? priceVersionOf(priced)
+        : input.priceVersion;
   // What makes two reports the same call. The price is left out: it
   // may have moved between them.
   const call = {
@@ -4062,7 +4069,7 @@ export async function recordProviderUsageIn(
       costUsd: sql`LEAST(ceil(${priced.costUsd}::numeric * 1000000) / 1000000, ${MAX_SESSION_COST_USD})`,
       pricedBy: priced.pricedBy,
       requestModel: reserved.requestModel,
-      priceVersion: input.priceVersion ?? null,
+      priceVersion: priceVersion ?? null,
       priceUnknown: priced.pricedBy === "unknown",
       adminZeroed: reserved.unmetered,
       firstHeaderMs: input.firstHeaderMs ?? null,
@@ -4130,8 +4137,8 @@ export async function recordProviderUsageIn(
     pricedBy: inserted.pricedBy,
     ...(ledger.foreignRow ? { ledgerForeignRow: true as const } : {}),
     ...(reservedWith !== null &&
-    input.priceVersion !== undefined &&
-    reservedWith !== input.priceVersion
+    priceVersion !== undefined &&
+    reservedWith !== priceVersion
       ? { reservedWithPriceVersion: reservedWith }
       : {}),
   };

@@ -13,6 +13,7 @@ import {
   type CallNetwork,
   type MeteredCallPricedBy,
   type MeteredCallSettle,
+  type ModelRateBook,
   type ProviderUsage,
   reservationTokens,
 } from "@werft-ai/platform";
@@ -47,6 +48,7 @@ import {
 } from "./budget-accounts.ts";
 import {
   connectionNetworkColumns,
+  connectionRatesColumn,
   networkOf,
   PROVIDER_EXCHANGE_LEASE_MS,
 } from "./provider-exchanges.ts";
@@ -492,6 +494,7 @@ export type ConversationCallLedger = {
       unmetered: boolean;
       requestModel: string;
       network: CallNetwork;
+      rates: ModelRateBook;
     }): {
       costUsd: number;
       pricedBy: MeteredCallPricedBy;
@@ -645,9 +648,12 @@ export function createPostgresCallLedger(
             : { outcome: "conflict" };
         }
         const [connection] = await tx
-          .select(
-            connectionNetworkColumns(sql`${conversationCalls.connectionId}`),
-          )
+          .select({
+            ...connectionNetworkColumns(sql`${conversationCalls.connectionId}`),
+            rates: connectionRatesColumn(
+              sql`${conversationCalls.connectionId}`,
+            ),
+          })
           .from(conversationCalls)
           .where(eq(conversationCalls.id, input.callId));
         const priced = unmetered
@@ -657,6 +663,7 @@ export function createPostgresCallLedger(
               requestModel: call.model,
               network:
                 connection === undefined ? "public" : networkOf(connection),
+              rates: connection?.rates ?? {},
             });
         const costUsd = unmetered ? 0 : toStoredCost(priced.costUsd);
         // A timed-out call an older image resolved keeps its state there.
