@@ -11,6 +11,7 @@ import {
   createEnforcedPool,
   EvictOnReadTimeoutClient,
   enforcedConfig,
+  goesFirstInLine,
   IDLE_IN_TRANSACTION_MS,
   isConnectionFailure,
   JOB_POOL_TIMEOUTS,
@@ -701,6 +702,19 @@ describe("the line in front of the pool", () => {
     } finally {
       close();
     }
+  });
+
+  test("the line's order is rank first, then when each is read to have lined up", () => {
+    const at = (rank: LineRank, since: number) => ({ rank, since });
+    // A higher rank goes first however much later it lined up.
+    expect(goesFirstInLine(at("finishing", 9_000), at("person", 0))).toBe(true);
+    expect(goesFirstInLine(at("person", 9_000), at("other", 0))).toBe(true);
+    expect(goesFirstInLine(at("other", 0), at("person", 9_000))).toBe(false);
+    // Within a rank, the earlier time goes first, wherever it stands.
+    expect(goesFirstInLine(at("other", 1), at("other", 2))).toBe(true);
+    expect(goesFirstInLine(at("other", 2), at("other", 1))).toBe(false);
+    // Neither of two equal places goes ahead: arrival decides.
+    expect(goesFirstInLine(at("person", 5), at("person", 5))).toBe(false);
   });
 
   test("a checkout outside any request lines up with the rest", async () => {

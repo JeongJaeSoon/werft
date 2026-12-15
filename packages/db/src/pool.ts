@@ -8,6 +8,7 @@ import {
   currentDeadline,
   currentLineRank,
   LINE_RANKS,
+  type LineRank,
   type RequestDeadline,
   RequestDeadlineExceededError,
 } from "./request-deadline.ts";
@@ -239,9 +240,22 @@ export class ConnectionLineStalledError extends AppError {
   }
 }
 
-interface Waiter {
-  // The rank's place in LINE_RANKS: lower goes first.
-  readonly rank: number;
+export interface LinePlace {
+  readonly rank: LineRank;
+  // When it is read to have lined up, on performance.now()'s clock.
+  readonly since: number;
+}
+
+// The line's one order: by rank, then by when each is read to have lined
+// up, which today is when it did. The line is searched with it each time a
+// place comes free, never kept sorted, so moving a long wait of a lower rank
+// forward is a change to this function alone. Equal places keep arrival order.
+export function goesFirstInLine(a: LinePlace, b: LinePlace): boolean {
+  const byRank = LINE_RANKS.indexOf(a.rank) - LINE_RANKS.indexOf(b.rank);
+  return byRank !== 0 ? byRank < 0 : a.since < b.since;
+}
+
+interface Waiter extends LinePlace {
   readonly admit: () => void;
   readonly refuse: (error: Error) => void;
 }
@@ -319,7 +333,8 @@ class DeadlinePool extends Pool {
         unhold?.();
       };
       const waiter: Waiter = {
-        rank: LINE_RANKS.indexOf(currentLineRank()),
+        rank: currentLineRank(),
+        since: performance.now(),
         admit: () => {
           done();
           resolve();
@@ -329,9 +344,7 @@ class DeadlinePool extends Pool {
           reject(error);
         },
       };
-      // Behind every waiter of its own rank or a higher one.
-      const behind = this.line.findIndex((other) => other.rank > waiter.rank);
-      this.line.splice(behind < 0 ? this.line.length : behind, 0, waiter);
+      this.line.push(waiter);
       if (this.line.length === 1) {
         this.restartStallClock();
       }
@@ -365,7 +378,15 @@ class DeadlinePool extends Pool {
     this.admitted -= 1;
     let moved = false;
     while (this.line.length > 0 && this.admitted < this.options.max) {
-      const next = this.line.shift() as Waiter;
+      let first = 0;
+      for (let at = 1; at < this.line.length; at++) {
+        if (
+          goesFirstInLine(this.line[at] as Waiter, this.line[first] as Waiter)
+        ) {
+          first = at;
+        }
+      }
+      const [next] = this.line.splice(first, 1) as [Waiter];
       this.admitted += 1;
       moved = true;
       next.admit();

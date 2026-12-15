@@ -19,6 +19,7 @@ import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
 import {
   type ConnectionFailureKind,
   connectionFailureKind,
+  currentLineRank,
   type LineRank,
   RequestDeadlineExceededError,
   runWithLineRank,
@@ -558,8 +559,8 @@ export function storageFailureFields(
 ): Record<string, string | number | null> | null {
   const failure = storageFailure(error);
   if (failure === null) return null;
-  // Where the request stood in the pool's line; the line has no ranks yet.
-  return { ...failure, line_rank: null, ...pressure?.() };
+  // The rank the request waits in the pool's line with.
+  return { ...failure, line_rank: currentLineRank(), ...pressure?.() };
 }
 
 function useErrorHandlers(
