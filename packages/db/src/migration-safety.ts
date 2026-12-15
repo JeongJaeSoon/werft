@@ -27,6 +27,7 @@ export const GROWING_TABLES: readonly string[] = [
   "control_intents",
   "conversation_calls",
   "conversation_engagements",
+  "conversation_follow_ups",
   "conversation_inputs",
   "conversation_judgments",
   "conversation_topics",
