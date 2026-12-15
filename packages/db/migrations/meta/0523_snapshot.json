@@ -1,6 +1,6 @@
 {
-  "id": "5b5fac0c-c550-44c5-a301-d8bdd87fd3bc",
-  "prevId": "fdeb6a5c-0a35-402b-aedb-9d9d932cc83f",
+  "id": "97b44e5b-c9a7-40f5-9a18-29dc1e71a894",
+  "prevId": "5b5fac0c-c550-44c5-a301-d8bdd87fd3bc",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -9057,6 +9057,283 @@
         "task_proposals_shape_check": {
           "name": "task_proposals_shape_check",
           "value": "\"task_proposals\".\"expires_at\" > \"task_proposals\".\"opened_at\" AND CASE \"task_proposals\".\"state\"\n        WHEN 'open' THEN \"task_proposals\".\"started_by_user_id\" IS NULL AND \"task_proposals\".\"started_at\" IS NULL AND \"task_proposals\".\"started_session_id\" IS NULL AND \"task_proposals\".\"ended_at\" IS NULL\n        WHEN 'started' THEN \"task_proposals\".\"started_by_user_id\" IS NOT NULL AND \"task_proposals\".\"started_at\" IS NOT NULL AND \"task_proposals\".\"ended_at\" IS NULL\n        ELSE \"task_proposals\".\"started_by_user_id\" IS NULL AND \"task_proposals\".\"started_at\" IS NULL AND \"task_proposals\".\"started_session_id\" IS NULL AND \"task_proposals\".\"ended_at\" IS NOT NULL\n      END"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.conversation_follow_ups": {
+      "name": "conversation_follow_ups",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "agent_id": {
+          "name": "agent_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "conversation_id": {
+          "name": "conversation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "topic_id": {
+          "name": "topic_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "armed_turn_id": {
+          "name": "armed_turn_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "asked_by_kind": {
+          "name": "asked_by_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "asked_by_id": {
+          "name": "asked_by_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_ts": {
+          "name": "source_ts",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "due_at": {
+          "name": "due_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "note": {
+          "name": "note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "end_reason": {
+          "name": "end_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ended_by_user_id": {
+          "name": "ended_by_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "woken_turn_id": {
+          "name": "woken_turn_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "ended_at": {
+          "name": "ended_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "conversation_follow_ups_pending_uniq": {
+          "name": "conversation_follow_ups_pending_uniq",
+          "columns": [
+            {
+              "expression": "agent_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "topic_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"conversation_follow_ups\".\"state\" = 'pending'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "conversation_follow_ups_due_idx": {
+          "name": "conversation_follow_ups_due_idx",
+          "columns": [
+            {
+              "expression": "due_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"conversation_follow_ups\".\"state\" = 'pending'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "conversation_follow_ups_armed_turn_idx": {
+          "name": "conversation_follow_ups_armed_turn_idx",
+          "columns": [
+            {
+              "expression": "armed_turn_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "conversation_follow_ups_woken_turn_idx": {
+          "name": "conversation_follow_ups_woken_turn_idx",
+          "columns": [
+            {
+              "expression": "woken_turn_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "conversation_follow_ups_agent_idx": {
+          "name": "conversation_follow_ups_agent_idx",
+          "columns": [
+            {
+              "expression": "agent_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "conversation_follow_ups_agent_fk": {
+          "name": "conversation_follow_ups_agent_fk",
+          "tableFrom": "conversation_follow_ups",
+          "tableTo": "agents",
+          "columnsFrom": ["workspace_id", "agent_id"],
+          "columnsTo": ["workspace_id", "id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "conversation_follow_ups_conversation_fk": {
+          "name": "conversation_follow_ups_conversation_fk",
+          "tableFrom": "conversation_follow_ups",
+          "tableTo": "conversations",
+          "columnsFrom": ["conversation_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "conversation_follow_ups_topic_fk": {
+          "name": "conversation_follow_ups_topic_fk",
+          "tableFrom": "conversation_follow_ups",
+          "tableTo": "conversation_topics",
+          "columnsFrom": ["topic_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "conversation_follow_ups_armed_turn_fk": {
+          "name": "conversation_follow_ups_armed_turn_fk",
+          "tableFrom": "conversation_follow_ups",
+          "tableTo": "conversation_turns",
+          "columnsFrom": ["armed_turn_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "conversation_follow_ups_woken_turn_fk": {
+          "name": "conversation_follow_ups_woken_turn_fk",
+          "tableFrom": "conversation_follow_ups",
+          "tableTo": "conversation_turns",
+          "columnsFrom": ["woken_turn_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "conversation_follow_ups_state_check": {
+          "name": "conversation_follow_ups_state_check",
+          "value": "\"conversation_follow_ups\".\"state\" IN ('pending','woken','cancelled','replaced','dropped')"
+        },
+        "conversation_follow_ups_end_reason_check": {
+          "name": "conversation_follow_ups_end_reason_check",
+          "value": "\"conversation_follow_ups\".\"end_reason\" IS NULL OR \"conversation_follow_ups\".\"end_reason\" IN ('cancelled_by_person','cancelled_by_agent','arming_turn_unfinished','source_deleted','agent_stopped','no_admin','channel_unreachable','conversation_off','budget_refused','waits_for_person','server_down')"
+        },
+        "conversation_follow_ups_asked_by_check": {
+          "name": "conversation_follow_ups_asked_by_check",
+          "value": "\"conversation_follow_ups\".\"asked_by_kind\" IN ('user', 'slack_user') AND char_length(\"conversation_follow_ups\".\"asked_by_id\") BETWEEN 1 AND 128"
+        },
+        "conversation_follow_ups_source_check": {
+          "name": "conversation_follow_ups_source_check",
+          "value": "\"conversation_follow_ups\".\"source_ts\" ~ '^[0-9]{1,20}\\.[0-9]{1,20}$'"
+        },
+        "conversation_follow_ups_note_check": {
+          "name": "conversation_follow_ups_note_check",
+          "value": "\"conversation_follow_ups\".\"note\" IS NULL OR char_length(\"conversation_follow_ups\".\"note\") BETWEEN 1 AND 4000"
+        },
+        "conversation_follow_ups_shape_check": {
+          "name": "conversation_follow_ups_shape_check",
+          "value": "\"conversation_follow_ups\".\"due_at\" > \"conversation_follow_ups\".\"created_at\"\n        AND (\"conversation_follow_ups\".\"ended_by_user_id\" IS NULL OR \"conversation_follow_ups\".\"end_reason\" IS NOT DISTINCT FROM 'cancelled_by_person')\n        AND CASE \"conversation_follow_ups\".\"state\"\n        WHEN 'pending' THEN \"conversation_follow_ups\".\"note\" IS NOT NULL AND \"conversation_follow_ups\".\"end_reason\" IS NULL AND \"conversation_follow_ups\".\"ended_at\" IS NULL\n        WHEN 'woken' THEN \"conversation_follow_ups\".\"note\" IS NULL AND \"conversation_follow_ups\".\"end_reason\" IS NULL AND \"conversation_follow_ups\".\"ended_at\" IS NOT NULL AND \"conversation_follow_ups\".\"woken_turn_id\" IS NOT NULL\n        WHEN 'replaced' THEN \"conversation_follow_ups\".\"note\" IS NULL AND \"conversation_follow_ups\".\"end_reason\" IS NULL AND \"conversation_follow_ups\".\"ended_at\" IS NOT NULL\n        WHEN 'cancelled' THEN \"conversation_follow_ups\".\"note\" IS NULL AND \"conversation_follow_ups\".\"end_reason\" IS NOT NULL AND \"conversation_follow_ups\".\"end_reason\" IN ('cancelled_by_person', 'cancelled_by_agent') AND \"conversation_follow_ups\".\"ended_at\" IS NOT NULL\n        ELSE \"conversation_follow_ups\".\"note\" IS NULL AND \"conversation_follow_ups\".\"end_reason\" IS NOT NULL AND \"conversation_follow_ups\".\"end_reason\" NOT IN ('cancelled_by_person', 'cancelled_by_agent') AND \"conversation_follow_ups\".\"ended_at\" IS NOT NULL\n      END"
         }
       },
       "isRLSEnabled": false
