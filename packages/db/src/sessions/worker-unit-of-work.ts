@@ -195,6 +195,7 @@ import {
   type InputSources,
   recordCutOff,
 } from "./cut-off-input.ts";
+import type { CutTurnRequesterParticipation } from "./cut-turn-retry.ts";
 import { drainBlocker, drainOf, openDrainReceipt } from "./drain.ts";
 import { egressReportCredentials } from "./egress-forward.ts";
 import {
@@ -2127,10 +2128,14 @@ function authorizeEgressLocked(
   });
 }
 
-/** The surface's part a worker's side of a session reads sources through. */
+/**
+ * The surface's part a worker's side of a session reads sources through,
+ * and the routines' part in judging a cut-off turn's requester.
+ */
 export type WorkerSources = InputSources &
   ContinuationSources &
-  Pick<SessionPlaceParticipation, "place">;
+  Pick<SessionPlaceParticipation, "place"> &
+  CutTurnRequesterParticipation;
 
 /**
  * The worker's side of a session, with the surface's part in sources: what
@@ -3901,6 +3906,10 @@ export function confirmExecutionGone(
   if (typeof sources.place !== "function") {
     throw new Error("the session runtime needs its surface's part in sources");
   }
+  // Without it a cut-off turn of a routine's could run after the routine stopped.
+  if (typeof sources.routineOn !== "function") {
+    throw new Error("the session runtime needs the routines' part in sources");
+  }
   return (input) => {
     const { executionId, now } = input;
     const controlResults: ControlResultEvent[] = [];
@@ -3944,6 +3953,7 @@ export function confirmExecutionGone(
         session,
         now,
         ownership,
+        requesters: sources,
         controlResults,
         settlePushIntents: (turnRowId) =>
           settleTurnPushIntents(tx, { turnRowId, completedRevision: null }),

@@ -393,6 +393,19 @@ export const plain = (text: string, max = PLAIN_TEXT_MAX) => ({
 export const mention = (slackUserId: string) =>
   SLACK_ID.test(slackUserId) ? `<@${slackUserId}>` : "";
 
+/** A cut-off turn's notice's console link, when it is safe to show. */
+const consoleLink = (locale: UserLocale, linkUrl: string | undefined) =>
+  linkUrl !== undefined && isSafeLink(linkUrl)
+    ? [
+        {
+          type: "button",
+          action_id: SLACK_OPEN_WEB_ACTION,
+          text: plain(SLACK_PROMPT_MESSAGES[locale].link, BUTTON_TEXT_MAX),
+          url: linkUrl,
+        },
+      ]
+    : [];
+
 /**
  * The notice of a turn its worker's going away ended: what happened, the
  * button that goes on from it, and the console link. A `worker_gone` reason
@@ -427,19 +440,7 @@ export function slackOwnershipLostNotice(input: {
             "primary",
           ),
         ]),
-    ...(input.linkUrl !== undefined && isSafeLink(input.linkUrl)
-      ? [
-          {
-            type: "button",
-            action_id: SLACK_OPEN_WEB_ACTION,
-            text: plain(
-              SLACK_PROMPT_MESSAGES[input.locale].link,
-              BUTTON_TEXT_MAX,
-            ),
-            url: input.linkUrl,
-          },
-        ]
-      : []),
+    ...consoleLink(input.locale, input.linkUrl),
   ];
   const said = input.gaveUp
     ? copy.cutTurnGaveUp
@@ -487,19 +488,7 @@ export function slackStartFreshNotice(input: {
             "primary",
           ),
         ]),
-    ...(input.linkUrl !== undefined && isSafeLink(input.linkUrl)
-      ? [
-          {
-            type: "button",
-            action_id: SLACK_OPEN_WEB_ACTION,
-            text: plain(
-              SLACK_PROMPT_MESSAGES[input.locale].link,
-              BUTTON_TEXT_MAX,
-            ),
-            url: input.linkUrl,
-          },
-        ]
-      : []),
+    ...consoleLink(input.locale, input.linkUrl),
   ];
   return {
     text: copy.startFresh,

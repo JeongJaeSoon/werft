@@ -99,6 +99,7 @@ import {
   budgetRefusalOfTurn,
   capacityWaitMark,
   closedReasonMark,
+  cutTurnRetryOf,
   type Expression,
   executionsJoined,
   expression,
@@ -121,6 +122,7 @@ import {
   previousAfterTurnResult,
   releaseOfSession,
   requestsAskedIn,
+  retryRunAgain,
   sessionAlias,
   sessionAwaitsRecovery,
   sessionCallTarget,
@@ -137,12 +139,9 @@ import {
   taskCloseReason,
   titleSources,
   turnCompleted,
-  turnIsRetry,
-  turnRunAgain,
   turnsJoined,
   unfinishedTurnMark,
   type WaitingTurnAlias,
-  waitingTurnColumns,
   workerLaunchesJoined,
   workspaceToolsSkippedOfTurn,
 } from "../sessions/index.ts";
@@ -151,6 +150,7 @@ import { rowsOf } from "../statement-rows.ts";
 import {
   closingReportMode,
   mirrorsInstructions,
+  owesInstruction,
   postsPrompts,
   reportsProgress,
   reportsStartOnly,
@@ -236,28 +236,6 @@ const completedPassed = (turn: PassedTurnAlias, link: SQL) => sql`(
 // token), and both fail this.
 const fenced = (fence: SurfaceOutboxFence) =>
   and(eq(t.id, fence.id), eq(t.claimToken, fence.claimToken));
-
-// A turn asked from the web or the API after its thread was linked, with no
-// `instruction` row yet, or, `settled`, none past its sends: an answer waits
-// for it, a backoff included, so it never goes first. A platform turn has no
-// channel; NULL here would make `NOT owesInstruction` drop its answer.
-const owesInstruction = (
-  alias: WaitingTurnAlias,
-  link: SQL,
-  settled = false,
-) => {
-  const turn = waitingTurnColumns(alias);
-  return sql`(
-  coalesce(${turn.channel} IN ('web', 'api'), false)
-  AND ${turn.createdAt} >= ${link}.created_at
-  AND ${mirrorsInstructions(link)}
-  AND NOT EXISTS (
-    SELECT 1 FROM slack_outbox oi
-    WHERE oi.dedupe_key = 'instruction:' || ${link}.id || ':' || ${turn.sequence}
-      ${settled ? sql`AND oi.status NOT IN ('pending', 'sending')` : sql``}
-  )
-)`;
-};
 
 // The language the agent answers in, as its worker is told: its release's fixed
 // response language, else, following the user, the thread's: whoever started
@@ -1047,9 +1025,7 @@ export function createPostgresSlackOutboxStore(
                      || ':' || l2.id || ':' || t.sequence
                  ))
                  OR ${completedPassed("t", sql.raw("l2"))}
-                 -- A run again that was run again: the thread hears once a
-                 -- request goes on by itself, and of its last run.
-                 OR (t.status = 'failed' AND ${turnIsRetry("t")} AND ${turnRunAgain("t")})
+                 OR ${retryRunAgain("t")}
                )),
             (SELECT max(t.sequence) ${fromTurns("t")} WHERE t.session_id = l2.session_id),
             0
@@ -1353,10 +1329,7 @@ export function createPostgresSlackOutboxStore(
           terminalReason: joinedTurns.terminalReason,
           sessionPaused,
           startFreshOffered,
-          cutTurnRetry: sql<"again" | "gave_up" | null>`CASE
-            WHEN ${turnRunAgain('"turns"')} THEN 'again'
-            WHEN ${turnIsRetry('"turns"')} THEN 'gave_up'
-          END`,
+          cutTurnRetry: cutTurnRetryOf,
           attemptId: joinedTurns.attemptId,
           requesterSlackUserId: linkedAccounts.externalUserId,
           locale: workLocale,
@@ -1415,7 +1388,7 @@ export function createPostgresSlackOutboxStore(
                   )
                   AND NOT ${owesInstruction("ot", sql.raw("ol"), true)}
                   AND NOT ${completedWaits("ot", sql.raw("ol"))}
-                  AND NOT (ot.status = 'failed' AND ${turnIsRetry("ot")} AND ${turnRunAgain("ot")})
+                  AND NOT ${retryRunAgain("ot")}
                 ORDER BY ot.sequence
                 LIMIT ${limit}
               ) open
@@ -1465,10 +1438,12 @@ export function createPostgresSlackOutboxStore(
           status,
           attemptId: _,
           workspaceToolsSkipped,
+          cutTurnRetry,
           ...row
         }): SurfaceUnansweredTurn => ({
           ...row,
           ...(workspaceToolsSkipped === null ? {} : { workspaceToolsSkipped }),
+          ...(cutTurnRetry === null ? {} : { cutTurnRetry }),
           state: status === "completed" ? "completed" : "failed",
           events: said
             .filter((event) => event.turnId === turnRowId)

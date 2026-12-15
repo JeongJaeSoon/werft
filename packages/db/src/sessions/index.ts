@@ -9,6 +9,7 @@ export type { SessionCloseParticipation } from "./close-participation.ts";
 export { contextCoverage, contextGap } from "./context-gap.ts";
 export { controlClock, lockSessionForControl } from "./control-locks.ts";
 export { expireOverdueTerminations } from "./control-unit-of-work.ts";
+export type { CutTurnRequesterParticipation } from "./cut-turn-retry.ts";
 export { keptWithoutClaim, setAsideReclaimable } from "./dormant.ts";
 export { CLOSE, openDrainReceipt } from "./drain.ts";
 export {
@@ -214,6 +215,7 @@ export {
   budgetRefusalOfTurn,
   capacityWaitMark,
   closedReasonMark,
+  cutTurnRetryOf,
   executionsJoined,
   firstAnswerableTurn,
   firstAnswerableTurnRow,
@@ -232,6 +234,7 @@ export {
   previousAfterTurnResult,
   releaseOfSession,
   requestsAskedIn,
+  retryRunAgain,
   sessionAwaitsRecovery,
   sessionClosed,
   sessionIsTask,
@@ -244,7 +247,6 @@ export {
   turnCompleted,
   turnIsRetry,
   turnRequester,
-  turnRunAgain,
   turnsJoined,
   turnsNamingSource,
   unfinishedTurnMark,
