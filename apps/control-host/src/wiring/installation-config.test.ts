@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import type { InstallationConfigStore } from "@werft-ai/db";
+import {
+  createTelemetryPolicy,
+  parseTracingSettings,
+} from "@werft-ai/observability";
 import { InstallationConfigUnavailableError } from "@werft-ai/platform";
 import {
   carryInstallationConfig,
@@ -892,6 +896,32 @@ describe("createInstallationConfigSource", () => {
     memory.fail(false);
     expect(await source.get("event_replay_batch_bytes")).toBe(1_048_576);
     expect((await source.traceContent()).mode).toBe("metadata");
+  });
+
+  // The claim path, as the API wires it: not a loop pass, so a blocked
+  // content key closes the claim to metadata rather than failing it.
+  test("a blocked trace content key gives each claim and next input metadata with no content, and tracing stays on", async () => {
+    const memory = memoryStore({
+      trace_content_mode: { refused_env: "TRACE_CONTENT_MODE" },
+    });
+    const { source } = sourceOver(memory);
+    await source.started;
+    const tracing = parseTracingSettings({
+      OTEL_TRACES_EXPORTER: "otlp",
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://collector:4318",
+      TRACE_INGEST_URL: "http://api.internal:4319",
+    });
+    if (tracing === undefined) throw new Error("tracing should be on");
+    const policy = createTelemetryPolicy(tracing, () => source.traceContent());
+    await expect(source.traceContent()).rejects.toBeInstanceOf(
+      InstallationConfigUnavailableError,
+    );
+    expect(await policy.claim("full")).toMatchObject({
+      enabled: true,
+      content_mode: "metadata",
+      content_max_bytes: 1,
+    });
+    expect(await policy.contentMode("full")).toBe("metadata");
   });
 
   test("a saved value that breaks the key's rule blocks the key instead of running on the default", async () => {

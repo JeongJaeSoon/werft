@@ -4,6 +4,7 @@ import {
   type IngestSizes,
   turnTraceId,
 } from "@werft-ai/observability";
+import { InstallationConfigUnavailableError } from "@werft-ai/platform";
 import { errorOf } from "../testing/api-error.ts";
 import {
   attemptOf,
@@ -163,7 +164,9 @@ describe("refusals", () => {
       code: "BACKEND_UNAVAILABLE",
       options: {
         sizes: async () => {
-          throw new Error("trace_ingest_request_bytes is blocked");
+          throw new InstallationConfigUnavailableError(
+            "trace_ingest_request_bytes",
+          );
         },
       },
       send: (h) => h(post(body)),
@@ -327,7 +330,7 @@ describe("limits", () => {
   test("while the settings cannot be read a request is answered 503 with Retry-After 30 and nothing is sent", async () => {
     const { handler, sink, flush } = setup({
       sizes: async () => {
-        throw new Error("trace_bytes_per_trace is blocked");
+        throw new InstallationConfigUnavailableError("trace_bytes_per_trace");
       },
     });
     const refused = await handler(post(batch({})));
@@ -353,7 +356,7 @@ describe("limits", () => {
     expect(await kept(async () => "metadata")).toBe(false);
     expect(
       await kept(async () => {
-        throw new Error("trace_content_mode is blocked");
+        throw new InstallationConfigUnavailableError("trace_content_mode");
       }),
     ).toBe(false);
   });

@@ -10,6 +10,7 @@ import {
   createAuthorizationPolicy,
   createSessionService,
   type IdentityStore,
+  InstallationConfigUnavailableError,
   InvalidCursorError,
   type ReadEventsQuery,
   type ResolvedWebSession,
@@ -413,7 +414,9 @@ describe("GET /v1/sessions/{id}/events", () => {
   test("while the replay page setting cannot be read a stream is answered 503 with Retry-After 30 and reads nothing", async () => {
     const { app, store } = harness({
       replayBatchBytes: async () => {
-        throw new Error("event_replay_batch_bytes is blocked");
+        throw new InstallationConfigUnavailableError(
+          "event_replay_batch_bytes",
+        );
       },
     });
     store.append(event(1));
