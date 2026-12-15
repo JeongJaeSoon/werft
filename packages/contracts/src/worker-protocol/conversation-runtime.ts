@@ -652,7 +652,85 @@ export type ConversationDecisionToolResponse = z.infer<
   typeof conversationDecisionToolResponseSchema
 >;
 
+/**
+ * Who a Kubernetes service account token handed to `/enroll` must be made
+ * out to: the chart asks the kubelet for one with this audience alone, so a
+ * token made for anything else enrols nothing.
+ */
+export const CONVERSATION_RUNTIME_ENROLL_AUDIENCE =
+  "werft-conversation-runtime";
+/** Where the chart mounts that token in the runtime's Pod. */
+export const CONVERSATION_RUNTIME_ENROLL_TOKEN_PATH =
+  "/var/run/secrets/werft/conversation-runtime/token";
+/**
+ * The socket a Compose runtime enrols through, on a volume only the API and
+ * the runtime mount: reaching it is the whole of the credential. The API
+ * opens it when its directory is there.
+ */
+export const CONVERSATION_RUNTIME_ENROLL_SOCKET =
+  "/run/werft-conversation-runtime/enroll.sock";
+/**
+ * `error.details.reason_code` of every enrolment this control host judged and
+ * refused, whatever the reason, under 401 `UNAUTHORIZED`. A control host from
+ * before enrolment answers the path without it, so a runtime that reads it
+ * knows enrolment is refused here, not merely unknown.
+ */
+export const CONVERSATION_RUNTIME_ENROLLMENT_REFUSED =
+  "conversation_runtime_enrollment_refused";
+
+/** Where a runtime runs: its Pod's name, or its container's hostname. */
+export const conversationRuntimeSeatSchema = z.string().min(1).max(253);
+export const conversationRuntimeTokenIdSchema = z.uuid();
+
+export const conversationRuntimeEnrollRequestSchema = z
+  .object({
+    runtime_id: conversationRuntimeIdSchema,
+    /**
+     * Taken as said through the socket. With a service account token the
+     * seat is the Pod the token names, and this is not read.
+     */
+    seat: conversationRuntimeSeatSchema,
+  })
+  .strict();
+export type ConversationRuntimeEnrollRequest = z.infer<
+  typeof conversationRuntimeEnrollRequestSchema
+>;
+export const conversationRuntimeEnrollResponseSchema = z
+  .object({
+    /** The bearer for every other route: in this answer and nowhere else. */
+    token: z.string().min(1),
+    token_id: conversationRuntimeTokenIdSchema,
+    /** The seat the token was given to. */
+    seat: conversationRuntimeSeatSchema,
+  })
+  .strict();
+export type ConversationRuntimeEnrollResponse = z.infer<
+  typeof conversationRuntimeEnrollResponseSchema
+>;
+
+export const conversationRuntimeLeaveRequestSchema = z
+  .object({ runtime_id: conversationRuntimeIdSchema })
+  .strict();
+export type ConversationRuntimeLeaveRequest = z.infer<
+  typeof conversationRuntimeLeaveRequestSchema
+>;
+export const conversationRuntimeLeaveResponseSchema = z
+  .object({ left: z.literal(true) })
+  .strict();
+export type ConversationRuntimeLeaveResponse = z.infer<
+  typeof conversationRuntimeLeaveResponseSchema
+>;
+
 export const CONVERSATION_RUNTIME_ROUTE_PREFIX = "/conversation-runtime";
+/**
+ * Where a runtime asks for its bearer, under /internal and alone on the
+ * enrolment socket. No bearer of the runtime's or a worker's opens it.
+ */
+export const CONVERSATION_RUNTIME_ENROLL_ROUTE = {
+  path: "/enroll",
+  request: conversationRuntimeEnrollRequestSchema,
+  response: conversationRuntimeEnrollResponseSchema,
+} as const;
 // Every route the conversation runtime's bearer opens, under /internal.
 export const CONVERSATION_RUNTIME_ROUTES = {
   "/next-turn": {
@@ -674,6 +752,11 @@ export const CONVERSATION_RUNTIME_ROUTES = {
   "/decision-tool": {
     request: conversationDecisionToolRequestSchema,
     response: conversationDecisionToolResponseSchema,
+  },
+  // Gives the bearer up, once the runtime has reported every turn it ran.
+  "/leave": {
+    request: conversationRuntimeLeaveRequestSchema,
+    response: conversationRuntimeLeaveResponseSchema,
   },
 } as const;
 export type ConversationRuntimeRoute = keyof typeof CONVERSATION_RUNTIME_ROUTES;

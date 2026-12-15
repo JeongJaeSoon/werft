@@ -266,6 +266,7 @@ describe("a runtime's beat for the leases it holds", () => {
       "/heartbeat",
       "/read-tool",
       "/decision-tool",
+      "/leave",
     ]);
     expect(CONVERSATION_TURN_BEAT_LEASE_MS).toBe(30_000);
     expect(CONVERSATION_TURN_BEAT_LEASE_MS).toBeLessThan(
