@@ -1,6 +1,6 @@
 {
-  "id": "8720c101-ae4f-48c8-be29-d954aaf9ef16",
-  "prevId": "c4fc7f1f-3933-4e0e-9171-b89f3f86b994",
+  "id": "b5679140-cdd7-4545-b399-fc3d0c061144",
+  "prevId": "8720c101-ae4f-48c8-be29-d954aaf9ef16",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -7401,6 +7401,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "runtime_token_id": {
+          "name": "runtime_token_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {

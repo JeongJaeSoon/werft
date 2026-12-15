@@ -31,6 +31,8 @@ const PREVIOUS = ["runtime", "bearer", "previous", "0123456789abcdef"].join(
 );
 const WORKER = ["a", "session", "worker", "token"].join("-");
 const runtimeId = crypto.randomUUID();
+// The env token a call under CURRENT is, as the route hands it on.
+const ENV_TOKEN = { id: expect.any(String), seat: "default", origin: "env" };
 
 function harness() {
   const readCalls: unknown[] = [];
@@ -478,6 +480,7 @@ describe("the conversation runtime's routes", () => {
     expect(h.decideCalls).toEqual([
       {
         runtimeId: call.runtime_id,
+        token: ENV_TOKEN,
         turnId: call.turn_id,
         leaseId: call.lease_id,
         decision: call.decision,
@@ -542,6 +545,7 @@ describe("the conversation runtime's routes", () => {
     expect(h.readCalls).toEqual([
       {
         runtimeId: call.runtime_id,
+        token: ENV_TOKEN,
         turnId: call.turn_id,
         leaseId: call.lease_id,
         tool: "read_thread",
@@ -598,6 +602,7 @@ describe("the conversation runtime's routes", () => {
     expect(h.readCalls).toEqual([
       {
         runtimeId: call.runtime_id,
+        token: ENV_TOKEN,
         turnId: call.turn_id,
         leaseId: call.lease_id,
         tool: "read_repository_file",
