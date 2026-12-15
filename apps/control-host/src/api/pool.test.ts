@@ -105,7 +105,7 @@ const STARTUP_DONE = Buffer.from([
 ]);
 
 describe("the heartbeat's connections", () => {
-  test("stand outside the api pool's line: with every api connection held and finishing work waiting, a beat of any rank gets one at once", async () => {
+  test("stand outside the api pool's line: with every api connection held and finishing work waiting, beats of any rank get both at once", async () => {
     const sockets = new Set<Socket>();
     const server = createServer((socket) => {
       sockets.add(socket);
@@ -135,12 +135,17 @@ describe("the heartbeat's connections", () => {
         waiter.catch(() => {});
       }
       expect(api.waitingCount).toBe(2);
+      // Both of them, one batch on each, under every rank.
       for (const rank of LINE_RANKS) {
-        const client = await runWithLineRank(rank, () => beat.connect());
+        const beats = await Promise.all(
+          Array.from({ length: HEARTBEAT_CONNECTIONS }, () =>
+            runWithLineRank(rank, () => beat.connect()),
+          ),
+        );
+        expect(beat.waitingCount).toBe(0);
         expect(api.waitingCount).toBe(2);
-        client.release();
+        for (const client of beats) client.release();
       }
-      expect(beat.waitingCount).toBe(0);
     } finally {
       for (const client of out) client.release();
       void api.end();
