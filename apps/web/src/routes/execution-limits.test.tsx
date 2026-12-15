@@ -84,6 +84,9 @@ const DEFAULTS: InstallationConfig = {
   trace_ingest_request_bytes: entry(4_194_304),
   trace_ingest_bytes_per_minute: entry(33_554_432),
   trace_bytes_per_trace: entry(20_971_520),
+  slack_input_hold_sec: entry(3600),
+  slack_task_reply_wait_sec: entry(30),
+  packages_min_release_age_days: entry(7),
   session_archive: { available: true, reason: null },
 };
 
@@ -909,6 +912,116 @@ describe("설정 › 실행 설정의 이벤트 다시 보내기와 트레이스
     expect(
       texts.filter((text) => /상한|제한|上限|制限|\blimit/i.test(text)),
     ).toEqual([]);
+  });
+});
+
+describe("설정 › 실행 설정의 Slack 기다림과 패키지 보류", () => {
+  const WAITS = [
+    {
+      key: "slack_input_hold_sec",
+      title: "웹 입력의 Slack 글 기다림",
+      label: "글을 기다리는 시간 (초)",
+      env: "SLACK_ROLE_INPUT_HOLD_SEC",
+      shown: "3,600초",
+      below: "0",
+      max: "86400",
+      invalid: "1부터 86,400까지의 정수(초)를 적으세요.",
+      refused:
+        "기다리는 Slack 글을 닫지 않고 그대로 둡니다. 다른 Slack 글은 계속 보냅니다.",
+      saved: "웹 입력의 Slack 글 기다림 시간을 저장했습니다.",
+    },
+    {
+      key: "slack_task_reply_wait_sec",
+      title: "작업 중 답글의 판단 기다림",
+      label: "판단을 기다리는 시간 (초)",
+      env: "SLACK_ROLE_TASK_REPLY_WAIT_SEC",
+      shown: "30초",
+      below: "-1",
+      max: "3600",
+      invalid: "0부터 3,600까지의 정수(초)를 적으세요.",
+      refused:
+        "열린 작업의 스레드에 단 답글을 미루고, 설정을 읽을 수 있을 때 처리합니다. 다른 Slack 이벤트는 계속 처리합니다.",
+      saved: "작업 중 답글의 판단 기다림 시간을 저장했습니다.",
+    },
+    {
+      key: "packages_min_release_age_days",
+      title: "새 패키지 버전 보류",
+      label: "보류하는 일수 (일)",
+      env: "PACKAGES_MIN_RELEASE_AGE_DAYS",
+      shown: "7일",
+      below: "-1",
+      max: "3650",
+      invalid: "0부터 3,650까지의 정수(일)를 적으세요.",
+      refused:
+        "공개 레지스트리의 패키지 받기를 거절합니다. 저장소 받기는 계속합니다.",
+      saved: "새 패키지 버전 보류 일수를 저장했습니다.",
+    },
+  ] as const;
+
+  for (const each of WAITS) {
+    test(`${each.title}: 기본값을 보이고, 위 끝 하나 위와 아래 끝 하나 아래는 보내지 않으며, 위 끝은 그 키만 보낸다`, async () => {
+      const { api } = renderAt(PAGE, {
+        ...routes(() => DEFAULTS),
+        [`PATCH ${API}`]: () => json(200, { ...DEFAULTS, receipt_id: RECEIPT }),
+      });
+      const user = await setupUser();
+      const area = await sectionOf(each.title);
+      const wait = () => field(area, each.label);
+      expect(area.textContent).toContain(
+        `저장한 값이 없어 기본값(${each.shown})을 씁니다.`,
+      );
+      for (const refused of [`${Number(each.max) + 1}`, each.below]) {
+        await user.clear(wait());
+        await user.type(wait(), refused);
+        await user.click(saveButton());
+        await waitFor(() => expect(area.textContent).toContain(each.invalid));
+      }
+      expect(api.calls.filter((call) => call.method === "PATCH")).toEqual([]);
+      await user.clear(wait());
+      await user.type(wait(), each.max);
+      await user.click(saveButton());
+      await screen.findByText(each.saved);
+      expect(
+        api.calls
+          .filter((call) => call.method === "PATCH")
+          .map((call) => call.body),
+      ).toEqual([{ [each.key]: Number(each.max) }]);
+    });
+
+    test(`${each.title}: 막히면 옮겨 오지 못한 변수 이름과 막힌 동안의 일을 알린다`, async () => {
+      renderAt(
+        PAGE,
+        routes(() => ({
+          ...DEFAULTS,
+          [each.key]: entry(DEFAULTS[each.key].value, false, true),
+        })),
+      );
+      const area = await sectionOf(each.title);
+      const status = within(area).getByRole("status").textContent ?? "";
+      expect(status).toContain(each.env);
+      expect(status).toContain(each.refused);
+    });
+  }
+
+  test("옛 API가 세 키 없이 답하면 세 칸은 없다", async () => {
+    const {
+      slack_input_hold_sec: _hold,
+      slack_task_reply_wait_sec: _wait,
+      packages_min_release_age_days: _age,
+      ...older
+    } = DEFAULTS;
+    renderAt(
+      PAGE,
+      routes(() => older as typeof DEFAULTS),
+      "ko",
+      "warn",
+    );
+    await sectionOf("세션 토큰");
+    for (const each of WAITS) {
+      expect(screen.queryByRole("group", { name: each.title }) === null).toBe(
+        true,
+      );
+    }
   });
 });
 

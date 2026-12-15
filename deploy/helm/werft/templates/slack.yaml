@@ -35,8 +35,12 @@ spec:
                   name: {{ .Values.secrets.name }}
                   key: PLATFORM_SECRET_KEY
             {{- with include "ap.workerRuntimeEnv" . | trim }}{{ . | nindent 12 }}{{ end }}
+            {{- /* Read only by the slack role of the release before, which a
+            rollback starts; this one reads the console's value. */}}
+            {{- if not (kindIs "invalid" .Values.slack.inputHoldSec) }}
             - name: SLACK_ROLE_INPUT_HOLD_SEC
-              value: {{ .Values.slack.inputHoldSec | quote }}
+              value: {{ .Values.slack.inputHoldSec | toString | quote }}
+            {{- end }}
             {{- include "ap.limitsEnv" . | nindent 12 }}
             - name: LOG_LEVEL
               value: {{ .Values.config.logLevel | quote }}

@@ -65,8 +65,11 @@ export interface SlackInboundDeps {
   welcomeOutbox: Param<typeof createSlackWelcome>["outbox"];
   buffer: JudgmentBufferStore;
   boundReplies: BoundReplyStore;
-  /** How long a reply of work going on waits for its judgment. */
-  taskReplyWaitMs?: number;
+  /**
+   * How long a reply of work going on waits for its judgment; null while its
+   * setting cannot be read.
+   */
+  taskReplyWaitMs?: number | null;
   mentionTurns: Param<typeof createSlackSessionHandler>["mentionTurns"];
   /** Slack's answers about channels and people, kept across passes. */
   audienceCache?: SlackAudienceCache;

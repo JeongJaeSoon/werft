@@ -145,8 +145,11 @@ export async function drainSlackOutbox(deps: {
   deadline: number;
   /** Statuses in the first third, then posts; otherwise posts in the first two thirds, then statuses. */
   statusesFirst?: boolean;
-  /** Defaults to `SLACK_INPUT_HOLD_MS`. */
-  inputHoldMs?: number;
+  /**
+   * Defaults to `SLACK_INPUT_HOLD_MS`. Null while its setting cannot be
+   * read: held rows stay held, none closed on a time nobody chose.
+   */
+  inputHoldMs?: number | null;
   /** The role's, kept across passes; without it, this pass's alone. */
   dmOpenWait?: SlackDmOpenWait;
   /**
@@ -274,9 +277,12 @@ export async function drainSlackOutbox(deps: {
       channel_id: closed.channelId,
     });
   }
-  drain.heldClosed = await deps.outbox.closeOverdueHeld(
-    deps.inputHoldMs ?? SLACK_INPUT_HOLD_MS,
-  );
+  drain.heldClosed =
+    deps.inputHoldMs === null
+      ? 0
+      : await deps.outbox.closeOverdueHeld(
+          deps.inputHoldMs ?? SLACK_INPUT_HOLD_MS,
+        );
   if (drain.heldClosed > 0) {
     deps.logger.warn(
       "Slack rows held for a web input's post closed unsent; Slack never confirmed the post",
