@@ -48,6 +48,11 @@ export type KubernetesBackendConfig = {
   imagePullSecrets: string[];
   nodeSelector: Record<string, string>;
   tolerations: Toleration[];
+  /**
+   * A RuntimeClass the cluster operator made (gVisor, for one); null runs
+   * the Pod on the node's default runtime.
+   */
+  runtimeClassName: string | null;
   /** The workspace PVC's requested size; enforcement depends on storage. */
   workspaceSizeBytes: number;
   /** Operator declaration covering all workspace PVCs, including existing ones. */
@@ -161,6 +166,7 @@ export function kubernetesConfigFromEnv(
       region: required(environment, "AWS_REGION"),
     },
     requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
+    runtimeClassName: nonEmpty(environment.EXECUTION_K8S_WORKER_RUNTIME_CLASS),
     stopTimeoutSeconds: DEFAULT_STOP_TIMEOUT_SECONDS,
     storageClass: nonEmpty(environment.EXECUTION_K8S_STORAGE_CLASS),
     tmpfsSizeBytes: 256 * 1024 * 1024,
@@ -199,6 +205,7 @@ export function validateKubernetesConfig(
   for (const [name, value] of [
     ["EXECUTION_K8S_WORKER_SERVICE_ACCOUNT", config.workerServiceAccount],
     ["EXECUTION_K8S_STORAGE_CLASS", config.storageClass],
+    ["EXECUTION_K8S_WORKER_RUNTIME_CLASS", config.runtimeClassName],
     ...config.imagePullSecrets.map(
       (secret) => ["EXECUTION_K8S_IMAGE_PULL_SECRETS", secret] as const,
     ),
