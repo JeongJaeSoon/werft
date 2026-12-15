@@ -150,7 +150,7 @@ curl -sS "$API/v1/agents?limit=50" "${WEB[@]}" | jq -c '.items[] | {slug, status
 {"slug":"research-bot","status":"active","activation":"active"}
 ```
 
-## Try it before you publish
+## Test before you publish [#try-it-before-you-publish]
 
 An agent with an active release is **published**; one without is **unpublished**. An unpublished agent is seen only by its admins (direct admins, members of its admin teams, members of its responsible team) and the workspace's admins. Members of its usage teams and of the holding team do not find it in the list or the counts, and its detail is 404. Once published, it is seen as before.
 

@@ -213,13 +213,13 @@ async function releasedTwice(server: ReturnType<typeof agentServer>) {
   await save({ ...first.card, instructions: "환불도 맡는다." });
 }
 
-const FIRST = `릴리스 2026-10-11_10:00:00 · ${CONNECTION}(으)로 되돌리기`;
+const FIRST = `릴리스 2026-10-11_10:00:00 · ${CONNECTION}의 설정으로 되돌리기`;
 
 async function rollBackToFirst(user: Awaited<ReturnType<typeof setupUser>>) {
   await user.click(await screen.findByRole("button", { name: FIRST }));
   await user.click(
     within(await screen.findByRole("dialog")).getByRole("button", {
-      name: "되돌리기",
+      name: "이 설정으로 되돌리기",
     }),
   );
 }
@@ -365,7 +365,7 @@ describe("켜기까지", () => {
     );
     expect(
       within(release as HTMLElement).getByRole("button", {
-        name: "릴리스 탭으로",
+        name: "변경 이력 탭으로",
       }),
     ).toBeDefined();
     expect(within(section).getByText("할 일 있음")).toBeDefined();

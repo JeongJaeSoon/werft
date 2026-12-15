@@ -541,7 +541,7 @@ export function CardSummary({
               ),
             },
             {
-              label: t("agent.releases.title"),
+              label: t("agent.releases.active"),
               value: (
                 <span className={`${VALUE} tabular-nums`}>
                   {detail.active_release === null

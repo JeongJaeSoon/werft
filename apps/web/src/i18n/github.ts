@@ -56,7 +56,7 @@ export const githubKo = {
     "GitHub가 이 App의 키를 받지 않습니다. 키가 지워졌다면 ⋯ 메뉴에서 새 키를 등록하고, App이 삭제됐다면 새 App을 추가해 저장소 고정을 옮기세요. 고정이 없는 저장소의 요청도 실패합니다.",
   "github.apps.removeTitle": "App 연결을 해제할까요?",
   "github.apps.removeUsage":
-    "이 App에 고정된 저장소 {pinned}개, 활성 릴리스에서 쓰는 에이전트 적어도 {agents}개, 끝나지 않은 세션 {sessions}개가 있습니다.",
+    "이 App에 고정된 저장소 {pinned}개, 지금 설정에서 쓰는 에이전트 적어도 {agents}개, 끝나지 않은 세션 {sessions}개가 있습니다.",
   "github.apps.removeUserLink":
     "구성원이 새로 GitHub 계정을 연결할 수 없게 됩니다(이미 연결한 계정은 그대로입니다).",
   "github.apps.removeHint":
@@ -267,7 +267,7 @@ export const githubKo = {
   "github.ceiling.hint":
     "워크스페이스 전체의 상한입니다. 에이전트마다 켜는 것은 에이전트의 GitHub 탭에서 합니다. 스위치를 바꾸면 바로 저장되고, 앞 릴리스로 도는 세션도 다음 GitHub 요청부터 따릅니다.",
   "github.ceiling.always": "항상 켜짐",
-  "github.ceiling.agentsUsing": "활성 릴리스에서 켠 에이전트 {count}개",
+  "github.ceiling.agentsUsing": "지금 설정에서 켠 에이전트 {count}개",
   "github.ceiling.viaApp": "{name}(으)로 · {using}",
   "github.ceiling.appShort": "App 권한 필요",
   "github.ceiling.pending": "일부 계정 승인 대기",
@@ -278,7 +278,7 @@ export const githubKo = {
     "다른 곳에서 먼저 바꿨습니다. 스위치를 지금 저장된 값으로 되돌렸습니다.",
   "github.ceiling.lowerTitle": "기능을 끌까요?",
   "github.ceiling.lowerBody":
-    "{feature}을(를) 끕니다(활성 릴리스에서 켠 에이전트 {count}개). 앞 릴리스로 도는 세션도 다음 GitHub 요청부터 거절됩니다.",
+    "{feature}을(를) 끕니다(지금 설정에서 켠 에이전트 {count}개). 앞 릴리스로 도는 세션도 다음 GitHub 요청부터 거절됩니다.",
   "github.ceiling.lowerBodyNoCount":
     "{feature}을(를) 끕니다. 앞 릴리스로 도는 세션도 다음 GitHub 요청부터 머지가 거절됩니다.",
   "github.ceiling.lowerConfirm": "끄기",
@@ -393,7 +393,7 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
     "GitHub does not accept this App's key. If the key was deleted, register a new one from the ⋯ menu; if the App was deleted, add a new App and move the repository pins to it. Requests for repositories without a pin fail too.",
   "github.apps.removeTitle": "Disconnect this App?",
   "github.apps.removeUsage":
-    "{pinned} repositories are pinned to it, at least {agents} agents use it in their active release and {sessions} sessions on it have not ended.",
+    "{pinned} repositories are pinned to it, at least {agents} agents use it in their current settings and {sessions} sessions on it have not ended.",
   "github.apps.removeUserLink":
     "Members can no longer link new GitHub accounts (accounts already linked stay).",
   "github.apps.removeHint":
@@ -608,7 +608,7 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
     "The workspace's ceiling. Each agent turns features on in its own GitHub tab. A switch saves at once, and sessions still on an earlier release follow it from their next GitHub request.",
   "github.ceiling.always": "Always on",
   "github.ceiling.agentsUsing":
-    "{count} agents turn it on in their active release",
+    "{count} agents turn it on in their current settings",
   "github.ceiling.viaApp": "With {name} · {using}",
   "github.ceiling.appShort": "App needs permission",
   "github.ceiling.pending": "Some accounts pending",
@@ -620,7 +620,7 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
     "Someone changed this first. The switches show what is saved now.",
   "github.ceiling.lowerTitle": "Turn this feature off?",
   "github.ceiling.lowerBody":
-    "Turns off {feature} ({count} agents turn it on in their active release). Sessions still on an earlier release are refused from their next GitHub request too.",
+    "Turns off {feature} ({count} agents turn it on in their current settings). Sessions still on an earlier release are refused from their next GitHub request too.",
   "github.ceiling.lowerBodyNoCount":
     "Turns off {feature}. Sessions still on an earlier release are refused a merge from their next GitHub request.",
   "github.ceiling.lowerConfirm": "Turn off",
@@ -735,7 +735,7 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
     "GitHub がこの App の鍵を受け付けません。鍵が削除された場合は ⋯ メニューから新しい鍵を登録し、App が削除された場合は新しい App を追加してリポジトリの固定を移してください。固定のないリポジトリのリクエストも失敗します。",
   "github.apps.removeTitle": "App の接続を解除しますか?",
   "github.apps.removeUsage":
-    "この App に固定されたリポジトリ {pinned} 件、有効なリリースで使うエージェント 少なくとも {agents} 件、終わっていないセッション {sessions} 件があります。",
+    "この App に固定されたリポジトリ {pinned} 件、現在の設定で使うエージェント 少なくとも {agents} 件、終わっていないセッション {sessions} 件があります。",
   "github.apps.removeUserLink":
     "メンバーは新しく GitHub アカウントを連携できなくなります (連携済みのアカウントはそのままです)。",
   "github.apps.removeHint":
@@ -950,7 +950,7 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
     "ワークスペース全体の上限です。エージェントごとに有効にするのは、エージェントの GitHub タブで行います。スイッチを変えるとすぐに保存され、以前のリリースで動くセッションも次の GitHub リクエストから従います。",
   "github.ceiling.always": "常に有効",
   "github.ceiling.agentsUsing":
-    "有効なリリースで有効にしたエージェント {count} 件",
+    "現在の設定で有効にしたエージェント {count} 件",
   "github.ceiling.viaApp": "{name} で · {using}",
   "github.ceiling.appShort": "App の権限が必要",
   "github.ceiling.pending": "一部のアカウントが承認待ち",
@@ -962,7 +962,7 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
     "ほかの場所で先に変更されました。スイッチをいま保存されている値に戻しました。",
   "github.ceiling.lowerTitle": "機能を無効にしますか?",
   "github.ceiling.lowerBody":
-    "{feature} を無効にします (有効なリリースで有効にしたエージェント {count} 件)。以前のリリースで動いているセッションも、次の GitHub リクエストから拒否されます。",
+    "{feature} を無効にします (現在の設定で有効にしたエージェント {count} 件)。以前のリリースで動いているセッションも、次の GitHub リクエストから拒否されます。",
   "github.ceiling.lowerBodyNoCount":
     "{feature} をオフにします。以前のリリースで動いているセッションも、次の GitHub リクエストからマージが拒否されます。",
   "github.ceiling.lowerConfirm": "無効にする",

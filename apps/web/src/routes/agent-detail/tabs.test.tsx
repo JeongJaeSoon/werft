@@ -116,7 +116,7 @@ describe("에이전트 상세 탭", () => {
       "개요",
       "대화",
       "상세 설정",
-      "릴리스",
+      "변경 이력",
       "접근",
       "기억",
       "관리자",
@@ -137,7 +137,7 @@ describe("에이전트 상세 탭", () => {
     expect(document.activeElement?.textContent).toBe("상세 설정");
     expect(tabIn(history)).toBe("card");
     await user.keyboard("{ArrowRight}");
-    await waitFor(() => expect(selected()).toBe("릴리스"));
+    await waitFor(() => expect(selected()).toBe("변경 이력"));
     expect(tabIn(history)).toBe("release");
     await user.keyboard("{ArrowRight}");
     await waitFor(() => expect(selected()).toBe("접근"));
@@ -209,9 +209,12 @@ describe("에이전트 상세 탭", () => {
     const { history } = renderAt("/agents", { ...meOk, ...server.routes });
     const user = await setupUser();
     history.push(`${DETAIL}?tab=release`);
-    await waitFor(() => expect(selected()).toBe("릴리스"));
+    await waitFor(() => expect(selected()).toBe("변경 이력"));
     expect(
-      within(visiblePanel()).getByRole("heading", { name: "릴리스", level: 2 }),
+      within(visiblePanel()).getByRole("heading", {
+        name: "변경 이력",
+        level: 2,
+      }),
     ).toBeDefined();
 
     await user.click(screen.getByRole("tab", { name: "상세 설정" }));
@@ -245,7 +248,7 @@ describe("에이전트 상세 탭", () => {
     ).toEqual([
       "이름",
       "식별자",
-      "릴리스",
+      "지금 설정",
       "설명",
       "자격 증명",
       "모델",
@@ -258,8 +261,8 @@ describe("에이전트 상세 탭", () => {
         .nextElementSibling?.textContent,
     ).toBe("카드 모델 사용");
     expect(
-      within(summary).getByText("릴리스", { selector: "dt" }).nextElementSibling
-        ?.textContent,
+      within(summary).getByText("지금 설정", { selector: "dt" })
+        .nextElementSibling?.textContent,
     ).toBe("-");
     expect(within(summary).getByText("v1")).toBeDefined();
     // Not released yet: the raw card is the latest version's.
@@ -291,7 +294,7 @@ describe("에이전트 상세 탭", () => {
       await screen.findByRole("button", { name: "상세 설정 편집" }),
     );
     await user.selectOptions(await screen.findByLabelText("답변 언어"), "en");
-    await user.click(screen.getByRole("tab", { name: "릴리스" }));
+    await user.click(screen.getByRole("tab", { name: "변경 이력" }));
     await user.click(screen.getByRole("tab", { name: "상세 설정" }));
     expect(
       (screen.getByLabelText("답변 언어") as HTMLSelectElement).value,
@@ -361,11 +364,11 @@ describe("에이전트 상세 탭", () => {
     expect(
       await within(section).findByText(/아직 게시하지 않았습니다/),
     ).toBeDefined();
-    within(section).getByRole("button", { name: "릴리스 탭으로" }).focus();
+    within(section).getByRole("button", { name: "변경 이력 탭으로" }).focus();
     await user.keyboard("{Enter}");
-    await waitFor(() => expect(selected()).toBe("릴리스"));
+    await waitFor(() => expect(selected()).toBe("변경 이력"));
     // The keyboard goes on to the tab it opened.
-    const releaseTab = screen.getByRole("tab", { name: "릴리스" });
+    const releaseTab = screen.getByRole("tab", { name: "변경 이력" });
     expect(document.activeElement === releaseTab).toBe(true);
   });
 
@@ -856,7 +859,7 @@ describe("에이전트 상세 탭", () => {
       ),
     ).toBeDefined();
     expect(
-      within(section).queryByRole("button", { name: "릴리스 탭으로" }),
+      within(section).queryByRole("button", { name: "변경 이력 탭으로" }),
     ).toBeNull();
     expect(section.textContent).not.toContain(
       "새 세션은 최신 버전으로 시작합니다",
@@ -920,7 +923,7 @@ describe("에이전트 상세 탭", () => {
       name: "에이전트 카드",
     });
     expect(
-      await within(summary).findByText(/릴리스는 만들었지만 아직 켜지 않은/),
+      await within(summary).findByText(/릴리스는 만들었지만 아직 쓰지 않는/),
     ).toBeDefined();
     expect(within(summary).queryByText(/아직 릴리스를 만들지 않은/)).toBeNull();
   });
@@ -1053,7 +1056,7 @@ describe("에이전트 상세 탭", () => {
       "Overview",
       "Conversations",
       "Settings",
-      "Release",
+      "Change history",
       "Access",
       "Memory",
       "Admins",
@@ -1083,7 +1086,12 @@ describe("에이전트 상세 탭", () => {
     expect(
       within(table).getAllByRole("row").slice(1).map(releaseCells),
     ).toEqual([
-      ["2026-10-11_10:01:00 v2", "활성", "2026-10-11T02:01:00.000Z", "구성원"],
+      [
+        "2026-10-11_10:01:00 v2",
+        "지금 설정",
+        "2026-10-11T02:01:00.000Z",
+        "구성원",
+      ],
       [
         "2026-10-11_10:00:00 v1",
         "이전",
@@ -1123,7 +1131,7 @@ describe("에이전트 상세 탭", () => {
     const table = await screen.findByRole("table");
     expect(
       within(table).getAllByRole("row").slice(1).map(releaseCells),
-    ).toEqual([["버전 1 v1", "활성", "—", "구성원"]]);
+    ).toEqual([["버전 1 v1", "지금 설정", "—", "구성원"]]);
   });
 
   test("배포 탭은 배포 기록 표만 두고 자격 연결은 접근 탭에 있으며, 만든 사람은 구성원 이름으로 쓴다", async () => {
@@ -1155,17 +1163,17 @@ describe("에이전트 상세 탭", () => {
       within(table)
         .getAllByRole("columnheader")
         .map((head) => head.textContent),
-    ).toEqual(["버전", "상태", "활성화 시각", "만든 사람", "동작"]);
+    ).toEqual(["버전", "상태", "적용 시각", "만든 사람", "동작"]);
     const row = within(table).getAllByRole("row")[1] as HTMLElement;
     // The column and the version cell's narrow-only list both say it.
     await within(row).findAllByText("이민호");
     expect(releaseCells(row)).toEqual([
       "2026-10-11_10:00:00 v1",
-      "활성",
+      "지금 설정",
       "2026-10-11T02:00:00.000Z",
       "이민호",
     ]);
-    expect(row.textContent).toContain("활성");
+    expect(row.textContent).toContain("지금 설정");
     // A narrow table keeps the version and action columns; the version
     // cell shows the status and lists every column it drops, the
     // activation as a time.
@@ -1191,7 +1199,7 @@ describe("에이전트 상세 탭", () => {
       "span[class*='[@container(max-width:860px)]:flex']",
     );
     expect(narrowStatus?.className).toContain("hidden");
-    expect(narrowStatus?.textContent).toBe("활성");
+    expect(narrowStatus?.textContent).toBe("지금 설정");
     const narrow = row.querySelector("dl");
     expect(narrow?.className).toContain("hidden");
     expect(narrow?.className).toContain("[@container(max-width:860px)]:flex");
@@ -1201,7 +1209,7 @@ describe("에이전트 상세 탭", () => {
         term.nextElementSibling?.textContent,
       ]),
     ).toEqual([
-      ["활성화 시각", expect.any(String)],
+      ["적용 시각", expect.any(String)],
       ["만든 사람", "이민호"],
     ]);
     expect(narrow?.querySelector("time")?.getAttribute("datetime")).toBe(
@@ -1211,7 +1219,7 @@ describe("에이전트 상세 탭", () => {
       within(visiblePanel())
         .getAllByRole("heading", { level: 2 })
         .map((heading) => heading.textContent),
-    ).toEqual(["릴리스"]);
+    ).toEqual(["변경 이력"]);
   });
 
   test("구성원 목록은 배포 탭을 열 때 읽고, 다른 탭을 볼 때는 읽지 않는다", async () => {
@@ -1228,7 +1236,7 @@ describe("에이전트 상세 탭", () => {
       api.calls.filter((c) => c.path === "/v1/members").length;
     await user.click(await screen.findByRole("tab", { name: "상세 설정" }));
     expect(memberReads()).toBe(0);
-    await user.click(screen.getByRole("tab", { name: "릴리스" }));
+    await user.click(screen.getByRole("tab", { name: "변경 이력" }));
     await waitFor(() => expect(memberReads()).toBe(1));
   });
 

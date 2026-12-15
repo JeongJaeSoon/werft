@@ -144,10 +144,10 @@ export const slackJa = {
     "アプリを作成した Slack ユーザー（{previous}）と、現在の App Configuration Token のユーザー（{user}）が異なります。このトークンではアプリのインストールや変更ができない場合があります。インストールに失敗したら、{previous} のトークンを登録し直すか、{user} をアプリのコラボレーターに追加してください。Slack でアプリを削除済みの場合は、危険な操作でアプリを削除して、もう一度インストールしてください。",
   "slack.releaseUnavailable.title": "Slack からはセッションを開始できません",
   "slack.releaseUnavailable.body":
-    "有効なリリース（{release}）のモデル接続が無効になったか、そのモデルが接続のモデル一覧から外れました。Slack のメンションと DM は拒否され、スレッドに案内だけが残ります。「詳細設定」で使える接続とモデルを選んで保存すると、新しいリリースが作成されます。",
-  "slack.noActiveRelease.title": "有効なリリースがありません",
+    "現在の設定（{release}）のモデル接続が無効になったか、そのモデルが接続のモデル一覧から外れました。Slack のメンションと DM は拒否され、スレッドに案内だけが残ります。「詳細設定」で使える接続とモデルを選んで保存すると、新しいリリースが作成されます。",
+  "slack.noActiveRelease.title": "現在の設定がありません",
   "slack.noActiveRelease.body":
-    "リリースが有効になるまで、Slack のメンションと DM は拒否され、スレッドに案内だけが残ります。「詳細設定」で接続とモデルを選んで保存すると、最初のリリースが作成されます。",
+    "最初の設定を使い始めるまで、Slack のメンションと DM は拒否され、スレッドに案内だけが残ります。「詳細設定」で接続とモデルを選んで保存すると、最初のリリースが作成されます。",
   "slack.state.error": "エラー",
   "slack.createInstall": "Slack アプリを作成してインストール",
   "slack.configToken.unset":
@@ -306,9 +306,9 @@ export const slackJa = {
   "slack.judgments.open": "Slackで表示",
   "slack.judgments.openOf": "{channel}のメッセージをSlackで表示",
   "slack.judgments.noRelease":
-    "有効なリリースがないため、判断に使うエージェント指示はありません。",
+    "現在の設定がないため、判断に使うエージェント指示はありません。",
   "slack.judgments.noSnapshot":
-    "有効なリリースは指示を残す前に作られたため、判断は固定の基準だけを使います。新しいリリースを作るとリポジトリの指示が反映されます。",
+    "現在の設定は指示を残す前に作られたため、判断は固定の基準だけを使います。新しいリリースを作るとリポジトリの指示が反映されます。",
   "slack.judgments.noRepository":
     "判断の指示はリポジトリのAGENTS.mdで決めます。リポジトリを接続すると使えます。",
   "slack.judgments.instructions":
@@ -332,7 +332,7 @@ export const slackJa = {
   "slack.judgments.reason.concurrency_limited": "順番待ちのため見送り",
   "slack.judgments.reason.rate_limited": "以前の版の1時間の上限超え",
   "slack.judgments.reason.input_too_large": "入力が大きすぎる",
-  "slack.judgments.reason.no_active_release": "有効なリリースなし",
+  "slack.judgments.reason.no_active_release": "現在の設定なし",
   "slack.judgments.reason.model_unavailable": "モデルを使えない",
   "slack.judgments.reason.timed_out": "時間切れ",
   "slack.judgments.reason.unreachable": "モデルに届かない",

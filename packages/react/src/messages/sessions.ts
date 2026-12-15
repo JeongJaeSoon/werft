@@ -233,7 +233,7 @@ export const sessionsKo = {
   "session.share.retry": "다시 시도",
   "session.release.title": "이 세션이 쓰는 릴리스",
   "session.release.version": "버전 {version}",
-  "session.release.notActive": "활성 릴리스 아님",
+  "session.release.notActive": "지금 설정 아님",
   "session.release.unapplied.engineChanged":
     "새 설정을 적용하지 못함: 엔진이 다름",
   "session.release.unapplied.connectionMissing":
@@ -711,7 +711,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.share.retry": "Try again",
   "session.release.title": "Release this session uses",
   "session.release.version": "Version {version}",
-  "session.release.notActive": "Not the active release",
+  "session.release.notActive": "Not the current settings",
   "session.release.unapplied.engineChanged":
     "New settings not applied: they run on another engine",
   "session.release.unapplied.connectionMissing":
@@ -1186,7 +1186,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.share.retry": "再試行",
   "session.release.title": "このセッションが使うリリース",
   "session.release.version": "バージョン {version}",
-  "session.release.notActive": "有効なリリースではない",
+  "session.release.notActive": "現在の設定ではない",
   "session.release.unapplied.engineChanged":
     "新しい設定は未適用: 別のエンジンで動く",
   "session.release.unapplied.connectionMissing":

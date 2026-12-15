@@ -6422,8 +6422,8 @@ describe("세션의 릴리스", () => {
     [{ release_label: null }, "버전 3", "버전 3"],
     [
       { release_is_active: false },
-      "2026-10-30_14:30:28-2 · 활성 릴리스 아님",
-      "2026-10-30_14:30:28-2 활성 릴리스 아님",
+      "2026-10-30_14:30:28-2 · 지금 설정 아님",
+      "2026-10-30_14:30:28-2 지금 설정 아님",
     ],
     [
       { release_is_active: null },
@@ -6475,10 +6475,10 @@ describe("세션의 릴리스", () => {
     // The name is plain text, so its own element is the agent piece.
     const piece = within(meta).getByText("Release helper");
     expect(piece.textContent).toBe(
-      "에이전트: Release helper· 이 세션이 쓰는 릴리스: 2026-10-30_14:30:28-2 · 활성 릴리스 아님",
+      "에이전트: Release helper· 이 세션이 쓰는 릴리스: 2026-10-30_14:30:28-2 · 지금 설정 아님",
     );
     expect(spoken(piece)).toBe(
-      "에이전트: Release helper 이 세션이 쓰는 릴리스: 2026-10-30_14:30:28-2 활성 릴리스 아님",
+      "에이전트: Release helper 이 세션이 쓰는 릴리스: 2026-10-30_14:30:28-2 지금 설정 아님",
     );
     expectMetaParts(piece);
   });

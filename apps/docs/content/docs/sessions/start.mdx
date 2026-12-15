@@ -201,7 +201,7 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -c .reposi
 
 ## 미리보기
 
-에이전트의 관리자는 게시하기 전에 release를 혼자 돌려 본다. 만들기 요청에 `"preview": true`를 더하면 미리보기 세션이고, 한 번도 켜지 않은 release로도 시작한다([게시하기 전에 미리 써 보기](/agents/create#게시하기-전에-미리-써-보기)).
+에이전트의 관리자는 게시하기 전에 release를 혼자 돌려 본다. 만들기 요청에 `"preview": true`를 더하면 미리보기 세션이고, 한 번도 켜지 않은 release로도 시작한다([게시하기 전에 시험하기](/agents/create#게시하기-전에-미리-써-보기)).
 
 - 웹 콘솔에 로그인한 사람만 보낸다. API key나 Slack에서 보내면 400 `BAD_REQUEST`(`reason_code: preview_web_only`)다.
 - 그 release의 에이전트를 관리해야 한다. 에이전트를 볼 수 없는 사람은 없는 release와 같은 404이고, 볼 수 있지만 관리자가 아니면 403 `FORBIDDEN`(`reason_code: role`)이다.

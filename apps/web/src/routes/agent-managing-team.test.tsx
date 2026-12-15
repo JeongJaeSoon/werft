@@ -314,7 +314,7 @@ describe("담당 팀 구성원과 바깥 구성원", () => {
       screen.queryByRole("button", { name: "상세 설정 편집", hidden: true }),
     ).toBeNull();
     const user = await setupUser();
-    await user.click(screen.getByRole("tab", { name: "릴리스" }));
+    await user.click(screen.getByRole("tab", { name: "변경 이력" }));
     await screen.findByRole("tabpanel");
     expect(
       screen.queryByRole("button", { name: "새 릴리스", hidden: true }),
@@ -443,7 +443,7 @@ describe("새 에이전트의 담당 팀", () => {
       "claude-sonnet-5",
     );
     await user.click(
-      screen.getByRole("button", { name: "저장하고 미리 써 보기" }),
+      screen.getByRole("button", { name: "저장하고 시험하기" }),
     );
     await waitFor(() =>
       expect(
