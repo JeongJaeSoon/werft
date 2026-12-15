@@ -1,9 +1,9 @@
 ---
 title: "Create an agent and its change history"
-description: Create an agent in the web console or HTTP API, edit its card, apply a release's settings, and switch or archive releases from the change history.
+description: Create an agent in the web console or HTTP API, edit its card, use a release's settings, and switch or archive releases from the change history.
 ---
 
-This guide shows workspace members and administrators how to create an agent in the web console or HTTP API and deploy, preview, or archive its releases.
+This guide shows workspace members and administrators how to create an agent in the web console or HTTP API and use the settings of its releases, preview them, or archive them.
 
 An agent is a named execution unit inside a workspace. Its name and description are shown only to people and are never passed to the model; the actual runtime definition lives in the **card** (model, tool policy, and capabilities). Every card change creates a new `version`. Binding a `version` to a provider connection (`connection_id`) creates a **release** that pins the runtime, built-in tools, and permission mode, and the release an agent points to is its **active release**. Behavioral instructions live in the repository's `AGENTS.md` or `CLAUDE.md` and instruction settings ([Instructions and description](/agents/instructions-and-roles), [Permissions](/agents/permissions)).
 
@@ -19,7 +19,7 @@ The local stack web console runs at `http://127.0.0.1:3000/`. Both admins and me
 
 You can change the managing team or add and remove administrators later on the agent's **Admins** tab. The console's release history shows what changed from the previous release (allowed repositories, model, tools and MCP, prompt, and settings) along with author and timestamp; credentials show only whether they changed, never their values.
 
-## Create and deploy via API
+## Create and use settings via API [#create-and-deploy-via-api]
 
 Agent management endpoints accept only web console cookie authentication. Calling them with an API key returns `403`.
 
@@ -222,7 +222,7 @@ Sending a key outside the workspace (such as `scripts/local.sh key quickstart â€
 
 ## Active release changes at turn boundaries
 
-When you activate a new release or roll back to an earlier one, existing sessions **switch to the new active release at the next turn boundary**. Any turn already in progress (including one resuming after waiting for human input) finishes on the release it started with, and the following turn picks up the new settings (model, connection, built-in tools, response language, and card MCP policy).
+When you use the settings of a new release or roll back to an earlier one, existing sessions **switch to the new active release at the next turn boundary**. Any turn already in progress (including one resuming after waiting for human input) finishes on the release it started with, and the following turn picks up the new settings (model, connection, built-in tools, response language, and card MCP policy).
 
 When a session switches releases between turns, its worker restarts and restores conversation history and workspace files from the latest checkpoint (git-ignored files and background processes are not preserved). If the caller explicitly chose a model and the new connection still offers it, that model is preserved. Preview sessions stay pinned to their starting release and do not follow updates.
 
