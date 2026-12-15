@@ -1,6 +1,6 @@
 {
-  "id": "97b44e5b-c9a7-40f5-9a18-29dc1e71a894",
-  "prevId": "5b5fac0c-c550-44c5-a301-d8bdd87fd3bc",
+  "id": "c4fc7f1f-3933-4e0e-9171-b89f3f86b994",
+  "prevId": "97b44e5b-c9a7-40f5-9a18-29dc1e71a894",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -13405,7 +13405,7 @@
       "checkConstraints": {
         "conversation_calls_priced_by_check": {
           "name": "conversation_calls_priced_by_check",
-          "value": "\"conversation_calls\".\"reserve_priced_by\" IN ('table', 'litellm', 'unknown', 'unmetered') AND \"conversation_calls\".\"priced_by\" IN ('table', 'litellm', 'unknown', 'unmetered')"
+          "value": "\"conversation_calls\".\"reserve_priced_by\" IN ('table', 'admin', 'litellm', 'unknown', 'unmetered') AND \"conversation_calls\".\"priced_by\" IN ('table', 'admin', 'litellm', 'unknown', 'unmetered')"
         },
         "conversation_calls_conversation_turn_check": {
           "name": "conversation_calls_conversation_turn_check",
@@ -23109,7 +23109,7 @@
       "checkConstraints": {
         "provider_usage_priced_by_check": {
           "name": "provider_usage_priced_by_check",
-          "value": "\"provider_usage\".\"priced_by\" IN ('table', 'litellm', 'unknown', 'fallback', 'unmetered')"
+          "value": "\"provider_usage\".\"priced_by\" IN ('table', 'admin', 'litellm', 'unknown', 'fallback', 'unmetered')"
         },
         "provider_usage_cost_usd_nonneg": {
           "name": "provider_usage_cost_usd_nonneg",

@@ -1704,7 +1704,7 @@ export function createWorkerGateway(deps: {
           billingOverrides: connection.billingOverrides,
         });
         const network = connectionNetworkOf(connection);
-        const reserve = meteredCallReserve(permit);
+        const reserve = meteredCallReserve(permit, connection.modelRates);
         return {
           reserve: { costUsd: reserve.costUsd, tokens: reserve.tokens },
           unmetered,
@@ -2860,7 +2860,7 @@ export function createWorkerGateway(deps: {
             pricedBy:
               result.pricedBy ??
               chargeSettledUsage(report.usage, {
-                unmetered: result.unmetered,
+                ...result,
                 network: "public",
                 requestModel: result.model,
               }).pricedBy,

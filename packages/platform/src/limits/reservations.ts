@@ -3,6 +3,7 @@ import { microsOf } from "./budget-accounts.ts";
 import { budgetExceeded, type SessionBudget } from "./installation-limits.ts";
 import {
   chargedOn,
+  type ModelRateBook,
   type PriceSource,
   type ProviderUsage,
   priceProviderUsage,
@@ -21,19 +22,27 @@ import type { HeldSpend } from "./ports/provider-exchange-ledger.ts";
  * prompt the model's rates cover (an older Claude card's 200,000 tokens, an
  * OpenAI card's own limit) is priced at that longest prompt: the request is
  * not refused for its size, and its settlement, which reports the tokens
- * used, is marked if they were past the card too.
+ * used, is marked if they were past the card too. `rates` are the
+ * operator's on the call's connection.
  */
-export function priceReservation(reserve: ProviderUsage): {
+export function priceReservation(
+  reserve: ProviderUsage,
+  rates?: ModelRateBook,
+): {
   costUsd: number;
   pricedBy: PriceSource;
+  ratesSetAt?: string;
 } {
   const at = (prompt: number) =>
-    priceProviderUsage({
-      ...reserve,
-      inputTokens: 0,
-      cacheCreationInputTokens: prompt,
-      cacheCreation1hInputTokens: prompt,
-    });
+    priceProviderUsage(
+      {
+        ...reserve,
+        inputTokens: 0,
+        cacheCreationInputTokens: prompt,
+        cacheCreation1hInputTokens: prompt,
+      },
+      rates,
+    );
   const prompt = reserve.inputTokens + reserve.cacheCreationInputTokens;
   const priced = at(prompt);
   if (priced.pricedBy !== "unknown" || at(0).pricedBy === "unknown") {
@@ -50,8 +59,11 @@ export function priceReservation(reserve: ProviderUsage): {
   return at(covered);
 }
 
-export function reservationCostUsd(reserve: ProviderUsage): number {
-  return priceReservation(reserve).costUsd;
+export function reservationCostUsd(
+  reserve: ProviderUsage,
+  rates?: ModelRateBook,
+): number {
+  return priceReservation(reserve, rates).costUsd;
 }
 
 /** The same sum the provider_usage trigger adds to `provider_tokens`. */
@@ -95,7 +107,7 @@ export function admitsReservations(
       !held.unmetered &&
       held.network === "public";
     for (const reserve of held.reserves) {
-      const priced = chargedOn(priceReservation(reserve), {
+      const priced = chargedOn(priceReservation(reserve, held.rates), {
         unmetered: reserve.unmetered ?? held.unmetered,
         network: held.network,
       });

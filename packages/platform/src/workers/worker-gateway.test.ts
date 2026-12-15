@@ -22,6 +22,10 @@ import {
 import type { GitHubConnectionResolver } from "../github/service/github-connection-resolver.ts";
 import { createGitHubGate } from "../github/service/github-gate.ts";
 import {
+  type ModelRateBook,
+  storedModelRates,
+} from "../limits/model-prices.ts";
+import {
   TEST_CONNECTION_ID,
   testBinding,
   testCatalog,
@@ -3861,6 +3865,7 @@ describe("a conversation call's usage report", () => {
     replay = false,
     issuedFor = usage.model,
     stored: "table" | "unknown" | null = null,
+    rates: ModelRateBook = {},
   ) {
     const unused = async (): Promise<never> => {
       throw new Error("not under test");
@@ -3890,11 +3895,13 @@ describe("a conversation call's usage report", () => {
               unmetered,
               requestModel: issuedFor,
               network: "public",
+              rates: {},
             }).costUsd,
         unmetered,
         model: issuedFor,
         // Null as a call an older image settled: the answer is read again.
         pricedBy: stored,
+        ...(stored === null ? { rates } : {}),
       }),
     };
     const instance = createWorkerGateway({
@@ -3946,6 +3953,25 @@ describe("a conversation call's usage report", () => {
       pricedBy: "unknown",
     });
   });
+
+  test("a replay of a call an older image settled reads the answer again by the rates on its connection", async () => {
+    const asked = "werft-test-model-own-rates";
+    const rates = storedModelRates({
+      [asked]: {
+        billing: "per_token",
+        rates: { input: "10000", output: "10000" },
+        changed_at: "2026-12-15T10:00:00.000Z",
+      },
+    });
+    expect(await reported(false, true, asked, null, rates)).toEqual({
+      costUsd: 0,
+      pricedBy: "admin",
+    });
+    expect(await reported(false, true, asked, null)).toEqual({
+      costUsd: 0,
+      pricedBy: "unknown",
+    });
+  });
 });
 
 describe("unmetered sessions", () => {
@@ -3976,7 +4002,12 @@ describe("unmetered sessions", () => {
       work: work({
         recordProviderUsageAtomic: async (input) => ({
           outcome: "recorded",
-          ...input.priceFor({ unmetered, requestModel, network: "public" }),
+          ...input.priceFor({
+            unmetered,
+            requestModel,
+            network: "public",
+            rates: {},
+          }),
         }),
       }),
       catalog: { connections: {}, repositories: {} },
