@@ -185,7 +185,11 @@ function PackageTable({
           )}
         </Text>
       ) : (
-        <TableContainer label={t(title)}>
+        <TableContainer
+          label={t(title)}
+          // The settings layout zeroes the row inset; a framed table needs it.
+          className="[--werft-row-padding-x:var(--werft-space-4)]"
+        >
           <Table>
             <TableHeader>
               <TableRow>
