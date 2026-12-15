@@ -140,10 +140,20 @@ case "$*" in
   *" port api 3000") echo 127.0.0.1:40000 ;;
   *" port fake-messages 4011") echo 127.0.0.1:40001 ;;
   "image inspect"*) echo sha256:0000 ;;
+  # Two passes more at each read: the wait returns at its first look.
+  *" exec -T scheduler cat /tmp/scheduler-status.json")
+    passes=$(cat "$STUB_ARGV.passes" 2>/dev/null || echo 0)
+    echo $((passes + 2)) >"$STUB_ARGV.passes"
+    echo "{\\"passes\\":$passes}" ;;
 esac
 `;
+    // The settings step reads the owner's cookie on its stdin, as the
+    // script does: left unread, the cookie step dies of a closed pipe.
     const bun = `#!/usr/bin/env bash
 printf 'bun %s limit=%s key=%s\\n' "$*" "\${SESSION_COST_LIMIT_USD:-}" "\${${KEY_VARIABLE}:+present}" >>"$STUB_ARGV"
+case "$1 $2" in
+  "run scripts/lib/execution-settings.ts") cat >"$STUB_ARGV.cookie" ;;
+esac
 echo " 1 pass"
 echo " 0 fail"
 `;
@@ -244,6 +254,36 @@ echo " 0 fail"
     expect(record).toMatch(/^tested_sha: [0-9a-f]{40} /m);
     expect(await recordText(result.out)).not.toContain(PROBE);
     expect(result.stderr).not.toContain(PROBE);
+  });
+
+  test("saves the worker idle time as the owner, without the key, then waits for a scheduler pass begun after it, before any suite", async () => {
+    for (const [name, env, idle] of [
+      ["settings", {}, 120],
+      ["settings-shell", { WORKER_IDLE_TIMEOUT_SEC: "300" }, 300],
+    ] as const) {
+      const result = run(name, { [KEY_VARIABLE]: PROBE, ...env });
+      expect(result.status).toBe(0);
+      const lines = (await result.argv).split("\n");
+      const saved = lines.findIndex((line) =>
+        line.startsWith(
+          `bun run scripts/lib/execution-settings.ts http://127.0.0.1:40000 {"worker_idle_sec":${idle}} `,
+        ),
+      );
+      expect(saved).toBeGreaterThan(-1);
+      expect(lines[saved]).toEndWith(" key=");
+      const reads = lines.flatMap((line, at) =>
+        line.endsWith(" exec -T scheduler cat /tmp/scheduler-status.json")
+          ? [at]
+          : [],
+      );
+      expect(reads).toHaveLength(2);
+      const suite = lines.findIndex((line) => line.startsWith("bun test "));
+      expect(saved < (reads[0] ?? -1) && (reads[1] ?? -1) < suite).toBe(true);
+      // What the owner-cookie step printed, on stdin and in no argument.
+      expect(await Bun.file(join(dir, `${name}.argv.cookie`)).text()).toBe(
+        " 1 pass\n 0 fail\n",
+      );
+    }
   });
 
   test("a limit from the shell reaches the stack, the record and the suite alike", async () => {

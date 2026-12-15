@@ -23,6 +23,7 @@ import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { cutTurnLeftTrace } from "./cut-turn-trace.ts";
 import { createPostgresEgressForwardMark } from "./forward-allowed-turn.ts";
 import { recordMcpRefusal } from "./mcp-egress.ts";
+import { insertPrincipalReceipt } from "./receipt-writes.ts";
 
 const CATALOG: SessionCatalog = testSessionCatalog({
   provider: {
@@ -248,6 +249,46 @@ describe("whether a turn left a trace of having reached outside (PGlite)", () =>
       },
       message: "the tool is not allowed",
     });
+    expect(await session.trace()).toBe(false);
+  });
+
+  // The accepted receipts of the same shape, naming the same turn, that are
+  // no call out: written in one transaction, as their routes write them.
+  test("an accepted append_message receipt naming the turn is no call out", async () => {
+    const session = await running();
+    await db.transaction((tx) =>
+      insertPrincipalReceipt(tx as unknown as Database, null, {
+        id: crypto.randomUUID(),
+        ownerId: session.ownerId,
+        operation: "append_message",
+        targetRef: {
+          session_id: session.sessionId,
+          turn_id: "1",
+          request_id: null,
+        },
+        status: "accepted",
+        result: null,
+      }),
+    );
+    expect(await session.trace()).toBe(false);
+  });
+
+  test("an accepted interrupt receipt naming the turn is no call out", async () => {
+    const session = await running();
+    await db.transaction((tx) =>
+      insertPrincipalReceipt(tx as unknown as Database, null, {
+        id: crypto.randomUUID(),
+        ownerId: session.ownerId,
+        operation: "interrupt",
+        targetRef: {
+          session_id: session.sessionId,
+          turn_id: "1",
+          request_id: null,
+        },
+        status: "accepted",
+        result: null,
+      }),
+    );
     expect(await session.trace()).toBe(false);
   });
 
