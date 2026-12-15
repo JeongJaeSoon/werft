@@ -4053,9 +4053,7 @@ function checkWorkerRuntimeClass(): string[] {
     [podSpecOf(m) ?? m.spec?.template?.spec]
       .filter((spec) => spec !== undefined)
       .flatMap((spec) => [
-        ...("runtimeClassName" in spec
-          ? [`${m.kind}/${m.metadata.name}`]
-          : []),
+        ...("runtimeClassName" in spec ? [`${m.kind}/${m.metadata.name}`] : []),
         ...[...(spec.initContainers ?? []), ...(spec.containers ?? [])]
           .filter((c: Container) => c.env?.some((e) => e.name === NAME))
           .map(
@@ -4063,7 +4061,9 @@ function checkWorkerRuntimeClass(): string[] {
           ),
       ]),
   );
-  if (JSON.stringify(carriers) !== '["Deployment/ap-werft-scheduler/scheduler"]') {
+  if (
+    JSON.stringify(carriers) !== '["Deployment/ap-werft-scheduler/scheduler"]'
+  ) {
     fail(
       `set, it reaches ${JSON.stringify(carriers)}, not the scheduler alone`,
     );

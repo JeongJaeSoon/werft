@@ -166,6 +166,42 @@ curl --max-time 10 -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/r
 
 3. 앞단 TLS reverse proxy는 [공개 입구: Slack 경로만 열기](/run-server/self-hosting/access#공개-입구-slack-경로만-열기)의 콘솔 입구 `server` 블록을 upstream `127.0.0.1:3000`으로 사용한다. proxy는 `/internal`을 거절하고, `Host` 헤더를 유지하며, SSE buffering을 끈다. 3단계의 `CONSOLE_ORIGIN`에 이 proxy의 https origin을 지정한다. 또한 ALB·다른 controller·직접 둔 proxy 모두 경로에 백슬래시(`\`)나 `%5C`가 든 요청은 앞단에서 `400`으로 막는다(Bun이 원문 백슬래시를 `/`로 바꿔 `/x/..\internal/x`가 `/internal/x`로 라우팅될 수 있다).
 
+### 6. 더 강한 격리(gVisor, 선택)
+
+worker Pod는 기본으로 노드의 기본 runtime(대개 runc)에서 돈다. 더 강한 격리가 필요하면 worker Pod만 gVisor 같은 sandbox runtime에서 띄운다. 기본은 끔이다.
+
+1. 클러스터 운영자가 먼저 준비한다. chart는 RuntimeClass를 만들지 않고 이름만 받는다. worker가 뜰 노드에 gVisor(`runsc`)와 containerd shim(`containerd-shim-runsc-v1`)을 설치해 containerd에 `runsc` handler를 등록하고, 그 handler를 가리키는 RuntimeClass를 만든다. GKE Sandbox 같은 관리형 gVisor 노드 풀은 둘 다 이미 갖추고 있다.
+
+```yaml
+apiVersion: node.k8s.io/v1
+kind: RuntimeClass
+metadata:
+  name: gvisor
+handler: runsc
+```
+
+2. values 파일에 이름을 적고 같은 `VERSION`으로 4단계 명령을 다시 실행한다. 값을 비우면 원래대로 돌아간다.
+
+```yaml
+worker:
+  runtimeClassName: gvisor
+```
+
+이 값은 scheduler만 받아 세션마다 만드는 worker Pod에 `runtimeClassName`으로 붙인다. api·egress proxy·scheduler 같은 chart Pod와 pre-pull DaemonSet은 노드 기본 runtime 그대로다. 떠 있던 worker는 다른 worker 설정을 바꿀 때처럼 새 설정으로 다시 만들어진다. gVisor 노드에 taint를 두었다면 RuntimeClass의 `scheduling`으로 worker Pod를 그 노드에 보내고, pre-pull을 쓰면 `worker.nodeSelector`·`worker.tolerations`도 맞춘다. 클러스터에 없는 이름이면 worker Pod 생성이 거절돼 세션이 시작되지 않으므로, 켠 뒤 세션 하나를 실행해 worker Pod의 runtime을 확인한다.
+
+```bash
+kubectl get runtimeclass gvisor
+kubectl -n werft get pods -l app.kubernetes.io/component=worker \
+  -o custom-columns=NAME:.metadata.name,RUNTIME:.spec.runtimeClassName
+```
+
+알려진 제약:
+
+- **성능**: gVisor는 system call을 사용자 공간 커널이 받아 처리한다. 파일을 많이 여닫는 일(git clone·checkout, 패키지 설치, 빌드)과 네트워크 처리량이 runc보다 느리고, sandbox마다 메모리를 조금 더 쓴다.
+- **일부 syscall**: Linux system call과 `/proc`·`/sys` 항목을 모두 구현하지는 않는다(예: io_uring, eBPF, 커널 모듈). 이런 기능에 기대는 도구는 실패하거나 다르게 동작한다. 지원 범위는 gVisor 문서의 syscall 호환 표를 본다.
+- **worker 안 도구**: git, 패키지 설치(npm·pip 등), 보통 빌드는 대개 동작하지만 느려진다. 브라우저는 worker 이미지에 없으며, 저장소 작업이 자체 sandbox를 쓰는 브라우저를 띄우면 추가 설정이 필요할 수 있다. Werft는 켰을 때 막히는 도구를 감지하거나 콘솔에 알리지 않으므로, 켜기 전에 시험 클러스터에서 실제 저장소로 세션을 한 번 돌려 본다.
+- **네트워크 격리**: gVisor는 커널 경계를 더할 뿐 egress 규칙을 대신하지 않는다. worker 격리는 여전히 NetworkPolicy를 강제하는 CNI에 기댄다.
+
 ## 확인
 
 1. 클러스터 내부 api 준비 상태(`/readyz` `200`과 본문, `/docs` `200`)를 확인한다. 30번 안에 ready가 되지 않으면 스크립트가 띄운 port-forward PID를 정리하고 실패로 끝난다.
