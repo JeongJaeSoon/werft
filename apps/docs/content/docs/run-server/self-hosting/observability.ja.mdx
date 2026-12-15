@@ -62,7 +62,7 @@ worker は gateway の応答を受け取るまで送信キューからイベン�
 
 エンジン（Claude Code CLI）自体の telemetry は無効化され、OTel 環境変数はエンジンへ渡されません。イベントには assistant テキスト、ツール入出力、質問・権限要求の入力が含まれ、秘密値は三層でマスクします。
 
-1. **エンジンメッセージ整理**: Claude adapter が機密キー値、`Bearer` トークン形式、`password=` などの名前付き値を `[REDACTED]` に置換してからイベントを作成します。コロン形式（`password:`）や終端が判別できない値はテキスト全体をマスクします。
+1. **エンジンメッセージ整理**: Claude adapter が機密キー値、`Bearer` トークン形式、`password=` などの名前付き値を `[REDACTED]` に置換してからイベントを作成します。コロン形式（`password: â¦`）や終端が判別できない値はテキスト全体をマスクします。
 2. **claim 秘密値置換**: worker がその attempt に渡された秘密値そのものを検索して `<redacted>` に置換します（base64 などで再エンコードされた値は検出できません）。
 3. **プロセスログマスキング**: API・worker・egress proxy の stdout ログは[ログとイベントのマスク](/run-server/self-hosting/explanation/isolation#로그와-이벤트의-가림)規則（`sanitizeText`）で行単位にマスクします。
 
@@ -231,7 +231,7 @@ werft.llm_request werft.tool werft.turn
 ## よくある問題 [#자주-막히는-곳]
 
 - **トレースがコレクターに届かない**: Werft は既定で OTel 出力がオフです。[トレース出力設定](/run-server/self-hosting/reference/configuration#트레이스-내보내기)で `OTEL_TRACES_EXPORTER=otlp` と `TRACE_INGEST_URL` を有効にしてください。
-- **ツール結果全体がイベントで `[REDACTED]` になる**: `password:` のようなコロン区切り文字列が含まれると、mapper がテキスト全体をマスクします。
+- **ツール結果全体がイベントで `[REDACTED]` になる**: `password: â¦` のようなコロン区切り文字列が含まれると、mapper がテキスト全体をマスクします。
 - **Langfuse のパスワード変更が反映されない**: 初期アカウントとパスワードはボリューム作成時に固定されるため、`down -v` でボリュームを消してから再起動してください。
 - **Datadog の compose レンダーが失敗する**: `/etc/werft/datadog.env` に `DD_ENV` または `DD_VERSION` がないと `docker compose config` が拒否します。
 - **Datadog monitor が重複作成される**: 既存の monitor・dashboard・log pipeline を変更する場合は create ではなく update で上書きしてください。

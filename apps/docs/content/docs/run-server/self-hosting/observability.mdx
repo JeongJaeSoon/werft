@@ -62,7 +62,7 @@ worker는 gateway 응답을 받기 전까지 전송 큐에서 이벤트를 지�
 
 엔진(Claude Code CLI) 자체 telemetry는 끄며 OTel 환경변수를 엔진에 넘기지 않는다. 이벤트에는 assistant 텍스트, 도구 입출력, 질문·권한 요청 입력이 담기며 비밀값은 세 단계로 가린다.
 
-1. **엔진 메시지 정리**: Claude adapter가 민감 키 값, `Bearer` 토큰 모양, `password=` 같은 이름 붙은 값을 `[REDACTED]`로 바꾼 뒤 이벤트를 생성한다. 콜론 형태(`password:`)나 끝을 구분할 수 없는 값은 해당 텍스트 전체를 가린다.
+1. **엔진 메시지 정리**: Claude adapter가 민감 키 값, `Bearer` 토큰 모양, `password=` 같은 이름 붙은 값을 `[REDACTED]`로 바꾼 뒤 이벤트를 생성한다. 콜론 형태(`password: â¦`)나 끝을 구분할 수 없는 값은 해당 텍스트 전체를 가린다.
 2. **claim 비밀값 치환**: worker가 해당 attempt에서 받은 비밀값 원문을 찾아 `<redacted>`로 바꾼다(base64 등으로 재인코딩된 값은 잡지 못한다).
 3. **프로세스 로그 마스킹**: API·worker·egress proxy의 stdout 로그는 [로그와 이벤트의 가림](/run-server/self-hosting/explanation/isolation#로그와-이벤트의-가림) 규칙(`sanitizeText`)으로 줄 단위로 가린다.
 
@@ -231,7 +231,7 @@ werft.llm_request werft.tool werft.turn
 ## 자주 막히는 곳
 
 - **트레이스가 수집기에 안 들어온다**: Werft는 기본으로 OTel 내보내기가 꺼져 있다. [설정 레퍼런스](/run-server/self-hosting/reference/configuration#트레이스-내보내기)에서 `OTEL_TRACES_EXPORTER=otlp`와 `TRACE_INGEST_URL`을 켜야 실제 세션 trace가 나간다.
-- **도구 결과가 이벤트에서 통째로 `[REDACTED]`로 보인다**: `password:`처럼 콜론으로 이어지는 문자열이 들어 있으면 mapper가 해당 텍스트 전체를 가린다.
+- **도구 결과가 이벤트에서 통째로 `[REDACTED]`로 보인다**: `password: â¦`처럼 콜론으로 이어지는 문자열이 들어 있으면 mapper가 해당 텍스트 전체를 가린다.
 - **Langfuse 비밀번호 변경이 적용되지 않는다**: 계정과 비밀번호는 볼륨을 처음 만들 때 고정되므로 `down -v`로 볼륨을 지운 뒤 다시 띄운다.
 - **Datadog compose 렌더가 실패한다**: `/etc/werft/datadog.env`에 `DD_ENV`나 `DD_VERSION`이 빠지면 `docker compose config`가 렌더를 거부한다.
 - **Datadog monitor가 중복 생성된다**: 이미 등록된 정의를 수정할 때는 create가 아니라 update로 이름·query·filter를 덮어쓴다.

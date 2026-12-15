@@ -62,7 +62,7 @@ The worker keeps events queued until the gateway acknowledges them. A `question`
 
 Engine (Claude Code CLI) telemetry is disabled and no OTel environment variables are passed to the engine. Events carry assistant text, tool inputs/outputs, and prompt inputs, with three layers of secret masking.
 
-1. **Engine message scrubbing**: the Claude adapter replaces sensitive key values, `Bearer` token patterns, and named patterns such as `password=` with `[REDACTED]` before creating events. Colon-delimited values (`password:`) or values without a clear delimiter redact the entire text block.
+1. **Engine message scrubbing**: the Claude adapter replaces sensitive key values, `Bearer` token patterns, and named patterns such as `password=` with `[REDACTED]` before creating events. Colon-delimited values (`password: â¦`) or values without a clear delimiter redact the entire text block.
 2. **Claim secret redaction**: the worker replaces literal secrets supplied to that attempt with `<redacted>` (re-encoded forms such as base64 are not detected).
 3. **Process log masking**: stdout logs from API, worker, and egress proxy apply `sanitizeText` line by line as documented in [Log and event redaction](/run-server/self-hosting/explanation/isolation#로그와-이벤트의-가림).
 
@@ -231,7 +231,7 @@ werft.llm_request werft.tool werft.turn
 ## Troubleshooting [#자주-막히는-곳]
 
 - **No traces arrive in the collector**: OTel export is off by default. Enable `OTEL_TRACES_EXPORTER=otlp` and `TRACE_INGEST_URL` per [Trace export](/run-server/self-hosting/reference/configuration#트레이스-내보내기).
-- **An entire tool result is replaced with `[REDACTED]`**: colon-delimited patterns such as `password:` trigger full-block redaction in the event mapper.
+- **An entire tool result is replaced with `[REDACTED]`**: colon-delimited patterns such as `password: â¦` trigger full-block redaction in the event mapper.
 - **Langfuse password changes do not take effect**: initial credentials are baked when volumes are created; run `down -v` before restarting.
 - **Datadog compose rendering fails**: missing `DD_ENV` or `DD_VERSION` in `/etc/werft/datadog.env` causes `docker compose config` to reject the render.
 - **Duplicate Datadog monitors appear**: edit existing monitors, dashboards, and log pipelines rather than re-running create requests.
