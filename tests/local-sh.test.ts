@@ -405,14 +405,20 @@ echo '{"status":"ready"}'
       expect(out).toBe(
         '00:00:02.500 INFO svc\\u001b[2J [ev\\u0007] \\u001b[31mred\\u001b[0m\\u000anext\\u007f\\u0085  (r\\u001b)\n    K\\u001b: e\\u009b\n    {"a":"\\u001b[1m","k\\u0085":"v\\u007f"}\n',
       );
-      expect(out).not.toMatch(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/);
+      const raw = [...out].filter((ch) => {
+        const code = ch.codePointAt(0) ?? 0;
+        return ch !== "\n" && (code < 0x20 || (code >= 0x7f && code <= 0x9f));
+      });
+      expect(raw).toEqual([]);
     });
 
     test("an escape inside fields shows as text and leaves no ESC byte", async () => {
       const out = await view(
         line({ message: "x", fields: { note: "\u001b[31mred" } }),
       );
-      expect(out).toBe('00:00:02.500 INFO - x\n    {"note":"\\u001b[31mred"}\n');
+      expect(out).toBe(
+        '00:00:02.500 INFO - x\n    {"note":"\\u001b[31mred"}\n',
+      );
       expect(out.includes("\u001b")).toBe(false);
     });
   });
