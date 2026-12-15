@@ -1,5 +1,9 @@
 {
+<<<<<<<< HEAD:packages/db/migrations/meta/0528_snapshot.json
   "id": "a4738a21-ede2-4a1e-ba3b-f4e3c9eed33b",
+========
+  "id": "5382d37b-20f1-4246-a44f-eea1306db8c4",
+>>>>>>>> origin/main:packages/db/migrations/meta/0529_snapshot.json
   "prevId": "665fa5aa-a676-48fe-9171-4d464837547c",
   "version": "7",
   "dialect": "postgresql",
@@ -7401,6 +7405,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "runtime_token_id": {
+          "name": "runtime_token_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -9334,6 +9344,135 @@
         "conversation_follow_ups_shape_check": {
           "name": "conversation_follow_ups_shape_check",
           "value": "\"conversation_follow_ups\".\"due_at\" > \"conversation_follow_ups\".\"created_at\"\n        AND (\"conversation_follow_ups\".\"ended_by_user_id\" IS NULL OR \"conversation_follow_ups\".\"end_reason\" IS NOT DISTINCT FROM 'cancelled_by_person')\n        AND CASE \"conversation_follow_ups\".\"state\"\n        WHEN 'pending' THEN \"conversation_follow_ups\".\"note\" IS NOT NULL AND \"conversation_follow_ups\".\"end_reason\" IS NULL AND \"conversation_follow_ups\".\"ended_at\" IS NULL\n        WHEN 'woken' THEN \"conversation_follow_ups\".\"note\" IS NULL AND \"conversation_follow_ups\".\"end_reason\" IS NULL AND \"conversation_follow_ups\".\"ended_at\" IS NOT NULL AND \"conversation_follow_ups\".\"woken_turn_id\" IS NOT NULL\n        WHEN 'replaced' THEN \"conversation_follow_ups\".\"note\" IS NULL AND \"conversation_follow_ups\".\"end_reason\" IS NULL AND \"conversation_follow_ups\".\"ended_at\" IS NOT NULL\n        WHEN 'cancelled' THEN \"conversation_follow_ups\".\"note\" IS NULL AND \"conversation_follow_ups\".\"end_reason\" IS NOT NULL AND \"conversation_follow_ups\".\"end_reason\" IN ('cancelled_by_person', 'cancelled_by_agent') AND \"conversation_follow_ups\".\"ended_at\" IS NOT NULL\n        ELSE \"conversation_follow_ups\".\"note\" IS NULL AND \"conversation_follow_ups\".\"end_reason\" IS NOT NULL AND \"conversation_follow_ups\".\"end_reason\" NOT IN ('cancelled_by_person', 'cancelled_by_agent') AND \"conversation_follow_ups\".\"ended_at\" IS NOT NULL\n      END"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.conversation_runtime_tokens": {
+      "name": "conversation_runtime_tokens",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "seat": {
+          "name": "seat",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "token_hash": {
+          "name": "token_hash",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "origin": {
+          "name": "origin",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "enrolled_via": {
+          "name": "enrolled_via",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pod_uid": {
+          "name": "pod_uid",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "runtime_id": {
+          "name": "runtime_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "first_used_at": {
+          "name": "first_used_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "turns_at_once": {
+          "name": "turns_at_once",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reported_at": {
+          "name": "reported_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "revoked_at": {
+          "name": "revoked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "revoke_reason": {
+          "name": "revoke_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "conversation_runtime_tokens_hash_uniq": {
+          "name": "conversation_runtime_tokens_hash_uniq",
+          "columns": [
+            {
+              "expression": "token_hash",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "conversation_runtime_tokens_seat_check": {
+          "name": "conversation_runtime_tokens_seat_check",
+          "value": "char_length(\"conversation_runtime_tokens\".\"seat\") BETWEEN 1 AND 253"
+        },
+        "conversation_runtime_tokens_origin_check": {
+          "name": "conversation_runtime_tokens_origin_check",
+          "value": "\"conversation_runtime_tokens\".\"origin\" IN ('enrolled', 'env') AND (\"conversation_runtime_tokens\".\"origin\" = 'enrolled') = (\"conversation_runtime_tokens\".\"enrolled_via\" IS NOT NULL) AND (\"conversation_runtime_tokens\".\"origin\" = 'enrolled') = (\"conversation_runtime_tokens\".\"runtime_id\" IS NOT NULL)"
+        },
+        "conversation_runtime_tokens_enrolled_via_check": {
+          "name": "conversation_runtime_tokens_enrolled_via_check",
+          "value": "\"conversation_runtime_tokens\".\"enrolled_via\" IS NULL AND \"conversation_runtime_tokens\".\"pod_uid\" IS NULL OR \"conversation_runtime_tokens\".\"enrolled_via\" IS NOT NULL AND \"conversation_runtime_tokens\".\"enrolled_via\" IN ('kubernetes', 'socket') AND (\"conversation_runtime_tokens\".\"enrolled_via\" = 'kubernetes') = (\"conversation_runtime_tokens\".\"pod_uid\" IS NOT NULL)"
+        },
+        "conversation_runtime_tokens_revoke_reason_check": {
+          "name": "conversation_runtime_tokens_revoke_reason_check",
+          "value": "\"conversation_runtime_tokens\".\"revoke_reason\" IS NULL OR \"conversation_runtime_tokens\".\"revoke_reason\" IN ('reenrolled', 'left', 'operator', 'misuse') AND \"conversation_runtime_tokens\".\"revoked_at\" IS NOT NULL"
+        },
+        "conversation_runtime_tokens_turns_at_once_check": {
+          "name": "conversation_runtime_tokens_turns_at_once_check",
+          "value": "\"conversation_runtime_tokens\".\"turns_at_once\" >= 1"
         }
       },
       "isRLSEnabled": false

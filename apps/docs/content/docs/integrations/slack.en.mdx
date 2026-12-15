@@ -15,7 +15,7 @@ Use the agent's **Slack** tab (or the **Connect channel** step when creating an 
 
 1. **Save the App Configuration Token**: A workspace admin saves a Slack App Configuration Token under **Settings > Workspace > Integrations > Slack**. If events arrive at a different host than the console, also save the **Events entrance URL** (`PUT /v1/slack-settings`).
 2. **Create and install the app**: Enable the agent, click **Create and install Slack app** in the **Slack** tab, and finish consent in Slack. When scopes or events change, click **Reinstall** or **Reauthorize** on the app row under **Slack apps created automatically**.
-3. **Pick a home channel**: Choose a home channel in **Pick home channel** right after installation. The first release posts a welcome message there once.
+3. **Pick a home channel**: Choose a home channel in **Pick home channel** right after installation. When the agent is first published, the first greeting is posted there once.
 4. **Add channels and defaults**: In **Connected channels**, click **Add channel**, search by prefix, and connect. Configure **Use in this channel** (`mode`), **Respond only when mentioned** (`mention_only`), **Listening** (`listen`: `free`, `mention`, `off`), and **Report mode** (`report_mode`) per channel. Set **Default response for new channels** under **Defaults**. Toggle Slack DMs from **One-to-one conversations** at the top of the agent's **Conversations** tab.
 5. **Invite and approve private channels**: For public channels, the bot joins automatically when enabled. For private channels, run `/invite @<agent-slug>` in Slack, then have an admin of that agent click **Approve** on the row (workspace admins who are not admins of that agent cannot approve).
 

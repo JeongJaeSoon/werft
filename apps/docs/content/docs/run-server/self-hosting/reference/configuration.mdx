@@ -194,6 +194,7 @@ scheduler·reconciler·slack 루프의 주기와 기한은 코드에 고정된�
 | `EXECUTION_K8S_IMAGE_PULL_SECRETS` | 없음 | 쉼표 구분 imagePullSecrets 이름 |
 | `EXECUTION_K8S_WORKER_NODE_SELECTOR` | 없음 | JSON object 형식 nodeSelector |
 | `EXECUTION_K8S_WORKER_TOLERATIONS` | 없음 | JSON array 형식 tolerations |
+| `EXECUTION_K8S_WORKER_RUNTIME_CLASS` | 없음 | worker Pod `runtimeClassName`(values `worker.runtimeClassName`, [더 강한 격리](/run-server/self-hosting/kubernetes#6-더-강한-격리gvisor-선택)) |
 | `EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB` | `1024` | worker ephemeral-storage requests·limits(MiB) |
 | `EXECUTION_WORKSPACE_ENFORCED_BY_STORAGE` | `false` | `true`·`false`만 허용; 저장소 하드 강제 운영자 선언([저장소](/run-server/self-hosting/reference/storage)) |
 | `SCHEDULER_NODE_CAPACITY_CHECK` | `false` | `true`면 시작 시 worker `2`개 미만 노드 경고([용량 계획](/run-server/self-hosting/capacity#설치-때-노드-크기-경고선택)) |
@@ -335,7 +336,7 @@ EGRESS_PRIVATE_ALLOWLIST=api:3200,host.docker.internal:3200,api:4319
 | 변수 | 읽는 곳 | 기본값 | 설명 |
 | --- | --- | --- | --- |
 | `CONVERSATION_RUNTIME_TOKEN` | api, 대화 런타임 | 없음 | 최소 `32`자 bearer(`/internal/conversation-runtime/*` 전용) |
-| `CONVERSATION_RUNTIME_TOKEN_PREVIOUS` | api | 없음 | 토큰 교체용 이전 bearer(교체 완료 후 제거) |
+| `CONVERSATION_RUNTIME_TOKEN_PREVIOUS` | api | 없음 | 토큰 교체용 이전 bearer(교체 완료 후 제거). api가 다시 뜨면 두 변수에서 뺀 값은 거절되고, 다시 넣고 띄우면 받는다 |
 | `CONVERSATION_TURN_SOCKET` | api | `/tmp/werft-conversation-turns.sock` | 운영자 CLI용 unix socket 경로 |
 | `CONVERSATION_TOPICS_DIR` | 대화 런타임 | `/conversation` | 주제별 임시 디렉터리 tmpfs 경로(필수) |
 | `CONVERSATION_STATUS_FILE` | 대화 런타임 | `/tmp/conversation-runtime-status.json` | healthcheck 상태 파일(`200`초 초과 시 unhealthy) |
