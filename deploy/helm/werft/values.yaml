@@ -260,6 +260,14 @@ scheduler:
   # cannot create; false creates none. A failed read is logged and skipped.
   nodeCapacityCheck:
     enabled: false
+  # true also creates a PodDisruptionBudget that allows no eviction of worker
+  # Pods, so a node drain, or a Cluster Autoscaler or Karpenter scale-down,
+  # waits until the node's workers exit on their own instead of cutting a turn.
+  # Worker Pods have no controller, so `kubectl drain` then also needs --force
+  # and stalls until the node is emptied by hand; see the Kubernetes upgrade
+  # page. false creates none.
+  workerDisruptionBudget:
+    enabled: false
 
 # Passes are re-judged under row locks, so no leader election is needed;
 # one replica is enough.
