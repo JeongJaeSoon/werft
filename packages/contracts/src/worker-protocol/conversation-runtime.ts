@@ -296,6 +296,17 @@ export const conversationRuntimeTurnSchema = z
      * when no earlier try read anything.
      */
     reads_first: z.array(z.string().min(1).max(64)).min(1).max(32).optional(),
+    /**
+     * The repository read tools the engine is given beside the read tools,
+     * by name: those of the agent's own turn in a channel. Only in a turn
+     * handed to a runtime that said it takes the field (`takes`), which
+     * offers those of them it knows.
+     */
+    repository_read_tools: z
+      .array(z.string().min(1).max(64))
+      .min(1)
+      .max(32)
+      .optional(),
   })
   .strict();
 export type ConversationRuntimeTurn = z.infer<
@@ -306,7 +317,10 @@ export type ConversationRuntimeTurn = z.infer<
  * and one it cannot read holds its lease to the end, so the control host puts
  * such a field only in a turn for a runtime that named it.
  */
-export const CONVERSATION_TURN_TAKES = ["reads_first"] as const;
+export const CONVERSATION_TURN_TAKES = [
+  "reads_first",
+  "repository_read_tools",
+] as const;
 export type ConversationTurnTake = (typeof CONVERSATION_TURN_TAKES)[number];
 
 export const CONVERSATION_TURN_FAILURE_VALUES = [
@@ -497,17 +511,71 @@ export const CONVERSATION_READ_TOOL_REFUSAL_VALUES = [
 export type ConversationReadToolRefusal =
   (typeof CONVERSATION_READ_TOOL_REFUSAL_VALUES)[number];
 
-export const conversationReadToolRequestSchema = z
-  .object({
-    runtime_id: conversationRuntimeIdSchema,
-    turn_id: conversationTurnIdSchema,
-    lease_id: conversationTurnLeaseIdSchema,
-    tool: conversationReadToolSchema,
-  })
-  .strict();
+/**
+ * The repository read tools the control host serves now, by the names the
+ * conversations contract gives them: a CI log, and a pull request's files
+ * and patches, come later.
+ */
+export const CONVERSATION_TURN_REPOSITORY_READ_TOOLS = [
+  "list_repositories",
+  "read_repository_tree",
+  "read_repository_file",
+  "read_pull_request",
+  "read_ci_status",
+] as const;
+/**
+ * The repository read tools a turn is given: the agent's own turn in a
+ * channel alone, as no one asked it. The server judges every call again.
+ */
+export function conversationRepositoryReadTools(
+  kind: string,
+  place: ConversationKind,
+): readonly string[] {
+  return kind === "agent" && place === "channel"
+    ? CONVERSATION_TURN_REPOSITORY_READ_TOOLS
+    : [];
+}
+
+const leaseShape = {
+  runtime_id: conversationRuntimeIdSchema,
+  turn_id: conversationTurnIdSchema,
+  lease_id: conversationTurnLeaseIdSchema,
+};
+/**
+ * A read tool call. One of the five takes no argument. A repository read
+ * names a tool the control host serves and carries that tool's arguments,
+ * whose shape is the conversations contract's: the control host reads them
+ * by it before anything is served, and refuses what it does not take.
+ */
+export const conversationReadToolRequestSchema = z.union([
+  z.object({ ...leaseShape, tool: conversationReadToolSchema }).strict(),
+  z
+    .object({
+      ...leaseShape,
+      tool: z.enum(CONVERSATION_TURN_REPOSITORY_READ_TOOLS),
+      args: z.record(z.string(), z.unknown()),
+    })
+    .strict(),
+]);
 export type ConversationReadToolRequest = z.infer<
   typeof conversationReadToolRequestSchema
 >;
+/**
+ * Why a read is refused: a read tool's reasons, and those a repository read
+ * adds, as the conversations contract names them.
+ */
+const READ_TOOL_RESPONSE_REFUSAL_VALUES = [
+  ...CONVERSATION_READ_TOOL_REFUSAL_VALUES,
+  "tool_not_allowed",
+  "channel_not_bound",
+  "audience_unconfirmed",
+  "private_repository",
+  "blocked_path",
+  "repository_not_allowed",
+  "github_disabled",
+  "ci_read_disabled",
+  "not_found",
+] as const;
 export const conversationReadToolResponseSchema = z.discriminatedUnion(
   "outcome",
   [
@@ -527,7 +595,7 @@ export const conversationReadToolResponseSchema = z.discriminatedUnion(
     z
       .object({
         outcome: z.literal("refused"),
-        reason: z.enum(CONVERSATION_READ_TOOL_REFUSAL_VALUES),
+        reason: z.enum(READ_TOOL_RESPONSE_REFUSAL_VALUES),
       })
       .strict(),
   ],

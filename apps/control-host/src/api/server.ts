@@ -147,7 +147,6 @@ import {
   createAuditLogService,
   createCatalogRegistry,
   createConversationCalls,
-  createConversationReadTools,
   createConversationRuntimeTurns,
   createCredentialBindingService,
   createDecisionsClient,
@@ -194,7 +193,6 @@ import {
   createTeamService,
   createThreadPostTexts,
   createTimelineService,
-  createTopicSessionChecks,
   createUsageService,
   createWerftMcpServer,
   createWorkerGateway,
@@ -222,8 +220,10 @@ import {
   forgettingChannelsOnBindingPut,
   slackOriginWording,
 } from "../wiring/chat-slack.ts";
+import { wireConversationReads } from "../wiring/conversation-repository-reads.ts";
 import { wireEgressLedgers } from "../wiring/egress-ledgers.ts";
 import { executionSeatsOf } from "../wiring/execution-seats.ts";
+import { githubAgentContextOn } from "../wiring/github-agent-context.ts";
 import {
   wireAppBotUsers,
   wireGitHubAppDirectory,
@@ -1561,6 +1561,7 @@ const github = createGitHubGate({
   catalog,
   connections: githubConnections,
   resolver: githubResolver,
+  agents: githubAgentContextOn(db, agentStore, githubSettingsStore),
 });
 const githubWorkFor = (authorization: AuthorizationPolicy) =>
   createGitHubWorkService({
@@ -1892,10 +1893,16 @@ const turnQueueOn = (on: typeof db) =>
 const conversationTurnQueue = turnQueueOn(db);
 const topicTurnContexts = createPostgresTopicTurnContexts(db);
 const conversationReadToolStore = createPostgresConversationReadToolStore(db);
-// What a topic's live session read, in this process's memory.
-const topicSessionChecks = createTopicSessionChecks({
+const conversationReads = wireConversationReads({
+  store: conversationReadToolStore,
   contexts: topicTurnContexts,
-  turns: conversationReadToolStore,
+  threads: slackThreads,
+  door: slackChannelMembers,
+  events: sessionReader,
+  gate: github,
+  sharing: slackChannelKinds,
+  catalog,
+  logger,
 });
 // Wakes the polls on the turn queue; while it hears nothing they poll as before.
 const conversationTurnNotifier =
@@ -1923,16 +1930,8 @@ const conversationTurns = createConversationRuntimeTurns({
       turnId: turn.turn_id,
       until: new Date(turn.lease_expires_at),
     }),
-  topicSessions: topicSessionChecks,
+  topicSessions: conversationReads.topicSessionChecks,
   logger,
-});
-// A turn's read tools, answered here: the runtime holds no Slack token.
-const conversationReadTools = createConversationReadTools({
-  store: conversationReadToolStore,
-  threads: slackThreads,
-  door: slackChannelMembers,
-  contexts: topicTurnContexts,
-  events: sessionReader,
 });
 // Wakes SSE streams and waiting worker polls on NOTIFY. Both still re-read
 // on a clock of their own (the keepalive, the poll interval), so a listener
@@ -2492,7 +2491,7 @@ const internalApp = createInternalApiApp({
         : {
             conversationRuntime: {
               turns: conversationTurns,
-              readTools: conversationReadTools,
+              readTools: conversationReads.readTools,
               isRuntimeBearer: conversationRuntimeBearer(
                 conversationRuntime.tokens,
               ),

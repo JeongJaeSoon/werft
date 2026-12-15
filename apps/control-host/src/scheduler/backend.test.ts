@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -76,6 +76,59 @@ users:
     expect(backend.kind).toBe("kubernetes");
     // Nothing reaches the API server, the store or the logger.
     await preflight(untouchable);
+  });
+});
+
+describe("the quota-off warning", () => {
+  const off = { ...base, EXECUTION_WORKSPACE_QUOTA: "off" };
+
+  /** One pass of a loop: a fresh backend, as each pass is its own process. */
+  async function pass(
+    environment: Record<string, string>,
+    quotaMarker: string,
+    warnings: string[],
+  ) {
+    const { execution } = schedulerConfigFromEnv(environment);
+    const { backend, preflight } = await schedulerBackendFor(
+      execution,
+      environment,
+    );
+    spyOn(
+      backend as LocalDockerBackend,
+      "verifyNetworkIsolation",
+    ).mockResolvedValue();
+    await preflight({
+      logger: {
+        error: () => undefined,
+        info: () => undefined,
+        warn: (message: string) => warnings.push(message),
+      },
+      // As the scheduler passes it: the quota probe writes its own fingerprint
+      // beside the warning's note and must not displace it.
+      probeQuota: true,
+      quotaMarker,
+    } as unknown as PreflightContext);
+  }
+
+  test("is given once however many passes run", async () => {
+    const warnings: string[] = [];
+    const quotaMarker = join(dir, "once.quota-verified");
+    for (let n = 0; n < 5; n += 1) await pass(off, quotaMarker, warnings);
+    expect(warnings).toEqual([
+      "Worker workspaces have no disk or inode quota (EXECUTION_WORKSPACE_QUOTA=off); each worker measures its own at most once a minute and stops a turn that outgrows 4294967296 bytes or 1000000 inodes, so a workspace can pass them between two measurements",
+    ]);
+  });
+
+  test("is given again when the quota values change", async () => {
+    const warnings: string[] = [];
+    const quotaMarker = join(dir, "changed.quota-verified");
+    for (let n = 0; n < 3; n += 1) await pass(off, quotaMarker, warnings);
+    const smaller = { ...off, EXECUTION_WORKSPACE_QUOTA_MB: "1024" };
+    for (let n = 0; n < 3; n += 1) await pass(smaller, quotaMarker, warnings);
+    expect(warnings).toHaveLength(2);
+    expect(warnings[1]).toContain(
+      "outgrows 1073741824 bytes or 1000000 inodes",
+    );
   });
 });
 

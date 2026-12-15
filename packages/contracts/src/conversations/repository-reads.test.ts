@@ -3,6 +3,7 @@ import {
   CONVERSATION_REPOSITORY_READ_REFUSAL_VALUES,
   CONVERSATION_REPOSITORY_READ_TOOL_VALUES,
   conversationRepositoryReadArgsSchemas,
+  conversationRepositoryReadSchema,
   REPOSITORY_PATH_CHARS,
   REPOSITORY_READ_KIND_VALUES,
   repositoryPathSchema,
@@ -70,6 +71,95 @@ describe("a repository read tool's arguments", () => {
     ).toBe(false);
   });
 
+  test("a repository id with a control character is no argument and no place", () => {
+    const commit = sha();
+    const { read_repository_file: file, read_pull_request: pull } =
+      conversationRepositoryReadArgsSchemas;
+    for (const repository of [
+      "r\u0000",
+      "\u0000",
+      "r\ns",
+      "r\u007f",
+      "r\u001b",
+    ]) {
+      expect(file.safeParse({ repository, path: "a.ts" }).success).toBe(false);
+      expect(pull.safeParse({ repository, number: 4 }).success).toBe(false);
+      expect(
+        repositoryReadLocationSchema.safeParse({
+          kind: "file",
+          repository,
+          path: "a.ts",
+          number: null,
+          commit,
+        }).success,
+      ).toBe(false);
+    }
+    expect(file.safeParse({ repository: "r", path: "a.ts" }).success).toBe(
+      true,
+    );
+  });
+
+  test("a read the control host serves takes its tool's arguments and no other: no patch of a pull request yet, no CI log, no foreign field", () => {
+    const takes = (read: unknown) =>
+      conversationRepositoryReadSchema.safeParse(read).success;
+    expect(
+      takes({
+        tool: "read_pull_request",
+        args: { repository: "web", number: 7 },
+      }),
+    ).toBe(true);
+    for (const read of [
+      // A pull request's patch is not read yet.
+      {
+        tool: "read_pull_request",
+        args: { repository: "web", number: 7, path: "src/a.ts" },
+      },
+      {
+        tool: "read_pull_request",
+        args: { repository: "web", number: 7, from_line: 2 },
+      },
+      // Not served yet, and names every object has.
+      { tool: "read_ci_log", args: { repository: "web", run_id: 9 } },
+      { tool: "toString", args: {} },
+      { tool: "__proto__", args: {} },
+      // Missing, another tool's, or a field the tool does not have.
+      { tool: "read_repository_file" },
+      { tool: "read_repository_file", args: { repository: "web" } },
+      { tool: "list_repositories", args: { repository: "web" } },
+      {
+        tool: "read_repository_file",
+        args: { repository: "web", path: "a.ts", ref: "main" },
+      },
+      // A path that climbs out, and an id that hides a character.
+      {
+        tool: "read_repository_file",
+        args: { repository: "web", path: "../x" },
+      },
+      {
+        tool: "read_repository_file",
+        args: { repository: "web\u0000", path: "a.ts" },
+      },
+      { tool: "read_repository_tree", args: { repository: "\u0000" } },
+    ]) {
+      expect(takes(read)).toBe(false);
+    }
+  });
+
+  test("a served read keeps its tool and arguments alone: the call's other fields are the protocol's", () => {
+    expect(
+      conversationRepositoryReadSchema.parse({
+        runtime_id: "r",
+        turn_id: "t",
+        lease_id: "l",
+        tool: "read_repository_file",
+        args: { repository: "web", path: "src/a.ts", from_line: 3 },
+      }),
+    ).toEqual({
+      tool: "read_repository_file",
+      args: { repository: "web", path: "src/a.ts", from_line: 3 },
+    });
+  });
+
   test("a CI status read names a pull request or a commit, exactly one", () => {
     const ci = conversationRepositoryReadArgsSchemas.read_ci_status;
     const commit = sha();
@@ -119,6 +209,7 @@ describe("why a repository read is refused", () => {
   test("the refusal values are these, in this order", () => {
     expect(CONVERSATION_REPOSITORY_READ_REFUSAL_VALUES).toEqual([
       "tool_not_allowed",
+      "channel_not_bound",
       "external_shared_channel",
       "audience_unconfirmed",
       "private_repository",

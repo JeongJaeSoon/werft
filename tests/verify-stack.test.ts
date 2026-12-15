@@ -1091,3 +1091,53 @@ esac
     }
   });
 });
+
+describe("wait_scheduler_pass, after a stack saves its execution settings", () => {
+  // A stand-in for the exec into the scheduler: each read answers the next
+  // pass count in ANSWERS (the last one again once they run out). The reads
+  // are counted in a file, since each runs in a command substitution.
+  const wait = async (answers: string) => {
+    const dir = await mkdtemp(join(tmpdir(), "scheduler-pass-"));
+    try {
+      const done = Bun.spawnSync(
+        [
+          "bash",
+          "-c",
+          `. "$1"
+sleep() { :; }
+status() {
+  echo read >>"$READS"
+  set -- $ANSWERS
+  local i
+  i=$(wc -l <"$READS")
+  [ "$i" -le "$#" ] || i=$#
+  printf '{"passes":%s}\\n' "\${!i}"
+}
+wait_scheduler_pass status
+echo "exit=$? reads=$(wc -l <"$READS" | tr -d ' ')"`,
+          "bash",
+          join(import.meta.dir, "..", "scripts/lib/scheduler-pass.sh"),
+        ],
+        {
+          env: {
+            PATH: process.env.PATH ?? "",
+            ANSWERS: answers,
+            READS: join(dir, "reads"),
+          },
+        },
+      );
+      return done.stdout.toString().trim();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  };
+
+  test("returns once a pass begun after the call has finished, not the one running at it", async () => {
+    // 5 at the call: pass 6 may have begun before the save, pass 7 did not.
+    expect(await wait("5 5 6 6 7 8")).toBe("exit=0 reads=5");
+  });
+
+  test("fails when the scheduler finishes no such pass", async () => {
+    expect(await wait("5 6")).toBe("exit=1 reads=201");
+  });
+});

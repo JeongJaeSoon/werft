@@ -13,8 +13,16 @@ import {
   SLACK_TS_PATTERN,
   TASK_INTERPRETATION_TEXT_MAX,
 } from "@werft-ai/contracts";
+import {
+  conversationRepositoryReadSchema,
+  REPOSITORY_PATH_CHARS,
+} from "@werft-ai/contracts/repository-reads";
 import type { LocalTool, LocalToolServer } from "@werft-ai/runtime-core";
-import type { ConversationTurnSource } from "./turn-source.ts";
+import type {
+  ConversationReadCall,
+  ConversationRepositoryReadToolName,
+  ConversationTurnSource,
+} from "./turn-source.ts";
 
 /** What each read tool tells the model it is for. */
 export const READ_TOOL_DESCRIPTIONS: Record<ConversationReadTool, string> = {
@@ -29,6 +37,28 @@ export const READ_TOOL_DESCRIPTIONS: Record<ConversationReadTool, string> = {
   read_task_progress:
     "Reads the task of this topic's own thread, ended or not: its status and its last steps (what it said, the tools it called, how its turns ended). Only that thread's task; null when it has none. It reads only: it changes nothing in the task and sends it nothing.",
 };
+
+// What was read goes into this turn's plan, never into what the channel sees.
+const SUMMARY_ONLY =
+  "A proposal carries a summary and places, never the code or log read.";
+/** What each repository read tool tells the model it is for. */
+export const REPOSITORY_READ_TOOL_DESCRIPTIONS: Record<
+  ConversationRepositoryReadToolName,
+  string
+> = {
+  list_repositories: `Lists the repositories this agent may read: each one's \`id\`, owner/name and default branch. The other repository reads, and a proposal's \`repository\`, take that id. ${SUMMARY_ONLY}`,
+  read_repository_tree: `Lists one level of a repository's default branch: each entry's name, type and size. \`path\` is the folder; none is the root. ${SUMMARY_ONLY}`,
+  read_repository_file: `Reads a window of a file's lines on a repository's default branch, from \`from_line\` (none is the first). The answer says the file's line count and where the next window starts: ask again from there to read on. A file too large or not of text gives its type and size alone. ${SUMMARY_ONLY}`,
+  read_pull_request: `Reads a pull request of a repository by its \`number\`: its title, state, head, base, how many files it changes, and its description. ${SUMMARY_ONLY}`,
+  read_ci_status: `Reads the checks and workflow runs of a repository's pull request, by \`pull_request_number\`, or of a commit, by \`commit_sha\`: one of the two, never both. Each run's name, status, conclusion and link. ${SUMMARY_ONLY}`,
+};
+
+/**
+ * The platform's word to a session given repository read tools, beside its
+ * other instructions: read for a plan, not for the work itself.
+ */
+export const REPOSITORY_READ_INSTRUCTIONS =
+  "Before you propose, read only what the plan needs, narrowest first: the CI status, then the file a failure names. Leave wide reading to the task. If the turn runs short, propose with what you read and say what you did not see.";
 
 const ENDS_TURN =
   "It is this turn's one decision: call one decision tool once, then end the turn.";
@@ -140,6 +170,44 @@ export const DECISION_INPUT_SCHEMAS: Record<
   ),
 };
 
+const repositoryArgs = (
+  fields: Record<string, unknown>,
+  required: readonly string[],
+) => ({
+  type: "object",
+  properties: { repository: text(128), ...fields },
+  required: ["repository", ...required],
+  additionalProperties: false,
+});
+const line = { type: "integer", minimum: 1 };
+/**
+ * What each repository read tool that takes arguments takes, as the engine is
+ * told; the contract's conversationRepositoryReadSchema judges it. An engine's
+ * tool takes one object, so read_ci_status names both of its keys here and the
+ * contract refuses both or neither. list_repositories takes nothing.
+ */
+export const REPOSITORY_READ_INPUT_SCHEMAS: Record<
+  Exclude<ConversationRepositoryReadToolName, "list_repositories">,
+  Record<string, unknown>
+> = {
+  read_repository_tree: repositoryArgs(
+    { path: text(REPOSITORY_PATH_CHARS) },
+    [],
+  ),
+  read_repository_file: repositoryArgs(
+    { path: text(REPOSITORY_PATH_CHARS), from_line: line },
+    ["path"],
+  ),
+  read_pull_request: repositoryArgs({ number: line }, ["number"]),
+  read_ci_status: repositoryArgs(
+    {
+      pull_request_number: line,
+      commit_sha: { type: "string", pattern: "^[0-9a-f]{40}$" },
+    },
+    [],
+  ),
+};
+
 type HeldTurn = Pick<ConversationRuntimeTurn, "turn_id" | "lease_id">;
 type Answer = { text: string; isError: boolean };
 
@@ -184,15 +252,28 @@ export class ConversationTools {
     return this.decided.get(key);
   }
 
-  /** The tool server a session started on `key` gives its engine. */
+  /**
+   * The tool server a session started on `key` gives its engine: the read
+   * tools, the repository read tools it was started with, then its decision
+   * tools.
+   */
   server(
     key: string,
     decisions: readonly ConversationTurnDecision[],
+    repositoryReads: readonly ConversationRepositoryReadToolName[] = [],
   ): LocalToolServer {
     const reads: LocalTool[] = CONVERSATION_READ_TOOL_VALUES.map((tool) => ({
       name: tool,
       description: READ_TOOL_DESCRIPTIONS[tool],
-      call: (signal) => this.read(key, tool, signal),
+      call: (signal) => this.read(key, { tool }, signal),
+    }));
+    const repositories: LocalTool[] = repositoryReads.map((tool) => ({
+      name: tool,
+      description: REPOSITORY_READ_TOOL_DESCRIPTIONS[tool],
+      ...(tool === "list_repositories"
+        ? {}
+        : { inputSchema: REPOSITORY_READ_INPUT_SCHEMAS[tool] }),
+      call: (signal, input) => this.readRepository(key, tool, input, signal),
     }));
     const decides: LocalTool[] = decisions.map((tool) => ({
       name: tool,
@@ -202,8 +283,8 @@ export class ConversationTools {
     }));
     return {
       name: CONVERSATION_TOOL_SERVER,
-      binding: `${CONVERSATION_TOOL_SERVER}-tools-4:${decisions.join(",")}`,
-      tools: [...reads, ...decides],
+      binding: `${CONVERSATION_TOOL_SERVER}-tools-5:${decisions.join(",")};${repositoryReads.join(",")}`,
+      tools: [...reads, ...repositories, ...decides],
     };
   }
 
@@ -217,30 +298,61 @@ export class ConversationTools {
     tool: ConversationReadTool,
     signal: AbortSignal,
   ): Promise<string | null> {
-    const answer = await this.ask(turn, tool, signal);
+    const answer = await this.ask(turn, { tool }, signal);
     return answer.isError ? null : answer.text;
   }
 
   private async read(
     key: string,
-    tool: ConversationReadTool,
+    call: ConversationReadCall,
     signal: AbortSignal,
   ): Promise<Answer> {
     const turn = this.held.get(key);
     if (turn === undefined) {
       return { text: "No turn is running in this session.", isError: true };
     }
-    return this.ask(turn, tool, signal);
+    return this.ask(turn, call, signal);
+  }
+
+  /**
+   * A repository read, sent only in the contract's shape: else the control
+   * host refuses the request whole, and the model would not learn why.
+   */
+  private readRepository(
+    key: string,
+    tool: ConversationRepositoryReadToolName,
+    input: Record<string, unknown>,
+    signal: AbortSignal,
+  ): Promise<Answer> {
+    const parsed = conversationRepositoryReadSchema.safeParse({
+      tool,
+      args: input,
+    });
+    if (!parsed.success) {
+      // The fields at fault, never what was in them.
+      const fields = [
+        ...new Set(
+          parsed.error.issues
+            .map((issue) => issue.path.slice(1).join("."))
+            .filter((field) => field !== ""),
+        ),
+      ].join(", ");
+      return Promise.resolve({
+        text: `Not a valid ${tool} call (${fields || "input"}); call it again with what it takes.`,
+        isError: true,
+      });
+    }
+    return this.read(key, { tool, args: parsed.data.args }, signal);
   }
 
   private async ask(
     turn: HeldTurn,
-    tool: ConversationReadTool,
+    call: ConversationReadCall,
     signal: AbortSignal,
   ): Promise<Answer> {
     let answer: Awaited<ReturnType<ConversationTurnSource["readTool"]>>;
     try {
-      answer = await this.source.readTool(turn, tool, signal);
+      answer = await this.source.readTool(turn, call, signal);
     } catch {
       return {
         text: "The read did not arrive; go on without it.",

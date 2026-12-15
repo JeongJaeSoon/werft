@@ -631,6 +631,8 @@ describe("a conversation turn's read_thread over the Slack API", () => {
         threadTask: unused,
         previousTurn: unused,
         earlierReads: unused,
+        channelBinding: unused,
+        recordRepositoryRead: unused,
       },
       threads: createSlackThreadReader({
         slack: api,

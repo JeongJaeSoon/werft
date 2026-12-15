@@ -14,6 +14,7 @@ import {
   conversationDecisionTools,
   conversationIdSchema,
   conversationInputIdSchema,
+  conversationRepositoryReadTools,
   conversationTopicIdSchema,
   conversationTurnIdSchema,
   workspaceIdSchema,
@@ -774,6 +775,10 @@ export function createUnsolicitedConversationTurns(deps: {
       default:
         return { outcome: issued.outcome };
     }
+    const repositoryReadTools = conversationRepositoryReadTools(
+      "agent",
+      issued.place,
+    );
     let queued: "queued" | "duplicate" | "ended";
     try {
       const at = now();
@@ -812,6 +817,11 @@ export function createUnsolicitedConversationTurns(deps: {
               CONVERSATION_TURN_DECISION_VALUES,
             ),
           ],
+          // The repository read tools of the agent's own turn in a channel;
+          // a runtime that did not say it takes them is handed none.
+          ...(repositoryReadTools.length === 0
+            ? {}
+            : { repository_read_tools: [...repositoryReadTools] }),
         },
         {
           inputId: request.target.inputId,

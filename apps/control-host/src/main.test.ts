@@ -479,6 +479,7 @@ describe("control host executable", () => {
         const statusFile = join(dir, "status.json");
         const marker = `${statusFile}.quota-verified`;
         await writeFile(marker, "noted by an earlier loop");
+        await writeFile(`${marker}.off-warned`, "noted by an earlier loop");
         // Nothing answers on either address, so no pass gets as far as its
         // own preflight: only the loop's start can have removed the marker.
         const seen = await runUntil(
@@ -502,6 +503,7 @@ describe("control host executable", () => {
         expect(seen).toContain("Scheduler loop started");
         expect(seen).toContain("Scheduler pass failed");
         expect(await Bun.file(marker).exists()).toBe(false);
+        expect(await Bun.file(`${marker}.off-warned`).exists()).toBe(false);
       } finally {
         await rm(dir, { force: true, recursive: true });
       }

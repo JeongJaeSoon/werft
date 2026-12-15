@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  CONVERSATION_TURN_REPOSITORY_READ_TOOLS,
   type ConversationRuntimeTurn,
   conversationRuntimeTurnSchema,
 } from "@werft-ai/contracts";
@@ -18,7 +19,10 @@ import { EngineProcesses } from "../engine-processes.ts";
 import { openMemoryFolder } from "../memory-folder.ts";
 import { fakeConversationTools } from "../testing/fake-conversation-tools.ts";
 import { fakePermitRelay } from "../testing/fake-permit-relay.ts";
-import { ConversationTools } from "./conversation-tools.ts";
+import {
+  ConversationTools,
+  REPOSITORY_READ_INSTRUCTIONS,
+} from "./conversation-tools.ts";
 import { TopicDirectories } from "./topic-directories.ts";
 import { TopicSessions } from "./topic-sessions.ts";
 import {
@@ -415,6 +419,36 @@ describe("a conversation turn of an input tried before", () => {
       "read_turns",
       "list_open_tasks",
     ]);
+  });
+
+  test("a retried turn whose earlier try read a repository reads again only the read tools, never a repository read with no argument", async () => {
+    const { runner, tools, seen } = setup();
+    const again = conversationRuntimeTurnSchema.parse({
+      ...turn,
+      repository_read_tools: [...CONVERSATION_TURN_REPOSITORY_READ_TOOLS],
+      reads_first: [
+        "read_repository_file",
+        "read_thread",
+        "list_repositories",
+        "read_ci_status",
+      ],
+    });
+
+    expect((await runner.run(again, live())).outcome).toBe("completed");
+
+    expect(tools.calls).toEqual([
+      { turnId: again.turn_id, leaseId: again.lease_id, tool: "read_thread" },
+    ]);
+    expect(seen.sent[0]).toStrictEqual({
+      message: "assembled: hello",
+      uuid: again.fresh_input.id,
+      attachments: [
+        {
+          title: "read_thread — read again 12:03 UTC",
+          text: resultOf("read_thread"),
+        },
+      ],
+    });
   });
 
   test("a turn that goes on in its topic's live session reads nothing first, whatever it names", async () => {
@@ -841,6 +875,136 @@ describe("a conversation turn's decision tools", () => {
       outcome: "completed",
       text: "done",
     });
+  });
+});
+
+describe("a conversation turn's repository read tools", () => {
+  /** A runtime whose engine calls `tool` with `input`, then no_reply, and ends. */
+  function reading(tool: string, input: Record<string, unknown>) {
+    const { module, seen } = scripted([]);
+    const created = module.createRuntime;
+    (module as { createRuntime: unknown }).createRuntime = (
+      deps: RuntimeHostDeps,
+    ) => {
+      const runtime = created(deps);
+      return {
+        start: (start: RuntimeStart) => {
+          const run = runtime.start(start);
+          return Object.assign(run, {
+            async *events() {
+              const call = (name: string, args: Record<string, unknown>) =>
+                start.bundle.localToolServers?.[0]?.tools
+                  .find((each) => each.name === name)
+                  ?.call(new AbortController().signal, args);
+              await call(tool, input);
+              await call("no_reply", { reason: "read, nothing to say" });
+              yield said("done");
+              yield ended();
+            },
+          });
+        },
+      };
+    };
+    return { module, seen };
+  }
+  const runnerWith = (module: RuntimeModule) => {
+    const tools = fakeConversationTools();
+    relay = fakePermitRelay();
+    const runner = createConversationTurnRunner({
+      runtime: module,
+      sessions: new TopicSessions(new TopicDirectories(root), relay),
+      relay,
+      tools,
+    });
+    return { runner, tools };
+  };
+  const named = (tools: readonly string[]) =>
+    tools.map((tool) => `mcp__conversation__${tool}`);
+  const READS = [
+    "read_thread",
+    "read_channel_summary",
+    "read_turns",
+    "list_open_tasks",
+    "read_task_progress",
+  ];
+  const OWN = ["reply", "no_reply", "propose_task"] as const;
+  const own = (repositoryReadTools?: string[]): ConversationRuntimeTurn =>
+    conversationRuntimeTurnSchema.parse({
+      ...turn,
+      turn_id: crypto.randomUUID(),
+      decision_tools: [...OWN],
+      ...(repositoryReadTools === undefined
+        ? {}
+        : { repository_read_tools: repositoryReadTools }),
+    });
+  const toolsOf = (seen: ReturnType<typeof scripted>["seen"]) =>
+    seen.start?.bundle.localToolServers?.[0]?.tools.map((each) => each.name);
+
+  test("a turn with no repository read tools, as an older control host hands it, gives its engine none of them and no word on reading", async () => {
+    const { module, seen } = reading("no_reply", { reason: "quiet" });
+    const { runner } = runnerWith(module);
+    expect((await runner.run(own(), live())).outcome).toBe("completed");
+    expect(seen.start?.config.tools).toEqual([...named(READS), ...named(OWN)]);
+    expect(toolsOf(seen)).toEqual([...READS, ...OWN]);
+    expect(seen.start?.bundle.instructions).toEqual([
+      { text: CONVERSATION_TURN_INSTRUCTIONS },
+    ]);
+  });
+
+  test("a turn given repository read tools gives its engine those this runtime knows, in its own order, and how to read for a plan; a name it does not know is passed over", async () => {
+    const { module, seen } = reading("no_reply", { reason: "quiet" });
+    const { runner } = runnerWith(module);
+    const given = own([
+      "read_ci_log",
+      "read_repository_file",
+      "list_repositories",
+    ]);
+    expect((await runner.run(given, live())).outcome).toBe("completed");
+    const repository = ["list_repositories", "read_repository_file"];
+    expect(seen.start?.config.tools).toEqual([
+      ...named(READS),
+      ...named(repository),
+      ...named(OWN),
+    ]);
+    expect(toolsOf(seen)).toEqual([...READS, ...repository, ...OWN]);
+    expect(seen.start?.bundle.instructions).toEqual([
+      { text: CONVERSATION_TURN_INSTRUCTIONS },
+      { text: REPOSITORY_READ_INSTRUCTIONS },
+    ]);
+    expect(turnTools(given)).toEqual([...(seen.start?.config.tools ?? [])]);
+  });
+
+  test("the engine's repository read goes to the control host with its arguments, under the turn's lease", async () => {
+    const args = { repository: "billing", path: "src/retry.ts" };
+    const { module } = reading("read_repository_file", args);
+    const { runner, tools } = runnerWith(module);
+    const given = own([...CONVERSATION_TURN_REPOSITORY_READ_TOOLS]);
+    expect(await runner.run(given, live())).toMatchObject({
+      outcome: "completed",
+      decision: { tool: "no_reply" },
+    });
+    expect(tools.calls).toEqual([
+      {
+        turnId: given.turn_id,
+        leaseId: given.lease_id,
+        tool: "read_repository_file",
+        args,
+      },
+    ]);
+  });
+
+  test("a turn given other repository read tools does not go on in the topic's live session", async () => {
+    const { module, seen } = reading("no_reply", { reason: "quiet" });
+    const { runner } = runnerWith(module);
+    await runner.run(own([...CONVERSATION_TURN_REPOSITORY_READ_TOOLS]), live());
+    const first = seen.start;
+    const next = { ...own(), topic_session: "keep" as const };
+    expect(await runner.run(next, live())).toMatchObject({
+      outcome: "completed",
+      decision: { tool: "no_reply" },
+    });
+    expect(seen.start).not.toBe(first);
+    expect(toolsOf(seen)).toEqual([...READS, ...OWN]);
   });
 });
 

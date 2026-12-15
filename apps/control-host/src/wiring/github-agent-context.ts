@@ -1,9 +1,23 @@
+import { createPostgresAgentGitHubStore } from "@werft-ai/db";
 import type {
   AgentGitHubStore,
   AgentStore,
   GitHubAgentContextReader,
   GitHubSettingsStore,
 } from "@werft-ai/platform";
+
+/** The agent's GitHub context over PostgreSQL. */
+export function githubAgentContextOn(
+  db: Parameters<typeof createPostgresAgentGitHubStore>[0],
+  agents: Pick<AgentStore, "get">,
+  githubSettings: Pick<GitHubSettingsStore, "get">,
+): GitHubAgentContextReader {
+  return wireGitHubAgentContext({
+    agents,
+    store: createPostgresAgentGitHubStore(db),
+    githubSettings,
+  });
+}
 
 /**
  * An agent's GitHub context with no session, from the stores its GitHub tab

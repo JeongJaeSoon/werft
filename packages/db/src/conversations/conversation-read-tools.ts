@@ -36,6 +36,7 @@ import { lockedTurnReadDeleted } from "./conversation-turns.ts";
 import { directSourceDeletedAt, servedTitle } from "./deleted-sources.ts";
 import { turnAnswerTexts } from "./input-texts.ts";
 import { dmTaskHere, standaloneTaskOf } from "./standalone-tasks.ts";
+import { recordTurnRepositoryRead } from "./turn-repository-reads.ts";
 
 // What the turn keeps of a spawn_task decision: the model's reading alone.
 const taskDraftOf = (
@@ -291,6 +292,51 @@ export function createPostgresConversationReadToolStore(
           );
         }
       }
+    },
+
+    async channelBinding(turn) {
+      if (turn.place.kind !== "channel" || turn.installationId === null) {
+        return null;
+      }
+      // Bound as the turn was when it was raised, but for what it listens
+      // to: a binding that hears less since is still the agent's channel.
+      // The tables' checks make the rest of it: a revoked row is not
+      // `ready`, a stopped channel is off, a revoked install is not
+      // `verified`, and an install's channel has one row that is not revoked.
+      // Heard as a turn is raised: an active agent in a channel not archived.
+      const [row] = rowsOf<{
+        channel_id: string;
+        external_shared: boolean;
+        external_shared_at: Date | string | null;
+      }>(
+        await db.execute(sql`
+          SELECT b.external_surface_id AS channel_id, b.external_shared,
+            b.external_shared_at
+          FROM surface_bindings b
+          JOIN slack_installations i ON i.id = b.installation_id
+          JOIN agents a ON a.id = b.agent_id
+          JOIN conversations c ON c.id = ${turn.conversationId}::uuid
+          WHERE b.agent_id = ${turn.agentId}::uuid AND b.surface = 'slack'
+            AND b.external_surface_id = ${turn.place.channelId}
+            AND b.installation_id = ${turn.installationId}::uuid
+            AND b.status = 'ready' AND b.mode = 'on'
+            AND b.membership = 'joined'
+            AND i.status = 'verified'
+            AND a.status = 'active' AND c.channel_state = 'active'`),
+      );
+      if (row === undefined) return null;
+      return {
+        channelId: row.channel_id,
+        externalShared: row.external_shared,
+        sharingObservedAt:
+          row.external_shared_at === null
+            ? null
+            : new Date(row.external_shared_at),
+      };
+    },
+
+    recordRepositoryRead(turnId, place) {
+      return recordTurnRepositoryRead(db, { turnId, place });
     },
 
     async closeThreadReads(turnId) {

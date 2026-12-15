@@ -48,6 +48,7 @@ function setup(
       asked.push(question);
       return answer();
     },
+    mark: async () => "allow",
     start: async (question) => {
       started.push(question);
       return start(question);
@@ -156,6 +157,7 @@ describe("refusals", () => {
               credential_hosts: [],
             },
           }),
+          mark: async () => "allow",
           start: async () => ({ bound: true }),
           who: async () => ({ identity: null }),
           ...service,
@@ -194,6 +196,7 @@ describe("the proxy's question whose attempt a token is", () => {
     const handler = createEgressForwardHandler({
       service: {
         answer: never,
+        mark: never,
         start: never,
         who: async (question) => {
           asked.push(question);
@@ -438,6 +441,107 @@ describe("a worker's bind of its token, sent on by the proxy", () => {
         "1",
       ]);
     }
+  });
+});
+
+describe("the proxy's mark of a destination on its own lists", () => {
+  const bearer = randomBytes(24).toString("base64url");
+  const reportToken = randomBytes(24).toString("base64url");
+  const marked = {
+    token: reportToken,
+    host: "registry.example.com",
+    port: 443,
+    client: "::ffff:172.18.0.5",
+    mark: true,
+  };
+  function markHandler(
+    mark: EgressForwardService["mark"],
+    deadlineMs?: number,
+  ) {
+    const asked: Array<Parameters<EgressForwardService["mark"]>[0]> = [];
+    const { logger, records } = recordingLogger();
+    const never = async (): Promise<never> => {
+      throw new Error("not asked");
+    };
+    const handler = createEgressForwardHandler({
+      service: {
+        answer: never,
+        mark: async (question) => {
+          asked.push(question);
+          return mark(question);
+        },
+        start: never,
+        who: never,
+      },
+      logger,
+      token: bearer,
+      ...(deadlineMs === undefined ? {} : { deadlineMs }),
+    });
+    const ask = (body: unknown = marked) =>
+      handler(post(body, `Bearer ${bearer}`));
+    return { ask, asked, records };
+  }
+
+  test("is marked by the token's hash at the peer in one spelling, and answered allow", async () => {
+    const { ask, asked, records } = markHandler(async () => "allow");
+    const response = await ask();
+    expect([response.status, await response.json()]).toEqual([
+      200,
+      { decision: "allow" },
+    ]);
+    expect(asked).toEqual([
+      {
+        tokenHash: hashToken(reportToken),
+        host: "registry.example.com",
+        port: 443,
+        client: address("172.18.0.5"),
+      },
+    ]);
+    expect(records).toEqual([]);
+  });
+
+  test("an attempt fenced out of its session is answered stale", async () => {
+    const { ask } = markHandler(async () => "stale");
+    const response = await ask();
+    expect([response.status, await response.json()]).toEqual([
+      200,
+      { decision: "deny", reason: "stale" },
+    ]);
+  });
+
+  test("a mark that fails or comes late is 503 with retry-after, and its line holds no token", async () => {
+    for (const mark of [
+      async (): Promise<never> => {
+        throw new Error("connection refused");
+      },
+      () => new Promise<never>(() => {}),
+    ]) {
+      const { ask, records } = markHandler(mark, 20);
+      const response = await ask();
+      expect([response.status, response.headers.get("retry-after")]).toEqual([
+        503,
+        "1",
+      ]);
+      await response.body?.cancel();
+      expect(records.map((record) => record.message)).toContain(
+        "Forward mark not written",
+      );
+      expect(JSON.stringify(records)).not.toContain(reportToken);
+    }
+  });
+
+  test("a mark of any other shape is refused, and none is marked", async () => {
+    const { ask, asked } = markHandler(async () => "allow");
+    for (const body of [
+      { ...marked, mark: false },
+      { ...marked, features: ["entry-rules"] },
+      { ...marked, extra: true },
+      { ...marked, client: "worker" },
+      { token: reportToken, client: marked.client, mark: true },
+    ]) {
+      expect((await ask(body)).status).toBe(400);
+    }
+    expect(asked).toEqual([]);
   });
 });
 

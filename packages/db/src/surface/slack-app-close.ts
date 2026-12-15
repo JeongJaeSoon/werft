@@ -1,7 +1,10 @@
 import type { ConversationInputId } from "@werft-ai/contracts";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { revokeInstallationIdentities } from "../access-control/index.ts";
-import { dropUnlistenedBuffer } from "../conversations/index.ts";
+import {
+  dropFollowUpsOfAgent,
+  dropUnlistenedBuffer,
+} from "../conversations/index.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { slackInstallations, slackOutbox, surfaceBindings } from "../schema.ts";
@@ -133,6 +136,12 @@ export async function closeSlackApp(
   }
   if (app.agentId !== null) {
     closed.buffered = await dropUnlistenedBuffer(tx, { agentId: app.agentId });
+    // Its channels are gone with it: a follow-up set there is closed now,
+    // its note with it, not at its time.
+    await dropFollowUpsOfAgent(tx, {
+      workspaceId: app.workspaceId,
+      agentId: app.agentId,
+    });
   }
   return closed;
 }
