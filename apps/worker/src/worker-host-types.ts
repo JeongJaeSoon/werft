@@ -548,8 +548,7 @@ export function answersNoTurnInput(ended: TurnEnded, turn: Turn): boolean {
     ended.inputs.length === 0 &&
     !turn.interrupting &&
     !turn.timedOut &&
-    turn.limit === undefined &&
-    turn.parking === undefined
+    turn.limit === undefined
   );
 }
 
