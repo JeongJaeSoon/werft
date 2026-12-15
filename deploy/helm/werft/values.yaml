@@ -333,7 +333,8 @@ egressProxy:
 # on the worker Pods' nodes (worker.nodeSelector, worker.tolerations), and
 # needs CONVERSATION_RUNTIME_TOKEN in the Secret. Its turns are queued in one
 # api process's memory, so with api.replicas above 1 an operator's turn is
-# refused from the api Pods the runtime is not asking.
+# refused from the api Pods the runtime is not asking. One token is one place:
+# a conversationRuntime.replicas above 1 is refused when the chart renders.
 conversationRuntime:
   enabled: false
   # A stopped runtime lets its running turns end, each until its lease (150s)
