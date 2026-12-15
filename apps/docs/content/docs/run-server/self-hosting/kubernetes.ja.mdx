@@ -88,6 +88,41 @@ api:
 
 未設定でも設置とログインは可能ですが、Slack アプリ作成、Slack・GitHub アカウント連携、コンソールからの GitHub App 作成、[SSO ログイン](/run-server/self-hosting/sso)プロバイダー作成、MCP OAuth 接続・再認証を開始できません。Slack イベント URL はこの値から計算されるため、イベントをコンソールアドレスで受けるなら https origin を指定し、別の公開入口で受けるなら admin が **設定 > 連携 > Slack** の「イベント入口アドレス」にその https アドレスを保存します。設置後に追加・変更した場合は同じ `VERSION` で手順 4 のコマンドを再実行します。
 
+#### 可用性の設定（任意） [#가용성-설정선택]
+
+chart は api の HorizontalPodAutoscaler（HPA）、api と egress proxy の PodDisruptionBudget（PDB）、両 Deployment の zone・ノードへの分散を作成できます。どれも既定ではオフで、オフのままならレンダー結果はこれらの値がなかった chart と同じです。`values-aws.example.yaml` はすべてオンにします。オンにしたときの既定値は次のとおりです。
+
+```yaml
+api:
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 4
+    targetCPUUtilizationPercentage: 70
+  podDisruptionBudget:
+    enabled: true
+    maxUnavailable: 1
+  topologySpread:
+    enabled: true
+egressProxy:
+  podDisruptionBudget:
+    enabled: true
+    maxUnavailable: 1
+  topologySpread:
+    enabled: true
+```
+
+- **api の自動スケール**（`api.autoscaling`）: api Pod の平均 CPU 使用量が `api.resources.requests.cpu`（既定 `250m`）の `targetCPUUtilizationPercentage`% を超えると `maxReplicas` まで増やし、下がると `minReplicas` まで減らします。クラスタに metrics API（metrics-server）が必要です。オンにすると Deployment に `replicas` を書かず HPA が数を決めるため、`api.replicas` は読みません。オンにする最初のアップグレードで api が一時的に 1 個まで減り、HPA が `minReplicas` に戻すことがあるので、空いている時間にオンにします。既定の目標 70% は測定値ではありません。運用中の api CPU を見て調整します。
+- **DB 接続**: api Pod 1 個は DB 接続を最大 15 個開きます。`maxReplicas` が `2` より大きい場合は、増える Pod 数 × 15 を [DB 接続の契約](/run-server/self-hosting/reference/database)の合計に足して `max_connections` と比べます。`maxReplicas: 4` なら 30 個増えます。
+- **PDB**（`podDisruptionBudget`）: ノードの退避（`kubectl drain`）や cluster autoscaler のノード縮小が一度に追い出す Pod を `maxUnavailable` 個（1 以上の整数）までにします。rollout と HPA の縮小は制限しません。egress proxy Pod は停止時に通過中の worker 接続を待たずに切ります。
+- **分散**（`topologySpread`）: Pod を zone（`topology.kubernetes.io/zone`）とノード（`kubernetes.io/hostname`）に均等に置くよう優先するだけです（`ScheduleAnyway`）。分散できなくても Pod は起動します。
+
+値が誤っている場合（整数でない、0、`maxReplicas` が `minReplicas` より小さい、HPA をオンにしたのに `api.resources.requests.cpu` がない）は `helm` のレンダーが失敗します。オン・オフを切り替えるには同じ `VERSION` で手順 4 のコマンドを再実行し、次で確認します。
+
+```bash
+kubectl -n werft get hpa,pdb
+```
+
 ### 4. 設置と rollout [#4-설치와-rollout]
 
 DB・S3・Secret・CNI の準備を確認してから chart を設置します。

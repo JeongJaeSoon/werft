@@ -1765,6 +1765,63 @@ const MUST_FAIL: [string, string[], RegExp][] = [
     ["-f", ciDigests, ...listInstead(workers)],
     error,
   ]),
+  ...(
+    [
+      [
+        "api.autoscaling",
+        "maxReplicas=1",
+        /api\.autoscaling\.maxReplicas \(1\) must not be below minReplicas \(2\)/,
+      ],
+      [
+        "api.autoscaling",
+        "minReplicas=0",
+        /api\.autoscaling\.minReplicas must be a positive integer \(got 0\)/,
+      ],
+      [
+        "api.autoscaling",
+        "targetCPUUtilizationPercentage=1.5",
+        /api\.autoscaling\.targetCPUUtilizationPercentage must be a positive integer \(got 1\.5\)/,
+      ],
+      [
+        "api.autoscaling",
+        "maxReplicas=null",
+        /api\.autoscaling\.maxReplicas must be a positive integer/,
+      ],
+      [
+        "api.podDisruptionBudget",
+        "maxUnavailable=0",
+        /api\.podDisruptionBudget\.maxUnavailable must be a positive integer \(got 0\)/,
+      ],
+      [
+        "egressProxy.podDisruptionBudget",
+        "maxUnavailable=0",
+        /egressProxy\.podDisruptionBudget\.maxUnavailable must be a positive integer \(got 0\)/,
+      ],
+    ] as const
+  ).map(([option, value, error]): [string, string[], RegExp] => [
+    `${option} on with ${value}`,
+    [
+      "-f",
+      ciDigests,
+      "--set",
+      `${option}.enabled=true`,
+      "--set",
+      `${option}.${value}`,
+    ],
+    error,
+  ]),
+  [
+    "api.autoscaling on with no api CPU request",
+    [
+      "-f",
+      ciDigests,
+      "--set",
+      "api.autoscaling.enabled=true",
+      "--set",
+      "api.resources.requests.cpu=null",
+    ],
+    /api\.autoscaling needs api\.resources\.requests\.cpu/,
+  ],
 ];
 
 const awsRender = (...args: string[]) =>
@@ -4265,6 +4322,171 @@ errors.push(
   }
 }
 
+/**
+ * The api's autoscaler, the api and proxy disruption budgets and their
+ * spread. Each value off renders what the chart rendered before it existed;
+ * each one on adds its own object or field to its own workload and nothing
+ * else; the aws example turns all of them on.
+ */
+function checkAvailability(): string[] {
+  const found: string[] = [];
+  const fail = (message: string) => found.push(`availability: ${message}`);
+  const API = "ap-werft-api";
+  const PROXY = "ap-werft-egress-proxy";
+  const OPTIONS: [string, string[]][] = [
+    ["api.autoscaling", [`hpa/${API}`, `no-replicas/${API}`]],
+    ["api.podDisruptionBudget", [`pdb/${API}`]],
+    ["api.topologySpread", [`spread/${API}`]],
+    ["egressProxy.podDisruptionBudget", [`pdb/${PROXY}`]],
+    ["egressProxy.topologySpread", [`spread/${PROXY}`]],
+  ];
+  // Every optional workload on, so a workload the values must not reach renders.
+  const every = [
+    "-f",
+    ciDigests,
+    ...[
+      "worker.prePull.enabled=true",
+      "metrics.enabled=true",
+      "api.metrics.enabled=true",
+      "conversationRuntime.enabled=true",
+    ].flatMap((value) => ["--set", value]),
+  ];
+  const on = (...options: string[]) => [
+    ...every,
+    ...options.flatMap((option) => ["--set", `${option}.enabled=true`]),
+  ];
+  const deployments = (manifests: Manifest[]) =>
+    new Map(
+      manifests
+        .filter((m) => m.kind === "Deployment")
+        .map((m) => [m.metadata.name, m]),
+    );
+  const features = (manifests: Manifest[]) => {
+    const workloads = deployments(manifests);
+    const selectorOf = (name: string) =>
+      JSON.stringify(workloads.get(name)?.spec.selector.matchLabels);
+    const tags: string[] = [];
+    for (const m of manifests) {
+      if (m.kind === "HorizontalPodAutoscaler") {
+        const target = m.spec.scaleTargetRef;
+        if (target.kind !== "Deployment" || !workloads.has(target.name)) {
+          fail(`${m.metadata.name} scales ${JSON.stringify(target)}`);
+        }
+        tags.push(`hpa/${target.name}`);
+      }
+      if (m.kind === "PodDisruptionBudget") {
+        const selected = [...workloads.keys()].filter(
+          (name) =>
+            selectorOf(name) === JSON.stringify(m.spec.selector.matchLabels),
+        );
+        if (selected.length !== 1) {
+          fail(`${m.metadata.name} selects ${JSON.stringify(selected)}`);
+        }
+        tags.push(...selected.map((name) => `pdb/${name}`));
+      }
+    }
+    for (const [name, m] of workloads) {
+      if (!("replicas" in m.spec)) tags.push(`no-replicas/${name}`);
+      const spread = podSpecOf(m).topologySpreadConstraints;
+      if (spread === undefined) continue;
+      tags.push(`spread/${name}`);
+      const want = [
+        "topology.kubernetes.io/zone",
+        "kubernetes.io/hostname",
+      ].map((topologyKey) => ({
+        maxSkew: 1,
+        topologyKey,
+        whenUnsatisfiable: "ScheduleAnyway",
+        labelSelector: { matchLabels: m.spec.selector.matchLabels },
+      }));
+      if (JSON.stringify(spread) !== JSON.stringify(want)) {
+        fail(`${name} spreads by ${JSON.stringify(spread)}`);
+      }
+    }
+    return tags.sort();
+  };
+  const text = (args: string[]) => {
+    const { ok, out } = helmTemplate(args);
+    if (!ok) throw new Error(`helm template ${args.join(" ")} failed:\n${out}`);
+    return out;
+  };
+  const parse = (out: string) =>
+    (Bun.YAML.parse(out) as (Manifest | null)[]).filter(
+      (doc): doc is Manifest => doc !== null,
+    );
+
+  const off = text(every);
+  for (const [option] of OPTIONS) {
+    if (text([...every, "--set", `${option}.enabled=false`]) !== off) {
+      fail(`${option}.enabled=false renders other than the default`);
+    }
+  }
+  const offFeatures = features(parse(off));
+  if (offFeatures.length > 0) fail(`off, the render has ${offFeatures}`);
+  if (deployments(parse(off)).get(API)?.spec.replicas !== 2) {
+    fail("off, the api Deployment does not hold api.replicas");
+  }
+  for (const [option, want] of OPTIONS) {
+    const got = features(render(on(option)));
+    if (JSON.stringify(got) !== JSON.stringify(want.toSorted())) {
+      fail(`${option} alone renders ${got}, not ${want}`);
+    }
+  }
+
+  const all = render(on(...OPTIONS.map(([option]) => option)));
+  const hpa = all.find((m) => m.kind === "HorizontalPodAutoscaler");
+  const scaling = JSON.stringify(hpa?.spec ?? null);
+  const wantScaling = JSON.stringify({
+    scaleTargetRef: { apiVersion: "apps/v1", kind: "Deployment", name: API },
+    minReplicas: 2,
+    maxReplicas: 4,
+    metrics: [
+      {
+        type: "Resource",
+        resource: {
+          name: "cpu",
+          target: { type: "Utilization", averageUtilization: 70 },
+        },
+      },
+    ],
+  });
+  if (scaling !== wantScaling) fail(`the api autoscaler is ${scaling}`);
+  const budgets = all
+    .filter((m) => m.kind === "PodDisruptionBudget")
+    .map((m) => m.spec.maxUnavailable);
+  if (JSON.stringify(budgets) !== "[1,1]") {
+    fail(`the disruption budgets allow ${JSON.stringify(budgets)}`);
+  }
+  // All on, the rest of the render is the render with all off.
+  const stripped = all
+    .filter(
+      (m) =>
+        m.kind !== "HorizontalPodAutoscaler" &&
+        m.kind !== "PodDisruptionBudget",
+    )
+    .map((m) => {
+      if (m.kind !== "Deployment") return m;
+      const copy = structuredClone(m);
+      delete podSpecOf(copy).topologySpreadConstraints;
+      if (copy.metadata.name === API) copy.spec.replicas = 2;
+      return copy;
+    });
+  if (
+    JSON.stringify(sortedDeep(stripped)) !==
+    JSON.stringify(sortedDeep(parse(off)))
+  ) {
+    fail("all on, the render differs by more than their own objects");
+  }
+
+  const aws = features(awsRender());
+  const allTags = OPTIONS.flatMap(([, tags]) => tags).sort();
+  if (JSON.stringify(aws) !== JSON.stringify(allTags)) {
+    fail(`the aws example renders ${aws}, not ${allTags}`);
+  }
+  return found;
+}
+errors.push(...checkAvailability());
+
 // The test dependency examples a chart-only reader applies (examples/): the
 // package carries them, the LocalStack init script is the bundle's, the
 // images are kind's, and the values follow the chart's own defaults.
@@ -4373,5 +4595,5 @@ if (errors.length > 0) {
   process.exit(1);
 }
 console.log(
-  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, worker memory sizing (NOTES, small-node example, node reader off and on); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples`,
+  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, worker memory sizing (NOTES, small-node example, node reader off and on); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on`,
 );

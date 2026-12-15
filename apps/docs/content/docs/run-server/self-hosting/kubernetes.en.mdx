@@ -88,6 +88,41 @@ api:
 
 Install and sign-in work without it, but Slack app creation, Slack/GitHub account linking, console GitHub App creation, [SSO sign-in](/run-server/self-hosting/sso) provider creation, and MCP OAuth connect/re-auth cannot start. Because Slack event URLs are derived from this value, use an https origin if Slack events arrive at the console address, or have an admin save a separate public entrance's https address under **Settings > Integrations > Slack** ("Events entrance URL"). To add or change it later, rerun step 4 with the same `VERSION`.
 
+#### Availability settings (optional) [#가용성-설정선택]
+
+The chart can create a HorizontalPodAutoscaler (HPA) for the api, PodDisruptionBudgets (PDB) for the api and the egress proxy, and zone and node spreading for both Deployments. All are off by default, and while they are off the render is the same as a chart without these values. `values-aws.example.yaml` turns them all on. These are the defaults when on:
+
+```yaml
+api:
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 4
+    targetCPUUtilizationPercentage: 70
+  podDisruptionBudget:
+    enabled: true
+    maxUnavailable: 1
+  topologySpread:
+    enabled: true
+egressProxy:
+  podDisruptionBudget:
+    enabled: true
+    maxUnavailable: 1
+  topologySpread:
+    enabled: true
+```
+
+- **api autoscaling** (`api.autoscaling`): when the api Pods' average CPU use goes above `targetCPUUtilizationPercentage`% of `api.resources.requests.cpu` (default `250m`), the HPA adds Pods up to `maxReplicas`, and removes them down to `minReplicas` when it falls. The cluster needs a metrics API (metrics-server). When on, the Deployment carries no `replicas` and the HPA sets the count, so `api.replicas` is not read. The upgrade that turns it on can drop the api to one Pod until the HPA raises it back to `minReplicas`, so turn it on at a quiet time. The 70% default is not a measured value; tune it from the api's CPU in operation.
+- **Database connections**: each api Pod opens up to 15 database connections. If `maxReplicas` is above `2`, add the extra Pods × 15 to the total in [Database connections](/run-server/self-hosting/reference/database) and compare it with `max_connections`. With `maxReplicas: 4`, that is 30 more.
+- **PDB** (`podDisruptionBudget`): a node drain (`kubectl drain`) or a cluster autoscaler scale-down evicts at most `maxUnavailable` Pods (an integer of 1 or more) at a time. It does not hold back a rollout or an HPA scale-down. An egress proxy Pod going down does not wait for the worker connections through it; they are cut.
+- **Spreading** (`topologySpread`): Pods prefer an even spread over zones (`topology.kubernetes.io/zone`) and nodes (`kubernetes.io/hostname`) (`ScheduleAnyway`). A Pod still starts when it cannot be spread.
+
+A wrong value (not an integer or 0, `maxReplicas` below `minReplicas`, or the HPA on without `api.resources.requests.cpu`) fails the `helm` render. To turn them on or off, rerun step 4 with the same `VERSION`, then check:
+
+```bash
+kubectl -n werft get hpa,pdb
+```
+
 ### 4. Install and roll out [#4-설치와-rollout]
 
 Verify DB, S3, Secret, and CNI readiness, then install the chart.
