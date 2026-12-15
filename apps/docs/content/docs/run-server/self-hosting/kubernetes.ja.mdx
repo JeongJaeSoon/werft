@@ -201,6 +201,7 @@ kubectl -n werft get pods -l app.kubernetes.io/component=worker \
 - **一部の syscall**: Linux の system call と `/proc`・`/sys` の項目をすべて実装しているわけではありません（例: io_uring、eBPF、カーネルモジュール）。これらに依存するツールは失敗するか、動作が変わります。対応範囲は gVisor 文書の syscall 互換表を参照します。
 - **worker 内のツール**: git、パッケージ設置（npm・pip など）、通常のビルドはおおむね動きますが遅くなります。worker イメージにブラウザーはなく、リポジトリ作業が独自の sandbox を使うブラウザーを起動する場合は追加設定が必要になることがあります。Werft は有効時に動かなくなるツールを検知せず、コンソールにも表示しないため、有効にする前にテストクラスターで実際のリポジトリに対してセッションを一度実行します。
 - **ネットワーク隔離**: gVisor はカーネル境界を加えるだけで egress 規則の代わりにはなりません。worker の隔離は引き続き NetworkPolicy を強制する CNI に依存します。
+- **確認範囲**: この値が worker Pod に `runtimeClassName` として載るところまでは Werft のテストで確認しています。実際の `runsc` 上で worker のターンが動くことはまだ実測していないため、有効にした後でセッションを一度実行して確認するという上の案内に従ってください。
 
 ## 確認 [#확인]
 

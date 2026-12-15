@@ -201,6 +201,7 @@ kubectl -n werft get pods -l app.kubernetes.io/component=worker \
 - **일부 syscall**: Linux system call과 `/proc`·`/sys` 항목을 모두 구현하지는 않는다(예: io_uring, eBPF, 커널 모듈). 이런 기능에 기대는 도구는 실패하거나 다르게 동작한다. 지원 범위는 gVisor 문서의 syscall 호환 표를 본다.
 - **worker 안 도구**: git, 패키지 설치(npm·pip 등), 보통 빌드는 대개 동작하지만 느려진다. 브라우저는 worker 이미지에 없으며, 저장소 작업이 자체 sandbox를 쓰는 브라우저를 띄우면 추가 설정이 필요할 수 있다. Werft는 켰을 때 막히는 도구를 감지하거나 콘솔에 알리지 않으므로, 켜기 전에 시험 클러스터에서 실제 저장소로 세션을 한 번 돌려 본다.
 - **네트워크 격리**: gVisor는 커널 경계를 더할 뿐 egress 규칙을 대신하지 않는다. worker 격리는 여전히 NetworkPolicy를 강제하는 CNI에 기댄다.
+- **실측 범위**: 이 값이 worker Pod에 `runtimeClassName`으로 실리는 것까지는 Werft 시험으로 확인했다. 실제 `runsc` 위에서 worker 턴이 도는 것은 아직 실측하지 않았으므로, 켠 뒤 세션 하나를 실행해 확인하라는 위 안내를 따른다.
 
 ## 확인
 

@@ -201,6 +201,7 @@ Known limits:
 - **Some syscalls**: Not every Linux system call or `/proc` and `/sys` entry is implemented (for example io_uring, eBPF, kernel modules). Tools that depend on them fail or behave differently. See the syscall compatibility tables in the gVisor documentation.
 - **Tools in the worker**: git, package installs (npm, pip and so on) and ordinary builds usually work, more slowly. The worker image has no browser; a repository task that starts a browser with its own sandbox may need extra flags. Werft does not detect tools that break when this is on and does not warn in the console, so before turning it on, run a session against a real repository on a test cluster.
 - **Network isolation**: gVisor adds a kernel boundary; it does not replace the egress rules. Worker isolation still depends on a CNI that enforces NetworkPolicy.
+- **Verified scope**: Werft's tests confirm that this value reaches the worker Pod as `runtimeClassName`. A worker turn running on a real `runsc` has not been measured yet, so follow the advice above to run one session after turning it on and check.
 
 ## Verify [#확인]
 
