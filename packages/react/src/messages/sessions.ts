@@ -723,7 +723,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.release.unapplied.credentialUnbound":
     "New settings not applied: a credential they use is not bound to the agent",
   "session.release.unapplied.callerLimited":
-    "New settings not applied: a caller limit keeps who sent a waiting message from them",
+    "New settings not applied: whoever sent a waiting message may not use them",
   "session.release.unapplied.specUnverified":
     "New settings not applied: they could not be verified",
   "session.controls.title": "Session controls",
