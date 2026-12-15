@@ -1029,7 +1029,9 @@ export class WorkerHost {
   }
 
   private async turnLoop(run: AgentRun): Promise<void> {
+    const { nextInputWaitMs } = this.options.timeouts;
     let lastInputAt = performance.now();
+    let exitBlocked = false;
     while (this.stopping === undefined) {
       // Before asking for input, not after: a delivered input the engine is
       // never given would be left for recovery as if it might have run.
@@ -1075,22 +1077,11 @@ export class WorkerHost {
       if (next.input === null) {
         // Nothing will come however long this waits: give the slot back now
         // rather than at the idle timeout.
-        if (next.reason === "BUDGET_EXCEEDED" || next.draining === true) {
+        const spent = next.reason === "BUDGET_EXCEEDED";
+        if (next.draining === true && !spent) {
           // A drain asked for the slot captures as a signalled one does.
-          await (next.reason === "BUDGET_EXCEEDED"
-            ? this.owedCapture.captureOwedWhenQuiet(run, "before_idle_exit")
-            : this.owedCapture.captureOwedAtOnce(run, "gateway"));
+          await this.owedCapture.captureOwedAtOnce(run, "gateway");
           if (this.stopping !== undefined) return;
-        }
-        if (next.reason === "BUDGET_EXCEEDED") {
-          this.stop({
-            kind: "idle",
-            reason:
-              "The session has spent its cost or token budget (BUDGET_EXCEEDED)",
-          });
-          return;
-        }
-        if (next.draining === true) {
           this.stop({
             kind: "idle",
             reason: "The gateway hands this attempt no more input",
@@ -1098,26 +1089,40 @@ export class WorkerHost {
           return;
         }
         const idleFor = performance.now() - lastInputAt;
-        if (idleFor >= this.options.timeouts.idleTimeoutMs) {
+        // A spent budget is an idle exit come early, the background grace
+        // spent with it; once that exit was blocked, the idle clock tries it.
+        if (
+          idleFor >= this.options.timeouts.idleTimeoutMs ||
+          (spent && !exitBlocked)
+        ) {
           const ready = await this.owedCapture.readyToIdleOut(
             run,
-            idleFor - this.options.timeouts.idleTimeoutMs,
+            spent
+              ? Number.POSITIVE_INFINITY
+              : idleFor - this.options.timeouts.idleTimeoutMs,
           );
           if (this.stopping !== undefined) return;
+          if (ready === "exit") {
+            this.stop({
+              kind: "idle",
+              reason: spent
+                ? "The session has spent its cost or token budget (BUDGET_EXCEEDED)"
+                : `No input for ${Math.round((performance.now() - lastInputAt) / 1000)}s`,
+            });
+            return;
+          }
           if (ready === "uncovered") {
             // Tried again one idle timeout on, not on every poll: a capture
             // the workspace refuses costs a full read of it each time.
             lastInputAt = performance.now();
-            continue;
+            exitBlocked = true;
           }
-          if (ready === "wait") continue;
-          this.stop({
-            kind: "idle",
-            reason: `No input for ${Math.round((performance.now() - lastInputAt) / 1000)}s`,
-          });
-          return;
+        } else {
+          await this.owedCapture.captureOwedWhenQuiet(run, "between_turns");
         }
-        await this.owedCapture.captureOwedWhenQuiet(run, "between_turns");
+        // The gateway answers a spent budget at once: the wait its poll
+        // skipped is made here, or a worker that stays would ask in a loop.
+        if (spent) await this.untilStopped(this.sleep(nextInputWaitMs));
         continue;
       }
       this.owedCapture.idleGraceLogged = false;
@@ -1125,6 +1130,7 @@ export class WorkerHost {
       // Idle is counted from the end of the last turn, not its start: a turn
       // longer than the idle timeout must not end the worker on the next poll.
       lastInputAt = performance.now();
+      exitBlocked = false;
     }
   }
 

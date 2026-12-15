@@ -1939,6 +1939,150 @@ describe("WorkerHost the scheduler asks to stop while it owes the last turn a ch
   });
 });
 
+describe("WorkerHost told the budget is spent while it owes the last turn a checkpoint", () => {
+  let root: string;
+
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), "spent-budget-"));
+  });
+
+  afterEach(async () => {
+    await rm(root, { force: true, recursive: true });
+  });
+
+  // Neither clock comes due inside a test: only the budget answer ends these.
+  const NEVER_IDLE = {
+    outsideTurnCheckpoint: { idleBackgroundGraceMs: 60_000 },
+    timeouts: { idleTimeoutMs: 60_000 },
+  };
+
+  test("a spent budget with background work running stops it, captures what it wrote, then goes", async () => {
+    const serverLog = join(root, "server.log");
+    await writeFile(serverLog, "listening\n");
+    const work = loggingServer(serverLog);
+    let snapshot: ReturnType<typeof snapshotPort> | undefined;
+    const { gateway, host, log } = harness(oneTurn, {
+      ...NEVER_IDLE,
+      engines: work.engines,
+      port: (fake) => {
+        snapshot = snapshotPort(fake, root);
+        return snapshot.port;
+      },
+    });
+    gateway.enqueue("start a dev server and leave it");
+    const loop = host.runLoop();
+    await eventually(() => gateway.finalized.length === 1);
+    // Written after the turn's own capture, which the running server refused.
+    await appendFile(serverLog, "GET / 200\n");
+
+    gateway.overBudget = true;
+    const summary = await loop;
+
+    expect(summary.outcome).toBe("idle");
+    expect(summary.reason).toContain("BUDGET_EXCEEDED");
+    expect(work.signals).toEqual([["SIGTERM", [4243]]]);
+    expect(log).toContain("worker.idle.background_stopped");
+    expect(snapshot?.captures).toEqual([
+      { status: "rejected", kind: "turn_end" },
+      { status: "ready", kind: "before_idle_exit" },
+    ]);
+    expect(
+      gateway.checkpointCommits.map((commit) => [
+        commit.turn_id,
+        commit.checkpoint.revision,
+      ]),
+    ).toEqual([["1", 0]]);
+    // The checkpoint holds the server's writes, its last one at the stop too.
+    expect(snapshot?.snapshots.get(0)).toEqual({
+      "server.log": "listening\nGET / 200\nstopped\n",
+    });
+    expect(gateway.calls.lastIndexOf("commitCheckpoint")).toBeLessThan(
+      gateway.calls.indexOf("release"),
+    );
+  });
+
+  test("a spent budget whose capture fails keeps the worker, which asks for input no faster than a poll waits and tries again at the idle timeout, until one lands and it goes", async () => {
+    const pace = { idleTimeoutMs: 200, nextInputWaitMs: 50 };
+    const work = loggingServer(join(root, "server.log"));
+    const { captures, gateway, host, log } = harness(oneTurn, {
+      engines: work.engines,
+      failures: [REFUSED],
+      outsideTurnCheckpoint: NEVER_IDLE.outsideTurnCheckpoint,
+      timeouts: pace,
+    });
+    gateway.enqueue("start a dev server and leave it");
+    const loop = host.runLoop();
+    await eventually(() => gateway.finalized.length === 1);
+
+    gateway.overBudget = true;
+    await eventually(() => log.includes("worker.idle.stop_blocked"), 2_000);
+    expect(log).not.toContain("worker.stopping");
+    expect(gateway.releases).toEqual([]);
+    const blockedAt = gateway.calls.length;
+    const summary = await loop;
+
+    expect(summary.outcome).toBe("idle");
+    expect(summary.reason).toContain("BUDGET_EXCEEDED");
+    expect(captures).toEqual([
+      { status: "rejected", kind: "turn_end" },
+      { status: "ready", kind: "before_idle_exit" },
+      { status: "ready", kind: "before_idle_exit" },
+    ]);
+    expect(gateway.checkpointCommits.map((commit) => commit.turn_id)).toEqual([
+      "1",
+    ]);
+    expect(
+      log.filter((event) => event === "worker.idle.stop_blocked"),
+    ).toHaveLength(1);
+    // The gateway answers a spent budget at once, without the poll's wait.
+    expect(
+      gateway.calls.slice(blockedAt).filter((call) => call === "nextInput")
+        .length,
+    ).toBeLessThanOrEqual(
+      Math.ceil(pace.idleTimeoutMs / pace.nextInputWaitMs) + 2,
+    );
+  });
+
+  test("a spent budget with afterIdleGrace wait puts the exit off until the work ends and stops nothing", async () => {
+    const signals: string[] = [];
+    let alive = [4243];
+    const engines: EngineExitWatch = {
+      descendants: async () => alive,
+      commands: async () => ["node"],
+      signal: (_pids, signal) => {
+        signals.push(signal);
+      },
+      exited: async () => true,
+      running: [],
+      kill() {},
+    };
+    const { gateway, host, log } = harness(oneTurn, {
+      engines,
+      outsideTurnCheckpoint: {
+        idleBackgroundGraceMs: 60_000,
+        afterIdleGrace: "wait",
+      },
+      timeouts: NEVER_IDLE.timeouts,
+    });
+    gateway.enqueue("start a dev server and leave it");
+    const loop = host.runLoop();
+    await eventually(() => gateway.finalized.length === 1);
+
+    gateway.overBudget = true;
+    await eventually(() => log.includes("worker.idle.background_grace"), 2_000);
+    expect(log).not.toContain("worker.stopping");
+    alive = [];
+    const summary = await loop;
+
+    expect(summary.outcome).toBe("idle");
+    expect(summary.reason).toContain("BUDGET_EXCEEDED");
+    expect(signals).toEqual([]);
+    expect(gateway.checkpointCommits.map((commit) => commit.turn_id)).toEqual([
+      "1",
+    ]);
+  });
+});
+
 describe("WorkerHost holding a publish one stage of which fails", () => {
   test("an upload the store fails is retried in the lease on the backoff, and the next input stays queued until it lands", async () => {
     const objects = createMemoryCheckpointObjectStore();
