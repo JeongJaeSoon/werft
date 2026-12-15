@@ -51,6 +51,7 @@ import {
   slackPublicUrlsOf,
 } from "./chat-slack.ts";
 import { slackTaskProposalStarter } from "./slack-proposal-start.ts";
+import { slackRoutinePauser } from "./slack-routine-pause.ts";
 import { type Param, slackConnectUrl } from "./slack-shared.ts";
 
 /**
@@ -437,6 +438,7 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
     sessions: deps.sessions,
     tasks: deps.tasks,
     proposals: slackTaskProposalStarter({ ...deps, links }),
+    routines: slackRoutinePauser({ ...deps, links }),
     slack: deps.botApi,
     botToken: async (workspaceId, slackAppId) =>
       slackBotToken(secrets(), workspaceId, slackAppId),

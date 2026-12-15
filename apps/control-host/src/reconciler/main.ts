@@ -34,6 +34,7 @@ import {
   unknownBudgetByAccount,
 } from "@werft-ai/db";
 import { SEQUENTIAL_ROLE_POOL_MAX } from "@werft-ai/db/pool";
+import type { StructuredLogger } from "@werft-ai/observability";
 import {
   expireTaskProposals,
   INTERRUPT_RECEIPT_DEADLINE_MS,
@@ -104,77 +105,94 @@ export async function main(
     "reconciler",
     databaseUrl,
     logger,
-    async ({ db }) => {
-      const dryRun = await passDryRun(db, logger, options.dryRun === true);
-      await reconcileOnce(db, environment, logger, dryRun);
-      // Before the ledger's pass, so a call it settles is not first logged
-      // as expired unsettled.
-      await runEndedAttemptExchangeSettle({
-        dryRun,
-        logger,
-        settle: (options) => settleEndedAttemptExchanges(db, options),
-      });
-      await runJudgmentExchangeSettle({
-        dryRun,
-        logger,
-        settle: (options) => settleExpiredJudgmentExchanges(db, options),
-      });
-      await runProviderExchangeReconciler({
-        dryRun,
-        logger,
-        reconcile: (options) => reconcileProviderExchanges(db, options),
-      });
-      const conversationCalls = createPostgresConversationCalls(db);
-      await runConversationCallReconciler({
-        dryRun,
-        logger,
-        releaseExpired: (options) => conversationCalls.releaseExpired(options),
-        timeOutStale: (options) => conversationCalls.timeOutStale(options),
-        markUnknown: (options) => conversationCalls.markUnknown(options),
-        unknownByAgent: (options) => conversationCalls.unknownByAgent(options),
-      });
-      await runDeadUnknownBudgetSettle({
-        dryRun,
-        logger,
-        settle: settleDeadUnknownIn(db),
-      });
-      await runUnknownBudgetReport({
-        logger,
-        unknownByAccount: (limit) => unknownBudgetByAccount(db, limit),
-      });
-      await runTaskProposalExpiry({
-        logger,
-        dryRun,
-        closedPerPass: () =>
-          installationConfigOf(db, logger).get(
-            "task_proposals_closed_per_pass",
-          ),
-        expire: (options) =>
-          expireTaskProposals({
-            ...options,
-            store: createPostgresTaskProposalStore(db),
-            messages: createPostgresTaskProposalMessages(db),
-          }),
-      });
-      // Last: it may spend its whole budget on one large object.
-      await runSessionForkCopy({
-        logger,
-        dryRun,
-        ...sessionForkCopyOver(db, environment, logger),
-      });
-    },
+    ({ db }) =>
+      reconcilerPass(db, environment, logger, options.dryRun === true),
     { max: SEQUENTIAL_ROLE_POOL_MAX },
   );
 }
 
 /**
+ * Every step of one pass on `db`. A setting a step needs that cannot be read
+ * skips only that step; the others run, and the pass then fails.
+ */
+export async function reconcilerPass(
+  db: NodePgDatabase<typeof schema>,
+  environment: NodeJS.ProcessEnv,
+  logger: StructuredLogger,
+  forcedDryRun: boolean,
+): Promise<void> {
+  const dryRun = await passDryRun(db, logger, forcedDryRun);
+  const unread: { error?: InstallationConfigUnavailableError } = {};
+  await reconcileOnce(db, environment, logger, dryRun, (error) => {
+    unread.error = error;
+  });
+  // Before the ledger's pass, so a call it settles is not first logged
+  // as expired unsettled.
+  await runEndedAttemptExchangeSettle({
+    dryRun,
+    logger,
+    settle: (options) => settleEndedAttemptExchanges(db, options),
+  });
+  await runJudgmentExchangeSettle({
+    dryRun,
+    logger,
+    settle: (options) => settleExpiredJudgmentExchanges(db, options),
+  });
+  await runProviderExchangeReconciler({
+    dryRun,
+    logger,
+    reconcile: (options) => reconcileProviderExchanges(db, options),
+  });
+  const conversationCalls = createPostgresConversationCalls(db);
+  await runConversationCallReconciler({
+    dryRun,
+    logger,
+    releaseExpired: (options) => conversationCalls.releaseExpired(options),
+    timeOutStale: (options) => conversationCalls.timeOutStale(options),
+    markUnknown: (options) => conversationCalls.markUnknown(options),
+    unknownByAgent: (options) => conversationCalls.unknownByAgent(options),
+  });
+  await runDeadUnknownBudgetSettle({
+    dryRun,
+    logger,
+    settle: settleDeadUnknownIn(db),
+  });
+  await runUnknownBudgetReport({
+    logger,
+    unknownByAccount: (limit) => unknownBudgetByAccount(db, limit),
+  });
+  await runTaskProposalExpiry({
+    logger,
+    dryRun,
+    closedPerPass: () =>
+      installationConfigOf(db, logger).get("task_proposals_closed_per_pass"),
+    expire: (options) =>
+      expireTaskProposals({
+        ...options,
+        store: createPostgresTaskProposalStore(db),
+        messages: createPostgresTaskProposalMessages(db),
+      }),
+  });
+  // Last: it may spend its whole budget on one large object.
+  await runSessionForkCopy({
+    logger,
+    dryRun,
+    ...sessionForkCopyOver(db, environment, logger),
+  });
+  // After every step that could still run: the loop counts the pass failed.
+  if (unread.error !== undefined) throw unread.error;
+}
+
+/**
  * The pass's cleanup of sessions long unused, by the period the installation
  * saved, read once a pass. A pass that cannot read it skips the step: it
- * tells, lets go and deletes nothing, and writes no summary line.
+ * tells, lets go and deletes nothing, writes no summary line, and hands the
+ * error to `onUnread` so the pass can fail once its other steps ran.
  */
 export function sessionCleanupStep(
   db: Database,
   logger: Pick<ReconcilerLogger, "warn">,
+  onUnread: (error: InstallationConfigUnavailableError) => void,
 ): () => Promise<SessionCleanupApplied | null> {
   return async () => {
     let periodDays: number;
@@ -184,6 +202,7 @@ export function sessionCleanupStep(
       );
     } catch (error) {
       if (!(error instanceof InstallationConfigUnavailableError)) throw error;
+      onUnread(error);
       logger.warn(
         "Inactive session cleanup skipped: its setting cannot be read",
         {
@@ -207,6 +226,8 @@ export function reconcileOnce(
   environment: NodeJS.ProcessEnv,
   logger: ReconcilerLogger,
   dryRun: boolean,
+  onSettingUnread: (error: InstallationConfigUnavailableError) => void = () =>
+    undefined,
 ): Promise<ReconcilerRun> {
   const diskBytes = judgmentBufferDiskBytesFromEnv(environment);
   return runReconciler({
@@ -262,7 +283,7 @@ export function reconcileOnce(
     syncHandOffClosing: (options) => syncHandOffClosing(db, options),
     applyTaskTimeRules: (limit) =>
       createPostgresTaskCloses(db).applyTimeRules(limit),
-    applySessionCleanup: sessionCleanupStep(db, logger),
+    applySessionCleanup: sessionCleanupStep(db, logger, onSettingUnread),
     reconcileOwnership: (options) => reconcileAgentOwnership(db, options),
     projectToolCalls: () =>
       projectToolCalls(db, {
