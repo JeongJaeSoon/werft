@@ -40,7 +40,7 @@ export const agentReleasesKo = {
   "agent.rollback.title": "{release}(으)로 되돌릴까요?",
   "agent.turnOn.title": "{release}을(를) 켤까요?",
   "agent.rollback.content":
-    "새 세션이 이 릴리스의 모델·지시·도구로 시작합니다.",
+    "새 세션은 바로, 진행 중인 세션은 다음 턴부터 이 릴리스의 모델·지시·도구를 씁니다.",
   "agent.rollback.settingsKept": "저장소와 GitHub 설정은 지금 그대로입니다.",
   "agent.rollback.mayRefuse":
     "연결이 꺼졌거나 그 모델이 연결에서 빠졌거나, 자격 증명이 연결되지 않았으면 거절되고 지금 설정이 유지됩니다.",
@@ -145,7 +145,7 @@ export const agentReleasesEn: Record<keyof typeof agentReleasesKo, string> = {
   "agent.rollback.title": "Roll back to {release}?",
   "agent.turnOn.title": "Turn on {release}?",
   "agent.rollback.content":
-    "New sessions start with this release's model, instructions and tools.",
+    "New sessions use this release's model, instructions and tools at once, and sessions under way from their next turn.",
   "agent.rollback.settingsKept":
     "Repository and GitHub settings stay as they are now.",
   "agent.rollback.mayRefuse":
@@ -251,7 +251,7 @@ export const agentReleasesJa: Record<keyof typeof agentReleasesKo, string> = {
   "agent.rollback.title": "{release}に戻しますか？",
   "agent.turnOn.title": "{release}を有効にしますか？",
   "agent.rollback.content":
-    "新しいセッションは、このリリースのモデル・指示・ツールで始まります。",
+    "新しいセッションはすぐに、進行中のセッションは次のターンから、このリリースのモデル・指示・ツールを使います。",
   "agent.rollback.settingsKept": "リポジトリと GitHub の設定は現在のままです。",
   "agent.rollback.mayRefuse":
     "接続が無効、モデルが接続から外れた、または資格情報が未接続の場合は拒否され、現在の設定が維持されます。",

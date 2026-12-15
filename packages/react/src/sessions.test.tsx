@@ -849,6 +849,18 @@ describe("useSessionEvents", () => {
         ],
         [h.keys.detail],
       ],
+      [
+        [
+          "system",
+          {
+            type: "system",
+            subtype: "agent_release_changed",
+            from: "sha256:earlier",
+            to: "sha256:active",
+          },
+        ],
+        [h.keys.detail],
+      ],
     ] as const;
     let seen = 0;
     for (const [event, keys] of expected) {

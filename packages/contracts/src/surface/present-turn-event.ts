@@ -55,6 +55,7 @@ export type TurnEventMessageKey =
   | "session.event.workerOwnershipLost"
   | "session.event.workerGone"
   | "session.event.modelMigrated"
+  | "session.event.agentReleaseChanged"
   | "session.event.workerImageReplaced"
   | "session.event.checkpointRestoreFallback"
   | "session.event.workspacePathsNotRestored"
@@ -350,6 +351,17 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
             to: clip(data.to),
           }),
         ],
+      };
+    }
+    // The release ids it carries name nothing to a reader.
+    if (
+      data.subtype === "agent_release_changed" &&
+      typeof data.from === "string" &&
+      typeof data.to === "string"
+    ) {
+      return {
+        label,
+        summary: [message("session.event.agentReleaseChanged")],
       };
     }
     if (

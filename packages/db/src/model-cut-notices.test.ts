@@ -1086,6 +1086,12 @@ describe("a session stopped at a claim because its model left the list", () => {
     expect(text).toContain(
       "워크스페이스 설정 > 에이전트 연결 > 모델 연결에서 그 모델을 다시 켠 뒤, 메시지를 한 번 더 보내야 기다리던 메시지부터 이어서 돌아요",
     );
+    // The agent saved on another model goes on in the same session.
+    expect(
+      text.endsWith(
+        "에이전트의 모델을 다른 모델로 바꿔 저장했을 때도 메시지를 한 번 더 보내면 새 모델로 이어서 돌아요.",
+      ),
+    ).toBe(true);
     expect(row?.dedupeKey).toBe(
       `model-not-allowed:${w.workspaceId}:${w.sessionId}:${link}:41`,
     );
