@@ -1285,4 +1285,22 @@ describe("the claim's bound egress report token on git's own calls", () => {
       server.stop(true);
     }
   });
+
+  test("a call that stays on this machine carries none: what it runs reads the proxy as the host set it", async () => {
+    const bound = reportToken();
+    process.env.http_proxy = "http://127.0.0.1:9";
+    // A hook in a repository the engine wrote could read the same variables.
+    const result = await runGit(["proxy-seen"], {
+      cwd: root,
+      egressReportToken: bound,
+      network: null,
+      overrides: [["alias.proxy-seen", "!printenv http_proxy"]],
+      redact: (text) => text,
+      signal: new AbortController().signal,
+    });
+    expect(result.code).toBe(0);
+    // Compared, never shown: a failure prints no token.
+    expect(result.stdout.includes(bound)).toBe(false);
+    expect(result.stdout.trim() === "http://127.0.0.1:9").toBe(true);
+  });
 });

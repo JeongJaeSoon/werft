@@ -684,6 +684,33 @@ describe("an unnamed line's source, by a peer address it never carries", () => {
     clock += 1;
     expect((await sourceFor(workers, peer))?.source).toBe("unknown");
   });
+
+  test("the window is ten minutes", () => {
+    expect(WORKER_ADDRESS_MS).toBe(600_000);
+  });
+
+  test("worker up to 599,999 ms after the bind; unknown at 600,000 ms and after", () => {
+    for (const [after, source] of [
+      [599_999, "worker"],
+      [600_000, "unknown"],
+      [660_000, "unknown"],
+    ] as const) {
+      clock = 0;
+      const workers = createWorkerAddresses(() => clock);
+      workers.vouch(peer);
+      clock = after;
+      expect([after, workers.sourceOf(peer)]).toEqual([after, source]);
+    }
+  });
+
+  test("a bind from a second peer keeps the first a worker's", () => {
+    const workers = createWorkerAddresses(() => clock);
+    workers.vouch(peer);
+    clock += 60_000;
+    workers.vouch("10.0.3.3");
+    expect(workers.sourceOf(peer)).toBe("worker");
+    expect(workers.sourceOf("10.0.3.3")).toBe("worker");
+  });
 });
 
 describe("the line's deadline", () => {

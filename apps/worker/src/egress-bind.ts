@@ -35,25 +35,31 @@ export type EgressBindOutcome =
   | { bound: true }
   | { bound: false; reason: string };
 
+/** Binds a claim's token; `skipped` is told of a claim that carried none. */
+export type EgressBind = {
+  (token: string): Promise<EgressBindOutcome>;
+  skipped?: () => void;
+};
+
 /**
  * `bind`, and the token it bound last, for the worker's own git: none once a
- * later bind fails, so a claim the proxy did not bind is fetched without it.
+ * later claim's bind fails or is skipped, so a claim the proxy did not bind
+ * is fetched without it.
  */
-export function rememberingBound(
-  bind: (token: string) => Promise<EgressBindOutcome>,
-): {
-  bind: (token: string) => Promise<EgressBindOutcome>;
+export function rememberingBound(bind: EgressBind): {
+  bind: EgressBind;
   bound: () => string | undefined;
 } {
   let bound: string | undefined;
-  return {
-    bind: async (token) => {
-      const outcome = await bind(token);
-      bound = outcome.bound ? token : undefined;
-      return outcome;
-    },
-    bound: () => bound,
+  const remembering: EgressBind = async (token) => {
+    const outcome = await bind(token);
+    bound = outcome.bound ? token : undefined;
+    return outcome;
   };
+  remembering.skipped = () => {
+    bound = undefined;
+  };
+  return { bind: remembering, bound: () => bound };
 }
 
 /** Sends one bind and answers the proxy's status; throws when none came. */
@@ -169,11 +175,15 @@ export type EgressBindWarn = (
  */
 export async function claimWithBoundToken(
   claim: BootstrapClaimResponse,
-  bind: (token: string) => Promise<EgressBindOutcome>,
+  bind: EgressBind,
   warn: EgressBindWarn,
 ): Promise<BootstrapClaimResponse> {
   const token = claim.egress_report?.token;
-  if (token === undefined) return claim;
+  if (token === undefined) {
+    // An earlier claim's token would name its attempt, not this one.
+    bind.skipped?.();
+    return claim;
+  }
   const outcome = await bind(token);
   if (outcome.bound) return claim;
   // The reason only: the token and the addresses stay out of the logs.
