@@ -411,6 +411,8 @@ function stage(
     notice: options.notice ?? ({ ts: "1792800000.000100" } as RoutineRunNotice),
     runs: [] as RoutineRunRecord[],
     turns: [] as TurnStatus[],
+    /** A budget refused a model call of the run's turns. */
+    budgetRefused: false,
     noticed: [] as string[],
     reserved: [] as SessionLinkReservation[],
     links: [] as SessionLinkRecord[],
@@ -524,15 +526,22 @@ function stage(
         Object.assign(run, session);
         return { ...run };
       },
-      finishRun: async (runId, state) => {
+      finishRun: async (
+        runId: string,
+        state: "ended" | "failed",
+        reason: RoutineSkipReason | null = null,
+      ) => {
         const run = world.runs.find((r) => r.id === runId);
         if (run === undefined || run.state !== "open") throw new Error("run");
         run.state = state;
+        run.reason = reason;
         run.endedAt = world.nowMs;
         routine.consecutiveMisses =
           state === "ended" ? 0 : routine.consecutiveMisses + 1;
         return { ...run };
       },
+      runBudgetRefused: async (run) =>
+        run.sessionId !== null && world.budgetRefused,
     },
     placeOf: async () =>
       world.block === null
@@ -861,12 +870,24 @@ describe("runRoutinePass", () => {
     expect(world.opened.length).toBe(2);
   });
 
-  test("a run whose turn failed is recorded failed", async () => {
+  test("a run whose turn failed is recorded failed, for that reason", async () => {
     const { world, pass } = stage();
     await pass();
     world.turns = ["failed"];
     expect(await pass()).toEqual({ ...NOTHING, failed: 1 });
-    expect(world.runs[0]?.state).toBe("failed");
+    expect(world.runs).toMatchObject([{ state: "failed", reason: "failed" }]);
+  });
+
+  test("a run whose session ended on a budget's refusal of its model call is failed as budget_refused, not without a reason, and counts a miss", async () => {
+    const { world, pass } = stage();
+    await pass();
+    world.turns = ["failed"];
+    world.budgetRefused = true;
+    expect(await pass()).toEqual({ ...NOTHING, failed: 1 });
+    expect(world.runs).toMatchObject([
+      { state: "failed", reason: "budget_refused" },
+    ]);
+    expect(world.routine.consecutiveMisses).toBe(1);
   });
 
   test("after the server was down no run starts: one record, no line, no session", async () => {
@@ -888,11 +909,23 @@ describe("runRoutinePass", () => {
       },
     });
     expect(await pass()).toEqual({ ...NOTHING, opened: 1, failed: 1 });
-    expect(world.runs[0]?.state).toBe("failed");
+    expect(world.runs).toMatchObject([{ state: "failed", reason: "failed" }]);
     expect(world.dropped.length).toBe(1);
     expect(world.links).toEqual([]);
     expect(await pass()).toEqual(NOTHING);
     expect(world.opened.length).toBe(1);
+  });
+
+  test("a session the service refuses for its budget: the run is failed as budget_refused", async () => {
+    const { world, pass } = stage({
+      open: () => {
+        throw new SessionServiceError("BUDGET_EXCEEDED", "spent");
+      },
+    });
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1, failed: 1 });
+    expect(world.runs).toMatchObject([
+      { state: "failed", reason: "budget_refused" },
+    ]);
   });
 
   test("a refusal that waiting may clear leaves the run open for the next pass", async () => {
@@ -914,6 +947,7 @@ describe("runRoutinePass", () => {
   test("a line that never arrives fails the run, and queues no try", async () => {
     const lost = stage({ notice: "lost" });
     expect(await lost.pass()).toEqual({ ...NOTHING, opened: 1, failed: 1 });
+    expect(lost.world.runs).toMatchObject([{ reason: "failed" }]);
     expect(lost.world.opened).toEqual([]);
     expect(lost.world.tries).toEqual([]);
   });
@@ -1419,16 +1453,17 @@ describe("runRoutinePass", () => {
     const [first] = world.tries;
     if (first !== undefined) first.state = "no_decision";
     expect(await pass()).toEqual({ ...NOTHING, failed: 1 });
-    expect(world.runs[0]?.state).toBe("failed");
+    expect(world.runs).toMatchObject([{ state: "failed", reason: "failed" }]);
     expect(world.opened).toEqual([]);
   });
 
-  test("a routine stopped, or in the way, after its run opened and before its session: the run is failed with no session", async () => {
+  test("a routine stopped, or in the way, after its run opened and before its session: the run is failed with no session, as failed or for what is in the way", async () => {
     const stopped = stage({ notice: "pending" });
     await stopped.pass();
     stopped.world.routine.state = "paused";
     stopped.world.notice = { ts: "1792800000.000100" };
     expect(await stopped.pass()).toEqual({ ...NOTHING, failed: 1 });
+    expect(stopped.world.runs).toMatchObject([{ reason: "failed" }]);
     expect(stopped.world.opened).toEqual([]);
 
     const blocked = stage({ notice: "pending" });
@@ -1436,6 +1471,7 @@ describe("runRoutinePass", () => {
     blocked.world.block = "agent_stopped";
     blocked.world.notice = { ts: "1792800000.000100" };
     expect(await blocked.pass()).toEqual({ ...NOTHING, failed: 1 });
+    expect(blocked.world.runs).toMatchObject([{ reason: "agent_stopped" }]);
     expect(blocked.world.opened).toEqual([]);
     expect(blocked.world.noticed.length).toBe(1);
   });

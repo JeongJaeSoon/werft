@@ -148,6 +148,9 @@ function stampOf(
     config.stopTimeoutSeconds,
     limits,
     config.ephemeralStorageBytes,
+    // Only when set, so turning it on replaces running Pods while an
+    // install without it keeps the stamps its Pods already carry.
+    ...(config.runtimeClassName === null ? [] : [config.runtimeClassName]),
   ]);
 }
 
@@ -340,6 +343,9 @@ export function podFor(
         ? {}
         : { nodeSelector: config.nodeSelector }),
       restartPolicy: "Never",
+      ...(config.runtimeClassName === null
+        ? {}
+        : { runtimeClassName: config.runtimeClassName }),
       securityContext: {
         fsGroup: gid,
         runAsGroup: gid,
