@@ -126,7 +126,7 @@ When the IdP's proven email matches a werft account's email, signing in once lin
 - Call `POST /v1/auth/me/login-methods/{provider_id}/link/start` and sign in at the IdP to link that provider account even if the email differs (the provider's allowed domains and **Verified email** rules still apply).
 - Linking and unlinking work only within 10 minutes of signing in (sign in again if expired). Each provider account links to one user, and each user links at most one account per provider.
 - You cannot unlink your last usable sign-in method (disabled providers do not count). Unlinking ends all sessions created with that method.
-- Unlinking your password deletes it and you cannot set one again yourself (an operator can restore an admin's password with `reset-password` in [Recover sign-in](/run-server/self-hosting/recover-sign-in)).
+- Unlinking your password deletes it and you cannot set one again yourself (an operator can restore an admin's password with `reset-password` in [Recover sign-in](/run-server/self-hosting/recover#2-로그인-복구-sso-장애)).
 
 ### 9. Move from environment-variable Google sign-in [#9-환경-변수-google-로그인에서-옮기기]
 
@@ -144,7 +144,7 @@ Enabling a provider with the same issuer (`https://accounts.google.com`) matches
 
 To require everyone to use an OIDC provider, open **Settings > Workspace > Login**, scroll to **Danger zone**, and choose **Close** under **Close password sign-in**. Even while closed, one **emergency admin** retains password sign-in in case providers fail.
 
-The emergency admin is one active user with a password whose oldest active membership has the admin role. On a new installation this starts as the first admin; choose **Change** next to **Emergency admin** to pick another admin with membership in this workspace (it cannot be left empty). The designated emergency admin cannot be disabled, demoted from admin, or have their password unlinked (`409`, `emergency_admin`)—switch the emergency admin first (if no other admin has a password, issue one via `reset-password` in [Recover sign-in](/run-server/self-hosting/recover-sign-in)).
+The emergency admin is one active user with a password whose oldest active membership has the admin role. On a new installation this starts as the first admin; choose **Change** next to **Emergency admin** to pick another admin with membership in this workspace (it cannot be left empty). The designated emergency admin cannot be disabled, demoted from admin, or have their password unlinked (`409`, `emergency_admin`)—switch the emergency admin first (if no other admin has a password, issue one via `reset-password` in [Recover sign-in](/run-server/self-hosting/recover#2-로그인-복구-sso-장애)).
 
 Closing password sign-in requires all three conditions below (otherwise the button is disabled and shows the reason).
 
@@ -190,7 +190,7 @@ Expected response: `{"password":"on","providers":[{"id":"<provider-id>","display
 - **Link/unlink API `403` (`session_too_old`)**: More than 10 minutes elapsed since sign-in. Sign in again and retry.
 - **Rejected when returning from IdP**: The console was opened under a host different from `CONSOLE_ORIGIN`, breaking the cookie. Open it at `CONSOLE_ORIGIN`.
 
-All reason codes are listed in [SSO provider values and reason codes](/run-server/self-hosting/reference/sso-providers). If everyone is locked out, follow [Recover sign-in](/run-server/self-hosting/recover-sign-in).
+All reason codes are listed in [SSO provider values and reason codes](/run-server/self-hosting/reference/sso-providers). If everyone is locked out, follow [Recover sign-in](/run-server/self-hosting/recover#2-로그인-복구-sso-장애).
 
 ## Roll back [#되돌리기]
 
@@ -211,4 +211,4 @@ All reason codes are listed in [SSO provider values and reason codes](/run-serve
 
 ## Next steps [#다음에-읽을-곳]
 
-[SSO provider values and reason codes](/run-server/self-hosting/reference/sso-providers), [Recover sign-in](/run-server/self-hosting/recover-sign-in), [Create the first admin and issue user keys](/run-server/self-hosting/users-and-keys).
+[SSO provider values and reason codes](/run-server/self-hosting/reference/sso-providers), [Recover sign-in](/run-server/self-hosting/recover#2-로그인-복구-sso-장애), [Create the first admin and issue user keys](/run-server/self-hosting/users-and-keys).

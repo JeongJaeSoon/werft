@@ -1,0 +1,83 @@
+---
+title: "Docker ホスト保守"
+description: "単一サーバー Docker ホストの既存 workspace を移行するか、worker ネットワークアドレスプールを拡張する"
+pageId: "P19"
+docType: "作業"
+audience: "Docker 運用者"
+outcome: "単一サーバー Docker ホストの既存 workspace を移行するか、worker ネットワークアドレスプールを拡張する"
+---
+
+## 作業内容 [#무엇을-하게-되나]
+
+Docker 運用者が、単一サーバーホスト上で旧 quota 設定のまま作成された workspace volume を原本保持のまま現在の quota 契約へ移行するか、Docker daemon の worker ネットワークアドレスプールを他設置・LAN・VPN と衝突しないよう拡張します。
+
+## 準備 [#준비물]
+
+- **workspace 移行**: 対象 volume を掴むコンテナがないこと（停止中コンテナ含む、実行中なら先に terminate）。セッションが `closed` でなく未完了の回収 claim がないこと、quota preflight（`verifyWorkspaceQuota`）が通ることが必要です。helper イメージは digest 固定で daemon に事前 pull しておきます（既定 `DEFAULT_MIGRATION_HELPER_IMAGE`、`--helper-image` または `EXECUTION_WORKSPACE_MIGRATION_IMAGE` で変更）。
+- **アドレスプール拡張**: Docker daemon 管理権限、保守時間、同一ホスト上の全 compose project と合意した非重複 CIDR、各設置の `EXECUTION_INSTALLATION_ID` と `EXECUTION_SLOT_LIMIT` の一覧。
+
+## 手順 [#단계]
+
+### 1. 既存 workspace の移行 [#1-기존-workspace-이전]
+
+1. 既定の helper イメージを digest 指定で事前に pull します。
+
+```bash
+docker pull busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662
+```
+
+2. この設置の status と project label で確認した scheduler コンテナ内で移行コマンドを実行します。
+
+```bash
+SCHEDULER_CONTAINER='<this-installation-scheduler-container-id>'
+docker exec "$SCHEDULER_CONTAINER" \
+  bun run apps/control-host/src/scheduler/migrate-workspace.ts <session-id>
+```
+
+コマンドは scheduler pass lock を取得し、次の順で実行します。
+
+1. 現在の quota 契約で新 volume を作成し、`werft.migration-source` と `werft.migration-source-created-at` label を付与します。
+2. 停止状態の pin コンテナ（`werft-ws-migrate-pin-`）で原本を読み取り専用で保持して GC 回収を防いだうえ、ネットワークなしの helper コンテナ（`CHOWN`・`DAC_OVERRIDE`・`FOWNER`・`FSETID` のみ）が `cp -a` でコピーします。
+3. 両者の経路集合・種別・mode・uid/gid・symlink 先・通常ファイルサイズ・秒単位 mtime・SHA-256 を照合します（xattr・ACL・ディレクトリサイズ/時刻は非比較、busybox `cp -a` では hard link は別ファイルになります）。
+4. 一致し他のコピーやコンテナ占有がなければ helper・pin を削除した後に原本を削除します。次の scheduler pass が新 volume で worker を起動します。
+
+コピー失敗（quota 超過など）、不一致、タイムアウト（`--deadline-sec`、既定 3600 秒）、lock 喪失時は原本・pin・helper がすべて保持されます。再実行すると新しい pin で原本を保護したうえで未完了コピーを片付けて最初からコピーします。
+
+### 2. worker ネットワークアドレスプールの拡張 [#2-worker-네트워크-주소-풀-확장]
+
+Docker 既定アドレスプールは計 31 subnet（`172.17.0.0/16`〜`172.31.0.0/16` の 15 個 + `192.168.0.0/16` の `/20` 16 個）で、`docker0` と compose `default` を除くと約 30 個未満しか残りません。worker 実行 1 つがネットワーク 1 つを使うため同時使用数は `EXECUTION_SLOT_LIMIT`（既定 10）と一致し、プールは daemon 全体で全プロジェクトが共有します。
+
+1. LAN・VPN と重複しない帯域で `/etc/docker/daemon.json` の `default-address-pools` を広げます（例：`{"default-address-pools":[{"base":"10.210.0.0/16","size":24}]}` は `/24` が 256 個）。`size` を `/28` のように小さくしすぎると同一 daemon の他自動ネットワークもコンテナ 13 台制限を受けます。
+2. Docker daemon を再起動して適用します（既存ネットワークは変更されません）。複数設置で同一 daemon を共有する場合は設置ごとに固有の `EXECUTION_INSTALLATION_ID` と専用 egress proxy を用意します。
+3. 再起動後、この設置で稼働中の egress proxy の healthcheck と worker ネットワークの label を確認します。
+
+```bash
+PROXY_CONTAINER='<this-installation-egress-proxy-container-id>'
+INSTALLATION_ID='<this-installation-id>'
+docker exec "$PROXY_CONTAINER" bun run /app/src/healthcheck.ts
+docker network ls --filter label=werft.worker-network=true \
+  --filter "label=werft.installation=$INSTALLATION_ID" \
+  --format '{{.Name}} {{.Labels}}'
+```
+
+プール枯渇時、Werft は `LAUNCH_FAILED` にせず `wait_reason: waiting_for_capacity` で待機し scheduler ログに `Execution waiting for room; nothing was built` を記録します。ネットワーク回収は `terminate` と 5 秒ごとの scheduler pass の `reconcileNetworks` の二重で行われ、proxy が再作成されても次の pass で再接続されます。
+
+## 確認 [#확인]
+
+- **workspace 移行**: コマンドが manifest 一致と原本削除を報告したことを確認し、新しい worker で作業ツリーとセッション再開を確認します。
+- **アドレスプール拡張**: 新しい worker ネットワークが指定 CIDR から作られ、`docker network inspect <name>` に対象 worker と稼働中 proxy 1 つだけが接続され、scheduler ログに `networksFailed`・`networkScanFailed` がないことを確認します。Compose healthcheck は連続 12 回（約 60 秒）失敗すると Docker 状態を unhealthy に変えます。
+
+## よくある問題 [#자주-막히는-곳]
+
+- **移行が拒否される**: コンテナが原本 volume を掴んでいる、pass lock が使用中、または回収 claim が残っていると拒否されます。原本名の volume が再作成されて作成時刻が異なる場合、コピー側が唯一の正常データである可能性があるため自動削除せず拒否します（手動比較して整理）。
+- **外部プロジェクトによるプール枯渇**: 同一 daemon の他プロジェクトがプールを占有していると Werft worker が終わっても空きが戻らないため、プールを広げるか外部ネットワークを整理します。
+- **不明なメンバー検知**: worker ネットワークに未知のコンテナが接続されている場合、痕跡保持のため外さずにこの設置の proxy のみ切り離して `networksFailed` を報告します。`docker network inspect <name>` で調査後に片付けます。
+
+## 元に戻す [#되돌리기]
+
+- **workspace 移行**: 失敗時は原本・pin・helper が残るためログを確認して再実行します。原本削除まで完了した後に戻す場合は別バックアップから復元します。
+- **アドレスプール拡張**: `/etc/docker/daemon.json` をバックアップから戻して Docker daemon を再起動します。既存ネットワークは旧プールに戻らないため、セッションを終了し設置 label を確認したリソースのみ整理します。
+
+## 次に読む [#다음에-읽을-곳]
+
+[ストレージと上限](/run-server/self-hosting/reference/storage)、[実行基盤と隔離](/run-server/self-hosting/explanation/isolation)、[容量計画・変更](/run-server/self-hosting/capacity)、[障害復旧](/run-server/self-hosting/recover)。

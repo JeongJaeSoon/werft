@@ -1,0 +1,77 @@
+---
+title: "停止と削除（Compose・Kubernetes）"
+description: "保持範囲を確認し、Compose または Kubernetes 設置を停止・再起動・削除する"
+pageId: "P14"
+docType: "作業"
+audience: "設置運用者"
+outcome: "保持範囲を確認し、Compose または Kubernetes 設置を停止・再起動・削除する"
+---
+
+## 作業内容 [#무엇을-하게-되나]
+
+設置運用者が実行中セッションを安全に片付けたうえで、Docker Compose 設置を停止・再起動・初期化するか、Kubernetes の Helm リリースを削除して残存リソース範囲を確認します。
+
+## 準備 [#준비물]
+
+- **Compose**: この設置の project 名、env ファイル、状態ディレクトリ、最新の成功バックアップ。進行中 turn と未回収 checkpoint 数を確認して停止を告知します。
+- **Kubernetes**: 正しい `kubectl` context・namespace・Helm release 名、DB・bucket のバックアップ、終了するセッション一覧。PVC を削除すると未 checkpoint の作業が失われます。
+
+## 手順 [#단계]
+
+### 1. Compose の停止・再起動・削除 [#1-compose-중지재시작제거]
+
+1. `scripts/test-ops.sh status` でサービス状態と未回収 checkpoint 数を確認します（取得不可を 0 と解釈しないこと）。
+2. データを保持して停止するには `stop`、同じ volume で再起動するか変更した env 値を反映するには `start` を実行します。
+
+```bash
+scripts/test-ops.sh stop
+scripts/test-ops.sh start
+```
+
+`stop` は api・slack・scheduler・reconciler・maintenance と worker のコンテナ・ネットワークを削除し、DB・workspace の volume は残します。`start` は `current.json` の release をそのまま起動し healthcheck を待ちます。設置済みホストでの `deploy` は拒否され、`pending.json` が残っている場合は `start` も拒否されるため、同じ release ファイルで `upgrade` を再実行して解消します。
+
+ホスト再起動時は `restart: unless-stopped` のコンテナが Docker とともに自動起動し、事前に止めていた場合は `start` で起動します。ただし LocalStack 試用設置はメモリ保存のため再起動で object を失うので、文脈を保つには [計画再起動手順](/run-server/self-hosting/try-locally#자주-막히는-곳) に従います。
+
+設置直後・1 時間後・業務終了前に、`status` とログ、ディスク・inode 空き（20% 未満になる前に対応）、自動バックアップと [GC dry-run](/run-server/self-hosting/backup-and-restore)、[key 失効連絡](/run-server/self-hosting/users-and-keys)、[実行上限](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)（セッション費用既定 25 USD）、[Datadog 監視](/run-server/self-hosting/operate/monitoring-datadog)を確認します。
+
+3. **設置の全削除（`reset`）**: `reset` は停止コマンドではなく、この project のコンテナ・DB・LocalStack・worker・workspace volume・セッション・checkpoint・API key をすべて削除します。[バックアップ](/run-server/self-hosting/backup-and-restore)と別環境での復元を確認した後にのみ実行します。
+
+```bash
+scripts/test-ops.sh reset --yes
+```
+
+### 2. Kubernetes の停止と削除 [#2-kubernetes-중지와-제거]
+
+1. 新規セッション受付を止め、進行中 turn を完了させます。scheduler だけ止めても worker Pod は終了しないため、セッション終了・checkpoint 状況と worker 不在を先に確認します。
+2. Helm release を削除します。
+
+```bash
+helm -n werft uninstall werft
+```
+
+3. `helm uninstall` の後に残るリソースを確認し必要に応じて整理します。DB と S3 bucket は chart が作成も削除もしません。
+
+| 残るリソース | 整理基準と確認コマンド |
+| --- | --- |
+| worker Pod、nonce Secret、workspace PVC | セッション終了・checkpoint 確認後に整理（`kubectl -n werft get pods,secrets,pvc -l app.kubernetes.io/part-of=werft,werft.installation=<installationId>`） |
+| `werft-migrate`、`werft-upgrade-check` Job | 次の設置を妨げず、今消すなら `kubectl -n werft delete job werft-migrate werft-upgrade-check --ignore-not-found` |
+| ExternalSecret、生成 Secret（`creationPolicy: Orphan`）、ユーザー Secret | 再設置で再利用するか組織方針に従い手動削除 |
+
+## 確認 [#확인]
+
+- **Compose**: `stop` 後にこの project のコンテナが落ちたか、`start` 後に同じ release・admin アカウント・データと `/readyz` が維持されたかを確認します。
+- **Kubernetes**: Helm release と制御系 Deployment が削除されたことを確認し、残存する worker Pod・PVC・Job・Secret の一覧を記録します。
+
+## よくある問題 [#자주-막히는-곳]
+
+- **Compose で `pending.json` に拒否される**: 未完了アップグレードがあると `start` と旧 release 適用が拒否されます。原因を修正し同じ対象 release で `upgrade` を再実行します。
+- **Kubernetes で worker・PVC が残る**: worker を止めずに scheduler を消すと実行と PVC が残ります。必要な作業がある場合は PVC を消さないでください。
+
+## 元に戻す [#되돌리기]
+
+- **Compose**: `stop` を戻すには `start` を実行します。`reset` は破壊的操作のため削除前バックアップから復元します。
+- **Kubernetes**: 同じ namespace と保持済みの DB・Secret・bucket を使って正確な chart バージョンを再設置します。削除済み PVC の未 checkpoint 作業は再設置では戻りません。
+
+## 次に読む [#다음에-읽을-곳]
+
+[バックアップと復元](/run-server/self-hosting/backup-and-restore)、[Compose アップグレード](/run-server/self-hosting/upgrade-compose)、[Kubernetes アップグレード](/run-server/self-hosting/upgrade-kubernetes)。

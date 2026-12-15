@@ -29,7 +29,7 @@ Docker Engine과 Compose는 [Docker 공식 문서](https://docs.docker.com/engin
 | object store | 영속 AWS S3 bucket (사용자 정의 endpoint 미지원) |
 | 외부 네트워크 | `ghcr.io`·Docker Hub(무로그인 pull), `api.anthropic.com`, `github.com` |
 
-`preflight`는 Docker 데이터 루트의 quota를 직접 검사해 맞지 않으면 멈춘다. ext4 서버라면 먼저 [XFS 디스크 준비](/run-server/self-hosting/prepare-xfs)를, S3는 [checkpoint bucket 준비](/run-server/self-hosting/prepare-checkpoint-bucket)를 끝낸다. 원격 bootstrap 전에 [접속 경로](/run-server/self-hosting/access)도 정해 두고, 같은 호스트에 여러 설치를 둘 때는 설치마다 별도 project·설치 id·비밀 파일·상태 디렉터리를 쓴다.
+`preflight`는 Docker 데이터 루트의 quota를 직접 검사해 맞지 않으면 멈춘다. ext4 서버라면 먼저 [XFS 디스크 준비](/run-server/self-hosting/prepare-storage#1-xfs-디스크-준비-단일-서버)를, S3는 [checkpoint bucket 준비](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비)를 끝낸다. 원격 bootstrap 전에 [접속 경로](/run-server/self-hosting/access)도 정해 두고, 같은 호스트에 여러 설치를 둘 때는 설치마다 별도 project·설치 id·비밀 파일·상태 디렉터리를 쓴다.
 
 설치 소스는 두 가지다. 기본은 `v*` GitHub Release에 붙은 번들(`werft-test-ops-<tag>.tar.gz`)이며 checkout과 호스트 Bun 없이 설치한다. `main-<12>` 태그나 저장소 checkout이 필요할 때는 checkout 경로를 쓰며, 어느 쪽이든 내려받은 디렉터리의 compose 파일과 `scripts/test-ops.sh`를 읽고 이미지는 빌드하지 않는다.
 
@@ -149,7 +149,7 @@ env 파일을 직접 작성하려면 `infra/test-ops.env.example`을 `/etc/werft
 | --- | --- | --- |
 | `TEST_OPS_API_PORT` | `3000` | API·웹 콘솔 호스트 포트(1~65535) |
 | `TEST_OPS_POSTGRES_PORT` | `5432` | PostgreSQL 호스트 포트(1~65535) |
-| `TEST_OPS_LOCALSTACK_PORT` | `4566` | [LocalStack 시험 설치](/run-server/self-hosting/try-localstack) 호스트 포트(1~65535, S3 설치에서는 무시) |
+| `TEST_OPS_LOCALSTACK_PORT` | `4566` | [LocalStack 시험 설치](/run-server/self-hosting/try-locally#4-linux에서-localstack으로-compose-시험) 호스트 포트(1~65535, S3 설치에서는 무시) |
 | `TEST_OPS_API_URL` | `http://127.0.0.1:<TEST_OPS_API_PORT>` | `deploy`·`upgrade`·`status`가 `/readyz`를 확인하는 주소(`scheme://host[:port]`, 프록시 앞단에서만 지정) |
 
 `preflight`는 범위 밖 포트, 서비스 간 포트 충돌, 형식이 잘못된 URL을 거부한다. 포트를 바꾼 뒤에는 `scripts/test-ops.sh start`로 다시 적용하고 터널과 `curl`의 포트도 맞춘다. `TEST_OPS_LOCALSTACK_PORT`를 바꾸면 LocalStack 컨테이너가 재생성돼 object가 사라지므로 `preflight`가 실행 중인 포트 변경을 막으며, 변경이 필요하면 `scripts/test-ops.sh backup --stop`으로 백업한 뒤 env 파일을 고치고 그 백업으로 `reseed`를 실행한다.
@@ -250,7 +250,7 @@ printf '%s\n' '{"services":{"x":{"image":"alpine:3"}},"networks":{"default":{}}}
 ```
 
 - **`path(s) the containers mount cannot be read by the user their container runs as`**: postgres(uid 999)와 migrate(uid 1000)는 호스트 사용자로 실행되지 않아, 제한적인 umask(`077`, `027`)에서 받은 디렉터리나 읽기 권한이 빠진 설정 문서에서 이 오류가 난다. checkout·번들 디렉터리에 `chmod -R o+rX`, 설정 문서에 `chmod o+r`을 실행하거나 umask `022`에서 다시 받는다. 이미 postgres volume을 초기화한 설치라도 `upgrade`·`start` 시 이 검사에서 멈출 수 있다.
-- **quota·bucket·env·digest 오류**: quota 오류는 [XFS 디스크 준비](/run-server/self-hosting/prepare-xfs), bucket 보호·권한 오류는 [checkpoint bucket 준비](/run-server/self-hosting/prepare-checkpoint-bucket), env 파일 권한 오류는 [2단계](#2-비밀과-설정-문서), settings digest 불일치는 [3단계](#3-release-입력-생성)를 확인한다. 첫 `deploy` 실패 시에는 정상 배포의 상태 파일이 있다고 가정하지 않는다.
+- **quota·bucket·env·digest 오류**: quota 오류는 [XFS 디스크 준비](/run-server/self-hosting/prepare-storage#1-xfs-디스크-준비-단일-서버), bucket 보호·권한 오류는 [checkpoint bucket 준비](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비), env 파일 권한 오류는 [2단계](#2-비밀과-설정-문서), settings digest 불일치는 [3단계](#3-release-입력-생성)를 확인한다. 첫 `deploy` 실패 시에는 정상 배포의 상태 파일이 있다고 가정하지 않는다.
 - **저장소 `auth` 누락 또는 `conflicts` 충돌**: 저장소 항목에 `"auth": {"kind": "github_app"}`가 없으면 `preflight`·`deploy`·`upgrade`가 이미지를 올리기 전에 거부하며 컨테이너도 `pending.json`도 생기지 않는다. 문서를 고치면 release 파일의 `settings_digest`도 다시 계산한다. DB에 같은 id의 행이 이미 있어 `conflicts`로 거부되면 문서에서 해당 항목을 지우거나 새 id를 주고, 이 충돌로 `upgrade`가 `pending.json`을 남기고 멈췄다면 고친 release 파일을 덮어쓴 뒤 다시 실행한다.
 
 ```bash
@@ -260,7 +260,7 @@ TEST_OPS_OBJECT_STORE=s3 scripts/test-ops.sh upgrade "$DEPLOYMENT_DIR/release.js
 
 ## 되돌리기
 
-정상 설치는 [Compose 중지·재시작·제거](/run-server/self-hosting/stop-compose)로 데이터를 보존하며 관리한다. 실패한 첫 `deploy`는 원인과 해당 project가 만든 리소스를 먼저 확인하고, reset이나 volume 삭제를 기본 정리로 쓰지 않는다. 필요한 데이터가 없음을 확인한 경우에만 별도 제거 절차를 따른다.
+정상 설치는 [Compose 중지·재시작·제거](/run-server/self-hosting/stop-and-remove#1-compose-중지재시작제거)로 데이터를 보존하며 관리한다. 실패한 첫 `deploy`는 원인과 해당 project가 만든 리소스를 먼저 확인하고, reset이나 volume 삭제를 기본 정리로 쓰지 않는다. 필요한 데이터가 없음을 확인한 경우에만 별도 제거 절차를 따른다.
 
 ## 다음에 읽을 곳
 
@@ -301,7 +301,7 @@ TEST_OPS_OBJECT_STORE=s3 scripts/test-ops.sh upgrade "$DEPLOYMENT_DIR/release.js
 <a id="ディスクの準備-xfs-prjquota" />
 <a id="디스크-준비-xfs-prjquota" />
 
-[XFS 디스크 준비](/run-server/self-hosting/prepare-xfs#무엇을-하게-되나)
+[XFS 디스크 준비](/run-server/self-hosting/prepare-storage#1-xfs-디스크-준비-단일-서버)
 
 <a id="install-without-a-checkout-the-release-bundle" />
 <a id="checkout-なしでインストールする-リリースバンドル" />
@@ -346,7 +346,7 @@ TEST_OPS_OBJECT_STORE=s3 scripts/test-ops.sh upgrade "$DEPLOYMENT_DIR/release.js
 <a id="첫날-운영" />
 <a id="다음-단계" />
 
-[Compose 중지·재시작·제거](/run-server/self-hosting/stop-compose#무엇을-하게-되나)
+[Compose 중지·재시작·제거](/run-server/self-hosting/stop-and-remove#1-compose-중지재시작제거)
 
 <a id="access-path" />
 <a id="アクセス経路" />
@@ -358,7 +358,7 @@ TEST_OPS_OBJECT_STORE=s3 scripts/test-ops.sh upgrade "$DEPLOYMENT_DIR/release.js
 <a id="専用の-s3-bucket" />
 <a id="전용-s3-bucket" />
 
-[checkpoint bucket 준비](/run-server/self-hosting/prepare-checkpoint-bucket#무엇을-하게-되나)
+[checkpoint bucket 준비](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비)
 
 <a id="backup-and-restore" />
 <a id="バックアップと復元" />

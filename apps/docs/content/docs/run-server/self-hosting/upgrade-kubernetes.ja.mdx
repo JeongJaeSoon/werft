@@ -53,7 +53,7 @@ env で指していた資格情報を DB へ移すリリース（migration `0285
 
 **`v0.6.10` へ更新するとき**
 
-- 上げる前に、動いているターンが終わるのを待ちます。更新が切ったターンは `outcome_unknown` になり、そのセッションは `recovery_required` になります。そのようなセッションは `abandon` の後に resume でつなぎます。最初のターンの途中で切れて、コミットされた checkpoint がないセッションは、resume が 409 `CHECKPOINT_UNAVAILABLE` になるので `start_fresh` でつなぎます（[セッションの復旧](/run-server/self-hosting/recover-sessions)）。
+- 上げる前に、動いているターンが終わるのを待ちます。更新が切ったターンは `outcome_unknown` になり、そのセッションは `recovery_required` になります。そのようなセッションは `abandon` の後に resume でつなぎます。最初のターンの途中で切れて、コミットされた checkpoint がないセッションは、resume が 409 `CHECKPOINT_UNAVAILABLE` になるので `start_fresh` でつなぎます（[セッションの復旧](/run-server/self-hosting/recover#1-멈춘-세션-복구)）。
 - 接続の使用するモデルから外したモデルで動いているエージェントがある場合は、上げる前にそのモデルをオンに戻すか、エージェントのモデルを一覧にあるモデルに変えて保存します。このバージョンから、そのセッションは別のモデルへ移らずに止まります。
 - このページの 1 段階目（egress proxy、制御領域）と 2 段階目（最終 worker）の順序に従います。egress proxy と api はどちらが先でも構いません。egress proxy だけが `v0.6.9` のままだと、モデル提供元の 429 がエンジンに渡り、エンジンが再試行を使い切るとそのターンは失敗します。
 - Slack の会話が落ち着いているときに更新します。`v0.6.9` の slack Pod が混ざって動いている間は、エージェントが入ったスレッドの人の返信が 2 分後に判断なしで捨てられることがあり、古い slack replica が受けたメンションは、3 回試したという失敗文言で終わることがあります。
@@ -323,7 +323,7 @@ helm upgrade --install ... --set-json 'upgrade.approvedSessions=["<sessionId>", 
 
 承認一覧は release values に残ります。次の upgrade ごとに `--set-json 'upgrade.approvedSessions=[]'` で空にし、その upgrade の一覧を読み直して承認します。残った一覧が今回の `affected` と違えば `refused` で止まりますが、同じでサポート範囲の条件も合えばそのまま通過します。
 
-**この upgrade で終了する worker。** worker は作られたときに受け取った gateway アドレス（`WORKER_GATEWAY_URL`）しか知りません。対象リリースの scheduler が worker に渡すアドレスが、現在の scheduler が渡すアドレスと違うと、動いていた worker は upgrade の後に古いアドレスで heartbeat を拒否され、lease を手放して終了します。このとき検査は、worker が claim してまだ slot を持つ launch のセッションをすべて `worker_ends` として選びます。待機中の worker も、turn を実行中の worker も選びます。worker イメージが同じ upgrade でも選びます。アドレスが同じなら選びません。claim 前の launch は選びません。その launch は新しい scheduler が新しいアドレスで作り直します。checkpoint の判定ですでに載ったセッションは、その理由だけで載ります。これらのセッションも同じ承認一覧に入ります。slot が解放された後（セッションを閉じた後、または待機中の worker が停止した後）に再実行すると一覧から外れます。終了してもよい場合は、一覧をそのまま承認します。承認したセッションの worker は upgrade の後に終了します。待機中だった worker のセッションは次の入力で新しい worker で起動し、実行中だった turn は途切れます（[セッションの復旧](/run-server/self-hosting/recover-sessions)）。
+**この upgrade で終了する worker。** worker は作られたときに受け取った gateway アドレス（`WORKER_GATEWAY_URL`）しか知りません。対象リリースの scheduler が worker に渡すアドレスが、現在の scheduler が渡すアドレスと違うと、動いていた worker は upgrade の後に古いアドレスで heartbeat を拒否され、lease を手放して終了します。このとき検査は、worker が claim してまだ slot を持つ launch のセッションをすべて `worker_ends` として選びます。待機中の worker も、turn を実行中の worker も選びます。worker イメージが同じ upgrade でも選びます。アドレスが同じなら選びません。claim 前の launch は選びません。その launch は新しい scheduler が新しいアドレスで作り直します。checkpoint の判定ですでに載ったセッションは、その理由だけで載ります。これらのセッションも同じ承認一覧に入ります。slot が解放された後（セッションを閉じた後、または待機中の worker が停止した後）に再実行すると一覧から外れます。終了してもよい場合は、一覧をそのまま承認します。承認したセッションの worker は upgrade の後に終了します。待機中だった worker のセッションは次の入力で新しい worker で起動し、実行中だった turn は途切れます（[セッションの復旧](/run-server/self-hosting/recover#1-멈춘-세션-복구)）。
 
 **エンジンごとに判定します。** イメージ一覧で Claude と Codex を一緒に動かすインストールのように、デプロイ済みのイメージと対象のイメージに二つ以上のエンジンがあると、上の判定をエンジンごとに行います。対象があるエンジンのイメージを一つでも書けば（撤回したものだけでも）、そのエンジンは残ります。そのエンジンのデプロイ済みの最新イメージが封印する checkpoint を対象のイメージが復元できなければ、承認で通せない `refused` です。エンジンが一つだけのデプロイと、runtime なしでデプロイしたイメージがあるデプロイは、エンジンを分けずにこれまでどおり判定します。
 
@@ -445,4 +445,4 @@ WHERE image = '<repository>@sha256:<digest>'
 <a id="다음에-읽을-곳" />
 ## 次に読む
 
-[アップグレードの互換性](/run-server/self-hosting/explanation/compatibility)、[Kubernetes のライフサイクル](/run-server/self-hosting/remove-kubernetes)、[セッション復旧](/run-server/self-hosting/recover-sessions)。
+[アップグレードの互換性](/run-server/self-hosting/explanation/compatibility)、[Kubernetes のライフサイクル](/run-server/self-hosting/stop-and-remove#2-kubernetes-중지와-제거)、[セッション復旧](/run-server/self-hosting/recover#1-멈춘-세션-복구)。
