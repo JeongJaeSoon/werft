@@ -5,6 +5,7 @@ import { agentAccessKo } from "./agent-access.ts";
 import { agentAdminsKo } from "./agent-admins.ts";
 import { agentConversationsKo } from "./agent-conversations.ts";
 import { agentCredentialsKo } from "./agent-credentials.ts";
+import { agentFollowUpsKo } from "./agent-follow-ups.ts";
 import { agentGitHubKo } from "./agent-github.ts";
 import { agentListKo } from "./agent-list.ts";
 import { agentMemoryKo } from "./agent-memory.ts";
@@ -505,6 +506,7 @@ export const ko = {
   ...agentGitHubKo,
   ...agentAccessKo,
   ...agentConversationsKo,
+  ...agentFollowUpsKo,
   ...agentMemoryKo,
   ...memoryAccessKo,
   ...usageKo,
