@@ -63,6 +63,7 @@ type NavPath =
   | "/settings/workspace/api-keys"
   | "/settings/workspace/login"
   | "/settings/workspace/limits"
+  | "/settings/workspace/conversation-runtimes"
   | "/settings/workspace/audit-log"
   | "/settings/workspace/ownerless-agents"
   | "/settings/workspace/session-cleanups"
@@ -266,6 +267,11 @@ export function useWorkspaceSettingsNavGroups(): readonly NavGroup[] {
     workspace.push({
       to: "/settings/workspace/limits",
       label: "limits.nav",
+      icon: SettingsIcon,
+    });
+    workspace.push({
+      to: "/settings/workspace/conversation-runtimes",
+      label: "conversationRuntimes.nav",
       icon: SettingsIcon,
     });
     agentConnections.push({

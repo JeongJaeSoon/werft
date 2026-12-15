@@ -1355,6 +1355,24 @@ describe("설정 › 실행 설정의 대화 턴", () => {
     expect(area.textContent).not.toContain("개 함께 돌립니다");
   };
 
+  test("대화 턴 줄의 링크는 대화 런타임 자리 화면으로 간다", async () => {
+    const user = await setupUser();
+    const { history } = renderAt(
+      PAGE,
+      routes(() => turnsOf(30)),
+    );
+    const area = await sectionOf("대화 턴");
+    const link = await within(area).findByRole("link", {
+      name: "대화 런타임 자리 보기",
+    });
+    await user.click(link);
+    await waitFor(() =>
+      expect(history.location.pathname).toBe(
+        "/settings/workspace/conversation-runtimes",
+      ),
+    );
+  });
+
   test("런타임이 한 번도 알리지 않았으면 모른다고 적고, 8로 꾸미지 않는다", async () => {
     await unknownShown(null);
   });

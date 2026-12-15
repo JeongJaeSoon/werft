@@ -48,6 +48,7 @@ describe("settings areas", () => {
         ["성과 규칙", "/settings/workspace/achievement-rules"],
         ["로그인", "/settings/workspace/login"],
         ["실행 설정", "/settings/workspace/limits"],
+        ["대화 런타임", "/settings/workspace/conversation-runtimes"],
         ["조직 관리 키", "/settings/workspace/api-keys"],
         ["관리자 없는 에이전트", "/settings/workspace/ownerless-agents"],
         ["감사 기록", "/settings/workspace/audit-log"],

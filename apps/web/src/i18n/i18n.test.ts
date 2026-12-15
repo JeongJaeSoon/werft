@@ -64,6 +64,11 @@ import { apiKeysEn, apiKeysJa, apiKeysKo } from "./api-keys.ts";
 import { auditLogEn, auditLogJa, auditLogKo } from "./audit-log.ts";
 import { authEn, authJa, authKo } from "./auth.ts";
 import { commonEn, commonJa, commonKo } from "./common.ts";
+import {
+  conversationRuntimesEn,
+  conversationRuntimesJa,
+  conversationRuntimesKo,
+} from "./conversation-runtimes.ts";
 import { dmEn, dmJa, dmKo } from "./dm.ts";
 import { en, slackEn } from "./en.ts";
 import { errorsEn, errorsJa, errorsKo } from "./errors.ts";
@@ -496,6 +501,7 @@ describe("i18n", () => {
         loginSessionsKo,
         dmKo,
         executionLimitsKo,
+        conversationRuntimesKo,
         auditLogKo,
         outputsKo,
         sessionTaskKo,
@@ -553,6 +559,7 @@ describe("i18n", () => {
         loginSessionsJa,
         dmJa,
         executionLimitsJa,
+        conversationRuntimesJa,
         auditLogJa,
         outputsJa,
         sessionTaskJa,
@@ -610,6 +617,7 @@ describe("i18n", () => {
         loginSessionsEn,
         dmEn,
         executionLimitsEn,
+        conversationRuntimesEn,
         auditLogEn,
         outputsEn,
         sessionTaskEn,
