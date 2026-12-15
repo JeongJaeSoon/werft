@@ -4,7 +4,6 @@ import {
   SCHEDULED_TURN_GRACE_MS,
 } from "@werft-ai/contracts";
 import {
-  FOLLOW_UP_TURN_FIRST_LINE,
   FOLLOW_UP_WAKING,
   type FollowUpPassDeps,
   type FollowUpWoke,
@@ -159,7 +158,7 @@ describe("the pass that wakes follow-ups", () => {
       }),
     ).toBe(
       [
-        FOLLOW_UP_TURN_FIRST_LINE,
+        'This is a follow-up you set yourself in this thread, to remind the one who asked. No one asked just now: read the thread and the state of the work again, and check what your note says. If it is still open, remind the one who asked in a line or two what is waiting, and on whom. If it is done, say once that it is done, and set no next follow-up. If there is nothing to tell, stay quiet. Never write a status that counts days, such as "still no review (day 2)". You may also propose a task.',
         "You set it at 2026-12-15T08:30:00.000Z. Your note:",
         dataBlock("check whether the pull request merged"),
       ].join("\n"),

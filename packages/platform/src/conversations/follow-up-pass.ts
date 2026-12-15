@@ -26,7 +26,7 @@ export const FOLLOW_UP_WAKING: "record" | "on" = "record";
 
 /** The first line of a woken turn's input, before when it was set and its note. */
 export const FOLLOW_UP_TURN_FIRST_LINE =
-  "This is a follow-up you set yourself in this thread. No one asked just now: read the thread again, check what your note says, then answer here, stay quiet, or propose a task.";
+  'This is a follow-up you set yourself in this thread, to remind the one who asked. No one asked just now: read the thread and the state of the work again, and check what your note says. If it is still open, remind the one who asked in a line or two what is waiting, and on whom. If it is done, say once that it is done, and set no next follow-up. If there is nothing to tell, stay quiet. Never write a status that counts days, such as "still no review (day 2)". You may also propose a task.';
 
 /**
  * What a woken turn starts with: the fixed first line, when the follow-up
