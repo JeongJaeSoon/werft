@@ -633,4 +633,23 @@ describe("whether a person waits on a session in line", () => {
     expect(ids(plain)).toEqual([oldest.sessionId]);
     expect(plain.truncated).toBe(true);
   });
+
+  test("a session a person waits on read just past the limit still tells there is more in line behind it", async () => {
+    const carried = { kind: "user", method: "web_session", carried: true };
+    const oldest = await queuedFrom(carried, "user:p1", 300);
+    const sent = await queuedFrom(
+      { kind: "user", method: "web_session" },
+      "user:p1",
+      200,
+    );
+    await queuedFrom(carried, "user:p1", 100);
+
+    const asked = await lineRead(1, 1);
+
+    expect(asked.waiting.map((w): string => w.sessionId)).toEqual([
+      oldest.sessionId,
+      sent.sessionId,
+    ]);
+    expect(asked.truncated).toBe(true);
+  });
 });
