@@ -17,12 +17,12 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { packageChart } from "../../.github/scripts/chart-package.ts";
-import { DEFAULT_CONVERSATION_TURN_SOCKET } from "../../apps/control-host/src/api/conversation-runtime.ts";
 import {
-  CONVERSATION_RUNTIME_ENROLL_AUDIENCE,
-  CONVERSATION_RUNTIME_ENROLL_SOCKET,
-  CONVERSATION_RUNTIME_ENROLL_TOKEN_PATH,
-} from "../../packages/contracts/src/worker-protocol/conversation-runtime.ts";
+  ENROLL_AUDIENCE,
+  ENROLL_SOCKET,
+  ENROLL_TOKEN_PATH,
+  OPERATOR_TURN_SOCKET,
+} from "./conversation-runtime-paths.ts";
 import { parseImageRuntime } from "../../packages/runtime-core/src/image-runtime.ts";
 
 const dir = import.meta.dir;
@@ -688,7 +688,7 @@ function checkConversationRuntime(
         const want = JSON.stringify([
           {
             serviceAccountToken: {
-              audience: CONVERSATION_RUNTIME_ENROLL_AUDIENCE,
+              audience: ENROLL_AUDIENCE,
               expirationSeconds: 600,
               path: "token",
             },
@@ -715,26 +715,22 @@ function checkConversationRuntime(
     );
     for (const mount of mounts) {
       const covers =
-        DEFAULT_CONVERSATION_TURN_SOCKET === mount.mountPath ||
-        DEFAULT_CONVERSATION_TURN_SOCKET.startsWith(`${mount.mountPath}/`);
+        OPERATOR_TURN_SOCKET === mount.mountPath ||
+        OPERATOR_TURN_SOCKET.startsWith(`${mount.mountPath}/`);
       if (covers && !ownEmptyDir.has(mount.name)) {
         errors.push(
           `${where}: volume ${mount.name} at ${mount.mountPath} lies over the api's operator socket`,
         );
       }
     }
-    if (
-      dirname(DEFAULT_CONVERSATION_TURN_SOCKET) ===
-      dirname(CONVERSATION_RUNTIME_ENROLL_SOCKET)
-    ) {
+    if (dirname(OPERATOR_TURN_SOCKET) === dirname(ENROLL_SOCKET)) {
       errors.push(
         `${where}: the operator socket shares a directory with the enrollment socket`,
       );
     }
     const enrollment = mounts.find((mount) => mount.name === "enrollment");
     if (
-      enrollment?.mountPath !==
-        dirname(CONVERSATION_RUNTIME_ENROLL_TOKEN_PATH) ||
+      enrollment?.mountPath !== dirname(ENROLL_TOKEN_PATH) ||
       enrollment?.readOnly !== true
     ) {
       errors.push(

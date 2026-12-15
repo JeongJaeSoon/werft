@@ -12,7 +12,13 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { IMAGE_PACKAGES_FILE, imagePackagesSchema } from "@werft-ai/contracts";
+import {
+  CONVERSATION_RUNTIME_ENROLL_AUDIENCE,
+  CONVERSATION_RUNTIME_ENROLL_SOCKET,
+  CONVERSATION_RUNTIME_ENROLL_TOKEN_PATH,
+  IMAGE_PACKAGES_FILE,
+  imagePackagesSchema,
+} from "@werft-ai/contracts";
 import { REMOVED_TIMER_SETTINGS } from "@werft-ai/contracts/settings";
 import {
   CONNECTION_ENDPOINT_DEFAULTS,
@@ -28,6 +34,7 @@ import {
   releaseImages,
 } from "../.github/scripts/chart-package.ts";
 import { DEFAULT_CONVERSATION_TURN_SOCKET } from "../apps/control-host/src/api/conversation-runtime.ts";
+import * as helmRuntimePaths from "../deploy/helm/conversation-runtime-paths.ts";
 import {
   SHUTDOWN_CLOSE_MS,
   SHUTDOWN_DRAIN_MS,
@@ -3391,6 +3398,15 @@ describe("the conversation runtime in compose", () => {
     },
     COMPOSE_RENDER_TIMEOUT_MS,
   );
+
+  test("render-check's paths are the runtime's and the API's", () => {
+    expect(helmRuntimePaths).toEqual({
+      ENROLL_AUDIENCE: CONVERSATION_RUNTIME_ENROLL_AUDIENCE,
+      ENROLL_SOCKET: CONVERSATION_RUNTIME_ENROLL_SOCKET,
+      ENROLL_TOKEN_PATH: CONVERSATION_RUNTIME_ENROLL_TOKEN_PATH,
+      OPERATOR_TURN_SOCKET: DEFAULT_CONVERSATION_TURN_SOCKET,
+    });
+  });
 
   test("runs the worker image on its conversation entry point, locked down, with no port or key and one read-only volume", () => {
     expect(runtime?.image).toBe(core.worker?.image);
