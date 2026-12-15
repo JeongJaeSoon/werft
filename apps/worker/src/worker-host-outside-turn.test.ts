@@ -2002,7 +2002,7 @@ describe("WorkerHost told the budget is spent while it owes the last turn a chec
   });
 
   test("a spent budget whose capture fails keeps the worker, which asks for input no faster than a poll waits and tries again at the idle timeout, until one lands and it goes", async () => {
-    const pace = { idleTimeoutMs: 200, nextInputWaitMs: 50 };
+    const pace = { idleTimeoutMs: 400, nextInputWaitMs: 20 };
     const work = loggingServer(join(root, "server.log"));
     const { captures, gateway, host, log } = harness(oneTurn, {
       engines: work.engines,
@@ -2034,11 +2034,13 @@ describe("WorkerHost told the budget is spent while it owes the last turn a chec
     expect(
       log.filter((event) => event === "worker.idle.stop_blocked"),
     ).toHaveLength(1);
+    const asked = gateway.calls
+      .slice(blockedAt)
+      .filter((call) => call === "nextInput").length;
+    // Not on the answer after the one that blocked it: by the idle clock.
+    expect(asked).toBeGreaterThanOrEqual(2);
     // The gateway answers a spent budget at once, without the poll's wait.
-    expect(
-      gateway.calls.slice(blockedAt).filter((call) => call === "nextInput")
-        .length,
-    ).toBeLessThanOrEqual(
+    expect(asked).toBeLessThanOrEqual(
       Math.ceil(pace.idleTimeoutMs / pace.nextInputWaitMs) + 2,
     );
   });
