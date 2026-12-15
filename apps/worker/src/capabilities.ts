@@ -65,4 +65,7 @@ export const WORKER_CAPABILITIES: WorkerCapabilities = {
   // workspace alone, where the volume holds none, and starts a new engine
   // session either way.
   workspace_restore: true,
+  // egress-trust.ts writes the claim's `egress_trust` under home, and the
+  // Claude adapter points the engine's TLS variables at those files.
+  egress_trust: true,
 };

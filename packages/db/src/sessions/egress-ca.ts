@@ -19,7 +19,7 @@ import {
   type SecretKey,
   sealWithKey,
 } from "@werft-ai/platform";
-import { and, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { attempts, egressCas } from "../schema.ts";
 import { sqlLiterals } from "../sql-literals.ts";
@@ -139,17 +139,20 @@ function openKey(key: SecretKey, row: Row): KeyObject {
 }
 
 /**
- * Whether a run that started before `at` is still open. Until workers say
- * which authorities they hold, a run's age stands in for that: one started
- * after `next` was made was handed it.
+ * Whether an open run was handed authorities without `next`: by what its
+ * claim handed, never by when it started, since a claim that read the trusted
+ * list just before `next` committed starts after `next` was made. A run
+ * handed none trusts none, so which authority signs changes nothing for it.
+ * Conversation turns are handed none (their engines have no direct route).
  */
-async function olderRunOpen(db: Database, at: Date): Promise<boolean> {
+async function runWithoutNextOpen(db: Database, next: Brief): Promise<boolean> {
   const [open] = await db
     .select({ id: attempts.id })
     .from(attempts)
     .where(
       and(
-        lt(attempts.startedAt, at),
+        isNotNull(attempts.egressCaFingerprints),
+        sql`NOT (${next.fingerprint} = ANY (${attempts.egressCaFingerprints}))`,
         sql`${attempts.state} NOT IN (${sqlLiterals(ENDED_ATTEMPT_STATES)})`,
       ),
     )
@@ -243,7 +246,8 @@ export function createPostgresEgressCaStore(
 
   /**
    * Makes the first authority (when `make`), and puts `next` in place once
-   * no run from before it is open: the judgment, the old key's end and the
+   * no open run was handed authorities without it: the judgment, the old
+   * key's end and the
    * two states change in this one transaction, so two askers move it on
    * once.
    */
@@ -267,10 +271,7 @@ export function createPostgresEgressCaStore(
             current: briefOf(made),
           });
         }
-      } else if (
-        next !== undefined &&
-        !(await olderRunOpen(tx, next.createdAt))
-      ) {
+      } else if (next !== undefined && !(await runWithoutNextOpen(tx, next))) {
         await retire(tx, current, at);
         await promote(tx, next);
         await systemReceipt(tx, "rotate_egress_ca", {
@@ -292,7 +293,7 @@ export function createPostgresEgressCaStore(
       const rows = await settled(false);
       return {
         records: recordsOf(rows),
-        // Settled just now, so a `next` still here is one an older run holds.
+        // Settled just now, so a `next` still here is one an open run lacks.
         waiting: rows.some((row) => row.state === "next"),
       };
     },
@@ -383,8 +384,7 @@ export function createPostgresEgressCaStore(
         const waits = after.find((row) => row.state === "next");
         const view: EgressCaView = {
           records: recordsOf(after),
-          waiting:
-            waits !== undefined && (await olderRunOpen(tx, waits.createdAt)),
+          waiting: waits !== undefined && (await runWithoutNextOpen(tx, waits)),
         };
         return { outcome: "rotated" as const, view, receiptId };
       });

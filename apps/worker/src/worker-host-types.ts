@@ -35,6 +35,7 @@ import type {
 } from "./checkpoint.ts";
 import type { WorkerTimeouts } from "./config.ts";
 import type { WorkerLogger } from "./console-logger.ts";
+import type { EgressTrustFiles } from "./egress-trust.ts";
 import type { EngineExitWatch } from "./engine-processes.ts";
 import type { MemoryHarvested } from "./memory-folder.ts";
 import { messageOf as describe } from "./message-of.ts";
@@ -78,6 +79,8 @@ export type RuntimeLaunch = RuntimeResumePlan & {
   gitEnvironment?: GitEnvironment;
   /** The claim's `egress_report` token for the engine's proxy variables. */
   egressReportToken?: string;
+  /** Where the claim's inspected-HTTPS authorities were written. */
+  egressTrust?: EgressTrustFiles;
   /**
    * The claim's remaining_budget_usd: this run counts its spend from zero.
    * Absent for a session that is not billed, whose engine runs with no budget.
@@ -213,6 +216,10 @@ export type WorkerHostOptions = {
   gitEnvironment?: (
     claim: BootstrapClaimResponse,
   ) => GitEnvironment | undefined;
+  /** Writes the claim's inspected-HTTPS authorities for the engine's tools. */
+  egressTrust?: (
+    claim: BootstrapClaimResponse,
+  ) => Promise<EgressTrustFiles | undefined>;
   /**
    * Sends the engine's own fetches of the session's repositories through
    * their route; true when routes were written.

@@ -313,6 +313,7 @@ import {
   sessionTitleEgressUrlFromEnv,
   werftMcpGrantKeyOf,
 } from "./egress/egress-authorizer.ts";
+import { egressCaStoreOf } from "./egress/egress-ca.ts";
 import { egressDenialRoutes } from "./egress/egress-denial-routes.ts";
 import { egressDestinationRoutes } from "./egress/egress-destination-routes.ts";
 import { routeEgressReports } from "./egress/egress-forward.ts";
@@ -1940,6 +1941,14 @@ const workers = createWorkerGateway({
   engines: installedEngines,
   wakeup: notifier,
   telemetry: createTelemetryPolicy(tracingSettings, installationConfig),
+  egressTrust: {
+    trusted: () => egressCaStoreOf(db).trusted(),
+    onUnread: (failure) =>
+      logger.warn("Inspected-HTTPS authorities not handed at claim", {
+        attempt_id: failure.attemptId,
+        reason: failure.reason,
+      }),
+  },
   authorization,
   catalog,
   restorableRuntimes: restorableRuntimesFromEnv(process.env),

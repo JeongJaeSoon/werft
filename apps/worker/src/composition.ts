@@ -25,6 +25,7 @@ import { claimRestorable } from "./checkpoint-restore.ts";
 import type { WorkerConfig, WorkerTimeouts } from "./config.ts";
 import { createConsoleLogger, type WorkerLogger } from "./console-logger.ts";
 import { createEgressBind, egressProxyOf } from "./egress-bind.ts";
+import { writeEgressTrust } from "./egress-trust.ts";
 import { EngineProcesses } from "./engine-processes.ts";
 import {
   extensionBundlePath,
@@ -187,6 +188,7 @@ export function createWorkerHost(
     gateway,
     gitTrailers: (claim) => writeGitTrailers(config.runtime.home, claim),
     gitEnvironment: (claim) => gitEnvironmentFor(claim, imageHooks),
+    egressTrust: (claim) => writeEgressTrust(config.runtime.home, claim, warn),
     extensionBundles: (claim, signal) =>
       publishExtensionBundles({
         home: config.runtime.home,
@@ -349,6 +351,9 @@ export function runtimeStart(
       ...(launch.gitEnvironment === undefined
         ? {}
         : { gitEnvironment: launch.gitEnvironment }),
+      ...(launch.egressTrust === undefined
+        ? {}
+        : { egressTrust: launch.egressTrust }),
       ...(launch.egressReportToken === undefined
         ? {}
         : { egressReportToken: launch.egressReportToken }),

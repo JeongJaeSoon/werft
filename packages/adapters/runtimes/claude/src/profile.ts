@@ -158,6 +158,19 @@ const HOST_PROXY_VARIABLES = [
 ] as const;
 
 /**
+ * The roots variables tools read (OpenSSL, Python, Go, uv and cargo the
+ * first; git, curl and requests one of their own), each pointed at
+ * `combinedCaBundle`. Node and Bun read `NODE_EXTRA_CA_CERTS`, which adds to
+ * their roots (`trustedCaBundle`).
+ */
+export const COMBINED_CA_VARIABLES = [
+  "SSL_CERT_FILE",
+  "GIT_SSL_CAINFO",
+  "CURL_CA_BUNDLE",
+  "REQUESTS_CA_BUNDLE",
+] as const;
+
+/**
  * The descriptor the engine reads its API key from. The engine
  * reads it once, closes it and drops the variable before any tool runs, and
  * a socket, unlike a pipe or a file, cannot be reopened through the
@@ -176,6 +189,7 @@ export function runtimeEnvironment(
   config: Pick<
     ClaudeRuntimeConfig,
     | "claudeConfigDir"
+    | "combinedCaBundle"
     | "compactionOff"
     | "egressReportToken"
     | "gitEnvironment"
@@ -242,6 +256,13 @@ export function runtimeEnvironment(
   }
   if (config.trustedCaBundle !== undefined) {
     environment.NODE_EXTRA_CA_CERTS = config.trustedCaBundle;
+  }
+  // After `gitEnvironment`, so the bundle wins over a git value. No variable
+  // that turns verification off is ever set here.
+  if (config.combinedCaBundle !== undefined) {
+    for (const name of COMBINED_CA_VARIABLES) {
+      environment[name] = config.combinedCaBundle;
+    }
   }
   const auth = config.profile.auth;
   if (auth.kind === "bearer") {

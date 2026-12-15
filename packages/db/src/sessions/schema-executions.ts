@@ -331,6 +331,9 @@ export const attempts = pgTable(
     // The package list digest this attempt's claim announced: the only list
     // its worker may hand in. Null when the image announced none.
     imagePackagesDigest: text("image_packages_digest"),
+    // The fingerprints of the inspected-HTTPS authorities its claim handed
+    // the worker: what its tools trust. Null when it handed none.
+    egressCaFingerprints: text("egress_ca_fingerprints").array(),
   },
   (table) => [
     index("attempts_session_started_idx").on(table.sessionId, table.startedAt),

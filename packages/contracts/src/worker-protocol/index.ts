@@ -62,7 +62,7 @@ import {
   timestampSchema,
   turnIdSchema,
 } from "../shared/index.ts";
-import { workerCapabilitiesSchema } from "./capabilities.ts";
+import { egressTrustSchema, workerCapabilitiesSchema } from "./capabilities.ts";
 import {
   imagePackagesClaimSchema,
   imagePackagesRoute,
@@ -749,6 +749,7 @@ export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
   // No credential route takes it; the proxy reads it off a request no operator
   // list allows, to ask for allowed addresses. Top-level: older workers drop it.
   egress_report: egressTokenAuthSchema.optional(),
+  egress_trust: egressTrustSchema.optional(),
   image_packages_wanted: z.literal(true).optional(),
 });
 

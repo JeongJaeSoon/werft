@@ -546,6 +546,7 @@ export class WorkerHost {
         if (plan !== undefined && this.stopping === undefined) {
           this.engineBudgeted = claim.remaining_budget_usd !== null;
           const gitEnvironment = this.options.gitEnvironment?.(claim);
+          const egressTrust = await this.options.egressTrust?.(claim);
           const engineStartedAt = Date.now();
           run = launcher.start({
             ...plan,
@@ -555,6 +556,7 @@ export class WorkerHost {
                 : () => this.options.workspace.committedInstructions(),
             correlationId: `${claim.session_id}:${claim.attempt_id}`,
             ...(gitEnvironment === undefined ? {} : { gitEnvironment }),
+            ...(egressTrust === undefined ? {} : { egressTrust }),
             ...(claim.egress_report === undefined
               ? {}
               : { egressReportToken: claim.egress_report.token }),
