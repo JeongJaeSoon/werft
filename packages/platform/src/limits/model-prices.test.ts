@@ -4,6 +4,7 @@ import {
   chargedOn,
   chargeSettledUsage,
   JUDGE_MODEL_PRICES,
+  modelBillingOf,
   type ProviderUsage,
   priceJudgmentUsage,
   priceProviderUsage,
@@ -441,6 +442,20 @@ describe("priceProviderUsage for an OpenAI model", () => {
     ).toMatchObject({ pricedBy: "unknown" });
   });
 
+  test("a Healthcare configuration is not its base model's card: the table does not price it, whatever the snapshot does", () => {
+    for (const model of [
+      "gpt-6.3-astra-healthcare",
+      "gpt-6.2-sol-healthcare",
+    ]) {
+      expect(Object.hasOwn(OPENAI_CARDS, model)).toBe(false);
+      expect([
+        model,
+        priceProviderUsage({ ...openAi, model, outputTokens: 1_000_000 })
+          .pricedBy,
+      ]).not.toEqual([model, "table"]);
+    }
+  });
+
   test("a prompt past 272K input tokens, cache included, pays the long-context card on every part", () => {
     // gpt-5.5 long: $10 in, $1 cached, $45 out.
     expect(
@@ -464,12 +479,12 @@ describe("priceProviderUsage for an OpenAI model", () => {
   });
 
   test("a model the table does not name, or one past a card with no long-context rates, has no amount at any speed", () => {
-    // gpt-5.4-mini, gpt-5.2-pro and gpt-5-nano have no long card.
+    // gpt-5.4-mini, gpt-5.2-pro and chat-latest have no long card.
     for (const model of [
       "gpt-9",
       "gpt-5.4-mini",
       "gpt-5.2-pro",
-      "gpt-5-nano",
+      "chat-latest",
     ]) {
       for (const speed of ["standard", "fast", "ultrafast", "turbo"]) {
         const call = {
@@ -619,7 +634,11 @@ describe("priceProviderUsage for an OpenAI model", () => {
       );
     }
     // A model on neither speed tab pays the same for a `fast` answer.
-    const nano = { ...openAi, model: "gpt-5-nano", outputTokens: 1_000_000 };
+    const nano = {
+      ...openAi,
+      model: "gpt-5.4-nano",
+      outputTokens: 1_000_000,
+    };
     expect(priceProviderUsage({ ...nano, speed: "fast" }).costUsd).toBeCloseTo(
       priceProviderUsage(nano).costUsd * 6,
       9,
@@ -816,6 +835,196 @@ test("a table model's cache write is multiplied in the order it always was, to t
   });
   expect(costUsd).toBe((24 * 0.1 * 1.25) / 1_000_000);
   expect(costUsd).toBeGreaterThan(0.000003);
+});
+
+// Figures from https://developers.openai.com/api/docs/pricing, read 2026-12-15.
+describe("an OpenAI model the table gained on 2026-12-15", () => {
+  const openAi = { ...nothing, speed: "standard", inferenceGeo: "unknown" };
+  const cost = (model: string, part: Partial<ProviderUsage>) =>
+    priceProviderUsage({ ...openAi, model, ...part }).costUsd;
+  /** Each page rate, read off what a call of that part costs, to the micro-dollar. */
+  const rateCard = (model: string) => {
+    const micro = (value: number) => Math.round(value * 1e6) / 1e6;
+    const hundredK = 100_000;
+    return {
+      input: micro(cost(model, { inputTokens: hundredK }) * 10),
+      cacheRead: micro(cost(model, { cacheReadInputTokens: hundredK }) * 10),
+      output: micro(cost(model, { outputTokens: hundredK }) * 10),
+      write30m: micro(cost(model, { cacheCreationInputTokens: hundredK }) * 10),
+      write12h: micro(
+        cost(model, {
+          cacheCreationInputTokens: hundredK,
+          cacheCreation1hInputTokens: hundredK,
+        }) * 10,
+      ),
+      longInput: micro(cost(model, { inputTokens: 1_000_000 })),
+      longCacheRead: micro(cost(model, { cacheReadInputTokens: 1_000_000 })),
+      longOutput: micro(
+        cost(model, { inputTokens: 300_000, outputTokens: 1_000_000 }) -
+          cost(model, { inputTokens: 300_000 }),
+      ),
+    };
+  };
+  const speedMultiples = (model: string) =>
+    (["fast", "ultrafast"] as const).map(
+      (speed) =>
+        Math.round(
+          (cost(model, { speed, outputTokens: 100_000 }) /
+            cost(model, { outputTokens: 100_000 })) *
+            1e6,
+        ) / 1e6,
+    );
+
+  test("gpt-6.3-astra pays $8 in, $0.40 cached, $40 out, and $16, $0.80, $60 past 272K", () => {
+    expect(rateCard("gpt-6.3-astra")).toEqual({
+      input: 8,
+      cacheRead: 0.4,
+      output: 40,
+      write30m: 10,
+      write12h: 20,
+      longInput: 16,
+      longCacheRead: 0.8,
+      longOutput: 60,
+    });
+    // Fast is 2x on the page; Ultrafast is not listed, so the top multiple.
+    expect(speedMultiples("gpt-6.3-astra")).toEqual([2, 6]);
+    expect(OPENAI_CARDS["gpt-6.3-astra"]?.checked).toBe("2026-12-15");
+  });
+
+  test("gpt-6.2-astra pays $8 in, $0.40 cached, $40 out, and $16, $0.80, $60 past 272K; Ultrafast is 6x", () => {
+    expect(rateCard("gpt-6.2-astra")).toEqual({
+      input: 8,
+      cacheRead: 0.4,
+      output: 40,
+      write30m: 10,
+      write12h: 20,
+      longInput: 16,
+      longCacheRead: 0.8,
+      longOutput: 60,
+    });
+    // The page's promotion is 3x until 2027-02-28; the table keeps 6x.
+    expect(speedMultiples("gpt-6.2-astra")).toEqual([2, 6]);
+    expect(OPENAI_CARDS["gpt-6.2-astra"]?.speeds).toEqual({
+      fast: 2,
+      ultrafast: 6,
+    });
+    expect(OPENAI_CARDS["gpt-6.2-astra"]?.checked).toBe("2026-12-15");
+  });
+
+  test("gpt-6.2-sol pays $2 in, $0.10 cached, $10 out, and $4, $0.20, $15 past 272K; Ultrafast is 6x", () => {
+    expect(rateCard("gpt-6.2-sol")).toEqual({
+      input: 2,
+      cacheRead: 0.1,
+      output: 10,
+      write30m: 2.5,
+      write12h: 5,
+      longInput: 4,
+      longCacheRead: 0.2,
+      longOutput: 15,
+    });
+    expect(speedMultiples("gpt-6.2-sol")).toEqual([2, 6]);
+    expect(OPENAI_CARDS["gpt-6.2-sol"]?.speeds).toEqual({
+      fast: 2,
+      ultrafast: 6,
+    });
+    expect(OPENAI_CARDS["gpt-6.2-sol"]?.checked).toBe("2026-12-15");
+  });
+
+  test("chat-latest pays $5 in, $0.50 cached, $30 out, has no long-context card, and no speed tab", () => {
+    const { longInput, longCacheRead, longOutput, ...short } =
+      rateCard("chat-latest");
+    expect(short).toEqual({
+      input: 5,
+      cacheRead: 0.5,
+      output: 30,
+      write30m: 6.25,
+      write12h: 12.5,
+    });
+    // Past 272K the card has no rates, and nothing else prices the call.
+    expect([longInput, longCacheRead, longOutput]).toEqual([0, 0, 0]);
+    expect(
+      priceProviderUsage({
+        ...openAi,
+        model: "chat-latest",
+        inputTokens: 300_000,
+      }),
+    ).toEqual({ costUsd: 0, pricedBy: "unknown" });
+    expect(OPENAI_CARDS["chat-latest"]?.speeds).toEqual({});
+    expect(speedMultiples("chat-latest")).toEqual([6, 6]);
+    expect(OPENAI_CARDS["chat-latest"]?.checked).toBe("2026-12-15");
+  });
+});
+
+// OpenAI ended gpt-5, gpt-5-mini, gpt-5-nano, gpt-5-pro and o3-pro on
+// 2026-12-11 and the table dropped their cards. The LiteLLM snapshot still
+// lists all five at the same rates, so an old name is priced from it.
+describe("a model OpenAI ended on 2026-12-11", () => {
+  const openAi = { ...nothing, speed: "standard", inferenceGeo: "global" };
+  const million = {
+    inputTokens: 1_000_000,
+    cacheReadInputTokens: 1_000_000,
+    outputTokens: 1_000_000,
+  };
+  // [model, a million input, cached input and output tokens, the same at a
+  // geo the call does not name (a name the table does not list pays 1.1x), a
+  // million output tokens at `fast`]. The snapshot gives the Pro models no
+  // cached rate, so a cache read pays their input rate. A name no table
+  // names pays the dearest `fast` any card has, 2.5x, where the old cards
+  // charged gpt-5 and gpt-5-mini 2x and the other three, which list no fast
+  // tier, 6x.
+  const ENDED = [
+    ["gpt-5", 11.375, 12.5125, 25],
+    ["gpt-5-mini", 2.275, 2.5025, 5],
+    ["gpt-5-nano", 0.455, 0.5005, 1],
+    ["gpt-5-pro", 150, 165, 300],
+    ["o3-pro", 120, 132, 200],
+  ] as const;
+
+  for (const [model, total, unknownGeoTotal, fastOutput] of ENDED) {
+    test(`${model} is no longer a card: the snapshot prices it, at $${total} for a million of each part`, () => {
+      expect(Object.hasOwn(OPENAI_CARDS, model)).toBe(false);
+      const settled = priceProviderUsage({ ...openAi, model, ...million });
+      expect(settled.pricedBy).toBe("litellm");
+      expect(settled.costUsd).toBeCloseTo(total, 9);
+      expect(
+        priceProviderUsage({
+          ...openAi,
+          model,
+          ...million,
+          inferenceGeo: "unknown",
+        }).costUsd,
+      ).toBeCloseTo(unknownGeoTotal, 9);
+      const fast = priceProviderUsage({
+        ...openAi,
+        model,
+        speed: "fast",
+        outputTokens: 1_000_000,
+      });
+      expect(fast.pricedBy).toBe("litellm");
+      expect(fast.costUsd).toBeCloseTo(fastOutput, 9);
+      // No long card is left to refuse a long prompt: it is priced as a short one.
+      expect(
+        priceProviderUsage({ ...openAi, model, inputTokens: 300_000 }).pricedBy,
+      ).toBe("litellm");
+    });
+
+    test(`a call naming ${model} is priced on a public connection, and on a private one`, () => {
+      const call = { ...openAi, model, ...million };
+      const priced = { pricedBy: "litellm" };
+      expect(priceSettledUsage(call, model, "public")).toMatchObject(priced);
+      expect(priceSettledUsage(call, model, "private")).toMatchObject(priced);
+      expect(priceSettledUsage(call, model, "public").costUsd).toBeCloseTo(
+        total,
+        9,
+      );
+      for (const network of ["public", "private"] as const) {
+        expect(modelBillingOf(model, { network })).toEqual({
+          billing: "per_token",
+          basis: "litellm",
+        });
+      }
+    });
+  }
 });
 
 describe("a model neither table names", () => {
@@ -1312,7 +1521,7 @@ describe("what a call costs, whatever it used", () => {
               ["claude-fable-5-2", "turbo"],
               ["gpt-5.5", "ultrafast"],
               ["gpt-5.5", "constructor"],
-              ["gpt-5-nano", "fast"],
+              ["gpt-5.4-nano", "fast"],
               [SNAPSHOT_ONLY, "fast"],
               [SNAPSHOT_ONLY, "ultrafast"],
               [SNAPSHOT_ONLY, "turbo"],

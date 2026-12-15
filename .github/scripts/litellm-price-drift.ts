@@ -138,8 +138,6 @@ const NOT_SPEEDS = new Set(["batches", "flex"]);
  * is always reported.
  */
 export const KNOWN: Readonly<Record<string, string>> = {
-  "gpt-5-mini fast":
-    "the page lists 1.8x; werft keeps 2x, which errs high (94S-1545)",
   "gpt-6-luna decisions":
     "not on the pricing page (checked 2026-11-12); werft charges a tier its card does not list 6x, which errs high",
 };

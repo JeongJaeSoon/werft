@@ -4,10 +4,10 @@
  * https://developers.openai.com/api/docs/pricing; each card carries the day
  * it was last checked against that page. The page gives no date of its own.
  *
- * Not priced: the cyber, Rosalind, Law and search models (a model missing
- * here is priced from the LiteLLM snapshot, or has no amount when that does
- * not name it either) and the data-residency uplift (the connection's
- * default endpoint is not a regional one).
+ * Not priced: the cyber, Rosalind, Law, Healthcare and search models (a model
+ * missing here is priced from the LiteLLM snapshot, or has no amount when
+ * that does not name it either) and the data-residency uplift (the
+ * connection's default endpoint is not a regional one).
  *
  * Cached input is priced by the call's `cache_read_input_tokens`. A prompt
  * past 272K input tokens, cached ones included, pays the second rate card on
@@ -76,13 +76,14 @@ function rates(input: number, cached: number, output: number): OpenAiRates {
 
 const SOURCE = "https://developers.openai.com/api/docs/pricing";
 const CHECKED = "2026-11-12";
+const CHECKED_NEW = "2026-12-15";
 
-// The Fast tab doubles most models. `gpt-5-mini` is listed at 1.8x and kept
-// at 2x, which only errs high. The tab shows no long-context rates for
-// `gpt-5.5` and `gpt-5.4`; their long card is charged the same multiple.
+// The Fast tab doubles every model it lists but `gpt-5.5`. The tab shows no
+// long-context rates for `gpt-5.5` and `gpt-5.4`; their long card is charged
+// the same multiple.
 const FAST: Speeds = { fast: 2 };
 const ULTRAFAST: Speeds = { fast: 2, ultrafast: 6 };
-// The Nano models and the Pro ones are on neither tab.
+// The Nano models, the Pro ones and `chat-latest` are on neither tab.
 const STANDARD_ONLY: Speeds = {};
 
 function card(
@@ -97,6 +98,27 @@ function card(
 
 /** Ids as the page writes them; a dated snapshot is looked up by its base. */
 const CARDS: Readonly<Record<string, Card>> = cardsSchema.parse({
+  "gpt-6.3-astra": card(
+    rates(8, 0.4, 40),
+    rates(16, 0.8, 60),
+    FAST,
+    CHECKED_NEW,
+  ),
+  // The page's Ultrafast price for these two is a 3x promotion until
+  // 2027-02-28 and 6x from 2027-03-01. 6x is kept: the dearer one is the safe
+  // one for a budget.
+  "gpt-6.2-astra": card(
+    rates(8, 0.4, 40),
+    rates(16, 0.8, 60),
+    ULTRAFAST,
+    CHECKED_NEW,
+  ),
+  "gpt-6.2-sol": card(
+    rates(2, 0.1, 10),
+    rates(4, 0.2, 15),
+    ULTRAFAST,
+    CHECKED_NEW,
+  ),
   "gpt-6.1-sol": card(rates(2, 0.1, 10), rates(4, 0.2, 15), ULTRAFAST),
   "gpt-6.1-terra": card(rates(1, 0.05, 5), rates(2, 0.1, 7.5), FAST),
   "gpt-6-luna": card(rates(0.1, 0.01, 0.5), rates(0.2, 0.02, 0.75), FAST),
@@ -112,9 +134,7 @@ const CARDS: Readonly<Record<string, Card>> = cardsSchema.parse({
   "gpt-5.3-codex": card(rates(1.75, 0.175, 14), undefined, FAST),
   "gpt-5.2": card(rates(1.75, 0.175, 14), undefined, FAST),
   "gpt-5.1": card(rates(1.25, 0.125, 10), undefined, FAST),
-  "gpt-5": card(rates(1.25, 0.125, 10), undefined, FAST),
-  "gpt-5-mini": card(rates(0.25, 0.025, 2), undefined, FAST),
-  "gpt-5-nano": card(rates(0.05, 0.005, 0.4), undefined, STANDARD_ONLY),
+  "chat-latest": card(rates(5, 0.5, 30), undefined, STANDARD_ONLY, CHECKED_NEW),
 });
 
 /**
@@ -125,8 +145,6 @@ const PRO_CARDS: Readonly<Record<string, Card>> = cardsSchema.parse({
   "gpt-5.5-pro": card(rates(30, 30, 180), rates(60, 60, 270), STANDARD_ONLY),
   "gpt-5.4-pro": card(rates(30, 30, 180), rates(60, 60, 270), STANDARD_ONLY),
   "gpt-5.2-pro": card(rates(21, 21, 168), undefined, STANDARD_ONLY),
-  "gpt-5-pro": card(rates(15, 15, 120), undefined, STANDARD_ONLY),
-  "o3-pro": card(rates(20, 20, 80), undefined, STANDARD_ONLY),
 });
 
 /** Every card, for checks that walk the table. */
