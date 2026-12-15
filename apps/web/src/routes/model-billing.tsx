@@ -1,13 +1,15 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { unwrap } from "@werft-ai/client";
+import type {
+  SettingsChangeResponse,
+  SettingsConnection,
+  SettingsModelBilling,
+} from "@werft-ai/contracts";
 import {
   MODEL_RATE_DECIMALS,
   MODEL_RATE_MAX_USD_PER_MTOK,
-  type SettingsChangeResponse,
-  type SettingsConnection,
-  type SettingsModelBilling,
   usdPerMtokSchema,
-} from "@werft-ai/contracts";
+} from "@werft-ai/core/forms";
 import { useWerft } from "@werft-ai/react";
 import {
   Alert,

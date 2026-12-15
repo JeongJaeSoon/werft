@@ -628,7 +628,9 @@ describe("운영자 단가", () => {
   for (const [typed, why] of [
     ["-1", "음수"],
     ["10001", "10000을 넘는 값"],
+    ["10000.000001", "10000을 소수로 넘는 값"],
     ["0.1234567", "소수 7자리"],
+    ["01", "앞에 붙은 0"],
     ["abc", "숫자가 아닌 글"],
   ] as const) {
     test(`${why}(${typed})는 칸 아래에 까닭을 보이고, 그 칸이 오류 문구로 설명되며, 요청을 보내지 않는다`, async () => {
@@ -676,6 +678,106 @@ describe("운영자 단가", () => {
     expect(rateField(group, "입력").getAttribute("aria-invalid")).toBe("true");
     expect(describedError(rateField(group, "출력"))).toBeNull();
     expect(writes(api.calls)).toEqual([]);
+  });
+
+  test("두 모델 가운데 하나의 칸에 오류가 있으면 맞게 바꾼 다른 모델도 보내지 않고 대화창이 열린 채다", async () => {
+    const { api } = renderAt(PAGE, {
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${CONNECTIONS}`]: () => listed(internal(BEFORE)),
+      [`POST ${BILLING}`]: saved,
+    });
+    const { user, dialog } = await openCharges();
+    await user.selectOptions(select(dialog, "claude-sonnet-5"), "none");
+    const group = ratesGroup(dialog, "qwen3-coder");
+    await user.type(rateField(group, "입력"), "1");
+    await user.type(rateField(group, "출력"), "10001");
+    await user.click(within(dialog).getByRole("button", { name: "비용 저장" }));
+    expect(describedError(rateField(group, "출력"))).toBe(INVALID);
+    expect(writes(api.calls)).toEqual([]);
+    expect(dialog.isConnected).toBe(true);
+    expect(select(dialog, "claude-sonnet-5").value).toBe("none");
+  });
+
+  test("단가를 넣은 뒤 0원을 고르면 단가 없이 billing만 보낸다", async () => {
+    const { api } = renderAt(PAGE, {
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${CONNECTIONS}`]: () =>
+        listed({
+          ...internal([charge("gpt-oss-120b", "per_token", "litellm")]),
+          models: ["gpt-oss-120b"],
+        }),
+      [`POST ${BILLING}`]: saved,
+    });
+    const { user, dialog } = await openCharges();
+    const group = ratesGroup(dialog, "gpt-oss-120b");
+    await user.type(rateField(group, "입력"), "0.15");
+    await user.type(rateField(group, "출력"), "0.6");
+    await user.selectOptions(select(dialog, "gpt-oss-120b"), "none");
+    await user.click(within(dialog).getByRole("button", { name: "비용 저장" }));
+    await screen.findByText("lite-internal의 모델별 비용을 저장했습니다.");
+    expect(writes(api.calls).map((call) => call.body)).toEqual([
+      { model: "gpt-oss-120b", billing: "none" },
+    ]);
+  });
+
+  test("앞뒤 공백을 붙여 넣은 단가는 공백을 떼고 보낸다", async () => {
+    const { api } = renderAt(PAGE, {
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${CONNECTIONS}`]: () => listed(internal(BEFORE)),
+      [`POST ${BILLING}`]: saved,
+    });
+    const { user, dialog } = await openCharges();
+    const group = ratesGroup(dialog, "qwen3-coder");
+    await user.type(rateField(group, "입력"), " 0.5 ");
+    await user.type(rateField(group, "출력"), "2");
+    await user.click(within(dialog).getByRole("button", { name: "비용 저장" }));
+    await screen.findByText("lite-internal의 모델별 비용을 저장했습니다.");
+    expect(writes(api.calls).map((call) => call.body)).toEqual([
+      {
+        model: "qwen3-coder",
+        billing: "per_token",
+        rates: { input: "0.5", output: "2" },
+      },
+    ]);
+  });
+
+  test("저장된 단가 0.5에 공백만 더하면 바뀐 것으로 세지 않아 저장 단추가 꺼진 채이고 요청을 보내지 않는다", async () => {
+    const { api } = renderAt(PAGE, {
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${CONNECTIONS}`]: () =>
+        listed({
+          ...internal([
+            rated("glm-5", { input: usd("0.5"), output: usd("2") }),
+          ]),
+          models: ["glm-5"],
+        }),
+      [`POST ${BILLING}`]: saved,
+    });
+    const { user, dialog } = await openCharges();
+    const input = rateField(ratesGroup(dialog, "glm-5"), "입력");
+    await user.type(input, " ");
+    expect(input.value).toBe("0.5 ");
+    const submit = within(dialog).getByRole("button", { name: "비용 저장" });
+    expect(submit.getAttribute("aria-disabled")).toBe("true");
+    await user.click(submit);
+    expect(writes(api.calls)).toEqual([]);
+    expect(dialog.isConnected).toBe(true);
+  });
+
+  test("단가 표에 없는 모델에 단가를 넣어도 '단가 표에 없는 모델' 배지는 남는다", async () => {
+    renderAt(PAGE, {
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${CONNECTIONS}`]: () => listed(internal(BEFORE)),
+    });
+    const { user, dialog } = await openCharges();
+    const group = ratesGroup(dialog, "qwen3-coder");
+    await user.type(rateField(group, "입력"), "1");
+    await user.type(rateField(group, "출력"), "2");
+    const field = select(dialog, "qwen3-coder");
+    expect(field.disabled).toBe(false);
+    expect(field.closest('[data-slot="field"]')?.textContent).toContain(
+      "단가 표에 없는 모델",
+    );
   });
 
   test("member에게는 단가 칸도 저장 단추도 없고, 단가를 담은 설정을 읽지 않는다", async () => {
