@@ -189,6 +189,30 @@ describe("follow-ups", () => {
     });
   });
 
+  test("the agent taking back one thread's follow-up leaves its other thread's pending", async () => {
+    const other = await followUpThread(db, world, "1700000000.000300");
+    const mine = await armed(await followUpTurn(db, world, topicId));
+    const theirs = await armed(await followUpTurn(db, world, other));
+    const taken = await store().cancelAtomic({
+      workspaceId: world.workspaceId,
+      target: { agentId: world.agentId, topicId },
+      by: { kind: "agent" },
+    });
+    expect(taken?.id).toBe(mine.followUp.id);
+    const states = await client.query(
+      "SELECT id, state, end_reason FROM conversation_follow_ups WHERE id = ANY($1::uuid[]) ORDER BY state",
+      [[mine.followUp.id, theirs.followUp.id]],
+    );
+    expect(states.rows).toEqual([
+      {
+        id: mine.followUp.id,
+        state: "cancelled",
+        end_reason: "cancelled_by_agent",
+      },
+      { id: theirs.followUp.id, state: "pending", end_reason: null },
+    ]);
+  });
+
   test("a cancel of a follow-up already replaced finds none and leaves it replaced", async () => {
     const first = await armed(await followUpTurn(db, world, topicId));
     await armed(await followUpTurn(db, world, topicId));
