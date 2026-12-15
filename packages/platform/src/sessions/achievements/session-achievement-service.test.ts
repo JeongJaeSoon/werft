@@ -1,11 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { scopesForRole } from "@werft-ai/contracts";
-import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
 import {
   type AuthorizationPolicy,
   callerFor,
 } from "../../access-control/policy.ts";
-import { SessionServiceError } from "../../access-control/service-errors.ts";
+import { answerOf, type OutcomeRow } from "../../testing/store-outcomes.ts";
 import {
   createSessionAchievementService,
   type SessionAchievementService,
@@ -41,50 +40,30 @@ const caller = callerFor(
 );
 
 const RUN = {
-  confirm: [
-    "review",
-    (s: SessionAchievementService) =>
-      s.review(caller, ID, { action: "confirm" }),
-  ],
-  reject: [
-    "review",
-    (s: SessionAchievementService) =>
-      s.review(caller, ID, { action: "reject" }),
-  ],
-  rejudge: ["rejudge", (s: SessionAchievementService) => s.rejudge(caller, ID)],
+  confirm: (s: SessionAchievementService) =>
+    s.review(caller, ID, { action: "confirm" }),
+  reject: (s: SessionAchievementService) =>
+    s.review(caller, ID, { action: "reject" }),
+  rejudge: (s: SessionAchievementService) => s.rejudge(caller, ID),
 } as const;
 type Method = keyof typeof RUN;
 
-async function seenFrom(method: Method, result: unknown): Promise<unknown> {
-  const [call, run] = RUN[method];
+function serviceAnswering(method: Method, result: unknown) {
   const answer = async () => result as never;
-  const achievements = createSessionAchievementService({
+  const unreached = async () => {
+    throw new Error("this store call must not be reached");
+  };
+  return createSessionAchievementService({
     authorization: allowAll,
     store: {
       list: async () => null,
       find: async () => ({ sessionId: ID, agentId: ID }),
-      review: call === "review" ? answer : async () => assertUnreached(),
-      rejudge: call === "rejudge" ? answer : async () => assertUnreached(),
+      review: method === "rejudge" ? unreached : answer,
+      rejudge: method === "rejudge" ? answer : unreached,
     },
     judgeConnections: { ids: async () => ["c"] },
     newId: () => RECEIPT,
   });
-  try {
-    return { answer: await run(achievements) };
-  } catch (thrown) {
-    if (!(thrown instanceof SessionServiceError)) throw thrown;
-    return {
-      code: thrown.code,
-      message: thrown.message,
-      status: API_ERROR_DEFINITIONS[thrown.code].status,
-      retry: thrown.retry,
-      details: thrown.details,
-    };
-  }
-}
-
-function assertUnreached(): never {
-  throw new Error("this store call must not be reached");
 }
 
 const error = (
@@ -102,11 +81,11 @@ const OUTRANKED = error(
 );
 const NOT_FOUND = error("NOT_FOUND", "Resource not found", 404);
 
-const ROWS: [Method, Record<string, unknown>, unknown][] = [
+const ROWS: OutcomeRow<Method>[] = [
   [
     "confirm",
     { outcome: "reviewed", achievement: ROW },
-    { answer: { achievement: ROW, receipt_id: RECEIPT } },
+    { achievement: ROW, receipt_id: RECEIPT },
   ],
   ["confirm", { outcome: "actor_inactive" }, OUTRANKED],
   ["confirm", { outcome: "not_found" }, NOT_FOUND],
@@ -123,7 +102,7 @@ const ROWS: [Method, Record<string, unknown>, unknown][] = [
   [
     "reject",
     { outcome: "reviewed", achievement: ROW },
-    { answer: { achievement: ROW, receipt_id: RECEIPT } },
+    { achievement: ROW, receipt_id: RECEIPT },
   ],
   ["reject", { outcome: "actor_inactive" }, OUTRANKED],
   ["reject", { outcome: "not_found" }, NOT_FOUND],
@@ -137,31 +116,31 @@ const ROWS: [Method, Record<string, unknown>, unknown][] = [
   [
     "rejudge",
     { outcome: "queued", judgmentId: JUDGMENT },
-    { answer: { judgment_id: JUDGMENT, receipt_id: RECEIPT } },
+    { judgment_id: JUDGMENT, receipt_id: RECEIPT },
   ],
   ["rejudge", { outcome: "actor_inactive" }, OUTRANKED],
   ["rejudge", { outcome: "not_found" }, NOT_FOUND],
+  // A kind no write answers, and a name every object inherits, are no
+  // refusal. Neither is in a result type; a review answers nothing for it, a
+  // rejudge takes it for a queued judgment.
+  ...(["confirm", "reject", "rejudge"] as const).flatMap((method) =>
+    ["unheard_of", "toString", "constructor", "__proto__"].map(
+      (outcome): OutcomeRow<Method> => [
+        method,
+        { outcome, judgmentId: JUDGMENT },
+        method === "rejudge"
+          ? { judgment_id: JUDGMENT, receipt_id: RECEIPT }
+          : undefined,
+      ],
+    ),
+  ),
 ];
 
 describe("each store outcome keeps its code, words, status and receipt byte for byte", () => {
   for (const [method, result, expected] of ROWS) {
     test(`${method} → ${result.outcome}`, async () => {
-      expect(await seenFrom(method, result)).toEqual(expected);
-    });
-  }
-
-  // An outcome no write answers, and a name every object inherits, are no
-  // refusal: the answer goes back as it came.
-  for (const outcome of [
-    "unheard_of",
-    "toString",
-    "constructor",
-    "__proto__",
-  ]) {
-    test(`rejudge → ${outcome} is no refusal`, async () => {
-      expect(
-        await seenFrom("rejudge", { outcome, judgmentId: JUDGMENT }),
-      ).toEqual({ answer: { judgment_id: JUDGMENT, receipt_id: RECEIPT } });
+      const service = serviceAnswering(method, result);
+      expect(await answerOf(() => RUN[method](service))).toEqual(expected);
     });
   }
 });
