@@ -226,21 +226,21 @@ export const sessionsKo = {
   "session.chat.reminder.turnOffLabel": "{time} 리마인드 끄기",
   "session.chat.reminder.paused": "리마인드 멈춤",
   "session.chat.reminder.paused.idle_exit":
-    "작업이 쉬어 {time}의 다시 확인을 하지 못했어요. 이어서 보려면 메시지를 보내 주세요.",
+    "작업이 쉬어 {time}의 다시 확인을 하지 못했습니다. 이어서 보려면 메시지를 보내 주세요.",
   "session.chat.reminder.paused.drained":
-    "작업을 옮기느라 {time}의 다시 확인을 하지 못했어요. 이어서 보려면 메시지를 보내 주세요.",
+    "작업을 옮기느라 {time}의 다시 확인을 하지 못했습니다. 이어서 보려면 메시지를 보내 주세요.",
   "session.chat.reminder.paused.parked":
-    "작업이 답을 기다리며 쉬어 {time}의 다시 확인을 하지 못했어요. 이어서 보려면 메시지를 보내 주세요.",
+    "작업이 답을 기다리며 쉬어 {time}의 다시 확인을 하지 못했습니다. 이어서 보려면 메시지를 보내 주세요.",
   "session.chat.reminder.paused.turn_stopped":
-    "차례가 멈춰 {time}의 다시 확인을 하지 못했어요. 이어서 보려면 메시지를 보내 주세요.",
+    "차례가 멈춰 {time}의 다시 확인을 하지 못했습니다. 이어서 보려면 메시지를 보내 주세요.",
   "session.chat.reminder.paused.budget":
-    "예산을 다 써서 {time}의 다시 확인을 하지 못했어요. 이어서 보려면 메시지를 보내 주세요.",
+    "예산을 다 써서 {time}의 다시 확인을 하지 못했습니다. 이어서 보려면 메시지를 보내 주세요.",
   "session.chat.reminder.paused.repeated":
-    "같은 답이 세 번 이어져 {time}의 다시 확인을 하지 못했어요. 이어서 보려면 메시지를 보내 주세요.",
+    "같은 답이 세 번 이어져 {time}의 다시 확인을 하지 못했습니다. 이어서 보려면 메시지를 보내 주세요.",
   "session.chat.reminder.paused.turned_off":
-    "리마인드를 꺼서 {time}의 다시 확인을 하지 못했어요. 이어서 보려면 메시지를 보내 주세요.",
+    "리마인드를 꺼서 {time}의 다시 확인을 하지 못했습니다. 이어서 보려면 메시지를 보내 주세요.",
   "session.chat.reminder.paused.ended":
-    "작업이 끝나 {time}의 다시 확인을 하지 못했어요. 이어서 보려면 메시지를 보내 주세요.",
+    "작업이 끝나 {time}의 다시 확인을 하지 못했습니다. 이어서 보려면 메시지를 보내 주세요.",
   "session.info.channel": "채널",
   "session.info.started": "시작 시각",
   "session.info.tokens": "토큰",

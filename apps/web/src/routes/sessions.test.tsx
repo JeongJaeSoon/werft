@@ -2611,7 +2611,7 @@ describe("session detail", () => {
     expect(rows).toEqual([
       "다음 리마인드 오전 10:20",
       expect.stringMatching(/^에이전트.*리마인드PR #482 아직 리뷰 전이에요$/),
-      "리마인드 멈춤 · 작업이 쉬어 오전 10:20의 다시 확인을 하지 못했어요. 이어서 보려면 메시지를 보내 주세요.",
+      "리마인드 멈춤 · 작업이 쉬어 오전 10:20의 다시 확인을 하지 못했습니다. 이어서 보려면 메시지를 보내 주세요.",
     ]);
     // The woken answer's cost is in the session's and the next turn's.
     expect(
