@@ -1307,6 +1307,68 @@ export function conversationTurnQueueContract(
       });
     });
 
+    test("a routine's run behind a mention no runtime took waits its take time from that mention's end, not from its own queueing, and says so as its next timed change", async () => {
+      const h = harness(subject);
+      const mention = await h.enqueue({ takeInMs: 30_000 });
+      const run = await h.enqueue({
+        sameTopicAs: mention,
+        routine: true,
+        takeInMs: 30_000,
+      });
+      const outcome = (turn: QueuedConversationTurn) =>
+        h.turns.queue.outcome(turn.turn_id, h.at());
+      h.advance(30_000);
+      expect(await outcome(mention)).toEqual({
+        outcome: "failed",
+        reason: "not_taken",
+      });
+      expect(await outcome(run)).toBe("pending");
+      // Only the database's queue says when it next changes by time alone.
+      if (subject.queue.nextTimedChange !== undefined) {
+        expect(await subject.queue.nextTimedChange()).toEqual(
+          new Date(h.at().getTime() + 30_000),
+        );
+      }
+
+      h.advance(30_000 - 1);
+      expect(await outcome(run)).toBe("pending");
+      h.advance(1);
+      expect(await outcome(run)).toEqual({
+        outcome: "failed",
+        reason: "not_taken",
+      });
+    });
+
+    test("a turn behind a routine's run that ends leaves the run's take time as it was: it still counts from when the run came to the front", async () => {
+      const h = harness(subject);
+      const run = await h.enqueue({ routine: true, takeInMs: 30_000 });
+      const mention = await h.enqueue({
+        sameTopicAs: run,
+        takeInMs: 60_000,
+        leaseBy: new Date(h.at().getTime() + 1_000),
+      });
+      const outcome = (turn: QueuedConversationTurn) =>
+        h.turns.queue.outcome(turn.turn_id, h.at());
+      h.advance(2_000);
+      expect(await outcome(mention)).toEqual({
+        outcome: "failed",
+        reason: "stale",
+      });
+      if (subject.queue.nextTimedChange !== undefined) {
+        expect(await subject.queue.nextTimedChange()).toEqual(
+          new Date(START.getTime() + 30_000),
+        );
+      }
+
+      h.advance(28_000 - 1);
+      expect(await outcome(run)).toBe("pending");
+      h.advance(1);
+      expect(await outcome(run)).toEqual({
+        outcome: "failed",
+        reason: "not_taken",
+      });
+    });
+
     test("a turn id is queued once, and an unknown one has no end", async () => {
       const h = harness(subject);
       const turn = await h.enqueue();
