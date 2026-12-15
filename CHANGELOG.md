@@ -26,7 +26,7 @@ Werft를 설치하거나 올리는 사람이 릴리스마다 꼭 읽어야 하�
 - **운영자가 할 일: migration `0521` 하나가 돈다. 큰 표를 다시 쓰지 않는다**(JeongJaeSoon/werft#3415).
   - `0521_routine_queue_values`: `conversation_turns`의 `origin` 검사와 `conversation_turn_queue`의 `priority_class` 검사를 넓힌다. 검사는 `NOT VALID`로 다시 걸고 따로 검증한다(`lock_timeout` 30초, transaction 없이). 다시 거는 동안 두 표의 잠금을 30초까지 기다리고, 그 안에 얻지 못하면 실패하니 그때는 migrate를 다시 돌린다. 검증은 쓰기를 막지 않는다.
 
-이 판은 운영 신호의 이름을 맞춘다. 모든 로그 줄에 프로세스 이름 `service`와 이미지 판 `version`이 실리고 이름은 `werft-*`로 바뀌며(JeongJaeSoon/werft#3405), span에도 `service.version`과 오류 코드가 실린다(JeongJaeSoon/werft#3412). egress authorizer의 오류 응답은 `/v1` API와 같은 꼴이 된다(JeongJaeSoon/werft#3413). 쉬는 worker 대기 시간과 시험 실행 스위치, Slack 스레드 연결 닫기, 새 작업 공간 보호 시간이 env에서 콘솔의 실행 설정으로 옮겨지고, 설치 설정을 읽지 못한 role의 pass는 실패로 끝난다(JeongJaeSoon/werft#3402, JeongJaeSoon/werft#3417, JeongJaeSoon/werft#3420, JeongJaeSoon/werft#3421). conversation runtime은 쥔 턴의 lease를 2초마다 알려, 죽은 runtime의 턴은 약 40초 뒤 다시 돈다(전에는 약 2분 40초, JeongJaeSoon/werft#3411). 다시 도는 멘션 턴은 앞 시도가 읽던 것을 다시 읽어 첫 메시지에 붙인다(JeongJaeSoon/werft#3384). routine 회차가 세션을 열고 턴을 넣는 권한 길이 더해지고(JeongJaeSoon/werft#3408), 회차를 대화 칸 큐에 세울 값과 읽는 규칙이 쓰기보다 한 판 먼저 실린다(JeongJaeSoon/werft#3415). 이 판에는 migration `0521`이 있다. 위 안내와 아래 "운영자가 할 일"을 읽는다.
+이 판은 운영 신호의 이름을 맞춘다. 모든 로그 줄에 프로세스 이름 `service`와 이미지 판 `version`이 실리고 이름은 `werft-*`로 바뀌며(JeongJaeSoon/werft#3405), span에도 `service.version`과 오류 코드가 실린다(JeongJaeSoon/werft#3412). egress authorizer의 오류 응답은 `/v1` API와 같은 꼴이 된다(JeongJaeSoon/werft#3413). 쉬는 worker 대기 시간과 시험 실행 스위치, Slack 스레드 연결 닫기, 새 작업 공간 보호 시간이 env에서 콘솔의 실행 설정으로 옮겨지고, 설치 설정을 읽지 못한 role의 pass는 실패로 끝난다(JeongJaeSoon/werft#3402, JeongJaeSoon/werft#3417, JeongJaeSoon/werft#3420, JeongJaeSoon/werft#3421). conversation runtime은 쥔 턴의 lease를 2초마다 알려, 죽은 runtime의 턴은 약 40초 뒤 다시 돈다(전에는 약 2분 40초, JeongJaeSoon/werft#3411). 다시 도는 멘션 턴은 앞 시도가 읽던 것을 다시 읽어 첫 메시지에 붙인다(JeongJaeSoon/werft#3384). routine 회차가 세션을 열고 턴을 넣는 권한 길이 더해지고(JeongJaeSoon/werft#3408), 회차를 대화 칸 큐에 세울 값과 읽는 규칙이 쓰기보다 한 판 먼저 실린다(JeongJaeSoon/werft#3415). OpenAI 단가표는 판매 중인 모델 넷을 더하고 2026-12-11에 종료된 다섯을 빼며, 뺀 이름의 호출은 LiteLLM 스냅샷 단가로 센다(JeongJaeSoon/werft#3423). 이 판에는 migration `0521`이 있다. 위 안내와 아래 "운영자가 할 일"을 읽는다.
 
 ### 운영자가 할 일
 
@@ -64,6 +64,9 @@ Werft를 설치하거나 올리는 사람이 릴리스마다 꼭 읽어야 하�
 - **migration `0521_routine_queue_values`가 대화 턴의 두 CHECK(`conversation_turns.origin`, `conversation_turn_queue.priority_class`)를 넓힌다**(JeongJaeSoon/werft#3415). 이 판은 새 값의 행을 쓰지 않고 읽기만 한다. 다음 판이 routine 회차를 대화 칸 큐에 쓰므로, 그 판으로 갈 때는 이 판을 거쳐 올린다. 되돌려도 된다.
   - CHECK는 `NOT VALID`로 걸고 따로 `VALIDATE`한다. 표를 오래 잠그지 않는다.
   - `class` 라벨이 있는 metrics(`werft_conversation_turns_waiting` 등)에 `class="scheduled"` 줄이 더해진다. 등급으로 묶은 대시보드·monitor가 등급 수를 셋으로 가정하면 고친다.
+- **OpenAI 단가표가 `gpt-6.3-astra`, `gpt-6.2-astra`, `gpt-6.2-sol`, `chat-latest`를 더하고, 2026-12-11에 종료된 `gpt-5`, `gpt-5-mini`, `gpt-5-nano`, `gpt-5-pro`, `o3-pro`를 뺀다.**(JeongJaeSoon/werft#3423) 새 단가는 공식 가격 페이지의 2026-12-15 값이다. 뺀 이름은 LiteLLM 스냅샷이 같은 단가로 세므로 호출이 거절되거나 0원이 되지 않는다. 이미 기록된 호출의 비용은 바뀌지 않는다.
+  - 뺀 이름의 `fast` 호출은 스냅샷이 모르는 모델로 세어 2.5배가 된다(`gpt-5`·`gpt-5-mini`는 2배, 나머지 셋은 6배였다). geo를 알리지 않은 호출은 1.1배가 붙는다. 272K 토큰을 넘는 호출은 이제 거절되지 않고 짧은 프롬프트 단가로 센다.
+  - 올릴 때 할 일은 없다. 되돌리면 이 이름들이 다시 표의 단가로 센다.
 
 ## v0.6.13
 
