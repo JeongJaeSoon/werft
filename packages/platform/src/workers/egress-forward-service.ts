@@ -156,6 +156,31 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
     }
   }
 
+  /**
+   * A request to a destination on the proxy's own lists that names no
+   * attempt by a token held to its address: every attempt whose live token
+   * is bound to that address is marked, none chosen, since the one passed
+   * over could be the one that sent it. Opened as the lists say when no
+   * attempt is bound there; `stale` when every one found lost its session.
+   * A mark that cannot be written throws.
+   */
+  async function markAt(
+    client: EgressClientAddress,
+  ): Promise<"allow" | "stale"> {
+    const found = await deps.read.boundAt({ client });
+    if (found.length === 0) return "allow";
+    let marked = false;
+    for (const attempt of found) {
+      if (!attempt.holds) continue;
+      const outcome = await deps.mark.mark({
+        sessionId: attempt.sessionId,
+        attemptId: attempt.attemptId,
+      });
+      if (outcome !== "stale") marked = true;
+    }
+    return marked ? "allow" : "stale";
+  }
+
   return {
     async answer(question: {
       tokenHash: Uint8Array;
@@ -243,9 +268,11 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
 
     /**
      * A destination on the proxy's own lists, which it opens without asking
-     * `answer`: the attempt's open turn is marked before it is dialled. The
-     * lists' allow stands for a token held elsewhere, which marks no one's
-     * turn. A dead token (revoked or expired) and an attempt fenced out of
+     * `answer`: the attempt's open turn is marked before it is dialled. A
+     * token held elsewhere, or not bound yet, names no attempt here: the
+     * attempts bound to the asking address are marked instead, as for a
+     * request without a token, so another's token carries no call past its
+     * mark. A dead token (revoked or expired) and an attempt fenced out of
      * its session are `stale`, as `answer` refuses them: a worker cut off from
      * its session may run on past its turn's end, and a dead token is no
      * attempt's. A mark that cannot be written throws.
@@ -267,7 +294,7 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
         return "stale";
       }
       const bound = await deps.binding.bind({ tokenHash, client });
-      if (bound.outcome !== "held") return "allow";
+      if (bound.outcome !== "held") return markAt(client);
       const whose = await deps.read.identity({ tokenHash });
       if (whose === null) return "allow";
       const marked = await deps.mark.mark({
@@ -275,6 +302,13 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
         attemptId: whose.attemptId,
       });
       return marked === "stale" ? "stale" : "allow";
+    },
+
+    /** A request to a destination on the proxy's own lists without a token. */
+    markAt(question: {
+      client: EgressClientAddress;
+    }): Promise<"allow" | "stale"> {
+      return markAt(question.client);
     },
 
     /**

@@ -8,9 +8,11 @@ import {
   forwardHostOf,
 } from "./egress-forward-service.ts";
 import type {
+  EgressBoundAttempt,
   EgressClientAddress,
   EgressForwardBindFinding,
   EgressForwardFinding,
+  EgressForwardMarkOutcome,
   EgressForwardRevocation,
   EgressRevokeEntrance,
 } from "./ports/egress-forward.ts";
@@ -448,25 +450,53 @@ describe("the mark of a destination on the proxy's own lists", () => {
     ]);
   });
 
-  test("a token held elsewhere marks no one and is let through as the lists say", async () => {
+  test("a token held to another address marks the attempt at the asking address", async () => {
+    const here = crypto.randomUUID();
     for (const bindFinding of [
       { outcome: "moved", first: address("10.0.3.2") },
       { outcome: "gone" },
       { outcome: "unbound" },
     ] as const) {
-      const held = service(LISTED("public"), {}, bindFinding);
-      expect([
-        await held.mark("registry.example.com", address("10.0.9.9")),
-      ]).toEqual(["allow"]);
+      const asked: string[] = [];
+      const held = service(
+        LISTED("public"),
+        {
+          read: {
+            find: async () => LISTED("public"),
+            identity: async () => null,
+            async boundAt({ client }) {
+              asked.push(client);
+              return [{ sessionId: SESSION, attemptId: here, holds: true }];
+            },
+          },
+        },
+        bindFinding,
+      );
       expect([
         bindFinding.outcome,
+        await held.mark("registry.example.com", address("10.0.9.9")),
+        asked,
         held.marks,
         held.revokes,
         held.moves,
-      ]).toEqual([bindFinding.outcome, [], [], []]);
+      ]).toEqual([
+        bindFinding.outcome,
+        "allow",
+        ["10.0.9.9"],
+        [{ sessionId: SESSION, attemptId: here }],
+        [],
+        [],
+      ]);
     }
+    // Held to no one at the asking address either: the lists say.
+    const nobody = service(LISTED("public"), {}, { outcome: "unbound" });
+    expect([await nobody.mark(), nobody.marks]).toEqual(["allow", []]);
     const gone = service(LISTED("public"), {
-      read: { find: async () => LISTED("public"), identity: async () => null },
+      read: {
+        find: async () => LISTED("public"),
+        identity: async () => null,
+        boundAt: async () => [],
+      },
     });
     expect([await gone.mark(), gone.marks]).toEqual(["allow", []]);
   });
@@ -493,6 +523,128 @@ describe("the mark of a destination on the proxy's own lists", () => {
       },
     });
     await expect(mark()).rejects.toThrow("lock timeout");
+  });
+});
+
+/**
+ * A listed destination asked about with no token, from 10.0.3.2, with these
+ * attempts' live tokens bound there. Nothing else is read.
+ */
+function byAddress(
+  found: EgressBoundAttempt[],
+  marked: (attemptId: string) => Promise<EgressForwardMarkOutcome> = async () =>
+    "marked",
+) {
+  const asked: string[] = [];
+  const marks: string[] = [];
+  const unused = async (): Promise<never> => {
+    throw new Error("not asked");
+  };
+  const forward = createEgressForwardService({
+    read: {
+      find: unused,
+      identity: unused,
+      async boundAt({ client }) {
+        asked.push(client);
+        return found;
+      },
+    },
+    binding: { bind: unused, start: unused, revoke: unused },
+    mark: {
+      async mark({ sessionId, attemptId }) {
+        expect(sessionId).toBe(SESSION);
+        marks.push(attemptId);
+        return marked(attemptId);
+      },
+    },
+    revoked: () => {},
+    credentialRoute: unused,
+    credentialHosts: unused,
+    installationHosts: unused,
+    recordDenial: unused,
+    recordFailed: () => {},
+  });
+  return {
+    markAt: () => forward.markAt({ client: address("::ffff:10.0.3.2") }),
+    asked,
+    marks,
+  };
+}
+
+const boundAttempt = (holds: boolean): EgressBoundAttempt => ({
+  sessionId: SESSION,
+  attemptId: crypto.randomUUID(),
+  holds,
+});
+
+describe("the mark of a listed destination asked about without a token", () => {
+  test("a request without a token marks the attempt bound to its address before it is allowed", async () => {
+    const one = boundAttempt(true);
+    const order: string[] = [];
+    const { markAt, asked, marks } = byAddress([one], async () => {
+      order.push("marked");
+      return "marked";
+    });
+    const answered = markAt().then((answer) => {
+      order.push("answered");
+      return answer;
+    });
+    expect(await answered).toBe("allow");
+    expect([asked, marks, order]).toEqual([
+      ["10.0.3.2"],
+      [one.attemptId],
+      ["marked", "answered"],
+    ]);
+  });
+
+  test("two attempts bound to one address are both marked", async () => {
+    const old = boundAttempt(true);
+    const next = boundAttempt(true);
+    const both = byAddress([old, next]);
+    expect(await both.markAt()).toBe("allow");
+    expect(both.marks).toEqual([old.attemptId, next.attemptId]);
+    // The old one is past its turn: its mark is the store's to refuse, and
+    // the new one is marked all the same.
+    const refusedFirst = byAddress([old, next], async (attemptId) =>
+      attemptId === old.attemptId ? "stale" : "no_turn",
+    );
+    expect(await refusedFirst.markAt()).toBe("allow");
+    expect(refusedFirst.marks).toEqual([old.attemptId, next.attemptId]);
+    // One that lost its session is not asked to be marked.
+    const dead = boundAttempt(false);
+    const live = byAddress([dead, next]);
+    expect(await live.markAt()).toBe("allow");
+    expect(live.marks).toEqual([next.attemptId]);
+  });
+
+  test("an address bound to no live attempt opens as the lists say and marks no one", async () => {
+    const { markAt, asked, marks } = byAddress([]);
+    expect([await markAt(), asked, marks]).toEqual(["allow", ["10.0.3.2"], []]);
+  });
+
+  test("an address whose attempts all lost their session is refused as stale", async () => {
+    const lost = byAddress([boundAttempt(false), boundAttempt(false)]);
+    expect([await lost.markAt(), lost.marks]).toEqual(["stale", []]);
+    // Each lost it between the read and its mark.
+    const raced = byAddress(
+      [boundAttempt(true), boundAttempt(true)],
+      async () => "stale",
+    );
+    expect(await raced.markAt()).toBe("stale");
+    expect(raced.marks).toHaveLength(2);
+  });
+
+  test("a mark that cannot be written throws, and nothing is allowed", async () => {
+    const first = boundAttempt(true);
+    const { markAt, marks } = byAddress(
+      [first, boundAttempt(true)],
+      async (attemptId) => {
+        if (attemptId === first.attemptId) return "marked";
+        throw new Error("lock timeout");
+      },
+    );
+    await expect(markAt()).rejects.toThrow("lock timeout");
+    expect(marks).toHaveLength(2);
   });
 });
 

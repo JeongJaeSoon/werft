@@ -990,6 +990,39 @@ describe("the attempts bound to the address a request without a token came from"
     );
   });
 
+  test("a request without a token marks every attempt still holding its session at the address", async () => {
+    const old = await bound();
+    const next = await bound();
+    const dead = await bound();
+    await db
+      .update(attempts)
+      .set({ leaseExpiresAt: new Date(Date.now() - 1_000) })
+      .where(eq(attempts.id, dead.attemptId));
+    const service = createEgressForwardService({
+      read: createPostgresEgressForwardRead(db),
+      binding: createPostgresEgressForwardBinding(db),
+      mark: createPostgresEgressForwardMark(db),
+      revoked: () => {},
+      credentialRoute: async () => false,
+      credentialHosts: async () => [],
+      installationHosts: async () => [],
+      recordDenial: async () => {},
+      recordFailed: () => {},
+    });
+    expect(await service.markAt({ client: peer(WORKER) })).toBe("allow");
+    const markedOf = async (attemptId: string) =>
+      (
+        await db
+          .select({ at: attempts.forwardAllowedAt })
+          .from(attempts)
+          .where(eq(attempts.id, attemptId))
+      )[0]?.at ?? null;
+    expect(await markedOf(old.attemptId)).not.toBeNull();
+    expect(await markedOf(next.attemptId)).not.toBeNull();
+    expect(await markedOf(dead.attemptId)).toBeNull();
+    expect(await service.markAt({ client: peer(THIEF) })).toBe("allow");
+  });
+
   test("a row of another purpose with the same binding text is not found", async () => {
     const { attemptId, tokenOf } = await forwarding(BINDS);
     const tokenHash = await tokenOf("provider");
