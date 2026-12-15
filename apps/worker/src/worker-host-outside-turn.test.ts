@@ -2239,6 +2239,74 @@ describe("WorkerHost asked to stop its background work for a person waiting for 
     ]);
   });
 
+  test("a SIGTERM during stop_background's stop, then the scheduler's drain during the signal's, still stops, announces and captures once, and goes once", async () => {
+    const signals: string[] = [];
+    let alive = [4243];
+    // SIGTERM is ignored; only SIGKILL ends it.
+    const engines: EngineExitWatch = {
+      descendants: async () => alive,
+      commands: async () => ["node"],
+      signal: (_pids, signal) => {
+        signals.push(signal);
+        if (signal === "SIGKILL") alive = [];
+      },
+      exited: async () => true,
+      running: [],
+      kill() {},
+    };
+    const { captures, entries, gateway, host, log } = harness(oneTurn, {
+      engines,
+      outsideTurnCheckpoint: {
+        idleBackgroundGraceMs: 60_000,
+        stopSignalWaitMs: 300,
+      },
+      timeouts: { drainTimeoutMs: 5_000, idleTimeoutMs: 60_000 },
+    });
+    gateway.enqueue("start a dev server and leave it");
+    const loop = host.runLoop();
+    await eventually(() => gateway.finalized.length === 1);
+    gateway.askBackgroundStop();
+    await eventually(() => signals.length === 1);
+    host.drain("received SIGTERM");
+    await eventually(() =>
+      entries.some((entry) => entry.event === "worker.drain.capture_owed"),
+    );
+
+    gateway.requestDrain();
+    const summary = await loop;
+
+    expect(summary.outcome).toBe("drained");
+    expect(log.filter((event) => event === "worker.stopping")).toHaveLength(1);
+    expect(signals.filter((signal) => signal === "SIGKILL")).toHaveLength(1);
+    expect(stoppedNotices(gateway)).toEqual([
+      {
+        type: "system",
+        subtype: "background_tasks_stopped",
+        commands: ["node"],
+      },
+    ]);
+    // The scheduler's drain is not taken up: the signal's already owns the
+    // debt, so no second capture is asked for on the gateway's behalf.
+    expect(
+      entries.filter((entry) => entry.event === "worker.drain.capture_owed"),
+    ).toEqual([
+      {
+        event: "worker.drain.capture_owed",
+        fields: { turn_id: "1", processes: 1, asked_by: "signal" },
+      },
+    ]);
+    expect(captures).toEqual([
+      { status: "rejected", kind: "turn_end" },
+      { status: "ready", kind: "before_idle_exit" },
+    ]);
+    expect(gateway.checkpointCommits.map((commit) => commit.turn_id)).toEqual([
+      "1",
+    ]);
+    expect(gateway.releases.map((release) => release.stop_kind)).toEqual([
+      "drain",
+    ]);
+  });
+
   test("a stop_background on the very poll the idle timeout and the background grace both run out on stops the work, announces it and captures once", async () => {
     const work = running();
     const { captures, gateway, host, log } = harness(oneTurn, {
