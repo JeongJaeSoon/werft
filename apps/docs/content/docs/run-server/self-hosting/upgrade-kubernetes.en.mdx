@@ -407,6 +407,13 @@ Record actual Job verdicts, rollout, and ready responses. Verify existing-sessio
 
 After the upgrade, reload console tabs that were left open. Until reloaded, a tab keeps running the previous version of the console.
 
+The platform runs a turn cut off by a lost worker again by itself, when it left no trace of reaching outside ([session lifecycle](/sessions/lifecycle)), only for turns begun after the `cut_turn_retry_since` time. With no value, no turn is run again. Each `helm upgrade` writes this time through the hook Job `werft-cut-turn-retry-since`, once the api and reconciler Deployments, and the scheduler, slack and metrics Deployments that are on, have rolled out and the old Pods' `terminationGracePeriodSeconds` has passed. If the rollout is not over within `cutTurnRetrySince.waitSeconds` (180 seconds by default), the Job writes nothing, logs one `Cut-off turns are not run again by themselves yet` line, and the upgrade still succeeds. In that case, run the command by hand once the rollout is over.
+
+```bash
+kubectl -n werft logs job/werft-cut-turn-retry-since
+kubectl -n werft exec deploy/werft-api -- bun run apps/control-host/src/cli/cut-turn-retry-since.ts
+```
+
 <a id="자주-막히는-곳" />
 ## Troubleshooting
 

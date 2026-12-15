@@ -82,6 +82,15 @@ scripts/test-ops.sh upgrade release-new.json
 
 Pass actual absolute paths outside the checkout for `release-new.json` and approval files. Target checkout HEAD must match release source_commit.
 
+<a id="4-끊긴-턴-재시도-시각-적기" />
+### 4. Write the cut-off turn retry time
+
+As the last step, once every control-host container (api, scheduler, reconciler, slack) runs the new release, run the command below once. The platform runs a turn cut off by a lost worker again by itself, when it left no trace of reaching outside ([session lifecycle](/sessions/lifecycle)), only for turns begun after the time this command writes. With no value, no turn is run again: a cut-off turn waits for [Continue] as before. Running it again moves the time to then, so if a container of the old release may still be running, run it again once that container is gone.
+
+```bash
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/cut-turn-retry-since.ts
+```
+
 <a id="확인" />
 ## Verify
 

@@ -82,6 +82,15 @@ scripts/test-ops.sh upgrade release-new.json
 
 `release-new.json` と承認ファイルは checkout 外の実際の絶対パスで渡します。対象 checkout の HEAD は release の source_commit と一致する必要があります。
 
+<a id="4-끊긴-턴-재시도-시각-적기" />
+### 4. 途切れたターンの再試行時刻を書く
+
+最後の手順として、control-host のコンテナ(api、scheduler、reconciler、slack)がすべて新しい版で起動したことを確かめてから、次のコマンドを一度実行します。worker がいなくなって途切れたターンのうち外に届いた痕跡のないものをプラットフォームが自動で再実行するのは([セッションのライフサイクル](/sessions/lifecycle))、このコマンドが書いた時刻より後に始まったターンだけです。値がなければ再試行は行われず、途切れたターンは以前と同じく[続ける]を待ちます。もう一度実行するとその時刻に変わるので、古い版のコンテナが残っているかもしれないときは、それが止まった後にもう一度実行します。
+
+```bash
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/cut-turn-retry-since.ts
+```
+
 <a id="확인" />
 ## 確認
 

@@ -15,6 +15,7 @@ import {
   users,
 } from "../schema.ts";
 import { usageOf } from "../usage/index.ts";
+import { cutTurnAfterRetrySince } from "./cut-turn-retry-since.ts";
 import { cutTurnLeftTrace } from "./cut-turn-trace.ts";
 import { enqueueWithin } from "./enqueue.ts";
 import type { SessionRow } from "./fence.ts";
@@ -66,7 +67,9 @@ export type CutTurnSession = Pick<
  * call_mcp receipt) and the input has run fewer than CUT_TURN_RUNS times.
  * Not when a turn already waits behind it, which goes on from it
  * (cut-off-input.ts); not under an admission other than active; not for a
- * requester, agent or routine that could not ask for it now. A turn passed
+ * requester, agent or routine that could not ask for it now; not for a turn
+ * or attempt that began before every control-host marked what a turn let
+ * out (cutTurnAfterRetrySince). A turn passed
  * over is left to a person's [Continue], as every cut-off turn was before.
  * Who started the session is not read: only the turn row and what it names.
  *
@@ -105,6 +108,7 @@ export async function retryCutTurn(
     session.admissionState === "active" &&
     !(await turnBehind(tx, cut)) &&
     (await findIdempotent(tx, continuation)) === undefined &&
+    (await cutTurnAfterRetrySince(tx, cut.id)) &&
     !(await cutTurnLeftTrace(tx, {
       ownerId: session.ownerId,
       sessionId: session.id,

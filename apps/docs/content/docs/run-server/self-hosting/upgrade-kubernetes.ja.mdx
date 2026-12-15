@@ -403,6 +403,13 @@ Job ログの実際の verdict、rollout、ready 応答を記録します。既�
 
 upgrade 後は、開いたままのコンソールのタブを再読み込みします。再読み込みするまで、タブは以前のバージョンの画面のままです。
 
+worker がいなくなって途切れたターンのうち外に届いた痕跡のないものをプラットフォームが自動で再実行するのは([セッションのライフサイクル](/sessions/lifecycle))、`cut_turn_retry_since` の時刻より後に始まったターンだけです。値がなければ再試行は行われません。この時刻は `helm upgrade` のたびに hook Job `werft-cut-turn-retry-since` が書きます。Job は api、reconciler と、有効にした scheduler・slack・metrics の Deployment の rollout が終わり、古い Pod の `terminationGracePeriodSeconds` が過ぎてから書きます。`cutTurnRetrySince.waitSeconds`(既定 180 秒)のうちに rollout が終わらなければ何も書かずに `Cut-off turns are not run again by themselves yet` のログを一行残し、upgrade はそのまま成功します。この場合は rollout が終わった後にコマンドを手で実行します。
+
+```bash
+kubectl -n werft logs job/werft-cut-turn-retry-since
+kubectl -n werft exec deploy/werft-api -- bun run apps/control-host/src/cli/cut-turn-retry-since.ts
+```
+
 <a id="자주-막히는-곳" />
 ## よくある問題
 
