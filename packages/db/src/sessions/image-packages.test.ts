@@ -333,4 +333,18 @@ describe("image package lists", () => {
       },
     ]);
   });
+
+  test("lists kept at the same moment read in digest order, whatever order they were kept in", async () => {
+    const [low, high] = [listFile(), listFile()].sort((a, b) =>
+      a.digest < b.digest ? -1 : 1,
+    );
+    if (low === undefined || high === undefined) throw new Error("no lists");
+    const reportedAt = new Date("2026-12-15T09:00:00.000Z");
+    await db.insert(schema.workerImagePackages).values([
+      { digest: high.digest, packages: JSON.parse(high.text), reportedAt },
+      { digest: low.digest, packages: JSON.parse(low.text), reportedAt },
+    ]);
+    const listed = await createPostgresImagePackages(db).list();
+    expect(listed.map((one) => one.digest)).toEqual([low.digest, high.digest]);
+  });
 });

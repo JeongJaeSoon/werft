@@ -202,8 +202,9 @@ function PackageTable({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {shown.map((row) => (
-                <TableRow key={row.name}>
+              {shown.map((row, index) => (
+                // A commands list may name one command twice.
+                <TableRow key={`${row.name}:${index}`}>
                   <TableCell className="font-mono">{row.name}</TableCell>
                   {withVersion ? (
                     <TableCell className="font-mono">{row.version}</TableCell>

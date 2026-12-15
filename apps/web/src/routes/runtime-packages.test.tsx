@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
@@ -116,6 +116,28 @@ describe("Settings > Runtime > Packages", () => {
     });
     expect(namesIn(await tableNamed("명령"))).toEqual(["git", "pdftotext"]);
     expect(screen.queryByRole("link", { name: "패키지" })).toBeNull();
+  });
+
+  test("a command named twice is drawn twice, with no duplicate-key warning", async () => {
+    const warn = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      renderAt(PAGE, {
+        "GET /v1/auth/me": () => json(200, me()),
+        [LIST]: () =>
+          json(200, {
+            items: [
+              {
+                ...OLDER,
+                packages: { ...OLDER.packages, commands: ["git", "git"] },
+              },
+            ],
+          }),
+      });
+      expect(namesIn(await tableNamed("명령"))).toEqual(["git", "git"]);
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   test("a refused read shows the failure", async () => {
