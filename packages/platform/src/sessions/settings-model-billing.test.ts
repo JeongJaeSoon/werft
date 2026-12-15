@@ -428,7 +428,7 @@ describe("an operator gives a model no price table names its own rates", () => {
     ]);
     const listed = await settings.listConnections(admin);
     expect(listSettingsConnectionsResponseSchema.parse(listed)).toEqual(listed);
-    expect(listed.items[0]?.model_billing).toEqual([
+    expect(listed.items[0]?.model_billing as unknown).toEqual([
       {
         model: UNLISTED,
         billing: "none",

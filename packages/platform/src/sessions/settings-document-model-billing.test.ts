@@ -179,7 +179,7 @@ describe("a settings document's model_rates", () => {
         }),
       }),
     );
-    expect(parsed.connection_model_rates).toEqual({
+    expect(parsed.connection_model_rates as unknown).toEqual({
       relay: { [UNLISTED]: RATES, "deepseek-chat": RATES },
     });
     expect(parsed.connections.relay).not.toHaveProperty("model_rates");
