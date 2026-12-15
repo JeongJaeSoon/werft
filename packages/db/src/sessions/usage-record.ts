@@ -19,6 +19,19 @@ export function routineTurnStatuses(
     ORDER BY t."sequence")`;
 }
 
+/** The status of a session's last turn, as a value in another table's SQL. */
+export function lastTurnStatus(sessionId: SQL): SQL {
+  return sql`(SELECT t."status" FROM "turns" t
+    WHERE t."session_id" = ${sessionId}
+    ORDER BY t."sequence" DESC LIMIT 1)`;
+}
+
+/** Whether a turn of the session waits on a person, as a value in another table's SQL. */
+export function turnAwaitsInput(sessionId: SQL): SQL {
+  return sql`EXISTS (SELECT 1 FROM "turns" t
+    WHERE t."session_id" = ${sessionId} AND t."status" = 'needs_input')`;
+}
+
 // What a turn, and the session's first one, keep of who asked and why they
 // could. A key with no person is the requester itself, and so is a Slack
 // bot the agent answers (its Slack user id) and a routine whose run it is.

@@ -31,7 +31,9 @@ import {
   createPostgresLinkedAccountStore,
   createPostgresMentionTurnRetries,
   createPostgresMentionTurnStatuses,
+  createPostgresRoutineRunDownLines,
   createPostgresRoutineRunNotices,
+  createPostgresRoutineRunTurns,
   createPostgresRoutineStore,
   createPostgresSecretStore,
   createPostgresSessionControl,
@@ -532,9 +534,10 @@ export function slackConversationTasks(deps: {
 
 /**
  * The pass's step that opens routines' runs and reads the open ones for
- * their end. A run's session goes through the session service a mention's
- * does, asked as its routine; its line goes through the outbox, so the step
- * runs before the outbox is drained.
+ * their end. A run waits its turn in its thread's conversation line behind
+ * the mentions before it; its session goes through the session service a
+ * mention's does, asked as its routine; its line goes through the outbox,
+ * so the step runs before the outbox is drained.
  */
 export function slackRoutineRuns(deps: {
   db: Database;
@@ -561,6 +564,8 @@ export function slackRoutineRuns(deps: {
       budgets: createPostgresTeamStore(db),
     }),
     notice: createPostgresRoutineRunNotices(db, deps.outbox),
+    serverDown: createPostgresRoutineRunDownLines(db, deps.outbox),
+    turns: createPostgresRoutineRunTurns(db, deps.secretKey),
     threads: createThreadSessionRouter({
       links: createPostgresSessionLinkStore(db),
       sessions,

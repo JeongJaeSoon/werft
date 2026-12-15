@@ -133,12 +133,14 @@ function world(allowed: readonly string[], routines: RoutineRecord[] = []) {
     due: unused,
     claim: unused,
     openRuns: unused,
+    joinedSession: unused,
     skipsBefore: unused,
     pause: unused,
     resume: unused,
     remove: unused,
     attachRunSession: unused,
     finishRun: unused,
+    skipRun: unused,
     runs: unused,
     find: async (workspaceId, id) =>
       [...routines, ...created].find(

@@ -14,7 +14,10 @@ import type { RoutineTick } from "../routine-tick.ts";
 export type RoutineState = "on" | "paused" | "deleted";
 /** A person stopped it, or it stopped itself after runs missed in a row. */
 export type RoutinePausedReason = "person" | "misses";
-/** `skipped` is recorded ended; only `open` moves, to `ended` or `failed`. */
+/**
+ * `skipped` is recorded ended; only `open` moves, to `ended`, `failed`, or
+ * `skipped` when the server was down past its time.
+ */
 export type RoutineRunState = "open" | "ended" | "skipped" | "failed";
 
 export type RoutineRecord = {
@@ -144,6 +147,16 @@ export type RoutineRunSession = {
   noticeTs: string | null;
 };
 
+/** A session a run adds its turn to, as the run finds it. */
+export type RoutineJoinedSession = {
+  /** The status of its last turn; null with no turn. */
+  lastTurn: TurnStatus | null;
+  /** A turn of it waits on a person, the last or one before queued ones. */
+  awaitsInput: boolean;
+  /** What it has spent so far. */
+  providerTokens: number;
+};
+
 /** A run still `open`, with what ends it. */
 export type OpenRoutineRun = {
   routine: RoutineRecord;
@@ -201,6 +214,8 @@ export interface RoutineStore {
    * one, by reason; a `server_down` record counts every time it covers.
    */
   skipsBefore(run: RoutineRunRecord): Promise<RoutineSkipCount[]>;
+  /** The session a run would join; null when there is none. */
+  joinedSession(sessionId: string): Promise<RoutineJoinedSession | null>;
   /** `on` to `paused`. */
   pause(routineId: string, reason: RoutinePausedReason): Promise<RoutineRecord>;
   /** `paused` to `on` from `nextRunAt`, with no misses in a row. */
@@ -220,6 +235,11 @@ export interface RoutineStore {
     runId: string,
     state: "ended" | "failed",
   ): Promise<RoutineRunRecord>;
+  /**
+   * `open` to `skipped` as one time the server was down (`server_down`):
+   * the misses in a row stay as they are.
+   */
+  skipRun(runId: string): Promise<RoutineRunRecord>;
   /** The routine's runs, newest scheduled time first. */
   runs(routineId: string): Promise<RoutineRunRecord[]>;
   /** The agent's routines not deleted, newest first. */

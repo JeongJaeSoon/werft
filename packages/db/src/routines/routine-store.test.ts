@@ -408,6 +408,28 @@ describe("routine store", () => {
     ]).toEqual([0, 1]);
   });
 
+  test("an open run the server let pass is skipped as one down time, and the misses in a row stay", async () => {
+    const routine = await created();
+    await client.query(
+      "UPDATE routines SET consecutive_misses = 2 WHERE id = $1",
+      [routine.id],
+    );
+    const claim = await store.claim(startDue);
+    if (claim?.run == null) throw new Error("no run");
+    const skipped = await store.skipRun(claim.run.id);
+    expect(skipped).toMatchObject({
+      state: "skipped",
+      reason: "server_down",
+      missedCount: 1,
+      sessionId: null,
+    });
+    expect(typeof skipped.endedAt).toBe("number");
+    expect(
+      (await store.find(world.workspaceId, routine.id))?.consecutiveMisses,
+    ).toBe(2);
+    expect(await outcome(store.skipRun(claim.run.id))).toBe("refused");
+  });
+
   test("find answers only inside the routine's own workspace", async () => {
     const routine = await created();
     expect([
@@ -492,7 +514,10 @@ describe("routine store", () => {
       await outcome(store.finishRun(skipped, "failed")),
       await outcome(store.attachRunSession(ended, session)),
       await outcome(store.attachRunSession(skipped, session)),
-    ]).toEqual(Array(8).fill("refused"));
+      await outcome(store.skipRun(ended)),
+      await outcome(store.skipRun(failed)),
+      await outcome(store.skipRun(skipped)),
+    ]).toEqual(Array(11).fill("refused"));
     expect(
       (await client.query("SELECT * FROM routine_runs ORDER BY id")).rows,
     ).toEqual(before.rows);

@@ -19,7 +19,11 @@ import {
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import { userDisplayName } from "../access-control/index.ts";
-import { findIdempotent, lockIdempotencyScope } from "../control-shared.ts";
+import {
+  findIdempotent,
+  lockIdempotencyScope,
+  UUID,
+} from "../control-shared.ts";
 import {
   decodeRoutineRunCursor,
   encodeRoutineRunCursor,
@@ -30,9 +34,11 @@ import type { Database } from "../queries.ts";
 import { textArrayLiteral } from "../schema-shared.ts";
 import {
   insertAcceptance,
+  lastTurnStatus,
   principalReceipt,
   routineTurnStatuses,
   sessionProviderTokens,
+  turnAwaitsInput,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
@@ -46,6 +52,7 @@ const ROUTINE_MOVES = {
 const RUN_MOVES = {
   ended: ["open"],
   failed: ["open"],
+  skipped: ["open"],
 } as const satisfies Partial<
   Record<RoutineRunState, readonly RoutineRunState[]>
 >;
@@ -347,6 +354,28 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
       );
     },
 
+    async joinedSession(sessionId) {
+      if (!UUID.test(sessionId)) return null;
+      const [row] = rowsOf<{
+        last_turn: TurnStatus | null;
+        awaits_input: boolean;
+        provider_tokens: Big;
+      }>(
+        await db.execute(sql`
+          SELECT ${lastTurnStatus(sql`s.id`)} AS last_turn,
+            ${turnAwaitsInput(sql`s.id`)} AS awaits_input,
+            ${sessionProviderTokens(sql`s.id`)} AS provider_tokens
+          FROM sessions s WHERE s.id = ${sessionId}::uuid`),
+      );
+      return row === undefined
+        ? null
+        : {
+            lastTurn: row.last_turn,
+            awaitsInput: row.awaits_input,
+            providerTokens: Number(row.provider_tokens),
+          };
+    },
+
     pause: (routineId, reason) =>
       moveRoutine(db, routineId, "paused", pausedSet(reason)),
 
@@ -393,6 +422,21 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           WHERE id = ${row.routine_id}::uuid`);
         return runOf(row);
       }),
+
+    async skipRun(runId) {
+      const [row] = rowsOf<RunRow>(
+        await db.execute(sql`
+          UPDATE routine_runs SET state = 'skipped', reason = 'server_down',
+            missed_count = 1, ended_at = now()
+          WHERE id = ${runId}::uuid
+            AND state = ANY(${textArrayLiteral(RUN_MOVES.skipped)})
+          RETURNING *`),
+      );
+      if (row === undefined) {
+        throw new RoutineTransitionRefusedError("run", runId, "skipped");
+      }
+      return runOf(row);
+    },
 
     async runs(routineId) {
       return rowsOf<RunRow>(

@@ -136,6 +136,7 @@ export * from "./conversations/ports/task-proposal-store.ts";
 export * from "./routines/ports/routine-store.ts";
 export * from "./routines/routine-pass.ts";
 export * from "./routines/routine-run-place.ts";
+export * from "./routines/routine-run-queue.ts";
 export * from "./routines/routine-service.ts";
 export * from "./conversations/ports/conversation-proposal-store.ts";
 export * from "./checkpoints/ports/checkpoint-collection.ts";
