@@ -1009,7 +1009,7 @@ describe("the attempts bound to the address a request without a token came from"
       recordDenial: async () => {},
       recordFailed: () => {},
     });
-    expect(await service.markAt({ client: peer(WORKER) })).toBe("allow");
+    expect(await service.markAt({ client: peer(WORKER) })).toBe("address");
     const markedOf = async (attemptId: string) =>
       (
         await db
@@ -1020,7 +1020,7 @@ describe("the attempts bound to the address a request without a token came from"
     expect(await markedOf(old.attemptId)).not.toBeNull();
     expect(await markedOf(next.attemptId)).not.toBeNull();
     expect(await markedOf(dead.attemptId)).toBeNull();
-    expect(await service.markAt({ client: peer(THIEF) })).toBe("allow");
+    expect(await service.markAt({ client: peer(THIEF) })).toBe("none");
   });
 
   test("a row of another purpose with the same binding text is not found", async () => {

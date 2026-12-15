@@ -48,8 +48,8 @@ function setup(
       asked.push(question);
       return answer();
     },
-    mark: async () => "allow",
-    markAt: async () => "allow",
+    mark: async () => "token",
+    markAt: async () => "address",
     start: async (question) => {
       started.push(question);
       return start(question);
@@ -158,8 +158,8 @@ describe("refusals", () => {
               credential_hosts: [],
             },
           }),
-          mark: async () => "allow",
-          markAt: async () => "allow",
+          mark: async () => "token",
+          markAt: async () => "address",
           start: async () => ({ bound: true }),
           who: async () => ({ identity: null }),
           ...service,
@@ -487,11 +487,11 @@ describe("the proxy's mark of a destination on its own lists", () => {
   }
 
   test("is marked by the token's hash at the peer in one spelling, and answered allow", async () => {
-    const { ask, asked, records } = markHandler(async () => "allow");
+    const { ask, asked, records } = markHandler(async () => "token");
     const response = await ask();
     expect([response.status, await response.json()]).toEqual([
       200,
-      { decision: "allow" },
+      { decision: "allow", marked: "token" },
     ]);
     expect(asked).toEqual([
       {
@@ -535,7 +535,7 @@ describe("the proxy's mark of a destination on its own lists", () => {
   });
 
   test("a mark of any other shape is refused, and none is marked", async () => {
-    const { ask, asked } = markHandler(async () => "allow");
+    const { ask, asked } = markHandler(async () => "token");
     for (const body of [
       { ...marked, mark: false },
       { ...marked, features: ["entry-rules"] },
@@ -583,14 +583,16 @@ describe("the proxy's mark of a listed destination for a request without a token
   }
 
   test("a mark question without a token is answered by its address", async () => {
-    const allowed = markAtHandler(async () => "allow");
-    const response = await allowed.ask();
-    expect([response.status, await response.json()]).toEqual([
-      200,
-      { decision: "allow" },
-    ]);
-    expect(allowed.asked).toEqual([{ client: address("172.18.0.5") }]);
-    expect(allowed.records).toEqual([]);
+    for (const marked of ["address", "none"] as const) {
+      const allowed = markAtHandler(async () => marked);
+      const response = await allowed.ask();
+      expect([response.status, await response.json()]).toEqual([
+        200,
+        { decision: "allow", marked },
+      ]);
+      expect(allowed.asked).toEqual([{ client: address("172.18.0.5") }]);
+      expect(allowed.records).toEqual([]);
+    }
     const stale = await markAtHandler(async () => "stale").ask();
     expect([stale.status, await stale.json()]).toEqual([
       200,
@@ -611,7 +613,7 @@ describe("the proxy's mark of a listed destination for a request without a token
   });
 
   test("an IPv4-mapped peer finds the token bound as IPv4", async () => {
-    const { ask, asked } = markAtHandler(async () => "allow");
+    const { ask, asked } = markAtHandler(async () => "address");
     expect(
       (await ask({ ...unnamed, client: "::ffff:172.18.0.5" })).status,
     ).toBe(200);
@@ -621,7 +623,7 @@ describe("the proxy's mark of a listed destination for a request without a token
   });
 
   test("a mark question without a token and without a client is not a forward question", async () => {
-    const { ask, asked } = markAtHandler(async () => "allow");
+    const { ask, asked } = markAtHandler(async () => "address");
     const { client: _client, ...clientless } = unnamed;
     for (const body of [
       clientless,

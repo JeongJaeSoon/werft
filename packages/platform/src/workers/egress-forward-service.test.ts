@@ -426,7 +426,7 @@ describe("the mark of a destination on the proxy's own lists", () => {
       LISTED("public"),
     ]) {
       const { mark, calls, marks, found, bound } = service(finding);
-      expect(await mark("2001:db8::0:1")).toBe("allow");
+      expect(await mark("2001:db8::0:1")).toBe("token");
       expect(calls).toEqual(["find", "bind", "identity", "mark"]);
       expect(marks).toEqual([{ sessionId: SESSION, attemptId: ATTEMPT }]);
       expect(found).toEqual([{ host: "2001:db8::1", port: 443 }]);
@@ -438,7 +438,8 @@ describe("the mark of a destination on the proxy's own lists", () => {
     const { mark } = service(LISTED("public"), {
       mark: { mark: async () => "no_turn" },
     });
-    expect(await mark()).toBe("allow");
+    // The attempt is marked with no turn open.
+    expect(await mark()).toBe("token");
   });
 
   test("a dead token is refused as stale on a listed destination and marks no one", async () => {
@@ -481,7 +482,7 @@ describe("the mark of a destination on the proxy's own lists", () => {
         held.moves,
       ]).toEqual([
         bindFinding.outcome,
-        "allow",
+        "address",
         ["10.0.9.9"],
         [{ sessionId: SESSION, attemptId: here }],
         [],
@@ -490,7 +491,8 @@ describe("the mark of a destination on the proxy's own lists", () => {
     }
     // Held to no one at the asking address either: the lists say.
     const nobody = service(LISTED("public"), {}, { outcome: "unbound" });
-    expect([await nobody.mark(), nobody.marks]).toEqual(["allow", []]);
+    expect([await nobody.mark(), nobody.marks]).toEqual(["none", []]);
+    // Held here, but dead since its row was read: no one is marked.
     const gone = service(LISTED("public"), {
       read: {
         find: async () => LISTED("public"),
@@ -498,7 +500,7 @@ describe("the mark of a destination on the proxy's own lists", () => {
         boundAt: async () => [],
       },
     });
-    expect([await gone.mark(), gone.marks]).toEqual(["allow", []]);
+    expect([await gone.mark(), gone.marks]).toEqual(["none", []]);
   });
 
   test("an attempt fenced out of its session is stale and marks nothing", async () => {
@@ -591,7 +593,7 @@ describe("the mark of a listed destination asked about without a token", () => {
       order.push("answered");
       return answer;
     });
-    expect(await answered).toBe("allow");
+    expect(await answered).toBe("address");
     expect([asked, marks, order]).toEqual([
       ["10.0.3.2"],
       [one.attemptId],
@@ -603,25 +605,25 @@ describe("the mark of a listed destination asked about without a token", () => {
     const old = boundAttempt(true);
     const next = boundAttempt(true);
     const both = byAddress([old, next]);
-    expect(await both.markAt()).toBe("allow");
+    expect(await both.markAt()).toBe("address");
     expect(both.marks).toEqual([old.attemptId, next.attemptId]);
     // The old one is past its turn: its mark is the store's to refuse, and
     // the new one is marked all the same.
     const refusedFirst = byAddress([old, next], async (attemptId) =>
       attemptId === old.attemptId ? "stale" : "no_turn",
     );
-    expect(await refusedFirst.markAt()).toBe("allow");
+    expect(await refusedFirst.markAt()).toBe("address");
     expect(refusedFirst.marks).toEqual([old.attemptId, next.attemptId]);
     // One that lost its session is not asked to be marked.
     const dead = boundAttempt(false);
     const live = byAddress([dead, next]);
-    expect(await live.markAt()).toBe("allow");
+    expect(await live.markAt()).toBe("address");
     expect(live.marks).toEqual([next.attemptId]);
   });
 
   test("an address bound to no live attempt opens as the lists say and marks no one", async () => {
     const { markAt, asked, marks } = byAddress([]);
-    expect([await markAt(), asked, marks]).toEqual(["allow", ["10.0.3.2"], []]);
+    expect([await markAt(), asked, marks]).toEqual(["none", ["10.0.3.2"], []]);
   });
 
   test("an address whose attempts all lost their session is refused as stale", async () => {

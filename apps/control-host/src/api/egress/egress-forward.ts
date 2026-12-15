@@ -14,6 +14,7 @@ import {
   createEgressForwardService,
   type EgressForwardMove,
   type EgressForwardService,
+  type EgressMarkedBy,
   egressClientAddressOf,
   hashToken,
   type SecretKey,
@@ -81,7 +82,8 @@ const startSchema = z
   .strict();
 
 // A destination on the proxy's own lists, marked on the attempt's open turn
-// before the proxy dials it. Answered `{ decision }`, as a question is.
+// before the proxy dials it. Answered `{ decision }`, as a question is, an
+// allow with who it was marked by (`marked`).
 const markSchema = questionSchema
   .omit({ features: true })
   .extend({ mark: z.literal(true) });
@@ -202,7 +204,7 @@ export function createEgressForwardHandler(deps: {
   // failure writes a line.
   async function answerMark(
     question: { host: string; port: number },
-    marking: () => Promise<"allow" | "stale">,
+    marking: () => Promise<EgressMarkedBy | "stale">,
   ): Promise<Response> {
     const { host, port } = question;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -214,9 +216,16 @@ export function createEgressForwardHandler(deps: {
     });
     try {
       const marked = await Promise.race([marking(), late]);
-      if (marked === "allow") return Response.json({ decision: "allow" });
-      deps.logger.info("Forward mark refused", { host, port, reason: marked });
-      return Response.json({ decision: "deny", reason: marked });
+      if (marked === "stale") {
+        deps.logger.info("Forward mark refused", {
+          host,
+          port,
+          reason: marked,
+        });
+        return Response.json({ decision: "deny", reason: marked });
+      }
+      // Who it was marked by, for the proxy's "Egress allowed" line.
+      return Response.json({ decision: "allow", marked });
     } catch (error) {
       deps.logger.warn("Forward mark not written", {
         host,

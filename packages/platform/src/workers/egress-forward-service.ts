@@ -42,6 +42,13 @@ export type EgressWhoAnswer = {
   } | null;
 };
 
+/**
+ * Who a listed destination's allow was marked by: the attempt its token
+ * named, the attempts bound to the peer's address, or no one (it opens as
+ * the lists say).
+ */
+export type EgressMarkedBy = "token" | "address" | "none";
+
 export type EgressForwardOutcome =
   | { kind: "answer"; answer: EgressForwardAnswer }
   /** Not judged: the installation's own hosts are not told yet. */
@@ -166,9 +173,9 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
    */
   async function markAt(
     client: EgressClientAddress,
-  ): Promise<"allow" | "stale"> {
+  ): Promise<EgressMarkedBy | "stale"> {
     const found = await deps.read.boundAt({ client });
-    if (found.length === 0) return "allow";
+    if (found.length === 0) return "none";
     let marked = false;
     for (const attempt of found) {
       if (!attempt.holds) continue;
@@ -178,7 +185,7 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
       });
       if (outcome !== "stale") marked = true;
     }
-    return marked ? "allow" : "stale";
+    return marked ? "address" : "stale";
   }
 
   return {
@@ -282,7 +289,7 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
       host: string;
       port: number;
       client: EgressClientAddress;
-    }): Promise<"allow" | "stale"> {
+    }): Promise<EgressMarkedBy | "stale"> {
       const { tokenHash, port, client } = question;
       const found = await deps.read.find({
         tokenHash,
@@ -296,18 +303,18 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
       const bound = await deps.binding.bind({ tokenHash, client });
       if (bound.outcome !== "held") return markAt(client);
       const whose = await deps.read.identity({ tokenHash });
-      if (whose === null) return "allow";
+      if (whose === null) return "none";
       const marked = await deps.mark.mark({
         sessionId: whose.sessionId,
         attemptId: whose.attemptId,
       });
-      return marked === "stale" ? "stale" : "allow";
+      return marked === "stale" ? "stale" : "token";
     },
 
     /** A request to a destination on the proxy's own lists without a token. */
     markAt(question: {
       client: EgressClientAddress;
-    }): Promise<"allow" | "stale"> {
+    }): Promise<EgressMarkedBy | "stale"> {
       return markAt(question.client);
     },
 
