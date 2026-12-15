@@ -213,22 +213,157 @@ describe("the console notifier", () => {
   });
 });
 
+// Every read waits on a gate the test opens, so a read can outlast the window.
+function slowHarness(owners: string[] = ["ws"]) {
+  const feed = new FakeFeed();
+  const windows = new Windows();
+  const warned: unknown[] = [];
+  const reads: string[][] = [];
+  const gates: (() => void)[] = [];
+  let failFor: string | null = null;
+  let running = 0;
+  let mostRunning = 0;
+  const notifier = new ConsoleNotifier({
+    feed,
+    changes: {
+      ownersOf: async () => owners,
+      changesFor: async (ownerId, ids, callers) => {
+        reads.push([...ids]);
+        running += 1;
+        mostRunning = Math.max(mostRunning, running);
+        await new Promise<void>((open) => gates.push(open));
+        running -= 1;
+        if (ownerId === failFor) throw new Error("down");
+        return callers.map(() => ids.map(change));
+      },
+    },
+    logger: { warn: (_message, fields) => warned.push(fields) },
+    schedule: windows.schedule,
+  });
+  const listen = (caller: Caller) => {
+    const got: ConsoleEvent[] = [];
+    const leave = notifier.subscribe({
+      caller,
+      send: (event) => got.push(event),
+    });
+    return { got, leave };
+  };
+  // Waits until `n` reads have begun, then lets the oldest unopened one go.
+  const reading = async (n: number) => {
+    for (let i = 0; i < 100 && gates.length < n; i += 1) await Bun.sleep(1);
+    expect(gates).toHaveLength(n);
+  };
+  return {
+    feed,
+    windows,
+    warned,
+    reads,
+    gates,
+    notifier,
+    listen,
+    reading,
+    failFor: (ownerId: string) => {
+      failFor = ownerId;
+    },
+    mostRunning: () => mostRunning,
+  };
+}
+
+describe("the console notifier while a read runs long", () => {
+  test("windows that end during one read leave one read behind it, with the last change in it", async () => {
+    const h = slowHarness();
+    const [a, b, c, d] = [
+      randomUUID(),
+      randomUUID(),
+      randomUUID(),
+      randomUUID(),
+    ];
+    const { got } = h.listen(callerOf("ws"));
+
+    h.feed.tell(a);
+    await h.reading(1);
+    // Three windows end, each with a change gathered, while the first read
+    // is still out.
+    h.feed.tell(b);
+    h.windows.end();
+    h.feed.tell(c);
+    h.windows.end();
+    h.feed.tell(d);
+    h.windows.end();
+    await Bun.sleep(5);
+    expect(h.reads).toEqual([[a]]);
+
+    h.gates[0]?.();
+    await h.reading(2);
+    expect(h.reads).toEqual([[a], [b, c, d]]);
+    h.gates[1]?.();
+    await h.notifier.settled();
+
+    expect(h.mostRunning()).toBe(1);
+    expect(got).toEqual([
+      { event: "sessions", data: { items: [change(a)] } },
+      { event: "sessions", data: { items: [change(b), change(c), change(d)] } },
+    ]);
+    // The read that ended opened a window of its own; nothing is queued.
+    h.windows.end();
+    await h.notifier.settled();
+    expect(h.reads).toHaveLength(2);
+  });
+
+  test("a stream that closed while its read ran is sent nothing", async () => {
+    const h = slowHarness();
+    const session = randomUUID();
+    const stays = h.listen(callerOf("ws"));
+    const leaves = h.listen(callerOf("ws"));
+
+    h.feed.tell(session);
+    await h.reading(1);
+    leaves.leave();
+    h.gates[0]?.();
+    await h.notifier.settled();
+
+    expect(leaves.got).toEqual([]);
+    expect(stays.got).toHaveLength(1);
+  });
+
+  test("a workspace whose read fails does not cost the others their frame", async () => {
+    const h = slowHarness(["broken", "fine"]);
+    const session = randomUUID();
+    const broken = h.listen(callerOf("broken"));
+    const fine = h.listen(callerOf("fine"));
+    h.failFor("broken");
+
+    h.feed.tell(session);
+    await h.reading(1);
+    h.gates[0]?.();
+    await h.reading(2);
+    h.gates[1]?.();
+    await h.notifier.settled();
+
+    expect(broken.got).toEqual([]);
+    expect(fine.got).toEqual([
+      { event: "sessions", data: { items: [change(session)] } },
+    ]);
+    expect(h.warned).toHaveLength(1);
+  });
+});
+
 describe("the console route wiring", () => {
   const wired = (stopWaiting: AbortSignal) => {
     const feed = new FakeFeed();
-    consoleRoutes({
+    const stream = consoleRoutes({
       db: {} as never,
       authorization: {} as never,
       notifier: { listen: feed.listen.bind(feed), wait: async () => {} },
       logger: { info() {}, warn() {} },
       shutdown: { stopWaiting },
     });
-    return feed;
+    return { feed, stream };
   };
 
   test("its notifier listens to the feed until the process stops accepting", () => {
     const stop = new AbortController();
-    const feed = wired(stop.signal);
+    const { feed } = wired(stop.signal);
     expect(feed.listener).not.toBeNull();
 
     stop.abort();
@@ -238,6 +373,14 @@ describe("the console route wiring", () => {
   test("a process already stopping leaves it closed", () => {
     const stop = new AbortController();
     stop.abort();
-    expect(wired(stop.signal).listener).toBeNull();
+    expect(wired(stop.signal).feed.listener).toBeNull();
+  });
+
+  test("the close the shutdown lists stops it too", async () => {
+    const { feed, stream } = wired(new AbortController().signal);
+    expect(feed.listener).not.toBeNull();
+
+    await stream.close();
+    expect(feed.listener).toBeNull();
   });
 });

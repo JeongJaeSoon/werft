@@ -2241,6 +2241,7 @@ const slackPresses = wireSlackPresses({
 const probePool = createProbePool(databaseUrl, logger);
 const slackEventResponses = createSlackEventResponses();
 const listener = { logger, tracer, storagePressure };
+const stream = consoleRoutes({ db, authorization, notifier, logger, shutdown });
 const app = createApiApp({
   ...listener,
   keyStore: new DatabaseApiKeyStore(db),
@@ -2430,7 +2431,7 @@ const app = createApiApp({
         installationConfig.get("event_replay_batch_bytes"),
       ...settings.sse,
     });
-    consoleRoutes({ db, authorization, notifier, logger, shutdown })(router);
+    stream.routes(router);
   },
   ...(settings.webDistDir === undefined
     ? {}
@@ -2556,6 +2557,7 @@ onStopSignals(
         ...(m1Judgments === undefined
           ? []
           : [{ name: "m1-judgments", close: () => m1Judgments.stop() }]),
+        { name: "console-notifier", close: () => stream.close() },
         { name: "event-listener", close: () => notifier.close() },
         ...(conversationTurnNotifier === undefined
           ? []

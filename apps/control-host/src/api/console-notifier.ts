@@ -54,8 +54,9 @@ export class ConsoleNotifier {
   readonly #stopListening: () => void;
   #resync = false;
   #cancelWindow: (() => void) | null = null;
-  // Reads go one after another, so a later state never lands first.
-  #delivering: Promise<void> = Promise.resolve();
+  // One read at a time, so a later state never lands first; what gathers while
+  // it runs waits in #pending and goes out as a single read after it.
+  #reading: Promise<void> | null = null;
 
   constructor(options: ConsoleNotifierOptions) {
     this.#options = options;
@@ -69,8 +70,8 @@ export class ConsoleNotifier {
   }
 
   /** Settles once every read begun so far has been delivered. */
-  settled(): Promise<void> {
-    return this.#delivering;
+  async settled(): Promise<void> {
+    while (this.#reading) await this.#reading;
   }
 
   close(): void {
@@ -78,6 +79,8 @@ export class ConsoleNotifier {
     this.#cancelWindow?.();
     this.#cancelWindow = null;
     this.#subscribers.clear();
+    this.#pending.clear();
+    this.#resync = false;
   }
 
   #heard(id: string | null): void {
@@ -88,9 +91,11 @@ export class ConsoleNotifier {
   }
 
   // Sends what gathered and holds the window open; a window that ends with
-  // nothing gathered closes, and the next change goes out at once.
+  // nothing gathered closes, and the next change goes out at once. While a
+  // read still runs nothing is taken: its end sends what has gathered.
   #flush(): void {
     this.#cancelWindow = null;
+    if (this.#reading) return;
     const ids = [...this.#pending];
     const resync = this.#resync;
     this.#pending.clear();
@@ -100,9 +105,12 @@ export class ConsoleNotifier {
       () => this.#flush(),
       this.#options.windowMs ?? CONSOLE_WINDOW_MS,
     );
-    const subscribers = [...this.#subscribers];
-    this.#delivering = this.#delivering.then(() =>
-      this.#deliver(ids, resync, subscribers),
+    this.#reading = this.#deliver(ids, resync, [...this.#subscribers]).finally(
+      () => {
+        this.#reading = null;
+        const gathered = this.#pending.size > 0 || this.#resync;
+        if (gathered && this.#cancelWindow === null) this.#flush();
+      },
     );
   }
 
@@ -118,8 +126,21 @@ export class ConsoleNotifier {
       }
     }
     if (ids.length === 0) return;
+    const dropped = (error: unknown) =>
+      this.#options.logger.warn("Console changes could not be read; dropped", {
+        sessions: ids.length,
+        error_name: error instanceof Error ? error.name : "Error",
+      });
+    let owners: string[];
     try {
-      for (const ownerId of await this.#options.changes.ownersOf(ids)) {
+      owners = await this.#options.changes.ownersOf(ids);
+    } catch (error) {
+      dropped(error);
+      return;
+    }
+    // Each workspace is read on its own: one that fails costs only its frame.
+    for (const ownerId of owners) {
+      try {
         const theirs = open().filter((s) => s.caller.ownerId === ownerId);
         if (theirs.length === 0) continue;
         const told = await this.#options.changes.changesFor(
@@ -133,12 +154,9 @@ export class ConsoleNotifier {
             subscriber.send({ event: "sessions", data: { items } });
           }
         });
+      } catch (error) {
+        dropped(error);
       }
-    } catch (error) {
-      this.#options.logger.warn("Console changes could not be read; dropped", {
-        sessions: ids.length,
-        error_name: error instanceof Error ? error.name : "Error",
-      });
     }
   }
 }
@@ -146,7 +164,8 @@ export class ConsoleNotifier {
 /**
  * The console stream's route on a notifier of its own over the session event
  * feed. The notifier closes once the process stops accepting, as the streams
- * it serves end then.
+ * it serves end then; `close` is the same close, for the shutdown's list of
+ * what it closed.
  */
 export function consoleRoutes(deps: {
   db: Parameters<typeof createPostgresConsoleChanges>[0];
@@ -154,7 +173,7 @@ export function consoleRoutes(deps: {
   notifier: SessionEventFeed & SessionEventWakeup;
   logger: Pick<StructuredLogger, "info" | "warn">;
   shutdown: { readonly stopWaiting: AbortSignal };
-}): (router: ApiRouter) => void {
+}): { routes: (router: ApiRouter) => void; close: () => Promise<void> } {
   const notifier = new ConsoleNotifier({
     feed: deps.notifier,
     changes: createConsoleChanges({
@@ -170,11 +189,14 @@ export function consoleRoutes(deps: {
       once: true,
     });
   }
-  return (router) =>
-    registerConsoleRoutes(router, {
-      notifier,
-      wakeup: deps.notifier,
-      logger: deps.logger,
-      stopWaiting,
-    });
+  return {
+    routes: (router) =>
+      registerConsoleRoutes(router, {
+        notifier,
+        wakeup: deps.notifier,
+        logger: deps.logger,
+        stopWaiting,
+      }),
+    close: async () => notifier.close(),
+  };
 }
