@@ -78,7 +78,7 @@ describe("the scheduler's pass totals", () => {
     );
   });
 
-  test("two passes in turn add up, field by field and bucket by bucket", async () => {
+  test("passes in turn add up, field by field and bucket by bucket", async () => {
     await recordSchedulerPass(db, pass({ durationMs: 3_000 }));
     await recordSchedulerPass(
       db,
@@ -97,27 +97,29 @@ describe("the scheduler's pass totals", () => {
         },
       }),
     );
+    // A third, so every field is added to a row that already holds it.
+    await recordSchedulerPass(db, pass({ durationMs: 3_000 }));
 
     const totals = await readSchedulerPassTotals(db);
     expect(totals).toMatchObject({
-      completed: 1,
+      completed: 2,
       more: 1,
-      durationSeconds: 15,
-      launches: 5,
-      reconciled: 9,
-      idleStops: 1,
-      workspacesScanned: 16,
+      durationSeconds: 18,
+      launches: 7,
+      reconciled: 14,
+      idleStops: 2,
+      workspacesScanned: 23,
       phaseSeconds: {
-        reconcile: 1.5,
-        make_room: 0.25,
-        fill: 11.25,
-        workspaces: 1.5,
+        reconcile: 2,
+        make_room: 0.5,
+        fill: 12.5,
+        workspaces: 2.5,
       },
     });
     // The 12 s pass is past the 10 s line: count − le{10} is 1.
     const ten = SCHEDULER_PASS_DURATION_BUCKETS.indexOf(10);
-    expect(totals?.durationLe[ten]).toBe(1);
-    expect(totals?.durationLe.at(-1)).toBe(2);
+    expect(totals?.durationLe[ten]).toBe(2);
+    expect(totals?.durationLe.at(-1)).toBe(3);
     expect(totals?.durationLe[0]).toBe(0);
   });
 
