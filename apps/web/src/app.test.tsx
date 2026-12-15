@@ -696,6 +696,30 @@ describe("i18n·반응형·키보드", () => {
     ).toBe("owner@example.com");
   });
 
+  test("세션을 읽는 사람은 탭마다 콘솔 스트림 하나를 연다", async () => {
+    const { api } = renderAt("/", meOk);
+    await screen.findByRole("button", { name: /^Owner/ });
+    await waitFor(() =>
+      expect(callsTo(api.calls, "/v1/console/stream").length).toBe(1),
+    );
+    expect(
+      callsTo(api.calls, "/v1/console/stream")[0]?.headers.get("accept"),
+    ).toBe("text/event-stream");
+  });
+
+  test("세션을 읽지 못하는 사람은 콘솔 스트림을 열지 않는다", async () => {
+    const { api } = renderAt("/", {
+      ...meOk,
+      "GET /v1/auth/me": () => json(200, me([])),
+    });
+    await screen.findByRole("button", { name: /^Owner/ });
+    // The home reads have gone out by now; a stream would have gone with them.
+    await waitFor(() =>
+      expect(callsTo(api.calls, "/v1/my-teams").length).toBeGreaterThan(0),
+    );
+    expect(callsTo(api.calls, "/v1/console/stream")).toEqual([]);
+  });
+
   test("본문 건너뛰기 링크가 처음 Tab에 잡힌다", async () => {
     renderAt("/login", {});
     await screen.findByRole("heading", { name: "로그인" });
