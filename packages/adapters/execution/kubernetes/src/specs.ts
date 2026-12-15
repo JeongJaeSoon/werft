@@ -420,7 +420,10 @@ type EnvVar =
 /** What a worker Pod is told; the same contract as the Docker backend's env. */
 export function workerEnvironmentFor(
   config: KubernetesBackendConfig,
-  intent: Pick<LaunchIntent, "executionId" | "generation" | "sessionId"> & {
+  intent: Pick<
+    LaunchIntent,
+    "executionId" | "generation" | "sessionId" | "idleTimeoutSeconds"
+  > & {
     resources?: Pick<LaunchIntent["resources"], "workerLimits">;
   },
   secretName: string,

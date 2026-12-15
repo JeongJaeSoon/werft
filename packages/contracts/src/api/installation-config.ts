@@ -121,6 +121,16 @@ export const INSTALLATION_CONFIG = {
     default: 2,
   },
   /**
+   * How long a worker with no input waits before it ends and gives its room
+   * back. A worker is started with it and keeps it; a change reaches the
+   * next launch, and never makes a running worker one to replace.
+   */
+  worker_idle_sec: {
+    env: "WORKER_IDLE_TIMEOUT_SEC",
+    schema: z.number().int().min(60).max(7200),
+    default: 1800,
+  },
+  /**
    * Days a session stays idle before its events move into held objects;
    * 0 archives nothing.
    */
@@ -405,6 +415,7 @@ export const installationConfigEntriesSchema = z
     workspace_enforce: entrySchema(rule("workspace_enforce")),
     max_turn_seconds: entrySchema(rule("max_turn_seconds")),
     provider_max_retries: entrySchema(rule("provider_max_retries")),
+    worker_idle_sec: entrySchema(rule("worker_idle_sec")),
     session_archive_after_days: entrySchema(rule("session_archive_after_days")),
     session_archive_dry_run: entrySchema(rule("session_archive_dry_run")),
     session_cleanup_after_days: entrySchema(rule("session_cleanup_after_days")),
@@ -467,6 +478,7 @@ export const updateInstallationConfigRequestSchema = z
     workspace_enforce: rule("workspace_enforce").optional(),
     max_turn_seconds: rule("max_turn_seconds").optional(),
     provider_max_retries: rule("provider_max_retries").optional(),
+    worker_idle_sec: rule("worker_idle_sec").optional(),
     session_archive_after_days: rule("session_archive_after_days").optional(),
     session_archive_dry_run: rule("session_archive_dry_run").optional(),
     session_cleanup_after_days: rule("session_cleanup_after_days").optional(),

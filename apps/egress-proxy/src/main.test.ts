@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { egressProxyConfigFromEnv } from "./config.ts";
 import { createProxyLogger } from "./logger.ts";
 import { listenerOptions, main, sizedFromMemory } from "./main.ts";
@@ -150,6 +150,44 @@ test("stopped, the proxy says so to the authorizer while it still answers, and u
   await expect(
     fetch(`http://127.0.0.1:${credentialPort}/healthz`),
   ).rejects.toThrow();
+});
+
+test("the proxy's lines name it werft-egress-proxy, at the image's version", async () => {
+  const authorizer = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: () => new Response(null, { status: 204 }),
+  });
+  cleanups.push(() => authorizer.stop(true));
+  const lines: string[] = [];
+  const log = spyOn(console, "log").mockImplementation((line: string) => {
+    lines.push(line);
+  });
+  try {
+    const server = await main({
+      EGRESS_PRIVATE_ALLOWLIST: `127.0.0.1:${freePort()}`,
+      EGRESS_AUTHORIZER_URL: `http://127.0.0.1:${authorizer.port}`,
+      EGRESS_AUTHORIZER_TOKEN: AUTHORIZER_TOKEN,
+      EGRESS_CREDENTIAL_PORT: String(freePort()),
+      EGRESS_PROXY_HOST: "127.0.0.1",
+      EGRESS_PROXY_PORT: String(freePort()),
+      LOG_LEVEL: "warn",
+      WERFT_VERSION: "v7.7.7",
+    });
+    cleanups.push(() => server.stop());
+  } finally {
+    log.mockRestore();
+  }
+
+  const warned = lines
+    .map((line) => JSON.parse(line) as Record<string, unknown>)
+    .find((record) =>
+      String(record.message).startsWith("No worker gateway named"),
+    );
+  expect(warned).toMatchObject({
+    service: "werft-egress-proxy",
+    version: "v7.7.7",
+  });
 });
 
 test("the forward proxy and the credential routes count their waiting connections in one room, as large as the connections: a quarter of the open files, or what the memory holds", () => {

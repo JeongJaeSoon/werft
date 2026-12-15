@@ -3638,16 +3638,16 @@ describe("compose layers", () => {
     expect(LOCAL_LAYERS).not.toContain(DATADOG_OVERLAY);
     expect(TEST_OPS_LAYERS).not.toContain(DATADOG_OVERLAY);
     const overlay = composeServices(DATADOG_OVERLAY);
-    for (const service of [
-      "api",
-      "scheduler",
-      "reconciler",
-      "egress-proxy",
-      "postgres",
-    ]) {
+    for (const [service, tagged] of [
+      ["api", "werft-api"],
+      ["scheduler", "werft-scheduler"],
+      ["reconciler", "werft-reconciler"],
+      ["egress-proxy", "werft-egress-proxy"],
+      ["postgres", "postgres"],
+    ] as const) {
       expect(overlay[service]?.labels).toEqual(
         expect.objectContaining({
-          "com.datadoghq.tags.service": service,
+          "com.datadoghq.tags.service": tagged,
           "com.datadoghq.tags.env": expect.stringContaining("${DD_ENV:"),
           "com.datadoghq.tags.version":
             expect.stringContaining("${DD_VERSION:"),

@@ -13,10 +13,11 @@ export type WorkerLogger = {
   error(event: string, fields?: Record<string, unknown>): void;
 };
 
-/** The release the image was built as; a local build has none. */
-export function imageVersion(environment: NodeJS.ProcessEnv): string {
-  return environment.WERFT_VERSION?.trim() || "0.0.0-unknown";
-}
+/** The `service` of every line the session worker writes. */
+export const WORKER_SERVICE = "werft-worker";
+
+/** The `service` of every line the conversation runtime writes. */
+export const CONVERSATION_RUNTIME_SERVICE = "werft-conversation-runtime";
 
 /** Kept at the top of the record rather than under `fields`. */
 const TOP_LEVEL_FIELDS = [
