@@ -125,6 +125,12 @@ export type ConversationTurnPriorityClass =
   (typeof CONVERSATION_TURN_PRIORITY_CLASS_VALUES)[number];
 
 /**
+ * How late after its time a `scheduled` turn (a routine's run, a follow-up an
+ * agent set) is still queued. Past it the server was down: it is not run late.
+ */
+export const SCHEDULED_TURN_GRACE_MS = 10 * 60_000;
+
+/**
  * Where a conversation turn's row is: `running` until it ends `decided`
  * (with one decision), `no_decision` (a limit or a failure ended it first)
  * or `voided_by_delete` (a message it read was deleted before its result was

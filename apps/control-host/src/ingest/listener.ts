@@ -1,7 +1,11 @@
 // The telemetry ingest listener's request handler: a fetch function with no
 // Bun or Postgres in it. `worker -> POST /v1/traces (OTLP/JSON, bearer session
 // credential) -> checks -> rewrite -> queue -> collector`. It answers from
-// local state only; the collector is behind the queue.
+// local state only; the collector is behind the queue. The conversation
+// runtime sends one turn's spans per request the same way, under its own
+// bearer and that turn's lease. Each credential has a lane of its own
+// (attempt-lane.ts, conversation-lane.ts); this file picks one by the bearer
+// and runs the rest alike.
 
 import type { ApiErrorCode } from "@werft-ai/contracts";
 import type { ContentMode, IngestSizes } from "@werft-ai/observability";
@@ -9,14 +13,18 @@ import {
   type ListenerLogger,
   listenerProblem,
 } from "../api/listener-problem.ts";
+import { attemptLane } from "./attempt-lane.ts";
+import { conversationTurnLane, leaseOf } from "./conversation-lane.ts";
 import type { ForwardQueue } from "./forward-queue.ts";
 import { AttemptRateLimiter, TraceByteBudget } from "./limits.ts";
 import { decodeTraceRequest, OtlpDecodeError } from "./otlp-json.ts";
 import type {
   AttemptAuthenticator,
   Clock,
+  ConversationRuntimeLane,
   DropCounter,
-  IngestAttempt,
+  IngestGrant,
+  IngestRefusal,
   TurnTraceDirectory,
   ValueMasker,
 } from "./ports.ts";
@@ -53,6 +61,8 @@ export interface IngestDeps {
   readonly contentMode: () => Promise<ContentMode>;
   readonly clock?: Clock;
   readonly logger: ListenerLogger;
+  /** Absent while the conversation runtime is off: its bearer is then unknown here. */
+  readonly conversationRuntime?: ConversationRuntimeLane;
 }
 
 const JSON_HEADERS = { "content-type": "application/json" } as const;
@@ -136,34 +146,22 @@ export function createIngestHandler(
     headers: Record<string, string> = {},
   ) => listenerProblem(deps.logger, status, code, message, headers);
 
-  // The credential and fence as they stand now. Asked twice per request: a
-  // body can take seconds to arrive, and what was true before it is not
-  // what the spans are accepted under.
-  async function authorize(
-    token: string,
-  ): Promise<{ attempt: IngestAttempt; fenced: boolean } | Response> {
-    const attempt = await deps.authenticator.authenticate(token);
-    if (attempt === null) {
-      return problem(
-        401,
-        "UNAUTHORIZED",
-        "The credential is unknown or expired",
-      );
-    }
-    if (attempt.fence.state === "lost") {
-      const lostForMs = clock.now() - attempt.fence.lostAt.getTime();
-      if (lostForMs > limits.fencedGraceSec * 1000) {
-        return problem(
-          409,
-          "REQUEST_STALE",
-          "The attempt no longer owns its session",
-        );
-      }
-      return { attempt, fenced: true };
-    }
-    return { attempt, fenced: false };
-  }
+  const graceMs = limits.fencedGraceSec * 1000;
+  const attempts = attemptLane({
+    authenticator: deps.authenticator,
+    turns: deps.turns,
+    clock,
+    graceMs,
+  });
+  const runtime = deps.conversationRuntime;
+  const runtimeTurns =
+    runtime === undefined
+      ? undefined
+      : conversationTurnLane({ turns: runtime.turns, graceMs });
 
+  // The lane is chosen once, by the bearer alone: a runtime's bearer never
+  // reaches the credential lookup, and a refusal in either lane is the
+  // answer, never a cue to ask the other.
   async function handle(request: Request): Promise<Response> {
     const token = bearer(request);
     if (token === undefined) {
@@ -173,7 +171,38 @@ export function createIngestHandler(
         "A bearer session credential is required",
       );
     }
-    const first = await authorize(token);
+    if (runtimeTurns !== undefined && runtime?.isRuntimeBearer(token)) {
+      const lease = leaseOf(request.headers);
+      if (lease === undefined) {
+        return problem(
+          400,
+          "BAD_REQUEST",
+          "A conversation turn's lease headers are missing or malformed",
+        );
+      }
+      // Of the lease, its turn alone is logged.
+      return deps.logger.withContext(
+        { turn_id: lease.turnId.toLowerCase() },
+        () => accept(request, () => runtimeTurns(lease)),
+      );
+    }
+    return accept(request, () => attempts(token));
+  }
+
+  // The lane's answer as it stands now. Asked twice per request, of the
+  // same lane: a body can take seconds to arrive, and what was true before
+  // it is not what the spans are accepted under.
+  async function accept(
+    request: Request,
+    authorize: () => Promise<IngestGrant | IngestRefusal>,
+  ): Promise<Response> {
+    const granted = async () => {
+      const answer = await authorize();
+      return "status" in answer
+        ? problem(answer.status, answer.code, answer.message)
+        : answer;
+    };
+    const first = await granted();
     if (first instanceof Response) return first;
     let sizes: IngestSizes;
     try {
@@ -198,11 +227,10 @@ export function createIngestHandler(
     if (bytes === "timeout") {
       return problem(408, "REQUEST_TIMEOUT", "Body too slow");
     }
-    const second = await authorize(token);
-    if (second instanceof Response) return second;
-    const { attempt, fenced } = second;
+    const grant = await granted();
+    if (grant instanceof Response) return grant;
     const limited = rate.admit(
-      attempt.attemptId,
+      grant.rateKey,
       bytes.byteLength,
       sizes.maxBytesPerMinute,
     );
@@ -226,11 +254,11 @@ export function createIngestHandler(
       throw error;
     }
 
-    const allowed = await deps.turns.traceIdsOf(attempt);
+    const allowed: ReadonlySet<string> = await grant.traceIds();
     // Content goes on only while the settings say it may.
-    const contentMode = await deps
-      .contentMode()
-      .catch((): ContentMode => "metadata");
+    const contentMode: ContentMode = grant.metadataOnly
+      ? "metadata"
+      : await deps.contentMode().catch((): ContentMode => "metadata");
     const accepted = [];
     let rejected = 0;
     for (const span of spans) {
@@ -251,10 +279,10 @@ export function createIngestHandler(
       );
       accepted.push(
         sanitizeSpan(span, {
-          attempt,
+          identity: grant.identity,
           contentMode,
           contentDropped: overBudget,
-          fenced,
+          fenced: grant.fenced,
           masker: deps.masker,
         }),
       );

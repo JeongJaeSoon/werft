@@ -13,6 +13,7 @@
     "./queue-keys": "./src/access-control/queue-keys.ts",
     "./execution-queue": "./src/api/execution-queue.ts",
     "./github-rules": "./src/github/github-rules.ts",
+    "./follow-ups": "./src/conversations/follow-ups.ts",
     "./repository-reads": "./src/conversations/repository-reads.ts",
     "./errors": "./src/shared/error-definitions.ts"
   },

@@ -89,7 +89,7 @@ export type BotTalkVerdict =
   | { outcome: "wait_for_person"; reason: "same_shape" | "no_progress" };
 
 /** Text as compared: no mentions, links or runs of white space. */
-function plain(text: string): string {
+export function plain(text: string): string {
   return text
     .replace(/<[@#!][^>]*>/g, " ")
     .replace(/<https?:[^>]*>/g, " ")
