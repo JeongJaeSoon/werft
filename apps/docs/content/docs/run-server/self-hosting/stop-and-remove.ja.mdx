@@ -32,7 +32,7 @@ scripts/test-ops.sh start
 
 ホスト再起動時は `restart: unless-stopped` のコンテナが Docker とともに自動起動し、事前に止めていた場合は `start` で起動します。ただし LocalStack 試用設置はメモリ保存のため再起動で object を失うので、文脈を保つには [計画再起動手順](/run-server/self-hosting/try-locally#자주-막히는-곳) に従います。
 
-設置直後・1 時間後・業務終了前に、`status` とログ、ディスク・inode 空き（20% 未満になる前に対応）、自動バックアップと [GC dry-run](/run-server/self-hosting/backup-and-restore)、[key 失効連絡](/run-server/self-hosting/users-and-keys)、[実行上限](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)（セッション費用既定 25 USD）、[Datadog 監視](/run-server/self-hosting/operate/monitoring-datadog)を確認します。
+設置直後・1 時間後・業務終了前に、`status` とログ、ディスク・inode 空き（20% 未満になる前に対応）、自動バックアップと [GC dry-run](/run-server/self-hosting/backup-and-restore)、[key 失効連絡](/run-server/self-hosting/users-and-keys)、[実行上限](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)（セッション費用既定 25 USD）、[Datadog 監視](/run-server/self-hosting/observability#3-datadog-agent-감시-구성)を確認します。
 
 3. **設置の全削除（`reset`）**: `reset` は停止コマンドではなく、この project のコンテナ・DB・LocalStack・worker・workspace volume・セッション・checkpoint・API key をすべて削除します。[バックアップ](/run-server/self-hosting/backup-and-restore)と別環境での復元を確認した後にのみ実行します。
 

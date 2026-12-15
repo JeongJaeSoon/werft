@@ -13,7 +13,6 @@ import baseline from "./fixtures/self-hosting-public-urls.json";
 
 const root = join(import.meta.dir, "../apps/docs/content/docs");
 const prefix = "run-server/self-hosting";
-const held = /operate\/(session-data-flow|monitoring-datadog)$/;
 
 interface Node {
   type: string;
@@ -116,7 +115,6 @@ function previousRouteProblems(
   )[old.page || "index"];
   return old.fragments.filter((id) => {
     if (!ids.includes(id)) return true;
-    if (held.test(old.page)) return false;
     const expected = routes?.[id];
     if (expected === null) return !nativeIds.includes(id);
     return (
@@ -250,8 +248,7 @@ describe("self-hosting public URL contract", () => {
   test("new pages and guide links reach real source pages and fragments", () => {
     const broken: string[] = [];
     for (const file of new Bun.Glob(`${prefix}/**/*.mdx`).scanSync(root)) {
-      if (/\.(en|ja)\.mdx$/.test(file) || held.test(file.replace(/\.mdx$/, "")))
-        continue;
+      if (/\.(en|ja)\.mdx$/.test(file)) continue;
       const path = file.replace(/\.mdx$/, "");
       for (const locale of ["ko", "en", "ja"]) {
         for (const href of inspect(readPage(path, locale)).links) {

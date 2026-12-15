@@ -1,0 +1,256 @@
+---
+title: "관측·로그·트레이스·Datadog"
+description: "세션 데이터 흐름과 로그·트레이스·Datadog 감시를 구성하고 검증한다"
+pageId: "P40"
+docType: "작업"
+audience: "감시 운영자"
+outcome: "세션 데이터 흐름과 로그·트레이스·Datadog 감시를 구성하고 검증한다"
+---
+
+## 무엇을 하게 되나
+
+감시 운영자가 Werft의 세션 데이터 흐름과 구조화 로그를 이해하고, 로컬 OTLP 예제 수집기(Grafana LGTM·Langfuse)로 트레이스 수신을 시험한 뒤, Compose 설치에 Datadog Agent 감시 기준을 구성하고 검증한다.
+
+Werft는 기본으로 OpenTelemetry trace를 내보내지 않는다. 실제 트레이스 내보내기 설정 키는 [설정 레퍼런스의 트레이스 내보내기](/run-server/self-hosting/reference/configuration#트레이스-내보내기)에서, Kubernetes Prometheus 지표 수집은 [지표 수집](/run-server/self-hosting/collect-metrics)에서 다룬다.
+
+## 준비물
+
+- 세션 이벤트·상태 확인: `$API` 주소, `sessions:read` 스코프 인증 수단, `curl`, `jq`.
+- OTLP 예제 수집기: 저장소 체크아웃과 Docker Compose.
+- Datadog 감시: Docker Compose 운영 설치, PostgreSQL admin 접속 권한, `DD_API_KEY`·`DD_SITE`·`DD_ENV`·`DD_VERSION`·읽기 전용 DB 비밀번호.
+
+## 단계
+
+### 1. 세션 데이터 흐름과 로그·이벤트 확인
+
+worker가 엔진에서 받은 세션 데이터는 Worker Gateway(`/append-events`)를 거쳐 PostgreSQL `events` 표에 저장된다. 이 표가 모든 세션 기능의 정본이다.
+
+```text
+engine (Claude Agent SDK)
+  -> worker
+  -> API Worker Gateway          (events)
+  -> PostgreSQL events table     (source of truth)
+  -> SSE and Last-Event-ID reconnect, public API clients,
+     turn finalization, pending-request notification
+```
+
+| 대상 | 확인 위치 | 비고 |
+| --- | --- | --- |
+| 세션 진행(답변·도구·권한·상태) | `GET /v1/sessions/{id}/events` ([스트리밍 받기](/messages/streaming)) | DB `events` 표 정본 |
+| 명령 결과 | `GET /v1/receipts/{id}` ([영수증](/approvals/request#receipts)) | 쓰기·승인 결과 기록 |
+| 비용과 토큰 | `GET /v1/sessions/{id}/usage` ([상태와 수명](/sessions/lifecycle)) | `provider_usage` 표 정본 |
+| 서버 준비와 로그 | `GET /readyz`, 프로세스 stdout JSON 로그 | 줄마다 JSON 한 개 |
+
+```bash
+curl -sS -w '\n' "$API/readyz"
+```
+
+```text
+{"status":"ready","checks":{"database":"ok","schema":"ok","config":"ok"}}
+```
+
+#### `events` 표와 비밀값 마스킹
+
+| 항목 | 계약 |
+| --- | --- |
+| 이벤트 종류 | `system`·`assistant`·`tool_use`·`tool_result`·`question`·`result`·`status`·`error` |
+| 전달 보장 | attempt별 `source_sequence` 순서대로 중복 없이 저장(`events_attempt_sequence_uniq`) |
+| 장애 영향 | 저장이 끊기면 SSE가 멈추고 turn finalize가 실패(`sequence_gap`·`events_incomplete`) |
+| 길이·저장소 | worker가 본문을 자르지 않으며 설치한 PostgreSQL에 저장 |
+
+worker는 gateway 응답을 받기 전까지 전송 큐에서 이벤트를 지우지 않는다. 질문·권한 요청의 `question` 이벤트와 `needs_input` 상태는 같은 트랜잭션에서 커밋되며, 응답 결과는 `pending_requests` 표에 `settled_outcome`(`answered`·`expired`·`cancelled`), `settled_reason`(`park`·`shutdown`·`interrupt`·`refused`), `settled_answer_result`(`applied`·`stale`·`unknown`)로 남는다. 사람이 거절한 요청은 `settled_outcome`이 `answered`이고 `decision`이 `deny`다. 비용과 사용량의 정본은 `events`가 아니라 egress proxy가 보고해 API가 기록하는 `provider_usage` 표다.
+
+엔진(Claude Code CLI) 자체 telemetry는 끄며 OTel 환경변수를 엔진에 넘기지 않는다. 이벤트에는 assistant 텍스트, 도구 입출력, 질문·권한 요청 입력이 담기며 비밀값은 세 단계로 가린다.
+
+1. **엔진 메시지 정리**: Claude adapter가 민감 키 값, `Bearer` 토큰 모양, `password=` 같은 이름 붙은 값을 `[REDACTED]`로 바꾼 뒤 이벤트를 생성한다. 콜론 형태(`password:`)나 끝을 구분할 수 없는 값은 해당 텍스트 전체를 가린다.
+2. **claim 비밀값 치환**: worker가 해당 attempt에서 받은 비밀값 원문을 찾아 `<redacted>`로 바꾼다(base64 등으로 재인코딩된 값은 잡지 못한다).
+3. **프로세스 로그 마스킹**: API·worker·egress proxy의 stdout 로그는 [로그와 이벤트의 가림](/run-server/self-hosting/explanation/isolation#로그와-이벤트의-가림) 규칙(`sanitizeText`)으로 줄 단위로 가린다.
+
+#### 접근 권한과 보존 기간
+
+세션 이벤트는 `sessions:read` 스코프를 가진 주체가 같은 범위(사용자는 워크스페이스, API key는 key 소유자)의 세션을 볼 수 있을 때만 읽는다. 공유 범위가 `workspace`면 구성원 모두, `people`·`team`이면 생성자와 지정 대상만 읽으며 볼 수 없는 세션은 `404`를 반환한다. 에이전트 key는 해당 에이전트 세션에 한정된다. 공유 범위는 [공유 범위](/sessions/start#공유-범위), 감사 열람과 관리 종료는 [운영자 키와 감사](/run-server/self-hosting/users-and-keys#6-감사-기록과-보존-기간) 및 [공유 범위 밖의 세션](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션)을 본다.
+
+오래 쉰 세션의 `events` 행은 object store로 옮겨져 같은 API로 읽힌다([API 가이드](/reference/api-guide)의 `410 CURSOR_EXPIRED`). 보존 기간은 설치 설정 `session_cleanup_after_days`(기본 `0`, 꺼짐)가 정하며, 켜면 미사용 기간 만료 `7`일 전 알림 후 가리고 `7`일 뒤 이벤트·스냅샷·보관 object를 삭제한다(세션 id·비용·감사 기록은 유지). 전체 데이터별 보존 규칙은 [데이터별 보존](/run-server/self-hosting/reference/storage#데이터별-보존)을 본다.
+
+#### 구조화 로그 형식
+
+stdout 로그는 줄마다 JSON 한 개를 출력하며 최상위에 `timestamp`, `level`, `service`, `version`, `event`, `message`, 신원 필드(`request_id`·`session_id`·`turn_id`·`attempt_id`·`workspace_id`), `trace_id`·`span_id`, `error`(`kind`·`message`·`code`, `LOG_LEVEL=debug`일 때 `stack`)를 두고 나머지 값은 `fields` 아래에 둔다. 모든 컴포넌트가 같은 형식을 쓰므로 `@session_id` 하나로 세션 전체 로그를 묶을 수 있다.
+
+`service` 값은 `werft-api`, `werft-metrics`, `werft-scheduler`, `werft-reconciler`, `werft-slack`, `werft-worker`, `werft-conversation-runtime`, `werft-egress-proxy`, `werft-cli`(운영자 명령·일회성 job), `werft-migrate`(마이그레이션)다. `OTEL_SERVICE_NAME`을 바꿔도 로그의 `service`는 바뀌지 않으며, 로컬 빌드의 `version`은 `0.0.0-unknown`이다. 트레이스 내보내기를 켜면 활성 span 안에서 `trace_id`와 `span_id`가 함께 기록된다.
+
+### 2. OTLP 예제 수집기 띄우기 (Grafana LGTM · Langfuse) [#2-otlp-예제-수집기-띄우기]
+
+저장소의 `infra/observability/`는 단일 머신에서 OTLP/HTTP 수신을 시험하는 두 Compose 예제를 제공한다. 두 예제 모두 Werft 스택과 별도로 뜨고 loopback 포트만 열며 운영 권장 구성이 아니다.
+
+| 예제 | 디렉터리 | OTLP/HTTP 수신 | 웹 화면 | 수신 신호 |
+| --- | --- | --- | --- | --- |
+| Grafana LGTM | `infra/observability/lgtm/` | `http://127.0.0.1:26318` | `http://localhost:26000` | trace, 로그, 메트릭 |
+| Langfuse | `infra/observability/langfuse/` | `http://127.0.0.1:25318` | `http://localhost:25000` | trace |
+
+#### 수집기 띄우기와 테스트 trace 보내기
+
+1. 저장소 루트에서 원하는 예제 수집기를 띄운다(Langfuse는 첫 기동 DB 마이그레이션에 `1`~`2`분 걸린다).
+
+```bash
+docker compose -p werft-obs-lgtm -f infra/observability/lgtm/compose.yml up -d --wait
+docker compose -p werft-obs-langfuse -f infra/observability/langfuse/compose.yml up -d --wait
+```
+
+2. `send-test-span.sh`로 `werft.turn`·`werft.llm_request`·`werft.tool`로 구성된 테스트 trace를 보낸다. LGTM에는 `--with-log`를 붙여 연관 로그도 함께 보내고, 로그를 받지 않는 Langfuse에는 생략한다.
+
+```bash
+infra/observability/send-test-span.sh http://127.0.0.1:26318 --with-log | tee span.txt
+TRACE_ID=$(sed -n 's/^trace_id=\([0-9a-f]*\) .*/\1/p' span.txt)
+infra/observability/send-test-span.sh http://127.0.0.1:25318
+```
+
+```text
+trace_id=… session_id=ses_test_…
+```
+
+3. Grafana(`http://localhost:26000`, 로그인 없음)의 **Explore → Tempo**에서 `trace_id`나 TraceQL `{ span.werft.session_id = "<session_id>" }`로, 로그는 **Explore → Loki**에서 `{service_name="werft-api"}`로 조회한다.
+
+#### Langfuse 프로젝트 키와 화면 매핑
+
+Langfuse 예제는 첫 기동 시 조직 `Werft local`, 프로젝트 `werft-local`, 기본 계정 `admin@example.com` / `local-password`와 예시 키 쌍을 초기화한다. 로컬 밖에서 쓰려면 `LANGFUSE_POSTGRES_PASSWORD`, `LANGFUSE_CLICKHOUSE_PASSWORD`, `LANGFUSE_REDIS_PASSWORD`, `LANGFUSE_MINIO_PASSWORD`, `LANGFUSE_SALT`, `LANGFUSE_ENCRYPTION_KEY`(`openssl rand -hex 32` `64`자), `LANGFUSE_NEXTAUTH_SECRET`, `LANGFUSE_INIT_USER_EMAIL`, `LANGFUSE_INIT_USER_PASSWORD`를 모두 새 값으로 넘겨 볼륨을 새로 만든다.
+
+새 API 키 쌍을 적용하려면 `http://localhost:25000`의 **Settings > API Keys > Create new API keys**에서 발급한 뒤 collector만 환경변수로 재기동한다.
+
+```bash
+LANGFUSE_PUBLIC_KEY='<public key>' LANGFUSE_SECRET_KEY='<secret key>' \
+  docker compose -p werft-obs-langfuse -f infra/observability/langfuse/compose.yml up -d --no-deps otel-collector
+```
+
+`http://localhost:25000/project/werft-local/traces/<trace_id>` 또는 **Sessions**에서 `session_id`로 조회한다. Langfuse `4.66.0` 기준 매핑은 아래와 같다.
+
+| span 속성 | Langfuse 화면 |
+| --- | --- |
+| `gen_ai.input.messages` | Input |
+| `gen_ai.output.messages` | Output |
+| `session.id` | Sessions |
+| `gen_ai.request.model`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens` | Generation(모델 이름·토큰 수) |
+| `gen_ai.operation.name=execute_tool`, `gen_ai.tool.name` | Tool(도구 이름) |
+| `werft.*` 및 resource 속성 | Metadata |
+
+### 3. Datadog Agent 감시 구성
+
+Werft 앱은 Datadog SDK를 포함하지 않는다. 선택형 [`infra/compose.datadog.yml`](https://github.com/JeongJaeSoon/werft/blob/main/infra/compose.datadog.yml) overlay만 추가하면 고정 이미지 `gcr.io/datadoghq/agent:7.83.3`이 Docker JSON stdout 로그, `/readyz`, 읽기 전용 PostgreSQL custom query, 호스트 지표를 수집한다. 정의 파일은 [`infra/datadog/definitions`](https://github.com/JeongJaeSoon/werft/tree/main/infra/datadog/definitions)에서 관리하며 CI나 CLI가 Datadog API를 호출하지 않는다.
+
+#### 비밀 파일과 읽기 전용 DB 역할 준비
+
+1. 서버에 `/etc/werft/datadog.env`를 만들고 소유자를 `root:root`, 권한을 `600`으로 제한한다(경로 변경 시 `DATADOG_ENV_FILE` 지정).
+
+```dotenv
+DD_API_KEY=<operator-supplied>
+DD_SITE=datadoghq.com
+DD_ENV=alpha
+DD_VERSION=<release-sha>
+DD_POSTGRES_PASSWORD=<read-only-role-password>
+```
+
+```bash
+sudo chown root:root /etc/werft/datadog.env
+sudo chmod 600 /etc/werft/datadog.env
+stat -c '%a %U:%G' /etc/werft/datadog.env
+```
+
+2. PostgreSQL admin 연결에서 읽기 전용 `datadog` 역할을 한 번 만든다.
+
+```sql
+CREATE ROLE datadog LOGIN PASSWORD :'datadog_password';
+ALTER ROLE datadog SET default_transaction_read_only = on;
+GRANT CONNECT ON DATABASE sessions TO datadog;
+GRANT USAGE ON SCHEMA public TO datadog;
+GRANT SELECT ON TABLE queue_messages, sessions, turns, attempts, provider_usage TO datadog;
+```
+
+3. 기존 배포 compose layer 끝에 `-f infra/compose.datadog.yml`과 `--env-file /etc/werft/datadog.env`를 더해 기동한다(아래는 `infra/compose.yml` 예시).
+
+```bash
+docker compose \
+  --env-file /etc/werft/datadog.env \
+  -f infra/compose.yml \
+  -f infra/compose.datadog.yml \
+  --profile apps up -d
+```
+
+Agent는 Docker socket과 로그 디렉터리를 read-only로 마운트하고 `DD_LOGS_CONFIG_CONTAINER_COLLECT_ALL=true`로 동적 worker 로그도 수집한다. `DD_API_KEY`는 `env_file`로만 전달되며 `DD_ENV`·`DD_VERSION`은 `--env-file`로 unified tags에 쓰인다(`DD_TAGS`는 동적 worker 버전 전달용). `session_id`·`turn_id`는 조사 속성으로만 남기고 metric tag나 facet으로 쓰지 않는다.
+
+#### 신호와 초기 monitor
+
+모든 임계는 첫 `7`일 동안 조정하는 초기값(`threshold_stage:first-week-tuning`)이다. 로그 기반 metric 이름은 [`log-metrics.json`](https://github.com/JeongJaeSoon/werft/blob/main/infra/datadog/definitions/log-metrics.json)과 PostgreSQL custom query에서 만든다.
+
+| 위험 | 핵심 신호 | 초기 임계·창 | 대응 문서 |
+| --- | --- | --- | --- |
+| interrupt 지연·결과 불명 | `control.result`(`effect_ms`, `outcome`), `worker.turn.interrupt.stage` | p95 `> 5000`ms(`5`m), unknown `> 0`(`5`m) | [세션 복구](/run-server/self-hosting/recover#1-멈춘-세션-복구) |
+| terminate 수락 지연 | `api.request.completed` → `werft.terminate.acceptance.duration_ms` | p95 `> 200`ms(`5`m) | [설정 레퍼런스](/run-server/self-hosting/reference/configuration#계약) |
+| 세션 생성 p95 | `api.request.completed`(`POST /v1/sessions`) → `werft.session.create.duration_ms` | 첫 주 관찰 후 확정 | [설정 레퍼런스](/run-server/self-hosting/reference/configuration#계약) |
+| checkpoint 실패 | `worker.checkpoint.failed` → `werft.checkpoint.failed` | count `> 0`(`5`m) | [세션 복구](/run-server/self-hosting/recover#1-멈춘-세션-복구) |
+| checkpoint pending 경과 | `werft.checkpoint.pending_age_seconds` | max `> 300`s(`5`m) | [세션 복구](/run-server/self-hosting/recover#1-멈춘-세션-복구) |
+| capture 지연·크기 | `worker.checkpoint.result`, `worker.checkpoint.published`, `worker.checkpoint.late` | p95 `> 20,000`ms(`5`m), late `> 0`, bundle `> 214,748,364`B, manifest `> 6,710,886`B | [세션 복구](/run-server/self-hosting/recover#1-멈춘-세션-복구) |
+| worker launch·exit 반복 | `werft.launch.failed`, `werft.execution.exited` | launch `> 3`(`10`m), exit `> 5`(`10`m) | [세션 복구](/run-server/self-hosting/recover#1-멈춘-세션-복구) |
+| Kubernetes 노드 부족 | `werft_sessions_waiting_for_capacity` (`Execution waiting for capacity; no node has room`) | OpenMetrics 예: `max > 0`(`5`m), `15`분 초과 시 슬롯 반납 | [세션 복구](/run-server/self-hosting/recover#1-멈춘-세션-복구) |
+| lease 상실 | `Expired lease reconciliation completed`, `werft.lease.stale_count` | max `> 0`(`5`m) | [실행 격리](/run-server/self-hosting/explanation/isolation#개요) |
+| queue 대기 시간 | `werft.queue.oldest_age_seconds` | max `> 30`s(`5`m) | [실행 격리](/run-server/self-hosting/explanation/isolation#개요) |
+| readyz 가용률 | HTTP check `werft-readyz`(`http.can_connect`) | 최근 `3`회 실패 또는 `5`m no-data | [설정 레퍼런스](/run-server/self-hosting/reference/configuration#계약) |
+| provider 비용·단가 미상 | `werft.provider.cost_usd_1h`, `werft.provider.fallback_pricing_count_1h`, `werft.provider.unmetered_tokens_1h` | cost `> 20` USD/1h, unknown `> 0`/1h | [설치 상한](/run-server/self-hosting/reference/configuration#설치-상한) |
+| 호스트 disk·inode | `system.disk.in_use`, `system.fs.inodes.in_use`, 수동 `xfs_quota` | `> 0.8`(`10`m) | [저장소 레퍼런스](/run-server/self-hosting/reference/storage#계약) |
+
+S3 5xx·stall([체크포인트 버킷 준비](/run-server/self-hosting/prepare-storage#보호-모드와-기동-검사)), provider 429·5xx([실행 격리](/run-server/self-hosting/explanation/isolation#provider-키와-저장소-자격-증명)), 저장소 장애 후 전체 수렴 시간, workspace별 XFS quota, legal hold·orphan([저장소 레퍼런스](/run-server/self-hosting/reference/storage#공통-object-store-보호)), backup 실패([백업과 복원](/run-server/self-hosting/backup-and-restore#1-백업))에는 별도 monitor 정의가 없으므로 배포 후 로그와 수동 점검으로 보완한다.
+
+#### DB 점검 query 계약과 정의 적용
+
+[`infra/datadog/conf.d/postgres.d/conf.yaml`](https://github.com/JeongJaeSoon/werft/blob/main/infra/datadog/conf.d/postgres.d/conf.yaml)의 `custom_queries`는 모두 읽기 전용 `SELECT`다.
+
+- **queue oldest age**: 미할당 visible `queue_messages.created_at`의 최솟값과 DB 시각 차이다.
+- **checkpoint pending age**: `checkpoint_pending_reason IS NOT NULL` 세션의 `updated_at` 최솟값 기준 보수적 하한이다.
+- **`outcome_unknown`**: 최근 `5`분간 `turns.outcome_unknown = true` 행 수다.
+- **stale lease**: `exited`·`lost`가 아닌 attempt 중 `lease_expires_at < clock_timestamp()` 수다.
+- **provider 비용**: 최근 `1`시간 `cost_usd` 합계, `priced_by`가 `unknown`·`fallback`인 행 수, 그리고 `billing: none` 오기입 감지용 `werft.provider.unmetered_tokens_1h`(`priced_by = 'unmetered'` 토큰 합계)를 잰다.
+
+어느 query도 `session_id`를 반환하지 않으며 `log-metrics.json` group-by도 `service`·`env` 등 저카디널리티 값만 쓴다. 정의는 [`log-facets.json`](https://github.com/JeongJaeSoon/werft/blob/main/infra/datadog/definitions/log-facets.json), `log-metrics.json`, [`dashboard.json`](https://github.com/JeongJaeSoon/werft/blob/main/infra/datadog/definitions/dashboard.json), `monitors.json`을 검토한 뒤 각 파일의 `endpoint`에 수동 적용한다. 기존 monitor·dashboard·log pipeline이 있으면 새로 create하지 말고 기존 정의를 수정한다.
+
+## 확인
+
+1. **LGTM 테스트 trace 확인**: Tempo API에서 `werft.llm_request werft.tool werft.turn` 세 span이 조회되는지 확인한다.
+
+```bash
+until curl -sf "http://127.0.0.1:26000/api/datasources/proxy/uid/tempo/api/traces/$TRACE_ID" -o trace.json; do
+  sleep 2
+done
+jq -r '[.batches[].scopeSpans[].spans[].name] | sort | join(" ")' trace.json
+```
+
+```text
+werft.llm_request werft.tool werft.turn
+```
+
+2. **Datadog overlay 구성 확인**: overlay 없이 기본 스택이 이전과 같은지 확인하고, overlay를 붙인 `docker compose config`가 `DD_ENV`·`DD_VERSION` 누락을 거부하며 Agent의 Docker socket mount가 `ro`이고 `/etc/werft/datadog.env`만 읽는지 확인한다.
+3. **Agent 수집 확인**: `datadog-agent` status에서 Docker log, `http_check:werft-readyz`, PostgreSQL custom query 성공을 확인하고 `/readyz` 일시 중단 후 상태 전환과 복구를 확인한다.
+
+## 자주 막히는 곳
+
+- **트레이스가 수집기에 안 들어온다**: Werft는 기본으로 OTel 내보내기가 꺼져 있다. [설정 레퍼런스](/run-server/self-hosting/reference/configuration#트레이스-내보내기)에서 `OTEL_TRACES_EXPORTER=otlp`와 `TRACE_INGEST_URL`을 켜야 실제 세션 trace가 나간다.
+- **도구 결과가 이벤트에서 통째로 `[REDACTED]`로 보인다**: `password:`처럼 콜론으로 이어지는 문자열이 들어 있으면 mapper가 해당 텍스트 전체를 가린다.
+- **Langfuse 비밀번호 변경이 적용되지 않는다**: 계정과 비밀번호는 볼륨을 처음 만들 때 고정되므로 `down -v`로 볼륨을 지운 뒤 다시 띄운다.
+- **Datadog compose 렌더가 실패한다**: `/etc/werft/datadog.env`에 `DD_ENV`나 `DD_VERSION`이 빠지면 `docker compose config`가 렌더를 거부한다.
+- **Datadog monitor가 중복 생성된다**: 이미 등록된 정의를 수정할 때는 create가 아니라 update로 이름·query·filter를 덮어쓴다.
+
+## 되돌리기
+
+예제 수집기를 내려 저장된 테스트 trace까지 정리한다.
+
+```bash
+docker compose -p werft-obs-lgtm -f infra/observability/lgtm/compose.yml down -v
+docker compose -p werft-obs-langfuse -f infra/observability/langfuse/compose.yml down -v
+```
+
+Datadog Agent를 제거하려면 Compose 명령에서 `-f infra/compose.datadog.yml`과 `--env-file /etc/werft/datadog.env`를 빼고 스택을 다시 올린 뒤 필요 시 PostgreSQL `datadog` 역할을 삭제한다.
+
+## 다음에 읽을 곳
+
+- [지표 수집](/run-server/self-hosting/collect-metrics): Kubernetes `/metrics` 스크랩과 알람
+- [플랫폼 지표 계약](/run-server/self-hosting/reference/metrics): 노출 지표 이름과 라벨
+- [트레이스 내보내기 설정](/run-server/self-hosting/reference/configuration#트레이스-내보내기): OTLP·테넌트·ingest 설정
+- [저장소와 상한](/run-server/self-hosting/reference/storage#데이터별-보존): 데이터별 보존 기간과 삭제 조건
+- [스트리밍 받기](/messages/streaming) · [TypeScript SDK](/sdk)

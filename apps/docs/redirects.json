@@ -33,7 +33,61 @@
     }
   },
   "/messages/attachments": "/messages/send#attachments",
+  "/observability": {
+    "to": "/run-server/self-hosting/observability",
+    "anchors": {
+      "/run-server/self-hosting/observability#1-세션-데이터-흐름과-로그이벤트-확인": [
+        "지금-볼-수-있는-곳",
+        "where-you-can-look-today",
+        "今見られる場所"
+      ],
+      "/run-server/self-hosting/observability#2-otlp-예제-수집기-띄우기": [
+        "예제-수집기-띄우기",
+        "start-an-example-collector",
+        "サンプル-collector-を立ち上げる"
+      ],
+      "/run-server/self-hosting/observability#수집기-띄우기와-테스트-trace-보내기": [
+        "테스트-trace-보내기",
+        "send-a-test-trace",
+        "テストトレースを送る"
+      ],
+      "/run-server/self-hosting/observability#되돌리기": [
+        "내리기",
+        "shut-down",
+        "停止する"
+      ],
+      "/run-server/self-hosting/observability#다음에-읽을-곳": [
+        "다음-단계",
+        "next-steps",
+        "次のステップ"
+      ]
+    }
+  },
   "/operations": "/run-server/self-hosting",
+  "/run-server/self-hosting/explanation/compatibility": {
+    "to": "/run-server/self-hosting/upgrade-compose#업그레이드-호환성",
+    "anchors": {
+      "/run-server/self-hosting/upgrade-compose#업그레이드-호환성": [
+        "개요",
+        "overview",
+        "概要",
+        "현재직전-이미지의-지원-창",
+        "support-window-for-current-and-previous-images",
+        "現在直前のイメージのサポート範囲",
+        "rolling-update가-중요한-이유",
+        "why-rolling-update-order-matters",
+        "rolling-update-が重要な理由",
+        "checkpoint와-복원",
+        "checkpoints-and-restoration",
+        "checkpoint-と復元"
+      ],
+      "/run-server/self-hosting/upgrade-kubernetes#업그레이드-호환성": [
+        "schema와-실행-중-worker",
+        "schemas-and-running-workers",
+        "schema-と実行中の-worker"
+      ]
+    }
+  },
   "/run-server/self-hosting/operate/capacity": {
     "to": "/run-server/self-hosting/reference/storage",
     "anchors": {
@@ -370,7 +424,83 @@
       ]
     }
   },
+  "/run-server/self-hosting/operate/monitoring-datadog": {
+    "to": "/run-server/self-hosting/observability",
+    "anchors": {
+      "/run-server/self-hosting/observability#비밀-파일과-읽기-전용-db-역할-준비": [
+        "시작과-비밀-관리",
+        "startup-and-secret-handling",
+        "起動とシークレットの管理"
+      ],
+      "/run-server/self-hosting/observability#신호와-초기-monitor": [
+        "신호와-초기-monitor",
+        "signals-and-initial-monitors",
+        "シグナルと初期monitor"
+      ],
+      "/run-server/self-hosting/observability#db-점검-query-계약과-정의-적용": [
+        "db-점검-query-계약",
+        "db-check-query-contract",
+        "db点検queryの契約",
+        "정의-적용과-검증",
+        "applying-and-verifying-the-definitions",
+        "定義の適用と検証"
+      ]
+    }
+  },
   "/run-server/self-hosting/operate/sdk-sample": "/sdk",
+  "/run-server/self-hosting/operate/session-data-flow": {
+    "to": "/run-server/self-hosting/observability",
+    "anchors": {
+      "/run-server/self-hosting/observability#1-세션-데이터-흐름과-로그이벤트-확인": [
+        "한눈에",
+        "at-a-glance",
+        "全体像"
+      ],
+      "/run-server/self-hosting/observability#events-표와-비밀값-마스킹": [
+        "events-표",
+        "the-events-table",
+        "eventsテーブル",
+        "내용-수집과-비밀값-마스킹",
+        "content-capture-and-secret-masking",
+        "内容の収集と秘密値のマスキング",
+        "무엇을-담나",
+        "what-it-holds",
+        "何を持つか",
+        "비밀값을-어디서-가리나",
+        "where-secrets-are-masked",
+        "秘密値をどこで隠すか"
+      ],
+      "/run-server/self-hosting/observability#접근-권한과-보존-기간": [
+        "누가-내용을-보나",
+        "who-can-read-the-content",
+        "誰が内容を読めるか",
+        "보존-기간",
+        "retention",
+        "保存期間"
+      ],
+      "/run-server/self-hosting/observability#2-otlp-예제-수집기-띄우기": [
+        "langfuse-예제-수집기-띄우기",
+        "starting-the-langfuse-example-collector",
+        "langfuseのサンプルコレクターを起動する"
+      ],
+      "/run-server/self-hosting/observability#수집기-띄우기와-테스트-trace-보내기": [
+        "띄우고-내리기",
+        "starting-and-stopping",
+        "起動と停止",
+        "테스트-span-보내기",
+        "sending-a-test-span",
+        "テストspanを送る"
+      ],
+      "/run-server/self-hosting/observability#langfuse-프로젝트-키와-화면-매핑": [
+        "langfuse-프로젝트-키-만들기",
+        "creating-a-langfuse-project-key",
+        "langfuseのプロジェクトキーを作る",
+        "화면에서-찾기",
+        "finding-it-on-screen",
+        "画面で探す"
+      ]
+    }
+  },
   "/run-server/self-hosting/upgrade": {
     "to": "/run-server/self-hosting/upgrade-kubernetes",
     "anchors": {
