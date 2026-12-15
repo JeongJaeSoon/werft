@@ -1,32 +1,14 @@
 import type { AgentIdentityStore } from "../access-control/ports/agent-identity-store.ts";
-import type {
-  TeamBudgetUsage,
-  TeamStore,
-} from "../access-control/ports/team-store.ts";
+import type { TeamStore } from "../access-control/ports/team-store.ts";
 import type { AgentStore } from "../agents/ports/agent-store.ts";
 import type { JudgmentBufferStore } from "../conversations/ports/conversation-store.ts";
+import { budgetTakesAgentWork } from "../limits/index.ts";
 import { inboundHandling, lifecycleStopOf } from "../surface/index.ts";
 import type { ChannelMemberCheckable } from "../surface/ports/channel-member-checkable.ts";
 import type { SurfaceAppLookup } from "../surface/ports/surface-app-store.ts";
 import type { SurfaceBindingLookup } from "../surface/ports/surface-binding-store.ts";
 import type { RoutineRecord } from "./ports/routine-store.ts";
 import type { RoutinePassDeps } from "./routine-pass.ts";
-
-/**
- * Whether a team's budget, as read, takes the agent's own work: not without
- * a limit, and not once a part of it has stopped that work. The judgment is
- * the one a reserve of nothing gets, read from the same account.
- */
-export function budgetTakesAgentWork(
-  read: { usage: Pick<TeamBudgetUsage, "costUsd" | "tokens"> } | null,
-): boolean {
-  if (read === null) return false;
-  const stopped = [
-    read.usage.costUsd.agentStopped,
-    read.usage.tokens.agentStopped,
-  ];
-  return stopped.some((part) => part !== null) && !stopped.includes(true);
-}
 
 // An agent has one Slack app; its installs are few.
 const IDENTITIES_READ = 20;

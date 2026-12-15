@@ -331,6 +331,12 @@ export const attempts = pgTable(
     // The package list digest this attempt's claim announced: the only list
     // its worker may hand in. Null when the image announced none.
     imagePackagesDigest: text("image_packages_digest"),
+    // When the egress authorizer first let a call of this attempt out to an
+    // address the workspace allows, a turn open or not, written before that
+    // allow is answered (forward-allowed-turn.ts); written once. A connection
+    // stays open across turns, so a later turn of the attempt may use it
+    // unmarked. Null when none was let out, and on attempts from before it.
+    forwardAllowedAt: timestamp("forward_allowed_at", { withTimezone: true }),
   },
   (table) => [
     index("attempts_session_started_idx").on(table.sessionId, table.startedAt),

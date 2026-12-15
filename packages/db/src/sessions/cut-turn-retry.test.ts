@@ -51,7 +51,7 @@ import {
   cutTurnAfterRetrySince,
   markCutTurnRetrySince,
 } from "./cut-turn-retry-since.ts";
-import { cutTurnLeftTrace, cutTurnTokenHeld } from "./cut-turn-trace.ts";
+import { cutTurnTokenHeld, cutTurnTrace } from "./cut-turn-trace.ts";
 import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 import { startupFailedAttention } from "./restore-failures.ts";
 
@@ -497,19 +497,19 @@ describe("a cut-off turn that is not run again by itself", () => {
   test("a turn the trace check cannot find reads as one that left a trace", async () => {
     const run = await firstRun();
     expect(
-      await cutTurnLeftTrace(db, {
+      await cutTurnTrace(db, {
         ownerId: owner.ownerId,
         sessionId: run.sessionId,
         turnSequence: 99,
       }),
-    ).toBe(true);
+    ).toBe("turn_unknown");
     expect(
-      await cutTurnLeftTrace(db, {
+      await cutTurnTrace(db, {
         ownerId: owner.ownerId,
         sessionId: run.sessionId,
         turnSequence: 1,
       }),
-    ).toBe(false);
+    ).toBeNull();
   });
 
   test("a call_mcp receipt of another turn or another session is no trace of this one", async () => {

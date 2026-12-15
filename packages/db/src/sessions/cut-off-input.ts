@@ -10,7 +10,7 @@ import { followUpFact } from "../action/push-follow-ups.ts";
 import type { Database } from "../queries.ts";
 import { events, type PrependSkipReason, sessions, turns } from "../schema.ts";
 import { cutTurnAfterRetrySince } from "./cut-turn-retry-since.ts";
-import { cutTurnLeftTrace } from "./cut-turn-trace.ts";
+import { cutTurnTrace } from "./cut-turn-trace.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 
 const notBeforeInput = sql`coalesce(${turns.terminalReason}, '') NOT IN (${sql.join(
@@ -272,11 +272,11 @@ async function cutOffInput(
   if (
     session === undefined ||
     !(await cutTurnAfterRetrySince(tx, cut.id)) ||
-    (await cutTurnLeftTrace(tx, {
+    (await cutTurnTrace(tx, {
       ownerId: session.ownerId,
       sessionId: turn.sessionId,
       turnSequence: cut.sequence,
-    }))
+    })) !== null
   ) {
     return {
       text: null,

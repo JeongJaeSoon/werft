@@ -16,7 +16,7 @@ import {
 } from "../schema.ts";
 import { usageOf } from "../usage/index.ts";
 import { cutTurnAfterRetrySince } from "./cut-turn-retry-since.ts";
-import { cutTurnLeftTrace, cutTurnTokenHeld } from "./cut-turn-trace.ts";
+import { cutTurnTokenHeld, cutTurnTrace } from "./cut-turn-trace.ts";
 import { enqueueWithin } from "./enqueue.ts";
 import type { SessionRow } from "./fence.ts";
 import { APPEND_MESSAGE } from "./postgres-unit-of-work.ts";
@@ -63,8 +63,8 @@ export type CutTurnSession = Pick<
 
 /**
  * Runs a cut-off turn's input again by itself when nothing says the turn
- * reached outside (cutTurnLeftTrace: no mark of a call let out, no accepted
- * call_mcp receipt) and the input has run fewer than CUT_TURN_RUNS times.
+ * reached outside (cutTurnTrace: no mark of a call let out on the turn or its
+ * attempt, no accepted call_mcp receipt) and the input has run fewer than CUT_TURN_RUNS times.
  * Not when a turn already waits behind it, which goes on from it
  * (cut-off-input.ts); not under an admission other than active; not for a
  * requester, agent or routine that could not ask for it now; not for a turn
@@ -115,11 +115,11 @@ export async function retryCutTurn(
       sessionId: session.id,
       turnRowId: cut.id,
     })) &&
-    !(await cutTurnLeftTrace(tx, {
+    (await cutTurnTrace(tx, {
       ownerId: session.ownerId,
       sessionId: session.id,
       turnSequence: cut.sequence,
-    })) &&
+    })) === null &&
     (await requesterStands(tx, session, cut, input.requesters));
   if (!again) return runs > 1 ? "gave_up" : null;
   const [last] = await tx

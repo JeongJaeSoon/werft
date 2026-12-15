@@ -1,5 +1,5 @@
 {
-  "id": "676d9dbb-8644-4ceb-b979-cdfeab9ffbed",
+  "id": "dd39d3e2-24d8-4918-a29b-546137faf575",
   "prevId": "3bcd7a87-a681-4e56-9098-192ed746a930",
   "version": "7",
   "dialect": "postgresql",
@@ -19534,7 +19534,7 @@
         },
         "turns_prepend_skip_reason_check": {
           "name": "turns_prepend_skip_reason_check",
-          "value": "\"turns\".\"prepend_skip_reason\" IS NULL OR (\"turns\".\"prepended_turn\" IS NOT NULL AND \"turns\".\"prepend_skip_reason\" IN ('continuation','deleted_source','unreadable_web_input','emergency_stopped','retry','left_trace'))"
+          "value": "\"turns\".\"prepend_skip_reason\" IS NULL OR (\"turns\".\"prepended_turn\" IS NOT NULL AND \"turns\".\"prepend_skip_reason\" IN ('continuation','deleted_source','unreadable_web_input','emergency_stopped'))"
         }
       },
       "isRLSEnabled": false
@@ -21111,6 +21111,12 @@
         "image_packages_digest": {
           "name": "image_packages_digest",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "forward_allowed_at": {
+          "name": "forward_allowed_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         }
@@ -23587,12 +23593,6 @@
         "binding": {
           "name": "binding",
           "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "start_bound_at": {
-          "name": "start_bound_at",
-          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
