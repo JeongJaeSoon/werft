@@ -34,11 +34,12 @@ type WorkspaceReclaimOptions = Omit<ReclaimOptions, "store"> & {
 
 /**
  * This reclaim's TTLs. While the settings refuse them there are none: no
- * new claim is made on a stopped or paused session's workspace, and only
- * the workspaces nothing will come back to go.
+ * new claim is made on a stopped or paused session's workspace, only the
+ * workspaces nothing will come back to go, and the pass fails.
  */
 async function workspaceTtlsOf(
   options: Pick<ReclaimOptions, "logger" | "workspaceTtls">,
+  summary: SchedulerRunSummary,
 ): Promise<WorkspaceTtls> {
   if (options.workspaceTtls === undefined) {
     return {
@@ -50,6 +51,7 @@ async function workspaceTtlsOf(
     return await readSetting(options.workspaceTtls);
   } catch (error) {
     if (!(error instanceof InstallationConfigUnavailableError)) throw error;
+    summary.settingsUnread = true;
     options.logger.warn(
       "Workspace TTLs cannot be read; keeping every stopped and paused session's workspace",
       { setting: error.key },
@@ -124,7 +126,7 @@ export async function collectWorkspaces(
     summary.settingsUnread = true;
     return;
   }
-  const ttls = await workspaceTtlsOf(options);
+  const ttls = await workspaceTtlsOf(options, summary);
   let workspaces: ManagedWorkspace[];
   let retained: Set<string>;
   try {
