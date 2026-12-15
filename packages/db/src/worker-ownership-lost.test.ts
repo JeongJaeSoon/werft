@@ -10,7 +10,7 @@ import {
 } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { asc, eq, ne } from "drizzle-orm";
+import { asc, eq, ne, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { fromDbNow } from "./db-clock.ts";
 import {
@@ -25,6 +25,7 @@ import {
   attempts,
   events,
   executions,
+  installationConfig,
   pendingRequests,
   queueMessages,
   receipts,
@@ -35,6 +36,7 @@ import {
 } from "./schema.ts";
 import { contextGapAttention } from "./sessions/context-gap.ts";
 import { CUT_OFF_INPUT_LINE } from "./sessions/cut-off-input.ts";
+import { CUT_TURN_RETRY_SINCE_KEY } from "./sessions/cut-turn-retry-since.ts";
 import { revokeExecutionAtomic } from "./sessions/execution-revocation.ts";
 import { reconcileExpiredLeases } from "./sessions/lease-reconcile.ts";
 import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
@@ -1152,7 +1154,12 @@ describe("a turn waiting on a person when its worker gives the lease up", () => 
 
 describe("the session after a lost turn", () => {
   test("input queued behind the lost turn is signalled, and the next worker gets it, never the lost turn", async () => {
-    // No trace: the waiting input goes on from it, and nothing runs it again.
+    // No trace, begun after the time the cut-turn-retry-since command wrote:
+    // the waiting input goes on from it, and nothing runs it again.
+    await db.insert(installationConfig).values({
+      key: CUT_TURN_RETRY_SINCE_KEY,
+      value: sql`to_jsonb(clock_timestamp() - interval '1 minute')`,
+    });
     const worker = await runningTurn({ trace: false });
     await append(worker.sessionId, "second input");
     await leaseEndsIn(worker.attemptId, -1_000);
