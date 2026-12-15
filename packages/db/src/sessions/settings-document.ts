@@ -5,6 +5,7 @@ import {
   connectionKindSchema,
   ENDED_SESSION_STATUSES,
   isRecord,
+  type ModelRates,
   type ReceiptActor,
   type ReceiptOperation,
   storedWorkspaceSettingsSchema,
@@ -154,10 +155,10 @@ async function insertRow(
         createdBy,
         network,
         ...(add.models === undefined ? {} : { models: [...add.models.models] }),
-        ...(add.modelBilling === undefined
+        ...(add.modelBilling === undefined && add.modelRates === undefined
           ? {}
           : {
-              billingOverrides: sql`(SELECT jsonb_object_agg(e.model, ${overrideOf(sql`e.billing`, createdBy)}) FROM jsonb_each_text(${JSON.stringify(add.modelBilling)}::jsonb) AS e(model, billing))`,
+              billingOverrides: sql`(SELECT jsonb_object_agg(e.model, ${overrideOf(sql`e.set ->> 'billing'`, createdBy, sql`e.set -> 'rates'`)}) FROM jsonb_each(${JSON.stringify(importedOverrides(add))}::jsonb) AS e(model, set))`,
             }),
       });
       return;
@@ -187,6 +188,21 @@ async function insertRow(
   }
 }
 
+/** An added connection's per-model entries: a model with rates is `per_token`. */
+function importedOverrides(
+  add: Extract<SettingsImportAdd, { kind: "connection" }>,
+): Record<string, { billing: ModelBilling; rates?: ModelRates }> {
+  const entries: Record<string, { billing: ModelBilling; rates?: ModelRates }> =
+    {};
+  for (const [model, billing] of Object.entries(add.modelBilling ?? {})) {
+    entries[model] = { billing };
+  }
+  for (const [model, rates] of Object.entries(add.modelRates ?? {})) {
+    entries[model] = { billing: "per_token", rates };
+  }
+  return entries;
+}
+
 /** What modelBillingOf reads of a held connection row. */
 function billingOf(
   held: HeldRow,
@@ -211,9 +227,16 @@ function billingOf(
   };
 }
 
-/** One model's stored charge: `billing`, by whom, at the database's now. */
-const overrideOf = (billing: SQL, by: string | null) =>
-  sql`jsonb_build_object('billing', ${billing}, 'changed_by', ${by}::uuid, 'changed_at', to_jsonb(now()))`;
+/**
+ * One model's stored charge: `billing`, by whom, at the database's now, and
+ * `rates` unless `rates` is SQL null.
+ */
+const overrideOf = (
+  billing: SQL,
+  by: string | null,
+  rates: SQL = sql`null::jsonb`,
+) =>
+  sql`(jsonb_build_object('billing', ${billing}, 'changed_by', ${by}::uuid, 'changed_at', to_jsonb(now())) || CASE WHEN ${rates} IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('rates', ${rates}) END)`;
 
 const OPERATIONS = {
   connection: "import_connection",
@@ -270,6 +293,9 @@ function auditOf(add: SettingsImportAdd): Record<string, unknown> {
         ...(add.modelBilling === undefined
           ? {}
           : { model_billing: { ...add.modelBilling } }),
+        ...(add.modelRates === undefined
+          ? {}
+          : { model_rates: { ...add.modelRates } }),
         ...(zeroed.length === 0 ? {} : { zeroed_models: zeroed }),
       };
     }
@@ -317,10 +343,21 @@ export function createPostgresSettingsDocumentStore(
               entries.connection_models[row.id] = { models: [...row.models] };
             }
             // A model the row no longer lists keeps its setting for when it
-            // is listed again, but a document names only listed ones.
-            const billing = Object.entries(row.billingOverrides).filter(
+            // is listed again, but a document names only listed ones. A
+            // model with rates is named under `model_rates` alone, which
+            // makes it `per_token` again on import.
+            const listed = Object.entries(row.billingOverrides).filter(
               ([model]) => row.models.includes(model),
             );
+            const rated = listed.flatMap(([model, set]) =>
+              set.rates === undefined ? [] : [[model, set.rates] as const],
+            );
+            if (rated.length > 0) {
+              entries.connection_model_rates ??= {};
+              entries.connection_model_rates[row.id] =
+                Object.fromEntries(rated);
+            }
+            const billing = listed.filter(([, set]) => set.rates === undefined);
             if (billing.length > 0) {
               entries.connection_model_billing ??= {};
               entries.connection_model_billing[row.id] = Object.fromEntries(
@@ -884,14 +921,21 @@ function consoleWrites(
         }
         const before = billingOf(held, stored?.overrides);
         const previous = modelBillingOf(set.model, before).billing;
-        // What the definition says already is no setting of its own: the
-        // model is charged as that and the price data say again.
-        const own = set.billing !== (before.billing ?? "per_token");
+        const previousRates = stored?.overrides?.[set.model]?.rates;
+        // What the definition says already, with no rates, is no setting of
+        // its own: the model is charged as that and the price data say again.
+        const own =
+          set.rates !== undefined ||
+          set.billing !== (before.billing ?? "per_token");
+        const rates =
+          set.rates === undefined
+            ? undefined
+            : sql`${JSON.stringify(set.rates)}::jsonb`;
         await tx
           .update(providerConnections)
           .set({
             billingOverrides: own
-              ? sql`${providerConnections.billingOverrides} || jsonb_build_object(${set.model}::text, ${overrideOf(sql`${set.billing}::text`, actor.userId)})`
+              ? sql`${providerConnections.billingOverrides} || jsonb_build_object(${set.model}::text, ${overrideOf(sql`${set.billing}::text`, actor.userId, rates)})`
               : sql`${providerConnections.billingOverrides} - ${set.model}::text`,
           })
           .where(eq(providerConnections.id, id));
@@ -910,7 +954,11 @@ function consoleWrites(
             connection_id: id,
             model: set.model,
             billing: set.billing,
+            ...(set.rates === undefined ? {} : { rates: set.rates }),
             previous,
+            ...(previousRates === undefined
+              ? {}
+              : { previous_rates: previousRates }),
             ...(zeroedModels.length === 0
               ? {}
               : { warning: "paid_model_zeroed", zeroed_models: zeroedModels }),

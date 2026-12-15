@@ -350,6 +350,11 @@ export function hasListPrice(model: string): boolean {
   return priceProviderUsage(probeOf(model)).pricedBy !== "unknown";
 }
 
+/** Whether the platform's own tables price `model`, as a call of it is priced. */
+function hasTablePrice(model: string): boolean {
+  return priceProviderUsage(probeOf(model)).pricedBy === "table";
+}
+
 /**
  * Whether the operator's word makes a call of `model` cost nothing: the
  * model's own setting, else the definition's `billing`. What chargedOn takes
@@ -383,15 +388,25 @@ export function paidModelsZeroed(
 /**
  * Why `model` may not be set to `billing` on a connection on `network`, or
  * null when it may: nothing outside the operator's network is free, and a
- * model the price data does not price has no rates to charge per token.
+ * model the price data does not price has no rates to charge per token
+ * unless the operator gives its own. A model the tables price keeps the
+ * tables' rates: one typed lower would let calls past a cost limit.
  */
 export function modelBillingRefusal(
   model: string,
   billing: ModelBilling,
   network: CallNetwork,
+  hasRates = false,
 ): string | null {
   if (billing === "none" && network === "public") {
     return "billing none needs an endpoint on the internal network";
+  }
+  if (hasRates) {
+    if (billing !== "per_token") return "rates need billing per_token";
+    if (hasTablePrice(model)) {
+      return "rates are refused for a model the price tables price";
+    }
+    return null;
   }
   if (billing === "per_token" && !hasListPrice(model)) {
     return "per_token needs a model the price tables price";

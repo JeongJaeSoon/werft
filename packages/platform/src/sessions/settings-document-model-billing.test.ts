@@ -156,6 +156,82 @@ describe("a settings document's model_billing", () => {
   });
 });
 
+describe("a settings document's model_rates", () => {
+  const RATES = { input: "1.5", output: "6", cache_read: "0.15" };
+  const parseError = (entry: Record<string, unknown>) => {
+    try {
+      parseSettingsDocument(documentOf({ relay: entry }));
+    } catch (error) {
+      return (error as Error).message;
+    }
+    throw new Error("expected a refusal");
+  };
+  const PATH =
+    "The settings document is invalid: connections.relay.model_rates";
+
+  test("is kept beside the definition for a model no price table names, also when model_billing says per_token, and an export writes it back", () => {
+    const parsed = parseSettingsDocument(
+      documentOf({
+        relay: relay({
+          models: [UNLISTED, "deepseek-chat"],
+          model_billing: { [UNLISTED]: "per_token" },
+          model_rates: { [UNLISTED]: RATES, "deepseek-chat": RATES },
+        }),
+      }),
+    );
+    expect(parsed.connection_model_rates).toEqual({
+      relay: { [UNLISTED]: RATES, "deepseek-chat": RATES },
+    });
+    expect(parsed.connections.relay).not.toHaveProperty("model_rates");
+    expect(
+      settingsDocumentOf(parsed, new Map()).connections.relay,
+    ).toMatchObject({
+      model_rates: { [UNLISTED]: RATES, "deepseek-chat": RATES },
+    });
+  });
+
+  test("refuses rates for a model the price tables price, a model not listed, a model set to none, and on the judge's connection", () => {
+    expect(
+      parseError(relay({ model_rates: { "claude-sonnet-5": RATES } })),
+    ).toBe(
+      `${PATH}.claude-sonnet-5: rates are refused for a model the price tables price`,
+    );
+    expect(parseError(relay({ model_rates: { "gpt-5": RATES } }))).toBe(
+      `${PATH}.gpt-5: not one of the connection's models`,
+    );
+    expect(
+      parseError(
+        relay({
+          model_billing: { [UNLISTED]: "none" },
+          model_rates: { [UNLISTED]: RATES },
+        }),
+      ),
+    ).toBe(
+      `The settings document is invalid: connections.relay.model_billing.${UNLISTED}: rates need billing per_token`,
+    );
+    expect(
+      parseError({
+        kind: "openai_decisions",
+        auth: { kind: "api_key", stored: true },
+        models: ["gpt-5"],
+        model_rates: { "gpt-5": RATES },
+      }),
+    ).toBe(`${PATH}: a judgment is always priced`);
+  });
+
+  test("refuses a rate outside 0 to 10000 or past 6 decimals, as the console does", () => {
+    for (const input of ["-1", "10000.000001", "1.0000001", "abc"]) {
+      expect(
+        parseError(
+          relay({ model_rates: { [UNLISTED]: { input, output: "1" } } }),
+        ),
+      ).toContain(
+        "must be a decimal string from 0 to 10000 with at most 6 decimal places",
+      );
+    }
+  });
+});
+
 describe("what an import makes cost nothing that the price data price", () => {
   const add = (
     entry: Record<string, unknown>,
