@@ -1,5 +1,6 @@
 import type {
   AgentGitHub,
+  AgentGitHubSettingsRow,
   EffectiveGitHubPolicy,
   GitHubAppRole,
   GitHubCeiling,
@@ -10,6 +11,7 @@ import type {
   ReceiptActor,
   RepositoryCeiling,
 } from "@werft-ai/contracts";
+import type { RepositoryReadKind } from "@werft-ai/contracts/repository-reads";
 import { OutsideError } from "@werft-ai/runtime-core";
 import type { GitCredential, RepoRef } from "../../action/ports/forge.ts";
 import type {
@@ -206,11 +208,14 @@ export type GitHubDispatchRecord = {
 };
 
 /**
- * What a token is cached for. A release's read of its instruction file never
- * hands its token to a session's clone, so each first issue for a use leaves
- * its own `mint_github_token` receipt.
+ * What a token is cached for. A release's read of its instruction file and
+ * an agent's conversation read never hand their token to a session's clone,
+ * so each first issue for a use leaves its own `mint_github_token` receipt.
  */
-export type GitHubTokenUse = "session" | "release_instructions";
+export type GitHubTokenUse =
+  | "session"
+  | "release_instructions"
+  | "conversation_read";
 
 /** A new release reading its repository's instruction file. */
 export type GitHubReleaseRead = {
@@ -237,6 +242,71 @@ export interface GitHubReleaseReadGate {
   ): Promise<{ repo: RepoRef; api: GitHubApi } | null>;
 }
 
+/** The reads a conversation turn's token is granted for; CI logs come later. */
+export type GitHubConversationReadKind = Exclude<RepositoryReadKind, "ci_log">;
+
+/**
+ * Read only, one row per kind. A CI status by pull request number asks a
+ * `pull_request` read for its head first: no kind holds two areas' access.
+ */
+export const CONVERSATION_READ_PERMISSIONS: Readonly<
+  Record<GitHubConversationReadKind, GitHubPermissions>
+> = Object.freeze({
+  tree: Object.freeze({ contents: "read" }),
+  file: Object.freeze({ contents: "read" }),
+  pull_request: Object.freeze({ pull_requests: "read" }),
+  ci_status: Object.freeze({ actions: "read", checks: "read" }),
+});
+
+/** An agent's own conversation turn reading one of its repositories. */
+export type GitHubConversationRead = {
+  /** The agent's workspace, where the receipt is written. */
+  workspaceId: string;
+  agentId: string;
+  repositoryId: string;
+  kind: GitHubConversationReadKind;
+};
+
+/**
+ * What the gate judges an agent's read on, with no session: what a session
+ * started now would run under. Read again for every read.
+ */
+export type GitHubAgentContext = {
+  githubEnabled: boolean;
+  /** The agent's own GitHub settings; null without a row. */
+  settings: AgentGitHubSettingsRow | null;
+  /** The active release's `policy_pins.github`; undefined without one. */
+  releasePin: unknown;
+  ceiling: GitHubCeiling;
+  /** `github_workspace_settings.revision`; 0 without a row. */
+  ceilingRevision: number;
+  /** Null allows none. */
+  repositoryCeiling: RepositoryCeiling | null;
+};
+
+export interface GitHubAgentContextReader {
+  /** Null when the workspace has no such agent. */
+  agentContext(
+    workspaceId: string,
+    agentId: string,
+  ): Promise<GitHubAgentContext | null>;
+}
+
+export interface GitHubConversationReadGate {
+  /**
+   * The repository and an API holding a read-only token for `kind`, or null
+   * when the repository is not on GitHub or no App is registered for it.
+   * Refuses with GitHubGateError (no receipt) before asking for a token;
+   * throws GitHubUnavailableError when the agent is gone or an App is but
+   * cannot be used, and what GitHub throws.
+   */
+  conversationRead(read: GitHubConversationRead): Promise<{
+    repo: RepoRef;
+    permissions: GitHubPermissions;
+    api: GitHubApi;
+  } | null>;
+}
+
 export type GitHubGateReceipt = {
   ownerId: string;
   actor: ReceiptActor | null;
@@ -253,7 +323,7 @@ export type GitHubGateReceipt = {
   error: { code: "GITHUB_REFUSED"; message: string } | null;
 } & (
   | { sessionId: string }
-  /** A release read: no session yet, so the workspace is the target. */
+  /** A release or conversation read: no session, so the workspace is the target. */
   | { sessionId: null; workspaceId: string }
 );
 

@@ -136,25 +136,44 @@ describe("repositoryReadAudience", () => {
     ).toEqual({ outcome: "read" });
   });
 
-  test("an internal channel does not read a private repository yet, nor one not known to be public", () => {
-    expect(PRIVATE_REPOSITORY_IN_INTERNAL_CHANNEL).toBe("refused");
-    for (const visibility of ["private", null] as const) {
-      expect(repositoryReadAudience({ ...agentInChannel, visibility })).toEqual(
-        { outcome: "refused", reason: "private_repository" },
-      );
-    }
+  test("an internal channel reads a private repository", () => {
+    expect(PRIVATE_REPOSITORY_IN_INTERNAL_CHANNEL).toBe("read");
+    expect(
+      repositoryReadAudience({ ...agentInChannel, visibility: "private" }),
+    ).toEqual({ outcome: "read" });
   });
 
-  test("the private repository cell alone turns that one place to read", () => {
-    for (const visibility of ["private", null] as const) {
+  test("a repository whose visibility is not known is not read, whatever the cell says", () => {
+    for (const privateInInternalChannel of [
+      "read",
+      "refused",
+      undefined,
+    ] as const) {
       expect(
         repositoryReadAudience({
           ...agentInChannel,
-          visibility,
-          privateInInternalChannel: "read",
+          visibility: null,
+          privateInInternalChannel,
         }),
-      ).toEqual({ outcome: "read" });
+      ).toEqual({ outcome: "refused", reason: "private_repository" });
     }
+  });
+
+  test("the private repository cell alone turns that one place between read and refused", () => {
+    expect(
+      repositoryReadAudience({
+        ...agentInChannel,
+        visibility: "private",
+        privateInInternalChannel: "refused",
+      }),
+    ).toEqual({ outcome: "refused", reason: "private_repository" });
+    expect(
+      repositoryReadAudience({
+        ...agentInChannel,
+        visibility: "private",
+        privateInInternalChannel: "read",
+      }),
+    ).toEqual({ outcome: "read" });
     // Everywhere else the cell changes nothing.
     assertProperty(
       fc.property(audiences, (input) => {
@@ -163,7 +182,7 @@ describe("repositoryReadAudience", () => {
             input.requesterKind === "agent" &&
             input.place === "channel" &&
             input.sharing === "internal" &&
-            input.visibility !== "public"
+            input.visibility === "private"
           ),
         );
         const at = (cell: AudienceInput["privateInInternalChannel"]) =>
