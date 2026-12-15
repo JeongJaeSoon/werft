@@ -44,7 +44,7 @@ protocol이나 [실행 전 게이트](#실행-전-게이트) 필드 변경이 �
 2. `egress_proxy`도 대상 digest로 바꾸고 `worker`는 현재 이미지를 유지한 중간 release를 적용한다.
 3. `worker`까지 대상 digest로 바꾼 최종 release를 적용하고 멈췄던 `conversation-runtime`을 새 worker 이미지로 다시 띄운다.
 
-`control-host`를 먼저 올리면 새 `egress-proxy`가 호출하는 API 경로가 준비되어 `503` 구간을 피할 수 있고, `worker`를 마지막에 올리면 옛 API가 새 worker 필드를 거절하는 일을 막는다.
+`control-host`를 먼저 올리면 새 `egress-proxy`가 호출하는 API 경로가 준비되어 `503` 구간을 피할 수 있고, `worker`를 마지막에 올리면 옛 API가 새 worker 필드를 거절하는 일을 막는다. `compose up`으로 한 번에 올리면 `egress-proxy`가 api보다 먼저 다시 뜰 수 있고, 그 사이 밖으로 나가는 요청이 잠깐 `503`을 받을 수 있다. 위 순서대로 올리면 생기지 않는다.
 
 ### 3. upgrade와 영향 세션
 

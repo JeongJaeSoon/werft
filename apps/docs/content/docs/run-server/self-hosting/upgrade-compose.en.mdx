@@ -44,7 +44,7 @@ When protocol or [pre-upgrade gate](#실행-전-게이트) fields change, apply 
 2. Update `egress_proxy` while keeping the current `worker` digest.
 3. Update `worker` to the final target digest, then restart `conversation-runtime` on the new worker image.
 
-Upgrading `control-host` first ensures API routes expected by the new `egress-proxy` exist (avoiding `503` gaps), and upgrading `worker` last prevents older APIs from rejecting new worker fields.
+Upgrading `control-host` first ensures API routes expected by the new `egress-proxy` exist (avoiding `503` gaps), and upgrading `worker` last prevents older APIs from rejecting new worker fields. Upgraded all at once with `compose up`, the `egress-proxy` can come back up before the api, and outgoing requests can get `503` for a short while in between. Upgrading in the order above avoids this.
 
 ### 3. Upgrade and affected sessions [#3-upgrade와-영향-세션]
 
