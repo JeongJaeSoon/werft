@@ -962,38 +962,47 @@ export function createPostgresPendingRequests(
     },
 
     async openPlacesAcross(ownerId) {
-      const open = and(eq(sessions.ownerId, ownerId), answerable(DB_NOW));
-      const refs = await openFrom(
-        db
-          .select({
-            sessionId: pendingRequests.sessionId,
-            requestId: pendingRequests.requestId,
-            turnRowId: pendingRequests.turnId,
-            conversationId: sessions.parentConversationId,
-          })
-          .from(pendingRequests)
-          .$dynamic(),
-        sources,
-        open,
-      ).orderBy(...OLDEST_FIRST);
+      const open = (half: SQL | undefined) =>
+        openFrom(
+          db
+            .select({
+              sessionId: pendingRequests.sessionId,
+              requestId: pendingRequests.requestId,
+              turnRowId: pendingRequests.turnId,
+              conversationId: sessions.parentConversationId,
+              createdAt: pendingRequests.createdAt,
+            })
+            .from(pendingRequests)
+            .$dynamic(),
+          sources,
+          and(eq(sessions.ownerId, ownerId), answerable(DB_NOW), half),
+        );
+      // Two halves, each read from an index of its own rather than from every
+      // request ever asked: those not yet resolved, and those held past their
+      // expiry, resolved as expired, on a session still paused on them.
+      const [unresolved, held] = await Promise.all([
+        open(isNull(pendingRequests.resolvedAt)),
+        open(
+          and(
+            isNotNull(pendingRequests.resolvedAt),
+            eq(sessions.admissionState, "paused"),
+            eq(sessions.pauseReason, "awaiting_input"),
+          ),
+        ),
+      ]);
+      const refs = [...unresolved, ...held].sort(
+        (a, b) =>
+          a.createdAt.getTime() - b.createdAt.getTime() ||
+          (a.requestId < b.requestId ? -1 : a.requestId > b.requestId ? 1 : 0),
+      );
       if (refs.length === 0) return [];
-      // Picked again by the same filter, so a list of ids never grows with
-      // the requests; one settled between the two reads has no place and is
-      // left out, as a read a moment later would leave it.
+      // One array, so the statement stays one however many are open.
+      const turnIds = `{${[...new Set(refs.map((ref) => ref.turnRowId))].join(",")}}`;
       const places = new Map(
         (
-          await turnPlacesWithoutChannels(db, (turnRowId) =>
-            inArray(
-              turnRowId,
-              openFrom(
-                db
-                  .select({ id: pendingRequests.turnId })
-                  .from(pendingRequests)
-                  .$dynamic(),
-                sources,
-                open,
-              ),
-            ),
+          await turnPlacesWithoutChannels(
+            db,
+            (turnRowId) => sql`${turnRowId} = ANY(${turnIds}::bigint[])`,
           )
         ).map(({ sessionId: _, turnRowId, ...at }) => [turnRowId, at]),
       );

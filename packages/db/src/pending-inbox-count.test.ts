@@ -141,6 +141,9 @@ let clock = Date.UTC(2026, 11, 1);
 /**
  * `count` sessions each parked on one open permission request asked by
  * `requester` at `place`, each asked a second after the one before.
+ * `lapsed` makes the request one that expired unanswered (resolved as
+ * expired): `held` with its session still paused on it, `moved_on` with
+ * the session going on without it.
  */
 async function ask(
   w: World,
@@ -148,7 +151,9 @@ async function ask(
   place: Place,
   count = 1,
   on: Database = db,
+  lapsed?: "held" | "moved_on",
 ): Promise<string[]> {
+  const past = new Date(Date.now() - 60 * 60 * 1000);
   await client.exec("SET session_replication_role = replica");
   const conversationId = place === "private_channel" ? randomUUID() : null;
   if (conversationId !== null) {
@@ -161,7 +166,7 @@ async function ask(
       channelId: "C0PRIV",
     });
   }
-  const channel = place === "console" ? "web" : "slack";
+  const channel: "web" | "slack" = place === "console" ? "web" : "slack";
   const ids = Array.from({ length: count }, () => parseSessionId(randomUUID()));
   await on.insert(sessions).values(
     ids.map((id) => ({
@@ -177,8 +182,12 @@ async function ask(
       agentReleaseId: w.releaseId,
       createdByUserId: requester,
       channel,
-      admissionState: "paused" as const,
-      pauseReason: "awaiting_input" as const,
+      ...(lapsed === "moved_on"
+        ? { admissionState: "active" as const }
+        : {
+            admissionState: "paused" as const,
+            pauseReason: "awaiting_input" as const,
+          }),
     })),
   );
   await on.insert(attempts).values(
@@ -221,7 +230,14 @@ async function ask(
         payload: { kind: "permission", tool: "Bash", input: { command: "ls" } },
         inputHash: "a".repeat(64),
         createdAt: new Date(clock),
-        expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+        ...(lapsed === undefined
+          ? { expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000) }
+          : {
+              expiresAt: past,
+              resolvedAt: past,
+              settledAt: past,
+              settledOutcome: "expired",
+            }),
         parkAt: new Date(clock),
         parkedAt: new Date(clock),
       };
@@ -313,9 +329,10 @@ describe("the inbox counts every open request", () => {
 
     // The same caller as before: only the oldest 100 looked through, none
     // of them theirs.
+    const { openPlacesAcross: _, ...listOnly } = store;
     const before = createPendingRequestService({
       authorization,
-      store: { ...store, openPlacesAcross: undefined },
+      store: listOnly,
     });
     expect(await before.listAnswerable(callerOf(w, "other"))).toEqual({
       items: [],
@@ -347,6 +364,9 @@ describe("the inbox counts every open request", () => {
     await ask(w, w.people.requester, "dm");
     await ask(w, w.people.requester, "scheduled");
     await ask(w, w.people.requester, "private_channel");
+    // Lapsed unanswered: still answerable while the session waits on it.
+    await ask(w, w.people.requester, "console", 1, db, "held");
+    await ask(w, w.people.requester, "console", 1, db, "moved_on");
     // Hidden by the cleanup of unused sessions: nobody's to answer.
     const [hidden] = await ask(w, w.people.other, "console");
     await seedSessionCleanup(db, {
@@ -366,15 +386,16 @@ describe("the inbox counts every open request", () => {
       counted[person] = (await service.listAnswerable(caller)).session_count;
       alone[person] = await judgedOneByOne(authorization, store, caller);
     }
+    // Each count has the console's held request, none the one moved on from.
     expect(counted).toEqual({
       // The console, their DM, the private channel they are in.
-      requester: 3,
+      requester: 4,
       // Another's console, DM and channel requests, and the hidden one.
       other: 0,
       // The console and the private channel; never a DM or a routine's.
-      admin: 2,
+      admin: 3,
       // The console and the routine's run; not a channel they are not in.
-      agentAdmin: 2,
+      agentAdmin: 3,
     });
     expect(counted).toEqual(alone);
   });
@@ -429,8 +450,8 @@ describe("what the count reads", () => {
       rows: 2_000,
       answerable: 2_000,
     });
-    // The open requests, their places, the caller read again, and whether
-    // they administer the one agent the requests are of.
-    expect(one.statements).toBe(4);
+    // The two halves of the open requests, their places, the caller read
+    // again, and whether they administer the one agent the requests are of.
+    expect(one.statements).toBe(5);
   }, 120_000);
 });
