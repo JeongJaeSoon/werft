@@ -173,6 +173,9 @@ services:
       TRACE_INGEST_MAX_REQUEST_BYTES: ${TRACE_INGEST_MAX_REQUEST_BYTES:-}
       TRACE_INGEST_MAX_BYTES_PER_MIN: ${TRACE_INGEST_MAX_BYTES_PER_MIN:-}
       TRACE_MAX_BYTES_PER_TRACE: ${TRACE_MAX_BYTES_PER_TRACE:-}
+      SLACK_ROLE_INPUT_HOLD_SEC: ${SLACK_ROLE_INPUT_HOLD_SEC:-}
+      SLACK_ROLE_TASK_REPLY_WAIT_SEC: ${SLACK_ROLE_TASK_REPLY_WAIT_SEC:-}
+      PACKAGES_MIN_RELEASE_AGE_DAYS: ${PACKAGES_MIN_RELEASE_AGE_DAYS:-}
       # Carried once into every workspace's allowed addresses. The proxy
       # still reads it below in this release.
       EGRESS_ALLOWLIST: ${EGRESS_ALLOWLIST:-}
@@ -389,8 +392,8 @@ services:
       # workers reach the credential routes at is refused.
       EXECUTION_EGRESS_PROXY_URL: *worker-proxy-url
       EXECUTION_EGRESS_CREDENTIAL_PORT: *egress-credential-port
-      # Days a public registry's new release waits before a session gets
-      # it; 0 turns the wait off.
+      # Read by this release's API no more: migrate carries it into the
+      # console once. Kept for the release before, which a rollback starts.
       PACKAGES_MIN_RELEASE_AGE_DAYS: ${PACKAGES_MIN_RELEASE_AGE_DAYS:-7}
       # The egress proxy's credential lists, the same defaults: the console
       # warns when a connection's endpoint is on neither. Only a warning;
@@ -823,10 +826,10 @@ services:
       start_period: 30s
     environment:
       DATABASE_URL: *app-database-url
-      SLACK_ROLE_INPUT_HOLD_SEC: ${SLACK_ROLE_INPUT_HOLD_SEC:-3600}
-      # Read by this release's slack role no more: migrate carries it into
+      # Read by this release's slack role no more: migrate carries them into
       # the console once. Kept for the release before, which a rollback
       # starts.
+      SLACK_ROLE_INPUT_HOLD_SEC: ${SLACK_ROLE_INPUT_HOLD_SEC:-3600}
       SLACK_ROLE_CLOSE_LINKS: ${SLACK_ROLE_CLOSE_LINKS:-true}
       SLACK_ROLE_TASK_REPLY_WAIT_SEC: ${SLACK_ROLE_TASK_REPLY_WAIT_SEC:-30}
       WORKER_IMAGE_RUNTIME: *worker-image-runtime

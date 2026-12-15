@@ -7400,6 +7400,9 @@ export interface components {
             trace_ingest_request_bytes?: number;
             trace_ingest_bytes_per_minute?: number;
             trace_bytes_per_trace?: number;
+            slack_input_hold_sec?: number;
+            slack_task_reply_wait_sec?: number;
+            packages_min_release_age_days?: number;
         };
         CloseLostCheckpointNoticesRequest: {
             ids: string[];
@@ -11295,6 +11298,24 @@ export interface components {
                 saved: boolean;
                 blocked: boolean;
             };
+            slack_input_hold_sec: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
+            slack_task_reply_wait_sec: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
+            packages_min_release_age_days: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
             session_archive: {
                 available: boolean;
                 reason: ("object_store_disabled" | "unversioned") | null;
@@ -11542,6 +11563,24 @@ export interface components {
                 blocked: boolean;
             };
             trace_bytes_per_trace: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
+            slack_input_hold_sec: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
+            slack_task_reply_wait_sec: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
+            packages_min_release_age_days: {
                 value: number;
                 default: number;
                 saved: boolean;
@@ -27630,6 +27669,24 @@ export interface operations {
                      *         "saved": false,
                      *         "blocked": false
                      *       },
+                     *       "slack_input_hold_sec": {
+                     *         "value": 3600,
+                     *         "default": 3600,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "slack_task_reply_wait_sec": {
+                     *         "value": 30,
+                     *         "default": 30,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "packages_min_release_age_days": {
+                     *         "value": 7,
+                     *         "default": 7,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
                      *       "session_archive": {
                      *         "available": true,
                      *         "reason": null
@@ -27956,6 +28013,24 @@ export interface operations {
                      *       "trace_bytes_per_trace": {
                      *         "value": 20971520,
                      *         "default": 20971520,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "slack_input_hold_sec": {
+                     *         "value": 3600,
+                     *         "default": 3600,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "slack_task_reply_wait_sec": {
+                     *         "value": 30,
+                     *         "default": 30,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "packages_min_release_age_days": {
+                     *         "value": 7,
+                     *         "default": 7,
                      *         "saved": false,
                      *         "blocked": false
                      *       },

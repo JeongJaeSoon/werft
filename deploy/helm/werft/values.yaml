@@ -282,8 +282,12 @@ slack:
   resources:
     requests: {cpu: 100m, memory: 256Mi}
     limits: {memory: 1Gi}
-  # How long a Slack row waits for its web input's post before it closes.
-  inputHoldSec: 3600
+  # How long a Slack row waits for its web input's post before it closes is
+  # the owner's, in Settings > Workspace > Execution settings. One still set
+  # here goes to the migrate Job, which carries it in while that setting has
+  # nothing saved, and to the slack role for a rollback to the release
+  # before; this release's slack role does not read it.
+  inputHoldSec: null
   nodeSelector: {}
   tolerations: []
   affinity: {}

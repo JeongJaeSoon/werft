@@ -171,6 +171,17 @@ From this release the slack role opens the runs of routines that are on. At a ro
 - **Roll back no further than the `0521` release.** On that release routines stay and only their runs do not open. After you upgrade again, the scheduled times that passed do not run and are recorded as one "server was down" entry. The session of a run already opened carries on as an ordinary session.
 - A run takes one place in its thread's conversation turn line. Held at the front for more than 30 seconds, it queues again at the back until 10 minutes after its scheduled time; after that it is skipped as "server was down" and leaves one grey line in the thread.
 
+<a id="slack-기다림-둘과-패키지-나이를-실행-설정으로-옮기는-릴리스" />
+#### Release that moves the two Slack waits and the package age into Execution settings
+
+From this release these three are installation settings (Execution settings in the console): "Slack wait for a web input's post" `slack_input_hold_sec` (1–86400 seconds, default 3600), "Judgment wait for a reply to work going on" `slack_task_reply_wait_sec` (0–3600 seconds, default 30), and "New package versions held back" `packages_min_release_age_days` (0–3650 days, default 7). The defaults are the values the roles before used. The slack role before took both waits with no top end; this release adds one. They are ranges for a setting's value: no Slack post is worth holding past a day, and no thread is worth standing still for more than an hour. migrate reads `SLACK_ROLE_INPUT_HOLD_SEC`, `SLACK_ROLE_TASK_REPLY_WAIT_SEC` and `PACKAGES_MIN_RELEASE_AGE_DAYS` once and carries each in only while that setting has nothing saved. The slack role reads the settings each pass and the api at each packages grant; neither reads the old env. There is no migration.
+
+- **If an old env value is outside these ranges, fix it before upgrading.** A value outside the range, or one the role before refused, is not carried: its key is blocked, not run on its default. While blocked, the slack role closes no held Slack post and ends the pass failed, a reply in an open work's thread is put off, neither judged nor handed on (logged with `slack_task_reply_wait_sec`; how many in `deferred` of `Slack inbox pass`), and the api refuses packages grants with `503`. Saving a value in the console lifts it.
+- After the upgrade, `<name> was carried into Settings > Workspace > Execution settings and is no longer read; remove it` in the migrate log means it was carried.
+- **The release's compose file hands the three to migrate.** An installation that starts migrate from its own Compose file adds the three to migrate's `environment` in the form `SLACK_ROLE_INPUT_HOLD_SEC: ${SLACK_ROLE_INPUT_HOLD_SEC:-}`; leave them out and the defaults run. On Kubernetes the chart picks the two waits in the order `slack.extraEnv`, `config.limits` (then `slack.inputHoldSec` for the input wait), and the package age in the order `api.extraEnv`, `config.limits`, and hands them to the migrate Job. `slack.inputHoldSec` is now unset by default.
+- **Keep the slack and api lines in Compose and the values.** This release's roles do not read them, but the roles before do after a rollback. If you changed a value in the console, write it back into env (values on Helm) before rolling back.
+- **Upgrade the api before the web, or together.** The new web shows and saves the other execution settings even when the api before answers without these keys, but the three fields appear only once the api is upgraded.
+
 <a id="v0614로-올릴-때" />
 ### Upgrading to `v0.6.14`
 

@@ -374,7 +374,7 @@ import { endpointProblem } from "./oidc/provider-http.ts";
 import { oneHostOutbound, outboundUnder } from "./outbound-http.ts";
 import {
   internalRouteOriginFromEnv,
-  packagesMinReleaseAgeDaysFromEnv,
+  packagesMinReleaseAgeDaysOf,
 } from "./packages-config.ts";
 import { PasswordChecks } from "./password-checks.ts";
 import { createApiPool, createProbePool } from "./pool.ts";
@@ -1580,7 +1580,6 @@ const githubSettings = createGitHubSettingsService({
   installations: githubInstallations,
 });
 const githubPackagesConfig = githubPackagesConfigFromEnv(process.env);
-const packagesMinReleaseAgeDays = packagesMinReleaseAgeDaysFromEnv(process.env);
 const githubPackagesStore = createPostgresGitHubPackagesStore(db, secretKey);
 const githubPackages = createGitHubPackagesService({
   authorization,
@@ -2045,7 +2044,7 @@ const workers = createWorkerGateway({
           tools: werftMcpToolNames(werftMcpServerParts),
         },
       }),
-  packagesMinReleaseAgeDays,
+  packagesMinReleaseAgeDays: packagesMinReleaseAgeDaysOf(installationConfig),
   packagesSwitch: (sessionId) => sessionPackagesSwitch(db, sessionId),
   githubPackages: {
     store: githubPackagesStore,

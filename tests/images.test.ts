@@ -1001,6 +1001,9 @@ describe("compose and workflow agree with the Dockerfiles", () => {
       ["scheduler", "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC", "3600"],
       ["maintenance", "CHECKPOINT_GC_DRY_RUN", "false"],
       ["slack", "SLACK_ROLE_CLOSE_LINKS", "true"],
+      ["slack", "SLACK_ROLE_INPUT_HOLD_SEC", "3600"],
+      ["slack", "SLACK_ROLE_TASK_REPLY_WAIT_SEC", "30"],
+      ["api", "PACKAGES_MIN_RELEASE_AGE_DAYS", "7"],
     ] as const) {
       expect(services.migrate?.environment?.[key]).toBe(`\${${key}:-}`);
       expect(services[role]?.environment?.[key]).toBe(`\${${key}:-${old}}`);
@@ -3399,17 +3402,6 @@ describe("the worker proxy address in compose", () => {
         scheduler,
       ]);
     }
-  });
-
-  // The docs and changelog tell a compose operator to set it in the shell.
-  test("the api takes the public registries' release wait from the shell, 7 days unless set", () => {
-    const services = servicesOf(CORE) as Record<
-      string,
-      { environment?: Record<string, unknown> }
-    >;
-    expect(services.api?.environment?.PACKAGES_MIN_RELEASE_AGE_DAYS).toBe(
-      "${PACKAGES_MIN_RELEASE_AGE_DAYS:-7}",
-    );
   });
 });
 

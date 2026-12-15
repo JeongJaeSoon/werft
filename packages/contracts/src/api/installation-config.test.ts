@@ -68,6 +68,10 @@ const rejected: Record<InstallationConfigKey, unknown[]> = {
   trace_ingest_request_bytes: [0, 1.5, 64 * 1024 * 1024 + 1, "4194304"],
   trace_ingest_bytes_per_minute: [0, 1.5, 1024 ** 3 + 1, "33554432"],
   trace_bytes_per_trace: [0, 1.5, 1024 ** 3 + 1, "20971520"],
+  // The slack role's parser had no top end; the API's took 0 to 3650.
+  slack_input_hold_sec: [0, -1, 1.5, 86_401, "3600", null],
+  slack_task_reply_wait_sec: [-1, 0.5, 3601, "30", null],
+  packages_min_release_age_days: [-1, 1.5, 3651, "7", null],
 };
 
 const accepted: Record<InstallationConfigKey, unknown[]> = {
@@ -118,7 +122,31 @@ const accepted: Record<InstallationConfigKey, unknown[]> = {
   trace_ingest_request_bytes: [1, 4 * 1024 * 1024, 64 * 1024 * 1024],
   trace_ingest_bytes_per_minute: [1, 32 * 1024 * 1024, 1024 ** 3],
   trace_bytes_per_trace: [1, 20 * 1024 * 1024, 1024 ** 3],
+  slack_input_hold_sec: [1, 3600, 86_400],
+  slack_task_reply_wait_sec: [0, 30, 3600],
+  packages_min_release_age_days: [0, 7, 3650],
 };
+
+test("the Slack waits and the package age keep the defaults their env parsers had", () => {
+  expect(
+    Object.fromEntries(
+      (
+        [
+          "slack_input_hold_sec",
+          "slack_task_reply_wait_sec",
+          "packages_min_release_age_days",
+        ] as const
+      ).map((key) => [
+        key,
+        [installationConfigEnvOf(key), INSTALLATION_CONFIG[key].default],
+      ]),
+    ),
+  ).toEqual({
+    slack_input_hold_sec: ["SLACK_ROLE_INPUT_HOLD_SEC", 3600],
+    slack_task_reply_wait_sec: ["SLACK_ROLE_TASK_REPLY_WAIT_SEC", 30],
+    packages_min_release_age_days: ["PACKAGES_MIN_RELEASE_AGE_DAYS", 7],
+  });
+});
 
 test("the replay and trace keys keep the defaults their env parsers had", () => {
   expect(
