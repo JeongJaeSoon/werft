@@ -868,6 +868,32 @@ describe("createInstallationConfigSource", () => {
     expect(await source.get("event_replay_batch_bytes")).toBe(1_048_576);
   });
 
+  // The read itself ends on the pool's connect and query timeouts; a store
+  // that rejects is what the source then sees.
+  test("with the database gone the replay page and trace settings keep the last read for 60 s, then refuse, and come back with it", async () => {
+    const memory = memoryStore({ trace_content_mode: "metadata" });
+    const { source, advance } = sourceOver(memory);
+    await source.started;
+    memory.fail(true);
+    advance(59_999);
+    expect(await source.traceContent()).toEqual({
+      mode: "metadata",
+      maxBytes: 32_768,
+    });
+    advance(1);
+    for (const read of [
+      () => source.traceContent(),
+      () => source.ingestSizes(),
+      () => source.get("event_replay_batch_bytes"),
+    ]) {
+      const error = await read().catch((thrown: unknown) => thrown);
+      expect(error).toBeInstanceOf(InstallationConfigUnavailableError);
+    }
+    memory.fail(false);
+    expect(await source.get("event_replay_batch_bytes")).toBe(1_048_576);
+    expect((await source.traceContent()).mode).toBe("metadata");
+  });
+
   test("a saved value that breaks the key's rule blocks the key instead of running on the default", async () => {
     const memory = memoryStore({ pending_request_ttl_sec: 0 });
     const { source } = sourceOver(memory);
