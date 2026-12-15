@@ -155,6 +155,15 @@ SDK를 올리는 릴리스는 이미지가 싣는 런타임 버전을 바꾼다.
 - **되돌릴 때는 `0521` 릴리스까지만 내린다.** 그 판으로 내리면 routine은 남고 회차만 열리지 않는다. 다시 올리면 그동안 지나간 회차는 돌지 않고 "서버가 쉼" 한 줄로 적힌다. 이미 연 회차의 세션은 보통 세션으로 이어진다.
 - 회차는 스레드의 대화 턴 줄에 한 칸으로 선다. 맨 앞에서 30초 넘게 붙잡히면 정해진 시각에서 10분 안까지 줄 끝에 다시 서고, 그 뒤로는 "서버가 쉼"으로 건너뛰며 스레드에 회색 한 줄을 남긴다.
 
+#### 이벤트 다시 보내기와 트레이스 크기를 실행 설정으로 옮기는 릴리스
+
+이 릴리스부터 다음 여섯은 설치 설정(콘솔의 실행 설정)이 정한다. 기본값은 앞선 api가 쓰던 보호 값을 그대로 옮긴 것이고, 범위의 위 끝은 이 릴리스에서 새로 생겼다. "이벤트 다시 보내기 묶음" `event_replay_batch_bytes`(1–16777216 bytes, 기본 1048576), "트레이스 내용" `trace_content_mode`(`full`·`metadata`, 기본 `full`), "트레이스 내용 하나의 크기" `trace_content_bytes`(1–1048576, 기본 32768), "트레이스 요청 하나의 크기" `trace_ingest_request_bytes`(1–67108864, 기본 4194304), "작업자 하나의 1분 트레이스" `trace_ingest_bytes_per_minute`(1–1073741824, 기본 33554432), "트레이스 하나의 크기" `trace_bytes_per_trace`(1–1073741824, 기본 20971520). migrate가 `SSE_REPLAY_MAX_BYTES`·`TRACE_CONTENT_MODE`·`TRACE_CONTENT_MAX_BYTES`·`TRACE_INGEST_MAX_REQUEST_BYTES`·`TRACE_INGEST_MAX_BYTES_PER_MIN`·`TRACE_MAX_BYTES_PER_TRACE`를 한 번 읽어 저장한 값이 없을 때만 옮겨 담는다. api는 스트림을 열 때마다, ingest 요청마다, worker에 claim과 next-input 답을 줄 때마다 설정을 읽고, 옛 env는 읽지 않는다. `OTEL_*`·`TRACE_INGEST_URL`·`TRACE_INGEST_PORT`·테넌트 키는 그대로 env다. migration은 없다.
+
+- **올릴 때 따로 할 일은 없다.** release의 compose 파일이 migrate에 다섯 `TRACE_*`를 넘긴다. 자기 Compose 파일로 migrate를 띄우는 설치는 migrate의 `environment`에 이 다섯을 `TRACE_CONTENT_MODE: ${TRACE_CONTENT_MODE:-}` 꼴로 더한다. 빠뜨리면 기본값으로 돈다. 특히 `TRACE_CONTENT_MODE=metadata`를 빠뜨리면 내용이 수집기로 가므로, 줄을 더한 뒤 migrate를 다시 돌리거나 콘솔에서 메타데이터만을 저장한다. compose는 api에 `SSE_REPLAY_MAX_BYTES`를 넘긴 적이 없어 migrate에도 넘기지 않는다. override 파일로 api에 넣어 두었다면 콘솔에서 저장한다. Kubernetes는 chart가 여섯을 `api.extraEnv`·`config.limits` 순서로 골라 migrate Job에 넘긴다.
+- 올린 뒤 migrate 로그에 `<이름> was carried into Settings > Workspace > Execution settings and is no longer read; remove it`이 나오면 옮긴 것이다. 앞선 api가 거절하던 값이나 위 범위 밖의 값(앞선 api는 위 끝 없이 받던 값 포함)은 옮기지 않고 키를 막는다. 기본값으로 돌리지 않는다. 막힌 동안 이벤트 다시 보내기 묶음은 새 이벤트 스트림을 다시 시도할 수 있는 `503`으로 받지 않고, 트레이스 내용 둘은 내용을 싣지 않으며(`metadata`), ingest 크기 셋은 모든 트레이스 요청에 `503`(`Retry-After: 30`)을 답한다. 콘솔에서 값을 저장한다.
+- **Compose의 api 줄과 values의 값은 지우지 않는다.** 이 릴리스의 api는 읽지 않지만, 되돌리면 앞선 api가 읽는다. 되돌리기 전에 콘솔에서 바꾼 값이 있으면 그 값을 env(Helm은 values)에 다시 적는다.
+- **api를 web보다 먼저 또는 함께 올린다.** 새 web은 앞선 api가 이 키들 없이 답해도 다른 실행 설정을 보이고 저장하지만, 여섯 칸은 api를 올린 뒤에야 보인다.
+
 #### Slack 기다림 둘과 패키지 나이를 실행 설정으로 옮기는 릴리스
 
 이 릴리스부터 다음 셋은 설치 설정(콘솔의 실행 설정)이 정한다. "웹 입력의 Slack 글 기다림" `slack_input_hold_sec`(1–86400초, 기본 3600), "작업 중 답글의 판단 기다림" `slack_task_reply_wait_sec`(0–3600초, 기본 30), "새 패키지 버전 보류" `packages_min_release_age_days`(0–3650일, 기본 7). 기본값은 앞선 role이 쓰던 값 그대로다. 앞선 slack role은 두 기다림에 위 끝 없이 받았고, 이 릴리스에서 위 끝이 생겼다. 설정 값을 받는 범위이고, 하루 넘게 붙잡아 둘 Slack 글이나 한 시간 넘게 멈춰 설 스레드는 없다고 보았다. migrate가 `SLACK_ROLE_INPUT_HOLD_SEC`·`SLACK_ROLE_TASK_REPLY_WAIT_SEC`·`PACKAGES_MIN_RELEASE_AGE_DAYS`를 한 번 읽어 저장한 값이 없을 때만 옮겨 담는다. slack role은 pass마다, api는 packages grant를 줄 때마다 설정을 읽고, 옛 env는 읽지 않는다. migration은 없다.
@@ -164,6 +173,22 @@ SDK를 올리는 릴리스는 이미지가 싣는 런타임 버전을 바꾼다.
 - **release의 compose 파일은 migrate에 셋을 넘긴다.** 자기 Compose 파일로 migrate를 띄우는 설치는 migrate의 `environment`에 셋을 `SLACK_ROLE_INPUT_HOLD_SEC: ${SLACK_ROLE_INPUT_HOLD_SEC:-}` 꼴로 더한다. 빠뜨리면 기본값으로 돈다. Kubernetes는 chart가 두 기다림을 `slack.extraEnv`·`config.limits`(입력 기다림은 그다음 `slack.inputHoldSec`) 순서로, 패키지 나이를 `api.extraEnv`·`config.limits` 순서로 골라 migrate Job에 넘긴다. `slack.inputHoldSec`의 기본은 이제 비어 있다.
 - **Compose의 slack·api 줄과 values의 값은 지우지 않는다.** 이 릴리스의 role은 읽지 않지만, 되돌리면 앞선 role이 읽는다. 되돌리기 전에 콘솔에서 바꾼 값이 있으면 그 값을 env(Helm은 values)에 다시 적는다.
 - **api를 web보다 먼저 또는 함께 올린다.** 새 web은 앞선 api가 이 키들 없이 답해도 다른 실행 설정을 보이고 저장하지만, 세 칸은 api를 올린 뒤에야 보인다.
+
+#### egress proxy가 자기 패키지 다운로드 주소 목록을 버리는 릴리스
+
+이 릴리스의 egress proxy는 `EGRESS_PACKAGES_REDIRECT_ALLOWLIST`를 읽지 않는다. 레지스트리 redirect와 Git LFS 객체는 API가 packages·저장소 grant마다 싣는 실행 설정 "패키지 다운로드 주소"(`packages_redirect_hosts`)로만 따라간다. 목록을 싣지 않은 grant로는 아무 데도 따라가지 않는다. migrate도 이 env를 더 옮기지 않는다. migration은 없다.
+
+- **`v0.6.13`보다 앞선 판에서 바로 올리면 옛 값이 옮겨지지 않는다.** 올린 뒤 콘솔에서 주소를 저장한다. 저장하기 전까지 redirect하는 레지스트리와 LFS 객체는 `502`다.
+- **api를 egress proxy보다 먼저 또는 함께 올린다.** `v0.6.13`보다 앞선 api는 grant에 목록을 싣지 않으므로, 그 api에 붙은 이 릴리스의 proxy는 아무 데도 따라가지 않는다.
+- 값이 남아 있으면 migrate 로그와 egress proxy 시작 로그에 `Ignored removed settings: EGRESS_PACKAGES_REDIRECT_ALLOWLIST`가 남는다. Compose env와 Helm `config.egress.packagesRedirectAllowlist`에서 지운다. release의 compose 파일은 이 경고를 위해 migrate에만 그 이름을 한 판 더 넘긴다.
+
+#### 실행 설정으로 옮긴 다섯 env를 버리는 릴리스
+
+이 릴리스의 migrate는 `WORKER_IDLE_TIMEOUT_SEC`·`CHECKPOINT_GC_DRY_RUN`·`RECONCILER_DRY_RUN`·`SLACK_ROLE_CLOSE_LINKS`·`EXECUTION_WORKSPACE_GC_MIN_AGE_SEC`를 더 옮기지 않는다. 다섯 값은 `v0.6.14`부터 콘솔의 실행 설정("쉬는 작업자", "체크포인트 정리 시험 실행", "상태 맞추기 시험 실행", "끝난 세션의 Slack 스레드 연결", "새 작업 공간 보호")이 정하고, role은 그때부터 이 env를 읽지 않았다. release의 compose 파일과 chart는 scheduler·maintenance·slack과 checkpoint GC CronJob에 이 이름을 더 넘기지 않는다. migration은 없다.
+
+- **`v0.6.14`보다 앞선 판에서 바로 올리면 옛 값이 옮겨지지 않는다.** 그 값 대신 기본값(1800초, 꺼짐, 꺼짐, 켜짐, 3600초)으로 돈다. 올린 뒤 콘솔에서 저장한다.
+- 값이 남아 있으면 migrate 로그에 `Ignored removed settings: <이름>`이 남는다. Compose env와 Helm `worker.idleTimeoutSeconds`·`worker.workspace.gcMinAgeSec`·`checkpointGc.dryRun`, 그리고 `extraEnv`·`config.limits`에 적은 같은 이름에서 지운다. release의 compose 파일과 chart는 이 경고를 위해 migrate에만 그 이름을 한 판 더 넘긴다. compose는 전처럼 `RECONCILER_DRY_RUN`을 넘기지 않는다.
+- 자기 Compose 파일로 role을 띄우는 설치는 scheduler·maintenance·slack의 그 줄을 지운다. 남겨도 읽는 곳은 없다.
 
 ### `v0.6.14`로 올릴 때
 
@@ -187,15 +212,6 @@ SDK를 올리는 릴리스는 이미지가 싣는 런타임 버전을 바꾼다.
 - Helm `checkpointGc.dryRun`과 `worker.workspace.gcMinAgeSec`의 기본은 이제 비어 있다. 적어 둔 값은 migrate Job과, 되돌릴 때를 위해 CronJob과 scheduler에도 그대로 간다.
 - **Compose의 role 줄과 values의 값은 지우지 않는다.** 이 릴리스의 role은 읽지 않지만, 되돌리면 앞선 role이 읽는다. 되돌리기 전에 콘솔에서 바꾼 값이 있으면 그 값을 env(Helm은 values)에 다시 적는다.
 - **api를 web보다 먼저 또는 함께 올린다.** 새 web은 앞선 api가 이 키들 없이 답해도 다른 실행 설정을 보이고 저장하지만, 네 칸은 api를 올린 뒤에야 보인다.
-
-#### 이벤트 다시 보내기와 트레이스 크기를 실행 설정으로 옮기는 릴리스
-
-이 릴리스부터 다음 여섯은 설치 설정(콘솔의 실행 설정)이 정한다. 기본값은 앞선 api가 쓰던 보호 값을 그대로 옮긴 것이고, 범위의 위 끝은 이 릴리스에서 새로 생겼다. "이벤트 다시 보내기 묶음" `event_replay_batch_bytes`(1–16777216 bytes, 기본 1048576), "트레이스 내용" `trace_content_mode`(`full`·`metadata`, 기본 `full`), "트레이스 내용 하나의 크기" `trace_content_bytes`(1–1048576, 기본 32768), "트레이스 요청 하나의 크기" `trace_ingest_request_bytes`(1–67108864, 기본 4194304), "작업자 하나의 1분 트레이스" `trace_ingest_bytes_per_minute`(1–1073741824, 기본 33554432), "트레이스 하나의 크기" `trace_bytes_per_trace`(1–1073741824, 기본 20971520). migrate가 `SSE_REPLAY_MAX_BYTES`·`TRACE_CONTENT_MODE`·`TRACE_CONTENT_MAX_BYTES`·`TRACE_INGEST_MAX_REQUEST_BYTES`·`TRACE_INGEST_MAX_BYTES_PER_MIN`·`TRACE_MAX_BYTES_PER_TRACE`를 한 번 읽어 저장한 값이 없을 때만 옮겨 담는다. api는 스트림을 열 때마다, ingest 요청마다, worker에 claim과 next-input 답을 줄 때마다 설정을 읽고, 옛 env는 읽지 않는다. `OTEL_*`·`TRACE_INGEST_URL`·`TRACE_INGEST_PORT`·테넌트 키는 그대로 env다. migration은 없다.
-
-- **올릴 때 따로 할 일은 없다.** release의 compose 파일이 migrate에 다섯 `TRACE_*`를 넘긴다. 자기 Compose 파일로 migrate를 띄우는 설치는 migrate의 `environment`에 이 다섯을 `TRACE_CONTENT_MODE: ${TRACE_CONTENT_MODE:-}` 꼴로 더한다. 빠뜨리면 기본값으로 돈다. 특히 `TRACE_CONTENT_MODE=metadata`를 빠뜨리면 내용이 수집기로 가므로, 줄을 더한 뒤 migrate를 다시 돌리거나 콘솔에서 메타데이터만을 저장한다. compose는 api에 `SSE_REPLAY_MAX_BYTES`를 넘긴 적이 없어 migrate에도 넘기지 않는다. override 파일로 api에 넣어 두었다면 콘솔에서 저장한다. Kubernetes는 chart가 여섯을 `api.extraEnv`·`config.limits` 순서로 골라 migrate Job에 넘긴다.
-- 올린 뒤 migrate 로그에 `<이름> was carried into Settings > Workspace > Execution settings and is no longer read; remove it`이 나오면 옮긴 것이다. 앞선 api가 거절하던 값이나 위 범위 밖의 값(앞선 api는 위 끝 없이 받던 값 포함)은 옮기지 않고 키를 막는다. 기본값으로 돌리지 않는다. 막힌 동안 이벤트 다시 보내기 묶음은 새 이벤트 스트림을 다시 시도할 수 있는 `503`으로 받지 않고, 트레이스 내용 둘은 내용을 싣지 않으며(`metadata`), ingest 크기 셋은 모든 트레이스 요청에 `503`(`Retry-After: 30`)을 답한다. 콘솔에서 값을 저장한다.
-- **Compose의 api 줄과 values의 값은 지우지 않는다.** 이 릴리스의 api는 읽지 않지만, 되돌리면 앞선 api가 읽는다. 되돌리기 전에 콘솔에서 바꾼 값이 있으면 그 값을 env(Helm은 values)에 다시 적는다.
-- **api를 web보다 먼저 또는 함께 올린다.** 새 web은 앞선 api가 이 키들 없이 답해도 다른 실행 설정을 보이고 저장하지만, 여섯 칸은 api를 올린 뒤에야 보인다.
 
 ### `v0.6.13`으로 올릴 때
 

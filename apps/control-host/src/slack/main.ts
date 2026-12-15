@@ -142,6 +142,7 @@ import {
 } from "../wiring/slack-tracing.ts";
 import {
   type SlackOutbound,
+  type SlackOutboundDeps,
   wireSlackInbound,
   wireSlackOutbound,
 } from "../wiring/slack-worker.ts";
@@ -410,6 +411,7 @@ export function slackSessionHandler(deps: {
       ? {}
       : { audienceCache: deps.audienceCache }),
     apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(environment),
+    ...(deps.fetch === undefined ? {} : { fetch: deps.fetch }),
     secrets,
     consoleOrigin,
     inbox: deps.inbox ?? createPostgresSlackInboundEventStore(db),
@@ -854,6 +856,20 @@ function nextStatusesFirst(): boolean {
 // Built once per pass child; each pass sends what it drew before it ends.
 let tracerOnce: Promise<OtelTracer | undefined> | undefined;
 
+/** What the pass's Slack calls send through: a CLIENT span each while tracing is on. */
+export function slackSend(otel: OtelTracer | undefined): {
+  fetch?: typeof fetch;
+} {
+  return otel === undefined ? {} : { fetch: slackFetch(otel) };
+}
+
+export function slackOutboundDeps(
+  otel: OtelTracer | undefined,
+  deps: Omit<SlackOutboundDeps, "fetch">,
+): SlackOutboundDeps {
+  return { ...deps, ...slackSend(otel) };
+}
+
 export async function main(
   environment: Environment = process.env,
 ): Promise<SlackInboxDrain> {
@@ -862,7 +878,7 @@ export async function main(
   tracerOnce ??= slackTracer(environment);
   const otel = await tracerOnce;
   const tracer = otel ?? noopTracer;
-  const send = otel === undefined ? {} : { fetch: slackFetch(otel) };
+  const send = slackSend(otel);
   const pool = createEnforcedPool(
     queueDatabaseUrl(environment),
     logger,
@@ -924,12 +940,14 @@ export async function main(
       api: slackApi,
       botToken,
       delivery,
-    } = wireSlackOutbound({
-      apiUrl: slackApiUrlFrom(environment),
-      secrets,
-      consoleOrigin,
-      logger,
-    });
+    } = wireSlackOutbound(
+      slackOutboundDeps(otel, {
+        apiUrl: slackApiUrlFrom(environment),
+        secrets,
+        consoleOrigin,
+        logger,
+      }),
+    );
     // Before the outbox: a turn that ended sets its thread back now.
     const mentions = await slackMentionTurnEndings({
       db,

@@ -5,10 +5,13 @@ import {
   chargeSettledUsage,
   JUDGE_MODEL_PRICES,
   modelBillingOf,
+  PRICE_VERSION,
   type ProviderUsage,
   priceJudgmentUsage,
   priceProviderUsage,
   priceSettledUsage,
+  priceVersionOf,
+  storedModelRates,
 } from "./model-prices.ts";
 import { CLAUDE_CARDS, claudeCardsSchema } from "./model-prices-claude.ts";
 import {
@@ -1658,5 +1661,275 @@ describe("a settlement by the network of its connection", () => {
       costUsd: 0,
       pricedBy: "unmetered",
     });
+  });
+});
+
+describe("a settlement by the operator's own rates", () => {
+  // A million input and a hundred thousand output tokens: $3 on
+  // claude-sonnet-5; on OWN at $0.50 in and $2 out, $0.70; on DEAR at $10
+  // in and $50 out, $15.
+  const call = (model: string): ProviderUsage => ({
+    ...nothing,
+    model,
+    inputTokens: 1_000_000,
+    outputTokens: 100_000,
+  });
+  const SET_AT = "2026-12-15T10:00:00.000Z";
+  const OWN = "qwen3-coder-own-rates";
+  const DEAR = "qwen3-coder-dear-rates";
+  const UNNAMED = "qwen3-coder-nothing-prices";
+  const rates = storedModelRates({
+    [OWN]: {
+      billing: "per_token",
+      rates: { input: "0.5", output: "2" },
+      changed_by: "u-1",
+      changed_at: SET_AT,
+    },
+    [DEAR]: {
+      billing: "per_token",
+      rates: { input: "10", output: "50" },
+      changed_by: "u-1",
+      changed_at: SET_AT,
+    },
+  });
+  const byOwn = {
+    costUsd: 0.7,
+    pricedBy: "admin",
+    ratesSetAt: SET_AT,
+  } as const;
+
+  test("a model only the operator prices settles at its rates, on either network", () => {
+    for (const network of ["public", "private"] as const) {
+      expect(priceSettledUsage(call(OWN), OWN, network, rates)).toEqual(byOwn);
+    }
+  });
+
+  test("an answer naming a model nothing prices settles at the rates of the model asked for", () => {
+    for (const network of ["public", "private"] as const) {
+      expect(priceSettledUsage(call(UNNAMED), OWN, network, rates)).toEqual(
+        byOwn,
+      );
+    }
+  });
+
+  test("a model only a table prices settles at the table, whatever rates the connection holds", () => {
+    expect(
+      priceSettledUsage(
+        call("claude-sonnet-5"),
+        "claude-sonnet-5",
+        "public",
+        rates,
+      ),
+    ).toEqual({ costUsd: 3, pricedBy: "table" });
+  });
+
+  test("rates dearer than the table's for the answer's model: the rates", () => {
+    expect(
+      priceSettledUsage(call("claude-sonnet-5"), DEAR, "public", rates),
+    ).toEqual({ costUsd: 15, pricedBy: "admin", ratesSetAt: SET_AT });
+  });
+
+  test("a table dearer than the rates for the model asked: the table", () => {
+    expect(
+      priceSettledUsage(call("claude-sonnet-5"), OWN, "public", rates),
+    ).toEqual({ costUsd: 3, pricedBy: "table" });
+  });
+
+  test("inside the operator's network a model nothing priced cost nothing, and with rates costs them", () => {
+    expect(priceSettledUsage(call(OWN), OWN, "private")).toEqual({
+      costUsd: 0,
+      pricedBy: "unmetered",
+    });
+    expect(priceSettledUsage(call(OWN), OWN, "private", rates)).toEqual(byOwn);
+  });
+
+  test("on a public endpoint a model neither a table nor the operator prices still has no price", () => {
+    expect(priceSettledUsage(call(UNNAMED), UNNAMED, "public", rates)).toEqual({
+      costUsd: 0,
+      pricedBy: "unknown",
+    });
+    expect(priceSettledUsage(call(UNNAMED), null, "public", rates)).toEqual({
+      costUsd: 0,
+      pricedBy: "unknown",
+    });
+  });
+
+  test("a connection that declared billing: none charges nothing for a model with rates", () => {
+    expect(
+      chargeSettledUsage(call(OWN), {
+        unmetered: true,
+        network: "private",
+        requestModel: OWN,
+        rates,
+      }),
+    ).toEqual({ costUsd: 0, pricedBy: "unmetered" });
+  });
+
+  test("a call the rates priced records them with when they were set; one the table won records the table", () => {
+    expect(priceVersionOf(byOwn)).toBe("admin@2026-12-15T10:00:00.000Z");
+    expect(
+      priceVersionOf(
+        priceSettledUsage(call("claude-sonnet-5"), OWN, "public", rates),
+      ),
+    ).toBe(PRICE_VERSION);
+    expect(PRICE_VERSION.startsWith("litellm@")).toBe(true);
+  });
+
+  test("a cache part left out is charged from input: a read at input, a write at 1.25 and 2.5 times it", () => {
+    const cached = {
+      ...nothing,
+      model: OWN,
+      cacheCreationInputTokens: 2_000_000,
+      cacheCreation1hInputTokens: 1_000_000,
+      cacheReadInputTokens: 1_000_000,
+    };
+    const one = (given: Record<string, string>) =>
+      storedModelRates({
+        [OWN]: {
+          billing: "per_token",
+          rates: { input: "1", output: "2", ...given },
+          changed_at: SET_AT,
+        },
+      });
+    // 1M short writes at 1.25, 1M long at 2.5, 1M reads at 1.
+    expect(priceProviderUsage(cached, one({})).costUsd).toBeCloseTo(4.75, 9);
+    // Given parts are taken, a long write never below a short one: 3 + 3 + 0.1.
+    expect(
+      priceProviderUsage(
+        cached,
+        one({ cache_read: "0.1", cache_write: "3", cache_write_long: "0.5" }),
+      ).costUsd,
+    ).toBeCloseTo(6.1, 9);
+  });
+
+  describe("a cache part given below the floor the changelog names", () => {
+    const given = (parts: Record<string, string>) =>
+      storedModelRates({
+        [OWN]: {
+          billing: "per_token",
+          rates: { input: "1", output: "2", ...parts },
+          changed_at: SET_AT,
+        },
+      });
+    const writes = (short: number, long: number): ProviderUsage => ({
+      ...nothing,
+      model: OWN,
+      cacheCreationInputTokens: short + long,
+      cacheCreation1hInputTokens: long,
+    });
+
+    test("a cache_write given below input is charged at input: 1M short writes at $1, not $0.20", () => {
+      expect(
+        priceProviderUsage(writes(1_000_000, 0), given({ cache_write: "0.2" }))
+          .costUsd,
+      ).toBeCloseTo(1, 9);
+    });
+
+    test("a cache_write_long given below cache_read is charged at cache_read: 1M long writes at $4, not $0.50", () => {
+      expect(
+        priceProviderUsage(
+          writes(0, 1_000_000),
+          given({ cache_read: "4", cache_write_long: "0.5" }),
+        ).costUsd,
+      ).toBeCloseTo(4, 9);
+    });
+  });
+
+  test("on a public endpoint an answer named by rates does not price a call whose asked-for model has none: no price", () => {
+    expect(priceSettledUsage(call(OWN), UNNAMED, "public", rates)).toEqual({
+      costUsd: 0,
+      pricedBy: "unknown",
+    });
+  });
+
+  test("an answer named constructor is a model no rates name, never a number from the object's prototype", () => {
+    expect(
+      priceSettledUsage(call("constructor"), OWN, "public", rates),
+    ).toEqual(byOwn);
+    expect(
+      priceSettledUsage(call("constructor"), "constructor", "public", rates),
+    ).toEqual({ costUsd: 0, pricedBy: "unknown" });
+  });
+
+  describe("a gateway's name for a model, rates on that exact name", () => {
+    // Each name holds the same rates as OWN: $0.70 on this call.
+    const named = (model: string) =>
+      storedModelRates({
+        [model]: {
+          billing: "per_token",
+          rates: { input: "0.5", output: "2" },
+          changed_at: SET_AT,
+        },
+      });
+    const settled = (asked: string, answered: string) =>
+      priceSettledUsage(call(answered), asked, "public", named(asked));
+    const TABLE = { costUsd: 3, pricedBy: "table" } as const;
+
+    test("openrouter/anthropic/claude-sonnet-5, which no table or snapshot prices: the rates, else the table the answer names", () => {
+      const asked = "openrouter/anthropic/claude-sonnet-5";
+      expect(settled(asked, asked)).toEqual(byOwn);
+      expect(settled(asked, "anthropic/claude-sonnet-5")).toEqual(TABLE);
+      expect(settled(asked, "claude-sonnet-5")).toEqual(TABLE);
+    });
+
+    test("openrouter/anthropic/claude-fable-5.2, which the snapshot prices at $12: the rates in its place, the snapshot when the answer names it without the gateway", () => {
+      const asked = "openrouter/anthropic/claude-fable-5.2";
+      expect(priceSettledUsage(call(asked), asked, "public")).toEqual({
+        costUsd: 12,
+        pricedBy: "litellm",
+      });
+      expect(settled(asked, asked)).toEqual(byOwn);
+      expect(settled(asked, "anthropic/claude-fable-5.2")).toEqual({
+        costUsd: 12,
+        pricedBy: "litellm",
+      });
+      expect(settled(asked, "claude-sonnet-5")).toEqual(TABLE);
+    });
+
+    test("vertex_ai/claude-3-5-haiku, which the snapshot prices at $1.50: the rates in its place, the snapshot when the answer names it without the gateway", () => {
+      const asked = "vertex_ai/claude-3-5-haiku";
+      expect(settled(asked, asked)).toEqual(byOwn);
+      expect(settled(asked, "claude-3-5-haiku")).toEqual({
+        costUsd: 1.5,
+        pricedBy: "litellm",
+      });
+    });
+
+    test("a name that differs from a table's only by case or a leading space is another name: its rates, the table when the answer names the table's", () => {
+      for (const asked of ["Claude-Sonnet-5", " claude-sonnet-5"]) {
+        expect(settled(asked, asked)).toEqual(byOwn);
+        expect(settled(asked, "claude-sonnet-5")).toEqual(TABLE);
+        expect(priceSettledUsage(call(asked), asked, "public")).toEqual({
+          costUsd: 0,
+          pricedBy: "unknown",
+        });
+      }
+    });
+  });
+
+  test("a stored entry gives rates only with per_token and rates that parse", () => {
+    expect(
+      Object.keys(
+        storedModelRates({
+          kept: {
+            billing: "per_token",
+            rates: { input: "1", output: "1" },
+            changed_at: SET_AT,
+          },
+          none: {
+            billing: "none",
+            rates: { input: "1", output: "1" },
+            changed_at: SET_AT,
+          },
+          bare: { billing: "per_token", changed_at: SET_AT },
+          negative: {
+            billing: "per_token",
+            rates: { input: "-1", output: "1" },
+            changed_at: SET_AT,
+          },
+        }),
+      ),
+    ).toEqual(["kept"]);
+    expect(storedModelRates(null)).toEqual({});
   });
 });

@@ -54,12 +54,15 @@ export function repositoryReadKindOf(
 }
 
 /**
- * Why a repository read is refused. The first five are the turn's place and
+ * Why a repository read is refused. The first six are the turn's place and
  * the path; the gate's three say only which door is shut, its log the why.
  */
 export const CONVERSATION_REPOSITORY_READ_REFUSAL_VALUES = [
   // Not the agent's own turn in a channel: a person's, a routine's, a DM's.
   "tool_not_allowed",
+  // The agent is not bound to the channel now: it left, waits for an invite,
+  // its binding is off, stopped or revoked, or its app was uninstalled.
+  "channel_not_bound",
   "external_shared_channel",
   // Slack did not say whether another organization shares the channel.
   "audience_unconfirmed",
@@ -109,8 +112,15 @@ export const repositoryPathSchema = z
         ),
   );
 
-/** The catalog id a draft's `repository` takes, as the agent's list gives it. */
-const repositorySchema = z.string().min(1).max(128);
+/**
+ * The catalog id a draft's `repository` takes, as the agent's list gives it.
+ * No control character: it is logged, and kept as a place.
+ */
+const repositorySchema = z
+  .string()
+  .min(1)
+  .max(128)
+  .refine((id) => !hasControl(id));
 const numberSchema = z.int().positive();
 const commitSchema = z.string().regex(/^[0-9a-f]{40}$/);
 
@@ -167,6 +177,45 @@ export const conversationRepositoryReadArgsSchemas = {
 export type ConversationRepositoryReadArgs<
   T extends ConversationRepositoryReadTool,
 > = z.infer<(typeof conversationRepositoryReadArgsSchemas)[T]>;
+
+const served = <T extends ConversationRepositoryReadTool, A extends z.ZodType>(
+  tool: T,
+  args: A,
+) => z.object({ tool: z.literal(tool), args });
+/**
+ * A repository read as the control host serves it now: one of the tools a
+ * turn is given, and its arguments. A CI log is not served yet, nor a pull
+ * request's patch, so that read takes no `path`. The runtime's protocol
+ * checks the call's other fields; none of them is read here.
+ */
+export const conversationRepositoryReadSchema = z.discriminatedUnion("tool", [
+  served(
+    "list_repositories",
+    conversationRepositoryReadArgsSchemas.list_repositories,
+  ),
+  served(
+    "read_repository_tree",
+    conversationRepositoryReadArgsSchemas.read_repository_tree,
+  ),
+  served(
+    "read_repository_file",
+    conversationRepositoryReadArgsSchemas.read_repository_file,
+  ),
+  served(
+    "read_pull_request",
+    conversationRepositoryReadArgsSchemas.read_pull_request.omit({
+      path: true,
+      from_line: true,
+    }),
+  ),
+  served(
+    "read_ci_status",
+    conversationRepositoryReadArgsSchemas.read_ci_status,
+  ),
+]);
+export type ConversationRepositoryRead = z.infer<
+  typeof conversationRepositoryReadSchema
+>;
 
 /**
  * Where a turn read, as the server saw it: no line window and no job, so

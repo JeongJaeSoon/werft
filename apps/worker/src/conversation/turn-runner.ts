@@ -5,6 +5,7 @@ import {
   CONVERSATION_TOPIC_SESSION_MAX_BYTES,
   CONVERSATION_TURN_LIMIT_MS,
   CONVERSATION_TURN_MODEL_CALL_LIMIT,
+  CONVERSATION_TURN_REPOSITORY_READ_TOOLS,
   CONVERSATION_TURN_TEXT_MAX,
   CONVERSATION_TURN_TOOL_CALL_LIMIT,
   type ConversationReadTool,
@@ -19,9 +20,13 @@ import type {
   RuntimeProcessObserver,
 } from "@werft-ai/runtime-core";
 import { MemoryFolder } from "../memory-folder.ts";
-import type { ConversationTools } from "./conversation-tools.ts";
+import {
+  type ConversationTools,
+  REPOSITORY_READ_INSTRUCTIONS,
+} from "./conversation-tools.ts";
 import type { PermitRelay } from "./permit-relay.ts";
 import type { TopicSession, TopicSessions } from "./topic-sessions.ts";
+import type { ConversationRepositoryReadToolName } from "./turn-source.ts";
 
 /** Runs one conversation turn to its end; never throws for a turn that failed. */
 export interface ConversationTurnRunner {
@@ -47,12 +52,26 @@ export function turnDecisionTools(
   return turn.decision_tools ?? ["reply", "no_reply"];
 }
 
+/**
+ * The repository read tools a turn's engine is given: those the turn names
+ * that this runtime knows, in this runtime's order. A turn from a control
+ * host that names none, as an older one does, is given none.
+ */
+export function turnRepositoryReadTools(
+  turn: ConversationRuntimeTurn,
+): readonly ConversationRepositoryReadToolName[] {
+  const named = new Set(turn.repository_read_tools ?? []);
+  return CONVERSATION_TURN_REPOSITORY_READ_TOOLS.filter((tool) =>
+    named.has(tool),
+  );
+}
+
 /** The tools a turn's engine is started with. */
 export function turnTools(turn: ConversationRuntimeTurn): string[] {
   return [
     ...CONVERSATION_BUILTIN_TOOLS,
     ...CONVERSATION_READ_TOOL_NAMES,
-    ...turnDecisionTools(turn).map(
+    ...[...turnRepositoryReadTools(turn), ...turnDecisionTools(turn)].map(
       (tool) => `mcp__${CONVERSATION_TOOL_SERVER}__${tool}`,
     ),
   ];
@@ -81,8 +100,8 @@ const bytesOf = (text: string) => utf8.encode(JSON.stringify(text)).length;
 const TURN_OVERHEAD_BYTES = 1_024;
 
 // The engine was started on one model, provider, output cap and set of
-// decision tools: a turn on others starts its own, so no turn is given a
-// tool its requester is not.
+// decision and repository read tools: a turn on others starts its own, so no
+// turn is given a tool its requester is not.
 const startedFor = (turn: ConversationRuntimeTurn) =>
   JSON.stringify([
     turn.model,
@@ -90,7 +109,18 @@ const startedFor = (turn: ConversationRuntimeTurn) =>
     turn.provider.endpoint,
     turn.call.max_tokens,
     turnDecisionTools(turn),
+    turnRepositoryReadTools(turn),
   ]);
+
+/** The platform's word to a turn's engine: with repository reads, how to read. */
+export function turnInstructions(turn: ConversationRuntimeTurn) {
+  return [
+    { text: CONVERSATION_TURN_INSTRUCTIONS },
+    ...(turnRepositoryReadTools(turn).length === 0
+      ? []
+      : [{ text: REPOSITORY_READ_INSTRUCTIONS }]),
+  ];
+}
 
 /** The provider's id for the message an event's block is from, when it gave one. */
 function providerMessageId(data: unknown): string | null {
@@ -142,7 +172,8 @@ const READ_TOOLS: readonly string[] = CONVERSATION_READ_TOOL_VALUES;
 /**
  * What the reads an earlier try of the turn's input made give now, each an
  * attachment to a new session's first input, in the order the turn names
- * them. A name this runtime has no tool for is passed over. A read refused or
+ * them. A name this runtime has no tool for is passed over, and so is a
+ * repository read's, whose arguments the turn does not carry. A read refused or
  * not arrived is left out, and so is the first that would take the input past
  * `room` bytes, with every one after it: the model reads again what it needs.
  * Nothing read here is kept past the input it goes out with.
@@ -274,11 +305,15 @@ export function createConversationTurnRunner(deps: {
               },
             },
             bundle: {
-              instructions: [{ text: CONVERSATION_TURN_INSTRUCTIONS }],
+              instructions: turnInstructions(turn),
               repoInstructions: null,
               mcpServers: [],
               localToolServers: [
-                deps.tools.server(permitKey, turnDecisionTools(turn)),
+                deps.tools.server(
+                  permitKey,
+                  turnDecisionTools(turn),
+                  turnRepositoryReadTools(turn),
+                ),
               ],
             },
           });

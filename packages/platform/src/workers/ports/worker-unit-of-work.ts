@@ -33,6 +33,7 @@ import type {
 } from "../../checkpoints/ports/checkpoint-verifier.ts";
 import type {
   CallNetwork,
+  ModelRateBook,
   PricedBy,
   ProviderUsage,
   SessionBudget,
@@ -283,9 +284,9 @@ export type EgressAuthorization =
 // asked with the session row locked, since whether the session is billed
 // decides the price. `requestModel` is the model the call's open reserved
 // for, read from its exchange row; null when the report finds no row of its
-// own. `network` is the session's connection's, from its stored row. A call
-// priced by `unknown` has no amount (`costUsd` 0): it is marked, and the
-// session calls no model of unknown price after it.
+// own. `network` and the operator's `rates` are the session's connection's,
+// from its stored row. A call priced by `unknown` has no amount (`costUsd`
+// 0): it is marked, and the session calls no model of unknown price after it.
 export type ProviderUsageInput = {
   exchangeId: string;
   sessionId: string;
@@ -295,11 +296,14 @@ export type ProviderUsageInput = {
     unmetered: boolean;
     requestModel: string | null;
     network: CallNetwork;
+    rates: ModelRateBook;
   }): {
     costUsd: number;
     pricedBy: PricedBy;
+    ratesSetAt?: string;
   };
-  // The price data `priceFor` reads, recorded with the call.
+  // The price data `priceFor` reads, recorded with the call; a call the
+  // operator's rates priced records those (`admin@<when they were set>`).
   priceVersion?: string;
   // How long the answer's head took from the request's going, when the
   // proxy said: a time, and nothing of the request or the answer.

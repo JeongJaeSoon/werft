@@ -109,11 +109,6 @@ describe("carryInstallationConfig", () => {
       provider_max_retries: 0,
       workspace_stopped_ttl_sec: 0,
       workspace_paused_ttl_sec: 3600,
-      checkpoint_gc_dry_run: true,
-      reconciler_dry_run: true,
-      slack_close_links: false,
-      workspace_gc_min_age_sec: 0,
-      worker_idle_sec: 600,
     });
   });
 
@@ -275,24 +270,59 @@ describe("carryInstallationConfig", () => {
     expect(memory.saved).toEqual({ trace_content_mode: "metadata" });
   });
 
-  test("a saved switch or GC age wins over the role's old variable", async () => {
+  test("the GC age, the three switches and the worker idle time are carried no more: any value, even one once refused, is only named as ignored", async () => {
+    const names = [
+      "WORKER_IDLE_TIMEOUT_SEC",
+      "CHECKPOINT_GC_DRY_RUN",
+      "RECONCILER_DRY_RUN",
+      "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC",
+      "SLACK_ROLE_CLOSE_LINKS",
+    ];
+    for (const raw of ["0", "600", "true", "-1", "yes"]) {
+      const memory = memoryStore();
+      expect(
+        await carryInstallationConfig(
+          Object.fromEntries(names.map((name) => [name, raw])),
+          memory.store,
+        ),
+      ).toEqual({
+        warnings: [
+          "Ignored removed settings: WORKER_IDLE_TIMEOUT_SEC, CHECKPOINT_GC_DRY_RUN, RECONCILER_DRY_RUN, EXECUTION_WORKSPACE_GC_MIN_AGE_SEC, SLACK_ROLE_CLOSE_LINKS",
+        ],
+      });
+      expect(memory.saved).toEqual({});
+      expect(memory.calls.readAll).toBe(0);
+    }
+    // Compose passed `${X:-}` through; a blank one was set by nobody.
+    const memory = memoryStore();
+    expect(
+      await carryInstallationConfig(
+        Object.fromEntries(names.map((name) => [name, " "])),
+        memory.store,
+      ),
+    ).toEqual({ warnings: [] });
+  });
+
+  test("a saved GC age or switch stays as saved, and its old variable is only named", async () => {
     const memory = memoryStore({
       reconciler_dry_run: false,
       workspace_gc_min_age_sec: 600,
+      worker_idle_sec: 900,
     });
     expect(
       await carryInstallationConfig(
-        { RECONCILER_DRY_RUN: "true", EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: "0" },
+        { RECONCILER_DRY_RUN: "true", WORKER_IDLE_TIMEOUT_SEC: "600" },
         memory.store,
       ),
     ).toEqual({
       warnings: [
-        "Ignored removed settings: RECONCILER_DRY_RUN, EXECUTION_WORKSPACE_GC_MIN_AGE_SEC",
+        "Ignored removed settings: WORKER_IDLE_TIMEOUT_SEC, RECONCILER_DRY_RUN",
       ],
     });
     expect(memory.saved).toEqual({
       reconciler_dry_run: false,
       workspace_gc_min_age_sec: 600,
+      worker_idle_sec: 900,
     });
   });
 
@@ -305,19 +335,6 @@ describe("carryInstallationConfig", () => {
       ),
     ).toEqual({ warnings: [IGNORED] });
     expect(memory.saved).toEqual({ pending_request_ttl_sec: 600 });
-  });
-
-  test("a saved worker idle time wins over the scheduler's old variable", async () => {
-    const memory = memoryStore({ worker_idle_sec: 900 });
-    expect(
-      await carryInstallationConfig(
-        { WORKER_IDLE_TIMEOUT_SEC: "600" },
-        memory.store,
-      ),
-    ).toEqual({
-      warnings: ["Ignored removed settings: WORKER_IDLE_TIMEOUT_SEC"],
-    });
-    expect(memory.saved).toEqual({ worker_idle_sec: 900 });
   });
 
   // What the earlier env parser took (`Number`), so an upgrade keeps it.
@@ -347,12 +364,6 @@ describe("carryInstallationConfig", () => {
     ["SESSION_ARCHIVE_DRY_RUN", "session_archive_dry_run", "1", true],
     ["SESSION_ARCHIVE_DRY_RUN", "session_archive_dry_run", "0", false],
     ["SESSION_ARCHIVE_DRY_RUN", "session_archive_dry_run", "false", false],
-    ["CHECKPOINT_GC_DRY_RUN", "checkpoint_gc_dry_run", "1", true],
-    ["CHECKPOINT_GC_DRY_RUN", "checkpoint_gc_dry_run", "false", false],
-    ["RECONCILER_DRY_RUN", "reconciler_dry_run", "true", true],
-    ["RECONCILER_DRY_RUN", "reconciler_dry_run", "0", false],
-    ["SLACK_ROLE_CLOSE_LINKS", "slack_close_links", "true", true],
-    ["SLACK_ROLE_CLOSE_LINKS", "slack_close_links", "0", false],
   ] as const) {
     test(`${name}=${JSON.stringify(raw)} is carried in as ${value}, as the archive read it`, async () => {
       const memory = memoryStore();
@@ -385,38 +396,56 @@ describe("carryInstallationConfig", () => {
     });
   }
 
-  test("the packages redirect hosts are carried in as the proxy split them: by comma, blanks dropped", async () => {
+  test("the packages redirect variable is carried no more: only named as ignored, nothing read or saved", async () => {
+    for (const raw of ["objects.example.com:443", "objects.example.com"]) {
+      const memory = memoryStore();
+      expect(
+        await carryInstallationConfig(
+          { EGRESS_PACKAGES_REDIRECT_ALLOWLIST: raw },
+          memory.store,
+        ),
+      ).toEqual({
+        warnings: [
+          "Ignored removed settings: EGRESS_PACKAGES_REDIRECT_ALLOWLIST",
+        ],
+      });
+      expect(memory.saved).toEqual({});
+      expect(memory.calls.readAll).toBe(0);
+    }
     const memory = memoryStore();
     expect(
       await carryInstallationConfig(
+        { EGRESS_PACKAGES_REDIRECT_ALLOWLIST: "  " },
+        memory.store,
+      ),
+    ).toEqual({ warnings: [] });
+  });
+
+  test("the packages redirect variable is named after the ones a saved value outlived", async () => {
+    const memory = memoryStore({ pending_request_ttl_sec: 60 });
+    expect(
+      await carryInstallationConfig(
         {
-          EGRESS_PACKAGES_REDIRECT_ALLOWLIST:
-            " objects.example.com:443, ,[FD00::1]:8443,Blobs.Example.COM.:0443",
+          PENDING_REQUEST_TTL_SEC: "90",
+          EGRESS_PACKAGES_REDIRECT_ALLOWLIST: "objects.example.com:443",
         },
         memory.store,
       ),
-    ).toEqual({ warnings: [carried("EGRESS_PACKAGES_REDIRECT_ALLOWLIST")] });
-    expect(memory.saved).toEqual({
-      packages_redirect_hosts: [
-        "objects.example.com:443",
-        "[fd00::1]:8443",
-        "blobs.example.com:443",
+    ).toEqual({
+      warnings: [
+        "Ignored removed settings: PENDING_REQUEST_TTL_SEC, EGRESS_PACKAGES_REDIRECT_ALLOWLIST",
       ],
     });
+    expect(memory.saved).toEqual({ pending_request_ttl_sec: 60 });
   });
 
-  test("an empty workspace TTL, GC age, switch or worker idle time is unset, as Compose's ${X:-default} made it", async () => {
+  test("an empty workspace TTL is unset, as Compose's ${X:-default} made it", async () => {
     const memory = memoryStore();
     expect(
       await carryInstallationConfig(
         {
           EXECUTION_WORKSPACE_STOPPED_TTL_SEC: "",
           EXECUTION_WORKSPACE_PAUSED_TTL_SEC: "",
-          EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: "",
-          CHECKPOINT_GC_DRY_RUN: "",
-          RECONCILER_DRY_RUN: "",
-          SLACK_ROLE_CLOSE_LINKS: "",
-          WORKER_IDLE_TIMEOUT_SEC: "",
         },
         memory.store,
       ),
@@ -449,17 +478,6 @@ describe("carryInstallationConfig", () => {
     ["EXECUTION_WORKSPACE_STOPPED_TTL_SEC", "workspace_stopped_ttl_sec", "-1"],
     ["EXECUTION_WORKSPACE_PAUSED_TTL_SEC", "workspace_paused_ttl_sec", "1.5"],
     ["EXECUTION_WORKSPACE_PAUSED_TTL_SEC", "workspace_paused_ttl_sec", "abc"],
-    ["EXECUTION_WORKSPACE_GC_MIN_AGE_SEC", "workspace_gc_min_age_sec", "-1"],
-    ["EXECUTION_WORKSPACE_GC_MIN_AGE_SEC", "workspace_gc_min_age_sec", "  "],
-    ["EXECUTION_WORKSPACE_GC_MIN_AGE_SEC", "workspace_gc_min_age_sec", "60.5"],
-    ["CHECKPOINT_GC_DRY_RUN", "checkpoint_gc_dry_run", "yes"],
-    ["RECONCILER_DRY_RUN", "reconciler_dry_run", " true"],
-    ["SLACK_ROLE_CLOSE_LINKS", "slack_close_links", "enabled"],
-    ["SLACK_ROLE_CLOSE_LINKS", "slack_close_links", "\t"],
-    ["WORKER_IDLE_TIMEOUT_SEC", "worker_idle_sec", "59"],
-    ["WORKER_IDLE_TIMEOUT_SEC", "worker_idle_sec", "7201"],
-    ["WORKER_IDLE_TIMEOUT_SEC", "worker_idle_sec", "90.5"],
-    ["WORKER_IDLE_TIMEOUT_SEC", "worker_idle_sec", "  "],
     // A blank one stopped the API; only an unset one was the default.
     ["SSE_REPLAY_MAX_BYTES", "event_replay_batch_bytes", "  "],
     ["SSE_REPLAY_MAX_BYTES", "event_replay_batch_bytes", "25O"],
@@ -503,12 +521,6 @@ describe("carryInstallationConfig", () => {
     ["PACKAGES_MIN_RELEASE_AGE_DAYS", "packages_min_release_age_days", "+7"],
     ["PACKAGES_MIN_RELEASE_AGE_DAYS", "packages_min_release_age_days", "00007"],
     ["PACKAGES_MIN_RELEASE_AGE_DAYS", "packages_min_release_age_days", "3651"],
-    // The proxy refused to start on an entry with no port.
-    [
-      "EGRESS_PACKAGES_REDIRECT_ALLOWLIST",
-      "packages_redirect_hosts",
-      "objects.example.com",
-    ],
     // Past the console's range, though the earlier parser had no top.
     [
       "EXECUTION_WORKSPACE_STOPPED_TTL_SEC",

@@ -1,15 +1,20 @@
 import { describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import {
   CONVERSATION_PROPOSAL_TEXT_MAX,
   CONVERSATION_TURN_DECISION_VALUES,
+  CONVERSATION_TURN_REPOSITORY_READ_TOOLS,
   conversationDecisionSchema,
   conversationTurnIdSchema,
   conversationTurnLeaseIdSchema,
 } from "@werft-ai/contracts";
+import { conversationRepositoryReadSchema } from "@werft-ai/contracts/repository-reads";
 import {
   ConversationTools,
   DECISION_INPUT_SCHEMAS,
   PROPOSAL_FOLDED_FIELDS,
+  REPOSITORY_READ_INPUT_SCHEMAS,
+  REPOSITORY_READ_TOOL_DESCRIPTIONS,
 } from "./conversation-tools.ts";
 import type { ConversationTurnSource } from "./turn-source.ts";
 
@@ -23,8 +28,8 @@ function tools(
   const calls: unknown[] = [];
   const decisions: unknown[] = [];
   const t = new ConversationTools({
-    async readTool(turn, tool) {
-      calls.push({ turn, tool });
+    async readTool(turn, call) {
+      calls.push({ turn, ...call });
       return answer();
     },
     async decisionTool(turn, decision) {
@@ -519,5 +524,236 @@ describe("a proposal's grounds and plan", () => {
       }),
     ]);
     expect(`b\n\ng\n\n${exact}`).toHaveLength(CONVERSATION_PROPOSAL_TEXT_MAX);
+  });
+});
+
+describe("a session's repository read tools", () => {
+  const REPOSITORY_TOOLS = CONVERSATION_TURN_REPOSITORY_READ_TOOLS;
+  const repositoryCallOf = (
+    t: ConversationTools,
+    name: string,
+    input: Record<string, unknown> = {},
+  ) => {
+    const tool = t
+      .server("key-1", ["reply", "no_reply", "propose_task"], REPOSITORY_TOOLS)
+      .tools.find((each) => each.name === name);
+    if (tool === undefined) throw new Error(`no tool ${name}`);
+    return tool.call(live, input);
+  };
+  const sha = () => randomBytes(20).toString("hex");
+
+  test("a session is given the repository read tools it was started with, after the read tools, each with its schema but list_repositories, and none it was not", () => {
+    const { t } = tools(() => ({ outcome: "read", text: "{}" }));
+    const decisions = ["reply", "no_reply", "propose_task"] as const;
+    const all = t.server("key-1", decisions, REPOSITORY_TOOLS);
+    expect(all.tools.map((tool) => tool.name)).toEqual([
+      "read_thread",
+      "read_channel_summary",
+      "read_turns",
+      "list_open_tasks",
+      "read_task_progress",
+      "list_repositories",
+      "read_repository_tree",
+      "read_repository_file",
+      "read_pull_request",
+      "read_ci_status",
+      "reply",
+      "no_reply",
+      "propose_task",
+    ]);
+    expect(
+      all.tools.map((tool) => (tool.inputSchema === undefined ? 0 : 1)),
+    ).toEqual([0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1]);
+    const some = t.server("key-2", decisions, ["read_repository_file"]);
+    expect(some.tools.map((tool) => tool.name)).toEqual([
+      "read_thread",
+      "read_channel_summary",
+      "read_turns",
+      "list_open_tasks",
+      "read_task_progress",
+      "read_repository_file",
+      "reply",
+      "no_reply",
+      "propose_task",
+    ]);
+    const none = t.server("key-3", decisions);
+    expect(none.tools.map((tool) => tool.name)).not.toContain(
+      "list_repositories",
+    );
+    // Sessions given other repository read tools are not the same server.
+    expect(new Set([all.binding, some.binding, none.binding]).size).toBe(3);
+    expect(none.binding).toBe(
+      "conversation-tools-5:reply,no_reply,propose_task;",
+    );
+  });
+
+  test("every repository read tool says a proposal carries a summary and places, never the code or log read", () => {
+    for (const tool of REPOSITORY_TOOLS) {
+      expect(REPOSITORY_READ_TOOL_DESCRIPTIONS[tool]).toEndWith(
+        "A proposal carries a summary and places, never the code or log read.",
+      );
+    }
+  });
+
+  test("each repository read tool's schema names what the contract takes, and nothing more", () => {
+    const samples: Record<string, unknown> = {
+      repository: "billing",
+      path: "src/retry.ts",
+      from_line: 40,
+      number: 12,
+      pull_request_number: 12,
+      commit_sha: sha(),
+    };
+    // read_ci_status takes one of its two keys, the contract's union.
+    const ONE_OF: Partial<Record<string, string[]>> = {
+      read_ci_status: ["pull_request_number", "commit_sha"],
+    };
+    for (const [tool, schema] of Object.entries(
+      REPOSITORY_READ_INPUT_SCHEMAS,
+    ) as [string, Record<string, unknown>][]) {
+      const { properties, required, additionalProperties } = schema as {
+        properties: Record<string, unknown>;
+        required: string[];
+        additionalProperties: boolean;
+      };
+      expect(additionalProperties).toBe(false);
+      const all = Object.fromEntries(
+        Object.keys(properties).map((field) => [field, samples[field]]),
+      );
+      const choices = ONE_OF[tool];
+      for (const args of choices === undefined
+        ? [all]
+        : choices.map((kept) =>
+            Object.fromEntries(
+              Object.entries(all).filter(
+                ([field]) => !choices.includes(field) || field === kept,
+              ),
+            ),
+          )) {
+        // Every field it names is the contract's.
+        expect(
+          conversationRepositoryReadSchema.parse({ tool, args }).args,
+        ).toEqual(args as never);
+        // One required field short is not.
+        for (const field of required) {
+          const { [field]: _, ...short } = args;
+          expect(
+            conversationRepositoryReadSchema.safeParse({ tool, args: short })
+              .success,
+          ).toBe(false);
+        }
+        // Nor is a field it does not name.
+        expect(
+          conversationRepositoryReadSchema.safeParse({
+            tool,
+            args: { ...args, branch: "main" },
+          }).success,
+        ).toBe(false);
+      }
+    }
+    expect(
+      conversationRepositoryReadSchema.parse({
+        tool: "list_repositories",
+        args: {},
+      }),
+    ).toEqual({ tool: "list_repositories", args: {} });
+  });
+
+  test("read_ci_status with both its keys, or neither, is refused by the contract and never sent", async () => {
+    const { t, calls } = tools(() => ({ outcome: "read", text: "{}" }));
+    t.hold("key-1", turn);
+    for (const input of [
+      { repository: "billing", pull_request_number: 12, commit_sha: sha() },
+      { repository: "billing" },
+    ]) {
+      expect(
+        conversationRepositoryReadSchema.safeParse({
+          tool: "read_ci_status",
+          args: input,
+        }).success,
+      ).toBe(false);
+      const answer = await repositoryCallOf(t, "read_ci_status", input);
+      expect(answer.isError).toBe(true);
+      expect(answer.text).toStartWith("Not a valid read_ci_status call (");
+    }
+    expect(calls).toEqual([]);
+  });
+
+  test("a repository read with an argument not of its shape is not sent, and is told the field at fault, never its value", async () => {
+    const { t, calls } = tools(() => ({ outcome: "read", text: "{}" }));
+    t.hold("key-1", turn);
+    const climbing = "../../outside/the-repository";
+    const answer = await repositoryCallOf(t, "read_repository_file", {
+      repository: "billing",
+      path: climbing,
+    });
+    expect(answer).toEqual({
+      text: "Not a valid read_repository_file call (path); call it again with what it takes.",
+      isError: true,
+    });
+    expect(answer.text).not.toContain(climbing);
+    const extra = await repositoryCallOf(t, "read_pull_request", {
+      repository: "billing",
+      number: 0,
+    });
+    expect(extra).toEqual({
+      text: "Not a valid read_pull_request call (number); call it again with what it takes.",
+      isError: true,
+    });
+    expect(calls).toEqual([]);
+  });
+
+  test("a repository read is sent with its arguments for the held turn, and a refusal reads as go on with what this turn has", async () => {
+    let answer: Answer = { outcome: "read", text: '{"read":"file"}' };
+    const { t, calls } = tools(() => answer);
+    const args = { repository: "billing", path: "src/retry.ts", from_line: 40 };
+    expect(
+      (await repositoryCallOf(t, "read_repository_file", args)).isError,
+    ).toBe(true);
+    t.hold("key-1", turn);
+    expect(await repositoryCallOf(t, "read_repository_file", args)).toEqual({
+      text: '{"read":"file"}',
+      isError: false,
+    });
+    expect(await repositoryCallOf(t, "list_repositories")).toEqual({
+      text: '{"read":"file"}',
+      isError: false,
+    });
+    expect(calls).toEqual([
+      { turn, tool: "read_repository_file", args },
+      { turn, tool: "list_repositories", args: {} },
+    ]);
+    answer = { outcome: "refused", reason: "private_repository" };
+    expect(await repositoryCallOf(t, "read_repository_file", args)).toEqual({
+      text: "Refused (private_repository); go on with what else this turn has.",
+      isError: true,
+    });
+  });
+
+  test("a repository read answered with data grounds a proposal's plan; a refused one does not", async () => {
+    const proposal = {
+      body: "The nightly build broke twice this week.",
+      goal: "find why the nightly build fails",
+      done_when: "the cause is named in this thread",
+      reason: "the CI status shows the same failure twice",
+      plan: "Plan: fix the retry wait in src/retry.ts.",
+    };
+    for (const [answer, posted] of [
+      [{ outcome: "read", text: "{}" }, `${proposal.body}\n\n${proposal.plan}`],
+      [{ outcome: "refused", reason: "repository_not_allowed" }, proposal.body],
+    ] as const) {
+      const { t, decisions } = tools(() => answer);
+      t.hold("key-1", turn);
+      await repositoryCallOf(t, "read_ci_status", {
+        repository: "billing",
+        pull_request_number: 12,
+      });
+      await repositoryCallOf(t, "propose_task", proposal);
+      expect(decisions).toEqual([
+        expect.objectContaining({
+          decision: expect.objectContaining({ body: posted }),
+        }),
+      ]);
+    }
   });
 });

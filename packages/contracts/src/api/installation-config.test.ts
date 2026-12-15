@@ -5,6 +5,7 @@ import {
   INSTALLATION_CONFIG_KEYS,
   type InstallationConfigKey,
   installationConfigEnvOf,
+  installationConfigRemovedEnvOf,
   updateInstallationConfigRequestSchema,
 } from "./installation-config.ts";
 
@@ -247,6 +248,24 @@ test("a change naming the removed long-share or timed-park key is refused, with 
       updateInstallationConfigRequestSchema.safeParse(change).success,
       JSON.stringify(change),
     ).toBe(false);
+  }
+});
+
+test("the keys carried from no variable any more name the one they once were as removed, and none is carried too", () => {
+  const removed = INSTALLATION_CONFIG_KEYS.flatMap((key) => {
+    const name = installationConfigRemovedEnvOf(key);
+    return name === undefined ? [] : [[key, name] as const];
+  });
+  expect<(readonly [InstallationConfigKey, string])[]>(removed).toEqual([
+    ["worker_idle_sec", "WORKER_IDLE_TIMEOUT_SEC"],
+    ["checkpoint_gc_dry_run", "CHECKPOINT_GC_DRY_RUN"],
+    ["reconciler_dry_run", "RECONCILER_DRY_RUN"],
+    ["workspace_gc_min_age_sec", "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC"],
+    ["slack_close_links", "SLACK_ROLE_CLOSE_LINKS"],
+    ["packages_redirect_hosts", "EGRESS_PACKAGES_REDIRECT_ALLOWLIST"],
+  ]);
+  for (const [key] of removed) {
+    expect(installationConfigEnvOf(key), key).toBeUndefined();
   }
 });
 

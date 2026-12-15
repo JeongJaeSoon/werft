@@ -173,6 +173,29 @@ describe("an unasked turn's start (v1-b/U1)", () => {
     expect(h.ended).toEqual([]);
   });
 
+  test("the agent's own turn in a channel is queued with the repository read tools; one whose place is a DM with none", async () => {
+    const h = harness();
+    await h.turns.start(h.request);
+    expect(h.enqueued[0]?.[0].repository_read_tools).toEqual([
+      "list_repositories",
+      "read_repository_tree",
+      "read_repository_file",
+      "read_pull_request",
+      "read_ci_status",
+    ]);
+    const dm = harness({
+      issue: {
+        outcome: "issued",
+        token: ["wec", "dm"].join("_"),
+        expiresAt: new Date(Date.now() + 180_000),
+        place: "dm",
+      },
+    });
+    await dm.turns.start(dm.request);
+    expect(dm.enqueued).toHaveLength(1);
+    expect(dm.enqueued[0]?.[0]).not.toHaveProperty("repository_read_tools");
+  });
+
   test("an overheard post's turn is to be handed out within three minutes of the post, however long it waited; a reply's turn in an engaged thread has no such time and waits on", async () => {
     const posted = Date.now() - 100_000;
     const ts = `${Math.floor(posted / 1000)}.000200`;

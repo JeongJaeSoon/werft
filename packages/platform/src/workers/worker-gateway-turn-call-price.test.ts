@@ -125,3 +125,17 @@ test("a turn's call of the one model its connection sets to none is issued as th
   expect(await priced.ask()).toMatchObject({ call_id: CALL });
   expect(priced.issued).toEqual([{ pricedBy: "unmetered", unmetered: false }]);
 });
+
+test("a turn's call of a model the operator gave rates is issued on a public connection, priced by them", async () => {
+  const turn = turnCall("public", {
+    billingOverrides: { [UNPRICED]: "per_token" },
+    modelRates: {
+      [UNPRICED]: { input: 0.5, output: 2, setAt: "2026-12-15T10:00:00Z" },
+    },
+  });
+  expect(await turn.ask()).toMatchObject({ call_id: CALL });
+  expect(turn.issued).toEqual([{ pricedBy: "admin", unmetered: false }]);
+  // 100,000 prompt tokens as long-lived writes at $1.25 and 1,000 out at $2,
+  // at the dearest speed (6×) and region (1.1×), as a snapshot model's are.
+  expect(turn.held).toEqual([{ costUsd: 0.8382, tokens: 101_000 }]);
+});

@@ -15,6 +15,7 @@ import {
   conversationIdSchema,
   conversationTopicIdSchema,
   conversationTurnIdSchema,
+  modelRatesSchema,
   type SpecSource,
 } from "@werft-ai/contracts";
 import {
@@ -92,6 +93,19 @@ const catalog = {
         auth: { kind: "api_key", value: "k", ref: { stored: "c" } },
       },
       models: [UNPRICED],
+    },
+    // On a public endpoint, the operator's own rates for UNPRICED.
+    "conn-rated": {
+      provider: {
+        kind: "litellm",
+        endpoint: "https://llm.example.com",
+        auth: { kind: "api_key", value: "k", ref: { stored: "c" } },
+      },
+      models: [PRICED, UNPRICED],
+      network: "public",
+      modelRates: {
+        [UNPRICED]: { input: 0.5, output: 2, setAt: "2026-12-15T10:00:00Z" },
+      },
     },
     // Inside the operator's network, with no billing declared.
     "conn-relay": {
@@ -350,6 +364,117 @@ describe("a conversation call and a model of unknown price, by account and month
     ).toBe("issued");
   });
 
+  test("a model the operator gave rates is issued, reserved and settled at them on a public endpoint, and the account's next call is granted", async () => {
+    const { agentId } = await agentOf();
+    const userId = randomUUID();
+    await costOnly(userId);
+    await db.insert(schema.providerConnections).values({
+      id: "conn-rated",
+      definition: {
+        kind: "litellm",
+        endpoint: "https://llm.example.com",
+        auth: { kind: "api_key", stored: "connection:conn-rated" },
+      },
+      credentialSource: "stored",
+      origin: "console",
+      network: "public",
+      billingOverrides: {
+        [UNPRICED]: {
+          billing: "per_token",
+          rates: modelRatesSchema.parse({ input: "0.5", output: "2" }),
+          changed_by: null,
+          changed_at: "2026-12-15T10:00:00Z",
+        },
+      },
+    });
+    const call = await issued(agentId, person(userId), UNPRICED, "conn-rated");
+    // A million in and a hundred thousand out: $0.50 + $0.20.
+    expect(
+      await used(call, {
+        ...usageOf(UNPRICED, 1_000_000),
+        outputTokens: 100_000,
+        inferenceGeo: "global",
+      }),
+    ).toEqual({
+      outcome: "settled",
+      costUsd: 0.7,
+      unmetered: false,
+      model: UNPRICED,
+      pricedBy: "admin",
+    });
+    expect(
+      await db
+        .select({
+          reservePricedBy: conversationCalls.reservePricedBy,
+          pricedBy: conversationCalls.pricedBy,
+        })
+        .from(conversationCalls),
+    ).toEqual([{ reservePricedBy: "admin", pricedBy: "admin" }]);
+    expect(
+      (await issue(agentId, person(userId), UNPRICED, "conn-rated")).outcome,
+    ).toBe("issued");
+  });
+
+  test("a report again for a call an older image settled, which stored no label, answers with the rates its connection holds now", async () => {
+    const { agentId } = await agentOf();
+    const userId = randomUUID();
+    await costOnly(userId);
+    await db.insert(schema.providerConnections).values({
+      id: "conn-rated",
+      definition: {
+        kind: "litellm",
+        endpoint: "https://llm.example.com",
+        auth: { kind: "api_key", stored: "connection:conn-rated" },
+      },
+      credentialSource: "stored",
+      origin: "console",
+      network: "public",
+      billingOverrides: {
+        [UNPRICED]: {
+          billing: "per_token",
+          rates: modelRatesSchema.parse({ input: "0.5", output: "2" }),
+          changed_by: null,
+          changed_at: "2026-12-15T10:00:00Z",
+        },
+      },
+    });
+    const call = await issued(agentId, person(userId), UNPRICED, "conn-rated");
+    const exchangeId = randomUUID();
+    const granted = await store().authorizeAtomic({
+      tokenHash: hashConversationCallToken(call.token),
+      exchangeId,
+    });
+    if (granted.outcome !== "ok") throw new Error(granted.outcome);
+    const answer = {
+      ...usageOf(UNPRICED, 1_000_000),
+      outputTokens: 100_000,
+      inferenceGeo: "global" as const,
+    };
+    const report = () =>
+      store().settleAtomic({
+        callId: granted.callId,
+        exchangeId,
+        usage: answer,
+        priceFor: (row) => chargeSettledUsage(answer, row),
+      });
+    expect(await report()).toMatchObject({
+      outcome: "settled",
+      pricedBy: "admin",
+    });
+    // As an older image's settlement leaves it.
+    await db.update(conversationCalls).set({ pricedBy: null });
+    expect(await report()).toEqual({
+      outcome: "already_settled",
+      costUsd: 0.7,
+      unmetered: false,
+      model: UNPRICED,
+      pricedBy: null,
+      rates: {
+        [UNPRICED]: { input: 0.5, output: 2, setAt: "2026-12-15T10:00:00Z" },
+      },
+    });
+  });
+
   test("on a relay inside the operator's network, an alias answered by a priced model is charged as that model", async () => {
     const { agentId } = await agentOf();
     const userId = randomUUID();
@@ -538,9 +663,11 @@ describe("a conversation call and a model of unknown price, by account and month
       .update(conversationCalls)
       .set({ pricedBy: null })
       .where(eq(conversationCalls.id, call.callId));
+    // With the rates on its connection, none here, to read it by.
     expect(await report("unknown")).toMatchObject({
       outcome: "already_settled",
       pricedBy: null,
+      rates: {},
     });
   });
 });

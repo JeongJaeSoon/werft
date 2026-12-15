@@ -3,6 +3,7 @@ import {
   CONVERSATION_RUNTIME_ROUTES,
   conversationDecisionToolsKnown,
 } from "@werft-ai/contracts";
+import { conversationRepositoryReadSchema } from "@werft-ai/contracts/repository-reads";
 import type {
   ConversationReadTools,
   ConversationRuntimeTurns,
@@ -168,7 +169,12 @@ export function registerConversationRuntimeRoutes(
         runtimeId: body.runtime_id,
         turnId: body.turn_id,
         leaseId: body.lease_id,
-        tool: body.tool,
+        // The protocol names a repository read's tool; what its arguments
+        // may be is the conversations contract's, read from the same body
+        // and refused the same way before anything is served.
+        ...("args" in body
+          ? await parseJsonBody(context, conversationRepositoryReadSchema)
+          : { tool: body.tool }),
       });
       switch (answered.outcome) {
         case "read":

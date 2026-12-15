@@ -321,11 +321,6 @@ export type CredentialProxyOptions = {
   /** Rooms in bytes, as main solves them from the container's memory. */
   bodyRooms?: Partial<Record<BodyRoom, number>>;
   policy: EgressPolicy;
-  /**
-   * Where the packages route follows a registry's redirect, and where the
-   * repository route fetches an LFS object from; nowhere when absent.
-   */
-  packagesRedirect?: EgressPolicy;
   /** Where a download refused for its release's age is reported; nowhere when absent. */
   reportPackageHold?: (hold: PackageHold) => void;
   port?: number;
@@ -458,10 +453,6 @@ export function startCredentialProxy(
   // A usage report still being tried when the proxy stops is given up: a
   // later try would reach whatever has the authorizer's address by then.
   const stopped = new AbortController();
-  const packagesRedirect = options.packagesRedirect ?? {
-    allow: [],
-    allowPrivate: [],
-  };
   const releaseTimes = new ReleaseTimes();
   const bodyRooms = {
     stored: DEFAULT_MAX_BODY_BYTES_IN_FLIGHT,
@@ -765,7 +756,6 @@ export function startCredentialProxy(
   const { followRedirects, lfsObject } = createRedirects({
     dialable,
     logger,
-    packagesRedirect,
     refusedOwn,
     reply,
     send,

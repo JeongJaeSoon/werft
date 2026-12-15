@@ -77,8 +77,7 @@ export type EgressGrant = {
   minReleaseAgeDays?: number;
   /**
    * A packages or repository grant's word on where a redirect or an LFS
-   * object may be fetched from, in place of this proxy's own list; empty,
-   * from nowhere. Absent, the proxy's list decides.
+   * object may be fetched from; empty or absent, from nowhere.
    */
   redirectHosts?: readonly EgressDestination[];
   /**

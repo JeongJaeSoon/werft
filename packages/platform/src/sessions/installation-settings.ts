@@ -70,6 +70,7 @@ export function settingsSnapshot(
     models,
     network,
     billingOverrides,
+    modelRates,
   } of settings.connections) {
     try {
       const resolved = resolveProvider(id, provider, lookup);
@@ -85,6 +86,7 @@ export function settingsSnapshot(
         models: models ?? [],
         ...(network === undefined ? {} : { network }),
         ...(billingOverrides === undefined ? {} : { billingOverrides }),
+        ...(modelRates === undefined ? {} : { modelRates }),
       };
     } catch (error) {
       unavailableConnections.add(id);
@@ -178,6 +180,9 @@ export function settingsView(
             ...(row.billingOverrides === undefined
               ? {}
               : { billingOverrides: row.billingOverrides }),
+            ...(row.modelRates === undefined
+              ? {}
+              : { modelRates: row.modelRates }),
           },
         ];
         return [entry];

@@ -430,8 +430,9 @@ describe("an operator gives a model no price table names its own rates", () => {
     expect(listSettingsConnectionsResponseSchema.parse(listed)).toEqual(listed);
     expect(listed.items[0]?.model_billing as unknown).toEqual([
       {
+        // Charged by its rates, though nothing else prices it in the network.
         model: UNLISTED,
-        billing: "none",
+        billing: "per_token",
         basis: "admin",
         rates: { input: "1.5", output: "6", cache_read: "0.15" },
         changed_by: ADMIN,

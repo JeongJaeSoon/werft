@@ -1160,6 +1160,10 @@ export function createConversationRuntimeTurns(deps: {
       const takesReadsFirst =
         input.takes?.includes("reads_first" satisfies ConversationTurnTake) ===
         true;
+      const takesRepositoryReadTools =
+        input.takes?.includes(
+          "repository_read_tools" satisfies ConversationTurnTake,
+        ) === true;
       const deadline = now().getTime() + input.waitMs;
       for (;;) {
         if (input.stop?.aborted === true) return null;
@@ -1173,10 +1177,16 @@ export function createConversationRuntimeTurns(deps: {
             leaseMs,
           });
           if (turn !== null) {
-            const handed =
+            // Checked with the repository read tools the turn was queued
+            // with; a runtime that did not say it takes them is handed none.
+            const { repository_read_tools: repositoryReadTools, ...checked } =
               deps.topicSessions === undefined
                 ? turn
                 : await deps.topicSessions.handOut(turn);
+            const handed: ConversationRuntimeTurn =
+              takesRepositoryReadTools && repositoryReadTools !== undefined
+                ? { ...checked, repository_read_tools: repositoryReadTools }
+                : checked;
             // A folder that cannot be read is left out: the turn is leased
             // already, and runs without it rather than not at all.
             const files = await deps.memory?.(handed.scope).catch(() => null);

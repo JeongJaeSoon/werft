@@ -171,6 +171,16 @@ SDK を上げるリリースでは、イメージが載せるランタイムの�
 - **戻すときは `0521` のリリースまでにします。** そのリリースへ戻すと routine は残り、回だけが開かなくなります。もう一度上げると、その間に過ぎた回は動かず、「サーバー停止」の 1 行として記録されます。すでに開いた回のセッションは通常のセッションとして続きます。
 - 回はスレッドの会話ターンの列に 1 枠として並びます。先頭で 30 秒を超えて止められると、決まった時刻から 10 分以内なら列の最後に並び直し、それを過ぎると「サーバー停止」として飛ばし、スレッドに灰色の 1 行を残します。
 
+<a id="이벤트-다시-보내기와-트레이스-크기를-실행-설정으로-옮기는-릴리스" />
+#### イベントの再送とトレースの大きさを実行設定へ移すリリース
+
+このリリースから、次の六つはインストール設定(コンソールの実行設定)が決めます。既定は以前の api が使っていた保護の値をそのまま移したもので、範囲の上端はこのリリースで新しくできました。「イベントの再送のまとまり」`event_replay_batch_bytes`(1–16777216 bytes、既定 1048576)、「トレースの内容」`trace_content_mode`(`full`・`metadata`、既定 `full`)、「トレースの内容一つの大きさ」`trace_content_bytes`(1–1048576、既定 32768)、「トレースの要求一つの大きさ」`trace_ingest_request_bytes`(1–67108864、既定 4194304)、「worker 一つの 1 分のトレース」`trace_ingest_bytes_per_minute`(1–1073741824、既定 33554432)、「トレース一つの大きさ」`trace_bytes_per_trace`(1–1073741824、既定 20971520)。migrate が `SSE_REPLAY_MAX_BYTES`・`TRACE_CONTENT_MODE`・`TRACE_CONTENT_MAX_BYTES`・`TRACE_INGEST_MAX_REQUEST_BYTES`・`TRACE_INGEST_MAX_BYTES_PER_MIN`・`TRACE_MAX_BYTES_PER_TRACE` を一度読み、保存値がないときだけ移します。api はストリームを開くたび、ingest の要求のたび、worker に claim と next-input の答えを渡すたびに設定を読み、以前の env は読みません。`OTEL_*`・`TRACE_INGEST_URL`・`TRACE_INGEST_PORT`・テナントのキーは env のままです。migration はありません。
+
+- **更新時に別途することはありません。** リリースの compose ファイルが migrate に五つの `TRACE_*` を渡します。自前の Compose ファイルで migrate を起動するインストールは、migrate の `environment` にこの五つを `TRACE_CONTENT_MODE: ${TRACE_CONTENT_MODE:-}` の形で足します。足さないと既定値で動きます。特に `TRACE_CONTENT_MODE=metadata` を足し忘れると内容が collector に送られるので、行を足して migrate をもう一度実行するか、コンソールでメタデータだけを保存します。compose は api に `SSE_REPLAY_MAX_BYTES` を渡したことがないので、migrate にも渡しません。override ファイルで api に入れていたなら、コンソールで保存します。Kubernetes では chart が六つを `api.extraEnv`・`config.limits` の順で選んで migrate Job に渡します。
+- 更新後、migrate ログに `<名前> was carried into Settings > Workspace > Execution settings and is no longer read; remove it` が出れば移されています。以前の api が拒んでいた値や上の範囲外の値(以前の api が上端なしで受けていた値を含む)は移さずにキーをブロックし、既定値には戻しません。ブロック中、イベントの再送のまとまりは新しいイベントストリームに再試行できる `503` を答え、トレースの内容の二つは内容を載せず(`metadata`)、ingest の大きさの三つはすべてのトレースの要求に `503`(`Retry-After: 30`)を答えます。コンソールで値を保存します。
+- **Compose の api の行と values の値は消しません。** このリリースの api は読みませんが、戻すと以前の api が読みます。戻す前にコンソールで変えた値があれば、その値を env(Helm は values)に書き戻します。
+- **api は web より先か同時に更新します。** 新しい web は以前の api がこれらのキーなしで答えても他の実行設定を表示・保存しますが、六つの欄は api を更新してから表示されます。
+
 <a id="slack-기다림-둘과-패키지-나이를-실행-설정으로-옮기는-릴리스" />
 #### Slack の待ち二つとパッケージの日数を実行設定へ移すリリース
 
@@ -181,6 +191,24 @@ SDK を上げるリリースでは、イメージが載せるランタイムの�
 - **release の compose ファイルは migrate に三つを渡します。** 自前の Compose ファイルで migrate を起動するインストールは、migrate の `environment` に三つを `SLACK_ROLE_INPUT_HOLD_SEC: ${SLACK_ROLE_INPUT_HOLD_SEC:-}` の形で足します。抜けると既定値で動きます。Kubernetes では chart が二つの待ちを `slack.extraEnv`・`config.limits`（入力の待ちはその次に `slack.inputHoldSec`）の順で、パッケージの日数を `api.extraEnv`・`config.limits` の順で選び、migrate Job に渡します。`slack.inputHoldSec` の既定は空になりました。
 - **Compose の slack・api の行と values の値は消しません。** このリリースの role は読みませんが、戻すと前の role が読みます。戻す前にコンソールで変えた値があれば、その値を env（Helm は values）に書き戻します。
 - **api を web より先に、または同時に上げます。** 新しい web は前の api がこれらのキーなしで答えてもほかの実行設定を表示・保存しますが、三つの欄は api を上げたあとに現れます。
+
+<a id="egress-proxy가-자기-패키지-다운로드-주소-목록을-버리는-릴리스" />
+#### egress proxy が自分のパッケージのダウンロード先一覧を捨てるリリース
+
+このリリースの egress proxy は `EGRESS_PACKAGES_REDIRECT_ALLOWLIST` を読みません。レジストリの redirect と Git LFS オブジェクトは、API が packages・リポジトリ grant ごとに載せる実行設定「パッケージのダウンロード先」(`packages_redirect_hosts`)にだけ追跡します。一覧を載せない grant ではどこにも追跡しません。migrate もこの env をもう移しません。migration はありません。
+
+- **`v0.6.13` より前の版から直接上げると古い値は移りません。** 上げたあとコンソールでホストを保存します。保存するまで redirect するレジストリと LFS オブジェクトは `502` です。
+- **api を egress proxy より先に、または同時に上げます。** `v0.6.13` より前の api は grant に一覧を載せないため、その api につながるこのリリースの proxy はどこにも追跡しません。
+- 値が残っていると migrate のログと egress proxy の起動ログに `Ignored removed settings: EGRESS_PACKAGES_REDIRECT_ALLOWLIST` が出ます。Compose の env と Helm の `config.egress.packagesRedirectAllowlist` から消します。release の compose ファイルはこの警告のため、migrate にだけその名前をもう一版渡します。
+
+<a id="실행-설정으로-옮긴-다섯-env를-버리는-릴리스" />
+#### 実行設定に移した五つの env を捨てるリリース
+
+このリリースの migrate は `WORKER_IDLE_TIMEOUT_SEC`・`CHECKPOINT_GC_DRY_RUN`・`RECONCILER_DRY_RUN`・`SLACK_ROLE_CLOSE_LINKS`・`EXECUTION_WORKSPACE_GC_MIN_AGE_SEC` をもう移しません。五つの値は `v0.6.14` からコンソールの実行設定(「休んでいる worker」「checkpoint 整理の試し実行」「状態合わせの試し実行」「閉じたセッションの Slack スレッドの紐付け」「新しい作業領域の保護」)が決め、role はそのときからこの env を読んでいません。release の compose ファイルと chart は scheduler・maintenance・slack と checkpoint GC の CronJob にこの名前をもう渡しません。migration はありません。
+
+- **`v0.6.14` より前の版から直接上げると古い値は移りません。** 代わりに既定値(1800 秒、オフ、オフ、オン、3600 秒)で動きます。上げたあとコンソールで保存します。
+- 値が残っていると migrate のログに `Ignored removed settings: <名前>` が出ます。Compose の env と Helm の `worker.idleTimeoutSeconds`・`worker.workspace.gcMinAgeSec`・`checkpointGc.dryRun`、そして `extraEnv`・`config.limits` に書いた同じ名前から消します。release の compose ファイルと chart はこの警告のため、migrate にだけその名前をもう一版渡します。compose はこれまでどおり `RECONCILER_DRY_RUN` を渡しません。
+- 自分の Compose ファイルで role を起動するインストールは、scheduler・maintenance・slack のその行を消します。残しても読むところはありません。
 
 <a id="v0614로-올릴-때" />
 ### `v0.6.14` へ上げるとき
@@ -207,16 +235,6 @@ SDK を上げるリリースでは、イメージが載せるランタイムの�
 - Helm の `checkpointGc.dryRun` と `worker.workspace.gcMinAgeSec` の既定は空になりました。書いておいた値は migrate Job と、戻すときのために CronJob と scheduler にもそのまま渡ります。
 - **Compose の role の行と values の値は消しません。** このリリースの role は読みませんが、戻すと以前の role が読みます。戻す前にコンソールで変えた値があれば、その値を env(Helm は values)に書き戻します。
 - **api は web より先か同時に更新します。** 新しい web は以前の api がこれらのキーなしで答えても他の実行設定を表示・保存しますが、四つの欄は api を更新してから表示されます。
-
-<a id="이벤트-다시-보내기와-트레이스-크기를-실행-설정으로-옮기는-릴리스" />
-#### イベントの再送とトレースの大きさを実行設定へ移すリリース
-
-このリリースから、次の六つはインストール設定(コンソールの実行設定)が決めます。既定は以前の api が使っていた保護の値をそのまま移したもので、範囲の上端はこのリリースで新しくできました。「イベントの再送のまとまり」`event_replay_batch_bytes`(1–16777216 bytes、既定 1048576)、「トレースの内容」`trace_content_mode`(`full`・`metadata`、既定 `full`)、「トレースの内容一つの大きさ」`trace_content_bytes`(1–1048576、既定 32768)、「トレースの要求一つの大きさ」`trace_ingest_request_bytes`(1–67108864、既定 4194304)、「worker 一つの 1 分のトレース」`trace_ingest_bytes_per_minute`(1–1073741824、既定 33554432)、「トレース一つの大きさ」`trace_bytes_per_trace`(1–1073741824、既定 20971520)。migrate が `SSE_REPLAY_MAX_BYTES`・`TRACE_CONTENT_MODE`・`TRACE_CONTENT_MAX_BYTES`・`TRACE_INGEST_MAX_REQUEST_BYTES`・`TRACE_INGEST_MAX_BYTES_PER_MIN`・`TRACE_MAX_BYTES_PER_TRACE` を一度読み、保存値がないときだけ移します。api はストリームを開くたび、ingest の要求のたび、worker に claim と next-input の答えを渡すたびに設定を読み、以前の env は読みません。`OTEL_*`・`TRACE_INGEST_URL`・`TRACE_INGEST_PORT`・テナントのキーは env のままです。migration はありません。
-
-- **更新時に別途することはありません。** リリースの compose ファイルが migrate に五つの `TRACE_*` を渡します。自前の Compose ファイルで migrate を起動するインストールは、migrate の `environment` にこの五つを `TRACE_CONTENT_MODE: ${TRACE_CONTENT_MODE:-}` の形で足します。足さないと既定値で動きます。特に `TRACE_CONTENT_MODE=metadata` を足し忘れると内容が collector に送られるので、行を足して migrate をもう一度実行するか、コンソールでメタデータだけを保存します。compose は api に `SSE_REPLAY_MAX_BYTES` を渡したことがないので、migrate にも渡しません。override ファイルで api に入れていたなら、コンソールで保存します。Kubernetes では chart が六つを `api.extraEnv`・`config.limits` の順で選んで migrate Job に渡します。
-- 更新後、migrate ログに `<名前> was carried into Settings > Workspace > Execution settings and is no longer read; remove it` が出れば移されています。以前の api が拒んでいた値や上の範囲外の値(以前の api が上端なしで受けていた値を含む)は移さずにキーをブロックし、既定値には戻しません。ブロック中、イベントの再送のまとまりは新しいイベントストリームに再試行できる `503` を答え、トレースの内容の二つは内容を載せず(`metadata`)、ingest の大きさの三つはすべてのトレースの要求に `503`(`Retry-After: 30`)を答えます。コンソールで値を保存します。
-- **Compose の api の行と values の値は消しません。** このリリースの api は読みませんが、戻すと以前の api が読みます。戻す前にコンソールで変えた値があれば、その値を env(Helm は values)に書き戻します。
-- **api は web より先か同時に更新します。** 新しい web は以前の api がこれらのキーなしで答えても他の実行設定を表示・保存しますが、六つの欄は api を更新してから表示されます。
 
 <a id="v0613으로-올릴-때" />
 ### `v0.6.13` へ上げるとき

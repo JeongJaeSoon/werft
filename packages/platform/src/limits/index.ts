@@ -36,6 +36,7 @@ export {
   hasListPrice,
   type ModelBilling,
   type ModelBillingBasis,
+  type ModelRateBook,
   modelBillingOf,
   modelBillingRefusal,
   operatorUnmetered,
@@ -44,7 +45,9 @@ export {
   type ProviderUsage,
   paidModelsZeroed,
   priceJudgmentUsage,
+  priceVersionOf,
   storedModelBillings,
+  storedModelRates,
 } from "./model-prices.ts";
 export type { BudgetAmount } from "./ports/budget-ledger.ts";
 export type { LimitsReader } from "./ports/limits-reader.ts";

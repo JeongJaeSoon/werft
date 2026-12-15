@@ -725,3 +725,73 @@ describe("conversationRead: properties", () => {
     ]);
   });
 });
+
+describe("conversationRepositories: what a turn may read, with no token", () => {
+  const listed = (h: ReturnType<typeof harness>) =>
+    h.gate.conversationRepositories({ workspaceId: WORKSPACE, agentId: AGENT });
+
+  test("lists the agent's repositories that the workspace's and the catalog hold, and asks for no token", async () => {
+    const h = harness({
+      context: {
+        // `docs` is outside the workspace's; the catalog lacks `gone`.
+        settings: row({ repositories: ["app", "docs", "gone", "ghes"] }),
+        repositoryCeiling: {
+          repository_ids: ["app", "gone", "ghes"],
+          github_app_repositories: "listed",
+        },
+      },
+    });
+    expect(await listed(h)).toEqual({
+      repositories: [
+        { id: "app", repo: { owner: "acme", name: "app" }, branch: "main" },
+        { id: "ghes", repo: { owner: "acme", name: "app" }, branch: "main" },
+      ],
+      ci: true,
+    });
+    expect(h.author.issued).toEqual([]);
+    expect(h.ghes.issued).toEqual([]);
+    expect(h.receipts).toEqual([]);
+  });
+
+  test("a CI read is on only while the agent's workflows and the workspace's both are", async () => {
+    expect(
+      (
+        await listed(
+          harness({
+            context: {
+              settings: row({ features: { ...GITHUB_FEATURES_NONE } }),
+            },
+          }),
+        )
+      ).ci,
+    ).toBe(false);
+    expect(
+      (
+        await listed(
+          harness({ context: { ceiling: { ...ALL_ON, workflows: false } } }),
+        )
+      ).ci,
+    ).toBe(false);
+  });
+
+  test("an agent with neither a settings row nor a pin may read nothing", async () => {
+    expect(await listed(harness({ context: { settings: null } }))).toEqual({
+      repositories: [],
+      ci: false,
+    });
+  });
+
+  test("it refuses as a read does: GitHub off, settings this image cannot read, an agent not found", async () => {
+    expect(
+      await refusal(listed(harness({ context: { githubEnabled: false } }))),
+    ).toBe("github_disabled");
+    expect(
+      await refusal(
+        listed(harness({ context: { settings: row({ features: "broken" }) } })),
+      ),
+    ).toBe("github_settings_unsupported");
+    const gone = harness();
+    gone.state.found = false;
+    await expect(listed(gone)).rejects.toBeInstanceOf(GitHubUnavailableError);
+  });
+});

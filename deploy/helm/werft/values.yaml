@@ -201,7 +201,9 @@ config:
     # separated names or IPs, no port. Each name must resolve from the api
     # Pod: while one does not, those connections' calls are refused.
     privateDenyHosts: ""
-    # Public hosts the packages route follows a registry's redirect to.
+    # Read by nothing now: the packages redirect hosts are kept in the
+    # console's Execution settings. Handed to the migrate Job one release
+    # more so it names the value as ignored; remove it.
     packagesRedirectAllowlist: ""
 
 api:
@@ -400,9 +402,8 @@ checkpointGc:
   enabled: true
   schedule: "0 4 * * 0"
   # Whether a run only counts is the owner's, in Settings > Workspace >
-  # Execution settings. One still set here goes to the migrate Job, which
-  # carries it in while that setting has nothing saved, and to the CronJob
-  # for a rollback to the release before; this release's job does not read it.
+  # Execution settings. Read and carried no more: one still set here goes
+  # only to the migrate Job, which names it as ignored. Remove it.
   dryRun: null
   resources:
     requests: {cpu: 100m, memory: 256Mi}
@@ -457,10 +458,8 @@ worker:
   # (apps/docs/content/docs/run-server/self-hosting/capacity.mdx).
   memoryMb: 4608
   # How long a worker with no input stays up is the owner's, in Settings >
-  # Workspace > Execution settings. One still set here goes to the migrate
-  # Job, which carries it in while that setting has nothing saved, and to
-  # the scheduler for a rollback to the release before; this release's
-  # scheduler does not read it.
+  # Workspace > Execution settings. Read and carried no more: one still set
+  # here goes only to the migrate Job, which names it as ignored. Remove it.
   idleTimeoutSeconds: null
   # Node disk a worker may use outside its PVC (mostly its log), request
   # and limit both; past it the kubelet evicts the Pod.
@@ -468,10 +467,9 @@ worker:
   workspace:
     quotaMb: 4096
     # How old an unowned workspace must be before it is reclaimed is the
-    # owner's, in Settings > Workspace > Execution settings. One still set
-    # here goes to the migrate Job, which carries it in while that setting
-    # has nothing saved, and to the scheduler for a rollback to the release
-    # before; this release's scheduler does not read it.
+    # owner's, in Settings > Workspace > Execution settings. Read and carried
+    # no more: one still set here goes only to the migrate Job, which names
+    # it as ignored. Remove it.
     gcMinAgeSec: null
     # Declares that storage hard-enforces the requested bytes for every workspace
     # PVC in this installation, including existing PVCs. With an empty storageClass,

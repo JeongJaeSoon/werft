@@ -542,7 +542,11 @@ describe("an operator's conversation turn", () => {
     const h = operatorHarness({ realTime: true, decided: true });
     expect(await h.turns.nextTurn({ runtimeId, waitMs: 0 })).toBeNull();
     const running = h.operator.run(h.request);
-    const turn = await h.turns.nextTurn({ runtimeId, waitMs: 2_000 });
+    const turn = await h.turns.nextTurn({
+      runtimeId,
+      waitMs: 2_000,
+      takes: ["repository_read_tools"],
+    });
     if (turn === null) throw new Error("the turn was not queued");
     expect(turn.decision_tools).toEqual([
       "reply",
@@ -550,6 +554,9 @@ describe("an operator's conversation turn", () => {
       "spawn_task",
       "no_reply",
     ]);
+    // Not the agent's own turn: no repository read tool, whatever its
+    // runtime takes.
+    expect(turn).not.toHaveProperty("repository_read_tools");
     const result = {
       outcome: "completed",
       text: "",

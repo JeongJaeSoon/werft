@@ -995,18 +995,16 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     }
   });
 
-  test("migrate carries the GC age and the switches; the roles keep their lines for a rollback", () => {
+  test("the GC age, the switches and the worker idle time reach migrate alone, to be named as ignored; no role is handed them", () => {
     const services = layeredServices<ComposeService>(LOCAL_LAYERS);
-    for (const [role, key, old] of [
-      ["scheduler", "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC", "3600"],
-      ["maintenance", "CHECKPOINT_GC_DRY_RUN", "false"],
-      ["slack", "SLACK_ROLE_CLOSE_LINKS", "true"],
-      ["slack", "SLACK_ROLE_INPUT_HOLD_SEC", "3600"],
-      ["slack", "SLACK_ROLE_TASK_REPLY_WAIT_SEC", "30"],
-      ["api", "PACKAGES_MIN_RELEASE_AGE_DAYS", "7"],
+    for (const [role, key] of [
+      ["scheduler", "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC"],
+      ["scheduler", "WORKER_IDLE_TIMEOUT_SEC"],
+      ["maintenance", "CHECKPOINT_GC_DRY_RUN"],
+      ["slack", "SLACK_ROLE_CLOSE_LINKS"],
     ] as const) {
       expect(services.migrate?.environment?.[key]).toBe(`\${${key}:-}`);
-      expect(services[role]?.environment?.[key]).toBe(`\${${key}:-${old}}`);
+      expect(services[role]?.environment).not.toHaveProperty(key);
     }
     // No compose service ever handed the reconciler a dry run, so an env
     // file's value is no setting anyone made.
@@ -1015,14 +1013,23 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     );
   });
 
-  test("migrate carries the packages redirect hosts as the proxy reads them", () => {
+  test("migrate carries the Slack waits and the package age; the roles keep their lines for a rollback", () => {
     const services = layeredServices<ComposeService>(LOCAL_LAYERS);
-    const proxy = services["egress-proxy"];
+    for (const [role, key, old] of [
+      ["slack", "SLACK_ROLE_INPUT_HOLD_SEC", "3600"],
+      ["slack", "SLACK_ROLE_TASK_REPLY_WAIT_SEC", "30"],
+      ["api", "PACKAGES_MIN_RELEASE_AGE_DAYS", "7"],
+    ] as const) {
+      expect(services.migrate?.environment?.[key]).toBe(`\${${key}:-}`);
+      expect(services[role]?.environment?.[key]).toBe(`\${${key}:-${old}}`);
+    }
+  });
+
+  test("the packages redirect hosts reach migrate alone, to be named as ignored; the proxy is handed none", () => {
+    const services = layeredServices<ComposeService>(LOCAL_LAYERS);
     const key = "EGRESS_PACKAGES_REDIRECT_ALLOWLIST";
-    expect(proxy?.environment?.[key]).toBe(`\${${key}:-}`);
-    expect(services.migrate?.environment?.[key]).toBe(
-      proxy?.environment?.[key],
-    );
+    expect(services["egress-proxy"]?.environment).not.toHaveProperty(key);
+    expect(services.migrate?.environment?.[key]).toBe(`\${${key}:-}`);
   });
 
   test("migrate reads the trace collector's address as the api does, and none of its other trace settings", () => {

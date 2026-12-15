@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import type { InstallationConfig } from "@werft-ai/contracts";
+import type {
+  InstallationConfig,
+  InstallationConfigKey,
+} from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   executionLimitsEn,
@@ -1965,7 +1968,11 @@ describe("limitValueOf", () => {
       INSTALLATION_CONFIG,
       INSTALLATION_CONFIG_KEYS,
       installationConfigEnvOf,
+      installationConfigRemovedEnvOf,
     } = await import("@werft-ai/contracts");
+    // A row blocked by a carry still names its variable, carried or no more.
+    const nameOf = (key: InstallationConfigKey) =>
+      installationConfigEnvOf(key) ?? installationConfigRemovedEnvOf(key);
     expect(
       [
         ...NUMBER_LIMITS.map((limit) => limit.key),
@@ -2035,7 +2042,8 @@ describe("limitValueOf", () => {
       ]);
     }
     const redirects = INSTALLATION_CONFIG.packages_redirect_hosts;
-    expect(REDIRECTS_ENV).toBe(redirects.env);
+    // Carried no more, but a row refused before still names it.
+    expect(REDIRECTS_ENV).toBe(redirects.removedEnv);
     for (const probe of [
       ["a.example:443", "[fd00::1]:8443", "10.0.0.5:1"],
       ["a.example"],
@@ -2054,9 +2062,7 @@ describe("limitValueOf", () => {
     }
     for (const limit of NUMBER_LIMITS) {
       const rule = INSTALLATION_CONFIG[limit.key];
-      expect<string | undefined>(limit.env).toBe(
-        installationConfigEnvOf(limit.key),
-      );
+      expect<string | undefined>(limit.env).toBe(nameOf(limit.key));
       const probes = [
         limit.min - 1,
         limit.min,
@@ -2077,9 +2083,7 @@ describe("limitValueOf", () => {
       }
     }
     for (const setting of SWITCH_SETTINGS) {
-      expect<string | undefined>(setting.env).toBe(
-        installationConfigEnvOf(setting.key),
-      );
+      expect<string | undefined>(setting.env).toBe(nameOf(setting.key));
       const rule = INSTALLATION_CONFIG[setting.key].schema;
       expect([true, false].map((on) => rule.safeParse(on).success)).toEqual([
         true,

@@ -102,7 +102,7 @@ CONNECT 터널은 TLS만 허용한다. proxy는 `200 Connection Established` 뒤
 
 요청은 attempt마다 발급된 `wek_` 접두사 token을 `Authorization: Bearer`, URL userinfo(Basic), 또는 경로 세그먼트 `/packages/<registry>/_token/<token>/<경로>`(Go용, proxy가 제거 후 전송·로그 미기록) 중 하나로 싣는다(헤더와 경로 동시 전달 시 `401`). API가 grant에 레지스트리 주소를 공개로 표시하므로 proxy는 `EGRESS_CREDENTIAL_ALLOWLIST`를 보지 않고 그 주소 하나를 공개 규칙으로 판정한다(사설 주소로 풀리면 `403 egress denied`). 이 표시를 모르는 옛 proxy만 그 목록([설정표](/run-server/self-hosting/reference/configuration#schedulerworker-컨테이너egress-설정))을 따른다(미등록 시 `403 egress denied`). 에이전트별 스위치는 접근 탭의 '패키지 레지스트리'(`PATCH /v1/agents/{id}`의 `packages_enabled`, 새 에이전트 기본 꺼짐)로 끈다. 스위치 변경은 `update_agent` receipt(`packages_enabled`, `packages_enabled_before`)에 남는다.
 
-레지스트리 redirect는 `packages` route와 저장소 route의 Git LFS 객체(예: `github-cloud.githubusercontent.com:443`)에 한해 설치 설정 [패키지 다운로드 주소](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)의 공인 `host:port`로 최대 `5`회까지 자격 증명 없이 서버 측에서 따라간다(초과·목록 외·사설 주소·비HTTP·userinfo 포함 시 `502`, `304`는 그대로 전달). API가 이 목록을 grant마다 실어 보낸다. 이 설정을 모르는 API에 붙은 proxy만 `EGRESS_PACKAGES_REDIRECT_ALLOWLIST`를 따르고, 그 env 목록의 호스트가 forward 목록과 겹치면 기동을 거부한다.
+레지스트리 redirect는 `packages` route와 저장소 route의 Git LFS 객체(예: `github-cloud.githubusercontent.com:443`)에 한해 설치 설정 [패키지 다운로드 주소](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)의 공인 `host:port`로 최대 `5`회까지 자격 증명 없이 서버 측에서 따라간다(초과·목록 외·사설 주소·비HTTP·userinfo 포함 시 `502`, `304`는 그대로 전달). API가 이 목록을 grant마다 실어 보낸다. proxy는 자기 목록이 없어, 목록을 싣지 않는 grant로는 아무 데도 따라가지 않는다.
 
 스위치가 꺼졌거나 에이전트가 멈춤·삭제되었거나 에이전트 없는 세션이면 authorizer가 `packages_off`로 거절하고(`x-werft-refusal` 헤더 포함), proxy는 `Credential route packages off` 로그(`registry`, `agent_id`, `cause`: `switched_off`·`agent_paused`·`agent_deleted`·`no_agent`)를 남긴다(receipt 미생성, API 로그 `Egress authorization refused`에 기록).
 
@@ -155,7 +155,7 @@ credential route에서 자리를 기다리는 요청은 엔진이 `60`초 안에
 ### 로그와 이벤트의 가림
 
 - **이벤트와 승인 요청**: worker는 tool event와 승인 요청의 `input`에서 `authorization`·`cookie`·`secret`·`password`·`api_key` 등 민감 키 값과 `Bearer …`·`sk-ant-…` 패턴을 `[REDACTED]`로 가린다(`api_key=값`은 끝이 분명하면 값만, 아니면 문자열 전체 가림; 승인 판단을 위해 파일 경로는 유지). worker가 보유한 비밀(launch nonce, session credential, egress token)도 원문 그대로 찾아 `<redacted>`로 치환한다(base64 재인코딩 값은 미차단).
-- **프로세스 로그**: API·worker·egress proxy의 stdout 로그는 `authorization`·`token`·`secret`·`password`·`credential`·`api_key` 값, `Bearer …`·`sk-…`·`gh?_…`·`AKIA…` 패턴, `token=` 포함 문자열을 `[REDACTED]`로 가리고, URL 로그인(`https://user:pass@host`)은 자격 부분만 가린다(여러 줄은 줄 단위 가림 후 병합; 로그 전용이며 저장 이벤트에는 미적용).
+- **프로세스 로그**: API·worker·egress proxy의 stdout 로그는 `authorization`·`token`·`secret`·`password`·`credential`·`api_key` 값, `Bearer …`·`sk-…`·`gh?_…`·`AKIA…` 패턴, `token=…` 포함 문자열을 `[REDACTED]`로 가리고, URL 로그인(`https://user:pass@host`)은 자격 부분만 가린다(여러 줄은 줄 단위 가림 후 병합; 로그 전용이며 저장 이벤트에는 미적용).
 
 ### GitHub Packages(사설 npm·gem)
 

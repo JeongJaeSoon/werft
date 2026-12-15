@@ -1,4 +1,5 @@
 {
+  "/integrations/slack-console": "/integrations/slack",
   "/approvals/receipt": "/approvals/request#receipts",
   "/getting-started/client": {
     "to": "/sdk",
