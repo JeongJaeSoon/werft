@@ -5,7 +5,11 @@ import {
   type AuthorizationPolicy,
   callerFor,
 } from "../access-control/policy.ts";
-import { answerOf, type OutcomeRow } from "../testing/store-outcomes.ts";
+import {
+  answerOf,
+  type OutcomeRow,
+  outsideTypeRows,
+} from "../testing/store-outcomes.ts";
 import {
   createEgressAllowRequestService,
   type EgressAllowRequestService,
@@ -150,27 +154,17 @@ const ROWS: OutcomeRow<Method>[] = [
       ["returnOpen", { outcome, returned: 3 }, { returned: 3 }],
     ],
   ),
-  // Refusal kinds outside a write's result type: each goes the success way.
-  ...(
-    ["not_found", "closed", "actor_inactive", "requesters_archived"] as const
-  ).map(
-    (outcome): OutcomeRow<Method> => [
-      "create",
-      { outcome, request: REQUEST },
-      { outcome, request: REQUEST },
-    ],
-  ),
-  ...(["already_allowed", "not_denied"] as const).map(
-    (outcome): OutcomeRow<Method> => [
-      "allow",
-      { outcome, request: REQUEST },
-      REQUEST,
-    ],
-  ),
 ];
 
+// Refusal kinds outside a write's result type: before the shared table they
+// went the success way.
+const OUTSIDE = outsideTypeRows(ROWS, {
+  create: ["not_found", "closed", "actor_inactive", "requesters_archived"],
+  allow: ["already_allowed", "not_denied"],
+});
+
 describe("each store outcome keeps its code, words, status and answer byte for byte", () => {
-  for (const [method, result, expected] of ROWS) {
+  for (const [method, result, expected] of [...ROWS, ...OUTSIDE]) {
     test(`${method} → ${result.outcome}`, async () => {
       const service = serviceAnswering(method, result);
       expect(await answerOf(() => RUN[method](service))).toEqual(expected);
