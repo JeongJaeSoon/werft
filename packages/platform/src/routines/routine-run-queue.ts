@@ -28,6 +28,8 @@ export type RoutineRunTry = {
   /** Why it ended with no decision, the turn's word or else the line's. */
   endReason: string | null;
   choice: RoutineRunChoice | null;
+  /** When the pass decided it, at the front of its line; null before. */
+  decidedAt: number | null;
   /** What came of the choice; null until it is done. */
   effect: string | null;
 };

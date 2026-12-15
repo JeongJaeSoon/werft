@@ -72,12 +72,17 @@ export function createPostgresRoutineRunTurns(
         end_reason: string | null;
         decision: string | null;
         routed_session_id: string | null;
+        decided_at: number | null;
         task_effect: string | null;
       }>(
         await db.execute(sql`
           SELECT q.turn_id::text AS turn_id, q.attempt, q.state AS queue_state,
             t.state, coalesce(t.end_reason, q.outcome->>'reason') AS end_reason,
             t.decision, t.routed_session_id::text AS routed_session_id,
+            -- decide stamps ended_at as the run decides at the front.
+            CASE WHEN t.state = 'decided'
+              THEN (extract(epoch FROM t.ended_at) * 1000)::float8
+            END AS decided_at,
             t.task_effect
           FROM conversation_turn_queue q
           JOIN conversation_turns t ON t.id = q.turn_id
@@ -93,6 +98,7 @@ export function createPostgresRoutineRunTurns(
         queued: row.queue_state === "queued",
         endReason: row.end_reason,
         choice: choiceOf(row.decision, row.routed_session_id),
+        decidedAt: row.decided_at === null ? null : Number(row.decided_at),
         effect: row.task_effect,
       };
     },

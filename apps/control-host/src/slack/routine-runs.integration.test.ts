@@ -1447,6 +1447,70 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
     expect(await missesOf(routine.id)).toBe(0);
   });
 
+  test("C9: a person's message that took the run's link after the run chose to open its task, whose session never came: the run waits ten minutes from its decision at the front, then is skipped as server_down once with its try settled, the misses stay, one grey line goes in its thread, and the next time opens its own run", async () => {
+    const fixture = await agentInSlack();
+    await db.execute(
+      sql`UPDATE users SET locale = 'en' WHERE id = ${fixture.ownerId}::uuid`,
+    );
+    const routine = await routineOf(fixture);
+    const { ts, turnId } = await decidedToOpen(fixture, routine.id);
+    const runId = await runIdOf(routine.id);
+    // The person's opening took the link, as a claim does, and gave out
+    // before it made a session.
+    await db.execute(sql`
+      UPDATE session_links
+      SET opened_by_ts = ${`${Number(ts.split(".")[0]) + 5}.000300`}
+      WHERE surface_ref = ${formatSurfaceRef(CHANNEL, ts)}`);
+    expect(await pass()).toEqual(NOTHING);
+    const decidedAgo = (minutes: number) =>
+      db.execute(sql`
+        UPDATE conversation_turns
+        SET ended_at = now() - ${minutes}::int * interval '1 minute'
+        WHERE id = ${turnId}::uuid`);
+    await decidedAgo(9);
+    expect(await pass()).toEqual(NOTHING);
+    expect((await runsOf(routine.id)).map((run) => run.state)).toEqual([
+      "open",
+    ]);
+
+    await decidedAgo(11);
+    expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
+    expect(await pass()).toEqual(NOTHING);
+    expect(
+      await rows(sql`
+        SELECT r.state, r.reason, r.missed_count AS missed,
+          u.consecutive_misses AS misses
+        FROM routine_runs r JOIN routines u ON u.id = r.routine_id
+        WHERE r.id = ${runId}::uuid`),
+    ).toEqual([
+      { state: "skipped", reason: "server_down", missed: 1, misses: 0 },
+    ]);
+    expect(await triesOf(runId)).toMatchObject([
+      { decision: "spawn_task", effect: "failed", line: "ended" },
+    ]);
+    expect(await sessionsOf(fixture)).toEqual([]);
+    await sendOutbox();
+    const under = slack.messages.filter((message) => message.threadTs === ts);
+    expect(under.length).toBe(1);
+    expect(under[0]?.text).toContain(
+      routineNoticeText("en", {
+        kind: "server_down",
+        name: "Monday pull requests",
+        count: 1,
+      }),
+    );
+
+    await dueAgain(routine.id);
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1 });
+    expect(
+      (await runsOf(routine.id)).map((run) => [run.state, run.reason]),
+    ).toEqual([
+      ["skipped", "server_down"],
+      ["open", null],
+    ]);
+    expect(await missesOf(routine.id)).toBe(0);
+  });
+
   test("a run's choice to open a task turns into a hand-over only while it is a routine's, decided, and nothing came of it; every other turn stays as it was", async () => {
     const fixture = await agentInSlack();
     const routine = await routineOf(fixture);

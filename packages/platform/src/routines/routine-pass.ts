@@ -367,13 +367,8 @@ export async function runRoutinePass(
         last.endReason === "stale" ? "stale" : "not_taken",
       );
     };
-    let next = routineRunNext(
-      last,
-      now() < run.scheduledAt + ROUTINE_RUN_GRACE_MS,
-    );
-    if (next.do === "failed") return failOpen(next.reason);
-    if (next.do === "server_down") {
-      await closeEnded();
+    // Not the routine's doing: one grey line, and no miss counted.
+    const skipAsDown = async () => {
       await deps.serverDown(open, place, notice.ts);
       await deps.store.skipRun(run.id);
       result.skipped += 1;
@@ -382,7 +377,15 @@ export async function runRoutinePass(
         run_id: run.id,
         reason: "server_down",
       });
-      return;
+    };
+    let next = routineRunNext(
+      last,
+      now() < run.scheduledAt + ROUTINE_RUN_GRACE_MS,
+    );
+    if (next.do === "failed") return failOpen(next.reason);
+    if (next.do === "server_down") {
+      await closeEnded();
+      return skipAsDown();
     }
     if (next.do === "queue") {
       await closeEnded();
@@ -465,7 +468,16 @@ export async function runRoutinePass(
       // task, on the path a message takes with no line: as at the front, the
       // run hands its input to the task opened there, or waits for it.
       const handed = routineRunChoice(link, read.sessionId, notice.ts);
-      if (handed === "wait") return;
+      if (handed === "wait") {
+        // That message's opening gave out before its session: the run waits
+        // as long as a run may be late, then is the server's down time.
+        const { decidedAt } = next.try;
+        if (decidedAt !== null && now() >= decidedAt + ROUTINE_RUN_GRACE_MS) {
+          await skipAsDown();
+          await deps.turns.settle(turnId, "failed");
+        }
+        return;
+      }
       if (handed.kind === "route") {
         if (!(await deps.turns.reroute(turnId, handed.sessionId))) return;
         choice = handed;
@@ -524,6 +536,12 @@ export async function runRoutinePass(
       if (!(error instanceof SessionServiceError)) throw error;
       // What waiting may clear is tried again by the next pass.
       if (RETRYABLE_SESSION_CODES.has(error.code)) return;
+      // Another's message took the link and opened its session under the
+      // link's key first: the next pass reads the thread again and hands the
+      // run's input to that session.
+      if (choice.kind === "spawn" && error.code === "IDEMPOTENCY_CONFLICT") {
+        return;
+      }
       if (link !== null) await deps.dropUnopenedLink(link);
       await deps.turns.settle(turnId, "refused");
       return fail(run, error.code);

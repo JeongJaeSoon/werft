@@ -37,6 +37,7 @@ import {
   routineRunNext,
 } from "./routine-run-queue.ts";
 import {
+  parseRoutineLocalDate,
   parseRoutineLocalTime,
   parseRoutineTimeZone,
 } from "./routine-schedule.ts";
@@ -192,6 +193,7 @@ describe("routineRunNext", () => {
     queued: true,
     endReason: null,
     choice: null,
+    decidedAt: null,
     effect: null,
     ...over,
   });
@@ -527,6 +529,8 @@ function stage(
         if (run === undefined || run.state !== "open") throw new Error("run");
         run.state = state;
         run.endedAt = world.nowMs;
+        routine.consecutiveMisses =
+          state === "ended" ? 0 : routine.consecutiveMisses + 1;
         return { ...run };
       },
     },
@@ -560,6 +564,7 @@ function stage(
           queued: true,
           endReason: null,
           choice: null,
+          decidedAt: null,
           effect: null,
         });
       },
@@ -570,7 +575,7 @@ function stage(
       decide: async (turnId, choice) => {
         const at = tryOf(turnId);
         if (at.state !== "running") return false;
-        Object.assign(at, { state: "decided", choice });
+        Object.assign(at, { state: "decided", choice, decidedAt: world.nowMs });
         return true;
       },
       reroute: async (turnId, sessionId) => {
@@ -1053,6 +1058,140 @@ describe("runRoutinePass", () => {
     expect(world.tries).toMatchObject([
       { choice: { kind: "route", sessionId: theirs }, effect: "routed" },
     ]);
+  });
+
+  test("N2: a person's message that took the run's link and opened its session after the run last read the thread, before the run's own opening: the service answers IDEMPOTENCY_CONFLICT, the run stays open with its turn unsettled and its link kept, and the next pass hands its words to that session as the routine's turn; the run ends, not failed, and the misses start over", async () => {
+    const theirs = crypto.randomUUID();
+    const { world, pass } = stage({
+      routine: { consecutiveMisses: 2 },
+      open: (_caller, link) => {
+        Object.assign(link, {
+          openedByTs: "1792800000.000300",
+          sessionId: theirs,
+        });
+        throw new SessionServiceError("IDEMPOTENCY_CONFLICT", "taken");
+      },
+    });
+    world.sessionTokens.set(theirs, 40);
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1 });
+    expect(world.runs.map((r) => [r.state, r.sessionId])).toEqual([
+      ["open", null],
+    ]);
+    expect(world.tries).toMatchObject([
+      { state: "decided", choice: { kind: "spawn" }, effect: null },
+    ]);
+    expect(world.dropped).toEqual([]);
+    expect(world.links.map((l) => [l.openedByTs, l.sessionId])).toEqual([
+      ["1792800000.000300", theirs],
+    ]);
+
+    expect(await pass()).toEqual({ ...NOTHING, started: 1 });
+    expect(world.opened.length).toBe(1);
+    const [run] = world.runs;
+    expect(world.appended).toEqual([
+      [
+        theirs,
+        run?.id ?? "",
+        `${ROUTINE_RUN_FIRST_LINE}\n\n${world.routine.instructions}`,
+      ],
+    ]);
+    expect(world.tries).toMatchObject([
+      {
+        state: "decided",
+        choice: { kind: "route", sessionId: theirs },
+        effect: "routed",
+      },
+    ]);
+    expect(run).toMatchObject({ state: "open", sessionId: theirs });
+
+    world.turns = ["completed"];
+    expect(await pass()).toEqual({ ...NOTHING, ended: 1 });
+    expect(world.runs.map((r) => r.state)).toEqual(["ended"]);
+    expect(world.routine.consecutiveMisses).toBe(0);
+  });
+
+  test("N2: only the run's own opening waits out that conflict: another refusal of it, or the conflict on a turn handed to a session, still fails the run", async () => {
+    const own = stage({
+      open: () => {
+        throw new SessionServiceError("REVISION_CONFLICT", "no");
+      },
+    });
+    expect(await own.pass()).toEqual({ ...NOTHING, opened: 1, failed: 1 });
+    expect(own.world.tries).toMatchObject([{ effect: "refused" }]);
+
+    const handed = stage();
+    const theirs = crypto.randomUUID();
+    handed.world.sessionTokens.set(theirs, 0);
+    personsLink(handed.world, theirs);
+    handed.deps.threads.append = async () => {
+      throw new SessionServiceError("IDEMPOTENCY_CONFLICT", "taken");
+    };
+    expect(await handed.pass()).toEqual({ ...NOTHING, opened: 1, failed: 1 });
+    expect(handed.world.tries).toMatchObject([
+      { choice: { kind: "route", sessionId: theirs }, effect: "refused" },
+    ]);
+  });
+
+  test("C9: a person's message that took the run's link after it chose to open its task, whose session never came: the run waits ten minutes from its decision at the front, then is the server's down time, once, with one grey line under its first line, its turn settled, no session and no miss counted", async () => {
+    const { world, deps, pass } = stage({
+      routine: { consecutiveMisses: 2 },
+    });
+    takenAfterDecision(world, deps, null);
+    world.ahead = true;
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1 });
+    // At the front five minutes late: the wait is counted from there.
+    const decided = DUE + 5 * 60_000;
+    world.ahead = false;
+    world.nowMs = decided;
+    expect(await pass()).toEqual(NOTHING);
+    expect(world.tries).toMatchObject([
+      { state: "decided", decidedAt: decided },
+    ]);
+
+    world.nowMs = decided + ROUTINE_RUN_GRACE_MS - 1;
+    expect(await pass()).toEqual(NOTHING);
+    expect(world.runs.map((r) => r.state)).toEqual(["open"]);
+    expect(world.downLines).toEqual([]);
+
+    world.nowMs = decided + ROUTINE_RUN_GRACE_MS;
+    expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
+    expect(await pass()).toEqual(NOTHING);
+    const [run] = world.runs;
+    expect(run).toMatchObject({
+      state: "skipped",
+      reason: "server_down",
+      missedCount: 1,
+      sessionId: null,
+    });
+    expect(world.routine.consecutiveMisses).toBe(2);
+    expect(world.downLines).toEqual([`${run?.id} under 1792800000.000100`]);
+    expect(world.tries).toMatchObject([
+      { state: "decided", effect: "failed", queued: false },
+    ]);
+    expect(world.opened).toEqual([]);
+    expect(world.appended).toEqual([]);
+  });
+
+  test("C9: while a run waits on a person's opening that never came, its routine's next time an hour on still opens its own run", async () => {
+    const time = parseRoutineLocalTime("09:00");
+    const date = parseRoutineLocalDate("2026-12-14");
+    if (time === null || date === null) throw new Error("fixture");
+    const { world, deps, pass } = stage({
+      routine: { schedule: { kind: "every_hours", hours: 1, date, time } },
+    });
+    takenAfterDecision(world, deps, null);
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1 });
+    world.nowMs = DUE + ROUTINE_RUN_GRACE_MS;
+    expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
+
+    world.nowMs = DUE + 3_600_000;
+    world.notice = { ts: "1792803600.000100" };
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1, started: 1 });
+    expect(world.runs.map((r) => [r.state, r.reason])).toEqual([
+      ["skipped", "server_down"],
+      ["open", null],
+    ]);
+    expect(world.routine.consecutiveMisses).toBe(0);
   });
 
   test("a setting a run's session could not read leaves that run open and the other runs go on; then the pass fails on it", async () => {
