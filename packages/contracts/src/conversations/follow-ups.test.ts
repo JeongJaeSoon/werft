@@ -11,10 +11,13 @@ import {
 const takes = (args: unknown) => followUpToolArgsSchema.safeParse(args).success;
 
 describe("the follow-up tool's arguments", () => {
-  test("a follow-up from the earliest minute on with a note, or a cancel, is taken", () => {
-    expect(FOLLOW_UP_EARLIEST_MINUTES).toBe(10);
+  test("a follow-up at any positive time with a note, or a cancel, is taken", () => {
+    expect(FOLLOW_UP_EARLIEST_MINUTES).toBe(1);
     for (const args of [
       { action: "set", after_minutes: 10, note: "Is the PR merged?" },
+      { action: "set", after_minutes: 0.5, note: "n" },
+      { action: "set", after_minutes: 9, note: "n" },
+      { action: "set", after_minutes: 10.5, note: "n" },
       { action: "set", after_minutes: 60 * 24 * 30, note: "n" },
       {
         action: "set",
@@ -27,12 +30,10 @@ describe("the follow-up tool's arguments", () => {
     }
   });
 
-  test("too soon, not whole, no time a date holds, no note, a long note or another field is refused", () => {
+  test("no time after now, no time a date holds, no note, a long note or another field is refused", () => {
     for (const args of [
-      { action: "set", after_minutes: 9, note: "n" },
       { action: "set", after_minutes: 0, note: "n" },
       { action: "set", after_minutes: -10, note: "n" },
-      { action: "set", after_minutes: 10.5, note: "n" },
       { action: "set", after_minutes: Number.MAX_SAFE_INTEGER, note: "n" },
       { action: "set", after_minutes: 1.5e11, note: "n" },
       { action: "set", after_minutes: "10", note: "n" },
@@ -55,12 +56,28 @@ describe("the follow-up tool's arguments", () => {
 });
 
 describe("when a follow-up wakes", () => {
+  const now = Date.UTC(2026, 11, 15, 9);
+
   test("its time is the minutes after it was set, while a date holds it", () => {
-    const now = Date.UTC(2026, 11, 15, 9);
     expect(followUpDueAt(now, 10)?.toISOString()).toBe(
       "2026-12-15T09:10:00.000Z",
     );
     expect(followUpDueAt(now, 1.5e11)).toBeNull();
+  });
+
+  test("a time sooner than a minute is raised to one minute; a minute stays", () => {
+    expect(followUpDueAt(now, 0.5)?.toISOString()).toBe(
+      "2026-12-15T09:01:00.000Z",
+    );
+    expect(followUpDueAt(now, 0.0001)?.toISOString()).toBe(
+      "2026-12-15T09:01:00.000Z",
+    );
+    expect(followUpDueAt(now, 1)?.toISOString()).toBe(
+      "2026-12-15T09:01:00.000Z",
+    );
+    expect(followUpDueAt(now, 1.00002)?.toISOString()).toBe(
+      "2026-12-15T09:01:00.001Z",
+    );
   });
 });
 

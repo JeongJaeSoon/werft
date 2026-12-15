@@ -54,15 +54,19 @@ export const FOLLOW_UP_SET_REFUSAL_VALUES = [
 ] as const;
 export type FollowUpSetRefusal = (typeof FOLLOW_UP_SET_REFUSAL_VALUES)[number];
 
-/** The earliest a follow-up may wake, in minutes from when it is set. */
-export const FOLLOW_UP_EARLIEST_MINUTES = 10;
+/** The earliest a follow-up wakes, in minutes from when it is set. */
+export const FOLLOW_UP_EARLIEST_MINUTES = 1;
 
 /** The latest time a JavaScript Date holds, in epoch ms. */
 const LATEST_DATE_MS = 8.64e15;
 
-/** When a follow-up set at `now` wakes; null for a time no Date holds. */
+/**
+ * When a follow-up set at `now` wakes: the asked time, raised to the earliest
+ * when it is sooner. Null for a time no Date holds.
+ */
 export function followUpDueAt(now: number, afterMinutes: number): Date | null {
-  const at = now + afterMinutes * 60_000;
+  const askedMs = Math.round(afterMinutes * 60_000);
+  const at = now + Math.max(askedMs, FOLLOW_UP_EARLIEST_MINUTES * 60_000);
   return Number.isSafeInteger(at) && at <= LATEST_DATE_MS ? new Date(at) : null;
 }
 
@@ -73,10 +77,10 @@ export const followUpToolArgsSchema = z.discriminatedUnion("action", [
   z
     .object({
       action: z.literal("set"),
+      // A sooner time than the earliest is raised to it, not refused.
       after_minutes: z
         .number()
-        .int()
-        .min(FOLLOW_UP_EARLIEST_MINUTES)
+        .positive()
         .refine((minutes) => followUpDueAt(0, minutes) !== null),
       // What to look at then, in the agent's own words.
       note: z.string().trim().min(1).max(TASK_INTERPRETATION_TEXT_MAX),
