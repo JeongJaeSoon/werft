@@ -122,7 +122,24 @@ function service(
       client,
       entryRules: false,
     });
-  return { answer, calls, recorded, found, bound, revokes, moves, marks };
+  const mark = (host = "registry.example.com", client = address("10.0.3.2")) =>
+    createEgressForwardService(deps).mark({
+      tokenHash,
+      host,
+      port: 443,
+      client,
+    });
+  return {
+    answer,
+    mark,
+    calls,
+    recorded,
+    found,
+    bound,
+    revokes,
+    moves,
+    marks,
+  };
 }
 
 const STALE = {
@@ -397,6 +414,85 @@ describe("the open turn's mark that a call was let out", () => {
       expect([name, asked.marks]).toEqual([name, []]);
       expect([name, asked.calls.includes("identity")]).toEqual([name, false]);
     }
+  });
+});
+
+describe("the mark of a destination on the proxy's own lists", () => {
+  test("the open turn of the token's attempt is marked, whatever the workspace's rows say", async () => {
+    for (const finding of [
+      { outcome: "unlisted" } as const,
+      LISTED("public"),
+    ]) {
+      const { mark, calls, marks, found, bound } = service(finding);
+      expect(await mark("2001:db8::0:1")).toBe("allow");
+      expect(calls).toEqual(["find", "bind", "identity", "mark"]);
+      expect(marks).toEqual([{ sessionId: SESSION, attemptId: ATTEMPT }]);
+      expect(found).toEqual([{ host: "2001:db8::1", port: 443 }]);
+      expect(bound).toEqual(["10.0.3.2"]);
+    }
+  });
+
+  test("an attempt with no turn open is let through as the lists say", async () => {
+    const { mark } = service(LISTED("public"), {
+      mark: { mark: async () => "no_turn" },
+    });
+    expect(await mark()).toBe("allow");
+  });
+
+  test("a dead token is refused as stale on a listed destination and marks no one", async () => {
+    const dead = service({ outcome: "invalid_token" });
+    expect([await dead.mark(), dead.calls, dead.marks]).toEqual([
+      "stale",
+      ["find"],
+      [],
+    ]);
+  });
+
+  test("a token held elsewhere marks no one and is let through as the lists say", async () => {
+    for (const bindFinding of [
+      { outcome: "moved", first: address("10.0.3.2") },
+      { outcome: "gone" },
+      { outcome: "unbound" },
+    ] as const) {
+      const held = service(LISTED("public"), {}, bindFinding);
+      expect([
+        await held.mark("registry.example.com", address("10.0.9.9")),
+      ]).toEqual(["allow"]);
+      expect([
+        bindFinding.outcome,
+        held.marks,
+        held.revokes,
+        held.moves,
+      ]).toEqual([bindFinding.outcome, [], [], []]);
+    }
+    const gone = service(LISTED("public"), {
+      read: { find: async () => LISTED("public"), identity: async () => null },
+    });
+    expect([await gone.mark(), gone.marks]).toEqual(["allow", []]);
+  });
+
+  test("an attempt fenced out of its session is stale and marks nothing", async () => {
+    const fenced = service({ outcome: "stale" });
+    expect([await fenced.mark(), fenced.calls, fenced.marks]).toEqual([
+      "stale",
+      ["find"],
+      [],
+    ]);
+    const lost = service(LISTED("public"), {
+      mark: { mark: async () => "stale" },
+    });
+    expect(await lost.mark()).toBe("stale");
+  });
+
+  test("a mark that cannot be written throws", async () => {
+    const { mark } = service(LISTED("public"), {
+      mark: {
+        async mark() {
+          throw new Error("lock timeout");
+        },
+      },
+    });
+    await expect(mark()).rejects.toThrow("lock timeout");
   });
 });
 

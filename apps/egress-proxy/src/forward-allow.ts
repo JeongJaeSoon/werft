@@ -70,8 +70,19 @@ export type ForwardBindQuestion = { token: string; client: string };
  */
 export type ForwardBound = "bound" | "refused" | "revoked" | "unread";
 
+/**
+ * A destination on the proxy's own lists, marked on the asking attempt's
+ * open turn: `open` once marked, or when there is no live attempt or turn to
+ * mark; `stale` when the attempt no longer holds its session; `unread` when
+ * no answer that can be acted on came, an older API's refusal of the
+ * question among them.
+ */
+export type ForwardMarked = "open" | "stale" | "unread";
+
 export type ForwardAllow = {
   ask(question: ForwardQuestion): Promise<ForwardAnswer>;
+  /** Asked for every connection, never remembered: each turn needs its mark. */
+  mark(question: ForwardQuestion): Promise<ForwardMarked>;
   /** Asked once, never remembered: binding is the authorizer's alone. */
   bind(question: ForwardBindQuestion): Promise<ForwardBound>;
   /**
@@ -206,7 +217,10 @@ export function createForwardAllow(options: {
 
   /** One POST, tried again once only when it failed before any answer. */
   async function post(
-    question: ForwardQuestion | (ForwardBindQuestion & { start: true }),
+    question:
+      | ForwardQuestion
+      | (ForwardQuestion & { mark: true })
+      | (ForwardBindQuestion & { start: true }),
   ): Promise<Response> {
     const signal = AbortSignal.timeout(askMs);
     const send = () =>
@@ -530,8 +544,36 @@ export function createForwardAllow(options: {
     return bound;
   }
 
+  async function mark(question: ForwardQuestion): Promise<ForwardMarked> {
+    let status: number | null = null;
+    let marked: ForwardMarked = "unread";
+    try {
+      const response = await post({ ...question, mark: true });
+      status = response.status;
+      if (status === 200) {
+        const body: unknown = await response.json().catch(() => null);
+        const said = body as { decision?: unknown; reason?: unknown } | null;
+        if (said?.decision === "allow") marked = "open";
+        else if (said?.decision === "deny" && said.reason === "stale") {
+          marked = "stale";
+        }
+      } else {
+        await response.body?.cancel();
+      }
+    } catch {}
+    if (marked === "unread") {
+      logger.warn("Forward mark could not be asked", {
+        host: question.host,
+        port: question.port,
+        status,
+      });
+    }
+    return marked;
+  }
+
   return {
     ask,
+    mark,
     bind,
     judge,
     deniedNow,

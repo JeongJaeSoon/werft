@@ -49,6 +49,16 @@ export type EgressPolicy = {
 
 export type EgressResolver = (host: string) => Promise<string[]>;
 
+// libc, not node:dns: Bun's node:dns answers from c-ares, which keeps a
+// record for its TTL, and Docker's embedded DNS gives 600s, so an api, fake-git
+// or LocalStack that restarts on a new address would be dialed at its old one
+// for up to ten minutes. libc keeps no cache and asks every time (
+// packages/system/src/fresh-lookup.ts, which this image cannot import).
+export const systemResolver: EgressResolver = async (host) => {
+  const entries = await Bun.dns.lookup(host, { backend: "libc" });
+  return entries.map((entry) => entry.address);
+};
+
 /**
  * `denied` is the policy saying no. `unresolved` is an allowlisted name with
  * no answer right now — a restarting container drops out of Docker's DNS —
