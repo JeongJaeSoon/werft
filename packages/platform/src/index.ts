@@ -112,6 +112,7 @@ export * from "./conversations/mention-turn-retry-store.ts";
 export * from "./conversations/turn-lease-order.ts";
 export * from "./conversations/topic-session-checks.ts";
 export * from "./conversations/conversation-read-tools.ts";
+export * from "./conversations/conversation-repository-reads.ts";
 export * from "./conversations/ports/conversation-read-tool-store.ts";
 export * from "./conversations/judgment-batches.ts";
 export * from "./conversations/m1-judge.ts";

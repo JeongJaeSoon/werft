@@ -305,6 +305,18 @@ export interface GitHubConversationReadGate {
     permissions: GitHubPermissions;
     api: GitHubApi;
   } | null>;
+  /**
+   * What an agent's turn may read now, judged as `conversationRead` judges
+   * it and issuing no token: the agent's repositories inside the workspace's
+   * (not whether an App reaches each), and whether a CI read is on. Refuses
+   * and throws as `conversationRead` does for the agent.
+   */
+  conversationRepositories(
+    read: Pick<GitHubConversationRead, "workspaceId" | "agentId">,
+  ): Promise<{
+    repositories: { id: string; repo: RepoRef; branch: string }[];
+    ci: boolean;
+  }>;
 }
 
 export type GitHubGateReceipt = {

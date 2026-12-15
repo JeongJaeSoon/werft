@@ -8,6 +8,10 @@ import type {
   ConversationTurnId,
   ConversationTurnLeaseId,
 } from "@werft-ai/contracts";
+import type {
+  ConversationRepositoryReadTool,
+  RepositoryReadLocation,
+} from "@werft-ai/contracts/repository-reads";
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
 import type { SourceKey, SourcePlace } from "../index.ts";
 
@@ -46,6 +50,16 @@ export type ConversationToolAdmission =
   // Counted all the same: the turn ends on the server's limit.
   | { outcome: "tool_call_limit" }
   | { outcome: "thread_read_limit" };
+
+/**
+ * The agent's live binding of a turn's channel, as Slack was last heard on
+ * whether another organization shares it.
+ */
+export type ConversationChannelBinding = {
+  externalShared: boolean;
+  /** When Slack last said so; null when it never did. */
+  sharingObservedAt: Date | null;
+};
 
 /** An ended turn of the conversation, as read_turns lists it. */
 export type ConversationTurnRecord = {
@@ -101,10 +115,34 @@ export interface ConversationReadToolStore {
     turnId: ConversationTurnId;
     leaseId: ConversationTurnLeaseId;
     runtimeId: ConversationRuntimeId;
-    /** A read tool, or a decision tool, which counts the same. */
-    tool: ConversationReadTool | ConversationTurnDecision;
+    /**
+     * A read tool, a repository read tool, or a decision tool: each counts
+     * the same. Only a read tool's name is kept as what the turn read.
+     */
+    tool:
+      | ConversationReadTool
+      | ConversationRepositoryReadTool
+      | ConversationTurnDecision;
     now: Date;
   }): Promise<ConversationToolAdmission>;
+  /**
+   * The binding of a channel turn's channel as it stands now, read for every
+   * repository read. Null when the agent is not bound there: the binding is
+   * not ready (it left, or the channel is gone), revoked, off or stopped,
+   * the bot is not known to be in the channel, or the turn's install is not
+   * verified now.
+   */
+  channelBinding(
+    turn: ConversationToolTurn,
+  ): Promise<ConversationChannelBinding | null>;
+  /**
+   * Keeps a place a running turn read in a repository, before what was read
+   * is handed on; `turn_ended` keeps none.
+   */
+  recordRepositoryRead(
+    turnId: ConversationTurnId,
+    place: RepositoryReadLocation,
+  ): Promise<"recorded" | "turn_ended">;
   /**
    * Writes the turn's decision, once it was admitted and allowed: the first
    * one, while the turn runs. A message the turn read that was deleted voids it

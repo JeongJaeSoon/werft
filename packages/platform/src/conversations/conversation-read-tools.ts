@@ -13,6 +13,10 @@ import {
   conversationDecisionTools,
   type SseEvent,
 } from "@werft-ai/contracts";
+import type {
+  ConversationRepositoryRead,
+  ConversationRepositoryReadRefusal,
+} from "@werft-ai/contracts/repository-reads";
 import type { SessionViewer } from "../sessions/ports/session-share-store.ts";
 import type { SessionReader } from "../sessions/ports/session-unit-of-work.ts";
 import type {
@@ -21,6 +25,7 @@ import type {
 } from "../surface/ports/channel-member-checkable.ts";
 import { maskSecrets } from "../text-checks.ts";
 import { type TopicTurnContexts, truncatePost } from "./context-assembler.ts";
+import type { ConversationRepositoryReads } from "./conversation-repository-reads.ts";
 import type {
   ConversationReadToolStore,
   ConversationThreadMessage,
@@ -43,7 +48,10 @@ export type ConversationDecisionToolOutcome =
 
 export type ConversationReadToolOutcome =
   | { outcome: "read"; text: string }
-  | { outcome: "refused"; reason: ConversationReadToolRefusal }
+  | {
+      outcome: "refused";
+      reason: ConversationReadToolRefusal | ConversationRepositoryReadRefusal;
+    }
   | { outcome: "unknown_turn" }
   | { outcome: "not_holder" }
   | { outcome: "lease_expired" };
@@ -75,7 +83,7 @@ const bytesOf = (text: string) => utf8.encode(text).length;
  * The result as JSON, with as many of `items` as fit the cap; `drop` picks
  * which one goes next, and how many went is said.
  */
-function fitted<T>(
+export function fittedReadResult<T>(
   head: Record<string, unknown>,
   key: string,
   items: T[],
@@ -186,6 +194,8 @@ export function createConversationReadTools(deps: {
   contexts: Pick<TopicTurnContexts, "channelSummary">;
   /** A task's events, read as the session API reads them. */
   events: Pick<SessionReader, "readEvents">;
+  /** The agent's repository reads; absent, every one is refused. */
+  repositories?: Pick<ConversationRepositoryReads, "call">;
   now?: () => Date;
 }) {
   const now = deps.now ?? (() => new Date());
@@ -234,7 +244,7 @@ export function createConversationReadTools(deps: {
     if (turn.thread === null) {
       return {
         outcome: "read",
-        text: fitted(
+        text: fittedReadResult(
           { read: "thread", thread: null },
           "messages",
           [],
@@ -277,7 +287,7 @@ export function createConversationReadTools(deps: {
           message.author.kind === "person" ? message.author.slackUserId : "bot",
         text: truncatePost(message.text),
       }));
-    const text = fitted(
+    const text = fittedReadResult(
       {
         read: "thread",
         ...(read.withheld === 0 ? {} : { withheld: read.withheld }),
@@ -307,7 +317,7 @@ export function createConversationReadTools(deps: {
           })
         : null;
     const lines = summary?.outcome === "read" ? summary.lines : [];
-    const text = fitted(
+    const text = fittedReadResult(
       { read: "channel_summary" },
       "lines",
       lines.map((line) => ({
@@ -331,7 +341,7 @@ export function createConversationReadTools(deps: {
       turn,
       limit: CONVERSATION_READ_LIST_LIMIT,
     });
-    const text = fitted(
+    const text = fittedReadResult(
       { read: "turns" },
       "turns",
       records.map((record) => ({
@@ -419,7 +429,7 @@ export function createConversationReadTools(deps: {
     if (task === null) {
       return {
         outcome: "read",
-        text: fitted(
+        text: fittedReadResult(
           { read: "task_progress", task: null },
           "events",
           [],
@@ -431,7 +441,7 @@ export function createConversationReadTools(deps: {
       const step = stepOf(item);
       return step === null ? [] : [step];
     });
-    const text = fitted(
+    const text = fittedReadResult(
       {
         read: "task_progress",
         task: {
@@ -454,7 +464,7 @@ export function createConversationReadTools(deps: {
     member: ChannelMembership | null,
   ): Promise<ConversationReadToolOutcome> {
     const tasks = await openTasks(turn, member);
-    const text = fitted(
+    const text = fittedReadResult(
       { read: "open_tasks" },
       "tasks",
       tasks.map((task) => ({
@@ -566,13 +576,21 @@ export function createConversationReadTools(deps: {
       return { outcome: "accepted" };
     },
 
-    async call(request: {
-      runtimeId: ConversationRuntimeId;
-      turnId: ConversationTurnId;
-      leaseId: ConversationTurnLeaseId;
-      tool: ConversationReadTool;
-    }): Promise<ConversationReadToolOutcome> {
-      const admitted = await deps.store.admit({ ...request, now: now() });
+    async call(
+      request: {
+        runtimeId: ConversationRuntimeId;
+        turnId: ConversationTurnId;
+        leaseId: ConversationTurnLeaseId;
+      } & ({ tool: ConversationReadTool } | ConversationRepositoryRead),
+    ): Promise<ConversationReadToolOutcome> {
+      const { runtimeId, turnId, leaseId, ...read } = request;
+      const admitted = await deps.store.admit({
+        runtimeId,
+        turnId,
+        leaseId,
+        tool: read.tool,
+        now: now(),
+      });
       switch (admitted.outcome) {
         case "tool_call_limit":
         case "thread_read_limit":
@@ -583,12 +601,19 @@ export function createConversationReadTools(deps: {
           return admitted;
       }
       const { turn } = admitted;
+      // A repository read is judged on its own: whose turn it is, where it
+      // is, and what the agent may read. A person's turn is given none.
+      if ("args" in read) {
+        return deps.repositories === undefined
+          ? { outcome: "refused", reason: "tool_not_allowed" }
+          : deps.repositories.call(turn, read);
+      }
       const member = await door(turn);
       if (member === "shut") {
         return { outcome: "refused", reason: "not_channel_member" };
       }
       try {
-        switch (request.tool) {
+        switch (read.tool) {
           case "read_thread":
             return await readThread(turn);
           case "read_channel_summary":
