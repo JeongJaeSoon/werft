@@ -70,11 +70,7 @@ GitHub Packages bot tokenを別の host に送る必要がある場合だけ、�
 | `GITHUB_PACKAGES_NPM_URL` | `https://npm.pkg.github.com` | `github-npm` route の upstream |
 | `GITHUB_PACKAGES_RUBYGEMS_URL` | `https://rubygems.pkg.github.com` | `github-rubygems` route の upstream |
 
-公開 registry の新しいバージョンを何日待ってからセッションに渡すかは、API の次の値で決めます。`0` なら待ちません。0〜3650 の整数でなければ API は起動しません。公開の npm・RubyGems・Go・PyPI registry に適用され（GitHub Packages と Go checksum DB は対象外）、動作は[分離の説明](/run-server/self-hosting/explanation/isolation)にあります。Compose は `docker compose` を実行したシェルのこの値を API に渡し（api コンテナを作り直すと変わります）、チャートは `api.extraEnv` で渡します。
-
-| 変数 | 既定値 | 意味 |
-|---|---|---|
-| `PACKAGES_MIN_RELEASE_AGE_DAYS` | `7` | 公開からこの日数に満たないバージョンは一覧から外れ、取得を拒否されます |
+公開 registry の新しいバージョンを何日待ってからセッションに渡すかは、env ではなく[実行の設定](#웹에서-정하는-실행-한도)の「新しいパッケージ版の保留」が決めます。API は古い `PACKAGES_MIN_RELEASE_AGE_DAYS` を読みません。
 
 <a id="웹에서-정하는-실행-한도" />
 ## Web で決める実行の設定
@@ -113,6 +109,9 @@ GitHub Packages bot tokenを別の host に送る必要がある場合だけ、�
 | トレースの要求一つの大きさ（`TRACE_INGEST_MAX_REQUEST_BYTES`） | 4194304（4 MiB） | 整数 1–67108864（64 MiB）bytes。ingest listener が worker の `POST /v1/traces` 要求一つを受け付ける大きさです。要求のたびに読みます | `413`。読めないかブロックされていれば、すべての要求に `503 BACKEND_UNAVAILABLE`（`Retry-After: 30`）を答えます |
 | worker 一つの 1 分のトレース（`TRACE_INGEST_MAX_BYTES_PER_MIN`） | 33554432（32 MiB） | 整数 1–1073741824（1 GiB）bytes。worker の attempt 一つが 1 分の窓に送る要求 body を受け付ける大きさです。要求のたびに読みます | その窓が終わるまで `429` と `Retry-After`。読めないかブロックされていれば、トレースの要求一つの大きさと同じです |
 | トレース一つの大きさ（`TRACE_MAX_BYTES_PER_TRACE`） | 20971520（20 MiB） | 整数 1–1073741824（1 GiB）bytes。trace 一つに集まる span を受け付ける大きさです。要求のたびに読みます | 超えた後に来るその trace の span は内容を除いて受け付けます。読めないかブロックされていれば、トレースの要求一つの大きさと同じです |
+| Web 入力の Slack 投稿の待ち（`SLACK_ROLE_INPUT_HOLD_SEC`） | 3600（1 時間） | 整数 1–86400 秒（1 日）。Web で入れた入力の Slack 投稿がスレッドに載るのを待つ時間です。その投稿の後に続く Slack 投稿（保留された行）はその間送らずに待ちます。slack role が pass ごとに読みます | その入力は未確認のまま残り、保留された行は送らずに `failed`（`input_unplaced`）で閉じます |
+| 作業中の返信の判定待ち（`SLACK_ROLE_TASK_REPLY_WAIT_SEC`） | 30 | 整数 0–3600 秒（1 時間）。会話 rollout が `on` のとき、作業中のスレッドへの返信（メンションを含む）が M1 の判定を待つ時間です。By The Way（尋ねるだけ）と判定された返信は、判定のあとこの時間だけ答えるターンをさらに待ち、その間にターンが作られなければ作業のセッションに渡します。待つのはそのスレッドのイベントと、チャンネル全体にかかるイベント（メンバー・名前・アーカイブ）で、チャンネルの他のスレッドは処理を続けます。ただし、そうしたチャンネル全体のイベントがチャンネルの列の先頭にあると、他のスレッドもその後ろで待ちます。実際に渡るのは再確認の間隔（2 秒）、slack ロール・M1 判定の pass の周期、列で先に待つイベントの分だけさらに遅れることがあります。0 なら待ちません。slack role が pass ごとに読みます | 判定失敗とみなし、返信を作業のセッションに渡します（セッションが `paused`・`stopped` なら今と同じく受け取りません）。この時間の後に出た判定は記録に残るだけで、返信を作業から外せません |
+| 新しいパッケージ版の保留（`PACKAGES_MIN_RELEASE_AGE_DAYS`） | 7 | 整数 0–3650 日。公開の npm・RubyGems・Go・PyPI registry の新しい版は、公開からこの日数が経ってからセッションに渡します（GitHub Packages と Go checksum DB は対象外）。0 なら保留しません。API が packages grant を出すたびに読みます | その版は一覧から外れ、取得は `403` で拒否されます（[分離の説明](/run-server/self-hosting/explanation/isolation)） |
 | park までの待ち時間（`pending_request_park_after_sec`、画面にない） | 300 | 整数 1–604800 秒。承認待ち checkpoint のある承認・質問リクエストが、登録からこの時間応答を受けないとき、その turn を park して worker を解放します。slot がすべて埋まり、slot が空けば起動するセッションが待っているときは、この時間を待たずにすぐ park します。待っているセッションがすべてその turn と同じ所有者のセッションなら、そうしません。人が依頼していない turn（API キー、Slack ボット、エージェント）はすぐに park します。セッションの `permission_wait` は短くするだけです | park したセッションは `paused`（応答待ち）になり、slot を返します。グループの最後の応答が turn を続け、そのセッションはもう一度順番を待って slot を受けます。グループのリクエストがすべて応答なしで期限切れになると、セッションは slot を持たずに停止したまま残り、人が遅れて答えるか、新しいメッセージを送るか、resume すると続きます。作業は開いたままにし、依頼者にはセッションのスレッドの行か Slack DM で知らせます。人が引き継いだ pause は、人の resume を待ちます |
 | park 後の有効期間（`parked_request_ttl_sec`、画面にない） | 604800（7 日） | 整数 1–604800 秒。park したリクエストが登録から応答を受け付ける期間です。セッションの `permission_wait` は短くするだけです | 応答のないリクエストは期限切れになり、セッションは一時停止したまま残ります。人が遅れて答えるか、新しいメッセージを送るか、再開すると続きます |
 | Slack イベント全体（`slack_events_global_per_minute`、画面にない） | 1000 | 整数 1–100000。api プロセス一つが 1 分に受ける署名の正しい Slack イベントの数（すべてのエージェントの合計）。署名の誤ったリクエストは数えません | `429 RATE_LIMITED` と `Retry-After`。Slack が送り直します |
@@ -160,6 +159,9 @@ park 時刻を受けられないリクエストは、人の応答の期間（既
 - イベントの再送のまとまり: 新しいイベントストリームが `503 BACKEND_UNAVAILABLE`（`retryable:true`）で拒まれます。開いているストリームはそのままです。
 - トレースの内容とその大きさ: worker の claim と次の入力、ingest listener はトレースに内容を載せません（`metadata`）。トレースはオンのままです。
 - トレースの要求一つ・1 分・trace 一つで受ける大きさ: ingest listener はすべてのトレースの要求に `503`（`Retry-After: 30`）を答え、何も送りません。
+- Web 入力の Slack 投稿の待ち: slack role は保留された行を一つも閉じず（ログ `Slack held rows left held: their setting cannot be read`）、ほかの仕事はそのまま行ったうえで、その pass を失敗で終えます（ログ `Slack pass failed`）。
+- 作業中の返信の判定待ち: 作業中のスレッドへの返信を判定も作業への受け渡しもせず、30 秒後にもう一度見るよう後回しにします（ログ `Slack reply of work going on deferred: its wait setting cannot be read`、`setting: slack_task_reply_wait_sec`）。後回しにした数は pass のログ `Slack inbox pass` の `deferred` に入ります。そのスレッドの後のイベントも待ち、ほかの仕事と pass はそのまま動きます。
+- 新しいパッケージ版の保留: packages grant が `503 BACKEND_UNAVAILABLE` で拒否され、セッションは公開 registry から取得できません。日数を確かめていない版は渡しません。リポジトリの grant はそのままです。
 
 失敗で終わった pass はその role の連続失敗に数え、3 回続くと role が再起動します。値を保存すると次の pass から解けます。
 
@@ -340,10 +342,11 @@ Helm chart（`deploy/helm/werft`、設置手順は [Kubernetes 設置（Helm cha
 | `SCHEDULER_NODE_CAPACITY_CHECK` | `scheduler.nodeCapacityCheck.enabled` | 既定 `false`。有効にすると chart は Node を読むだけの ClusterRole を scheduler に作成します。[起動時のノードサイズ警告](/run-server/self-hosting/capacity#설치-때-노드-크기-경고선택) |
 | 設置上限（`EXECUTION_SLOT_LIMIT` など） | `config.limits` | api と scheduler に同じ値 |
 | `SSE_REPLAY_MAX_BYTES`、`TRACE_CONTENT_MODE`、`TRACE_CONTENT_MAX_BYTES`、`TRACE_INGEST_MAX_REQUEST_BYTES`、`TRACE_INGEST_MAX_BYTES_PER_MIN`、`TRACE_MAX_BYTES_PER_TRACE` | `api.extraEnv`、`config.limits` | この順で選んだ値を migrate Job が実行の設定に一度だけ移します。api は読みませんが、`api.extraEnv` の行は戻した前のリリースの api が読みます。`TRACE_*` の大きさが 100 万以上なら引用符で書きます。引用符のない大きな数は `2.097152e+06` のように描かれ、migrate がそのキーをブロックします（前のリリースの api もこの値では起動しませんでした） |
-| `SLACK_ROLE_INPUT_HOLD_SEC` | `slack.inputHoldSec` | 既定は 3600。Web 入力の Slack 投稿を待つ行が送らずに閉じるまでの秒数です。`slack.enabled: false` なら slack Deployment を生成しません |
+| `PACKAGES_MIN_RELEASE_AGE_DAYS` | `api.extraEnv`、`config.limits` | この順で選んだ値を migrate Job が実行の設定「新しいパッケージ版の保留」に一度移します。api は読みませんが、`api.extraEnv` の行は戻した前のリリースの api が読みます |
+| `SLACK_ROLE_INPUT_HOLD_SEC`（slack） | `slack.extraEnv`、`config.limits`、`slack.inputHoldSec` | 既定は空です。この順で選んだ値を migrate Job が実行の設定「Web 入力の Slack 投稿の待ち」に一度移します。slack role は読みませんが、`slack.inputHoldSec` と `slack.extraEnv` の行は戻した前のリリースの slack role が読みます。`slack.enabled: false` なら slack Deployment を生成しません |
 | `PLATFORM_ALLOW_UNATTENDED_PERMISSIONS`（slack） | `api.extraEnv` | slack は api と同じ catalog を読むため api の値に従います。`slack.extraEnv` に書けばそちらが優先します |
 | `SLACK_ROLE_CLOSE_LINKS`（slack） | `slack.extraEnv`、`config.limits` | この順で選んだ値を migrate Job が実行の設定「閉じたセッションの Slack スレッドの紐付け」に一度移します。slack role は読みません |
-| `SLACK_ROLE_TASK_REPLY_WAIT_SEC`（slack） | `slack.extraEnv` | 既定は 30。会話 rollout が `on` のとき、作業中のスレッドへの返信（メンションを含む）が M1 の判定を待つ秒数です。By The Way（尋ねるだけ）と判定された返信は、判定のあとこの時間だけ答えるターンをさらに待ち、その間にターンが作られなければ作業のセッションに渡します。待つのはそのスレッドのイベントと、チャンネル全体にかかるイベント（メンバー・名前・アーカイブ）で、チャンネルの他のスレッドは処理を続けます。ただし、そうしたチャンネル全体のイベントがチャンネルの列の先頭にあると、他のスレッドもその後ろで待ちます。この時間を過ぎると判定失敗とみなし、返信を作業のセッションに渡します（セッションが `paused`・`stopped` なら今と同じく受け取りません）。この時間の後に出た判定は記録に残るだけで、返信を作業から外せません。実際に渡るのは再確認の間隔（2 秒）、slack ロール・M1 判定の pass の周期、列で先に待つイベントの分だけさらに遅れることがあります。`0` なら待ちません |
+| `SLACK_ROLE_TASK_REPLY_WAIT_SEC`（slack） | `slack.extraEnv`、`config.limits` | この順で選んだ値を migrate Job が実行の設定「作業中の返信の判定待ち」に一度移します。slack role は読みませんが、`slack.extraEnv` の行は戻した前のリリースの slack role が読みます |
 
 どの Deployment にも `extraEnv` で env を追加できます。Secret 由来の値（`DATABASE_URL`、`EGRESS_AUTHORIZER_TOKEN`、AWS key、catalog credential）は [Kubernetes 設置（Helm chart）の準備節](/run-server/self-hosting/kubernetes)の表にあります。
 

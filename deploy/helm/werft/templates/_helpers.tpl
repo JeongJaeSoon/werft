@@ -159,7 +159,7 @@ by the env names earlier releases read. No role reads them now: the migrate
 Job carries one an earlier release set in, once, while it has nothing saved.
 */}}
 {{- define "ap.carriedSettingNames" -}}
-PENDING_REQUEST_TTL_SEC STORAGE_LIMIT_BYTES SESSION_COST_LIMIT_USD SESSION_TOKEN_LIMIT WORKSPACE_ENFORCE MAX_TURN_SECONDS PROVIDER_MAX_RETRIES SESSION_ARCHIVE_AFTER_DAYS SESSION_ARCHIVE_DRY_RUN EXECUTION_WORKSPACE_STOPPED_TTL_SEC EXECUTION_WORKSPACE_PAUSED_TTL_SEC WORKER_IDLE_TIMEOUT_SEC EXECUTION_WORKSPACE_GC_MIN_AGE_SEC CHECKPOINT_GC_DRY_RUN RECONCILER_DRY_RUN SLACK_ROLE_CLOSE_LINKS SSE_REPLAY_MAX_BYTES TRACE_CONTENT_MODE TRACE_CONTENT_MAX_BYTES TRACE_INGEST_MAX_REQUEST_BYTES TRACE_INGEST_MAX_BYTES_PER_MIN TRACE_MAX_BYTES_PER_TRACE
+PENDING_REQUEST_TTL_SEC STORAGE_LIMIT_BYTES SESSION_COST_LIMIT_USD SESSION_TOKEN_LIMIT WORKSPACE_ENFORCE MAX_TURN_SECONDS PROVIDER_MAX_RETRIES SESSION_ARCHIVE_AFTER_DAYS SESSION_ARCHIVE_DRY_RUN EXECUTION_WORKSPACE_STOPPED_TTL_SEC EXECUTION_WORKSPACE_PAUSED_TTL_SEC WORKER_IDLE_TIMEOUT_SEC EXECUTION_WORKSPACE_GC_MIN_AGE_SEC CHECKPOINT_GC_DRY_RUN RECONCILER_DRY_RUN SLACK_ROLE_CLOSE_LINKS SSE_REPLAY_MAX_BYTES TRACE_CONTENT_MODE TRACE_CONTENT_MAX_BYTES TRACE_INGEST_MAX_REQUEST_BYTES TRACE_INGEST_MAX_BYTES_PER_MIN TRACE_MAX_BYTES_PER_TRACE SLACK_ROLE_INPUT_HOLD_SEC SLACK_ROLE_TASK_REPLY_WAIT_SEC PACKAGES_MIN_RELEASE_AGE_DAYS
 {{- end -}}
 
 {{/* config.limits as a role reads them: the carried settings left out. */}}
@@ -179,15 +179,17 @@ the reading role's env let win: for the worker limits and the workspace
 TTLs the scheduler's (scheduler.extraEnv, then config.limits), for the
 workspace GC age the same and then worker.workspace.gcMinAgeSec, for the
 worker idle time the same and then worker.idleTimeoutSeconds, for the
-Slack link closing the slack role's (slack.extraEnv, then config.limits),
-for the reconciler dry run reconciler.extraEnv alone, for the rest the
-api's (api.extraEnv, then config.limits, then api.workspaceEnforce), and
-for the archive settings sessionArchive.afterDays and dryRun alone, and the
-checkpoint GC dry run checkpointGc.dryRun alone, which were all their
-CronJobs read. Not merge: it takes a 0 for unset and lets a later source
-win. An empty TTL, GC age or idle time stopped the scheduler before, and an
-empty event replay size the API; migrate reads "" as unset, so it goes as a
-blank it refuses.
+Slack link closing and reply wait the slack role's (slack.extraEnv, then
+config.limits), for the Slack input hold the same and then
+slack.inputHoldSec, for the reconciler dry run reconciler.extraEnv alone,
+for the rest the api's (api.extraEnv, then config.limits, then
+api.workspaceEnforce), and for the archive settings
+sessionArchive.afterDays and dryRun alone, and the checkpoint GC dry run
+checkpointGc.dryRun alone, which were all their CronJobs read. Not merge:
+it takes a 0 for unset and lets a later source win. An empty TTL, GC age
+or idle time stopped the scheduler before, an empty event replay size the
+API, and an empty Slack wait the slack role; migrate reads "" as unset, so
+it goes as a blank it refuses.
 */}}
 {{- define "ap.carriedSettingsEnv" -}}
 {{- $apiSources := list (.Values.api.extraEnv | default dict) (.Values.config.limits | default dict) -}}
@@ -205,7 +207,12 @@ blank it refuses.
 {{- if and (hasKey $worker "idleTimeoutSeconds") (not (kindIs "invalid" $worker.idleTimeoutSeconds)) }}
 {{- $idleSources = append $idleSources (dict "WORKER_IDLE_TIMEOUT_SEC" $worker.idleTimeoutSeconds) -}}
 {{- end }}
-{{- $slackSources := list ((.Values.slack | default dict).extraEnv | default dict) (.Values.config.limits | default dict) -}}
+{{- $slackValues := .Values.slack | default dict -}}
+{{- $slackSources := list ($slackValues.extraEnv | default dict) (.Values.config.limits | default dict) -}}
+{{- $inputHoldSources := $slackSources -}}
+{{- if and (hasKey $slackValues "inputHoldSec") (not (kindIs "invalid" $slackValues.inputHoldSec)) }}
+{{- $inputHoldSources = append $inputHoldSources (dict "SLACK_ROLE_INPUT_HOLD_SEC" $slackValues.inputHoldSec) -}}
+{{- end }}
 {{- $reconcilerSources := list ((.Values.reconciler | default dict).extraEnv | default dict) -}}
 {{- $checkpointGc := dict -}}
 {{- $checkpointGcValues := .Values.checkpointGc | default dict -}}
@@ -235,7 +242,9 @@ blank it refuses.
 {{- $sources = list $checkpointGc }}
 {{- else if eq $name "RECONCILER_DRY_RUN" }}
 {{- $sources = $reconcilerSources }}
-{{- else if eq $name "SLACK_ROLE_CLOSE_LINKS" }}
+{{- else if eq $name "SLACK_ROLE_INPUT_HOLD_SEC" }}
+{{- $sources = $inputHoldSources }}
+{{- else if has $name (list "SLACK_ROLE_CLOSE_LINKS" "SLACK_ROLE_TASK_REPLY_WAIT_SEC") }}
 {{- $sources = $slackSources }}
 {{- end }}
 {{- $found := false }}
@@ -243,7 +252,7 @@ blank it refuses.
 {{- if and (not $found) (hasKey $source $name) }}
 {{- $found = true }}
 {{- $value := index $source $name | toString }}
-{{- if and (or $ttl (eq $name "SSE_REPLAY_MAX_BYTES")) (eq $value "") }}
+{{- if and (or $ttl (has $name (list "SSE_REPLAY_MAX_BYTES" "SLACK_ROLE_INPUT_HOLD_SEC" "SLACK_ROLE_TASK_REPLY_WAIT_SEC"))) (eq $value "") }}
 {{- $value = " " }}
 {{- end }}
 - name: {{ $name | quote }}

@@ -125,7 +125,7 @@ redirect は `packages` route とリポジトリ route の Git LFS オブジェ�
 <a id="새-버전-대기-기간과-lockfile-보호" />
 #### 新バージョン待機期間と lockfile 保護
 
-公開レジストリ（npm・RubyGems・Go・PyPI。GitHub Packages と Go checksum DB は除外）の新バージョンは `PACKAGES_MIN_RELEASE_AGE_DAYS`（既定 `7`、`0` で無効）日経過するまで保留されます。保留中バージョンの取得は `403` で拒否され、proxy ログ `Credential route release held`・`Credential route releases withheld` と失敗 `fetch_package` receipt に記録されます。
+公開レジストリ（npm・RubyGems・Go・PyPI。GitHub Packages と Go checksum DB は除外）の新バージョンは [実行設定](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)の「新しいパッケージ版の保留」（`packages_min_release_age_days`、既定 `7`、`0` で無効）の日数が経過するまで保留されます。保留中バージョンの取得は `403` で拒否され、proxy ログ `Credential route release held`・`Credential route releases withheld` と失敗 `fetch_package` receipt に記録されます。
 
 - **npm**: 完全なパッケージ文書（`64` MiB 超は `502`）から保留中バージョンと `time` を除き、`dist-tags` を残存最新（`latest` は prerelease 除外）へ書き換えて新しい `ETag` を生成します。tarball は `Last-Modified` または公開時刻を検査して保留中なら `403` を返します（公開時刻不明時は `502`）。Bun（`User-Agent: Bun/`）向け応答では `https://registry.npmjs.org/` を指す `dist.tarball` を除去して route 経由に誘導します。セッションでは `bun install --frozen-lockfile` を使い、`bun add` 後に `bun.lock` へ route URL（`http://<proxy>:3129/packages/npm/…`）が残っていないか確認します。
 - **RubyGems**: compact index（`/info/<gem>`）から `created_at` 基準で保留行と時刻なし行を除外し、`ETag`・`Repr-Digest`・`Digest` を再計算します。`.gem` は `Last-Modified` または `/info` 時刻で検査して `403` を返します（lockfile に保留バージョンが固定されていると Bundler は `the author of <gem> (<バージョン>) has removed it` で停止）。

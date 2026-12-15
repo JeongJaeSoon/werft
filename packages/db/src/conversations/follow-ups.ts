@@ -12,13 +12,21 @@ import {
 import type {
   FollowUpCancel,
   FollowUpCancelInput,
+  FollowUpListed,
   FollowUpRecord,
   FollowUpStore,
 } from "@werft-ai/platform";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
+import { channelKindOf } from "../access-control/index.ts";
 import { notifyAfterCommit } from "../commit-notices.ts";
+import {
+  decodeCreatedAtCursor,
+  encodeCreatedAtCursor,
+  rethrowCursorCastError,
+} from "../cursors.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import {
   CONVERSATION_TURN_QUEUE_CHANNEL,
   lockTurnTopic,
@@ -145,6 +153,94 @@ async function stopUnstartedTry(
   return "stopped";
 }
 
+/**
+ * Ends the pending one the target names, once, and with it its try that has
+ * not started; null when none is pending.
+ */
+async function cancelPending(
+  tx: Database,
+  input: FollowUpCancelInput,
+): Promise<FollowUpCancel | null> {
+  const by =
+    input.by.kind === "person"
+      ? { reason: "cancelled_by_person", userId: input.by.userId }
+      : { reason: "cancelled_by_agent", userId: null };
+  const [pending] = rowsOf<{
+    id: string;
+    topic_id: string;
+    woken_turn_id: string | null;
+  }>(
+    await tx.execute(sql`
+      SELECT id::text AS id, topic_id::text AS topic_id,
+        woken_turn_id::text AS woken_turn_id
+      FROM conversation_follow_ups
+      WHERE workspace_id = ${input.workspaceId}::uuid
+        AND state = 'pending' AND ${cancelTarget(input.target)}
+      FOR UPDATE`),
+  );
+  if (pending === undefined) return null;
+  // With the cancel or not at all: a try ended and a follow-up left pending
+  // would be queued again.
+  const turn = await stopUnstartedTry(tx, pending);
+  // Cancelled at once even when its turn already runs: that turn runs to its
+  // end, and stays named here, which shuts it out of setting the next one.
+  const [cancelled] = rowsOf<FollowUpRow>(
+    await tx.execute(sql`
+      UPDATE conversation_follow_ups
+      SET state = 'cancelled', note = NULL, ended_at = now(),
+        end_reason = ${by.reason},
+        ended_by_user_id = ${by.userId}::uuid
+      WHERE id = ${pending.id}::uuid AND state = 'pending'
+      RETURNING *`),
+  );
+  if (cancelled === undefined) throw new Error("follow-up not cancelled");
+  return { followUp: recordOf(cancelled), turn };
+}
+
+type ListedRow = FollowUpRow & {
+  cursor_at: string;
+  closed: boolean;
+  team_id: string | null;
+  channel_id: string | null;
+  thread_ts: string | null;
+};
+
+// A channel no binding calls public is held closed, as a DM is: as the
+// conversation turns' list reads it.
+const listedRows = (where: SQL, tail: SQL = sql``) => sql`
+  SELECT f.*, f.created_at::text AS cursor_at,
+    (c.kind <> 'channel'
+      OR ${channelKindOf(sql`c`)} IS DISTINCT FROM 'public_channel') AS closed,
+    tp.slack_team_id AS team_id, tp.slack_channel_id AS channel_id,
+    tp.slack_thread_ts AS thread_ts
+  FROM conversation_follow_ups f
+  JOIN conversations c ON c.id = f.conversation_id
+  JOIN conversation_topics tp ON tp.id = f.topic_id
+  WHERE ${where}
+  ${tail}`;
+
+function listedOf(row: ListedRow): FollowUpListed {
+  return {
+    ...recordOf(row),
+    closed: row.closed,
+    thread:
+      row.team_id === null || row.channel_id === null || row.thread_ts === null
+        ? null
+        : { teamId: row.team_id, channelId: row.channel_id, ts: row.thread_ts },
+  };
+}
+
+async function findListed(tx: Database, workspaceId: string, id: string) {
+  const [row] = rowsOf<ListedRow>(
+    await tx.execute(
+      listedRows(
+        sql`f.id = ${id}::uuid AND f.workspace_id = ${workspaceId}::uuid`,
+      ),
+    ),
+  );
+  return row === undefined ? null : listedOf(row);
+}
+
 export function createPostgresFollowUpStore(db: Database): FollowUpStore {
   return {
     ...followUpWakes(db, recordOf),
@@ -224,41 +320,101 @@ export function createPostgresFollowUpStore(db: Database): FollowUpStore {
         if (!("id" in input.target)) {
           await tx.execute(lockThread(input.target.topicId));
         }
-        const by =
-          input.by.kind === "person"
-            ? { reason: "cancelled_by_person", userId: input.by.userId }
-            : { reason: "cancelled_by_agent", userId: null };
-        const [pending] = rowsOf<{
-          id: string;
-          topic_id: string;
-          woken_turn_id: string | null;
-        }>(
-          await tx.execute(sql`
-            SELECT id::text AS id, topic_id::text AS topic_id,
-              woken_turn_id::text AS woken_turn_id
-            FROM conversation_follow_ups
-            WHERE workspace_id = ${input.workspaceId}::uuid
-              AND state = 'pending' AND ${cancelTarget(input.target)}
-            FOR UPDATE`),
-        );
-        if (pending === undefined) return null;
-        // With the cancel or not at all: a try ended and a follow-up left
-        // pending would be queued again.
-        const turn = await stopUnstartedTry(tx, pending);
-        // Cancelled at once even when its turn already runs: that turn runs
-        // to its end, and stays named here, which shuts it out of setting
-        // the next one.
-        const [cancelled] = rowsOf<FollowUpRow>(
-          await tx.execute(sql`
-            UPDATE conversation_follow_ups
-            SET state = 'cancelled', note = NULL, ended_at = now(),
-              end_reason = ${by.reason},
-              ended_by_user_id = ${by.userId}::uuid
-            WHERE id = ${pending.id}::uuid AND state = 'pending'
-            RETURNING *`),
-        );
-        if (cancelled === undefined) throw new Error("follow-up not cancelled");
-        return { followUp: recordOf(cancelled), turn };
+        return cancelPending(tx, input);
       }),
+    cancelAudited: (input, audit) =>
+      db.transaction(async (tx) => {
+        const cancelled = await cancelPending(tx, {
+          workspaceId: input.workspaceId,
+          target: { id: input.id },
+          by: { kind: "person", userId: input.userId },
+        });
+        const followUp = await findListed(tx, input.workspaceId, input.id);
+        if (followUp === null) return null;
+        if (cancelled === null) return { followUp, receiptId: null };
+        const receiptId = await writeSucceededReceipt(tx, audit.principal, {
+          id: audit.receiptId,
+          operation: "cancel_follow_up",
+          resource: { kind: "agent", id: followUp.agentId },
+          workspaceId: input.workspaceId,
+          result: {
+            follow_up_id: followUp.id,
+            conversation_id: followUp.conversationId,
+            state_before: "pending",
+            state_after: followUp.state,
+          },
+        });
+        return { followUp, receiptId };
+      }),
+    find: (workspaceId, id) => findListed(db, workspaceId, id),
+    async conversations(workspaceId, agentId) {
+      const rows = rowsOf<{
+        conversation_id: ConversationId;
+        closed: boolean;
+        pending: string | number;
+      }>(
+        await db.execute(sql`
+          SELECT f.conversation_id,
+            (c.kind <> 'channel'
+              OR ${channelKindOf(sql`c`)} IS DISTINCT FROM 'public_channel')
+              AS closed,
+            count(*) FILTER (WHERE f.state = 'pending') AS pending
+          FROM conversation_follow_ups f
+          JOIN conversations c ON c.id = f.conversation_id
+          WHERE f.workspace_id = ${workspaceId}::uuid
+            AND f.agent_id = ${agentId}::uuid
+          GROUP BY f.conversation_id, c.id`),
+      );
+      return rows.map((row) => ({
+        conversationId: row.conversation_id,
+        closed: row.closed,
+        pending: Number(row.pending),
+      }));
+    },
+    async page(input) {
+      const cursor = input.cursor ? decodeCreatedAtCursor(input.cursor) : null;
+      const where = [
+        sql`f.workspace_id = ${input.workspaceId}::uuid`,
+        sql`f.agent_id = ${input.agentId}::uuid`,
+      ];
+      if (input.state === "pending") where.push(sql`f.state = 'pending'`);
+      if (input.state === "ended") where.push(sql`f.state <> 'pending'`);
+      if (input.conversationIds !== null) {
+        if (input.conversationIds.length === 0) {
+          return { items: [], nextCursor: null };
+        }
+        where.push(
+          sql`f.conversation_id IN (${sql.join(
+            input.conversationIds.map((id) => sql`${id}::uuid`),
+            sql`, `,
+          )})`,
+        );
+      }
+      if (cursor !== null) {
+        where.push(
+          sql`(f.created_at, f.id) < (${cursor.created_at}::timestamptz, ${cursor.id}::uuid)`,
+        );
+      }
+      const rows = rowsOf<ListedRow>(
+        await db
+          .execute(
+            listedRows(
+              sql.join(where, sql` AND `),
+              sql`ORDER BY f.created_at DESC, f.id DESC
+              LIMIT ${input.limit + 1}`,
+            ),
+          )
+          .catch(rethrowCursorCastError),
+      );
+      const page = rows.slice(0, input.limit);
+      const last = page[page.length - 1];
+      return {
+        items: page.map(listedOf),
+        nextCursor:
+          rows.length > input.limit && last !== undefined
+            ? encodeCreatedAtCursor({ created_at: last.cursor_at, id: last.id })
+            : null,
+      };
+    },
   };
 }

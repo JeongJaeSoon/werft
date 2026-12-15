@@ -366,6 +366,46 @@ export const executionLimitsKo = {
     "저장하면 10초 안에, 그 뒤에 오는 요청부터 적용됩니다.",
   "limits.traceBytes.invalid": "1부터 {max}까지의 정수(바이트)를 적으세요.",
   "limits.traceBytes.saved": "트레이스 하나의 크기를 저장했습니다.",
+  "limits.inputHold.title": "웹 입력의 Slack 글 기다림",
+  "limits.inputHold.hint":
+    "웹에서 넣은 입력이 Slack 스레드에 올라오기를 기다리는 시간입니다.",
+  "limits.inputHold.detail":
+    "이 시간 안에 Slack에 오르지 않은 입력은 확인되지 않은 채 두고, 그 글 뒤에 갈 Slack 글은 보내지 않고 닫습니다.",
+  "limits.inputHold.label": "글을 기다리는 시간 (초)",
+  "limits.inputHold.unit": "초",
+  "limits.inputHold.value": "{value}초",
+  "limits.inputHold.refused":
+    "기다리는 Slack 글을 닫지 않고 그대로 둡니다. 다른 Slack 글은 계속 보냅니다.",
+  "limits.inputHold.applies": "저장하면 다음 Slack 처리 회차부터 적용됩니다.",
+  "limits.inputHold.invalid": "1부터 {max}까지의 정수(초)를 적으세요.",
+  "limits.inputHold.saved": "웹 입력의 Slack 글 기다림 시간을 저장했습니다.",
+  "limits.replyWait.title": "작업 중 답글의 판단 기다림",
+  "limits.replyWait.hint":
+    "대화 rollout이 켜져 있을 때, 열린 작업의 스레드에 단 답글이 M1 판단을 기다리는 시간입니다.",
+  "limits.replyWait.detail":
+    "이 시간 안에 판단이 나지 않으면 답글을 작업의 세션에 보냅니다. 기다리는 동안 그 스레드의 뒤 이벤트도 기다립니다. 0이면 기다리지 않습니다.",
+  "limits.replyWait.label": "판단을 기다리는 시간 (초)",
+  "limits.replyWait.unit": "초",
+  "limits.replyWait.value": "{value}초",
+  "limits.replyWait.refused":
+    "열린 작업의 스레드에 단 답글을 미루고, 설정을 읽을 수 있을 때 처리합니다. 다른 Slack 이벤트는 계속 처리합니다.",
+  "limits.replyWait.applies": "저장하면 다음 Slack 처리 회차부터 적용됩니다.",
+  "limits.replyWait.invalid": "0부터 {max}까지의 정수(초)를 적으세요.",
+  "limits.replyWait.saved": "작업 중 답글의 판단 기다림 시간을 저장했습니다.",
+  "limits.packageAge.title": "새 패키지 버전 보류",
+  "limits.packageAge.hint":
+    "공개 레지스트리(npm·RubyGems·Go·PyPI)의 새 버전을 세션에 내주기 전에 기다리는 일수입니다.",
+  "limits.packageAge.detail":
+    "나온 지 이 일수가 안 된 버전은 목록에서 빠지고 받기가 거절됩니다. 0이면 기다리지 않습니다.",
+  "limits.packageAge.label": "보류하는 일수 (일)",
+  "limits.packageAge.unit": "일",
+  "limits.packageAge.value": "{value}일",
+  "limits.packageAge.refused":
+    "공개 레지스트리의 패키지 받기를 거절합니다. 저장소 받기는 계속합니다.",
+  "limits.packageAge.applies":
+    "저장하면 10초 안에, 그 뒤에 내주는 패키지 받기부터 적용됩니다.",
+  "limits.packageAge.invalid": "0부터 {max}까지의 정수(일)를 적으세요.",
+  "limits.packageAge.saved": "새 패키지 버전 보류 일수를 저장했습니다.",
   "limits.enforce.title": "작업 공간 용량",
   "limits.enforce.hint": "작업자의 작업 공간이 용량을 넘었을 때 할 일입니다.",
   "limits.enforce.label": "용량을 넘으면",
@@ -816,6 +856,51 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.traceBytes.invalid":
       "Enter a whole number of bytes from 1 to {max}.",
     "limits.traceBytes.saved": "Saved the size of one trace.",
+    "limits.inputHold.title": "Slack wait for a web input's post",
+    "limits.inputHold.hint":
+      "How long a web input's post is waited for in its Slack thread.",
+    "limits.inputHold.detail":
+      "An input not in Slack by then is left unconfirmed, and the Slack posts waiting to follow it close unsent.",
+    "limits.inputHold.label": "Time to wait for the post (seconds)",
+    "limits.inputHold.unit": "seconds",
+    "limits.inputHold.value": "{value} seconds",
+    "limits.inputHold.refused":
+      "waiting Slack posts are left waiting, none closed; other Slack posts are still sent.",
+    "limits.inputHold.applies": "A save applies from the next Slack pass.",
+    "limits.inputHold.invalid":
+      "Enter a whole number of seconds from 1 to {max}.",
+    "limits.inputHold.saved": "Saved the Slack wait for a web input's post.",
+    "limits.replyWait.title": "Judgment wait for a reply to work going on",
+    "limits.replyWait.hint":
+      "With the conversation rollout on, how long a reply in an open work's thread waits for its M1 judgment.",
+    "limits.replyWait.detail":
+      "With no judgment by then, the reply goes to the work's session. While it waits, the thread's later events wait too. 0 waits for none.",
+    "limits.replyWait.label": "Time to wait for the judgment (seconds)",
+    "limits.replyWait.unit": "seconds",
+    "limits.replyWait.value": "{value} seconds",
+    "limits.replyWait.refused":
+      "replies in an open work's thread are put off until the setting can be read; other Slack events go on.",
+    "limits.replyWait.applies": "A save applies from the next Slack pass.",
+    "limits.replyWait.invalid":
+      "Enter a whole number of seconds from 0 to {max}.",
+    "limits.replyWait.saved":
+      "Saved the judgment wait for a reply to work going on.",
+    "limits.packageAge.title": "New package versions held back",
+    "limits.packageAge.hint":
+      "How many days a new version on a public registry (npm, RubyGems, Go, PyPI) waits before sessions get it.",
+    "limits.packageAge.detail":
+      "A version younger than this is left out of listings and refused for download. 0 holds none back.",
+    "limits.packageAge.label": "Days held back (days)",
+    "limits.packageAge.unit": "days",
+    "limits.packageAge.value": "{value} days",
+    "limits.packageAge.refused":
+      "public registry packages are refused; repository downloads go on.",
+    "limits.packageAge.applies":
+      "A save applies within 10 seconds, to package downloads granted after it.",
+    "limits.packageAge.invalid":
+      "Enter a whole number of days from 0 to {max}.",
+    "limits.packageAge.saved":
+      "Saved the days new package versions are held back.",
     "limits.enforce.title": "Workspace size",
     "limits.enforce.hint":
       "What to do when a worker's workspace outgrows its quota.",
@@ -1279,6 +1364,51 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.traceBytes.invalid":
       "1 から {max} までの整数 (バイト) を入力してください。",
     "limits.traceBytes.saved": "トレース一つの大きさを保存しました。",
+    "limits.inputHold.title": "Web 入力の Slack 投稿の待ち",
+    "limits.inputHold.hint":
+      "Web で入れた入力が Slack スレッドに載るのを待つ時間です。",
+    "limits.inputHold.detail":
+      "この時間内に Slack に載らなかった入力は未確認のまま残し、その投稿の後に続く Slack 投稿は送らずに閉じます。",
+    "limits.inputHold.label": "投稿を待つ時間 (秒)",
+    "limits.inputHold.unit": "秒",
+    "limits.inputHold.value": "{value} 秒",
+    "limits.inputHold.refused":
+      "待っている Slack 投稿を閉じずにそのまま残します。他の Slack 投稿は送り続けます。",
+    "limits.inputHold.applies":
+      "保存すると次の Slack の処理回から適用されます。",
+    "limits.inputHold.invalid":
+      "1 から {max} までの整数 (秒) を入力してください。",
+    "limits.inputHold.saved": "Web 入力の Slack 投稿の待ち時間を保存しました。",
+    "limits.replyWait.title": "作業中の返信の判定待ち",
+    "limits.replyWait.hint":
+      "会話 rollout がオンのとき、作業中のスレッドへの返信が M1 の判定を待つ時間です。",
+    "limits.replyWait.detail":
+      "この時間内に判定が出なければ、返信を作業のセッションに渡します。待つ間、そのスレッドの後のイベントも待ちます。0 なら待ちません。",
+    "limits.replyWait.label": "判定を待つ時間 (秒)",
+    "limits.replyWait.unit": "秒",
+    "limits.replyWait.value": "{value} 秒",
+    "limits.replyWait.refused":
+      "作業中のスレッドへの返信を後回しにし、設定を読めるようになってから処理します。他の Slack イベントは処理を続けます。",
+    "limits.replyWait.applies":
+      "保存すると次の Slack の処理回から適用されます。",
+    "limits.replyWait.invalid":
+      "0 から {max} までの整数 (秒) を入力してください。",
+    "limits.replyWait.saved": "作業中の返信の判定待ち時間を保存しました。",
+    "limits.packageAge.title": "新しいパッケージ版の保留",
+    "limits.packageAge.hint":
+      "公開レジストリ（npm・RubyGems・Go・PyPI）の新しい版をセッションに渡す前に待つ日数です。",
+    "limits.packageAge.detail":
+      "公開からこの日数に満たない版は一覧から外れ、取得を拒否されます。0 なら保留しません。",
+    "limits.packageAge.label": "保留する日数 (日)",
+    "limits.packageAge.unit": "日",
+    "limits.packageAge.value": "{value} 日",
+    "limits.packageAge.refused":
+      "公開レジストリのパッケージ取得を拒否します。リポジトリの取得は続けます。",
+    "limits.packageAge.applies":
+      "保存すると 10 秒以内に、その後に許可するパッケージ取得から適用されます。",
+    "limits.packageAge.invalid":
+      "0 から {max} までの整数 (日) を入力してください。",
+    "limits.packageAge.saved": "新しいパッケージ版の保留日数を保存しました。",
     "limits.enforce.title": "作業領域の容量",
     "limits.enforce.hint": "worker の作業領域が容量を超えたときの動作です。",
     "limits.enforce.label": "容量を超えたら",

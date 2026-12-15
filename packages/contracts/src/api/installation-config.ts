@@ -58,6 +58,13 @@ export const TRACE_CONTENT_BYTES_MAX = MIB;
 export const TRACE_INGEST_REQUEST_BYTES_MAX = 64 * MIB;
 export const TRACE_INGEST_BYTES_MAX = 1024 * MIB;
 
+/** A day: a web input's post that Slack has not placed by then never will be. */
+const SLACK_INPUT_HOLD_SEC_MAX = 24 * 60 * 60;
+/** An hour: the thread, and the channel's events, wait on it that long. */
+const SLACK_TASK_REPLY_WAIT_SEC_MAX = 60 * 60;
+/** Ten years, as the API's own parser took. */
+const PACKAGES_MIN_RELEASE_AGE_DAYS_MAX = 3650;
+
 /** `host:port`, or `[address]:port`, as the egress proxy's lists write one. */
 const hostPortSchema = z
   .string()
@@ -446,6 +453,34 @@ export const INSTALLATION_CONFIG = {
     schema: z.number().int().min(1).max(TRACE_INGEST_BYTES_MAX),
     default: 20 * MIB,
   },
+  /**
+   * How long a Slack row held for a web input's post waits for Slack to
+   * place that post before it closes unsent. Read at each Slack pass.
+   */
+  slack_input_hold_sec: {
+    env: "SLACK_ROLE_INPUT_HOLD_SEC",
+    schema: z.number().int().min(1).max(SLACK_INPUT_HOLD_SEC_MAX),
+    default: 3600,
+  },
+  /**
+   * With the conversation rollout on, how long a reply in an open work's
+   * thread waits for its M1 judgment, and a reply judged By The Way for the
+   * turn that answers it; 0 waits for none. Read at each Slack pass.
+   */
+  slack_task_reply_wait_sec: {
+    env: "SLACK_ROLE_TASK_REPLY_WAIT_SEC",
+    schema: z.number().int().min(0).max(SLACK_TASK_REPLY_WAIT_SEC_MAX),
+    default: 30,
+  },
+  /**
+   * Days a public registry's release must be out before a session gets it;
+   * 0 takes every release. Read at each package grant.
+   */
+  packages_min_release_age_days: {
+    env: "PACKAGES_MIN_RELEASE_AGE_DAYS",
+    schema: z.number().int().min(0).max(PACKAGES_MIN_RELEASE_AGE_DAYS_MAX),
+    default: 7,
+  },
 } as const;
 
 /** The env variable a key was read from before, if it ever was. */
@@ -556,6 +591,11 @@ export const installationConfigEntriesSchema = z
       rule("trace_ingest_bytes_per_minute"),
     ),
     trace_bytes_per_trace: entrySchema(rule("trace_bytes_per_trace")),
+    slack_input_hold_sec: entrySchema(rule("slack_input_hold_sec")),
+    slack_task_reply_wait_sec: entrySchema(rule("slack_task_reply_wait_sec")),
+    packages_min_release_age_days: entrySchema(
+      rule("packages_min_release_age_days"),
+    ),
   } satisfies Record<InstallationConfigKey, z.ZodType>)
   .strict();
 
@@ -629,6 +669,11 @@ export const updateInstallationConfigRequestSchema = z
       "trace_ingest_bytes_per_minute",
     ).optional(),
     trace_bytes_per_trace: rule("trace_bytes_per_trace").optional(),
+    slack_input_hold_sec: rule("slack_input_hold_sec").optional(),
+    slack_task_reply_wait_sec: rule("slack_task_reply_wait_sec").optional(),
+    packages_min_release_age_days: rule(
+      "packages_min_release_age_days",
+    ).optional(),
   } satisfies Record<InstallationConfigKey, z.ZodType>)
   .strict();
 

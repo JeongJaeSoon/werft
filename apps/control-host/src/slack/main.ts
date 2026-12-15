@@ -5,7 +5,6 @@ import {
   SLACK_NOTICE_MESSAGES,
   type SlackNotice,
 } from "@werft-ai/contracts";
-import { integerSetting } from "@werft-ai/contracts/settings";
 import * as schema from "@werft-ai/db";
 import {
   CommitNoticeSender,
@@ -115,9 +114,7 @@ import {
   createSlackAudienceCache,
   drainSlackInbox,
   drainSlackOutbox,
-  SLACK_INPUT_HOLD_MS,
   SLACK_REACTION_SCOPE,
-  SLACK_TASK_REPLY_WAIT_MS,
   type SlackAudienceCache,
   type SlackInboundHandler,
   type SlackInboxDrain,
@@ -152,28 +149,48 @@ import { slackFollowUpStep, slackFollowUpWakes } from "./follow-up-wakes.ts";
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
-export function slackRoleSettings(environment: Environment): {
+export function slackRoleSettings(): {
   batchSize: number;
   leaseMs: number;
   passBudgetMs: number;
-  inputHoldMs: number;
-  taskReplyWaitMs: number;
 } {
   return {
     batchSize: 10,
     leaseMs: 60_000,
     passBudgetMs: (PASS_LOOP_ROLES.slack.passTimeoutSec * 1000) / 2,
-    inputHoldMs:
-      integerSetting(environment, "SLACK_ROLE_INPUT_HOLD_SEC", {
-        min: 1,
-        default: SLACK_INPUT_HOLD_MS / 1000,
-      }) * 1000,
-    taskReplyWaitMs:
-      integerSetting(environment, "SLACK_ROLE_TASK_REPLY_WAIT_SEC", {
-        min: 0,
-        default: SLACK_TASK_REPLY_WAIT_MS / 1000,
-      }) * 1000,
   };
+}
+
+/**
+ * One of the console's Slack waits, in ms, for this pass. While it cannot be
+ * read it is null and `unread` holds why; what it decides is not done on a
+ * time nobody chose.
+ */
+export async function slackWaitMs(
+  config: Pick<InstallationConfigSource, "get">,
+  key: "slack_input_hold_sec" | "slack_task_reply_wait_sec",
+): Promise<{
+  ms: number | null;
+  unread: InstallationConfigUnavailableError | null;
+}> {
+  try {
+    return { ms: (await config.get(key)) * 1000, unread: null };
+  } catch (error) {
+    if (!(error instanceof InstallationConfigUnavailableError)) throw error;
+    return { ms: null, unread: error };
+  }
+}
+
+/**
+ * What one inbox pass runs by: how long a task's reply is waited for, from the
+ * console, or null while it cannot be read (nothing is judged on a time nobody
+ * chose).
+ */
+export async function slackInboxPassSettings(
+  config: Pick<InstallationConfigSource, "get">,
+): Promise<{ taskReplyWaitMs: number | null }> {
+  const wait = await slackWaitMs(config, "slack_task_reply_wait_sec");
+  return { taskReplyWaitMs: wait.ms };
 }
 
 /**
@@ -201,17 +218,30 @@ export async function slackCloseLinks(
   }
 }
 
-/** What one outbox pass runs by: the role's settings, and the console's switch. */
+/**
+ * What one outbox pass runs by: the role's settings, and the console's hold
+ * and switch. A held row closes on no time nobody chose: while the hold
+ * cannot be read none closes, and the pass fails on it once drained.
+ */
 export async function slackOutboxPassSettings(
-  db: Database,
+  config: Pick<InstallationConfigSource, "get">,
   settings: ReturnType<typeof slackRoleSettings>,
   logger: Pick<StructuredLogger, "warn">,
 ) {
+  const hold = await slackWaitMs(config, "slack_input_hold_sec");
+  if (hold.unread !== null) {
+    logger.warn("Slack held rows left held: their setting cannot be read", {
+      error: hold.unread.message,
+      setting: hold.unread.key,
+    });
+  }
+  const links = await slackCloseLinks(config, logger);
   return {
     batchSize: settings.batchSize,
     leaseMs: settings.leaseMs,
-    inputHoldMs: settings.inputHoldMs,
-    ...(await slackCloseLinks(installationConfigOf(db, logger), logger)),
+    inputHoldMs: hold.ms,
+    closeLinks: links.closeLinks,
+    unread: links.unread ?? hold.unread,
   };
 }
 
@@ -221,7 +251,7 @@ export async function slackOutboxPassSettings(
  * an earlier step of the pass could not.
  */
 export async function slackOutboxPass(
-  db: Database,
+  config: Pick<InstallationConfigSource, "get">,
   settings: ReturnType<typeof slackRoleSettings>,
   logger: Pick<StructuredLogger, "info" | "warn">,
   drain: (
@@ -233,7 +263,7 @@ export async function slackOutboxPass(
   unreadBefore: InstallationConfigUnavailableError | null = null,
 ): Promise<void> {
   const { unread, ...outboxSettings } = await slackOutboxPassSettings(
-    db,
+    config,
     settings,
     logger,
   );
@@ -274,14 +304,14 @@ export async function slackRoutineStep(
  * once the outbox has gone, the outbox's own first.
  */
 export async function slackRoutinesThenOutbox(
-  db: Database,
+  config: Pick<InstallationConfigSource, "get">,
   settings: ReturnType<typeof slackRoleSettings>,
   logger: Pick<StructuredLogger, "info" | "warn">,
   routines: () => Promise<RoutinePassResult>,
   drain: Parameters<typeof slackOutboxPass>[3],
 ): Promise<void> {
   const routinesUnread = await slackRoutineStep(routines, logger);
-  await slackOutboxPass(db, settings, logger, drain, routinesUnread);
+  await slackOutboxPass(config, settings, logger, drain, routinesUnread);
 }
 
 /** The inbox a pass drains. */
@@ -295,7 +325,6 @@ export function slackInbox(
 export function slackRoleStartup(environment: Environment): {
   secretKey: SecretKey;
 } {
-  slackRoleSettings(environment);
   queueDatabaseUrl(environment);
   return { secretKey: loadSecretKey(environment) };
 }
@@ -357,8 +386,11 @@ export function slackSessionHandler(deps: {
   catalog?: ReturnType<typeof slackCatalog>;
   /** Slack's answers about channels and people, kept across passes. */
   audienceCache?: SlackAudienceCache;
-  /** How long a reply of work going on waits for its judgment. */
-  taskReplyWaitMs?: number;
+  /**
+   * How long a reply of work going on waits for its judgment; null while its
+   * setting cannot be read.
+   */
+  taskReplyWaitMs?: number | null;
 }): SlackInboundHandler {
   const { db, environment, logger } = deps;
   const catalog = deps.catalog ?? slackCatalog(db, environment);
@@ -825,7 +857,7 @@ let tracerOnce: Promise<OtelTracer | undefined> | undefined;
 export async function main(
   environment: Environment = process.env,
 ): Promise<SlackInboxDrain> {
-  const settings = slackRoleSettings(environment);
+  const settings = slackRoleSettings();
   const logger = roleLogger(environment);
   tracerOnce ??= slackTracer(environment);
   const otel = await tracerOnce;
@@ -853,6 +885,10 @@ export async function main(
     const started = Date.now();
     const deadline = started + settings.passBudgetMs;
     const { secretKey } = slackRoleStartup(environment);
+    // The pass's one read of the console's settings: the inbox's wait now,
+    // the outbox's hold and switch from the same.
+    const config = installationConfigOf(db, logger);
+    const { taskReplyWaitMs } = await slackInboxPassSettings(config);
     const catalog = slackCatalog(db, environment);
     await catalog.refresh();
     const outbox = createPostgresSlackOutboxStore(db, {
@@ -873,7 +909,7 @@ export async function main(
           notices: createOutboxSlackNoticeSink(outbox),
           catalog,
           audienceCache,
-          taskReplyWaitMs: settings.taskReplyWaitMs,
+          taskReplyWaitMs,
         }),
       ),
       logger,
@@ -951,7 +987,7 @@ export async function main(
     );
     // A routines' step that fails is logged and leaves the answers their pass.
     await slackRoutinesThenOutbox(
-      db,
+      config,
       settings,
       logger,
       () =>

@@ -118,6 +118,7 @@ export * from "./conversations/m1-judge.ts";
 export * from "./conversations/m1-judgments.ts";
 export * from "./conversations/summary-folds.ts";
 export * from "./conversations/provider-call-grade.ts";
+export * from "./access-control/conversation-follow-ups.ts";
 export * from "./access-control/conversation-turn-list.ts";
 export * from "./memory/memory-refusal-list.ts";
 export * from "./surface/judgment-review.ts";
