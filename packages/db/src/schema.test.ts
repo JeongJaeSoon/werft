@@ -145,6 +145,7 @@ describe("database schema", () => {
       "conversation_topics",
       "conversation_turn_permits",
       "conversation_turn_queue",
+      "conversation_turn_repository_reads",
       "conversation_turn_sessions",
       "conversation_turns",
       "conversations",
