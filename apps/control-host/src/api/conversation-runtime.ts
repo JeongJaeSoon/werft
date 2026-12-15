@@ -56,6 +56,7 @@ import type { AmbiguousPathGuard } from "./ambiguous-path.ts";
 
 // A bearer an operator could type from memory is not a lock.
 const MIN_TOKEN_LENGTH = 32;
+const SESSION_CREDENTIAL_PREFIX = "wsc_";
 export const DEFAULT_CONVERSATION_TURN_SOCKET =
   "/tmp/werft-conversation-turns.sock";
 
@@ -101,6 +102,13 @@ export function conversationRuntimeConfigFromEnv(
     if (value !== undefined && value.length < MIN_TOKEN_LENGTH) {
       throw new Error(
         `${name} must be at least ${MIN_TOKEN_LENGTH} characters`,
+      );
+    }
+    // A session credential's prefix: the ingest listener picks its lane by
+    // the bearer alone, so a runtime bearer never looks like one.
+    if (value?.startsWith(SESSION_CREDENTIAL_PREFIX)) {
+      throw new Error(
+        `${name} must not start with ${SESSION_CREDENTIAL_PREFIX}, a session credential's prefix`,
       );
     }
   }

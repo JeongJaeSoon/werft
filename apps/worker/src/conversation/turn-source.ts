@@ -75,8 +75,9 @@ export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
 /**
  * The runtime's half of its protocol, over the worker gateway's listener.
  * The runtime's container reaches it through the egress proxy, which fetch
- * reads out of the proxy environment variables; the bearer is the runtime's
- * own and opens these routes only.
+ * reads out of the proxy environment variables. The runtime bearer opens its
+ * own routes and the ingest listener for spans of the turn it holds, up to
+ * 300 s after that turn ends.
  */
 export class HttpConversationTurnSource implements ConversationTurnSource {
   private readonly baseUrl: string;
