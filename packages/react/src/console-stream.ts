@@ -59,7 +59,9 @@ export function applyConsoleChanges(
     const items = data.items.flatMap((item) => {
       const change = byId.get(item.id);
       if (change === undefined) return [item];
-      if (filter !== undefined && change.status !== filter) return [];
+      // Only a row its own status put in the list leaves on a new one: a
+      // tab such as cut_off filters on more than the status it shows.
+      if (item.status === filter && change.status !== filter) return [];
       return [{ ...item, status: change.status }];
     });
     return { ...data, items };

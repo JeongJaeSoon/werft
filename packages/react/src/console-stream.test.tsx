@@ -130,6 +130,29 @@ describe("the console stream's frames draw into the cache", () => {
     ).toHaveLength(5);
   });
 
+  test("a list filtered on more than the status it shows keeps its rows", () => {
+    const client = scoped();
+    const queryClient = new QueryClient();
+    const id = randomUUID();
+    // The sessions screen's cut-off tab: idle rows under a cut_off filter.
+    const key = [
+      ...queryKeysOf(client).sessions,
+      "status",
+      { status: "cut_off" },
+    ];
+    queryClient.setQueryData(key, {
+      pages: [{ items: [{ id, status: "idle" }], next_cursor: null }],
+      pageParams: [null],
+    });
+    applyConsoleChanges(queryClient, client, [
+      { session_id: id, status: "idle", open_request_ids: [] },
+    ]);
+    expect(
+      (queryClient.getQueryData(key) as { pages: { items: unknown[] }[] })
+        .pages[0]?.items,
+    ).toEqual([{ id, status: "idle" }]);
+  });
+
   test("a session the cache never read is left for the next read", () => {
     const client = scoped();
     const { queryClient, keys } = seededCache(client);
