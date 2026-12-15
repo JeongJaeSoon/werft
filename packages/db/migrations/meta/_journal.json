@@ -3032,6 +3032,27 @@
       "when": 1797361723183,
       "tag": "0527_routine_failed_run_reasons",
       "breakpoints": true
+    },
+    {
+      "idx": 528,
+      "version": "7",
+      "when": 1797368244973,
+      "tag": "0528_conversation_runtime_tokens",
+      "breakpoints": true
+    },
+    {
+      "idx": 529,
+      "version": "7",
+      "when": 1797368300000,
+      "tag": "0529_conversation_turn_queue_runtime_token",
+      "breakpoints": true
+    },
+    {
+      "idx": 530,
+      "version": "7",
+      "when": 1797376042534,
+      "tag": "0530_scheduler_pass_totals",
+      "breakpoints": true
     }
   ]
 }

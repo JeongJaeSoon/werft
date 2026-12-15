@@ -27685,8 +27685,8 @@ export interface operations {
                      *         "blocked": false
                      *       },
                      *       "worker_idle_sec": {
-                     *         "value": 1800,
-                     *         "default": 1800,
+                     *         "value": 120,
+                     *         "default": 120,
                      *         "saved": false,
                      *         "blocked": false
                      *       },
@@ -28032,8 +28032,8 @@ export interface operations {
                      *         "blocked": false
                      *       },
                      *       "worker_idle_sec": {
-                     *         "value": 1800,
-                     *         "default": 1800,
+                     *         "value": 120,
+                     *         "default": 120,
                      *         "saved": false,
                      *         "blocked": false
                      *       },
