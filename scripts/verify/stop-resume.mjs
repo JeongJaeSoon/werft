@@ -9,7 +9,7 @@
 //   e  the old worker's log order, signal to exit within 120 s, exit 0
 //   f  the slot comes back: a new worker starts
 //
-//   stop-resume.mjs <run id> [scene ...]    scenes: a b c d e1 e2 f g g2 gt (default all)
+//   stop-resume.mjs <run id> [scene ...]    scenes: a b c d e1 e2 f g g2 gt gx (default all)
 //
 // Needs, on a run up.sh started with WORKER_IDLE_TIMEOUT_SEC=60 and
 // VERIFY_SLOT_LIMIT=2: the owner's cookie (web-user.mjs bootstrap and login
@@ -44,7 +44,7 @@ const TERMINAL = [
   "cancelled",
   "outcome_unknown",
 ];
-const ALL_SCENES = ["a", "b", "c", "d", "e1", "e2", "f", "g", "g2", "gt"];
+const ALL_SCENES = ["a", "b", "c", "d", "e1", "e2", "f", "g", "g2", "gt", "gx"];
 const NAMED = ALL_SCENES;
 
 const [runArg, ...picked] = process.argv.slice(2);
@@ -1056,6 +1056,109 @@ const SCENES = {
         blocked_ms: unblockedAt - blockedAt,
         block_to_held_ms: held.gone ? null : held.at - blockedAt,
         unblock_to_save_ms: saved === undefined ? null : saved.at - unblockedAt,
+      },
+    };
+  },
+
+  // As gt, but storage stays blocked until the worker is gone: past the hold
+  // (2 min, and the send under way at its end) the worker ends the turn
+  // storage_unavailable and drains, saving nothing of it. The session stays
+  // active on its last checkpoint, and the next input carries the turn's
+  // first. Its sleep runs only before the deadline, so the replay does not
+  // sleep again.
+  async gx() {
+    const m = marker("gx");
+    const storage = stackContainer("localstack");
+    const { sid, old } = await firstTurn("gx", m);
+    const deadline = Math.floor(Date.now() / 1000) + 60;
+    const long = script(
+      specId("gx", 2),
+      [
+        bash(`[ "$(date +%s)" -ge ${deadline} ] || sleep 20`, {
+          timeout: 300000,
+        }),
+      ],
+      {},
+      "cut_off",
+    );
+    const longTid = await send(sid, long.message);
+    await stepAsked(long.id);
+    await sleep(3000);
+    docker(["pause", storage]);
+    const blockedAt = Date.now();
+    try {
+      await exited(old, 420_000);
+    } finally {
+      docker(["unpause", storage]);
+    }
+    const unblockedAt = Date.now();
+    const cut = await settled(sid, longTid);
+    const nextTid = await send(sid, `Scene gx, turn three ${tag}: go on.`);
+    const next = await workerOf(sid, [old]);
+    const nextTurn = await settled(sid, nextTid);
+    const row = await session(sid);
+    const blocks = await eventStream(sid, "gx");
+    const held = lastOf(old, "worker.transcript.held");
+    const stopping = lastOf(old, "worker.stopping");
+    const released = lastOf(old, "worker.released");
+    const ended = lastOf(old, "worker.turn.finalized");
+    const kept = checkpoints(old).at(-1);
+    const restored = lastOf(next, "worker.checkpoint.restored");
+    const sequence = inOrder(old, [
+      "worker.transcript.held",
+      "worker.stopping",
+      "worker.turn.finalized",
+      "worker.released",
+    ]);
+    const checks = {
+      turn: {
+        pass:
+          cut.status === "failed" &&
+          cut.terminal_reason === "storage_unavailable",
+        status: cut.status,
+        terminal_reason: cut.terminal_reason ?? null,
+      },
+      a: {
+        pass: row.admission_state === "active",
+        admission_state: row.admission_state,
+        status: row.status,
+      },
+      // Nothing of the cut-off turn was saved: the next worker starts from
+      // the checkpoint of the turn before it.
+      b: {
+        pass:
+          kept !== undefined &&
+          kept.at < blockedAt &&
+          restored?.fields.revision === kept.fields.revision,
+        committed: kept?.fields.revision ?? null,
+        restored: restored?.fields.revision ?? null,
+      },
+      d: leadCheck(blocks, nextTid, nextTurn, "cut_off", longTid),
+      e: {
+        pass:
+          sequence.pass &&
+          stopping?.fields.kind === "drain" &&
+          released?.fields.released === true &&
+          old.exitCode === 0,
+        order: sequence,
+        stopping: stopping?.fields ?? null,
+        released: released?.fields.released ?? null,
+        exit_code: old.exitCode ?? null,
+      },
+      f: {
+        pass: next.startedAt !== undefined && nextTurn.status === "completed",
+        next_turn: nextTurn.status,
+      },
+    };
+    await slotsBack([sid]);
+    return {
+      sid,
+      checks,
+      timings: {
+        blocked_ms: unblockedAt - blockedAt,
+        block_to_held_ms: held === undefined ? null : held.at - blockedAt,
+        block_to_turn_end_ms: ended === undefined ? null : ended.at - blockedAt,
+        block_to_exit_ms: old.diedAt - blockedAt,
       },
     };
   },
