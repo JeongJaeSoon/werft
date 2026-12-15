@@ -1,7 +1,7 @@
 import type { CheckpointRef, WorkerScope } from "@werft-ai/contracts";
 import {
   BACKGROUND_TASKS_STOPPED_SUBTYPE,
-  type SEAT_HANDOVER_REASON,
+  SEAT_HANDOVER_REASON,
 } from "@werft-ai/contracts";
 import {
   type AgentRun,
@@ -60,6 +60,13 @@ export type OwedCaptureDeps = {
   ): Promise<T | undefined>;
   withRetry<T>(call: () => Promise<T>, giveUp?: () => boolean): Promise<T>;
 };
+
+/** Why an idle worker goes: handed over to a waiting person, or idleness. */
+export function idleStopReason(handover: boolean, idleMs: number): string {
+  return handover
+    ? "Background work stopped to give the slot to a waiting person"
+    : `No input for ${Math.round(idleMs / 1000)}s`;
+}
 
 /**
  * The checkpoint the last finalized turn is owed, taken outside a turn: once
@@ -549,13 +556,13 @@ export class OwedCapture {
    * decision, so the worker stays on (`uncovered`) and the session's next
    * input carries on here; the debt is tried again at the next idle
    * timeout, and once a capture lands, or a turn's own does, it may go.
-   * `stopReason` is said with the stopped commands when the grace was cut
-   * short for it.
+   * `overMs` is how far past the idle timeout this is, or null when a person
+   * waits for the slot: the grace is over at once and the stopped commands
+   * say so. That is no drain: a capture that fails keeps the worker on too.
    */
   async readyToIdleOut(
     run: AgentRun,
-    overMs: number,
-    stopReason?: typeof SEAT_HANDOVER_REASON,
+    overMs: number | null,
   ): Promise<"exit" | "uncovered" | "wait"> {
     // The last turn is covered: nothing to capture, so nothing to wait for.
     this.oweForOutput();
@@ -570,7 +577,7 @@ export class OwedCapture {
       (verdict.status === "rejected" && verdict.reason === "background_writer");
     if (background) {
       if (
-        overMs < config.idleBackgroundGraceMs ||
+        (overMs !== null && overMs < config.idleBackgroundGraceMs) ||
         config.afterIdleGrace === "wait"
       ) {
         if (!this.idleGraceLogged) {
@@ -583,7 +590,11 @@ export class OwedCapture {
         }
         return "wait";
       }
-      await this.stopBackground(run, below, stopReason);
+      await this.stopBackground(
+        run,
+        below,
+        overMs === null ? SEAT_HANDOVER_REASON : undefined,
+      );
       if (this.deps.stopping !== undefined) return "exit";
     }
     this.captureCutInto = false;
