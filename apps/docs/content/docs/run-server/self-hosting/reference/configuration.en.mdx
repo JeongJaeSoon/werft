@@ -157,6 +157,9 @@ The scheduler reads the turn time and model request retries each pass and pins t
 - Checkpoint cleanup dry run: checkpoint GC deletes nothing and exits 1 (log `Checkpoint GC refused: its setting cannot be read`). A run with `--dry-run` does not read the setting and only counts.
 - Reconciler dry run: the reconciler pass writes nothing and ends failed (log `Reconciler pass failed`). `reconciler --once --dry-run` runs without reading the setting.
 - Slack thread links of closed sessions: the slack role closes no link (log `Slack link closing skipped: its setting cannot be read`), does the rest of its work, then ends the pass failed (log `Slack pass failed`).
+- Event replay batch: a new event stream is refused with `503 BACKEND_UNAVAILABLE` (`retryable:true`). Open streams stay.
+- Trace content and its size: a worker's claim and next input, and the ingest listener, put no content on traces (`metadata`). Tracing stays on.
+- Sizes taken for one trace request, a minute and one trace: the ingest listener answers every trace request `503` (`Retry-After: 30`) and sends nothing on.
 
 A pass that ends failed counts toward its role's consecutive failures; three in a row restart the role. Saving a value lifts it from the next pass.
 

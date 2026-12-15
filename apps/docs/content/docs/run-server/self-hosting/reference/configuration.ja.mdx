@@ -157,6 +157,9 @@ park 時刻を受けられないリクエストは、人の応答の期間（既
 - checkpoint 整理の試し実行: checkpoint GC は何も消さずに exit 1 で終わります（ログ `Checkpoint GC refused: its setting cannot be read`）。`--dry-run` を付けた実行は設定を読まずに数えるだけです。
 - 状態合わせの試し実行: reconciler の pass は何も書かずに失敗で終わります（ログ `Reconciler pass failed`）。`reconciler --once --dry-run` は設定を読まずに動きます。
 - 閉じたセッションの Slack スレッドの紐付け: slack role は紐付けを閉じず（ログ `Slack link closing skipped: its setting cannot be read`）、ほかの仕事はそのまま行ったうえで、その pass を失敗で終えます（ログ `Slack pass failed`）。
+- イベントの再送のまとまり: 新しいイベントストリームが `503 BACKEND_UNAVAILABLE`（`retryable:true`）で拒まれます。開いているストリームはそのままです。
+- トレースの内容とその大きさ: worker の claim と次の入力、ingest listener はトレースに内容を載せません（`metadata`）。トレースはオンのままです。
+- トレースの要求一つ・1 分・trace 一つで受ける大きさ: ingest listener はすべてのトレースの要求に `503`（`Retry-After: 30`）を答え、何も送りません。
 
 失敗で終わった pass はその role の連続失敗に数え、3 回続くと role が再起動します。値を保存すると次の pass から解けます。
 
