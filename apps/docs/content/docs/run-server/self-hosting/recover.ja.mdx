@@ -45,7 +45,7 @@ worker が ready 報告前または入力要求前に終了すると、scheduler
 | `incompatible_checkpoint` | 現在の runtime・設定が checkpoint と非互換（1 回で停止） | 互換 runtime に戻して `retry_restore`、または `start_fresh`・`close` |
 | `runtime_retired` | 復元可能なイメージが撤回済み（[設定リファレンス](/run-server/self-hosting/reference/configuration)） | 修正イメージを登録して `retry_restore`、または `start_fresh`・`close` |
 | `STARTUP_FAILED` | リポジトリ URL・branch・資格情報または proxy 設定ミス | 原因を直してから `start_fresh` または `close` |
-| `worker_ownership_lost` / `worker_gone` | lease 喪失（exit 75）、OOM・ノード消失などで worker 終了 | セッションは `idle` に戻る。外部効果を確認し続行または新規メッセージ |
+| `worker_ownership_lost` / `worker_gone` | lease 喪失（exit 75）、OOM・ノード消失などで worker 終了 | 外に届いた痕跡のないターンは 30 秒・60 秒後に最初を含め 3 回まで自動でやり直す（セッション `queued`）。痕跡があるか 3 回目も途切れるとセッションは `idle` に戻る。外部効果を確認し続行または新規メッセージ |
 
 一時障害ではない 404/`NoSuchKey`、401・403、checksum 不一致は `CHECKPOINT_UNAVAILABLE` となり `worker.checkpoint.restore_refused` ログを残します。原因解消後に `retry_restore` を送ると失敗回数が 0 に戻り待機入力が再開されます（上限未達セッションは `409 REQUEST_STALE`）。
 

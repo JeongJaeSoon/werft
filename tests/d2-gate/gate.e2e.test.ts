@@ -1225,8 +1225,17 @@ describe.skipIf(env === null)("D2 gate", () => {
       "SELECT state, end_reason FROM attempts WHERE session_id = $1",
       [killedId],
     );
-    // A person goes on from the gone turn: one new turn with its input. The
-    // scripted model plays D3 again, so its second call is that turn running.
+    // The gone turn left no trace of reaching outside, so the platform queued
+    // one new turn with its input by itself, to launch after a 30 s backoff;
+    // a person's continue answers with that turn. The scripted model plays D3
+    // again, so its second call is that turn running.
+    const [retried] = await rows<{
+      status: string;
+      prepend_skip_reason: string | null;
+    }>(
+      "SELECT status, prepend_skip_reason FROM turns WHERE session_id = $1 AND sequence = 2",
+      [killedId],
+    );
     const callsBefore = (await messages.requests("D3")).length;
     const continued = await api.call(
       "POST",
@@ -1249,13 +1258,14 @@ describe.skipIf(env === null)("D2 gate", () => {
       id: "D-05",
       criterion: "fault: worker 사라짐",
       title:
-        "a worker killed with no stop asked of it fails its turn as gone, and a person continues it on a new worker",
+        "a worker killed with no stop asked of it fails its turn as gone, and the turn, with no trace of reaching outside, runs again by itself on a new worker",
       input:
         "docker kill a second session's worker mid-turn, then POST /v1/sessions/{id}/turns/1/continue",
       expected:
-        "turn running at the kill; attempt lost with no word of a given-up lease; turn failed(worker_gone), outcome known; session active; continue 202 with turn 2; turn 2 running on another worker",
+        "turn running at the kill; attempt lost with no word of a given-up lease; turn failed(worker_gone), outcome known; session active; turn 2 queued by the platform as its run again (retry); continue 202 answering turn 2; turn 2 running on another worker after the backoff",
       actual: {
         before_kill: open?.status,
+        retried,
         attempts: wordless,
         gone: {
           status: gone?.status,
@@ -1283,6 +1293,8 @@ describe.skipIf(env === null)("D2 gate", () => {
         gone.terminal_reason === "worker_gone" &&
         gone.outcome_unknown === false &&
         kept.admission_state === "active" &&
+        retried?.status === "queued" &&
+        retried.prepend_skip_reason === "retry" &&
         continued.status === 202 &&
         (continued.body as { turn_id?: string }).turn_id === "2" &&
         second?.status === "running" &&

@@ -45,7 +45,7 @@ If a worker exits before reporting ready or requesting input, the scheduler retr
 | `incompatible_checkpoint` | Current runtime/config cannot restore the checkpoint (stops after 1 failure) | Restore compatible runtime and `retry_restore`, or choose `start_fresh` / `close` |
 | `runtime_retired` | The only compatible worker image was retired ([Configuration reference](/run-server/self-hosting/reference/configuration)) | Register a patched image and `retry_restore`, or choose `start_fresh` / `close` |
 | `STARTUP_FAILED` | Repository URL/branch/credentials or proxy configuration error | Fix root cause, then send `start_fresh` or `close` |
-| `worker_ownership_lost` / `worker_gone` | Worker exited on lease loss (exit 75), OOM, or node loss | Session returns to `idle`. Verify external effects, then resume or send a new message |
+| `worker_ownership_lost` / `worker_gone` | Worker exited on lease loss (exit 75), OOM, or node loss | A turn with no trace of reaching outside runs again by itself after 30 s, then 60 s, up to 3 runs in all (session `queued`). With a trace, or once the third run is cut off too, the session returns to `idle`. Verify external effects, then resume or send a new message |
 
 Non-transient 404/`NoSuchKey`, 401/403, or checksum mismatches map to `CHECKPOINT_UNAVAILABLE` and log `worker.checkpoint.restore_refused`. After fixing the cause, `retry_restore` resets the failure count to 0 and re-signals queued input (sessions not at the limit return `409 REQUEST_STALE`).
 
