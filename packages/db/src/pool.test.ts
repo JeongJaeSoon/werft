@@ -572,9 +572,21 @@ describe("the line in front of the pool", () => {
       (client) => ({ client, error: null }),
       (error: unknown) => ({ client: null, error }),
     );
-  const pending = Symbol("pending");
-  const state = async (checkout: Promise<unknown>) =>
-    Promise.race([checkout, Promise.resolve(pending)]);
+  // A checkout whose outcome can be asked for once every reaction already
+  // queued has run.
+  const watched = (checkout: Promise<PoolClient>) => {
+    const watch = {
+      done: false,
+      result: settled(checkout).then((result) => {
+        watch.done = true;
+        return result;
+      }),
+    };
+    return watch;
+  };
+  const drain = async () => {
+    for (let turn = 0; turn < 50; turn++) await Promise.resolve();
+  };
 
   test("a line longer than the connect timeout gets its turn, every one of it, while it moves", async () => {
     const { pool, close } = await fakePostgres(2, { connectMs: 300 });
@@ -607,14 +619,16 @@ describe("the line in front of the pool", () => {
     const holder = await pool.connect();
     jest.useFakeTimers();
     try {
-      const first = settled(pool.connect());
-      const second = settled(pool.connect());
+      const first = watched(pool.connect());
+      const second = watched(pool.connect());
       expect(pool.waitingCount).toBe(2);
       jest.advanceTimersByTime(4_999);
-      expect(await state(first)).toBe(pending);
-      expect(await state(second)).toBe(pending);
+      await drain();
+      expect([first.done, second.done]).toEqual([false, false]);
       jest.advanceTimersByTime(1);
-      for (const result of [await first, await second]) {
+      await drain();
+      expect([first.done, second.done]).toEqual([true, true]);
+      for (const result of [await first.result, await second.result]) {
         expect(result.error).toBeInstanceOf(ConnectionLineStalledError);
         expect(isConnectionFailure(result.error)).toBe(true);
       }
@@ -633,16 +647,21 @@ describe("the line in front of the pool", () => {
     jest.useFakeTimers();
     try {
       const first = settled(pool.connect());
-      const second = settled(pool.connect());
+      const second = watched(pool.connect());
       jest.advanceTimersByTime(4_000);
       holder.release();
       const admitted = await first;
       expect(admitted.error).toBeNull();
       // The second has waited 8.999 s, but the line moved 4.999 s ago.
       jest.advanceTimersByTime(4_999);
-      expect(await state(second)).toBe(pending);
+      await drain();
+      expect(second.done).toBe(false);
       jest.advanceTimersByTime(1);
-      expect((await second).error).toBeInstanceOf(ConnectionLineStalledError);
+      await drain();
+      expect(second.done).toBe(true);
+      expect((await second.result).error).toBeInstanceOf(
+        ConnectionLineStalledError,
+      );
       admitted.client?.release();
     } finally {
       jest.useRealTimers();
