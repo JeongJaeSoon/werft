@@ -33,6 +33,14 @@ spec:
           image: {{ include "ap.image" (dict "root" . "name" "controlHost") }}
           imagePullPolicy: {{ .Values.images.pullPolicy }}
           args: ["bun", "run", "apps/control-host/src/main.ts", "api"]
+          # The api closes its listener on SIGTERM, while the Service still
+          # sends it connections until the endpoint is gone; this sleep holds
+          # the signal back so those connections are still answered. It counts
+          # inside terminationGracePeriodSeconds.
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "5"]
           ports:
             - name: http
               containerPort: 3000

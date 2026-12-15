@@ -113,6 +113,7 @@ egressProxy:
 ```
 
 - **api 자동 늘리기**(`api.autoscaling`): api Pod의 평균 CPU 사용량이 `api.resources.requests.cpu`(기본 `250m`)의 `targetCPUUtilizationPercentage`%를 넘으면 `maxReplicas`까지 늘리고, 내려가면 `minReplicas`까지 줄인다. 클러스터에 metrics API(metrics-server)가 있어야 한다. 켜면 Deployment에 `replicas`를 적지 않고 HPA가 수를 정하므로 `api.replicas`는 읽지 않는다. 켜는 첫 업그레이드에서 api가 잠깐 1개로 줄었다가 HPA가 `minReplicas`로 다시 늘릴 수 있으므로 한가한 때에 켠다. 기본 목표 70%는 잰 값이 아니다. 운영 중 api CPU를 보고 맞춘다.
+- **api 종료 대기**: chart의 api Pod는 종료 신호를 받으면 `preStop`으로 5초 쉰 뒤 멈추고, `terminationGracePeriodSeconds`는 `50`이다. Pod가 Service에서 빠지기 전에 도착한 연결이 닫힌 listener에 부딪혀 실패하지 않게 하는 틈이다. HPA는 줄일 때마다 api Pod를 내리므로, `api.autoscaling`은 이 `preStop`이 든 chart에서만 켠다. `api.terminationGracePeriodSeconds`를 따로 정했다면 `50` 아래로 내리지 않는다.
 - **DB 연결**: api Pod 하나는 DB 연결을 15개까지 연다. `maxReplicas`가 `2`보다 크면 늘어난 Pod 수 × 15를 [DB 연결 계약](/run-server/self-hosting/reference/database)의 합에 더해 `max_connections`와 견준다. `maxReplicas: 4`면 30개가 더 붙는다.
 - **PDB**(`podDisruptionBudget`): 노드 비우기(`kubectl drain`)나 cluster autoscaler의 노드 줄이기가 한 번에 내보내는 Pod를 `maxUnavailable`개(1 이상 정수)로 묶는다. rollout과 HPA의 줄이기는 묶지 않는다. egress proxy Pod는 내려갈 때 지나가던 worker 연결을 기다리지 않고 끊는다.
 - **흩어 놓기**(`topologySpread`): Pod를 zone(`topology.kubernetes.io/zone`)과 노드(`kubernetes.io/hostname`)에 고르게 놓도록 선호만 준다(`ScheduleAnyway`). 흩을 수 없어도 Pod는 뜬다.

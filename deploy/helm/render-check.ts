@@ -17,7 +17,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { packageChart } from "../../.github/scripts/chart-package.ts";
+import {
+  SHUTDOWN_CLOSE_MS,
+  SHUTDOWN_DRAIN_MS,
+} from "../../apps/control-host/src/api/shutdown.ts";
 import { parseImageRuntime } from "../../packages/runtime-core/src/image-runtime.ts";
+
+// What the api template and values.yaml say, held here so a change to either
+// shows as a failed check.
+const PRE_STOP_SECONDS = 5;
+const API_GRACE_SECONDS = 50;
 
 const dir = import.meta.dir;
 const chart = join(dir, "werft");
@@ -4561,6 +4570,45 @@ function checkAvailability(): string[] {
 }
 errors.push(...checkAvailability());
 
+/**
+ * The api Pod holds the stop signal back with a preStop sleep so the Service
+ * stops sending it connections before it closes its listener, and its grace
+ * period covers that sleep, the drain and the close (shutdown.ts).
+ */
+function checkApiStop(): string[] {
+  const found: string[] = [];
+  const fail = (message: string) => found.push(`api stop: ${message}`);
+  const api = render(["-f", ciDigests]).find(
+    (m) => m.kind === "Deployment" && m.metadata.name === "ap-werft-api",
+  );
+  if (api === undefined) return [...found, "api stop: no api Deployment"];
+  const pod = podSpecOf(api);
+  const preStop = pod.containers.find((c: { name: string }) => c.name === "api")
+    ?.lifecycle?.preStop?.exec?.command;
+  const slept = Number(preStop?.[1]);
+  if (
+    preStop?.length !== 2 ||
+    preStop[0] !== "sleep" ||
+    !Number.isInteger(slept) ||
+    slept !== PRE_STOP_SECONDS
+  ) {
+    fail(
+      `the api container's preStop is ${JSON.stringify(preStop)}, not sleep ${PRE_STOP_SECONDS}`,
+    );
+  }
+  const need =
+    PRE_STOP_SECONDS + (SHUTDOWN_DRAIN_MS + SHUTDOWN_CLOSE_MS) / 1000;
+  const grace = pod.terminationGracePeriodSeconds;
+  if (grace !== API_GRACE_SECONDS) {
+    fail(`terminationGracePeriodSeconds is ${grace}, not ${API_GRACE_SECONDS}`);
+  }
+  if (!(need <= grace)) {
+    fail(`preStop and shutdown need ${need}s, the grace period is ${grace}s`);
+  }
+  return found;
+}
+errors.push(...checkApiStop());
+
 // The test dependency examples a chart-only reader applies (examples/): the
 // package carries them, the LocalStack init script is the bundle's, the
 // images are kind's, and the values follow the chart's own defaults.
@@ -4669,5 +4717,5 @@ if (errors.length > 0) {
   process.exit(1);
 }
 console.log(
-  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class unset and set (scheduler alone), worker memory sizing (NOTES, small-node example, node reader off and on); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on`,
+  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class unset and set (scheduler alone), worker memory sizing (NOTES, small-node example, node reader off and on); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on; the api preStop sleep inside its grace period`,
 );
