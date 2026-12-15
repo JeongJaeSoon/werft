@@ -6,14 +6,24 @@ import {
   expect,
   test,
 } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
 import * as schema from "@werft-ai/db";
 import { createPostgresInstallationConfigStore } from "@werft-ai/db";
-import { createLogger } from "@werft-ai/observability";
+import {
+  createLogger,
+  MemoryLogSink,
+  StructuredLogger,
+} from "@werft-ai/observability";
+import { InstallationConfigUnavailableError } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { queueDatabaseUrl as reconcilerDatabaseUrl } from "../database-url.ts";
-import { passDryRun, sessionCleanupStep } from "./main.ts";
+import { readStatus } from "../pass-loop/health.ts";
+import { PASS_LOOP_ROLES, runPassLoop } from "../pass-loop/loop.ts";
+import { main, passDryRun, sessionCleanupStep } from "./main.ts";
 
 describe("reconcilerDatabaseUrl", () => {
   test("a blank DATABASE_URL does not hide QUEUE_DATABASE_URL", () => {
@@ -238,9 +248,84 @@ describe("sessionCleanupStep", () => {
     expect(await passDryRun(db(), logger(), true)).toBe(true);
   });
 
-  test("a blocked dry run is no answer, so the pass writes nothing; --dry-run still runs", async () => {
+  test("a blocked dry run fails the pass before any step, so it writes nothing; --dry-run still runs", async () => {
     await savedDryRun({ refused_env: "RECONCILER_DRY_RUN" });
-    expect(await passDryRun(db(), logger(), false)).toBeNull();
+    await expect(passDryRun(db(), logger(), false)).rejects.toThrow(
+      new InstallationConfigUnavailableError("reconciler_dry_run").message,
+    );
     expect(await passDryRun(db(), logger(), true)).toBe(true);
   });
+});
+
+describe("a reconciler pass without its database", () => {
+  // No server listens on port 1, so every connection is refused at once.
+  const refused = { DATABASE_URL: "postgres://nobody@127.0.0.1:1/none" };
+  const passTimeoutMs = PASS_LOOP_ROLES.reconciler.passTimeoutSec * 1_000;
+
+  test("one that refuses the connection fails the pass", async () => {
+    await expect(main(refused)).rejects.toThrow(
+      new InstallationConfigUnavailableError(null).message,
+    );
+  });
+
+  test("one that never answers fails the pass within the pass's time", async () => {
+    // Takes the connection and says nothing, as a frozen server does.
+    const silent = Bun.listen({
+      hostname: "127.0.0.1",
+      port: 0,
+      socket: { data() {} },
+    });
+    try {
+      const started = performance.now();
+      await expect(
+        main({
+          DATABASE_URL: `postgres://nobody@127.0.0.1:${silent.port}/none`,
+        }),
+      ).rejects.toThrow(new InstallationConfigUnavailableError(null).message);
+      expect(performance.now() - started).toBeLessThan(passTimeoutMs);
+    } finally {
+      silent.stop(true);
+    }
+  }, 30_000);
+
+  test("the loop counts each such pass failed, and gives up once failures run out", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "reconciler-loop-"));
+    const sink = new MemoryLogSink();
+    try {
+      const statusFile = join(dir, "status.json");
+      const code = await runPassLoop({
+        name: "Reconciler",
+        command: [
+          process.execPath,
+          join(import.meta.dir, "..", "main.ts"),
+          "reconciler",
+          "--serve",
+        ],
+        env: refused,
+        config: {
+          intervalMs: 10,
+          passTimeoutMs,
+          killGraceMs: 300,
+          maxConsecutiveFailures: 2,
+          statusFile,
+        },
+        logger: new StructuredLogger({ sinks: [sink] }),
+      });
+
+      expect(code).toBe(1);
+      expect(await readStatus(statusFile)).toMatchObject({
+        passes: 2,
+        consecutiveFailures: 2,
+        lastSuccessAt: null,
+        lastFailureReason: "pass exited with code 1",
+      });
+      expect(sink.records.map((record) => record.message)).toEqual([
+        "Reconciler pass failed",
+        "Reconciler pass failed",
+        "Reconciler giving up after consecutive failed passes",
+      ]);
+    } finally {
+      await rm(dir, { force: true, recursive: true });
+    }
+  }, 60_000);
 });

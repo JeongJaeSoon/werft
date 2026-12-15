@@ -17,7 +17,9 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import {
+  main,
   slackCloseLinks,
+  slackOutboxPass,
   slackOutboxPassSettings,
   slackRepositoryViews,
   slackRoleSettings,
@@ -170,24 +172,25 @@ describe("slackCloseLinks", () => {
           },
           log,
         ),
-      ).toBe(saved);
+      ).toEqual({ closeLinks: saved, unread: null });
       expect(asked).toEqual(["slack_close_links"]);
       expect(log.lines).toEqual([]);
     }
   });
 
-  test("a blocked setting closes no link this pass and says so, naming only the key", async () => {
+  test("a blocked setting closes no link this pass, says so naming only the key, and hands the pass its failure", async () => {
     const log = warnings();
+    const refused = new InstallationConfigUnavailableError("slack_close_links");
     expect(
       await slackCloseLinks(
         {
           get: async () => {
-            throw new InstallationConfigUnavailableError("slack_close_links");
+            throw refused;
           },
         },
         log,
       ),
-    ).toBe(false);
+    ).toEqual({ closeLinks: false, unread: refused });
     expect(log.lines).toEqual([
       {
         message: "Slack link closing skipped: its setting cannot be read",
@@ -215,6 +218,7 @@ describe("slackOutboxPassSettings", () => {
         leaseMs: settings.leaseMs,
         inputHoldMs: settings.inputHoldMs,
         closeLinks: true,
+        unread: null,
       });
 
       await createPostgresInstallationConfigStore(db).importValue(
@@ -225,6 +229,85 @@ describe("slackOutboxPassSettings", () => {
     } finally {
       await client.close();
     }
+  });
+
+  test("a saved slack_close_links that is blocked closes no link and hands the pass its failure", async () => {
+    const client = await migratedPGlite();
+    try {
+      const db = drizzle(client, { schema }) as unknown as Database;
+      await createPostgresInstallationConfigStore(db).importValue(
+        "slack_close_links",
+        { refused_env: "SLACK_ROLE_CLOSE_LINKS" },
+      );
+      const blocked = await slackOutboxPassSettings(
+        db,
+        slackRoleSettings({}),
+        createLogger({ sinks: [] }),
+      );
+      expect(blocked.closeLinks).toBe(false);
+      expect(blocked.unread?.message).toBe(
+        new InstallationConfigUnavailableError("slack_close_links").message,
+      );
+    } finally {
+      await client.close();
+    }
+  });
+});
+
+describe("slackOutboxPass", () => {
+  const idle = {
+    enqueued: 0,
+    claimed: 0,
+    uncertain: 0,
+    linksClosed: 0,
+  } as never;
+
+  async function run(saved: unknown) {
+    const client = await migratedPGlite();
+    try {
+      const db = drizzle(client, { schema }) as unknown as Database;
+      await createPostgresInstallationConfigStore(db).importValue(
+        "slack_close_links",
+        saved,
+      );
+      const drained: boolean[] = [];
+      const outcome = await slackOutboxPass(
+        db,
+        slackRoleSettings({}),
+        createLogger({ sinks: [] }),
+        async (settings) => {
+          drained.push(settings.closeLinks);
+          return idle;
+        },
+      ).then(
+        () => "ended" as const,
+        (error: unknown) => error,
+      );
+      return { drained, outcome };
+    } finally {
+      await client.close();
+    }
+  }
+
+  test("a saved slack_close_links that is blocked still drains the outbox, closes no link, then fails the pass", async () => {
+    const { drained, outcome } = await run({
+      refused_env: "SLACK_ROLE_CLOSE_LINKS",
+    });
+    expect(drained).toEqual([false]);
+    expect(outcome).toBeInstanceOf(InstallationConfigUnavailableError);
+  });
+
+  test("a readable slack_close_links ends the pass", async () => {
+    const { drained, outcome } = await run(true);
+    expect(drained).toEqual([true]);
+    expect(outcome).toBe("ended");
+  });
+});
+
+describe("a Slack pass without its database", () => {
+  test("one that refuses the connection fails the pass", async () => {
+    // No server listens on port 1, so every connection is refused at once.
+    await expect(main(base)).rejects.toThrow();
   });
 });
 

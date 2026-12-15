@@ -14,7 +14,10 @@ import {
 } from "@werft-ai/db";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
-import { hashJudgmentToken } from "@werft-ai/platform";
+import {
+  hashJudgmentToken,
+  InstallationConfigUnavailableError,
+} from "@werft-ai/platform";
 import {
   createTempDatabase,
   type TempDatabase,
@@ -138,7 +141,7 @@ integration("reconciler process on PostgreSQL", () => {
     expect(JSON.stringify(await staleSnapshot())).toContain("stale-value");
   });
 
-  test("the console's dry run, saved, purges nothing without --dry-run; a blocked one skips the pass", async () => {
+  test("the console's dry run, saved, purges nothing without --dry-run; a blocked one fails the pass and writes nothing", async () => {
     const config = createPostgresInstallationConfigStore(db);
     await config.importValue("reconciler_dry_run", true);
     try {
@@ -152,9 +155,9 @@ integration("reconciler process on PostgreSQL", () => {
         [JSON.stringify({ refused_env: "RECONCILER_DRY_RUN" })],
       );
       const blocked = await runChild({});
-      expect(blocked.exitCode, blocked.stderr).toBe(0);
-      expect(`${blocked.stdout}${blocked.stderr}`).toContain(
-        "Reconciler pass skipped: reconciler_dry_run cannot be read",
+      expect(blocked.exitCode, blocked.stdout).toBe(1);
+      expect(blocked.stderr).toContain(
+        new InstallationConfigUnavailableError("reconciler_dry_run").message,
       );
       expect(blocked.stdout).not.toContain("Expired lease reconciliation");
       expect(JSON.stringify(await staleSnapshot())).toContain("stale-value");

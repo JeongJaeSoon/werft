@@ -418,6 +418,13 @@ export type SchedulerRunSummary = {
   networksRepaired: string[];
   /** true when the backend could not even list its worker networks. */
   networkScanFailed: boolean;
+  /**
+   * true when this pass skipped a step, the launches or the reclaim of
+   * listed workspaces, because an installation setting it needs could not
+   * be read. The rest of the pass still ran; the exit code carries it as a
+   * failure.
+   */
+  settingsUnread: boolean;
   /** Terminate receipts flipped to unknown because the kill took too long. */
   terminationsOverdue: number;
   /**
