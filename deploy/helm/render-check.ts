@@ -1228,11 +1228,6 @@ const CODEX_LISTED = listedWorker({
 });
 const MUST_FAIL: [string, string[], RegExp][] = [
   ["default values (no digests)", [], /digest must be sha256/],
-  ...["59", "7201", "90.5", "soon"].map((value): [string, string[], RegExp] => [
-    `worker.idleTimeoutSeconds=${value}`,
-    ["-f", ciDigests, "--set-string", `worker.idleTimeoutSeconds=${value}`],
-    /worker.idleTimeoutSeconds must be an integer from 60 to 7200/,
-  ]),
   [
     "a Codex worker image",
     [
@@ -3405,19 +3400,70 @@ for (const [label, args, message] of MUST_FAIL) {
   }
 }
 
-// The idle lifetime reaches the scheduler, which hands it to the workers.
-for (const [args, want] of [
-  [[], "1800"],
-  [["--set", "worker.idleTimeoutSeconds=600"], "600"],
+// The worker idle time is carried as the scheduler read it: its extraEnv,
+// then config.limits, then worker.idleTimeoutSeconds. The chart no longer
+// judges the value; migrate does, and an empty one goes as a blank it
+// refuses. The scheduler still gets worker.idleTimeoutSeconds, for the
+// scheduler of the release before, and nothing when it is unset.
+for (const [label, args, carriedWant, schedulerWant] of [
+  ["unset", [], undefined, undefined],
+  [
+    "the worker value",
+    ["--set", "worker.idleTimeoutSeconds=600"],
+    "600",
+    "600",
+  ],
+  [
+    "a value it refuses",
+    ["--set-string", "worker.idleTimeoutSeconds=soon"],
+    "soon",
+    "soon",
+  ],
+  [
+    "scheduler sources",
+    [
+      "--set",
+      "worker.idleTimeoutSeconds=600",
+      "--set-json",
+      'scheduler.extraEnv={"WORKER_IDLE_TIMEOUT_SEC":300}',
+      "--set-json",
+      'api.extraEnv={"WORKER_IDLE_TIMEOUT_SEC":900}',
+    ],
+    "300",
+    "300",
+  ],
+  [
+    "an explicit empty value",
+    ["--set-json", 'scheduler.extraEnv={"WORKER_IDLE_TIMEOUT_SEC":""}'],
+    " ",
+    "",
+  ],
 ] as const) {
-  const scheduler = render(["-f", ciDigests, ...args]).find(
-    (m) => m.kind === "Deployment" && componentOf(m) === "scheduler",
-  );
-  const got = (
-    scheduler === undefined ? [] : podSpecOf(scheduler).containers[0].env
-  ).find((e: { name: string }) => e.name === "WORKER_IDLE_TIMEOUT_SEC")?.value;
-  if (got !== want) {
-    errors.push(`scheduler WORKER_IDLE_TIMEOUT_SEC is ${got}, not ${want}`);
+  const manifests = render(["-f", ciDigests, ...args]);
+  const envOf = (component: string) => {
+    const m = manifests.find(
+      (x) => componentOf(x) === component && podSpecOf(x) !== undefined,
+    );
+    const env: { name: string; value?: string }[] =
+      m === undefined ? [] : podSpecOf(m).containers[0].env;
+    return env.filter((e) => e.name === "WORKER_IDLE_TIMEOUT_SEC");
+  };
+  const carried = envOf("migrate").map((e) => e.value);
+  if (
+    carried.length !== (carriedWant === undefined ? 0 : 1) ||
+    carried[0] !== carriedWant
+  ) {
+    errors.push(
+      `carried worker idle time (${label}): migrate gets ${JSON.stringify(carried)}, not ${carriedWant}`,
+    );
+  }
+  // Kubernetes takes the last of two same-named entries, as the old
+  // scheduler did.
+  const scheduler = envOf("scheduler").at(-1)?.value;
+  if (scheduler !== schedulerWant) {
+    errors.push(
+      `carried worker idle time (${label}): scheduler gets ${scheduler}, not ${schedulerWant}`,
+    );
   }
 }
 

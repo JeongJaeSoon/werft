@@ -164,6 +164,7 @@ services:
       SESSION_ARCHIVE_DRY_RUN: ${SESSION_ARCHIVE_DRY_RUN:-}
       EXECUTION_WORKSPACE_STOPPED_TTL_SEC: ${EXECUTION_WORKSPACE_STOPPED_TTL_SEC:-}
       EXECUTION_WORKSPACE_PAUSED_TTL_SEC: ${EXECUTION_WORKSPACE_PAUSED_TTL_SEC:-}
+      WORKER_IDLE_TIMEOUT_SEC: ${WORKER_IDLE_TIMEOUT_SEC:-}
       # Carried once into every workspace's allowed addresses. The proxy
       # still reads it below in this release.
       EGRESS_ALLOWLIST: ${EGRESS_ALLOWLIST:-}
@@ -667,6 +668,9 @@ services:
       EXECUTION_VOLUME_NAME_PREFIX: ${EXECUTION_VOLUME_NAME_PREFIX:-}
       WORKER_CPUS: ${WORKER_CPUS:-1}
       WORKER_MEMORY_MB: ${WORKER_MEMORY_MB:-4608}
+      # Read by this release's scheduler no more: migrate carries it into
+      # the console once. Kept for a scheduler of the release before, which
+      # a rollback starts.
       WORKER_IDLE_TIMEOUT_SEC: ${WORKER_IDLE_TIMEOUT_SEC:-1800}
       # The bucket and region the scheduler names to each worker. No key and
       # no endpoint: workers reach the object store through the proxy's

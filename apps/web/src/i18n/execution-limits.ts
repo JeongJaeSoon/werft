@@ -79,6 +79,20 @@ export const executionLimitsKo = {
     "저장하면 그 뒤에 띄우는 작업자부터 적용됩니다. 쉬고 있는 작업자는 바로 내리고, 턴을 돌고 있는 작업자는 그 턴을 받을 때의 값으로 마친 뒤 내립니다. 세션은 다음에 작업자를 받을 때 새 값을 씁니다.",
   "limits.retries.invalid": "0부터 {max}까지의 정수를 적으세요.",
   "limits.retries.saved": "재시도 횟수를 저장했습니다.",
+  "limits.idle.title": "쉬는 작업자",
+  "limits.idle.hint":
+    "입력이 없는 작업자가 끝나기 전에 기다리는 시간입니다. 그동안 작업자는 실행 자리를 쥐고 있습니다.",
+  "limits.idle.detail":
+    "지나면 작업자가 끝나고 자리를 돌려줍니다. 세션은 다음 입력이 오면 새 작업자로 저장한 곳에서 이어 갑니다. 턴이 열린 작업자는 내리지 않습니다.",
+  "limits.idle.label": "쉬는 작업자 대기 시간 (초)",
+  "limits.idle.unit": "초",
+  "limits.idle.value": "{value}초",
+  "limits.idle.refused":
+    "새 작업자를 띄우지 않습니다. 떠 있는 작업자는 뜰 때 받은 값으로 계속 돕니다.",
+  "limits.idle.applies":
+    "저장하면 다음에 뜨는 작업자부터 적용됩니다. 떠 있는 작업자는 뜰 때 받은 값을 쓰고, 그 때문에 내리지 않습니다.",
+  "limits.idle.invalid": "60부터 {max}까지의 정수(초)를 적으세요.",
+  "limits.idle.saved": "쉬는 작업자 대기 시간을 저장했습니다.",
   "limits.cost.title": "세션 비용",
   "limits.cost.hint": "세션 하나가 쓸 수 있는 모델 비용입니다.",
   "limits.cost.detail":
@@ -381,6 +395,20 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
       "A save applies to workers started after it. An idle worker is stopped at once; one in a turn finishes that turn under the value it took it with, then stops. The session takes the new value with its next worker.",
     "limits.retries.invalid": "Enter a whole number from 0 to {max}.",
     "limits.retries.saved": "Saved the retries.",
+    "limits.idle.title": "Idle worker",
+    "limits.idle.hint":
+      "How long a worker with no input waits before it ends. It keeps its execution slot until then.",
+    "limits.idle.detail":
+      "Past it, the worker ends and gives its slot back. The session goes on from where it was saved, on a new worker, when its next input arrives. A worker with a turn open is never stopped.",
+    "limits.idle.label": "Idle worker wait (seconds)",
+    "limits.idle.unit": "seconds",
+    "limits.idle.value": "{value} seconds",
+    "limits.idle.refused":
+      "no new worker starts; a running worker keeps the value it started with.",
+    "limits.idle.applies":
+      "A save applies from the next worker that starts. A running worker keeps the value it started with and is not stopped for it.",
+    "limits.idle.invalid": "Enter a whole number of seconds from 60 to {max}.",
+    "limits.idle.saved": "Saved the idle worker wait.",
     "limits.cost.title": "Session cost",
     "limits.cost.hint": "The model cost one session may spend.",
     "limits.cost.detail":
@@ -688,6 +716,20 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
       "保存すると、そのあとに起動する worker から適用されます。待機中の worker はすぐに止め、ターン中の worker はそのターンを受けたときの値で終えてから止めます。セッションは次に worker を受けるときに新しい値を使います。",
     "limits.retries.invalid": "0 から {max} までの整数を入力してください。",
     "limits.retries.saved": "再試行の回数を保存しました。",
+    "limits.idle.title": "休んでいる worker",
+    "limits.idle.hint":
+      "入力のない worker が終わるまで待つ時間です。その間 worker は実行の枠を確保したままです。",
+    "limits.idle.detail":
+      "過ぎると worker は終わり、枠を返します。セッションは次の入力が来たときに新しい worker で保存した所から続けます。ターンが開いている worker は止めません。",
+    "limits.idle.label": "休んでいる worker の待ち時間 (秒)",
+    "limits.idle.unit": "秒",
+    "limits.idle.value": "{value} 秒",
+    "limits.idle.refused":
+      "新しい worker を起動しません。起動中の worker は起動したときの値で動き続けます。",
+    "limits.idle.applies":
+      "保存すると次に起動する worker から適用されます。起動中の worker は起動したときの値を使い、そのために止めることはありません。",
+    "limits.idle.invalid": "60 から {max} までの整数 (秒) を入力してください。",
+    "limits.idle.saved": "休んでいる worker の待ち時間を保存しました。",
     "limits.cost.title": "セッションの費用",
     "limits.cost.hint": "1 つのセッションが使えるモデルの費用です。",
     "limits.cost.detail":
