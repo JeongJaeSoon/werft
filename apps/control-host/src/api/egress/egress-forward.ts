@@ -3,6 +3,7 @@ import { isIP } from "node:net";
 import type { ApiErrorCode } from "@werft-ai/contracts";
 import {
   createPostgresEgressForwardBinding,
+  createPostgresEgressForwardMark,
   createPostgresEgressForwardRead,
   type Database,
   recordEgressDenial,
@@ -298,6 +299,7 @@ export function routeEgressReports(
     service: createEgressForwardService({
       read: createPostgresEgressForwardRead(db),
       binding: createPostgresEgressForwardBinding(db),
+      mark: createPostgresEgressForwardMark(db),
       revoked: (move) => logger.warn(...egressTokenRevokedLine(move)),
       credentialRoute: credential.route,
       credentialHosts: credential.hosts,

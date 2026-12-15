@@ -662,6 +662,11 @@ export const turns = pgTable(
     // turnPersonFlags (queue-keys.ts); where it waits reads sentByPerson only.
     sentByPerson: boolean("sent_by_person").notNull().default(false),
     fromPersonMessage: boolean("from_person_message").notNull().default(false),
+    // When the egress authorizer first let a call out to an address the
+    // workspace allows while the turn was its attempt's open one, written
+    // before that allow is answered (forward-allowed-turn.ts); written once.
+    // Null when none was let out, and on turns from before the column.
+    forwardAllowedAt: timestamp("forward_allowed_at", { withTimezone: true }),
   },
   (table) => [
     check(
