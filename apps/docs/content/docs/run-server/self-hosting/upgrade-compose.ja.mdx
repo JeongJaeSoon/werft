@@ -159,6 +159,20 @@ SDK を上げるリリースでは、イメージが載せるランタイムの�
 <a id="모델-안내를-사람에게-바로-보내지-않는-릴리스" />
 <a id="성과-판정-연결과-되돌리기" />
 
+<a id="v0613-다음-판으로-올릴-때" />
+### `v0.6.13` より新しい版へ上げるとき
+
+<a id="쉬는-작업자-대기-시간을-실행-설정으로-옮기는-릴리스" />
+#### 休んでいる worker の待ち時間を実行設定へ移すリリース
+
+このリリースから、入力のない worker が終わるまで待つ時間は、インストール設定 `worker_idle_sec`(コンソールの実行設定「休んでいる worker」、60–7200 秒、既定 1800)が決めます。migrate が `WORKER_IDLE_TIMEOUT_SEC` を一度読み、保存値がないときだけ移します。scheduler は pass ごとにこの設定を読んで新しく起動する worker に渡し、`WORKER_IDLE_TIMEOUT_SEC` は読みません。変えた値は次に起動する worker から使われます。起動中の worker は起動時に受け取った値を使い続け、値が変わったことで止められはしません。migration はありません。
+
+- **更新時に別途することはありません。** リリースの compose ファイルが migrate に `WORKER_IDLE_TIMEOUT_SEC` を渡します。自前の Compose ファイルで migrate を起動するインストールは、migrate の `environment` に `WORKER_IDLE_TIMEOUT_SEC: ${WORKER_IDLE_TIMEOUT_SEC:-}` を足します。足さないと既定の 1800 秒で動きます。行を足して migrate をもう一度実行するか、コンソールで保存します。Kubernetes では chart が `scheduler.extraEnv`・`config.limits` の同じ名前、または `worker.idleTimeoutSeconds` をこの順に選んで migrate Job に渡します。
+- 更新後、migrate ログに `WORKER_IDLE_TIMEOUT_SEC was carried into Settings > Workspace > Execution settings and is no longer read; remove it` が出れば移されています。60 から 7200 までの整数でなければ移さずにキーをブロックします。ブロック中は scheduler が新しい worker を起動しないので、コンソールで値を保存します。起動中の worker はそのまま動きます。
+- Helm の `worker.idleTimeoutSeconds` は既定で空になり、chart は範囲を確かめません(範囲は migrate が確かめます)。書いた値は migrate Job と、戻すときのために scheduler にもそのまま渡ります。
+- **Compose の scheduler の行と values の値は消しません。** このリリースの scheduler は読みませんが、戻すと以前の scheduler が読みます。戻す前にコンソールで変えた値があれば、その値を env(Helm は `worker.idleTimeoutSeconds`)に書き戻します。
+- **api は web より先か同時に更新します。** 新しい web は以前の api がこのキーなしで答えても他の実行設定を表示・保存しますが、休んでいる worker の欄は api を更新してから表示されます。
+
 <a id="v0613으로-올릴-때" />
 ### `v0.6.13` へ上げるとき
 
@@ -190,17 +204,6 @@ SDK を上げるリリースでは、イメージが載せるランタイムの�
 - 更新後、migrate ログに `EGRESS_PACKAGES_REDIRECT_ALLOWLIST was carried into Settings > Workspace > Execution settings and is no longer read; remove it` が出れば移されています。`host:port` でない項目があると移さずにキーをブロックします。ブロック中は空一覧を送りどこにも追跡しないので、コンソールで値を保存します。
 - **egress proxy を api より先に更新してもかまいません。** 以前の api は一覧を送らず、その間新しい proxy は自分の env 一覧に従います。以前の proxy は api が送る一覧を読まず env 一覧に従います。すべて更新したら `EGRESS_PACKAGES_REDIRECT_ALLOWLIST`(Compose の env、Helm の `config.egress.packagesRedirectAllowlist`)を消します。
 - **api は web より先か同時に更新します。** 新しい web は以前の api がこのキーなしで答えても他の実行設定を表示・保存しますが、パッケージのダウンロード先の欄は api を更新してから表示されます。
-
-<a id="쉬는-작업자-대기-시간을-실행-설정으로-옮기는-릴리스" />
-#### 休んでいる worker の待ち時間を実行設定へ移すリリース
-
-このリリースから、入力のない worker が終わるまで待つ時間は、インストール設定 `worker_idle_sec`(コンソールの実行設定「休んでいる worker」、60–7200 秒、既定 1800)が決めます。migrate が `WORKER_IDLE_TIMEOUT_SEC` を一度読み、保存値がないときだけ移します。scheduler は pass ごとにこの設定を読んで新しく起動する worker に渡し、`WORKER_IDLE_TIMEOUT_SEC` は読みません。変えた値は次に起動する worker から使われます。起動中の worker は起動時に受け取った値を使い続け、値が変わったことで止められはしません。migration はありません。
-
-- **更新時に別途することはありません。** リリースの compose ファイルが migrate に `WORKER_IDLE_TIMEOUT_SEC` を渡します。自前の Compose ファイルで migrate を起動するインストールは、migrate の `environment` に `WORKER_IDLE_TIMEOUT_SEC: ${WORKER_IDLE_TIMEOUT_SEC:-}` を足します。足さないと既定の 1800 秒で動きます。行を足して migrate をもう一度実行するか、コンソールで保存します。Kubernetes では chart が `scheduler.extraEnv`・`config.limits` の同じ名前、または `worker.idleTimeoutSeconds` をこの順に選んで migrate Job に渡します。
-- 更新後、migrate ログに `WORKER_IDLE_TIMEOUT_SEC was carried into Settings > Workspace > Execution settings and is no longer read; remove it` が出れば移されています。60 から 7200 までの整数でなければ移さずにキーをブロックします。ブロック中は scheduler が新しい worker を起動しないので、コンソールで値を保存します。起動中の worker はそのまま動きます。
-- Helm の `worker.idleTimeoutSeconds` は既定で空になり、chart は範囲を確かめません(範囲は migrate が確かめます)。書いた値は migrate Job と、戻すときのために scheduler にもそのまま渡ります。
-- **Compose の scheduler の行と values の値は消しません。** このリリースの scheduler は読みませんが、戻すと以前の scheduler が読みます。戻す前にコンソールで変えた値があれば、その値を env(Helm は `worker.idleTimeoutSeconds`)に書き戻します。
-- **api は web より先か同時に更新します。** 新しい web は以前の api がこのキーなしで答えても他の実行設定を表示・保存しますが、休んでいる worker の欄は api を更新してから表示されます。
 
 <a id="시험-전용-설정을-운영-설치에서-거절하는-릴리스" />
 #### 試験専用の設定を運用インストールで拒否するリリース
