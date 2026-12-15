@@ -1006,8 +1006,11 @@ describe("WorkerHost checkpoints outside a turn", () => {
     );
     gateway.enqueue("build in the background");
     gateway.enqueue("and then this");
+    const loop = host.runLoop();
 
-    const summary = await host.runLoop();
+    // Left open, the turn would wait on a result that never comes.
+    await eventually(() => gateway.finalized.length === 2, 2_000);
+    const summary = await loop;
 
     expect(summary.turns).toEqual([
       { turnId: "1", status: "completed", reason: null },
