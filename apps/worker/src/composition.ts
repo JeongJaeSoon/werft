@@ -24,7 +24,11 @@ import type { WorkerCheckpointPort } from "./checkpoint.ts";
 import { claimRestorable } from "./checkpoint-restore.ts";
 import type { WorkerConfig, WorkerTimeouts } from "./config.ts";
 import { createConsoleLogger, type WorkerLogger } from "./console-logger.ts";
-import { createEgressBind, egressProxyOf } from "./egress-bind.ts";
+import {
+  createEgressBind,
+  egressProxyOf,
+  rememberingBound,
+} from "./egress-bind.ts";
 import { EngineProcesses } from "./engine-processes.ts";
 import {
   extensionBundlePath,
@@ -102,13 +106,16 @@ export function createWorkerHost(
     overrides.gateway === undefined
       ? readImagePackages(IMAGE_PACKAGES_FILE, warn)
       : undefined;
+  const egressBind = rememberingBound(
+    createEgressBind({ proxy: egressProxyOf(process.env) }),
+  );
   const gateway =
     overrides.gateway ??
     new HttpWorkerGatewayClient({
       baseUrl: config.gatewayUrl,
       credential: config.bootstrapNonce,
       requestTimeoutMs: config.timeouts.requestTimeoutMs,
-      egressBind: createEgressBind({ proxy: egressProxyOf(process.env) }),
+      egressBind: egressBind.bind,
       warn,
       ...(imageList === undefined
         ? {}
@@ -123,6 +130,7 @@ export function createWorkerHost(
       instructionFiles,
       config.egressCredentialUrl,
       config.attachLimits,
+      egressBind.bound,
     );
   const objectToken = new ObjectStoreToken();
   // Built before the host that learns the claim's secrets, so it asks the
@@ -146,6 +154,7 @@ export function createWorkerHost(
                   ...input,
                   instructionFiles,
                   egressTransport: config.egressCredentialUrl,
+                  egressReportToken: egressBind.bound(),
                 }),
             }
           : {}),

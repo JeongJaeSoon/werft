@@ -100,7 +100,6 @@ import {
   capacityWaitMark,
   closedReasonMark,
   cutTurnRetryOf,
-  type Expression,
   executionsJoined,
   expression,
   firstAnswerableTurn,
@@ -120,7 +119,6 @@ import {
   parkedGroupWaits,
   pendingRequestsJoined,
   previousAfterTurnResult,
-  releaseOfSession,
   requestsAskedIn,
   retryRunAgain,
   sessionAlias,
@@ -157,7 +155,7 @@ import {
   reportsTurns,
   reportsWorkOnly,
 } from "./link-posting.ts";
-import { noticeLocale } from "./notice-locale.ts";
+import { noticeLocale, sessionNoticeLocale } from "./notice-locale.ts";
 import { cleanupNoticeRow } from "./session-cleanup-notice.ts";
 import { SLACK_OUTBOX_APP_DELETED } from "./slack-app-close.ts";
 import { channelLeft } from "./slack-channel-left.ts";
@@ -238,21 +236,9 @@ const fenced = (fence: SurfaceOutboxFence) =>
   and(eq(t.id, fence.id), eq(t.claimToken, fence.claimToken));
 
 // The language the agent answers in, as its worker is told: its release's fixed
-// response language, else, following the user, the thread's: whoever started
-// the session (its first turn's actor), else whose message opened the link.
+// response language, else, following the user, the thread's person's.
 // What the work says in its thread reads it, and so do the turn's notices.
-const threadLocale = (sessionId: Expression, createdBy: SQL) =>
-  noticeLocale(
-    releaseOfSession(sessionId),
-    sql<UserLocale | null>`(
-  SELECT su.locale FROM users su
-  WHERE su.id = coalesce(
-    ${firstTurnActor(sessionId)},
-    ${createdBy}
-  )
-)`,
-  );
-const workLocale = threadLocale(
+const workLocale = sessionNoticeLocale(
   expression(sql`"session_links"."session_id"`),
   sql`${sessionLinks.createdBy}`,
 );
@@ -1489,7 +1475,7 @@ export function createPostgresSlackOutboxStore(
         SELECT l.id AS session_link_id, s.id AS session_id,
           l.workspace_id, l.agent_id, a.id AS slack_app_id,
           l.installation_id, l.channel_id, l.thread_id AS thread_ts,
-          ${threadLocale(expression(sql`l.session_id`), sql`l.created_by`)} AS locale,
+          ${sessionNoticeLocale(expression(sql`l.session_id`), sql`l.created_by`)} AS locale,
           tt.id AS turn_row_id, tt.sequence AS turn_id, tt.sources,
           tt.attempt_id, la.external_user_id AS requester_slack_user_id,
           r.id AS result_id, r.source_sequence AS result_sequence,
