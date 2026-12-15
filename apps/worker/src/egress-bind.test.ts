@@ -386,6 +386,53 @@ describe("the gateway client's claim", () => {
     expect(claim.egress_report?.token).toBe(token);
   });
 
+  test("a later claim whose key the server refuses leaves git none of the earlier claim's token", async () => {
+    const first = reportToken();
+    const second = reportToken();
+    let asked = 0;
+    const remembered = rememberingBound(async () => ({ bound: true }));
+    const gateway = new HttpWorkerGatewayClient({
+      baseUrl: "http://gateway.internal",
+      credential: secret(),
+      requestTimeoutMs: 1_000,
+      fetch: async (_input, init) => {
+        asked += 1;
+        const announced =
+          JSON.parse(String(init?.body ?? "null")).capabilities
+            ?.egress_start_bind === true;
+        if (asked === 1) return json(200, claimAnswer(first));
+        // The control-host went back to a build that does not know the key.
+        return announced
+          ? json(400, {
+              error: {
+                code: "BAD_REQUEST",
+                message: "Request body is invalid",
+                retryable: false,
+                request_id: "req_1",
+                details: {
+                  issues: [
+                    {
+                      path: "capabilities",
+                      message: 'Unrecognized key: "egress_start_bind"',
+                    },
+                  ],
+                },
+              },
+            })
+          : json(200, claimAnswer(second));
+      },
+      egressBind: remembered.bind,
+    });
+
+    await gateway.bootstrapClaim(claimRequest);
+    // Compared, never shown: a failure prints no token.
+    expect(remembered.bound() === first).toBe(true);
+
+    const claim = await gateway.bootstrapClaim(claimRequest);
+    expect(claim.egress_report?.token === second).toBe(true);
+    expect(remembered.bound()).toBeUndefined();
+  });
+
   test("a claim that did not announce the key binds nothing", async () => {
     const token = reportToken();
     const { bound, gateway } = client(() => json(200, claimAnswer(token)), {

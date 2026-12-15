@@ -184,6 +184,8 @@ export class HttpWorkerGatewayClient implements WorkerGatewaySession {
       request.capabilities?.egress_start_bind !== true ||
       this.refusedCapabilities.has("egress_start_bind")
     ) {
+      // A token an earlier claim bound would name that attempt, not this one.
+      this.egressBind?.skipped?.();
       return claim;
     }
     return claimWithBoundToken(claim, this.egressBind, this.warn);
