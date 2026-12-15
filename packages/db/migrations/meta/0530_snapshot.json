@@ -1,6 +1,6 @@
 {
-  "id": "5382d37b-20f1-4246-a44f-eea1306db8c4",
-  "prevId": "665fa5aa-a676-48fe-9171-4d464837547c",
+  "id": "8ae4fa76-1a09-4fe7-8f49-e1214fed5ae6",
+  "prevId": "5382d37b-20f1-4246-a44f-eea1306db8c4",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -19669,7 +19669,7 @@
         },
         "turns_prepend_skip_reason_check": {
           "name": "turns_prepend_skip_reason_check",
-          "value": "\"turns\".\"prepend_skip_reason\" IS NULL OR (\"turns\".\"prepended_turn\" IS NOT NULL AND \"turns\".\"prepend_skip_reason\" IN ('continuation','deleted_source','unreadable_web_input','emergency_stopped'))"
+          "value": "\"turns\".\"prepend_skip_reason\" IS NULL OR (\"turns\".\"prepended_turn\" IS NOT NULL AND \"turns\".\"prepend_skip_reason\" IN ('continuation','deleted_source','unreadable_web_input','emergency_stopped','retry','left_trace'))"
         }
       },
       "isRLSEnabled": false
@@ -23728,6 +23728,12 @@
         "binding": {
           "name": "binding",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "start_bound_at": {
+          "name": "start_bound_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
