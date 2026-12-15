@@ -1022,23 +1022,42 @@ describe("the beats that keep a held turn's lease", () => {
     const running = turnOf();
     const waiting = { ...turnOf(), scope: running.scope };
     const reporting = turnOf();
-    const all = [running.turn_id, waiting.turn_id, reporting.turn_id].sort();
-    const seen = () => h.beats.some((beat) => ids(beat).join() === all.join());
+    // Named by a beat sent while the one had not started and while the
+    // other's report was failing: not only by the beat sent as each was taken.
+    const named = { waiting: false, reporting: false };
+    let reportFailed = false;
     const h = harness({
       script: [running, waiting, reporting],
       beatIntervalMs: 10,
-      report: (_attempt, turnId) =>
-        turnId === reporting.turn_id && !seen() ? new Error("503") : "recorded",
+      beat: (_beat, leases) => {
+        if (
+          leases.includes(waiting.turn_id) &&
+          !h.ran.includes(waiting.turn_id)
+        )
+          named.waiting = true;
+        if (leases.includes(reporting.turn_id) && reportFailed)
+          named.reporting = true;
+        return [];
+      },
+      report: (_attempt, turnId) => {
+        if (turnId !== reporting.turn_id || named.reporting) return "recorded";
+        reportFailed = true;
+        return new Error("503");
+      },
       run: async (turn) => {
-        if (turn.turn_id === running.turn_id) await until(seen);
+        if (turn.turn_id === running.turn_id) {
+          await until(() => named.waiting && named.reporting);
+        }
         return { outcome: "completed", text: ANSWER };
       },
     });
 
     await h.host.run();
 
-    expect(seen()).toBe(true);
-    expect(h.reports.map((report) => report.turnId).sort()).toEqual(all);
+    expect(named).toEqual({ waiting: true, reporting: true });
+    expect(h.reports.map((report) => report.turnId).sort()).toEqual(
+      [running.turn_id, waiting.turn_id, reporting.turn_id].sort(),
+    );
   });
 
   test("a beat not answered within the interval is given up, and the next goes out", async () => {
