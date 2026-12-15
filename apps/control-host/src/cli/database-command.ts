@@ -1,7 +1,8 @@
 import type { Database } from "@werft-ai/db";
-import { createLogger } from "@werft-ai/observability";
+import { createLogger, setLogIdentity } from "@werft-ai/observability";
 import { messageOf, UsageError } from "@werft-ai/platform";
 import { openJobDatabase, withJobDatabase } from "../job-database.ts";
+import { LOG_SERVICES } from "../role-start.ts";
 
 /** What a command that opens its own database is handed; tests hand their own. */
 export type DatabaseCommandIo = {
@@ -66,6 +67,7 @@ export async function runIoCommand<E extends object = object>(
   main: (argv: string[], io: DatabaseCommandIo & E) => Promise<number>,
   extra?: E,
 ): Promise<void> {
+  setLogIdentity({ service: LOG_SERVICES.cli });
   process.exitCode = await main(Bun.argv.slice(2), {
     env: process.env,
     out: (line) => console.log(line),
@@ -88,6 +90,7 @@ export async function runParsedDatabaseCommand<C>(
   parse: (argv: string[]) => C,
   work: (command: C, db: Database) => Promise<void>,
 ): Promise<void> {
+  setLogIdentity({ service: LOG_SERVICES.cli });
   let command: C;
   try {
     command = parse(Bun.argv.slice(2));

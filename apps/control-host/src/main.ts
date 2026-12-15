@@ -14,6 +14,7 @@
 // an execution backend.
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
+import { setLogIdentity } from "@werft-ai/observability";
 import { queueDatabaseUrl } from "./database-url.ts";
 import type {
   PassAnswer,
@@ -22,7 +23,7 @@ import type {
   PassWakeup,
 } from "./pass-loop/loop.ts";
 import type { PassWakeListener } from "./pass-loop/wake.ts";
-import { onStopSignals } from "./role-start.ts";
+import { LOG_SERVICES, onStopSignals } from "./role-start.ts";
 
 const ROLES = ["api", "metrics", "scheduler", "reconciler", "slack"] as const;
 const MODES = ["--once", "--health", "--serve"] as const;
@@ -51,6 +52,7 @@ function parse(args: readonly string[]): { role: Role; mode: Mode } | string {
 
 // `admin <command>`: an operator's one-shot command (cli/admin.ts), not a role.
 if (process.argv[2] === "admin") {
+  setLogIdentity({ service: LOG_SERVICES.cli });
   const { runAdmin } = await import("./cli/admin.ts");
   process.exit(await runAdmin(process.argv.slice(3)));
 }
@@ -61,6 +63,8 @@ if (typeof parsed === "string") {
   process.exit(2);
 }
 const { role, mode } = parsed;
+// Before any role module loads: a logger made at its top names the role too.
+setLogIdentity({ service: LOG_SERVICES[role] });
 
 if (role === "api") {
   const { removedTimerSettingsWarning } = await import(
