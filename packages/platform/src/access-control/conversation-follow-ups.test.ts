@@ -224,10 +224,14 @@ describe("who reads an agent's follow-ups", () => {
   });
 
   test("one who may not see the agent, or an agent the workspace does not hold, is 404 and reads nothing", async () => {
-    const { followUps, paged } = service(rows);
+    // The policy lets the admin read this one; only the workspace lacks it.
+    const ghost = crypto.randomUUID();
+    const { followUps, paged } = service(rows, [
+      `agent.read ${ghost} ${ADMIN}`,
+    ]);
     for (const [caller, agentId] of [
       [person(OUTSIDER), AGENT],
-      [person(ADMIN), crypto.randomUUID()],
+      [person(ADMIN), ghost],
     ] as const) {
       expect(
         codeOf(
