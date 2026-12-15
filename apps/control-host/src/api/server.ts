@@ -26,7 +26,6 @@ import {
   createPostgresCommitAttributionLedger,
   createPostgresConversationCalls,
   createPostgresConversationReadToolStore,
-  createPostgresConversationRuntimeTokenStore,
   createPostgresConversationTurnQueue,
   createPostgresCredentialBindingStore,
   createPostgresEnvVariableStore,
@@ -299,9 +298,8 @@ import {
 } from "./checkpoints.ts";
 import { conversationConsoleRoutes } from "./conversation-console.ts";
 import {
-  adoptEnvRuntimeTokens,
   conversationRuntimeConfigFromEnv,
-  conversationRuntimeTokenOf,
+  conversationRuntimeRoutes,
   createOperatorConversationTurns,
   serveOperatorConversationTurns,
 } from "./conversation-runtime.ts";
@@ -1887,15 +1885,6 @@ const skills =
 const conversationCallStore = createPostgresConversationCalls(db);
 // Off unless the runtime's bearer is set.
 const conversationRuntime = conversationRuntimeConfigFromEnv(process.env);
-const conversationRuntimeTokens =
-  createPostgresConversationRuntimeTokenStore(db);
-if (conversationRuntime !== null) {
-  await adoptEnvRuntimeTokens(
-    conversationRuntimeTokens,
-    conversationRuntime,
-    logger,
-  );
-}
 const turnQueueOn = (on: typeof db) =>
   createPostgresConversationTurnQueue(on, secretKey);
 const conversationTurnQueue = turnQueueOn(db);
@@ -2484,6 +2473,15 @@ const server = serveApiApp(app, {
 // With PORT=0 the OS picks the port; this line is the only place it shows.
 logger.info("API listening", { port: server.port });
 
+const runtimeRoutes = await startupWait(
+  "database",
+  () =>
+    conversationRuntimeRoutes(db, conversationRuntime, logger, {
+      turns: conversationTurns,
+      readTools: conversationReads.readTools,
+    }),
+  isStorageUnavailable,
+);
 // Workers and the conversation runtime call /internal here, through the
 // egress proxy; the public listener above has no /internal route at all.
 const internalApp = createInternalApiApp({
@@ -2493,18 +2491,7 @@ const internalApp = createInternalApiApp({
       workers,
       tracing: new RequestTracing(tracer),
       stop: shutdown.stopWaiting,
-      ...(conversationRuntime === null
-        ? {}
-        : {
-            conversationRuntime: {
-              turns: conversationTurns,
-              readTools: conversationReads.readTools,
-              runtimeTokenOf: conversationRuntimeTokenOf(
-                conversationRuntimeTokens,
-              ),
-              logger,
-            },
-          }),
+      ...runtimeRoutes,
     }),
 });
 const internalServer = serveApiApp(internalApp, {

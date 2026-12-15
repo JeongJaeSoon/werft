@@ -19,10 +19,12 @@ import {
   conversationTurnIdSchema,
   workspaceIdSchema,
 } from "@werft-ai/contracts";
+import { createPostgresConversationRuntimeTokenStore } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type AgentStore,
   type ConversationCalls,
+  type ConversationReadTools,
   type ConversationRuntimeToken,
   type ConversationRuntimeTokenStore,
   type ConversationRuntimeTurns,
@@ -189,6 +191,32 @@ export async function adoptEnvRuntimeTokens(
         "환경 변수의 runtime 토큰 가운데 이미 거둔 것이 있어 그 값은 계속 거절합니다",
     });
   }
+}
+
+/**
+ * The internal listener's runtime routes, none while the runtime is off:
+ * this API's own bearers go into the token table first, and the routes'
+ * token check reads that table.
+ */
+export async function conversationRuntimeRoutes(
+  db: Parameters<typeof createPostgresConversationRuntimeTokenStore>[0],
+  config: ConversationRuntimeConfig | null,
+  logger: StructuredLogger,
+  served: {
+    turns: ConversationRuntimeTurns;
+    readTools: Pick<ConversationReadTools, "call" | "decide">;
+  },
+) {
+  if (config === null) return {};
+  const tokens = createPostgresConversationRuntimeTokenStore(db);
+  await adoptEnvRuntimeTokens(tokens, config, logger);
+  return {
+    conversationRuntime: {
+      ...served,
+      runtimeTokenOf: conversationRuntimeTokenOf(tokens),
+      logger,
+    },
+  };
 }
 
 export const operatorTurnRequestSchema = z
