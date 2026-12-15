@@ -61,6 +61,13 @@ const rejected: Record<InstallationConfigKey, unknown[]> = {
     ["https://objects.example.com:443"],
     Array.from({ length: 257 }, (_, i) => `h${i}.example.com:443`),
   ],
+  // The env parsers took any positive integer; the top ends are new.
+  event_replay_batch_bytes: [0, 1.5, 16 * 1024 * 1024 + 1, "1048576", null],
+  trace_content_mode: ["partial", "", "FULL", null],
+  trace_content_bytes: [0, -1, 1.5, 1024 * 1024 + 1, "32768"],
+  trace_ingest_request_bytes: [0, 1.5, 64 * 1024 * 1024 + 1, "4194304"],
+  trace_ingest_bytes_per_minute: [0, 1.5, 1024 ** 3 + 1, "33554432"],
+  trace_bytes_per_trace: [0, 1.5, 1024 ** 3 + 1, "20971520"],
 };
 
 const accepted: Record<InstallationConfigKey, unknown[]> = {
@@ -105,7 +112,43 @@ const accepted: Record<InstallationConfigKey, unknown[]> = {
     [],
     ["objects.githubusercontent.com:443", "[fd00::5]:9000", "10.0.0.5:9000"],
   ],
+  event_replay_batch_bytes: [1, 1024 * 1024, 16 * 1024 * 1024],
+  trace_content_mode: ["full", "metadata"],
+  trace_content_bytes: [1, 32_768, 1024 * 1024],
+  trace_ingest_request_bytes: [1, 4 * 1024 * 1024, 64 * 1024 * 1024],
+  trace_ingest_bytes_per_minute: [1, 32 * 1024 * 1024, 1024 ** 3],
+  trace_bytes_per_trace: [1, 20 * 1024 * 1024, 1024 ** 3],
 };
+
+test("the replay and trace keys keep the defaults their env parsers had", () => {
+  expect(
+    Object.fromEntries(
+      (
+        [
+          "event_replay_batch_bytes",
+          "trace_content_mode",
+          "trace_content_bytes",
+          "trace_ingest_request_bytes",
+          "trace_ingest_bytes_per_minute",
+          "trace_bytes_per_trace",
+        ] as const
+      ).map((key) => [
+        key,
+        [installationConfigEnvOf(key), INSTALLATION_CONFIG[key].default],
+      ]),
+    ),
+  ).toEqual({
+    event_replay_batch_bytes: ["SSE_REPLAY_MAX_BYTES", 1_048_576],
+    trace_content_mode: ["TRACE_CONTENT_MODE", "full"],
+    trace_content_bytes: ["TRACE_CONTENT_MAX_BYTES", 32_768],
+    trace_ingest_request_bytes: ["TRACE_INGEST_MAX_REQUEST_BYTES", 4_194_304],
+    trace_ingest_bytes_per_minute: [
+      "TRACE_INGEST_MAX_BYTES_PER_MIN",
+      33_554_432,
+    ],
+    trace_bytes_per_trace: ["TRACE_MAX_BYTES_PER_TRACE", 20_971_520],
+  });
+});
 
 test("each key holds the range its env variable held", () => {
   for (const key of INSTALLATION_CONFIG_KEYS) {

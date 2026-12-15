@@ -114,13 +114,13 @@ describe("litellm-price-drift", () => {
 
   test("a model or a rate LiteLLM does not give is reported", () => {
     const data = agreeing();
-    delete data["o3-pro"];
+    delete data["gpt-5.2-pro"];
     delete entryOf(data, "gpt-6-sol").cache_read_input_token_cost;
     delete entryOf(data, "gpt-6.1-sol").output_cost_per_token_ultrafast;
     expect(where(data)).toEqual([
       ["gpt-6.1-sol", "ultrafast", false],
       ["gpt-6-sol", "standard", false],
-      ["o3-pro", "standard", false],
+      ["gpt-5.2-pro", "standard", false],
     ]);
   });
 
@@ -139,17 +139,11 @@ describe("litellm-price-drift", () => {
 
   test("a known difference is hidden only while werft charges more", () => {
     const data = agreeing();
-    const mini = entryOf(data, "gpt-5-mini");
-    mini.output_cost_per_token_priority = 3.6 / 1e6;
     // gpt-6-luna's `decisions` tier is known: 1x against werft's 6x.
     entryOf(data, "gpt-6-luna").input_cost_per_token_decisions = 0.1 / 1e6;
     expect(compare(parseLiteLlm(data))).toEqual([]);
-    mini.output_cost_per_token_priority = 100 / 1e6;
     entryOf(data, "gpt-6-luna").input_cost_per_token_decisions = 1 / 1e6;
-    expect(where(data)).toEqual([
-      ["gpt-6-luna", "decisions", true],
-      ["gpt-5-mini", "fast", true],
-    ]);
+    expect(where(data)).toEqual([["gpt-6-luna", "decisions", true]]);
   });
 
   test("a dated snapshot is compared with its base card, a rate it leaves out is not", () => {
@@ -168,10 +162,10 @@ describe("litellm-price-drift", () => {
     ]);
   });
 
-  test("a known tier is still reported when LiteLLM drops its rate", () => {
+  test("a tier is still reported when LiteLLM drops its rate", () => {
     const data = agreeing();
-    delete entryOf(data, "gpt-5-mini").output_cost_per_token_priority;
-    expect(where(data)).toEqual([["gpt-5-mini", "fast", false]]);
+    delete entryOf(data, "gpt-5.4-mini").output_cost_per_token_priority;
+    expect(where(data)).toEqual([["gpt-5.4-mini", "fast", false]]);
   });
 
   test("a rate for a length the card has no rates for is reported as one werft may undercharge", () => {

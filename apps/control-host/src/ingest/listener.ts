@@ -8,7 +8,7 @@
 // and runs the rest alike.
 
 import type { ApiErrorCode } from "@werft-ai/contracts";
-import type { ContentMode } from "@werft-ai/observability";
+import type { ContentMode, IngestSizes } from "@werft-ai/observability";
 import {
   type ListenerLogger,
   listenerProblem,
@@ -31,9 +31,6 @@ import type {
 import { sanitizeSpan } from "./sanitize.ts";
 
 export interface IngestLimits {
-  readonly maxRequestBytes: number;
-  readonly maxBytesPerMinute: number;
-  readonly maxBytesPerTrace: number;
   readonly fencedGraceSec: number;
   /** Requests being read or checked at once; more get a 503. */
   readonly maxConcurrent: number;
@@ -42,6 +39,8 @@ export interface IngestLimits {
 }
 
 const DEFAULT_BODY_TIMEOUT_MS = 10_000;
+// As long as the settings source waits before it reads them again.
+const SETTINGS_RETRY_AFTER_SEC = 30;
 
 export interface IngestDeps {
   readonly authenticator: AttemptAuthenticator;
@@ -50,8 +49,16 @@ export interface IngestDeps {
   readonly masker: ValueMasker;
   readonly drops: DropCounter;
   readonly limits: IngestLimits;
-  /** The installation's ceiling; a workspace's own mode is not plumbed yet. */
-  readonly contentMode: () => ContentMode;
+  /**
+   * The installation settings, read at each request: a request while they
+   * cannot be read is answered 503, to be sent again.
+   */
+  readonly sizes: () => Promise<IngestSizes>;
+  /**
+   * The installation's ceiling; a workspace's own mode is not plumbed yet.
+   * Read at each request; while it cannot be read, spans keep no content.
+   */
+  readonly contentMode: () => Promise<ContentMode>;
   readonly clock?: Clock;
   readonly logger: ListenerLogger;
   /** Absent while the conversation runtime is off: its bearer is then unknown here. */
@@ -129,8 +136,8 @@ export function createIngestHandler(
 ): (request: Request) => Promise<Response> {
   const clock = deps.clock ?? { now: () => Date.now() };
   const { limits } = deps;
-  const rate = new AttemptRateLimiter(limits.maxBytesPerMinute, clock);
-  const budget = new TraceByteBudget(limits.maxBytesPerTrace, clock);
+  const rate = new AttemptRateLimiter(clock);
+  const budget = new TraceByteBudget(clock);
   let inFlight = 0;
   const problem = (
     status: number,
@@ -197,10 +204,21 @@ export function createIngestHandler(
     };
     const first = await granted();
     if (first instanceof Response) return first;
+    let sizes: IngestSizes;
+    try {
+      sizes = await deps.sizes();
+    } catch {
+      return problem(
+        503,
+        "BACKEND_UNAVAILABLE",
+        "The installation's trace ingest settings cannot be read",
+        { "retry-after": String(SETTINGS_RETRY_AFTER_SEC) },
+      );
+    }
 
     const bytes = await readBounded(
       request,
-      limits.maxRequestBytes,
+      sizes.maxRequestBytes,
       limits.bodyTimeoutMs ?? DEFAULT_BODY_TIMEOUT_MS,
     );
     if (bytes === "too_large") {
@@ -211,7 +229,11 @@ export function createIngestHandler(
     }
     const grant = await granted();
     if (grant instanceof Response) return grant;
-    const limited = rate.admit(grant.rateKey, bytes.byteLength);
+    const limited = rate.admit(
+      grant.rateKey,
+      bytes.byteLength,
+      sizes.maxBytesPerMinute,
+    );
     if (limited !== undefined) {
       deps.drops.dropped("rate_limited", 1);
       return problem(
@@ -233,7 +255,10 @@ export function createIngestHandler(
     }
 
     const allowed: ReadonlySet<string> = await grant.traceIds();
-    const contentMode = grant.metadataOnly ? "metadata" : deps.contentMode();
+    // Content goes on only while the settings say it may.
+    const contentMode: ContentMode = grant.metadataOnly
+      ? "metadata"
+      : await deps.contentMode().catch((): ContentMode => "metadata");
     const accepted = [];
     let rejected = 0;
     for (const span of spans) {
@@ -247,7 +272,11 @@ export function createIngestHandler(
       const size = Buffer.byteLength(
         JSON.stringify({ ...span, resource: undefined, scope: undefined }),
       );
-      const { overBudget } = budget.charge(span.traceId, size);
+      const { overBudget } = budget.charge(
+        span.traceId,
+        size,
+        sizes.maxBytesPerTrace,
+      );
       accepted.push(
         sanitizeSpan(span, {
           identity: grant.identity,

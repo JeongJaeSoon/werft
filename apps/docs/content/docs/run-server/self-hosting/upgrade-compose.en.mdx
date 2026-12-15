@@ -159,8 +159,20 @@ Follow every section for a version newer than the deployed one. Each version's c
 <a id="모델-안내를-사람에게-바로-보내지-않는-릴리스" />
 <a id="성과-판정-연결과-되돌리기" />
 
-<a id="v0613-다음-판으로-올릴-때" />
-### Upgrading past `v0.6.13`
+<a id="v0615로-올릴-때" />
+### Upgrading to `v0.6.15`
+
+<a id="routine정해진-시간-실행의-회차가-도는-릴리스" />
+#### The release that runs routines
+
+From this release the slack role opens the runs of routines that are on. At a routine's scheduled time it posts one line at the top of the routine's channel and runs a new work session in the thread under it. There is no migration. An installation with no routine turned on sees no change.
+
+- **Go through the release that carries migration `0521_routine_queue_values`.** This release's runs write rows to the conversation turn queue with the values that migration allows (`routine_run`, `scheduled`). Upgrading straight from a release that cannot read those values lets its conversation turn handling mishandle these rows. A slack role of `v0.6.12` or earlier that picks up a routine's Slack post stops the whole Slack send step of that pass, and repeats it until that pod is gone.
+- **Roll back no further than the `0521` release.** On that release routines stay and only their runs do not open. After you upgrade again, the scheduled times that passed do not run and are recorded as one "server was down" entry. The session of a run already opened carries on as an ordinary session.
+- A run takes one place in its thread's conversation turn line. Held at the front for more than 30 seconds, it queues again at the back until 10 minutes after its scheduled time; after that it is skipped as "server was down" and leaves one grey line in the thread.
+
+<a id="v0614로-올릴-때" />
+### Upgrading to `v0.6.14`
 
 <a id="쉬는-작업자-대기-시간을-실행-설정으로-옮기는-릴리스" />
 #### Release that moves the idle worker time into Execution settings
@@ -180,10 +192,20 @@ From this release, four values are set by installation settings in the console's
 
 - **A command that ran a dry run with `docker exec -e CHECKPOINT_GC_DRY_RUN=1 …` or `-e RECONCILER_DRY_RUN=true` now deletes and fixes for real.** Both take a `--dry-run` argument instead of the env (`checkpoint-gc.ts --dry-run`, `main.ts reconciler --once --dry-run`). The argument makes that run a dry run even with the setting off, and cannot turn an on setting off. Fix such scripts before upgrading.
 - **Nothing else to do when upgrading.** The release's compose file passes `CHECKPOINT_GC_DRY_RUN`, `SLACK_ROLE_CLOSE_LINKS`, and `EXECUTION_WORKSPACE_GC_MIN_AGE_SEC` to migrate. An installation that runs migrate from its own Compose file adds these three to migrate's `environment` in the form `CHECKPOINT_GC_DRY_RUN: ${CHECKPOINT_GC_DRY_RUN:-}`. Without them the defaults apply; add the lines and run migrate again, or save the values in the console. Compose never passed `RECONCILER_DRY_RUN` to the reconciler, so it does not pass it to migrate either; if an override file set it on the reconciler, turn it on in the console. On Kubernetes the chart takes new workspace protection from `scheduler.extraEnv`, `config.limits`, then `worker.workspace.gcMinAgeSec`, and the Slack thread links from `slack.extraEnv`, then `config.limits`, in that order; the reconciler dry run from `reconciler.extraEnv`, and the checkpoint cleanup dry run from `checkpointGc.dryRun`; and passes them to the migrate Job.
-- After upgrading, `<name> was carried into Settings > Workspace > Execution settings and is no longer read; remove it` in the migrate log means it was carried. A switch value other than `true`, `false`, `1`, or `0`, or a new workspace protection that is not a whole number from 0 to 315360000, is not carried and blocks the key. While it is blocked, checkpoint GC deletes nothing and exits 1, the reconciler skips its passes, the slack role closes no thread link, and the scheduler reclaims no workspace it finds in the listing. Save a value in the console.
+- After upgrading, `<name> was carried into Settings > Workspace > Execution settings and is no longer read; remove it` in the migrate log means it was carried. A switch value other than `true`, `false`, `1`, or `0`, or a new workspace protection that is not a whole number from 0 to 315360000, is not carried and blocks the key. While it is blocked, checkpoint GC deletes nothing and exits 1, the reconciler writes nothing and ends its pass failed, the slack role closes no thread link, does the rest of its work, and ends the pass failed, and the scheduler reclaims no workspace it finds in the listing, does the rest of its work, and ends the pass failed. Three failed passes in a row restart that role. Save a value in the console.
 - Helm `checkpointGc.dryRun` and `worker.workspace.gcMinAgeSec` are now empty by default. A value set there still goes to the migrate Job and, for a rollback, to the CronJob and the scheduler.
 - **Keep the Compose role lines and the values in your values file.** This release's roles do not read them, but after a rollback the earlier roles do. Before rolling back, write a value changed in the console back into the env (Helm: the values).
 - **Upgrade the api before or with the web.** A new web still shows and saves the other execution settings when an older api answers without these keys, but the four rows appear only once the api is upgraded.
+
+<a id="이벤트-다시-보내기와-트레이스-크기를-실행-설정으로-옮기는-릴리스" />
+#### Release that moves the event replay and trace sizes into Execution settings
+
+From this release, six values are set by installation settings in the console's Execution settings. Their defaults are the protective values the earlier api used, moved over; the top ends of the ranges are new in this release: "Event replay batch" `event_replay_batch_bytes` (1–16777216 bytes, default 1048576), "Trace content" `trace_content_mode` (`full` or `metadata`, default `full`), "Size of one trace content" `trace_content_bytes` (1–1048576, default 32768), "Size of one trace request" `trace_ingest_request_bytes` (1–67108864, default 4194304), "One worker's traces a minute" `trace_ingest_bytes_per_minute` (1–1073741824, default 33554432), and "Size of one trace" `trace_bytes_per_trace` (1–1073741824, default 20971520). migrate reads `SSE_REPLAY_MAX_BYTES`, `TRACE_CONTENT_MODE`, `TRACE_CONTENT_MAX_BYTES`, `TRACE_INGEST_MAX_REQUEST_BYTES`, `TRACE_INGEST_MAX_BYTES_PER_MIN`, and `TRACE_MAX_BYTES_PER_TRACE` once and carries them in only while nothing is saved. The api reads the settings each time a stream opens, on each ingest request, and each time it gives a worker a claim or a next-input answer; it does not read the old env. `OTEL_*`, `TRACE_INGEST_URL`, `TRACE_INGEST_PORT`, and the tenant keys stay env. There is no migration.
+
+- **Nothing to do when upgrading.** The release's compose file passes the five `TRACE_*` to migrate. An installation that runs migrate from its own Compose file adds these five to migrate's `environment` in the form `TRACE_CONTENT_MODE: ${TRACE_CONTENT_MODE:-}`. Without them the defaults apply. Leaving out `TRACE_CONTENT_MODE=metadata` in particular sends content to the collector, so add the lines and run migrate again, or save metadata only in the console. Compose never passed `SSE_REPLAY_MAX_BYTES` to the api, so it does not pass it to migrate either; if an override file set it on the api, save it in the console. On Kubernetes the chart takes all six from `api.extraEnv`, then `config.limits`, and passes them to the migrate Job.
+- After upgrading, `<name> was carried into Settings > Workspace > Execution settings and is no longer read; remove it` in the migrate log means it was carried. A value the earlier api refused, or one outside the ranges above (including one the earlier api took with no top end), is not carried and blocks the key; it does not fall back to the default. While it is blocked, the event replay batch answers new event streams a retryable `503`, the two trace content settings put no content on traces (`metadata`), and the three ingest sizes answer every trace request `503` (`Retry-After: 30`). Save a value in the console.
+- **Keep the Compose api lines and the values in your values file.** This release's api does not read them, but after a rollback the earlier api does. Before rolling back, write a value changed in the console back into the env (Helm: the values).
+- **Upgrade the api before or with the web.** A new web still shows and saves the other execution settings when an older api answers without these keys, but the six rows appear only once the api is upgraded.
 
 <a id="v0613으로-올릴-때" />
 ### Upgrading to `v0.6.13`

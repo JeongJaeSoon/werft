@@ -13,6 +13,8 @@ export {
 export {
   type CollectorSettings,
   type ContentMode,
+  type ContentSettings,
+  type IngestSizes,
   parseCollectorSettings,
   parseTracingSettings,
   type TracingSettings,

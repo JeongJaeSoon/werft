@@ -476,7 +476,9 @@ export function chargeSettledUsage(
 
 /**
  * The achievement judge's models, priced apart from any session: Luna
- * charges its input and nothing for its answer.
+ * charges its input and nothing for its answer: a `/v1/decisions` output is
+ * not billed (#1702, https://developers.openai.com/api/docs/guides/decisions).
+ * The $0.50 on the general price card is the rate of an ordinary call.
  */
 export const JUDGE_MODEL_PRICES: Readonly<Record<string, ModelPrice>> = {
   "gpt-6-luna": price(0.1, 0, 0),

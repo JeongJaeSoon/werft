@@ -34,11 +34,12 @@ type WorkspaceReclaimOptions = Omit<ReclaimOptions, "store"> & {
 
 /**
  * This reclaim's TTLs. While the settings refuse them there are none: no
- * new claim is made on a stopped or paused session's workspace, and only
- * the workspaces nothing will come back to go.
+ * new claim is made on a stopped or paused session's workspace, only the
+ * workspaces nothing will come back to go, and the pass fails.
  */
 async function workspaceTtlsOf(
   options: Pick<ReclaimOptions, "logger" | "workspaceTtls">,
+  summary: SchedulerRunSummary,
 ): Promise<WorkspaceTtls> {
   if (options.workspaceTtls === undefined) {
     return {
@@ -50,6 +51,7 @@ async function workspaceTtlsOf(
     return await readSetting(options.workspaceTtls);
   } catch (error) {
     if (!(error instanceof InstallationConfigUnavailableError)) throw error;
+    summary.settingsUnread = true;
     options.logger.warn(
       "Workspace TTLs cannot be read; keeping every stopped and paused session's workspace",
       { setting: error.key },
@@ -60,7 +62,7 @@ async function workspaceTtlsOf(
 
 /**
  * This reclaim's minimum workspace age in ms; null while the settings refuse
- * it, and then no listed workspace is reclaimed.
+ * it, and then no listed workspace is reclaimed and the pass fails.
  */
 async function workspaceMinAgeMsOf(
   options: Pick<ReclaimOptions, "logger" | "workspaceGcMinAgeSec">,
@@ -120,8 +122,11 @@ export async function collectWorkspaces(
   // After the pending claims: those were decided under the TTLs of their
   // own pass, and one left unsettled keeps its session from resuming.
   const minAgeMs = await workspaceMinAgeMsOf(options);
-  if (minAgeMs === null) return;
-  const ttls = await workspaceTtlsOf(options);
+  if (minAgeMs === null) {
+    summary.settingsUnread = true;
+    return;
+  }
+  const ttls = await workspaceTtlsOf(options, summary);
   let workspaces: ManagedWorkspace[];
   let retained: Set<string>;
   try {

@@ -4,6 +4,8 @@ import {
   type Database,
 } from "@werft-ai/db";
 import type {
+  ContentSettings,
+  IngestSizes,
   StructuredLogger,
   TracingSettings,
 } from "@werft-ai/observability";
@@ -65,6 +67,10 @@ export function warnCollectorOnEgressAllowlist(
  */
 export async function startTelemetryIngest(
   settings: TracingSettings | undefined,
+  installation: {
+    ingestSizes: () => Promise<IngestSizes>;
+    traceContent: () => Promise<ContentSettings>;
+  },
   deps: {
     readonly tracerOn: boolean;
     readonly db: Database;
@@ -82,6 +88,8 @@ export async function startTelemetryIngest(
   const store = createPostgresTelemetryIngestStore(db);
   const listener = startIngestListener({
     settings,
+    sizes: installation.ingestSizes,
+    content: installation.traceContent,
     authenticator: postgresAttemptAuthenticator(store),
     turns: postgresTurnTraceDirectory(store),
     sink,

@@ -93,6 +93,53 @@ test("turning the cleanup of unused sessions on, changing its period and turning
   ]);
 });
 
+test("turning trace content off and on again leaves a receipt naming the admin, the value and the one before, as any installation setting", async () => {
+  await db
+    .insert(workspaces)
+    .values({ id: workspaceId, name: "W", slug: `w-${workspaceId}` });
+  const store = createPostgresInstallationConfigStore(db);
+  const written: unknown[] = [];
+  for (const mode of ["metadata", "full"]) {
+    const save = audit();
+    await store.setValues({
+      values: { trace_content_mode: mode },
+      audit: save,
+    });
+    const [row] = await db
+      .select({
+        operation: receipts.operation,
+        actor: receipts.actor,
+        result: receipts.result,
+      })
+      .from(receipts)
+      .where(eq(receipts.id, save.receiptId));
+    written.push(row);
+  }
+  const actor = {
+    principal: { kind: "user", id: userId },
+    actor_user_id: userId,
+    agent_id: null,
+  };
+  expect(written).toEqual([
+    {
+      operation: "update_installation_config",
+      actor,
+      result: {
+        values: { trace_content_mode: "metadata" },
+        previous: { trace_content_mode: null },
+      },
+    },
+    {
+      operation: "update_installation_config",
+      actor,
+      result: {
+        values: { trace_content_mode: "full" },
+        previous: { trace_content_mode: "metadata" },
+      },
+    },
+  ]);
+});
+
 test("a save of conversation_cells with no row under either key has a previous of null", async () => {
   await db
     .insert(workspaces)

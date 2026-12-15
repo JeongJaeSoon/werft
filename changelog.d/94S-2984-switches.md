@@ -1,8 +1,0 @@
-### 운영자가 할 일
-
-- **checkpoint GC와 reconciler의 시험 실행, 끝난 세션의 Slack 스레드 연결 닫기, 새 작업 공간 보호 시간을 콘솔의 실행 설정이 정하고, 각 역할은 `CHECKPOINT_GC_DRY_RUN`·`RECONCILER_DRY_RUN`·`SLACK_ROLE_CLOSE_LINKS`·`EXECUTION_WORKSPACE_GC_MIN_AGE_SEC`를 읽지 않는다.**(JeongJaeSoon/werft#3417) 새 키는 `checkpoint_gc_dry_run`(기본 꺼짐), `reconciler_dry_run`(기본 꺼짐), `slack_close_links`(기본 켜짐), `workspace_gc_min_age_sec`(0–315360000초, 기본 3600)이다. migrate가 그 env를 저장한 값이 없을 때 한 번 옮겨 담는다. migration은 없다([시험 실행 스위치와 새 작업 공간 보호를 실행 설정으로 옮기는 릴리스](https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/upgrade-compose#시험-실행-스위치와-새-작업-공간-보호를-실행-설정으로-옮기는-릴리스)).
-  - **`docker exec -e CHECKPOINT_GC_DRY_RUN=1 …`이나 `-e RECONCILER_DRY_RUN=true`로 시험 실행하던 명령은 이제 실제로 지우고 고친다.** 올리기 전에 `checkpoint-gc.ts --dry-run`, `main.ts reconciler --once --dry-run`으로 바꾼다. 인자는 설정이 꺼져 있어도 그 실행을 시험 실행으로 만들고, 켜진 설정을 끄지는 못한다.
-  - release의 compose 파일과 chart는 migrate에 그 값을 넘긴다. 자기 Compose 파일로 migrate를 띄우면 migrate `environment`에 `CHECKPOINT_GC_DRY_RUN`·`SLACK_ROLE_CLOSE_LINKS`·`EXECUTION_WORKSPACE_GC_MIN_AGE_SEC`를 `${이름:-}` 꼴로 더한다. compose는 reconciler에 `RECONCILER_DRY_RUN`을 넘긴 적이 없어 migrate에도 넘기지 않는다.
-  - migrate 로그에 `<이름> was carried into Settings > Workspace > Execution settings and is no longer read; remove it`이 나오면 옮긴 것이다. 규칙 밖 값은 옮기지 않고 키를 막는다. 막힌 동안 checkpoint GC는 아무것도 지우지 않고 exit 1로 끝나고, reconciler는 pass를 건너뛰고, slack role은 스레드 연결을 닫지 않고, scheduler는 목록에서 찾은 workspace를 회수하지 않는다. 콘솔에서 값을 저장한다.
-  - Helm `checkpointGc.dryRun`과 `worker.workspace.gcMinAgeSec`의 기본은 이제 비어 있다. Compose의 role 줄과 values의 값은 되돌릴 때 앞선 역할이 읽으므로 지우지 않는다. 되돌리기 전에 콘솔에서 바꾼 값은 env에 다시 적는다.
-  - api를 web보다 먼저 또는 함께 올린다.

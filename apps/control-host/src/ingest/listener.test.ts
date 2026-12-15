@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
-import { turnTraceId } from "@werft-ai/observability";
+import {
+  type ContentMode,
+  type IngestSizes,
+  turnTraceId,
+} from "@werft-ai/observability";
+import { InstallationConfigUnavailableError } from "@werft-ai/platform";
+import { errorOf } from "../testing/api-error.ts";
 import {
   attemptOf,
   authenticatorOf,
@@ -32,16 +38,24 @@ import type {
 } from "./ports.ts";
 
 const LIMITS: IngestLimits = {
-  maxRequestBytes: 4 * 1024 * 1024,
-  maxBytesPerMinute: 32 * 1024 * 1024,
-  maxBytesPerTrace: 20 * 1024 * 1024,
   fencedGraceSec: 300,
   maxConcurrent: 8,
 };
 
+// The installation settings' defaults.
+const SIZES: IngestSizes = {
+  maxRequestBytes: 4 * 1024 * 1024,
+  maxBytesPerMinute: 32 * 1024 * 1024,
+  maxBytesPerTrace: 20 * 1024 * 1024,
+};
+
+const full = async (): Promise<ContentMode> => "full";
+
 function setup(
   options: {
     limits?: Partial<IngestLimits>;
+    sizes?: Partial<IngestSizes> | (() => Promise<IngestSizes>);
+    contentMode?: () => Promise<ContentMode>;
     attempts?: Parameters<typeof authenticatorOf>[0];
     now?: () => number;
     turns?: TurnTraceDirectory;
@@ -52,6 +66,7 @@ function setup(
   const sink = new RecordingSink();
   const drops = new CountingDrops();
   const { logger, records } = recordingLogger();
+  const { sizes } = options;
   const handler = createIngestHandler({
     authenticator:
       options.authenticator ??
@@ -60,7 +75,11 @@ function setup(
     queue: new ForwardQueue(sink, drops),
     masker: valueMasker,
     drops,
-    contentMode: () => "full",
+    sizes:
+      typeof sizes === "function"
+        ? sizes
+        : async () => ({ ...SIZES, ...sizes }),
+    contentMode: options.contentMode ?? full,
     limits: { ...LIMITS, ...options.limits },
     logger,
     ...(options.now === undefined ? {} : { clock: { now: options.now } }),
@@ -158,7 +177,19 @@ describe("refusals", () => {
     {
       status: 413,
       code: "PAYLOAD_TOO_LARGE",
-      options: { limits: { maxRequestBytes: 16 } },
+      options: { sizes: { maxRequestBytes: 16 } },
+      send: (h) => h(post(body)),
+    },
+    {
+      status: 503,
+      code: "BACKEND_UNAVAILABLE",
+      options: {
+        sizes: async () => {
+          throw new InstallationConfigUnavailableError(
+            "trace_ingest_request_bytes",
+          );
+        },
+      },
       send: (h) => h(post(body)),
     },
     {
@@ -170,7 +201,7 @@ describe("refusals", () => {
     {
       status: 429,
       code: "RATE_LIMITED",
-      options: { now: () => now, limits: { maxBytesPerMinute: body.length } },
+      options: { now: () => now, sizes: { maxBytesPerMinute: body.length } },
       send: async (h) => {
         await h(post(body));
         return h(post(body));
@@ -308,11 +339,73 @@ describe("trace id pinning", () => {
 
 describe("limits", () => {
   test("a body over the ingest limit is refused with 413", async () => {
-    const { handler } = setup({ limits: { maxRequestBytes: 1024 } });
+    const { handler } = setup({ sizes: { maxRequestBytes: 1024 } });
     const big = batch({
       attributes: [["gen_ai.tool.call.result", "x".repeat(4096)]],
     });
     expect((await handler(post(big))).status).toBe(413);
+  });
+
+  test("the request size setting takes a body of exactly its bytes and answers 413 one byte past it", async () => {
+    const body = batch({});
+    const at = setup({ sizes: { maxRequestBytes: body.length } });
+    expect((await at.handler(post(body))).status).toBe(200);
+    const under = setup({ sizes: { maxRequestBytes: body.length - 1 } });
+    const refused = await under.handler(post(body));
+    expect(refused.status).toBe(413);
+    expect((await errorOf(refused)).code).toBe("PAYLOAD_TOO_LARGE");
+  });
+
+  test("each request is held to the settings as they stand then, not as the listener started", async () => {
+    const body = batch({});
+    let sizes: IngestSizes = { ...SIZES, maxRequestBytes: body.length - 1 };
+    let reads = 0;
+    const { handler } = setup({
+      sizes: async () => {
+        reads += 1;
+        return sizes;
+      },
+    });
+    expect((await handler(post(body))).status).toBe(413);
+    sizes = { ...SIZES, maxRequestBytes: body.length };
+    expect((await handler(post(body))).status).toBe(200);
+    sizes = { ...sizes, maxBytesPerMinute: body.length };
+    expect((await handler(post(body))).status).toBe(429);
+    expect(reads).toBe(3);
+  });
+
+  test("while the settings cannot be read a request is answered 503 with Retry-After 30 and nothing is sent", async () => {
+    const { handler, sink, flush } = setup({
+      sizes: async () => {
+        throw new InstallationConfigUnavailableError("trace_bytes_per_trace");
+      },
+    });
+    const refused = await handler(post(batch({})));
+    expect(refused.status).toBe(503);
+    expect(refused.headers.get("retry-after")).toBe("30");
+    await flush();
+    expect(sink.sent).toHaveLength(0);
+  });
+
+  test("content goes on under full, and not under metadata or while the mode cannot be read", async () => {
+    const content: [string, string][] = [
+      ["gen_ai.tool.call.result", "secret answer"],
+    ];
+    const kept = async (contentMode: () => Promise<ContentMode>) => {
+      const { handler, sink, flush } = setup({ contentMode });
+      expect((await handler(post(batch({ attributes: content })))).status).toBe(
+        200,
+      );
+      await flush();
+      return "gen_ai.tool.call.result" in (sink.sent[0]?.attributes ?? {});
+    };
+    expect(await kept(full)).toBe(true);
+    expect(await kept(async () => "metadata")).toBe(false);
+    expect(
+      await kept(async () => {
+        throw new InstallationConfigUnavailableError("trace_content_mode");
+      }),
+    ).toBe(false);
   });
 
   test("a batch of nearly 4 MiB is accepted", async () => {
@@ -320,10 +413,26 @@ describe("limits", () => {
     const body = batch({
       attributes: [["gen_ai.tool.call.result", "x".repeat(3.9 * 1024 * 1024)]],
     });
-    expect(body.length).toBeLessThanOrEqual(LIMITS.maxRequestBytes);
+    expect(body.length).toBeLessThanOrEqual(SIZES.maxRequestBytes);
     expect((await handler(post(body))).status).toBe(200);
     await flush();
     expect(sink.sent).toHaveLength(1);
+  });
+
+  test("the per-minute setting takes its exact bytes, then answers 429 with Retry-After 60 at the minute's start", async () => {
+    const now = 5_000_000;
+    const body = batch({});
+    const { handler, drops } = setup({
+      now: () => now,
+      sizes: { maxBytesPerMinute: body.length * 2 },
+    });
+    expect((await handler(post(body))).status).toBe(200);
+    expect((await handler(post(body))).status).toBe(200);
+    const limited = await handler(post(body));
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get("retry-after")).toBe("60");
+    expect((await errorOf(limited)).code).toBe("RATE_LIMITED");
+    expect(drops.counts.rate_limited).toBe(1);
   });
 
   test("past the per-minute byte cap the answer is 429 and the drop is counted", async () => {
@@ -331,7 +440,7 @@ describe("limits", () => {
     const body = batch({});
     const { handler, drops } = setup({
       now: () => now,
-      limits: { maxBytesPerMinute: body.length * 2 },
+      sizes: { maxBytesPerMinute: body.length * 2 },
     });
     expect((await handler(post(body))).status).toBe(200);
     expect((await handler(post(body))).status).toBe(200);
@@ -345,7 +454,7 @@ describe("limits", () => {
 
   test("past the per-trace cap later spans lose content and say so", async () => {
     const { handler, sink, flush } = setup({
-      limits: { maxBytesPerTrace: 2000 },
+      sizes: { maxBytesPerTrace: 2000 },
     });
     const content: [string, string][] = [
       ["gen_ai.tool.call.result", "y".repeat(3000)],
@@ -373,7 +482,8 @@ describe("limits", () => {
       queue,
       masker: valueMasker,
       drops,
-      contentMode: () => "full",
+      sizes: async () => SIZES,
+      contentMode: full,
       limits: LIMITS,
       logger: recordingLogger().logger,
     });
@@ -397,7 +507,8 @@ describe("review findings", () => {
       queue: new ForwardQueue(sink, drops),
       masker: valueMasker,
       drops,
-      contentMode: () => "full",
+      sizes: async () => SIZES,
+      contentMode: full,
       limits: LIMITS,
       clock: { now: () => now },
       logger: recordingLogger().logger,
@@ -430,7 +541,7 @@ describe("review findings", () => {
 
   test("the trace budget counts UTF-8 bytes, not UTF-16 units", async () => {
     const { handler, sink, flush } = setup({
-      limits: { maxBytesPerTrace: 4000 },
+      sizes: { maxBytesPerTrace: 4000 },
     });
     const korean: [string, string][] = [
       ["gen_ai.tool.call.result", "한".repeat(1200)],
@@ -749,7 +860,7 @@ describe("conversation runtime lane", () => {
       batch({ traceId: traceOf(lease.turnId) });
     const { handler } = setup({
       now: () => now,
-      limits: { maxBytesPerMinute: body(first).length },
+      sizes: { maxBytesPerMinute: body(first).length },
       conversationRuntime: runtimeLaneOf(table),
     });
     const send = (lease: typeof first) =>
@@ -821,7 +932,7 @@ describe("conversation runtime lane", () => {
     const body = batch({ traceId: traceOf(lease.turnId) });
     const { handler } = setup({
       now: () => now,
-      limits: { maxBytesPerMinute: body.length },
+      sizes: { maxBytesPerMinute: body.length },
       conversationRuntime: runtimeLaneOf(table),
     });
     const lower = await handler(
@@ -1011,7 +1122,7 @@ describe("conversation runtime lane", () => {
     expect(sessionBody.length).toBe(runtimeBody.length);
     const { handler } = setup({
       now: () => now,
-      limits: { maxBytesPerMinute: runtimeBody.length },
+      sizes: { maxBytesPerMinute: runtimeBody.length },
       attempts: { tok: attemptOf({ attemptId: lease.turnId }) },
       conversationRuntime: runtimeLaneOf(table),
     });

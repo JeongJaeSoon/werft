@@ -103,23 +103,33 @@ describe("startTelemetryIngest", () => {
     } = {},
   ) {
     const sink = new MemoryLogSink();
-    const listener = startTelemetryIngest(settings, {
-      tracerOn: options.tracerOn ?? true,
-      db,
-      logger: createLogger({ sinks: [sink] }),
-      guard: ambiguousPathGuard({ warn: () => {} }),
-      conversationRuntime: options.conversationRuntime ?? null,
-      port: 0,
-    });
-    return { listener, records: sink.records };
+    const reads = { count: 0 };
+    const read = async () => {
+      reads.count += 1;
+      throw new Error("settings read in a test that sends no spans");
+    };
+    const listener = startTelemetryIngest(
+      settings,
+      { ingestSizes: read, traceContent: read },
+      {
+        tracerOn: options.tracerOn ?? true,
+        db,
+        logger: createLogger({ sinks: [sink] }),
+        guard: ambiguousPathGuard({ warn: () => {} }),
+        conversationRuntime: options.conversationRuntime ?? null,
+        port: 0,
+      },
+    );
+    return { listener, records: sink.records, reads };
   }
 
-  test("opens nothing and logs nothing with tracing off or no tracer to export with", async () => {
+  test("opens nothing, reads no setting and logs nothing with tracing off or no tracer to export with", async () => {
     const off = start(undefined);
     const noTracer = start(parseTracingSettings(ON), { tracerOn: false });
     expect(await off.listener).toBeUndefined();
     expect(await noTracer.listener).toBeUndefined();
     expect([...off.records, ...noTracer.records]).toEqual([]);
+    expect([off.reads.count, noTracer.reads.count]).toEqual([0, 0]);
   });
 
   test("on, it listens, logs its port, and opens the conversation lane only with the runtime on", async () => {

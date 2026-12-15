@@ -510,7 +510,6 @@ const logger = createLogger();
 // adapter is only loaded when tracing is on.
 const tracingSettings = parseTracingSettings(process.env);
 warnCollectorOnEgressAllowlist(tracingSettings, process.env, logger);
-const telemetry = createTelemetryPolicy(tracingSettings);
 const otelTracer =
   tracingSettings === undefined
     ? undefined
@@ -1942,7 +1941,7 @@ const workers = createWorkerGateway({
   work: createPostgresWorkerUnitOfWork(db, { logger, beats }),
   engines: installedEngines,
   wakeup: notifier,
-  telemetry,
+  telemetry: createTelemetryPolicy(tracingSettings, installationConfig),
   authorization,
   catalog,
   restorableRuntimes: restorableRuntimesFromEnv(process.env),
@@ -2434,6 +2433,8 @@ const app = createApiApp({
       wakeup: notifier,
       logger,
       stopWaiting: shutdown.stopWaiting,
+      replayBatchBytes: () =>
+        installationConfig.get("event_replay_batch_bytes"),
       ...settings.sse,
     });
   },
@@ -2531,13 +2532,17 @@ const operatorTurns =
 
 // Workers and the conversation runtime send spans here and never to the
 // collector. Off with tracing, so a default installation opens no extra port.
-const ingestListener = await startTelemetryIngest(tracingSettings, {
-  tracerOn: otelTracer !== undefined,
-  db,
-  logger,
-  guard: ambiguousPaths,
-  conversationRuntime,
-});
+const ingestListener = await startTelemetryIngest(
+  tracingSettings,
+  installationConfig,
+  {
+    tracerOn: otelTracer !== undefined,
+    db,
+    logger,
+    guard: ambiguousPaths,
+    conversationRuntime,
+  },
+);
 
 // Pools close last: requests still draining hold their clients until then.
 onStopSignals(

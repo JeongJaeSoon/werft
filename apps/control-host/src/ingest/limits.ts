@@ -12,15 +12,16 @@ export class AttemptRateLimiter {
     { startedAt: number; bytes: number }
   >();
 
-  constructor(
-    private readonly maxBytesPerMinute: number,
-    private readonly clock: Clock,
-  ) {}
+  constructor(private readonly clock: Clock) {}
 
-  /** Seconds to wait when the request does not fit; undefined when admitted. */
+  /**
+   * Seconds to wait when the request does not fit; undefined when admitted.
+   * `maxBytesPerMinute` is the setting as it stands at this request.
+   */
   admit(
     attemptId: string,
     bytes: number,
+    maxBytesPerMinute: number,
   ): { retryAfterSec: number } | undefined {
     const now = this.clock.now();
     this.forgetExpired(now);
@@ -29,7 +30,7 @@ export class AttemptRateLimiter {
       window = { startedAt: now, bytes: 0 };
       this.windows.set(attemptId, window);
     }
-    if (window.bytes + bytes > this.maxBytesPerMinute) {
+    if (window.bytes + bytes > maxBytesPerMinute) {
       return {
         retryAfterSec: Math.max(
           1,
@@ -60,28 +61,32 @@ export class TraceByteBudget {
     { bytes: number; lastSeen: number }
   >();
 
-  constructor(
-    private readonly maxBytesPerTrace: number,
-    private readonly clock: Clock,
-  ) {}
+  constructor(private readonly clock: Clock) {}
 
   // A trace that used its budget stays remembered after it goes idle, or
   // waiting out the idle time would hand it a fresh budget. Turn trace ids
   // are finite per session, so this set only grows with turns; the bound
-  // below is a backstop, oldest first.
+  // below is a backstop, oldest first. A raised setting does not reopen one.
   private readonly exhausted = new Set<string>();
 
-  /** Records `bytes` and says whether the trace was already over its cap. */
-  charge(traceId: string, bytes: number): { overBudget: boolean } {
+  /**
+   * Records `bytes` and says whether the trace was already over its cap;
+   * `maxBytesPerTrace` is the setting as it stands at this request.
+   */
+  charge(
+    traceId: string,
+    bytes: number,
+    maxBytesPerTrace: number,
+  ): { overBudget: boolean } {
     if (this.exhausted.has(traceId)) return { overBudget: true };
     const now = this.clock.now();
     this.forgetIdle(now);
     const entry = this.traces.get(traceId) ?? { bytes: 0, lastSeen: now };
-    const overBudget = entry.bytes >= this.maxBytesPerTrace;
+    const overBudget = entry.bytes >= maxBytesPerTrace;
     entry.bytes += bytes;
     entry.lastSeen = now;
     this.traces.delete(traceId);
-    if (entry.bytes >= this.maxBytesPerTrace) {
+    if (entry.bytes >= maxBytesPerTrace) {
       this.exhausted.add(traceId);
       if (this.exhausted.size > MAX_EXHAUSTED_TRACES) {
         const oldest = this.exhausted.values().next().value;
