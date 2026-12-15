@@ -11,7 +11,7 @@ import type {
 } from "@werft-ai/platform";
 import { and, eq, isNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { administers } from "../access-control/administers.ts";
+import { administers } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { linkedAccounts, memberships, users } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
