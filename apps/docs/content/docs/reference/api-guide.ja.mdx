@@ -86,7 +86,7 @@ OpenAPI: [`createSession`](/reference/http-api/sessions/createSession)、[`getSe
 **手順.** セッションは常にエージェントのリリースから作ります([作成](/agents/create))。`agent_release_id`、`repository_id`、最初の `message` を送り、レスポンスの `session_id` と `turn_id` を保存します。この例は、次の節で権限リクエストを見せるために、ファイルを書くツールを呼ぶ偽の台本を使います。実際の Claude スタック(`scripts/local.sh up`)では、実際の Anthropic 接続で作ったリリースを使い、`message` は自由なテキストです。任意の `model` フィールドで、リリースの接続が提供するモデルのひとつを選べます。省くとリリースのカードのモデルで動き、選んだモデルは `GET /v1/sessions/{id}` の `runtime.model` に出ます。
 
 
-`repository_id` は任意です。送るなら、ワークスペースの上限とエージェントの GitHub 設定の範囲内でなければなりません。開始リポジトリのないセッションは空の作業ディレクトリから始まり、セッション取得の `repository_id` は `null` です。リポジトリがないので push リクエストは 409 `PUSH_SOURCE_MISSING` になり、リポジトリの CLAUDE.md も読みません。`repository_id` を省くと、GitHub 設定があるエージェントはリポジトリなしで始まり、必要なリポジトリだけを付けます(設定がない古いエージェントはリリースのリポジトリで始まります。[リポジトリのないセッション](/sessions/without-repository))。リポジトリなしで作るときの作成 body は次のとおりです。
+`repository_id` は任意です。送るなら、ワークスペースの上限とエージェントの GitHub 設定の範囲内でなければなりません。開始リポジトリのないセッションは空の作業ディレクトリから始まり、セッション取得の `repository_id` は `null` です。リポジトリがないので push リクエストは 409 `PUSH_SOURCE_MISSING` になり、リポジトリの CLAUDE.md も読みません。`repository_id` を省くと、GitHub 設定があるエージェントはリポジトリなしで始まり、必要なリポジトリだけを付けます(設定がない古いエージェントはリリースのリポジトリで始まります。[リポジトリなしで始める](/sessions/start#without-repository))。リポジトリなしで作るときの作成 body は次のとおりです。
 
 ```json
 { "agent_release_id": "sha256:…", "message": "회의 메모를 세 줄로 요약해 줘." }
