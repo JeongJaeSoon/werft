@@ -721,9 +721,14 @@ describe("the line in front of the pool", () => {
       expect(error).toBeInstanceOf(ConnectionLineStalledError);
       expect(isConnectionFailure(error)).toBe(true);
       expect(pool.waitingCount).toBe(0);
-      // A checkout asked for after the end is turned away the same way.
-      const after = await settled(pool.connect());
-      expect(after.error).toBeInstanceOf(ConnectionLineStalledError);
+      // A checkout asked for after the end is turned away the same way,
+      // not lined up behind the holder for the 5 seconds.
+      const after = watched(pool.connect());
+      await drain();
+      expect(after.done).toBe(true);
+      expect((await after.result).error).toBeInstanceOf(
+        ConnectionLineStalledError,
+      );
       holder.release();
       await ended;
     } finally {
