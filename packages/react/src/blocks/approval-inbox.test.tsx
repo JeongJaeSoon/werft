@@ -1014,16 +1014,21 @@ describe("수신함에서 내가 누른 답", () => {
   /**
    * Five sessions, each waiting on one request. An answer waits for the
    * test's word: `refuse` sends a refusal, `take` a receipt, after which the
-   * server no longer lists the request, nor any session in `alsoClosed`.
+   * server no longer lists the request, nor the next `alsoClosed` sessions.
+   * Reads after an answer wait for `take` or `answerReads`, so what the page
+   * shows before then is its own doing.
    */
   function renderFive() {
     const ids = Array.from({ length: 5 }, (): string => crypto.randomUUID());
     const open = new Map(ids.map((id) => [id, [permission("req_1", "Bash")]]));
     let waitingReads = 0;
     let answer: ((response: Response) => void) | undefined;
+    let readsHeld: Promise<void> | undefined;
+    let answerReads = () => {};
     const fakeFetch = async (request: Request) => {
       const url = new URL(request.url);
       const route = `${request.method} ${url.pathname}${url.search}`;
+      if (request.method === "GET") await readsHeld;
       if (route === "GET /v1/sessions?status=needs_input") {
         waitingReads += 1;
         return json(200, {
@@ -1040,6 +1045,9 @@ describe("수신함에서 내가 누른 답", () => {
         return json(200, { answerable: true, items: open.get(list) ?? [] });
       }
       if (/^POST \/v1\/sessions\/[\w-]+\/answers$/.test(route)) {
+        readsHeld = new Promise((resolve) => {
+          answerReads = resolve;
+        });
         return new Promise<Response>((resolve) => {
           answer = resolve;
         });
@@ -1074,6 +1082,7 @@ describe("수신함에서 내가 누른 답", () => {
           queryKeysOf(client).waitingSessions,
         )?.items.length,
       waitingReads: () => waitingReads,
+      answerReads: () => act(async () => answerReads()),
       refuse: async () => {
         await waitFor(() => expect(answer).toBeDefined());
         answer?.(
@@ -1092,6 +1101,7 @@ describe("수신함에서 내가 누른 답", () => {
         answer?.(
           json(202, { receipt_id: "rcpt_1", receipt_status: "accepted" }),
         );
+        answerReads();
       },
     };
   }
@@ -1117,13 +1127,17 @@ describe("수신함에서 내가 누른 답", () => {
     await view.findByText("5 sessions waiting for an answer");
     await user.click(allow);
     await view.findByText("4 sessions waiting for an answer");
+    const reads = view.waitingReads();
     await view.refuse();
+    // Before any read comes back: the page put back what it took.
     await view.findByText("5 sessions waiting for an answer");
+    expect(view.waitingReads()).toBe(reads);
     expect(view.badge()).toBe(5);
     expect(allow.closest("[hidden]")).toBeNull();
     expect(view.getByText("The request was refused.")).toBeTruthy();
     // The keyboard is back where the answer was sent from.
     expect(document.activeElement === allow).toBe(true);
+    await view.answerReads();
   });
 
   test("성공하면 다시 읽어 실제 값으로 맞춘다: 그사이 다른 사람이 닫은 세션도 빠진다", async () => {
