@@ -24,6 +24,7 @@ describe("kubernetesConfigFromEnv", () => {
       nodeSelector: {},
       objectStore: { bucket: "sessions", region: "ap-northeast-1" },
       requestTimeoutMs: 30_000,
+      runtimeClassName: null,
       stopTimeoutSeconds: 120,
       storageClass: null,
       tmpfsSizeBytes: 256 * 1024 * 1024,
@@ -67,6 +68,7 @@ describe("kubernetesConfigFromEnv", () => {
         EXECUTION_K8S_STORAGE_CLASS: "gp3",
         EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB: "512",
         EXECUTION_K8S_WORKER_NODE_SELECTOR: '{"pool":"workers"}',
+        EXECUTION_K8S_WORKER_RUNTIME_CLASS: "gvisor",
         EXECUTION_K8S_WORKER_SERVICE_ACCOUNT: "ap-worker",
         EXECUTION_K8S_WORKER_TOLERATIONS:
           '[{"key":"workers","operator":"Exists","effect":"NoSchedule"}]',
@@ -80,6 +82,7 @@ describe("kubernetesConfigFromEnv", () => {
       installationId: "prod-1",
       namespace: "workers",
       nodeSelector: { pool: "workers" },
+      runtimeClassName: "gvisor",
       storageClass: "gp3",
       tolerations: [
         { effect: "NoSchedule", key: "workers", operator: "Exists" },
@@ -120,6 +123,13 @@ describe("kubernetesConfigFromEnv", () => {
         EXECUTION_K8S_IMAGE_PULL_SECRETS: "Bad_Name",
       },
       "EXECUTION_K8S_IMAGE_PULL_SECRETS Bad_Name is not a Kubernetes object name",
+    ],
+    [
+      {
+        EXECUTION_K8S_NAMESPACE: "w",
+        EXECUTION_K8S_WORKER_RUNTIME_CLASS: "gVisor",
+      },
+      "EXECUTION_K8S_WORKER_RUNTIME_CLASS gVisor is not a Kubernetes object name",
     ],
     [
       { EXECUTION_K8S_NAMESPACE: "w", EXECUTION_WORKSPACE_QUOTA_MB: "512" },
