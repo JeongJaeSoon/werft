@@ -28,6 +28,7 @@ function memoryStore(initial: Record<string, unknown> = {}) {
       Object.assign(saved, values);
       return { changed: true };
     },
+    allowedAddresses: async () => [],
     async importValue(key, value) {
       calls.importValue++;
       if (failing) throw new Error("database is down");
