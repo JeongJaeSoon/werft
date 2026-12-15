@@ -158,6 +158,7 @@ import {
   healthResponseSchema,
   INSTALLATION_CONFIG,
   INSTALLATION_CONFIG_KEYS,
+  imagePackageListSchema,
   importSettingsQuerySchema,
   importSettingsResponseSchema,
   installationConfigSchema,
@@ -924,6 +925,7 @@ const responseComponents = {
   EgressCaStatus: egressCaStatusSchema,
   RotateEgressCaRequest: rotateEgressCaRequestSchema,
   RotateEgressCaResponse: rotateEgressCaResponseSchema,
+  ImagePackageList: imagePackageListSchema,
   EgressAllowRequest: egressAllowRequestSchema,
   CreateEgressAllowRequest: createEgressAllowRequestSchema,
   CreateEgressAllowRequestResponse: createEgressAllowRequestResponseSchema,
@@ -7151,6 +7153,35 @@ export const API_ROUTE_DECLARATIONS = [
     idempotent: false,
   },
   {
+    method: "get",
+    path: "/v1/workspace/image-packages",
+    operationId: "listImagePackages",
+    tag: "Workspace settings",
+    summary: "Runtime packages: what the worker images can run",
+    description:
+      "The package lists this installation's worker images announced, one per list digest: the Python packages and system packages by name and version, and the commands. A worker announces its image's list digest when it claims a session, and the server keeps the list the first time it sees that digest; `reported_at` is that first time. The images serve the whole installation, so every workspace reads the same lists. Newest first; `items` is empty until a worker has handed a list in. Every member of the workspace reads it.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "ImagePackageList",
+      description: "The lists, newest first.",
+      example: {
+        items: [
+          {
+            digest: "4e6a".repeat(16),
+            reported_at: "2026-12-15T09:00:00.000Z",
+            packages: {
+              python: { pypdf: "6.1.3", reportlab: "4.4.4" },
+              system: { "poppler-utils": "25.03.0-5" },
+              commands: ["git", "pdftotext"],
+            },
+          },
+        ],
+      },
+    },
+    errors: [401, 403, 503],
+  },
+  {
     method: "post",
     path: "/v1/agents/{id}/egress-allow-requests",
     operationId: "createEgressAllowRequest",
@@ -8872,7 +8903,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "getRoutine",
     tag: "Agents",
     summary: "A routine and its runs",
-    description: `The routine and its runs, newest scheduled time first, \`limit\` per page; pass \`next_cursor\` back as \`cursor\` for the next page. Each run's \`tokens_used\` is what its session used from the run's start: to now while it is \`open\`, to its end once ended; null for a skipped run, one with no session, and one that ended before this was kept. A \`skipped\` run with \`reason\` \`server_down\` stands for \`missed_count\` scheduled times the server was down for. ${ROUTINE_WHO_SEES} A deleted routine, or one of another workspace, is 404. Signed in; API keys are refused. It changes nothing.`,
+    description: `The routine and its runs, newest scheduled time first, \`limit\` per page; pass \`next_cursor\` back as \`cursor\` for the next page. Each run's \`tokens_used\` is what its session used from the run's start: to now while it is \`open\`, to its end once ended; null for a skipped run, one with no session, and one that ended before this was kept. A \`skipped\` run with \`reason\` \`server_down\` stands for \`missed_count\` scheduled times the server was down for. A \`failed\` run says why in \`reason\` too: \`budget_refused\` when a budget refused its model call, what was in the way when that stopped it, else \`failed\`; null only on one that failed before reasons were kept. A paused routine's \`next_run_at\` is null: it does not run until it is on again. ${ROUTINE_WHO_SEES} A deleted routine, or one of another workspace, is 404. Signed in; API keys are refused. It changes nothing.`,
     auth: "session",
     query: "GetRoutineQuery",
     success: {
