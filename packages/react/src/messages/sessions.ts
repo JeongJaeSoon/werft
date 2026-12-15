@@ -309,6 +309,7 @@ export const sessionsKo = {
   "session.composer.queued": "기다리는 메시지",
   "session.composer.inactive": "진행 중인 세션만 메시지를 받습니다.",
   "session.composer.sent": "메시지를 보냈습니다.",
+  "session.wait.queued": "앞선 요청을 처리하고 있습니다.",
 
   "session.command.refused": "요청이 거절되었습니다.",
   "session.refused.REQUEST_EXPIRED":
@@ -787,6 +788,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.composer.queued": "Waiting messages",
   "session.composer.inactive": "Only an active session takes messages.",
   "session.composer.sent": "Message sent.",
+  "session.wait.queued": "Working through earlier requests.",
 
   "session.command.refused": "The request was refused.",
   "session.refused.REQUEST_EXPIRED":
@@ -1263,6 +1265,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.composer.inactive":
     "メッセージを受け付けるのは進行中のセッションのみです。",
   "session.composer.sent": "メッセージを送信しました。",
+  "session.wait.queued": "先の依頼を処理しています。",
 
   "session.command.refused": "リクエストは拒否されました。",
   "session.refused.REQUEST_EXPIRED":
