@@ -337,10 +337,10 @@ try {
 | 404 | Unknown release or caller lacks access to the agent |
 | 409 `IDEMPOTENCY_CONFLICT` | Same `Idempotency-Key` sent with a different body |
 | 409 `RELEASE_SPEC_UNAVAILABLE` | Release connection disabled or model removed from connection |
-| 413 | Message exceeds 32,768 bytes (`STORAGE_LIMIT_EXCEEDED` for storage cap) |
+| 413 | Message exceeds 32,768 bytes (`STORAGE_LIMIT_EXCEEDED` if the storage space is exceeded) |
 | 422 `UNSUPPORTED_CAPABILITY` | Repository not in catalog, model not offered by connection, or runtime missing from worker image |
 
-When execution slots are full, the request is not refused—the session waits in `queued`.
+When no execution slot is free, the request is not refused—the session waits in `queued`.
 
 ## Next steps
 

@@ -1,9 +1,4 @@
 {
   "title": "Sessions",
-  "pages": [
-    "start",
-    "lifecycle",
-    "waiting-and-resume",
-    "close"
-  ]
+  "pages": ["start", "lifecycle", "waiting-and-resume", "close"]
 }

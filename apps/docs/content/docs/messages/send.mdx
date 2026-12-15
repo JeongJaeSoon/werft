@@ -78,7 +78,7 @@ turn 종료 여부는 다섯 종료 상태(`completed`·`failed`·`interrupted`�
 메시지에 파일을 직접 첨부하는 기능은 아직 지원하지 않는다. 본문은 UTF-8 텍스트 `message` 필드 하나이며 최대 32,768바이트다.
 </Callout>
 
-`message`가 UTF-8 32,768바이트를 넘으면 `413 PAYLOAD_TOO_LARGE`로 거절된다. 에이전트가 읽어야 할 파일은 세션 저장소에 커밋해 두고 메시지에서 파일 경로를 알려 준다. 저장소 없이 시작한 세션이라면 에이전트가 해당 저장소를 먼저 attach해야 파일을 읽을 수 있다([저장소 없는 세션](/sessions/without-repository)).
+`message`가 UTF-8 32,768바이트를 넘으면 `413 PAYLOAD_TOO_LARGE`로 거절된다. 에이전트가 읽어야 할 파일은 세션 저장소에 커밋해 두고 메시지에서 파일 경로를 알려 준다. 저장소 없이 시작한 세션이라면 에이전트가 해당 저장소를 먼저 attach해야 파일을 읽을 수 있다([저장소 없는 세션](/sessions/start#without-repository)).
 
 ## 보낼 수 없을 때
 

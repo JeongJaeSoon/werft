@@ -337,7 +337,7 @@ try {
 | 404 | リリースが存在しないか、対象エージェントへのアクセス権がない |
 | 409 `IDEMPOTENCY_CONFLICT` | 同じ `Idempotency-Key` で異なる本文を送信 |
 | 409 `RELEASE_SPEC_UNAVAILABLE` | リリースの接続が無効化済み、またはモデルが接続一覧から除外済み |
-| 413 | メッセージが 32,768 バイト超過（容量上限は `STORAGE_LIMIT_EXCEEDED`） |
+| 413 | メッセージが 32,768 バイト超過（保存容量を超えた場合は `STORAGE_LIMIT_EXCEEDED`） |
 | 422 `UNSUPPORTED_CAPABILITY` | カタログ未登録リポジトリ、接続非対応モデル、worker イメージ未収録ランタイム |
 
 実行スロットに空きがなくてもリクエストは拒否されず、`queued` 状態で待機する。
