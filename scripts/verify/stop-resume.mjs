@@ -192,7 +192,10 @@ function dockerAsync(args) {
   return new Promise((resolve) => child.on("exit", (code) => resolve(code)));
 }
 
-/** What fake-messages was sent for a spec: its control port is on no network a worker reaches, so read it from inside. */
+/**
+ * The calls fake-messages took for a spec (step reached, no bodies): its
+ * control port is on no network a worker reaches, so read it from inside.
+ */
 function modelRequests(specId) {
   const url = `http://127.0.0.1:4011/requests?spec=${encodeURIComponent(specId)}`;
   const out = docker([
@@ -374,10 +377,26 @@ const bash = (command, extra = {}) => ({
   tool: "Bash",
   input: { command, description: "stop scene step", ...extra },
 });
-function script(id, steps, extra = {}) {
+// What the model is sent right before a turn's own input, by the line the
+// server puts first. The verify stack's fake keeps no request bodies, so a
+// spec's `probe` has it look for the text and end its answer with
+// [probe:found] or [probe:missing]. The text runs from the end of the line
+// into the start of the input, so it is found only when the two touch.
+const inputStart = (id) => `GATE-SPEC {"id":"${id}"`;
+const LEAD_PROBES = {
+  none: () => STOPPED_LINE,
+  background: (id) =>
+    `Start it again if it is still needed.\n\n${inputStart(id)}`,
+  cut_off: (id) => `${CUT_OFF_LINE}\n\n${inputStart(id)}`,
+};
+function script(id, steps, extra = {}, lead = undefined) {
+  const probe =
+    lead === undefined
+      ? {}
+      : { probe: Buffer.from(LEAD_PROBES[lead](id)).toString("base64") };
   return {
     id,
-    message: `GATE-SPEC ${JSON.stringify({ id, steps, final: `${id} done`, ...extra })}`,
+    message: `${inputStart(id)}${JSON.stringify({ steps, final: `${id} done`, ...probe, ...extra }).replace(/^\{/, ",")}`,
   };
 }
 const tag = randomBytes(3).toString("hex");
@@ -394,6 +413,15 @@ const background = bash("sleep 900", { run_in_background: true });
 const named = (worker, event) =>
   worker.lines.filter((line) => line.event === event);
 const lastOf = (worker, event) => named(worker, event).at(-1);
+// A turn's own checkpoint logs `published` (point turn_end); a capture a
+// finalized turn was owed logs `committed`. Either moves the pointer.
+const checkpoints = (worker) =>
+  worker.lines.filter(
+    (line) =>
+      line.event === "worker.checkpoint.committed" ||
+      (line.event === "worker.checkpoint.published" &&
+        line.fields.point === "turn_end"),
+  );
 
 /** Whether `order` appears in the worker's log in that order, each after the one before. */
 function inOrder(worker, order) {
@@ -410,41 +438,31 @@ function inOrder(worker, order) {
   return { pass: true, seen };
 }
 
-/** The text block of the user message carrying `own` in the newest call made for `spec`. */
-function delivered(spec, own) {
-  for (const request of modelRequests(spec).reverse())
-    for (const message of request.messages ?? []) {
-      if (message.role !== "user") continue;
-      const blocks =
-        typeof message.content === "string"
-          ? [{ text: message.content }]
-          : (message.content ?? []);
-      for (const block of blocks)
-        if (typeof block.text === "string" && block.text.includes(own))
-          return block.text;
-    }
-  return null;
-}
-
-function leadCheck(text, own, lead, cutInput) {
-  if (text === null)
-    return {
-      pass: false,
-      first_line: null,
-      note: "no model call carried the input",
-    };
-  const first = text.split("\n")[0];
+/**
+ * The first line of turn `tid`'s input, from its answer's probe (LEAD_PROBES)
+ * and the turn's `prepended_turn_id`, which names the cut-off turn put first.
+ */
+function leadCheck(blocks, tid, turnRow, lead, cutTid) {
+  const answer = blocks.find(
+    (b) =>
+      b.data.includes(`"turn_id":"${tid}"`) &&
+      /\[probe:(found|missing)\]/.test(b.data),
+  );
+  const probe = answer?.data.match(/\[probe:(found|missing)\]/)?.[1] ?? null;
+  const prepended = turnRow.prepended_turn_id ?? null;
   const pass =
-    lead === "none"
-      ? text.startsWith(own)
-      : lead === "background"
-        ? text.startsWith(STOPPED_LINE) && text.indexOf(own) > 0
-        : text.startsWith(CUT_OFF_LINE) &&
-          text.indexOf(cutInput) > 0 &&
-          text.indexOf(own) > text.indexOf(cutInput);
+    probe === (lead === "none" ? "missing" : "found") &&
+    prepended === (lead === "cut_off" ? cutTid : null);
+  const firstLine = {
+    none: "(the turn's own input)",
+    background: `${STOPPED_LINE}…`,
+    cut_off: CUT_OFF_LINE,
+  }[lead];
   return {
     pass,
-    first_line: first.length > 200 ? `${first.slice(0, 200)}…` : first,
+    expected_first_line: firstLine,
+    probe,
+    prepended_turn_id: prepended,
   };
 }
 
@@ -466,16 +484,14 @@ async function resumed({
   nextTid,
   nextTurn,
   token,
-  own,
   lead,
-  leadSpec,
-  cutInput,
+  cutTid,
   order,
   signalAt,
 }) {
   const row = await session(sid);
   const blocks = await eventStream(sid, name);
-  const committed = lastOf(old, "worker.checkpoint.committed");
+  const committed = checkpoints(old).at(-1);
   const restored = lastOf(next, "worker.checkpoint.restored");
   const sequence = inOrder(old, order);
   const released = lastOf(old, "worker.released");
@@ -498,7 +514,7 @@ async function resumed({
       pass: tookTokenIn(blocks, nextTid, token),
       file_read_in_turn: nextTid,
     },
-    d: leadCheck(delivered(leadSpec, own), own, lead, cutInput),
+    d: leadCheck(blocks, nextTid, nextTurn, lead, cutTid),
     e: {
       pass:
         sequence.pass &&
@@ -518,9 +534,7 @@ async function resumed({
 
 function timings(worker, signalAt) {
   if (signalAt === undefined) return {};
-  const committed = named(worker, "worker.checkpoint.committed").find(
-    (line) => line.at >= signalAt,
-  );
+  const committed = checkpoints(worker).find((line) => line.at >= signalAt);
   return {
     signal_to_exit_ms:
       worker.diedAt === undefined ? null : worker.diedAt - signalAt,
@@ -565,8 +579,8 @@ async function firstTurn(
   return { sid, old };
 }
 
-async function readBack(scene, sid, old, m) {
-  const second = script(specId(scene, 2), [bash(`cat ${m.file}`)]);
+async function readBack(scene, sid, old, m, lead) {
+  const second = script(specId(scene, 2), [bash(`cat ${m.file}`)], {}, lead);
   const nextTid = await send(sid, second.message);
   const next = await workerOf(sid, [old]);
   const nextTurn = await settled(sid, nextTid);
@@ -579,11 +593,12 @@ const SCENES = {
     const m = marker("a");
     const { sid, old } = await firstTurn("a", m);
     await exited(old, (idleSec + 120) * 1000);
-    const { second, nextTid, next, nextTurn } = await readBack(
+    const { nextTid, next, nextTurn } = await readBack(
       "a",
       sid,
       old,
       m,
+      "none",
     );
     const checks = await resumed({
       name: "a",
@@ -593,13 +608,11 @@ const SCENES = {
       nextTid,
       nextTurn,
       token: m.token,
-      own: second.message,
       lead: "none",
-      leadSpec: second.id,
       order: ["worker.stopping", "worker.released"],
     });
     await slotsBack([sid]);
-    const committed = lastOf(old, "worker.checkpoint.committed");
+    const committed = checkpoints(old).at(-1);
     return {
       sid,
       checks,
@@ -619,11 +632,12 @@ const SCENES = {
     const signalAt = Date.now();
     await stop(old);
     await exited(old, (STOP_GRACE_SEC + 30) * 1000);
-    const { second, nextTid, next, nextTurn } = await readBack(
+    const { nextTid, next, nextTurn } = await readBack(
       "b",
       sid,
       old,
       m,
+      "background",
     );
     const checks = await resumed({
       name: "b",
@@ -633,9 +647,7 @@ const SCENES = {
       nextTid,
       nextTurn,
       token: m.token,
-      own: second.message,
       lead: "background",
-      leadSpec: second.id,
       signalAt,
       order: [
         "worker.stopping",
@@ -665,11 +677,12 @@ const SCENES = {
     const done = await settled(sid, tid);
     await stopping;
     await exited(old, (STOP_GRACE_SEC + 30) * 1000);
-    const { second, nextTid, next, nextTurn } = await readBack(
+    const { nextTid, next, nextTurn } = await readBack(
       "c",
       sid,
       old,
       m,
+      "none",
     );
     const checks = await resumed({
       name: "c",
@@ -679,13 +692,11 @@ const SCENES = {
       nextTid,
       nextTurn,
       token: m.token,
-      own: second.message,
       lead: "none",
-      leadSpec: second.id,
       signalAt,
       order: [
         "worker.stopping",
-        "worker.checkpoint.committed",
+        "worker.checkpoint.published",
         "worker.released",
       ],
     });
@@ -705,11 +716,16 @@ const SCENES = {
     const m = marker("d");
     const { sid, old } = await firstTurn("d", m);
     const deadline = Math.floor(Date.now() / 1000) + 90;
-    const long = script(specId("d", 2), [
-      bash(`cat ${m.file}; [ "$(date +%s)" -ge ${deadline} ] || sleep 200`, {
-        timeout: 300000,
-      }),
-    ]);
+    const long = script(
+      specId("d", 2),
+      [
+        bash(`cat ${m.file}; [ "$(date +%s)" -ge ${deadline} ] || sleep 200`, {
+          timeout: 300000,
+        }),
+      ],
+      {},
+      "cut_off",
+    );
     const longTid = await send(sid, long.message);
     await stepAsked(long.id);
     await sleep(3000);
@@ -729,10 +745,8 @@ const SCENES = {
       nextTid,
       nextTurn,
       token: m.token,
-      own,
       lead: "cut_off",
-      leadSpec: long.id,
-      cutInput: long.message,
+      cutTid: longTid,
       signalAt,
       order: ["worker.stopping", "worker.released"],
     });
@@ -756,11 +770,12 @@ const SCENES = {
     const signalAt = Date.now();
     await Promise.all([stop(old), stop(old)]);
     await exited(old, (STOP_GRACE_SEC + 30) * 1000);
-    const { second, nextTid, next, nextTurn } = await readBack(
+    const { nextTid, next, nextTurn } = await readBack(
       "e1",
       sid,
       old,
       m,
+      "background",
     );
     const checks = await resumed({
       name: "e1",
@@ -770,9 +785,7 @@ const SCENES = {
       nextTid,
       nextTurn,
       token: m.token,
-      own: second.message,
       lead: "background",
-      leadSpec: second.id,
       signalAt,
       order: [
         "worker.stopping",
@@ -814,7 +827,7 @@ const SCENES = {
     const { sid, old } = await firstTurn("e2", m);
     await until(
       "the idle worker's turn is committed",
-      () => lastOf(old, "worker.checkpoint.committed"),
+      () => checkpoints(old).length > 0,
       60_000,
     );
     const queued = await createSession(script(specId("e2", "q"), []).message);
@@ -930,9 +943,7 @@ const SCENES = {
     );
     const blocks = await eventStream(sid, "g");
     await exited(old, (idleSec + 300) * 1000);
-    const committed = named(old, "worker.checkpoint.committed").find(
-      (line) => line.at >= blocked.at,
-    );
+    const committed = checkpoints(old).find((line) => line.at >= blocked.at);
     const row = await session(sid);
     const checks = {
       a: {
