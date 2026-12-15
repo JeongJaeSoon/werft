@@ -573,6 +573,55 @@ integration("scheduler pass against Docker and PostgreSQL", () => {
 
     expect(await client.inspectVolume(name)).toBeNull();
   }, 180_000);
+
+  test("a pass reclaims by the console's GC age, not by the old variable", async () => {
+    const closedSession = crypto.randomUUID();
+    sessionIds.push(closedSession);
+    await db.insert(sessions).values({
+      id: closedSession,
+      ownerId: runLabel,
+      repoUrl: "https://example.invalid/repo.git",
+      branch: `session/${closedSession}`,
+      admissionState: "closed",
+    });
+    const naming = {
+      installationId: runLabel,
+      volumeLabelNamespace: "werft",
+      volumeNamePrefix: "werft-ws-",
+    };
+    const volumeKeys = volumeLabelsOf(naming);
+    const name = `${workspaceVolumePrefixFor(closedSession, naming)}${crypto.randomUUID().slice(0, 8)}`;
+    await client.createVolume({
+      Driver: "local",
+      Labels: {
+        [volumeKeys.installation]: runLabel,
+        [volumeKeys.managed]: "true",
+        [volumeKeys.sessionId]: closedSession,
+        [volumeKeys.workspaceQuota]: "off",
+      },
+      Name: name,
+    });
+
+    // Made just now: the default age, and the old variable's 3600, keep it
+    // out of this pass; only the console's 0 lets the pass judge it.
+    await createPostgresInstallationConfigStore(db).importValue(
+      "workspace_gc_min_age_sec",
+      0,
+    );
+    try {
+      const summary = await main({
+        ...environment(),
+        EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: "3600",
+      });
+      expect(summary.workspacesReclaimed).toContain(name);
+    } finally {
+      await db
+        .delete(installationConfig)
+        .where(eq(installationConfig.key, "workspace_gc_min_age_sec"));
+    }
+
+    expect(await client.inspectVolume(name)).toBeNull();
+  }, 180_000);
 });
 
 integration(

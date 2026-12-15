@@ -1,4 +1,9 @@
 import { expect, test } from "bun:test";
+import * as schema from "@werft-ai/db";
+import {
+  createPostgresInstallationConfigStore,
+  type Database,
+} from "@werft-ai/db";
 import { createLogger } from "@werft-ai/observability";
 import {
   type CheckpointCollectorDependencies,
@@ -6,8 +11,10 @@ import {
   sessionObjectPrefix,
 } from "@werft-ai/platform";
 import { createMemoryCheckpointObjectStore } from "@werft-ai/testkit/checkpoint-objects";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
 
-import { runCheckpointGc } from "./checkpoint-gc.ts";
+import { checkpointGcDatabase, runCheckpointGc } from "./checkpoint-gc.ts";
 
 function logger() {
   const lines: Array<{ fields?: unknown; message: string }> = [];
@@ -191,6 +198,28 @@ test("a blocked setting deletes nothing and exits 1", async () => {
       },
     },
   ]);
+});
+
+test("a run reads its dry run from the console's checkpoint_gc_dry_run row, and a refused one blocks it", async () => {
+  const client = await migratedPGlite();
+  try {
+    const db = drizzle(client, { schema }) as unknown as Database;
+    const saved = createPostgresInstallationConfigStore(db);
+    // The archive's switch says the opposite, so reading it would show.
+    await saved.importValue("session_archive_dry_run", false);
+    await saved.importValue("checkpoint_gc_dry_run", true);
+    expect(await checkpointGcDatabase(db, logger()).dryRun()).toBe(true);
+
+    await client.query("DELETE FROM installation_config");
+    await saved.importValue("checkpoint_gc_dry_run", {
+      refused_env: "CHECKPOINT_GC_DRY_RUN",
+    });
+    await expect(checkpointGcDatabase(db, logger()).dryRun()).rejects.toThrow(
+      new InstallationConfigUnavailableError("checkpoint_gc_dry_run"),
+    );
+  } finally {
+    await client.close();
+  }
 });
 
 test("refuses an argument other than --dry-run before connecting", async () => {

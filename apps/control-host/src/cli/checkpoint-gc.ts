@@ -1,6 +1,7 @@
 import {
   createPostgresCheckpointStore,
   createPostgresSessionForks,
+  type Database,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
@@ -164,13 +165,19 @@ function connect(
     });
     return {
       collector: createCheckpointObjectCollector({ bucket, client }),
-      forks: createPostgresSessionForks(db),
       objects: createCheckpointObjectStore({ bucket, client }),
-      store: createPostgresCheckpointStore(db),
-      dryRun: () =>
-        installationConfigOf(db, logger).get("checkpoint_gc_dry_run"),
+      ...checkpointGcDatabase(db, logger),
       close,
     };
+  };
+}
+
+/** What a run reads from its database, the console's dry run with it. */
+export function checkpointGcDatabase(db: Database, logger: StructuredLogger) {
+  return {
+    forks: createPostgresSessionForks(db),
+    store: createPostgresCheckpointStore(db),
+    dryRun: () => installationConfigOf(db, logger).get("checkpoint_gc_dry_run"),
   };
 }
 

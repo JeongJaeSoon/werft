@@ -187,6 +187,20 @@ export async function slackCloseLinks(
   }
 }
 
+/** What one outbox pass runs by: the role's settings, and the console's switch. */
+export async function slackOutboxPassSettings(
+  db: Database,
+  settings: ReturnType<typeof slackRoleSettings>,
+  logger: Pick<StructuredLogger, "warn">,
+) {
+  return {
+    batchSize: settings.batchSize,
+    leaseMs: settings.leaseMs,
+    inputHoldMs: settings.inputHoldMs,
+    closeLinks: await slackCloseLinks(installationConfigOf(db, logger), logger),
+  };
+}
+
 /** The inbox a pass drains. */
 export function slackInbox(
   db: Database,
@@ -800,16 +814,10 @@ export async function main(
       }),
       logger,
       consoleOrigin,
-      batchSize: settings.batchSize,
-      leaseMs: settings.leaseMs,
       deadline,
       statusesFirst: nextStatusesFirst(),
-      inputHoldMs: settings.inputHoldMs,
       dmOpenWait,
-      closeLinks: await slackCloseLinks(
-        installationConfigOf(db, logger),
-        logger,
-      ),
+      ...(await slackOutboxPassSettings(db, settings, logger)),
     });
     if (sent.enqueued + sent.claimed + sent.uncertain + sent.linksClosed > 0) {
       logger.info("Slack outbox pass", sent);
