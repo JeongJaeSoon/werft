@@ -35,6 +35,7 @@ import { modelsKo } from "./models.ts";
 import { networkAccessKo } from "./network-access.ts";
 import { outputsKo } from "./outputs.ts";
 import { preferencesKo } from "./preferences.ts";
+import { runtimePackagesKo } from "./runtime-packages.ts";
 import { sessionCleanupsKo } from "./session-cleanups.ts";
 import { sessionListKo } from "./session-list.ts";
 import { sessionTaskKo } from "./session-task.ts";
@@ -488,6 +489,7 @@ export const ko = {
   ...outputsKo,
   ...sessionTaskKo,
   ...sessionCleanupsKo,
+  ...runtimePackagesKo,
   ...apiKeysKo,
   ...workspaceKo,
   ...workspaceMcpKo,

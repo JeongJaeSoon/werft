@@ -44,6 +44,7 @@ import { rsaPrivateKey } from "../github/index.ts";
 import {
   modelBillingOf,
   modelBillingRefusal,
+  snapshotPromptTiers,
   storedModelRates,
 } from "../limits/index.ts";
 import type { OutboundHttp } from "../ports/outbound-http.ts";
@@ -142,10 +143,14 @@ function modelBillingView(
   const inputs = billingInputsOf(provider, row);
   return (row.models ?? []).map((model) => {
     const set = row.billingOverrides?.[model];
+    const charge = modelBillingOf(model, inputs);
     return {
       model,
-      ...modelBillingOf(model, inputs),
+      ...charge,
       ...(set?.rates === undefined ? {} : { rates: set.rates }),
+      ...(charge.basis === "litellm" && snapshotPromptTiers(model)
+        ? { not_carried: "prompt_tiers" as const }
+        : {}),
       changed_by: set?.changed_by ?? null,
       changed_at: set?.changed_at ?? null,
     };

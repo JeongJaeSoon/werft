@@ -36,6 +36,7 @@ import { modelsEn } from "./models.ts";
 import { networkAccessEn } from "./network-access.ts";
 import { outputsEn } from "./outputs.ts";
 import { preferencesEn } from "./preferences.ts";
+import { runtimePackagesEn } from "./runtime-packages.ts";
 import { sessionCleanupsEn } from "./session-cleanups.ts";
 import { sessionListEn } from "./session-list.ts";
 import { sessionTaskEn } from "./session-task.ts";
@@ -486,6 +487,7 @@ export const en: Record<MessageKey, string> = {
   ...outputsEn,
   ...sessionTaskEn,
   ...sessionCleanupsEn,
+  ...runtimePackagesEn,
   ...apiKeysEn,
   ...workspaceEn,
   ...workspaceMcpEn,

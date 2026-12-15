@@ -1,8 +1,26 @@
 ---
-title: 레퍼런스
+title: "HTTP API 개요"
+description: /v1 HTTP API의 기본 URL, 인증 헤더, 공통 오류 형식, 멱등성·페이지네이션과 OpenAPI/Scalar 문서를 안내합니다.
 ---
 
-- [HTTP API](/reference/http-api/auth/getApiRoot): `docs/openapi.json`에서 만든 operation별 페이지. 왼쪽 사이드바의 HTTP API 아래에 태그별로 있다
-- <SiblingLink href="/api/">HTTP API (Scalar)</SiblingLink>: 같은 명세를 한 페이지에서 보는 Scalar 화면
-- [API 유즈케이스 가이드](/reference/api-guide): 유즈케이스별로 어떤 API를 어떤 순서로 부르는지 정리한 실행 가능한 문서
-- [SDK 샘플](/reference/examples): SDK를 유즈케이스별로 부르는 CLI 샘플과, 어느 API를 어느 샘플이 쓰는지
+이 문서에서는 SDK·HTTP API 개발자가 Werft `/v1` API의 기본 URL, 인증 방식, 공통 오류·멱등성·페이지네이션 규칙과 OpenAPI/Scalar 참조 문서를 빠르게 찾아볼 수 있게 정리한다.
+
+## 공통 규칙
+
+- **기본 URL**: 모든 API 경로는 `/v1` 아래에 있다(로컬 개발 서버 기본값 `http://127.0.0.1:3000/v1`, 배포 서버의 인증 없는 `GET /docs`에서 Scalar 문서를 제공).
+- **인증**:
+
+| 호출 대상 | 필수 헤더 |
+| --- | --- |
+| `/v1` 세션 API | `Authorization: Bearer <key>` |
+| 관리 API·승인 응답 | `Cookie: __Host-werft_session=…` + `X-Requested-With: werft-web`(GET 외) |
+
+- **오류 응답**: 모든 오류는 `{ "error": { "code", "message", "retryable", "request_id", "details" } }` JSON 형식이다. `retryable: true`이거나 `429`·`503`(`Retry-After` 초 대기)일 때만 같은 요청을 재시도한다.
+- **멱등성과 페이지네이션**: 세션을 바꾸는 명령(세션 생성, 메시지, 답, 제어, 복구, push 요청 등)의 `POST`에는 1–255자 `Idempotency-Key` 헤더(의도마다 UUID 하나를 권함)가 필수이고, operation마다 필요한지는 레퍼런스의 헤더 칸에서 본다(필수인 요청에서 같은 키에 다른 본문이면 `409 IDEMPOTENCY_CONFLICT`). 목록 응답은 `next_cursor`를 다음 요청의 `cursor` 쿼리로 넘겨 이어 읽는다.
+
+## 문서 바로가기
+
+- [HTTP API operation별 레퍼런스](/reference/http-api/auth/getApiRoot): `docs/openapi.json`에서 생성한 엔드포인트별 스키마
+- <SiblingLink href="/api/">HTTP API (Scalar)</SiblingLink>: 같은 OpenAPI 명세를 한 페이지에서 탐색·시험
+- [HTTP API 가이드](/reference/api-guide): `curl`로 인증·세션·승인·닫기·push·산출물까지 순서대로 실행
+- [HTTP API·SDK 예제 모음](/reference/examples): 유즈케이스별 `@werft-ai/sdk` CLI 샘플과 API 대응표

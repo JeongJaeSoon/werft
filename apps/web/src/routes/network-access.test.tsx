@@ -238,6 +238,12 @@ describe("허용 주소 화면", () => {
     [
       400,
       "BAD_REQUEST",
+      "packages_redirect_host",
+      "이 주소와 포트는 실행 설정의 패키지 다운로드 주소 목록에 있습니다. 패키지 저장소가 넘겨줄 때만 받아 오는 주소라 허용 주소에 넣을 수 없습니다.",
+    ],
+    [
+      400,
+      "BAD_REQUEST",
       "address_not_allowed",
       "이 주소는 metadata, loopback, link-local 같은 열 수 없는 주소나 이 설치 자신의 주소로 풀립니다. 허용할 수 없습니다.",
     ],
