@@ -168,22 +168,26 @@ export function slackRoleSettings(environment: Environment): {
 
 /**
  * Whether this pass lets closed sessions' threads go, by the console's
- * `slack_close_links`. While it cannot be read no link closes; the rest of
- * the pass runs, and a later pass closes what this one left.
+ * `slack_close_links`. While it cannot be read no link closes and `unread`
+ * holds why: the rest of the pass runs, then the pass fails on it, and a
+ * later pass closes what this one left.
  */
 export async function slackCloseLinks(
   config: Pick<InstallationConfigSource, "get">,
   logger: Pick<StructuredLogger, "warn">,
-): Promise<boolean> {
+): Promise<{
+  closeLinks: boolean;
+  unread: InstallationConfigUnavailableError | null;
+}> {
   try {
-    return await config.get("slack_close_links");
+    return { closeLinks: await config.get("slack_close_links"), unread: null };
   } catch (error) {
     if (!(error instanceof InstallationConfigUnavailableError)) throw error;
     logger.warn("Slack link closing skipped: its setting cannot be read", {
       error: error.message,
       setting: error.key,
     });
-    return false;
+    return { closeLinks: false, unread: error };
   }
 }
 
@@ -197,7 +201,7 @@ export async function slackOutboxPassSettings(
     batchSize: settings.batchSize,
     leaseMs: settings.leaseMs,
     inputHoldMs: settings.inputHoldMs,
-    closeLinks: await slackCloseLinks(installationConfigOf(db, logger), logger),
+    ...(await slackCloseLinks(installationConfigOf(db, logger), logger)),
   };
 }
 
@@ -796,6 +800,11 @@ export async function main(
     ) {
       logger.info("Slack mention turns pass", mentions);
     }
+    const { unread, ...outboxSettings } = await slackOutboxPassSettings(
+      db,
+      settings,
+      logger,
+    );
     const sent = await drainSlackOutbox({
       outbox,
       slack: slackApi,
@@ -817,11 +826,12 @@ export async function main(
       deadline,
       statusesFirst: nextStatusesFirst(),
       dmOpenWait,
-      ...(await slackOutboxPassSettings(db, settings, logger)),
+      ...outboxSettings,
     });
     if (sent.enqueued + sent.claimed + sent.uncertain + sent.linksClosed > 0) {
       logger.info("Slack outbox pass", sent);
     }
+    if (unread !== null) throw unread;
     return drain;
   } finally {
     await pool.end();

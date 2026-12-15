@@ -60,7 +60,7 @@ async function workspaceTtlsOf(
 
 /**
  * This reclaim's minimum workspace age in ms; null while the settings refuse
- * it, and then no listed workspace is reclaimed.
+ * it, and then no listed workspace is reclaimed and the pass fails.
  */
 async function workspaceMinAgeMsOf(
   options: Pick<ReclaimOptions, "logger" | "workspaceGcMinAgeSec">,
@@ -120,7 +120,10 @@ export async function collectWorkspaces(
   // After the pending claims: those were decided under the TTLs of their
   // own pass, and one left unsettled keeps its session from resuming.
   const minAgeMs = await workspaceMinAgeMsOf(options);
-  if (minAgeMs === null) return;
+  if (minAgeMs === null) {
+    summary.settingsUnread = true;
+    return;
+  }
   const ttls = await workspaceTtlsOf(options);
   let workspaces: ManagedWorkspace[];
   let retained: Set<string>;

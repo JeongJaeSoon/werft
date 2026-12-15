@@ -202,6 +202,7 @@ function emptySummary(slotLimit: number): SchedulerRunSummary {
     reensured: [],
     replaced: [],
     replacementsExhausted: [],
+    settingsUnread: false,
     skipped: false,
     slotLimit,
     terminatedObserved: [],
@@ -321,12 +322,14 @@ async function pass(
     // transaction. Limits that cannot be read stop only the launches; what
     // is running is still stopped and reclaimed.
     if (limits.unread || idle.unread) {
+      summary.settingsUnread = true;
       logger.warn("Launches skipped: the worker limits cannot be read", {
         setting: limits.unread ? limits.key : idle.key,
       });
     } else {
       await fillSlots(ctx).catch((error: unknown) => {
         if (!(error instanceof InstallationConfigUnavailableError)) throw error;
+        summary.settingsUnread = true;
         logger.warn("Launches skipped: the session limits cannot be read", {
           setting: error.key,
         });
