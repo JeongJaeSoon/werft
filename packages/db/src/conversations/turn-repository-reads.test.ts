@@ -6,7 +6,10 @@ import type {
   ConversationTopicId,
   ConversationTurnId,
 } from "@werft-ai/contracts";
-import type { RepositoryReadLocation } from "@werft-ai/contracts/repository-reads";
+import {
+  type RepositoryReadLocation,
+  repositoryReadLocationSchema,
+} from "@werft-ai/contracts/repository-reads";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
@@ -271,6 +274,263 @@ describe("the repository places a turn read", () => {
     await expect(insert("file", "src/a.ts", null, "HEAD")).rejects.toThrow(
       /conversation_turn_repository_reads_place_check/,
     );
+    expect(await rows(turnId)).toEqual([]);
+  });
+
+  test("every place the contract takes is recorded as the row it names, at its edges too", async () => {
+    const [a, b, c, d] = [sha(), sha(), sha(), sha()];
+    const longPath = "d".repeat(1024);
+    const longRepository = "r".repeat(128);
+    const cases: {
+      name: string;
+      place: unknown;
+      row: {
+        repository: string;
+        kind: string;
+        path: string | null;
+        number: number | null;
+        commit_sha: string | null;
+      };
+    }[] = [
+      {
+        name: "tree root",
+        place: {
+          kind: "tree",
+          repository: "catalog-repo-1",
+          path: "",
+          number: null,
+          commit: a,
+        },
+        row: {
+          repository: "catalog-repo-1",
+          kind: "tree",
+          path: "",
+          number: null,
+          commit_sha: a,
+        },
+      },
+      {
+        name: "tree path",
+        place: {
+          kind: "tree",
+          repository: "catalog-repo-1",
+          path: "src/lib",
+          number: null,
+          commit: b,
+        },
+        row: {
+          repository: "catalog-repo-1",
+          kind: "tree",
+          path: "src/lib",
+          number: null,
+          commit_sha: b,
+        },
+      },
+      {
+        name: "file",
+        place: {
+          kind: "file",
+          repository: "catalog-repo-1",
+          path: "src/a.ts",
+          number: null,
+          commit: c,
+        },
+        row: {
+          repository: "catalog-repo-1",
+          kind: "file",
+          path: "src/a.ts",
+          number: null,
+          commit_sha: c,
+        },
+      },
+      {
+        name: "pull request with a patch's path",
+        place: {
+          kind: "pull_request",
+          repository: "catalog-repo-1",
+          path: "docs/readme.md",
+          number: 7,
+          commit: null,
+        },
+        row: {
+          repository: "catalog-repo-1",
+          kind: "pull_request",
+          path: "docs/readme.md",
+          number: 7,
+          commit_sha: null,
+        },
+      },
+      {
+        name: "pull request without a path",
+        place: {
+          kind: "pull_request",
+          repository: "catalog-repo-1",
+          path: null,
+          number: 7,
+          commit: null,
+        },
+        row: {
+          repository: "catalog-repo-1",
+          kind: "pull_request",
+          path: null,
+          number: 7,
+          commit_sha: null,
+        },
+      },
+      {
+        name: "ci status of a pull request",
+        place: {
+          kind: "ci_status",
+          repository: "catalog-repo-1",
+          path: null,
+          number: 42,
+          commit: null,
+        },
+        row: {
+          repository: "catalog-repo-1",
+          kind: "ci_status",
+          path: null,
+          number: 42,
+          commit_sha: null,
+        },
+      },
+      {
+        name: "ci status of a commit",
+        place: {
+          kind: "ci_status",
+          repository: "catalog-repo-1",
+          path: null,
+          number: null,
+          commit: d,
+        },
+        row: {
+          repository: "catalog-repo-1",
+          kind: "ci_status",
+          path: null,
+          number: null,
+          commit_sha: d,
+        },
+      },
+      {
+        name: "ci log of a run",
+        place: {
+          kind: "ci_log",
+          repository: "catalog-repo-1",
+          path: null,
+          number: 9876543210,
+          commit: null,
+        },
+        row: {
+          repository: "catalog-repo-1",
+          kind: "ci_log",
+          path: null,
+          number: 9876543210,
+          commit_sha: null,
+        },
+      },
+      {
+        name: "file at the longest path",
+        place: {
+          kind: "file",
+          repository: "catalog-repo-1",
+          path: longPath,
+          number: null,
+          commit: a,
+        },
+        row: {
+          repository: "catalog-repo-1",
+          kind: "file",
+          path: longPath,
+          number: null,
+          commit_sha: a,
+        },
+      },
+      {
+        name: "file at the longest repository",
+        place: {
+          kind: "file",
+          repository: longRepository,
+          path: "src/a.ts",
+          number: null,
+          commit: a,
+        },
+        row: {
+          repository: longRepository,
+          kind: "file",
+          path: "src/a.ts",
+          number: null,
+          commit_sha: a,
+        },
+      },
+    ];
+    for (const { name, place, row } of cases) {
+      const turnId = await turn();
+      const recorded = await record(
+        turnId,
+        repositoryReadLocationSchema.parse(place),
+      );
+      expect([name, recorded, await rows(turnId)]).toEqual([
+        name,
+        "recorded",
+        [row],
+      ]);
+    }
+    expect([longPath.length, longRepository.length]).toEqual([1024, 128]);
+  });
+
+  test("a row one step past a kind's place is refused by the table, with check violation 23514", async () => {
+    const turnId = await turn();
+    const [commit, tooLongPath, tooLongRepository] = [
+      sha(),
+      "d".repeat(1025),
+      "r".repeat(129),
+    ];
+    const refusal = async (
+      kind: string,
+      repository: string,
+      path: string | null,
+      number: number | null,
+      commitSha: string | null,
+    ) => {
+      try {
+        await client.query(
+          "INSERT INTO conversation_turn_repository_reads (turn_id, repository, kind, path, number, commit_sha) VALUES ($1, $2, $3, $4, $5, $6)",
+          [turnId, repository, kind, path, number, commitSha],
+        );
+        return null;
+      } catch (error) {
+        const { code, constraint } = error as {
+          code?: string;
+          constraint?: string;
+        };
+        return { code, constraint };
+      }
+    };
+    const place = "conversation_turn_repository_reads_place_check";
+    const shape = "conversation_turn_repository_reads_shape_check";
+    const refused = (constraint: string) => ({ code: "23514", constraint });
+    expect({
+      numberZero: await refusal("pull_request", "repo", null, 0, null),
+      emptyFilePath: await refusal("file", "repo", "", null, commit),
+      treeWithoutCommit: await refusal("tree", "repo", "", null, null),
+      logWithoutRun: await refusal("ci_log", "repo", null, null, null),
+      pathPastLimit: await refusal("file", "repo", tooLongPath, null, commit),
+      repositoryPastLimit: await refusal(
+        "file",
+        tooLongRepository,
+        "src/a.ts",
+        null,
+        commit,
+      ),
+    }).toEqual({
+      numberZero: refused(place),
+      emptyFilePath: refused(shape),
+      treeWithoutCommit: refused(shape),
+      logWithoutRun: refused(shape),
+      pathPastLimit: refused(place),
+      repositoryPastLimit: refused(place),
+    });
+    expect([tooLongPath.length, tooLongRepository.length]).toEqual([1025, 129]);
     expect(await rows(turnId)).toEqual([]);
   });
 });
