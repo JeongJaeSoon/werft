@@ -1963,22 +1963,25 @@ describe("egress authorizer: a repository's grant", () => {
 
 describe("egress authorizer: where a redirect or an LFS object is followed", () => {
   const SAVED = ["objects.example.com:443", "[fd00::1]:8443"];
-  const following = (hosts?: () => Promise<readonly string[]>) => {
+  const granted = async () => ({
+    session_id: "s",
+    attempt_id: "a",
+    upstream: { url: "https://registry.npmjs.org", headers: [] },
+  });
+  const following = (
+    hosts?: () => Promise<readonly string[]>,
+    packages: () => Promise<unknown> = granted,
+  ) => {
     const refuse = async () => {
       throw new Error("not this route");
     };
-    const granted = async () => ({
-      session_id: "s",
-      attempt_id: "a",
-      upstream: { url: "https://registry.npmjs.org", headers: [] },
-    });
     authorize = createEgressAuthorizer({
       gateway: {
         authorizeEgress: granted,
         authorizeObjectAccess: refuse,
         authorizeMeteredCallEgress: async () => null,
         recordMeteredCallUsage: refuse,
-        authorizePackagesEgress: granted,
+        authorizePackagesEgress: packages as typeof granted,
         recordProviderUsage: refuse,
         authorizeJudgmentEgress: refuse,
         recordJudgmentUsage: refuse,
@@ -2046,6 +2049,20 @@ describe("egress authorizer: where a redirect or an LFS object is followed", () 
       status: 200,
       redirect_hosts: undefined,
     });
+  });
+
+  test("a release age that cannot be read refuses the packages grant with a 503, and leaves a repository grant its answer", async () => {
+    following(undefined, async () => {
+      throw new InstallationConfigUnavailableError(
+        "packages_min_release_age_days",
+      );
+    });
+    const packages = await ask(PACKAGES);
+    expect(packages.status).toBe(503);
+    expect(JSON.stringify(await packages.json())).toContain(
+      "BACKEND_UNAVAILABLE",
+    );
+    expect((await ask(REPOSITORY)).status).toBe(200);
   });
 });
 

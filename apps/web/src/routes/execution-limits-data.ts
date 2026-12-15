@@ -39,7 +39,10 @@ export type NumberLimit = {
     | "contentBytes"
     | "ingestRequestBytes"
     | "ingestMinuteBytes"
-    | "traceBytes";
+    | "traceBytes"
+    | "inputHold"
+    | "replyWait"
+    | "packageAge";
   /** What migrate carried the value in from; none for a key born here. */
   readonly env: string | undefined;
   readonly min: number;
@@ -230,6 +233,33 @@ export const NUMBER_LIMITS: readonly NumberLimit[] = [
     min: 1,
     aboveMin: false,
     max: 1_073_741_824,
+    whole: true,
+  },
+  {
+    key: "slack_input_hold_sec",
+    name: "inputHold",
+    env: "SLACK_ROLE_INPUT_HOLD_SEC",
+    min: 1,
+    aboveMin: false,
+    max: 86_400,
+    whole: true,
+  },
+  {
+    key: "slack_task_reply_wait_sec",
+    name: "replyWait",
+    env: "SLACK_ROLE_TASK_REPLY_WAIT_SEC",
+    min: 0,
+    aboveMin: false,
+    max: 3600,
+    whole: true,
+  },
+  {
+    key: "packages_min_release_age_days",
+    name: "packageAge",
+    env: "PACKAGES_MIN_RELEASE_AGE_DAYS",
+    min: 0,
+    aboveMin: false,
+    max: 3650,
     whole: true,
   },
 ];

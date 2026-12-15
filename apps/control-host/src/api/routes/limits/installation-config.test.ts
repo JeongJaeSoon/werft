@@ -77,6 +77,9 @@ const CONFIG: InstallationConfig = {
   trace_ingest_request_bytes: unsaved(4_194_304),
   trace_ingest_bytes_per_minute: unsaved(33_554_432),
   trace_bytes_per_trace: unsaved(20_971_520),
+  slack_input_hold_sec: unsaved(3600),
+  slack_task_reply_wait_sec: unsaved(30),
+  packages_min_release_age_days: unsaved(7),
   session_archive: { available: false, reason: "unversioned" },
 };
 

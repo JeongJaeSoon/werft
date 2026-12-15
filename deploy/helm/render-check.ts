@@ -2720,6 +2720,110 @@ for (const [label, args, want, passedThrough] of [
     }
   }
 }
+// The Slack waits are carried as the slack role read them: slack.extraEnv,
+// then config.limits, and for the input hold then slack.inputHoldSec; the
+// package age as the API read it. An empty Slack wait stopped the slack
+// role, so it goes as a blank migrate refuses; an empty package age was
+// unset and stays "". The slack role keeps slack.inputHoldSec for the
+// release before.
+{
+  const NAMES = [
+    "SLACK_ROLE_INPUT_HOLD_SEC",
+    "SLACK_ROLE_TASK_REPLY_WAIT_SEC",
+    "PACKAGES_MIN_RELEASE_AGE_DAYS",
+  ];
+  for (const [label, args, want, slackHold] of [
+    ["unset", [], {}, undefined],
+    [
+      "slack.inputHoldSec alone",
+      ["--set", "slack.inputHoldSec=7200"],
+      { SLACK_ROLE_INPUT_HOLD_SEC: "7200" },
+      "7200",
+    ],
+    [
+      "config.limits over slack.inputHoldSec",
+      [
+        "--set",
+        "slack.inputHoldSec=7200",
+        "--set-json",
+        'config.limits={"SLACK_ROLE_INPUT_HOLD_SEC":900,"PACKAGES_MIN_RELEASE_AGE_DAYS":3}',
+      ],
+      {
+        SLACK_ROLE_INPUT_HOLD_SEC: "900",
+        PACKAGES_MIN_RELEASE_AGE_DAYS: "3",
+      },
+      "7200",
+    ],
+    [
+      "extraEnv over config.limits",
+      [
+        "--set",
+        "slack.inputHoldSec=7200",
+        "--set-json",
+        'slack.extraEnv={"SLACK_ROLE_INPUT_HOLD_SEC":600,"SLACK_ROLE_TASK_REPLY_WAIT_SEC":"45"}',
+        "--set-json",
+        'config.limits={"SLACK_ROLE_INPUT_HOLD_SEC":900,"SLACK_ROLE_TASK_REPLY_WAIT_SEC":60,"PACKAGES_MIN_RELEASE_AGE_DAYS":3}',
+        "--set-json",
+        'api.extraEnv={"PACKAGES_MIN_RELEASE_AGE_DAYS":14}',
+      ],
+      {
+        SLACK_ROLE_INPUT_HOLD_SEC: "600",
+        SLACK_ROLE_TASK_REPLY_WAIT_SEC: "45",
+        PACKAGES_MIN_RELEASE_AGE_DAYS: "14",
+      },
+      "600",
+    ],
+    [
+      "explicit empty values",
+      [
+        "--set-json",
+        'slack.extraEnv={"SLACK_ROLE_INPUT_HOLD_SEC":"","SLACK_ROLE_TASK_REPLY_WAIT_SEC":""}',
+        "--set-json",
+        'api.extraEnv={"PACKAGES_MIN_RELEASE_AGE_DAYS":""}',
+      ],
+      {
+        SLACK_ROLE_INPUT_HOLD_SEC: " ",
+        SLACK_ROLE_TASK_REPLY_WAIT_SEC: " ",
+        PACKAGES_MIN_RELEASE_AGE_DAYS: "",
+      },
+      "",
+    ],
+  ] as const) {
+    const manifests = render(["-f", ciDigests, ...args]);
+    const envOf = (component: string) => {
+      const m = manifests.find(
+        (x) => componentOf(x) === component && podSpecOf(x) !== undefined,
+      );
+      const env: { name: string; value?: string }[] =
+        m === undefined ? [] : podSpecOf(m).containers[0].env;
+      return env;
+    };
+    const carried = envOf("migrate");
+    for (const name of NAMES) {
+      const got = carried.filter((e) => e.name === name).map((e) => e.value);
+      const value = (want as Record<string, string>)[name];
+      if (got.length !== (value === undefined ? 0 : 1) || got[0] !== value) {
+        errors.push(
+          `carried Slack waits and package age (${label}): migrate ${name} is ${JSON.stringify(got)}, not ${value}`,
+        );
+      }
+    }
+    const slack = envOf("slack");
+    if (slack.length === 0) {
+      errors.push(
+        `carried Slack waits and package age (${label}): no slack rendered`,
+      );
+    }
+    const got = slack
+      .filter((e) => e.name === "SLACK_ROLE_INPUT_HOLD_SEC")
+      .at(-1)?.value;
+    if (got !== slackHold) {
+      errors.push(
+        `carried Slack waits and package age (${label}): slack SLACK_ROLE_INPUT_HOLD_SEC is ${got}, not ${slackHold}`,
+      );
+    }
+  }
+}
 errors.push(
   ...checkUpgradeHook("default", render(["-f", ciDigests]), true, []),
   ...checkUpgradeHook(
