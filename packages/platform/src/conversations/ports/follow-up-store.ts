@@ -8,6 +8,7 @@ import type {
   FollowUpEndReason,
   FollowUpState,
 } from "@werft-ai/contracts/follow-ups";
+import type { Principal } from "../../access-control/index.ts";
 
 /** The person who asked first along a chain of woken turns. */
 export type FollowUpAskedBy = { kind: "user" | "slack_user"; id: string };
@@ -62,6 +63,32 @@ export type FollowUpCancelInput = {
   by: { kind: "person"; userId: UserId | null } | { kind: "agent" };
 };
 
+/** A follow-up as the console lists it, with where it is. */
+export type FollowUpListed = FollowUpRecord & {
+  /** A DM, or a channel no binding calls public: its note is not every admin's. */
+  closed: boolean;
+  thread: { teamId: string; channelId: string; ts: string } | null;
+};
+
+/** One conversation an agent's follow-ups are in. */
+export type FollowUpConversation = {
+  conversationId: ConversationId;
+  closed: boolean;
+  pending: number;
+};
+
+export type FollowUpPageInput = {
+  workspaceId: string;
+  agentId: string;
+  state: "pending" | "ended" | null;
+  /** Only these conversations' follow-ups; null for every one. */
+  conversationIds: readonly ConversationId[] | null;
+  cursor: string | undefined;
+  limit: number;
+};
+
+export type FollowUpAudit = { principal: Principal; receiptId: string };
+
 /**
  * The follow-ups an agent's turns set, one pending per thread. A row leaves
  * `pending` once and keeps no note after. Whether the caller may set or
@@ -80,4 +107,27 @@ export interface FollowUpStore {
    * when none is pending there, as when it ended already.
    */
   cancelAtomic(input: FollowUpCancelInput): Promise<FollowUpRecord | null>;
+  /**
+   * `cancelAtomic` by id for a person in the console, with its receipt in
+   * the same transaction. When it had ended already: the row as it is and
+   * no receipt. Null when the workspace has no such follow-up.
+   */
+  cancelAudited(
+    input: { workspaceId: string; id: string; userId: UserId | null },
+    audit: FollowUpAudit,
+  ): Promise<{ followUp: FollowUpListed; receiptId: string | null } | null>;
+  /** One follow-up of the workspace; null for any other. */
+  find(workspaceId: string, id: string): Promise<FollowUpListed | null>;
+  /** The conversations the agent's follow-ups are in, with pending counts. */
+  conversations(
+    workspaceId: string,
+    agentId: string,
+  ): Promise<FollowUpConversation[]>;
+  /**
+   * Newest first by when set, then id. A cursor the store did not mint
+   * throws InvalidCursorError.
+   */
+  page(
+    input: FollowUpPageInput,
+  ): Promise<{ items: FollowUpListed[]; nextCursor: string | null }>;
 }
