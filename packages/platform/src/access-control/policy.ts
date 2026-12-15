@@ -25,11 +25,16 @@ import {
 } from "@werft-ai/contracts";
 import type {
   PrivateChannelPlace,
+  RequestPlace,
   SessionOrigin,
   SessionShareStore,
   SessionViewer,
 } from "../sessions/ports/session-share-store.ts";
-import type { ChannelMemberCheckable } from "../surface/ports/channel-member-checkable.ts";
+import type {
+  AnswerMembership,
+  ChannelMemberCheckable,
+  ChannelMemberQuestion,
+} from "../surface/ports/channel-member-checkable.ts";
 import type { SurfaceBindingLookup } from "../surface/ports/surface-binding-store.ts";
 import {
   ACTION_SCOPES,
@@ -366,6 +371,18 @@ export interface AuthorizationPolicy {
     pending: boolean;
     pendingConversationIds?: string[];
   }>;
+  /**
+   * For each open request asked at `places` (in the owner's sessions the
+   * cleanup did not hide), whether this subject may answer it: what
+   * session.approve with its pending_request_id decides, the subject read
+   * once for all of them. Records nothing. Null on Slack, whose ceilings are
+   * judged a session at a time.
+   */
+  answerableAmong?(
+    subject: AuthorizationSubject,
+    ownerScope: string,
+    places: readonly RequestPlace[],
+  ): Promise<boolean[] | null>;
 }
 
 export {
@@ -1263,6 +1280,104 @@ export function createAuthorizationPolicy(
           throw new AuthorizationUndecidedError(error);
         }
         throw error;
+      }
+    },
+
+    async answerableAmong(subject, ownerScope, places) {
+      if (subject.surface.kind === "slack") return null;
+      const none = places.map(() => false);
+      // What decide refuses before it reaches the session, alike for each.
+      if (subject.principal === null || subject.agent !== undefined) {
+        return none;
+      }
+      try {
+        const reading = await identity.reread({
+          ...subject,
+          principal: subject.principal,
+        });
+        const scope = scopeOf("session.approve");
+        if (
+          reading.status !== "ok" ||
+          !claimedActorMatches(subject, reading) ||
+          ownerScope !== ownerScopeOf(reading.principal) ||
+          scope === undefined ||
+          !authorityScopes(reading).includes(scope)
+        ) {
+          return none;
+        }
+        const { principal } = reading;
+        // As mayApprove: an operator from before workspaces answers, within
+        // its key's agent if it has one; no other key ever does.
+        if (principal.workspace_id === null) {
+          const keyAgent = reading.keyAgentId?.toLowerCase();
+          return places.map(
+            (at) =>
+              keyAgent === undefined || at.agentId?.toLowerCase() === keyAgent,
+          );
+        }
+        if (principal.kind !== "user") return none;
+        // Each agent and channel is asked once, however many requests wait
+        // there.
+        const once = <T>(memo: Map<string, Promise<T>>, key: string, read: () => Promise<T>) => {
+          let answer = memo.get(key);
+          if (answer === undefined) {
+            answer = read();
+            memo.set(key, answer);
+          }
+          return answer;
+        };
+        const admins = new Map<string, Promise<boolean>>();
+        const members = new Map<string, Promise<AnswerMembership>>();
+        const channelMembers = deps.channelMembers;
+        const memberCheck =
+          channelMembers === undefined
+            ? undefined
+            : {
+                answerMembership: (question: ChannelMemberQuestion) =>
+                  once(
+                    members,
+                    `${question.workspaceId}:${question.agentId}:${question.channelId}`,
+                    () => channelMembers.answerMembership(question),
+                  ),
+              };
+        return await Promise.all(
+          places.map((at) =>
+            approves(
+              at,
+              {
+                userId: principal.id,
+                role: principal.role,
+                isAgentAdmin: () => {
+                  const agentId = at.agentId;
+                  return agentId === null
+                    ? Promise.resolve(false)
+                    : once(admins, agentId.toLowerCase(), () =>
+                        agents.isAdmin(ownerScope, agentId, principal.id),
+                      );
+                },
+              },
+              memberCheck,
+            ).catch((error: unknown) => {
+              // One request's failure refuses that one, as its own
+              // decision would.
+              if (deps.storageUnavailable?.(error)) throw error;
+              deps.logger?.warn("Authorization could not decide; refusing", {
+                action: "session.approve",
+                error_name: errorName(error),
+              });
+              return false;
+            }),
+          ),
+        );
+      } catch (error) {
+        if (deps.storageUnavailable?.(error)) {
+          throw new AuthorizationUndecidedError(error);
+        }
+        deps.logger?.warn("Authorization could not decide; refusing", {
+          action: "session.approve",
+          error_name: errorName(error),
+        });
+        return none;
       }
     },
 

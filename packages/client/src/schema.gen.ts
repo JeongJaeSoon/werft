@@ -9259,8 +9259,10 @@ export interface components {
                     }[];
                 };
             }[];
-            /** @description True when the workspace holds more than 100 open requests: only the oldest of them were looked through. */
+            /** @description True when not every request is listed: with `session_count`, more than 100 are the caller's to answer and the oldest are listed; without it, the workspace holds more than 100 open requests and only the oldest of them were looked through. */
             more: boolean;
+            /** @description How many sessions hold an open request the caller may answer, counted over every open request of the workspace, not only those listed. Absent from a server older than the field, or when the caller's requests are judged a list at a time. */
+            session_count?: number;
         };
         ListTakeoversResponse: {
             items: {

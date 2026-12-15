@@ -37,11 +37,14 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
+import type { PgSelect } from "drizzle-orm/pg-core";
 import {
   lockApprover,
   lockPreviewFeed,
   lockRequester,
+  ownerPrivateChannels,
   requestPlace,
+  turnPlacesWithoutChannels,
 } from "../access-control/index.ts";
 import { toolSummaryContext } from "../action/push-requests.ts";
 import { agentIdOfRelease, agentNameOfRelease } from "../agents/index.ts";
@@ -576,33 +579,14 @@ export function answerableRefs(
     .limit(limit);
 }
 
-// The requests a client can still answer under `where`, oldest first.
-function openRows(
-  db: Database,
-  sources: PendingRequestSources,
+// `query` (a dynamic select from pending_requests) narrowed to the requests a
+// client can still answer under `where`.
+function openFrom<Query extends PgSelect>(
+  query: Query,
+  sources: Pick<PendingRequestSources, "directSourceDeletedAt">,
   where: SQL | undefined,
-  limit?: number,
 ) {
-  const query = db
-    .select({
-      sessionId: pendingRequests.sessionId,
-      // As the session's own reads serve it: withheld once Slack deleted
-      // the message it was made from.
-      sessionTitle: sql<string | null>`${sources.servedTitle("sessions")}`,
-      agentName: agentNameOfRelease(sessions.agentReleaseId),
-      requestId: pendingRequests.requestId,
-      turnSequence: turns.sequence,
-      attemptId: pendingRequests.attemptId,
-      payload: pendingRequests.payload,
-      createdAt: pendingRequests.createdAt,
-      expiresAt: pendingRequests.expiresAt,
-      parkAt: pendingRequests.parkAt,
-      parkedAt: pendingRequests.parkedAt,
-      admission: sessions.admissionState,
-      pauseReason: sessions.pauseReason,
-      held: sql<boolean>`(${heldAfterExpiry(DB_NOW)})`,
-    })
-    .from(pendingRequests)
+  return query
     .innerJoin(sessions, eq(sessions.id, pendingRequests.sessionId))
     .innerJoin(attempts, eq(attempts.id, pendingRequests.attemptId))
     .innerJoin(turns, eq(turns.id, pendingRequests.turnId))
@@ -614,8 +598,46 @@ function openRows(
         // before its expiry: one held past it can stand on a hidden session.
         sql`NOT ${sessionCleanedUp(sql`${sessions.id}`)}`,
       ),
-    )
-    .orderBy(asc(pendingRequests.createdAt), asc(pendingRequests.requestId));
+    );
+}
+
+const OLDEST_FIRST = [
+  asc(pendingRequests.createdAt),
+  asc(pendingRequests.requestId),
+] as const;
+
+// The requests a client can still answer under `where`, oldest first.
+function openRows(
+  db: Database,
+  sources: PendingRequestSources,
+  where: SQL | undefined,
+  limit?: number,
+) {
+  const query = openFrom(
+    db
+      .select({
+        sessionId: pendingRequests.sessionId,
+        // As the session's own reads serve it: withheld once Slack deleted
+        // the message it was made from.
+        sessionTitle: sql<string | null>`${sources.servedTitle("sessions")}`,
+        agentName: agentNameOfRelease(sessions.agentReleaseId),
+        requestId: pendingRequests.requestId,
+        turnSequence: turns.sequence,
+        attemptId: pendingRequests.attemptId,
+        payload: pendingRequests.payload,
+        createdAt: pendingRequests.createdAt,
+        expiresAt: pendingRequests.expiresAt,
+        parkAt: pendingRequests.parkAt,
+        parkedAt: pendingRequests.parkedAt,
+        admission: sessions.admissionState,
+        pauseReason: sessions.pauseReason,
+        held: sql<boolean>`(${heldAfterExpiry(DB_NOW)})`,
+      })
+      .from(pendingRequests)
+      .$dynamic(),
+    sources,
+    where,
+  ).orderBy(...OLDEST_FIRST);
   return limit === undefined ? query : query.limit(limit);
 }
 
@@ -916,11 +938,17 @@ export function createPostgresPendingRequests(
       return Promise.all(rows.map((row) => listedRequest(db, row)));
     },
 
-    async listOpenAcross(ownerId, limit) {
+    async listOpenAcross(ownerId, limit, requestIds) {
       const rows = await openRows(
         db,
         sources,
-        and(eq(sessions.ownerId, ownerId), answerable(DB_NOW)),
+        and(
+          eq(sessions.ownerId, ownerId),
+          answerable(DB_NOW),
+          requestIds === undefined
+            ? undefined
+            : inArray(pendingRequests.requestId, [...requestIds]),
+        ),
         limit,
       );
       return Promise.all(
@@ -931,6 +959,70 @@ export function createPostgresPendingRequests(
           request: await listedRequest(db, row),
         })),
       );
+    },
+
+    async openPlacesAcross(ownerId) {
+      const open = and(eq(sessions.ownerId, ownerId), answerable(DB_NOW));
+      const refs = await openFrom(
+        db
+          .select({
+            sessionId: pendingRequests.sessionId,
+            requestId: pendingRequests.requestId,
+            turnRowId: pendingRequests.turnId,
+            conversationId: sessions.parentConversationId,
+          })
+          .from(pendingRequests)
+          .$dynamic(),
+        sources,
+        open,
+      ).orderBy(...OLDEST_FIRST);
+      if (refs.length === 0) return [];
+      // Picked again by the same filter, so a list of ids never grows with
+      // the requests; one settled between the two reads has no place and is
+      // left out, as a read a moment later would leave it.
+      const places = new Map(
+        (
+          await turnPlacesWithoutChannels(db, (turnRowId) =>
+            inArray(
+              turnRowId,
+              openFrom(
+                db
+                  .select({ id: pendingRequests.turnId })
+                  .from(pendingRequests)
+                  .$dynamic(),
+                sources,
+                open,
+              ),
+            ),
+          )
+        ).map(({ sessionId: _, turnRowId, ...at }) => [turnRowId, at]),
+      );
+      const behind = [...places.values()].some(
+        (at) => at.place === "private_channel",
+      );
+      // What privateChannels(owner, session) gives each such session: the
+      // channel conversation it was opened in.
+      const channels = behind ? await ownerPrivateChannels(db, ownerId) : [];
+      return refs.flatMap((ref) => {
+        const at = places.get(ref.turnRowId);
+        if (at === undefined) return [];
+        return [
+          {
+            sessionId: ref.sessionId,
+            requestId: ref.requestId,
+            place:
+              at.place === "private_channel"
+                ? {
+                    ...at,
+                    channels: channels.filter(
+                      (channel) =>
+                        channel.conversationId === ref.conversationId,
+                    ),
+                  }
+                : at,
+          },
+        ];
+      });
     },
 
     answerAtomic(input: AnswerRequestInput): Promise<AnswerRequestResult> {

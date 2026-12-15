@@ -125,8 +125,17 @@ export const answerablePendingRequestSchema = z.object({
 export const listAnswerablePendingRequestsResponseSchema = z.object({
   items: z.array(answerablePendingRequestSchema),
   more: z.boolean().meta({
-    description: `True when the workspace holds more than ${ANSWERABLE_PENDING_REQUESTS_MAX} open requests: only the oldest of them were looked through.`,
+    description: `True when not every request is listed: with \`session_count\`, more than ${ANSWERABLE_PENDING_REQUESTS_MAX} are the caller's to answer and the oldest are listed; without it, the workspace holds more than ${ANSWERABLE_PENDING_REQUESTS_MAX} open requests and only the oldest of them were looked through.`,
   }),
+  session_count: z
+    .number()
+    .int()
+    .nonnegative()
+    .optional()
+    .meta({
+      description:
+        "How many sessions hold an open request the caller may answer, counted over every open request of the workspace, not only those listed. Absent from a server older than the field, or when the caller's requests are judged a list at a time.",
+    }),
 });
 
 export type PendingQuestion = z.infer<typeof pendingQuestionSchema>;

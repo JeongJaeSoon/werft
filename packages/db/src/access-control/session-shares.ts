@@ -429,7 +429,7 @@ async function setShare(
  * one session of it is enough; a public channel's count only through a
  * session shared `private_channel`.
  */
-async function ownerPrivateChannels(
+export async function ownerPrivateChannels(
   db: Database,
   ownerId: string,
 ): ReturnType<SessionShareStore["privateChannels"]> {
@@ -641,6 +641,7 @@ function placeQuery(db: Database, where: SQL) {
     .select({
       ownerId: sessions.ownerId,
       sessionId: sessions.id,
+      turnRowId: turns.id,
       workspaceId: sessions.workspaceId,
       // Where this turn was asked; older turns kept none.
       channel: sql<
@@ -775,9 +776,10 @@ export async function turnRowPlace(
 export async function turnPlacesWithoutChannels(
   db: Database,
   where: (turnRowId: SQL) => SQL,
-): Promise<(RequestPlace & { sessionId: string })[]> {
+): Promise<(RequestPlace & { sessionId: string; turnRowId: number })[]> {
   return (await placeQuery(db, where(sql`${turns.id}`))).map((row) => ({
     sessionId: row.sessionId,
+    turnRowId: row.turnRowId,
     workspaceId: row.workspaceId,
     agentId: row.agentId,
     place: approvalPlaceOf(row),
