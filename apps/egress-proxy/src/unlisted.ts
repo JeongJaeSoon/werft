@@ -1,6 +1,7 @@
 import { isIP } from "node:net";
 import { withDeadline } from "./deadline.ts";
 import type { EgressDenial } from "./denial-report.ts";
+import { type EntryRule, judgeEntryRequest } from "./entry-rules.ts";
 import type {
   ForwardAllow,
   ForwardAnswer,
@@ -56,6 +57,10 @@ export type UnlistedRequest = {
   host: string;
   port: number;
   proxyAuthorization: ProxyAuthorization;
+  /** A forwarded request's, which the address's entry rules judge. */
+  methods?: readonly string[];
+  path?: string;
+  rawPath?: string;
 };
 
 /**
@@ -151,6 +156,70 @@ export function createUnlisted(options: {
     };
   }
 
+  /**
+   * The request judged by its address's entry rules; null when they let it
+   * through. A tunnel carries TLS this proxy does not open, so no method or
+   * path in it can be held to them: it is refused.
+   */
+  function ruled(
+    request: UnlistedRequest,
+    rules: readonly EntryRule[],
+  ): UnlistedReply | null {
+    const destination = describe({ host: request.host, port: request.port });
+    const { methods, path, rawPath } = request;
+    const refuse = (reason: string, message: string): UnlistedReply => {
+      // Never the path: some carry secrets.
+      logger.warn("Egress denied", {
+        host: request.host,
+        port: request.port,
+        method: methods?.[0] ?? request.kind,
+        reason,
+        list: "workspace",
+      });
+      return {
+        kind: "reply",
+        status: 403,
+        message: `egress denied: ${message} (${destination})`,
+      };
+    };
+    if (
+      request.kind !== "forward" ||
+      methods === undefined ||
+      path === undefined ||
+      rawPath === undefined
+    ) {
+      return refuse(
+        "entry_rules_on_tunnel",
+        "this address's entries name methods or paths, which a tunnel does not carry",
+      );
+    }
+    const verdict = judgeEntryRequest(rules, { methods, path, rawPath });
+    if (verdict.pass) return null;
+    const failing =
+      methods.find(
+        (method) =>
+          !judgeEntryRequest(rules, { methods: [method], path, rawPath }).pass,
+      ) ?? methods[0];
+    switch (verdict.reason) {
+      case "method":
+        return refuse(verdict.reason, `method ${failing} is not allowed`);
+      case "blocked":
+        return refuse(
+          verdict.reason,
+          `method ${failing} is blocked on this path`,
+        );
+      case "path":
+        return refuse(verdict.reason, "the path is not allowed");
+      case "traversal":
+        return refuse(
+          verdict.reason,
+          "the path has a dot or empty segment, a backslash or an encoded separator",
+        );
+      case "rule_error":
+        return refuse(verdict.reason, "an entry's rule could not be read");
+    }
+  }
+
   /** Why the private row's dialled address is refused now; null if not. */
   async function privateAgain(
     fa: ForwardAllow,
@@ -177,6 +246,11 @@ export function createUnlisted(options: {
     grant: ForwardGrant,
     left: () => number,
   ): Promise<UnlistedReply | UnlistedOpen> {
+    // Before anything is looked up or dialled.
+    if (grant.rules !== undefined) {
+      const refusal = ruled(request, grant.rules);
+      if (refusal !== null) return refusal;
+    }
     const destination = { host: request.host, port: request.port };
     const only = [destination];
     let decision: EgressDecision;

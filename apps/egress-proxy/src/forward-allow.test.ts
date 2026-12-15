@@ -121,6 +121,37 @@ describe("forwardAnswerOf", () => {
     ).toEqual({ kind: "deny", reason: "not_listed" });
   });
 
+  test("reads the rules an allow carries for an address entries narrow", () => {
+    expect(
+      forwardAnswerOf(
+        {
+          ...ALLOW,
+          rules: [
+            { kind: "allow", methods: ["GET"], path_patterns: ["^/v1/"] },
+            { kind: "block", methods: null, path_patterns: ["^/v1/admin"] },
+          ],
+        },
+        denyOf,
+      ),
+    ).toEqual({
+      kind: "allow",
+      grant: {
+        network: "public",
+        deny: ["db.internal", "10.9.9.9"],
+        credentialHosts: [],
+        recheck: false,
+        rules: [
+          { kind: "allow", methods: ["GET"], pathPatterns: ["^/v1/"] },
+          { kind: "block", methods: null, pathPatterns: ["^/v1/admin"] },
+        ],
+      },
+    });
+    // Rules not as told open nothing: the whole answer is unread.
+    for (const rules of [[], null, [{ kind: "allow" }]]) {
+      expect(forwardAnswerOf({ ...ALLOW, rules }, denyOf)).toBeNull();
+    }
+  });
+
   test("an answer not as told is no answer", () => {
     for (const body of [
       null,
@@ -158,6 +189,15 @@ describe("asking the authorizer", () => {
     const asked = question();
     expect((await allow.ask(asked)).kind).toBe("allow");
     expect(seen).toBe("Bearer proxy-bearer");
+  });
+
+  test("tells the authorizer it keeps to entry rules", async () => {
+    const authorizer = fakeAuthorizer(() => ({ status: 200, body: ALLOW }));
+    servers.push(authorizer.server);
+    const { allow } = forwardAllowAt(authorizer.url);
+    const asked = question();
+    await allow.ask(asked);
+    expect(authorizer.asked).toEqual([{ ...asked, features: ["entry-rules"] }]);
   });
 
   test("a refusal is remembered for its seconds and an allowed answer is not", async () => {

@@ -26,6 +26,15 @@ export type EgressForwardAnswer =
       credential_hosts: string[];
       /** A private row is asked about again once its connection stands. */
       recheck?: true;
+      /**
+       * The address's entries, when one names methods or paths: only to a
+       * proxy that holds them, which judges each request by them.
+       */
+      rules?: Array<{
+        kind: "allow" | "block";
+        methods: string[] | null;
+        path_patterns: string[];
+      }>;
     }
   | { decision: "deny"; reason: "not_listed" | "credential_route" | "stale" };
 
@@ -220,6 +229,16 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
           deny: [...deny],
           credential_hosts: credentialHosts,
           ...(found.network === "private" ? { recheck: true as const } : {}),
+          // `find` names rules only to a proxy that said it holds them.
+          ...(found.rules === undefined
+            ? {}
+            : {
+                rules: found.rules.map((rule) => ({
+                  kind: rule.kind,
+                  methods: rule.methods,
+                  path_patterns: rule.pathPatterns,
+                })),
+              }),
         },
       };
     },

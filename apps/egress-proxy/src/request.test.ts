@@ -63,6 +63,36 @@ describe("parseRequestHead", () => {
     );
   });
 
+  test("a forward request carries its methods, its path and the path as written", () => {
+    expect(
+      parseRequestHead(
+        head(
+          "POST http://a.test/v1/../admin/%2e?q=/x HTTP/1.1",
+          "X-HTTP-Method-Override: GET",
+          "X-Method-Override:  DELETE ",
+        ),
+      ),
+    ).toMatchObject({
+      kind: "forward",
+      methods: ["POST", "GET", "DELETE"],
+      path: "/admin/",
+      rawPath: "/v1/../admin/%2e",
+    });
+    for (const [target, path, rawPath] of [
+      ["http://a.test", "/", "/"],
+      ["http://a.test?x=1", "/", "/"],
+      ["http://a.test:8080/a//b#f", "/a//b", "/a//b"],
+      ["http://a.test\\..\\b", "/b", "\\..\\b"],
+    ]) {
+      expect(parseRequestHead(head(`GET ${target} HTTP/1.1`))).toMatchObject({
+        kind: "forward",
+        methods: ["GET"],
+        path,
+        rawPath,
+      });
+    }
+  });
+
   test("an absolute URL with no port defaults to 80", () => {
     expect(parseRequestHead(head("GET http://a.test/ HTTP/1.1"))).toMatchObject(
       { host: "a.test", port: 80 },

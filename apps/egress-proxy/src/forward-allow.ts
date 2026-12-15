@@ -7,6 +7,7 @@ import type {
   installationRefusal,
   privateRefusal,
 } from "./credential.ts";
+import { type EntryRule, entryRulesOf } from "./entry-rules.ts";
 import { addressKey, hostKey, nat64Ipv4 } from "./host-key.ts";
 import { classifyAddress } from "./ip-address.ts";
 import type { ProxyLogger } from "./logger.ts";
@@ -38,7 +39,20 @@ export type ForwardGrant = {
   credentialHosts: string[];
   /** Ask the installation's hosts again once a private connection stands. */
   recheck: boolean;
+  /**
+   * Every entry for the address when one names methods or paths: each
+   * request is judged by them, and a tunnel, which this proxy does not
+   * open, cannot be.
+   */
+  rules?: EntryRule[];
 };
+
+/**
+ * What this proxy keeps to, told in every question. With "entry-rules" the
+ * API answers an address an entry narrows with its rules, rather than not
+ * at all.
+ */
+export const FORWARD_FEATURES = ["entry-rules"];
 
 export type ForwardAnswer =
   | { kind: "allow"; grant: ForwardGrant }
@@ -121,7 +135,7 @@ export function forwardAnswerOf(
   if (typeof body !== "object" || body === null || Array.isArray(body)) {
     return null;
   }
-  const { decision, network, deny, credential_hosts, recheck, reason } =
+  const { decision, network, deny, credential_hosts, recheck, reason, rules } =
     body as Record<string, unknown>;
   if (decision === "deny") {
     return typeof reason === "string" && DENY_REASONS.has(reason)
@@ -136,6 +150,8 @@ export function forwardAnswerOf(
   if (denied === null || denied.length === 0) return null;
   const credentialHosts = denyOf(credential_hosts);
   if (credentialHosts === null) return null;
+  const entryRules = rules === undefined ? undefined : entryRulesOf(rules);
+  if (entryRules === null) return null;
   return {
     kind: "allow",
     grant: {
@@ -143,6 +159,7 @@ export function forwardAnswerOf(
       deny: denied,
       credentialHosts,
       recheck: network === "private" && recheck === true,
+      ...(entryRules === undefined ? {} : { rules: entryRules }),
     },
   };
 }
@@ -206,7 +223,9 @@ export function createForwardAllow(options: {
 
   /** One POST, tried again once only when it failed before any answer. */
   async function post(
-    question: ForwardQuestion | (ForwardBindQuestion & { start: true }),
+    question:
+      | (ForwardQuestion & { features: string[] })
+      | (ForwardBindQuestion & { start: true }),
   ): Promise<Response> {
     const signal = AbortSignal.timeout(askMs);
     const send = () =>
@@ -232,7 +251,7 @@ export function createForwardAllow(options: {
     let answer: ForwardAnswer;
     let status: number | null = null;
     try {
-      const response = await post(question);
+      const response = await post({ ...question, features: FORWARD_FEATURES });
       status = response.status;
       if (status === 404) {
         await response.body?.cancel();
