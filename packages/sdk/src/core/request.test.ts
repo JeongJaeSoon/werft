@@ -12,6 +12,7 @@ import {
   type Attempt,
   type CallKind,
   call,
+  isTransient,
   type RetryPolicy,
 } from "./request.ts";
 
@@ -240,6 +241,33 @@ describe("a busy server (503, 429)", () => {
       .catch((e: unknown) => e);
     expect(isApiError(error, "BACKEND_UNAVAILABLE")).toBe(true);
     expect(api.seen).toHaveLength(1);
+  });
+
+  test("commentPullRequest is sent once on a retryable 503 and on a proxy 503 without a body", async () => {
+    for (const answer of [
+      () => busy(),
+      () => new Response(null, { status: 503 }),
+    ]) {
+      const api = fakeApi(answer);
+      const error = await werft(api.fetch, { maxRetryDelayMs: 0 })
+        .sessions.pushRequests.commentPullRequest("s1", "pr1", { body: "c" })
+        .catch((e: unknown) => e);
+      expect((error as APIError).status).toBe(503);
+      expect(api.seen).toHaveLength(1);
+      expect(api.seen[0]?.headers.has("idempotency-key")).toBe(false);
+    }
+  });
+
+  test("a proxy 503 without the API's error body reads as transient", async () => {
+    const result = await outcome(
+      [new Response(null, { status: 503 })],
+      "read",
+      {
+        maxRetries: 0,
+      },
+    );
+    expect((result.error as APIError).code).toBe("UNKNOWN");
+    expect(isTransient(result.error)).toBe(true);
   });
 
   test("maxRetries 0 turns retrying off", async () => {
