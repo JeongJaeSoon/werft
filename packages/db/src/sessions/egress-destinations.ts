@@ -5,6 +5,7 @@ import {
   type EgressDestinationStore,
   MANAGEMENT_ROLES,
   type Principal,
+  redirectHostOverlaps,
 } from "@werft-ai/platform";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { lockedRole, userDisplayName } from "../access-control/index.ts";
@@ -224,6 +225,38 @@ function isForeignKeyViolation(error: unknown): boolean {
   return false;
 }
 
+/** The installation config key the package download hosts are saved under. */
+export const PACKAGES_REDIRECT_HOSTS_KEY = "packages_redirect_hosts";
+
+/**
+ * Every workspace's allowed addresses, the whole workspace's and each
+ * agent's, once each: what the package download hosts are held apart from.
+ */
+export function allowedEgressAddresses(
+  db: Database,
+): Promise<{ host: string; port: number }[]> {
+  return db
+    .selectDistinct({
+      host: egressBundleEntries.host,
+      port: egressBundleEntries.port,
+    })
+    .from(egressBundleEntries)
+    .innerJoin(
+      egressBundlePlaces,
+      eq(egressBundlePlaces.bundleId, egressBundleEntries.bundleId),
+    )
+    .where(plainAllow);
+}
+
+/** The saved package download hosts; none while nothing is saved. */
+export async function savedRedirectHosts(tx: Database): Promise<string[]> {
+  const [row] = await tx
+    .select({ value: installationConfig.value })
+    .from(installationConfig)
+    .where(eq(installationConfig.key, PACKAGES_REDIRECT_HOSTS_KEY));
+  return Array.isArray(row?.value) ? (row.value as string[]) : [];
+}
+
 /**
  * The store's `add`, on `db` or inside a caller's transaction, so a caller
  * can close what asked for the address in the same commit. Its work runs in
@@ -238,6 +271,11 @@ export async function addEgressDestination(
   const agentId = input.agentId?.toLowerCase() ?? null;
   try {
     return await db.transaction(async (tx) => {
+      // Queued with the installation settings' saves, so a package download
+      // host and an allowed address saved at once never both stand.
+      await tx.execute(
+        sql`SELECT pg_advisory_xact_lock(hashtext('installation_config'))`,
+      );
       if (!(await stillManager(tx, ws, input.actorUserId))) {
         return { outcome: "actor_inactive" as const };
       }
@@ -246,6 +284,11 @@ export async function addEgressDestination(
         !(await unarchivedAgents(tx, ws, [agentId])).has(agentId)
       ) {
         return { outcome: "agent_not_found" as const };
+      }
+      if (
+        redirectHostOverlaps(await savedRedirectHosts(tx), [input]).length > 0
+      ) {
+        return { outcome: "packages_redirect_host" as const };
       }
       const bundleId = await placedBundle(tx, ws, agentId);
       const [inserted] = await insertEgressBundleEntries(tx, [
@@ -398,6 +441,13 @@ export function createPostgresEgressDestinationStore(db: Database) {
         );
       return rows.map((row) => row.host);
     },
+
+    /**
+     * Every workspace's allowed addresses, the whole workspace's and each
+     * agent's, once each: what the package download hosts are held apart
+     * from.
+     */
+    allowedAddresses: () => allowedEgressAddresses(db),
 
     /**
      * Migrate's one carry of the installation's EGRESS_ALLOWLIST: every
