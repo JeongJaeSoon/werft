@@ -142,6 +142,8 @@ export const SESSION_SKELETON = {
   checkpoint_restore_attempt_id: NULLED,
   context_reset_turn_sequence: NULLED,
   context_reset_checkpoint_revision: NULLED,
+  context_restart_requested_at: NULLED,
+  workspace_restore_revision: NULLED,
   last_transcript_persisted_at: "keep",
   workspace_reclaim_id: "keep",
   workspace_reclaim_workspace_id: "keep",

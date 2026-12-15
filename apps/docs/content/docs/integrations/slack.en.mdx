@@ -110,7 +110,7 @@ When the conversation switch is `on`, DM turns can start new `private` tasks (`s
 
 When the conversation switch is `on`, messages posted in an open task's channel thread go through conversation judgment (M1) first. Quick questions that only ask about progress (`How far along is this?`) are answered directly without interrupting the running work.
 
-If judgment or the answer turn fails or exceeds `SLACK_ROLE_TASK_REPLY_WAIT_SEC` (default 30 seconds), mentions proceed to the task session as usual. Stop words bypass the wait and stop the task immediately.
+If judgment or the answer turn fails or exceeds the "Judgment wait for a reply to work going on" in the [execution settings](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도) (default 30 seconds), mentions proceed to the task session as usual. Stop words bypass the wait and stop the task immediately.
 
 ## Stop a task
 

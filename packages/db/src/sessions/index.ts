@@ -260,6 +260,11 @@ export {
   turnsHoldPlace,
 } from "./turn-source-commands.ts";
 export {
+  lastTurnStatus,
+  routineTurnStatuses,
+  turnAwaitsInput,
+} from "./usage-record.ts";
+export {
   confirmExecutionGone,
   readCheckpointPointer,
   type WorkerSources,

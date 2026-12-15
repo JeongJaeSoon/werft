@@ -14,6 +14,7 @@ import {
   conversationDecisionTools,
   conversationIdSchema,
   conversationInputIdSchema,
+  conversationRepositoryReadTools,
   conversationTopicIdSchema,
   conversationTurnIdSchema,
   workspaceIdSchema,
@@ -56,6 +57,7 @@ import type { AmbiguousPathGuard } from "./ambiguous-path.ts";
 
 // A bearer an operator could type from memory is not a lock.
 const MIN_TOKEN_LENGTH = 32;
+const SESSION_CREDENTIAL_PREFIX = "wsc_";
 export const DEFAULT_CONVERSATION_TURN_SOCKET =
   "/tmp/werft-conversation-turns.sock";
 
@@ -101,6 +103,13 @@ export function conversationRuntimeConfigFromEnv(
     if (value !== undefined && value.length < MIN_TOKEN_LENGTH) {
       throw new Error(
         `${name} must be at least ${MIN_TOKEN_LENGTH} characters`,
+      );
+    }
+    // A session credential's prefix: the ingest listener picks its lane by
+    // the bearer alone, so a runtime bearer never looks like one.
+    if (value?.startsWith(SESSION_CREDENTIAL_PREFIX)) {
+      throw new Error(
+        `${name} must not start with ${SESSION_CREDENTIAL_PREFIX}, a session credential's prefix`,
       );
     }
   }
@@ -766,6 +775,10 @@ export function createUnsolicitedConversationTurns(deps: {
       default:
         return { outcome: issued.outcome };
     }
+    const repositoryReadTools = conversationRepositoryReadTools(
+      "agent",
+      issued.place,
+    );
     let queued: "queued" | "duplicate" | "ended";
     try {
       const at = now();
@@ -804,6 +817,11 @@ export function createUnsolicitedConversationTurns(deps: {
               CONVERSATION_TURN_DECISION_VALUES,
             ),
           ],
+          // The repository read tools of the agent's own turn in a channel;
+          // a runtime that did not say it takes them is handed none.
+          ...(repositoryReadTools.length === 0
+            ? {}
+            : { repository_read_tools: [...repositoryReadTools] }),
         },
         {
           inputId: request.target.inputId,

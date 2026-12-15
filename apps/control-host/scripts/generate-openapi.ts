@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import * as contracts from "@werft-ai/contracts";
 import * as executionQueue from "@werft-ai/contracts/execution-queue";
+import * as followUpsApi from "@werft-ai/contracts/follow-ups-api";
 import { READ_ONLY_REFERENCE_ATTRIBUTES } from "../src/api/api-reference.ts";
 import {
   buildOpenApiDocument,
@@ -64,6 +65,7 @@ export function renderScalarAsset(): string {
 const CONTRACT_ENTRIES = [
   ["@werft-ai/contracts", contracts],
   ["@werft-ai/contracts/execution-queue", executionQueue],
+  ["@werft-ai/contracts/follow-ups-api", followUpsApi],
 ] as const;
 
 type DocumentPaths = Record<

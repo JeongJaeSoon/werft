@@ -3,10 +3,6 @@
 # compose.yaml is).
 services:
   migrate:
-    environment:
-      # Where GitHub keeps LFS objects; carried into the installation's
-      # settings, where the repository route reads where to fetch them.
-      EGRESS_PACKAGES_REDIRECT_ALLOWLIST: github-cloud.githubusercontent.com:443
     volumes:
       - type: bind
         source: ./scripts/verify/github-sandbox/settings.json

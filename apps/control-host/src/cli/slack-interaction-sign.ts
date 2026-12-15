@@ -4,7 +4,7 @@ import {
   apiErrorResponseSchema,
   slackBlockActionsPayloadSchema,
 } from "@werft-ai/contracts";
-import { createLogger } from "@werft-ai/observability";
+import { createLogger, setLogIdentity } from "@werft-ai/observability";
 import {
   SecretDecryptError,
   type SecretKey,
@@ -16,6 +16,7 @@ import {
   MasterKeyError,
 } from "../api/catalog-config.ts";
 import { openJobDatabase } from "../job-database.ts";
+import { LOG_SERVICES } from "../role-start.ts";
 import {
   postgresSlackInteractionTargets,
   type SlackInteractionTarget,
@@ -324,6 +325,7 @@ async function answerOf(response: Response) {
 }
 
 if (import.meta.main) {
+  setLogIdentity({ service: LOG_SERVICES.cli });
   process.exitCode = await runSlackInteractionSign(Bun.argv.slice(2), {
     env: process.env,
     out: (line) => console.log(line),

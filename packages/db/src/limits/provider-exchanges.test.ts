@@ -7,6 +7,7 @@ import {
   type CallNetwork,
   chargeSettledUsage,
   type HeldSpend,
+  type ModelRateBook,
   PRICE_VERSION,
   type ProviderUsage,
   reservationCostUsd,
@@ -1340,6 +1341,7 @@ describe("a model nothing prices", () => {
       unmetered: boolean;
       requestModel: string | null;
       network: CallNetwork;
+      rates: ModelRateBook;
     }[] = [];
     return createPostgresWorkerUnitOfWork(db)
       .recordProviderUsageAtomic({
@@ -1586,7 +1588,12 @@ describe("a model nothing prices", () => {
     await ledger.open({ exchangeId: spoofed, ...who, reserve: UNPRICED });
     const { result, asked } = await settle(who, spoofed, used("gpt-5.5"));
     expect(asked).toEqual([
-      { unmetered: false, requestModel: UNPRICED.model, network: "public" },
+      {
+        unmetered: false,
+        requestModel: UNPRICED.model,
+        network: "public",
+        rates: {},
+      },
     ]);
     expect(result).toMatchObject({ outcome: "recorded", pricedBy: "unknown" });
     expect(await settled(spoofed)).toEqual([
@@ -1626,7 +1633,12 @@ describe("a model nothing prices", () => {
     await ledgerOf().release({ exchangeId, ...who, reserve: UNPRICED });
     const { asked } = await settle(who, exchangeId, used("gpt-5.5"));
     expect(asked).toEqual([
-      { unmetered: false, requestModel: UNPRICED.model, network: "public" },
+      {
+        unmetered: false,
+        requestModel: UNPRICED.model,
+        network: "public",
+        rates: {},
+      },
     ]);
   });
 
@@ -1636,7 +1648,7 @@ describe("a model nothing prices", () => {
     const unopened = crypto.randomUUID();
     const none = await settle(who, unopened, used("gpt-5.5"));
     expect(none.asked).toEqual([
-      { unmetered: false, requestModel: null, network: "public" },
+      { unmetered: false, requestModel: null, network: "public", rates: {} },
     ]);
     expect(await settled(unopened)).toEqual([
       {
@@ -1653,7 +1665,7 @@ describe("a model nothing prices", () => {
     await ledgerOf().open({ exchangeId: foreign, ...other, reserve: UNPRICED });
     const theirs = await settle(who, foreign, used("gpt-5.5"));
     expect(theirs.asked).toEqual([
-      { unmetered: false, requestModel: null, network: "public" },
+      { unmetered: false, requestModel: null, network: "public", rates: {} },
     ]);
     expect(theirs.result).toMatchObject({ ledgerForeignRow: true });
   });

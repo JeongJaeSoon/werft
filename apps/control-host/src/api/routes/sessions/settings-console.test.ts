@@ -354,6 +354,40 @@ describe("settings console writes", () => {
     );
   });
 
+  test("a model billing save passes the operator's rates on, and a rate out of range is 400 naming the range, the service never asked", async () => {
+    const asked: unknown[][] = [];
+    const service = {
+      setConnectionModelBilling: async (
+        _caller: unknown,
+        ...args: unknown[]
+      ) => {
+        asked.push(args);
+        return CHANGED;
+      },
+    };
+    const path = `${BASE}/connections/console/model-billing`;
+    const rates = { input: "1.5", output: "6" };
+    const saved = await request(service, "POST", path, {
+      model: "deepseek-chat",
+      billing: "per_token",
+      rates,
+    });
+    expect(saved.status).toBe(200);
+    expect(asked).toEqual([
+      ["console", { model: "deepseek-chat", billing: "per_token", rates }],
+    ]);
+    const refused = await request(service, "POST", path, {
+      model: "deepseek-chat",
+      billing: "per_token",
+      rates: { input: "10000.000001", output: "6" },
+    });
+    expect(refused.status).toBe(400);
+    expect(JSON.stringify(await refused.json())).toContain(
+      "must be a decimal string from 0 to 10000 with at most 6 decimal places",
+    );
+    expect(asked).toHaveLength(1);
+  });
+
   for (const write of WRITES) {
     test(`${write.method} ${write.path} passes the request on and maps every refusal`, async () => {
       const asked: unknown[][] = [];

@@ -1,9 +1,5 @@
 import type { JudgmentSettledLine } from "@werft-ai/db";
-import {
-  type ReconcilerEnvironment,
-  type ReconcilerLogger,
-  reconcilerSettings,
-} from "./reconcile.ts";
+import { RECONCILER_BATCH_SIZE, type ReconcilerLogger } from "./reconcile.ts";
 
 /**
  * Settles, at most the batch size, the judgment calls that no report settled
@@ -11,7 +7,7 @@ import {
  * it commits: money moved without a report.
  */
 export async function runJudgmentExchangeSettle(input: {
-  environment?: ReconcilerEnvironment;
+  dryRun: boolean;
   logger: ReconcilerLogger;
   settle(options: {
     dryRun: boolean;
@@ -19,12 +15,10 @@ export async function runJudgmentExchangeSettle(input: {
     onSettled: (line: JudgmentSettledLine) => void;
   }): Promise<{ settled: JudgmentSettledLine[]; deleted: number }>;
 }): Promise<{ settled: JudgmentSettledLine[]; deleted: number }> {
-  const { limit, dryRun } = reconcilerSettings(
-    input.environment ?? process.env,
-  );
+  const { dryRun } = input;
   const result = await input.settle({
     dryRun,
-    limit,
+    limit: RECONCILER_BATCH_SIZE,
     onSettled: (line) =>
       input.logger.warn("Judgment exchange settled as estimated", {
         dry_run: dryRun,

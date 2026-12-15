@@ -995,14 +995,31 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     }
   });
 
-  test("migrate carries the packages redirect hosts as the proxy reads them", () => {
+  test("migrate carries the GC age and the switches; the roles keep their lines for a rollback", () => {
     const services = layeredServices<ComposeService>(LOCAL_LAYERS);
-    const proxy = services["egress-proxy"];
-    const key = "EGRESS_PACKAGES_REDIRECT_ALLOWLIST";
-    expect(proxy?.environment?.[key]).toBe(`\${${key}:-}`);
-    expect(services.migrate?.environment?.[key]).toBe(
-      proxy?.environment?.[key],
+    for (const [role, key, old] of [
+      ["scheduler", "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC", "3600"],
+      ["maintenance", "CHECKPOINT_GC_DRY_RUN", "false"],
+      ["slack", "SLACK_ROLE_CLOSE_LINKS", "true"],
+      ["slack", "SLACK_ROLE_INPUT_HOLD_SEC", "3600"],
+      ["slack", "SLACK_ROLE_TASK_REPLY_WAIT_SEC", "30"],
+      ["api", "PACKAGES_MIN_RELEASE_AGE_DAYS", "7"],
+    ] as const) {
+      expect(services.migrate?.environment?.[key]).toBe(`\${${key}:-}`);
+      expect(services[role]?.environment?.[key]).toBe(`\${${key}:-${old}}`);
+    }
+    // No compose service ever handed the reconciler a dry run, so an env
+    // file's value is no setting anyone made.
+    expect(services.migrate?.environment).not.toHaveProperty(
+      "RECONCILER_DRY_RUN",
     );
+  });
+
+  test("the packages redirect hosts reach migrate alone, to be named as ignored; the proxy is handed none", () => {
+    const services = layeredServices<ComposeService>(LOCAL_LAYERS);
+    const key = "EGRESS_PACKAGES_REDIRECT_ALLOWLIST";
+    expect(services["egress-proxy"]?.environment).not.toHaveProperty(key);
+    expect(services.migrate?.environment?.[key]).toBe(`\${${key}:-}`);
   });
 
   test("migrate reads the trace collector's address as the api does, and none of its other trace settings", () => {
@@ -3383,17 +3400,6 @@ describe("the worker proxy address in compose", () => {
       ]);
     }
   });
-
-  // The docs and changelog tell a compose operator to set it in the shell.
-  test("the api takes the public registries' release wait from the shell, 7 days unless set", () => {
-    const services = servicesOf(CORE) as Record<
-      string,
-      { environment?: Record<string, unknown> }
-    >;
-    expect(services.api?.environment?.PACKAGES_MIN_RELEASE_AGE_DAYS).toBe(
-      "${PACKAGES_MIN_RELEASE_AGE_DAYS:-7}",
-    );
-  });
 });
 
 describe("compose publishes nothing beyond loopback and runs pinned images", () => {
@@ -3638,16 +3644,16 @@ describe("compose layers", () => {
     expect(LOCAL_LAYERS).not.toContain(DATADOG_OVERLAY);
     expect(TEST_OPS_LAYERS).not.toContain(DATADOG_OVERLAY);
     const overlay = composeServices(DATADOG_OVERLAY);
-    for (const service of [
-      "api",
-      "scheduler",
-      "reconciler",
-      "egress-proxy",
-      "postgres",
-    ]) {
+    for (const [service, tagged] of [
+      ["api", "werft-api"],
+      ["scheduler", "werft-scheduler"],
+      ["reconciler", "werft-reconciler"],
+      ["egress-proxy", "werft-egress-proxy"],
+      ["postgres", "postgres"],
+    ] as const) {
       expect(overlay[service]?.labels).toEqual(
         expect.objectContaining({
-          "com.datadoghq.tags.service": service,
+          "com.datadoghq.tags.service": tagged,
           "com.datadoghq.tags.env": expect.stringContaining("${DD_ENV:"),
           "com.datadoghq.tags.version":
             expect.stringContaining("${DD_VERSION:"),

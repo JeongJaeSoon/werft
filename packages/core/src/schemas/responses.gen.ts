@@ -190,6 +190,7 @@ import {
   rerunWorkflowResponseSchema,
   resendDmMirrorResponseSchema,
   resolveSlackBindingResponseSchema,
+  restartSessionResponseSchema,
   restoreSessionCleanupResponseSchema,
   resumeSessionResponseSchema,
   retryGitHubWebhookUpdatesResponseSchema,
@@ -237,6 +238,7 @@ import {
   startProviderLoginResponseSchema,
   startSlackInstallResponseSchema,
   startSlackLinkResponseSchema,
+  startTaskProposalResponseSchema,
   startWorkspaceMcpOAuthResponseSchema,
   submitPullRequestReviewResponseSchema,
   teamBudgetLimitResponseSchema,
@@ -265,6 +267,10 @@ import {
 import {
   executionQueueFlowSchema,
 } from "@werft-ai/contracts/execution-queue";
+import {
+  cancelFollowUpResponseSchema,
+  listFollowUpsResponseSchema,
+} from "@werft-ai/contracts/follow-ups-api";
 import type { ZodType } from "zod";
 
 /**
@@ -395,6 +401,7 @@ export const responseSchemas = {
   "POST /v1/sessions/{id}/pause": controlAcceptedResponseSchema,
   "POST /v1/sessions/{id}/close": controlAcceptedResponseSchema,
   "POST /v1/sessions/{id}/terminate": terminateSessionResponseSchema,
+  "POST /v1/sessions/{id}/restart": restartSessionResponseSchema,
   "POST /v1/sessions/{id}/resume": resumeSessionResponseSchema,
   "POST /v1/sessions/{id}/recovery-decisions": recoveryDecisionResponseSchema,
   "GET /v1/invites": listInvitesResponseSchema,
@@ -481,6 +488,9 @@ export const responseSchemas = {
   "GET /v1/agents/{id}/slack/judgments": getSlackJudgmentsResponseSchema,
   "GET /v1/agents/{id}/conversation-turns": listConversationTurnsResponseSchema,
   "GET /v1/agents/{id}/conversation-turns/{turn_id}": readConversationTurnResponseSchema,
+  "POST /v1/agents/{id}/task-proposals/{proposal_id}/start": startTaskProposalResponseSchema,
+  "GET /v1/agents/{id}/follow-ups": listFollowUpsResponseSchema,
+  "POST /v1/agents/{id}/follow-ups/{follow_up_id}/cancel": cancelFollowUpResponseSchema,
   "GET /v1/agents/{id}/dm/topics": listDmTopicsResponseSchema,
   "GET /v1/agents/{id}/dm/topics/{topic_id}": readDmTopicResponseSchema,
   "POST /v1/agents/{id}/dm/messages": postDmMessageResponseSchema,

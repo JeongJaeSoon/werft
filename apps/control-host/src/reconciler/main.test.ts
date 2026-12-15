@@ -6,14 +6,30 @@ import {
   expect,
   test,
 } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
 import * as schema from "@werft-ai/db";
 import { createPostgresInstallationConfigStore } from "@werft-ai/db";
-import { createLogger } from "@werft-ai/observability";
+import {
+  createLogger,
+  MemoryLogSink,
+  StructuredLogger,
+} from "@werft-ai/observability";
+import { InstallationConfigUnavailableError } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { drizzle } from "drizzle-orm/pglite";
 import { queueDatabaseUrl as reconcilerDatabaseUrl } from "../database-url.ts";
-import { sessionCleanupStep } from "./main.ts";
+import { readStatus } from "../pass-loop/health.ts";
+import { PASS_LOOP_ROLES, runPassLoop } from "../pass-loop/loop.ts";
+import {
+  main,
+  passDryRun,
+  reconcilerPass,
+  sessionCleanupStep,
+} from "./main.ts";
 
 describe("reconcilerDatabaseUrl", () => {
   test("a blank DATABASE_URL does not hide QUEUE_DATABASE_URL", () => {
@@ -61,6 +77,8 @@ describe("sessionCleanupStep", () => {
     );
   }
 
+  const ignore = () => undefined;
+
   const saved = (value: unknown) =>
     createPostgresInstallationConfigStore(db()).importValue(
       "session_cleanup_after_days",
@@ -94,7 +112,7 @@ describe("sessionCleanupStep", () => {
     const sessionId = await longUnused();
     await saved(30);
     const log = logger();
-    const applied = await sessionCleanupStep(db(), log)();
+    const applied = await sessionCleanupStep(db(), log, ignore)();
     expect(applied).toMatchObject({ periodDays: 30, notified: 1, failed: 0 });
     const { rows } = await client.query<{
       period_days: number;
@@ -118,7 +136,7 @@ describe("sessionCleanupStep", () => {
   test("with nothing saved the cleanup is off and the pass writes nothing", async () => {
     await longUnused();
     const log = logger();
-    expect(await sessionCleanupStep(db(), log)()).toBeNull();
+    expect(await sessionCleanupStep(db(), log, ignore)()).toBeNull();
     expect(Number(await written())).toBe(0);
     expect(log.lines).toEqual([]);
   });
@@ -146,7 +164,7 @@ describe("sessionCleanupStep", () => {
     const sessionId = await longUnused();
     await saved({ refused_env: "X" });
     const log = logger();
-    expect(await sessionCleanupStep(db(), log)()).toBeNull();
+    expect(await sessionCleanupStep(db(), log, ignore)()).toBeNull();
     expect(Number(await written())).toBe(0);
     expect(log.lines).toEqual([
       {
@@ -164,7 +182,7 @@ describe("sessionCleanupStep", () => {
   test("a period that becomes unreadable after a session was told leaves that session as it was, not let go as if the cleanup were off", async () => {
     const sessionId = await longUnused();
     await saved(30);
-    expect(await sessionCleanupStep(db(), logger())()).toMatchObject({
+    expect(await sessionCleanupStep(db(), logger(), ignore)()).toMatchObject({
       periodDays: 30,
       notified: 1,
     });
@@ -184,7 +202,7 @@ describe("sessionCleanupStep", () => {
       [JSON.stringify({ refused_env: "X" })],
     );
     const log = logger();
-    expect(await sessionCleanupStep(db(), log)()).toBeNull();
+    expect(await sessionCleanupStep(db(), log, ignore)()).toBeNull();
     expect(await cleanupState()).toEqual(told);
     expect(log.lines.map((line) => line.message)).toEqual([
       "Inactive session cleanup skipped: its setting cannot be read",
@@ -194,7 +212,7 @@ describe("sessionCleanupStep", () => {
   test("settings that cannot be read at all skip the step with one warning without a key and write nothing", async () => {
     const sessionId = await longUnused();
     await saved(30);
-    await sessionCleanupStep(db(), logger())();
+    await sessionCleanupStep(db(), logger(), ignore)();
     const told = await cleanupState();
     expect(told.rows).toHaveLength(1);
 
@@ -204,7 +222,7 @@ describe("sessionCleanupStep", () => {
     );
     const log = logger();
     try {
-      expect(await sessionCleanupStep(db(), log)()).toBeNull();
+      expect(await sessionCleanupStep(db(), log, ignore)()).toBeNull();
     } finally {
       await client.exec(
         "ALTER TABLE installation_config_away RENAME TO installation_config",
@@ -220,4 +238,146 @@ describe("sessionCleanupStep", () => {
     });
     expect(JSON.stringify(log.lines)).not.toContain(sessionId);
   });
+
+  const savedDryRun = (value: unknown) =>
+    createPostgresInstallationConfigStore(db()).importValue(
+      "reconciler_dry_run",
+      value,
+    );
+
+  test("a pass writes unless the console's dry run is saved on", async () => {
+    expect(await passDryRun(db(), logger(), false)).toBe(false);
+    await savedDryRun(true);
+    expect(await passDryRun(db(), logger(), false)).toBe(true);
+  });
+
+  test("--dry-run beats a console that says write", async () => {
+    await savedDryRun(false);
+    expect(await passDryRun(db(), logger(), true)).toBe(true);
+  });
+
+  test("a blocked session_cleanup_after_days runs every other step, cleans no session, and fails the pass", async () => {
+    const sessionId = await longUnused();
+    await saved({ refused_env: "X" });
+    const log = logger();
+
+    const outcome = await reconcilerPass(
+      db() as unknown as NodePgDatabase<typeof schema>,
+      {},
+      log,
+      false,
+    ).then(
+      () => "ended" as const,
+      (error: unknown) => error,
+    );
+
+    expect(outcome).toBeInstanceOf(InstallationConfigUnavailableError);
+    expect((outcome as InstallationConfigUnavailableError).key).toBe(
+      "session_cleanup_after_days",
+    );
+    // The cleanup it needs the setting for was not done.
+    expect(Number(await written())).toBe(0);
+    const kept = await client.query("SELECT 1 FROM sessions WHERE id = $1", [
+      sessionId,
+    ]);
+    expect(kept.rows).toHaveLength(1);
+    // The steps after it, in the run and in the pass, still ran.
+    const messages = log.lines.map((line) => line.message);
+    expect(messages).toContain("Tool calls projected");
+    expect(messages).toContain("Provider exchange ledger reconciled");
+    expect(messages).toContain("Task proposal expiry completed");
+  });
+
+  test("a readable session_cleanup_after_days ends the pass without failing it", async () => {
+    await saved(30);
+    await expect(
+      reconcilerPass(
+        db() as unknown as NodePgDatabase<typeof schema>,
+        {},
+        logger(),
+        false,
+      ),
+    ).resolves.toBeUndefined();
+  });
+
+  test("a blocked dry run fails the pass before any step, so it writes nothing; --dry-run still runs", async () => {
+    await savedDryRun({ refused_env: "RECONCILER_DRY_RUN" });
+    await expect(passDryRun(db(), logger(), false)).rejects.toThrow(
+      new InstallationConfigUnavailableError("reconciler_dry_run").message,
+    );
+    expect(await passDryRun(db(), logger(), true)).toBe(true);
+  });
+});
+
+describe("a reconciler pass without its database", () => {
+  // No server listens on port 1, so every connection is refused at once.
+  const refused = { DATABASE_URL: "postgres://nobody@127.0.0.1:1/none" };
+  const passTimeoutMs = PASS_LOOP_ROLES.reconciler.passTimeoutSec * 1_000;
+
+  test("one that refuses the connection fails the pass", async () => {
+    await expect(main(refused)).rejects.toThrow(
+      new InstallationConfigUnavailableError(null).message,
+    );
+  });
+
+  test("one that never answers fails the pass within the pass's time", async () => {
+    // Takes the connection and says nothing, as a frozen server does.
+    const silent = Bun.listen({
+      hostname: "127.0.0.1",
+      port: 0,
+      socket: { data() {} },
+    });
+    try {
+      const started = performance.now();
+      await expect(
+        main({
+          DATABASE_URL: `postgres://nobody@127.0.0.1:${silent.port}/none`,
+        }),
+      ).rejects.toThrow(new InstallationConfigUnavailableError(null).message);
+      expect(performance.now() - started).toBeLessThan(passTimeoutMs);
+    } finally {
+      silent.stop(true);
+    }
+  }, 30_000);
+
+  test("the loop counts each such pass failed, and gives up once failures run out", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "reconciler-loop-"));
+    const sink = new MemoryLogSink();
+    try {
+      const statusFile = join(dir, "status.json");
+      const code = await runPassLoop({
+        name: "Reconciler",
+        command: [
+          process.execPath,
+          join(import.meta.dir, "..", "main.ts"),
+          "reconciler",
+          "--serve",
+        ],
+        env: refused,
+        config: {
+          intervalMs: 10,
+          passTimeoutMs,
+          killGraceMs: 300,
+          maxConsecutiveFailures: 2,
+          statusFile,
+        },
+        logger: new StructuredLogger({ sinks: [sink] }),
+      });
+
+      expect(code).toBe(1);
+      expect(await readStatus(statusFile)).toMatchObject({
+        passes: 2,
+        consecutiveFailures: 2,
+        lastSuccessAt: null,
+        lastFailureReason: "pass exited with code 1",
+      });
+      expect(sink.records.map((record) => record.message)).toEqual([
+        "Reconciler pass failed",
+        "Reconciler pass failed",
+        "Reconciler giving up after consecutive failed passes",
+      ]);
+    } finally {
+      await rm(dir, { force: true, recursive: true });
+    }
+  }, 60_000);
 });

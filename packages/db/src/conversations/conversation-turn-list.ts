@@ -213,6 +213,7 @@ type MessageRow = {
   thread_channel_id: string | null;
   thread_ts: string | null;
   proposal: {
+    id: string | null;
     effect: StoredTaskProposal["effect"];
     state: StoredTaskProposal["state"];
     task_closed_reason: StoredTaskProposal["taskClosedReason"];
@@ -317,14 +318,15 @@ export function createPostgresConversationTurnListStore(
       const proposal = message?.proposal ?? null;
       return {
         ...stored,
-        proposal:
-          proposal &&
-          taskProposalView({
+        proposal: proposal && {
+          ...(proposal.id === null ? {} : { id: proposal.id }),
+          ...taskProposalView({
             effect: proposal.effect,
             state: proposal.state,
             taskClosedReason: proposal.task_closed_reason,
             unanswered: proposal.unanswered,
           }),
+        },
         thread:
           message?.thread_team_id &&
           message.thread_channel_id &&

@@ -23,8 +23,8 @@ export type ProviderCallGradeMaterial =
  * The one rule of a call's grade. First: a task turn a person sent, or one a
  * person's mention or DM handed on; a conversation turn a person called the
  * agent for, or a reply in a thread it took part in. Second: any other task
- * turn, a turn the agent took up from posts nobody addressed to it, and the
- * judgment and summary calls. What cannot be told is first, so a person is
+ * turn, a turn the agent took up from posts nobody addressed to it, one that
+ * woke on a schedule nobody waits on, and the judgment and summary calls. What cannot be told is first, so a person is
  * never put behind for it. It sits here, not in limits, since limits knows
  * no caller.
  */
@@ -39,7 +39,9 @@ export function providerCallGrade(
   if (material.callClass === "m1" || material.callClass === "summary") {
     return "second";
   }
-  return material.callClass === "m2" && material.priorityClass === "overheard"
+  return material.callClass === "m2" &&
+    (material.priorityClass === "overheard" ||
+      material.priorityClass === "scheduled")
     ? "second"
     : "first";
 }

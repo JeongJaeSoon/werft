@@ -68,6 +68,91 @@ test.each([
   },
 );
 
+// An entry point runs until it is stopped: read its output until the first
+// JSON line shows, then stop it.
+async function firstLine(script: string, env: Record<string, string>) {
+  const child = Bun.spawn(
+    [process.execPath, "run", join(import.meta.dir, script)],
+    {
+      env: { PATH: process.env.PATH ?? "", ...env },
+      stdout: "pipe",
+      stderr: "pipe",
+    },
+  );
+  let seen = "";
+  const drain = async (stream: ReadableStream<Uint8Array>) => {
+    const decoder = new TextDecoder();
+    for await (const chunk of stream) seen += decoder.decode(chunk);
+  };
+  const readers = [drain(child.stdout), drain(child.stderr)];
+  const deadline = Date.now() + 20_000;
+  const lines = () => seen.split("\n").filter((line) => line.startsWith("{"));
+  while (
+    lines().length === 0 &&
+    child.exitCode === null &&
+    Date.now() < deadline
+  ) {
+    await Bun.sleep(100);
+  }
+  child.kill();
+  await Promise.all([child.exited, ...readers]);
+  const [first] = lines();
+  if (first === undefined) throw new Error(`no JSON line:\n${seen}`);
+  return JSON.parse(first) as Record<string, unknown>;
+}
+
+describe("each entry point names its lines", () => {
+  test("the session worker's are werft-worker, at the image's version", async () => {
+    const root = await mkdtemp(join(tmpdir(), "worker-main-"));
+    try {
+      const line = await firstLine("main.ts", {
+        HOME: root,
+        WORKER_BOOTSTRAP_NONCE: "wln_entry",
+        WORKER_EXECUTION_GENERATION: "1",
+        WORKER_EXECUTION_ID: "exec-entry",
+        WORKER_EGRESS_CREDENTIAL_URL: "http://127.0.0.1:1/",
+        WORKER_GATEWAY_URL: "http://127.0.0.1:1/",
+        WORKER_WORKSPACE_DIR: root,
+        AWS_REGION: "ap-northeast-1",
+        S3_BUCKET: "claude-sessions",
+        WORKER_OBJECT_PREFIX: "sessions/entry/",
+        WORKER_PROVIDER_MAX_RETRIES: "0",
+        WORKER_CLAIM_TIMEOUT_SEC: "1",
+        WERFT_VERSION: "v7.7.7",
+      });
+      expect(line).toMatchObject({
+        service: "werft-worker",
+        version: "v7.7.7",
+        message: "Ignored removed settings: WORKER_CLAIM_TIMEOUT_SEC",
+      });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  test("the conversation runtime's are werft-conversation-runtime, at the image's version", async () => {
+    const root = await mkdtemp(join(tmpdir(), "conversation-main-"));
+    try {
+      const line = await firstLine("conversation/main.ts", {
+        HOME: root,
+        CONVERSATION_RUNTIME_TOKEN: "entry",
+        WORKER_GATEWAY_URL: "http://127.0.0.1:1/",
+        WORKER_EGRESS_CREDENTIAL_URL: "http://127.0.0.1:1/",
+        CONVERSATION_TOPICS_DIR: root,
+        CONVERSATION_STATUS_FILE: join(root, "status.json"),
+        WERFT_VERSION: "v7.7.7",
+      });
+      expect(line).toMatchObject({
+        service: "werft-conversation-runtime",
+        version: "v7.7.7",
+        event: "conversation_runtime.turns_at_once",
+      });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }, 30_000);
+});
+
 test("without a kernel quota the measurement stops the turn, at most once a minute", () => {
   expect(measuredOnlyLimits({ localQuota: "off" })).toEqual({
     observer: { minimumIntervalMs: 60_000 },

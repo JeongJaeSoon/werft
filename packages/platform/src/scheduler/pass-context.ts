@@ -51,6 +51,11 @@ export type PassContext = {
   workerLimits: WorkerLimits | null;
   /** The read failed: nothing without limits of its own is built. */
   workerLimitsUnread: boolean;
+  /**
+   * The worker idle time could not be read: no launch holds one of its own,
+   * so nothing is built.
+   */
+  workerIdleUnread: boolean;
 };
 
 /**
@@ -95,14 +100,18 @@ export type PassWith<K extends keyof SchedulerStore> = Omit<
 > & { store: Pick<SchedulerStore, K> };
 
 /**
- * Building this launch waits for a pass that can read the worker limits: it
- * has none of its own, and a default nobody chose is never started.
+ * Building this launch waits for a pass that can read what it would start
+ * with: the worker limits, when it has none of its own, and always the idle
+ * time. A default nobody chose is never started.
  */
 export function heldForLimits(
-  ctx: Pick<PassContext, "workerLimitsUnread">,
+  ctx: Pick<PassContext, "workerLimitsUnread" | "workerIdleUnread">,
   stored: Pick<StoredLaunchIntent, "resources">,
 ): boolean {
-  return ctx.workerLimitsUnread && stored.resources?.workerLimits === undefined;
+  return (
+    ctx.workerIdleUnread ||
+    (ctx.workerLimitsUnread && stored.resources?.workerLimits === undefined)
+  );
 }
 
 /** Only these states mean the launch took; anything else is a failure. */

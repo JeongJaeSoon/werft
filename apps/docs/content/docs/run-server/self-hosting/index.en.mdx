@@ -1,46 +1,65 @@
 ---
-title: "Choose an installation method"
-description: "Choose an installation path for your operating environment"
+title: "Choose an installation method and pre-flight checklist"
+description: "Choose an installation path for your environment and verify console settings after setup"
 pageId: "P01"
 docType: "Explanation"
 audience: "First-time installation operators"
 outcome: "Choose an installation path for your operating environment"
 ---
 
+Choose whether to deploy a shared Werft server on a single server or Kubernetes, and verify prerequisites and post-install console settings.
+
 ## Choose an installation method [#설치-방식-고르기]
 
-Choose how to install a shared Werft server for your team. Production installations use persistent object storage. Compose test-ops supports only AWS S3 and does not accept a custom endpoint. Kubernetes can use an S3-compatible endpoint that meets the protection contract. LocalStack and kind are test environments.
+Every Werft server consists of the API (including the web console), scheduler, reconciler, egress proxy, PostgreSQL, and an S3-compatible object store. Werft does not host Git repositories; connect GitHub repositories in the console or settings document. Both paths must pull published packages from `ghcr.io` without signing in.
 
-| Method | Execution backend | Requirements | Guide |
+| Method | Execution backend | Key prerequisites | Guide |
 | --- | --- | --- | --- |
-| Single server | One Linux server with Docker Compose. One worker container per session. HA is outside scope | Docker 28 or later, Compose 2.24.6 or later, Docker data-root on XFS mounted with `prjquota`, a repository checkout or a `v*` release bundle, and a persistent AWS S3 bucket | [Single-server installation](/run-server/self-hosting/single-server) |
-| Kubernetes | Published Helm chart. One worker Pod per session | A CNI enforcing NetworkPolicy, `helm` 3, PostgreSQL 16, and S3-compatible object storage (default protection requires a bucket with versioning, Object Lock, and SSE-S3 enabled). Installing needs no repository checkout. Of the operator commands, only `bun run keys:k8s` (key revocation), `bun run grants:k8s` (revoking and restoring session execution grants), and `bun run settings:k8s` (settings import and export) need a repository checkout of the installed version plus host Bun and kubectl ([Revocation contacts and execution grants](/run-server/self-hosting/users-and-keys#3-폐기-연락과-실행-권한), [Import and export settings](/run-server/self-hosting/model-connections#3-설정-문서-가져오기내보내기)) | [Kubernetes installation](/run-server/self-hosting/kubernetes) |
+| Single server | 1 Linux host, Docker Compose (one worker container per session) | Docker 28+, Compose 2.24.6+, XFS `prjquota`, persistent AWS S3 | [Single-server installation](/run-server/self-hosting/single-server) |
+| Kubernetes | Published Helm chart (one worker Pod per session) | `helm` 3, NetworkPolicy-enforcing CNI, PostgreSQL 16, S3-compatible store | [Kubernetes installation](/run-server/self-hosting/kubernetes) |
 
-Choose a single server if you want to operate one machine with `scripts/test-ops.sh`. Choose Kubernetes if you already have a cluster, PostgreSQL, and object storage and want chart-based installation. Both paths require access to published packages on `ghcr.io` without signing in. For existing installations, choose [Upgrade Compose](/run-server/self-hosting/upgrade-compose) or [Upgrade Kubernetes](/run-server/self-hosting/upgrade-kubernetes).
-
-Both paths consist of the API (including the web console), scheduler, reconciler, egress proxy, PostgreSQL, and S3-compatible object storage. There is no Git server. Add the GitHub repositories sessions will use through the settings document or console.
+Choose a single server if you want to operate one machine with `scripts/test-ops.sh`. Choose Kubernetes if you already run a cluster, PostgreSQL, and object storage and need HA or a custom S3 endpoint. The single-server path supports persistent AWS S3 only and treats HA as out of scope. Installing on Kubernetes needs no repository checkout; only the operator commands `bun run keys:k8s`, `bun run grants:k8s`, and `bun run settings:k8s` require a checkout of the installed version plus host Bun and `kubectl` ([Revocation contacts and execution grants](/run-server/self-hosting/users-and-keys#3-폐기-연락과-실행-권한), [Import and export settings](/run-server/self-hosting/model-connections#3-설정-문서-가져오기내보내기)).
 
 | Goal | Start here |
 | --- | --- |
-| Production installation on one Linux server | [Single-server installation](/run-server/self-hosting/single-server) |
-| Production installation in an existing cluster | [Kubernetes installation](/run-server/self-hosting/kubernetes) |
-| Try the chart on a laptop | [kind trial](/run-server/self-hosting/try-kind) |
-| Try Compose on Linux | [LocalStack trial](/run-server/self-hosting/try-localstack) |
-| Follow one path from install to a Slack mention reply | [From first install to a Slack reply](/run-server/self-hosting/first-install) |
+| Production install on 1 Linux server | [Single-server installation](/run-server/self-hosting/single-server) |
+| Production install in an existing cluster | [Kubernetes installation](/run-server/self-hosting/kubernetes) |
+| Local trial with kind or LocalStack | [Local trial installation](/run-server/self-hosting/try-locally) |
+| Prepare XFS disk and checkpoint bucket | [Prepare storage](/run-server/self-hosting/prepare-storage) |
+| Follow one path from install to a Slack reply | [From first install to a Slack reply](/run-server/self-hosting/first-install) |
 
-## Operate after installation [#설치-후-운영]
+To upgrade an existing installation, follow [Upgrade Compose](/run-server/self-hosting/upgrade-compose) or [Upgrade Kubernetes](/run-server/self-hosting/upgrade-kubernetes).
 
-For remote users, prepare [access](/run-server/self-hosting/access), then [the first admin and keys](/run-server/self-hosting/users-and-keys), then [model connections](/run-server/self-hosting/model-connections). Readiness checks cover database, schema, and configuration readiness. They do not prove actual model calls or restoration with data.
+## Post-install configuration checklist [#설치-뒤-설정-점검]
 
-- [Backup and restoration](/run-server/self-hosting/backup-and-restore)
-- [Upgrade Compose](/run-server/self-hosting/upgrade-compose) · [Upgrade Kubernetes](/run-server/self-hosting/upgrade-kubernetes)
-- [Capacity planning and changes](/run-server/self-hosting/capacity) · [Recover stalled sessions](/run-server/self-hosting/recover-sessions)
-- [Settings, keys, and ports](/run-server/self-hosting/reference/configuration) · [Storage and limits](/run-server/self-hosting/reference/storage)
-- [Session data flow](/run-server/self-hosting/operate/session-data-flow) · [Datadog monitoring](/run-server/self-hosting/operate/monitoring-datadog)
+For remote users, complete [access](/run-server/self-hosting/access), [the first admin and keys](/run-server/self-hosting/users-and-keys), and [model connections](/run-server/self-hosting/model-connections) in order. The workspace is created alongside the first admin; there is no separate console screen to create a workspace. Readiness checks verify database, schema, and configuration only, so walk through these console settings after installation.
 
-## Contributor and SDK documentation [#기여자와-sdk-문서]
+| Step | Setting to verify | Console path | Reference |
+| --- | --- | --- | --- |
+| 1 | First admin sign-in | `/login` | [Create the first admin](/run-server/self-hosting/users-and-keys#1-첫-admin-만들기) |
+| 2 | Model connection and default model | `/settings/workspace/model-connections` | [Console connections and models](/run-server/self-hosting/model-connections#1-콘솔-연결과-모델-목록) |
+| 3 | Teams, member invites, and roles | `/members/teams`, `/members` | [Members](/members), [Permissions](/agents/permissions) |
+| 4 | Agent creation, card edits, and publish | `/agents/new`, `/agents/<agent-id>?tab=card` | [Create an agent](/agents/create), [Instructions and roles](/agents/instructions-and-roles) |
+| 5 | Slack connection, home channel, and guests | `/settings/workspace/integrations/slack`, `/agents/<agent-id>?tab=slack` | [Slack](/integrations/slack), [First install](/run-server/self-hosting/first-install) |
+| 6 | GitHub App, repositories, and linked account | `/settings/workspace/integrations/github`, `/settings/linked-accounts/github` | [GitHub](/integrations/github) |
+| 7 | Workspace MCP servers and skills | `/settings/workspace/mcp-servers`, `/settings/workspace/skills`, `/agents/<agent-id>?tab=access` | [Workspace MCP servers](/agents/permissions#workspace-mcp-servers), [Skills](/agents/skills) |
+| 8 | Team monthly budget and execution limits | `/members/teams/<team-id>`, `/settings/workspace/limits` | [Usage and limits](/usage-and-limits) |
+| 9 | Memory (level chosen here too, default `off`), usage, and audit log | `/agents/<agent-id>?tab=memory`, `/operations/usage`, `/settings/workspace/audit-log` | [Memory](/agents/memory), [Audit log](/run-server/self-hosting/users-and-keys#6-감사-기록과-보존-기간) |
 
-The [deployment package contract](/run-server/self-hosting/reference/packages) is for installers. The [SDK samples](/reference/examples) are in the SDK documentation.
+Use date-stamped names (such as `setup-test-1205`) for test teams, agents, and connections so they stay separate from production data. After connecting Slack, link your account at `/settings/linked-accounts/slack` and test both thread approval cards and channel emergency stop ([Use agents in Slack](/integrations/slack-use)).
+
+### Team monthly budget limit [#팀-월-예산-한도]
+
+The monthly budget limit on the team screen (`/members/teams/<team-id>`) resets by UTC calendar month and governs work that agents start autonomously. Without a limit set, autonomous work does not run; when set, autonomous work stops at 80% of the limit.
+
+Sessions started by a person on the web, via a linked Slack account, or with a personal API key use that person's monthly budget account, while mentions from other bots and non-personal keys draw from the team account up to 100%. When a budget account rejects a model call, Slack posts a single notice line and does not retry automatically.
+
+## Operations and reference [#운영과-레퍼런스]
+
+- [Backup and restore](/run-server/self-hosting/backup-and-restore) · [Stop and remove](/run-server/self-hosting/stop-and-remove)
+- [Capacity planning](/run-server/self-hosting/capacity) · [Recovery](/run-server/self-hosting/recover) · [Docker host maintenance](/run-server/self-hosting/docker-host-maintenance)
+- [Configuration](/run-server/self-hosting/reference/configuration) · [Storage and limits](/run-server/self-hosting/reference/storage) · [Deployment packages](/run-server/self-hosting/reference/packages)
+- [Session data flow](/run-server/self-hosting/operate/session-data-flow) · [Datadog monitoring](/run-server/self-hosting/operate/monitoring-datadog) · [SDK samples](/reference/examples)
 
 ## Previous URLs [#이전-주소-안내]
 

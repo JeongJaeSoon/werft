@@ -5,6 +5,7 @@ import {
 import {
   createPostgresConversationStore,
   createPostgresJudgmentBufferStore,
+  createPostgresLinkedAccountStore,
   createPostgresSessionLinkStore,
   createPostgresTaskProposalMessages,
   createPostgresTaskProposalStore,
@@ -16,7 +17,9 @@ import {
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type AgentIdentityStore,
+  type AgentStore,
   type AuthorizationPolicy,
+  createConsoleTaskProposalStart,
   createThreadSessionRouter,
   lifecycleStopOf,
   type M1ProposalStarter,
@@ -214,6 +217,41 @@ export function slackTaskProposalStarter(
       return result;
     },
   };
+}
+
+/**
+ * A press of a proposal's [Start] in the console: the person's linked Slack
+ * account presses it through the starter a press in Slack reaches, its lines
+ * told to them in Slack as a press's are. The proposal's own thread is where
+ * that press comes from.
+ */
+export function consoleTaskProposalStart(
+  deps: Parameters<typeof slackTaskProposalStarter>[0] & {
+    agentStore: Pick<AgentStore, "get">;
+  },
+) {
+  const starter = slackTaskProposalStarter(deps);
+  return createConsoleTaskProposalStart({
+    authorization: deps.authorization,
+    agents: deps.agentStore,
+    proposals: createPostgresTaskProposalStore(deps.db),
+    links: createPostgresLinkedAccountStore(deps.db),
+    async press({ installationId, ...press }) {
+      const app = await findAgentSlackApp(deps.db, {
+        installationId,
+        agentId: press.agentId,
+      });
+      if (app === null) {
+        deps.logger.info("Task proposal not started", {
+          proposal_id: press.proposalId,
+          agent_id: press.agentId,
+          reason: "no_app",
+        });
+        return "unavailable";
+      }
+      return starter.start({ ...press, ...app, messageTs: press.threadTs });
+    },
+  });
 }
 
 /**

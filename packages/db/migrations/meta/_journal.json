@@ -2969,6 +2969,48 @@
       "when": 1797260858104,
       "tag": "0518_routine_run_end_tokens",
       "breakpoints": true
+    },
+    {
+      "idx": 519,
+      "version": "7",
+      "when": 1797265714161,
+      "tag": "0519_session_context_restart",
+      "breakpoints": true
+    },
+    {
+      "idx": 520,
+      "version": "7",
+      "when": 1797282823084,
+      "tag": "0520_routine_skip_reasons",
+      "breakpoints": true
+    },
+    {
+      "idx": 521,
+      "version": "7",
+      "when": 1797297890706,
+      "tag": "0521_routine_queue_values",
+      "breakpoints": true
+    },
+    {
+      "idx": 522,
+      "version": "7",
+      "when": 1797322279947,
+      "tag": "0522_conversation_turn_repository_reads",
+      "breakpoints": true
+    },
+    {
+      "idx": 523,
+      "version": "7",
+      "when": 1797337978951,
+      "tag": "0523_conversation_follow_ups",
+      "breakpoints": true
+    },
+    {
+      "idx": 524,
+      "version": "7",
+      "when": 1797340485167,
+      "tag": "0524_operator_rate_priced_by",
+      "breakpoints": true
     }
   ]
 }

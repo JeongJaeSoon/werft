@@ -142,8 +142,10 @@ config:
   judgmentBufferDiskMb: 1024
   # Trace export is configured with the OTEL_* and TRACE_* keys in
   # api.extraEnv; the slack Deployment gets the collector's and the tenant
-  # ones from there too. Only the port is here, because the Service and the
-  # NetworkPolicy need it too: set TRACE_INGEST_PORT nowhere else.
+  # ones from there too. The content mode and the sizes the listener takes
+  # are in the console's execution settings now. Only the port is here,
+  # because the Service and the NetworkPolicy need it too: set
+  # TRACE_INGEST_PORT nowhere else.
   tracing:
     ingestPort: 4319
   # Read by the api and the scheduler with one parser. The session limits
@@ -199,7 +201,9 @@ config:
     # separated names or IPs, no port. Each name must resolve from the api
     # Pod: while one does not, those connections' calls are refused.
     privateDenyHosts: ""
-    # Public hosts the packages route follows a registry's redirect to.
+    # Read by nothing now: the packages redirect hosts are kept in the
+    # console's Execution settings. Handed to the migrate Job one release
+    # more so it names the value as ignored; remove it.
     packagesRedirectAllowlist: ""
 
 api:
@@ -280,8 +284,12 @@ slack:
   resources:
     requests: {cpu: 100m, memory: 256Mi}
     limits: {memory: 1Gi}
-  # How long a Slack row waits for its web input's post before it closes.
-  inputHoldSec: 3600
+  # How long a Slack row waits for its web input's post before it closes is
+  # the owner's, in Settings > Workspace > Execution settings. One still set
+  # here goes to the migrate Job, which carries it in while that setting has
+  # nothing saved, and to the slack role for a rollback to the release
+  # before; this release's slack role does not read it.
+  inputHoldSec: null
   nodeSelector: {}
   tolerations: []
   affinity: {}
@@ -393,7 +401,11 @@ upgrade:
 checkpointGc:
   enabled: true
   schedule: "0 4 * * 0"
-  dryRun: false
+  # Whether a run only counts is the owner's, in Settings > Workspace >
+  # Execution settings. One still set here goes to the migrate Job, which
+  # carries it in while that setting has nothing saved, and to the CronJob
+  # for a rollback to the release before; this release's job does not read it.
+  dryRun: null
   resources:
     requests: {cpu: 100m, memory: 256Mi}
     limits: {memory: 1Gi}
@@ -446,20 +458,23 @@ worker:
   # How to count and trade them off: the capacity page of the docs site
   # (apps/docs/content/docs/run-server/self-hosting/capacity.mdx).
   memoryMb: 4608
-  # Seconds a worker with no input stays up before it ends, keeping its
-  # memoryMb reserved on the node until then: an integer from 60 to 7200.
-  # The scheduler hands it to the worker Pods as WORKER_IDLE_TIMEOUT_SEC.
-  # When a new session's Pod finds no room, the scheduler also stops the
-  # worker idle longest without waiting for this, one at a time; a worker
-  # with a turn open is never stopped. A stopped or timed-out session's
-  # next message starts a new worker that resumes from its checkpoint.
-  idleTimeoutSeconds: 1800
+  # How long a worker with no input stays up is the owner's, in Settings >
+  # Workspace > Execution settings. One still set here goes to the migrate
+  # Job, which carries it in while that setting has nothing saved, and to
+  # the scheduler for a rollback to the release before; this release's
+  # scheduler does not read it.
+  idleTimeoutSeconds: null
   # Node disk a worker may use outside its PVC (mostly its log), request
   # and limit both; past it the kubelet evicts the Pod.
   ephemeralStorageMb: 1024
   workspace:
     quotaMb: 4096
-    gcMinAgeSec: 3600
+    # How old an unowned workspace must be before it is reclaimed is the
+    # owner's, in Settings > Workspace > Execution settings. One still set
+    # here goes to the migrate Job, which carries it in while that setting
+    # has nothing saved, and to the scheduler for a rollback to the release
+    # before; this release's scheduler does not read it.
+    gcMinAgeSec: null
     # Declares that storage hard-enforces the requested bytes for every workspace
     # PVC in this installation, including existing PVCs. With an empty storageClass,
     # the cluster default applies: verify enforcement for each PVC. Werft does not

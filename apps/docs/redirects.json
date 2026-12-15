@@ -152,7 +152,7 @@
         "github-packages사설-npmgem",
         "계약이-오를-때-claim된-worker의-drain"
       ],
-      "/run-server/self-hosting/recover-sessions#무엇을-하게-되나": [
+      "/run-server/self-hosting/recover#1-멈춘-세션-복구": [
         "sessions-whose-checkpoint-restore-keeps-failing",
         "sessions-that-keep-dying-at-startup",
         "a-turn-whose-outcome-is-unknown-after-an-interrupt",
@@ -168,12 +168,12 @@
         "workerのworkspaceの上限と回収",
         "worker-workspace의-상한과-회수"
       ],
-      "/run-server/self-hosting/migrate-workspaces#무엇을-하게-되나": [
+      "/run-server/self-hosting/docker-host-maintenance#1-기존-workspace-이전": [
         "legacy-workspace-migration",
         "legacy-workspaceのマイグレーション",
         "legacy-workspace-마이그레이션"
       ],
-      "/run-server/self-hosting/expand-network-pool#무엇을-하게-되나": [
+      "/run-server/self-hosting/docker-host-maintenance#2-worker-네트워크-주소-풀-확장": [
         "worker-network-address-pool-slot-limit-reclamation",
         "workerネットワーク-アドレスプールslot-limit回収",
         "worker-네트워크-주소-풀-slot-limit-회수"
@@ -287,7 +287,7 @@
         "health-확인",
         "단일-서버-배포-10단계와의-대응"
       ],
-      "/run-server/self-hosting/try-kind#무엇을-하게-되나": [
+      "/run-server/self-hosting/try-locally#무엇을-하게-되나": [
         "kind-local",
         "kindローカル",
         "kind-로컬"
@@ -325,7 +325,7 @@
         "바뀌는-것별로-세션이-이어지는-방법",
         "업그레이드-전-검사"
       ],
-      "/run-server/self-hosting/remove-kubernetes#무엇을-하게-되나": [
+      "/run-server/self-hosting/stop-and-remove#2-kubernetes-중지와-제거": [
         "uninstall",
         "削除",
         "제거"
@@ -402,6 +402,591 @@
         "renamed-names-and-what-operators-do",
         "変わった名前と運用担当者のすること",
         "바뀐-이름과-운영자가-할-일"
+      ]
+    }
+  },
+  "/run-server/self-hosting/setup-checklist": {
+    "to": "/run-server/self-hosting",
+    "anchors": {
+      "/run-server/self-hosting#설치-뒤-설정-점검": [
+        "무엇을-하게-되나",
+        "확인-표",
+        "표에-넣지-않은-것"
+      ],
+      "/run-server/self-hosting#팀-월-예산-한도": ["팀-월-예산-한도"],
+      "/run-server/self-hosting#운영과-레퍼런스": ["다음에-읽을-곳"]
+    }
+  },
+  "/run-server/self-hosting/try-kind": {
+    "to": "/run-server/self-hosting/try-locally",
+    "anchors": {
+      "/run-server/self-hosting/try-locally#무엇을-하게-되나": [
+        "무엇을-하게-되나",
+        "what-you-will-do",
+        "作業内容"
+      ],
+      "/run-server/self-hosting/try-locally#준비물": [
+        "준비물",
+        "before-you-begin",
+        "準備"
+      ],
+      "/run-server/self-hosting/try-locally#단계": ["단계", "steps", "手順"],
+      "/run-server/self-hosting/try-locally#1-kind-harness로-빠르게-시험-checkout": [
+        "1-checkout의-시험-harness",
+        "1-use-the-checkouts-test-harness",
+        "1-checkout-の試験-harness"
+      ],
+      "/run-server/self-hosting/try-locally#2-게시-chart로-kind-시험-checkout-없음": [
+        "2-게시-chart를-직접-시험하는-경우",
+        "2-test-a-published-chart-directly",
+        "2-公開-chart-を直接試験する場合"
+      ],
+      "/run-server/self-hosting/try-locally#kindkubernetes-확인": [
+        "확인",
+        "verify",
+        "確認",
+        "첫-admin-만들기",
+        "create-the-first-admin",
+        "最初の-admin-を作る"
+      ],
+      "/run-server/self-hosting/try-locally#자주-막히는-곳": [
+        "자주-막히는-곳",
+        "troubleshooting",
+        "よくある問題"
+      ],
+      "/run-server/self-hosting/try-locally#되돌리기": [
+        "되돌리기",
+        "roll-back",
+        "元に戻す"
+      ],
+      "/run-server/self-hosting/try-locally#다음에-읽을-곳": [
+        "다음에-읽을-곳",
+        "next-steps",
+        "次に読む"
+      ]
+    }
+  },
+  "/run-server/self-hosting/try-chart-dependencies": {
+    "to": "/run-server/self-hosting/try-locally",
+    "anchors": {
+      "/run-server/self-hosting/try-locally#3-chart-시험용-db와-object-store": [
+        "무엇을-하게-되나",
+        "what-you-will-do",
+        "作業内容",
+        "단계",
+        "steps",
+        "手順",
+        "1-namespace와-db-비밀번호",
+        "1-namespace-and-database-password",
+        "1-namespace-と-db-パスワード",
+        "2-postgresql과-object-store",
+        "2-postgresql-and-object-store",
+        "2-postgresql-と-object-store",
+        "3-werft-secret",
+        "4-최소-values와-설치",
+        "4-minimal-values-and-install",
+        "4-最小の-values-と設置"
+      ],
+      "/run-server/self-hosting/try-locally#준비물": [
+        "준비물",
+        "before-you-begin",
+        "準備"
+      ],
+      "/run-server/self-hosting/try-locally#kindkubernetes-확인": [
+        "확인",
+        "verify",
+        "確認"
+      ],
+      "/run-server/self-hosting/try-locally#자주-막히는-곳": [
+        "자주-막히는-곳",
+        "troubleshooting",
+        "よくある問題"
+      ],
+      "/run-server/self-hosting/try-locally#되돌리기": [
+        "되돌리기",
+        "roll-back",
+        "元に戻す"
+      ],
+      "/run-server/self-hosting/try-locally#다음에-읽을-곳": [
+        "다음에-읽을-곳",
+        "next-steps",
+        "次に読む"
+      ],
+      "/run-server/self-hosting/try-locally#examples가-없는-chart": [
+        "examples가-없는-chart",
+        "a-chart-without-examples",
+        "examples-のない-chart"
+      ]
+    }
+  },
+  "/run-server/self-hosting/try-localstack": {
+    "to": "/run-server/self-hosting/try-locally",
+    "anchors": {
+      "/run-server/self-hosting/try-locally#4-linux에서-localstack으로-compose-시험": [
+        "무엇을-하게-되나",
+        "what-you-will-do",
+        "作業内容",
+        "단계",
+        "steps",
+        "手順",
+        "1-이미지와-소스",
+        "1-images-and-source",
+        "1-イメージとソース",
+        "2-시험-설정",
+        "2-test-configuration",
+        "2-試験設定",
+        "3-release-입력과-설치",
+        "3-release-input-and-installation",
+        "3-release-入力と設置"
+      ],
+      "/run-server/self-hosting/try-locally#준비물": [
+        "준비물",
+        "before-you-begin",
+        "準備"
+      ],
+      "/run-server/self-hosting/try-locally#xfs-없이-시험하기": [
+        "xfs-없이-시험하기",
+        "test-without-xfs",
+        "xfs-なしで試験する"
+      ],
+      "/run-server/self-hosting/try-locally#compose--localstack-확인": [
+        "확인",
+        "verify",
+        "確認"
+      ],
+      "/run-server/self-hosting/try-locally#자주-막히는-곳": [
+        "자주-막히는-곳",
+        "troubleshooting",
+        "よくある問題"
+      ],
+      "/run-server/self-hosting/try-locally#되돌리기": [
+        "되돌리기",
+        "roll-back",
+        "元に戻す"
+      ],
+      "/run-server/self-hosting/try-locally#다음에-읽을-곳": [
+        "다음에-읽을-곳",
+        "next-steps",
+        "次に読む"
+      ]
+    }
+  },
+  "/run-server/self-hosting/prepare-xfs": {
+    "to": "/run-server/self-hosting/prepare-storage",
+    "anchors": {
+      "/run-server/self-hosting/prepare-storage#1-xfs-디스크-준비-단일-서버": [
+        "무엇을-하게-되나",
+        "what-you-will-do",
+        "作業内容",
+        "단계",
+        "steps",
+        "手順",
+        "1-현재-상태-확인",
+        "1-check-the-current-state",
+        "1-現在の状態を確認",
+        "2-dry-run으로-사전-검사",
+        "2-run-the-preflight-with---dry-run",
+        "2-dry-run-で事前検査",
+        "3-디스크-준비-실행",
+        "3-prepare-the-disk",
+        "3-ディスクの準備を実行"
+      ],
+      "/run-server/self-hosting/prepare-storage#준비물": [
+        "준비물",
+        "before-you-begin",
+        "準備"
+      ],
+      "/run-server/self-hosting/prepare-storage#xfs-project-quota를-직접-켜기": [
+        "xfs-project-quota를-직접-켜기",
+        "turn-on-the-xfs-project-quota-yourself",
+        "xfs-project-quota-を自分で有効にする"
+      ],
+      "/run-server/self-hosting/prepare-storage#켜졌는지-확인하기": [
+        "확인",
+        "verify",
+        "確認",
+        "켜졌는지-확인하기",
+        "check-that-it-is-on",
+        "有効になったか確認する"
+      ],
+      "/run-server/self-hosting/prepare-storage#werft가-quota를-검사하는-방식": [
+        "werft가-quota를-알아내는-방법",
+        "how-werft-finds-out-about-the-quota",
+        "werft-が-quota-を判定する方法"
+      ],
+      "/run-server/self-hosting/prepare-storage#자주-막히는-곳": [
+        "자주-막히는-곳",
+        "troubleshooting",
+        "よくある問題"
+      ],
+      "/run-server/self-hosting/prepare-storage#되돌리기": [
+        "되돌리기",
+        "roll-back",
+        "元に戻す"
+      ],
+      "/run-server/self-hosting/prepare-storage#다음에-읽을-곳": [
+        "다음에-읽을-곳",
+        "next-steps",
+        "次に読む"
+      ]
+    }
+  },
+  "/run-server/self-hosting/prepare-checkpoint-bucket": {
+    "to": "/run-server/self-hosting/prepare-storage",
+    "anchors": {
+      "/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비": [
+        "무엇을-하게-되나",
+        "what-you-will-do",
+        "作業内容",
+        "단계",
+        "steps",
+        "手順",
+        "1-공통-계약",
+        "1-shared-contract",
+        "1-共通契約",
+        "2-aws-bucket-만들기",
+        "2-create-an-aws-bucket",
+        "2-aws-bucketを作る",
+        "3-최소-권한과-경로",
+        "3-minimum-permissions-and-access-paths",
+        "3-最小権限とアクセス経路"
+      ],
+      "/run-server/self-hosting/prepare-storage#준비물": [
+        "준비물",
+        "before-you-begin",
+        "準備"
+      ],
+      "/run-server/self-hosting/prepare-storage#보호-모드와-기동-검사": [
+        "보호-모드와-기동-검사",
+        "protection-modes-and-startup-checks",
+        "保護モードと起動時の検査"
+      ],
+      "/run-server/self-hosting/prepare-storage#비워진-bucket": [
+        "비워진-bucket",
+        "an-emptied-bucket",
+        "空になった-bucket",
+        "저장량",
+        "storage-use",
+        "保存量"
+      ],
+      "/run-server/self-hosting/prepare-storage#체크포인트-버킷-확인": [
+        "확인",
+        "verify",
+        "確認"
+      ],
+      "/run-server/self-hosting/prepare-storage#자주-막히는-곳": [
+        "자주-막히는-곳",
+        "troubleshooting",
+        "よくある問題"
+      ],
+      "/run-server/self-hosting/prepare-storage#되돌리기": [
+        "되돌리기",
+        "roll-back",
+        "元に戻す"
+      ],
+      "/run-server/self-hosting/prepare-storage#다음에-읽을-곳": [
+        "다음에-읽을-곳",
+        "next-steps",
+        "次に読む"
+      ]
+    }
+  },
+  "/run-server/self-hosting/stop-compose": {
+    "to": "/run-server/self-hosting/stop-and-remove",
+    "anchors": {
+      "/run-server/self-hosting/stop-and-remove#1-compose-중지재시작제거": [
+        "무엇을-하게-되나",
+        "what-you-will-do",
+        "作業内容",
+        "단계",
+        "steps",
+        "手順",
+        "중지와-재시작",
+        "stop-and-restart",
+        "停止と再起動",
+        "호스트-재부팅",
+        "reboot-the-host",
+        "ホストの再起動",
+        "첫날-점검",
+        "first-day-checks",
+        "初日の点検",
+        "설치-전체-삭제를-선택한-경우",
+        "if-you-choose-to-delete-the-entire-installation",
+        "環境全体を削除する場合"
+      ],
+      "/run-server/self-hosting/stop-and-remove#준비물": [
+        "준비물",
+        "before-you-begin",
+        "準備"
+      ],
+      "/run-server/self-hosting/stop-and-remove#확인": [
+        "확인",
+        "verify",
+        "確認"
+      ],
+      "/run-server/self-hosting/stop-and-remove#자주-막히는-곳": [
+        "자주-막히는-곳",
+        "troubleshooting",
+        "よくある問題"
+      ],
+      "/run-server/self-hosting/stop-and-remove#되돌리기": [
+        "되돌리기",
+        "roll-back",
+        "元に戻す"
+      ],
+      "/run-server/self-hosting/stop-and-remove#다음에-읽을-곳": [
+        "다음에-읽을-곳",
+        "next-steps",
+        "次に読む"
+      ]
+    }
+  },
+  "/run-server/self-hosting/remove-kubernetes": {
+    "to": "/run-server/self-hosting/stop-and-remove",
+    "anchors": {
+      "/run-server/self-hosting/stop-and-remove#2-kubernetes-중지와-제거": [
+        "무엇을-하게-되나",
+        "what-you-will-do",
+        "作業内容",
+        "단계",
+        "steps",
+        "手順",
+        "1-실행-중지와-데이터-확인",
+        "1-stop-execution-and-check-data",
+        "1-実行を止めてデータを確認する",
+        "2-chart-제거",
+        "2-remove-the-chart",
+        "2-chartを削除する",
+        "3-남은-리소스-조사",
+        "3-inspect-remaining-resources",
+        "3-残ったリソースを調べる"
+      ],
+      "/run-server/self-hosting/stop-and-remove#준비물": [
+        "준비물",
+        "before-you-begin",
+        "準備"
+      ],
+      "/run-server/self-hosting/stop-and-remove#확인": [
+        "확인",
+        "verify",
+        "確認"
+      ],
+      "/run-server/self-hosting/stop-and-remove#자주-막히는-곳": [
+        "자주-막히는-곳",
+        "troubleshooting",
+        "よくある問題"
+      ],
+      "/run-server/self-hosting/stop-and-remove#되돌리기": [
+        "되돌리기",
+        "roll-back",
+        "元に戻す"
+      ],
+      "/run-server/self-hosting/stop-and-remove#다음에-읽을-곳": [
+        "다음에-읽을-곳",
+        "next-steps",
+        "次に読む"
+      ]
+    }
+  },
+  "/run-server/self-hosting/recover-sessions": {
+    "to": "/run-server/self-hosting/recover",
+    "anchors": {
+      "/run-server/self-hosting/recover#1-멈춘-세션-복구": [
+        "무엇을-하게-되나",
+        "what-you-will-do",
+        "作業内容",
+        "단계",
+        "steps",
+        "手順"
+      ],
+      "/run-server/self-hosting/recover#준비물": [
+        "준비물",
+        "before-you-begin",
+        "準備"
+      ],
+      "/run-server/self-hosting/recover#reconciler-1회-진단과-실행": [
+        "1-감독-루프와-일시-장애-구분",
+        "1-distinguish-supervisor-behavior-from-transient-failures",
+        "1-監督ループと一時障害の切り分け",
+        "격리-계약-변경을-적용할-때",
+        "apply-isolation-contract-changes",
+        "隔離契約の変更を適用する場合"
+      ],
+      "/run-server/self-hosting/recover#checkpoint-복원-실패시작-실패lease-상실": [
+        "2-checkpoint-복원과-시작-실패",
+        "2-checkpoint-restoration-and-startup-failures",
+        "2-checkpoint-復元と起動失敗",
+        "checkpoint-복원이-계속-실패하는-세션",
+        "repeated-checkpoint-restoration-failures",
+        "checkpoint-復元が繰り返し失敗するセッション",
+        "시작-단계에서-계속-죽는-세션",
+        "repeated-startup-deaths",
+        "起動段階で繰り返し終了するセッション",
+        "worker가-lease를-내려놓고-끝난-turn",
+        "turns-whose-worker-gave-up-its-lease",
+        "worker-が-lease-を手放して終了した-turn"
+      ],
+      "/run-server/self-hosting/recover#서버에-빈-곳을-기다리는-세션": [
+        "서버에-빈-곳을-기다리는-세션",
+        "sessions-waiting-for-room",
+        "サーバーの空きを待つセッション"
+      ],
+      "/run-server/self-hosting/recover#interrupt-뒤-결과를-알-수-없는-turn": [
+        "3-interrupt-뒤-결과-불명",
+        "3-unknown-outcomes-after-interrupt",
+        "3-interrupt-後の結果不明",
+        "interrupt-뒤-결과를-알-수-없는-turn",
+        "turns-with-unknown-outcomes-after-interrupt",
+        "interrupt-後に結果を確定できない-turn",
+        "4-stopped-workspace-회수와-resume",
+        "4-stopped-workspace-reclamation-and-resume",
+        "4-stopped-workspace-の回収と-resume"
+      ],
+      "/run-server/self-hosting/recover#api-key-없이-세션-내리기": [
+        "5-api-key-없이-세션-내리기",
+        "5-close-a-session-without-an-api-key",
+        "5-api-key-なしでセッションを閉じる"
+      ],
+      "/run-server/self-hosting/recover#확인": ["확인", "verify", "確認"],
+      "/run-server/self-hosting/recover#자주-막히는-곳": [
+        "자주-막히는-곳",
+        "troubleshooting",
+        "よくある問題"
+      ],
+      "/run-server/self-hosting/recover#되돌리기": [
+        "되돌리기",
+        "roll-back",
+        "元に戻す"
+      ],
+      "/run-server/self-hosting/recover#다음에-읽을-곳": [
+        "다음에-읽을-곳",
+        "next-steps",
+        "次に読む"
+      ]
+    }
+  },
+  "/run-server/self-hosting/recover-sign-in": {
+    "to": "/run-server/self-hosting/recover",
+    "anchors": {
+      "/run-server/self-hosting/recover#2-로그인-복구-sso-장애": [
+        "무엇을-하게-되나",
+        "what-you-will-do",
+        "作業内容",
+        "단계",
+        "steps",
+        "手順",
+        "1-상태-보기",
+        "1-check-the-state",
+        "1-状態の確認",
+        "2-비상-관리자로-로그인",
+        "2-sign-in-as-the-emergency-admin",
+        "2-緊急管理者でのログイン",
+        "3-공급자를-끄거나-비밀번호-로그인을-연다",
+        "3-turn-providers-off-or-open-password-sign-in",
+        "3-プロバイダーをオフにするかパスワードログインを開く",
+        "4-비밀번호-없는-admin에게-비밀번호를-준다",
+        "4-give-an-admin-without-a-password-a-password",
+        "4-パスワードのない-admin-にパスワードを与える",
+        "5-고친-뒤-다시-닫기",
+        "5-close-again-after-the-fix",
+        "5-直した後に閉じ直す"
+      ],
+      "/run-server/self-hosting/recover#준비물": [
+        "준비물",
+        "before-you-begin",
+        "準備"
+      ],
+      "/run-server/self-hosting/recover#확인": ["확인", "verify", "確認"],
+      "/run-server/self-hosting/recover#자주-막히는-곳": [
+        "자주-막히는-곳",
+        "troubleshooting",
+        "よくある問題"
+      ],
+      "/run-server/self-hosting/recover#되돌리기": [
+        "되돌리기",
+        "roll-back",
+        "元に戻す"
+      ],
+      "/run-server/self-hosting/recover#다음에-읽을-곳": [
+        "다음에-읽을-곳",
+        "next-steps",
+        "次に読む"
+      ]
+    }
+  },
+  "/run-server/self-hosting/migrate-workspaces": {
+    "to": "/run-server/self-hosting/docker-host-maintenance",
+    "anchors": {
+      "/run-server/self-hosting/docker-host-maintenance#1-기존-workspace-이전": [
+        "무엇을-하게-되나",
+        "what-you-will-do",
+        "作業内容",
+        "단계",
+        "steps",
+        "手順"
+      ],
+      "/run-server/self-hosting/docker-host-maintenance#준비물": [
+        "준비물",
+        "before-you-begin",
+        "準備"
+      ],
+      "/run-server/self-hosting/docker-host-maintenance#확인": [
+        "확인",
+        "verify",
+        "確認"
+      ],
+      "/run-server/self-hosting/docker-host-maintenance#자주-막히는-곳": [
+        "자주-막히는-곳",
+        "troubleshooting",
+        "よくある問題"
+      ],
+      "/run-server/self-hosting/docker-host-maintenance#되돌리기": [
+        "되돌리기",
+        "roll-back",
+        "元に戻す"
+      ],
+      "/run-server/self-hosting/docker-host-maintenance#다음에-읽을-곳": [
+        "다음에-읽을-곳",
+        "next-steps",
+        "次に読む"
+      ]
+    }
+  },
+  "/run-server/self-hosting/expand-network-pool": {
+    "to": "/run-server/self-hosting/docker-host-maintenance",
+    "anchors": {
+      "/run-server/self-hosting/docker-host-maintenance#2-worker-네트워크-주소-풀-확장": [
+        "무엇을-하게-되나",
+        "what-you-will-do",
+        "作業内容",
+        "단계",
+        "steps",
+        "手順"
+      ],
+      "/run-server/self-hosting/docker-host-maintenance#준비물": [
+        "준비물",
+        "before-you-begin",
+        "準備"
+      ],
+      "/run-server/self-hosting/docker-host-maintenance#확인": [
+        "확인",
+        "verify",
+        "確認"
+      ],
+      "/run-server/self-hosting/docker-host-maintenance#자주-막히는-곳": [
+        "자주-막히는-곳",
+        "troubleshooting",
+        "よくある問題"
+      ],
+      "/run-server/self-hosting/docker-host-maintenance#되돌리기": [
+        "되돌리기",
+        "roll-back",
+        "元に戻す"
+      ],
+      "/run-server/self-hosting/docker-host-maintenance#다음에-읽을-곳": [
+        "다음에-읽을-곳",
+        "next-steps",
+        "次に読む"
       ]
     }
   },

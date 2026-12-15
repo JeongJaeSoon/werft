@@ -40,7 +40,7 @@ docker rm bun-copy
 2. 저장소를 clone하고 지금 배포한 release의 `source_commit`을 checkout한 뒤 `bun install --frozen-lockfile`을 실행한다. [백업](/run-server/self-hosting/backup-and-restore)은 이 checkout에서 받는다.
 3. 대상 release의 `source_commit`을 checkout하고 `bun install --frozen-lockfile`을 다시 실행한다. 이 checkout에서 `scripts/test-ops.sh upgrade`를 부르되, 번들에서 쓰던 env 파일과 상태 디렉터리를 그대로 준다. checkout의 HEAD가 release의 `source_commit`과 다르거나 추적 파일을 고친 checkout이면 `upgrade`가 거절한다.
 
-**번들에서 checkout으로 처음 올릴 때는 컨테이너가 다시 만들어질 수 있다.** compose 파일을 읽는 곳이 번들 디렉터리에서 checkout의 `infra/`로 바뀌고, compose는 설정이 달라진 컨테이너를 다시 만든다. postgres와 LocalStack 컨테이너도 이때 다시 만들어질 수 있다. postgres는 named volume(`postgres-data`)이라 데이터가 남는다. LocalStack(`TEST_OPS_OBJECT_STORE=localstack`, 기본값)은 S3를 메모리에 두므로 다시 만들면 checkpoint object를 모두 잃는다. 그래서 `upgrade`는 아직 수거하지 않은 checkpoint가 있으면 LocalStack을 다시 만들기 전에 bucket을 옮겨 싣는다. writer를 멈추고 object를 상태 디렉터리의 `upgrade-objects`에 내려받은 뒤, LocalStack을 다시 만들어 object를 되돌려 넣고 나서 writer를 띄운다. 그동안 `upgrade: carrying N object(s) of <bucket> over the LocalStack recreate; the writers are stopped`와 `upgrade: N object(s) back in <bucket>`이 나온다. 다른 디렉터리의 checkout에서 올리거나 LocalStack 정의가 바뀐 릴리스로 올릴 때도 같다. 상태 디렉터리의 빈 공간이 bucket보다 작거나 object를 내려받지 못하면 `upgrade`는 아무것도 다시 만들지 않고 배포된 release로 다시 연 뒤 멈춘다(`… LocalStack was not recreated and the deployed release is open again`). 다시 연 release는 `backup --stop`으로 멈춘 writer까지 띄우므로, 앞서 받은 백업에는 그 뒤에 쓰인 checkpoint가 없다. 공간을 비우고 `backup --stop`을 다시 받은 뒤 다시 부른다. 되돌려 넣는 중이나 그 뒤 사본을 지우기 전에 멈추면(중단, 호스트 재시작, 개수 확인 실패) 설치는 멈춘 채 사본이 남는다. 같은 release 파일로 `upgrade`를 다시 부르면, LocalStack이 이 release의 정의로 만들어져 있고 이미 사본과 같은 수의 object를 담고 있을 때는 다시 만들지 않고 re-pin만 다시 한다(`upgrade: <bucket> already holds the N object(s) of the copy; LocalStack is not recreated`). 그렇지 않으면 LocalStack을 다시 만들어 사본으로 다시 채운다. 그 re-pin이 bucket의 object가 사본과 다르다는 이유로 거절하면(오류 위에 나오는 problem 목록이 그렇게 말한다) 같은 호출은 매번 같은 거절로 끝난다. S3를 메모리에 두는 LocalStack 컨테이너를 재시작해 bucket을 비우고 같은 `upgrade`를 다시 부르면 사본으로 다시 채운다. 사본은 bucket의 object 수가 사본과 같다고 센 뒤에만 지운다. 사본에는 세션의 맥락과 re-pin이 쓴 manifest(`upgrade-objects/repinned`)가 들어 있고 소유자만 읽는다. checkpoint가 남아 있는데 bucket이 이미 비어 있으면(예: `upgrade` 전에 LocalStack이 다시 시작됨) `upgrade`는 writer를 띄우지 않고 멈춘다(`upgrade: LocalStack's bucket <bucket> holds no object while the database names checkpoints of N session(s); no writer was started`). 맥락을 지키려면 배포된 release의 `source_commit` checkout에서 `backup --stop`으로 받아 둔 백업을 `reseed`로 되돌린 뒤 `upgrade`를 다시 부른다([시험 설치의 계획 재시작](/run-server/self-hosting/try-localstack#자주-막히는-곳)). 그런 백업이 없으면 그 checkout에서 `start`로 올려 checkpoint를 포기한 뒤 `upgrade`를 부른다. 포기한 checkpoint가 복원 지점이던 세션은 닫힌 것을 빼고 `recovery_required`가 된다. 대상 release가 `v0.6.7` 이하이면 `upgrade`는 옮겨 싣지도 멈추지도 않고, API가 빈 bucket으로 떠서 checkpoint를 포기한다. AWS S3(`TEST_OPS_OBJECT_STORE=s3`)를 쓰는 설치는 object가 컨테이너 밖에 있어 이 일이 생기지 않는다.
+**번들에서 checkout으로 처음 올릴 때는 컨테이너가 다시 만들어질 수 있다.** compose 파일을 읽는 곳이 번들 디렉터리에서 checkout의 `infra/`로 바뀌고, compose는 설정이 달라진 컨테이너를 다시 만든다. postgres와 LocalStack 컨테이너도 이때 다시 만들어질 수 있다. postgres는 named volume(`postgres-data`)이라 데이터가 남는다. LocalStack(`TEST_OPS_OBJECT_STORE=localstack`, 기본값)은 S3를 메모리에 두므로 다시 만들면 checkpoint object를 모두 잃는다. 그래서 `upgrade`는 아직 수거하지 않은 checkpoint가 있으면 LocalStack을 다시 만들기 전에 bucket을 옮겨 싣는다. writer를 멈추고 object를 상태 디렉터리의 `upgrade-objects`에 내려받은 뒤, LocalStack을 다시 만들어 object를 되돌려 넣고 나서 writer를 띄운다. 그동안 `upgrade: carrying N object(s) of <bucket> over the LocalStack recreate; the writers are stopped`와 `upgrade: N object(s) back in <bucket>`이 나온다. 다른 디렉터리의 checkout에서 올리거나 LocalStack 정의가 바뀐 릴리스로 올릴 때도 같다. 상태 디렉터리의 빈 공간이 bucket보다 작거나 object를 내려받지 못하면 `upgrade`는 아무것도 다시 만들지 않고 배포된 release로 다시 연 뒤 멈춘다(`… LocalStack was not recreated and the deployed release is open again`). 다시 연 release는 `backup --stop`으로 멈춘 writer까지 띄우므로, 앞서 받은 백업에는 그 뒤에 쓰인 checkpoint가 없다. 공간을 비우고 `backup --stop`을 다시 받은 뒤 다시 부른다. 되돌려 넣는 중이나 그 뒤 사본을 지우기 전에 멈추면(중단, 호스트 재시작, 개수 확인 실패) 설치는 멈춘 채 사본이 남는다. 같은 release 파일로 `upgrade`를 다시 부르면, LocalStack이 이 release의 정의로 만들어져 있고 이미 사본과 같은 수의 object를 담고 있을 때는 다시 만들지 않고 re-pin만 다시 한다(`upgrade: <bucket> already holds the N object(s) of the copy; LocalStack is not recreated`). 그렇지 않으면 LocalStack을 다시 만들어 사본으로 다시 채운다. 그 re-pin이 bucket의 object가 사본과 다르다는 이유로 거절하면(오류 위에 나오는 problem 목록이 그렇게 말한다) 같은 호출은 매번 같은 거절로 끝난다. S3를 메모리에 두는 LocalStack 컨테이너를 재시작해 bucket을 비우고 같은 `upgrade`를 다시 부르면 사본으로 다시 채운다. 사본은 bucket의 object 수가 사본과 같다고 센 뒤에만 지운다. 사본에는 세션의 맥락과 re-pin이 쓴 manifest(`upgrade-objects/repinned`)가 들어 있고 소유자만 읽는다. checkpoint가 남아 있는데 bucket이 이미 비어 있으면(예: `upgrade` 전에 LocalStack이 다시 시작됨) `upgrade`는 writer를 띄우지 않고 멈춘다(`upgrade: LocalStack's bucket <bucket> holds no object while the database names checkpoints of N session(s); no writer was started`). 맥락을 지키려면 배포된 release의 `source_commit` checkout에서 `backup --stop`으로 받아 둔 백업을 `reseed`로 되돌린 뒤 `upgrade`를 다시 부른다([시험 설치의 계획 재시작](/run-server/self-hosting/try-locally#자주-막히는-곳)). 그런 백업이 없으면 그 checkout에서 `start`로 올려 checkpoint를 포기한 뒤 `upgrade`를 부른다. 포기한 checkpoint가 복원 지점이던 세션은 닫힌 것을 빼고 `recovery_required`가 된다. 대상 release가 `v0.6.7` 이하이면 `upgrade`는 옮겨 싣지도 멈추지도 않고, API가 빈 bucket으로 떠서 checkpoint를 포기한다. AWS S3(`TEST_OPS_OBJECT_STORE=s3`)를 쓰는 설치는 object가 컨테이너 밖에 있어 이 일이 생기지 않는다.
 
 ### 2. control-host → egress proxy → worker 순서
 
@@ -68,7 +68,7 @@ control-host를 먼저 바꾸면 새 proxy가 부르는 api(판정 호출 장부
 
 업그레이드가 새 release가 뜨기 전에(예: scheduler의 quota 검사 실패) 멈추면 설치가 멈춘 채로 남고, 상태 디렉터리의 `pending.json`이 남는다. 이 상태에서는 `status`, `reset`, `pending.json`과 내용이 같은 release 파일을 쓰는 `upgrade`만 허용하고, 이전 release로 되돌리는 `upgrade`를 포함한 다른 명령은 거부한다. 원인을 고친 뒤 같은 대상 release 파일로 `upgrade`를 다시 부르면 풀린다.
 
-업그레이드가 아니라 `compose down`이나 호스트 재부팅으로 설치가 내려갔을 뿐이면 `upgrade`나 `deploy`가 아니라 `scripts/test-ops.sh start`로 같은 volume 그대로 다시 올린다([내리기](/run-server/self-hosting/stop-compose)). `pending.json`이 있으면 `start`는 거부한다.
+업그레이드가 아니라 `compose down`이나 호스트 재부팅으로 설치가 내려갔을 뿐이면 `upgrade`나 `deploy`가 아니라 `scripts/test-ops.sh start`로 같은 volume 그대로 다시 올린다([내리기](/run-server/self-hosting/stop-and-remove#1-compose-중지재시작제거)). `pending.json`이 있으면 `start`는 거부한다.
 
 ```bash
 scripts/test-ops.sh upgrade release-new.json
@@ -96,7 +96,7 @@ pending.json이 남으면 start와 이전 release로의 upgrade가 거부된다.
 
 ## 다음에 읽을 곳
 
-[업그레이드 호환성](/run-server/self-hosting/explanation/compatibility), [세션 복구](/run-server/self-hosting/recover-sessions), [Compose 수명주기](/run-server/self-hosting/stop-compose).
+[업그레이드 호환성](/run-server/self-hosting/explanation/compatibility), [세션 복구](/run-server/self-hosting/recover#1-멈춘-세션-복구), [Compose 수명주기](/run-server/self-hosting/stop-and-remove#1-compose-중지재시작제거).
 
 ## 실행 전 게이트
 
@@ -145,7 +145,67 @@ SDK를 올리는 릴리스는 이미지가 싣는 런타임 버전을 바꾼다.
 <a id="모델-안내를-사람에게-바로-보내지-않는-릴리스" />
 <a id="성과-판정-연결과-되돌리기" />
 
-### `v0.6.12` 다음 판으로 올릴 때
+### `v0.6.15`로 올릴 때
+
+#### routine(정해진 시간 실행)의 회차가 도는 릴리스
+
+이 릴리스부터 slack 역할이 켜진 routine의 회차를 연다. 정해진 시각에 routine의 채널 맨 위에 한 줄을 올리고, 그 아래 스레드에서 새 작업 세션을 돌린다. migration은 없다. 켜진 routine이 없는 설치에서는 달라지는 것이 없다.
+
+- **migration `0521_routine_queue_values`가 든 릴리스를 거쳐 올린다.** 이 릴리스의 회차는 대화 턴 큐에 그 migration이 허락한 값(`routine_run`, `scheduled`)의 행을 쓴다. 그 값을 읽을 줄 모르는 판에서 바로 올리면 옛 판의 대화 턴 처리가 이 행을 잘못 다룬다. `v0.6.12` 이하의 slack 역할은 routine의 Slack 글 행을 잡으면 그 pass의 Slack 보내기 단계 전체가 멈추고, 그 pod가 내려갈 때까지 되풀이한다.
+- **되돌릴 때는 `0521` 릴리스까지만 내린다.** 그 판으로 내리면 routine은 남고 회차만 열리지 않는다. 다시 올리면 그동안 지나간 회차는 돌지 않고 "서버가 쉼" 한 줄로 적힌다. 이미 연 회차의 세션은 보통 세션으로 이어진다.
+- 회차는 스레드의 대화 턴 줄에 한 칸으로 선다. 맨 앞에서 30초 넘게 붙잡히면 정해진 시각에서 10분 안까지 줄 끝에 다시 서고, 그 뒤로는 "서버가 쉼"으로 건너뛰며 스레드에 회색 한 줄을 남긴다.
+
+#### Slack 기다림 둘과 패키지 나이를 실행 설정으로 옮기는 릴리스
+
+이 릴리스부터 다음 셋은 설치 설정(콘솔의 실행 설정)이 정한다. "웹 입력의 Slack 글 기다림" `slack_input_hold_sec`(1–86400초, 기본 3600), "작업 중 답글의 판단 기다림" `slack_task_reply_wait_sec`(0–3600초, 기본 30), "새 패키지 버전 보류" `packages_min_release_age_days`(0–3650일, 기본 7). 기본값은 앞선 role이 쓰던 값 그대로다. 앞선 slack role은 두 기다림에 위 끝 없이 받았고, 이 릴리스에서 위 끝이 생겼다. 설정 값을 받는 범위이고, 하루 넘게 붙잡아 둘 Slack 글이나 한 시간 넘게 멈춰 설 스레드는 없다고 보았다. migrate가 `SLACK_ROLE_INPUT_HOLD_SEC`·`SLACK_ROLE_TASK_REPLY_WAIT_SEC`·`PACKAGES_MIN_RELEASE_AGE_DAYS`를 한 번 읽어 저장한 값이 없을 때만 옮겨 담는다. slack role은 pass마다, api는 packages grant를 줄 때마다 설정을 읽고, 옛 env는 읽지 않는다. migration은 없다.
+
+- **옛 env 값이 이 범위를 넘으면 올리기 전에 고친다.** 범위 밖의 값과 앞선 role이 거절하던 값은 옮기지 않고 키를 막는다. 기본값으로 돌리지 않는다. 막힌 동안 slack role은 보류된 Slack 글을 닫지 않고 pass를 실패로 끝내고, 열린 작업의 스레드에 단 답글은 판단도 전달도 없이 미루며(로그에 `slack_task_reply_wait_sec`, 미룬 수는 `Slack inbox pass`의 `deferred`), api는 packages grant를 `503`으로 거절한다. 콘솔에서 값을 저장하면 풀린다.
+- 올린 뒤 migrate 로그에 `<이름> was carried into Settings > Workspace > Execution settings and is no longer read; remove it`이 나오면 옮긴 것이다.
+- **release의 compose 파일은 migrate에 셋을 넘긴다.** 자기 Compose 파일로 migrate를 띄우는 설치는 migrate의 `environment`에 셋을 `SLACK_ROLE_INPUT_HOLD_SEC: ${SLACK_ROLE_INPUT_HOLD_SEC:-}` 꼴로 더한다. 빠뜨리면 기본값으로 돈다. Kubernetes는 chart가 두 기다림을 `slack.extraEnv`·`config.limits`(입력 기다림은 그다음 `slack.inputHoldSec`) 순서로, 패키지 나이를 `api.extraEnv`·`config.limits` 순서로 골라 migrate Job에 넘긴다. `slack.inputHoldSec`의 기본은 이제 비어 있다.
+- **Compose의 slack·api 줄과 values의 값은 지우지 않는다.** 이 릴리스의 role은 읽지 않지만, 되돌리면 앞선 role이 읽는다. 되돌리기 전에 콘솔에서 바꾼 값이 있으면 그 값을 env(Helm은 values)에 다시 적는다.
+- **api를 web보다 먼저 또는 함께 올린다.** 새 web은 앞선 api가 이 키들 없이 답해도 다른 실행 설정을 보이고 저장하지만, 세 칸은 api를 올린 뒤에야 보인다.
+
+#### egress proxy가 자기 패키지 다운로드 주소 목록을 버리는 릴리스
+
+이 릴리스의 egress proxy는 `EGRESS_PACKAGES_REDIRECT_ALLOWLIST`를 읽지 않는다. 레지스트리 redirect와 Git LFS 객체는 API가 packages·저장소 grant마다 싣는 실행 설정 "패키지 다운로드 주소"(`packages_redirect_hosts`)로만 따라간다. 목록을 싣지 않은 grant로는 아무 데도 따라가지 않는다. migrate도 이 env를 더 옮기지 않는다. migration은 없다.
+
+- **`v0.6.13`보다 앞선 판에서 바로 올리면 옛 값이 옮겨지지 않는다.** 올린 뒤 콘솔에서 주소를 저장한다. 저장하기 전까지 redirect하는 레지스트리와 LFS 객체는 `502`다.
+- **api를 egress proxy보다 먼저 또는 함께 올린다.** `v0.6.13`보다 앞선 api는 grant에 목록을 싣지 않으므로, 그 api에 붙은 이 릴리스의 proxy는 아무 데도 따라가지 않는다.
+- 값이 남아 있으면 migrate 로그와 egress proxy 시작 로그에 `Ignored removed settings: EGRESS_PACKAGES_REDIRECT_ALLOWLIST`가 남는다. Compose env와 Helm `config.egress.packagesRedirectAllowlist`에서 지운다. release의 compose 파일은 이 경고를 위해 migrate에만 그 이름을 한 판 더 넘긴다.
+
+### `v0.6.14`로 올릴 때
+
+#### 쉬는 작업자 대기 시간을 실행 설정으로 옮기는 릴리스
+
+이 릴리스부터 입력 없이 쉬는 worker가 내리기 전까지 기다리는 시간은 설치 설정 `worker_idle_sec`(콘솔의 실행 설정 "쉬는 작업자", 60–7200초, 기본 1800)이 정한다. migrate가 `WORKER_IDLE_TIMEOUT_SEC`를 한 번 읽어 저장한 값이 없을 때만 옮겨 담는다. scheduler는 pass마다 이 설정을 읽어 새로 띄우는 worker에 넘기고, `WORKER_IDLE_TIMEOUT_SEC`는 읽지 않는다. 바꾼 값은 다음에 뜨는 worker부터 쓴다. 떠 있는 worker는 뜰 때 받은 값을 쓰고, 값이 바뀌었다고 내리지 않는다. migration은 없다.
+
+- **올릴 때 따로 할 일은 없다.** release의 compose 파일이 migrate에 `WORKER_IDLE_TIMEOUT_SEC`를 넘긴다. 자기 Compose 파일로 migrate를 띄우는 설치는 migrate의 `environment`에 `WORKER_IDLE_TIMEOUT_SEC: ${WORKER_IDLE_TIMEOUT_SEC:-}`를 더한다. 빠뜨리면 기본 1800초로 돈다. 줄을 더한 뒤 migrate를 다시 돌리거나 콘솔에서 저장한다. Kubernetes는 chart가 `scheduler.extraEnv`·`config.limits`의 같은 이름 또는 `worker.idleTimeoutSeconds`를 이 순서로 골라 migrate Job에 넘긴다.
+- 올린 뒤 migrate 로그에 `WORKER_IDLE_TIMEOUT_SEC was carried into Settings > Workspace > Execution settings and is no longer read; remove it`이 나오면 옮긴 것이다. 60부터 7200까지의 정수가 아니면 옮기지 않고 키를 막는다. 막힌 동안 scheduler는 새 worker를 띄우지 않으므로 콘솔에서 값을 저장한다. 떠 있는 worker는 그대로 돈다.
+- Helm `worker.idleTimeoutSeconds`의 기본은 이제 비어 있고, chart는 범위를 보지 않는다(범위는 migrate가 본다). 적어 둔 값은 migrate Job과, 되돌릴 때를 위해 scheduler에도 그대로 간다.
+- **Compose의 scheduler 줄과 values의 값은 지우지 않는다.** 이 릴리스의 scheduler는 읽지 않지만, 되돌리면 앞선 scheduler가 읽는다. 되돌리기 전에 콘솔에서 바꾼 값이 있으면 그 값을 env(Helm은 `worker.idleTimeoutSeconds`)에 다시 적는다.
+- **api를 web보다 먼저 또는 함께 올린다.** 새 web은 앞선 api가 이 키 없이 답해도 다른 실행 설정을 보이고 저장하지만, 쉬는 작업자 칸은 api를 올린 뒤에야 보인다.
+
+#### 시험 실행 스위치와 새 작업 공간 보호를 실행 설정으로 옮기는 릴리스
+
+이 릴리스부터 다음 넷은 설치 설정(콘솔의 실행 설정)이 정한다. "체크포인트 정리 시험 실행" `checkpoint_gc_dry_run`(기본 꺼짐), "상태 맞추기 시험 실행" `reconciler_dry_run`(기본 꺼짐), "끝난 세션의 Slack 스레드 연결" `slack_close_links`(기본 켜짐), "새 작업 공간 보호" `workspace_gc_min_age_sec`(0–315360000초, 기본 3600). migrate가 `CHECKPOINT_GC_DRY_RUN`·`RECONCILER_DRY_RUN`·`SLACK_ROLE_CLOSE_LINKS`·`EXECUTION_WORKSPACE_GC_MIN_AGE_SEC`를 한 번 읽어 저장한 값이 없을 때만 옮겨 담는다. checkpoint GC는 실행마다, reconciler와 slack role은 pass마다, scheduler는 회수할 때마다 설정을 읽고, 옛 env는 읽지 않는다. migration은 없다.
+
+- **`docker exec -e CHECKPOINT_GC_DRY_RUN=1 …`이나 `-e RECONCILER_DRY_RUN=true`로 시험 실행하던 명령은 이제 실제로 지우고 고친다.** 두 명령 모두 env 대신 `--dry-run` 인자를 받는다(`checkpoint-gc.ts --dry-run`, `main.ts reconciler --once --dry-run`). 인자는 설정이 꺼져 있어도 그 실행을 시험 실행으로 만들고, 켜진 설정을 끄지는 못한다. 올리기 전에 그런 스크립트를 고친다.
+- **그 밖에 올릴 때 따로 할 일은 없다.** release의 compose 파일이 migrate에 `CHECKPOINT_GC_DRY_RUN`·`SLACK_ROLE_CLOSE_LINKS`·`EXECUTION_WORKSPACE_GC_MIN_AGE_SEC`를 넘긴다. 자기 Compose 파일로 migrate를 띄우는 설치는 migrate의 `environment`에 이 셋을 `CHECKPOINT_GC_DRY_RUN: ${CHECKPOINT_GC_DRY_RUN:-}` 꼴로 더한다. 빠뜨리면 기본값으로 돈다. 줄을 더한 뒤 migrate를 다시 돌리거나 콘솔에서 저장한다. compose는 reconciler에 `RECONCILER_DRY_RUN`을 넘긴 적이 없어 migrate에도 넘기지 않는다. override 파일로 reconciler에 넣어 두었다면 콘솔에서 켠다. Kubernetes는 chart가 새 작업 공간 보호를 `scheduler.extraEnv`·`config.limits`·`worker.workspace.gcMinAgeSec`, Slack 스레드 연결을 `slack.extraEnv`·`config.limits` 순서로 고르고, 상태 맞추기 시험 실행은 `reconciler.extraEnv`, 체크포인트 정리 시험 실행은 `checkpointGc.dryRun`에서 골라 migrate Job에 넘긴다.
+- 올린 뒤 migrate 로그에 `<이름> was carried into Settings > Workspace > Execution settings and is no longer read; remove it`이 나오면 옮긴 것이다. 스위치 값이 `true`·`false`·`1`·`0`이 아니거나 새 작업 공간 보호가 0부터 315360000까지의 정수가 아니면 옮기지 않고 키를 막는다. 막힌 동안 checkpoint GC는 아무것도 지우지 않고 exit 1로 끝나고, reconciler는 아무것도 쓰지 않고 pass를 실패로 끝내고, slack role은 스레드 연결을 닫지 않은 채 나머지 일을 하고 pass를 실패로 끝내고, scheduler는 목록에서 찾은 workspace를 회수하지 않은 채 나머지 일을 하고 pass를 실패로 끝낸다. 실패가 3번 이어지면 그 role이 다시 시작한다. 콘솔에서 값을 저장한다.
+- Helm `checkpointGc.dryRun`과 `worker.workspace.gcMinAgeSec`의 기본은 이제 비어 있다. 적어 둔 값은 migrate Job과, 되돌릴 때를 위해 CronJob과 scheduler에도 그대로 간다.
+- **Compose의 role 줄과 values의 값은 지우지 않는다.** 이 릴리스의 role은 읽지 않지만, 되돌리면 앞선 role이 읽는다. 되돌리기 전에 콘솔에서 바꾼 값이 있으면 그 값을 env(Helm은 values)에 다시 적는다.
+- **api를 web보다 먼저 또는 함께 올린다.** 새 web은 앞선 api가 이 키들 없이 답해도 다른 실행 설정을 보이고 저장하지만, 네 칸은 api를 올린 뒤에야 보인다.
+
+#### 이벤트 다시 보내기와 트레이스 크기를 실행 설정으로 옮기는 릴리스
+
+이 릴리스부터 다음 여섯은 설치 설정(콘솔의 실행 설정)이 정한다. 기본값은 앞선 api가 쓰던 보호 값을 그대로 옮긴 것이고, 범위의 위 끝은 이 릴리스에서 새로 생겼다. "이벤트 다시 보내기 묶음" `event_replay_batch_bytes`(1–16777216 bytes, 기본 1048576), "트레이스 내용" `trace_content_mode`(`full`·`metadata`, 기본 `full`), "트레이스 내용 하나의 크기" `trace_content_bytes`(1–1048576, 기본 32768), "트레이스 요청 하나의 크기" `trace_ingest_request_bytes`(1–67108864, 기본 4194304), "작업자 하나의 1분 트레이스" `trace_ingest_bytes_per_minute`(1–1073741824, 기본 33554432), "트레이스 하나의 크기" `trace_bytes_per_trace`(1–1073741824, 기본 20971520). migrate가 `SSE_REPLAY_MAX_BYTES`·`TRACE_CONTENT_MODE`·`TRACE_CONTENT_MAX_BYTES`·`TRACE_INGEST_MAX_REQUEST_BYTES`·`TRACE_INGEST_MAX_BYTES_PER_MIN`·`TRACE_MAX_BYTES_PER_TRACE`를 한 번 읽어 저장한 값이 없을 때만 옮겨 담는다. api는 스트림을 열 때마다, ingest 요청마다, worker에 claim과 next-input 답을 줄 때마다 설정을 읽고, 옛 env는 읽지 않는다. `OTEL_*`·`TRACE_INGEST_URL`·`TRACE_INGEST_PORT`·테넌트 키는 그대로 env다. migration은 없다.
+
+- **올릴 때 따로 할 일은 없다.** release의 compose 파일이 migrate에 다섯 `TRACE_*`를 넘긴다. 자기 Compose 파일로 migrate를 띄우는 설치는 migrate의 `environment`에 이 다섯을 `TRACE_CONTENT_MODE: ${TRACE_CONTENT_MODE:-}` 꼴로 더한다. 빠뜨리면 기본값으로 돈다. 특히 `TRACE_CONTENT_MODE=metadata`를 빠뜨리면 내용이 수집기로 가므로, 줄을 더한 뒤 migrate를 다시 돌리거나 콘솔에서 메타데이터만을 저장한다. compose는 api에 `SSE_REPLAY_MAX_BYTES`를 넘긴 적이 없어 migrate에도 넘기지 않는다. override 파일로 api에 넣어 두었다면 콘솔에서 저장한다. Kubernetes는 chart가 여섯을 `api.extraEnv`·`config.limits` 순서로 골라 migrate Job에 넘긴다.
+- 올린 뒤 migrate 로그에 `<이름> was carried into Settings > Workspace > Execution settings and is no longer read; remove it`이 나오면 옮긴 것이다. 앞선 api가 거절하던 값이나 위 범위 밖의 값(앞선 api는 위 끝 없이 받던 값 포함)은 옮기지 않고 키를 막는다. 기본값으로 돌리지 않는다. 막힌 동안 이벤트 다시 보내기 묶음은 새 이벤트 스트림을 다시 시도할 수 있는 `503`으로 받지 않고, 트레이스 내용 둘은 내용을 싣지 않으며(`metadata`), ingest 크기 셋은 모든 트레이스 요청에 `503`(`Retry-After: 30`)을 답한다. 콘솔에서 값을 저장한다.
+- **Compose의 api 줄과 values의 값은 지우지 않는다.** 이 릴리스의 api는 읽지 않지만, 되돌리면 앞선 api가 읽는다. 되돌리기 전에 콘솔에서 바꾼 값이 있으면 그 값을 env(Helm은 values)에 다시 적는다.
+- **api를 web보다 먼저 또는 함께 올린다.** 새 web은 앞선 api가 이 키들 없이 답해도 다른 실행 설정을 보이고 저장하지만, 여섯 칸은 api를 올린 뒤에야 보인다.
+
+### `v0.6.13`으로 올릴 때
 
 #### 안 쓰는 세션 정리를 켤 수 있는 릴리스
 
@@ -205,7 +265,7 @@ SDK를 올리는 릴리스는 이미지가 싣는 런타임 버전을 바꾼다.
 
 ### `v0.6.10`으로 올릴 때
 
-그 밖의 할 일은 변경 기록의 `v0.6.10` 절에서 읽는다. 올리기 전에 도는 턴이 끝나기를 기다린다. `upgrade`는 도는 턴을 기다려 주지 않아, `backup --stop`이나 `upgrade`가 끊은 턴은 `outcome_unknown`이 되고 그 세션은 `recovery_required`가 된다. 그런 세션은 `abandon` 뒤 resume으로 잇는다. 첫 턴 도중 끊겨 커밋된 checkpoint가 없는 세션은 resume이 409 `CHECKPOINT_UNAVAILABLE`이므로 `start_fresh`로 잇는다([세션 복구](/run-server/self-hosting/recover-sessions)). 연결의 사용할 모델에서 뺀 모델로 도는 에이전트가 있으면 올리기 전에 그 모델을 다시 켜거나 에이전트의 모델을 목록에 있는 모델로 바꿔 저장한다. 이 판부터 그 세션은 다른 모델로 옮겨 가지 않고 멈춘다. [2. control-host → egress proxy → worker 순서](#2-control-host--egress-proxy--worker-순서)의 `v0.6.11` 이하 순서(egress proxy 먼저)를 그대로 따른다. egress proxy와 api는 어느 순서로 올려도 되고, 응답 헤더 전에 끊긴 호출의 즉시 정산과 모델 회사 429 호출 잡아 두기는 둘 다 올린 뒤에 켜진다. proxy가 먼저 올라간 동안에는 api 로그에 끊긴 호출 정산 요청의 400이 보일 수 있다. 정산은 전처럼 reconciler가 하니 손댈 것은 없다. egress proxy만 `v0.6.9`로 남으면 모델 회사의 429가 전처럼 엔진에 넘어가, 엔진이 다시 시도를 다 쓰면 그 턴은 실패한다. Slack 대화가 한산한 때 올린다. `v0.6.9` slack replica가 섞여 도는 동안에는 에이전트가 낀 스레드의 사람 답글이 2분 뒤 판단 없이 버려질 수 있다. 판단자가 답글을 잡은 지 2분 안에 판단을 쓰지 못하면 `v0.6.9` replica가 그 답글을 버린다. 옛 slack replica가 받은 멘션은 runtime이 없을 때 30분을 기다리지 않고 옛 규칙대로 끝난다(약 100초, 세 번 시도했다는 실패 문구). 새 판이 넣은 멘션도 옛 slack replica는 180초 넘게 기다리면 실패로 끝낸다. 콘솔은 api 컨테이너가 내므로 api와 함께 바뀐다. 올린 뒤 열어 둔 콘솔 탭은 새로 고친다. 새로 고치기 전의 탭은 실행 한도 화면의 새 설정과 운영 화면의 실행 대기열 그래프를 보이지 못한다. 기본 설치 스위치는 API로 바꾼다. 콘솔에 로그인한 워크스페이스 admin의 세션으로 `PUT /v1/workspace/skills/{name}/default-install`(스킬)이나 `PUT /v1/workspace/mcp-servers/{id}/default-install`(워크스페이스 MCP 서버)에 `{"default_install": true}`나 `false`를 보내며, API 키는 거절된다. 바꾼 값은 그다음에 만드는 새 에이전트에만 적용된다. migration은 `0460`부터 `0473`까지 14개이고 표를 다시 쓰지 않는다. `0460_turn_boundary_stop`과 `0464_turn_sent_by_person`(`turns`), `0461_judgment_tallies_stale_count`와 `0462_judgment_tallies_crowded_count`(`judgment_channel_tallies`), `0468_judgment_waiting_until`(`conversation_judgments`, `judgment_batches`)은 `lock_timeout` 없이 칸을 더하므로 그 표에 열린 transaction이 끝날 때까지 기다리고, 그동안 뒤에 오는 쓰기도 함께 기다린다. `0469_default_install`(5초), `0470_turn_from_person_message`와 `0473_provider_wait`(30초)는 `lock_timeout` 안에 잠금을 얻지 못하면 실패하므로, 그때는 migrate를 다시 돌린다. `0463_conversation_calls_requester_open_idx_drop`은 색인 하나를 `CONCURRENTLY`로 지우고, `0466_home_timeline_indexes`는 색인 셋을 `CONCURRENTLY`로 만든다. `0466`이 도중에 끊기면 migrate를 다시 돌려 남은 무효 색인을 지우고 다시 만든다. 오래 도는 transaction이 없을 때 올린다. 되돌릴 때는 앞선 release 파일로 `upgrade`를 다시 부른다. control-host를 `v0.6.9`로 되돌린 동안에는 꺼 둔 기본 설치가 무시되어, 그동안 만드는 새 에이전트는 모든 워크스페이스 MCP 서버를 받는다.
+그 밖의 할 일은 변경 기록의 `v0.6.10` 절에서 읽는다. 올리기 전에 도는 턴이 끝나기를 기다린다. `upgrade`는 도는 턴을 기다려 주지 않아, `backup --stop`이나 `upgrade`가 끊은 턴은 `outcome_unknown`이 되고 그 세션은 `recovery_required`가 된다. 그런 세션은 `abandon` 뒤 resume으로 잇는다. 첫 턴 도중 끊겨 커밋된 checkpoint가 없는 세션은 resume이 409 `CHECKPOINT_UNAVAILABLE`이므로 `start_fresh`로 잇는다([세션 복구](/run-server/self-hosting/recover#1-멈춘-세션-복구)). 연결의 사용할 모델에서 뺀 모델로 도는 에이전트가 있으면 올리기 전에 그 모델을 다시 켜거나 에이전트의 모델을 목록에 있는 모델로 바꿔 저장한다. 이 판부터 그 세션은 다른 모델로 옮겨 가지 않고 멈춘다. [2. control-host → egress proxy → worker 순서](#2-control-host--egress-proxy--worker-순서)의 `v0.6.11` 이하 순서(egress proxy 먼저)를 그대로 따른다. egress proxy와 api는 어느 순서로 올려도 되고, 응답 헤더 전에 끊긴 호출의 즉시 정산과 모델 회사 429 호출 잡아 두기는 둘 다 올린 뒤에 켜진다. proxy가 먼저 올라간 동안에는 api 로그에 끊긴 호출 정산 요청의 400이 보일 수 있다. 정산은 전처럼 reconciler가 하니 손댈 것은 없다. egress proxy만 `v0.6.9`로 남으면 모델 회사의 429가 전처럼 엔진에 넘어가, 엔진이 다시 시도를 다 쓰면 그 턴은 실패한다. Slack 대화가 한산한 때 올린다. `v0.6.9` slack replica가 섞여 도는 동안에는 에이전트가 낀 스레드의 사람 답글이 2분 뒤 판단 없이 버려질 수 있다. 판단자가 답글을 잡은 지 2분 안에 판단을 쓰지 못하면 `v0.6.9` replica가 그 답글을 버린다. 옛 slack replica가 받은 멘션은 runtime이 없을 때 30분을 기다리지 않고 옛 규칙대로 끝난다(약 100초, 세 번 시도했다는 실패 문구). 새 판이 넣은 멘션도 옛 slack replica는 180초 넘게 기다리면 실패로 끝낸다. 콘솔은 api 컨테이너가 내므로 api와 함께 바뀐다. 올린 뒤 열어 둔 콘솔 탭은 새로 고친다. 새로 고치기 전의 탭은 실행 한도 화면의 새 설정과 운영 화면의 실행 대기열 그래프를 보이지 못한다. 기본 설치 스위치는 API로 바꾼다. 콘솔에 로그인한 워크스페이스 admin의 세션으로 `PUT /v1/workspace/skills/{name}/default-install`(스킬)이나 `PUT /v1/workspace/mcp-servers/{id}/default-install`(워크스페이스 MCP 서버)에 `{"default_install": true}`나 `false`를 보내며, API 키는 거절된다. 바꾼 값은 그다음에 만드는 새 에이전트에만 적용된다. migration은 `0460`부터 `0473`까지 14개이고 표를 다시 쓰지 않는다. `0460_turn_boundary_stop`과 `0464_turn_sent_by_person`(`turns`), `0461_judgment_tallies_stale_count`와 `0462_judgment_tallies_crowded_count`(`judgment_channel_tallies`), `0468_judgment_waiting_until`(`conversation_judgments`, `judgment_batches`)은 `lock_timeout` 없이 칸을 더하므로 그 표에 열린 transaction이 끝날 때까지 기다리고, 그동안 뒤에 오는 쓰기도 함께 기다린다. `0469_default_install`(5초), `0470_turn_from_person_message`와 `0473_provider_wait`(30초)는 `lock_timeout` 안에 잠금을 얻지 못하면 실패하므로, 그때는 migrate를 다시 돌린다. `0463_conversation_calls_requester_open_idx_drop`은 색인 하나를 `CONCURRENTLY`로 지우고, `0466_home_timeline_indexes`는 색인 셋을 `CONCURRENTLY`로 만든다. `0466`이 도중에 끊기면 migrate를 다시 돌려 남은 무효 색인을 지우고 다시 만든다. 오래 도는 transaction이 없을 때 올린다. 되돌릴 때는 앞선 release 파일로 `upgrade`를 다시 부른다. control-host를 `v0.6.9`로 되돌린 동안에는 꺼 둔 기본 설치가 무시되어, 그동안 만드는 새 에이전트는 모든 워크스페이스 MCP 서버를 받는다.
 
 <a id="활동-없는-작업을-내려-두는-릴리스" />
 
@@ -493,7 +553,7 @@ SELECT a.id AS agent_id, a.slug, a.draft_version_id AS version_id
   WHERE card_names_catalog_mcp(v.card) ORDER BY a.id;
 ```
 
-**release 없는 열린 세션.** 첫 SQL의 `id`마다 아래 명령을 실행한다. `<api-container>`는 실행 중인 api 컨테이너다. 닫으면 기다리던 turn과 요청이 취소되고(입력 receipt는 `SESSION_CLOSED`로 실패한다), 작업 공간은 회수되며, 연결된 Slack 스레드의 진행 메시지는 끝난 상태로 바뀔 수 있다. 남길 파일은 먼저 꺼낸다. 받아들여진 닫기는 `status` 이벤트의 `actor.by`에 `operator_cli`로 남는다. 출력이 `closed`면 `receipt_status=accepted`여도 세션은 닫혔고 남은 실행의 종료만 확인하는 중이다. `closing`이면 아직 닫는 중이니 잠시 뒤 첫 SQL을 다시 본다. 계속 `closing`이면 [세션 복구](/run-server/self-hosting/recover-sessions)의 `CLOSE_BLOCKED` 안내를 따른다. 그 뒤에도 첫 SQL에 나오는 세션은, `recovery_required`면 세션 복구 안내를 따르고 `closing`이 아닌 그 밖의 상태면 명령을 다시 실행한다. 명령이 닫지 못한다고 답하면 그 줄의 안내를 따른다.
+**release 없는 열린 세션.** 첫 SQL의 `id`마다 아래 명령을 실행한다. `<api-container>`는 실행 중인 api 컨테이너다. 닫으면 기다리던 turn과 요청이 취소되고(입력 receipt는 `SESSION_CLOSED`로 실패한다), 작업 공간은 회수되며, 연결된 Slack 스레드의 진행 메시지는 끝난 상태로 바뀔 수 있다. 남길 파일은 먼저 꺼낸다. 받아들여진 닫기는 `status` 이벤트의 `actor.by`에 `operator_cli`로 남는다. 출력이 `closed`면 `receipt_status=accepted`여도 세션은 닫혔고 남은 실행의 종료만 확인하는 중이다. `closing`이면 아직 닫는 중이니 잠시 뒤 첫 SQL을 다시 본다. 계속 `closing`이면 [세션 복구](/run-server/self-hosting/recover#1-멈춘-세션-복구)의 `CLOSE_BLOCKED` 안내를 따른다. 그 뒤에도 첫 SQL에 나오는 세션은, `recovery_required`면 세션 복구 안내를 따르고 `closing`이 아닌 그 밖의 상태면 명령을 다시 실행한다. 명령이 닫지 못한다고 답하면 그 줄의 안내를 따른다.
 
 ```bash
 docker exec <api-container> bun run apps/control-host/src/main.ts admin close-session <session_id> --reason "no agent release"

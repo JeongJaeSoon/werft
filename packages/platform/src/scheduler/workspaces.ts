@@ -1,3 +1,4 @@
+import { DEFAULT_WORKSPACE_GC_MIN_AGE_SEC } from "@werft-ai/contracts/execution";
 import {
   InstallationConfigUnavailableError,
   readSetting,
@@ -33,11 +34,12 @@ type WorkspaceReclaimOptions = Omit<ReclaimOptions, "store"> & {
 
 /**
  * This reclaim's TTLs. While the settings refuse them there are none: no
- * new claim is made on a stopped or paused session's workspace, and only
- * the workspaces nothing will come back to go.
+ * new claim is made on a stopped or paused session's workspace, only the
+ * workspaces nothing will come back to go, and the pass fails.
  */
 async function workspaceTtlsOf(
   options: Pick<ReclaimOptions, "logger" | "workspaceTtls">,
+  summary: SchedulerRunSummary,
 ): Promise<WorkspaceTtls> {
   if (options.workspaceTtls === undefined) {
     return {
@@ -49,11 +51,34 @@ async function workspaceTtlsOf(
     return await readSetting(options.workspaceTtls);
   } catch (error) {
     if (!(error instanceof InstallationConfigUnavailableError)) throw error;
+    summary.settingsUnread = true;
     options.logger.warn(
       "Workspace TTLs cannot be read; keeping every stopped and paused session's workspace",
       { setting: error.key },
     );
     return {};
+  }
+}
+
+/**
+ * This reclaim's minimum workspace age in ms; null while the settings refuse
+ * it, and then no listed workspace is reclaimed and the pass fails.
+ */
+async function workspaceMinAgeMsOf(
+  options: Pick<ReclaimOptions, "logger" | "workspaceGcMinAgeSec">,
+): Promise<number | null> {
+  if (options.workspaceGcMinAgeSec === undefined) {
+    return DEFAULT_WORKSPACE_GC_MIN_AGE_SEC * 1_000;
+  }
+  try {
+    return (await readSetting(options.workspaceGcMinAgeSec)) * 1_000;
+  } catch (error) {
+    if (!(error instanceof InstallationConfigUnavailableError)) throw error;
+    options.logger.warn(
+      "Workspace GC age cannot be read; reclaiming no listed workspace",
+      { setting: error.key },
+    );
+    return null;
   }
 }
 
@@ -96,15 +121,24 @@ export async function collectWorkspaces(
   }
   // After the pending claims: those were decided under the TTLs of their
   // own pass, and one left unsettled keeps its session from resuming.
-  const ttls = await workspaceTtlsOf(options);
+  const minAgeMs = await workspaceMinAgeMsOf(options);
+  if (minAgeMs === null) {
+    summary.settingsUnread = true;
+    return;
+  }
+  const ttls = await workspaceTtlsOf(options, summary);
   let workspaces: ManagedWorkspace[];
   let retained: Set<string>;
   try {
     // Workspaces first, then the rows. A session created between the two
     // calls is in the retained set, so its brand-new workspace is kept;
     // asking the database first would make that same workspace look
-    // unowned by the time it was listed.
-    workspaces = await listWorkspaces.call(backend);
+    // unowned by the time it was listed. A workspace younger than the age
+    // gate may be a launch's whose worker is not made yet: not judged.
+    const oldest = Date.now() - minAgeMs;
+    workspaces = (await listWorkspaces.call(backend)).filter(
+      (workspace) => workspace.createdAt.getTime() <= oldest,
+    );
     if (workspaces.length === 0) return;
     const labelled = workspaces.flatMap(({ sessionId }) =>
       sessionId === null ? [] : [sessionId],

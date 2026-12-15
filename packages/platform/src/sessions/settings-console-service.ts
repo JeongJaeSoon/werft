@@ -41,7 +41,11 @@ import {
   installationHostsUnknown,
 } from "../extensions/ports/installation-hosts.ts";
 import { rsaPrivateKey } from "../github/index.ts";
-import { modelBillingOf, modelBillingRefusal } from "../limits/index.ts";
+import {
+  modelBillingOf,
+  modelBillingRefusal,
+  storedModelRates,
+} from "../limits/index.ts";
 import type { OutboundHttp } from "../ports/outbound-http.ts";
 import { listProviderModels, ModelDiscoveryError } from "./model-discovery.ts";
 import type {
@@ -118,6 +122,7 @@ function billingInputsOf(provider: Provider, row: SettingsRow) {
         set.billing,
       ]),
     ),
+    rates: storedModelRates(row.billingOverrides),
     network: connectionNetworkOf({
       network: row.network,
       endpoint: provider.endpoint,
@@ -140,6 +145,7 @@ function modelBillingView(
     return {
       model,
       ...modelBillingOf(model, inputs),
+      ...(set?.rates === undefined ? {} : { rates: set.rates }),
       changed_by: set?.changed_by ?? null,
       changed_at: set?.changed_at ?? null,
     };
@@ -772,7 +778,8 @@ export function createSettingsConsoleService(deps: {
     /**
      * One listed model's charge. Making one the price data prices cost
      * nothing is allowed only inside the operator's network, and the answer
-     * warns of it; `per_token` only for a model with a list price.
+     * warns of it; `per_token` only for a model with a list price, or with
+     * the operator's own rates for a model no price table names.
      */
     setConnectionModelBilling(
       caller: Caller,
@@ -802,11 +809,16 @@ export function createSettingsConsoleService(deps: {
           request.model,
           request.billing,
           billingInputsOf(provider, row).network,
+          request.rates !== undefined,
         );
         if (refused !== null) throw refuse(refused);
         return store.setConnectionModelBilling(
           id,
-          { model: request.model, billing: request.billing },
+          {
+            model: request.model,
+            billing: request.billing,
+            ...(request.rates === undefined ? {} : { rates: request.rates }),
+          },
           actor,
         );
       });

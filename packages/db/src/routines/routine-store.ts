@@ -3,6 +3,7 @@ import type {
   RoutineSchedule,
   RoutineSkipReason,
   RoutineTimeZone,
+  TurnStatus,
 } from "@werft-ai/contracts";
 import {
   type RoutineCreateInput,
@@ -17,7 +18,12 @@ import {
   receiptActorOf,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
-import { findIdempotent, lockIdempotencyScope } from "../control-shared.ts";
+import { userDisplayName } from "../access-control/index.ts";
+import {
+  findIdempotent,
+  lockIdempotencyScope,
+  UUID,
+} from "../control-shared.ts";
 import {
   decodeRoutineRunCursor,
   encodeRoutineRunCursor,
@@ -28,8 +34,11 @@ import type { Database } from "../queries.ts";
 import { textArrayLiteral } from "../schema-shared.ts";
 import {
   insertAcceptance,
+  lastTurnStatus,
   principalReceipt,
+  routineTurnStatuses,
   sessionProviderTokens,
+  turnAwaitsInput,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
@@ -43,6 +52,7 @@ const ROUTINE_MOVES = {
 const RUN_MOVES = {
   ended: ["open"],
   failed: ["open"],
+  skipped: ["open"],
 } as const satisfies Partial<
   Record<RoutineRunState, readonly RoutineRunState[]>
 >;
@@ -218,8 +228,21 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
       return row === undefined ? null : routineOf(row);
     },
 
-    claim: (decide) =>
+    // Only routines made in a channel: one made in a thread is not run yet.
+    async due(limit) {
+      return rowsOf<RoutineRow>(
+        await db.execute(sql`
+          SELECT * FROM routines
+          WHERE state = 'on' AND next_run_at <= now() AND thread_ts IS NULL
+          ORDER BY next_run_at, id
+          LIMIT ${limit}`),
+      ).map(routineOf);
+    },
+
+    claim: (decide, only) =>
       db.transaction(async (tx) => {
+        const one =
+          only === undefined ? sql`` : sql`AND r.id = ${only.routineId}::uuid`;
         const [held] = rowsOf<
           RoutineRow & { db_now: Instant; previous_run_open: boolean }
         >(
@@ -229,7 +252,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
                 WHERE o.routine_id = r.id AND o.state = 'open')
                 AS previous_run_open
             FROM routines r
-            WHERE r.state = 'on' AND r.next_run_at <= now()
+            WHERE r.state = 'on' AND r.next_run_at <= now() ${one}
             ORDER BY r.next_run_at
             LIMIT 1
             FOR UPDATE OF r SKIP LOCKED`),
@@ -279,6 +302,80 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         return { routine: routineOf(moved), run };
       }),
 
+    async openRuns(limit, after) {
+      const later =
+        after === undefined
+          ? sql``
+          : sql`AND (u.scheduled_at, u.id) >
+              (${instant(after.scheduledAt)}::timestamptz, ${after.id}::uuid)`;
+      return rowsOf<
+        RunRow & {
+          routine: RoutineRow;
+          created_by_name: string | null;
+          turns: TurnStatus[];
+        }
+      >(
+        await db.execute(sql`
+          SELECT u.*, row_to_json(r.*) AS routine,
+            ${userDisplayName(sql`r.created_by_user_id`)} AS created_by_name,
+            ${routineTurnStatuses(
+              sql`u.session_id`,
+              sql`u.routine_id`,
+              sql`u.turn_sequence`,
+            )} AS turns
+          FROM routine_runs u
+          JOIN routines r ON r.id = u.routine_id
+          WHERE u.state = 'open' ${later}
+          ORDER BY u.scheduled_at, u.id
+          LIMIT ${limit}`),
+      ).map((row) => ({
+        routine: routineOf(row.routine),
+        createdByName: row.created_by_name,
+        run: runOf(row),
+        turns: row.turns,
+      }));
+    },
+
+    async skipsBefore(run) {
+      const at = sql`${instant(run.scheduledAt)}::timestamptz`;
+      return rowsOf<{ reason: RoutineSkipReason; count: number }>(
+        await db.execute(sql`
+          SELECT s.reason, sum(greatest(s.missed_count, 1))::int AS count
+          FROM routine_runs s
+          WHERE s.routine_id = ${run.routineId}::uuid
+            AND s.state = 'skipped' AND s.scheduled_at < ${at}
+            AND s.scheduled_at > coalesce((
+              SELECT max(p.scheduled_at) FROM routine_runs p
+              WHERE p.routine_id = ${run.routineId}::uuid
+                AND p.state <> 'skipped' AND p.scheduled_at < ${at}),
+              '-infinity'::timestamptz)
+          GROUP BY s.reason
+          ORDER BY s.reason`),
+      );
+    },
+
+    async joinedSession(sessionId) {
+      if (!UUID.test(sessionId)) return null;
+      const [row] = rowsOf<{
+        last_turn: TurnStatus | null;
+        awaits_input: boolean;
+        provider_tokens: Big;
+      }>(
+        await db.execute(sql`
+          SELECT ${lastTurnStatus(sql`s.id`)} AS last_turn,
+            ${turnAwaitsInput(sql`s.id`)} AS awaits_input,
+            ${sessionProviderTokens(sql`s.id`)} AS provider_tokens
+          FROM sessions s WHERE s.id = ${sessionId}::uuid`),
+      );
+      return row === undefined
+        ? null
+        : {
+            lastTurn: row.last_turn,
+            awaitsInput: row.awaits_input,
+            providerTokens: Number(row.provider_tokens),
+          };
+    },
+
     pause: (routineId, reason) =>
       moveRoutine(db, routineId, "paused", pausedSet(reason)),
 
@@ -325,6 +422,21 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           WHERE id = ${row.routine_id}::uuid`);
         return runOf(row);
       }),
+
+    async skipRun(runId) {
+      const [row] = rowsOf<RunRow>(
+        await db.execute(sql`
+          UPDATE routine_runs SET state = 'skipped', reason = 'server_down',
+            missed_count = 1, ended_at = now()
+          WHERE id = ${runId}::uuid
+            AND state = ANY(${textArrayLiteral(RUN_MOVES.skipped)})
+          RETURNING *`),
+      );
+      if (row === undefined) {
+        throw new RoutineTransitionRefusedError("run", runId, "skipped");
+      }
+      return runOf(row);
+    },
 
     async runs(routineId) {
       return rowsOf<RunRow>(

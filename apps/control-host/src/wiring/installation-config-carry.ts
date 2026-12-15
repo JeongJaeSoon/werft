@@ -7,10 +7,15 @@ import {
   createPostgresEgressDestinationStore,
   createPostgresInstallationConfigStore,
 } from "@werft-ai/db";
-import { createLogger, traceCollectorEndpoint } from "@werft-ai/observability";
+import {
+  createLogger,
+  setLogIdentity,
+  traceCollectorEndpoint,
+} from "@werft-ai/observability";
 import { egressHostOf } from "@werft-ai/platform";
 import { parseEgressAllowlist } from "../api/egress/egress-allowlist.ts";
 import { withJobDatabase } from "../job-database.ts";
+import { LOG_SERVICES } from "../role-start.ts";
 import { carryInstallationConfig } from "./installation-config.ts";
 
 type EgressAllowlistCarrier = Pick<
@@ -108,5 +113,6 @@ async function main(): Promise<void> {
 }
 
 if (import.meta.main) {
+  setLogIdentity({ service: LOG_SERVICES.cli });
   await main();
 }

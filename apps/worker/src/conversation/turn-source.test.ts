@@ -110,6 +110,9 @@ describe("HttpConversationTurnSource", () => {
           "no_reply",
           "propose_task",
         ],
+        // By name too: a retry's earlier reads go only to a runtime that
+        // says it takes them.
+        takes: ["reads_first"],
       },
     });
   });
@@ -214,6 +217,47 @@ describe("HttpConversationTurnSource", () => {
       Response.json({ outcome: "read", text: "x".repeat(20_000) }),
     );
     await expect(odd.readTool(turn, "read_thread", live)).rejects.toThrow();
+  });
+
+  test("a beat names the runtime and each lease alone and returns the turns lost; any refusal is thrown, never read as lost", async () => {
+    const other = conversationRuntimeTurnSchema.parse({
+      ...turn,
+      turn_id: crypto.randomUUID(),
+      lease_id: crypto.randomUUID(),
+    });
+    const { calls, source: s } = source(() =>
+      Response.json({ lost: [other.turn_id] }),
+    );
+    expect(await s.beat([turn, other], live)).toEqual([other.turn_id]);
+    expect(calls).toEqual([
+      {
+        url: "http://api:3000/internal/conversation-runtime/heartbeat",
+        authorization: expect.stringMatching(/^Bearer /),
+        body: {
+          runtime_id: runtimeId,
+          leases: [
+            { turn_id: turn.turn_id, lease_id: turn.lease_id },
+            { turn_id: other.turn_id, lease_id: other.lease_id },
+          ],
+        },
+      },
+    ]);
+    // An older control host has no such route; that is a missed beat.
+    for (const status of [400, 403, 404, 503]) {
+      const { source: refused } = source(() => problem(status, "X"));
+      await expect(refused.beat([turn], live)).rejects.toThrow(String(status));
+    }
+    const { source: odd } = source(() => Response.json({ lost: "all" }));
+    await expect(odd.beat([turn], live)).rejects.toThrow();
+    const { source: bare } = source(() => Response.json({}));
+    await expect(bare.beat([turn], live)).rejects.toThrow();
+  });
+
+  test("a beat answer with a field this runtime does not know is read for its lost turns alone", async () => {
+    const { source: newer } = source(() =>
+      Response.json({ lost: [turn.turn_id], next_beat_ms: 2_000 }),
+    );
+    expect(await newer.beat([turn], live)).toEqual([turn.turn_id]);
   });
 });
 

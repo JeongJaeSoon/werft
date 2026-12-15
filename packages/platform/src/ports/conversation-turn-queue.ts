@@ -4,6 +4,7 @@ import type {
   ConversationRuntimeTurn,
   ConversationTurnId,
   ConversationTurnLeaseId,
+  ConversationTurnOrigin,
   ConversationTurnPriorityClass,
   ConversationTurnRequesterKind,
   ConversationTurnResult,
@@ -68,6 +69,11 @@ export type EnqueueConversationTurn = {
   priorityClass: ConversationTurnPriorityClass;
   /** Who the turn is for, as its `conversation_turns` row says. */
   requester: { kind: ConversationTurnRequesterKind; id: string };
+  /**
+   * What wrote its `conversation_turns` row; `m2` when left out. The queue in
+   * the database reads that row instead.
+   */
+  origin?: Exclude<ConversationTurnOrigin, "web_input">;
   /** When it ends untaken, unless a runtime shows itself before. */
   takeBy: Date;
   now?: Date;
@@ -101,7 +107,10 @@ export interface ConversationTurnQueue {
    * turn's end. Past `leaseBy` it ends `stale`. `duplicate`: that input's
    * attempt is queued already, and this turn is not. `ended`: the turn was
    * ended before it was queued (an emergency stop between its permit and
-   * here), and is not queued. A turn id queued before throws.
+   * here), and is not queued. A turn id queued before throws. A turn of any
+   * other origin than `m2` is the server's to run, never a runtime's: a
+   * runtime being there does not start its wait again, and it waits its
+   * take time only at the front of its topic's line, from when it got there.
    */
   enqueue(
     turn: QueuedConversationTurn,
@@ -110,7 +119,8 @@ export interface ConversationTurnQueue {
   /**
    * Leases a waiting turn to `runtimeId`, or null when none may go. A topic
    * has one turn out at a time, its own in the order queued; among topics
-   * the first by `leaseOrder` goes. How many turns are out at once is the
+   * the first by `leaseOrder` goes. Only an `m2` turn goes: a topic whose
+   * first open turn is of another origin hands out none until that one ends. How many turns are out at once is the
    * runtime's to say, by asking only while it has room for one; judgments
    * take none of it. A runtime may hold turns of several topics at once.
    * The turn's permit lasts from here to the lease's end, however long it

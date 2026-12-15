@@ -1,7 +1,7 @@
-// The rewrite every accepted span goes through. What a worker says about
-// tenant, session or backend is never trusted: those keys are removed at
-// every level (resource, span, event, link) and then stamped from the
-// credential's own row.
+// The rewrite every accepted span goes through. What a worker or the
+// conversation runtime says about tenant, session, turn or backend is never
+// trusted: those keys are removed at every level (resource, span, event,
+// link) and then stamped from the credential's own row.
 
 import {
   type ContentMode,
@@ -9,7 +9,7 @@ import {
   type IngestSpan,
   isContentAttribute,
 } from "@werft-ai/observability";
-import type { IngestAttempt, ValueMasker } from "./ports.ts";
+import type { SpanIdentity, ValueMasker } from "./ports.ts";
 
 const OWNED_KEYS: ReadonlySet<string> = new Set([
   "werft.workspace_id",
@@ -17,6 +17,10 @@ const OWNED_KEYS: ReadonlySet<string> = new Set([
   "werft.attempt_id",
   "werft.execution_id",
   "werft.execution_generation",
+  "werft.agent_id",
+  "werft.conversation_turn_id",
+  "werft.conversation_runtime_id",
+  "werft.conversation_turn.lease_expired",
   "werft.fenced",
   "werft.content_dropped",
   "session.id",
@@ -31,7 +35,7 @@ function owned(key: string): boolean {
 }
 
 export interface SanitizeContext {
-  readonly attempt: IngestAttempt;
+  readonly identity: SpanIdentity;
   readonly contentMode: ContentMode;
   /** The trace is over its byte budget: the rest of it carries no content. */
   readonly contentDropped: boolean;
@@ -85,31 +89,19 @@ function clean(
   return out;
 }
 
-function identity(attempt: IngestAttempt): Record<string, string | number> {
-  return {
-    "werft.session_id": attempt.sessionId,
-    "session.id": attempt.sessionId,
-    "gen_ai.conversation.id": attempt.sessionId,
-    "werft.attempt_id": attempt.attemptId,
-    ...(attempt.workspaceId === undefined
-      ? {}
-      : { "werft.workspace_id": attempt.workspaceId }),
-  };
-}
-
 export function sanitizeSpan(
   span: IngestSpan,
   ctx: SanitizeContext,
 ): IngestSpan {
   const keepContent = ctx.contentMode === "full" && !ctx.contentDropped;
-  const { attempt } = ctx;
+  const { identity } = ctx;
   return {
     ...span,
     name: keepContent ? span.name : span.name.slice(0, METADATA_VALUE_CHARS),
     // Always the credential's session: a worker cannot place a span elsewhere.
     attributes: {
       ...clean(span.attributes, keepContent, ctx.masker),
-      ...identity(attempt),
+      ...identity.span,
       ...(ctx.fenced ? { "werft.fenced": true } : {}),
       ...(ctx.contentDropped ? { "werft.content_dropped": true } : {}),
     },
@@ -131,9 +123,8 @@ export function sanitizeSpan(
         : { ...span.status, message: ctx.masker.mask(span.status.message) },
     resource: {
       ...clean(span.resource, false, ctx.masker),
-      ...identity(attempt),
-      "werft.execution_id": attempt.executionId,
-      "werft.execution_generation": attempt.executionGeneration,
+      ...identity.span,
+      ...identity.resource,
     },
   };
 }

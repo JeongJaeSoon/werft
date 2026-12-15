@@ -22,6 +22,7 @@ import type {
   BudgetAmount,
   BudgetRoot,
   CallNetwork,
+  ModelRateBook,
   PricedBy,
   ProviderUsage,
 } from "../../limits/index.ts";
@@ -168,12 +169,14 @@ export interface ConversationCallStore {
     usage: ProviderUsage;
     /**
      * `requestModel` is the one the call was issued for, which its request
-     * names; `network` its connection's, from the connection's stored row.
+     * names; `network` and the operator's `rates` its connection's, from
+     * the connection's stored row.
      */
     priceFor(call: {
       unmetered: boolean;
       requestModel: string;
       network: CallNetwork;
+      rates: ModelRateBook;
     }): {
       costUsd: number;
       pricedBy: ConversationCallPricedBy;
@@ -493,6 +496,9 @@ export type ConversationCallSettle =
       // What settled it as stored, which a replay answers with; null on a
       // call an older image settled.
       pricedBy: ConversationCallPricedBy | null;
+      // With a null `pricedBy`, the operator's rates on the call's connection
+      // as it is now, which the answer is read again by.
+      rates?: ModelRateBook;
     }
   | { outcome: "unknown_call" }
   // Another exchange's call, or the same exchange reported other usage.

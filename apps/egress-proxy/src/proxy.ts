@@ -5,6 +5,7 @@ import { createAdmission, createWaitRoom, type WaitRoom } from "./admission.ts";
 import { withDeadline } from "./deadline.ts";
 import { type EgressDenial, reportTokenOf } from "./denial-report.ts";
 import { createEgressBind } from "./egress-bind.ts";
+import { createAllowedLine, type EgressWho } from "./egress-identity.ts";
 import type { ForwardAllow } from "./forward-allow.ts";
 import { addressKey } from "./host-key.ts";
 import { classifyAddress } from "./ip-address.ts";
@@ -171,6 +172,8 @@ export type EgressProxyOptions = {
   reportDenial?: (denial: EgressDenial) => void;
   /** Asked about such a destination first (unlisted.ts); unset, it is not. */
   forwardAllow?: ForwardAllow;
+  /** Whose attempt an allowed line names (egress-identity.ts); unset, no one's. */
+  who?: EgressWho;
   /** Reported on `/healthz` and at start; see `sourceDigest`. */
   sourceDigest?: string;
   /** How long a queue may stay over `maxBufferedBytes` before the drop. */
@@ -209,6 +212,7 @@ export async function startEgressProxy(
   const resolve = options.resolve ?? systemResolver;
   const judgeUnlisted = createUnlisted({ ...options, logger, resolve });
   const bindToken = createEgressBind(options.forwardAllow);
+  const allowedLine = createAllowedLine(logger, options.who);
   const dial: UpstreamDialer = options.connect ?? Bun.connect;
   const selfAddresses = options.selfAddresses ?? interfaceAddresses;
   /**
@@ -841,13 +845,7 @@ export async function startEgressProxy(
           attempt.abandon();
           return null;
         }
-        logger.info("Egress allowed", {
-          address,
-          host: request.host,
-          method: request.kind,
-          port: request.port,
-          scope: decision.scope,
-        });
+        allowedLine(request, state.remote, address, decision.scope);
         dialled = address;
         return attempt;
       }

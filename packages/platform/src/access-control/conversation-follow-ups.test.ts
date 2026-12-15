@@ -1,0 +1,402 @@
+import { describe, expect, test } from "bun:test";
+import {
+  type AuthorizationDecision,
+  type AuthorizationRequest,
+  type ConversationId,
+  type ConversationTopicId,
+  type ConversationTurnId,
+  scopesForRole,
+  type UserId,
+} from "@werft-ai/contracts";
+import { testCaller } from "@werft-ai/testkit/callers";
+import type { AgentRecord } from "../agents/ports/agent-store.ts";
+import type {
+  FollowUpConversation,
+  FollowUpListed,
+  FollowUpPageInput,
+  FollowUpStore,
+} from "../conversations/ports/follow-up-store.ts";
+import { createConversationFollowUpService } from "./conversation-follow-ups.ts";
+import { type AuthorizationPolicy, type Caller, callerFor } from "./policy.ts";
+import { SessionServiceError } from "./service-errors.ts";
+
+const WORKSPACE = crypto.randomUUID();
+const AGENT = crypto.randomUUID();
+const OTHER_AGENT = crypto.randomUUID();
+const ADMIN = crypto.randomUUID() as UserId;
+const ASKER = crypto.randomUUID() as UserId;
+const MEMBER = crypto.randomUUID();
+const OUTSIDER = crypto.randomUUID();
+const PUBLIC = crypto.randomUUID() as ConversationId;
+const PRIVATE = crypto.randomUUID() as ConversationId;
+const SEEN_PRIVATE = crypto.randomUUID() as ConversationId;
+const RECEIPT = crypto.randomUUID();
+
+// Roles are the fake policy's to judge; every caller is a plain member.
+const person = (id: string): Caller =>
+  callerFor(
+    {
+      kind: "user",
+      id,
+      workspace_id: WORKSPACE,
+      role: "member",
+      scopes: [...scopesForRole("member")],
+    },
+    { kind: "web" },
+    crypto.randomUUID(),
+  );
+
+/** Allows exactly the listed "action id person" lines; any other is "role". */
+function policy(allowed: readonly string[]): AuthorizationPolicy {
+  return {
+    authorize: async (request: AuthorizationRequest) =>
+      (allowed.includes(
+        `${request.action} ${request.resource.id} ${request.subject.principal?.id}`,
+      )
+        ? { outcome: "allow", reason_code: "ok", effective_scopes: [] }
+        : {
+            outcome: "deny",
+            reason_code: "role",
+            effective_scopes: [],
+          }) as unknown as AuthorizationDecision,
+  };
+}
+
+// The admin sees the agent and its turns, and is a member of SEEN_PRIVATE.
+// The member sees the agent and may view the public channel and SEEN_PRIVATE;
+// the asker sees the agent and views nothing; the outsider sees nothing.
+const RULES = [
+  `agent.read ${AGENT} ${ADMIN}`,
+  `conversation_turn.read ${AGENT} ${ADMIN}`,
+  `routine.manage ${AGENT} ${ADMIN}`,
+  `conversation.view ${SEEN_PRIVATE} ${ADMIN}`,
+  `agent.read ${AGENT} ${MEMBER}`,
+  `conversation.view ${PUBLIC} ${MEMBER}`,
+  `conversation.view ${SEEN_PRIVATE} ${MEMBER}`,
+  `agent.read ${AGENT} ${ASKER}`,
+  `agent.read ${OTHER_AGENT} ${ADMIN}`,
+  `routine.manage ${OTHER_AGENT} ${ADMIN}`,
+];
+
+function listed(
+  conversationId: ConversationId,
+  overrides: Partial<FollowUpListed> = {},
+): FollowUpListed {
+  return {
+    id: crypto.randomUUID(),
+    workspaceId: WORKSPACE,
+    agentId: AGENT,
+    conversationId,
+    topicId: crypto.randomUUID() as ConversationTopicId,
+    armedTurnId: crypto.randomUUID() as ConversationTurnId,
+    askedBy: { kind: "user", id: ASKER },
+    sourceTs: "1700000000.000200",
+    dueAt: Date.UTC(2026, 11, 16),
+    note: "check whether the pull request merged",
+    state: "pending",
+    endReason: null,
+    endedByUserId: null,
+    wokenTurnId: null,
+    createdAt: Date.UTC(2026, 11, 15),
+    endedAt: null,
+    closed: conversationId !== PUBLIC,
+    thread: {
+      teamId: "T0FOLLOW",
+      channelId: "C0FOLLOW",
+      ts: "1700000000.0001",
+    },
+    ...overrides,
+  };
+}
+
+const CONVERSATIONS: FollowUpConversation[] = [
+  { conversationId: PUBLIC, closed: false, pending: 2 },
+  { conversationId: PRIVATE, closed: true, pending: 3 },
+  { conversationId: SEEN_PRIVATE, closed: true, pending: 1 },
+];
+
+function service(
+  rows: readonly FollowUpListed[] = [],
+  more: readonly string[] = [],
+) {
+  const paged: FollowUpPageInput[] = [];
+  const cancelled: Parameters<FollowUpStore["cancelAudited"]>[0][] = [];
+  const store: Pick<
+    FollowUpStore,
+    "find" | "page" | "conversations" | "cancelAudited"
+  > = {
+    find: async (workspaceId, id) =>
+      rows.find((row) => row.workspaceId === workspaceId && row.id === id) ??
+      null,
+    conversations: async (workspaceId, agentId) =>
+      workspaceId === WORKSPACE && agentId === AGENT ? CONVERSATIONS : [],
+    page: async (input) => {
+      paged.push(input);
+      return {
+        items: rows.filter(
+          (row) =>
+            input.conversationIds === null ||
+            input.conversationIds.includes(row.conversationId),
+        ),
+        nextCursor: null,
+      };
+    },
+    cancelAudited: async (input) => {
+      cancelled.push(input);
+      const row = rows.find((r) => r.id === input.id);
+      if (row === undefined) return null;
+      return row.state === "pending"
+        ? {
+            followUp: {
+              ...row,
+              state: "cancelled",
+              endReason: "cancelled_by_person",
+              endedByUserId: input.userId,
+              note: null,
+              endedAt: Date.UTC(2026, 11, 15, 1),
+            },
+            receiptId: RECEIPT,
+          }
+        : { followUp: row, receiptId: null };
+    },
+  };
+  const followUps = createConversationFollowUpService({
+    authorization: policy([...RULES, ...more]),
+    agents: {
+      get: async (workspaceId, agentId) =>
+        workspaceId === WORKSPACE &&
+        (agentId === AGENT || agentId === OTHER_AGENT)
+          ? ({ id: agentId } as unknown as AgentRecord)
+          : null,
+    },
+    store,
+  });
+  return { followUps, paged, cancelled };
+}
+
+const codeOf = (error: unknown) =>
+  error instanceof SessionServiceError ? error.code : error;
+
+describe("who reads an agent's follow-ups", () => {
+  const open = listed(PUBLIC);
+  const closed = listed(PRIVATE);
+  const seen = listed(SEEN_PRIVATE);
+  const woken = listed(PRIVATE, {
+    state: "woken",
+    note: null,
+    endedAt: Date.UTC(2026, 11, 15, 2),
+  });
+  const rows = [open, closed, seen, woken];
+
+  test("an admin reads every one: a closed channel's note withheld unless a member now", async () => {
+    const { followUps, paged } = service(rows);
+    const page = await followUps.list(person(ADMIN), AGENT, { limit: 50 });
+    expect(paged.map((input) => input.conversationIds)).toEqual([null]);
+    expect(
+      page.items.map((item) => [item.id, item.note, item.withheld]),
+    ).toEqual([
+      [open.id, "check whether the pull request merged", false],
+      [closed.id, null, true],
+      [seen.id, "check whether the pull request merged", false],
+      [woken.id, null, false],
+    ]);
+    expect(page.pending_count).toBe(6);
+  });
+
+  test("one who sees the agent but is no admin reads only the conversations they may view, and counts only those", async () => {
+    const { followUps, paged } = service(rows);
+    const page = await followUps.list(person(MEMBER), AGENT, { limit: 50 });
+    expect(paged.map((input) => input.conversationIds)).toEqual([
+      [PUBLIC, SEEN_PRIVATE],
+    ]);
+    expect(page.items.map((item) => [item.id, item.withheld])).toEqual([
+      [open.id, false],
+      [seen.id, false],
+    ]);
+    expect(page.pending_count).toBe(3);
+  });
+
+  test("one who may view none of them reads an empty list counting none", async () => {
+    const { followUps, paged } = service(rows);
+    const page = await followUps.list(person(ASKER), AGENT, { limit: 50 });
+    expect(paged.map((input) => input.conversationIds)).toEqual([[]]);
+    expect(page).toEqual({ items: [], next_cursor: null, pending_count: 0 });
+  });
+
+  test("one who may not see the agent, or an agent the workspace does not hold, is 404 and reads nothing", async () => {
+    // The policy lets the admin read this one; only the workspace lacks it.
+    const ghost = crypto.randomUUID();
+    const { followUps, paged } = service(rows, [
+      `agent.read ${ghost} ${ADMIN}`,
+    ]);
+    for (const [caller, agentId] of [
+      [person(OUTSIDER), AGENT],
+      [person(ADMIN), ghost],
+    ] as const) {
+      expect(
+        codeOf(
+          await followUps
+            .list(caller, agentId, { limit: 50 })
+            .catch((error: unknown) => error),
+        ),
+      ).toBe("NOT_FOUND");
+    }
+    expect(paged).toEqual([]);
+  });
+
+  test("an API key is refused to read or cancel, though it may read the agent", async () => {
+    const row = listed(PRIVATE);
+    const key = testCaller(WORKSPACE);
+    const { followUps, paged, cancelled } = service(
+      [row],
+      [
+        `agent.read ${AGENT} ${WORKSPACE}`,
+        `routine.manage ${AGENT} ${WORKSPACE}`,
+      ],
+    );
+    for (const call of [
+      () => followUps.list(key, AGENT, { limit: 50 }),
+      () => followUps.cancel(key, AGENT, row.id),
+    ]) {
+      expect(codeOf(await call().catch((error: unknown) => error))).toBe(
+        "FORBIDDEN",
+      );
+    }
+    expect(paged).toEqual([]);
+    expect(cancelled).toEqual([]);
+  });
+
+  test("an item names a Werft user who asked, never a Slack one, and its thread's link", async () => {
+    const { followUps } = service([
+      listed(PUBLIC, { askedBy: { kind: "slack_user", id: "U0ASKER" } }),
+    ]);
+    const [item] = (await followUps.list(person(ADMIN), AGENT, { limit: 50 }))
+      .items;
+    expect(item?.asked_by).toEqual({ kind: "slack_user" });
+    expect(item?.slack_thread).toEqual({
+      team_id: "T0FOLLOW",
+      channel_id: "C0FOLLOW",
+      thread_ts: "1700000000.0001",
+      url: "https://slack.com/archives/C0FOLLOW/p17000000000001",
+    });
+    expect(item?.due_at).toBe("2026-12-16T00:00:00.000Z");
+  });
+});
+
+describe("who cancels an agent's follow-up", () => {
+  test("an admin cancels it, with its receipt; the person ending it is named", async () => {
+    const row = listed(PRIVATE);
+    const { followUps, cancelled } = service([row]);
+    const result = await followUps.cancel(person(ADMIN), AGENT, row.id);
+    expect(result.receipt_id).toBe(RECEIPT);
+    expect(result.follow_up).toMatchObject({
+      id: row.id,
+      state: "cancelled",
+      end_reason: "cancelled_by_person",
+      ended_by_user_id: ADMIN,
+      note: null,
+      withheld: false,
+    });
+    expect(cancelled).toEqual([
+      { workspaceId: WORKSPACE, id: row.id, userId: ADMIN },
+    ]);
+  });
+
+  test("the person who asked cancels their own though no admin", async () => {
+    const row = listed(PUBLIC);
+    const { followUps, cancelled } = service([row]);
+    const result = await followUps.cancel(person(ASKER), AGENT, row.id);
+    expect(result.receipt_id).toBe(RECEIPT);
+    expect(cancelled.map((input) => input.userId)).toEqual([ASKER]);
+  });
+
+  test("anyone else who sees the agent is 403, and one who does not is 404; neither cancels", async () => {
+    const row = listed(PUBLIC);
+    const { followUps, cancelled } = service([row]);
+    expect(
+      codeOf(
+        await followUps
+          .cancel(person(MEMBER), AGENT, row.id)
+          .catch((error: unknown) => error),
+      ),
+    ).toBe("FORBIDDEN");
+    expect(
+      codeOf(
+        await followUps
+          .cancel(person(OUTSIDER), AGENT, row.id)
+          .catch((error: unknown) => error),
+      ),
+    ).toBe("NOT_FOUND");
+    expect(cancelled).toEqual([]);
+  });
+
+  test("a closed channel's line the person may not view is 404 though they asked it, and one they may view is 403 unless they asked or administer", async () => {
+    const hidden = listed(PRIVATE);
+    const visible = listed(SEEN_PRIVATE);
+    const { followUps, cancelled } = service([hidden, visible]);
+    for (const [caller, row] of [
+      [person(ASKER), hidden],
+      [person(MEMBER), hidden],
+    ] as const) {
+      expect(
+        codeOf(
+          await followUps
+            .cancel(caller, AGENT, row.id)
+            .catch((error: unknown) => error),
+        ),
+      ).toBe("NOT_FOUND");
+    }
+    expect(
+      codeOf(
+        await followUps
+          .cancel(person(MEMBER), AGENT, visible.id)
+          .catch((error: unknown) => error),
+      ),
+    ).toBe("FORBIDDEN");
+    expect(cancelled).toEqual([]);
+    expect(hidden.state).toBe("pending");
+  });
+
+  test("a Slack person's follow-up has no asker to cancel it from the console", async () => {
+    const row = listed(PUBLIC, { askedBy: { kind: "slack_user", id: ASKER } });
+    const { followUps, cancelled } = service([row]);
+    expect(
+      codeOf(
+        await followUps
+          .cancel(person(ASKER), AGENT, row.id)
+          .catch((error: unknown) => error),
+      ),
+    ).toBe("FORBIDDEN");
+    expect(cancelled).toEqual([]);
+  });
+
+  test("a follow-up named under another agent, or none, is 404 and nothing is cancelled", async () => {
+    const row = listed(PUBLIC);
+    const { followUps, cancelled } = service([row]);
+    for (const [agentId, id] of [
+      [OTHER_AGENT, row.id],
+      [AGENT, crypto.randomUUID()],
+    ] as const) {
+      expect(
+        codeOf(
+          await followUps
+            .cancel(person(ADMIN), agentId, id)
+            .catch((error: unknown) => error),
+        ),
+      ).toBe("NOT_FOUND");
+    }
+    expect(cancelled).toEqual([]);
+  });
+
+  test("one ended already answers as it is, with no receipt", async () => {
+    const row = listed(PUBLIC, {
+      state: "replaced",
+      note: null,
+      endedAt: Date.UTC(2026, 11, 15, 2),
+    });
+    const { followUps } = service([row]);
+    const result = await followUps.cancel(person(ADMIN), AGENT, row.id);
+    expect(result.receipt_id).toBeNull();
+    expect(result.follow_up.state).toBe("replaced");
+  });
+});

@@ -548,7 +548,7 @@ describe("reservations of unknown end of an ended turn", () => {
       );
       try {
         await runDeadUnknownBudgetSettle({
-          environment: {},
+          dryRun: false,
           logger: { info: () => {}, warn: () => {} },
           settle: settleDeadUnknownIn(db),
         });
@@ -745,7 +745,7 @@ describe("reservations of unknown end of an ended turn", () => {
     };
     await expect(
       runDeadUnknownBudgetSettle({
-        environment: {},
+        dryRun: false,
         logger: {
           info: () => {},
           warn: (_message, fields) => void records.push(fields),
@@ -770,7 +770,7 @@ describe("reservations of unknown end of an ended turn", () => {
         void records.push({ message, fields }),
     };
     const dry = await runDeadUnknownBudgetSettle({
-      environment: { RECONCILER_DRY_RUN: "1" },
+      dryRun: true,
       logger,
       settle: (options) => settleDeadUnknownBudget(db, options),
     });
@@ -778,7 +778,7 @@ describe("reservations of unknown end of an ended turn", () => {
     expect((await reservationOf(call.exchangeId))?.state).toBe("reserved");
     expect(await receiptsOf(call.exchangeId)).toHaveLength(0);
     await runDeadUnknownBudgetSettle({
-      environment: {},
+      dryRun: false,
       logger,
       settle: (options) => settleDeadUnknownBudget(db, options),
     });

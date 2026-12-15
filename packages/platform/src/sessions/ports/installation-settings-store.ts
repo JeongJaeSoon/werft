@@ -4,7 +4,7 @@ import type {
   ConnectionNetwork,
   StoredOwnerKind,
 } from "../../catalog/index.ts";
-import type { ModelBilling } from "../../limits/index.ts";
+import type { ModelBilling, ModelRateBook } from "../../limits/index.ts";
 
 /**
  * The installation's settings in one read: connections not disabled, and
@@ -24,6 +24,8 @@ export interface InstallationSettings {
     network?: ConnectionNetwork | undefined;
     /** What the operator set some of its models' charge to; absent, none. */
     billingOverrides?: Readonly<Record<string, ModelBilling>> | undefined;
+    /** The operator's own rates for some of its models; absent, none. */
+    modelRates?: ModelRateBook | undefined;
   }>;
   repositories: ReadonlyArray<{
     id: string;
