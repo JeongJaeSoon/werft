@@ -94,7 +94,10 @@ beforeAll(async () => {
     hostname: "127.0.0.1",
     port: 0,
     async fetch(request) {
-      const body = (await request.json()) as Asked;
+      const body = (await request.json()) as Asked & { mark?: true };
+      // A listed destination's turn is marked before it opens; these tests
+      // are of the line written once it stands (listed-mark.test.ts).
+      if (body.mark === true) return Response.json({ decision: "allow" });
       authority.asked.push(body);
       const served = body.who === true ? authority.who() : authority.forward();
       if (served.afterMs !== undefined) await Bun.sleep(served.afterMs);
