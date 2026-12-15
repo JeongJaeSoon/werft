@@ -37,13 +37,21 @@ import {
 } from "@werft-ai/db";
 import { makeFixtureRelease, TEST_MODEL } from "@werft-ai/db/testing/spec-pins";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
-import type { SecretStore, SessionService } from "@werft-ai/platform";
+import type {
+  AgentRecord,
+  Caller,
+  SecretStore,
+  SessionService,
+} from "@werft-ai/platform";
 import { eq, sql } from "drizzle-orm";
 import {
   type SlackInteractionsStageDeps,
   wireSlackInteractions,
 } from "../wiring/slack-api.ts";
-import { slackReplyProposalStarter } from "../wiring/slack-proposal-start.ts";
+import {
+  consoleTaskProposalStart,
+  slackReplyProposalStarter,
+} from "../wiring/slack-proposal-start.ts";
 
 const TEAM = "T0PRESS";
 const CHANNEL = "C0PRESS";
@@ -169,7 +177,13 @@ export async function proposalPressStage(db: Database) {
       })}::jsonb, ${`task_proposal:${turnId}`}, ${turnId}::uuid, 'sent',
       ${cardTs})`);
 
-  async function member(): Promise<{ userId: string; slackUserId: string }> {
+  /**
+   * `link` is the member's Slack link: in the proposal's team and active
+   * unless it says otherwise, none when null.
+   */
+  async function member(
+    link: { team?: string; status?: "active" | "stale" } | null = {},
+  ): Promise<{ userId: string; slackUserId: string }> {
     const userId = randomUUID();
     await db.insert(users).values({
       id: userId,
@@ -181,13 +195,15 @@ export async function proposalPressStage(db: Database) {
       .insert(memberships)
       .values({ workspaceId, userId, role: "member" });
     const slackUserId = `U${randomUUID().slice(0, 8).toUpperCase()}`;
+    if (link === null) return { userId, slackUserId };
     await db.insert(linkedAccounts).values({
       id: randomUUID(),
       workspaceId,
       userId,
       provider: "slack",
-      externalTenant: TEAM,
+      externalTenant: link.team ?? TEAM,
       externalUserId: slackUserId,
+      status: link.status ?? "active",
       verifiedVia: "slack_oidc",
       verifiedAt: new Date(),
     });
@@ -227,6 +243,8 @@ export function wiredProposalPresses(
   const created: { caller: unknown; input: unknown; sessionId: string }[] = [];
   const byKey = new Map<string, string>();
   const ephemerals: { userId: string; text: string }[] = [];
+  /** Slack's answer to an ephemeral line while set, as to a non-member. */
+  let ephemeralRefusal: Error | null = null;
   const asked: AuthorizationRequest[] = [];
   /** The thread's posts as Slack gives them now. */
   const thread: { ts: string; user?: string; text: string }[] = [];
@@ -304,6 +322,7 @@ export function wiredProposalPresses(
         _token: string,
         message: { userId: string; text: string },
       ) => {
+        if (ephemeralRefusal !== null) throw ephemeralRefusal;
         ephemerals.push({ userId: message.userId, text: message.text });
         return { ok: true };
       },
@@ -432,16 +451,46 @@ export function wiredProposalPresses(
       reply: { ts: REPLY_TS, body },
     });
 
+  const consoleStart = consoleTaskProposalStart({
+    ...deps,
+    links: createPostgresLinkedAccountStore(db),
+    agentStore: {
+      get: async (workspaceId: string, agentId: string) =>
+        workspaceId === stage.workspaceId && agentId === stage.agentId
+          ? ({ id: agentId } as unknown as AgentRecord)
+          : null,
+    },
+  });
+  /** `userId`'s press of [Start] in the console, signed in to its workspace. */
+  const web = (userId: string, proposalId: string = stage.proposalId) =>
+    consoleStart.startTaskProposal(
+      {
+        ownerId: stage.workspaceId,
+        actor: { userId, workspaceId: stage.workspaceId },
+        subject: { actor_user_id: userId },
+        requestId: randomUUID(),
+      } as unknown as Caller,
+      stage.agentId,
+      proposalId as TaskProposalId,
+    );
+
   return {
     press,
     reply,
+    web,
     results,
     created,
     ephemerals,
     asked,
     thread,
+    /** The warnings logged, in order. */
+    warnings: () => sink.records.filter((record) => record.level === "warn"),
     refuseNextSession: (error: Error) => {
       refuseNext = error;
+    },
+    /** Slack refuses every ephemeral line from now on, with `error`. */
+    refuseEphemerals: (error: Error) => {
+      ephemeralRefusal = error;
     },
   };
 }

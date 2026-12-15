@@ -1,10 +1,12 @@
-import { queryOptions, useQuery } from "@tanstack/react-query";
+import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link as RouterLink } from "@tanstack/react-router";
-import { type ApiClient, unwrap } from "@werft-ai/client";
+import { type ApiClient, isApiError, unwrap } from "@werft-ai/client";
 import type {
   ConversationProposalEffect,
   ConversationTurnBodyState,
   ReadConversationTurnResponse,
+  StartTaskProposalResponse,
+  TaskProposalStartResult,
   TaskProposalState,
   TaskProposalView,
 } from "@werft-ai/contracts";
@@ -25,10 +27,15 @@ import {
   TableTime,
   Text,
 } from "@werft-ai/ui";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { scopedKey } from "../../api/queries.ts";
 import { LoadFailure } from "../../components/load-failure.tsx";
-import { type MessageKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
+import {
+  errorKey,
+  type MessageKey,
+  type Translate,
+  useI18n,
+} from "../../i18n/i18n.tsx";
 
 const BODY_STATE_LABEL = {
   withheld: "agent.conversations.withheld",
@@ -170,7 +177,7 @@ export function TurnDetailDialog({
         ) : turn.error ? (
           <LoadFailure error={turn.error} onRetry={() => void turn.refetch()} />
         ) : (
-          <TurnBody read={turn.data} />
+          <TurnBody read={turn.data} agentId={agentId} />
         )}
         <DialogFooter>
           <DialogClose asChild>
@@ -208,7 +215,97 @@ function Missing({ state }: { readonly state: ConversationTurnBodyState }) {
   );
 }
 
-function TurnBody({ read }: { readonly read: ReadConversationTurnResponse }) {
+const START_RESULT_LABEL = {
+  started: "agent.conversations.proposal.start.started",
+  already_started: "agent.conversations.proposal.start.already_started",
+  expired: "agent.conversations.proposal.start.expired",
+  refused: "agent.conversations.proposal.start.refused",
+  unavailable: "agent.conversations.proposal.start.unavailable",
+} as const satisfies Record<TaskProposalStartResult, MessageKey>;
+
+/**
+ * A proposal's [Start], pressed here as the person's linked Slack account
+ * presses it in its thread; what it came to stays shown once the turn is read
+ * again with the proposal started.
+ */
+function ProposalStart({
+  agentId,
+  proposalId,
+  open,
+}: {
+  readonly agentId: string;
+  readonly proposalId: string;
+  readonly open: boolean;
+}) {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const queryClient = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState<StartTaskProposalResponse | null>(null);
+  const [failed, setFailed] = useState<MessageKey | null>(null);
+  const start = async () => {
+    setBusy(true);
+    setSaid(null);
+    setFailed(null);
+    try {
+      setSaid(
+        await unwrap(
+          client.POST("/v1/agents/{id}/task-proposals/{proposal_id}/start", {
+            params: { path: { id: agentId, proposal_id: proposalId } },
+          }),
+        ),
+      );
+    } catch (error) {
+      setFailed(isApiError(error) ? errorKey(error.code) : "error.UNKNOWN");
+    } finally {
+      setBusy(false);
+    }
+    await queryClient.invalidateQueries({
+      queryKey: scopedKey(client, "agent-conversation-turn", agentId),
+    });
+  };
+  return (
+    <div className="flex min-w-0 flex-col items-start gap-1">
+      {open ? (
+        <Button
+          type="button"
+          size="sm"
+          disabled={busy}
+          onClick={() => void start()}
+        >
+          {t("agent.conversations.proposal.start")}
+        </Button>
+      ) : null}
+      {said?.reason === "unlinked" ? (
+        <Text variant="sub" role="status">
+          {t("agent.conversations.proposal.start.unlinked")}{" "}
+          <Link asChild underline="always">
+            <RouterLink to="/settings/linked-accounts">
+              {t("dm.composer.slackLink")}
+            </RouterLink>
+          </Link>
+        </Text>
+      ) : said ? (
+        <Text variant="sub" role="status">
+          {t(START_RESULT_LABEL[said.result])}
+        </Text>
+      ) : null}
+      {failed ? (
+        <Text variant="sub" role="alert">
+          {t(failed)}
+        </Text>
+      ) : null}
+    </div>
+  );
+}
+
+function TurnBody({
+  read,
+  agentId,
+}: {
+  readonly read: ReadConversationTurnResponse;
+  readonly agentId: string;
+}) {
   const { t, locale } = useI18n();
   const { turn, messages, answer } = read;
   const slackOnly = read.slack_only ?? null;
@@ -287,6 +384,13 @@ function TurnBody({ read }: { readonly read: ReadConversationTurnResponse }) {
       {proposal ? (
         <Part title={t("agent.conversations.detail.proposal")}>
           <Text variant="sub">{proposalStatus(t, proposal)}</Text>
+          {proposal.id && !turn.withheld ? (
+            <ProposalStart
+              agentId={agentId}
+              proposalId={proposal.id}
+              open={proposal.state === "open"}
+            />
+          ) : null}
         </Part>
       ) : null}
       {answer && !turn.withheld ? (
