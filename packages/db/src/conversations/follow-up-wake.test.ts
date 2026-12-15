@@ -45,6 +45,7 @@ import {
   endUnstartedAgentTurns,
   stopChannelConversationTurns,
 } from "./channel-turn-stops.ts";
+import { createPostgresConversationStore } from "./conversation-store.ts";
 import { dropFollowUpsOfAgent } from "./follow-up-wake.ts";
 import { createPostgresFollowUpStore } from "./follow-ups.ts";
 import { createPostgresMentionTurnStatuses } from "./mention-turn-statuses.ts";
@@ -84,10 +85,19 @@ describe("waking a due follow-up", () => {
       topic?: ConversationTopicId;
       arming?: "decided" | "running" | "no_decision" | "voided_by_delete";
       agoMs?: number;
+      /** The topic's conversation, when it is not the world's channel. */
+      conversationId?: FollowUpWorld["conversationId"];
     } = {},
   ): Promise<FollowUpRecord> {
     const topic = options.topic ?? topicId;
-    const turnId = await followUpTurn(db, world, topic);
+    const turnId = await followUpTurn(
+      db,
+      {
+        ...world,
+        conversationId: options.conversationId ?? world.conversationId,
+      },
+      topic,
+    );
     await client.query(
       "UPDATE conversation_turns SET sources = $2::jsonb WHERE id = $1",
       [
@@ -372,6 +382,37 @@ describe("waking a due follow-up", () => {
           ? place.bindingId
           : place.installationId,
     ]);
+    expect(await wake(followUp)).toEqual(dropped("channel_unreachable"));
+    expect(await rowOf(followUp.id)).toEqual(droppedRow("channel_unreachable"));
+    expect(await ownTurns()).toEqual([]);
+  });
+
+  test("a follow-up in a one-to-one conversation is never woken: channel_unreachable", async () => {
+    const person = randomUUID();
+    await client.query(
+      "INSERT INTO users (id, email, display_name) VALUES ($1, $2, 'person')",
+      [person, `${person}@example.invalid`],
+    );
+    await client.query(
+      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'member')",
+      [world.workspaceId, person],
+    );
+    const dm = await createPostgresConversationStore(
+      db,
+    ).findOrCreateConversation({
+      kind: "dm",
+      workspaceId: world.workspaceId,
+      agentId: world.agentId,
+      personUserId: person,
+    });
+    const dmTopic = randomUUID() as ConversationTopicId;
+    await client.query(
+      `INSERT INTO conversation_topics (id, workspace_id, agent_id,
+         conversation_id, conversation_kind)
+       VALUES ($1, $2, $3, $4, 'dm')`,
+      [dmTopic, world.workspaceId, world.agentId, dm.id],
+    );
+    const followUp = await due({ topic: dmTopic, conversationId: dm.id });
     expect(await wake(followUp)).toEqual(dropped("channel_unreachable"));
     expect(await rowOf(followUp.id)).toEqual(droppedRow("channel_unreachable"));
     expect(await ownTurns()).toEqual([]);

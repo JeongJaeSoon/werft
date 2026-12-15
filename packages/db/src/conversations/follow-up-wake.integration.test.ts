@@ -434,6 +434,44 @@ integration("waking follow-ups beside other writes on PostgreSQL", () => {
     }
   });
 
+  test("people cancelling at once from the console a follow-up whose turn waits in the line: the try is ended once and never handed out, with one receipt", async () => {
+    const { followUp, topicId, turnId } = await wokenInLine();
+    const cancels = await Promise.all(
+      Array.from({ length: PASSES }, () =>
+        store().cancelAudited(
+          { workspaceId: world.workspaceId, id: followUp.id, userId: null },
+          {
+            principal: { ownerId: world.workspaceId },
+            receiptId: randomUUID(),
+          },
+        ),
+      ),
+    );
+    expect(cancels.filter((cancel) => cancel?.receiptId != null)).toHaveLength(
+      1,
+    );
+    expect(cancels.map((cancel) => cancel?.followUp.state)).toEqual(
+      Array(PASSES).fill("cancelled"),
+    );
+    expect(await tryOf(turnId)).toEqual([STOPPED_TRY]);
+    expect(await take()).toBeNull();
+    const receipts = rowsOf<{ count: string }>(
+      await db.execute(sql`
+        SELECT count(*)::text AS count FROM receipts
+        WHERE operation = 'cancel_follow_up'
+          AND result->>'follow_up_id' = ${followUp.id}`),
+    );
+    expect(receipts).toEqual([{ count: "1" }]);
+    expect(await followUps(topicId)).toEqual([
+      {
+        state: "cancelled",
+        end_reason: "cancelled_by_person",
+        note: null,
+        woken_turn_id: turnId,
+      },
+    ]);
+  });
+
   test("a set by another turn replaces a follow-up whose woken turn waits in the line: that try is ended once and never handed out, its old note not run on, and the new one alone is pending", async () => {
     const { followUp, topicId, turnId } = await wokenInLine();
     const setter = await followUpTurn(db, world, topicId);
