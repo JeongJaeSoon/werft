@@ -437,13 +437,16 @@ describe("the mark of a destination on the proxy's own lists", () => {
     expect(await mark()).toBe("allow");
   });
 
-  test("a dead token and a token held elsewhere mark no one and are let through as the lists say", async () => {
+  test("a dead token is refused as stale on a listed destination and marks no one", async () => {
     const dead = service({ outcome: "invalid_token" });
     expect([await dead.mark(), dead.calls, dead.marks]).toEqual([
-      "allow",
+      "stale",
       ["find"],
       [],
     ]);
+  });
+
+  test("a token held elsewhere marks no one and is let through as the lists say", async () => {
     for (const bindFinding of [
       { outcome: "moved", first: address("10.0.3.2") },
       { outcome: "gone" },

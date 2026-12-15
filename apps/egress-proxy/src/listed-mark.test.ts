@@ -90,6 +90,22 @@ describe("the mark of a destination on the proxy's own lists", () => {
     ]);
   });
 
+  test("a private list destination is marked before it is dialled, and opens nothing when the mark is unread", async () => {
+    const PRIVATE_LISTED: EgressDecision = {
+      allowed: true,
+      addresses: ["10.0.0.8"],
+      scope: "private",
+    };
+    const tunnel = { ...request, host: "db.internal", port: 5432 };
+    const { asked, markListed } = marking(async () => "unread");
+    expect(
+      await markListed(tunnel, PRIVATE_LISTED, "10.0.3.2", () => 1_000),
+    ).toEqual(UNREAD);
+    expect(asked).toEqual([
+      { token, host: "db.internal", port: 5432, client: "10.0.3.2" },
+    ]);
+  });
+
   test("a destination the lists refused is not this module's to ask about", async () => {
     const { asked, markListed } = marking(async () => "unread");
     const refused: EgressDecision = {

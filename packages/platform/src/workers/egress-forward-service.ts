@@ -244,10 +244,11 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
     /**
      * A destination on the proxy's own lists, which it opens without asking
      * `answer`: the attempt's open turn is marked before it is dialled. The
-     * lists' allow stands for a dead token and for one held elsewhere, which
-     * mark no one's turn; an attempt fenced out of its session is `stale`, as
-     * `answer` refuses it, for it may run on past its turn's end. A mark that
-     * cannot be written throws.
+     * lists' allow stands for a token held elsewhere, which marks no one's
+     * turn. A dead token (revoked or expired) and an attempt fenced out of
+     * its session are `stale`, as `answer` refuses them: a worker cut off from
+     * its session may run on past its turn's end, and a dead token is no
+     * attempt's. A mark that cannot be written throws.
      */
     async mark(question: {
       tokenHash: Uint8Array;
@@ -262,8 +263,9 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
         port,
         entryRules: false,
       });
-      if (found.outcome === "invalid_token") return "allow";
-      if (found.outcome === "stale") return "stale";
+      if (found.outcome === "invalid_token" || found.outcome === "stale") {
+        return "stale";
+      }
       const bound = await deps.binding.bind({ tokenHash, client });
       if (bound.outcome !== "held") return "allow";
       const whose = await deps.read.identity({ tokenHash });

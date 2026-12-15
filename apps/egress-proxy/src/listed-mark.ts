@@ -18,7 +18,8 @@ import {
  * Only the worker gateway is not asked about, and a request without a token
  * names no attempt. A mark that cannot be written opens nothing, an older
  * API's refusal of the question among them; an attempt fenced out of its
- * session is refused as a destination off the lists would be.
+ * session, or a token revoked or expired, is refused as a destination off the
+ * lists would be.
  */
 export type ListedMark = (
   request: UnlistedRequest,
