@@ -207,7 +207,8 @@ Helm migrate는 rollout보다 먼저 실행되며, worker 이미지 변경은 �
 | egress proxy 주소·credential 포트 | stale 판정 후 현재 turn 종료까지 drain(turn 시간 + `5`분 기한) | 마지막 checkpoint에서 새 Pod가 재개(기한 초과 turn은 `worker_gone`) |
 | 기타 격리 stamp(리전·용량·ServiceAccount 등) | stale 판정 후 기한 없이 현재 turn 종료까지 drain | 마지막 checkpoint에서 재개(격리 계약 버전 상승 시 `5`분 기한 적용) |
 | turn 시간·provider 재시도(실행 설정) | launch 고정값으로 현재 turn 완료 후 종료 | 다음 launch부터 새 실행 설정 값 적용 |
-| 노드 교체·Kubernetes 업그레이드 | Pod 소멸(SIGTERM drain 또는 lease 만료 회수) | 마지막 checkpoint에서 재개(진행 중 turn은 `worker_gone`, 누락 시 `CONTEXT_GAP`) |
+| 노드 교체·Kubernetes 업그레이드의 노드 비우기(`kubectl drain`), cluster autoscaler·Karpenter 축소 | 내보내지 않는다. chart의 worker PodDisruptionBudget이 축출을 거절하고, Pod의 `cluster-autoscaler.kubernetes.io/safe-to-evict: "false"`·`karpenter.sh/do-not-disrupt: "true"`가 그 노드를 축소 대상에서 뺀다. drain은 그 노드의 worker가 스스로 내려갈 때까지(쉬는 worker는 쉬는 시간이 지나면) 기다린다 | 끊기지 않는다. 기다림에 기한을 둔 관리형 노드 업그레이드가 기한 뒤 강제로 내보내면 아래 줄과 같다 |
+| 노드 고장·spot 회수·Pod 삭제 등 강제 종료 | Pod 소멸(SIGTERM drain 또는 lease 만료 회수) | 마지막 checkpoint에서 재개(진행 중 turn은 `worker_gone`, 누락 시 `CONTEXT_GAP`) |
 | checkpoint bucket(`config.checkpoints.bucket`) | stale로 교체 | 자동 이어지지 않음(미수거 checkpoint가 있는 동안 bucket 변경 금지) |
 
 세부 원리(지원 창·rolling update·checkpoint 복원 계약)는 [단일 서버 업그레이드의 업그레이드 호환성](/run-server/self-hosting/upgrade-compose#업그레이드-호환성), drain 규칙은 [실행 격리](/run-server/self-hosting/explanation/isolation#계약이-오를-때-claim된-worker의-drain), 비워진 bucket 기동 거부는 [체크포인트 버킷 준비](/run-server/self-hosting/prepare-storage#비워진-bucket) 및 [백업과 복원](/run-server/self-hosting/backup-and-restore#kubernetes-설치)을 본다.

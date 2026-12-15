@@ -210,6 +210,36 @@ function check(
     }
   }
 
+  // Worker Pods have no controller, so the budget takes only a whole-number
+  // minAvailable; one at the int32 top allows no eviction at all.
+  const budgets = manifests.filter((m) => m.kind === "PodDisruptionBudget");
+  if (budgets.length !== (scheduler ? 1 : 0)) {
+    errors.push(
+      `${label}: expected ${scheduler ? 1 : 0} PodDisruptionBudget, got ${budgets.length}`,
+    );
+  }
+  for (const budget of budgets) {
+    const selector = budget.spec.selector?.matchLabels ?? {};
+    const want = {
+      ...WORKER_LABELS,
+      "werft.installation": selector["werft.installation"],
+    };
+    if (
+      !selector["werft.installation"] ||
+      JSON.stringify(Object.entries(selector).sort()) !==
+        JSON.stringify(Object.entries(want).sort()) ||
+      budget.spec.selector.matchExpressions !== undefined
+    ) {
+      fail(budget, `selector ${JSON.stringify(budget.spec.selector)}`);
+    }
+    if (
+      budget.spec.minAvailable !== 2147483647 ||
+      budget.spec.maxUnavailable !== undefined
+    ) {
+      fail(budget, "must allow no worker eviction (minAvailable 2147483647)");
+    }
+  }
+
   const workerPolicy = manifests.find(
     (m) =>
       m.kind === "NetworkPolicy" &&

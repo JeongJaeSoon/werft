@@ -334,6 +334,38 @@ describe("worker Pod", () => {
       "werft.isolation-network": isolationNetworkOf(config, PROXY_ADDRESS),
       "werft.launch-spec": "f".repeat(64),
       "werft.operation-id": "op-1",
+      "cluster-autoscaler.kubernetes.io/safe-to-evict": "false",
+      "karpenter.sh/do-not-disrupt": "true",
+    });
+  });
+
+  test("keeps Cluster Autoscaler and Karpenter off its node and gathers with this installation's workers", () => {
+    expect(
+      pod.metadata.annotations[
+        "cluster-autoscaler.kubernetes.io/safe-to-evict"
+      ],
+    ).toBe("false");
+    expect(pod.metadata.annotations["karpenter.sh/do-not-disrupt"]).toBe(
+      "true",
+    );
+    expect(pod.spec.affinity).toEqual({
+      podAffinity: {
+        preferredDuringSchedulingIgnoredDuringExecution: [
+          {
+            podAffinityTerm: {
+              labelSelector: {
+                matchLabels: {
+                  "app.kubernetes.io/component": "worker",
+                  "app.kubernetes.io/part-of": "werft",
+                  "werft.installation": "prod",
+                },
+              },
+              topologyKey: "kubernetes.io/hostname",
+            },
+            weight: 100,
+          },
+        ],
+      },
     });
   });
 
