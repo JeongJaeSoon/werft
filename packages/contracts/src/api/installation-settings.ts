@@ -111,17 +111,56 @@ const credentialValue = z.string().min(1).max(8192);
 
 export const MODEL_BILLING_VALUES = ["per_token", "none"] as const;
 
+/** The dearest rate an operator may type, in USD per million tokens: a typo guard. */
+export const MODEL_RATE_MAX_USD_PER_MTOK = 10_000;
+export const MODEL_RATE_DECIMALS = 6;
+const MODEL_RATE_MESSAGE = `must be a decimal string from 0 to ${MODEL_RATE_MAX_USD_PER_MTOK} with at most ${MODEL_RATE_DECIMALS} decimal places`;
+
+/**
+ * USD per million tokens as a decimal string, never a JSON number: what the
+ * operator typed is what is stored and shown. `0` is taken, a rate the
+ * operator means to charge nothing.
+ */
+export const usdPerMtokSchema = z
+  .string()
+  .regex(
+    new RegExp(`^(0|[1-9][0-9]{0,4})(\\.[0-9]{1,${MODEL_RATE_DECIMALS}})?$`),
+    { message: MODEL_RATE_MESSAGE, abort: true },
+  )
+  .refine(
+    (value) => Number(value) <= MODEL_RATE_MAX_USD_PER_MTOK,
+    MODEL_RATE_MESSAGE,
+  )
+  .brand<"UsdPerMtok">();
+
+/**
+ * An operator's rates for a model no price table names. A cache part left
+ * out is charged from `input`, as the LiteLLM snapshot's empty parts are.
+ */
+export const modelRatesSchema = z
+  .object({
+    input: usdPerMtokSchema,
+    output: usdPerMtokSchema,
+    cache_read: usdPerMtokSchema.optional(),
+    cache_write: usdPerMtokSchema.optional(),
+    /** A cache write kept past the short lifetime (Claude 1h, OpenAI 12h). */
+    cache_write_long: usdPerMtokSchema.optional(),
+  })
+  .strict();
+
 /**
  * How one model of a connection is charged and why: `table` or `litellm`
  * price it; `private_unlisted` none does, and the endpoint is inside the
  * operator's network, so it costs nothing; `unpriced` none does on a public
  * endpoint, which no metered session calls; `admin` an operator set it, who
  * and when beside; `admin_carried` the connection was made `billing: none`.
+ * `rates` are the operator's own for the model, absent when none are set.
  */
 export const settingsModelBillingSchema = z
   .object({
     model: z.string().min(1),
     billing: z.enum(MODEL_BILLING_VALUES),
+    rates: modelRatesSchema.optional(),
     basis: z.enum([
       "table",
       "litellm",
@@ -206,12 +245,14 @@ export const setConnectionModelsRequestSchema = z
 /**
  * POST /v1/installation/settings/connections/{id}/model-billing: one model's charge.
  * `none` only inside the operator's network; `per_token` only for a model
- * the price tables price.
+ * the price tables price or with `rates`, which only a model no table
+ * names takes.
  */
 export const setConnectionModelBillingRequestSchema = z
   .object({
     model: z.string().trim().min(1).max(128),
     billing: z.enum(MODEL_BILLING_VALUES),
+    rates: modelRatesSchema.optional(),
   })
   .strict();
 
@@ -298,3 +339,5 @@ export type SetConnectionModelBillingRequest = z.infer<
   typeof setConnectionModelBillingRequestSchema
 >;
 export type SettingsModelBilling = z.infer<typeof settingsModelBillingSchema>;
+export type UsdPerMtok = z.infer<typeof usdPerMtokSchema>;
+export type ModelRates = z.infer<typeof modelRatesSchema>;
