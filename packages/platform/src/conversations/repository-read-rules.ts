@@ -1,9 +1,9 @@
 import {
   CONVERSATION_READ_TOOL_RESULT_MAX_BYTES,
-  type ConversationRepositoryReadRefusal,
   type ConversationTurnRequesterKind,
   type SlackChannelSharing,
 } from "@werft-ai/contracts";
+import type { ConversationRepositoryReadRefusal } from "@werft-ai/contracts/repository-reads";
 import { READ_TOOL_DATA_NOTE } from "./conversation-read-tools.ts";
 
 // The pure rules of an agent's repository reads: where a turn may read at
