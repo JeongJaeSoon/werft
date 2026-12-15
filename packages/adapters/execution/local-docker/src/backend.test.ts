@@ -961,20 +961,27 @@ test("hands the worker the installation's turn and retry limits when they are se
   ]);
 });
 
-test("hands the worker the operator's idle lifetime when it is set", () => {
-  const intent = intentFor();
+test("hands the worker the idle time its launch carries, not the scheduler's own variable", () => {
   const base = configFor("unix:///fake.sock");
-  const without = workerEnvironmentFor(base, intent, "nonce-abc");
-  expect(without.some((entry) => entry.startsWith(ENV.idleTimeout))).toBe(
-    false,
-  );
-  expect(
-    workerEnvironmentFor(
-      { ...base, idleTimeoutSeconds: 600 },
-      intent,
+  const before = process.env.WORKER_IDLE_TIMEOUT_SEC;
+  process.env.WORKER_IDLE_TIMEOUT_SEC = "90";
+  try {
+    const without = workerEnvironmentFor(base, intentFor(), "nonce-abc");
+    expect(
+      without.filter((entry) => entry.startsWith(ENV.idleTimeout)),
+    ).toEqual([]);
+    const carried = workerEnvironmentFor(
+      base,
+      { ...intentFor(), idleTimeoutSeconds: 600 },
       "nonce-abc",
-    ),
-  ).toContain("WORKER_IDLE_TIMEOUT_SEC=600");
+    );
+    expect(
+      carried.filter((entry) => entry.startsWith(ENV.idleTimeout)),
+    ).toEqual(["WORKER_IDLE_TIMEOUT_SEC=600"]);
+  } finally {
+    if (before === undefined) delete process.env.WORKER_IDLE_TIMEOUT_SEC;
+    else process.env.WORKER_IDLE_TIMEOUT_SEC = before;
+  }
 });
 
 test("hands the worker no OTEL_* key even when the scheduler's own environment has them", () => {
@@ -1099,6 +1106,24 @@ test("starts the worker with the limits its launch was reserved with", () => {
 });
 
 describe("LocalDockerBackend.ensureExecution", () => {
+  test("starts the worker with the idle time its launch carries, and keeps a running one started with another", async () => {
+    const intent = { ...intentFor(), idleTimeoutSeconds: 600 };
+    const created = await backend.ensureExecution(intent);
+    const container = docker.containers.get(containerNameFor(intent, "test-a"));
+    expect(container?.body.Env).toContain("WORKER_IDLE_TIMEOUT_SEC=600");
+
+    const again = await backend.ensureExecution({
+      ...intent,
+      idleTimeoutSeconds: 900,
+    });
+
+    expect(again.created).toBe(false);
+    expect(again.providerRef).toBe(created.providerRef);
+    expect(
+      docker.containers.get(containerNameFor(intent, "test-a"))?.body.Env,
+    ).toContain("WORKER_IDLE_TIMEOUT_SEC=600");
+  });
+
   test("creates and starts a container whose config matches the isolation contract", async () => {
     const intent = intentFor();
     const result = await backend.ensureExecution(intent);

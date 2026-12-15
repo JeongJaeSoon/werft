@@ -44,6 +44,7 @@ const CONFIG: InstallationConfig = {
   workspace_enforce: unsaved("warn" as const),
   max_turn_seconds: unsaved(3600),
   provider_max_retries: unsaved(2),
+  worker_idle_sec: unsaved(1800),
   session_archive_after_days: unsaved(180),
   session_archive_dry_run: unsaved(true),
   checkpoint_gc_dry_run: unsaved(false),

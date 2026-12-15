@@ -47,6 +47,7 @@ const DEFAULTS: InstallationConfig = {
   workspace_enforce: entry("warn" as const),
   max_turn_seconds: entry(3600),
   provider_max_retries: entry(2),
+  worker_idle_sec: entry(1800),
   session_archive_after_days: entry(180),
   session_archive_dry_run: entry(true),
   session_cleanup_after_days: entry(0),
@@ -418,6 +419,66 @@ describe("설정 › 실행 설정의 작업자 한도", () => {
     expect(status).toContain("값을 저장할 때까지 새 작업자를 띄우지 않습니다.");
     const retries = await sectionOf("모델 요청 재시도");
     expect(within(retries).queryByRole("status") === null).toBe(true);
+  });
+
+  test("쉬는 작업자 대기 시간은 다음에 뜨는 작업자부터라고 알리고, 60부터 7200까지만 그 키만 보내 저장한다", async () => {
+    let current = DEFAULTS;
+    const { api } = renderAt(PAGE, {
+      ...routes(() => current),
+      [`PATCH ${API}`]: async (request) => {
+        const body = (await request.json()) as { worker_idle_sec?: number };
+        if (body.worker_idle_sec !== undefined) {
+          current = {
+            ...current,
+            worker_idle_sec: {
+              ...entry(body.worker_idle_sec, true),
+              default: 1800,
+            },
+          };
+        }
+        return json(200, { ...current, receipt_id: RECEIPT });
+      },
+    });
+    const user = await setupUser();
+    const idle = await sectionOf("쉬는 작업자");
+    const idleField = () => field(idle, "쉬는 작업자 대기 시간 (초)");
+    await waitFor(() => expect(idleField().value).toBe("1800"));
+    expect(idle.textContent).toContain(
+      "저장하면 다음에 뜨는 작업자부터 적용됩니다.",
+    );
+    for (const refused of ["59", "7201"]) {
+      await user.clear(idleField());
+      await user.type(idleField(), refused);
+      await user.click(saveButton());
+      await waitFor(() =>
+        expect(idle.textContent).toContain(
+          "60부터 7,200까지의 정수(초)를 적으세요.",
+        ),
+      );
+    }
+    await user.clear(idleField());
+    await user.type(idleField(), "600");
+    await user.click(saveButton());
+    await screen.findByText("쉬는 작업자 대기 시간을 저장했습니다.");
+    expect(
+      api.calls
+        .filter((call) => call.method === "PATCH")
+        .map((call) => call.body),
+    ).toEqual([{ worker_idle_sec: 600 }]);
+  });
+
+  test("막힌 쉬는 작업자 대기 시간은 옮겨 오지 못한 변수 이름을 알린다", async () => {
+    renderAt(
+      PAGE,
+      routes(() => ({
+        ...DEFAULTS,
+        worker_idle_sec: entry(1800, false, true),
+      })),
+    );
+    const area = await sectionOf("쉬는 작업자");
+    const status = within(area).getByRole("status").textContent ?? "";
+    expect(status).toContain("WORKER_IDLE_TIMEOUT_SEC");
+    expect(status).toContain("값을 저장할 때까지 새 작업자를 띄우지 않습니다.");
   });
 });
 

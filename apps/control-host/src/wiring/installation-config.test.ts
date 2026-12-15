@@ -92,6 +92,7 @@ describe("carryInstallationConfig", () => {
         RECONCILER_DRY_RUN: "1",
         SLACK_ROLE_CLOSE_LINKS: "false",
         EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: "0",
+        WORKER_IDLE_TIMEOUT_SEC: "600",
       },
       memory.store,
     );
@@ -108,6 +109,7 @@ describe("carryInstallationConfig", () => {
       reconciler_dry_run: true,
       slack_close_links: false,
       workspace_gc_min_age_sec: 0,
+      worker_idle_sec: 600,
     });
   });
 
@@ -141,6 +143,19 @@ describe("carryInstallationConfig", () => {
       ),
     ).toEqual({ warnings: [IGNORED] });
     expect(memory.saved).toEqual({ pending_request_ttl_sec: 600 });
+  });
+
+  test("a saved worker idle time wins over the scheduler's old variable", async () => {
+    const memory = memoryStore({ worker_idle_sec: 900 });
+    expect(
+      await carryInstallationConfig(
+        { WORKER_IDLE_TIMEOUT_SEC: "600" },
+        memory.store,
+      ),
+    ).toEqual({
+      warnings: ["Ignored removed settings: WORKER_IDLE_TIMEOUT_SEC"],
+    });
+    expect(memory.saved).toEqual({ worker_idle_sec: 900 });
   });
 
   // What the earlier env parser took (`Number`), so an upgrade keeps it.
@@ -228,7 +243,7 @@ describe("carryInstallationConfig", () => {
     });
   });
 
-  test("an empty workspace TTL, GC age or switch is unset, as Compose's ${X:-default} made it", async () => {
+  test("an empty workspace TTL, GC age, switch or worker idle time is unset, as Compose's ${X:-default} made it", async () => {
     const memory = memoryStore();
     expect(
       await carryInstallationConfig(
@@ -239,6 +254,7 @@ describe("carryInstallationConfig", () => {
           CHECKPOINT_GC_DRY_RUN: "",
           RECONCILER_DRY_RUN: "",
           SLACK_ROLE_CLOSE_LINKS: "",
+          WORKER_IDLE_TIMEOUT_SEC: "",
         },
         memory.store,
       ),
@@ -278,6 +294,10 @@ describe("carryInstallationConfig", () => {
     ["RECONCILER_DRY_RUN", "reconciler_dry_run", " true"],
     ["SLACK_ROLE_CLOSE_LINKS", "slack_close_links", "enabled"],
     ["SLACK_ROLE_CLOSE_LINKS", "slack_close_links", "\t"],
+    ["WORKER_IDLE_TIMEOUT_SEC", "worker_idle_sec", "59"],
+    ["WORKER_IDLE_TIMEOUT_SEC", "worker_idle_sec", "7201"],
+    ["WORKER_IDLE_TIMEOUT_SEC", "worker_idle_sec", "90.5"],
+    ["WORKER_IDLE_TIMEOUT_SEC", "worker_idle_sec", "  "],
     // The proxy refused to start on an entry with no port.
     [
       "EGRESS_PACKAGES_REDIRECT_ALLOWLIST",

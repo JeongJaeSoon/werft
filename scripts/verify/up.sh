@@ -83,7 +83,8 @@ chmod 700 "$run"
 # do after three failed passes in a row; at most VERIFY_EXECUTION_NETWORK_LIMIT
 # worker networks on the daemon; idle workers that end after 120 seconds
 # unless WORKER_IDLE_TIMEOUT_SEC says otherwise (the reasons are in that
-# file).
+# file), which migrate carries into the console's setting on the stack's
+# empty database.
 # fake-messages gets a memory limit too: without one, a leak or a heavy load
 # lets it grow until the shared Docker VM's OOM killer picks it.
 umask 077
@@ -105,11 +106,13 @@ services:
     restart: "no"
     ports: !override
       - "127.0.0.1:${console_port}:3000"
+  migrate:
+    environment:
+      WORKER_IDLE_TIMEOUT_SEC: "${WORKER_IDLE_TIMEOUT_SEC:-120}"
   scheduler:
     restart: on-failure
     environment:
       EXECUTION_NETWORK_LIMIT: "${VERIFY_EXECUTION_NETWORK_LIMIT:-$default_network_limit}"
-      WORKER_IDLE_TIMEOUT_SEC: "${WORKER_IDLE_TIMEOUT_SEC:-120}"
   egress-proxy:
     restart: "no"
   conversation-runtime:

@@ -66,4 +66,5 @@ export type RestorePlanInput = ReturnType<typeof restorablePlan> & {
   alternateProfileSha256s?: readonly string[];
   sessionId: string;
   pointer: CheckpointPointer | null;
+  workspaceOnly?: true;
 };

@@ -159,8 +159,34 @@ Follow every section for a version newer than the deployed one. Each version's c
 <a id="모델-안내를-사람에게-바로-보내지-않는-릴리스" />
 <a id="성과-판정-연결과-되돌리기" />
 
-<a id="v0612-다음-판으로-올릴-때" />
-### Upgrading past `v0.6.12`
+<a id="v0613-다음-판으로-올릴-때" />
+### Upgrading past `v0.6.13`
+
+<a id="쉬는-작업자-대기-시간을-실행-설정으로-옮기는-릴리스" />
+#### Release that moves the idle worker time into Execution settings
+
+From this release, how long a worker with no input waits before it ends is set by the installation setting `worker_idle_sec` ("Idle worker" in the console's Execution settings, 60–7200 seconds, default 1800). migrate reads `WORKER_IDLE_TIMEOUT_SEC` once and carries it in only while nothing is saved. The scheduler reads the setting every pass and hands it to the workers it starts; it no longer reads `WORKER_IDLE_TIMEOUT_SEC`. A changed value applies from the next worker that starts. A running worker keeps the value it started with and is not stopped because the value changed. There is no migration.
+
+- **Nothing extra to do when upgrading.** The release's compose file passes `WORKER_IDLE_TIMEOUT_SEC` to migrate. An installation that runs migrate from its own Compose file adds `WORKER_IDLE_TIMEOUT_SEC: ${WORKER_IDLE_TIMEOUT_SEC:-}` to migrate's `environment`. Without it the default of 1800 seconds applies; add the line and run migrate again, or save the value in the console. On Kubernetes the chart passes the same name from `scheduler.extraEnv` or `config.limits`, or else `worker.idleTimeoutSeconds`, in that order, to the migrate Job.
+- After upgrading, `WORKER_IDLE_TIMEOUT_SEC was carried into Settings > Workspace > Execution settings and is no longer read; remove it` in the migrate log means it was carried. A value that is not a whole number from 60 to 7200 is not carried and blocks the key. While it is blocked the scheduler starts no new worker, so save a value in the console. Running workers keep going.
+- Helm `worker.idleTimeoutSeconds` is now empty by default, and the chart no longer checks its range (migrate does). A value set there still goes to the migrate Job and, for a rollback, to the scheduler.
+- **Keep the Compose scheduler line and the value in your values file.** This release's scheduler does not read them, but after a rollback the earlier scheduler does. Before rolling back, write a value changed in the console back into the env (Helm: `worker.idleTimeoutSeconds`).
+- **Upgrade the api before or with the web.** A new web still shows and saves the other execution settings when an older api answers without this key, but the Idle worker row appears only once the api is upgraded.
+
+<a id="시험-실행-스위치와-새-작업-공간-보호를-실행-설정으로-옮기는-릴리스" />
+#### Release that moves the dry run switches and new workspace protection into Execution settings
+
+From this release, four values are set by installation settings in the console's Execution settings: "Checkpoint cleanup dry run" `checkpoint_gc_dry_run` (default off), "Reconciler dry run" `reconciler_dry_run` (default off), "Slack thread links of closed sessions" `slack_close_links` (default on), and "New workspace protection" `workspace_gc_min_age_sec` (0–315360000 seconds, default 3600). migrate reads `CHECKPOINT_GC_DRY_RUN`, `RECONCILER_DRY_RUN`, `SLACK_ROLE_CLOSE_LINKS`, and `EXECUTION_WORKSPACE_GC_MIN_AGE_SEC` once and carries them in only while nothing is saved. Checkpoint GC reads its setting on each run, the reconciler and the slack role on each pass, and the scheduler on each reclaim; none reads the old env. There is no migration.
+
+- **A command that ran a dry run with `docker exec -e CHECKPOINT_GC_DRY_RUN=1 …` or `-e RECONCILER_DRY_RUN=true` now deletes and fixes for real.** Both take a `--dry-run` argument instead of the env (`checkpoint-gc.ts --dry-run`, `main.ts reconciler --once --dry-run`). The argument makes that run a dry run even with the setting off, and cannot turn an on setting off. Fix such scripts before upgrading.
+- **Nothing else to do when upgrading.** The release's compose file passes `CHECKPOINT_GC_DRY_RUN`, `SLACK_ROLE_CLOSE_LINKS`, and `EXECUTION_WORKSPACE_GC_MIN_AGE_SEC` to migrate. An installation that runs migrate from its own Compose file adds these three to migrate's `environment` in the form `CHECKPOINT_GC_DRY_RUN: ${CHECKPOINT_GC_DRY_RUN:-}`. Without them the defaults apply; add the lines and run migrate again, or save the values in the console. Compose never passed `RECONCILER_DRY_RUN` to the reconciler, so it does not pass it to migrate either; if an override file set it on the reconciler, turn it on in the console. On Kubernetes the chart takes new workspace protection from `scheduler.extraEnv`, `config.limits`, then `worker.workspace.gcMinAgeSec`, and the Slack thread links from `slack.extraEnv`, then `config.limits`, in that order; the reconciler dry run from `reconciler.extraEnv`, and the checkpoint cleanup dry run from `checkpointGc.dryRun`; and passes them to the migrate Job.
+- After upgrading, `<name> was carried into Settings > Workspace > Execution settings and is no longer read; remove it` in the migrate log means it was carried. A switch value other than `true`, `false`, `1`, or `0`, or a new workspace protection that is not a whole number from 0 to 315360000, is not carried and blocks the key. While it is blocked, checkpoint GC deletes nothing and exits 1, the reconciler skips its passes, the slack role closes no thread link, and the scheduler reclaims no workspace it finds in the listing. Save a value in the console.
+- Helm `checkpointGc.dryRun` and `worker.workspace.gcMinAgeSec` are now empty by default. A value set there still goes to the migrate Job and, for a rollback, to the CronJob and the scheduler.
+- **Keep the Compose role lines and the values in your values file.** This release's roles do not read them, but after a rollback the earlier roles do. Before rolling back, write a value changed in the console back into the env (Helm: the values).
+- **Upgrade the api before or with the web.** A new web still shows and saves the other execution settings when an older api answers without these keys, but the four rows appear only once the api is upgraded.
+
+<a id="v0613으로-올릴-때" />
+### Upgrading to `v0.6.13`
 
 <a id="안-쓰는-세션-정리를-켤-수-있는-릴리스" />
 #### The release that lets you turn on the unused session cleanup
@@ -190,18 +216,6 @@ From this release, the public destinations the packages route follows a registry
 - After upgrading, `EGRESS_PACKAGES_REDIRECT_ALLOWLIST was carried into Settings > Workspace > Execution settings and is no longer read; remove it` in the migrate log means it was carried. An entry that is not `host:port` is not carried and blocks the key. While it is blocked an empty list is sent and nothing is followed, so save a value in the console.
 - **The egress proxy may be upgraded before the api.** An older api sends no list, and the new proxy follows its own env list meanwhile. An older proxy does not read the list the api sends and follows its env list. Once everything is upgraded, remove `EGRESS_PACKAGES_REDIRECT_ALLOWLIST` (the Compose env, Helm `config.egress.packagesRedirectAllowlist`).
 - **Upgrade the api before or with the web.** A new web still shows and saves the other execution settings when an older api answers without this key, but the Package download hosts row appears only once the api is upgraded.
-
-<a id="시험-실행-스위치와-새-작업-공간-보호를-실행-설정으로-옮기는-릴리스" />
-#### Release that moves the dry run switches and new workspace protection into Execution settings
-
-From this release, four values are set by installation settings in the console's Execution settings: "Checkpoint cleanup dry run" `checkpoint_gc_dry_run` (default off), "Reconciler dry run" `reconciler_dry_run` (default off), "Slack thread links of closed sessions" `slack_close_links` (default on), and "New workspace protection" `workspace_gc_min_age_sec` (0–315360000 seconds, default 3600). migrate reads `CHECKPOINT_GC_DRY_RUN`, `RECONCILER_DRY_RUN`, `SLACK_ROLE_CLOSE_LINKS`, and `EXECUTION_WORKSPACE_GC_MIN_AGE_SEC` once and carries them in only while nothing is saved. Checkpoint GC reads its setting on each run, the reconciler and the slack role on each pass, and the scheduler on each reclaim; none reads the old env. There is no migration.
-
-- **A command that ran a dry run with `docker exec -e CHECKPOINT_GC_DRY_RUN=1 …` or `-e RECONCILER_DRY_RUN=true` now deletes and fixes for real.** Both take a `--dry-run` argument instead of the env (`checkpoint-gc.ts --dry-run`, `main.ts reconciler --once --dry-run`). The argument makes that run a dry run even with the setting off, and cannot turn an on setting off. Fix such scripts before upgrading.
-- **Nothing else to do when upgrading.** The release's compose file passes `CHECKPOINT_GC_DRY_RUN`, `SLACK_ROLE_CLOSE_LINKS`, and `EXECUTION_WORKSPACE_GC_MIN_AGE_SEC` to migrate. An installation that runs migrate from its own Compose file adds these three to migrate's `environment` in the form `CHECKPOINT_GC_DRY_RUN: ${CHECKPOINT_GC_DRY_RUN:-}`. Without them the defaults apply; add the lines and run migrate again, or save the values in the console. Compose never passed `RECONCILER_DRY_RUN` to the reconciler, so it does not pass it to migrate either; if an override file set it on the reconciler, turn it on in the console. On Kubernetes the chart takes new workspace protection from `scheduler.extraEnv`, `config.limits`, then `worker.workspace.gcMinAgeSec`, and the Slack thread links from `slack.extraEnv`, then `config.limits`, in that order; the reconciler dry run from `reconciler.extraEnv`, and the checkpoint cleanup dry run from `checkpointGc.dryRun`; and passes them to the migrate Job.
-- After upgrading, `<name> was carried into Settings > Workspace > Execution settings and is no longer read; remove it` in the migrate log means it was carried. A switch value other than `true`, `false`, `1`, or `0`, or a new workspace protection that is not a whole number from 0 to 315360000, is not carried and blocks the key. While it is blocked, checkpoint GC deletes nothing and exits 1, the reconciler skips its passes, the slack role closes no thread link, and the scheduler reclaims no workspace it finds in the listing. Save a value in the console.
-- Helm `checkpointGc.dryRun` and `worker.workspace.gcMinAgeSec` are now empty by default. A value set there still goes to the migrate Job and, for a rollback, to the CronJob and the scheduler.
-- **Keep the Compose role lines and the values in your values file.** This release's roles do not read them, but after a rollback the earlier roles do. Before rolling back, write a value changed in the console back into the env (Helm: the values).
-- **Upgrade the api before or with the web.** A new web still shows and saves the other execution settings when an older api answers without these keys, but the four rows appear only once the api is upgraded.
 
 <a id="시험-전용-설정을-운영-설치에서-거절하는-릴리스" />
 #### Release that refuses test-only settings on a production installation

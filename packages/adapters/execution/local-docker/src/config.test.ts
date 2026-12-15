@@ -28,7 +28,6 @@ describe("localDockerConfigFromEnv", () => {
         region: "ap-northeast-1",
       },
       requestTimeoutMs: 30_000,
-      idleTimeoutSeconds: 1800,
       stopTimeoutSeconds: 120,
       tmpfsSizeBytes: 256 * 1024 * 1024,
       user: "1000:1000",
@@ -43,6 +42,15 @@ describe("localDockerConfigFromEnv", () => {
       },
     });
   });
+
+  test.each(["600", "59", "soon"])(
+    "WORKER_IDLE_TIMEOUT_SEC=%j is not read: the scheduler takes the console's",
+    (value) => {
+      expect(
+        localDockerConfigFromEnv({ ...base, WORKER_IDLE_TIMEOUT_SEC: value }),
+      ).toEqual(localDockerConfigFromEnv(base));
+    },
+  );
 
   test("an install whose volumes carry other names points the two settings at them", () => {
     expect(

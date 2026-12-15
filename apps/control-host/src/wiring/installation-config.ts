@@ -91,6 +91,7 @@ const ONLY_EMPTY_IS_UNSET: ReadonlySet<InstallationConfigKey> = new Set([
   "workspace_stopped_ttl_sec",
   "workspace_paused_ttl_sec",
   "workspace_gc_min_age_sec",
+  "worker_idle_sec",
 ]);
 
 /** Unset as the earlier parser saw it. */

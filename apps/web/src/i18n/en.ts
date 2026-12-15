@@ -276,6 +276,11 @@ export const slackEn = {
   "slack.judgments.proposals":
     "Task proposals in the last {days} days: {count}",
   "slack.judgments.proposalResultCount": "{result} {count}",
+  "slack.judgments.shadowSpeak":
+    "Shadow judgments over a day old: would have spoken {count}",
+  "slack.judgments.shadowSpeakCalled": "called in that thread later {count}",
+  "slack.judgments.shadowQuietCalled": "called after staying quiet {count}",
+  "slack.judgments.shadowSpeechHint": "reply threads are undercounted",
   "slack.judgments.recent": "Recent judgments",
   "slack.judgments.when": "Judged",
   "slack.judgments.decision": "Decision",

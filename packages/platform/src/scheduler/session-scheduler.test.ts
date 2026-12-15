@@ -1304,6 +1304,7 @@ function harness(
     stopDeadlineMs?: number;
     turnYield?: () => Promise<TurnYieldSettings>;
     workerLimits?: () => Promise<WorkerLimits>;
+    workerIdleSec?: () => Promise<number>;
     workspaceGc?: boolean;
     workspaceGcMinAgeSec?: () => Promise<number>;
     workspaceTtls?: () => Promise<WorkspaceTtls>;
@@ -1325,6 +1326,9 @@ function harness(
       ...(options.workerLimits === undefined
         ? {}
         : { workerLimits: options.workerLimits }),
+      ...(options.workerIdleSec === undefined
+        ? {}
+        : { workerIdleSec: options.workerIdleSec }),
       slotLimit,
       ...minAge,
       ...(options.workspaceTtls === undefined
@@ -3335,6 +3339,122 @@ describe("runScheduler", () => {
         expect(waiting.drainsOverdue).toEqual([]);
         expect(waiting.replaced).toEqual([]);
       });
+    });
+  });
+
+  describe("worker idle time read from the console each pass", () => {
+    const unreadable = async (): Promise<number> => {
+      throw new InstallationConfigUnavailableError("worker_idle_sec");
+    };
+
+    test("each pass reads it once and builds with that pass's value, storing nothing of it", async () => {
+      let console = 600;
+      let reads = 0;
+      const { backend, run, store } = harness(10, {
+        workerIdleSec: async () => {
+          reads += 1;
+          return console;
+        },
+      });
+      const [first] = store.addUnassigned(1);
+      await run();
+      expect(reads).toBe(1);
+      console = 1200;
+      const [second] = store.addUnassigned(1);
+      await run();
+      expect(reads).toBe(2);
+      const built = (sessionId: string | undefined) =>
+        backend.ensureCalls.find((c) => c.sessionId === sessionId)
+          ?.idleTimeoutSeconds;
+      expect(built(first)).toBe(600);
+      expect(built(second)).toBe(1200);
+      expect([...store.executions.values()].map((e) => e.resources)).toEqual([
+        RESOURCES,
+        RESOURCES,
+      ]);
+    });
+
+    test("a changed value replaces no running worker", async () => {
+      let console = 600;
+      const { backend, run, store } = harness(10, {
+        workerIdleSec: async () => console,
+      });
+      store.addUnassigned(1);
+      const [launched] = (await run()).launched;
+      console = 1200;
+      const after = await run();
+      expect(after.replaced).toEqual([]);
+      expect(after.draining).toEqual([]);
+      expect(backend.terminateCalls).toEqual([]);
+      expect(
+        backend.ensureCalls.filter(
+          (c) => c.executionId === launched?.executionId,
+        ),
+      ).toHaveLength(1);
+    });
+
+    test("left out, a launch carries none and the worker keeps its own default", async () => {
+      const { backend, run, store } = harness(10);
+      store.addUnassigned(1);
+      await run();
+      expect(backend.ensureCalls).toHaveLength(1);
+      expect(
+        backend.ensureCalls.every((c) => !("idleTimeoutSeconds" in c)),
+      ).toBe(true);
+    });
+
+    test("an idle time that cannot be read reserves nothing, rebuilds nothing, and leaves running workers be", async () => {
+      const { backend, records, run, store } = harness(10, {
+        workerIdleSec: unreadable,
+        workerLimits: async () => ({
+          maxTurnSeconds: 600,
+          providerMaxRetries: 2,
+        }),
+      });
+      const pinned: ExecutionResources = {
+        ...RESOURCES,
+        workerLimits: { maxTurnSeconds: 600, providerMaxRetries: 2 },
+      };
+      const row = store.seedActive({
+        claimed: false,
+        executionId: "exec-1",
+        observedState: "running",
+        resources: pinned,
+      });
+      backend.containers.set("exec-1#1", {
+        exited: false,
+        generation: 1,
+        operationId: row.operationId ?? "op",
+        sessionId: row.sessionId,
+      });
+      store.unassigned.add(row.sessionId);
+      backend.staleFor.add("exec-1#1");
+      store.addUnassigned(1);
+
+      const summary = await run();
+      expect(summary.launched).toEqual([]);
+      expect(backend.ensureCalls).toEqual([]);
+      expect(backend.terminateCalls).toEqual([]);
+      expect(store.executions.size).toBe(1);
+      expect(
+        records.filter(
+          (r) =>
+            r.message.startsWith("Launches skipped") ||
+            r.message.startsWith("Launch held"),
+        ),
+      ).toMatchObject([
+        {
+          level: "warn",
+          message:
+            "Launch held: the worker limits it would start with cannot be read",
+          fields: { session_id: row.sessionId },
+        },
+        {
+          level: "warn",
+          message: "Launches skipped: the worker limits cannot be read",
+          fields: { setting: "worker_idle_sec" },
+        },
+      ]);
     });
   });
 

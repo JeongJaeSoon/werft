@@ -1936,9 +1936,7 @@ function bootstrapNoncesIn(body: ContainerCreateBody): string[] {
  */
 export function workerEnvironmentFor(
   config: LocalDockerBackendConfig,
-  intent: Pick<LaunchIntent, "executionId" | "generation" | "sessionId"> & {
-    resources?: Pick<LaunchIntent["resources"], "workerLimits">;
-  },
+  intent: Parameters<typeof workerEnvironmentHead>[1],
   bootstrapNonce: string,
 ): string[] {
   const entries: Array<[string, string]> = [

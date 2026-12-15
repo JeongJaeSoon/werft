@@ -27,7 +27,7 @@ export const REDACTED = "[REDACTED]";
 // character, so it sees no edge in `E_<value>_next`.
 const SECRET_SHAPES: readonly RegExp[] = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,
-  /(?<![A-Za-z0-9])eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g,
+  /(?<![A-Za-z0-9])eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g,
   /(?<![A-Za-z0-9])(?:gh[pousr]_[A-Za-z0-9_]{16,}|github_pat_[A-Za-z0-9_]{20,})(?![A-Za-z0-9])/g,
   /(?<![A-Za-z0-9])x(?:ox[abeoprs]|app)-[A-Za-z0-9-]{10,}/g,
   /(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{16,}/g,
@@ -51,11 +51,13 @@ export const PRIVATE_KEY_END = /-----END [A-Z ]*PRIVATE KEY-----/;
 // to say which file it touches.
 const SENSITIVE_KEY =
   /authorization|cookie|token|secret|password|credential|api[-_]?key|access[-_]?key|private[-_]?key|(?:^|_)home$/i;
-// The same names written in text, `name=value` or `name: value`.
+// The same names written in text, `name=value`, `name: value` or a JSON
+// key, `"name": "value"`.
 const SENSITIVE_NAME =
-  /(?<![A-Za-z0-9])(?:authorization|cookie|token|secret|password|credential|api[-_ ]?key|auth[-_ ]?token|access[-_ ]?key|private[-_ ]?key)\b\s*([:=])[ \t]*/gi;
+  /(?<![A-Za-z0-9])(?:authorization|cookie|token|secret|password|credential|api[-_ ]?key|auth[-_ ]?token|access[-_ ]?key|private[-_ ]?key)\b("?)\s*([:=])[ \t]*/gi;
 // One plain word, or one quoted string with nothing to expand.
 const PLAIN_VALUE = /"[^"\\$`\n]*"|'[^'\n]*'|[^\s"'\\$`&;|<>()]+/y;
+const JSON_STRING = /"(?:[^"\\\n]|\\.)*"/y;
 const VALUE_END = /[\s&;|)]|$/y;
 // Log fields that carry what a user or an engine said: left out of a log
 // unless asked for. `input_id` and `error_message` are not bodies.
@@ -75,7 +77,7 @@ export function maskSecretShapes(text: string): string {
 /**
  * `text` as a log or an event shows it: `maskSecretShapes`, and the value
  * after a sensitive name. A `name=value` loses just its value when the value
- * visibly ends. Otherwise (`name: value`, escapes, a value on the next line)
+ * visibly ends, and a JSON key just its string, between the quotes. Otherwise (`name: value`, escapes, a value on the next line)
  * nothing after the name says where the value ends, so the rest of the text
  * goes.
  */
@@ -86,7 +88,16 @@ export function sanitizeText(value: string): string {
   for (const name of text.matchAll(SENSITIVE_NAME)) {
     if (name.index < from) continue;
     const start = name.index + name[0].length;
-    if (name[1] === "=") {
+    if (name[1] === '"' && name[2] === ":") {
+      JSON_STRING.lastIndex = start;
+      const json = JSON_STRING.exec(text);
+      if (json !== null) {
+        shown += text.slice(from, start + 1) + REDACTED;
+        from = start + json[0].length - 1;
+        continue;
+      }
+    }
+    if (name[2] === "=") {
       PLAIN_VALUE.lastIndex = start;
       const plain = PLAIN_VALUE.exec(text);
       if (plain !== null) {

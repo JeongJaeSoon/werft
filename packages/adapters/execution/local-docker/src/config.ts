@@ -3,7 +3,6 @@ import {
   DEFAULT_WORKER_USER,
   DEFAULT_WORKSPACE_QUOTA_MB,
   MIN_WORKSPACE_QUOTA_MB,
-  workerIdleTimeoutSecondsOf,
 } from "@werft-ai/contracts/execution";
 import { integerSetting } from "@werft-ai/contracts/settings";
 import {
@@ -96,11 +95,6 @@ export type LocalDockerBackendConfig = {
    * `WORKER_STOP_GRACE_SEC` so it sizes its drain to fit. 120 by default.
    */
   stopTimeoutSeconds: number;
-  /**
-   * Handed to the worker as `WORKER_IDLE_TIMEOUT_SEC`: how long it waits
-   * for input before it ends. Absent, the worker keeps its own default.
-   */
-  idleTimeoutSeconds?: number;
   tmpfsSizeBytes: number;
   /** `uid:gid`; must not be root. */
   user: string;
@@ -243,7 +237,6 @@ export function localDockerConfigFromEnv(
       environment.EXECUTION_INSTALLATION_ID ?? DEFAULT_INSTALLATION_ID,
     objectStore: objectStoreAccessFromEnv(environment),
     requestTimeoutMs: DEFAULT_DOCKER_REQUEST_TIMEOUT_MS,
-    idleTimeoutSeconds: workerIdleTimeoutSecondsOf(environment),
     ...((environment.EXECUTION_NETWORK_LIMIT ?? "").trim() === ""
       ? {}
       : {
