@@ -185,6 +185,17 @@ async function cutOff(
   });
 }
 
+/**
+ * The worker went away with no word (killed, out of memory, its node gone),
+ * its lease still live, and no person asked for the stop.
+ */
+async function goneAway(run: Pick<Run, "executionId">) {
+  await createPostgresWorkerUnitOfWork(db).confirmExecutionGoneAtomic({
+    executionId: run.executionId,
+    now: new Date(),
+  });
+}
+
 /** Once the backoff is over, the next worker takes the next queued turn. */
 async function nextRun(sessionId: string): Promise<Run> {
   await db
@@ -331,6 +342,24 @@ describe("a cut-off turn that left no trace", () => {
     expect(receipt?.status).toBe("accepted");
     expect(receipt?.actor).toBeNull();
     expect((receipt?.result as { turn_id: string }).turn_id).toBe("2");
+  });
+
+  test("a worker that went away with no word (worker_gone) runs it again too", async () => {
+    const run = await firstRun();
+    await goneAway(run);
+
+    expect(await turnsOf(run.sessionId)).toEqual([
+      { ...first, status: FAILED },
+      retryOf(1, "queued"),
+    ]);
+    const [cut] = await db
+      .select({ terminalReason: turns.terminalReason })
+      .from(turns)
+      .where(and(eq(turns.sessionId, run.sessionId), eq(turns.sequence, 1)));
+    expect(cut?.terminalReason).toBe("worker_gone");
+    expect(await lostStatuses(run.sessionId)).toEqual([
+      { phase: "queued", retry: "again" },
+    ]);
   });
 
   test("a person's [Continue] of it answers with the retry, and makes no turn", async () => {
@@ -958,6 +987,57 @@ const ASKERS: Asker[] = [
           .update(apiKeys)
           .set({ revokedAt: new Date() })
           .where(eq(apiKeys.id, keyId));
+    },
+  },
+  {
+    name: "a personal key whose maker's membership is disabled",
+    async ask(sessionId) {
+      const { workspaceId } = await agentOfSession(sessionId);
+      const maker = await person(db, workspaceId, "admin");
+      const userId = maker.actor?.userId ?? "";
+      const keyId = randomUUID();
+      await db.insert(apiKeys).values({
+        id: keyId,
+        keyHash: Buffer.from(randomUUID()),
+        ownerId: workspaceId,
+        workspaceId,
+        kind: "personal",
+        createdByUserId: userId,
+        scopes: ["sessions:write"],
+      });
+      await askedBy(sessionId, {
+        requesterKind: "api_key",
+        requesterId: keyId,
+      });
+      return () =>
+        db
+          .update(memberships)
+          .set({ disabledAt: new Date() })
+          .where(eq(memberships.userId, userId));
+    },
+  },
+  {
+    name: "a Slack bot taken off the agent's allowed list",
+    async ask(sessionId) {
+      const { agentId } = await agentOfSession(sessionId);
+      const botUserId = `U${randomUUID()}`;
+      await db
+        .update(agents)
+        .set({
+          slackAllowedBotUserIds: sql`array_append(${agents.slackAllowedBotUserIds}, ${botUserId})`,
+        })
+        .where(eq(agents.id, agentId));
+      await askedBy(sessionId, {
+        requesterKind: "slack_bot",
+        requesterId: botUserId,
+      });
+      return () =>
+        db
+          .update(agents)
+          .set({
+            slackAllowedBotUserIds: sql`array_remove(${agents.slackAllowedBotUserIds}, ${botUserId})`,
+          })
+          .where(eq(agents.id, agentId));
     },
   },
   {
