@@ -18,6 +18,7 @@ export const agentFollowUpsKo = {
   "agent.followUps.column.thread": "스레드",
   "agent.followUps.column.actions": "동작",
   "agent.followUps.state.pending": "지켜보는 중",
+  "agent.followUps.state.held": "멈춤",
   "agent.followUps.state.unknown": "알 수 없음",
   "agent.followUps.state.woken": "다시 봄",
   "agent.followUps.state.cancelled": "꺼짐",
@@ -37,10 +38,12 @@ export const agentFollowUpsKo = {
   "agent.followUps.reason.waits_for_person":
     "같은 답이 세 번 이어져 사람을 기다립니다",
   "agent.followUps.reason.server_down": "서버가 쉬는 동안 때가 지났습니다",
+  "agent.followUps.reason.thread_quiet": "7일 동안 스레드에 새 글이 없습니다",
   "agent.followUps.withheld":
     "비공개 채널의 메모라 그 채널에 있는 사람만 봅니다.",
   "agent.followUps.cancel": "끄기",
   "agent.followUps.cancelOf": "{time} 리마인드 끄기",
+  "agent.followUps.cancelHeldOf": "{time}에 건 멈춘 리마인드 끄기",
   "agent.followUps.cancelled": "리마인드를 껐습니다.",
   "agent.followUps.alreadyEnded": "이미 끝난 리마인드입니다.",
 } as const;
@@ -65,6 +68,7 @@ export const agentFollowUpsEn: Record<keyof typeof agentFollowUpsKo, string> = {
   "agent.followUps.column.thread": "Thread",
   "agent.followUps.column.actions": "Actions",
   "agent.followUps.state.pending": "Watching",
+  "agent.followUps.state.held": "Paused",
   "agent.followUps.state.unknown": "Unknown",
   "agent.followUps.state.woken": "Looked again",
   "agent.followUps.state.cancelled": "Turned off",
@@ -87,10 +91,12 @@ export const agentFollowUpsEn: Record<keyof typeof agentFollowUpsKo, string> = {
     "The same answer came three times in a row; it waits for a person",
   "agent.followUps.reason.server_down":
     "Its time passed while the server was down",
+  "agent.followUps.reason.thread_quiet": "No new post in the thread for 7 days",
   "agent.followUps.withheld":
     "A private channel's note: only people in that channel see it.",
   "agent.followUps.cancel": "Turn off",
   "agent.followUps.cancelOf": "Turn off the reminder at {time}",
+  "agent.followUps.cancelHeldOf": "Turn off the paused reminder set at {time}",
   "agent.followUps.cancelled": "Turned off the reminder.",
   "agent.followUps.alreadyEnded": "That reminder had already ended.",
 };
@@ -115,6 +121,7 @@ export const agentFollowUpsJa: Record<keyof typeof agentFollowUpsKo, string> = {
   "agent.followUps.column.thread": "スレッド",
   "agent.followUps.column.actions": "操作",
   "agent.followUps.state.pending": "見守り中",
+  "agent.followUps.state.held": "停止中",
   "agent.followUps.state.unknown": "不明",
   "agent.followUps.state.woken": "もう一度見ました",
   "agent.followUps.state.cancelled": "オフ",
@@ -135,10 +142,14 @@ export const agentFollowUpsJa: Record<keyof typeof agentFollowUpsKo, string> = {
     "同じ返答が 3 回続いたため、人を待っています",
   "agent.followUps.reason.server_down":
     "サーバーが止まっている間に時刻が過ぎました",
+  "agent.followUps.reason.thread_quiet":
+    "7 日間スレッドに新しい投稿がありません",
   "agent.followUps.withheld":
     "非公開チャンネルのメモのため、そのチャンネルにいる人だけが見られます。",
   "agent.followUps.cancel": "オフにする",
   "agent.followUps.cancelOf": "{time} のリマインドをオフにする",
+  "agent.followUps.cancelHeldOf":
+    "{time} に設定した停止中のリマインドをオフにする",
   "agent.followUps.cancelled": "リマインドをオフにしました。",
   "agent.followUps.alreadyEnded": "そのリマインドはすでに終わっていました。",
 };

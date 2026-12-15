@@ -178,6 +178,33 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
     ).toBeDefined();
   });
 
+  test("a held line is open: its note, paused and why, no next reminder, and a turn-off named by when it was set", async () => {
+    const held = followUp({
+      state: "held",
+      end_reason: "thread_quiet",
+      due_at: "2026-12-01T00:00:00.000Z",
+      created_at: "2026-11-30T00:00:00.000Z",
+    });
+    renderAt(TAB, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/members": () =>
+        json(200, memberPage({ items: [owner], next_cursor: null })),
+      [`GET ${LIST}`]: () => page([held]),
+    });
+    const [row] = (await bodyRows(await table(), 1)) as [HTMLElement];
+    expect(row.textContent).toContain("PR 리뷰가 달렸는지 본다");
+    expect(row.textContent).toContain(
+      "멈춤 · 7일 동안 스레드에 새 글이 없습니다",
+    );
+    expect(within(row).queryAllByRole("time").length).toBe(0);
+    expect(
+      within(row).getAllByRole("button", {
+        name: `${new Date(held.created_at).toLocaleString("ko")}에 건 멈춘 리마인드 끄기`,
+      }).length,
+    ).toBe(1);
+  });
+
   test("a private channel's note the reader may not see says so instead", async () => {
     renderAt(TAB, {
       ...agentServer().routes,

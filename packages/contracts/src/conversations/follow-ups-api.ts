@@ -14,18 +14,21 @@ import {
 } from "./follow-up-states.ts";
 
 // An agent's follow-ups as the console reads and cancels them. A follow-up's
-// note is the agent's own words, kept only while it is pending.
+// note is the agent's own words, kept only while it is open.
 
 export const followUpIdSchema = z.uuid();
 
-/** Which follow-ups a list holds: those still pending, or those ended. */
+/**
+ * Which follow-ups a list holds: the open ones (`pending` names them, held
+ * ones with the pending), or those ended.
+ */
 export const FOLLOW_UP_LIST_STATE_VALUES = ["pending", "ended"] as const;
 
 export const followUpItemSchema = z
   .object({
     id: followUpIdSchema,
     state: z.enum(FOLLOW_UP_STATE_VALUES),
-    /** Why a `cancelled` or `dropped` one ended; null for any other. */
+    /** Why a `cancelled` or `dropped` one ended, or a `held` one waits; null for any other. */
     end_reason: z.enum(FOLLOW_UP_END_REASON_VALUES).nullable(),
     due_at: timestampSchema,
     created_at: timestampSchema,
@@ -51,19 +54,29 @@ export const followUpItemSchema = z
       .nullable(),
     /** Null once it ended, or when `withheld`. */
     note: z.string().nullable(),
-    /** A pending one's note is not this reader's: the channel is its members'. */
+    /** An open one's note is not this reader's: the channel is its members'. */
     withheld: z.boolean(),
   })
   .strict();
 
 export const listFollowUpsQuerySchema = paginationQuerySchema.extend({
-  state: z.enum(FOLLOW_UP_LIST_STATE_VALUES).optional(),
+  state: z
+    .enum(FOLLOW_UP_LIST_STATE_VALUES)
+    .optional()
+    .describe(
+      "`pending`: the open follow-ups, `pending` and `held`. `ended`: the rest.",
+    ),
 });
 
 export const listFollowUpsResponseSchema = pageSchema(followUpItemSchema)
   .extend({
-    /** The pending follow-ups this reader sees, whatever the page holds. */
-    pending_count: z.number().int().nonnegative(),
+    pending_count: z
+      .number()
+      .int()
+      .nonnegative()
+      .describe(
+        "The open follow-ups (`pending` and `held`) this reader sees, whatever the page holds.",
+      ),
   })
   .strict();
 

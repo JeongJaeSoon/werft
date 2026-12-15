@@ -6893,7 +6893,10 @@ export interface components {
             cursor?: string;
             /** @default 50 */
             limit: number;
-            /** @enum {string} */
+            /**
+             * @description `pending`: the open follow-ups, `pending` and `held`. `ended`: the rest.
+             * @enum {string}
+             */
             state?: "pending" | "ended";
         };
         ListSessionEgressDenialsQuery: {
@@ -17528,8 +17531,8 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 /** @enum {string} */
-                state: "pending" | "woken" | "cancelled" | "replaced" | "dropped";
-                end_reason: ("cancelled_by_person" | "cancelled_by_agent" | "arming_turn_unfinished" | "source_deleted" | "agent_stopped" | "no_admin" | "channel_unreachable" | "conversation_off" | "budget_refused" | "waits_for_person" | "server_down") | null;
+                state: "pending" | "woken" | "cancelled" | "replaced" | "dropped" | "held";
+                end_reason: ("cancelled_by_person" | "cancelled_by_agent" | "arming_turn_unfinished" | "source_deleted" | "agent_stopped" | "no_admin" | "channel_unreachable" | "conversation_off" | "budget_refused" | "waits_for_person" | "server_down" | "thread_quiet") | null;
                 /** Format: date-time */
                 due_at: string;
                 /** Format: date-time */
@@ -17559,6 +17562,7 @@ export interface components {
                 withheld: boolean;
             }[];
             next_cursor: string | null;
+            /** @description The open follow-ups (`pending` and `held`) this reader sees, whatever the page holds. */
             pending_count: number;
         };
         CancelFollowUpResponse: {
@@ -17566,8 +17570,8 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 /** @enum {string} */
-                state: "pending" | "woken" | "cancelled" | "replaced" | "dropped";
-                end_reason: ("cancelled_by_person" | "cancelled_by_agent" | "arming_turn_unfinished" | "source_deleted" | "agent_stopped" | "no_admin" | "channel_unreachable" | "conversation_off" | "budget_refused" | "waits_for_person" | "server_down") | null;
+                state: "pending" | "woken" | "cancelled" | "replaced" | "dropped" | "held";
+                end_reason: ("cancelled_by_person" | "cancelled_by_agent" | "arming_turn_unfinished" | "source_deleted" | "agent_stopped" | "no_admin" | "channel_unreachable" | "conversation_off" | "budget_refused" | "waits_for_person" | "server_down" | "thread_quiet") | null;
                 /** Format: date-time */
                 due_at: string;
                 /** Format: date-time */
