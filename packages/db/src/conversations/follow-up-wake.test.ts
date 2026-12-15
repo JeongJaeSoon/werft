@@ -29,6 +29,8 @@ import {
 } from "../surface/follow-up-notices.ts";
 import { createPostgresSlackSourceMarkStore } from "../surface/slack-source-marks.ts";
 import { endedConversationTurn } from "../testing/conversation-turn-ends.ts";
+import { fixtureAgent } from "../testing/fixture-agent.ts";
+import { fixtureTeam } from "../testing/fixture-team.ts";
 import {
   FOLLOW_UP_CHANNEL,
   FOLLOW_UP_TEAM,
@@ -719,6 +721,9 @@ describe("waking a due follow-up", () => {
     };
     await marks.markDeleted({ ...mark, channelId: "C0OTHER" });
     expect((await rowOf(read.id))?.state).toBe("pending");
+    // The post it answered, by its ts in another channel, is another post.
+    await marks.markDeleted({ ...mark, ts: SOURCE_TS, channelId: "C0OTHER" });
+    expect((await rowOf(answered.id))?.state).toBe("pending");
     await marks.markDeleted({ ...mark, channelId: FOLLOW_UP_CHANNEL });
     // Both arming turns read it.
     expect(await rowOf(read.id)).toEqual(droppedRow("source_deleted"));
@@ -748,6 +753,40 @@ describe("waking a due follow-up", () => {
       followUpArmInput(other, await followUpTurn(db, other, otherTopic)),
     );
     if (theirs.outcome !== "armed") throw new Error(theirs.outcome);
+    // Another agent of the same workspace, in the same channel.
+    const neighbourId = await fixtureAgent(db, {
+      id: randomUUID(),
+      workspaceId: world.workspaceId,
+      managingTeamId: await fixtureTeam(db, world.workspaceId),
+      slug: "neighbour",
+      name: "neighbour",
+      status: "active",
+    });
+    const neighbourConversation = await createPostgresConversationStore(
+      db,
+    ).findOrCreateConversation({
+      kind: "channel",
+      workspaceId: world.workspaceId,
+      agentId: neighbourId,
+      teamId: FOLLOW_UP_TEAM,
+      channelId: FOLLOW_UP_CHANNEL,
+    });
+    const neighbour: FollowUpWorld = {
+      workspaceId: world.workspaceId,
+      agentId: neighbourId,
+      conversationId: neighbourConversation.id,
+    };
+    const neighbours = await store().armAtomic(
+      followUpArmInput(
+        neighbour,
+        await followUpTurn(
+          db,
+          neighbour,
+          await followUpThread(db, neighbour, THREAD_TS),
+        ),
+      ),
+    );
+    if (neighbours.outcome !== "armed") throw new Error(neighbours.outcome);
     expect(
       await dropFollowUpsOfAgent(db, {
         workspaceId: world.workspaceId,
@@ -756,6 +795,7 @@ describe("waking a due follow-up", () => {
     ).toBe(1);
     expect(await rowOf(mine.id)).toEqual(droppedRow("channel_unreachable"));
     expect((await rowOf(theirs.followUp.id))?.state).toBe("pending");
+    expect((await rowOf(neighbours.followUp.id))?.state).toBe("pending");
   });
 
   test("a woken turn is ended by the pass that ends the agent's own turns: due once its writer lets it go, marked unsolicited, a try a later one replaced too", async () => {
