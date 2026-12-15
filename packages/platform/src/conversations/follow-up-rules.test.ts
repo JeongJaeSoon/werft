@@ -170,7 +170,8 @@ describe("a chain of woken turns", () => {
     let wakes = 0;
     // A person's turn sets the first; each woken turn stays quiet and sets the next.
     let pending = followUpSetting({ ...call, thread }).outcome === "set";
-    while (pending && !followUpChainWaits(thread)) {
+    // The bound keeps a regressed rule from hanging the test; going past it fails the next assertion.
+    while (pending && wakes < 10 && !followUpChainWaits(thread)) {
       wakes += 1;
       pending = followUpSetting({ ...woken, thread }).outcome === "set";
       thread.push(quiet);
