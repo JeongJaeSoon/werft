@@ -391,6 +391,30 @@ echo '{"status":"ready"}'
         'postgres ready\npassword=[REDACTED]\n123\nnull\n[1]\n{"message":"no level"}\n00:00:02.500 INFO - password=[REDACTED]\n',
       );
     });
+    test("control characters in a record's text show as \\u escapes, never as raw bytes", async () => {
+      const out = await view(
+        line({
+          service: "svc\u001b[2J",
+          event: "ev\u0007",
+          message: "\u001b[31mred\u001b[0m\nnext\u007f\u0085",
+          request_id: "r\u001b",
+          error: { kind: "K\u001b", message: "e\u009b" },
+          fields: { a: "\u001b[1m", "k\u0085": "v\u007f" },
+        }),
+      );
+      expect(out).toBe(
+        '00:00:02.500 INFO svc\\u001b[2J [ev\\u0007] \\u001b[31mred\\u001b[0m\\u000anext\\u007f\\u0085  (r\\u001b)\n    K\\u001b: e\\u009b\n    {"a":"\\u001b[1m","k\\u0085":"v\\u007f"}\n',
+      );
+      expect(out).not.toMatch(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/);
+    });
+
+    test("an escape inside fields shows as text and leaves no ESC byte", async () => {
+      const out = await view(
+        line({ message: "x", fields: { note: "\u001b[31mred" } }),
+      );
+      expect(out).toBe('00:00:02.500 INFO - x\n    {"note":"\\u001b[31mred"}\n');
+      expect(out.includes("\u001b")).toBe(false);
+    });
   });
 
   test("down refuses any other argument without calling docker", async () => {
