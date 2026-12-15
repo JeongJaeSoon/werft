@@ -686,6 +686,24 @@ describe("presentTurnEvent", () => {
     ).toMatchObject({ summary: [{ text: "model_migrated" }] });
   });
 
+  test("a session pinned to its agent's new release says its settings changed, without the release ids", () => {
+    const moved = {
+      type: "system",
+      subtype: "agent_release_changed",
+      from: "sha256:earlier",
+      to: "sha256:active",
+    };
+    expect(presentTurnEvent({ event: "system", data: moved }).summary).toEqual([
+      { key: "session.event.agentReleaseChanged" },
+    ]);
+    expect(
+      presentTurnEvent({
+        event: "system",
+        data: { type: "system", subtype: "agent_release_changed" },
+      }),
+    ).toMatchObject({ summary: [{ text: "agent_release_changed" }] });
+  });
+
   test("a launch moved off a retracted worker image names both images", () => {
     const moved = {
       type: "system",
