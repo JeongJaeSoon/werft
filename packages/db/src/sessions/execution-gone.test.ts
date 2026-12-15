@@ -600,13 +600,15 @@ describe("the counts the exit and the next claim log", () => {
       ...released.scope,
       reason: "No input for 120s",
     });
-    await confirm(released.executionId);
+    await confirm(released.executionId, logger);
     const lost = await idleWithInputQueued();
-    await confirm(lost.executionId);
+    await confirm(lost.executionId, logger);
 
     await claimAgain(claiming, released.sessionId);
     await claimAgain(claiming, lost.sessionId);
 
+    // Both turns were covered: neither exit nor claim found a gap.
+    expect(counted("context_gaps_total")).toEqual([]);
     const reattached = counted("session_reattach_seconds");
     expect(reattached.map((record) => record.session_id)).toEqual([
       released.sessionId,
