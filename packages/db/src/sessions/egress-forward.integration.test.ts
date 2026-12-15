@@ -34,6 +34,7 @@ import {
   createPostgresEgressForwardBinding,
   createPostgresEgressForwardRead,
 } from "./egress-forward.ts";
+import { createPostgresEgressForwardMark } from "./forward-allowed-turn.ts";
 
 /**
  * Two first questions about one forward token on separate connections: the
@@ -146,6 +147,7 @@ integration("a forward token's first questions on PostgreSQL", () => {
     const service = createEgressForwardService({
       read: createPostgresEgressForwardRead(asDb()),
       binding: createPostgresEgressForwardBinding(asDb()),
+      mark: createPostgresEgressForwardMark(asDb()),
       revoked: (move) => moves.push(move),
       credentialRoute: async () => false,
       credentialHosts: async () => [],

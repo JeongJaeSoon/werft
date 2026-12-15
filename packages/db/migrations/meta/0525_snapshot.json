@@ -1,6 +1,6 @@
 {
-  "id": "c4fc7f1f-3933-4e0e-9171-b89f3f86b994",
-  "prevId": "97b44e5b-c9a7-40f5-9a18-29dc1e71a894",
+  "id": "3bcd7a87-a681-4e56-9098-192ed746a930",
+  "prevId": "c4fc7f1f-3933-4e0e-9171-b89f3f86b994",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -19378,6 +19378,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "forward_allowed_at": {
+          "name": "forward_allowed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {

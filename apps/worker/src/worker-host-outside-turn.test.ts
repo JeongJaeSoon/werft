@@ -843,7 +843,379 @@ describe("WorkerHost checkpoints outside a turn", () => {
       ]),
     ).toEqual([["1", 1]]);
   });
+
+  test("the engine's own answer to a task that ended between turns does not end the turn a person opened meanwhile", async () => {
+    const { entries, gateway, host } = harness(
+      [
+        { type: "await-input" },
+        { type: "emit", message: costed(resultMessage(SESSION_ID, 1), 0.25) },
+        ...ownAnswerBegins,
+        // The person's input reaches the engine while that answer runs.
+        { type: "await-input" },
+        { type: "emit", message: costed(namelessResult, 0.5) },
+        // The model at work on turn 2, after the other answer's result.
+        { type: "delay", delayMs: 100 },
+        { type: "emit", message: reply("turn 2") },
+        { type: "emit", message: costed(resultMessage(SESSION_ID, 2), 1) },
+        { type: "await-input" },
+      ],
+      { wrapRun: holdingInputCheck(30) },
+    );
+    gateway.enqueue("build in the background");
+    gateway.enqueue("and then this");
+
+    const summary = await host.runLoop();
+
+    expect(summary.outcome).toBe("idle");
+    expect(summary.turns).toEqual([
+      { turnId: "1", status: "completed", reason: null },
+      { turnId: "2", status: "completed", reason: null },
+    ]);
+    expect(
+      gateway.finalized.map((call) => [
+        call.turn_id,
+        call.terminal.status,
+        call.terminal.cost_usd,
+      ]),
+    ).toEqual([
+      ["1", "completed", 0.25],
+      ["2", "completed", 0.75],
+    ]);
+    // That result did not end turn 2's own time: what followed it is still
+    // the model's, not the wrap-up.
+    const phases = gateway.finalized[1]?.terminal.phases_ms;
+    expect(phases?.model).toBeGreaterThanOrEqual(90);
+    expect(phases?.wrap_up).toBeLessThan(90);
+    expect(
+      entries.flatMap((entry) =>
+        entry.event === "worker.stopping" ? [entry.fields?.kind] : [],
+      ),
+    ).toEqual(["idle"]);
+  });
+
+  test("the engine's own answer that ends before the person's input is sent leaves that turn to its own result", async () => {
+    const { gateway, host } = harness(
+      [
+        { type: "await-input" },
+        { type: "emit", message: resultMessage(SESSION_ID, 1) },
+        ...ownAnswerBegins,
+        { type: "delay", delayMs: 20 },
+        { type: "emit", message: namelessResult },
+        { type: "await-input" },
+        { type: "emit", message: resultMessage(SESSION_ID, 2) },
+        { type: "await-input" },
+      ],
+      // Turn 2 is open and its input still being checked when the answer ends.
+      { wrapRun: holdingInputCheck(80) },
+    );
+    gateway.enqueue("build in the background");
+    gateway.enqueue("and then this");
+
+    const summary = await host.runLoop();
+
+    expect(summary.turns).toEqual([
+      { turnId: "1", status: "completed", reason: null },
+      { turnId: "2", status: "completed", reason: null },
+    ]);
+  });
+
+  test("a result naming no input that no answer of the engine's own began still ends the open turn unknown, sent or not", async () => {
+    const { gateway, host } = harness(
+      [
+        { type: "await-input" },
+        { type: "emit", message: resultMessage(SESSION_ID, 1) },
+        { type: "delay", delayMs: 20 },
+        { type: "emit", message: namelessResult },
+        { type: "await-input" },
+      ],
+      { wrapRun: holdingInputCheck(80) },
+    );
+    gateway.enqueue("first");
+    gateway.enqueue("second");
+
+    const summary = await host.runLoop();
+
+    expect(summary.turns).toEqual([
+      { turnId: "1", status: "completed", reason: null },
+      {
+        turnId: "2",
+        status: "outcome_unknown",
+        reason: "The engine reported a result it attributed to no input",
+      },
+    ]);
+  });
+
+  test("a turn a person stopped settles on the engine's own answer's result as before", async () => {
+    const gateway = new FakeWorkerGateway();
+    const { host, runtime } = harness(
+      [
+        { type: "await-input" },
+        { type: "emit", message: resultMessage(SESSION_ID, 1) },
+        ...ownAnswerBegins,
+        { type: "await-input" },
+        { type: "delay", delayMs: 60 },
+        { type: "emit", message: namelessResult },
+        { type: "emit", message: resultMessage(SESSION_ID, 2) },
+        { type: "await-input" },
+      ],
+      {
+        gateway,
+        // The stop is taken, and the engine goes on to end its own answer.
+        wrapRun: (run) =>
+          new Proxy(holdingInputCheck(30)(run), {
+            get(target, key, receiver) {
+              if (key === "interrupt") {
+                return async () => ({ stillQueued: [] });
+              }
+              const value = Reflect.get(target, key, receiver);
+              return typeof value === "function" ? value.bind(target) : value;
+            },
+          }),
+      },
+    );
+    gateway.enqueue("build in the background");
+    gateway.enqueue("and then this");
+    const loop = host.runLoop();
+    await eventually(() => runtime.inputs.length === 2);
+    gateway.interrupt("2");
+
+    const summary = await loop;
+
+    expect(summary.turns).toEqual([
+      { turnId: "1", status: "completed", reason: null },
+      {
+        turnId: "2",
+        status: "outcome_unknown",
+        reason: "The engine reported a result it attributed to no input",
+      },
+    ]);
+  });
+
+  test("the engine's own answer that takes the person's input in and names it completes that turn", async () => {
+    const { gateway, host } = harness(
+      [
+        { type: "await-input" },
+        { type: "emit", message: resultMessage(SESSION_ID, 1) },
+        ...ownAnswerBegins,
+        { type: "await-input" },
+        { type: "emit", message: reply("and this, too") },
+        { type: "emit", message: resultMessage(SESSION_ID, 2) },
+        { type: "await-input" },
+      ],
+      { wrapRun: holdingInputCheck(30) },
+    );
+    gateway.enqueue("build in the background");
+    gateway.enqueue("and then this");
+    const loop = host.runLoop();
+
+    // Left open, the turn would wait on a result that never comes.
+    await eventually(() => gateway.finalized.length === 2, 2_000);
+    const summary = await loop;
+
+    expect(summary.turns).toEqual([
+      { turnId: "1", status: "completed", reason: null },
+      { turnId: "2", status: "completed", reason: null },
+    ]);
+  });
+
+  test("a turn out of time before its input went out fails the worker on the engine's own answer's nameless result, as before", async () => {
+    let first: string | undefined;
+    const { gateway, host } = harness(
+      [
+        { type: "await-input" },
+        { type: "emit", message: resultMessage(SESSION_ID, 1) },
+        ...ownAnswerBegins,
+        { type: "delay", delayMs: 150 },
+        { type: "emit", message: namelessResult },
+        { type: "await-input" },
+      ],
+      {
+        timeouts: {
+          maxTurnMs: 50,
+          interruptGraceMs: 300,
+          drainTimeoutMs: 10_000,
+        },
+        wrapRun: (run) =>
+          overriding(run, {
+            // Turn 2's check never answers, so its input never goes out.
+            holdsInput: (uuid) => {
+              first ??= uuid;
+              return uuid === first
+                ? run.holdsInput(uuid)
+                : new Promise(() => {});
+            },
+            ...takesNoInterrupt,
+          }),
+      },
+    );
+    gateway.enqueue("build in the background");
+    gateway.enqueue("and then this");
+
+    const summary = await host.runLoop();
+
+    expect(summary.turns).toEqual([
+      { turnId: "1", status: "completed", reason: null },
+      { turnId: "2", status: "outcome_unknown", reason: "turn_timeout" },
+    ]);
+    expect(summary.outcome).toBe("failed");
+    expect(summary.reason).toContain("answered for no input");
+  });
+
+  test("a turn cut at a limit settles on the engine's own answer's nameless result, as before", async () => {
+    const gateway = new FakeWorkerGateway();
+    gateway.stallAfterSec = 0.1;
+    const { host } = harness(
+      [
+        { type: "await-input" },
+        { type: "emit", message: resultMessage(SESSION_ID, 1) },
+        ...ownAnswerBegins,
+        { type: "await-input" },
+        // Quiet past the stall time: the worker cuts the turn.
+        { type: "delay", delayMs: 300 },
+        { type: "emit", message: namelessResult },
+        { type: "emit", message: resultMessage(SESSION_ID, 2) },
+        { type: "await-input" },
+      ],
+      {
+        gateway,
+        timeouts: { interruptGraceMs: 1_000 },
+        wrapRun: (run) =>
+          overriding(holdingInputCheck(30)(run), takesNoInterrupt),
+      },
+    );
+    gateway.enqueue("build in the background");
+    gateway.enqueue("and then this");
+
+    const summary = await host.runLoop();
+
+    expect(summary.turns).toEqual([
+      { turnId: "1", status: "completed", reason: null },
+      {
+        turnId: "2",
+        status: "outcome_unknown",
+        reason: "The engine reported a result it attributed to no input",
+      },
+    ]);
+  });
+
+  test("a turn being parked settles on the engine's own answer's nameless result, as before", async () => {
+    const { gateway, host, log } = harness(
+      [
+        { type: "await-input" },
+        { type: "emit", message: resultMessage(SESSION_ID, 1) },
+        ...ownAnswerBegins,
+        { type: "await-input" },
+        {
+          type: "permissions",
+          requests: [
+            {
+              input: { command: "ls" },
+              requestId: "sdk-ls",
+              tool: "Bash",
+              toolUseId: "toolu_ls",
+            },
+          ],
+        },
+        { type: "delay", delayMs: 30 },
+        { type: "emit", message: namelessResult },
+        { type: "await-input" },
+      ],
+      {
+        timeouts: {
+          drainTimeoutMs: 2_000,
+          heartbeatIntervalMs: 5,
+          questionTimeoutMs: 30_000,
+        },
+        wrapRun: (run) =>
+          overriding(holdingInputCheck(30)(run), takesNoInterrupt),
+      },
+    );
+    gateway.enqueue("build in the background");
+    gateway.enqueue("and then this");
+    const loop = host.runLoop();
+    await eventually(
+      () =>
+        gateway.registrations.length === 1 &&
+        gateway.calls.lastIndexOf("pendingControl") >
+          gateway.calls.indexOf("registerPending"),
+    );
+    gateway.control = {
+      control_id: crypto.randomUUID(),
+      kind: "park",
+      target_turn_id: null,
+      issued_at: new Date().toISOString(),
+    };
+
+    const summary = await loop;
+
+    expect(log).toContain("worker.turn.parking");
+    expect(summary.turns).toEqual([
+      { turnId: "1", status: "completed", reason: null },
+      {
+        turnId: "2",
+        status: "outcome_unknown",
+        reason: "The engine reported a result it attributed to no input",
+      },
+    ]);
+  });
 });
+
+/** An engine that takes an interrupt and goes on with what it was doing. */
+const takesNoInterrupt: Pick<AgentRun, "interrupt"> = {
+  interrupt: async () => ({ stillQueued: [] }),
+};
+
+/** `run` with some of its members replaced. */
+function overriding(run: AgentRun, members: Partial<AgentRun>): AgentRun {
+  return new Proxy(run, {
+    get(target, key, receiver) {
+      if (key in members) return members[key as keyof AgentRun];
+      const value = Reflect.get(target, key, receiver);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+}
+
+/** What an answer the engine gives on its own begins with: a task ended. */
+const ownAnswerBegins: ScriptedStep[] = [
+  { type: "emit", message: { type: "system", subtype: "task_notification" } },
+  { type: "emit", message: { type: "system", subtype: "init" } },
+  { type: "emit", message: reply("the build is done") },
+];
+
+const namelessResult: EngineMessage = {
+  ...resultMessage(SESSION_ID, 1),
+  user_message_uuid: null,
+};
+
+function costed(message: EngineMessage, totalUsd: number): EngineMessage {
+  return { ...message, total_cost_usd: totalUsd };
+}
+
+function reply(text: string): EngineMessage {
+  return {
+    type: "assistant",
+    message: { role: "assistant", content: [{ type: "text", text }] },
+    parent_tool_use_id: null,
+  };
+}
+
+/** Holds each input's check for `ms`: the turn is open, its input not yet sent. */
+function holdingInputCheck(ms: number) {
+  return (run: AgentRun): AgentRun =>
+    new Proxy(run, {
+      get(target, key, receiver) {
+        if (key === "holdsInput") {
+          return async (uuid: string) => {
+            await Bun.sleep(ms);
+            return target.holdsInput(uuid);
+          };
+        }
+        const value = Reflect.get(target, key, receiver);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+}
 
 /** One process left under the run; a signal ends it. */
 function oneProcess(command = "sleep") {

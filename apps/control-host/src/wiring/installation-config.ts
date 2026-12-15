@@ -43,9 +43,6 @@ export const INSTALLATION_CONFIG_TIMING = {
 
 const SWITCHES: ReadonlySet<InstallationConfigKey> = new Set([
   "session_archive_dry_run",
-  "checkpoint_gc_dry_run",
-  "reconciler_dry_run",
-  "slack_close_links",
 ]);
 
 // The tracing parser took digits alone, around blanks it trimmed.
@@ -95,8 +92,6 @@ const ONLY_EMPTY_IS_UNSET: ReadonlySet<InstallationConfigKey> = new Set([
   ...SWITCHES,
   "workspace_stopped_ttl_sec",
   "workspace_paused_ttl_sec",
-  "workspace_gc_min_age_sec",
-  "worker_idle_sec",
   "event_replay_batch_bytes",
   "slack_input_hold_sec",
   "slack_task_reply_wait_sec",
