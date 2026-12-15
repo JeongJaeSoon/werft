@@ -43,6 +43,9 @@ import {
   DM_NOT_STARTED_REASON_VALUES,
   ENGAGEMENT_KIND_VALUES,
   type EngagementKind,
+  REPOSITORY_PATH_CHARS,
+  REPOSITORY_READ_KIND_VALUES,
+  type RepositoryReadKind,
   type SessionId,
   SLACK_CHANNEL_NAME_MAX,
   TASK_PROPOSAL_STATE_VALUES,
@@ -1233,6 +1236,65 @@ export const taskProposalSources = pgTable(
     check(
       "task_proposal_sources_slack_check",
       sql`${table.teamId} ~ '^[A-Za-z0-9_-]{1,64}$' AND ${table.channelId} ~ '^[A-Za-z0-9_-]{1,64}$' AND ${table.ts} ~ '^[0-9]{1,20}\\.[0-9]{1,20}$'`,
+    ),
+  ],
+);
+
+/**
+ * A place in a repository an agent's own turn read, as the server saw it:
+ * never what was read, nor a summary of it. One row a place, the first read
+ * of it; two line windows of one file at one commit are one place. Goes with
+ * its turn.
+ */
+export const conversationTurnRepositoryReads = pgTable(
+  "conversation_turn_repository_reads",
+  {
+    turnId: uuid("turn_id").$type<ConversationTurnId>().notNull(),
+    // The catalog id, as a task draft's repository names it.
+    repository: text().notNull(),
+    kind: text().$type<RepositoryReadKind>().notNull(),
+    path: text(),
+    number: bigint({ mode: "number" }),
+    commitSha: text("commit_sha"),
+    readAt: timestamp("read_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    foreignKey({
+      name: "conversation_turn_repository_reads_turn_fk",
+      columns: [table.turnId],
+      foreignColumns: [conversationTurns.id],
+    }).onDelete("cascade"),
+    unique("conversation_turn_repository_reads_place_key")
+      .on(
+        table.turnId,
+        table.repository,
+        table.kind,
+        table.path,
+        table.number,
+        table.commitSha,
+      )
+      .nullsNotDistinct(),
+    check(
+      "conversation_turn_repository_reads_kind_check",
+      sql`${table.kind} IN (${sql.raw(sqlList(REPOSITORY_READ_KIND_VALUES))})`,
+    ),
+    check(
+      "conversation_turn_repository_reads_place_check",
+      sql`char_length(${table.repository}) BETWEEN 1 AND 128
+        AND (${table.path} IS NULL OR char_length(${table.path}) <= ${sql.raw(String(REPOSITORY_PATH_CHARS))})
+        AND (${table.number} IS NULL OR ${table.number} > 0)
+        AND (${table.commitSha} IS NULL OR ${table.commitSha} ~ '^[0-9a-f]{40}$')`,
+    ),
+    // As repositoryReadLocationSchema has each kind.
+    check(
+      "conversation_turn_repository_reads_shape_check",
+      sql`CASE ${table.kind}
+        WHEN 'tree' THEN ${table.path} IS NOT NULL AND ${table.number} IS NULL AND ${table.commitSha} IS NOT NULL
+        WHEN 'file' THEN ${table.path} IS NOT NULL AND ${table.path} <> '' AND ${table.number} IS NULL AND ${table.commitSha} IS NOT NULL
+        WHEN 'pull_request' THEN ${table.path} IS DISTINCT FROM '' AND ${table.number} IS NOT NULL AND ${table.commitSha} IS NULL
+        WHEN 'ci_status' THEN ${table.path} IS NULL AND num_nonnulls(${table.number}, ${table.commitSha}) = 1
+        ELSE ${table.path} IS NULL AND ${table.number} IS NOT NULL AND ${table.commitSha} IS NULL
+      END`,
     ),
   ],
 );
