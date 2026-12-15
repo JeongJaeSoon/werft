@@ -598,9 +598,6 @@ const installationConfig = createInstallationConfigSource({
   store: installationConfigStore,
   warn: (message, fields) => logger.warn(message, fields ?? {}),
 });
-const telemetry = createTelemetryPolicy(tracingSettings, () =>
-  installationConfig.traceContent(),
-);
 const executionSeats = executionSeatsOf(db, logger);
 const catalogRepositoryStore = createPostgresCatalogRepositoryStore(db);
 const installationSettings = settingsSource({
@@ -1944,7 +1941,7 @@ const workers = createWorkerGateway({
   work: createPostgresWorkerUnitOfWork(db, { logger, beats }),
   engines: installedEngines,
   wakeup: notifier,
-  telemetry,
+  telemetry: createTelemetryPolicy(tracingSettings, installationConfig),
   authorization,
   catalog,
   restorableRuntimes: restorableRuntimesFromEnv(process.env),
@@ -2533,24 +2530,12 @@ const operatorTurns =
         guard: ambiguousPaths,
       });
 
-// Workers send spans here and never to the collector. Off with tracing, so a
-// default installation opens no extra port.
-const ingestListener =
-  tracingSettings === undefined || otelTracer === undefined
-    ? undefined
-    : await startTelemetryIngest(
-        tracingSettings,
-        {
-          ingestSizes: () => installationConfig.ingestSizes(),
-          traceContent: () => installationConfig.traceContent(),
-        },
-        db,
-        logger,
-        ambiguousPaths,
-      );
-if (ingestListener !== undefined) {
-  logger.info("Telemetry ingest listening", { port: ingestListener.port });
-}
+// Workers send spans here and never to the collector.
+const ingestListener = await startTelemetryIngest(
+  tracingSettings,
+  installationConfig,
+  { db, logger, guard: ambiguousPaths },
+);
 
 // Pools close last: requests still draining hold their clients until then.
 onStopSignals(

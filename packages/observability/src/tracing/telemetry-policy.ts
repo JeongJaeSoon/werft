@@ -46,13 +46,13 @@ const CLOSED: ContentSettings = { mode: "metadata", maxBytes: 1 };
 
 /**
  * `settings` is what `parseTracingSettings` returned: undefined means off.
- * `content` is read at each claim and input.
+ * `installation.traceContent` is read at each claim and input.
  */
 export function createTelemetryPolicy(
   settings: TracingSettings | undefined,
-  content: () => Promise<ContentSettings>,
+  installation: { traceContent: () => Promise<ContentSettings> },
 ): TelemetryPolicy {
-  const contentNow = () => content().catch(() => CLOSED);
+  const contentNow = () => installation.traceContent().catch(() => CLOSED);
   return {
     async claim(workspaceContentMode) {
       if (settings === undefined) return { enabled: false };

@@ -171,10 +171,9 @@ describe("content mode ceiling", () => {
   });
 
   test("the installation setting is the ceiling: a workspace's full never raises its metadata, in the claim and nextInput", async () => {
-    const policy = createTelemetryPolicy(settings(), async () => ({
-      mode: "metadata",
-      maxBytes: 32_768,
-    }));
+    const policy = createTelemetryPolicy(settings(), {
+      traceContent: async () => ({ mode: "metadata", maxBytes: 32_768 }),
+    });
     for (const workspace of ["full", "metadata", undefined] as const) {
       expect(await policy.claim(workspace)).toMatchObject({
         enabled: true,
@@ -185,7 +184,9 @@ describe("content mode ceiling", () => {
   });
 
   test("under the installation's full, a workspace's metadata lowers it", async () => {
-    const policy = createTelemetryPolicy(settings(), async () => FULL);
+    const policy = createTelemetryPolicy(settings(), {
+      traceContent: async () => FULL,
+    });
     expect(await policy.claim("metadata")).toMatchObject({
       content_mode: "metadata",
     });
@@ -195,9 +196,11 @@ describe("content mode ceiling", () => {
 
   test("a setting that cannot be read sends no content, and the claim still carries tracing", async () => {
     let reads = 0;
-    const policy = createTelemetryPolicy(settings(), async () => {
-      reads += 1;
-      throw new Error("trace_content_mode is blocked");
+    const policy = createTelemetryPolicy(settings(), {
+      traceContent: async () => {
+        reads += 1;
+        throw new Error("trace_content_mode is blocked");
+      },
     });
     expect(await policy.claim("full")).toEqual({
       enabled: true,
@@ -215,9 +218,11 @@ describe("content mode ceiling", () => {
 describe("claim telemetry from settings", () => {
   test("an installation with no keys sends enabled: false and no content mode, reading no setting", async () => {
     let reads = 0;
-    const policy = createTelemetryPolicy(parseTracingSettings({}), async () => {
-      reads += 1;
-      return FULL;
+    const policy = createTelemetryPolicy(parseTracingSettings({}), {
+      traceContent: async () => {
+        reads += 1;
+        return FULL;
+      },
     });
     expect(await policy.claim()).toEqual({ enabled: false });
     expect(await policy.contentMode("full")).toBeUndefined();
@@ -234,7 +239,7 @@ describe("claim telemetry from settings", () => {
         TRACE_CONTENT_MAX_BYTES: "5",
         TRACE_CONTENT_MODE: "metadata",
       }),
-      async () => ({ mode: "full", maxBytes }),
+      { traceContent: async () => ({ mode: "full", maxBytes }) },
     );
     expect(await policy.claim()).toEqual({
       enabled: true,

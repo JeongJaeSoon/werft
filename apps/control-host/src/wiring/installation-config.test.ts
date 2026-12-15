@@ -912,7 +912,7 @@ describe("createInstallationConfigSource", () => {
       TRACE_INGEST_URL: "http://api.internal:4319",
     });
     if (tracing === undefined) throw new Error("tracing should be on");
-    const policy = createTelemetryPolicy(tracing, () => source.traceContent());
+    const policy = createTelemetryPolicy(tracing, source);
     await expect(source.traceContent()).rejects.toBeInstanceOf(
       InstallationConfigUnavailableError,
     );
