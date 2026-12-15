@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   APPROVAL_CHECKPOINT_FAILURE_VALUES,
+  readStoredEvent,
   repositoryRestoreFailedEventDataSchema,
   SESSION_EVENT_NAMES,
   type SessionEventName,
@@ -783,6 +784,26 @@ describe("presentTurnEvent", () => {
       ],
     });
   });
+
+  // What a web that knows none of the wakeup notices does with them: the
+  // stored row reads, and it shows as a system line named by its subtype.
+  test.each([
+    ["wakeup_set", { at: "2027-01-15T08:00:00.000Z" }],
+    ["wakeup_dropped", { at: "2027-01-15T08:00:00.000Z", reason: "idle_exit" }],
+    ["wakeup_fired", { at: "2027-01-15T08:00:00.000Z" }],
+  ])(
+    "a %s notice reads and shows by its name to a reader that does not know it",
+    (subtype, fields) => {
+      const data = { type: "system", subtype, ...fields, after_turn: true };
+      const stored = readStoredEvent("system", data);
+
+      expect(stored.readable).toBe(true);
+      expect(presentTurnEvent(stored.payload)).toEqual({
+        label: { key: "session.event.kind.system" },
+        summary: [{ text: subtype }],
+      });
+    },
+  );
 
   test("an attached repository not fetched again at its commit names both", () => {
     const commit = "a".repeat(40);

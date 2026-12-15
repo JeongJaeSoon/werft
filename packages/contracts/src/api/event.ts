@@ -106,12 +106,14 @@ export const PLATFORM_SYSTEM_SUBTYPE_VALUES = [
   // A turn stopped before a tool because it had run long; the turn it
   // names carries it on. Nothing failed.
   "turn_ran_long",
-  // Written by a worker: a wakeup the engine set for itself, and one that
-  // went without firing, by WAKEUP_DROP_REASON_VALUES. A control plane that
-  // lacks these stores them as engine events for good, so they reach it a
-  // release before any worker writes them.
+  // Written by a worker: a wakeup the engine set for itself, one that went
+  // without firing, by WAKEUP_DROP_REASON_VALUES, and one that fired, right
+  // before the answer it woke for. A control plane that lacks these stores
+  // them as engine events for good, so they reach it a release before any
+  // worker writes them.
   "wakeup_set",
   "wakeup_dropped",
+  "wakeup_fired",
 ] as const;
 /** Why a `wakeup_dropped` wakeup never fired. */
 export const WAKEUP_DROP_REASON_VALUES = [
