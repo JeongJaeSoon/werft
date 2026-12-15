@@ -328,6 +328,44 @@ describe("follow-ups", () => {
     expect((await rows()).map((row) => row.state)).toEqual(["pending"]);
   });
 
+  test("a cancelled follow-up may keep the turn it woke", async () => {
+    const person = await newUser();
+    const other = await followUpThread(db, world, "1700000000.000300");
+    const cases = [
+      {
+        topic: topicId,
+        reason: "cancelled_by_person",
+        endedBy: person,
+      },
+      { topic: other, reason: "cancelled_by_agent", endedBy: null },
+    ] as const;
+    for (const { topic, reason, endedBy } of cases) {
+      const { followUp } = await armed(await followUpTurn(db, world, topic));
+      const woken = await followUpTurn(db, world, topic);
+      await client.query(
+        `UPDATE conversation_follow_ups
+         SET state = 'cancelled', note = NULL, ended_at = now(),
+           end_reason = $2, ended_by_user_id = $3, woken_turn_id = $4
+         WHERE id = $1`,
+        [followUp.id, reason, endedBy, woken],
+      );
+      const row = await client.query(
+        `SELECT state, note, end_reason, ended_by_user_id, woken_turn_id
+         FROM conversation_follow_ups WHERE id = $1`,
+        [followUp.id],
+      );
+      expect(row.rows).toEqual([
+        {
+          state: "cancelled",
+          note: null,
+          end_reason: reason,
+          ended_by_user_id: endedBy,
+          woken_turn_id: woken,
+        },
+      ]);
+    }
+  });
+
   test("a time too far to be a date is refused as bad_time and writes no row", async () => {
     const turnId = await followUpTurn(db, world, topicId);
     for (const afterMinutes of [Number.POSITIVE_INFINITY, 1e15]) {
