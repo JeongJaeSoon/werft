@@ -2643,6 +2643,83 @@ for (const [label, args, want, passedThrough] of [
     }
   }
 }
+// The event replay size and the trace content and ingest sizes are carried
+// as the API read them: api.extraEnv, then config.limits. An empty replay
+// size stopped the API, so it goes as a blank migrate refuses; an empty
+// trace key was unset and stays "". The API keeps its extraEnv lines for the
+// release before.
+{
+  const TRACE_NAMES = [
+    "SSE_REPLAY_MAX_BYTES",
+    "TRACE_CONTENT_MODE",
+    "TRACE_CONTENT_MAX_BYTES",
+    "TRACE_INGEST_MAX_REQUEST_BYTES",
+    "TRACE_INGEST_MAX_BYTES_PER_MIN",
+    "TRACE_MAX_BYTES_PER_TRACE",
+  ];
+  for (const [label, args, want, apiContentMode] of [
+    ["unset", [], {}, undefined],
+    [
+      "api.extraEnv over config.limits",
+      [
+        "--set-json",
+        'api.extraEnv={"SSE_REPLAY_MAX_BYTES":65536,"TRACE_CONTENT_MODE":"metadata","TRACE_INGEST_MAX_REQUEST_BYTES":"2097152"}',
+        "--set-json",
+        'config.limits={"EXECUTION_SLOT_LIMIT":10,"SSE_REPLAY_MAX_BYTES":1024,"TRACE_CONTENT_MAX_BYTES":1000,"TRACE_INGEST_MAX_BYTES_PER_MIN":"1048576","TRACE_MAX_BYTES_PER_TRACE":"4194304"}',
+      ],
+      {
+        SSE_REPLAY_MAX_BYTES: "65536",
+        TRACE_CONTENT_MODE: "metadata",
+        TRACE_CONTENT_MAX_BYTES: "1000",
+        TRACE_INGEST_MAX_REQUEST_BYTES: "2097152",
+        TRACE_INGEST_MAX_BYTES_PER_MIN: "1048576",
+        TRACE_MAX_BYTES_PER_TRACE: "4194304",
+      },
+      "metadata",
+    ],
+    [
+      "explicit empty values",
+      [
+        "--set-json",
+        'api.extraEnv={"SSE_REPLAY_MAX_BYTES":"","TRACE_CONTENT_MODE":""}',
+      ],
+      { SSE_REPLAY_MAX_BYTES: " ", TRACE_CONTENT_MODE: "" },
+      "",
+    ],
+  ] as const) {
+    const manifests = render(["-f", ciDigests, ...args]);
+    const envOf = (component: string) => {
+      const m = manifests.find(
+        (x) => componentOf(x) === component && podSpecOf(x) !== undefined,
+      );
+      const env: { name: string; value?: string }[] =
+        m === undefined ? [] : podSpecOf(m).containers[0].env;
+      return env;
+    };
+    const carried = envOf("migrate");
+    for (const name of TRACE_NAMES) {
+      const got = carried.filter((e) => e.name === name).map((e) => e.value);
+      const value = (want as Record<string, string>)[name];
+      if (got.length !== (value === undefined ? 0 : 1) || got[0] !== value) {
+        errors.push(
+          `carried trace sizes (${label}): migrate ${name} is ${JSON.stringify(got)}, not ${value}`,
+        );
+      }
+    }
+    const api = envOf("api");
+    if (api.length === 0) {
+      errors.push(`carried trace sizes (${label}): no api rendered`);
+    }
+    const got = api
+      .filter((e) => e.name === "TRACE_CONTENT_MODE")
+      .at(-1)?.value;
+    if (got !== apiContentMode) {
+      errors.push(
+        `carried trace sizes (${label}): api TRACE_CONTENT_MODE is ${got}, not ${apiContentMode}`,
+      );
+    }
+  }
+}
 errors.push(
   ...checkUpgradeHook("default", render(["-f", ciDigests]), true, []),
   ...checkUpgradeHook(

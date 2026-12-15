@@ -1,4 +1,9 @@
-import type { ContentMode, SamplerKind, TracingSettings } from "./config.ts";
+import type {
+  ContentMode,
+  ContentSettings,
+  SamplerKind,
+  TracingSettings,
+} from "./config.ts";
 
 /**
  * What the API tells a worker about tracing. Shaped like the worker protocol's
@@ -18,9 +23,11 @@ export type ClaimTelemetry =
 
 export interface TelemetryPolicy {
   /** The `telemetry` block of a bootstrap claim. */
-  claim(workspaceContentMode?: ContentMode): ClaimTelemetry;
+  claim(workspaceContentMode?: ContentMode): Promise<ClaimTelemetry>;
   /** The `content_mode` of a nextInput; undefined while tracing is off. */
-  contentMode(workspaceContentMode?: ContentMode): ContentMode | undefined;
+  contentMode(
+    workspaceContentMode?: ContentMode,
+  ): Promise<ContentMode | undefined>;
 }
 
 /** A workspace can only lower the installation's ceiling, never raise it. */
@@ -33,29 +40,36 @@ export function effectiveContentMode(
     : "full";
 }
 
-/** `settings` is what `parseTracingSettings` returned: undefined means off. */
+// Spans carry no content while the settings cannot say they may: a blocked
+// or unreadable key closes what it sets, never the claim it rides on.
+const CLOSED: ContentSettings = { mode: "metadata", maxBytes: 1 };
+
+/**
+ * `settings` is what `parseTracingSettings` returned: undefined means off.
+ * `content` is read at each claim and input.
+ */
 export function createTelemetryPolicy(
   settings: TracingSettings | undefined,
+  content: () => Promise<ContentSettings>,
 ): TelemetryPolicy {
+  const contentNow = () => content().catch(() => CLOSED);
   return {
-    claim(workspaceContentMode) {
+    async claim(workspaceContentMode) {
       if (settings === undefined) return { enabled: false };
+      const { mode, maxBytes } = await contentNow();
       return {
         enabled: true,
         ingest_url: settings.ingest.url,
-        content_mode: effectiveContentMode(
-          settings.content.mode,
-          workspaceContentMode,
-        ),
-        content_max_bytes: settings.content.maxBytes,
+        content_mode: effectiveContentMode(mode, workspaceContentMode),
+        content_max_bytes: maxBytes,
         sampler: settings.sampler.kind,
         sampler_arg: settings.sampler.ratio,
       };
     },
-    contentMode(workspaceContentMode) {
-      return settings === undefined
-        ? undefined
-        : effectiveContentMode(settings.content.mode, workspaceContentMode);
+    async contentMode(workspaceContentMode) {
+      if (settings === undefined) return undefined;
+      const { mode } = await contentNow();
+      return effectiveContentMode(mode, workspaceContentMode);
     },
   };
 }

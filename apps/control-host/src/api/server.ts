@@ -510,7 +510,6 @@ const logger = createLogger();
 // adapter is only loaded when tracing is on.
 const tracingSettings = parseTracingSettings(process.env);
 warnCollectorOnEgressAllowlist(tracingSettings, process.env, logger);
-const telemetry = createTelemetryPolicy(tracingSettings);
 const otelTracer =
   tracingSettings === undefined
     ? undefined
@@ -599,6 +598,9 @@ const installationConfig = createInstallationConfigSource({
   store: installationConfigStore,
   warn: (message, fields) => logger.warn(message, fields ?? {}),
 });
+const telemetry = createTelemetryPolicy(tracingSettings, () =>
+  installationConfig.traceContent(),
+);
 const executionSeats = executionSeatsOf(db, logger);
 const catalogRepositoryStore = createPostgresCatalogRepositoryStore(db);
 const installationSettings = settingsSource({
@@ -2434,6 +2436,8 @@ const app = createApiApp({
       wakeup: notifier,
       logger,
       stopWaiting: shutdown.stopWaiting,
+      replayBatchBytes: () =>
+        installationConfig.get("event_replay_batch_bytes"),
       ...settings.sse,
     });
   },
@@ -2534,7 +2538,16 @@ const operatorTurns =
 const ingestListener =
   tracingSettings === undefined || otelTracer === undefined
     ? undefined
-    : await startTelemetryIngest(tracingSettings, db, logger, ambiguousPaths);
+    : await startTelemetryIngest(
+        tracingSettings,
+        {
+          ingestSizes: () => installationConfig.ingestSizes(),
+          traceContent: () => installationConfig.traceContent(),
+        },
+        db,
+        logger,
+        ambiguousPaths,
+      );
 if (ingestListener !== undefined) {
   logger.info("Telemetry ingest listening", { port: ingestListener.port });
 }

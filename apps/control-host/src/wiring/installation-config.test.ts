@@ -113,6 +113,68 @@ describe("carryInstallationConfig", () => {
     });
   });
 
+  test("the replay page and trace sizes are carried in as the API read them: a number for the page, digits alone for the trace sizes", async () => {
+    const memory = memoryStore();
+    const { warnings } = await carryInstallationConfig(
+      {
+        SSE_REPLAY_MAX_BYTES: "6.4e4",
+        TRACE_CONTENT_MODE: " metadata ",
+        TRACE_CONTENT_MAX_BYTES: " 1000 ",
+        TRACE_INGEST_MAX_REQUEST_BYTES: "2097152",
+        TRACE_INGEST_MAX_BYTES_PER_MIN: "1048576",
+        TRACE_MAX_BYTES_PER_TRACE: "4194304",
+      },
+      memory.store,
+    );
+    expect(memory.saved).toEqual({
+      event_replay_batch_bytes: 64_000,
+      trace_content_mode: "metadata",
+      trace_content_bytes: 1000,
+      trace_ingest_request_bytes: 2_097_152,
+      trace_ingest_bytes_per_minute: 1_048_576,
+      trace_bytes_per_trace: 4_194_304,
+    });
+    expect(warnings).toEqual(
+      [
+        "SSE_REPLAY_MAX_BYTES",
+        "TRACE_CONTENT_MODE",
+        "TRACE_CONTENT_MAX_BYTES",
+        "TRACE_INGEST_MAX_REQUEST_BYTES",
+        "TRACE_INGEST_MAX_BYTES_PER_MIN",
+        "TRACE_MAX_BYTES_PER_TRACE",
+      ].map(carried),
+    );
+  });
+
+  test("an empty replay page size, or a blank trace key, is unset, as the API read it", async () => {
+    const memory = memoryStore();
+    expect(
+      await carryInstallationConfig(
+        {
+          SSE_REPLAY_MAX_BYTES: "",
+          TRACE_CONTENT_MODE: "  ",
+          TRACE_CONTENT_MAX_BYTES: "",
+          TRACE_INGEST_MAX_REQUEST_BYTES: " ",
+          TRACE_INGEST_MAX_BYTES_PER_MIN: "\t",
+          TRACE_MAX_BYTES_PER_TRACE: "",
+        },
+        memory.store,
+      ),
+    ).toEqual({ warnings: [] });
+    expect(memory.saved).toEqual({});
+  });
+
+  test("a saved trace content mode wins over TRACE_CONTENT_MODE", async () => {
+    const memory = memoryStore({ trace_content_mode: "metadata" });
+    expect(
+      await carryInstallationConfig(
+        { TRACE_CONTENT_MODE: "full" },
+        memory.store,
+      ),
+    ).toEqual({ warnings: ["Ignored removed settings: TRACE_CONTENT_MODE"] });
+    expect(memory.saved).toEqual({ trace_content_mode: "metadata" });
+  });
+
   test("a saved switch or GC age wins over the role's old variable", async () => {
     const memory = memoryStore({
       reconciler_dry_run: false,
@@ -298,6 +360,32 @@ describe("carryInstallationConfig", () => {
     ["WORKER_IDLE_TIMEOUT_SEC", "worker_idle_sec", "7201"],
     ["WORKER_IDLE_TIMEOUT_SEC", "worker_idle_sec", "90.5"],
     ["WORKER_IDLE_TIMEOUT_SEC", "worker_idle_sec", "  "],
+    // A blank one stopped the API; only an unset one was the default.
+    ["SSE_REPLAY_MAX_BYTES", "event_replay_batch_bytes", "  "],
+    ["SSE_REPLAY_MAX_BYTES", "event_replay_batch_bytes", "25O"],
+    ["SSE_REPLAY_MAX_BYTES", "event_replay_batch_bytes", "1.5"],
+    ["TRACE_CONTENT_MODE", "trace_content_mode", "partial"],
+    ["TRACE_CONTENT_MODE", "trace_content_mode", "FULL"],
+    // The tracing parser took digits alone.
+    ["TRACE_CONTENT_MAX_BYTES", "trace_content_bytes", "1e3"],
+    ["TRACE_CONTENT_MAX_BYTES", "trace_content_bytes", "+5"],
+    ["TRACE_INGEST_MAX_REQUEST_BYTES", "trace_ingest_request_bytes", "4.0"],
+    ["TRACE_INGEST_MAX_BYTES_PER_MIN", "trace_ingest_bytes_per_minute", "0"],
+    ["TRACE_MAX_BYTES_PER_TRACE", "trace_bytes_per_trace", "-1"],
+    // Past the console's range, though the earlier parsers had no top.
+    ["SSE_REPLAY_MAX_BYTES", "event_replay_batch_bytes", "16777217"],
+    ["TRACE_CONTENT_MAX_BYTES", "trace_content_bytes", "1048577"],
+    [
+      "TRACE_INGEST_MAX_REQUEST_BYTES",
+      "trace_ingest_request_bytes",
+      "67108865",
+    ],
+    [
+      "TRACE_INGEST_MAX_BYTES_PER_MIN",
+      "trace_ingest_bytes_per_minute",
+      "1073741825",
+    ],
+    ["TRACE_MAX_BYTES_PER_TRACE", "trace_bytes_per_trace", "1073741825"],
     // The proxy refused to start on an entry with no port.
     [
       "EGRESS_PACKAGES_REDIRECT_ALLOWLIST",
@@ -743,6 +831,41 @@ describe("createInstallationConfigSource", () => {
       maxTurnSeconds: 3600,
       providerMaxRetries: 2,
     });
+  });
+
+  test("the trace content and ingest sizes each come from one read, and a blocked one refuses only its own group", async () => {
+    const memory = memoryStore({
+      trace_content_mode: "metadata",
+      trace_ingest_request_bytes: 1024,
+    });
+    const { source, advance } = sourceOver(memory);
+    expect(await source.traceContent()).toEqual({
+      mode: "metadata",
+      maxBytes: 32_768,
+    });
+    expect(await source.ingestSizes()).toEqual({
+      maxRequestBytes: 1024,
+      maxBytesPerMinute: 33_554_432,
+      maxBytesPerTrace: 20_971_520,
+    });
+    expect(await source.get("event_replay_batch_bytes")).toBe(1_048_576);
+    memory.saved.trace_content_bytes = {
+      refused_env: "TRACE_CONTENT_MAX_BYTES",
+    };
+    memory.saved.trace_bytes_per_trace = {
+      refused_env: "TRACE_MAX_BYTES_PER_TRACE",
+    };
+    advance(10_000);
+    const content = await source.traceContent().catch((error) => error);
+    expect(content).toBeInstanceOf(InstallationConfigUnavailableError);
+    expect((content as InstallationConfigUnavailableError).key).toBe(
+      "trace_content_bytes",
+    );
+    const sizes = await source.ingestSizes().catch((error) => error);
+    expect((sizes as InstallationConfigUnavailableError).key).toBe(
+      "trace_bytes_per_trace",
+    );
+    expect(await source.get("event_replay_batch_bytes")).toBe(1_048_576);
   });
 
   test("a saved value that breaks the key's rule blocks the key instead of running on the default", async () => {

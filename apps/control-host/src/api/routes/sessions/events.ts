@@ -1,4 +1,5 @@
 import {
+  INSTALLATION_CONFIG,
   lastEventIdHeadersSchema,
   sessionIdParamsSchema,
 } from "@werft-ai/contracts";
@@ -15,14 +16,15 @@ import { mapped, requireParams } from "../errors.ts";
 // an event waits whose notice never came: every keepalive reads again.
 export const SSE_KEEPALIVE_MS = 15_000;
 // Per-connection replay page: at most this many rows and, past the first
-// row, at most this many payload bytes. A page is read and written while
-// its stream holds a place among SSE_CONCURRENT_REPLAYS, and dropped before
-// the place is given back, so replay memory stays within
-// SSE_CONCURRENT_REPLAYS × SSE_REPLAY_MAX_BYTES (32 MiB) however many
+// row, at most the installation's `event_replay_batch_bytes` of payload. A
+// page is read and written while its stream holds a place among
+// SSE_CONCURRENT_REPLAYS, and dropped before the place is given back, so
+// replay memory stays within SSE_CONCURRENT_REPLAYS pages however many
 // streams are open. A stream past its place waits for one; none is refused.
 const SSE_REPLAY_BATCH = 100;
-const SSE_REPLAY_MAX_BYTES = 1024 * 1024;
 const SSE_CONCURRENT_REPLAYS = 32;
+// As long as the settings source waits before it reads them again.
+const SETTINGS_RETRY_AFTER_SEC = 30;
 
 // A person keeps this many streams awake. Opening one more puts to rest the
 // one that sent its last event longest ago, the way a browser lets its least
@@ -34,7 +36,12 @@ export interface EventStreamOptions {
   wakeup: SessionEventWakeup;
   keepaliveMs?: number;
   batchSize?: number;
-  batchMaxBytes?: number;
+  /**
+   * The installation's replay page bytes, read when a stream opens: one
+   * that cannot read it is answered 503, to be opened again. Absent, the
+   * key's default.
+   */
+  replayBatchBytes?: () => Promise<number>;
   concurrentReplays?: number;
   /** Removed stream settings still set: each named, never its value. */
   noLongerRead?: readonly string[];
@@ -142,7 +149,9 @@ export function registerEventRoutes(
 ): EventStreamHandle {
   const keepaliveMs = options.keepaliveMs ?? SSE_KEEPALIVE_MS;
   const batchSize = options.batchSize ?? SSE_REPLAY_BATCH;
-  const batchMaxBytes = options.batchMaxBytes ?? SSE_REPLAY_MAX_BYTES;
+  const replayBatchBytes =
+    options.replayBatchBytes ??
+    (async () => INSTALLATION_CONFIG.event_replay_batch_bytes.default);
   const replays = placesInLine(
     options.concurrentReplays ?? SSE_CONCURRENT_REPLAYS,
   );
@@ -200,6 +209,18 @@ export function registerEventRoutes(
     const actor = context.get("caller");
     const reauthenticate = context.get("reauthenticate");
     const after = requireLastEventId(context.req.header("Last-Event-ID"));
+    let batchMaxBytes: number;
+    try {
+      batchMaxBytes = await replayBatchBytes();
+    } catch {
+      throw new ApiHttpError(
+        503,
+        "BACKEND_UNAVAILABLE",
+        "The installation's event replay setting cannot be read",
+        true,
+        SETTINGS_RETRY_AFTER_SEC,
+      );
+    }
     const read = (cursor: string | undefined) =>
       mapped(() =>
         service.readEvents(actor, sessionId, {

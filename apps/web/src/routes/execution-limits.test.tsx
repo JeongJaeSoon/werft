@@ -13,16 +13,20 @@ import {
   ARCHIVE_DRY_RUN_ENV,
   archiveDaysOf,
   CLEANUP_DAYS,
+  CONTENT_MODE_ENV,
+  CONTENT_MODE_VALUES,
   cleanupDaysOf,
   ENFORCE_ENV,
   ENFORCE_VALUES,
   limitValueOf,
-  NUMBER_LIMITS,
-  type NumberLimit,
   REDIRECTS_ENV,
   redirectHostsOf,
-  SWITCH_SETTINGS,
 } from "./execution-limits.tsx";
+import {
+  NUMBER_LIMITS,
+  type NumberLimit,
+  SWITCH_SETTINGS,
+} from "./execution-limits-data.ts";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
@@ -74,6 +78,12 @@ const DEFAULTS: InstallationConfig = {
   task_proposal_open_sec: entry(86_400),
   task_proposals_closed_per_pass: entry(50),
   packages_redirect_hosts: entry([] as string[]),
+  event_replay_batch_bytes: entry(1_048_576),
+  trace_content_mode: entry("full" as const),
+  trace_content_bytes: entry(32_768),
+  trace_ingest_request_bytes: entry(4_194_304),
+  trace_ingest_bytes_per_minute: entry(33_554_432),
+  trace_bytes_per_trace: entry(20_971_520),
   session_archive: { available: true, reason: null },
 };
 
@@ -683,6 +693,222 @@ describe("설정 › 실행 설정의 새 작업 공간 보호와 세 스위치"
     expect(api.calls.find((call) => call.method === "PATCH")?.body).toEqual({
       session_token_limit: 1000,
     });
+  });
+});
+
+describe("설정 › 실행 설정의 이벤트 다시 보내기와 트레이스", () => {
+  const SIZES = [
+    {
+      key: "event_replay_batch_bytes",
+      title: "이벤트 다시 보내기 묶음",
+      label: "묶음 하나의 크기 (바이트)",
+      env: "SSE_REPLAY_MAX_BYTES",
+      shown: "1,048,576바이트",
+      max: "16777216",
+      invalid: "1부터 16,777,216까지의 정수(바이트)를 적으세요.",
+      refused:
+        "새로 여는 이벤트 스트림을 받지 않고, 잠시 뒤 다시 열라고 답합니다.",
+      saved: "이벤트 다시 보내기 묶음 크기를 저장했습니다.",
+    },
+    {
+      key: "trace_content_bytes",
+      title: "트레이스 내용 하나의 크기",
+      label: "내용 하나의 크기 (바이트)",
+      env: "TRACE_CONTENT_MAX_BYTES",
+      shown: "32,768바이트",
+      max: "1048576",
+      invalid: "1부터 1,048,576까지의 정수(바이트)를 적으세요.",
+      refused: "트레이스에 내용을 싣지 않습니다. 트레이스는 계속 보냅니다.",
+      saved: "트레이스 내용 하나의 크기를 저장했습니다.",
+    },
+    {
+      key: "trace_ingest_request_bytes",
+      title: "트레이스 요청 하나의 크기",
+      label: "요청 하나의 크기 (바이트)",
+      env: "TRACE_INGEST_MAX_REQUEST_BYTES",
+      shown: "4,194,304바이트",
+      max: "67108864",
+      invalid: "1부터 67,108,864까지의 정수(바이트)를 적으세요.",
+      refused: "트레이스를 받지 않고, 잠시 뒤 다시 보내라고 답합니다.",
+      saved: "트레이스 요청 하나의 크기를 저장했습니다.",
+    },
+    {
+      key: "trace_ingest_bytes_per_minute",
+      title: "작업자 하나의 1분 트레이스",
+      label: "1분에 받는 크기 (바이트)",
+      env: "TRACE_INGEST_MAX_BYTES_PER_MIN",
+      shown: "33,554,432바이트",
+      max: "1073741824",
+      invalid: "1부터 1,073,741,824까지의 정수(바이트)를 적으세요.",
+      refused: "트레이스를 받지 않고, 잠시 뒤 다시 보내라고 답합니다.",
+      saved: "작업자 하나의 1분 트레이스 크기를 저장했습니다.",
+    },
+    {
+      key: "trace_bytes_per_trace",
+      title: "트레이스 하나의 크기",
+      label: "트레이스 하나의 크기 (바이트)",
+      env: "TRACE_MAX_BYTES_PER_TRACE",
+      shown: "20,971,520바이트",
+      max: "1073741824",
+      invalid: "1부터 1,073,741,824까지의 정수(바이트)를 적으세요.",
+      refused: "트레이스를 받지 않고, 잠시 뒤 다시 보내라고 답합니다.",
+      saved: "트레이스 하나의 크기를 저장했습니다.",
+    },
+  ] as const;
+  const MODE_TITLE = "트레이스 내용";
+  const MODE_LABEL = "트레이스에 싣는 것";
+
+  for (const each of SIZES) {
+    test(`${each.title}: 기본값을 보이고, 위 끝 하나 위와 0은 보내지 않으며, 위 끝은 그 키만 보낸다`, async () => {
+      const { api } = renderAt(PAGE, {
+        ...routes(() => DEFAULTS),
+        [`PATCH ${API}`]: () => json(200, { ...DEFAULTS, receipt_id: RECEIPT }),
+      });
+      const user = await setupUser();
+      const area = await sectionOf(each.title);
+      const size = () => field(area, each.label);
+      expect(area.textContent).toContain(
+        `저장한 값이 없어 기본값(${each.shown})을 씁니다.`,
+      );
+      for (const refused of [`${BigInt(each.max) + 1n}`, "0"]) {
+        await user.clear(size());
+        await user.type(size(), refused);
+        await user.click(saveButton());
+        await waitFor(() => expect(area.textContent).toContain(each.invalid));
+      }
+      expect(api.calls.filter((call) => call.method === "PATCH")).toEqual([]);
+      await user.clear(size());
+      await user.type(size(), each.max);
+      await user.click(saveButton());
+      await screen.findByText(each.saved);
+      expect(
+        api.calls
+          .filter((call) => call.method === "PATCH")
+          .map((call) => call.body),
+      ).toEqual([{ [each.key]: Number(each.max) }]);
+    });
+
+    test(`${each.title}: 막히면 옮겨 오지 못한 변수 이름과 막힌 동안의 일을 알린다`, async () => {
+      renderAt(
+        PAGE,
+        routes(() => ({
+          ...DEFAULTS,
+          [each.key]: entry(DEFAULTS[each.key].value, false, true),
+        })),
+      );
+      const area = await sectionOf(each.title);
+      const status = within(area).getByRole("status").textContent ?? "";
+      expect(status).toContain(each.env);
+      expect(status).toContain(each.refused);
+    });
+  }
+
+  test("트레이스 내용은 기본값 내용까지를 내용 크기 바로 위에 보이고, 메타데이터만을 고르면 그 키만 보낸다", async () => {
+    const { api } = renderAt(PAGE, {
+      ...routes(() => DEFAULTS),
+      [`PATCH ${API}`]: () => json(200, { ...DEFAULTS, receipt_id: RECEIPT }),
+    });
+    const user = await setupUser();
+    const area = await sectionOf(MODE_TITLE);
+    const select = within(area).getByRole("combobox", {
+      name: MODE_LABEL,
+    }) as HTMLSelectElement;
+    expect(select.value).toBe("full");
+    expect(area.textContent).toContain(
+      "저장한 값이 없어 기본값(내용까지)을 씁니다.",
+    );
+    expect(area.nextElementSibling).toBe(
+      await sectionOf("트레이스 내용 하나의 크기"),
+    );
+    await user.selectOptions(select, "metadata");
+    await user.click(saveButton());
+    await screen.findByText("트레이스 내용 설정을 저장했습니다.");
+    expect(
+      api.calls.filter((call) => call.method === "PATCH").map((c) => c.body),
+    ).toEqual([{ trace_content_mode: "metadata" }]);
+  });
+
+  test("막힌 트레이스 내용은 TRACE_CONTENT_MODE와 내용을 싣지 않는다는 것을 알리고, 보이는 값 그대로 저장할 수 있다", async () => {
+    const { api } = renderAt(PAGE, {
+      ...routes(() => ({
+        ...DEFAULTS,
+        trace_content_mode: entry("full" as const, false, true),
+      })),
+      [`PATCH ${API}`]: () => json(200, { ...DEFAULTS, receipt_id: RECEIPT }),
+    });
+    const user = await setupUser();
+    const area = await sectionOf(MODE_TITLE);
+    const status = within(area).getByRole("status").textContent ?? "";
+    expect(status).toContain("TRACE_CONTENT_MODE");
+    expect(status).toContain(
+      "트레이스에 내용을 싣지 않습니다. 트레이스는 계속 보냅니다.",
+    );
+    await user.click(saveButton());
+    await screen.findByText("트레이스 내용 설정을 저장했습니다.");
+    expect(
+      api.calls.filter((call) => call.method === "PATCH").map((c) => c.body),
+    ).toEqual([{ trace_content_mode: "full" }]);
+  });
+
+  test("옛 API가 여섯 키 없이 답하면 여섯 칸은 없고, 다른 한도는 저장한다", async () => {
+    const {
+      event_replay_batch_bytes: _replay,
+      trace_content_mode: _mode,
+      trace_content_bytes: _content,
+      trace_ingest_request_bytes: _request,
+      trace_ingest_bytes_per_minute: _minute,
+      trace_bytes_per_trace: _trace,
+      ...older
+    } = DEFAULTS;
+    const { api } = renderAt(
+      PAGE,
+      {
+        ...routes(() => older as typeof DEFAULTS),
+        [`PATCH ${API}`]: () =>
+          json(200, {
+            ...older,
+            session_token_limit: entry(1000, true),
+            receipt_id: RECEIPT,
+          }),
+      },
+      "ko",
+      "warn",
+    );
+    const user = await setupUser();
+    const area = await sectionOf("세션 토큰");
+    for (const name of [MODE_TITLE, ...SIZES.map((each) => each.title)]) {
+      expect(screen.queryByRole("group", { name }) === null).toBe(true);
+    }
+    screen.getByText("저장하지 않은 변경이 없습니다.");
+    const tokens = field(area, "세션 토큰 한도");
+    await user.clear(tokens);
+    await user.type(tokens, "1000");
+    await user.click(saveButton());
+    await screen.findByText("세션 토큰 한도를 저장했습니다.");
+    expect(api.calls.find((call) => call.method === "PATCH")?.body).toEqual({
+      session_token_limit: 1000,
+    });
+  });
+
+  test("여섯 칸의 문구는 세 언어 모두 받는 크기로 말하고, 상한이나 제한이라 하지 않는다", () => {
+    const names = [
+      "replayBytes",
+      "contentMode",
+      "contentBytes",
+      "ingestRequestBytes",
+      "ingestMinuteBytes",
+      "traceBytes",
+    ];
+    const texts = [executionLimitsKo, executionLimitsEn, executionLimitsJa]
+      .flatMap((messages) => Object.entries(messages))
+      .filter(([key]) =>
+        names.some((name) => key.startsWith(`limits.${name}.`)),
+      )
+      .map(([, text]) => text);
+    expect(texts.length).toBe(3 * (5 * 10 + 9));
+    expect(
+      texts.filter((text) => /상한|제한|上限|制限|\blimit/i.test(text)),
+    ).toEqual([]);
   });
 });
 
@@ -1637,6 +1863,7 @@ describe("limitValueOf", () => {
         "session_cleanup_after_days",
         "turn_yield_enabled",
         "packages_redirect_hosts",
+        "trace_content_mode",
         // Taken and read by nothing: off this screen, dropped two releases on.
         "queue_long_session_sec",
         "turn_yield_after_sec",
@@ -1752,6 +1979,9 @@ describe("limitValueOf", () => {
       expect(enforce.schema.safeParse(value).success).toBe(true);
     }
     expect(enforce.schema.options).toEqual([...ENFORCE_VALUES]);
+    const contentMode = INSTALLATION_CONFIG.trace_content_mode;
+    expect(CONTENT_MODE_ENV).toBe(contentMode.env);
+    expect(contentMode.schema.options).toEqual([...CONTENT_MODE_VALUES]);
   });
 });
 

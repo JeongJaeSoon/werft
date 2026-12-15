@@ -31,7 +31,7 @@ API は設置上限以外に次の値を起動時に一つの parser で読み�
 | 変数 | 既定値 | 許可範囲 |
 |---|---|---|
 | `HEARTBEAT_TTL_SEC` | 30 | 12 超、86400 以下。worker は lease 終了の 10 秒前に lease を手放し、2 秒ごとに heartbeat を送ります。両値はコードに固定されています。両値の合計以下なら、attempt は最初の heartbeat 頃に lease を失います。heartbeat が 403 を受けると worker はすぐに終了します。404 を受けると 1 秒後、その後は heartbeat 間隔（2 秒）ごとに送り直し、lease を手放す時刻までに受け付けられなければ終了します（既定値では送り直しは 9〜10 回）。送り直している間、worker は gateway のほかの呼び出しと checkpoint のアップロードを送らず、heartbeat が受け付けられると続きを送ります |
-| `SSE_REPLAY_MAX_BYTES` | 1 MiB | 正の整数。`SSE_MAX_STREAMS`・`SSE_MAX_STREAMS_PER_OWNER` はもう読みません。残っていれば名前だけの警告を一行出して起動します。ストリーム数の縛りは一人あたり起きているストリーム 8 本だけで、それを超えるとその人の最も長く静かなストリームが休止します |
+| `SSE_MAX_STREAMS` · `SSE_MAX_STREAMS_PER_OWNER` | なし | もう読みません。残っていれば名前だけの警告を一行出して起動します。ストリーム数の縛りは一人あたり起きているストリーム 8 本だけで、それを超えるとその人の最も長く静かなストリームが休止します。届かなかったイベントを一度に送る大きさは[実行の設定](#웹에서-정하는-실행-한도)のイベントの再送のまとまりが決めます |
 | `LOG_LEVEL` | `info` | `debug`・`info`・`warn`・`error`（大文字・小文字不問、空値は `info`）。scheduler・reconciler loop と egress-proxy も同じ規則で起動を拒否します。worker は scheduler の値を受け取ります |
 | `WEB_DIST_DIR` | なし（Web コンソールを配信しない）。control-host イメージは `/app/apps/web/dist` | `index.html` のある絶対パス。Web コンソール（`apps/web`）のビルド結果です |
 | `LOGIN_ACCOUNT_FAILURE_LIMIT` · `LOGIN_ACCOUNT_FAILURE_WINDOW_SEC` | 5 · 900 | 回数 1〜1,000,000、窓 1〜86400 秒。メールアドレス 1 つあたりのパスワード失敗数とその窓です |
@@ -107,6 +107,12 @@ GitHub Packages bot tokenを別の host に送る必要がある場合だけ、�
 | 停止したセッションの作業領域（`EXECUTION_WORKSPACE_STOPPED_TTL_SEC`） | 86400（1 日） | 整数 0–315360000 秒（3650 日）。`stopped` セッションの workspace（Docker volume、Kubernetes PVC）を stop から残しておく時間です。0 なら次の回収ですぐ回収します。scheduler は回収のたびに DB から読みます（[worker の作業領域](/run-server/self-hosting/reference/storage)） | scheduler が workspace を回収し、次の resume は checkpoint から復元します |
 | 一時停止したセッションの作業領域（`EXECUTION_WORKSPACE_PAUSED_TTL_SEC`） | 86400（1 日） | 整数 0–315360000 秒（3650 日）。resume が受け付ける checkpoint のある `paused` セッションの workspace を、pause から残しておく時間です | 停止したセッションと同じ |
 | 新しい作業領域の保護（`EXECUTION_WORKSPACE_GC_MIN_AGE_SEC`） | 3600（1 時間） | 整数 0–315360000 秒。作ってからこれより短い workspace は、持ち主のセッションが終わっていても見えなくても回収の候補になりません。起動したばかりのセッションの workspace を、そのセッションの row が見える前に消さないためです。0 なら経過時間を見ません。scheduler が回収のたびに DB から読み、作成時刻がわからない workspace は backend が一覧から外します | 該当なし |
+| イベントの再送のまとまり（`SSE_REPLAY_MAX_BYTES`） | 1048576（1 MiB） | 整数 1–16777216（16 MiB）bytes。セッションのイベントストリームが届かなかったイベントに追いつくとき、一度に読んで送る大きさです。イベント一つがこれより大きければ、その一つはそのまま送ります。API がストリームを開くたびに読みます | この大きさずつ分けて送ります。読めないかブロックされていれば、新しいストリームを `503 BACKEND_UNAVAILABLE`（`Retry-After: 30`）で受け付けません。開いているストリームはそのままです |
+| トレースの内容（`TRACE_CONTENT_MODE`） | 内容まで（`full`） | `full`・`metadata`。プロンプト・回答・ツールの入出力を span 属性（`gen_ai.*`）に載せるかを決めます。worker は claim と next-input の答えのたびに値を受け取り、ingest listener は要求のたびに読みます | `metadata` なら内容を載せず、span の残りはそのまま送ります。読めないかブロックされていれば `metadata` として扱います |
+| トレースの内容一つの大きさ（`TRACE_CONTENT_MAX_BYTES`） | 32768 | 整数 1–1048576（1 MiB）bytes。内容属性一つに載せる大きさです。worker は claim のときに値を受け取るので、動いている worker は受け取った値を使い続けます | 長い内容はこの大きさまでだけ載せます。読めないかブロックされていれば内容を載せません（`metadata`） |
+| トレースの要求一つの大きさ（`TRACE_INGEST_MAX_REQUEST_BYTES`） | 4194304（4 MiB） | 整数 1–67108864（64 MiB）bytes。ingest listener が worker の `POST /v1/traces` 要求一つを受け付ける大きさです。要求のたびに読みます | `413`。読めないかブロックされていれば、すべての要求に `503 BACKEND_UNAVAILABLE`（`Retry-After: 30`）を答えます |
+| worker 一つの 1 分のトレース（`TRACE_INGEST_MAX_BYTES_PER_MIN`） | 33554432（32 MiB） | 整数 1–1073741824（1 GiB）bytes。worker の attempt 一つが 1 分の窓に送る要求 body を受け付ける大きさです。要求のたびに読みます | その窓が終わるまで `429` と `Retry-After`。読めないかブロックされていれば、トレースの要求一つの大きさと同じです |
+| トレース一つの大きさ（`TRACE_MAX_BYTES_PER_TRACE`） | 20971520（20 MiB） | 整数 1–1073741824（1 GiB）bytes。trace 一つに集まる span を受け付ける大きさです。要求のたびに読みます | 超えた後に来るその trace の span は内容を除いて受け付けます。読めないかブロックされていれば、トレースの要求一つの大きさと同じです |
 | park までの待ち時間（`pending_request_park_after_sec`、画面にない） | 300 | 整数 1–604800 秒。承認待ち checkpoint のある承認・質問リクエストが、登録からこの時間応答を受けないとき、その turn を park して worker を解放します。slot がすべて埋まり、slot が空けば起動するセッションが待っているときは、この時間を待たずにすぐ park します。待っているセッションがすべてその turn と同じ所有者のセッションなら、そうしません。人が依頼していない turn（API キー、Slack ボット、エージェント）はすぐに park します。セッションの `permission_wait` は短くするだけです | park したセッションは `paused`（応答待ち）になり、slot を返します。グループの最後の応答が turn を続け、そのセッションはもう一度順番を待って slot を受けます。グループのリクエストがすべて応答なしで期限切れになると、セッションは slot を持たずに停止したまま残り、人が遅れて答えるか、新しいメッセージを送るか、resume すると続きます。作業は開いたままにし、依頼者にはセッションのスレッドの行か Slack DM で知らせます。人が引き継いだ pause は、人の resume を待ちます |
 | park 後の有効期間（`parked_request_ttl_sec`、画面にない） | 604800（7 日） | 整数 1–604800 秒。park したリクエストが登録から応答を受け付ける期間です。セッションの `permission_wait` は短くするだけです | 応答のないリクエストは期限切れになり、セッションは一時停止したまま残ります。人が遅れて答えるか、新しいメッセージを送るか、再開すると続きます |
 | Slack イベント全体（`slack_events_global_per_minute`、画面にない） | 1000 | 整数 1–100000。api プロセス一つが 1 分に受ける署名の正しい Slack イベントの数（すべてのエージェントの合計）。署名の誤ったリクエストは数えません | `429 RATE_LIMITED` と `Retry-After`。Slack が送り直します |
@@ -328,6 +334,7 @@ Helm chart（`deploy/helm/werft`、設置手順は [Kubernetes 設置（Helm cha
 | `EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB` | `worker.ephemeralStorageMb` | 既定 1024 |
 | `SCHEDULER_NODE_CAPACITY_CHECK` | `scheduler.nodeCapacityCheck.enabled` | 既定 `false`。有効にすると chart は Node を読むだけの ClusterRole を scheduler に作成します。[起動時のノードサイズ警告](/run-server/self-hosting/capacity#설치-때-노드-크기-경고선택) |
 | 設置上限（`EXECUTION_SLOT_LIMIT` など） | `config.limits` | api と scheduler に同じ値 |
+| `SSE_REPLAY_MAX_BYTES`、`TRACE_CONTENT_MODE`、`TRACE_CONTENT_MAX_BYTES`、`TRACE_INGEST_MAX_REQUEST_BYTES`、`TRACE_INGEST_MAX_BYTES_PER_MIN`、`TRACE_MAX_BYTES_PER_TRACE` | `api.extraEnv`、`config.limits` | この順で選んだ値を migrate Job が実行の設定に一度だけ移します。api は読みませんが、`api.extraEnv` の行は戻した前のリリースの api が読みます。`TRACE_*` の大きさが 100 万以上なら引用符で書きます。引用符のない大きな数は `2.097152e+06` のように描かれ、migrate がそのキーをブロックします（前のリリースの api もこの値では起動しませんでした） |
 | `SLACK_ROLE_INPUT_HOLD_SEC` | `slack.inputHoldSec` | 既定は 3600。Web 入力の Slack 投稿を待つ行が送らずに閉じるまでの秒数です。`slack.enabled: false` なら slack Deployment を生成しません |
 | `PLATFORM_ALLOW_UNATTENDED_PERMISSIONS`（slack） | `api.extraEnv` | slack は api と同じ catalog を読むため api の値に従います。`slack.extraEnv` に書けばそちらが優先します |
 | `SLACK_ROLE_CLOSE_LINKS`（slack） | `slack.extraEnv`、`config.limits` | この順で選んだ値を migrate Job が実行の設定「閉じたセッションの Slack スレッドの紐付け」に一度移します。slack role は読みません |
@@ -443,8 +450,9 @@ API が読む設定です。slack ロールも collector 側のキー（`OTEL_TR
 | `TRACE_INSTALL_TENANT` | なし | ワークスペースのない span のテナント値 |
 | `TRACE_TENANT_HEADERS_FILE` | なし | ワークスペースごとのヘッダーを書いた JSON ファイル。mode 600 でなければ起動しません。同じヘッダー名なら、このファイルが `TRACE_TENANT_HEADER` と `OTEL_EXPORTER_OTLP_HEADERS` より優先されます |
 | `TRACE_INGEST_URL` | なし | worker が span を送る API の ingest アドレス（`http`・`https`）。`otlp` なのになければ起動しません |
-| `TRACE_CONTENT_MODE` / `TRACE_CONTENT_MAX_BYTES` | `full` / `32768` | プロンプト・回答・ツールの入出力を span に載せるか（`full`・`metadata`）と、内容属性一つのバイト上限。設置全体に一つだけ適用されます |
-| `TRACE_INGEST_PORT` / `TRACE_INGEST_MAX_REQUEST_BYTES` / `TRACE_INGEST_MAX_BYTES_PER_MIN` / `TRACE_MAX_BYTES_PER_TRACE` | `4319` / 4 MiB / 32 MiB / 20 MiB | ingest listener のポートと上限。0・負の値・数値でない値なら、キー名を示して起動しません |
+| `TRACE_INGEST_PORT` | `4319` | ingest listener のポート。0・負の値・数値でない値なら、キー名を示して起動しません |
+
+トレースに内容を載せるかと ingest listener が受け付ける大きさは、env ではなく[実行の設定](#웹에서-정하는-실행-한도)が決めます（トレースの内容、トレースの内容一つの大きさ、トレースの要求一つの大きさ、worker 一つの 1 分のトレース、トレース一つの大きさ）。設置全体に一つだけ適用されます。
 
 `TRACE_TENANT_HEADERS_FILE` の形式です。値は秘密情報なので、リポジトリに置きません。
 
@@ -468,9 +476,9 @@ EGRESS_PRIVATE_ALLOWLIST=api:3200,host.docker.internal:3200,api:4319
 
 **collector 側の条件.**
 
-- トレース一つのサイズ上限を `TRACE_MAX_BYTES_PER_TRACE` より大きくします。小さいと collector が大きなトレースを捨てます。
+- collector が受け付けるトレース一つの大きさを、実行の設定のトレース一つの大きさより大きくします。小さいと collector が大きなトレースを捨てます。
 - テナントヘッダーを設定しない設置では、すべてのワークスペースのトレースが一か所に集まります。収集バックエンドの画面は運用者だけが見られるようにします。
-- `TRACE_CONTENT_MODE=full` なら、プロンプト・回答・ツールの入出力が collector に送られます。送らないなら `metadata` にします。
+- 実行の設定のトレースの内容が内容まで（`full`）なら、プロンプト・回答・ツールの入出力が collector に送られます。送らないならメタデータだけ（`metadata`）にします。
 
 **span.** `/v1/**` リクエストごとに `{METHOD} {route_template}` span（例: `POST /v1/sessions/:id/turns`）が新しい root として作られます。クライアントが送った `traceparent` は親ではなく link としてだけ残り、その sampled フラグには従いません。ヘルス・メトリクスのパスには span がありません。turn の span はセッションと turn 番号で決まる別のトレース（root `werft.turn`）に付き、turn をキューに入れたリクエストの span と前の turn の root とは link でつながります。`werft.turn` は入力がキューに入った時点（DB 時計）から始まり、キューで待った時間を `werft.turn.queue_wait_ms`（ミリ秒）として持ちます。作業時間だけを見るには turn の長さからこの値を引きます。その時刻が分からない turn（別の worker に渡し直された turn など）は worker が始めた時点から始まり、この属性はありません。worker gateway の呼び出しは、その turn トレースの `traceparent` を載せたときだけその下の子 span になり、それ以外の gateway 呼び出し（heartbeat、long poll など）には span がありません。slack ロールは Slack イベントを一つ処理するとき `werft.slack_event`、outbox の投稿を一つ送るとき `werft.slack_delivery`（どちらも kind CONSUMER）を新しい root として作ります。`werft.slack_event` はそのイベントを受けた `POST /v1/slack/events/:agent_id` span を link し、サンプルされた場合、そのイベントから生まれた turn はこの span を link します。チャンネル権限の確認、セッションの場所の確認、チャンネルメンバーの読み取りで呼ぶ Slack API は、その下の `{METHOD}` CLIENT span になります。外部への呼び出しには `traceparent` を載せません。
 

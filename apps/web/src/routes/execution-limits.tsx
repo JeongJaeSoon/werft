@@ -41,27 +41,22 @@ import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
+import {
+  NUMBER_LIMITS,
+  type NumberKey,
+  type NumberLimit,
+  SWITCH_SETTINGS,
+  type SwitchKey,
+  type SwitchSetting,
+} from "./execution-limits-data.ts";
 import { ExecutionNow } from "./execution-now.tsx";
 import { useDeletedCount } from "./session-cleanups.tsx";
 import { SECTIONS } from "./workspace-settings.tsx";
 
 const PERMISSION = "installation.settings.manage";
 
-type SwitchKey =
-  | "checkpoint_gc_dry_run"
-  | "reconciler_dry_run"
-  | "slack_close_links";
-type NumberKey = Exclude<
-  InstallationConfigKey,
-  | "workspace_enforce"
-  | "session_archive_after_days"
-  | "session_archive_dry_run"
-  | "session_cleanup_after_days"
-  | "turn_yield_enabled"
-  | "packages_redirect_hosts"
-  | SwitchKey
->;
 type Enforce = InstallationConfig["workspace_enforce"]["value"];
+type ContentMode = InstallationConfig["trace_content_mode"]["value"];
 type DaysEntry = InstallationConfig["session_archive_after_days"];
 /** Only the keys to change. */
 type Patch = {
@@ -75,6 +70,7 @@ type Drafts = Partial<
   > &
     Record<SwitchKey, boolean> & {
       workspace_enforce: Enforce;
+      trace_content_mode: ContentMode;
       session_archive_dry_run: boolean;
       turn_yield_enabled: boolean;
       packages_redirect_hosts: string;
@@ -85,6 +81,7 @@ type Row =
   | NumberLimit["name"]
   | SwitchSetting["name"]
   | "yield"
+  | "contentMode"
   | "enforce"
   | "archive"
   | "cleanup"
@@ -92,202 +89,10 @@ type Row =
 /** A control that carries its own error: the archive row has two. */
 type Field = Row | "archiveMode";
 
-export type NumberLimit = {
-  readonly key: NumberKey;
-  /** Its messages, under `limits.<name>.`. */
-  readonly name:
-    | "wait"
-    | "turn"
-    | "stall"
-    | "retries"
-    | "idle"
-    | "cost"
-    | "tokens"
-    | "share"
-    | "hold"
-    | "longTurn"
-    | "storage"
-    | "checkpoint"
-    | "stopped"
-    | "paused"
-    | "gcAge";
-  /** What migrate carried the value in from; none for a key born here. */
-  readonly env: string | undefined;
-  readonly min: number;
-  /** True when min itself is refused. */
-  readonly aboveMin: boolean;
-  readonly max: number;
-  readonly whole: boolean;
-};
-
-// The server's ranges; the web takes contracts as types only, so a test
-// keeps these equal to the contract's.
-export const NUMBER_LIMITS: readonly NumberLimit[] = [
-  {
-    key: "pending_request_ttl_sec",
-    name: "wait",
-    env: "PENDING_REQUEST_TTL_SEC",
-    min: 1,
-    aboveMin: false,
-    max: 604_800,
-    whole: true,
-  },
-  {
-    key: "max_turn_seconds",
-    name: "turn",
-    env: "MAX_TURN_SECONDS",
-    min: 1,
-    aboveMin: false,
-    max: 604_800,
-    whole: true,
-  },
-  {
-    key: "turn_stall_after_sec",
-    name: "stall",
-    env: undefined,
-    min: 60,
-    aboveMin: false,
-    max: 604_800,
-    whole: true,
-  },
-  {
-    key: "provider_max_retries",
-    name: "retries",
-    env: "PROVIDER_MAX_RETRIES",
-    min: 0,
-    aboveMin: false,
-    max: 10,
-    whole: true,
-  },
-  {
-    key: "worker_idle_sec",
-    name: "idle",
-    env: "WORKER_IDLE_TIMEOUT_SEC",
-    min: 60,
-    aboveMin: false,
-    max: 7200,
-    whole: true,
-  },
-  {
-    key: "session_cost_limit_usd",
-    name: "cost",
-    env: "SESSION_COST_LIMIT_USD",
-    min: 0,
-    aboveMin: true,
-    max: 1_000_000,
-    whole: false,
-  },
-  {
-    key: "session_token_limit",
-    name: "tokens",
-    env: "SESSION_TOKEN_LIMIT",
-    min: 0,
-    aboveMin: false,
-    max: Number.MAX_SAFE_INTEGER,
-    whole: true,
-  },
-  {
-    key: "queue_owner_share_percent",
-    name: "share",
-    env: undefined,
-    min: 1,
-    aboveMin: false,
-    max: 100,
-    whole: true,
-  },
-  {
-    key: "queue_slot_hold_sec",
-    name: "hold",
-    env: undefined,
-    min: 0,
-    aboveMin: false,
-    max: 86_400,
-    whole: true,
-  },
-  {
-    key: "queue_long_turn_sec",
-    name: "longTurn",
-    env: undefined,
-    min: 1,
-    aboveMin: false,
-    max: 604_800,
-    whole: true,
-  },
-  {
-    key: "storage_limit_bytes",
-    name: "storage",
-    env: "STORAGE_LIMIT_BYTES",
-    min: 1,
-    aboveMin: false,
-    max: Number.MAX_SAFE_INTEGER,
-    whole: true,
-  },
-  {
-    key: "checkpoint_workspace_limit_bytes",
-    name: "checkpoint",
-    env: undefined,
-    min: 268_435_456,
-    aboveMin: false,
-    max: 1_099_511_627_776,
-    whole: true,
-  },
-  {
-    key: "workspace_stopped_ttl_sec",
-    name: "stopped",
-    env: "EXECUTION_WORKSPACE_STOPPED_TTL_SEC",
-    min: 0,
-    aboveMin: false,
-    max: 315_360_000,
-    whole: true,
-  },
-  {
-    key: "workspace_paused_ttl_sec",
-    name: "paused",
-    env: "EXECUTION_WORKSPACE_PAUSED_TTL_SEC",
-    min: 0,
-    aboveMin: false,
-    max: 315_360_000,
-    whole: true,
-  },
-  {
-    key: "workspace_gc_min_age_sec",
-    name: "gcAge",
-    env: "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC",
-    min: 0,
-    aboveMin: false,
-    max: 315_360_000,
-    whole: true,
-  },
-];
-
-export type SwitchSetting = {
-  readonly key: SwitchKey;
-  /** Its messages, under `limits.<name>.`. */
-  readonly name: "checkpointDryRun" | "reconcilerDryRun" | "closeLinks";
-  /** What migrate carried the value in from. */
-  readonly env: string;
-};
-
-export const SWITCH_SETTINGS: readonly SwitchSetting[] = [
-  {
-    key: "checkpoint_gc_dry_run",
-    name: "checkpointDryRun",
-    env: "CHECKPOINT_GC_DRY_RUN",
-  },
-  {
-    key: "reconciler_dry_run",
-    name: "reconcilerDryRun",
-    env: "RECONCILER_DRY_RUN",
-  },
-  {
-    key: "slack_close_links",
-    name: "closeLinks",
-    env: "SLACK_ROLE_CLOSE_LINKS",
-  },
-];
-
 export const ENFORCE_ENV = "WORKSPACE_ENFORCE";
 export const ENFORCE_VALUES: readonly Enforce[] = ["warn", "fail", "off"];
+export const CONTENT_MODE_ENV = "TRACE_CONTENT_MODE";
+export const CONTENT_MODE_VALUES: readonly ContentMode[] = ["full", "metadata"];
 
 /** 0 archives nothing; otherwise a whole number of days in this range. */
 export const ARCHIVE_DAYS = {
@@ -372,9 +177,14 @@ export function ExecutionLimitsScreen() {
 }
 
 const ROWS: readonly Row[] = [
-  // The yield switch sits right below the turn time it goes by.
+  // The yield switch sits right below the turn time it goes by, and the
+  // trace content mode right above the content size it goes with.
   ...NUMBER_LIMITS.flatMap((limit): Row[] =>
-    limit.name === "longTurn" ? [limit.name, "yield"] : [limit.name],
+    limit.name === "longTurn"
+      ? [limit.name, "yield"]
+      : limit.name === "contentBytes"
+        ? ["contentMode", limit.name]
+        : [limit.name],
   ),
   "enforce",
   "archive",
@@ -386,6 +196,7 @@ const ROW_OF = Object.fromEntries([
   ...NUMBER_LIMITS.map((limit) => [limit.key, limit.name]),
   ...SWITCH_SETTINGS.map((setting) => [setting.key, setting.name]),
   ["turn_yield_enabled", "yield"],
+  ["trace_content_mode", "contentMode"],
   ["workspace_enforce", "enforce"],
   ["session_archive_after_days", "archive"],
   ["session_archive_dry_run", "archive"],
@@ -444,6 +255,10 @@ function pendingOf(
     if (differs("turn_yield_enabled", yields)) {
       patch.turn_yield_enabled = yields;
     }
+  }
+  if (config.trace_content_mode !== undefined) {
+    const mode = drafts.trace_content_mode ?? config.trace_content_mode.value;
+    if (differs("trace_content_mode", mode)) patch.trace_content_mode = mode;
   }
   const enforce = drafts.workspace_enforce ?? config.workspace_enforce.value;
   if (differs("workspace_enforce", enforce)) patch.workspace_enforce = enforce;
@@ -667,6 +482,22 @@ function Limits({
       <div>
         {answeredOf(config).map((limit) => (
           <Fragment key={limit.key}>
+            {limit.name === "contentBytes" &&
+            config.trace_content_mode !== undefined ? (
+              <ChoiceRow
+                configKey="trace_content_mode"
+                name="contentMode"
+                env={CONTENT_MODE_ENV}
+                values={CONTENT_MODE_VALUES}
+                entry={config.trace_content_mode}
+                chosen={
+                  drafts.trace_content_mode ?? config.trace_content_mode.value
+                }
+                error={errors.contentMode}
+                controlRef={controlOf("contentMode")}
+                onChange={(value) => change({ trace_content_mode: value })}
+              />
+            ) : null}
             <NumberRow
               limit={limit}
               entry={config[limit.key]}
@@ -697,7 +528,11 @@ function Limits({
             ) : null}
           </Fragment>
         ))}
-        <EnforceRow
+        <ChoiceRow
+          configKey="workspace_enforce"
+          name="enforce"
+          env={ENFORCE_ENV}
+          values={ENFORCE_VALUES}
           entry={config.workspace_enforce}
           chosen={drafts.workspace_enforce ?? config.workspace_enforce.value}
           error={errors.enforce}
@@ -1380,47 +1215,62 @@ function CleanupOffNotice({ id }: { readonly id: string }) {
   );
 }
 
-function EnforceRow({
+/** One setting chosen from a few values: workspace size or trace content. */
+function ChoiceRow<V extends Enforce | ContentMode>({
+  configKey,
+  name,
+  env,
+  values,
   entry,
   chosen,
   error,
   controlRef,
   onChange,
 }: {
-  readonly entry: InstallationConfig["workspace_enforce"];
-  readonly chosen: Enforce;
+  readonly configKey: "workspace_enforce" | "trace_content_mode";
+  readonly name: "enforce" | "contentMode";
+  readonly env: string;
+  readonly values: readonly V[];
+  readonly entry: {
+    readonly default: V;
+    readonly saved: boolean;
+    readonly blocked: boolean;
+  };
+  readonly chosen: V;
   readonly error: string | undefined;
   readonly controlRef: Ref<HTMLSelectElement>;
-  readonly onChange: (value: Enforce) => void;
+  readonly onChange: (value: V) => void;
 }) {
   const { t } = useI18n();
   const id = useId();
-  const label = (value: Enforce) => t(`limits.enforce.${value}`);
+  // Each name's own values have messages; the types do not pair them.
+  const label = (value: V) =>
+    t(`limits.${name}.${value}` as Parameters<typeof t>[0]);
 
   return (
-    <FormRow label={t("limits.enforce.title")} hint={t("limits.enforce.hint")}>
+    <FormRow label={t(`limits.${name}.title`)} hint={t(`limits.${name}.hint`)}>
       {entry.blocked ? (
         <Blocked
           id={`${id}-blocked`}
-          env={ENFORCE_ENV}
-          refused={t("limits.enforce.refused")}
+          env={env}
+          refused={t(`limits.${name}.refused`)}
         />
       ) : null}
       <div className="flex items-center gap-2">
         <NativeSelect
           ref={controlRef}
-          name="workspace_enforce"
+          name={configKey}
           value={chosen}
-          aria-label={t("limits.enforce.label")}
+          aria-label={t(`limits.${name}.label`)}
           aria-invalid={error !== undefined || undefined}
           aria-describedby={describedBy(
             entry.blocked && `${id}-blocked`,
             `${id}-notes`,
             error !== undefined && `${id}-error`,
           )}
-          onChange={(event) => onChange(event.target.value as Enforce)}
+          onChange={(event) => onChange(event.target.value as V)}
         >
-          {ENFORCE_VALUES.map((value) => (
+          {values.map((value) => (
             <NativeSelectOption key={value} value={value}>
               {label(value)}
             </NativeSelectOption>
@@ -1439,14 +1289,14 @@ function EnforceRow({
       <Notes
         id={`${id}-notes`}
         lines={[
-          t("limits.enforce.options"),
+          t(`limits.${name}.options`),
           t(
             entry.saved || entry.blocked
               ? "limits.defaultIs"
               : "limits.defaultApplies",
             { value: label(entry.default) },
           ),
-          t("limits.enforce.applies"),
+          t(`limits.${name}.applies`),
         ]}
       />
       <FieldError id={`${id}-error`}>{error}</FieldError>
