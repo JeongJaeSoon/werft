@@ -248,7 +248,7 @@ function slowHarness(owners: string[] = ["ws"]) {
     });
     return { got, leave };
   };
-  // Waits until `n` reads have begun, then lets the oldest unopened one go.
+  // Waits until exactly `n` reads have begun, each held at its gate.
   const reading = async (n: number) => {
     for (let i = 0; i < 100 && gates.length < n; i += 1) await Bun.sleep(1);
     expect(gates).toHaveLength(n);
