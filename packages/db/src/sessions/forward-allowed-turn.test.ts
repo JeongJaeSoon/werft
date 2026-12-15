@@ -174,6 +174,62 @@ describe("the mark on the turn an attempt has open (PGlite)", () => {
     ]);
   });
 
+  /** A later open turn of the asking attempt's session that another attempt owns. */
+  async function otherAttemptsTurn(
+    sessionId: string,
+    attemptId: string,
+    markedAt: string | null,
+  ) {
+    await db.insert(turns).values({
+      sessionId,
+      sequence: 2,
+      message: "another attempt's turn",
+      status: "running",
+      attemptId,
+      forwardAllowedAt:
+        markedAt === null ? null : sql`${markedAt}::timestamptz`,
+    });
+  }
+
+  test("the mark goes on the asking attempt's turn, not on a later open turn another attempt owns", async () => {
+    const asking = await running();
+    const other = await running();
+    await otherAttemptsTurn(
+      asking.fence.sessionId,
+      other.fence.attemptId,
+      null,
+    );
+    expect(await asking.mark()).toBe("marked");
+    expect(await marksOf(asking.fence.sessionId)).toMatchObject([
+      { sequence: 1, status: "running", markedAt: expect.any(String) },
+      { sequence: 2, status: "running", markedAt: null },
+    ]);
+  });
+
+  test("a later open turn of another attempt, already marked, does not answer for the asking attempt's unmarked one", async () => {
+    const asking = await running();
+    const other = await running();
+    await otherAttemptsTurn(
+      asking.fence.sessionId,
+      other.fence.attemptId,
+      "2026-01-02T03:04:05Z",
+    );
+    expect(await asking.mark()).toBe("marked");
+    const rows = await db
+      .select({
+        sequence: turns.sequence,
+        marked: sql<boolean>`${turns.forwardAllowedAt} IS NOT NULL`,
+        first: sql<boolean>`${turns.forwardAllowedAt} = '2026-01-02T03:04:05Z'::timestamptz`,
+      })
+      .from(turns)
+      .where(eq(turns.sessionId, asking.fence.sessionId))
+      .orderBy(turns.sequence);
+    expect(rows).toEqual([
+      { sequence: 1, marked: true, first: false },
+      { sequence: 2, marked: true, first: true },
+    ]);
+  });
+
   /** The database, with `between` run once after the store's read and before its write. */
   function racing(between: () => Promise<unknown>) {
     let ran = false;
