@@ -82,6 +82,7 @@ kubeconfig에 `exec` 플러그인이나 `insecure-skip-tls-verify`가 있으면 
 | `EXECUTION_K8S_IMAGE_PULL_SECRETS` | 쉼표로 구분한 Secret 이름 |
 | `EXECUTION_K8S_WORKER_NODE_SELECTOR` | JSON object |
 | `EXECUTION_K8S_WORKER_TOLERATIONS` | JSON array |
+| `EXECUTION_K8S_WORKER_RUNTIME_CLASS` | worker Pod의 `runtimeClassName`(예: gVisor). 비우면 노드 기본 runtime |
 | `EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB` | worker 컨테이너의 ephemeral-storage requests·limits. 기본 1024 |
 
 설정할 때 지켜야 할 제약이 둘 있다.

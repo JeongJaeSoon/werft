@@ -789,9 +789,9 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       .where(eq(agents.id, fixture.agentId));
     expect(await pass()).toEqual({ ...NOTHING, failed: 1 });
     expect(await pass()).toEqual(NOTHING);
-    expect((await runsOf(routine.id)).map((run) => run.state)).toEqual([
-      "failed",
-    ]);
+    expect(
+      (await runsOf(routine.id)).map((run) => [run.state, run.reason]),
+    ).toEqual([["failed", "agent_stopped"]]);
     expect(await sessionsOf(fixture)).toEqual([]);
   });
 
@@ -870,7 +870,7 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
     ).toBe(2);
   });
 
-  test("a run whose turn failed is recorded failed and counts as a miss", async () => {
+  test("a run whose turn failed is recorded failed, for that reason, and counts as a miss", async () => {
     const fixture = await agentInSlack();
     const routine = await routineOf(fixture);
     await pass();
@@ -884,7 +884,38 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
     expect(await pass()).toEqual({ ...NOTHING, failed: 1 });
     expect(await stateOf(fixture, routine.id)).toEqual({
       misses: 1,
-      runs: [["failed", null]],
+      runs: [["failed", "failed"]],
+    });
+  });
+
+  test("a run whose session ended on a budget account's refusal of its model call is recorded failed as budget_refused, not with no reason, and counts as a miss", async () => {
+    const fixture = await agentInSlack();
+    const routine = await routineOf(fixture);
+    await pass();
+    await sendOutbox();
+    await pass();
+    const [session] = await sessionsOf(fixture);
+    const [turn] = await db
+      .update(schema.turns)
+      .set({ status: "failed", endedAt: new Date() })
+      .where(eq(schema.turns.sessionId, session?.id ?? ""))
+      .returning({ id: schema.turns.id });
+    // As the authorizer records an account's refusal of the call's reserve.
+    await db.insert(schema.events).values({
+      sessionId: session?.id ?? "",
+      type: "error",
+      payload: {
+        code: "BUDGET_EXCEEDED",
+        message: "refused",
+        budget_owner: "team",
+        reserve_cost_usd: "2.870000",
+      },
+      turnId: turn?.id ?? null,
+    });
+    expect(await pass()).toEqual({ ...NOTHING, failed: 1 });
+    expect(await stateOf(fixture, routine.id)).toEqual({
+      misses: 1,
+      runs: [["failed", "budget_refused"]],
     });
   });
 
@@ -1178,7 +1209,7 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
     expect(await pass()).toEqual({ ...NOTHING, failed: 1 });
     expect(
       (await runsOf(routine.id)).map((run) => [run.state, run.reason]),
-    ).toEqual([["failed", null]]);
+    ).toEqual([["failed", "failed"]]);
     expect(await sessionsOf(fixture)).toEqual([]);
   });
 
