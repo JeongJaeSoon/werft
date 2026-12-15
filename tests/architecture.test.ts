@@ -996,6 +996,8 @@ function baselineCounts(key: keyof Baseline): Counts {
  * Relative imports in a workspace package's source and test files that leave
  * the package, as "<file> -> <specifier>" with the file written from `repo`.
  * A file reaches another package through an entry the package exports.
+ * An import() or require() whose path is computed (a template with a
+ * substitution, string concatenation) is not read; no product code has one.
  */
 export async function escapingRelativeImports(repo: string): Promise<string[]> {
   const found: string[] = [];
