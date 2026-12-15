@@ -172,9 +172,18 @@ SDK가 올라가면 이미지의 런타임 버전이 바뀐다. 새 세션은 re
 
 이 릴리스의 migrate는 `WORKER_IDLE_TIMEOUT_SEC`·`CHECKPOINT_GC_DRY_RUN`·`RECONCILER_DRY_RUN`·`SLACK_ROLE_CLOSE_LINKS`·`EXECUTION_WORKSPACE_GC_MIN_AGE_SEC`를 더 옮기지 않는다. 다섯 값은 `v0.6.14`부터 콘솔의 실행 설정("쉬는 작업자", "체크포인트 정리 시험 실행", "상태 맞추기 시험 실행", "끝난 세션의 Slack 스레드 연결", "새 작업 공간 보호")이 정하고, role은 그때부터 이 env를 읽지 않았다. release의 compose 파일과 chart는 scheduler·maintenance·slack과 checkpoint GC CronJob에 이 이름을 더 넘기지 않는다. migration은 없다.
 
-- **`v0.6.14`보다 앞선 판에서 바로 올리면 옛 값이 옮겨지지 않는다.** 그 값 대신 기본값(1800초, 꺼짐, 꺼짐, 켜짐, 3600초)으로 돈다. 올린 뒤 콘솔에서 저장한다.
+- **`v0.6.14`보다 앞선 판에서 바로 올리면 옛 값이 옮겨지지 않는다.** 그 값 대신 기본값(120초, 꺼짐, 꺼짐, 켜짐, 3600초)으로 돈다. 올린 뒤 콘솔에서 저장한다.
 - 값이 남아 있으면 migrate 로그에 `Ignored removed settings: <이름>`이 남는다. Compose env와 Helm `worker.idleTimeoutSeconds`·`worker.workspace.gcMinAgeSec`·`checkpointGc.dryRun`, 그리고 `extraEnv`·`config.limits`에 적은 같은 이름에서 지운다. release의 compose 파일과 chart는 이 경고를 위해 migrate에만 그 이름을 한 판 더 넘긴다. compose는 전처럼 `RECONCILER_DRY_RUN`을 넘기지 않는다.
 - 자기 Compose 파일로 role을 띄우는 설치는 scheduler·maintenance·slack의 그 줄을 지운다. 남겨도 읽는 곳은 없다.
+
+#### 쉬는 작업자 대기 시간 기본값을 120초로 내리는 릴리스
+
+이 릴리스부터 실행 설정 "쉬는 작업자"(`worker_idle_sec`)의 기본값은 1800초가 아니라 120초다. 값을 저장한 설치는 그대로다. 저장한 적 없는 설치는 올린 뒤 새로 뜨는 worker부터, 답이 끝나고 2분 동안 입력이 없으면 내려간다. 떠 있는 worker는 뜰 때 받은 값으로 끝까지 돈다. migration은 없다.
+
+- 내려간 뒤 오는 메시지는 저장한 곳에서 이어 가며, 첫 반응이 약 3초 늦다.
+- 턴 끝에 돌려 둔 배경 명령(빌드, 개발 서버)도 worker가 내려갈 때 멈춘다. 마지막 턴의 저장이 아직 안 끝났으면 30분을 더 기다린 뒤 멈춘다.
+- **30분을 유지하려면 콘솔의 설정 > 워크스페이스 > 실행 설정 "쉬는 작업자"에 1800을 저장한다.** 저장했는지는 `GET /v1/installation-config`의 `worker_idle_sec.saved`로 본다.
+- 되돌리면 새로 뜨는 worker는 다시 1800초를 쓴다. 따로 할 일은 없다.
 
 ### `v0.6.14`로 올릴 때
 

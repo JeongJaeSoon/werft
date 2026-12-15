@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import type {
-  InstallationConfig,
-  InstallationConfigKey,
+import {
+  INSTALLATION_CONFIG,
+  type InstallationConfig,
+  type InstallationConfigKey,
 } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import {
@@ -39,6 +40,8 @@ const RECEIPT = "019a0000-0000-7000-8000-0000000000e1";
 const LABEL = "응답 대기 시간 (초)";
 const INVALID = "1부터 604,800까지의 정수(초)를 적으세요.";
 
+const IDLE_DEFAULT = INSTALLATION_CONFIG.worker_idle_sec.default;
+
 const entry = <T,>(value: T, saved = false, blocked = false) => ({
   value,
   default: value,
@@ -54,7 +57,7 @@ const DEFAULTS: InstallationConfig = {
   workspace_enforce: entry("warn" as const),
   max_turn_seconds: entry(3600),
   provider_max_retries: entry(2),
-  worker_idle_sec: entry(1800),
+  worker_idle_sec: entry(IDLE_DEFAULT),
   session_archive_after_days: entry(180),
   session_archive_dry_run: entry(true),
   session_cleanup_after_days: entry(0),
@@ -448,7 +451,7 @@ describe("설정 › 실행 설정의 작업자 한도", () => {
             ...current,
             worker_idle_sec: {
               ...entry(body.worker_idle_sec, true),
-              default: 1800,
+              default: IDLE_DEFAULT,
             },
           };
         }
@@ -458,7 +461,7 @@ describe("설정 › 실행 설정의 작업자 한도", () => {
     const user = await setupUser();
     const idle = await sectionOf("쉬는 작업자");
     const idleField = () => field(idle, "쉬는 작업자 대기 시간 (초)");
-    await waitFor(() => expect(idleField().value).toBe("1800"));
+    await waitFor(() => expect(idleField().value).toBe(String(IDLE_DEFAULT)));
     expect(idle.textContent).toContain(
       "저장하면 다음에 뜨는 작업자부터 적용됩니다.",
     );
@@ -488,7 +491,7 @@ describe("설정 › 실행 설정의 작업자 한도", () => {
       PAGE,
       routes(() => ({
         ...DEFAULTS,
-        worker_idle_sec: entry(1800, false, true),
+        worker_idle_sec: entry(IDLE_DEFAULT, false, true),
       })),
     );
     const area = await sectionOf("쉬는 작업자");
@@ -2034,7 +2037,6 @@ describe("limitValueOf", () => {
 
   test("each range and variable name equals the contract's", async () => {
     const {
-      INSTALLATION_CONFIG,
       INSTALLATION_CONFIG_KEYS,
       installationConfigEnvOf,
       installationConfigRemovedEnvOf,

@@ -2,11 +2,13 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
+import { createPostgresConversationRuntimeTokenStore } from "@werft-ai/db";
 import {
   createLogger,
   MemoryLogSink,
   parseTracingSettings,
 } from "@werft-ai/observability";
+import { hashToken } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { ambiguousPathGuard } from "./ambiguous-path.ts";
@@ -127,6 +129,11 @@ describe("startTelemetryIngest", () => {
 
   test("on, it listens, logs its port, and opens the conversation lane only with the runtime on", async () => {
     const bearer = ["runtime", "bearer", "ingest", "b".repeat(24)].join("-");
+    // In the token table, as the API puts its own bearers there at start.
+    await createPostgresConversationRuntimeTokenStore(db).adoptEnv(
+      [hashToken(bearer)],
+      new Date(),
+    );
     const answers: number[] = [];
     for (const conversationRuntime of [
       { tokens: [bearer], socketPath: "/run/turns.sock" },

@@ -14,7 +14,7 @@ The local stack web console runs at `http://127.0.0.1:3000/`. Both admins and me
 1. If this is the workspace's first setup, open the one-time setup link (`/bootstrap#setup=…`) issued by your operator to create the first admin and sign in ([First admin and keys](/run-server/self-hosting/users-and-keys)).
 2. Open **Agents** in the left sidebar and click **New agent**.
 3. In **Name**, enter a name, slug, and optional description, choose a **Responsible team**, and click **Next**. The responsible team cannot be empty; a member who is not in any team must ask an admin to add them to a team first.
-4. In **What it does**, select a model connection, model, and response language, then click **Save and preview**. Saving creates the first release without publishing it; try it in **Preview**, then click **Publish** to turn it on ([Model connections](/run-server/self-hosting/model-connections)).
+4. In **What it does**, select a model connection, model, and response language, then click **Save and test**. Saving creates the first release without publishing it; try it in **Test**, then click **Publish** to turn it on ([Model connections](/run-server/self-hosting/model-connections)).
 5. In **Connect channels**, attach a Slack app or click **Do this later**. Leaving this step keeps the agent active.
 
 You can change the managing team or add and remove administrators later on the agent's **Admins** tab. The console's release history shows what changed from the previous release (allowed repositories, model, tools and MCP, prompt, and settings) along with author and timestamp; credentials show only whether they changed, never their values.
@@ -148,7 +148,7 @@ Check **`activation`**, not `status`, to determine whether people can talk to an
 
 Treat any unrecognized `activation` value as not switched on.
 
-## Try it before you publish
+## Test before you publish [#try-it-before-you-publish]
 
 An agent with no active release is **unpublished** and visible only to its administrators (individual admins, admin teams, and managing team members) and workspace admins. To test changes privately before publishing:
 
