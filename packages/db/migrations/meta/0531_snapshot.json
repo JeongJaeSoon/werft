@@ -1,5 +1,5 @@
 {
-  "id": "3aef18f9-caba-4ee2-b632-28a84387b243",
+  "id": "d7930633-f362-4f82-b282-37138f46da3d",
   "prevId": "735210b2-2bbd-41e6-a8a8-2023bed12c56",
   "version": "7",
   "dialect": "postgresql",
@@ -18245,22 +18245,6 @@
           "method": "btree",
           "with": {}
         },
-        "sessions_owner_awaiting_input_idx": {
-          "name": "sessions_owner_awaiting_input_idx",
-          "columns": [
-            {
-              "expression": "owner_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"sessions\".\"admission_state\" = 'paused' AND \"sessions\".\"pause_reason\" = 'awaiting_input'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "sessions_input_announced_idx": {
           "name": "sessions_input_announced_idx",
           "columns": [
@@ -19685,7 +19669,7 @@
         },
         "turns_prepend_skip_reason_check": {
           "name": "turns_prepend_skip_reason_check",
-          "value": "\"turns\".\"prepend_skip_reason\" IS NULL OR (\"turns\".\"prepended_turn\" IS NOT NULL AND \"turns\".\"prepend_skip_reason\" IN ('continuation','deleted_source','unreadable_web_input','emergency_stopped'))"
+          "value": "\"turns\".\"prepend_skip_reason\" IS NULL OR (\"turns\".\"prepended_turn\" IS NOT NULL AND \"turns\".\"prepend_skip_reason\" IN ('continuation','deleted_source','unreadable_web_input','emergency_stopped','retry','left_trace'))"
         }
       },
       "isRLSEnabled": false
@@ -23847,6 +23831,12 @@
         "binding": {
           "name": "binding",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "start_bound_at": {
+          "name": "start_bound_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
