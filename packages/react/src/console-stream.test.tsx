@@ -1,0 +1,224 @@
+/// <reference lib="dom" />
+import { describe, expect, spyOn, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  type ApiClient,
+  type ApiClientOptions,
+  createApiClient,
+} from "@werft-ai/client";
+import type { ConsoleSessionChange } from "@werft-ai/contracts";
+import { queryKeysOf, withQueryScope } from "@werft-ai/core";
+import { setupDom } from "@werft-ai/ui/test-support/dom";
+import type { ReactNode } from "react";
+import {
+  applyConsoleChanges,
+  CONSOLE_ALIGN_MS,
+  CONSOLE_COVER_MS,
+  createAligner,
+  useConsoleStream,
+} from "./console-stream.ts";
+import { WerftProvider } from "./index.ts";
+
+const { renderHook, waitFor } = await setupDom();
+
+const SCOPE = { actor: "user:u-1", workspace: "w-1" };
+
+function seededCache(client: ApiClient) {
+  const queryClient = new QueryClient();
+  const keys = queryKeysOf(client);
+  const ids = Array.from({ length: 5 }, () => randomUUID());
+  const waiting = (id: string) => ({ id, status: "needs_input", title: id });
+  queryClient.setQueryData(keys.waitingSessions, {
+    items: ids.map(waiting),
+    next_cursor: null,
+  });
+  queryClient.setQueryData(keys.sessions, {
+    pages: [{ items: ids.map(waiting), next_cursor: null }],
+    pageParams: [null],
+  });
+  const [first] = ids as [string];
+  queryClient.setQueryData(keys.session(first), {
+    id: first,
+    status: "needs_input",
+  });
+  queryClient.setQueryData(keys.pendingRequests(first), {
+    items: [{ request_id: "req-a" }, { request_id: "req-b" }],
+    answerable: true,
+  });
+  queryClient.setQueryData(keys.answerablePendingRequests, {
+    items: ids.map((id) => ({
+      session_id: id,
+      request: { request_id: id === first ? "req-a" : `req-${id}` },
+    })),
+    more: false,
+  });
+  return { queryClient, keys, ids, first };
+}
+
+const scoped = (fetch?: (request: Request) => Promise<Response>) =>
+  withQueryScope(
+    createApiClient({
+      baseUrl: "https://console.test",
+      ...(fetch === undefined
+        ? {}
+        : {
+            fetch: fetch as unknown as NonNullable<ApiClientOptions["fetch"]>,
+          }),
+    }),
+    SCOPE,
+  );
+
+const answered = (sessionId: string): ConsoleSessionChange => ({
+  session_id: sessionId,
+  status: "running",
+  open_request_ids: [],
+});
+
+describe("the console stream's frames draw into the cache", () => {
+  test("a session that no longer waits leaves the badge at once: 5 becomes 4", () => {
+    const client = scoped();
+    const { queryClient, keys, ids, first } = seededCache(client);
+    const count = () =>
+      (queryClient.getQueryData(keys.waitingSessions) as { items: unknown[] })
+        .items.length;
+    expect(count()).toBe(5);
+
+    applyConsoleChanges(queryClient, client, [answered(first)]);
+
+    expect(count()).toBe(4);
+    const all = queryClient.getQueryData(keys.sessions) as {
+      pages: { items: { id: string; status: string }[] }[];
+    };
+    // The unfiltered list keeps it, with its new status.
+    expect(all.pages[0]?.items.find((item) => item.id === first)?.status).toBe(
+      "running",
+    );
+    expect(
+      (queryClient.getQueryData(keys.session(first)) as { status: string })
+        .status,
+    ).toBe("running");
+    expect(
+      (
+        queryClient.getQueryData(keys.pendingRequests(first)) as {
+          items: unknown[];
+        }
+      ).items,
+    ).toEqual([]);
+    const inbox = queryClient.getQueryData(keys.answerablePendingRequests) as {
+      items: { session_id: string }[];
+    };
+    expect(inbox.items.map((item) => item.session_id)).toEqual(ids.slice(1));
+  });
+
+  test("a request still open stays, the one answered leaves", () => {
+    const client = scoped();
+    const { queryClient, keys, first } = seededCache(client);
+    applyConsoleChanges(queryClient, client, [
+      { session_id: first, status: "needs_input", open_request_ids: ["req-b"] },
+    ]);
+    expect(
+      (
+        queryClient.getQueryData(keys.pendingRequests(first)) as {
+          items: { request_id: string }[];
+        }
+      ).items,
+    ).toEqual([{ request_id: "req-b" }]);
+    expect(
+      (queryClient.getQueryData(keys.waitingSessions) as { items: unknown[] })
+        .items,
+    ).toHaveLength(5);
+  });
+
+  test("a session the cache never read is left for the next read", () => {
+    const client = scoped();
+    const { queryClient, keys } = seededCache(client);
+    const before = queryClient.getQueryData(keys.waitingSessions);
+    applyConsoleChanges(queryClient, client, [answered(randomUUID())]);
+    expect(queryClient.getQueryData(keys.waitingSessions)).toEqual(before);
+  });
+});
+
+describe("the reads that bring a drawn cache in line", () => {
+  test("run at once for the first frame, then at most once every 15 seconds", () => {
+    const due: { run: () => void; ms: number }[] = [];
+    const runs: string[][] = [];
+    const aligner = createAligner(
+      (ids) => runs.push([...ids]),
+      (run, ms) => {
+        due.push({ run, ms });
+        return () => {};
+      },
+    );
+    aligner.add(["a"]);
+    expect(runs).toEqual([["a"]]);
+    expect(due.map((entry) => entry.ms)).toEqual([CONSOLE_ALIGN_MS]);
+    expect(CONSOLE_ALIGN_MS).toBe(15_000);
+
+    aligner.add(["b"]);
+    aligner.add(["c", "b"]);
+    expect(runs).toHaveLength(1);
+
+    due.shift()?.run();
+    expect(runs).toEqual([["a"], ["b", "c"]]);
+    // Nothing gathered by the end: the next frame reads at once.
+    due.shift()?.run();
+    aligner.add(["d"]);
+    expect(runs.at(-1)).toEqual(["d"]);
+  });
+});
+
+describe("useConsoleStream", () => {
+  test("opens the stream, draws a frame at once, and reads everything again every 60 seconds while open", async () => {
+    const encoder = new TextEncoder();
+    let push: (text: string) => void = () => {};
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        push = (text) => controller.enqueue(encoder.encode(text));
+      },
+    });
+    const client = scoped(async (request) => {
+      expect(new URL(request.url).pathname).toBe("/v1/console/stream");
+      return new Response(body, {
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+      });
+    });
+    const { queryClient, keys, first } = seededCache(client);
+    const intervals = spyOn(globalThis, "setInterval");
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>
+        <WerftProvider client={client} locale="en" renderLink={() => null}>
+          {children}
+        </WerftProvider>
+      </QueryClientProvider>
+    );
+    const { result, unmount } = renderHook(() => useConsoleStream(), {
+      wrapper,
+    });
+    try {
+      await waitFor(() => expect(result.current.live).toBe(true));
+      expect(
+        intervals.mock.calls.some(([, ms]) => ms === CONSOLE_COVER_MS),
+      ).toBe(true);
+      expect(CONSOLE_COVER_MS).toBe(60_000);
+
+      push(": connected\n\n");
+      push(
+        `event: sessions\ndata: ${JSON.stringify({ items: [answered(first)] })}\n\n`,
+      );
+      await waitFor(() =>
+        expect(
+          (
+            queryClient.getQueryData(keys.waitingSessions) as {
+              items: unknown[];
+            }
+          ).items,
+        ).toHaveLength(4),
+      );
+    } finally {
+      unmount();
+      intervals.mockRestore();
+    }
+  });
+});
