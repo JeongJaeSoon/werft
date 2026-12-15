@@ -343,7 +343,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' "$API/v1/limits" "${AUTH[@]}" | grep -
 
 OpenAPI: [`appendSessionMessage`](/reference/http-api/messages-and-turns/appendSessionMessage), [`getReceipt`](/reference/http-api/limits-and-receipts/getReceipt)
 
-応答消失やタイムアウト時に同じ UUID `Idempotency-Key` と同じ本文で再送すると、重複実行せず初回と同じ応答を得られます。
+応答消失やタイムアウト時に同じ `Idempotency-Key` と同じ本文で再送すると、重複実行せず初回と同じ応答を得られます。
 
 ```bash
 RETRY_KEY=$(uuidgen)

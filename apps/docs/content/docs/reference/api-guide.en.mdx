@@ -343,7 +343,7 @@ Session usage reports `cost.amount_usd`, `complete`, `token_count`, `token_limit
 
 OpenAPI: [`appendSessionMessage`](/reference/http-api/messages-and-turns/appendSessionMessage), [`getReceipt`](/reference/http-api/limits-and-receipts/getReceipt)
 
-Retry after a timeout or dropped response with the exact same UUID `Idempotency-Key` and body to get the original acceptance response without duplicating turns.
+Retry after a timeout or dropped response with the exact same `Idempotency-Key` and body to get the original acceptance response without duplicating turns.
 
 ```bash
 RETRY_KEY=$(uuidgen)

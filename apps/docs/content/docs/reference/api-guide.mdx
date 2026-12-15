@@ -343,7 +343,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' "$API/v1/limits" "${AUTH[@]}" | grep -
 
 OpenAPI: [`appendSessionMessage`](/reference/http-api/messages-and-turns/appendSessionMessage), [`getReceipt`](/reference/http-api/limits-and-receipts/getReceipt)
 
-응답 유실이나 타임아웃 시 같은 UUID `Idempotency-Key`와 같은 본문으로 재시도하면 중복 실행 없이 원래 응답을 돌려받는다.
+응답 유실이나 타임아웃 시 같은 `Idempotency-Key`와 같은 본문으로 재시도하면 중복 실행 없이 원래 응답을 돌려받는다.
 
 ```bash
 RETRY_KEY=$(uuidgen)
