@@ -88,6 +88,8 @@ export type RuntimeHooks = {
   noteSettled?: (toolUseId: string, delivered: boolean) => void;
   /** The main thread's ScheduleWakeup call returned this, unread. */
   wakeupScheduled?: (toolUseId: string, response: unknown) => void;
+  /** The engine began an answer with no input pending (`TurnLedger.onUnpromptedStart`). */
+  unpromptedAnswerBegan?: () => void;
   /** A string refuses the call before it runs (`RuntimeHostDeps`). */
   precheckTool?: (
     tool: string,

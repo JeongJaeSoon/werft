@@ -125,6 +125,10 @@ function scriptedDriver() {
       if (hooks === undefined) throw new Error("not started");
       hooks.wakeupScheduled?.(toolUseId, response);
     },
+    unpromptedAnswerBegan() {
+      if (hooks === undefined) throw new Error("not started");
+      hooks.unpromptedAnswerBegan?.();
+    },
     ask(
       toolUseId: string,
       signal = new AbortController().signal,
@@ -844,6 +848,20 @@ describe("claudeContractRun events", () => {
     expect(pendingWakeupsOf(run)).toEqual([]);
     script.end();
     expect(await collect(events, 1)).toEqual([]);
+  });
+
+  test("an answer the engine begins on its own clears a wakeup that is due, not one still ahead", () => {
+    const script = scriptedDriver();
+    const run = claudeContractRun((hooks) => script.start(hooks));
+    const ahead = Date.now() + 3_600_000;
+
+    script.wakeupScheduled("toolu_1", { scheduledFor: ahead });
+    script.unpromptedAnswerBegan();
+    expect(pendingWakeupsOf(run)).toEqual([ahead]);
+
+    script.wakeupScheduled("toolu_2", { scheduledFor: Date.now() - 1_000 });
+    script.unpromptedAnswerBegan();
+    expect(pendingWakeupsOf(run)).toEqual([]);
   });
 
   test("names each call right after the public event that carries it", async () => {

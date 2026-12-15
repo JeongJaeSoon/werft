@@ -25,6 +25,20 @@ describe("PendingWakeups", () => {
     expect(wakeups.times()).toEqual([]);
   });
 
+  test("an answer begun on its own at or after the wakeup's time is the one it woke; one before leaves it", () => {
+    const wakeups = new PendingWakeups();
+    wakeups.record({ scheduledFor: 1_800_000_000_000 });
+
+    wakeups.answerBegan(1_799_999_999_999);
+    expect(wakeups.times()).toEqual([1_800_000_000_000]);
+    wakeups.answerBegan(1_800_000_000_000);
+    expect(wakeups.times()).toEqual([]);
+
+    wakeups.record({ scheduledFor: 1_800_000_000_000 });
+    wakeups.answerBegan(1_800_000_060_000);
+    expect(wakeups.times()).toEqual([]);
+  });
+
   test.each([
     ["no time", { clampedDelaySeconds: 60 }],
     ["a time as text", { scheduledFor: "1800000000000" }],

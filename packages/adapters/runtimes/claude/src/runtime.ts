@@ -385,6 +385,7 @@ export function buildSdkOptions(
     grants.turnEnded();
     untold.clear();
   });
+  ledger.onUnpromptedStart(() => hooks.unpromptedAnswerBegan?.());
   const settleRefused: HookCallback = async (input, _toolUseId, { signal }) => {
     if (!("tool_use_id" in input)) return {};
     if (notes.delete(input.tool_use_id)) {

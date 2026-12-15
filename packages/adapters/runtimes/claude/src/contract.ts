@@ -494,6 +494,7 @@ class ClaudeContractRun implements AgentRun {
           detail: { tool_call_id: toolUseId },
         });
       },
+      unpromptedAnswerBegan: () => this.wakeups.answerBegan(Date.now()),
     });
   }
 

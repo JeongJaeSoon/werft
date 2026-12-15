@@ -1498,6 +1498,24 @@ describe("Claude SDK wakeups and Monitor sources", () => {
     expect(seen).toEqual([["toolu_1", { scheduledFor: 1_800_000_000_000 }]]);
   });
 
+  test("an answer the ledger sees begin with no input pending reaches the host", () => {
+    const ledger = new TurnLedger("s1");
+    let began = 0;
+    buildSdkOptions(
+      watching,
+      {
+        onPermission: async () => ({ behavior: "allow" }),
+        unpromptedAnswerBegan: () => {
+          began += 1;
+        },
+      },
+      ledger,
+    );
+
+    ledger.observe({ type: "system", subtype: "init", session_id: "s1" });
+    expect(began).toBe(1);
+  });
+
   test.each([
     ["a WebSocket", { ws: { url: "wss://example.test/feed" } }],
     [
