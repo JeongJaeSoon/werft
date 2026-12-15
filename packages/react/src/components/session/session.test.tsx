@@ -442,6 +442,64 @@ describe("SessionRow", () => {
       ["admission", "caution"],
     ]);
   });
+
+  describe("a wakeup the summary carries", () => {
+    const REMINDER = {
+      watching: "watching",
+      next: (time: string) => `next ${time}`,
+      paused: "paused",
+    };
+    const reminderOf = (wakeup: unknown, messages = ROW_MESSAGES) => {
+      const { container, unmount } = render(
+        <SessionRow
+          session={{ ...SESSION, status: "idle", wakeup } as SessionSummary}
+          renderLink={(link) => <a href="/sessions/abc" {...link} />}
+          messages={messages}
+        />,
+      );
+      const line = container.querySelector(
+        "[data-slot='session-row-reminder']",
+      );
+      const read = [
+        line?.textContent ?? null,
+        line?.closest("[role='cell']")?.getAttribute("data-lines") ?? null,
+      ];
+      unmount();
+      return read;
+    };
+    const withReminder = { ...ROW_MESSAGES, reminder: REMINDER };
+    // 10:20 in Seoul, where the console tells time.
+    const at = "2026-11-23T01:20:00.000Z";
+
+    test("says it is watching and when the next reminder comes, under the status", () => {
+      expect(reminderOf({ state: "next", at }, withReminder)).toEqual([
+        "watching · next 오전 10:20",
+        "true",
+      ]);
+    });
+
+    test("says reminders paused once it went without firing", () => {
+      expect(reminderOf({ state: "paused", at }, withReminder)).toEqual([
+        "paused",
+        "true",
+      ]);
+    });
+
+    test.each([
+      [{ state: "later", at }],
+      [{ state: "toString", at }],
+      [{ state: "next" }],
+      [{ state: "next", at: "soon" }],
+      [null],
+      [undefined],
+    ])("draws no line for a wakeup it cannot read: %o", (wakeup) => {
+      expect(reminderOf(wakeup, withReminder)).toEqual([null, null]);
+    });
+
+    test("draws no line without the words for it", () => {
+      expect(reminderOf({ state: "next", at })).toEqual([null, null]);
+    });
+  });
 });
 
 const OVERVIEW_MESSAGES = {

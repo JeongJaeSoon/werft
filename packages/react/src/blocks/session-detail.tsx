@@ -7,7 +7,10 @@ import type {
   SessionShareView,
   SessionUsageResponse,
 } from "@werft-ai/contracts";
-import { isCutOffTurnReason } from "@werft-ai/contracts";
+import {
+  ENDED_SESSION_STATUSES,
+  isCutOffTurnReason,
+} from "@werft-ai/contracts";
 import {
   Badge,
   Button,
@@ -388,6 +391,9 @@ export function SessionDetail({
             egressDenials={egressDenials}
             agentName={detail.agent?.name}
             working={working}
+            ended={ENDED_SESSION_STATUSES.some(
+              (status) => status === detail.status,
+            )}
             after={
               <>
                 {waiting}

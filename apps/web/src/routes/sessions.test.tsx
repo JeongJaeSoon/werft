@@ -2561,6 +2561,66 @@ describe("session detail", () => {
     expect(at(words)).toBeLessThan(at("It stopped"));
   });
 
+  test("draws a reminder's three lines where they happened, and nothing for a value it does not know", async () => {
+    // 10:20 in Seoul.
+    const due = "2026-11-23T01:20:00.000Z";
+    renderAt(`/sessions/${SESSION_ID}`, detailRoutes);
+    await waitFor(() => expect(stream.requests).toHaveLength(1));
+    await act(async () => stream.open());
+    act(() => {
+      stream.emit("ev_w1", "system", {
+        type: "system",
+        subtype: "wakeup_set",
+        at: due,
+      });
+      stream.emit("ev_w2", "system", {
+        type: "system",
+        subtype: "wakeup_fired",
+        at: due,
+      });
+      stream.emit("ev_w3", "assistant", {
+        type: "assistant",
+        text: "PR #482 아직 리뷰 전이에요",
+      });
+      for (const reason of ["later", "toString"]) {
+        stream.emit(`ev_w_${reason}`, "system", {
+          type: "system",
+          subtype: "wakeup_dropped",
+          reason,
+          at: due,
+        });
+      }
+      stream.emit("ev_w4", "system", {
+        type: "system",
+        subtype: "later",
+        at: due,
+      });
+      stream.emit("ev_w5", "system", {
+        type: "system",
+        subtype: "wakeup_dropped",
+        reason: "idle_exit",
+        at: due,
+      });
+    });
+    const answer = await screen.findByText("PR #482 아직 리뷰 전이에요");
+    const rows = [
+      ...screen
+        .getByRole("list", { name: "이벤트" })
+        .querySelectorAll(":scope > li"),
+    ].map((row) => row.textContent ?? "");
+    expect(rows).toEqual([
+      "다음 리마인드 오전 10:20",
+      expect.stringMatching(/^에이전트.*리마인드PR #482 아직 리뷰 전이에요$/),
+      "리마인드 멈춤 · 작업이 쉬어 오전 10:20의 다시 확인을 하지 못했어요. 이어서 보려면 메시지를 보내 주세요.",
+    ]);
+    // The woken answer's cost is in the session's and the next turn's.
+    expect(
+      answer.closest("[data-slot='chat-message']")?.textContent,
+    ).not.toMatch(/\$|USD|비용/);
+    // Until the console can turn reminders off, no line offers to.
+    expect(screen.queryByRole("button", { name: /리마인드 끄기/ })).toBeNull();
+  });
+
   describe("a read that failed under the chat", () => {
     const PENDING_ROUTE = `GET /v1/sessions/${SESSION_ID}/pending-requests`;
     const failingPending = () => {

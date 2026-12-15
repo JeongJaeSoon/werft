@@ -1,9 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import {
+  wakeupDroppedEventDataSchema,
+  wakeupFiredEventDataSchema,
+  wakeupSetEventDataSchema,
+} from "./event.ts";
+import {
   eventEngineEvent,
   eventToolResult,
   UNRESTORED_PATH_PATTERN,
   unrestoredPathsOf,
+  wakeupNoticeOf,
   withStoredNeutralFields,
 } from "./neutral-event.ts";
 
@@ -94,5 +100,113 @@ describe("withStoredNeutralFields", () => {
       name: "wakeup_dropped",
       category: "other",
     });
+  });
+});
+
+describe("wakeupNoticeOf", () => {
+  const at = "2027-01-15T01:20:00.000Z";
+
+  test("reads each of a worker's three notices", () => {
+    expect(
+      wakeupNoticeOf({
+        type: "system",
+        subtype: "wakeup_set",
+        at,
+        after_turn: true,
+      }),
+    ).toEqual({ kind: "set", at: "2027-01-15T01:20:00.000Z" });
+    expect(
+      wakeupNoticeOf({ type: "system", subtype: "wakeup_fired", at }),
+    ).toEqual({ kind: "fired", at: "2027-01-15T01:20:00.000Z" });
+    expect(
+      wakeupNoticeOf({
+        type: "system",
+        subtype: "wakeup_dropped",
+        reason: "turned_off",
+        at,
+      }),
+    ).toEqual({
+      kind: "dropped",
+      at: "2027-01-15T01:20:00.000Z",
+      reason: "turned_off",
+    });
+  });
+
+  test.each(["later", "toString", "constructor"])(
+    "reads no notice from a drop for the unknown reason %s",
+    (reason) => {
+      expect(
+        wakeupNoticeOf({
+          type: "system",
+          subtype: "wakeup_dropped",
+          reason,
+          at,
+        }),
+      ).toBeNull();
+    },
+  );
+
+  test.each(["later", "toString", "wakeup_later"])(
+    "reads no notice from the unknown subtype %s",
+    (subtype) => {
+      expect(wakeupNoticeOf({ type: "system", subtype, at })).toBeNull();
+    },
+  );
+
+  test("reads no notice from an engine's event of the same name", () => {
+    expect(
+      wakeupNoticeOf({
+        type: "system",
+        subtype: "wakeup_set",
+        at,
+        engine_event: { name: "wakeup_set", category: "other" },
+      }),
+    ).toBeNull();
+  });
+
+  test("reads no notice without a time it can read", () => {
+    expect(
+      wakeupNoticeOf({ type: "system", subtype: "wakeup_set" }),
+    ).toBeNull();
+    expect(
+      wakeupNoticeOf({ type: "system", subtype: "wakeup_set", at: "soon" }),
+    ).toBeNull();
+    expect(
+      wakeupNoticeOf({ type: "assistant", subtype: "wakeup_set", at }),
+    ).toBeNull();
+  });
+
+  test("a worker's notice is held to its fields", () => {
+    expect(
+      wakeupSetEventDataSchema.safeParse({
+        type: "system",
+        subtype: "wakeup_set",
+        at,
+      }).success,
+    ).toBe(true);
+    expect(
+      wakeupFiredEventDataSchema.safeParse({
+        type: "system",
+        subtype: "wakeup_fired",
+        at,
+        cost_usd: "0.03",
+      }).success,
+    ).toBe(false);
+    expect(
+      wakeupDroppedEventDataSchema.safeParse({
+        type: "system",
+        subtype: "wakeup_dropped",
+        reason: "later",
+        at,
+      }).success,
+    ).toBe(false);
+    expect(
+      wakeupDroppedEventDataSchema.safeParse({
+        type: "system",
+        subtype: "wakeup_dropped",
+        reason: "idle_exit",
+        at,
+      }).success,
+    ).toBe(true);
   });
 });

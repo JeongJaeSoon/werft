@@ -4,6 +4,7 @@ import type {
   ToolCall,
   ToolResult,
   TurnEnd,
+  WakeupDropReason,
 } from "./event.ts";
 
 /*
@@ -85,6 +86,55 @@ export function stoppedBackgroundCommands(data: unknown): string[] | null {
         typeof name === "string" && STOPPED_BACKGROUND_COMMAND.test(name),
     )
     .slice(0, MAX_STOPPED_BACKGROUND_COMMANDS);
+}
+
+const WAKEUP_DROP_REASONS: Readonly<Record<WakeupDropReason, true>> = {
+  idle_exit: true,
+  drained: true,
+  parked: true,
+  turn_stopped: true,
+  budget: true,
+  repeated: true,
+  turned_off: true,
+};
+
+export type WakeupNotice =
+  | { readonly kind: "set"; readonly at: string }
+  | { readonly kind: "fired"; readonly at: string }
+  | {
+      readonly kind: "dropped";
+      readonly at: string;
+      readonly reason: WakeupDropReason;
+    };
+
+/**
+ * A worker's wakeup notice (wakeupSetEventDataSchema and its two siblings),
+ * or null for anything else: an engine's event of the same name, a reason
+ * this build does not know, or a time it cannot read.
+ */
+export function wakeupNoticeOf(data: unknown): WakeupNotice | null {
+  const record = asRecord(data);
+  if (
+    record === null ||
+    record.type !== "system" ||
+    eventEngineEvent(record) !== null ||
+    typeof record.at !== "string" ||
+    Number.isNaN(Date.parse(record.at))
+  ) {
+    return null;
+  }
+  const { subtype, at, reason } = record;
+  if (subtype === "wakeup_set") return { kind: "set", at };
+  if (subtype === "wakeup_fired") return { kind: "fired", at };
+  // Own keys only: "toString" names nothing a worker sends.
+  if (
+    subtype === "wakeup_dropped" &&
+    typeof reason === "string" &&
+    Object.hasOwn(WAKEUP_DROP_REASONS, reason)
+  ) {
+    return { kind: "dropped", at, reason: reason as WakeupDropReason };
+  }
+  return null;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
