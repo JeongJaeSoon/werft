@@ -1,0 +1,256 @@
+---
+title: "Observability, logs, traces, and Datadog"
+description: "Configure and verify session data flow, structured logs, OTel traces, and Datadog monitoring"
+pageId: "P40"
+docType: "Task"
+audience: "Monitoring operators"
+outcome: "Configure and verify session data flow, structured logs, OTel traces, and Datadog monitoring"
+---
+
+## What you will do [#무엇을-하게-되나]
+
+Understand Werft's session data flow and structured log contract, test OTLP trace reception with local example collectors (Grafana LGTM and Langfuse), and configure and verify the Datadog Agent monitoring baseline on a Compose deployment.
+
+Werft does not export OpenTelemetry traces by default. For trace export keys see [Trace export in the configuration reference](/run-server/self-hosting/reference/configuration#트레이스-내보내기); for Kubernetes Prometheus metrics see [Collect metrics](/run-server/self-hosting/collect-metrics).
+
+## Before you begin [#준비물]
+
+- Session events and readiness: `$API` URL, credentials with the `sessions:read` scope, `curl`, and `jq`.
+- OTLP example collectors: a repository checkout and Docker Compose.
+- Datadog monitoring: a Docker Compose installation, PostgreSQL admin access, and `DD_API_KEY`, `DD_SITE`, `DD_ENV`, `DD_VERSION`, plus a read-only database role password.
+
+## Steps [#단계]
+
+### 1. Inspect session data flow, events, and logs [#1-세션-데이터-흐름과-로그이벤트-확인]
+
+Session data that the worker receives from the engine flows through the Worker Gateway (`/append-events`) into PostgreSQL's `events` table, which is the source of truth for all session features.
+
+```text
+engine (Claude Agent SDK)
+  -> worker
+  -> API Worker Gateway          (events)
+  -> PostgreSQL events table     (source of truth)
+  -> SSE and Last-Event-ID reconnect, public API clients,
+     turn finalization, pending-request notification
+```
+
+| Signal | Where to inspect | Notes |
+| --- | --- | --- |
+| Session activity (replies, tools, approvals, state) | `GET /v1/sessions/{id}/events` ([Event streaming](/messages/streaming)) | Backed by DB `events` table |
+| Command outcome | `GET /v1/receipts/{id}` ([Receipts](/approvals/request#receipts)) | Durable write and approval record |
+| Cost and tokens | `GET /v1/sessions/{id}/usage` ([Lifecycle and usage](/sessions/lifecycle)) | Backed by `provider_usage` table |
+| Server readiness and logs | `GET /readyz`, process stdout JSON logs | One JSON object per line |
+
+```bash
+curl -sS -w '\n' "$API/readyz"
+```
+
+```text
+{"status":"ready","checks":{"database":"ok","schema":"ok","config":"ok"}}
+```
+
+#### `events` table and secret masking [#events-표와-비밀값-마스킹]
+
+| Aspect | Contract |
+| --- | --- |
+| Event types | `system`, `assistant`, `tool_use`, `tool_result`, `question`, `result`, `status`, `error` |
+| Delivery | Stored in `source_sequence` order per attempt without duplicates (`events_attempt_sequence_uniq`) |
+| Failure impact | Breaks SSE and blocks turn finalization (`sequence_gap`, `events_incomplete`) |
+| Size and store | Not truncated by the worker; persisted in installation PostgreSQL |
+
+The worker keeps events queued until the gateway acknowledges them. A `question` event and the `needs_input` state commit in the same transaction; answers and close reasons are recorded in `pending_requests` via `settled_outcome` (`answered`, `expired`, `cancelled`), `settled_reason` (`park`, `shutdown`, `interrupt`, `refused`), and `settled_answer_result` (`applied`, `stale`, `unknown`). Human denials have `settled_outcome` set to `answered` with `decision` set to `deny`. Cost and usage come from `provider_usage` reported by the egress proxy, not from `events`.
+
+Engine (Claude Code CLI) telemetry is disabled and no OTel environment variables are passed to the engine. Events carry assistant text, tool inputs/outputs, and prompt inputs, with three layers of secret masking.
+
+1. **Engine message scrubbing**: the Claude adapter replaces sensitive key values, `Bearer` token patterns, and named patterns such as `password=` with `[REDACTED]` before creating events. Colon-delimited values (`password: â¦`) or values without a clear delimiter redact the entire text block.
+2. **Claim secret redaction**: the worker replaces literal secrets supplied to that attempt with `<redacted>` (re-encoded forms such as base64 are not detected).
+3. **Process log masking**: stdout logs from API, worker, and egress proxy apply `sanitizeText` line by line as documented in [Log and event redaction](/run-server/self-hosting/explanation/isolation#로그와-이벤트의-가림).
+
+#### Access control and retention [#접근-권한과-보존-기간]
+
+Session events require the `sessions:read` scope and visibility within the same scope boundary (workspace for users, key owner for API keys). Sessions shared with `workspace` are visible to workspace members, while `people` and `team` restrict access to the creator and named targets; inaccessible sessions return `404`. Agent keys are limited to their own agent's sessions. See [Share scope](/sessions/start#공유-범위), [Audit records and retention](/run-server/self-hosting/users-and-keys#6-감사-기록과-보존-기간), and [Out-of-scope sessions](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션).
+
+Idle sessions have their `events` rows archived to object storage and served transparently through the same API (`410 CURSOR_EXPIRED` in [API guide](/reference/api-guide)). Retention is governed by `session_cleanup_after_days` (default `0`, off): when enabled, inactive sessions are notified `7` days before expiry, hidden on expiry, and purged `7` days later (removing events, snapshots, and archived objects while keeping session IDs, cost, and audit records). See [Per-data retention](/run-server/self-hosting/reference/storage#데이터별-보존).
+
+#### Structured log format [#구조화-로그-형식]
+
+Every stdout log line is a single JSON object containing top-level `timestamp`, `level`, `service`, `version`, `event`, `message`, identity fields (`request_id`, `session_id`, `turn_id`, `attempt_id`, `workspace_id`), `trace_id`, `span_id`, and `error` (`kind`, `message`, `code`, plus `stack` when `LOG_LEVEL=debug`), with all other data under `fields`. Because every component shares this schema, filtering by `@session_id` gathers the whole session trail.
+
+`service` identifies the process: `werft-api`, `werft-metrics`, `werft-scheduler`, `werft-reconciler`, `werft-slack`, `werft-worker`, `werft-conversation-runtime`, `werft-egress-proxy`, `werft-cli` (operator commands and one-off jobs), and `werft-migrate` (migrations). Changing `OTEL_SERVICE_NAME` affects trace service names only, not log `service`; local builds report `version` as `0.0.0-unknown`. When trace export is enabled, `trace_id` and `span_id` populate inside active spans.
+
+### 2. Run OTLP example collectors (Grafana LGTM and Langfuse) [#2-otlp-예제-수집기-띄우기]
+
+`infra/observability/` provides two standalone Docker Compose collector examples for single-machine OTLP/HTTP verification. Both bind loopback ports only and are not production setups.
+
+| Example | Directory | OTLP/HTTP endpoint | Web UI | Signals |
+| --- | --- | --- | --- | --- |
+| Grafana LGTM | `infra/observability/lgtm/` | `http://127.0.0.1:26318` | `http://localhost:26000` | traces, logs, metrics |
+| Langfuse | `infra/observability/langfuse/` | `http://127.0.0.1:25318` | `http://localhost:25000` | traces |
+
+#### Start collectors and send a test trace [#수집기-띄우기와-테스트-trace-보내기]
+
+1. Start the chosen example collector from the repository root (Langfuse takes `1`–`2` minutes on first boot for DB migrations).
+
+```bash
+docker compose -p werft-obs-lgtm -f infra/observability/lgtm/compose.yml up -d --wait
+docker compose -p werft-obs-langfuse -f infra/observability/langfuse/compose.yml up -d --wait
+```
+
+2. Send a synthetic trace (`werft.turn`, `werft.llm_request`, `werft.tool`) using `send-test-span.sh`. Pass `--with-log` for LGTM to emit a correlated log line; omit it for Langfuse, whose collector accepts traces only.
+
+```bash
+infra/observability/send-test-span.sh http://127.0.0.1:26318 --with-log | tee span.txt
+TRACE_ID=$(sed -n 's/^trace_id=\([0-9a-f]*\) .*/\1/p' span.txt)
+infra/observability/send-test-span.sh http://127.0.0.1:25318
+```
+
+```text
+trace_id=… session_id=ses_test_…
+```
+
+3. Open Grafana (`http://localhost:26000`, no login), search **Explore → Tempo** by `trace_id` or TraceQL `{ span.werft.session_id = "<session_id>" }`, and check logs in **Explore → Loki** with `{service_name="werft-api"}`.
+
+#### Langfuse project keys and UI mapping [#langfuse-프로젝트-키와-화면-매핑]
+
+On first boot, the Langfuse example creates organization `Werft local`, project `werft-local`, default credentials `admin@example.com` / `local-password`, and example API keys. Before running outside localhost, override `LANGFUSE_POSTGRES_PASSWORD`, `LANGFUSE_CLICKHOUSE_PASSWORD`, `LANGFUSE_REDIS_PASSWORD`, `LANGFUSE_MINIO_PASSWORD`, `LANGFUSE_SALT`, `LANGFUSE_ENCRYPTION_KEY` (`64` hex chars from `openssl rand -hex 32`), `LANGFUSE_NEXTAUTH_SECRET`, `LANGFUSE_INIT_USER_EMAIL`, and `LANGFUSE_INIT_USER_PASSWORD` with fresh volumes.
+
+To rotate collector keys, create a pair in `http://localhost:25000` under **Settings > API Keys > Create new API keys** and recreate only the collector via environment variables.
+
+```bash
+LANGFUSE_PUBLIC_KEY='<public key>' LANGFUSE_SECRET_KEY='<secret key>' \
+  docker compose -p werft-obs-langfuse -f infra/observability/langfuse/compose.yml up -d --no-deps otel-collector
+```
+
+Inspect traces at `http://localhost:25000/project/werft-local/traces/<trace_id>` or by `session_id` under **Sessions**. Verified mapping on Langfuse `4.66.0`:
+
+| Span attribute | Langfuse UI |
+| --- | --- |
+| `gen_ai.input.messages` | Input |
+| `gen_ai.output.messages` | Output |
+| `session.id` | Sessions |
+| `gen_ai.request.model`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens` | Generation (model name and token counts) |
+| `gen_ai.operation.name=execute_tool`, `gen_ai.tool.name` | Tool (tool name) |
+| `werft.*` and resource attributes | Metadata |
+
+### 3. Configure Datadog Agent monitoring [#3-datadog-agent-감시-구성]
+
+Werft does not embed the Datadog SDK. Adding the optional [`infra/compose.datadog.yml`](https://github.com/JeongJaeSoon/werft/blob/main/infra/compose.datadog.yml) overlay runs pinned image `gcr.io/datadoghq/agent:7.83.3` to collect Docker JSON stdout logs, `/readyz`, read-only PostgreSQL custom queries, and host metrics. Definitions live in [`infra/datadog/definitions`](https://github.com/JeongJaeSoon/werft/tree/main/infra/datadog/definitions); no repository tool or CI calls the Datadog API.
+
+#### Prepare secrets file and read-only DB role [#비밀-파일과-읽기-전용-db-역할-준비]
+
+1. Create `/etc/werft/datadog.env` owned by `root:root` with mode `600` (set `DATADOG_ENV_FILE` only if using another absolute path).
+
+```dotenv
+DD_API_KEY=<operator-supplied>
+DD_SITE=datadoghq.com
+DD_ENV=alpha
+DD_VERSION=<release-sha>
+DD_POSTGRES_PASSWORD=<read-only-role-password>
+```
+
+```bash
+sudo chown root:root /etc/werft/datadog.env
+sudo chmod 600 /etc/werft/datadog.env
+stat -c '%a %U:%G' /etc/werft/datadog.env
+```
+
+2. Create the read-only `datadog` role once from a PostgreSQL admin connection.
+
+```sql
+CREATE ROLE datadog LOGIN PASSWORD :'datadog_password';
+ALTER ROLE datadog SET default_transaction_read_only = on;
+GRANT CONNECT ON DATABASE sessions TO datadog;
+GRANT USAGE ON SCHEMA public TO datadog;
+GRANT SELECT ON TABLE queue_messages, sessions, turns, attempts, provider_usage TO datadog;
+```
+
+3. Append `-f infra/compose.datadog.yml` and `--env-file /etc/werft/datadog.env` to your Compose deployment command (shown here on top of `infra/compose.yml`).
+
+```bash
+docker compose \
+  --env-file /etc/werft/datadog.env \
+  -f infra/compose.yml \
+  -f infra/compose.datadog.yml \
+  --profile apps up -d
+```
+
+The Agent mounts the Docker socket and log directory read-only and sets `DD_LOGS_CONFIG_CONTAINER_COLLECT_ALL=true` to cover dynamic workers. `DD_API_KEY` is read via `env_file` only, while `DD_ENV` and `DD_VERSION` are read via `--env-file` for unified tags (`DD_TAGS` propagates version to dynamic workers). Keep `session_id` and `turn_id` as log attributes only, never as metric tags or facets.
+
+#### Signals and initial monitors [#신호와-초기-monitor]
+
+All thresholds are initial baselines tagged `threshold_stage:first-week-tuning` to tune during the first `7` days. Log metric names come from [`log-metrics.json`](https://github.com/JeongJaeSoon/werft/blob/main/infra/datadog/definitions/log-metrics.json) and the PostgreSQL custom queries.
+
+| Risk | Primary signal | Initial threshold / window | Runbook |
+| --- | --- | --- | --- |
+| Slow or unknown interrupt | `control.result` (`effect_ms`, `outcome`), `worker.turn.interrupt.stage` | p95 `> 5000`ms (`5`m), unknown `> 0` (`5`m) | [Recover sessions](/run-server/self-hosting/recover#1-멈춘-세션-복구) |
+| Terminate acceptance latency | `api.request.completed` → `werft.terminate.acceptance.duration_ms` | p95 `> 200`ms (`5`m) | [Configuration reference](/run-server/self-hosting/reference/configuration#계약) |
+| Session creation p95 | `api.request.completed` (`POST /v1/sessions`) → `werft.session.create.duration_ms` | Set after week-one baseline | [Configuration reference](/run-server/self-hosting/reference/configuration#계약) |
+| Checkpoint failure | `worker.checkpoint.failed` → `werft.checkpoint.failed` | count `> 0` (`5`m) | [Recover sessions](/run-server/self-hosting/recover#1-멈춘-세션-복구) |
+| Checkpoint pending age | `werft.checkpoint.pending_age_seconds` | max `> 300`s (`5`m) | [Recover sessions](/run-server/self-hosting/recover#1-멈춘-세션-복구) |
+| Capture latency and size | `worker.checkpoint.result`, `worker.checkpoint.published`, `worker.checkpoint.late` | p95 `> 20,000`ms (`5`m), late `> 0`, bundle `> 214,748,364`B, manifest `> 6,710,886`B | [Recover sessions](/run-server/self-hosting/recover#1-멈춘-세션-복구) |
+| Repeated worker launch/exit | `werft.launch.failed`, `werft.execution.exited` | launch `> 3` (`10`m), exit `> 5` (`10`m) | [Recover sessions](/run-server/self-hosting/recover#1-멈춘-세션-복구) |
+| No Kubernetes node room | `werft_sessions_waiting_for_capacity` (`Execution waiting for capacity; no node has room`) | OpenMetrics example: `max > 0` (`5`m), slot returns after `15`m | [Recover sessions](/run-server/self-hosting/recover#1-멈춘-세션-복구) |
+| Lost lease | `Expired lease reconciliation completed`, `werft.lease.stale_count` | max `> 0` (`5`m) | [Execution isolation](/run-server/self-hosting/explanation/isolation#개요) |
+| Oldest queue age | `werft.queue.oldest_age_seconds` | max `> 30`s (`5`m) | [Execution isolation](/run-server/self-hosting/explanation/isolation#개요) |
+| `/readyz` availability | HTTP check `werft-readyz` (`http.can_connect`) | Failure in last `3` checks or `5`m no-data | [Configuration reference](/run-server/self-hosting/reference/configuration#계약) |
+| Provider cost and unknown price | `werft.provider.cost_usd_1h`, `werft.provider.fallback_pricing_count_1h`, `werft.provider.unmetered_tokens_1h` | cost `> 20` USD/1h, unknown `> 0`/1h | [Installation limits](/run-server/self-hosting/reference/configuration#설치-상한) |
+| Host disk and inodes | `system.disk.in_use`, `system.fs.inodes.in_use`, manual `xfs_quota` | `> 0.8` (`10`m) | [Storage reference](/run-server/self-hosting/reference/storage#계약) |
+
+No monitor definitions exist yet for S3 5xx/stalls ([Prepare checkpoint bucket](/run-server/self-hosting/prepare-storage#보호-모드와-기동-검사)), provider 429/5xx ([Execution isolation](/run-server/self-hosting/explanation/isolation#provider-키와-저장소-자격-증명)), post-outage convergence duration, per-workspace XFS usage, legal hold/orphans ([Storage reference](/run-server/self-hosting/reference/storage#공통-object-store-보호)), or backup failures ([Backup and restore](/run-server/self-hosting/backup-and-restore#1-백업)); rely on logs and manual checks for these.
+
+#### DB check query contract and applying definitions [#db-점검-query-계약과-정의-적용]
+
+All `custom_queries` in [`infra/datadog/conf.d/postgres.d/conf.yaml`](https://github.com/JeongJaeSoon/werft/blob/main/infra/datadog/conf.d/postgres.d/conf.yaml) are read-only `SELECT` statements.
+
+- **Queue oldest age**: difference between the DB clock and the oldest unclaimed visible `queue_messages.created_at`.
+- **Checkpoint pending age**: conservative lower bound using the oldest `updated_at` among sessions where `checkpoint_pending_reason IS NOT NULL`.
+- **`outcome_unknown`**: count of `turns.outcome_unknown = true` rows created in the last `5` minutes.
+- **Stale lease**: count of non-`exited`/`lost` attempts with `lease_expires_at < clock_timestamp()`.
+- **Provider cost**: rolling `1`-hour `cost_usd` sum, count of rows with `priced_by` of `unknown` or legacy `fallback`, and `werft.provider.unmetered_tokens_1h` (token sum for `priced_by = 'unmetered'` to spot misconfigured `billing: none` connections).
+
+No query returns `session_id`, and `log-metrics.json` groups only by low-cardinality fields (`service`, `env`). Review [`log-facets.json`](https://github.com/JeongJaeSoon/werft/blob/main/infra/datadog/definitions/log-facets.json), `log-metrics.json`, [`dashboard.json`](https://github.com/JeongJaeSoon/werft/blob/main/infra/datadog/definitions/dashboard.json), and `monitors.json`, then apply each file's `requests` manually to its `endpoint`. Update existing monitors, dashboards, and pipelines in place instead of creating duplicates.
+
+## Verify [#확인]
+
+1. **Verify LGTM test trace**: query Tempo API and confirm all three spans (`werft.llm_request werft.tool werft.turn`) appear.
+
+```bash
+until curl -sf "http://127.0.0.1:26000/api/datasources/proxy/uid/tempo/api/traces/$TRACE_ID" -o trace.json; do
+  sleep 2
+done
+jq -r '[.batches[].scopeSpans[].spans[].name] | sort | join(" ")' trace.json
+```
+
+```text
+werft.llm_request werft.tool werft.turn
+```
+
+2. **Verify Datadog overlay rendering**: confirm the base stack is unchanged without the overlay, and confirm `docker compose config` with the overlay rejects missing `DD_ENV`/`DD_VERSION`, mounts the Docker socket `ro`, and reads only `/etc/werft/datadog.env`.
+3. **Verify Agent collection**: check `datadog-agent` status for Docker logs, `http_check:werft-readyz`, and PostgreSQL custom queries, then briefly fail `/readyz` to verify alert transition and recovery.
+
+## Troubleshooting [#자주-막히는-곳]
+
+- **No traces arrive in the collector**: OTel export is off by default. Enable `OTEL_TRACES_EXPORTER=otlp` and `TRACE_INGEST_URL` per [Trace export](/run-server/self-hosting/reference/configuration#트레이스-내보내기).
+- **An entire tool result is replaced with `[REDACTED]`**: colon-delimited patterns such as `password: â¦` trigger full-block redaction in the event mapper.
+- **Langfuse password changes do not take effect**: initial credentials are baked when volumes are created; run `down -v` before restarting.
+- **Datadog compose rendering fails**: missing `DD_ENV` or `DD_VERSION` in `/etc/werft/datadog.env` causes `docker compose config` to reject the render.
+- **Duplicate Datadog monitors appear**: edit existing monitors, dashboards, and log pipelines rather than re-running create requests.
+
+## Roll back [#되돌리기]
+
+Stop the example collectors and remove their stored test traces:
+
+```bash
+docker compose -p werft-obs-lgtm -f infra/observability/lgtm/compose.yml down -v
+docker compose -p werft-obs-langfuse -f infra/observability/langfuse/compose.yml down -v
+```
+
+To remove Datadog Agent, drop `-f infra/compose.datadog.yml` and `--env-file /etc/werft/datadog.env` from your Compose command, re-apply the stack, and optionally drop the PostgreSQL `datadog` role.
+
+## Next steps [#다음에-읽을-곳]
+
+- [Collect metrics](/run-server/self-hosting/collect-metrics): Kubernetes `/metrics` scraping and alerting
+- [Platform metrics contract](/run-server/self-hosting/reference/metrics): metric names and labels
+- [Trace export configuration](/run-server/self-hosting/reference/configuration#트레이스-내보내기): OTLP, tenant, and ingest settings
+- [Storage and limits](/run-server/self-hosting/reference/storage#데이터별-보존): per-data retention and deletion rules
+- [Event streaming](/messages/streaming) · [TypeScript SDK](/sdk)

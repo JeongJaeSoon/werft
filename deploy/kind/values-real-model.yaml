@@ -8,9 +8,6 @@ config:
     MAX_TURN_SECONDS: 600
   egress:
     credentialPrivateAllowlist: "fake-git:3000,localstack:4566"
-worker:
-  workspace:
-    gcMinAgeSec: 0
 scheduler:
   extraEnv:
     EXECUTION_WORKSPACE_STOPPED_TTL_SEC: "0"

@@ -7,8 +7,7 @@ import { z } from "zod";
 /**
  * The repository read tools of a conversation turn, served by the control
  * host for the agent's own turns only. `list_repositories` reads the agent's
- * settings, not GitHub. What a turn read is for its own plan: a proposal it
- * posts carries a summary and places, never the code or log it read.
+ * settings, not GitHub.
  */
 export const CONVERSATION_REPOSITORY_READ_TOOL_VALUES = [
   "list_repositories",
