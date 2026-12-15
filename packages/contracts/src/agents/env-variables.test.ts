@@ -89,7 +89,7 @@ describe("variable names", () => {
   });
 
   test("[보안] the five TLS variables a session's tools trust the egress authorities by are reserved", () => {
-    // profile.ts: trustedCaBundle and COMBINED_CA_VARIABLES.
+    // profile.ts: trustedCaBundle and combinedCaBundle.
     expect(
       [
         "NODE_EXTRA_CA_CERTS",
