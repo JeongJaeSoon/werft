@@ -7,6 +7,8 @@ import {
   type ConversationRuntimeTurn,
   type ConversationTurnResult,
   conversationRuntimeTurnSchema,
+  conversationTurnIdSchema,
+  WORKER_HEARTBEAT_INTERVAL_MS,
 } from "@werft-ai/contracts";
 import {
   type AgentRun,
@@ -78,6 +80,13 @@ function harness(options: {
   report?: (attempt: number, turnId: string) => "recorded" | "refused" | Error;
   /** Called at each poll, before the script's next step. */
   onPoll?: (poll: number) => void;
+  /** Each beat's answer, the turns lost, by the beat's place and its leases. */
+  beat?: (
+    beat: number,
+    leases: string[],
+    signal: AbortSignal,
+  ) => Promise<string[]> | string[] | Error;
+  beatIntervalMs?: number;
   exitDelayMs?: number;
   /** How many engines the sessions have room for, and so turns run at once. */
   room?: number;
@@ -85,6 +94,8 @@ function harness(options: {
   const lines: string[] = [];
   const reports: Array<{ turnId: string; result: ConversationTurnResult }> = [];
   const ran: string[] = [];
+  // Each beat's turns, with the lease each named, in the order sent.
+  const beats: Array<Array<{ turn_id: string; lease_id: string }>> = [];
   let clock = 0;
   const sessions = new TopicSessions(
     new TopicDirectories(root),
@@ -122,6 +133,20 @@ function harness(options: {
     async decisionTool() {
       return { outcome: "turn_not_held" };
     },
+    async beat(leases, signal) {
+      const named = leases.map(({ turn_id, lease_id }) => ({
+        turn_id,
+        lease_id,
+      }));
+      beats.push(named);
+      const answer = await (options.beat?.(
+        beats.length,
+        named.map((lease) => lease.turn_id),
+        signal,
+      ) ?? []);
+      if (answer instanceof Error) throw answer;
+      return answer.map((turnId) => conversationTurnIdSchema.parse(turnId));
+    },
   };
   const runner: ConversationTurnRunner = {
     async run(turn, stop) {
@@ -143,9 +168,13 @@ function harness(options: {
     ...(options.exitDelayMs === undefined
       ? {}
       : { exitDelayMs: options.exitDelayMs }),
+    ...(options.beatIntervalMs === undefined
+      ? {}
+      : { beatIntervalMs: options.beatIntervalMs }),
   });
   return {
     host,
+    beats,
     polls: () => polls,
     attempts: () => attempts,
     lines,
@@ -763,6 +792,9 @@ describe("ConversationHost", () => {
         async decisionTool() {
           return { outcome: "turn_not_held" };
         },
+        async beat() {
+          return [];
+        },
       },
       runner: { run: async () => ({ outcome: "completed", text: "" }) },
       sessions: new TopicSessions(
@@ -789,5 +821,307 @@ describe("ConversationHost", () => {
         Date.parse(polled_at) + HEALTH_STALE_MS + 1_000,
       ),
     ).toBe(false);
+  });
+});
+
+describe("the beats that keep a held turn's lease", () => {
+  const ids = (beat: Array<{ turn_id: string }>) =>
+    beat.map((lease) => lease.turn_id).sort();
+
+  test("while turns are held, each beat names every one with its lease, an interval after the last; with none held, none goes out", async () => {
+    const [first, second] = [turnOf(), turnOf()];
+    const sentAt: number[] = [];
+    let beforeAny: number | undefined;
+    const h = harness({
+      // Two empty polls first: nothing is held yet.
+      script: [null, null, first, second],
+      beatIntervalMs: 20,
+      onPoll: (poll) => {
+        if (poll === 3) beforeAny = h.beats.length;
+      },
+      beat: () => {
+        sentAt.push(Date.now());
+        return [];
+      },
+      run: async () => {
+        await until(
+          () => h.beats.filter((beat) => beat.length === 2).length >= 3,
+        );
+        return { outcome: "completed", text: ANSWER };
+      },
+    });
+
+    await h.host.run();
+    const afterRun = h.beats.length;
+    await Bun.sleep(100);
+
+    expect(beforeAny).toBe(0);
+    const both = h.beats.filter((beat) => beat.length === 2);
+    expect(both.length).toBeGreaterThanOrEqual(3);
+    for (const beat of both) {
+      expect(beat).toContainEqual({
+        turn_id: first.turn_id,
+        lease_id: first.lease_id,
+      });
+      expect(beat).toContainEqual({
+        turn_id: second.turn_id,
+        lease_id: second.lease_id,
+      });
+    }
+    // Past the two told at once as each turn was taken, an interval apart
+    // (timed from just before each was sent, on a millisecond clock).
+    for (const [i, at] of sentAt.entries()) {
+      if (i >= 2) {
+        expect(at - (sentAt[i - 1] as number)).toBeGreaterThanOrEqual(18);
+      }
+    }
+    expect(h.beats.length).toBe(afterRun);
+  });
+
+  test("with no interval given, beats are the session worker's heartbeat interval apart", async () => {
+    const sentAt: number[] = [];
+    const h = harness({
+      script: [turnOf()],
+      beat: () => {
+        sentAt.push(Date.now());
+        return [];
+      },
+      run: async () => {
+        await until(() => sentAt.length >= 2);
+        return { outcome: "completed", text: ANSWER };
+      },
+    });
+
+    await h.host.run();
+
+    expect(WORKER_HEARTBEAT_INTERVAL_MS).toBe(2_000);
+    // Timed from just before the first was sent, on a millisecond clock.
+    const gap = (sentAt[1] as number) - (sentAt[0] as number);
+    expect(gap).toBeGreaterThanOrEqual(1_990);
+    expect(gap).toBeLessThan(2_500);
+  }, 10_000);
+
+  test("a turn taken is told at once, not an interval later, also one taken an instant after a beat", async () => {
+    const [first, second] = [turnOf(), turnOf()];
+    const h = harness({
+      // One at a time: the second is taken after the first's beat went out.
+      script: [first, second],
+      room: 1,
+      // Far past the test's own time limit: only a beat sent at once is seen.
+      beatIntervalMs: 60_000,
+      run: async (turn) => {
+        await until(() =>
+          h.beats.some((beat) => ids(beat).includes(turn.turn_id)),
+        );
+        return { outcome: "completed", text: ANSWER };
+      },
+    });
+
+    await h.host.run();
+
+    expect(h.beats).toEqual([
+      [{ turn_id: first.turn_id, lease_id: first.lease_id }],
+      [{ turn_id: second.turn_id, lease_id: second.lease_id }],
+    ]);
+  });
+
+  test("a turn a beat says is lost is cut and its topic's next turn starts at once; the other topic's turn runs on", async () => {
+    const lost = turnOf();
+    const after = { ...turnOf(), scope: lost.scope };
+    const other = turnOf();
+    let told = false;
+    let toldAtBeat = 0;
+    let otherCut: boolean | undefined;
+    const h = harness({
+      script: [lost, after, other],
+      beatIntervalMs: 10,
+      beat: (_beat, leases) => {
+        if (!told) {
+          if (!leases.includes(other.turn_id)) return [];
+          if (!h.ran.includes(lost.turn_id) || !h.ran.includes(other.turn_id)) {
+            return [];
+          }
+          told = true;
+          toldAtBeat = h.beats.length;
+        }
+        // The control host says so each time it is named.
+        return leases.includes(lost.turn_id) ? [lost.turn_id] : [];
+      },
+      run: async (turn, stop) => {
+        // Cut only by the beat: its lease and the stop's are 150 s away.
+        if (turn.turn_id === lost.turn_id) {
+          const cut = await interruptedAt(stop);
+          // Still running while several more beats go out.
+          await until(() => h.beats.length >= toldAtBeat + 4);
+          return cut;
+        }
+        if (turn.turn_id === other.turn_id) {
+          await until(() => h.ran.includes(after.turn_id));
+          otherCut = stop.aborted;
+        }
+        return { outcome: "completed", text: ANSWER };
+      },
+    });
+
+    await h.host.run();
+
+    expect(
+      Object.fromEntries(h.reports.map((r) => [r.turnId, r.result])),
+    ).toEqual({
+      [lost.turn_id]: { outcome: "failed", reason: "interrupted" },
+      [after.turn_id]: { outcome: "completed", text: ANSWER },
+      [other.turn_id]: { outcome: "completed", text: ANSWER },
+    });
+    expect(otherCut).toBe(false);
+    const said = h.lines
+      .map((line) => JSON.parse(line))
+      .filter((line) => line.event === "conversation_turn.lost");
+    // Said once, though beats went on while it ran its last.
+    expect(h.beats.length).toBeGreaterThanOrEqual(toldAtBeat + 4);
+    expect(said).toHaveLength(1);
+    expect(said[0]).toMatchObject({
+      level: "warn",
+      turn_id: lost.turn_id,
+      fields: { lease_id: lost.lease_id, topic_id: lost.scope.topic_id },
+    });
+    // Not named again once lost.
+    const toldAt = h.beats.findIndex(
+      (beat) =>
+        ids(beat).includes(other.turn_id) && ids(beat).includes(lost.turn_id),
+    );
+    expect(
+      h.beats
+        .slice(toldAt + 1)
+        .some((beat) => ids(beat).includes(lost.turn_id)),
+    ).toBe(false);
+  });
+
+  test("a beat that fails, by a 5xx, a refusal or a lost socket, is one missed: the turn runs on, the next beat goes out, and the run ends as usual", async () => {
+    const turn = turnOf();
+    const h = harness({
+      script: [turn],
+      beatIntervalMs: 10,
+      beat: (beat) =>
+        [
+          new WorkerGatewayRequestError(503, null, "down", true),
+          new WorkerGatewayRequestError(403, "FORBIDDEN", "no route", false),
+          new WorkerGatewayRequestError(0, null, "socket", true),
+        ][beat - 1] ?? [],
+      run: async (_turn, stop) => {
+        await until(() => h.beats.length >= 5);
+        // A failed beat never cuts the turn it held.
+        return stop.aborted
+          ? { outcome: "failed", reason: "interrupted" }
+          : { outcome: "completed", text: ANSWER };
+      },
+    });
+
+    await h.host.run();
+
+    expect(h.reports).toEqual([
+      { turnId: turn.turn_id, result: { outcome: "completed", text: ANSWER } },
+    ]);
+    const said = h.lines
+      .map((line) => JSON.parse(line))
+      .filter((line) => line.event.startsWith("conversation_runtime.beat_"));
+    // A run of failures is one warning, and its end one line.
+    expect(said.map((line) => [line.level, line.event])).toEqual([
+      ["warn", "conversation_runtime.beat_failed"],
+      ["info", "conversation_runtime.beat_restored"],
+    ]);
+    expect(said[0].fields).toMatchObject({ status: 503 });
+    expect(h.events().at(-1)).toBe("conversation_runtime.stopped");
+  });
+
+  test("a turn waiting behind its topic's turn and a turn whose report is sent again are named in the beats too", async () => {
+    const running = turnOf();
+    const waiting = { ...turnOf(), scope: running.scope };
+    const reporting = turnOf();
+    // Named by a beat sent while the one had not started and while the
+    // other's report was failing: not only by the beat sent as each was taken.
+    const named = { waiting: false, reporting: false };
+    let reportFailed = false;
+    const h = harness({
+      script: [running, waiting, reporting],
+      beatIntervalMs: 10,
+      beat: (_beat, leases) => {
+        if (
+          leases.includes(waiting.turn_id) &&
+          !h.ran.includes(waiting.turn_id)
+        )
+          named.waiting = true;
+        if (leases.includes(reporting.turn_id) && reportFailed)
+          named.reporting = true;
+        return [];
+      },
+      report: (_attempt, turnId) => {
+        if (turnId !== reporting.turn_id || named.reporting) return "recorded";
+        reportFailed = true;
+        return new Error("503");
+      },
+      run: async (turn) => {
+        if (turn.turn_id === running.turn_id) {
+          await until(() => named.waiting && named.reporting);
+        }
+        return { outcome: "completed", text: ANSWER };
+      },
+    });
+
+    await h.host.run();
+
+    expect(named).toEqual({ waiting: true, reporting: true });
+    expect(h.reports.map((report) => report.turnId).sort()).toEqual(
+      [running.turn_id, waiting.turn_id, reporting.turn_id].sort(),
+    );
+  });
+
+  test("a beat not answered within the interval is given up, and the next goes out", async () => {
+    const signals: AbortSignal[] = [];
+    const h = harness({
+      script: [turnOf()],
+      beatIntervalMs: 20,
+      beat: (beat, _leases, signal) => {
+        signals.push(signal);
+        if (beat > 1) return [];
+        // Answers only by failing once the runtime gives it up.
+        return new Promise<string[]>((_resolve, reject) =>
+          signal.addEventListener("abort", () => reject(signal.reason), {
+            once: true,
+          }),
+        );
+      },
+      run: async () => {
+        await until(() => h.beats.length >= 2);
+        return { outcome: "completed", text: ANSWER };
+      },
+    });
+
+    await h.host.run();
+
+    expect(signals[0]?.aborted).toBe(true);
+    expect(h.beats.length).toBeGreaterThanOrEqual(2);
+  });
+
+  test("beats go on through a stop while a turn still runs, and end once every turn is reported", async () => {
+    let atStop = 0;
+    const h = harness({
+      // The script spent, the harness stops the host with the turn running.
+      script: [turnOf()],
+      beatIntervalMs: 10,
+      run: async () => {
+        await until(() => h.events().includes("conversation_runtime.stopping"));
+        atStop = h.beats.length;
+        await until(() => h.beats.length >= atStop + 2);
+        return { outcome: "completed", text: ANSWER };
+      },
+    });
+
+    await h.host.run();
+    const atEnd = h.beats.length;
+    await Bun.sleep(50);
+
+    expect(atEnd).toBeGreaterThanOrEqual(atStop + 2);
+    expect(h.beats.length).toBe(atEnd);
+    expect(h.events().at(-1)).toBe("conversation_runtime.stopped");
   });
 });

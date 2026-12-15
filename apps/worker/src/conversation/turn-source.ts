@@ -8,8 +8,10 @@ import {
   type ConversationReadToolResponse,
   type ConversationRuntimeId,
   type ConversationRuntimeTurn,
+  type ConversationTurnId,
   type ConversationTurnResult,
   conversationDecisionToolResponseSchema,
+  conversationHeartbeatResponseSchema,
   conversationNextTurnResponseSchema,
   conversationReadToolResponseSchema,
   conversationTurnResultResponseSchema,
@@ -55,6 +57,15 @@ export interface ConversationTurnSource {
     decision: ConversationDecision,
     signal: AbortSignal,
   ): Promise<ConversationDecisionToolResponse | { outcome: "turn_not_held" }>;
+  /**
+   * Tells the control host the leases this runtime holds, which keeps each
+   * from ending while the beats come. Returns the turns named that it holds
+   * no longer. Throws when the answer did not arrive or was a refusal.
+   */
+  beat(
+    leases: Pick<ConversationRuntimeTurn, "turn_id" | "lease_id">[],
+    signal: AbortSignal,
+  ): Promise<ConversationTurnId[]>;
 }
 
 /** Only the call this client makes, so a test double need not be a whole fetch. */
@@ -217,6 +228,25 @@ export class HttpConversationTurnSource implements ConversationTurnSource {
       return { outcome: "turn_not_held" };
     }
     throw await refusal(response);
+  }
+
+  async beat(
+    leases: Pick<ConversationRuntimeTurn, "turn_id" | "lease_id">[],
+    signal: AbortSignal,
+  ): Promise<ConversationTurnId[]> {
+    const response = await this.post(
+      "/heartbeat",
+      {
+        runtime_id: this.options.runtimeId,
+        leases: leases.map(({ turn_id, lease_id }) => ({ turn_id, lease_id })),
+      },
+      signal,
+    );
+    if (!response.ok) throw await refusal(response);
+    // The api ships first, so a field it adds to this answer is not a missed beat.
+    return conversationHeartbeatResponseSchema
+      .strip()
+      .parse(await response.json()).lost;
   }
 }
 

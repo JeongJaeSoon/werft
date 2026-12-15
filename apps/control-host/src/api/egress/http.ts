@@ -1,9 +1,16 @@
+import type { ApiErrorCode } from "@werft-ai/contracts";
+import { problemResponse } from "../listener-problem.ts";
+
+/**
+ * A refusal no retry mends, said outright: a 503 that names no retry reads
+ * as the authorizer being down, not as one that could not decide.
+ */
 export function problem(
   status: number,
-  code: string,
+  code: ApiErrorCode,
   message: string,
 ): Response {
-  return Response.json({ code, message }, { status });
+  return problemResponse(status, code, message, { retryable: false });
 }
 
 /**
@@ -16,17 +23,11 @@ export function undecided(
   reasonCode?: string,
   headers: Record<string, string> = {},
 ): Response {
-  return Response.json(
-    {
-      code: "BACKEND_UNAVAILABLE",
-      message,
-      retryable: true,
-      ...(reasonCode === undefined
-        ? {}
-        : { details: { reason_code: reasonCode } }),
-    },
-    { status: 503, headers: { "retry-after": "1", ...headers } },
-  );
+  return problemResponse(503, "BACKEND_UNAVAILABLE", message, {
+    retryable: true,
+    details: reasonCode === undefined ? null : { reason_code: reasonCode },
+    headers: { "retry-after": "1", ...headers },
+  });
 }
 
 /** The body, or null the moment it passes `max`: the rest is never read. */

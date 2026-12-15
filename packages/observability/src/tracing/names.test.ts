@@ -23,5 +23,8 @@ test("span names are the strings operators already search by", () => {
 test("attribute names are the strings operators search by", () => {
   expect(SPAN_ATTRIBUTES).toEqual({
     turnQueueWaitMs: "werft.turn.queue_wait_ms",
+    errorCode: "werft.error.code",
+    errorCategory: "werft.error.category",
+    errorRetryable: "werft.error.retryable",
   });
 });
