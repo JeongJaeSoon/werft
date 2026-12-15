@@ -12,7 +12,11 @@ import {
   INSTALLATION_CONFIG_LEGACY_KEYS,
   type InstallationConfigStore,
 } from "@werft-ai/db";
-import type { StructuredLogger } from "@werft-ai/observability";
+import type {
+  ContentSettings,
+  IngestSizes,
+  StructuredLogger,
+} from "@werft-ai/observability";
 import {
   CATALOG_REFRESH_MS,
   type ExecutionSeats,
@@ -43,12 +47,20 @@ const SWITCHES: ReadonlySet<InstallationConfigKey> = new Set([
   "slack_close_links",
 ]);
 
+// The tracing parser took digits alone, around blanks it trimmed.
+const DIGITS_ONLY: ReadonlySet<InstallationConfigKey> = new Set([
+  "trace_content_bytes",
+  "trace_ingest_request_bytes",
+  "trace_ingest_bytes_per_minute",
+  "trace_bytes_per_trace",
+]);
+
 /**
  * An env value as the parser that read it before read it: a value an
  * earlier release ran on is carried in, not blocked, and one it refused is
  * not carried in. Most read a number with `Number` (so `1800.0`, `+1800`
- * and `1e3` too); the archive days took digits alone, and the switches
- * `booleanFlag`'s four words.
+ * and `1e3` too); the archive days and the trace sizes took digits alone,
+ * and the switches `booleanFlag`'s four words.
  */
 function envValueOf(key: InstallationConfigKey, raw: string): unknown {
   // The proxy's own parse: comma separated, blanks dropped, the host in
@@ -71,6 +83,10 @@ function envValueOf(key: InstallationConfigKey, raw: string): unknown {
   if (key === "session_archive_after_days") {
     return /^\d+$/.test(raw) ? Number(raw) : raw;
   }
+  if (DIGITS_ONLY.has(key)) {
+    const trimmed = raw.trim();
+    return /^\d+$/.test(trimmed) ? Number(trimmed) : trimmed;
+  }
   if (SWITCHES.has(key)) {
     if (raw === "true" || raw === "1") return true;
     if (raw === "false" || raw === "0") return false;
@@ -92,6 +108,7 @@ const ONLY_EMPTY_IS_UNSET: ReadonlySet<InstallationConfigKey> = new Set([
   "workspace_paused_ttl_sec",
   "workspace_gc_min_age_sec",
   "worker_idle_sec",
+  "event_replay_batch_bytes",
 ]);
 
 /** Unset as the earlier parser saw it. */
@@ -411,6 +428,25 @@ export function createInstallationConfigSource(options: {
         globalPerMinute: read.get("slack_events_global_per_minute"),
         agentPerMinute: read.get("slack_events_agent_per_minute"),
         botPerMinute: read.get("slack_events_bot_per_minute"),
+      };
+    },
+
+    /** What a worker's spans may carry, both from one read. */
+    async traceContent(): Promise<ContentSettings> {
+      const read = readOf(await saved());
+      return {
+        mode: read.get("trace_content_mode"),
+        maxBytes: read.get("trace_content_bytes"),
+      };
+    },
+
+    /** The sizes the trace ingest takes, all from one read. */
+    async ingestSizes(): Promise<IngestSizes> {
+      const read = readOf(await saved());
+      return {
+        maxRequestBytes: read.get("trace_ingest_request_bytes"),
+        maxBytesPerMinute: read.get("trace_ingest_bytes_per_minute"),
+        maxBytesPerTrace: read.get("trace_bytes_per_trace"),
       };
     },
 

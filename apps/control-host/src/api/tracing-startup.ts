@@ -3,6 +3,8 @@ import {
   type Database,
 } from "@werft-ai/db";
 import type {
+  ContentSettings,
+  IngestSizes,
   StructuredLogger,
   TracingSettings,
 } from "@werft-ai/observability";
@@ -51,21 +53,35 @@ export function warnCollectorOnEgressAllowlist(
 }
 
 /**
- * Opens the telemetry ingest listener and the collector sink behind it.
- * The SDK adapter is loaded here so an installation with tracing off never
+ * Opens the telemetry ingest listener and the collector sink behind it, or
+ * nothing with tracing off: a default installation opens no extra port. The
+ * SDK adapter is loaded here so an installation with tracing off never
  * imports it.
  */
 export async function startTelemetryIngest(
-  settings: TracingSettings,
-  db: Database,
-  logger: Pick<StructuredLogger, "info" | "warn" | "withContext">,
-  guard: AmbiguousPathGuard,
-): Promise<IngestListener> {
+  settings: TracingSettings | undefined,
+  installation: {
+    ingestSizes: () => Promise<IngestSizes>;
+    traceContent: () => Promise<ContentSettings>;
+  },
+  {
+    db,
+    logger,
+    guard,
+  }: {
+    db: Database;
+    logger: Pick<StructuredLogger, "info" | "warn" | "withContext">;
+    guard: AmbiguousPathGuard;
+  },
+): Promise<IngestListener | undefined> {
+  if (settings === undefined) return undefined;
   const { createOtelSpanSink } = await import("@werft-ai/observability/otel");
   const sink = createOtelSpanSink(settings);
   const store = createPostgresTelemetryIngestStore(db);
   const listener = startIngestListener({
     settings,
+    sizes: installation.ingestSizes,
+    content: installation.traceContent,
     authenticator: postgresAttemptAuthenticator(store),
     turns: postgresTurnTraceDirectory(store),
     sink,
@@ -74,6 +90,7 @@ export async function startTelemetryIngest(
     guard,
     logger,
   });
+  logger.info("Telemetry ingest listening", { port: listener.port });
   return {
     get port() {
       return listener.port;

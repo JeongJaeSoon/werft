@@ -31,6 +31,10 @@ import {
   createPostgresLinkedAccountStore,
   createPostgresMentionTurnRetries,
   createPostgresMentionTurnStatuses,
+  createPostgresRoutineRunDownLines,
+  createPostgresRoutineRunNotices,
+  createPostgresRoutineRunTurns,
+  createPostgresRoutineStore,
   createPostgresSecretStore,
   createPostgresSessionControl,
   createPostgresSessionLinkStore,
@@ -42,8 +46,10 @@ import {
   createPostgresSlackInboundEventStore,
   createPostgresSlackOutboxStore,
   createPostgresSurfaceBindingStore,
+  createPostgresTeamStore,
   createPostgresTurnInterrupts,
   type Database,
+  dropUnopenedSessionLink,
   getSlackAppSettings,
   newSessionGitHubReaders,
   rolloutOf,
@@ -71,9 +77,12 @@ import {
   InstallationConfigUnavailableError,
   type MentionTurnStatusStore,
   type PendingConversationTask,
+  type RoutinePassResult,
   registryCatalog,
   repositoryView,
   routeConversationTurn,
+  routineRunPlaces,
+  runRoutinePass,
   type SecretKey,
   type SurfaceInboundEventStore,
   type SurfaceOutboxWriter,
@@ -207,7 +216,8 @@ export async function slackOutboxPassSettings(
 
 /**
  * The outbox half of a pass: `drain` runs by the pass's settings, and the pass
- * then fails on a setting it could not read.
+ * then fails on a setting it could not read, its own or `unreadBefore`, one
+ * an earlier step of the pass could not.
  */
 export async function slackOutboxPass(
   db: Database,
@@ -219,6 +229,7 @@ export async function slackOutboxPass(
       "unread"
     >,
   ) => ReturnType<typeof drainSlackOutbox>,
+  unreadBefore: InstallationConfigUnavailableError | null = null,
 ): Promise<void> {
   const { unread, ...outboxSettings } = await slackOutboxPassSettings(
     db,
@@ -229,7 +240,47 @@ export async function slackOutboxPass(
   if (sent.enqueued + sent.claimed + sent.uncertain + sent.linksClosed > 0) {
     logger.info("Slack outbox pass", sent);
   }
-  if (unread !== null) throw unread;
+  const failed = unread ?? unreadBefore;
+  if (failed !== null) throw failed;
+}
+
+/**
+ * The routines' step of a pass. A step that fails is logged and leaves the
+ * outbox its pass; a setting it could not read is handed back, for the pass
+ * to fail on once its outbox has gone.
+ */
+export async function slackRoutineStep(
+  run: () => Promise<RoutinePassResult>,
+  logger: Pick<StructuredLogger, "info" | "warn">,
+): Promise<InstallationConfigUnavailableError | null> {
+  try {
+    const runs = await run();
+    if (Object.values(runs).some((count) => count > 0)) {
+      logger.info("Slack routine runs pass", runs);
+    }
+    return null;
+  } catch (error) {
+    logger.warn("Slack routine runs pass failed", {
+      error: error instanceof Error ? error.message : "error",
+    });
+    return error instanceof InstallationConfigUnavailableError ? error : null;
+  }
+}
+
+/**
+ * The routines' step, then the outbox's: a run's line goes out in the pass
+ * that wrote it, and a setting either step could not read fails the pass
+ * once the outbox has gone, the outbox's own first.
+ */
+export async function slackRoutinesThenOutbox(
+  db: Database,
+  settings: ReturnType<typeof slackRoleSettings>,
+  logger: Pick<StructuredLogger, "info" | "warn">,
+  routines: () => Promise<RoutinePassResult>,
+  drain: Parameters<typeof slackOutboxPass>[3],
+): Promise<void> {
+  const routinesUnread = await slackRoutineStep(routines, logger);
+  await slackOutboxPass(db, settings, logger, drain, routinesUnread);
 }
 
 /** The inbox a pass drains. */
@@ -589,6 +640,52 @@ export function slackConversationTasks(deps: {
 }
 
 /**
+ * The pass's step that opens routines' runs and reads the open ones for
+ * their end. A run waits its turn in its thread's conversation line behind
+ * the mentions before it; its session goes through the session service a
+ * mention's does, asked as its routine; its line goes through the outbox,
+ * so the step runs before the outbox is drained.
+ */
+export function slackRoutineRuns(deps: {
+  db: Database;
+  pool: Pick<Pool, "connect">;
+  environment: Environment;
+  logger: StructuredLogger;
+  secretKey: SecretKey;
+  catalog: ReturnType<typeof slackCatalog>;
+  outbox: Pick<SurfaceOutboxWriter, "enqueue">;
+  slackApiUrl?: string;
+  fetch?: typeof fetch;
+}) {
+  const { db, logger } = deps;
+  const { sessions, channelMembers } = slackSessionServices(deps);
+  const pass: Parameters<typeof runRoutinePass>[0] = {
+    store: createPostgresRoutineStore(db),
+    placeOf: routineRunPlaces({
+      agents: createPostgresAgentStore(db),
+      identities: createPostgresAgentIdentityStore(db),
+      bindings: createPostgresSurfaceBindingStore(db),
+      places: createPostgresJudgmentBufferStore(db),
+      apps: createPostgresSlackAppStore(db, deps.secretKey),
+      members: channelMembers,
+      budgets: createPostgresTeamStore(db),
+    }),
+    notice: createPostgresRoutineRunNotices(db, deps.outbox),
+    serverDown: createPostgresRoutineRunDownLines(db, deps.outbox),
+    turns: createPostgresRoutineRunTurns(db, deps.secretKey),
+    threads: createThreadSessionRouter({
+      links: createPostgresSessionLinkStore(db),
+      sessions,
+      conversations: createPostgresConversationStore(db),
+    }),
+    dropUnopenedLink: (link) => dropUnopenedSessionLink(db, link),
+    logger,
+  };
+  return (options: { limit: number; deadline: number }) =>
+    runRoutinePass(pass, options);
+}
+
+/**
  * How long a proposal opened now stays open: the installation's seconds, read
  * as each proposal opens.
  */
@@ -827,30 +924,46 @@ export async function main(
     ) {
       logger.info("Slack mention turns pass", mentions);
     }
-    await slackOutboxPass(db, settings, logger, (outboxSettings) =>
-      drainSlackOutbox({
-        outbox,
-        slack: slackApi,
-        botToken,
-        delivery: tracedSlackDelivery(tracer, delivery),
-        bindings: createPostgresSurfaceBindingStore(db),
-        // An approval wait's direct message the reconciler could not place in
-        // a private channel asks Slack here, where Slack may be asked.
-        members: wireSlackChannelMembers({
-          apiUrl: slackApiUrlFrom(environment),
-          ...send,
-          appStore: createPostgresSlackAppStore(db, secretKey),
-          secrets: () => createPostgresSecretStore(db, secretKey),
-          store: createPostgresChannelMemberStore(db),
+    // A routines' step that fails is logged and leaves the answers their pass.
+    await slackRoutinesThenOutbox(
+      db,
+      settings,
+      logger,
+      () =>
+        slackRoutineRuns({
+          db,
+          pool,
+          environment,
           logger,
+          secretKey,
+          catalog,
+          outbox,
+          ...send,
+        })({ limit: settings.batchSize, deadline }),
+      (outboxSettings) =>
+        drainSlackOutbox({
+          outbox,
+          slack: slackApi,
+          botToken,
+          delivery: tracedSlackDelivery(tracer, delivery),
+          bindings: createPostgresSurfaceBindingStore(db),
+          // An approval wait's direct message the reconciler could not place
+          // in a private channel asks Slack here, where Slack may be asked.
+          members: wireSlackChannelMembers({
+            apiUrl: slackApiUrlFrom(environment),
+            ...send,
+            appStore: createPostgresSlackAppStore(db, secretKey),
+            secrets: () => createPostgresSecretStore(db, secretKey),
+            store: createPostgresChannelMemberStore(db),
+            logger,
+          }),
+          logger,
+          consoleOrigin,
+          deadline,
+          statusesFirst: nextStatusesFirst(),
+          dmOpenWait,
+          ...outboxSettings,
         }),
-        logger,
-        consoleOrigin,
-        deadline,
-        statusesFirst: nextStatusesFirst(),
-        dmOpenWait,
-        ...outboxSettings,
-      }),
     );
     return drain;
   } finally {

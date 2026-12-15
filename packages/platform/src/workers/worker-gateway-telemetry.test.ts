@@ -114,8 +114,8 @@ function source(mode: TraceContentMode | undefined): ClaimTelemetrySource {
     sampler_arg: 0.5,
   };
   return {
-    claim: () => (mode === undefined ? { enabled: false } : on),
-    contentMode: () => mode,
+    claim: async () => (mode === undefined ? { enabled: false } : on),
+    contentMode: async () => mode,
   };
 }
 

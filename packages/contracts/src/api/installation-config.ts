@@ -50,6 +50,14 @@ export const TURN_YIELD_AFTER_SEC_DEFAULT = 1800;
 /** Read by nothing; kept with its key until the contract drops it. */
 export const CONVERSATION_CELLS_DEFAULT = 8;
 
+const MIB = 1024 * 1024;
+/** A replay page is held while it is written, by up to 32 streams at once. */
+export const EVENT_REPLAY_BATCH_BYTES_MAX = 16 * MIB;
+export const TRACE_CONTENT_BYTES_MAX = MIB;
+/** The ingest listener's body size is set to this when it starts. */
+export const TRACE_INGEST_REQUEST_BYTES_MAX = 64 * MIB;
+export const TRACE_INGEST_BYTES_MAX = 1024 * MIB;
+
 /** `host:port`, or `[address]:port`, as the egress proxy's lists write one. */
 const hostPortSchema = z
   .string()
@@ -390,6 +398,54 @@ export const INSTALLATION_CONFIG = {
     schema: z.array(hostPortSchema).max(256),
     default: [] as string[],
   },
+  /**
+   * Payload bytes of one replay page an event stream sends, past its first
+   * event; read when a stream opens.
+   */
+  event_replay_batch_bytes: {
+    env: "SSE_REPLAY_MAX_BYTES",
+    schema: z.number().int().min(1).max(EVENT_REPLAY_BATCH_BYTES_MAX),
+    default: MIB,
+  },
+  /**
+   * Whether prompts, answers and tool input and output go on a worker's
+   * spans. A workspace may only turn them off. Read at each claim and input.
+   */
+  trace_content_mode: {
+    env: "TRACE_CONTENT_MODE",
+    schema: z.enum(["full", "metadata"]),
+    default: "full",
+  },
+  /** Bytes of one content attribute on a span; read at each claim. */
+  trace_content_bytes: {
+    env: "TRACE_CONTENT_MAX_BYTES",
+    schema: z.number().int().min(1).max(TRACE_CONTENT_BYTES_MAX),
+    default: 32_768,
+  },
+  /** Bytes of one request the trace ingest takes; read at each request. */
+  trace_ingest_request_bytes: {
+    env: "TRACE_INGEST_MAX_REQUEST_BYTES",
+    schema: z.number().int().min(1).max(TRACE_INGEST_REQUEST_BYTES_MAX),
+    default: 4 * MIB,
+  },
+  /**
+   * Bytes the trace ingest takes from one attempt in a minute; past them it
+   * answers 429 with Retry-After. Read at each request.
+   */
+  trace_ingest_bytes_per_minute: {
+    env: "TRACE_INGEST_MAX_BYTES_PER_MIN",
+    schema: z.number().int().min(1).max(TRACE_INGEST_BYTES_MAX),
+    default: 32 * MIB,
+  },
+  /**
+   * Bytes the trace ingest forwards of one trace with their content; past
+   * them its spans go on without it. Read at each request.
+   */
+  trace_bytes_per_trace: {
+    env: "TRACE_MAX_BYTES_PER_TRACE",
+    schema: z.number().int().min(1).max(TRACE_INGEST_BYTES_MAX),
+    default: 20 * MIB,
+  },
 } as const;
 
 /** The env variable a key was read from before, if it ever was. */
@@ -492,6 +548,14 @@ export const installationConfigEntriesSchema = z
       rule("task_proposals_closed_per_pass"),
     ),
     packages_redirect_hosts: entrySchema(rule("packages_redirect_hosts")),
+    event_replay_batch_bytes: entrySchema(rule("event_replay_batch_bytes")),
+    trace_content_mode: entrySchema(rule("trace_content_mode")),
+    trace_content_bytes: entrySchema(rule("trace_content_bytes")),
+    trace_ingest_request_bytes: entrySchema(rule("trace_ingest_request_bytes")),
+    trace_ingest_bytes_per_minute: entrySchema(
+      rule("trace_ingest_bytes_per_minute"),
+    ),
+    trace_bytes_per_trace: entrySchema(rule("trace_bytes_per_trace")),
   } satisfies Record<InstallationConfigKey, z.ZodType>)
   .strict();
 
@@ -557,6 +621,14 @@ export const updateInstallationConfigRequestSchema = z
       "task_proposals_closed_per_pass",
     ).optional(),
     packages_redirect_hosts: rule("packages_redirect_hosts").optional(),
+    event_replay_batch_bytes: rule("event_replay_batch_bytes").optional(),
+    trace_content_mode: rule("trace_content_mode").optional(),
+    trace_content_bytes: rule("trace_content_bytes").optional(),
+    trace_ingest_request_bytes: rule("trace_ingest_request_bytes").optional(),
+    trace_ingest_bytes_per_minute: rule(
+      "trace_ingest_bytes_per_minute",
+    ).optional(),
+    trace_bytes_per_trace: rule("trace_bytes_per_trace").optional(),
   } satisfies Record<InstallationConfigKey, z.ZodType>)
   .strict();
 

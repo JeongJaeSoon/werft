@@ -7415,6 +7415,13 @@ export interface components {
             task_proposal_open_sec?: number;
             task_proposals_closed_per_pass?: number;
             packages_redirect_hosts?: string[];
+            event_replay_batch_bytes?: number;
+            /** @enum {string} */
+            trace_content_mode?: "full" | "metadata";
+            trace_content_bytes?: number;
+            trace_ingest_request_bytes?: number;
+            trace_ingest_bytes_per_minute?: number;
+            trace_bytes_per_trace?: number;
         };
         CloseLostCheckpointNoticesRequest: {
             ids: string[];
@@ -11272,6 +11279,44 @@ export interface components {
                 saved: boolean;
                 blocked: boolean;
             };
+            event_replay_batch_bytes: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
+            trace_content_mode: {
+                /** @enum {string} */
+                value: "full" | "metadata";
+                /** @enum {string} */
+                default: "full" | "metadata";
+                saved: boolean;
+                blocked: boolean;
+            };
+            trace_content_bytes: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
+            trace_ingest_request_bytes: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
+            trace_ingest_bytes_per_minute: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
+            trace_bytes_per_trace: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
             session_archive: {
                 available: boolean;
                 reason: ("object_store_disabled" | "unversioned") | null;
@@ -11483,6 +11528,44 @@ export interface components {
             packages_redirect_hosts: {
                 value: string[];
                 default: string[];
+                saved: boolean;
+                blocked: boolean;
+            };
+            event_replay_batch_bytes: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
+            trace_content_mode: {
+                /** @enum {string} */
+                value: "full" | "metadata";
+                /** @enum {string} */
+                default: "full" | "metadata";
+                saved: boolean;
+                blocked: boolean;
+            };
+            trace_content_bytes: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
+            trace_ingest_request_bytes: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
+            trace_ingest_bytes_per_minute: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
+            trace_bytes_per_trace: {
+                value: number;
+                default: number;
                 saved: boolean;
                 blocked: boolean;
             };
@@ -27542,6 +27625,42 @@ export interface operations {
                      *         "saved": false,
                      *         "blocked": false
                      *       },
+                     *       "event_replay_batch_bytes": {
+                     *         "value": 1048576,
+                     *         "default": 1048576,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "trace_content_mode": {
+                     *         "value": "full",
+                     *         "default": "full",
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "trace_content_bytes": {
+                     *         "value": 32768,
+                     *         "default": 32768,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "trace_ingest_request_bytes": {
+                     *         "value": 4194304,
+                     *         "default": 4194304,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "trace_ingest_bytes_per_minute": {
+                     *         "value": 33554432,
+                     *         "default": 33554432,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "trace_bytes_per_trace": {
+                     *         "value": 20971520,
+                     *         "default": 20971520,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
                      *       "session_archive": {
                      *         "available": true,
                      *         "reason": null
@@ -27832,6 +27951,42 @@ export interface operations {
                      *       "packages_redirect_hosts": {
                      *         "value": [],
                      *         "default": [],
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "event_replay_batch_bytes": {
+                     *         "value": 1048576,
+                     *         "default": 1048576,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "trace_content_mode": {
+                     *         "value": "full",
+                     *         "default": "full",
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "trace_content_bytes": {
+                     *         "value": 32768,
+                     *         "default": 32768,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "trace_ingest_request_bytes": {
+                     *         "value": 4194304,
+                     *         "default": 4194304,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "trace_ingest_bytes_per_minute": {
+                     *         "value": 33554432,
+                     *         "default": 33554432,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "trace_bytes_per_trace": {
+                     *         "value": 20971520,
+                     *         "default": 20971520,
                      *         "saved": false,
                      *         "blocked": false
                      *       },
