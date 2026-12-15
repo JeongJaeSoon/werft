@@ -304,11 +304,13 @@ export function createPostgresConversationReadToolStore(
       // `ready`, a stopped channel is off, a revoked install is not
       // `verified`, and an install's channel has one row that is not revoked.
       const [row] = rowsOf<{
+        channel_id: string;
         external_shared: boolean;
         external_shared_at: Date | string | null;
       }>(
         await db.execute(sql`
-          SELECT b.external_shared, b.external_shared_at
+          SELECT b.external_surface_id AS channel_id, b.external_shared,
+            b.external_shared_at
           FROM surface_bindings b
           JOIN slack_installations i ON i.id = b.installation_id
           WHERE b.agent_id = ${turn.agentId}::uuid AND b.surface = 'slack'
@@ -320,6 +322,7 @@ export function createPostgresConversationReadToolStore(
       );
       if (row === undefined) return null;
       return {
+        channelId: row.channel_id,
         externalShared: row.external_shared,
         sharingObservedAt:
           row.external_shared_at === null

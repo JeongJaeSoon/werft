@@ -844,6 +844,7 @@ describe("the read tools' store on PostgreSQL", () => {
 
     test("a channel the agent is bound to and in, its install verified, is its binding with what Slack last said of its sharing", async () => {
       expect(await bindingNow()).toEqual({
+        channelId: "C0REPO",
         externalShared: false,
         sharingObservedAt: null,
       });
@@ -853,9 +854,11 @@ describe("the read tools' store on PostgreSQL", () => {
       });
       const shared = await bindingNow();
       expect({
+        channelId: shared?.channelId,
         externalShared: shared?.externalShared,
         sharingObservedAt: shared?.sharingObservedAt?.toISOString(),
       }).toEqual({
+        channelId: "C0REPO",
         externalShared: true,
         sharingObservedAt: "2026-12-15T00:00:00.000Z",
       });

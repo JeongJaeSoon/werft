@@ -56,6 +56,8 @@ export type ConversationToolAdmission =
  * whether another organization shares it.
  */
 export type ConversationChannelBinding = {
+  /** The channel as Slack names it. */
+  channelId: string;
   externalShared: boolean;
   /** When Slack last said so; null when it never did. */
   sharingObservedAt: Date | null;

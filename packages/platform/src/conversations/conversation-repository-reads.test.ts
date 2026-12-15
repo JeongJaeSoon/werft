@@ -77,18 +77,29 @@ const folder = (name: string): GitTreeEntry => ({
   size: null,
 });
 
+/** The turn's channel as its binding stands, with Slack's last word on it. */
+const bound = (
+  sharingObservedAt: Date | null,
+  externalShared = false,
+): ConversationChannelBinding => ({
+  // The binding's own name of the channel, not the one the turn carries.
+  channelId: "C1BOUND",
+  externalShared,
+  sharingObservedAt,
+});
+
 /** The reads over doubles the test sets as it goes. */
-function setup(turn: ConversationToolTurn = turnOf()) {
+function setup(
+  turn: ConversationToolTurn = turnOf(),
+  options: { privateInInternalChannel?: "read" | "refused" } = {},
+) {
   const commit = sha();
   const root = sha();
   const file = blob("a.ts");
   const src = folder("src");
   const state = {
     // Bound, and told a minute ago that no other organization shares it.
-    binding: {
-      externalShared: false,
-      sharingObservedAt: new Date(NOW - 60_000),
-    } as ConversationChannelBinding | null,
+    binding: bound(new Date(NOW - 60_000)) as ConversationChannelBinding | null,
     slack: "internal" as SlackChannelSharing | null | Error,
     gate: null as Error | null,
     granted: true,
@@ -249,6 +260,7 @@ function setup(turn: ConversationToolTurn = turnOf()) {
         seen.logs.push({ message, fields: fields ?? {} });
       },
     },
+    ...options,
     now: () => new Date(state.clock),
     answerMs: 50,
   });
@@ -573,6 +585,32 @@ describe("the agent's own turn reads a repository it may read", () => {
     expect(s.seen.calls[0]).toBe("file:getRepository");
   });
 
+  test("were the rules' cell for a private repository the other one, GitHub's word that it is private would refuse every read of it, and a public one would still be read", async () => {
+    const s = setup(turnOf(), { privateInInternalChannel: "refused" });
+    s.state.private = true;
+    for (const asked of [
+      FILE,
+      { tool: "read_repository_tree", args: { repository: "web" } },
+      { tool: "read_pull_request", args: { repository: "web", number: 7 } },
+      {
+        tool: "read_ci_status",
+        args: { repository: "web", pull_request_number: 7 },
+      },
+    ] as ConversationRepositoryRead[]) {
+      expect(await s.read(asked)).toEqual(refused("private_repository"));
+    }
+    // Asked of the repository alone: nothing of it is read or kept.
+    expect([...new Set(s.seen.calls)]).toEqual([
+      "file:getRepository",
+      "tree:getRepository",
+      "pull_request:getRepository",
+      "ci_status:getRepository",
+    ]);
+    expect(s.seen.places).toEqual([]);
+    s.state.private = false;
+    expect((await s.read(FILE)).outcome).toBe("read");
+  });
+
   test("secret shapes in a file and in a pull request are masked", async () => {
     const s = setup();
     s.state.blobs.set(
@@ -641,10 +679,7 @@ describe("the channel is judged again at every read", () => {
 
   test("Slack's word from 4 minutes 59 seconds ago stands: Slack is not asked", async () => {
     const s = setup();
-    s.state.binding = {
-      externalShared: false,
-      sharingObservedAt: new Date(NOW - 299_000),
-    };
+    s.state.binding = bound(new Date(NOW - 299_000));
     expect((await s.read(FILE)).outcome).toBe("read");
     expect(s.seen.slackAsks).toEqual([]);
     expect(s.seen.bindingAsks).toBe(1);
@@ -652,22 +687,17 @@ describe("the channel is judged again at every read", () => {
 
   test("Slack's word from 5 minutes 1 second ago is asked again, once", async () => {
     const s = setup();
-    s.state.binding = {
-      externalShared: false,
-      sharingObservedAt: new Date(NOW - 301_000),
-    };
+    s.state.binding = bound(new Date(NOW - 301_000));
     expect((await s.read(FILE)).outcome).toBe("read");
+    // Of the channel the binding names.
     expect(s.seen.slackAsks).toEqual([
-      [s.turn.workspaceId, s.turn.agentId, "C1"],
+      [s.turn.workspaceId, s.turn.agentId, "C1BOUND"],
     ]);
   });
 
   test("asked again and told another organization shares it now, the read is refused", async () => {
     const s = setup();
-    s.state.binding = {
-      externalShared: false,
-      sharingObservedAt: new Date(NOW - 301_000),
-    };
+    s.state.binding = bound(new Date(NOW - 301_000));
     s.state.slack = "external";
     expect(await s.read(FILE)).toEqual(refused("external_shared_channel"));
     expect(s.seen.grants).toEqual([]);
@@ -677,10 +707,7 @@ describe("the channel is judged again at every read", () => {
     for (const observedAt of [new Date(NOW - 301_000), null]) {
       for (const slack of [null, new Error("Slack is down")]) {
         const s = setup();
-        s.state.binding = {
-          externalShared: false,
-          sharingObservedAt: observedAt,
-        };
+        s.state.binding = bound(observedAt);
         s.state.slack = slack;
         expect(await s.read(FILE)).toEqual(refused("audience_unconfirmed"));
         expect(s.seen.slackAsks.length).toBe(1);
@@ -697,7 +724,7 @@ describe("the channel is judged again at every read", () => {
       null,
     ]) {
       const s = setup();
-      s.state.binding = { externalShared: true, sharingObservedAt: observedAt };
+      s.state.binding = bound(observedAt, true);
       for (const asked of [
         FILE,
         { tool: "list_repositories", args: {} },

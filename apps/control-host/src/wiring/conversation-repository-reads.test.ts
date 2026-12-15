@@ -58,6 +58,7 @@ function wired() {
   const file = sha();
   const state = {
     binding: {
+      channelId: "C1",
       externalShared: false,
       sharingObservedAt: new Date(NOW - 60_000),
     } as ConversationChannelBinding | null,
@@ -234,6 +235,7 @@ describe("wireConversationRepositoryReads", () => {
   test("Slack's word from 5 minutes 1 second ago is asked again with the agent's app, once, and the answer is written on the channel's binding", async () => {
     const w = wired();
     w.state.binding = {
+      channelId: "C1",
       externalShared: false,
       sharingObservedAt: new Date(NOW - 301_000),
     };
@@ -244,7 +246,11 @@ describe("wireConversationRepositoryReads", () => {
 
   test("asked again and told the channel is shared now, the share is written on the binding and nothing is read", async () => {
     const w = wired();
-    w.state.binding = { externalShared: false, sharingObservedAt: null };
+    w.state.binding = {
+      channelId: "C1",
+      externalShared: false,
+      sharingObservedAt: null,
+    };
     w.state.slack = "external";
     expect(await w.readFile()).toEqual({
       outcome: "refused",
@@ -258,6 +264,7 @@ describe("wireConversationRepositoryReads", () => {
   test("Slack's word from 4 minutes 59 seconds ago is not asked again, and nothing is written", async () => {
     const w = wired();
     w.state.binding = {
+      channelId: "C1",
       externalShared: false,
       sharingObservedAt: new Date(NOW - 299_000),
     };

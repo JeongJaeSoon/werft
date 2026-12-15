@@ -34,6 +34,7 @@ import type {
 } from "./ports/conversation-read-tool-store.ts";
 import {
   linesOf,
+  type PrivateRepositoryInChannel,
   repositoryFileIsText,
   repositoryFileReadWhole,
   repositoryLineWindow,
@@ -137,6 +138,11 @@ export function createConversationRepositoryReads(deps: {
   /** The branch each repository is read at. */
   catalog: Pick<SessionCatalog, "repositories">;
   logger?: { info(message: string, fields?: Record<string, unknown>): void };
+  /**
+   * Whether a private repository is read in a channel of the organization;
+   * absent, as the read rules say. For a test of the other cell.
+   */
+  privateInInternalChannel?: PrivateRepositoryInChannel;
   now?: () => Date;
   answerMs?: number;
 }) {
@@ -154,12 +160,13 @@ export function createConversationRepositoryReads(deps: {
       place: turn.place.kind,
       sharing,
       visibility,
+      privateInInternalChannel: deps.privateInInternalChannel,
     });
 
-  // Whether another organization shares the turn's channel, as of now.
+  // Whether another organization shares the turn's channel, as of now; null
+  // when Slack would not say.
   async function sharingNow(
     turn: ConversationToolTurn,
-    channelId: string,
   ): Promise<SlackChannelSharing | null | "unbound"> {
     const binding = await deps.store.channelBinding(turn);
     if (binding === null) return "unbound";
@@ -172,7 +179,7 @@ export function createConversationRepositoryReads(deps: {
       return "internal";
     }
     return deps.sharing
-      .sharingOf(turn.workspaceId, turn.agentId, channelId)
+      .sharingOf(turn.workspaceId, turn.agentId, binding.channelId)
       .catch(() => null);
   }
 
@@ -202,7 +209,7 @@ export function createConversationRepositoryReads(deps: {
   // says of the repository.
   async function opened(
     turn: ConversationToolTurn,
-    sharing: SlackChannelSharing,
+    sharing: SlackChannelSharing | null,
     repositoryId: string,
     kind: GitHubConversationReadKind,
   ): Promise<{ api: GitHubApi } | Refusal> {
@@ -246,7 +253,7 @@ export function createConversationRepositoryReads(deps: {
 
   async function tree(
     turn: ConversationToolTurn,
-    sharing: SlackChannelSharing,
+    sharing: SlackChannelSharing | null,
     args: Args<"read_repository_tree">,
   ): Promise<Answer> {
     const branch = branchOf(args.repository);
@@ -295,7 +302,7 @@ export function createConversationRepositoryReads(deps: {
 
   async function file(
     turn: ConversationToolTurn,
-    sharing: SlackChannelSharing,
+    sharing: SlackChannelSharing | null,
     args: Args<"read_repository_file">,
   ): Promise<Answer> {
     // Before a token is asked: the path alone says it is never read.
@@ -355,7 +362,7 @@ export function createConversationRepositoryReads(deps: {
 
   async function pullRequest(
     turn: ConversationToolTurn,
-    sharing: SlackChannelSharing,
+    sharing: SlackChannelSharing | null,
     args: Args<"read_pull_request">,
   ): Promise<Answer> {
     const open = await opened(turn, sharing, args.repository, "pull_request");
@@ -394,7 +401,7 @@ export function createConversationRepositoryReads(deps: {
 
   async function ciStatus(
     turn: ConversationToolTurn,
-    sharing: SlackChannelSharing,
+    sharing: SlackChannelSharing | null,
     args: Args<"read_ci_status">,
   ): Promise<Answer> {
     // First, so a CI read that is off asks GitHub nothing.
@@ -451,7 +458,7 @@ export function createConversationRepositoryReads(deps: {
 
   async function answer(
     turn: ConversationToolTurn,
-    sharing: SlackChannelSharing,
+    sharing: SlackChannelSharing | null,
     read: ConversationRepositoryRead,
   ): Promise<Answer> {
     try {
@@ -521,21 +528,14 @@ export function createConversationRepositoryReads(deps: {
       // Whose turn and where, before anything is read of the channel: a
       // person's turn, a routine's or a DM's reads no repository.
       const own = verdict(turn, "internal", "public");
-      if (own.outcome === "refused" || turn.place.kind !== "channel") {
-        return refused({
-          refused: own.outcome === "refused" ? own.reason : "tool_not_allowed",
-        });
-      }
-      const sharing = await sharingNow(turn, turn.place.channelId);
+      if (own.outcome === "refused") return refused({ refused: own.reason });
+      const sharing = await sharingNow(turn);
       if (sharing === "unbound") {
         return refused({ refused: "channel_not_bound" });
       }
       const place = verdict(turn, sharing, "public");
-      if (place.outcome === "refused" || sharing === null) {
-        return refused({
-          refused:
-            place.outcome === "refused" ? place.reason : "audience_unconfirmed",
-        });
+      if (place.outcome === "refused") {
+        return refused({ refused: place.reason });
       }
       const work = answer(turn, sharing, read);
       let timer: ReturnType<typeof setTimeout> | undefined;
