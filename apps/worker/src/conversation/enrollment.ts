@@ -1,7 +1,12 @@
 import { readFile, stat } from "node:fs/promises";
 import { hostname } from "node:os";
 import {
+  CONVERSATION_RUNTIME_ENROLL_ROUTE,
+  CONVERSATION_RUNTIME_ENROLL_SOCKET,
+  CONVERSATION_RUNTIME_ENROLL_TOKEN_PATH,
+  CONVERSATION_RUNTIME_ENROLLMENT_REFUSED,
   CONVERSATION_RUNTIME_ROUTE_PREFIX,
+  CONVERSATION_RUNTIME_ROUTES,
   type ConversationRuntimeId,
 } from "@werft-ai/contracts";
 import { WorkerGatewayRequestError } from "@werft-ai/runtime-core";
@@ -22,13 +27,9 @@ export type EnrollmentPaths = {
 };
 
 export const ENROLLMENT_PATHS: EnrollmentPaths = {
-  socket: "/run/werft/conversation-enroll/enroll.sock",
-  serviceAccountToken: "/var/run/secrets/werft/conversation-runtime/token",
+  socket: CONVERSATION_RUNTIME_ENROLL_SOCKET,
+  serviceAccountToken: CONVERSATION_RUNTIME_ENROLL_TOKEN_PATH,
 };
-
-/** The API's answer when it judged an enrollment and refused it. */
-export const ENROLLMENT_REFUSED_CODE =
-  "CONVERSATION_RUNTIME_ENROLLMENT_REFUSED";
 
 export type RuntimeBearer = {
   /** Held in this process's memory alone: never written anywhere. */
@@ -41,8 +42,7 @@ type Way =
   | { via: "socket"; path: string }
   | { via: "kubernetes"; path: string };
 
-const ENROLL_PATH = `/internal${CONVERSATION_RUNTIME_ROUTE_PREFIX}/enroll`;
-const LEAVE_PATH = `/internal${CONVERSATION_RUNTIME_ROUTE_PREFIX}/leave`;
+const INTERNAL = `/internal${CONVERSATION_RUNTIME_ROUTE_PREFIX}`;
 
 async function exists(
   path: string,
@@ -65,25 +65,19 @@ async function wayOf(paths: EnrollmentPaths): Promise<Way | undefined> {
   return undefined;
 }
 
-/** The error code of a refusal, whatever this image's contract knows of. */
-async function codeOf(response: Response): Promise<string | null> {
+/**
+ * Whether the API judged this enrollment and refused it. Read from the body
+ * loosely: the top-level code is UNAUTHORIZED, as an API from before
+ * enrollment answers the path too, so only the reason tells the two apart.
+ */
+async function judgedRefusal(response: Response): Promise<boolean> {
   const body = (await response.json().catch(() => null)) as {
-    error?: { code?: unknown };
+    error?: { details?: { reason_code?: unknown } | null };
   } | null;
-  return typeof body?.error?.code === "string" ? body.error.code : null;
-}
-
-function enrolledOf(body: unknown): { token: string; token_id: string } {
-  const { token, token_id } = (body ?? {}) as Record<string, unknown>;
-  if (
-    typeof token !== "string" ||
-    token === "" ||
-    typeof token_id !== "string" ||
-    token_id === ""
-  ) {
-    throw new Error("The enrollment answer carried no bearer");
-  }
-  return { token, token_id };
+  return (
+    body?.error?.details?.reason_code ===
+    CONVERSATION_RUNTIME_ENROLLMENT_REFUSED
+  );
 }
 
 export type EnrollInput = {
@@ -99,14 +93,18 @@ export type EnrollInput = {
 };
 
 async function post(way: Way, input: EnrollInput): Promise<Response> {
-  const body = JSON.stringify({
-    runtime_id: input.runtimeId,
-    // The Pod's name under Kubernetes, the container's id under Compose.
-    seat: hostname(),
-  });
+  const body = JSON.stringify(
+    CONVERSATION_RUNTIME_ENROLL_ROUTE.request.parse({
+      runtime_id: input.runtimeId,
+      // The container's id under Compose. Under Kubernetes the API takes the
+      // Pod the token names instead.
+      seat: hostname(),
+    }),
+  );
+  const path = `${INTERNAL}${CONVERSATION_RUNTIME_ENROLL_ROUTE.path}`;
   const signal = AbortSignal.timeout(input.requestTimeoutMs);
   if (way.via === "socket") {
-    return fetch(`http://localhost${ENROLL_PATH}`, {
+    return fetch(`http://localhost${path}`, {
       method: "POST",
       unix: way.path,
       headers: { "content-type": "application/json" },
@@ -116,7 +114,7 @@ async function post(way: Way, input: EnrollInput): Promise<Response> {
   }
   // Read at each try: the kubelet replaces it before it expires.
   const credential = (await readFile(way.path, "utf8")).trim();
-  return fetch(`${input.gatewayUrl.replace(/\/$/, "")}${ENROLL_PATH}`, {
+  return fetch(`${input.gatewayUrl.replace(/\/$/, "")}${path}`, {
     method: "POST",
     headers: {
       authorization: `Bearer ${credential}`,
@@ -130,7 +128,7 @@ async function post(way: Way, input: EnrollInput): Promise<Response> {
 /**
  * The bearer this process asks for turns with. Enrolls where the installation
  * mounted a way to, and keeps the answer in memory: a restarted process
- * enrolls anew. An API that answers without the refusal code it gives an
+ * enrolls anew. An API that refuses without the reason it gives an
  * enrollment it judged has no enrollment, and then the bearer of the release
  * before is used, when one is set. An enrollment refused is final: the
  * process ends after the same wait as a poll refused for good.
@@ -164,9 +162,12 @@ export async function runtimeBearer(
       continue;
     }
     if (response.ok) {
-      const enrolled = enrolledOf(await response.json());
+      const enrolled = CONVERSATION_RUNTIME_ENROLL_ROUTE.response.parse(
+        await response.json(),
+      );
       logger.info("conversation_runtime.enrolled", {
         via: way.via,
+        seat: enrolled.seat,
         token_id: enrolled.token_id,
       });
       return {
@@ -175,21 +176,20 @@ export async function runtimeBearer(
         tokenId: enrolled.token_id,
       };
     }
-    const code = await codeOf(response);
     if (isTransientStatus(response.status)) {
+      await response.body?.cancel();
       logger.warn("conversation_runtime.enroll_failed", {
         via: way.via,
         status: response.status,
-        code,
       });
       await Bun.sleep(input.retryMs ?? 2_000);
       continue;
     }
-    if (code !== ENROLLMENT_REFUSED_CODE && input.envToken !== undefined) {
+    const judged = await judgedRefusal(response);
+    if (!judged && input.envToken !== undefined) {
       logger.warn("conversation_runtime.not_enrolled", {
         via: way.via,
         status: response.status,
-        code,
         reason: "API에 등록이 없어 env 열쇠로 돈다",
       });
       return { token: input.envToken, via: "env" };
@@ -198,7 +198,7 @@ export async function runtimeBearer(
     logger.error("conversation_runtime.enroll_refused", {
       via: way.via,
       status: response.status,
-      code,
+      judged,
       action: "permanent error, exiting",
       exit_delay_ms: exitDelayMs,
     });
@@ -206,7 +206,7 @@ export async function runtimeBearer(
     throw new WorkerGatewayRequestError(
       response.status,
       null,
-      `The control host refused the enrollment: ${response.status}${code === null ? "" : ` ${code}`}`,
+      `The control host refused the enrollment: ${response.status}`,
       false,
     );
   }
@@ -226,14 +226,18 @@ export async function leave(
   if (bearer.via === "env") return;
   try {
     const response = await fetch(
-      `${input.gatewayUrl.replace(/\/$/, "")}${LEAVE_PATH}`,
+      `${input.gatewayUrl.replace(/\/$/, "")}${INTERNAL}/leave`,
       {
         method: "POST",
         headers: {
           authorization: `Bearer ${bearer.token}`,
           "content-type": "application/json",
         },
-        body: JSON.stringify({ runtime_id: input.runtimeId }),
+        body: JSON.stringify(
+          CONVERSATION_RUNTIME_ROUTES["/leave"].request.parse({
+            runtime_id: input.runtimeId,
+          }),
+        ),
         signal: AbortSignal.timeout(input.requestTimeoutMs),
       },
     );

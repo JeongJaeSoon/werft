@@ -27,6 +27,7 @@ import {
   publishedImages,
   releaseImages,
 } from "../.github/scripts/chart-package.ts";
+import { DEFAULT_CONVERSATION_TURN_SOCKET } from "../apps/control-host/src/api/conversation-runtime.ts";
 import {
   SHUTDOWN_CLOSE_MS,
   SHUTDOWN_DRAIN_MS,
@@ -3363,6 +3364,30 @@ describe("the conversation runtime in compose", () => {
         `${CORE}:api`,
         `${CORE}:conversation-runtime`,
       ]);
+    },
+    COMPOSE_RENDER_TIMEOUT_MS,
+  );
+
+  test(
+    "the operator's conversation-turn socket is on no volume the runtime mounts",
+    () => {
+      const rendered = render([...layers, CONVERSATION_RUNTIME]);
+      expect(rendered.exitCode).toBe(0);
+      const services = rendered.model?.services ?? {};
+      // Where the API opens it, as conversationRuntimeConfig reads it.
+      const operator =
+        services.api?.environment?.CONVERSATION_TURN_SOCKET ||
+        DEFAULT_CONVERSATION_TURN_SOCKET;
+      const covers = (target: string) =>
+        operator === target || operator.startsWith(`${target}/`);
+      const runtimeMounts = services["conversation-runtime"]?.volumes ?? [];
+      expect(runtimeMounts.map(({ target }) => target)).toEqual([ENROLL_DIR]);
+      expect(runtimeMounts.filter(({ target }) => covers(target))).toEqual([]);
+      // Nor is it on a volume of the API's: the API's own /tmp alone.
+      expect(
+        (services.api?.volumes ?? []).filter(({ target }) => covers(target)),
+      ).toEqual([]);
+      expect(operator).not.toBe(ENROLLMENT_PATHS.socket);
     },
     COMPOSE_RENDER_TIMEOUT_MS,
   );

@@ -513,9 +513,10 @@ services:
       TRACE_MAX_BYTES_PER_TRACE: ${TRACE_MAX_BYTES_PER_TRACE:-}
     # The API listens here for the conversation runtime's enrollment, before
     # it is healthy. Reaching the socket is the whole credential, so this
-    # volume is mounted by the API and the runtime and by nothing else.
+    # volume is mounted by the API and the runtime and by nothing else. The
+    # operator's conversation-turn socket stays in the API's own /tmp.
     volumes:
-      - conversation-enroll:/run/werft/conversation-enroll
+      - conversation-enroll:/run/werft-conversation-runtime
     healthcheck:
       test: ["CMD", "bun", "-e", "const r = await fetch('http://127.0.0.1:3000/readyz'); if (!r.ok) process.exit(1)"]
       interval: 5s
@@ -601,7 +602,7 @@ services:
       - /conversation:uid=1000,gid=1000,mode=0700
       - /workspace:ro,size=4k
     volumes:
-      - conversation-enroll:/run/werft/conversation-enroll:ro
+      - conversation-enroll:/run/werft-conversation-runtime:ro
     # The socket is there once the API is healthy: started before, the runtime
     # would find none and fall back to the shared bearer.
     depends_on:

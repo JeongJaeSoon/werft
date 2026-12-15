@@ -3,17 +3,13 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  CONVERSATION_RUNTIME_ENROLLMENT_REFUSED,
   type ConversationRuntimeId,
   conversationRuntimeIdSchema,
 } from "@werft-ai/contracts";
 import { WorkerGatewayRequestError } from "@werft-ai/runtime-core";
 import { createConsoleLogger } from "../console-logger.ts";
-import {
-  ENROLLMENT_REFUSED_CODE,
-  type EnrollInput,
-  leave,
-  runtimeBearer,
-} from "./enrollment.ts";
+import { type EnrollInput, leave, runtimeBearer } from "./enrollment.ts";
 import { main } from "./main.ts";
 
 type Seen = {
@@ -39,20 +35,30 @@ async function scratch() {
   };
 }
 
-function errorBody(code: string, status: number, retryable = false) {
+function errorBody(
+  code: string,
+  status: number,
+  options: { retryable?: boolean; details?: unknown } = {},
+) {
   return Response.json(
     {
       error: {
         code,
         message: "refused",
-        retryable,
+        retryable: options.retryable ?? false,
         request_id: crypto.randomUUID(),
-        details: null,
+        details: options.details ?? null,
       },
     },
     { status },
   );
 }
+
+/** How the API refuses an enrollment it judged, whatever the reason. */
+const judgedRefusal = () =>
+  errorBody("UNAUTHORIZED", 401, {
+    details: { reason_code: CONVERSATION_RUNTIME_ENROLLMENT_REFUSED },
+  });
 
 /** One server answering every path by the handler; records each request. */
 function serve(
@@ -159,24 +165,31 @@ describe("runtimeBearer", () => {
     ]);
   });
 
-  test("a refusal the API judged is final, even with the shared bearer set", async () => {
-    const { paths } = await scratch();
-    serve({ unix: paths.socket }, () =>
-      errorBody(ENROLLMENT_REFUSED_CODE, 401),
-    );
-    const { input: enroll, lines } = input({
-      paths,
-      gatewayUrl: "http://127.0.0.1:1",
-      envToken: envToken(),
-    });
+  test.each(["socket", "kubernetes"] as const)(
+    "a refusal the API judged is final over the %s, even with the shared bearer set",
+    async (via) => {
+      const { paths } = await scratch();
+      let gatewayUrl = "http://127.0.0.1:1";
+      if (via === "socket") {
+        serve({ unix: paths.socket }, judgedRefusal);
+      } else {
+        await writeFile(paths.serviceAccountToken, crypto.randomUUID());
+        gatewayUrl = serve({ port: 0 }, judgedRefusal).url;
+      }
+      const { input: enroll, lines } = input({
+        paths,
+        gatewayUrl,
+        envToken: envToken(),
+      });
 
-    const error = await runtimeBearer(enroll).catch((caught) => caught);
+      const error = await runtimeBearer(enroll).catch((caught) => caught);
 
-    expect(error).toBeInstanceOf(WorkerGatewayRequestError);
-    expect((error as WorkerGatewayRequestError).retryable).toBe(false);
-    expect(lines.join("\n")).toContain("conversation_runtime.enroll_refused");
-    expect(lines.join("\n")).not.toContain(enroll.envToken as string);
-  });
+      expect(error).toBeInstanceOf(WorkerGatewayRequestError);
+      expect((error as WorkerGatewayRequestError).retryable).toBe(false);
+      expect(lines.join("\n")).toContain("conversation_runtime.enroll_refused");
+      expect(lines.join("\n")).not.toContain(enroll.envToken as string);
+    },
+  );
 
   test.each([
     ["an unknown path", 404, "NOT_FOUND"],
@@ -228,15 +241,18 @@ describe("runtimeBearer", () => {
     );
   });
 
-  test("asks again while the API cannot answer", async () => {
+  test("asks again while the API cannot judge", async () => {
     const { paths } = await scratch();
     let calls = 0;
     serve({ unix: paths.socket }, () =>
-      ++calls < 3 ? errorBody("SERVICE_UNAVAILABLE", 503, true) : enrolled(),
+      ++calls < 3
+        ? errorBody("SERVICE_UNAVAILABLE", 503, { retryable: true })
+        : enrolled(),
     );
     const { input: enroll } = input({
       paths,
       gatewayUrl: "http://127.0.0.1:1",
+      envToken: envToken(),
     });
     expect((await runtimeBearer(enroll)).via).toBe("socket");
     expect(calls).toBe(3);
@@ -251,7 +267,7 @@ describe("runtimeBearer", () => {
       path.endsWith("/leave")
         ? Response.json({ left: true })
         : refuse
-          ? errorBody(ENROLLMENT_REFUSED_CODE, 401)
+          ? judgedRefusal()
           : enrolled(),
     );
     const { input: enroll, lines } = input({ paths, gatewayUrl: gateway.url });
@@ -263,6 +279,7 @@ describe("runtimeBearer", () => {
     const logged = lines.join("\n");
     expect(logged).toContain("conversation_runtime.enrolled");
     expect(logged).toContain("conversation_runtime.left");
+    expect(logged).toContain("conversation_runtime.enroll_refused");
     expect(logged).not.toContain(bearer.token);
     expect(logged).not.toContain(credential);
   });

@@ -17,6 +17,12 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { packageChart } from "../../.github/scripts/chart-package.ts";
+import { DEFAULT_CONVERSATION_TURN_SOCKET } from "../../apps/control-host/src/api/conversation-runtime.ts";
+import {
+  CONVERSATION_RUNTIME_ENROLL_AUDIENCE,
+  CONVERSATION_RUNTIME_ENROLL_SOCKET,
+  CONVERSATION_RUNTIME_ENROLL_TOKEN_PATH,
+} from "../../packages/contracts/src/worker-protocol/conversation-runtime.ts";
 import { parseImageRuntime } from "../../packages/runtime-core/src/image-runtime.ts";
 
 const dir = import.meta.dir;
@@ -682,7 +688,7 @@ function checkConversationRuntime(
         const want = JSON.stringify([
           {
             serviceAccountToken: {
-              audience: CONVERSATION_RUNTIME_AUDIENCE,
+              audience: CONVERSATION_RUNTIME_ENROLL_AUDIENCE,
               expirationSeconds: 600,
               path: "token",
             },
@@ -697,11 +703,38 @@ function checkConversationRuntime(
         errors.push(`${where}: volume ${volume.name} is not an emptyDir`);
       }
     }
-    const enrollment = (pod.containers[0].volumeMounts ?? []).find(
-      (mount: { name: string }) => mount.name === "enrollment",
+    const mounts: { name: string; mountPath: string; readOnly?: boolean }[] =
+      pod.containers[0].volumeMounts ?? [];
+    // The api's operator socket for conversation-turn is another socket than
+    // the one enrollment uses, and no volume that is not the runtime's own
+    // Pod's lies over where it would be.
+    const ownEmptyDir = new Set(
+      (pod.volumes ?? [])
+        .filter((volume: { emptyDir?: unknown }) => volume.emptyDir)
+        .map((volume: { name: string }) => volume.name),
     );
+    for (const mount of mounts) {
+      const covers =
+        DEFAULT_CONVERSATION_TURN_SOCKET === mount.mountPath ||
+        DEFAULT_CONVERSATION_TURN_SOCKET.startsWith(`${mount.mountPath}/`);
+      if (covers && !ownEmptyDir.has(mount.name)) {
+        errors.push(
+          `${where}: volume ${mount.name} at ${mount.mountPath} lies over the api's operator socket`,
+        );
+      }
+    }
     if (
-      enrollment?.mountPath !== dirname(CONVERSATION_RUNTIME_TOKEN_PATH) ||
+      dirname(DEFAULT_CONVERSATION_TURN_SOCKET) ===
+      dirname(CONVERSATION_RUNTIME_ENROLL_SOCKET)
+    ) {
+      errors.push(
+        `${where}: the operator socket shares a directory with the enrollment socket`,
+      );
+    }
+    const enrollment = mounts.find((mount) => mount.name === "enrollment");
+    if (
+      enrollment?.mountPath !==
+        dirname(CONVERSATION_RUNTIME_ENROLL_TOKEN_PATH) ||
       enrollment?.readOnly !== true
     ) {
       errors.push(
