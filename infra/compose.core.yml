@@ -459,8 +459,9 @@ services:
       # repository call is refused.
       EGRESS_AUTHORIZER_PORT: *egress-authorizer-port
       EGRESS_AUTHORIZER_TOKEN: *egress-authorizer-token
-      # The conversation runtime's bearer. Set, the API serves that runtime's
-      # two routes and an operator's conversation-turn command; empty, neither.
+      # The conversation runtime's shared bearer of the release before, and a
+      # runtime that cannot enroll uses it. Unset, a runtime enrolls for a
+      # bearer of its own over the conversation-enroll volume below.
       # _PREVIOUS is a bearer being rotated out, taken beside the current one
       # until the runtime has restarted on the new value.
       CONVERSATION_RUNTIME_TOKEN: ${CONVERSATION_RUNTIME_TOKEN:-}
@@ -510,6 +511,11 @@ services:
       TRACE_INGEST_MAX_REQUEST_BYTES: ${TRACE_INGEST_MAX_REQUEST_BYTES:-}
       TRACE_INGEST_MAX_BYTES_PER_MIN: ${TRACE_INGEST_MAX_BYTES_PER_MIN:-}
       TRACE_MAX_BYTES_PER_TRACE: ${TRACE_MAX_BYTES_PER_TRACE:-}
+    # The API listens here for the conversation runtime's enrollment, before
+    # it is healthy. Reaching the socket is the whole credential, so this
+    # volume is mounted by the API and the runtime and by nothing else.
+    volumes:
+      - conversation-enroll:/run/werft/conversation-enroll
     healthcheck:
       test: ["CMD", "bun", "-e", "const r = await fetch('http://127.0.0.1:3000/readyz'); if (!r.ok) process.exit(1)"]
       interval: 5s
@@ -543,13 +549,14 @@ services:
 
   # The conversation runtime: the worker image started on its other entry
   # point, one process for every agent's conversation turns. Off here: the
-  # overlay compose.conversation-runtime.yml turns it on, puts the egress
-  # proxy on its network and gives it and the API their shared bearer. That
-  # network is internal and holds the proxy alone, so the runtime asks the
-  # API for turns through the forward proxy and sends each turn's one
-  # provider call to the credential route with that turn's token. It holds
-  # no provider key, mounts no volume and checks out nothing, and nothing
-  # connects to it.
+  # overlay compose.conversation-runtime.yml turns it on and puts the egress
+  # proxy on its network. That network is internal and holds the proxy alone,
+  # so the runtime asks the API for turns through the forward proxy and sends
+  # each turn's one provider call to the credential route with that turn's
+  # token. At start it enrolls over the API's socket for a bearer kept in its
+  # memory alone; a restarted container enrolls anew. It holds no provider
+  # key, mounts only that socket's volume, read-only, checks out nothing, and
+  # nothing connects to it.
   conversation-runtime:
     image: ${WORKER_IMAGE:-werft-worker:dev}
     logging: *logging
@@ -559,9 +566,8 @@ services:
     # until its lease (150s) is up: the lease and 15s to cut and report one.
     stop_grace_period: 165s
     environment:
-      # The runtime bearer opens its own routes and the ingest listener for
-      # spans of the turn it holds, up to 300 s after that turn ends.
-      # Empty, the runtime refuses to start.
+      # Used only when the API answers without enrollment, as one of the
+      # release before does. Empty there, the runtime refuses to start.
       CONVERSATION_RUNTIME_TOKEN: ${CONVERSATION_RUNTIME_TOKEN:-}
       CONVERSATION_TOPICS_DIR: /conversation
       WORKER_GATEWAY_URL: *worker-gateway-url
@@ -594,6 +600,14 @@ services:
       - /tmp:uid=1000,gid=1000
       - /conversation:uid=1000,gid=1000,mode=0700
       - /workspace:ro,size=4k
+    volumes:
+      - conversation-enroll:/run/werft/conversation-enroll:ro
+    # The socket is there once the API is healthy: started before, the runtime
+    # would find none and fall back to the shared bearer.
+    depends_on:
+      api:
+        condition: service_healthy
+    # A runtime whose bearer was revoked ends; started again, it enrolls anew.
     restart: unless-stopped
     # Read by the runtime as its cgroup's memory limit, as the chart's: it runs
     # (limit - 512 MiB) / 250 MiB turns at once, 8 here. Raise it for more.
@@ -861,3 +875,11 @@ networks:
 
 volumes:
   postgres-data:
+  # Where the API's enrollment socket is. In memory, so nothing outlives the
+  # containers using it, and owned by the uid both run as: a plain volume is
+  # root's and the API could not listen in it.
+  conversation-enroll:
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: uid=1000,gid=1000,mode=0700

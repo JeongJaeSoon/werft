@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { IMAGE_PACKAGES_FILE, imagePackagesSchema } from "@werft-ai/contracts";
 import { REMOVED_TIMER_SETTINGS } from "@werft-ai/contracts/settings";
 import {
@@ -37,6 +37,7 @@ import {
   bodyRoomsFor,
   DEFAULT_OTHER_BODY_BYTES_IN_FLIGHT,
 } from "../apps/egress-proxy/src/request-bodies.ts";
+import { ENROLLMENT_PATHS } from "../apps/worker/src/conversation/enrollment.ts";
 import { commandsOn, debianPackages } from "../scripts/image-packages.ts";
 import {
   GH_VERSION,
@@ -3296,25 +3297,77 @@ describe("the conversation runtime in compose", () => {
   const runtime = core["conversation-runtime"];
   const layers = [...LOCAL_LAYERS, FAKE_MODEL];
   const on = layeredServices<RuntimeService>([...layers, CONVERSATION_RUNTIME]);
+  const ENROLL_DIR = dirname(ENROLLMENT_PATHS.socket);
 
-  test("is off, and the API without its bearer, unless the overlay is laid over the stack", () => {
+  test("is off unless the overlay is laid over the stack, which passes no bearer", () => {
     expect(runtime?.profiles).toEqual(["conversation-runtime"]);
-    const off = layeredServices<RuntimeService>(layers);
-    expect(off.api?.environment?.CONVERSATION_RUNTIME_TOKEN).toBe(
-      "$" + "{CONVERSATION_RUNTIME_TOKEN:-}",
-    );
     // The overlay resets the profile away.
     expect(on["conversation-runtime"]?.profiles).toEqual([]);
-    // One value on both sides.
-    expect(on.api?.environment?.CONVERSATION_RUNTIME_TOKEN).toMatch(
-      /^\$\{CONVERSATION_RUNTIME_TOKEN:-.{32,}\}$/,
+    // The shared bearer of the release before reaches both sides only when
+    // set in the shell: a test stack's runtime enrolls for its own.
+    for (const service of [on.api, on["conversation-runtime"]]) {
+      expect(service?.environment?.CONVERSATION_RUNTIME_TOKEN).toBe(
+        "$" + "{CONVERSATION_RUNTIME_TOKEN:-}",
+      );
+    }
+    expect(read(CONVERSATION_RUNTIME)).not.toContain(
+      "CONVERSATION_RUNTIME_TOKEN",
     );
-    expect(
-      on["conversation-runtime"]?.environment?.CONVERSATION_RUNTIME_TOKEN,
-    ).toBe(on.api?.environment?.CONVERSATION_RUNTIME_TOKEN);
   });
 
-  test("runs the worker image on its conversation entry point, locked down, with no volume, port or key", () => {
+  test(
+    "the enrollment socket's volume is mounted by the API and the runtime alone, the runtime's read-only",
+    () => {
+      const rendered = render([...layers, CONVERSATION_RUNTIME]);
+      expect({ exitCode: rendered.exitCode, stderr: rendered.stderr }).toEqual({
+        exitCode: 0,
+        stderr: "",
+      });
+      const mounts = Object.entries(rendered.model?.services ?? {}).flatMap(
+        ([name, service]) =>
+          (service.volumes ?? [])
+            .filter(({ source }) => source === "conversation-enroll")
+            .map(({ target, read_only }) => ({
+              name,
+              target,
+              read_only: read_only === true,
+            })),
+      );
+      expect(mounts.sort((a, b) => a.name.localeCompare(b.name))).toEqual([
+        { name: "api", target: ENROLL_DIR, read_only: false },
+        { name: "conversation-runtime", target: ENROLL_DIR, read_only: true },
+      ]);
+      // In memory and owned by the uid the API listens as.
+      expect(rendered.model?.volumes?.["conversation-enroll"]).toMatchObject({
+        driver_opts: {
+          type: "tmpfs",
+          device: "tmpfs",
+          o: "uid=1000,gid=1000,mode=0700",
+        },
+      });
+      // No other compose file of the repository mounts it on anything else.
+      const others = [
+        ...new Bun.Glob("infra/*.yml").scanSync({ cwd: root }),
+        ...new Bun.Glob("tests/e2e/*.yml").scanSync({ cwd: root }),
+        ...new Bun.Glob("scripts/**/*.yml").scanSync({ cwd: root }),
+      ].flatMap((file) =>
+        Object.entries(servicesOf(file))
+          .filter(([, service]) =>
+            JSON.stringify(service.volumes ?? []).includes(
+              "conversation-enroll",
+            ),
+          )
+          .map(([name]) => `${file}:${name}`),
+      );
+      expect(others.sort()).toEqual([
+        `${CORE}:api`,
+        `${CORE}:conversation-runtime`,
+      ]);
+    },
+    COMPOSE_RENDER_TIMEOUT_MS,
+  );
+
+  test("runs the worker image on its conversation entry point, locked down, with no port or key and one read-only volume", () => {
     expect(runtime?.image).toBe(core.worker?.image);
     expect(runtime?.build).toBeUndefined();
     expect(runtime?.command).toEqual([
@@ -3329,8 +3382,9 @@ describe("the conversation runtime in compose", () => {
     expect(runtime?.user).toBe("1000:1000");
     expect(runtime?.cap_drop).toEqual(["ALL"]);
     expect(runtime?.security_opt).toEqual(["no-new-privileges:true"]);
-    // No workspace volume, no checkout, no Docker socket: tmpfs alone.
-    expect(runtime?.volumes).toBeUndefined();
+    // No workspace volume, no checkout, no Docker socket: tmpfs, and the
+    // API's enrollment socket to connect to and write nothing beside.
+    expect(runtime?.volumes).toEqual([`conversation-enroll:${ENROLL_DIR}:ro`]);
     expect(runtime?.tmpfs?.map((mount) => mount.split(":")[0])).toEqual([
       "/tmp",
       "/conversation",
@@ -4033,8 +4087,10 @@ describe("compose layers", () => {
         )?.source,
       ).toBe(join(root, "tests/fixtures/settings"));
       // The local S3 server and its encryption seed survive container
-      // replacement, and so does the fake GitHub App's key.
+      // replacement, and so does the fake GitHub App's key. The enrollment
+      // socket's is in memory.
       expect(Object.keys(model?.volumes ?? {}).sort()).toEqual([
+        "conversation-enroll",
         "fake-github-key",
         "local-s3-data",
         "postgres-data",
@@ -4253,7 +4309,10 @@ describe("compose layers", () => {
       ).toContain(
         `${TEST_OPS_SETTINGS.PLATFORM_SETTINGS_DOCUMENT}:/settings/installation.json`,
       );
-      expect(services.api?.volumes ?? []).toEqual([]);
+      // The conversation runtime's enrollment socket alone.
+      expect((services.api?.volumes ?? []).map(({ source }) => source)).toEqual(
+        ["conversation-enroll"],
+      );
       expect(services.api?.environment?.AWS_ENDPOINT_URL).toBeUndefined();
     },
     COMPOSE_RENDER_TIMEOUT_MS,
@@ -4621,7 +4680,10 @@ describe("compose layers", () => {
             set: service.environment?.[variable] !== undefined,
           }).toEqual({ name, variable, set: holdsKey(name, variable) });
       }
-      expect(services.api?.volumes ?? []).toEqual([]);
+      // The conversation runtime's enrollment socket alone.
+      expect((services.api?.volumes ?? []).map(({ source }) => source)).toEqual(
+        ["conversation-enroll"],
+      );
     },
     COMPOSE_RENDER_TIMEOUT_MS,
   );
