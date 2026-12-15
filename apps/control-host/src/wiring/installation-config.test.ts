@@ -385,24 +385,47 @@ describe("carryInstallationConfig", () => {
     });
   }
 
-  test("the packages redirect hosts are carried in as the proxy split them: by comma, blanks dropped", async () => {
+  test("the packages redirect variable is carried no more: only named as ignored, nothing read or saved", async () => {
+    for (const raw of ["objects.example.com:443", "objects.example.com"]) {
+      const memory = memoryStore();
+      expect(
+        await carryInstallationConfig(
+          { EGRESS_PACKAGES_REDIRECT_ALLOWLIST: raw },
+          memory.store,
+        ),
+      ).toEqual({
+        warnings: [
+          "Ignored removed settings: EGRESS_PACKAGES_REDIRECT_ALLOWLIST",
+        ],
+      });
+      expect(memory.saved).toEqual({});
+      expect(memory.calls.readAll).toBe(0);
+    }
     const memory = memoryStore();
     expect(
       await carryInstallationConfig(
+        { EGRESS_PACKAGES_REDIRECT_ALLOWLIST: "  " },
+        memory.store,
+      ),
+    ).toEqual({ warnings: [] });
+  });
+
+  test("the packages redirect variable is named after the ones a saved value outlived", async () => {
+    const memory = memoryStore({ pending_request_ttl_sec: 60 });
+    expect(
+      await carryInstallationConfig(
         {
-          EGRESS_PACKAGES_REDIRECT_ALLOWLIST:
-            " objects.example.com:443, ,[FD00::1]:8443,Blobs.Example.COM.:0443",
+          PENDING_REQUEST_TTL_SEC: "90",
+          EGRESS_PACKAGES_REDIRECT_ALLOWLIST: "objects.example.com:443",
         },
         memory.store,
       ),
-    ).toEqual({ warnings: [carried("EGRESS_PACKAGES_REDIRECT_ALLOWLIST")] });
-    expect(memory.saved).toEqual({
-      packages_redirect_hosts: [
-        "objects.example.com:443",
-        "[fd00::1]:8443",
-        "blobs.example.com:443",
+    ).toEqual({
+      warnings: [
+        "Ignored removed settings: PENDING_REQUEST_TTL_SEC, EGRESS_PACKAGES_REDIRECT_ALLOWLIST",
       ],
     });
+    expect(memory.saved).toEqual({ pending_request_ttl_sec: 60 });
   });
 
   test("an empty workspace TTL, GC age, switch or worker idle time is unset, as Compose's ${X:-default} made it", async () => {
@@ -503,12 +526,6 @@ describe("carryInstallationConfig", () => {
     ["PACKAGES_MIN_RELEASE_AGE_DAYS", "packages_min_release_age_days", "+7"],
     ["PACKAGES_MIN_RELEASE_AGE_DAYS", "packages_min_release_age_days", "00007"],
     ["PACKAGES_MIN_RELEASE_AGE_DAYS", "packages_min_release_age_days", "3651"],
-    // The proxy refused to start on an entry with no port.
-    [
-      "EGRESS_PACKAGES_REDIRECT_ALLOWLIST",
-      "packages_redirect_hosts",
-      "objects.example.com",
-    ],
     // Past the console's range, though the earlier parser had no top.
     [
       "EXECUTION_WORKSPACE_STOPPED_TTL_SEC",

@@ -5,6 +5,7 @@ import {
   INSTALLATION_CONFIG_KEYS,
   type InstallationConfigKey,
   installationConfigEnvOf,
+  installationConfigRemovedEnvOf,
   updateInstallationConfigRequestSchema,
 } from "./installation-config.ts";
 
@@ -248,6 +249,18 @@ test("a change naming the removed long-share or timed-park key is refused, with 
       JSON.stringify(change),
     ).toBe(false);
   }
+});
+
+test("the packages redirect hosts are carried from no variable; the one they once were is named as removed", () => {
+  expect(installationConfigEnvOf("packages_redirect_hosts")).toBeUndefined();
+  expect(
+    INSTALLATION_CONFIG_KEYS.flatMap((key) => {
+      const name = installationConfigRemovedEnvOf(key);
+      return name === undefined ? [] : [[key, name]];
+    }),
+  ).toEqual([
+    ["packages_redirect_hosts", "EGRESS_PACKAGES_REDIRECT_ALLOWLIST"],
+  ]);
 });
 
 test("a carried-in value that failed is a row no rule accepts", () => {

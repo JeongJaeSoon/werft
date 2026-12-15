@@ -5,6 +5,7 @@ import {
   type InstallationConfigKey,
   type InstallationConfigValues,
   installationConfigEnvOf,
+  installationConfigRemovedEnvOf,
 } from "@werft-ai/contracts";
 import {
   createPostgresInstallationConfigStore,
@@ -63,23 +64,6 @@ const DIGITS_ONLY: ReadonlySet<InstallationConfigKey> = new Set([
  * took digits alone, and the switches `booleanFlag`'s four words.
  */
 function envValueOf(key: InstallationConfigKey, raw: string): unknown {
-  // The proxy's own parse: comma separated, blanks dropped, the host in
-  // lower case without a trailing dot, the port as `Number` read it.
-  if (key === "packages_redirect_hosts") {
-    return raw
-      .split(",")
-      .map((entry) => entry.trim())
-      .filter((entry) => entry !== "")
-      .map((entry) => {
-        const separator = entry.startsWith("[")
-          ? entry.indexOf("]:") + 1
-          : entry.lastIndexOf(":");
-        const port = Number(entry.slice(separator + 1));
-        if (separator <= 0 || !Number.isInteger(port)) return entry;
-        const host = entry.slice(0, separator).replace(/\.$/, "");
-        return `${host.toLowerCase()}:${port}`;
-      });
-  }
   if (key === "session_archive_after_days") {
     return /^\d+$/.test(raw) ? Number(raw) : raw;
   }
@@ -129,30 +113,34 @@ function envUnset(key: InstallationConfigKey, raw: string): boolean {
  * with no saved value takes a valid one in. A wrong one is kept as a row no
  * rule accepts, which every role reads as blocked until an admin saves a
  * value, rather than running under a default nobody chose. A blank variable
- * is one nobody set: Compose passes `${X:-}` through. The warnings never
- * carry a value.
+ * is one nobody set: Compose passes `${X:-}` through. A variable no longer
+ * carried is only named as ignored. The warnings never carry a value.
  */
 export async function carryInstallationConfig(
   env: Record<string, string | undefined>,
   store: Pick<InstallationConfigStore, "readAll" | "importValue">,
 ): Promise<{ warnings: string[] }> {
+  const rawOf = (name: string) => env[name] ?? "";
   const present = INSTALLATION_CONFIG_KEYS.flatMap((key) => {
     const name = installationConfigEnvOf(key);
-    return name !== undefined && !envUnset(key, env[name] ?? "")
+    return name !== undefined && !envUnset(key, rawOf(name))
       ? [{ key, name }]
       : [];
   });
-  if (present.length === 0) return { warnings: [] };
-  const saved = await store.readAll();
+  const removed = INSTALLATION_CONFIG_KEYS.flatMap((key) => {
+    const name = installationConfigRemovedEnvOf(key);
+    return name !== undefined && rawOf(name).trim() !== "" ? [name] : [];
+  });
   const warnings: string[] = [];
   const ignored: string[] = [];
+  const saved = present.length === 0 ? {} : await store.readAll();
   for (const { key, name } of present) {
     const { schema } = INSTALLATION_CONFIG[key];
     if (key in saved) {
       ignored.push(name);
       continue;
     }
-    const parsed = schema.safeParse(envValueOf(key, env[name] ?? ""));
+    const parsed = schema.safeParse(envValueOf(key, rawOf(name)));
     if (!parsed.success) {
       if (await store.importValue(key, { refused_env: name })) {
         warnings.push(
@@ -171,6 +159,7 @@ export async function carryInstallationConfig(
       ignored.push(name);
     }
   }
+  ignored.push(...removed);
   if (ignored.length > 0) {
     warnings.push(`Ignored removed settings: ${ignored.join(", ")}`);
   }

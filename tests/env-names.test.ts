@@ -510,7 +510,7 @@ const INDEXES_BY_NAME: Readonly<Record<string, number>> = {
   "apps/control-host/src/api/tracing-startup.ts": 1,
   "apps/control-host/src/scheduler/config.ts": 1,
   "apps/control-host/src/scheduler/main.ts": 1,
-  "apps/control-host/src/wiring/installation-config.ts": 2,
+  "apps/control-host/src/wiring/installation-config.ts": 1,
   "apps/egress-proxy/src/config.ts": 2,
   "apps/worker/src/conversation/config.ts": 1,
   "apps/worker/src/workspace.ts": 5,

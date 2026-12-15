@@ -279,7 +279,6 @@ describe("the packages route: PyPI", () => {
           { host: "files.test", port: files.port },
         ],
       },
-      packagesRedirect: { allow: [], allowPrivate: [] },
       port: 0,
       resolve: async (host) =>
         host === "pypi.test" || host === "files.test" ? ["127.0.0.1"] : [],

@@ -182,6 +182,15 @@ From this release these three are installation settings (Execution settings in t
 - **Keep the slack and api lines in Compose and the values.** This release's roles do not read them, but the roles before do after a rollback. If you changed a value in the console, write it back into env (values on Helm) before rolling back.
 - **Upgrade the api before the web, or together.** The new web shows and saves the other execution settings even when the api before answers without these keys, but the three fields appear only once the api is upgraded.
 
+<a id="egress-proxy가-자기-패키지-다운로드-주소-목록을-버리는-릴리스" />
+#### Release where the egress proxy drops its own package download host list
+
+This release's egress proxy does not read `EGRESS_PACKAGES_REDIRECT_ALLOWLIST`. Registry redirects and Git LFS objects are followed only to the Execution setting "Package download hosts" (`packages_redirect_hosts`), which the API puts on every packages and repository grant. A grant that carries no list is followed nowhere. migrate no longer carries this env either. There is no migration.
+
+- **Upgrading straight from a release before `v0.6.13` carries no old value.** Save the hosts in the console after upgrading. Until then, redirecting registries and LFS objects get `502`.
+- **Upgrade the api before the egress proxy, or together.** An api before `v0.6.13` puts no list on its grants, so this release's proxy attached to it follows nothing.
+- If a value is left, the migrate log and the egress proxy's start log show `Ignored removed settings: EGRESS_PACKAGES_REDIRECT_ALLOWLIST`. Remove it from the Compose env and from Helm `config.egress.packagesRedirectAllowlist`. The release's compose file passes the name to migrate alone, one release more, for this warning.
+
 <a id="v0614로-올릴-때" />
 ### Upgrading to `v0.6.14`
 
