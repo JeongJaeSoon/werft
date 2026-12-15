@@ -215,6 +215,56 @@ describe("a proposal's [Start] pressed in the console", () => {
     },
   );
 
+  test("a person whose only link in the team is GitHub's presses nothing: refused as unlinked, nothing judged", async () => {
+    const stage = await proposalPressStage(db);
+    const { userId } = await stage.member({ provider: "github" });
+    const wired = wiredProposalPresses(db, stage);
+
+    expect(await wired.web(userId)).toEqual({
+      result: "refused",
+      reason: "unlinked",
+    });
+
+    expect(judgedAsMention(wired.asked)).toEqual([]);
+    expect(wired.created).toEqual([]);
+    expect((await proposalRow(db, stage.proposalId))?.state).toBe("open");
+  });
+
+  test("a proposal whose install has no app of the agent's starts nothing: unavailable, logged, nothing judged", async () => {
+    const stage = await proposalPressStage(db);
+    const { userId } = await stage.member();
+    const wired = wiredProposalPresses(db, stage);
+    await db.execute(sql`
+      UPDATE slack_apps SET app_id = ${`A${randomUUID().slice(0, 8).toUpperCase()}`}
+      WHERE agent_id = ${stage.agentId}::uuid`);
+
+    expect(await wired.web(userId)).toEqual({
+      result: "unavailable",
+      reason: null,
+    });
+
+    expect(judgedAsMention(wired.asked)).toEqual([]);
+    expect(wired.created).toEqual([]);
+    expect(wired.infos().map((record) => record.fields?.reason)).toContain(
+      "no_app",
+    );
+    expect((await proposalRow(db, stage.proposalId))?.state).toBe("open");
+  });
+
+  test("a person signed in to another workspace that holds an agent of the same id presses nothing: 404", async () => {
+    const stage = await proposalPressStage(db);
+    const { userId } = await stage.member();
+    const elsewhere = randomUUID();
+    const wired = wiredProposalPresses(db, stage);
+    wired.agentAlsoIn(elsewhere);
+
+    await expect(
+      wired.web(userId, stage.proposalId, elsewhere),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(judgedAsMention(wired.asked)).toEqual([]);
+    expect((await proposalRow(db, stage.proposalId))?.state).toBe("open");
+  });
+
   test("a proposal the agent does not have answers 404, nothing pressed", async () => {
     const stage = await proposalPressStage(db);
     const { userId } = await stage.member();

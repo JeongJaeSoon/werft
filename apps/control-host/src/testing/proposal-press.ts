@@ -182,7 +182,11 @@ export async function proposalPressStage(db: Database) {
    * unless it says otherwise, none when null.
    */
   async function member(
-    link: { team?: string; status?: "active" | "stale" } | null = {},
+    link: {
+      team?: string;
+      status?: "active" | "stale";
+      provider?: "slack" | "github";
+    } | null = {},
   ): Promise<{ userId: string; slackUserId: string }> {
     const userId = randomUUID();
     await db.insert(users).values({
@@ -200,11 +204,11 @@ export async function proposalPressStage(db: Database) {
       id: randomUUID(),
       workspaceId,
       userId,
-      provider: "slack",
+      provider: link.provider ?? "slack",
       externalTenant: link.team ?? TEAM,
       externalUserId: slackUserId,
       status: link.status ?? "active",
-      verifiedVia: "slack_oidc",
+      verifiedVia: link.provider === "github" ? "github_oauth" : "slack_oidc",
       verifiedAt: new Date(),
     });
     return { userId, slackUserId };
@@ -451,22 +455,31 @@ export function wiredProposalPresses(
       reply: { ts: REPLY_TS, body },
     });
 
+  /** Workspaces the agent store finds the stage's agent in. */
+  const agentWorkspaces = new Set<string>([stage.workspaceId]);
   const consoleStart = consoleTaskProposalStart({
     ...deps,
     links: createPostgresLinkedAccountStore(db),
     agentStore: {
       get: async (workspaceId: string, agentId: string) =>
-        workspaceId === stage.workspaceId && agentId === stage.agentId
+        agentWorkspaces.has(workspaceId) && agentId === stage.agentId
           ? ({ id: agentId } as unknown as AgentRecord)
           : null,
     },
   });
-  /** `userId`'s press of [Start] in the console, signed in to its workspace. */
-  const web = (userId: string, proposalId: string = stage.proposalId) =>
+  /**
+   * `userId`'s press of [Start] in the console, signed in to `workspaceId`,
+   * the stage's by default.
+   */
+  const web = (
+    userId: string,
+    proposalId: string = stage.proposalId,
+    workspaceId: string = stage.workspaceId,
+  ) =>
     consoleStart.startTaskProposal(
       {
-        ownerId: stage.workspaceId,
-        actor: { userId, workspaceId: stage.workspaceId },
+        ownerId: workspaceId,
+        actor: { userId, workspaceId },
         subject: { actor_user_id: userId },
         requestId: randomUUID(),
       } as unknown as Caller,
@@ -492,6 +505,12 @@ export function wiredProposalPresses(
     refuseEphemerals: (error: Error) => {
       ephemeralRefusal = error;
     },
+    /** The agent store finds the stage's agent in `workspaceId` too. */
+    agentAlsoIn: (workspaceId: string) => {
+      agentWorkspaces.add(workspaceId);
+    },
+    /** The info lines logged, in order. */
+    infos: () => sink.records.filter((record) => record.level === "info"),
   };
 }
 
