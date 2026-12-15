@@ -509,6 +509,10 @@ export function wiredProposalPresses(
     agentAlsoIn: (workspaceId: string) => {
       agentWorkspaces.add(workspaceId);
     },
+    /** The agent store no longer finds the stage's agent, as for an archived one. */
+    agentArchived: () => {
+      agentWorkspaces.delete(stage.workspaceId);
+    },
     /** The info lines logged, in order. */
     infos: () => sink.records.filter((record) => record.level === "info"),
   };

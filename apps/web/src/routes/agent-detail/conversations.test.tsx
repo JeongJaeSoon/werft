@@ -776,6 +776,22 @@ describe("대화 턴의 판단 까닭과 상세", () => {
       expect((await within(part).findByRole("status")).textContent).toBe(line);
     });
 
+    test("a result a later server release added shows as named and does not take the dialog down", async () => {
+      serve(
+        [proposing],
+        withProposal(open),
+        // Production only warns on a value a later release added.
+        "warn",
+        { [START]: () => json(200, { result: "paused", reason: null }) },
+      );
+      const { user, part } = await openDetail();
+      await user.click(within(part).getByRole("button", { name: "시작" }));
+      expect((await within(part).findByRole("status")).textContent).toBe(
+        "paused",
+      );
+      expect(screen.getByRole("dialog", { name: "대화 턴" })).toBeDefined();
+    });
+
     test("a person with no Slack link is told to link it, with the way there", async () => {
       serve([proposing], withProposal(open), "strict", {
         [START]: () => json(200, { result: "refused", reason: "unlinked" }),

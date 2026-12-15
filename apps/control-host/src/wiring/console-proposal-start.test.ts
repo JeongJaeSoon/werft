@@ -276,6 +276,20 @@ describe("a proposal's [Start] pressed in the console", () => {
     expect(judgedAsMention(wired.asked)).toEqual([]);
   });
 
+  test("a proposal of an archived agent presses nothing: 404, the open proposal left as it was", async () => {
+    const stage = await proposalPressStage(db);
+    const { userId } = await stage.member();
+    const wired = wiredProposalPresses(db, stage);
+    wired.agentArchived();
+
+    await expect(wired.web(userId)).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+    expect(judgedAsMention(wired.asked)).toEqual([]);
+    expect(wired.created).toEqual([]);
+    expect((await proposalRow(db, stage.proposalId))?.state).toBe("open");
+  });
+
   test("a person who may not read the agent's turns presses nothing", async () => {
     const stage = await proposalPressStage(db);
     const { userId } = await stage.member();

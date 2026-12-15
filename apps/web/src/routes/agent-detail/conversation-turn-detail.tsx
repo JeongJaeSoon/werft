@@ -223,6 +223,12 @@ const START_RESULT_LABEL = {
   unavailable: "agent.conversations.proposal.start.unavailable",
 } as const satisfies Record<TaskProposalStartResult, MessageKey>;
 
+/** A start result as people say it; one a later release added, as named. */
+function startResultText(t: Translate, result: string): string {
+  const key = labelKey(START_RESULT_LABEL, result);
+  return key ? t(key) : result;
+}
+
 /**
  * A proposal's [Start], pressed here as the person's linked Slack account
  * presses it in its thread; what it came to stays shown once the turn is read
@@ -287,7 +293,7 @@ function ProposalStart({
         </Text>
       ) : said ? (
         <Text variant="sub" role="status">
-          {t(START_RESULT_LABEL[said.result])}
+          {startResultText(t, said.result)}
         </Text>
       ) : null}
       {failed ? (
