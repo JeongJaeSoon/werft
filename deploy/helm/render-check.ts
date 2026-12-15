@@ -114,6 +114,7 @@ function check(
   label: string,
   manifests: Manifest[],
   scheduler: boolean,
+  workerBudget = false,
 ): string[] {
   const errors: string[] = [];
   const fail = (m: Manifest, message: string) =>
@@ -211,11 +212,13 @@ function check(
   }
 
   // Worker Pods have no controller, so the budget takes only a whole-number
-  // minAvailable; one at the int32 top allows no eviction at all.
+  // minAvailable; one at the int32 top allows no eviction at all. Off by
+  // default: it stalls a node drain.
   const budgets = manifests.filter((m) => m.kind === "PodDisruptionBudget");
-  if (budgets.length !== (scheduler ? 1 : 0)) {
+  const wantBudgets = scheduler && workerBudget ? 1 : 0;
+  if (budgets.length !== wantBudgets) {
     errors.push(
-      `${label}: expected ${scheduler ? 1 : 0} PodDisruptionBudget, got ${budgets.length}`,
+      `${label}: expected ${wantBudgets} PodDisruptionBudget, got ${budgets.length}`,
     );
   }
   for (const budget of budgets) {
@@ -2181,6 +2184,28 @@ const errors = [
   ...check(
     "scheduler off",
     render(["-f", ciDigests, "--set", "scheduler.enabled=false"]),
+    false,
+  ),
+  ...check(
+    "worker budget on",
+    render([
+      "-f",
+      ciDigests,
+      "--set",
+      "scheduler.workerDisruptionBudget.enabled=true",
+    ]),
+    true,
+    true,
+  ),
+  // The budget belongs to the scheduler's file: no scheduler, no budget.
+  ...check(
+    "worker budget on, scheduler off",
+    render([
+      "-f",
+      ciDigests,
+      "--set",
+      "scheduler.enabled=false,scheduler.workerDisruptionBudget.enabled=true",
+    ]),
     false,
   ),
   ...check("aws example", render(["-f", ciDigests, "-f", awsExample]), true),

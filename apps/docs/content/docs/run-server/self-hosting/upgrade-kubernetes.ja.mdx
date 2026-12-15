@@ -207,11 +207,32 @@ Helm migrate は rollout より先に実行され、worker イメージ変更で
 | egress proxy アドレス・credential ポート | stale 判定後、現行 turn 終了まで drain（turn の時間 + `5` 分期限） | 最新 checkpoint から新 Pod で再開（期限超過 turn は `worker_gone`） |
 | その他の隔離 stamp（リージョン・容量・ServiceAccount 等） | stale 判定後、期限なしで現行 turn 終了まで drain | 最新 checkpoint から再開（隔離契約バージョン上昇時は `5` 分期限） |
 | turn 時間・provider 再試行（実行設定） | launch 固定値で現行 turn 完了後に終了 | 次回 launch から新しい実行設定値を適用 |
-| ノード交換・Kubernetes アップグレードのノード退避（`kubectl drain`）、Cluster Autoscaler・Karpenter の縮小 | 退避させない。chart の worker PodDisruptionBudget が退避を拒否し、Pod の `cluster-autoscaler.kubernetes.io/safe-to-evict: "false"`・`karpenter.sh/do-not-disrupt: "true"` がそのノードを縮小対象から外す。drain はそのノードの worker が自ら終了するまで（待機中の worker は待機時間を過ぎたら）待つ | 途切れない。待ち時間に期限を設けたマネージドノードアップグレードが期限後に強制退避すると次の行と同じ |
+| Cluster Autoscaler・Karpenter の縮小 | worker Pod があるノードは縮小対象から外れる（Pod の `cluster-autoscaler.kubernetes.io/safe-to-evict: "false"`・`karpenter.sh/do-not-disrupt: "true"`）。worker がなくなればそのノードを片付ける | 途切れない |
+| ノード交換・Kubernetes アップグレードのノード退避（`kubectl drain`）（既定） | Pod 消失（SIGTERM drain または lease 満了で回収） | 最新 checkpoint から再開（実行中 turn は `worker_gone`、欠落時は `CONTEXT_GAP`） |
+| 同じノード退避、`scheduler.workerDisruptionBudget.enabled=true` | 退避させない。drain は `--force` がないと始まらず、始まってもそのノードの worker が自ら終了するまで待つ | 途切れない。手順は表の下の「ノードを空にするときに実行中の turn を守る」節 |
 | ノード障害・spot 回収・Pod 削除などの強制終了 | Pod 消失（SIGTERM drain または lease 満了で回収） | 最新 checkpoint から再開（実行中 turn は `worker_gone`、欠落時は `CONTEXT_GAP`） |
 | checkpoint bucket（`config.checkpoints.bucket`） | stale として交換 | 自動継続不可（未回収 checkpoint がある間は bucket 変更禁止） |
 
 サポート窓口・ローリング更新・checkpoint 復元契約の詳細は[単一サーバーアップグレードのアップグレード互換性](/run-server/self-hosting/upgrade-compose#업그레이드-호환성)、drain 規則は[実行隔離](/run-server/self-hosting/explanation/isolation#계약이-오를-때-claim된-worker의-drain)、空 bucket の起動拒否は[checkpoint bucket 準備](/run-server/self-hosting/prepare-storage#비워진-bucket)と[バックアップと復元](/run-server/self-hosting/backup-and-restore#kubernetes-설치)を参照してください。
+
+### ノードを空にするときに実行中の turn を守る [#노드를-비울-때-도는-turn-지키기]
+
+既定（`scheduler.workerDisruptionBudget.enabled: false`）では chart は worker 用の PodDisruptionBudget を作らないため、`kubectl drain` は worker Pod を退避させ、実行中の turn は上の表のとおり最新 checkpoint から再開します。実行中の turn を途切れさせたくないときは値を `true` にします。chart が、worker Pod を一つも退避させない PodDisruptionBudget を一つ追加します。
+
+worker Pod は Deployment のようなコントローラを持たない Pod です。このような Pod の PodDisruptionBudget には整数の `minAvailable` しか使えないため、有効にすると退避がすべて止まります（「同時に N 個まで」は指定できません）。有効にしたあとは次のとおりです。
+
+- `kubectl drain` は `--force` がないと、コントローラのない Pod の手前で何も退避させずに止まります。`--force` を付けても、worker Pod はそのノードの worker が自ら終了するまで残ります。
+- `kubectl drain --disable-eviction` と `kubectl delete pod` はこの保護を迂回し、実行中の turn が途切れます。
+- 待ち時間に期限を設けたマネージドノードアップグレードは、期限後に強制退避します。そのとき実行中の turn は、値が無効のときと同じく途切れます。
+
+ノードを空にする前の手順:
+
+1. `kubectl cordon <node>` でノードを塞ぎます。新しい worker Pod は別のノードに置かれます。
+2. そのノードの worker が終了するのを待ちます。`kubectl get pods -l app.kubernetes.io/component=worker --field-selector spec.nodeName=<node>` で確認します。待機中の worker は待機時間を過ぎると終了し、実行中の turn は終わって待機状態になってから待機時間を過ぎると終了します。バックグラウンドコマンドを待つ worker は最長で約 32 分残ります。
+3. 残った worker Pod を `kubectl delete pod <Pod>` で削除します。削除した Pod の session は最新 checkpoint から新しい Pod が再開します。
+4. `kubectl drain <node> --force --ignore-daemonsets` で残りを空にします。
+
+Cluster Autoscaler・Karpenter の縮小は、この値にかかわらず worker があるノードに手を付けません。ノード障害や spot 回収は退避ではないため、値が `true` でも worker は終了します。
 
 ## 確認 [#확인]
 
