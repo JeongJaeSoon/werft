@@ -4,6 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  CONVERSATION_TURN_BEAT_LEASE_MS,
   CONVERSATION_TURN_LEASE_MS,
   type ConversationTurnResult,
   conversationInputIdSchema,
@@ -69,6 +70,7 @@ integration("the conversation runtime over the PostgreSQL queue", () => {
     // When each turn's run started and ended, on this process's clock.
     const spans = new Map<string, { start: number; end: number }>();
     const reported: string[] = [];
+    let beats = 0;
     let host: ConversationHost | undefined;
     const source: ConversationTurnSource = {
       async next() {
@@ -98,6 +100,19 @@ integration("the conversation runtime over the PostgreSQL queue", () => {
       },
       async decisionTool() {
         return { outcome: "turn_not_held" };
+      },
+      async beat(leases) {
+        beats += 1;
+        const { lost } = await queue.beat({
+          runtimeId,
+          leases: leases.map((lease) => ({
+            turnId: lease.turn_id,
+            leaseId: lease.lease_id,
+          })),
+          now: new Date(),
+          beatLeaseMs: CONVERSATION_TURN_BEAT_LEASE_MS,
+        });
+        return lost;
       },
     };
     const sessions = new TopicSessions(
@@ -139,18 +154,23 @@ integration("the conversation runtime over the PostgreSQL queue", () => {
 
     // The queue's rows say the same of the leases: the other topic's was
     // taken while the first turn was out, the same topic's after it ended.
+    // A beat moved each lease's end; the end it was given was kept.
     const { rows } = await pool.query<{
       turn_id: string;
       state: string;
       outcome: unknown;
       leased_at: Date;
       ended_at: Date;
+      beaten: boolean;
     }>(
       `SELECT turn_id, state, outcome,
-              lease_expires_at - ${CONVERSATION_TURN_LEASE_MS} * interval '1 millisecond' AS leased_at,
-              ended_at
+              coalesce(lease_ends_by, lease_expires_at) - ${CONVERSATION_TURN_LEASE_MS} * interval '1 millisecond' AS leased_at,
+              ended_at, lease_ends_by IS NOT NULL AS beaten
        FROM conversation_turn_queue ORDER BY seq`,
     );
+    // Each turn was told as it was taken, before its run's end.
+    expect(beats).toBeGreaterThanOrEqual(3);
+    expect(rows.map((row) => row.beaten)).toEqual([true, true, true]);
     expect(rows.map((row) => [row.turn_id, row.state, row.outcome])).toEqual(
       [first, second, other].map((turn) => [
         turn.turn_id,
