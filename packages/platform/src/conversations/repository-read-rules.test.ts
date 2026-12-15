@@ -377,6 +377,20 @@ describe("repositoryLineWindow", () => {
     expect(after.cut).toBeUndefined();
   });
 
+  test("many short lines fill a window to its last byte and no further", () => {
+    const text = Array.from({ length: 20_000 }, () => "x").join("\n");
+    const raw = repositoryLineWindow({ text, head });
+    const window = JSON.parse(raw) as Window;
+    expect(bytes(raw)).toBeLessThanOrEqual(
+      CONVERSATION_READ_TOOL_RESULT_MAX_BYTES,
+    );
+    // One more line, three bytes, would not have fit.
+    expect(bytes(raw) + 3).toBeGreaterThan(
+      CONVERSATION_READ_TOOL_RESULT_MAX_BYTES - 8,
+    );
+    expect(window.next_from_line).toBe(window.to_line + 1);
+  });
+
   test("a window past the end is empty and the last", () => {
     const window = JSON.parse(
       repositoryLineWindow({ text: "a\nb", fromLine: 5, head }),

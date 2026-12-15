@@ -234,18 +234,13 @@ function fittedLines(input: {
     text: "",
   });
   const room = CONVERSATION_READ_TOOL_RESULT_MAX_BYTES - bytesOf(empty);
-  const { count, cut } = taken(input.lines, Math.max(0, room));
-  let kept = count;
-  for (;;) {
-    const lines =
-      cut === null ? input.lines.slice(0, kept) : kept === 0 ? [] : [cut];
-    const text = render(kept, input.join([...lines]), cut !== null && kept > 0);
-    if (bytesOf(text) <= CONVERSATION_READ_TOOL_RESULT_MAX_BYTES) return text;
-    if (kept === 0) {
-      throw new Error("A repository read does not fit even with nothing read");
-    }
-    kept -= 1;
+  const { count, cut } = taken(input.lines, room);
+  const lines = cut === null ? input.lines.slice(0, count) : [cut];
+  const text = render(count, input.join([...lines]), cut !== null);
+  if (bytesOf(text) > CONVERSATION_READ_TOOL_RESULT_MAX_BYTES) {
+    throw new Error("A repository read does not fit a read tool's result");
   }
+  return text;
 }
 
 /**
