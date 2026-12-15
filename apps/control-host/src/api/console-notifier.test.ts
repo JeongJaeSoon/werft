@@ -2,7 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { ConsoleEvent, ConsoleSessionChange } from "@werft-ai/contracts";
 import type { Caller, ConsoleChanges } from "@werft-ai/platform";
-import { CONSOLE_WINDOW_MS, ConsoleNotifier } from "./console-notifier.ts";
+import {
+  CONSOLE_WINDOW_MS,
+  ConsoleNotifier,
+  consoleRoutes,
+} from "./console-notifier.ts";
 import type { SessionEventFeed } from "./session-notifier.ts";
 
 class FakeFeed implements SessionEventFeed {
@@ -206,5 +210,34 @@ describe("the console notifier", () => {
     feed.tell(session);
     await notifier.settled();
     expect(got).toHaveLength(1);
+  });
+});
+
+describe("the console route wiring", () => {
+  const wired = (stopWaiting: AbortSignal) => {
+    const feed = new FakeFeed();
+    consoleRoutes({
+      db: {} as never,
+      authorization: {} as never,
+      notifier: { listen: feed.listen.bind(feed), wait: async () => {} },
+      logger: { info() {}, warn() {} },
+      shutdown: { stopWaiting },
+    });
+    return feed;
+  };
+
+  test("its notifier listens to the feed until the process stops accepting", () => {
+    const stop = new AbortController();
+    const feed = wired(stop.signal);
+    expect(feed.listener).not.toBeNull();
+
+    stop.abort();
+    expect(feed.listener).toBeNull();
+  });
+
+  test("a process already stopping leaves it closed", () => {
+    const stop = new AbortController();
+    stop.abort();
+    expect(wired(stop.signal).listener).toBeNull();
   });
 });

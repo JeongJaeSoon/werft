@@ -1,7 +1,18 @@
 import type { ConsoleEvent } from "@werft-ai/contracts";
+import { createPostgresConsoleChanges } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
-import type { Caller, ConsoleChanges } from "@werft-ai/platform";
-import type { SessionEventFeed } from "./session-notifier.ts";
+import {
+  type AuthorizationPolicy,
+  type Caller,
+  type ConsoleChanges,
+  createConsoleChanges,
+} from "@werft-ai/platform";
+import type { ApiRouter } from "./app.ts";
+import { registerConsoleRoutes } from "./routes/sessions/console-stream.ts";
+import type {
+  SessionEventFeed,
+  SessionEventWakeup,
+} from "./session-notifier.ts";
 
 /**
  * A change after a quiet spell goes out at once; the ones that follow it
@@ -130,4 +141,40 @@ export class ConsoleNotifier {
       });
     }
   }
+}
+
+/**
+ * The console stream's route on a notifier of its own over the session event
+ * feed. The notifier closes once the process stops accepting, as the streams
+ * it serves end then.
+ */
+export function consoleRoutes(deps: {
+  db: Parameters<typeof createPostgresConsoleChanges>[0];
+  authorization: AuthorizationPolicy;
+  notifier: SessionEventFeed & SessionEventWakeup;
+  logger: Pick<StructuredLogger, "info" | "warn">;
+  shutdown: { readonly stopWaiting: AbortSignal };
+}): (router: ApiRouter) => void {
+  const notifier = new ConsoleNotifier({
+    feed: deps.notifier,
+    changes: createConsoleChanges({
+      authorization: deps.authorization,
+      reader: createPostgresConsoleChanges(deps.db),
+    }),
+    logger: deps.logger,
+  });
+  const { stopWaiting } = deps.shutdown;
+  if (stopWaiting.aborted) notifier.close();
+  else {
+    stopWaiting.addEventListener("abort", () => notifier.close(), {
+      once: true,
+    });
+  }
+  return (router) =>
+    registerConsoleRoutes(router, {
+      notifier,
+      wakeup: deps.notifier,
+      logger: deps.logger,
+      stopWaiting,
+    });
 }

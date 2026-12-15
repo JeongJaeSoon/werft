@@ -24,7 +24,6 @@ import {
   createPostgresCallerLimitGate,
   createPostgresCatalogRepositoryStore,
   createPostgresCommitAttributionLedger,
-  createPostgresConsoleChanges,
   createPostgresConversationCalls,
   createPostgresConversationReadToolStore,
   createPostgresConversationTurnQueue,
@@ -118,7 +117,6 @@ import {
   sessionPackagesSwitch,
   sessionResponseLanguage,
   slackAppKind,
-  tellConversationTurnQueue,
   workspaceRepositoryCeiling,
 } from "@werft-ai/db";
 import {
@@ -146,7 +144,6 @@ import {
   createApiKeyService,
   createAuditLogService,
   createCatalogRegistry,
-  createConsoleChanges,
   createConversationCalls,
   createConversationRuntimeTurns,
   createCredentialBindingService,
@@ -298,7 +295,7 @@ import {
   extensionBundleObjects,
   extensionBundleSource,
 } from "./checkpoints.ts";
-import { ConsoleNotifier } from "./console-notifier.ts";
+import { consoleRoutes } from "./console-notifier.ts";
 import { conversationConsoleRoutes } from "./conversation-console.ts";
 import {
   conversationRuntimeConfigFromEnv,
@@ -306,7 +303,7 @@ import {
   createOperatorConversationTurns,
   serveOperatorConversationTurns,
 } from "./conversation-runtime.ts";
-import { PostgresConversationTurnNotifier } from "./conversation-turn-notifier.ts";
+import { startConversationTurnNotifier } from "./conversation-turn-notifier.ts";
 import { apiDatabases } from "./databases.ts";
 import { skillGateHosts } from "./egress/egress-allowlist.ts";
 import {
@@ -454,7 +451,6 @@ import {
   registerSessionAchievementRoutes,
 } from "./routes/sessions/achievements.ts";
 import { registerCloseRoutes } from "./routes/sessions/close.ts";
-import { registerConsoleRoutes } from "./routes/sessions/console-stream.ts";
 import { registerEventRoutes } from "./routes/sessions/events.ts";
 import {
   registerInstallationSettingsRoutes,
@@ -1909,12 +1905,7 @@ const conversationReads = wireConversationReads({
 const conversationTurnNotifier =
   conversationRuntime === null
     ? undefined
-    : new PostgresConversationTurnNotifier(
-        databaseUrl,
-        (payload) => tellConversationTurnQueue(db, payload),
-        logger,
-      );
-void conversationTurnNotifier?.start();
+    : startConversationTurnNotifier(databaseUrl, db, logger);
 const agentMemory = createMemoryService(createPostgresMemoryStore(db));
 const conversationTurns = createConversationRuntimeTurns({
   queue: conversationTurnQueue,
@@ -1938,14 +1929,6 @@ const conversationTurns = createConversationRuntimeTurns({
 // on a clock of their own (the keepalive, the poll interval), so a listener
 // that is down only adds latency, never loses an event or an input.
 const notifier = new PostgresSessionNotifier(databaseUrl, logger);
-const consoleNotifier = new ConsoleNotifier({
-  feed: notifier,
-  changes: createConsoleChanges({
-    authorization,
-    reader: createPostgresConsoleChanges(db),
-  }),
-  logger,
-});
 void notifier.start();
 const workers = createWorkerGateway({
   work: createPostgresWorkerUnitOfWork(db, { logger, beats }),
@@ -2447,12 +2430,7 @@ const app = createApiApp({
         installationConfig.get("event_replay_batch_bytes"),
       ...settings.sse,
     });
-    registerConsoleRoutes(router, {
-      notifier: consoleNotifier,
-      wakeup: notifier,
-      logger,
-      stopWaiting: shutdown.stopWaiting,
-    });
+    consoleRoutes({ db, authorization, notifier, logger, shutdown })(router);
   },
   ...(settings.webDistDir === undefined
     ? {}
@@ -2578,10 +2556,6 @@ onStopSignals(
         ...(m1Judgments === undefined
           ? []
           : [{ name: "m1-judgments", close: () => m1Judgments.stop() }]),
-        {
-          name: "console-notifier",
-          close: async () => consoleNotifier.close(),
-        },
         { name: "event-listener", close: () => notifier.close() },
         ...(conversationTurnNotifier === undefined
           ? []
