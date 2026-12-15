@@ -70,7 +70,7 @@ At each scheduled time, Werft posts a notice at the top of the channel (`ℹ️ 
 
 Routine endpoints work only from a signed-in web session (`WEB` headers from [Create](/agents/create#log-in)); API keys are refused.
 
-1. Send `POST /v1/agents/{id}/routines` with an `Idempotency-Key` header, the Slack channel `binding_id`, `name`, `instructions`, `schedule`, and an IANA `time_zone`. Optionally include `run_token_max` (positive integer, default `null`) to set the tokens one run may use before pausing the session. To post in an existing Slack thread, add the optional `thread_ts` (default `null`).
+1. Send `POST /v1/agents/{id}/routines` with an `Idempotency-Key` header, the Slack channel `binding_id`, `name`, `instructions`, `schedule`, and an IANA `time_zone`. Optionally include `run_token_max` (positive integer, default `null`) to set the tokens one run may use before pausing the session. `thread_ts` (default `null`) is also accepted, but a routine created in a thread does not run yet. Only channel routines run for now.
 2. Call `GET /v1/agents/{id}/routines` to list routines and `GET /v1/routines/{id}` to inspect runs (`state`: `open`, `ended`, `skipped`, `failed`). `POST /v1/agents/{id}/routines/preview` previews the active routine count (`on_count`) and the runs within 24 hours (`runs_within_day`) without saving.
 3. Pause with `POST /v1/routines/{id}/pause`, turn on again with `POST /v1/routines/{id}/resume`, or delete with `DELETE /v1/routines/{id}`.
 
