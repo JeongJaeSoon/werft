@@ -1,6 +1,6 @@
 {
-  "id": "1fc33ef9-706f-44f0-846c-ea34e3d7f4b7",
-  "prevId": "ecc841ad-41e9-4b92-9342-6482c244f934",
+  "id": "fdeb6a5c-0a35-402b-aedb-9d9d932cc83f",
+  "prevId": "1fc33ef9-706f-44f0-846c-ea34e3d7f4b7",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -7501,7 +7501,7 @@
         },
         "conversation_turn_queue_priority_check": {
           "name": "conversation_turn_queue_priority_check",
-          "value": "(\"conversation_turn_queue\".\"priority_class\" IS NULL) = (\"conversation_turn_queue\".\"requester_kind\" IS NULL) AND (\"conversation_turn_queue\".\"requester_kind\" IS NULL) = (\"conversation_turn_queue\".\"requester_id\" IS NULL) AND (\"conversation_turn_queue\".\"priority_class\" IS NULL OR \"conversation_turn_queue\".\"priority_class\" IN ('called','engaged','overheard'))"
+          "value": "(\"conversation_turn_queue\".\"priority_class\" IS NULL) = (\"conversation_turn_queue\".\"requester_kind\" IS NULL) AND (\"conversation_turn_queue\".\"requester_kind\" IS NULL) = (\"conversation_turn_queue\".\"requester_id\" IS NULL) AND (\"conversation_turn_queue\".\"priority_class\" IS NULL OR \"conversation_turn_queue\".\"priority_class\" IN ('called','engaged','overheard','scheduled'))"
         }
       },
       "isRLSEnabled": false
@@ -7949,7 +7949,7 @@
       "checkConstraints": {
         "conversation_turns_origin_check": {
           "name": "conversation_turns_origin_check",
-          "value": "\"conversation_turns\".\"origin\" IN ('web_input','m2')"
+          "value": "\"conversation_turns\".\"origin\" IN ('web_input','m2','routine_run')"
         },
         "conversation_turns_state_check": {
           "name": "conversation_turns_state_check",

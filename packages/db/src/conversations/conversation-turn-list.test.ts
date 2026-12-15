@@ -1285,6 +1285,39 @@ describe("an agent's conversation turns, for its admins", () => {
       }),
     ).toBeNull();
   });
+
+  test("a routine's run is not listed, nor read by its id; a person's turn beside it is", async () => {
+    const conversationId = await conversation(AGENT, PUBLIC);
+    const place = await topic(AGENT, conversationId, PUBLIC);
+    const asked = await turn({
+      conversationId,
+      topicId: place.id,
+      at: "2026-11-25 10:00:01+00",
+    });
+    const run = await turn({
+      conversationId,
+      topicId: place.id,
+      at: "2026-11-25 10:00:02+00",
+      requester: { kind: "routine", id: randomUUID() },
+    });
+    await client.query(
+      "DELETE FROM conversation_turn_permits WHERE turn_id = $1",
+      [run],
+    );
+    await client.query(
+      "UPDATE conversation_turns SET origin = 'routine_run' WHERE id = $1",
+      [run],
+    );
+    const page = await read();
+    expect(page.items.map((item): string => item.id)).toEqual([asked]);
+    expect(
+      await store().turn({
+        workspaceId: WORKSPACE,
+        agentId: AGENT,
+        turnId: conversationTurnIdSchema.parse(run),
+      }),
+    ).toBeNull();
+  });
 });
 
 describe("one conversation turn, with what it answered", () => {
