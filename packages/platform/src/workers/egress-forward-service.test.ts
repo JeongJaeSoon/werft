@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   createEgressForwardService,
   type EgressForwardMove,
+  type EgressForwardOutcome,
   type EgressForwardServiceDeps,
   egressClientAddressOf,
   forwardHostOf,
@@ -41,6 +42,7 @@ function service(
   const bound: string[] = [];
   const revokes: Array<{ first: string; entrance: EgressRevokeEntrance }> = [];
   const moves: EgressForwardMove[] = [];
+  const marks: Array<{ sessionId: string; attemptId: string }> = [];
   const deps: EgressForwardServiceDeps = {
     read: {
       async find({ host, port }) {
@@ -50,7 +52,21 @@ function service(
       },
       async identity() {
         calls.push("identity");
-        return null;
+        return {
+          workspaceId: WORKSPACE,
+          sessionId: SESSION,
+          attemptId: ATTEMPT,
+          turnSequence: 7,
+          agentId: AGENT,
+          binding: "10.0.3.2",
+        };
+      },
+    },
+    mark: {
+      async mark(turn) {
+        calls.push("mark");
+        marks.push(turn);
+        return "marked";
       },
     },
     binding: {
@@ -105,7 +121,7 @@ function service(
       client,
       entryRules: false,
     });
-  return { answer, calls, recorded, found, bound, revokes, moves };
+  return { answer, calls, recorded, found, bound, revokes, moves, marks };
 }
 
 const STALE = {
@@ -233,6 +249,152 @@ describe("the proxy's question about a destination", () => {
       answer: { decision: "deny", reason: "not_listed" },
     });
     expect(calls).toEqual(["find", "bind", "recordFailed"]);
+  });
+});
+
+describe("the open turn's mark that a call was let out", () => {
+  const ALLOW: EgressForwardOutcome = {
+    kind: "answer",
+    answer: {
+      decision: "allow",
+      network: "public",
+      deny: ["db.internal", "10.9.9.9"],
+      credential_hosts: [],
+    },
+  };
+
+  test("an allow is answered only once the turn of the token's attempt is marked, after every other judgment", async () => {
+    const { answer, calls, marks } = service(LISTED("public"));
+    expect(await answer()).toEqual(ALLOW);
+    expect(calls).toEqual([
+      "find",
+      "bind",
+      "credentialRoute",
+      "installationHosts",
+      "credentialHosts",
+      "identity",
+      "mark",
+    ]);
+    expect(marks).toEqual([{ sessionId: SESSION, attemptId: ATTEMPT }]);
+  });
+
+  test("every allow asks for the mark again: which is a turn's first is the store's to say", async () => {
+    const { answer, marks } = service(LISTED("private"));
+    await answer("10.0.0.7", 8443);
+    await answer("10.0.0.7", 8443);
+    expect(marks).toEqual([
+      { sessionId: SESSION, attemptId: ATTEMPT },
+      { sessionId: SESSION, attemptId: ATTEMPT },
+    ]);
+  });
+
+  test("a mark that cannot be written answers no allow", async () => {
+    const { answer } = service(LISTED("public"), {
+      mark: {
+        async mark() {
+          throw new Error("lock timeout");
+        },
+      },
+    });
+    await expect(answer()).rejects.toThrow("lock timeout");
+  });
+
+  test("an attempt fenced out as its turn was to be marked is answered stale", async () => {
+    const { answer, recorded } = service(LISTED("public"), {
+      mark: { mark: async () => "stale" },
+    });
+    expect(await answer()).toEqual(STALE);
+    expect(recorded).toEqual([]);
+  });
+
+  test("a token dead since its row was read is answered stale and marks nothing", async () => {
+    const marks: unknown[] = [];
+    const { answer } = service(LISTED("public"), {
+      read: {
+        find: async () => LISTED("public"),
+        identity: async () => null,
+      },
+      mark: {
+        async mark(turn) {
+          marks.push(turn);
+          return "marked";
+        },
+      },
+    });
+    expect(await answer()).toEqual(STALE);
+    expect(marks).toEqual([]);
+  });
+
+  test("an attempt with no turn open is allowed as it was", async () => {
+    const { answer } = service(LISTED("public"), {
+      mark: { mark: async () => "no_turn" },
+    });
+    expect(await answer()).toEqual(ALLOW);
+  });
+
+  test("an answer that is no allow marks no turn, and is the answer it was", async () => {
+    const moved = { outcome: "moved", first: address("10.0.3.2") } as const;
+    const hostsPending = { installationHosts: async () => null };
+    const routed = { credentialRoute: async () => true };
+    const refusal = (
+      reason: "not_listed" | "credential_route",
+    ): EgressForwardOutcome => ({
+      kind: "answer",
+      answer: { decision: "deny", reason },
+    });
+    const cases: Array<
+      [
+        name: string,
+        asked: ReturnType<typeof service>,
+        host: string,
+        expected: EgressForwardOutcome,
+      ]
+    > = [
+      ["dead token", service({ outcome: "invalid_token" }), "a.test", STALE],
+      ["lost session", service({ outcome: "stale" }), "a.test", STALE],
+      [
+        "token gone",
+        service(LISTED("public"), {}, { outcome: "gone" }),
+        "a.test",
+        STALE,
+      ],
+      [
+        "token unbound",
+        service(LISTED("public"), {}, { outcome: "unbound" }),
+        "a.test",
+        STALE,
+      ],
+      ["second address", service(LISTED("public"), {}, moved), "a.test", STALE],
+      [
+        "no row",
+        service({ outcome: "unlisted" }),
+        "a.test",
+        refusal("not_listed"),
+      ],
+      [
+        "unnameable host",
+        service(LISTED("public")),
+        "A.test",
+        refusal("not_listed"),
+      ],
+      [
+        "credential route",
+        service(LISTED("public"), routed),
+        "a.test",
+        refusal("credential_route"),
+      ],
+      [
+        "hosts untold",
+        service(LISTED("public"), hostsPending),
+        "a.test",
+        { kind: "unavailable", reasonCode: "installation_hosts_pending" },
+      ],
+    ];
+    for (const [name, asked, host, expected] of cases) {
+      expect([name, await asked.answer(host)]).toEqual([name, expected]);
+      expect([name, asked.marks]).toEqual([name, []]);
+      expect([name, asked.calls.includes("identity")]).toEqual([name, false]);
+    }
   });
 });
 
@@ -401,6 +563,7 @@ function startBoundToken() {
         return { revoked: true, attemptId: ATTEMPT, sessionId: SESSION };
       },
     },
+    mark: { mark: async () => "marked" },
     revoked: (move) => moves.push(move),
     credentialRoute: async () => false,
     credentialHosts: async () => [],
@@ -479,6 +642,7 @@ describe("whose attempt a token the proxy let through is", () => {
         }),
       },
       binding: { bind: unused, start: unused, revoke: unused },
+      mark: { mark: unused },
       revoked: () => {},
       credentialRoute: unused,
       credentialHosts: unused,
