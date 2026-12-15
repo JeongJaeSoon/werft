@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
+import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import {
   type EgressClientAddress,
   egressClientAddressOf,
@@ -166,12 +167,18 @@ async function firstRun({ bind = true } = {}): Promise<Run> {
 }
 
 /** The worker gives its lease up and the scheduler sees it gone. */
-async function cutOff(run: Pick<Run, "executionId" | "scope">) {
+async function cutOff(
+  run: Pick<Run, "executionId" | "scope">,
+  logs?: MemoryLogSink,
+) {
   await db
     .update(attempts)
     .set({ leaseExpiresAt: fromDbNow(-1_000) })
     .where(eq(attempts.id, run.scope.attempt_id));
-  await createPostgresWorkerUnitOfWork(db).confirmExecutionGoneAtomic({
+  await createPostgresWorkerUnitOfWork(
+    db,
+    logs ? { logger: new StructuredLogger({ sinks: [logs] }) } : {},
+  ).confirmExecutionGoneAtomic({
     executionId: run.executionId,
     now: new Date(),
     endReason: WORKER_LEASE_LOST_END_REASON,
@@ -532,6 +539,50 @@ describe("a cut-off turn that is not run again by itself", () => {
     expect(
       (await turnsOf(run.sessionId)).filter((turn) => turn.sequence > 1),
     ).toEqual([]);
+  });
+});
+
+describe("the log line of a cut-off turn not run again", () => {
+  const passedOver = (logs: MemoryLogSink) =>
+    logs.records
+      .filter((record) => record.event === "turn.cut_retry_passed_over")
+      .map((record) => ({
+        session: record.session_id,
+        turn: record.turn_id,
+        fields: record.fields,
+      }));
+
+  test("names the session, the turn and the trace it left; a turn run again leaves none", async () => {
+    const run = await firstRun();
+    const logs = new MemoryLogSink();
+    await cutOff(run, logs);
+    expect(passedOver(logs)).toEqual([]);
+
+    const second = await nextRun(run.sessionId);
+    await callMcpAccepted(run.sessionId, second.turnId);
+    await cutOff(second, logs);
+    expect(passedOver(logs)).toEqual([
+      { session: run.sessionId, turn: "2", fields: { reason: "call_mcp" } },
+    ]);
+  });
+
+  test("names the check it failed when no trace was read: runs used, the token not held", async () => {
+    const run = await firstRun();
+    await cutOff(run);
+    await cutOff(await nextRun(run.sessionId));
+    const logs = new MemoryLogSink();
+    await cutOff(await nextRun(run.sessionId), logs);
+    const unbound = await firstRun({ bind: false });
+    await cutOff(unbound, logs);
+
+    expect(passedOver(logs)).toEqual([
+      { session: run.sessionId, turn: "3", fields: { reason: "runs_used" } },
+      {
+        session: unbound.sessionId,
+        turn: "1",
+        fields: { reason: "token_not_held" },
+      },
+    ]);
   });
 });
 

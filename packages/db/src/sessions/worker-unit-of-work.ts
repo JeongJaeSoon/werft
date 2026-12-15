@@ -195,7 +195,10 @@ import {
   type InputSources,
   recordCutOff,
 } from "./cut-off-input.ts";
-import type { CutTurnRequesterParticipation } from "./cut-turn-retry.ts";
+import {
+  type CutTurnRequesterParticipation,
+  logCutTurnsPassedOver,
+} from "./cut-turn-retry.ts";
 import { drainBlocker, drainOf, openDrainReceipt } from "./drain.ts";
 import { egressReportCredentials } from "./egress-forward.ts";
 import {
@@ -3913,6 +3916,12 @@ export function confirmExecutionGone(
   return (input) => {
     const { executionId, now } = input;
     const controlResults: ControlResultEvent[] = [];
+    let passedOver:
+      | {
+          sessionId: string;
+          turns: Awaited<ReturnType<typeof failLostWorkerTurns>>["passedOver"];
+        }
+      | undefined;
     const transaction = db.transaction(async (tx) => {
       // Every path takes its locks in the same order — launch, session,
       // attempt, execution — so a heartbeat and an exit observation that
@@ -3958,6 +3967,7 @@ export function confirmExecutionGone(
         settlePushIntents: (turnRowId) =>
           settleTurnPushIntents(tx, { turnRowId, completedRevision: null }),
       });
+      passedOver = { sessionId: session.id, turns: lost.passedOver };
       const unresolved = await markUnresolvedTurns(tx, {
         sessionId: session.id,
         now,
@@ -4006,6 +4016,13 @@ export function confirmExecutionGone(
     return transaction.then((result) => {
       for (const controlResult of controlResults) {
         logControlResult(options.logger, controlResult);
+      }
+      if (passedOver !== undefined) {
+        logCutTurnsPassedOver(
+          options.logger,
+          passedOver.sessionId,
+          passedOver.turns,
+        );
       }
       return result;
     });

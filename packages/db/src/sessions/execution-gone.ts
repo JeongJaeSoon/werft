@@ -46,6 +46,7 @@ import { earliestUnknownTurn } from "./control-locks.ts";
 import type { ControlResultEvent } from "./control-observability.ts";
 import { terminateReceiptResult } from "./control-unit-of-work.ts";
 import {
+  type CutTurnPassedOver,
   type CutTurnRequesterParticipation,
   type CutTurnRetry,
   type CutTurnSession,
@@ -420,6 +421,7 @@ export async function failLostWorkerTurns(
   turns: ExitTurn[];
   end: LostWorkerTurnEnd | null;
   retry: CutTurnRetry | null;
+  passedOver: { turnSequence: number; reason: CutTurnPassedOver }[];
 }> {
   const { ownership, session, requesters, ...rest } = input;
   const end =
@@ -428,19 +430,29 @@ export async function failLostWorkerTurns(
       : (await personAskedForStop(tx, session))
         ? null
         : WORKER_GONE_END;
-  if (end === null) return { turns: [], end, retry: null };
+  if (end === null) return { turns: [], end, retry: null, passedOver: [] };
   const turns = await endLostWorkerTurns(tx, {
     ...rest,
     sessionId: session.id,
     end,
   });
   let retry: CutTurnRetry | null = null;
+  const passedOver: { turnSequence: number; reason: CutTurnPassedOver }[] = [];
   for (const turn of turns) {
-    retry =
-      (await retryCutTurn(tx, { session, turnRowId: turn.id, requesters })) ??
-      retry;
+    const judged = await retryCutTurn(tx, {
+      session,
+      turnRowId: turn.id,
+      requesters,
+    });
+    retry = judged.retry ?? retry;
+    if (judged.passedOver !== null) {
+      passedOver.push({
+        turnSequence: turn.sequence,
+        reason: judged.passedOver,
+      });
+    }
   }
-  return { turns, end, retry };
+  return { turns, end, retry, passedOver };
 }
 
 /**

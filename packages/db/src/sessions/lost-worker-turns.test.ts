@@ -283,7 +283,7 @@ test("a lost worker's turn ends with the reason and words it is given", async ()
       requesters: NO_ROUTINES,
     }),
   );
-  expect(kept).toEqual({ turns: [], end: null, retry: null });
+  expect(kept).toEqual({ turns: [], end: null, retry: null, passedOver: [] });
   expect((await queued()).length).toBe(1);
 
   const lost = await db.transaction((tx) =>

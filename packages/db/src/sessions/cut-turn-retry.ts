@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { PostSessionMessageResponse } from "@werft-ai/contracts";
+import type { StructuredLogger } from "@werft-ai/observability";
 import { launchRetryDelayMs, payloadHash } from "@werft-ai/platform";
 import { and, arrayContains, eq, gt, isNull, max, ne, sql } from "drizzle-orm";
 import { findIdempotent, type IdempotencyScope } from "../control-shared.ts";
@@ -16,7 +17,11 @@ import {
 } from "../schema.ts";
 import { usageOf } from "../usage/index.ts";
 import { cutTurnAfterRetrySince } from "./cut-turn-retry-since.ts";
-import { cutTurnTokenHeld, cutTurnTrace } from "./cut-turn-trace.ts";
+import {
+  type CutTurnTrace,
+  cutTurnTokenHeld,
+  cutTurnTrace,
+} from "./cut-turn-trace.ts";
 import { enqueueWithin } from "./enqueue.ts";
 import type { SessionRow } from "./fence.ts";
 import { APPEND_MESSAGE } from "./postgres-unit-of-work.ts";
@@ -38,6 +43,17 @@ export const CUT_TURN_RUNS = 3;
  * the turn that was itself such a run (`gave_up`).
  */
 export type CutTurnRetry = "again" | "gave_up";
+
+/** Why a cut-off turn's input was not run again: the first check it failed. */
+export type CutTurnPassedOver =
+  | "runs_used"
+  | "not_active"
+  | "turn_behind"
+  | "continued"
+  | "before_since"
+  | "token_not_held"
+  | CutTurnTrace
+  | "requester_gone";
 
 /**
  * The routines domain's part in judging a cut-off turn's requester: whether
@@ -87,14 +103,17 @@ export async function retryCutTurn(
     turnRowId: number;
     requesters: CutTurnRequesterParticipation;
   },
-): Promise<CutTurnRetry | null> {
+): Promise<{
+  retry: CutTurnRetry | null;
+  passedOver: CutTurnPassedOver | null;
+}> {
   const { session } = input;
   const [cut] = await tx
     .select()
     .from(turns)
     .where(eq(turns.id, input.turnRowId))
     .limit(1);
-  if (cut === undefined) return null;
+  if (cut === undefined) return { retry: null, passedOver: null };
   const runs = await cutTurnRuns(tx, cut);
   const continuation: IdempotencyScope = {
     principal: session.ownerId,
@@ -104,24 +123,16 @@ export async function retryCutTurn(
     resource: `${session.id}:continue`,
     key: String(cut.sequence),
   };
-  const again =
-    runs < CUT_TURN_RUNS &&
-    session.admissionState === "active" &&
-    !(await turnBehind(tx, cut)) &&
-    (await findIdempotent(tx, continuation)) === undefined &&
-    (await cutTurnAfterRetrySince(tx, cut.id)) &&
-    (await cutTurnTokenHeld(tx, {
-      ownerId: session.ownerId,
-      sessionId: session.id,
-      turnRowId: cut.id,
-    })) &&
-    (await cutTurnTrace(tx, {
-      ownerId: session.ownerId,
-      sessionId: session.id,
-      turnSequence: cut.sequence,
-    })) === null &&
-    (await requesterStands(tx, session, cut, input.requesters));
-  if (!again) return runs > 1 ? "gave_up" : null;
+  const passedOver = await passOver(tx, {
+    session,
+    cut,
+    runs,
+    continuation,
+    requesters: input.requesters,
+  });
+  if (passedOver !== null) {
+    return { retry: runs > 1 ? "gave_up" : null, passedOver };
+  }
   const [last] = await tx
     .select({ sequence: max(turns.sequence) })
     .from(turns)
@@ -193,7 +204,60 @@ export async function retryCutTurn(
     .update(sessions)
     .set({ restoreRetryAt: fromDbNow(launchRetryDelayMs(runs)) })
     .where(eq(sessions.id, session.id));
-  return "again";
+  return { retry: "again", passedOver: null };
+}
+
+/** One line per cut-off turn not run again, to count them by reason. */
+export function logCutTurnsPassedOver(
+  logger: Pick<StructuredLogger, "info"> | undefined,
+  sessionId: string,
+  passedOver: readonly { turnSequence: number; reason: CutTurnPassedOver }[],
+): void {
+  for (const turn of passedOver) {
+    logger?.info("Cut-off turn not run again", {
+      event: "turn.cut_retry_passed_over",
+      session_id: sessionId,
+      turn_id: String(turn.turnSequence),
+      reason: turn.reason,
+    });
+  }
+}
+
+/** The checks of retryCutTurn in order, each read only after those before it pass. */
+async function passOver(
+  tx: Database,
+  input: {
+    session: CutTurnSession;
+    cut: TurnRow;
+    runs: number;
+    continuation: IdempotencyScope;
+    requesters: CutTurnRequesterParticipation;
+  },
+): Promise<CutTurnPassedOver | null> {
+  const { session, cut } = input;
+  if (input.runs >= CUT_TURN_RUNS) return "runs_used";
+  if (session.admissionState !== "active") return "not_active";
+  if (await turnBehind(tx, cut)) return "turn_behind";
+  if ((await findIdempotent(tx, input.continuation)) !== undefined) {
+    return "continued";
+  }
+  if (!(await cutTurnAfterRetrySince(tx, cut.id))) return "before_since";
+  const held = await cutTurnTokenHeld(tx, {
+    ownerId: session.ownerId,
+    sessionId: session.id,
+    turnRowId: cut.id,
+  });
+  if (!held) return "token_not_held";
+  const trace = await cutTurnTrace(tx, {
+    ownerId: session.ownerId,
+    sessionId: session.id,
+    turnSequence: cut.sequence,
+  });
+  if (trace !== null) return trace;
+  if (!(await requesterStands(tx, session, cut, input.requesters))) {
+    return "requester_gone";
+  }
+  return null;
 }
 
 /** How many runs of one input the cut-off turn ends: it and the runs before it. */
