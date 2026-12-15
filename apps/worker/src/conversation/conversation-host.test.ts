@@ -930,21 +930,31 @@ describe("the beats that keep a held turn's lease", () => {
     const after = { ...turnOf(), scope: lost.scope };
     const other = turnOf();
     let told = false;
+    let toldAtBeat = 0;
     let otherCut: boolean | undefined;
     const h = harness({
       script: [lost, after, other],
       beatIntervalMs: 10,
       beat: (_beat, leases) => {
-        if (told || !leases.includes(other.turn_id)) return [];
-        if (!h.ran.includes(lost.turn_id) || !h.ran.includes(other.turn_id)) {
-          return [];
+        if (!told) {
+          if (!leases.includes(other.turn_id)) return [];
+          if (!h.ran.includes(lost.turn_id) || !h.ran.includes(other.turn_id)) {
+            return [];
+          }
+          told = true;
+          toldAtBeat = h.beats.length;
         }
-        told = true;
-        return [lost.turn_id];
+        // The control host says so each time it is named.
+        return leases.includes(lost.turn_id) ? [lost.turn_id] : [];
       },
       run: async (turn, stop) => {
         // Cut only by the beat: its lease and the stop's are 150 s away.
-        if (turn.turn_id === lost.turn_id) return interruptedAt(stop);
+        if (turn.turn_id === lost.turn_id) {
+          const cut = await interruptedAt(stop);
+          // Still running while several more beats go out.
+          await until(() => h.beats.length >= toldAtBeat + 4);
+          return cut;
+        }
         if (turn.turn_id === other.turn_id) {
           await until(() => h.ran.includes(after.turn_id));
           otherCut = stop.aborted;
@@ -966,6 +976,8 @@ describe("the beats that keep a held turn's lease", () => {
     const said = h.lines
       .map((line) => JSON.parse(line))
       .filter((line) => line.event === "conversation_turn.lost");
+    // Said once, though beats went on while it ran its last.
+    expect(h.beats.length).toBeGreaterThanOrEqual(toldAtBeat + 4);
     expect(said).toHaveLength(1);
     expect(said[0]).toMatchObject({
       level: "warn",
@@ -995,9 +1007,12 @@ describe("the beats that keep a held turn's lease", () => {
           new WorkerGatewayRequestError(403, "FORBIDDEN", "no route", false),
           new WorkerGatewayRequestError(0, null, "socket", true),
         ][beat - 1] ?? [],
-      run: async () => {
+      run: async (_turn, stop) => {
         await until(() => h.beats.length >= 5);
-        return { outcome: "completed", text: ANSWER };
+        // A failed beat never cuts the turn it held.
+        return stop.aborted
+          ? { outcome: "failed", reason: "interrupted" }
+          : { outcome: "completed", text: ANSWER };
       },
     });
 

@@ -246,6 +246,15 @@ describe("HttpConversationTurnSource", () => {
     }
     const { source: odd } = source(() => Response.json({ lost: "all" }));
     await expect(odd.beat([turn], live)).rejects.toThrow();
+    const { source: bare } = source(() => Response.json({}));
+    await expect(bare.beat([turn], live)).rejects.toThrow();
+  });
+
+  test("a beat answer with a field this runtime does not know is read for its lost turns alone", async () => {
+    const { source: newer } = source(() =>
+      Response.json({ lost: [turn.turn_id], next_beat_ms: 2_000 }),
+    );
+    expect(await newer.beat([turn], live)).toEqual([turn.turn_id]);
   });
 });
 

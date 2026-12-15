@@ -243,8 +243,10 @@ export class HttpConversationTurnSource implements ConversationTurnSource {
       signal,
     );
     if (!response.ok) throw await refusal(response);
-    return conversationHeartbeatResponseSchema.parse(await response.json())
-      .lost;
+    // The api ships first, so a field it adds to this answer is not a missed beat.
+    return conversationHeartbeatResponseSchema
+      .strip()
+      .parse(await response.json()).lost;
   }
 }
 
