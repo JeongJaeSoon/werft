@@ -1,9 +1,11 @@
-import type {
-  ReceiptOperation,
-  RoutineSchedule,
-  RoutineSkipReason,
-  RoutineTimeZone,
-  TurnStatus,
+import {
+  BUDGET_ACCOUNT_REFUSED_EVENT_CODE,
+  type ReceiptOperation,
+  type RoutineSchedule,
+  type RoutineSkipReason,
+  type RoutineTimeZone,
+  TURN_BUDGET_EXCEEDED_REASON,
+  type TurnStatus,
 } from "@werft-ai/contracts";
 import {
   type RoutineCreateInput,
@@ -401,11 +403,16 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
       return runOf(row);
     },
 
-    finishRun: (runId, state) =>
+    finishRun: (
+      runId: string,
+      state: "ended" | "failed",
+      reason: RoutineSkipReason | null = null,
+    ) =>
       db.transaction(async (tx) => {
         const [row] = rowsOf<RunRow>(
           await tx.execute(sql`
             UPDATE routine_runs SET state = ${state}, ended_at = now(),
+              reason = ${state === "failed" ? reason : null},
               session_tokens_at_end = ${sessionProviderTokens(sql`routine_runs.session_id`)}
             WHERE id = ${runId}::uuid
               AND state = ANY(${textArrayLiteral(RUN_MOVES[state])})
@@ -422,6 +429,30 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           WHERE id = ${row.routine_id}::uuid`);
         return runOf(row);
       }),
+
+    // An account's refusal and a session limit's are each an `error` event
+    // BUDGET_EXCEEDED on the turn; a limit the engine reached inside the
+    // turn is its terminal reason.
+    async runBudgetRefused(run) {
+      if (run.sessionId === null || run.turnSequence === null) return false;
+      const [row] = rowsOf<{ refused: boolean }>(
+        await db.execute(sql`
+          SELECT EXISTS (
+            SELECT 1 FROM turns t
+            WHERE t.session_id = ${run.sessionId}::uuid
+              AND t.requester_kind = 'routine'
+              AND t.requester_id = ${run.routineId}::text
+              AND t.sequence >= ${run.turnSequence}
+              AND (t.terminal_reason = ${TURN_BUDGET_EXCEEDED_REASON}
+                OR EXISTS (
+                  SELECT 1 FROM events e
+                  WHERE e.session_id = t.session_id AND e.turn_id = t.id
+                    AND e.type = 'error'
+                    AND e.payload->>'code' = ${BUDGET_ACCOUNT_REFUSED_EVENT_CODE}))
+          ) AS refused`),
+      );
+      return row?.refused === true;
+    },
 
     async skipRun(runId) {
       const [row] = rowsOf<RunRow>(
