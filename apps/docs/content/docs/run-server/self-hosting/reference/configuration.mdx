@@ -65,7 +65,7 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
 | 턴 시간 (`MAX_TURN_SECONDS`) | `3600` | `1`–`604800`초 | 다음 도구 앞 `interrupted(ran_long)` 후 새 `queued` 턴으로 자동 연속 |
 | 멈춘 턴 (`turn_stall_after_sec`) | `1800` | `60`–`604800`초 | 모델·도구 출력 없으면 `failed(turn_stalled)` |
 | 모델 요청 재시도 (`PROVIDER_MAX_RETRIES`) | `2` | `0`–`10`회 | 소진 시 `failed(api_error)` (`WORKER_PROVIDER_MAX_RETRIES` → `CLAUDE_CODE_MAX_RETRIES`) |
-| 쉬는 작업자 (`worker_idle_sec` / `WORKER_IDLE_TIMEOUT_SEC`) | `1800` | `60`–`7200`초 | 입력 없는 worker 종료 후 슬롯 반환 |
+| 쉬는 작업자 (`worker_idle_sec` / `WORKER_IDLE_TIMEOUT_SEC`) | `120` | `60`–`7200`초 | 입력 없는 worker 종료 후 슬롯 반환 |
 | 세션 비용 (`SESSION_COST_LIMIT_USD`) | `25` | `0` 초과 `1000000` 이하 USD | `BUDGET_EXCEEDED`, 새 턴 보류 및 슬롯 반환 |
 | 세션 토큰 (`SESSION_TOKEN_LIMIT`) | `0` (토큰 수는 보지 않음) | `0`–`9007199254740991` 토큰 | `BUDGET_EXCEEDED`, 세션 비용과 동일 처리 |
 | 먼저 내주는 기준 (`queue_owner_share_percent`) | `10` | `1`–`100`% | 기준 초과 소유자가 슬롯 부족 시 턴 끝에 우선 양보 |
