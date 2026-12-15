@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  CONVERSATION_PROPOSAL_TEXT_MAX,
   CONVERSATION_TURN_DECISION_VALUES,
   conversationDecisionSchema,
   conversationTurnIdSchema,
@@ -8,6 +9,7 @@ import {
 import {
   ConversationTools,
   DECISION_INPUT_SCHEMAS,
+  PROPOSAL_FOLDED_FIELDS,
 } from "./conversation-tools.ts";
 import type { ConversationTurnSource } from "./turn-source.ts";
 
@@ -84,8 +86,15 @@ describe("ConversationTools", () => {
     ]);
     // The agent's own turn, from a control host that hands it the proposal:
     // still none to hand on or start work.
+    // It prepares its proposal with the same five reads: none that reads a
+    // repository, a pull request or a CI log.
     const proposing = t.server("key-3", ["reply", "no_reply", "propose_task"]);
-    expect(proposing.tools.map((tool) => tool.name).slice(5)).toEqual([
+    expect(proposing.tools.map((tool) => tool.name)).toEqual([
+      "read_thread",
+      "read_channel_summary",
+      "read_turns",
+      "list_open_tasks",
+      "read_task_progress",
       "reply",
       "no_reply",
       "propose_task",
@@ -107,11 +116,24 @@ describe("ConversationTools", () => {
       done_when: "the report is in the thread",
       reason: "asked",
     };
-    // Fields a decision may leave out, each tool's own.
+    // Fields a decision may leave out, each tool's own, and those the runtime
+    // folds into a proposal's body before the contract reads it.
     const OPTIONAL: Partial<Record<string, string[]>> = {
       spawn_task: ["repository"],
-      propose_task: ["repository", "evidence"],
+      propose_task: ["repository", "evidence", ...PROPOSAL_FOLDED_FIELDS],
     };
+    for (const field of PROPOSAL_FOLDED_FIELDS) {
+      expect(
+        conversationDecisionSchema.safeParse({
+          tool: "propose_task",
+          body: "b",
+          goal: "g",
+          done_when: "d",
+          reason: "r",
+          [field]: "folded first",
+        }).success,
+      ).toBe(false);
+    }
     for (const tool of ALL) {
       const schema = DECISION_INPUT_SCHEMAS[tool] as {
         properties: Record<string, unknown>;
@@ -258,5 +280,132 @@ describe("ConversationTools", () => {
       isError: true,
     });
     expect(t.decision("key-1")).toBeUndefined();
+  });
+});
+
+describe("a proposal's grounds and plan", () => {
+  const proposal = {
+    body: "The nightly build broke twice this week.",
+    goal: "find why the nightly build fails",
+    done_when: "the cause is named in this thread",
+    reason: "two people reported the same failure",
+  };
+  const prepared = {
+    ...proposal,
+    grounds: "Grounds: two messages in this thread report the same failure.",
+    plan: "Plan: read the last two runs, then name the step that fails.",
+    evidence: ["1765432100.000100"],
+  };
+  const posted = `${proposal.body}\n\n${prepared.grounds}\n\n${prepared.plan}`;
+  const unread = () => ({ outcome: "refused", reason: "not_channel_member" });
+
+  test("after a read, they go below the body in the one decision sent, and the turn posts it once", async () => {
+    const { t, decisions } = tools(() => ({ outcome: "read", text: "{}" }));
+    t.hold("key-1", turn);
+    await callOf(t, "key-1", "read_thread");
+    expect((await callOf(t, "key-1", "propose_task", prepared)).isError).toBe(
+      false,
+    );
+    const sent = {
+      tool: "propose_task",
+      ...proposal,
+      body: posted,
+      evidence: prepared.evidence,
+    };
+    expect(decisions).toEqual([{ turn, decision: sent }]);
+    expect(t.decision("key-1")).toEqual(sent as never);
+    // A second proposal of the turn is never sent: one post.
+    expect((await callOf(t, "key-1", "propose_task", prepared)).isError).toBe(
+      true,
+    );
+    expect(decisions).toHaveLength(1);
+  });
+
+  test("a read again of an earlier try's reads grounds them too", async () => {
+    const { t, decisions } = tools(() => ({ outcome: "read", text: "{}" }));
+    t.hold("key-1", turn);
+    expect(await t.readNow(turn, "read_thread", live)).toBe("{}");
+    await callOf(t, "key-1", "propose_task", prepared);
+    expect(decisions).toEqual([
+      expect.objectContaining({
+        decision: expect.objectContaining({ body: posted }),
+      }),
+    ]);
+  });
+
+  test("with nothing read, or every read refused, the proposal is posted alone and no plan is made up", async () => {
+    for (const reads of [0, 2]) {
+      const { t, decisions } = tools(unread as () => Answer);
+      t.hold("key-1", turn);
+      for (let n = 0; n < reads; n += 1) {
+        expect((await callOf(t, "key-1", "read_thread")).isError).toBe(true);
+      }
+      expect((await callOf(t, "key-1", "propose_task", prepared)).isError).toBe(
+        false,
+      );
+      expect(decisions).toEqual([
+        {
+          turn,
+          decision: {
+            tool: "propose_task",
+            ...proposal,
+            evidence: prepared.evidence,
+          },
+        },
+      ]);
+    }
+  });
+
+  test("a read of the turn before grounds nothing in the next", async () => {
+    const { t, decisions } = tools(() => ({ outcome: "read", text: "{}" }));
+    t.hold("key-1", turn);
+    await callOf(t, "key-1", "read_thread");
+    t.release("key-1");
+    const next = {
+      turn_id: conversationTurnIdSchema.parse(crypto.randomUUID()),
+      lease_id: conversationTurnLeaseIdSchema.parse(crypto.randomUUID()),
+    };
+    t.hold("key-1", next);
+    await callOf(t, "key-1", "propose_task", prepared);
+    expect(decisions).toEqual([
+      expect.objectContaining({
+        decision: expect.objectContaining({ body: proposal.body }),
+      }),
+    ]);
+  });
+
+  test("past one post's length, nothing is sent and the model is told to shorten grounds and plan", async () => {
+    const { t, decisions } = tools(() => ({ outcome: "read", text: "{}" }));
+    t.hold("key-1", turn);
+    await callOf(t, "key-1", "read_thread");
+    const long = "x".repeat(CONVERSATION_PROPOSAL_TEXT_MAX - 10);
+    const refused = await callOf(t, "key-1", "propose_task", {
+      ...prepared,
+      plan: long,
+    });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain("Shorten grounds and plan");
+    expect(refused.text).not.toContain(long);
+    expect(decisions).toEqual([]);
+    // Shortened, it goes in the same turn.
+    expect((await callOf(t, "key-1", "propose_task", prepared)).isError).toBe(
+      false,
+    );
+    expect(decisions).toHaveLength(1);
+  });
+
+  test("grounds or a plan not of text is refused by name, never sent", async () => {
+    const { t, decisions } = tools(() => ({ outcome: "read", text: "{}" }));
+    t.hold("key-1", turn);
+    await callOf(t, "key-1", "read_thread");
+    const answer = await callOf(t, "key-1", "propose_task", {
+      ...prepared,
+      plan: ["step"],
+    });
+    expect(answer).toEqual({
+      text: "Not a valid propose_task call (plan); call it again with what it takes.",
+      isError: true,
+    });
+    expect(decisions).toEqual([]);
   });
 });

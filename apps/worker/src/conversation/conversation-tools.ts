@@ -41,8 +41,49 @@ export const DECISION_TOOL_DESCRIPTIONS: Record<
   route_to_task: `Hands this message to one of the conversation's open tasks, by the \`task_id\` list_open_tasks gives, and says why. ${ENDS_TURN}`,
   spawn_task: `Starts a new task for this conversation: its \`goal\`, what \`done_when\` it is finished, and, when it is not the agent's usual one, the \`repository\` it works in. The person's message goes with it as they wrote it. Write no answer: the server tells the thread whether the task started. Says why in \`reason\`. ${ENDS_TURN}`,
   no_reply: `Stays quiet: nothing is said, and \`reason\` says why. ${ENDS_TURN}`,
-  propose_task: `Proposes a task nobody asked for, in this thread: \`body\` is what the thread is told, \`goal\` and \`done_when\` draft the task, and, when it is not the agent's usual one, \`repository\` is where it would work. It starts nothing: the task starts only if a person presses Start on the proposal. \`evidence\` lists the \`ts\` of the messages it rests on, as read_thread gave them. The server posts nothing when this thread already has an open proposal or open work. Says why in \`reason\`. ${ENDS_TURN}`,
+  propose_task: `Proposes a task nobody asked for, in this thread. Read first, then propose once: the thread, the channel summary, earlier turns and open tasks. \`body\` is what the thread is told, \`goal\` and \`done_when\` draft the task, and, when it is not the agent's usual one, \`repository\` is where it would work. \`grounds\` says what you read that the task rests on, and \`plan\` the steps it would take, each under a heading of its own in the thread's language. Both are posted below \`body\`, in the same one message of at most ${CONVERSATION_PROPOSAL_TEXT_MAX} characters, and only when this turn read something: with nothing read, the proposal is posted alone, with no plan. It starts nothing: the task starts only if a person presses Start on the proposal. \`evidence\` lists the \`ts\` of the messages it rests on, as read_thread gave them. The server posts nothing when this thread already has an open proposal or open work. Says why in \`reason\`. ${ENDS_TURN}`,
 };
+
+/**
+ * What propose_task takes past its decision: the runtime folds them into the
+ * decision's body, so the control host is sent the decision as every release
+ * knows it.
+ */
+export const PROPOSAL_FOLDED_FIELDS = ["grounds", "plan"] as const;
+
+/**
+ * A proposal's one post: its body, then its grounds and plan, a blank line
+ * apart; those two only when the turn read something, so that no plan is
+ * posted on nothing read. The rest of an input not of the decision's shape
+ * is left for its parse to name the field at fault.
+ */
+function foldProposal(
+  input: Record<string, unknown>,
+  read: boolean,
+):
+  | { decision: Record<string, unknown> }
+  | { notText: string }
+  | { tooLong: number } {
+  const { grounds, plan, ...decision } = input;
+  const said = [grounds, plan];
+  for (const [index, part] of said.entries()) {
+    if (part !== undefined && typeof part !== "string") {
+      return { notText: PROPOSAL_FOLDED_FIELDS[index] ?? "input" };
+    }
+  }
+  const body = decision.body;
+  if (!read || typeof body !== "string" || body.trim() === "") {
+    return { decision };
+  }
+  const post = [body, ...said]
+    .filter((part): part is string => typeof part === "string")
+    .map((part) => part.trim())
+    .filter((part) => part !== "")
+    .join("\n\n");
+  return post.length > CONVERSATION_PROPOSAL_TEXT_MAX
+    ? { tooLong: post.length }
+    : { decision: { ...decision, body: post } };
+}
 
 const text = (maxLength: number) => ({
   type: "string",
@@ -88,6 +129,8 @@ export const DECISION_INPUT_SCHEMAS: Record<
     },
     {
       repository: text(128),
+      grounds: text(CONVERSATION_PROPOSAL_TEXT_MAX),
+      plan: text(CONVERSATION_PROPOSAL_TEXT_MAX),
       evidence: {
         type: "array",
         items: { type: "string", pattern: SLACK_TS_PATTERN.source },
@@ -113,6 +156,8 @@ export class ConversationTools {
   private readonly decided = new Map<string, ConversationDecision>();
   // A decision call on its way: one beside it in the same message is refused.
   private readonly deciding = new Set<string>();
+  // The held turns a read answered with data.
+  private readonly readFor = new Set<string>();
 
   constructor(
     private readonly source: Pick<
@@ -124,9 +169,12 @@ export class ConversationTools {
   hold(key: string, turn: HeldTurn): void {
     this.held.set(key, { turn_id: turn.turn_id, lease_id: turn.lease_id });
     this.decided.delete(key);
+    this.readFor.delete(turn.turn_id);
   }
 
   release(key: string): void {
+    const turn = this.held.get(key);
+    if (turn !== undefined) this.readFor.delete(turn.turn_id);
     this.held.delete(key);
     this.decided.delete(key);
   }
@@ -154,7 +202,7 @@ export class ConversationTools {
     }));
     return {
       name: CONVERSATION_TOOL_SERVER,
-      binding: `${CONVERSATION_TOOL_SERVER}-tools-3:${decisions.join(",")}`,
+      binding: `${CONVERSATION_TOOL_SERVER}-tools-4:${decisions.join(",")}`,
       tools: [...reads, ...decides],
     };
   }
@@ -199,7 +247,13 @@ export class ConversationTools {
         isError: true,
       };
     }
-    if (answer.outcome === "read") return { text: answer.text, isError: false };
+    if (answer.outcome === "read") {
+      // Kept only while the turn is held: a read that lands after it ended
+      // grounds no later turn.
+      if ([...this.held.values()].some((each) => each.turn_id === turn.turn_id))
+        this.readFor.add(turn.turn_id);
+      return { text: answer.text, isError: false };
+    }
     const reason =
       answer.outcome === "refused" ? answer.reason : "turn_not_held";
     return {
@@ -224,16 +278,32 @@ export class ConversationTools {
         isError: true,
       };
     }
-    const parsed = conversationDecisionSchema.safeParse({ ...input, tool });
-    if (!parsed.success) {
-      // The fields at fault, never what was in them.
-      const fields = [
-        ...new Set(parsed.error.issues.map((issue) => issue.path.join("."))),
-      ].join(", ");
+    const sent =
+      tool === "propose_task"
+        ? foldProposal(input, this.readFor.has(turn.turn_id))
+        : { decision: input };
+    // The fields at fault, never what was in them.
+    const invalid = (fields: string): Answer => ({
+      text: `Not a valid ${tool} call (${fields || "input"}); call it again with what it takes.`,
+      isError: true,
+    });
+    if ("notText" in sent) return invalid(sent.notText);
+    if ("tooLong" in sent) {
       return {
-        text: `Not a valid ${tool} call (${fields || "input"}); call it again with what it takes.`,
+        text: `Not sent: body, grounds and plan come to ${sent.tooLong} characters together, past the ${CONVERSATION_PROPOSAL_TEXT_MAX} of one post. Shorten grounds and plan and call propose_task again.`,
         isError: true,
       };
+    }
+    const parsed = conversationDecisionSchema.safeParse({
+      ...sent.decision,
+      tool,
+    });
+    if (!parsed.success) {
+      return invalid(
+        [
+          ...new Set(parsed.error.issues.map((issue) => issue.path.join("."))),
+        ].join(", "),
+      );
     }
     let answer: Awaited<ReturnType<ConversationTurnSource["decisionTool"]>>;
     this.deciding.add(key);
