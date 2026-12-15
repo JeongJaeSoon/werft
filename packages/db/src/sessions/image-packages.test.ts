@@ -297,4 +297,40 @@ describe("image package lists", () => {
     expect(await keptRows()).toEqual([]);
     expect(warnings).toEqual([]);
   });
+
+  test("the kept lists read newest first, and none before any is kept", async () => {
+    const store = createPostgresImagePackages(db);
+    expect(await store.list()).toEqual([]);
+    const older = listFile();
+    const newer = listFile();
+    const packagesOf = (text: string) => JSON.parse(text);
+    await db.insert(schema.workerImagePackages).values([
+      {
+        digest: older.digest,
+        packages: packagesOf(older.text),
+        reportedAt: new Date("2026-12-01T09:00:00.000Z"),
+      },
+      {
+        digest: newer.digest,
+        packages: packagesOf(newer.text),
+        reportedAt: new Date("2026-12-15T09:00:00.000Z"),
+      },
+    ]);
+    const listed = (await store.list()).map((one) => ({
+      ...one,
+      reportedAt: one.reportedAt.toISOString(),
+    }));
+    expect(listed).toEqual([
+      {
+        digest: newer.digest,
+        packages: packagesOf(newer.text),
+        reportedAt: "2026-12-15T09:00:00.000Z",
+      },
+      {
+        digest: older.digest,
+        packages: packagesOf(older.text),
+        reportedAt: "2026-12-01T09:00:00.000Z",
+      },
+    ]);
+  });
 });

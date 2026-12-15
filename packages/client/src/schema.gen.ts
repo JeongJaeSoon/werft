@@ -3540,6 +3540,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspace/image-packages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Runtime packages: what the worker images can run
+         * @description The package lists this installation's worker images announced, one per list digest: the Python packages and system packages by name and version, and the commands. A worker announces its image's list digest when it claims a session, and the server keeps the list the first time it sees that digest; `reported_at` is that first time. The images serve the whole installation, so every workspace reads the same lists. Newest first; `items` is empty until a worker has handed a list in. Every member of the workspace reads it.
+         *
+         *     **Auth:** cookie session only; no scope.
+         */
+        get: operations["listImagePackages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/agents/{id}/egress-allow-requests": {
         parameters: {
             query?: never;
@@ -14876,6 +14898,22 @@ export interface components {
             waiting: boolean;
             /** Format: uuid */
             receipt_id: string;
+        };
+        ImagePackageList: {
+            items: {
+                digest: string;
+                /** Format: date-time */
+                reported_at: string;
+                packages: {
+                    python: {
+                        [key: string]: string;
+                    };
+                    system: {
+                        [key: string]: string;
+                    };
+                    commands: string[];
+                };
+            }[];
         };
         EgressAllowRequest: {
             /** Format: uuid */
@@ -42707,6 +42745,97 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "PAYLOAD_TOO_LARGE";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    listImagePackages: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The lists, newest first. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "digest": "4e6a4e6a4e6a4e6a4e6a4e6a4e6a4e6a4e6a4e6a4e6a4e6a4e6a4e6a4e6a4e6a",
+                     *           "reported_at": "2026-12-15T09:00:00.000Z",
+                     *           "packages": {
+                     *             "python": {
+                     *               "pypdf": "6.1.3",
+                     *               "reportlab": "4.4.4"
+                     *             },
+                     *             "system": {
+                     *               "poppler-utils": "25.03.0-5"
+                     *             },
+                     *             "commands": [
+                     *               "git",
+                     *               "pdftotext"
+                     *             ]
+                     *           }
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ImagePackageList"];
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: an API key was sent; this operation takes a cookie session only. Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
                         };
                     };
                 };

@@ -125,6 +125,11 @@ import {
 import { outputsEn, outputsJa, outputsKo } from "./outputs.ts";
 import { preferencesEn, preferencesJa, preferencesKo } from "./preferences.ts";
 import {
+  runtimePackagesEn,
+  runtimePackagesJa,
+  runtimePackagesKo,
+} from "./runtime-packages.ts";
+import {
   sessionCleanupsEn,
   sessionCleanupsJa,
   sessionCleanupsKo,
@@ -500,6 +505,7 @@ describe("i18n", () => {
         outputsKo,
         sessionTaskKo,
         sessionCleanupsKo,
+        runtimePackagesKo,
         apiKeysKo,
         workspaceKo,
         workspaceMcpKo,
@@ -557,6 +563,7 @@ describe("i18n", () => {
         outputsJa,
         sessionTaskJa,
         sessionCleanupsJa,
+        runtimePackagesJa,
         apiKeysJa,
         workspaceJa,
         workspaceMcpJa,
@@ -614,6 +621,7 @@ describe("i18n", () => {
         outputsEn,
         sessionTaskEn,
         sessionCleanupsEn,
+        runtimePackagesEn,
         apiKeysEn,
         workspaceEn,
         workspaceMcpEn,
