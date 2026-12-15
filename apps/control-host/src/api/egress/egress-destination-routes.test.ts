@@ -77,6 +77,7 @@ let service: EgressDestinationService;
 let deps: EgressDestinationServiceDeps;
 let store: ReturnType<typeof createPostgresEgressDestinationStore>;
 let mcpServersOfA: string[];
+let redirectHosts: string[];
 const ws = { a: "", b: "" };
 const people = { admin: "", member: "", adminB: "" };
 const agentsOf = { a: "", b: "" };
@@ -215,6 +216,7 @@ beforeEach(async () => {
   });
   store = createPostgresEgressDestinationStore(db);
   mcpServersOfA = ["https://mcp.example.com/v1/mcp"];
+  redirectHosts = [];
   const sources = {
     listed: { credential: ["github.com:443"], private: [] },
     connectionEndpoints: () => store.connectionEndpoints(),
@@ -234,6 +236,7 @@ beforeEach(async () => {
     ),
     credentialRoute: egressCredentialRoute(sources),
     credentialHosts: egressCredentialHosts(sources),
+    redirectHosts: async () => redirectHosts,
     resolve: async (host) =>
       (await lookup(host)).map((answer) => answer.address),
   };
@@ -461,6 +464,7 @@ describe("what is never an allowed address", () => {
         authorization: deps.authorization,
         network: deps.network,
         listed: null,
+        redirectHosts: deps.redirectHosts,
       });
     } finally {
       for (const [name, value] of saved) {
@@ -517,6 +521,68 @@ describe("what is never an allowed address", () => {
     expect(
       (await service.list(admin())).items.map((row) => [row.host, row.port]),
     ).toEqual([["93.184.216.41", 443]]);
+  });
+
+  test("[보안] one of the package download hosts, however it is written, is refused and nothing is saved", async () => {
+    redirectHosts = ["API.Example.com:443", "[2001:DB8::7]:8443"];
+    for (const body of [
+      { host: "api.example.com" },
+      { host: "API.EXAMPLE.COM.", port: 443 },
+      { host: "2001:db8:0::7", port: 8443 },
+      { host: "[2001:db8::7]", port: 8443 },
+    ]) {
+      expect([body, await refusal(service.add(admin(), body))]).toEqual([
+        body,
+        { code: "BAD_REQUEST", reason: "packages_redirect_host" },
+      ]);
+    }
+    expect(await rowCount()).toBe(0);
+  });
+
+  test("the same host at another port, or a name beside a package download host, is added", async () => {
+    redirectHosts = ["api.example.com:443", "example.com:443"];
+    await service.add(admin(), { host: "api.example.com", port: 8443 });
+    await service.add(admin(), { host: "docs.example.com" });
+    expect(
+      (await service.list(admin())).items.map((row) => [row.host, row.port]),
+    ).toEqual([
+      ["api.example.com", 8443],
+      ["docs.example.com", 443],
+    ]);
+  });
+
+  test("a row kept before its address became a package download host stays", async () => {
+    await service.add(admin(), { host: "api.example.com" });
+    redirectHosts = ["api.example.com:443"];
+    expect(
+      (await service.list(admin())).items.map((row) => [row.host, row.port]),
+    ).toEqual([["api.example.com", 443]]);
+    expect(await store.allowedAddresses()).toEqual([
+      { host: "api.example.com", port: 443 },
+    ]);
+  });
+
+  test("what the package download hosts are held apart from: every workspace's and every agent's allowed addresses, each once", async () => {
+    await service.add(admin(), { host: "api.example.com" });
+    await service.add(admin(), {
+      host: "api.example.com",
+      agent_id: agentsOf.a,
+    });
+    await service.add(admin(), {
+      host: "docs.example.com",
+      port: 8443,
+      agent_id: agentsOf.a,
+    });
+    await service.add(adminB(), { host: "api.example.com" });
+    await service.add(adminB(), { host: "docs.example.com" });
+    const sorted = (await store.allowedAddresses()).sort((a, b) =>
+      `${a.host}:${a.port}`.localeCompare(`${b.host}:${b.port}`),
+    );
+    expect(sorted).toEqual([
+      { host: "api.example.com", port: 443 },
+      { host: "docs.example.com", port: 443 },
+      { host: "docs.example.com", port: 8443 },
+    ]);
   });
 });
 

@@ -400,6 +400,25 @@ export function createPostgresEgressDestinationStore(db: Database) {
     },
 
     /**
+     * Every workspace's allowed addresses, the whole workspace's and each
+     * agent's, once each: what the package download hosts are held apart
+     * from.
+     */
+    async allowedAddresses(): Promise<{ host: string; port: number }[]> {
+      return db
+        .selectDistinct({
+          host: egressBundleEntries.host,
+          port: egressBundleEntries.port,
+        })
+        .from(egressBundleEntries)
+        .innerJoin(
+          egressBundlePlaces,
+          eq(egressBundlePlaces.bundleId, egressBundleEntries.bundleId),
+        )
+        .where(plainAllow);
+    },
+
+    /**
      * Migrate's one carry of the installation's EGRESS_ALLOWLIST: every
      * entry, as a public address of the whole workspace, into every
      * workspace there is, each with a receipt by `env_import`. The setting

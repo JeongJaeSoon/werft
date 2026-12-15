@@ -28,6 +28,7 @@ import {
   createPostgresConversationReadToolStore,
   createPostgresConversationTurnQueue,
   createPostgresCredentialBindingStore,
+  createPostgresEgressDestinationStore,
   createPostgresEnvVariableStore,
   createPostgresExtensionBundleStore,
   createPostgresGitHubAppManifestStore,
@@ -928,6 +929,8 @@ const installationConfigAdmin = createInstallationConfigAdmin({
   store: installationConfigStore,
   sessionArchive: sessionArchiveStatusOf(checkpointStorage),
   runtimeReport: () => conversationTurns.runtimeReport(),
+  allowedAddresses: () =>
+    createPostgresEgressDestinationStore(db).allowedAddresses(),
 });
 const lostCheckpointNoticesAdmin = createLostCheckpointNoticesAdmin({
   authorization,
@@ -2423,6 +2426,7 @@ const app = createApiApp({
       authorization,
       network: connectionNetwork,
       listed: workspaceMcpHosts,
+      redirectHosts: () => installationConfig.get("packages_redirect_hosts"),
     })(router);
     if (skills !== undefined) registerSkillRoutes(router, skills);
     if (skillRepositories !== undefined) {

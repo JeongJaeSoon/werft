@@ -43,6 +43,7 @@ const agentsOf = { a1: "", a2: "", b1: "" };
 const judgment = {
   network: "public" as "public" | "private",
   credentialHosts: new Set<string>(),
+  redirectHosts: [] as string[],
 };
 
 function caller(
@@ -233,6 +234,7 @@ beforeEach(async () => {
 
   judgment.network = "public";
   judgment.credentialHosts = new Set();
+  judgment.redirectHosts = [];
   const authorization = createAuthorizationPolicy({
     identity: createDatabaseIdentityReader(db),
     agents: createDatabaseAgentAuthority(db),
@@ -245,6 +247,7 @@ beforeEach(async () => {
     credentialRoute: async (_workspace, host) =>
       judgment.credentialHosts.has(host),
     credentialHosts: async () => [],
+    redirectHosts: async () => judgment.redirectHosts,
     resolve: async () => [],
   });
   requests = createEgressAllowRequestService({
@@ -544,6 +547,19 @@ describe("deciding a request", () => {
     ).toEqual({
       code: "BAD_REQUEST",
       reason: "credential_route_host",
+    });
+    expect(await states()).toEqual([{ workspace_id: ws.a, state: "open" }]);
+    expect(await rows()).toEqual([]);
+  });
+
+  test("[보안] judged again when allowed: one of the package download hosts is refused and the request stays open", async () => {
+    const { request } = await ask(agentAdmin(), agentsOf.a1);
+    judgment.redirectHosts = ["API.example.com:443"];
+    expect(
+      await refusal(requests.decide(admin(), request.id, allowAll)),
+    ).toEqual({
+      code: "BAD_REQUEST",
+      reason: "packages_redirect_host",
     });
     expect(await states()).toEqual([{ workspace_id: ws.a, state: "open" }]);
     expect(await rows()).toEqual([]);

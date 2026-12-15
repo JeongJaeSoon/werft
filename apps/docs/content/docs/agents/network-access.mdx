@@ -49,6 +49,7 @@ API로 관리할 때는 아래 엔드포인트를 사용한다. 등록할 수 �
 | --- | --- |
 | `400 host_invalid` | `host`에 와일드카드, scheme, 경로, 포트, zone id가 포함됨 |
 | `400 credential_route_host` | 모델 엔드포인트·MCP 서버·패키지 레지스트리 등 자격 증명 경로의 `host:port` |
+| `400 packages_redirect_host` | 실행 설정 "패키지 다운로드 주소"에 있는 `host:port` (대소문자·끝 점·IPv6 괄호는 따지지 않음) |
 | `400 address_not_allowed` | 메타데이터·loopback·link-local·multicast·예약·미지정·설치 자체 주소 또는 공개/사설 혼재 |
 | `400 private_address_unacknowledged` | 사설 주소를 `"acknowledge_private": true` 없이 요청함 |
 | `404 agent_not_found` | 이 워크스페이스에 없는 `agent_id` |

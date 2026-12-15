@@ -1,10 +1,13 @@
 import { expect, test } from "bun:test";
 import {
   type InstallationConfigEntries,
-  type Principal,
   scopesForRole,
 } from "@werft-ai/contracts";
-import { callerFor, createAuthorizationPolicy } from "@werft-ai/platform";
+import {
+  callerFor,
+  createAuthorizationPolicy,
+  SessionServiceError,
+} from "@werft-ai/platform";
 import type { InstallationConfigSource } from "../wiring/installation-config.ts";
 import type { CheckpointStorageConfig } from "./checkpoints.ts";
 import {
@@ -16,6 +19,36 @@ const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
 
 const storage = (protection: "locked" | "unversioned") =>
   ({ protection }) as CheckpointStorageConfig;
+
+/** A view holding only the package download hosts, saved as given. */
+const viewWith = (redirectHosts: string[]) =>
+  ({
+    packages_redirect_hosts: {
+      value: redirectHosts,
+      default: [],
+      saved: redirectHosts.length > 0,
+      blocked: false,
+    },
+  }) as unknown as InstallationConfigEntries;
+
+const authorization = () =>
+  createAuthorizationPolicy({
+    agents: { agentOf: async () => null, isAdmin: async () => false },
+    decisions: { record: async () => {} },
+  });
+
+const signInAdmin = () =>
+  callerFor(
+    {
+      kind: "user",
+      id: "019a0000-0000-7000-8000-0000000000c1",
+      workspace_id: WORKSPACE,
+      role: "admin",
+      scopes: [...scopesForRole("admin")],
+    },
+    { kind: "web" },
+    crypto.randomUUID(),
+  );
 
 test("archiving is available only where the object store holds versions", () => {
   expect(sessionArchiveStatusOf("disabled")).toEqual({
@@ -39,25 +72,16 @@ test("both the read and the save answer whether this deployment can archive, and
     reportedAt: new Date("2026-12-08T03:00:00.000Z"),
   };
   const admin = createInstallationConfigAdmin({
-    authorization: createAuthorizationPolicy({
-      agents: { agentOf: async () => null, isAdmin: async () => false },
-      decisions: { record: async () => {} },
-    }),
+    authorization: authorization(),
     source: {
-      view: async () => ({}) as InstallationConfigEntries,
+      view: async () => viewWith([]),
     } as InstallationConfigSource,
     store: { setValues: async () => ({ changed: true }) },
     sessionArchive: status,
     runtimeReport: async () => report,
+    allowedAddresses: async () => [],
   });
-  const principal: Principal = {
-    kind: "user",
-    id: "019a0000-0000-7000-8000-0000000000c1",
-    workspace_id: WORKSPACE,
-    role: "admin",
-    scopes: [...scopesForRole("admin")],
-  };
-  const owner = callerFor(principal, { kind: "web" }, crypto.randomUUID());
+  const owner = signInAdmin();
   const read = await admin.read(owner);
   expect(read.session_archive).toEqual(status);
   expect(read.conversation_turns_at_once).toBe(30);
@@ -73,12 +97,9 @@ test("both the read and the save answer whether this deployment can archive, and
 test("a member who saves installation settings is refused and nothing is stored or receipted", async () => {
   const saves: unknown[] = [];
   const admin = createInstallationConfigAdmin({
-    authorization: createAuthorizationPolicy({
-      agents: { agentOf: async () => null, isAdmin: async () => false },
-      decisions: { record: async () => {} },
-    }),
+    authorization: authorization(),
     source: {
-      view: async () => ({}) as InstallationConfigEntries,
+      view: async () => viewWith([]),
     } as InstallationConfigSource,
     store: {
       setValues: async (input) => {
@@ -88,6 +109,7 @@ test("a member who saves installation settings is refused and nothing is stored 
     },
     sessionArchive: { available: true, reason: null },
     runtimeReport: async () => null,
+    allowedAddresses: async () => [],
   });
   const member = callerFor(
     {
@@ -104,4 +126,98 @@ test("a member who saves installation settings is refused and nothing is stored 
     admin.change(member, { session_cleanup_after_days: 30 }),
   ).rejects.toMatchObject({ code: "FORBIDDEN" });
   expect(saves).toEqual([]);
+});
+
+/** An admin over a saved redirect list and every workspace's allowed addresses. */
+function overlapAdmin(saved: string[]) {
+  const saves: unknown[] = [];
+  const admin = createInstallationConfigAdmin({
+    authorization: authorization(),
+    source: {
+      view: async () => viewWith(saved),
+    } as InstallationConfigSource,
+    store: {
+      setValues: async (input) => {
+        saves.push(input.values);
+        return { changed: true };
+      },
+    },
+    sessionArchive: { available: true, reason: null },
+    runtimeReport: async () => null,
+    allowedAddresses: async () => [
+      { host: "cdn.example.test", port: 443 },
+      { host: "fd00::15", port: 8443 },
+    ],
+  });
+  return { admin, saves };
+}
+
+async function refusalOf(run: Promise<unknown>) {
+  try {
+    await run;
+  } catch (error) {
+    if (!(error instanceof SessionServiceError)) throw error;
+    return { code: error.code, details: error.details };
+  }
+  throw new Error("not refused");
+}
+
+test("[보안] package download hosts a workspace also allows directly are refused, each named, and nothing is stored", async () => {
+  const { admin, saves } = overlapAdmin([]);
+  expect(
+    await refusalOf(
+      admin.change(signInAdmin(), {
+        packages_redirect_hosts: [
+          "CDN.example.test:443",
+          "free.example.test:443",
+          "[FD00::15]:8443",
+        ],
+        session_archive_dry_run: false,
+      }),
+    ),
+  ).toEqual({
+    code: "BAD_REQUEST",
+    details: {
+      reason_code: "allowed_address_overlap",
+      issues: [
+        {
+          path: "packages_redirect_hosts",
+          message:
+            "Package download hosts that a workspace also allows its agents to reach directly: CDN.example.test:443, [FD00::15]:8443. Remove them there, or leave them off this list",
+        },
+      ],
+      hosts: ["CDN.example.test:443", "[FD00::15]:8443"],
+    },
+  });
+  expect(saves).toEqual([]);
+});
+
+test("the same hosts at another port, or names beside them, are saved", async () => {
+  const { admin, saves } = overlapAdmin([]);
+  const hosts = [
+    "cdn.example.test:444",
+    "a.cdn.example.test:443",
+    "example.test:443",
+    "[fd00::15]:443",
+  ];
+  const answer = await admin.change(signInAdmin(), {
+    packages_redirect_hosts: hosts,
+  });
+  expect(saves).toEqual([{ packages_redirect_hosts: hosts }]);
+  expect(answer.packages_redirect_overlaps).toEqual([]);
+});
+
+test("a list saved before the overlap was refused stays: other settings still save, and the read and the save name what overlaps", async () => {
+  const { admin, saves } = overlapAdmin([
+    "cdn.example.test:443",
+    "free.example.test:443",
+  ]);
+  expect((await admin.read(signInAdmin())).packages_redirect_overlaps).toEqual([
+    "cdn.example.test:443",
+  ]);
+  const answer = await admin.change(signInAdmin(), {
+    session_archive_dry_run: false,
+  });
+  expect(saves).toEqual([{ session_archive_dry_run: false }]);
+  expect(answer.packages_redirect_overlaps).toEqual(["cdn.example.test:443"]);
 });

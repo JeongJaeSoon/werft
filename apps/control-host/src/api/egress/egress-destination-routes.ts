@@ -35,6 +35,8 @@ export function egressDestinationRoutes(deps: {
   authorization: AuthorizationPolicy;
   network: EgressDestinationNetworkCheck;
   listed: WorkspaceMcpHosts | null;
+  /** The installation's package download hosts, never an allowed address. */
+  redirectHosts: () => Promise<readonly string[]>;
   /**
    * Its collector's host is never an allowed address; none with tracing off.
    * Left out, this process's own `OTEL_*` settings, which server startup has
@@ -52,6 +54,7 @@ export function egressDestinationRoutes(deps: {
     network: deps.network,
     credentialRoute: credential.route,
     credentialHosts: credential.hosts,
+    redirectHosts: deps.redirectHosts,
     resolve: async (host) =>
       (await freshLookup(host)).map((answer) => answer.address),
     collectorHost:
