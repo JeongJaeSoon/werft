@@ -9,7 +9,10 @@ import {
   carryInstallationConfig,
   createInstallationConfigSource,
 } from "./installation-config.ts";
-import { carryEgressAllowlist } from "./installation-config-carry.ts";
+import {
+  carryEgressAllowlist,
+  carrySnapshotRates,
+} from "./installation-config-carry.ts";
 
 function memoryStore(initial: Record<string, unknown> = {}) {
   const saved: Record<string, unknown> = { ...initial };
@@ -1131,5 +1134,40 @@ describe("createInstallationConfigSource", () => {
     });
     expect((await source.view()).pending_request_ttl_sec.value).toBe(300);
     expect(await source.get("pending_request_ttl_sec")).toBe(300);
+  });
+});
+
+describe("carrySnapshotRates", () => {
+  test("a carry says what it carried and, by count alone, what it left out", async () => {
+    expect(
+      await carrySnapshotRates(async () => ({
+        outcome: "carried",
+        connections: 2,
+        models: 5,
+        notCarried: 3,
+        unlinked: 7,
+      })),
+    ).toEqual([
+      "The LiteLLM snapshot's rates were carried into the operator's rates of 5 models on 2 connections; the next release no longer has the snapshot",
+      "3 models the LiteLLM snapshot prices by prompt length were not carried; set their rates in the console before the next release, or their calls are refused on a public endpoint and cost nothing inside the operator's network",
+      "7 calls the LiteLLM snapshot priced name no connection or no model asked for, and were not read for names to carry",
+    ]);
+  });
+
+  test("nothing left out says nothing of it, and a carry done before says nothing at all", async () => {
+    expect(
+      await carrySnapshotRates(async () => ({
+        outcome: "carried",
+        connections: 0,
+        models: 0,
+        notCarried: 0,
+        unlinked: 0,
+      })),
+    ).toEqual([
+      "The LiteLLM snapshot's rates were carried into the operator's rates of 0 models on 0 connections; the next release no longer has the snapshot",
+    ]);
+    expect(
+      await carrySnapshotRates(async () => ({ outcome: "already_carried" })),
+    ).toEqual([]);
   });
 });

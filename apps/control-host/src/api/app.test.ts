@@ -656,6 +656,7 @@ describe("API authentication", () => {
         path: "/v1",
         cause,
         sqlstate,
+        line_rank: null,
         pool_waiting: 3,
         pool_total: 8,
         pool_idle: 0,
