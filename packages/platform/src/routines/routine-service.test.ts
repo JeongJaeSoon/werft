@@ -140,6 +140,7 @@ function world(allowed: readonly string[], routines: RoutineRecord[] = []) {
     remove: unused,
     attachRunSession: unused,
     finishRun: unused,
+    runBudgetRefused: unused,
     skipRun: unused,
     runs: unused,
     find: async (workspaceId, id) =>
@@ -499,6 +500,42 @@ describe("stopping, turning on again and deleting", () => {
       Array(8).fill("NOT_FOUND"),
     );
     expect([asked, moves]).toEqual([[], []]);
+  });
+
+  test("a paused routine shows no next run time, though it keeps one; one that is on shows its own", async () => {
+    const next = NOW + 3_600_000;
+    const paused = routine({
+      state: "paused",
+      pausedReason: "misses",
+      nextRunAt: next,
+    });
+    const on = routine({ nextRunAt: next });
+    const { service } = world(
+      [readAgent(READER), startIn(BINDING, READER)],
+      [paused, on],
+    );
+    const shown = async (id: string) =>
+      (await service.get(person(READER), id, { limit: 50 })).routine
+        .next_run_at;
+    expect([await shown(paused.id), await shown(on.id)]).toEqual([
+      null,
+      new Date(next).toISOString(),
+    ]);
+    expect(
+      (await service.list(person(READER), AGENT)).items.map((r) => [
+        r.state,
+        r.next_run_at,
+      ]),
+    ).toEqual([
+      ["paused", null],
+      ["on", new Date(next).toISOString()],
+    ]);
+    // Stopping answers the routine as it now is.
+    expect((await service.pause(person(READER), on.id)).routine).toMatchObject({
+      state: "paused",
+      next_run_at: null,
+    });
+    expect(paused.nextRunAt).toBe(next);
   });
 });
 

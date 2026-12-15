@@ -67,7 +67,10 @@ export type RoutineRunRecord = {
   routineId: string;
   scheduledAt: number;
   state: RoutineRunState;
-  /** Set exactly when `skipped`. */
+  /**
+   * Why the time did not run through: set on every `skipped` run and on a
+   * `failed` one, but for a run failed before reasons were kept.
+   */
   reason: RoutineSkipReason | null;
   /** Scheduled times a `server_down` record covers; 0 on every other row. */
   missedCount: number;
@@ -228,13 +231,20 @@ export interface RoutineStore {
     session: RoutineRunSession,
   ): Promise<RoutineRunRecord>;
   /**
-   * `open` to `ended`, which clears the misses in a row, or to `failed`,
-   * which adds one.
+   * `open` to `ended`, which clears the misses in a row, or to `failed` for
+   * `reason`, which adds one.
    */
+  finishRun(runId: string, state: "ended"): Promise<RoutineRunRecord>;
   finishRun(
     runId: string,
-    state: "ended" | "failed",
+    state: "failed",
+    reason: RoutineSkipReason,
   ): Promise<RoutineRunRecord>;
+  /**
+   * Whether a budget refused a model call of a turn the run's routine asked
+   * for in the run's session: a budget account or a limit of the session.
+   */
+  runBudgetRefused(run: RoutineRunRecord): Promise<boolean>;
   /**
    * `open` to `skipped` as one time the server was down (`server_down`):
    * the misses in a row stay as they are.

@@ -130,7 +130,7 @@ curl -sS "$API/v1/sessions/$NOREPO" -H "Authorization: Bearer $KEY" | jq -c '{re
 
 ## プレビュー
 
-エージェント管理者は、公開前に `"preview": true` でプレビューセッションを開いて単独で動作確認できる（[公開する前に試す](/agents/create#公開する前に試す)）。
+エージェント管理者は、公開前に `"preview": true` でプレビューセッションを開いて単独で動作確認できる（[公開する前にテストする](/agents/create#公開する前に試す)）。
 
 - **指定リリースに固定**: 一度も有効化していないリリースでも開始でき、通常セッションと違って有効なリリースが切り替わってもターン境界で追従しない。
 - **Web ログイン中の管理者専用**: API キーや Slack から送ると `400 BAD_REQUEST`（`reason_code: preview_web_only`）になる。エージェント外の呼び出し元には `404`、閲覧のみの権限者には `403 FORBIDDEN`（`reason_code: role`）が返る。

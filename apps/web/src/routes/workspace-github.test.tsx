@@ -567,7 +567,7 @@ describe("GitHub 연결 › App 연결 해제", () => {
     });
     expect(
       await within(dialog).findByText(
-        /고정된 저장소 3개, 활성 릴리스에서 쓰는 에이전트 적어도 2개, 끝나지 않은 세션 1개.*새로 GitHub 계정을 연결할 수 없게.*다시 더하면 이 고정이 되살아납니다/,
+        /고정된 저장소 3개, 지금 설정에서 쓰는 에이전트 적어도 2개, 끝나지 않은 세션 1개.*새로 GitHub 계정을 연결할 수 없게.*다시 더하면 이 고정이 되살아납니다/,
       ),
     ).toBeDefined();
     await user.click(within(dialog).getByRole("button", { name: "연결 해제" }));

@@ -174,6 +174,7 @@ export type RoutinePassDeps = {
     | "joinedSession"
     | "attachRunSession"
     | "finishRun"
+    | "runBudgetRefused"
     | "skipRun"
   >;
   /** Why no run of the routine may open now, or where one opens. */
@@ -293,13 +294,19 @@ export async function runRoutinePass(
     ended: 0,
     failed: 0,
   };
-  const fail = async (run: RoutineRunRecord, reason: string) => {
-    await deps.store.finishRun(run.id, "failed");
+  // `why` is logged; the run keeps `reason`, a value its API answers with.
+  const fail = async (
+    run: RoutineRunRecord,
+    why: string,
+    reason: RoutineSkipReason = "failed",
+  ) => {
+    await deps.store.finishRun(run.id, "failed", reason);
     result.failed += 1;
     deps.logger.info("Routine run failed", {
       routine_id: run.routineId,
       run_id: run.id,
-      reason,
+      reason: why,
+      run_reason: reason,
     });
   };
 
@@ -333,11 +340,11 @@ export async function runRoutinePass(
   const start = async (open: OpenRoutineRun) => {
     const { routine, run } = open;
     // A try still waiting in its line leaves it with the run.
-    const failOpen = async (reason: string) => {
+    const failOpen = async (why: string, reason?: RoutineSkipReason) => {
       const last = await deps.turns.latest(run.id);
       if (last?.state === "running")
         await deps.turns.close(last.turnId, "stale");
-      return fail(run, reason);
+      return fail(run, why, reason);
     };
     // Stopped or deleted since the run opened: its session would be refused.
     if (routine.state !== "on") return failOpen(`routine_${routine.state}`);
@@ -345,7 +352,7 @@ export async function runRoutinePass(
     // A Slack that may answer later is asked again by the next pass: a
     // failed run would count against the routine.
     if (read.block === "membership_unconfirmed") return;
-    if (read.block !== null) return failOpen(read.block);
+    if (read.block !== null) return failOpen(read.block, read.block);
     const { place } = read;
     const notice = await deps.notice(open, place);
     if (notice === "pending") return;
@@ -545,7 +552,11 @@ export async function runRoutinePass(
       }
       if (link !== null) await deps.dropUnopenedLink(link);
       await deps.turns.settle(turnId, "refused");
-      return fail(run, error.code);
+      return fail(
+        run,
+        error.code,
+        error.code === "BUDGET_EXCEEDED" ? "budget_refused" : "failed",
+      );
     }
     await deps.turns.settle(
       turnId,
@@ -580,7 +591,15 @@ export async function runRoutinePass(
         }
         const end = routineRunEnd(open.turns);
         if (end === "open") continue;
-        await deps.store.finishRun(run.id, end);
+        if (end === "ended") await deps.store.finishRun(run.id, "ended");
+        else {
+          const budget = await deps.store.runBudgetRefused(run);
+          await deps.store.finishRun(
+            run.id,
+            "failed",
+            budget ? "budget_refused" : "failed",
+          );
+        }
         result[end] += 1;
       } catch (error) {
         // The run stays open for a pass that can read the settings.
