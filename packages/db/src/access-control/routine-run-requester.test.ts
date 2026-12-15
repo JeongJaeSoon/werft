@@ -237,6 +237,7 @@ describe("the session write's requester, for a routine's run", () => {
       ],
       ["also names an allowed bot", () => ({ slackBotUserId: "U0BOT" })],
       ["names no agent", () => ({ agentId: null })],
+      ["names no workspace", () => ({ workspaceId: null })],
       [
         "comes in as no installation",
         (s) => ({ principal: { kind: "user", id: s.userId } }),
