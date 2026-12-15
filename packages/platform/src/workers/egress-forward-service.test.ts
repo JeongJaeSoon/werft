@@ -582,6 +582,8 @@ describe("the mark of a listed destination asked about without a token", () => {
     const one = boundAttempt(true);
     const order: string[] = [];
     const { markAt, asked, marks } = byAddress([one], async () => {
+      // Written a while after it was asked for.
+      await new Promise((resolve) => setTimeout(resolve, 10));
       order.push("marked");
       return "marked";
     });
