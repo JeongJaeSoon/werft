@@ -3,6 +3,7 @@ import {
   KILL_RECEIPT_OPERATIONS,
   TURN_WORKER_GONE_REASON,
 } from "@werft-ai/contracts";
+import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type ConfirmExecutionGoneInput,
   type ConfirmExecutionGoneResult,
@@ -76,6 +77,10 @@ import {
   resumeLaunchesSpent,
 } from "./resume-control.ts";
 import { recordStatus } from "./session-events.ts";
+import {
+  refuseWithoutSources,
+  type SessionSourceParticipation,
+} from "./source-participation.ts";
 import {
   openTurnInterruptAsked,
   settleTurnInterrupts,
@@ -453,6 +458,55 @@ export async function failLostWorkerTurns(
     }
   }
   return { turns, end, retry, passedOver };
+}
+
+/**
+ * Refuses the exit path, before any statement, without the surface's part in
+ * sources or the routines' part in judging a cut-off turn's requester.
+ */
+export function refuseExitWithoutSources(
+  sources: Partial<SessionSourceParticipation> & {
+    place?: unknown;
+    routineOn?: unknown;
+  },
+): void {
+  refuseWithoutSources(sources, [
+    "lockedDeletedSource",
+    "inputReadable",
+    "continuedSources",
+  ]);
+  // Without it a turn's memory access could not be judged on its place.
+  if (typeof sources.place !== "function") {
+    throw new Error("the session runtime needs its surface's part in sources");
+  }
+  // Without it a cut-off turn of a routine's could run after the routine stopped.
+  if (typeof sources.routineOn !== "function") {
+    throw new Error("the session runtime needs the routines' part in sources");
+  }
+}
+
+/**
+ * One line per cut-off turn failLostWorkerTurns did not run again, to count
+ * them by reason; once its transaction has committed.
+ */
+export function logCutTurnsPassedOver(
+  logger: Pick<StructuredLogger, "info"> | undefined,
+  passedOver:
+    | {
+        sessionId: string;
+        turns: readonly { turnSequence: number; reason: CutTurnPassedOver }[];
+      }
+    | undefined,
+): void {
+  if (passedOver === undefined) return;
+  for (const turn of passedOver.turns) {
+    logger?.info("Cut-off turn not run again", {
+      event: "turn.cut_retry_passed_over",
+      session_id: passedOver.sessionId,
+      turn_id: String(turn.turnSequence),
+      reason: turn.reason,
+    });
+  }
 }
 
 /**

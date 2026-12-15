@@ -195,10 +195,7 @@ import {
   type InputSources,
   recordCutOff,
 } from "./cut-off-input.ts";
-import {
-  type CutTurnRequesterParticipation,
-  logCutTurnsPassedOver,
-} from "./cut-turn-retry.ts";
+import type { CutTurnRequesterParticipation } from "./cut-turn-retry.ts";
 import { drainBlocker, drainOf, openDrainReceipt } from "./drain.ts";
 import { egressReportCredentials } from "./egress-forward.ts";
 import {
@@ -215,11 +212,13 @@ import {
   judgeExitSettlement,
   lockLaunchForExit,
   lockSessionForExit,
+  logCutTurnsPassedOver,
   markUnresolvedReceipts,
   markUnresolvedTurns,
   observeExecutionTerminated,
   raiseExitContextGap,
   recordExitStatus,
+  refuseExitWithoutSources,
   releaseLaunchSlot,
   revokeCredentials,
   settleCloseReceipts,
@@ -272,7 +271,6 @@ import {
   streamClock,
 } from "./session-events.ts";
 import { sessionRepositoryOf } from "./session-repository.ts";
-import { refuseWithoutSources } from "./source-participation.ts";
 import { RAN_TURN_STATUSES } from "./status-sets.ts";
 import { pauseForTokensIfDue } from "./token-pause.ts";
 import { insertToolCallAudits } from "./tool-call-audit.ts";
@@ -2131,10 +2129,7 @@ function authorizeEgressLocked(
   });
 }
 
-/**
- * The surface's part a worker's side of a session reads sources through,
- * and the routines' part in judging a cut-off turn's requester.
- */
+/** The surface's and the routines' parts a worker's side of a session reads through. */
 export type WorkerSources = InputSources &
   ContinuationSources &
   Pick<SessionPlaceParticipation, "place"> &
@@ -3900,28 +3895,11 @@ export function confirmExecutionGone(
   sources: WorkerSources,
   options: { logger?: StructuredLogger } = {},
 ): (input: ConfirmExecutionGoneInput) => Promise<ConfirmExecutionGoneResult> {
-  refuseWithoutSources(sources, [
-    "lockedDeletedSource",
-    "inputReadable",
-    "continuedSources",
-  ]);
-  // Without it a turn's memory access could not be judged on its place.
-  if (typeof sources.place !== "function") {
-    throw new Error("the session runtime needs its surface's part in sources");
-  }
-  // Without it a cut-off turn of a routine's could run after the routine stopped.
-  if (typeof sources.routineOn !== "function") {
-    throw new Error("the session runtime needs the routines' part in sources");
-  }
+  refuseExitWithoutSources(sources);
   return (input) => {
     const { executionId, now } = input;
     const controlResults: ControlResultEvent[] = [];
-    let passedOver:
-      | {
-          sessionId: string;
-          turns: Awaited<ReturnType<typeof failLostWorkerTurns>>["passedOver"];
-        }
-      | undefined;
+    let passedOver: Parameters<typeof logCutTurnsPassedOver>[1];
     const transaction = db.transaction(async (tx) => {
       // Every path takes its locks in the same order — launch, session,
       // attempt, execution — so a heartbeat and an exit observation that
@@ -4017,13 +3995,7 @@ export function confirmExecutionGone(
       for (const controlResult of controlResults) {
         logControlResult(options.logger, controlResult);
       }
-      if (passedOver !== undefined) {
-        logCutTurnsPassedOver(
-          options.logger,
-          passedOver.sessionId,
-          passedOver.turns,
-        );
-      }
+      logCutTurnsPassedOver(options.logger, passedOver);
       return result;
     });
   };

@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import type { PostSessionMessageResponse } from "@werft-ai/contracts";
-import type { StructuredLogger } from "@werft-ai/observability";
 import { launchRetryDelayMs, payloadHash } from "@werft-ai/platform";
 import { and, arrayContains, eq, gt, isNull, max, ne, sql } from "drizzle-orm";
 import { findIdempotent, type IdempotencyScope } from "../control-shared.ts";
@@ -205,22 +204,6 @@ export async function retryCutTurn(
     .set({ restoreRetryAt: fromDbNow(launchRetryDelayMs(runs)) })
     .where(eq(sessions.id, session.id));
   return { retry: "again", passedOver: null };
-}
-
-/** One line per cut-off turn not run again, to count them by reason. */
-export function logCutTurnsPassedOver(
-  logger: Pick<StructuredLogger, "info"> | undefined,
-  sessionId: string,
-  passedOver: readonly { turnSequence: number; reason: CutTurnPassedOver }[],
-): void {
-  for (const turn of passedOver) {
-    logger?.info("Cut-off turn not run again", {
-      event: "turn.cut_retry_passed_over",
-      session_id: sessionId,
-      turn_id: String(turn.turnSequence),
-      reason: turn.reason,
-    });
-  }
 }
 
 /** The checks of retryCutTurn in order, each read only after those before it pass. */
