@@ -1,0 +1,89 @@
+import { z } from "zod";
+import {
+  agentIdSchema,
+  pageSchema,
+  paginationQuerySchema,
+  receiptIdSchema,
+  userIdSchema,
+} from "../shared/ids.ts";
+import { timestampSchema } from "../shared/index.ts";
+import { conversationTurnIdSchema } from "../worker-protocol/conversation-runtime.ts";
+import {
+  FOLLOW_UP_END_REASON_VALUES,
+  FOLLOW_UP_STATE_VALUES,
+} from "./follow-ups.ts";
+
+// An agent's follow-ups as the console reads and cancels them. A follow-up's
+// note is the agent's own words, kept only while it is pending.
+
+export const followUpIdSchema = z.uuid();
+
+/** Which follow-ups a list holds: those still pending, or those ended. */
+export const FOLLOW_UP_LIST_STATE_VALUES = ["pending", "ended"] as const;
+
+export const followUpItemSchema = z
+  .object({
+    id: followUpIdSchema,
+    state: z.enum(FOLLOW_UP_STATE_VALUES),
+    /** Why a `cancelled` or `dropped` one ended; null for any other. */
+    end_reason: z.enum(FOLLOW_UP_END_REASON_VALUES).nullable(),
+    due_at: timestampSchema,
+    created_at: timestampSchema,
+    ended_at: timestampSchema.nullable(),
+    /** The person who asked first; only a Werft user is named. */
+    asked_by: z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("user"), user_id: userIdSchema }).strict(),
+      z.object({ kind: z.literal("slack_user") }).strict(),
+    ]),
+    /** Who cancelled it from the console; null for any other end. */
+    ended_by_user_id: userIdSchema.nullable(),
+    /** The turn that set it, and the turn it woke. */
+    armed_turn_id: conversationTurnIdSchema,
+    woken_turn_id: conversationTurnIdSchema.nullable(),
+    slack_thread: z
+      .object({
+        team_id: z.string(),
+        channel_id: z.string(),
+        thread_ts: z.string(),
+        url: z.string().url(),
+      })
+      .strict()
+      .nullable(),
+    /** Null once it ended, or when `withheld`. */
+    note: z.string().nullable(),
+    /** A pending one's note is not this reader's: the channel is its members'. */
+    withheld: z.boolean(),
+  })
+  .strict();
+
+export const listFollowUpsQuerySchema = paginationQuerySchema.extend({
+  state: z.enum(FOLLOW_UP_LIST_STATE_VALUES).optional(),
+});
+
+export const listFollowUpsResponseSchema = pageSchema(followUpItemSchema)
+  .extend({
+    /** The pending follow-ups this reader sees, whatever the page holds. */
+    pending_count: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export const followUpParamsSchema = z.object({
+  id: agentIdSchema,
+  follow_up_id: followUpIdSchema,
+});
+
+export const cancelFollowUpResponseSchema = z
+  .object({
+    follow_up: followUpItemSchema,
+    /** Null when it had ended already: nothing changed. */
+    receipt_id: receiptIdSchema.nullable(),
+  })
+  .strict();
+
+export type FollowUpItem = z.infer<typeof followUpItemSchema>;
+export type FollowUpListState = (typeof FOLLOW_UP_LIST_STATE_VALUES)[number];
+export type ListFollowUpsQuery = z.infer<typeof listFollowUpsQuerySchema>;
+export type ListFollowUpsResponse = z.infer<typeof listFollowUpsResponseSchema>;
+export type CancelFollowUpResponse = z.infer<
+  typeof cancelFollowUpResponseSchema
+>;

@@ -266,6 +266,10 @@ import {
 import {
   executionQueueFlowSchema,
 } from "@werft-ai/contracts/execution-queue";
+import {
+  cancelFollowUpResponseSchema,
+  listFollowUpsResponseSchema,
+} from "@werft-ai/contracts/follow-ups-api";
 import type { ZodType } from "zod";
 
 /**
@@ -483,6 +487,8 @@ export const responseSchemas = {
   "GET /v1/agents/{id}/slack/judgments": getSlackJudgmentsResponseSchema,
   "GET /v1/agents/{id}/conversation-turns": listConversationTurnsResponseSchema,
   "GET /v1/agents/{id}/conversation-turns/{turn_id}": readConversationTurnResponseSchema,
+  "GET /v1/agents/{id}/follow-ups": listFollowUpsResponseSchema,
+  "POST /v1/agents/{id}/follow-ups/{follow_up_id}/cancel": cancelFollowUpResponseSchema,
   "GET /v1/agents/{id}/dm/topics": listDmTopicsResponseSchema,
   "GET /v1/agents/{id}/dm/topics/{topic_id}": readDmTopicResponseSchema,
   "POST /v1/agents/{id}/dm/messages": postDmMessageResponseSchema,

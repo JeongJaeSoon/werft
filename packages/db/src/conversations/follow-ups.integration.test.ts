@@ -107,4 +107,40 @@ integration("follow-ups racing on PostgreSQL", () => {
     expect(cancels.filter((cancel) => cancel !== null)).toHaveLength(1);
     expect(await states(topicId)).toEqual([{ state: "cancelled", count: "1" }]);
   });
+
+  test("people cancelling at once from the console end it once, with one receipt", async () => {
+    const topicId = await followUpThread(db, world, "1700000000.000500");
+    const armed = await createPostgresFollowUpStore(db).armAtomic(
+      followUpArmInput(world, await followUpTurn(db, world, topicId)),
+    );
+    if (armed.outcome !== "armed") throw new Error(armed.outcome);
+    const cancels = await Promise.all(
+      Array.from({ length: CALLS }, () =>
+        createPostgresFollowUpStore(db).cancelAudited(
+          {
+            workspaceId: world.workspaceId,
+            id: armed.followUp.id,
+            userId: null,
+          },
+          {
+            principal: { ownerId: world.workspaceId },
+            receiptId: crypto.randomUUID(),
+          },
+        ),
+      ),
+    );
+    expect(cancels.filter((cancel) => cancel?.receiptId != null)).toHaveLength(
+      1,
+    );
+    expect(cancels.map((cancel) => cancel?.followUp.state)).toEqual(
+      Array(CALLS).fill("cancelled"),
+    );
+    const [receipts] = rowsOf<{ count: string }>(
+      await db.execute(sql`
+        SELECT count(*)::text AS count FROM receipts
+        WHERE operation = 'cancel_follow_up'
+          AND result->>'follow_up_id' = ${armed.followUp.id}`),
+    );
+    expect(receipts).toEqual({ count: "1" });
+  });
 });
