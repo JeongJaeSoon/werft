@@ -53,6 +53,8 @@ export type EgressDestinationStore = {
     | { outcome: "existing"; record: EgressDestinationRecord }
     | { outcome: "actor_inactive" }
     | { outcome: "agent_not_found" }
+    /** A package download host saved since the address was judged. */
+    | { outcome: "packages_redirect_host" }
   >;
   remove(
     input: EgressDestinationChange & { id: EgressDestinationId },
