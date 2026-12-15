@@ -115,6 +115,7 @@ import {
   lockPreviewManager,
   lockRequester,
   lockSessionReach,
+  NO_REQUESTER,
   type Requester,
 } from "../access-control/index.ts";
 import {
@@ -283,15 +284,6 @@ async function recordAcceptance(
  * this can name (a caller assembled without a login) gets none; the input
  * is not refused for it.
  */
-const NO_REQUESTER: Requester = {
-  userId: null,
-  apiKeyId: null,
-  role: null,
-  keyAgentId: null,
-  slackBotUserId: null,
-  routineId: null,
-};
-
 function requesterAuthOf(
   actor: RecordedActor | undefined,
   requester: Requester,
