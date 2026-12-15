@@ -4010,6 +4010,80 @@ function checkWorkerPrePull(): string[] {
 }
 errors.push(...checkWorkerPrePull());
 
+/**
+ * worker.runtimeClassName reaches the scheduler, which names it on the
+ * worker Pods it makes, and nothing else: no Pod the chart renders runs
+ * under it. Unset, the render is what it was before the value existed.
+ */
+function checkWorkerRuntimeClass(): string[] {
+  const found: string[] = [];
+  const fail = (message: string) =>
+    found.push(`worker runtime class: ${message}`);
+  const NAME = "EXECUTION_K8S_WORKER_RUNTIME_CLASS";
+  // Every optional workload on, so a Pod the value must not reach renders.
+  const every = [
+    "-f",
+    ciDigests,
+    ...[
+      "worker.prePull.enabled=true",
+      "slack.enabled=true",
+      "metrics.enabled=true",
+      "conversationRuntime.enabled=true",
+      "checkpointGc.enabled=true",
+      "sessionArchive.enabled=true",
+    ].flatMap((value) => ["--set", value]),
+  ];
+  const text = (args: string[]) => {
+    const { ok, out } = helmTemplate(args);
+    if (!ok) throw new Error(`helm template ${args.join(" ")} failed:\n${out}`);
+    return out;
+  };
+  const off = text(every);
+  if (text([...every, "--set", "worker.runtimeClassName="]) !== off) {
+    fail("an empty value renders other than leaving it unset");
+  }
+  if (off.includes("runtimeClassName") || off.includes(NAME)) {
+    fail("unset, the render still names a runtime class");
+  }
+  const on = text([...every, "--set", "worker.runtimeClassName=gvisor"]);
+  const manifests = (Bun.YAML.parse(on) as (Manifest | null)[]).filter(
+    (doc): doc is Manifest => doc !== null,
+  );
+  const carriers = manifests.flatMap((m) =>
+    [podSpecOf(m) ?? m.spec?.template?.spec]
+      .filter((spec) => spec !== undefined)
+      .flatMap((spec) => [
+        ...("runtimeClassName" in spec
+          ? [`${m.kind}/${m.metadata.name}`]
+          : []),
+        ...[...(spec.initContainers ?? []), ...(spec.containers ?? [])]
+          .filter((c: Container) => c.env?.some((e) => e.name === NAME))
+          .map(
+            (c: { name: string }) => `${m.kind}/${m.metadata.name}/${c.name}`,
+          ),
+      ]),
+  );
+  if (JSON.stringify(carriers) !== '["Deployment/ap-werft-scheduler/scheduler"]') {
+    fail(
+      `set, it reaches ${JSON.stringify(carriers)}, not the scheduler alone`,
+    );
+  }
+  const scheduler = manifests.find(
+    (m) => m.kind === "Deployment" && m.metadata.name === "ap-werft-scheduler",
+  );
+  const value = (
+    scheduler ? (podSpecOf(scheduler).containers[0].env as EnvVar[]) : []
+  ).find((e) => e.name === NAME)?.value;
+  if (value !== "gvisor") fail(`the scheduler is told ${value}, not gvisor`);
+  // The one env entry is the whole difference.
+  const entry = `\n            - name: ${NAME}\n              value: "gvisor"`;
+  if (!on.includes(entry) || on.replace(entry, "") !== off) {
+    fail("set, the render differs by more than the scheduler's one entry");
+  }
+  return found;
+}
+errors.push(...checkWorkerRuntimeClass());
+
 const smallNodeExample = join(chart, "values-small-node.example.yaml");
 
 /** NOTES.txt, which `helm template` leaves out; a client dry run needs no cluster. */
@@ -4373,5 +4447,5 @@ if (errors.length > 0) {
   process.exit(1);
 }
 console.log(
-  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, worker memory sizing (NOTES, small-node example, node reader off and on); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples`,
+  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class unset and set (scheduler alone), worker memory sizing (NOTES, small-node example, node reader off and on); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples`,
 );

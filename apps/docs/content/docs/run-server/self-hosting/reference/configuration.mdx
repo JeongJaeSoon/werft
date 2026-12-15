@@ -194,6 +194,7 @@ scheduler·reconciler·slack 루프의 주기와 기한은 코드에 고정된�
 | `EXECUTION_K8S_IMAGE_PULL_SECRETS` | 없음 | 쉼표 구분 imagePullSecrets 이름 |
 | `EXECUTION_K8S_WORKER_NODE_SELECTOR` | 없음 | JSON object 형식 nodeSelector |
 | `EXECUTION_K8S_WORKER_TOLERATIONS` | 없음 | JSON array 형식 tolerations |
+| `EXECUTION_K8S_WORKER_RUNTIME_CLASS` | 없음 | worker Pod `runtimeClassName`(values `worker.runtimeClassName`, [더 강한 격리](/run-server/self-hosting/kubernetes#더-강한-격리gvisor-선택)) |
 | `EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB` | `1024` | worker ephemeral-storage requests·limits(MiB) |
 | `EXECUTION_WORKSPACE_ENFORCED_BY_STORAGE` | `false` | `true`·`false`만 허용; 저장소 하드 강제 운영자 선언([저장소](/run-server/self-hosting/reference/storage)) |
 | `SCHEDULER_NODE_CAPACITY_CHECK` | `false` | `true`면 시작 시 worker `2`개 미만 노드 경고([용량 계획](/run-server/self-hosting/capacity#설치-때-노드-크기-경고선택)) |
