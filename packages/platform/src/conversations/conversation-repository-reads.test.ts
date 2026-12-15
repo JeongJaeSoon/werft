@@ -104,6 +104,8 @@ function setup(
     gate: null as Error | null,
     granted: true,
     permissions: null as GitHubPermissions | null,
+    // One kind's token, where it differs from the rest.
+    kindPermissions: {} as Record<string, GitHubPermissions>,
     private: false,
     trees: new Map<string, { entries: GitTreeEntry[]; truncated: boolean }>([
       [root, { entries: [src, blob("README.md")], truncated: false }],
@@ -213,7 +215,11 @@ function setup(
         if (!state.granted) return null;
         return {
           repo: { owner: "acme", name: "web" },
-          permissions: state.permissions ?? PERMISSIONS[read.kind] ?? {},
+          permissions:
+            state.kindPermissions[read.kind] ??
+            state.permissions ??
+            PERMISSIONS[read.kind] ??
+            {},
           api: apiFor(read.kind),
         };
       },
@@ -635,6 +641,30 @@ describe("the agent's own turn reads a repository it may read", () => {
       body_lines: [`Authorization: Bearer ${MASKED}`],
     });
   });
+
+  test("secret shapes in a CI run's name are masked, a check's and a workflow's", async () => {
+    const s = setup();
+    s.state.ci = {
+      ...s.state.ci,
+      checkRuns: [
+        { ...s.state.ci.checkRuns[0], name: `deploy Bearer ${secret}` },
+      ],
+      workflowRuns: [
+        { ...s.state.ci.workflowRuns[0], name: `release Bearer ${secret}` },
+      ],
+    } as GitHubCommitCi;
+    const answered = await s.read({
+      tool: "read_ci_status",
+      args: { repository: "web", commit_sha: sha() },
+    });
+    if (answered.outcome !== "read") throw new Error(answered.outcome);
+    expect(answered.text).not.toContain(secret);
+    expect(
+      (JSON.parse(answered.text) as { runs: { name: string }[] }).runs.map(
+        (run) => run.name,
+      ),
+    ).toEqual([`deploy Bearer ${MASKED}`, `release Bearer ${MASKED}`]);
+  });
 });
 
 describe("only the agent's own turn in a channel reads", () => {
@@ -683,6 +713,13 @@ describe("the channel is judged again at every read", () => {
     expect((await s.read(FILE)).outcome).toBe("read");
     expect(s.seen.slackAsks).toEqual([]);
     expect(s.seen.bindingAsks).toBe(1);
+  });
+
+  test("Slack's word from exactly 5 minutes ago still stands: Slack is not asked", async () => {
+    const s = setup();
+    s.state.binding = bound(new Date(NOW - 300_000));
+    expect((await s.read(FILE)).outcome).toBe("read");
+    expect(s.seen.slackAsks).toEqual([]);
   });
 
   test("Slack's word from 5 minutes 1 second ago is asked again, once", async () => {
@@ -795,6 +832,23 @@ describe("the gate decides what the agent may read", () => {
       );
       expect(s.seen.calls).toEqual([]);
     }
+  });
+
+  test("a pull request's CI status with the CI read open but the pull request read refused is that refusal: no head or runs are read, nothing is kept", async () => {
+    const s = setup();
+    s.state.kindPermissions.pull_request = { pull_requests: "write" };
+    expect(
+      await s.read({
+        tool: "read_ci_status",
+        args: { repository: "web", pull_request_number: 7 },
+      }),
+    ).toEqual(refused("github_disabled"));
+    expect(s.seen.grants.map((grant) => grant.kind)).toEqual([
+      "ci_status",
+      "pull_request",
+    ]);
+    expect(s.seen.calls).toEqual(["ci_status:getRepository"]);
+    expect(s.seen.places).toEqual([]);
   });
 
   test("no App for the repository is told as GitHub off", async () => {

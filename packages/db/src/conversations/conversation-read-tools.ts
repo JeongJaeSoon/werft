@@ -303,6 +303,7 @@ export function createPostgresConversationReadToolStore(
       // The tables' checks make the rest of it: a revoked row is not
       // `ready`, a stopped channel is off, a revoked install is not
       // `verified`, and an install's channel has one row that is not revoked.
+      // Heard as a turn is raised: an active agent in a channel not archived.
       const [row] = rowsOf<{
         channel_id: string;
         external_shared: boolean;
@@ -313,12 +314,15 @@ export function createPostgresConversationReadToolStore(
             b.external_shared_at
           FROM surface_bindings b
           JOIN slack_installations i ON i.id = b.installation_id
+          JOIN agents a ON a.id = b.agent_id
+          JOIN conversations c ON c.id = ${turn.conversationId}::uuid
           WHERE b.agent_id = ${turn.agentId}::uuid AND b.surface = 'slack'
             AND b.external_surface_id = ${turn.place.channelId}
             AND b.installation_id = ${turn.installationId}::uuid
             AND b.status = 'ready' AND b.mode = 'on'
             AND b.membership = 'joined'
-            AND i.status = 'verified'`),
+            AND i.status = 'verified'
+            AND a.status = 'active' AND c.channel_state = 'active'`),
       );
       if (row === undefined) return null;
       return {

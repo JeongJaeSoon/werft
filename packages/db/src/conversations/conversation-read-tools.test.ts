@@ -921,6 +921,37 @@ describe("the read tools' store on PostgreSQL", () => {
       expect(await bindingNow()).not.toBeNull();
     });
 
+    test("an agent paused or archived while its turn runs is not bound at the turn's next read (channel_not_bound)", async () => {
+      const turn = await ownTurn();
+      const agentStatus = (status: string) =>
+        db
+          .update(schema.agents)
+          .set({ status })
+          .where(eq(schema.agents.id, agentId));
+      for (const status of ["paused", "archived"]) {
+        await agentStatus(status);
+        expect({ status, bound: await store().channelBinding(turn) }).toEqual({
+          status,
+          bound: null,
+        });
+      }
+      await agentStatus("active");
+      expect(await store().channelBinding(turn)).not.toBeNull();
+    });
+
+    test("a channel archived while the turn runs is not bound at the turn's next read (channel_not_bound)", async () => {
+      const turn = await ownTurn();
+      const channelState = (state: "active" | "archived") =>
+        db
+          .update(conversations)
+          .set({ channelState: state })
+          .where(eq(conversations.id, bound));
+      await channelState("archived");
+      expect(await store().channelBinding(turn)).toBeNull();
+      await channelState("active");
+      expect(await store().channelBinding(turn)).not.toBeNull();
+    });
+
     test("what the channel listens to does not unbind it", async () => {
       for (const listen of ["mention", "off"] as const) {
         await binding({ listen });
