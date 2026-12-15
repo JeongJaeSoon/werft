@@ -218,6 +218,44 @@ describe("the scheduler's queue samples", () => {
     });
   });
 
+  describe("the installation figures read a sample only while it is recent", () => {
+    async function sampledFigures(ago: number) {
+      await awayFromMinuteEdge();
+      await seedSessions(1_001, "idle");
+      await db.insert(executionQueueSamples).values({
+        minute: sql`date_trunc('minute', now()) - make_interval(mins => ${ago})`,
+        sessionsInLine: 0,
+        executionSlotsUsed: 0,
+        executionSlotLimit: 4,
+        sessionsIdle: 1_010,
+        sessionsFailed: 0,
+        sessionsStopped: 0,
+        sessionsTotal: 1_010,
+      });
+      const { sessions: figures } =
+        await createPostgresUsageReader(db).installationUsage(ANY_SPEND);
+      return figures.sampled;
+    }
+
+    test("a sample 4 minutes old is the figure", async () => {
+      expect(await sampledFigures(4)).toEqual({
+        idle: 1_010,
+        failed: 0,
+        stopped: 0,
+        total: 1_010,
+      });
+    });
+
+    test("a sample 6 minutes old reads null, shown as more than 1,000", async () => {
+      expect(await sampledFigures(6)).toEqual({
+        idle: null,
+        failed: null,
+        stopped: null,
+        total: null,
+      });
+    });
+  });
+
   test("reads every minute of the keep, a minute with no sample null", async () => {
     await awayFromMinuteEdge();
     await sampleAt(KEPT_MINUTES + 5, 99);

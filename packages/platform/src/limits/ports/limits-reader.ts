@@ -41,7 +41,7 @@ export type InstallationSessionCounts = {
   counted: Record<PiledSessionFigure, number>;
   /**
    * Each counted to the end at the last minute the scheduler sampled; null
-   * when no sample kept holds it.
+   * when no recent enough sample holds it.
    */
   sampled: Record<PiledSessionFigure, number | null>;
 };

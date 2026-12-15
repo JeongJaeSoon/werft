@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type { ListSessionsQuery, SessionStatus } from "@werft-ai/contracts";
+import {
+  type ListSessionsQuery,
+  SESSION_COUNT_EXACT_UP_TO,
+  type SessionStatus,
+} from "@werft-ai/contracts";
 import {
   createAuthorizationPolicy,
   createSessionService,
@@ -17,10 +21,15 @@ import {
 import * as schema from "./schema.ts";
 import {
   attempts,
+  channelContexts,
+  conversations,
   executions,
   memberships,
+  memberTeamMembers,
+  memberTeams,
   pendingRequests,
   sessionShares,
+  sessionShareTargets,
   sessions,
   turns,
   users,
@@ -288,6 +297,24 @@ describe("session counts read piled-up sessions up to one past 1,000", () => {
     expect(total).toBe(2_002);
   });
 
+  test("the viewer's piled-up count statement limits each branch to one past the figure shown", async () => {
+    const statements: { text: string; params: unknown[] }[] = [];
+    const logged = drizzle(client, {
+      schema,
+      logger: {
+        logQuery: (text, params) => void statements.push({ text, params }),
+      },
+    });
+    await createPostgresSessionReader(logged).countSessions(
+      ws,
+      {},
+      { userId: member, apiKeyId: null, privateChannels: [] },
+    );
+    const piled = statements.find((statement) => /union/i.test(statement.text));
+    expect(piled?.text).toMatch(/limit \$\d+/i);
+    expect(piled?.params).toContain(SESSION_COUNT_EXACT_UP_TO + 1);
+  });
+
   test("running sessions past 1,000 are counted to the end", async () => {
     await seed(1_002, "running");
     await seed(3, "idle");
@@ -302,5 +329,126 @@ describe("session counts read piled-up sessions up to one past 1,000", () => {
     expect((await countFor(member)).counts.idle).toBe(2);
     // Its creator still sees all of them, through the branch of their own.
     expect((await countFor(creator)).counts.idle).toBe(1_001);
+  });
+});
+
+// The piled-up counts read each visibility branch on its own, so a viewer
+// outside the agent's team who reaches a session only by one branch must
+// still count it, and agree with the list.
+describe("session counts reach sessions through each share branch", () => {
+  const ws = randomUUID();
+  const creator = randomUUID();
+  const viewer = randomUUID();
+  const sharedTeam = randomUUID();
+  const channelConversation = randomUUID();
+  const ids = {
+    people: randomUUID(),
+    team: randomUUID(),
+    channel: randomUUID(),
+    hidden: randomUUID(),
+  };
+
+  beforeEach(async () => {
+    await db
+      .insert(workspaces)
+      .values({ id: ws, slug: `ws-${ws.slice(0, 8)}`, name: "ws" });
+    for (const id of [creator, viewer]) {
+      await db.insert(users).values({
+        id,
+        email: `${id}@example.invalid`,
+        passwordHash: "argon2id$placeholder",
+        displayName: "person",
+      });
+      await db
+        .insert(memberships)
+        .values({ workspaceId: ws, userId: id, role: "member" });
+    }
+    // The agent's managing team is the fixture team, which the viewer is not in.
+    const release = await makeFixtureRelease(db, { workspaceId: ws });
+    await db
+      .insert(memberTeams)
+      .values({ id: sharedTeam, workspaceId: ws, name: "shared" });
+    await db.insert(memberTeamMembers).values({
+      id: randomUUID(),
+      workspaceId: ws,
+      teamId: sharedTeam,
+      userId: viewer,
+    });
+    await db.insert(channelContexts).values({
+      id: randomUUID(),
+      workspaceId: ws,
+      teamId: "T0COUNT",
+      channelId: "C0COUNT",
+    });
+    const [agent] = await db
+      .select({ agentId: schema.agentReleases.agentId })
+      .from(schema.agentReleases);
+    await db.insert(conversations).values({
+      id: channelConversation,
+      workspaceId: ws,
+      agentId: agent?.agentId ?? "",
+      kind: "channel",
+      teamId: "T0COUNT",
+      channelId: "C0COUNT",
+    });
+    const stored = [
+      [ids.people, null, "people"],
+      [ids.team, null, "team"],
+      [ids.channel, channelConversation, "private_channel"],
+      [ids.hidden, null, "private"],
+    ] as const;
+    await db.insert(sessions).values(
+      stored.map(([id, parentConversationId]) => ({
+        id,
+        ownerId: ws,
+        workspaceId: ws,
+        repoUrl: "https://example.invalid/repo.git",
+        branch: "main",
+        createdByUserId: creator,
+        agentReleaseId: release,
+        ...sessionPinColumns(),
+        status: "failed" as const,
+        parentConversationId,
+      })),
+    );
+    await db.insert(sessionShares).values(
+      stored.map(([sessionId, , scope]) => ({
+        sessionId,
+        ownerId: ws,
+        workspaceId: ws,
+        scope,
+      })),
+    );
+    await db.insert(sessionShareTargets).values([
+      {
+        id: randomUUID(),
+        workspaceId: ws,
+        sessionId: ids.people,
+        userId: viewer,
+      },
+      {
+        id: randomUUID(),
+        workspaceId: ws,
+        sessionId: ids.team,
+        teamId: sharedTeam,
+      },
+    ]);
+  });
+
+  test("a viewer outside the agent's team counts sessions shared to them, to their team and to their private channel, as the list shows", async () => {
+    const as = {
+      userId: viewer,
+      apiKeyId: null,
+      privateChannels: [channelConversation],
+    };
+    const reader = createPostgresSessionReader(db);
+    const listed = (await reader.listSessions(ws, { limit: 100 }, as)).items
+      .map((item) => item.id)
+      .sort();
+    expect(listed).toEqual([ids.people, ids.team, ids.channel].sort());
+
+    const { counts, total } = await reader.countSessions(ws, {}, as);
+    expect(counts.failed).toBe(3);
+    expect(total).toBe(3);
   });
 });

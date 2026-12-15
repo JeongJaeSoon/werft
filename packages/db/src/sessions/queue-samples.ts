@@ -27,6 +27,13 @@ import { publicStatusOfSessionIs } from "./pending-status.ts";
 export const QUEUE_SAMPLE_KEEP_HOURS = 24;
 
 /**
+ * How old a sample of the session figures may be and still be read as one:
+ * past it the figure reads null, shown as more than SESSION_COUNT_EXACT_UP_TO,
+ * rather than a count the scheduler stopped refreshing.
+ */
+export const SESSION_FIGURE_SAMPLE_MAX_AGE_MINUTES = 5;
+
+/**
  * Samples past their keep that one pass deletes. A backlog (the scheduler
  * stopped for a while, then came back) goes over several passes rather than
  * in one statement.
@@ -85,7 +92,7 @@ export function installationSessionCounts(db: Database) {
     sessionsSampled: piledColumns((figure) =>
       sql<
         number | null
-      >`(SELECT ${SAMPLED[figure]} FROM ${executionQueueSamples} WHERE ${SAMPLED[figure]} IS NOT NULL ORDER BY ${executionQueueSamples.minute} DESC LIMIT 1)`.mapWith(
+      >`(SELECT ${SAMPLED[figure]} FROM ${executionQueueSamples} WHERE ${SAMPLED[figure]} IS NOT NULL AND ${executionQueueSamples.minute} >= now() - make_interval(mins => ${SESSION_FIGURE_SAMPLE_MAX_AGE_MINUTES}) ORDER BY ${executionQueueSamples.minute} DESC LIMIT 1)`.mapWith(
         Number,
       ),
     ),
