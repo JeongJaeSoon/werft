@@ -117,7 +117,10 @@ describe("the tiered table's lookup", () => {
     const one = FIXTURE["acme/past-1"] as TieredCard;
     const refused: TieredCard[] = [
       // A tier cheaper than the base.
-      { ...one, tiers: [{ ...(one.tiers[0] as never), input: 0.5 }] },
+      {
+        ...one,
+        tiers: [{ boundary: 1000, inclusive: false, input: 0.5, output: 4 }],
+      },
       // Tiers out of order.
       {
         ...one,
