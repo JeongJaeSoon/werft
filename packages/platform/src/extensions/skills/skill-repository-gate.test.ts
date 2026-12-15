@@ -33,6 +33,7 @@ function setup(
     scan?: SecretScanResult;
     findings?: SecretFinding[];
     allowed?: (workspaceId: string) => Promise<ReadonlySet<string>>;
+    modules?: () => Promise<ReadonlySet<string> | null>;
   } = {},
 ) {
   const scanned: string[][] = [];
@@ -57,6 +58,7 @@ function setup(
         ? new Set(["example.com"])
         : over.allowed(workspaceId);
     },
+    pythonModules: over.modules ?? (async () => null),
   };
   const judge = (after: CanonicalBundleFile[], workspaceId = WORKSPACE) =>
     judgeRepositoryVersion(gate, {
@@ -118,6 +120,47 @@ describe("judging a repository skill's version", () => {
     expect(await judge([file("skills/pdf/SKILL.md", SKILL)])).toEqual({
       kind: "unavailable",
       detail: "allowed hosts unreadable",
+    });
+    expect(hosts).toEqual([]);
+    expect(scanned).toEqual([]);
+  });
+
+  test("a script's imports are judged against the image's modules as read for the run", async () => {
+    const skill = [
+      file("skills/pdf/SKILL.md", SKILL),
+      file("skills/pdf/scripts/fill.py", "import json\nimport reportlab\n"),
+    ];
+    const modulesOf = async (modules: ReadonlySet<string> | null) => {
+      const result = await setup({ modules: async () => modules }).judge(skill);
+      if (result.kind !== "passed") throw new Error(result.kind);
+      return result.notices;
+    };
+    expect(await modulesOf(new Set(["json"]))).toEqual([
+      {
+        rule: "module_missing",
+        paths: ["skills/pdf/scripts/fill.py"],
+        samples: ["reportlab"],
+      },
+    ]);
+    expect(await modulesOf(new Set(["json", "reportlab"]))).toEqual([]);
+    expect(await modulesOf(null)).toEqual([
+      {
+        rule: "modules_unjudged",
+        paths: ["skills/pdf/scripts/fill.py"],
+        samples: [],
+      },
+    ]);
+  });
+
+  test("modules that cannot be read are no pass, and the gate is not run", async () => {
+    const { judge, hosts, scanned } = setup({
+      modules: async () => {
+        throw new Error("connection refused");
+      },
+    });
+    expect(await judge([file("skills/pdf/SKILL.md", SKILL)])).toEqual({
+      kind: "unavailable",
+      detail: "image modules unreadable",
     });
     expect(hosts).toEqual([]);
     expect(scanned).toEqual([]);

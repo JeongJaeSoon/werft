@@ -37,7 +37,11 @@ import {
   bodyRoomsFor,
   DEFAULT_OTHER_BODY_BYTES_IN_FLIGHT,
 } from "../apps/egress-proxy/src/request-bodies.ts";
-import { commandsOn, debianPackages } from "../scripts/image-packages.ts";
+import {
+  commandsOn,
+  debianPackages,
+  pythonModules,
+} from "../scripts/image-packages.ts";
 import {
   GH_VERSION,
   GIT_LFS_COMPRESS,
@@ -309,6 +313,23 @@ describe("app Dockerfiles", () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  test("the package list names the modules Python imports, built-in ones and the standard library included", () => {
+    const modules = pythonModules();
+    if (Bun.which("python3") === null) {
+      expect(modules).toEqual([]);
+    } else {
+      expect(modules).toEqual(expect.arrayContaining(["sys", "json", "os"]));
+      expect(modules).toEqual([...modules].sort());
+    }
+    const list = { python: {}, system: {}, commands: [] };
+    expect(
+      imagePackagesSchema.safeParse({ ...list, python_modules: ["docx"] })
+        .success,
+    ).toBe(true);
+    // A list from an image before the field still reads.
+    expect(imagePackagesSchema.safeParse(list).success).toBe(true);
   });
 
   // Every Python package is a wheel pinned by sha256, installed in a stage of

@@ -1,6 +1,7 @@
 /**
  * What an image can run, as the image itself holds it: its Python
- * distributions, its Debian packages and the commands on its PATH. Run in
+ * distributions and the modules they import as, its Debian packages and the
+ * commands on its PATH. Run in
  * the image at the end of its build (apps/worker/Dockerfile), it prints the
  * list the worker announces by digest at claim time:
  *
@@ -18,6 +19,7 @@ export type ImagePackages = {
   python: Record<string, string>;
   system: Record<string, string>;
   commands: string[];
+  python_modules: string[];
 };
 
 const DPKG_STATUS = "/var/lib/dpkg/status";
@@ -34,20 +36,41 @@ for dist in importlib.metadata.distributions():
 print(json.dumps(found))
 `;
 
+// What `import <name>` finds, by top-level name: built-in modules, every
+// module and package on the path, and the namespace packages pkgutil skips,
+// which installed distributions name.
+const PYTHON_MODULES = `
+import importlib.metadata, json, pkgutil, sys
+names = set(sys.builtin_module_names)
+names.update(module.name for module in pkgutil.iter_modules())
+names.update(importlib.metadata.packages_distributions())
+print(json.dumps(sorted(names)))
+`;
+
 function sorted(entries: Iterable<[string, string]>): Record<string, string> {
   return Object.fromEntries(
     [...entries].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
   );
 }
 
+function python3(code: string, what: string): unknown {
+  const run = Bun.spawnSync(["python3", "-I", "-c", code]);
+  if (run.exitCode !== 0) {
+    throw new Error(`python3 failed to list its ${what}: ${run.stderr}`);
+  }
+  return JSON.parse(run.stdout.toString());
+}
+
 export function pythonDistributions(): Record<string, string> {
   if (Bun.which("python3") === null) return {};
-  const run = Bun.spawnSync(["python3", "-I", "-c", PYTHON_DISTRIBUTIONS]);
-  if (run.exitCode !== 0) {
-    throw new Error(`python3 failed to list its distributions: ${run.stderr}`);
-  }
-  const found = JSON.parse(run.stdout.toString()) as Record<string, string>;
-  return sorted(Object.entries(found));
+  const found = python3(PYTHON_DISTRIBUTIONS, "distributions");
+  return sorted(Object.entries(found as Record<string, string>));
+}
+
+/** Without a python3, no module imports. */
+export function pythonModules(): string[] {
+  if (Bun.which("python3") === null) return [];
+  return python3(PYTHON_MODULES, "modules") as string[];
 }
 
 export function debianPackages(status: string): Record<string, string> {
@@ -92,6 +115,7 @@ export function imagePackages(): ImagePackages {
     python: pythonDistributions(),
     system: debianPackages(status),
     commands: commandsOn(process.env.PATH ?? ""),
+    python_modules: pythonModules(),
   };
 }
 

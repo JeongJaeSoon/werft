@@ -17,6 +17,11 @@ export type RepositorySkillGate = {
    * installation's own floor, read for each run.
    */
   allowedHosts: (workspaceId: string) => Promise<ReadonlySet<string>>;
+  /**
+   * The modules the worker image's Python imports, from the newest package
+   * list a worker reported; null while none names them.
+   */
+  pythonModules: () => Promise<ReadonlySet<string> | null>;
 };
 
 export type RepositoryGateJudgment =
@@ -71,13 +76,23 @@ export async function judgeRepositoryVersion(
 ): Promise<RepositoryGateJudgment> {
   const { workspaceId, ...versions } = input;
   let allowedHosts: ReadonlySet<string>;
+  let pythonModules: ReadonlySet<string> | null;
   try {
     allowedHosts = await gate.allowedHosts(workspaceId);
   } catch {
     // A list that cannot be read is no pass, as a gate that does not answer.
     return { kind: "unavailable", detail: "allowed hosts unreadable" };
   }
-  const run = await gate.runner.run({ ...versions, allowedHosts }, scheduled);
+  try {
+    pythonModules = await gate.pythonModules();
+  } catch {
+    // Unread is not "no list": the notice would say what is not so.
+    return { kind: "unavailable", detail: "image modules unreadable" };
+  }
+  const run = await gate.runner.run(
+    { ...versions, allowedHosts, pythonModules },
+    scheduled,
+  );
   if (run.kind === "failed") {
     return { kind: "unavailable", detail: `gate ${run.reason}` };
   }

@@ -57,6 +57,7 @@ const gate = (input: Partial<SkillGateInput> & Pick<SkillGateInput, "after">) =>
     before: null,
     allowedHosts: new Set(),
     repositoryRootFiles: [],
+    pythonModules: null,
     ...input,
   });
 const rulesOf = (findings: { rule: string }[]) => findings.map((f) => f.rule);
@@ -533,6 +534,83 @@ describe("license (warns)", () => {
     ]) {
       expect(isSpdxExpression(bad)).toBe(false);
     }
+  });
+});
+
+describe("modules a script imports (notices, whole version)", () => {
+  const FILL = [
+    '"""Fills a form.',
+    "",
+    "import docstring_only",
+    '"""',
+    "import json, os.path as osp",
+    "from pypdf import PdfReader",
+    "from reportlab.lib import colors  # import commented_out",
+    "from . import sibling",
+    "from .helpers import draw",
+    "import helpers; import pandas",
+    "def main():",
+    "    import PIL.Image",
+    "    # import not_this",
+    '    print("import quoted")',
+    "",
+  ].join("\n");
+  const skill = [
+    ...licensed("pdf"),
+    text("skills/pdf/scripts/fill.py", FILL),
+    text("skills/pdf/scripts/helpers.py", "import json\n"),
+    text("skills/pdf/README.md", "import markdown_only\n"),
+  ];
+
+  test("a module the image's Python does not import notices module_missing, by script and module", () => {
+    const result = gate({
+      after: skill,
+      pythonModules: new Set(["json", "os", "pypdf", "PIL"]),
+    });
+    expect(result.verdict).toBe("pass");
+    expect(result.notices).toEqual([
+      {
+        rule: "module_missing",
+        paths: ["skills/pdf/scripts/fill.py"],
+        samples: ["reportlab", "pandas"],
+      },
+    ]);
+  });
+
+  test("nothing notices when the image imports every module, the skill's own aside", () => {
+    expect(
+      gate({
+        after: skill,
+        pythonModules: new Set(["json", "os", "pypdf", "PIL", "reportlab", "pandas"]),
+      }).notices,
+    ).toEqual([]);
+  });
+
+  test("with no list naming the modules, scripts that import any notice modules_unjudged", () => {
+    const ownOnly = text("skills/pdf/scripts/own.py", "from . import a\nimport helpers\n");
+    expect(gate({ after: [...skill, ownOnly], pythonModules: null }).notices).toEqual([
+      {
+        rule: "modules_unjudged",
+        paths: ["skills/pdf/scripts/fill.py", "skills/pdf/scripts/helpers.py"],
+        samples: [],
+      },
+    ]);
+  });
+
+  test("a script the update left alone still notices: the image changes without the skill", () => {
+    expect(
+      gate({
+        before: skill,
+        after: skill,
+        pythonModules: new Set(["json", "os", "pypdf", "PIL", "pandas"]),
+      }).notices,
+    ).toEqual([
+      {
+        rule: "module_missing",
+        paths: ["skills/pdf/scripts/fill.py"],
+        samples: ["reportlab"],
+      },
+    ]);
   });
 });
 

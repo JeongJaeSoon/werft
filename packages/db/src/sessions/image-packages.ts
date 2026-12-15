@@ -1,5 +1,6 @@
+import { imagePackagesDigestSchema } from "@werft-ai/contracts";
 import type { ImagePackagesStore } from "@werft-ai/platform";
-import { eq } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { attempts, workerImagePackages } from "../schema.ts";
 import { acquireFence } from "./fence.ts";
@@ -13,6 +14,23 @@ export function createPostgresImagePackages(db: Database): ImagePackagesStore {
         .where(eq(workerImagePackages.digest, digest))
         .limit(1);
       return row !== undefined;
+    },
+    async latest() {
+      const [row] = await db
+        .select()
+        .from(workerImagePackages)
+        .orderBy(
+          desc(workerImagePackages.reportedAt),
+          desc(workerImagePackages.digest),
+        )
+        .limit(1);
+      return row === undefined
+        ? null
+        : {
+            digest: imagePackagesDigestSchema.parse(row.digest),
+            packages: row.packages,
+            reportedAt: row.reportedAt,
+          };
     },
     keep: (fence, digest, packages) =>
       db.transaction(async (tx) => {

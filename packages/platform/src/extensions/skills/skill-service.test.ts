@@ -74,6 +74,7 @@ const BEFORE_THE_GATE: RepositorySkillGate = {
     },
   },
   allowedHosts: async () => new Set(),
+  pythonModules: async () => null,
 };
 
 function setup(options: { ownIds?: boolean; gate?: RepositorySkillGate } = {}) {

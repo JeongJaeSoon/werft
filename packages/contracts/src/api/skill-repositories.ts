@@ -192,14 +192,14 @@ export const skillGateFindingSchema = z
   .object({
     rule: z.string().meta({
       description:
-        "The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more.",
+        "The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed`, `binary_added`, `module_missing` (a Python script under `scripts/` imports a module the worker image does not hold) or `modules_unjudged` (no package list from a worker image names its modules yet) among `notices`. A later version may name more.",
     }),
     paths: z.array(z.string()).meta({
       description: "Up to 20 stored-tree paths the rule matched.",
     }),
     samples: z.array(z.string()).meta({
       description:
-        "Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret.",
+        "Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids, module names. Never a matched secret.",
     }),
   })
   .strict();
@@ -328,7 +328,7 @@ export const skillRepositoryPendingVersionSchema = z
     }),
     notices: z.array(skillGateFindingSchema).meta({
       description:
-        "What changed that a manager should know before approving: `large_change`, `scripts_added`, `description_changed`, `new_url`, and the check's notices (`license_changed`, `binary_added`). A later version may name more.",
+        "What changed that a manager should know before approving: `large_change`, `scripts_added`, `description_changed`, `new_url`, and the check's notices (`license_changed`, `binary_added`, `module_missing`, `modules_unjudged`). A later version may name more.",
     }),
     refusal: z.enum(SKILL_VERSION_APPROVAL_REFUSAL_VALUES).nullable().meta({
       description:

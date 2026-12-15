@@ -1801,11 +1801,17 @@ const skillObjects = extensionBundleObjects(checkpointStorage);
 // One host reader for the repository gate and the review screen, so they agree.
 const skillHosts = renderedHostExtractor;
 const skillReader = wireGitHubSkillReader({ logger });
+const imagePackages = createPostgresImagePackages(db);
 // Repository versions and uploads share one gate and its concurrency limit.
 const skillGate = {
   runner: skillGateProcess(),
   secrets: gitleaksScanner(),
   allowedHosts: skillGateHosts(db, process.env),
+  // A list from an image before modules were listed judges no import.
+  pythonModules: async () => {
+    const modules = (await imagePackages.latest())?.packages.python_modules;
+    return modules === undefined ? null : new Set(modules);
+  },
 };
 const skillBundles =
   skillObjects === undefined
@@ -1961,7 +1967,7 @@ const workers = createWorkerGateway({
   github,
   attachments: repositoryAttachmentStore,
   repositoryPins: repositoryPinStore,
-  imagePackages: { store: createPostgresImagePackages(db), logger },
+  imagePackages: { store: imagePackages, logger },
   memory: agentMemory,
   attribution: {
     store: sessionAttribution,

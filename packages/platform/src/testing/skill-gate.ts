@@ -25,5 +25,6 @@ export function inProcessSkillGate(
       },
     },
     allowedHosts: async () => new Set(),
+    pythonModules: async () => null,
   };
 }

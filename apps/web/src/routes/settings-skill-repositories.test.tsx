@@ -993,6 +993,54 @@ describe("스킬 저장소 상세", () => {
     expect(docx.textContent).toContain("경고 1개: 지시처럼 보이는 문장");
   });
 
+  test("켜 둔 스킬의 행은 마지막 검사가 찾은 실행 환경에 없는 모듈을, 목록이 없으면 판정하지 않았다고 보인다", async () => {
+    const SCRIPT = "skills/pdf/scripts/fill.py";
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () =>
+        json(
+          200,
+          detail([
+            {
+              ...on(1, "pdf"),
+              last_check: check({
+                warnings: [
+                  { rule: "instruction_like", paths: [SCRIPT], samples: [] },
+                ],
+                notices: [
+                  {
+                    rule: "module_missing",
+                    paths: [SCRIPT],
+                    samples: ["reportlab"],
+                  },
+                  { rule: "license_changed", paths: [], samples: [] },
+                ],
+              }),
+            },
+            {
+              ...on(2, "docx"),
+              last_check: check({
+                notices: [
+                  { rule: "modules_unjudged", paths: [SCRIPT], samples: [] },
+                ],
+              }),
+            },
+            { ...on(3, "xlsx"), last_check: check() },
+          ]),
+        ),
+    });
+    const pdf = await rowOf("pdf");
+    expect(pdf.textContent).toContain("경고 1개: 지시처럼 보이는 문장");
+    expect(pdf.textContent).toContain("실행 환경에 없는 모듈: reportlab");
+    expect(pdf.textContent).not.toContain("라이선스 변경");
+    expect((await rowOf("docx")).textContent).toContain(
+      "실행 환경의 패키지 목록이 아직 없어 모듈을 판정하지 않음",
+    );
+    const xlsx = await rowOf("xlsx");
+    expect(xlsx.textContent).not.toContain("실행 환경");
+    expect(xlsx.textContent).not.toContain("경고");
+  });
+
   test("소유자가 바뀐 저장소는 업데이트가 멈췄다고 알린다", async () => {
     renderAt(PAGE, {
       ...asOwner,
@@ -4526,6 +4574,61 @@ describe("승인 대기", () => {
       name: "pdf v4을(를) 승인할까요?",
     });
     expect(within(dialog).getByText("라이선스 변경")).toBeDefined();
+  });
+
+  test("스크립트가 쓰는 모듈이 실행 환경에 없으면 카드와 승인 다이얼로그에 그 모듈을, 목록이 없으면 판정하지 않았다고 보인다", async () => {
+    const SCRIPT = "skills/pdf/scripts/fill.py";
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () =>
+        json(
+          200,
+          detail([
+            waiting(1, "pdf", {
+              notices: [
+                {
+                  rule: "module_missing",
+                  paths: [SCRIPT],
+                  samples: ["reportlab", "pandas"],
+                },
+              ],
+            }),
+            waiting(2, "docx", {
+              version_id: crypto.randomUUID(),
+              notices: [
+                { rule: "modules_unjudged", paths: [SCRIPT], samples: [] },
+              ],
+            }),
+            waiting(3, "xlsx", {
+              version_id: crypto.randomUUID(),
+              notices: [],
+            }),
+          ]),
+        ),
+    });
+    const list = await screen.findByRole("list", { name: "승인 대기" });
+    const card = (name: string) =>
+      within(list).getByText(`${name} v4 승인 대기`).closest("li") as HTMLElement;
+    expect(card("pdf").textContent).toContain(
+      "실행 환경에 없는 모듈: reportlab, pandas",
+    );
+    expect(card("docx").textContent).toContain(
+      "실행 환경의 패키지 목록이 아직 없어 모듈을 판정하지 않음",
+    );
+    expect(card("xlsx").textContent).toContain(
+      "자동 검사가 알릴 변화를 찾지 못했습니다.",
+    );
+    expect(card("xlsx").textContent).not.toContain("실행 환경");
+    const user = await setupUser();
+    await user.click(
+      within(list).getByRole("button", { name: "pdf v4 검토하고 승인" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "pdf v4을(를) 승인할까요?",
+    });
+    expect(
+      within(dialog).getByText("실행 환경에 없는 모듈: reportlab, pandas"),
+    ).toBeDefined();
   });
 
   test("거절 뒤 기준이 바뀐 판은 승인 버튼 대신 지금 확인을 권한다", async () => {

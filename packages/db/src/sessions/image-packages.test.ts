@@ -272,6 +272,62 @@ describe("image package lists", () => {
     );
   });
 
+  // An image newer than this API writes a field it does not know, as
+  // `python_modules` is to an API from before it: the claim binds and only
+  // the list is not kept, so the next claim asks for it again.
+  test("a list with a field this API does not know is not kept, while its claim binds and the next claim asks again", async () => {
+    const text = `${JSON.stringify({
+      python: {},
+      system: {},
+      commands: [],
+      [`field_${crypto.randomUUID().slice(0, 8)}`]: ["docx"],
+    })}\n`;
+    const digest = imagePackagesDigestSchema.parse(
+      createHash("sha256").update(text).digest("hex"),
+    );
+    const { claim, worker } = await claimed(digest);
+    expect(claim.attempt_id).toStartWith("att_");
+    expect(claim.image_packages_wanted).toBe(true);
+    expect(await announcedBy(claim.attempt_id)).toBe(digest);
+
+    await expect(handIn(worker, { text, digest })).rejects.toMatchObject({
+      status: 400,
+      code: "BAD_REQUEST",
+    });
+    expect(await keptRows()).toEqual([]);
+    expect((await claimed(digest)).claim.image_packages_wanted).toBe(true);
+  });
+
+  test("the latest list is the one kept last; none before any", async () => {
+    const store = createPostgresImagePackages(db);
+    expect(await store.latest()).toBeNull();
+
+    const older = listFile();
+    const newer = listFile();
+    for (const list of [older, newer]) {
+      const { worker } = await claimed(list.digest);
+      await handIn(worker, list);
+    }
+    await db
+      .update(schema.workerImagePackages)
+      .set({ reportedAt: new Date("2026-12-01T00:00:00.000Z") })
+      .where(eq(schema.workerImagePackages.digest, older.digest));
+    await db
+      .update(schema.workerImagePackages)
+      .set({ reportedAt: new Date("2026-12-02T00:00:00.000Z") })
+      .where(eq(schema.workerImagePackages.digest, newer.digest));
+
+    const latest = await store.latest();
+    expect({
+      ...latest,
+      reportedAt: latest?.reportedAt.toISOString(),
+    }).toEqual({
+      digest: newer.digest,
+      packages: JSON.parse(newer.text),
+      reportedAt: "2026-12-02T00:00:00.000Z",
+    });
+  });
+
   test("a list handed in under a lapsed lease or another epoch is refused and not kept", async () => {
     const list = listFile();
     const { worker } = await claimed(list.digest);

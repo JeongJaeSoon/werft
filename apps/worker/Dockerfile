@@ -239,8 +239,8 @@ COPY --from=pruned --chown=1000:1000 /app /app
 # `claude`, resolved the way the runtime does at run time), so the build fails
 # if an engine stops shipping for this arch.
 RUN bun run --filter @werft-ai/runtime-registry image:verify
-# IMAGE_PACKAGES.json: the Python distributions, Debian packages and commands
-# on PATH this image holds, read from the image itself (an operator's derived
+# IMAGE_PACKAGES.json: the Python distributions and the modules they import
+# as, Debian packages and commands on PATH this image holds, read from the image itself (an operator's derived
 # image adds its own) once image:verify has put the engine on PATH. The worker
 # announces the file's digest with each claim, and the API keeps the list
 # once per digest. It installs nothing, so the source list below still holds.

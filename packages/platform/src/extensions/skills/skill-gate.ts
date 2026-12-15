@@ -12,7 +12,8 @@ import {
 // The automatic gate a repository skill's new version must pass before it is
 // stored. Blocking rules read every file of the version: they decide whether
 // it may exist at all. Warnings and notices read only what changed since the
-// approved version before it, so an update shows what it brought.
+// approved version before it, so an update shows what it brought; the module
+// notices alone read every script, for they follow the image.
 
 export type SkillGateRule =
   | "file_type"
@@ -25,7 +26,9 @@ export type SkillGateRule =
   | "license_unclassified"
   | "license_notice_missing"
   | "license_changed"
-  | "binary_added";
+  | "binary_added"
+  | "module_missing"
+  | "modules_unjudged";
 
 export type SkillGateFinding = {
   rule: SkillGateRule;
@@ -55,6 +58,11 @@ export type SkillGateInput = {
    * notice files stay the same raises no new license_notice_missing.
    */
   repositoryRootFiles: readonly string[];
+  /**
+   * The top-level names `import` finds in the worker image's Python, from the
+   * newest package list a worker reported; null while no list names them.
+   */
+  pythonModules: ReadonlySet<string> | null;
 };
 
 /** A sample is shown and stored: an ASCII host or a path can run to megabytes. */
@@ -331,7 +339,64 @@ const WARN_RULES: readonly SkillGateRule[] = [
 const NOTICE_RULES: readonly SkillGateRule[] = [
   "license_changed",
   "binary_added",
+  "module_missing",
+  "modules_unjudged",
 ];
+
+const PYTHON_SCRIPT = /^skills\/[^/]+\/scripts\/.+\.py$/;
+const MODULE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const IMPORT_LINE = /^import\s+(.+)$/;
+const FROM_LINE = /^from\s+([A-Za-z_][A-Za-z0-9_]*)[\s.]/;
+const TRIPLE_QUOTE = /"""|'''/;
+
+/**
+ * The top-level modules a Python script imports, read line by line: `import
+ * a.b, c as d` and `from a.b import x`, wherever they are indented. Relative
+ * imports, comments and triple-quoted text are left out; an import built at
+ * run time is not seen.
+ */
+function pythonImports(text: string): Set<string> {
+  const names = new Set<string>();
+  let quote: string | null = null;
+  for (const raw of text.split("\n")) {
+    let line = raw;
+    if (quote !== null) {
+      if (line.includes(quote)) quote = null;
+      continue;
+    }
+    const opens = TRIPLE_QUOTE.exec(line);
+    if (opens !== null) {
+      if (!line.slice(opens.index + 3).includes(opens[0])) quote = opens[0];
+      line = line.slice(0, opens.index);
+    }
+    const hash = line.indexOf("#");
+    for (const statement of (hash === -1 ? line : line.slice(0, hash)).split(
+      ";",
+    )) {
+      const code = statement.trim();
+      const from = FROM_LINE.exec(code)?.[1];
+      if (from !== undefined) names.add(from);
+      for (const part of IMPORT_LINE.exec(code)?.[1]?.split(",") ?? []) {
+        const name = part.trim().split(/[\s.]/)[0] ?? "";
+        if (MODULE_NAME.test(name)) names.add(name);
+      }
+    }
+  }
+  return names;
+}
+
+/** The names a skill's own files import as: each directory and `.py` file. */
+function ownModules(files: readonly CanonicalBundleFile[], skill: string) {
+  const own = new Set<string>();
+  for (const file of files) {
+    if (skillOf(file.path) !== skill) continue;
+    const parts = file.path.split("/").slice(2);
+    const last = parts.pop() ?? "";
+    for (const dir of parts) own.add(dir);
+    if (last.endsWith(".py")) own.add(last.slice(0, -3));
+  }
+  return own;
+}
 
 const URL_START = /https?:\/\//gi;
 const URL_ONE = /https?:\/\//i;
@@ -559,6 +624,27 @@ export function gateSkillVersion(input: SkillGateInput): SkillGateResult {
       for (const { id, pattern } of NETWORK_CALL_PATTERNS) {
         if (pattern.test(call)) flag("network_call", file.path, id);
       }
+    }
+  }
+
+  // Every script, not only what changed: what is missing depends on the
+  // image, which changes without the skill.
+  const owned = new Map<string, Set<string>>();
+  for (const file of files) {
+    const skill = skillOf(file.path);
+    const text = textOf(file);
+    if (skill === null || text === null || !PYTHON_SCRIPT.test(file.path))
+      continue;
+    const own = owned.get(skill) ?? ownModules(files, skill);
+    owned.set(skill, own);
+    const outside = [...pythonImports(text)].filter((name) => !own.has(name));
+    if (input.pythonModules === null) {
+      if (outside.length > 0) flag("modules_unjudged", file.path);
+      continue;
+    }
+    for (const name of outside) {
+      if (!input.pythonModules.has(name))
+        flag("module_missing", file.path, name);
     }
   }
 

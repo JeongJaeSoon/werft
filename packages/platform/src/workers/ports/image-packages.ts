@@ -16,6 +16,12 @@ export type ImagePackagesRefusal =
 export interface ImagePackagesStore {
   /** Whether a list is kept under the digest. */
   holds(digest: ImagePackagesDigest): Promise<boolean>;
+  /** The list reported last, by when it was kept; null before any. */
+  latest(): Promise<{
+    digest: ImagePackagesDigest;
+    packages: ImagePackages;
+    reportedAt: Date;
+  } | null>;
   /**
    * Keeps the list when the fenced attempt's claim announced `digest`, in
    * the transaction that holds the fence. `stored` is false when a list was

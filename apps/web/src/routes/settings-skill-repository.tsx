@@ -76,9 +76,9 @@ import {
   ACCESS_LABEL,
   APPROVAL_REFUSAL,
   awaitingApproval,
+  checkLines,
   checkOfOtherVersion,
   discoveryText,
-  gateRuleText,
   issueReasons,
   noticeFindingText,
   REPOSITORY_WAIT,
@@ -2008,9 +2008,9 @@ function SkillRow({
   // Removed, the repository's skills are withdrawn whatever their switches
   // say; bringing it back starts every one off.
   const reasons = removed ? [] : skillReasons(t, skill);
-  const warnings =
+  const checked =
     !removed && skill.enabled && skill.last_check && !checkOfOtherVersion(skill)
-      ? skill.last_check.warnings
+      ? checkLines(t, skill.last_check)
       : [];
   const locked = removed || switchLocked(skill);
   // Locked by what a read brought, the switch lets go of the keyboard; a
@@ -2155,16 +2155,11 @@ function SkillRow({
               ))}
             </ul>
           ) : null}
-          {warnings.length > 0 ? (
-            <Text as="span" variant="meta" className="wrap-anywhere">
-              {t("skills.repos.skills.warnings", {
-                count: warnings.length,
-                rules: warnings
-                  .map((finding) => gateRuleText(t, finding.rule))
-                  .join(", "),
-              })}
+          {checked.map((line) => (
+            <Text key={line} as="span" variant="meta" className="wrap-anywhere">
+              {line}
             </Text>
-          ) : null}
+          ))}
         </div>
       </GridTableCell>
       <GridTableCell cardLabel={t("skills.repos.skills.column.use")}>
