@@ -152,6 +152,17 @@ describe("a chain of woken turns", () => {
     expect(followUpChainTimes([quiet, quiet, proposed])).toBe(0);
     expect(followUpChainTimes([quiet, proposed, quiet, quiet])).toBe(2);
     expect(followUpChainTimes([quiet, failed, quiet])).toBe(1);
+    expect(
+      followUpChainTimes([
+        said("Not merged yet"),
+        said("Not merged yet"),
+        {
+          by: "woken_turn",
+          decision: "propose_task",
+          answerText: "Not merged yet",
+        },
+      ]),
+    ).toBe(0);
   });
 
   test("a chain of one shape wakes exactly three times, then waits", () => {
