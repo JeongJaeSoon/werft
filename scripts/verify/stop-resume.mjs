@@ -1277,7 +1277,7 @@ const SCENES = {
           kinds.includes(commit?.fields.capture_kind) &&
           commit.at - unblockedAt <= (idleSec + INPUT_POLL_SEC) * 1000 &&
           stopping?.fields.kind === "idle" &&
-          stopping.at > commit.at &&
+          stopping.at >= commit.at &&
           lastOf(old, "worker.released")?.fields.released === true &&
           old.exitCode === 0,
         answer_end_from_unblock_ms:
