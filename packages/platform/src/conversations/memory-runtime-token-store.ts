@@ -1,7 +1,7 @@
 import {
   type ConversationRuntimeToken,
   type ConversationRuntimeTokenStore,
-  ENV_RUNTIME_TOKEN_NAME,
+  ENV_RUNTIME_TOKEN_SEAT,
 } from "./ports/runtime-token-store.ts";
 
 type Row = ConversationRuntimeToken & { revokedAt: Date | null };
@@ -24,7 +24,7 @@ export function createMemoryConversationRuntimeTokenStore(): ConversationRuntime
         if (row === undefined) {
           rows.set(key, {
             id: crypto.randomUUID(),
-            name: ENV_RUNTIME_TOKEN_NAME,
+            seat: ENV_RUNTIME_TOKEN_SEAT,
             origin: "env",
             revokedAt: null,
           });
@@ -44,7 +44,7 @@ export function createMemoryConversationRuntimeTokenStore(): ConversationRuntime
     async byHash(hash) {
       const row = rows.get(keyOf(hash));
       if (row === undefined || row.revokedAt !== null) return null;
-      return { id: row.id, name: row.name, origin: row.origin };
+      return { id: row.id, seat: row.seat, origin: row.origin };
     },
   };
 }

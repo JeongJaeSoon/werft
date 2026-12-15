@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   type ConversationRuntimeTokenStore,
-  ENV_RUNTIME_TOKEN_NAME,
+  ENV_RUNTIME_TOKEN_SEAT,
 } from "@werft-ai/platform";
 import {
   and,
@@ -34,7 +34,7 @@ export function createPostgresConversationRuntimeTokenStore(
                 .values(
                   hashes.map((tokenHash) => ({
                     id: randomUUID(),
-                    name: ENV_RUNTIME_TOKEN_NAME,
+                    seat: ENV_RUNTIME_TOKEN_SEAT,
                     tokenHash,
                     origin: "env" as const,
                     createdAt: now,
@@ -76,7 +76,7 @@ export function createPostgresConversationRuntimeTokenStore(
 
     async byHash(hash) {
       const [row] = await db
-        .select({ id: tokens.id, name: tokens.name, origin: tokens.origin })
+        .select({ id: tokens.id, seat: tokens.seat, origin: tokens.origin })
         .from(tokens)
         .where(and(eq(tokens.tokenHash, hash), isNull(tokens.revokedAt)));
       return row ?? null;

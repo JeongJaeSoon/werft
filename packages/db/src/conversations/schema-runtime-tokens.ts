@@ -11,41 +11,53 @@ import {
 import { bytea } from "../schema-shared.ts";
 
 /**
- * The bearers conversation runtimes ask for turns with, one per place a
- * runtime runs (`name`). Only a token's hash is kept: its text is shown once,
- * where it is made, and an `env` token's text stays in the API's launch
- * environment it was read from. Two times are its state: from `retiring_at`
- * it takes no new turn, from `revoked_at` nothing. Rotating a place leaves
- * two rows under its name until the new one is first used.
+ * The bearers conversation runtimes ask for turns with, each held by one
+ * place (`seat`): a Pod's name, a container's hostname, or `default` for the
+ * values in the API's launch environment. Only a token's hash is kept: an
+ * enrolled token's text lives in the memory of the process it was given to,
+ * an `env` token's in the environment it was read from.
  */
 export const conversationRuntimeTokens = pgTable(
   "conversation_runtime_tokens",
   {
     id: uuid().primaryKey(),
-    name: text().notNull(),
+    seat: text().notNull(),
     tokenHash: bytea("token_hash").notNull(),
-    origin: text().$type<"issued" | "env">().notNull(),
+    origin: text().$type<"enrolled" | "env">().notNull(),
+    enrolledVia: text("enrolled_via").$type<"kubernetes" | "socket">(),
+    podUid: uuid("pod_uid"),
+    // The process an enrolled token was given to; no other may use it.
+    runtimeId: uuid("runtime_id"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
-    // Who made an issued token; an env token was put there by no one here.
-    createdBy: uuid("created_by"),
     firstUsedAt: timestamp("first_used_at", { withTimezone: true }),
     // What the runtime holding it last said it runs at once, and when.
     turnsAtOnce: integer("turns_at_once"),
     reportedAt: timestamp("reported_at", { withTimezone: true }),
-    retiringAt: timestamp("retiring_at", { withTimezone: true }),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    // Empty for an env token the environment stopped naming.
+    revokeReason: text("revoke_reason").$type<
+      "reenrolled" | "left" | "operator" | "misuse"
+    >(),
   },
   (table) => [
     uniqueIndex("conversation_runtime_tokens_hash_uniq").on(table.tokenHash),
     check(
-      "conversation_runtime_tokens_name_check",
-      sql`char_length(${table.name}) BETWEEN 1 AND 64`,
+      "conversation_runtime_tokens_seat_check",
+      sql`char_length(${table.seat}) BETWEEN 1 AND 253`,
     ),
     check(
       "conversation_runtime_tokens_origin_check",
-      sql`${table.origin} IN ('issued', 'env') AND (${table.origin} = 'issued' OR ${table.createdBy} IS NULL)`,
+      sql`${table.origin} IN ('enrolled', 'env') AND (${table.origin} = 'enrolled') = (${table.enrolledVia} IS NOT NULL) AND (${table.origin} = 'enrolled') = (${table.runtimeId} IS NOT NULL)`,
+    ),
+    check(
+      "conversation_runtime_tokens_enrolled_via_check",
+      sql`${table.enrolledVia} IS NULL AND ${table.podUid} IS NULL OR ${table.enrolledVia} IS NOT NULL AND ${table.enrolledVia} IN ('kubernetes', 'socket') AND (${table.enrolledVia} = 'kubernetes') = (${table.podUid} IS NOT NULL)`,
+    ),
+    check(
+      "conversation_runtime_tokens_revoke_reason_check",
+      sql`${table.revokeReason} IS NULL OR ${table.revokeReason} IN ('reenrolled', 'left', 'operator', 'misuse') AND ${table.revokedAt} IS NOT NULL`,
     ),
     check(
       "conversation_runtime_tokens_turns_at_once_check",

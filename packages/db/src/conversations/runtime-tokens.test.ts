@@ -39,7 +39,7 @@ for (const [kind, make] of [
       store = await make();
     });
 
-    test("a bearer the environment names is the default place's env token", async () => {
+    test("a bearer the environment names is the default seat's env token", async () => {
       const current = bearer();
       expect(await store.adoptEnv([hashToken(current)], at(0))).toEqual({
         adopted: 1,
@@ -49,7 +49,7 @@ for (const [kind, make] of [
       const token = await store.byHash(hashToken(current));
       expect(token).toEqual({
         id: expect.any(String),
-        name: "default",
+        seat: "default",
         origin: "env",
       });
       expect(await store.byHash(hashToken(bearer()))).toBeNull();
@@ -114,16 +114,18 @@ describe("the runtime token table", () => {
     const row = rows[0] ?? {};
     expect(Object.keys(row)).toEqual([
       "id",
-      "name",
+      "seat",
       "token_hash",
       "origin",
+      "enrolled_via",
+      "pod_uid",
+      "runtime_id",
       "created_at",
-      "created_by",
       "first_used_at",
       "turns_at_once",
       "reported_at",
-      "retiring_at",
       "revoked_at",
+      "revoke_reason",
     ]);
     expect(Buffer.from(row.token_hash as Uint8Array)).toEqual(
       Buffer.from(hashToken(current)),
@@ -137,5 +139,63 @@ describe("the runtime token table", () => {
         : String(value),
     );
     expect(texts.filter((text) => text.includes(current))).toEqual([]);
+  });
+
+  test("an enrolled token names its route and process, a Pod uid only from Kubernetes, and a reason only once revoked", async () => {
+    await postgresStore();
+    const db = client as PGlite;
+    const insert = (columns: string, values: string) =>
+      db
+        .query(
+          `INSERT INTO conversation_runtime_tokens (id, seat, token_hash, origin, ${columns}) VALUES ('${randomUUID()}', 'werft-conversation-runtime-0', decode(md5('${randomUUID()}'), 'hex'), ${values})`,
+        )
+        .then(
+          () => "kept",
+          (error: Error) =>
+            /conversation_runtime_tokens_\w+_check/.exec(error.message)?.[0] ??
+            error.message,
+        );
+    const process = `'${randomUUID()}'`;
+    const pod = `'${randomUUID()}'`;
+    expect(
+      await Promise.all([
+        insert(
+          "enrolled_via, pod_uid, runtime_id",
+          `'enrolled', 'kubernetes', ${pod}, ${process}`,
+        ),
+        insert("enrolled_via, runtime_id", `'enrolled', 'socket', ${process}`),
+        insert("revoked_at, revoke_reason", `'env', now(), NULL`),
+        insert("runtime_id", `'enrolled', ${process}`),
+        insert("enrolled_via", `'enrolled', 'socket'`),
+        insert("enrolled_via, runtime_id", `'env', 'socket', ${process}`),
+        insert("runtime_id", `'env', ${process}`),
+        insert("enrolled_via, runtime_id", `'issued', 'socket', ${process}`),
+        insert(
+          "enrolled_via, runtime_id",
+          `'enrolled', 'kubernetes', ${process}`,
+        ),
+        insert(
+          "enrolled_via, pod_uid, runtime_id",
+          `'enrolled', 'socket', ${pod}, ${process}`,
+        ),
+        insert("pod_uid", `'env', ${pod}`),
+        insert("revoke_reason", `'env', 'operator'`),
+        insert("revoked_at, revoke_reason", `'env', now(), 'expired'`),
+      ]),
+    ).toEqual([
+      "kept",
+      "kept",
+      "kept",
+      "conversation_runtime_tokens_origin_check",
+      "conversation_runtime_tokens_origin_check",
+      "conversation_runtime_tokens_origin_check",
+      "conversation_runtime_tokens_origin_check",
+      "conversation_runtime_tokens_origin_check",
+      "conversation_runtime_tokens_enrolled_via_check",
+      "conversation_runtime_tokens_enrolled_via_check",
+      "conversation_runtime_tokens_enrolled_via_check",
+      "conversation_runtime_tokens_revoke_reason_check",
+      "conversation_runtime_tokens_revoke_reason_check",
+    ]);
   });
 });

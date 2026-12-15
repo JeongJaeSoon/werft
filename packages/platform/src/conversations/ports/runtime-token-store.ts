@@ -1,13 +1,13 @@
-/** Where a runtime token came from: made by the server, or read from the API's launch environment. */
-export type ConversationRuntimeTokenOrigin = "issued" | "env";
+/** Where a runtime token came from: given to a runtime that enrolled, or read from the API's launch environment. */
+export type ConversationRuntimeTokenOrigin = "enrolled" | "env";
 
-/** The place the API's own runtime bearer stands for. */
-export const ENV_RUNTIME_TOKEN_NAME = "default";
+/** The seat the API's own runtime bearers stand for. */
+export const ENV_RUNTIME_TOKEN_SEAT = "default";
 
 /** A runtime token as the server tells it: never its text, nor its hash. */
 export type ConversationRuntimeToken = {
   readonly id: string;
-  readonly name: string;
+  readonly seat: string;
   readonly origin: ConversationRuntimeTokenOrigin;
 };
 
@@ -23,7 +23,7 @@ export type EnvRuntimeTokenAdoption = {
 
 export interface ConversationRuntimeTokenStore {
   /**
-   * Makes the launch environment's bearers, by hash, the `default` place's
+   * Makes the launch environment's bearers, by hash, the `default` seat's
    * env tokens, and revokes every live env token it no longer names, so the
    * environment says which env bearers open the routes, as it always has.
    * Run once per start; of two APIs started on different values, the later

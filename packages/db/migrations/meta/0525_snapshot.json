@@ -1,5 +1,5 @@
 {
-  "id": "51cc872e-e68d-436b-9ed9-4216e607edd4",
+  "id": "8720c101-ae4f-48c8-be29-d954aaf9ef16",
   "prevId": "c4fc7f1f-3933-4e0e-9171-b89f3f86b994",
   "version": "7",
   "dialect": "postgresql",
@@ -9348,8 +9348,8 @@
           "primaryKey": true,
           "notNull": true
         },
-        "name": {
-          "name": "name",
+        "seat": {
+          "name": "seat",
           "type": "text",
           "primaryKey": false,
           "notNull": true
@@ -9366,18 +9366,30 @@
           "primaryKey": false,
           "notNull": true
         },
+        "enrolled_via": {
+          "name": "enrolled_via",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pod_uid": {
+          "name": "pod_uid",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "runtime_id": {
+          "name": "runtime_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
         },
         "first_used_at": {
           "name": "first_used_at",
@@ -9397,15 +9409,15 @@
           "primaryKey": false,
           "notNull": false
         },
-        "retiring_at": {
-          "name": "retiring_at",
+        "revoked_at": {
+          "name": "revoked_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
-        "revoked_at": {
-          "name": "revoked_at",
-          "type": "timestamp with time zone",
+        "revoke_reason": {
+          "name": "revoke_reason",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         }
@@ -9432,13 +9444,21 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
-        "conversation_runtime_tokens_name_check": {
-          "name": "conversation_runtime_tokens_name_check",
-          "value": "char_length(\"conversation_runtime_tokens\".\"name\") BETWEEN 1 AND 64"
+        "conversation_runtime_tokens_seat_check": {
+          "name": "conversation_runtime_tokens_seat_check",
+          "value": "char_length(\"conversation_runtime_tokens\".\"seat\") BETWEEN 1 AND 253"
         },
         "conversation_runtime_tokens_origin_check": {
           "name": "conversation_runtime_tokens_origin_check",
-          "value": "\"conversation_runtime_tokens\".\"origin\" IN ('issued', 'env') AND (\"conversation_runtime_tokens\".\"origin\" = 'issued' OR \"conversation_runtime_tokens\".\"created_by\" IS NULL)"
+          "value": "\"conversation_runtime_tokens\".\"origin\" IN ('enrolled', 'env') AND (\"conversation_runtime_tokens\".\"origin\" = 'enrolled') = (\"conversation_runtime_tokens\".\"enrolled_via\" IS NOT NULL) AND (\"conversation_runtime_tokens\".\"origin\" = 'enrolled') = (\"conversation_runtime_tokens\".\"runtime_id\" IS NOT NULL)"
+        },
+        "conversation_runtime_tokens_enrolled_via_check": {
+          "name": "conversation_runtime_tokens_enrolled_via_check",
+          "value": "\"conversation_runtime_tokens\".\"enrolled_via\" IS NULL AND \"conversation_runtime_tokens\".\"pod_uid\" IS NULL OR \"conversation_runtime_tokens\".\"enrolled_via\" IS NOT NULL AND \"conversation_runtime_tokens\".\"enrolled_via\" IN ('kubernetes', 'socket') AND (\"conversation_runtime_tokens\".\"enrolled_via\" = 'kubernetes') = (\"conversation_runtime_tokens\".\"pod_uid\" IS NOT NULL)"
+        },
+        "conversation_runtime_tokens_revoke_reason_check": {
+          "name": "conversation_runtime_tokens_revoke_reason_check",
+          "value": "\"conversation_runtime_tokens\".\"revoke_reason\" IS NULL OR \"conversation_runtime_tokens\".\"revoke_reason\" IN ('reenrolled', 'left', 'operator', 'misuse') AND \"conversation_runtime_tokens\".\"revoked_at\" IS NOT NULL"
         },
         "conversation_runtime_tokens_turns_at_once_check": {
           "name": "conversation_runtime_tokens_turns_at_once_check",
