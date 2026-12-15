@@ -65,6 +65,16 @@ export type Requester = {
   routineId: string | null;
 };
 
+/** No one: a turn the platform itself adds. */
+export const NO_REQUESTER: Requester = {
+  userId: null,
+  apiKeyId: null,
+  role: null,
+  keyAgentId: null,
+  slackBotUserId: null,
+  routineId: null,
+};
+
 /**
  * Who asks, as it stands now, before the session row: the person's user and
  * membership, the Slack link they spoke through, the key they hold, or the
