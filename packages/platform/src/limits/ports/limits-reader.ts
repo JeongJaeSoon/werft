@@ -29,7 +29,25 @@ export type InstallationUsage = {
   archivedEventsBytes: number;
   /** null while no chunk was archived. */
   archivedEventsUpdatedAt: Date | null;
+  sessions: InstallationSessionCounts;
 };
+
+/** Every owner's sessions not cleaned up, by the status their lists show. */
+export type InstallationSessionCounts = {
+  queued: number;
+  running: number;
+  needsInput: number;
+  /** Each counted at this read up to one past SESSION_COUNT_EXACT_UP_TO. */
+  counted: Record<PiledSessionFigure, number>;
+  /**
+   * Each counted to the end at the last minute the scheduler sampled; null
+   * when no sample kept holds it.
+   */
+  sampled: Record<PiledSessionFigure, number | null>;
+};
+
+/** The installation figures that pile up rather than end. */
+export type PiledSessionFigure = "idle" | "failed" | "stopped" | "total";
 
 /** The execution queue over the window ending at `readAt`, read at once. */
 export type ExecutionQueueFlowRecord = {

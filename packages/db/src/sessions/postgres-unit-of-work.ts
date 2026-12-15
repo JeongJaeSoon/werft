@@ -67,7 +67,6 @@ import {
   type CallerLimit,
   callerLimitDigest,
   callerLimitRefusal,
-  IN_FLIGHT_STATUSES,
   InvalidCursorError,
   projectDurability,
   publicStatus,
@@ -89,7 +88,6 @@ import {
   max,
   ne,
   not,
-  notExists,
   or,
   type SQL,
   sql,
@@ -161,7 +159,6 @@ import {
   events,
   executions,
   idempotencyKeys,
-  pendingRequests,
   receipts,
   sessionEventArchives,
   sessionShares,
@@ -202,8 +199,8 @@ import { readInputWaits } from "./pending-requests.ts";
 import {
   actionableOfSession,
   actionableOfTurn,
+  publicStatusOfSessionIs,
   READ_AT,
-  sessionNeedsInput,
 } from "./pending-status.ts";
 import { newTurnQueue, turnPersonFlags } from "./queue-keys.ts";
 import { insertAcceptance, principalReceipt } from "./receipt-writes.ts";
@@ -1611,39 +1608,8 @@ export function createPostgresSessionReader(
     return "unknown";
   }
 
-  // `?status=` filters on what the list shows, not on the stored column.
-  function publicStatusIs(status: SessionStatus) {
-    const waiting = actionableOfSession(db);
-    if (status === "needs_input") {
-      return and(
-        sessionNeedsInput(db),
-        // Implied by `sessionNeedsInput`, but uncorrelated: the plan can start
-        // from the few open requests instead of every session of the owner.
-        inArray(
-          sessions.id,
-          db
-            .select({ id: pendingRequests.sessionId })
-            .from(pendingRequests)
-            .where(
-              and(
-                isNull(pendingRequests.resolvedAt),
-                gt(pendingRequests.expiresAt, sql`statement_timestamp()`),
-              ),
-            ),
-        ),
-      );
-    }
-    if (status === "running") {
-      return and(
-        inArray(sessions.status, IN_FLIGHT_STATUSES),
-        notExists(waiting),
-      );
-    }
-    if (status === "idle") {
-      return and(eq(sessions.status, status), notExists(waiting));
-    }
-    return eq(sessions.status, status);
-  }
+  const publicStatusIs = (status: SessionStatus) =>
+    publicStatusOfSessionIs(db, status);
 
   // A list row says only which stage; the detail says what it waits on.
   function summaryWait(wait: InputWait | null) {

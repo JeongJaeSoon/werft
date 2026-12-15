@@ -6,9 +6,16 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { asc, eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import * as schema from "../schema.ts";
-import { executionQueueSamples, turns } from "../schema.ts";
+import {
+  executionQueueSamples,
+  sessions,
+  turns,
+  workspaces,
+} from "../schema.ts";
 import { launchSession } from "../testing/launches.ts";
+import { seedSessionCleanup } from "../testing/session-cleanups.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
+import { sessionPinColumns } from "../testing/spec-pins.ts";
 import { createPostgresUsageReader } from "../usage/usage-reader.ts";
 import {
   QUEUE_SAMPLE_DELETE_BATCH,
@@ -22,6 +29,7 @@ const ANY_SPEND: SessionBudget = {
   tokens: null,
 };
 const KEPT_MINUTES = QUEUE_SAMPLE_KEEP_HOURS * 60;
+const OWNER = crypto.randomUUID();
 
 let client: PGlite;
 let db: PgliteDatabase<typeof schema>;
@@ -54,6 +62,24 @@ async function sampleAt(ago: number, sessionsInLine = 1) {
     executionSlotsUsed: 1,
     executionSlotLimit: 4,
   });
+}
+
+/** `n` sessions stored as `status`, of `ownerId`; their ids. */
+async function seedSessions(
+  n: number,
+  status: "queued" | "running" | "idle" | "failed" | "stopped",
+  ownerId = OWNER,
+) {
+  const rows = Array.from({ length: n }, () => ({
+    id: crypto.randomUUID(),
+    ownerId,
+    repoUrl: "https://example.invalid/repo.git",
+    branch: "main",
+    ...sessionPinColumns(),
+    status,
+  }));
+  await db.insert(sessions).values(rows);
+  return rows.map((row) => row.id);
 }
 
 async function samples() {
@@ -126,6 +152,72 @@ describe("the scheduler's queue samples", () => {
     const rows = await samples();
     // The three kept samples and this minute's; nothing past the keep.
     expect(rows).toHaveLength(4);
+  });
+
+  test("a minute's sample counts every owner's idle, failed, stopped and all sessions to the end, none cleaned up", async () => {
+    await awayFromMinuteEdge();
+    await seedSessions(3, "idle");
+    await seedSessions(2, "failed", crypto.randomUUID());
+    await seedSessions(1, "stopped");
+    await seedSessions(1, "queued");
+    const [cleaned] = await seedSessions(1, "idle");
+    if (cleaned === undefined) throw new Error("session missing");
+    const workspaceId = crypto.randomUUID();
+    await db
+      .insert(workspaces)
+      .values({
+        id: workspaceId,
+        slug: `ws-${workspaceId.slice(0, 8)}`,
+        name: "ws",
+      });
+    await db
+      .update(sessions)
+      .set({ workspaceId })
+      .where(eq(sessions.id, cleaned));
+    await seedSessionCleanup(db, {
+      sessionId: cleaned,
+      workspaceId,
+      state: "deleted",
+    });
+
+    await recordQueueSample(db, ANY_SPEND, 4);
+
+    const [row] = await samples();
+    expect(row).toMatchObject({
+      sessionsIdle: 3,
+      sessionsFailed: 2,
+      sessionsStopped: 1,
+      sessionsTotal: 7,
+    });
+  });
+
+  test("the installation figures count piled-up sessions to one past 1,000, beside the last minute's count", async () => {
+    await awayFromMinuteEdge();
+    await seedSessions(1_004, "idle");
+    await seedSessions(2, "running");
+    await db.insert(executionQueueSamples).values({
+      minute: sql`date_trunc('minute', now()) - interval '1 minute'`,
+      sessionsInLine: 0,
+      executionSlotsUsed: 0,
+      executionSlotLimit: 4,
+      sessionsIdle: 1_004,
+      sessionsFailed: 0,
+      sessionsStopped: 0,
+      sessionsTotal: 1_006,
+    });
+    // This minute's, from an image older than the columns: never read.
+    await sampleAt(0);
+
+    const { sessions: figures } =
+      await createPostgresUsageReader(db).installationUsage(ANY_SPEND);
+
+    expect(figures).toEqual({
+      queued: 0,
+      running: 2,
+      needsInput: 0,
+      counted: { idle: 1_001, failed: 0, stopped: 0, total: 1_001 },
+      sampled: { idle: 1_004, failed: 0, stopped: 0, total: 1_006 },
+    });
   });
 
   test("reads every minute of the keep, a minute with no sample null", async () => {

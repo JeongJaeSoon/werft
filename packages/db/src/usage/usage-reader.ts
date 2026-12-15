@@ -55,6 +55,7 @@ import {
 } from "../schema.ts";
 import {
   executionQueueFlow,
+  installationSessionCounts,
   lineCounts,
   sessionCleanedUp,
   toolCallDays,
@@ -895,6 +896,7 @@ export function createPostgresUsageReader(db: Database): UsageReader {
             sql<Date | null>`(SELECT max(${sessionEventArchives.createdAt}) FROM ${sessionEventArchives})`.mapWith(
               (value) => new Date(value),
             ),
+          ...installationSessionCounts(db),
         })
         .from(sql`(SELECT 1) AS one`)
         .leftJoin(
@@ -902,7 +904,15 @@ export function createPostgresUsageReader(db: Database): UsageReader {
           eq(storageUsage.scope, INSTALLATION_STORAGE_SCOPE),
         );
       if (!row) throw new Error("installation usage read returned no row");
-      return row;
+      const { sessionsLive, sessionsCounted, sessionsSampled, ...rest } = row;
+      return {
+        ...rest,
+        sessions: {
+          ...sessionsLive,
+          counted: sessionsCounted,
+          sampled: sessionsSampled,
+        },
+      };
     },
 
     async agentExists(ownerId, agentId) {
