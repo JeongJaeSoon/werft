@@ -142,6 +142,51 @@ total=$(docker info --format '{{.MemTotal}}') && usage=$(docker stats --no-strea
 
 기능별 명령과 기대 결과는 `features/*.md`에 있다. 가장 짧은 한 바퀴는 [web-login.md](features/web-login.md)다.
 
+## 멈춘 뒤 이어 가기 (stop-resume)
+
+세션의 worker를 여러 방법으로 멈추고, 같은 세션이 새 worker에서 이어 가는지 본다. `scripts/verify/stop-resume.mjs`가 장면을 차례로 몰고 장면마다 JSON 한 줄을 낸다.
+
+```sh
+WORKER_IDLE_TIMEOUT_SEC=60 VERIFY_SLOT_LIMIT=2 scripts/verify/up.sh
+RUN=<run id>
+node scripts/verify/web-user.mjs "$RUN" bootstrap owner && node scripts/verify/web-user.mjs "$RUN" login owner
+. scripts/verify/lib.sh "$RUN" && ap_store_keys
+node scripts/verify/web-user.mjs "$RUN" key owner personal sessions:read,sessions:write,sessions:control
+node scripts/verify/stop-resume.mjs "$RUN"            # 모든 장면, 약 30분. 장면만: … "$RUN" b d
+```
+
+- 스크립트가 모든 도구를 쓰는 에이전트 하나를 따로 만든다. 표지 파일은 저장소의 보통 파일(`marker-<장면>.txt`)이라 권한을 묻지 않는다.
+- worker 컨테이너는 끝나면 scheduler가 지운다. 그래서 스크립트가 `docker events`로 이 run의 worker가 뜨자마자 `docker logs -f`를 붙여 `evidence/stop-resume-<시각>/worker-*.log`에 남기고, 같은 events로 종료 시각과 종료 코드를 읽는다. 장면마다 세션 이벤트 스트림과 `summary.json`도 남는다.
+- `docker stop`은 `-t 120`으로 보낸다. 제품이 worker를 내릴 때의 유예(local-docker의 stop timeout, Pod의 `terminationGracePeriodSeconds`)와 같다. worker 컨테이너에는 StopTimeout이 없어 그냥 `docker stop`은 10초 뒤 SIGKILL이다.
+- 입력 맨 앞 줄은 fake-messages가 기록한 호출(`/requests?spec=`)에서 읽는다. 그 control 포트는 worker가 닿는 곳에 없으므로 fake-messages 컨테이너 안에서 읽는다.
+- fake model이라 엔진이 조용해지는 시간이 실제보다 짧다. 시간 값은 길의 순서와 120초 안인지만 보여 준다.
+
+합격 줄(장면 표의 열):
+
+| | 본다 | 어떻게 |
+|---|---|---|
+| a | 세션이 `active` 그대로 | `GET /v1/sessions/{id}`의 `admission_state` |
+| b | 새 worker가 되살린 저장본 = 앞 worker가 마지막에 commit한 것 | 앞 worker의 마지막 `worker.checkpoint.committed`와 새 worker의 `worker.checkpoint.restored`의 `revision` |
+| c | 앞 턴이 쓴 표지 파일을 다음 턴이 읽는다 | 다음 턴 `tool_result`에 표지 값 |
+| d | 다음 턴 입력의 맨 앞 줄 | 없음, "While this session was idle, the background work…", "The request before this one was cut off midway…" 중 장면이 기대하는 것 |
+| e | 앞 worker 로그 순서, 신호부터 컨테이너 끝까지 120초 안, 종료 코드 0, `worker.released {released:true}` | worker 로그, `docker events`의 `die` |
+| f | 자리가 돌아온다 | 다음 턴이나 줄 선 세션의 worker가 떠서 턴이 `completed` |
+
+| 장면 | 하는 일 | 기대 |
+|---|---|---|
+| `a` | 턴 끝 → 쉬는 시간(60초) → worker가 스스로 내려감 → 같은 세션에 메시지 | a~f, d는 줄 없음, e는 `worker.stopping` → `worker.released` |
+| `b` | 배경 명령(`sleep 900`, `run_in_background`)을 남긴 턴 끝 → `docker stop` → 메시지 | a~f, d는 배경 멈춤 줄, e는 `worker.stopping` → `worker.drain.capture_owed` → `worker.idle.background_stopped` → `worker.checkpoint.committed` → `worker.released` |
+| `c` | 25초 걸리는 턴 중에 `docker stop` | 턴 `completed`, a~f, d는 줄 없음 |
+| `d` | 100초(drain 예산)보다 긴 턴 중에 `docker stop` | 턴 `failed`(`worker_gone` 또는 `worker_ownership_lost`), 다음 입력 맨 앞에 끊긴 줄과 끊긴 입력, a~f. 긴 단계는 정한 시각 전에만 자므로 새 worker에서 다시 돌 때는 자지 않는다 |
+| `e1` | 배경 명령을 남긴 worker에 `docker stop` 둘을 함께 | b와 같고, `worker.stopping`·`worker.released`·배경 멈춤 알림이 한 번씩 |
+| `e2` | 자리를 다 채운 채 쉬는 worker가 있을 때 새 세션을 만들고(scheduler가 그 자리를 거둠) 같은 worker에 `docker stop` | 먼저 온 멈춤 하나만(`worker.stopping` 하나), release 하나, a, 줄 선 세션이 뜬다 |
+| `f` | 배경 명령을 남긴 턴 끝 → `docker kill` | `recovery_required`와 `context_gap_detected`가 보인다. 지금 동작을 기록하는 장면이다(저장 안 된 턴을 조용히 잃지 않는다) |
+| `g` | 턴 중에 localstack을 `docker pause` → 쉬는 시간이 지남 → 풀고 메시지 | `worker.idle.stop_blocked`, worker가 남아 같은 worker가 다음 턴을 받고, 저장소가 돌아오면 commit 뒤 다음 쉬는 시간에 내려간다 |
+
+- 결과의 `timings`는 `signal_to_exit_ms`(신호 → 컨테이너 끝)와 `signal_to_commit_ms`(신호 → 그 뒤 첫 `worker.checkpoint.committed`)다.
+- `f`의 세션은 `recovery_required`로 남는다. 다른 장면은 끝날 때 자기 worker가 모두 내려갈 때까지 기다려 다음 장면이 빈 자리에서 시작한다. `e2`는 `VERIFY_SLOT_LIMIT`에서 하나 뺀 수만큼 긴 턴 세션으로 자리를 채운다.
+- 예산이 다 찬 세션의 배경 명령, 넘김 장면은 여기 없다.
+
 ## Evidence
 
 - 위치: `$VERIFY_RUN/evidence/`. `up.log`, `down.log`, `leftovers.txt`는 스크립트가 쓴다. 드라이브 출력은 기능 이름으로 `tee`한다(예: `| tee "$EVIDENCE/web-login.txt"`).
