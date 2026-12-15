@@ -4,8 +4,7 @@ import { interfaceAddresses } from "./address-report.ts";
 import { createAdmission, createWaitRoom, type WaitRoom } from "./admission.ts";
 import { withDeadline } from "./deadline.ts";
 import { type EgressDenial, reportTokenOf } from "./denial-report.ts";
-import { createEgressBind } from "./egress-bind.ts";
-import { createAllowedLine, type EgressWho } from "./egress-identity.ts";
+import { createEgressLines, type EgressWho } from "./egress-identity.ts";
 import type { ForwardAllow } from "./forward-allow.ts";
 import { addressKey } from "./host-key.ts";
 import { classifyAddress } from "./ip-address.ts";
@@ -211,8 +210,7 @@ export async function startEgressProxy(
   const logger = options.logger ?? createProxyLogger();
   const resolve = options.resolve ?? systemResolver;
   const judgeUnlisted = createUnlisted({ ...options, logger, resolve });
-  const bindToken = createEgressBind(options.forwardAllow);
-  const allowedLine = createAllowedLine(logger, options.who);
+  const { allowedLine, bindToken } = createEgressLines(logger, options);
   const dial: UpstreamDialer = options.connect ?? Bun.connect;
   const selfAddresses = options.selfAddresses ?? interfaceAddresses;
   /**
