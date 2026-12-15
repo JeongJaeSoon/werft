@@ -813,13 +813,14 @@ class ClaudeContractRun implements AgentRun {
       ...unplaced.map(
         (call): RuntimeEvent => ({ type: "tool.called", ...call }),
       ),
-      ...this.outcomeOf(message, compaction),
+      ...this.outcomeOf(message, compaction, frame.unprompted === true),
     ];
   }
 
   private outcomeOf(
     message: NativeSdkMessage,
-    compaction?: TurnCompactionReport | null,
+    compaction: TurnCompactionReport | null | undefined,
+    unprompted: boolean,
   ): RuntimeEvent[] {
     if (message.type === "result") {
       return [
@@ -830,6 +831,7 @@ class ClaudeContractRun implements AgentRun {
             this.accounting,
             this.latestInput,
             this.turnContext.settle(message, compaction),
+            unprompted,
           ),
         },
       ];

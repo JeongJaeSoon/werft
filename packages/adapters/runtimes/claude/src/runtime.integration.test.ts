@@ -394,6 +394,8 @@ describe("actual Claude SDK adapter with local Messages API", () => {
     const serialized = JSON.stringify(frames);
     expect(serialized).not.toContain("INTERRUPTED_RESPONSE_MUST_NOT_SURFACE");
     expect(serialized).toContain("FOLLOW_UP_AFTER_INTERRUPT");
+    // Nor does an init after the interrupt, ahead of the next input.
+    expect(await run.prepareCheckpoint()).toMatchObject({ status: "ready" });
     await waitFor(() => exitedPids.length === 1, 5_000);
   }, 30_000);
 
@@ -691,18 +693,19 @@ describe("transcript mirror against the actual SDK", () => {
       objects,
       prefix,
     });
+    const resumed = runtime.start(
+      {
+        ...baseConfig,
+        claudeConfigDir: resumedHome,
+        home: resumedHome,
+        mode: "resume",
+        resume: sessionId,
+        sessionStore: second,
+      },
+      hooks,
+    );
     const secondFrames = await drive(
-      runtime.start(
-        {
-          ...baseConfig,
-          claudeConfigDir: resumedHome,
-          home: resumedHome,
-          mode: "resume",
-          resume: sessionId,
-          sessionStore: second,
-        },
-        hooks,
-      ),
+      resumed,
       "what did I ask you to remember?",
     );
 
@@ -712,6 +715,11 @@ describe("transcript mirror against the actual SDK", () => {
     expect(resumedRequest).toContain("TURN_ONE_CONTEXT");
     expect(resumedRequest).not.toContain("ZOMBIE_SUFFIX");
     expect(sessionIdOf(secondFrames)).toBe(sessionId);
+    // No init the resumed engine sends ahead of its input leaves an answer
+    // of its own open.
+    expect(await resumed.prepareCheckpoint()).toMatchObject({
+      status: "ready",
+    });
 
     // The next checkpoint is the adopted parts followed by the second
     // generation's own, and restores to the conversation the engine had.

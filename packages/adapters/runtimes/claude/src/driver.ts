@@ -34,6 +34,8 @@ export type AgentFrame = {
    * native message names none, as a scripted engine's messages do.
    */
   inputs?: readonly string[];
+  /** A result that ends an answer the engine began with no input pending. */
+  unprompted?: true;
 };
 
 /** An engine permission rule, as the engine names its fields. */
