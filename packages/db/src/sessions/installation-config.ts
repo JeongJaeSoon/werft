@@ -41,6 +41,11 @@ export interface InstallationConfigStore {
     audit: InstallationConfigAudit;
   }): Promise<{ changed: boolean; redirectOverlaps?: string[] }>;
   /**
+   * Every workspace's allowed addresses, the whole workspace's and each
+   * agent's, once each: what the package download hosts are held apart from.
+   */
+  allowedAddresses(): Promise<{ host: string; port: number }[]>;
+  /**
    * Keeps the value only while the key has no row; true when it did. Its
    * receipt has no actor: nobody in the console made the change.
    */
@@ -73,6 +78,8 @@ export function createPostgresInstallationConfigStore(
         .from(installationConfig);
       return Object.fromEntries(rows.map((row) => [row.key, row.value]));
     },
+
+    allowedAddresses: () => allowedEgressAddresses(db),
 
     setValues({ values, audit }) {
       const keys = Object.keys(values).sort();

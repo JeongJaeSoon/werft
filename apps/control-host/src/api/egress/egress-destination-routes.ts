@@ -1,6 +1,7 @@
 import {
   createPostgresEgressAllowRequestStore,
   createPostgresEgressDestinationStore,
+  savedRedirectHosts,
 } from "@werft-ai/db";
 import {
   parseTracingSettings,
@@ -35,8 +36,11 @@ export function egressDestinationRoutes(deps: {
   authorization: AuthorizationPolicy;
   network: EgressDestinationNetworkCheck;
   listed: WorkspaceMcpHosts | null;
-  /** The installation's package download hosts, never an allowed address. */
-  redirectHosts: () => Promise<readonly string[]>;
+  /**
+   * The installation's package download hosts, never an allowed address.
+   * Left out, the saved list, which the store reads again under its lock.
+   */
+  redirectHosts?: (() => Promise<readonly string[]>) | undefined;
   /**
    * Its collector's host is never an allowed address; none with tracing off.
    * Left out, this process's own `OTEL_*` settings, which server startup has
@@ -54,7 +58,7 @@ export function egressDestinationRoutes(deps: {
     network: deps.network,
     credentialRoute: credential.route,
     credentialHosts: credential.hosts,
-    redirectHosts: deps.redirectHosts,
+    redirectHosts: deps.redirectHosts ?? (() => savedRedirectHosts(deps.db)),
     resolve: async (host) =>
       (await freshLookup(host)).map((answer) => answer.address),
     collectorHost:

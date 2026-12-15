@@ -32,12 +32,10 @@ export function sessionArchiveStatusOf(
 export function createInstallationConfigAdmin(deps: {
   authorization: AuthorizationPolicy;
   source: InstallationConfigSource;
-  store: Pick<InstallationConfigStore, "setValues">;
+  store: Pick<InstallationConfigStore, "setValues" | "allowedAddresses">;
   sessionArchive: SessionArchiveStatus;
   /** What the conversation runtime last said when asking for a turn. */
   runtimeReport: () => Promise<ConversationRuntimeReport | null>;
-  /** Every workspace's allowed addresses, each once. */
-  allowedAddresses: () => Promise<{ host: string; port: number }[]>;
 }) {
   const turnsAtOnce = async () => {
     const report = await deps.runtimeReport();
@@ -54,7 +52,7 @@ export function createInstallationConfigAdmin(deps: {
       ...(await turnsAtOnce()),
       packages_redirect_overlaps: redirectHostOverlaps(
         view.packages_redirect_hosts.value,
-        await deps.allowedAddresses(),
+        await deps.store.allowedAddresses(),
       ),
     };
   };

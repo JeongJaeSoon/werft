@@ -170,6 +170,27 @@ describe("package download hosts saved over allowed addresses that already overl
     return createPostgresInstallationConfigStore(db);
   };
 
+  test("the store reads every workspace's allowed addresses, each once", async () => {
+    const store = await overlapping();
+    const other = crypto.randomUUID();
+    await db
+      .insert(workspaces)
+      .values({ id: other, name: "O", slug: `o-${other}` });
+    await fixtureEgressEntry(db, {
+      workspaceId: other,
+      host: "cdn.example.test",
+    });
+    expect(
+      (await store.allowedAddresses()).sort((a, b) =>
+        a.host.localeCompare(b.host),
+      ),
+    ).toEqual([
+      { host: "10.0.3.15", port: 443 },
+      { host: "cdn.example.test", port: 443 },
+      { host: "fd00::15", port: 8443 },
+    ]);
+  });
+
   test("taking one overlapping entry off while another stays is saved", async () => {
     const store = await overlapping();
     const after = ["[fd00::15]:8443", "free.example.test:443"];

@@ -77,10 +77,12 @@ test("both the read and the save answer whether this deployment can archive, and
     source: {
       view: async () => viewWith([]),
     } as InstallationConfigSource,
-    store: { setValues: async () => ({ changed: true }) },
+    store: {
+      setValues: async () => ({ changed: true }),
+      allowedAddresses: async () => [],
+    },
     sessionArchive: status,
     runtimeReport: async () => report,
-    allowedAddresses: async () => [],
   });
   const owner = signInAdmin();
   const read = await admin.read(owner);
@@ -107,10 +109,10 @@ test("a member who saves installation settings is refused and nothing is stored 
         saves.push(input);
         return { changed: true };
       },
+      allowedAddresses: async () => [],
     },
     sessionArchive: { available: true, reason: null },
     runtimeReport: async () => null,
-    allowedAddresses: async () => [],
   });
   const member = callerFor(
     {
@@ -157,10 +159,10 @@ function overlapAdmin(saved: string[]) {
         saves.push(input.values);
         return { changed: true };
       },
+      allowedAddresses: async () => allowed,
     },
     sessionArchive: { available: true, reason: null },
     runtimeReport: async () => null,
-    allowedAddresses: async () => allowed,
   });
   return { admin, saves };
 }

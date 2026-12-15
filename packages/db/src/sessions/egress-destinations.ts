@@ -249,7 +249,7 @@ export function allowedEgressAddresses(
 }
 
 /** The saved package download hosts; none while nothing is saved. */
-async function savedRedirectHosts(tx: Database): Promise<string[]> {
+export async function savedRedirectHosts(tx: Database): Promise<string[]> {
   const [row] = await tx
     .select({ value: installationConfig.value })
     .from(installationConfig)
