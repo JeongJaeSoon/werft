@@ -417,7 +417,7 @@ export const sessionsKo = {
   "session.event.modelMigrated":
     "{from}이(가) 허용 목록에서 빠져 같은 시리즈의 {to}(으)로 옮겼습니다. 다음 턴부터 {to}(으)로 실행됩니다.",
   "session.event.agentReleaseChanged":
-    "에이전트의 설정이 바뀌었습니다. 다음 턴부터 새 설정으로 실행됩니다.",
+    "에이전트의 설정이 바뀌었습니다. 이 턴부터 새 설정으로 실행됩니다.",
   "session.event.workerImageReplaced":
     "worker 이미지 {from}이(가) 철회되어 {to}(으)로 띄웁니다.",
   "session.event.checkpointRestoreFallback":
