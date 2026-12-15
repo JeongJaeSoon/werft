@@ -2,6 +2,11 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  createLogger,
+  MemoryLogSink,
+  type StructuredLogger,
+} from "@werft-ai/observability";
+import {
   createAuthorizationPolicy,
   createPendingRequestService,
   type SessionCatalog,
@@ -26,6 +31,7 @@ import {
   workerLaunches,
 } from "../schema.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
+import { launchSession } from "../testing/launches.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { createPostgresWorkerPendingStore } from "./pending-control.ts";
@@ -216,11 +222,33 @@ async function failEvery(kind: "INSERT" | "UPDATE", table: string) {
   `);
 }
 
-function confirm(executionId: string) {
-  return createPostgresWorkerUnitOfWork(db).confirmExecutionGoneAtomic({
-    executionId,
-    now: new Date(),
-  });
+function confirm(executionId: string, logger?: StructuredLogger) {
+  return createPostgresWorkerUnitOfWork(
+    db,
+    logger === undefined ? {} : { logger },
+  ).confirmExecutionGoneAtomic({ executionId, now: new Date() });
+}
+
+/** A logger whose lines a test reads back, and the log lines of one metric. */
+function logging() {
+  const sink = new MemoryLogSink();
+  const logger = createLogger({ sinks: [sink], level: "debug" });
+  const counted = (metric: string) =>
+    sink.records.filter((record) => record.fields?.metric === metric);
+  return { counted, logger };
+}
+
+/** A new launch for the session, claimed through `claiming`. */
+async function claimAgain(claiming: WorkerGateway, sessionId: string) {
+  const launched = await launchSession(db, { sessionId });
+  return claiming.bootstrapClaim(
+    { kind: "bootstrap" },
+    {
+      execution_id: launched.executionId,
+      execution_generation: launched.generation,
+      credential: { kind: "launch_nonce", nonce: launched.nonce },
+    },
+  );
 }
 
 /**
@@ -354,13 +382,16 @@ describe("confirmExecutionGoneAtomic: one transaction", () => {
         EXECUTE FUNCTION test_context_gap_fault();
     `);
     statements.length = 0;
+    const { counted, logger } = logging();
 
-    const failure = await confirm(worker.executionId).then(
+    const failure = await confirm(worker.executionId, logger).then(
       () => undefined,
       (error: unknown) => error,
     );
 
     expect(failureText(failure)).toContain("context gap fault");
+    // Rolled back, so nothing was raised to count.
+    expect(counted("context_gaps_total")).toEqual([]);
     const writes = statements
       .map((statement) => /^update "(\w+)"/i.exec(statement.trim())?.[1])
       .filter((table) => table !== undefined);
@@ -519,5 +550,67 @@ describe("confirmExecutionGoneAtomic: lock order", () => {
       "pending_requests",
       "events",
     ]);
+  });
+});
+
+describe("the counts the exit and the next claim log", () => {
+  test("a context gap is counted where it was found: at the exit, and at a claim it still meets", async () => {
+    const { counted, logger } = logging();
+    const claiming = testWorkerGateway(db, CATALOG, {
+      work: createPostgresWorkerUnitOfWork(db, { logger }),
+    });
+    const worker = await idleWithInputQueued({ checkpointed: false });
+
+    await confirm(worker.executionId, logger);
+    // As a row from before the exit check would: back in dispatch, gap and all.
+    const [row] = await db
+      .select({ partition: sessions.partition })
+      .from(sessions)
+      .where(eq(sessions.id, worker.sessionId));
+    await db
+      .update(sessions)
+      .set({ admissionState: "active", status: "queued" })
+      .where(eq(sessions.id, worker.sessionId));
+    await db.insert(unassignedSessions).values({
+      sessionId: worker.sessionId,
+      partition: row?.partition ?? "",
+      signaledAt: new Date(),
+    });
+    const claim = await claimAgain(claiming, worker.sessionId).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+
+    expect(claim).toMatchObject({ code: "RECOVERY_REQUIRED" });
+    expect(
+      counted("context_gaps_total").map((record) => record.fields),
+    ).toEqual([
+      { detected_at: "execution_gone", metric: "context_gaps_total", value: 1 },
+      { detected_at: "claim", metric: "context_gaps_total", value: 1 },
+    ]);
+  });
+
+  test("a claim after the session's worker gave it back is timed from that release; one after a lost worker is not", async () => {
+    const { counted, logger } = logging();
+    const claiming = testWorkerGateway(db, CATALOG, {
+      work: createPostgresWorkerUnitOfWork(db, { logger }),
+    });
+    const released = await idleWithInputQueued();
+    await gateway.release(released.principal, {
+      ...released.scope,
+      reason: "No input for 120s",
+    });
+    await confirm(released.executionId);
+    const lost = await idleWithInputQueued();
+    await confirm(lost.executionId);
+
+    await claimAgain(claiming, released.sessionId);
+    await claimAgain(claiming, lost.sessionId);
+
+    const reattached = counted("session_reattach_seconds");
+    expect(reattached.map((record) => record.session_id)).toEqual([
+      released.sessionId,
+    ]);
+    expect(reattached[0]?.fields?.value).toBeGreaterThanOrEqual(0);
   });
 });

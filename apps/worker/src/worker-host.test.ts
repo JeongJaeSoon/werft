@@ -1545,6 +1545,7 @@ describe("WorkerHost ownership and shutdown", () => {
       "exited? true",
       "worker.engine.killed",
       "worker.ownership.lost",
+      "worker.stopped",
     ]);
     expect(gateway.finalized).toEqual([]);
   });
@@ -2465,13 +2466,21 @@ describe("WorkerHost cost and provider failures", () => {
 
   test("gives the slot back as soon as the gateway says the budget is spent", async () => {
     const gateway = new FakeWorkerGateway();
+    const stopped: unknown[] = [];
+    const recording: WorkerLogger = {
+      info: (event, fields) => {
+        if (event === "worker.stopped") stopped.push(fields);
+      },
+      warn: () => {},
+      error: () => {},
+    };
     const { host } = harness(
       [
         { type: "await-input" },
         { type: "emit", message: resultMessage(uuidForTurn(1)) },
         { type: "await-input" },
       ],
-      { gateway, timeouts: { idleTimeoutMs: 60_000 } },
+      { gateway, logger: recording, timeouts: { idleTimeoutMs: 60_000 } },
     );
     gateway.enqueue("one message");
 
@@ -2483,6 +2492,14 @@ describe("WorkerHost cost and provider failures", () => {
     expect(summary.outcome).toBe("idle");
     expect(summary.reason).toContain("BUDGET_EXCEEDED");
     expect(gateway.releases).toHaveLength(1);
+    expect(stopped).toEqual([
+      {
+        kind: "idle",
+        cause: "budget_exceeded",
+        metric: "worker_stops_total",
+        value: 1,
+      },
+    ]);
   });
 
   test("takes no checkpoint of its own when it gives the slot back for a spent budget", async () => {

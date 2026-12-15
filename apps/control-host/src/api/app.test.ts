@@ -474,6 +474,8 @@ describe("API authentication", () => {
         path: "/v1",
         cause: "connection_lost",
         sqlstate: null,
+        metric: "storage_unavailable_total",
+        value: 1,
       },
     });
     expect(sink.records.some((record) => record.level === "error")).toBe(false);
@@ -651,6 +653,8 @@ describe("API authentication", () => {
         pool_total: 8,
         pool_idle: 0,
         heartbeat_waiting: 5,
+        metric: "storage_unavailable_total",
+        value: 1,
       });
       expect(JSON.stringify(sink.records)).not.toContain(leak);
     },

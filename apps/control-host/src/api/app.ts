@@ -563,6 +563,8 @@ function useErrorHandlers(
       method: context.req.method,
       path: context.req.path,
       ...storage,
+      metric: "storage_unavailable_total",
+      value: 1,
     });
   app.onError((error, context) => {
     // A service's refusal a route did not pass through mapped() answers the

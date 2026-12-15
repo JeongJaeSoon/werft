@@ -1075,15 +1075,16 @@ export async function raiseExitContextGap(
   session: SessionRow,
   settlement: ExitSettlement,
   observedAt: Date,
-): Promise<void> {
+): Promise<boolean> {
   const { coverage } = settlement;
-  if (!settlement.contextLost || coverage === null) return;
+  if (!settlement.contextLost || coverage === null) return false;
   await raiseContextGap(tx, {
     session,
     coverage,
     detectedAt: "execution_gone",
     now: observedAt,
   });
+  return true;
 }
 
 /** A drain whose turn the exit left unknown fails its receipt. */

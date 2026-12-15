@@ -247,7 +247,20 @@ export type Stop = {
    * failure does.
    */
   requested?: true;
+  /** Why an idle stop came before the idle timeout, for the stop count. */
+  cause?: "budget_exceeded" | "drain_requested";
 };
+
+/** The `worker_stops_total` log fields of the stop an attempt ended on. */
+export function stopCount(stop: Stop) {
+  const signalled = stop.kind === "drain" && stop.requested === true;
+  return {
+    kind: stop.kind,
+    cause: stop.cause ?? (signalled ? "drain_signal" : stop.kind),
+    metric: "worker_stops_total",
+    value: 1,
+  };
+}
 
 export type Settlement = {
   /** What the model's context held at the end; absent when the engine said nothing. */
