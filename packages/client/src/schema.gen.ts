@@ -8054,9 +8054,9 @@ export interface components {
             total: number;
             /** @description What the counted sessions created since 00:00 UTC 30 days ago cost. Absent from a server older than the field. */
             cost_usd?: string;
-            /** @description The open question and permission requests of the counted sessions the caller may answer, judged over the oldest 100. Absent from a server older than the field. */
+            /** @description The open question and permission requests of the counted sessions the caller may answer. Absent from a server older than the field. */
             awaiting_me?: number;
-            /** @description True when more than 100 were open, so `awaiting_me` counts only the oldest. */
+            /** @description True when more than 100 were open and judged one at a time, so `awaiting_me` counts only the oldest. */
             awaiting_me_more?: boolean;
             /**
              * @description Present and true while some private channel's members are still being confirmed: that channel's sessions are left out of this answer, which may hold more when read again shortly. No count is given.

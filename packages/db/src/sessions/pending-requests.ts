@@ -21,6 +21,7 @@ import type {
   AnswerRequestResult,
   PendingRequestDisplayReader,
   PendingRequestStore,
+  RequestPlace,
   SurfacePendingPrompt,
 } from "@werft-ai/platform";
 import { receiptActorOf } from "@werft-ai/platform";
@@ -641,6 +642,89 @@ function openRows(
   return limit === undefined ? query : query.limit(limit);
 }
 
+/**
+ * Every request of `ownerId`'s sessions a client can still answer under
+ * `where`, oldest first, with where it was asked: read from the open
+ * requests, so its cost follows how many are open, not how many sessions
+ * there are.
+ */
+export async function openPlaces(
+  db: Database,
+  sources: Pick<PendingRequestSources, "directSourceDeletedAt">,
+  ownerId: string,
+  where: SQL | undefined,
+): Promise<{ sessionId: string; requestId: string; place: RequestPlace }[]> {
+  const open = (half: SQL | undefined) =>
+    openFrom(
+      db
+        .select({
+          sessionId: pendingRequests.sessionId,
+          requestId: pendingRequests.requestId,
+          turnRowId: pendingRequests.turnId,
+          conversationId: sessions.parentConversationId,
+          createdAt: pendingRequests.createdAt,
+        })
+        .from(pendingRequests)
+        .$dynamic(),
+      sources,
+      and(eq(sessions.ownerId, ownerId), answerable(DB_NOW), where, half),
+    );
+  // Two halves, each read from an index of its own rather than from every
+  // request ever asked: those not yet resolved, and those held past their
+  // expiry, resolved as expired, on a session still paused on them.
+  const [unresolved, held] = await Promise.all([
+    open(isNull(pendingRequests.resolvedAt)),
+    open(
+      and(
+        isNotNull(pendingRequests.resolvedAt),
+        eq(sessions.admissionState, "paused"),
+        eq(sessions.pauseReason, "awaiting_input"),
+      ),
+    ),
+  ]);
+  const refs = [...unresolved, ...held].sort(
+    (a, b) =>
+      a.createdAt.getTime() - b.createdAt.getTime() ||
+      (a.requestId < b.requestId ? -1 : a.requestId > b.requestId ? 1 : 0),
+  );
+  if (refs.length === 0) return [];
+  // One array, so the statement stays one however many are open.
+  const turnIds = `{${[...new Set(refs.map((ref) => ref.turnRowId))].join(",")}}`;
+  const places = new Map(
+    (
+      await turnPlacesWithoutChannels(
+        db,
+        (turnRowId) => sql`${turnRowId} = ANY(${turnIds}::bigint[])`,
+      )
+    ).map(({ sessionId: _, turnRowId, ...at }) => [turnRowId, at]),
+  );
+  const behind = [...places.values()].some(
+    (at) => at.place === "private_channel",
+  );
+  // What privateChannels(owner, session) gives each such session: the
+  // channel conversation it was opened in.
+  const channels = behind ? await ownerPrivateChannels(db, ownerId) : [];
+  return refs.flatMap((ref) => {
+    const at = places.get(ref.turnRowId);
+    if (at === undefined) return [];
+    return [
+      {
+        sessionId: ref.sessionId,
+        requestId: ref.requestId,
+        place:
+          at.place === "private_channel"
+            ? {
+                ...at,
+                channels: channels.filter(
+                  (channel) => channel.conversationId === ref.conversationId,
+                ),
+              }
+            : at,
+      },
+    ];
+  });
+}
+
 // The same line a Slack card shows; a GitHub tool's input holds only ids, so
 // the repository and branch come from the platform's rows.
 async function listedRequest(
@@ -961,77 +1045,8 @@ export function createPostgresPendingRequests(
       );
     },
 
-    async openPlacesAcross(ownerId) {
-      const open = (half: SQL | undefined) =>
-        openFrom(
-          db
-            .select({
-              sessionId: pendingRequests.sessionId,
-              requestId: pendingRequests.requestId,
-              turnRowId: pendingRequests.turnId,
-              conversationId: sessions.parentConversationId,
-              createdAt: pendingRequests.createdAt,
-            })
-            .from(pendingRequests)
-            .$dynamic(),
-          sources,
-          and(eq(sessions.ownerId, ownerId), answerable(DB_NOW), half),
-        );
-      // Two halves, each read from an index of its own rather than from every
-      // request ever asked: those not yet resolved, and those held past their
-      // expiry, resolved as expired, on a session still paused on them.
-      const [unresolved, held] = await Promise.all([
-        open(isNull(pendingRequests.resolvedAt)),
-        open(
-          and(
-            isNotNull(pendingRequests.resolvedAt),
-            eq(sessions.admissionState, "paused"),
-            eq(sessions.pauseReason, "awaiting_input"),
-          ),
-        ),
-      ]);
-      const refs = [...unresolved, ...held].sort(
-        (a, b) =>
-          a.createdAt.getTime() - b.createdAt.getTime() ||
-          (a.requestId < b.requestId ? -1 : a.requestId > b.requestId ? 1 : 0),
-      );
-      if (refs.length === 0) return [];
-      // One array, so the statement stays one however many are open.
-      const turnIds = `{${[...new Set(refs.map((ref) => ref.turnRowId))].join(",")}}`;
-      const places = new Map(
-        (
-          await turnPlacesWithoutChannels(
-            db,
-            (turnRowId) => sql`${turnRowId} = ANY(${turnIds}::bigint[])`,
-          )
-        ).map(({ sessionId: _, turnRowId, ...at }) => [turnRowId, at]),
-      );
-      const behind = [...places.values()].some(
-        (at) => at.place === "private_channel",
-      );
-      // What privateChannels(owner, session) gives each such session: the
-      // channel conversation it was opened in.
-      const channels = behind ? await ownerPrivateChannels(db, ownerId) : [];
-      return refs.flatMap((ref) => {
-        const at = places.get(ref.turnRowId);
-        if (at === undefined) return [];
-        return [
-          {
-            sessionId: ref.sessionId,
-            requestId: ref.requestId,
-            place:
-              at.place === "private_channel"
-                ? {
-                    ...at,
-                    channels: channels.filter(
-                      (channel) =>
-                        channel.conversationId === ref.conversationId,
-                    ),
-                  }
-                : at,
-          },
-        ];
-      });
+    openPlacesAcross(ownerId) {
+      return openPlaces(db, sources, ownerId, undefined);
     },
 
     answerAtomic(input: AnswerRequestInput): Promise<AnswerRequestResult> {

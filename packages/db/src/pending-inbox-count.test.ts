@@ -10,6 +10,7 @@ import {
   createAuthorizationPolicy,
   createPendingRequestService,
   type PendingRequestStore,
+  type SessionViewer,
 } from "@werft-ai/platform";
 import { userPrincipal } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -18,6 +19,7 @@ import {
   createDatabaseAgentAuthority,
   createDatabaseIdentityReader,
   createPostgresPendingRequests,
+  createPostgresSessionFleet,
   createPostgresSessionShareStore,
 } from "./index.ts";
 import type { Database } from "./queries.ts";
@@ -398,6 +400,166 @@ describe("the inbox counts every open request", () => {
       agentAdmin: 3,
     });
     expect(counted).toEqual(alone);
+  });
+});
+
+/**
+ * The fleet's counts (awaiting_me, each agent's awaiting_me_count): what the
+ * fleet reads for `caller`, as GET /v1/sessions lists it, judged by the
+ * approver table at once, keyed by agent.
+ */
+async function fleetCounted(
+  authorization: AuthorizationPolicy,
+  caller: Caller,
+  viewer: SessionViewer,
+  agentIds?: readonly string[],
+) {
+  const open = await createPostgresSessionFleet(db).openPlaces(
+    caller.ownerId,
+    {},
+    viewer,
+    agentIds,
+  );
+  const judged = await authorization.answerableAmong?.(
+    caller.subject,
+    caller.ownerId,
+    open.map((ref) => ref.place),
+  );
+  const byAgent = new Map<string | null, number>();
+  for (const [index, ref] of open.entries()) {
+    if (judged?.[index] === true) {
+      byAgent.set(ref.agentId, (byAgent.get(ref.agentId) ?? 0) + 1);
+    }
+  }
+  return byAgent;
+}
+
+/** The same, each request the fleet shows judged alone as its answer is. */
+async function fleetOneByOne(
+  authorization: AuthorizationPolicy,
+  caller: Caller,
+  viewer: SessionViewer,
+  agentIds?: readonly string[],
+) {
+  const open = await createPostgresSessionFleet(db).openRequests(
+    caller.ownerId,
+    {},
+    viewer,
+    10_000,
+    agentIds,
+  );
+  const byAgent = new Map<string | null, number>();
+  for (const ref of open) {
+    const decision = await authorization.authorize(
+      {
+        subject: caller.subject,
+        action: "session.approve",
+        resource: {
+          kind: "session",
+          id: ref.sessionId,
+          owner_scope: caller.ownerId,
+          pending_request_id: ref.requestId,
+        },
+        request_id: caller.requestId,
+      },
+      { record: false },
+    );
+    if (decision.outcome === "allow") {
+      byAgent.set(ref.agentId, (byAgent.get(ref.agentId) ?? 0) + 1);
+    }
+  }
+  return byAgent;
+}
+
+/** What viewerFor gives `caller`: their own sessions and channels. */
+async function viewerOf(
+  authorization: AuthorizationPolicy,
+  w: World,
+  person: Person,
+): Promise<SessionViewer> {
+  const caller = callerOf(w, person);
+  const found = await authorization.privateChannelsOf?.(
+    caller.subject,
+    caller.ownerId,
+  );
+  return {
+    userId: w.people[person],
+    apiKeyId: null,
+    keyAgentId: null,
+    privateChannels: found?.conversationIds ?? [],
+  };
+}
+
+describe("the fleet counts every open request it shows", () => {
+  test("past the oldest 100 open: the agent's count is the 30 newest, behind 120 the caller may not answer", async () => {
+    const w = await world();
+    await ask(w, w.people.requester, "console", 120);
+    await ask(w, w.people.other, "console", 30);
+    const { authorization } = wire();
+    const counts: Record<string, number | undefined> = {};
+    for (const person of ["other", "requester", "admin"] as const) {
+      const viewer = await viewerOf(authorization, w, person);
+      const caller = callerOf(w, person);
+      const counted = await fleetCounted(authorization, caller, viewer, [
+        w.agentId,
+      ]);
+      expect(counted).toEqual(
+        await fleetOneByOne(authorization, caller, viewer, [w.agentId]),
+      );
+      counts[person] = counted.get(w.agentId);
+      // The header's count reads the same requests without the agent page.
+      expect(await fleetCounted(authorization, caller, viewer)).toEqual(
+        counted,
+      );
+    }
+    expect(counts).toEqual({ other: 30, requester: 120, admin: 150 });
+  });
+
+  test("counts only what the caller sees and may answer, as each request's own decision does", async () => {
+    const w = await world();
+    await ask(w, w.people.requester, "console");
+    await ask(w, w.people.requester, "dm");
+    await ask(w, w.people.requester, "scheduled");
+    await ask(w, w.people.requester, "private_channel");
+    await ask(w, w.people.requester, "console", 1, db, "held");
+    await ask(w, w.people.requester, "console", 1, db, "moved_on");
+    const [hidden] = await ask(w, w.people.other, "console");
+    await seedSessionCleanup(db, {
+      sessionId: hidden as string,
+      workspaceId: w.workspaceId,
+      state: "deleted",
+    });
+    const { authorization } = wire(db, [w.people.requester, w.people.admin]);
+    const counted: Record<string, number> = {};
+    for (const person of Object.keys(ROLES) as Person[]) {
+      const viewer = await viewerOf(authorization, w, person);
+      const caller = callerOf(w, person);
+      const byAgent = await fleetCounted(authorization, caller, viewer);
+      expect(byAgent).toEqual(
+        await fleetOneByOne(authorization, caller, viewer),
+      );
+      counted[person] = byAgent.get(w.agentId) ?? 0;
+    }
+    // The inbox's counts, less what the fleet does not show each person.
+    expect(counted).toEqual({
+      // The console, its held request and their DM: the private channel's
+      // session is not among those their channels show them.
+      requester: 3,
+      other: 0,
+      admin: 3,
+      agentAdmin: 3,
+    });
+
+    // The admin may answer the private channel's request, but a viewer
+    // outside the channel does not see its session, so it is not counted.
+    const admin = callerOf(w, "admin");
+    const outside: SessionViewer = {
+      ...(await viewerOf(authorization, w, "admin")),
+      privateChannels: [],
+    };
+    expect(
+      (await fleetCounted(authorization, admin, outside)).get(w.agentId),
+    ).toBe(2);
   });
 });
 
