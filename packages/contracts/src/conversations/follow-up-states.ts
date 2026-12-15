@@ -36,3 +36,14 @@ export const FOLLOW_UP_END_REASON_VALUES = [
   "server_down",
 ] as const;
 export type FollowUpEndReason = (typeof FOLLOW_UP_END_REASON_VALUES)[number];
+
+/**
+ * Why a chain of woken turns stops to wait for a person: it is held, not
+ * ended. The same shape three times with no person between, or no person's
+ * post in the thread for a week. A follow-up a person set is never held.
+ */
+export const FOLLOW_UP_HOLD_REASON_VALUES = [
+  "waits_for_person",
+  "thread_quiet",
+] as const;
+export type FollowUpHoldReason = (typeof FOLLOW_UP_HOLD_REASON_VALUES)[number];
