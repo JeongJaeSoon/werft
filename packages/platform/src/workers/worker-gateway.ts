@@ -2909,12 +2909,11 @@ export function createWorkerGateway(deps: {
               runnable: claimCatalog().runnable,
             });
             if (result.outcome !== "ok") rejected(result);
-            // A draining attempt is never handed new input, and neither is a
-            // session over budget, so waiting out the poll would only hold up
-            // the shutdown.
+            // No new input comes to a draining attempt or a session over
+            // budget, and a seat handover is told at once: the poll ends now.
             if (
               result.input ||
-              result.draining === true ||
+              (result.draining ?? result.stopBackground) === true ||
               result.blocked !== undefined ||
               due()
             ) {
@@ -2952,6 +2951,7 @@ export function createWorkerGateway(deps: {
                   : result.draining === true
                     ? { draining: true }
                     : {}),
+                ...(result.stopBackground ? { stop_background: true } : {}),
               };
             }
           }

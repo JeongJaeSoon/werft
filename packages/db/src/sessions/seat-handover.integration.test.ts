@@ -1,0 +1,1193 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import type { WorkerEvent } from "@werft-ai/contracts";
+import { queueOwnerKeySchema } from "@werft-ai/contracts/queue-keys";
+import {
+  type EnsureExecutionResult,
+  type ExecutionBackend,
+  type ExecutionObservation,
+  type ExecutionRef,
+  type LaunchIntent,
+  type ManagedExecution,
+  runScheduler,
+  SEAT_RULES,
+  type SessionCatalog,
+  seatHandoversWanted,
+  type TerminateExecutionResult,
+} from "@werft-ai/platform";
+import { testCaller } from "@werft-ai/testkit/callers";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import {
+  createTempDatabase,
+  testDatabaseUrl,
+} from "@werft-ai/testkit/postgres";
+import { and, eq, sql } from "drizzle-orm";
+import { drizzle as drizzleNode } from "drizzle-orm/node-postgres";
+import { drizzle as drizzlePglite } from "drizzle-orm/pglite";
+import { Pool } from "pg";
+import {
+  createPostgresSchedulerStore,
+  createPostgresWorkerUnitOfWork,
+} from "../index.ts";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import { attempts, sessions, turns, workerLaunches } from "../schema.ts";
+import { testWorkerGateway, workerOf } from "../testing/gateway.ts";
+import { claimedSession, newPartitionedSession } from "../testing/sessions.ts";
+import { testSessionCatalog } from "../testing/spec-pins.ts";
+import { stoppedBackgroundLine } from "./cut-off-input.ts";
+import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
+import { turnPersonFlags } from "./queue-keys.ts";
+
+/*
+ * A seat handover on the store: which workers the scheduler may ask to stop
+ * the background work their session left running, what a worker's poll does
+ * about the ask, and that neither a worker with a turn nor one whose capture
+ * failed loses anything to it. The same suite runs on PGlite and, in CI, on
+ * PostgreSQL, where the ask and a poll that hands a turn out race for real.
+ */
+
+const CATALOG: SessionCatalog = testSessionCatalog({
+  provider: {
+    kind: "litellm",
+    endpoint: "https://litellm.invalid",
+    auth: {
+      kind: "api_key",
+      value: "provider-key",
+      ref: { stored: "connection:test-connection" },
+    },
+  },
+  models: ["claude-sonnet-5"],
+  repositories: {
+    "sample-app": {
+      url: "https://example.invalid/app.git",
+      branch: "main",
+      auth: { kind: "github_app", registered: true },
+    },
+  },
+});
+const LIMITS = { storageLimitBytes: 1e15 };
+const BUDGET = { costUsd: 1_000, tokens: null };
+const RESOURCES = { cpus: 1, memoryBytes: 512 * 1024 * 1024, pidsLimit: 64 };
+const NO_LOGS = { error: () => {}, info: () => {}, warn: () => {} };
+/** The idle time workers are started with. */
+const IDLE_SEC = 120;
+const UNTOLD_S = SEAT_RULES.handoverUntoldMs / 1_000;
+const ENTRUST_S = SEAT_RULES.yieldEntrustMs / 1_000;
+const DOCKER = "local_docker";
+
+/** A provider that already runs what the test launched, and records the rest. */
+class RunningBackend implements ExecutionBackend {
+  readonly kind = DOCKER;
+  readonly running = new Map<string, ManagedExecution>();
+  readonly launched: string[] = [];
+  /** The credential issued to each launch this backend built. */
+  readonly nonces = new Map<string, string>();
+
+  runs(executionId: string, sessionId: string) {
+    this.running.set(executionId, {
+      current: true,
+      executionId,
+      generation: 1,
+      providerRef: `ctr-${executionId}`,
+      sessionId,
+      state: "running",
+    });
+  }
+
+  capabilities() {
+    return { suspend: false };
+  }
+
+  async resolveImage(reference: string): Promise<string> {
+    return reference;
+  }
+
+  async ensureExecution(intent: LaunchIntent): Promise<EnsureExecutionResult> {
+    if (!this.running.has(intent.executionId)) {
+      this.nonces.set(intent.executionId, await intent.issueBootstrapNonce());
+      this.launched.push(intent.sessionId);
+    }
+    const providerRef = `ctr-${intent.executionId}`;
+    this.running.set(intent.executionId, {
+      current: true,
+      executionId: intent.executionId,
+      generation: intent.generation,
+      providerRef,
+      sessionId: intent.sessionId,
+      state: "running",
+    });
+    return { created: true, providerRef, state: "running" };
+  }
+
+  async inspect(ref: ExecutionRef): Promise<ExecutionObservation> {
+    const found = this.running.get(ref.executionId);
+    return {
+      found: found !== undefined,
+      observedAt: new Date(),
+      providerRef: found?.providerRef ?? null,
+      state: found ? "running" : "unknown",
+    };
+  }
+
+  async listManaged(): Promise<ManagedExecution[]> {
+    return [...this.running.values()];
+  }
+
+  async terminate(ref: ExecutionRef): Promise<TerminateExecutionResult> {
+    const found = this.running.get(ref.executionId);
+    if (!found) return { outcome: "absent" };
+    this.running.delete(ref.executionId);
+    return { outcome: "terminated", providerRef: found.providerRef };
+  }
+}
+
+type Opened = {
+  db: Database;
+  connectForLock: Parameters<
+    typeof createPostgresSchedulerStore
+  >[1]["connectForLock"];
+  close: () => Promise<void>;
+};
+
+/** Who asked for a turn, as the store writes it (`turnPersonFlags`). */
+type Requester = { kind: string; method?: string; handedOn?: boolean };
+const WEB: Requester = { kind: "user", method: "web_session" };
+const SLACK_MENTION: Requester = {
+  kind: "user",
+  method: "slack_link",
+  handedOn: true,
+};
+const KEY: Requester = { kind: "api_key", method: "api_key" };
+
+function stage({ db, connectForLock }: Opened) {
+  const gateway = testWorkerGateway(db, CATALOG);
+  const work = createPostgresWorkerUnitOfWork(db);
+  const store = createPostgresSchedulerStore(db, {
+    sessionBudget: BUDGET,
+    connectForLock,
+  });
+  const backend = new RunningBackend();
+  const ago = (seconds: number) =>
+    sql`clock_timestamp() - ${seconds} * interval '1 second'`;
+
+  /** A claimed worker whose session's first turn is still running. */
+  async function attached() {
+    const caller = testCaller(crypto.randomUUID());
+    const worker = await claimedSession(db, gateway, caller);
+    backend.runs(worker.executionId, worker.sessionId);
+    const first = await gateway.nextInput(worker.principal, worker.scope);
+    if (!first.input) throw new Error("no input delivered");
+    return {
+      ...worker,
+      caller,
+      ref: { executionId: worker.executionId, generation: 1 },
+      fence: {
+        sessionId: worker.sessionId,
+        attemptId: worker.scope.attempt_id,
+        leaseEpoch: worker.scope.lease_epoch,
+        executionGeneration: worker.scope.execution_generation,
+        authRevision: worker.scope.auth_revision,
+      },
+    };
+  }
+  type Worker = Awaited<ReturnType<typeof attached>>;
+
+  /** The worker's running turn ends, under no checkpoint unless one is given. */
+  async function turnEnds(worker: Worker, turnId: string, revision?: number) {
+    await gateway.finalize(worker.principal, {
+      ...worker.scope,
+      turn_id: turnId,
+      finalize_key: `${worker.scope.attempt_id}:${turnId}`,
+      final_source_sequence: 0,
+      terminal: {
+        status: "completed",
+        reason: null,
+        result: null,
+        usage: null,
+      },
+      checkpoint:
+        revision === undefined
+          ? null
+          : {
+              revision,
+              manifest_ref: `manifests/${worker.sessionId}/${revision}`,
+              manifest_sha256: "c".repeat(64),
+            },
+    });
+  }
+
+  /**
+   * The session's last turn ended `idleS` seconds ago and its checkpoint
+   * was refused for `reason`, as `by` reported it.
+   */
+  async function owes(
+    worker: Worker,
+    idleS: number,
+    reason = "background_writer",
+    by = worker.scope.attempt_id,
+  ) {
+    await db
+      .update(sessions)
+      .set({ checkpointPendingReason: reason, checkpointPendingAttemptId: by })
+      .where(eq(sessions.id, worker.sessionId));
+    await db
+      .update(turns)
+      .set({ endedAt: ago(idleS) })
+      .where(
+        and(
+          eq(turns.sessionId, worker.sessionId),
+          eq(turns.status, "completed"),
+        ),
+      );
+    await db
+      .update(workerLaunches)
+      .set({ slotReservedAt: ago(idleS + 600) })
+      .where(eq(workerLaunches.executionId, worker.executionId));
+  }
+
+  /** A worker whose session left background work running `idleS` seconds ago. */
+  async function background(idleS = 600) {
+    const worker = await attached();
+    await turnEnds(worker, "1");
+    await owes(worker, idleS);
+    return worker;
+  }
+
+  /** A session in line for `owner`, its first turn asked for by `requester`. */
+  async function inLine(requester: Requester, owner: string, waitedS = 60) {
+    const { sessionId } = await newPartitionedSession(db, "handover");
+    const requesterAuth =
+      requester.method === undefined ? null : { method: requester.method };
+    await db
+      .update(turns)
+      .set({
+        queueOwner: queueOwnerKeySchema.parse(owner),
+        queueSince: ago(waitedS),
+        requesterKind: requester.kind,
+        requesterAuth,
+        ...turnPersonFlags({
+          requesterKind: requester.kind,
+          requesterAuth,
+          handedOn: requester.handedOn ?? false,
+        }),
+      })
+      .where(eq(turns.sessionId, sessionId));
+    return sessionId;
+  }
+
+  async function append(worker: Worker, message: string) {
+    const appended = await createPostgresSessionUnitOfWork(
+      db,
+    ).appendInputAtomic({
+      principal: worker.caller,
+      sessionId: worker.sessionId,
+      idempotencyKey: crypto.randomUUID(),
+      payloadHash: crypto.randomUUID(),
+      message,
+      limits: LIMITS,
+    });
+    expect(appended.outcome).toBe("accepted");
+  }
+
+  const poll = (worker: Worker) =>
+    gateway.nextInput(worker.principal, worker.scope);
+
+  async function stateOf(worker: Pick<Worker, "executionId">) {
+    const [row] = await db
+      .select({
+        asked: sql<boolean>`${workerLaunches.handoverRequestedAt} IS NOT NULL`,
+        told: sql<boolean>`${workerLaunches.handoverToldAt} IS NOT NULL`,
+        drained: sql<boolean>`${workerLaunches.drainRequestedAt} IS NOT NULL`,
+        held: sql<boolean>`${workerLaunches.slotReleasedAt} IS NULL`,
+        attempt: attempts.state,
+        admission: sessions.admissionState,
+      })
+      .from(workerLaunches)
+      .innerJoin(attempts, eq(attempts.id, workerLaunches.claimedAttemptId))
+      .innerJoin(sessions, eq(sessions.id, attempts.sessionId))
+      .where(eq(workerLaunches.executionId, worker.executionId));
+    if (!row) throw new Error("no launch");
+    return row;
+  }
+
+  /** The worker is gone: its slot comes back. */
+  async function gone(worker: Pick<Worker, "executionId">) {
+    backend.running.delete(worker.executionId);
+    await work.confirmExecutionGoneAtomic({
+      executionId: worker.executionId,
+      now: new Date(),
+    });
+  }
+
+  /** The worker stops its background work, says so, and captures outside the turn. */
+  async function stopsAndCaptures(worker: Worker, commands: string[]) {
+    await work.commitEventsAtomic({
+      fence: worker.fence,
+      turnId: null,
+      now: new Date(),
+      events: [
+        {
+          event: "system",
+          data: {
+            type: "system",
+            subtype: "background_tasks_stopped",
+            commands,
+            reason: "seat_handover",
+          },
+          source_sequence: 1,
+          occurred_at: new Date().toISOString(),
+        } as WorkerEvent,
+      ],
+    });
+    const committed = await work.commitCheckpointAtomic({
+      fence: worker.fence,
+      now: new Date(),
+      turnId: "1",
+      checkpoint: {
+        revision: 0,
+        manifest_ref: `manifests/${worker.sessionId}/0`,
+        manifest_sha256: "c".repeat(64),
+      },
+    });
+    expect(committed.outcome).toBe("committed");
+  }
+
+  const pass = (slotLimit: number) =>
+    runScheduler({
+      backend,
+      image: "sha256:worker",
+      logger: NO_LOGS,
+      resources: RESOURCES,
+      slotLimit,
+      store,
+      workerIdleSec: async () => IDLE_SEC,
+      turnYield: async () => ({
+        enabled: false,
+        holdSec: SEAT_RULES.slotHoldSec,
+      }),
+    });
+
+  const waits = () => store.backgroundWaits(DOCKER);
+  const ask = (worker: Worker) =>
+    store.requestSeatHandover(worker.ref, IDLE_SEC);
+
+  return {
+    ago,
+    append,
+    ask,
+    attached,
+    background,
+    backend,
+    db,
+    gateway,
+    gone,
+    inLine,
+    owes,
+    pass,
+    poll,
+    stateOf,
+    stopsAndCaptures,
+    store,
+    turnEnds,
+    waits,
+    work,
+  };
+}
+
+function seatHandover(open: () => Promise<Opened>) {
+  let opened: Opened | undefined;
+  const staged = async () => {
+    opened = await open();
+    return stage(opened);
+  };
+  afterEach(async () => {
+    await opened?.close();
+    opened = undefined;
+  });
+  const ids = (workers: readonly { executionId: string }[]) =>
+    workers.map((worker) => worker.executionId);
+
+  test("a worker whose session left background work running is listed with how long it idled, and no idle stop is asked of it", async () => {
+    const s = await staged();
+    const worker = await s.background(600);
+
+    const listed = await s.waits();
+
+    expect(listed.asked).toEqual([]);
+    expect(listed.stopping).toBe(0);
+    expect<unknown>(listed.workers).toEqual([
+      {
+        ...worker.ref,
+        sessionId: worker.sessionId,
+        idleForMs: expect.any(Number),
+        busy: false,
+        stayed: false,
+      },
+    ]);
+    const idleForMs = listed.workers[0]?.idleForMs ?? 0;
+    expect(idleForMs).toBeGreaterThanOrEqual(600_000);
+    expect(idleForMs).toBeLessThan(660_000);
+    // It owes a checkpoint: the idle stop, which leaves on a failed capture, is not for it.
+    expect((await s.store.idleWorkers(DOCKER)).idle).toEqual([]);
+    expect(await s.store.requestIdleStop(worker.ref)).toBe("not_idle");
+  }, 60_000);
+
+  test("background workers are listed whatever order they idled in, each with its own idle time", async () => {
+    const s = await staged();
+    const five = await s.background(300);
+    const ten = await s.background(600);
+
+    const byIdle = (await s.waits()).workers.sort(
+      (a, b) => b.idleForMs - a.idleForMs,
+    );
+
+    expect(ids(byIdle)).toEqual([ten.executionId, five.executionId]);
+  }, 60_000);
+
+  test("a session that owes its checkpoint for another reason, or by another attempt's report, is no background wait", async () => {
+    const s = await staged();
+    const worker = await s.attached();
+    await s.turnEnds(worker, "1");
+    for (const reason of [
+      "publish_failed",
+      "workspace_too_large",
+      "tool_in_flight",
+    ]) {
+      await s.owes(worker, 600, reason);
+      expect((await s.waits()).workers).toEqual([]);
+      expect(await s.ask(worker)).toBe("not_waiting");
+    }
+    await s.owes(worker, 600, "background_writer", "another-attempt");
+    expect((await s.waits()).workers).toEqual([]);
+    expect(await s.ask(worker)).toBe("not_waiting");
+    // No reason at all: an idle worker, the idle stop's to ask.
+    await s.db
+      .update(sessions)
+      .set({ checkpointPendingReason: null, checkpointPendingAttemptId: null })
+      .where(eq(sessions.id, worker.sessionId));
+    expect((await s.waits()).workers).toEqual([]);
+    expect(await s.ask(worker)).toBe("not_waiting");
+    expect((await s.stateOf(worker)).asked).toBe(false);
+
+    await s.owes(worker, 600);
+    expect(ids((await s.waits()).workers)).toEqual([worker.executionId]);
+    expect(await s.ask(worker)).toBe("requested");
+  }, 60_000);
+
+  test("a worker asked to drain, one still starting up, and one of a session not active are neither listed nor asked", async () => {
+    const s = await staged();
+    const draining = await s.background();
+    expect(await s.store.requestDrain(draining.ref, 60_000)).not.toBeNull();
+    const starting = await s.background();
+    await s.db
+      .update(sessions)
+      .set({ restoreAttemptId: starting.scope.attempt_id })
+      .where(eq(sessions.id, starting.sessionId));
+    const pausing = await s.background();
+    await s.db
+      .update(sessions)
+      .set({ admissionState: "pausing" })
+      .where(eq(sessions.id, pausing.sessionId));
+
+    const listed = await s.waits();
+
+    expect(listed.workers).toEqual([]);
+    // The drained one has no turn open: its slot is on its way back.
+    expect(listed.stopping).toBe(1);
+    expect(await s.ask(draining)).toBe("moved_on");
+    expect(await s.ask(starting)).toBe("not_waiting");
+    expect(await s.ask(pausing)).toBe("not_waiting");
+    for (const worker of [draining, starting, pausing]) {
+      expect((await s.stateOf(worker)).asked).toBe(false);
+    }
+  }, 60_000);
+
+  test("a worker whose slot came back, or that is no longer meant to run, is not asked", async () => {
+    const s = await staged();
+    const left = await s.background();
+    await s.gone(left);
+    expect(await s.ask(left)).toBe("moved_on");
+
+    const killed = await s.background();
+    await s.db.execute(
+      sql`UPDATE executions SET desired_state = 'terminated' WHERE id = ${killed.executionId}`,
+    );
+    expect((await s.waits()).workers).toEqual([]);
+    expect(await s.ask(killed)).toBe("moved_on");
+    // Another generation's reference names no launch.
+    const other = await s.background();
+    expect(
+      await s.store.requestSeatHandover(
+        { executionId: other.executionId, generation: 2 },
+        IDLE_SEC,
+      ),
+    ).toBe("moved_on");
+    expect((await s.stateOf(other)).asked).toBe(false);
+  }, 60_000);
+
+  test("a worker whose session has a turn running, awaiting a person, or queued reads busy and is refused", async () => {
+    const s = await staged();
+    const queued = await s.background();
+    await s.append(queued, "input that came since");
+    const running = await s.background();
+    await s.append(running, "second input");
+    expect((await s.poll(running)).input?.message).toBe("second input");
+    const asking = await s.background();
+    await s.append(asking, "second input");
+    expect((await s.poll(asking)).input).not.toBeNull();
+    await s.db
+      .update(turns)
+      .set({ status: "needs_input" })
+      .where(
+        and(eq(turns.sessionId, asking.sessionId), eq(turns.status, "running")),
+      );
+
+    const listed = await s.waits();
+
+    expect(listed.workers.map((w) => w.busy)).toEqual([true, true, true]);
+    for (const worker of [queued, running, asking]) {
+      expect(await s.ask(worker)).toBe("not_waiting");
+      expect((await s.stateOf(worker)).asked).toBe(false);
+    }
+  }, 60_000);
+
+  test("a worker idle for less than the idle time is refused; past it, it is asked", async () => {
+    const s = await staged();
+    const young = await s.background(IDLE_SEC - 30);
+    const old = await s.background(IDLE_SEC + 30);
+
+    expect(await s.ask(young)).toBe("not_waiting");
+    expect((await s.stateOf(young)).asked).toBe(false);
+    expect(await s.ask(old)).toBe("requested");
+    // A longer idle time the pass read refuses the same worker.
+    const older = await s.background(IDLE_SEC + 30);
+    expect(await s.store.requestSeatHandover(older.ref, IDLE_SEC + 60)).toBe(
+      "not_waiting",
+    );
+  }, 60_000);
+
+  test("an ask is written once, told on the worker's next poll that hands out nothing, and never as a drain", async () => {
+    const s = await staged();
+    const worker = await s.background();
+
+    expect(await s.ask(worker)).toBe("requested");
+    // Asked once: a second ask finds it asked already.
+    expect(await s.ask(worker)).toBe("moved_on");
+    expect(await s.stateOf(worker)).toMatchObject({
+      asked: true,
+      told: false,
+      drained: false,
+    });
+    const before = await s.waits();
+    expect(before.workers).toEqual([]);
+    expect<unknown>(before.asked).toEqual([
+      {
+        ...worker.ref,
+        sessionId: worker.sessionId,
+        told: false,
+        askedForMs: expect.any(Number),
+      },
+    ]);
+
+    const answer = await s.poll(worker);
+
+    expect(answer.input).toBeNull();
+    expect(answer.stop_background).toBe(true);
+    // Not a drain: a worker whose capture fails stays.
+    expect(answer.draining).toBeUndefined();
+    expect(await s.stateOf(worker)).toMatchObject({
+      asked: true,
+      told: true,
+      drained: false,
+      attempt: "running",
+      admission: "active",
+    });
+    expect((await s.waits()).asked.map((a) => a.told)).toEqual([true]);
+  }, 60_000);
+
+  test("a poll with no ask standing says nothing of background work", async () => {
+    const s = await staged();
+    const worker = await s.background();
+
+    const answer = await s.poll(worker);
+
+    expect(answer.input).toBeNull();
+    expect(answer.stop_background).toBeUndefined();
+    expect((await s.stateOf(worker)).told).toBe(false);
+  }, 60_000);
+
+  test("a turn that came before the worker's poll is handed out and the ask taken back, untold", async () => {
+    const s = await staged();
+    const worker = await s.background();
+    expect(await s.ask(worker)).toBe("requested");
+    await s.append(worker, "the person is back");
+
+    const answer = await s.poll(worker);
+
+    expect(answer.input?.message).toBe("the person is back");
+    expect(answer.stop_background).toBeUndefined();
+    expect(await s.stateOf(worker)).toMatchObject({
+      asked: false,
+      told: false,
+      attempt: "running",
+    });
+    expect((await s.waits()).asked).toEqual([]);
+  }, 60_000);
+
+  test("a worker that polls again after it was told stayed: the ask is taken back, its session goes on there, and it is not asked again in this idle stretch", async () => {
+    const s = await staged();
+    const worker = await s.background();
+    expect(await s.ask(worker)).toBe("requested");
+    expect((await s.poll(worker)).stop_background).toBe(true);
+
+    // Its capture failed (or it stops for no one): it asks for input again.
+    const again = await s.poll(worker);
+
+    expect(again.input).toBeNull();
+    expect(again.stop_background).toBeUndefined();
+    expect(again.draining).toBeUndefined();
+    expect(await s.stateOf(worker)).toMatchObject({
+      asked: false,
+      told: true,
+      held: true,
+      attempt: "running",
+      admission: "active",
+    });
+    const listed = await s.waits();
+    expect(listed.asked).toEqual([]);
+    expect(listed.workers.map((w) => [w.executionId, w.stayed])).toEqual([
+      [worker.executionId, true],
+    ]);
+    expect(await s.ask(worker)).toBe("not_waiting");
+    expect((await s.poll(worker)).stop_background).toBeUndefined();
+    // Its next input is this worker's, not a new launch's.
+    await s.append(worker, "after the build stopped");
+    expect((await s.poll(worker)).input?.message).toBe(
+      "after the build stopped",
+    );
+    expect((await s.stateOf(worker)).admission).toBe("active");
+  }, 60_000);
+
+  test("once its session ran another turn and left background work again, a worker that stayed may be asked again", async () => {
+    const s = await staged();
+    const worker = await s.background();
+    expect(await s.ask(worker)).toBe("requested");
+    expect((await s.poll(worker)).stop_background).toBe(true);
+    await s.poll(worker);
+    expect(await s.ask(worker)).toBe("not_waiting");
+
+    await s.append(worker, "start the build again");
+    const second = await s.poll(worker);
+    if (!second.input) throw new Error("no input delivered");
+    await s.turnEnds(worker, second.input.turn_id);
+    // Left with background work again, and idle past the idle time since.
+    await s.owes(worker, 600);
+    await s.db
+      .update(workerLaunches)
+      .set({ handoverToldAt: s.ago(900) })
+      .where(eq(workerLaunches.executionId, worker.executionId));
+
+    const listed = await s.waits();
+
+    expect(listed.workers.map((w) => w.stayed)).toEqual([false]);
+    expect(await s.ask(worker)).toBe("requested");
+    // The time it was told before is older than this ask: not told yet.
+    expect((await s.waits()).asked.map((a) => a.told)).toEqual([false]);
+    expect((await s.poll(worker)).stop_background).toBe(true);
+    expect((await s.waits()).asked.map((a) => a.told)).toEqual([true]);
+  }, 60_000);
+
+  test("a worker asked to drain after the ask goes the drain's way: its poll says draining and tells of no handover", async () => {
+    const s = await staged();
+    const worker = await s.background();
+    expect(await s.ask(worker)).toBe("requested");
+    expect(await s.store.requestDrain(worker.ref, 60_000)).not.toBeNull();
+
+    const answer = await s.poll(worker);
+
+    expect(answer.draining).toBe(true);
+    expect(answer.stop_background).toBeUndefined();
+    expect((await s.stateOf(worker)).told).toBe(false);
+    // On its way out by the drain: counted once, and not as an ask.
+    const listed = await s.waits();
+    expect(listed.asked).toEqual([]);
+    expect(listed.stopping).toBe(1);
+  }, 60_000);
+
+  test("the waiting poll's lock-free question is true for an ask not told yet, and false again once it was told", async () => {
+    const s = await staged();
+    const worker = await s.background();
+    const pending = () =>
+      s.work.nextInputPending({ fence: worker.fence, budget: BUDGET });
+    expect(await pending()).toBe(false);
+
+    expect(await s.ask(worker)).toBe("requested");
+    expect(await pending()).toBe(true);
+    expect((await s.poll(worker)).stop_background).toBe(true);
+
+    // Told: nothing new to say until the worker asks again.
+    expect(await pending()).toBe(false);
+  }, 60_000);
+
+  test("an ask counts as a slot on its way back while it was told, or asked within the untold time; after that only once told", async () => {
+    const s = await staged();
+    const worker = await s.background();
+    const stopping = async () =>
+      ids((await s.store.idleWorkers(DOCKER)).stopping);
+    const askedAgo = (seconds: number) =>
+      s.db
+        .update(workerLaunches)
+        .set({ handoverRequestedAt: s.ago(seconds) })
+        .where(eq(workerLaunches.executionId, worker.executionId));
+    expect(await stopping()).toEqual([]);
+
+    expect(await s.ask(worker)).toBe("requested");
+    expect(await stopping()).toEqual([worker.executionId]);
+    await askedAgo(UNTOLD_S - 30);
+    expect(await stopping()).toEqual([worker.executionId]);
+    await askedAgo(UNTOLD_S + 30);
+    expect(await stopping()).toEqual([]);
+    expect((await s.waits()).asked.map((a) => a.told)).toEqual([false]);
+
+    // A poll that comes late still tells it, and then it counts again.
+    expect((await s.poll(worker)).stop_background).toBe(true);
+    expect(await stopping()).toEqual([worker.executionId]);
+    // The handover's own slot is not among the stage's other slots coming.
+    expect((await s.waits()).stopping).toBe(0);
+  }, 60_000);
+
+  test("an ask with a turn open on its session is no slot on its way back", async () => {
+    const s = await staged();
+    const worker = await s.background();
+    expect(await s.ask(worker)).toBe("requested");
+    await s.db
+      .update(turns)
+      .set({ status: "running", endedAt: null })
+      .where(eq(turns.sessionId, worker.sessionId));
+
+    expect((await s.store.idleWorkers(DOCKER)).stopping).toEqual([]);
+  }, 60_000);
+
+  test("an ask not told yet is taken back; one that was told is the worker's to finish", async () => {
+    const s = await staged();
+    const untold = await s.background();
+    const told = await s.background();
+    const never = await s.background();
+    expect(await s.ask(untold)).toBe("requested");
+    expect(await s.ask(told)).toBe("requested");
+    expect((await s.poll(told)).stop_background).toBe(true);
+
+    expect(await s.store.withdrawSeatHandover(untold.ref)).toBe(true);
+    expect(await s.store.withdrawSeatHandover(untold.ref)).toBe(false);
+    expect(await s.store.withdrawSeatHandover(told.ref)).toBe(false);
+    expect(await s.store.withdrawSeatHandover(never.ref)).toBe(false);
+
+    expect(await s.stateOf(untold)).toMatchObject({
+      asked: false,
+      told: false,
+    });
+    expect(await s.stateOf(told)).toMatchObject({ asked: true, told: true });
+    // Taken back untold, it may be asked again, and its poll tells nothing.
+    expect((await s.poll(untold)).stop_background).toBeUndefined();
+    expect(ids((await s.waits()).workers).sort()).toEqual(
+      [untold.executionId, never.executionId].sort(),
+    );
+    expect(await s.ask(untold)).toBe("requested");
+  }, 60_000);
+
+  test("a slot counts as handed over only when its worker was told and left while the ask stood, and only for the entrust time", async () => {
+    const s = await staged();
+    const handedOver = async () =>
+      (await s.store.inspectDemand({ limit: 1 })).handedOver;
+    const releasedAgo = (worker: { executionId: string }, seconds: number) =>
+      s.db
+        .update(workerLaunches)
+        .set({ slotReleasedAt: s.ago(seconds) })
+        .where(eq(workerLaunches.executionId, worker.executionId));
+    const worker = await s.background();
+    expect(await s.ask(worker)).toBe("requested");
+    expect((await s.poll(worker)).stop_background).toBe(true);
+    // Told and still here: nothing came back yet.
+    expect(await handedOver()).toBe(0);
+
+    await s.gone(worker);
+    expect(await handedOver()).toBe(1);
+    await releasedAgo(worker, ENTRUST_S - 10);
+    expect(await handedOver()).toBe(1);
+    await releasedAgo(worker, ENTRUST_S + 10);
+    expect(await handedOver()).toBe(0);
+
+    // Asked, never told, and gone by another way.
+    const untold = await s.background();
+    expect(await s.ask(untold)).toBe("requested");
+    await s.gone(untold);
+    expect(await handedOver()).toBe(0);
+    // Told, stayed, and gone later by its own idle time.
+    const stayed = await s.background();
+    expect(await s.ask(stayed)).toBe("requested");
+    expect((await s.poll(stayed)).stop_background).toBe(true);
+    await s.poll(stayed);
+    await s.gone(stayed);
+    expect(await handedOver()).toBe(0);
+  }, 60_000);
+
+  for (const [what, requester, owner] of [
+    ["sent on the web", WEB, "user:web-person"],
+    ["their Slack mention handed on", SLACK_MENTION, "agent:slack-agent"],
+  ] as const) {
+    test(`a person waiting on a turn ${what} has the background worker idle longest asked, and takes its slot ahead of a key's session before them in line`, async () => {
+      const s = await staged();
+      const five = await s.background(300);
+      const ten = await s.background(600);
+      // In line first, and nobody waits on it.
+      const keys = await s.inLine(KEY, "agent:key", 900);
+      const persons = await s.inLine(requester, owner, 60);
+      const line = await s.store.inspectDemand({ limit: 10 });
+      expect<string[]>(
+        line.waiting
+          .filter((w) => w.personWaits === true)
+          .map((w) => w.sessionId),
+      ).toEqual([persons]);
+
+      const first = await s.pass(2);
+
+      expect(first.launched).toEqual([]);
+      expect(first.idleWorkersStopped).toEqual([]);
+      expect(first.seatHandoversAsked).toEqual([ten.ref]);
+      expect((await s.stateOf(five)).asked).toBe(false);
+      // Still wanted, and its slot counted as coming: no second worker.
+      expect((await s.pass(2)).seatHandoversAsked).toEqual([]);
+
+      expect((await s.poll(ten)).stop_background).toBe(true);
+      await s.stopsAndCaptures(ten, ["npm", "tsc"]);
+      await s.gone(ten);
+      const next = await s.pass(2);
+
+      expect(s.backend.launched).toEqual([persons]);
+      expect(next.seatHandoversAsked).toEqual([]);
+      expect((await s.stateOf(five)).asked).toBe(false);
+      const stillInLine = await s.store.inspectDemand({ limit: 10 });
+      expect<string[]>(stillInLine.waiting.map((w) => w.sessionId)).toEqual([
+        keys,
+      ]);
+    }, 60_000);
+  }
+
+  test("sessions nobody waits on ask no handover, however long they stand in line", async () => {
+    const s = await staged();
+    const worker = await s.background(600);
+    await s.inLine(KEY, "agent:key", 900);
+    await s.inLine({ kind: "routine" }, "agent:routine", 900);
+    await s.inLine({ kind: "slack_bot" }, "agent:bot", 900);
+
+    const summary = await s.pass(1);
+
+    expect(summary.seatHandoversAsked).toEqual([]);
+    expect((await s.stateOf(worker)).asked).toBe(false);
+  }, 60_000);
+
+  test("a handover stops no work for good: the session comes back on its next input from the checkpoint its worker took, told what was stopped", async () => {
+    const s = await staged();
+    const worker = await s.background(600);
+    const persons = await s.inLine(WEB, "user:newcomer", 60);
+    expect((await s.pass(1)).seatHandoversAsked).toEqual([worker.ref]);
+    expect((await s.poll(worker)).stop_background).toBe(true);
+    await s.stopsAndCaptures(worker, ["npm", "tsc"]);
+    await s.gone(worker);
+
+    // Its session waits for input as after any idle exit: active, not in line.
+    const [left] = await s.db
+      .select({
+        admission: sessions.admissionState,
+        pending: sessions.checkpointPendingReason,
+        revision: sessions.checkpointRevision,
+      })
+      .from(sessions)
+      .where(eq(sessions.id, worker.sessionId));
+    expect(left).toEqual({ admission: "active", pending: null, revision: 0 });
+    await s.pass(1);
+    expect(s.backend.launched).toEqual([persons]);
+
+    await s.append(worker, "is the build done?");
+    await s.pass(2);
+    expect(s.backend.launched).toEqual([persons, worker.sessionId]);
+    const [launch] = await s.db
+      .select({ executionId: workerLaunches.executionId })
+      .from(workerLaunches)
+      .where(
+        and(
+          eq(workerLaunches.sessionId, worker.sessionId),
+          sql`${workerLaunches.slotReleasedAt} IS NULL`,
+        ),
+      );
+    if (!launch) throw new Error("not launched again");
+    const nonce = s.backend.nonces.get(launch.executionId);
+    if (nonce === undefined) throw new Error("no credential issued");
+    const claimed = await s.gateway.bootstrapClaim(
+      { kind: "bootstrap" },
+      {
+        execution_id: launch.executionId,
+        execution_generation: 2,
+        credential: { kind: "launch_nonce", nonce },
+      },
+    );
+    // The checkpoint its old worker took before it left is what it restores.
+    expect(claimed.restore?.revision).toBe(0);
+    const again = workerOf(claimed, launch.executionId);
+    const delivered = await s.gateway.nextInput(again.principal, again.scope);
+    expect(delivered.input?.message).toBe(
+      `${stoppedBackgroundLine(["npm", "tsc"])}\n\nis the build done?`,
+    );
+  }, 60_000);
+
+  test("a worker whose capture failed keeps its slot and its session, and the pass asks the next one for the person still waiting", async () => {
+    const s = await staged();
+    const older = await s.background(600);
+    const newer = await s.background(300);
+    const persons = await s.inLine(WEB, "user:newcomer", 60);
+    expect((await s.pass(2)).seatHandoversAsked).toEqual([older.ref]);
+    expect((await s.poll(older)).stop_background).toBe(true);
+
+    // Its capture failed: it stays, and polls again.
+    expect((await s.poll(older)).stop_background).toBeUndefined();
+    const next = await s.pass(2);
+
+    expect(next.seatHandoversAsked).toEqual([newer.ref]);
+    expect(await s.stateOf(older)).toMatchObject({
+      asked: false,
+      held: true,
+      drained: false,
+      attempt: "running",
+      admission: "active",
+    });
+    // The pass after asks it no more: it stayed in this idle stretch.
+    expect((await s.pass(2)).seatHandoversAsked).toEqual([]);
+    expect((await s.stateOf(older)).asked).toBe(false);
+    // The second worker captures and goes: the person launches in its slot.
+    expect((await s.poll(newer)).stop_background).toBe(true);
+    await s.stopsAndCaptures(newer, ["sleep"]);
+    await s.gone(newer);
+    await s.pass(2);
+    expect(s.backend.launched).toEqual([persons]);
+    // And the session whose capture failed goes on where it was.
+    await s.append(older, "carry on");
+    expect((await s.poll(older)).input?.message).toBe("carry on");
+  }, 60_000);
+
+  test("the person who got another slot before the worker polled has the ask taken back by the next pass", async () => {
+    const s = await staged();
+    const worker = await s.background(600);
+    const other = await s.attached();
+    const persons = await s.inLine(WEB, "user:newcomer", 60);
+    expect((await s.pass(2)).seatHandoversAsked).toEqual([worker.ref]);
+
+    // Another worker's turn ended and it left: a slot is free.
+    await s.turnEnds(other, "1", 0);
+    await s.gone(other);
+    const next = await s.pass(2);
+
+    expect(s.backend.launched).toEqual([persons]);
+    expect(next.seatHandoversWithdrawn).toEqual([worker.ref]);
+    expect(await s.stateOf(worker)).toMatchObject({
+      asked: false,
+      told: false,
+    });
+    expect((await s.poll(worker)).stop_background).toBeUndefined();
+  }, 60_000);
+
+  test("the pure verdict over what the store read asks the longest idle of the workers it listed", async () => {
+    const s = await staged();
+    await s.background(300);
+    const ten = await s.background(600);
+    await s.background(IDLE_SEC - 30);
+    await s.inLine(WEB, "user:newcomer", 60);
+    const waits = await s.waits();
+    const line = await s.store.inspectDemand({ limit: 10, personFirst: 3 });
+
+    const verdict = seatHandoversWanted({
+      slotLimit: 3,
+      ownerSharePercent: SEAT_RULES.ownerSharePercent,
+      free: 0,
+      returning: waits.stopping,
+      owners: line.owners,
+      waiting: line.waiting,
+      idleMs: IDLE_SEC * 1_000,
+      askAfterWaitMs: SEAT_RULES.yieldAskAfterWaitMs,
+      untoldMs: SEAT_RULES.handoverUntoldMs,
+      workers: waits.workers,
+      asked: waits.asked,
+      now: new Date(),
+    });
+
+    expect(ids(verdict.ask)).toEqual([ten.executionId]);
+    expect(verdict.spare).toHaveLength(1);
+  }, 60_000);
+}
+
+describe("a seat handover on PGlite", () => {
+  seatHandover(async () => {
+    const client = await migratedPGlite();
+    return {
+      db: drizzlePglite(client, { schema }),
+      connectForLock: async () => ({
+        query: async (text: string) => {
+          const result = await client.query<Record<string, unknown>>(text);
+          return { rows: result.rows };
+        },
+        release: () => undefined,
+        on: () => undefined,
+        off: () => undefined,
+      }),
+      close: () => client.close(),
+    };
+  });
+});
+
+const integration = testDatabaseUrl() ? describe : describe.skip;
+
+integration("a seat handover on PostgreSQL", () => {
+  const openPg = async (): Promise<Opened & { pool: Pool }> => {
+    const database = await createTempDatabase({ prefix: "handover_it" });
+    const pool = new Pool({ connectionString: database.url, max: 8 });
+    return {
+      db: drizzleNode(pool, { schema }),
+      connectForLock: () => pool.connect(),
+      pool,
+      close: async () => {
+        await pool.end();
+        await database.drop();
+      },
+    };
+  };
+
+  seatHandover(openPg);
+
+  async function until(check: () => Promise<boolean>, what: string) {
+    for (let tries = 0; !(await check()); tries += 1) {
+      if (tries > 500) throw new Error(`never happened: ${what}`);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+  }
+
+  /** Transactions waiting for a row lock some other transaction holds. */
+  async function rowLockWaiters(pool: Pool): Promise<number> {
+    const { rows } = await pool.query<{ count: number }>(
+      `SELECT count(*)::int AS count FROM pg_stat_activity
+       WHERE wait_event_type = 'Lock' AND datname = current_database()`,
+    );
+    return rows[0]?.count ?? 0;
+  }
+
+  test("an ask and a poll that hands a turn out, raced: the turn is never handed to a worker with the ask left standing", async () => {
+    const opened = await openPg();
+    try {
+      const s = stage(opened);
+      for (let round = 0; round < 12; round += 1) {
+        const worker = await s.background();
+        await s.append(worker, `input ${round}`);
+        // The turn is queued: whichever takes the session first, the other
+        // reads what it wrote.
+        const first = round % 2 === 0 ? s.ask(worker) : undefined;
+        const polling = s.poll(worker);
+        const [outcome, answer] = await Promise.all([
+          first ?? s.ask(worker),
+          polling,
+        ]);
+        // A queued turn makes it busy: the ask is refused either way.
+        expect(outcome).toBe("not_waiting");
+        expect(answer.stop_background).toBeUndefined();
+        expect(answer.input?.message).toBe(`input ${round}`);
+        expect(await s.stateOf(worker)).toMatchObject({
+          asked: false,
+          told: false,
+          attempt: "running",
+        });
+      }
+    } finally {
+      await opened.close();
+    }
+  }, 120_000);
+
+  test("an ask that committed while a turn was being queued is taken back by the poll that hands the turn out", async () => {
+    const opened = await openPg();
+    try {
+      const s = stage(opened);
+      for (let round = 0; round < 12; round += 1) {
+        const worker = await s.background();
+        expect(await s.ask(worker)).toBe("requested");
+        // The input and the poll race the ask already written.
+        const [, answer] = await Promise.all([
+          s.append(worker, `input ${round}`),
+          (async () => {
+            for (;;) {
+              const polled = await s.poll(worker);
+              if (polled.input !== null || polled.stop_background) {
+                return polled;
+              }
+            }
+          })(),
+        ]);
+        const state = await s.stateOf(worker);
+        if (answer.input !== null) {
+          // The turn came first: handed out, and the ask is gone.
+          expect(answer.stop_background).toBeUndefined();
+          expect(state).toMatchObject({ asked: false, told: false });
+        } else {
+          // The poll came first: told, and the turn waits for the worker's
+          // next poll, which takes the ask back and hands it out.
+          expect(state).toMatchObject({ asked: true, told: true });
+          const next = await s.poll(worker);
+          expect(next.input?.message).toBe(`input ${round}`);
+          expect((await s.stateOf(worker)).asked).toBe(false);
+        }
+      }
+    } finally {
+      await opened.close();
+    }
+  }, 120_000);
+
+  test("the ask takes the launch row before the session's, and a poll that finds the launch row taken hands out nothing instead of waiting for it", async () => {
+    const opened = await openPg();
+    try {
+      const s = stage(opened);
+      const worker = await s.background();
+      expect(await s.ask(worker)).toBe("requested");
+      // Another transaction holds the launch row, as a pass that confirms
+      // the execution gone would.
+      const holder = await opened.pool.connect();
+      try {
+        await holder.query("BEGIN");
+        await holder.query(
+          "SELECT 1 FROM worker_launches WHERE execution_id = $1 FOR UPDATE",
+          [worker.executionId],
+        );
+
+        const answer = await s.poll(worker);
+
+        // It did not wait under its session lock, and told nothing.
+        expect(answer.input).toBeNull();
+        expect(answer.stop_background).toBeUndefined();
+        expect(await rowLockWaiters(opened.pool)).toBe(0);
+        // A second ask waits for the launch row first, holding no session.
+        const other = s.ask(worker);
+        await until(
+          async () => (await rowLockWaiters(opened.pool)) === 1,
+          "the ask waiting for the launch row",
+        );
+        const { rows } = await opened.pool.query(
+          "SELECT id FROM sessions WHERE id = $1 FOR UPDATE SKIP LOCKED",
+          [worker.sessionId],
+        );
+        expect(rows).toHaveLength(1);
+        await holder.query("ROLLBACK");
+        expect(await other).toBe("moved_on");
+      } finally {
+        holder.release();
+      }
+      // The row free again, the next poll tells the worker.
+      expect((await s.poll(worker)).stop_background).toBe(true);
+    } finally {
+      await opened.close();
+    }
+  }, 120_000);
+});

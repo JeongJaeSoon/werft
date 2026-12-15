@@ -450,6 +450,11 @@ export type NextInputResult =
        * has spent its budget. The worker should release its slot.
        */
       blocked?: "BUDGET_EXCEEDED";
+      /**
+       * A seat handover was asked of the attempt's launch and no turn waits:
+       * the worker stops its background work, captures, and goes or stays.
+       */
+      stopBackground?: true;
     }
   | FenceRejection;
 export type NextInputPendingInput = {

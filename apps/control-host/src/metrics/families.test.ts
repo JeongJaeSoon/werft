@@ -41,6 +41,7 @@ function snapshot(
     sessionWorkerImages: [],
     inputStorage: { usedBytes: 0, limitBytes: null },
     providerThrottles: [],
+    seatHandovers: { told: 0, handed: 0, seconds: 0, le: [0, 0, 0, 0, 0, 0] },
     ...overrides,
   };
 }
@@ -139,6 +140,8 @@ const ALLOWED_LABELS: Record<string, string[]> = {
   launch_queue_sessions: [],
   launch_queue_oldest_wait_seconds: [],
   sessions_waiting_for_capacity: [],
+  seat_handover_requested_total: [],
+  seat_handover_duration_seconds: ["le"],
   held_replies_unanswered: [],
   input_queue_oldest_age_seconds: [],
   conversation_turns_waiting: ["class"],
@@ -363,6 +366,48 @@ describe("exposition", () => {
         `werft_sessions_waiting_for_capacity ${waitingForCapacity}`,
       );
     }
+  });
+
+  test("seat handovers are a counter of the workers told and a histogram of the slots that came back, zeros included", () => {
+    const none = renderMetrics(snapshot()).trimEnd().split("\n");
+    expect(none).toContain(
+      "# TYPE werft_seat_handover_requested_total counter",
+    );
+    expect(none).toContain("werft_seat_handover_requested_total 0");
+    expect(none).toContain("werft_seat_handover_duration_seconds_count 0");
+
+    const lines = renderMetrics(
+      snapshot({
+        seatHandovers: {
+          told: 5,
+          handed: 3,
+          seconds: 142.5,
+          le: [0, 1, 1, 2, 2, 3],
+        },
+      }),
+    )
+      .trimEnd()
+      .split("\n");
+
+    expect(lines).toContain("werft_seat_handover_requested_total 5");
+    expect(lines).toContain(
+      "# TYPE werft_seat_handover_duration_seconds histogram",
+    );
+    expect(
+      lines.filter((line) =>
+        line.startsWith("werft_seat_handover_duration_seconds"),
+      ),
+    ).toEqual([
+      'werft_seat_handover_duration_seconds_bucket{le="5"} 0',
+      'werft_seat_handover_duration_seconds_bucket{le="15"} 1',
+      'werft_seat_handover_duration_seconds_bucket{le="30"} 1',
+      'werft_seat_handover_duration_seconds_bucket{le="60"} 2',
+      'werft_seat_handover_duration_seconds_bucket{le="120"} 2',
+      'werft_seat_handover_duration_seconds_bucket{le="300"} 3',
+      'werft_seat_handover_duration_seconds_bucket{le="+Inf"} 3',
+      "werft_seat_handover_duration_seconds_sum 142.5",
+      "werft_seat_handover_duration_seconds_count 3",
+    ]);
   });
 });
 

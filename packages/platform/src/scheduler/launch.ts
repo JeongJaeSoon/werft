@@ -2,6 +2,7 @@ import type { ImageRuntime } from "@werft-ai/runtime-core";
 import { readSetting } from "../limits/index.ts";
 import type { LongWorkSettings } from "../workers/ports/worker-unit-of-work.ts";
 import { hastenParks, makeSlotRoom, waitForRoom } from "./capacity.ts";
+import { requestSeatHandovers } from "./handover-pass.ts";
 import { confirmGone, kill, killRequested } from "./kill.ts";
 import {
   type PlannedLaunch,
@@ -956,8 +957,10 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
     let page = demand;
     let limit = options.slotLimit;
     const at = now();
-    // The seats yields keep for short sessions are the first page's.
+    // The seats yields keep for short sessions are the first page's, and so
+    // are the ones a handover gave back for a waiting person.
     let entrusted: number | undefined;
+    let personFirst = demand.handedOver ?? 0;
     for (;;) {
       for (const waiting of page.waiting) {
         if (waiting.returnedForRoom) returnedForRoom.add(waiting.sessionId);
@@ -970,8 +973,10 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
         waiting: page.waiting,
         now: at,
         ...(entrusted === undefined ? {} : { entrusted }),
+        personFirst,
       });
       entrusted = 0;
+      personFirst = 0;
       for (const launch of launches) {
         seen.push(launch.sessionId);
         yield launch;
@@ -1095,17 +1100,21 @@ export async function fillSlots(ctx: PassContext): Promise<void> {
     waits === undefined
       ? 0
       : await hastenParks(ctx, waits, { ...pressure, stopping });
-  // Last, after the cheap ways to a slot: what an idle worker or a parking
-  // turn gives back counts as room on its way.
-  await requestYields(ctx, {
+  const line = {
     free,
     parking,
     ownerSharePercent,
     long,
-    launchable: async (sessionId) => {
+    launchable: async (sessionId: string) => {
       if (images === undefined) images = await pinnedImages();
       if (images === null) return false;
       return (await imageFor(sessionId, images, false)) !== null;
     },
-  });
+  };
+  // Then background work a session left running, for a waiting person only:
+  // it costs that work, where the two before cost next to nothing.
+  await requestSeatHandovers(ctx, line);
+  // Last, after the cheaper ways to a slot: what an idle worker, a parking
+  // turn or a handover gives back counts as room on its way.
+  await requestYields(ctx, line);
 }

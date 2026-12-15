@@ -2,7 +2,10 @@
 // Every name, label and help line lives here; apps/docs/content/docs/run-server/self-hosting/reference/metrics.mdx is
 // their reference for operators.
 import { ENDED_ADMISSION_STATES } from "@werft-ai/contracts";
-import type { PlatformMetricsSnapshot } from "@werft-ai/db";
+import {
+  type PlatformMetricsSnapshot,
+  SEAT_HANDOVER_BUCKETS,
+} from "@werft-ai/db";
 import { publicStatus } from "@werft-ai/platform";
 
 /** The one place the metric prefix is set. */
@@ -338,6 +341,31 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
         snapshot.launchQueue === null
           ? []
           : [{ labels: {}, value: snapshot.launchQueue.oldestWaitSeconds }],
+    },
+    {
+      name: "seat_handover_requested_total",
+      type: "counter",
+      help: "Idle workers told to stop the background work their session left running so a waiting person gets their slot, each launch once. Less seat_handover_duration_seconds_count: the workers that kept their slot (a capture that failed, or one that stops for no one) and the few still stopping.",
+      samples: [{ labels: {}, value: snapshot.seatHandovers.told }],
+    },
+    {
+      name: "seat_handover_duration_seconds",
+      type: "histogram",
+      help: "From the scheduler's ask to the slot coming back, for the workers of seat_handover_requested_total that gave their slot up.",
+      samples: [
+        ...SEAT_HANDOVER_BUCKETS.map((bound, i) => ({
+          suffix: "_bucket",
+          labels: { le: String(bound) },
+          value: snapshot.seatHandovers.le[i] ?? 0,
+        })),
+        {
+          suffix: "_bucket",
+          labels: { le: "+Inf" },
+          value: snapshot.seatHandovers.handed,
+        },
+        { suffix: "_sum", labels: {}, value: snapshot.seatHandovers.seconds },
+        { suffix: "_count", labels: {}, value: snapshot.seatHandovers.handed },
+      ],
     },
     {
       name: "conversation_turns_waiting",

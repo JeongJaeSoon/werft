@@ -51,9 +51,16 @@ export const SEAT_RULES = {
   yieldedRecentlyMs: 30 * 60_000,
   /**
    * How long a slot a turn yielded is kept for the short session it was
-   * asked for: about one scheduler pass.
+   * asked for, and one a seat handover gave back for a waiting person:
+   * about one scheduler pass.
    */
   yieldEntrustMs: 30_000,
+  /**
+   * How long a seat handover no poll has told its worker of still counts as
+   * a slot on its way back: a worker that does not poll, or an older
+   * gateway that knows no handover, holds no waiting person up for longer.
+   */
+  handoverUntoldMs: 120_000,
 } as const;
 
 /**

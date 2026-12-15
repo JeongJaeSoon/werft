@@ -180,6 +180,8 @@ function emptySummary(slotLimit: number): SchedulerRunSummary {
     slotsReturnedForRoom: [],
     idleWorkersStopped: [],
     parksHastened: [],
+    seatHandoversAsked: [],
+    seatHandoversWithdrawn: [],
     yieldsRequested: [],
     yieldsWithdrawn: [],
     waitingForRoom: [],
@@ -294,6 +296,7 @@ async function pass(
     summary,
     workerLimits: limits.value,
     workerLimitsUnread: limits.unread,
+    workerIdleSec: idle.value,
     workerIdleUnread: idle.unread,
   };
 
@@ -378,6 +381,8 @@ async function pass(
     slots_returned_for_room_count: summary.slotsReturnedForRoom.length,
     idle_workers_stopped_count: summary.idleWorkersStopped.length,
     parks_hastened_count: summary.parksHastened.length,
+    seat_handovers_asked_count: summary.seatHandoversAsked.length,
+    seat_handovers_withdrawn_count: summary.seatHandoversWithdrawn.length,
     yields_requested_count: summary.yieldsRequested.length,
     yields_withdrawn_count: summary.yieldsWithdrawn.length,
     waiting_for_room_count: summary.waitingForRoom.length,

@@ -87,7 +87,7 @@ const facts = (
 });
 
 describe("planLaunches", () => {
-  test("the seat rules' defaults: a person's tie moves 120 s earlier, an owner runs many from 10% of the slots and never under one, a slot is held 120 s, long work is a last turn that ran 300 s within a day, a short session asks a yield after 10 s, a session that yielded stands behind for 30 min, and a yielded slot is kept for its short session 30 s", () => {
+  test("the seat rules' defaults: a person's tie moves 120 s earlier, an owner runs many from 10% of the slots and never under one, a slot is held 120 s, long work is a last turn that ran 300 s within a day, a short session asks a yield after 10 s, a session that yielded stands behind for 30 min, a yielded slot is kept for its short session 30 s, and a seat handover nobody was told of counts as coming for 120 s", () => {
     expect(SEAT_RULES).toEqual({
       humanTieAdvanceMs: 120_000,
       ownerSharePercent: 10,
@@ -99,6 +99,7 @@ describe("planLaunches", () => {
       yieldAskAfterWaitMs: 10_000,
       yieldedRecentlyMs: 1_800_000,
       yieldEntrustMs: 30_000,
+      handoverUntoldMs: 120_000,
     });
     expect(
       [0, 1, 10, 19, 20, 2_000].map((slots) => ownerThreshold(slots)),

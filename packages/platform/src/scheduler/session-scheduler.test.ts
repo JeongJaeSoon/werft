@@ -41,6 +41,7 @@ import {
 } from "./ports/execution-backend.ts";
 import type {
   ActiveExecution,
+  BackgroundWaits,
   CapacityWait,
   HoldIncompatibleInput,
   IdleStopOutcome,
@@ -53,6 +54,7 @@ import type {
   ReserveLaunchInput,
   SchedulerDemand,
   SchedulerStore,
+  SeatHandoverOutcome,
   SlotTurn,
   StoredLaunchIntent,
   TurnYieldOutcome,
@@ -241,6 +243,7 @@ class MemoryStore implements SchedulerStore {
   }: {
     limit: number;
     excluding?: readonly string[];
+    personFirst?: number;
   }): Promise<SchedulerDemand> {
     const liveSessions = new Set(this.live().map((e) => e.sessionId));
     // Each session its own owner, in line in the order it was added.
@@ -253,6 +256,7 @@ class MemoryStore implements SchedulerStore {
         releasedAt: null,
         waitedMs: this.storageNow() - place,
         long: this.longSessions.has(id),
+        ...(this.personSessions.has(id) ? { personWaits: true } : {}),
       }))
       .filter(
         ({ sessionId }) =>
@@ -263,8 +267,14 @@ class MemoryStore implements SchedulerStore {
       waiting: limit > 0 ? waiting : [],
       owners: [],
       truncated: false,
+      handedOver: this.handedOver,
     };
   }
+
+  /** Waiting sessions a person waits on. */
+  readonly personSessions = new Set<string>();
+  /** Slots a seat handover gave back just now. */
+  handedOver = 0;
 
   async reserveLaunch(
     input: ReserveLaunchInput,
@@ -620,7 +630,9 @@ class MemoryStore implements SchedulerStore {
         .filter(
           (row) =>
             row.drainRequestedAt === undefined &&
-            !this.busySessions.has(row.sessionId),
+            !this.busySessions.has(row.sessionId) &&
+            // It owes a checkpoint: no idle stop is asked of it.
+            !this.backgroundSince.has(row.sessionId),
         )
         .map((row) => ({
           ...worker(row),
@@ -630,11 +642,95 @@ class MemoryStore implements SchedulerStore {
       stopping: rows
         .filter(
           (row) =>
-            row.drainRequestedAt !== undefined &&
+            (row.drainRequestedAt !== undefined || this.handoverComing(row)) &&
             !this.busySessions.has(row.sessionId),
         )
         .map(worker),
     };
+  }
+
+  /** When each session's worker was left with background work, on the storage clock. */
+  readonly backgroundSince = new Map<string, number>();
+  /** Background workers told of a handover since their last turn that stayed. */
+  readonly stayedSessions = new Set<string>();
+  /** Handovers asked and not taken back, by execution. */
+  readonly handovers = new Map<string, { askedAt: number; told: boolean }>();
+  /** What asking a worker to hand over answers; unset, `requested`. */
+  readonly handoverOutcomes = new Map<string, SeatHandoverOutcome>();
+  /** The executions a handover was asked of, in order, refused ones included. */
+  readonly handoverAsks: string[] = [];
+
+  /** The session's worker left background work running `idleForMs` ago. */
+  leftBackground(sessionId: string, idleForMs: number): void {
+    this.backgroundSince.set(sessionId, this.storageNow() - idleForMs);
+  }
+
+  private handoverComing(row: Launch): boolean {
+    const asked = this.handovers.get(row.executionId);
+    return (
+      asked !== undefined &&
+      (asked.told ||
+        this.storageNow() - asked.askedAt <= SEAT_RULES.handoverUntoldMs)
+    );
+  }
+
+  async backgroundWaits(
+    backend: ExecutionBackend["kind"],
+  ): Promise<BackgroundWaits> {
+    const rows = this.claimedWorkers(backend);
+    const worker = (row: Launch) => ({
+      executionId: row.executionId,
+      generation: row.generation,
+      sessionId: parseSessionId(row.sessionId),
+    });
+    const leaving = (row: Launch) => row.drainRequestedAt !== undefined;
+    return {
+      workers: rows
+        .filter(
+          (row) =>
+            this.backgroundSince.has(row.sessionId) &&
+            !leaving(row) &&
+            !this.handovers.has(row.executionId),
+        )
+        .map((row) => ({
+          ...worker(row),
+          idleForMs:
+            this.storageNow() - (this.backgroundSince.get(row.sessionId) ?? 0),
+          busy: this.busySessions.has(row.sessionId),
+          stayed: this.stayedSessions.has(row.sessionId),
+        })),
+      asked: rows.flatMap((row) => {
+        const asked = this.handovers.get(row.executionId);
+        if (asked === undefined || leaving(row)) return [];
+        return [
+          {
+            ...worker(row),
+            told: asked.told,
+            askedForMs: this.storageNow() - asked.askedAt,
+          },
+        ];
+      }),
+      stopping: rows.filter(
+        (row) => leaving(row) && !this.busySessions.has(row.sessionId),
+      ).length,
+    };
+  }
+
+  async requestSeatHandover(ref: ExecutionRef): Promise<SeatHandoverOutcome> {
+    this.handoverAsks.push(ref.executionId);
+    const outcome = this.handoverOutcomes.get(ref.executionId) ?? "requested";
+    if (outcome === "requested") {
+      this.handovers.set(ref.executionId, {
+        askedAt: this.storageNow(),
+        told: false,
+      });
+    }
+    return outcome;
+  }
+
+  async withdrawSeatHandover(ref: ExecutionRef): Promise<boolean> {
+    if (this.handovers.get(ref.executionId)?.told !== false) return false;
+    return this.handovers.delete(ref.executionId);
   }
 
   /** Turns that run in held slots, as a test sets them. */
@@ -9293,6 +9389,499 @@ describe("turns that hold a slot while they wait on a person", () => {
           expect(hastened).toBe(
             Math.max(0, Math.min(inLine - parking, slots - parking)),
           );
+        },
+      ),
+    );
+  });
+});
+
+describe("idle workers whose session left background work running", () => {
+  /** The idle time workers are started with. */
+  const IDLE_SEC = 120;
+  const IDLE = { workerIdleSec: async () => IDLE_SEC };
+  const MINUTE = 60_000;
+
+  /** A claimed worker left with background work `idleForMs` ago. */
+  function backgroundWorker(
+    h: ReturnType<typeof harness>,
+    executionId: string,
+    idleForMs: number,
+  ) {
+    const row = h.store.seedActive({
+      claimed: true,
+      executionId,
+      image: "sha256:worker:test",
+      observedState: "running",
+    });
+    h.backend.containers.set(`${executionId}#1`, {
+      exited: false,
+      generation: 1,
+      operationId: row.operationId ?? "op",
+      sessionId: row.sessionId,
+    });
+    h.store.leftBackground(row.sessionId, idleForMs);
+    return { ref: { executionId, generation: 1 }, row };
+  }
+
+  /** A session in line that a person waits on. */
+  function personWaiting(h: ReturnType<typeof harness>): string {
+    const [sessionId] = h.store.addUnassigned(1);
+    if (!sessionId) throw new Error("no session");
+    h.store.personSessions.add(sessionId);
+    return sessionId;
+  }
+
+  const askLogs = (h: ReturnType<typeof harness>) =>
+    h.records.filter(
+      (r) =>
+        r.message ===
+        "Background work asked to stop; a person waits for the seat",
+    );
+
+  test("with every slot a background worker's, no idle worker and no turn to park, the pass reads the line itself and asks the worker idle longest for the one person", async () => {
+    const h = harness(2, IDLE);
+    const five = backgroundWorker(h, "bg-five", 5 * MINUTE);
+    const ten = backgroundWorker(h, "bg-ten", 10 * MINUTE);
+    const waiting = personWaiting(h);
+
+    const first = await h.run();
+
+    expect(first.launched).toEqual([]);
+    expect(first.idleWorkersStopped).toEqual([]);
+    expect(first.seatHandoversAsked).toEqual([ten.ref]);
+    expect(h.store.handovers.has(five.ref.executionId)).toBe(false);
+    // Asked of its worker, not torn down by the scheduler.
+    expect(h.backend.terminateCalls).toEqual([]);
+    expect(askLogs(h).map((r) => r.fields)).toEqual([
+      expect.objectContaining({
+        execution_id: "bg-ten",
+        session_id: ten.row.sessionId,
+        person_waiting: 1,
+        returning: 0,
+      }),
+    ]);
+    // Asked and still wanted: the next pass asks no second worker for them.
+    const second = await h.run();
+    expect(second.seatHandoversAsked).toEqual([]);
+    expect(second.seatHandoversWithdrawn).toEqual([]);
+
+    // Its worker stopped, captured and went: the slot is the person's.
+    const container = h.backend.containers.get("bg-ten#1");
+    if (!container) throw new Error("no container");
+    container.exited = true;
+    h.store.handedOver = 1;
+    const third = await h.run();
+    expect(launchedSessions(h, third.launched)).toEqual([waiting]);
+    expect(third.seatHandoversAsked).toEqual([]);
+  });
+
+  test("asks nothing for sessions nobody waits on, however many stand in line", async () => {
+    const h = harness(2, IDLE);
+    backgroundWorker(h, "bg-a", 10 * MINUTE);
+    backgroundWorker(h, "bg-b", 5 * MINUTE);
+    h.store.addUnassigned(30);
+
+    const summary = await h.run();
+
+    expect(summary.seatHandoversAsked).toEqual([]);
+    expect(h.store.handoverAsks).toEqual([]);
+    expect(askLogs(h)).toEqual([]);
+  });
+
+  test("an idle worker with no background work is asked to go first, and no background work is stopped", async () => {
+    const h = harness(2, IDLE);
+    const background = backgroundWorker(h, "bg", 10 * MINUTE);
+    const idle = h.store.seedActive({
+      claimed: true,
+      executionId: "idle",
+      image: "sha256:worker:test",
+      observedState: "running",
+    });
+    h.backend.containers.set("idle#1", {
+      exited: false,
+      generation: 1,
+      operationId: idle.operationId ?? "op",
+      sessionId: idle.sessionId,
+    });
+    personWaiting(h);
+
+    const first = await h.run();
+
+    expect(first.idleWorkersStopped).toEqual([
+      { executionId: "idle", generation: 1 },
+    ]);
+    expect(first.seatHandoversAsked).toEqual([]);
+    // A second person has no cheaper slot left: the background worker is asked.
+    personWaiting(h);
+    expect((await h.run()).seatHandoversAsked).toEqual([background.ref]);
+  });
+
+  test("a turn that only waits on a person parks first, and no background work is stopped", async () => {
+    const h = harness(2, IDLE);
+    const background = backgroundWorker(h, "bg", 10 * MINUTE);
+    const asking = h.store.seedActive({
+      claimed: true,
+      executionId: "asking",
+      image: "sha256:worker:test",
+      observedState: "running",
+    });
+    h.backend.containers.set("asking#1", {
+      exited: false,
+      generation: 1,
+      operationId: asking.operationId ?? "op",
+      sessionId: asking.sessionId,
+    });
+    h.store.busySessions.add(asking.sessionId);
+    h.store.personWaiting = {
+      parking: 0,
+      later: [
+        {
+          executionId: "asking",
+          generation: 1,
+          sessionId: asking.sessionId,
+          askedAt: new Date(1_000),
+        },
+      ],
+    };
+    personWaiting(h);
+
+    const first = await h.run();
+
+    expect(first.parksHastened).toEqual([
+      { executionId: "asking", generation: 1 },
+    ]);
+    expect(first.seatHandoversAsked).toEqual([]);
+    personWaiting(h);
+    expect((await h.run()).seatHandoversAsked).toEqual([background.ref]);
+  });
+
+  test("with a slot free the person launches there and nothing is asked; with no slots nothing is asked either", async () => {
+    const h = harness(3, IDLE);
+    backgroundWorker(h, "bg-a", 10 * MINUTE);
+    backgroundWorker(h, "bg-b", 5 * MINUTE);
+    const waiting = personWaiting(h);
+
+    const summary = await h.run();
+
+    expect(launchedSessions(h, summary.launched)).toEqual([waiting]);
+    expect(summary.seatHandoversAsked).toEqual([]);
+    expect(h.store.handoverAsks).toEqual([]);
+
+    const none = harness(0, IDLE);
+    backgroundWorker(none, "bg", 10 * MINUTE);
+    personWaiting(none);
+    expect((await none.run()).seatHandoversAsked).toEqual([]);
+    expect(none.store.handoverAsks).toEqual([]);
+  });
+
+  test("a worker the store refuses (input came, or its work ended, since it was listed) is passed over and the next one asked", async () => {
+    const h = harness(3, IDLE);
+    const oldest = backgroundWorker(h, "bg-oldest", 15 * MINUTE);
+    const middle = backgroundWorker(h, "bg-middle", 10 * MINUTE);
+    const newest = backgroundWorker(h, "bg-newest", 5 * MINUTE);
+    h.store.handoverOutcomes.set("bg-oldest", "not_waiting");
+    personWaiting(h);
+
+    const summary = await h.run();
+
+    expect(summary.seatHandoversAsked).toEqual([middle.ref]);
+    expect(h.store.handoverAsks).toEqual(["bg-oldest", "bg-middle"]);
+    expect(h.store.handovers.has(oldest.ref.executionId)).toBe(false);
+    expect(h.store.handovers.has(newest.ref.executionId)).toBe(false);
+    expect(
+      h.records.find(
+        (r) =>
+          r.message ===
+          "Background work not asked to stop; the next worker's is",
+      )?.fields,
+    ).toEqual(
+      expect.objectContaining({
+        execution_id: "bg-oldest",
+        refused: "not_waiting",
+      }),
+    );
+  });
+
+  test("a worker idle for less than the idle time, one with a turn open or queued, and one that stayed are not asked", async () => {
+    const h = harness(3, IDLE);
+    backgroundWorker(h, "bg-young", IDLE_SEC * 1_000 - 1_000);
+    const busy = backgroundWorker(h, "bg-busy", 10 * MINUTE);
+    h.store.busySessions.add(busy.row.sessionId);
+    const stayed = backgroundWorker(h, "bg-stayed", 10 * MINUTE);
+    h.store.stayedSessions.add(stayed.row.sessionId);
+    personWaiting(h);
+
+    expect((await h.run()).seatHandoversAsked).toEqual([]);
+    expect(h.store.handoverAsks).toEqual([]);
+  });
+
+  test("the store is asked with the idle time the pass read, and without one nothing is asked", async () => {
+    const h = harness(1, IDLE);
+    const worker = backgroundWorker(h, "bg", 10 * MINUTE);
+    personWaiting(h);
+    const asked: number[] = [];
+    const request = h.store.requestSeatHandover.bind(h.store);
+    h.store.requestSeatHandover = async (ref, idleSec?: number) => {
+      asked.push(idleSec ?? -1);
+      return request(ref);
+    };
+
+    expect((await h.run()).seatHandoversAsked).toEqual([worker.ref]);
+    expect(asked).toEqual([IDLE_SEC]);
+
+    const unset = harness(1);
+    backgroundWorker(unset, "bg", 10 * MINUTE);
+    personWaiting(unset);
+    expect((await unset.run()).seatHandoversAsked).toEqual([]);
+    expect(unset.store.handoverAsks).toEqual([]);
+  });
+
+  test("two people ask two workers in one pass, and one ask standing leaves one more to ask", async () => {
+    const h = harness(3, IDLE);
+    const a = backgroundWorker(h, "bg-a", 15 * MINUTE);
+    const b = backgroundWorker(h, "bg-b", 10 * MINUTE);
+    const c = backgroundWorker(h, "bg-c", 5 * MINUTE);
+    personWaiting(h);
+
+    expect((await h.run()).seatHandoversAsked).toEqual([a.ref]);
+    personWaiting(h);
+    expect((await h.run()).seatHandoversAsked).toEqual([b.ref]);
+    expect(h.store.handovers.has(c.ref.executionId)).toBe(false);
+
+    const both = harness(3, IDLE);
+    const x = backgroundWorker(both, "bg-x", 15 * MINUTE);
+    const y = backgroundWorker(both, "bg-y", 10 * MINUTE);
+    backgroundWorker(both, "bg-z", 5 * MINUTE);
+    personWaiting(both);
+    personWaiting(both);
+    expect((await both.run()).seatHandoversAsked).toEqual([x.ref, y.ref]);
+  });
+
+  test("an ask no poll told its worker of stops counting once the untold time passed, and the next worker is asked", async () => {
+    const h = harness(2, IDLE);
+    const silent = backgroundWorker(h, "bg-silent", 15 * MINUTE);
+    const next = backgroundWorker(h, "bg-next", 10 * MINUTE);
+    personWaiting(h);
+    expect((await h.run()).seatHandoversAsked).toEqual([silent.ref]);
+
+    h.store.elapse(SEAT_RULES.handoverUntoldMs);
+    expect((await h.run()).seatHandoversAsked).toEqual([]);
+    h.store.elapse(1);
+    const late = await h.run();
+
+    expect(late.seatHandoversAsked).toEqual([next.ref]);
+    // Left as it is: a poll that comes late still tells that worker.
+    expect(late.seatHandoversWithdrawn).toEqual([]);
+    expect(h.store.handovers.has(silent.ref.executionId)).toBe(true);
+  });
+
+  test("an ask not told yet is taken back once the person got another slot; one that was told is left to its worker", async () => {
+    const h = harness(2, IDLE);
+    const untold = backgroundWorker(h, "bg-untold", 15 * MINUTE);
+    const told = backgroundWorker(h, "bg-told", 10 * MINUTE);
+    const first = personWaiting(h);
+    const second = personWaiting(h);
+    expect((await h.run()).seatHandoversAsked).toEqual([untold.ref, told.ref]);
+    const tellTold = h.store.handovers.get(told.ref.executionId);
+    if (!tellTold) throw new Error("no ask");
+    tellTold.told = true;
+
+    // Both people are gone from the line (their sessions were closed).
+    h.store.unassigned.delete(first);
+    h.store.unassigned.delete(second);
+    const summary = await h.run();
+
+    expect(summary.seatHandoversWithdrawn).toEqual([untold.ref]);
+    expect(h.store.handovers.has(untold.ref.executionId)).toBe(false);
+    expect(h.store.handovers.get(told.ref.executionId)?.told).toBe(true);
+    expect(
+      h.records.some(
+        (r) =>
+          r.message ===
+          "Background work no longer asked to stop; no person waits for the seat",
+      ),
+    ).toBe(true);
+  });
+
+  test("no worker is asked for a person's session no image would launch", async () => {
+    const h = harness(1, {
+      ...IDLE,
+      imageRuntime: {
+        engine: "claude",
+        sdkVersion: "0.3.280",
+        cliVersion: "2.1.280",
+        profileDigestScheme: 1,
+      },
+      engineOfKind: (kind) =>
+        ({ claude_agent_sdk: "claude", codex_app_server: "codex" })[kind],
+    });
+    backgroundWorker(h, "bg", 10 * MINUTE);
+    const waiting = personWaiting(h);
+    // No configured image runs its engine.
+    h.store.runtimeKinds.set(waiting, "codex_app_server");
+
+    expect((await h.run()).seatHandoversAsked).toEqual([]);
+    expect(h.store.handoverAsks).toEqual([]);
+  });
+
+  test("a slot a handover gave back goes to a person first, ahead of a session before them in line; with no person waiting it goes by the line", async () => {
+    const h = harness(1, IDLE);
+    const [agent] = h.store.addUnassigned(1);
+    const person = personWaiting(h);
+    h.store.handedOver = 1;
+
+    expect(launchedSessions(h, (await h.run()).launched)).toEqual([person]);
+
+    // The same line with no handover's slot: the one in line first.
+    const plain = harness(1, IDLE);
+    const [ahead] = plain.store.addUnassigned(1);
+    personWaiting(plain);
+    expect(launchedSessions(plain, (await plain.run()).launched)).toEqual([
+      ahead,
+    ]);
+
+    // Nobody a person waits on: the slot is not kept empty.
+    const nobody = harness(1, IDLE);
+    const [only] = nobody.store.addUnassigned(1);
+    nobody.store.handedOver = 1;
+    expect(launchedSessions(nobody, (await nobody.run()).launched)).toEqual([
+      only,
+    ]);
+    expect(agent).toBeDefined();
+  });
+
+  test("a handover under way counts as a slot coming back: no turn is asked to yield for the same session, and no idle worker to go", async () => {
+    const YIELD = { enabled: true, holdSec: SEAT_RULES.slotHoldSec };
+    const setUp = (handover: boolean) => {
+      const h = harness(3, { ...IDLE, turnYield: async () => YIELD });
+      const background = backgroundWorker(h, "bg", 10 * MINUTE);
+      if (handover) {
+        h.store.handovers.set(background.ref.executionId, {
+          askedAt: 0,
+          told: true,
+        });
+      }
+      const idle = h.store.seedActive({
+        claimed: true,
+        executionId: "idle",
+        image: "sha256:worker:test",
+        observedState: "running",
+      });
+      const busy = h.store.seedActive({
+        claimed: true,
+        executionId: "busy",
+        image: "sha256:worker:test",
+        observedState: "running",
+      });
+      for (const row of [idle, busy]) {
+        h.backend.containers.set(`${row.executionId}#1`, {
+          exited: false,
+          generation: 1,
+          operationId: row.operationId ?? "op",
+          sessionId: row.sessionId,
+        });
+      }
+      h.store.busySessions.add(busy.sessionId);
+      const ranS = SEAT_RULES.longTurnSec * 2;
+      h.store.slotTurns.push({
+        executionId: "busy",
+        generation: 1,
+        sessionId: parseSessionId(busy.sessionId),
+        turnRowId: 1,
+        owner: queueOwnerKeySchema.parse(`session:${busy.sessionId}`),
+        source: queueSourceKeySchema.parse("chat"),
+        ranMs: ranS * 1_000,
+        asked: false,
+        requestedAt: new Date(Date.now() - ranS * 1_000),
+        yieldedRecently: false,
+      });
+      return h;
+    };
+
+    // One session waits (nobody's person): the idle worker is asked to go.
+    const without = setUp(false);
+    without.store.addUnassigned(1);
+    expect((await without.run()).idleWorkersStopped).toHaveLength(1);
+
+    // With the handover's slot already coming, it is that session's.
+    const coming = setUp(true);
+    coming.store.addUnassigned(1);
+    const summary = await coming.run();
+    expect(summary.idleWorkersStopped).toEqual([]);
+    expect(summary.yieldsRequested).toEqual([]);
+    // A second session has no slot coming: the idle worker goes for it.
+    coming.store.addUnassigned(1);
+    expect((await coming.run()).idleWorkersStopped).toHaveLength(1);
+  });
+
+  test("with no background worker and no ask standing, the line is not read again", async () => {
+    const h = harness(1, IDLE);
+    const busy = h.store.seedActive({
+      claimed: true,
+      executionId: "busy",
+      image: "sha256:worker:test",
+      observedState: "running",
+    });
+    h.backend.containers.set("busy#1", {
+      exited: false,
+      generation: 1,
+      operationId: busy.operationId ?? "op",
+      sessionId: busy.sessionId,
+    });
+    h.store.busySessions.add(busy.sessionId);
+    personWaiting(h);
+    const limits: number[] = [];
+    const inspect = h.store.inspectDemand.bind(h.store);
+    h.store.inspectDemand = async (input) => {
+      if (input.limit > 0) limits.push(input.limit);
+      return inspect(input);
+    };
+
+    await h.run();
+
+    // The pass's own read of the line, and none for handovers.
+    expect(limits).toEqual([1]);
+  });
+
+  test("the line is read as far as every person a worker could be asked for", async () => {
+    const h = harness(2, IDLE);
+    backgroundWorker(h, "bg-a", 10 * MINUTE);
+    backgroundWorker(h, "bg-b", 5 * MINUTE);
+    personWaiting(h);
+    const reads: Array<{ limit: number; personFirst: number | undefined }> = [];
+    const inspect = h.store.inspectDemand.bind(h.store);
+    h.store.inspectDemand = async (input) => {
+      if (input.limit > 0) {
+        reads.push({ limit: input.limit, personFirst: input.personFirst });
+      }
+      return inspect(input);
+    };
+
+    await h.run();
+
+    expect(reads).toEqual([
+      { limit: 2, personFirst: undefined },
+      { limit: 2, personFirst: 2 },
+    ]);
+  });
+
+  test("asks never pass the people waiting nor the workers that may be asked, whatever else stands in line", async () => {
+    await assertProperty(
+      fc.asyncProperty(
+        fc.integer({ min: 1, max: 6 }),
+        fc.integer({ min: 0, max: 6 }),
+        fc.integer({ min: 0, max: 6 }),
+        async (slots, people, others) => {
+          const h = harness(slots, IDLE);
+          for (let i = 0; i < slots; i += 1) {
+            backgroundWorker(h, `bg-${i}`, (10 + i) * MINUTE);
+          }
+          h.store.addUnassigned(others);
+          for (let i = 0; i < people; i += 1) personWaiting(h);
+
+          const asked = (await h.run()).seatHandoversAsked.length;
+
+          expect(asked).toBe(Math.min(people, slots));
         },
       ),
     );

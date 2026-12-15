@@ -1,4 +1,5 @@
 import {
+  checkpointBlockReasonSchema,
   type ExecutionBackend as ExecutionBackendKind,
   parseSessionId,
   TURN_SLOT_YIELDED_REASON,
@@ -9,10 +10,13 @@ import type {
   QueueSourceKey,
 } from "@werft-ai/contracts/queue-keys";
 import {
+  type BackgroundWaits,
+  type ExecutionRef,
   type PersonWait,
   type PersonWaits,
   type SchedulerStore,
   SEAT_RULES,
+  type SeatHandoverOutcome,
   type SlotTurn,
 } from "@werft-ai/platform";
 import {
@@ -25,6 +29,7 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
+import { notifyAfterCommit } from "../commit-notices.ts";
 import { DB_NOW, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -36,8 +41,14 @@ import {
   workerLaunches,
 } from "../schema.ts";
 import { requestBoundaryStop, withdrawBoundaryStop } from "./boundary-stop.ts";
+import type { AttemptRow } from "./fence.ts";
 import { turnQueueRead } from "./queue-keys.ts";
 import { NOT_NOW_RETRY_MS } from "./timed-park.ts";
+import {
+  seatHandoverTold,
+  slotOnItsWayBack,
+  workerLeaving,
+} from "./turn-end-return.ts";
 
 /**
  * Over a launch row joined to the session bound to it: the worker is idle.
@@ -62,6 +73,310 @@ export function idleSince(): SQL<string> {
     SELECT max(${turns.endedAt}) FROM ${turns}
     WHERE ${turns.sessionId} = ${sessions.id}
   ))`;
+}
+
+const BACKGROUND_WRITER = checkpointBlockReasonSchema.enum.background_writer;
+
+/**
+ * Over a launch row joined to the session bound to it: an active session,
+ * past its startup, that owes a checkpoint only because the attempt bound
+ * here left background work running. Another reason (a publish that failed,
+ * a workspace too large) would fail the capture a handover asks for too.
+ */
+function backgroundWork(): SQL {
+  return sql`(${sessions.admissionState} = 'active'
+    AND ${sessions.restoreAttemptId} IS DISTINCT FROM ${workerLaunches.claimedAttemptId}
+    AND ${sessions.checkpointPendingReason} = ${BACKGROUND_WRITER}
+    AND ${sessions.checkpointPendingAttemptId} = ${workerLaunches.claimedAttemptId})`;
+}
+
+/** A turn of the session a launch row is joined to is open or queued. */
+function turnUnfinished(): SQL {
+  return sql`EXISTS (
+      SELECT 1 FROM ${turns}
+      WHERE ${turns.sessionId} = ${sessions.id}
+        AND ${inArray(turns.status, UNFINISHED_TURN_STATUSES)}
+    )`;
+}
+
+/** Told of a handover since its last turn ended, and still here. */
+function stayedSinceLastTurn(): SQL {
+  return sql`COALESCE(${workerLaunches.handoverToldAt} >= ${idleSince()}, false)`;
+}
+
+const idleForSec = () =>
+  sql<number>`extract(epoch FROM ${DB_NOW} - ${idleSince()})`;
+
+/**
+ * The scheduler store's part that hands an idle worker's seat to a waiting
+ * person: the workers whose session left background work running, and the
+ * ask to stop it.
+ */
+export function seatHandoverStore(
+  db: Database,
+): Pick<
+  SchedulerStore,
+  "backgroundWaits" | "requestSeatHandover" | "withdrawSeatHandover"
+> {
+  const ofLaunch = (ref: ExecutionRef) =>
+    and(
+      eq(workerLaunches.executionId, ref.executionId),
+      eq(workerLaunches.generation, ref.generation),
+      isNull(workerLaunches.slotReleasedAt),
+    );
+  return {
+    async backgroundWaits(backend): Promise<BackgroundWaits> {
+      const rows = await db
+        .select({
+          executionId: workerLaunches.executionId,
+          generation: workerLaunches.generation,
+          sessionId: sessions.id,
+          background: sql<boolean>`${backgroundWork()}`,
+          busy: sql<boolean>`${turnUnfinished()}`,
+          stayed: sql<boolean>`${stayedSinceLastTurn()}`,
+          idleForSec: idleForSec(),
+          asked: sql<boolean>`${workerLaunches.handoverRequestedAt} IS NOT NULL`,
+          told: sql<boolean>`COALESCE(${seatHandoverTold()}, false)`,
+          askedForSec: sql<number>`extract(epoch FROM ${DB_NOW} - ${workerLaunches.handoverRequestedAt})`,
+          leaving: sql<boolean>`${workerLeaving()}`,
+          onItsWay: sql<boolean>`${slotOnItsWayBack()}`,
+        })
+        .from(workerLaunches)
+        .innerJoin(executions, eq(executions.id, workerLaunches.executionId))
+        .innerJoin(
+          sessions,
+          eq(sessions.executionId, workerLaunches.executionId),
+        )
+        .where(
+          and(
+            isNull(workerLaunches.slotReleasedAt),
+            eq(workerLaunches.backend, backend),
+            isNotNull(workerLaunches.claimedAttemptId),
+            eq(executions.desiredState, "running"),
+          ),
+        );
+      const ms = (seconds: number) => Math.round(Number(seconds) * 1_000);
+      const worker = (row: (typeof rows)[number]) => ({
+        executionId: row.executionId,
+        generation: row.generation,
+        sessionId: parseSessionId(row.sessionId),
+      });
+      return {
+        workers: rows
+          .filter((row) => row.background && !row.asked && !row.leaving)
+          .map((row) => ({
+            ...worker(row),
+            idleForMs: ms(row.idleForSec),
+            busy: row.busy === true,
+            stayed: row.stayed === true,
+          })),
+        asked: rows
+          .filter((row) => row.asked && !row.leaving)
+          .map((row) => ({
+            ...worker(row),
+            told: row.told === true,
+            askedForMs: ms(row.askedForSec),
+          })),
+        stopping: rows.filter((row) => row.leaving && row.onItsWay).length,
+      };
+    },
+
+    async requestSeatHandover(ref, idleSec): Promise<SeatHandoverOutcome> {
+      return db.transaction(async (tx) => {
+        // Launch, then session, as `requestIdleStop`: a next-input either
+        // hands its turn out before the session lock is taken here, and the
+        // worker is judged busy, or reads the ask and takes it back for the
+        // turn it hands out.
+        const [launch] = await tx
+          .select({ executionId: workerLaunches.executionId })
+          .from(workerLaunches)
+          .where(
+            and(
+              ofLaunch(ref),
+              isNotNull(workerLaunches.claimedAttemptId),
+              isNull(workerLaunches.drainRequestedAt),
+              isNull(workerLaunches.handoverRequestedAt),
+            ),
+          )
+          .limit(1)
+          .for("update");
+        if (!launch) return "moved_on";
+        const [execution] = await tx
+          .select({ desiredState: executions.desiredState })
+          .from(executions)
+          .where(
+            and(
+              eq(executions.id, ref.executionId),
+              eq(executions.generation, ref.generation),
+            ),
+          )
+          .limit(1);
+        if (execution?.desiredState !== "running") return "moved_on";
+        const [session] = await tx
+          .select({ id: sessions.id })
+          .from(sessions)
+          .where(eq(sessions.executionId, ref.executionId))
+          .limit(1)
+          .for("update");
+        if (session === undefined) return "moved_on";
+        const [waits] = await tx
+          .select({
+            waits: sql<boolean>`${backgroundWork()}
+              AND NOT ${turnUnfinished()}
+              AND NOT ${stayedSinceLastTurn()}
+              AND ${idleForSec()} >= ${idleSec}::double precision`,
+          })
+          .from(workerLaunches)
+          .innerJoin(
+            sessions,
+            eq(sessions.executionId, workerLaunches.executionId),
+          )
+          .where(eq(workerLaunches.executionId, ref.executionId))
+          .limit(1);
+        if (waits?.waits !== true) return "not_waiting";
+        await tx
+          .update(workerLaunches)
+          .set({ handoverRequestedAt: DB_NOW })
+          .where(eq(workerLaunches.executionId, ref.executionId));
+        // The idle worker's waiting poll reads it now.
+        await notifyAfterCommit(tx, "session_events", session.id);
+        return "requested";
+      });
+    },
+
+    async withdrawSeatHandover(ref): Promise<boolean> {
+      // One statement on the launch row: a poll that tells the worker holds
+      // that row, and once it has, nothing here matches.
+      const taken = await db
+        .update(workerLaunches)
+        .set({ handoverRequestedAt: null })
+        .where(
+          and(
+            ofLaunch(ref),
+            isNotNull(workerLaunches.handoverRequestedAt),
+            sql`NOT COALESCE(${seatHandoverTold()}, false)`,
+          ),
+        )
+        .returning({ executionId: workerLaunches.executionId });
+      return taken.length > 0;
+    },
+  };
+}
+
+/**
+ * The slots a seat handover gave back within `SEAT_RULES.yieldEntrustMs`:
+ * launches told of the ask that left while it stood. A worker that stayed
+ * and went later had its ask taken back, and is none of them.
+ */
+export async function seatsHandedOver(db: Database): Promise<number> {
+  const [row] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(workerLaunches)
+    .where(
+      and(
+        isNotNull(workerLaunches.handoverToldAt),
+        isNotNull(workerLaunches.handoverRequestedAt),
+        seatHandoverTold(),
+        sql`${workerLaunches.slotReleasedAt} > ${fromDbNow(-SEAT_RULES.yieldEntrustMs)}`,
+      ),
+    );
+  return row?.count ?? 0;
+}
+
+/** What a next-input answer carries when its poll tells of a handover. */
+export const STOP_BACKGROUND = { stopBackground: true } as const;
+
+/** What the scheduler asked of the launch an attempt is bound to. */
+export async function launchAsks(
+  tx: Database,
+  attempt: Pick<AttemptRow, "executionId" | "executionGeneration">,
+): Promise<{ drain: boolean; handover: boolean }> {
+  const [launch] = await tx
+    .select({
+      drainRequestedAt: workerLaunches.drainRequestedAt,
+      handoverRequestedAt: workerLaunches.handoverRequestedAt,
+    })
+    .from(workerLaunches)
+    .where(
+      and(
+        eq(workerLaunches.executionId, attempt.executionId),
+        eq(workerLaunches.generation, attempt.executionGeneration),
+      ),
+    )
+    .limit(1);
+  return {
+    drain: launch?.drainRequestedAt != null,
+    handover: launch?.handoverRequestedAt != null,
+  };
+}
+
+/**
+ * Over `worker_launches`, for the poll that waits: the launch was asked to
+ * drain, or a seat handover asked of it has not been told yet.
+ */
+export function launchAskUnread(): SQL {
+  return sql`(${workerLaunches.drainRequestedAt} IS NOT NULL OR (
+      ${workerLaunches.handoverRequestedAt} IS NOT NULL
+      AND NOT COALESCE(${seatHandoverTold()}, false)
+    ))`;
+}
+
+/**
+ * What a next-input poll does about the seat handover asked of its launch,
+ * under the session lock its fence holds. `tell`: no turn of the session is
+ * open or queued and the worker was not told yet, so this poll tells it and
+ * the time is written. Otherwise the ask is over and is taken back: a turn
+ * came first, and the session talks again; or the worker was told and polls
+ * again, so it stayed (its capture failed, it stops for no one, or it
+ * dropped the answer). `busy`: the launch row is another transaction's
+ * right now, and this poll hands out nothing, the next one decides. The
+ * launch row is locked without waiting: the scheduler locks it before the
+ * session, so waiting for it under the session lock could never end.
+ */
+export async function seatHandoverAtPoll(
+  tx: Database,
+  attempt: Pick<
+    AttemptRow,
+    "executionId" | "executionGeneration" | "sessionId"
+  >,
+): Promise<"tell" | "busy" | "none"> {
+  const ofLaunch = and(
+    eq(workerLaunches.executionId, attempt.executionId),
+    eq(workerLaunches.generation, attempt.executionGeneration),
+  );
+  const [launch] = await tx
+    .select({
+      asked: sql<boolean>`${workerLaunches.handoverRequestedAt} IS NOT NULL`,
+      told: sql<boolean>`COALESCE(${seatHandoverTold()}, false)`,
+    })
+    .from(workerLaunches)
+    .where(ofLaunch)
+    .limit(1)
+    .for("update", { skipLocked: true });
+  if (launch === undefined) return "busy";
+  if (!launch.asked) return "none";
+  const [turn] = await tx
+    .select({ id: turns.id })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.sessionId, attempt.sessionId),
+        inArray(turns.status, UNFINISHED_TURN_STATUSES),
+      ),
+    )
+    .limit(1);
+  if (launch.told || turn !== undefined) {
+    await tx
+      .update(workerLaunches)
+      .set({ handoverRequestedAt: null })
+      .where(ofLaunch);
+    return "none";
+  }
+  await tx
+    .update(workerLaunches)
+    .set({ handoverToldAt: DB_NOW })
+    .where(ofLaunch);
+  return "tell";
 }
 
 // An open request with a park time, of the session a launch row is joined
