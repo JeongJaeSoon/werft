@@ -367,9 +367,9 @@ export const CHECKPOINT_PROCESS_POLL_MS = 20;
 export const OUTSIDE_TURN_CHECKPOINT = {
   /**
    * How long past the idle timeout background work may still end by itself.
-   * Five minutes: with the default 30 minute idle timeout the slot is held
-   * at most a sixth longer, and an installation that set a short timeout
-   * still lets a build or a test run started at the turn's end finish.
+   * Five minutes: with the default two minute idle timeout a build or a test
+   * run started at the turn's end still has seven minutes to finish, and the
+   * slot is held that long only while such work runs.
    */
   idleBackgroundGraceMs: 5 * 60_000,
   /**
