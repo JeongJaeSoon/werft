@@ -59,7 +59,8 @@ export const agentNewKo = {
   "agents.summary.state": "상태",
   "agents.summary.next.name":
     "다음: 하는 일을 정하고 저장합니다. 저장해도 게시되지 않습니다.",
-  "agents.summary.next.job": "다음: 저장한 설정을 미리보기 세션으로 시험합니다.",
+  "agents.summary.next.job":
+    "다음: 저장한 설정을 미리보기 세션으로 시험합니다.",
   "agents.summary.next.preview":
     "다음: 게시하면 담당 팀이 이 에이전트를 쓰고, 채널을 연결할 수 있습니다.",
   "agents.summary.next.channels":

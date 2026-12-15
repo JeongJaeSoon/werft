@@ -143,7 +143,8 @@ export const agentSettingsEn: Record<keyof typeof agentSettingsKo, string> = {
     "Saved. Nothing changed, so no new version was created.",
   "agent.identitySaved":
     "Name and description saved. They apply now; no new version was created.",
-  "agent.alreadyActive": "Those are already the current settings. Nothing changed.",
+  "agent.alreadyActive":
+    "Those are already the current settings. Nothing changed.",
   "agent.conflict.title": "Someone else changed the current settings first",
   "agent.conflict.body":
     "Someone else, or another tab, changed the current settings after this page loaded, so nothing was overwritten. Load the latest state, check what changed, then decide again.",

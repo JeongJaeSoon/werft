@@ -88,7 +88,7 @@ const currentStep = () =>
 const STEP_NO = {
   이름: 1,
   "하는 일": 2,
-  "시험": 3,
+  시험: 3,
   "채널 연결": 4,
 } as const;
 const atStep = (label: keyof typeof STEP_NO) =>
@@ -108,9 +108,7 @@ const pickModel = async (user: User) =>
 
 async function fillJob(user: User) {
   await pickModel(user);
-  await user.click(
-    screen.getByRole("button", { name: "저장하고 시험하기" }),
-  );
+  await user.click(screen.getByRole("button", { name: "저장하고 시험하기" }));
 }
 
 const connectionSelect = async () =>
@@ -1410,9 +1408,7 @@ describe("새 에이전트", () => {
     expect(screen.queryByRole("checkbox")).toBeNull();
     expect(screen.queryByRole("button", { name: "릴리스 만들기" })).toBeNull();
     expect(screen.queryByRole("button", { name: "에이전트 켜기" })).toBeNull();
-    await user.click(
-      screen.getByRole("button", { name: "저장하고 시험하기" }),
-    );
+    await user.click(screen.getByRole("button", { name: "저장하고 시험하기" }));
 
     await atStep("시험");
     expect(posted(api, "/v1/agents")).toEqual({
@@ -1527,9 +1523,7 @@ describe("새 에이전트", () => {
       await screen.findByLabelText("모델"),
       "claude-haiku-5",
     );
-    await user.click(
-      screen.getByRole("button", { name: "저장하고 시험하기" }),
-    );
+    await user.click(screen.getByRole("button", { name: "저장하고 시험하기" }));
     await atStep("시험");
     expect(
       (posted(api, "/v1/agents") as { connection_id: string }).connection_id,
@@ -1598,9 +1592,7 @@ describe("새 에이전트", () => {
     });
     const user = await setupUser();
     await toJobStep(user);
-    await user.click(
-      screen.getByRole("button", { name: "저장하고 시험하기" }),
-    );
+    await user.click(screen.getByRole("button", { name: "저장하고 시험하기" }));
     await waitFor(() =>
       expect(screen.getByLabelText("모델").getAttribute("aria-invalid")).toBe(
         "true",
@@ -1663,9 +1655,7 @@ describe("새 에이전트", () => {
     act(() => history.back());
     await atStep("하는 일");
     await user.selectOptions(screen.getByLabelText("답변 언어"), "en");
-    await user.click(
-      screen.getByRole("button", { name: "저장하고 시험하기" }),
-    );
+    await user.click(screen.getByRole("button", { name: "저장하고 시험하기" }));
     await atStep("시험");
     const patch = api.calls.find((c) => c.method === "PATCH");
     const card = (patch?.body as { card: { rules?: unknown } }).card;
@@ -1694,9 +1684,7 @@ describe("새 에이전트", () => {
     act(() => history.back());
     await atStep("하는 일");
     await user.selectOptions(screen.getByLabelText("답변 언어"), "en");
-    await user.click(
-      screen.getByRole("button", { name: "저장하고 시험하기" }),
-    );
+    await user.click(screen.getByRole("button", { name: "저장하고 시험하기" }));
     await atStep("시험");
     expect(
       api.calls.filter((c) => c.method === "POST" && c.path === "/v1/agents"),
@@ -1743,9 +1731,7 @@ describe("새 에이전트", () => {
       CARD.model,
     );
     await user.selectOptions(screen.getByLabelText("답변 언어"), "en");
-    await user.click(
-      screen.getByRole("button", { name: "저장하고 시험하기" }),
-    );
+    await user.click(screen.getByRole("button", { name: "저장하고 시험하기" }));
     await atStep("시험");
     expect(
       api.calls.filter((c) => c.method === "POST" && c.path === "/v1/agents"),
@@ -1775,9 +1761,7 @@ describe("새 에이전트", () => {
     await user.click(screen.getByRole("button", { name: "다음" }));
     await atStep("하는 일");
     expect((await connectionSelect()).value).toBe("anthropic-fast");
-    await user.click(
-      screen.getByRole("button", { name: "저장하고 시험하기" }),
-    );
+    await user.click(screen.getByRole("button", { name: "저장하고 시험하기" }));
     await atStep("시험");
     expect(
       (posted(api, "/v1/agents") as { connection_id: string }).connection_id,
@@ -1812,9 +1796,7 @@ describe("새 에이전트", () => {
     expect((screen.getByLabelText("모델") as HTMLSelectElement).value).toBe(
       CARD.model,
     );
-    await user.click(
-      screen.getByRole("button", { name: "저장하고 시험하기" }),
-    );
+    await user.click(screen.getByRole("button", { name: "저장하고 시험하기" }));
     await atStep("시험");
     expect(
       api.calls.filter((c) => c.method === "POST" && c.path === "/v1/agents"),
@@ -1848,9 +1830,7 @@ describe("새 에이전트", () => {
     await user.clear(description);
     await user.click(screen.getByRole("button", { name: "다음" }));
     await atStep("하는 일");
-    await user.click(
-      screen.getByRole("button", { name: "저장하고 시험하기" }),
-    );
+    await user.click(screen.getByRole("button", { name: "저장하고 시험하기" }));
     await atStep("시험");
     const patch = api.calls.find((c) => c.method === "PATCH")?.body as {
       name?: string;
@@ -1993,9 +1973,7 @@ describe("새 에이전트: 첫 릴리스", () => {
     expect(currentStep()).toBe("2하는 일");
     expect(server.detail().agent.active_release_id).toBeNull();
 
-    await user.click(
-      screen.getByRole("button", { name: "저장하고 시험하기" }),
-    );
+    await user.click(screen.getByRole("button", { name: "저장하고 시험하기" }));
     await atStep("시험");
     expect(
       api.calls.filter((c) => c.method === "POST" && c.path === "/v1/agents"),
@@ -2163,9 +2141,7 @@ describe("게시 전 에이전트", () => {
     unchanged = true;
     act(() => history.back());
     await atStep("하는 일");
-    await user.click(
-      screen.getByRole("button", { name: "저장하고 시험하기" }),
-    );
+    await user.click(screen.getByRole("button", { name: "저장하고 시험하기" }));
     await atStep("시험");
     await user.type(screen.getByLabelText("보낼 메시지"), "안녕");
     await user.click(screen.getByRole("button", { name: "보내기" }));
@@ -2265,9 +2241,7 @@ describe("게시 전 에이전트", () => {
     const notice = (
       await screen.findByText("아직 게시하지 않았습니다")
     ).closest("[data-status=unpublished]") as HTMLElement;
-    await user.click(
-      within(notice).getByRole("button", { name: "시험" }),
-    );
+    await user.click(within(notice).getByRole("button", { name: "시험" }));
     const preview = await screen.findByRole("dialog");
     const field = within(preview).getByLabelText("보낼 메시지");
     const sendButton = within(preview).getByRole("button", { name: "보내기" });
@@ -2311,9 +2285,7 @@ describe("게시 전 에이전트", () => {
     const notice = (
       await screen.findByText("아직 게시하지 않았습니다")
     ).closest("[data-status=unpublished]") as HTMLElement;
-    await user.click(
-      within(notice).getByRole("button", { name: "시험" }),
-    );
+    await user.click(within(notice).getByRole("button", { name: "시험" }));
     const preview = await screen.findByRole("dialog");
     await user.type(within(preview).getByLabelText("보낼 메시지"), "처음");
     await user.click(within(preview).getByRole("button", { name: "보내기" }));
@@ -2398,7 +2370,9 @@ describe("게시 전 에이전트", () => {
     });
     const user = await setupUser();
     await user.click(await screen.findByRole("button", { name: "다시 시도" }));
-    await screen.findByText("저장했습니다 — 버전 2. 아직 이 설정을 쓰지 않습니다.");
+    await screen.findByText(
+      "저장했습니다 — 버전 2. 아직 이 설정을 쓰지 않습니다.",
+    );
     expect(api.calls.find((c) => c.method === "PATCH")?.body).toMatchObject({
       activate: false,
     });
@@ -2406,7 +2380,9 @@ describe("게시 전 에이전트", () => {
     const saved = server.releases.find((r) => r.id !== active);
     expect(saved?.activated_at).toBeNull();
     const card = screen.getByRole("tabpanel", { name: "상세 설정" });
-    expect(within(card).getByText("아직 쓰지 않는 변경이 있습니다")).toBeDefined();
+    expect(
+      within(card).getByText("아직 쓰지 않는 변경이 있습니다"),
+    ).toBeDefined();
     expect(
       within(card).getByText(
         "저장만 한 설정은 아직 쓰지 않습니다. 시험해 본 뒤 그 설정을 쓰세요.",
@@ -2588,9 +2564,7 @@ describe("게시 전 에이전트", () => {
     ).closest("[data-status=unpublished]") as HTMLElement;
     expect(notice).not.toBeNull();
 
-    await user.click(
-      within(notice).getByRole("button", { name: "시험" }),
-    );
+    await user.click(within(notice).getByRole("button", { name: "시험" }));
     const preview = await screen.findByRole("dialog");
     expect(
       within(preview).getByRole("heading", { name: /^시험: / }),
@@ -2647,14 +2621,18 @@ describe("게시 전 에이전트", () => {
     expect(tries).toHaveLength(1);
     // A release newer than the active one is turned on, not rolled back to.
     expect(screen.queryByRole("button", { name: /되돌리기$/ })).toBeNull();
-    const turnOn = screen.getByRole("button", { name: /^릴리스 .+의 설정 쓰기$/ });
+    const turnOn = screen.getByRole("button", {
+      name: /^릴리스 .+의 설정 쓰기$/,
+    });
     expect(turnOn.textContent).toBe("이 설정 쓰기");
     await user.click(turnOn);
     const confirm = await screen.findByRole("dialog");
     expect(
       within(confirm).getByRole("heading", { name: /의 설정을 쓸까요\?$/ }),
     ).toBeDefined();
-    expect(within(confirm).getByRole("button", { name: "이 설정 쓰기" })).toBeDefined();
+    expect(
+      within(confirm).getByRole("button", { name: "이 설정 쓰기" }),
+    ).toBeDefined();
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await user.click(tries[0] as HTMLElement);
@@ -2770,7 +2748,9 @@ describe("에이전트 상세", () => {
     await user.click(screen.getByRole("button", { name: "저장" }));
     // Not yet published, so the save keeps the release without turning it on.
     expect(
-      await screen.findByText("저장했습니다 — 버전 1. 아직 이 설정을 쓰지 않습니다."),
+      await screen.findByText(
+        "저장했습니다 — 버전 1. 아직 이 설정을 쓰지 않습니다.",
+      ),
     ).toBeDefined();
     expect(server.detail().agent.active_release_id).toBeNull();
     expect(screen.queryByLabelText("답변 언어")).toBeNull();
@@ -4429,9 +4409,7 @@ describe("새 에이전트: 브라우저 history", () => {
       expect(JSON.stringify(window.history.state)).toContain(CARD.model),
     );
     await user.selectOptions(screen.getByLabelText("답변 언어"), "en");
-    await user.click(
-      screen.getByRole("button", { name: "저장하고 시험하기" }),
-    );
+    await user.click(screen.getByRole("button", { name: "저장하고 시험하기" }));
     await atStep("시험");
     const sent = (posted(api, "/v1/agents") as { card: { language: string } })
       .card.language;
@@ -4462,9 +4440,7 @@ describe("새 에이전트: 고른 연결", () => {
       await screen.findByLabelText("모델"),
       "claude-haiku-5",
     );
-    await user.click(
-      screen.getByRole("button", { name: "저장하고 시험하기" }),
-    );
+    await user.click(screen.getByRole("button", { name: "저장하고 시험하기" }));
     await atStep("시험");
     expect(
       (posted(api, "/v1/agents") as { connection_id: string }).connection_id,

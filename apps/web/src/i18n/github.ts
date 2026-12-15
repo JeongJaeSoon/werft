@@ -949,8 +949,7 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
   "github.ceiling.hint":
     "ワークスペース全体の上限です。エージェントごとに有効にするのは、エージェントの GitHub タブで行います。スイッチを変えるとすぐに保存され、以前のリリースで動くセッションも次の GitHub リクエストから従います。",
   "github.ceiling.always": "常に有効",
-  "github.ceiling.agentsUsing":
-    "現在の設定で有効にしたエージェント {count} 件",
+  "github.ceiling.agentsUsing": "現在の設定で有効にしたエージェント {count} 件",
   "github.ceiling.viaApp": "{name} で · {using}",
   "github.ceiling.appShort": "App の権限が必要",
   "github.ceiling.pending": "一部のアカウントが承認待ち",
