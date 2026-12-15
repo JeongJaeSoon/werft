@@ -7429,6 +7429,7 @@ describe("runScheduler workspace GC", () => {
       expect(backend.workspaces.has("ap-ws-stopped")).toBe(true);
       expect(summary.workspacesReclaimed).toContain("ap-ws-closed");
       expect(summary.workspaceScanFailed).toBe(false);
+      expect(summary.settingsUnread).toBe(true);
       expect(
         records.filter((r) => r.message.startsWith("Workspace TTLs")),
       ).toEqual([
@@ -8926,6 +8927,8 @@ describe("turns asked to yield", () => {
 
     expect(second.yieldsRequested).toEqual([]);
     expect(second.yieldsWithdrawn).toEqual([]);
+    expect(first.settingsUnread).toBe(false);
+    expect(second.settingsUnread).toBe(true);
     expect(long.asked).toBe(true);
     expect(
       h.records.filter(
