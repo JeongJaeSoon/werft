@@ -57,7 +57,7 @@ import {
   buildOpenApiDocument,
 } from "./openapi.ts";
 import type { ReadinessProbe } from "./readiness.ts";
-import { RequestTracing } from "./request-tracing.ts";
+import { type ApiErrorNote, RequestTracing } from "./request-tracing.ts";
 import { actionForScope, missingScope } from "./scope-policy.ts";
 import { createWebDistHandler } from "./web-dist.ts";
 
@@ -77,6 +77,8 @@ interface ApiVariables {
   // The idle clock while the handler does database work: above the request
   // deadline under /v1, off (0) elsewhere.
   handlerIdleSeconds?: number;
+  // The error answer's code, for the request's span.
+  apiError?: ApiErrorNote;
 }
 
 interface ApiBindings {
@@ -332,6 +334,7 @@ function errorResponse(
   retryable = false,
   details: unknown = null,
 ): Response {
+  context.set("apiError", { code, retryable });
   return context.json(
     apiErrorResponseSchema.parse({
       error: {

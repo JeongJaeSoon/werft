@@ -283,6 +283,48 @@ describe("otel tracer", () => {
     expect(collector.received[0]?.bytes).toBeGreaterThan(0);
   });
 
+  test("the resource names the image's version as the log lines do", async () => {
+    const saved = process.env.WERFT_VERSION;
+    const versionOf = async (value: string | undefined) => {
+      if (value === undefined) delete process.env.WERFT_VERSION;
+      else process.env.WERFT_VERSION = value;
+      const resources: Array<Record<string, unknown>> = [];
+      const tracer = createOtelTracer({
+        serviceName: "werft-api",
+        sampler: { kind: "always_on", ratio: 1 },
+        headers: {},
+        tenantHeaders: () => ({}),
+        exporter: {
+          export(batch, done) {
+            for (const span of batch) resources.push(span.resource.attributes);
+            done({ code: 0 });
+          },
+          shutdown: async () => {},
+        },
+      });
+      await tracer.withSpan("s", {}, async () => undefined);
+      await tracer.shutdown();
+      return resources;
+    };
+    try {
+      expect(await versionOf(" v7.7.7 ")).toEqual([
+        {
+          "service.name": "werft-api",
+          "service.namespace": "werft",
+          "service.version": "v7.7.7",
+        },
+      ]);
+      for (const value of ["", undefined]) {
+        expect(
+          (await versionOf(value)).map((r) => r["service.version"]),
+        ).toEqual(["0.0.0-unknown"]);
+      }
+    } finally {
+      if (saved === undefined) delete process.env.WERFT_VERSION;
+      else process.env.WERFT_VERSION = saved;
+    }
+  });
+
   test("sends one batch per workspace with its tenant header, and the install tenant otherwise", async () => {
     const { collector, tracer } = setup({
       TRACE_TENANT_HEADER: "X-Scope-OrgID: {workspace_id}",
