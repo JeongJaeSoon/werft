@@ -1140,6 +1140,24 @@ describe("수신함에서 내가 누른 답", () => {
     await view.answerReads();
   });
 
+  test("거절되어 돌아온 줄에는 적어 보낸 거부 이유가 칸에 그대로 있다", async () => {
+    const user = await setupUser();
+    const view = renderFive();
+    await view.findByText("5 sessions waiting for an answer");
+    const [deny] = view.getAllByRole("button", { name: /^Deny: Bash/ });
+    await user.click(deny as HTMLElement);
+    await user.keyboard("not this file");
+    await user.click(view.getByRole("button", { name: "Send denial" }));
+    await view.findByText("4 sessions waiting for an answer");
+    await view.refuse();
+    await view.findByText("The request was refused.");
+    const reason = view.getByRole("textbox", {
+      name: "Why deny? (optional)",
+    }) as HTMLTextAreaElement;
+    expect(reason.value).toBe("not this file");
+    await view.answerReads();
+  });
+
   test("성공하면 다시 읽어 실제 값으로 맞춘다: 그사이 다른 사람이 닫은 세션도 빠진다", async () => {
     const user = await setupUser();
     const view = renderFive();
