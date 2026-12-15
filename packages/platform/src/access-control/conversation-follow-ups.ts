@@ -186,11 +186,9 @@ export function createConversationFollowUpService(deps: {
       }
       if (row.closed) {
         // A line the list would not show this person is not theirs to end.
-        const sight = await sightOf(
-          caller,
-          await isAdmin(caller, agentId),
-          [{ conversationId: row.conversationId, closed: true, pending: 0 }],
-        );
+        const sight = await sightOf(caller, await isAdmin(caller, agentId), [
+          { conversationId: row.conversationId, closed: true, pending: 0 },
+        ]);
         if (!sight.get(row.conversationId)?.listed) throw NOT_FOUND();
       }
       const person = personOf(caller);
