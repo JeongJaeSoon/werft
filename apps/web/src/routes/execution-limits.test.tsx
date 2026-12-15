@@ -1836,6 +1836,75 @@ describe("설정 › 실행 설정의 패키지 다운로드 주소", () => {
     expect(patches(api)).toEqual([{ packages_redirect_hosts: [] }]);
   });
 
+  test("워크스페이스 허용 주소와 겹쳐 거절되면 이 칸에만 겹친 주소를 두고 칸으로 돌아간다", async () => {
+    const LONG_TURN = "긴 턴 시간 (초)";
+    renderAt(PAGE, {
+      ...routes(() => withHosts([])),
+      [`PATCH ${API}`]: () =>
+        apiError(400, "BAD_REQUEST", "overlap", false, {
+          reason_code: "allowed_address_overlap",
+          issues: [{ path: "packages_redirect_hosts", message: "overlap" }],
+          hosts: ["cdn.example.com:443", "[fd00::1]:8443"],
+        }),
+    });
+    const user = await setupUser();
+    const area = await hostsSection();
+    const longTurn = await sectionOf("긴 턴 시간");
+    await user.clear(field(longTurn, LONG_TURN));
+    await user.type(field(longTurn, LONG_TURN), "400");
+    await user.type(hosts(area), "cdn.example.com:443");
+    await user.click(saveButton());
+    await waitFor(() =>
+      expect(area.textContent).toContain(
+        "워크스페이스의 허용 주소에도 있는 주소입니다: cdn.example.com:443, [fd00::1]:8443. 그 워크스페이스의 허용 주소에서 지우거나 이 목록에서 빼세요.",
+      ),
+    );
+    expect(area.textContent).not.toContain("256개까지 적으세요");
+    expect(longTurn.textContent).not.toContain("워크스페이스의 허용 주소");
+    expect(document.activeElement === hosts(area)).toBe(true);
+  });
+
+  test("이미 겹쳐 저장된 주소가 있으면 칸에 경고 한 줄을 두고 칸의 설명으로 잇는다", async () => {
+    renderAt(
+      PAGE,
+      routes(() => ({
+        ...withHosts(["cdn.example.com:443", "free.example.com:443"]),
+        packages_redirect_overlaps: ["cdn.example.com:443"],
+      })),
+    );
+    const area = await hostsSection();
+    const warning =
+      "워크스페이스의 허용 주소에도 있는 주소가 저장되어 있습니다: cdn.example.com:443. 에이전트가 이 주소에 바로 닿습니다. 두 목록 중 한쪽에서 지우세요.";
+    expect(within(area).getByRole("status").textContent).toBe(warning);
+    const described = (hosts(area).getAttribute("aria-describedby") ?? "")
+      .split(" ")
+      .map((id) => document.getElementById(id)?.textContent);
+    expect(described).toContain(warning);
+  });
+
+  test("겹친 주소가 없으면 경고가 없다", async () => {
+    renderAt(
+      PAGE,
+      routes(() => ({
+        ...withHosts(["cdn.example.com:443"]),
+        packages_redirect_overlaps: [],
+      })),
+    );
+    const area = await hostsSection();
+    expect(area.textContent).not.toContain("워크스페이스의 허용 주소");
+    expect(within(area).queryByRole("status")).toBe(null);
+  });
+
+  test("옛 API가 겹친 주소 필드 없이 답해도 칸은 그대로다", async () => {
+    renderAt(
+      PAGE,
+      routes(() => withHosts(["cdn.example.com:443"])),
+    );
+    const area = await hostsSection();
+    expect(hosts(area)).toHaveProperty("value", "cdn.example.com:443");
+    expect(area.textContent).not.toContain("워크스페이스의 허용 주소");
+  });
+
   test("옛 API가 키 없이 답하면 칸이 없다", async () => {
     const { packages_redirect_hosts: _, ...older } = DEFAULTS;
     renderAt(

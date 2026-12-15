@@ -56,6 +56,17 @@ Defaults can be overridden per agent. On the agent's **Access** tab, click **Rem
 
 When a session starts, it locks the skill versions it will use and lists them under `extensions` in the session API response. Updating or turning off a skill later does not affect running sessions; changes apply only to new sessions.
 
+## Runtime packages
+
+Skill scripts can use only the Python packages, system packages and commands in the session's worker image. There is no way to install a package from inside a session. See what the image holds under **Settings > Runtime > Packages**.
+
+- A worker announces its image's package list when it takes a session, and the server keeps a list only the first time it sees it. The lists belong to this installation's worker images, so every workspace sees the same lists.
+- Images are told apart by the first 12 characters of their list digest. The image first reported most recently is at the top, marked **latest**; choose another image to see its list. Each list shows when it was first reported.
+- Find by name filters the three tables, Python packages, system packages and commands, at once.
+- Until a worker has taken a session, the list is empty. It appears once a worker has started.
+
+Every member of the workspace can read this page; the sidebar shows it to admins only. Through the API, read it with `GET /v1/workspace/image-packages`.
+
 ## Read next
 
 - [Skill repositories](/integrations/github#skill-repositories): connecting and updating GitHub skill repositories

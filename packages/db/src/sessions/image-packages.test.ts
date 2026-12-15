@@ -297,4 +297,54 @@ describe("image package lists", () => {
     expect(await keptRows()).toEqual([]);
     expect(warnings).toEqual([]);
   });
+
+  test("the kept lists read newest first, and none before any is kept", async () => {
+    const store = createPostgresImagePackages(db);
+    expect(await store.list()).toEqual([]);
+    const older = listFile();
+    const newer = listFile();
+    const packagesOf = (text: string) => JSON.parse(text);
+    await db.insert(schema.workerImagePackages).values([
+      {
+        digest: older.digest,
+        packages: packagesOf(older.text),
+        reportedAt: new Date("2026-12-01T09:00:00.000Z"),
+      },
+      {
+        digest: newer.digest,
+        packages: packagesOf(newer.text),
+        reportedAt: new Date("2026-12-15T09:00:00.000Z"),
+      },
+    ]);
+    const listed = (await store.list()).map((one) => ({
+      ...one,
+      reportedAt: one.reportedAt.toISOString(),
+    }));
+    expect(listed).toEqual([
+      {
+        digest: newer.digest,
+        packages: packagesOf(newer.text),
+        reportedAt: "2026-12-15T09:00:00.000Z",
+      },
+      {
+        digest: older.digest,
+        packages: packagesOf(older.text),
+        reportedAt: "2026-12-01T09:00:00.000Z",
+      },
+    ]);
+  });
+
+  test("lists kept at the same moment read in digest order, whatever order they were kept in", async () => {
+    const [low, high] = [listFile(), listFile()].sort((a, b) =>
+      a.digest < b.digest ? -1 : 1,
+    );
+    if (low === undefined || high === undefined) throw new Error("no lists");
+    const reportedAt = new Date("2026-12-15T09:00:00.000Z");
+    await db.insert(schema.workerImagePackages).values([
+      { digest: high.digest, packages: JSON.parse(high.text), reportedAt },
+      { digest: low.digest, packages: JSON.parse(low.text), reportedAt },
+    ]);
+    const listed = await createPostgresImagePackages(db).list();
+    expect(listed.map((one) => one.digest)).toEqual([low.digest, high.digest]);
+  });
 });
