@@ -188,19 +188,27 @@ async function insertRow(
   }
 }
 
-/** An added connection's per-model entries: a model with rates is `per_token`. */
+/**
+ * An added connection's per-model entries: a model with rates is `per_token`
+ * with them, whether or not model_billing names it too.
+ */
 function importedOverrides(
   add: Extract<SettingsImportAdd, { kind: "connection" }>,
 ): Record<string, { billing: ModelBilling; rates?: ModelRates }> {
-  const entries: Record<string, { billing: ModelBilling; rates?: ModelRates }> =
-    {};
-  for (const [model, billing] of Object.entries(add.modelBilling ?? {})) {
-    entries[model] = { billing };
-  }
-  for (const [model, rates] of Object.entries(add.modelRates ?? {})) {
-    entries[model] = { billing: "per_token", rates };
-  }
-  return entries;
+  const billings = add.modelBilling ?? {};
+  const rated = add.modelRates ?? {};
+  return Object.fromEntries(
+    [...new Set([...Object.keys(billings), ...Object.keys(rated)])].map(
+      (model) => {
+        const rates = Object.hasOwn(rated, model) ? rated[model] : undefined;
+        const billing = billings[model] ?? "per_token";
+        return [
+          model,
+          rates === undefined ? { billing } : { billing: "per_token", rates },
+        ];
+      },
+    ),
+  );
 }
 
 /** What modelBillingOf reads of a held connection row. */

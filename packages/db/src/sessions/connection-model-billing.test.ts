@@ -714,6 +714,66 @@ describe("an operator's own rates for a model no price table names", () => {
     });
   });
 
+  test("the exported document imported again as it is changes nothing", async () => {
+    await made("lite-internal", {
+      endpoint: RELAY,
+      network: "private",
+      models: [UNLISTED],
+    });
+    await store().setConnectionModelBilling(
+      "lite-internal",
+      { model: UNLISTED, billing: "per_token", rates: RATES },
+      owner,
+    );
+    const before = await overrides("lite-internal");
+    const exported = await store().exportEntries();
+    const result = await store().importEntries(
+      parseSettingsDocument(
+        settingsDocumentOf(exported.entries, exported.last4),
+      ),
+      { dryRun: false, actor: owner },
+    );
+    expect(result).toMatchObject({
+      outcome: "applied",
+      add: [],
+      conflicts: [],
+      unchanged: ["connection:lite-internal"],
+    });
+    expect(await overrides("lite-internal")).toEqual(before);
+    expect(await receiptsOf("import_connection")).toEqual([]);
+  });
+
+  test("a model a document names in both model_billing (per_token) and model_rates keeps its rates", async () => {
+    const parsed = parseSettingsDocument({
+      version: 1,
+      connections: {
+        "lite-both": {
+          kind: "litellm",
+          endpoint: RELAY,
+          auth: { kind: "api_key", stored: true },
+          billing: "none",
+          models: [UNLISTED],
+          model_billing: { [UNLISTED]: "per_token" },
+          model_rates: {
+            [UNLISTED]: { input: "1.5", output: "6", cache_read: "0.15" },
+          },
+        },
+      },
+      repositories: {},
+    });
+    expect(
+      await store().importEntries(parsed, { dryRun: false, actor: owner }),
+    ).toMatchObject({ outcome: "applied", conflicts: [] });
+    expect(await overrides("lite-both")).toEqual({
+      [UNLISTED]: {
+        billing: "per_token",
+        rates: { input: "1.5", output: "6", cache_read: "0.15" },
+        changed_by: owner.userId,
+        changed_at: expect.any(String),
+      },
+    });
+  });
+
   test("importing an older document with no model_rates leaves the connection's rates as they are", async () => {
     await made("lite-internal", {
       endpoint: RELAY,
