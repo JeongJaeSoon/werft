@@ -32209,6 +32209,12 @@
                           "admin_carried"
                         ]
                       },
+                      "not_carried": {
+                        "type": "string",
+                        "enum": [
+                          "prompt_tiers"
+                        ]
+                      },
                       "changed_by": {
                         "anyOf": [
                           {
