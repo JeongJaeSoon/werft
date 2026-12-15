@@ -2530,11 +2530,11 @@ const operatorTurns =
         guard: ambiguousPaths,
       });
 
-// Workers send spans here and never to the collector.
+// Workers and the conversation runtime send spans here, not to the collector.
 const ingestListener = await startTelemetryIngest(
   tracingSettings,
   installationConfig,
-  { db, logger, guard: ambiguousPaths },
+  { db, logger, guard: ambiguousPaths, conversationRuntime },
 );
 
 // Pools close last: requests still draining hold their clients until then.
