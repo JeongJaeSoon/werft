@@ -2262,7 +2262,7 @@ const probePool = createProbePool(databaseUrl, logger);
 const slackEventResponses = createSlackEventResponses();
 const listener = { logger, tracer, storagePressure };
 // Before the listeners: an API that answers ready has its enrolment socket.
-const runtimeEnrollment = await startConversationRuntimeEnrollment({
+const runtimeEnrollment = startConversationRuntimeEnrollment({
   tokens: conversationRuntimeTokens,
   held: conversationTurnQueue.heldByToken,
   authorization,

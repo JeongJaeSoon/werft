@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import {
   CONVERSATION_RUNTIME_ENROLLMENT_REFUSED,
   CONVERSATION_RUNTIME_ROUTES,
-  type ConversationReadTools,
   conversationIdSchema,
   conversationInputIdSchema,
   conversationRuntimeEnrollResponseSchema,
@@ -10,6 +9,7 @@ import {
   conversationTurnIdSchema,
 } from "@werft-ai/contracts";
 import {
+  type ConversationReadTools,
   type ConversationTurnQueue,
   createConversationRuntimeEnrollment,
   createConversationRuntimeTurns,
@@ -28,10 +28,7 @@ import {
 import { createApiApp } from "../../app.ts";
 import { conversationRuntimeTokenOf } from "../../conversation-runtime.ts";
 import { conversationRuntimeEnrollmentSocketApp } from "../../conversation-runtime-enrollment.ts";
-import {
-  createKubernetesEnrollment,
-  SigningKeysUnavailable,
-} from "../../kubernetes-enrollment.ts";
+import { createKubernetesEnrollment } from "../../kubernetes-enrollment.ts";
 import { registerConversationRuntimeRoutes } from "./conversation-runtime.ts";
 import { registerWorkerRoutes } from "./worker.ts";
 
@@ -80,7 +77,7 @@ function harness(options: { keysUnavailable?: boolean } = {}) {
     own: TEST_CLUSTER_IDENTITY,
     readKeys: async () => {
       if (options.keysUnavailable === true) {
-        throw new SigningKeysUnavailable("status 403");
+        return { unavailable: "status 403" };
       }
       return [cluster.jwk];
     },

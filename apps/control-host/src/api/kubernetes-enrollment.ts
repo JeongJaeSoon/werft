@@ -1,4 +1,5 @@
 import { createPublicKey, verify } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { CONVERSATION_RUNTIME_ENROLL_AUDIENCE } from "@werft-ai/contracts";
 import type { ConversationRuntimeEnrollmentRefusal } from "@werft-ai/platform";
@@ -156,36 +157,39 @@ export function verifyRuntimeServiceAccountToken(input: {
   return { ok: true, seat: pod.name, podUid: pod.uid };
 }
 
-/** Thrown when the cluster's keys cannot be read: no verdict either way. */
-export class SigningKeysUnavailable extends Error {
-  constructor(readonly reason: string) {
-    super(`The cluster's signing keys could not be read: ${reason}`);
-  }
-}
+/** The cluster's keys could not be read, and why: no verdict either way. */
+export type SigningKeysUnavailable = { readonly unavailable: string };
+
+/** A token's verdict, or none while the keys cannot be read. */
+export type RuntimeTokenCheck = (
+  token: string,
+) => Promise<RuntimeTokenVerdict | SigningKeysUnavailable>;
 
 /**
  * Checks a runtime's service account token against the cluster's signing
  * keys, read with the API's own token and kept in memory; a key id not
- * among them has them read again. Throws `SigningKeysUnavailable` when they
- * cannot be read.
+ * among them has them read again.
  */
 export function createKubernetesEnrollment(deps: {
   own: KubernetesIdentity;
   /** The cluster's signing keys now. */
-  readKeys: () => Promise<readonly SigningKey[]>;
+  readKeys: () => Promise<readonly SigningKey[] | SigningKeysUnavailable>;
   now?: () => Date;
-}): (token: string) => Promise<RuntimeTokenVerdict> {
+}): RuntimeTokenCheck {
   const now = deps.now ?? (() => new Date());
   let keys: readonly SigningKey[] | undefined;
   let readAt = Number.NEGATIVE_INFINITY;
-  let reading: Promise<readonly SigningKey[]> | undefined;
-  // One read at a time, whoever asks.
+  let reading: ReturnType<typeof deps.readKeys> | undefined;
+  // One read at a time, whoever asks. A failed read keeps what was read
+  // before.
   const read = () => {
     reading ??= deps
       .readKeys()
       .then((fresh) => {
-        keys = fresh;
-        readAt = now().getTime();
+        if (!("unavailable" in fresh)) {
+          keys = fresh;
+          readAt = now().getTime();
+        }
         return fresh;
       })
       .finally(() => {
@@ -201,12 +205,16 @@ export function createKubernetesEnrollment(deps: {
         own: deps.own,
         now: now(),
       });
-    const first = check(keys ?? (await read()));
+    const known = keys ?? (await read());
+    if ("unavailable" in known) return known;
+    const first = check(known);
     if (first !== "unknown_key") return first;
     if (now().getTime() - readAt < KEYS_REREAD_MS) {
       return { ok: false, reason: "signature" };
     }
-    const again = check(await read());
+    const fresh = await read();
+    if ("unavailable" in fresh) return fresh;
+    const again = check(fresh);
     return again === "unknown_key" ? { ok: false, reason: "signature" } : again;
   };
 }
@@ -214,17 +222,18 @@ export function createKubernetesEnrollment(deps: {
 /**
  * The checker for the cluster this API runs in, or null outside Kubernetes
  * (no service account is mounted). The API's own token is read from its
- * file at each read of the keys, as the kubelet replaces it.
+ * file at each read of the keys, as the kubelet replaces it. Who the API is
+ * is read off the mounted files at once, so the start waits on nothing.
  */
-export async function kubernetesEnrollmentFromServiceAccount(
+export function kubernetesEnrollmentFromServiceAccount(
   dir = SERVICE_ACCOUNT_DIR,
-): Promise<((token: string) => Promise<RuntimeTokenVerdict>) | null> {
+): RuntimeTokenCheck | null {
   const ownToken = () => readFile(`${dir}/token`, "utf8");
   let claims: Record<string, unknown> | null;
   let ca: string;
   try {
-    claims = decoded((await ownToken()).trim().split(".")[1]);
-    ca = await readFile(`${dir}/ca.crt`, "utf8");
+    claims = decoded(readFileSync(`${dir}/token`, "utf8").trim().split(".")[1]);
+    ca = readFileSync(`${dir}/ca.crt`, "utf8");
   } catch {
     return null;
   }
@@ -250,16 +259,14 @@ export async function kubernetesEnrollmentFromServiceAccount(
           signal: AbortSignal.timeout(5_000),
         } as RequestInit);
       } catch (error) {
-        throw new SigningKeysUnavailable(
-          error instanceof Error ? error.name : "request failed",
-        );
+        return {
+          unavailable: error instanceof Error ? error.name : "request failed",
+        };
       }
-      if (!response.ok) {
-        throw new SigningKeysUnavailable(`status ${response.status}`);
-      }
+      if (!response.ok) return { unavailable: `status ${response.status}` };
       const body = record(await response.json().catch(() => null));
       if (!Array.isArray(body.keys)) {
-        throw new SigningKeysUnavailable("no keys in the answer");
+        return { unavailable: "no keys in the answer" };
       }
       return body.keys as SigningKey[];
     },

@@ -1,4 +1,4 @@
-import { rm, stat } from "node:fs/promises";
+import { rmSync, statSync } from "node:fs";
 import { dirname } from "node:path";
 import {
   CONVERSATION_RUNTIME_ENROLL_SOCKET,
@@ -20,7 +20,7 @@ import {
 } from "./conversation-runtime-tokens-admin.ts";
 import {
   kubernetesEnrollmentFromServiceAccount,
-  type RuntimeTokenVerdict,
+  type RuntimeTokenCheck,
 } from "./kubernetes-enrollment.ts";
 import { registerConversationRuntimeSocketEnrollment } from "./routes/workers/conversation-runtime.ts";
 
@@ -47,20 +47,20 @@ export function conversationRuntimeEnrollmentSocketApp(
  * Serves `app` on the enrolment socket when the directory it lives in is
  * there: a Compose installation mounts a volume there for the API and the
  * conversation runtime alone. Elsewhere nothing is opened. A socket a killed
- * API left is replaced, and the socket goes with the API.
+ * API left is replaced, and the socket goes with the API. The socket is open
+ * when this returns: an API that answers ready has it.
  */
-export async function serveConversationRuntimeEnrollment(deps: {
+export function serveConversationRuntimeEnrollment(deps: {
   app: ApiRouter;
   guard: AmbiguousPathGuard;
   socketPath?: string;
-}): Promise<{ stop(): Promise<void> } | undefined> {
+}): { stop(): Promise<void> } | undefined {
   const socketPath = deps.socketPath ?? CONVERSATION_RUNTIME_ENROLL_SOCKET;
-  const mounted = await stat(dirname(socketPath)).then(
-    (entry) => entry.isDirectory(),
-    () => false,
-  );
+  const mounted = statSync(dirname(socketPath), {
+    throwIfNoEntry: false,
+  })?.isDirectory();
   if (!mounted) return undefined;
-  await rm(socketPath, { force: true });
+  rmSync(socketPath, { force: true });
   const server = Bun.serve({
     unix: socketPath,
     maxRequestBodySize: REQUEST_BODY_MAX_BYTES * 2,
@@ -78,7 +78,7 @@ export async function serveConversationRuntimeEnrollment(deps: {
   return {
     async stop() {
       await server.stop(true);
-      await rm(socketPath, { force: true });
+      rmSync(socketPath, { force: true });
     },
   };
 }
@@ -89,8 +89,9 @@ export async function serveConversationRuntimeEnrollment(deps: {
  * token (null outside Kubernetes). With `open`, the conversation runtime
  * being on, the enrolment socket is served too where its volume is mounted.
  * Which doors there are is read off what is mounted, never off a setting.
+ * Nothing here is waited for, so the socket is open before the API listens.
  */
-export async function startConversationRuntimeEnrollment(deps: {
+export function startConversationRuntimeEnrollment(deps: {
   tokens: ConversationRuntimeTokenStore;
   /** How many turns each token holds now. */
   held: () => Promise<Map<string, number>>;
@@ -101,26 +102,26 @@ export async function startConversationRuntimeEnrollment(deps: {
     logger: StructuredLogger;
   };
   open: boolean;
-}): Promise<{
+}): {
   doors: {
     service: ConversationRuntimeEnrollmentService;
-    kubernetes: ((token: string) => Promise<RuntimeTokenVerdict>) | null;
+    kubernetes: RuntimeTokenCheck | null;
   };
   admin: ConversationRuntimeTokensAdmin;
   /** The operator socket's errand: listing and revoking. */
   operator: (request: Request, path: string) => Promise<Response>;
   stop(): Promise<void>;
-}> {
+} {
   const { logger } = deps.listener;
   const service = createConversationRuntimeEnrollment({
     tokens: deps.tokens,
     logger,
   });
   const kubernetes = deps.open
-    ? await kubernetesEnrollmentFromServiceAccount()
+    ? kubernetesEnrollmentFromServiceAccount()
     : null;
   const socket = deps.open
-    ? await serveConversationRuntimeEnrollment({
+    ? serveConversationRuntimeEnrollment({
         app: conversationRuntimeEnrollmentSocketApp(service, deps.listener),
         guard: deps.guard,
       })

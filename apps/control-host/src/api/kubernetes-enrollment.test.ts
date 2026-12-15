@@ -1,4 +1,7 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { CONVERSATION_RUNTIME_ENROLL_AUDIENCE } from "@werft-ai/contracts";
 import {
   mintServiceAccountToken as mint,
@@ -9,9 +12,9 @@ import {
 } from "../testing/kubernetes-tokens.ts";
 import {
   createKubernetesEnrollment,
+  kubernetesEnrollmentFromServiceAccount,
   runtimeAccountOf,
   type SigningKey,
-  SigningKeysUnavailable,
   verifyRuntimeServiceAccountToken,
 } from "./kubernetes-enrollment.ts";
 
@@ -224,16 +227,74 @@ describe("the cluster's signing keys", () => {
     expect(reads).toBe(3);
   });
 
-  test("that cannot be read give no verdict", async () => {
+  test("that cannot be read give no verdict, and are read again at the next token", async () => {
+    const cluster = signer();
+    let answer: SigningKey[] | { unavailable: string } = {
+      unavailable: "status 403",
+    };
     const check = createKubernetesEnrollment({
       own,
-      readKeys: async () => {
-        throw new SigningKeysUnavailable("status 403");
-      },
+      readKeys: async () => answer,
       now: () => NOW,
     });
-    await expect(check(mint(signer(), runtimeClaims()))).rejects.toBeInstanceOf(
-      SigningKeysUnavailable,
-    );
+    expect(await check(mint(cluster, runtimeClaims()))).toEqual({
+      unavailable: "status 403",
+    });
+    answer = [cluster.jwk];
+    expect(await check(mint(cluster, runtimeClaims()))).toMatchObject({
+      ok: true,
+    });
+  });
+});
+
+describe("the API's own service account", () => {
+  const dirs: string[] = [];
+  afterEach(() => {
+    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true });
+  });
+  // A service account directory as the kubelet mounts it, holding `files`.
+  const mounted = (files: Record<string, string>) => {
+    const dir = mkdtempSync(join(tmpdir(), "service-account-"));
+    dirs.push(dir);
+    for (const [name, text] of Object.entries(files)) {
+      writeFileSync(join(dir, name), text);
+    }
+    return dir;
+  };
+  const ownClaims = (change: Record<string, unknown> = {}) => ({
+    iss: own.issuer,
+    "kubernetes.io": {
+      namespace: own.namespace,
+      serviceaccount: { name: own.account },
+    },
+    ...change,
+  });
+
+  test("mounted whole, opens the Pods' door without waiting on the cluster", () => {
+    const dir = mounted({
+      token: `${mint(signer(), ownClaims())}\n`,
+      "ca.crt": "the cluster's CA",
+    });
+    expect(typeof kubernetesEnrollmentFromServiceAccount(dir)).toBe("function");
+  });
+
+  test("not mounted, or not saying who the API is, opens none", () => {
+    const token = mint(signer(), ownClaims());
+    expect(
+      [
+        join(mounted({}), "not-mounted"),
+        mounted({ token }),
+        mounted({ "ca.crt": "the cluster's CA" }),
+        mounted({ token: "no token at all", "ca.crt": "the cluster's CA" }),
+        mounted({
+          token: mint(signer(), ownClaims({ iss: undefined })),
+          "ca.crt": "the cluster's CA",
+        }),
+        mounted({
+          token: mint(signer(), ownClaims({ "kubernetes.io": {} })),
+          "ca.crt": "the cluster's CA",
+        }),
+      ].map((dir) => kubernetesEnrollmentFromServiceAccount(dir)),
+    ).toEqual([null, null, null, null, null, null]);
   });
 });

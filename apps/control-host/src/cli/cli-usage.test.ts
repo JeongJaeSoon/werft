@@ -39,6 +39,8 @@ Environment: DATABASE_URL (required)
 Output: one line of JSON on stdout.
 Exit codes: 0 done (also when nothing was left to delete); 1 unexpected error; 2 usage;
             3 no such conversation; 4 refused: a DM conversation, or --by is not an admin`,
+  "conversation-runtime-tokens": `usage: conversation-runtime-tokens.ts list
+       conversation-runtime-tokens.ts revoke --id <token_id>`,
   "conversation-turn": `usage: conversation-turn.ts --workspace <id> --agent <id> --conversation <id> --topic <id> --text <text>`,
   grants: `Usage: bun run apps/control-host/src/cli/grants.ts revoke <session_id> --reason <text>
        bun run apps/control-host/src/cli/grants.ts restore <session_id> --reason <text>`,
@@ -226,6 +228,17 @@ const CASES: Record<Command, readonly Case[]> = {
     [["--help"], 2, UNREADABLE],
     [["--nope"], 2, UNREADABLE],
     [["delete", "--by"], 2, UNREADABLE],
+    [["nope"], 2, null],
+  ],
+  "conversation-runtime-tokens": [
+    [[], 2, null],
+    [["--help"], 2, null],
+    [["--nope"], 2, null],
+    [["revoke", "--id"], 2, null],
+    [["revoke"], 2, null],
+    [["revoke", "--id", "not-an-id"], 2, null],
+    [["list", "--id", "0d3f6b1a-52c7-4e0a-9b8e-7a1f4c2d9e60"], 2, null],
+    [["list", "more"], 2, null],
     [["nope"], 2, null],
   ],
   "conversation-turn": [

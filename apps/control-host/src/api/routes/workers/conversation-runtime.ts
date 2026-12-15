@@ -22,10 +22,7 @@ import {
   jsonWithSchema,
   parseJsonBody,
 } from "../../app.ts";
-import {
-  type RuntimeTokenVerdict,
-  SigningKeysUnavailable,
-} from "../../kubernetes-enrollment.ts";
+import type { RuntimeTokenCheck } from "../../kubernetes-enrollment.ts";
 
 // The token the front check found, which every route below has.
 function caller(context: Context<ApiEnvironment>) {
@@ -74,7 +71,7 @@ export function registerConversationRuntimeRoutes(
     enrollment?: {
       service: ConversationRuntimeEnrollmentService;
       /** Checks a Pod's service account token; null outside Kubernetes. */
-      kubernetes: ((token: string) => Promise<RuntimeTokenVerdict>) | null;
+      kubernetes: RuntimeTokenCheck | null;
     };
     /** Whose request lines carry the runtime token's id. */
     logger?: Pick<StructuredLogger, "withContext"> &
@@ -344,13 +341,10 @@ export function registerConversationRuntimeRoutes(
         throw enrollmentRefused();
       }
       const body = await parseJsonBody(context, request);
-      let verdict: RuntimeTokenVerdict;
-      try {
-        verdict = await enrollment.kubernetes(credential);
-      } catch (error) {
-        if (!(error instanceof SigningKeysUnavailable)) throw error;
+      const verdict = await enrollment.kubernetes(credential);
+      if ("unavailable" in verdict) {
         deps.logger?.warn?.("conversation_runtime.signing_keys_unavailable", {
-          reason: error.reason,
+          reason: verdict.unavailable,
         });
         // No verdict: the runtime asks again, as for an API it cannot reach.
         throw new SessionServiceError(
