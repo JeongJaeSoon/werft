@@ -74,7 +74,11 @@ export {
   sessionScopes,
 } from "./private-channel-scope.ts";
 export { usageEstimated } from "./provider-usage.ts";
-export { newTurnQueue, runningTurnPersonFlags } from "./queue-keys.ts";
+export {
+  attemptEndedTurn,
+  newTurnQueue,
+  runningTurnPersonFlags,
+} from "./queue-keys.ts";
 export { recordQueueSample } from "./queue-samples.ts";
 export {
   insertAcceptance,

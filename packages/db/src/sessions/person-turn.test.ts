@@ -290,6 +290,62 @@ describe("whether a person sent the turn, as each entrance writes it", () => {
     });
     expect(line[1]?.grade).toBe("second");
   });
+
+  test("a session call between its attempt's turns stands second in the provider's line; before the attempt ended a turn, or in a person's turn, first", async () => {
+    const s = await slackAcceptanceStage(db);
+    const sessionId = await started(slackStart(s));
+    expect(
+      (await uow().appendInputAtomic(slackReply(s, sessionId))).outcome,
+    ).toBe("accepted");
+    const target = await sessionCallTargetOf(db, sessionId);
+    await keepProviderThrottle(db, {
+      connectionId: target?.connectionId as string,
+      model: target?.model as string,
+      retryAfterSeconds: 30,
+    });
+    const ran = randomUUID();
+    const asks = (attemptId: string) =>
+      askProviderLineFor(db, { sessionId, attemptId }, randomUUID());
+    const turnIs = (
+      sequence: number,
+      set: Partial<typeof turns.$inferInsert>,
+    ) =>
+      db
+        .update(turns)
+        .set(set)
+        .where(
+          and(eq(turns.sessionId, sessionId), eq(turns.sequence, sequence)),
+        );
+
+    await turnIs(1, {
+      status: "running",
+      attemptId: ran,
+      startedAt: new Date(),
+    });
+    expect(await asks(ran)).toMatchObject({ go: false, grade: "first" });
+
+    await turnIs(1, { status: "completed", endedAt: new Date() });
+    expect(await asks(ran)).toMatchObject({ go: false, grade: "second" });
+    expect(await asks(randomUUID())).toMatchObject({
+      go: false,
+      grade: "first",
+    });
+
+    // A turn the attempt ran that waits on its input has not ended.
+    const waits = randomUUID();
+    await turnIs(2, {
+      status: "needs_input",
+      attemptId: waits,
+      startedAt: new Date(),
+    });
+    expect(await asks(waits)).toMatchObject({ go: false, grade: "first" });
+
+    const [between] = await db
+      .select({ grade: providerCallLine.grade })
+      .from(providerCallLine)
+      .where(eq(providerCallLine.lineKey, `attempt:${ran}`));
+    expect(between).toEqual({ grade: "second" });
+  });
 });
 
 describe("whether a requester is a person who sent the input", () => {
@@ -339,9 +395,13 @@ describe("whether a requester is a person who sent the input", () => {
         handedOn: false,
       });
       expect(flags).toEqual({ sentByPerson: false, fromPersonMessage: false });
-      expect(providerCallGrade({ call: "session", turn: flags })).toBe(
-        "second",
-      );
+      expect(
+        providerCallGrade({
+          call: "session",
+          turn: flags,
+          attemptEndedTurn: false,
+        }),
+      ).toBe("second");
     }
   });
 
