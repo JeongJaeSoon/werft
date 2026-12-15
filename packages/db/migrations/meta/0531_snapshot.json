@@ -1,6 +1,6 @@
 {
-  "id": "735210b2-2bbd-41e6-a8a8-2023bed12c56",
-  "prevId": "5382d37b-20f1-4246-a44f-eea1306db8c4",
+  "id": "3aef18f9-caba-4ee2-b632-28a84387b243",
+  "prevId": "735210b2-2bbd-41e6-a8a8-2023bed12c56",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -18241,6 +18241,22 @@
           ],
           "isUnique": false,
           "where": "\"sessions\".\"status\" IN ('running', 'needs_input')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "sessions_owner_awaiting_input_idx": {
+          "name": "sessions_owner_awaiting_input_idx",
+          "columns": [
+            {
+              "expression": "owner_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"sessions\".\"admission_state\" = 'paused' AND \"sessions\".\"pause_reason\" = 'awaiting_input'",
           "concurrently": false,
           "method": "btree",
           "with": {}
