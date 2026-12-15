@@ -452,15 +452,23 @@ describe("an operator gives a model no price table names its own rates", () => {
 });
 
 describe("a model migrate left out of the operator's rates for its prompt-length tiers", () => {
-  // In the snapshot: anthropic.claude-haiku-5-5 costs 5x past 100K prompt
-  // tokens, the Sonnet 4 one 2x past 200K; deepseek-chat costs the same
-  // whatever the length.
-  const TIERED = "anthropic.claude-haiku-5-5";
+  // In the snapshot: apac.anthropic.claude-haiku-5-5 costs 5x past 100K
+  // prompt tokens, the Sonnet 4 one 2x past 200K; deepseek-chat costs the
+  // same whatever the length. No page confirmed the APAC route, so the
+  // tiered table does not name it; it names the US one.
+  const TIERED = "apac.anthropic.claude-haiku-5-5";
   const TIERED_SET = "anthropic.claude-sonnet-4-20250514-v1:0";
+  const TIERED_CHECKED = "us.anthropic.claude-haiku-5-5";
   const carriedAt = "2026-12-15T09:00:00.000Z";
   const relay = row("relay", {
     network: "private",
-    models: [TIERED, "deepseek-chat", TIERED_SET, "qwen3-carried"],
+    models: [
+      TIERED,
+      "deepseek-chat",
+      TIERED_SET,
+      "qwen3-carried",
+      TIERED_CHECKED,
+    ],
     billingOverrides: {
       // An admin's rates, as the console asks for after migrate left it.
       [TIERED_SET]: {
@@ -479,7 +487,7 @@ describe("a model migrate left out of the operator's rates for its prompt-length
     },
   });
 
-  test("is listed as not carried; a snapshot model without tiers, one with tiers an admin gave rates and a carried one say nothing of it", async () => {
+  test("is listed as not carried; a snapshot model without tiers, one with tiers an admin gave rates, a carried one and one the tiered table prices say nothing of it", async () => {
     const { settings } = service([relay]);
     const listed = await settings.listConnections(admin);
     expect(listSettingsConnectionsResponseSchema.parse(listed)).toEqual(listed);
@@ -513,6 +521,12 @@ describe("a model migrate left out of the operator's rates for its prompt-length
         rates: { input: "0.5", output: "2" },
         changed_by: null,
         changed_at: carriedAt,
+      },
+      {
+        model: TIERED_CHECKED,
+        billing: "per_token",
+        basis: "table",
+        ...unset,
       },
     ]);
   });

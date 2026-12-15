@@ -152,11 +152,14 @@ export const settingsKo = {
   "settings.billing.setFor": "{id}의 모델별 비용",
   "settings.billing.title": "모델별 비용",
   "settings.billing.description":
-    "모델마다 호출을 토큰당으로 셀지 0원으로 둘지 정합니다. Claude·OpenAI 가격표에 없는 모델에는 단가를 넣을 수 있습니다. 바꾼 값은 그 모델의 다음 호출부터 적용됩니다. 이미 받은 세션의 '과금 없음' 표시는 세션을 받을 때의 값을 그대로 씁니다.",
+    "모델마다 호출을 토큰당으로 셀지 0원으로 둘지 정합니다. Claude·OpenAI 가격표와 길이 구간 가격표에 없는 모델에는 단가를 넣을 수 있습니다. 바꾼 값은 그 모델의 다음 호출부터 적용됩니다. 이미 받은 세션의 '과금 없음' 표시는 세션을 받을 때의 값을 그대로 씁니다.",
   "settings.billing.per_token": "토큰당 과금",
   "settings.billing.none": "0원",
   "settings.billing.adminZeroed": "관리자가 0원으로 바꿈",
   "settings.billing.unlisted": "단가 표에 없는 모델",
+  "settings.billing.notCarried": "옮기지 않음(길이 구간)",
+  "settings.billing.notCarriedHint":
+    "프롬프트 길이에 따라 단가가 바뀌는 모델이라 LiteLLM 단가표의 단가를 옮기지 않았습니다. 다음 릴리스로 올리기 전에 아래 칸에 단가를 넣습니다. 넣지 않으면 다음 릴리스부터 공개 주소 연결에서는 이 모델을 부르지 않고, 사설망 연결에서는 0원으로 셉니다.",
   "settings.billing.rates.legend": "{model} 단가 (백만 토큰당 USD)",
   "settings.billing.rates.input": "입력",
   "settings.billing.rates.output": "출력",
@@ -344,11 +347,14 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
   "settings.billing.setFor": "Cost per model for {id}",
   "settings.billing.title": "Cost per model",
   "settings.billing.description":
-    "Choose for each model whether its calls are counted per token or cost nothing. A model not in the Claude or OpenAI price tables can take rates you enter. A change applies from that model's next call. A session already accepted keeps the “Not billed” mark it was accepted with.",
+    "Choose for each model whether its calls are counted per token or cost nothing. A model not in the Claude or OpenAI price tables or the length-tier price table can take rates you enter. A change applies from that model's next call. A session already accepted keeps the “Not billed” mark it was accepted with.",
   "settings.billing.per_token": "Per token",
   "settings.billing.none": "No cost",
   "settings.billing.adminZeroed": "Set to no cost by an admin",
   "settings.billing.unlisted": "Not in the price tables",
+  "settings.billing.notCarried": "Not carried (length tiers)",
+  "settings.billing.notCarriedHint":
+    "This model's rates change with the prompt length, so its LiteLLM price table rates were not carried. Enter its rates below before upgrading to the next release. Otherwise, from the next release, sessions do not call it on a public endpoint, and it costs nothing inside the operator's network.",
   "settings.billing.rates.legend": "Rates for {model} (USD per million tokens)",
   "settings.billing.rates.input": "Input",
   "settings.billing.rates.output": "Output",
@@ -536,11 +542,14 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
   "settings.billing.setFor": "{id} のモデルごとの費用",
   "settings.billing.title": "モデルごとの費用",
   "settings.billing.description":
-    "モデルごとに、呼び出しをトークン単位で数えるか0円にするかを決めます。Claude・OpenAI の単価表にないモデルには単価を入力できます。変更はそのモデルの次の呼び出しから適用されます。受け付け済みのセッションの「課金なし」表示は、受け付けたときの値のままです。",
+    "モデルごとに、呼び出しをトークン単位で数えるか0円にするかを決めます。Claude・OpenAI の単価表と長さ区間の単価表にないモデルには単価を入力できます。変更はそのモデルの次の呼び出しから適用されます。受け付け済みのセッションの「課金なし」表示は、受け付けたときの値のままです。",
   "settings.billing.per_token": "トークン単位で課金",
   "settings.billing.none": "0円",
   "settings.billing.adminZeroed": "管理者が0円に変更",
   "settings.billing.unlisted": "単価表にないモデル",
+  "settings.billing.notCarried": "写していません(長さの区間)",
+  "settings.billing.notCarriedHint":
+    "プロンプトの長さで単価が変わるモデルのため、LiteLLM 単価表の単価を写していません。次のリリースへ上げる前に、下の欄に単価を入れます。入れないと、次のリリースから公開アドレスの接続ではセッションがこのモデルを呼ばず、社内ネットワークの接続では0円で数えます。",
   "settings.billing.rates.legend": "{model} の単価（100万トークンあたり USD）",
   "settings.billing.rates.input": "入力",
   "settings.billing.rates.output": "出力",

@@ -438,6 +438,8 @@ const CACHE_FILL =
   "캐시 칸을 비우면 입력 단가에서 채웁니다: 캐시 읽기는 입력과 같게, 캐시 쓰기는 입력의 1.25배, 긴 캐시 쓰기는 입력의 2.5배입니다. 캐시 쓰기를 입력보다, 긴 캐시 쓰기를 캐시 쓰기나 캐시 읽기보다 낮게 넣어도 그 값까지 올려 셉니다.";
 const BLOCK =
   "이 모델을 막으려면 연결의 모델 목록에서 빼세요. 돌고 있는 turn은 끝까지 가고, 그 뒤로 이 모델의 새 turn과 대화 호출은 나가지 않습니다.";
+const NOT_CARRIED =
+  "프롬프트 길이에 따라 단가가 바뀌는 모델이라 LiteLLM 단가표의 단가를 옮기지 않았습니다. 다음 릴리스로 올리기 전에 아래 칸에 단가를 넣습니다. 넣지 않으면 다음 릴리스부터 공개 주소 연결에서는 이 모델을 부르지 않고, 사설망 연결에서는 0원으로 셉니다.";
 const INVALID = "0부터 10000까지, 소수 6자리까지의 숫자로 넣으세요.";
 const REQUIRED = "이 칸은 꼭 넣어야 합니다.";
 
@@ -778,6 +780,43 @@ describe("운영자 단가", () => {
     expect(field.closest('[data-slot="field"]')?.textContent).toContain(
       "단가 표에 없는 모델",
     );
+  });
+
+  test("길이 구간 때문에 옮기지 않은 모델은 줄에 배지가, 단가 칸 설명 첫 줄에 넣으라는 안내가 보이고, 다른 LiteLLM 모델에는 둘 다 없다", async () => {
+    const tiered: SettingsModelBilling = {
+      ...charge("apac.anthropic.claude-haiku-5-5", "per_token", "litellm"),
+      not_carried: "prompt_tiers",
+    };
+    const models = [tiered, charge("gpt-oss-120b", "per_token", "litellm")];
+    renderAt(PAGE, {
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${CONNECTIONS}`]: () =>
+        listed({
+          ...internal(models),
+          models: models.map((entry) => entry.model),
+        }),
+    });
+    const { dialog } = await openCharges();
+    const hintLines = (model: string) => {
+      const group = ratesGroup(dialog, model);
+      const hint = document.getElementById(
+        group?.getAttribute("aria-describedby") ?? "",
+      );
+      return [...(hint?.querySelectorAll("p") ?? [])].map(
+        (line) => line.textContent,
+      );
+    };
+    const rowOf = (model: string) =>
+      select(dialog, model).closest('[data-slot="field"]')?.textContent ?? "";
+    expect(rowOf(tiered.model)).toContain("옮기지 않음(길이 구간)");
+    expect(hintLines(tiered.model)).toEqual([
+      NOT_CARRIED,
+      EXACT_NAME,
+      CACHE_FILL,
+      BLOCK,
+    ]);
+    expect(rowOf("gpt-oss-120b")).not.toContain("옮기지 않음");
+    expect(hintLines("gpt-oss-120b")).toEqual([EXACT_NAME, CACHE_FILL, BLOCK]);
   });
 
   test("member에게는 단가 칸도 저장 단추도 없고, 단가를 담은 설정을 읽지 않는다", async () => {

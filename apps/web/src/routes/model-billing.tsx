@@ -378,6 +378,9 @@ function ModelBillingField({
           {unlisted(entry) ? (
             <Badge>{t("settings.billing.unlisted")}</Badge>
           ) : null}
+          {entry.not_carried === "prompt_tiers" ? (
+            <Badge variant="amber">{t("settings.billing.notCarried")}</Badge>
+          ) : null}
           <span>
             {/* Production only warns on a value the contract lacks, so a newer API's basis reaches here. */}
             {t(
@@ -417,6 +420,11 @@ function ModelBillingField({
             ))}
           </div>
           <div id={hintId} className="flex flex-col gap-1">
+            {entry.not_carried === "prompt_tiers" ? (
+              <Text as="p" variant="meta">
+                {t("settings.billing.notCarriedHint")}
+              </Text>
+            ) : null}
             <Text as="p" variant="meta">
               {t("settings.billing.rates.exactName")}
             </Text>
