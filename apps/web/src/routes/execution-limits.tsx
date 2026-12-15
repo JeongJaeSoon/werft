@@ -93,6 +93,7 @@ export type NumberLimit = {
     | "turn"
     | "stall"
     | "retries"
+    | "idle"
     | "cost"
     | "tokens"
     | "share"
@@ -148,6 +149,15 @@ export const NUMBER_LIMITS: readonly NumberLimit[] = [
     min: 0,
     aboveMin: false,
     max: 10,
+    whole: true,
+  },
+  {
+    key: "worker_idle_sec",
+    name: "idle",
+    env: "WORKER_IDLE_TIMEOUT_SEC",
+    min: 60,
+    aboveMin: false,
+    max: 7200,
     whole: true,
   },
   {

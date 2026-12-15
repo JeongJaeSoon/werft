@@ -196,6 +196,13 @@ export type SchedulerOptions = {
    * is judged against them: what runs keeps the limits it was started with.
    */
   workerLimits?: Setting<WorkerLimits>;
+  /**
+   * How long a worker built this pass waits for input before it ends, read
+   * once per pass and not stored with the launch: a running worker keeps
+   * the value it was started with. Left out, the worker keeps its own
+   * default. While a read fails nothing is built, rebuilds included.
+   */
+  workerIdleSec?: Setting<number>;
   slotLimit: number;
   /**
    * The percent of the slots from which an owner runs many (`ownerThreshold`),
