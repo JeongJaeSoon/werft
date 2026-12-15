@@ -426,6 +426,8 @@ function stage(
     topicsAsked: [] as string[],
     /** Turns handed to a session that was there: [session, key, message]. */
     appended: [] as [string, string, string][],
+    /** Who asked for each of those turns, in the same order. */
+    appendedBy: [] as Caller[],
     sessionTokens: new Map<string, number>(),
     downLines: [] as string[],
   };
@@ -600,7 +602,7 @@ function stage(
         if (link?.revokedAt != null) return "revoked";
         return { link: link ?? null, sessionId: link?.sessionId ?? null };
       },
-      append: async (_caller, sessionId, input) => {
+      append: async (caller, sessionId, input) => {
         const seen = world.appended.findIndex(
           ([id, key]) => id === sessionId && key === input.idempotencyKey,
         );
@@ -610,6 +612,7 @@ function stage(
             input.idempotencyKey,
             input.body.message,
           ]);
+          world.appendedBy.push(caller);
         }
         return {
           turn_id: String(7 + (seen === -1 ? world.appended.length - 1 : seen)),
@@ -952,6 +955,26 @@ describe("runRoutinePass", () => {
     // Again: the same turn, keyed by the run.
     expect(await pass()).toEqual(NOTHING);
     expect(world.appended.length).toBe(1);
+  });
+
+  test("N1: the session a run opens and the turn it hands over are asked as one routine: the recorded actor's routineId and the surface's routine_id are both the run's routine", async () => {
+    const opens = stage();
+    await opens.pass();
+    const theirs = crypto.randomUUID();
+    const hands = stage();
+    hands.world.sessionTokens.set(theirs, 0);
+    personsLink(hands.world, theirs);
+    await hands.pass();
+    const asked = [
+      [opens.world.routine.id, opens.world.opened[0]?.caller],
+      [hands.world.routine.id, hands.world.appendedBy[0]],
+    ] as const;
+    for (const [routineId, caller] of asked) {
+      expect([
+        caller?.actor?.routineId,
+        caller?.subject.surface?.routine_id,
+      ]).toEqual([routineId, routineId]);
+    }
   });
 
   test("C2: a person's message that holds the thread with no session yet: the run waits at the front, and hands its input over once the session is there", async () => {

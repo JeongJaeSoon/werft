@@ -1033,6 +1033,25 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
     expect((await sessionsOf(fixture)).length).toBe(1);
   });
 
+  // The hold takes the routine's row FOR UPDATE, and the session's write
+  // takes it FOR SHARE as the run's requester: on PostgreSQL, a session
+  // opened inside the hold's transaction would wait on that hold for good.
+  test("N2: one step that holds the routine for its next time and opens the session of its run already open does both, the hold over before the session opens", async () => {
+    const fixture = await agentInSlack();
+    const routine = await routineOf(fixture);
+    await pass();
+    await sendOutbox();
+    await dueAgain(routine.id);
+    expect(await pass()).toEqual({ ...NOTHING, skipped: 1, started: 1 });
+    expect(
+      (await runsOf(routine.id)).map((run) => [run.state, run.reason]),
+    ).toEqual([
+      ["open", null],
+      ["skipped", "previous_run_open"],
+    ]);
+    expect((await sessionsOf(fixture)).length).toBe(1);
+  });
+
   test("C3/C7: a try held back at the front of its thread's line ends untaken by the line's own clock at 30 s, not a millisecond before; the run then queues again at the back as attempt 2 and opens its one session", async () => {
     const fixture = await agentInSlack();
     const routine = await routineOf(fixture);
