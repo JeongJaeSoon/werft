@@ -6,6 +6,7 @@ import {
   expect,
   test,
 } from "bun:test";
+import { randomBytes } from "node:crypto";
 import { PGlite } from "@electric-sql/pglite";
 import type { ConversationTurnPriorityClass } from "@werft-ai/contracts";
 import { sql } from "drizzle-orm";
@@ -15,6 +16,10 @@ import { migrate } from "../migrate.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { MAX_SESSION_COST_USD } from "../schema.ts";
+import {
+  RELEASE_SPEC_SQL_COLUMNS,
+  releaseSpecSqlValues,
+} from "../testing/spec-pins.ts";
 import { readPlatformMetrics } from "./metrics-reader.ts";
 import { createPostgresUsageReader } from "./usage-reader.ts";
 
@@ -570,6 +575,221 @@ describe("conversation turns", () => {
     expect(overheard?.oldestWaitSeconds).toBeGreaterThanOrEqual(3);
     expect(overheard?.oldestWaitSeconds).toBeLessThan(12);
     await client.query("DELETE FROM conversation_turn_queue");
+  });
+});
+
+describe("provider line waits", () => {
+  type LineRow = {
+    key: string;
+    grade: "first" | "second";
+    waitedSeconds: number;
+    askedSecondsAgo?: number;
+    passed?: boolean;
+  };
+  async function lineRow(row: LineRow) {
+    await client.query(
+      `INSERT INTO provider_call_line (connection_id, model, line_key, grade,
+         waiting_since, last_asked_at, passed_at)
+       VALUES ('anthropic-main', 'claude-sonnet-5-5', $1, $2,
+         now() - ($3 || ' seconds')::interval,
+         now() - ($4 || ' seconds')::interval,
+         CASE WHEN $5::boolean THEN now() END)`,
+      [
+        row.key,
+        row.grade,
+        row.waitedSeconds,
+        row.askedSecondsAgo ?? 0,
+        row.passed ?? false,
+      ],
+    );
+  }
+  const waits = async () =>
+    (await read()).providerLineWaits.sort((a, b) => {
+      const [x, y] = [`${a.grade} ${a.agent}`, `${b.grade} ${b.agent}`];
+      return x < y ? -1 : x > y ? 1 : 0;
+    });
+
+  beforeEach(async () => {
+    await client.query("DELETE FROM provider_call_line");
+  });
+
+  test("no call in a line: no row", async () => {
+    expect(await waits()).toEqual([]);
+  });
+
+  test("two first and three second asking: 2 and 3, each since its earliest first ask; calls let out or no longer asking count nowhere", async () => {
+    for (const row of [
+      { key: "call:a:m1", grade: "first", waitedSeconds: 10 },
+      { key: "call:b:m1", grade: "first", waitedSeconds: 30 },
+      { key: "call:c:m1", grade: "second", waitedSeconds: 5 },
+      { key: "call:d:m1", grade: "second", waitedSeconds: 50 },
+      { key: "call:e:m1", grade: "second", waitedSeconds: 20 },
+      { key: "call:f:m1", grade: "first", waitedSeconds: 100, passed: true },
+      // Its caller stopped asking past PROVIDER_LINE_ASKING_MS (15 s).
+      {
+        key: "call:g:m1",
+        grade: "second",
+        waitedSeconds: 200,
+        askedSecondsAgo: 60,
+      },
+    ] satisfies LineRow[]) {
+      await lineRow(row);
+    }
+    const rows = await waits();
+    expect(rows.map(({ oldestWaitSeconds: _, ...row }) => row)).toEqual([
+      {
+        connectionId: "anthropic-main",
+        model: "claude-sonnet-5-5",
+        grade: "first",
+        agent: "_unknown",
+        waiting: 2,
+      },
+      {
+        connectionId: "anthropic-main",
+        model: "claude-sonnet-5-5",
+        grade: "second",
+        agent: "_unknown",
+        waiting: 3,
+      },
+    ]);
+    const [first, second] = rows;
+    expect(first?.oldestWaitSeconds).toBeGreaterThanOrEqual(30);
+    expect(first?.oldestWaitSeconds).toBeLessThan(100);
+    expect(second?.oldestWaitSeconds).toBeGreaterThanOrEqual(50);
+    expect(second?.oldestWaitSeconds).toBeLessThan(200);
+  });
+
+  test("the agent is read back through the row's turn, attempt or input; no agent is _none, a call or a gone turn _unknown, and slugs none and unknown stay apart", async () => {
+    const workspaceId = crypto.randomUUID();
+    const agentOf = async (slug: string) => {
+      const agentId = crypto.randomUUID();
+      const releaseId = `rel-${crypto.randomUUID()}`;
+      await client.query(
+        `INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status)
+         VALUES ($1, $2, $3, $4, $4, 'active')`,
+        [agentId, workspaceId, crypto.randomUUID(), slug],
+      );
+      await client.query(
+        `INSERT INTO agent_releases (id, agent_id, version_id, card_sha256,
+           repository_id, runtime_config_snapshot, effective_tools, policy_pins,
+           ${RELEASE_SPEC_SQL_COLUMNS})
+         VALUES ($1, $2, $3, $4, 'sample-app', '{}', '{}', '{}', ${releaseSpecSqlValues()})`,
+        [
+          releaseId,
+          agentId,
+          crypto.randomUUID(),
+          randomBytes(32).toString("hex"),
+        ],
+      );
+      return { agentId, releaseId };
+    };
+    const sessionOf = async (releaseId: string | null) => {
+      const id = await session();
+      await client.query(
+        "UPDATE sessions SET agent_release_id = $2 WHERE id = $1",
+        [id, releaseId],
+      );
+      return id;
+    };
+    await client.exec("SET session_replication_role = replica");
+    try {
+      const helper = await agentOf("helper");
+      const none = await agentOf("none");
+      const unknown = await agentOf("unknown");
+      const helped = await sessionOf(helper.releaseId);
+      const inputId = crypto.randomUUID();
+      await client.query(
+        `INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id,
+           seq, requester_kind, requester_id, slack_team_id, slack_channel_id,
+           slack_ts, body, buffer_expires_at)
+         VALUES ($1, $2, $3, $4, 1, 'slack_user', 'U0PERSON', 'T0METRIC',
+           'C0METRIC', '1700000000.000001', 'a post',
+           now() + interval '10 minutes')`,
+        [inputId, workspaceId, helper.agentId, crypto.randomUUID()],
+      );
+      for (const key of [
+        `turn:${await turn(helped, "running")}`,
+        `attempt:${await attempt(helped)}`,
+        `input:${inputId}`,
+        `turn:${await turn(await sessionOf(none.releaseId), "running")}`,
+        `turn:${await turn(await sessionOf(unknown.releaseId), "running")}`,
+        `turn:${await turn(await sessionOf(null), "running")}`,
+        `attempt:${await attempt(await sessionOf(null))}`,
+        "call:conversation-key:m1",
+        "turn:987654321",
+        `input:${crypto.randomUUID()}`,
+      ]) {
+        await lineRow({ key, grade: "second", waitedSeconds: 1 });
+      }
+    } finally {
+      await client.exec("SET session_replication_role = origin");
+    }
+    expect(
+      (await waits()).map(({ agent, waiting }) => ({ agent, waiting })),
+    ).toEqual([
+      { agent: "_none", waiting: 2 },
+      { agent: "_unknown", waiting: 3 },
+      { agent: "helper", waiting: 3 },
+      { agent: "none", waiting: 1 },
+      { agent: "unknown", waiting: 1 },
+    ]);
+  });
+});
+
+describe("provider line outs", () => {
+  async function out(
+    ownerKey: string | null,
+    secondsAgo = 1,
+    model = "claude-sonnet-5-5",
+  ) {
+    await client.query(
+      `INSERT INTO provider_line_outs (connection_id, model, owner_key, out_at)
+       VALUES ('anthropic-main', $1, $2, now() - ($3 || ' seconds')::interval)`,
+      [model, ownerKey, secondsAgo],
+    );
+  }
+  const outs = async () =>
+    (await read()).providerLineOuts.sort((a, b) => {
+      const [x, y] = [`${a.model} ${a.agent}`, `${b.model} ${b.agent}`];
+      return x < y ? -1 : x > y ? 1 : 0;
+    });
+
+  beforeEach(async () => {
+    await client.query("DELETE FROM provider_line_outs");
+  });
+
+  test("an agent's own calls of the last minute, by slug and model; an id no agent has is _unknown; a person's, a key's, a session's and none are left out", async () => {
+    const helper = crypto.randomUUID();
+    await client.exec("SET session_replication_role = replica");
+    try {
+      await client.query(
+        `INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status)
+         VALUES ($1, $2, $3, 'helper', 'helper', 'active')`,
+        [helper, crypto.randomUUID(), crypto.randomUUID()],
+      );
+    } finally {
+      await client.exec("SET session_replication_role = origin");
+    }
+    for (let i = 0; i < 3; i += 1) await out(`agent:${helper}`);
+    await out(`agent:${helper}`, 1, "claude-haiku-5");
+    // Past the minute.
+    await out(`agent:${helper}`, 61);
+    await out(`agent:${crypto.randomUUID()}`);
+    await out(`user:${crypto.randomUUID()}`);
+    await out(`key:${crypto.randomUUID()}`);
+    await out(`session:${crypto.randomUUID()}`);
+    await out("slack_user:U0PERSON");
+    await out(null);
+    const place = { connectionId: "anthropic-main" };
+    expect(await outs()).toEqual([
+      { ...place, model: "claude-haiku-5", agent: "helper", sent: 1 },
+      { ...place, model: "claude-sonnet-5-5", agent: "_unknown", sent: 1 },
+      { ...place, model: "claude-sonnet-5-5", agent: "helper", sent: 3 },
+    ]);
+  });
+
+  test("no call let out: no row", async () => {
+    expect(await outs()).toEqual([]);
   });
 });
 
