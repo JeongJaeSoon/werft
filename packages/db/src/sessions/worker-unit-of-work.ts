@@ -180,6 +180,12 @@ import {
 } from "./checkpoint-changes.ts";
 import { contextCoverage, contextGap, raiseContextGap } from "./context-gap.ts";
 import {
+  applyContextRestart,
+  holdsWorkspaceRestore,
+  restartsContext,
+  workspaceRestoreOf,
+} from "./context-restart.ts";
+import {
   type ControlResultEvent,
   logControlResult,
 } from "./control-observability.ts";
@@ -856,6 +862,7 @@ export async function advanceCheckpointPointer(
         // the session's state.
         checkpointFallbackRevision: null,
         checkpointRestoreAttemptId: null,
+        workspaceRestoreRevision: null,
         updatedAt: input.now,
         ...sessionRuntimeOnce(input.runtime),
         ...(resolvesPending
@@ -1623,6 +1630,7 @@ async function bindingOf(
       session,
       restore === undefined ? await restoreRef(tx, session) : restore,
     )),
+    ...(await workspaceRestoreOf(tx, session)),
     costUsd: session.costUsd,
     providerTokens: session.providerTokens,
     workspaceMcp: await sessionWorkspaceMcpOf(tx, session),
@@ -1704,9 +1712,13 @@ async function workerCannotCarry(
     | "workspaceMcpOrdered"
     | "qualifiedExtensionNames"
     | "renamedExtensionPlugins"
+    | "workspaceRestore"
   >,
   session: SessionRow,
 ): Promise<Extract<ClaimResult, { outcome: `${string}_unsupported` }> | null> {
+  if (input.workspaceRestore !== true && restartsContext(session)) {
+    return { outcome: "workspace_restore_unsupported" };
+  }
   const servers = await sessionWorkspaceMcpOf(tx, session);
   // A config kept from another release is handed over with the servers it ran
   // with there, so the worker's claim schema has to take those as well.
@@ -2364,9 +2376,13 @@ export function createPostgresWorkerUnitOfWork(
         }
         // The claim is a turn boundary: the worker bound below is handed the
         // agent's settings as they are now, and is not sent away at its
-        // first poll to be launched again with them.
-        const locked =
-          (await followActiveRelease(tx, held, runnable, input.now)) ?? held;
+        // first poll to be launched again with them. A restart asked for is
+        // applied before the context verdict: the turns it gave up are no gap.
+        const locked = await applyContextRestart(
+          tx,
+          (await followActiveRelease(tx, held, runnable, input.now)) ?? held,
+          input.now,
+        );
         if (!runsHere(locked, runnable)) return { outcome: "no_session" };
         // A worker bound now would start an engine session without turns it
         // has no checkpoint for, and the user would never be told.
@@ -2717,10 +2733,12 @@ export function createPostgresWorkerUnitOfWork(
           return { ...none, draining: true as const };
         }
         // A turn boundary: the turn about to be handed over runs the agent's
-        // settings as they are now, on the worker the next claim binds.
+        // settings as they are now, on the worker the next claim binds. So
+        // does one after a restart: this engine holds the context given up.
         if (
           !redelivery &&
-          (await leavesForRelease(tx, session, attempt, input.runnable, now))
+          (session.contextRestartRequestedAt !== null ||
+            (await leavesForRelease(tx, session, attempt, input.runnable, now)))
         ) {
           return { ...none, draining: true as const };
         }
@@ -3575,6 +3593,9 @@ export function createPostgresWorkerUnitOfWork(
             ...fenced.session,
             checkpointPendingReason: pendingReason,
           }),
+          ...(holdsWorkspaceRestore(fenced.session)
+            ? { workspaceRestore: true as const }
+            : {}),
           pendingReason,
         };
       });
@@ -3794,9 +3815,11 @@ export function createPostgresWorkerUnitOfWork(
           if (!leaseHeld(fenced.attempt, await dbNow(tx))) {
             return { outcome: "lease_expired" };
           }
+          // A restart's new context restores no conversation, only a workspace.
           if (
-            !hasRestorePoint(session) ||
-            session.checkpointRevision !== input.restoredRevision
+            !holdsWorkspaceRestore(session) &&
+            (!hasRestorePoint(session) ||
+              session.checkpointRevision !== input.restoredRevision)
           ) {
             await failResume(tx, {
               sessionId: session.id,

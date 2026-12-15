@@ -11,6 +11,7 @@ import {
   type DroppedTallyRow,
   type JudgmentReviewItem,
   type JudgmentTallyRow,
+  type ShadowSpeechTally,
   type TaskProposalTallyRow,
 } from "./judgment-review.ts";
 
@@ -69,11 +70,13 @@ function service(options: {
   proposals?: TaskProposalTallyRow[];
   proposal?: JudgmentReviewItem["proposal"];
   dropped?: DroppedTallyRow[];
+  speech?: ShadowSpeechTally;
 }) {
   const listed: string[][] = [];
   const reasons: (string | undefined)[] = [];
   const answers: (string | undefined)[] = [];
   const proposalReads: unknown[] = [];
+  const speechReads: unknown[] = [];
   const review = createJudgmentReviewService({
     authorization: {
       authorize: async () =>
@@ -101,9 +104,13 @@ function service(options: {
         proposalReads.push(input);
         return options.proposals ?? [];
       },
+      shadowSpeech: async (input) => {
+        speechReads.push(input);
+        return options.speech ?? { speak: 0, speakCalled: 0, quietCalled: 0 };
+      },
     },
   });
-  return { review, listed, reasons, answers, proposalReads };
+  return { review, listed, reasons, answers, proposalReads, speechReads };
 }
 
 describe("who sees M1's shadow records (a1/S3)", () => {
@@ -322,6 +329,29 @@ describe("who sees M1's shadow records (a1/S3)", () => {
     ]);
   });
 
+  test("the shadow speech counts are the store's, over the window's judgments a day old, each given a day to be called", async () => {
+    const { review, speechReads } = service({
+      tallies: [tally("C0PUBLIC", "public_channel")],
+      speech: { speak: 12, speakCalled: 3, quietCalled: 2 },
+    });
+    const read = await review.getSlackJudgments(person, AGENT);
+    expect(read.shadow_speech).toEqual({
+      settled_before: "2026-11-24T00:00:00.000Z",
+      speak: 12,
+      speak_called: 3,
+      quiet_called: 2,
+    });
+    expect(speechReads).toEqual([
+      {
+        workspaceId: WORKSPACE,
+        agentId: AGENT,
+        since: new Date("2026-11-18T00:00:00.000Z"),
+        settledBefore: new Date("2026-11-24T00:00:00.000Z"),
+        calledWithinMs: 86_400_000,
+      },
+    ]);
+  });
+
   test("a reason narrows the list only: the store is asked for it, the counts stay whole", async () => {
     const { review, reasons } = service({
       tallies: [
@@ -410,7 +440,7 @@ describe("who sees M1's shadow records (a1/S3)", () => {
   });
 
   test("a caller the policy refuses gets FORBIDDEN and nothing is read", async () => {
-    const { review, listed, proposalReads } = service({
+    const { review, listed, proposalReads, speechReads } = service({
       tallies: [tally("C0PUBLIC", "public_channel")],
       allow: false,
       proposals: [
@@ -424,5 +454,6 @@ describe("who sees M1's shadow records (a1/S3)", () => {
     expect((refused as SessionServiceError).code).toBe("FORBIDDEN");
     expect(listed).toEqual([]);
     expect(proposalReads).toEqual([]);
+    expect(speechReads).toEqual([]);
   });
 });
