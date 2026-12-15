@@ -6,15 +6,21 @@ import { Client, Pool, type PoolClient, type PoolConfig } from "pg";
 import { parse, parseIntoClientConfig } from "pg-connection-string";
 import {
   currentDeadline,
+  currentLineRank,
+  LINE_RANKS,
   type RequestDeadline,
   RequestDeadlineExceededError,
 } from "./request-deadline.ts";
 
 export {
   currentDeadline,
+  currentLineRank,
+  LINE_RANKS,
+  type LineRank,
   RequestDeadline,
   RequestDeadlineExceededError,
   runWithDeadline,
+  runWithLineRank,
 } from "./request-deadline.ts";
 
 export interface PoolTimeouts {
@@ -234,6 +240,8 @@ export class ConnectionLineStalledError extends AppError {
 }
 
 interface Waiter {
+  // The rank's place in LINE_RANKS: lower goes first.
+  readonly rank: number;
   readonly admit: () => void;
   readonly refuse: (error: Error) => void;
 }
@@ -296,6 +304,7 @@ class DeadlinePool extends Pool {
         unhold?.();
       };
       const waiter: Waiter = {
+        rank: LINE_RANKS.indexOf(currentLineRank()),
         admit: () => {
           done();
           resolve();
@@ -305,7 +314,9 @@ class DeadlinePool extends Pool {
           reject(error);
         },
       };
-      this.line.push(waiter);
+      // Behind every waiter of its own rank or a higher one.
+      const behind = this.line.findIndex((other) => other.rank > waiter.rank);
+      this.line.splice(behind < 0 ? this.line.length : behind, 0, waiter);
       if (this.line.length === 1) {
         this.restartStallClock();
       }

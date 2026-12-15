@@ -15,10 +15,12 @@ import {
   isConnectionFailure,
   JOB_POOL_TIMEOUTS,
   LINE_STALL_MS,
+  type LineRank,
   LookupEveryTimeSocket,
   RequestDeadline,
   RequestDeadlineExceededError,
   runWithDeadline,
+  runWithLineRank,
 } from "./pool.ts";
 
 const url =
@@ -665,6 +667,65 @@ describe("the line in front of the pool", () => {
       admitted.client?.release();
     } finally {
       jest.useRealTimers();
+      close();
+    }
+  });
+
+  test("behind fifty of the rest, what finishes work goes next, then what a person waits on, and each rank in order of arrival", async () => {
+    const { pool, close } = await fakePostgres(1);
+    try {
+      const holder = await pool.connect();
+      const order: string[] = [];
+      const take = (rank: LineRank, name: string) =>
+        runWithLineRank(rank, () => pool.connect()).then((client) => {
+          order.push(name);
+          client.release();
+        });
+      const lined = [
+        ...Array.from({ length: 50 }, (_, i) => take("other", `other-${i}`)),
+        take("person", "person-0"),
+        take("finishing", "finishing-0"),
+        take("person", "person-1"),
+        take("finishing", "finishing-1"),
+      ];
+      expect(pool.waitingCount).toBe(54);
+      holder.release();
+      await Promise.all(lined);
+      expect(order).toEqual([
+        "finishing-0",
+        "finishing-1",
+        "person-0",
+        "person-1",
+        ...Array.from({ length: 50 }, (_, i) => `other-${i}`),
+      ]);
+    } finally {
+      close();
+    }
+  });
+
+  test("a checkout outside any request lines up with the rest", async () => {
+    const { pool, close } = await fakePostgres(1);
+    try {
+      const holder = await pool.connect();
+      const order: string[] = [];
+      const lined = [
+        pool.connect().then((client) => {
+          order.push("unranked");
+          client.release();
+        }),
+        runWithLineRank("other", () => pool.connect()).then((client) => {
+          order.push("other");
+          client.release();
+        }),
+        runWithLineRank("person", () => pool.connect()).then((client) => {
+          order.push("person");
+          client.release();
+        }),
+      ];
+      holder.release();
+      await Promise.all(lined);
+      expect(order).toEqual(["person", "unranked", "other"]);
+    } finally {
       close();
     }
   });
