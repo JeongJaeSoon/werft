@@ -21,7 +21,10 @@ spec:
       {{- end }}
     spec:
       serviceAccountName: {{ include "ap.fullname" . }}-api
-      automountServiceAccountToken: false
+      # With the conversation runtime on, the api reads the cluster's token
+      # signing keys and issuer with its own token, to verify the runtime's
+      # enrollment. The account holds no Role: every account may read those.
+      automountServiceAccountToken: {{ .Values.conversationRuntime.enabled }}
       terminationGracePeriodSeconds: {{ .Values.api.terminationGracePeriodSeconds }}
       securityContext:
         {{- include "ap.podSecurityContext" . | nindent 8 }}
@@ -61,7 +64,14 @@ spec:
                   name: {{ .Values.secrets.name }}
                   key: PLATFORM_SECRET_KEY
             {{- if .Values.conversationRuntime.enabled }}
-            {{- include "ap.secretEnv" (dict "root" . "key" "CONVERSATION_RUNTIME_TOKEN") | nindent 12 }}
+            # The shared bearer of the release before, for a runtime that
+            # cannot enroll. Optional: a runtime enrolls for its own.
+            - name: CONVERSATION_RUNTIME_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.name }}
+                  key: CONVERSATION_RUNTIME_TOKEN
+                  optional: true
             # A bearer being rotated out, taken beside the current one.
             - name: CONVERSATION_RUNTIME_TOKEN_PREVIOUS
               valueFrom:

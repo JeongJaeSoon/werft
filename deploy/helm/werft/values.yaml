@@ -79,13 +79,14 @@ images:
 #                           object store), only while objectStoreKeys is true
 #   CONVERSATION_RUNTIME_TOKEN
 #                           api and the conversation runtime, only while
-#                           conversationRuntime.enabled: the bearer that opens
-#                           the runtime's two routes on the api and nothing
-#                           else (`openssl rand -hex 32`). To rotate it, put
-#                           the old value in
+#                           conversationRuntime.enabled, optional: the shared
+#                           bearer of the release before. The runtime now
+#                           enrolls for a bearer of its own with a token the
+#                           kubelet issues its Pod, and uses this one only
+#                           against an api without enrollment. Leave it unset
+#                           on a new installation.
 #                           CONVERSATION_RUNTIME_TOKEN_PREVIOUS (api only,
-#                           optional) and the new one here, restart both, then
-#                           remove the old one.
+#                           optional) is a bearer of it being rotated out.
 #   PLATFORM_SECRET_KEY     api and slack, required: the master key stored
 #                           credentials are encrypted under
 #                           (`openssl rand -hex 32`)

@@ -7,8 +7,10 @@ sets: the Pod has no resolver to ask for its name. */ -}}
 # process for every agent's conversation turns. It asks the api for turns
 # through the egress proxy and sends each turn's one provider call to the
 # proxy's credential route with that turn's token: no provider key, no
-# workspace volume, no checkout, and nothing connects to it. One replica: a
-# second would need a topic's turns kept to one of them.
+# workspace volume, no checkout, and nothing connects to it. It enrolls at
+# start for a bearer of its own; a container that restarts, as one whose
+# bearer was revoked does, enrolls anew. One replica: a second would need a
+# topic's turns kept to one of them.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -28,7 +30,9 @@ spec:
       labels:
         {{- include "ap.labels" (dict "root" . "component" "conversation-runtime") | nindent 8 }}
     spec:
-      serviceAccountName: {{ include "ap.fullname" . }}-worker
+      # Its own account, holding no permission: the token below names it, so
+      # the api tells the runtime from a session worker.
+      serviceAccountName: {{ include "ap.fullname" . }}-conversation-runtime
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: {{ .Values.conversationRuntime.terminationGracePeriodSeconds }}
       securityContext:
@@ -44,7 +48,14 @@ spec:
           imagePullPolicy: {{ .Values.images.pullPolicy }}
           args: ["bun", "run", "apps/worker/src/conversation/main.ts"]
           env:
-            {{- include "ap.secretEnv" (dict "root" . "key" "CONVERSATION_RUNTIME_TOKEN") | nindent 12 }}
+            # The shared bearer of the release before, used only when the api
+            # answers without enrollment. Unset in the Secret, it is left out.
+            - name: CONVERSATION_RUNTIME_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.name }}
+                  key: CONVERSATION_RUNTIME_TOKEN
+                  optional: true
             - name: CONVERSATION_TOPICS_DIR
               value: /conversation
             - name: WORKER_GATEWAY_URL
@@ -95,6 +106,9 @@ spec:
             - name: no-workspace
               mountPath: /workspace
               readOnly: true
+            - name: enrollment
+              mountPath: /var/run/secrets/werft/conversation-runtime
+              readOnly: true
       volumes:
         {{- include "ap.tmpVolume" . | nindent 8 }}
         # Each topic's directory, removed with the topic and gone with the Pod.
@@ -106,6 +120,17 @@ spec:
           emptyDir:
             medium: Memory
             sizeLimit: 1Mi
+        # What the runtime enrolls with at start: issued for this Pod by the
+        # kubelet, which rotates it, and taken by the api alone. 600 s is the
+        # shortest life Kubernetes issues one for. The bearer enrollment
+        # answers with is kept in the runtime's memory, never in a file.
+        - name: enrollment
+          projected:
+            sources:
+              - serviceAccountToken:
+                  audience: werft-conversation-runtime
+                  expirationSeconds: 600
+                  path: token
       {{- with .Values.worker.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

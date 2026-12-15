@@ -14,7 +14,7 @@
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { packageChart } from "../../.github/scripts/chart-package.ts";
 import { parseImageRuntime } from "../../packages/runtime-core/src/image-runtime.ts";
@@ -39,7 +39,7 @@ type EnvVar = {
   name: string;
   value?: string;
   valueFrom?: {
-    secretKeyRef?: { key: string };
+    secretKeyRef?: { key: string; optional?: boolean };
     fieldRef?: { fieldPath?: string };
   };
 };
@@ -120,6 +120,12 @@ function check(
     errors.push(`${label}: ${m.kind}/${m.metadata.name}: ${message}`);
 
   let workloads = 0;
+  const runtimeOn = manifests.some(
+    (m) =>
+      m.kind === "Deployment" &&
+      m.metadata.labels?.["app.kubernetes.io/component"] ===
+        "conversation-runtime",
+  );
   for (const m of manifests) {
     const pod = podSpecOf(m);
     if (pod === undefined) continue;
@@ -132,8 +138,14 @@ function check(
       fail(m, "pod runAsNonRoot is not true");
     }
     const wantsToken = component === "scheduler";
-    if (pod.automountServiceAccountToken !== wantsToken) {
-      fail(m, `automountServiceAccountToken is not ${wantsToken}`);
+    // The api verifies the conversation runtime's enrollment with its own
+    // token, only while the runtime is there.
+    const mounts =
+      wantsToken ||
+      (m.metadata.labels?.["app.kubernetes.io/component"] === "api" &&
+        runtimeOn);
+    if (pod.automountServiceAccountToken !== mounts) {
+      fail(m, `automountServiceAccountToken is not ${mounts}`);
     }
     for (const c of [...(pod.initContainers ?? []), ...pod.containers]) {
       const where = `container ${c.name}`;
@@ -654,10 +666,47 @@ function checkConversationRuntime(
     if (pod.dnsPolicy !== "None") {
       errors.push(`${where}: has a resolver: a query is a way out`);
     }
+    // An account of its own: a session worker's token is not the runtime's.
+    const account = m.metadata.name;
+    if (pod.serviceAccountName !== account) {
+      errors.push(
+        `${where}: ServiceAccount ${pod.serviceAccountName} is not ${account}`,
+      );
+    }
+    // What it enrolls with: a token the kubelet issues for this Pod, for the
+    // runtime's audience alone and the shortest life, at the path it reads.
+    // Every other volume dies with the Pod.
     for (const volume of pod.volumes ?? []) {
+      if (volume.name === "enrollment") {
+        const sources = JSON.stringify(volume.projected?.sources);
+        const want = JSON.stringify([
+          {
+            serviceAccountToken: {
+              audience: CONVERSATION_RUNTIME_AUDIENCE,
+              expirationSeconds: 600,
+              path: "token",
+            },
+          },
+        ]);
+        if (sources !== want) {
+          errors.push(`${where}: enrollment volume ${sources} is not ${want}`);
+        }
+        continue;
+      }
       if (volume.emptyDir === undefined) {
         errors.push(`${where}: volume ${volume.name} is not an emptyDir`);
       }
+    }
+    const enrollment = (pod.containers[0].volumeMounts ?? []).find(
+      (mount: { name: string }) => mount.name === "enrollment",
+    );
+    if (
+      enrollment?.mountPath !== dirname(CONVERSATION_RUNTIME_TOKEN_PATH) ||
+      enrollment?.readOnly !== true
+    ) {
+      errors.push(
+        `${where}: the enrollment token is not mounted read-only where the runtime reads it`,
+      );
     }
     // The worker image declares /workspace a volume: unmasked, the container
     // runtime hands the Pod a writable one of its own.
@@ -675,11 +724,13 @@ function checkConversationRuntime(
           `${where}: container ${c.name} env ${JSON.stringify(names)} is not ${JSON.stringify(CONVERSATION_RUNTIME_ENV)}`,
         );
       }
-      const secrets = env
-        .filter((v) => v.valueFrom !== undefined)
-        .map((v) => v.valueFrom?.secretKeyRef?.key);
+      const fromSecret = env.filter((v) => v.valueFrom !== undefined);
+      const secrets = fromSecret.map((v) => v.valueFrom?.secretKeyRef?.key);
       if (
         JSON.stringify(secrets) !== '["CONVERSATION_RUNTIME_TOKEN"]' ||
+        // The shared bearer of the release before: an installation without
+        // it runs, its runtime enrolling.
+        fromSecret.some((v) => v.valueFrom?.secretKeyRef?.optional !== true) ||
         (c.envFrom ?? []).length > 0
       ) {
         errors.push(
