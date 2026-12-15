@@ -78,7 +78,7 @@ curl -sS "$API/v1/sessions/$SID/turns/$TURN" -H "Authorization: Bearer $KEY" | j
 メッセージへのファイル添付にはまだ対応していません。本文は UTF-8 テキストの `message` フィールド 1 つのみで、上限は 32,768 バイトです。
 </Callout>
 
-`message` が UTF-8 で 32,768 バイトを超えると `413 PAYLOAD_TOO_LARGE` になります。エージェントに読ませたいファイルはセッションのリポジトリへコミットし、メッセージ内でパスを指定します。リポジトリなしで開始したセッションでは、エージェントがそのリポジトリを先に attach する必要があります（[リポジトリなしのセッション](/sessions/without-repository)）。
+`message` が UTF-8 で 32,768 バイトを超えると `413 PAYLOAD_TOO_LARGE` になります。エージェントに読ませたいファイルはセッションのリポジトリへコミットし、メッセージ内でパスを指定します。リポジトリなしで開始したセッションでは、エージェントがそのリポジトリを先に attach する必要があります（[リポジトリなしのセッション](/sessions/start#without-repository)）。
 
 ## 送信できないとき
 

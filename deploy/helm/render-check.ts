@@ -2530,13 +2530,14 @@ for (const [label, args, want, passedThrough] of [
     }
   }
 }
-// The workspace GC age and the three switches are carried as their roles
-// read them: the GC age as the scheduler did (extraEnv, config.limits, then
-// worker.workspace.gcMinAgeSec), the link closing as the slack role did
-// (extraEnv, then config.limits), the reconciler dry run from its extraEnv
-// alone and the checkpoint GC one from checkpointGc.dryRun alone; the api's
-// extraEnv reached none of them. The scheduler and the CronJob still get
-// the values' lines, last, for the release before; unset, nothing.
+// The workspace GC age and the three switches reach migrate, to be named as
+// ignored, as their roles read them: the GC age as the scheduler did
+// (extraEnv, config.limits, then worker.workspace.gcMinAgeSec), the link
+// closing as the slack role did (extraEnv, then config.limits), the
+// reconciler dry run from its extraEnv alone and the checkpoint GC one from
+// checkpointGc.dryRun alone; the api's extraEnv reached none of them. The
+// scheduler and the CronJob get no values' line any more; an extraEnv line
+// is the operator's own.
 {
   const SWITCH_NAMES = [
     "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC",
@@ -2558,7 +2559,7 @@ for (const [label, args, want, passedThrough] of [
         EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: "600",
         CHECKPOINT_GC_DRY_RUN: "true",
       },
-      { scheduler: "600", checkpoint: "true" },
+      { scheduler: undefined, checkpoint: undefined },
     ],
     [
       "role sources",
@@ -3694,24 +3695,24 @@ for (const [label, args, message] of MUST_FAIL) {
   }
 }
 
-// The worker idle time is carried as the scheduler read it: its extraEnv,
-// then config.limits, then worker.idleTimeoutSeconds. The chart no longer
-// judges the value; migrate does, and an empty one goes as a blank it
-// refuses. The scheduler still gets worker.idleTimeoutSeconds, for the
-// scheduler of the release before, and nothing when it is unset.
+// The worker idle time reaches migrate, to be named as ignored, as the
+// scheduler read it: its extraEnv, then config.limits, then
+// worker.idleTimeoutSeconds. The chart does not judge the value, and an
+// empty one goes as a blank migrate names nothing for. The scheduler gets
+// worker.idleTimeoutSeconds no more; its own extraEnv line is the operator's.
 for (const [label, args, carriedWant, schedulerWant] of [
   ["unset", [], undefined, undefined],
   [
     "the worker value",
     ["--set", "worker.idleTimeoutSeconds=600"],
     "600",
-    "600",
+    undefined,
   ],
   [
     "a value it refuses",
     ["--set-string", "worker.idleTimeoutSeconds=soon"],
     "soon",
-    "soon",
+    undefined,
   ],
   [
     "scheduler sources",

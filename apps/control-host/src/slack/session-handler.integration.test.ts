@@ -523,6 +523,7 @@ function handler(
   taskReplyWaitMs?: number | null,
   sink?: ReturnType<typeof createOutboxSlackNoticeSink>,
   interrupts?: Parameters<typeof slackSessionHandler>[0]["interrupts"],
+  send?: typeof fetch,
 ) {
   const notices = createMemorySlackNoticeSink();
   // A pass reads the catalog before its first event (main); here each event
@@ -557,6 +558,7 @@ function handler(
     ...(audienceCache === undefined ? {} : { audienceCache }),
     ...(taskReplyWaitMs === undefined ? {} : { taskReplyWaitMs }),
     ...(interrupts === undefined ? {} : { interrupts }),
+    ...(send === undefined ? {} : { fetch: send }),
   });
   return {
     notices: notices.notices,
@@ -949,6 +951,30 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
       .from(surfaceBindings);
     expect(binding?.shared).toBe(false);
     expect(binding?.at).not.toBeNull();
+  });
+
+  test("a mention's conversations.info goes out through the fetch the role gives the handler", async () => {
+    const fixture = await agentInSlack();
+    const sent: string[] = [];
+    const through = ((url: string, init?: RequestInit) => {
+      sent.push(url);
+      return fetch(url, init);
+    }) as typeof fetch;
+    const { handle } = handler(
+      undefined,
+      logger,
+      undefined,
+      LIMITS,
+      undefined,
+      undefined,
+      undefined,
+      through,
+    );
+    await deliver(fixture, mention("100.000100"));
+    expect(await drain(handle)).toMatchObject({ processed: 1 });
+    expect(
+      sent.filter((url) => url === `${slack.url}/conversations.info`),
+    ).toHaveLength(1);
   });
 
   test("a turn's input has the bot's mention cut first, then Slack's escapes read once", async () => {

@@ -1,31 +1,31 @@
 ---
-title: "만들기"
-description: 에이전트를 정의하고, release를 만들어 활성화하고, 세션에 묶는다
+title: "에이전트 만들기와 배포"
+description: 웹 콘솔과 HTTP API로 에이전트를 만들고 카드를 편집해 release를 배포·전환·보관한다.
 ---
 
-에이전트는 워크스페이스 안의 이름 붙은 정의다. 이름과 설명은 사람이 보는 값이고, 실행에 쓰이는 정의는 카드(모델, 도구)다. 카드를 고칠 때마다 새 version이 쌓인다. version 하나를 provider 연결 하나와 묶은 것이 release이고, 에이전트가 가리키는 release가 활성 release다. 세션은 언제나 release로 만들고, 그 세션은 그 에이전트의 것이 된다.
+워크스페이스 구성원과 관리자가 웹 콘솔이나 HTTP API로 에이전트를 만들고, 카드와 release를 배포·미리보기·보관하는 방법을 안내한다.
 
-<Callout type="warn">
-세션은 release가 고정한 실행 설정(연결, 모델, 런타임, 내장 도구)으로 돈다. 무엇을 사람에게 묻는지는 권한 모드와 플랫폼에 들어 있는 작업 공간 규칙이 정한다. 이름과 설명은 모델에 전달되지 않고, 에이전트가 일하는 방식은 저장소의 `AGENTS.md`나 `CLAUDE.md`로 알려 준다. 자세한 내용은 [지시문과 설명](/agents/instructions-and-roles)과 [권한](/agents/permissions)에 있다.
-</Callout>
+에이전트는 워크스페이스 안의 이름 붙은 실행 단위다. 이름과 설명은 사람에게만 보이며 모델에 전달되지 않고, 실제 실행 정의는 **카드**(모델, 도구 정책 등)에 담긴다. 카드를 바꿀 때마다 새 `version`이 쌓이고, `version` 하나와 모델 연결(`connection_id`) 하나를 묶어 런타임·내장 도구·권한 모드를 고정한 단위가 **release**다. 에이전트가 가리키는 release가 **활성 release**이며, 동작 지시는 저장소의 `AGENTS.md`·`CLAUDE.md`나 지시 설정으로 전달한다([지시문과 설명](/agents/instructions-and-roles), [권한](/agents/permissions)).
 
-## 웹 콘솔에서
+## 웹 콘솔에서 만들기
 
-로컬 스택의 웹 콘솔은 `http://127.0.0.1:3000/`이다.
+로컬 개발 스택의 웹 콘솔 주소는 `http://127.0.0.1:3000/`이다. admin과 팀에 속한 member 모두 에이전트를 만들 수 있으며, 만든 사람과 담당 팀 구성원이 관리자가 된다.
 
-1. 처음 한 번은 운영자가 받은 일회용 설정 링크(`/bootstrap#setup=…`)를 열어 첫 admin과 워크스페이스를 만든다. 링크는 admin이 없을 때 설치 쪽 명령으로 파일에 받는다(단일 서버 설치는 `scripts/test-ops.sh setup-link --email <admin-email> --out <file>`). 자세한 내용은 [첫 admin과 key](/run-server/self-hosting/users-and-keys)에 있다.
-2. 로그인한 뒤 왼쪽 사이드바의 "에이전트"를 열고 오른쪽 위의 "새 에이전트"를 누른다. "새 에이전트" 화면이 세 단계(이름 → 하는 일 → 채널 연결)로 열린다.
-3. "이름" 단계에서 이름을 넣는다. 식별자(slug)는 이름에서 채워지고 고칠 수 있다. 필요하면 "설명 (선택)"에 사람이 읽을 소개를 적는다. 이름과 설명은 모델에게 전해지지 않는다. 담당 팀을 고르고 "다음"을 누른다.
-4. "하는 일" 단계에서 모델 연결과 모델을 고르고 답변 언어를 정한 뒤 "저장하고 다음"을 누른다. 에이전트가 저장되고, 그 연결로 첫 release가 만들어져 바로 켜진다. 이제 새 세션은 이 release로 시작한다. 모델은 고른 연결의 모델 목록에서 고른다. 연결과 모델 목록은 admin이 설정 → 모델 연결에서 관리한다([모델 연결](/run-server/self-hosting/model-connections)). 동작 지시는 저장소의 `AGENTS.md`나 `CLAUDE.md`에 적는다.
-5. "채널 연결" 단계에서 "Slack 앱 만들고 설치"로 Slack 앱을 붙이거나 "나중에 하기"를 누른다. 이 단계에서 나가도 에이전트는 켜진 채 남는다.
+1. 워크스페이스 첫 접속이라면 운영자가 발급한 일회용 설정 링크(`/bootstrap#setup=…`)를 열어 첫 admin을 만들고 로그인한다([첫 admin과 key](/run-server/self-hosting/users-and-keys)).
+2. 왼쪽 사이드바에서 **에이전트** → **새 에이전트**를 누른다.
+3. **이름** 단계에서 이름·식별자(`slug`)·선택 설명을 입력하고 **담당 팀**을 고른 뒤 **다음**을 누른다. 담당 팀은 비울 수 없으며, 속한 팀이 없는 member는 admin에게 팀 배정을 먼저 요청한다.
+4. **하는 일** 단계에서 모델 연결·모델·답변 언어를 고르고 **저장하고 미리 써 보기**를 누른다. 저장하면 첫 release가 만들어지지만 아직 게시되지 않는다. **미리 써 보기**에서 써 본 뒤 **게시**를 누르면 켜진다([모델 연결](/run-server/self-hosting/model-connections)).
+5. **채널 연결** 단계에서 Slack 앱을 붙이거나 **나중에 하기**를 누른다. 여기서 나가도 에이전트는 켜진 채 유지된다.
 
-admin·member 모두 에이전트를 만들 수 있고, 만든 사람이 그 에이전트의 관리자가 된다.
+이후 담당 팀 변경과 관리자 추가·해제는 에이전트 상세의 **관리자** 탭에서 처리한다. 콘솔의 릴리스 기록은 직전 release와 비교해 바뀐 항목(허용 저장소, 모델, 도구·MCP, 프롬프트, 설정 값)을 만든 사람·시각과 함께 보여 주며, 자격 증명은 값 없이 변경 여부만 표시한다.
 
-## API로
+## API로 만들기와 배포
 
-에이전트 API는 웹 콘솔과 같은 cookie 로그인으로만 부른다. API key로 부르면 403이다.
+에이전트 관리 API는 웹 콘솔과 같은 cookie 로그인으로만 호출한다. API 키로 호출하면 `403`이다.
 
 ### 로그인
+
+로그인 cookie는 `__Host-` 접두어와 `Secure` 속성이 있어 HTTP 환경에서는 curl cookie jar에 저장되지 않는다. 응답 헤더에서 값을 꺼내 `Cookie` 헤더로 보내고, 상태를 바꾸는 요청에는 `X-Requested-With: werft-web` 헤더를 함께 붙인다.
 
 ```sh
 read -rs WERFT_PASSWORD
@@ -35,23 +35,21 @@ WERFT_COOKIE=$(curl -sS -o /dev/null -D - "$API/v1/auth/login" \
   | sed -n 's/^[Ss]et-[Cc]ookie: \(__Host-werft_session=[^;]*\).*/\1/p')
 ```
 
-로그인 cookie는 `__Host-` 이름이고 `Secure`라서 http에서는 curl의 cookie jar가 저장하지 않는다. 그래서 응답 헤더에서 꺼내 `Cookie` 헤더로 보낸다. 상태를 바꾸는 요청에는 `X-Requested-With: werft-web`이 필요하다.
-
 ```bash
 WEB=(-H 'Content-Type: application/json' -H 'X-Requested-With: werft-web' -H "Cookie: $WERFT_COOKIE")
 curl -sS "$API/v1/auth/me" "${WEB[@]}" | jq '{role: .principal.role, workspace: .workspace.slug}'
 ```
 
-### 만들기
+### 에이전트와 카드 만들기
 
-에이전트에는 담당 팀이 꼭 있어야 한다. admin은 `GET /v1/teams`의 아무 팀이나, 그 밖의 사람은 `GET /v1/my-teams`에 나오는 자기 팀을 고른다. 아래는 admin으로 팀을 하나 만들어 쓴다(같은 이름의 팀이 이미 있으면 409이니 그 팀의 `id`를 쓴다).
+에이전트에는 활성 구성원이 1명 이상 있는 담당 팀이 필수다. admin은 `GET /v1/teams`의 아무 팀이나, 그 밖의 구성원은 `GET /v1/my-teams`의 자기 팀 ID를 `managing_team_id`로 넘긴다.
 
 ```bash
 TEAM=$(curl -sS "$API/v1/teams" "${WEB[@]}" -d '{"name": "Research"}' | jq -r .team.id)
 agent=$(curl -sS "$API/v1/agents" "${WEB[@]}" -d '{
   "slug": "research-bot",
   "name": "Research Bot",
-  "description": "저장소를 읽고 질문에 답한다",
+  "description": "Read repositories and answer questions",
   "managing_team_id": "'"$TEAM"'",
   "card": {
     "model": "claude-sonnet-5",
@@ -71,15 +69,19 @@ echo "$agent" | jq '{slug: .agent.slug, version: .versions[0].version_no, active
 }
 ```
 
-같은 워크스페이스에 같은 slug가 있으면 409 `ALREADY_EXISTS`다. 만들기만으로는 아무것도 활성화되지 않는다.
+`connection_id`를 함께 보내지 않으면 초안(`active_release_id: null`) 상태로 생성된다. 나중에 카드를 고칠 때는 `PATCH /v1/agents/{id}`에 `card`를 보낸다. 이름이나 설명만 보내면 새 version이 생기지 않으며, `card`나 `connection_id`를 보낼 때 `activate`를 생략하면 새 release를 만들어 바로 활성화한다. 담당 팀은 `PUT /v1/agents/{id}/managing-team`으로 다른 팀으로만 옮길 수 있다([권한](/agents/permissions)).
 
-`managing_team_id`에 넣은 팀이 담당 팀이 된다. 빠지면 400 `BAD_REQUEST`이고 `error.details.issues`에 `{"path": "managing_team_id", "message": "managing_team_id is required"}`가 있다. admin이 없는 팀을 넣으면 404다. 그 밖의 사람이 자기가 속하지 않은 팀을 넣으면, 없는 팀이어도 403(`details.reason_code: team_not_allowed`)이다. 그래서 속한 팀이 없는 member는 에이전트를 만들 수 없다. 활성 구성원이 없는 팀을 넣으면 `409 LAST_AGENT_ADMIN`(`error.details.agent_ids`는 빈 배열)이니, 팀에 구성원을 먼저 더한다. 응답의 `agent.managing_team_name`은 그 팀의 이름이다.
-
-모든 에이전트에는 담당 팀이 하나 있다. 담당 팀은 `PUT /v1/agents/{id}/managing-team`으로 바꿀 수만 있고 비울 수는 없다. 담당 팀을 필수로 받기 전에 만든 에이전트는 마이그레이션이 담당 팀을 채웠다. 담당 팀이 없던 에이전트는 모두 워크스페이스마다 하나씩 만든 구성원 없는 `Unassigned agents` 팀이 맡았다(같은 이름의 팀이 이미 있으면 `Unassigned agents (1a2b3c4d)`처럼 뒤에 8자리 식별자가 붙는다). 이 팀을 보관 팀이라 한다. 이름을 바꾸거나(바꿔도 서버는 보관 팀으로 알아본다) 에이전트를 다른 팀으로 옮길 수 있다. 보통 팀과 달리 보관 팀이 맡은 에이전트는 그 팀의 팀 관리자만 관리자다([권한](/agents/permissions#에이전트-관리자)).
+| 응답 | 원인 |
+| --- | --- |
+| 400 `BAD_REQUEST` | `managing_team_id` 누락 또는 스키마 오류 |
+| 403 | 속하지 않은 팀 지정(`reason_code: team_not_allowed`) |
+| 404 | 없는 팀 지정(admin) |
+| 409 `ALREADY_EXISTS` | 워크스페이스에 같은 `slug` 존재 |
+| 409 `LAST_AGENT_ADMIN` | 활성 구성원이 없는 팀 지정 |
 
 ### 릴리스 만들기
 
-release는 version 하나와 provider 연결 하나(`connection_id`)를 묶는다. 카드의 `model`이 그 연결의 모델 목록에 없으면 422다. release는 그때의 실행 설정을 고정한다: 연결 종류에 맞는 런타임(이미지가 싣는 버전), 그 런타임의 내장 도구 전부, 그리고 권한 모드(Claude 모델이면 `auto`, 그 밖에는 `default`. [권한 모드](/agents/permissions#권한-모드))다. release로 만든 세션은 `model`을 생략하면 카드의 모델로 돈다.
+`POST /v1/agents/{id}/releases`로 `version_id`와 모델 연결(`connection_id`)을 묶어 release를 만든다. 카드의 `model`이 해당 연결의 모델 목록에 없으면 `422`다. release는 연결에 맞는 런타임, 내장 도구 전부, 권한 모드(Claude 모델은 `auto`, 그 밖은 `default`)를 고정한다.
 
 ```bash
 release=$(curl -sS "$API/v1/agents/$AID/releases" "${WEB[@]}" \
@@ -101,15 +103,11 @@ echo "$release" | jq '{id: .release.id, created, tools: .release.effective_tools
 }
 ```
 
-release id는 카드와 연결, 고정한 실행 설정의 해시다. 같은 내용으로 다시 만들면 같은 release가 `created: false`로 온다.
-
-사람이 release를 부르는 이름은 `label`이다. 만든 시각을 서울 시간으로 초까지 적은 `2026-10-30_14:30:28` 꼴이고, 같은 에이전트에서 같은 초에 release가 여럿 생기면 두 번째부터 `-2`, `-3`이 붙는다. 콘솔의 릴리스 기록, 에이전트 머리 태그, 세션 목록이 이 이름을 쓴다. 식별자는 그대로 release id다. 카드의 `version_no`는 카드를 고칠 때만 오르므로, 같은 카드를 다른 연결로 release하면 version은 같다.
-
-콘솔의 릴리스 기록은 release마다 같은 에이전트에서 바로 앞에 만든 release와 비교해 바뀐 것(허용 저장소, 모델, 도구·MCP, 프롬프트, 설정 값)을 만든 사람·시각과 함께 보인다. 자격 증명은 값 없이 "변경됨"으로만 보인다. 세션 화면은 제목 아래 줄의 에이전트 이름 뒤에 그 세션이 쓰는 release를 보이고, 에이전트의 활성 release가 아니면 표시한다. 세션은 다음 턴부터 에이전트의 활성 release를 쓴다. 돌던 턴은 시작한 release로 끝나고, 그 뒤의 턴이 바뀐 설정으로 돈다. 요청자가 모델을 따로 고른 세션은 새 release의 연결이 그 모델을 줄 때 그 모델을 그대로 쓴다. 미리보기 세션은 시작할 때의 release를 계속 쓴다. 세션이 활성 release를 돌릴 수 없으면(다른 엔진, 꺼졌거나 없는 모델 연결, 연결의 사용할 모델에서 빠진 모델, worker 이미지에 없는 런타임 버전, 에이전트에 연결되지 않은 자격 증명, 기다리는 메시지를 보낸 사람의 호출자 제한이 활성 release가 여는 것을 막음) 쓰던 release로 계속 돌고, Slack 스레드에는 그 release마다 한 번 알린다. 턴이 바뀔 때마다 다시 확인하므로, 막던 것을 고치면 다음 턴부터 활성 release로 돈다. 세션 응답의 `agent.release_is_active`가 이 비교 결과이고, `agent.release_unapplied_reason`이 활성 release를 쓰지 못한 이유다. 보관한 에이전트의 세션은 세션 목록과 세션 화면에서 에이전트 이름 옆에 "보관됨" 배지를 붙이고, 세션 응답의 `agent.archived`가 그 상태다.
+release ID는 카드·연결·고정 실행 설정의 해시다. 같은 내용으로 다시 요청하면 기존 release가 `created: false`로 돌아온다. 사람용 이름 `label`은 서울 시각 기준 `YYYY-MM-DD_HH:MM:SS` 형식이며(같은 초에 여럿 생기면 `-2`, `-3` 접미사), 같은 카드를 다른 연결로 release하면 `version_no`는 변하지 않는다.
 
 ### 활성화
 
-`expected_revision`은 에이전트의 지금 `activation_revision`이다. 처음에는 `-1`이다. 다른 곳에서 먼저 바꿨으면 409 `REVISION_CONFLICT`다.
+`POST /v1/agents/{id}/activate`로 release를 활성화한다. `expected_revision`에는 에이전트의 현재 `activation_revision`(최초 `-1`)을 넣는다. 다른 요청이 먼저 변경했으면 `409 REVISION_CONFLICT`다. 이전 release ID를 보내면 같은 절차로 즉시 되돌릴 수 있다.
 
 ```bash
 curl -sS "$API/v1/agents/$AID/activate" "${WEB[@]}" \
@@ -124,37 +122,39 @@ curl -sS "$API/v1/agents/$AID/activate" "${WEB[@]}" \
 }
 ```
 
-release의 `activated_at`은 그 release가 마지막으로 활성화된 시각이고, `deactivated_at`은 다음 활성화가 그 자리를 넘겨받은 시각이다. 지금 활성인 release의 `deactivated_at`과 한 번도 활성화되지 않은 release의 두 값은 `null`이다. 둘 다 활성화 기록에서 읽으므로 이 필드가 생기기 전에 활성화한 release에도 값이 있다.
+각 release의 `activated_at`은 마지막 활성화 시각, `deactivated_at`은 다른 release로 교체된 시각이다. 현재 활성 release의 `deactivated_at`과 한 번도 켜지 않은 release의 두 값은 `null`이다.
 
-### 목록과 개수
+### 목록과 상태 확인
+
+에이전트 목록(`GET /v1/agents`)은 최근 생성순으로 페이지당 기본 50개(최대 100개)를 반환하며 `cursor`, `q`(이름·식별자 검색), `ids`(쉼표 구분 최대 100개), `connection_id`, `ownerless=true` 필터를 지원한다. 전체·상태별 개수는 `GET /v1/agents/counts`로 조회한다.
 
 ```bash
-curl -sS "$API/v1/agents?limit=50" "${WEB[@]}" | jq -c '{n: (.items | length), next_cursor}'
+curl -sS "$API/v1/agents?limit=50" "${WEB[@]}" | jq -c '.items[] | {slug, status, activation}'
 curl -sS "$API/v1/agents/counts" "${WEB[@]}" | jq -c
 ```
 
 ```text
-{"n":1,"next_cursor":null}
+{"slug":"research-bot","status":"active","activation":"active"}
 {"counts":{"all":1,"administered":1,"active":1,"draft":0,"inactive":0,"ownerless":0}}
 ```
 
-목록은 최근에 만든 에이전트부터(만든 시각이 같으면 ID가 큰 것부터) `limit`개(기본 50, 최대 100)씩 온다. 응답의 `next_cursor`를 `cursor`로 보내면 다음 페이지이고, 마지막 페이지에서는 `null`이다. `cursor` 없이 부르면 첫 페이지만 온다. `q`(최대 200자)를 주면 이름이나 식별자에 그 글자가 든 에이전트만 대소문자 구분 없이 오고, `ids`에 에이전트 ID를 쉼표로 이어(최대 100개) 주면 그 에이전트만 온다. `connection_id`를 주면 활성 release가 그 연결로 도는 에이전트만 오고, 활성 release가 없는 에이전트는 빠진다. 모두 같은 `cursor`로 다음 페이지를 읽는다. `GET /v1/agents/counts`는 목록을 끝까지 읽었을 때의 개수(`all`), 그중 내가 직접 또는 팀으로 관리하는 개수(`administered`), 활성 release로 켜진 개수(`active`), 보관되지 않았지만 아직 활성 release가 없는 초안 개수(`draft`), 그 둘 어디에도 들지 않는 개수(`inactive`), 관리할 사람이 없는 개수(`ownerless`)를 준다. 둘 다 목록과 같은 권한이 있어야 하고 API key는 거절된다. `ownerless=true`를 주면 관리할 사람이 없는 에이전트만 온다([관리자 없는 에이전트](/agents/permissions#관리자-없는-에이전트)).
+에이전트가 대화 가능한 상태인지 판단할 때는 `status`가 아니라 **`activation`**을 본다(`status`는 초안도 `active`다).
 
-목록의 각 에이전트에는 `status`와 `activation`이 있다. `status`는 에이전트 기록의 상태라서, 만든 뒤 한 번도 켜지 않은 초안도 `active`다. 켜졌는지 판단하는 데 쓰지 않는다. 켜졌는지는 `activation`으로 본다. 활성 release가 있어 사람이 대화할 수 있으면 `active`, 아직 활성 release가 없으면 `draft`, 그 밖(활성 release가 있지만 일시 정지했거나 보관된 에이전트)은 `inactive`다. 세 값은 `GET /v1/agents/counts`의 `active`·`draft`·`inactive`와 같은 기준이라, 세 개수를 더하면 `all`이다. `activation`의 값은 늘어날 수 있다. 모르는 값은 켜지지 않은 것으로 읽는다.
+| `activation` 값 | 의미 |
+| --- | --- |
+| `active` | 활성 release가 있고 대화 가능 |
+| `draft` | 보관되지 않았지만 활성 release가 없는 미게시 초안 |
+| `inactive` | 일시 정지했거나 보관된 에이전트 |
 
-```bash
-curl -sS "$API/v1/agents?limit=50" "${WEB[@]}" | jq -c '.items[] | {slug, status, activation}'
-```
-
-```text
-{"slug":"research-bot","status":"active","activation":"active"}
-```
+알 수 없는 `activation` 값은 켜지지 않은 상태로 처리한다.
 
 ## 게시하기 전에 미리 써 보기
 
-활성 release가 있는 에이전트는 **게시됨**이고, 없으면 **미게시**다. 미게시 에이전트는 그 에이전트의 관리자(개인 관리자, 관리자 팀 구성원, 담당 팀 구성원)와 워크스페이스 admin에게만 보인다. 사용 범위 팀과 보관 팀의 구성원에게는 목록과 개수에 없고, 상세는 404다. 게시되면 지금 규칙대로 보인다.
+활성 release가 없는 에이전트는 **미게시** 상태이며, 에이전트 관리자(개인·관리자 팀·담당 팀 구성원)와 워크스페이스 admin에게만 보인다. 변경 사항을 팀에 공개하기 전에 혼자 시험하려면 다음 순서로 진행한다.
 
-저장 요청(`POST /v1/agents`, `PATCH /v1/agents/{id}`)에 `"activate": false`를 보내면 release를 만들되 켜지 않는다. 응답의 `release.status`는 `saved`이고 `release_id`가 그 release다. 바뀐 내용은 에이전트의 `draft`에 남는다. 다음 저장이 카드나 연결을 빼면 활성 release가 아니라 이 `draft`에서 이어 간다. 그 사이 더 새 저장이 들어왔으면 `superseded`이고, release를 만들지 못하면 `failed`와 이유가 온다. `activate`를 빼면 지금처럼 바로 켠다.
+1. `POST /v1/agents`나 `PATCH /v1/agents/{id}`에 `"activate": false`를 넣어 저장한다. release가 생성되지만 활성화되지 않고(`release.status: "saved"`), 에이전트의 `draft`에 남는다. 이후 저장에서 카드나 연결을 생략하면 이 `draft`를 기준으로 이어 간다.
+2. 응답의 `release_id`로 `"preview": true` [미리보기 세션](/sessions/start#미리보기)을 열어 동작을 확인한다. 한 번도 켜지 않은 release도 실행된다.
+3. 확인을 마쳤으면 [활성화](#활성화)로 게시한다. `draft`와 같은 release를 켜면 `draft`가 비워지고, 이전 release로 되돌리면 `draft`는 남는다.
 
 ```bash
 curl -sS "$API/v1/agents/$AID" -X PATCH "${WEB[@]}" -d '{
@@ -168,25 +168,11 @@ curl -sS "$API/v1/agents/$AID" -X PATCH "${WEB[@]}" -d '{
 {"status":"saved","release_id":"sha256:…"}
 ```
 
-그 release는 미리보기 세션(`POST /v1/sessions`에 `"preview": true`, [세션 시작](/sessions/start#미리보기))으로 돌려 본다. 켜지 않은 release도 된다. 다 보았으면 [활성화](#활성화)로 켠다. 이것이 게시다. 켠 release가 `draft`와 같으면 `draft`가 비워지고, 이전 release로 되돌리면 `draft`는 남는다.
-
-## 콘솔의 담당 팀
-
-담당 팀은 에이전트를 맡는 팀이다. 그 팀의 구성원은 팀 관리자든 구성원이든 에이전트를 관리한다([권한](/agents/permissions#에이전트-관리자)).
-
-- **새 에이전트**: 첫 단계에서 담당 팀을 반드시 고른다. admin은 모든 팀에서, member는 자기가 속한 팀에서 고른다. 고를 팀이 하나면 미리 골라 둔다. 속한 팀이 없는 member는 “속한 팀이 없어 에이전트를 만들 수 없습니다. 워크스페이스 어드민에게 팀에 넣어 달라고 요청하세요.”만 보고 다음으로 가지 못한다.
-- **에이전트 목록**: 표에는 이름·엔진·상태·연결 채널·실행 중인 세션이 있고 담당 팀은 없다. 담당 팀은 상세 화면의 관리자 탭에서 본다.
-- **관리자 탭**: 맨 위 `담당 팀` 묶음에 지금 담당 팀 이름이 팀 상세로 가는 링크로 보인다. 에이전트를 관리하는 사람은 그 옆 `바꾸기`에서 팀을 고르면 바로 바뀌고, 비울 수는 없다. 담당 팀에 활성 구성원이 없으면 그렇다고 알린다. 아래 `에이전트 관리자` 목록은 사람과 팀을 같은 한 줄 행으로 보이고, 검색 결과에서 고르면 바로 추가된다. 담당 팀이 관리자 팀이기도 하면 그 행에 구성원 모두가 관리자라고 적힌다.
-- **설정을 읽기만 하는 사람**: 상세 화면의 설정을 모두 읽지만 편집·릴리스·연결 단추는 없고, 화면 위에 읽기만 할 수 있다는 안내가 있다. 콘솔은 보관 팀을 따로 알아보지 않아 보관 팀의 구성원에게도 바꾸는 단추를 보이지만, 누르면 서버가 `403`으로 거절한다.
-- **바깥 member**: 목록에 그 에이전트가 나오지 않고, 상세 주소를 열면 없는 에이전트와 같은 “에이전트를 찾을 수 없습니다”가 보인다.
-
 ## 세션에 묶기
 
-세션을 만들 때 `agent_release_id`를 넣는다. 이 칸은 에이전트를 알아보는 칸이다. 세션은 늘 에이전트의 지금 설정, 곧 활성 release의 연결과 모델로 돌고, 옛 release를 보내도 활성 release로 시작한다. 단 [preview(시험)](#게시하기-전에-미리-써-보기)는 예외로, 보낸 release로 돈다. 쓰는 release의 연결이 꺼졌거나 모델이 연결 목록에서 빠졌으면 409 `RELEASE_SPEC_UNAVAILABLE`이고, 다른 연결이나 모델로 release를 다시 만들어야 한다. key는 그 에이전트의 에이전트 key를 쓴다. 에이전트 key는 웹 콘솔이나 웹 로그인 cookie로 `POST /v1/api-keys`에 `kind: "agent"`와 `agent_id`를 넣어 발급한다([API key](/api-keys)). 이 발급은 SDK 메서드가 없다. 비밀값은 변수에만 담는다.
+세션을 만들 때 보내는 `agent_release_id`는 **에이전트를 식별하는 필드**다. 일반 세션은 옛 release ID를 보내더라도 항상 에이전트의 현재 활성 release로 시작하며, [미리보기](#게시하기-전에-미리-써-보기) 세션만 요청한 release에 고정된다. 쓰는 release의 연결이 꺼졌거나 모델이 연결 목록에서 빠졌으면 `409 RELEASE_SPEC_UNAVAILABLE`다.
 
-쓸 수 있는 에이전트와 그 활성 release id는 `GET /v1/usable-agents`로 찾는다. 지금 세션을 시작할 수 있는 에이전트만 오래된 것부터 한 쪽에 200개씩 준다. 다음 쪽이 있으면 응답에 `next_cursor`가 들어 있고, 그 값을 `cursor`로 보내면 다음 쪽을 받는다. 마지막 쪽에는 `next_cursor`가 없다. 각 항목의 `active_release_id`를 `agent_release_id`로 넣는다.
-
-`repository_id`는 선택이다. 빼면 GitHub 설정이 있는 에이전트는 저장소 없이 시작하고 필요한 저장소만 붙이며([저장소 없는 세션](/sessions/without-repository)), 설정이 없는 옛 에이전트는 release의 저장소로 시작한다. 아래 예제는 `sample-app`을 직접 지정해 그 저장소로 시작한다.
+지금 세션을 열 수 있는 에이전트와 `active_release_id`는 `GET /v1/usable-agents`로 조회한다(오래된 순, 페이지당 최대 200개, `next_cursor`로 다음 페이지 조회). 에이전트 API 키는 웹 콘솔이나 `POST /v1/api-keys`(`kind: "agent"`)로 발급한다([API 키](/api-keys)). `repository_id`는 선택이며, 생략 시 동작은 [저장소 없이 시작하기](/sessions/start#without-repository)를 본다.
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -204,7 +190,8 @@ const started = await agent.sessions.create({
 console.log(started.status, started.turn_id);
 ```
 
-에이전트 key로 만든 세션의 권한 요청과 질문에는 웹 콘솔이나 Slack에서 로그인한 사람이 답한다.
+에이전트 키로 만든 세션의 권한 요청과 질문에는 웹 콘솔이나 Slack에서 로그인한 사람이 답한다.
+
 </Tab>
 <Tab>
 
@@ -228,15 +215,34 @@ curl -sS "$API/v1/sessions" \
 }
 ```
 
-레퍼런스: [`POST /v1/sessions`](/reference/http-api/sessions/createSession)
+워크스페이스 밖의 키(예: `scripts/local.sh key quickstart …`)로 보내면 release를 찾지 못해 `404`다. 레퍼런스: [`POST /v1/sessions`](/reference/http-api/sessions/createSession)
 
 </Tab>
 </Tabs>
 
-워크스페이스에 없는 key(예: `scripts/local.sh key quickstart …`)로 보내면 release를 찾지 못해 404다.
+## 활성 release 변경과 턴 경계 전환
+
+에이전트의 활성 release를 새로 배포하거나 이전 release로 되돌리면, 이미 열려 있는 세션도 **다음 턴 경계에서 새 활성 release로 전환**된다. 실행 중인 턴(사람 응답을 기다리다 이어 가는 턴 포함)은 시작한 release로 마무리되고, 다음 턴이 시작될 때 새 설정(모델, 연결, 내장 도구, 답변 언어, 카드의 MCP 도구 정책)이 적용된다.
+
+설정이 바뀐 세션은 턴 사이에 worker가 한 번 내려갔다 새로 뜨며, 대화 기록과 작업 파일은 마지막 checkpoint에서 복원된다(git이 무시하는 파일과 백그라운드 프로세스는 남지 않는다). 요청자가 모델을 따로 지정한 세션은 새 연결도 그 모델을 제공할 때 그 모델을 그대로 유지한다. 미리보기 세션은 시작할 때의 release에 고정되어 전환되지 않는다.
+
+새 활성 release를 적용할 수 없으면 세션은 멈추지 않고 쓰던 release로 계속 실행되며, `agent.release_is_active`가 `false`, `agent.release_unapplied_reason`에 사유가 남는다(Slack 스레드에는 release당 한 번 안내). 원인을 고치면 다음 턴부터 활성 release로 전환된다. 적용이 보류되는 대표적인 사유는 다른 엔진, 꺼졌거나 없는 모델 연결, 연결 목록에서 빠진 모델, worker 이미지에 없는 런타임 버전, 미연결 자격 증명, 대기 중인 메시지를 보낸 사람의 호출자 제한 충돌이다.
+
+## 에이전트 보관
+
+더 이상 쓰지 않는 에이전트는 보관(삭제)해 새 세션과 외부 연동을 끊는다.
+
+1. **웹 콘솔**: 에이전트 상세 화면에서 **에이전트 삭제**를 누르고 확인한다.
+2. **HTTP API**: 웹 로그인 cookie로 `DELETE /v1/agents/{id}`를 호출한다.
+
+```bash
+curl -sS -X DELETE "$API/v1/agents/$AID" "${WEB[@]}" | jq '{receipt_id}'
+```
+
+보관은 되돌릴 수 없다. 보관 즉시 Slack 연결과 에이전트 API 키가 해제되고, `/v1/agents/{id}` 경로는 모두 `404`를 반환한다. 과거 세션은 그대로 조회할 수 있으며 세션 응답의 `agent.archived`가 `true`로 표시된다(콘솔 세션 목록·상세에 **보관됨** 배지 표시). 같은 `slug`는 새 에이전트에 다시 쓸 수 있다.
 
 ## 다음 단계
 
-- [지시문과 설명](/agents/instructions-and-roles): 이름·설명과 저장소의 `AGENTS.md`·`CLAUDE.md`, 카드의 필드와 version
-- [모델 연결](/run-server/self-hosting/model-connections): 연결과 그 모델 목록
-- [권한](/agents/permissions): 도구 권한과 에이전트 관리자
+- [지시문과 설명](/agents/instructions-and-roles): 카드 필드, version, 저장소 `AGENTS.md`·`CLAUDE.md`
+- [권한](/agents/permissions): 권한 모드, 승인 규칙, 담당 팀, 자격 연결, MCP 서버
+- [세션 시작하기](/sessions/start): 저장소 지정·생략, 미리보기 세션, `Idempotency-Key`

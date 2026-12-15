@@ -393,6 +393,17 @@ if [ "$KIND_MODEL" != none ] && [ "$status" = 0 ]; then
   fi
   seed_credentials kind_owner_cookie "${seeds[@]}" repositories:sample-app -- kind_seed ||
     { echo "storing the settings' keys failed" >&2; status=1; }
+  # The execution settings, as the owner: an unowned workspace is reclaimed
+  # on the next pass, as smoke.sh's reclaim step needs within 180 s, where
+  # the product waits an hour.
+  if [ "$status" = 0 ]; then
+    # shellcheck source=../../scripts/lib/scheduler-pass.sh
+    . "$root/scripts/lib/scheduler-pass.sh"
+    { kind_owner_cookie | bun run "$root/scripts/lib/execution-settings.ts" \
+      "http://127.0.0.1:${FORWARD_PORT}" '{"workspace_gc_min_age_sec":0}' &&
+      wait_scheduler_pass kubectl -n "$NAMESPACE" exec "deploy/${fullname}-scheduler" --; } ||
+      { echo "saving the execution settings failed" >&2; status=1; }
+  fi
   # The keys went through one replica; the others read them on their next
   # catalog refresh. A restart has every replica read them now.
   if [ "$status" = 0 ]; then
