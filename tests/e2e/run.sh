@@ -358,7 +358,8 @@ echo "== execution settings" >&2
 # tests/e2e/compose.yml. A load run (scripts/seat-load) exports its own.
 # shellcheck source=../../scripts/lib/scheduler-pass.sh
 . scripts/lib/scheduler-pass.sh
-{ e2e_owner_cookie | bun run scripts/lib/execution-settings.ts "$E2E_API_URL" \
+{ e2e_owner_cookie | env -u ANTHROPIC_API_KEY bun run \
+  scripts/lib/execution-settings.ts "$E2E_API_URL" \
   "{\"worker_idle_sec\":${WORKER_IDLE_TIMEOUT_SEC:-120}}" &&
   wait_scheduler_pass dc exec -T scheduler; } >"$out/execution-settings.log" 2>&1 ||
   { cat "$out/execution-settings.log" >&2; exit 1; }
