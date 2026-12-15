@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  CONVERSATION_REPOSITORY_READ_REFUSAL_VALUES,
   CONVERSATION_REPOSITORY_READ_TOOL_VALUES,
   conversationRepositoryReadArgsSchemas,
   REPOSITORY_PATH_CHARS,
@@ -111,6 +112,23 @@ describe("the kind of a tool's read", () => {
     expect(kinds.filter((kind) => kind !== null).sort()).toEqual(
       [...REPOSITORY_READ_KIND_VALUES].sort(),
     );
+  });
+});
+
+describe("why a repository read is refused", () => {
+  test("the refusal values are these, in this order", () => {
+    expect(CONVERSATION_REPOSITORY_READ_REFUSAL_VALUES).toEqual([
+      "tool_not_allowed",
+      "external_shared_channel",
+      "audience_unconfirmed",
+      "private_repository",
+      "blocked_path",
+      "repository_not_allowed",
+      "github_disabled",
+      "ci_read_disabled",
+      "not_found",
+      "unavailable",
+    ]);
   });
 });
 
