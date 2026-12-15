@@ -1278,6 +1278,27 @@ console.log("TLS " + response.status + " " + (await response.text()));
         "nslookup -type=a -timeout=3 example.com. 1.1.1.1",
       ];
       const answered = /Name:\s+example\.com/;
+      // The control for the "server of its own" lookup asks a name server
+      // that lives on the outer network instead of 1.1.1.1: a public
+      // resolver sometimes answers an empty NOERROR, which says nothing about
+      // the network. Worker A is still sent to 1.1.1.1 below.
+      const nameServer = `ap-it-dns-${suffix}`;
+      created.push(nameServer);
+      await createContainer(nameServer, {
+        Cmd: [
+          "sh",
+          "-c",
+          "echo 'example.com 192.0.2.1' > /tmp/dns.conf && exec dnsd -c /tmp/dns.conf",
+        ],
+        HostConfig: { NetworkMode: outerNetwork },
+        Image: IMAGE,
+        Tty: true,
+      });
+      await client.startContainer(nameServer);
+      const nameServerAddress =
+        (await client.inspectContainer(nameServer))?.NetworkSettings
+          ?.Networks?.[outerNetwork]?.IPAddress ?? "";
+      expect(nameServerAddress).not.toBe("");
       // Controls: Docker's DNS is up on A's network, and from a network that
       // is not internal the same lookups are answered, so the refusals below
       // are the network's doing and not a dead resolver.
@@ -1292,7 +1313,11 @@ console.log("TLS " + response.status + " " + (await response.text()));
       );
       expect(proxyLookup.exitCode).toBe(0);
       for (const lookup of lookups) {
-        const outer = await probe(lookup, [], outerNetwork);
+        const outer = await probe(
+          lookup.replace("1.1.1.1", nameServerAddress),
+          [],
+          outerNetwork,
+        );
         expect(outer.output).toMatch(answered);
         expect(outer.exitCode).toBe(0);
 
