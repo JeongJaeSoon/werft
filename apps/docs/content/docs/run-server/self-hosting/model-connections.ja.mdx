@@ -130,7 +130,7 @@ models:
 
 モデル別課金は接続のモデル一覧にあるモデルにだけ設定できます。`none` はプライベートネットワーク接続でのみ許可され（公開アドレス接続では 400 `invalid_entry`、インポートでは `invalid_document`）、`per_token` は価格表または LiteLLM 単価 snapshot にあるモデル、または運用者単価を一緒に入れたモデルのみ指定可能です。接続定義と同じ値を指定すると個別設定は削除され、`openai_decisions` 接続では指定できません。
 
-Claude・OpenAI の価格表にないモデルには、admin が単価を直接入れられます。API では `per_token` と一緒に `rates` を、設定ドキュメントでは `connections.<id>.model_rates` に `{"<モデル>": {"input": "0.5", "output": "2"}}` の形式で書きます。値は 100 万トークンあたりの USD を文字列で書きます（`0` から `10000` まで、小数 6 桁まで）。空のキャッシュ欄（`cache_read`・`cache_write`・`cache_write_long`）は `input` から埋めます。呼び出しは次に開くときからこの単価で予約・精算し、台帳に `priced_by=admin`、`price_version=admin@<単価を入れた時刻>` として記録されます。リクエストしたモデルに運用者単価があれば、応答名が単価不明でもその単価で数え、応答名が価格表にあれば両者の高い方で数えます。単価のない未登録モデルは上記のとおりです（プライベートネットワークでは 0、公開アドレスでは拒否）。
+Claude・OpenAI の価格表にないモデルには、admin が単価を直接入れられます。API では `per_token` と一緒に `rates` を、設定ドキュメントでは `connections.<id>.model_rates` に `{"<モデル>": {"input": "0.5", "output": "2"}}` の形式で書きます。値は百万トークンあたりの USD を文字列で書きます（`0` から `10000` まで、小数 6 桁まで）。空のキャッシュ欄（`cache_read`・`cache_write`・`cache_write_long`）は `input` から埋めます。呼び出しは次に開くときからこの単価で予約・精算し、台帳に `priced_by=admin`、`price_version=admin@<単価を入れた時刻>` として記録されます。リクエストしたモデルに運用者単価があれば、応答名が単価不明でもその単価で数え、応答名が価格表にあれば両者の高い方で数えます。単価のない未登録モデルは上記のとおりです（プライベートネットワークでは 0、公開アドレスでは拒否）。
 
 単価表にあるモデルを 0 円にする書き込み（モデル別課金、`billing: none` 接続への有料モデル追加、`billing: none` 接続や `model_billing` のインポート）は、応答に `warning: "paid_model_zeroed"` と `zeroed_models` を返し、レシートにも残します。モデル別課金の変更は `set_connection_model_billing` レシート（実行者・時刻・モデル・変更前・変更後）として記録されます。
 
