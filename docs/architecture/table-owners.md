@@ -164,6 +164,7 @@
 | `queue_messages` | `sessions` | Kiel |
 | `receipts` | `sessions` | Kiel |
 | `retired_catalog_mcp_notices` | `sessions` | Kiel |
+| `scheduler_pass_totals` | `sessions` | Kiel. 한 행. scheduler pass가 끝날 때 자기 길이·단계별 시간·처리 수를 더하고, metrics 역할이 scrape 때 읽는다(`sessions/scheduler-pass-totals.ts`) |
 | `session_achievements` | `sessions` | Kiel |
 | `session_cleanup_sweep` | `sessions` | Kiel |
 | `session_cleanups` | `sessions` | Kiel |

@@ -44,7 +44,7 @@ protocol または[実行前ゲート](#실행-전-게이트)のフィールド�
 2. `egress_proxy` も対象 digest へ替え、`worker` は現行のまま適用します。
 3. `worker` も対象 digest へ替えた最終 release を適用し、停止していた `conversation-runtime` を新しい worker イメージで再起動します。
 
-`control-host` を先に上げると新 `egress-proxy` が呼ぶ API 経路が先に揃い `503` 区間を防げます。`worker` を最後に上げることで旧 API が新 worker フィールドを拒否するのを防ぎます。
+`control-host` を先に上げると新 `egress-proxy` が呼ぶ API 経路が先に揃い `503` 区間を防げます。`worker` を最後に上げることで旧 API が新 worker フィールドを拒否するのを防ぎます。`compose up` で一度に上げると `egress-proxy` が api より先に起動し直すことがあり、その間は外へ出るリクエストが短いあいだ `503` を受けることがあります。上の順序で上げればこれは起きません。
 
 ### 3. upgrade と影響セッション [#3-upgrade와-영향-세션]
 
@@ -57,6 +57,14 @@ scripts/test-ops.sh upgrade release-new.json
 worker イメージが変わると、未回収 checkpoint の復元可否を新イメージで検査します。非互換セッションがあれば終了コード `3` で止まり、`$TEST_OPS_STATE_DIR/upgrade-<時刻>.sessions` に一覧を書き出します。利用者へ通知のうえ正確な ID 一覧を `scripts/test-ops.sh upgrade release-new.json --approve-sessions approved.txt` で渡します（1 件でも異なると拒否）。検査を完走できない場合は未回収 checkpoint を持つ全セッションを影響対象とする fail-closed で停止します。
 
 新 release 起動前に止まると状態ディレクトリに `pending.json` が残り、`start` や旧 release への `upgrade` が拒否されます。原因を直してから同じ対象 release ファイルで `upgrade` を再実行します。`compose down` や再起動からの単純な立ち上げ直しは `upgrade` ではなく `scripts/test-ops.sh start` を使います（[Compose の停止・再起動](/run-server/self-hosting/stop-and-remove#1-compose-중지재시작제거)）。
+
+### 4. 途切れたターンの再試行時刻を書く [#4-끊긴-턴-재시도-시각-적기]
+
+最後の手順として、control-host のコンテナ(api、scheduler、reconciler、slack)と egress-proxy のコンテナがすべて新しい版で起動したことを確かめてから、次のコマンドを一度実行します。worker がいなくなって途切れたターンのうち外に届いた痕跡のないものをプラットフォームが自動で再実行するのは([セッションのライフサイクル](/sessions/lifecycle))、このコマンドが書いた時刻より後に始まったターンだけです。値がなければ再試行は行われず、途切れたターンは以前と同じく「続きから進める」を待ちます。もう一度実行するとその時刻に変わるので、古い版のコンテナが残っているかもしれないときは、それが止まった後にもう一度実行します。
+
+```bash
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/cut-turn-retry-since.ts
+```
 
 ## アップグレード互換性 [#업그레이드-호환성]
 

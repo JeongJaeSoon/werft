@@ -565,13 +565,18 @@ export const storageUsage = pgTable(
  * its continuation ([Continue]), whose input it already is; Slack or an admin
  * deleted its message; the web input it came from can no longer be read
  * where it is kept; or an emergency stop of its channel cut it off, so only
- * a person's [Continue] goes on from it.
+ * a person's [Continue] goes on from it. `retry`: the turn is the platform's
+ * own run of the cut-off turn's input again, which it already is.
+ * `left_trace`: the cut-off turn left a trace of having reached outside, so
+ * its input is not run again unasked; only a person's [Continue] goes on.
  */
 export const PREPEND_SKIP_REASONS = [
   "continuation",
   "deleted_source",
   "unreadable_web_input",
   "emergency_stopped",
+  "retry",
+  "left_trace",
 ] as const;
 export type PrependSkipReason = (typeof PREPEND_SKIP_REASONS)[number];
 

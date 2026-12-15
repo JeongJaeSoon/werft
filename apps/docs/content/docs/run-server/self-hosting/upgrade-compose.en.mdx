@@ -44,7 +44,7 @@ When protocol or [pre-upgrade gate](#실행-전-게이트) fields change, apply 
 2. Update `egress_proxy` while keeping the current `worker` digest.
 3. Update `worker` to the final target digest, then restart `conversation-runtime` on the new worker image.
 
-Upgrading `control-host` first ensures API routes expected by the new `egress-proxy` exist (avoiding `503` gaps), and upgrading `worker` last prevents older APIs from rejecting new worker fields.
+Upgrading `control-host` first ensures API routes expected by the new `egress-proxy` exist (avoiding `503` gaps), and upgrading `worker` last prevents older APIs from rejecting new worker fields. Upgraded all at once with `compose up`, the `egress-proxy` can come back up before the api, and outgoing requests can get `503` for a short while in between. Upgrading in the order above avoids this.
 
 ### 3. Upgrade and affected sessions [#3-upgrade와-영향-세션]
 
@@ -57,6 +57,14 @@ scripts/test-ops.sh upgrade release-new.json
 When the worker image changes, `upgrade` verifies whether uncollected checkpoints can restore on the new image. Incompatible sessions stop the command with exit code `3` and write affected IDs to `$TEST_OPS_STATE_DIR/upgrade-<timestamp>.sessions`. After notifying users, re-run with the exact ID list: `scripts/test-ops.sh upgrade release-new.json --approve-sessions approved.txt` (any mismatch is rejected). If verification cannot finish, `upgrade` fails closed with all sessions holding uncollected checkpoints.
 
 If `upgrade` stops before the new release comes up, `pending.json` remains in the state directory and blocks `start` and rollbacks to earlier releases. Fix the root cause and re-run `upgrade` with the same target release file. For a plain restart after `compose down` or reboot, use `scripts/test-ops.sh start` instead ([Stop and restart Compose](/run-server/self-hosting/stop-and-remove#1-compose-중지재시작제거)).
+
+### 4. Write the cut-off turn retry time [#4-끊긴-턴-재시도-시각-적기]
+
+As the last step, once every control-host container (api, scheduler, reconciler, slack) and the egress-proxy container run the new release, run the command below once. The platform runs a turn cut off by a lost worker again by itself, when it left no trace of reaching outside ([session lifecycle](/sessions/lifecycle)), only for turns begun after the time this command writes. With no value, no turn is run again: a cut-off turn waits for "Continue" as before. Running it again moves the time to then, so if a container of the old release may still be running, run it again once that container is gone.
+
+```bash
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/cut-turn-retry-since.ts
+```
 
 ## Upgrade compatibility [#업그레이드-호환성]
 
