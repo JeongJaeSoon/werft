@@ -30,7 +30,7 @@ export type ProviderLineCall = {
 const ms = (value: number) => sql`${value}::int * interval '1 millisecond'`;
 
 /** Whether the row `l` waits and its caller still asks about it, in SQL. */
-const asking = (l: SQL) => sql`(${l}.passed_at IS NULL
+export const providerLineAsking = (l: SQL) => sql`(${l}.passed_at IS NULL
   AND ${l}.last_asked_at > clock_timestamp() - ${ms(PROVIDER_LINE_ASKING_MS)})`;
 
 /**
@@ -111,7 +111,7 @@ export async function askProviderLine(
           (SELECT count(*)::int FROM ${providerCallLine} o, ${providerCallLine} me
             WHERE ${here(sql`me`)} AND me.line_key = ${call.key}
               AND ${here(sql`o`)} AND o.line_key <> me.line_key
-              AND ${asking(sql`o`)}
+              AND ${providerLineAsking(sql`o`)}
               AND ((o.grade = 'first' AND me.grade = 'second')
                 OR (o.grade = me.grade
                   AND (o.waiting_since, o.line_key) < (me.waiting_since, me.line_key)))

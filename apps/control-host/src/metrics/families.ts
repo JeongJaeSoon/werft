@@ -3,7 +3,7 @@
 // their reference for operators.
 import { ENDED_ADMISSION_STATES } from "@werft-ai/contracts";
 import type { PlatformMetricsSnapshot } from "@werft-ai/db";
-import { publicStatus } from "@werft-ai/platform";
+import { type ProviderCallGrade, publicStatus } from "@werft-ai/platform";
 
 /** The one place the metric prefix is set. */
 export const METRIC_PREFIX = "werft";
@@ -27,6 +27,8 @@ export const TURN_DURATION_BUCKETS = [
 export const TOOL_LABEL_LIMIT = 100;
 const MODEL_LABEL_LIMIT = 50;
 export const OTHER = "other";
+
+const PROVIDER_CALL_GRADES: readonly ProviderCallGrade[] = ["first", "second"];
 
 export type SessionState =
   | "ended"
@@ -128,6 +130,21 @@ class Tally {
   }
 }
 
+/** Keeps the largest value of samples whose labels became equal, in first order. */
+class Longest {
+  private readonly rows = new Map<string, Sample>();
+  add(labels: Labels, value: number) {
+    const key = JSON.stringify(labels);
+    const row = this.rows.get(key);
+    if (row === undefined || Number(row.value) < value) {
+      this.rows.set(key, { labels, value });
+    }
+  }
+  samples(): Sample[] {
+    return [...this.rows.values()];
+  }
+}
+
 // cost_usd is numeric(14, 6): summed as integer micro-dollars, so folding
 // several models into `other` adds no float error.
 function micros(text: string): bigint {
@@ -217,6 +234,35 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
     };
     throttled.add(labels, row.throttled ? 1n : 0n);
     throttles.add(labels, BigInt(row.count));
+  }
+
+  // Each grade of every line a provider stood up has a series, 0 while
+  // empty; an agent has one only while it has a call in a line.
+  const lineWaiting = new Tally();
+  const lineOldest = new Longest();
+  for (const row of snapshot.providerThrottles) {
+    for (const grade of PROVIDER_CALL_GRADES) {
+      const labels = {
+        connection: row.connectionId,
+        model: throttledModel(row.model),
+        grade,
+      };
+      lineWaiting.add(labels, 0n);
+      lineOldest.add(labels, 0);
+    }
+  }
+  const agentWaiting = new Tally();
+  const agentOldest = new Longest();
+  for (const row of snapshot.providerLineWaits) {
+    const labels = {
+      connection: row.connectionId,
+      model: throttledModel(row.model),
+      grade: row.grade,
+    };
+    lineWaiting.add(labels, BigInt(row.waiting));
+    lineOldest.add(labels, row.oldestWaitSeconds);
+    agentWaiting.add({ ...labels, agent: row.agent }, BigInt(row.waiting));
+    agentOldest.add({ ...labels, agent: row.agent }, row.oldestWaitSeconds);
   }
 
   const durations: Sample[] = [];
@@ -320,6 +366,30 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
       type: "counter",
       help: "429 answers with a retry-after in seconds the provider gave a call, by connection and the model the call named.",
       samples: throttles.samples(),
+    },
+    {
+      name: "provider_line_waiting",
+      type: "gauge",
+      help: "Model calls standing in a provider's line on the connection and model and still asking, by grade: first (a person waits on it), second (anything else). 0 when none waits.",
+      samples: lineWaiting.samples(),
+    },
+    {
+      name: "provider_line_oldest_wait_seconds",
+      type: "gauge",
+      help: "How long the longest-waiting call of provider_line_waiting has waited since its first ask, by grade; 0 when none waits.",
+      samples: lineOldest.samples(),
+    },
+    {
+      name: "provider_line_agent_waiting",
+      type: "gauge",
+      help: "provider_line_waiting by the agent's slug; only agents with a call in a line. agent _none is a session with no agent, _unknown a call whose agent is not read back (a judgment or summary call).",
+      samples: agentWaiting.samples(),
+    },
+    {
+      name: "provider_line_agent_oldest_wait_seconds",
+      type: "gauge",
+      help: "provider_line_oldest_wait_seconds by the agent's slug; only agents with a call in a line.",
+      samples: agentOldest.samples(),
     },
     {
       name: "launch_queue_sessions",

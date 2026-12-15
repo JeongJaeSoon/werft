@@ -3,7 +3,11 @@ import {
   type ConversationTurnPriorityClass,
   ENDED_ADMISSION_STATES,
 } from "@werft-ai/contracts";
-import type { PricedBy, SessionBudget } from "@werft-ai/platform";
+import type {
+  PricedBy,
+  ProviderCallGrade,
+  SessionBudget,
+} from "@werft-ai/platform";
 import {
   type AnyColumn,
   and,
@@ -16,14 +20,20 @@ import {
 } from "drizzle-orm";
 import {
   type ProviderThrottleRow,
+  providerLineAsking,
   readProviderThrottles,
 } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import { awaitingLaunch } from "../scheduler/index.ts";
 import {
+  agentReleases,
+  agents,
+  attempts,
+  conversationInputs,
   conversationTurnQueue,
   executions,
   judgmentChannelTallies,
+  providerCallLine,
   providerUsageTotals,
   queueMessages,
   sessions,
@@ -67,6 +77,25 @@ export type ConversationTurnClassRow = {
   oldestWaitSeconds: number;
   /** Leased: a runtime runs them. */
   running: number;
+};
+
+/**
+ * The agent label of a line row whose session has no agent, and of one whose
+ * agent is not read back. Neither can be an agent's slug (agentSlugSchema).
+ */
+export const NO_AGENT = "_none";
+export const UNKNOWN_AGENT = "_unknown";
+
+/** Model calls standing in a provider's line and still asking, one agent's. */
+export type ProviderLineWaitRow = {
+  connectionId: string;
+  model: string;
+  grade: ProviderCallGrade;
+  /** The agent's slug, NO_AGENT or UNKNOWN_AGENT. */
+  agent: string;
+  waiting: number;
+  /** Since the earliest first ask of `waiting`. */
+  oldestWaitSeconds: number;
 };
 
 export type PlatformMetricsSnapshot = {
@@ -139,6 +168,8 @@ export type PlatformMetricsSnapshot = {
   inputStorage: { usedBytes: number; limitBytes: number | null };
   /** Each connection and model a provider answered 429 with a retry-after. */
   providerThrottles: ProviderThrottleRow[];
+  /** Only agents with a call in a line; none at all while no line stands. */
+  providerLineWaits: ProviderLineWaitRow[];
 };
 
 export type PlatformMetricsOptions = {
@@ -177,6 +208,7 @@ export async function readPlatformMetrics(
     sessionWorkerImages,
     storageUsedBytes,
     providerThrottles,
+    providerLineWaits,
   ] = await Promise.all([
     readSessions(db),
     readSettledTurns(db, options.buckets),
@@ -192,6 +224,7 @@ export async function readPlatformMetrics(
     readSessionWorkerImages(db),
     readStorageUsed(db),
     readProviderThrottles(db),
+    readProviderLineWaits(db),
   ]);
   return {
     sessions: sessionRows,
@@ -211,7 +244,61 @@ export async function readPlatformMetrics(
       limitBytes: options.storageLimitBytes,
     },
     providerThrottles,
+    providerLineWaits,
   };
+}
+
+/**
+ * A line row's key names only its caller's turn, attempt or input
+ * (askProviderLineFor); the agent is read back through it. A conversation
+ * call's key is not: conversation_calls has no index on the key alone, and
+ * every scrape would read that whole table.
+ */
+async function readProviderLineWaits(
+  db: Database,
+): Promise<ProviderLineWaitRow[]> {
+  const ofSession = sql`coalesce(a.slug, ${NO_AGENT})
+    FROM ${sessions} s
+    LEFT JOIN ${agentReleases} r ON r.id = s.agent_release_id
+    LEFT JOIN ${agents} a ON a.id = r.agent_id`;
+  const rows = rowsOf<{
+    connection_id: string;
+    model: string;
+    grade: ProviderCallGrade;
+    agent: string;
+    waiting: number | string;
+    oldest: number | string;
+  }>(
+    await db.execute(sql`
+    SELECT connection_id, model, grade, agent, count(*)::int AS waiting,
+      extract(epoch FROM clock_timestamp() - min(waiting_since))::float8 AS oldest
+    FROM (
+      SELECT l.connection_id, l.model, l.grade, l.waiting_since,
+        coalesce(CASE
+          WHEN l.line_key ~ '^turn:[0-9]{1,18}$' THEN (SELECT ${ofSession}
+            JOIN ${turns} t ON t.session_id = s.id
+            WHERE t.id = substr(l.line_key, 6)::bigint)
+          WHEN l.line_key LIKE 'attempt:%' THEN (SELECT ${ofSession}
+            JOIN ${attempts} t ON t.session_id = s.id
+            WHERE t.id = substr(l.line_key, 9))
+          WHEN l.line_key ~ '^input:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+            THEN (SELECT a.slug FROM ${conversationInputs} i
+              JOIN ${agents} a ON a.id = i.agent_id
+              WHERE i.id = substr(l.line_key, 7)::uuid)
+        END, ${UNKNOWN_AGENT}) AS agent
+      FROM ${providerCallLine} l
+      WHERE ${providerLineAsking(sql`l`)}
+    ) w
+    GROUP BY 1, 2, 3, 4`),
+  );
+  return rows.map((row) => ({
+    connectionId: row.connection_id,
+    model: row.model,
+    grade: row.grade,
+    agent: row.agent,
+    waiting: Number(row.waiting),
+    oldestWaitSeconds: Math.max(Number(row.oldest), 0),
+  }));
 }
 
 async function readStorageUsed(db: Database) {

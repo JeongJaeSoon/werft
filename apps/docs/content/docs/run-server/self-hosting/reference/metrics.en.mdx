@@ -41,6 +41,10 @@ The prefix is `werft_`, defined in one place in the code.
 | `werft_provider_cost_usd_total` | counter | `model`, `priced_by` | Estimated provider cost (USD), excluding Kubernetes infrastructure costs |
 | `werft_provider_throttled` | gauge | `connection`, `model` | 1 while the wait for the provider's last busy 429, 529 or 503 has not run out, else 0. Under `model="other"`, the number of folded models in that state. While it is 1, calls on that connection and model wait their turn in a line. When the limit is near or below average demand, the line does not drain and background work is late or fails: raise your rate limit tier with the model provider |
 | `werft_provider_throttles_total` | counter | `connection`, `model` | Busy 429, 529 and 503 answers the provider gave a call |
+| `werft_provider_line_waiting` | gauge | `connection`, `model`, `grade` | Model calls standing in the line on that connection and model, not yet let out, whose caller still asks, by grade. `grade` is `first` (work a person waits on) or `second` (anything else: background work, judgments of overheard posts, summaries). Both grades are always reported for every connection and model in `werft_provider_throttles_total`, and are 0 when the line is empty |
+| `werft_provider_line_oldest_wait_seconds` | gauge | `connection`, `model`, `grade` | Seconds the longest-waiting of those calls has waited since its first ask. A call sent again is still timed from its first ask. 0 when none waits |
+| `werft_provider_line_agent_waiting` | gauge | `connection`, `model`, `grade`, `agent` | `werft_provider_line_waiting` by agent. Only agents with a call in a line are reported, and a series disappears once its wait is over. `agent="_none"` is a call of a session with no agent; `agent="_unknown"` is a call whose agent is not read back (a conversation's judgment or summary call) |
+| `werft_provider_line_agent_oldest_wait_seconds` | gauge | `connection`, `model`, `grade`, `agent` | `werft_provider_line_oldest_wait_seconds` by agent. Its series are those of the metric above |
 | `werft_launch_queue_sessions` | gauge | None | Sessions waiting for worker launch |
 | `werft_launch_queue_oldest_wait_seconds` | gauge | None | Longest session wait in the launch queue; 0 when empty |
 | `werft_sessions_waiting_for_capacity` | gauge | None | Sessions whose worker Pod is up but has no node with room, so it waits to start. Kubernetes has marked the Pod `Unschedulable`. On Docker, also sessions whose worker cannot be built because the daemon holds `EXECUTION_NETWORK_LIMIT` worker networks |
@@ -124,7 +128,8 @@ The chart ships no alerting rules. Example Prometheus rules are in [Collect metr
 ## Label rules
 
 - Session, turn, user, API key, agent, and attempt ids are never labels. Use `GET /v1/usage/*` for per-agent costs.
-- `state`, `status`, `admission`, `outcome`, `priced_by`, `kind`, and `le` have fixed value sets.
+- `state`, `status`, `admission`, `outcome`, `priced_by`, `kind`, `le`, and `grade` have fixed value sets.
+- `agent` is the agent's slug, never its id. A slug is unique only within one workspace, so in an installation with several workspaces the same slug in different workspaces shares one series. A new agent that reuses a deleted agent's slug continues its series. `_none` and `_unknown` can never be slugs (a slug starts with a lowercase letter or a digit). The names have no cap: their number is bounded by the agents with a call in a line at the same time.
 - `code` is one of `200`, `400`, `401`, `408`, `413`, `429`, `500`, `503`, and `other`. Any other status is counted as `other`.
 - `image` is a worker image reference from the installation's configuration. Its values are bounded by the images that still have sessions.
 - `connection` is a provider connection name from the installation's configuration. Its values are bounded by the connections configured.
