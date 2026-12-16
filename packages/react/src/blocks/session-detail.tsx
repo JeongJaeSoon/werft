@@ -2,6 +2,7 @@ import { isApiError } from "@werft-ai/client";
 import type {
   ListSessionOutcomesResponse,
   PendingRequest,
+  ReleaseUnappliedReason,
   SessionDetail as SessionDetailData,
   SessionOutcome,
   SessionShareView,
@@ -22,6 +23,7 @@ import {
 } from "@werft-ai/ui";
 import {
   ArrowDown,
+  Ban,
   Bot,
   Copy,
   Gauge,
@@ -52,6 +54,7 @@ import {
 import { useFollowEnd } from "../components/session/follow-end.ts";
 import { useMinute } from "../components/session/use-minute.ts";
 import { useKeptFailure } from "../kept-failure.ts";
+import type { ModuleMessageKey } from "../messages/index.ts";
 import { useWerft } from "../provider.tsx";
 import {
   EVENT_WINDOW,
@@ -391,6 +394,7 @@ export function SessionDetail({
             after={
               <>
                 {waiting}
+                <ClosedRequests items={pending.data?.cancelled} />
                 {timelineExtra?.(detail)}
               </>
             }
@@ -633,6 +637,62 @@ function useLapseClock(
 
 /** Names the chat's waiting requests, where focus lands once all are answered. */
 const WAITING_ID = "session-waiting";
+
+/**
+ * The session's requests closed unanswered and kept on it, under the open
+ * ones; none takes an answer. Each says why by its `closed_reason` alone:
+ * its `state` still reads as it was before it closed.
+ */
+function ClosedRequests({
+  items,
+}: {
+  readonly items: readonly PendingRequest[] | undefined;
+}) {
+  const { t } = useBlockText();
+  if (items === undefined || items.length === 0) return null;
+  return (
+    <ul
+      data-slot="closed-requests"
+      className="m-0 flex list-none flex-col gap-2 p-0"
+    >
+      {items.map((request) => (
+        <li
+          key={request.request_id}
+          data-request={request.request_id}
+          className="flex min-w-0 flex-col gap-1 rounded-card border px-4 py-3 text-control"
+        >
+          <span className="flex items-center gap-2 font-medium text-muted-foreground">
+            <Ban
+              className="size-4 shrink-0"
+              strokeWidth={1.5}
+              aria-hidden="true"
+            />
+            {request.kind === "permission"
+              ? t("session.pending.permission", { tool: request.tool })
+              : t("session.pending.question")}
+          </span>
+          {request.kind === "question"
+            ? request.questions.map((question) => (
+                <p
+                  key={question.question_id}
+                  className="m-0 [overflow-wrap:anywhere]"
+                >
+                  {question.prompt}
+                </p>
+              ))
+            : null}
+          <Text variant="meta">
+            {t(
+              request.closed_reason === "agent_emergency_stopped"
+                ? "session.pending.closedEmergencyStop"
+                : "session.pending.closed",
+            )}
+          </Text>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 /** Each surface's mark, by the words that name it. */
 const CHANNEL_ICON: Record<
@@ -890,10 +950,22 @@ function AgentName({ session }: { readonly session: SessionDetailData }) {
 
 const MUTED = "text-muted-foreground";
 
+const RELEASE_UNAPPLIED: Record<ReleaseUnappliedReason, ModuleMessageKey> = {
+  engine_changed: "session.release.unapplied.engineChanged",
+  connection_missing: "session.release.unapplied.connectionMissing",
+  model_removed: "session.release.unapplied.modelRemoved",
+  runtime_unshipped: "session.release.unapplied.runtimeUnshipped",
+  credential_unbound: "session.release.unapplied.credentialUnbound",
+  caller_limited: "session.release.unapplied.callerLimited",
+  spec_unverified: "session.release.unapplied.specUnverified",
+  skills_unresolved: "session.release.unapplied.skillsUnresolved",
+};
+
 /**
  * The release the session is pinned to, outside the agent's link. Not the
  * agent's active release only when the server says so; an older server's
- * null claims nothing, and an active one needs no word.
+ * null claims nothing, and an active one needs no word. Why the active one
+ * could not be applied says as much, so it stands in that word's place.
  */
 function AgentRelease({
   agent,
@@ -909,6 +981,17 @@ function AgentRelease({
       ? t("session.release.version", { version })
       : null);
   if (name === null) return null;
+  const reason = agent.release_unapplied_reason;
+  // A reason a newer server sends that this build does not know reads as
+  // the plain "not active". A known one shows on the active release too:
+  // there it is the release's skills the session could not take.
+  const known =
+    reason != null && Object.hasOwn(RELEASE_UNAPPLIED, reason)
+      ? RELEASE_UNAPPLIED[reason]
+      : null;
+  const notActive =
+    known ??
+    (agent.release_is_active === false ? "session.release.notActive" : null);
   return (
     <Text
       as="span"
@@ -926,13 +1009,13 @@ function AgentRelease({
       <Text as="span" variant="meta" className={MUTED} mono>
         {name}
       </Text>
-      {agent.release_is_active === false ? (
+      {notActive !== null ? (
         <>
           {" "}
           <Text as="span" variant="meta" className={MUTED} aria-hidden="true">
             {"· "}
           </Text>
-          {t("session.release.notActive")}
+          {t(notActive)}
         </>
       ) : null}
     </Text>

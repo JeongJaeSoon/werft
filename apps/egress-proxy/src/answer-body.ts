@@ -5,7 +5,8 @@
  * cuts the connection when a body's stream fails. A body that fails before
  * its first chunk would so reach the worker as a reset with no status at
  * all, which is why the first chunk is waited for before the answer is
- * handed to Bun: until then a failure can still be answered as one.
+ * handed to Bun: until then a failure can still be answered as one. Not
+ * with the unreached mark, though: the upstream's head did come.
  */
 
 /**

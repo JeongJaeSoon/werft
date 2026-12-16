@@ -137,7 +137,7 @@ const rowOf = async (name: string) => {
 };
 
 describe("에이전트의 스킬", () => {
-  test("꺼진 스킬은 관리자가 숨김, 제거된 저장소의 스킬은 회수됨으로 보이고 새 세션이 빼는 것을 알린다", async () => {
+  test("꺼진 스킬은 관리자가 숨김, 제거된 저장소의 스킬은 회수됨으로 보이고 세션이 다음 턴부터 빼는 것을 알린다", async () => {
     renderAt(ACCESS, {
       ...(await releasedOn("claude_agent_sdk")),
       "GET /v1/auth/me": () => json(200, me()),
@@ -159,20 +159,20 @@ describe("에이전트의 스킬", () => {
     expect(within(pdf).getByText("관리자가 숨김")).toBeTruthy();
     expect(
       within(pdf).getByText(
-        "이 스킬은 워크스페이스 설정에서 꺼져 있습니다. 새 세션은 이 스킬 없이 시작합니다.",
+        "이 스킬은 워크스페이스 설정에서 꺼져 있습니다. 세션은 다음 턴부터 이 스킬 없이 돕니다.",
       ),
     ).toBeTruthy();
     const xlsx = await rowOf("xlsx");
     expect(within(xlsx).getByText("회수됨")).toBeTruthy();
     expect(
       within(xlsx).getByText(
-        "이 스킬의 저장소가 제거되었습니다. 새 세션은 이 스킬 없이 시작합니다.",
+        "이 스킬의 저장소가 제거되었습니다. 세션은 다음 턴부터 이 스킬 없이 돕니다.",
       ),
     ).toBeTruthy();
     // Forbidden still keeps the name out: the state shows, no left-out line.
     const deploy = await rowOf("deploy");
     expect(within(deploy).getByText("관리자가 숨김")).toBeTruthy();
-    expect(deploy.textContent).not.toContain("새 세션은");
+    expect(deploy.textContent).not.toContain("다음 턴부터");
     const notes = await rowOf("notes");
     expect(notes.textContent).not.toContain("관리자가 숨김");
     expect(notes.textContent).not.toContain("회수됨");

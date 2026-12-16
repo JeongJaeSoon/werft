@@ -141,14 +141,16 @@ async function sessionRideOf(
  * move; the server rows are held FOR SHARE so a delete, or a change of their
  * tool rules, waits for the session row. Servers ride whole, in their order,
  * as far as a session carries; `left_out` names the rest. Null when the
- * agent uses none.
+ * agent uses none. Without `lock`, as a turn boundary reads it after the
+ * session row: a change landing after the read reaches the next boundary.
  */
 export async function captureWorkspaceMcpStart(
   tx: Database,
   releaseId: string,
   allowed: readonly string[] | null = null,
+  lock = true,
 ): Promise<WorkspaceMcpStart | null> {
-  const rows = await tx
+  const read = tx
     .select({
       ...rideColumns,
       agentId: agents.id,
@@ -181,8 +183,10 @@ export async function captureWorkspaceMcpStart(
         isNull(agentWorkspaceMcpServersOff.serverId),
       ),
     )
-    .orderBy(asc(workspaceMcpServers.name))
-    .for("share", { of: workspaceMcpServers });
+    .orderBy(asc(workspaceMcpServers.name));
+  const rows = lock
+    ? await read.for("share", { of: workspaceMcpServers })
+    : await read;
   const kept =
     allowed === null ? rows : rows.filter((row) => allowed.includes(row.name));
   const [some] = kept;

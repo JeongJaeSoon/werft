@@ -53,12 +53,16 @@ export type EgressDestinationStore = {
     | { outcome: "existing"; record: EgressDestinationRecord }
     | { outcome: "actor_inactive" }
     | { outcome: "agent_not_found" }
+    /** A package download host saved since the address was judged. */
+    | { outcome: "packages_redirect_host" }
   >;
   remove(
     input: EgressDestinationChange & { id: EgressDestinationId },
   ): Promise<{ outcome: "removed" | "not_found" | "actor_inactive" }>;
   /** Every model connection's endpoint URL, enabled or not. */
   connectionEndpoints(): Promise<string[]>;
+  /** Every repository's git URL that is not removed. */
+  repositoryUrls(): Promise<string[]>;
 };
 
 /**

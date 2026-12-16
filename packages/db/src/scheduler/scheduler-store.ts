@@ -80,6 +80,7 @@ import {
   recordEvent,
   recordQueueSample,
   recordRoomWait,
+  recordSchedulerPass,
   returnSlotAfterRoomWait,
   setAsideReclaimable,
   slotOnItsWayBack,
@@ -205,6 +206,7 @@ export function createPostgresSchedulerStore(
 
     recordQueueSample: async (slotLimit) =>
       recordQueueSample(db, await budgetNow(), slotLimit),
+    recordPass: (pass) => recordSchedulerPass(db, pass),
 
     async reserveLaunch(
       input: ReserveLaunchInput,

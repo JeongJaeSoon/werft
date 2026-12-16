@@ -429,6 +429,13 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
    */
   startFreshOffered?: boolean;
   /**
+   * Of a turn whose worker went away: `again`, its input runs again by
+   * itself, so its notice says that in place of [Continue]; `gave_up`, the
+   * turn was the last such run, so its notice says the runs did not get it
+   * going. Null or absent for any other turn.
+   */
+  cutTurnRetry?: "again" | "gave_up" | null;
+  /**
    * A failed turn a budget account refused (recordBudgetAccountRefusal):
    * its notice says so in place of "try again". `first`: the session's first
    * refusal while the limit holds (no told refusal on an earlier turn since
@@ -812,6 +819,7 @@ export type SurfaceCardRendered =
   | "rejected"
   | "expired"
   | "closed"
+  | "stopped"
   | "done"
   | "started";
 

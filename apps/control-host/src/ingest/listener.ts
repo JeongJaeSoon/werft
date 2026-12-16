@@ -171,7 +171,11 @@ export function createIngestHandler(
         "A bearer session credential is required",
       );
     }
-    if (runtimeTurns !== undefined && runtime?.isRuntimeBearer(token)) {
+    const runtimeToken =
+      runtimeTurns === undefined || runtime === undefined
+        ? null
+        : await runtime.runtimeTokenOf(token);
+    if (runtimeTurns !== undefined && runtimeToken !== null) {
       const lease = leaseOf(request.headers);
       if (lease === undefined) {
         return problem(
@@ -183,7 +187,7 @@ export function createIngestHandler(
       // Of the lease, its turn alone is logged.
       return deps.logger.withContext(
         { turn_id: lease.turnId.toLowerCase() },
-        () => accept(request, () => runtimeTurns(lease)),
+        () => accept(request, () => runtimeTurns(lease, runtimeToken)),
       );
     }
     return accept(request, () => attempts(token));

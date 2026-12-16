@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
+import { INSTALLATION_CONFIG } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
   createPostgresInstallationConfigStore,
   createPostgresSchedulerStore,
   sessions,
+  turns,
+  unassignedSessions,
 } from "@werft-ai/db";
 import {
   fixtureRelease,
@@ -12,6 +15,7 @@ import {
 } from "@werft-ai/db/testing/spec-pins";
 import {
   type ExecutionBackend,
+  type LaunchIntent,
   runScheduler,
   type SchedulerLogger,
   type SchedulerRunSummary,
@@ -191,5 +195,46 @@ describe("a scheduler pass whose saved settings are blocked", () => {
 
     expect(summary.settingsUnread).toBe(false);
     expect(exitCodeFor(summary)).toBe(0);
+  });
+});
+
+describe("a scheduler pass over settings nothing was saved to", () => {
+  test("launches the worker with the default idle time", async () => {
+    const id = crypto.randomUUID();
+    await db.insert(sessions).values({
+      ...sessionPinColumns(),
+      admissionState: "active",
+      branch: "main",
+      id,
+      ownerId: crypto.randomUUID(),
+      partition: "default",
+      repoUrl: "https://example.invalid/app.git",
+      repositoryId: "repo-a",
+    });
+    await db.insert(turns).values({
+      message: "hello",
+      sequence: 1,
+      sessionId: id,
+      status: "queued",
+    });
+    await db
+      .insert(unassignedSessions)
+      .values({ sessionId: id, partition: "default" });
+    const launched: LaunchIntent[] = [];
+    const backend: ExecutionBackend = {
+      ...daemon(new Map(), []),
+      async ensureExecution(intent) {
+        await intent.issueBootstrapNonce();
+        launched.push(intent);
+        return { created: true, providerRef: id, state: "running" };
+      },
+    };
+
+    const summary = await pass(backend);
+
+    expect(summary.settingsUnread).toBe(false);
+    expect(launched.map((intent) => intent.idleTimeoutSeconds)).toEqual([
+      INSTALLATION_CONFIG.worker_idle_sec.default,
+    ]);
   });
 });

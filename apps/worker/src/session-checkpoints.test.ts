@@ -312,6 +312,52 @@ describe("SessionCheckpoints", () => {
     );
   });
 
+  // The wait is not endless: the startup budget stops the worker, and the
+  // stop names the budget alone, so the wait's own last line says the cause.
+  test("an object store that never answers ends the wait when the startup budget stops the worker, with one error line of what the store last said", async () => {
+    // As the egress proxy words an object store the installation has not
+    // judged yet (its 503 body's Message, which the S3 client hands on).
+    const unjudged =
+      "object_store_unjudged: the installation has not judged the object store's address yet, so the call was not sent; retry in a few seconds";
+    const budget = new AbortController();
+    let elapsed = 0;
+    const h = harness({
+      sleep: async (ms) => {
+        elapsed += ms;
+        if (elapsed >= 60_000) budget.abort();
+      },
+    });
+    h.objects.list = async () => {
+      throw Object.assign(new Error(unjudged), {
+        $metadata: { httpStatusCode: 503 },
+      });
+    };
+
+    await expect(
+      h.port.restorePlan(await claimOf(h.gateway), budget.signal),
+    ).rejects.toThrow();
+
+    expect(
+      h.warnings.map(({ event, fields }) => [
+        event,
+        fields?.reason,
+        fields?.retry_in_ms,
+      ]),
+    ).toEqual(
+      [1, 2, 4, 8, 16, 30].map((seconds) => [
+        "worker.checkpoint.store_unavailable",
+        unjudged,
+        seconds * 1_000,
+      ]),
+    );
+    expect(h.errors).toEqual([
+      {
+        event: "worker.checkpoint.store_wait_ended",
+        fields: { reason: unjudged, tries: 6 },
+      },
+    ]);
+  });
+
   test("keeps a fresh engine's transcripts on the workspace volume, not in HOME", async () => {
     const config = join(scratch, "home", ".claude");
     const h = harness({ engineStateDir: config });
@@ -3484,7 +3530,13 @@ describe("SessionCheckpoints restoring a checkpoint", () => {
       h.port.restorePlan(await claimOf(h.gateway), stop.signal),
     ).rejects.toThrow("stopped");
     expect(h.warnings.length).toBeGreaterThan(1);
-    expect(h.errors).toEqual([]);
+    // The stop says only that it stopped: the wait's last line says why.
+    expect(h.errors).toEqual([
+      {
+        event: "worker.checkpoint.store_wait_ended",
+        fields: { reason: "connect ECONNREFUSED", tries: h.warnings.length },
+      },
+    ]);
   });
 
   test("never replaces the workspace once stopped", async () => {

@@ -171,9 +171,10 @@ export const routineRuns = pgTable(
       "routine_runs_state_check",
       sql`${table.state} IN (${sql.raw(sqlList(ROUTINE_RUN_STATE_VALUES))}) AND (${table.state} = 'open') = (${table.endedAt} IS NULL)`,
     ),
+    // A failed run may lack its reason: one an older release ended has none.
     check(
       "routine_runs_reason_check",
-      sql`(${table.state} = 'skipped') = (${table.reason} IS NOT NULL) AND (${table.reason} IS NULL OR ${table.reason} IN (${sql.raw(sqlList(ROUTINE_SKIP_REASON_VALUES))}))`,
+      sql`(${table.state} <> 'skipped' OR ${table.reason} IS NOT NULL) AND (${table.reason} IS NULL OR ${table.state} IN ('skipped', 'failed')) AND (${table.reason} IS NULL OR ${table.reason} IN (${sql.raw(sqlList(ROUTINE_SKIP_REASON_VALUES))}))`,
     ),
     check(
       "routine_runs_missed_check",

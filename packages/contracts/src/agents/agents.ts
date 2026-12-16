@@ -408,6 +408,26 @@ export const agentSchema = z
     /** The managing team's name, for whoever reads the row, team member or not. */
     managing_team_name: z.string().min(1),
     status: agentStatusSchema,
+    emergency_stop: z
+      .object({
+        stopped_at: timestampSchema,
+        /**
+         * Null when no person is recorded, and to an agent key. A person who
+         * leaves the workspace keeps their user row, so it still names them.
+         */
+        stopped_by: z
+          .object({ user_id: userIdSchema, name: z.string() })
+          .strict()
+          .nullable(),
+        reason: z.string(),
+      })
+      .strict()
+      .nullable()
+      .optional()
+      .meta({
+        description:
+          "Set while the agent is emergency-stopped (POST /v1/agents/{id}/emergency-stop): who stopped it, when and why; its `status` is then `paused`. An agent key reading its own agent (`GET /v1/agents`) gets `stopped_by` null: when and why, not who. Turning it on again (POST /v1/agents/{id}/reenable) clears it. A deleted agent keeps the stop it was deleted under. Null otherwise; absent from a server older than the field.",
+      }),
     active_release_id: agentReleaseIdSchema.nullable(),
     activation_revision: activationRevisionSchema,
     /**
@@ -767,14 +787,15 @@ export function pushDecisionOf(policy: {
 }
 
 /**
- * The agent's settings as a session read them when it started
- * (`sessions.github_policy_start`). The envelope is not strict so a later
+ * The agent's settings as a session read them when it started, or at the
+ * turn boundary that last read them again (`sessions.github_policy_start`).
+ * The envelope is not strict so a later
  * image may add a field; `settings` is but for its `features`
  * (`storedAgentGitHubSettingsSchema`), so a list this image cannot read
  * closes the session instead of being guessed at.
  */
 export const githubPolicyStartSchema = z.object({
-  /** `agents.github_enabled` at start: off then stays off for the session. */
+  /** `agents.github_enabled` at start: off then stays off until the next turn. */
   enabled: z.boolean(),
   /** `agent_github_settings.revision` the snapshot was taken from. */
   revision: z.number().int(),
