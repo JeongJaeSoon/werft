@@ -43,9 +43,11 @@ export type EgressWhoAnswer = {
 };
 
 /**
- * Who a listed destination's allow was marked by: the attempt its token
- * named, the one attempt bound to the peer's address, or no one (it opens as
- * the lists say).
+ * Whose request a listed destination's allow was seen as, for the audit
+ * line: the attempt its token named, the one attempt bound to the peer's
+ * address, or no one (it opens as the lists say). Nothing is marked on that
+ * attempt or its turn; only a call out to an address the workspace allows
+ * (`answer`) is.
  */
 export type EgressMarkedBy = "token" | "address" | "none";
 
@@ -172,12 +174,11 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
 
   /**
    * A request to a destination on the proxy's own lists that names no
-   * attempt by a token held to its address: the one attempt whose live token
-   * is bound to that address is marked. When more than one is bound there,
-   * no one is marked and it is refused as `shared_address`, since whose
+   * attempt by a token held to its address: it is seen as the request of the
+   * one attempt whose live token is bound to that address. When more than
+   * one is bound there it is refused as `shared_address`, since whose
    * request it is cannot be told. Opened as the lists say when no attempt is
-   * bound there; `stale` when the one found lost its session. A mark that
-   * cannot be written throws.
+   * bound there; `stale` when the one found lost its session.
    */
   async function markAt(
     client: EgressClientAddress,
@@ -186,12 +187,7 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
     const [only] = found;
     if (only === undefined) return "none";
     if (found.length > 1) return "shared_address";
-    if (!only.holds) return "stale";
-    const outcome = await deps.mark.mark({
-      sessionId: only.sessionId,
-      attemptId: only.attemptId,
-    });
-    return outcome === "stale" ? "stale" : "address";
+    return only.holds ? "address" : "stale";
   }
 
   return {
@@ -281,14 +277,15 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
 
     /**
      * A destination on the proxy's own lists, which it opens without asking
-     * `answer`: the attempt's open turn is marked before it is dialled. A
-     * token held elsewhere, or not bound yet, names no attempt here: the
-     * attempt bound to the asking address is marked instead, as for a
-     * request without a token, so another's token carries no call past its
-     * mark. A dead token (revoked or expired) and an attempt fenced out of
-     * its session are `stale`, as `answer` refuses them: a worker cut off from
-     * its session may run on past its turn's end, and a dead token is no
-     * attempt's. A mark that cannot be written throws.
+     * `answer`, asked about before it is dialled for whose request it is.
+     * These are the installation's own destinations, so nothing is marked:
+     * a call there reached nothing outside, and a turn cut off after one is
+     * still run again. A token held elsewhere, or not bound yet, names no
+     * attempt here: the request is seen as the attempt's bound to the asking
+     * address, as for a request without a token. A dead token (revoked or
+     * expired) and an attempt fenced out of its session are `stale`, as
+     * `answer` refuses them: a worker cut off from its session may run on
+     * past its turn's end, and a dead token is no attempt's.
      */
     async mark(question: {
       tokenHash: Uint8Array;
@@ -307,14 +304,7 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
         return "stale";
       }
       const bound = await deps.binding.bind({ tokenHash, client });
-      if (bound.outcome !== "held") return markAt(client);
-      const whose = await deps.read.identity({ tokenHash });
-      if (whose === null) return "none";
-      const marked = await deps.mark.mark({
-        sessionId: whose.sessionId,
-        attemptId: whose.attemptId,
-      });
-      return marked === "stale" ? "stale" : "token";
+      return bound.outcome === "held" ? "token" : markAt(client);
     },
 
     /** A request to a destination on the proxy's own lists without a token. */
