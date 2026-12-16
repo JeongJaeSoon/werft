@@ -858,7 +858,10 @@ describe("the first seats go to sessions a person waits on", () => {
           slotLimit: 10,
           owners: [],
           waiting: [
-            { ...l.waiting("routine", "agent:r", 0), waitedMs: waitedS * 1_000 },
+            {
+              ...l.waiting("routine", "agent:r", 0),
+              waitedMs: waitedS * 1_000,
+            },
             l.waiting("person", "user:p1", 290, marked),
           ],
           personFirst: 1,

@@ -96,7 +96,9 @@ export async function requestSeatHandovers(
     if (stuck.size === 0) break;
     waiting = waiting.filter((session) => !stuck.has(session.sessionId));
   }
-  const personWaiting = waiting.filter((s) => s.awaitedByPerson === true).length;
+  const personWaiting = waiting.filter(
+    (s) => s.awaitedByPerson === true,
+  ).length;
   for (const asked of verdict.withdraw) {
     lock.throwIfAborted();
     if (!(await store.withdrawSeatHandover(refOf(asked)))) continue;
