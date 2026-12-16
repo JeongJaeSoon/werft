@@ -122,7 +122,7 @@ spec:
             - --grace-seconds
             - {{ $grace | quote }}
           env:
-            {{- include "ap.secretEnv" (dict "root" . "key" "DATABASE_URL") | nindent 12 }}
+            {{- include "ap.appDatabaseEnv" . | nindent 12 }}
           resources:
             {{- toYaml .Values.upgrade.resources | nindent 12 }}
           securityContext:

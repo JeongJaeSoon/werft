@@ -656,6 +656,24 @@ export function connectionHost(connectionString: string): string | null {
   return host;
 }
 
+/**
+ * The password the driver sends for `connectionString`, read as pg reads
+ * it: a `password` query parameter over the URL's own, decoded. Undefined
+ * when it names none, and pg then sends PGPASSWORD.
+ */
+export function connectionPassword(
+  connectionString: string,
+): string | undefined {
+  try {
+    const { password } = readAsDriver(connectionString);
+    return typeof password === "string" && password !== ""
+      ? password
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 // pg-pool emits "error" for a pooled client whose socket failed: an idle
 // backend that went away, or a client we evicted above whose socket error
 // lands after release. With no listener that is an uncaught exception and the

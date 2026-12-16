@@ -41,14 +41,15 @@ Use the API endpoints below to manage entries programmatically. There is no cap 
 | List agent entries | `GET /v1/agents/{id}/egress-destinations` | Workspace-wide plus that agent's entries only |
 | Remove address | `DELETE /v1/workspace/egress-destinations/{id}` | Leaves `remove_egress_destination` receipt; another workspace's id is `404` |
 
-In `POST /v1/workspace/egress-destinations`, omitting `port` uses `443`, and omitting `agent_id` (or passing `null`) applies to the whole workspace. When every resolved address is private, you must pass `"acknowledge_private": true` to add it as `private`. Agent code reaches internal addresses with no credentials and no request inspection, so verify the target before allowing it.
+In `POST /v1/workspace/egress-destinations`, omitting `port` uses `443`, and omitting `agent_id` (or passing `null`) applies to the whole workspace. Write a private address as its IP address and pass `"acknowledge_private": true` to add it as `private`. `acknowledge_private` applies to IP addresses only. A name that resolves to a private address is refused with `resolves_to_private` whether or not it is acknowledged, because the address a name points to can change after it is saved. Agent code reaches internal addresses with no credentials and no request inspection, so verify the target before allowing it.
 
 ### Error codes when adding an address
 
 | Status · Code | Cause |
 | --- | --- |
 | `400 host_invalid` | `host` contains a wildcard, scheme, path, port, or zone id |
-| `400 credential_route_host` | `host:port` belongs to a credential route (model endpoint, MCP server, package registry, etc.) |
+| `400 credential_route_host` | `host:port` belongs to a credential route (model endpoint, MCP server, package registry, etc.), or another name resolves to that host's non-public address |
+| `400 resolves_to_private` | A name that resolves to a private address (whatever `acknowledge_private` says; write a private destination as its IP address) |
 | `400 packages_redirect_host` | `host:port` is on the Execution setting "Package download hosts" (case, a trailing dot and IPv6 brackets aside) |
 | `400 address_not_allowed` | Metadata, loopback, link-local, multicast, reserved, unspecified, installation host, or mixed public/private |
 | `400 private_address_unacknowledged` | Private address sent without `"acknowledge_private": true` |
