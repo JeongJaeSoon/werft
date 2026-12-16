@@ -112,16 +112,26 @@ const recordedMirrorError = (gateway: FakeWorkerGateway) =>
 
 describe("WorkerHost whose mirror lost a batch to a storage outage", () => {
   test("the turn in flight ends storage_unavailable and the worker drains, with no mirror error recorded against the session", async () => {
-    const { gateway, host, runtime } = harness([
-      { type: "await-input" },
-      { type: "emit", message: assistant("working") },
-      // Far past the test: only a cut ends this turn.
-      { type: "delay", delayMs: 60_000 },
-      { type: "emit", message: result(1) },
-      { type: "await-input" },
-      { type: "emit", message: result(2) },
-      { type: "await-input" },
-    ]);
+    let captures = 0;
+    const { gateway, host, runtime } = harness(
+      [
+        { type: "await-input" },
+        { type: "emit", message: assistant("working") },
+        // Far past the test: only a cut ends this turn.
+        { type: "delay", delayMs: 60_000 },
+        { type: "emit", message: result(1) },
+        { type: "await-input" },
+        { type: "emit", message: result(2) },
+        { type: "await-input" },
+      ],
+      {
+        ...mirrored,
+        capture: async () => {
+          captures += 1;
+          return null;
+        },
+      },
+    );
     gateway.enqueue("work while the store is away");
     gateway.enqueue("never run here");
 
@@ -142,6 +152,8 @@ describe("WorkerHost whose mirror lost a batch to a storage outage", () => {
     expect(gateway.finalized[0]?.terminal.status).toBe("failed");
     expect(gateway.finalized[0]?.terminal.reason).toBe("storage_unavailable");
     expect(gateway.finalized[0]?.checkpoint).toBeNull();
+    // No capture is started against the store that is away.
+    expect(captures).toBe(0);
     // The second input stays queued for the worker that restores the last
     // checkpoint; this one cannot checkpoint what it would do.
     expect(runtime.inputs).toHaveLength(1);

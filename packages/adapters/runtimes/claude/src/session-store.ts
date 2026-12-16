@@ -222,7 +222,7 @@ export class ClaudeSessionStore implements TranscriptStore, TranscriptMirror {
   }
 
   async append(key: TranscriptKey, entries: TranscriptEntry[]): Promise<void> {
-    if (entries.length === 0 || this.#lost) return;
+    if (entries.length === 0) return;
     const prefix = this.#keyPrefix(key);
     let held = false;
     const write = async () => {
