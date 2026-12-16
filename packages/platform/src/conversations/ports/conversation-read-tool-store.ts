@@ -11,6 +11,7 @@ import type {
 import type {
   ConversationRepositoryReadTool,
   RepositoryReadLocation,
+  RepositoryReadOutcome,
 } from "@werft-ai/contracts/repository-reads";
 import type { ConversationRuntimeTokenCaller } from "../../ports/conversation-turn-queue.ts";
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
@@ -149,6 +150,11 @@ export interface ConversationReadToolStore {
     turnId: ConversationTurnId,
     place: RepositoryReadLocation,
   ): Promise<"recorded" | "turn_ended">;
+  /** Counts one repository read, every agent's alike, for the metrics. */
+  tallyRepositoryRead(
+    tool: ConversationRepositoryReadTool,
+    outcome: RepositoryReadOutcome,
+  ): Promise<void>;
   /**
    * Writes the turn's decision, once it was admitted and allowed: the first
    * one, while the turn runs. A message the turn read that was deleted voids it

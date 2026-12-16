@@ -227,7 +227,7 @@ When multiple reasons apply, any security reason imposes a deadline counted from
 <a id="turn-시간과-재시도를-바꿀-때" />
 ### Changing turn timeout and retries
 
-Turn timeout and model request retries are configured in the web console under **Settings > Workspace > Execution settings** (legacy env vars `MAX_TURN_SECONDS` and `PROVIDER_MAX_RETRIES` are migrated automatically). They are not part of the isolation stamp; each scheduler pass reads the console values and pins them into `worker_launches.resources` for newly reserved launches.
+Turn timeout and model request retries are configured in the web console under **Settings > Workspace > Execution settings** (migrate no longer reads the legacy env vars `MAX_TURN_SECONDS` and `PROVIDER_MAX_RETRIES` either). They are not part of the isolation stamp; each scheduler pass reads the console values and pins them into `worker_launches.resources` for newly reserved launches.
 
 When console values change, existing launches with different values are handled as follows (logged as `Execution resource runs other worker limits`):
 

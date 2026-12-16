@@ -54,6 +54,7 @@ import {
   useSendMessage,
   useSessionControl,
 } from "../sessions.ts";
+import { useSlowPending } from "../slow-pending.ts";
 import { useBlockText } from "./text.ts";
 
 /**
@@ -632,6 +633,7 @@ export function PendingAnswers({
   // A summary line always names its session, given a heading or not.
   const lineHeading = heading ?? subject ?? short;
   const answer = useAnswer(sessionId);
+  const waiting = useSlowPending(answer.isPending);
   const refused = useRefusal(refusal);
   const heldBack = useHeldBack();
   const [outcome, setOutcome] = useState<
@@ -899,7 +901,13 @@ export function PendingAnswers({
     >
       <OutcomeLine
         ref={noticeRef}
-        outcome={shownHere ? outcome : null}
+        outcome={
+          shownHere
+            ? outcome
+            : waiting
+              ? { kind: "notice", text: t("session.wait.queued") }
+              : null
+        }
         // In a list line an empty notice must not open a gap.
         className={
           summary
@@ -1377,6 +1385,7 @@ export function SessionComposer({
 }) {
   const { t } = useBlockText();
   const send = useSendMessage(session.id);
+  const waiting = useSlowPending(send.isPending);
   const refused = useRefusal(refusal);
   const [notice, setNotice] = useState<Outcome | null>(null);
   // A session parked for a person's answer still takes messages: they run
@@ -1465,7 +1474,10 @@ export function SessionComposer({
           page's last control. */}
       <OutcomeLine
         ref={noticeRef}
-        outcome={notice}
+        outcome={
+          notice ??
+          (waiting ? { kind: "notice", text: t("session.wait.queued") } : null)
+        }
         className="not-empty:mt-2"
       />
     </div>

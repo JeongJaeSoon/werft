@@ -219,6 +219,15 @@ SDK が上がるとイメージ搭載のランタイムバージョンが変わ�
 - 値が残っていると migrate のログに `Ignored removed settings: <名前>` が出ます。Compose の env と Helm の `worker.idleTimeoutSeconds`・`worker.workspace.gcMinAgeSec`・`checkpointGc.dryRun`、そして `extraEnv`・`config.limits` に書いた同じ名前から消します。release の compose ファイルと chart はこの警告のため、migrate にだけその名前をもう一版渡します。compose はこれまでどおり `RECONCILER_DRY_RUN` を渡しません。
 - 自分の Compose ファイルで role を起動するインストールは、scheduler・maintenance・slack のその行を消します。残しても読むところはありません。
 
+<a id="처음-실행-설정으로-옮긴-열한-env를-버리는-릴리스" />
+#### 最初に実行設定へ移した十一の env を捨てるリリース
+
+このリリースから migrate は `PENDING_REQUEST_TTL_SEC`・`STORAGE_LIMIT_BYTES`・`SESSION_COST_LIMIT_USD`・`SESSION_TOKEN_LIMIT`・`WORKSPACE_ENFORCE`・`MAX_TURN_SECONDS`・`PROVIDER_MAX_RETRIES`・`SESSION_ARCHIVE_AFTER_DAYS`・`SESSION_ARCHIVE_DRY_RUN`・`EXECUTION_WORKSPACE_STOPPED_TTL_SEC`・`EXECUTION_WORKSPACE_PAUSED_TTL_SEC` を移しません。十一の値は `v0.4.0` からコンソールの実行設定(「人の応答」「入力の保管」「セッションの費用」「セッションのトークン」「作業領域の容量」「ターンの時間」「モデル呼び出しの再試行」、セッション記録の保管の二つ、「停止したセッションの作業領域」「一時停止したセッションの作業領域」)が決め、role はそのときからこの env を読んでいません。migration はありません。
+
+- **このリリースの前に `v0.4.0` 以降の版へ一度上げていれば、古い値は移っています。** その版の migrate が、保存した値のないキーに一度だけ移しました。`v0.4.0` より前の版から直接上げると古い値は移らず、既定値(1800 秒、1073741824 bytes、25 USD、トークンは見ない、`warn`、3600 秒、2 回、180 日、件数のみ、86400 秒、86400 秒)で動きます。上げたあとコンソールで保存します。保存したかどうかは `GET /v1/installation-config` の各キーの `saved` で確かめます。
+- 以前の migrate が範囲外の値のため移せずブロックしたキーは、このリリースでもブロックされたままです。コンソールで値を保存すると解けます。
+- 値が残っていると migrate のログに `Ignored removed settings: <名前>` が出ます。Compose の env と Helm の `config.limits`・`api.extraEnv`・`scheduler.extraEnv`・`api.workspaceEnforce`・`sessionArchive.afterDays`・`sessionArchive.dryRun` から消します。release の compose ファイルと chart はこの警告のため、migrate にだけその名前をもう一版渡します。
+
 <a id="쉬는-작업자-대기-시간-기본값을-120초로-내리는-릴리스" />
 #### 休んでいる worker の待ち時間の既定値を 120 秒に下げるリリース
 
