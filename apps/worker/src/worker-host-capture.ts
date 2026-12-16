@@ -86,6 +86,11 @@ export class OwedCapture {
   private drainCapturing = false;
   /** The background_tasks_stopped notice went out for this attempt. */
   private backgroundStopAnnounced = false;
+  /**
+   * Commands a stop named before a drain cut it short, in the order they were
+   * named; the one notice the drain's pass sends carries them too.
+   */
+  private cutShortCommands: string[] = [];
   /** The last capture was given up for an answer the engine began during it. */
   private captureCutInto = false;
 
@@ -710,9 +715,16 @@ export class OwedCapture {
     });
     // A stop that cut this short leaves the work to the drain's own pass,
     // which announces it; an attempt announces it once.
-    if (this.halted) return;
+    if (this.halted) {
+      this.cutShortCommands = [
+        ...new Set([...this.cutShortCommands, ...commands]),
+      ];
+      return;
+    }
     if (below.length > 0 && !this.backgroundStopAnnounced) {
       this.backgroundStopAnnounced = true;
+      const named = [...new Set([...this.cutShortCommands, ...commands])];
+      this.cutShortCommands = [];
       this.deps.publisher?.publish(
         [
           {
@@ -721,7 +733,7 @@ export class OwedCapture {
             data: {
               type: "system",
               subtype: BACKGROUND_TASKS_STOPPED_SUBTYPE,
-              commands,
+              commands: named,
               ...(reason === undefined ? {} : { reason }),
             },
           },
