@@ -112,6 +112,44 @@ describe("routineRunDecision", () => {
     });
   });
 
+  // 08:59 in Seoul is 23:59Z, and 23:59 in Seoul is 14:59Z: nine minutes on,
+  // the date is another one, in UTC or in the routine's own zone.
+  test.each([
+    ["08:59", "2026-12-15T23:59:00Z"],
+    ["23:59", "2026-12-15T14:59:00Z"],
+  ])(
+    "a %s run starts nine minutes late though the date changed in between, and two days late does not",
+    (at, dueAt) => {
+      const time = parseRoutineLocalTime(at);
+      if (time === null) throw new Error("fixture");
+      const due = Date.parse(dueAt);
+      const late = (lateMs: number) =>
+        routineRunDecision(
+          {
+            routine: routineOf({
+              schedule: { kind: "daily", time },
+              nextRunAt: due,
+            }),
+            nowMs: due + lateMs,
+            previousRunOpen: false,
+          },
+          null,
+        );
+      expect(late(9 * 60_000)).toEqual({
+        start: due,
+        skipped: null,
+        nextRunAt: due + DAY,
+        countsAsMiss: false,
+      });
+      expect(late(2 * DAY + 9 * 60_000)).toEqual({
+        start: null,
+        skipped: { at: due, reason: "server_down", count: 3 },
+        nextRunAt: due + 3 * DAY,
+        countsAsMiss: false,
+      });
+    },
+  );
+
   test.each(BLOCKS)(
     "%s: no run starts, the time is skipped for it once, and it counts as a miss",
     (block) => {

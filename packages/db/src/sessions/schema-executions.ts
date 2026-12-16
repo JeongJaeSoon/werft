@@ -578,6 +578,13 @@ export const executionQueueSamples = pgTable("execution_queue_samples", {
   sessionsInLine: integer("sessions_in_line").notNull(),
   executionSlotsUsed: integer("execution_slots_used").notNull(),
   executionSlotLimit: integer("execution_slot_limit").notNull(),
+  // Every owner's sessions not cleaned up, counted to the end: what the
+  // installation's figures show once they pass what a read counts at once.
+  // Null in a minute an older image sampled.
+  sessionsIdle: integer("sessions_idle"),
+  sessionsFailed: integer("sessions_failed"),
+  sessionsStopped: integer("sessions_stopped"),
+  sessionsTotal: integer("sessions_total"),
 });
 
 // The scheduler's passes summed since the first, one row (id always true):
