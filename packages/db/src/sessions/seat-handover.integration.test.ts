@@ -74,6 +74,11 @@ const NO_LOGS = { error: () => {}, info: () => {}, warn: () => {} };
 const IDLE_SEC = 120;
 const UNTOLD_S = SEAT_RULES.handoverUntoldMs / 1_000;
 const ENTRUST_S = SEAT_RULES.yieldEntrustMs / 1_000;
+/**
+ * How long a session nobody waits on stands in line ahead of a person who
+ * waited a minute: ahead by the line, and short of taking a person's seat.
+ */
+const AHEAD_S = SEAT_RULES.personSeatOpensAfterMs / 1_000 - 60;
 const DOCKER = "local_docker";
 
 /** A provider that already runs what the test launched, and records the rest. */
@@ -885,7 +890,7 @@ function seatHandover(open: () => Promise<Opened>) {
     const older = await s.background(600);
     const newer = await s.background(300);
     // In line first, and nobody waits on it.
-    await s.inLine(KEY, "agent:key", 900);
+    await s.inLine(KEY, "agent:key", AHEAD_S);
     const persons = await s.inLine(WEB, "user:newcomer", 60);
     expect((await s.pass(2)).seatHandoversAsked).toEqual([older.ref]);
     expect((await s.poll(older)).stop_background).toBe(true);
@@ -919,7 +924,7 @@ function seatHandover(open: () => Promise<Opened>) {
     const older = await s.background(600);
     const newer = await s.background(300);
     // In line first, and nobody waits on it.
-    await s.inLine(KEY, "agent:key", 900);
+    await s.inLine(KEY, "agent:key", AHEAD_S);
     const persons = await s.inLine(WEB, "user:newcomer", 60);
     expect((await s.pass(2)).seatHandoversAsked).toEqual([older.ref]);
     expect((await s.poll(older)).stop_background).toBe(true);
@@ -1098,6 +1103,30 @@ function seatHandover(open: () => Promise<Opened>) {
     expect(await handedOver()).toBe(0);
   }, 60_000);
 
+  test("with a slot handed over the line is read for a person past an owner's source's limit, though the caller asked for no person's seat", async () => {
+    const s = await staged();
+    const ahead: string[] = [];
+    for (const waitedS of [900, 800, 700]) {
+      ahead.push(await s.inLine(KEY, "agent:a", waitedS));
+    }
+    const person = await s.inLine(WEB, "agent:a", 60);
+    const worker = await s.background();
+    expect(await s.ask(worker)).toBe("requested");
+    expect((await s.poll(worker)).stop_background).toBe(true);
+    await s.gone(worker);
+
+    const line = await s.store.inspectDemand({ limit: 1 });
+
+    expect(line.handedOver).toBe(1);
+    const mine = line.waiting.filter((w) => w.owner === "agent:a");
+    expect(mine.map((w): string => w.sessionId).sort()).toEqual(
+      [ahead[0], person].sort(),
+    );
+    expect(mine.find((w) => w.sessionId === person)?.awaitedByPerson).toBe(
+      true,
+    );
+  }, 60_000);
+
   for (const [what, requester, owner] of [
     ["sent on the web", WEB, "user:web-person"],
     ["their Slack mention handed on", SLACK_MENTION, "agent:slack-agent"],
@@ -1107,7 +1136,7 @@ function seatHandover(open: () => Promise<Opened>) {
       const five = await s.background(300);
       const ten = await s.background(600);
       // In line first, and nobody waits on it.
-      const keys = await s.inLine(KEY, "agent:key", 900);
+      const keys = await s.inLine(KEY, "agent:key", AHEAD_S);
       const persons = await s.inLine(requester, owner, 60);
       const line = await s.store.inspectDemand({ limit: 10, personFirst: 1 });
       expect<string[]>(
