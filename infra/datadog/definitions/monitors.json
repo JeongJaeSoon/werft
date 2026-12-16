@@ -234,7 +234,7 @@
       "type": "metric alert",
       "query": "max(last_5m):max:werft.egress.denials_top_attempt_10m{*} > 20",
       "message": "One worker attempt had more than 20 destinations refused by the egress proxy in ten minutes. Find the session in its blocked destinations (egress_denials, the session's blocked-destination list) and the tool call audits; nothing is stopped automatically. See https://jeongjaesoon.github.io/werft/en/run-server/self-hosting/collect-metrics/.",
-      "tags": ["service:postgres", "threshold_stage:first-week-tuning"],
+      "tags": ["service:werft-api", "threshold_stage:first-week-tuning"],
       "options": {
         "thresholds": { "critical": 20 },
         "require_full_window": false

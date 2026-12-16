@@ -41,6 +41,7 @@ domains:
     docker: false
     inputs:
       - infra/compose.core.yml
+      - infra/datadog/conf.d/postgres.d/conf.yaml
       - tests/fixtures/golden/db/
     # ~460s of tests in one job: the longest cell of a PR run.
     shards: 3
