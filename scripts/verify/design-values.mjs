@@ -1,0 +1,297 @@
+// The values a design check compares between the prototype (static HTML) and
+// the console (web demo), found on both sides by the same data-slot name, and
+// the verdict on each: PASS, FAIL or UNCONFIRMED. design-compare.mjs drives a
+// browser through it; nothing here launches one.
+//
+// Tolerances are the design-fidelity doc's table 3.3; a value not in VALUES
+// is not compared until it joins that table.
+//
+// Baseline (not written yet: the prototype is not final). One file per
+// screen, scripts/verify/design-baselines/<screen>.json:
+//   { "screen": "usage", "fixedOn": "YYYY-MM-DD",
+//     "shots": "files.94soon.dev/design-baseline/<screen>/<fixedOn>/",
+//     "colorProps": { "<slot>": ["background" | "color" | "border"] },
+//     "values": { "<width>-<locale>-<theme>": <measureInPage result> } }
+// A check then reads the prototype side from "values" instead of measuring.
+
+export const VALUES = [
+  {
+    what: "frame",
+    slots: ["page-frame", "page-frame-body", "page-header", "page-breadcrumb"],
+    props: ["x", "width"],
+    tol: 0,
+  },
+  {
+    what: "sidebar row",
+    slots: [
+      "app-sidebar",
+      "app-nav-head",
+      "app-nav-item",
+      "app-nav-group",
+      "segmented-control",
+      "segmented-control-item",
+    ],
+    props: ["top", "height"],
+    tol: 0,
+  },
+  // Percent of the table's width. Needs the prototype's example data in the
+  // demo; until then the verdict is UNCONFIRMED.
+  {
+    what: "table column",
+    slots: ["table-head"],
+    props: ["colRatio"],
+    tol: 1,
+    needsExampleData: true,
+  },
+  {
+    what: "row height",
+    slots: ["table-row", "setting-row"],
+    props: ["height"],
+    tol: 0,
+  },
+  { what: "sum cell end", slots: ["table-sum"], props: ["right"], tol: 0 },
+  {
+    what: "panel width",
+    slots: ["detail-panel", "side-nav"],
+    props: ["width"],
+    tol: 0,
+  },
+  {
+    what: "badge corner",
+    slots: ["badge", "item-count"],
+    props: ["borderRadius"],
+    tol: 0,
+  },
+  {
+    what: "color",
+    slots: [
+      "status-dot",
+      "danger-zone",
+      "danger-zone-row",
+      "approval-card",
+      "question-card",
+      "diff-stat",
+      "stat-card",
+      "chat-bubble",
+      "button",
+      "switch",
+      "avatar",
+    ],
+    props: ["background", "color", "border"],
+    tol: "same",
+  },
+];
+
+// Runs in the page (page.evaluate serializes it): self-contained. Visible
+// elements only, in document order; px in page coordinates, 2 decimals.
+export function measureInPage(values) {
+  const round = (n) => Math.round(n * 100) / 100;
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 1;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  // The painted value, so oklch(), hex and rgb() spellings of one colour agree.
+  const rgba = (c) => {
+    ctx.clearRect(0, 0, 1, 1);
+    ctx.fillStyle = "#000";
+    ctx.fillStyle = c;
+    ctx.fillRect(0, 0, 1, 1);
+    const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+    return `rgba(${r},${g},${b},${a})`;
+  };
+  const prop = {
+    x: (_el, b) => round(b.left + scrollX),
+    width: (_el, b) => round(b.width),
+    top: (_el, b) => round(b.top + scrollY),
+    height: (_el, b) => round(b.height),
+    // Where the text ends, not the cell: the sum lines up with the figures.
+    right: (el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return round(range.getBoundingClientRect().right + scrollX);
+    },
+    colRatio: (el, b) => {
+      const table = el.closest("[data-slot=table]");
+      return table
+        ? round((b.width / table.getBoundingClientRect().width) * 100)
+        : null;
+    },
+    borderRadius: (el) =>
+      round(parseFloat(getComputedStyle(el).borderTopLeftRadius)),
+    background: (el) => rgba(getComputedStyle(el).backgroundColor),
+    color: (el) => rgba(getComputedStyle(el).color),
+    border: (el) => {
+      const s = getComputedStyle(el);
+      return parseFloat(s.borderTopWidth) > 0 ? rgba(s.borderTopColor) : "none";
+    },
+  };
+  const slots = {};
+  for (const v of values) {
+    for (const slot of v.slots) {
+      slots[slot] = [...document.querySelectorAll(`[data-slot="${slot}"]`)]
+        .filter((el) => el.getClientRects().length > 0)
+        .map((el) => {
+          const b = el.getBoundingClientRect();
+          return Object.fromEntries(v.props.map((p) => [p, prop[p](el, b)]));
+        });
+    }
+  }
+  return {
+    slots,
+    scrollWidth: document.documentElement.scrollWidth,
+    innerWidth: window.innerWidth,
+  };
+}
+
+const row = (value, proto, impl, diff, verdict, reason = "") => ({
+  value,
+  proto,
+  impl,
+  diff,
+  verdict,
+  reason,
+});
+
+const overflows = (side) => side.scrollWidth > side.innerWidth;
+
+// proto, impl: measureInPage results. exampleData: the prototype's example
+// data is in the demo, so table column ratios are judged.
+export function judge(
+  proto,
+  impl,
+  { exampleData = false, values = VALUES } = {},
+) {
+  const rows = [];
+  const width = (s) => `${s.scrollWidth}/${s.innerWidth}`;
+  rows.push(
+    overflows(proto) || overflows(impl)
+      ? row(
+          "page.scrollWidth/innerWidth",
+          width(proto),
+          width(impl),
+          "",
+          "FAIL",
+          `가로 넘침(${[overflows(proto) && "시안", overflows(impl) && "구현"].filter(Boolean).join(", ")})`,
+        )
+      : row(
+          "page.scrollWidth/innerWidth",
+          width(proto),
+          width(impl),
+          "",
+          "PASS",
+        ),
+  );
+  for (const v of values) {
+    for (const slot of v.slots) {
+      const p = proto.slots[slot] ?? [];
+      const m = impl.slots[slot] ?? [];
+      // A part neither side shows has no value on this screen to compare.
+      if (p.length === 0 && m.length === 0) continue;
+      if (p.length === 0) {
+        rows.push(
+          row(
+            slot,
+            "",
+            `${m.length}개`,
+            "",
+            "UNCONFIRMED",
+            "시안에 표식 없음(또는 보이지 않음)",
+          ),
+        );
+        continue;
+      }
+      if (m.length === 0) {
+        rows.push(
+          row(
+            slot,
+            `${p.length}개`,
+            "",
+            "",
+            "UNCONFIRMED",
+            "구현에 표식 없음(또는 보이지 않음)",
+          ),
+        );
+        continue;
+      }
+      for (let i = 0; i < Math.max(p.length, m.length); i++) {
+        for (const name of v.props) {
+          const value = `${slot}[${i}].${name}`;
+          const a = p[i]?.[name];
+          const b = m[i]?.[name];
+          if (p[i] === undefined || m[i] === undefined) {
+            rows.push(
+              row(
+                value,
+                a ?? "없음",
+                b ?? "없음",
+                "",
+                "FAIL",
+                `${p[i] === undefined ? "구현" : "시안"}에만 있음`,
+              ),
+            );
+          } else if (v.needsExampleData && !exampleData) {
+            rows.push(
+              row(
+                value,
+                a,
+                b,
+                "",
+                "UNCONFIRMED",
+                "예시 데이터가 demo로 옮겨지기 전",
+              ),
+            );
+          } else if (v.tol === "same") {
+            rows.push(row(value, a, b, "", a === b ? "PASS" : "FAIL"));
+          } else if (a === null || b === null) {
+            rows.push(row(value, a, b, "", "UNCONFIRMED", "잴 수 없음"));
+          } else {
+            const diff = Math.round((b - a) * 100) / 100;
+            rows.push(
+              row(value, a, b, diff, Math.abs(diff) <= v.tol ? "PASS" : "FAIL"),
+            );
+          }
+        }
+      }
+    }
+  }
+  return rows;
+}
+
+const ORDER = { FAIL: 0, UNCONFIRMED: 1, PASS: 2 };
+const LABEL = { FAIL: "FAIL", UNCONFIRMED: "미확인", PASS: "PASS" };
+
+export function count(rows) {
+  const n = { PASS: 0, FAIL: 0, UNCONFIRMED: 0 };
+  for (const r of rows) n[r.verdict]++;
+  return n;
+}
+
+// shots: [{ screen, width, locale, theme, rows }]. Out-of-tolerance rows first.
+export function toMarkdown(shots) {
+  const all = shots.flatMap((s) => s.rows.map((r) => ({ ...s, ...r })));
+  const n = count(all);
+  const reasons = {};
+  for (const r of all)
+    if (r.verdict === "UNCONFIRMED")
+      reasons[r.reason] = (reasons[r.reason] ?? 0) + 1;
+  const cell = (v) => String(v ?? "").replaceAll("|", "\\|");
+  const lines = [
+    `# ${n.FAIL === 0 && n.UNCONFIRMED === 0 ? "통과" : `차이 ${n.FAIL}곳, 미확인 ${n.UNCONFIRMED}곳`}`,
+    "",
+    `PASS ${n.PASS} · FAIL ${n.FAIL} · 미확인 ${n.UNCONFIRMED}`,
+    "",
+    ...Object.entries(reasons).map(
+      ([reason, k]) => `- 미확인 까닭: ${reason} (${k})`,
+    ),
+    "",
+    "| 화면 | 폭 | 언어 | 테마 | 값 | 시안 | 구현 | 차이 | 판정 | 까닭 |",
+    "|---|---|---|---|---|---|---|---|---|---|",
+    ...all
+      .map((r, i) => [r, i])
+      .sort(([a, i], [b, j]) => ORDER[a.verdict] - ORDER[b.verdict] || i - j)
+      .map(
+        ([r]) =>
+          `| ${[r.screen, r.width, r.locale, r.theme, r.value, r.proto, r.impl, r.diff, LABEL[r.verdict], r.reason].map(cell).join(" | ")} |`,
+      ),
+  ];
+  return `${lines.join("\n")}\n`;
+}

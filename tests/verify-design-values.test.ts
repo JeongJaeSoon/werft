@@ -1,0 +1,179 @@
+import { describe, expect, test } from "bun:test";
+import {
+  count,
+  judge,
+  toMarkdown,
+  // @ts-expect-error plain .mjs in scripts/verify
+} from "../scripts/verify/design-values.mjs";
+
+type Side = {
+  slots: Record<string, Record<string, number | string | null>[]>;
+  scrollWidth: number;
+  innerWidth: number;
+};
+const side = (slots: Side["slots"], scrollWidth = 1440): Side => ({
+  slots,
+  scrollWidth,
+  innerWidth: 1440,
+});
+const find = (rows: { value: string }[], value: string) =>
+  rows.find((r) => r.value === value);
+
+describe("judge", () => {
+  test("a px value passes at its tolerance and fails one px past it", () => {
+    const proto = side({ "page-frame": [{ x: 240, width: 1200 }] });
+    expect(
+      find(
+        judge(proto, side({ "page-frame": [{ x: 240, width: 1200 }] })),
+        "page-frame[0].x",
+      )?.verdict,
+    ).toBe("PASS");
+    const off = judge(proto, side({ "page-frame": [{ x: 241, width: 1199 }] }));
+    expect(find(off, "page-frame[0].x")).toMatchObject({
+      diff: 1,
+      verdict: "FAIL",
+    });
+    expect(find(off, "page-frame[0].width")).toMatchObject({
+      diff: -1,
+      verdict: "FAIL",
+    });
+  });
+
+  test("a table column ratio passes within 1% and fails past it, once example data is in the demo", () => {
+    const proto = side({ "table-head": [{ colRatio: 30 }, { colRatio: 30 }] });
+    const impl = side({
+      "table-head": [{ colRatio: 31 }, { colRatio: 31.01 }],
+    });
+    const rows = judge(proto, impl, { exampleData: true });
+    expect(find(rows, "table-head[0].colRatio")?.verdict).toBe("PASS");
+    expect(find(rows, "table-head[1].colRatio")?.verdict).toBe("FAIL");
+  });
+
+  test("table column ratios stay unconfirmed until example data is in the demo", () => {
+    const proto = side({ "table-head": [{ colRatio: 30 }] });
+    const row = find(
+      judge(proto, side({ "table-head": [{ colRatio: 50 }] })),
+      "table-head[0].colRatio",
+    );
+    expect(row).toMatchObject({
+      verdict: "UNCONFIRMED",
+      reason: "예시 데이터가 demo로 옮겨지기 전",
+    });
+  });
+
+  test("a colour passes only when the painted value is the same", () => {
+    const proto = side({
+      badge: [],
+      "status-dot": [
+        {
+          background: "rgba(0,128,0,255)",
+          color: "rgba(0,0,0,255)",
+          border: "none",
+        },
+      ],
+    });
+    const rows = judge(
+      proto,
+      side({
+        "status-dot": [
+          {
+            background: "rgba(0,128,1,255)",
+            color: "rgba(0,0,0,255)",
+            border: "none",
+          },
+        ],
+      }),
+    );
+    expect(find(rows, "status-dot[0].background")?.verdict).toBe("FAIL");
+    expect(find(rows, "status-dot[0].color")?.verdict).toBe("PASS");
+  });
+
+  test("a slot the prototype does not mark is unconfirmed, never a pass", () => {
+    const rows = judge(side({}), side({ badge: [{ borderRadius: 9999 }] }));
+    expect(find(rows, "badge")).toMatchObject({
+      verdict: "UNCONFIRMED",
+      reason: "시안에 표식 없음(또는 보이지 않음)",
+      impl: "1개",
+    });
+    expect(
+      rows.filter((r: { verdict: string }) => r.verdict === "PASS"),
+    ).toHaveLength(1);
+  });
+
+  test("a part neither side shows gives no row", () => {
+    const rows = judge(side({ badge: [] }), side({}));
+    expect(rows.map((r: { value: string }) => r.value)).toEqual([
+      "page.scrollWidth/innerWidth",
+    ]);
+  });
+
+  test("a slot only the prototype marks is unconfirmed", () => {
+    const rows = judge(side({ "detail-panel": [{ width: 420 }] }), side({}));
+    expect(find(rows, "detail-panel")).toMatchObject({
+      verdict: "UNCONFIRMED",
+      reason: "구현에 표식 없음(또는 보이지 않음)",
+    });
+  });
+
+  test("an element on one side only fails", () => {
+    const proto = side({ "table-row": [{ height: 48 }, { height: 48 }] });
+    const row = find(
+      judge(proto, side({ "table-row": [{ height: 48 }] })),
+      "table-row[1].height",
+    );
+    expect(row).toMatchObject({
+      verdict: "FAIL",
+      impl: "없음",
+      reason: "시안에만 있음",
+    });
+  });
+
+  test("horizontal overflow on either side fails; scrollWidth equal to the viewport passes", () => {
+    const at = (impl: number, proto = 1440) =>
+      find(
+        judge(side({}, proto), side({}, impl)),
+        "page.scrollWidth/innerWidth",
+      );
+    expect(at(1440)?.verdict).toBe("PASS");
+    expect(at(1441)).toMatchObject({
+      verdict: "FAIL",
+      reason: "가로 넘침(구현)",
+    });
+    expect(at(1440, 1441)).toMatchObject({
+      verdict: "FAIL",
+      reason: "가로 넘침(시안)",
+    });
+  });
+});
+
+describe("toMarkdown", () => {
+  test("heads with 통과 only when nothing failed or stayed unconfirmed", () => {
+    const shot = (impl: Side) => ({
+      screen: "usage",
+      width: 1440,
+      locale: "ko",
+      theme: "light",
+      rows: judge(side({ "page-frame": [{ x: 240, width: 1200 }] }), impl),
+    });
+    const head = (impl: Side) => toMarkdown([shot(impl)]).split("\n")[0];
+    expect(head(side({ "page-frame": [{ x: 240, width: 1200 }] }))).toBe(
+      "# 통과",
+    );
+    expect(head(side({}))).toBe("# 차이 0곳, 미확인 1곳");
+  });
+
+  test("counts each verdict and lists failures first", () => {
+    const rows = judge(
+      side({ "page-frame": [{ x: 240, width: 1200 }] }),
+      side({ "page-frame": [{ x: 240, width: 1201 }] }),
+    );
+    expect(count(rows)).toEqual({ PASS: 2, FAIL: 1, UNCONFIRMED: 0 });
+    const md = toMarkdown([
+      { screen: "usage", width: 1440, locale: "ko", theme: "light", rows },
+    ]);
+    expect(md.split("\n")[0]).toBe("# 차이 1곳, 미확인 0곳");
+    const body = md.split("\n").filter((l: string) => l.startsWith("| usage"));
+    expect(body[0]).toContain("page-frame[0].width | 1200 | 1201 | 1 | FAIL");
+    expect(body.at(-1)).toContain("PASS");
+  });
+});
