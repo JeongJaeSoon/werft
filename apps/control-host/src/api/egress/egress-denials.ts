@@ -44,7 +44,7 @@ export type EgressDenialRecorder = (report: {
   tokenHash: Uint8Array;
   host: string;
   port: number;
-}) => Promise<{ outcome: string }>;
+}) => Promise<{ outcome: string; sessionId?: string }>;
 
 export function createEgressDenialHandler(deps: {
   record: EgressDenialRecorder;
@@ -87,14 +87,22 @@ export function createEgressDenialHandler(deps: {
     }
     const { token, host, port } = parsed.data;
     try {
-      const { outcome } = await deps.record({
+      const recorded = await deps.record({
         tokenHash: hashToken(token),
         host,
         port,
       });
       // The host only: the report is the proxy's word about a refusal, and
-      // the token is the attempt's.
-      deps.logger.info("Egress denial reported", { host, port, outcome });
+      // the token is the attempt's. The session, once recorded, is what an
+      // operator alerted on the refusal counts looks for.
+      deps.logger.info("Egress denial reported", {
+        host,
+        port,
+        outcome: recorded.outcome,
+        ...(recorded.sessionId === undefined
+          ? {}
+          : { session_id: recorded.sessionId }),
+      });
     } catch (error) {
       deps.logger.warn("Egress denial not recorded", {
         error: error instanceof Error ? error.message : String(error),

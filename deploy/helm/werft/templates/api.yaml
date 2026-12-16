@@ -63,7 +63,7 @@ spec:
             - name: METRICS_PORT
               value: {{ .Values.api.metrics.port | quote }}
             {{- end }}
-            {{- include "ap.secretEnv" (dict "root" . "key" "DATABASE_URL") | nindent 12 }}
+            {{- include "ap.appDatabaseEnv" . | nindent 12 }}
             {{- include "ap.secretEnv" (dict "root" . "key" "EGRESS_AUTHORIZER_TOKEN") | nindent 12 }}
             - name: PLATFORM_SECRET_KEY
               valueFrom:
@@ -81,16 +81,15 @@ spec:
                   optional: true
             {{- end }}
             {{- with include "ap.workerRuntimeEnv" . | trim }}{{ . | nindent 12 }}{{ end }}
-            # The same lists the proxy enforces. The API only reads them to warn
-            # when the trace collector's host is on one (workers must not reach it).
-            - name: EGRESS_ALLOWLIST
-              value: {{ .Values.config.egress.allowlist | quote }}
+            # Read by the proxy no more: the API carries what it names once,
+            # at its start, into every workspace's allowed addresses as
+            # private ones. Handed one release more for that.
             - name: EGRESS_PRIVATE_ALLOWLIST
-              value: {{ include "ap.privateAllowlist" . | quote }}
-            - name: EGRESS_CREDENTIAL_ALLOWLIST
-              value: {{ .Values.config.egress.credentialAllowlist | quote }}
+              value: {{ .Values.config.egress.privateAllowlist | default "" | quote }}
+            # Read only as the API starts, to keep what it names as private;
+            # handed one release more for that.
             - name: EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST
-              value: {{ .Values.config.egress.credentialPrivateAllowlist | quote }}
+              value: {{ .Values.config.egress.credentialPrivateAllowlist | default "" | quote }}
             - name: EGRESS_PRIVATE_DENY_HOSTS
               value: {{ include "ap.privateDenyHosts" . | quote }}
             # The chart's own Services, always held off a private upstream;
@@ -112,8 +111,6 @@ spec:
             - name: AUTH_MODE
               value: {{ .Values.config.authMode | quote }}
             {{- include "ap.limitsEnv" . | nindent 12 }}
-            - name: HEARTBEAT_TTL_SEC
-              value: {{ .Values.config.heartbeatTtlSec | quote }}
             - name: JUDGMENT_BUFFER_DISK_MB
               value: {{ .Values.config.judgmentBufferDiskMb | quote }}
             - name: LOG_LEVEL

@@ -140,6 +140,37 @@ describe("egress denial reports", () => {
     expect(response.status).toBe(503);
   });
 
+  test("a recorded refusal's line names its session, for the operator a refusal alert sends looking; one not recorded names none", async () => {
+    const sessionId = crypto.randomUUID();
+    const answers = [
+      { outcome: "recorded", sessionId },
+      { outcome: "over_limit" },
+    ];
+    const reported = [];
+    for (const answer of answers) {
+      const { handler, lines } = setup(
+        async () => answer as { outcome: string },
+      );
+      const response = await handler(
+        post({ token: "t", host: "example.com", port: 443 }),
+      );
+      expect(response.status).toBe(204);
+      reported.push(
+        lines
+          .map((line) => JSON.parse(line))
+          .find((line) => line.message === "Egress denial reported"),
+      );
+    }
+    expect(reported.map((line) => line?.session_id)).toEqual([
+      sessionId,
+      undefined,
+    ]);
+    expect(reported.map((line) => line?.fields.outcome)).toEqual([
+      "recorded",
+      "over_limit",
+    ]);
+  });
+
   test("the denial path is taken off the authorizer's listener, nothing else", async () => {
     const seen: string[] = [];
     const route = routeEgressDenials(

@@ -25,7 +25,6 @@ API と scheduler は同一のパーサーで下の値を検証し、欠落や�
 
 | 変数 | 既定値 | 範囲・単位 | 説明 |
 | --- | --- | --- | --- |
-| `HEARTBEAT_TTL_SEC` | `30` | `13`–`86400` 秒 | worker lease 期限（API 専用；reconciler は拒否） |
 | `LOG_LEVEL` | `info` | `debug`・`info`・`warn`・`error` | API・scheduler・reconciler・egress-proxy・worker のログレベル |
 | `WEB_DIST_DIR` | なし（イメージは `/app/apps/web/dist`） | `index.html` のある絶対パス | 同一 origin Webコンソール静的配信ディレクトリ |
 | `AUTH_MODE` | `api-key` | `api-key` | `/v1` 認証方式（それ以外は `/readyz` `503`） |
@@ -53,7 +52,7 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
 ```
 
 - **Web に移した GitHub webhook の入口アドレス**: API は `GITHUB_WEBHOOK_BASE_URL` を読みません。GitHub がインターネットから届くこの API の https アドレスは、admin が **設定 > 連携 > GitHub** に保存します(`PUT /v1/github-webhook-settings`)。新しい API が初めて起動したときに `github_webhook_settings` テーブルが空で、API コンテナーにこの env が入っていれば、その値を一度だけ移し、値を含まない警告を出します。移したあと env の行を削除します。残っていると、起動のたびに `Ignored removed settings: GITHUB_WEBHOOK_BASE_URL` の警告が出ます。https でない値や query のある値は移さず、その旨を警告します。起動は止まりません。
-- **GitHub Packages アドレス**: 既定の `GITHUB_PACKAGES_API_URL` はパブリック IP のみ許可し、独自指定 URL はプライベート・`http` を許可しつつメタデータ・link-local とリダイレクトを拒否します。レジストリの host は `EGRESS_CREDENTIAL_ALLOWLIST`（プライベートは `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`）にも必要です。
+- **GitHub Packages アドレス**: 既定の `GITHUB_PACKAGES_API_URL` はパブリック IP のみ許可し、独自指定 URL はプライベート・`http` を許可しつつメタデータ・link-local とリダイレクトを拒否します。レジストリの host は API が packages route の grant で開くため、proxy に渡すリストはありません。
 
 ## Web で決める実行設定 [#웹에서-정하는-실행-한도]
 
@@ -130,26 +129,23 @@ scheduler が worker コンテナ起動時に読む値です。user、HOME・wor
 | `JUDGMENT_BUFFER_DISK_MB` | `1024` | 判断バッファ本文の合計がこの MiB を超えると古い投稿から削除（API・reconciler 同一値、最小 `1`） |
 
 - **worker イメージ選択（`WORKER_IMAGE`, `WORKER_IMAGE_PREVIOUS`, `WORKER_IMAGES`）**: `WORKER_IMAGE`+`WORKER_IMAGE_RUNTIME`（と任意の `WORKER_IMAGE_PREVIOUS`+`WORKER_IMAGE_PREVIOUS_RUNTIME`）、または JSON 配列 `WORKER_IMAGES`（エンジンあたり未撤回最大 `2` 件、`released_at` 降順、単一変数と併用禁止）を使います。脆弱イメージは削除せず `"retracted": true` で撤回すると稼働中 worker が期限付き drain で交代し、復元不可セッションは `RESTORE_FAILED`（`runtime_retired`）または `NO_WORKER_IMAGE` で停止します。実イメージ組が宣言と異なる場合は `LAUNCH_FAILED`（`worker_image_mismatch`）で拒否されます。
-- **拒否・固定・DB 変数**: `EXECUTION_DOCKER_NETWORK`・`EXECUTION_DOCKER_NETWORK_ALLOWLIST` は設定すると起動拒否されます。Compose Postgres は `POSTGRES_USER`（`postgres`）、`POSTGRES_PASSWORD`（`dev`）、`POSTGRES_DB`（`sessions`）、アプリロール `werft_app` 用の `POSTGRES_APP_PASSWORD`（`dev-app`）を使います（[DB リファレンス](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)）。worker 停止猶予（`WORKER_STOP_GRACE_SEC`, `120` 秒）や `WORKER_CLAUDE_CONFIG_DIR`（`$HOME/.claude`）、内部タイムアウト（heartbeat `2` 秒、drain `100` 秒、起動 `3600` 秒）はコード固定で、廃止済み env は `Ignored removed settings` 警告のみ残します。
+- **拒否・固定・DB 変数**: `EXECUTION_DOCKER_NETWORK`・`EXECUTION_DOCKER_NETWORK_ALLOWLIST` は設定すると起動拒否されます。Compose Postgres は `POSTGRES_USER`（`postgres`）、`POSTGRES_PASSWORD`（`dev`）、`POSTGRES_DB`（`sessions`）、アプリロール `werft_app` 用の `POSTGRES_APP_PASSWORD`（`docker compose` で直接起動すると `dev-app`）を使います。`scripts/local.sh` は、シェルと `.env` にこの値や `EGRESS_AUTHORIZER_TOKEN` がないか空のとき、project ごとにランダムな値を作って状態フォルダ（`AGENT_PLATFORM_STATE_DIR`、既定 `~/.local/state/werft`）の `<project>.POSTGRES_APP_PASSWORD`・`<project>.EGRESS_AUTHORIZER_TOKEN` に置き、次の実行でも使います。アプリのパスワードがこの既定値だと api は起動を拒否します（`INSTALLATION_PROFILE=test` は例外）（[DB リファレンス](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)）。worker 停止猶予（`WORKER_STOP_GRACE_SEC`, `120` 秒）や `WORKER_CLAUDE_CONFIG_DIR`（`$HOME/.claude`）、内部タイムアウト（heartbeat `2` 秒、worker lease `30` 秒、drain `100` 秒、起動 `3600` 秒）はコード固定で、廃止済み env は `Ignored removed settings` 警告のみ残します。
 - **判断バッファ**: `JUDGMENT_BUFFER_DISK_MB` の半分を超えると API が即座にチャンネル追いつきを行い、全量を超えると reconciler が最古の未判断メッセージから削除します（`octet_length(body)` 合計基準）。
 
 ### egress proxy と設置アドレス保護 [#egress-proxy와-설치-주소-보호]
 
-一覧変数は既定値へ追記ではなく**丸ごと置き換え**ます。`EGRESS_CREDENTIAL_ALLOWLIST` は API と proxy で揃え、Compose のポート・URL は `infra/compose.core.yml` の `x-egress-ports` で合わせます。
+一覧変数は既定値へ追記ではなく**丸ごと置き換え**ます。credential route は API が接続・リポジトリ・object store・MCP サーバーの設定で開くため、proxy に渡すリストはありません。Compose のポート・URL は `infra/compose.core.yml` の `x-egress-ports` で合わせます。
 
 | 変数 | 既定値 | Helm values | 説明 |
 | --- | --- | --- | --- |
 | `EGRESS_PROXY_HOST` | `0.0.0.0` | なし | proxy listener バインドアドレス |
 | `EGRESS_PROXY_PORT` | `3128` | なし | forward proxy ポート |
 | `EGRESS_CREDENTIAL_PORT` | `3129` | なし | credential route ポート |
-| `WORKER_GATEWAY_URL` | Compose `http://api:3200` | 自動生成 | worker の control API 優先経路 URL |
+| `WORKER_GATEWAY_URL` | Compose `http://api:3200` | 自動生成 | worker の control API 優先経路 URL。proxy が API に問い合わせずに開く宛先（ほかは `TRACE_INGEST_URL` のみ、ないと proxy は起動を拒否） |
 | `EGRESS_BODY_ROOM_OBJECT_STORE_MIB` | メモリ比計算 | `egressProxy.extraEnv` | object store 送信バッファ（MiB、`512` 未満で警告） |
 | `EGRESS_BODY_ROOM_MODEL_MIB` | メモリ比計算 | `egressProxy.extraEnv` | モデル呼び出しバッファ（MiB、`32` 未満で警告） |
 | `EGRESS_BODY_ROOM_OTHER_MIB` | メモリ比計算 | `egressProxy.extraEnv` | その他 credential route バッファ（MiB、`32` 未満で警告） |
-| `EGRESS_ALLOWLIST` | 空一覧 | `config.egress.allowlist` | forward public `host:port` 一覧（移行後削除） |
-| `EGRESS_PRIVATE_ALLOWLIST` | Compose `api:3200,host.docker.internal:3200` | `config.egress.privateAllowlist` | forward private 宛先（link-local・reserved 禁止） |
-| `EGRESS_CREDENTIAL_ALLOWLIST` | 主要 provider・レジストリ（test-ops 必須） | `config.egress.credentialAllowlist` | credential public `host:port` 一覧 |
-| `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` | chart 空一覧（Compose ローカル試験 host） | `config.egress.credentialPrivateAllowlist` | credential private `host:port` 一覧 |
+| `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` | chart 空一覧（Compose はローカルの偽サーバー） | `config.egress.credentialPrivateAllowlist`（api のみ） | このリリースだけ API が起動時に読み、記載された `host:port` の接続・リポジトリ・MCP サーバーのうち network が空の行をプライベートとして残します。何も開かず、proxy は読みません。移した後に削除します |
 | `EGRESS_PRIVATE_DENY_HOSTS` | 空一覧 | `config.egress.privateDenyHosts` | 内部網接続で常に遮断する host・IP（ポート禁止） |
 | `EGRESS_PACKAGES_REDIRECT_ALLOWLIST` | 空一覧 | `config.egress.packagesRedirectAllowlist` | 未使用（削除対象；実行設定 `packages_redirect_hosts` を使用） |
 | `INTERNAL_API_PORT` | `3200` | なし | worker・会話ランタイム向け `/internal` ポート |
@@ -209,7 +205,8 @@ Helm chart（[Kubernetes 設置](/run-server/self-hosting/kubernetes)）が valu
 | --- | --- | --- |
 | `EXECUTION_BACKEND` | なし | 常に `kubernetes` |
 | `EXECUTION_K8S_STORAGE_CLASS` | `worker.storageClass` | 空なら未設定 |
-| `EXECUTION_K8S_IMAGE_PULL_SECRETS` | `images.pullSecrets` | 制御領域 Pod にも適用 |
+| `EXECUTION_K8S_NAMESPACE` | `worker.namespace.name` | 空なら新規設置は `<release namespace>-workers`、この設定より前の設置は release namespace（[worker namespace](/run-server/self-hosting/explanation/isolation#worker-namespace)） |
+| `EXECUTION_K8S_IMAGE_PULL_SECRETS` | `images.pullSecrets` | 制御領域 Pod にも適用。同じ名前の Secret が worker namespace にも必要 |
 | `EXECUTION_K8S_WORKER_NODE_SELECTOR`・`TOLERATIONS` | `worker.nodeSelector`・`worker.tolerations` | JSON シリアライズ |
 | `WORKER_IMAGE`・`WORKER_IMAGES` | `images.registry`, `images.worker.*`, `images.workers` | digest 必須 |
 | `EXECUTION_INSTALLATION_ID` | `installationId` | NetworkPolicy ラベル兼用 |
@@ -252,8 +249,9 @@ Helm chart（[Kubernetes 設置](/run-server/self-hosting/kubernetes)）が valu
 
 | キー | 参照コンポーネント | 備考 |
 | --- | --- | --- |
-| `DATABASE_URL` | api, scheduler, reconciler, slack, migrate, GC, metrics, upgrade-check, archive | 必須 |
-| `EGRESS_AUTHORIZER_TOKEN` | api, egress-proxy | 最小 `32` 文字の同一シークレット |
+| `DATABASE_URL` | migrate, upgrade-check | 必須。表の所有者のrole |
+| `APP_DATABASE_URL` | api, scheduler, reconciler, slack, GC, metrics, archive, purge, cut-turn hook（それぞれの `DATABASE_URL` として）、migrate（パスワード） | 必須。role `werft_app`（[DB リファレンス](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)） |
+| `EGRESS_AUTHORIZER_TOKEN` | api, egress-proxy | 最小 `32` 文字の同一シークレット。Compose ファイルのローカルスタック用既定値だと api は起動を拒否します（`INSTALLATION_PROFILE=test` は例外） |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | api, checkpoint GC, session archive | `secrets.objectStoreKeys: true` 時のみ（`false` は IRSA） |
 | `PLATFORM_SECRET_KEY` / `PLATFORM_SECRET_KEY_FILE` | api, slack | 必須 `64` 文字 hex master key（両方指定時は一致必須） |
 
@@ -263,7 +261,6 @@ Helm chart（[Kubernetes 設置](/run-server/self-hosting/kubernetes)）が valu
 | `secrets.objectStoreKeys: false`, `serviceAccounts.api.annotations` | 静的キーの代わりに IRSA を使用（静的キーがあれば静的キー優先） |
 | `secrets.externalSecret` | External Secrets Operator で Secrets Manager 連携 |
 | `ingress` / `ingress.console.enabled` | `internal` ALB、`/readyz` healthcheck、SSE `300` 秒 idle timeout |
-| `config.egress.credentialAllowlist` | 既定値置換（GitHub・S3・provider・レジストリすべて記載） |
 | `worker.storageClass`, `worker.nodeSelector`, `worker.tolerations` | worker ノードグループと PVC StorageClass（`gp3`） |
 | `networkPolicy.enabled` | VPC CNI network policy agent が必要 |
 
@@ -315,10 +312,9 @@ API と slack ロール（サービス名 `werft-slack` 固定）が下のキー
 OTEL_TRACES_EXPORTER=otlp
 OTEL_EXPORTER_OTLP_ENDPOINT=https://otel-collector.example.com:4318
 TRACE_INGEST_URL=http://api:4319
-EGRESS_PRIVATE_ALLOWLIST=api:3200,host.docker.internal:3200,api:4319
 ```
 
-- **ネットワーク経路**: worker はコレクターへ直接送らず API ingest（`TRACE_INGEST_PORT`）を経由します（コレクター host を許可アドレスに入れると `400 trace_collector_host`）。slack コンテナはコレクターへ直接接続するため、`443` 以外のポートは NetworkPolicy で別途許可します。
+- **ネットワーク経路**: worker はコレクターへ直接送らず API ingest（`TRACE_INGEST_PORT`）を経由します（コレクター host を許可アドレスに入れると `400 trace_collector_host`）。egress proxy は `TRACE_INGEST_URL` のホストとポートを API に問い合わせずに開きます。Compose と chart（`api.extraEnv`）が proxy に同じ値を渡します。slack コンテナはコレクターへ直接接続するため、`443` 以外のポートは NetworkPolicy で別途許可します。
 - **span 構造とサイズ**: `/v1/**` 要求ごとに `{METHOD} {route_template}` root span、セッション turn ごとに `werft.turn`（`werft.turn.queue_wait_ms` 付き）、Slack 処理ごとに `werft.slack_event`・`werft.slack_delivery` が生成されます。コレクター側の最大トレースサイズは `TRACE_MAX_BYTES_PER_TRACE` より大きく設定します。
 
 ## セッションタイトル生成 [#세션-제목-생성]
@@ -349,5 +345,5 @@ EGRESS_PRIVATE_ALLOWLIST=api:3200,host.docker.internal:3200,api:4319
 モデル接続とリポジトリは DB 行で管理し、コンソールまたは設定ドキュメント（`{"version": 1, "connections": {…}, "repositories": {…}}`）で一括操作できます。インポートは追加専用（`add`・`unchanged`・`inactive`・`needs_value`）で、衝突時は `409 REVISION_CONFLICT`（形式誤りは `400 BAD_REQUEST`）となり何も書き込みません。
 
 - **Compose / Kubernetes CLI**: `bun run settings export > settings.json`、`bun run settings import --document - --dry-run < settings.json`（Kubernetes は `bun run settings:k8s …`）。
-- **API**: `GET /v1/installation/settings/export`、`POST /v1/installation/settings/import?dry_run=true`（admin Web セッション専用、API key は `403`）。
+- **API**: `GET /v1/installation/settings/export`、`POST /v1/installation/settings/import?dry_run=true`（admin Web セッション専用、API key は `403`）。取り込みで加わるリポジトリは、git host が今解決されるアドレスで network（プライベート・公開）が決まります。loopback やインストール自身のアドレスなら `400 address_not_allowed`、名前が解決されなければ `503` で、何も書き込みません。
 - **廃止された旧設定**: `PLATFORM_CONFIG_DIR`・`PLATFORM_LEGACY_CONFIG_DIR`・`SESSION_CATALOG_JSON`・`SLACK_API_URL`・`SLACK_EVENTS_PUBLIC_URL` およびドキュメントの `mcp_servers`・`profiles` は使用しません（Slack イベント入口 URL とワークスペース MCP サーバーはコンソールから登録）。`auth_kind: "github_app_explicit"` 行を含む DB は非対応の旧イメージへ戻さないでください。

@@ -1,5 +1,14 @@
 export const DEFAULT_CREDENTIAL_PORT = 3129;
 /**
+ * On an answer this proxy made because the upstream never answered (a
+ * connection refused, cut or timed out before the response head, or a name
+ * that did not resolve): a worker reads it as an outage, not a 502 the
+ * upstream sent. Dropped from every upstream answer, so none can forge it.
+ * The storage package's object route client reads the same name; a test in
+ * credential.test.ts fails when the two differ.
+ */
+export const UPSTREAM_UNREACHED_HEADER = "x-werft-upstream-unreached";
+/**
  * Above the authorizer's own deadline (10 s, `AUTHORIZE_DEADLINE_MS`), so
  * what it answers at that deadline arrives rather than being cut off here:
  * a decision it could not reach in time is undecided, an authorizer that

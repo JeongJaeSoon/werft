@@ -18,7 +18,9 @@ import { KubernetesApiError } from "./client.ts";
 import {
   ANNOTATIONS,
   isolationStampFor,
+  LABELS,
   podNameFor,
+  selectorFor,
   workspaceClaimNameFor,
 } from "./specs.ts";
 import { FakeKubernetes } from "./testing/fake-client.ts";
@@ -964,6 +966,13 @@ describe("workspaces", () => {
     expect(mounted.sort()).toEqual([other, own, other].sort());
   });
 
+  test("a removal names no namespace but this one or the previous one", async () => {
+    const { backend } = setup();
+    expect(await backend.removeWorkspace("elsewhere/werft-ws-x")).toEqual({
+      outcome: "not_ours",
+    });
+  });
+
   test("a claim made just now is listed with its date; the scheduler judges its age", async () => {
     const api = new FakeKubernetes();
     const backend = new KubernetesBackend(
@@ -979,5 +988,123 @@ describe("workspaces", () => {
     expect(listed[0]?.createdAt.getTime()).toBeGreaterThanOrEqual(
       before - 1_000,
     );
+  });
+});
+
+describe("moved to another namespace", () => {
+  const OLD = "werft";
+
+  /** A session launched before the move, its worker running in OLD. */
+  async function moved() {
+    const api = new FakeKubernetes();
+    const before = new KubernetesBackend(
+      testConfig(OLD, INSTALLATION),
+      api.asClient(),
+      testResolver,
+    );
+    const old = intentFor();
+    await before.ensureExecution(old.intent);
+    api.setPhase(OLD, podName, "Running");
+    const backend = new KubernetesBackend(
+      { ...testConfig(NS, INSTALLATION), previousNamespace: OLD },
+      api.asClient(),
+      testResolver,
+    );
+    return { api, backend, old: old.intent };
+  }
+  const claimOf = (sessionId: string) =>
+    workspaceClaimNameFor(sessionId, CLAIM_NAMING);
+  const names = async (
+    api: FakeKubernetes,
+    namespace: string,
+    kind: "pods" | "persistentvolumeclaims",
+  ) => (await api.list(namespace, kind)).map((o) => o.metadata.name).sort();
+
+  test("the running worker in the previous namespace is still seen and stopped", async () => {
+    const { api, backend, old } = await moved();
+    expect(await backend.listManaged()).toMatchObject([
+      { executionId: old.executionId, state: "running" },
+    ]);
+    expect(await backend.inspect(old)).toMatchObject({
+      found: true,
+      state: "running",
+    });
+    expect((await backend.terminate(old)).outcome).toBe("terminated");
+    expect(await api.list(OLD, "pods")).toEqual([]);
+    expect(await api.list(OLD, "secrets")).toEqual([]);
+  });
+
+  test("a session whose workspace is there launches there; a new one launches here", async () => {
+    const { api, backend, old } = await moved();
+    await backend.terminate(old);
+    const next = { ...old, generation: 2 };
+    expect((await backend.ensureExecution(next)).created).toBe(true);
+    expect(await names(api, OLD, "pods")).toEqual([
+      podNameFor(next, INSTALLATION),
+    ]);
+    const fresh = intentFor({
+      executionId: "exec-new",
+      sessionId: crypto.randomUUID(),
+    }).intent;
+    await backend.ensureExecution(fresh);
+    expect(await names(api, NS, "pods")).toEqual([
+      podNameFor(fresh, INSTALLATION),
+    ]);
+    expect(await names(api, NS, "persistentvolumeclaims")).toEqual([
+      claimOf(fresh.sessionId),
+    ]);
+    expect(await names(api, OLD, "persistentvolumeclaims")).toEqual([
+      claimOf(old.sessionId),
+    ]);
+  });
+
+  test("a workspace there is listed under its namespace and removed there", async () => {
+    const { api, backend, old } = await moved();
+    const id = `${OLD}/${claimOf(old.sessionId)}`;
+    expect((await backend.listWorkspaces()).map((w) => w.id)).toEqual([id]);
+    expect(await backend.removeWorkspace(id)).toEqual({ outcome: "in_use" });
+    await backend.terminate(old);
+    expect(await backend.removeWorkspace(id)).toEqual({ outcome: "removed" });
+    expect(await api.list(OLD, "persistentvolumeclaims")).toEqual([]);
+  });
+
+  test("the previous namespace is read while a workspace is left there, and not once it is empty", async () => {
+    const { api, backend, old } = await moved();
+    await backend.terminate(old);
+    await backend.listManaged();
+    // A stray made there now is not seen while a workspace keeps it read...
+    const stray = (generation: number) =>
+      api.create(OLD, "pods", {
+        metadata: {
+          labels: selectorFor("worker", INSTALLATION, {
+            [LABELS.executionId]: "exec-stray",
+            [LABELS.generation]: String(generation),
+          }),
+          name: `stray-${generation}`,
+        },
+      });
+    await stray(1);
+    expect((await backend.listManaged()).length).toBe(1);
+    await api.delete(OLD, "pods", "stray-1", {
+      uid: (await api.get(OLD, "pods", "stray-1"))?.metadata.uid as string,
+    });
+    // ...and once the workspace goes too, the namespace is let go.
+    await backend.removeWorkspace(`${OLD}/${claimOf(old.sessionId)}`);
+    expect(await backend.listManaged()).toEqual([]);
+    await stray(2);
+    expect(await backend.listManaged()).toEqual([]);
+    expect(await backend.listWorkspaces()).toEqual([]);
+  });
+
+  test("without a previous namespace, nothing there is seen", async () => {
+    const { api, old } = await moved();
+    const backend = new KubernetesBackend(
+      testConfig(NS, INSTALLATION),
+      api.asClient(),
+      testResolver,
+    );
+    expect(await backend.listManaged()).toEqual([]);
+    expect((await backend.inspect(old)).found).toBe(false);
+    expect(await backend.listWorkspaces()).toEqual([]);
   });
 });

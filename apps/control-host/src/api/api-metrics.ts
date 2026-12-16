@@ -4,6 +4,7 @@
 import type { StructuredLogger } from "@werft-ai/observability";
 import { METRIC_PREFIX } from "../metrics/families.ts";
 import { metricsHandler, metricsPortFromEnv } from "../metrics/server.ts";
+import type { AmbiguousPathGuard } from "./ambiguous-path.ts";
 
 /** The codes the route answers; any other status is counted as `other`. */
 export const SLACK_EVENT_RESPONSE_CODES = [
@@ -48,6 +49,85 @@ export function createSlackEventResponses(): SlackEventResponses {
         "",
       ].join("\n");
     },
+  };
+}
+
+/**
+ * The egress authorizer listener's refusals a stolen, replayed or forged
+ * call shows up as: 401 (a bearer or token not, or no longer, good) and 409
+ * (a report that contradicts one already taken). Other statuses are not
+ * counted.
+ */
+export const EGRESS_AUTHORIZER_REFUSAL_CODES = ["401", "409"] as const;
+
+export const EGRESS_AUTHORIZER_REFUSALS_METRIC = `${METRIC_PREFIX}_egress_authorizer_refusals_total`;
+
+/**
+ * The line each counted refusal writes, for a log-based count where nothing
+ * scrapes this process (the Compose Datadog overlay).
+ */
+export const EGRESS_AUTHORIZER_REFUSED_EVENT = "egress.authorizer.refused";
+
+export function createEgressAuthorizerRefusals(
+  logger: Pick<StructuredLogger, "info">,
+): SlackEventResponses {
+  const counts = new Map<string, number>(
+    EGRESS_AUTHORIZER_REFUSAL_CODES.map((code) => [code, 0]),
+  );
+  return {
+    count(status) {
+      const code = String(status);
+      const value = counts.get(code);
+      if (value === undefined) return;
+      counts.set(code, value + 1);
+      logger.info("Egress authorizer listener refused a request", {
+        event: EGRESS_AUTHORIZER_REFUSED_EVENT,
+        status,
+      });
+    },
+    render() {
+      const name = EGRESS_AUTHORIZER_REFUSALS_METRIC;
+      return [
+        `# HELP ${name} Answers of the egress authorizer listener with status 401 or 409, since this api process started.`,
+        `# TYPE ${name} counter`,
+        ...[...counts].map(
+          ([code, value]) => `${name}{code="${code}"} ${value}`,
+        ),
+        "",
+      ].join("\n");
+    },
+  };
+}
+
+/** Counts the status of every answer `fetch` gives. */
+export function countingAnswers<Rest extends unknown[]>(
+  counter: Pick<SlackEventResponses, "count">,
+  fetch: (request: Request, ...rest: Rest) => Response | Promise<Response>,
+): (request: Request, ...rest: Rest) => Promise<Response> {
+  return async (request, ...rest) => {
+    const response = await fetch(request, ...rest);
+    counter.count(response.status);
+    return response;
+  };
+}
+
+/** `guard.front`, with the status of every answer counted after it. */
+export function countingFront(
+  guard: Pick<AmbiguousPathGuard, "front">,
+  counter: Pick<SlackEventResponses, "count">,
+): AmbiguousPathGuard["front"] {
+  return (listener, fetch) =>
+    countingAnswers(counter, guard.front(listener, fetch));
+}
+
+/** The counters only this api process holds, served together on /metrics. */
+export function apiCounters(logger: Pick<StructuredLogger, "info">) {
+  const slackEventResponses = createSlackEventResponses();
+  const authorizerRefusals = createEgressAuthorizerRefusals(logger);
+  return {
+    slackEventResponses,
+    authorizerRefusals,
+    render: () => slackEventResponses.render() + authorizerRefusals.render(),
   };
 }
 

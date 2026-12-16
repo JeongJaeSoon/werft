@@ -217,6 +217,7 @@ describe("database schema", () => {
       "provider_call_line",
       "provider_connections",
       "provider_exchanges",
+      "provider_line_outs",
       "provider_throttles",
       "provider_usage",
       "provider_usage_totals",

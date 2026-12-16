@@ -45,6 +45,7 @@ import {
   type TranscriptStore,
   type TranscriptStoreOptions,
   TranscriptTooLargeError,
+  type TranscriptWriteOptions,
   transcriptBytes,
   transcriptParts,
   transcriptSizeProblem,
@@ -88,6 +89,7 @@ import {
   distinctRefs,
   RESTORE_SPOOL_PREFIX,
   sleepUnlessAborted,
+  storeWait,
   transcriptsWith,
   versionsOf,
   workspaceIsGone,
@@ -187,8 +189,8 @@ export type SessionCheckpointsOptions = {
   transcriptLimits?: TranscriptLimits;
   /** `OBJECT_UPLOAD_BYTES_IN_FLIGHT`; smaller only in tests. */
   uploadBytesInFlight?: number;
-  /** How a mirror append's write is sent again (`TranscriptStoreOptions.resend`). */
-  resendTranscriptWrite?: (write: () => Promise<void>) => Promise<void>;
+  /** How a mirror append's write is sent again, answered and given up. */
+  transcriptWrites?: TranscriptWriteOptions;
   now?: () => Date;
   /**
    * Waits out a restore's or an upload's backoff; resolves early once
@@ -404,11 +406,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
               revision: pointer.revision,
               manifest_ref: pointer.manifest_ref,
             });
-            await (this.#options.sleep ?? sleepUnlessAborted)(
-              retryInMs,
-              signal,
-            );
-            signal.throwIfAborted();
+            await storeWait(this.#options, retryInMs, signal, caught, retries);
             continue;
           }
           // Bytes that fail the store's checksum are as damaged as bytes that
@@ -477,8 +475,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
           retry_in_ms: retryInMs,
           execution_generation: claim.execution_generation,
         });
-        await (this.#options.sleep ?? sleepUnlessAborted)(retryInMs, signal);
-        signal.throwIfAborted();
+        await storeWait(this.#options, retryInMs, signal, caught, retries);
       }
     }
   }
@@ -870,14 +867,12 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     return this.#options.transcriptLimits ?? TRANSCRIPT_LIMITS;
   }
 
-  #storeSettings(): Pick<
-    TranscriptStoreOptions,
-    "resend" | "transcriptLimits"
-  > {
-    const { resendTranscriptWrite: resend, transcriptLimits } = this.#options;
+  #storeSettings(): TranscriptWriteOptions &
+    Pick<TranscriptStoreOptions, "transcriptLimits"> {
+    const { transcriptWrites, transcriptLimits } = this.#options;
     return {
       ...(transcriptLimits === undefined ? {} : { transcriptLimits }),
-      ...(resend === undefined ? {} : { resend }),
+      ...transcriptWrites,
     };
   }
 

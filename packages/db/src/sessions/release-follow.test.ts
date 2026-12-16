@@ -603,6 +603,22 @@ describe("the MCP servers a session ran with, kept with its config when its pin 
     const relA =
       Object.keys(held).length === 0 ? made : await activated(made, {}, held);
     const by = await person(db, workspaceId, "admin");
+    // A server of the workspace, which every session of its agents takes at
+    // its start, and again at each turn boundary.
+    if (servers.wiki) {
+      await db.insert(schema.workspaceMcpServers).values({
+        id: randomUUID(),
+        workspaceId,
+        name: "wiki",
+        url: "https://wiki.example.invalid/mcp",
+        authKind: "none",
+        toolDefault: "allow_all",
+        tools: [
+          { name: "read", description: null },
+          { name: "search", description: null },
+        ],
+      });
+    }
     const uow = createPostgresSessionUnitOfWork(db);
     const accepted = await uow.acceptInputAtomic({
       limits: LIMITS,
@@ -616,28 +632,14 @@ describe("the MCP servers a session ran with, kept with its config when its pin 
     });
     if (accepted.outcome !== "accepted") throw new Error(accepted.outcome);
     const sessionId = accepted.response.session_id;
-    await db
-      .update(schema.sessions)
-      .set({
-        ...(servers.wiki
-          ? {
-              workspaceMcpStart: {
-                servers: [
-                  {
-                    id: randomUUID(),
-                    name: "wiki",
-                    url: "https://wiki.example.invalid/mcp",
-                    tools: WIKI_TOOLS,
-                  },
-                ],
-              },
-            }
-          : {}),
-        // The agent's own GitHub settings: the built-in server with its
-        // fixed tools, whatever the release pins.
-        ...(servers.github ? { githubPolicySource: "agent" } : {}),
-      })
-      .where(eq(schema.sessions.id, sessionId));
+    // The agent's own GitHub settings: the built-in server with its fixed
+    // tools, whatever the release pins.
+    if (servers.github) {
+      await db
+        .update(schema.sessions)
+        .set({ githubPolicySource: "agent" })
+        .where(eq(schema.sessions.id, sessionId));
+    }
     const first = await claim(sessionId, gateway, carries);
     await runTurn(first.worker);
     await confirmExecutionGone(db, first.worker.executionId);

@@ -326,7 +326,8 @@ export function installationRefusal(
  * `public_https`, it is held to the public address rules; marked `private`,
  * to the private ones, with `privateRefusal` on top. A mark on the built-in
  * server or `public_https` on plain http changes nothing, and neither does
- * no mark: the operator's list decides as it did before the marks existed.
+ * no mark: the route's own policy decides, which the proxy keeps empty, so
+ * such an upstream is refused.
  */
 export function upstreamPolicy(
   grant: EgressGrant,

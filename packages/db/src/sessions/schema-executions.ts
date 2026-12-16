@@ -578,6 +578,13 @@ export const executionQueueSamples = pgTable("execution_queue_samples", {
   sessionsInLine: integer("sessions_in_line").notNull(),
   executionSlotsUsed: integer("execution_slots_used").notNull(),
   executionSlotLimit: integer("execution_slot_limit").notNull(),
+  // Every owner's sessions not cleaned up, counted to the end: what the
+  // installation's figures show once they pass what a read counts at once.
+  // Null in a minute an older image sampled.
+  sessionsIdle: integer("sessions_idle"),
+  sessionsFailed: integer("sessions_failed"),
+  sessionsStopped: integer("sessions_stopped"),
+  sessionsTotal: integer("sessions_total"),
 });
 
 // The scheduler's passes summed since the first, one row (id always true):
@@ -719,6 +726,14 @@ export const workerCredentials = pgTable(
     uniqueIndex("worker_credentials_live_purpose_idx")
       .on(table.attemptId, table.purpose)
       .where(sql`${table.revokedAt} IS NULL`),
+    // The forward proxy asks, for a request that carries no token, which
+    // live attempts are bound to the address it came from. `expires_at` is
+    // left out: every heartbeat moves it.
+    index("worker_credentials_egress_address_idx")
+      .on(table.binding)
+      .where(
+        sql`${table.purpose} = 'egress_report' AND ${table.revokedAt} IS NULL`,
+      ),
     check(
       "worker_credentials_purpose_check",
       sql`${table.purpose} IN (${sqlLiterals(["gateway", ...EGRESS_PURPOSE_VALUES, "egress_report"])})`,
@@ -1174,8 +1189,8 @@ export const providerConnections = pgTable(
     /**
      * What the endpoint resolved to when the row was registered, or
      * `private` carried over from the operator's private allowlist. Null on
-     * a row from before and on an imported one: the egress proxy's own lists
-     * then decide, as they did. Set once, like the definition.
+     * a row from before and on an imported one, which is judged as a public
+     * one. Set once, like the definition.
      */
     network: text().$type<"public" | "private">(),
     /**

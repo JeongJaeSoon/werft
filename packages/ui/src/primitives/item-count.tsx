@@ -25,7 +25,8 @@ const BADGE: Record<ItemCountTone, string> = {
 };
 
 export interface ItemCountProps {
-  readonly count: number | undefined;
+  /** A number, or text such as "1,000+" for a count that stopped there. */
+  readonly count: number | string | undefined;
   readonly countLabel: ReactNode | undefined;
   readonly tone?: ItemCountTone | undefined;
 }
@@ -46,7 +47,9 @@ export function ItemCount({
   // A tone known before its count draws the icon alone, and only with the
   // label to say it: the icon is hidden from screen readers.
   if (count === undefined && (tone === undefined || !hasLabel)) return null;
-  const badge = tone !== undefined && (count === undefined || count > 0);
+  const badge =
+    tone !== undefined &&
+    (count === undefined || typeof count === "string" || count > 0);
   const Icon = badge ? ICON[tone] : undefined;
   return (
     <>
