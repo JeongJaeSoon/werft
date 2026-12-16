@@ -1,6 +1,6 @@
 {
-  "id": "04843f56-7c09-4b3e-8631-9a13b4e5a999",
-  "prevId": "0f6a6082-0df6-41d4-92be-46286450500d",
+  "id": "ad5a315e-1a35-4d2e-9170-26e5b7db2245",
+  "prevId": "04843f56-7c09-4b3e-8631-9a13b4e5a999",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -22661,6 +22661,24 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "method": {
+          "name": "method",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "hint": {
+          "name": "hint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -22740,6 +22758,10 @@
       },
       "policies": {},
       "checkConstraints": {
+        "egress_denials_reason_check": {
+          "name": "egress_denials_reason_check",
+          "value": "(\"egress_denials\".\"reason\" IS NULL OR \"egress_denials\".\"reason\" IN ('blocked', 'method', 'path', 'traversal', 'rule_error', 'websocket', 'tls_handshake_failed')) AND (\"egress_denials\".\"method\" IS NULL OR \"egress_denials\".\"method\" ~ '^[A-Za-z]{1,32}$') AND (\"egress_denials\".\"hint\" IS NULL OR \"egress_denials\".\"hint\" IN ('git_fetch'))"
+        },
         "egress_denials_port_check": {
           "name": "egress_denials_port_check",
           "value": "\"egress_denials\".\"port\" BETWEEN 1 AND 65535"

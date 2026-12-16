@@ -3123,6 +3123,13 @@
       "when": 1797445596636,
       "tag": "0542_attempt_egress_ca_fingerprints",
       "breakpoints": true
+    },
+    {
+      "idx": 543,
+      "version": "7",
+      "when": 1797447152927,
+      "tag": "0543_egress_denial_reasons",
+      "breakpoints": true
     }
   ]
 }

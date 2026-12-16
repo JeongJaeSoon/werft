@@ -810,6 +810,36 @@ describe("an address whose entries name methods or paths", () => {
     ]);
   });
 
+  test("a refused request is reported with its reason and its method, a fetch over git with its hint, and never its path", async () => {
+    authority.forward = ruled([
+      { kind: "allow", methods: ["GET"], path_patterns: ["^/acme/"] },
+    ]);
+    const token = `wed_${crypto.randomUUID().replaceAll("-", "")}`;
+    const ask = (method: string, path: string) =>
+      [
+        `${method} http://api.example.com${path} HTTP/1.1`,
+        "host: api.example.com",
+        "content-length: 0",
+        `proxy-authorization: ${basic(token)}`,
+      ].join("\r\n");
+    for (const [method, path] of [
+      ["POST", "/acme/tools.git/git-upload-pack"],
+      ["GET", "/other"],
+      ["GET", "/acme/../other"],
+    ] as const) {
+      expect(
+        await (await client(proxy.port)).send(ask(method, path)),
+      ).toStartWith("HTTP/1.1 403");
+    }
+    const to = { token, host: "api.example.com", port: 80 };
+    expect(reported).toEqual([
+      { ...to, reason: "method", method: "POST", hint: "git_fetch" },
+      { ...to, reason: "path", method: "GET" },
+      { ...to, reason: "traversal", method: "GET" },
+    ]);
+    expect(dialled).toEqual([]);
+  });
+
   test("a method override header is judged as a method too", async () => {
     authority.forward = ruled([READ_ONLY]);
     const overridden = await (await client(proxy.port)).send(
