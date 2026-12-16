@@ -5,6 +5,7 @@ import type { ConsoleSessionChange } from "@werft-ai/contracts";
 import {
   answerablePendingRequestsQuery,
   pendingRequestsQuery,
+  queryKeysOf,
   sessionListStatusOf,
   sessionListsFilter,
   sessionQuery,
@@ -87,6 +88,12 @@ export function applyConsoleChanges(
       : data;
   });
   for (const change of changes) {
+    // An answer refused after this frame reads here whether the request it
+    // took out of the lists closed meanwhile.
+    queryClient.setQueryData(
+      queryKeysOf(client).consoleFrame(change.session_id),
+      change,
+    );
     const open = new Set(change.open_request_ids);
     draw(
       { ...sessionQuery(client, change.session_id), exact: true },

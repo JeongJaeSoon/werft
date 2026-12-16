@@ -43,6 +43,7 @@ test("query keys", () => {
     agentAdmins: keys.agentAdmins("id-1"),
     team: keys.team("id-1"),
     session: keys.session("id-1"),
+    consoleFrame: keys.consoleFrame("id-1"),
     takeovers: keys.takeovers({ agentId: "id-1" }),
     agentSessions: keys.agentSessions("id-1"),
     sessionUsage: keys.sessionUsage("id-1"),

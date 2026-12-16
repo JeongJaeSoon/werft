@@ -19,6 +19,7 @@ import {
   unwrap,
 } from "@werft-ai/client";
 import {
+  type ConsoleSessionChange,
   eventToolCall,
   eventToolResult,
   type ListAnswerablePendingRequestsResponse,
@@ -39,6 +40,7 @@ import {
   agentSessionListsFilter,
   answerablePendingRequestsQuery,
   pendingRequestsQuery,
+  queryKeysOf,
   scopedKey,
   sessionEgressDenialsQuery,
   sessionGithubWorkQuery,
@@ -228,6 +230,8 @@ interface AnswerTaken {
   readonly pending: Taken<PendingItem> | undefined;
   readonly answerable: Taken<AnswerableItem> | undefined;
   readonly waiting: Taken<WaitingItem> | undefined;
+  /** The session's last console frame when the answer went. */
+  readonly frame: ConsoleSessionChange | undefined;
 }
 
 const answerLists = (client: ApiClient, id: string) => ({
@@ -235,6 +239,9 @@ const answerLists = (client: ApiClient, id: string) => ({
   answerable: answerablePendingRequestsQuery(client).queryKey,
   waiting: waitingSessionsQuery(client).queryKey,
 });
+
+const frameKey = (client: ApiClient, id: string) =>
+  queryKeysOf(client).consoleFrame(id);
 
 function takeOut<T>(
   queryClient: QueryClient,
@@ -318,6 +325,7 @@ async function takeAnswered(
   return {
     pending,
     answerable,
+    frame: queryClient.getQueryData<ConsoleSessionChange>(frameKey(client, id)),
     waiting: last
       ? takeOut<WaitingItem>(
           queryClient,
@@ -395,6 +403,22 @@ export function useAnswer(id: string) {
     },
     onError: (_error, body, taken) => {
       const keys = answerLists(client, id);
+      // A frame about the session since the answer went says whether the
+      // request closed meanwhile, as when the answer took despite the error,
+      // and whether the session still waits.
+      const last = queryClient.getQueryData<ConsoleSessionChange>(
+        frameKey(client, id),
+      );
+      const frame = last === taken?.frame ? undefined : last;
+      if (frame?.open_request_ids.includes(body.request_id) === false) {
+        if (frame.status !== "needs_input") return;
+        return putBack<WaitingItem>(
+          queryClient,
+          keys.waiting,
+          taken?.waiting,
+          (session) => session.id === id,
+        );
+      }
       // A read of the session's own list since the answer went says what the
       // server holds. The shared lists are written by other sessions' answers
       // and frames too, so there only the item itself tells.

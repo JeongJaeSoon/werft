@@ -13,6 +13,7 @@ const { render, waitFor, act } = await setupDom();
 const { WerftProvider } = await import("../provider.tsx");
 const { ApprovalInbox } = await import("./approval-inbox.tsx");
 const { PendingAnswers } = await import("./session-actions.tsx");
+const { readConsoleAgain } = await import("../console-stream.ts");
 type ApprovalInboxProps = import("./approval-inbox.tsx").ApprovalInboxProps;
 
 const SESSION_ID = "0192f0c4-3d1e-4c7a-9b2f-5e6d7c8a9b01";
@@ -1046,6 +1047,7 @@ describe("수신함에서 내가 누른 답", () => {
     const ids = Array.from({ length: 5 }, (): string => crypto.randomUUID());
     const open = new Map(ids.map((id) => [id, [permission("req_1", "Bash")]]));
     let waitingReads = 0;
+    let posts = 0;
     const answers = new Map<string, (response: Response) => void>();
     let readsHeld: Promise<void> | undefined;
     let answerReads = () => {};
@@ -1070,6 +1072,7 @@ describe("수신함에서 내가 누른 답", () => {
       }
       const post = /^POST \/v1\/sessions\/([\w-]+)\/answers$/.exec(route)?.[1];
       if (post !== undefined) {
+        posts += 1;
         readsHeld ??= new Promise((resolve) => {
           answerReads = resolve;
         });
@@ -1106,6 +1109,8 @@ describe("수신함에서 내가 누른 답", () => {
     return {
       ...view,
       allowFirst: () => allowOf(0),
+      /** Answers sent so far. */
+      posts: () => posts,
       allowOf,
       /** The waiting list the shell's badge counts. */
       badge: () =>
@@ -1114,6 +1119,11 @@ describe("수신함에서 내가 누른 답", () => {
         )?.items.length,
       waitingReads: () => waitingReads,
       answerReads: () => act(async () => answerReads()),
+      /** What the console stream reads again after a frame for `index`. */
+      readAgain: (index: number) =>
+        act(() =>
+          readConsoleAgain(queryClient, client, [ids[index] as string]),
+        ),
       refuse: (index = 0) =>
         reply(
           index,
@@ -1256,5 +1266,25 @@ describe("수신함에서 내가 누른 답", () => {
     expect(view.badge()).toBe(4);
     expect(view.getByText("4 sessions waiting for an answer")).toBeTruthy();
     expect(view.getByText("The request was refused.")).toBeTruthy();
+  });
+
+  test("(c) 답이 가는 동안 스트림이 부른 읽기가 옛 목록을 가져와도, 숨긴 줄은 답할 수 있는 채로 다시 나오지 않는다", async () => {
+    const user = await setupUser();
+    const view = renderFive();
+    const allow = await view.allowFirst();
+    await view.findByText("5 sessions waiting for an answer");
+    await user.click(allow);
+    await view.findByText("4 sessions waiting for an answer");
+    // The server has not taken the answer yet: the reads still list it.
+    await view.readAgain(0);
+    await view.answerReads();
+    await view.findByText("5 sessions waiting for an answer");
+    // Shown again as the read says, but a press sends nothing more.
+    expect(shown(allow)).toBe(true);
+    expect(allow.getAttribute("aria-disabled")).toBe("true");
+    await user.click(allow);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(view.posts()).toBe(1);
+    await view.take(0);
   });
 });

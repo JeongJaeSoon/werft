@@ -196,6 +196,26 @@ describe("the console stream's frames draw into the cache", () => {
     });
   });
 
+  test("a frame is kept for its session under its own scope only", () => {
+    const client = scoped();
+    const other = withQueryScope(
+      createApiClient({ baseUrl: "https://console.test" }),
+      {
+        actor: "user:u-2",
+        workspace: "w-1",
+      },
+    );
+    const queryClient = new QueryClient();
+    const id = randomUUID();
+    applyConsoleChanges(queryClient, client, [answered(id)]);
+    expect(
+      queryClient.getQueryData(queryKeysOf(client).consoleFrame(id)),
+    ).toEqual(answered(id));
+    expect(
+      queryClient.getQueryData(queryKeysOf(other).consoleFrame(id)),
+    ).toBeUndefined();
+  });
+
   test("a session that stopped leaves the home screen's running list", () => {
     const client = scoped();
     const queryClient = new QueryClient();
