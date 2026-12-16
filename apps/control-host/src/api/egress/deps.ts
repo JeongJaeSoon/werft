@@ -73,10 +73,13 @@ export type EgressAuthorizerDeps = {
    * The object store's host as the installation judged it of late
    * (`public`, `private`, `refused` for addresses never reached, or null
    * with no judgment yet or one that could not tell), and the installation's
-   * own hosts without it, null when they cannot all be told. Absent, its
-   * grants go unmarked and the proxy, which keeps no list, refuses them.
+   * own hosts without it, null when they cannot all be told. `hostPort` is
+   * the one `host:port` that judgment and that list are of: a signed URL
+   * anywhere else gets no mark. Absent, its grants go unmarked and the
+   * proxy, which keeps no list, refuses them.
    */
   objectStoreAt?: {
+    hostPort: string;
     network: () => "public" | "private" | "refused" | null;
     deny: () => Promise<readonly string[] | null>;
   };

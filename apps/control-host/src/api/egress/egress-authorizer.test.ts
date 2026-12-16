@@ -32,6 +32,7 @@ import { claimed } from "../../testing/claims.ts";
 import { authorizerError } from "../../testing/listener-refusal.ts";
 import { TEST_OWNER } from "../../testing/releases.ts";
 import { createApiApp } from "../app.ts";
+import { hostPortOf } from "../oidc/provider-http.ts";
 import { registerWorkerRoutes } from "../routes/workers/worker.ts";
 import {
   createEgressAuthorizer,
@@ -1785,6 +1786,8 @@ describe("the object store route's answers", () => {
       endpoint: string,
       network: "public" | "private" | "refused" | null,
       deny: readonly string[] | null = OWN,
+      // The host:port the judgment is of: the signer's own, as wired.
+      hostPort = hostPortOf(new URL(endpoint)),
     ) =>
       createEgressAuthorizer({
         gateway,
@@ -1796,7 +1799,11 @@ describe("the object store route's answers", () => {
           endpoint,
           region: "ap-northeast-1",
         }),
-        objectStoreAt: { network: () => network, deny: async () => deny },
+        objectStoreAt: {
+          hostPort,
+          network: () => network,
+          deny: async () => deny,
+        },
         // Every other private grant is asked again after it connects; the
         // object store's is not, as that list names the object store.
         privateDeny: async () => [...OWN, "seaweedfs"],
@@ -1843,6 +1850,46 @@ describe("the object store route's answers", () => {
         deny: OWN,
         recheck: undefined,
       });
+    });
+
+    // The store's own address is left off its deny list, so the mark opens
+    // whatever container the store's name answers with: at the store's
+    // host:port, and nowhere else on it.
+    test("the mark is for the store's one host:port, and a URL signed for another port or another host of it gets none, private or public", async () => {
+      for (const [endpoint, network, judged] of [
+        ["http://seaweedfs:8333", "private", "seaweedfs:9000"],
+        ["http://seaweedfs:8333", "private", "localstack:8333"],
+        ["http://seaweedfs", "private", "seaweedfs:8333"],
+        ["https://s3.ap-northeast-1.amazonaws.com", "public", "s3:443"],
+        ["https://s3.ap-northeast-1.amazonaws.com:8443", "public", "s3:443"],
+      ] as const) {
+        expect([
+          endpoint,
+          judged,
+          await upstreamOf(marking(endpoint, network, OWN, judged), ROUTES),
+        ]).toEqual([
+          endpoint,
+          judged,
+          {
+            url: endpoint,
+            allow: undefined,
+            deny: undefined,
+            recheck: undefined,
+          },
+        ]);
+      }
+      // The same store judged at the host:port it is signed for is marked,
+      // a default port written or not.
+      for (const [endpoint, judged] of [
+        ["http://seaweedfs:8333", "seaweedfs:8333"],
+        ["http://seaweedfs", "seaweedfs:80"],
+        ["http://SeaweedFS.:8333", "seaweedfs:8333"],
+      ] as const) {
+        expect([
+          endpoint,
+          await upstreamOf(marking(endpoint, "private", OWN, judged), ROUTES),
+        ]).toMatchObject([endpoint, { allow: "private", deny: OWN }]);
+      }
     });
 
     test("a public https store is marked public_https; public plain http and a store judged as never reached are not marked", async () => {

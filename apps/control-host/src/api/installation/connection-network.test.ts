@@ -901,6 +901,14 @@ describe("objectStoreOnBeat", () => {
     expect(asked.length).toBeGreaterThan(1);
     for (const options of asked)
       expect(options).toEqual({ except: "10.0.0.9:8333" });
+    // The one host:port the judgment is of, a default port written out.
+    expect(at.hostPort).toBe("10.0.0.9:8333");
+    expect(
+      objectStoreOnBeat("10.0.0.9", "http://10.0.0.9", async () => []).hostPort,
+    ).toBe("10.0.0.9:80");
+    expect(
+      objectStoreOnBeat("10.0.0.9", undefined, async () => []).hostPort,
+    ).toBe("10.0.0.9:443");
   });
 
   test("a store not judged is judged again every 5 s, a judged one every 30 s, and never two judgments at once", async () => {

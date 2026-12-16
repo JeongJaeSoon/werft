@@ -158,14 +158,13 @@ export function objectStoreOnBeat(
     every: (ms, run) => void setInterval(run, ms).unref(),
   },
 ): {
+  hostPort: string;
   network: () => JudgedNetwork;
   deny: () => Promise<readonly string[] | null>;
 } {
   const deny = (watch?: InstallationHostsWatch) => ask(watch, { except });
-  const at = judgedOnBeat(
-    endpoint ?? `https://${except}`,
-    connectionNetworkCheck(deny),
-  );
+  const judged = endpoint ?? `https://${except}`;
+  const at = judgedOnBeat(judged, connectionNetworkCheck(deny));
   let last = clock.now();
   let judging = false;
   const judge = () => {
@@ -182,7 +181,11 @@ export function objectStoreOnBeat(
     const due = at.network() === null ? UNJUDGED_BEAT_MS : JUDGED_BEAT_MS;
     if (clock.now() - last >= due) judge();
   });
-  return { network: at.network, deny: () => deny() };
+  return {
+    hostPort: hostPortOf(new URL(judged)),
+    network: at.network,
+    deny: () => deny(),
+  };
 }
 
 /**
