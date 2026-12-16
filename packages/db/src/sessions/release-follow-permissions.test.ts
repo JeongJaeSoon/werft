@@ -453,6 +453,43 @@ describe("the caller limit a session started under", () => {
     expect(await serversHeld(scene.sessionId)).toEqual(["wiki"]);
   });
 
+  test("lifted in its denied tools alone, with the servers as they were, is taken again at the next turn", async () => {
+    let rule = "";
+    const scene = await sessionOfWorkspace({
+      before: async (agent) => {
+        await register(agent);
+        rule = await limit(agent, {
+          toolsDeny: ["mcp__other__read", "mcp__other__write"],
+        });
+      },
+    });
+    const started = await held(scene.sessionId);
+    expect(started).toMatchObject({
+      callerLimit: { tools_deny: ["mcp__other__read", "mcp__other__write"] },
+    });
+    expect(started.callerLimitDigest).not.toBeNull();
+    expect(await serversHeld(scene.sessionId)).toEqual(["wiki"]);
+    const { worker } = await claim(scene.sessionId);
+    const turn = await poll(worker);
+    await db
+      .update(schema.agentCallerLimits)
+      .set({ toolsDeny: ["mcp__other__write"] })
+      .where(eq(schema.agentCallerLimits.id, rule));
+    await finish(worker, turn.input?.turn_id ?? "");
+    await scene.send("second input");
+
+    expect(await poll(worker)).toMatchObject(DRAINING);
+    const taken = await held(scene.sessionId);
+    expect(taken).toMatchObject({
+      callerLimit: { tools_deny: ["mcp__other__write"] },
+      unapplied: null,
+      reason: null,
+    });
+    expect(taken.callerLimitDigest).not.toBeNull();
+    expect(taken.callerLimitDigest).not.toBe(started.callerLimitDigest);
+    expect(await serversHeld(scene.sessionId)).toEqual(["wiki"]);
+  });
+
   test("naming the servers its starter may reach, keeps a server registered since out of the next turn, and nothing moves", async () => {
     const scene = await sessionOfWorkspace({
       before: async (agent) => {

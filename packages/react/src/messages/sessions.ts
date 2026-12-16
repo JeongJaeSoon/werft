@@ -245,7 +245,7 @@ export const sessionsKo = {
   "session.release.unapplied.credentialUnbound":
     "새 설정을 적용하지 못함: 자격 증명이 에이전트에 연결되지 않음",
   "session.release.unapplied.callerLimited":
-    "새 설정을 적용하지 못함: 기다리는 메시지를 보낸 사람이 새 설정을 쓸 수 없게 제한됨",
+    "새 설정을 적용하지 못함: 세션을 시작한 사람이나 기다리는 메시지를 보낸 사람의 호출자 제한이 새 설정을 막음",
   "session.release.unapplied.specUnverified":
     "새 설정을 적용하지 못함: 설정을 확인하지 못함",
   "session.release.unapplied.skillsUnresolved":
@@ -732,7 +732,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.release.unapplied.credentialUnbound":
     "New settings not applied: a credential they use is not bound to the agent",
   "session.release.unapplied.callerLimited":
-    "New settings not applied: whoever sent a waiting message may not use them",
+    "New settings not applied: the caller limit of whoever started the session or sent a waiting message blocks them",
   "session.release.unapplied.specUnverified":
     "New settings not applied: they could not be verified",
   "session.release.unapplied.skillsUnresolved":
@@ -1216,7 +1216,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.release.unapplied.credentialUnbound":
     "新しい設定は未適用: 認証情報がエージェントに紐づいていない",
   "session.release.unapplied.callerLimited":
-    "新しい設定は未適用: 待機中のメッセージの送信者が新しい設定を使えないよう制限されている",
+    "新しい設定は未適用: セッションを開始した人または待機中のメッセージの送信者の呼び出し元制限が新しい設定を妨げている",
   "session.release.unapplied.specUnverified":
     "新しい設定は未適用: 設定を確認できなかった",
   "session.release.unapplied.skillsUnresolved":
