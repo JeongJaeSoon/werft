@@ -556,6 +556,102 @@ const settled = (status: Settlement["status"], reason: string | null) =>
 const ANY_EVENT = { type: "model.activity" } as never;
 const NOW = Date.parse("2027-01-15T08:00:00.000Z");
 
+const said = (text: string, parent: string | null = null) =>
+  ({
+    type: "public",
+    event: {
+      event: "assistant",
+      data: { type: "assistant", text, parent_tool_use_id: parent },
+    },
+  }) as never;
+const called = (name: string) =>
+  ({
+    type: "public",
+    event: {
+      event: "assistant",
+      data: { type: "assistant", tool_call: { id: "t1", name, input: {} } },
+    },
+  }) as never;
+const answerEnded = { type: "turn.ended", turn: {} } as never;
+
+/** Each answer is one wakeup firing, then what it says, then its end. */
+function wokenAnswers(
+  notices: WakeupNotices,
+  answers: Array<Array<"person" | ReturnType<typeof said>>>,
+): AgentRun {
+  const times: number[] = [];
+  const run = fakeRun(times);
+  answers.forEach((events, index) => {
+    if (events[0] === "person") {
+      notices.observe(run, ANY_EVENT, true);
+      return;
+    }
+    times.splice(0, times.length, NOW - 100 + index);
+    notices.observe(run, ANY_EVENT, false);
+    times.length = 0;
+    for (const event of events) notices.observe(run, event as never, false);
+    notices.observe(run, answerEnded, false);
+  });
+  // The last answer sets the next wakeup.
+  times.push(NOW + 60_000);
+  notices.observe(run, ANY_EVENT, false);
+  return run;
+}
+
+describe("WakeupNotices woken three times the same", () => {
+  test.each([
+    [
+      "the same words and call",
+      [said("nothing new yet"), called("ScheduleWakeup")],
+      [said("nothing new yet"), called("ScheduleWakeup")],
+    ],
+    // A subagent's words are not the answer's.
+    [
+      "the same words beside a subagent's",
+      [said("a")],
+      [said("a"), said("x", "t9")],
+    ],
+  ] as Array<[string, ReturnType<typeof said>[], ReturnType<typeof said>[]]>)(
+    "three woken answers that read the same (%s) end the stay, and the idle exit says why",
+    (_name, first, second) => {
+      const { notices, published } = noticesAt(NOW);
+      const run = wokenAnswers(notices, [first, second, first]);
+
+      expect(notices.holdsIdle(run, 10)).toBe(false);
+      notices.ended(run, { kind: "idle", reason: "test" });
+      expect(published.at(-1)).toEqual({
+        type: "system",
+        subtype: "wakeup_dropped",
+        reason: "repeated",
+        at: iso(NOW + 60_000),
+      });
+    },
+  );
+
+  test.each([
+    ["two the same and one not", [[said("a")], [said("a")], [said("b")]]],
+    ["two the same", [[said("a")], [said("a")]]],
+    [
+      "a person's turn among them",
+      [[said("a")], [said("a")], ["person"], [said("a")]],
+    ],
+    [
+      "different tool calls",
+      [[called("Bash")], [called("Bash")], [called("Read")]],
+    ],
+  ] as Array<[string, Array<Array<"person" | ReturnType<typeof said>>>]>)(
+    "%s keep the stay",
+    (_name, answers) => {
+      const { notices, published } = noticesAt(NOW);
+      const run = wokenAnswers(notices, answers);
+
+      expect(notices.holdsIdle(run, 10)).toBe(true);
+      notices.ended(run, { kind: "idle", reason: "test" });
+      expect(published.at(-1)).toMatchObject({ reason: "idle_exit" });
+    },
+  );
+});
+
 describe("WakeupNotices", () => {
   test("an idle worker stays for a wakeup until one poll past its time", () => {
     const { notices } = noticesAt(NOW);

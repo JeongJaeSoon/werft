@@ -11,6 +11,14 @@ import {
 import type { EventPublisher } from "./event-publisher.ts";
 import type { Settlement, Stop } from "./worker-host-types.ts";
 
+/**
+ * How many answers a wakeup woke, in a row with no person's turn between,
+ * may come back the same before an idle worker stops staying on for the
+ * next: the number a conversation's chain of woken turns waits for a person
+ * at (`WOKEN_TURN_REARM`).
+ */
+export const WOKEN_ANSWER_SAME_TIMES = 3;
+
 type Notice = "wakeup_set" | "wakeup_fired" | "wakeup_dropped";
 
 /**
@@ -26,6 +34,10 @@ export class WakeupNotices {
   /** The last settled turn was stopped, so the egress refuses the calls after it. */
   private afterStop = false;
   private parked = false;
+  /** What the answer a wakeup woke has said so far, while it runs. */
+  private answer: string[] | undefined;
+  /** Each woken answer since the last person's turn, as it read. */
+  private readonly answers: string[] = [];
 
   constructor(
     private readonly publisher: () => EventPublisher | undefined,
@@ -37,7 +49,11 @@ export class WakeupNotices {
    * is told ahead of the answer it woke. One that went before its time (the
    * engine stopped it or set another) fired nothing and is not told.
    */
-  observe(run: AgentRun, _event: RuntimeEvent, turnOpen: boolean): void {
+  observe(run: AgentRun, event: RuntimeEvent, turnOpen: boolean): void {
+    if (turnOpen) {
+      this.answer = undefined;
+      this.answers.length = 0;
+    }
     const times = pendingWakeupsOf(run);
     const now = this.clock().getTime();
     for (const at of this.seen) {
@@ -45,22 +61,53 @@ export class WakeupNotices {
       if (this.told.has(at)) continue;
       this.told.add(at);
       // Its answer's calls are refused (`egressTurnStopped`): it fires to no end.
-      if (this.afterStop) this.notice("wakeup_dropped", at, "turn_stopped");
-      else this.notice("wakeup_fired", at);
+      if (this.afterStop) {
+        this.notice("wakeup_dropped", at, "turn_stopped");
+      } else {
+        this.notice("wakeup_fired", at);
+        this.answer = [];
+      }
     }
     for (const at of times) {
       if (!this.seen.includes(at)) this.notice("wakeup_set", at);
     }
     this.seen = [...times];
+    if (!turnOpen) this.hear(event);
+  }
+
+  /** Gathers what a woken answer says on the main thread, until it ends. */
+  private hear(event: RuntimeEvent): void {
+    if (this.answer === undefined) return;
+    if (event.type === "turn.ended") {
+      this.answers.push(JSON.stringify(this.answer));
+      this.answer = undefined;
+      return;
+    }
+    if (event.type !== "public" || event.event.event !== "assistant") return;
+    const { parent_tool_use_id, text, tool_call } = event.event.data;
+    if (parent_tool_use_id != null) return;
+    if (text !== undefined) this.answer.push(text);
+    if (tool_call !== undefined) this.answer.push(`tool:${tool_call.name}`);
+  }
+
+  /** The last woken answers came back the same, with no person between. */
+  private repeating(): boolean {
+    const last = this.answers.slice(-WOKEN_ANSWER_SAME_TIMES);
+    return (
+      last.length === WOKEN_ANSWER_SAME_TIMES &&
+      last.every((answer) => answer === last[0])
+    );
   }
 
   /**
    * Whether an idle worker past its idle time stays on for a pending wakeup,
    * which would otherwise go with the engine: until its time, and one poll
    * past it for the engine to begin the answer. A person waiting for the
-   * slot does not wait for it (`stop_background`).
+   * slot does not wait for it (`stop_background`), nor does a run of woken
+   * answers that keep coming back the same: it is ended as idle, not refused.
    */
   holdsIdle(run: AgentRun, pollMs: number): boolean {
+    if (this.repeating()) return false;
     const now = this.clock().getTime();
     return pendingWakeupsOf(run).some((at) => at + pollMs > now);
   }
@@ -82,7 +129,7 @@ export class WakeupNotices {
   ended(run: AgentRun | undefined, stop: Stop | undefined): void {
     if (run === undefined) return;
     if (stop?.kind === "idle") {
-      this.drop(run, "idle_exit");
+      this.drop(run, this.repeating() ? "repeated" : "idle_exit");
     } else if (stop?.kind === "drain") {
       this.drop(run, this.parked ? "parked" : "drained");
     }
