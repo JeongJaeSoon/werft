@@ -3141,6 +3141,62 @@ describe("WorkerGateway", () => {
     ]);
   });
 
+  test("a gateway built without leaseTtlMs hands the store a 30 s lease on both the claim and the heartbeat", async () => {
+    const at = new Date("2026-09-22T00:00:00Z");
+    const asked: { claim: number[]; heartbeat: number[] } = {
+      claim: [],
+      heartbeat: [],
+    };
+    const instance = createWorkerGateway({
+      work: work({
+        claimAtomic: async (input) => {
+          asked.claim.push(input.leaseTtlMs);
+          return {
+            outcome: "claimed",
+            binding: testBinding({
+              sessionId: scope.session_id,
+              leaseExpiresAt: new Date(input.now.getTime() + input.leaseTtlMs),
+              leaseRemainingMs: input.leaseTtlMs,
+            }),
+          };
+        },
+        heartbeatAtomic: async (input) => {
+          asked.heartbeat.push(input.leaseTtlMs);
+          return {
+            outcome: "ok",
+            leaseExpiresAt: new Date(input.now.getTime() + input.leaseTtlMs),
+            leaseRemainingMs: input.leaseTtlMs,
+            authRevision: 0,
+            controlPending: false,
+          };
+        },
+      }),
+      catalog: testCatalog({}),
+      checkpoints: acceptAllCheckpoints,
+      options: {
+        sessionBudget: { costUsd: 1_000, tokens: null },
+        now: () => at,
+      },
+    });
+    const claimed = await instance.bootstrapClaim(
+      { kind: "bootstrap" },
+      {
+        execution_id: "e",
+        execution_generation: 1,
+        credential: { kind: "launch_nonce", nonce: "n" },
+      },
+    );
+    const beat = await instance.heartbeat(BEARER, {
+      ...scope,
+      attempt_state: "running",
+    });
+    expect(asked).toEqual({ claim: [30_000], heartbeat: [30_000] });
+    expect(claimed.lease_remaining_ms).toBe(30_000);
+    expect(claimed.lease_expires_at).toBe("2026-09-22T00:00:30.000Z");
+    expect(beat.lease_remaining_ms).toBe(30_000);
+    expect(beat.lease_expires_at).toBe("2026-09-22T00:00:30.000Z");
+  });
+
   test("a checkpoint store that throws is a retryable 503, a verdict stays a 409", async () => {
     const outage = new Error("S3 answered 503 SlowDown");
     const throwing = createWorkerGateway({
