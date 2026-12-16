@@ -1,0 +1,334 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { randomBytes, randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import { scopesForRole, type UserId } from "@werft-ai/contracts";
+import {
+  type Caller,
+  callerFor,
+  createAuthorizationPolicy,
+  createWorkspaceMcpService,
+  SecretKey,
+  SessionServiceError,
+  WORKSPACE_MCP_WORKSPACE,
+} from "@werft-ai/platform";
+import {
+  FAKE_ISSUER,
+  FAKE_MCP_URL,
+  fakeRemote,
+} from "@werft-ai/platform/testing/workspace-mcp";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { and, eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresMemberStore } from "../../index.ts";
+import type { Database } from "../../queries.ts";
+import * as schema from "../../schema.ts";
+import { receipts, workspaces } from "../../schema.ts";
+import { allowFor } from "../../testing/member-manage-allow.ts";
+import { acting, idOf, person } from "../../testing/people.ts";
+import { createPostgresWorkspaceMcpStore } from "./workspace-mcp.ts";
+
+const fresh = () => randomBytes(18).toString("base64url");
+
+async function refusal(run: Promise<unknown>) {
+  try {
+    await run;
+  } catch (error) {
+    if (error instanceof SessionServiceError) {
+      const details = error.details as { reason_code?: string } | null;
+      return { code: error.code, reason: details?.reason_code };
+    }
+    throw error;
+  }
+  throw new Error("answered normally");
+}
+
+describe("a person's own MCP connections", () => {
+  let client: PGlite;
+  let db: Database;
+  const key = SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY");
+
+  beforeAll(async () => {
+    client = await migratedPGlite();
+    db = drizzle(client, { schema }) as unknown as Database;
+  });
+  afterAll(async () => {
+    await client.close();
+  });
+
+  function setup(accepted: string[] = []) {
+    const remote = fakeRemote({ accepted });
+    const store = createPostgresWorkspaceMcpStore(db, key);
+    const service = createWorkspaceMcpService({
+      authorization: createAuthorizationPolicy(),
+      store,
+      secretStoreOn: true,
+      remote: { http: remote.http, allowsUrl: remote.allowsUrl },
+      serverUrlProblem: () => null,
+      serverNetwork: async () => ({ network: "public" }),
+      redirectUriFor: (id) =>
+        `https://console.example.com/settings/workspace/mcp-servers/${id}/callback`,
+    });
+    return { remote, store, service };
+  }
+
+  async function world() {
+    const ws = randomUUID();
+    await db
+      .insert(workspaces)
+      .values({ id: ws, slug: `ws-${ws.slice(0, 8)}`, name: "ws" });
+    const admin = await person(db, ws, "admin");
+    const member = await person(db, ws, "member");
+    return { ws, admin, member };
+  }
+
+  const keyOf = (ws: string, creator: Caller) =>
+    callerFor(
+      {
+        kind: "api_key",
+        id: randomUUID(),
+        owner_id: ws,
+        workspace_id: ws,
+        scopes: [...scopesForRole("member")],
+      },
+      { kind: "api" },
+      randomUUID(),
+      { creatorId: idOf(creator) },
+    );
+
+  async function signIn(
+    context: ReturnType<typeof setup>,
+    caller: Caller,
+    serverId: string,
+  ) {
+    const started = await context.service.startPersonalOAuth(caller, serverId);
+    const state =
+      new URL(started.authorization_url).searchParams.get("state") ?? "";
+    return context.service.completePersonalOAuth(caller, serverId, {
+      code: "example-code",
+      state,
+      iss: FAKE_ISSUER,
+    });
+  }
+
+  test("a person puts in their own static token; the workspace's connection and others' lists stay as they were", async () => {
+    const { ws, admin, member } = await world();
+    const shared = fresh();
+    const own = fresh();
+    const context = setup([shared, own]);
+    const server = await context.service.create(admin, {
+      name: `tracker-${randomUUID().slice(0, 8)}`,
+      url: FAKE_MCP_URL,
+      auth_kind: "bearer",
+      token: shared,
+    });
+
+    const saved = await context.service.putPersonalBearerToken(
+      member,
+      server.id,
+      { token: own },
+    );
+
+    expect(saved).toMatchObject({
+      server_id: server.id,
+      auth_kind: "bearer",
+      connection: { state: "active" },
+      bearer_last4: own.slice(-4),
+    });
+    expect((await context.service.listPersonal(member)).items).toEqual([saved]);
+    expect(
+      (await context.service.listPersonal(admin)).items.map((item) => [
+        item.connection.state,
+        item.bearer_last4,
+      ]),
+    ).toEqual([["none", null]]);
+    const workspaceView = (await context.service.list(admin)).items[0];
+    expect(workspaceView?.connection.connected_by?.user_id).toBe(idOf(admin));
+    expect(workspaceView?.bearer).toEqual({ last4: shared.slice(-4) });
+    expect(
+      await context.store.credentialOf(ws, server.id, {
+        kind: "user",
+        userId: idOf(member) as UserId,
+      }),
+    ).toEqual({ kind: "bearer", token: own });
+  });
+
+  test("a person signs in with OAuth on the shared callback; it is theirs alone", async () => {
+    const { ws, admin, member } = await world();
+    const context = setup();
+    const server = await context.service.create(admin, {
+      name: `docs-${randomUUID().slice(0, 8)}`,
+      url: FAKE_MCP_URL,
+      auth_kind: "oauth",
+    });
+    const started = await context.service.startPersonalOAuth(member, server.id);
+    expect(
+      new URL(started.authorization_url).searchParams.get("redirect_uri"),
+    ).toBe(
+      `https://console.example.com/settings/workspace/mcp-servers/${server.id}/callback`,
+    );
+    const state =
+      new URL(started.authorization_url).searchParams.get("state") ?? "";
+
+    expect(
+      await refusal(
+        context.service.completeOAuth(admin, server.id, {
+          code: "example-code",
+          state,
+          iss: FAKE_ISSUER,
+        }),
+      ),
+    ).toMatchObject({ reason: "oauth_state_invalid" });
+    const connected = await context.service.completePersonalOAuth(
+      member,
+      server.id,
+      { code: "example-code", state, iss: FAKE_ISSUER },
+    );
+
+    expect(connected).toMatchObject({
+      server_id: server.id,
+      connection: { state: "active", granted_scope: "read:issues" },
+      bearer_last4: null,
+    });
+    expect((await context.service.list(admin)).items[0]?.connection.state).toBe(
+      "none",
+    );
+    expect(
+      await context.store.credentialOf(ws, server.id, WORKSPACE_MCP_WORKSPACE),
+    ).toBe(null);
+    const [receipt] = await db
+      .select({ result: receipts.result })
+      .from(receipts)
+      .where(
+        and(
+          eq(receipts.ownerId, ws),
+          eq(receipts.operation, "connect_workspace_mcp_server"),
+        ),
+      );
+    expect(receipt?.result).toMatchObject({
+      server_id: server.id,
+      subject: `user:${idOf(member)}`,
+    });
+    expect(JSON.stringify(receipt?.result)).not.toContain("fake-");
+  });
+
+  test("another person's sign-in is not finished on mine", async () => {
+    const { admin, member } = await world();
+    const context = setup();
+    const server = await context.service.create(admin, {
+      name: `docs-${randomUUID().slice(0, 8)}`,
+      url: FAKE_MCP_URL,
+      auth_kind: "oauth",
+    });
+    const started = await context.service.startPersonalOAuth(member, server.id);
+    const state =
+      new URL(started.authorization_url).searchParams.get("state") ?? "";
+
+    expect(
+      await refusal(
+        context.service.completePersonalOAuth(admin, server.id, {
+          code: "example-code",
+          state,
+          iss: FAKE_ISSUER,
+        }),
+      ),
+    ).toMatchObject({ reason: "oauth_state_invalid" });
+  });
+
+  test("disconnecting is one's own: an admin's disconnect leaves a member's connection", async () => {
+    const { ws, admin, member } = await world();
+    const context = setup();
+    const server = await context.service.create(admin, {
+      name: `docs-${randomUUID().slice(0, 8)}`,
+      url: FAKE_MCP_URL,
+      auth_kind: "oauth",
+    });
+    await signIn(context, member, server.id);
+
+    const adminCut = await context.service.disconnectPersonal(admin, server.id);
+    expect(adminCut.revoked).toBe(null);
+    expect(
+      (await context.service.listPersonal(member)).items[0]?.connection.state,
+    ).toBe("active");
+
+    const own = await context.service.disconnectPersonal(member, server.id);
+    expect(own.connection.connection.state).toBe("none");
+    expect(own.revoked).toBe(true);
+    expect(context.remote.revoked).toHaveLength(1);
+    expect(
+      await context.store.credentialOf(ws, server.id, {
+        kind: "user",
+        userId: idOf(member) as UserId,
+      }),
+    ).toBe(null);
+  });
+
+  test("an API key neither reads nor writes anyone's own connection", async () => {
+    const { ws, admin, member } = await world();
+    const context = setup();
+    const server = await context.service.create(admin, {
+      name: `docs-${randomUUID().slice(0, 8)}`,
+      url: FAKE_MCP_URL,
+      auth_kind: "oauth",
+    });
+    const memberKey = keyOf(ws, member);
+
+    for (const run of [
+      context.service.listPersonal(memberKey),
+      context.service.putPersonalBearerToken(memberKey, server.id, {
+        token: fresh(),
+      }),
+      context.service.startPersonalOAuth(memberKey, server.id),
+      context.service.disconnectPersonal(memberKey, server.id),
+    ]) {
+      expect(await refusal(run)).toEqual({
+        code: "FORBIDDEN",
+        reason: "web_session_required",
+      });
+    }
+  });
+
+  test("a server that takes no credential is not listed for a person", async () => {
+    const { admin, member } = await world();
+    const context = setup();
+    await context.service.create(admin, {
+      name: `wiki-${randomUUID().slice(0, 8)}`,
+      url: FAKE_MCP_URL,
+      auth_kind: "none",
+    });
+
+    expect((await context.service.listPersonal(member)).items).toEqual([]);
+  });
+
+  test("a person who leaves the workspace loses the connection they put in", async () => {
+    const { ws, admin, member } = await world();
+    const own = fresh();
+    const context = setup([fresh(), own]);
+    const server = await context.service.create(admin, {
+      name: `tracker-${randomUUID().slice(0, 8)}`,
+      url: FAKE_MCP_URL,
+      auth_kind: "bearer",
+      token: fresh(),
+    });
+    await context.service.putPersonalBearerToken(member, server.id, {
+      token: own,
+    });
+
+    const result = await createPostgresMemberStore(db).setAccess({
+      decision: allowFor(acting(admin)),
+      actor: acting(admin),
+      userId: idOf(member),
+      scope: "membership",
+      disabled: true,
+      reason: null,
+      receiptId: randomUUID(),
+    });
+
+    expect(result.outcome).toBe("changed");
+    expect(
+      await context.store.credentialOf(ws, server.id, {
+        kind: "user",
+        userId: idOf(member) as UserId,
+      }),
+    ).toBe(null);
+  });
+});

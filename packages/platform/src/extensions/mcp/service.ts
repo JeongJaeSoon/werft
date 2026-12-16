@@ -3,8 +3,11 @@ import {
   type CompleteWorkspaceMcpOAuthRequest,
   type CreateWorkspaceMcpServerRequest,
   type DeleteWorkspaceMcpServerResponse,
+  type DisconnectPersonalMcpConnectionResponse,
   type DisconnectWorkspaceMcpServerResponse,
   type DiscoverWorkspaceMcpServerResponse,
+  type PersonalMcpConnection,
+  type PersonalMcpConnectionList,
   type PutWorkspaceMcpBearerTokenRequest,
   type PutWorkspaceMcpDefaultInstallRequest,
   type PutWorkspaceMcpDefaultInstallResponse,
@@ -12,6 +15,7 @@ import {
   type PutWorkspaceMcpToolsRequest,
   type PutWorkspaceMcpToolsResponse,
   type StartWorkspaceMcpOAuthResponse,
+  type UserId,
   WORKSPACE_MCP_OAUTH_FLOW_TTL_SECONDS,
   WORKSPACE_MCP_RESERVED_NAMES,
   type WorkspaceMcpServer,
@@ -39,6 +43,7 @@ import {
   type WorkspaceMcpServerNetwork,
   type WorkspaceMcpServerRecord,
   type WorkspaceMcpStore,
+  type WorkspaceMcpSubject,
 } from "../ports/workspace-mcp-store.ts";
 import { createWorkspaceMcpCredentials } from "./credentials.ts";
 import { createWorkspaceMcpNetwork } from "./network.ts";
@@ -62,7 +67,10 @@ import {
   type WorkspaceMcpRemoteDeps,
   WorkspaceMcpRemoteError,
 } from "./remote.ts";
-import { workspaceMcpServerViewOf } from "./server-view.ts";
+import {
+  personalMcpConnectionViewOf,
+  workspaceMcpServerViewOf,
+} from "./server-view.ts";
 
 // Workspace MCP servers: admins
 // register, connect and disconnect them from a console session; any member
@@ -106,6 +114,9 @@ export type WorkspaceMcpServiceDeps = {
   now?: () => Date;
   newId?: () => string;
 };
+
+/** Who writes which connection: an admin the workspace's, a person their own. */
+type Writer = { check: ManagerCheck; subject: WorkspaceMcpSubject };
 
 /** What a call goes with; null for a server that takes no credential. */
 const tokenOf = (credential: WorkspaceMcpCredential): string | null =>
@@ -256,7 +267,34 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
     }
   }
 
-  return {
+  const workspaceWriter = async (caller: Caller): Promise<Writer> => ({
+    check: await manager(caller),
+    subject: WORKSPACE_MCP_WORKSPACE,
+  });
+
+  /**
+   * The signed-in person, for their own connection only: the subject is
+   * always the caller, so no request can name another person's.
+   */
+  async function selfWriter(caller: Caller, writes = true): Promise<Writer> {
+    const userId = caller.actor?.userId;
+    if (consoleUserOf(caller) === null || !userId) {
+      throw consoleSessionRequired(
+        "Your own MCP connections are read and changed from a signed-in console session, not with an API key",
+      );
+    }
+    await requirePermitted(authorization, caller, "workspace.read", {
+      kind: "workspace",
+      id: caller.ownerId,
+    });
+    if (writes && !deps.secretStoreOn) throw SECRET_STORE_OFF();
+    return {
+      check: { principal: caller, actorUserId: userId },
+      subject: { kind: "user", userId: userId as UserId },
+    };
+  }
+
+  const all = {
     credentialFor,
 
     async list(caller: Caller): Promise<WorkspaceMcpServerList> {
@@ -433,11 +471,35 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       return view(result.record);
     },
 
-    async startOAuth(
+    async saveToken(
       caller: Caller,
       serverId: string,
+      body: PutWorkspaceMcpBearerTokenRequest,
+      { check, subject }: Writer,
+    ): Promise<WorkspaceMcpServerRecord> {
+      const result = await store.setBearerToken({
+        ...check,
+        subject,
+        workspaceId: caller.ownerId,
+        serverId,
+        token: body.token,
+      });
+      if (result.outcome === "no_credential") throw NO_CREDENTIAL();
+      if (result.outcome === "not_bearer") {
+        throw refused(
+          "not_bearer",
+          "This server signs in with OAuth, not a static token",
+        );
+      }
+      if (result.outcome !== "saved") throw notDone(result.outcome);
+      return result.record;
+    },
+
+    async startSignIn(
+      caller: Caller,
+      serverId: string,
+      { check, subject }: Writer,
     ): Promise<StartWorkspaceMcpOAuthResponse> {
-      const check = await manager(caller);
       const server = await existing(caller, serverId);
       const pin = oauthOf(server);
       const callback = redirectUri(serverId);
@@ -465,6 +527,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       );
       const result = await store.beginFlow({
         ...check,
+        subject,
         workspaceId: caller.ownerId,
         serverId,
         flowId: newId(),
@@ -488,18 +551,18 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       };
     },
 
-    async completeOAuth(
+    async finishSignIn(
       caller: Caller,
       serverId: string,
       body: CompleteWorkspaceMcpOAuthRequest,
-    ): Promise<WorkspaceMcpServer> {
-      const check = await manager(caller);
+      { check, subject }: Writer,
+    ): Promise<WorkspaceMcpServerRecord> {
       const flowGone = () =>
         refused(
           "oauth_state_invalid",
           "This sign-in is not the one in progress; start it again",
         );
-      const flow = await store.readFlow(caller.ownerId, serverId);
+      const flow = await store.readFlow(caller.ownerId, serverId, subject);
       if (flow === null) throw flowGone();
       const server = await store.get(caller.ownerId, serverId);
       if (server === null) throw flowGone();
@@ -567,6 +630,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       }
       const result = await store.completeFlow({
         ...check,
+        subject,
         workspaceId: caller.ownerId,
         serverId,
         flowId: flow.flowId,
@@ -579,16 +643,17 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
         if (result.outcome === "actor_inactive") throw ACTOR_INACTIVE();
         throw flowGone();
       }
-      return view(await readTools(result.record, check));
+      return result.record;
     },
 
-    async disconnect(
+    async cut(
       caller: Caller,
       serverId: string,
-    ): Promise<DisconnectWorkspaceMcpServerResponse> {
-      const check = await manager(caller);
+      { check, subject }: Writer,
+    ): Promise<{ record: WorkspaceMcpServerRecord; revoked: boolean | null }> {
       const result = await store.disconnect({
         ...check,
+        subject,
         workspaceId: caller.ownerId,
         serverId,
       });
@@ -601,7 +666,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       }
       if (result.outcome !== "disconnected") throw notDone(result.outcome);
       return {
-        server: view(result.record),
+        record: result.record,
         revoked: await revoke(result.revocation, result.record),
       };
     },
@@ -689,6 +754,83 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       if (saved.outcome === "stale") throw CONNECTION_CHANGED();
       if (saved.outcome !== "saved") throw notDone(saved.outcome);
       return view(saved.record);
+    },
+  };
+  // Saving a token, signing in and disconnecting are the same steps for
+  // every subject; only who may take them differs (the Writer), so they are
+  // not called from outside.
+  const { saveToken, startSignIn, finishSignIn, cut, ...service } = all;
+  const personal = personalMcpConnectionViewOf;
+  const takesCredential = (record: WorkspaceMcpServerRecord) =>
+    record.authKind === "oauth" || record.authKind === "bearer";
+
+  return {
+    ...service,
+
+    async startOAuth(
+      caller: Caller,
+      serverId: string,
+    ): Promise<StartWorkspaceMcpOAuthResponse> {
+      return startSignIn(caller, serverId, await workspaceWriter(caller));
+    },
+
+    async completeOAuth(
+      caller: Caller,
+      serverId: string,
+      body: CompleteWorkspaceMcpOAuthRequest,
+    ): Promise<WorkspaceMcpServer> {
+      const writer = await workspaceWriter(caller);
+      const record = await finishSignIn(caller, serverId, body, writer);
+      return view(await readTools(record, writer.check));
+    },
+
+    async disconnect(
+      caller: Caller,
+      serverId: string,
+    ): Promise<DisconnectWorkspaceMcpServerResponse> {
+      const cutOff = await cut(caller, serverId, await workspaceWriter(caller));
+      return { server: view(cutOff.record), revoked: cutOff.revoked };
+    },
+
+    /** The workspace's servers that take a credential, with the caller's own connection. */
+    async listPersonal(caller: Caller): Promise<PersonalMcpConnectionList> {
+      const { subject } = await selfWriter(caller, false);
+      const records = await store.list(caller.ownerId, subject);
+      return { items: records.filter(takesCredential).map(personal) };
+    },
+
+    /** The caller's own static token for a `bearer` server; the server's tools are not read. */
+    async putPersonalBearerToken(
+      caller: Caller,
+      serverId: string,
+      body: PutWorkspaceMcpBearerTokenRequest,
+    ): Promise<PersonalMcpConnection> {
+      const writer = await selfWriter(caller);
+      return personal(await saveToken(caller, serverId, body, writer));
+    },
+
+    async startPersonalOAuth(
+      caller: Caller,
+      serverId: string,
+    ): Promise<StartWorkspaceMcpOAuthResponse> {
+      return startSignIn(caller, serverId, await selfWriter(caller));
+    },
+
+    async completePersonalOAuth(
+      caller: Caller,
+      serverId: string,
+      body: CompleteWorkspaceMcpOAuthRequest,
+    ): Promise<PersonalMcpConnection> {
+      const writer = await selfWriter(caller);
+      return personal(await finishSignIn(caller, serverId, body, writer));
+    },
+
+    async disconnectPersonal(
+      caller: Caller,
+      serverId: string,
+    ): Promise<DisconnectPersonalMcpConnectionResponse> {
+      const cutOff = await cut(caller, serverId, await selfWriter(caller));
+      return { connection: personal(cutOff.record), revoked: cutOff.revoked };
     },
   };
 }

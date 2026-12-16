@@ -1,4 +1,5 @@
 import {
+  type PersonalMcpConnection,
   WORKSPACE_MCP_UNLISTABLE_HINTS,
   type WorkspaceMcpServer,
 } from "@werft-ai/contracts";
@@ -126,4 +127,25 @@ function sessionLeftOutView(
 ): Pick<WorkspaceMcpServer, "session_left_out"> {
   const why = whyNoSessionCarries(server);
   return why === null ? {} : { session_left_out: why };
+}
+
+/** A server read with a person's own connection, as that person sees it. */
+export function personalMcpConnectionViewOf(
+  record: WorkspaceMcpServerRecord,
+): PersonalMcpConnection {
+  const { connection } = record;
+  return {
+    server_id: record.id,
+    name: record.name,
+    url: record.url,
+    auth_kind: record.authKind,
+    connection: {
+      state: connection.state,
+      reauth_reason: connection.reauthReason,
+      connected_at: connection.connectedAt?.toISOString() ?? null,
+      granted_scope: connection.grantedScope,
+      access_expires_at: connection.accessExpiresAt?.toISOString() ?? null,
+    },
+    bearer_last4: record.authKind === "bearer" ? record.bearerLast4 : null,
+  };
 }
