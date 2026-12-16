@@ -35,9 +35,11 @@ isolation_verdict() {
 
 # isolation_verdict_installed: after up.sh. A first install whose workers
 # have a namespace of their own has no Service address to dial yet, and says
-# to upgrade again; any other install or upgrade judges.
+# to upgrade again; any other install or upgrade judges. A first install that
+# failed before its Services were made, run again, is still a first: no
+# earlier revision went through (superseded).
 isolation_verdict_installed() {
-  if [ "$(helm status "$RELEASE" --namespace "$NAMESPACE" -o json | jq -r .version)" = 1 ] &&
+  if [ "$(helm history "$RELEASE" --namespace "$NAMESPACE" -o json | jq '[.[] | select(.status == "superseded")] | length')" = 0 ] &&
     [ "$(kind_worker_namespace)" != "$NAMESPACE" ]; then
     isolation_verdict unproven
     grep -qF "UNPROVEN Not judged yet: this is the first install with a worker namespace of its own. Run helm upgrade once more with the same VERSION to judge." <<<"$isolation_log" ||

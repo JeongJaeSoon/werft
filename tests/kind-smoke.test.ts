@@ -117,7 +117,7 @@ test("netpol.sh finds the proxy beside the headless Service of the same label", 
   fake("bin/kind", ":");
   fake("deploy/kind/up.sh", ":");
   // A first install, its workers in a namespace of their own.
-  fake("bin/helm", `echo '{"version":1}'`);
+  fake("bin/helm", `echo '[{"revision":1,"status":"deployed"}]'`);
   // Two Services answer the label, the second after a reader of one line left.
   fake(
     "bin/kubectl",
