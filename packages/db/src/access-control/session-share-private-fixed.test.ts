@@ -176,14 +176,12 @@ describe("a private session is not widened", () => {
       branch: "main",
       createdByApiKeyId: keyId,
     });
-    await db
-      .insert(sessionShares)
-      .values({
-        sessionId: id,
-        ownerId: ws,
-        workspaceId: ws,
-        scope: "private",
-      });
+    await db.insert(sessionShares).values({
+      sessionId: id,
+      ownerId: ws,
+      workspaceId: ws,
+      scope: "private",
+    });
     const admin = callerFor(
       {
         kind: "user",

@@ -291,10 +291,16 @@ function unreadableReleaseOf(error: ApiError): string | null {
 export function NewSessionButton({
   start,
   audienceLimited,
+  continuing = false,
 }: {
   readonly start: NewSessionStart;
   /** The agent's `audience_limited`; absent from a server before it. */
   readonly audienceLimited: boolean | undefined;
+  /**
+   * Opened from a private session to go on with the team: a new session,
+   * the team's to see unless changed here, and nothing carried over.
+   */
+  readonly continuing?: boolean;
 }) {
   const { releaseId, reason, line } = start;
   const { t, locale } = useI18n();
@@ -308,7 +314,7 @@ export function NewSessionButton({
   // before `session_defaults` reads as the workspace default.
   const remembered = useMe()?.session_defaults?.share_scope ?? "workspace";
   const [picked, setPicked] = useState<NewSessionShareScope | null>(null);
-  const shareScope = picked ?? remembered;
+  const shareScope = picked ?? (continuing ? "workspace" : remembered);
   const [blank, setBlank] = useState(false);
   // The server's limit is UTF-8 bytes, so a character count would not match.
   const tooLong = utf8.encode(message).length > MESSAGE_MAX_BYTES;
@@ -420,8 +426,15 @@ export function NewSessionButton({
       }}
     >
       <DialogTrigger asChild>
-        <ReasonButton className={buttonVariants()} reason={reason}>
-          {t("agent.newSession")}
+        <ReasonButton
+          className={
+            continuing
+              ? buttonVariants({ variant: "link", size: "sm" })
+              : buttonVariants()
+          }
+          reason={reason}
+        >
+          {t(continuing ? "agent.newSession.continue" : "agent.newSession")}
         </ReasonButton>
       </DialogTrigger>
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
@@ -429,7 +442,11 @@ export function NewSessionButton({
           <DialogHeader>
             <DialogTitle>{t("agent.newSession.title")}</DialogTitle>
             <DialogDescription>
-              {t("agent.newSession.description")}
+              {t(
+                continuing
+                  ? "agent.newSession.continueNote"
+                  : "agent.newSession.description",
+              )}
             </DialogDescription>
           </DialogHeader>
           <Field>

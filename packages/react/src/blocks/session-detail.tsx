@@ -130,6 +130,14 @@ export interface SessionDetailProps extends SessionActionProps {
    * way to where the agent's admins are named, for a viewer who may.
    */
   readonly noApproverAction?: (session: SessionDetailData) => ReactNode;
+  /**
+   * Drawn after who sees the session, once that is read: the host's way
+   * for the session's owner to change it.
+   */
+  readonly shareAction?: (
+    session: SessionDetailData,
+    share: SessionShareView,
+  ) => ReactNode;
 }
 
 export type SessionDetailTab = "chat" | "outputs";
@@ -177,6 +185,7 @@ export function SessionDetail({
   timelineExtra,
   notice,
   noApproverAction,
+  shareAction,
   unavailable,
   refusal,
 }: SessionDetailProps) {
@@ -528,6 +537,7 @@ export function SessionDetail({
           shareFailure={shareFailure}
           // A second press joins the read already going, data or not.
           retryShare={() => void share.refetch({ cancelRefetch: false })}
+          shareAction={shareAction}
         />
         <SessionProgress
           session={detail}
@@ -719,11 +729,13 @@ function SessionMeta({
   share,
   shareFailure,
   retryShare,
+  shareAction,
 }: {
   readonly session: SessionDetailData;
   readonly share: SessionShareView | undefined;
   readonly shareFailure: unknown;
   readonly retryShare: () => void;
+  readonly shareAction: SessionDetailProps["shareAction"];
 }) {
   const { t, locale } = useBlockText();
   const [copied, setCopied] = useState(false);
@@ -803,6 +815,9 @@ function SessionMeta({
         failure={shareFailure}
         onRetry={retryShare}
       />
+      {share && !shareFailure && shareAction
+        ? shareAction(session, share)
+        : null}
     </p>
   );
 }

@@ -59,6 +59,7 @@ import { useAgentStopOnSession } from "./session-agent-stop.tsx";
 import { SessionGitHubWork } from "./session-github-work.tsx";
 import { SessionOutputsPanel } from "./session-outputs.tsx";
 import { SessionsOverview } from "./session-overview.tsx";
+import { SessionShareAction } from "./session-share-change.tsx";
 import { SessionTakeover } from "./session-takeover.tsx";
 import { SessionTaskClosing } from "./session-task.tsx";
 import { SessionWorkspaceRetention } from "./session-workspace.tsx";
@@ -705,6 +706,9 @@ export function SessionDetailScreen() {
               onDone={() => setTakenOver(id)}
             />
           </>
+        )}
+        shareAction={(session, share) => (
+          <SessionShareAction session={session} share={share} />
         )}
         noApproverAction={(session) =>
           session.agent ? (
