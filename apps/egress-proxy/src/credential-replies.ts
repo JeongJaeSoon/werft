@@ -5,11 +5,18 @@ import {
   BUILTIN_RETRY_AFTER_SECONDS,
   TURN_STOPPED,
   UNDECIDED_RETRY_AFTER_SECONDS,
+  UPSTREAM_UNREACHED_HEADER,
 } from "./credential-constants.ts";
 import type { ProxyLogger } from "./logger.ts";
 import { undecidedMessage } from "./provider-line-hold.ts";
 import type { EgressPurpose } from "./purposes.ts";
 import { BodyTooLargeError } from "./request-bodies.ts";
+
+/** Marks an answer given because the upstream was never reached. */
+export function unreached(answer: Response): Response {
+  answer.headers.set(UPSTREAM_UNREACHED_HEADER, "1");
+  return answer;
+}
 
 /** The answers the credential routes give in place of an upstream's. */
 export function createCredentialReplies({ logger }: { logger: ProxyLogger }) {

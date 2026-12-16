@@ -64,7 +64,7 @@ import {
 } from "./credential-headers.ts";
 import { createPackageReads } from "./credential-package-reads.ts";
 import { createRedirects } from "./credential-redirects.ts";
-import { createCredentialReplies } from "./credential-replies.ts";
+import { createCredentialReplies, unreached } from "./credential-replies.ts";
 import {
   type CredentialRoute,
   isPushAdvertisement,
@@ -1040,7 +1040,7 @@ export function startCredentialProxy(
         ...fields,
         error: messageOf(error),
       });
-      return reply(502, "upstream connection failed", route.purpose);
+      return unreached(reply(502, "upstream connection failed", route.purpose));
     }
     const firstHeaderMs = Math.round(performance.now() - sentAt);
     if (grant.providerLine !== undefined) {

@@ -10,6 +10,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { connect, createServer, type Socket } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
+import { UPSTREAM_UNREACHED_HEADER as STORAGE_UNREACHED_HEADER } from "@werft-ai/storage";
 import { egressProxyConfigFromEnv } from "./config.ts";
 import {
   type Authorized,
@@ -36,6 +37,7 @@ import {
   upstreamPolicy,
   upstreamRequestHeaders,
 } from "./credential.ts";
+import { UPSTREAM_UNREACHED_HEADER } from "./credential-constants.ts";
 import { createProxyLogger } from "./logger.ts";
 import { classifyAddress, type EgressPolicy } from "./policy.ts";
 import { decidedWithin } from "./provider-line-hold.ts";
@@ -951,6 +953,13 @@ describe("secretGuard", () => {
 
   test("does not look for values too short to tell from chance", async () => {
     expect((await through(["pass word"], ["pass"])).broken).toBe(false);
+  });
+});
+
+describe("UPSTREAM_UNREACHED_HEADER", () => {
+  test("is the name the worker's object store client reads", () => {
+    expect(UPSTREAM_UNREACHED_HEADER).toBe(STORAGE_UNREACHED_HEADER);
+    expect(UPSTREAM_UNREACHED_HEADER).toBe("x-werft-upstream-unreached");
   });
 });
 
@@ -4024,6 +4033,110 @@ describe("startCredentialProxy", () => {
     });
     expect((await messages(server.port)).status).toBe(403);
     expect(up.seen).toEqual([]);
+  });
+
+  describe("the mark on an answer the proxy gave because the store was never reached", () => {
+    const storeAt = (port: number) => (body: { token: string }) =>
+      body.token === WORKER_TOKEN
+        ? Response.json({
+            session_id: "sess-1",
+            attempt_id: "att-1",
+            upstream: {
+              url: `http://upstream.test:${port}`,
+              headers: [],
+              target: "/bucket/key",
+            },
+          })
+        : new Response("unknown", { status: 401 });
+    const objectGet = (port: number) =>
+      fetch(`http://127.0.0.1:${port}/object-store/bucket/key`, {
+        headers: {
+          authorization: `AWS4-HMAC-SHA256 Credential=${WORKER_TOKEN}/20261008/auto/s3/aws4_request, SignedHeaders=host, Signature=0`,
+        },
+      });
+    // Raw, so a header name reaches the proxy spelled as written here.
+    async function rawStore(head: string): Promise<number> {
+      const raw = createServer((socket) => {
+        socket.once("data", () =>
+          socket.end(
+            `${head}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n`,
+          ),
+        );
+      });
+      await new Promise<void>((resolve) => raw.listen(0, "127.0.0.1", resolve));
+      servers.push({ stop: () => raw.close() });
+      return (raw.address() as { port: number }).port;
+    }
+
+    test("a store that refuses the connection: 502 in the S3 shape, marked", async () => {
+      const auth = authorizer(storeAt(REFUSING_PORT));
+      const server = proxy(auth.url, REFUSING_PORT);
+      const response = await objectGet(server.port);
+      expect(response.status).toBe(502);
+      expect(response.headers.get("x-werft-upstream-unreached")).toBe("1");
+      expect(await response.text()).toContain(
+        "<Message>upstream connection failed</Message>",
+      );
+    });
+
+    test("a store whose name does not resolve: 502, marked", async () => {
+      const up = upstream(() => new Response("ok"));
+      const auth = authorizer(storeAt(up.port));
+      const server = proxy(auth.url, up.port, { resolve: async () => [] });
+      const response = await objectGet(server.port);
+      expect(response.status).toBe(502);
+      expect(response.headers.get("x-werft-upstream-unreached")).toBe("1");
+      expect(await response.text()).toContain(
+        "<Message>host does not resolve</Message>",
+      );
+      expect(up.seen).toEqual([]);
+    });
+
+    test("a 502 the store sent itself goes through unmarked", async () => {
+      const up = upstream(
+        () =>
+          new Response("<Error><Code>BadGateway</Code></Error>", {
+            status: 502,
+          }),
+      );
+      const auth = authorizer(storeAt(up.port));
+      const server = proxy(auth.url, up.port);
+      const response = await objectGet(server.port);
+      expect(response.status).toBe(502);
+      expect(response.headers.get("x-werft-upstream-unreached")).toBeNull();
+      expect(await response.text()).toBe(
+        "<Error><Code>BadGateway</Code></Error>",
+      );
+    });
+
+    test("the mark a store sends is dropped, however it is spelled", async () => {
+      const relayed: Array<[number, string | null]> = [];
+      for (const status of ["502 Bad Gateway", "200 OK"]) {
+        for (const name of [
+          "x-werft-upstream-unreached",
+          "X-Werft-Upstream-Unreached",
+          "X-WERFT-UPSTREAM-UNREACHED",
+        ]) {
+          const port = await rawStore(`HTTP/1.1 ${status}\r\n${name}: 1`);
+          const auth = authorizer(storeAt(port));
+          const server = proxy(auth.url, port);
+          const response = await objectGet(server.port);
+          await response.text();
+          relayed.push([
+            response.status,
+            response.headers.get("x-werft-upstream-unreached"),
+          ]);
+        }
+      }
+      expect(relayed).toEqual([
+        [502, null],
+        [502, null],
+        [502, null],
+        [200, null],
+        [200, null],
+        [200, null],
+      ]);
+    });
   });
 
   test("an allowlisted upstream that does not resolve gets 502, not 403", async () => {

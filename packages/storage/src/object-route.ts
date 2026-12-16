@@ -413,6 +413,14 @@ export function createObjectRouteSigner(
 const ROUTE_SIGNING_KEY = "object-store-route";
 
 /**
+ * Set by the route on an answer it gave because the store was never reached
+ * (no connection, no address), and dropped from every answer the store sent.
+ * The egress proxy keeps its own copy of the name; a test in its
+ * credential.test.ts fails when the two differ.
+ */
+export const UPSTREAM_UNREACHED_HEADER = "x-werft-upstream-unreached";
+
+/**
  * The worker's side of the route: an ordinary S3 client whose endpoint is
  * the route and whose access key id is the claim's egress token, so the SDK
  * builds every request exactly as it would for S3. Plain http on the
