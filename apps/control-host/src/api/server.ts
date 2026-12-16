@@ -260,12 +260,7 @@ import {
 } from "./address-reports.ts";
 import { agentSettingRoutes } from "./agent-setting-routes.ts";
 import { ambiguousPathGuard } from "./ambiguous-path.ts";
-import {
-  countingAnswers,
-  createEgressAuthorizerRefusals,
-  createSlackEventResponses,
-  serveApiMetrics,
-} from "./api-metrics.ts";
+import { apiCounters, countingFront, serveApiMetrics } from "./api-metrics.ts";
 import {
   API_READINESS_REQUIRED_ENV,
   ApiSettingsError,
@@ -2093,83 +2088,80 @@ const workers = createWorkerGateway({
 });
 // Shared by every listener below, so the count is the process's.
 const ambiguousPaths = ambiguousPathGuard(logger);
-const authorizerRefusals = createEgressAuthorizerRefusals(logger);
+const counters = apiCounters(logger);
 const authorizerListener =
   egressAuthorizer === null
     ? undefined
     : Bun.serve({
         hostname: egressAuthorizer.hostname,
         port: egressAuthorizer.port,
-        fetch: countingAnswers(
-          authorizerRefusals,
-          ambiguousPaths.front(
-            "egress-authorizer",
-            routePackageHolds(
-              createPackageHoldHandler({
-                record: (report) => recordPackageHold(db, report),
+        fetch: countingFront(ambiguousPaths, counters.authorizerRefusals)(
+          "egress-authorizer",
+          routePackageHolds(
+            createPackageHoldHandler({
+              record: (report) => recordPackageHold(db, report),
+              logger,
+              token: egressAuthorizer.token,
+            }),
+            routeEgressReports(
+              {
+                db,
                 logger,
+                installationHosts: () => installationHosts(),
+                listed: workspaceMcpHosts,
                 token: egressAuthorizer.token,
-              }),
-              routeEgressReports(
-                {
-                  db,
-                  logger,
-                  installationHosts: () => installationHosts(),
-                  listed: workspaceMcpHosts,
-                  token: egressAuthorizer.token,
-                },
-                routeComponentAddresses(
-                  createComponentAddressHandler({
-                    // Always a proxy's row: the bearer is the proxy's alone.
-                    record: (report) =>
-                      reportComponentAddresses(addressDb, {
-                        component: "egress-proxy",
-                        ...report,
-                      }),
-                    logger,
-                    token: egressAuthorizer.token,
-                  }),
-                  createEgressAuthorizer({
-                    gateway: workers,
-                    logger,
-                    storagePressure,
-                    // Asked before a proxy writes to a private upstream.
-                    privateDeny: () => installationHosts(),
-                    packagesRedirectHosts: () =>
-                      installationConfig.get("packages_redirect_hosts"),
-                    ...wireEgressLedgers({
-                      db,
-                      logger,
-                      sessionBudget: installationConfig.sessionBudget,
+              },
+              routeComponentAddresses(
+                createComponentAddressHandler({
+                  // Always a proxy's row: the bearer is the proxy's alone.
+                  record: (report) =>
+                    reportComponentAddresses(addressDb, {
+                      component: "egress-proxy",
+                      ...report,
                     }),
-                    ...(githubMcpGrantKey === null
-                      ? {}
-                      : {
-                          githubMcp: {
-                            handle: githubMcp,
-                            grantKey: githubMcpGrantKey,
-                          },
-                        }),
-                    ...(werftMcpGrantKey === null
-                      ? {}
-                      : {
-                          werftMcp: {
-                            handle: werftMcp,
-                            grantKey: werftMcpGrantKey,
-                          },
-                        }),
-                    ...(checkpointStorage === "disabled"
-                      ? {}
-                      : {
-                          objectStore:
-                            checkpointObjectRouteSigner(checkpointStorage),
-                          ...(objectStoreAt === undefined
-                            ? {}
-                            : { objectStoreAt }),
-                        }),
-                    token: egressAuthorizer.token,
+                  logger,
+                  token: egressAuthorizer.token,
+                }),
+                createEgressAuthorizer({
+                  gateway: workers,
+                  logger,
+                  storagePressure,
+                  // Asked before a proxy writes to a private upstream.
+                  privateDeny: () => installationHosts(),
+                  packagesRedirectHosts: () =>
+                    installationConfig.get("packages_redirect_hosts"),
+                  ...wireEgressLedgers({
+                    db,
+                    logger,
+                    sessionBudget: installationConfig.sessionBudget,
                   }),
-                ),
+                  ...(githubMcpGrantKey === null
+                    ? {}
+                    : {
+                        githubMcp: {
+                          handle: githubMcp,
+                          grantKey: githubMcpGrantKey,
+                        },
+                      }),
+                  ...(werftMcpGrantKey === null
+                    ? {}
+                    : {
+                        werftMcp: {
+                          handle: werftMcp,
+                          grantKey: werftMcpGrantKey,
+                        },
+                      }),
+                  ...(checkpointStorage === "disabled"
+                    ? {}
+                    : {
+                        objectStore:
+                          checkpointObjectRouteSigner(checkpointStorage),
+                        ...(objectStoreAt === undefined
+                          ? {}
+                          : { objectStoreAt }),
+                      }),
+                  token: egressAuthorizer.token,
+                }),
               ),
             ),
           ),
@@ -2247,7 +2239,6 @@ const slackPresses = wireSlackPresses({
   logger,
 });
 const probePool = createProbePool(databaseUrl, logger);
-const slackEventResponses = createSlackEventResponses();
 const listener = { logger, tracer, storagePressure };
 const stream = consoleRoutes({ db, authorization, notifier, logger, shutdown });
 const app = createApiApp({
@@ -2256,7 +2247,7 @@ const app = createApiApp({
   identity,
   authorization,
   skillUploads: skills !== undefined,
-  slackEventResponses,
+  slackEventResponses: counters.slackEventResponses,
   registerPublicRoutes: (router) => {
     registerPublicAuthRoutes(router, auth);
     registerSlackEventRoutes(router, { events: slackEvents, logger });
@@ -2508,13 +2499,7 @@ const internalServer = serveApiApp(internalApp, {
 logger.info("Internal API listening", { port: internalServer.port });
 
 // Off unless METRICS_PORT is set; never on the public or /internal port.
-const metricsServer = serveApiMetrics(
-  process.env,
-  {
-    render: () => slackEventResponses.render() + authorizerRefusals.render(),
-  },
-  logger,
-);
+const metricsServer = serveApiMetrics(process.env, counters, logger);
 if (metricsServer !== undefined) {
   logger.info("API metrics listening", { port: metricsServer.port });
 }

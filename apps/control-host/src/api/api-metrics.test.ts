@@ -6,7 +6,9 @@ import type { SlackEventsService } from "@werft-ai/chat-slack";
 import { createLogger } from "@werft-ai/observability";
 import { ambiguousPathGuard } from "./ambiguous-path.ts";
 import {
+  apiCounters,
   countingAnswers,
+  countingFront,
   createEgressAuthorizerRefusals,
   createSlackEventResponses,
   EGRESS_AUTHORIZER_REFUSALS_METRIC,
@@ -177,6 +179,31 @@ describe("the egress authorizer listener's refusals", () => {
       [EGRESS_AUTHORIZER_REFUSED_EVENT, 409],
       [EGRESS_AUTHORIZER_REFUSED_EVENT, 401],
     ]);
+  });
+
+  test("the guarded listener counts what the handler behind the guard answers, and /metrics serves both counters", async () => {
+    const counters = apiCounters(logger);
+    const listener = countingFront(
+      ambiguousPathGuard({ warn: () => undefined }),
+      counters.authorizerRefusals,
+    )("egress-authorizer", async () => new Response(null, { status: 409 }));
+    const answer = await listener(new Request("http://authorizer.internal/x"));
+    expect(answer.status).toBe(409);
+    counters.slackEventResponses.count(429);
+    const server = serveApiMetrics(
+      { METRICS_PORT: "0" },
+      counters,
+      logger,
+      "127.0.0.1",
+    );
+    if (server === undefined) throw new Error("no metrics listener");
+    servers.push(server);
+    const text = await (
+      await fetch(`http://127.0.0.1:${server.port}/metrics`)
+    ).text();
+    expect(refusals(text, "409")).toBe("1");
+    expect(refusals(text, "401")).toBe("0");
+    expect(sample(text, "429")).toBe("1");
   });
 });
 

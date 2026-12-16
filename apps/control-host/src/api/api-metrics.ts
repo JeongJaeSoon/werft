@@ -4,6 +4,7 @@
 import type { StructuredLogger } from "@werft-ai/observability";
 import { METRIC_PREFIX } from "../metrics/families.ts";
 import { metricsHandler, metricsPortFromEnv } from "../metrics/server.ts";
+import type { AmbiguousPathGuard } from "./ambiguous-path.ts";
 
 /** The codes the route answers; any other status is counted as `other`. */
 export const SLACK_EVENT_RESPONSE_CODES = [
@@ -107,6 +108,26 @@ export function countingAnswers<Rest extends unknown[]>(
     const response = await fetch(request, ...rest);
     counter.count(response.status);
     return response;
+  };
+}
+
+/** `guard.front`, with the status of every answer counted after it. */
+export function countingFront(
+  guard: Pick<AmbiguousPathGuard, "front">,
+  counter: Pick<SlackEventResponses, "count">,
+): AmbiguousPathGuard["front"] {
+  return (listener, fetch) =>
+    countingAnswers(counter, guard.front(listener, fetch));
+}
+
+/** The counters only this api process holds, served together on /metrics. */
+export function apiCounters(logger: Pick<StructuredLogger, "info">) {
+  const slackEventResponses = createSlackEventResponses();
+  const authorizerRefusals = createEgressAuthorizerRefusals(logger);
+  return {
+    slackEventResponses,
+    authorizerRefusals,
+    render: () => slackEventResponses.render() + authorizerRefusals.render(),
   };
 }
 
