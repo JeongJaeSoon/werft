@@ -488,6 +488,14 @@ export const sessions = pgTable(
     index("sessions_owner_in_flight_idx")
       .on(table.ownerId, table.createdAt, table.id)
       .where(sql`${table.status} IN ('running', 'needs_input')`),
+    // A workspace's sessions paused on a person's answer: where the inbox
+    // finds a request held past its expiry, which no longer reads as
+    // unresolved, without reading every request ever asked.
+    index("sessions_owner_awaiting_input_idx")
+      .on(table.ownerId)
+      .where(
+        sql`${table.admissionState} = 'paused' AND ${table.pauseReason} = 'awaiting_input'`,
+      ),
     // The reconciler's sweep for waits that ended with no write.
     index("sessions_input_announced_idx")
       .on(table.id)
