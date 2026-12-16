@@ -151,11 +151,11 @@ export type BaseImage = { bun: string; digest: string };
 /** The upstream Git LFS release the worker Dockerfile builds from source. */
 export const GIT_LFS_VERSION = "3.8.1";
 /** The golang.org/x/net that build moves Git LFS to. */
-export const GIT_LFS_X_NET = "0.62.0";
+export const GIT_LFS_X_NET = "0.64.0";
 /** The github.com/klauspost/compress that build moves Git LFS to. */
 export const GIT_LFS_COMPRESS = "1.20.2";
 /** The Go toolchain that build uses. */
-export const GIT_LFS_GO = "1.27.4";
+export const GIT_LFS_GO = "1.27.5";
 /** The upstream GitHub CLI release binary the worker Dockerfile installs. */
 export const GH_VERSION = "2.103.3";
 /** The upstream gitleaks release the control-host Dockerfile builds from source. */
@@ -166,7 +166,7 @@ export const GITLEAKS_COMPRESS = "1.20.2";
 export const GITLEAKS_X_TEXT = "0.39.0";
 export const GITLEAKS_XZ = "0.5.15";
 /** The Go that builds gitleaks: the git-lfs one, same pins. */
-export const GITLEAKS_GO = "1.27.4";
+export const GITLEAKS_GO = "1.27.5";
 
 /** The `oven/bun:<version>@<digest>` every app Dockerfile builds on. */
 export function baseImageOf(dockerfile: string): BaseImage {
