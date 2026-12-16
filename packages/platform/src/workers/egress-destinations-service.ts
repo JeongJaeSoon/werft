@@ -411,10 +411,14 @@ export function createEgressDestinationService(
       }
       throw REFUSED[rule.refused]();
     }
-    return {
-      host: rule.host,
-      network: await judged(rule.host, port, acknowledgedPrivate),
-    };
+    // The name is resolved again for the network judgment, and the answer
+    // may differ from the one the refusal above read (a lookup that failed or
+    // answered public). Only an address literal is kept as private, so a
+    // name the network judgment finds private is refused, acknowledged or not.
+    const named = isIP(rule.host) === 0;
+    const network = await judged(rule.host, port, acknowledgedPrivate || named);
+    if (named && network === "private") throw REFUSED.resolves_to_private();
+    return { host: rule.host, network };
   }
 
   return {

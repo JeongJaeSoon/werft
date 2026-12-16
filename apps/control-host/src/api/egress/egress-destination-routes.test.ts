@@ -77,9 +77,24 @@ const NAMES: Record<string, string[]> = {
   "registry.npmjs.org": ["104.16.0.35"],
 };
 
+/**
+ * A name that answers by how often it was asked, the last answer from then
+ * on; an Error is a lookup that fails. Reset before each test.
+ */
+let sequences: Record<string, (string[] | Error)[]> = {};
+const asked: Record<string, number> = {};
+
 /** A name from the table; an IP address answers itself, as the resolver does. */
 const lookup = async (host: string) => {
-  const answer = isIP(host) === 0 ? NAMES[host] : [host];
+  const sequence = sequences[host];
+  let scripted: string[] | Error | undefined;
+  if (sequence !== undefined) {
+    const nth = asked[host] ?? 0;
+    asked[host] = nth + 1;
+    scripted = sequence[Math.min(nth, sequence.length - 1)];
+    if (scripted instanceof Error) throw scripted;
+  }
+  const answer = scripted ?? (isIP(host) === 0 ? NAMES[host] : [host]);
   if (answer === undefined) throw new Error("ENOTFOUND");
   return answer.map((address) => ({
     address,
@@ -179,6 +194,8 @@ async function rowCount(): Promise<number> {
 }
 
 beforeEach(async () => {
+  sequences = {};
+  for (const host of Object.keys(asked)) delete asked[host];
   pool = await migratedPGlite();
   db = drizzle(pool, { schema }) as unknown as schema.Database;
   ws.a = crypto.randomUUID();
@@ -422,6 +439,52 @@ describe("addresses on the internal network", () => {
     });
     expect(destination).toMatchObject({
       host: "cdn-alias.example",
+      network: "public",
+    });
+  });
+
+  // The refusal and the network judgment each resolve the name; an answer
+  // that changes between them must not save a private row under a name.
+  test("[보안] a name public at the refusal and private at the network judgment is refused (resolves_to_private), acknowledged or not; nothing is saved", async () => {
+    sequences["flip.corp"] = [["93.184.216.34"], ["10.0.3.15"]];
+    for (const acknowledge_private of [false, true]) {
+      asked["flip.corp"] = 0;
+      expect(
+        await refusal(
+          service.add(admin(), {
+            host: "flip.corp",
+            port: 5432,
+            acknowledge_private,
+          }),
+        ),
+      ).toEqual({ code: "BAD_REQUEST", reason: "resolves_to_private" });
+      expect(asked["flip.corp"]).toBe(2);
+    }
+    expect(await rowCount()).toBe(0);
+  });
+
+  test("[보안] a name whose first lookup failed and whose second is private is refused (resolves_to_private); nothing is saved", async () => {
+    sequences["late.corp"] = [new Error("ETIMEDOUT"), ["10.0.3.15"]];
+    expect(
+      await refusal(
+        service.add(admin(), {
+          host: "late.corp",
+          port: 5432,
+          acknowledge_private: true,
+        }),
+      ),
+    ).toEqual({ code: "BAD_REQUEST", reason: "resolves_to_private" });
+    expect(asked["late.corp"]).toBe(2);
+    expect(await rowCount()).toBe(0);
+  });
+
+  test("a name public at both lookups is kept as public", async () => {
+    sequences["steady.example"] = [["93.184.216.34"], ["93.184.216.35"]];
+    const { destination } = await service.add(admin(), {
+      host: "steady.example",
+    });
+    expect(destination).toMatchObject({
+      host: "steady.example",
       network: "public",
     });
   });
@@ -1534,6 +1597,37 @@ describe("carrying the installation's EGRESS_PRIVATE_ALLOWLIST at the API's star
         collectorHost: null,
       }),
     ).toEqual([{ host: "files.corp:5432", reason: "resolves_to_private" }]);
+  });
+
+  test("[보안] a name that resolves to different private addresses at each lookup is still carried, and warned of; the console would refuse it as new", async () => {
+    sequences["flip.corp"] = [["10.0.3.30"], ["10.0.3.31"]];
+    const { notes } = await carried({
+      EGRESS_PRIVATE_ALLOWLIST: "flip.corp:5432",
+    });
+    expect(asked["flip.corp"]).toBeGreaterThanOrEqual(2);
+    expect((await privateRows()).map((row) => row.host)).toEqual([
+      "flip.corp",
+      "flip.corp",
+    ]);
+    expect(notes).toEqual([
+      "EGRESS_PRIVATE_ALLOWLIST was carried into the allowed addresses of 2 workspaces (2 added) as private ones and is no longer read; remove it",
+    ]);
+    expect(
+      await savedAddressRefusals(db, {
+        listed: null,
+        resolve: deps.resolve,
+        collectorHost: null,
+      }),
+    ).toEqual([{ host: "flip.corp:5432", reason: "resolves_to_private" }]);
+    expect(
+      await refusal(
+        service.add(admin(), {
+          host: "flip.corp",
+          port: 5433,
+          acknowledge_private: true,
+        }),
+      ),
+    ).toEqual({ code: "BAD_REQUEST", reason: "resolves_to_private" });
   });
 
   test("[보안] that endpoint's address written IPv4-mapped or NAT64 is refused by the console and carried into no workspace (credential_route_host); another IPv6 address is not", async () => {

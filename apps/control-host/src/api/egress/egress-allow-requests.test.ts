@@ -581,8 +581,30 @@ describe("deciding a request", () => {
     expect(await rows()).toEqual([]);
   });
 
-  test("[보안] an address on the internal network is allowed only once acknowledged", async () => {
+  test("[보안] a name that the network judgment finds private is refused (resolves_to_private), acknowledged or not, and the request stays open", async () => {
     const { request } = await ask(agentAdmin(), agentsOf.a1);
+    judgment.network = "private";
+    for (const acknowledge_private of [false, true]) {
+      expect(
+        await refusal(
+          requests.decide(admin(), request.id, {
+            ...allowAll,
+            acknowledge_private,
+          }),
+        ),
+      ).toEqual({ code: "BAD_REQUEST", reason: "resolves_to_private" });
+    }
+    expect(await states()).toEqual([{ workspace_id: ws.a, state: "open" }]);
+    expect(await rows()).toEqual([]);
+  });
+
+  test("[보안] an IP address on the internal network is allowed only once acknowledged", async () => {
+    const { rows: releases } = await pool.query<{ id: string }>(
+      "SELECT id FROM agent_releases WHERE agent_id = $1",
+      [agentsOf.a1],
+    );
+    await refused(ws.a, releases[0]?.id ?? "", [["10.0.3.15", 5432, 4]]);
+    const { request } = await ask(agentAdmin(), agentsOf.a1, "10.0.3.15", 5432);
     judgment.network = "private";
     expect(
       await refusal(requests.decide(admin(), request.id, allowAll)),
