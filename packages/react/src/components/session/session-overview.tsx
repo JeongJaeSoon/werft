@@ -178,7 +178,7 @@ export interface SessionOverviewRowProps {
    */
   readonly statusDetail?: ReactNode;
   /** After the status like the detail, but kept on a phone's row too. */
-  readonly statusNote?: string;
+  readonly statusNote?: string | undefined;
   /** At the row's end, raised above its opener: a command on the session. */
   readonly trailing?: ReactNode;
   readonly locale?: TimestampLocale | undefined;

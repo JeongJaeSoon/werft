@@ -352,7 +352,9 @@ describe("retry_restore after a terminate", () => {
         restoreFailureCount: RESTORE_FAILURE_LIMIT,
         ...(adminReason === undefined
           ? {}
-          : { adminStop: { at: new Date().toISOString(), reason: adminReason } }),
+          : {
+              adminStop: { at: new Date().toISOString(), reason: adminReason },
+            }),
       })
       .where(eq(sessions.id, session.sessionId));
     return session;
