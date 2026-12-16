@@ -1477,15 +1477,18 @@ integration("a seat handover on PostgreSQL", () => {
     try {
       const s = stage(opened);
       const worker = await s.background();
+      // Not asked yet: an asked launch row matches no ask's lock at all, so
+      // only this one's ask can be seen waiting for its row.
+      const unasked = await s.background();
       expect(await s.ask(worker)).toBe("requested");
-      // Another transaction holds the launch row, as a pass that confirms
-      // the execution gone would.
+      // Another transaction holds both launch rows, as a pass that confirms
+      // the executions gone would.
       const holder = await opened.pool.connect();
       try {
         await holder.query("BEGIN");
         await holder.query(
-          "SELECT 1 FROM worker_launches WHERE execution_id = $1 FOR UPDATE",
-          [worker.executionId],
+          "SELECT 1 FROM worker_launches WHERE execution_id IN ($1, $2) FOR UPDATE",
+          [worker.executionId, unasked.executionId],
         );
 
         const answer = await s.poll(worker);
@@ -1494,19 +1497,19 @@ integration("a seat handover on PostgreSQL", () => {
         expect(answer.input).toBeNull();
         expect(answer.stop_background).toBeUndefined();
         expect(await rowLockWaiters(opened.pool)).toBe(0);
-        // A second ask waits for the launch row first, holding no session.
-        const other = s.ask(worker);
+        // An ask waits for the launch row first, holding no session.
+        const other = s.ask(unasked);
         await until(
           async () => (await rowLockWaiters(opened.pool)) === 1,
           "the ask waiting for the launch row",
         );
         const { rows } = await opened.pool.query(
           "SELECT id FROM sessions WHERE id = $1 FOR UPDATE SKIP LOCKED",
-          [worker.sessionId],
+          [unasked.sessionId],
         );
         expect(rows).toHaveLength(1);
         await holder.query("ROLLBACK");
-        expect(await other).toBe("moved_on");
+        expect(await other).toBe("requested");
       } finally {
         holder.release();
       }
