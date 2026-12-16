@@ -23,6 +23,7 @@ import {
   type LineRank,
   RequestDeadlineExceededError,
   runWithLineRank,
+  runWithRequestSignal,
 } from "@werft-ai/db/pool";
 import {
   createLogger,
@@ -508,7 +509,10 @@ export const ingestThenStopClock = ingestThenStopClockWithin(
   REQUEST_BODY_MAX_BYTES,
 );
 
-/** Request id, trace span and completion log, on every listener's app. */
+/**
+ * Request id, trace span, completion log and the client's hang-up signal
+ * for the pool's line, on every listener's app.
+ */
 function useRequestLog(
   app: ApiRouter,
   logger: StructuredLogger,
@@ -523,7 +527,7 @@ function useRequestLog(
     await logger.withContext({ request_id: requestId }, () =>
       tracing.traceApiRequest(context, requestId, async () => {
         try {
-          await next();
+          await runWithRequestSignal(context.req.raw.signal, next);
         } finally {
           const status = context.res.status;
           // Worker routes are too frequent to log every call; their 5xx are

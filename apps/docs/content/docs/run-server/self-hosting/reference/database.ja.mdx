@@ -85,7 +85,7 @@ createEnforcedPoolが接続時に適用します。DATABASE_URLに同名のquery
 
 プールの接続がすべて使われている間に来たリクエストは、プールの前の列に並び、順番を待ちます。列は、すでに動いている作業を終わらせるリクエスト（`finishing`）、人が待っているリクエスト（`person`）、その他（`other`）の順に通し、同じ等級の中では来た順に通します。前のリクエストが接続を返して列が進んでいる間は、列が長くても失敗しません。列が5秒間まったく進まなければ、DBが応答していないとみなし、列に並んだリクエストをすべて失敗にします。apiは503を返し、警告 `Storage unavailable during API request` の `cause` に `line_stalled` を、`line_rank` にそのリクエストの等級を記録します。apiのリクエストは列の中でもリクエスト期限の30秒を超えません。apiの停止中も同じ規則で、停止の最後にプールを閉じるとき、列に残ったリクエストは5秒を待たずにすぐ同じ503で終わります。5秒を変える設定はありません。
 
-アドレス通知用のプール（apiの `werft:api-addresses`、scheduler・reconciler・slackのloopの `werft:<role>-addresses`）は小さなSQLだけを送るため、最初の3つの値が短くなります。接続待ち2秒、`statement_timeout` 2秒、応答読み取り3秒です。残りの2つの設定は表と同じです。
+アドレス通知用のプール（apiの `werft:api-addresses`、scheduler・reconciler・slackのloopの `werft:<role>-addresses`）は小さなSQLだけを送るため、最初の3つの値が短くなります。接続を開く2秒、`statement_timeout` 2秒、応答読み取り3秒です。残りの2つの設定は表と同じです。
 
 apiのheartbeatプール（`werft:api-heartbeat`）は、表のapiの値に加えて接続ごとに `lock_timeout` 2秒を設定します。heartbeatの更新は1文なので、別のトランザクションがセッション行を2秒を超えて保持していると、そのheartbeatは503で終わり、workerは次のheartbeatを送ります。
 
