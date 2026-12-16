@@ -1393,6 +1393,7 @@ const settingsDocument = createSettingsDocumentService({
   authorization,
   store: settingsDocumentStore,
   reread: rereadSettings,
+  repositoryNetwork: connectionNetwork,
 });
 const settingsConsole = createSettingsConsoleService({
   authorization,

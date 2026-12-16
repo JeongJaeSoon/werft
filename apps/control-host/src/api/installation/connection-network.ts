@@ -247,9 +247,9 @@ export async function carryOperatorPrivateMcpServers(deps: {
 /**
  * The same pass for repositories: one with no network yet whose git host's
  * host:port is on the operator's private allowlist, and whose name resolves
- * as a registered private endpoint's may now, is kept as `private`. The only
- * way a repository becomes private: registering one asks nothing of its
- * network. Ids only.
+ * as a registered private endpoint's may now, is kept as `private`. A
+ * repository the API's import adds is judged then; this is for rows from
+ * before that, and from the operator's CLI. Ids only.
  */
 export async function carryOperatorPrivateRepositories(deps: {
   rows: () => Promise<ReadonlyArray<{ id: string; url: string }>>;

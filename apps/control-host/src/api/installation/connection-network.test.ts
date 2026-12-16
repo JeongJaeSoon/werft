@@ -1,5 +1,22 @@
-import { describe, expect, test } from "bun:test";
-import { OutboundRefusedError, publicUpstreamJudge } from "@werft-ai/platform";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import type { PGlite } from "@electric-sql/pglite";
+import { scopesForRole } from "@werft-ai/contracts";
+import * as schema from "@werft-ai/db";
+import {
+  createPostgresCatalogRepositoryStore,
+  createPostgresInstallationSettingsStore,
+  createPostgresSettingsDocumentStore,
+} from "@werft-ai/db";
+import {
+  callerFor,
+  createAuthorizationPolicy,
+  createSettingsDocumentService,
+  OutboundRefusedError,
+  publicUpstreamJudge,
+  SessionServiceError,
+} from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
 import { createProviderRequest } from "../oidc/provider-http.ts";
 import { recordedExchange } from "../oidc/test-support/recorded-exchange.ts";
 import {
@@ -871,5 +888,129 @@ describe("objectStoreOnBeat", () => {
     expect(asked.length).toBeGreaterThan(1);
     for (const options of asked)
       expect(options).toEqual({ except: "10.0.0.9:8333" });
+  });
+});
+
+describe("a repository the API's import adds, judged as it is added", () => {
+  let pool: PGlite;
+  let db: schema.Database;
+  let admin: ReturnType<typeof callerFor>;
+  const judge = connectionNetworkCheck(
+    own(["postgres", "10.0.0.9"]),
+    resolving({
+      "ghe.corp": ["10.0.0.5"],
+      "github.com": ["140.82.112.3"],
+      "git.self": ["10.0.0.9"],
+      postgres: ["10.0.0.9"],
+    }),
+  );
+  const repository = (url: string, host: string) => ({
+    url,
+    branch: "main",
+    auth: {
+      kind: "github_app",
+      app_id: 7,
+      installation_id: 9,
+      stored: true,
+      api_base: `https://${host}/api/v3`,
+    },
+  });
+  const document = (repositories: Record<string, unknown>) => ({
+    version: 1,
+    connections: {},
+    repositories,
+  });
+  const imports = () =>
+    createSettingsDocumentService({
+      authorization: createAuthorizationPolicy({}),
+      store: createPostgresSettingsDocumentStore(db),
+      reread: async () => {},
+      repositoryNetwork: judge,
+    });
+
+  beforeEach(async () => {
+    pool = await migratedPGlite();
+    db = drizzle(pool, { schema }) as unknown as schema.Database;
+    const workspaceId = crypto.randomUUID();
+    const userId = crypto.randomUUID();
+    await db
+      .insert(schema.workspaces)
+      .values({ id: workspaceId, slug: "acme", name: "Acme" });
+    await db
+      .insert(schema.users)
+      .values({ id: userId, email: "admin@example.com", displayName: "A" });
+    await db
+      .insert(schema.memberships)
+      .values({ workspaceId, userId, role: "admin" });
+    admin = callerFor(
+      {
+        kind: "user",
+        id: userId,
+        workspace_id: workspaceId,
+        role: "admin",
+        scopes: [...scopesForRole("admin")],
+      },
+      { kind: "web" },
+      crypto.randomUUID(),
+    );
+  });
+
+  afterEach(async () => {
+    await pool.close();
+  });
+
+  test("a GHES repository added while the API runs is kept, and granted, as private; a public name stays public", async () => {
+    const result = await imports().import(
+      admin,
+      document({
+        ghe: repository("https://ghe.corp/org/app.git", "ghe.corp"),
+        dotcom: {
+          url: "https://github.com/org/app.git",
+          branch: "main",
+          auth: { kind: "github_app" },
+        },
+      }),
+      { dryRun: false },
+    );
+    expect(result.added).toEqual(["repository:dotcom", "repository:ghe"]);
+    // What the settings reread hands grants: no restart, no carry.
+    const read = await createPostgresInstallationSettingsStore(db, null).read();
+    expect(read.repositories.map(({ id, network }) => [id, network])).toEqual([
+      ["ghe", "private"],
+    ]);
+    const listed = await createPostgresCatalogRepositoryStore(db).readCatalog();
+    expect(listed?.map(({ id, network }) => [id, network])).toEqual([
+      ["dotcom", "public"],
+    ]);
+    const { rows } = await pool.query<{ network: string | null }>(
+      "SELECT result->>'network' AS network FROM receipts WHERE operation = 'import_repository' ORDER BY result->>'repository_id'",
+    );
+    expect(rows).toEqual([{ network: "public" }, { network: "private" }]);
+  });
+
+  test("a git host at the installation's own address, by name or by what it resolves to, is refused and nothing is added", async () => {
+    for (const host of ["git.self", "postgres"]) {
+      let refused: unknown;
+      try {
+        await imports().import(
+          admin,
+          document({
+            ghe: repository("https://ghe.corp/org/app.git", "ghe.corp"),
+            own: repository(`https://${host}/org/app.git`, host),
+          }),
+          { dryRun: false },
+        );
+      } catch (error) {
+        refused = error;
+      }
+      expect(refused).toBeInstanceOf(SessionServiceError);
+      expect([
+        host,
+        (refused as SessionServiceError).code,
+        (refused as SessionServiceError).details,
+      ]).toEqual([host, "BAD_REQUEST", { reason_code: "address_not_allowed" }]);
+    }
+    const { rows } = await pool.query("SELECT id FROM catalog_repositories");
+    expect(rows).toEqual([]);
   });
 });
