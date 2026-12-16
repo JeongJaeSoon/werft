@@ -1290,12 +1290,14 @@ describe("saved allowed addresses the console would refuse now", () => {
     expect(await rowCount()).toBe(4);
   });
 
-  test("with no row the console refuses, nothing is named; a name is resolved for its answers", async () => {
-    await store.carryEnvAllowlist([{ host: "docs.example.com", port: 443 }]);
-    expect(await refusals()).toEqual({
-      found: [],
-      asked: ["docs.example.com"],
-    });
+  test("with no row the console refuses, nothing is named; a name is resolved for its answers, and one that does not resolve now is not named", async () => {
+    await store.carryEnvAllowlist([
+      { host: "docs.example.com", port: 443 },
+      { host: "nowhere.corp", port: 443 },
+    ]);
+    const { found, asked } = await refusals();
+    expect(found).toEqual([]);
+    expect(asked.sort()).toEqual(["docs.example.com", "nowhere.corp"]);
   });
 });
 
