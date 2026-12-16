@@ -143,7 +143,7 @@ describe("the role the apps connect as", () => {
   test("its run ends with the ready line, once the role is prepared", async () => {
     const source = await Bun.file(join(import.meta.dir, "app-role.ts")).text();
     const entry = source.slice(source.indexOf("if (import.meta.main) {"));
-    expect(entry).toContain("await ensureAppRole(client, {");
+    expect(entry).toContain("await ensureAppRole(client, options);");
     expect(entry.trimEnd()).toEndWith(
       "console.log(appRoleReadyLine(process.env));\n}",
     );
@@ -294,6 +294,8 @@ describe("the role the apps connect as", () => {
     await db.query(`CREATE ROLE ${ROLE}`);
     // The control: as such a database stands, the role makes a table.
     expect(await refusal(db, "CREATE TABLE made_before (id int)")).toBeNull();
+    // A table the role made is one it owns, which the run refuses.
+    await db.query("DROP TABLE made_before");
     await ensureAppRole(db, { role: ROLE, password: PASSWORD });
     expect(await refusal(db, "CREATE TABLE made_by_app (id int)")).toBe(
       INSUFFICIENT_PRIVILEGE,

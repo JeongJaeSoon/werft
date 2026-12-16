@@ -171,6 +171,8 @@ export const slackEn = {
   "slack.deleted": "Slack app deleted.",
   "slack.deletedCleanupFailed":
     "Slack app deleted in Werft, but Slack's side could not be cleaned up. Delete the app in Slack's app management page (api.slack.com/apps).",
+  "slack.deletedTokenUnreadable":
+    "Slack app deleted in Werft, but its bot token could not be opened on this server (the key differs, or the stored value is damaged), so it was not revoked in Slack. Revoke it yourself in the app's settings (api.slack.com/apps, OAuth & Permissions), and delete the app there if it is still listed.",
   "slack.revoke": "Disconnect",
   "slack.revokeTitle": "Disconnect Slack",
   "slack.revokeWarning":

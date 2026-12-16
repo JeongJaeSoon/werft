@@ -9,7 +9,9 @@
 # over the API's second listener, which only the proxy is given.
 # The same value on both sides. The default serves the local stack only:
 # anything that can present it gets the catalog's provider and repository
-# credentials back, so set your own in ../.env anywhere else.
+# credentials back, so set your own in ../.env anywhere else. The API
+# refuses to start on it, and on the default POSTGRES_APP_PASSWORD below,
+# unless INSTALLATION_PROFILE is test; scripts/local.sh passes values of its own.
 x-egress-authorizer-token: &egress-authorizer-token ${EGRESS_AUTHORIZER_TOKEN:-local-egress-authorizer-token-0123456789}
 
 # Docker's json-file default never rotates; a long-lived stack fills the

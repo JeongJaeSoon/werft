@@ -21,14 +21,20 @@ import {
 } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresAgentAdminStore } from "../access-control/agent-admins.ts";
 import { createPostgresAgentIdentityStore } from "../access-control/agent-identities.ts";
 import { createPostgresSurfaceBindingStore } from "../access-control/surface-bindings.ts";
 import { createPostgresConversationCalls } from "../conversations/conversation-call-store.ts";
 import { conversationSessionSourceParticipation } from "../conversations/index.ts";
-import { createPostgresSessionUnitOfWork } from "../index.ts";
+import {
+  createPostgresPendingRequests,
+  createPostgresSessionControl,
+  createPostgresSessionReader,
+  createPostgresSessionStops,
+  createPostgresSessionUnitOfWork,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -37,6 +43,7 @@ import {
   agents,
   conversationTurns,
   memberships,
+  pendingRequests,
   receipts,
   sessions,
   slackApps,
@@ -135,7 +142,7 @@ async function person(workspaceId: string, role: WorkspaceRole) {
  * and a restore point, an admin of the agent who is a plain member, a
  * workspace admin who does not administer it, and a member.
  */
-async function stage() {
+async function stage(options: { restorePoint?: false } = {}) {
   const worker = await claimedSession(db, gateway, OWNER);
   const next = await gateway.nextInput(worker.principal, worker.scope);
   if (!next.input) throw new Error("no input delivered");
@@ -143,18 +150,20 @@ async function stage() {
     typeof worker.principal,
     { kind: "session" }
   >;
-  const committed = await commitCheckpoint(db, {
-    checkpoint: {
-      revision: 0,
-      manifest_ref: "s3://bucket/agent-stop-0.json",
-      manifest_sha256: "a".repeat(64),
-    },
-    fence,
-    now: new Date(),
-    sessionId: worker.sessionId,
-    turnId: null,
-  });
-  if (committed.outcome !== "committed") throw new Error(committed.outcome);
+  if (options.restorePoint !== false) {
+    const committed = await commitCheckpoint(db, {
+      checkpoint: {
+        revision: 0,
+        manifest_ref: "s3://bucket/agent-stop-0.json",
+        manifest_sha256: "a".repeat(64),
+      },
+      fence,
+      now: new Date(),
+      sessionId: worker.sessionId,
+      turnId: null,
+    });
+    if (committed.outcome !== "committed") throw new Error(committed.outcome);
+  }
   const [made] = await db
     .select({
       releaseId: sessions.agentReleaseId,
@@ -750,6 +759,354 @@ describe("a session that starts as the stop runs", () => {
     expect(await turnsOf(late)).toMatchObject([
       { sequence: 1, status: "failed", reason: "emergency_stopped" },
     ]);
+  });
+});
+
+/**
+ * A request the session's first turn asked, by the worker that runs it;
+ * parked, the turn ended on it and the session is paused for it.
+ */
+async function waitingRequest(
+  sessionId: string,
+  options: { kind: "permission" | "question"; parked?: true },
+) {
+  const [turn] = await db
+    .select({ id: turns.id, attemptId: turns.attemptId })
+    .from(turns)
+    .where(eq(turns.sessionId, sessionId))
+    .orderBy(asc(turns.sequence))
+    .limit(1);
+  if (!turn?.attemptId) throw new Error("no turn");
+  if (options.parked) {
+    await db
+      .update(turns)
+      .set({ status: "completed", endedAt: new Date() })
+      .where(eq(turns.id, turn.id));
+    await db
+      .update(sessions)
+      .set({
+        admissionState: "paused",
+        pauseReason: "awaiting_input",
+        status: "idle",
+      })
+      .where(eq(sessions.id, sessionId));
+  }
+  const requestId = randomUUID();
+  await db.insert(pendingRequests).values({
+    requestId,
+    sessionId,
+    turnId: turn.id,
+    attemptId: turn.attemptId,
+    kind: options.kind,
+    payload:
+      options.kind === "permission"
+        ? { kind: "permission", tool: "Bash", input: { command: "ls" } }
+        : {
+            kind: "question",
+            questions: [
+              {
+                question_id: "q1",
+                prompt: "Which branch?",
+                options: [{ option_id: "o1", label: "main" }],
+                multi_select: false,
+                allow_free_text: false,
+              },
+            ],
+          },
+    inputHash: randomUUID(),
+    expiresAt: new Date(Date.now() + 3_600_000),
+    ...(options.parked ? { parkedAt: new Date() } : {}),
+  });
+  return requestId;
+}
+
+/** A person's answer to the request, as the session's owner gives it. */
+const answer = async (sessionId: string, requestId: string) => {
+  // Read as the channel stop's tests send: the session's owner, no workspace.
+  const [row] = await db
+    .select({ workspaceId: sessions.workspaceId })
+    .from(sessions)
+    .where(eq(sessions.id, sessionId));
+  await db
+    .update(sessions)
+    .set({ workspaceId: null })
+    .where(eq(sessions.id, sessionId));
+  const answered = await createPostgresPendingRequests(db).answerAtomic({
+    principal: { ...OWNER, requestId: randomUUID() },
+    sessionId,
+    idempotencyKey: randomUUID(),
+    payloadHash: randomUUID(),
+    answer: { request_id: requestId, kind: "permission", decision: "allow" },
+    approval: { surface: "web", decisionId: randomUUID() },
+  });
+  await db
+    .update(sessions)
+    .set({ workspaceId: row?.workspaceId ?? null })
+    .where(eq(sessions.id, sessionId));
+  return answered.outcome;
+};
+
+const requestRow = async (requestId: string) => {
+  const [row] = await db
+    .select({
+      resolved: sql<boolean>`${pendingRequests.resolvedAt} IS NOT NULL`,
+      answered: sql<boolean>`${pendingRequests.answeredAt} IS NOT NULL`,
+      settledOutcome: pendingRequests.settledOutcome,
+      settledReason: pendingRequests.settledReason,
+    })
+    .from(pendingRequests)
+    .where(eq(pendingRequests.requestId, requestId));
+  return row;
+};
+
+const answerReceiptsOf = (requestId: string) =>
+  db
+    .select({
+      status: receipts.status,
+      actor: receipts.actor,
+      result: receipts.result,
+      error: receipts.error,
+    })
+    .from(receipts)
+    .where(
+      and(
+        eq(receipts.operation, "answer"),
+        sql`${receipts.targetRef} ->> 'request_id' = ${requestId}`,
+      ),
+    );
+
+describe("the approvals and questions it waits on", () => {
+  test("an approval and a question waiting from before the stop are cancelled with it and say why, and no answer is taken, also once it is on again; another agent's approval and parked question stay open", async () => {
+    const s = await stage();
+    const approval = await waitingRequest(s.worker.sessionId, {
+      kind: "permission",
+    });
+    const parked = await anotherSession(s);
+    const question = await waitingRequest(parked, {
+      kind: "question",
+      parked: true,
+    });
+    // Another agent's session in the same workspace, its worker waiting on
+    // an approval: the agent runs a copy of the release.
+    const elsewhere = await fixtureAgent(db, {
+      id: randomUUID(),
+      workspaceId: s.workspaceId,
+      managingTeamId: await fixtureTeam(db, s.workspaceId),
+      slug: "elsewhere",
+      name: "elsewhere",
+    });
+    const release = randomUUID();
+    await client.query(
+      "CREATE TEMP TABLE copied AS SELECT * FROM agent_releases WHERE id = $1",
+      [s.releaseId],
+    );
+    await client.query("UPDATE copied SET id = $1, agent_id = $2", [
+      release,
+      elsewhere,
+    ]);
+    await loosely(() =>
+      client.query("INSERT INTO agent_releases SELECT * FROM copied"),
+    );
+    const other = await claimedSession(db, gateway, OWNER);
+    await gateway.nextInput(other.principal, other.scope);
+    await db
+      .update(sessions)
+      .set({ workspaceId: s.workspaceId, agentReleaseId: release })
+      .where(eq(sessions.id, other.sessionId));
+    const untouched = await waitingRequest(other.sessionId, {
+      kind: "permission",
+    });
+    // Parked, it reads as waiting whatever the stop's time: only its session
+    // being another agent's keeps it out of the cancel.
+    const untouchedParked = await waitingRequest(
+      await anotherSession({ ...s, releaseId: release }),
+      { kind: "question", parked: true },
+    );
+    // Closed before the stop, for another reason.
+    const closedBefore = await waitingRequest(s.worker.sessionId, {
+      kind: "question",
+    });
+    await db
+      .update(pendingRequests)
+      .set({
+        resolvedAt: new Date(),
+        settledAt: new Date(),
+        settledOutcome: "cancelled",
+        settledReason: "interrupted",
+      })
+      .where(eq(pendingRequests.requestId, closedBefore));
+
+    const stopped = await stop(s, s.agentAdmin);
+    if (stopped.outcome !== "stopped") throw new Error(stopped.outcome);
+
+    for (const requestId of [approval, question]) {
+      expect(await requestRow(requestId)).toEqual({
+        resolved: true,
+        answered: false,
+        settledOutcome: "cancelled",
+        settledReason: "agent_emergency_stopped",
+      });
+      expect(await answerReceiptsOf(requestId)).toMatchObject([
+        {
+          status: "failed",
+          actor: { actor_user_id: s.agentAdmin.userId },
+          result: { reason_code: "agent_emergency_stopped" },
+          error: {
+            code: "REQUEST_STALE",
+            message:
+              "the request was cancelled by an emergency stop of its agent",
+          },
+        },
+      ]);
+    }
+    const [receipt] = await db
+      .select({ result: receipts.result })
+      .from(receipts)
+      .where(eq(receipts.id, stopped.receiptId));
+    expect(receipt?.result).toMatchObject({ cancelled_requests: 2 });
+    // A card already posted is drawn again with why it closed.
+    const display = createPostgresPendingRequests(db);
+    for (const [sessionId, requestId] of [
+      [s.worker.sessionId, approval],
+      [parked, question],
+    ] as const) {
+      expect(
+        await display.displayOf(OWNER.ownerId, sessionId, requestId),
+      ).toMatchObject({
+        state: "closed",
+        closedReason: "agent_emergency_stopped",
+      });
+    }
+    // The session's pending list keeps each apart from what is open, the
+    // other agent's and the one closed for another reason left out.
+    const listed = async (sessionId: string) => ({
+      open: (await display.listOpen(OWNER.ownerId, sessionId))?.map(
+        (item) => item.request_id,
+      ),
+      cancelled: (
+        await display.listStopCancelled(OWNER.ownerId, sessionId)
+      ).map((item) => item.request_id),
+    });
+    expect(await listed(s.worker.sessionId)).toEqual({
+      open: [],
+      cancelled: [approval],
+    });
+    expect(await listed(parked)).toEqual({ open: [], cancelled: [question] });
+    expect(await listed(other.sessionId)).toEqual({
+      open: [untouched],
+      cancelled: [],
+    });
+    // Another owner's call gets none of them: the store itself checks the
+    // owner, not only the open list the service asks first.
+    expect(
+      await display.listStopCancelled(randomUUID(), s.worker.sessionId),
+    ).toEqual([]);
+    expect(await display.listStopCancelled(randomUUID(), parked)).toEqual([]);
+
+    expect(await answer(s.worker.sessionId, approval)).toBe(
+      "emergency_stopped",
+    );
+    expect(await answer(parked, question)).toBe("emergency_stopped");
+    expect((await reenable(s, s.agentAdmin)).outcome).toBe("reenabled");
+    expect(await answer(s.worker.sessionId, approval)).toBe(
+      "emergency_stopped",
+    );
+    expect(await answer(parked, question)).toBe("emergency_stopped");
+    for (const requestId of [approval, question]) {
+      expect(await requestRow(requestId)).toMatchObject({ answered: false });
+      expect(await answerReceiptsOf(requestId)).toHaveLength(1);
+    }
+
+    for (const requestId of [untouched, untouchedParked]) {
+      expect(await requestRow(requestId)).toEqual({
+        resolved: false,
+        answered: false,
+        settledOutcome: null,
+        settledReason: null,
+      });
+      expect(await answerReceiptsOf(requestId)).toEqual([]);
+    }
+  });
+});
+
+describe("a session with no restore point", () => {
+  // It is not paused (a pause stands on a checkpoint): it reads active and
+  // idle, so whether each command is refused is the server's to say.
+  test("stays active under the stop and takes no new session, message, resume or start_fresh; a restart only marks it and a pause only moves it toward paused", async () => {
+    const s = await stage({ restorePoint: false });
+    expect((await stop(s, s.agentAdmin)).outcome).toBe("stopped");
+    expect(await sessionOf(s.worker.sessionId)).toMatchObject({
+      admissionState: "active",
+      pauseReason: null,
+    });
+    expect((await newSession(s)).outcome).toBe("not_runnable");
+    expect((await send(s)).outcome).toBe("emergency_stopped");
+    expect((await resume(s.worker.sessionId)).outcome).toBe(
+      "emergency_stopped",
+    );
+    // Neither runs anything: the new context starts with the next input, and
+    // the pause waits for the execution the stop is ending.
+    const restarted = await createPostgresSessionStops(db).cancelQueued({
+      principal: { ownerId: OWNER.ownerId },
+      sessionId: s.worker.sessionId,
+      idempotencyKey: randomUUID(),
+      restart: true,
+    });
+    expect(restarted).toMatchObject({ outcome: "cancelled", cancelled: 0 });
+    const control = createPostgresSessionControl(db);
+    const paused = await control.pauseAtomic({
+      principal: { ...OWNER, requestId: randomUUID() },
+      sessionId: s.worker.sessionId,
+      idempotencyKey: randomUUID(),
+      payloadHash: randomUUID(),
+      expectedRevision: (await sessionOf(s.worker.sessionId)).revision,
+      reason: null,
+      now: new Date(),
+    });
+    expect(paused.outcome).toBe("accepted");
+    expect(await sessionOf(s.worker.sessionId)).toMatchObject({
+      admissionState: "pausing",
+    });
+    expect((await resume(s.worker.sessionId)).outcome).toBe(
+      "emergency_stopped",
+    );
+    // Waiting on a decision: start_fresh would put it back to work.
+    await db
+      .update(sessions)
+      .set({
+        admissionState: "recovery_required",
+        executionId: null,
+        podId: null,
+      })
+      .where(eq(sessions.id, s.worker.sessionId));
+    const fresh = await control.decideRecoveryAtomic({
+      principal: { ...OWNER, requestId: randomUUID() },
+      sessionId: s.worker.sessionId,
+      idempotencyKey: randomUUID(),
+      payloadHash: randomUUID(),
+      decision: {
+        decision: "start_fresh",
+        expected_revision: (await sessionOf(s.worker.sessionId)).revision,
+        reason: "go on from scratch",
+      },
+      now: new Date(),
+    });
+    expect(fresh.outcome).toBe("emergency_stopped");
+    const detail = await createPostgresSessionReader(db).getSession(
+      OWNER.ownerId,
+      s.worker.sessionId,
+    );
+    expect(detail).toMatchObject({
+      emergency_stopped: true,
+      start_fresh_available: false,
+    });
+    expect((await reenable(s, s.agentAdmin)).outcome).toBe("reenabled");
+    expect(
+      await createPostgresSessionReader(db).getSession(
+        OWNER.ownerId,
+        s.worker.sessionId,
+      ),
+    ).toMatchObject({ emergency_stopped: false, start_fresh_available: true });
   });
 });
 

@@ -28,7 +28,7 @@ API 키는 `/v1` 세션 API를 부르는 Bearer 토큰(`Authorization: Bearer <k
 
 필요한 scope가 없으면 본문을 읽기 전에 `403 FORBIDDEN`이 돌아온다. 개인 키·에이전트 키 모두 `sessions:approve`를 넣어 발급할 수 있지만, 권한 요청과 질문에 답하면 `403 FORBIDDEN`(`reason_code: role`)으로 거절된다. 답변은 웹 콘솔·Slack에 로그인한 사람만 가능하며 개발용 서버의 운영자 키(`scripts/local.sh key`)만 예외다. PR은 `sessions:write`(세션 생성 키)나 별도의 `sessions:read`·`sessions:approve` 키(공유 범위 내)로 열 수 있다([권한](/agents/permissions), [승인용 key 따로 쓰기](/sdk#separate-approval-key)).
 
-선택 필드 `name`은 앞뒤 공백 제외 1~64자(미지정 시 `null`), `expires_at`을 비우면 폐기할 때까지 유효하다. 웹 콘솔의 **새 에이전트 키** 화면은 만료일을 90일 뒤로 채워 두며 비우면 만료 없이 발급한다. **조직 관리 키**(Terraform·CI·SCIM용)는 아직 발급할 수 없어 admin 화면에 **준비 중입니다**로 표시되며, 제공 시 만료일이 필수다.
+선택 필드 `name`은 앞뒤 공백 제외 1~64자(미지정 시 `null`), key의 만료는 발급할 때 정해진다. `expires_at`을 비우면 지금부터 90일 뒤에 만료되고, 더 뒤의 날짜는 그 종류 key의 최대 수명(관리자가 바꾸지 않았으면 365일)까지 받는다. 최대 수명을 넘는 날짜는 `400 BAD_REQUEST`이고 `details.reason_code: expires_beyond_max`와 최대 날수(`details.max_days`)가 실린다. 웹 콘솔의 **새 에이전트 키** 화면은 만료일을 90일 뒤로 채워 두며, 비워도 같은 90일이다. 관리자가 그 종류를 제한 없음으로 둔 설치에서만 `expires_at` 없이 발급한 key가 폐기할 때까지 유효하다([로그인과 키의 최대 수명](/run-server/self-hosting/users-and-keys#로그인과-키의-최대-수명)). 최대 수명을 바꾸면 그 뒤에 발급하는 key부터 듣고, 이미 있는 key의 만료는 그대로다. **조직 관리 키**(Terraform·CI·SCIM용)는 아직 발급할 수 없어 admin 화면에 **준비 중입니다**로 표시되며, 제공 시 만료일이 필수다.
 
 ## 1. API 키 발급하기
 
@@ -97,7 +97,7 @@ scripts/local.sh key <owner> --scopes sessions:read,sessions:write
 scripts/local.sh key --workspace <workspace-id> --personal <user-id> --scopes sessions:read,sessions:write
 ```
 
-`--workspace`는 `--personal`과 함께만 쓰며, 단독 사용이나 `<owner>` 자리에 워크스페이스 ID를 넣으면 거절된다. 에이전트 키는 웹 콘솔이나 `POST /v1/api-keys`로 발급하며 세션을 돌리려면 `sessions:read`·`sessions:write`·`sessions:control`을 넣는다.
+`--workspace`는 `--personal`과 함께만 쓰며, 단독 사용이나 `<owner>` 자리에 워크스페이스 ID를 넣으면 거절된다. CLI로 낸 key도 발급한 때부터 90일 뒤에 만료되며, 다른 길이는 설치의 최대 수명 안에서 `--expires-in-days <days>`로 정한다. 에이전트 키는 웹 콘솔이나 `POST /v1/api-keys`로 발급하며 세션을 돌리려면 `sessions:read`·`sessions:write`·`sessions:control`을 넣는다.
 
 ## 다음 단계
 

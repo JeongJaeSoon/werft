@@ -72,9 +72,10 @@ export const apiKeysKo = {
   "apiKeys.scopeHint.recover":
     "복구가 필요한 세션을 어떻게 이을지 정합니다: 턴 버리기·완료 확정·닫기·새로 시작·복원 재시도.",
   "apiKeys.expires": "만료일(필수 아님)",
-  "apiKeys.expiresHint": "비워 두면 폐기할 때까지 유효합니다.",
+  "apiKeys.expiresHint":
+    "비워 두면 90일 뒤에 만료됩니다. 가장 길게는 관리자가 정한 최대 수명(기본 365일)까지입니다.",
   "apiKeys.agentExpiresHint":
-    "기본은 90일 뒤입니다. 비워 두면 폐기할 때까지 유효합니다.",
+    "기본은 90일 뒤이고, 비워 두어도 90일 뒤에 만료됩니다. 가장 길게는 관리자가 정한 최대 수명(기본 365일)까지입니다.",
   "apiKeys.secretTitle": "새 키",
   "apiKeys.createdTitle": "키를 만들었습니다",
   "apiKeys.secretOnce":
@@ -184,9 +185,10 @@ export const apiKeysEn: Record<keyof typeof apiKeysKo, string> = {
   "apiKeys.scopeHint.recover":
     "Decide how a session that needs recovery goes on: abandon a turn, confirm it completed, close, start fresh or retry the restore.",
   "apiKeys.expires": "Expires on (not required)",
-  "apiKeys.expiresHint": "Leave empty to keep the key until you revoke it.",
+  "apiKeys.expiresHint":
+    "Leave empty and the key expires in 90 days. The longest it can live is the maximum your admin set (365 days by default).",
   "apiKeys.agentExpiresHint":
-    "Defaults to 90 days from today. Leave empty to keep the key until you revoke it.",
+    "Defaults to 90 days from today, and an empty date means the same. The longest it can live is the maximum your admin set (365 days by default).",
   "apiKeys.secretTitle": "New key",
   "apiKeys.createdTitle": "Key created",
   "apiKeys.secretOnce":
@@ -295,9 +297,10 @@ export const apiKeysJa: Record<keyof typeof apiKeysKo, string> = {
   "apiKeys.scopeHint.recover":
     "復旧が必要なセッションの続け方を決めます。ターンの破棄、完了の確認、クローズ、新規開始、復元の再試行ができます。",
   "apiKeys.expires": "有効期限（任意）",
-  "apiKeys.expiresHint": "空欄にすると、取り消すまでキーは有効なままです。",
+  "apiKeys.expiresHint":
+    "空欄にすると 90 日後に期限切れになります。最長でも管理者が決めた最大有効期間（既定は 365 日）までです。",
   "apiKeys.agentExpiresHint":
-    "既定は今日から 90 日後です。空欄にすると、取り消すまでキーは有効なままです。",
+    "既定は今日から 90 日後で、空欄にしても同じです。最長でも管理者が決めた最大有効期間（既定は 365 日）までです。",
   "apiKeys.secretTitle": "新しいキー",
   "apiKeys.createdTitle": "キーを作成しました",
   "apiKeys.secretOnce":
