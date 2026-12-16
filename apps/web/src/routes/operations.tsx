@@ -54,14 +54,20 @@ import {
   ToolsSummary,
   ToolTable,
   UsageBasis,
+  UsageCard,
+  UsageCell,
   UsageCostTable,
   UsageDailyCost,
   UsageFilters,
+  UsageGrid,
   UsageInitiatorSplit,
   UsageKpis,
   UsageOutcomes,
   type UsagePeriod,
   UsageTokenMix,
+  UsageTotalsCard,
+  UsageTrendCard,
+  type UsageTrendKind,
   viewerSessionCounts,
 } from "@werft-ai/react/components";
 import {
@@ -89,6 +95,11 @@ import { UsageAdminZeroed } from "./usage-admin-zeroed.tsx";
 const DAY_MS = 86_400_000;
 const USAGE_STALE_MS = 60_000;
 const TOP_AGENTS = 3;
+const USAGE_TRENDS: readonly UsageTrendKind[] = [
+  "sessions",
+  "runTime",
+  "tokens",
+];
 
 // Cut at the next UTC midnight so the query key stays the same all day.
 export function usagePeriod(
@@ -559,35 +570,52 @@ export function OperationsUsageScreen() {
       <LoadFailure error={error} onRetry={() => void retry()} />
     </Card>
   );
+  // Inside a card, which frames it already.
+  const cardFailure = (error: Error, retry: () => unknown) => (
+    <div className="px-4">
+      <LoadFailure error={error} onRetry={() => void retry()} />
+    </div>
+  );
   const table = (
     shownAnswer: Answer<UsageBreakdownResponse> | undefined,
     retry: () => unknown,
     by: UsageBreakdownBy,
     label: string,
     head: string,
-  ) =>
-    shownAnswer?.error ? (
-      failure(shownAnswer.error, retry)
-    ) : (
-      <UsageCostTable
-        label={label}
-        head={head}
-        by={by}
-        rows={shownAnswer?.data?.rows}
-        conversation={by === "agent"}
-        judgmentLink={(agentId, children) => (
-          <Link
-            to="/agents/$id"
-            params={{ id: agentId }}
-            search={{ tab: "slack" }}
-            hash="slack-judgments"
-            className={linkVariants()}
-          >
-            {children}
-          </Link>
-        )}
-      />
-    );
+  ) => (
+    <UsageCard card={by === "agent" ? "byAgent" : "byModel"} title={label}>
+      {shownAnswer?.error ? (
+        cardFailure(shownAnswer.error, retry)
+      ) : (
+        <UsageCostTable
+          label={label}
+          head={head}
+          by={by}
+          rows={shownAnswer?.data?.rows}
+          conversation={by === "agent"}
+          framed={false}
+          judgmentLink={(agentId, children) => (
+            <Link
+              to="/agents/$id"
+              params={{ id: agentId }}
+              search={{ tab: "slack" }}
+              hash="slack-judgments"
+              className={linkVariants()}
+            >
+              {children}
+            </Link>
+          )}
+        />
+      )}
+    </UsageCard>
+  );
+  const totals = (
+    <UsageTotalsCard
+      buckets={shown?.series.data?.buckets}
+      unknownPrice={shown?.series.data?.unknown_price}
+      mix={shown?.models.error ? null : shown?.models.data?.totals}
+    />
+  );
   return (
     <>
       <UsageFilters
@@ -601,83 +629,105 @@ export function OperationsUsageScreen() {
         <div aria-busy={fetching || undefined}>
           {failure(shown.series.error, series.refetch)}
         </div>
-      ) : (
+      ) : empty ? (
         <div
           aria-busy={fetching || undefined}
           className="flex min-w-0 flex-col gap-8"
         >
-          <UsageKpis
-            buckets={shown?.series.data?.buckets}
-            unknownPrice={shown?.series.data?.unknown_price}
+          <UsageGrid>
+            <UsageCell span={12}>{totals}</UsageCell>
+          </UsageGrid>
+          <EmptyState title={t("operations.usageEmpty")} />
+        </div>
+      ) : (
+        <div
+          aria-busy={fetching || undefined}
+          className="flex min-w-0 flex-col gap-3"
+        >
+          <UsageBasis
+            scope={shown?.scope ?? filters.scope}
+            period={shown?.series.data?.period ?? period}
+            refreshedAt={shown?.series.data?.refreshed_at}
+            className="leading-4"
           />
-          {empty ? (
-            <EmptyState title={t("operations.usageEmpty")} />
-          ) : (
-            <>
-              <UsageBasis
-                scope={shown?.scope ?? filters.scope}
-                period={shown?.series.data?.period ?? period}
-                refreshedAt={shown?.series.data?.refreshed_at}
-                className="-mt-4 leading-4"
-              />
+          <UsageGrid>
+            <UsageCell span={8}>
               <UsageDailyCost
                 buckets={shown?.series.data?.buckets}
                 days={shown?.series.data?.buckets.length ?? filters.days}
               />
-              {shown?.agents.error ? null : (
-                <div className="flex min-w-0 flex-col gap-3">
-                  <UsageInitiatorSplit
-                    totals={agentTotals}
-                    people={shown?.people?.data?.people}
-                    sessionsLink={(children) => (
-                      <Link to="/sessions" className={linkVariants()}>
-                        {children}
-                      </Link>
-                    )}
-                  />
-                  {shown?.people?.error
-                    ? failure(shown.people.error, people.refetch)
-                    : null}
-                </div>
+            </UsageCell>
+            <UsageCell span={4}>{totals}</UsageCell>
+            {USAGE_TRENDS.map((kind) => (
+              <UsageCell key={kind} span={4}>
+                <UsageTrendCard
+                  kind={kind}
+                  buckets={shown?.series.data?.buckets}
+                />
+              </UsageCell>
+            ))}
+            <UsageCell span={6}>
+              {table(
+                shown?.models,
+                models.refetch,
+                "model",
+                t("operations.byModel"),
+                t("operations.model"),
               )}
-              <UsageOutcomes
-                data={shown?.outcomes.error ? undefined : shown?.outcomes.data}
-                error={
-                  shown?.outcomes.error
-                    ? failure(shown.outcomes.error, outcomes.refetch)
-                    : undefined
-                }
-              />
+            </UsageCell>
+            <UsageCell span={6}>
+              {table(
+                shown?.agents,
+                agents.refetch,
+                "agent",
+                t("operations.byAgent"),
+                t("operations.agent"),
+              )}
+            </UsageCell>
+            <UsageCell span={5}>
               {shown?.models.error ? null : (
                 <UsageTokenMix totals={shown?.models.data?.totals} />
               )}
-              <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
-                <Section title={t("operations.byModel")}>
-                  {table(
-                    shown?.models,
-                    models.refetch,
-                    "model",
-                    t("operations.byModel"),
-                    t("operations.model"),
+            </UsageCell>
+            <UsageCell span={7}>
+              {shown?.agents.error ? null : (
+                <UsageInitiatorSplit
+                  totals={agentTotals}
+                  people={shown?.people?.data?.people}
+                  sessionsLink={(children) => (
+                    <Link to="/sessions" className={linkVariants()}>
+                      {children}
+                    </Link>
                   )}
-                </Section>
-                <Section title={t("operations.byAgent")}>
-                  {table(
-                    shown?.agents,
-                    agents.refetch,
-                    "agent",
-                    t("operations.byAgent"),
-                    t("operations.agent"),
-                  )}
-                </Section>
-              </div>
+                />
+              )}
+            </UsageCell>
+            <UsageCell span={12}>
+              {shown?.agents.error || !shown?.people?.error
+                ? null
+                : failure(shown.people.error, people.refetch)}
+            </UsageCell>
+            <UsageCell span={12}>
+              <UsageOutcomes
+                data={shown?.outcomes.error ? undefined : shown?.outcomes.data}
+                error={
+                  shown?.outcomes.error ? (
+                    <LoadFailure
+                      error={shown.outcomes.error}
+                      onRetry={() => void outcomes.refetch()}
+                    />
+                  ) : undefined
+                }
+              />
+            </UsageCell>
+            <UsageCell span={12}>
               <UsageAdminZeroed
                 scope={filters.scope}
                 since={since}
                 until={until}
               />
-            </>
-          )}
+            </UsageCell>
+          </UsageGrid>
         </div>
       )}
     </>

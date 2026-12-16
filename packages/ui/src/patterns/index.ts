@@ -4,6 +4,7 @@ export {
   BarChartLegend,
   type BarChartLegendProps,
   type BarChartProps,
+  niceMax,
 } from "./bar-chart.tsx";
 export {
   type BrandMarkProps,

@@ -1262,7 +1262,11 @@ describe("사용량·한도", () => {
       screen.getByRole("figure", { name: "일자별 추정 비용, 30일" }),
     ).toBeTruthy();
     expect(screen.getByRole("table", { name: "토큰 구성" })).toBeTruthy();
-    expect(screen.getByText("435")).toBeTruthy();
+    expect(
+      within(screen.getByRole("region", { name: "기간 합계" })).getByText(
+        "435",
+      ),
+    ).toBeTruthy();
     const tabs = screen.getByRole("navigation", { name: "사용량·한도 탭" });
     expect(
       within(tabs)
@@ -1299,6 +1303,40 @@ describe("사용량·한도", () => {
         .map((call) => new URLSearchParams(call.search).get("by"))
         .sort(),
     ).toEqual(["agent", "model"]);
+  });
+
+  test("사용량 탭: 모든 칸이 제목을 안에 둔 카드이고, 보기 단추는 비용·도구·예산 카드에만 있어 이 화면에는 없으며, 그래프만 카드 셋은 숨긴 표를 둔다", async () => {
+    setSystemTime(NOW);
+    renderAt("/operations/usage", {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/limits": () => json(200, LIMITS),
+      ...usageRoutes,
+    });
+    await screen.findByRole("table", { name: "일자별 세션 수, 30일" });
+    const cards = [...document.querySelectorAll('[data-slot="usage-card"]')];
+    expect(cards.map((card) => card.getAttribute("data-card"))).toEqual([
+      "cost",
+      "totals",
+      "sessions",
+      "runTime",
+      "tokens",
+      "byModel",
+      "byAgent",
+      "tokenMix",
+      "initiator",
+      "outcomes",
+    ]);
+    for (const card of cards) {
+      const heading = card.querySelector("h2");
+      expect(heading?.id).toBe(card.getAttribute("aria-labelledby") ?? "");
+    }
+    expect(
+      document.querySelectorAll('[data-slot="usage-card-views"]').length,
+    ).toBe(0);
+    for (const name of ["일자별 실행 시간, 30일", "일자별 토큰, 30일"])
+      expect(screen.getByRole("table", { name }).classList).toContain(
+        "sr-only",
+      );
   });
 
   test("사용량 탭: 성과당 비용은 /v1/usage/outcomes의 병합된 PR 수와 하나당 비용이고, 병합된 PR이 없으면 빈 상태다", async () => {

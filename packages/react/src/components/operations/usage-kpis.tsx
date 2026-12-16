@@ -2,13 +2,17 @@ import type { UsageSeriesResponse } from "@werft-ai/contracts";
 import { Badge, Sparkline, StatCard } from "@werft-ai/ui";
 import type { JSX, ReactNode } from "react";
 
-import type { UsageKpisMessages } from "./messages.ts";
+import type {
+  OperationsFormat,
+  UnknownPriceMessages,
+  UsageKpisMessages,
+} from "./messages.ts";
 import { Box, Value } from "./placeholders.tsx";
 import { useOperationsMessages } from "./use-messages.ts";
 
 type Bucket = UsageSeriesResponse["buckets"][number];
 
-interface Totals {
+export interface UsageTotals {
   readonly session_count: number;
   readonly run_seconds: number;
   /** The sessions' and the conversation calls' together. */
@@ -24,7 +28,7 @@ export function spentOn(bucket: Bucket): number {
   return Number(bucket.cost_usd) + Number(bucket.conversation_cost_usd);
 }
 
-function totalsOf(buckets: readonly Bucket[]): Totals {
+export function totalsOf(buckets: readonly Bucket[]): UsageTotals {
   return {
     session_count: buckets.reduce((sum, b) => sum + b.session_count, 0),
     run_seconds: buckets.reduce((sum, b) => sum + b.run_seconds, 0),
@@ -39,6 +43,80 @@ function totalsOf(buckets: readonly Bucket[]): Totals {
     ),
     token_count: buckets.reduce((sum, b) => sum + b.token_count, 0),
   };
+}
+
+interface Notes {
+  readonly messages: UsageKpisMessages;
+  readonly format: OperationsFormat;
+  readonly unpriced: UnknownPriceMessages;
+  readonly unknownPrice: UsageSeriesResponse["unknown_price"] | undefined;
+}
+
+/** The cost's two parts, its calls of unknown price, and whether it is whole. */
+export function costNote(
+  totals: UsageTotals | undefined,
+  { messages, format, unpriced, unknownPrice }: Notes,
+): ReactNode {
+  const unknownCalls = unknownPrice?.call_count ?? 0;
+  const unknown =
+    unknownPrice === undefined || unknownCalls === 0 ? null : (
+      <span className="block">
+        {messages.costUnknown(
+          format.count(unknownCalls),
+          format.tokens(unknownPrice.token_count),
+        )}
+      </span>
+    );
+  if (totals === undefined)
+    // Most periods hold a running turn; keeping its room stops the card
+    // growing when the figures come.
+    return (
+      <span aria-hidden="true" className="invisible">
+        {messages.costIncomplete}
+      </span>
+    );
+  if (totals.conversation_cost_usd === 0 && unknown === null)
+    return totals.cost_complete ? undefined : messages.costIncomplete;
+  return (
+    <>
+      {totals.conversation_cost_usd === 0 ? null : (
+        <span className="block">
+          {messages.costSplit(
+            totals.session_cost_usd === 0 && unknownCalls > 0
+              ? unpriced.noAmount
+              : format.usd(totals.session_cost_usd),
+            format.usd(totals.conversation_cost_usd),
+          )}
+        </span>
+      )}
+      {unknown}
+      {totals.cost_complete ? null : (
+        <span className="block">{messages.costIncomplete}</span>
+      )}
+    </>
+  );
+}
+
+/** "All calls' tokens", and the priced and unpriced parts when some are not. */
+export function tokensNote(
+  totals: UsageTotals | undefined,
+  { messages, format, unpriced, unknownPrice }: Notes,
+): ReactNode {
+  const unknownTokens = unknownPrice?.token_count ?? 0;
+  if (totals === undefined || unknownTokens === 0) return messages.tokensNote;
+  return (
+    <>
+      <span className="block">{messages.tokensNote}</span>
+      <span className="block">
+        {unpriced.pricedTokens(
+          format.tokens(Math.max(0, totals.token_count - unknownTokens)),
+        )}
+      </span>
+      <span className="block">
+        {unpriced.unknownTokens(format.tokens(unknownTokens))}
+      </span>
+    </>
+  );
 }
 
 export interface UsageKpisProps {
@@ -62,16 +140,7 @@ export function UsageKpis({
   } = useOperationsMessages("usageKpis", override);
   const totals = buckets === undefined ? undefined : totalsOf(buckets);
   const unknownCalls = unknownPrice?.call_count ?? 0;
-  const unknownTokens = unknownPrice?.token_count ?? 0;
-  const unknown =
-    unknownPrice === undefined || unknownPrice.call_count === 0 ? null : (
-      <span className="block">
-        {messages.costUnknown(
-          format.count(unknownPrice.call_count),
-          format.tokens(unknownPrice.token_count),
-        )}
-      </span>
-    );
+  const notes = { messages, format, unpriced, unknownPrice };
   const loading = totals === undefined;
   const spark = (pick: (bucket: Bucket) => number, label: string) =>
     buckets === undefined ? (
@@ -79,7 +148,10 @@ export function UsageKpis({
     ) : (
       <Sparkline values={buckets.map(pick)} label={label} />
     );
-  const value = (width: string | undefined, text: (t: Totals) => ReactNode) => (
+  const value = (
+    width: string | undefined,
+    text: (t: UsageTotals) => ReactNode,
+  ) => (
     <Value loading={loading} {...(width ? { width } : {})}>
       {totals ? text(totals) : null}
     </Value>
@@ -108,60 +180,13 @@ export function UsageKpis({
             : format.usd(t.cost_usd),
         )}
         chart={spark(spentOn, messages.costChart)}
-        description={
-          totals === undefined ? (
-            // Most periods hold a running turn; keeping its room stops the
-            // card growing when the figures come.
-            <span aria-hidden="true" className="invisible">
-              {messages.costIncomplete}
-            </span>
-          ) : totals.conversation_cost_usd === 0 && unknown === null ? (
-            totals.cost_complete ? undefined : (
-              messages.costIncomplete
-            )
-          ) : (
-            <>
-              {totals.conversation_cost_usd === 0 ? null : (
-                <span className="block">
-                  {messages.costSplit(
-                    totals.session_cost_usd === 0 && unknownCalls > 0
-                      ? unpriced.noAmount
-                      : format.usd(totals.session_cost_usd),
-                    format.usd(totals.conversation_cost_usd),
-                  )}
-                </span>
-              )}
-              {unknown}
-              {totals.cost_complete ? null : (
-                <span className="block">{messages.costIncomplete}</span>
-              )}
-            </>
-          )
-        }
+        description={costNote(totals, notes)}
       />
       <StatCard
         label={messages.tokens}
         value={value("4rem", (t) => format.tokens(t.token_count))}
         chart={spark((b) => b.token_count, messages.tokensChart)}
-        description={
-          totals === undefined || unknownTokens === 0 ? (
-            messages.tokensNote
-          ) : (
-            <>
-              <span className="block">{messages.tokensNote}</span>
-              <span className="block">
-                {unpriced.pricedTokens(
-                  format.tokens(
-                    Math.max(0, totals.token_count - unknownTokens),
-                  ),
-                )}
-              </span>
-              <span className="block">
-                {unpriced.unknownTokens(format.tokens(unknownTokens))}
-              </span>
-            </>
-          )
-        }
+        description={tokensNote(totals, notes)}
       />
       {messages.loading ? (
         <output className="sr-only">{loading ? messages.loading : ""}</output>

@@ -1,0 +1,122 @@
+import { cn } from "@werft-ai/ui";
+import { type JSX, type ReactNode, useId } from "react";
+
+/**
+ * The first big time chart of a usage tab (cost, tool calls, budget) is the
+ * one card that switches between its chart and its table; every other card
+ * has one view and no switch.
+ */
+export type UsageViewCardId = "cost" | "toolCalls" | "budget";
+
+export type UsageCardId =
+  | UsageViewCardId
+  | "totals"
+  | "sessions"
+  | "runTime"
+  | "tokens"
+  | "byModel"
+  | "byAgent"
+  | "tokenMix"
+  | "initiator"
+  | "outcomes"
+  | "adminZeroed";
+
+type UsageCardViews =
+  | { readonly card: UsageViewCardId; readonly views?: ReactNode | undefined }
+  | {
+      readonly card: Exclude<UsageCardId, UsageViewCardId>;
+      readonly views?: undefined;
+    };
+
+export type UsageCardProps = UsageCardViews & {
+  readonly title: ReactNode;
+  /** One meta line under the title. */
+  readonly description?: ReactNode | undefined;
+  /** Laid edge to edge: a table pads its own rows, other content `px-4`. */
+  readonly children: ReactNode;
+  readonly className?: string | undefined;
+};
+
+/** One card of the usage grid, its title inside the frame. */
+export function UsageCard({
+  card,
+  views,
+  title,
+  description,
+  children,
+  className,
+}: UsageCardProps): JSX.Element {
+  const titleId = useId();
+  return (
+    <section
+      data-slot="usage-card"
+      data-card={card}
+      aria-labelledby={titleId}
+      className={cn(
+        "flex h-full min-w-0 flex-col gap-3 rounded-card border bg-card py-4 text-card-foreground",
+        className,
+      )}
+    >
+      <div className="flex min-h-8 items-start justify-between gap-3 px-4">
+        <div className="flex min-w-0 flex-col gap-1">
+          <h2 id={titleId} className="m-0 font-medium text-body leading-5">
+            {title}
+          </h2>
+          {description ? (
+            <p className="m-0 text-caption text-subtle-foreground leading-normal">
+              {description}
+            </p>
+          ) : null}
+        </div>
+        {views ? (
+          <div data-slot="usage-card-views" className="flex flex-none">
+            {views}
+          </div>
+        ) : null}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+// Container query widths cannot be built, so each span is a class Tailwind sees.
+const SPAN = {
+  4: "@4xl/usage:col-span-4",
+  5: "@4xl/usage:col-span-5",
+  6: "@4xl/usage:col-span-6",
+  7: "@4xl/usage:col-span-7",
+  8: "@4xl/usage:col-span-8",
+  12: "@4xl/usage:col-span-12",
+} as const;
+
+/** Twelve columns once the tab is wide enough, one card a row below that. */
+export function UsageGrid({
+  children,
+}: {
+  readonly children: ReactNode;
+}): JSX.Element {
+  return (
+    <div className="@container/usage min-w-0">
+      <div className="grid grid-cols-1 gap-4 @4xl/usage:grid-cols-12">
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/** A grid cell; one whose card renders nothing takes no row. */
+export function UsageCell({
+  span,
+  children,
+}: {
+  readonly span: keyof typeof SPAN;
+  readonly children: ReactNode;
+}): JSX.Element {
+  return (
+    <div
+      className={cn("flex min-w-0 flex-col empty:hidden *:flex-1", SPAN[span])}
+    >
+      {children}
+    </div>
+  );
+}
