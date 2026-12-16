@@ -46,7 +46,7 @@ export const sessionListKo = {
   "session.adminStop.what":
     "이 세션을 바로 멈춥니다. 도는 턴이 있으면 실패로 끝나고, 기다리던 승인과 질문은 취소됩니다. 바깥에 이미 한 일은 되돌리지 않습니다.",
   "session.adminStop.undo":
-    "요청자는 멈춘 세션을 재개할 수 없고, 이어서 하려면 이 에이전트와 새 세션을 엽니다.",
+    "요청자는 멈춘 세션을 재개할 수 없고, 이어서 하려면 이 에이전트로 새 세션을 엽니다.",
   "session.adminStop.reason": "이유",
   "session.adminStop.reasonHint":
     "감사 기록에 남고, 멈춘 이유로 요청자에게도 보입니다. {max}자까지.",

@@ -177,6 +177,8 @@ export interface SessionOverviewRowProps {
    * tooltip trigger in it gets its own hover and focus.
    */
   readonly statusDetail?: ReactNode;
+  /** After the status like the detail, but kept on a phone's row too. */
+  readonly statusNote?: string;
   /** At the row's end, raised above its opener: a command on the session. */
   readonly trailing?: ReactNode;
   readonly locale?: TimestampLocale | undefined;
@@ -243,6 +245,7 @@ export function SessionOverviewRow({
   renderLink,
   messages,
   statusDetail,
+  statusNote,
   trailing,
   locale = "ko",
   className,
@@ -355,6 +358,11 @@ export function SessionOverviewRow({
             )}
           >
             {statusDetail}
+          </span>
+        ) : null}
+        {statusNote ? (
+          <span className="whitespace-nowrap text-caption text-muted-foreground">
+            {statusNote}
           </span>
         ) : null}
       </GridTableCell>

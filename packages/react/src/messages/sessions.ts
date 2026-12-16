@@ -311,7 +311,7 @@ export const sessionsKo = {
   "session.composer.queued": "기다리는 메시지",
   "session.composer.inactive": "진행 중인 세션만 메시지를 받습니다.",
   "session.composer.adminStopped":
-    "관리자가 종료한 세션이라 재개할 수 없습니다. 이어서 하려면 이 에이전트와 새 세션을 여세요.",
+    "관리자가 종료한 세션이라 재개할 수 없습니다. 이어서 하려면 이 에이전트로 새 세션을 여세요.",
   "session.composer.sent": "메시지를 보냈습니다.",
 
   "session.command.refused": "요청이 거절되었습니다.",

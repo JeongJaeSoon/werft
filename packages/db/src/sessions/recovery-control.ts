@@ -889,6 +889,7 @@ async function retryRestore(
     return { outcome: "execution_revoked" };
   }
   if (session.sourceDeletedAt !== null) return { outcome: "source_deleted" };
+  if (session.adminStop !== null) return { outcome: "admin_terminated" };
   const unknown = await earliestUnknownTurn(tx, session.id);
   if (unknown !== null) {
     return { outcome: "unknown_turn_left", turnId: unknown };

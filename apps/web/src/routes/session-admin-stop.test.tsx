@@ -138,6 +138,53 @@ describe("세션 목록: 관리자 종료 단추", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   });
 
+  test("세션을 다 볼 수 있어도 세션을 제어할 권한이 없으면 단추가 없다", async () => {
+    const titled = summary({ title: "배포 점검" });
+    const who = adminMe();
+    renderAt(
+      "/sessions",
+      listRoutes(
+        { ...who, scopes: who.scopes.filter((s) => s !== "sessions:control") },
+        [titled],
+      ).routes,
+    );
+    await screen.findByRole("link", { name: "세션 열기: 배포 점검" });
+    expect(screen.queryAllByRole("button", { name: /^관리자 종료/ })).toEqual(
+      [],
+    );
+  });
+
+  test("이유가 1,000자를 넘으면 문구가 뜨고 보내지 않으며, 1,000자까지는 보낸다", async () => {
+    const user = await setupUser();
+    const titled = summary({ title: "배포 점검" });
+    const { routes, bodies } = listRoutes(adminMe(), [titled]);
+    renderAt("/sessions", routes);
+    await user.click(
+      await screen.findByRole("button", { name: "관리자 종료: 배포 점검" }),
+    );
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "관리자 종료: 배포 점검",
+    });
+    const field = within(dialog).getByLabelText("이유");
+    const confirm = within(dialog).getByRole("button", { name: "관리자 종료" });
+    await user.click(field);
+    await user.paste("가".repeat(1001));
+    await user.click(confirm);
+    expect(
+      await within(dialog).findByText("이유는 1,000자까지 쓸 수 있습니다."),
+    ).toBeDefined();
+    expect(bodies).toEqual([]);
+
+    await user.clear(field);
+    await user.paste("가".repeat(1000));
+    await user.click(confirm);
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]?.body).toEqual({
+      expected_revision: 7,
+      justification: "가".repeat(1000),
+    });
+  });
+
   test("관리자가 멈춘 줄은 상태 칸에 '관리자 종료'를 적고 단추를 다시 두지 않는다", async () => {
     const stopped = summary({
       title: "멈춘 세션",
@@ -243,7 +290,7 @@ describe("세션 상세: 관리자가 종료한 세션", () => {
     expect(composer.hasAttribute("disabled")).toBe(true);
     expect(
       screen.getByText(
-        "관리자가 종료한 세션이라 재개할 수 없습니다. 이어서 하려면 이 에이전트와 새 세션을 여세요.",
+        "관리자가 종료한 세션이라 재개할 수 없습니다. 이어서 하려면 이 에이전트로 새 세션을 여세요.",
       ),
     ).toBeDefined();
   });

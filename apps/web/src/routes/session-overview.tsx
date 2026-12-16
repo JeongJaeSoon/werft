@@ -110,11 +110,10 @@ function Row({
       session={session}
       locale={locale}
       statusDetail={
-        session.admin_termination
-          ? t("sessionList.adminStop")
-          : waiting && since
-            ? formatElapsed(since, locale, now)
-            : undefined
+        waiting && since ? formatElapsed(since, locale, now) : undefined
+      }
+      statusNote={
+        session.admin_termination ? t("sessionList.adminStop") : undefined
       }
       trailing={<AdminStopButton session={session} />}
       messages={messages}
