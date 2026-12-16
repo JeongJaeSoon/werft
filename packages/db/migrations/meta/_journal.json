@@ -3116,6 +3116,13 @@
       "when": 1797420743813,
       "tag": "0539_session_admin_stop",
       "breakpoints": true
+    },
+    {
+      "idx": 540,
+      "version": "7",
+      "when": 1797444043653,
+      "tag": "0540_launch_seat_handover",
+      "breakpoints": true
     }
   ]
 }
