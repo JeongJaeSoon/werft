@@ -1146,6 +1146,7 @@ function CleanupRow({
 const SAVED_REFUSALS = {
   credential_route_host: "networkAccess.savedRefusal.credential_route_host",
   packages_redirect_host: "networkAccess.savedRefusal.packages_redirect_host",
+  resolves_to_private: "networkAccess.savedRefusal.resolves_to_private",
 } as const;
 
 /** Where a registry's redirect and a repository's LFS file are fetched from. */

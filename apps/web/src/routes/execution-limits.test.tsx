@@ -1894,12 +1894,13 @@ describe("설정 › 실행 설정의 패키지 다운로드 주소", () => {
         allowed_address_refusals: [
           { host: "cdn.example.com:443", reason: "packages_redirect_host" },
           { host: "github.com:443", reason: "credential_route_host" },
+          { host: "db.corp:5432", reason: "resolves_to_private" },
         ],
       })),
     );
     const area = await hostsSection();
     const warning =
-      "지금은 허용 주소로 받지 않는 주소가 워크스페이스의 허용 주소에 저장되어 있습니다: cdn.example.com:443 (패키지 다운로드 주소), github.com:443 (자격 증명이 실려 가는 주소). 예전 목록에서 옮겨졌거나 그렇게 되기 전에 더한 주소라 그대로 남아 있습니다. 그 워크스페이스의 허용 주소에서 지우세요. 패키지 다운로드 주소는 이 목록에서 빼도 됩니다.";
+      "지금은 허용 주소로 받지 않는 주소가 워크스페이스의 허용 주소에 저장되어 있습니다: cdn.example.com:443 (패키지 다운로드 주소), github.com:443 (자격 증명이 실려 가는 주소), db.corp:5432 (사설 주소로 풀리는 이름, IP 주소로 다시 더하세요). 예전 목록에서 옮겨졌거나 그렇게 되기 전에 더한 주소라 그대로 남아 있습니다. 그 워크스페이스의 허용 주소에서 지우세요. 패키지 다운로드 주소는 이 목록에서 빼도 됩니다.";
     expect(within(area).getByRole("status").textContent).toBe(warning);
     expect(area.textContent).not.toContain("두 목록 중 한쪽에서 지우세요");
     const described = (hosts(area).getAttribute("aria-describedby") ?? "")

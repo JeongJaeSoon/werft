@@ -114,7 +114,7 @@ export type WorkspaceMcpServerRecord = {
   oauth: WorkspaceMcpOAuthPin | null;
   /**
    * What the URL resolved to at registration; null on a row from before,
-   * which the egress proxy's own lists go on deciding.
+   * which is judged as a public one.
    */
   network: WorkspaceMcpNetwork | null;
   tools: WorkspaceMcpTool[];

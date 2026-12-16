@@ -110,8 +110,8 @@ function modelListJudged(source: string): boolean {
     ts.isIdentifier(node) &&
     node.text === "installationOwn";
   const pub = callOf(lists[0], "publicConnectionOutbound");
-  const legacy = callOf(member(discovery, "http"), "connectionModelsOutbound");
-  return isOwn(pub?.arguments[0]) && isOwn(legacy?.arguments[2]);
+  const legacy = callOf(member(discovery, "http"), "publicConnectionOutbound");
+  return isOwn(pub?.arguments[0]) && isOwn(legacy?.arguments[0]);
 }
 
 /**
@@ -220,8 +220,8 @@ describe("a server registered as public, as server.ts wires it", () => {
         "",
       ),
       server.replace(
-        /http: connectionModelsOutbound\(\n(\s*)workspaceMcpHosts,\n\s*undefined,\n\s*installationOwn,/,
-        "http: connectionModelsOutbound(\n$1workspaceMcpHosts,\n$1undefined,",
+        " http: publicConnectionOutbound(installationOwn),",
+        " http: publicConnectionOutbound(async () => null),",
       ),
     ]) {
       expect(without).not.toBe(server);

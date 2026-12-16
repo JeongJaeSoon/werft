@@ -117,8 +117,23 @@ approve_cookie="$(printf '%s\n' "$release_vars" | sed -n 's/^D2_GATE_APPROVE_COO
 release_id="$(printf '%s\n' "$release_vars" | sed -n 's/^D2_GATE_RELEASE_ID=//p')"
 [ -n "$api_key" ] && [ -n "$approve_cookie" ] && [ -n "$release_id" ] || { echo "the gate's agent was not released" >&2; exit 1; }
 
-# The reconciler runs as the product runs it, on its own loop.
-dc up -d --wait scheduler reconciler slack >>"$out/up.log" 2>&1
+# The reconciler runs as the product runs it, on its own loop. maintenance
+# too: the API tells the installation's own hosts only once every component
+# it is given answers, and where Docker's DNS gives no answer for a service
+# that never ran (EAI_AGAIN on the CI runner, not ENOTFOUND) it keeps and
+# grants nothing private for the whole run.
+dc up -d --wait scheduler reconciler slack maintenance >>"$out/up.log" 2>&1
+# The API keeps the gate's connection and repository as private (the
+# overlay's list) once it can tell those hosts, asking at most every 30 s; a
+# session before that is refused its clone and its model call.
+kept=0
+for _ in $(seq 90); do
+  kept="$(dc logs --no-color api 2>/dev/null | grep -c 'on the private allowlist kept as private' || true)"
+  [ "$kept" -ge 2 ] && break
+  sleep 2
+done
+[ "$kept" -ge 2 ] ||
+  { echo "the API did not keep the gate's connection and repository as private in 180 s" >&2; exit 1; }
 # Every control-host is of this build now, as an upgrade's last step says.
 dc exec -T api bun run apps/control-host/src/cli/cut-turn-retry-since.ts >>"$out/up.log" 2>&1 ||
   { echo "writing cut_turn_retry_since failed" >&2; exit 1; }

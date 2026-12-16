@@ -15,11 +15,12 @@ import {
   egressCaCertificate,
   egressLeafCertificate,
   openWithKey,
+  type SealedSecret,
   SecretDecryptError,
   type SecretKey,
   sealWithKey,
 } from "@werft-ai/platform";
-import { and, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, lt, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { attempts, egressCas } from "../schema.ts";
 import { sqlLiterals } from "../sql-literals.ts";
@@ -86,6 +87,20 @@ const recordsOf = (rows: readonly Row[]): EgressCaRecord[] =>
 // does not open there.
 const aadOf = (row: Brief) => Buffer.from(`${row.id}|${row.fingerprint}`);
 
+const sealKey = (key: SecretKey, row: Brief, pkcs8: string) =>
+  sealWithKey(derivedSecretKey(key, EGRESS_CA_KEY_USE), aadOf(row), pkcs8);
+
+const openSealedKey = (
+  key: SecretKey,
+  row: Brief,
+  nonce: Uint8Array,
+  ciphertext: Uint8Array,
+) =>
+  openWithKey(derivedSecretKey(key, EGRESS_CA_KEY_USE), aadOf(row), {
+    nonce: Buffer.from(nonce),
+    ciphertext: Buffer.from(ciphertext),
+  });
+
 function newAuthority(key: SecretKey, state: "current" | "next", at: Date) {
   const id = randomUUID();
   const pair = generateKeyPairSync("ec", { namedCurve: "P-256" });
@@ -98,9 +113,9 @@ function newAuthority(key: SecretKey, state: "current" | "next", at: Date) {
     notAfter,
   });
   const fingerprint = createHash("sha256").update(certificate).digest("hex");
-  const sealed = sealWithKey(
-    derivedSecretKey(key, EGRESS_CA_KEY_USE),
-    aadOf({ id, fingerprint }),
+  const sealed = sealKey(
+    key,
+    { id, fingerprint },
     pair.privateKey.export({ format: "der", type: "pkcs8" }).toString("base64"),
   );
   return {
@@ -123,14 +138,7 @@ function openKey(key: SecretKey, row: Row): KeyObject {
   ) {
     throw new SecretDecryptError();
   }
-  const pkcs8 = openWithKey(
-    derivedSecretKey(key, EGRESS_CA_KEY_USE),
-    aadOf(row),
-    {
-      nonce: Buffer.from(row.keyNonce),
-      ciphertext: Buffer.from(row.keyCiphertext),
-    },
-  );
+  const pkcs8 = openSealedKey(key, row, row.keyNonce, row.keyCiphertext);
   return createPrivateKey({
     key: Buffer.from(pkcs8, "base64"),
     format: "der",
@@ -199,6 +207,55 @@ async function sweep(tx: Database, rows: Row[], at: Date): Promise<Row[]> {
   await tx.delete(egressCas).where(inArray(egressCas.id, ids));
   return rows.filter((row) => !ids.includes(row.id));
 }
+
+/**
+ * The authorities' keys, sealed again under a new master key while nothing
+ * else that holds a key runs. Only sealed bytes go out: the key is opened
+ * and sealed here.
+ */
+export const egressCaKeyRewrap = {
+  ids: async (db: Database): Promise<string[]> =>
+    (
+      await db
+        .select({ id: egressCas.id })
+        .from(egressCas)
+        .where(isNotNull(egressCas.keyCiphertext))
+        .orderBy(asc(egressCas.id))
+    ).map((row) => row.id),
+  /** The row, held for this transaction when `lock`; null once it holds no key. */
+  async read(tx: Database, id: string, lock: boolean) {
+    // The authorities' one-writer lock, as every change to them takes.
+    if (lock) {
+      await tx.execute(
+        sql`SELECT pg_advisory_xact_lock(hashtext('egress_cas'))`,
+      );
+    }
+    const query = tx.select().from(egressCas).where(eq(egressCas.id, id));
+    const [row] = lock ? await query.for("update") : await query;
+    if (row?.keyNonce == null || row.keyCiphertext == null) return null;
+    const { keyNonce, keyCiphertext } = row;
+    const open = (key: SecretKey): string | null => {
+      try {
+        return openSealedKey(key, row, keyNonce, keyCiphertext);
+      } catch {
+        return null;
+      }
+    };
+    return {
+      opens: (key: SecretKey) => open(key) !== null,
+      reseal(from: SecretKey, to: SecretKey): SealedSecret | null {
+        const pkcs8 = open(from);
+        return pkcs8 === null ? null : sealKey(to, row, pkcs8);
+      },
+    };
+  },
+  async write(tx: Database, id: string, sealed: SealedSecret): Promise<void> {
+    await tx
+      .update(egressCas)
+      .set({ keyNonce: sealed.nonce, keyCiphertext: sealed.ciphertext })
+      .where(eq(egressCas.id, id));
+  },
+};
 
 /** A change no person made, in the first workspace's audit record. */
 async function systemReceipt(

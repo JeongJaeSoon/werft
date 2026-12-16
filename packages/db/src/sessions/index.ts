@@ -13,6 +13,7 @@ export type { CutTurnRequesterParticipation } from "./cut-turn-retry.ts";
 export { keptWithoutClaim, setAsideReclaimable } from "./dormant.ts";
 export { CLOSE, openDrainReceipt } from "./drain.ts";
 export {
+  cancelWaitingRequests,
   cutTurnsOf,
   type SessionStopParticipation,
   sessionMadeUnderLinkKey,

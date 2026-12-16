@@ -3099,8 +3099,29 @@
     {
       "idx": 537,
       "version": "7",
-      "when": 1797409207077,
-      "tag": "0537_mcp_connection_subjects",
+      "when": 1797408995804,
+      "tag": "0537_credential_lifetimes",
+      "breakpoints": true
+    },
+    {
+      "idx": 538,
+      "version": "7",
+      "when": 1797411185464,
+      "tag": "0538_execution_revoked_by",
+      "breakpoints": true
+    },
+    {
+      "idx": 539,
+      "version": "7",
+      "when": 1797420743813,
+      "tag": "0539_session_admin_stop",
+      "breakpoints": true
+    },
+    {
+      "idx": 543,
+      "version": "7",
+      "when": 1797446085000,
+      "tag": "0543_mcp_connection_subjects",
       "breakpoints": true
     }
   ]

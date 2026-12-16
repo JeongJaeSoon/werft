@@ -238,3 +238,102 @@ describe("settings document service", () => {
     ).toBe("FORBIDDEN");
   });
 });
+
+describe("an added repository's network", () => {
+  const GHE = {
+    url: "https://ghe.corp/org/app.git",
+    branch: "main",
+    auth: {
+      kind: "github_app" as const,
+      app_id: 7,
+      installation_id: 9,
+      stored: true,
+      api_base: "https://ghe.corp/api/v3",
+    },
+  };
+  const REPOSITORIES = {
+    ...DOCUMENT,
+    connections: {},
+    repositories: {
+      ghe: GHE,
+      held: {
+        url: "https://github.com/org/held.git",
+        branch: "main",
+        auth: { kind: "github_app" },
+      },
+    },
+  };
+
+  function judged(answer: Record<string, unknown>) {
+    const looked: string[] = [];
+    const asked: Array<Parameters<SettingsDocumentStore["importEntries"]>[1]> =
+      [];
+    const settings = createSettingsDocumentService({
+      authorization: createAuthorizationPolicy({
+        agents: { agentOf: async () => null, isAdmin: async () => false },
+        decisions: { record: async () => {} },
+      }),
+      store: {
+        exportEntries: async () => ({ entries: ENTRIES, last4: new Map() }),
+        importEntries: async (_entries, options) => {
+          asked.push(options);
+          return {
+            ...PLAN,
+            // `held` is a row the installation has already.
+            add: [{ kind: "repository", id: "ghe", entry: GHE as never }],
+            unchanged: ["repository:held"],
+            outcome: options.dryRun ? "dry_run" : "applied",
+            receipt_ids: [],
+          };
+        },
+      },
+      reread: async () => {},
+      repositoryNetwork: async (url) => {
+        looked.push(url);
+        return answer as never;
+      },
+    });
+    return { settings, looked, asked };
+  }
+
+  test("only what the import adds is judged, before it writes, and written with its network", async () => {
+    const { settings, looked, asked } = judged({ network: "private" });
+    await settings.import(caller("admin"), REPOSITORIES, { dryRun: false });
+    expect(looked).toEqual(["https://ghe.corp/org/app.git"]);
+    expect(asked.map((options) => options.dryRun)).toEqual([true, false]);
+    expect(asked[1]?.repositoryNetworks).toEqual(new Map([["ghe", "private"]]));
+  });
+
+  test("a git host that may not be registered refuses the import as a connection's endpoint would, and nothing is written", async () => {
+    for (const [answer, code, details] of [
+      [
+        { problem: "address_not_allowed" },
+        "BAD_REQUEST",
+        { reason_code: "address_not_allowed" },
+      ],
+      [
+        { problem: "unreachable" },
+        "BACKEND_UNAVAILABLE",
+        { reason_code: "endpoint_unreachable" },
+      ],
+      [
+        { problem: "installation_hosts_unavailable" },
+        "BACKEND_UNAVAILABLE",
+        { reason_code: "installation_hosts_unavailable" },
+      ],
+      [
+        { problem: "installation_hosts_pending" },
+        "BACKEND_UNAVAILABLE",
+        { reason_code: "installation_hosts_pending" },
+      ],
+    ] as const) {
+      const { settings, asked } = judged(answer);
+      expect(
+        await refusal(
+          settings.import(caller("admin"), REPOSITORIES, { dryRun: false }),
+        ),
+      ).toEqual({ code, details });
+      expect(asked.map((options) => options.dryRun)).toEqual([true]);
+    }
+  });
+});

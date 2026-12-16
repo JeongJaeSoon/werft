@@ -639,7 +639,11 @@ export const installationConfigSchema = installationConfigEntriesSchema
         z
           .object({
             host: z.string(),
-            reason: z.enum(["credential_route_host", "packages_redirect_host"]),
+            reason: z.enum([
+              "credential_route_host",
+              "packages_redirect_host",
+              "resolves_to_private",
+            ]),
           })
           .strict(),
       )

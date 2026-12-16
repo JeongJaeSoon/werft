@@ -15,7 +15,6 @@ import { join } from "node:path";
 import { IMAGE_PACKAGES_FILE, imagePackagesSchema } from "@werft-ai/contracts";
 import { REMOVED_TIMER_SETTINGS } from "@werft-ai/contracts/settings";
 import {
-  CONNECTION_ENDPOINT_DEFAULTS,
   DEFAULT_MAX_CONCURRENT_BUNDLE_VERIFICATIONS,
   uninstalledImageEngines,
 } from "@werft-ai/platform";
@@ -690,79 +689,49 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     );
   });
 
-  // A credential route's upstream on a forward list is a way round the
-  // route: the provider outside cost accounting, the git host without a token,
-  // LocalStack into every session's prefix.
-  test("the example allowlists name the Codex provider beside the Claude one", () => {
-    for (const path of [
-      "deploy/helm/werft/values-aws.example.yaml",
-      "deploy/helm/werft/examples/values-test.yaml",
-      "infra/test-ops.env.example",
-    ]) {
-      const line = read(path)
-        .split("\n")
-        .find(
-          (l) =>
-            /^\s*(credentialAllowlist:|EGRESS_CREDENTIAL_ALLOWLIST=)/.test(l) &&
-            !l.trim().startsWith("#"),
-        );
-      expect(line, path).toContain("api.anthropic.com:443");
-      expect(line, path).toContain("api.openai.com:443");
-    }
-  });
-
-  test("workers reach the provider, the git host and the object store only through the credential routes", () => {
-    // Read by the proxy no more: its one destination is the worker gateway.
-    const forward = ["EGRESS_ALLOWLIST", "EGRESS_PRIVATE_ALLOWLIST"];
-    const credential = [
+  test("no layer, example, gate or chart hands the egress proxy a list: its credential routes open by their grants", () => {
+    // Read by the proxy no more: the worker gateway is its one destination
+    // of its own, and a credential route's upstream opens by its grant.
+    const lists = [
+      "EGRESS_ALLOWLIST",
+      "EGRESS_PRIVATE_ALLOWLIST",
       "EGRESS_CREDENTIAL_ALLOWLIST",
       "EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST",
     ];
-    const upstreams = [
-      "api.anthropic.com:443",
-      "fake-git:3000",
-      "fake-messages:4010",
-      "fake-mcp:4020",
-      "localstack:4566",
-    ];
-    const proxy = localStack()["egress-proxy"];
-    const composeDefault = (name: string) =>
-      proxy?.environment?.[name]?.match(
-        new RegExp(`^\\$\\{${name}:-([^}]*)\\}$`),
-      )?.[1];
-    const example = Object.fromEntries(
-      read(EXAMPLE_ENV_PATH)
-        .split("\n")
-        .map((line) => line.match(/^(EGRESS_[A-Z_]+)=(.*)$/)?.slice(1))
-        .filter((entry) => entry !== undefined),
-    );
-    const listOf = (value: string | undefined) =>
-      (value ?? "").split(",").filter((entry) => entry !== "");
-
-    for (const name of forward) {
+    const stack = localStack();
+    const proxy = stack["egress-proxy"];
+    const gate = composeServices("scripts/d2-gate/compose.yml")["egress-proxy"]
+      ?.environment;
+    for (const name of lists) {
       expect(proxy?.environment?.[name]).toBeUndefined();
-      expect(example[name]).toBeUndefined();
+      expect(gate?.[name]).toBeUndefined();
     }
-    for (const name of credential) expect(composeDefault(name)).toBeDefined();
-    expect(example.EGRESS_CREDENTIAL_ALLOWLIST).toBe(
-      composeDefault("EGRESS_CREDENTIAL_ALLOWLIST"),
+    for (const path of [
+      EXAMPLE_ENV_PATH,
+      "infra/test-ops.env.example",
+      "deploy/helm/werft/values-aws.example.yaml",
+      "deploy/helm/werft/examples/values-test.yaml",
+    ]) {
+      expect(read(path), path).not.toMatch(
+        /^\s*(credentialAllowlist|credentialPrivateAllowlist|EGRESS_(CREDENTIAL_)?(PRIVATE_)?ALLOWLIST)\s*[:=]/m,
+      );
+    }
+    expect(read("deploy/helm/werft/templates/egress-proxy.yaml")).not.toMatch(
+      /EGRESS_(CREDENTIAL_)?(PRIVATE_)?ALLOWLIST/,
     );
-    // The local layer's default stands unless a .env replaces it.
-    expect(example.EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST).toBeUndefined();
-    expect(servicesOf(CORE)["egress-proxy"]?.environment).toMatchObject({
-      EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST:
-        "$" + "{EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST:-}",
-    });
-    const routed = credential.flatMap((name) => listOf(composeDefault(name)));
-    for (const upstream of upstreams) expect(routed).toContain(upstream);
-    // The worker gateway alone is forwarded, and it is no routed upstream.
+    // The API reads the private one a release more, only to keep the local
+    // stack's fake servers private; the public one not at all.
+    expect(stack.api?.environment?.EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST).toBe(
+      "$" +
+        "{EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST:-fake-git:3000,fake-messages:4010,fake-mcp:4020,localstack:4566}",
+    );
+    expect(stack.api?.environment?.EGRESS_CREDENTIAL_ALLOWLIST).toBeUndefined();
     expect(proxy?.environment?.WORKER_GATEWAY_URL).toBe(
       "$" + "{WORKER_GATEWAY_URL:-http://api:3200}",
     );
-    expect(routed).not.toContain("api:3200");
 
-    // The e2e overlays run the product's allowlists; the gate's own are held
-    // to the same split.
+    // The e2e overlays run the product's settings; the gate's own are held
+    // to the same.
     for (const overlay of [
       "tests/e2e/compose.yml",
       REAL_MODEL,
@@ -772,13 +741,7 @@ describe("compose and workflow agree with the Dockerfiles", () => {
         composeServices(overlay)["egress-proxy"]?.environment,
       ).toBeUndefined();
     }
-    const gate = composeServices("scripts/d2-gate/compose.yml")["egress-proxy"]
-      ?.environment;
-    for (const name of forward) expect(gate?.[name]).toBeUndefined();
     expect(gate?.WORKER_GATEWAY_URL).toBe("http://gate-gateway:3000");
-    expect(listOf(gate?.EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST)).not.toContain(
-      "gate-gateway:3000",
-    );
   });
 
   test("no compose layer runs a Gitea, and only the local stack has a git host", () => {
@@ -1622,6 +1585,342 @@ esac
       for (const name of ["publish", "index", "promote", "chart-publish"]) {
         expect(jobs[`${name}-main`]?.environment).toBeUndefined();
       }
+    });
+
+    test("buildx writes no attestation into an image: each platform stays one manifest the index joins", () => {
+      const builds = Object.values(jobs)
+        .flatMap((job) => job.steps ?? [])
+        .filter((step) => step.uses?.startsWith("docker/build-push-action@"));
+      expect(builds.length).toBeGreaterThan(0);
+      for (const step of builds) {
+        expect(step.with?.provenance).toBe(false);
+        expect(step.with?.sbom).toBeUndefined();
+        expect(step.with?.attests).toBeUndefined();
+      }
+    });
+
+    const attestPin = /^actions\/attest@[0-9a-f]{40}$/;
+    const attests = (job: Job | undefined) =>
+      (job?.steps ?? []).filter((step) =>
+        step.uses?.startsWith("actions/attest"),
+      );
+    const at = (job: Job | undefined, name: string) =>
+      (job?.steps ?? []).findIndex((step) => step.name === name);
+
+    test("publish attests the SBOM and provenance of the digest it checked, keyless and off the registry", () => {
+      for (const name of ["publish", "publish-main"]) {
+        const job = jobs[name];
+        const [sbom, provenance, ...rest] = attests(job);
+        expect(rest).toEqual([]);
+        for (const step of [sbom, provenance]) {
+          expect(step?.uses).toMatch(attestPin);
+          expect(step?.with?.["subject-name"]).toBe(
+            expression("steps.meta.outputs.name"),
+          );
+          expect(step?.with?.["subject-digest"]).toBe(
+            expression("steps.push.outputs.digest"),
+          );
+          expect(step?.with?.["push-to-registry"]).toBe(false);
+        }
+        expect(sbom?.name).toBe("Attest the SBOM");
+        expect(sbom?.with?.["sbom-path"]).toBe(
+          `sbom/${expression("matrix.app")}-${expression("matrix.arch")}.spdx.json`,
+        );
+        expect(provenance?.name).toBe("Attest the build provenance");
+        expect(provenance?.with?.["sbom-path"]).toBeUndefined();
+        const generate = job?.steps[at(job, "SBOM of the pushed digest")];
+        expect(generate?.run).toBe(
+          '.github/scripts/image-sbom.sh "$' +
+            "{APP}-$" +
+            '{ARCH}" "$' +
+            "{NAME}@$" +
+            '{DIGEST}" sbom',
+        );
+        expect(generate?.env?.DIGEST).toBe(
+          expression("steps.push.outputs.digest"),
+        );
+        // Only a digest that passed every check gets attested.
+        const attestAt = at(job, "Attest the SBOM");
+        for (const check of [
+          "Smoke the pushed digest",
+          "Licenses and vulnerabilities of the pushed digest",
+          "Record staged digest",
+          "SBOM of the pushed digest",
+        ]) {
+          const checkAt = at(job, check);
+          expect([check, checkAt > -1 && checkAt < attestAt]).toEqual([
+            check,
+            true,
+          ]);
+        }
+        expect(at(job, "Attest the build provenance")).toBeGreaterThan(
+          attestAt,
+        );
+      }
+    });
+
+    test("index attests the provenance of the index digests it joined", () => {
+      for (const name of ["index", "index-main"]) {
+        const job = jobs[name];
+        const [provenance, ...rest] = attests(job);
+        expect(rest).toEqual([]);
+        expect(provenance?.uses).toMatch(attestPin);
+        expect(provenance?.with).toEqual({
+          "subject-checksums": "index-subjects.txt",
+          "push-to-registry": false,
+        });
+        const subjects = job?.steps[at(job, "Index digests to attest")];
+        expect(subjects?.run).toBe(
+          `jq -r '"\\(.digest | ltrimstr("sha256:"))  \\(.image)"' staged/*.json | tee index-subjects.txt`,
+        );
+        const joinAt = (job?.steps ?? []).findIndex((step) =>
+          step.run?.startsWith(".github/scripts/image-index.sh "),
+        );
+        expect(joinAt).toBeGreaterThan(-1);
+        expect(joinAt).toBeLessThan(at(job, "Index digests to attest"));
+        expect(at(job, "Index digests to attest")).toBeLessThan(
+          at(job, "Attest the build provenance of the indexes"),
+        );
+      }
+    });
+
+    test("the index subjects line gives actions/attest one hex digest and name per image", () => {
+      const subjects =
+        jobs.index?.steps[at(jobs.index, "Index digests to attest")];
+      const directory = mkdtempSync(join(tmpdir(), "index-subjects-"));
+      try {
+        mkdirSync(join(directory, "staged"));
+        const hex = createHash("sha256").update(directory).digest("hex");
+        for (const app of ["control-host", "worker"]) {
+          writeFileSync(
+            join(directory, `staged/${app}.json`),
+            JSON.stringify({
+              digest: `sha256:${hex}`,
+              image: `ghcr.io/x/werft-${app}`,
+            }),
+          );
+        }
+        const run = Bun.spawnSync(
+          ["bash", "-euo", "pipefail", "-c", subjects?.run ?? ""],
+          {
+            cwd: directory,
+          },
+        );
+        expect(run.exitCode).toBe(0);
+        expect(
+          readFileSync(join(directory, "index-subjects.txt"), "utf8"),
+        ).toBe(
+          `${hex}  ghcr.io/x/werft-control-host\n${hex}  ghcr.io/x/werft-worker\n`,
+        );
+      } finally {
+        rmSync(directory, { recursive: true, force: true });
+      }
+    });
+
+    /** Jobs that can mint an OIDC token, and whether a pull request runs them. */
+    const oidcHolders = (all: Record<string, Job>) =>
+      Object.entries(all)
+        .filter(([, job]) => job.permissions?.["id-token"] !== undefined)
+        .map(([name, job]) => ({
+          name,
+          idToken: job.permissions?.["id-token"],
+          attestations: job.permissions?.attestations,
+          pullRequest:
+            ["plan", "build", "supply-chain", "tag-conformance"].includes(
+              name,
+            ) ||
+            runs(name, { event: "pull_request", ref: "refs/pull/1/merge" }),
+        }));
+
+    test("only the attesting jobs can sign, and no pull request runs them", () => {
+      expect(
+        oidcHolders(jobs).sort((a, b) => a.name.localeCompare(b.name)),
+      ).toEqual(
+        ["index", "index-main", "publish", "publish-main"].map((name) => ({
+          name,
+          idToken: "write",
+          attestations: "write",
+          pullRequest: false,
+        })),
+      );
+      expect(Object.keys(permissions)).toEqual(["contents"]);
+      for (const [name, job] of Object.entries(jobs)) {
+        if (attests(job).length > 0) {
+          expect([name, job.permissions?.["id-token"]]).toEqual([
+            name,
+            "write",
+          ]);
+        }
+      }
+    });
+
+    test("the signing check catches a pull request job that could sign", () => {
+      const copy = structuredClone(jobs);
+      const build = copy.build as Job;
+      build.permissions = { ...build.permissions, "id-token": "write" };
+      expect(oidcHolders(copy).find((row) => row.name === "build")).toEqual({
+        name: "build",
+        idToken: "write",
+        attestations: undefined,
+        pullRequest: true,
+      });
+    });
+
+    type Permissions = string | Record<string, string> | undefined;
+    type Workflow = {
+      on?: unknown;
+      permissions?: Permissions;
+      jobs?: Record<string, { permissions?: Permissions }>;
+    };
+    const workflows = Object.fromEntries(
+      readdirSync(join(root, ".github/workflows"))
+        .filter((file) => /\.ya?ml$/.test(file))
+        .sort()
+        .map((file) => [
+          file,
+          Bun.YAML.parse(read(`.github/workflows/${file}`)) as Workflow,
+        ]),
+    );
+    const eventsOf = (on: unknown): string[] =>
+      typeof on === "string"
+        ? [on]
+        : Array.isArray(on)
+          ? on.map(String)
+          : Object.keys((on ?? {}) as object);
+    const pullRequestFiles = (all: Record<string, Workflow>) =>
+      Object.entries(all)
+        .filter(([, workflow]) =>
+          eventsOf(workflow.on).some((event) =>
+            ["pull_request", "pull_request_target", "workflow_run"].includes(
+              event,
+            ),
+          ),
+        )
+        .map(([file]) => file);
+    const grants = (granted: Permissions, scope: string) =>
+      granted === "write-all" ||
+      (typeof granted === "object" && granted?.[scope] === "write");
+    /**
+     * Where a workflow a pull request starts grants `scope` write: on the
+     * workflow, or on a job a pull request runs. images.yml gates its jobs by
+     * event, so it is read through `runs`; any other such workflow gets none.
+     */
+    const pullRequestGrants = (all: Record<string, Workflow>, scope: string) =>
+      pullRequestFiles(all).flatMap((file) => {
+        const workflow = all[file] as Workflow;
+        const rows = grants(workflow.permissions, scope)
+          ? [`${file}: the workflow`]
+          : [];
+        for (const [name, job] of Object.entries(workflow.jobs ?? {})) {
+          if (
+            grants(job.permissions, scope) &&
+            (file !== "images.yml" ||
+              runs(name, { event: "pull_request", ref: "refs/pull/1/merge" }))
+          )
+            rows.push(`${file}: ${name}`);
+        }
+        return rows;
+      });
+
+    test("no workflow a pull request starts lets itself or a job a pull request runs write an OIDC token or an attestation", () => {
+      expect(pullRequestFiles(workflows)).toEqual(
+        expect.arrayContaining(["ci.yml", "images.yml"]),
+      );
+      for (const scope of ["id-token", "attestations"]) {
+        expect([scope, pullRequestGrants(workflows, scope)]).toEqual([
+          scope,
+          [],
+        ]);
+      }
+    });
+
+    test("the workflow-wide check catches each way a pull request could be given a signing grant", () => {
+      const first = (file: string) =>
+        Object.keys(workflows[file]?.jobs ?? {})[0] as string;
+      const grantOn = (
+        file: string,
+        change: (workflow: Workflow, job: string) => void,
+        base: Record<string, Workflow> = workflows,
+      ) => {
+        const copy = structuredClone(base);
+        change(copy[file] as Workflow, first(file));
+        return copy;
+      };
+      const jobOf = (workflow: Workflow, job: string) =>
+        workflow.jobs?.[job] as { permissions?: Permissions };
+      // attestations alone, without id-token, on a job a pull request runs
+      const attestOnly = grantOn("ci.yml", (workflow, job) => {
+        jobOf(workflow, job).permissions = { attestations: "write" };
+      });
+      expect(pullRequestGrants(attestOnly, "attestations")).toEqual([
+        `ci.yml: ${first("ci.yml")}`,
+      ]);
+      expect(pullRequestGrants(attestOnly, "id-token")).toEqual([]);
+      // the workflow's own permissions
+      const workflowWide = grantOn("images.yml", (workflow) => {
+        workflow.permissions = { contents: "read", "id-token": "write" };
+      });
+      expect(pullRequestGrants(workflowWide, "id-token")).toEqual([
+        "images.yml: the workflow",
+      ]);
+      // write-all grants every scope
+      const everything = grantOn("ci.yml", (workflow, job) => {
+        jobOf(workflow, job).permissions = "write-all";
+      });
+      expect(pullRequestGrants(everything, "id-token")).toEqual([
+        `ci.yml: ${first("ci.yml")}`,
+      ]);
+      // a workflow that signs today, started by pull_request_target instead
+      const retargeted = grantOn("pages.yml", (workflow) => {
+        workflow.on = { pull_request_target: {} };
+      });
+      const rows = pullRequestGrants(retargeted, "id-token");
+      expect(rows.length).toBeGreaterThan(0);
+      expect(rows.every((row) => row.startsWith("pages.yml: "))).toBe(true);
+      // the same workflows as they are now grant nothing to a pull request
+      expect(pullRequestGrants(workflows, "id-token")).toEqual([]);
+    });
+
+    test("every language of the docs verifies a digest against main or a v* tag of images.yml only", () => {
+      const san = (ref: string) =>
+        `https://github.com/JeongJaeSoon/werft/.github/workflows/images.yml@${ref}`;
+      const signers = ["", ".en", ".ja"].map((language) => {
+        const doc = read(
+          `apps/docs/content/docs/run-server/self-hosting/reference/packages${language}.mdx`,
+        );
+        const found = doc.match(/^SIGNER='([^'\n]+)'$/m);
+        expect(found).not.toBeNull();
+        const verifies = doc.match(
+          /gh attestation verify "oci:\/\/\$\w+" -R JeongJaeSoon\/werft \\\n {2}--cert-identity-regex "\$SIGNER"/g,
+        );
+        expect(verifies).toHaveLength(2);
+        expect(doc).not.toMatch(/^\s+--signer-workflow/m);
+        return found?.[1] as string;
+      });
+      expect(new Set(signers).size).toBe(1);
+      const signer = new RegExp(signers[0] as string);
+      for (const ref of ["refs/heads/main", "refs/tags/v1.2.3"])
+        expect([ref, signer.test(san(ref))]).toEqual([ref, true]);
+      for (const ref of [
+        "refs/heads/sec-gap13-image-provenance",
+        "refs/pull/1/merge",
+        "refs/heads/main2",
+        "refs/tags/sdk-v1.2.3",
+        "refs/tags/v",
+      ])
+        expect([ref, signer.test(san(ref))]).toEqual([ref, false]);
+      expect(
+        signer.test(san("refs/heads/main").replace("images.yml", "ci.yml")),
+      ).toBe(false);
+      expect(
+        signer.test(
+          san("refs/heads/main").replace("JeongJaeSoon", "someone-else"),
+        ),
+      ).toBe(false);
+      expect(signer.test(`x${san("refs/heads/main")}`)).toBe(false);
+      expect(
+        signer.test(san("refs/heads/main").replace("images.yml", "imagesXyml")),
+      ).toBe(false);
     });
 
     test("every later tag-path writer is reachable only through the approved publish", () => {
@@ -2488,6 +2787,235 @@ fi
         }
       },
     );
+  });
+
+  describe("image-sbom.sh", () => {
+    const script = join(root, ".github/scripts/image-sbom.sh");
+    const pinned = /SYFT_SHA256=([0-9a-f]{64})\n/;
+
+    /** What the fake curl serves on one route. */
+    type Served =
+      /** The archive the copy's pin names. */
+      | "pinned"
+      /** A well-formed archive holding an executable `syft`, other bytes. */
+      | "other"
+      /** Bytes that are no archive at all. */
+      | "garbage"
+      /** A failed download. */
+      | "fail";
+
+    /**
+     * Runs a copy of the script whose x86_64 pin names a fake Syft archive.
+     * `github` and `api` are what the fake curl serves on the release URL and
+     * on the asset API. `change` rewrites the copy's source, to run a script
+     * with a step removed against the same inputs.
+     */
+    const runCopy = (
+      github: Served,
+      api: Served,
+      change: (source: string) => string = (source) => source,
+    ) => {
+      const directory = mkdtempSync(join(tmpdir(), "image-sbom-"));
+      for (const path of ["bin", "fixture", "other"])
+        mkdirSync(join(directory, path));
+      const fakeSyft = `#!/usr/bin/env bash
+printf '%s\\n' "$*" >"$FAKE/syft-args"
+printf '%s %s\\n' "$SYFT_FILE_METADATA_SELECTION" "$SYFT_RELATIONSHIPS_PACKAGE_FILE_OWNERSHIP" >"$FAKE/syft-settings"
+for arg in "$@"; do case "$arg" in spdx-json=*) out="\${arg#spdx-json=}" ;; esac; done
+printf '{"packages":[{},{}]}' >"$out"
+`;
+      writeFileSync(join(directory, "fixture/syft"), fakeSyft, { mode: 0o755 });
+      writeFileSync(
+        join(directory, "other/syft"),
+        `${fakeSyft}# another build of the same tool\n`,
+        { mode: 0o755 },
+      );
+      const pack = (from: string, to: string) =>
+        expect(
+          Bun.spawnSync([
+            "tar",
+            "-czf",
+            join(directory, to),
+            "-C",
+            join(directory, from),
+            "syft",
+          ]).exitCode,
+        ).toBe(0);
+      pack("fixture", "archive.tgz");
+      pack("other", "other.tgz");
+      const hash = (name: string) =>
+        createHash("sha256")
+          .update(readFileSync(join(directory, name)))
+          .digest("hex");
+      const pin = hash("archive.tgz");
+      expect(hash("other.tgz")).not.toBe(pin);
+      const source = readFileSync(script, "utf8");
+      expect(source).toMatch(pinned);
+      const copy = join(directory, "image-sbom.sh");
+      const changed = change(source);
+      writeFileSync(copy, changed.replace(pinned, `SYFT_SHA256=${pin}\n`));
+      writeFileSync(
+        join(directory, "bin/uname"),
+        "#!/usr/bin/env bash\necho x86_64\n",
+        {
+          mode: 0o755,
+        },
+      );
+      writeFileSync(
+        join(directory, "bin/curl"),
+        `#!/usr/bin/env bash
+printf '%s\\n' "$*" >>"$FAKE/calls"
+for arg in "$@"; do url="$arg"; done
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = -o ]; then out="$2"; shift 2; else shift; fi
+done
+case "$url" in https://api.github.com/*) served="$FAKE_API" ;; *) served="$FAKE_GITHUB" ;; esac
+case "$served" in
+  pinned) cp "$FAKE/archive.tgz" "$out" ;;
+  other) cp "$FAKE/other.tgz" "$out" ;;
+  garbage) printf 'wrong bytes' >"$out" ;;
+  *) exit 22 ;;
+esac
+`,
+        { mode: 0o755 },
+      );
+      if (!Bun.which("sha256sum"))
+        writeFileSync(
+          join(directory, "bin/sha256sum"),
+          '#!/usr/bin/env bash\nexec shasum -a 256 "$@"\n',
+          { mode: 0o755 },
+        );
+      const run = Bun.spawnSync(
+        [
+          "bash",
+          copy,
+          "worker-amd64",
+          "ghcr.io/x/werft-worker@sha256:abc",
+          join(directory, "out"),
+        ],
+        {
+          env: {
+            ...process["env"],
+            PATH: `${join(directory, "bin")}:${process["env"].PATH ?? ""}`,
+            FAKE: directory,
+            FAKE_GITHUB: github,
+            FAKE_API: api,
+          },
+        },
+      );
+      return { directory, run };
+    };
+
+    const githubUrl =
+      "https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_amd64.tar.gz";
+    const apiUrl =
+      "https://api.github.com/repos/anchore/syft/releases/assets/756262255";
+
+    test("writes the image's package SBOM with the pinned Syft", () => {
+      const { directory, run } = runCopy("pinned", "pinned");
+      try {
+        expect(run.exitCode).toBe(0);
+        const out = join(directory, "out/worker-amd64.spdx.json");
+        expect(readFileSync(out, "utf8")).toBe('{"packages":[{},{}]}');
+        expect(readFileSync(join(directory, "syft-args"), "utf8")).toBe(
+          `scan docker:ghcr.io/x/werft-worker@sha256:abc -o spdx-json=${out}\n`,
+        );
+        // Without the files each package owns: the size an attestation takes.
+        expect(readFileSync(join(directory, "syft-settings"), "utf8")).toBe(
+          "none false\n",
+        );
+        const calls = readFileSync(join(directory, "calls"), "utf8");
+        expect(calls).toContain(githubUrl);
+        expect(calls).not.toContain(apiUrl);
+      } finally {
+        rmSync(directory, { recursive: true, force: true });
+      }
+    });
+
+    // A well-formed archive with an executable `syft` extracts and runs; only
+    // the pin tells it from the pinned one, so these cases are the pin check's.
+    test("a well-formed archive of other bytes never runs, whichever route serves it", () => {
+      const routes: [Served, Served][] = [
+        ["other", "other"],
+        ["fail", "other"],
+        ["garbage", "other"],
+      ];
+      for (const [github, api] of routes) {
+        const { directory, run } = runCopy(github, api);
+        try {
+          const label = `${github}/${api}`;
+          expect([label, run.exitCode !== 0]).toEqual([label, true]);
+          expect([label, existsSync(join(directory, "syft-args"))]).toEqual([
+            label,
+            false,
+          ]);
+          expect(existsSync(join(directory, "out"))).toBe(false);
+          expect(readFileSync(join(directory, "calls"), "utf8")).toContain(
+            apiUrl,
+          );
+        } finally {
+          rmSync(directory, { recursive: true, force: true });
+        }
+      }
+    });
+
+    test("the release URL serving other bytes falls back to the API, which is checked again", () => {
+      const rejected = runCopy("other", "other");
+      const accepted = runCopy("other", "pinned");
+      try {
+        expect(rejected.run.exitCode).not.toBe(0);
+        expect(existsSync(join(rejected.directory, "syft-args"))).toBe(false);
+        expect(accepted.run.exitCode).toBe(0);
+        expect(existsSync(join(accepted.directory, "syft-args"))).toBe(true);
+        for (const { directory } of [rejected, accepted])
+          expect(readFileSync(join(directory, "calls"), "utf8")).toContain(
+            apiUrl,
+          );
+      } finally {
+        rmSync(rejected.directory, { recursive: true, force: true });
+        rmSync(accepted.directory, { recursive: true, force: true });
+      }
+    });
+
+    test("the same archive passes when its bytes are the pinned ones, on either route", () => {
+      for (const [github, api] of [
+        ["pinned", "fail"],
+        ["fail", "pinned"],
+      ] as [Served, Served][]) {
+        const { directory, run } = runCopy(github, api);
+        try {
+          expect(run.exitCode).toBe(0);
+          expect(existsSync(join(directory, "syft-args"))).toBe(true);
+        } finally {
+          rmSync(directory, { recursive: true, force: true });
+        }
+      }
+    });
+
+    // The pin check on the final line is what the cases above exercise. A copy
+    // without it runs the other archive, so they would go red on that edit.
+    test("a copy without the final pin check runs the archive the cases above reject", () => {
+      const finalCheck = "sha256sum -c - && tar -xzf syft.tar.gz syft)";
+      const { directory, run } = runCopy("other", "other", (source) => {
+        expect(source.split(finalCheck)).toHaveLength(2);
+        return source.replace(
+          finalCheck,
+          "cat >/dev/null && tar -xzf syft.tar.gz syft)",
+        );
+      });
+      try {
+        expect(run.exitCode).toBe(0);
+        expect(existsSync(join(directory, "syft-args"))).toBe(true);
+      } finally {
+        rmSync(directory, { recursive: true, force: true });
+      }
+    });
+
+    test("pins one Syft archive per runner architecture", () => {
+      const source = readFileSync(script, "utf8");
+      expect(source.match(/SYFT_SHA256=[0-9a-f]{64}\n/g)).toHaveLength(2);
+      expect(source.match(/SYFT_ASSET=\d+\n/g)).toHaveLength(2);
+    });
   });
 
   describe("image-sources.sh", () => {
@@ -3633,9 +4161,6 @@ describe("compose layers", () => {
     PLATFORM_SETTINGS_DOCUMENT: "/etc/agent-platform/settings.json",
     PLATFORM_SECRET_KEY: "1".repeat(64),
     EXECUTION_WORKSPACE_QUOTA: "on",
-    EGRESS_CREDENTIAL_ALLOWLIST:
-      "api.anthropic.com:443,test-ops-bucket.s3.ap-northeast-1.amazonaws.com:443",
-    EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST: "localstack:4566",
   };
   const TEST_OPS_REQUIRED = {
     ...APP_IMAGES,
@@ -3644,8 +4169,6 @@ describe("compose layers", () => {
   };
   // What only the s3 store's layer requires; LocalStack needs none of it.
   const S3_ONLY = ["S3_BUCKET", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"];
-  // And what only LocalStack's does: on s3 no upstream is private.
-  const LOCALSTACK_ONLY = ["EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST"];
   // The reconciler copies a session fork's checkpoint with the bucket key.
   const holdsKey = (service: string, variable: string) =>
     service === "api" ||
@@ -3960,10 +4483,9 @@ describe("compose layers", () => {
 
   // What a layer may set on a service the core defines. Everything else —
   // users, capabilities, read-only roots, memory limits, mounts, ports,
-  // networks, restart policies, allowlists — stays in the core. The exceptions
-  // are EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST, whose entries are each
-  // installation's own hosts (the core's default is empty), and the test-ops
-  // layer's restart policy for postgres and the API: only a single-server
+  // networks, restart policies, allowlists — stays in the core. The exception
+  // is the test-ops layer's restart policy for postgres and the API: only a
+  // single-server
   // install must come back by itself after a host restart, and the core is
   // shared with the local and CI stacks, which must not.
   test.each([
@@ -3984,7 +4506,6 @@ describe("compose layers", () => {
         "AWS_SECRET_ACCESS_KEY",
         "PLATFORM_SECRET_KEY",
         "SETTINGS_DOCUMENT",
-        "EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST",
       ],
     ],
     [
@@ -3996,9 +4517,7 @@ describe("compose layers", () => {
         ...Object.keys(TEST_OPS_SECRETS),
         ...Object.keys(TEST_OPS_SETTINGS).filter(
           (name) =>
-            name !== "PLATFORM_SETTINGS_DOCUMENT" &&
-            !S3_ONLY.includes(name) &&
-            !LOCALSTACK_ONLY.includes(name),
+            name !== "PLATFORM_SETTINGS_DOCUMENT" && !S3_ONLY.includes(name),
         ),
       ],
     ],
@@ -4020,7 +4539,6 @@ describe("compose layers", () => {
         // checkpoints an emptied LocalStack lost; the s3 layer sets neither.
         "INSTALLATION_PROFILE",
         "CHECKPOINT_OBJECTS_LOST",
-        ...LOCALSTACK_ONLY,
       ],
     ],
   ] as const)(
@@ -4299,13 +4817,7 @@ describe("compose layers", () => {
   });
 
   test.each([
-    [
-      "s3",
-      S3_LAYERS,
-      Object.keys(TEST_OPS_REQUIRED).filter(
-        (name) => !LOCALSTACK_ONLY.includes(name),
-      ),
-    ],
+    ["s3", S3_LAYERS, Object.keys(TEST_OPS_REQUIRED)],
     [
       "localstack",
       LOCALSTACK_LAYERS,
@@ -4793,33 +5305,6 @@ describe("compose layers", () => {
     },
     COMPOSE_RENDER_TIMEOUT_MS,
   );
-});
-
-describe("a connection kind's default endpoint", () => {
-  // A kind that fills its endpoint in has to be reachable on a stock
-  // install: the egress proxy opens only a credential allowlist host.
-  const DEFAULTS = {
-    "infra/compose.core.yml":
-      /EGRESS_CREDENTIAL_ALLOWLIST:\s*\$\{[^:}]+:-([^}]+)\}/g,
-    ".env.example": /^EGRESS_CREDENTIAL_ALLOWLIST=(.+)$/gm,
-    "deploy/helm/werft/values.yaml": /credentialAllowlist:\s*"([^"]+)"/g,
-  };
-
-  for (const [file, pattern] of Object.entries(DEFAULTS)) {
-    test(`${file} lets the proxy open every default host`, () => {
-      const lists = [
-        ...readFileSync(join(root, file), "utf8").matchAll(pattern),
-      ];
-      expect(lists.length).toBeGreaterThan(0);
-      for (const [, list = ""] of lists) {
-        const hosts = list.split(",").map((host) => host.trim());
-        for (const endpoint of Object.values(CONNECTION_ENDPOINT_DEFAULTS)) {
-          const url = new URL(endpoint ?? "");
-          expect(hosts).toContain(`${url.hostname}:${url.port || "443"}`);
-        }
-      }
-    });
-  }
 });
 
 describe("worker compatibility runs before a release, not on every pull request", () => {

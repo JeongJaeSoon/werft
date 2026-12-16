@@ -291,10 +291,10 @@ describe("agentRefusal", () => {
     const message =
       "card.model: model custom model is not a model of connection anthropic-main";
     expect(refusal("ko", "UNSUPPORTED_CAPABILITY", message)).toBe(
-      "카드 모델 custom model을(를) 연결 anthropic-main이(가) 제공하지 않아 릴리스를 만들지 못했습니다. 이 모델을 제공하는 연결을 고르거나 모델을 바꾸세요.",
+      "카드 모델 custom model을(를) 연결 anthropic-main이(가) 제공하지 않아 이 설정을 쓸 수 없습니다. 이 모델을 제공하는 연결을 고르거나 모델을 바꾸세요.",
     );
     expect(refusal("en", "UNSUPPORTED_CAPABILITY", message)).toBe(
-      "Connection anthropic-main does not offer the card's model custom model, so no release was created. Choose a connection that offers it, or change the model.",
+      "Connection anthropic-main does not offer the card's model custom model, so these settings cannot be used. Choose a connection that offers it, or change the model.",
     );
   });
 
@@ -1968,7 +1968,7 @@ describe("새 에이전트: 첫 릴리스", () => {
     await toJobStep(user);
     await fillJob(user);
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "에이전트는 저장했지만 첫 릴리스를 만들지 못했습니다: 켜진 연결이 아닙니다. 저장을 다시 누르면 같은 에이전트를 고쳐 다시 시도합니다.",
+      "에이전트는 저장했지만 첫 설정을 만들지 못했습니다: 켜진 연결이 아닙니다. 저장을 다시 누르면 같은 에이전트를 고쳐 다시 시도합니다.",
     );
     expect(currentStep()).toBe("2하는 일");
     expect(server.detail().agent.active_release_id).toBeNull();
@@ -2170,7 +2170,7 @@ describe("게시 전 에이전트", () => {
       await screen.findByText("아직 게시하지 않았습니다")
     ).closest("[data-status=unpublished]") as HTMLElement;
     expect(notice.textContent).toContain(
-      "마지막으로 저장한 설정으로 릴리스를 만들지 못했습니다",
+      "마지막으로 저장한 설정으로는 시험할 수 없습니다",
     );
     expect(within(notice).queryByRole("button")).toBeNull();
   });
@@ -2194,7 +2194,7 @@ describe("게시 전 에이전트", () => {
       await screen.findByText("아직 게시하지 않았습니다")
     ).closest("[data-status=unpublished]") as HTMLElement;
     expect(notice.textContent).toContain(
-      "마지막으로 저장한 설정으로 릴리스를 만들지 못했습니다",
+      "마지막으로 저장한 설정으로는 시험할 수 없습니다",
     );
     expect(within(notice).queryByRole("button")).toBeNull();
   });
@@ -2413,7 +2413,7 @@ describe("게시 전 에이전트", () => {
       })[0] as HTMLElement,
     );
     await user.click(
-      await screen.findByRole("button", { name: /^릴리스 .+의 설정 쓰기$/ }),
+      await screen.findByRole("button", { name: /^.+ · .+의 설정 쓰기$/ }),
     );
     await user.click(
       within(await screen.findByRole("dialog")).getByRole("button", {
@@ -2480,7 +2480,7 @@ describe("게시 전 에이전트", () => {
       await screen.findByRole("button", { name: "저장만 하고 시험하기" }),
     );
     expect(
-      await screen.findByText(/더 나중의 저장이 먼저 적용되어/),
+      await screen.findByText(/더 나중의 저장이 먼저 지금 설정이 되어/),
     ).toBeDefined();
     expect(screen.queryByRole("dialog")).toBeNull();
   });
@@ -2622,7 +2622,7 @@ describe("게시 전 에이전트", () => {
     // A release newer than the active one is turned on, not rolled back to.
     expect(screen.queryByRole("button", { name: /되돌리기$/ })).toBeNull();
     const turnOn = screen.getByRole("button", {
-      name: /^릴리스 .+의 설정 쓰기$/,
+      name: /^.+ · .+의 설정 쓰기$/,
     });
     expect(turnOn.textContent).toBe("이 설정 쓰기");
     await user.click(turnOn);
@@ -2712,7 +2712,7 @@ describe("에이전트 상세", () => {
     await user.click(screen.getByRole("button", { name: "저장" }));
     expect(
       await screen.findByText(
-        /저장했습니다 — 버전 2\. 새 세션에는 적용하지 못했습니다/,
+        /저장했습니다 — 버전 2\. 이 설정으로는 시험할 수 없습니다/,
       ),
     ).toBeDefined();
     expect(screen.queryByText(/다른 곳에서 카드를 저장해/)).toBeNull();
@@ -2810,7 +2810,7 @@ describe("에이전트 상세", () => {
     const identity = screen.getByRole("group", { name: "이름과 설명" });
     expect(
       within(identity).getByText(
-        "새 버전이나 릴리스 없이 바로 바뀝니다. 이름과 설명은 사람이 보는 값이고 모델에게는 전해지지 않습니다. 맡을 일과 행동 방식은 저장소의 CLAUDE.md나 AGENTS.md에 적으세요.",
+        "새 버전 없이 바로 바뀝니다. 이름과 설명은 사람이 보는 값이고 모델에게는 전해지지 않습니다. 맡을 일과 행동 방식은 저장소의 CLAUDE.md나 AGENTS.md에 적으세요.",
       ),
     ).toBeDefined();
     await user.type(within(identity).getByLabelText("설명"), ` ${DESCRIPTION}`);
@@ -2880,7 +2880,7 @@ describe("에이전트 상세", () => {
       within(table)
         .getAllByRole("columnheader")
         .map((header) => header.textContent),
-    ).toEqual(["버전", "상태", "적용 시각", "만든 사람", "동작"]);
+    ).toEqual(["버전", "상태", "쓴 기간", "만든 사람", "동작"]);
     expect(screen.queryByRole("button", { name: "새 릴리스" })).toBeNull();
     for (const label of ["모델 연결", "저장소", "메모", "버전"])
       expect(screen.queryByLabelText(label)).toBeNull();
@@ -2906,7 +2906,7 @@ describe("에이전트 상세", () => {
     renderAt(RELEASE_TAB, { ...meOk, ...server.routes });
     const table = await screen.findByRole("table");
     const [never] = within(table).getAllByRole("row").slice(1) as [HTMLElement];
-    expect(within(never).getAllByText("적용 전").length).toBeGreaterThan(0);
+    expect(within(never).getAllByText("쓴 적 없음").length).toBeGreaterThan(0);
     expect(within(never).getAllByText("—").length).toBeGreaterThan(0);
   });
 
@@ -2955,7 +2955,7 @@ describe("에이전트 상세", () => {
       .slice(1) as HTMLElement[];
     expect(
       within(unread as HTMLElement).getByText(
-        "저장소의 지침 파일을 읽지 못해 대화 판단은 고정 기준만 씁니다. 새 릴리스를 만들면 다시 읽습니다.",
+        "저장소의 지침 파일을 읽지 못해 대화 판단은 고정 기준만 씁니다. 설정을 바꿔 저장하면 다시 읽습니다.",
       ),
     ).toBeDefined();
     expect(
@@ -2965,7 +2965,7 @@ describe("에이전트 상세", () => {
     ).toBeDefined();
     expect(
       within(over as HTMLElement).getByText(
-        "지침 파일이 40,001자로 40,000자를 넘습니다. 지침은 실행마다 모델에 들어가므로, 길면 실행마다 비용이 늘고 성능에 영향이 있습니다. 릴리스와 세션은 막지 않습니다.",
+        "지침 파일이 40,001자로 40,000자를 넘습니다. 지침은 실행마다 모델에 들어가므로, 길면 실행마다 비용이 늘고 성능에 영향이 있습니다. 이 설정과 세션은 막지 않습니다.",
       ),
     ).toBeDefined();
     // The warning replaces the 4 KB note: one line, never both.
@@ -3020,7 +3020,7 @@ describe("에이전트 상세", () => {
     expect(access.textContent).toContain("접근 변경");
     expect(access.textContent).toContain("GitHub 설정 저장");
     expect(access.textContent).toContain(
-      "저장소와 GitHub 설정 변경입니다. 새 릴리스를 만들지 않습니다.",
+      "저장소와 GitHub 설정 변경입니다. 새 버전을 만들지 않습니다.",
     );
     expect(within(access).queryByRole("button")).toBeNull();
   });
@@ -3078,7 +3078,7 @@ describe("에이전트 상세", () => {
     await waitFor(() => expect(rows()).toHaveLength(2));
     const [second, first] = rows();
     expect(first?.textContent).toContain("MCP 설정 저장");
-    expect(first?.textContent).toContain("새 릴리스를 만들지 않습니다.");
+    expect(first?.textContent).toContain("새 버전을 만들지 않습니다.");
     expect(first?.textContent).not.toContain("저장소와 GitHub");
     expect(first?.textContent).toContain("처음 저장");
     expect(first?.textContent).toContain(
@@ -3157,7 +3157,7 @@ describe("에이전트 상세", () => {
       HTMLElement,
       HTMLElement,
     ];
-    expect(within(oldRow).getByText("첫 릴리스")).toBeTruthy();
+    expect(within(oldRow).getByText("첫 설정")).toBeTruthy();
     await user.click(
       within(newRow).getByRole("button", {
         name: "바뀐 것: 허용 저장소 · 자격 증명",
@@ -3175,7 +3175,7 @@ describe("에이전트 상세", () => {
     for (const value of ["OLD_SECRET_NAME", "NEW_SECRET_NAME", "github-token"])
       expect(dialog.textContent).not.toContain(value);
     expect(within(dialog).queryByText("자격 증명 이름")).toBeNull();
-    expect(dialog.textContent).toContain(`직전 릴리스 ${older.label}와 비교`);
+    expect(dialog.textContent).toContain(`직전 설정 ${older.label}와 비교`);
     await user.click(within(dialog).getByRole("button", { name: "닫기" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(
@@ -3246,8 +3246,7 @@ describe("두 탭 동시 되돌리기", () => {
     await releasedTwice(server);
     const [first, second] = server.releases;
     // The fake server makes its releases a minute apart from 10:00 in Seoul.
-    const label = (no: number) =>
-      `릴리스 2026-10-11_10:0${no - 1}:00 · ${CONNECTION}`;
+    const label = (no: number) => `2026-10-11_10:0${no - 1}:00 · ${CONNECTION}`;
     const rollbackTo = (no: number) => ({
       name: `${label(no)}의 설정으로 되돌리기`,
     });
@@ -3850,7 +3849,7 @@ describe("편집 중 다른 곳의 저장", () => {
     await openCardEditor(user);
     await user.selectOptions(await screen.findByLabelText("답변 언어"), "en");
     await user.click(screen.getByRole("button", { name: "저장" }));
-    const refusal = await screen.findByText(/적용하지 못했습니다/);
+    const refusal = await screen.findByText(/이 설정으로는 시험할 수 없습니다/);
     expect(refusal.textContent).toContain("연결이 제공하지 않는 모델입니다");
     expect(document.body.textContent).not.toContain("model_not_in_connection");
     expect(api.calls.some((c) => c.method === "PATCH")).toBe(true);

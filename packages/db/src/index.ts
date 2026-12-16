@@ -1,7 +1,8 @@
-import type { SessionReader } from "@werft-ai/platform";
+import type { SecretKey, SessionReader } from "@werft-ai/platform";
 import { createPostgresMemberStore as createMemberStoreWith } from "./access-control/members.ts";
 import { createPullRequestDrainWith } from "./action/pull-request-drain.ts";
 import { conversationTurnEnded } from "./conversations/conversation-turns.ts";
+import { rewrapInstallationMasterKeyWith } from "./conversations/master-key-rewrap.ts";
 import { conversationSessionSourceParticipation as sessionSources } from "./conversations/session-source-participation.ts";
 import {
   conversationIsDm,
@@ -27,6 +28,7 @@ import { createPostgresSessionPurge as createSessionPurgeWith } from "./sessions
 import { createPostgresSessionCleanup as createSessionCleanupWith } from "./sessions/cleanup-sweep.ts";
 import { createPostgresConsoleChanges as createConsoleChangesWith } from "./sessions/console-changes.ts";
 import { createPostgresSessionControl as createSessionControlWith } from "./sessions/control-unit-of-work.ts";
+import { egressCaKeyRewrap } from "./sessions/egress-ca.ts";
 import { settleEstimatedIn } from "./sessions/ended-attempt-exchanges.ts";
 import { createPostgresTurnInterrupts as createTurnInterruptsWith } from "./sessions/interrupt-control.ts";
 import { expireParkedGroups as expireParkedGroupsWith } from "./sessions/parked-group.ts";
@@ -51,7 +53,10 @@ import {
 } from "./surface/approval-wait-notices.ts";
 import { slackSessionStopParticipation } from "./surface/channel-stop.ts";
 import { linkedOutsidePublicChannel } from "./surface/closed-slack-place.ts";
-import { emergencyStopBindingOf } from "./surface/emergency-stop-hold.ts";
+import {
+  emergencyStopBindingOf,
+  emergencyStopHolds,
+} from "./surface/emergency-stop-hold.ts";
 import { slackSessionCleanupNotices } from "./surface/session-cleanup-notice.ts";
 import { slackSessionCloseParticipation } from "./surface/session-close-participation.ts";
 import { slackSessionInputParticipation } from "./surface/session-input-participation.ts";
@@ -187,6 +192,7 @@ export { createPostgresRoutineStore } from "./routines/index.ts";
 export * from "./scheduler/pass-lock.ts";
 export * from "./scheduler/scheduler-store.ts";
 export * from "./schema.ts";
+export type { MasterKeyRewrap } from "./secrets/master-key-rewrap.ts";
 export { createPostgresSecretStore } from "./secrets/secret-values.ts";
 export * from "./sessions/achievement-judgments.ts";
 export * from "./sessions/achievement-rules.ts";
@@ -331,8 +337,9 @@ export const providerExchangeStores = (
 
 /**
  * The session reads: a deleted source withholds what it gave, a task's
- * detail counts its threads' activity, and a session's detail names the
- * binding whose emergency stop holds its channel.
+ * detail counts its threads' activity, and a session's detail says whether
+ * an emergency stop holds it and names the binding whose stop holds its
+ * channel.
  */
 export const createPostgresSessionReader = (
   db: Database,
@@ -348,15 +355,17 @@ export const createPostgresSessionReader = (
     ...reader,
     async getSession(ownerId, sessionId, viewer) {
       const session = await reader.getSession(ownerId, sessionId, viewer);
-      return (
-        session && {
-          ...session,
-          emergency_stop_binding_id: await emergencyStopBindingOf(
-            db,
-            session.id,
-          ),
-        }
-      );
+      if (!session) return session;
+      // A stop refuses start_fresh whatever the session's state says.
+      const held = await emergencyStopHolds(db, session.id);
+      return {
+        ...session,
+        emergency_stop_binding_id: await emergencyStopBindingOf(db, session.id),
+        emergency_stopped: held,
+        ...(held && session.start_fresh_available !== undefined
+          ? { start_fresh_available: false }
+          : {}),
+      };
     },
   };
 };
@@ -367,6 +376,22 @@ export const createPostgresSessionReader = (
  */
 export const createPostgresMemberStore = (db: Database) =>
   createMemberStoreWith(db, disconnectWorkspaceMcpOf);
+
+/**
+ * Every table the master key seals in, the authorities' keys opened and
+ * sealed in their store alone. Put together here: the sessions index does
+ * not load the store, which access-control loads it through.
+ */
+export const rewrapInstallationMasterKey = (
+  db: Database,
+  oldKey: SecretKey,
+  newKey: SecretKey,
+) =>
+  rewrapInstallationMasterKeyWith(db, oldKey, newKey, {
+    table: "egress_cas",
+    skipsUnopenable: false,
+    ...egressCaKeyRewrap,
+  });
 
 /**
  * The owner's controls: a resume or recovery waits on a channel's stop, and
