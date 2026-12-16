@@ -89,6 +89,7 @@ async function readRecentEgressDenials(db: Database) {
   return { total: Number(row?.total ?? 0), topSession: Number(row?.top ?? 0) };
 }
 
+// A basis decides the verdict, so the denying bases pick the refused calls.
 async function readRecentToolDenials(db: Database) {
   const rows = await db
     .select({
@@ -96,12 +97,7 @@ async function readRecentToolDenials(db: Database) {
       count: sql<number>`count(*)`.mapWith(Number),
     })
     .from(toolCallAudits)
-    .where(
-      and(
-        eq(toolCallAudits.decision, "deny"),
-        withinRecentRefusals(toolCallAudits.at),
-      ),
-    )
+    .where(withinRecentRefusals(toolCallAudits.at))
     .groupBy(toolCallAudits.basis);
   return TOOL_DENIAL_BASES.map((basis) => ({
     basis,
