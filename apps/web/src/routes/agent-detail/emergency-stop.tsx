@@ -26,10 +26,16 @@ import {
   Text,
   Textarea,
 } from "@werft-ai/ui";
-import { type FormEvent, useState } from "react";
+import {
+  type FormEvent,
+  type ReactNode,
+  type RefObject,
+  useRef,
+  useState,
+} from "react";
 import { queryKeysOf } from "../../api/queries.ts";
 import { refusalText, useHasPermission, useRole } from "../../auth/guard.tsx";
-import { useI18n } from "../../i18n/i18n.tsx";
+import { isolatedLine, useI18n } from "../../i18n/i18n.tsx";
 
 /** contracts' emergency-stop reason max; apps/web imports contracts as types only. */
 const REASON_MAX = 500;
@@ -50,25 +56,29 @@ export function emergencyStopLine(
   t: ReturnType<typeof useI18n>["t"],
   locale: ReturnType<typeof useI18n>["locale"],
   stop: Stop,
-): string {
+): ReactNode {
   const at = formatTableDateTime(stop.stopped_at, locale);
   return stop.stopped_by
-    ? t("agent.estop.by", {
+    ? isolatedLine(t("agent.estop.by", { at }), {
         who: stop.stopped_by.name,
-        at,
         reason: stop.reason,
       })
-    : t("agent.estop.byUnknown", { at, reason: stop.reason });
+    : isolatedLine(t("agent.estop.byUnknown", { at }), {
+        reason: stop.reason,
+      });
 }
 
 /** Under the agent's header on every tab while the stop holds. */
 export function EmergencyStopBanner({
   agent,
   canAct,
+  landing,
   onDone,
 }: {
   readonly agent: Agent;
   readonly canAct: boolean;
+  /** Where the focus goes once turning it on drops the band. */
+  readonly landing: RefObject<HTMLElement | null>;
   readonly onDone: (message: string) => void;
 }) {
   const { t, locale } = useI18n();
@@ -96,6 +106,7 @@ export function EmergencyStopBanner({
       <EmergencyStopDialog
         agent={agent}
         kind={open ? "resume" : null}
+        landing={landing}
         onClose={() => setOpen(false)}
         onDone={onDone}
       />
@@ -106,9 +117,12 @@ export function EmergencyStopBanner({
 /** The first row of the danger zone: stop the agent, or turn it on again. */
 export function EmergencyStopRow({
   agent,
+  landing,
   onDone,
 }: {
   readonly agent: Agent;
+  /** Where the focus goes once the write turns the row into the other one. */
+  readonly landing: RefObject<HTMLElement | null>;
   readonly onDone: (message: string) => void;
 }) {
   const { t, locale } = useI18n();
@@ -118,6 +132,7 @@ export function EmergencyStopRow({
     <EmergencyStopDialog
       agent={agent}
       kind={kind}
+      landing={landing}
       onClose={() => setKind(null)}
       onDone={onDone}
     />
@@ -159,14 +174,18 @@ export function EmergencyStopRow({
 function EmergencyStopDialog({
   agent,
   kind,
+  landing,
   onClose,
   onDone,
 }: {
   readonly agent: Agent;
   readonly kind: Kind | null;
+  readonly landing: RefObject<HTMLElement | null>;
   readonly onClose: () => void;
   readonly onDone: (message: string) => void;
 }) {
+  const opener = useRef<HTMLElement | null>(null);
+  const done = useRef(false);
   return (
     <Dialog
       open={kind !== null}
@@ -174,14 +193,29 @@ function EmergencyStopDialog({
         if (!open) onClose();
       }}
     >
-      <DialogContent>
+      <DialogContent
+        onOpenAutoFocus={() => {
+          const from = document.activeElement;
+          opener.current = from instanceof HTMLElement ? from : null;
+          done.current = false;
+        }}
+        // Radix gives the focus back only to a Dialog.Trigger. After the
+        // write the button that opened this goes with the row or the band.
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          (done.current ? landing.current : opener.current)?.focus();
+        }}
+      >
         {kind ? (
           <ReasonForm
             key={kind}
             agent={agent}
             kind={kind}
             onClose={onClose}
-            onDone={onDone}
+            onDone={(message) => {
+              done.current = true;
+              onDone(message);
+            }}
           />
         ) : null}
       </DialogContent>

@@ -4,7 +4,7 @@ import { type ApiError, unwrap } from "@werft-ai/client";
 import type { Agent } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import { ConfirmDialog, DangerZone, DangerZoneRow } from "@werft-ai/ui";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { queryKeysOf } from "../../api/queries.ts";
 import { refusalText, useRole } from "../../auth/guard.tsx";
 import { useAdministersAgent } from "../../components/agent-access.tsx";
@@ -25,6 +25,7 @@ export function AgentDangerZone({ agent }: { readonly agent: Agent }) {
   const [confirming, setConfirming] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
   const [stopNotice, setStopNotice] = useState<string | null>(null);
+  const zone = useRef<HTMLElement>(null);
   const canStop =
     useCanEmergencyStop(useAdministersAgent()) && agent.status !== "archived";
 
@@ -63,9 +64,18 @@ export function AgentDangerZone({ agent }: { readonly agent: Agent }) {
           stopNotice === null ? null : { kind: "notice", text: stopNotice }
         }
       />
-      <DangerZone title={t("workspace.danger")}>
+      <DangerZone
+        ref={zone}
+        tabIndex={-1}
+        className="outline-none"
+        title={t("workspace.danger")}
+      >
         {canStop ? (
-          <EmergencyStopRow agent={agent} onDone={setStopNotice} />
+          <EmergencyStopRow
+            agent={agent}
+            landing={zone}
+            onDone={setStopNotice}
+          />
         ) : null}
         <DangerZoneRow
           title={t("agent.delete")}

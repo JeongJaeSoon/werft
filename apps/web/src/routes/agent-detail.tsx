@@ -161,6 +161,7 @@ function AgentView({
   const administers = useAgentAdmin(agent) === "admin";
   const manages = access === "manage";
   const canStop = useCanEmergencyStop(administers);
+  const agentName = useRef<HTMLSpanElement>(null);
   const releaseTab = useRef<HTMLButtonElement>(null);
   const credentialsTitle = useRef<HTMLHeadingElement>(null);
   const activation = useReleaseActivation({
@@ -327,7 +328,13 @@ function AgentView({
       title={
         <span className="flex min-w-0 items-center gap-3">
           <AgentAvatar name={agent.name} />
-          <span className="min-w-0 [overflow-wrap:anywhere]">{agent.name}</span>
+          <span
+            ref={agentName}
+            tabIndex={-1}
+            className="min-w-0 outline-none [overflow-wrap:anywhere]"
+          >
+            {agent.name}
+          </span>
         </span>
       }
       titleAside={<AgentStateBadge agent={agent} />}
@@ -361,6 +368,7 @@ function AgentView({
       <EmergencyStopBanner
         agent={agent}
         canAct={canStop}
+        landing={agentName}
         onDone={(text) =>
           onPlaced({ at: "page", outcome: { kind: "notice", text } })
         }

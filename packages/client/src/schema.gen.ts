@@ -3085,7 +3085,7 @@ export interface paths {
         };
         /**
          * The workspace's agents
-         * @description Lists the workspace's agents newest `created_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400; a cursor only positions the read, so one from another workspace shows nothing of it. A member lists only the agents they are inside (admins every agent, anyone else the agents they administer or whose managing team they are a live member of), and of those not a private agent they may not use, as if it did not exist (the same rule as `GET /v1/usable-agents` and a session start), each agent's row being its information (name, slug, description, managing team id and name, status, active release id) and its `activation`. `status` is the record's state, as before (a draft never switched on is `active` too), and does not say whether the agent is switched on: `activation` does, `active` for the agents `GET /v1/agents/counts` counts in `active` and `draft` for those it counts in `draft`. `include=summary` adds to each item a `summary` of what a card shows (the version people talk to, its connection, live credential bindings, admins, and how many of the agent's sessions the caller can see are `needs_input` and `running`, as `GET /v1/sessions` shows them, and `pending_channel_count`: how many of its private channels wait for approval while its Slack app is installed, counted only for a caller who may approve them and 0 for anyone else), read for the whole page at once, only on the agents whose settings the caller reads (`GET /v1/agents/{id}`); the other items come without it. Without `include` the items are as before. `q` keeps the agents whose name or slug contains it, ignoring case, `ids` the agents named (at most 100; an id of no agent in the workspace is left out), `ownerless=true` the agents no one live administers now (`ownerless` true: no admin of its own, no live member of an admin team and no lead of its live managing team; workspace admins do not count); each narrows the same order, so the cursor works as before. An agent key that holds `sessions:write` gets its own agent alone, on one page, so it can find the `active_release_id` to send as `agent_release_id` to `POST /v1/sessions`; it is refused `include=summary`, `q` and `ids` keep its agent only when it matches them, and every other API key is refused.
+         * @description Lists the workspace's agents newest `created_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400; a cursor only positions the read, so one from another workspace shows nothing of it. A member lists only the agents they are inside (admins every agent, anyone else the agents they administer or whose managing team they are a live member of), and of those not a private agent they may not use, as if it did not exist (the same rule as `GET /v1/usable-agents` and a session start), each agent's row being its information (name, slug, description, managing team id and name, status, active release id) and its `activation`. `status` is the record's state, as before (a draft never switched on is `active` too), and does not say whether the agent is switched on: `activation` does, `active` for the agents `GET /v1/agents/counts` counts in `active` and `draft` for those it counts in `draft`. `include=summary` adds to each item a `summary` of what a card shows (the version people talk to, its connection, live credential bindings, admins, and how many of the agent's sessions the caller can see are `needs_input` and `running`, as `GET /v1/sessions` shows them, and `pending_channel_count`: how many of its private channels wait for approval while its Slack app is installed, counted only for a caller who may approve them and 0 for anyone else), read for the whole page at once, only on the agents whose settings the caller reads (`GET /v1/agents/{id}`); the other items come without it. Without `include` the items are as before. `q` keeps the agents whose name or slug contains it, ignoring case, `ids` the agents named (at most 100; an id of no agent in the workspace is left out), `ownerless=true` the agents no one live administers now (`ownerless` true: no admin of its own, no live member of an admin team and no lead of its live managing team; workspace admins do not count); each narrows the same order, so the cursor works as before. An agent key that holds `sessions:write` gets its own agent alone, on one page, so it can find the `active_release_id` to send as `agent_release_id` to `POST /v1/sessions`, its `emergency_stop.stopped_by` null (when and why the agent stopped, not who); it is refused `include=summary`, `q` and `ids` keep its agent only when it matches them, and every other API key is refused.
          *
          *     **Scope:** `sessions:write` (API key or cookie session).
          */
@@ -13258,7 +13258,7 @@ export interface components {
                  * @enum {string}
                  */
                 status: "active" | "paused" | "archived";
-                /** @description Set while the agent is emergency-stopped (POST /v1/agents/{id}/emergency-stop): who stopped it, when and why; its `status` is then `paused`. Turning it on again (POST /v1/agents/{id}/reenable) clears it. A deleted agent keeps the stop it was deleted under. Null otherwise; absent from a server older than the field. */
+                /** @description Set while the agent is emergency-stopped (POST /v1/agents/{id}/emergency-stop): who stopped it, when and why; its `status` is then `paused`. An agent key reading its own agent (`GET /v1/agents`) gets `stopped_by` null: when and why, not who. Turning it on again (POST /v1/agents/{id}/reenable) clears it. A deleted agent keeps the stop it was deleted under. Null otherwise; absent from a server older than the field. */
                 emergency_stop?: {
                     /** Format: date-time */
                     stopped_at: string;
@@ -13668,7 +13668,7 @@ export interface components {
                 managing_team_name: string;
                 /** @enum {string} */
                 status: "active" | "paused" | "archived";
-                /** @description Set while the agent is emergency-stopped (POST /v1/agents/{id}/emergency-stop): who stopped it, when and why; its `status` is then `paused`. Turning it on again (POST /v1/agents/{id}/reenable) clears it. A deleted agent keeps the stop it was deleted under. Null otherwise; absent from a server older than the field. */
+                /** @description Set while the agent is emergency-stopped (POST /v1/agents/{id}/emergency-stop): who stopped it, when and why; its `status` is then `paused`. An agent key reading its own agent (`GET /v1/agents`) gets `stopped_by` null: when and why, not who. Turning it on again (POST /v1/agents/{id}/reenable) clears it. A deleted agent keeps the stop it was deleted under. Null otherwise; absent from a server older than the field. */
                 emergency_stop?: {
                     /** Format: date-time */
                     stopped_at: string;
@@ -13950,7 +13950,7 @@ export interface components {
                 managing_team_name: string;
                 /** @enum {string} */
                 status: "active" | "paused" | "archived";
-                /** @description Set while the agent is emergency-stopped (POST /v1/agents/{id}/emergency-stop): who stopped it, when and why; its `status` is then `paused`. Turning it on again (POST /v1/agents/{id}/reenable) clears it. A deleted agent keeps the stop it was deleted under. Null otherwise; absent from a server older than the field. */
+                /** @description Set while the agent is emergency-stopped (POST /v1/agents/{id}/emergency-stop): who stopped it, when and why; its `status` is then `paused`. An agent key reading its own agent (`GET /v1/agents`) gets `stopped_by` null: when and why, not who. Turning it on again (POST /v1/agents/{id}/reenable) clears it. A deleted agent keeps the stop it was deleted under. Null otherwise; absent from a server older than the field. */
                 emergency_stop?: {
                     /** Format: date-time */
                     stopped_at: string;
@@ -14621,7 +14621,7 @@ export interface components {
                 managing_team_name: string;
                 /** @enum {string} */
                 status: "active" | "paused" | "archived";
-                /** @description Set while the agent is emergency-stopped (POST /v1/agents/{id}/emergency-stop): who stopped it, when and why; its `status` is then `paused`. Turning it on again (POST /v1/agents/{id}/reenable) clears it. A deleted agent keeps the stop it was deleted under. Null otherwise; absent from a server older than the field. */
+                /** @description Set while the agent is emergency-stopped (POST /v1/agents/{id}/emergency-stop): who stopped it, when and why; its `status` is then `paused`. An agent key reading its own agent (`GET /v1/agents`) gets `stopped_by` null: when and why, not who. Turning it on again (POST /v1/agents/{id}/reenable) clears it. A deleted agent keeps the stop it was deleted under. Null otherwise; absent from a server older than the field. */
                 emergency_stop?: {
                     /** Format: date-time */
                     stopped_at: string;
@@ -14667,7 +14667,7 @@ export interface components {
                 managing_team_name: string;
                 /** @enum {string} */
                 status: "active" | "paused" | "archived";
-                /** @description Set while the agent is emergency-stopped (POST /v1/agents/{id}/emergency-stop): who stopped it, when and why; its `status` is then `paused`. Turning it on again (POST /v1/agents/{id}/reenable) clears it. A deleted agent keeps the stop it was deleted under. Null otherwise; absent from a server older than the field. */
+                /** @description Set while the agent is emergency-stopped (POST /v1/agents/{id}/emergency-stop): who stopped it, when and why; its `status` is then `paused`. An agent key reading its own agent (`GET /v1/agents`) gets `stopped_by` null: when and why, not who. Turning it on again (POST /v1/agents/{id}/reenable) clears it. A deleted agent keeps the stop it was deleted under. Null otherwise; absent from a server older than the field. */
                 emergency_stop?: {
                     /** Format: date-time */
                     stopped_at: string;
@@ -14713,7 +14713,7 @@ export interface components {
                     managing_team_name: string;
                     /** @enum {string} */
                     status: "active" | "paused" | "archived";
-                    /** @description Set while the agent is emergency-stopped (POST /v1/agents/{id}/emergency-stop): who stopped it, when and why; its `status` is then `paused`. Turning it on again (POST /v1/agents/{id}/reenable) clears it. A deleted agent keeps the stop it was deleted under. Null otherwise; absent from a server older than the field. */
+                    /** @description Set while the agent is emergency-stopped (POST /v1/agents/{id}/emergency-stop): who stopped it, when and why; its `status` is then `paused`. An agent key reading its own agent (`GET /v1/agents`) gets `stopped_by` null: when and why, not who. Turning it on again (POST /v1/agents/{id}/reenable) clears it. A deleted agent keeps the stop it was deleted under. Null otherwise; absent from a server older than the field. */
                     emergency_stop?: {
                         /** Format: date-time */
                         stopped_at: string;
@@ -14762,7 +14762,7 @@ export interface components {
                 managing_team_name: string;
                 /** @enum {string} */
                 status: "active" | "paused" | "archived";
-                /** @description Set while the agent is emergency-stopped (POST /v1/agents/{id}/emergency-stop): who stopped it, when and why; its `status` is then `paused`. Turning it on again (POST /v1/agents/{id}/reenable) clears it. A deleted agent keeps the stop it was deleted under. Null otherwise; absent from a server older than the field. */
+                /** @description Set while the agent is emergency-stopped (POST /v1/agents/{id}/emergency-stop): who stopped it, when and why; its `status` is then `paused`. An agent key reading its own agent (`GET /v1/agents`) gets `stopped_by` null: when and why, not who. Turning it on again (POST /v1/agents/{id}/reenable) clears it. A deleted agent keeps the stop it was deleted under. Null otherwise; absent from a server older than the field. */
                 emergency_stop?: {
                     /** Format: date-time */
                     stopped_at: string;

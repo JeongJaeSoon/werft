@@ -10,7 +10,7 @@ import {
 } from "@werft-ai/ui";
 import type { ReactNode } from "react";
 import { agentQuery } from "../api/queries.ts";
-import { useI18n } from "../i18n/i18n.tsx";
+import { isolatedLine, useI18n } from "../i18n/i18n.tsx";
 
 const ENDED = new Set(["stopping", "stopped", "closing", "closed"]);
 
@@ -67,17 +67,21 @@ export function useAgentStopOnSession(id: string): {
           <AlertTitle>{t("agent.estop.noticeText")}</AlertTitle>
           <AlertDescription className="[overflow-wrap:anywhere]">
             {stop.stopped_by
-              ? t("agent.estop.sessionLine", {
+              ? isolatedLine(t("agent.estop.sessionLine", { at }), {
                   who: stop.stopped_by.name,
-                  at,
                   reason: stop.reason,
                 })
-              : t("agent.estop.sessionLineUnknown", {
-                  at,
+              : isolatedLine(t("agent.estop.sessionLineUnknown", { at }), {
                   reason: stop.reason,
                 })}
           </AlertDescription>
-          <AlertDescription>{t("agent.estop.sessionOff")}</AlertDescription>
+          {/* Only a session with a checkpoint is paused by the stop; one
+              without takes messages again as soon as the agent is on. */}
+          <AlertDescription>
+            {t(
+              paused ? "agent.estop.sessionOff" : "agent.estop.sessionOffOpen",
+            )}
+          </AlertDescription>
         </Alert>
       ),
       unavailable: { send: why, ...(paused ? { control: why } : {}) },

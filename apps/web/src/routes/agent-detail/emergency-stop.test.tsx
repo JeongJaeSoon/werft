@@ -27,6 +27,14 @@ const STOPPED: AgentDetail["agent"]["emergency_stop"] = {
   reason: "키 유출 의심",
 };
 
+/** The band under the header, once it is drawn. */
+const stopBand = (container: HTMLElement) =>
+  waitFor(() => {
+    const found = container.querySelector("[data-status=emergency-stopped]");
+    if (!(found instanceof HTMLElement)) throw new Error("no band yet");
+    return found;
+  });
+
 const zoneButtons = async (container: HTMLElement) => {
   const zone = await within(container).findByRole("region", {
     name: "위험 구역",
@@ -75,7 +83,9 @@ describe("긴급 정지 단추가 보이는 사람", () => {
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
     });
     const page = within(container);
-    await page.findByText(/정서윤님이 .*에 멈췄습니다\. 이유: 키 유출 의심/);
+    expect((await stopBand(container)).textContent).toMatch(
+      /정서윤님이 .*에 멈췄습니다\. 이유: 키 유출 의심/,
+    );
     await waitFor(() =>
       expect(api.calls.some((call) => call.path === "/v1/my-teams")).toBe(true),
     );
@@ -97,7 +107,12 @@ describe("긴급 정지 대화상자", () => {
     await user.click(page.getByRole("button", { name: "에이전트 긴급 정지" }));
     const dialog = within(await within(document.body).findByRole("dialog"));
     expect(dialog.getByRole("heading").textContent).toBe("결제 담당 긴급 정지");
-    dialog.getByText(/열린 세션을 모두 바로 멈추고/);
+    dialog.getByText(
+      "도는 턴은 그 자리에서 멈추고, 세션은 새 입력을 받지 않습니다. 저장본(체크포인트)이 있는 세션은 일시 정지되고, 복구가 필요하거나 이미 멈춘 세션은 그대로 둡니다. 기다리던 승인과 질문은 취소합니다.",
+    );
+    dialog.getByText(
+      /저장본이 있던 세션은 일시 정지된 채 저절로 이어지지 않고, 세션을 제어할 수 있는 사람이 \[다시 시작\]으로 이어 갑니다\. 저장본이 없던 세션은 바로 새 글을 받습니다\./,
+    );
     dialog.getByText("관리자가 이 에이전트를 긴급 정지해 세션이 멈췄습니다.");
     const posted = () => api.calls.filter((call) => call.path === STOP);
 
@@ -110,15 +125,15 @@ describe("긴급 정지 대화상자", () => {
     await user.type(dialog.getByRole("textbox"), "키 유출 의심");
     await user.click(dialog.getByRole("button", { name: "긴급 정지" }));
     await page.findByText(
-      "긴급 정지했습니다. 세션 2개와 턴 1개를 멈추고, 보내지 않은 게시물 0개를 취소했습니다.",
+      "긴급 정지했습니다. 입력을 받던 세션 2개와 턴 1개를 멈추고, 보내지 않은 게시물 0개를 취소했습니다.",
     );
     expect(posted().map((call) => call.body)).toEqual([
       { reason: "키 유출 의심" },
     ]);
     // The agent reads stopped now: the row turns into the way back.
-    await page.findByText(/Owner님이 .*에 멈췄습니다\. 이유: 키 유출 의심/, {
-      selector: "[data-status=emergency-stopped] *",
-    });
+    expect((await stopBand(container)).textContent).toMatch(
+      /Owner님이 .*에 멈췄습니다\. 이유: 키 유출 의심/,
+    );
     expect(await zoneButtons(container)).toEqual([
       "다시 켜기",
       "에이전트 삭제",
@@ -132,15 +147,18 @@ describe("긴급 정지 대화상자", () => {
     });
     const user = await setupUser();
     const page = within(container);
-    const alert = await waitFor(() => {
-      const found = container.querySelector("[data-status=emergency-stopped]");
-      if (!(found instanceof HTMLElement)) throw new Error("no band yet");
-      return found;
-    });
-    within(alert).getByText(/정서윤님이 .*에 멈췄습니다\. 이유: 키 유출 의심/);
+    const alert = await stopBand(container);
+    expect(alert.textContent).toMatch(
+      /정서윤님이 .*에 멈췄습니다\. 이유: 키 유출 의심/,
+    );
+    // The name and the reason are each isolated from the sentence around them.
+    expect(within(alert).getByText("정서윤").tagName).toBe("BDI");
+    expect(within(alert).getByText("키 유출 의심").tagName).toBe("BDI");
     await user.click(within(alert).getByRole("button", { name: "다시 켜기" }));
     const dialog = within(await within(document.body).findByRole("dialog"));
-    dialog.getByText(/멈춘 세션은 저절로 이어지지 않습니다/);
+    dialog.getByText(
+      "다시 켜면 새 세션과 대화를 다시 받습니다. 저장본이 있던 세션은 일시 정지된 채 저절로 이어지지 않으니, 세션을 제어할 수 있는 사람이 [다시 시작]으로 이어 가야 합니다. 저장본이 없던 세션은 바로 새 글을 받습니다.",
+    );
     await user.click(dialog.getByRole("button", { name: "다시 켜기" }));
     dialog.getByText("이유를 입력하세요.");
     await user.type(dialog.getByRole("textbox"), "원인을 막음");
@@ -156,6 +174,40 @@ describe("긴급 정지 대화상자", () => {
         container.querySelector("[data-status=emergency-stopped]"),
       ).toBeNull(),
     );
+    // The band and its button are gone: the focus is on the agent's name.
+    expect(document.activeElement?.textContent).toBe("결제 담당");
+  });
+
+  test("멈추거나 다시 켠 뒤 대화상자를 연 단추가 사라지면 초점은 위험 구역에 남는다", async () => {
+    const { container } = renderAt(SETTINGS, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+    });
+    const user = await setupUser();
+    const page = within(container);
+    await zoneButtons(container);
+    const zone = page.getByRole("region", { name: "위험 구역" });
+    const press = async (row: string, action: string, reason: string) => {
+      await user.click(within(zone).getByRole("button", { name: row }));
+      const dialog = within(await within(document.body).findByRole("dialog"));
+      await user.type(dialog.getByRole("textbox"), reason);
+      await user.click(dialog.getByRole("button", { name: action }));
+      await waitFor(() =>
+        expect(within(document.body).queryByRole("dialog")).toBeNull(),
+      );
+    };
+
+    await press("에이전트 긴급 정지", "긴급 정지", "키 유출 의심");
+    await waitFor(async () =>
+      expect((await zoneButtons(container))[0]).toBe("다시 켜기"),
+    );
+    expect(document.activeElement).toBe(zone);
+
+    await press("다시 켜기", "다시 켜기", "원인을 막음");
+    await waitFor(async () =>
+      expect((await zoneButtons(container))[0]).toBe("에이전트 긴급 정지"),
+    );
+    expect(document.activeElement).toBe(zone);
   });
 });
 
@@ -221,6 +273,20 @@ describe("긴급 정지된 에이전트의 개요 활성화 단계와 설정 카
     });
     await within(kept).findByText(/보관됨 상태라 새 세션은 쓰지 않습니다/);
     expect(kept.textContent).not.toContain("긴급 정지");
+  });
+
+  test("보관된 에이전트의 개요 활성화 단계도 멈춘 기록이 남아 있어도 보관됨이라고 한다", async () => {
+    const { container } = renderAt(`/agents/${AGENT_ID}`, {
+      ...(await stoppedRoutes("archived")),
+      "GET /v1/auth/me": () => json(200, me()),
+    });
+    const section = (
+      await within(container).findByRole("heading", { name: "켜기까지" })
+    ).closest("section") as HTMLElement;
+    await within(section).findByText(
+      "에이전트가 보관됨 상태라 새 세션이 이 에이전트를 쓰지 않습니다.",
+    );
+    expect(section.textContent).not.toContain("긴급 정지");
   });
 });
 
