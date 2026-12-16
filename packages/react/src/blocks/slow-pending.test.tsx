@@ -113,16 +113,18 @@ function slowServer() {
     }),
     { actor: "user:u-1", workspace: "w-1" },
   );
+  const settle = async (response: Response) => {
+    await act(async () => {
+      waiting.shift()?.(response);
+    });
+    await flush();
+  };
   return {
     client,
-    answer: async () => {
-      await act(async () => {
-        waiting.shift()?.(
-          json(202, { receipt_id: "rcpt_1", receipt_status: "accepted" }),
-        );
-      });
-      await flush();
-    },
+    answer: () =>
+      settle(json(202, { receipt_id: "rcpt_1", receipt_status: "accepted" })),
+    conflict: () =>
+      settle(json(409, { error: { code: "CONFLICT", message: "no" } })),
   };
 }
 
@@ -202,6 +204,28 @@ describe("보내기 버튼", () => {
     await server.answer();
     expect(view.container.textContent).not.toContain(WAIT_LINE);
   });
+
+  test("3초 뒤 안내가 보인 다음 오류로 끝나면 안내가 사라진다", async () => {
+    const { server, view } = await sendMessage();
+    tick(3_000);
+    expect(view.container.textContent).toContain(WAIT_LINE);
+    await server.conflict();
+    tick(10_000);
+    expect(view.container.textContent).not.toContain(WAIT_LINE);
+  });
+
+  test("3초 안에 끝나고 바로 다시 보내면 둘째 요청은 3초 전에 안내가 없다", async () => {
+    const { server, view } = await sendMessage();
+    tick(2_500);
+    await server.answer();
+    fireEvent.change(view.getByRole("textbox"), { target: { value: "again" } });
+    fireEvent.submit(view.getByRole("textbox").closest("form") as HTMLElement);
+    await flush();
+    tick(600);
+    expect(view.container.textContent).not.toContain(WAIT_LINE);
+    tick(2_400);
+    expect(view.container.textContent).toContain(WAIT_LINE);
+  });
 });
 
 describe("승인 버튼", () => {
@@ -238,6 +262,27 @@ describe("승인 버튼", () => {
     expect(view.container.textContent).toContain(WAIT_LINE);
     await server.answer();
     expect(view.container.textContent).not.toContain(WAIT_LINE);
+  });
+
+  test("3초 뒤 안내가 보인 다음 오류로 끝나면 안내가 사라진다", async () => {
+    const { server, view } = await allow();
+    tick(3_000);
+    expect(view.container.textContent).toContain(WAIT_LINE);
+    await server.conflict();
+    tick(10_000);
+    expect(view.container.textContent).not.toContain(WAIT_LINE);
+  });
+
+  test("3초 안에 끝나고 바로 다시 누르면 둘째 요청은 3초 전에 안내가 없다", async () => {
+    const { server, view } = await allow();
+    tick(2_500);
+    await server.answer();
+    fireEvent.click(view.getByRole("button", { name: /^Allow/ }));
+    await flush();
+    tick(600);
+    expect(view.container.textContent).not.toContain(WAIT_LINE);
+    tick(2_400);
+    expect(view.container.textContent).toContain(WAIT_LINE);
   });
 });
 
