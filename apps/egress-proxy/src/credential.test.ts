@@ -4099,6 +4099,39 @@ describe("startCredentialProxy", () => {
       );
     });
 
+    // A reset is a different error from a FIN: ECONNRESET, not a close.
+    test("a store that resets the connection before its answer's head: 502, marked", async () => {
+      const port = await listening((socket) => socket.resetAndDestroy());
+      const answer = await relayedThrough(port);
+      expect(answer.status).toBe(502);
+      expect(answer.mark).toBe("1");
+      expect(answer.body).toContain(
+        "<Message>upstream connection failed</Message>",
+      );
+    });
+
+    test("a store that resets the connection while a large upload is sent: 502, marked", async () => {
+      const port = await listening((socket) => socket.resetAndDestroy());
+      const size = 8 * 1024 * 1024;
+      const auth = authorizer(
+        storeAt(port, { headers: [["content-length", String(size)]] }),
+      );
+      const server = proxy(auth.url, port);
+      const response = await fetch(
+        `http://127.0.0.1:${server.port}/object-store/bucket/key`,
+        {
+          method: "PUT",
+          headers: { authorization: AUTHORIZATION },
+          body: new Uint8Array(size),
+        },
+      );
+      expect([
+        response.status,
+        response.headers.get(MARK),
+        (await response.text()).includes("upstream connection failed"),
+      ]).toEqual([502, "1", true]);
+    });
+
     test("a store that has not answered by the exchange's deadline: 502, marked", async () => {
       const up = upstream(() => new Promise<Response>(() => {}));
       const auth = authorizer(storeAt(up.port));
