@@ -124,8 +124,8 @@ export const createEgressDestinationRequestSchema = z
      * Regular expressions of the narrow kind the proxy runs in one pass
      * (no lookaround, backreference or lazy quantifier), matched anywhere in
      * the path, so anchor with `^`. One that cannot be kept is 400
-     * `path_pattern_invalid`; more than 2,000 characters together is 400
-     * `path_patterns_too_long`.
+     * `path_pattern_invalid`; more than 2,000 bytes together, each pattern
+     * counted as its UTF-8 bytes and 4 more, is 400 `path_patterns_too_long`.
      */
     path_patterns: z.array(z.string().min(1)).optional(),
   })
