@@ -109,7 +109,7 @@ models:
 - **비용과 예산 상한**: `billing: none` 연결의 호출(모델별 과금으로 `per_token`을 지정한 모델 제외)은 응답 모델 이름과 관계없이 비용 0, ledger `priced_by=unmetered`로 기록된다. 비용이 늘지 않으므로 4곳의 비용 상한 판정(egress 인가, `nextInput`, 메시지 접수, 엔진)에 걸리지 않는다.
 - **워커와 사용량 API**: claim의 `remaining_budget_usd`는 `null`이고 워커는 SDK에 `maxBudgetUsd`를 넘기지 않으므로, `/clear` 등으로 SDK 비용 집계가 초기화되어도 워커가 drain하지 않는다. `GET /v1/sessions/{id}/usage`는 `cost.kind: "unmetered"`, `amount_usd: "0.000000"`, `cost_limit_usd: null`을 반환하며, `attention.reason`에 달러 상한이 나오지 않고 `budget_exceeded`는 토큰 상한에 닿을 때만 `true`가 된다.
 - **여전히 적용되는 한도**: 세션 토큰 상한, 턴 시간, 동시성 상한(`EXECUTION_SLOT_LIMIT`)은 그대로 적용된다([웹에서 정하는 실행 설정](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)). `unmetered` 행의 토큰도 `sessions.provider_tokens`에 합산된다.
-- **적용 시점과 불변성**: 호출이 0원인지는 호출을 열 때의 값(모델별 과금, 없으면 연결의 `billing`)으로 행에 고정되어 정산에 쓰인다. 세션의 usage 표시, claim 예산, 비용 한도 여부는 세션 생성 시 `sessions.unmetered`에 고정된다. 연결의 endpoint·종류·`billing`·자격 증명 출처는 바꿀 수 없으므로 다른 endpoint가 필요하면 새 id로 연결을 추가하고 에이전트 설정에서 새 연결을 골라 저장한다. 저장하면 다음 턴부터 지금 설정을 따른다.
+- **적용 시점과 불변성**: 호출이 0원인지는 호출을 열 때의 값(모델별 과금, 없으면 연결의 `billing`)으로 행에 고정되어 정산에 쓰인다. 세션의 usage 표시, claim 예산, 비용 한도 여부는 세션 생성 시 `sessions.unmetered`에 고정된다. 연결의 endpoint·종류·`billing`·자격 증명 출처는 바꿀 수 없으므로 다른 endpoint가 필요하면 새 id로 연결을 추가하고 에이전트 설정에서 새 연결을 골라 저장한다. 저장하면 새 세션은 바로, 진행 중인 세션은 다음 턴부터 이 설정을 쓴다.
 
 #### 모델별 과금 설정하기
 
