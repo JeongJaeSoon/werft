@@ -57,6 +57,10 @@ const pendingRequestBase = {
     description:
       "Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again.",
   }),
+  closed_reason: z.literal("agent_emergency_stopped").optional().meta({
+    description:
+      "Only on an item of `cancelled`: an emergency stop of the session's agent cancelled the request, and it takes no answer again, the agent turned on again or not.",
+  }),
 };
 export const CLASSIFIER_REASON_MAX_LENGTH = 1000;
 
@@ -105,6 +109,10 @@ export const listPendingRequestsResponseSchema = z.object({
     description:
       "Whether this caller answers for the session as a whole: its creator, its agent's admins and the workspace's admins do; someone who only sees it through its share does not. Each item's `answerable` decides a request and can differ either way. A hint for what to offer; the answer is judged again.",
   }),
+  cancelled: z.array(pendingRequestSchema).optional().meta({
+    description:
+      "The session's requests an emergency stop of its agent cancelled, oldest first, kept once the agent is on again: each with `closed_reason` and `answerable: false`. Not in `items` and not counted in `pending_request_count`. Absent when there is none, and from a server older than the field.",
+  }),
 });
 
 /** How many open requests one read of GET /v1/pending-requests looks through. */
@@ -125,7 +133,11 @@ export const answerablePendingRequestSchema = z.object({
 export const listAnswerablePendingRequestsResponseSchema = z.object({
   items: z.array(answerablePendingRequestSchema),
   more: z.boolean().meta({
-    description: `True when the workspace holds more than ${ANSWERABLE_PENDING_REQUESTS_MAX} open requests: only the oldest of them were looked through.`,
+    description: `True when not every request is listed: with \`session_count\`, more than ${ANSWERABLE_PENDING_REQUESTS_MAX} are the caller's to answer and the oldest are listed; without it, the workspace holds more than ${ANSWERABLE_PENDING_REQUESTS_MAX} open requests and only the oldest of them were looked through.`,
+  }),
+  session_count: z.number().int().nonnegative().optional().meta({
+    description:
+      "How many sessions hold an open request the caller may answer, counted over every open request of the workspace, not only those listed. Absent from a server older than the field, or when the caller's requests are judged a list at a time.",
   }),
 });
 

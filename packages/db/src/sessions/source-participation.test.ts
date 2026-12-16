@@ -52,6 +52,34 @@ describe("a session factory without the surface's part in sources", () => {
     }
   });
 
+  test("the worker's side and the scheduler refuse sources without the routines' part, which judges a cut-off turn's routine", () => {
+    const { routineOn: _r, ...withoutRoutines } = {
+      ...conversationSessionSourceParticipation,
+      place: async () => null,
+      routineOn: async () => true,
+    };
+    const part = withoutRoutines as unknown as WorkerSources;
+    const ROUTINES = "the session runtime needs the routines' part in sources";
+    expect(() => createPostgresWorkerUnitOfWork(untouched, part)).toThrow(
+      ROUTINES,
+    );
+    expect(() =>
+      createPostgresSchedulerStore(untouched, part, {
+        connectForLock: () => {
+          throw new Error("no lock");
+        },
+      } as unknown as Parameters<typeof createPostgresSchedulerStore>[2]),
+    ).toThrow(ROUTINES);
+    // The factories @werft-ai/db exports are given it.
+    expect(() =>
+      bound.createPostgresSchedulerStore(untouched, {
+        connectForLock: () => {
+          throw new Error("no lock");
+        },
+      } as unknown as Parameters<typeof bound.createPostgresSchedulerStore>[1]),
+    ).not.toThrow();
+  });
+
   test("the owner's controls refuse a part that holds a session but stores no carried-on turn", () => {
     expect(() =>
       createPostgresSessionControl(untouched, {

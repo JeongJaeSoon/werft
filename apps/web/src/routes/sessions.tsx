@@ -24,7 +24,7 @@ import {
   type SessionActionProps,
   SessionDetail,
 } from "@werft-ai/react/blocks";
-import { ListToolbar } from "@werft-ai/react/components";
+import { ListToolbar, piledCountText } from "@werft-ai/react/components";
 import {
   AppliedFilters,
   Button,
@@ -50,9 +50,12 @@ import {
 import { LoadFailure } from "../components/load-failure.tsx";
 import { NoApproverAdminsLink } from "../components/no-approver-admins-link.tsx";
 import { PrivateChannelsPending } from "../components/private-channels-pending.tsx";
+import { reasonCode } from "../components/refusal.ts";
 import { SEARCH_MAX, useSearchTerm } from "../components/search-term.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
+import { AdminStopNotice } from "./session-admin-stop.tsx";
+import { useAgentStopOnSession } from "./session-agent-stop.tsx";
 import { SessionGitHubWork } from "./session-github-work.tsx";
 import { SessionOutputsPanel } from "./session-outputs.tsx";
 import { SessionsOverview } from "./session-overview.tsx";
@@ -93,12 +96,34 @@ function statusQuery(status: SessionFilter) {
 }
 
 /** A tab's count; `counts.idle` counts the cut-off sessions too. */
-function tabCount(response: CountSessionsResponse, status: SessionFilter) {
+function tabCount(
+  response: CountSessionsResponse,
+  status: SessionFilter | "all",
+) {
   const { counts } = response;
+  if (status === "all") return response.total;
   // A server older than cut_off leaves it out: none are cut off then.
   return status === "idle"
     ? counts.idle - (counts.cut_off ?? 0)
     : counts[status];
+}
+
+// The tabs whose sessions pile up: the API stops their counts one past 1,000.
+const PILED_TABS: readonly (SessionFilter | "all")[] = [
+  "all",
+  "idle",
+  "cut_off",
+  "stopped",
+  "failed",
+];
+
+/** A tab's count as shown: "1,000+" past where the API stopped counting. */
+function tabCountText(
+  response: CountSessionsResponse,
+  status: SessionFilter | "all",
+) {
+  const count = tabCount(response, status);
+  return PILED_TABS.includes(status) ? piledCountText(count) : count;
 }
 
 /**
@@ -251,11 +276,7 @@ export function SessionsScreen() {
       ? t("session.status.ownershipLost")
       : t(`sessions.status.${name}`);
   const countIn = (response: CountSessionsResponse | undefined) =>
-    response === undefined
-      ? undefined
-      : tab === "all"
-        ? response.total
-        : tabCount(response, tab);
+    response && tabCountText(response, tab);
   const facets: ListFilterFacet[] = [
     {
       id: "status",
@@ -265,12 +286,12 @@ export function SessionsScreen() {
         {
           value: "all",
           label: t("sessionList.filter.all"),
-          count: counts.data?.total,
+          count: counts.data && tabCountText(counts.data, "all"),
         },
         ...statuses.map((name) => ({
           value: name,
           label: statusLabel(name),
-          count: counts.data ? tabCount(counts.data, name) : undefined,
+          count: counts.data && tabCountText(counts.data, name),
         })),
       ],
     },
@@ -319,16 +340,17 @@ export function SessionsScreen() {
                 onValueChange={pick}
                 scroll={true}
               >
-                <SegmentedControlItem value="all" count={counts.data?.total}>
+                <SegmentedControlItem
+                  value="all"
+                  count={counts.data && tabCountText(counts.data, "all")}
+                >
                   {t("sessionList.filter.all")}
                 </SegmentedControlItem>
                 {statuses.map((name) => (
                   <SegmentedControlItem
                     key={name}
                     value={name}
-                    count={
-                      counts.data ? tabCount(counts.data, name) : undefined
-                    }
+                    count={counts.data && tabCountText(counts.data, name)}
                     countTone={FILTER_COUNT_TONE[name]}
                   >
                     {statusLabel(name)}
@@ -384,11 +406,12 @@ export function SessionsScreen() {
               ...(q ? { q } : {}),
             }}
             total={
-              counts.isPlaceholderData || !counts.data
+              // "1,000+" is no total: the pages run on by the list alone.
+              counts.isPlaceholderData ||
+              !counts.data ||
+              typeof tabCountText(counts.data, tab) === "string"
                 ? undefined
-                : tab === "all"
-                  ? counts.data.total
-                  : tabCount(counts.data, tab)
+                : tabCount(counts.data, tab)
             }
             page={address.page ?? 1}
             onPageChange={goToPage}
@@ -648,6 +671,7 @@ export function SessionDetailScreen() {
   const { tab } = sessionSearch(useSearch({ from: "/authed/sessions/$id" }));
   const navigate = useNavigate({ from: "/sessions/$id" });
   const unavailable = useUnavailable();
+  const agentStop = useAgentStopOnSession(id);
   const [takenOver, setTakenOver] = useState<string | null>(null);
   return (
     // The screen fills the area under the top bar, so the chat reaches the bottom.
@@ -670,6 +694,8 @@ export function SessionDetailScreen() {
         timelineExtra={(session) => <SessionGitHubWork session={session} />}
         notice={(session) => (
           <>
+            {agentStop.notice}
+            {session ? <AdminStopNotice session={session} /> : null}
             {session ? <SessionTaskClosing session={session} /> : null}
             {session ? <SessionWorkspaceRetention session={session} /> : null}
             <SessionTakeover
@@ -685,8 +711,12 @@ export function SessionDetailScreen() {
             <NoApproverAdminsLink agentId={session.agent.id} />
           ) : null
         }
-        unavailable={unavailable}
-        refusal={(error) => t(errorKey(error.code))}
+        unavailable={{ ...agentStop.unavailable, ...unavailable }}
+        refusal={(error) =>
+          reasonCode(error) === "admin_terminated"
+            ? t("session.adminStop.refused")
+            : t(errorKey(error.code))
+        }
       />
     </div>
   );

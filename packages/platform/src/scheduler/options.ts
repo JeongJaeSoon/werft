@@ -136,7 +136,7 @@ export type ProxyRefusal =
 export function proxyRefusalText(refusal: ProxyRefusal): string {
   return refusal.kind === "unconfirmed"
     ? "the worker's bootstrap-claim was answered with HTTP 403 before it reached the gateway; if the egress proxy refused it, its Egress denied log line has the reason."
-    : `the egress proxy refused the worker's bootstrap-claim (${refusal.said}): its EGRESS_PRIVATE_ALLOWLIST must name the host and port of WORKER_GATEWAY_URL.`;
+    : `the egress proxy refused the worker's bootstrap-claim (${refusal.said}): its WORKER_GATEWAY_URL must name the same host and port as the scheduler's.`;
 }
 
 export type SchedulerOptions = {
@@ -434,6 +434,11 @@ export type SchedulerRunSummary = {
    * judgement, so the exit code carries it.
    */
   workspaceScanFailed: boolean;
+  /**
+   * Workspaces the backend listed, every one of them, young or not. The
+   * sessions of the old enough ones go to the store in one query.
+   */
+  workspacesScanned: number;
   /** Workspaces whose removal threw; neither reclaimed nor deliberately kept. */
   workspacesFailed: string[];
   /** Workspaces of finished sessions, reclaimed by this pass. */

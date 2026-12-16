@@ -24,6 +24,7 @@
     "observability",
     "collect-metrics",
     "recover",
+    "incident-response",
     "docker-host-maintenance",
     "build-images",
     "---Reference and explanation---",

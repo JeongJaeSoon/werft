@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
+  CREDENTIAL_LIFETIME_DEFAULT_DAYS,
+  type CredentialLifetimes,
   type LoginSettingsView,
   type Principal,
   scopesForRole,
@@ -64,6 +66,11 @@ const VIEW: LoginSettingsView = {
   enabled_providers: 1,
 };
 
+const LIFETIMES: CredentialLifetimes = {
+  ...CREDENTIAL_LIFETIME_DEFAULT_DAYS,
+  agent_key_max_days: null,
+};
+
 type StoreMethod = keyof LoginSettingsStore;
 
 /** The service over a store that answers what a test tells it to. */
@@ -86,6 +93,8 @@ function service(answers: Partial<Record<StoreMethod, unknown>> = {}) {
       outcome: "unchanged",
       settings: RECORD,
     }),
+    readCredentialLifetimes: answering("readCredentialLifetimes", LIFETIMES),
+    setCredentialLifetimes: answering("setCredentialLifetimes", LIFETIMES),
   } as unknown as LoginSettingsStore;
   const admin = createLoginSettingsAdmin({
     authorization: createAuthorizationPolicy({
@@ -105,11 +114,45 @@ describe("sign-in settings service", () => {
         admin.read(who),
         admin.change(who, { password_login: "emergency_only" }),
         admin.change(who, { emergency_admin_user_id: USERS.admin }),
+        admin.readLifetimes(who),
+        admin.changeLifetimes(who, { web_session_max_days: 30 }),
       ]) {
         expect((await refusal(attempt)).code).toBe("FORBIDDEN");
       }
     }
     expect(asked).toEqual([]);
+  });
+
+  test("an admin reads the credential lifetimes, and a change goes to the store as the admin's and answers its receipt", async () => {
+    const { admin, asked } = service();
+    expect(await admin.readLifetimes(caller("admin"))).toEqual({
+      lifetimes: LIFETIMES,
+    });
+
+    const by = caller("admin");
+    const change = { web_session_max_days: 30, agent_key_max_days: null };
+    const changed = await admin.changeLifetimes(by, change);
+    expect(asked).toEqual([
+      { method: "readCredentialLifetimes", input: undefined },
+      {
+        method: "setCredentialLifetimes",
+        input: {
+          change,
+          audit: {
+            userId: USERS.admin,
+            workspaceId: WORKSPACE,
+            receiptId: expect.stringMatching(UUID),
+            requestId: by.requestId,
+          },
+        },
+      },
+    ]);
+    // The receipt the response names is the one the store was told to write.
+    expect(changed).toEqual({
+      lifetimes: LIFETIMES,
+      receipt_id: (asked[1]?.input as { audit: { receiptId: string } }).audit
+        .receiptId,
+    });
   });
 
   test("an admin reads the settings with who can be named, and one with no emergency admin", async () => {

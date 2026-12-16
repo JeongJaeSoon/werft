@@ -244,7 +244,7 @@ assert_init_reaps() {
 egress_proxy_smoke() {
   local image="$1" cid status code exit_code
   cid="$(docker run -d --label "$smoke_label" \
-    -e EGRESS_ALLOWLIST=allowed.example.invalid:443 "$image")"
+    -e WORKER_GATEWAY_URL=http://gateway.example.invalid:3200 "$image")"
   for _ in $(seq 1 30); do
     status="$(docker exec "$cid" bun -e "const r = await fetch('http://127.0.0.1:3128/healthz'); console.log(r.status)" 2>/dev/null || true)"
     [ "$status" = 200 ] && break
@@ -298,7 +298,11 @@ case "$app" in
     grep -q '^2\.1\.334 ' <<<"$version" || { echo "expected 2.1.334"; exit 1; }
     # No other engine's package is in the image.
     docker run --rm "$image" test ! -e node_modules/@openai
-    docker run --rm "$image" sh -c 'test "$(id -u)" = 1000 && git --version && git lfs version && gh --version && test -d /workspace'
+    docker run --rm "$image" sh -c 'test "$(id -u)" = 1000 && git --version && git lfs version && test -d /workspace'
+    # gh: the pinned source build (THIRD_PARTY_NOTICES.md).
+    gh_version="$(docker run --rm "$image" gh --version)"
+    echo "gh --version: $gh_version"
+    [ "${gh_version%%$'\n'*}" = "gh version 2.107.0" ] || { echo "expected gh version 2.107.0" >&2; exit 1; }
     docker run --rm "$image" bun build --target=bun --outdir=/tmp/resolve apps/worker/src/main.ts >/dev/null
     # What skill scripts import: a session cannot install it.
     docker run --rm "$image" sh -c 'python3 -c "import pypdf, reportlab, openpyxl, docx, pdfplumber, pptx, pypdfium2, defusedxml.ElementTree, lxml.etree, pdf2image, PIL.Image, xlsxwriter, cryptography.hazmat.primitives.ciphers" && pdftotext -v && pdftoppm -v && ! command -v pip pip3'

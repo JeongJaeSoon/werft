@@ -13,6 +13,17 @@ const ATTEMPT_MS = 20_000;
 const FIRST_PAUSE_MS = 1_000;
 const LONGEST_PAUSE_MS = 5_000;
 
+// The first code down the cause chain: Drizzle wraps the driver's error.
+function codeOf(error: unknown): unknown {
+  for (let depth = 0, current = error; depth < 5; depth += 1) {
+    if (current === null || typeof current !== "object") return null;
+    const { code, cause } = current as { code?: unknown; cause?: unknown };
+    if (code !== undefined && code !== null) return code;
+    current = cause;
+  }
+  return null;
+}
+
 class NoAnswerError extends Error {
   constructor(ms: number) {
     super(`no answer within ${ms} ms`);
@@ -84,13 +95,16 @@ export function createStartupWait(options: {
         failure = error;
       }
       const waitedMs = now() - startedAt;
+      const name = failure instanceof Error ? failure.name : typeof failure;
+      const code = codeOf(failure);
       const fields = {
         attempt,
         waited_ms: waitedMs,
-        error_name: failure instanceof Error ? failure.name : typeof failure,
-        // Not `error_message`: the logger drops any *message* key as a body.
-        error: failure instanceof Error ? failure.message : String(failure),
-        code: (failure as { code?: unknown } | null)?.code ?? null,
+        error_name: name,
+        // Never the error's text: a failed query's names its parameters, a
+        // runtime bearer's hash among them.
+        error: code === null ? name : `${name} ${String(code)}`,
+        code,
       };
       if (waitedMs + pauseMs >= budgetMs) {
         options.logger.error(

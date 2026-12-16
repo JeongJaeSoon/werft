@@ -129,7 +129,7 @@ aws s3api put-public-access-block --bucket "$BUCKET" --public-access-block-confi
 
 認証情報は API、maintenance、reconciler コンテナにだけ渡します。reconciler は 1 つのセッションの checkpoint を bucket の中で新しいセッションの場所へコピーし、コピーに legal hold をかけます。role ごとに IAM ポリシーを分ける設置では、reconciler にはオブジェクトの `s3:GetObject`、`s3:GetObjectVersion`、`s3:PutObject`、`s3:PutObjectLegalHold` と、bucket の `s3:ListBucket` だけを付与します。version の削除と hold の解除はしません。`s3:ListBucket` がないと、S3 は存在しないオブジェクトに 404 ではなく 403 を返し、コピーが止まります。
 
-3. worker には AWS key を渡しません。worker のリクエストは API がセッション範囲で署名して egress proxy を通るため、`EGRESS_CREDENTIAL_ALLOWLIST` に bucket endpoint（ドットを含む bucket は path-style endpoint）を入れる際は provider・パッケージ registry・Git ホストを含めた一覧全体を書きます。
+3. worker には AWS key を渡しません。worker のリクエストは API がセッション範囲で署名して egress proxy を通ります。bucket endpoint（ドットを含む bucket は path-style endpoint）は API が object store 設定で開くため、proxy に渡すリストはありません。
 
 #### 保護モードと起動検査 [#보호-모드와-기동-검사]
 

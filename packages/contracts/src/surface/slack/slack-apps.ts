@@ -384,13 +384,16 @@ export const SLACK_APP_CLEANUP_STEP_VALUES = [
 /**
  * What the Slack side of a delete came to. `failed`: the steps named did
  * not go through and are not tried again, so the app may still be in Slack;
- * the delete stands.
+ * the delete stands. `bot_token_unreadable`: the stored bot token did not
+ * open under this server's master key, so `auth.revoke` was never sent and
+ * the token may still work until it is revoked in Slack's app settings.
  */
 export const slackAppCleanupSchema = z
   .object({
     outcome: z.enum(["done", "failed"]),
     failed_steps: z.array(z.enum(SLACK_APP_CLEANUP_STEP_VALUES)),
     message: z.string().nullable(),
+    bot_token_unreadable: z.boolean(),
   })
   .strict();
 

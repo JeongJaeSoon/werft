@@ -775,6 +775,53 @@ describe("stack-cleanup stays out of product installs", () => {
     return found;
   };
 
+  // The store every overlay adds, on the old control-host image, with this
+  // checkout mounted; and what the API of an overlay is given for it.
+  const storeService = (root: string) =>
+    [
+      "  compat-s3:",
+      "    image: old-control-host",
+      '    entrypoint: ["bun", "run", "/app/scripts/d2-gate/chaos.ts"]',
+      "    environment:",
+      '      CHAOS_LOG_MAX: "1"',
+      "    volumes:",
+      `      - ${root}:/app:ro`,
+      "    healthcheck:",
+      `      test: ["CMD", "bun", "-e", "await fetch('http://127.0.0.1:8099/healthz')"]`,
+      "      interval: 5s",
+      "      timeout: 3s",
+      "      retries: 12",
+      "      start_period: 5s",
+      "",
+    ].join("\n");
+  const API_STORE =
+    "    environment:\n      AWS_ENDPOINT_URL: http://compat-s3:4566\n    depends_on:\n      compat-s3:\n        condition: service_healthy\n";
+
+  // The local stack's own localstack is one the scheduler reports as the
+  // installation's: an old API marks no grant for it, and a proxy with no
+  // credential list refuses that. Stage 3 is asked for a store beside the
+  // stack, which the proxy-first order is supported for.
+  test("compat's object store is a service of its own that the scheduler does not read, named to the old proxy's list, and run.sh says why", () => {
+    const compat = read("tests/compat/run.sh");
+    expect(compatPart(/^store=.*$/m)).toBe("store=compat-s3:4566");
+    expect(
+      compatPart(/^export EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST=.*$/m),
+    ).toMatch(/="fake-git:3000,fake-messages:4010,fake-mcp:4020,\$\{store\}"$/);
+    expect(compat).toContain("is not a supported order");
+    const inspected =
+      /^x-inspected-services: &inspected-services (.+)$/m.exec(
+        read("infra/compose.core.yml"),
+      )?.[1] ?? "";
+    expect(inspected.split(",")).toContain("localstack");
+    expect(inspected.split(",")).not.toContain("compat-s3");
+    const hosts =
+      /INSTALLATION_COMPONENT_HOSTS: (.+)$/m.exec(
+        read("infra/compose.core.yml"),
+      )?.[1] ?? "";
+    expect(hosts).toContain("api,");
+    expect(hosts).not.toContain("compat-s3");
+  });
+
   // A built fake-mcp shares the control-host Dockerfile (target `fake-mcp`);
   // taken for that role, stage 4 would start the control-host image, an api, in
   // its place. Releases up to v0.6.5 mount the checkout instead.
@@ -809,6 +856,8 @@ describe("stack-cleanup stays out of product installs", () => {
             "set -euo pipefail",
             `docker() { echo '${config}'; }`,
             'root=/new files=(-f infra/compose.yml) COMPAT_OLD_WORKER=old-worker out="$1"',
+            "COMPAT_OLD_CONTROL_HOST=old-control-host",
+            compatPart(/^store=.*$/m),
             compatPart(/^roles\(\) \{\n[\s\S]*?^\}/m),
             compatPart(/^overlay\(\) \{\n[\s\S]*?^\}/m),
             'roles "$out"',
@@ -822,7 +871,7 @@ describe("stack-cleanup stays out of product installs", () => {
           `control-host api\n${role} fake-mcp\n`,
         );
         expect(readFileSync(join(dir, "overlay.yml"), "utf8")).toBe(
-          `services:\n  api:\n    image: new-control-host\n    build: !reset null\n  fake-mcp:\n${override}`,
+          `services:\n  api:\n    image: new-control-host\n    build: !reset null\n${API_STORE}  fake-mcp:\n${override}${storeService("/new")}`,
         );
       } finally {
         rmSync(dir, { recursive: true, force: true });
@@ -849,6 +898,7 @@ describe("stack-cleanup stays out of product installs", () => {
             'old="$1" out="$1" root="$1" files=(-f infra/compose.yml)',
             "COMPAT_OLD_CONTROL_HOST=old-control-host",
             "COMPAT_OLD_EGRESS_PROXY=old-proxy COMPAT_OLD_WORKER=old-worker",
+            compatPart(/^store=.*$/m),
             compatPart(/^roles\(\) \{\n[\s\S]*?^\}/m),
             compatPart(/^overlay\(\) \{\n[\s\S]*?^\}/m),
             compatPart(/^old_only=\(\)\n[\s\S]*?\$\{old_only\[@\]\+.*$/m),
@@ -860,8 +910,8 @@ describe("stack-cleanup stays out of product installs", () => {
         expect(run.exitCode).toBe(0);
         expect(readFileSync(join(old, "overlay-old.yml"), "utf8")).toBe(
           there
-            ? "services:\n  stack-cleanup:\n    image: old-control-host\n    build: !reset null\n"
-            : "services:\n",
+            ? `services:\n  stack-cleanup:\n    image: old-control-host\n    build: !reset null\n${storeService(old)}`
+            : `services:\n${storeService(old)}`,
         );
       } finally {
         rmSync(old, { recursive: true, force: true });

@@ -24,7 +24,6 @@ import {
   type MembershipRole,
   managesMembers,
   passwordResetVerdict,
-  type ResolvedWebSession,
   SetupLinkEmailMismatchError,
   SetupLinkInvalidError,
 } from "@werft-ai/platform";
@@ -37,7 +36,6 @@ import {
   inArray,
   isNotNull,
   isNull,
-  lt,
   lte,
   ne,
   notInArray,
@@ -64,6 +62,7 @@ import { insertBuiltinAchievementTypes } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { TxSignal } from "../tx-abort.ts";
+import { webSessionExpiry } from "./login-sessions.ts";
 import {
   adminBySignIn,
   lockLoginSettings,
@@ -928,7 +927,7 @@ async function insertWebSession(
       // Not the column default now(): that is the transaction start, and
       // a login that waited longest for the user lock would sort oldest.
       createdAt: DB_NOW,
-      expiresAt: fromDbNow(input.ttlMs),
+      expiresAt: webSessionExpiry(input.ttlMs, DB_NOW),
       lastSeenAt: DB_NOW,
       userAgent: input.userAgent,
       loginMethodId: input.loginMethodId,
@@ -1517,92 +1516,6 @@ export async function signUpWithInvite(
         return { outcome: "invite_gone" };
       throw error;
     });
-}
-
-/**
- * The cookie's session, its user and the user's live membership in one
- * query, all judged on the database clock: an expired or revoked session, a
- * disabled account and a disabled membership all come back null.
- *
- * A session that names no login method was made before sessions recorded
- * one, so nothing says how its user signed in. It stands only while the user
- * has no external login method, when it can only have been a password: a
- * session that may have come from a provider cannot be cut when that
- * provider is turned off, so it is not accepted at all.
- */
-export async function resolveWebSession(
-  db: Database,
-  tokenHash: Uint8Array,
-): Promise<ResolvedWebSession | null> {
-  const [row] = await db
-    .select({
-      sessionId: webSessions.id,
-      userId: users.id,
-      email: users.email,
-      displayName: users.displayName,
-      locale: users.locale,
-      workspaceId: memberships.workspaceId,
-      role: memberships.role,
-      expiresAt: webSessions.expiresAt,
-    })
-    .from(webSessions)
-    .innerJoin(users, eq(users.id, webSessions.userId))
-    .innerJoin(
-      memberships,
-      and(eq(memberships.userId, users.id), isNull(memberships.disabledAt)),
-    )
-    .where(
-      and(
-        eq(webSessions.tokenHash, tokenHash),
-        isNull(webSessions.revokedAt),
-        gt(webSessions.expiresAt, DB_NOW),
-        isNull(users.disabledAt),
-        or(
-          isNotNull(webSessions.loginMethodId),
-          sql`NOT EXISTS (
-            SELECT 1 FROM ${loginMethods}
-            WHERE ${loginMethods.userId} = ${users.id}
-              AND ${loginMethods.kind} <> 'password'
-              AND ${notDeleted(loginMethods)}
-          )`,
-        ),
-      ),
-    )
-    .orderBy(asc(memberships.createdAt), asc(memberships.workspaceId))
-    .limit(1);
-  return row ? { ...row, role: row.role as MembershipRole } : null;
-}
-
-/**
- * Sliding expiry. Only rows whose last touch is older than `renewAfterMs`
- * are written, so a busy tab does not turn every request into an UPDATE.
- * Returns the new expiry when the row was written, so the caller can move
- * the cookie's own Expires with it; null when nothing changed.
- */
-export async function renewWebSession(
-  db: Database,
-  sessionId: string,
-  ttlMs: number,
-  renewAfterMs: number,
-): Promise<Date | null> {
-  const [row] = await db
-    .update(webSessions)
-    .set({ expiresAt: fromDbNow(ttlMs), lastSeenAt: DB_NOW })
-    .where(
-      and(
-        eq(webSessions.id, sessionId),
-        isNull(webSessions.revokedAt),
-        or(
-          isNull(webSessions.lastSeenAt),
-          lt(
-            webSessions.lastSeenAt,
-            sql`clock_timestamp() - ${renewAfterMs}::double precision * interval '1 millisecond'`,
-          ),
-        ),
-      ),
-    )
-    .returning({ expiresAt: webSessions.expiresAt });
-  return row?.expiresAt ?? null;
 }
 
 /** Rows a login cookie can no longer resolve to stay this long, then go. */

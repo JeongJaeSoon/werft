@@ -53,6 +53,7 @@ const UNCHECKED_HANDLERS: readonly string[] = [
   "readViewMark",
   "revokeInvite",
   "revokeLoginSession",
+  "streamConsoleEvents",
   "streamSessionEvents",
 ];
 

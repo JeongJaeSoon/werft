@@ -144,13 +144,13 @@ export const skillRepositorySkillsKo = {
     "원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 {count}개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 접근 탭에서 다시 지정합니다.",
   "skills.repos.offDialog.title": "스킬 끄기",
   "skills.repos.offDialog.consequence":
-    "끄면 이 스킬은 에이전트 설정 화면에서 숨겨지고, 새 세션은 이 스킬 없이 시작합니다. 에이전트가 필수로 지정했어도 세션은 거절되지 않고 스킬만 빠집니다. 이미 시작한 세션은 시작할 때 고정한 버전을 끝까지 씁니다. 버전과 에이전트의 지정은 지워지지 않고, 다시 켜면 이어집니다.",
+    "끄면 이 스킬은 에이전트 설정 화면에서 숨겨지고, 새 세션은 이 스킬 없이 시작합니다. 에이전트가 필수로 지정했어도 세션은 거절되지 않고 스킬만 빠집니다. 이미 시작한 세션도 다음 턴부터 이 스킬 없이 돕니다. 버전과 에이전트의 지정은 지워지지 않고, 다시 켜면 이어집니다.",
   "skills.repos.offDialog.confirm": "끄기",
   "skills.repos.onDialog.title": "스킬 켜기",
   "skills.repos.onDialog.consequence":
-    "켜면 이 스킬을 지정해 둔 에이전트 {count}개에 다시 적용됩니다. 그 에이전트의 새 세션은 관리자가 승인한 현재 버전을 받고, 이미 시작한 세션은 그대로입니다.",
+    "켜면 이 스킬을 지정해 둔 에이전트 {count}개에 다시 적용됩니다. 그 에이전트의 새 세션은 관리자가 승인한 현재 버전을 받고, 이미 시작한 세션도 다음 턴부터 받습니다.",
   "skills.repos.onDialog.unknown":
-    "켜면 이 스킬을 지정해 둔 에이전트가 있으면 그 에이전트에 다시 적용됩니다. 그 에이전트의 새 세션은 관리자가 승인한 현재 버전을 받고, 이미 시작한 세션은 그대로입니다.",
+    "켜면 이 스킬을 지정해 둔 에이전트가 있으면 그 에이전트에 다시 적용됩니다. 그 에이전트의 새 세션은 관리자가 승인한 현재 버전을 받고, 이미 시작한 세션도 다음 턴부터 받습니다.",
   "skills.repos.onDialog.confirm": "켜기",
   "skills.repos.approvals.title": "승인 대기",
   "skills.repos.approvals.description":
@@ -170,7 +170,7 @@ export const skillRepositorySkillsKo = {
   "skills.repos.approval.reviewFor": "{name} v{version} 검토하고 승인",
   "skills.repos.approval.dialogTitle": "{name} v{version}을(를) 승인할까요?",
   "skills.repos.approval.dialogConsequence":
-    "승인하면 이 버전이 현재 버전이 되고, 이 스킬을 쓰는 에이전트의 새 세션이 이 버전을 받습니다. 이미 시작한 세션은 그대로입니다.",
+    "승인하면 이 버전이 현재 버전이 되고, 이 스킬을 쓰는 에이전트의 새 세션이 이 버전을 받습니다. 이미 시작한 세션도 다음 턴부터 이 버전을 받습니다.",
   "skills.repos.approval.confirm": "승인",
   "skills.repos.approval.approving": "승인하는 중…",
   "skills.repos.approval.approved": "{name} v{version}을(를) 승인했습니다.",
@@ -337,13 +337,13 @@ export const skillRepositorySkillsEn = {
     "The skill moved here from a path gone from the repository, and was taken from the agents that had it (agents: {count}). To keep them using it, give it to each again on its Access tab.",
   "skills.repos.offDialog.title": "Switch the skill off",
   "skills.repos.offDialog.consequence":
-    "Off, the skill is hidden from agent settings and a new session starts without it. Where an agent requires it, the session is not refused: it only leaves the skill out. A session that already started keeps the version it pinned to the end. Its versions and the agents' attachments stay, and switching it on again takes up where it was.",
+    "Off, the skill is hidden from agent settings and a new session starts without it. Where an agent requires it, the session is not refused: it only leaves the skill out. A session that already started goes on without it from its next turn. Its versions and the agents' attachments stay, and switching it on again takes up where it was.",
   "skills.repos.offDialog.confirm": "Switch off",
   "skills.repos.onDialog.title": "Switch skill on",
   "skills.repos.onDialog.consequence":
-    "Switched on, this skill applies again to the {count} agents it is attached to. Their new sessions take the current version a manager approved; sessions already started stay as they are.",
+    "Switched on, this skill applies again to the {count} agents it is attached to. Their new sessions take the current version a manager approved; sessions already started take it from their next turn.",
   "skills.repos.onDialog.unknown":
-    "Switched on, this skill applies again to any agents it is attached to. Their new sessions take the current version a manager approved; sessions already started stay as they are.",
+    "Switched on, this skill applies again to any agents it is attached to. Their new sessions take the current version a manager approved; sessions already started take it from their next turn.",
   "skills.repos.onDialog.confirm": "Switch on",
   "skills.repos.approvals.title": "Awaiting approval",
   "skills.repos.approvals.description":
@@ -363,7 +363,7 @@ export const skillRepositorySkillsEn = {
   "skills.repos.approval.reviewFor": "Review and approve {name} v{version}",
   "skills.repos.approval.dialogTitle": "Approve {name} v{version}?",
   "skills.repos.approval.dialogConsequence":
-    "Approved, this version becomes the current version, and new sessions of agents using this skill take it. Sessions already started stay as they are.",
+    "Approved, this version becomes the current version, and new sessions of agents using this skill take it. Sessions already started take it from their next turn.",
   "skills.repos.approval.confirm": "Approve",
   "skills.repos.approval.approving": "Approving…",
   "skills.repos.approval.approved": "Approved {name} v{version}.",
@@ -530,13 +530,13 @@ export const skillRepositorySkillsJa = {
     "元のリポジトリから消えたパスのスキルをこのパスに移し、このスキルを使っていたエージェント {count} 個から割り当てを外しました。引き続き使わせるには、各エージェントのアクセスタブで割り当て直します。",
   "skills.repos.offDialog.title": "スキルをオフにする",
   "skills.repos.offDialog.consequence":
-    "オフにすると、このスキルはエージェントの設定画面から隠れ、新しいセッションはこのスキルなしで始まります。エージェントが必須に指定していても、セッションは拒否されず、スキルだけが外れます。すでに始まったセッションは、開始時に固定したバージョンを最後まで使います。バージョンとエージェントの指定は消えず、もう一度オンにすると元の状態から続きます。",
+    "オフにすると、このスキルはエージェントの設定画面から隠れ、新しいセッションはこのスキルなしで始まります。エージェントが必須に指定していても、セッションは拒否されず、スキルだけが外れます。すでに始まったセッションも、次のターンからこのスキルなしで動きます。バージョンとエージェントの指定は消えず、もう一度オンにすると元の状態から続きます。",
   "skills.repos.offDialog.confirm": "オフにする",
   "skills.repos.onDialog.title": "スキルをオンにする",
   "skills.repos.onDialog.consequence":
-    "オンにすると、このスキルを指定しているエージェント {count} 件に再び適用されます。そのエージェントの新しいセッションは管理者が承認した現在のバージョンを受け取り、すでに始まったセッションはそのままです。",
+    "オンにすると、このスキルを指定しているエージェント {count} 件に再び適用されます。そのエージェントの新しいセッションは管理者が承認した現在のバージョンを受け取り、すでに始まったセッションも次のターンから受け取ります。",
   "skills.repos.onDialog.unknown":
-    "オンにすると、このスキルを指定しているエージェントがあれば、そのエージェントに再び適用されます。そのエージェントの新しいセッションは管理者が承認した現在のバージョンを受け取り、すでに始まったセッションはそのままです。",
+    "オンにすると、このスキルを指定しているエージェントがあれば、そのエージェントに再び適用されます。そのエージェントの新しいセッションは管理者が承認した現在のバージョンを受け取り、すでに始まったセッションも次のターンから受け取ります。",
   "skills.repos.onDialog.confirm": "オンにする",
   "skills.repos.approvals.title": "承認待ち",
   "skills.repos.approvals.description":
@@ -556,7 +556,7 @@ export const skillRepositorySkillsJa = {
   "skills.repos.approval.reviewFor": "{name} v{version} を確認して承認",
   "skills.repos.approval.dialogTitle": "{name} v{version} を承認しますか？",
   "skills.repos.approval.dialogConsequence":
-    "承認すると、このバージョンが現在のバージョンになり、このスキルを使うエージェントの新しいセッションがこのバージョンを受け取ります。すでに始まったセッションはそのままです。",
+    "承認すると、このバージョンが現在のバージョンになり、このスキルを使うエージェントの新しいセッションがこのバージョンを受け取ります。すでに始まったセッションも次のターンからこのバージョンを受け取ります。",
   "skills.repos.approval.confirm": "承認",
   "skills.repos.approval.approving": "承認中…",
   "skills.repos.approval.approved": "{name} v{version} を承認しました。",

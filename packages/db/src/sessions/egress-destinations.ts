@@ -12,6 +12,7 @@ import { lockedRole, userDisplayName } from "../access-control/index.ts";
 import { unarchivedAgents } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
 import {
+  catalogRepositories,
   egressBundleEntries,
   egressBundlePlaces,
   egressBundles,
@@ -174,12 +175,33 @@ const recordOf = (row: Row): EgressDestinationRecord => ({
  * No installation setting reads it: an unknown key is passed over.
  */
 export const EGRESS_ALLOWLIST_CARRIED_KEY = "egress_allowlist_carried";
+/** The same for the API's carry of EGRESS_PRIVATE_ALLOWLIST at its start. */
+export const EGRESS_PRIVATE_ALLOWLIST_CARRIED_KEY =
+  "egress_private_allowlist_carried";
 
-/** What migrate's carry of the installation's EGRESS_ALLOWLIST did. */
+/** What a carry of one of the installation's forward lists did. */
 export type EgressAllowlistCarry =
-  | { outcome: "carried"; workspaces: number; added: number }
+  | {
+      outcome: "carried";
+      workspaces: number;
+      added: number;
+      /** With a judge: each entry (its index) left out somewhere, and why. */
+      refused?: readonly { entry: number; reason: string }[];
+    }
   | { outcome: "already_carried" }
   | { outcome: "no_workspace" };
+
+/**
+ * Why a carry leaves an entry out of one workspace, null to carry it. Built
+ * once per carry on its transaction, so it reads what the installation's
+ * settings hold under the carry's lock.
+ */
+export type EgressCarryJudge = (
+  tx: Database,
+) => (
+  workspaceId: string,
+  entry: { host: string; port: number },
+) => Promise<string | null>;
 
 /** What both receipts say of the row: never more than its own columns. */
 const receiptResult = (
@@ -237,6 +259,28 @@ export function allowedEgressAddresses(
 ): Promise<{ host: string; port: number }[]> {
   return db
     .selectDistinct({
+      host: egressBundleEntries.host,
+      port: egressBundleEntries.port,
+    })
+    .from(egressBundleEntries)
+    .innerJoin(
+      egressBundlePlaces,
+      eq(egressBundlePlaces.bundleId, egressBundleEntries.bundleId),
+    )
+    .where(plainAllow);
+}
+
+/**
+ * Each workspace's allowed addresses, public and private, the whole
+ * workspace's and each agent's, once per workspace: what is judged again as
+ * the console would judge it now.
+ */
+export function allowedEgressAddressesByWorkspace(
+  db: Database,
+): Promise<{ workspaceId: string; host: string; port: number }[]> {
+  return db
+    .selectDistinct({
+      workspaceId: egressBundleEntries.workspaceId,
       host: egressBundleEntries.host,
       port: egressBundleEntries.port,
     })
@@ -415,6 +459,14 @@ export function createPostgresEgressDestinationStore(db: Database) {
         typeof endpoint === "string" ? [endpoint] : [],
       );
     },
+
+    async repositoryUrls() {
+      const rows = await db
+        .select({ url: catalogRepositories.url })
+        .from(catalogRepositories)
+        .where(isNull(catalogRepositories.removedAt));
+      return rows.map(({ url }) => url);
+    },
   };
   return {
     ...store,
@@ -450,20 +502,28 @@ export function createPostgresEgressDestinationStore(db: Database) {
     allowedAddresses: () => allowedEgressAddresses(db),
 
     /**
-     * Migrate's one carry of the installation's EGRESS_ALLOWLIST: every
-     * entry, as a public address of the whole workspace, into every
-     * workspace there is, each with a receipt by `env_import`. The setting
-     * it leaves stops a second carry, so a row an admin took away stays
-     * away. With no workspace yet it leaves none, and a later migrate
-     * carries. Entries arrive as the proxy keeps them: a lower case host
-     * without brackets or a trailing dot.
+     * One carry of an installation's forward list: migrate's of
+     * EGRESS_ALLOWLIST as public addresses, the API's of
+     * EGRESS_PRIVATE_ALLOWLIST as private ones. Every entry, as an address
+     * of the whole workspace, into every workspace there is, each with a
+     * receipt by `env_import`. The setting it leaves, one per list, stops a
+     * second carry, so a row an admin took away stays away. With no
+     * workspace yet it leaves none, and a later start carries. Entries arrive
+     * as the proxy kept them: a lower case host without brackets or a
+     * trailing dot. `judge` leaves an entry out of each workspace it refuses.
      */
     carryEnvAllowlist(
       entries: readonly { host: string; port: number }[],
+      network: "public" | "private" = "public",
+      judge?: EgressCarryJudge,
     ): Promise<EgressAllowlistCarry> {
       if (entries.length === 0) {
         throw new Error("an empty allowlist carries nothing");
       }
+      const carriedKey =
+        network === "public"
+          ? EGRESS_ALLOWLIST_CARRIED_KEY
+          : EGRESS_PRIVATE_ALLOWLIST_CARRIED_KEY;
       return db.transaction(async (tx) => {
         // Queued with the installation settings' saves and imports.
         await tx.execute(
@@ -472,29 +532,38 @@ export function createPostgresEgressDestinationStore(db: Database) {
         const [carried] = await tx
           .select({ key: installationConfig.key })
           .from(installationConfig)
-          .where(eq(installationConfig.key, EGRESS_ALLOWLIST_CARRIED_KEY));
+          .where(eq(installationConfig.key, carriedKey));
         if (carried !== undefined) return { outcome: "already_carried" };
         const all = await tx.select({ id: workspaces.id }).from(workspaces);
         if (all.length === 0) return { outcome: "no_workspace" };
+        const refusal = judge?.(tx);
+        const refused = new Map<string, { entry: number; reason: string }>();
         let added = 0;
         for (const { id: workspaceId } of all) {
+          const kept: { host: string; port: number }[] = [];
+          for (const [index, entry] of entries.entries()) {
+            const reason = (await refusal?.(workspaceId, entry)) ?? null;
+            if (reason === null) kept.push(entry);
+            else refused.set(`${index}:${reason}`, { entry: index, reason });
+          }
+          if (kept.length === 0) continue;
           const bundleId = await placedBundle(tx, workspaceId, null);
           const inserted = await insertEgressBundleEntries(
             tx,
-            entries.map((entry) => ({
+            kept.map((entry) => ({
               id: randomUUID(),
               bundleId,
               workspaceId,
               host: entry.host,
               port: entry.port,
-              network: "public" as const,
+              network,
               source: "env_import" as const,
             })),
           );
           for (const row of inserted.map((one) => ({
             ...one,
             agentId: null,
-            network: "public" as const,
+            network,
           }))) {
             await insertReceipt(
               tx,
@@ -515,10 +584,15 @@ export function createPostgresEgressDestinationStore(db: Database) {
           added += inserted.length;
         }
         await tx.insert(installationConfig).values({
-          key: EGRESS_ALLOWLIST_CARRIED_KEY,
+          key: carriedKey,
           value: { workspaces: all.length, added },
         });
-        return { outcome: "carried", workspaces: all.length, added };
+        return {
+          outcome: "carried",
+          workspaces: all.length,
+          added,
+          ...(refusal === undefined ? {} : { refused: [...refused.values()] }),
+        };
       });
     },
   };
