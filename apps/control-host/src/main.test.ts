@@ -3,7 +3,10 @@ import { randomBytes } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { COMPOSE_DEFAULT_SECRETS } from "./installation-profile.ts";
+import {
+  apiInstallationProfile,
+  COMPOSE_DEFAULT_SECRETS,
+} from "./installation-profile.ts";
 
 // Each case spawns a bun process per role; a loaded runner needs more than
 // the default 5s for several of them.
@@ -523,7 +526,7 @@ describe("the api on compose.core.yml's public defaults", () => {
   const tokenProblem =
     "EGRESS_AUTHORIZER_TOKEN is the compose file's public default: set a random value of your own (openssl rand -hex 24) for api and egress-proxy";
   const passwordProblem =
-    "the password in DATABASE_URL is the compose file's public default: set POSTGRES_APP_PASSWORD to a random value of your own (openssl rand -hex 16) and start migrate again, which sets it on the apps' role";
+    "the database password (DATABASE_URL or PGPASSWORD) is the compose file's public default: set POSTGRES_APP_PASSWORD to a random value of your own (openssl rand -hex 16) and start migrate again, which sets it on the apps' role";
 
   test("the values refused are every fallback compose.core.yml has for them", async () => {
     const core = await Bun.file(
@@ -593,7 +596,7 @@ describe("the api on compose.core.yml's public defaults", () => {
           expect(result.stderr).toContain(problem);
         expect(output).not.toContain("Waiting for the database");
         expect(output).not.toContain(egressAuthorizerToken);
-        expect(output).not.toContain(`:${appDatabasePassword}@`);
+        expect(output).not.toContain(appDatabasePassword);
       }
     },
     TIMEOUT_MS,
@@ -615,5 +618,43 @@ describe("the api on compose.core.yml's public defaults", () => {
       }
     },
     TIMEOUT_MS,
+  );
+
+  const query = encodeURIComponent(appDatabasePassword);
+  const everyByteEncoded = Array.from(
+    new TextEncoder().encode(appDatabasePassword),
+    (byte) => `%${byte.toString(16).padStart(2, "0")}`,
+  ).join("");
+  test.each([
+    [
+      "a password query parameter",
+      {
+        DATABASE_URL: `postgres://werft_app@127.0.0.1:1/none?password=${query}`,
+      },
+    ],
+    [
+      "a URL with no host, the host in a query parameter",
+      { DATABASE_URL: `postgres://werft_app:${query}@/none?host=127.0.0.1` },
+    ],
+    [
+      "PGPASSWORD under a URL with no password",
+      {
+        DATABASE_URL: "postgres://werft_app@127.0.0.1:1/none",
+        PGPASSWORD: appDatabasePassword,
+      },
+    ],
+    [
+      "a percent-encoded password",
+      {
+        DATABASE_URL: `postgres://werft_app:${everyByteEncoded}@127.0.0.1:1/none`,
+      },
+    ],
+  ])(
+    "a production api refuses the default password given as %s, read as pg reads it",
+    (_, database) => {
+      expect(() =>
+        apiInstallationProfile({ ...api(ownToken, ownPassword), ...database }),
+      ).toThrow(passwordProblem);
+    },
   );
 });
