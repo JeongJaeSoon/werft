@@ -586,6 +586,16 @@ export const usageToolCallsResponseSchema = z
   .strict();
 
 /**
+ * The sessions' `cost_usd` by who started each session: `person_usd` a
+ * person or an API key, `agent_usd` neither (a routine, a Slack bot, the
+ * agent on its own). The two add up to `cost_usd`. Optional for readers of
+ * an API from before it.
+ */
+const sessionByRequesterSchema = z
+  .object({ person_usd: costUsdSchema, agent_usd: costUsdSchema })
+  .strict();
+
+/**
  * A session counts in the period it was created in, so `cost_usd` is the sum
  * of `GET /v1/sessions/{id}/usage` `cost.amount_usd` over the same sessions
  * and `cost_complete` is false when any of them is. It is the cost of the
@@ -603,6 +613,7 @@ export const usageSummaryResponseSchema = z
     session_count: countSchema,
     cost_usd: costUsdSchema,
     cost_complete: z.boolean(),
+    session_by_requester: sessionByRequesterSchema.optional(),
     token_count: countSchema,
     unknown_price: unknownPriceFiguresSchema,
     admin_zeroed: adminZeroedFiguresSchema.optional(),
@@ -1018,7 +1029,10 @@ export const usageBreakdownResponseSchema = z
         .strict(),
     ),
     totals: usageBreakdownFiguresSchema
-      .extend({ conversation: usageConversationCostSchema.optional() })
+      .extend({
+        conversation: usageConversationCostSchema.optional(),
+        session_by_requester: sessionByRequesterSchema.optional(),
+      })
       .strict(),
   })
   .strict();

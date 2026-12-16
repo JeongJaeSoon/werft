@@ -192,6 +192,7 @@ function service(
           until: period.until ?? readAt,
           sessionCount: 3,
           costUsd: "1.250000",
+          sessionByRequester: { personUsd: "1.000000", agentUsd: "0.250000" },
           providerTokens: 42,
           incompleteTurnCount,
           runSeconds: 90,
@@ -326,6 +327,7 @@ function service(
             cacheCreationInputTokens: 8,
             costUsd: "1.250000",
             unknownPrice: { callCount: 0, tokens: 0 },
+            sessionByRequester: { personUsd: "1.000000", agentUsd: "0.250000" },
           },
         };
       },
@@ -929,6 +931,7 @@ describe("usage service", () => {
       session_count: 3,
       cost_usd: "1.250000",
       cost_complete: true,
+      session_by_requester: { person_usd: "1.000000", agent_usd: "0.250000" },
       token_count: 42,
       unknown_price: { call_count: 0, token_count: 0 },
       admin_zeroed: { call_count: 0, token_count: 0, models: [] },
@@ -1118,6 +1121,41 @@ describe("usage service", () => {
       },
       by_requester: { person_usd: "0.050000", agent_usd: "0.010000" },
     });
+  });
+
+  // A reader from before the split gives none, and the field stays out
+  // rather than read as $0 for both sides.
+  test("the summary and the breakdown totals carry the sessions' split by requester, and only when the reader gives it", async () => {
+    const split = { person_usd: "1.000000", agent_usd: "0.250000" };
+    const summary = usageSummaryResponseSchema.parse(
+      await service().getUsageSummary(user("admin"), query("installation")),
+    );
+    expect(summary.session_by_requester).toEqual(split);
+    const grouped = usageSummaryResponseSchema.parse(
+      await service().getUsageSummary(
+        user("admin"),
+        usageSummaryQuerySchema.parse({
+          scope: "installation",
+          since: "2026-10-01",
+          group_by: "user",
+        }),
+      ),
+    );
+    expect(grouped.session_by_requester).toBeUndefined();
+    const breakdown = usageBreakdownResponseSchema.parse(
+      await service().getUsageBreakdown(
+        user("admin"),
+        usageBreakdownQuerySchema.parse({
+          scope: "installation",
+          since: "2026-10-01",
+          by: "agent",
+        }),
+      ),
+    );
+    expect(breakdown.totals.session_by_requester).toEqual(split);
+    for (const row of breakdown.rows) {
+      expect(row).not.toHaveProperty("session_by_requester");
+    }
   });
 
   test("breakdown token counts stop at the largest safe integer as provider_tokens does", async () => {

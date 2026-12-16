@@ -22,7 +22,6 @@ import {
   inArray,
   isNull,
   not,
-  or,
   type SQL,
   sql,
 } from "drizzle-orm";
@@ -75,43 +74,22 @@ import {
   type RecentAchievementRow,
   recentAchievement,
 } from "./recent-achievements.ts";
+import {
+  costReported,
+  incomplete,
+  neverRan,
+  personStarted,
+  type RequesterTotals,
+  ran,
+  readRequesterTotals,
+  requesterOf,
+  requesterSplit,
+  runSeconds,
+} from "./session-figures.ts";
 
 // An open period ends at the read, and never before it starts.
 const untilOf = (period: { since: Date; until?: Date }) =>
   period.until ?? new Date(Math.max(Date.now(), period.since.getTime()));
-
-// Whether a turn reported a cost is read from the one field finalize writes
-// only when the worker had a figure, whatever status the turn ended in, so a
-// reclassified ending (interrupted, context lost) keeps its
-// meaning. `->>` is NULL for a missing key, a JSON null and a NULL row alike;
-// a reported zero stays reported.
-const costReported = sql`(${turns.resultJson} ->> 'cost_usd') IS NOT NULL`;
-// The one ending known never to have run: queued input cancelled on
-// terminate or close. A legacy row without timestamps that ended any other
-// way still counts as unreported.
-const neverRan = sql`(${turns.status} = 'cancelled' AND ${turns.startedAt} IS NULL AND ${turns.attemptId} IS NULL AND NOT ${turns.outcomeUnknown})`;
-
-// The turns that keep a session usage's `cost.complete` false.
-const incomplete = or(
-  and(
-    inArray(turns.status, TERMINAL_TURN_STATUS_VALUES),
-    not(costReported),
-    not(neverRan),
-  ),
-  inArray(turns.status, IN_FLIGHT_STATUSES),
-);
-// Wall clock from start to end; an open turn runs until the read.
-const runSeconds = sql`greatest(extract(epoch FROM (CASE WHEN ${inArray(turns.status, IN_FLIGHT_STATUSES)} THEN now() ELSE ${turns.endedAt} END) - ${turns.startedAt}), 0)`;
-const ran = and(
-  sql`${turns.startedAt} IS NOT NULL`,
-  or(
-    inArray(turns.status, IN_FLIGHT_STATUSES),
-    and(
-      inArray(turns.status, TERMINAL_TURN_STATUS_VALUES),
-      sql`${turns.endedAt} IS NOT NULL`,
-    ),
-  ),
-);
 
 function startedBy(filter: UsageTotalsFilter): SQL | undefined {
   switch (filter.kind) {
@@ -448,13 +426,16 @@ function summaryGroups(inPeriod: SQL, until: SQL, by: "agent" | "user") {
   return sql`
     WITH picked AS (
       SELECT ${sessions.id} AS id, ${sessions.costUsd} AS cost_usd,
-             ${sessions.providerTokens} AS provider_tokens, ${grouping.key}::text AS key
+             ${sessions.providerTokens} AS provider_tokens, ${grouping.key}::text AS key,
+             ${personStarted} AS person
       FROM ${grouping.from}
       WHERE ${inPeriod}
     ),
     per_key AS (
       SELECT key, count(*) AS session_count, sum(cost_usd) AS cost_usd,
-             sum(provider_tokens) AS provider_tokens
+             sum(provider_tokens) AS provider_tokens,
+             sum(cost_usd) FILTER (WHERE person) AS person_usd,
+             sum(cost_usd) FILTER (WHERE NOT person) AS agent_usd
       FROM picked
       GROUP BY key
     ),
@@ -468,6 +449,7 @@ function summaryGroups(inPeriod: SQL, until: SQL, by: "agent" | "user") {
     ),
     grouped AS (
       SELECT per_key.key, per_key.session_count, per_key.cost_usd, per_key.provider_tokens,
+             per_key.person_usd, per_key.agent_usd,
              coalesce(turn_key.incomplete, 0) AS incomplete,
              coalesce(turn_key.seconds, 0) AS seconds
       FROM per_key
@@ -482,6 +464,8 @@ function summaryGroups(inPeriod: SQL, until: SQL, by: "agent" | "user") {
              - floor(sum(grouped.seconds) OVER running - grouped.seconds))::bigint AS run_seconds,
            coalesce(sum(grouped.session_count) OVER (), 0)::int AS total_session_count,
            coalesce(sum(grouped.cost_usd) OVER (), 0)::text AS total_cost_usd,
+           coalesce(sum(grouped.person_usd) OVER (), 0)::text AS total_person_usd,
+           coalesce(sum(grouped.agent_usd) OVER (), 0)::text AS total_agent_usd,
            coalesce(sum(grouped.provider_tokens) OVER (), 0)::bigint AS total_provider_tokens,
            coalesce(sum(grouped.incomplete) OVER (), 0)::int AS total_incomplete,
            coalesce(floor(sum(grouped.seconds) OVER ()), 0)::bigint AS total_run_seconds
@@ -492,7 +476,7 @@ function summaryGroups(inPeriod: SQL, until: SQL, by: "agent" | "user") {
     ORDER BY grouped.cost_usd DESC, grouped.key NULLS LAST`;
 }
 
-type SummaryGroupRow = {
+type SummaryGroupRow = RequesterTotals & {
   read_at: Date | string;
   until: Date | string;
   key: string | null;
@@ -1001,6 +985,7 @@ export function createPostgresUsageReader(db: Database): UsageReader {
             id: sessions.id,
             costUsd: sessions.costUsd,
             providerTokens: sessions.providerTokens,
+            person: sql<boolean>`${personStarted}`.as("person"),
           })
           .from(sessions)
           .where(
@@ -1022,6 +1007,7 @@ export function createPostgresUsageReader(db: Database): UsageReader {
           until: sql<Date>`${until}`.mapWith((value) => new Date(value)),
           sessionCount: sql<number>`count(*)`.mapWith(Number),
           costUsd: sql<string>`coalesce(sum(${picked.costUsd}), 0)::text`,
+          sessionByRequester: requesterSplit(picked.costUsd, picked.person),
           providerTokens:
             sql<number>`coalesce(sum(${picked.providerTokens}), 0)`.mapWith(
               Number,
@@ -1192,6 +1178,7 @@ export function createPostgresUsageReader(db: Database): UsageReader {
         until: new Date(first.until),
         sessionCount: first.total_session_count,
         costUsd: first.total_cost_usd,
+        sessionByRequester: requesterOf(first),
         providerTokens: Number(first.total_provider_tokens),
         incompleteTurnCount: first.total_incomplete,
         runSeconds: Number(first.total_run_seconds),
@@ -1337,7 +1324,7 @@ export function createPostgresUsageReader(db: Database): UsageReader {
         sessionModelUsage.sessionId,
       );
       // One snapshot, so both statements read the same rows and now().
-      const { rows, unknown } = await db.transaction(
+      const { rows, unknown, split } = await db.transaction(
         async (tx) => {
           await tx.execute(sql`SET LOCAL jit = off`);
           const grouped = rowsOf<BreakdownRow>(
@@ -1363,6 +1350,7 @@ export function createPostgresUsageReader(db: Database): UsageReader {
             unknown: rowsOf<UnknownPriceGroupRow>(
               await tx.execute(unknownPriceByKey(inPeriod, by)),
             ),
+            split: await readRequesterTotals(tx, inPeriod),
           };
         },
         { isolationLevel: "repeatable read", accessMode: "read only" },
@@ -1381,6 +1369,7 @@ export function createPostgresUsageReader(db: Database): UsageReader {
         totals: {
           ...figuresOf(total, unknown),
           ...conversationOfRow(total),
+          sessionByRequester: split,
         },
       };
     },

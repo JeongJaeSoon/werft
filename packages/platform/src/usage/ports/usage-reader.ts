@@ -73,11 +73,18 @@ export type UsageSummaryRecord = {
   sessionCount: number;
   /** The sum of `sessions.cost_usd` as the database prints the numeric. */
   costUsd: string;
+  sessionByRequester?: SessionByRequesterRecord;
   providerTokens: number;
   /** Ended turns without a cost report plus open turns. */
   incompleteTurnCount: number;
   runSeconds: number;
 };
+
+/**
+ * `costUsd` split by who started each session: a person, or an API key
+ * (`created_by_user_id` or `created_by_api_key_id`), and neither.
+ */
+export type SessionByRequesterRecord = { personUsd: string; agentUsd: string };
 
 /** One agent's or user's share of a summary; a null id is the sessions without one. */
 export type UsageSummaryGroupRecord = {
@@ -333,6 +340,7 @@ export type UsageBreakdownRecord = {
   /** `sessionCount` and `costUsd` are the summary's. */
   totals: UsageBreakdownFiguresRecord & {
     conversation?: UsageConversationCostRecord;
+    sessionByRequester?: SessionByRequesterRecord;
   };
 };
 
