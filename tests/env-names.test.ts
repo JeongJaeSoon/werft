@@ -232,6 +232,7 @@ export function againstIndexList(
 const SEEN = [
   "ANTHROPIC_AUTH_TOKEN",
   "ANTHROPIC_BASE_URL",
+  "APP_DATABASE_URL",
   "AUTH_MODE",
   "AWS_ACCESS_KEY_ID",
   "AWS_ENDPOINT_URL",
@@ -542,8 +543,8 @@ const NOT_NAMES_PASSED: Readonly<
   },
   "apps/control-host/src/api/server.ts": {
     componentHosts: 1,
+    counters: 1,
     reportingHosts: 1,
-    slackEventResponses: 1,
   },
   "apps/control-host/src/api/slack-config.ts": { set: 1 },
   "apps/control-host/src/cli/demo-data.ts": { await: 1 },

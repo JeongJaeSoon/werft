@@ -43,7 +43,7 @@ export const agentGitHubKo = {
   "agentGitHub.pending.title": "저장하지 않은 변경 {count}건",
   "agentGitHub.pending.firstTitle": "GitHub 설정을 아직 저장하지 않았습니다",
   "agentGitHub.pending.body":
-    "저장하면 다음에 시작하는 세션부터 적용됩니다. 권한을 줄이는 변경은 진행 중인 세션에도 바로 적용됩니다. 새 릴리스는 만들지 않습니다.",
+    "저장하면 새 세션은 바로, 에이전트 설정으로 도는 진행 중인 세션은 다음 턴부터 적용됩니다. 권한을 줄이는 변경은 진행 중인 턴에도 바로 적용됩니다. 새 릴리스는 만들지 않습니다.",
   "agentGitHub.pending.save": "저장",
   "agentGitHub.pending.saving": "저장하는 중…",
   "agentGitHub.pending.revert": "되돌리기",
@@ -244,7 +244,7 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.pending.title": "{count} unsaved changes",
   "agentGitHub.pending.firstTitle": "GitHub settings are not saved yet",
   "agentGitHub.pending.body":
-    "Saving applies from the next session that starts. A change that narrows a permission also applies to running sessions. No new release is made.",
+    "Saving applies to new sessions at once, and to running sessions on the agent settings from their next turn. A change that narrows a permission also applies to a running turn at once. No new release is made.",
   "agentGitHub.pending.save": "Save",
   "agentGitHub.pending.saving": "Saving…",
   "agentGitHub.pending.revert": "Revert",
@@ -449,7 +449,7 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.pending.title": "未保存の変更 {count} 件",
   "agentGitHub.pending.firstTitle": "GitHub 設定はまだ保存されていません",
   "agentGitHub.pending.body":
-    "保存すると、次に始まるセッションから適用されます。権限を絞る変更は、実行中のセッションにも適用されます。新しいリリースは作りません。",
+    "保存すると、新しいセッションにはすぐ、エージェントの設定で動く実行中のセッションには次のターンから適用されます。権限を絞る変更は、実行中のターンにもすぐ適用されます。新しいリリースは作りません。",
   "agentGitHub.pending.save": "保存",
   "agentGitHub.pending.saving": "保存中…",
   "agentGitHub.pending.revert": "元に戻す",

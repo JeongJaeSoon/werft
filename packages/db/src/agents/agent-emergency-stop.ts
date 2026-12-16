@@ -1,0 +1,170 @@
+import type {
+  AgentEmergencyStopStore,
+  EmergencyStopAgentResult,
+  ReenableAgentResult,
+} from "@werft-ai/platform";
+import { sql } from "drizzle-orm";
+import { callerHoldsRight } from "../access-control/index.ts";
+import { transactionWithBindingRetry, UUID } from "../control-shared.ts";
+import { stopAgentConversationTurns } from "../conversations/index.ts";
+import { dbNow } from "../db-clock.ts";
+import type { Database } from "../queries.ts";
+import { rowsOf } from "../statement-rows.ts";
+import { writeSucceededReceipt } from "../succeeded-receipt.ts";
+import { cancelAgentPosts, stopAgentSessions } from "../surface/index.ts";
+
+type StopInput = Parameters<AgentEmergencyStopStore["stop"]>[0];
+
+type AgentRow = {
+  status: string;
+  stoppedAt: string | null;
+  stoppedBy: string | null;
+  reason: string | null;
+};
+
+// The agent's row as a stop reads it, never another workspace's or a
+// deleted one's.
+async function readAgent(
+  tx: Database,
+  input: StopInput,
+  lock: "KEY SHARE" | "NO KEY UPDATE",
+): Promise<AgentRow | null> {
+  const [row] = rowsOf<AgentRow>(
+    await tx.execute(sql`
+      SELECT status,
+        to_char(emergency_stopped_at AT TIME ZONE 'UTC',
+          'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "stoppedAt",
+        emergency_stopped_by::text AS "stoppedBy",
+        emergency_stop_reason AS reason
+      FROM agents
+      WHERE id = ${input.agentId}::uuid
+        AND workspace_id = ${input.workspaceId}::uuid
+        AND deleted_at IS NULL
+      FOR ${sql.raw(lock)}`),
+  );
+  return row ?? null;
+}
+
+/**
+ * The stop, in one transaction. Its sessions first, each under its own lock
+ * before the agent's row is written: an input's acceptance holds its session
+ * and then reads the agent, so the agent's row is not held while they are
+ * taken. The row's write then waits for a session start that read the agent
+ * active, and the sessions that start made are stopped after it; a start
+ * after it reads the agent paused. Its conversation turns after the row, as
+ * a turn's start reads the agent before the queue.
+ */
+async function stop(
+  db: Database,
+  input: StopInput,
+): Promise<EmergencyStopAgentResult> {
+  if (!UUID.test(input.agentId)) return { outcome: "not_found" };
+  const agentId = input.agentId.toLowerCase();
+  const scoped = { ...input, agentId };
+  return transactionWithBindingRetry(db, async (tx, attempt) => {
+    const right = await callerHoldsRight(
+      tx,
+      input.principal,
+      input.workspaceId,
+      agentId,
+      input.managerRoles,
+    );
+    if ("outcome" in right) return right;
+    const agent = await readAgent(tx, scoped, "KEY SHARE");
+    if (agent === null || agent.status === "archived") {
+      return { outcome: "not_found" };
+    }
+    if (agent.stoppedAt !== null) return { outcome: "already_stopped" };
+    const place = { workspaceId: input.workspaceId, agentId };
+    const now = await dbNow(tx);
+    const first = await stopAgentSessions(tx, place, {
+      now,
+      attempt,
+      skip: [],
+    });
+    await tx.execute(sql`
+      UPDATE agents SET status = 'paused',
+        emergency_stopped_at = clock_timestamp(),
+        emergency_stopped_by = ${right.userId}::uuid,
+        emergency_stop_reason = ${input.reason},
+        updated_at = clock_timestamp()
+      WHERE id = ${agentId}::uuid`);
+    const late = await stopAgentSessions(tx, place, {
+      now,
+      attempt,
+      skip: first.ids,
+    });
+    const stopped = {
+      sessions: first.sessions + late.sessions,
+      turns:
+        first.turns +
+        late.turns +
+        (await stopAgentConversationTurns(tx, place)),
+      posts: await cancelAgentPosts(tx, agentId),
+    };
+    const receiptId = await writeSucceededReceipt(tx, input.principal, {
+      operation: "emergency_stop_agent",
+      resource: { kind: "agent", id: agentId },
+      workspaceId: input.workspaceId,
+      result: { reason: input.reason, status_before: agent.status, stopped },
+    });
+    return { outcome: "stopped", receiptId, stopped };
+  });
+}
+
+/**
+ * Ends the stop: the agent is `active` again. What the stop paused stays
+ * paused, and what it cancelled stays cancelled.
+ */
+async function reenable(
+  db: Database,
+  input: StopInput,
+): Promise<ReenableAgentResult> {
+  if (!UUID.test(input.agentId)) return { outcome: "not_found" };
+  const agentId = input.agentId.toLowerCase();
+  return db.transaction(async (tx) => {
+    const right = await callerHoldsRight(
+      tx,
+      input.principal,
+      input.workspaceId,
+      agentId,
+      input.managerRoles,
+    );
+    if ("outcome" in right) return right;
+    const agent = await readAgent(tx, { ...input, agentId }, "NO KEY UPDATE");
+    if (agent === null || agent.status === "archived") {
+      return { outcome: "not_found" };
+    }
+    if (agent.stoppedAt === null) {
+      return { outcome: "reenabled", receiptId: null };
+    }
+    await tx.execute(sql`
+      UPDATE agents SET status = 'active',
+        emergency_stopped_at = NULL, emergency_stopped_by = NULL,
+        emergency_stop_reason = NULL, updated_at = clock_timestamp()
+      WHERE id = ${agentId}::uuid`);
+    const receiptId = await writeSucceededReceipt(tx, input.principal, {
+      operation: "reenable_agent",
+      resource: { kind: "agent", id: agentId },
+      workspaceId: input.workspaceId,
+      result: {
+        reason: input.reason,
+        emergency_stop_ended: {
+          stopped_at: agent.stoppedAt,
+          stopped_by_user_id: agent.stoppedBy,
+          reason: agent.reason,
+        },
+      },
+    });
+    return { outcome: "reenabled", receiptId };
+  });
+}
+
+export function createPostgresAgentEmergencyStopStore(
+  db: Database,
+): AgentEmergencyStopStore {
+  return {
+    stop: (input) => stop(db, input),
+    reenable: (input) => reenable(db, input),
+  };
+}

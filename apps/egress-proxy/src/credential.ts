@@ -466,6 +466,7 @@ export function startCredentialProxy(
     retryLater,
     undecidedReply,
     stalledReply,
+    upstreamFailed,
     crowded,
     unread,
     bodyRefused,
@@ -1036,11 +1037,7 @@ export function startCredentialProxy(
       if (signal.reason instanceof BodyStalledError) {
         return stalledReply(route.purpose, fields);
       }
-      logger.warn("Credential route upstream failed", {
-        ...fields,
-        error: messageOf(error),
-      });
-      return reply(502, "upstream connection failed", route.purpose);
+      return upstreamFailed(error, route.purpose, fields);
     }
     const firstHeaderMs = Math.round(performance.now() - sentAt);
     if (grant.providerLine !== undefined) {

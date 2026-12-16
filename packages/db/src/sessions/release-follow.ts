@@ -16,6 +16,8 @@ import { alias } from "drizzle-orm/pg-core";
 import {
   enqueueReleaseUnappliedNotices,
   lockUnboundRefs,
+  type SessionStarts,
+  sessionStartsNow,
 } from "../access-control/index.ts";
 import { dbNow } from "../db-clock.ts";
 import { createPostgresExtensionBundleStore } from "../extensions/index.ts";
@@ -36,6 +38,7 @@ import {
   sessionPinFromRelease,
 } from "./session-spec-pin.ts";
 import { queuedTurnLimitedOn } from "./turn-caller-limit.ts";
+import { sameWorkspaceMcpServers } from "./workspace-mcp-egress.ts";
 
 const held = alias(agentReleases, "held_release");
 
@@ -100,16 +103,15 @@ export type FollowHost = {
   skillCalling?: SkillCallingOf | undefined;
   /**
    * Nothing is followed unless the release moved: what gives up on a
-   * session this host cannot run, which a move of the skills alone leaves
-   * as it is.
+   * session this host cannot run, which a move of the skills or the starts
+   * alone leaves as it is.
    */
   releaseMovedOnly?: boolean;
 };
 
 /**
  * The pin a release that moved gives the session, with why it cannot be
- * applied in place of it. The turns in line were let in against the release
- * the session holds, so the active one is judged for them as well.
+ * applied in place of it.
  */
 async function releasePlaced(
   tx: Database,
@@ -127,12 +129,28 @@ async function releasePlaced(
     sessionId: session.id,
   });
   if (unbound.length > 0) return "credential_unbound";
-  // While the active one reaches what a requester in line may not, the
-  // session keeps the release those turns were let in for.
-  if (await queuedTurnLimitedOn(tx, session.id, active.id)) {
-    return "caller_limited";
-  }
   return placed;
+}
+
+/** `github_policy_start` but its revision: a save of the same settings moves nothing. */
+const githubStartApart = (start: unknown): string =>
+  canonicalJsonOfJson(
+    typeof start === "object" && start !== null
+      ? { ...start, revision: null }
+      : start,
+  );
+
+/** Whether the starts taken again give the session other servers or rights. */
+function startsMovedFrom(session: SessionRow, starts: SessionStarts): boolean {
+  return (
+    !sameWorkspaceMcpServers(
+      session.workspaceMcpStart,
+      starts.workspaceMcpStart,
+    ) ||
+    githubStartApart(session.githubPolicyStart) !==
+      githubStartApart(starts.githubPolicyStart) ||
+    session.callerLimitDigest !== starts.callerLimitDigest
+  );
 }
 
 /**
@@ -162,10 +180,14 @@ async function skillsOnActive(
 
 /**
  * At a turn boundary, pins the session to its agent's settings as they are
- * now when they are not the ones it holds: its agent's active release, and
- * the skills the agent gives a session on it. The turn about to start, and
- * every one after it, runs them. The caller holds the session's row lock,
- * and no attempt is running a turn of it.
+ * now when they are not the ones it holds: its agent's active release, the
+ * skills the agent gives a session on it, and what a session started now
+ * would take of its MCP servers, GitHub settings and caller limits
+ * (`sessionStartsNow`). The turn about to start, and every one after it,
+ * runs them; the turn that ran before ran what its claim gave it. A change
+ * that narrows reaches a running turn at its next call already: here it
+ * only leaves the lists. The caller holds the session's row lock, and no
+ * attempt is running a turn of it.
  *
  * Never a preview session, which tries one release, and never while the
  * turn first in line carries on a parked one: that is the later part of a
@@ -207,12 +229,7 @@ export async function followActiveRelease(
     .limit(1);
   if (active === undefined) return null;
   const releaseMoved = active.id !== session.agentReleaseId;
-  if (
-    !releaseMoved &&
-    (host.skillCalling === undefined || host.releaseMovedOnly === true)
-  ) {
-    return null;
-  }
+  if (!releaseMoved && host.releaseMovedOnly === true) return null;
   const [next] = await tx
     .select({ parked: turnContinuations.parkedTurnId })
     .from(turns)
@@ -222,7 +239,7 @@ export async function followActiveRelease(
     .limit(1);
   if (next !== undefined && next.parked !== null) return null;
 
-  // The pin stays while the release does: only the skills can move.
+  // The pin stays while the release does: only the skills and starts move.
   const placed = releaseMoved
     ? await releasePlaced(tx, session, active, host.runnable)
     : null;
@@ -240,9 +257,23 @@ export async function followActiveRelease(
     Array.isArray(skills) &&
     canonicalJsonOfJson(skills) !==
       canonicalJsonOfJson(pinnedExtensionsOf(session));
-  if (!releaseMoved && !skillsMoved && skills !== "skills_unresolved") {
-    // Its skills were put right back to the ones it holds: nothing holds the
-    // release it runs back any more.
+  const starts =
+    typeof placed === "string"
+      ? null
+      : await sessionStartsNow(tx, session, active.id);
+  const startsMoved =
+    typeof starts === "object" &&
+    starts !== null &&
+    startsMovedFrom(session, starts);
+  if (
+    !releaseMoved &&
+    !skillsMoved &&
+    !startsMoved &&
+    skills !== "skills_unresolved" &&
+    starts !== "caller_limited"
+  ) {
+    // What held it back was put right back to what it holds: nothing holds
+    // the release it runs back any more.
     if (session.releaseUnappliedId === active.id) {
       await tx
         .update(sessions)
@@ -251,7 +282,30 @@ export async function followActiveRelease(
     }
     return null;
   }
-  const judged = typeof placed === "string" ? placed : skills;
+  const taken = typeof starts === "object" && starts !== null ? starts : null;
+  let judged = typeof placed === "string" ? placed : skills;
+  if (starts === "caller_limited" && typeof judged !== "string") {
+    judged = starts;
+  }
+  // The turns in line were let in against what the session holds: while
+  // what it would hold reaches what a requester in line may not, it keeps
+  // what those turns were let in for.
+  if (
+    typeof judged !== "string" &&
+    (releaseMoved || startsMoved) &&
+    (await queuedTurnLimitedOn(tx, session.id, {
+      agentReleaseId: active.id,
+      ...(taken === null
+        ? {}
+        : {
+            workspaceMcpStart: taken.workspaceMcpStart,
+            githubPolicyStart: taken.githubPolicyStart,
+            callerLimit: taken.callerLimit,
+          }),
+    }))
+  ) {
+    judged = "caller_limited";
+  }
   if (typeof judged === "string") {
     // Once for the release: a boundary that meets it again, for this reason
     // or another, writes nothing and tells no one.
@@ -269,8 +323,8 @@ export async function followActiveRelease(
     return null;
   }
   // The release, the four spec columns and the model in one statement
-  // (`sessions_pin_required`), with the skills and the config the session
-  // ran until now kept for the checkpoints made under it.
+  // (`sessions_pin_required`), with the skills, the starts and the config
+  // the session ran until now kept for the checkpoints made under it.
   const [moved] = await tx
     .update(sessions)
     .set({
@@ -278,6 +332,14 @@ export async function followActiveRelease(
         ? {}
         : { agentReleaseId: active.id, model: placed.model, ...placed.pin }),
       ...(judged === undefined ? {} : { extensions: judged }),
+      ...(taken === null
+        ? {}
+        : {
+            workspaceMcpStart: taken.workspaceMcpStart,
+            githubPolicyStart: taken.githubPolicyStart,
+            callerLimit: taken.callerLimit,
+            callerLimitDigest: taken.callerLimitDigest,
+          }),
       legacyRuntimeConfigs: await earlierConfigs(tx, session.id),
       releaseUnappliedId: null,
       releaseUnappliedReason: null,

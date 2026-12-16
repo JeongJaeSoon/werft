@@ -745,6 +745,19 @@ describe("a transcript batch the store lost, as the assembled worker tells its h
   test.each([
     ["answered 500", { $metadata: { httpStatusCode: 500 } }, false],
     ["answered 503", { $metadata: { httpStatusCode: 503 } }, false],
+    [
+      "answered 502 itself",
+      { $metadata: { httpStatusCode: 502 }, $response: { headers: {} } },
+      false,
+    ],
+    [
+      "was never reached, as the route's marked 502 says,",
+      {
+        $metadata: { httpStatusCode: 502 },
+        $response: { headers: { "x-werft-upstream-unreached": "1" } },
+      },
+      true,
+    ],
     ["gave no answer in time", { name: "TimeoutError", $metadata: {} }, true],
   ] as const)(
     "a store that %s is storage_unavailable only when it gave no answer; a failure it answered is a mirror error",

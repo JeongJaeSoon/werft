@@ -3,6 +3,7 @@ import { createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
 import {
   failedBeforeRequest,
+  unanswered,
   upstreamExchange,
   wroteNothing,
 } from "./upstream-http.ts";
@@ -429,5 +430,42 @@ describe("what is asked once the connection stands", () => {
     expect(wroteNothing(failure)).toBe(true);
     expect(up.bytes()).toBe(0);
     expect(read).toBe(0);
+  });
+});
+
+describe("unanswered", () => {
+  const withCode = (code: string) =>
+    Object.assign(new Error(`write ${code}`), { code });
+
+  // EPIPE is what Node raises when the upstream closes while the request body
+  // is still being written; Bun reports that as ECONNRESET, so no socket test
+  // here can make it.
+  test("a connection that failed or was cut before any response head has no answer", () => {
+    for (const code of [
+      "ECONNREFUSED",
+      "ENOTFOUND",
+      "EAI_AGAIN",
+      "ETIMEDOUT",
+      "EHOSTUNREACH",
+      "ENETUNREACH",
+      "ECONNRESET",
+      "EPIPE",
+    ]) {
+      expect([code, unanswered(withCode(code))]).toEqual([code, true]);
+    }
+  });
+
+  test("the exchange's deadline before a head has no answer", () => {
+    const late = Object.assign(new Error("late"), { name: "TimeoutError" });
+    expect(unanswered(late)).toBe(true);
+  });
+
+  test("anything else is not taken for no answer", () => {
+    expect([
+      unanswered(new Error("upstream sent a malformed response")),
+      unanswered(withCode("EACCES")),
+      unanswered("ECONNRESET"),
+      unanswered(null),
+    ]).toEqual([false, false, false, false]);
   });
 });

@@ -767,14 +767,15 @@ export function pushDecisionOf(policy: {
 }
 
 /**
- * The agent's settings as a session read them when it started
- * (`sessions.github_policy_start`). The envelope is not strict so a later
+ * The agent's settings as a session read them when it started, or at the
+ * turn boundary that last read them again (`sessions.github_policy_start`).
+ * The envelope is not strict so a later
  * image may add a field; `settings` is but for its `features`
  * (`storedAgentGitHubSettingsSchema`), so a list this image cannot read
  * closes the session instead of being guessed at.
  */
 export const githubPolicyStartSchema = z.object({
-  /** `agents.github_enabled` at start: off then stays off for the session. */
+  /** `agents.github_enabled` at start: off then stays off until the next turn. */
   enabled: z.boolean(),
   /** `agent_github_settings.revision` the snapshot was taken from. */
   revision: z.number().int(),
