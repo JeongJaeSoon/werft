@@ -1,6 +1,6 @@
 {
-  "id": "20b0b3c2-efff-48ea-9f2b-ea2fd22bc3dc",
-  "prevId": "1d529c85-2e8d-45a5-abf1-123c1979a381",
+  "id": "0f6a6082-0df6-41d4-92be-46286450500d",
+  "prevId": "20b0b3c2-efff-48ea-9f2b-ea2fd22bc3dc",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -18080,6 +18080,12 @@
         "source_deleted_at": {
           "name": "source_deleted_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "admin_stop": {
+          "name": "admin_stop",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },

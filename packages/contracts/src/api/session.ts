@@ -648,6 +648,15 @@ export const sessionSummarySchema = z.object({
     description:
       "True when the session's last turn was cut off partway: its worker lost the session (`terminal_reason: worker_ownership_lost`), went away with no stop asked of it (`worker_gone`) or could not reach the object store (`storage_unavailable`), or an admin emergency-stopped the agent in its Slack channel (`emergency_stopped`). No turn follows it yet, the platform's own run of it again included. The session goes on from its last checkpoint with its next input or `POST /v1/sessions/{id}/turns/{turn_id}/continue`. The console shows an `idle` session with this set as cut off. False otherwise, and from a server older than the field.",
   }),
+  admin_termination: z
+    .object({ at: timestampSchema, reason: z.string().min(1) })
+    .strict()
+    .nullable()
+    .optional()
+    .meta({
+      description:
+        "When an admin stopped the session through `POST /v1/admin/sessions/{id}/terminate`, and the `justification` they gave (the stop's reason, which its `status` event already carries); not who. Such a session is not resumed and takes no `start_fresh` (403 FORBIDDEN, `details.reason_code` `admin_terminated`): its requester goes on in a new session. Null otherwise, and for a session an admin stopped before the field. Absent from a server older than the field.",
+    }),
   parent_conversation_id: conversationIdSchema.nullable().optional().meta({
     description:
       "The conversation whose turn opened the session as a task, or null. Absent from a server older than the field.",

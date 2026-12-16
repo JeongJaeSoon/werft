@@ -50,9 +50,11 @@ import {
 import { LoadFailure } from "../components/load-failure.tsx";
 import { NoApproverAdminsLink } from "../components/no-approver-admins-link.tsx";
 import { PrivateChannelsPending } from "../components/private-channels-pending.tsx";
+import { reasonCode } from "../components/refusal.ts";
 import { SEARCH_MAX, useSearchTerm } from "../components/search-term.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
+import { AdminStopNotice } from "./session-admin-stop.tsx";
 import { useAgentStopOnSession } from "./session-agent-stop.tsx";
 import { SessionGitHubWork } from "./session-github-work.tsx";
 import { SessionOutputsPanel } from "./session-outputs.tsx";
@@ -693,6 +695,7 @@ export function SessionDetailScreen() {
         notice={(session) => (
           <>
             {agentStop.notice}
+            {session ? <AdminStopNotice session={session} /> : null}
             {session ? <SessionTaskClosing session={session} /> : null}
             {session ? <SessionWorkspaceRetention session={session} /> : null}
             <SessionTakeover
@@ -709,7 +712,11 @@ export function SessionDetailScreen() {
           ) : null
         }
         unavailable={{ ...agentStop.unavailable, ...unavailable }}
-        refusal={(error) => t(errorKey(error.code))}
+        refusal={(error) =>
+          reasonCode(error) === "admin_terminated"
+            ? t("session.adminStop.refused")
+            : t(errorKey(error.code))
+        }
       />
     </div>
   );

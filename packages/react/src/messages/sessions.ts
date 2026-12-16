@@ -312,6 +312,8 @@ export const sessionsKo = {
     "Enter로 보내고 Shift+Enter로 줄을 바꿉니다. 세션이 답을 기다리며 일시 정지했습니다. 요청에 답하면 그 답을 먼저 반영한 뒤 이 메시지를 처리합니다.",
   "session.composer.queued": "기다리는 메시지",
   "session.composer.inactive": "진행 중인 세션만 메시지를 받습니다.",
+  "session.composer.adminStopped":
+    "관리자가 종료한 세션이라 재개할 수 없습니다. 이어서 하려면 이 에이전트로 새 세션을 여세요.",
   "session.composer.sent": "메시지를 보냈습니다.",
 
   "session.command.refused": "요청이 거절되었습니다.",
@@ -802,6 +804,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "Enter sends; Shift+Enter starts a new line. The session is paused while it waits for an answer. Once the request is answered, the answer is applied first and then this message runs.",
   "session.composer.queued": "Waiting messages",
   "session.composer.inactive": "Only an active session takes messages.",
+  "session.composer.adminStopped":
+    "An admin stopped this session, so it cannot be resumed. To go on, start a new session with this agent.",
   "session.composer.sent": "Message sent.",
 
   "session.command.refused": "The request was refused.",
@@ -1290,6 +1294,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.composer.queued": "待機中のメッセージ",
   "session.composer.inactive":
     "メッセージを受け付けるのは進行中のセッションのみです。",
+  "session.composer.adminStopped":
+    "管理者が終了したセッションのため、再開できません。続けるには、このエージェントで新しいセッションを開いてください。",
   "session.composer.sent": "メッセージを送信しました。",
 
   "session.command.refused": "リクエストは拒否されました。",
