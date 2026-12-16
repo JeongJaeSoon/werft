@@ -204,6 +204,7 @@ describe("pending-request routes", () => {
     const cases: Array<[AnswerRequestResult, number, ApiErrorCode]> = [
       [{ outcome: "expired" }, 409, "REQUEST_EXPIRED"],
       [{ outcome: "stale" }, 409, "REQUEST_STALE"],
+      [{ outcome: "emergency_stopped" }, 409, "REQUEST_EXPIRED"],
       [{ outcome: "conflict" }, 409, "IDEMPOTENCY_CONFLICT"],
       [{ outcome: "not_found" }, 404, "NOT_FOUND"],
       [
@@ -238,6 +239,9 @@ describe("pending-request routes", () => {
         reasonCode: "answer_too_long",
       }),
     ).toEqual({ reason_code: "answer_too_long" });
+    expect(await detailsOf({ outcome: "emergency_stopped" })).toEqual({
+      reason_code: "agent_emergency_stopped",
+    });
     expect(
       await detailsOf({
         outcome: "invalid",

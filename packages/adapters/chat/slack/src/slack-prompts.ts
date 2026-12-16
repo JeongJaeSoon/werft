@@ -12,7 +12,11 @@ import {
   slackCutOffWords,
   type UserLocale,
 } from "@werft-ai/contracts";
-import type { SurfacePromptCard, ToolSummaryContext } from "@werft-ai/platform";
+import {
+  REQUEST_CANCELLED_BY_AGENT_STOP,
+  type SurfacePromptCard,
+  type ToolSummaryContext,
+} from "@werft-ai/platform";
 import type { SlackTextGuard } from "./slack-outbox-render.ts";
 import { isSafeLink } from "./slack-presentation.ts";
 import { summarizeToolRequest } from "./slack-prompt-summary.ts";
@@ -49,12 +53,14 @@ export type SlackPromptResult =
   | "approved"
   | "rejected"
   | "expired"
-  | "closed";
+  | "closed"
+  /** An emergency stop of the agent cancelled it. */
+  | "stopped";
 
 /** A result a person chose, as opposed to one the request ran out to. */
 export type SlackDecidedResult = Exclude<
   SlackPromptResult,
-  "expired" | "closed"
+  "expired" | "closed" | "stopped"
 >;
 
 /** Where a request was settled, when the caller knows. */
@@ -176,6 +182,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       rejected: "push 거절됨",
       expired: "만료됨",
       closed: "더 이상 답할 수 없어요",
+      stopped: "에이전트가 긴급 정지되어 취소됨",
     },
     settledOnWeb: {
       allowed: "웹에서 허용됨",
@@ -201,6 +208,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       rejected: "이미 거절된 push 요청이에요",
       expired: "만료된 요청이에요",
       closed: "만료됐거나 더 이상 답할 수 없는 요청이에요",
+      stopped: "에이전트가 긴급 정지되어 취소된 요청이에요",
     },
   },
   ja: {
@@ -254,6 +262,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       rejected: "push却下済み",
       expired: "期限切れ",
       closed: "もう回答できません",
+      stopped: "エージェントが緊急停止されたため取り消し",
     },
     settledOnWeb: {
       allowed: "Webで許可済み",
@@ -279,6 +288,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       rejected: "すでに却下されたpushリクエストです",
       expired: "期限切れのリクエストです",
       closed: "期限切れか、もう回答できないリクエストです",
+      stopped: "エージェントが緊急停止されたため取り消されたリクエストです",
     },
   },
   en: {
@@ -332,6 +342,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       rejected: "Push rejected",
       expired: "Expired",
       closed: "Can no longer be answered",
+      stopped: "Cancelled: the agent was emergency-stopped",
     },
     settledOnWeb: {
       allowed: "Allowed on the web",
@@ -357,6 +368,8 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       rejected: "This push request was already rejected",
       expired: "This request has expired",
       closed: "This request expired or can no longer be answered",
+      stopped:
+        "This request was cancelled when the agent was emergency-stopped",
     },
   },
 };
@@ -1133,6 +1146,7 @@ const SETTLED_MARK: Record<SlackPromptResult, string> = {
   rejected: ":no_entry_sign:",
   expired: ":hourglass:",
   closed: ":white_circle:",
+  stopped: ":octagonal_sign:",
 };
 
 /** How a request ended, or null while a person can still settle it. */
@@ -1145,6 +1159,9 @@ export function slackSettledResult(
   }
   if (display.state === "open") return null;
   if (display.state === "closed") {
+    if (display.closedReason === REQUEST_CANCELLED_BY_AGENT_STOP) {
+      return "stopped";
+    }
     return display.closedReason === "expired" ? "expired" : "closed";
   }
   if (display.kind === "question") return "answered";
@@ -1231,7 +1248,8 @@ function settledCard(
   const result = slackSettledResult(card.display);
   if (result === null) return null;
   const copy = SLACK_PROMPT_MESSAGES[card.locale];
-  const decided = result !== "expired" && result !== "closed";
+  const decided =
+    result !== "expired" && result !== "closed" && result !== "stopped";
   // A decision whose path was not recorded reads as Slack's, unnamed.
   const via: SlackDecisionPath = card.decidedVia ?? "slack";
   const decider =

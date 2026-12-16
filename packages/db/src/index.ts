@@ -51,7 +51,10 @@ import {
 } from "./surface/approval-wait-notices.ts";
 import { slackSessionStopParticipation } from "./surface/channel-stop.ts";
 import { linkedOutsidePublicChannel } from "./surface/closed-slack-place.ts";
-import { emergencyStopBindingOf } from "./surface/emergency-stop-hold.ts";
+import {
+  emergencyStopBindingOf,
+  emergencyStopHolds,
+} from "./surface/emergency-stop-hold.ts";
 import { slackSessionCleanupNotices } from "./surface/session-cleanup-notice.ts";
 import { slackSessionCloseParticipation } from "./surface/session-close-participation.ts";
 import { slackSessionInputParticipation } from "./surface/session-input-participation.ts";
@@ -331,8 +334,9 @@ export const providerExchangeStores = (
 
 /**
  * The session reads: a deleted source withholds what it gave, a task's
- * detail counts its threads' activity, and a session's detail names the
- * binding whose emergency stop holds its channel.
+ * detail counts its threads' activity, and a session's detail says whether
+ * an emergency stop holds it and names the binding whose stop holds its
+ * channel.
  */
 export const createPostgresSessionReader = (
   db: Database,
@@ -348,15 +352,17 @@ export const createPostgresSessionReader = (
     ...reader,
     async getSession(ownerId, sessionId, viewer) {
       const session = await reader.getSession(ownerId, sessionId, viewer);
-      return (
-        session && {
-          ...session,
-          emergency_stop_binding_id: await emergencyStopBindingOf(
-            db,
-            session.id,
-          ),
-        }
-      );
+      if (!session) return session;
+      // A stop refuses start_fresh whatever the session's state says.
+      const held = await emergencyStopHolds(db, session.id);
+      return {
+        ...session,
+        emergency_stop_binding_id: await emergencyStopBindingOf(db, session.id),
+        emergency_stopped: held,
+        ...(held && session.start_fresh_available !== undefined
+          ? { start_fresh_available: false }
+          : {}),
+      };
     },
   };
 };

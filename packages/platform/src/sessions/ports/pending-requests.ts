@@ -24,6 +24,13 @@ import type {
 } from "../../workers/ports/worker-unit-of-work.ts";
 import type { ApprovalPlace, RequestPlace } from "./session-share-store.ts";
 
+/**
+ * Why a request an emergency stop of its agent cancelled closed: kept as the
+ * row's settled reason and named in the receipt of each cancel.
+ */
+export const REQUEST_CANCELLED_BY_AGENT_STOP =
+  "agent_emergency_stopped" as const;
+
 export type AnswerRequestInput = {
   principal: Principal;
   sessionId: string;
@@ -49,6 +56,9 @@ export type AnswerRequestResult =
   // The attempt that asked no longer owns the session, so its callback is
   // gone even if the row is still open.
   | { outcome: "stale" }
+  // An emergency stop of its agent cancelled it: no answer is ever taken,
+  // the agent turned on again or not.
+  | { outcome: "emergency_stopped" }
   // The answer names something the request never offered.
   | {
       outcome: "invalid";
@@ -120,7 +130,12 @@ export type PendingRequestDisplay = (
   remember?: "session" | null;
   decidedByUserId: string | null;
   /** Why a request no one answered closed. */
-  closedReason: "expired" | "session_closed" | "stale" | null;
+  closedReason:
+    | "expired"
+    | "session_closed"
+    | "stale"
+    | typeof REQUEST_CANCELLED_BY_AGENT_STOP
+    | null;
   createdAt: string;
   expiresAt: string;
 };
