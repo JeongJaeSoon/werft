@@ -47,7 +47,7 @@ clone・push・PR でインストールトークンの発行に失敗すると�
 | `404` | 対象リポジトリがその App インストールに含まれているか |
 | `422` | リポジトリ名の形式 |
 
-API コンテナから `api.github.com:443`、egress プロキシから `github.com:443`（`EGRESS_CREDENTIAL_ALLOWLIST`）への通信を許可する。`github.com` は forward 一覧（`EGRESS_ALLOWLIST`）に入れない。
+API コンテナから `api.github.com:443`、egress プロキシから `github.com:443`（`EGRESS_CREDENTIAL_ALLOWLIST`）への通信を許可する。`github.com` はワークスペースの[許可するアドレス](/agents/network-access)に入れない。
 
 ### GitHub Enterprise Server
 

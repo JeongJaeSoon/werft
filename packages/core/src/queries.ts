@@ -765,6 +765,26 @@ export function apiKeysQuery(client: ApiClient) {
   });
 }
 
+/**
+ * Matches every read under "sessions" (each list, tab and page chain, and
+ * each session's detail), for a caller that picks the lists out by the data
+ * they hold.
+ */
+export function sessionListsFilter(client: ApiClient) {
+  return { queryKey: queryKeysOf(client).sessions } as const;
+}
+
+/** The status a session list's key filters on (`waitingSessions`: needs_input). */
+export function sessionListStatusOf(query: {
+  queryKey: readonly unknown[];
+}): string | undefined {
+  for (const part of query.queryKey) {
+    const status = (part as { status?: unknown } | null)?.status;
+    if (typeof status === "string") return status;
+  }
+  return undefined;
+}
+
 export function sessionsQuery(client: ApiClient) {
   return infiniteQueryOptions({
     queryKey: queryKeysOf(client).sessions,

@@ -87,7 +87,11 @@ function routineView(routine: RoutineRecord, readable: boolean): Routine {
     run_token_max: routine.runTokenMax,
     state: routine.state,
     paused_reason: routine.pausedReason,
-    next_run_at: routine.nextRunAt === null ? null : iso(routine.nextRunAt),
+    // A paused routine keeps its next time for resuming, but will not run then.
+    next_run_at:
+      routine.state === "paused" || routine.nextRunAt === null
+        ? null
+        : iso(routine.nextRunAt),
     consecutive_misses: routine.consecutiveMisses,
     created_by_user_id: routine.createdByUserId,
     created_at: iso(routine.createdAt),

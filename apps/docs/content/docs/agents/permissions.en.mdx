@@ -56,7 +56,7 @@ In `auto` mode, a model classifier judges each call instead of a person, with no
 
 - **Same deny list as `default`**: Matching calls are refused immediately without reaching the classifier or a person.
 - **Workspace file edits skip the classifier**: File writes and edits inside the workspace (`acceptEdits` scope) run directly. Only `gh` remains pre-allowed for shell commands; routine commands like `git status`, `bun test`, `sed -i`, and `mkdir` go to the classifier.
-- **Sensitive file-write paths and engine asks go to a person**: Writes under `.git`, `.claude`, `.mcp.json`, `.aws`, `.env.*`, `credentials`, and paths outside the workspace go straight to a person as permission requests.
+- **Sensitive file-write paths and engine asks go to a person**: Writes under `.git`, `.claude`, `.mcp.json`, `.aws`, `.env.*`, `credentials`, and paths outside the workspace go straight to a person as permission requests when written with the Write and Edit tools. Writes made with shell commands go to the classifier.
 - **Blocked, unjudged, or repeated blocks**: Calls the classifier blocks or cannot judge (including a third consecutive blocked call) go to a person with the classifier's reason. Allowing runs the call once in that turn; denying or letting it expire returns a refusal to the model (retries of the same call in that turn are refused without asking). These requests have no "Allow for session", and the session is not paused while waiting.
 - **Built-in GitHub tools exception**: Push, PR writes, and repository reads skip the classifier and are decided by the server (push policy, release tool list, session grant). Review submissions and workflow tools still go through the classifier.
 

@@ -1,4 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { ConsoleSessionChange } from "@werft-ai/contracts";
@@ -102,6 +109,9 @@ describe("the fleet reads the sessions the list shows", () => {
 
   beforeAll(async () => {
     client = await migratedPGlite();
+    // The cost window starts at UTC midnight; a real clock crossing it between
+    // the fixtures and a read moves the window under the test.
+    setSystemTime(new Date("2030-06-15T23:59:59.900Z"));
     db = drizzle(client, { schema }) as unknown as Database;
     await db
       .insert(workspaces)
@@ -244,7 +254,10 @@ describe("the fleet reads the sessions the list shows", () => {
       await openRequest(id);
   }, 60_000);
 
-  afterAll(() => client.close());
+  afterAll(async () => {
+    setSystemTime();
+    await client.close();
+  });
 
   const fleet = () => createPostgresSessionFleet(db);
   const requested = async (viewer: SessionViewer, agentIds?: string[]) =>

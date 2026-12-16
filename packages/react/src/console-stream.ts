@@ -2,7 +2,13 @@ import type { Query, QueryClient } from "@tanstack/react-query";
 import { useQueryClient } from "@tanstack/react-query";
 import { type ApiClient, subscribeConsoleEvents } from "@werft-ai/client";
 import type { ConsoleSessionChange } from "@werft-ai/contracts";
-import { queryKeysOf } from "@werft-ai/core";
+import {
+  answerablePendingRequestsQuery,
+  pendingRequestsQuery,
+  sessionListStatusOf,
+  sessionListsFilter,
+  sessionQuery,
+} from "@werft-ai/core";
 import { useEffect, useState } from "react";
 import { useWerft } from "./provider.tsx";
 
@@ -29,15 +35,6 @@ const isPages = (data: unknown): data is Pages =>
   Array.isArray((data as Pages | undefined)?.pages) &&
   (data as Pages).pages.every(isPage);
 
-// The status a list's key filters on (`waitingSessions`: needs_input).
-const statusFilterOf = (query: Query) => {
-  for (const part of query.queryKey) {
-    const status = (part as { status?: unknown } | null)?.status;
-    if (typeof status === "string") return status;
-  }
-  return undefined;
-};
-
 const isSessionList = (query: Query) =>
   isPage(query.state.data) || isPages(query.state.data);
 
@@ -53,7 +50,6 @@ export function applyConsoleChanges(
   client: ApiClient,
   changes: readonly ConsoleSessionChange[],
 ): void {
-  const keys = queryKeysOf(client);
   const byId = new Map(changes.map((change) => [change.session_id, change]));
   const page = (data: Page, filter: string | undefined): Page => {
     const items = data.items.flatMap((item) => {
@@ -68,13 +64,13 @@ export function applyConsoleChanges(
   };
   for (const query of queryClient
     .getQueryCache()
-    .findAll({ queryKey: keys.sessions })) {
+    .findAll(sessionListsFilter(client))) {
     const data = query.state.data;
-    const filter = statusFilterOf(query);
+    const filter = sessionListStatusOf(query);
     if (isPage(data)) {
-      queryClient.setQueryData(query.queryKey, page(data, filter));
+      query.setData(page(data, filter));
     } else if (isPages(data)) {
-      queryClient.setQueryData(query.queryKey, {
+      query.setData({
         ...data,
         pages: data.pages.map((each) => page(each, filter)),
       });
@@ -82,20 +78,21 @@ export function applyConsoleChanges(
   }
   for (const change of changes) {
     const open = new Set(change.open_request_ids);
-    queryClient.setQueryData<Listed>(keys.session(change.session_id), (d) =>
-      d === undefined ? d : { ...d, status: change.status },
+    queryClient.setQueriesData<Listed>(
+      { ...sessionQuery(client, change.session_id), exact: true },
+      (d) => (d === undefined ? d : { ...d, status: change.status }),
     );
-    queryClient.setQueryData<{ items: Request[] }>(
-      keys.pendingRequests(change.session_id),
+    queryClient.setQueriesData<{ items: Request[] }>(
+      pendingRequestsQuery(client, change.session_id),
       (d) =>
         d === undefined
           ? d
           : { ...d, items: d.items.filter((r) => open.has(r.request_id)) },
     );
   }
-  queryClient.setQueryData<{
+  queryClient.setQueriesData<{
     items: { session_id: string; request: Request }[];
-  }>(keys.answerablePendingRequests, (d) =>
+  }>(answerablePendingRequestsQuery(client), (d) =>
     d === undefined
       ? d
       : {
@@ -117,20 +114,17 @@ export function readConsoleAgain(
   client: ApiClient,
   sessionIds: Iterable<string>,
 ): void {
-  const keys = queryKeysOf(client);
   void queryClient.invalidateQueries({
-    queryKey: keys.sessions,
+    ...sessionListsFilter(client),
     predicate: isSessionList,
   });
-  void queryClient.invalidateQueries({
-    queryKey: keys.answerablePendingRequests,
-  });
+  void queryClient.invalidateQueries(answerablePendingRequestsQuery(client));
   for (const id of sessionIds) {
     void queryClient.invalidateQueries({
-      queryKey: keys.session(id),
+      ...sessionQuery(client, id),
       exact: true,
     });
-    void queryClient.invalidateQueries({ queryKey: keys.pendingRequests(id) });
+    void queryClient.invalidateQueries(pendingRequestsQuery(client, id));
   }
 }
 

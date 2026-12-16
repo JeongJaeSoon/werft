@@ -50,15 +50,16 @@ export function positiveNumberSetting(
 }
 
 /**
- * Loop timers, waits and batch sizes that are code values now, and the
- * conversation turn dispatch switch the API no longer reads. Several hold
- * only in relation to one another, which tests check; an installation that
- * still sets one is told it is ignored and runs on.
+ * Loop timers, waits, the worker lease and batch sizes that are code values
+ * now, and the conversation turn dispatch switch the API no longer reads.
+ * Several hold only in relation to one another, which tests check; an
+ * installation that still sets one is told it is ignored and runs on.
  */
 export const REMOVED_TIMER_SETTINGS = [
   "CONVERSATION_TURN_DISPATCH",
   "EXECUTION_DOCKER_REQUEST_TIMEOUT_SEC",
   "EXECUTION_DOCKER_STOP_TIMEOUT_SEC",
+  "HEARTBEAT_TTL_SEC",
   "RECONCILER_BATCH_SIZE",
   "RECONCILER_HEALTH_STALE_SEC",
   "RECONCILER_INTERVAL_SEC",

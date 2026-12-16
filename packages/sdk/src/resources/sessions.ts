@@ -128,7 +128,7 @@ export interface Sessions {
       pushRequestId: PushRequestId,
       options?: RequestOptions,
     ): Promise<PushRequest>;
-    /** No Idempotency-Key in the API: retried on a retryable answer, never after a lost one. */
+    /** No Idempotency-Key in the API: sent once, never retried. */
     openPullRequest(
       id: SessionId,
       pushRequestId: PushRequestId,
