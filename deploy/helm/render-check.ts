@@ -4751,6 +4751,24 @@ function checkAvailability(): string[] {
   if (JSON.stringify(budgets) !== "[1,1]") {
     fail(`the disruption budgets allow ${JSON.stringify(budgets)}`);
   }
+  // Distinct values, so a budget that ignores its own value or reads the
+  // other component's shows.
+  const raised = render([
+    ...on("api.podDisruptionBudget", "egressProxy.podDisruptionBudget"),
+    "--set",
+    "api.podDisruptionBudget.maxUnavailable=2",
+    "--set",
+    "egressProxy.podDisruptionBudget.maxUnavailable=3",
+  ])
+    .filter((m) => m.kind === "PodDisruptionBudget")
+    .map((m) => [
+      m.spec.selector.matchLabels["app.kubernetes.io/component"],
+      m.spec.maxUnavailable,
+    ])
+    .sort();
+  if (JSON.stringify(raised) !== '[["api",2],["egress-proxy",3]]') {
+    fail(`raised, the disruption budgets allow ${JSON.stringify(raised)}`);
+  }
   // Beside the worker's budget, each selects its own component only.
   const beside = render([
     ...on(...OPTIONS.map(([option]) => option)),
