@@ -86,11 +86,10 @@ spec:
             # private ones. Handed one release more for that.
             - name: EGRESS_PRIVATE_ALLOWLIST
               value: {{ .Values.config.egress.privateAllowlist | default "" | quote }}
-            # The same credential lists the proxy enforces.
-            - name: EGRESS_CREDENTIAL_ALLOWLIST
-              value: {{ .Values.config.egress.credentialAllowlist | quote }}
+            # Read only as the API starts, to keep what it names as private;
+            # handed one release more for that.
             - name: EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST
-              value: {{ .Values.config.egress.credentialPrivateAllowlist | quote }}
+              value: {{ .Values.config.egress.credentialPrivateAllowlist | default "" | quote }}
             - name: EGRESS_PRIVATE_DENY_HOSTS
               value: {{ include "ap.privateDenyHosts" . | quote }}
             # The chart's own Services, always held off a private upstream;

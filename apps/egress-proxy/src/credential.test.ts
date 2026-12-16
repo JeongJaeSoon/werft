@@ -39,6 +39,8 @@ import {
 } from "./credential.ts";
 import { UPSTREAM_UNREACHED_HEADER } from "./credential-constants.ts";
 import { createProxyLogger } from "./logger.ts";
+import { listenerOptions } from "./main.ts";
+import { connectionsWithin } from "./open-files.ts";
 import { classifyAddress, type EgressPolicy } from "./policy.ts";
 import { decidedWithin } from "./provider-line-hold.ts";
 
@@ -3008,6 +3010,36 @@ describe("startCredentialProxy", () => {
       expect(auth.asked).toHaveLength(1);
       expect(up.seen).toEqual([]);
     });
+
+    test("an object store whose address the installation has not judged yet is a 503 to send again that names it, never a refusal", async () => {
+      const up = upstream(() => new Response("ok"));
+      const auth = authorizer(() =>
+        Response.json(
+          {
+            code: "BACKEND_UNAVAILABLE",
+            message: "The object store's address is not judged yet",
+            retryable: true,
+            details: { reason_code: "object_store_unjudged" },
+          },
+          { status: 503 },
+        ),
+      );
+      const server = proxy(auth.url, up.port, { undecidedHold: quick });
+      const response = await fetch(
+        `http://127.0.0.1:${server.port}/object-store/bucket/key`,
+        {
+          headers: {
+            authorization: `AWS4-HMAC-SHA256 Credential=${WORKER_TOKEN}/20261008/auto/s3/aws4_request, SignedHeaders=host, Signature=0`,
+          },
+        },
+      );
+      expect(response.status).toBe(503);
+      expect(response.headers.get("retry-after")).toBe("1");
+      expect(await response.text()).toContain(
+        "<Code>ServiceUnavailable</Code><Message>object_store_unjudged: the installation has not judged the object store's address yet, so the call was not sent; retry in a few seconds</Message>",
+      );
+      expect(up.seen).toEqual([]);
+    });
   });
 
   describe("an authorizer that cannot be reached or fails is an outage, not a refusal", () => {
@@ -5764,29 +5796,21 @@ describe("startCredentialProxy", () => {
     expect(up.seen).toEqual([]);
   });
 
-  test("an upstream on EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST that resolves to metadata gets no login", async () => {
+  test("an upstream a private policy names that resolves to metadata gets no login", async () => {
     const up = upstream(() => Response.json({ id: "msg_1" }));
     const auth = authorizer(
       granting(`http://upstream.test:${up.port}`, [
         ["x-api-key", PROVIDER_KEY],
       ]),
     );
-    // The policy the proxy builds from its environment today.
-    const { credential } = egressProxyConfigFromEnv({
-      WORKER_GATEWAY_URL: "http://api:3200",
-      EGRESS_AUTHORIZER_URL: "http://api:3100",
-      EGRESS_AUTHORIZER_TOKEN: "a".repeat(32),
-      EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST: `upstream.test:${up.port}`,
-    });
-    if (credential === null) throw new Error("no credential config");
     for (const address of [
       "100.100.100.200",
       "fd00:ec2::254",
       "::ffff:100.100.100.200",
       "64:ff9b::a9fe:a9fe",
     ]) {
+      // The helper's policy names upstream.test:<port> as private.
       const server = proxy(auth.url, up.port, {
-        policy: { allow: [], allowPrivate: credential.allowPrivate },
         resolve: async () => [address],
       });
       expect((await messages(server.port)).status, address).toBe(403);
@@ -6782,6 +6806,53 @@ describe("startCredentialProxy", () => {
           "/bucket/key",
         ]);
       });
+
+      // Lists left over from an older release name the upstream; the route
+      // policy the proxy builds from that environment is still empty, so the
+      // grant's mark, from the setting, alone opens it.
+      test.skipIf(lan === undefined)(
+        "with both credential lists left set, a private mark opens the upstream and the same grant with no mark is refused",
+        async () => {
+          const up = inside(() => new Response("reached"));
+          const listed = `${INSIDE}:${up.port}`;
+          const config = egressProxyConfigFromEnv({
+            WORKER_GATEWAY_URL: "http://api:3200",
+            EGRESS_AUTHORIZER_URL: "http://api:3100",
+            EGRESS_AUTHORIZER_TOKEN: "a".repeat(32),
+            EGRESS_CREDENTIAL_ALLOWLIST: listed,
+            EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST: listed,
+          });
+          const routePolicy = listenerOptions(config, {
+            logger: createProxyLogger("error"),
+            connections: connectionsWithin(1024, null),
+            queueRoomMib: 64,
+            rooms: { stored: 1, called: 1, other: 1 },
+          }).credential?.policy;
+          expect(routePolicy).toEqual({ allow: [], allowPrivate: [] });
+          let mark: Record<string, unknown> = PRIVATE;
+          const { server, lines } = marked(
+            () => grantOf(`http://${listed}/base`, mark),
+            async () => [lan ?? ""],
+            {
+              selfAddresses: () => [],
+              policy: routePolicy ?? { allow: [], allowPrivate: [] },
+            },
+          );
+          const ask = async () =>
+            (
+              await fetch(
+                `http://127.0.0.1:${server.port}/repository/info/refs?service=git-upload-pack`,
+                { headers: { authorization: `Bearer ${WORKER_TOKEN}` } },
+              )
+            ).status;
+          expect(await ask()).toBe(200);
+          mark = {};
+          lines.length = 0;
+          expect(await ask()).toBe(403);
+          expect(lines.join("\n")).toContain("not allowlisted");
+          expect(up.seen.map(({ path }) => path)).toEqual(["/base/info/refs"]);
+        },
+      );
 
       describe("asked about once more when the connection stands", () => {
         const granted = (port: number, mark: Record<string, unknown>) =>

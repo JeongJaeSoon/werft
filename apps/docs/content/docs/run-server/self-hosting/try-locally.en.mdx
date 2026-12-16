@@ -89,7 +89,7 @@ kubectl -n werft create secret generic werft --from-file="$SECRETS"
 rm -r "${SECRETS:?}"
 ```
 
-4. Install the published chart with `values-test.yaml`. It points `endpointUrl` at `http://localstack:4566`, allows `localstack:4566` in `credentialPrivateAllowlist`, and enables `installation.profile: test` with `checkpoints.objectsLost: forget` so the api drops lost checkpoints on restart instead of refusing to boot. Add any other Git host to `credentialAllowlist`.
+4. Install the published chart with `values-test.yaml`. It points `endpointUrl` at `http://localstack:4566` and enables `installation.profile: test` with `checkpoints.objectsLost: forget` so the api drops lost checkpoints on restart instead of refusing to boot. The API opens LocalStack and the Git hosts by the object store and repository settings, so there is no list to hand the proxy.
 
 ```bash
 helm upgrade --install werft oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" \
@@ -425,10 +425,4 @@ config:
   checkpoints:
     bucket: claude-sessions
     objectsLost: forget
-  egress:
-    # Replaces the chart's default list as a whole: the default list, then
-    # github.com:443. Add any other Git host the sessions use.
-    credentialAllowlist: "api.anthropic.com:443,api.openai.com:443,registry.npmjs.org:443,rubygems.org:443,proxy.golang.org:443,sum.golang.org:443,pypi.org:443,files.pythonhosted.org:443,github.com:443"
-    # LocalStack is a private address inside the cluster.
-    credentialPrivateAllowlist: "localstack:4566"
 ```

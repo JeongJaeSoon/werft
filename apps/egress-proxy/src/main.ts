@@ -62,7 +62,7 @@ export async function main(
   });
   if (config.removed.length > 0) {
     logger.warn(
-      `Ignored removed settings: ${config.removed.join(", ")}. They are no longer read: the forward lists were carried into the workspaces' allowed addresses and the packages redirect hosts into Settings > Workspace > Execution settings; remove them`,
+      `Ignored removed settings: ${config.removed.join(", ")}. They are no longer read: the forward lists were carried into the workspaces' allowed addresses, the credential lists gave way to the connection, repository and object store settings, and the packages redirect hosts moved into Settings > Workspace > Execution settings; remove them`,
       {},
     );
   }
@@ -259,12 +259,10 @@ export function listenerOptions(
     authorizer: { url: routes.authorizerUrl, token: routes.authorizerToken },
     hostname: config.hostname,
     logger,
-    // The worker gateway plus what only these routes may reach. The
-    // upstream is always the authorizer's to name, never the worker's.
-    policy: {
-      allow: routes.allow,
-      allowPrivate: [...config.allowPrivate, ...routes.allowPrivate],
-    },
+    // Nothing: an upstream is reached only under the policy of the mark its
+    // grant carries, the network of the setting that names it. A grant with
+    // no mark the proxy keeps to is refused, wherever it points.
+    policy: { allow: [], allowPrivate: [] },
     ...(parts.reportPackageHold === undefined
       ? {}
       : { reportPackageHold: parts.reportPackageHold }),

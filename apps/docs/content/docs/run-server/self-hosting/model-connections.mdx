@@ -37,7 +37,7 @@ outcome: "세션이 사용할 모델 연결과 그 모델 목록을 설정한다
 
 #### 연결 등록과 목록 변경 시 동작
 
-- **egress 허용 목록 검사**: 서버는 `EGRESS_CREDENTIAL_ALLOWLIST`(사설 서버는 `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`)에 등록된 호스트에만 키를 보낸다. 허용 목록에 없거나 공급자 응답에 실패하면 창에 사유가 표시되며, 목록을 못 읽어도 기존 저장 목록은 저장할 수 있다. 키와 공급자 응답 본문은 API 응답과 로그에 남지 않는다.
+- **주소 검사**: 서버는 엔드포인트 이름이 공개 주소로만(https) 또는 사설 주소로만 풀릴 때 키를 보내며, 설치 자신의 주소로는 보내지 않는다. 주소가 맞지 않거나 공급자 응답에 실패하면 창에 사유가 표시되며, 목록을 못 읽어도 기존 저장 목록은 저장할 수 있다. 키와 공급자 응답 본문은 API 응답과 로그에 남지 않는다.
 - **내부 네트워크 주소 연결**: 설치 내부 네트워크 주소로 풀리는 모델 서버는 요청 본문에 `acknowledge_private: true`가 있어야 생성된다(없으면 `private_address_unacknowledged`로 거절). 웹 화면의 **연결 추가**는 이 값을 보내지 않으므로 API(`POST /v1/installation/settings/connections`)로 등록한다.
 - **목록에서 뺀 모델의 세션**: 실행 중인 턴은 끝까지 마치고, 다음 턴부터는 다른 모델로 옮기지 않고 멈춘다. 세션은 유지되고 메시지는 대기하며, 세션 화면과 Slack 스레드에 빠진 모델과 연결 이름이 표시된다. 해당 모델을 다시 체크해 저장한 뒤 세션에 메시지를 한 번 더 보내야 대기하던 메시지부터 이어서 실행된다. 그 모델을 쓰는 에이전트는 새 세션을 시작할 수 없으므로 목록에 있는 모델로 바꿔 저장해야 한다. 그렇게 저장하면 멈춘 세션도 메시지를 한 번 더 보냈을 때 대기하던 메시지부터 그 모델로 이어서 실행된다.
 
@@ -138,7 +138,7 @@ Claude·OpenAI 가격표에 없는 모델에는 admin이 직접 단가를 넣을
 
 #### 사설 주소 허용 기준과 운영 주의사항
 
-API는 endpoint 호스트가 사설 IP 대역(`10/8`, `172.16/12`, `192.168/16`, `100.64/10`, `127/8`, `::1`, `fc00::/7`)이거나 공개 DNS에 없는 이름(점 없는 compose 서비스 이름, `localhost`, `.internal`, `.local`, `.localhost`, `.lan`, `.home.arpa`)일 때만 `none`을 허용한다. link-local 주소와 IPv6 안에 표기한 IPv4(`::ffff:10.0.0.1` 등)는 사설 주소로 인정하지 않는다. egress proxy에서는 해당 호스트를 `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`에 등록해야 한다.
+API는 endpoint 호스트가 사설 IP 대역(`10/8`, `172.16/12`, `192.168/16`, `100.64/10`, `127/8`, `::1`, `fc00::/7`)이거나 공개 DNS에 없는 이름(점 없는 compose 서비스 이름, `localhost`, `.internal`, `.local`, `.localhost`, `.lan`, `.home.arpa`)일 때만 `none`을 허용한다. link-local 주소와 IPv6 안에 표기한 IPv4(`::ffff:10.0.0.1` 등)는 사설 주소로 인정하지 않는다. 콘솔에서 등록한 연결은 endpoint가 사설 주소로만 풀리면 사설로 등록되고, egress proxy는 그 grant의 사설 표시로 연다. 설정 문서로 넣은 연결은 이 릴리스까지 API의 `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`에 그 `host:port`를 두면 API가 시작할 때 사설로 남긴다.
 
 사설 주소에 있는 LiteLLM 프록시도 유료 upstream을 대리할 수 있으므로 `none` 선언의 책임은 운영자에게 있다. 잘못 선언하면 유료 호출이 비용 상한 없이 나가므로, 세션 토큰 상한을 함께 두고 Datadog의 `werft.provider.unmetered_tokens_1h`(최근 1시간 `unmetered` 토큰 합계)와 공급자 콘솔 사용량을 함께 점검한다.
 

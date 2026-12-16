@@ -64,18 +64,16 @@ Keep the Secret directory at mode `0700` and its files readable only by the oper
 
 ### 3. Per-install values [#3-설치별-values]
 
-Place per-install configuration in a single `values-<installation>.yaml` file with a unique `installationId`, checkpoint bucket, and worker allowlist (keep the chart's default `images.*` digests).
+Place per-install configuration in a single `values-<installation>.yaml` file with a unique `installationId` and checkpoint bucket (keep the chart's default `images.*` digests).
 
 ```yaml
 installationId: werft-main
 config:
   checkpoints:
     bucket: <bucket>
-  egress:
-    credentialAllowlist: "api.anthropic.com:443,registry.npmjs.org:443,rubygems.org:443,proxy.golang.org:443,sum.golang.org:443,pypi.org:443,files.pythonhosted.org:443,github.com:443,<bucket>.s3.<region>.amazonaws.com:443"
 ```
 
-`config.egress.credentialAllowlist` replaces the default entirely, so list all required providers and package registries alongside your Git host (`github.com:443`, etc.) and bucket host (api and proxy share this list). `config.aws.region` defaults to `ap-northeast-1`; override it for another region. Add connections, repositories, MCP servers, and limits in the web console after install (the `bun run settings:k8s import` alternative requires a matching repository checkout, host Bun, and kubectl). Check `helm show values` for all defaults.
+The API opens provider, repository, and bucket hosts by the connection, repository, and object store settings, so there is no list to hand the proxy. `config.aws.region` defaults to `ap-northeast-1`; override it for another region. Add connections, repositories, MCP servers, and limits in the web console after install (the `bun run settings:k8s import` alternative requires a matching repository checkout, host Bun, and kubectl). Check `helm show values` for all defaults.
 
 Each worker Pod reserves `worker.memoryMb` (default 4608MiB), so concurrent sessions are roughly node allocatable / `worker.memoryMb` (about two on a single 16GiB allocatable node). For smaller nodes or trials, see [Small nodes and trial installations](/run-server/self-hosting/capacity#작은-노드와-시험-설치); `helm` also prints this calculation in NOTES after install.
 
@@ -276,9 +274,13 @@ curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://<host>/internal
 
 3. Read the worker isolation verdict. With the scheduler on, the hook Job `werft-isolation-check` runs once after every install and upgrade. It starts a Pod carrying the worker labels, with the worker's `worker.nodeSelector`, `worker.tolerations` and `worker.runtimeClassName`, tries only the api's three ports (`3000`, `3100`, `3200`; `3200` is left out with `networkPolicy.worker.allowDirectGateway: true`) and the cluster DNS (TCP 53 at the resolver's address, and a name lookup), and leaves its verdict on the last line of its log. It does not try the internet, the cloud metadata address (`169.254.169.254`) or the database. No verdict stops an install or upgrade, but a Pod that does not finish within 240 seconds (a slow image pull, Pending, a quota) fails the hook, and the release with it. Turn it off with `isolationCheck.enabled: false`.
    - To learn the addresses, this Pod runs unlike a worker. A worker has no cluster resolver (`dnsPolicy: None`), gets no Service environment variables (`enableServiceLinks: false`), and gets the egress proxy's name through `hostAliases`. This Pod takes its addresses from the cluster resolver and the Service variables. So the DNS probe does not test the worker's DNS settings: it tests whether a worker that knows the address could reach the cluster DNS directly, that is, whether the NetworkPolicy blocks that path.
+   - When the worker namespace (`worker.namespace`; a new install gets `<release namespace>-workers`) is not the release namespace, the Job runs in the worker namespace, under the worker NetworkPolicy there. The release's Service variables are not there, so it tries the Services' ClusterIPs, as the chart read them when it rendered. On the first install the Services do not exist yet at render time: it connects to nothing, ends `unproven`, and leaves this sentence in its log and in the NOTES: "Not judged yet: this is the first install with a worker namespace of its own. Run helm upgrade once more with the same VERSION to judge." Where the render cannot read the cluster (`helm template`, GitOps, a dry run), a separate worker namespace always gets this `unproven`.
+   - An install moved from the release namespace to a worker namespace keeps the Job from before the move in the release namespace. Its Pod does not count as a worker, so it does not hold up a move; you can delete it.
    - The hook adds about 37 seconds to every upgrade, so an upgrade runs longer, and in that time a permission request nobody answers more easily passes its park time (`pending_request_park_after_sec`, 300 seconds by default), and a worker waiting with no input its idle time (`worker_idle_sec`, 120 seconds by default). A parked request resumes when answered; the session of a worker that ended idle goes on in a new worker at its next input.
+   - Read the verdict with the first line below on an install with a worker namespace of its own (a new install), and with the second on one whose workers are in the release namespace.
 
 ```bash
+kubectl -n werft-workers logs job/werft-isolation-check
 kubectl -n werft logs job/werft-isolation-check
 ```
 
@@ -286,7 +288,7 @@ kubectl -n werft logs job/werft-isolation-check
 | --- | --- | --- |
 | `isolated` | The Pod with the worker labels reached the egress proxy, and none of the api ports tried or the cluster DNS | Nothing |
 | `reachable` | It reached the api or DNS (the `FAIL` lines name the addresses). Workers are not isolated | Check that the cluster CNI enforces NetworkPolicy (on EKS, enable the VPC CNI network policy agent). Check that `networkPolicy.enabled` is `true`. After the fix, run the step 4 command again with the same `VERSION`; the Job runs again |
-| `unproven` | It did not reach the egress proxy either, or got no Service address, so it cannot tell | Check that the egress proxy Pods are ready and run the step 4 command again |
+| `unproven` | It did not reach the egress proxy either, or got no Service address, so it cannot tell. The first install with a worker namespace of its own always gets this (the `UNPROVEN Not judged yet` line) | Check that the egress proxy Pods are ready and run the step 4 command again. On a first install, running the step 4 command once more with the same `VERSION` judges |
 
 4. Check the worker nodes. These two values are node settings: neither the Job above nor Werft checks them, and workers run silently when they are wrong. Check every node workers run on (the node pool `worker.nodeSelector` picks).
 
