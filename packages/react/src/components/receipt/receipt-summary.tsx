@@ -205,6 +205,8 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   revoke_slack_notice: "Slack 고지 승인 철회",
   set_conversation_rollout: "에이전트 대화 스위치 변경",
   emergency_stop_surface_binding: "에이전트 채널 긴급 정지",
+  emergency_stop_agent: "에이전트 긴급 정지",
+  reenable_agent: "긴급 정지된 에이전트 다시 켜기",
   revert_memory_file: "에이전트 기억 파일 되돌리기",
   purge_memory_file: "에이전트 기억 파일 영구 삭제",
   release_memory_file: "에이전트 기억 파일 격리 풀기",

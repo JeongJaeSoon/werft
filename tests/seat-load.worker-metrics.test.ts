@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { READ_RETRY_DELAYS_MS } from "../apps/web/src/api/retry.ts";
 import {
   beatWhileLeased,
   countLockWaits,
+  dist,
+  HumanLine,
   isProxyRefusal,
   LeaseClock,
   lockWaitTable,
@@ -12,6 +15,7 @@ import {
   type Reply,
   Reservoir,
   replyKind,
+  requestGrade,
   rssByConnections,
   sendUntilSettled,
   waitSummary,
@@ -430,5 +434,122 @@ describe("proxy 503 by path", () => {
         by_route: { "/bootstrap-claim": 3, "/next-input": 4 },
       },
     });
+  });
+});
+
+describe("requestGrade", () => {
+  test("finishing work, a person's request and the rest apart", () => {
+    const id = crypto.randomUUID();
+    expect(requestGrade("/internal/worker/finalize")).toBe("1_finalize");
+    expect(requestGrade("/internal/worker/release")).toBe("1_finalize");
+    expect(requestGrade(`/v1/sessions/${id}`)).toBe("2_person");
+    expect(requestGrade(`/v1/sessions/${id}/messages`)).toBe("2_person");
+    for (const route of [
+      "bootstrap-claim",
+      "heartbeat",
+      "next-input",
+      "pending-control",
+    ])
+      expect(requestGrade(`/internal/worker/${route}`)).toBe("3_other");
+  });
+});
+
+describe("HumanLine counts a person's 503s as the console meets them", () => {
+  const answer = (status: number, headers: Record<string, string> = {}) =>
+    new Response(JSON.stringify({ error: { code: "BACKEND_UNAVAILABLE" } }), {
+      status,
+      headers,
+    });
+  // Answers in turn, the last one again; how many attempts were sent.
+  const scripted = (answers: (Response | Error)[]) => {
+    let sent = 0;
+    return {
+      sent: () => sent,
+      fetch: async () => {
+        const next = answers[Math.min(sent, answers.length - 1)];
+        sent += 1;
+        if (next instanceof Error) throw next;
+        return (next as Response).clone();
+      },
+    };
+  };
+  const noWaits = READ_RETRY_DELAYS_MS.map(() => 0);
+  const read = () => new Request("http://api.invalid/v1/sessions/s");
+
+  test("a 503 the console sends again is received, not left", async () => {
+    const server = scripted([answer(503), answer(200)]);
+    const line = new HumanLine(server.fetch, noWaits);
+    const response = await line.send("read", read());
+    expect(response?.status).toBe(200);
+    expect(line.counts.read).toEqual({
+      requests: 1,
+      received_503: 1,
+      left_503: 0,
+      failed: 0,
+    });
+    expect(line.summary().statuses).toEqual({ "read 200": 1 });
+  });
+
+  test("a read the console gives up on is every attempt received, one left", async () => {
+    const server = scripted([answer(503)]);
+    const line = new HumanLine(server.fetch, noWaits);
+    expect((await line.send("read", read()))?.status).toBe(503);
+    // The console's own rule: one attempt and one more per wait it holds.
+    expect(server.sent()).toBe(READ_RETRY_DELAYS_MS.length + 1);
+    expect(line.counts.read.received_503).toBe(READ_RETRY_DELAYS_MS.length + 1);
+    expect(line.counts.read.left_503).toBe(1);
+  });
+
+  test("a write with no key is sent once, its 503 received and left", async () => {
+    const server = scripted([answer(503), answer(200)]);
+    const line = new HumanLine(server.fetch, noWaits);
+    const write = new Request("http://api.invalid/v1/sessions/s/messages", {
+      method: "POST",
+      body: "{}",
+    });
+    expect((await line.send("send", write))?.status).toBe(503);
+    expect(server.sent()).toBe(1);
+    expect(line.counts.send).toEqual({
+      requests: 1,
+      received_503: 1,
+      left_503: 1,
+      failed: 0,
+    });
+    expect(line.counts.read.requests).toBe(0);
+  });
+
+  test("no answer at all is failed, with nothing received", async () => {
+    const server = scripted([new Error("connection refused")]);
+    const line = new HumanLine(server.fetch, noWaits);
+    expect(await line.send("read", read())).toBeNull();
+    expect(line.counts.read).toEqual({
+      requests: 1,
+      received_503: 0,
+      left_503: 0,
+      failed: 1,
+    });
+  });
+
+  test("the time each took, and 값 없음 for a kind never sent", async () => {
+    let now = 0;
+    const line = new HumanLine(
+      async () => {
+        now += 40;
+        return answer(200);
+      },
+      noWaits,
+      () => now,
+    );
+    await line.send("read", read());
+    const summary = line.summary();
+    expect(summary.read.ms).toMatchObject({ n: 1, p50: 40, max: 40 });
+    expect(summary.send.ms).toEqual(noData);
+  });
+});
+
+describe("dist", () => {
+  test("a run's million samples have a max", () => {
+    const values = Array.from({ length: 1_000_000 }, (_, i) => i);
+    expect(dist(values).max).toBe(999_999);
   });
 });

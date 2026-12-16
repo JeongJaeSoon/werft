@@ -190,6 +190,80 @@ export async function stopChannelWork(
 }
 
 /**
+ * The agent's part in stopping a session of its own: nothing is marked told,
+ * so each turn it cut is answered in its threads as any turn a stop of one
+ * session ends, on the same way and in the same words.
+ */
+const agentSessionStopParts: SessionStopParticipation = {
+  turnsCut: async () => {},
+  queuedInputCancelled: touchSlackThreadStatus,
+};
+
+/**
+ * Each open task session of the agent not in `skip` (stopped already in
+ * this transaction) is stopped as a channel's stop stops its own, in id
+ * order: its running turn fails as cut off, its queued input is cancelled
+ * and its worker is fenced out; one with a restore point is paused for
+ * `emergency_stopped`. Answers the sessions it went through with the counts.
+ */
+export async function stopAgentSessions(
+  tx: Database,
+  place: { workspaceId: string; agentId: string },
+  input: { now: Date; attempt: number; skip: readonly string[] },
+): Promise<{ ids: string[]; sessions: number; turns: number }> {
+  const open = stoppableSessions(place.workspaceId);
+  const skip = new Set(input.skip);
+  const ids = rowsOf<{ id: string }>(
+    await tx.execute(sql`
+      ${open.select}
+        AND s.agent_release_id IN (
+          SELECT r.id FROM agent_releases r
+          WHERE r.agent_id = ${place.agentId}::uuid)
+      ${open.order}`),
+  )
+    .map((row) => row.id)
+    .filter((id) => !skip.has(id));
+  const counts = await stopSessionsWork(
+    tx,
+    ids,
+    { now: input.now, attempt: input.attempt },
+    agentSessionStopParts,
+  );
+  return { ids, ...counts };
+}
+
+/**
+ * Every post of the agent not sent yet, in any channel or DM of any of its
+ * installs, is cancelled as a channel's stop cancels its own; a send under
+ * way is marked, so a retry of it ends failed.
+ */
+export async function cancelAgentPosts(
+  tx: Database,
+  agentId: string,
+): Promise<number> {
+  const cancelled = rowsOf<{ input_id: string | null }>(
+    await tx.execute(sql`
+      UPDATE slack_outbox
+      SET status = 'failed', error_code = ${EMERGENCY_STOPPED},
+        claim_token = NULL, lease_expires_at = NULL
+      WHERE agent_id = ${agentId}::uuid
+        AND status = 'pending'
+      RETURNING input_id::text AS input_id`),
+  );
+  await tx.execute(sql`
+    UPDATE slack_outbox SET error_code = ${EMERGENCY_STOPPED}
+    WHERE agent_id = ${agentId}::uuid AND status = 'sending'`);
+  for (const inputId of [
+    ...new Set(
+      cancelled.flatMap((row) => (row.input_id === null ? [] : [row.input_id])),
+    ),
+  ].sort()) {
+    await closeHeldOfFailedMirror(tx, inputId as ConversationInputId);
+  }
+  return cancelled.length;
+}
+
+/**
  * Every turn of the session an emergency stop cut off is told already in
  * each thread of the session, so its failure is never posted there: the
  * keys its failure row would take. Run as the stop cuts it, and as a thread

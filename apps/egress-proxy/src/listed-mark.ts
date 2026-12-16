@@ -12,14 +12,15 @@ import {
 } from "./unlisted.ts";
 
 /**
- * A destination the proxy's own lists allow, marked on the asking attempt's
- * open turn before it is dialled: what a call there did outside is known to
- * no one, so a turn cut off after one is not a turn that touched nothing.
- * Only the worker gateway is not asked about, and a request without a token
- * names no attempt. A mark that cannot be written opens nothing, an older
- * API's refusal of the question among them; an attempt fenced out of its
- * session, or a token revoked or expired, is refused as a destination off the
- * lists would be.
+ * A destination the proxy's own lists allow, asked about before it is
+ * dialled for whose request it is: an attempt fenced out of its session, or a
+ * token revoked or expired, is refused as a destination off the lists would
+ * be. The answer marks no turn: these are the installation's own
+ * destinations, so a call there reached nothing outside, and only a call out
+ * to an address the workspace allows marks its turn. Only the worker gateway
+ * is not asked about, and a request without a token names no attempt. A
+ * question not answered opens nothing, an older API's refusal of it among
+ * them.
  */
 export type ListedMark = (
   request: UnlistedRequest,

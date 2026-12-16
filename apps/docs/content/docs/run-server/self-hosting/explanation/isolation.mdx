@@ -72,6 +72,10 @@ worker 프로세스는 시작 즉시 `prctl(PR_SET_DUMPABLE, 0)`으로 자신을
 
 engine은 non-dumpable이 아니어서, 도구 명령이 engine 메모리(모델 token 포함)를 읽지 못하게 막는 것은 호스트 커널의 `kernel.yama.ptrace_scope`다. 1 이상으로 둘 것을 권장한다. 0이거나 Yama가 없으면 Docker backend scheduler가 시작할 때 로그에 warn을 남긴다.
 
+### 단일 서버 설치의 한계
+
+Compose로 띄운 단일 서버 설치에서 scheduler는 root로 돌며 호스트의 Docker socket을 마운트한다. Docker socket을 쥔 프로세스는 daemon 호스트의 root와 같으므로, scheduler가 뚫리면 호스트 root를 내주는 것과 같다. socket의 그룹 id는 daemon마다 달라 scheduler를 일반 사용자로 낮춰도 이 경계는 좁혀지지 않는다. worker 컨테이너에는 Docker socket이 없어서, worker가 뚫려도 이 길로는 호스트에 닿지 못한다. 호스트 단독으로는 격리 경계가 이 정도뿐이라는 점이 단일 서버 설치의 한계다. 여러 조직이 같이 쓰거나 호스트에서 다른 일이 함께 도는 등 더 강한 격리가 필요한 설치는 Kubernetes backend를 쓴다.
+
 ## Docker 네트워크와 credential 경계
 
 scheduler는 execution마다 전용 bridge 네트워크 `werft-net-<installationId>-<executionId>-g<generation>`을 만든다. 이 네트워크는 `internal: true`, `EnableIPv6: false`, `com.docker.network.bridge.gateway_mode_ipv4=isolated`로 생성되어 외부 경로와 host IPAM gateway 주소가 모두 없다. 따라서 worker는 host 프로세스, LAN, instance metadata(`169.254.169.254`), 다른 compose 서비스, 다른 worker에 직접 닿지 못하며, 네트워크 구성원은 worker 자신과 egress proxy 둘뿐이다.
@@ -90,6 +94,8 @@ forward proxy(포트 `3128`)가 API에 묻지 않고 여는 목적지는 `WORKER
 provider, 저장소, object store는 credential route 전용 목록(`EGRESS_CREDENTIAL_ALLOWLIST`, `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`)에 둔다. credential 목록의 `host:port`가 그 둘 가운데 하나이면 proxy가 기동을 거부한다. 두 목록 모두 link-local(`169.254.0.0/16`, `fe80::/10`), multicast, reserved 주소, IPv4-mapped/NAT64 IPv6(`::ffff:a.b.c.d`, `64:ff9b::/96`)의 비허용 주소, `2000::/3` 밖 IPv6(`2002::/16`, `2001::/23`, `fec0::/10`), 앞자리 `0` IPv4(`010.0.0.1`)를 거부하며, API가 IdP·모델 공급자에 직접 보내는 요청도 같은 판정을 쓴다. 목록 밖 요청은 `403`, `/healthz` 외 non-absolute-form 요청은 `400`, DNS 미조회는 `502`, DNS 시간 초과는 `504`다.
 
 그 둘이 아닌 목적지는 `EGRESS_AUTHORIZER_URL`이 설정된 경우 authorizer(`POST /forward`)에 워크스페이스 [허용 주소](/agents/network-access) 표를 조회한다(에이전트 행 우선). `public` 행은 public unicast만, `private` 행은 사설 주소만 허용하되 metadata 주소, 설치 자신의 주소(`EGRESS_PRIVATE_DENY_HOSTS` 포함), credential route 호스트가 풀리는 주소는 항상 차단한다(`private` 행은 upstream 연결 후 쓰기 전 설치 주소를 재대조, 미응답 시 `503`). authorizer 장애 시 `503 allow list could not be read`(`Retry-After: 1`)로 fail-closed 동작한다. 거절은 `5`초 캐시하고 허용은 캐시하지 않으며, 열린 CONNECT 터널은 `30`초마다 재확인하고 authorizer 미응답이 마지막 허용 후 `90`초를 넘기면 끊는다. 기본 compose에서는 gateway(`api:3200`)도 api 안에 있어 api가 `20`초 넘게 멈추면 lease(`30`초 - `10`초 여유)로 턴 소유권을 내려놓는다. 평문 포트(`80` 등) 행은 평문으로 열린다.
+
+credential route 주소 판정은 적은 주소와 이름을 다르게 다룬다. 적은 주소는 IPv4-mapped(`::ffff:10.0.3.15`, `::ffff:a00:30f`)·NAT64(`64:ff9b::a00:30f`) 꼴을 그 IPv4로 바꿔 credential route 호스트가 풀리는 주소와 같은 포트에서 대조한다. 콘솔과 옛 목록 옮기기는 맞는 주소를 `credential_route_host`로 받지 않고, proxy는 접속 때 막는다. 이름(alias)은 proxy가 접속 때 풀린 답 가운데 공개가 아닌 주소만 대조하고, 공개 주소로 풀리는 이름은 TLS 이름 묶음에 맡긴다. 공개 주소로 여는 CONNECT 터널은 `server_name`이 그 이름에 묶이고 자격 증명이 실리지 않으므로, 같은 주소를 쓰는 credential route 호스트로 자격 증명이 새지 않는다. 공개 주소는 CDN edge처럼 여러 이름이 함께 쓰므로 주소로 막으면 관계없는 이름까지 막힌다. 사설 주소와 적은 주소는 묶을 TLS 이름이 없고 평문 포트로도 열리므로 주소로 막는다. 이름이 credential route 호스트의 사설 주소로 풀리는 경우 콘솔은 지금 그 이름을 받고(`acknowledge_private`) proxy만 막는다. 콘솔 쪽 거절은 다음 alias 거절 PR에서 한다.
 
 proxy 로그에 `Egress allowed` 줄이 `20`초 간격으로 반복되고 필드가 `method: forward`, `host`(Compose에서는 `api`, Helm에서는 `<api 이름>-internal`), `port: 3200`, `scope: private`, `identity_missing: no_token`, `source: unknown`이면 conversation-runtime이 다음 턴을 기다리는 요청이다. runtime은 턴이 없는 동안 api에 `20`초짜리 대기 요청을 이어서 열고, 이 요청에는 proxy 신원 token을 싣지 않으므로 신원이 비어 있다. 정상 동작이므로 조치할 필요가 없다. 턴이 없는 동안에는 20초 간격이다. 턴을 처리하는 동안에는 같은 꼴의 줄이 더 자주 찍히고, runtime이나 api가 다시 시작되면 간격이 끊긴다. worker 자신의 gateway 호출(claim, heartbeat)도 api:3200 no_token 줄을 남기므로, source가 unknown인 api:3200 줄이 모두 runtime의 것은 아니다. 20초마다 되풀이되는 줄이 runtime의 대기 요청이다.
 
@@ -242,6 +248,6 @@ system 설정은 우선순위가 가장 낮으므로 세션 안에서 `git confi
 
 worker 이미지에는 GitHub CLI(`gh`, `/usr/local/bin/gh`, 이미지 크기 약 `38`MB 증가)가 포함되어 있다. 이미지에 로그인이나 token이 없고 `api.github.com`이 허용 주소에 없으므로 기본 설정에서는 `gh --version`·`gh help`처럼 오프라인 명령만 동작한다. 로그인 없이 호출하면 `gh auth login` 안내와 함께 exit `4`로 끝나고, 세션이 `GH_TOKEN`을 넣어도 proxy가 `api.github.com:443` CONNECT를 `destination is not allowlisted`(`Forbidden`)로 차단한다.
 
-워크스페이스 관리자가 [허용 주소](/agents/network-access)에 `api.github.com:443`을 추가하면 세션이 자체 token으로 `gh`를 통해 GitHub API를 직접 호출할 수 있으며, 이 호출에는 플랫폼의 push 정책과 브랜치 제한이 적용되지 않는다. GitHub 쓰기를 내장 `github` MCP 서버로만 제한하려면 `api.github.com:443`을 허용 주소에 넣지 않는다. `gh` 버전은 worker Dockerfile의 `GH_VERSION`과 아키텍처별 sha256으로 고정되어 수동으로 갱신한다.
+워크스페이스 관리자가 [허용 주소](/agents/network-access)에 `api.github.com:443`을 추가하면 세션이 자체 token으로 `gh`를 통해 GitHub API를 직접 호출할 수 있으며, 이 호출에는 플랫폼의 push 정책과 브랜치 제한이 적용되지 않는다. GitHub 쓰기를 내장 `github` MCP 서버로만 제한하려면 `api.github.com:443`을 허용 주소에 넣지 않는다. `gh`는 worker Dockerfile이 소스에서 빌드하며, 버전은 `GH_VERSION`과 소스 sha256으로 고정되어 수동으로 갱신한다.
 
 도구가 사용할 패키지 runtime 추가는 [사용자 이미지 빌드](/run-server/self-hosting/build-images)를 따른다.

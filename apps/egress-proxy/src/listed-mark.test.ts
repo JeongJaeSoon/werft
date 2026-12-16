@@ -59,8 +59,8 @@ const UNREAD: UnlistedReply = {
   head: "retry-after: 1\r\n",
 };
 
-describe("the mark of a destination on the proxy's own lists", () => {
-  test("a mark not answered by the dispatch's deadline opens nothing", async () => {
+describe("the question about a destination on the proxy's own lists", () => {
+  test("a question not answered by the dispatch's deadline opens nothing", async () => {
     const { markListed } = marking(() => new Promise(() => {}));
     const started = Date.now();
     expect(await markListed(request, LISTED, "10.0.3.2", () => 20)).toEqual(
@@ -69,13 +69,13 @@ describe("the mark of a destination on the proxy's own lists", () => {
     expect(Date.now() - started).toBeLessThan(2_000);
   });
 
-  test("with no peer address no turn can be marked, and nothing opens", async () => {
+  test("with no peer address no attempt can be asked about, and nothing opens", async () => {
     const { asked, markListed } = marking(async () => "open");
     expect(await markListed(request, LISTED, "", () => 1_000)).toEqual(UNREAD);
     expect(asked).toEqual([]);
   });
 
-  test("a marked turn opens, asked with the token at the peer", async () => {
+  test("an attempt that holds its session opens, asked with the token at the peer", async () => {
     const { asked, markListed } = marking(async () => "open");
     expect(await markListed(request, LISTED, "10.0.3.2", () => 1_000)).toBe(
       null,
@@ -90,7 +90,7 @@ describe("the mark of a destination on the proxy's own lists", () => {
     ]);
   });
 
-  test("a private list destination is marked before it is dialled, and opens nothing when the mark is unread", async () => {
+  test("a private list destination is asked about before it is dialled, and opens nothing when the answer is unread", async () => {
     const PRIVATE_LISTED: EgressDecision = {
       allowed: true,
       addresses: ["10.0.0.8"],

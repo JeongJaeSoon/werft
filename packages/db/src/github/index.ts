@@ -2,6 +2,7 @@ export {
   agentGitHubSettingsOf,
   agentGitHubSettingsRowOf,
   agentSettingsColumns,
+  captureGitHubPolicyStart,
   ensureInstalledRepositoryCeiling,
   githubPolicyColumns,
   githubPolicyOfRow,
