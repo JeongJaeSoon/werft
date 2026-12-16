@@ -1,13 +1,11 @@
 import type { Socket, TCPSocketListener } from "bun";
-import { interfaceAddresses } from "./address-report.ts";
+import { interfaceAddresses, ownAddress } from "./address-report.ts";
 import { createAdmission, createWaitRoom, type WaitRoom } from "./admission.ts";
 import { withDeadline } from "./deadline.ts";
 import { type EgressDenial, reportTokenOf } from "./denial-report.ts";
 import { createEgressLines, type EgressWho } from "./egress-identity.ts";
 import type { ForwardAllow } from "./forward-allow.ts";
-import { addressKey } from "./host-key.ts";
 import { absorbHello, createHelloGate } from "./intercept.ts";
-import { classifyAddress } from "./ip-address.ts";
 import { createListedMark } from "./listed-mark.ts";
 import type { ProxyLogger } from "./logger.ts";
 import { createProxyLogger } from "./logger.ts";
@@ -215,21 +213,7 @@ export async function startEgressProxy(
   const judgeUnlisted = createUnlisted({ ...options, logger, resolve });
   const { allowedLine, bindToken } = createEgressLines(logger, options);
   const dial: UpstreamDialer = options.connect ?? Bun.connect;
-  const selfAddresses = options.selfAddresses ?? interfaceAddresses;
-  /**
-   * Whether `address` is this proxy's own right now. With a loopback
-   * interface every loopback address is: all of 127.0.0.0/8 arrives at the
-   * listeners, whichever of them the interface is given as.
-   */
-  const isOwn = (address: string): boolean => {
-    const own = selfAddresses();
-    const key = addressKey(address);
-    if (own.some((mine) => addressKey(mine) === key)) return true;
-    const loopback = (one: string) => classifyAddress(one) === "loopback";
-    return (
-      (loopback(address) || loopback(key ?? address)) && own.some(loopback)
-    );
-  };
+  const isOwn = ownAddress(options.selfAddresses ?? interfaceAddresses);
   const maxBuffered = options.maxBufferedBytes ?? DEFAULT_MAX_BUFFERED_BYTES;
   const connectTimeoutMs =
     options.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS;
