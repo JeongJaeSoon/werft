@@ -257,9 +257,20 @@ test("the keys carried from no variable any more name the one they once were as 
     return name === undefined ? [] : [[key, name] as const];
   });
   expect<(readonly [InstallationConfigKey, string])[]>(removed).toEqual([
+    ["pending_request_ttl_sec", "PENDING_REQUEST_TTL_SEC"],
+    ["storage_limit_bytes", "STORAGE_LIMIT_BYTES"],
+    ["session_cost_limit_usd", "SESSION_COST_LIMIT_USD"],
+    ["session_token_limit", "SESSION_TOKEN_LIMIT"],
+    ["workspace_enforce", "WORKSPACE_ENFORCE"],
+    ["max_turn_seconds", "MAX_TURN_SECONDS"],
+    ["provider_max_retries", "PROVIDER_MAX_RETRIES"],
     ["worker_idle_sec", "WORKER_IDLE_TIMEOUT_SEC"],
+    ["session_archive_after_days", "SESSION_ARCHIVE_AFTER_DAYS"],
+    ["session_archive_dry_run", "SESSION_ARCHIVE_DRY_RUN"],
     ["checkpoint_gc_dry_run", "CHECKPOINT_GC_DRY_RUN"],
     ["reconciler_dry_run", "RECONCILER_DRY_RUN"],
+    ["workspace_stopped_ttl_sec", "EXECUTION_WORKSPACE_STOPPED_TTL_SEC"],
+    ["workspace_paused_ttl_sec", "EXECUTION_WORKSPACE_PAUSED_TTL_SEC"],
     ["workspace_gc_min_age_sec", "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC"],
     ["slack_close_links", "SLACK_ROLE_CLOSE_LINKS"],
     ["packages_redirect_hosts", "EGRESS_PACKAGES_REDIRECT_ALLOWLIST"],
