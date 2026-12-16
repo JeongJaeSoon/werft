@@ -16,6 +16,13 @@ Preserve the previous worker pin and support window, review pre-upgrade check re
 - Read every operator action between the deployed version and the target version in the [changelog](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md) and [Single-server per-release tasks](/run-server/self-hosting/upgrade-compose#릴리스별-작업).
 - Prepare installation values files, `jq`, `helm`, `kubectl`, the current deployed revision, `worker-previous.json` (single-image installs), and database/S3 backups.
 - Check [Shared pre-upgrade gates](/run-server/self-hosting/upgrade-compose#실행-전-게이트) and [Kubernetes prerequisites](/run-server/self-hosting/kubernetes#준비물) (context, namespace, fullname).
+- If the Secret has no `APP_DATABASE_URL`, do these two first. With this value the apps connect as `werft_app`, a role that handles only table rows. Without it, the migrate Job stops the upgrade with `APP_DATABASE_URL is required` and the previous release keeps running.
+  1. The DBA creates the role `werft_app`. The SQL and what to keep off the role are in the [Database reference](/run-server/self-hosting/reference/database#앱이-db에-붙는-role).
+  2. Add an `APP_DATABASE_URL` file (`postgresql://werft_app:<app-password>@<host>:5432/<db>`) to the `0700` directory the Secret was made from, and apply the Secret again. With External Secrets, add a property of the same name to the store entry.
+
+```bash
+kubectl -n werft create secret generic werft --from-file=<secret-dir> --dry-run=client -o yaml | kubectl apply -f -
+```
 
 On a staging installation with new control-host + previous worker, confirm turn `1` completes → remove worker Pod → turn `2` completes from checkpoint with no `400` errors on worker API requests.
 
@@ -49,7 +56,7 @@ echo '{"images": {"worker": {"runtime": null}}}' > worker-reset.json
 echo '{"images": {"workerPrevious": {"runtime": null}}}' > worker-previous-reset.json
 ```
 
-2. Replace only the egress proxy image first (if your values set custom `images.controlHost` and `images.egressProxy`, update them to the target digests first).
+2. Replace only the egress proxy image first (if your values set custom `images.controlHost` and `images.egressProxy`, update them to the target digests first). The egress proxy does not start without `WORKER_GATEWAY_URL`. The chart passes it the scheduler's value, so do not leave it empty through `scheduler.extraEnv` or `config.limits`. The private addresses of the old `config.egress.privateAllowlist` are carried into the allowed addresses when the api starts in step `4`, and are refused until then ([Release where the egress proxy drops both forward lists](/run-server/self-hosting/upgrade-compose#egress-proxy가-forward-목록-둘을-버리는-릴리스)). This proxy reads no credential list either, so a credential grant the old api gives with no mark is refused until step `4` as well ([Release where the egress proxy drops both credential lists](/run-server/self-hosting/upgrade-compose#egress-proxy가-credential-목록-둘을-버리는-릴리스)). The chart does not pass `credentialAllowlist` to the api, so a host that was on both lists is also carried as private in step `4`. Only a row that resolves to private addresses is carried, and it is held to the private address rules, so nothing more is opened.
 
 ```bash
 KNOWN='{}'
@@ -234,6 +241,23 @@ Manual sequence before you empty a node:
 4. Empty the rest with `kubectl drain <node> --force --ignore-daemonsets`.
 
 Cluster Autoscaler and Karpenter scale-down leave a node with workers alone whatever this value is. A node failure or spot reclaim is not an eviction, so workers end even when the value is `true`.
+
+## Move the worker namespace [#worker-namespace-옮기기]
+
+A release installed before the worker namespace keeps its workers in the release namespace when upgraded. That upgrade still adds the worker namespace value (`EXECUTION_K8S_NAMESPACE`) to the scheduler Deployment, so the scheduler Pod restarts once. To move them to a namespace of their own, set one value and upgrade ([Worker namespace](/run-server/self-hosting/explanation/isolation#worker-namespace)).
+
+```yaml
+worker:
+  namespace:
+    name: werft-workers
+```
+
+1. If you use `imagePullSecrets`, create each Secret under the same name in the new namespace first. To use a namespace you created yourself, also set `worker.namespace.create: false`, and put the release namespace's Pod Security Admission labels (`pod-security.kubernetes.io/*`) on it yourself. On a namespace the chart creates, the chart copies them.
+2. Run `helm upgrade` as in the steps above. Running sessions continue in the old namespace, where their workspaces are, and workers of new sessions start in the new namespace. While workers move, the chart keeps the Role, ServiceAccount and NetworkPolicy in the old namespace.
+3. Once the old namespace holds no worker Pod or workspace PVC of this installation, the scheduler stops reading it. When `kubectl -n <old-namespace> get pods,pvc -l app.kubernetes.io/part-of=werft,werft.installation=<installationId>` is empty, upgrade once more to remove the permissions in the old namespace.
+   - The isolation-check Pod (`<fullname>-isolation-check-…`) does not count. If it is the only Pod listed, the namespace is empty.
+
+If you change the name again before the old namespace is empty, the upgrade stops with the reason. Move to one place at a time. A GitOps installation rendered with `helm template` cannot read the deployed values and so cannot keep the old namespace: end every running session before you move, then delete the worker Pods and workspace PVCs left there.
 
 ## Verify [#확인]
 

@@ -110,3 +110,14 @@ export function withheldEventPayload(
       return payload;
   }
 }
+
+/** A status event without the title a withheld one would show. */
+export function withoutTitle(
+  payload: SessionEventPayload,
+): SessionEventPayload {
+  if (payload.event !== "status" || payload.data.title === undefined) {
+    return payload;
+  }
+  const { title: _title, ...data } = payload.data;
+  return { event: "status", data };
+}

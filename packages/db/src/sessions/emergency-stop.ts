@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { TURN_EMERGENCY_STOPPED_REASON } from "@werft-ai/contracts";
-import { publicStatus } from "@werft-ai/platform";
+import {
+  type Principal,
+  publicStatus,
+  REQUEST_CANCELLED_BY_AGENT_STOP,
+  receiptActorOf,
+} from "@werft-ai/platform";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { settleTurnPushIntents } from "../action/push-intents.ts";
 import {
@@ -17,6 +22,7 @@ import {
   unassignedSessions,
 } from "../schema.ts";
 import { sqlLiterals } from "../sql-literals.ts";
+import { rowsOf } from "../statement-rows.ts";
 import { lockSessionForControl } from "./control-locks.ts";
 import { cancelQueuedInput, stopExecution } from "./control-unit-of-work.ts";
 import { PAUSE } from "./drain.ts";
@@ -24,8 +30,17 @@ import { pauseReceiptResult } from "./pause-control.ts";
 import { hasRestorePoint } from "./pause-policy.ts";
 import { awaitingInputAt } from "./pending-status.ts";
 import { CREATE_SESSION, SESSIONS_RESOURCE } from "./postgres-unit-of-work.ts";
-import { insertReceipt, systemReceipt } from "./receipt-writes.ts";
-import { recordEvent, recordStatus } from "./session-events.ts";
+import {
+  insertPrincipalReceipt,
+  insertReceipt,
+  systemReceipt,
+} from "./receipt-writes.ts";
+import {
+  announceInputWaitEnded,
+  inputWaitBefore,
+  recordEvent,
+  recordStatus,
+} from "./session-events.ts";
 import { CLOSING_ADMISSION_STATES } from "./status-sets.ts";
 import { settleTurnInterrupts } from "./turn-interrupts.ts";
 
@@ -128,6 +143,107 @@ export const sessionMadeUnderLinkKey = (link: "l") => {
     made: sql`r.result ->> 'session_id' IS NOT NULL`,
   };
 };
+
+const CANCELLED_BY_STOP = {
+  code: "REQUEST_STALE",
+  message: "the request was cancelled by an emergency stop of its agent",
+};
+
+/**
+ * The approvals and questions the sessions wait on, cancelled in an
+ * emergency stop of their agent, after the stop locked and stopped each
+ * session: a parked one, answered or not, as a person's end of its turn
+ * cancels it, and one of a fenced worker the stop's own `now` closed. Each
+ * settles cancelled with REQUEST_CANCELLED_BY_AGENT_STOP, which refuses
+ * every later answer to it, the agent turned on again or not. An answer
+ * given to one fails its receipt; one nobody answered gets a failed
+ * `answer` receipt with that reason, as a refused answer does. Answers how
+ * many it cancelled.
+ */
+export async function cancelWaitingRequests(
+  tx: Database,
+  input: { sessionIds: readonly string[]; now: Date; principal: Principal },
+): Promise<number> {
+  if (input.sessionIds.length === 0) return 0;
+  const at = sql`${input.now.toISOString()}::timestamptz`;
+  const waiting = sql`p.session_id IN (${sql.join(
+    [...input.sessionIds].sort().map((id) => sql`${id}::uuid`),
+    sql`, `,
+  )}) AND (
+      (p.parked_at IS NOT NULL
+        AND (p.settled_at IS NULL OR p.settled_outcome = 'expired'))
+      OR (p.parked_at IS NULL AND p.answered_at IS NULL
+        AND p.settled_at IS NULL AND p.resolved_at = ${at}
+        AND p.expires_at > ${at}))`;
+  // Read before the cancel: whether a stream said each parked session waits.
+  const parked = rowsOf<{ id: string; inputAnnounced: boolean }>(
+    await tx.execute(sql`
+      SELECT DISTINCT s.id::text AS id, s.input_announced AS "inputAnnounced"
+      FROM pending_requests p JOIN sessions s ON s.id = p.session_id
+      WHERE ${waiting} AND p.parked_at IS NOT NULL
+      ORDER BY 1`),
+  );
+  const waitedBefore = new Map<string, boolean>();
+  for (const session of parked) {
+    waitedBefore.set(session.id, await inputWaitBefore(tx, session, input.now));
+  }
+  const cancelled = rowsOf<{
+    requestId: string;
+    sessionId: string;
+    ownerId: string;
+    turnSequence: string;
+    answerReceiptId: string | null;
+  }>(
+    await tx.execute(sql`
+      UPDATE pending_requests p SET
+        resolved_at = coalesce(p.resolved_at, ${at}),
+        settled_at = ${at}, settled_outcome = 'cancelled',
+        settled_reason = ${REQUEST_CANCELLED_BY_AGENT_STOP}
+      FROM turns t, sessions s
+      WHERE t.id = p.turn_id AND s.id = p.session_id AND ${waiting}
+      RETURNING p.request_id AS "requestId",
+        p.session_id::text AS "sessionId", s.owner_id AS "ownerId",
+        t.sequence::text AS "turnSequence",
+        p.answer_receipt_id::text AS "answerReceiptId"`),
+  ).sort((a, b) => a.requestId.localeCompare(b.requestId));
+  const answered = cancelled.flatMap((row) =>
+    row.answerReceiptId === null ? [] : [row.answerReceiptId],
+  );
+  if (answered.length > 0) {
+    await tx
+      .update(receipts)
+      .set({ status: "failed", error: CANCELLED_BY_STOP, updatedAt: input.now })
+      .where(
+        and(inArray(receipts.id, answered), eq(receipts.status, "accepted")),
+      );
+  }
+  for (const row of cancelled) {
+    if (row.answerReceiptId !== null) continue;
+    await insertPrincipalReceipt(tx, input.principal, {
+      id: randomUUID(),
+      ownerId: row.ownerId,
+      actor: receiptActorOf(input.principal),
+      operation: "answer",
+      targetRef: {
+        session_id: row.sessionId,
+        turn_id: row.turnSequence,
+        request_id: row.requestId,
+      },
+      status: "failed",
+      result: { reason_code: REQUEST_CANCELLED_BY_AGENT_STOP },
+      error: CANCELLED_BY_STOP,
+    });
+  }
+  for (const [sessionId, waitingBefore] of waitedBefore) {
+    await announceInputWaitEnded(tx, {
+      sessionId,
+      waitingBefore,
+      turnRowId: null,
+      at: input.now,
+    });
+  }
+  return cancelled.length;
+}
 
 /**
  * The turns of the outer statement's session `session` an emergency stop

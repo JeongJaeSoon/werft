@@ -740,3 +740,52 @@ describe("user variables from the claim", () => {
     ).toEqual(fingerprint({ principal, runtime_config: runtimeConfig }));
   });
 });
+
+describe("a transcript batch the store lost, as the assembled worker tells its host", () => {
+  test.each([
+    ["answered 500", { $metadata: { httpStatusCode: 500 } }, false],
+    ["answered 503", { $metadata: { httpStatusCode: 503 } }, false],
+    [
+      "answered 502 itself",
+      { $metadata: { httpStatusCode: 502 }, $response: { headers: {} } },
+      false,
+    ],
+    [
+      "was never reached, as the route's marked 502 says,",
+      {
+        $metadata: { httpStatusCode: 502 },
+        $response: { headers: { "x-werft-upstream-unreached": "1" } },
+      },
+      true,
+    ],
+    ["gave no answer in time", { name: "TimeoutError", $metadata: {} }, true],
+  ] as const)(
+    "a store that %s is storage_unavailable only when it gave no answer; a failure it answered is a mirror error",
+    (_label, fields, unanswered) => {
+      const Checkpoints = sessionCheckpoints.SessionCheckpoints;
+      let options: ConstructorParameters<typeof Checkpoints>[0] | undefined;
+      const made = spyOn(sessionCheckpoints, "SessionCheckpoints");
+      made.mockImplementation(((
+        given: ConstructorParameters<typeof Checkpoints>[0],
+      ) => {
+        options = given;
+        return new Checkpoints(given);
+      }) as never);
+      const told = spyOn(
+        WorkerHost.prototype,
+        "transcriptLost",
+      ).mockImplementation(() => {});
+      try {
+        createWorkerHost(config);
+        const cause = Object.assign(new Error("the store's request"), fields);
+        options?.transcriptWrites?.lost?.(
+          new Error("Transcript write failed", { cause }),
+        );
+        expect(told.mock.calls.map(([, flag]) => flag)).toEqual([unanswered]);
+      } finally {
+        made.mockRestore();
+        told.mockRestore();
+      }
+    },
+  );
+});

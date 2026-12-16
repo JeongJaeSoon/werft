@@ -70,6 +70,15 @@
 # stack whose api names PLATFORM_SECRET_KEY_FILE gets none: it is set empty. With no
 # key file but the project's postgres-data volume present it makes none and stops.
 #
+# EGRESS_AUTHORIZER_TOKEN and POSTGRES_APP_PASSWORD, whose compose.core.yml
+# fallbacks are public, come the same way: from the shell or .env, failing
+# both (an empty value is none) one random value each per project in that
+# directory, kept and never printed; `forget-lost-checkpoints` passes them
+# too. A kept file that cannot be read stops the command before anything is
+# touched; a blank one is made again. migrate sets the apps' role password
+# on every start, so a value made for a project whose database already
+# exists takes as well.
+#
 # COMPOSE_PROJECT_NAME, COMPOSE_FILE and EXECUTION_INSTALLATION_ID are
 # compose's to resolve: the ports checked, the /readyz waited on
 # and the worker label `down` deletes all come from the stack compose
@@ -156,6 +165,74 @@ secret_key() {
   fi
   PLATFORM_SECRET_KEY=$(cat "$file")
   export PLATFORM_SECRET_KEY
+}
+
+# Runs "$@" with xtrace off: `bash -x scripts/local.sh` would print the
+# secrets it reads, the rendered stack's included.
+untraced() {
+  local restore=""
+  case $- in *x*) restore=1; set +x ;; esac
+  "$@"
+  [ -z "$restore" ] || set -x
+}
+
+# Whether the dotenv file gives $1 a value, read as compose reads it: the last
+# `$1=` or `export $1=` line counts, an unquoted value ends at " #", and a
+# blank or "" one is none.
+dotenv_has() {
+  local file="${AGENT_PLATFORM_DOTENV:-.env}" line value=""
+  [ -f "$file" ] || return 1
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line%$'\r'}"
+    case "$line" in
+      "export $1="*) value="${line#"export $1="}" ;;
+      "$1="*) value="${line#"$1="}" ;;
+    esac
+  done <"$file"
+  value="${value#"${value%%[![:space:]]*}"}"
+  case "$value" in
+    '""'* | "''"*) return 1 ;;
+    '"'* | "'"*) return 0 ;;
+  esac
+  value="${value%%[[:space:]]#*}"
+  [ -n "${value//[[:space:]]/}" ]
+}
+
+stack_secrets() {
+  local stack project name bytes file value tmp
+  stack=$(rendered) || die "cannot render the compose stack; nothing was started"
+  project=$(jq -r '.name // empty' <<<"$stack") && [ -n "$project" ] ||
+    die "cannot read the compose project name; nothing was started"
+  local dir="${AGENT_PLATFORM_STATE_DIR:-$HOME/.local/state/werft}"
+  for name in EGRESS_AUTHORIZER_TOKEN:24 POSTGRES_APP_PASSWORD:16; do
+    bytes=${name#*:}
+    name=${name%:*}
+    # compose.core.yml takes an empty value as unset.
+    [ -z "${!name:-}" ] || continue
+    if dotenv_has "$name"; then
+      # An empty one from the shell would win over the file's.
+      unset "$name"
+      continue
+    fi
+    file="$dir/${project}.${name}"
+    value=""
+    if [ -e "$file" ]; then
+      value=$(cat "$file") || die "cannot read $file; nothing was started"
+    fi
+    if [ -z "$value" ]; then
+      tmp=""
+      # Renamed into place whole, so no run reads it cut short.
+      {
+        value=$(openssl rand -hex "$bytes") && [ -n "$value" ] &&
+          tmp=$(umask 077 && mkdir -p "$dir" && mktemp "$dir/.$project.$name.XXXXXX") &&
+          printf '%s\n' "$value" >"$tmp" && mv -f "$tmp" "$file"
+      } || {
+        [ -z "$tmp" ] || rm -f "$tmp"
+        die "cannot keep $name in $dir; nothing was started"
+      }
+    fi
+    export "$name=$value"
+  done
 }
 
 # The mode `up` and `reset` take, settled before either touches Docker.
@@ -253,7 +330,8 @@ readyz() {
 
 up() {
   preflight
-  secret_key
+  untraced secret_key
+  untraced stack_secrets
   if ! compose up -d --build; then
     echo "local.sh: the stack did not start; last API log lines:" >&2
     compose logs --no-color --tail 20 api >&2 || true
@@ -517,8 +595,11 @@ demo_release() {
 
 # The API refuses to start in exactly the state this fixes, so a one-off
 # api container runs it; `run` starts postgres, migrate and LocalStack first.
-# Built first: an image from before this command has no CLI to run.
+# Built first: an image from before this command has no CLI to run. The
+# stack's own secrets too, or `run` would start migrate and the api on the
+# public fallbacks.
 forget_lost_checkpoints() {
+  untraced stack_secrets
   compose run --rm -T --build api bun run apps/control-host/src/cli/forget-lost-checkpoints.ts
 }
 
@@ -537,7 +618,7 @@ case "${1:-}" in
   down) shift; down "$@" ;;
   # Checked before down too, so a reset that cannot start deletes nothing.
   # Not `down && up`: errexit would not hold inside down.
-  reset) shift; mode "$@"; preflight; secret_key; down; up ;;
+  reset) shift; mode "$@"; preflight; untraced secret_key; untraced stack_secrets; down; up ;;
   status) status ;;
   logs) shift; logs "$@" ;;
   key) shift; key "$@" ;;

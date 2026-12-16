@@ -17,6 +17,9 @@ export type TerminateSessionInput = {
   // When given, a session in another admission is a revision conflict.
   expectedAdmissionState?: AdmissionState;
   reason: string | null;
+  // An admin's stop, with their reason: the session is not resumed or
+  // started fresh again.
+  adminReason?: string;
   now: Date;
 };
 
@@ -90,6 +93,8 @@ export type RecoveryDecisionResult =
   // start_fresh or retry_restore on a session whose Slack channel is
   // emergency-stopped, as for resume.
   | { outcome: "emergency_stopped" }
+  // start_fresh on a session an admin stopped, as for resume.
+  | { outcome: "admin_terminated" }
   // retry_restore on a session its failed restores did not stop: restoring
   // the same checkpoint again answers nothing else.
   | { outcome: "not_restore_failed"; admissionState: AdmissionState };
@@ -186,6 +191,8 @@ export type ResumeSessionResult =
   | { outcome: "execution_revoked" }
   // A source of one of the session's turns was deleted; only a close is left.
   | { outcome: "source_deleted" }
+  // An admin stopped the session; its requester goes on in a new one.
+  | { outcome: "admin_terminated" }
   // The parked turn still waits on requests nobody answered and that have
   // not expired.
   | { outcome: "pending_requests_open"; waitingFor: number }
