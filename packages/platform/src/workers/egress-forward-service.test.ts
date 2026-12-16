@@ -492,6 +492,22 @@ describe("the mark of a destination on the proxy's own lists", () => {
     // Held to no one at the asking address either: the lists say.
     const nobody = service(LISTED("public"), {}, { outcome: "unbound" });
     expect([await nobody.mark(), nobody.marks]).toEqual(["none", []]);
+    // Two at the asking address: whose it is cannot be told.
+    const shared = service(
+      LISTED("public"),
+      {
+        read: {
+          find: async () => LISTED("public"),
+          identity: async () => null,
+          boundAt: async () => [
+            { sessionId: SESSION, attemptId: here, holds: true },
+            { sessionId: SESSION, attemptId: crypto.randomUUID(), holds: true },
+          ],
+        },
+      },
+      { outcome: "unbound" },
+    );
+    expect([await shared.mark(), shared.marks]).toEqual(["shared_address", []]);
     // Held here, but dead since its row was read: no one is marked.
     const gone = service(LISTED("public"), {
       read: {
@@ -601,24 +617,20 @@ describe("the mark of a listed destination asked about without a token", () => {
     ]);
   });
 
-  test("two attempts bound to one address are both marked", async () => {
-    const old = boundAttempt(true);
-    const next = boundAttempt(true);
-    const both = byAddress([old, next]);
-    expect(await both.markAt()).toBe("address");
-    expect(both.marks).toEqual([old.attemptId, next.attemptId]);
-    // The old one is past its turn: its mark is the store's to refuse, and
-    // the new one is marked all the same.
-    const refusedFirst = byAddress([old, next], async (attemptId) =>
-      attemptId === old.attemptId ? "stale" : "no_turn",
-    );
-    expect(await refusedFirst.markAt()).toBe("address");
-    expect(refusedFirst.marks).toEqual([old.attemptId, next.attemptId]);
-    // One that lost its session is not asked to be marked.
-    const dead = boundAttempt(false);
-    const live = byAddress([dead, next]);
-    expect(await live.markAt()).toBe("address");
-    expect(live.marks).toEqual([next.attemptId]);
+  test("two attempts bound to one address mark no one and are refused as a shared address", async () => {
+    for (const holds of [
+      [true, true],
+      [true, false],
+      [false, false],
+    ]) {
+      const shared = byAddress(holds.map(boundAttempt));
+      expect([
+        holds,
+        await shared.markAt(),
+        shared.asked,
+        shared.marks,
+      ]).toEqual([holds, "shared_address", ["10.0.3.2"], []]);
+    }
   });
 
   test("an address bound to no live attempt opens as the lists say and marks no one", async () => {
@@ -626,29 +638,24 @@ describe("the mark of a listed destination asked about without a token", () => {
     expect([await markAt(), asked, marks]).toEqual(["none", ["10.0.3.2"], []]);
   });
 
-  test("an address whose attempts all lost their session is refused as stale", async () => {
-    const lost = byAddress([boundAttempt(false), boundAttempt(false)]);
+  test("an address whose one attempt lost its session is refused as stale", async () => {
+    const lost = byAddress([boundAttempt(false)]);
     expect([await lost.markAt(), lost.marks]).toEqual(["stale", []]);
-    // Each lost it between the read and its mark.
-    const raced = byAddress(
-      [boundAttempt(true), boundAttempt(true)],
-      async () => "stale",
-    );
-    expect(await raced.markAt()).toBe("stale");
-    expect(raced.marks).toHaveLength(2);
+    // It lost it between the read and its mark.
+    const raced = boundAttempt(true);
+    const late = byAddress([raced], async () => "stale");
+    expect([await late.markAt(), late.marks]).toEqual([
+      "stale",
+      [raced.attemptId],
+    ]);
   });
 
   test("a mark that cannot be written throws, and nothing is allowed", async () => {
-    const first = boundAttempt(true);
-    const { markAt, marks } = byAddress(
-      [first, boundAttempt(true)],
-      async (attemptId) => {
-        if (attemptId === first.attemptId) return "marked";
-        throw new Error("lock timeout");
-      },
-    );
+    const { markAt, marks } = byAddress([boundAttempt(true)], async () => {
+      throw new Error("lock timeout");
+    });
     await expect(markAt()).rejects.toThrow("lock timeout");
-    expect(marks).toHaveLength(2);
+    expect(marks).toHaveLength(1);
   });
 });
 

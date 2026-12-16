@@ -1025,10 +1025,13 @@ describe("the attempts bound to the address a request without a token came from"
     );
   });
 
-  test("a request without a token marks every attempt still holding its session at the address", async () => {
+  test("a request without a token marks the one attempt at its address, and no one at an address two share", async () => {
     const old = await bound();
     const next = await bound();
-    const dead = await bound();
+    const alone = await forwarding(BINDS);
+    expect(await alone.start("10.0.3.7")).toEqual({ bound: true });
+    const dead = await forwarding(BINDS);
+    expect(await dead.start("10.0.3.8")).toEqual({ bound: true });
     await db
       .update(attempts)
       .set({ leaseExpiresAt: new Date(Date.now() - 1_000) })
@@ -1044,7 +1047,6 @@ describe("the attempts bound to the address a request without a token came from"
       recordDenial: async () => {},
       recordFailed: () => {},
     });
-    expect(await service.markAt({ client: peer(WORKER) })).toBe("address");
     const markedOf = async (attemptId: string) =>
       (
         await db
@@ -1052,10 +1054,16 @@ describe("the attempts bound to the address a request without a token came from"
           .from(attempts)
           .where(eq(attempts.id, attemptId))
       )[0]?.at ?? null;
-    expect(await markedOf(old.attemptId)).not.toBeNull();
-    expect(await markedOf(next.attemptId)).not.toBeNull();
+    expect([
+      await service.markAt({ client: peer(WORKER) }),
+      await service.markAt({ client: peer("10.0.3.7") }),
+      await service.markAt({ client: peer("10.0.3.8") }),
+      await service.markAt({ client: peer(THIEF) }),
+    ]).toEqual(["shared_address", "address", "stale", "none"]);
+    expect(await markedOf(old.attemptId)).toBeNull();
+    expect(await markedOf(next.attemptId)).toBeNull();
+    expect(await markedOf(alone.attemptId)).not.toBeNull();
     expect(await markedOf(dead.attemptId)).toBeNull();
-    expect(await service.markAt({ client: peer(THIEF) })).toBe("none");
   });
 
   test("a row of another purpose with the same binding text is not found", async () => {
