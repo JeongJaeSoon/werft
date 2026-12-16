@@ -632,6 +632,105 @@ describe("대화 턴의 판단 까닭과 상세", () => {
     await within(dialog).findByText("읽은 것이 없습니다");
   });
 
+  describe("the repository places a turn read", () => {
+    const COMMIT = Array.from(
+      crypto.getRandomValues(new Uint8Array(20)),
+      (byte) => byte.toString(16).padStart(2, "0"),
+    ).join("");
+    const PLACES = [
+      {
+        kind: "file",
+        repository: "web",
+        path: "src/retry.ts",
+        number: null,
+        commit: COMMIT,
+        read_at: "2026-11-25T10:00:04.000Z",
+      },
+      {
+        kind: "tree",
+        repository: "web",
+        path: "",
+        number: null,
+        commit: COMMIT,
+        read_at: "2026-11-25T10:00:05.000Z",
+      },
+      {
+        kind: "pull_request",
+        repository: "api",
+        path: null,
+        number: 42,
+        commit: null,
+        read_at: "2026-11-25T10:00:06.000Z",
+      },
+      {
+        kind: "later_kind",
+        repository: "api",
+        path: null,
+        number: 7,
+        commit: null,
+        read_at: "2026-11-25T10:00:07.000Z",
+      },
+    ];
+
+    async function opened(repositoryReads: unknown) {
+      serve(
+        [turn(1)],
+        repositoryReads === undefined
+          ? detail(1)
+          : detail(1, { repository_reads: repositoryReads }),
+      );
+      const user = await setupUser();
+      await user.click(
+        await within(await table()).findByRole("button", {
+          name: /대화 턴 자세히 보기/,
+        }),
+      );
+      const dialog = await screen.findByRole("dialog", { name: "대화 턴" });
+      await within(dialog).findByText("배포 절차를 물어 답함");
+      return dialog;
+    }
+
+    test("each place as one line: repository, kind, where; a kind a later release added as named", async () => {
+      expect(
+        within(section(await opened(PLACES)))
+          .getAllByRole("listitem")
+          .map((item) => item.textContent),
+      ).toEqual([
+        `web · 파일 · src/retry.ts · @${COMMIT.slice(0, 7)}`,
+        `web · 폴더 · / · @${COMMIT.slice(0, 7)}`,
+        "api · 풀 리퀘스트 · #42",
+        "api · later_kind · #7",
+      ]);
+    });
+
+    const section = (dialog: HTMLElement) =>
+      within(dialog)
+        .getByRole("heading", { name: "읽은 저장소 위치" })
+        .closest("section") as HTMLElement;
+
+    test("a turn that read none says so, with no line", async () => {
+      const shown = section(await opened([]));
+      expect(shown.textContent).toContain("이 턴은 저장소를 읽지 않았습니다");
+      expect(within(shown).queryAllByRole("listitem")).toHaveLength(0);
+    });
+
+    test("withheld (null) says whose it is, not that none was read", async () => {
+      const shown = section(await opened(null));
+      expect(shown.textContent).toContain(
+        "이 대화의 내용은 참여한 사람만 볼 수 있습니다",
+      );
+      expect(shown.textContent).not.toContain(
+        "이 턴은 저장소를 읽지 않았습니다",
+      );
+      expect(within(shown).queryAllByRole("listitem")).toHaveLength(0);
+    });
+
+    test("an older server's turn, with no field, shows no section", async () => {
+      const dialog = await opened(undefined);
+      expect(dialog.textContent).not.toContain("읽은 저장소 위치");
+    });
+  });
+
   test("a withheld turn says whose it is and shows no text", async () => {
     serve(
       [turn(1, { place: "dm", withheld: true })],

@@ -41,10 +41,6 @@ export const INSTALLATION_CONFIG_TIMING = {
   maxStaleMs: 60_000,
 };
 
-const SWITCHES: ReadonlySet<InstallationConfigKey> = new Set([
-  "session_archive_dry_run",
-]);
-
 // The tracing parser took digits alone, around blanks it trimmed.
 const DIGITS_ONLY: ReadonlySet<InstallationConfigKey> = new Set([
   "trace_content_bytes",
@@ -57,13 +53,9 @@ const DIGITS_ONLY: ReadonlySet<InstallationConfigKey> = new Set([
  * An env value as the parser that read it before read it: a value an
  * earlier release ran on is carried in, not blocked, and one it refused is
  * not carried in. Most read a number with `Number` (so `1800.0`, `+1800`
- * and `1e3` too); the archive days, the trace sizes and the package age
- * took digits alone, and the switches `booleanFlag`'s four words.
+ * and `1e3` too); the trace sizes and the package age took digits alone.
  */
 function envValueOf(key: InstallationConfigKey, raw: string): unknown {
-  if (key === "session_archive_after_days") {
-    return /^\d+$/.test(raw) ? Number(raw) : raw;
-  }
   if (DIGITS_ONLY.has(key)) {
     const trimmed = raw.trim();
     return /^\d+$/.test(trimmed) ? Number(trimmed) : trimmed;
@@ -72,11 +64,6 @@ function envValueOf(key: InstallationConfigKey, raw: string): unknown {
   if (key === "packages_min_release_age_days") {
     const trimmed = raw.trim();
     return /^\d{1,4}$/.test(trimmed) ? Number(trimmed) : trimmed;
-  }
-  if (SWITCHES.has(key)) {
-    if (raw === "true" || raw === "1") return true;
-    if (raw === "false" || raw === "0") return false;
-    return raw;
   }
   const trimmed = raw.trim();
   const number = Number(trimmed);
@@ -88,10 +75,6 @@ function envValueOf(key: InstallationConfigKey, raw: string): unknown {
  * the one Compose's `${X:-…}` replaced, so a blank one is carried as refused.
  */
 const ONLY_EMPTY_IS_UNSET: ReadonlySet<InstallationConfigKey> = new Set([
-  "session_archive_after_days",
-  ...SWITCHES,
-  "workspace_stopped_ttl_sec",
-  "workspace_paused_ttl_sec",
   "event_replay_batch_bytes",
   "slack_input_hold_sec",
   "slack_task_reply_wait_sec",

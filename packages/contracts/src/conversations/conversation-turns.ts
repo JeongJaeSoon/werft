@@ -258,6 +258,31 @@ export const readConversationTurnResponseSchema = z
      * other turn. Absent from an older server.
      */
     proposal: taskProposalViewSchema.nullable().optional(),
+    /**
+     * The places in repositories the agent's own turn read, first read
+     * first, as the server saw them: never what was read. Null when
+     * `withheld`; none for a turn that read no repository. Absent from an
+     * older server.
+     */
+    repository_reads: z
+      .array(
+        z
+          .object({
+            // tree, file, pull_request, ci_status, ci_log, or one a later
+            // release added.
+            kind: z.string(),
+            /** The catalog id, as a task draft's repository names it. */
+            repository: z.string(),
+            path: z.string().nullable(),
+            /** A pull request's, or a CI run's. */
+            number: z.number().int().positive().nullable(),
+            commit: z.string().nullable(),
+            read_at: timestampSchema,
+          })
+          .strict(),
+      )
+      .nullable()
+      .optional(),
   })
   .strict();
 

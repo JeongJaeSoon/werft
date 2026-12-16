@@ -8,6 +8,7 @@ import {
   type ConversationRepositoryRead,
   type ConversationRepositoryReadRefusal,
   type RepositoryReadLocation,
+  type RepositoryReadOutcome,
   repositoryReadLocationSchema,
 } from "@werft-ai/contracts/repository-reads";
 import { OutsideError } from "@werft-ai/runtime-core";
@@ -56,6 +57,8 @@ const PULL_REQUEST_TITLE_CHARS = 300;
 export const REPOSITORY_READ_REFUSED_EVENT =
   "conversation.repository_read.refused";
 export const REPOSITORY_READ_EVENT = "conversation.repository_read.read";
+export const REPOSITORY_READ_TALLY_FAILED_EVENT =
+  "conversation.repository_read.tally_failed";
 
 // The gate's own reason is logged; a turn is told only which door is shut.
 const GATE_REFUSALS: Record<string, ConversationRepositoryReadRefusal> = {
@@ -125,13 +128,14 @@ async function entryAt(
  * place read is kept before the answer is handed on. Only the agent's own
  * turn in a channel it is bound to now, which no other organization shares,
  * reads at all. A refusal is logged with the turn, agent, tool, repository
- * and reason; a path, or what was read, never is.
+ * and reason; a path, or what was read, never is. Each read and refusal is
+ * counted by its tool and outcome alone.
  */
 export function createConversationRepositoryReads(deps: {
   gate: GitHubConversationReadGate;
   store: Pick<
     ConversationReadToolStore,
-    "channelBinding" | "recordRepositoryRead"
+    "channelBinding" | "recordRepositoryRead" | "tallyRepositoryRead"
   >;
   /** Asks Slack, and keeps its answer on the channel's binding. */
   sharing: ChannelSharingReadable;
@@ -224,6 +228,22 @@ export function createConversationRepositoryReads(deps: {
     return audience.outcome === "refused"
       ? { refused: audience.reason }
       : grant;
+  }
+
+  // A count not written is logged; the read is answered as it came out.
+  async function tallied(
+    tool: ConversationRepositoryRead["tool"],
+    outcome: RepositoryReadOutcome,
+  ) {
+    try {
+      await deps.store.tallyRepositoryRead(tool, outcome);
+    } catch (error) {
+      deps.logger?.info(REPOSITORY_READ_TALLY_FAILED_EVENT, {
+        tool,
+        outcome,
+        error: error instanceof Error ? error.name : typeof error,
+      });
+    }
   }
 
   const branchOf = (repositoryId: string): string | undefined =>
@@ -514,7 +534,9 @@ export function createConversationRepositoryReads(deps: {
         tool: read.tool,
         repository_id: "repository" in read.args ? read.args.repository : null,
       };
-      const refused = (refusal: Refusal): ConversationReadToolOutcome => {
+      const refused = async (
+        refusal: Refusal,
+      ): Promise<ConversationReadToolOutcome> => {
         deps.logger?.info(REPOSITORY_READ_REFUSED_EVENT, {
           ...fields,
           reason: refusal.refused,
@@ -523,6 +545,7 @@ export function createConversationRepositoryReads(deps: {
             : { gate_reason: refusal.gateReason }),
           ...(refusal.detail === undefined ? {} : { detail: refusal.detail }),
         });
+        await tallied(read.tool, refusal.refused);
         return { outcome: "refused", reason: refusal.refused };
       };
       // Whose turn and where, before anything is read of the channel: a
@@ -568,6 +591,7 @@ export function createConversationRepositoryReads(deps: {
         bytes: new TextEncoder().encode(answered.text).length,
         ms: now().getTime() - startedAt,
       });
+      await tallied(read.tool, "read");
       return { outcome: "read", text: answered.text };
     },
 
