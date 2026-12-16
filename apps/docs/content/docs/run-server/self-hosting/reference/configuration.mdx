@@ -344,5 +344,5 @@ TRACE_INGEST_URL=http://api:4319
 모델 연결·저장소는 DB 행으로 관리하며 콘솔 또는 설정 문서(`{"version": 1, "connections": {…}, "repositories": {…}}`)로 일괄 다루며, 가져오기는 추가(`add`·`unchanged`·`inactive`·`needs_value`)만 수행하고 충돌 시 `409 REVISION_CONFLICT`(형식 오류는 `400 BAD_REQUEST`)로 아무것도 쓰지 않는다.
 
 - **Compose / Kubernetes CLI**: `bun run settings export > settings.json`, `bun run settings import --document - --dry-run < settings.json` (Kubernetes는 `bun run settings:k8s …`).
-- **API**: `GET /v1/installation/settings/export`, `POST /v1/installation/settings/import?dry_run=true` (admin 웹 세션 전용, API key `403`).
+- **API**: `GET /v1/installation/settings/export`, `POST /v1/installation/settings/import?dry_run=true` (admin 웹 세션 전용, API key `403`). 가져오기가 더하는 저장소는 git host가 지금 풀리는 주소로 network 칸(사설·공개)을 정한다. loopback이나 설치 자신의 주소면 `400 address_not_allowed`, 이름이 풀리지 않으면 `503`으로 아무것도 쓰지 않는다.
 - **제거된 레거시 설정**: `PLATFORM_CONFIG_DIR`·`PLATFORM_LEGACY_CONFIG_DIR`·`SESSION_CATALOG_JSON`·`SLACK_API_URL`·`SLACK_EVENTS_PUBLIC_URL`과 설정 문서의 `mcp_servers`·`profiles`는 사용하지 않는다(Slack 이벤트 입구 주소와 워크스페이스 MCP 서버는 콘솔에서 등록). `auth_kind: "github_app_explicit"` 행이 있는 DB는 이를 모르는 옛 이미지로 되돌리지 않는다.

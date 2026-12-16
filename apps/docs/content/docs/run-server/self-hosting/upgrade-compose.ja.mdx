@@ -188,8 +188,8 @@ SDK が上がるとイメージ搭載のランタイムバージョンが変わ�
 
 このリリースの egress proxy は `EGRESS_CREDENTIAL_ALLOWLIST`・`EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` を読みません。credential route は API が grant ごとに付ける表示だけで開きます。モデル接続・リポジトリ・MCP サーバーは登録された network（プライベートならプライベートアドレスの規則、それ以外は公開 https）、object store は object store 設定、パッケージレジストリは packages route が決めます。表示のない grant は拒否します。コンソールはこれらのホストをワークスペースの許可するアドレスとして受け付けません。migration はありません。
 
-- **network が空の行は公開アドレスとして判断します。** 公開アドレスだけに解決される https でなければ、その行にはキーを送りません。コンソールで登録する接続・MCP サーバーは登録時に判断するため、作業はありません。
-- **プライベートアドレスの行は、このリリースまで api の `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` で移します。** api は起動時に、このリストの `host:port` にある接続・リポジトリ・MCP サーバーのうち network が空の行だけを一度プライベートとして残します。すでに network がある行には触れません。api の起動後に設定文書で加えたプライベート GHES のリポジトリは次の起動で移り、それまでは拒否されます。
+- **network が空の行は公開アドレスとして判断します。** 公開アドレスだけに解決される https でなければ、その行にはキーを送りません。コンソールで登録する接続・MCP サーバーと、API で取り込む設定文書のリポジトリは追加時に判断するため、作業はありません。
+- **プライベートアドレスの行は、このリリースまで api の `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` で移します。** api は起動時に、このリストの `host:port` にある接続・リポジトリ・MCP サーバーのうち network が空の行だけを一度プライベートとして残します。すでに network がある行には触れません。コマンドライン（`bun run settings import`）や `PLATFORM_SETTINGS_DOCUMENT` のシードで加えたプライベート GHES のリポジトリは network が空のまま残り、次に api が起動するときに移り、それまでは拒否されます。
 - **object store は api がそのアドレスを判断した後に開きます。** 公開アドレスの `http` object store は拒否します。
 - **`EGRESS_CREDENTIAL_ALLOWLIST` は何も開きません。** api はプライベートリストの移行から外すホストを選ぶときだけ読みます。
 - 値が残っていると egress proxy の起動ログに `Ignored removed settings` が、api の起動ログに `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST opens nothing …` の警告が残ります。移した後、Compose env と Helm の `config.egress.credentialAllowlist`・`config.egress.credentialPrivateAllowlist` から二つのリストを一緒に削除します。chart は `credentialPrivateAllowlist` をもう一リリース api にだけ渡し、`credentialAllowlist` はどこにも渡しません。release の compose ファイルはローカルの偽サーバーをプライベートに保つため、もう一リリース api にだけプライベートリストを渡します。

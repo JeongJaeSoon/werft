@@ -138,6 +138,10 @@ test("a rename to another git host drops the network judged for the old one; a r
   );
   expect(rows).toEqual([
     { id: "ghe", url: "https://github.com/org/moved.git", network: null },
-    { id: "said", url: "https://github.com/org/renamed.git", network: "public" },
+    {
+      id: "said",
+      url: "https://github.com/org/renamed.git",
+      network: "public",
+    },
   ]);
 });
