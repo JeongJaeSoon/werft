@@ -1,0 +1,294 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { createHash, randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import { scopesForRole } from "@werft-ai/contracts";
+import {
+  callerFor,
+  createAchievementJudge,
+  type TeamActor,
+} from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { and, eq, sql } from "drizzle-orm";
+import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
+import { insertPullRequestOutcome } from "../action/pull-requests.ts";
+import * as schema from "../schema.ts";
+import { insertDecisionModel } from "../testing/decision-model.ts";
+import {
+  makeFixtureRelease,
+  sessionPinColumns,
+  TEST_MODEL,
+} from "../testing/spec-pins.ts";
+import { createPostgresAchievementJudgments } from "./achievement-judgments.ts";
+import {
+  createPostgresAchievementRuleStore,
+  insertBuiltinAchievementTypes,
+} from "./achievement-rules.ts";
+
+/**
+ * A judgment runs after the quiet time, by when a turn boundary may have
+ * pinned the session to its agent's newer release for a turn still running.
+ * What it counts was made on the release of the attempt behind the session's
+ * last ended turn, and that is the release its achievements carry.
+ */
+
+let client: PGlite;
+let db: PgliteDatabase<typeof schema>;
+
+beforeEach(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema });
+  await insertDecisionModel(db);
+});
+
+afterEach(async () => {
+  await client.close();
+});
+
+/** A workspace counting each pull request, and a release of its agent. */
+async function workspace() {
+  const workspaceId = randomUUID();
+  await db
+    .insert(schema.workspaces)
+    .values({ id: workspaceId, slug: `ws-${workspaceId}`, name: "ws" });
+  await insertBuiltinAchievementTypes(db, workspaceId);
+  const userId = randomUUID();
+  await db.insert(schema.users).values({
+    id: userId,
+    email: `${userId}@example.invalid`,
+    passwordHash: "argon2id$placeholder",
+    displayName: "owner",
+  });
+  await db
+    .insert(schema.memberships)
+    .values({ workspaceId, userId, role: "admin" });
+  const owner: TeamActor = {
+    principal: callerFor(
+      {
+        kind: "user",
+        id: userId,
+        workspace_id: workspaceId,
+        role: "admin",
+        scopes: [...scopesForRole("admin")],
+      },
+      { kind: "web" },
+      randomUUID(),
+    ),
+    workspaceId,
+    userId,
+  };
+  const rules = createPostgresAchievementRuleStore(db);
+  const category = await rules.createCategory({
+    actor: owner,
+    receiptId: randomUUID(),
+    name: "Delivery",
+  });
+  if (category.outcome !== "created") throw new Error(category.outcome);
+  const [type] = await db
+    .select({ id: schema.achievementTypes.id })
+    .from(schema.achievementTypes)
+    .where(
+      and(
+        eq(schema.achievementTypes.workspaceId, workspaceId),
+        eq(schema.achievementTypes.key, "pull_request"),
+      ),
+    );
+  if (!type) throw new Error("no pull_request type");
+  const rule = await rules.createRule({
+    actor: owner,
+    receiptId: randomUUID(),
+    rule: {
+      category_id: category.category.id,
+      title: "Counted",
+      type_id: type.id,
+      definition: "Counts as it appears.",
+      judge: "always",
+      agent_ids: null,
+    },
+  });
+  if (rule.outcome !== "created") throw new Error(rule.outcome);
+  return {
+    workspaceId,
+    release: await makeFixtureRelease(db, { workspaceId }),
+  };
+}
+
+/** Another release of the agent `earlier` belongs to. */
+async function laterRelease(earlier: string): Promise<string> {
+  const [row] = await db
+    .select()
+    .from(schema.agentReleases)
+    .where(eq(schema.agentReleases.id, earlier));
+  if (!row) throw new Error("release vanished");
+  const id = `sha256:${createHash("sha256").update(randomUUID()).digest("hex")}`;
+  await db.insert(schema.agentReleases).values({ ...row, id });
+  return id;
+}
+
+async function session(workspaceId: string, agentReleaseId: string) {
+  const id = randomUUID();
+  await db.insert(schema.sessions).values({
+    id,
+    ownerId: workspaceId,
+    workspaceId,
+    agentReleaseId,
+    ...sessionPinColumns(TEST_MODEL),
+    repoUrl: "https://github.com/acme/app.git",
+    branch: `agent/${id}`,
+    repositoryId: "app",
+    authRevision: 1,
+    executionGeneration: 1,
+    leaseEpoch: 1,
+  });
+  return id;
+}
+
+/** The turn boundary's move: the session now names `release`. */
+async function pinned(sessionId: string, release: string) {
+  await db
+    .update(schema.sessions)
+    .set({ agentReleaseId: release, ...sessionPinColumns(TEST_MODEL) })
+    .where(eq(schema.sessions.id, sessionId));
+}
+
+/**
+ * Turn `sequence` of the session on a new attempt that claimed `release`
+ * (null: an attempt from before the release was recorded), ended or still
+ * running.
+ */
+async function turn(
+  sessionId: string,
+  sequence: number,
+  release: string | null,
+  state: "ended" | "running",
+) {
+  const attemptId = randomUUID();
+  await db.insert(schema.attempts).values({
+    id: attemptId,
+    sessionId,
+    executionId: `exec-${attemptId}`,
+    leaseEpoch: 1,
+    executionGeneration: 1,
+    authRevision: 1,
+    state: "allocated",
+    leaseExpiresAt: sql`now() + interval '1 minute'`,
+    agentReleaseId: release,
+  });
+  await db.insert(schema.turns).values({
+    sessionId,
+    sequence,
+    message: `ask ${sequence}`,
+    attemptId,
+    ...(state === "ended"
+      ? { status: "completed", endedAt: sql`now()` }
+      : { status: "running" }),
+  });
+}
+
+let nextNumber = 10;
+/** A pull request the session opened, as the PR service writes it. */
+async function pullRequest(workspaceId: string, sessionId: string) {
+  nextNumber += 1;
+  const receiptId = randomUUID();
+  await db.insert(schema.receipts).values({
+    id: receiptId,
+    ownerId: workspaceId,
+    operation: "open_pull_request",
+    targetRef: { session_id: sessionId, turn_id: null, request_id: null },
+    status: "succeeded",
+    result: {},
+    error: null,
+    actor: {
+      principal: { kind: "api_key", id: "key-achievements" },
+      actor_user_id: null,
+      agent_id: null,
+    },
+  });
+  await db.transaction((tx) =>
+    insertPullRequestOutcome(tx, {
+      ownerId: workspaceId,
+      sessionId,
+      url: `https://github.com/acme/app/pull/${nextNumber}`,
+      repositoryId: "app",
+      number: nextNumber,
+      title: "Retry failed payments",
+      head: `agent/${sessionId}`,
+      base: "main",
+      adopted: false,
+      receiptId,
+      createdAt: new Date(),
+    }),
+  );
+}
+
+/** Runs the session's queued judgment now, past its quiet time. */
+async function judged(sessionId: string) {
+  await db
+    .update(schema.achievementJudgments)
+    .set({ nextAttemptAt: sql`now() - interval '1 second'` })
+    .where(eq(schema.achievementJudgments.sessionId, sessionId));
+  await createAchievementJudge({
+    store: createPostgresAchievementJudgments(db),
+    outputs: {
+      readOutputs: async () => ({ status: "none" }),
+      openOutput: async () => ({ status: "missing" }),
+    },
+    logger: { info() {}, warn() {} },
+    models: { ids: async () => ["luna-main"] },
+  }).runOnce();
+  return db
+    .select({
+      status: schema.achievementJudgments.status,
+    })
+    .from(schema.achievementJudgments)
+    .where(eq(schema.achievementJudgments.sessionId, sessionId));
+}
+
+async function releasesCounted(sessionId: string) {
+  const rows = await db
+    .select({ agentReleaseId: schema.sessionAchievements.agentReleaseId })
+    .from(schema.sessionAchievements)
+    .where(eq(schema.sessionAchievements.sessionId, sessionId));
+  return rows.map((row) => row.agentReleaseId);
+}
+
+describe("the release an achievement is counted for", () => {
+  test("a judgment run after the session moved to a newer release counts for the release its ended turn ran on", async () => {
+    const { workspaceId, release: first } = await workspace();
+    const second = await laterRelease(first);
+    const sessionId = await session(workspaceId, first);
+    await turn(sessionId, 1, first, "ended");
+    await pullRequest(workspaceId, sessionId);
+    // The next message's turn boundary moved the session on; that turn runs.
+    await pinned(sessionId, second);
+    await turn(sessionId, 2, second, "running");
+
+    expect(await judged(sessionId)).toEqual([{ status: "succeeded" }]);
+    expect(await releasesCounted(sessionId)).toEqual([first]);
+  });
+
+  test("it is the last ended turn's release, not an earlier one's", async () => {
+    const { workspaceId, release: first } = await workspace();
+    const second = await laterRelease(first);
+    const third = await laterRelease(first);
+    const sessionId = await session(workspaceId, first);
+    await turn(sessionId, 1, first, "ended");
+    await pinned(sessionId, second);
+    await turn(sessionId, 2, second, "ended");
+    await pullRequest(workspaceId, sessionId);
+    await pinned(sessionId, third);
+    await turn(sessionId, 3, third, "running");
+
+    expect(await judged(sessionId)).toEqual([{ status: "succeeded" }]);
+    expect(await releasesCounted(sessionId)).toEqual([second]);
+  });
+
+  test("an ended turn on an attempt from before the release was recorded counts for the session's release", async () => {
+    const { workspaceId, release } = await workspace();
+    const sessionId = await session(workspaceId, release);
+    await turn(sessionId, 1, null, "ended");
+    await pullRequest(workspaceId, sessionId);
+
+    expect(await judged(sessionId)).toEqual([{ status: "succeeded" }]);
+    expect(await releasesCounted(sessionId)).toEqual([release]);
+  });
+});
