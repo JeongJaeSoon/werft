@@ -36,13 +36,13 @@ export const agentSettingsKo = {
     "보던 화면의 설정: {seen}. 지금 설정: {now}. 아래 차이를 확인하고 필요하면 다시 그 설정을 쓰세요.",
   "agent.card.title": "상세 설정",
   "agent.card.intro":
-    "이름과 설명은 저장하면 바로 바뀝니다. 실행 설정은 새 버전으로 저장되고, 에이전트가 쓰는 값이 달라지면 릴리스를 만들어 바로 적용합니다.",
+    "이름과 설명은 저장하면 바로 바뀝니다. 실행 설정은 새 버전으로 저장되고, 에이전트가 쓰는 값이 달라지면 바로 적용합니다.",
   "agent.card.identity": "이름과 설명",
   "agent.card.identityHint":
-    "새 버전이나 릴리스 없이 바로 바뀝니다. 이름과 설명은 사람이 보는 값이고 모델에게는 전해지지 않습니다. 맡을 일과 행동 방식은 저장소의 CLAUDE.md나 AGENTS.md에 적으세요.",
+    "새 버전 없이 바로 바뀝니다. 이름과 설명은 사람이 보는 값이고 모델에게는 전해지지 않습니다. 맡을 일과 행동 방식은 저장소의 CLAUDE.md나 AGENTS.md에 적으세요.",
   "agent.card.run": "실행 설정",
   "agent.card.runHint":
-    "저장하면 새 버전이 생기고, 에이전트가 쓰는 값이 달라지면 릴리스를 만들어 바로 적용합니다. 값이 같으면 릴리스는 만들지 않습니다.",
+    "저장하면 새 버전이 생기고, 에이전트가 쓰는 값이 달라지면 바로 적용합니다. 값이 같으면 적용하지 않습니다.",
   "agent.card.save": "저장",
   "agent.card.saving": "저장하는 중…",
   "agent.card.stale":
@@ -69,7 +69,7 @@ export const agentSettingsKo = {
   "agent.effective.title": "지금 적용되는 값",
   "agent.effective.hint":
     "지금 설정 기준입니다. 진행 중인 턴은 앞 값으로 끝나고, 다음 턴부터 이 값을 씁니다.",
-  "agent.effective.none": "아직 릴리스가 없어 적용되는 값이 없습니다.",
+  "agent.effective.none": "아직 지금 설정이 없어 적용되는 값이 없습니다.",
   "agent.draft.pendingTitle": "적용 대기",
   "agent.draft.failedTitle": "적용 실패",
   "agent.draft.pending":
@@ -79,7 +79,7 @@ export const agentSettingsKo = {
   "agent.draft.retry": "다시 시도",
   "agent.draft.discard": "버리기",
   "agent.draft.done": "적용했습니다.",
-  "agent.card.releasedAt": "릴리스 {at}",
+  "agent.card.releasedAt": "{at}부터",
   "agent.card.summaryTitle": "에이전트 카드",
   "agent.card.subActive": "지금 설정의 버전입니다. 읽기 전용.",
   "agent.card.subDraft":
@@ -90,7 +90,7 @@ export const agentSettingsKo = {
     "지금 설정의 버전이지만 에이전트가 {status} 상태라 새 세션은 쓰지 않습니다. 읽기 전용.",
   "agent.card.raw": "카드 원문",
   "agent.card.rawSub": "최신 버전 기준 · 읽기 전용",
-  "agent.card.rawSubActive": "릴리스된 버전 기준 · 읽기 전용",
+  "agent.card.rawSubActive": "지금 설정의 버전 기준 · 읽기 전용",
   "agent.card.edit": "상세 설정 편집",
   "agent.card.copy": "복사",
   "agent.card.copied": "복사했습니다",
@@ -102,7 +102,7 @@ export const agentSettingsKo = {
   "agentCard.connectionPick": "연결을 고르세요",
   "agentCard.connectionGone": "{id} (꺼졌거나 없어진 연결)",
   "agentCard.connectionHint":
-    "에이전트가 모델을 부를 연결입니다. 저장하면 이 연결로 새 릴리스가 만들어집니다.",
+    "에이전트가 모델을 부를 연결입니다. 저장하면 이 연결로 바뀝니다.",
   "agentCard.connectionNone":
     "켜진 모델 연결이 없습니다. 어드민이 설정 > 에이전트 연결 > 모델 연결에서 연결과 모델을 추가해야 합니다.",
   "agent.connection.option": "{id} · {kind}",
@@ -153,13 +153,13 @@ export const agentSettingsEn: Record<keyof typeof agentSettingsKo, string> = {
     "This page showed {seen} as the current settings; they are now {now}. Check the difference below and use those settings again if you still want to.",
   "agent.card.title": "Settings",
   "agent.card.intro":
-    "Name and description change as soon as you save. Run settings are saved as a new version, and when the values the agent runs with change, a release is made and applied at once.",
+    "Name and description change as soon as you save. Run settings are saved as a new version, and when the values the agent runs with change, they apply at once.",
   "agent.card.identity": "Name and description",
   "agent.card.identityHint":
-    "They change at once, with no new version or release. The name and description are for people; the model does not see them. Put what it does and how it behaves in the repository's CLAUDE.md or AGENTS.md.",
+    "They change at once, with no new version. The name and description are for people; the model does not see them. Put what it does and how it behaves in the repository's CLAUDE.md or AGENTS.md.",
   "agent.card.run": "Run settings",
   "agent.card.runHint":
-    "Saving creates a new version, and when the values the agent runs with change, a release is made and applied at once. If they are the same, no release is made.",
+    "Saving creates a new version, and when the values the agent runs with change, they apply at once. If they are the same, nothing changes.",
   "agent.card.save": "Save",
   "agent.card.saving": "Saving…",
   "agent.card.stale":
@@ -186,7 +186,8 @@ export const agentSettingsEn: Record<keyof typeof agentSettingsKo, string> = {
   "agent.effective.title": "Values in use now",
   "agent.effective.hint":
     "Read from the current settings. A turn under way ends on the earlier values, and the next turn uses these.",
-  "agent.effective.none": "There is no release yet, so no values apply.",
+  "agent.effective.none":
+    "There are no current settings yet, so no values apply.",
   "agent.draft.pendingTitle": "Waiting to apply",
   "agent.draft.failedTitle": "Could not apply",
   "agent.draft.pending":
@@ -196,7 +197,7 @@ export const agentSettingsEn: Record<keyof typeof agentSettingsKo, string> = {
   "agent.draft.retry": "Try again",
   "agent.draft.discard": "Discard",
   "agent.draft.done": "Applied.",
-  "agent.card.releasedAt": "Released {at}",
+  "agent.card.releasedAt": "Since {at}",
   "agent.card.summaryTitle": "Agent card",
   "agent.card.subActive": "The version in the current settings. Read-only.",
   "agent.card.subDraft": "The latest version, not released yet. Read-only.",
@@ -205,7 +206,7 @@ export const agentSettingsEn: Record<keyof typeof agentSettingsKo, string> = {
     "The current settings' version, but the agent is {status}, so new sessions do not use it. Read-only.",
   "agent.card.raw": "Card source",
   "agent.card.rawSub": "Latest version · read-only",
-  "agent.card.rawSubActive": "Released version · read-only",
+  "agent.card.rawSubActive": "Current settings' version · read-only",
   "agent.card.edit": "Edit settings",
   "agent.card.copy": "Copy",
   "agent.card.copied": "Copied",
@@ -217,7 +218,7 @@ export const agentSettingsEn: Record<keyof typeof agentSettingsKo, string> = {
   "agentCard.connectionPick": "Choose a connection",
   "agentCard.connectionGone": "{id} (disabled or gone)",
   "agentCard.connectionHint":
-    "Where the agent calls its model. Saving makes a new release on this connection.",
+    "Where the agent calls its model. Saving switches it to this connection.",
   "agentCard.connectionNone":
     "No model connection is enabled. An admin adds connections and their models under Settings > Agent connections > Model connections.",
   "agent.connection.option": "{id} · {kind}",
@@ -268,13 +269,13 @@ export const agentSettingsJa: Record<keyof typeof agentSettingsKo, string> = {
     "このページでは {seen} が現在の設定と表示されていましたが、現在は {now} です。下の差分を確認し、必要であれば再度その設定を使ってください。",
   "agent.card.title": "詳細設定",
   "agent.card.intro":
-    "名前と説明は保存するとすぐに変わります。実行設定は新しいバージョンとして保存され、エージェントが使う値が変わるときはリリースを作成してすぐに適用します。",
+    "名前と説明は保存するとすぐに変わります。実行設定は新しいバージョンとして保存され、エージェントが使う値が変わるときはすぐに適用します。",
   "agent.card.identity": "名前と説明",
   "agent.card.identityHint":
-    "新しいバージョンやリリースなしですぐに変わります。名前と説明は人が見るための値で、モデルには渡されません。任せる仕事と振る舞い方はリポジトリの CLAUDE.md や AGENTS.md に書いてください。",
+    "新しいバージョンなしですぐに変わります。名前と説明は人が見るための値で、モデルには渡されません。任せる仕事と振る舞い方はリポジトリの CLAUDE.md や AGENTS.md に書いてください。",
   "agent.card.run": "実行設定",
   "agent.card.runHint":
-    "保存すると新しいバージョンが作成され、エージェントが使う値が変わるときはリリースを作成してすぐに適用します。値が同じなら、リリースは作成しません。",
+    "保存すると新しいバージョンが作成され、エージェントが使う値が変わるときはすぐに適用します。値が同じなら、何も変わりません。",
   "agent.card.save": "保存",
   "agent.card.saving": "保存中…",
   "agent.card.stale":
@@ -302,7 +303,8 @@ export const agentSettingsJa: Record<keyof typeof agentSettingsKo, string> = {
   "agent.effective.title": "今適用されている値",
   "agent.effective.hint":
     "現在の設定の値です。実行中のターンは前の値のまま終わり、次のターンからこの値を使います。",
-  "agent.effective.none": "まだリリースがないため、適用される値はありません。",
+  "agent.effective.none":
+    "まだ現在の設定がないため、適用される値はありません。",
   "agent.draft.pendingTitle": "適用待ち",
   "agent.draft.failedTitle": "適用失敗",
   "agent.draft.pending":
@@ -322,13 +324,13 @@ export const agentSettingsJa: Record<keyof typeof agentSettingsKo, string> = {
     "現在の設定のバージョンですが、エージェントが「{status}」のため新しいセッションでは使われません。読み取り専用。",
   "agent.card.raw": "カードの原文",
   "agent.card.rawSub": "最新バージョン · 読み取り専用",
-  "agent.card.rawSubActive": "リリース済みバージョン · 読み取り専用",
+  "agent.card.rawSubActive": "現在の設定のバージョン基準 · 読み取り専用",
   "agent.card.edit": "詳細設定を編集",
   "agent.card.copy": "コピー",
   "agent.card.copied": "コピーしました",
   "agent.card.copyFailed":
     "コピーできませんでした。原文を選択して手動でコピーしてください。",
-  "agent.card.releasedAt": "リリース {at}",
+  "agent.card.releasedAt": "{at} から",
 
   "agent.readOnly":
     "このエージェントの設定は見るだけです。変更するのは担当チームのメンバーとエージェント管理者です。",
@@ -336,7 +338,7 @@ export const agentSettingsJa: Record<keyof typeof agentSettingsKo, string> = {
   "agentCard.connectionPick": "接続を選んでください",
   "agentCard.connectionGone": "{id}（無効またはなくなった接続）",
   "agentCard.connectionHint":
-    "エージェントがモデルを呼ぶ接続です。保存するとこの接続で新しいリリースが作成されます。",
+    "エージェントがモデルを呼ぶ接続です。保存するとこの接続に切り替わります。",
   "agentCard.connectionNone":
     "有効なモデル接続がありません。アドミン が「設定 > エージェント接続 > モデル接続」で接続とモデルを追加する必要があります。",
   "agent.connection.option": "{id} · {kind}",
