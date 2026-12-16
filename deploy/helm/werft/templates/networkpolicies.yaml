@@ -1,5 +1,9 @@
 {{- if .Values.networkPolicy.enabled }}
 {{- $installation := include "ap.installationId" . -}}
+{{- $workers := include "ap.workerNamespaces" . | fromJson }}
+{{- $release := .Release.Namespace }}
+{{- range $namespace := compact (list $workers.current $workers.previous) }}
+{{- with $ }}
 # Worker Pods, by the labels the kubernetes execution backend puts on them:
 # nothing reaches them, and they reach the egress proxy alone. No DNS (a
 # query is a way out too), no other worker, no database, no node or cloud
@@ -9,6 +13,9 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: {{ include "ap.fullname" . }}-worker
+  {{- if ne $namespace $release }}
+  namespace: {{ $namespace }}
+  {{- end }}
   labels:
     {{- include "ap.labels" (dict "root" . "component" "worker") | nindent 4 }}
 spec:
@@ -24,6 +31,7 @@ spec:
         - podSelector:
             matchLabels:
               {{- include "ap.selectorLabels" (dict "root" . "component" "egress-proxy") | nindent 14 }}
+          {{- with include "ap.namespaceSelector" (dict "from" $namespace "to" $release) }}{{ . | nindent 10 }}{{ end }}
       ports:
         - {protocol: TCP, port: 3128}
         - {protocol: TCP, port: 3129}
@@ -32,10 +40,13 @@ spec:
         - podSelector:
             matchLabels:
               {{- include "ap.selectorLabels" (dict "root" . "component" "api") | nindent 14 }}
+          {{- with include "ap.namespaceSelector" (dict "from" $namespace "to" $release) }}{{ . | nindent 10 }}{{ end }}
       ports:
         - {protocol: TCP, port: 3200}
     {{- end }}
 ---
+{{- end }}
+{{- end }}
 # The proxy takes connections from workers, and from the API on the
 # credential port alone, where the API asks it for its own addresses
 # (INSTALLATION_PROXY_ADDRESSES_URL). Its allowlists and the
@@ -56,11 +67,7 @@ spec:
   policyTypes: [Ingress{{ if .Values.networkPolicy.egressProxy.restrict }}, Egress{{ end }}]
   ingress:
     - from:
-        - podSelector:
-            matchLabels:
-              app.kubernetes.io/part-of: werft
-              app.kubernetes.io/component: worker
-              werft.installation: {{ $installation | quote }}
+        {{- include "ap.workerPeers" (dict "workers" $workers "release" $release "installation" $installation) | trim | nindent 8 }}
         {{- if .Values.conversationRuntime.enabled }}
         - podSelector:
             matchLabels:
@@ -121,11 +128,7 @@ spec:
             matchLabels:
               {{- include "ap.selectorLabels" (dict "root" . "component" "egress-proxy") | nindent 14 }}
         {{- if .Values.networkPolicy.worker.allowDirectGateway }}
-        - podSelector:
-            matchLabels:
-              app.kubernetes.io/part-of: werft
-              app.kubernetes.io/component: worker
-              werft.installation: {{ $installation | quote }}
+        {{- include "ap.workerPeers" (dict "workers" $workers "release" $release "installation" $installation) | trim | nindent 8 }}
         {{- end }}
       ports:
         - {protocol: TCP, port: 3200}

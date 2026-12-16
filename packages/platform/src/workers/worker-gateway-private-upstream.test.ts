@@ -61,7 +61,6 @@ function harness(
     judgeNetwork?: ConnectionNetwork;
     /** null: the installation's hosts cannot all be told. */
     deny?: readonly string[] | null;
-    operatorListed?: boolean;
     gate?: boolean;
     /** What a judgment at use answers, for each URL asked. */
     publicJudge?: (url: string) => "public" | PublicUpstreamRefusal;
@@ -183,7 +182,6 @@ function harness(
               denyAsked.push(1);
               return options.deny === undefined ? OWN : options.deny;
             },
-            operatorListed: () => options.operatorListed === true,
           },
         }),
     ...(options.publicJudge === undefined
@@ -296,39 +294,19 @@ describe("a connection registered as private", () => {
     expect(denyAsked).toEqual([]);
   });
 
-  test("on the operator's private allowlist, that proxy is granted as before the mark: unmarked, its own lists deciding", async () => {
+  test("hosts that cannot all be told leave no private grant: a retryable refusal, never a mark with a shorter list", async () => {
     const { gateway } = harness({
       network: "private",
       judgeNetwork: "private",
-      operatorListed: true,
+      deny: null,
     });
-    const granted = await session(gateway, false);
-    expect(granted.upstream).toEqual({
-      url: INSIDE,
-      headers: [["x-api-key", "provider-key"]],
-    });
-    expect((await judgment(gateway, false)).upstream).toEqual(JUDGE);
-    for (const ask of [call, turnCall]) {
-      expect((await ask(gateway, false)).upstream).toEqual(UNMARKED);
-    }
-  });
-
-  test("hosts that cannot all be told leave no private grant: a retryable refusal, never a mark with a shorter list", async () => {
-    for (const operatorListed of [false, true]) {
-      const { gateway } = harness({
-        network: "private",
-        judgeNetwork: "private",
-        deny: null,
-        operatorListed,
+    for (const ask of [session, title, judgment, call, turnCall]) {
+      await expect(ask(gateway, true)).rejects.toMatchObject({
+        status: 503,
+        code: "BACKEND_UNAVAILABLE",
+        reasonCode: "private_deny_unavailable",
+        retryable: true,
       });
-      for (const ask of [session, title, judgment, call, turnCall]) {
-        await expect(ask(gateway, true)).rejects.toMatchObject({
-          status: 503,
-          code: "BACKEND_UNAVAILABLE",
-          reasonCode: "private_deny_unavailable",
-          retryable: true,
-        });
-      }
     }
   });
 
@@ -512,17 +490,6 @@ describe("a connection that is not private, judged again at every grant", () => 
     expect(judged).toEqual([INSIDE, INSIDE, JUDGE.url]);
   });
 
-  test("a row from before the network column whose host only the operator's private list names keeps to the private rules, unjudged", async () => {
-    const { gateway, judged } = harness({
-      operatorListed: true,
-      publicJudge: () => "address_not_allowed",
-    });
-    for (const ask of every) {
-      expect((await ask(gateway, false)).upstream).not.toHaveProperty("allow");
-    }
-    expect(judged).toEqual([]);
-  });
-
   test("a private one is never judged as public", async () => {
     const { gateway, judged } = harness({
       network: "private",
@@ -534,13 +501,17 @@ describe("a connection that is not private, judged again at every grant", () => 
     expect(judged).toEqual([]);
   });
 
-  test("with no way to tell which hosts the operator listed as private, a row from before the network column goes as it did", async () => {
+  // No operator's list keeps such a row private any more, gate or none.
+  test("with no private gate, a row from before the network column is judged as a public one all the same", async () => {
     const { gateway, judged } = harness({
       gate: false,
       publicJudge: () => "address_not_allowed",
     });
-    expect((await session(gateway, true)).upstream).toEqual(UNMARKED);
-    expect(judged).toEqual([]);
+    await expect(session(gateway, true)).rejects.toMatchObject({
+      status: 403,
+      reasonCode: "address_not_allowed",
+    });
+    expect(judged).toEqual([INSIDE]);
   });
 });
 
@@ -670,17 +641,7 @@ describe("a connection judged public, for a proxy that reads a deny list on it",
     });
   });
 
-  test("an unjudged row stays as it was, and a private one keeps its private mark", async () => {
-    const listed = harness({
-      operatorListed: true,
-      publicJudge: () => "public",
-    });
-    for (const ask of every) {
-      const { upstream } = await ask(listed.gateway, "public-deny");
-      expect(upstream).not.toHaveProperty("deny");
-      expect(upstream).not.toHaveProperty("allow");
-    }
-    expect(listed.denyAsked).toEqual([]);
+  test("a private one keeps its private mark", async () => {
     const lan = harness({
       network: "private",
       judgeNetwork: "private",

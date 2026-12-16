@@ -18,6 +18,7 @@ import {
   bigint,
   boolean,
   check,
+  doublePrecision,
   foreignKey,
   index,
   integer,
@@ -577,7 +578,45 @@ export const executionQueueSamples = pgTable("execution_queue_samples", {
   sessionsInLine: integer("sessions_in_line").notNull(),
   executionSlotsUsed: integer("execution_slots_used").notNull(),
   executionSlotLimit: integer("execution_slot_limit").notNull(),
+  // Every owner's sessions not cleaned up, counted to the end: what the
+  // installation's figures show once they pass what a read counts at once.
+  // Null in a minute an older image sampled.
+  sessionsIdle: integer("sessions_idle"),
+  sessionsFailed: integer("sessions_failed"),
+  sessionsStopped: integer("sessions_stopped"),
+  sessionsTotal: integer("sessions_total"),
 });
+
+// The scheduler's passes summed since the first, one row (id always true):
+// each pass that ran under the lock adds itself at its end, and the metrics
+// role reads the row at a scrape. `duration_le[i]` counts the passes within
+// SCHEDULER_PASS_DURATION_BUCKETS[i] seconds.
+export const schedulerPassTotals = pgTable(
+  "scheduler_pass_totals",
+  {
+    id: boolean().primaryKey().default(true),
+    completed: bigint({ mode: "number" }).notNull(),
+    more: bigint({ mode: "number" }).notNull(),
+    durationSeconds: doublePrecision("duration_seconds").notNull(),
+    durationLe: bigint("duration_le", { mode: "number" }).array().notNull(),
+    launches: bigint({ mode: "number" }).notNull(),
+    reconciled: bigint({ mode: "number" }).notNull(),
+    idleStops: bigint("idle_stops", { mode: "number" }).notNull(),
+    workspacesScanned: bigint("workspaces_scanned", {
+      mode: "number",
+    }).notNull(),
+    reconcileSeconds: doublePrecision("reconcile_seconds").notNull(),
+    makeRoomSeconds: doublePrecision("make_room_seconds").notNull(),
+    fillSeconds: doublePrecision("fill_seconds").notNull(),
+    workspacesSeconds: doublePrecision("workspaces_seconds").notNull(),
+    lastPassEndAt: timestamp("last_pass_end_at", {
+      withTimezone: true,
+    }).notNull(),
+  },
+  (table) => [
+    check("scheduler_pass_totals_single_row_check", sql`${table.id}`),
+  ],
+);
 
 // The slot count each scheduler pass writes and the API reads, and why. One
 // row (id always true); machine columns are null unless it came from them.
@@ -668,6 +707,10 @@ export const workerCredentials = pgTable(
     // (a restart with an edited config) no longer matches, and the proxy is
     // refused rather than sent somewhere the attempt never agreed to.
     binding: text("binding"),
+    // When the worker's own bind (`egress_start_bind`) first held this
+    // `egress_report` token, written with its binding. A worker whose bind
+    // failed hands its engine no token, so the engine's calls go out unmarked.
+    startBoundAt: timestamp("start_bound_at", { withTimezone: true }),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
@@ -683,6 +726,14 @@ export const workerCredentials = pgTable(
     uniqueIndex("worker_credentials_live_purpose_idx")
       .on(table.attemptId, table.purpose)
       .where(sql`${table.revokedAt} IS NULL`),
+    // The forward proxy asks, for a request that carries no token, which
+    // live attempts are bound to the address it came from. `expires_at` is
+    // left out: every heartbeat moves it.
+    index("worker_credentials_egress_address_idx")
+      .on(table.binding)
+      .where(
+        sql`${table.purpose} = 'egress_report' AND ${table.revokedAt} IS NULL`,
+      ),
     check(
       "worker_credentials_purpose_check",
       sql`${table.purpose} IN (${sqlLiterals(["gateway", ...EGRESS_PURPOSE_VALUES, "egress_report"])})`,
@@ -1138,8 +1189,8 @@ export const providerConnections = pgTable(
     /**
      * What the endpoint resolved to when the row was registered, or
      * `private` carried over from the operator's private allowlist. Null on
-     * a row from before and on an imported one: the egress proxy's own lists
-     * then decide, as they did. Set once, like the definition.
+     * a row from before and on an imported one, which is judged as a public
+     * one. Set once, like the definition.
      */
     network: text().$type<"public" | "private">(),
     /**

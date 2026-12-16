@@ -217,14 +217,18 @@ function issueIn(
 /**
  * The agent's row, shared, before anything else a turn's issue locks: a
  * change of its rollout and an approval of its channel lock it before the
- * binding, and each waits for the turn or the turn for it.
+ * binding, and each waits for the turn or the turn for it. Says whether an
+ * emergency stop of the agent holds, read under that share: the stop writes
+ * the row, so it waits for a turn written first and ends it, and a turn
+ * after it reads the stop here.
  */
 export async function shareAgentRow(tx: Database, agentId: string) {
-  await tx
-    .select({ id: agents.id })
+  const [agent] = await tx
+    .select({ stoppedAt: agents.emergencyStoppedAt })
     .from(agents)
     .where(eq(agents.id, agentId))
     .for("share");
+  return { stopped: agent != null && agent.stoppedAt !== null };
 }
 
 /** Takes back a mention's turn whose message another turn engaged first. */
@@ -379,8 +383,11 @@ export function createPostgresConversationCalls(
     issueTurnPermitAtomic(input) {
       return db.transaction(
         async (tx): Promise<ConversationTurnPermitIssue> => {
+          const { stopped } = await shareAgentRow(tx, input.agentId);
           const refused = await turnScopeIn(tx, input);
           if (refused !== null) return refused;
+          // The agent as a whole stopped: no turn, as in a stopped channel.
+          if (stopped) return { outcome: "channel_stopped" };
           await tx.insert(conversationTurns).values({
             id: input.turnId,
             workspaceId: input.workspaceId,
@@ -418,9 +425,11 @@ export function createPostgresConversationCalls(
       });
       return db
         .transaction(async (tx) => {
-          await shareAgentRow(tx, input.agentId);
+          const { stopped } = await shareAgentRow(tx, input.agentId);
           const refused = await turnScopeIn(tx, input);
           if (refused !== null) return refused;
+          // The agent as a whole stopped: no turn, as in a stopped channel.
+          if (stopped) return { outcome: "channel_stopped" as const };
           // A try again carries nothing: it answers what the try it follows
           // held, so it holds that try's sources.
           const [followed] =

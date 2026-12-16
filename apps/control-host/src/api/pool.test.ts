@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { createServer, type Socket } from "node:net";
 import {
   WORKER_HEARTBEAT_INTERVAL_MS,
   WORKER_LEASE_SAFETY_MARGIN_MS,
@@ -7,9 +8,12 @@ import {
   DEFAULT_POOL_MAX,
   HEARTBEAT_BATCH_STATEMENT_MS,
   HEARTBEAT_LOCK_TIMEOUT_MS,
+  LINE_RANKS,
+  runWithLineRank,
 } from "@werft-ai/db/pool";
 import { createLogger } from "@werft-ai/observability";
 import { DEFAULT_LEASE_TTL_MS } from "@werft-ai/platform";
+import type { PoolClient } from "pg";
 import {
   API_POOL_TIMEOUTS,
   createApiPool,
@@ -92,5 +96,62 @@ describe("pool configuration", () => {
     expect(worst).toBe(14_000);
     expect(allowed).toBe(18_000);
     expect(worst).toBeLessThanOrEqual(allowed);
+  });
+});
+
+// AuthenticationOk and ReadyForQuery: all pg needs to call itself connected.
+const STARTUP_DONE = Buffer.from([
+  0x52, 0, 0, 0, 8, 0, 0, 0, 0, 0x5a, 0, 0, 0, 5, 0x49,
+]);
+
+describe("the heartbeat's connections", () => {
+  test("stand outside the api pool's line: with every api connection held and finishing work waiting, beats of any rank get both at once", async () => {
+    const sockets = new Set<Socket>();
+    const server = createServer((socket) => {
+      sockets.add(socket);
+      socket.on("error", () => {});
+      socket.on("close", () => sockets.delete(socket));
+      socket.once("data", () => socket.write(STARTUP_DONE));
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, "127.0.0.1", resolve),
+    );
+    const { port } = server.address() as { port: number };
+    const address = `postgresql://user@127.0.0.1:${port}/sessions`;
+    const logger = createLogger();
+    const api = createApiPool(address, logger);
+    const beat = createBeatPool(address, logger);
+    const out: PoolClient[] = [];
+    try {
+      for (let held = 0; held < api.options.max; held++) {
+        out.push(await api.connect());
+      }
+      const lined = [
+        runWithLineRank("finishing", () => api.connect()),
+        runWithLineRank("person", () => api.connect()),
+      ];
+      for (const waiter of lined) {
+        // Turned away when the pool ends below.
+        waiter.catch(() => {});
+      }
+      expect(api.waitingCount).toBe(2);
+      // Both of them, one batch on each, under every rank.
+      for (const rank of LINE_RANKS) {
+        const beats = await Promise.all(
+          Array.from({ length: HEARTBEAT_CONNECTIONS }, () =>
+            runWithLineRank(rank, () => beat.connect()),
+          ),
+        );
+        expect(beat.waitingCount).toBe(0);
+        expect(api.waitingCount).toBe(2);
+        for (const client of beats) client.release();
+      }
+    } finally {
+      for (const client of out) client.release();
+      void api.end();
+      void beat.end();
+      for (const socket of sockets) socket.destroy();
+      server.close();
+    }
   });
 });

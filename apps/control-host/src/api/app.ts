@@ -19,7 +19,11 @@ import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
 import {
   type ConnectionFailureKind,
   connectionFailureKind,
+  currentLineRank,
+  type LineRank,
   RequestDeadlineExceededError,
+  runWithLineRank,
+  runWithRequestSignal,
 } from "@werft-ai/db/pool";
 import {
   createLogger,
@@ -30,6 +34,7 @@ import {
   AppError,
   type AuthorizationPolicy,
   type Caller,
+  type ConversationRuntimeToken,
   callerFor,
   EXTENSION_MANAGER_ROLES,
   type IdentityStore,
@@ -39,6 +44,7 @@ import {
   SessionServiceError,
 } from "@werft-ai/platform";
 import type { Context, Handler, MiddlewareHandler } from "hono";
+import { routePath } from "hono/route";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { z } from "zod";
 import type { SlackEventResponses } from "./api-metrics.ts";
@@ -51,6 +57,7 @@ import {
   requestDeadline,
 } from "./deadline.ts";
 import type { ApiKeyStore } from "./keys.ts";
+import { INTERNAL_ROUTE_RANKS, V1_ROUTE_RANKS } from "./line-ranks.ts";
 import {
   type ApiOperationId,
   apiRouteConfig,
@@ -79,6 +86,8 @@ interface ApiVariables {
   handlerIdleSeconds?: number;
   // The error answer's code, for the request's span.
   apiError?: ApiErrorNote;
+  // The conversation runtime token its own routes were asked with.
+  runtimeToken?: ConversationRuntimeToken;
 }
 
 interface ApiBindings {
@@ -113,6 +122,12 @@ export const BODY_IDLE_TIMEOUT_SECONDS = 20;
 
 export type ApiRouter = OpenAPIHono<ApiEnvironment>;
 
+// The pool's line takes what the rest of the request does in this rank.
+const rankedAs =
+  (rank: LineRank): MiddlewareHandler<ApiEnvironment> =>
+  (_context, next) =>
+    runWithLineRank(rank, next);
+
 function registerOpenApiRoute(
   router: ApiRouter,
   operationId: ApiOperationId,
@@ -123,9 +138,12 @@ function registerOpenApiRoute(
   } = {},
 ): void {
   const route = apiRouteConfig(operationId, options.basePath);
-  const registered = options.middleware
-    ? { ...route, middleware: options.middleware }
-    : route;
+  const rank = V1_ROUTE_RANKS[operationId];
+  const middleware = [
+    ...(rank === undefined ? [] : [rankedAs(rank)]),
+    ...(options.middleware ? [options.middleware] : []),
+  ];
+  const registered = middleware.length > 0 ? { ...route, middleware } : route;
   // The config is found by operation id at runtime, so there is no per-route
   // type for OpenAPIHono to check the handler against.
   router.openapi(registered as never, handler as never);
@@ -216,7 +234,8 @@ export class ApiHttpError extends AppError {
   }
 }
 
-// A lost connection (isConnectionFailure), insufficient resources (53xxx:
+// A lost connection or a pool line that stopped moving (isConnectionFailure;
+// a line that moves is waited out, never answered), insufficient resources (53xxx:
 // too many connections, disk full), operator intervention (57xxx: admin
 // shutdown, and 57014 for a statement_timeout cancel), a transaction rolled
 // back for losing to a concurrent one (40001 serialization, 40P01 deadlock,
@@ -490,7 +509,10 @@ export const ingestThenStopClock = ingestThenStopClockWithin(
   REQUEST_BODY_MAX_BYTES,
 );
 
-/** Request id, trace span and completion log, on every listener's app. */
+/**
+ * Request id, trace span, completion log and the client's hang-up signal
+ * for the pool's line, on every listener's app.
+ */
 function useRequestLog(
   app: ApiRouter,
   logger: StructuredLogger,
@@ -505,7 +527,7 @@ function useRequestLog(
     await logger.withContext({ request_id: requestId }, () =>
       tracing.traceApiRequest(context, requestId, async () => {
         try {
-          await next();
+          await runWithRequestSignal(context.req.raw.signal, next);
         } finally {
           const status = context.res.status;
           // Worker routes are too frequent to log every call; their 5xx are
@@ -544,7 +566,8 @@ export function storageFailureFields(
 ): Record<string, string | number | null> | null {
   const failure = storageFailure(error);
   if (failure === null) return null;
-  return { ...failure, ...pressure?.() };
+  // The rank the request waits in the pool's line with.
+  return { ...failure, line_rank: currentLineRank(), ...pressure?.() };
 }
 
 function useErrorHandlers(
@@ -652,6 +675,14 @@ function mountInternalRoutes(
     }
     await next();
   });
+  internal.use("*", (context, next) =>
+    runWithLineRank(
+      INTERNAL_ROUTE_RANKS.get(
+        `${context.req.method} ${routePath(context, -1)}`,
+      ) ?? "other",
+      next,
+    ),
+  );
   internal.use("*", ingestThenStopClock);
   register(internal);
   app.route("/internal", internal);
@@ -745,6 +776,9 @@ export function createApiApp(options: CreateApiAppOptions = {}): ApiRouter {
         : { deadlineMs: options.requestDeadlineMs }),
     }),
   );
+  // Who sends it is not known until the key lookup has run; that lookup and
+  // anything public waits as a person's.
+  app.use("/v1/*", rankedAs("person"));
   registerOpenApiRoute(app, "getOpenApiDocument", (context) =>
     context.json(buildOpenApiDocument()),
   );
@@ -839,7 +873,10 @@ export function createApiApp(options: CreateApiAppOptions = {}): ApiRouter {
       }
       setHandlerClock(context);
     }
-    await next();
+    // An agent's key: no person is waiting on the answer.
+    await (authenticated.storedKey?.kind === "agent"
+      ? runWithLineRank("other", next)
+      : next());
   });
 
   const rootHandler = (context: Context<ApiEnvironment>) =>

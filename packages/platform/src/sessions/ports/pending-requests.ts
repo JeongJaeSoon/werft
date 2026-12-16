@@ -22,7 +22,14 @@ import type {
   FenceRejection,
   WorkerFence,
 } from "../../workers/ports/worker-unit-of-work.ts";
-import type { ApprovalPlace } from "./session-share-store.ts";
+import type { ApprovalPlace, RequestPlace } from "./session-share-store.ts";
+
+/**
+ * Why a request an emergency stop of its agent cancelled closed: kept as the
+ * row's settled reason and named in the receipt of each cancel.
+ */
+export const REQUEST_CANCELLED_BY_AGENT_STOP =
+  "agent_emergency_stopped" as const;
 
 export type AnswerRequestInput = {
   principal: Principal;
@@ -49,6 +56,9 @@ export type AnswerRequestResult =
   // The attempt that asked no longer owns the session, so its callback is
   // gone even if the row is still open.
   | { outcome: "stale" }
+  // An emergency stop of its agent cancelled it: no answer is ever taken,
+  // the agent turned on again or not.
+  | { outcome: "emergency_stopped" }
   // The answer names something the request never offered.
   | {
       outcome: "invalid";
@@ -120,7 +130,12 @@ export type PendingRequestDisplay = (
   remember?: "session" | null;
   decidedByUserId: string | null;
   /** Why a request no one answered closed. */
-  closedReason: "expired" | "session_closed" | "stale" | null;
+  closedReason:
+    | "expired"
+    | "session_closed"
+    | "stale"
+    | typeof REQUEST_CANCELLED_BY_AGENT_STOP
+    | null;
   createdAt: string;
   expiresAt: string;
 };
@@ -141,19 +156,39 @@ export interface PendingRequestStore {
     ownerId: string,
     sessionId: string,
   ): Promise<PendingRequest[] | null>;
+  /** The session's requests an emergency stop of its agent cancelled. */
+  listStopCancelled(
+    ownerId: string,
+    sessionId: string,
+  ): Promise<PendingRequest[]>;
   /**
    * The owner's open requests across their sessions, oldest first, at most
-   * `limit`; whether the caller may see or answer each is not read here.
+   * `limit`, of `requestIds` alone when given; whether the caller may see or
+   * answer each is not read here.
    */
   listOpenAcross(
     ownerId: string,
     limit: number,
+    requestIds?: readonly string[],
   ): Promise<
     {
       sessionId: string;
       sessionTitle: string | null;
       agentName: string | null;
       request: PendingRequest;
+    }[]
+  >;
+  /**
+   * Every open request of the owner's sessions that `listOpenAcross` would
+   * list, in its order, with where it was asked: read from the open
+   * requests, so its cost follows how many are open, not how many sessions
+   * there are.
+   */
+  openPlacesAcross?(ownerId: string): Promise<
+    {
+      sessionId: string;
+      requestId: string;
+      place: RequestPlace;
     }[]
   >;
   answerAtomic(input: AnswerRequestInput): Promise<AnswerRequestResult>;

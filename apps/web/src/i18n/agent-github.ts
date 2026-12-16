@@ -25,13 +25,13 @@ export const agentGitHubKo = {
   "agentGitHub.state.on": "사용 중",
   "agentGitHub.state.off": "꺼짐",
   "agentGitHub.status.repositories": "저장소 {count}개",
-  "agentGitHub.status.repositoriesLegacy": "저장소 릴리스 설정대로",
+  "agentGitHub.status.repositoriesLegacy": "저장소: 지금 설정대로",
   "agentGitHub.on": "켜짐",
   "agentGitHub.off": "꺼짐",
   "agentGitHub.badge.default": "기본",
   "agentGitHub.badge.unsaved": "저장 전",
   "agentGitHub.enabledHint":
-    "끄면 이 에이전트에 새 GitHub 토큰을 내주지 않습니다. 진행 중인 세션도 다음 GitHub 요청부터 거절됩니다. 릴리스를 거치지 않고 바로 반영됩니다.",
+    "끄면 이 에이전트에 새 GitHub 토큰을 내주지 않습니다. 진행 중인 세션도 다음 GitHub 요청부터 거절됩니다. 새 버전 없이 바로 반영됩니다.",
   "agentGitHub.disableTitle": "GitHub 사용을 끌까요?",
   "agentGitHub.disableBody":
     "진행 중인 세션도 다음 GitHub 요청부터 거절됩니다. clone, push, PR, 워크플로 실행이 모두 멈춥니다.",
@@ -43,21 +43,21 @@ export const agentGitHubKo = {
   "agentGitHub.pending.title": "저장하지 않은 변경 {count}건",
   "agentGitHub.pending.firstTitle": "GitHub 설정을 아직 저장하지 않았습니다",
   "agentGitHub.pending.body":
-    "저장하면 다음에 시작하는 세션부터 적용됩니다. 권한을 줄이는 변경은 진행 중인 세션에도 바로 적용됩니다. 새 릴리스는 만들지 않습니다.",
+    "저장하면 새 세션은 바로, 에이전트 설정으로 도는 진행 중인 세션은 다음 턴부터 적용됩니다. 권한을 줄이는 변경은 진행 중인 턴에도 바로 적용됩니다. 새 버전은 만들지 않습니다.",
   "agentGitHub.pending.save": "저장",
   "agentGitHub.pending.saving": "저장하는 중…",
   "agentGitHub.pending.revert": "되돌리기",
   "agentGitHub.pending.reload": "버리고 새로 읽기",
   "agentGitHub.saved":
-    "GitHub 설정을 저장했습니다. 새 릴리스는 만들지 않았습니다.",
+    "GitHub 설정을 저장했습니다. 새 버전은 만들지 않았습니다.",
   "agentGitHub.conflict":
     "다른 곳에서 GitHub 설정이 먼저 바뀌어 저장하지 않았습니다. 변경을 버리고 새로 읽은 뒤 다시 바꾸세요.",
   "agentGitHub.stale":
     "다른 곳에서 GitHub 설정이 바뀌어 이 변경은 저장할 수 없습니다. 버리고 새로 읽으세요.",
   "agentGitHub.legacy":
-    "이 에이전트에는 저장한 GitHub 설정이 아직 없습니다. 지금은 활성 릴리스의 설정(없으면 워크스페이스가 허용하는 저장소 전체)으로 동작하고, 저장하면 이후 세션부터 아래 설정을 씁니다.",
+    "이 에이전트에는 저장한 GitHub 설정이 아직 없습니다. 그동안은 지금 설정의 GitHub 값(없으면 워크스페이스가 허용하는 저장소 전체)으로 동작하고, 저장하면 이후 세션부터 아래 설정을 씁니다.",
   "agentGitHub.repositoriesHint":
-    '이 에이전트가 쓸 GitHub 저장소를 켭니다. 켜고 끄는 즉시 저장되고, 처음 켜면 나머지 GitHub 설정도 지금 적용 중인 값으로 함께 저장됩니다. 켠 저장소는 붙인 저장소 목록을 가진 세션(에이전트 설정으로 도는 세션)이면 실행 중에도 붙일 수 있고, 그 밖의 세션(release로 도는 세션)은 다음 세션부터 씁니다. 끈 저장소는 진행 중인 세션에서도 바로 쓸 수 없습니다. 토큰은 켠 저장소 하나로만 좁혀 발급합니다. 자세한 내용은 문서 GitHub 연동의 "세션 도중 저장소 붙이기"를 보세요.',
+    '이 에이전트가 쓸 GitHub 저장소를 켭니다. 켜고 끄는 즉시 저장되고, 처음 켜면 나머지 GitHub 설정도 지금 적용 중인 값으로 함께 저장됩니다. 켠 저장소는 붙인 저장소 목록을 가진 세션(에이전트 설정으로 도는 세션)이면 실행 중에도 붙일 수 있고, 그 밖의 세션(시작할 때의 설정으로 도는 세션)은 다음 세션부터 씁니다. 끈 저장소는 진행 중인 세션에서도 바로 쓸 수 없습니다. 토큰은 켠 저장소 하나로만 좁혀 발급합니다. 자세한 내용은 문서 GitHub 연동의 "세션 도중 저장소 붙이기"를 보세요.',
   "agentGitHub.repositoriesNone":
     "이 App이 닿는 저장소가 없습니다. 워크스페이스 GitHub 설정에서 App 설치를 확인하세요.",
   "agentGitHub.ceilingUnset":
@@ -147,8 +147,8 @@ export const agentGitHubKo = {
   "agentGitHub.activity.set_agent_github.on": "GitHub 사용 켬",
   "agentGitHub.activity.set_agent_github.off": "GitHub 사용 끔",
   "agentGitHub.activity.set_agent_github.settings": "GitHub 설정 저장",
-  "agentGitHub.activity.create_agent_release": "GitHub 설정을 바꾼 릴리스",
-  "agentGitHub.activity.activate_agent": "GitHub 설정을 바꾼 활성화",
+  "agentGitHub.activity.create_agent_release": "GitHub 설정을 바꾼 저장",
+  "agentGitHub.activity.activate_agent": "GitHub 설정을 바꾼 설정 전환",
   "agentGitHub.activity.mint_github_token": "토큰 발급",
   "agentGitHub.activity.mint_github_token.failed": "토큰 거절",
   "agentGitHub.activity.dispatch_workflow": "워크플로 실행",
@@ -158,7 +158,7 @@ export const agentGitHubKo = {
   "agentGitHub.activity.review_pull_request": "리뷰",
   "agentGitHub.activity.review_pull_request.failed": "리뷰 거절",
   "agentGitHub.activity.session": "세션",
-  "agentGitHub.activity.release": "릴리스 {release}",
+  "agentGitHub.activity.release": "설정 {release}",
   "agentGitHub.activity.byAdmin": "에이전트 관리자가 변경",
   "agentGitHub.purpose.clone": "clone",
   "agentGitHub.purpose.push": "push",
@@ -172,7 +172,7 @@ export const agentGitHubKo = {
   "agentGitHub.purpose.pull_request_read": "PR 읽기",
   "agentGitHub.refusal.github_disabled": "GitHub 사용 꺼짐",
   "agentGitHub.refusal.repository_not_allowed": "저장소 범위 밖",
-  "agentGitHub.refusal.feature_off": "릴리스에서 꺼진 권한",
+  "agentGitHub.refusal.feature_off": "설정에서 꺼진 권한",
   "agentGitHub.refusal.over_workspace_ceiling": "워크스페이스 상한 밖",
   "agentGitHub.refusal.app_permission_missing": "App 권한 없음",
   "agentGitHub.refusal.no_reviewer_app": "리뷰용 App 없음",
@@ -227,13 +227,14 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.state.on": "In use",
   "agentGitHub.state.off": "Off",
   "agentGitHub.status.repositories": "{count} repositories",
-  "agentGitHub.status.repositoriesLegacy": "Repositories: as the release sets",
+  "agentGitHub.status.repositoriesLegacy":
+    "Repositories: as the current settings set",
   "agentGitHub.on": "On",
   "agentGitHub.off": "Off",
   "agentGitHub.badge.default": "Default",
   "agentGitHub.badge.unsaved": "Unsaved",
   "agentGitHub.enabledHint":
-    "When off, this agent gets no new GitHub token. Running sessions are refused from their next GitHub request. Applies at once, without a release.",
+    "When off, this agent gets no new GitHub token. Running sessions are refused from their next GitHub request. Takes effect at once, without a new version.",
   "agentGitHub.disableTitle": "Turn GitHub off?",
   "agentGitHub.disableBody":
     "Running sessions are refused from their next GitHub request. Clone, push, pull requests and workflow runs all stop.",
@@ -244,20 +245,20 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.pending.title": "{count} unsaved changes",
   "agentGitHub.pending.firstTitle": "GitHub settings are not saved yet",
   "agentGitHub.pending.body":
-    "Saving applies from the next session that starts. A change that narrows a permission also applies to running sessions. No new release is made.",
+    "Saving applies to new sessions at once, and to running sessions on the agent settings from their next turn. A change that narrows a permission also applies to a running turn at once. No new version is made.",
   "agentGitHub.pending.save": "Save",
   "agentGitHub.pending.saving": "Saving…",
   "agentGitHub.pending.revert": "Revert",
   "agentGitHub.pending.reload": "Discard and reload",
-  "agentGitHub.saved": "GitHub settings saved. No new release was made.",
+  "agentGitHub.saved": "GitHub settings saved. No new version was made.",
   "agentGitHub.conflict":
     "The GitHub settings changed elsewhere first, so nothing was saved. Discard your changes, reload, and make them again.",
   "agentGitHub.stale":
     "The GitHub settings changed elsewhere, so these changes cannot be saved. Discard them and reload.",
   "agentGitHub.legacy":
-    "This agent has no saved GitHub settings yet. It runs on the active release's settings (every repository the workspace allows, if none). Saving makes later sessions use the settings below.",
+    "This agent has no saved GitHub settings yet. It runs on the current settings' GitHub values (every repository the workspace allows, if none). Saving makes later sessions use the settings below.",
   "agentGitHub.repositoriesHint":
-    'Turn on the GitHub repositories this agent may use. A switch saves as soon as you flip it, and the first one you turn on also saves the other GitHub settings as they currently apply. A repository you turn on can be attached mid-run in a session that has an attached-repository list (one that runs on the agent settings); any other session (one that runs on a release) uses it from the next session. One you turn off is refused in running sessions too. Each token is narrowed to a single enabled repository. See "Attaching a repository mid-session" in the GitHub integration docs.',
+    'Turn on the GitHub repositories this agent may use. A switch saves as soon as you flip it, and the first one you turn on also saves the other GitHub settings as they currently apply. A repository you turn on can be attached mid-run in a session that has an attached-repository list (one that runs on the agent settings); any other session (one that runs on the settings it started with) uses it from the next session. One you turn off is refused in running sessions too. Each token is narrowed to a single enabled repository. See "Attaching a repository mid-session" in the GitHub integration docs.',
   "agentGitHub.repositoriesNone":
     "The App reaches no repositories. Check its installation in the workspace GitHub settings.",
   "agentGitHub.ceilingUnset":
@@ -349,9 +350,9 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.activity.set_agent_github.off": "GitHub turned off",
   "agentGitHub.activity.set_agent_github.settings": "GitHub settings saved",
   "agentGitHub.activity.create_agent_release":
-    "Release with changed GitHub settings",
+    "Save that changed GitHub settings",
   "agentGitHub.activity.activate_agent":
-    "Activation that changed GitHub settings",
+    "Settings switch that changed GitHub settings",
   "agentGitHub.activity.mint_github_token": "Token issued",
   "agentGitHub.activity.mint_github_token.failed": "Token refused",
   "agentGitHub.activity.dispatch_workflow": "Workflow run",
@@ -361,7 +362,7 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.activity.review_pull_request": "Review",
   "agentGitHub.activity.review_pull_request.failed": "Review refused",
   "agentGitHub.activity.session": "Session",
-  "agentGitHub.activity.release": "Release {release}",
+  "agentGitHub.activity.release": "Settings {release}",
   "agentGitHub.activity.byAdmin": "Changed by an agent admin",
   "agentGitHub.purpose.clone": "clone",
   "agentGitHub.purpose.push": "push",
@@ -375,7 +376,7 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.purpose.pull_request_read": "pull request read",
   "agentGitHub.refusal.github_disabled": "GitHub off",
   "agentGitHub.refusal.repository_not_allowed": "Repository out of scope",
-  "agentGitHub.refusal.feature_off": "Permission off in the release",
+  "agentGitHub.refusal.feature_off": "Permission off in the settings",
   "agentGitHub.refusal.over_workspace_ceiling": "Over the workspace ceiling",
   "agentGitHub.refusal.app_permission_missing": "App lacks the permission",
   "agentGitHub.refusal.no_reviewer_app": "No reviewer App",
@@ -432,13 +433,13 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.state.on": "利用中",
   "agentGitHub.state.off": "オフ",
   "agentGitHub.status.repositories": "リポジトリ {count} 件",
-  "agentGitHub.status.repositoriesLegacy": "リポジトリ: リリースの設定どおり",
+  "agentGitHub.status.repositoriesLegacy": "リポジトリ: 現在の設定どおり",
   "agentGitHub.on": "オン",
   "agentGitHub.off": "オフ",
   "agentGitHub.badge.default": "既定",
   "agentGitHub.badge.unsaved": "未保存",
   "agentGitHub.enabledHint":
-    "オフにすると、このエージェントに新しい GitHub トークンを出しません。実行中のセッションも次の GitHub リクエストから拒否されます。リリースを経ずにすぐ反映されます。",
+    "オフにすると、このエージェントに新しい GitHub トークンを出しません。実行中のセッションも次の GitHub リクエストから拒否されます。新しいバージョンなしですぐ反映されます。",
   "agentGitHub.disableTitle": "GitHub をオフにしますか?",
   "agentGitHub.disableBody":
     "実行中のセッションも次の GitHub リクエストから拒否されます。clone、push、PR、ワークフロー実行がすべて止まります。",
@@ -449,21 +450,21 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.pending.title": "未保存の変更 {count} 件",
   "agentGitHub.pending.firstTitle": "GitHub 設定はまだ保存されていません",
   "agentGitHub.pending.body":
-    "保存すると、次に始まるセッションから適用されます。権限を絞る変更は、実行中のセッションにも適用されます。新しいリリースは作りません。",
+    "保存すると、新しいセッションにはすぐ、エージェントの設定で動く実行中のセッションには次のターンから適用されます。権限を絞る変更は、実行中のターンにもすぐ適用されます。新しいバージョンは作りません。",
   "agentGitHub.pending.save": "保存",
   "agentGitHub.pending.saving": "保存中…",
   "agentGitHub.pending.revert": "元に戻す",
   "agentGitHub.pending.reload": "破棄して読み込み直す",
   "agentGitHub.saved":
-    "GitHub の設定を保存しました。新しいリリースは作っていません。",
+    "GitHub の設定を保存しました。新しいバージョンは作っていません。",
   "agentGitHub.conflict":
     "その間に別の場所で GitHub の設定が変わったため、保存していません。変更を破棄して読み込み直し、もう一度変更してください。",
   "agentGitHub.stale":
     "別の場所で GitHub の設定が変わったため、この変更は保存できません。破棄して読み込み直してください。",
   "agentGitHub.legacy":
-    "このエージェントにはまだ保存された GitHub の設定がありません。有効なリリースの設定(なければワークスペースが許可するすべてのリポジトリ)で動きます。保存すると、以降のセッションは以下の設定を使います。",
+    "このエージェントにはまだ保存された GitHub の設定がありません。現在の設定の GitHub の値(なければワークスペースが許可するすべてのリポジトリ)で動きます。保存すると、以降のセッションは以下の設定を使います。",
   "agentGitHub.repositoriesHint":
-    "このエージェントが使う GitHub リポジトリをオンにします。スイッチは切り替えるとすぐ保存され、最初にオンにしたときは残りの GitHub 設定も今適用中の値で一緒に保存されます。オンにしたリポジトリは、付けたリポジトリの一覧を持つセッション(エージェントの設定で動くセッション)なら実行中でも付けられ、それ以外のセッション(リリースで動くセッション)は次のセッションから使われます。オフにしたリポジトリは実行中のセッションでもすぐ使えなくなります。トークンはオンのリポジトリ 1 つに絞って発行します。詳しくはドキュメント GitHub 連携の「セッションの途中でリポジトリを付ける」を参照してください。",
+    "このエージェントが使う GitHub リポジトリをオンにします。スイッチは切り替えるとすぐ保存され、最初にオンにしたときは残りの GitHub 設定も今適用中の値で一緒に保存されます。オンにしたリポジトリは、付けたリポジトリの一覧を持つセッション(エージェントの設定で動くセッション)なら実行中でも付けられ、それ以外のセッション(開始時の設定で動くセッション)は次のセッションから使われます。オフにしたリポジトリは実行中のセッションでもすぐ使えなくなります。トークンはオンのリポジトリ 1 つに絞って発行します。詳しくはドキュメント GitHub 連携の「セッションの途中でリポジトリを付ける」を参照してください。",
   "agentGitHub.repositoriesNone":
     "この App が届くリポジトリがありません。ワークスペースの GitHub 設定で App のインストールを確認してください。",
   "agentGitHub.ceilingUnset":
@@ -554,8 +555,8 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.activity.set_agent_github.on": "GitHub をオン",
   "agentGitHub.activity.set_agent_github.off": "GitHub をオフ",
   "agentGitHub.activity.set_agent_github.settings": "GitHub 設定を保存",
-  "agentGitHub.activity.create_agent_release": "GitHub 設定を変えたリリース",
-  "agentGitHub.activity.activate_agent": "GitHub 設定を変えた有効化",
+  "agentGitHub.activity.create_agent_release": "GitHub 設定を変えた保存",
+  "agentGitHub.activity.activate_agent": "GitHub 設定を変えた設定の切り替え",
   "agentGitHub.activity.mint_github_token": "トークン発行",
   "agentGitHub.activity.mint_github_token.failed": "トークン拒否",
   "agentGitHub.activity.dispatch_workflow": "ワークフロー実行",
@@ -565,7 +566,7 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.activity.review_pull_request": "レビュー",
   "agentGitHub.activity.review_pull_request.failed": "レビューの拒否",
   "agentGitHub.activity.session": "セッション",
-  "agentGitHub.activity.release": "リリース {release}",
+  "agentGitHub.activity.release": "設定 {release}",
   "agentGitHub.activity.byAdmin": "エージェント管理者が変更",
   "agentGitHub.purpose.clone": "clone",
   "agentGitHub.purpose.push": "push",
@@ -579,7 +580,7 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.purpose.pull_request_read": "PR の読み取り",
   "agentGitHub.refusal.github_disabled": "GitHub オフ",
   "agentGitHub.refusal.repository_not_allowed": "リポジトリの範囲外",
-  "agentGitHub.refusal.feature_off": "リリースでオフの権限",
+  "agentGitHub.refusal.feature_off": "設定でオフの権限",
   "agentGitHub.refusal.over_workspace_ceiling": "ワークスペースの上限外",
   "agentGitHub.refusal.app_permission_missing": "App の権限なし",
   "agentGitHub.refusal.no_reviewer_app": "レビュー用 App なし",

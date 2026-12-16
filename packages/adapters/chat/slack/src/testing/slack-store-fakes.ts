@@ -274,7 +274,8 @@ export function createMemorySlackAppStore(input: {
     Parameters<SurfaceAppStore["putSettings"]>[0]["settings"]
   >();
   const allowedBots = new Map<string, string[]>();
-  const faults = { finishCreate: 0 };
+  /** `botTokenSealedElsewhere`: a stored bot token does not open, as under another master key. */
+  const faults = { finishCreate: 0, botTokenSealedElsewhere: false };
   /** Each delete's receipt, by id: its Slack cleanup once recorded. */
   const deleteReceipts = new Map<string, SlackAppCleanup | null>();
   const LIVE = new Set(["creating", "created", "deleting"]);
@@ -656,10 +657,13 @@ export function createMemorySlackAppStore(input: {
       if (row.state === "deleted") {
         return { outcome: "settled" as const, app: record(row) };
       }
-      const botToken =
+      const stored =
         input.secrets.values.get(
           input.secrets.slotKey(slot(row, "slack_bot_token")),
         )?.value ?? null;
+      const botTokenUnreadable =
+        stored !== null && faults.botTokenSealedElsewhere;
+      const botToken = botTokenUnreadable ? null : stored;
       for (const purpose of PURPOSES) {
         input.secrets.values.delete(input.secrets.slotKey(slot(row, purpose)));
       }
@@ -677,6 +681,7 @@ export function createMemorySlackAppStore(input: {
           buffered: 0,
         },
         botToken,
+        botTokenUnreadable,
         receiptId,
       };
     },

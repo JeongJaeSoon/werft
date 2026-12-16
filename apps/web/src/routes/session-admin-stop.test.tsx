@@ -1,0 +1,322 @@
+import { describe, expect, test } from "bun:test";
+import type {
+  AuthMeResponse,
+  SessionDetail,
+  SessionSummary,
+} from "@werft-ai/contracts";
+import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
+import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
+import { appHarness } from "../test-support/render-app.tsx";
+
+const { renderAt, screen, waitFor, within } = await appHarness();
+
+const AT = "2026-12-16T05:00:00.000Z";
+const REASON = "고객 명단을 스레드에 올림";
+
+/** An admin as the server's role table gives one: it may list every session. */
+function adminMe(): AuthMeResponse {
+  const who = me();
+  return { ...who, permissions: [...who.permissions, "session.admin_list"] };
+}
+
+function summary(overrides: Partial<SessionSummary> = {}): SessionSummary {
+  return {
+    id: crypto.randomUUID(),
+    revision: 7,
+    admission_state: "active",
+    status: "running",
+    runtime: null,
+    repository_id: "demo",
+    current_turn_id: "1",
+    queued_turn_count: 0,
+    turn_time_ms: 0,
+    model: "model-default",
+    last_event_at: AT,
+    created_at: AT,
+    updated_at: AT,
+    ...overrides,
+  } as SessionSummary;
+}
+
+function listRoutes(who: AuthMeResponse, items: readonly SessionSummary[]) {
+  const bodies: { path: string; body: unknown }[] = [];
+  return {
+    bodies,
+    routes: {
+      "GET /v1/auth/me": () => json(200, who),
+      "GET /v1/sessions": () => json(200, { items, next_cursor: null }),
+      ...Object.fromEntries(
+        items.map((item) => [
+          `POST /v1/admin/sessions/${item.id}/terminate`,
+          async (request: Request) => {
+            bodies.push({
+              path: new URL(request.url).pathname,
+              body: await request.json(),
+            });
+            return json(202, {
+              receipt_id: crypto.randomUUID(),
+              receipt_status: "accepted",
+              external_effects_reverted: false,
+            });
+          },
+        ]),
+      ),
+    },
+  };
+}
+
+describe("세션 목록: 관리자 종료 단추", () => {
+  test("열린 줄 끝에 제목, 제목이 없으면 세션 ID로 이름 붙은 단추를 둔다", async () => {
+    const titled = summary({ title: "배포 점검" });
+    const untitled = summary({ title: null });
+    const closed = summary({
+      title: "닫힌 세션",
+      admission_state: "closed",
+      status: "stopped",
+    });
+    const stopped = summary({
+      title: "요청자가 멈춘 세션",
+      admission_state: "stopped",
+      status: "stopped",
+    });
+    renderAt(
+      "/sessions",
+      listRoutes(adminMe(), [titled, untitled, closed, stopped]).routes,
+    );
+    expect(
+      await screen.findByRole("button", { name: "관리자 종료: 배포 점검" }),
+    ).toBeDefined();
+    expect(
+      screen.getByRole("button", { name: `관리자 종료: ${untitled.id}` }),
+    ).toBeDefined();
+    expect(
+      screen.queryByRole("button", { name: "관리자 종료: 닫힌 세션" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "관리자 종료: 요청자가 멈춘 세션" }),
+    ).toBeNull();
+  });
+
+  test("세션을 다 볼 수 없는 member에게는 단추가 없다", async () => {
+    const titled = summary({ title: "배포 점검" });
+    renderAt("/sessions", listRoutes(memberMe(), [titled]).routes);
+    await screen.findByRole("link", { name: "세션 열기: 배포 점검" });
+    expect(
+      screen.queryByRole("button", { name: "관리자 종료: 배포 점검" }),
+    ).toBeNull();
+  });
+
+  test("까닭 없이는 보내지 않고, 까닭을 적으면 그 까닭과 revision으로 멈춘다", async () => {
+    const user = await setupUser();
+    const titled = summary({ title: "배포 점검" });
+    const { routes, bodies } = listRoutes(adminMe(), [titled]);
+    renderAt("/sessions", routes);
+    await user.click(
+      await screen.findByRole("button", { name: "관리자 종료: 배포 점검" }),
+    );
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "관리자 종료: 배포 점검",
+    });
+    expect(dialog.textContent).toContain("요청자는 멈춘 세션을 재개할 수 없고");
+    expect(dialog.textContent).toContain("1,000자까지");
+    const confirm = within(dialog).getByRole("button", { name: "관리자 종료" });
+    await user.click(confirm);
+    expect(await within(dialog).findByText("이유를 입력하세요.")).toBeDefined();
+    expect(bodies).toEqual([]);
+
+    await user.type(within(dialog).getByLabelText("이유"), REASON);
+    await user.click(confirm);
+    await waitFor(() =>
+      expect(bodies).toEqual([
+        {
+          path: `/v1/admin/sessions/${titled.id}/terminate`,
+          body: { expected_revision: 7, justification: REASON },
+        },
+      ]),
+    );
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  });
+
+  test("세션을 다 볼 수 있어도 세션을 제어할 권한이 없으면 단추가 없다", async () => {
+    const titled = summary({ title: "배포 점검" });
+    const who = adminMe();
+    renderAt(
+      "/sessions",
+      listRoutes(
+        { ...who, scopes: who.scopes.filter((s) => s !== "sessions:control") },
+        [titled],
+      ).routes,
+    );
+    await screen.findByRole("link", { name: "세션 열기: 배포 점검" });
+    expect(screen.queryAllByRole("button", { name: /^관리자 종료/ })).toEqual(
+      [],
+    );
+  });
+
+  test("이유가 1,000자를 넘으면 문구가 뜨고 보내지 않으며, 1,000자까지는 보낸다", async () => {
+    const user = await setupUser();
+    const titled = summary({ title: "배포 점검" });
+    const { routes, bodies } = listRoutes(adminMe(), [titled]);
+    renderAt("/sessions", routes);
+    await user.click(
+      await screen.findByRole("button", { name: "관리자 종료: 배포 점검" }),
+    );
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "관리자 종료: 배포 점검",
+    });
+    const field = within(dialog).getByLabelText("이유");
+    const confirm = within(dialog).getByRole("button", { name: "관리자 종료" });
+    await user.click(field);
+    await user.paste("가".repeat(1001));
+    await user.click(confirm);
+    expect(
+      await within(dialog).findByText("이유는 1,000자까지 쓸 수 있습니다."),
+    ).toBeDefined();
+    expect(bodies).toEqual([]);
+
+    await user.clear(field);
+    await user.paste("가".repeat(1000));
+    await user.click(confirm);
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]?.body).toEqual({
+      expected_revision: 7,
+      justification: "가".repeat(1000),
+    });
+  });
+
+  test("관리자가 멈춘 줄은 상태 칸에 '관리자 종료'를 적고 단추를 다시 두지 않는다", async () => {
+    const stopped = summary({
+      title: "멈춘 세션",
+      admission_state: "stopped",
+      status: "stopped",
+      admin_termination: { at: AT, reason: REASON },
+    });
+    renderAt("/sessions", listRoutes(adminMe(), [stopped]).routes);
+    const link = await screen.findByRole("link", {
+      name: "세션 열기: 멈춘 세션",
+    });
+    const row = link.closest('[role="row"]') as HTMLElement;
+    expect(within(row).getByText("관리자 종료")).toBeDefined();
+    expect(within(row).queryByRole("button")).toBeNull();
+  });
+});
+
+const SESSION_ID = crypto.randomUUID();
+
+const detail = {
+  id: SESSION_ID,
+  title: "멈춘 세션",
+  revision: 9,
+  admission_state: "stopped",
+  status: "stopped",
+  runtime: null,
+  repository_id: "demo",
+  current_turn_id: null,
+  queued_turn_count: 0,
+  model: null,
+  last_event_at: AT,
+  created_at: AT,
+  updated_at: AT,
+  execution: null,
+  checkpoint_revision: 0,
+  pending_request_count: 0,
+  attention: null,
+  agent: {
+    id: AGENT_ID,
+    name: "결제 담당",
+    release_version_no: 1,
+    release_label: null,
+    release_is_active: true,
+  },
+  durability: {
+    last_transcript_persisted_at: AT,
+    checkpoint_committed_at: AT,
+    checkpoint_revision: 0,
+    last_completed_turn_id: "1",
+    last_checkpointed_turn_id: "1",
+    checkpoint_pending_reason: null,
+    checkpoint_fallback_revision: null,
+    context_reset_turn_id: null,
+  },
+} as SessionDetail;
+
+function detailRoutes(session: SessionDetail) {
+  return {
+    ...agentServer().routes,
+    "GET /v1/auth/me": () => json(200, me()),
+    "GET /v1/connections": () => json(200, { items: [] }),
+    [`GET /v1/sessions/${SESSION_ID}`]: () => json(200, session),
+    [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
+      json(200, { answerable: true, items: [] }),
+    [`GET /v1/sessions/${SESSION_ID}/events`]: (request: Request) =>
+      new Promise<Response>((_, reject) =>
+        request.signal.addEventListener("abort", () =>
+          reject(new DOMException("aborted", "AbortError")),
+        ),
+      ),
+    [`POST /v1/sessions/${SESSION_ID}/resume`]: () =>
+      apiError(
+        403,
+        "FORBIDDEN",
+        "An admin terminated this session, so it cannot be resumed; start a new session to carry on",
+        false,
+        { reason_code: "admin_terminated" },
+      ),
+  };
+}
+
+describe("세션 상세: 관리자가 종료한 세션", () => {
+  test("까닭과 때를 보이고, 재개 없이 새 세션만 두며 글 칸을 끈다", async () => {
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      detailRoutes({
+        ...detail,
+        admin_termination: { at: AT, reason: REASON },
+      }),
+    );
+    const notice = await screen.findByText(
+      `관리자가 이 세션을 멈췄습니다. 이유: ${REASON}`,
+    );
+    const alert = notice.closest('[role="status"]') as HTMLElement;
+    expect(alert.textContent).toContain("관리자 종료 · ");
+    expect(
+      await within(alert).findByRole("button", {
+        name: "이 에이전트로 새 세션",
+      }),
+    ).toBeDefined();
+    expect(screen.queryByRole("button", { name: "다시 시작" })).toBeNull();
+    const composer = screen.getByRole("textbox", { name: "다음 지시" });
+    expect(composer.hasAttribute("disabled")).toBe(true);
+    expect(
+      screen.getByText(
+        "관리자가 종료한 세션이라 재개할 수 없습니다. 이어서 하려면 이 에이전트로 새 세션을 여세요.",
+      ),
+    ).toBeDefined();
+  });
+
+  test("요청자가 멈춘 세션은 지금처럼 재개 단추를 둔다", async () => {
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      detailRoutes({ ...detail, admin_termination: null }),
+    );
+    expect(
+      await screen.findByRole("button", { name: "다시 시작" }),
+    ).toBeDefined();
+    expect(screen.queryByText(/관리자가 이 세션을 멈췄습니다/)).toBeNull();
+  });
+
+  test("본 뒤에 관리자가 멈춰 재개가 거절되면 새 세션을 시작하라고 말한다", async () => {
+    const user = await setupUser();
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      detailRoutes({ ...detail, admin_termination: null }),
+    );
+    await user.click(await screen.findByRole("button", { name: "다시 시작" }));
+    expect(
+      await screen.findByText(
+        "관리자가 종료한 세션이라 이어 갈 수 없습니다. 새 세션을 시작하세요.",
+      ),
+    ).toBeDefined();
+  });
+});

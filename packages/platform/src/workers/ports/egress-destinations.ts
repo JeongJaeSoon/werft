@@ -61,6 +61,8 @@ export type EgressDestinationStore = {
   ): Promise<{ outcome: "removed" | "not_found" | "actor_inactive" }>;
   /** Every model connection's endpoint URL, enabled or not. */
   connectionEndpoints(): Promise<string[]>;
+  /** Every repository's git URL that is not removed. */
+  repositoryUrls(): Promise<string[]>;
 };
 
 /**

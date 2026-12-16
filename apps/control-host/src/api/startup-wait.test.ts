@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import { createLogger, MemoryLogSink } from "@werft-ai/observability";
 import { createStartupWait, STARTUP_WAIT_BUDGET_MS } from "./startup-wait.ts";
 
@@ -78,7 +79,7 @@ describe("waiting for a dependency at start", () => {
         waited_ms: 0,
         retry_in_ms: 1_000,
         error_name: "Error",
-        error: "connect ECONNREFUSED 10.0.0.5:5432",
+        error: "Error ECONNREFUSED",
         code: "ECONNREFUSED",
       },
     });
@@ -86,6 +87,41 @@ describe("waiting for a dependency at start", () => {
       level: "warn",
       fields: { attempt: 6, waited_ms: 17_000, retry_in_ms: 5_000 },
     });
+  });
+
+  test("a failed query's lines carry its error's name and code, never its text with the parameters", async () => {
+    const { wait, records } = start();
+    const params = randomBytes(32).toString("hex");
+    const failed = Object.assign(
+      new Error(
+        `Failed query: insert into "conversation_runtime_tokens" values ($1)\nparams: ${params}`,
+        {
+          cause: Object.assign(new Error("terminating connection"), {
+            code: "57P01",
+          }),
+        },
+      ),
+      { name: "DrizzleQueryError" },
+    );
+    let tries = 0;
+    expect(
+      await wait(
+        "database",
+        async () => {
+          tries += 1;
+          if (tries === 1) throw failed;
+          return "up";
+        },
+        (error) => error === failed,
+      ),
+    ).toBe("up");
+    expect(records).toHaveLength(1);
+    expect(records[0]?.fields).toMatchObject({
+      error_name: "DrizzleQueryError",
+      error: "DrizzleQueryError 57P01",
+      code: "57P01",
+    });
+    expect(JSON.stringify(records)).not.toContain(params);
   });
 
   test("a failure that is not the dependency being away refuses the start at once", async () => {
@@ -127,7 +163,7 @@ describe("waiting for a dependency at start", () => {
         attempt: 1,
         waited_ms: 20_000,
         error_name: "NoAnswerError",
-        error: "no answer within 20000 ms",
+        error: "NoAnswerError",
         code: null,
       },
     });

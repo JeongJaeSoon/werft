@@ -41,6 +41,7 @@ import {
   OPERATIONS_MESSAGES,
   OperationsHead,
   type OperationsTab,
+  QueueAgents,
   QueueFlow,
   QueueHistoryChart,
   SessionCounts,
@@ -61,6 +62,7 @@ import {
   UsageOutcomes,
   type UsagePeriod,
   UsageTokenMix,
+  viewerSessionCounts,
 } from "@werft-ai/react/components";
 import {
   Badge,
@@ -230,6 +232,9 @@ function ExecutionQueue() {
       {flow.isError || (flow.data && !flow.data.history) ? null : (
         <QueueHistoryChart history={flow.data?.history} />
       )}
+      {flow.isError || (flow.data && !flow.data.agents) ? null : (
+        <QueueAgents agents={flow.data?.agents} />
+      )}
     </>
   );
 }
@@ -307,6 +312,9 @@ export function OperationsOverviewScreen() {
     retry: false,
   });
   const limits = useInstallationLimits(filters.operator);
+  const installationCounts = filters.operator
+    ? limits.data?.usage.sessions
+    : undefined;
   // The KPIs add up the series: the summary is slow over a long period.
   const series = useQuery({
     ...usageSeriesQuery(client, filters.scope, since, until),
@@ -332,7 +340,15 @@ export function OperationsOverviewScreen() {
     >
       <PrivateChannelsPending pending={privateChannelsPending(counts.data)} />
       <SessionCounts
-        counts={counts.data?.counts}
+        // The whole installation's for its operator; a server older than
+        // those figures, or anyone else, gets the ones they can see.
+        installation={installationCounts !== undefined}
+        counts={
+          installationCounts ??
+          (filters.operator && !limits.isError && !limits.data
+            ? undefined
+            : counts.data && viewerSessionCounts(counts.data.counts))
+        }
         slots={
           !filters.operator || limits.isError
             ? undefined
