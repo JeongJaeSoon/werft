@@ -1,6 +1,6 @@
 {
-  "id": "0f6a6082-0df6-41d4-92be-46286450500d",
-  "prevId": "20b0b3c2-efff-48ea-9f2b-ea2fd22bc3dc",
+  "id": "ad5a315e-1a35-4d2e-9170-26e5b7db2245",
+  "prevId": "04843f56-7c09-4b3e-8631-9a13b4e5a999",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -21424,6 +21424,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "egress_ca_fingerprints": {
+          "name": "egress_ca_fingerprints",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": false
+        },
         "forward_allowed_at": {
           "name": "forward_allowed_at",
           "type": "timestamp with time zone",
@@ -22655,6 +22661,24 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "method": {
+          "name": "method",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "hint": {
+          "name": "hint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -22734,6 +22758,10 @@
       },
       "policies": {},
       "checkConstraints": {
+        "egress_denials_reason_check": {
+          "name": "egress_denials_reason_check",
+          "value": "(\"egress_denials\".\"reason\" IS NULL OR \"egress_denials\".\"reason\" IN ('blocked', 'method', 'path', 'traversal', 'rule_error', 'websocket', 'tls_handshake_failed')) AND (\"egress_denials\".\"method\" IS NULL OR \"egress_denials\".\"method\" ~ '^[A-Za-z]{1,32}$') AND (\"egress_denials\".\"hint\" IS NULL OR \"egress_denials\".\"hint\" IN ('git_fetch'))"
+        },
         "egress_denials_port_check": {
           "name": "egress_denials_port_check",
           "value": "\"egress_denials\".\"port\" BETWEEN 1 AND 65535"
@@ -28345,6 +28373,55 @@
         "agent_usage_targets_one_target_check": {
           "name": "agent_usage_targets_one_target_check",
           "value": "(\"agent_usage_targets\".\"user_id\" IS NULL) <> (\"agent_usage_targets\".\"team_id\" IS NULL)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.conversation_repository_read_tallies": {
+      "name": "conversation_repository_read_tallies",
+      "schema": "",
+      "columns": {
+        "tool": {
+          "name": "tool",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "outcome": {
+          "name": "outcome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "count": {
+          "name": "count",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "conversation_repository_read_tallies_pk": {
+          "name": "conversation_repository_read_tallies_pk",
+          "columns": ["tool", "outcome"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "conversation_repository_read_tallies_tool_check": {
+          "name": "conversation_repository_read_tallies_tool_check",
+          "value": "\"conversation_repository_read_tallies\".\"tool\" IN ('list_repositories','read_repository_tree','read_repository_file','read_pull_request','read_ci_status','read_ci_log')"
+        },
+        "conversation_repository_read_tallies_outcome_check": {
+          "name": "conversation_repository_read_tallies_outcome_check",
+          "value": "\"conversation_repository_read_tallies\".\"outcome\" IN ('read','tool_not_allowed','channel_not_bound','external_shared_channel','audience_unconfirmed','private_repository','blocked_path','repository_not_allowed','github_disabled','ci_read_disabled','not_found','unavailable')"
+        },
+        "conversation_repository_read_tallies_count_check": {
+          "name": "conversation_repository_read_tallies_count_check",
+          "value": "\"conversation_repository_read_tallies\".\"count\" > 0"
         }
       },
       "isRLSEnabled": false

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type {
   ClaimInput,
   EgressForwardBinding,
+  EgressForwardFinding,
   EgressForwardRead,
   EgressForwardRevocation,
 } from "@werft-ai/platform";
@@ -73,6 +74,77 @@ export function egressReportCredentials(
   ];
 }
 
+const narrowed = (entry: {
+  methods: unknown[] | null;
+  pathPatterns: unknown[];
+}): boolean => entry.methods !== null || entry.pathPatterns.length > 0;
+
+/**
+ * The address judged for a proxy that holds an entry's methods and paths:
+ * a block of the whole address shuts it and no allow leaves it unlisted;
+ * otherwise it is listed, and when any entry names methods or paths every
+ * entry for it goes along, for the proxy to judge each request by.
+ */
+async function findForEntryRules(
+  db: Database,
+  where: {
+    workspaceId: string;
+    agentId: string | null;
+    host: string;
+    port: number;
+  },
+): Promise<EgressForwardFinding> {
+  const found = await db
+    .select({
+      id: egressBundleEntries.id,
+      kind: egressBundleEntries.kind,
+      methods: egressBundleEntries.methods,
+      pathPatterns: egressBundleEntries.pathPatterns,
+      network: egressBundleEntries.network,
+    })
+    .from(egressBundleEntries)
+    .innerJoin(
+      egressBundlePlaces,
+      eq(egressBundlePlaces.bundleId, egressBundleEntries.bundleId),
+    )
+    .where(
+      and(
+        eq(egressBundleEntries.workspaceId, where.workspaceId),
+        eq(egressBundleEntries.host, where.host),
+        eq(egressBundleEntries.port, where.port),
+        placedFor(where.agentId),
+      ),
+    )
+    // The agent's own first, so its allow's network is the one told.
+    .orderBy(
+      sql`${egressBundlePlaces.agentId} NULLS LAST`,
+      egressBundleEntries.id,
+    );
+  // A bundle placed on the workspace and on the agent names its entry twice.
+  const entries = [
+    ...new Map(found.map((entry) => [entry.id, entry])).values(),
+  ];
+  if (entries.some((entry) => entry.kind === "block" && !narrowed(entry))) {
+    return { outcome: "unlisted" };
+  }
+  const allow = entries.find((entry) => entry.kind === "allow");
+  if (allow?.network == null) return { outcome: "unlisted" };
+  return {
+    outcome: "listed",
+    workspaceId: where.workspaceId,
+    network: allow.network,
+    ...(entries.some(narrowed)
+      ? {
+          rules: entries.map((entry) => ({
+            kind: entry.kind,
+            methods: entry.methods,
+            pathPatterns: entry.pathPatterns,
+          })),
+        }
+      : {}),
+  };
+}
+
 /**
  * The egress proxy's question about one destination, read and never locked:
  * the attempt behind the `egress_report` token must hold its session as an
@@ -108,6 +180,9 @@ export function createPostgresEgressForwardRead(
       if (token.workspaceId === null) return { outcome: "unlisted" };
       const agentId = token.agentId;
       const workspaceId = token.workspaceId;
+      if (entryRules) {
+        return findForEntryRules(db, { workspaceId, agentId, host, port });
+      }
       const others = alias(egressBundleEntries, "others");
       const otherPlaces = alias(egressBundlePlaces, "other_places");
       // No other entry for the address, placed where this session reads,
@@ -151,18 +226,16 @@ export function createPostgresEgressForwardRead(
             plainAllow,
             placedFor(agentId),
             // A block wins over every allow; one narrowed to some methods or
-            // paths, which nothing here reads, blocks the whole address.
+            // paths, which this proxy does not read, blocks the whole address.
             noneOther(eq(others.kind, "block")),
             // A proxy that holds no method or path would let an address an
             // entry narrows through whole.
-            entryRules
-              ? undefined
-              : noneOther(
-                  or(
-                    isNotNull(others.methods),
-                    sql`cardinality(${others.pathPatterns}) > 0`,
-                  ),
-                ),
+            noneOther(
+              or(
+                isNotNull(others.methods),
+                sql`cardinality(${others.pathPatterns}) > 0`,
+              ),
+            ),
           ),
         )
         .orderBy(sql`${egressBundlePlaces.agentId} NULLS LAST`)

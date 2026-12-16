@@ -2273,6 +2273,8 @@ export function createPostgresWorkerUnitOfWork(
               model: session.model,
               agentReleaseId: session.agentReleaseId,
               imagePackagesDigest: input.imagePackagesDigest ?? null,
+              // The replay's worker writes what this claim hands it.
+              egressCaFingerprints: input.egressCaFingerprints ?? null,
             })
             .where(eq(attempts.id, bound.attempt.id))
             .returning();
@@ -2425,6 +2427,7 @@ export function createPostgresWorkerUnitOfWork(
             model: session.model,
             agentReleaseId: session.agentReleaseId,
             imagePackagesDigest: input.imagePackagesDigest ?? null,
+            egressCaFingerprints: input.egressCaFingerprints ?? null,
           })
           .returning();
         if (!attempt) throw new Error("Failed to insert attempt");

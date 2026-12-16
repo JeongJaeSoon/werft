@@ -227,6 +227,7 @@ export * from "./workers/egress-ca-service.ts";
 export * from "./workers/egress-ca-x509.ts";
 export * from "./workers/ports/egress-ca.ts";
 export * from "./workers/egress-destinations-service.ts";
+export * from "./workers/egress-entry-rules.ts";
 export * from "./workers/ports/egress-allow-requests.ts";
 export * from "./workers/ports/egress-destinations.ts";
 export * from "./workers/egress-forward-service.ts";

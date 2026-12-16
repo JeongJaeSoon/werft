@@ -223,6 +223,10 @@ export type ClaimInput = {
   // The worker announced `egress_start_bind`: its `egress_report` token waits
   // for the worker's own bind, and no `/forward` question binds it.
   egressStartBind?: true;
+  // The fingerprints of the authorities the claim hands the worker
+  // (`egress_trust`), kept on the attempt as what it trusts; absent when it
+  // hands none.
+  egressCaFingerprints?: string[];
 };
 
 export type EgressPurpose = (typeof EGRESS_PURPOSE_VALUES)[number];

@@ -312,6 +312,7 @@ import {
   sessionTitleEgressUrlFromEnv,
   werftMcpGrantKeyOf,
 } from "./egress/egress-authorizer.ts";
+import { egressCaStoreOf } from "./egress/egress-ca.ts";
 import { egressDestinationRoutes } from "./egress/egress-destination-routes.ts";
 import { routeEgressReports } from "./egress/egress-forward.ts";
 import {
@@ -376,7 +377,7 @@ import {
   packagesMinReleaseAgeDaysOf,
 } from "./packages-config.ts";
 import { PasswordChecks } from "./password-checks.ts";
-import { createApiPool, createProbePool } from "./pool.ts";
+import { API_POOL_TIMEOUTS, createApiPool, createProbePool } from "./pool.ts";
 import { createProviderAdmin } from "./provider-admin.ts";
 import { createProviderLogin } from "./provider-login.ts";
 import { githubWebhookGateOf, slackEventsGateOf } from "./rate-limit.ts";
@@ -584,7 +585,7 @@ const objectStoreUrl =
     : (checkpointStorage.endpoint ??
       `https://${checkpointObjectStoreHost(checkpointStorage)}`);
 
-const pool = createApiPool(databaseUrl, logger);
+const pool = createApiPool(databaseUrl, logger, API_POOL_TIMEOUTS, tracer);
 // Before anything below reads it: the passes that run once per start leave
 // what they could not read to the next start.
 await startupWait(
@@ -1932,6 +1933,14 @@ const workers = createWorkerGateway({
   ...installedGatewayRuntimes,
   wakeup: notifier,
   telemetry: createTelemetryPolicy(tracingSettings, installationConfig),
+  egressTrust: {
+    trusted: () => egressCaStoreOf(db).trusted(),
+    onUnread: (failure) =>
+      logger.warn("Inspected-HTTPS authorities not handed at claim", {
+        attempt_id: failure.attemptId,
+        reason: failure.reason,
+      }),
+  },
   authorization,
   catalog,
   restorableRuntimes: restorableRuntimesFromEnv(process.env),

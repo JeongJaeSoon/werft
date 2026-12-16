@@ -37,7 +37,7 @@ const CONSUMER_DEV_DEPENDENCIES = {
   "@types/react-dom": "19.3.0",
   "@vitejs/plugin-react": "5.2.0",
   typescript: "5.9.2",
-  vite: "7.3.7",
+  vite: "7.3.8",
 };
 
 const { values: args } = parseArgs({

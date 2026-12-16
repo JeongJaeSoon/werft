@@ -56,7 +56,7 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
 
 ## 웹에서 정하는 실행 설정 [#웹에서-정하는-실행-한도]
 
-아래 값은 env가 아니라 admin이 **설정 > 워크스페이스 > 실행 설정**(`PATCH /v1/installation-config`)에서 저장한다. 설치 전체에 하나이며 저장 시 API는 즉시, 다른 replica와 루프 역할은 `10`초 안에, 정리 job은 다음 실행부터 반영된다. 어느 역할도 괄호 안의 옛 env를 읽지 않는다. 업그레이드 시 migrate가 한 번 옮겨 담는 값이 있지만, 쉬는 작업자·두 시험 실행 스위치·끝난 세션의 Slack 스레드 연결·새 작업 공간 보호의 옛 env는 migrate도 더 읽지 않는다.
+아래 값은 env가 아니라 admin이 **설정 > 워크스페이스 > 실행 설정**(`PATCH /v1/installation-config`)에서 저장한다. 설치 전체에 하나이며 저장 시 API는 즉시, 다른 replica와 루프 역할은 `10`초 안에, 정리 job은 다음 실행부터 반영된다. 어느 역할도 괄호 안의 옛 env를 읽지 않는다. 업그레이드 시 migrate가 한 번 옮겨 담는 것은 이벤트 다시 보내기 묶음·트레이스 다섯·웹 입력의 Slack 글 기다림·작업 중 답글의 판단 기다림·새 패키지 버전 보류의 옛 env뿐이다. 나머지 옛 env는 migrate도 더 읽지 않고, 값이 남아 있으면 무시했다는 경고만 남긴다.
 
 | 설정 (키 / 옛 env) | 기본값 | 범위·단위 | 초과·차단 시 동작 |
 | --- | --- | --- | --- |
@@ -216,6 +216,7 @@ Helm chart([Kubernetes 설치](/run-server/self-hosting/kubernetes))가 values�
 | `SCHEDULER_NODE_CAPACITY_CHECK` | `scheduler.nodeCapacityCheck.enabled` | 기본 `false`, Node 읽기 ClusterRole 생성 |
 | `PLATFORM_ALLOW_UNATTENDED_PERMISSIONS` | `api.extraEnv` (`slack.extraEnv` 우선) | api·slack 공통 카탈로그 설정 |
 | 이관된 실행 설정 옛 env | `config.limits`, `*.extraEnv`, `slack.inputHoldSec` | migrate Job이 `1`회 이관(큰 `TRACE_*` 숫자는 문자열 따옴표 필수) |
+| 읽는 곳이 없는 옛 env: `PENDING_REQUEST_TTL_SEC`, `STORAGE_LIMIT_BYTES`, `SESSION_COST_LIMIT_USD`, `SESSION_TOKEN_LIMIT`, `WORKSPACE_ENFORCE`, `MAX_TURN_SECONDS`, `PROVIDER_MAX_RETRIES`, `SESSION_ARCHIVE_AFTER_DAYS`, `SESSION_ARCHIVE_DRY_RUN`, `EXECUTION_WORKSPACE_STOPPED_TTL_SEC`, `EXECUTION_WORKSPACE_PAUSED_TTL_SEC` | `config.limits`, `api.extraEnv`, `scheduler.extraEnv`, `api.workspaceEnforce`, `sessionArchive.afterDays`·`dryRun` | 값이 남아 있으면 migrate Job이 무시했다는 경고만 남긴다. 지우고 값은 콘솔 실행 설정에 둔다 |
 | 읽는 곳이 없는 옛 env: `WORKER_IDLE_TIMEOUT_SEC`, `EXECUTION_WORKSPACE_GC_MIN_AGE_SEC`, `CHECKPOINT_GC_DRY_RUN`, `RECONCILER_DRY_RUN`, `SLACK_ROLE_CLOSE_LINKS` | `worker.idleTimeoutSeconds`, `worker.workspace.gcMinAgeSec`, `checkpointGc.dryRun`, `reconciler.extraEnv`, `slack.extraEnv` | 값이 남아 있으면 migrate Job이 무시했다는 경고만 남긴다. 지우고 값은 콘솔 실행 설정에 둔다 |
 
 ## probe
@@ -316,6 +317,7 @@ TRACE_INGEST_URL=http://api:4319
 
 - **네트워크 경로**: worker는 수집기로 직접 나가지 않고 API ingest(`TRACE_INGEST_PORT`)를 거친다(수집기 host를 허용 주소에 넣으면 `400 trace_collector_host`). egress proxy는 `TRACE_INGEST_URL`의 host와 포트를 API에 묻지 않고 연다. Compose와 chart(`api.extraEnv`)가 proxy에 같은 값을 넘긴다. slack 컨테이너는 수집기로 직접 나가므로 NetworkPolicy가 `443` 외 포트를 막으면 별도 허용한다.
 - **span 구조와 크기**: `/v1/**` 요청마다 `{METHOD} {route_template}` root span이, 세션 turn마다 `werft.turn`(`werft.turn.queue_wait_ms` 포함)이, Slack 처리마다 `werft.slack_event`·`werft.slack_delivery`가 생성된다. 수집기의 trace 최대 크기는 실행 설정의 `TRACE_MAX_BYTES_PER_TRACE`보다 크게 둔다.
+- **DB 쿼리 span**: API 요청 안의 쿼리마다 `SELECT`·`INSERT` 같은 CLIENT span이 생긴다(`BEGIN`·`COMMIT`은 실패할 때만). `db.query.text`는 `$1` 자리표 꼴 SQL만 싣고 값은 싣지 않으며, 256자에서 자른다. SQL 글에 적힌 상수는 따옴표로 묶인 것만 `?`로 가리고 숫자 상수는 가리지 않는다. 쿼리가 많은 route(`GET /v1/sessions/{id}`, `GET /v1/sessions/{id}/pending-requests`, `POST /v1/sessions`, worker `append-events`·`finalize`)는 쿼리 span 대신 요청 span에 `werft.db.query_count`·`werft.db.duration_ms`(쿼리 수·합계 ms)를 싣고, 실패한 쿼리만 `error.type`이 든 제 span을 낸다.
 
 ## 세션 제목 생성
 

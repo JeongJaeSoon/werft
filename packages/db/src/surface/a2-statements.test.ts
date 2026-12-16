@@ -31,6 +31,19 @@ describe("the statements of the paths between Wache and Kiel (golden)", () => {
     expect(Object.keys(recorded)).toEqual(Object.keys(golden));
   });
 
+  // A statement's text goes to the trace as it stands, with only quoted
+  // constants masked, so a value written into it instead of passed as a
+  // parameter would reach the collector. Every id these paths take is made
+  // at run time.
+  test("no statement carries an id in its text, the ids being passed as parameters", () => {
+    const uuid =
+      /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+    const written = Object.entries(recorded).flatMap(([name, statements]) =>
+      statements.filter((text) => uuid.test(text)).map(() => name),
+    );
+    expect(written).toEqual([]);
+  });
+
   for (const [name, statements] of Object.entries(golden)) {
     test(name, () => {
       expect(recorded[name]).toEqual(statements);

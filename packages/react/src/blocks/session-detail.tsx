@@ -973,14 +973,10 @@ function AgentRelease({
   readonly agent: SessionDetailData["agent"];
 }) {
   const { t } = useBlockText();
-  if (!agent) return null;
-  const version = agent.release_version_no;
-  const name =
-    agent.release_label ??
-    (typeof version === "number"
-      ? t("session.release.version", { version })
-      : null);
-  if (name === null) return null;
+  // Named by when it was saved; an older server without the label names it
+  // by nothing a person reads.
+  if (!agent || agent.release_label == null) return null;
+  const name = agent.release_label;
   const reason = agent.release_unapplied_reason;
   // A reason a newer server sends that this build does not know reads as
   // the plain "not active". A known one shows on the active release too:

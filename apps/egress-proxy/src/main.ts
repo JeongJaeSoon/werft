@@ -14,6 +14,7 @@ import {
 import { createDenialReporter, type EgressDenial } from "./denial-report.ts";
 import { createEgressWho, type EgressWho } from "./egress-identity.ts";
 import { createForwardAllow, type ForwardAllow } from "./forward-allow.ts";
+import { createLeafCerts } from "./leaf-certs.ts";
 import {
   createProxyLogger,
   PROXY_SERVICE,
@@ -132,7 +133,20 @@ export async function main(
     ...(reportDenial === undefined ? {} : { reportDenial }),
     ...(holds === null ? {} : { reportPackageHold: holds }),
   });
-  const forward = await startEgressProxy(options.forward);
+  const forward = await startEgressProxy({
+    ...options.forward,
+    // The certificates a tunnel's TLS is ended with where an entry narrows
+    // its address, signed by the same authorizer for a key made here.
+    ...(config.credential === null
+      ? {}
+      : {
+          leaves: createLeafCerts({
+            authorizerUrl: config.credential.authorizerUrl,
+            token: config.credential.authorizerToken,
+            logger,
+          }),
+        }),
+  });
   if (
     config.credential === null ||
     options.credential === null ||

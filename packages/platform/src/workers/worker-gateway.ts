@@ -1,4 +1,9 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import {
+  createHash,
+  randomBytes,
+  randomUUID,
+  X509Certificate,
+} from "node:crypto";
 import type {
   AdditionalWorkspaceRepository,
   AllowCheckRequest,
@@ -16,6 +21,7 @@ import type {
   ClaimGit,
   ClaimGitAuthor,
   ClaimTelemetry,
+  EgressTrust,
   FinalizeRequest,
   FinalizeResponse,
   GitHubPackagesRegistry,
@@ -33,7 +39,6 @@ import type {
   ParkDeclinedResponse,
   PendingControlRequest,
   PendingControlResponse,
-  PostSessionAnswerRequest,
   ProtectedCommitsRequest,
   ProtectedCommitsResponse,
   RegisterPendingRequest,
@@ -52,7 +57,6 @@ import type {
   SessionAllowResponse,
   SessionId,
   TraceContentMode,
-  WorkerCapabilities,
   WorkerEvent,
   WorkerReadyRequest,
   WorkerReadyResponse,
@@ -220,7 +224,12 @@ import {
   type PackageRegistry,
   PUBLIC_PACKAGE_REGISTRIES,
 } from "./package-registries.ts";
-import { controlIntentOf, pollPendingControl } from "./pending-control-wire.ts";
+import {
+  pendingControlResponseOf,
+  pollPendingControl,
+  quietAnswer,
+} from "./pending-control-wire.ts";
+import type { EgressCaRecord } from "./ports/egress-ca.ts";
 import type { McpEgressStore } from "./ports/mcp-egress.ts";
 import type {
   ClaimInput as ClaimInputOf,
@@ -500,28 +509,6 @@ function withRestoreSettingsNamedFor(
           withSettingsNamedFor(config, neutral),
         ),
       };
-}
-
-/**
- * The answer as the polling worker can parse it. A permission answer's
- * `remember` goes only to an image that keeps it bound to its giver
- * (`session_allow_check`): any other would hand the rule to its engine,
- * which then allows every call it covers whoever gave it, or refuse the
- * field with the whole response. It gets the plain allow the person also gave.
- */
-function withoutUnparsedRemember(
-  answer: PostSessionAnswerRequest,
-  capabilities: WorkerCapabilities | undefined,
-): PostSessionAnswerRequest {
-  if (
-    answer.kind !== "permission" ||
-    answer.remember === undefined ||
-    capabilities?.session_allow_check === true
-  ) {
-    return answer;
-  }
-  const { remember: _remember, ...plain } = answer;
-  return plain;
 }
 
 /**
@@ -824,6 +811,14 @@ export function createWorkerGateway(deps: {
   // Absent, a claim carries no `telemetry` and a nextInput no `content_mode`:
   // the worker reads both as tracing off.
   telemetry?: ClaimTelemetrySource;
+  // What a session starting now trusts for inspected HTTPS, handed to a
+  // worker that announced `egress_trust`. Absent, a claim hands none.
+  egressTrust?: {
+    trusted(): Promise<readonly EgressCaRecord[]>;
+    // The read failed and the claim went on handing none: the attempt's
+    // tools then fail at an inspected address, never pass it unchecked.
+    onUnread(failure: { attemptId: string; reason: string }): void;
+  };
   options: WorkerGatewayOptions;
 }) {
   const { work, catalog, checkpoints, pending, neutralize } = deps;
@@ -1158,6 +1153,30 @@ export function createWorkerGateway(deps: {
       );
     } catch (error) {
       throw unreadable("What one checkpoint may hold of the workspace", error);
+    }
+  };
+  // Read before the claim, so the attempt keeps the fingerprints of exactly
+  // what its worker is handed. The reason is the error's name alone.
+  const egressTrustNow = async (
+    request: BootstrapClaimRequest,
+  ): Promise<{ wire?: EgressTrust; unread?: string }> => {
+    const source = deps.egressTrust;
+    if (source === undefined || request.capabilities?.egress_trust !== true) {
+      return {};
+    }
+    try {
+      const records = await source.trusted();
+      if (records.length === 0) return {};
+      return {
+        wire: {
+          certificates: records.map((record) => ({
+            fingerprint: record.fingerprint,
+            pem: new X509Certificate(record.certificate).toString(),
+          })),
+        },
+      };
+    } catch (error) {
+      return { unread: error instanceof Error ? error.name : "unknown" };
     }
   };
   const turnSettings = turnSettingsOf(deps.options, unreadable);
@@ -1932,8 +1951,16 @@ export function createWorkerGateway(deps: {
       const workspaceEnforce = await workspaceEnforceNow();
       const checkpointWorkspaceLimit = await checkpointWorkspaceLimitNow();
       const claimable = claimCatalog();
+      const egressTrust = await egressTrustNow(request);
       const result = await work.claimAtomic({
         ...claimable,
+        ...(egressTrust.wire === undefined
+          ? {}
+          : {
+              egressCaFingerprints: egressTrust.wire.certificates.map(
+                (certificate) => certificate.fingerprint,
+              ),
+            }),
         budget,
         nonceHash: hashWorkerToken(request.credential.nonce),
         executionId: request.execution_id,
@@ -2033,6 +2060,12 @@ export function createWorkerGateway(deps: {
           );
         default: {
           const binding = result.binding;
+          if (egressTrust.unread !== undefined) {
+            deps.egressTrust?.onUnread({
+              attemptId: binding.attemptId,
+              reason: egressTrust.unread,
+            });
+          }
           const trust = request.capabilities?.platform_tool_trust === true;
           const worker = {
             trust,
@@ -2169,6 +2202,9 @@ export function createWorkerGateway(deps: {
             },
             principal: { owner_scope: binding.ownerScope },
             egress_report: { kind: "egress_token", token: reportToken },
+            ...(egressTrust.wire === undefined
+              ? {}
+              : { egress_trust: egressTrust.wire }),
             ...(await imagePackages.wanted(request)),
             restore: binding.restore,
             ...workspaceRestoreOnWire(binding),
@@ -2185,8 +2221,8 @@ export function createWorkerGateway(deps: {
             ...(binding.grants === undefined || binding.grants.length === 0
               ? {}
               : {
-                  // Only an image that keeps the allow bound to its giver
-                  // gets the rules, as withoutUnparsedRemember.
+                  // Only an image that keeps the allow bound gets the
+                  // rules, as pending-control-wire's withoutUnparsedRemember.
                   grants: binding.grants.map(
                     ({
                       remember_offer: offer,
@@ -3127,9 +3163,16 @@ export function createWorkerGateway(deps: {
     async pendingControl(
       principal: WorkerPrincipal,
       request: PendingControlRequest,
+      // quietPendingControl already asked, and was not answered empty.
+      asked = false,
     ): Promise<PendingControlResponse> {
       const fence = requireScope(principal, request);
-      const result = await pollPendingControl(requirePending(), fence, request);
+      const result = await pollPendingControl(
+        requirePending(),
+        fence,
+        request,
+        asked,
+      );
       if (result.outcome !== "ok") return rejected(result);
       if (request.attached !== undefined && deps.attachments !== undefined) {
         // Not in the poll's transaction: a report that arrives after the
@@ -3142,21 +3185,22 @@ export function createWorkerGateway(deps: {
         fence,
         request.capabilities?.repository_pins === true,
       );
-      return {
-        ...(attachments === undefined ? {} : { attachments }),
-        control: controlIntentOf(result.control),
-        answers: result.answers.map((item) => ({
-          sequence: item.sequence,
-          answer: withoutUnparsedRemember(item.answer, request.capabilities),
-          input_hash: item.inputHash,
-          // An image that did not announce `answer_surface` has a strict
-          // schema that refuses the field along with the whole poll.
-          ...(item.answerSurface == null ||
-          request.capabilities?.answer_surface !== true
-            ? {}
-            : { answer_surface: item.answerSurface }),
-        })),
-      };
+      return pendingControlResponseOf(result, request, attachments);
+    },
+
+    // From one statement that judges the token, before anything else reads
+    // storage. Null leaves the poll to authenticate and pendingControl.
+    async quietPendingControl(
+      token: string | null,
+      request: PendingControlRequest,
+    ): Promise<PendingControlResponse | null> {
+      if (token === null || pending === undefined) return null;
+      return quietAnswer(
+        pending,
+        workerTokenHash(token),
+        request,
+        deps.attachments !== undefined,
+      );
     },
 
     async invalidateApprovalCheckpoint(
