@@ -8,7 +8,7 @@ import {
 } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { fromDbNow } from "../db-clock.ts";
 import {
@@ -20,6 +20,7 @@ import {
   agentReleases,
   attempts,
   deletedSources,
+  installationConfig,
   sessions,
   turns,
   workspaces,
@@ -29,6 +30,7 @@ import { launchSession } from "../testing/launches.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { CUT_OFF_INPUT_LINE } from "./cut-off-input.ts";
+import { CUT_TURN_RETRY_SINCE_KEY } from "./cut-turn-retry-since.ts";
 import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 
 /**
@@ -68,6 +70,11 @@ beforeEach(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema });
   gateway = testWorkerGateway(db, CATALOG);
+  // Every turn here began after the time the cut-turn-retry-since command writes.
+  await db.insert(installationConfig).values({
+    key: CUT_TURN_RETRY_SINCE_KEY,
+    value: sql`to_jsonb(clock_timestamp() - interval '1 minute')`,
+  });
 });
 
 afterEach(async () => {
@@ -82,11 +89,24 @@ async function runningTurn() {
   return worker;
 }
 
-/** The worker gives its lease up and the scheduler sees it gone. */
+/**
+ * The worker gives its lease up and the scheduler sees it gone. The first
+ * turn was asked for by a key since deleted, so it is not run again by itself
+ * (cut-turn-retry.ts) and a turn after it is what goes on from it.
+ */
 async function cutOff(worker: {
   executionId: string;
+  sessionId: string;
   scope: { attempt_id: string };
 }) {
+  await db
+    .update(turns)
+    .set({
+      actorId: null,
+      requesterKind: "api_key",
+      requesterId: crypto.randomUUID(),
+    })
+    .where(and(eq(turns.sessionId, worker.sessionId), eq(turns.sequence, 1)));
   await db
     .update(attempts)
     .set({ leaseExpiresAt: fromDbNow(-1_000) })

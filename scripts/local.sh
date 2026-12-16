@@ -269,6 +269,10 @@ up() {
       die "API not ready after ${READY_TIMEOUT_SEC}s: ${body:-no answer from the api /readyz}"
     sleep 2
   done
+  # The last step of bringing control-hosts up: `compose up` has replaced
+  # them all, so a cut-off turn begun from now may be run again by itself.
+  compose exec -T api bun run apps/control-host/src/cli/cut-turn-retry-since.ts >&2 ||
+    die "writing cut_turn_retry_since failed; the stack itself is up"
   if [ "${LOCAL_DEMO_ACCOUNTS:-1}" = 0 ]; then
     echo "local.sh: no demo accounts, so no stored keys; enter the settings' keys on the console (설정 > 에이전트 연결)" >&2
   else

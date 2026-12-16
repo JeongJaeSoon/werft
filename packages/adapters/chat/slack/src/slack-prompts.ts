@@ -393,10 +393,25 @@ export const plain = (text: string, max = PLAIN_TEXT_MAX) => ({
 export const mention = (slackUserId: string) =>
   SLACK_ID.test(slackUserId) ? `<@${slackUserId}>` : "";
 
+/** A cut-off turn's notice's console link, when it is safe to show. */
+const consoleLink = (locale: UserLocale, linkUrl: string | undefined) =>
+  linkUrl !== undefined && isSafeLink(linkUrl)
+    ? [
+        {
+          type: "button",
+          action_id: SLACK_OPEN_WEB_ACTION,
+          text: plain(SLACK_PROMPT_MESSAGES[locale].link, BUTTON_TEXT_MAX),
+          url: linkUrl,
+        },
+      ]
+    : [];
+
 /**
  * The notice of a cut-off turn a person goes on from: what happened, the
  * button that goes on from it, and the console link. A reason with words of
  * its own (`slackCutOffWords`) rides on the button; `continued`: no button.
+ * `gaveUp`: the turn was the platform's last run of the input again, which
+ * the first line says; what may remain is added whatever the reason.
  */
 export function slackOwnershipLostNotice(input: {
   locale: UserLocale;
@@ -405,6 +420,7 @@ export function slackOwnershipLostNotice(input: {
   reason?: string | null | undefined;
   linkUrl?: string;
   continued?: boolean;
+  gaveUp?: boolean;
 }): { text: string; blocks: unknown[] } {
   const copy = SLACK_NOTICE_MESSAGES[input.locale];
   const own = slackCutOffWords(input.locale, input.reason);
@@ -424,22 +440,12 @@ export function slackOwnershipLostNotice(input: {
             "primary",
           ),
         ]),
-    ...(input.linkUrl !== undefined && isSafeLink(input.linkUrl)
-      ? [
-          {
-            type: "button",
-            action_id: SLACK_OPEN_WEB_ACTION,
-            text: plain(
-              SLACK_PROMPT_MESSAGES[input.locale].link,
-              BUTTON_TEXT_MAX,
-            ),
-            url: input.linkUrl,
-          },
-        ]
-      : []),
+    ...consoleLink(input.locale, input.linkUrl),
   ];
-  const said = own?.said ?? copy.ownershipLost;
-  const note = own?.note ?? "";
+  const said = input.gaveUp
+    ? copy.cutTurnGaveUp
+    : (own?.said ?? copy.ownershipLost);
+  const note = input.gaveUp ? copy.workerGoneNote : (own?.note ?? "");
   const aside = input.continued ? copy.ownershipLostContinued : note;
   return {
     text: note === "" ? said : `${said} ${note}`,
@@ -480,19 +486,7 @@ export function slackStartFreshNotice(input: {
             "primary",
           ),
         ]),
-    ...(input.linkUrl !== undefined && isSafeLink(input.linkUrl)
-      ? [
-          {
-            type: "button",
-            action_id: SLACK_OPEN_WEB_ACTION,
-            text: plain(
-              SLACK_PROMPT_MESSAGES[input.locale].link,
-              BUTTON_TEXT_MAX,
-            ),
-            url: input.linkUrl,
-          },
-        ]
-      : []),
+    ...consoleLink(input.locale, input.linkUrl),
   ];
   return {
     text: copy.startFresh,

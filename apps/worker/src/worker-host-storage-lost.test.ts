@@ -305,7 +305,7 @@ describe("WorkerHost whose mirror lost a batch to a storage outage", () => {
 
     expect(summary.outcome).toBe("drained");
     expect(summary.turns.map((turn) => turn.turnId)).toEqual(["1"]);
-    // Handed out, never sent: left open for the worker that comes next.
+    // Handed out, never sent: left open for the reconciler.
     expect(runtime.inputs).toHaveLength(1);
     expect(gateway.finalized.map((request) => request.turn_id)).toEqual(["1"]);
   });
