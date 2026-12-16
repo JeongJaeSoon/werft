@@ -282,6 +282,20 @@ describe("the release an achievement is counted for", () => {
     expect(await releasesCounted(sessionId)).toEqual([second]);
   });
 
+  test("another session's later, higher-sequence ended turn does not change the release", async () => {
+    const { workspaceId, release: first } = await workspace();
+    const other = await workspace();
+    const sessionId = await session(workspaceId, first);
+    await turn(sessionId, 1, first, "ended");
+    await pullRequest(workspaceId, sessionId);
+    // Another agent's session ended a turn afterwards, with a higher sequence.
+    const otherSessionId = await session(other.workspaceId, other.release);
+    await turn(otherSessionId, 7, other.release, "ended");
+
+    expect(await judged(sessionId)).toEqual([{ status: "succeeded" }]);
+    expect(await releasesCounted(sessionId)).toEqual([first]);
+  });
+
   test("an ended turn on an attempt from before the release was recorded counts for the session's release", async () => {
     const { workspaceId, release } = await workspace();
     const sessionId = await session(workspaceId, release);
