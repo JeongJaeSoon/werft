@@ -2,7 +2,7 @@ export const skillRepositoryKo = {
   "skills.repos.breadcrumb": "저장소",
   "skills.repos.notFound": "이 저장소가 없습니다.",
   "skills.repos.removedNotice":
-    "제거된 저장소입니다. 스킬은 모두 회수되어 새 세션이 받지 못하고, 이미 시작한 세션은 고정한 버전을 끝까지 씁니다. 저장소 목록에서 같은 GitHub 저장소를 다시 추가하면 되살아나며, 스위치는 모두 꺼진 채로 시작합니다.",
+    "제거된 저장소입니다. 스킬은 모두 회수되어 새 세션이 받지 못하고, 이미 시작한 세션도 다음 턴부터 받지 않습니다. 저장소 목록에서 같은 GitHub 저장소를 다시 추가하면 되살아나며, 스위치는 모두 꺼진 채로 시작합니다.",
   "skills.repos.info.title": "저장소 정보",
   "skills.repos.info.ref": "따라가는 ref",
   "skills.repos.info.changeRef": "ref 바꾸기",
@@ -63,7 +63,7 @@ export const skillRepositoryKo = {
     "이 저장소의 스킬을 모두 회수합니다. 같은 GitHub 저장소를 다시 추가하면 되살릴 수 있습니다.",
   "skills.repos.remove.action": "제거",
   "skills.repos.remove.consequence":
-    "제거하면 이 저장소의 스킬이 모두 회수됩니다. 지금 켜 둔 스킬은 {count}개입니다. 새 세션은 이 저장소의 스킬을 받지 못하고, 에이전트가 필수로 지정했어도 스킬 없이 시작합니다. 이미 시작한 세션은 고정한 버전을 끝까지 쓰며, Slack 스레드가 이어지는 세션은 오래 갈 수 있습니다. 버전과 에이전트의 지정은 지워지지 않습니다. 같은 저장소를 다시 추가하면 되살아나고, 스위치는 모두 꺼진 채로 시작합니다.",
+    "제거하면 이 저장소의 스킬이 모두 회수됩니다. 지금 켜 둔 스킬은 {count}개입니다. 새 세션은 이 저장소의 스킬을 받지 못하고, 에이전트가 필수로 지정했어도 스킬 없이 시작합니다. 이미 시작한 세션도 다음 턴부터 이 저장소의 스킬 없이 돕니다. 버전과 에이전트의 지정은 지워지지 않습니다. 같은 저장소를 다시 추가하면 되살아나고, 스위치는 모두 꺼진 채로 시작합니다.",
   "skills.repos.removed":
     "{repository} 저장소를 제거했습니다. 스킬이 모두 회수됐습니다.",
   "skills.repos.info.usage": "쓰는 곳",
@@ -83,7 +83,7 @@ export const skillRepositoryEn = {
   "skills.repos.breadcrumb": "Repositories",
   "skills.repos.notFound": "There is no such repository.",
   "skills.repos.removedNotice":
-    "This repository is removed. Its skills are withdrawn: a new session does not get them, and a session that already started keeps the version it pinned to the end. Adding the same GitHub repository again from the repository list brings it back, with every switch off.",
+    "This repository is removed. Its skills are withdrawn: a new session does not get them, and a session that already started goes on without them from its next turn. Adding the same GitHub repository again from the repository list brings it back, with every switch off.",
   "skills.repos.info.title": "Repository",
   "skills.repos.info.ref": "Ref followed",
   "skills.repos.info.changeRef": "Change ref",
@@ -143,7 +143,7 @@ export const skillRepositoryEn = {
     "Withdraws every skill of this repository. Adding the same GitHub repository again brings it back.",
   "skills.repos.remove.action": "Remove",
   "skills.repos.remove.consequence":
-    "Removing withdraws every skill of this repository; {count} are switched on now. A new session does not get them, and where an agent requires one the session starts without it. A session that already started keeps the version it pinned to the end, and one whose Slack thread goes on can last long. The versions and the agents' attachments stay. Adding the same repository again brings it back, with every switch off.",
+    "Removing withdraws every skill of this repository; {count} are switched on now. A new session does not get them, and where an agent requires one the session starts without it. A session that already started goes on without them from its next turn. The versions and the agents' attachments stay. Adding the same repository again brings it back, with every switch off.",
   "skills.repos.removed": "{repository} is removed. Its skills are withdrawn.",
   "skills.repos.info.usage": "In use",
   "skills.repos.usageValue":
@@ -162,7 +162,7 @@ export const skillRepositoryJa = {
   "skills.repos.breadcrumb": "リポジトリ",
   "skills.repos.notFound": "このリポジトリはありません。",
   "skills.repos.removedNotice":
-    "登録を解除したリポジトリです。スキルはすべて回収され、新しいセッションには渡されません。すでに始まったセッションは、固定したバージョンを最後まで使います。リポジトリ一覧で同じ GitHub リポジトリをもう一度追加すると元に戻り、スイッチはすべてオフの状態で始まります。",
+    "登録を解除したリポジトリです。スキルはすべて回収され、新しいセッションには渡されません。すでに始まったセッションにも、次のターンから渡されません。リポジトリ一覧で同じ GitHub リポジトリをもう一度追加すると元に戻り、スイッチはすべてオフの状態で始まります。",
   "skills.repos.info.title": "リポジトリ情報",
   "skills.repos.info.ref": "追従する ref",
   "skills.repos.info.changeRef": "ref を変更",
@@ -223,7 +223,7 @@ export const skillRepositoryJa = {
     "このリポジトリのスキルをすべて回収します。同じ GitHub リポジトリをもう一度追加すると元に戻せます。",
   "skills.repos.remove.action": "解除",
   "skills.repos.remove.consequence":
-    "登録を解除すると、このリポジトリのスキルがすべて回収されます。現在オンのスキルは {count} 件です。新しいセッションはこのリポジトリのスキルを受け取らず、エージェントが必須に指定していてもスキルなしで始まります。すでに始まったセッションは固定したバージョンを最後まで使い、Slack スレッドが続くセッションは長く続くことがあります。バージョンとエージェントの指定は消えません。同じリポジトリをもう一度追加すると元に戻り、スイッチはすべてオフの状態で始まります。",
+    "登録を解除すると、このリポジトリのスキルがすべて回収されます。現在オンのスキルは {count} 件です。新しいセッションはこのリポジトリのスキルを受け取らず、エージェントが必須に指定していてもスキルなしで始まります。すでに始まったセッションも、次のターンからこのリポジトリのスキルなしで動きます。バージョンとエージェントの指定は消えません。同じリポジトリをもう一度追加すると元に戻り、スイッチはすべてオフの状態で始まります。",
   "skills.repos.removed":
     "{repository} リポジトリの登録を解除しました。スキルはすべて回収されました。",
   "skills.repos.info.usage": "利用状況",

@@ -48,7 +48,8 @@ function setup(
       asked.push(question);
       return answer();
     },
-    mark: async () => "allow",
+    mark: async () => "token",
+    markAt: async () => "address",
     start: async (question) => {
       started.push(question);
       return start(question);
@@ -157,7 +158,8 @@ describe("refusals", () => {
               credential_hosts: [],
             },
           }),
-          mark: async () => "allow",
+          mark: async () => "token",
+          markAt: async () => "address",
           start: async () => ({ bound: true }),
           who: async () => ({ identity: null }),
           ...service,
@@ -197,6 +199,7 @@ describe("the proxy's question whose attempt a token is", () => {
       service: {
         answer: never,
         mark: never,
+        markAt: never,
         start: never,
         who: async (question) => {
           asked.push(question);
@@ -470,6 +473,7 @@ describe("the proxy's mark of a destination on its own lists", () => {
           asked.push(question);
           return mark(question);
         },
+        markAt: never,
         start: never,
         who: never,
       },
@@ -483,11 +487,11 @@ describe("the proxy's mark of a destination on its own lists", () => {
   }
 
   test("is marked by the token's hash at the peer in one spelling, and answered allow", async () => {
-    const { ask, asked, records } = markHandler(async () => "allow");
+    const { ask, asked, records } = markHandler(async () => "token");
     const response = await ask();
     expect([response.status, await response.json()]).toEqual([
       200,
-      { decision: "allow" },
+      { decision: "allow", marked: "token" },
     ]);
     expect(asked).toEqual([
       {
@@ -531,13 +535,128 @@ describe("the proxy's mark of a destination on its own lists", () => {
   });
 
   test("a mark of any other shape is refused, and none is marked", async () => {
-    const { ask, asked } = markHandler(async () => "allow");
+    const { ask, asked } = markHandler(async () => "token");
     for (const body of [
       { ...marked, mark: false },
       { ...marked, features: ["entry-rules"] },
       { ...marked, extra: true },
       { ...marked, client: "worker" },
       { token: reportToken, client: marked.client, mark: true },
+    ]) {
+      expect((await ask(body)).status).toBe(400);
+    }
+    expect(asked).toEqual([]);
+  });
+});
+
+describe("the proxy's mark of a listed destination for a request without a token", () => {
+  const bearer = randomBytes(24).toString("base64url");
+  const unnamed = {
+    host: "registry.example.com",
+    port: 443,
+    client: "172.18.0.5",
+    mark: true,
+  };
+  function markAtHandler(markAt: EgressForwardService["markAt"]) {
+    const asked: Array<Parameters<EgressForwardService["markAt"]>[0]> = [];
+    const { logger, records } = recordingLogger();
+    const never = async (): Promise<never> => {
+      throw new Error("not asked");
+    };
+    const handler = createEgressForwardHandler({
+      service: {
+        answer: never,
+        mark: never,
+        markAt: async (question) => {
+          asked.push(question);
+          return markAt(question);
+        },
+        start: never,
+        who: never,
+      },
+      logger,
+      token: bearer,
+    });
+    const ask = (body: unknown = unnamed) =>
+      handler(post(body, `Bearer ${bearer}`));
+    return { ask, asked, records };
+  }
+
+  test("a mark question without a token is answered by its address", async () => {
+    for (const marked of ["address", "none"] as const) {
+      const allowed = markAtHandler(async () => marked);
+      const response = await allowed.ask();
+      expect([response.status, await response.json()]).toEqual([
+        200,
+        { decision: "allow", marked },
+      ]);
+      expect(allowed.asked).toEqual([{ client: address("172.18.0.5") }]);
+      expect(allowed.records).toEqual([]);
+    }
+    const stale = await markAtHandler(async () => "stale").ask();
+    expect([stale.status, await stale.json()]).toEqual([
+      200,
+      { decision: "deny", reason: "stale" },
+    ]);
+    const failed = markAtHandler(async () => {
+      throw new Error("connection refused");
+    });
+    const unwritten = await failed.ask();
+    expect([unwritten.status, unwritten.headers.get("retry-after")]).toEqual([
+      503,
+      "1",
+    ]);
+    await unwritten.body?.cancel();
+    expect(failed.records.map((record) => record.message)).toContain(
+      "Forward mark not written",
+    );
+  });
+
+  test("an address shared by two attempts is refused with one line saying why", async () => {
+    const shared = markAtHandler(async () => "shared_address");
+    const response = await shared.ask();
+    expect([response.status, await response.json()]).toEqual([
+      200,
+      { decision: "deny", reason: "shared_address" },
+    ]);
+    expect(
+      shared.records.map(({ level, message, fields }) => ({
+        level,
+        message,
+        fields,
+      })),
+    ).toEqual([
+      {
+        level: "info",
+        message: "Forward mark refused",
+        fields: {
+          host: "registry.example.com",
+          port: 443,
+          reason: "shared_address",
+        },
+      },
+    ]);
+  });
+
+  test("an IPv4-mapped peer finds the token bound as IPv4", async () => {
+    const { ask, asked } = markAtHandler(async () => "address");
+    expect(
+      (await ask({ ...unnamed, client: "::ffff:172.18.0.5" })).status,
+    ).toBe(200);
+    expect(asked.map((question) => String(question.client))).toEqual([
+      "172.18.0.5",
+    ]);
+  });
+
+  test("a mark question without a token and without a client is not a forward question", async () => {
+    const { ask, asked } = markAtHandler(async () => "address");
+    const { client: _client, ...clientless } = unnamed;
+    for (const body of [
+      clientless,
+      { ...unnamed, client: "worker" },
+      { ...unnamed, mark: false },
+      { ...unnamed, features: ["entry-rules"] },
+      { ...unnamed, extra: true },
     ]) {
       expect((await ask(body)).status).toBe(400);
     }

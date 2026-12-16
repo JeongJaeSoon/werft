@@ -41,7 +41,6 @@ import {
   createPostgresGitHubSettingsStore,
   createPostgresGitHubWebhookSettingsStore,
   createPostgresImagePackages,
-  createPostgresInstallationConfigStore,
   createPostgresInstallationSettingsStore,
   createPostgresInviteStore,
   createPostgresJudgmentEgress,
@@ -277,7 +276,7 @@ import {
 } from "./app.ts";
 import { AuthAttemptKeys } from "./auth-attempts.ts";
 import {
-  installedEngines,
+  installedGatewayRuntimes,
   installedRuntimeKinds,
   installedRuntimeVersions,
   launchableKindsFromEnv,
@@ -365,6 +364,7 @@ import {
 } from "./installation/index.ts";
 import {
   createInstallationConfigAdmin,
+  installationConfigStoreOf,
   sessionArchiveStatusOf,
 } from "./installation-config.ts";
 import { DatabaseApiKeyStore, generateApiKey, hashApiKey } from "./keys.ts";
@@ -593,7 +593,7 @@ await startupWait(
 );
 const databases = apiDatabases(databaseUrl, logger, pool);
 const { db, heartbeatDb, beats, storagePressure, rollouts } = databases;
-const installationConfigStore = createPostgresInstallationConfigStore(db);
+const installationConfigStore = installationConfigStoreOf(db);
 const installationConfig = createInstallationConfigSource({
   store: installationConfigStore,
   warn: (message, fields) => logger.warn(message, fields ?? {}),
@@ -1936,7 +1936,7 @@ const notifier = new PostgresSessionNotifier(databaseUrl, logger);
 void notifier.start();
 const workers = createWorkerGateway({
   work: createPostgresWorkerUnitOfWork(db, { logger, beats }),
-  engines: installedEngines,
+  ...installedGatewayRuntimes,
   wakeup: notifier,
   telemetry: createTelemetryPolicy(tracingSettings, installationConfig),
   authorization,
