@@ -3,7 +3,12 @@
 // their reference for operators.
 import { ENDED_ADMISSION_STATES } from "@werft-ai/contracts";
 import type { PlatformMetricsSnapshot } from "@werft-ai/db";
-import { type ProviderCallGrade, publicStatus } from "@werft-ai/platform";
+import {
+  type ProviderCallGrade,
+  publicStatus,
+  SCHEDULER_PASS_DURATION_BUCKETS,
+  SCHEDULER_PASS_PHASES,
+} from "@werft-ai/platform";
 
 /** The one place the metric prefix is set. */
 export const METRIC_PREFIX = "werft";
@@ -296,6 +301,30 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
     );
   }
 
+  // No row (no pass yet, or a scheduler older than the totals): every
+  // scheduler family is left without samples rather than read as zero.
+  const passes = snapshot.schedulerPasses;
+  const passTotal = (
+    value: (totals: NonNullable<typeof passes>) => number,
+  ): Sample[] =>
+    passes === null ? [] : [{ labels: {}, value: value(passes) }];
+  const passDurations: Sample[] = [];
+  if (passes !== null) {
+    const count = passes.completed + passes.more;
+    SCHEDULER_PASS_DURATION_BUCKETS.forEach((bound, i) => {
+      passDurations.push({
+        suffix: "_bucket",
+        labels: { le: String(bound) },
+        value: passes.durationLe[i] ?? 0,
+      });
+    });
+    passDurations.push(
+      { suffix: "_bucket", labels: { le: "+Inf" }, value: count },
+      { suffix: "_sum", labels: {}, value: passes.durationSeconds },
+      { suffix: "_count", labels: {}, value: count },
+    );
+  }
+
   return [
     {
       name: "sessions",
@@ -425,6 +454,66 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
         snapshot.launchQueue === null
           ? []
           : [{ labels: {}, value: snapshot.launchQueue.oldestWaitSeconds }],
+    },
+    {
+      name: "scheduler_pass_duration_seconds",
+      type: "histogram",
+      help: "Wall-clock time of each scheduler pass that ran under the pass lock, from taking the lock to its summary line.",
+      samples: passDurations,
+    },
+    {
+      name: "scheduler_passes_total",
+      type: "counter",
+      help: "Scheduler passes that ran under the pass lock: completed, or more (it stopped launching at its time with sessions still in line).",
+      samples:
+        passes === null
+          ? []
+          : [
+              { labels: { outcome: "completed" }, value: passes.completed },
+              { labels: { outcome: "more" }, value: passes.more },
+            ],
+    },
+    {
+      name: "scheduler_pass_launches_total",
+      type: "counter",
+      help: "Workers the scheduler passes launched.",
+      samples: passTotal((totals) => totals.launches),
+    },
+    {
+      name: "scheduler_pass_reconciled_total",
+      type: "counter",
+      help: "Executions the scheduler passes went through against the provider, summed over the passes.",
+      samples: passTotal((totals) => totals.reconciled),
+    },
+    {
+      name: "scheduler_pass_idle_stops_total",
+      type: "counter",
+      help: "Idle workers the scheduler passes asked to stop so a waiting session gets their room.",
+      samples: passTotal((totals) => totals.idleStops),
+    },
+    {
+      name: "scheduler_pass_workspaces_scanned_total",
+      type: "counter",
+      help: "Workspace volumes the scheduler passes listed for reclaim, every one listed, summed over the passes.",
+      samples: passTotal((totals) => totals.workspacesScanned),
+    },
+    {
+      name: "scheduler_pass_phase_seconds_total",
+      type: "counter",
+      help: "Time the scheduler passes spent in each phase: reconcile (rows against the provider, orphans, networks), make_room (idle stops, parks, yields), fill (launches), workspaces (volume reclaim).",
+      samples:
+        passes === null
+          ? []
+          : SCHEDULER_PASS_PHASES.map((phase) => ({
+              labels: { phase },
+              value: passes.phaseSeconds[phase],
+            })),
+    },
+    {
+      name: "scheduler_last_pass_end_timestamp_seconds",
+      type: "gauge",
+      help: "When the last scheduler pass that ran under the pass lock ended, in Unix seconds on the database's clock.",
+      samples: passTotal((totals) => totals.lastPassEndAt.getTime() / 1_000),
     },
     {
       name: "conversation_turns_waiting",

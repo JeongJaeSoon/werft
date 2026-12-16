@@ -81,8 +81,11 @@ export {
 } from "./operations/queue-history.tsx";
 export type { QueueHistoryMessages } from "./operations/queue-history-messages.ts";
 export {
+  piledCountText,
+  SESSION_COUNT_MORE,
   SessionCounts,
   type SessionCountsProps,
+  viewerSessionCounts,
 } from "./operations/session-counts.tsx";
 export {
   SlotUse,

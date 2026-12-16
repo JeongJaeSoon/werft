@@ -46,6 +46,8 @@ import {
 } from "../schema.ts";
 import {
   actionableOfSession,
+  readSchedulerPassTotals,
+  type SchedulerPassTotals,
   SETTLED_TURN_STATUSES,
 } from "../sessions/index.ts";
 import { INSTALLATION_STORAGE_SCOPE } from "../sessions/input-limits.ts";
@@ -183,6 +185,8 @@ export type PlatformMetricsSnapshot = {
   providerLineWaits: ProviderLineWaitRow[];
   /** Only agents a standing line let a call out for in the last minute. */
   providerLineOuts: ProviderLineOutRow[];
+  /** Null before any scheduler pass added itself, as under an older scheduler. */
+  schedulerPasses: SchedulerPassTotals | null;
 };
 
 export type PlatformMetricsOptions = {
@@ -223,6 +227,7 @@ export async function readPlatformMetrics(
     providerThrottles,
     providerLineWaits,
     providerLineOuts,
+    schedulerPasses,
   ] = await Promise.all([
     readSessions(db),
     readSettledTurns(db, options.buckets),
@@ -240,6 +245,7 @@ export async function readPlatformMetrics(
     readProviderThrottles(db),
     readProviderLineWaits(db),
     readProviderLineOuts(db),
+    readSchedulerPassTotals(db),
   ]);
   return {
     sessions: sessionRows,
@@ -261,6 +267,7 @@ export async function readPlatformMetrics(
     providerThrottles,
     providerLineWaits,
     providerLineOuts,
+    schedulerPasses,
   };
 }
 

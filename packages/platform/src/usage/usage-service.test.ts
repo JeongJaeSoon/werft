@@ -38,7 +38,10 @@ import type {
   SessionLimits,
 } from "../limits/installation-limits.ts";
 import { decimalUsd } from "../limits/limits-service.ts";
-import type { ExecutionQueueFlowRecord } from "../limits/ports/limits-reader.ts";
+import type {
+  ExecutionQueueFlowRecord,
+  InstallationSessionCounts,
+} from "../limits/ports/limits-reader.ts";
 import type {
   AdminZeroedUsageRecord,
   SessionUsageRecord,
@@ -133,6 +136,14 @@ let queueFlow: ExecutionQueueFlowRecord = {
   agents: [],
 };
 const queueFlowAsked: number[] = [];
+const noSessions = (): InstallationSessionCounts => ({
+  queued: 0,
+  running: 0,
+  needsInput: 0,
+  counted: { idle: 0, failed: 0, stopped: 0, total: 0 },
+  sampled: { idle: null, failed: null, stopped: null, total: null },
+});
+let installationSessions = noSessions();
 
 function service(
   session: SessionUsageRecord | null = record,
@@ -157,6 +168,7 @@ function service(
         outputsComplete: true,
         archivedEventsBytes: 2048,
         archivedEventsUpdatedAt: readAt,
+        sessions: installationSessions,
       }),
       executionQueueFlow: async (windowSec) => {
         queueFlowAsked.push(windowSec);
@@ -423,6 +435,43 @@ describe("usage service", () => {
       count: 2,
       oldest_received_at: readAt.toISOString(),
     });
+  });
+
+  test("a piled-up session figure is exact to 1,000, the minute's count past it, and null (more than 1,000) while that count lags", async () => {
+    // [counted at the read, the last minute's count, the figure]
+    const cases: [number, number | null, number | null][] = [
+      [1_000, null, 1_000],
+      [1_000, 1_412_003, 1_000],
+      [1_001, 1_000, null],
+      [1_001, null, null],
+      [1_001, 1_001, 1_001],
+      [1_001, 1_412_003, 1_412_003],
+    ];
+    try {
+      for (const [counted, sampled, figure] of cases) {
+        installationSessions = {
+          ...noSessions(),
+          running: 1_005,
+          counted: { idle: counted, failed: 0, stopped: 0, total: counted },
+          sampled: { idle: sampled, failed: 0, stopped: 0, total: sampled },
+        };
+        const body = await service().getInstallationLimits(user("admin"));
+        expect(
+          installationLimitsResponseSchema.parse(body).usage.sessions,
+        ).toEqual({
+          queued: 0,
+          // A live figure is never shortened, past 1,000 too.
+          running: 1_005,
+          needs_input: 0,
+          idle: figure,
+          failed: 0,
+          stopped: 0,
+          total: figure,
+        });
+      }
+    } finally {
+      installationSessions = noSessions();
+    }
   });
 
   test("an open turn or an unreported one makes the cost incomplete", async () => {
