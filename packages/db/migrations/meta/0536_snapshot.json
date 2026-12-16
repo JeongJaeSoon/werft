@@ -1,6 +1,6 @@
 {
-  "id": "7595392f-2336-4fa7-96a6-116f7a7f2781",
-  "prevId": "d67eb16d-b359-41b5-80fd-1615a4ae5381",
+  "id": "3ab036a9-6f74-430f-adcb-2542e7709d94",
+  "prevId": "7595392f-2336-4fa7-96a6-116f7a7f2781",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -18001,6 +18001,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "execution_revoked_by": {
+          "name": "execution_revoked_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "source_deleted_at": {
           "name": "source_deleted_at",
           "type": "timestamp with time zone",
@@ -18458,7 +18464,7 @@
         },
         "sessions_execution_revoked_check": {
           "name": "sessions_execution_revoked_check",
-          "value": "(\"sessions\".\"execution_revoked_at\" IS NULL) = (\"sessions\".\"execution_revoked_reason\" IS NULL)"
+          "value": "(\"sessions\".\"execution_revoked_at\" IS NULL) = (\"sessions\".\"execution_revoked_reason\" IS NULL) AND (\"sessions\".\"execution_revoked_by\" IS NULL OR (\"sessions\".\"execution_revoked_at\" IS NOT NULL AND \"sessions\".\"execution_revoked_by\" IN ('operator', 'admin')))"
         },
         "sessions_task_closed_reason_check": {
           "name": "sessions_task_closed_reason_check",

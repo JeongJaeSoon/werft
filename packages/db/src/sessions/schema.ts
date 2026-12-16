@@ -310,14 +310,15 @@ export const sessions = pgTable(
     // needs_input. A record of what was published, not a state
     // it flips only in the transaction that writes that status event.
     inputAnnounced: boolean("input_announced").notNull().default(false),
-    // An operator revoked this session's execution authority.
-    // Independent of admission_state on purpose: every lifecycle path that
-    // would dispatch again (resume, start_fresh, a claim) refuses while it
-    // is set, and only the operator's restore command clears it.
+    // The operator or a workspace admin (by; null, from before, is the
+    // operator, whose revocation only the operator lifts) revoked this
+    // session's execution authority. Apart from admission_state: resume,
+    // start_fresh and a claim refuse while it is set, until a restore.
     executionRevokedAt: timestamp("execution_revoked_at", {
       withTimezone: true,
     }),
     executionRevokedReason: text("execution_revoked_reason"),
+    executionRevokedBy: text("execution_revoked_by"),
     // A Slack message among the sources of one of the session's turns was
     // deleted (stopOnDeletedSource). Like executionRevokedAt it is apart
     // from admission_state: the session stops, and resume, start_fresh and
@@ -453,7 +454,7 @@ export const sessions = pgTable(
     ),
     check(
       "sessions_execution_revoked_check",
-      sql`(${table.executionRevokedAt} IS NULL) = (${table.executionRevokedReason} IS NULL)`,
+      sql`(${table.executionRevokedAt} IS NULL) = (${table.executionRevokedReason} IS NULL) AND (${table.executionRevokedBy} IS NULL OR (${table.executionRevokedAt} IS NOT NULL AND ${table.executionRevokedBy} IN ('operator', 'admin')))`,
     ),
     check(
       "sessions_task_closed_reason_check",

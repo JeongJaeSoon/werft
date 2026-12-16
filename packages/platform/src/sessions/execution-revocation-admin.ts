@@ -99,6 +99,13 @@ export function createExecutionRevocationAdminService(deps: {
           return { session_id: input.sessionId, state: result.outcome };
         case "not_found":
           throw NOT_FOUND();
+        case "operator_revoked":
+          throw new SessionServiceError(
+            "REQUEST_STALE",
+            "The host operator revoked this session; only the operator can restore it",
+            undefined,
+            { reason_code: "operator_revoked" },
+          );
         case "execution_unconfirmed":
           throw new SessionServiceError(
             "REQUEST_STALE",

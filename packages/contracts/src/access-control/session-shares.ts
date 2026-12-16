@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { storesAsSent } from "../api/direct-message-writes.ts";
 import {
   admissionStateSchema,
   sessionDetailSchema,
@@ -100,7 +101,14 @@ export const setSessionShareResponseSchema = z
   })
   .strict();
 
-export const justificationSchema = z.string().trim().min(1).max(1000);
+// Kept in a text column and an event: Postgres refuses a NUL and changes a
+// lone surrogate, so either is a bad request, not a failed write.
+export const justificationSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(1000)
+  .refine(storesAsSent);
 
 /**
  * An admin reading a session outside its share. The

@@ -15,11 +15,16 @@ export type ExecutionRevocation =
   | { outcome: "closed" }
   | { outcome: "unsupported" };
 
-/** `execution_unconfirmed`: the revoked execution has not been observed gone. */
+/**
+ * `operator_revoked`: the host operator revoked it (or it was revoked before
+ * who did was kept), and only the operator lifts that. `execution_unconfirmed`:
+ * the revoked execution has not been observed gone.
+ */
 export type ExecutionRestore =
   | { outcome: "restored" }
   | { outcome: "not_revoked" }
   | { outcome: "not_found" }
+  | { outcome: "operator_revoked" }
   | { outcome: "execution_unconfirmed"; executionId: string };
 
 export type ExecutionRevocationInput = {

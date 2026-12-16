@@ -168,6 +168,8 @@ API_CONTAINER는 이 설치의 status와 Docker project label로 확인한 API �
 
 workspace admin은 컨테이너에 들어가지 않고 웹 로그인 세션으로 같은 회수와 복원을 한다: `POST /v1/admin/sessions/{id}/execution-revocation`과 `POST /v1/admin/sessions/{id}/execution-restore`에 `{"reason": "<text>"}`를 보낸다. 그 workspace의 세션만, 세션 id를 알 때만 된다. 공유 범위와 비공개 채널에 상관없이 되며, 응답과 기록에는 세션 내용이 담기지 않는다. API key로는 부를 수 없다.
 
+호스트 운영자가 `grants revoke`로 회수한 세션은 운영자만 `grants restore`로 복원한다. admin이 복원을 부르면 409 `REQUEST_STALE`(`details.reason_code`는 `operator_revoked`)로 거절되고 아무것도 바뀌지 않는다. 누가 회수했는지 기록되지 않은 회수도 운영자의 회수로 본다. `reason`은 세션 이벤트에 남아, 그 세션을 볼 수 있는 사람(member 포함)이 읽는다.
+
 ### 4. 개인 key
 
 `keys create <owner_id>`로 만든 key는 운영자 key다. 웹 콘솔의 workspace 밖에서 그 owner를 묶음으로 쓴다. 멤버가 웹에서 만든 세션을 API에서도 같은 목록으로 보려면 그 멤버의 개인 key를 만든다.

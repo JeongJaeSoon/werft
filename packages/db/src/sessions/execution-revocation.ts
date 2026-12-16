@@ -60,12 +60,13 @@ export type RevokeExecutionResult =
   | { outcome: "unsupported" };
 
 /**
- * The operator's execution Grant revocation for one session. In one transaction
+ * The operator's or an admin's execution Grant revocation for one session, who
+ * made it kept on the session for the restore. In one transaction
  * it moves the auth revision and the lease epoch on (every fenced write of the
  * current binding fails from here, whatever it authenticated with), revokes the
  * session's worker tokens (its next request is 401), records the bound
  * generation's kill intent with everything terminate writes, and blocks
- * dispatch until the operator restores it. It does not disable the owner or
+ * dispatch until it is restored. It does not disable the owner or
  * touch any other session, and it does not claim the worker stopped: the
  * receipt stays `accepted` until the execution is observed gone and goes
  * `unknown` past the terminate deadline, as a terminate's does.
@@ -136,6 +137,7 @@ export async function revokeExecutionAtomic(
         authRevision: sql`${sessions.authRevision} + 1`,
         executionRevokedAt: now,
         executionRevokedReason: reason,
+        executionRevokedBy: actor.kind,
         updatedAt: now,
         ...into,
       })
@@ -206,6 +208,9 @@ export type RestoreExecutionResult =
   | { outcome: "restored"; ownerId: string }
   | { outcome: "not_revoked" }
   | { outcome: "not_found" }
+  // An admin asked to lift the operator's revocation, which only the
+  // operator lifts.
+  | { outcome: "operator_revoked" }
   // The revoked execution has not been observed gone yet.
   | { outcome: "execution_unconfirmed"; executionId: string };
 
@@ -234,6 +239,10 @@ export async function restoreExecutionAtomic(
     });
     if (!session) return { outcome: "not_found" };
     if (session.executionRevokedAt === null) return { outcome: "not_revoked" };
+    // A row revoked before the column was kept reads null: the operator's.
+    if (actor.kind === "admin" && session.executionRevokedBy !== "admin") {
+      return { outcome: "operator_revoked" };
+    }
     if (session.executionId !== null) {
       return {
         outcome: "execution_unconfirmed",
@@ -247,6 +256,7 @@ export async function restoreExecutionAtomic(
         revision: sql`${sessions.revision} + 1`,
         executionRevokedAt: null,
         executionRevokedReason: null,
+        executionRevokedBy: null,
         updatedAt: now,
       })
       .where(eq(sessions.id, sessionId));

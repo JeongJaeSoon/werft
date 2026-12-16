@@ -126,6 +126,31 @@ describe("a workspace admin's execution revocation", () => {
     ]);
   });
 
+  test("is judged on the caller's workspace, not on the session", async () => {
+    const judged: unknown[] = [];
+    const watched = createExecutionRevocationAdminService({
+      authorization: {
+        ...policy,
+        authorize: (request, options) => {
+          judged.push([request.action, request.resource]);
+          return policy.authorize(request, options);
+        },
+      },
+      store: {
+        revoke: async () => REVOKED,
+        restore: async () => ({ outcome: "restored" }),
+      },
+      now: () => NOW,
+    });
+    await watched.revoke(person("admin"), SESSION, "r");
+    await watched.restore(person("admin"), SESSION, "r");
+    const onWorkspace = [
+      "session.execution_revoke",
+      { kind: "workspace", id: WORKSPACE, owner_scope: WORKSPACE },
+    ];
+    expect(judged).toEqual([onWorkspace, onWorkspace]);
+  });
+
   test("refuses a member and an admin's API key before the store", async () => {
     for (const caller of [person("member"), adminsKey]) {
       const { revocations, asked } = service(REVOKED);
@@ -203,6 +228,15 @@ describe("a workspace admin's restore of a revoked execution", () => {
         reason_code: "execution_unconfirmed",
         execution_id: EXECUTION,
       },
+    });
+    const operators = service(REVOKED, { outcome: "operator_revoked" });
+    expect(
+      await failure(
+        operators.revocations.restore(person("admin"), SESSION, "r"),
+      ),
+    ).toEqual({
+      code: "REQUEST_STALE",
+      details: { reason_code: "operator_revoked" },
     });
     const missing = service(REVOKED, { outcome: "not_found" });
     expect(
