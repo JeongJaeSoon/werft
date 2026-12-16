@@ -1,4 +1,5 @@
 import {
+  TURN_EMERGENCY_STOPPED_REASON,
   TURN_INPUT_WAIT_PARKED_REASON,
   type WakeupDropReason,
 } from "@werft-ai/contracts";
@@ -22,6 +23,8 @@ export class WakeupNotices {
   /** The pending times as the last event found them. */
   private seen: readonly number[] = [];
   private readonly told = new Set<number>();
+  /** The last settled turn was stopped, so the egress refuses the calls after it. */
+  private afterStop = false;
   private parked = false;
 
   constructor(
@@ -41,7 +44,9 @@ export class WakeupNotices {
       if (times.includes(at) || turnOpen || at > now) continue;
       if (this.told.has(at)) continue;
       this.told.add(at);
-      this.notice("wakeup_fired", at);
+      // Its answer's calls are refused (`egressTurnStopped`): it fires to no end.
+      if (this.afterStop) this.notice("wakeup_dropped", at, "turn_stopped");
+      else this.notice("wakeup_fired", at);
     }
     for (const at of times) {
       if (!this.seen.includes(at)) this.notice("wakeup_set", at);
@@ -72,9 +77,16 @@ export class WakeupNotices {
     }
   }
 
-  /** Read from each turn's final settlement. */
+  /**
+   * Read from each turn's final settlement, as the egress reads the turn an
+   * attempt was handed last: interrupted, or failed by an emergency stop.
+   */
   settled(settlement: Settlement): void {
     this.parked = settlement.reason === TURN_INPUT_WAIT_PARKED_REASON;
+    this.afterStop =
+      settlement.status === "interrupted" ||
+      (settlement.status === "failed" &&
+        settlement.reason === TURN_EMERGENCY_STOPPED_REASON);
   }
 
   private notice(subtype: Notice, at: number, reason?: WakeupDropReason): void {

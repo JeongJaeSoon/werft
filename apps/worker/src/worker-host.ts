@@ -1085,6 +1085,7 @@ export class WorkerHost {
           if (this.stopping !== undefined) return;
         }
         if (next.reason === "BUDGET_EXCEEDED") {
+          this.wakeups.drop(run, "budget");
           this.stop({
             kind: "idle",
             reason:
@@ -1093,6 +1094,7 @@ export class WorkerHost {
           return;
         }
         if (next.draining === true) {
+          this.wakeups.drop(run, "drained");
           this.stop({
             kind: "idle",
             reason: "The gateway hands this attempt no more input",

@@ -325,6 +325,153 @@ describe("WorkerHost wakeup notices", () => {
   });
 });
 
+/** The engine takes the interrupt and ends the turn it was in as aborted. */
+function stopTaken(run: AgentRun): AgentRun {
+  return new Proxy(run, {
+    get(target, key, receiver) {
+      if (key === "interrupt") return async () => ({ stillQueued: [] });
+      const value = Reflect.get(target, key, receiver);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+}
+
+function abortedResult(turn: number): EngineMessage {
+  return {
+    ...resultMessage(SESSION_ID, turn),
+    subtype: "error_during_execution",
+    is_error: true,
+    terminal_reason: "aborted_streaming",
+  };
+}
+
+describe("WorkerHost wakeups a stop or the budget ends", () => {
+  test("a wakeup that fires after a turn a person stopped is told dropped for the stop, once, and never fired", async () => {
+    const at = Date.now() - 1_000;
+    const { gateway, host, runtime } = harness(
+      [
+        { type: "await-input" },
+        { type: "delay", delayMs: 300 },
+        { type: "emit", message: abortedResult(1) },
+        { type: "delay", delayMs: 20 },
+        ...wokenAnswer("checked again"),
+        { type: "await-input" },
+      ],
+      { wrapRun: (run) => stopTaken(settingOnSend(at)(run)) },
+    );
+    gateway.enqueue("check back on it");
+    const loop = host.runLoop();
+    await waitFor(() => runtime.inputs.length === 1, "turn 1 delivered");
+    gateway.interrupt("1");
+
+    const summary = await loop;
+
+    expect(summary.outcome).toBe("idle");
+    expect(summary.turns).toEqual([
+      { turnId: "1", status: "interrupted", reason: "error_during_execution" },
+    ]);
+    expect(noticesOf(gateway)).toEqual([
+      { type: "system", subtype: "wakeup_set", at: iso(at) },
+      {
+        type: "system",
+        subtype: "wakeup_dropped",
+        reason: "turn_stopped",
+        at: iso(at),
+      },
+    ]);
+  });
+
+  test("a turn that completes after the stopped one lets the wakeup fire", async () => {
+    const at = Date.now() - 1_000;
+    const { gateway, host, runtime } = harness(
+      [
+        { type: "await-input" },
+        { type: "delay", delayMs: 300 },
+        { type: "emit", message: abortedResult(1) },
+        { type: "await-input" },
+        { type: "emit", message: resultMessage(SESSION_ID, 2) },
+        { type: "delay", delayMs: 20 },
+        ...wokenAnswer("checked again"),
+        { type: "await-input" },
+      ],
+      { wrapRun: (run) => stopTaken(settingOnSend(at)(run)) },
+    );
+    gateway.enqueue("check back on it");
+    gateway.enqueue("and this");
+    const loop = host.runLoop();
+    await waitFor(() => runtime.inputs.length === 1, "turn 1 delivered");
+    gateway.interrupt("1");
+
+    const summary = await loop;
+
+    expect(summary.turns.map((turn) => turn.status)).toEqual([
+      "interrupted",
+      "completed",
+    ]);
+    expect(noticesOf(gateway)).toEqual([
+      { type: "system", subtype: "wakeup_set", at: iso(at) },
+      { type: "system", subtype: "wakeup_fired", at: iso(at) },
+    ]);
+  });
+
+  test("a wakeup pending when the session's budget is spent is told dropped for the budget, once", async () => {
+    const at = Date.now() - 1_000;
+    const { gateway, host } = harness(
+      [
+        { type: "await-input" },
+        { type: "emit", message: resultMessage(SESSION_ID, 1) },
+        { type: "await-input" },
+      ],
+      { timeouts: { idleTimeoutMs: 60_000 }, wrapRun: settingOnSend(at) },
+    );
+    gateway.enqueue("check back on it");
+    const loop = host.runLoop();
+    await waitFor(() => gateway.finalized.length === 1, "turn 1 finalized");
+
+    gateway.overBudget = true;
+    const summary = await loop;
+
+    expect(summary.outcome).toBe("idle");
+    expect(noticesOf(gateway)).toEqual([
+      { type: "system", subtype: "wakeup_set", at: iso(at) },
+      {
+        type: "system",
+        subtype: "wakeup_dropped",
+        reason: "budget",
+        at: iso(at),
+      },
+    ]);
+  });
+
+  test("a wakeup pending when the gateway hands the attempt no more input is told dropped for the drain", async () => {
+    const at = Date.now() - 1_000;
+    const { gateway, host } = harness(
+      [
+        { type: "await-input" },
+        { type: "emit", message: resultMessage(SESSION_ID, 1) },
+        { type: "await-input" },
+      ],
+      { timeouts: { idleTimeoutMs: 60_000 }, wrapRun: settingOnSend(at) },
+    );
+    gateway.enqueue("check back on it");
+    const loop = host.runLoop();
+    await waitFor(() => gateway.finalized.length === 1, "turn 1 finalized");
+
+    gateway.requestDrain();
+    await loop;
+
+    expect(noticesOf(gateway)).toEqual([
+      { type: "system", subtype: "wakeup_set", at: iso(at) },
+      {
+        type: "system",
+        subtype: "wakeup_dropped",
+        reason: "drained",
+        at: iso(at),
+      },
+    ]);
+  });
+});
+
 /** A run whose pending wakeups the test sets. */
 function fakeRun(times: number[]): AgentRun {
   return { pendingWakeups: () => times } as unknown as AgentRun;
@@ -378,6 +525,39 @@ describe("WakeupNotices", () => {
     inTurn.notices.observe(fakeRun(pending), ANY_EVENT, true);
     expect(inTurn.published).toEqual([
       { type: "system", subtype: "wakeup_set", at: iso(NOW - 1) },
+    ]);
+  });
+
+  test.each<[string, Settlement, string]>([
+    ["completed", settled("completed", null), "wakeup_fired"],
+    ["interrupted", settled("interrupted", "x"), "wakeup_dropped"],
+    [
+      "emergency stopped",
+      settled("failed", "emergency_stopped"),
+      "wakeup_dropped",
+    ],
+    [
+      "failed otherwise",
+      settled("failed", "error_during_execution"),
+      "wakeup_fired",
+    ],
+    ["unknown", settled("outcome_unknown", null), "wakeup_fired"],
+  ])("a wakeup due after a turn that ended %s", (_name, last, told) => {
+    const { notices, published } = noticesAt(NOW);
+    notices.settled(last);
+    const times = [NOW - 1];
+    const run = fakeRun(times);
+    notices.observe(run, ANY_EVENT, false);
+    times.length = 0;
+    notices.observe(run, ANY_EVENT, false);
+    notices.observe(run, ANY_EVENT, false);
+    expect(published.slice(1)).toEqual([
+      {
+        type: "system",
+        subtype: told,
+        ...(told === "wakeup_dropped" ? { reason: "turn_stopped" } : {}),
+        at: iso(NOW - 1),
+      },
     ]);
   });
 
