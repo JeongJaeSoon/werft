@@ -129,8 +129,8 @@ env ファイルを手動作成する場合は、`infra/test-ops.env.example` �
 | 変数 | 値 |
 | --- | --- |
 | `POSTGRES_PASSWORD` | ランダム値（英数字と `.` `_` `~` `-` のみ） |
-| `POSTGRES_APP_PASSWORD` | `POSTGRES_PASSWORD` と別のランダム値（role `werft_app` 用） |
-| `EGRESS_AUTHORIZER_TOKEN` | 32 文字以上のランダム値 |
+| `POSTGRES_APP_PASSWORD` | `openssl rand -hex 16` で作った、`POSTGRES_PASSWORD` と別の値（role `werft_app` 用） |
+| `EGRESS_AUTHORIZER_TOKEN` | `openssl rand -hex 24` の 48 文字 hex（32 文字以上） |
 | `PLATFORM_SECRET_KEY` | `openssl rand -hex 32` の 64 文字 hex |
 | `CONSOLE_ORIGIN` | `--console-origin` と同じ値（サンプルにないため手動追加） |
 | `EXECUTION_INSTALLATION_ID` | 同一 Docker ホスト内で重複しない id（配備後変更不可） |
@@ -140,6 +140,8 @@ env ファイルを手動作成する場合は、`infra/test-ops.env.example` �
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | bucket 最小権限の API 認証情報 |
 | `EGRESS_CREDENTIAL_ALLOWLIST` | provider・Git host と S3 host（`<bucket>.s3.<region>.amazonaws.com:443`、ドット付き bucket は `s3.<region>.amazonaws.com:443`） |
 | `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` | 空値（`localstack:4566` を削除） |
+
+`EGRESS_AUTHORIZER_TOKEN` か `POSTGRES_APP_PASSWORD` が `infra/compose.core.yml` に書かれたローカルスタック用の既定値だと、api は起動を拒否し、変えるべき変数と値を作るコマンドをログに書きます（値は書きません）。例外は `INSTALLATION_PROFILE=test` の試験スタックだけです。
 
 `PLATFORM_SECRET_KEY` を失うと保存済み認証情報を読めなくなるため別途安全にバックアップします。この設置ではキーを `PLATFORM_SECRET_KEY` 変数で渡すためファイル指定の `PLATFORM_SECRET_KEY_FILE` を併用しません（両方に異なる値があると api と slack が起動しません）。モデルキーは設置後にコンソールのモデル接続から登録するため `ANTHROPIC_API_KEY` は空のままにします。
 

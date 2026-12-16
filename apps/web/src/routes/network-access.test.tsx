@@ -244,6 +244,12 @@ describe("허용 주소 화면", () => {
     [
       400,
       "BAD_REQUEST",
+      "resolves_to_private",
+      "이 이름은 사설 주소로 풀려서 허용할 수 없습니다. 이름이 가리키는 주소는 나중에 바뀔 수 있기 때문입니다. 사설 목적지는 IP 주소로 적고 사설 주소 허용을 확인하세요.",
+    ],
+    [
+      400,
+      "BAD_REQUEST",
       "address_not_allowed",
       "이 주소는 metadata, loopback, link-local 같은 열 수 없는 주소나 이 설치 자신의 주소로 풀립니다. 허용할 수 없습니다.",
     ],
