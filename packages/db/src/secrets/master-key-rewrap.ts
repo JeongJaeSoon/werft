@@ -7,10 +7,10 @@ import {
   sealSecret,
   sealWithKey,
 } from "@werft-ai/platform";
-import { asc, eq, isNotNull, sql } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { egressCas, secretValues } from "../schema.ts";
-import { EGRESS_CA_KEY_USE, egressCaKeyAad } from "../sessions/index.ts";
+import { secretValues } from "../schema.ts";
+import { egressCaKeyRewrap } from "../sessions/index.ts";
 
 // Seals again under a new master key what the old one sealed in the
 // database, while nothing else that holds a key runs. The key version stays
@@ -41,9 +41,9 @@ export type MasterKeyRewrap = {
 };
 
 export type MasterKeyRewrapRow = {
-  /** The row's value under `key`, or null when it does not open. */
-  open(key: SecretKey): string | null;
-  seal(key: SecretKey, value: string): SealedSecret;
+  opens(key: SecretKey): boolean;
+  /** The row's value opened under `from`, sealed under `to`; null when `from` does not open it. */
+  reseal(from: SecretKey, to: SecretKey): SealedSecret | null;
 };
 
 /** One table whose rows hold something sealed under the master key. */
@@ -61,12 +61,24 @@ export type MasterKeyRewrapSource = {
   write(tx: Database, id: string, sealed: SealedSecret): Promise<void>;
 };
 
-const tryOpen = (open: () => string): string | null => {
-  try {
-    return open();
-  } catch {
-    return null;
-  }
+const rewrapRow = (
+  open: (key: SecretKey) => string,
+  seal: (key: SecretKey, value: string) => SealedSecret,
+): MasterKeyRewrapRow => {
+  const tryOpen = (key: SecretKey): string | null => {
+    try {
+      return open(key);
+    } catch {
+      return null;
+    }
+  };
+  return {
+    opens: (key) => tryOpen(key) !== null,
+    reseal(from, to) {
+      const value = tryOpen(from);
+      return value === null ? null : seal(to, value);
+    },
+  };
 };
 
 const sealedOf = (nonce: Uint8Array, ciphertext: Uint8Array) => ({
@@ -82,47 +94,22 @@ export const derivedRewrapRow = (
   ciphertext: Uint8Array,
 ): MasterKeyRewrapRow => {
   const sealed = sealedOf(nonce, ciphertext);
-  return {
-    open: (key) =>
-      tryOpen(() => openWithKey(derivedSecretKey(key, use), aad, sealed)),
-    seal: (key, value) => sealWithKey(derivedSecretKey(key, use), aad, value),
-  };
+  return rewrapRow(
+    (key) => openWithKey(derivedSecretKey(key, use), aad, sealed),
+    (key, value) => sealWithKey(derivedSecretKey(key, use), aad, value),
+  );
 };
 
+/**
+ * The authorities' private keys, opened and sealed in their store alone.
+ * Reached at each call: the store's module is still loading when this one is.
+ */
 export const egressCaRewrapSource: MasterKeyRewrapSource = {
   table: "egress_cas",
   skipsUnopenable: false,
-  ids: async (db) =>
-    (
-      await db
-        .select({ id: egressCas.id })
-        .from(egressCas)
-        .where(isNotNull(egressCas.keyCiphertext))
-        .orderBy(asc(egressCas.id))
-    ).map((row) => row.id),
-  async read(tx, id, lock) {
-    // The authorities' one-writer lock, as every change to them takes.
-    if (lock) {
-      await tx.execute(
-        sql`SELECT pg_advisory_xact_lock(hashtext('egress_cas'))`,
-      );
-    }
-    const query = tx.select().from(egressCas).where(eq(egressCas.id, id));
-    const [row] = lock ? await query.for("update") : await query;
-    if (row?.keyNonce == null || row.keyCiphertext == null) return null;
-    return derivedRewrapRow(
-      EGRESS_CA_KEY_USE,
-      egressCaKeyAad(row),
-      row.keyNonce,
-      row.keyCiphertext,
-    );
-  },
-  async write(tx, id, sealed) {
-    await tx
-      .update(egressCas)
-      .set({ keyNonce: sealed.nonce, keyCiphertext: sealed.ciphertext })
-      .where(eq(egressCas.id, id));
-  },
+  ids: (db) => egressCaKeyRewrap.ids(db),
+  read: (tx, id, lock) => egressCaKeyRewrap.read(tx, id, lock),
+  write: (tx, id, sealed) => egressCaKeyRewrap.write(tx, id, sealed),
 };
 
 export const secretValueRewrapSource: MasterKeyRewrapSource = {
@@ -148,10 +135,10 @@ export const secretValueRewrapSource: MasterKeyRewrapSource = {
       keyVersion: row.keyVersion,
     };
     const sealed = sealedOf(row.nonce, row.ciphertext);
-    return {
-      open: (key) => tryOpen(() => openSecret(key, fields, sealed)),
-      seal: (key, value) => sealSecret(key, fields, value),
-    };
+    return rewrapRow(
+      (key) => openSecret(key, fields, sealed),
+      (key, value) => sealSecret(key, fields, value),
+    );
   },
   async write(tx, id, sealed) {
     // Its value, version and last change stay: only what holds it changed.
@@ -189,10 +176,10 @@ export async function rewrapMasterKey(
       const outcome = await db.transaction(async (tx) => {
         const row = await source.read(tx, id, true);
         if (row === null) return "gone";
-        if (row.open(newKey) !== null) return "already_new";
-        const value = row.open(oldKey);
-        if (value === null) return "neither";
-        await source.write(tx, id, row.seal(newKey, value));
+        if (row.opens(newKey)) return "already_new";
+        const sealed = row.reseal(oldKey, newKey);
+        if (sealed === null) return "neither";
+        await source.write(tx, id, sealed);
         return "rewrapped";
       });
       if (outcome === "rewrapped") count.rewrapped += 1;
@@ -216,7 +203,7 @@ export async function rewrapMasterKey(
     for (const id of await source.ids(db)) {
       if (source.skipsUnopenable && skipped.has(id)) continue;
       const row = await source.read(db, id, false);
-      if (row === null || row.open(newKey) !== null) continue;
+      if (row === null || row.opens(newKey)) continue;
       result.stopped = {
         table: source.table,
         id,

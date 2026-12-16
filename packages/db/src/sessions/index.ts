@@ -12,7 +12,7 @@ export { expireOverdueTerminations } from "./control-unit-of-work.ts";
 export type { CutTurnRequesterParticipation } from "./cut-turn-retry.ts";
 export { keptWithoutClaim, setAsideReclaimable } from "./dormant.ts";
 export { CLOSE, openDrainReceipt } from "./drain.ts";
-export { EGRESS_CA_KEY_USE, egressCaKeyAad } from "./egress-ca-seal.ts";
+export { egressCaKeyRewrap } from "./egress-ca.ts";
 export {
   cutTurnsOf,
   type SessionStopParticipation,
