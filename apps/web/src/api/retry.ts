@@ -36,7 +36,8 @@ export function retriedByClient(error: unknown): boolean {
  * only after an answer with Retry-After: the server refused it before doing
  * it. Any other write is sent once. An event stream keeps its own reconnect.
  * An answer with Retry-After is waited out, at least as long as the server
- * said; one asking for more than RETRY_AFTER_MAX_MS is left to the caller.
+ * said; one asking for more than RETRY_AFTER_MAX_MS, or a value that cannot
+ * be read, is left to the caller.
  */
 export function retryingFetch(
   fetch: Fetch,
@@ -45,9 +46,10 @@ export function retryingFetch(
   return async (request) => {
     if (request.headers.get("accept")?.includes("text/event-stream"))
       return fetch(request);
+    if (request.signal.aborted) throw request.signal.reason;
     const safe = SAFE_METHODS.has(request.method.toUpperCase());
-    const retries =
-      safe || request.headers.has("idempotency-key") ? delaysMs : [];
+    const keyed = (request.headers.get("idempotency-key") ?? "") !== "";
+    const retries = safe || keyed ? delaysMs : [];
     for (let attempt = 0; ; attempt++) {
       const last = attempt >= retries.length;
       let response: Response;
@@ -62,13 +64,12 @@ export function retryingFetch(
       }
       if (!GATEWAY_STATUSES.has(response.status)) return response;
       const hinted = response.headers.has("retry-after");
-      const retryAfterMs = hinted
-        ? retryHints(response, null).retryAfterMs
-        : undefined;
+      const retryAfterMs = hinted ? readRetryAfter(response) : undefined;
       if (
         last ||
         (!safe && !hinted) ||
-        (retryAfterMs !== undefined && retryAfterMs > RETRY_AFTER_MAX_MS)
+        (hinted &&
+          (retryAfterMs === undefined || retryAfterMs > RETRY_AFTER_MAX_MS))
       )
         return withErrorCode(response);
       await response.body?.cancel();
@@ -78,6 +79,16 @@ export function retryingFetch(
       );
     }
   };
+}
+
+/** Retry-After in ms, from its seconds or its HTTP-date form; none if unreadable. */
+function readRetryAfter(response: Response): number | undefined {
+  const seconds = retryHints(response, null).retryAfterMs;
+  if (seconds !== undefined) return seconds;
+  const header = response.headers.get("retry-after") ?? "";
+  // An HTTP-date starts with a day name; Date.parse alone also reads "-1".
+  const date = /^[A-Za-z]{3}/.test(header) ? Date.parse(header) : Number.NaN;
+  return Number.isNaN(date) ? undefined : Math.max(0, date - Date.now());
 }
 
 /**

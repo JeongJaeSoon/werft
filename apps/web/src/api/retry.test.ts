@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setSystemTime, test } from "bun:test";
 import { unwrap } from "@werft-ai/client";
 import fc from "fast-check";
 import { apiError, json, me } from "../test-support/fake-api.ts";
@@ -312,6 +312,74 @@ describe("asking again after a gateway failure", () => {
       });
     });
 
+    test("of 3 seconds is waited out, of more is left to the caller", async () => {
+      const waited = server(busy("3"), ok);
+      expect(await unwrap(waited.client.GET("/v1/auth/me"))).toEqual(me());
+      expect(waited.methods).toEqual(["GET", "GET"]);
+      for (const seconds of ["4", "3.001"]) {
+        const { client, methods } = server(busy(seconds), ok);
+        const error = await unwrap(client.GET("/v1/auth/me")).catch((e) => e);
+        expect(methods).toEqual(["GET"]);
+        expect(error).toMatchObject({
+          status: 503,
+          code: "BACKEND_UNAVAILABLE",
+        });
+      }
+    }, 10_000);
+
+    describe("as an HTTP date", () => {
+      const NOW = new Date("2026-12-16T00:00:00Z");
+      const after = (seconds: number) =>
+        busy(new Date(NOW.getTime() + seconds * 1_000).toUTCString());
+      const get = async (answer: () => Response) => {
+        setSystemTime(NOW);
+        try {
+          const { client, methods } = server(answer, ok);
+          await unwrap(client.GET("/v1/auth/me")).catch(() => {});
+          return methods;
+        } finally {
+          setSystemTime();
+        }
+      };
+
+      test("an hour away is left to the caller", async () => {
+        expect(await get(after(3_600))).toEqual(["GET"]);
+      });
+
+      test("2 seconds away is waited out", async () => {
+        expect(await get(after(2))).toEqual(["GET", "GET"]);
+      });
+
+      test("that cannot be read is left to the caller", async () => {
+        expect(await get(busy("soon"))).toEqual(["GET"]);
+        expect(await get(busy("-1"))).toEqual(["GET"]);
+      });
+    });
+
+    test("is not asked again for a write with an empty Idempotency-Key", async () => {
+      const { client, seen } = keyedServer(busy("0"), ok);
+      await post(client, { "Idempotency-Key": "" }).catch(() => {});
+      expect(seen).toHaveLength(1);
+    });
+
+    test("is not asked again for a write with an Idempotency-Key when there is no Retry-After", async () => {
+      const { client, seen } = keyedServer(gateway(503), ok);
+      const error = await post(client, { "Idempotency-Key": "key-1" }).catch(
+        (e) => e,
+      );
+      expect(seen).toHaveLength(1);
+      expect(error).toMatchObject({ status: 503, code: "BACKEND_UNAVAILABLE" });
+    });
+
+    test("is not asked again for a write with an Idempotency-Key whose connection dropped", async () => {
+      const { client, seen } = keyedServer(dropped, ok);
+      const error = await post(client, { "Idempotency-Key": "key-1" }).catch(
+        (e) => e,
+      );
+      expect(seen).toHaveLength(1);
+      expect(error).toMatchObject({ status: 0, code: "NETWORK_ERROR" });
+    });
+
     test("sends a write again with the same Idempotency-Key and body", async () => {
       const { client, seen } = keyedServer(busy("0"), busy("0"), () =>
         json(200, me()),
@@ -360,6 +428,17 @@ describe("asking again after a gateway failure", () => {
     );
     const error = await unwrap(client.GET("/v1/auth/me")).catch((e) => e);
     expect(error).toMatchObject({ status: 503, code: "RATE_LIMITED" });
+  });
+
+  test("a read already cancelled is not sent at all", async () => {
+    const { client, methods } = server(ok);
+    const stop = new AbortController();
+    stop.abort();
+    const error = await unwrap(
+      client.GET("/v1/auth/me", { signal: stop.signal }),
+    ).catch((e) => e);
+    expect(methods).toEqual([]);
+    expect(error).toBeDefined();
   });
 
   test("a read cancelled while waiting is not asked again", async () => {
