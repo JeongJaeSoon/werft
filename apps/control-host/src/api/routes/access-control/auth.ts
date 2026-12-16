@@ -1225,6 +1225,9 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
         workspace: workspaceView(workspace),
         scopes: principal.scopes,
         permissions: permissionsOf(principal.role),
+        session_defaults: {
+          share_scope: session.newSessionShareScope ?? "workspace",
+        },
       });
     }
     const workspaceId =

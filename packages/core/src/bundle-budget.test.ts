@@ -6,9 +6,9 @@ import packageJson from "../package.json" with { type: "json" };
 import { overTotal, TOTAL_BYTES } from "./bundle-total.ts";
 
 // Minified and gzipped, as a browser downloads each entry on its own. The
-// schemas and forms entries each carry zod and every contracts module their
-// entry point re-exports: the contracts are not marked side-effect free, so a
-// bundler keeps all of those.
+// schemas and forms entries each carry zod and the contracts modules their
+// imports reach: the contracts are marked side-effect free, so a bundler
+// drops the modules nothing imports.
 //
 // An entry may grow PR_GROWTH_BYTES over the main this change lands on. Main
 // is built here, on the same Bun and with its own locked dependencies, so the
