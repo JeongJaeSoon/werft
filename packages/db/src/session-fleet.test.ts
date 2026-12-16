@@ -591,14 +591,12 @@ describe("the fleet reads the sessions the list shows", () => {
     });
     const cleaned = randomUUID();
     await db.insert(sessions).values(row(cleaned));
-    await db
-      .insert(sessionShares)
-      .values({
-        sessionId: cleaned,
-        ownerId: ws,
-        workspaceId: ws,
-        scope: "private",
-      });
+    await db.insert(sessionShares).values({
+      sessionId: cleaned,
+      ownerId: ws,
+      workspaceId: ws,
+      scope: "private",
+    });
     const viewer = viewerOf(member);
     const before = await fleet().outOfViewCounts(ws, viewer);
     await seedSessionCleanup(db, {
