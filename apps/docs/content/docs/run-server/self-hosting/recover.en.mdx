@@ -207,15 +207,20 @@ stdout gets one line of JSON: `at` (when it ended), per table `rewrapped`, `alre
 - At a stored secret or CA key that neither the old nor the new key opens, it stops and exits 1. `stopped` names the table and the row id alone. Rows before it are under the new key, rows after it under the old. Fix it in this order:
   1. Run the same command with the two keys swapped, as in [Roll back](#되돌리기). The rows before go back to the old key, and it stops at the same broken row with exit code 1.
   2. Every row is now under the old key, so start the api and slack with the old key.
-  3. Fix the broken row in the console or through the API. For a stored integration secret, enter it again or delete it; for a CA key, issue a new CA with `POST /v1/workspace/egress-ca/rotate` ([Allowed addresses](/agents/network-access)). A Slack app's secrets can also be entered with the [Slack operator CLI](/run-server/self-hosting/users-and-keys#9-slack-운영자-cli) (`slack-app.ts`).
-  4. Stop the api and slack again (check neither is running, as in step 1).
+  3. Fix the broken row in the console or through the API.
+     - For a stored integration secret, enter it again or delete it.
+     - For a CA key, issue a new CA with `POST /v1/workspace/egress-ca/rotate` ([Allowed addresses](/agents/network-access)) and `mode: "now"`. If the broken row is the `next` CA, that rotation only promotes it to `current`, so the broken key becomes `current`. Rotate with `now` once more to delete that key. If the broken row is the `current` CA, one rotation deletes it.
+     - A Slack app's secrets cannot be entered with the [Slack operator CLI](/run-server/self-hosting/users-and-keys#9-slack-운영자-cli) (`slack-app.ts`). It has no command that takes a secret, and `create` writes nothing when the app already exists. Fix them by the kind of app:
+       - An app made by hand (`manual`): enter the secret again in the console or with `PUT /v1/workspaces/{id}/slack/apps/{app_id}/secrets/{purpose}`.
+       - An app the platform created: the API refuses to write its secrets with `403 server_managed_secret`. If the bot token is broken, install the app again from the agent's Slack page (the install writes a new bot token). If the signing secret or client secret is broken, delete the app in the console, create it again in the console or with `slack-app.ts create`, and install it again.
+  4. Stop the api and slack again (check neither is running, as in step 1 of the outer list, "Confirm the api and slack are stopped").
   5. Run the rewrap again from the start.
 - Stored integration secrets (`secret_values`) and installation CA private keys that were not sealed again cannot be read with the new key. If it stopped at one as above, the rows after it are still under the old key, so do not change the installation's key until you fix the cause and run it again to exit code 0.
 - A conversation queue turn that neither key opens is skipped, and only its count and turn id are written. It could not be opened before the change either, so the api ends it without running it. A turn that was sealed again opens under the new key and, unless it ended as below, runs in order once the api is back.
 - While the api is stopped for the change, the following turns can end without running. Send them again. Apart from a skipped turn, it depends on whether the api was stopped longer than each time below.
   - A turn skipped because neither key opens it (`skipped_turn_ids`)
   - A turn past the time it can be used (column `usable_until`)
-  - A turn that ended `not_taken` because nothing took it in time. A turn a person sent waits 30 minutes; an overheard, operator or follow-up turn waits 30 seconds.
+  - A turn that ended `not_taken` because nothing took it in time. A turn a person sent waits 30 minutes; an overheard, operator, follow-up or routine turn waits 30 seconds.
   - A turn that was running and ended `lease_expired` when its lease ran out
 - At the end it checks again that every row opens under the new key (skipped queue turns aside). If one does not, `stopped.reason` is `does_not_open_with_new_key` and the exit code is 1. Usually the api or slack was running.
 

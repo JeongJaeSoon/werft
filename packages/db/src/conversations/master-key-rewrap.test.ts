@@ -29,7 +29,10 @@ import {
   workspaces,
 } from "../schema.ts";
 import { readSecretInTx, writeSecretInTx } from "../secrets/secret-values.ts";
-import { createPostgresEgressCaStore } from "../sessions/egress-ca.ts";
+import {
+  createPostgresEgressCaStore,
+  egressCaKeyRewrap,
+} from "../sessions/egress-ca.ts";
 import { conversationTurnQueueFixture } from "../testing/conversation-turn-queue.ts";
 import {
   CONVERSATION_TURN_QUEUE_KEY_USE,
@@ -391,5 +394,21 @@ describe("sealing the database again under a new master key", () => {
       id: lateTurn as string,
       reason: "does_not_open_with_new_key",
     });
+  }, 60_000);
+
+  test("[보안] the authority's row handle gives out opens and reseal alone, never the plain key", async () => {
+    await signedBy(oldKey);
+    const [ca] = await db.select().from(egressCas);
+    const handle = await db.transaction((tx) =>
+      egressCaKeyRewrap.read(tx, ca?.id as string, false),
+    );
+
+    expect(handle).not.toBeNull();
+    // Every own key, enumerable or not, accessors included.
+    expect(Reflect.ownKeys(handle as object).map(String).sort()).toEqual([
+      "opens",
+      "reseal",
+    ]);
+    expect(Object.getPrototypeOf(handle)).toBe(Object.prototype);
   }, 60_000);
 });
