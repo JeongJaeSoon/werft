@@ -63,6 +63,10 @@ const NAMES: Record<string, string[]> = {
   "api.example.com": ["93.184.216.34"],
   "docs.example.com": ["93.184.216.35"],
   "db.corp": ["10.0.3.15"],
+  "alias.corp": ["10.0.3.15"],
+  "nat64-alias.corp": ["64:ff9b::a00:30f"],
+  "cdn-alias.example": ["93.184.216.40"],
+  "files.corp": ["10.0.3.30"],
   "collector.corp": ["10.0.3.20"],
   "rebound.corp": ["169.254.169.254"],
   "local.corp": ["127.0.0.1"],
@@ -76,9 +80,25 @@ const NAMES: Record<string, string[]> = {
   "git.gone.example": ["93.184.216.43"],
 };
 
+/**
+ * A name that answers by how often it was asked, the last answer from then
+ * on; an Error is a lookup that fails. Reset before each test.
+ */
+let sequences: Record<string, (string[] | Error)[]> = {};
+const asked: Record<string, number> = {};
+
 /** A name from the table; an IP address answers itself, as the resolver does. */
 const lookup = async (host: string) => {
-  const answer = isIP(host) === 0 ? NAMES[host] : [host];
+  const sequence = sequences[host];
+  let scripted: string[] | undefined;
+  if (sequence !== undefined) {
+    const nth = asked[host] ?? 0;
+    asked[host] = nth + 1;
+    const step = sequence[Math.min(nth, sequence.length - 1)];
+    if (step instanceof Error) throw step;
+    scripted = step;
+  }
+  const answer = scripted ?? (isIP(host) === 0 ? NAMES[host] : [host]);
   if (answer === undefined) throw new Error("ENOTFOUND");
   return answer.map((address) => ({
     address,
@@ -178,6 +198,8 @@ async function rowCount(): Promise<number> {
 }
 
 beforeEach(async () => {
+  sequences = {};
+  for (const host of Object.keys(asked)) delete asked[host];
   pool = await migratedPGlite();
   db = drizzle(pool, { schema }) as unknown as schema.Database;
   ws.a = crypto.randomUUID();
@@ -344,8 +366,8 @@ describe("adding an allowed address", () => {
 });
 
 describe("addresses on the internal network", () => {
-  test("a private name or IP address needs acknowledge_private", async () => {
-    for (const host of ["db.corp", "10.0.3.15", "fd00::15"]) {
+  test("a private IP address needs acknowledge_private", async () => {
+    for (const host of ["10.0.3.15", "fd00::15"]) {
       expect(await refusal(service.add(admin(), { host, port: 5432 }))).toEqual(
         { code: "BAD_REQUEST", reason: "private_address_unacknowledged" },
       );
@@ -379,6 +401,124 @@ describe("addresses on the internal network", () => {
         },
       },
     ]);
+  });
+
+  test("[보안] a name that resolves to a private address is refused, acknowledged or not (resolves_to_private); the same address written as an IP is kept", async () => {
+    for (const acknowledge_private of [false, true]) {
+      expect(
+        await refusal(
+          service.add(admin(), {
+            host: "db.corp",
+            port: 5432,
+            acknowledge_private,
+          }),
+        ),
+      ).toEqual({ code: "BAD_REQUEST", reason: "resolves_to_private" });
+    }
+    expect(await rowCount()).toBe(0);
+    const { destination } = await service.add(admin(), {
+      host: "10.0.3.15",
+      port: 5432,
+      acknowledge_private: true,
+    });
+    expect(destination).toMatchObject({
+      host: "10.0.3.15",
+      network: "private",
+    });
+  });
+
+  test("[보안] another name for a model connection's endpoint: refused when it resolves to that endpoint's private address, in any form (credential_route_host), left to the TLS name binding when to its public one", async () => {
+    for (const endpoint of [
+      "https://db.corp:5432",
+      "https://llm.example.com",
+    ]) {
+      await db.insert(providerConnections).values({
+        id: `conn_${crypto.randomUUID().slice(0, 8)}`,
+        definition: {
+          kind: "anthropic",
+          endpoint,
+          auth: { kind: "api_key", stored: "connection:db" },
+        },
+        credentialSource: "stored",
+        origin: "import",
+      });
+    }
+    for (const host of ["alias.corp", "nat64-alias.corp"]) {
+      expect([
+        host,
+        await refusal(
+          service.add(admin(), { host, port: 5432, acknowledge_private: true }),
+        ),
+      ]).toEqual([
+        host,
+        { code: "BAD_REQUEST", reason: "credential_route_host" },
+      ]);
+    }
+    const { destination } = await service.add(admin(), {
+      host: "cdn-alias.example",
+    });
+    expect(destination).toMatchObject({
+      host: "cdn-alias.example",
+      network: "public",
+    });
+  });
+
+  // The refusal and the network judgment each resolve the name; an answer
+  // that changes between them must not save a private row under a name.
+  test("[보안] a name public at the refusal and private at the network judgment is refused (resolves_to_private), acknowledged or not; nothing is saved", async () => {
+    sequences["flip.corp"] = [["93.184.216.34"], ["10.0.3.15"]];
+    for (const acknowledge_private of [false, true]) {
+      asked["flip.corp"] = 0;
+      expect(
+        await refusal(
+          service.add(admin(), {
+            host: "flip.corp",
+            port: 5432,
+            acknowledge_private,
+          }),
+        ),
+      ).toEqual({ code: "BAD_REQUEST", reason: "resolves_to_private" });
+      expect(asked["flip.corp"]).toBe(2);
+    }
+    expect(await rowCount()).toBe(0);
+  });
+
+  test("[보안] a name whose first lookup failed and whose second is private is refused (resolves_to_private); nothing is saved", async () => {
+    sequences["late.corp"] = [new Error("ETIMEDOUT"), ["10.0.3.15"]];
+    expect(
+      await refusal(
+        service.add(admin(), {
+          host: "late.corp",
+          port: 5432,
+          acknowledge_private: true,
+        }),
+      ),
+    ).toEqual({ code: "BAD_REQUEST", reason: "resolves_to_private" });
+    expect(asked["late.corp"]).toBe(2);
+    expect(await rowCount()).toBe(0);
+  });
+
+  test("a name public at both lookups is kept as public", async () => {
+    sequences["steady.example"] = [["93.184.216.34"], ["93.184.216.35"]];
+    const { destination } = await service.add(admin(), {
+      host: "steady.example",
+    });
+    expect(destination).toMatchObject({
+      host: "steady.example",
+      network: "public",
+    });
+  });
+
+  test("a name that does not resolve is unreachable, as before, not refused as private", async () => {
+    expect(
+      await refusal(
+        service.add(admin(), {
+          host: "nowhere.corp",
+          port: 5432,
+          acknowledge_private: true,
+        }),
+      ),
+    ).toEqual({ code: "BACKEND_UNAVAILABLE", reason: "unreachable" });
   });
 
   test("a public IP address is added like a name", async () => {
@@ -1274,9 +1414,28 @@ describe("saved allowed addresses the console would refuse now", () => {
     expect(await rowCount()).toBe(6);
   });
 
-  test("with no row the console refuses, nothing is named", async () => {
-    await store.carryEnvAllowlist([{ host: "docs.example.com", port: 443 }]);
-    expect(await refusals()).toEqual({ found: [], asked: [] });
+  test("[보안] a private row by a name that resolves to a private address is named (resolves_to_private); the row stays, and the same address as an IP is not named", async () => {
+    await store.carryEnvAllowlist(
+      [
+        { host: "db.corp", port: 5432 },
+        { host: "10.0.3.15", port: 5432 },
+      ],
+      "private",
+    );
+    expect((await refusals()).found).toEqual([
+      { host: "db.corp:5432", reason: "resolves_to_private" },
+    ]);
+    expect(await rowCount()).toBe(4);
+  });
+
+  test("with no row the console refuses, nothing is named; a name is resolved for its answers, and one that does not resolve now is not named", async () => {
+    await store.carryEnvAllowlist([
+      { host: "docs.example.com", port: 443 },
+      { host: "nowhere.corp", port: 443 },
+    ]);
+    const { found, asked } = await refusals();
+    expect(found).toEqual([]);
+    expect(asked.sort()).toEqual(["docs.example.com", "nowhere.corp"]);
   });
 });
 
@@ -1435,12 +1594,12 @@ describe("carrying the installation's EGRESS_PRIVATE_ALLOWLIST at the API's star
   test("[보안] a package download host, as saved when the carry holds its lock, is carried into no workspace, as the console refuses it (packages_redirect_host)", async () => {
     await pool.query(
       "INSERT INTO installation_config (key, value) VALUES ('packages_redirect_hosts', $1)",
-      [JSON.stringify(["DB.Corp:5432"])],
+      [JSON.stringify(["DB.Corp:5432", "10.0.3.15:5432"])],
     );
     expect(
       await refusal(
         service.add(admin(), {
-          host: "db.corp",
+          host: "10.0.3.15",
           port: 5432,
           acknowledge_private: true,
         }),
@@ -1482,6 +1641,68 @@ describe("carrying the installation's EGRESS_PRIVATE_ALLOWLIST at the API's star
       "EGRESS_PRIVATE_ALLOWLIST entries 1, 2 were not carried into the allowed addresses of the workspaces whose console refuses them (credential_route_host)",
       "EGRESS_PRIVATE_ALLOWLIST was carried into the allowed addresses of 2 workspaces (0 added) as private ones and is no longer read; remove it",
     ]);
+  });
+
+  test("[보안] another name that resolves to that endpoint's private address is carried into no workspace (credential_route_host); a name on another private address is carried, and warned of", async () => {
+    await db.insert(providerConnections).values({
+      id: `conn_${crypto.randomUUID().slice(0, 8)}`,
+      definition: {
+        kind: "anthropic",
+        endpoint: "https://db.corp:5432",
+        auth: { kind: "api_key", stored: "connection:db" },
+      },
+      credentialSource: "stored",
+      origin: "import",
+    });
+    const { notes } = await carried({
+      EGRESS_PRIVATE_ALLOWLIST: "alias.corp:5432,files.corp:5432",
+    });
+    expect((await privateRows()).map((row) => row.host)).toEqual([
+      "files.corp",
+      "files.corp",
+    ]);
+    expect(notes).toEqual([
+      "EGRESS_PRIVATE_ALLOWLIST entries 1 were not carried into the allowed addresses of the workspaces whose console refuses them (credential_route_host)",
+      "EGRESS_PRIVATE_ALLOWLIST was carried into the allowed addresses of 2 workspaces (2 added) as private ones and is no longer read; remove it",
+    ]);
+    expect(
+      await savedAddressRefusals(db, {
+        listed: null,
+        resolve: deps.resolve,
+        collectorHost: null,
+      }),
+    ).toEqual([{ host: "files.corp:5432", reason: "resolves_to_private" }]);
+  });
+
+  test("[보안] a name that resolves to different private addresses at each lookup is still carried, and warned of; the console would refuse it as new", async () => {
+    sequences["flip.corp"] = [["10.0.3.30"], ["10.0.3.31"]];
+    const { notes } = await carried({
+      EGRESS_PRIVATE_ALLOWLIST: "flip.corp:5432",
+    });
+    expect(asked["flip.corp"]).toBeGreaterThanOrEqual(2);
+    expect((await privateRows()).map((row) => row.host)).toEqual([
+      "flip.corp",
+      "flip.corp",
+    ]);
+    expect(notes).toEqual([
+      "EGRESS_PRIVATE_ALLOWLIST was carried into the allowed addresses of 2 workspaces (2 added) as private ones and is no longer read; remove it",
+    ]);
+    expect(
+      await savedAddressRefusals(db, {
+        listed: null,
+        resolve: deps.resolve,
+        collectorHost: null,
+      }),
+    ).toEqual([{ host: "flip.corp:5432", reason: "resolves_to_private" }]);
+    expect(
+      await refusal(
+        service.add(admin(), {
+          host: "flip.corp",
+          port: 5433,
+          acknowledge_private: true,
+        }),
+      ),
+    ).toEqual({ code: "BAD_REQUEST", reason: "resolves_to_private" });
   });
 
   test("[보안] that endpoint's address written IPv4-mapped or NAT64 is refused by the console and carried into no workspace (credential_route_host); another IPv6 address is not", async () => {

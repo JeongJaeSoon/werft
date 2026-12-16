@@ -16,6 +16,13 @@ Preserve the previous worker pin and support window, review pre-upgrade check re
 - Read every operator action between the deployed version and the target version in the [changelog](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md) and [Single-server per-release tasks](/run-server/self-hosting/upgrade-compose#릴리스별-작업).
 - Prepare installation values files, `jq`, `helm`, `kubectl`, the current deployed revision, `worker-previous.json` (single-image installs), and database/S3 backups.
 - Check [Shared pre-upgrade gates](/run-server/self-hosting/upgrade-compose#실행-전-게이트) and [Kubernetes prerequisites](/run-server/self-hosting/kubernetes#준비물) (context, namespace, fullname).
+- If the Secret has no `APP_DATABASE_URL`, do these two first. With this value the apps connect as `werft_app`, a role that handles only table rows. Without it, the migrate Job stops the upgrade with `APP_DATABASE_URL is required` and the previous release keeps running.
+  1. The DBA creates the role `werft_app`. The SQL and what to keep off the role are in the [Database reference](/run-server/self-hosting/reference/database#앱이-db에-붙는-role).
+  2. Add an `APP_DATABASE_URL` file (`postgresql://werft_app:<app-password>@<host>:5432/<db>`) to the `0700` directory the Secret was made from, and apply the Secret again. With External Secrets, add a property of the same name to the store entry.
+
+```bash
+kubectl -n werft create secret generic werft --from-file=<secret-dir> --dry-run=client -o yaml | kubectl apply -f -
+```
 
 On a staging installation with new control-host + previous worker, confirm turn `1` completes → remove worker Pod → turn `2` completes from checkpoint with no `400` errors on worker API requests.
 

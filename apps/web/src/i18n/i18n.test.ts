@@ -41,6 +41,11 @@ import {
   agentCredentialsKo,
 } from "./agent-credentials.ts";
 import {
+  agentEmergencyStopEn,
+  agentEmergencyStopJa,
+  agentEmergencyStopKo,
+} from "./agent-emergency-stop.ts";
+import {
   agentFollowUpsEn,
   agentFollowUpsJa,
   agentFollowUpsKo,
@@ -509,6 +514,7 @@ describe("i18n", () => {
         auditLogKo,
         outputsKo,
         sessionTaskKo,
+        agentEmergencyStopKo,
         sessionCleanupsKo,
         runtimePackagesKo,
         apiKeysKo,
@@ -568,6 +574,7 @@ describe("i18n", () => {
         auditLogJa,
         outputsJa,
         sessionTaskJa,
+        agentEmergencyStopJa,
         sessionCleanupsJa,
         runtimePackagesJa,
         apiKeysJa,
@@ -627,6 +634,7 @@ describe("i18n", () => {
         auditLogEn,
         outputsEn,
         sessionTaskEn,
+        agentEmergencyStopEn,
         sessionCleanupsEn,
         runtimePackagesEn,
         apiKeysEn,

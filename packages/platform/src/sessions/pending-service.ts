@@ -19,9 +19,10 @@ import {
 } from "../access-control/index.ts";
 import { payloadHash } from "../payload-hash.ts";
 import { mayAnswerRequest } from "./fleet.ts";
-import type {
-  PendingRequestOutcome,
-  PendingRequestStore,
+import {
+  type PendingRequestOutcome,
+  type PendingRequestStore,
+  REQUEST_CANCELLED_BY_AGENT_STOP,
 } from "./ports/pending-requests.ts";
 import { idempotencyConflict, selfApproval } from "./session-service.ts";
 
@@ -55,12 +56,22 @@ export function createPendingRequestService(deps: {
       const each = await Promise.all(
         items.map((request) => mayAnswer(actor, sessionId, request.request_id)),
       );
+      const cancelled = await store.listStopCancelled(actor.ownerId, sessionId);
       return {
         items: items.map((request, index) => ({
           ...request,
           answerable: each[index] === true,
         })),
         answerable,
+        ...(cancelled.length === 0
+          ? {}
+          : {
+              cancelled: cancelled.map((request) => ({
+                ...request,
+                answerable: false,
+                closed_reason: REQUEST_CANCELLED_BY_AGENT_STOP,
+              })),
+            }),
       };
     },
 
@@ -206,6 +217,13 @@ export function createPendingRequestService(deps: {
           throw new SessionServiceError(
             "REQUEST_STALE",
             "The attempt that asked no longer owns the session",
+          );
+        case "emergency_stopped":
+          throw new SessionServiceError(
+            "REQUEST_EXPIRED",
+            "An emergency stop of the agent cancelled this request; it takes no answer",
+            undefined,
+            { reason_code: REQUEST_CANCELLED_BY_AGENT_STOP },
           );
         case "invalid":
           throw new SessionServiceError(

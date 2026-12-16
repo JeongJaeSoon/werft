@@ -75,10 +75,11 @@ kubectl -n werft rollout status deploy/postgres --timeout=300s
 kubectl -n werft rollout status deploy/localstack --timeout=300s
 ```
 
-3. 両 Deployment が ready になったら Werft Secret を作成し、一時ディレクトリを削除します（[Kubernetes 設置](/run-server/self-hosting/kubernetes#2-namespace와-secret)）。LocalStack は key を検証しないため `test` を入れます。
+3. 両 Deployment が ready になったら Werft Secret を作成し、一時ディレクトリを削除します（[Kubernetes 設置](/run-server/self-hosting/kubernetes#2-namespace와-secret)）。LocalStack は key を検証しないため `test` を入れます。アプリは `APP_DATABASE_URL` の role `werft_app` で接続します。この試験 DB では migrate が superuser で接続し、その role を作ります。
 
 ```bash
 { printf 'postgresql://postgres:'; cat "$SECRETS/POSTGRES_PASSWORD"; printf '@postgres:5432/sessions'; } > "$SECRETS/DATABASE_URL"
+{ printf 'postgresql://werft_app:'; openssl rand -hex 16 | tr -d '\n'; printf '@postgres:5432/sessions'; } > "$SECRETS/APP_DATABASE_URL"
 rm "$SECRETS/POSTGRES_PASSWORD"
 openssl rand -hex 32 | tr -d '\n' > "$SECRETS/EGRESS_AUTHORIZER_TOKEN"
 openssl rand -hex 32 | tr -d '\n' > "$SECRETS/PLATFORM_SECRET_KEY"

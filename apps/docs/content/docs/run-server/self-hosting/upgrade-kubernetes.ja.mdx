@@ -16,6 +16,13 @@ outcome: "サポート範囲と worker pin を保ちつつ chart を入れ替え
 - [変更履歴](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md)と[単一サーバーアップグレードのリリースごとの作業](/run-server/self-hosting/upgrade-compose#릴리스별-작업)で現在版から対象版までの運用者作業を先に確認します。
 - 環境別 values ファイル、`jq`・`helm`・`kubectl`、現行 deployed revision、`worker-previous.json`（単一イメージ設置）、DB・S3 バックアップを用意します。
 - [共通の実行前ゲート](/run-server/self-hosting/upgrade-compose#실행-전-게이트)と[Kubernetes 設置の準備](/run-server/self-hosting/kubernetes#준비물)（context・namespace・fullname）を確認します。
+- Secret に `APP_DATABASE_URL` がなければ、先に次の二つを行います。アプリはこの値で、表の行だけを扱う role `werft_app` に接続します。この値がないと、migrate Job が `APP_DATABASE_URL is required` でアップグレードを止め、前の release がそのまま動きます。
+  1. DBA が role `werft_app` を作ります。SQL と守る点は [DB リファレンス](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)にあります。
+  2. Secret を作った `0700` ディレクトリに `APP_DATABASE_URL` ファイル（`postgresql://werft_app:<app-password>@<host>:5432/<db>`）を加え、Secret を適用し直します。External Secrets を使う場合は、ストアの項目に同じ名前のプロパティを加えます。
+
+```bash
+kubectl -n werft create secret generic werft --from-file=<secret-dir> --dry-run=client -o yaml | kubectl apply -f -
+```
 
 本番適用前の試験環境で新 control-host + 直前 worker の組み合わせにより turn `1` 完了 → worker Pod 削除 → checkpoint から turn `2` 完了および API の worker 要求 `400` なしを確認します。
 

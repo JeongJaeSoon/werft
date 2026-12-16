@@ -47,7 +47,8 @@ helm show values oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" | sed -n 
 
 | キー | 値 |
 | --- | --- |
-| `DATABASE_URL` | 専用の非 superuser role 向け PostgreSQL URL（[推奨構成](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)） |
+| `DATABASE_URL` | 表の所有者になる専用の非 superuser role 向け PostgreSQL URL。migrate とアップグレード前の検査だけが使う（[推奨構成](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)） |
+| `APP_DATABASE_URL` | アプリが接続する role `werft_app` の PostgreSQL URL。設置前に DBA がこの role を作る（[作成 SQL](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)）。ないと migrate が設置を止める |
 | `EGRESS_AUTHORIZER_TOKEN` | api と egress proxy が共有するランダム値 |
 | `PLATFORM_SECRET_KEY` | `openssl rand -hex 32` の 64 文字 hex |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | object store アクセスキー（IRSA 利用時は省略） |

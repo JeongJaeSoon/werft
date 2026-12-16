@@ -128,10 +128,16 @@ export async function releaseSuperseded(
 
 export { ownerlessNow };
 
+/** The name of who emergency-stopped the agent, beside an agents row. */
+export const emergencyStopperName = sql<string | null>`(
+  SELECT u.display_name FROM users u
+  WHERE u.id = ${agents.emergencyStoppedBy})`;
+
 export function agentOf(
   row: AgentRow,
   managingTeamName: string,
   ownerless: boolean,
+  stopperName: string | null,
 ): Agent {
   return {
     id: row.id,
@@ -142,6 +148,17 @@ export function agentOf(
     managing_team_id: row.managingTeamId,
     managing_team_name: managingTeamName,
     status: row.status as Agent["status"],
+    emergency_stop:
+      row.emergencyStoppedAt === null || row.emergencyStopReason === null
+        ? null
+        : {
+            stopped_at: row.emergencyStoppedAt.toISOString(),
+            stopped_by:
+              row.emergencyStoppedBy === null || stopperName === null
+                ? null
+                : { user_id: row.emergencyStoppedBy, name: stopperName },
+            reason: row.emergencyStopReason,
+          },
     active_release_id: row.activeReleaseId,
     activation_revision: row.activationRevision,
     auto_model_migration: false,
@@ -289,6 +306,7 @@ async function detailOf(
     .select({
       agent: agents,
       teamName: managingTeamName,
+      stopperName: emergencyStopperName,
       ownerless: ownerlessNow(db),
     })
     .from(agents)
@@ -310,7 +328,7 @@ async function detailOf(
   const read = await readReleases(db, eq(agentReleases.agentId, agent.id));
   const releases = read.filter(readable);
   return {
-    agent: agentOf(agent, row.teamName, row.ownerless),
+    agent: agentOf(agent, row.teamName, row.ownerless, row.stopperName),
     versions: versions.map(versionOf),
     releases,
     active_release:
@@ -508,6 +526,7 @@ export function createPostgresAgentStore(db: Database): AgentStore {
         .select({
           agent: agents,
           teamName: managingTeamName,
+          stopperName: emergencyStopperName,
           ownerless: ownerlessNow(db),
           cursorAt: sql<string>`${agents.createdAt}::text`,
         })
@@ -556,7 +575,7 @@ export function createPostgresAgentStore(db: Database): AgentStore {
       const last = page[page.length - 1];
       return {
         items: page.map((row) =>
-          agentOf(row.agent, row.teamName, row.ownerless),
+          agentOf(row.agent, row.teamName, row.ownerless, row.stopperName),
         ),
         next_cursor:
           rows.length > query.limit && last
@@ -580,6 +599,7 @@ export function createPostgresAgentStore(db: Database): AgentStore {
         .select({
           agent: agents,
           teamName: managingTeamName,
+          stopperName: emergencyStopperName,
           ownerless: ownerlessNow(db),
           cursorAt: sql<string>`${agents.createdAt}::text`,
         })
@@ -613,7 +633,7 @@ export function createPostgresAgentStore(db: Database): AgentStore {
         .limit(page.size)
         .catch(rethrowCursorCastError);
       return rows.map((row) => ({
-        agent: agentOf(row.agent, row.teamName, row.ownerless),
+        agent: agentOf(row.agent, row.teamName, row.ownerless, row.stopperName),
         cursor: encodeCreatedAtCursor({
           created_at: row.cursorAt,
           id: row.agent.id,

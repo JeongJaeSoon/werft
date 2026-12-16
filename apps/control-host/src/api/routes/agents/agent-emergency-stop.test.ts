@@ -251,3 +251,107 @@ describe("DELETE /v1/agents/{id} of an emergency-stopped agent, over the real po
     }
   });
 });
+
+describe("GET /v1/agents/{id} of an emergency-stopped agent, over the real policy and stores", () => {
+  test("says who stopped it, when and why while it holds, nothing once it is on, and to a member who cannot read it, not found", async () => {
+    const pool = await migratedPGlite();
+    try {
+      const db = drizzle(pool, { schema }) as unknown as schema.Database;
+      const workspace = crypto.randomUUID();
+      const agentId = crypto.randomUUID();
+      await db
+        .insert(workspaces)
+        .values({ id: workspace, slug: "agent-read", name: "Agent read" });
+      const person = async (role: "admin" | "member", name: string) => {
+        const id = crypto.randomUUID();
+        await db.insert(users).values({
+          id,
+          email: `${id}@example.invalid`,
+          displayName: name,
+        });
+        await db
+          .insert(memberships)
+          .values({ workspaceId: workspace, userId: id, role });
+        const caller = callerFor(
+          {
+            kind: "user",
+            id,
+            workspace_id: workspace,
+            role,
+            scopes: [...scopesForRole(role)],
+          },
+          { kind: "web" },
+          crypto.randomUUID(),
+        );
+        return Object.assign(caller, { userId: id });
+      };
+      const admin = await person("admin", "the admin");
+      const member = await person("member", "a member");
+      await fixtureAgent(db, {
+        id: agentId,
+        workspaceId: workspace,
+        managingTeamId: await fixtureTeam(db, workspace),
+        slug: "read-while-stopped",
+        name: "read while stopped",
+      });
+      const authorization = createAuthorizationPolicy({
+        identity: createDatabaseIdentityReader(db),
+        agents: createDatabaseAgentAuthority(db),
+        decisions: createPostgresDecisionLog(db),
+      });
+      const stops = createAgentEmergencyStopService({
+        authorization,
+        store: createPostgresAgentEmergencyStopStore(db),
+      });
+      const agentService = createAgentService({
+        authorization,
+        store: createPostgresAgentStore(db),
+        catalog: testCatalog(),
+        credentials: { unboundRefs: async () => [] },
+        runtimes: TEST_RUNTIMES,
+      });
+      // The routes' caller is a key; who reads stands for it.
+      const routesAs = (reader: typeof admin) =>
+        createApiApp({
+          registerRoutes: (router) =>
+            registerAgentRoutes(router, {
+              ...agentService,
+              getAgent: (_key, id) => agentService.getAgent(reader, id),
+            } as AgentService),
+        });
+      const read = async (reader: typeof admin) => {
+        const response = await routesAs(reader).request(
+          `/v1/agents/${agentId}`,
+          { headers: { Authorization: bearerFor(workspace) } },
+        );
+        return {
+          status: response.status,
+          body: (await response.json()) as {
+            agent?: { emergency_stop?: unknown };
+          },
+        };
+      };
+      expect((await read(admin)).body.agent?.emergency_stop).toBeNull();
+      await stops.emergencyStopAgent(admin, agentId, { reason: "a leak" });
+      const [row] = await db
+        .select({ stoppedAt: agents.emergencyStoppedAt })
+        .from(agents)
+        .where(eq(agents.id, agentId));
+      const held = await read(admin);
+      expect(held.status).toBe(200);
+      expect(held.body.agent?.emergency_stop).toEqual({
+        stopped_at: row?.stoppedAt?.toISOString(),
+        stopped_by: { user_id: admin.userId, name: "the admin" },
+        reason: "a leak",
+      });
+      expect(await read(member)).toMatchObject({
+        status: 404,
+        body: { error: { code: "NOT_FOUND" } },
+      });
+      await stops.reenableAgent(admin, agentId, { reason: "closed" });
+      expect((await read(admin)).body.agent?.emergency_stop).toBeNull();
+    } finally {
+      await pool.close();
+    }
+  });
+});
