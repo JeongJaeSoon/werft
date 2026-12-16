@@ -7,14 +7,15 @@ import { Client } from "pg";
 // what every such image has: pg and Node's own modules.
 
 /**
- * The role a Compose installation's apps connect as. The migrating role
- * owns the tables and, on Compose, is the server's superuser; this one can
- * read and write rows and nothing more, so a statement that reaches the
- * database through an app cannot read the server's files, make a role, or
- * change the schema. Nor can it delete an audit row, or change a receipt
- * past settling it. Run after every
- * migrate: a table a migration added is granted here, and the password, the
- * connection limit and the role's stored settings are put back.
+ * The role an installation's apps connect as. The migrating role owns the
+ * tables; this one can read and write rows and nothing more, so a statement
+ * that reaches the database through an app cannot read the server's files,
+ * make a role, or change the schema. Nor can it delete an audit row, or change
+ * a receipt past settling it. Run after every migrate: a table a migration
+ * added is granted here. A superuser migrating role (Compose) also makes the
+ * role and puts back its password, connection limit and stored settings; any
+ * other (the chart's, on a managed database) may not, so the operator makes
+ * the role, and this run refuses one that holds more than a login.
  */
 export class AppRoleError extends Error {
   override readonly name = "AppRoleError";
@@ -31,8 +32,20 @@ export interface AppRoleOptions {
   readonly migratingPassword?: string;
 }
 
-/** The role compose's x-app-database-url names. */
+/** The role compose's x-app-database-url and the chart's APP_DATABASE_URL name. */
 export const APP_ROLE = "werft_app";
+
+/**
+ * What only a superuser may take off a role, by pg_roles column. A role the
+ * operator made must hold none of them.
+ */
+const SUPERUSER_ATTRIBUTES: Readonly<Record<string, string>> = {
+  rolsuper: "SUPERUSER",
+  rolcreaterole: "CREATEROLE",
+  rolcreatedb: "CREATEDB",
+  rolreplication: "REPLICATION",
+  rolbypassrls: "BYPASSRLS",
+};
 
 /** The `service` of the migrate step's lines, as migrate.ts names them. */
 export const MIGRATE_SERVICE = "werft-migrate";
@@ -127,18 +140,37 @@ export async function ensureAppRole(
   try {
     await db.query("SELECT pg_advisory_xact_lock(hashtext($1))", [LOCK_KEY]);
     const { rows } = await db.query(
-      "SELECT current_user::text AS migrating, EXISTS (SELECT FROM pg_roles WHERE rolname = $1) AS exists",
-      [role],
+      "SELECT current_user::text AS migrating, rolsuper AS superuser FROM pg_roles WHERE rolname = current_user",
     );
-    const found = rows[0] as { migrating: string; exists: boolean };
+    const found = rows[0] as { migrating: string; superuser: boolean };
     if (found.migrating === role)
       throw new AppRoleError(
         `role ${role} is the migrating role; the apps' role must be another`,
       );
-    if (!found.exists) await db.query(`CREATE ROLE ${role}`);
-    await db.query(
-      `ALTER ROLE ${role} WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS CONNECTION LIMIT -1 PASSWORD '${scramVerifier(password)}'`,
-    );
+    const existing = (
+      await db.query(
+        `SELECT ${Object.keys(SUPERUSER_ATTRIBUTES).join(", ")} FROM pg_roles WHERE rolname = $1`,
+        [role],
+      )
+    ).rows[0] as Record<string, boolean> | undefined;
+    if (found.superuser) {
+      if (existing === undefined) await db.query(`CREATE ROLE ${role}`);
+      await db.query(
+        `ALTER ROLE ${role} WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS CONNECTION LIMIT -1 PASSWORD '${scramVerifier(password)}'`,
+      );
+    } else {
+      if (existing === undefined)
+        throw new AppRoleError(
+          `role ${role} does not exist, and the migrating role ${found.migrating} is no superuser to make it: have a database administrator make it as the Kubernetes installation page of the docs site shows (self-hosting/kubernetes), then upgrade again`,
+        );
+      const held = Object.entries(SUPERUSER_ATTRIBUTES)
+        .filter(([column]) => existing[column])
+        .map(([, attribute]) => attribute);
+      if (held.length > 0)
+        throw new AppRoleError(
+          `role ${role} holds ${held.join(", ")}; have a database administrator run ALTER ROLE ${role} ${held.map((attribute) => `NO${attribute}`).join(" ")} before the apps connect as it`,
+        );
+    }
     // An attribute is reset above; a membership is the other way to more
     // than the grants below, and is left for whoever gave it to take back.
     const held = await db.query(
@@ -150,8 +182,17 @@ export async function ensureAppRole(
         `role ${role} is a member of ${(held.rows as { name: string }[]).map(({ name }) => name).join(", ")}; revoke that before the apps connect as it`,
       );
     // A role may store settings for itself, and every connection the apps
-    // open would start with them.
-    await db.query(`ALTER ROLE ${role} RESET ALL`);
+    // open would start with them. Only a superuser here may take them off.
+    if (!found.superuser) {
+      const settings = await db.query(
+        "SELECT DISTINCT split_part(setting, '=', 1) AS name FROM pg_db_role_setting s JOIN pg_roles r ON r.oid = s.setrole, unnest(s.setconfig) AS setting WHERE r.rolname = $1 ORDER BY 1",
+        [role],
+      );
+      if (settings.rows.length > 0)
+        throw new AppRoleError(
+          `role ${role} stores settings (${(settings.rows as { name: string }[]).map(({ name }) => name).join(", ")}); have a database administrator run ALTER ROLE ${role} RESET ALL, and the same IN DATABASE for each database, before the apps connect as it`,
+        );
+    } else await db.query(`ALTER ROLE ${role} RESET ALL`);
     const stored = await db.query(
       "SELECT d.datname::text AS database FROM pg_db_role_setting s JOIN pg_roles r ON r.oid = s.setrole JOIN pg_database d ON d.oid = s.setdatabase WHERE r.rolname = $1 ORDER BY 1",
       [role],
@@ -187,6 +228,32 @@ export async function ensureAppRole(
   }
 }
 
+/**
+ * The apps' password: from the URL the chart's apps connect with, or from
+ * Compose's POSTGRES_APP_PASSWORD. No message carries either value.
+ */
+export function appPassword(environment: NodeJS.ProcessEnv): string {
+  const appUrl = environment.APP_DATABASE_URL;
+  if (appUrl) {
+    let url: URL;
+    try {
+      url = new URL(appUrl);
+    } catch {
+      throw new AppRoleError("APP_DATABASE_URL is not a URL");
+    }
+    if (decodeURIComponent(url.username) !== APP_ROLE)
+      throw new AppRoleError(`APP_DATABASE_URL must connect as ${APP_ROLE}`);
+    if (url.password === "")
+      throw new AppRoleError("APP_DATABASE_URL carries no password");
+    return decodeURIComponent(url.password);
+  }
+  if (environment.POSTGRES_APP_PASSWORD)
+    return environment.POSTGRES_APP_PASSWORD;
+  throw new AppRoleError(
+    `APP_DATABASE_URL is required: add it to the chart's Secret, the URL the apps connect with as role ${APP_ROLE} (the Kubernetes upgrade page of the docs site, self-hosting/upgrade-kubernetes). Compose passes POSTGRES_APP_PASSWORD instead`,
+  );
+}
+
 if (import.meta.main) {
   const required = (name: string, value: string | undefined): string => {
     if (!value)
@@ -194,10 +261,7 @@ if (import.meta.main) {
     return value;
   };
   const databaseUrl = required("DATABASE_URL", process.env.DATABASE_URL);
-  const password = required(
-    "POSTGRES_APP_PASSWORD",
-    process.env.POSTGRES_APP_PASSWORD,
-  );
+  const password = appPassword(process.env);
   const url = new URL(databaseUrl);
   // pg reads the URL's parameters last, over the limits set below.
   if (url.search !== "")

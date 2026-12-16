@@ -76,7 +76,7 @@ type EnvVar = {
   name: string;
   value?: string;
   valueFrom?: {
-    secretKeyRef?: { key: string };
+    secretKeyRef?: { key: string; optional?: boolean };
     fieldRef?: { fieldPath?: string };
   };
 };
@@ -582,8 +582,88 @@ function checkSecretKey(
   return errors;
 }
 
+/** The two that connect as the tables' owner; every other workload is werft_app. */
+const OWNER_DATABASE_COMPONENTS = ["migrate", "upgrade-check"];
+/** The default render's werft_app workloads, in render order (metrics off). */
+const APP_DATABASE_APPS = [
+  "api",
+  "reconciler",
+  "scheduler",
+  "slack",
+  "checkpoint-gc",
+  "session-archive",
+  "session-purge",
+  "cut-turn-retry-since",
+];
+
+/**
+ * Who connects to the database as whom: `apps` are the components, in render
+ * order, whose DATABASE_URL is the Secret's APP_DATABASE_URL (role werft_app).
+ * The owner's key reaches migrate and the upgrade check alone, and migrate
+ * prepares the role between the migration and the carry.
+ */
+function checkAppDatabase(
+  label: string,
+  manifests: Manifest[],
+  apps: string[],
+): string[] {
+  const errors: string[] = [];
+  const onApp: string[] = [];
+  for (const m of manifests) {
+    const pod = podSpecOf(m);
+    if (pod === undefined) continue;
+    const component = componentOf(m);
+    const owner = OWNER_DATABASE_COMPONENTS.includes(component);
+    for (const c of [...(pod.initContainers ?? []), ...pod.containers]) {
+      const where = `${label}: ${m.kind}/${m.metadata.name}: container ${c.name}`;
+      const env: EnvVar[] = c.env ?? [];
+      const keyOf = (name: string) =>
+        env.find((v) => v.name === name)?.valueFrom?.secretKeyRef;
+      const url = keyOf("DATABASE_URL");
+      if (url === undefined) continue;
+      const want = owner ? "DATABASE_URL" : "APP_DATABASE_URL";
+      if (url.key !== want || url.optional === true) {
+        errors.push(
+          `${where}: DATABASE_URL is ${url.optional ? "optional " : ""}key ${url.key}, not ${want}`,
+        );
+      }
+      if (!owner) onApp.push(component);
+      const reads = env.flatMap((v) => v.valueFrom?.secretKeyRef?.key ?? []);
+      if (!owner && reads.includes("DATABASE_URL")) {
+        errors.push(`${where}: reads the owner's DATABASE_URL`);
+      }
+      if (component !== "migrate") continue;
+      const app = keyOf("APP_DATABASE_URL");
+      if (app?.key !== "APP_DATABASE_URL" || app.optional !== true) {
+        errors.push(
+          `${where}: APP_DATABASE_URL is not the optional key APP_DATABASE_URL`,
+        );
+      }
+      const script: string = (c.args ?? []).join(" ");
+      const steps = [
+        "db:migrate",
+        "packages/db/src/app-role.ts",
+        "installation-config-carry.ts",
+      ].map((step) => script.indexOf(step));
+      if (
+        steps.some((at, i) => at < 0 || (i > 0 && at < (steps[i - 1] ?? 0)))
+      ) {
+        errors.push(
+          `${where}: does not run the role step between the migration and the carry`,
+        );
+      }
+    }
+  }
+  if (JSON.stringify(onApp) !== JSON.stringify(apps)) {
+    errors.push(
+      `${label}: werft_app connects ${JSON.stringify(onApp)}, not ${JSON.stringify(apps)}`,
+    );
+  }
+  return errors;
+}
+
 const SLACK_EGRESS = ["UDP/53", "TCP/53", "TCP/443", "TCP/5432"];
-const SLACK_SECRETS = ["DATABASE_URL", SECRET_KEY];
+const SLACK_SECRETS = ["APP_DATABASE_URL", SECRET_KEY];
 
 function checkSlack(
   label: string,
@@ -1034,7 +1114,7 @@ function checkMetrics(
       const secrets = (c.env ?? [])
         .filter((v: EnvVar) => v.valueFrom?.secretKeyRef !== undefined)
         .map((v: SecretEnvVar) => v.valueFrom.secretKeyRef.key as string);
-      if (JSON.stringify(secrets) !== '["DATABASE_URL"]') {
+      if (JSON.stringify(secrets) !== '["APP_DATABASE_URL"]') {
         errors.push(
           `${where}: container ${c.name} holds Secret keys ${JSON.stringify(secrets)}`,
         );
@@ -3186,6 +3266,17 @@ errors.push(
     true,
   ),
   ...checkSecretKey("slack off", slackOff, false),
+  ...checkAppDatabase("default", render(["-f", ciDigests]), APP_DATABASE_APPS),
+  ...checkAppDatabase(
+    "aws example",
+    render(["-f", ciDigests, "-f", awsExample]),
+    APP_DATABASE_APPS,
+  ),
+  ...checkAppDatabase(
+    "slack off",
+    slackOff,
+    APP_DATABASE_APPS.filter((app) => app !== "slack"),
+  ),
   ...checkSlack("default", render(["-f", ciDigests]), true),
   ...checkSlack(
     "aws example",
@@ -3350,6 +3441,11 @@ errors.push(
   ...check("aws example, metrics on", metricsOnAws, true),
   ...checkObjectStoreKeys("metrics on", metricsOn, true),
   ...checkSecretKey("metrics on", metricsOn, true),
+  ...checkAppDatabase("metrics on", metricsOn, [
+    "api",
+    "metrics",
+    ...APP_DATABASE_APPS.slice(1),
+  ]),
   ...checkMetrics("default", render(["-f", ciDigests]), false, true),
   ...checkMetrics("metrics on", metricsOn, true, true),
   ...checkMetrics(

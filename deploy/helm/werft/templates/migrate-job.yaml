@@ -35,9 +35,19 @@ spec:
             - -c
             - >-
               bun run --cwd packages/db db:migrate &&
+              bun run packages/db/src/app-role.ts &&
               bun run apps/control-host/src/wiring/installation-config-carry.ts
           env:
             {{- include "ap.secretEnv" (dict "root" . "key" "DATABASE_URL") | nindent 12 }}
+            # The apps' URL, read for its password. Optional here so that a
+            # Secret without it fails the upgrade with the role step's own
+            # message, not a Pod that waits out the deadline for the key.
+            - name: APP_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.name }}
+                  key: APP_DATABASE_URL
+                  optional: true
             {{- include "ap.carriedSettingsEnv" . | nindent 12 }}
             # Carried once into every workspace's allowed addresses; read by
             # nothing else. Handed one release more for an installation that

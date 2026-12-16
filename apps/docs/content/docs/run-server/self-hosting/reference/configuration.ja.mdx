@@ -249,7 +249,8 @@ Helm chart（[Kubernetes 設置](/run-server/self-hosting/kubernetes)）が valu
 
 | キー | 参照コンポーネント | 備考 |
 | --- | --- | --- |
-| `DATABASE_URL` | api, scheduler, reconciler, slack, migrate, GC, metrics, upgrade-check, archive | 必須 |
+| `DATABASE_URL` | migrate, upgrade-check | 必須。表の所有者のrole |
+| `APP_DATABASE_URL` | api, scheduler, reconciler, slack, GC, metrics, archive, purge, cut-turn hook（それぞれの `DATABASE_URL` として）、migrate（パスワード） | 必須。role `werft_app`（[DB リファレンス](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)） |
 | `EGRESS_AUTHORIZER_TOKEN` | api, egress-proxy | 最小 `32` 文字の同一シークレット |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | api, checkpoint GC, session archive | `secrets.objectStoreKeys: true` 時のみ（`false` は IRSA） |
 | `PLATFORM_SECRET_KEY` / `PLATFORM_SECRET_KEY_FILE` | api, slack | 必須 `64` 文字 hex master key（両方指定時は一致必須） |

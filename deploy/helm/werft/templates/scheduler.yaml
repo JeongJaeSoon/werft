@@ -33,7 +33,7 @@ spec:
           imagePullPolicy: {{ .Values.images.pullPolicy }}
           args: ["bun", "run", "apps/control-host/src/main.ts", "scheduler"]
           env:
-            {{- include "ap.secretEnv" (dict "root" . "key" "DATABASE_URL") | nindent 12 }}
+            {{- include "ap.appDatabaseEnv" . | nindent 12 }}
             - name: EXECUTION_BACKEND
               value: kubernetes
             - name: EXECUTION_K8S_WORKER_SERVICE_ACCOUNT
