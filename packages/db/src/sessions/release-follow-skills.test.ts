@@ -463,6 +463,28 @@ describe("a session with no worker when its agent's skills changed", () => {
 });
 
 describe("a turn boundary that leaves the skills as they are", () => {
+  test("a session already holding the agent's skills keeps its worker, which takes the next turn, and nothing is recorded", async () => {
+    const relA = await makeFixtureRelease(db);
+    const agent = await agentOf(relA);
+    const research = await version(agent, "research");
+    await turnOn(agent, "research");
+    const sessionId = await queuedSession(relA, [research]);
+    const { worker } = await claim(sessionId);
+    await runTurn(worker);
+    await send(sessionId, "second input");
+
+    expect((await poll(worker)).input?.message).toBe("second input");
+    expect(await held(sessionId)).toEqual({
+      release: relA,
+      model: TEST_MODEL,
+      extensions: [research],
+      unapplied: null,
+      reason: null,
+    });
+    expect(await moves(sessionId)).toEqual([]);
+    expect(await attemptsOf(sessionId)).toHaveLength(1);
+  });
+
   test("a preview session keeps the skills it was started with", async () => {
     const relA = await makeFixtureRelease(db);
     const agent = await agentOf(relA);
