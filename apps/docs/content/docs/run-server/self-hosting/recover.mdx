@@ -205,7 +205,9 @@ stdout에 JSON 한 줄이 나온다. `at`(끝난 시각), 표마다 `rewrapped`(
 
 - 행마다 트랜잭션 하나로 쓰고, 새 키로 이미 열리는 행은 건너뛴다. 중간에 끊겼으면 같은 명령을 다시 돌리면 남은 행부터 이어진다.
 - 저장한 비밀이나 CA 키 가운데 옛 키로도 새 키로도 열리지 않는 행이 있으면 그 자리에서 멈추고 종료 코드 1을 낸다. `stopped`에 표 이름과 행 id만 나온다. 그 앞의 행은 새 키, 뒤의 행은 옛 키로 남는다. api와 slack을 멈춘 채 원인(다른 키로 봉인된 행 등)을 고친 뒤 다시 돌린다.
-- 대화 큐의 turn이 두 키 어느 것으로도 열리지 않으면 건너뛰고 수와 turn id만 적는다. 키를 바꾸기 전에도 열 수 없던 turn이라 api도 그 turn을 맡지 않고 끝낸다.
+- 다시 싸지 못한 저장 연동 비밀(`secret_values`)과 설치 CA의 개인 키는 새 키로 읽지 못한다. 위처럼 그 행에서 멈췄다면 뒤 행은 옛 키로 남아 있으므로, 원인을 고쳐 다시 돌려 종료 코드 0이 나오기 전에는 설치의 키를 바꾸지 않는다.
+- 대화 큐의 turn이 두 키 어느 것으로도 열리지 않으면 건너뛰고 수와 turn id만 적는다. 키를 바꾸기 전에도 열 수 없던 turn이라 api도 그 turn을 맡지 않고 실행 없이 끝낸다. 다시 싼 turn은 새 키로 열려 api를 다시 띄운 뒤 차례로 실행된다.
+- 키를 바꾸는 동안 큐에 서 있던 대화 turn 가운데 건너뛴 turn(`skipped_turn_ids`)과, api를 멈춘 사이 사용 기한(`usableUntil`)이 지난 turn은 실행되지 않고 끝나므로 다시 보내야 한다.
 - 끝에서 모든 행이 새 키로 열리는지 다시 확인한다(건너뛴 큐 turn은 빼고). 열리지 않는 행이 있으면 `stopped.reason`이 `does_not_open_with_new_key`이고 종료 코드는 1이다. 대개 api나 slack이 떠 있었던 것이다.
 
 | `master-key-rewrap.ts` 종료 코드 | 뜻 |
@@ -221,7 +223,7 @@ kubectl -n werft scale deploy/werft-api --replicas=<api-replicas>
 kubectl -n werft scale deploy/werft-slack --replicas=<slack-replicas>
 ```
 
-5. 콘솔에서 연동(Slack 앱, GitHub App, 모델 연결)이 그대로 쓰이는지, 키를 바꾸는 동안 대화 큐에 서 있던 turn이 차례로 답하는지 확인한 뒤, 옛 키 파일과 새 키 파일을 지운다. 새 키는 DB 백업과 함께 따로 보관한다.
+5. 콘솔에서 연동(Slack 앱, GitHub App, 모델 연결)이 그대로 쓰이는지, 다시 싼 대화 큐 turn이 새 키로 열려 차례로 답하는지 확인하고(건너뛴 turn과 사용 기한이 지난 turn은 답하지 않으니 다시 보낸다), 그다음 옛 키 파일과 새 키 파일을 지운다. 새 키는 DB 백업과 함께 따로 보관한다.
 
 ## 확인
 

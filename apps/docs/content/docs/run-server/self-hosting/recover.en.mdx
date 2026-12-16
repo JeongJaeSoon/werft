@@ -205,7 +205,9 @@ stdout gets one line of JSON: `at` (when it ended), per table `rewrapped`, `alre
 
 - Each row is written in a transaction of its own, and a row the new key already opens is left. If a run was cut off, run the same command again and it goes on with the rows left.
 - At a stored secret or CA key that neither the old nor the new key opens, it stops and exits 1. `stopped` names the table and the row id alone. Rows before it are under the new key, rows after it under the old. Keep the api and slack stopped, fix the cause (such as a row sealed under another key), and run it again.
-- A conversation queue turn that neither key opens is skipped, and only its count and turn id are written. It could not be opened before the change either, so the api ends it without taking it.
+- Stored integration secrets (`secret_values`) and installation CA private keys that were not sealed again cannot be read with the new key. If it stopped at one as above, the rows after it are still under the old key, so do not change the installation's key until you fix the cause and run it again to exit code 0.
+- A conversation queue turn that neither key opens is skipped, and only its count and turn id are written. It could not be opened before the change either, so the api ends it without running it. A turn that was sealed again opens under the new key and runs in order once the api is back.
+- Of the conversation turns waiting in the queue during the change, a skipped turn (`skipped_turn_ids`) and a turn whose usable time (`usableUntil`) ran out while the api was stopped are not run and end, so send them again.
 - At the end it checks again that every row opens under the new key (skipped queue turns aside). If one does not, `stopped.reason` is `does_not_open_with_new_key` and the exit code is 1. Usually the api or slack was running.
 
 | `master-key-rewrap.ts` exit code | Meaning |
@@ -221,7 +223,7 @@ kubectl -n werft scale deploy/werft-api --replicas=<api-replicas>
 kubectl -n werft scale deploy/werft-slack --replicas=<slack-replicas>
 ```
 
-5. In the console, check the integrations (Slack app, GitHub App, model connections) still work and the turns that were waiting in the conversation queue during the change get their answers, then delete the old and new key files. Keep the new key apart, with the database backup.
+5. In the console, check the integrations (Slack app, GitHub App, model connections) still work and the conversation queue turns that were sealed again open under the new key and get their answers in order (a skipped turn and a turn past its usable time are not answered; send them again), then delete the old and new key files. Keep the new key apart, with the database backup.
 
 ## Verify [#확인]
 
