@@ -677,6 +677,7 @@ integration(
         bindings: createPostgresSurfaceBindingStore(db),
         sourceMarks: createPostgresSlackSourceMarkStore(db),
         mirrorEchoes: { matchMirrorEcho: async () => "no_candidate" },
+        people: schema.createPostgresSlackPeopleKindStore(db),
       });
       const listener = Bun.serve({
         hostname: "127.0.0.1",
@@ -810,6 +811,7 @@ integration(
         bindings: createPostgresSurfaceBindingStore(db),
         sourceMarks: createPostgresSlackSourceMarkStore(db),
         mirrorEchoes: { matchMirrorEcho: async () => "no_candidate" },
+        people: schema.createPostgresSlackPeopleKindStore(db),
       });
       const listener = Bun.serve({
         hostname: "127.0.0.1",
@@ -859,6 +861,7 @@ integration(
           bindings: createPostgresSurfaceBindingStore(db),
           sourceMarks: createPostgresSlackSourceMarkStore(db),
           mirrorEchoes: { matchMirrorEcho: async () => "no_candidate" },
+          people: schema.createPostgresSlackPeopleKindStore(db),
         });
         const cached = Bun.serve({
           hostname: "127.0.0.1",
