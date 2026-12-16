@@ -248,11 +248,13 @@ class MemoryStore implements SchedulerStore {
   async inspectDemand({
     limit,
     excluding = [],
+    personFirst,
   }: {
     limit: number;
     excluding?: readonly string[];
     personFirst?: number;
   }): Promise<SchedulerDemand> {
+    this.personFirstReads.push(personFirst ?? 0);
     const liveSessions = new Set(this.live().map((e) => e.sessionId));
     // Each session its own owner, in line in the order it was added.
     const waiting = [...this.unassigned]
@@ -262,7 +264,7 @@ class MemoryStore implements SchedulerStore {
         source: queueSourceKeySchema.parse("chat"),
         since: new Date(place),
         releasedAt: null,
-        waitedMs: this.storageNow() - place,
+        waitedMs: this.waitedFor.get(id) ?? this.storageNow() - place,
         long: this.longSessions.has(id),
         ...(this.personSessions.has(id) ? { awaitedByPerson: true } : {}),
       }))
@@ -283,6 +285,14 @@ class MemoryStore implements SchedulerStore {
   readonly personSessions = new Set<string>();
   /** Slots a seat handover gave back just now. */
   handedOver = 0;
+  /** How long a session waited, where the place it was added in says too long. */
+  readonly waitedFor = new Map<string, number>();
+  /** The `personFirst` of each line read, in order: 0 when none asked. */
+  readonly personFirstReads: number[] = [];
+
+  async personInLine(): Promise<boolean> {
+    return [...this.unassigned].some((id) => this.personSessions.has(id));
+  }
 
   async reserveLaunch(
     input: ReserveLaunchInput,
@@ -9648,7 +9658,7 @@ describe("idle workers whose session left background work running", () => {
     expect(third.seatHandoversAsked).toEqual([]);
   });
 
-  test("asks nothing for sessions nobody waits on, however many stand in line", async () => {
+  test("asks nothing for sessions nobody waits on, however many stand in line, and reads the line no further for a person", async () => {
     const h = harness(2, IDLE);
     backgroundWorker(h, "bg-a", 10 * MINUTE);
     backgroundWorker(h, "bg-b", 5 * MINUTE);
@@ -9659,6 +9669,11 @@ describe("idle workers whose session left background work running", () => {
     expect(summary.seatHandoversAsked).toEqual([]);
     expect(h.store.handoverAsks).toEqual([]);
     expect(askLogs(h)).toEqual([]);
+    expect(h.store.personFirstReads.filter((n) => n > 0)).toEqual([]);
+    // A person in line: the same pass reads it for them.
+    personWaiting(h);
+    await h.run();
+    expect(h.store.personFirstReads.filter((n) => n > 0)).toEqual([2]);
   });
 
   test("an idle worker with no background work is asked to go first, and no background work is stopped", async () => {
@@ -9935,6 +9950,9 @@ describe("idle workers whose session left background work running", () => {
     const [agent] = h.store.addUnassigned(1);
     const person = personWaiting(h);
     h.store.handedOver = 1;
+    // Less than `personSeatOpensAfterMs`: the agent's session takes no
+    // person's seat yet.
+    for (const id of [agent, person]) if (id) h.store.waitedFor.set(id, MINUTE);
 
     expect(launchedSessions(h, (await h.run()).launched)).toEqual([person]);
 

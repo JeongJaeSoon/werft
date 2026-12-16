@@ -39,11 +39,12 @@ import {
   pendingRequests,
   sessions,
   turns,
+  unassignedSessions,
   workerLaunches,
 } from "../schema.ts";
 import { requestBoundaryStop, withdrawBoundaryStop } from "./boundary-stop.ts";
 import type { AttemptRow } from "./fence.ts";
-import { turnQueueRead } from "./queue-keys.ts";
+import { personWaitsOnTurn, turnQueueRead } from "./queue-keys.ts";
 import { NOT_NOW_RETRY_MS } from "./timed-park.ts";
 import {
   seatHandoverComing,
@@ -119,7 +120,10 @@ export function seatHandoverStore(
   db: Database,
 ): Pick<
   SchedulerStore,
-  "backgroundWaits" | "requestSeatHandover" | "withdrawSeatHandover"
+  | "backgroundWaits"
+  | "personInLine"
+  | "requestSeatHandover"
+  | "withdrawSeatHandover"
 > {
   const ofLaunch = (ref: ExecutionRef) =>
     and(
@@ -191,6 +195,19 @@ export function seatHandoverStore(
           (row) => row.leaving && row.onItsWay && !handing(row),
         ).length,
       };
+    },
+
+    async personInLine(): Promise<boolean> {
+      const [row] = await db
+        .select({ found: sql<number>`1` })
+        .from(turns)
+        .innerJoin(
+          unassignedSessions,
+          eq(unassignedSessions.sessionId, turns.sessionId),
+        )
+        .where(and(eq(turns.status, "queued"), personWaitsOnTurn))
+        .limit(1);
+      return row !== undefined;
     },
 
     async requestSeatHandover(ref, idleSec): Promise<SeatHandoverOutcome> {

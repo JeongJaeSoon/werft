@@ -22,12 +22,14 @@ type Asked = BackgroundWaits["asked"][number];
  * wanted are taken back. Nothing is stopped here: a worker reads the ask on
  * its poll. The stage reads the line itself, since a pass with no idle
  * worker and no turn to park counts no session that waits. With no worker
- * that could be asked and no ask standing, it reads nothing more.
+ * that could be asked and no ask standing, it reads nothing more, and with
+ * no person in line it does not read the line.
  */
 export async function requestSeatHandovers(
   ctx: PassWith<
     | "backgroundWaits"
     | "inspectDemand"
+    | "personInLine"
     | "requestSeatHandover"
     | "withdrawSeatHandover"
   >,
@@ -54,7 +56,10 @@ export async function requestSeatHandovers(
   const returning = waits.stopping + line.parking;
   let waiting: WaitingSession[] = [];
   let owners: SchedulerDemand["owners"] = [];
-  if (line.free === 0) {
+  lock.throwIfAborted();
+  // With no person in line no worker is asked, and the asks still standing
+  // are taken back, as an empty line has it: the line is not read on.
+  if (line.free === 0 && (await store.personInLine())) {
     lock.throwIfAborted();
     // As many as could be given a slot at all, and every session a person
     // waits on that a worker could be asked for, however far back it stands.
