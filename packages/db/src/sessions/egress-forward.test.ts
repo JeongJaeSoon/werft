@@ -39,6 +39,7 @@ import {
   createPostgresEgressForwardBinding,
   createPostgresEgressForwardRead,
 } from "./egress-forward.ts";
+import { cutTurnTrace } from "./cut-turn-trace.ts";
 import { createPostgresEgressForwardMark } from "./forward-allowed-turn.ts";
 
 const OWNER = testCaller(crypto.randomUUID());
@@ -457,6 +458,14 @@ async function forwarding(capabilities?: WorkerCapabilities) {
   };
   const start = (client: string) =>
     service.start({ tokenHash, client: peer(client) });
+  // The trace ingest, a destination on the proxy's own lists.
+  const listed = (client: string) =>
+    service.mark({
+      tokenHash,
+      host: "otel-ingest.internal",
+      port: 4318,
+      client: peer(client),
+    });
   const credentials = () =>
     db
       .select({
@@ -489,11 +498,78 @@ async function forwarding(capabilities?: WorkerCapabilities) {
     moves,
     answer,
     start,
+    listed,
     credentials,
     revocations,
     refusals,
   };
 }
+
+describe("a destination on the proxy's own lists asked about with a token", () => {
+  /** A forwarding attempt running turn 1, the marks it holds, and its trace. */
+  async function runningTurn() {
+    const asked = await forwarding();
+    const next = await gateway.nextInput(
+      asked.worker.principal,
+      asked.worker.scope,
+    );
+    if (!next.input) throw new Error("no input delivered");
+    const sessionId = asked.worker.sessionId;
+    const marks = async () =>
+      (
+        await db
+          .select({
+            attempt: sql<string | null>`${attempts.forwardAllowedAt}::text`,
+            turn: sql<string | null>`${turns.forwardAllowedAt}::text`,
+          })
+          .from(turns)
+          .innerJoin(attempts, eq(attempts.id, turns.attemptId))
+          .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 1)))
+      )[0];
+    const trace = () =>
+      cutTurnTrace(db, {
+        ownerId: OWNER.ownerId,
+        sessionId,
+        turnSequence: 1,
+      });
+    return { ...asked, marks, trace };
+  }
+
+  test("the trace ingest is seen as the token's attempt's and marks neither it nor its turn, which a cut leaves to be run again", async () => {
+    const running = await runningTurn();
+    expect(await running.listed(WORKER)).toBe("token");
+    expect(await running.listed(WORKER)).toBe("token");
+    expect(await running.marks()).toEqual({ attempt: null, turn: null });
+    expect(await running.trace()).toBeNull();
+  });
+
+  test("the same attempt's call to an address its workspace allows marks both", async () => {
+    const running = await runningTurn();
+    expect(await running.listed(WORKER)).toBe("token");
+    expect(await running.answer(WORKER)).toBe("allow");
+    const marks = await running.marks();
+    expect(marks?.attempt).not.toBeNull();
+    expect(marks?.turn).not.toBeNull();
+    expect(await running.trace()).toBe("turn_marked");
+  });
+
+  test("an attempt fenced out of its session, or whose token was revoked, is refused there still", async () => {
+    const fenced = await runningTurn();
+    expect(await fenced.listed(WORKER)).toBe("token");
+    await db
+      .update(attempts)
+      .set({ leaseExpiresAt: new Date(Date.now() - 1_000) })
+      .where(eq(attempts.id, fenced.attemptId));
+    expect(await fenced.listed(WORKER)).toBe("stale");
+    const revoked = await runningTurn();
+    expect(await revoked.listed(WORKER)).toBe("token");
+    await gateway.release(revoked.worker.principal, {
+      ...revoked.worker.scope,
+      reason: "idle_timeout",
+    });
+    expect(await revoked.listed(WORKER)).toBe("stale");
+  });
+});
 
 describe("the forward token held to the address that first asked", () => {
   test("the same address asks again and again and nothing is revoked", async () => {
@@ -1025,7 +1101,7 @@ describe("the attempts bound to the address a request without a token came from"
     );
   });
 
-  test("a request without a token marks the one attempt at its address, and no one at an address two share", async () => {
+  test("a request without a token is seen as the one attempt's at its address and marks no one, refused at an address two share", async () => {
     const old = await bound();
     const next = await bound();
     const alone = await forwarding(BINDS);
@@ -1062,7 +1138,7 @@ describe("the attempts bound to the address a request without a token came from"
     ]).toEqual(["shared_address", "address", "stale", "none"]);
     expect(await markedOf(old.attemptId)).toBeNull();
     expect(await markedOf(next.attemptId)).toBeNull();
-    expect(await markedOf(alone.attemptId)).not.toBeNull();
+    expect(await markedOf(alone.attemptId)).toBeNull();
     expect(await markedOf(dead.attemptId)).toBeNull();
   });
 
