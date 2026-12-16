@@ -148,7 +148,9 @@ const STALE = {
   answer: { decision: "deny", reason: "stale" },
 } as const;
 
-const LISTED = (network: "public" | "private"): EgressForwardFinding => ({
+const LISTED = (
+  network: "public" | "private",
+): Extract<EgressForwardFinding, { outcome: "listed" }> => ({
   outcome: "listed",
   workspaceId: WORKSPACE,
   network,
