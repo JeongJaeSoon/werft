@@ -24,7 +24,7 @@ const rawUiRules: Record<RawUiRule, string> = {
  */
 const scopes = ["apps/web/src", "packages/react/src"];
 
-/** Tests, their fixtures and the read-only demo's own scaffolding. */
+/** Whether a file is scanned: tests, their fixtures and support, and the read-only demo's scaffolding are not. */
 export function isRawUiScanned(path: string): boolean {
   const posixPath = path.split(sep).join("/");
   return !(
@@ -36,8 +36,12 @@ export function isRawUiScanned(path: string): boolean {
 }
 
 const lengthLiteral = /(?:\d+\.?\d*|\.\d+)(?:px|rem|em)\b/;
+// Not `#add-form`, an id in a selector such as `has-[#add-form]`.
 const colorLiteral =
-  /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb)\(/i;
+  /#[0-9a-f]{3,8}(?![\w-])|\b(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb)\(/i;
+/** A string that is one colour and nothing else: `fill="#e01e5a"`, a palette entry. */
+const wholeColor =
+  /^\s*(?:#[0-9a-f]{3,8}|(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb)\([^)]*\))\s*$/i;
 
 /**
  * Which rules a value breaks. A `var(--werft-…)` reference never holds a
@@ -52,24 +56,61 @@ function rawIn(value: string): RawUiRule[] {
   return found;
 }
 
-/** Style properties React writes without adding px to a number. */
+/** Style properties React writes without adding px to a number (React DOM's list). */
 const unitlessStyle = new Set([
   "animationIterationCount",
   "aspectRatio",
+  "borderImageOutset",
+  "borderImageSlice",
+  "borderImageWidth",
+  "boxFlex",
+  "boxFlexGroup",
+  "boxOrdinalGroup",
   "columnCount",
+  "columns",
+  "fillOpacity",
   "flex",
   "flexGrow",
+  "flexNegative",
+  "flexOrder",
+  "flexPositive",
   "flexShrink",
+  "floodOpacity",
   "fontWeight",
+  "gridArea",
   "gridColumn",
+  "gridColumnEnd",
+  "gridColumnSpan",
+  "gridColumnStart",
   "gridRow",
+  "gridRowEnd",
+  "gridRowSpan",
+  "gridRowStart",
+  "lineClamp",
   "lineHeight",
   "opacity",
   "order",
+  "orphans",
   "scale",
+  "stopOpacity",
+  "strokeDasharray",
+  "strokeDashoffset",
+  "strokeMiterlimit",
+  "strokeOpacity",
+  "strokeWidth",
+  "tabSize",
+  "widows",
   "zIndex",
   "zoom",
 ]);
+
+const isUnitless = (name: string) =>
+  name.startsWith("--") ||
+  unitlessStyle.has(
+    name.replace(/^(?:Webkit|Moz|ms|O)([A-Z])/, (_, first: string) =>
+      first.toLowerCase(),
+    ),
+  );
 
 function isModuleSpecifier(node: ts.Node): boolean {
   const parent = node.parent;
@@ -77,20 +118,39 @@ function isModuleSpecifier(node: ts.Node): boolean {
     ts.isImportDeclaration(parent) ||
     ts.isExportDeclaration(parent) ||
     ts.isExternalModuleReference(parent) ||
-    ts.isLiteralTypeNode(parent) ||
+    (ts.isLiteralTypeNode(parent) && ts.isImportTypeNode(parent.parent)) ||
     (ts.isCallExpression(parent) &&
       parent.expression.kind === ts.SyntaxKind.ImportKeyword)
   );
 }
 
-function styleValueText(value: ts.Expression): string | undefined {
-  if (ts.isStringLiteralLike(value)) return value.text;
-  if (ts.isTemplateExpression(value))
+/** A style value's rules, through parentheses, a minus sign and both arms of `a ? b : c`. */
+function styleValue(value: ts.Expression, name: string): RawUiRule[] {
+  if (ts.isParenthesizedExpression(value))
+    return styleValue(value.expression, name);
+  if (ts.isConditionalExpression(value))
     return [
-      value.head.text,
-      ...value.templateSpans.map((span) => span.literal.text),
-    ].join(" ");
-  return undefined;
+      ...new Set([
+        ...styleValue(value.whenTrue, name),
+        ...styleValue(value.whenFalse, name),
+      ]),
+    ];
+  if (
+    ts.isPrefixUnaryExpression(value) &&
+    value.operator === ts.SyntaxKind.MinusToken
+  )
+    return styleValue(value.operand, name);
+  if (ts.isNumericLiteral(value))
+    return Number(value.text) !== 0 && !isUnitless(name) ? ["raw-length"] : [];
+  if (ts.isStringLiteralLike(value)) return rawIn(value.text);
+  if (ts.isTemplateExpression(value))
+    return rawIn(
+      [
+        value.head.text,
+        ...value.templateSpans.map((span) => span.literal.text),
+      ].join(" "),
+    );
+  return [];
 }
 
 function styleProperty(property: ts.ObjectLiteralElementLike): RawUiRule[] {
@@ -99,23 +159,16 @@ function styleProperty(property: ts.ObjectLiteralElementLike): RawUiRule[] {
     ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)
       ? property.name.text
       : "";
-  const value = property.initializer;
-  if (ts.isNumericLiteral(value))
-    return Number(value.text) !== 0 &&
-      !name.startsWith("--") &&
-      !unitlessStyle.has(name)
-      ? ["raw-length"]
-      : [];
-  const text = styleValueText(value);
-  return text === undefined ? [] : rawIn(text);
+  return styleValue(property.initializer, name);
 }
 
 /**
  * One file's raw values. A class word (a string or template piece split on
- * spaces) counts once per rule when a bracketed value in it holds a px,
- * rem or em number or a colour; that takes in breakpoints (`@[720px]:`) and a screen
- * setting a kit variable (`[--werft-row-padding-x:0px]`). A `style={{…}}`
- * property counts once when its value is a literal length or colour.
+ * spaces) counts once per rule when a bracketed value in it holds a px, rem
+ * or em number or a colour; that takes in breakpoints (`@[720px]:`) and a
+ * screen setting a kit variable (`[--werft-row-padding-x:0px]`). A
+ * `style={{…}}` property counts once when its value is a literal length or
+ * colour, and so does any other string that is one colour.
  */
 export function rawUiValues(
   file: string,
@@ -132,24 +185,13 @@ export function rawUiValues(
   const add = (rules: RawUiRule[]) => {
     for (const rule of rules) counts[rule] = (counts[rule] ?? 0) + 1;
   };
+  // Strings inside a style object, already counted once per property.
+  const styleStrings = new Set<ts.Node>();
   const visit = (node: ts.Node) => {
     if (
-      (ts.isStringLiteralLike(node) ||
-        ts.isTemplateHead(node) ||
-        ts.isTemplateMiddle(node) ||
-        ts.isTemplateTail(node)) &&
-      !isModuleSpecifier(node)
-    ) {
-      for (const word of node.text.split(/\s+/)) {
-        const bracketed = [...word.matchAll(/\[([^\]]*)\]/g)]
-          .map((match) => match[1])
-          .join(" ");
-        if (bracketed) add(rawIn(bracketed));
-      }
-    }
-    if (
       ts.isJsxAttribute(node) &&
-      node.name.getText(source) === "style" &&
+      ts.isIdentifier(node.name) &&
+      node.name.text === "style" &&
       node.initializer &&
       ts.isJsxExpression(node.initializer) &&
       node.initializer.expression &&
@@ -157,6 +199,31 @@ export function rawUiValues(
     ) {
       for (const property of node.initializer.expression.properties)
         add(styleProperty(property));
+      const mark = (child: ts.Node) => {
+        if (ts.isStringLiteralLike(child)) styleStrings.add(child);
+        ts.forEachChild(child, mark);
+      };
+      mark(node.initializer.expression);
+    }
+    if (
+      (ts.isStringLiteralLike(node) ||
+        ts.isTemplateHead(node) ||
+        ts.isTemplateMiddle(node) ||
+        ts.isTemplateTail(node)) &&
+      !isModuleSpecifier(node)
+    ) {
+      if (
+        ts.isStringLiteralLike(node) &&
+        !styleStrings.has(node) &&
+        wholeColor.test(node.text)
+      )
+        add(["raw-color"]);
+      for (const word of node.text.split(/\s+/)) {
+        const bracketed = [...word.matchAll(/\[([^\]]*)\]/g)]
+          .map((match) => match[1])
+          .join(" ");
+        if (bracketed) add(rawIn(bracketed));
+      }
     }
     ts.forEachChild(node, visit);
   };
@@ -253,6 +320,23 @@ describe("raw UI values in screens and domain parts", () => {
     });
   });
 
+  test("a string that is one colour counts as raw-color, a colour in prose does not", () => {
+    expect(
+      count(
+        `export const A = () => <path fill="#e11d48" stroke="rgb(0 0 0)" />;\nconst palette = ["#E01E5A", "oklch(0.7 0.1 200)"];`,
+      ),
+    ).toEqual({ "raw-color": 4 });
+    expect(
+      count(
+        `const a = "PR #1234 merged";\nconst b = "has-[#add-form]:block";\nconst c = "#anchor";`,
+      ),
+    ).toEqual({});
+  });
+
+  test("a string literal type is scanned like any string", () => {
+    expect(count(`type Size = "w-[260px]";`)).toEqual({ "raw-length": 1 });
+  });
+
   test("token references, state selectors, ratios and plain utilities pass", () => {
     expect(
       count(
@@ -281,12 +365,17 @@ describe("raw UI values in screens and domain parts", () => {
         `export const A = () => <div style={{ width: 260, height: "2rem", color: "#fff", margin: \`\${x}px 4px\` }} />;`,
       ),
     ).toEqual({ "raw-length": 3, "raw-color": 1 });
+    expect(
+      count(
+        `export const A = () => <div style={{ marginTop: -4, width: open ? "260px" : "0", left: (8) }} />;`,
+      ),
+    ).toEqual({ "raw-length": 3 });
   });
 
   test("a style property that is data, a token, unitless or zero passes", () => {
     expect(
       count(
-        `export const A = () => <div style={{ "--meter-share": share, width: \`\${pct}%\`, gap: "var(--werft-space-2)", opacity: 0.5, zIndex: 2, margin: 0, flex: 1 }} />;`,
+        `export const A = () => <div style={{ "--meter-share": share, width: \`\${pct}%\`, gap: "var(--werft-space-2)", opacity: 0.5, zIndex: 2, margin: 0, flex: 1, strokeWidth: 2, WebkitLineClamp: 3, fillOpacity: 0.5 }} />;`,
       ),
     ).toEqual({});
   });
