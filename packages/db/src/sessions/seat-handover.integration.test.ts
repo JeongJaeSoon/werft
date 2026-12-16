@@ -867,13 +867,13 @@ function seatHandover(open: () => Promise<Opened>) {
     const listed = await s.waits();
     const next = await s.pass(2);
 
+    expect(next.seatHandoversAsked).toEqual([]);
+    expect((await s.stateOf(newer)).asked).toBe(false);
     // Still the person's slot, not one the line shares out in its order.
     expect(listed.asked.map((a) => [a.executionId, a.told])).toEqual([
       [older.executionId, true],
     ]);
     expect(listed.stopping).toBe(0);
-    expect(next.seatHandoversAsked).toEqual([]);
-    expect((await s.stateOf(newer)).asked).toBe(false);
     // Its slot back, the person launches in it ahead of the key's session.
     await s.gone(older);
     await s.pass(2);
