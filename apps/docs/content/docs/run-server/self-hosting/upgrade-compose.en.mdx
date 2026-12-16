@@ -224,7 +224,15 @@ From this release the installation has a maximum lifetime, in days, for a sign-i
 - **A key issued without an expiry now expires 90 days later**, from the API, the console and `keys create` alike, and an expiry more than 365 days out is refused with `400`. A script that issues keys and relies on one never expiring sets a date, or `--expires-in-days`, inside the maximum.
 - **Keys that exist are not touched**, with or without an expiry.
 - To keep the earlier behavior for a kind, an admin saves `null` for it with `PATCH /v1/credential-lifetimes`.
-- Upgrade the api before the web. After a rollback the earlier release does not read the values: sign-ins slide as before and keys are issued with the expiry asked for. Keys issued meanwhile keep the expiry they got.
+- After a rollback the earlier release does not read the values: sign-ins slide as before and keys are issued with the expiry asked for. Keys issued meanwhile keep the expiry they got.
+
+<a id="이미-시작한-세션도-다음-턴부터-스킬-지정을-따르는-릴리스" />
+#### Release in which started sessions follow skill attachments from their next turn
+
+From this release a session already started also settles its skill list again from the current skill attachments when a turn starts. When you change an attachment, approve a new version, or turn a skill off, it takes the changed list from its next turn ([Skills in a session](/agents/skills#skills-in-a-session)). There is no migration.
+
+- **Upgrade the web before the api, or together with it.** When no new list can be settled and a session keeps running on its previous list, the api sends the new value `skills_unresolved` in `agent.release_unapplied_reason` of the session response. An earlier web does not know the value and shows no reason on the session screen.
+- Nothing to remove on rollback. After a rollback a session keeps the skill list it has to the end.
 
 <a id="v0614로-올릴-때" />
 ### Upgrading to `v0.6.14`

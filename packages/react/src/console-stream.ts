@@ -1,6 +1,10 @@
 import type { Query, QueryClient, QueryFilters } from "@tanstack/react-query";
 import { useQueryClient } from "@tanstack/react-query";
-import { type ApiClient, subscribeConsoleEvents } from "@werft-ai/client";
+import {
+  type ApiClient,
+  isApiError,
+  subscribeConsoleEvents,
+} from "@werft-ai/client";
 import type { ConsoleSessionChange } from "@werft-ai/contracts";
 import {
   answerablePendingRequestsQuery,
@@ -182,7 +186,7 @@ export function createAligner(
  * CONSOLE_COVER_MS. `live`: the stream is open now.
  */
 export function useConsoleStream(enabled = true): { live: boolean } {
-  const { client } = useWerft();
+  const { client, onUnauthorized } = useWerft();
   const queryClient = useQueryClient();
   const [live, setLive] = useState(false);
 
@@ -213,6 +217,10 @@ export function useConsoleStream(enabled = true): { live: boolean } {
         applyConsoleChanges(queryClient, client, event.data.items);
         aligner.add(event.data.items.map((change) => change.session_id));
       },
+      // The stream ends on a refusal; only a 401 means the sign-in is gone.
+      onError: (error) => {
+        if (isApiError(error, "UNAUTHORIZED")) onUnauthorized?.();
+      },
     });
     return () => {
       stop.abort();
@@ -220,7 +228,7 @@ export function useConsoleStream(enabled = true): { live: boolean } {
       clearInterval(cover);
       setLive(false);
     };
-  }, [client, queryClient, enabled]);
+  }, [client, queryClient, enabled, onUnauthorized]);
 
   return { live };
 }
