@@ -45,6 +45,7 @@ import type {
 import type {
   AdminZeroedUsageRecord,
   SessionUsageRecord,
+  UsageNarrow,
   UsageToolCallsFilter,
   UsageTotalsFilter,
 } from "./ports/usage-reader.ts";
@@ -120,7 +121,7 @@ let adminZeroed: AdminZeroedUsageRecord = {
   models: [],
 };
 const adminZeroedAsked: unknown[] = [];
-const peopleAsked: { ownerId: string; agentId?: string }[] = [];
+const peopleAsked: UsageNarrow[] = [];
 // What the reader says of the execution queue, and the windows asked for.
 const queueHistory: ExecutionQueueFlowRecord["history"] = {
   from: new Date("2026-10-01T23:57:00.000Z"),
@@ -828,17 +829,103 @@ describe("usage service", () => {
     ]);
   });
 
-  test("scope=agent needs agent_id and no group_by; agent_id needs scope=agent", () => {
+  test("scope=agent needs agent_id and no group_by; the other scopes take agent_id as a narrowing", () => {
     for (const input of [
       { scope: "agent" },
       { scope: "agent", agent_id: AGENT, group_by: "user" },
-      { scope: "me", agent_id: AGENT },
     ]) {
       expect(
         usageSummaryQuerySchema.safeParse({ ...input, since: "2026-10-01" })
           .success,
       ).toBe(false);
     }
+    expect(
+      usageSummaryQuerySchema.safeParse({
+        scope: "me",
+        agent_id: AGENT,
+        since: "2026-10-01",
+      }).success,
+    ).toBe(true);
+  });
+
+  test("team_id and agent_id narrow each read to the caller's workspace, and ask for no standing of their own", async () => {
+    const team = crypto.randomUUID();
+    const since = "2026-10-01";
+    const narrow = { ownerId: WORKSPACE, teamId: team, agentId: AGENT };
+    asked.length = 0;
+    peopleAsked.length = 0;
+    // A member reads its own sessions narrowed, though it manages no agent.
+    await service().getUsageSummary(
+      user("member"),
+      usageSummaryQuerySchema.parse({
+        scope: "me",
+        team_id: team,
+        agent_id: AGENT,
+        since,
+      }),
+    );
+    await service().getUsageSeries(
+      user("member"),
+      usageSeriesQuerySchema.parse({ scope: "me", team_id: team, since }),
+    );
+    await service().getUsageBreakdown(
+      user("admin"),
+      usageBreakdownQuerySchema.parse({
+        scope: "installation",
+        by: "agent",
+        agent_id: AGENT,
+        since,
+      }),
+    );
+    // Omitted, the read is the one it was.
+    await service().getUsageSeries(
+      user("member"),
+      usageSeriesQuerySchema.parse({ scope: "me", since }),
+    );
+    // With scope=agent, agent_id is the scope and team_id narrows it.
+    await service().getUsageSummary(
+      user("admin"),
+      usageSummaryQuerySchema.parse({
+        scope: "agent",
+        agent_id: AGENT,
+        team_id: team,
+        since,
+      }),
+    );
+    expect(asked).toEqual([
+      { kind: "user", ownerId: WORKSPACE, userId: USER, narrow },
+      {
+        kind: "user",
+        ownerId: WORKSPACE,
+        userId: USER,
+        narrow: { ownerId: WORKSPACE, teamId: team },
+      },
+      {
+        kind: "installation",
+        narrow: { ownerId: WORKSPACE, agentId: AGENT },
+      },
+      { kind: "user", ownerId: WORKSPACE, userId: USER },
+      {
+        kind: "agent",
+        ownerId: WORKSPACE,
+        agentId: AGENT,
+        narrow: { ownerId: WORKSPACE, teamId: team },
+      },
+    ]);
+    // A team id the workspace may not have is the reader's to find empty.
+    await service().getUsagePeople(
+      user("admin"),
+      usagePeopleQuerySchema.parse({ team_id: team, since }),
+    );
+    expect(peopleAsked).toEqual([{ ownerId: WORKSPACE, teamId: team }]);
+    // Narrowing gives a member no people of the workspace.
+    const error = await service()
+      .getUsagePeople(
+        user("member"),
+        usagePeopleQuerySchema.parse({ team_id: team, since }),
+      )
+      .catch((caught: unknown) => caught);
+    expect((error as SessionServiceError).code).toBe("FORBIDDEN");
   });
 
   // The rule GET /v1/sessions applies: a key bound to an agent reaches that
