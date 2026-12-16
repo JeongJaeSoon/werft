@@ -9,3 +9,6 @@
   - `images.pullSecrets`를 쓰면 같은 이름의 Secret을 worker namespace에 먼저 만든다. chart는 Secret을 복사하지 않으며, 클러스터에 닿는 설치에서는 없을 때 만드는 명령을 보이고 멈춘다.
   - 이미 만든 namespace를 쓰려면 `worker.namespace.create: false`로 둔다. chart가 만든 namespace는 `helm uninstall` 뒤에도 남는다.
   - `helm template`으로 그리는 GitOps 설치는 클러스터를 읽지 못해 새 설치도 release namespace를 쓴다. 나누려면 `worker.namespace.name`을 정하되, 도는 세션을 모두 끝낸 뒤 옮긴다.
+- **worker namespace를 따로 둔 첫 설치의 격리 판정(`<fullname>-isolation-check`)은 `unproven`이다. 같은 `VERSION`으로 `helm upgrade`를 한 번 더 돌려 판정을 읽는다.** 이 hook은 worker namespace에서 그곳 NetworkPolicy를 받고 돌며, chart가 render 때 읽은 Service의 ClusterIP로 시험한다. 첫 설치에서는 render 때 Service가 아직 없어 어디에도 연결하지 않고, 로그와 NOTES에 이 문장을 남긴다: "worker namespace를 따로 둔 첫 설치라 아직 판정하지 못했다. 같은 VERSION으로 helm upgrade를 한 번 더 돌리면 판정한다."(en `Not judged yet: this is the first install with a worker namespace of its own. Run helm upgrade once more with the same VERSION to judge.`, ja「worker namespace を分けた初回の設置のため、まだ判定できていません。同じ VERSION で helm upgrade をもう一度実行すると判定します。」) 판정은 `kubectl -n <worker namespace> logs job/<fullname>-isolation-check`로 읽는다.
+  - `helm template`·GitOps·dry run처럼 render가 클러스터를 읽지 못하는 설치에서 worker namespace를 따로 두면 판정은 늘 이 `unproven`이다.
+  - release namespace에서 옮긴 설치에는 옮기기 전의 isolation-check Job이 release namespace에 남는다. 그 Pod는 worker로 세지 않아 옮김을 막지 않으며, 지워도 된다.
