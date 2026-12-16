@@ -35,8 +35,9 @@ export interface ItemCountProps {
   /**
    * A 14px pill with 10px figures and no icon, for a count that sits on an
    * icon's corner (the folded sidebar). A count with no tone is a grey pill
-   * there: bare figures would read as part of the icon. The tones differ by
-   * colour only at this size, so say the tone in `countLabel`.
+   * there: bare figures would read as part of the icon, and 0 draws no pill
+   * at all. The tones differ by colour only at this size, so say the tone in
+   * `countLabel`.
    */
   readonly compact?: boolean | undefined;
 }
@@ -65,7 +66,8 @@ export function ItemCount({
     return (
       <>
         {" "}
-        {/* No pill for nothing: a "0" on an icon is noise. */}
+        {/* No pill for nothing: a "0" on an icon is noise. It is still said. */}
+        {count === 0 && !hasLabel ? <span className="sr-only">0</span> : null}
         {count === undefined || count === 0 ? null : (
           <span
             data-slot="item-count"

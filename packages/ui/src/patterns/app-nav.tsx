@@ -165,7 +165,7 @@ export function AppNavSwitch({
 }
 
 export type AppNavSwitchItemProps = SegmentedControlItemProps & {
-  /** Shown in place of the words while folded. */
+  /** Shown in place of the words while folded: an `<svg>` itself. */
   readonly icon: ReactNode;
 };
 
@@ -277,7 +277,8 @@ export type AppNavItemProps = Omit<ComponentProps<"button">, "type"> & {
   /**
    * Render the single child (a link) as the row; its children are the row's
    * words. The link's own props win over the row's, so its handlers are
-   * never lost. Without it the row is a button.
+   * never lost: put `onClick` on the link, where one on the row as well is
+   * ignored. Without it the row is a button.
    */
   readonly asChild?: boolean | undefined;
   /**
@@ -354,7 +355,11 @@ export function AppNavItem({
           {end}
         </span>
       )}
-      {count === undefined && countTone === undefined ? null : (
+      {/* Only when ItemCount has something to draw or to say. */}
+      {count === undefined &&
+      (countTone === undefined ||
+        countLabel === undefined ||
+        countLabel === null) ? null : (
         <span className="inline-flex flex-none items-center group-data-[collapsed=true]/app-nav:absolute group-data-[collapsed=true]/app-nav:top-0.5 group-data-[collapsed=true]/app-nav:right-0.5">
           {collapsed ? (
             <ItemCount

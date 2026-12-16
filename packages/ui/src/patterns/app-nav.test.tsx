@@ -418,6 +418,30 @@ describe("AppNav", () => {
     const link = folded.getByRole("link", { name: "수신함 답변 대기 없음" });
     expect(link.querySelector("[data-slot=item-count]")).toBeNull();
     folded.unmount();
+    // With no words for it, the 0 is still in the name, as in the tooltip.
+    const bare = render(
+      <AppNav collapsed>
+        <AppNavItem count={0} asChild>
+          <RouterLink to="/inbox">수신함</RouterLink>
+        </AppNavItem>
+      </AppNav>,
+    );
+    const plain = bare.getByRole("link", { name: "수신함 0" });
+    expect(plain.getAttribute("title")).toBe("수신함 · 0");
+    expect(plain.querySelector("[data-slot=item-count]")).toBeNull();
+    bare.unmount();
+    // A tone with nothing to draw or say takes no room in the row.
+    const waiting = render(
+      <AppNav>
+        <AppNavItem countTone="attention" asChild>
+          <RouterLink to="/inbox">수신함</RouterLink>
+        </AppNavItem>
+      </AppNav>,
+    );
+    expect(
+      waiting.getByRole("link", { name: "수신함" }).querySelectorAll("span"),
+    ).toHaveLength(1);
+    waiting.unmount();
     const open = render(<AppNav>{row}</AppNav>);
     expect(
       open
@@ -442,7 +466,8 @@ describe("AppNav", () => {
     expect(off).not.toContain("text-subtle-foreground");
   });
 
-  test("머리말의 오른쪽 자리는 접으면 숨고, 제목 줄은 접으면 닫힌다", () => {
+  // As above: the rules are carried; the browser measures what they do.
+  test("머리말의 오른쪽 자리는 접으면 숨는 규칙을, 제목 줄은 접으면 닫는 규칙을 갖는다", () => {
     const { getByRole, container } = render(
       <AppNav>
         <AppNavList aria-label="설정">
