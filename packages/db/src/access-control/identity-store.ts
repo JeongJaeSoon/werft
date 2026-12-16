@@ -19,14 +19,14 @@ import {
   findWorkspace,
   issuePasswordReset,
   issueSetupLink,
-  renewWebSession,
-  resolveWebSession,
   setUserLocale,
   setupLinkIsLive,
   signInWithExternalIdentity,
 } from "./identity.ts";
 import {
   listLoginSessions,
+  renewWebSession,
+  resolveWebSession,
   revokeLoginSession,
   revokeOtherLoginSessions,
   revokeWebSession,

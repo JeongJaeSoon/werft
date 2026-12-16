@@ -47,7 +47,8 @@ helm show values oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" | sed -n 
 
 | キー | 値 |
 | --- | --- |
-| `DATABASE_URL` | 専用の非 superuser role 向け PostgreSQL URL（[推奨構成](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)） |
+| `DATABASE_URL` | 表の所有者になる専用の非 superuser role 向け PostgreSQL URL。migrate とアップグレード前の検査だけが使う（[推奨構成](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)） |
+| `APP_DATABASE_URL` | アプリが接続する role `werft_app` の PostgreSQL URL。設置前に DBA がこの role を作る（[作成 SQL](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)）。ないと migrate が設置を止める |
 | `EGRESS_AUTHORIZER_TOKEN` | api と egress proxy が共有するランダム値 |
 | `PLATFORM_SECRET_KEY` | `openssl rand -hex 32` の 64 文字 hex |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | object store アクセスキー（IRSA 利用時は省略） |
@@ -63,18 +64,16 @@ Secret ディレクトリは `0700`、各ファイルは運用者のみ読み取
 
 ### 3. 設置ごとの values [#3-설치별-values]
 
-設置固有の設定を `values-<installation>.yaml` にまとめます。重複しない `installationId`、checkpoint bucket、worker が bucket に到達するための allowlist を記入します（`images.*` の digest は chart 既定値を維持します）。
+設置固有の設定を `values-<installation>.yaml` にまとめます。重複しない `installationId` と checkpoint bucket を記入します（`images.*` の digest は chart 既定値を維持します）。
 
 ```yaml
 installationId: werft-main
 config:
   checkpoints:
     bucket: <bucket>
-  egress:
-    credentialAllowlist: "api.anthropic.com:443,registry.npmjs.org:443,rubygems.org:443,proxy.golang.org:443,sum.golang.org:443,pypi.org:443,files.pythonhosted.org:443,github.com:443,<bucket>.s3.<region>.amazonaws.com:443"
 ```
 
-`config.egress.credentialAllowlist` は既定値を丸ごと置き換えるため、既定の provider・パッケージ registry に加えて Git ホスト（`github.com:443` など）と bucket ホストをすべて列挙します（api と proxy が同じ一覧を読みます）。`config.aws.region` の既定値は `ap-northeast-1` なので別リージョンでは変更します。接続・リポジトリ・MCP サーバー・上限は設置後に Webコンソールから追加します（`bun run settings:k8s import` を使う代替手段には対応バージョンのリポジトリ checkout とホスト Bun・kubectl が必要です）。既定値全体は `helm show values` で確認できます。
+provider・リポジトリ・bucket のホストは API が接続・リポジトリ・object store 設定で開くため、proxy に渡すリストはありません。`config.aws.region` の既定値は `ap-northeast-1` なので別リージョンでは変更します。接続・リポジトリ・MCP サーバー・上限は設置後に Webコンソールから追加します（`bun run settings:k8s import` を使う代替手段には対応バージョンのリポジトリ checkout とホスト Bun・kubectl が必要です）。既定値全体は `helm show values` で確認できます。
 
 各 worker Pod は `worker.memoryMb`（既定 4608MiB）を予約するため、同時作業セッション数はおおよそノードの allocatable / `worker.memoryMb` です（allocatable 16GiB の単一ノードでおよそ二つ）。小型ノードや試験設置は [小型ノードと試験設置](/run-server/self-hosting/capacity#작은-노드와-시험-설치)の values 例を参照してください。設置後の `helm` NOTES にも同じ計算が出力されます。
 
@@ -272,6 +271,29 @@ fi
 curl -s -o /dev/null -w '%{http_code}\n' https://<host>/readyz
 curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://<host>/internal/x
 ```
+
+3. worker 隔離の判定を読みます。scheduler が有効な設置では、設置とアップグレードのたびに hook Job `werft-isolation-check` が一度実行されます。この Job は worker ラベルを付けた Pod を worker と同じ `worker.nodeSelector`・`worker.tolerations`・`worker.runtimeClassName` で起動し、api の三つのポート（`3000`・`3100`・`3200`。`networkPolicy.worker.allowDirectGateway: true` なら `3200` は除く）とクラスタ DNS（resolver アドレスの TCP 53 と名前解決）に届くかだけを試し、ログの最終行に判定を残します。インターネット、クラウドのメタデータアドレス（`169.254.169.254`）、データベースへの経路は試しません。どの判定も設置・アップグレードを止めませんが、Pod が 240 秒以内に終わらないと（イメージ pull の遅れ、Pending、quota）hook が失敗し、release も失敗することがあります。`isolationCheck.enabled: false` で無効にできます。
+   - この Pod はアドレスを知るために worker と違う設定で動きます。worker にはクラスタ resolver がなく（`dnsPolicy: None`）、Service の環境変数を受け取らず（`enableServiceLinks: false`）、egress proxy の名前を `hostAliases` で受け取ります。この Pod はクラスタ resolver と Service の環境変数からアドレスを得ます。そのため DNS の試験は worker の DNS 設定ではなく、アドレスを知った worker がクラスタ DNS に直接届くか（NetworkPolicy がその経路を塞いでいるか）を確かめます。
+   - worker namespace（`worker.namespace`。新しい設置は `<release namespace>-workers`）が release namespace と異なると、Job は worker namespace で、そこの worker NetworkPolicy を受けて動きます。そこには release の Service 環境変数がないため、chart が render 時に読んだ Service の ClusterIP で試します。初回の設置では render 時に Service がまだないため、どこにも接続せず `unproven` で終わり、ログと NOTES にこの文を残します:「worker namespace を分けた初回の設置のため、まだ判定できていません。同じ VERSION で helm upgrade をもう一度実行すると判定します。」（ログの原文 `Not judged yet: this is the first install with a worker namespace of its own. Run helm upgrade once more with the same VERSION to judge.`）render がクラスタを読めない設置（`helm template`、GitOps、dry run）で worker namespace を分けると、判定は常にこの `unproven` です。
+   - release namespace から worker namespace へ移した設置では、移す前の Job が release namespace に残ります。その Pod は worker として数えないため移行を止めず、削除してかまいません。
+   - hook はアップグレードごとに約 37 秒を加えてアップグレードを長くするため、その間に答えのない権限リクエストは park 時間（`pending_request_park_after_sec`、既定 300 秒）を、入力なしで待つ worker は idle 時間（`worker_idle_sec`、既定 120 秒）を超えやすくなります。park されたリクエストは答えると再開し、idle で終わった worker のセッションは次の入力で新しい worker に引き継がれます。
+   - 判定は、worker namespace を分けた設置（新しい設置）では下の 1 行目で、worker が release namespace にある設置では 2 行目で読みます。
+
+```bash
+kubectl -n werft-workers logs job/werft-isolation-check
+kubectl -n werft logs job/werft-isolation-check
+```
+
+| 判定 | 意味 | 対応 |
+| --- | --- | --- |
+| `isolated` | worker ラベルの Pod は egress proxy には届き、試した api ポートとクラスタ DNS には届かなかった | なし |
+| `reachable` | api または DNS に届いた（`FAIL` 行が届いたアドレスを示す）。worker は隔離されていない | クラスタの CNI が NetworkPolicy を強制しているか確認します（EKS では VPC CNI network policy agent を有効にします）。`networkPolicy.enabled` が `true` かも確認します。修正後、同じ `VERSION` で手順 4 のコマンドを再実行すると Job が再び実行されます |
+| `unproven` | egress proxy にも届かなかったか Service のアドレスを得られず、判定できない。worker namespace を分けた初回の設置は常にこの判定（`UNPROVEN Not judged yet` 行） | egress proxy の Pod が ready か確認し、手順 4 のコマンドを再実行します。初回の設置なら、同じ `VERSION` で手順 4 のコマンドをもう一度実行すると判定します |
+
+4. worker ノードを点検します。次の二つはノードの設定で、上の Job も Werft も確認しません。誤っていても worker は黙って動きます。worker が動くノード（`worker.nodeSelector` で選んだノードプール）ごとに確認します。
+
+- **`kernel.yama.ptrace_scope` が `1` 以上**: 0 または Yama がない場合、worker 内のツールコマンドが同じ worker のエンジンのメモリ（モデル token を含む）を読めます。ノードで `cat /proc/sys/kernel/yama/ptrace_scope` で確認します。
+- **kubelet の `podPidsLimit` を設定**: worker Pod には PID 数の項目がなく、ノード kubelet の `podPidsLimit` だけが一つの worker のプロセス数を抑えます。未設定だと一つの worker がノードの PID を使い切れます。ノードプールの kubelet 設定（EKS は launch template の kubelet 引数、マネージドノードプールはその kubelet 設定）で指定します。
 
 ## よくある問題 [#자주-막히는-곳]
 

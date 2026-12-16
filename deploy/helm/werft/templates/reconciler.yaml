@@ -1,7 +1,5 @@
 {{- $health := list "bun" "run" "apps/control-host/src/main.ts" "reconciler" "--health" -}}
-# Records intent in the database only; it touches no worker. No
-# HEARTBEAT_TTL_SEC: that is the api's, and the reconciler refuses to start
-# with it.
+# Records intent in the database only; it touches no worker.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -30,7 +28,7 @@ spec:
           imagePullPolicy: {{ .Values.images.pullPolicy }}
           args: ["bun", "run", "apps/control-host/src/main.ts", "reconciler"]
           env:
-            {{- include "ap.secretEnv" (dict "root" . "key" "DATABASE_URL") | nindent 12 }}
+            {{- include "ap.appDatabaseEnv" . | nindent 12 }}
             - name: JUDGMENT_BUFFER_DISK_MB
               value: {{ .Values.config.judgmentBufferDiskMb | quote }}
             - name: LOG_LEVEL

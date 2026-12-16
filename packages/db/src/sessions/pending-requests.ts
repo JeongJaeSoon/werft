@@ -24,7 +24,10 @@ import type {
   RequestPlace,
   SurfacePendingPrompt,
 } from "@werft-ai/platform";
-import { receiptActorOf } from "@werft-ai/platform";
+import {
+  REQUEST_CANCELLED_BY_AGENT_STOP,
+  receiptActorOf,
+} from "@werft-ai/platform";
 import {
   and,
   asc,
@@ -550,7 +553,7 @@ const openNow = (db: Database, sessionId: string, requestId: string) =>
 
 // A request of a turn whose instruction Slack deleted shows its input to no
 // one, so it is not listed.
-const sourceKept = (
+export const sourceKept = (
   sources: Pick<PendingRequestSources, "directSourceDeletedAt">,
 ) =>
   sql`${sources.directSourceDeletedAt(sql`${turns.sources}`, sql`${sessions.workspaceId}`)} IS NULL`;
@@ -904,6 +907,7 @@ export function createPostgresPendingRequests(
           createdAt: pendingRequests.createdAt,
           expiresAt: pendingRequests.expiresAt,
           expired: sql<boolean>`${pendingRequests.expiresAt} <= ${DB_NOW}`,
+          settledReason: pendingRequests.settledReason,
           admissionState: sessions.admissionState,
           open: openNow(db, sessionId, requestId),
         })
@@ -955,11 +959,13 @@ export function createPostgresPendingRequests(
         closedReason:
           state !== "closed"
             ? null
-            : row.expired
-              ? ("expired" as const)
-              : SESSION_ENDED_STATES.has(row.admissionState)
-                ? ("session_closed" as const)
-                : ("stale" as const),
+            : row.settledReason === REQUEST_CANCELLED_BY_AGENT_STOP
+              ? REQUEST_CANCELLED_BY_AGENT_STOP
+              : row.expired
+                ? ("expired" as const)
+                : SESSION_ENDED_STATES.has(row.admissionState)
+                  ? ("session_closed" as const)
+                  : ("stale" as const),
         createdAt: row.createdAt.toISOString(),
         expiresAt: row.expiresAt.toISOString(),
       };
@@ -1018,6 +1024,19 @@ export function createPostgresPendingRequests(
         db,
         sources,
         and(eq(pendingRequests.sessionId, sessionId), answerable(DB_NOW)),
+      );
+      return Promise.all(rows.map((row) => listedRequest(db, row)));
+    },
+
+    async listStopCancelled(ownerId, sessionId) {
+      const rows = await openRows(
+        db,
+        sources,
+        and(
+          eq(pendingRequests.sessionId, sessionId),
+          eq(sessions.ownerId, ownerId),
+          eq(pendingRequests.settledReason, REQUEST_CANCELLED_BY_AGENT_STOP),
+        ),
       );
       return Promise.all(rows.map((row) => listedRequest(db, row)));
     },
@@ -1147,6 +1166,9 @@ export function createPostgresPendingRequests(
           .limit(1)
           .for("update");
         if (!pending) return { outcome: "not_found" };
+        if (pending.settledReason === REQUEST_CANCELLED_BY_AGENT_STOP) {
+          return { outcome: "emergency_stopped" };
+        }
         if (pending.answeredAt !== null) return { outcome: "expired" };
         // Only the draining turn's own question is still answered: a park
         // left by an earlier turn would wait for a resume that never comes.

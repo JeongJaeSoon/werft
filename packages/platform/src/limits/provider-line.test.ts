@@ -2,12 +2,19 @@ import { describe, expect, test } from "bun:test";
 import {
   PROVIDER_LINE_ASK_AGAIN_LONGEST_MS,
   PROVIDER_LINE_HEAD_QUIET_MS,
+  PROVIDER_LINE_LATER_BY_SENT_MS,
+  PROVIDER_LINE_OUTS_KEPT_MS,
   PROVIDER_LINE_SEND_INTERVAL_MS,
   PROVIDER_REQUEST_BYTES_A_TOKEN,
   providerLineAnswer,
 } from "./provider-line.ts";
 
 const head = { grade: "first", waitLeftMs: 0, ahead: 0 } as const;
+
+test("a second-grade row stands 10 s later for each call of its owner the line let out in the last minute", () => {
+  expect(PROVIDER_LINE_LATER_BY_SENT_MS).toBe(10_000);
+  expect(PROVIDER_LINE_OUTS_KEPT_MS).toBe(60_000);
+});
 
 describe("providerLineAnswer", () => {
   test("no call goes while the provider's wait runs, and it asks again when the wait is over", () => {

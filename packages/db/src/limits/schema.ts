@@ -161,6 +161,9 @@ export const providerCallLine = pgTable(
     model: text().notNull(),
     lineKey: text("line_key").notNull(),
     grade: text().$type<ProviderCallGrade>().notNull(),
+    // The execution slots' owner key of the turn it stands for, as its last
+    // ask read it; null where none is read, and in rows of an older image.
+    ownerKey: text("owner_key"),
     waitingSince: timestamp("waiting_since", { withTimezone: true }).notNull(),
     lastAskedAt: timestamp("last_asked_at", { withTimezone: true }).notNull(),
     passedAt: timestamp("passed_at", { withTimezone: true }),
@@ -172,6 +175,27 @@ export const providerCallLine = pgTable(
     check(
       "provider_call_line_grade_check",
       sql`${table.grade} IN ('first', 'second')`,
+    ),
+  ],
+);
+
+// One row each time a standing line let a second-grade call out, by the
+// owner key its row held. Rows older than a minute go when the line next
+// clears out rows, so a line keeps a minute of its sends and no more.
+export const providerLineOuts = pgTable(
+  "provider_line_outs",
+  {
+    connectionId: text("connection_id").notNull(),
+    model: text().notNull(),
+    ownerKey: text("owner_key"),
+    outAt: timestamp("out_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    index("provider_line_outs_line_idx").on(
+      table.connectionId,
+      table.model,
+      table.ownerKey,
+      table.outAt,
     ),
   ],
 );

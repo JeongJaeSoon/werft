@@ -11,9 +11,16 @@ import {
   createInstallationConfigSource,
 } from "./installation-config.ts";
 import {
-  carryEgressAllowlist,
+  carryEgressAllowlist as carryJudged,
   carrySnapshotRates,
 } from "./installation-config-carry.ts";
+
+// The store here is a fake that ignores the judge; the judge's verdicts are
+// tested over the real store in egress-destination-routes.test.ts.
+const carryEgressAllowlist = (
+  env: Parameters<typeof carryJudged>[0],
+  store: Parameters<typeof carryJudged>[1],
+) => carryJudged(env, store, { objectStoreUrl: null, resolve: async () => [] });
 
 function memoryStore(initial: Record<string, unknown> = {}) {
   const saved: Record<string, unknown> = { ...initial };
@@ -616,7 +623,7 @@ describe("carryEgressAllowlist", () => {
       ],
     ]);
     expect(notes).toEqual([
-      "EGRESS_ALLOWLIST was carried into the allowed addresses of 2 workspaces (4 added); the egress proxy still reads it in this release, remove it before the next",
+      "EGRESS_ALLOWLIST was carried into the allowed addresses of 2 workspaces (4 added) and is no longer read; remove it",
     ]);
     expect(notes.join(" ")).not.toContain("example");
   });
@@ -698,7 +705,7 @@ describe("carryEgressAllowlist", () => {
         before.store,
       ),
     ).toEqual([
-      "EGRESS_ALLOWLIST was carried into the allowed addresses before and is not carried again; the egress proxy still reads it in this release, remove it before the next",
+      "EGRESS_ALLOWLIST was carried into the allowed addresses before, is not carried again and is no longer read; remove it",
     ]);
     const empty = carrier({ outcome: "no_workspace" });
     expect(
@@ -707,7 +714,7 @@ describe("carryEgressAllowlist", () => {
         empty.store,
       ),
     ).toEqual([
-      "EGRESS_ALLOWLIST is carried into the allowed addresses by the first migrate after a workspace exists; until the next release the egress proxy reads it",
+      "EGRESS_ALLOWLIST is no longer read; the first migrate after a workspace exists carries it into the allowed addresses",
     ]);
   });
 });

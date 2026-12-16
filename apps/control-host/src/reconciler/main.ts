@@ -231,10 +231,6 @@ export function reconcileOnce(
 ): Promise<ReconcilerRun> {
   const diskBytes = judgmentBufferDiskBytesFromEnv(environment);
   return runReconciler({
-    environment:
-      environment.HEARTBEAT_TTL_SEC === undefined
-        ? {}
-        : { HEARTBEAT_TTL_SEC: environment.HEARTBEAT_TTL_SEC },
     dryRun,
     logger,
     reconcileLeases: (options) => reconcileExpiredLeases(db, options),

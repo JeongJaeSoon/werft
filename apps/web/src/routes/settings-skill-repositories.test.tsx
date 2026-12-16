@@ -1718,7 +1718,7 @@ describe("스킬 스위치", () => {
       "에이전트가 필수로 지정했어도 세션은 거절되지 않고 스킬만 빠집니다.",
     );
     expect(dialog.textContent).toContain(
-      "이미 시작한 세션은 시작할 때 고정한 버전을 끝까지 씁니다.",
+      "이미 시작한 세션도 다음 턴부터 이 스킬 없이 돕니다.",
     );
     expect(dialog.textContent).toContain("pdf");
     // Nothing is sent until it is confirmed, and cancelling sends nothing.
@@ -2398,7 +2398,7 @@ describe("저장소 제거", () => {
       "새 세션은 이 저장소의 스킬을 받지 못하고, 에이전트가 필수로 지정했어도 스킬 없이 시작합니다.",
     );
     expect(dialog.textContent).toContain(
-      "이미 시작한 세션은 고정한 버전을 끝까지 쓰며",
+      "이미 시작한 세션도 다음 턴부터 이 저장소의 스킬 없이 돕니다.",
     );
     expect(dialog.textContent).toContain(
       "같은 저장소를 다시 추가하면 되살아나고, 스위치는 모두 꺼진 채로 시작합니다.",

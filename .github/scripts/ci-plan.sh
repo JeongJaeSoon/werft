@@ -115,7 +115,7 @@ is_helm_path() {
 is_ui_pack_path() {
   is_ci_core_path "$1" && return 0
   case "$1" in
-    packages/ui/* | scripts/ui-pack-smoke.ts | LICENSE) return 0 ;;
+    packages/ui/* | scripts/ui-pack-smoke.ts | scripts/verify/browser-path.mjs | LICENSE) return 0 ;;
     *) return 1 ;;
   esac
 }

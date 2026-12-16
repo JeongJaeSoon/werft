@@ -112,8 +112,12 @@ export type FinishDeleteResult =
       outcome: "deleted";
       app: SurfaceAppRecord;
       closed: SurfaceAppClosed;
-      /** The bot token the app held; null when it was never installed. */
+      /**
+       * The bot token the app held; null when it was never installed, or
+       * when it did not open under this key (`botTokenUnreadable`).
+       */
       botToken: string | null;
+      botTokenUnreadable: boolean;
       receiptId: string;
     };
 
@@ -328,7 +332,8 @@ export interface SurfaceAppStore {
    * In one transaction: marks the app deleted, drops its secrets, closes
    * what it holds (installs, identities, bindings, unsent outbox rows, the
    * judgment buffer) and writes its `delete_slack_app` receipt. The bot
-   * token is read before it goes, for the revoke after commit.
+   * token is read before it goes, for the revoke after commit; one that
+   * does not open is dropped all the same, and the receipt says so.
    */
   finishDelete(input: {
     workspaceId: string;

@@ -22,8 +22,8 @@ import {
   slackDoneCard,
   slackGuardedCardText,
   slackSettledCard,
-  slackSettledResult,
 } from "./slack-prompts.ts";
+import { slackSettledResult } from "./slack-settled-result.ts";
 import {
   slackExpiredTaskProposalMessage,
   slackStartedTaskProposalMessage,
