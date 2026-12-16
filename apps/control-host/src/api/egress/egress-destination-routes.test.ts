@@ -87,12 +87,13 @@ const asked: Record<string, number> = {};
 /** A name from the table; an IP address answers itself, as the resolver does. */
 const lookup = async (host: string) => {
   const sequence = sequences[host];
-  let scripted: string[] | Error | undefined;
+  let scripted: string[] | undefined;
   if (sequence !== undefined) {
     const nth = asked[host] ?? 0;
     asked[host] = nth + 1;
-    scripted = sequence[Math.min(nth, sequence.length - 1)];
-    if (scripted instanceof Error) throw scripted;
+    const step = sequence[Math.min(nth, sequence.length - 1)];
+    if (step instanceof Error) throw step;
+    scripted = step;
   }
   const answer = scripted ?? (isIP(host) === 0 ? NAMES[host] : [host]);
   if (answer === undefined) throw new Error("ENOTFOUND");
