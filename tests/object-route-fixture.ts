@@ -20,6 +20,7 @@ import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createEgressAuthorizer } from "../apps/control-host/src/api/egress/egress-authorizer.ts";
 import { routeEgressReports } from "../apps/control-host/src/api/egress/egress-forward.ts";
+import { hostPortOf } from "../apps/control-host/src/api/oidc/provider-http.ts";
 import { testCatalog } from "../apps/control-host/src/testing/catalog.ts";
 import {
   releaseIn,
@@ -132,6 +133,7 @@ export async function startObjectRouteFixture(options: {
           ? {}
           : {
               objectStoreAt: {
+                hostPort: hostPortOf(new URL(options.objectStore.endpoint)),
                 network: () => options.objectStoreNetwork ?? null,
                 deny: async () => OWN_HOSTS,
               },

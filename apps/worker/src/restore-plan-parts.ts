@@ -58,21 +58,29 @@ export function answeredBusy(error: unknown): boolean {
 }
 
 /**
- * A wait for the object store that the startup budget or a stop ended, not
- * an answer: said once with what the store last answered, since the stop
- * itself names only the budget. Nothing while the worker goes on.
+ * One wait before the object store is asked again, after `retries` earlier
+ * ones. A wait that the startup budget or a stop ended, not an answer, is
+ * said once with what the store last answered, since the stop itself names
+ * only the budget; then it throws as the signal does. Nothing is said while
+ * the worker goes on.
  */
-export function storeWaitEnded(
-  logger: Pick<WorkerLogger, "error">,
+export async function storeWait(
+  options: {
+    logger: Pick<WorkerLogger, "error">;
+    sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
+  },
+  ms: number,
   signal: AbortSignal,
   caught: unknown,
-  tries: number,
-): void {
+  retries: number,
+): Promise<void> {
+  await (options.sleep ?? sleepUnlessAborted)(ms, signal);
   if (!signal.aborted) return;
-  logger.error("worker.checkpoint.store_wait_ended", {
+  options.logger.error("worker.checkpoint.store_wait_ended", {
     reason: messageOf(caught),
-    tries,
+    tries: retries + 1,
   });
+  signal.throwIfAborted();
 }
 
 export function sleepUnlessAborted(

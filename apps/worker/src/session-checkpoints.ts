@@ -89,7 +89,7 @@ import {
   distinctRefs,
   RESTORE_SPOOL_PREFIX,
   sleepUnlessAborted,
-  storeWaitEnded,
+  storeWait,
   transcriptsWith,
   versionsOf,
   workspaceIsGone,
@@ -406,12 +406,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
               revision: pointer.revision,
               manifest_ref: pointer.manifest_ref,
             });
-            await (this.#options.sleep ?? sleepUnlessAborted)(
-              retryInMs,
-              signal,
-            );
-            storeWaitEnded(this.#options.logger, signal, caught, retries + 1);
-            signal.throwIfAborted();
+            await storeWait(this.#options, retryInMs, signal, caught, retries);
             continue;
           }
           // Bytes that fail the store's checksum are as damaged as bytes that
@@ -480,9 +475,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
           retry_in_ms: retryInMs,
           execution_generation: claim.execution_generation,
         });
-        await (this.#options.sleep ?? sleepUnlessAborted)(retryInMs, signal);
-        storeWaitEnded(this.#options.logger, signal, caught, retries + 1);
-        signal.throwIfAborted();
+        await storeWait(this.#options, retryInMs, signal, caught, retries);
       }
     }
   }
