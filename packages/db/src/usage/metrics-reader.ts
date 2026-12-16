@@ -90,6 +90,7 @@ async function readRecentEgressDenials(db: Database) {
 }
 
 // A basis decides the verdict, so the denying bases pick the refused calls.
+// (The report's superRefine in contracts' worker-protocol/tool-call-audit.ts.)
 async function readRecentToolDenials(db: Database) {
   const rows = await db
     .select({

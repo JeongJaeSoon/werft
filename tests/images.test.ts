@@ -3888,8 +3888,63 @@ describe("compose layers", () => {
         ),
       )?.[1];
       const granted = (grant ?? "").split(",").map((table) => table.trim());
-      for (const table of tables) expect(granted, page).toContain(table);
+      expect(granted.sort(), page).toEqual([...new Set(tables)].sort());
     }
+  });
+
+  // Labels stop at workspace and agent: an attempt or session id would make
+  // a series per run and name who to look at, which the alert leaves to people.
+  test("no Datadog check, log metric or monitor labels by attempt or session", () => {
+    const perRun = /attempt|session/i;
+    const checks = Bun.YAML.parse(
+      read("infra/datadog/conf.d/postgres.d/conf.yaml"),
+    ) as {
+      instances: {
+        custom_queries: {
+          query: string;
+          columns: { name: string; type: string }[];
+        }[];
+      }[];
+    };
+    for (const { query, columns } of checks.instances[0]?.custom_queries ??
+      []) {
+      for (const { name, type } of columns)
+        if (type === "tag") expect(name).not.toMatch(perRun);
+      // What the check reports: the select list before the outer FROM.
+      let depth = 0;
+      let end = query.length;
+      for (let i = 0; i < query.length; i++) {
+        if (query[i] === "(") depth++;
+        else if (query[i] === ")") depth--;
+        else if (depth === 0 && /^\sFROM\b/i.test(query.slice(i))) {
+          end = i;
+          break;
+        }
+      }
+      expect(query.slice(0, end)).not.toMatch(/\b(?:attempt|session)_id\b/i);
+    }
+    const logMetrics = JSON.parse(
+      read("infra/datadog/definitions/log-metrics.json"),
+    ) as {
+      requests: {
+        data: {
+          attributes: { group_by?: { path: string; tag_name: string }[] };
+        };
+      }[];
+    };
+    for (const { data } of logMetrics.requests)
+      for (const { path, tag_name } of data.attributes.group_by ?? []) {
+        expect(path).not.toMatch(perRun);
+        expect(tag_name).not.toMatch(perRun);
+      }
+    const monitors = JSON.parse(
+      read("infra/datadog/definitions/monitors.json"),
+    ) as { requests: { query: string }[] };
+    for (const { query } of monitors.requests)
+      for (const [, braces, call] of query.matchAll(
+        /\bby\s*\{([^}]*)\}|\.by\(([^)]*)\)/g,
+      ))
+        expect(braces ?? call ?? "", query).not.toMatch(perRun);
   });
 
   // What a layer may set on a service the core defines. Everything else —

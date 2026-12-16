@@ -106,7 +106,7 @@ groups:
         for: 10m
 ```
 
-Security anomalies are reported by the three rules below: one session with more than 20 blocked destinations in 10 minutes, more than 20 tool refusals in 10 minutes, and more than five 401 or 409 answers from the egress authorizer in 10 minutes. The thresholds are starting values; fit them to your installation after the first week. The api Pods expose the authorizer metric, so turn on `api.metrics.enabled` as for the Slack metric above.
+Security anomalies are reported by the three rules below: one session with more than 20 blocked destinations in 10 minutes, more than 20 tool refusals in 10 minutes, and more than five 401 answers, or more than five 409 answers, from the egress authorizer in 10 minutes (each counted on its own). The thresholds are starting values; fit them to your installation after the first week. The api Pods expose the authorizer metric, so turn on `api.metrics.enabled` as for the Slack metric above.
 
 ```yaml
 groups:

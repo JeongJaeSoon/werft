@@ -7,6 +7,7 @@ import {
   test,
 } from "bun:test";
 import { randomBytes } from "node:crypto";
+import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import type { ConversationTurnPriorityClass } from "@werft-ai/contracts";
 import { sql } from "drizzle-orm";
@@ -890,6 +891,59 @@ describe("refusals of the last ten minutes", () => {
       { basis: "approval_denied", count: 0 },
       { basis: "approval_expired", count: 1 },
       { basis: "approval_cancelled", count: 0 },
+    ]);
+    await client.query("TRUNCATE tool_call_audits");
+  });
+
+  // The Compose Datadog overlay's postgres check runs these, not the reader.
+  const datadogQuery = async (column: string) => {
+    const checks = Bun.YAML.parse(
+      await Bun.file(
+        join(
+          import.meta.dir,
+          "../../../../infra/datadog/conf.d/postgres.d/conf.yaml",
+        ),
+      ).text(),
+    ) as {
+      instances: {
+        custom_queries: { query: string; columns: { name: string }[] }[];
+      }[];
+    };
+    const found = checks.instances
+      .flatMap(({ custom_queries }) => custom_queries)
+      .find(({ columns }) => columns.some(({ name }) => name === column));
+    if (found === undefined) throw new Error(`no query makes ${column}`);
+    return (await client.query<Record<string, unknown>>(found.query)).rows;
+  };
+
+  test("the Datadog check's blocked destinations: the window's sum, and the most one attempt recorded, not one session's", async () => {
+    const a = await session();
+    const b = await session();
+    const attemptA = await attempt(a);
+    const attemptA2 = await attempt(a);
+    const attemptB = await attempt(b);
+    for (let i = 0; i < 3; i++) await denial(a, attemptA);
+    for (let i = 0; i < 2; i++) await denial(a, attemptA2);
+    for (let i = 0; i < 4; i++) await denial(b, attemptB);
+    await denial(b, attemptB, 11);
+    expect(await datadogQuery("egress.denials_top_attempt_10m")).toEqual([
+      { denials_10m: 9, denials_top_attempt_10m: 4 },
+    ]);
+  });
+
+  test("the Datadog check's tool refusals: one row per denying basis of the window", async () => {
+    await client.query("TRUNCATE tool_call_audits");
+    await audit("not_permitted", "deny");
+    await audit("not_permitted", "deny");
+    await audit("hook_deny", "deny");
+    await audit("hook_deny", "deny", 11);
+    await audit("trusted_tool", "allow");
+    const rows = await datadogQuery("tool.denials_10m");
+    expect(
+      rows.sort((x, y) => String(x.basis).localeCompare(String(y.basis))),
+    ).toEqual([
+      { denials_10m: 1, basis: "hook_deny" },
+      { denials_10m: 2, basis: "not_permitted" },
     ]);
     await client.query("TRUNCATE tool_call_audits");
   });
