@@ -89,6 +89,7 @@ import {
   distinctRefs,
   RESTORE_SPOOL_PREFIX,
   sleepUnlessAborted,
+  storeWaitEnded,
   transcriptsWith,
   versionsOf,
   workspaceIsGone,
@@ -409,6 +410,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
               retryInMs,
               signal,
             );
+            storeWaitEnded(this.#options.logger, signal, caught, retries + 1);
             signal.throwIfAborted();
             continue;
           }
@@ -479,6 +481,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
           execution_generation: claim.execution_generation,
         });
         await (this.#options.sleep ?? sleepUnlessAborted)(retryInMs, signal);
+        storeWaitEnded(this.#options.logger, signal, caught, retries + 1);
         signal.throwIfAborted();
       }
     }

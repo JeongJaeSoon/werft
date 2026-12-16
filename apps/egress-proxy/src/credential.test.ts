@@ -3001,6 +3001,36 @@ describe("startCredentialProxy", () => {
       expect(auth.asked).toHaveLength(1);
       expect(up.seen).toEqual([]);
     });
+
+    test("an object store whose address the installation has not judged yet is a 503 to send again that names it, never a refusal", async () => {
+      const up = upstream(() => new Response("ok"));
+      const auth = authorizer(() =>
+        Response.json(
+          {
+            code: "BACKEND_UNAVAILABLE",
+            message: "The object store's address is not judged yet",
+            retryable: true,
+            details: { reason_code: "object_store_unjudged" },
+          },
+          { status: 503 },
+        ),
+      );
+      const server = proxy(auth.url, up.port, { undecidedHold: quick });
+      const response = await fetch(
+        `http://127.0.0.1:${server.port}/object-store/bucket/key`,
+        {
+          headers: {
+            authorization: `AWS4-HMAC-SHA256 Credential=${WORKER_TOKEN}/20261008/auto/s3/aws4_request, SignedHeaders=host, Signature=0`,
+          },
+        },
+      );
+      expect(response.status).toBe(503);
+      expect(response.headers.get("retry-after")).toBe("1");
+      expect(await response.text()).toContain(
+        "<Code>ServiceUnavailable</Code><Message>object_store_unjudged: the installation has not judged the object store's address yet, so the call was not sent; retry in a few seconds</Message>",
+      );
+      expect(up.seen).toEqual([]);
+    });
   });
 
   describe("an authorizer that cannot be reached or fails is an outage, not a refusal", () => {

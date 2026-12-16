@@ -1783,7 +1783,7 @@ describe("the object store route's answers", () => {
     const OWN = ["postgres", "172.20.0.2", "api"];
     const marking = (
       endpoint: string,
-      network: "public" | "private" | null,
+      network: "public" | "private" | "refused" | null,
       deny: readonly string[] | null = OWN,
     ) =>
       createEgressAuthorizer({
@@ -1845,7 +1845,7 @@ describe("the object store route's answers", () => {
       });
     });
 
-    test("a public https store is marked public_https; public plain http and an unjudged store are not marked", async () => {
+    test("a public https store is marked public_https; public plain http and a store judged as never reached are not marked", async () => {
       expect(
         await upstreamOf(
           marking("https://s3.ap-northeast-1.amazonaws.com", "public"),
@@ -1854,7 +1854,8 @@ describe("the object store route's answers", () => {
       ).toMatchObject({ allow: "public_https", deny: OWN });
       for (const [endpoint, network] of [
         ["http://storage.example.com", "public"],
-        ["http://seaweedfs:8333", null],
+        ["http://seaweedfs:8333", "refused"],
+        ["https://s3.ap-northeast-1.amazonaws.com", "refused"],
       ] as const) {
         expect([
           endpoint,
@@ -1871,18 +1872,42 @@ describe("the object store route's answers", () => {
       }
     });
 
-    test("a proxy that does not keep to the marks on every route is sent none", async () => {
-      expect(
-        await upstreamOf(
-          marking("http://seaweedfs:8333", "private"),
-          "registered-upstream,registered-private-upstream,registered-public-deny",
-        ),
-      ).toEqual({
-        url: "http://seaweedfs:8333",
-        allow: undefined,
-        deny: undefined,
-        recheck: undefined,
-      });
+    // No mark to refuse yet: the proxy is told to ask again, not handed a
+    // grant it would refuse for good.
+    test("a store with no judgment yet is 503, never a grant without a mark, and the proxy may ask again", async () => {
+      for (const endpoint of [
+        "http://seaweedfs:8333",
+        "https://s3.ap-northeast-1.amazonaws.com",
+      ]) {
+        expect(await upstreamOf(marking(endpoint, null), ROUTES)).toMatchObject(
+          {
+            status: 503,
+            body: {
+              error: {
+                code: "BACKEND_UNAVAILABLE",
+                retryable: true,
+                details: { reason_code: "object_store_unjudged" },
+              },
+            },
+          },
+        );
+      }
+    });
+
+    test("a proxy that does not keep to the marks on every route is sent none, judged or not", async () => {
+      for (const network of ["private", null] as const) {
+        expect(
+          await upstreamOf(
+            marking("http://seaweedfs:8333", network),
+            "registered-upstream,registered-private-upstream,registered-public-deny",
+          ),
+        ).toEqual({
+          url: "http://seaweedfs:8333",
+          allow: undefined,
+          deny: undefined,
+          recheck: undefined,
+        });
+      }
     });
 
     test("own hosts it cannot tell are 503, never a grant without them, and the proxy may ask again", async () => {

@@ -28,14 +28,18 @@ import {
   judgedOnBeat,
   objectStoreOnBeat,
   privateConnectionOutbound,
+  UNJUDGED_BEAT_MS,
 } from "./connection-network.ts";
 
 describe("judgedOnBeat", () => {
-  test("holds the last judgment, and none after one that names no network or fails", async () => {
+  test("holds the last judgment: refused for addresses never reached, and none after one that could not tell or failed", async () => {
     const answers: Array<() => Promise<unknown>> = [
       async () => ({ network: "public" }),
       async () => ({ problem: "unreachable" }),
       async () => ({ network: "private" }),
+      async () => ({ problem: "address_not_allowed" }),
+      async () => ({ problem: "installation_hosts_unavailable" }),
+      async () => ({ problem: "installation_hosts_pending" }),
       async () => {
         throw new Error("lookup failed");
       },
@@ -46,11 +50,20 @@ describe("judgedOnBeat", () => {
       return (await (answers.shift() as () => Promise<never>)()) as never;
     });
     const seen = [at.network()];
-    for (let beat = 0; beat < 4; beat += 1) {
+    for (let beat = 0; beat < 7; beat += 1) {
       await at.judge();
       seen.push(at.network());
     }
-    expect(seen).toEqual([null, "public", null, "private", null]);
+    expect(seen).toEqual([
+      null,
+      "public",
+      null,
+      "private",
+      "refused",
+      null,
+      null,
+      null,
+    ]);
     expect(new Set(asked)).toEqual(new Set(["http://seaweedfs:8333"]));
   });
 });
@@ -888,6 +901,70 @@ describe("objectStoreOnBeat", () => {
     expect(asked.length).toBeGreaterThan(1);
     for (const options of asked)
       expect(options).toEqual({ except: "10.0.0.9:8333" });
+  });
+
+  test("a store not judged is judged again every 5 s, a judged one every 30 s, and never two judgments at once", async () => {
+    let now = 0;
+    let period = 0;
+    let beat: () => void = () => {};
+    // The installation's hosts: untold (no judgment of a private store),
+    // told, or an ask that hangs until it is let go.
+    let hosts: readonly string[] | null | Promise<readonly string[]> = null;
+    const judgedAt = new Set<number>();
+    const at = objectStoreOnBeat(
+      "10.0.0.9:8333",
+      undefined,
+      async () => {
+        judgedAt.add(now);
+        return hosts;
+      },
+      {
+        now: () => now,
+        every: (ms, run) => {
+          period = ms;
+          beat = run;
+        },
+      },
+    );
+    const tick = async (ms: number) => {
+      now += ms;
+      beat();
+      await Bun.sleep(1);
+    };
+    await Bun.sleep(1);
+    expect(period).toBe(UNJUDGED_BEAT_MS);
+    expect(period).toBe(5_000);
+    expect([at.network(), [...judgedAt]]).toEqual([null, [0]]);
+    // Not judged: again on the next 5 s beat, and the one after.
+    await tick(5_000);
+    expect([at.network(), [...judgedAt]]).toEqual([null, [0, 5_000]]);
+    hosts = [];
+    await tick(5_000);
+    expect([at.network(), [...judgedAt]]).toEqual([
+      "private",
+      [0, 5_000, 10_000],
+    ]);
+    // Judged: the beats in between ask nothing until 30 s have passed.
+    for (let beats = 0; beats < 5; beats += 1) await tick(5_000);
+    expect([...judgedAt]).toEqual([0, 5_000, 10_000]);
+    hosts = null;
+    await tick(5_000);
+    expect([at.network(), [...judgedAt]]).toEqual([
+      null,
+      [0, 5_000, 10_000, 40_000],
+    ]);
+    // A judgment still in flight is not joined by another.
+    let release: (hosts: readonly string[]) => void = () => {};
+    hosts = new Promise((resolve) => {
+      release = resolve;
+    });
+    await tick(5_000);
+    await tick(5_000);
+    await tick(5_000);
+    expect([...judgedAt]).toEqual([0, 5_000, 10_000, 40_000, 45_000]);
+    release([]);
+    await Bun.sleep(1);
+    expect(at.network()).toBe("private");
   });
 });
 

@@ -6,6 +6,8 @@ import type {
   TranscriptRevision,
   WorkspaceArtifact,
 } from "@werft-ai/runtime-core";
+import type { WorkerLogger } from "./console-logger.ts";
+import { messageOf } from "./message-of.ts";
 
 /** The version of each object a restore plan pins, by key. */
 export function versionsOf(plan: RestorePlanWire): Map<string, string> {
@@ -53,6 +55,24 @@ export function answeredBusy(error: unknown): boolean {
     (error as { $metadata?: { httpStatusCode?: unknown } } | null)?.$metadata
       ?.httpStatusCode === 503
   );
+}
+
+/**
+ * A wait for the object store that the startup budget or a stop ended, not
+ * an answer: said once with what the store last answered, since the stop
+ * itself names only the budget. Nothing while the worker goes on.
+ */
+export function storeWaitEnded(
+  logger: Pick<WorkerLogger, "error">,
+  signal: AbortSignal,
+  caught: unknown,
+  tries: number,
+): void {
+  if (!signal.aborted) return;
+  logger.error("worker.checkpoint.store_wait_ended", {
+    reason: messageOf(caught),
+    tries,
+  });
 }
 
 export function sleepUnlessAborted(

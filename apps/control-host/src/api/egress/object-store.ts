@@ -35,22 +35,34 @@ export async function authorizeObjectStore(
   };
 }
 
+/** Said while the object store's host has no judgment; the proxy words it. */
+export const OBJECT_STORE_UNJUDGED = "object_store_unjudged";
+
 /**
  * The object store's host as last judged, with the installation's own hosts
  * but itself to deny: the proxy holds it to that one host:port by the rules
  * of its network and judges its addresses again as it connects, so a stale
- * judgment refuses, never opens. Nothing while there is no judgment, or one
- * that is neither (some addresses private, some public), and for public plain
- * http: the proxy, which keeps no list, then refuses the grant.
+ * judgment refuses, never opens. Nothing for a host judged as never reached
+ * (the installation's own, some addresses private and some public), and for
+ * public plain http: the proxy, which keeps no list, then refuses the grant.
+ * With no judgment yet, or one that could not tell, there is no grant to
+ * refuse: the proxy is told to ask again, as the judgment comes on a beat.
  */
 async function objectStoreMark(
   deps: Pick<EgressAuthorizerDeps, "objectStoreAt">,
   url: string,
 ): Promise<{ allow: "public_https" | "private"; deny: string[] } | object> {
-  const network = deps.objectStoreAt?.network() ?? null;
+  if (deps.objectStoreAt === undefined) return {};
+  const network = deps.objectStoreAt.network();
+  if (network === null) {
+    throw unanswerable(
+      "The object store's address is not judged yet, so the object store is not reached; try again",
+      OBJECT_STORE_UNJUDGED,
+      true,
+    );
+  }
   if (
-    deps.objectStoreAt === undefined ||
-    network === null ||
+    network === "refused" ||
     (network === "public" && URL.parse(url)?.protocol !== "https:")
   ) {
     return {};

@@ -104,25 +104,43 @@ export function connectionNetworkCheck(
 }
 
 /**
+ * What a judgment on a beat holds: the host's network, `refused` when its
+ * addresses may never be reached (one of the installation's own, public and
+ * private mixed), and null before a judgment and while the last one could
+ * not tell (the installation's hosts untold, a name that did not resolve).
+ */
+export type JudgedNetwork = "public" | "private" | "refused" | null;
+
+/**
  * A wired host's network judged on a beat rather than on every grant (the
  * object store's, asked for on every checkpoint request): what the last
- * judgment said, null before one and while the last one could not tell. Its
- * grants are held by the proxy to that network's rules as it connects, so a
- * judgment gone stale refuses rather than opens.
+ * judgment said. Its grants are held by the proxy to that network's rules
+ * as it connects, so a judgment gone stale refuses rather than opens.
  */
 export function judgedOnBeat(
   endpoint: string,
   judge: (endpoint: string) => Promise<EndpointNetwork>,
-): { network: () => "public" | "private" | null; judge: () => Promise<void> } {
-  let network: "public" | "private" | null = null;
+): { network: () => JudgedNetwork; judge: () => Promise<void> } {
+  let network: JudgedNetwork = null;
   return {
     network: () => network,
     judge: async () => {
       const judged = await judge(endpoint).catch(() => null);
-      network = judged !== null && "network" in judged ? judged.network : null;
+      if (judged === null) network = null;
+      else if ("network" in judged) network = judged.network;
+      else
+        network = judged.problem === "address_not_allowed" ? "refused" : null;
     },
   };
 }
+
+/** How often the object store's host is judged again once it is judged. */
+const JUDGED_BEAT_MS = 30_000;
+/**
+ * And while it is not: its grants answer "ask again" until it is, so the
+ * wait after the installation's hosts can be told again is this long.
+ */
+export const UNJUDGED_BEAT_MS = 5_000;
 
 /**
  * The object store's own grant: its host judged on a beat, and left off the
@@ -135,8 +153,12 @@ export function objectStoreOnBeat(
     watch?: InstallationHostsWatch,
     options?: InstallationHostsExcept,
   ) => Promise<readonly string[] | null>,
+  clock: { now: () => number; every: (ms: number, run: () => void) => void } = {
+    now: () => performance.now(),
+    every: (ms, run) => void setInterval(run, ms).unref(),
+  },
 ): {
-  network: () => "public" | "private" | null;
+  network: () => JudgedNetwork;
   deny: () => Promise<readonly string[] | null>;
 } {
   const deny = (watch?: InstallationHostsWatch) => ask(watch, { except });
@@ -144,8 +166,22 @@ export function objectStoreOnBeat(
     endpoint ?? `https://${except}`,
     connectionNetworkCheck(deny),
   );
-  void at.judge();
-  setInterval(() => void at.judge(), 30_000).unref();
+  let last = clock.now();
+  let judging = false;
+  const judge = () => {
+    judging = true;
+    last = clock.now();
+    void at.judge().finally(() => {
+      judging = false;
+    });
+  };
+  judge();
+  clock.every(UNJUDGED_BEAT_MS, () => {
+    // One at a time: a slow lookup's answer must not land after a later one's.
+    if (judging) return;
+    const due = at.network() === null ? UNJUDGED_BEAT_MS : JUDGED_BEAT_MS;
+    if (clock.now() - last >= due) judge();
+  });
   return { network: at.network, deny: () => deny() };
 }
 
