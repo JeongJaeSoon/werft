@@ -1,6 +1,6 @@
 {
-  "id": "b8ba16c5-09c0-475d-bc6d-2a8a2f0cd05e",
-  "prevId": "7595392f-2336-4fa7-96a6-116f7a7f2781",
+  "id": "1d529c85-2e8d-45a5-abf1-123c1979a381",
+  "prevId": "b8ba16c5-09c0-475d-bc6d-2a8a2f0cd05e",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2608,6 +2608,41 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "web_session_max_days": {
+          "name": "web_session_max_days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "default": 90
+        },
+        "personal_key_max_days": {
+          "name": "personal_key_max_days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "default": 365
+        },
+        "agent_key_max_days": {
+          "name": "agent_key_max_days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "default": 365
+        },
+        "operator_key_max_days": {
+          "name": "operator_key_max_days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "default": 365
+        },
+        "org_admin_key_max_days": {
+          "name": "org_admin_key_max_days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 90
         }
       },
       "indexes": {},
@@ -2629,6 +2664,10 @@
         "login_settings_single_row_check": {
           "name": "login_settings_single_row_check",
           "value": "\"login_settings\".\"id\""
+        },
+        "login_settings_lifetime_days_check": {
+          "name": "login_settings_lifetime_days_check",
+          "value": "\"login_settings\".\"web_session_max_days\" BETWEEN 1 AND 365 AND \"login_settings\".\"personal_key_max_days\" BETWEEN 1 AND 365 AND \"login_settings\".\"agent_key_max_days\" BETWEEN 1 AND 365 AND \"login_settings\".\"operator_key_max_days\" BETWEEN 1 AND 365 AND \"login_settings\".\"org_admin_key_max_days\" BETWEEN 1 AND 365"
         },
         "login_settings_password_login_check": {
           "name": "login_settings_password_login_check",
