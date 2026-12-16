@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { componentHostNames } from "../../apps/control-host/src/api/installation/installation-hosts.ts";
 import { judgeHealth } from "../../apps/control-host/src/pass-loop/health.ts";
 import type { PassStatus } from "../../apps/control-host/src/pass-loop/loop.ts";
 import { UNHEALTHY } from "./harness.ts";
@@ -45,5 +48,40 @@ describe("the gate's UNHEALTHY pattern", () => {
     ]) {
       expect(judgeHealth(status, now, 60_000).reason).not.toMatch(UNHEALTHY);
     }
+  });
+});
+
+// The API tells the installation's own hosts only once every component it
+// is given answers. On the CI runner Docker's DNS gives no answer for a
+// service that never ran, so a gate that leaves one out keeps and grants
+// nothing private, and every session is refused its clone.
+describe("the gate's stack", () => {
+  const read = (path: string) =>
+    readFileSync(join(import.meta.dir, "../..", path), "utf8");
+
+  test("starts every component the API waits on", () => {
+    const [, hosts] =
+      /^\s+INSTALLATION_COMPONENT_HOSTS: (\S+)$/m.exec(
+        read("infra/compose.core.yml"),
+      ) ?? [];
+    const always = (
+      componentHostNames({ INSTALLATION_COMPONENT_HOSTS: hosts }) ?? []
+    ).filter((name) => !name.endsWith("?"));
+    expect(always).toContain("maintenance");
+    const started = [
+      ...read("scripts/d2-gate/run.sh").matchAll(/^dc up -d --wait ([^>]+)>/gm),
+    ].flatMap(([, services]) => (services ?? "").trim().split(/\s+/));
+    expect(always.filter((name) => !started.includes(name))).toEqual([]);
+  });
+
+  test("waits for the API to keep its connection and repository as private", () => {
+    const script = read("scripts/d2-gate/run.sh");
+    const kept = script.indexOf("on the private allowlist kept as private");
+    expect(kept).toBeGreaterThan(script.indexOf("dc up -d --wait scheduler"));
+    expect(kept).toBeLessThan(script.indexOf('echo "== gate"'));
+    // The words run.sh waits for are the API's own.
+    expect(
+      read("apps/control-host/src/api/installation/connection-network.ts"),
+    ).toContain("on the private allowlist kept as private");
   });
 });
