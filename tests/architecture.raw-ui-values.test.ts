@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import * as ts from "typescript";
 import { rawUiValuesAllowlist } from "./raw-ui-values-allowlist.ts";
@@ -153,13 +153,16 @@ function styleValue(
     read.add(value);
     return rawIn(value.text);
   }
-  if (ts.isTemplateExpression(value))
+  if (ts.isTemplateExpression(value)) {
+    read.add(value.head);
+    for (const span of value.templateSpans) read.add(span.literal);
     return rawIn(
       [
         value.head.text,
         ...value.templateSpans.map((span) => span.literal.text),
       ].join(" "),
     );
+  }
   return [];
 }
 
@@ -187,7 +190,9 @@ const isHref = (node: ts.Node) =>
  * or em number or a colour; that takes in breakpoints (`@[720px]:`) and a
  * screen setting a kit variable (`[--werft-row-padding-x:0px]`). A
  * `style={{…}}` property counts once when its value is a literal length or
- * colour, and so does any other string that is one colour.
+ * colour, and so does any other string that is one colour. Any other string
+ * or template piece with a length outside brackets (`height="17rem"`)
+ * counts once.
  */
 export function rawUiValues(
   file: string,
@@ -233,17 +238,52 @@ export function rawUiValues(
         wholeColor.test(node.text)
       )
         add(["raw-color"]);
+      let plainLength = false;
       for (const word of node.text.split(/\s+/)) {
         const bracketed = [...word.matchAll(/\[([^\]]*)\]/g)]
           .map((match) => match[1])
           .join(" ");
         if (bracketed) add(rawIn(bracketed));
+        if (lengthLiteral.test(word.replace(/\[[^\]]*\]/g, " ")))
+          plainLength = true;
       }
+      if (plainLength && !styleStrings.has(node)) add(["raw-length"]);
     }
     ts.forEachChild(node, visit);
   };
   visit(source);
   return counts;
+}
+
+/**
+ * A stylesheet's raw values: each declaration and each at-rule prelude
+ * (`@media (min-width: 48rem)`) counts once per rule. Selectors are not
+ * values, so `#feed {` is not a colour.
+ */
+export function rawCssValues(text: string): Partial<Record<RawUiRule, number>> {
+  const counts: Partial<Record<RawUiRule, number>> = {};
+  const css = text.replace(/\/\*[\s\S]*?\*\//g, " ");
+  for (const [, segment, end] of css.matchAll(/([^{};]*)([{};])/g)) {
+    const trimmed = segment.trim();
+    if (end === "{" && !trimmed.startsWith("@")) continue;
+    for (const rule of rawIn(trimmed)) counts[rule] = (counts[rule] ?? 0) + 1;
+  }
+  return counts;
+}
+
+async function cssFiles(directory: string): Promise<string[]> {
+  const entries = await readdir(directory, {
+    recursive: true,
+    withFileTypes: true,
+  });
+  return entries
+    .filter(
+      (entry) =>
+        entry.isFile() &&
+        entry.name.endsWith(".css") &&
+        !entry.parentPath.includes(join(directory, "node_modules")),
+    )
+    .map((entry) => join(entry.parentPath, entry.name));
 }
 
 /** Every scanned file's raw values, keyed by its path from the repository. */
@@ -254,14 +294,18 @@ export async function rawUiValuesIn(
   const counts: RawUiCounts = {};
   let scanned = 0;
   for (const directory of directories) {
-    for (const file of await typescriptFiles(
-      join(repository, directory),
-      () => true,
-    )) {
+    const absolute = join(repository, directory);
+    for (const file of [
+      ...(await typescriptFiles(absolute, () => true)),
+      ...(await cssFiles(absolute)),
+    ]) {
       const name = relative(repository, file).split(sep).join("/");
       if (!isRawUiScanned(name)) continue;
       scanned++;
-      const found = rawUiValues(name, await readFile(file, "utf8"));
+      const text = await readFile(file, "utf8");
+      const found = name.endsWith(".css")
+        ? rawCssValues(text)
+        : rawUiValues(name, text);
       if (Object.keys(found).length > 0) counts[name] = found;
     }
   }
@@ -346,6 +390,64 @@ describe("raw UI values in screens and domain parts", () => {
         `const a = "PR #1234 merged";\nconst b = "has-[#add-form]:block";\nconst c = "#anchor";\nconst d = "#12345";\nexport const A = () => <a href="#feed">Feed</a>;`,
       ),
     ).toEqual({});
+  });
+
+  test("a length in any other string counts once per string or template piece", () => {
+    expect(
+      count(
+        [
+          `export const A = () => <Skeleton height="17rem" />;`,
+          `const columns = "112px minmax(0,1fr) 80px";`,
+          `const bottom = \`calc(1.5rem + \${lift}px)\`;`,
+          `const b = "w-[260px] p-4";`,
+        ].join("\n"),
+      ),
+    ).toEqual({ "raw-length": 4 });
+    expect(
+      count(
+        `const a = "17s";\nconst b = "v1.2.3";\nconst c = "1fr 50% 60ch 10vh";\nconst d = \`\${n}px\`;`,
+      ),
+    ).toEqual({});
+  });
+
+  test("a stylesheet counts each declaration and at-rule prelude, not selectors or comments", () => {
+    expect(
+      rawCssValues(
+        [
+          "/* a 4px note, #fff */",
+          ".a { width: 12px; color: #fff; margin: 0 var(--werft-space-2); }",
+          "#feed { gap: var(--werft-space-1); }",
+          "@media (min-width: 48rem) { .a { padding: 1rem 2rem; } }",
+        ].join("\n"),
+      ),
+    ).toEqual({ "raw-length": 3, "raw-color": 1 });
+  });
+
+  test("one value more than the list in a plain string or styles.css fails the ratchet", async () => {
+    const one = async (name: string, extra: string) => {
+      const text = (await readFile(join(root, name), "utf8")) + extra;
+      const found = name.endsWith(".css")
+        ? rawCssValues(text)
+        : rawUiValues(name, text);
+      const listed = rawUiValuesAllowlist[name]?.["raw-length"] ?? 0;
+      return {
+        listed,
+        problems: rawUiRatchet(
+          { [name]: found },
+          { [name]: rawUiValuesAllowlist[name] ?? {} },
+        ),
+      };
+    };
+    for (const [name, extra] of [
+      ["apps/web/src/routes/home.tsx", `\nconst extra = "17rem";\n`],
+      ["apps/web/src/styles.css", "\n.extra { width: 3px; }\n"],
+    ] as const) {
+      const { listed, problems } = await one(name, extra);
+      expect(listed).toBeGreaterThan(0);
+      expect(problems).toEqual([
+        `${name} raw-length: ${listed + 1} found, ${listed} allowed. ${rawUiRules["raw-length"]}`,
+      ]);
+    }
   });
 
   test("a string literal type is scanned like any string", () => {
