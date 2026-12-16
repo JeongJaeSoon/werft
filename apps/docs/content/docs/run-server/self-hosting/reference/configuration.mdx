@@ -249,7 +249,8 @@ Helm chart([Kubernetes 설치](/run-server/self-hosting/kubernetes))가 values�
 
 | 키 | 읽는 구성요소 | 비고 |
 | --- | --- | --- |
-| `DATABASE_URL` | api, scheduler, reconciler, slack, migrate, GC, metrics, upgrade-check, archive | 필수 |
+| `DATABASE_URL` | migrate, upgrade-check | 필수. 표의 주인 role |
+| `APP_DATABASE_URL` | api, scheduler, reconciler, slack, GC, metrics, archive, purge, cut-turn hook(각자의 `DATABASE_URL`로), migrate(비밀번호) | 필수. role `werft_app`([DB 레퍼런스](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)) |
 | `EGRESS_AUTHORIZER_TOKEN` | api, egress-proxy | 최소 `32`자 동일 비밀 |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | api, checkpoint GC, session archive | `secrets.objectStoreKeys: true`일 때만(`false`면 IRSA) |
 | `PLATFORM_SECRET_KEY` / `PLATFORM_SECRET_KEY_FILE` | api, slack | 필수 `64`자 hex master key(둘 다 있으면 일치 필수) |

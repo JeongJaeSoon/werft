@@ -232,6 +232,7 @@ export function againstIndexList(
 const SEEN = [
   "ANTHROPIC_AUTH_TOKEN",
   "ANTHROPIC_BASE_URL",
+  "APP_DATABASE_URL",
   "AUTH_MODE",
   "AWS_ACCESS_KEY_ID",
   "AWS_ENDPOINT_URL",

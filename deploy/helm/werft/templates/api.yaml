@@ -63,7 +63,7 @@ spec:
             - name: METRICS_PORT
               value: {{ .Values.api.metrics.port | quote }}
             {{- end }}
-            {{- include "ap.secretEnv" (dict "root" . "key" "DATABASE_URL") | nindent 12 }}
+            {{- include "ap.appDatabaseEnv" . | nindent 12 }}
             {{- include "ap.secretEnv" (dict "root" . "key" "EGRESS_AUTHORIZER_TOKEN") | nindent 12 }}
             - name: PLATFORM_SECRET_KEY
               valueFrom:
