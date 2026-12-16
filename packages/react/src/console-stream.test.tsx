@@ -8,11 +8,7 @@ import {
   createApiClient,
 } from "@werft-ai/client";
 import type { ConsoleSessionChange } from "@werft-ai/contracts";
-import {
-  queryKeysOf,
-  queryScopeFilter,
-  withQueryScope,
-} from "@werft-ai/core";
+import { queryKeysOf, queryScopeFilter, withQueryScope } from "@werft-ai/core";
 import { setupDom } from "@werft-ai/ui/test-support/dom";
 import type { ReactNode } from "react";
 import {

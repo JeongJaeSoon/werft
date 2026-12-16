@@ -1158,6 +1158,11 @@ export function answerListKeys(client: ApiClient, sessionId: string) {
   } as const;
 }
 
+/** Where the console keeps its last frame about each session. */
+export function consoleFramesKey(client: ApiClient) {
+  return queryKeysOf(client).consoleFrames;
+}
+
 /** Where the console keeps its last frame about a session. */
 export function consoleFrameKey(client: ApiClient, sessionId: string) {
   return queryKeysOf(client).consoleFrame(sessionId);

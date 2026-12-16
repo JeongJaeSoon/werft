@@ -9,8 +9,8 @@ import type { ConsoleSessionChange } from "@werft-ai/contracts";
 import {
   answerablePendingRequestsQuery,
   consoleFrameKey,
+  consoleFramesKey,
   pendingRequestsQuery,
-  queryKeysOf,
   sessionListStatusOf,
   sessionListsFilter,
   sessionQuery,
@@ -118,7 +118,7 @@ export function applyConsoleChanges(
   // Nothing observes a frame, and a later frame's write does not restart the
   // cache's drop timer from the first, so a frame would vanish while an
   // answer still reads it. Dropping the scope drops them.
-  queryClient.setQueryDefaults(queryKeysOf(client).consoleFrames, {
+  queryClient.setQueryDefaults(consoleFramesKey(client), {
     gcTime: Infinity,
   });
   for (const change of changes) {

@@ -22,6 +22,7 @@ export {
   apiKeysQuery,
   connectionsQuery,
   consoleFrameKey,
+  consoleFramesKey,
   firstMembersQuery,
   invitesQuery,
   linkedAccountsQuery,
