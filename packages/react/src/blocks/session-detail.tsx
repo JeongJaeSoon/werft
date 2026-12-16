@@ -900,6 +900,7 @@ const RELEASE_UNAPPLIED: Record<ReleaseUnappliedReason, ModuleMessageKey> = {
   credential_unbound: "session.release.unapplied.credentialUnbound",
   caller_limited: "session.release.unapplied.callerLimited",
   spec_unverified: "session.release.unapplied.specUnverified",
+  skills_unresolved: "session.release.unapplied.skillsUnresolved",
 };
 
 /**
@@ -924,11 +925,15 @@ function AgentRelease({
   if (name === null) return null;
   const reason = agent.release_unapplied_reason;
   // A reason a newer server sends that this build does not know reads as
-  // the plain "not active".
-  const notActive =
+  // the plain "not active". A known one shows on the active release too:
+  // there it is the release's skills the session could not take.
+  const known =
     reason != null && Object.hasOwn(RELEASE_UNAPPLIED, reason)
       ? RELEASE_UNAPPLIED[reason]
-      : "session.release.notActive";
+      : null;
+  const notActive =
+    known ??
+    (agent.release_is_active === false ? "session.release.notActive" : null);
   return (
     <Text
       as="span"
@@ -946,7 +951,7 @@ function AgentRelease({
       <Text as="span" variant="meta" className={MUTED} mono>
         {name}
       </Text>
-      {agent.release_is_active === false ? (
+      {notActive !== null ? (
         <>
           {" "}
           <Text as="span" variant="meta" className={MUTED} aria-hidden="true">

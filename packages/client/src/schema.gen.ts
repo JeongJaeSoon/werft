@@ -8078,7 +8078,7 @@ export interface components {
              */
             title_deleted_at: string | null;
             /**
-             * @description The agent the session was created for and the release it is pinned to: `release_version_no` is the card version that release runs, `release_label` the release's label (the Asia/Seoul second it was made, as `2026-10-30_14:30:28`, with `-2`, `-3`, … for a later release of the agent in the same second), `release_is_active` whether that release is the agent's active release when read (false while it has none; a session not started as a preview is pinned to the active release at its next turn), `release_unapplied_reason` why the session's last turn boundary could not pin it to the active release, so it keeps the release it holds (null when nothing held it back), `archived` whether the agent is archived when read (an archived agent runs no new session; its past sessions keep their agent). `name` is the agent's name now, not when the session started. Null for a session created without `agent_release_id`.
+             * @description The agent the session was created for and the release it is pinned to: `release_version_no` is the card version that release runs, `release_label` the release's label (the Asia/Seoul second it was made, as `2026-10-30_14:30:28`, with `-2`, `-3`, … for a later release of the agent in the same second), `release_is_active` whether that release is the agent's active release when read (false while it has none; a session not started as a preview is pinned to the active release at its next turn), `release_unapplied_reason` why the session's last turn boundary could not pin it to the active release and its skills, so it keeps the release and skills it holds (null when nothing held it back; `skills_unresolved` may come while `release_is_active` is true), `archived` whether the agent is archived when read (an archived agent runs no new session; its past sessions keep their agent). `name` is the agent's name now, not when the session started. Null for a session created without `agent_release_id`.
              * @default null
              */
             agent: {
@@ -8091,7 +8091,7 @@ export interface components {
                 /** @default null */
                 release_is_active: boolean | null;
                 /** @default null */
-                release_unapplied_reason: ("engine_changed" | "connection_missing" | "model_removed" | "runtime_unshipped" | "credential_unbound" | "caller_limited" | "spec_unverified") | null;
+                release_unapplied_reason: ("engine_changed" | "connection_missing" | "model_removed" | "runtime_unshipped" | "credential_unbound" | "caller_limited" | "spec_unverified" | "skills_unresolved") | null;
                 /** @default null */
                 archived: boolean | null;
             } | null;
@@ -8229,7 +8229,7 @@ export interface components {
              */
             title_deleted_at: string | null;
             /**
-             * @description The agent the session was created for and the release it is pinned to: `release_version_no` is the card version that release runs, `release_label` the release's label (the Asia/Seoul second it was made, as `2026-10-30_14:30:28`, with `-2`, `-3`, … for a later release of the agent in the same second), `release_is_active` whether that release is the agent's active release when read (false while it has none; a session not started as a preview is pinned to the active release at its next turn), `release_unapplied_reason` why the session's last turn boundary could not pin it to the active release, so it keeps the release it holds (null when nothing held it back), `archived` whether the agent is archived when read (an archived agent runs no new session; its past sessions keep their agent). `name` is the agent's name now, not when the session started. Null for a session created without `agent_release_id`.
+             * @description The agent the session was created for and the release it is pinned to: `release_version_no` is the card version that release runs, `release_label` the release's label (the Asia/Seoul second it was made, as `2026-10-30_14:30:28`, with `-2`, `-3`, … for a later release of the agent in the same second), `release_is_active` whether that release is the agent's active release when read (false while it has none; a session not started as a preview is pinned to the active release at its next turn), `release_unapplied_reason` why the session's last turn boundary could not pin it to the active release and its skills, so it keeps the release and skills it holds (null when nothing held it back; `skills_unresolved` may come while `release_is_active` is true), `archived` whether the agent is archived when read (an archived agent runs no new session; its past sessions keep their agent). `name` is the agent's name now, not when the session started. Null for a session created without `agent_release_id`.
              * @default null
              */
             agent: {
@@ -8242,7 +8242,7 @@ export interface components {
                 /** @default null */
                 release_is_active: boolean | null;
                 /** @default null */
-                release_unapplied_reason: ("engine_changed" | "connection_missing" | "model_removed" | "runtime_unshipped" | "credential_unbound" | "caller_limited" | "spec_unverified") | null;
+                release_unapplied_reason: ("engine_changed" | "connection_missing" | "model_removed" | "runtime_unshipped" | "credential_unbound" | "caller_limited" | "spec_unverified" | "skills_unresolved") | null;
                 /** @default null */
                 archived: boolean | null;
             } | null;

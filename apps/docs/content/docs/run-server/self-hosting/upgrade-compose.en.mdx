@@ -202,6 +202,14 @@ From this release the default of the Execution setting "Idle worker" (`worker_id
 - **To keep 30 minutes, save 1800 in the console under Settings > Workspace > Execution settings, "Idle worker".** `worker_idle_sec.saved` in `GET /v1/installation-config` shows whether a value is saved.
 - After a rollback, newly started workers use 1800 seconds again. Nothing else to do.
 
+<a id="이미-시작한-세션도-다음-턴부터-스킬-지정을-따르는-릴리스" />
+#### Release in which started sessions follow skill attachments from their next turn
+
+From this release a session already started also settles its skill list again from the current skill attachments when a turn starts. When you change an attachment, approve a new version, or turn a skill off, it takes the changed list from its next turn ([Skills in a session](/agents/skills#skills-in-a-session)). There is no migration.
+
+- **Upgrade the web before the api, or together with it.** When no new list can be settled and a session keeps running on its previous list, the api sends the new value `skills_unresolved` in `agent.release_unapplied_reason` of the session response. An earlier web does not know the value and shows no reason on the session screen.
+- Nothing to remove on rollback. After a rollback a session keeps the skill list it has to the end.
+
 <a id="v0614로-올릴-때" />
 ### Upgrading to `v0.6.14`
 

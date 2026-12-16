@@ -248,6 +248,8 @@ export const sessionsKo = {
     "새 설정을 적용하지 못함: 기다리는 메시지를 보낸 사람이 새 설정을 쓸 수 없게 제한됨",
   "session.release.unapplied.specUnverified":
     "새 설정을 적용하지 못함: 설정을 확인하지 못함",
+  "session.release.unapplied.skillsUnresolved":
+    "새 설정을 적용하지 못함: 스킬을 실을 수 없음",
   "session.controls.title": "세션 조작",
   "session.tabs.chat": "대화",
   "session.tabs.outputs": "성과물",
@@ -729,6 +731,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "New settings not applied: whoever sent a waiting message may not use them",
   "session.release.unapplied.specUnverified":
     "New settings not applied: they could not be verified",
+  "session.release.unapplied.skillsUnresolved":
+    "New settings not applied: their skills cannot be loaded",
   "session.controls.title": "Session controls",
   "session.tabs.chat": "Conversation",
   "session.tabs.outputs": "Outputs",
@@ -1207,6 +1211,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "新しい設定は未適用: 待機中のメッセージの送信者が新しい設定を使えないよう制限されている",
   "session.release.unapplied.specUnverified":
     "新しい設定は未適用: 設定を確認できなかった",
+  "session.release.unapplied.skillsUnresolved":
+    "新しい設定は未適用: スキルを読み込めない",
   "session.controls.title": "セッション操作",
   "session.tabs.chat": "会話",
   "session.tabs.outputs": "成果物",

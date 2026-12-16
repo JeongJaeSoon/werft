@@ -277,6 +277,7 @@ import { AuthAttemptKeys } from "./auth-attempts.ts";
 import {
   installedEngines,
   installedRuntimeKinds,
+  installedRuntimes,
   installedRuntimeVersions,
   launchableKindsFromEnv,
   loadSecretKey,
@@ -1938,6 +1939,7 @@ void notifier.start();
 const workers = createWorkerGateway({
   work: createPostgresWorkerUnitOfWork(db, { logger, beats }),
   engines: installedEngines,
+  skillCalling: (kind) => installedRuntimes.skillCalling(kind),
   wakeup: notifier,
   telemetry: createTelemetryPolicy(tracingSettings, installationConfig),
   authorization,
