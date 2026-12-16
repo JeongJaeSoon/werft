@@ -21,6 +21,7 @@ import type {
 import type {
   FenceRejection,
   WorkerFence,
+  WorkerTokenHash,
 } from "../../workers/ports/worker-unit-of-work.ts";
 import type { ApprovalPlace, RequestPlace } from "./session-share-store.ts";
 
@@ -393,6 +394,13 @@ export interface WorkerPendingStore {
   // Read without a lock: whether pendingControlAtomic would hand anything
   // over or refuse the fence. True sends the poll to the fenced read.
   pendingControlDue(input: PendingControlInput): Promise<boolean>;
+  // One read for a poll that reports nothing: true only when the bearer
+  // token is a live gateway token of the fence's own attempt, nothing is
+  // due, and no repository attachment waits. False sends the poll the whole
+  // way, which judges the token and the fence as it always did.
+  pendingControlQuiet(
+    input: PendingControlInput & { tokenHash: WorkerTokenHash },
+  ): Promise<boolean>;
   parkDeclinedAtomic(input: ParkDeclinedInput): Promise<ParkDeclinedResult>;
   requestParkAtomic(input: RequestParkInput): Promise<RequestParkResult>;
   invalidateApprovalCheckpointAtomic(

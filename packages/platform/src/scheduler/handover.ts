@@ -103,7 +103,7 @@ export function handoverCandidates<W extends BackgroundWorker>(
 /**
  * Which idle workers are asked to stop their background work and give
  * their slot up. Only once no slot is free, and only for a session a person
- * waits on (`WaitingSession.personWaits`): the slots already on their way
+ * waits on (`WaitingSession.awaitedByPerson`): the slots already on their way
  * back go to the front of the line first, as `planLaunches` orders it, and
  * each such session still left waiting past `askAfterWaitMs` asks one
  * worker, the longest idle first. An ask that stands counts as its slot
@@ -139,7 +139,7 @@ export function seatHandoversWanted<
   const served = new Set<string>(ahead.map((launch) => launch.sessionId));
   const left = facts.waiting.filter(
     (waits) =>
-      waits.personWaits === true &&
+      waits.awaitedByPerson === true &&
       !served.has(waits.sessionId) &&
       !waits.returnedForRoom &&
       waits.waitedMs > facts.askAfterWaitMs,

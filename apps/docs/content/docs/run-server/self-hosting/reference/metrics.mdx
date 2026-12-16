@@ -66,6 +66,7 @@ scrape마다 DB를 읽어 값을 집계한다. scrape 간격을 짧게 잡을수
 | `werft_conversation_turns_oldest_wait_seconds` | gauge | `class` | 위 턴 가운데 가장 오래 기다린 턴이 그 시도가 줄에 선 뒤 기다린 초. 기다리는 턴이 없으면 0 |
 | `werft_conversation_turns_running` | gauge | `class` | 대화 runtime이 지금 돌리는 대화 턴 수를 우선순위 등급별로 |
 | `werft_conversation_overheard_unlistened_dropped_total` | counter | 없음 | 에이전트가 채널을 듣지 않게 되어(채널 끔, 듣기 줄임, 비상 정지, 채널 나감·삭제·보관, 대화 스위치 off, 에이전트 보관, Slack 앱 삭제), 판단을 기다리던 엿들은 글을 판단 없이 지운 수. 모든 채널의 합이다. 채널별 수는 콘솔 Slack 탭의 판단 표에 나온다 |
+| `werft_conversation_repository_reads_total` | counter | `tool`, `outcome` | 에이전트가 스스로 도는 대화 턴이 제안 전에 저장소를 읽은 수를 읽기 도구별로. `outcome`은 읽었으면 `read`, 아니면 거절 까닭(`private_repository`, `repository_not_allowed`, `blocked_path`, `unavailable` 등)이다. 모든 에이전트의 합이다([제안 전 준비가 읽는 저장소](/integrations/github)) |
 | `werft_input_storage_used_bytes` | gauge | 없음 | 저장 한도가 세는 입력 message의 bytes. 설치의 카운터 값이다 |
 | `werft_input_storage_limit_bytes` | gauge | 없음 | 저장 한도(`STORAGE_LIMIT_BYTES`). 설치 설정을 읽지 못하는 동안은 없다 |
 | `werft_input_storage_limit_reached` | gauge | `threshold` | 쓴 bytes가 한도의 `threshold` 몫(`0.8`, `1`) 이상이면 1, 아니면 0. 한도를 읽지 못하는 동안은 없다. `threshold="1"`이 1이면 한도를 지키는 새 입력(세션 API·Slack)이 `413 STORAGE_LIMIT_EXCEEDED`로 거절된다. 플랫폼이 스스로 쓰는 turn은 세기만 한다 |

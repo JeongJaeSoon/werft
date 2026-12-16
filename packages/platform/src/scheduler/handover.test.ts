@@ -47,7 +47,7 @@ const person = (
   who: string,
   waitedS = 60,
   over: Partial<WaitingSession> = {},
-) => waits(`user:${who}`, waitedS, { personWaits: true, ...over });
+) => waits(`user:${who}`, waitedS, { awaitedByPerson: true, ...over });
 
 /** A worker left with background work `idleS` seconds ago. */
 const worker = (
@@ -405,7 +405,7 @@ describe("seatHandoversWanted, for any line", () => {
         60_000,
         600_000,
       ),
-      personWaits: fc.boolean(),
+      awaitedByPerson: fc.boolean(),
       long: fc.constantFrom(false, false, false, true),
       returnedForRoom: fc.constantFrom(false, false, false, false, true),
       carriesYield: fc.constantFrom(false, false, false, false, true),
@@ -470,7 +470,7 @@ describe("seatHandoversWanted, for any line", () => {
             long: w.long,
             returnedForRoom: w.returnedForRoom,
             ...(w.carriesYield ? { carriesYield: true } : {}),
-            ...(w.personWaits ? { personWaits: true } : {}),
+            ...(w.awaitedByPerson ? { awaitedByPerson: true } : {}),
           })),
           workers: seed.workers.map((w, i) => ({
             executionId: `worker-${i}`,
@@ -499,7 +499,7 @@ describe("seatHandoversWanted, for any line", () => {
     );
     return f.waiting.filter(
       (w) =>
-        w.personWaits === true &&
+        w.awaitedByPerson === true &&
         !served.has(w.sessionId) &&
         w.returnedForRoom !== true &&
         w.waitedMs > f.askAfterWaitMs,
@@ -531,7 +531,7 @@ describe("seatHandoversWanted, for any line", () => {
   test("P2: with no person waiting nothing is asked, and sessions nobody waits on never add an ask when no slot is on its way back", () => {
     assertProperty(
       fc.property(factsArb, fc.integer({ min: 1, max: 30 }), (f, extra) => {
-        const nobody = f.waiting.map(({ personWaits: _, ...w }) => w);
+        const nobody = f.waiting.map(({ awaitedByPerson: _, ...w }) => w);
         expect(seatHandoversWanted({ ...f, waiting: nobody }).ask).toEqual([]);
         const more = Array.from({ length: extra }, (_, i) =>
           waits(OWNERS[3 + (i % 2)] ?? "agent:key", 600 + i),
@@ -551,7 +551,7 @@ describe("seatHandoversWanted, for any line", () => {
           seatHandoversWanted({ ...f, waiting: [...f.waiting, ...more] }).ask
             .length,
         ).toBeLessThanOrEqual(
-          f.waiting.filter((w) => w.personWaits === true).length,
+          f.waiting.filter((w) => w.awaitedByPerson === true).length,
         );
       }),
       { runs: 300 },

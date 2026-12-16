@@ -6,6 +6,10 @@ import {
   TOOL_AUDIT_BASIS_VERDICT,
   type ToolAuditBasis,
 } from "@werft-ai/contracts";
+import type {
+  ConversationRepositoryReadTool,
+  RepositoryReadOutcome,
+} from "@werft-ai/contracts/repository-reads";
 import {
   PROVIDER_LINE_OUTS_KEPT_MS,
   type PricedBy,
@@ -35,6 +39,7 @@ import {
   agents,
   attempts,
   conversationInputs,
+  conversationRepositoryReadTallies,
   conversationTurnQueue,
   egressDenials,
   executions,
@@ -70,6 +75,20 @@ async function readOverheardUnlistenedDropped(db: Database) {
     })
     .from(judgmentChannelTallies);
   return row?.count ?? 0;
+}
+
+function readRepositoryReads(db: Database) {
+  return db
+    .select({
+      tool: conversationRepositoryReadTallies.tool,
+      outcome: conversationRepositoryReadTallies.outcome,
+      count: conversationRepositoryReadTallies.count,
+    })
+    .from(conversationRepositoryReadTallies)
+    .orderBy(
+      conversationRepositoryReadTallies.tool,
+      conversationRepositoryReadTallies.outcome,
+    );
 }
 
 const withinRecentRefusals = (column: AnyColumn) =>
@@ -223,6 +242,12 @@ export type PlatformMetricsSnapshot = {
    * agent stopped listening to the channel, every channel's tally summed.
    */
   overheardUnlistenedDropped: number;
+  /** Agents' own turns' repository reads, by tool and what each came to. */
+  repositoryReads: {
+    tool: ConversationRepositoryReadTool;
+    outcome: RepositoryReadOutcome;
+    count: number;
+  }[];
   /**
    * Sessions not stopping, stopped, closing or closed, by the image their
    * newest launch was pinned to; a session never launched is not counted.
@@ -303,6 +328,7 @@ export async function readPlatformMetrics(
     inputQueueOldestAgeSeconds,
     conversationTurns,
     overheardUnlistenedDropped,
+    repositoryReads,
     sessionWorkerImages,
     storageUsedBytes,
     providerThrottles,
@@ -324,6 +350,7 @@ export async function readPlatformMetrics(
     readInputQueueOldestAge(db),
     readConversationTurns(db),
     readOverheardUnlistenedDropped(db),
+    readRepositoryReads(db),
     readSessionWorkerImages(db),
     readStorageUsed(db),
     readProviderThrottles(db),
@@ -348,6 +375,7 @@ export async function readPlatformMetrics(
     inputQueueOldestAgeSeconds,
     conversationTurns,
     overheardUnlistenedDropped,
+    repositoryReads,
     sessionWorkerImages,
     inputStorage: {
       usedBytes: storageUsedBytes,

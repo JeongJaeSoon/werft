@@ -69,6 +69,7 @@ scrape ごとに DB を読んで集計します。scrape 間隔を短くする�
 | `werft_conversation_turns_oldest_wait_seconds` | gauge | `class` | そのターンのうち最も長く待つターンが、その試行が列に並んでから待った秒数。待つターンがなければ 0 |
 | `werft_conversation_turns_running` | gauge | `class` | 会話 runtime がいま動かしている会話ターンの数を優先順位の等級別に |
 | `werft_conversation_overheard_unlistened_dropped_total` | counter | なし | エージェントがチャンネルを聞かなくなったため（チャンネルをオフ、聞き取りを狭める、緊急停止、チャンネルからの退出・削除・アーカイブ、会話スイッチ off、エージェントのアーカイブ、Slack アプリの削除）、判断を待っていた聞き取った投稿を判断なしで削除した数。全チャンネルの合計。チャンネルごとの数はコンソールの Slack タブの判断表に出ます |
+| `werft_conversation_repository_reads_total` | counter | `tool`、`outcome` | エージェントが自ら動く会話ターンが提案の前にリポジトリを読んだ数を、読み取りツールごとに。`outcome` は読んだなら `read`、そうでなければ拒否の理由（`private_repository`、`repository_not_allowed`、`blocked_path`、`unavailable` など）。全エージェントの合計（[提案前の準備が読むリポジトリ](/integrations/github)） |
 | `werft_input_storage_used_bytes` | gauge | なし | 保存容量の上限が数える入力 message の bytes。環境のカウンターの値 |
 | `werft_input_storage_limit_bytes` | gauge | なし | 保存容量の上限（`STORAGE_LIMIT_BYTES`）。環境の設定を読めない間はない |
 | `werft_input_storage_limit_reached` | gauge | `threshold` | 使った bytes が上限の `threshold` 分（`0.8`、`1`）以上なら 1、それ以外は 0。上限を読めない間はない。`threshold="1"` が 1 なら、上限を守る新しい入力（セッション API・Slack）は `413 STORAGE_LIMIT_EXCEEDED` で拒否される。プラットフォームが自分で書く turn は数えるだけ |

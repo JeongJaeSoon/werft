@@ -264,7 +264,7 @@ class MemoryStore implements SchedulerStore {
         releasedAt: null,
         waitedMs: this.storageNow() - place,
         long: this.longSessions.has(id),
-        ...(this.personSessions.has(id) ? { personWaits: true } : {}),
+        ...(this.personSessions.has(id) ? { awaitedByPerson: true } : {}),
       }))
       .filter(
         ({ sessionId }) =>

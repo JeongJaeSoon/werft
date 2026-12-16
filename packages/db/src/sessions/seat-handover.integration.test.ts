@@ -1109,10 +1109,10 @@ function seatHandover(open: () => Promise<Opened>) {
       // In line first, and nobody waits on it.
       const keys = await s.inLine(KEY, "agent:key", 900);
       const persons = await s.inLine(requester, owner, 60);
-      const line = await s.store.inspectDemand({ limit: 10 });
+      const line = await s.store.inspectDemand({ limit: 10, personFirst: 1 });
       expect<string[]>(
         line.waiting
-          .filter((w) => w.personWaits === true)
+          .filter((w) => w.awaitedByPerson === true)
           .map((w) => w.sessionId),
       ).toEqual([persons]);
 
