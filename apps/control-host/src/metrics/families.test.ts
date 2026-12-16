@@ -38,6 +38,7 @@ function snapshot(
       }),
     ),
     overheardUnlistenedDropped: 0,
+    repositoryReads: [],
     sessionWorkerImages: [],
     inputStorage: { usedBytes: 0, limitBytes: null },
     providerThrottles: [],
@@ -168,6 +169,7 @@ const ALLOWED_LABELS: Record<string, string[]> = {
   conversation_turns_oldest_wait_seconds: ["class"],
   conversation_turns_running: ["class"],
   conversation_overheard_unlistened_dropped_total: [],
+  conversation_repository_reads_total: ["tool", "outcome"],
   input_storage_used_bytes: [],
   input_storage_limit_bytes: [],
   input_storage_limit_reached: ["threshold"],
@@ -453,6 +455,49 @@ describe("overheard posts dropped as listening stopped", () => {
     expect(of(0).at(-1)).toBe(
       "werft_conversation_overheard_unlistened_dropped_total 0",
     );
+  });
+});
+
+describe("repository reads of agents' own turns", () => {
+  const lines = (repositoryReads: PlatformMetricsSnapshot["repositoryReads"]) =>
+    renderMetrics(snapshot({ repositoryReads }))
+      .trimEnd()
+      .split("\n")
+      .filter((line) =>
+        line.includes("werft_conversation_repository_reads_total"),
+      );
+
+  test("one counter by tool and outcome, as the tallies hold them", () => {
+    const out = lines([
+      { tool: "read_repository_file", outcome: "read", count: 4 },
+      {
+        tool: "read_repository_file",
+        outcome: "private_repository",
+        count: 2,
+      },
+      { tool: "read_ci_status", outcome: "unavailable", count: 1 },
+    ]);
+    expect(out).toEqual([
+      "# HELP werft_conversation_repository_reads_total Repository reads by agents' own conversation turns, by tool and outcome: read, or the reason it was refused (such as private_repository, repository_not_allowed or unavailable).",
+      "# TYPE werft_conversation_repository_reads_total counter",
+      'werft_conversation_repository_reads_total{tool="read_repository_file",outcome="read"} 4',
+      'werft_conversation_repository_reads_total{tool="read_repository_file",outcome="private_repository"} 2',
+      'werft_conversation_repository_reads_total{tool="read_ci_status",outcome="unavailable"} 1',
+    ]);
+  });
+
+  test("no agent, repository or path is a label, so series do not grow with them", () => {
+    const [family] = metricFamilies(
+      snapshot({
+        repositoryReads: [
+          { tool: "list_repositories", outcome: "read", count: 1 },
+        ],
+      }),
+    ).filter((each) => each.name === "conversation_repository_reads_total");
+    expect(
+      family?.samples.flatMap((sample) => Object.keys(sample.labels)),
+    ).toEqual(["tool", "outcome"]);
+    expect(lines([]).length).toBe(2);
   });
 });
 

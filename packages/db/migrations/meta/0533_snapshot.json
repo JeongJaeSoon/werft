@@ -1,6 +1,6 @@
 {
-  "id": "781f12cc-5faf-4957-aa8c-40b677ab135d",
-  "prevId": "d7930633-f362-4f82-b282-37138f46da3d",
+  "id": "429b60f2-fb74-4ae8-91ba-047c4cecd4d2",
+  "prevId": "781f12cc-5faf-4957-aa8c-40b677ab135d",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -6867,6 +6867,55 @@
         "conversation_inputs_slack_check": {
           "name": "conversation_inputs_slack_check",
           "value": "(\"conversation_inputs\".\"slack_team_id\" IS NULL AND \"conversation_inputs\".\"slack_channel_id\" IS NULL AND \"conversation_inputs\".\"slack_ts\" IS NULL) OR (\"conversation_inputs\".\"slack_team_id\" IS NOT NULL AND \"conversation_inputs\".\"slack_channel_id\" IS NOT NULL AND \"conversation_inputs\".\"slack_ts\" IS NOT NULL AND \"conversation_inputs\".\"slack_team_id\" ~ '^[A-Za-z0-9_-]{1,64}$' AND \"conversation_inputs\".\"slack_channel_id\" ~ '^[A-Za-z0-9_-]{1,64}$' AND \"conversation_inputs\".\"slack_ts\" ~ '^[0-9]{1,20}\\.[0-9]{1,20}$')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.conversation_repository_read_tallies": {
+      "name": "conversation_repository_read_tallies",
+      "schema": "",
+      "columns": {
+        "tool": {
+          "name": "tool",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "outcome": {
+          "name": "outcome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "count": {
+          "name": "count",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "conversation_repository_read_tallies_pk": {
+          "name": "conversation_repository_read_tallies_pk",
+          "columns": ["tool", "outcome"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "conversation_repository_read_tallies_tool_check": {
+          "name": "conversation_repository_read_tallies_tool_check",
+          "value": "\"conversation_repository_read_tallies\".\"tool\" IN ('list_repositories','read_repository_tree','read_repository_file','read_pull_request','read_ci_status','read_ci_log')"
+        },
+        "conversation_repository_read_tallies_outcome_check": {
+          "name": "conversation_repository_read_tallies_outcome_check",
+          "value": "\"conversation_repository_read_tallies\".\"outcome\" IN ('read','tool_not_allowed','channel_not_bound','external_shared_channel','audience_unconfirmed','private_repository','blocked_path','repository_not_allowed','github_disabled','ci_read_disabled','not_found','unavailable')"
+        },
+        "conversation_repository_read_tallies_count_check": {
+          "name": "conversation_repository_read_tallies_count_check",
+          "value": "\"conversation_repository_read_tallies\".\"count\" > 0"
         }
       },
       "isRLSEnabled": false

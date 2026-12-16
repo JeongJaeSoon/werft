@@ -142,6 +142,7 @@ describe("database schema", () => {
       "conversation_follow_ups",
       "conversation_inputs",
       "conversation_judgments",
+      "conversation_repository_read_tallies",
       "conversation_runtime_reports",
       "conversation_runtime_tokens",
       "conversation_topics",

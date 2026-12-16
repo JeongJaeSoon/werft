@@ -183,6 +183,17 @@ Sessions for agents with GitHub configured start without a repository and attach
 - Each attachment writes an `attach_repository` [receipt](/approvals/request#receipts). Transient connection errors (502/503) are safe to retry; `repository_not_allowed` and `allowed_in_newer_release` require configuration changes or a new session.
 - When a session restores on another worker, remotes re-attach at the originally fetched commit. If that commit no longer exists upstream, a `repository_restore_failed` event is recorded and the repository becomes `failed` (`restore_failed`).
 
+## Repositories read before a proposal
+
+Before an agent proposes work from channel posts it noticed itself, it reads the repositories allowed on its **GitHub** tab with a read-only token: the repository list, folders and files on the default branch, pull requests, and CI status, to write the plan it proposes. There is no separate switch. Take a repository off the allowed list, or turn the agent's GitHub off, and the next read is refused.
+
+- Only the agent's own turns in an internal channel it is bound to read. A turn a person called, a DM, a scheduled run, a channel shared with another organization, or a channel Slack would not say is unshared reads nothing. In an internal channel, private repositories are read too.
+- Repositories outside the workspace settings are not read. CI status is read only while **Edit workflow files and view CI results** is on for both the workspace and the agent.
+- Paths that look like env files, keys or certificates are not read, and secret-shaped lines in what is read are masked.
+- The server keeps only where it read (repository, kind, path or pull request number, commit), never what it read. The content stays in the conversation runtime and is gone once the topic has been quiet for 10 minutes. The places go when the turn is deleted.
+- Open a turn on the agent's **Conversations** tab to see them under **Repository places read**. Like the turn's text, a DM's are its person's alone and a private channel's its members' now. API keys cannot read them.
+- Operators see reads and refusal reasons per tool in the metric `werft_conversation_repository_reads_total` (labels `tool`, `outcome`; see [metrics](/run-server/self-hosting/reference/metrics)).
+
 <a id="내-github-계정-연결" />
 ## Link your GitHub account
 

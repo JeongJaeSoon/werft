@@ -182,6 +182,17 @@ GitHub 설정이 있는 에이전트 세션은 기본으로 저장소 없이 시
 - 모든 부착은 `attach_repository` [receipt](/approvals/request#receipts)를 남긴다. 연결 오류(502·503)는 그대로 재시도할 수 있고, `repository_not_allowed`·`allowed_in_newer_release`는 설정 변경 또는 새 세션이 필요하다.
 - 다른 worker에서 세션이 복원(restore)되면 처음 받았던 commit으로 다시 붙인다. 원격에서 해당 commit이 사라졌으면 `repository_restore_failed` 이벤트가 남고 `failed`(`restore_failed`) 상태가 된다.
 
+## 제안 전 준비가 읽는 저장소
+
+에이전트가 채널 글을 스스로 보고 작업을 제안하기 전에, 에이전트 **GitHub** 탭에서 허용한 저장소를 읽기 전용 토큰으로 읽는다. 저장소 목록, 기본 브랜치의 폴더와 파일, PR, CI 상태를 보고 제안할 계획을 쓴다. 따로 켜는 스위치는 없다. 저장소를 허용 목록에서 빼거나 에이전트의 GitHub를 끄면 다음 읽기부터 읽지 않는다.
+
+- 에이전트가 묶인 사내 채널에서 스스로 도는 턴만 읽는다. 사람이 부른 턴, DM, 정해진 시간 실행, 다른 조직과 공유된 채널, Slack이 공유 여부를 답하지 못한 채널에서는 읽지 않는다. 사내 채널에서는 비공개 저장소도 읽는다.
+- 워크스페이스 설정 밖의 저장소는 읽지 않는다. CI 상태는 워크스페이스와 에이전트 둘 다 **workflow 파일 수정과 CI 결과 보기**가 켜져 있을 때만 읽는다.
+- env 파일, 키, 인증서처럼 보이는 경로는 읽지 않고, 읽은 글의 비밀값 형태 줄은 가린다.
+- 서버에는 읽은 위치(저장소, 종류, 경로나 PR 번호, commit)만 남고 읽은 내용은 남지 않는다. 내용은 대화 runtime에만 있다가 그 대화 주제가 10분 조용하면 사라진다. 위치는 턴을 지우면 함께 지워진다.
+- 읽은 위치는 에이전트 **대화** 탭에서 턴을 열면 **읽은 저장소 위치**에 보인다. 턴의 글과 같이 DM은 그 사람만, 비공개 채널은 지금 멤버만 본다. API 키로는 볼 수 없다.
+- 운영자는 도구별 읽음과 거절 까닭을 지표 `werft_conversation_repository_reads_total`(라벨 `tool`, `outcome`)로 본다([지표](/run-server/self-hosting/reference/metrics)).
+
 ## 내 GitHub 계정 연결
 
 commit 작성자는 항상 GitHub App bot(`<App slug>[bot]`)이다. 개인 GitHub 계정을 연결하면 자신이 요청한 턴의 commit에 `Co-authored-by:` 트레일러가 함께 기록된다.

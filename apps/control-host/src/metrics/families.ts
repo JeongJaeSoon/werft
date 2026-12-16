@@ -461,6 +461,15 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
       samples: [{ labels: {}, value: snapshot.overheardUnlistenedDropped }],
     },
     {
+      name: "conversation_repository_reads_total",
+      type: "counter",
+      help: "Repository reads by agents' own conversation turns, by tool and outcome: read, or the reason it was refused (such as private_repository, repository_not_allowed or unavailable).",
+      samples: snapshot.repositoryReads.map((row) => ({
+        labels: { tool: row.tool, outcome: row.outcome },
+        value: row.count,
+      })),
+    },
+    {
       name: "input_queue_oldest_age_seconds",
       type: "gauge",
       help: "Age of the oldest visible input no worker has claimed, 0 when there is none.",
