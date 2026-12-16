@@ -278,6 +278,13 @@ describe("AppNav", () => {
     ).toBe("true");
     await (await setupUser()).click(getByRole("button", { name: "관리" }));
     expect(picked.mock.calls).toEqual([["admin"]]);
+    // Two equal halves that cut long words instead of widening the sidebar.
+    const half = getByRole("button", { name: "관리" });
+    expect(half.className.split(" ")).toContain("min-w-0");
+    expect(half.className.split(" ")).toContain("flex-1");
+    expect(half.querySelector("span")?.className.split(" ")).toContain(
+      "truncate",
+    );
   });
 
   test("검색 줄의 키 표시는 이름에 들지 않고, 채운 줄과 돌아가기 줄은 제 꼴이다", () => {

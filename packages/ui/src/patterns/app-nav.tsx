@@ -176,14 +176,16 @@ export function AppNavSwitchItem({
     <SegmentedControlItem
       title={title ?? (typeof children === "string" ? children : undefined)}
       className={cn(
-        "flex-1 justify-center [&>svg]:hidden",
+        // min-w-0: the two halves stay equal and inside the sidebar however
+        // long a language's words are; the words cut instead.
+        "min-w-0 flex-1 justify-center [&>svg]:hidden",
         "group-data-[collapsed=true]/app-nav:flex-none group-data-[collapsed=true]/app-nav:px-0 group-data-[collapsed=true]/app-nav:[&>svg]:block",
         className,
       )}
       {...props}
     >
       {icon}
-      <span className="group-data-[collapsed=true]/app-nav:sr-only">
+      <span className="min-w-0 truncate group-data-[collapsed=true]/app-nav:sr-only">
         {children}
       </span>
     </SegmentedControlItem>
@@ -419,8 +421,12 @@ export function AppNavGroup({
         )}
         {...props}
       >
-        <span id={headingId}>{label}</span>
-        {action}
+        <span id={headingId} className="min-w-0 truncate">
+          {label}
+        </span>
+        {action === undefined ? null : (
+          <span className="flex-none">{action}</span>
+        )}
       </div>
       {children}
     </div>
@@ -436,7 +442,7 @@ export function AppNavTitle({
     <div
       data-slot="app-nav-title"
       className={cn(
-        "h-6.5 flex-none whitespace-nowrap px-2 pt-1 font-medium",
+        "h-6.5 flex-none truncate px-2 pt-1 font-medium",
         ONLY.open,
         className,
       )}
