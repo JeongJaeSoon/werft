@@ -149,7 +149,7 @@ export function InstallationNotices() {
       <Alert
         variant="amber"
         // One line beside a taller button: the icon centres on the row. The
-        // page frame's gutter, so the words start on the page's left line.
+        // page frame's gutter, so the icon starts on the page's left line.
         className="items-center rounded-none border-x-0 border-t-0 md:px-[var(--werft-gutter)]"
       >
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">

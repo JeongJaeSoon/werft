@@ -4488,4 +4488,29 @@ describe("에이전트 머리 경로", () => {
         .getAttribute("href"),
     ).toBe("/agents");
   });
+
+  test("열어 둔 에이전트를 다시 불러오다 실패하면 경로도 함께 지운다", async () => {
+    const server = agentServer();
+    let visible = true;
+    const { services } = renderAt(DETAIL, {
+      ...meOk,
+      ...server.routes,
+      [`GET /v1/agents/${AGENT_ID}`]: () =>
+        visible
+          ? json(200, server.detail())
+          : apiError(404, "NOT_FOUND", "Agent not found"),
+    });
+    await trailAbove("결제 담당");
+
+    visible = false;
+    await act(() =>
+      services.queryClient.refetchQueries({
+        queryKey: keys.agent(AGENT_ID),
+        exact: true,
+      }),
+    );
+    await screen.findByRole("heading", { name: "에이전트를 찾을 수 없습니다" });
+    // The not-found screen's own link is the way back.
+    expect(screen.queryByRole("navigation", { name: "위치" })).toBeNull();
+  });
 });

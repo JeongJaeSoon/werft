@@ -292,6 +292,8 @@ describe("app shell", () => {
           .getAllByRole("link")
           .map((link) => [link.textContent, link.getAttribute("href")]),
       ).toEqual(links as unknown as string[][]);
+      // Links only: no crumb for the page itself trails them.
+      expect(trail?.textContent).toBe(links.map(([text]) => text).join(""));
       expect(trail?.querySelector("[aria-current]")).toBeNull();
       expect(trail?.textContent).not.toContain(heading.textContent ?? "");
     });
