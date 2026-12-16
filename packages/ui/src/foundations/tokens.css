@@ -208,8 +208,8 @@
     /*
      * Spacing: 4, 8, 12, 16, 24 and 32. 6 and 10 are for space inside a part
      * (a button's icon gap, a field's sides); 20, 40 and 64 are for the
-     * named page gaps below. The number matches Tailwind's (`gap-1.5` is
-     * --werft-space-1-5).
+     * named page gaps below. Each name is Tailwind's step for the same value
+     * (`gap-1.5` is 0.375rem too); theme.css does not link the two.
      */
     --werft-space-0: 0;
     --werft-space-1: 0.25rem;
@@ -292,8 +292,9 @@
     --werft-layout-sidebar-rail-width: 3rem;
     /* A page's own contents list beside its sections. */
     --werft-layout-toc-width: 12.5rem;
-    /* The detail panel beside a list; beside a conversation it takes 28% of
-     the frame, from 344px up to the same 420px. */
+    /* The detail panel beside a list. Beside a conversation, as the layout's
+     grid column, it takes 28% of the layout's width, from 344px up to the
+     same 420px; the percentage resolves where the token is used. */
     --werft-layout-detail-panel-width: 26.25rem;
     --werft-layout-chat-panel-width: clamp(
       21.5rem,
