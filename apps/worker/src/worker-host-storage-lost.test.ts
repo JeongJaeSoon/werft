@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   isCutOffTurnReason,
   isLostWorkerTurnReason,
+  type NextInputRequest,
   TURN_STORAGE_UNAVAILABLE_REASON,
 } from "@werft-ai/contracts";
 import type {
@@ -84,8 +85,8 @@ const mirrored: WorkerCheckpointPort = {
 function harness(
   steps: ScriptedStep[],
   checkpoints: WorkerCheckpointPort = mirrored,
+  gateway = new FakeWorkerGateway({ sessionId: SESSION_ID }),
 ) {
-  const gateway = new FakeWorkerGateway({ sessionId: SESSION_ID });
   const runtime = scriptedRuntime(steps);
   const runtimes: RuntimeRegistry = {
     launcherFor: () => ({
@@ -231,6 +232,46 @@ describe("WorkerHost whose mirror lost a batch to a storage outage", () => {
     ]);
     expect(captures).toBe(before);
     expect(recordedMirrorError(gateway)).toBe(false);
+  });
+
+  test("an input the gateway handed out before the batch was lost is not run", async () => {
+    // Turn 2 is taken off the queue first, and its answer held until the
+    // batch is lost: delivered on the server, late at the worker.
+    let lost = false;
+    const gateway = new (class extends FakeWorkerGateway {
+      polls = 0;
+      override async nextInput(request: NextInputRequest) {
+        this.polls += 1;
+        const answer = await super.nextInput(request);
+        if (this.polls === 2) await waitFor(() => lost, "the batch to be lost");
+        return answer;
+      }
+    })({ sessionId: SESSION_ID });
+    const { host, runtime } = harness(
+      [
+        { type: "await-input" },
+        { type: "emit", message: result(1) },
+        { type: "await-input" },
+        { type: "emit", message: result(2) },
+        { type: "await-input" },
+      ],
+      mirrored,
+      gateway,
+    );
+    gateway.enqueue("first");
+    gateway.enqueue("second");
+
+    const running = host.runLoop();
+    await waitFor(() => gateway.polls === 2, "the second input's poll");
+    host.transcriptLost("status 503", true);
+    lost = true;
+    const summary = await running;
+
+    expect(summary.outcome).toBe("drained");
+    expect(summary.turns.map((turn) => turn.turnId)).toEqual(["1"]);
+    // Handed out, never sent: left open for the worker that comes next.
+    expect(runtime.inputs).toHaveLength(1);
+    expect(gateway.finalized.map((request) => request.turn_id)).toEqual(["1"]);
   });
 
   test("a batch lost to anything else is the mirror error it always was", async () => {

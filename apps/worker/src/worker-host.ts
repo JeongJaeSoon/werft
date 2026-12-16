@@ -1968,7 +1968,7 @@ export class WorkerHost {
       // Nor does a turn stopped at a boundary whose capture failed: this
       // worker keeps the engine, and carries the turn on in the next one.
       const unsaved =
-        this.owedCapture.storageLost === undefined || unsent
+        this.owedCapture.storageLost === undefined
           ? undefined
           : unsavedTerminal(settlement);
       let terminal: Settlement =
