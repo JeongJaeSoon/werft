@@ -463,7 +463,13 @@ export function count(rows) {
 
 // total: count() result; a run that stopped short must not read as a pass.
 export function exitCode(total, ran, planned) {
-  return ran === planned && total.FAIL === 0 && total.UNCONFIRMED === 0 ? 0 : 1;
+  const measured = total.PASS + total.FAIL + total.UNCONFIRMED;
+  return ran === planned &&
+    measured > 0 &&
+    total.FAIL === 0 &&
+    total.UNCONFIRMED === 0
+    ? 0
+    : 1;
 }
 
 // shots: [{ screen, width, locale, theme, rows }]. Out-of-tolerance rows first.

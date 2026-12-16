@@ -437,6 +437,9 @@ describe("exitCode", () => {
   test("no comparison ran exits 1", () => {
     expect(exitCode(total(0, 0, 0), 0, 4)).toBe(1);
   });
+  test("a run that measured no rows exits 1", () => {
+    expect(exitCode(total(0, 0, 0), 4, 4)).toBe(1);
+  });
   test("a combination that did not run exits 1", () => {
     expect(exitCode(total(5, 0, 0), 3, 4)).toBe(1);
   });
