@@ -341,7 +341,11 @@ describe("statements under a request span", () => {
   // The other listed routes: each one dropped from the list would draw a span
   // per statement again.
   test.each([
-    ["GET", "/sessions/:id/pending-requests", "/v1/sessions/:id/pending-requests"],
+    [
+      "GET",
+      "/sessions/:id/pending-requests",
+      "/v1/sessions/:id/pending-requests",
+    ],
     ["POST", "/sessions", "/v1/sessions"],
   ] as const)(
     "the listed route %s %s sums its statements onto its span",
