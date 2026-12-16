@@ -7214,7 +7214,9 @@ export interface components {
             since: string;
             until?: string;
             /** @enum {string} */
-            by: "model" | "agent";
+            by: "model" | "agent" | "user" | "team";
+            limit?: number;
+            q?: string;
         };
         UsagePeopleQuery: {
             since: string;
@@ -13311,6 +13313,35 @@ export interface components {
                     call_count: number;
                     token_count: number;
                 };
+                conversation?: {
+                    call_count: number;
+                    cost_usd: string;
+                    cost_complete: boolean;
+                    by_class: {
+                        judgment_usd: string;
+                        turn_usd: string;
+                        summary_usd: string;
+                        other_usd: string;
+                    };
+                    by_requester: {
+                        person_usd: string;
+                        agent_usd: string;
+                    };
+                };
+            };
+            rest?: {
+                session_count: number;
+                input_tokens: number;
+                output_tokens: number;
+                cache_read_input_tokens: number;
+                cache_creation_input_tokens: number;
+                token_count: number;
+                cost_usd: string;
+                unknown_price?: {
+                    call_count: number;
+                    token_count: number;
+                };
+                row_count: number;
                 conversation?: {
                     call_count: number;
                     cost_usd: string;
@@ -67573,7 +67604,10 @@ export interface operations {
                 /** @description End of the period, exclusive, in the same forms as `since`. Without it the period ends when the figures are read. */
                 until?: string;
                 /** @description Groups by the model the metered calls named, or by agent. */
-                by: "model" | "agent";
+                by: "model" | "agent" | "user" | "team";
+                /** @description How many items a page holds at most. */
+                limit?: number;
+                q?: string;
             };
             header?: never;
             path?: never;
