@@ -207,10 +207,32 @@ Helm migrations run before rollouts, and changing the worker image does not imme
 | Egress proxy address or credential port | Marked stale; drain until turn end (turn time + `5`m deadline) | New Pod resumes from latest checkpoint (overdue turns end as `worker_gone`) |
 | Other isolation stamp fields (region, workspace size, ServiceAccount) | Marked stale; drain until turn end without deadline | Resumes from latest checkpoint (isolation contract bump adds `5`m deadline) |
 | Turn time or provider retries (execution settings) | Finish current turn with launch-pinned values | Next launch receives updated values |
-| Node replacement or Kubernetes upgrade | Pod disappears (SIGTERM drain or lease-expiry reclaim) | Resumes from latest checkpoint (in-flight turn becomes `worker_gone`; gap triggers `CONTEXT_GAP`) |
+| Cluster Autoscaler or Karpenter scale-down | A node with a worker Pod is left out of scale-down (the Pod's `cluster-autoscaler.kubernetes.io/safe-to-evict: "false"` and `karpenter.sh/do-not-disrupt: "true"`). Once its workers are gone the node can be removed | Uninterrupted |
+| Node drain (`kubectl drain`) for node replacement or Kubernetes upgrade (default) | Pod disappears (SIGTERM drain or lease-expiry reclaim) | Resumes from latest checkpoint (in-flight turn becomes `worker_gone`; gap triggers `CONTEXT_GAP`) |
+| The same node drain with `scheduler.workerDisruptionBudget.enabled=true` | Not evicted. The drain starts only with `--force` and then waits until the node's workers stop on their own | Uninterrupted. For the manual sequence see the section "Keep running turns through a node drain" below the table |
+| Forced stop: node failure, spot reclaim, deleted Pod | Pod disappears (SIGTERM drain or lease-expiry reclaim) | Resumes from latest checkpoint (in-flight turn becomes `worker_gone`; gap triggers `CONTEXT_GAP`) |
 | Checkpoint bucket (`config.checkpoints.bucket`) | Replaced as stale | Not automatic (never change bucket while uncollected checkpoints exist) |
 
 For shared support-window and restore principles see [Upgrade compatibility in Single-server upgrade](/run-server/self-hosting/upgrade-compose#업그레이드-호환성); for drain rules see [Execution isolation](/run-server/self-hosting/explanation/isolation#계약이-오를-때-claim된-worker의-drain); for empty-bucket startup checks see [Prepare checkpoint bucket](/run-server/self-hosting/prepare-storage#비워진-bucket) and [Backup and restore](/run-server/self-hosting/backup-and-restore#kubernetes-설치).
+
+### Keep running turns through a node drain [#노드를-비울-때-도는-turn-지키기]
+
+With the default (`scheduler.workerDisruptionBudget.enabled: false`) the chart creates no worker PodDisruptionBudget, so `kubectl drain` evicts worker Pods and a running turn resumes from its latest checkpoint, as in the table above. To keep running turns uninterrupted, set the value to `true`. The chart then adds one PodDisruptionBudget that allows no worker Pod to be evicted.
+
+Worker Pods have no controller such as a Deployment. A PodDisruptionBudget for such Pods takes only a whole-number `minAvailable`, so turning it on blocks every eviction (you cannot allow "up to N at a time"). Once it is on:
+
+- `kubectl drain` without `--force` refuses to evict anything in front of a Pod that has no controller. With `--force`, worker Pods still stay until the node's workers stop on their own.
+- `kubectl drain --disable-eviction` and `kubectl delete pod` skip this protection and cut the running turn.
+- A managed node upgrade that bounds this wait evicts by force afterwards. A running turn is then cut, as when the value is off.
+
+Manual sequence before you empty a node:
+
+1. Block the node with `kubectl cordon <node>`. New worker Pods land on other nodes.
+2. Wait for the node's workers to stop. Watch with `kubectl get pods -l app.kubernetes.io/component=worker --field-selector spec.nodeName=<node>`. An idle worker stops once its idle time passes; a running turn finishes, the worker becomes idle, and it stops after the idle time. A worker waiting on a background command stays for up to about 32 minutes.
+3. Delete the remaining worker Pods with `kubectl delete pod <Pod>`. Each deleted Pod's session resumes on a new Pod from its latest checkpoint.
+4. Empty the rest with `kubectl drain <node> --force --ignore-daemonsets`.
+
+Cluster Autoscaler and Karpenter scale-down leave a node with workers alone whatever this value is. A node failure or spot reclaim is not an eviction, so workers end even when the value is `true`.
 
 ## Verify [#확인]
 

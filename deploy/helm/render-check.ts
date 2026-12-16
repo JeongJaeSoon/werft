@@ -115,6 +115,7 @@ function check(
   label: string,
   manifests: Manifest[],
   scheduler: boolean,
+  workerBudget = false,
 ): string[] {
   const errors: string[] = [];
   const fail = (m: Manifest, message: string) =>
@@ -213,6 +214,38 @@ function check(
     );
     if (!/^[1-9]\d*$/.test(disk?.value ?? "")) {
       fail(m, "worker ephemeral-storage is not a positive MB count");
+    }
+  }
+
+  // Worker Pods have no controller, so the budget takes only a whole-number
+  // minAvailable; one at the int32 top allows no eviction at all. Off by
+  // default: it stalls a node drain.
+  const budgets = manifests.filter((m) => m.kind === "PodDisruptionBudget");
+  const wantBudgets = scheduler && workerBudget ? 1 : 0;
+  if (budgets.length !== wantBudgets) {
+    errors.push(
+      `${label}: expected ${wantBudgets} PodDisruptionBudget, got ${budgets.length}`,
+    );
+  }
+  for (const budget of budgets) {
+    const selector = budget.spec.selector?.matchLabels ?? {};
+    const want = {
+      ...WORKER_LABELS,
+      "werft.installation": selector["werft.installation"],
+    };
+    if (
+      !selector["werft.installation"] ||
+      JSON.stringify(Object.entries(selector).sort()) !==
+        JSON.stringify(Object.entries(want).sort()) ||
+      budget.spec.selector.matchExpressions !== undefined
+    ) {
+      fail(budget, `selector ${JSON.stringify(budget.spec.selector)}`);
+    }
+    if (
+      budget.spec.minAvailable !== 2147483647 ||
+      budget.spec.maxUnavailable !== undefined
+    ) {
+      fail(budget, "must allow no worker eviction (minAvailable 2147483647)");
     }
   }
 
@@ -2272,6 +2305,28 @@ const errors = [
   ...check(
     "scheduler off",
     render(["-f", ciDigests, "--set", "scheduler.enabled=false"]),
+    false,
+  ),
+  ...check(
+    "worker budget on",
+    render([
+      "-f",
+      ciDigests,
+      "--set",
+      "scheduler.workerDisruptionBudget.enabled=true",
+    ]),
+    true,
+    true,
+  ),
+  // The budget belongs to the scheduler's file: no scheduler, no budget.
+  ...check(
+    "worker budget on, scheduler off",
+    render([
+      "-f",
+      ciDigests,
+      "--set",
+      "scheduler.enabled=false,scheduler.workerDisruptionBudget.enabled=true",
+    ]),
     false,
   ),
   ...check("aws example", render(["-f", ciDigests, "-f", awsExample]), true),

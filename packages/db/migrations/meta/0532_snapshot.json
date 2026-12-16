@@ -1,5 +1,5 @@
 {
-  "id": "0846a847-47dc-48f0-9d07-1f7c5870ac95",
+  "id": "781f12cc-5faf-4957-aa8c-40b677ab135d",
   "prevId": "d7930633-f362-4f82-b282-37138f46da3d",
   "version": "7",
   "dialect": "postgresql",
@@ -18245,6 +18245,22 @@
           "method": "btree",
           "with": {}
         },
+        "sessions_owner_awaiting_input_idx": {
+          "name": "sessions_owner_awaiting_input_idx",
+          "columns": [
+            {
+              "expression": "owner_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"sessions\".\"admission_state\" = 'paused' AND \"sessions\".\"pause_reason\" = 'awaiting_input'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "sessions_input_announced_idx": {
           "name": "sessions_input_announced_idx",
           "columns": [
@@ -22593,30 +22609,6 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true
-        },
-        "sessions_idle": {
-          "name": "sessions_idle",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "sessions_failed": {
-          "name": "sessions_failed",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "sessions_stopped": {
-          "name": "sessions_stopped",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "sessions_total": {
-          "name": "sessions_total",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {},

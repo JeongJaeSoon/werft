@@ -943,13 +943,14 @@ export const countSessionsResponseSchema = z.object({
     description: `What the counted sessions created since 00:00 UTC ${FLEET_COST_DAYS} days ago cost. Absent from a server older than the field.`,
   }),
   awaiting_me: sessionCountSchema.optional().meta({
-    description: `The open question and permission requests of the counted sessions the caller may answer, judged over the oldest ${ANSWERABLE_PENDING_REQUESTS_MAX}. Absent from a server older than the field.`,
+    description:
+      "The open question and permission requests of the counted sessions the caller may answer. Absent from a server older than the field.",
   }),
   awaiting_me_more: z
     .boolean()
     .optional()
     .meta({
-      description: `True when more than ${ANSWERABLE_PENDING_REQUESTS_MAX} were open, so \`awaiting_me\` counts only the oldest.`,
+      description: `True when more than ${ANSWERABLE_PENDING_REQUESTS_MAX} were open and judged one at a time, so \`awaiting_me\` counts only the oldest.`,
     }),
   private_channels_pending: privateChannelsPendingSchema,
 });
