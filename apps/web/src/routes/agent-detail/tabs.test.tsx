@@ -954,6 +954,51 @@ describe("에이전트 상세 탭", () => {
     );
   });
 
+  test("일부러 v2로 되돌려 둔 에이전트는 할 일이 아니라서 설정 쓰기 단계가 완료이고 머리 배지는 켜짐이며, 더 새로 저장한 버전 3은 쓰지 않는 중이라는 말만 남는다", async () => {
+    const server = agentServer();
+    const card = server.versions[0]?.card;
+    if (!card) throw new Error("fake agent has no version");
+    await released(server);
+    await released(server, { ...card, language: "en" });
+    await released(server, { ...card, language: "ja" });
+    await backTo(server, 2);
+    renderAt(DETAIL, { ...meOk, ...server.routes });
+    const step = await activateStep();
+    await waitFor(() =>
+      expect(stepText(step)).toBe(
+        "지금 설정: 버전 2. 더 새로 저장한 버전 3은(는) 쓰지 않는 중입니다.",
+      ),
+    );
+    expect(step.textContent).toContain("(완료)");
+    expect(step.textContent).not.toContain("(할 일)");
+    const section = step.closest("section") as HTMLElement;
+    expect(within(section).getByText("켜짐")).toBeDefined();
+    expect(within(section).queryByText("할 일 있음")).toBeNull();
+  });
+
+  test("에이전트를 관리하지 않는 구성원에게는 더 새로 저장한 버전이 쓰지 않는 중이라는 말만 있고 [이 설정 쓰기] 단추는 없다", async () => {
+    const server = agentServer();
+    const card = server.versions[0]?.card;
+    if (!card) throw new Error("fake agent has no version");
+    await released(server);
+    await released(server, { ...card, language: "en" });
+    await backTo(server, 1);
+    renderAt(DETAIL, {
+      ...server.routes,
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
+    });
+    // Access is read-only once the page has told so; before that no button.
+    await screen.findByText(/설정을 볼 수만 있습니다/);
+    const step = await activateStep();
+    await waitFor(() =>
+      expect(stepText(step)).toBe(
+        "지금 설정: 버전 1. 더 새로 저장한 버전 2은(는) 쓰지 않는 중입니다.",
+      ),
+    );
+    expect(within(step).queryByRole("button")).toBeNull();
+  });
+
   test("가장 최근에 저장한 버전을 쓰면 개요는 최신이라는 말 없이 지금 설정의 버전만 말한다", async () => {
     const server = agentServer();
     const card = server.versions[0]?.card;

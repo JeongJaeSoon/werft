@@ -278,11 +278,12 @@ export function AgentReadiness({
     newer &&
     detail.releases.filter((release) => release.version_id === newer.id).at(-1);
   const unreadable = unreadableActiveRelease(detail);
-  const upToDate =
+  // Going back to an older version on purpose is not a task: a newer unused
+  // version is told in the step's line, not counted against the step.
+  const inUse =
     unreadable === null &&
     agent.active_release_id !== null &&
-    active !== undefined &&
-    newer === undefined;
+    active !== undefined;
   // A paused or archived agent starts no session whatever its release, and
   // no screen changes the status, so its step offers nothing to press.
   const runnable = agent.status === "active";
@@ -324,7 +325,7 @@ export function AgentReadiness({
     {
       key: "activate",
       title: t("agent.ready.activate"),
-      state: upToDate && runnable ? "done" : "todo",
+      state: inUse && runnable ? "done" : "todo",
       desc: !runnable ? (
         agent.status !== "archived" && agent.emergency_stop ? (
           t("agent.estop.stepNotRunnable")
