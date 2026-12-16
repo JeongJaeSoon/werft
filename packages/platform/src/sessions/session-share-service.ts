@@ -27,12 +27,16 @@ import type {
  * channel) comes before the body's. Only a person signed in to the console
  * has a choice remembered: a key is no one's hand, and a script would move
  * the person's next start without them knowing. Omitted, nothing is
- * remembered, and the remembered choice is never filled in here.
+ * remembered, and the remembered choice is never filled in here; nor is it
+ * kept when the body says not to, as a continued private session does.
  */
 export function startShareOf(
   input: {
     shareScope?: "private" | "private_channel";
-    body: { share_scope?: NewSessionShareScope | undefined };
+    body: {
+      share_scope?: NewSessionShareScope | undefined;
+      remember_share_scope?: boolean | undefined;
+    };
   },
   signedInPerson: boolean,
 ): {
@@ -43,7 +47,9 @@ export function startShareOf(
   const scope = input.shareScope ?? (sent === "private" ? sent : undefined);
   return {
     ...(scope === undefined ? {} : { shareScope: scope }),
-    ...(signedInPerson && sent !== undefined
+    ...(signedInPerson &&
+    sent !== undefined &&
+    input.body.remember_share_scope !== false
       ? { rememberShareScope: sent }
       : {}),
   };

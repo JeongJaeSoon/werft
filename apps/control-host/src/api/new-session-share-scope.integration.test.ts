@@ -387,6 +387,29 @@ for (const engine of ENGINES) {
       expect(await stored(ada)).toBe("private");
     });
 
+    test("continuing in a team session (remember_share_scope: false) opens as sent and leaves the kept choice as it was", async () => {
+      const ada = await person();
+      await started(await start(ada.web, "private"));
+      expect(await stored(ada)).toBe("private");
+      const continued = { remember_share_scope: false };
+      const team = await started(
+        await start(ada.web, "workspace", randomUUID(), continued),
+      );
+      expect(await shareOf(ada, team)).toEqual({
+        scope: "workspace",
+        revision: 0,
+      });
+      expect(await stored(ada)).toBe("private");
+      expect(await defaultOf(ada)).toBe("private");
+      // Never chosen in the new-session window, nothing is kept either.
+      const bob = await person();
+      const mine = await started(
+        await start(bob.web, "private", randomUUID(), continued),
+      );
+      expect((await shareOf(bob, mine)).scope).toBe("private");
+      expect(await stored(bob)).toBeNull();
+    });
+
     test("a preview stays private and changes no kept choice, whatever it sends", async () => {
       const admin = await person("admin");
       const sessionId = await started(

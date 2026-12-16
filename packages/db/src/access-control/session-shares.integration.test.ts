@@ -342,6 +342,50 @@ integration("session share scopes on PostgreSQL", () => {
     expect((await shares().get(ws, id))?.revision).toBe(2);
   });
 
+  test("a narrowing to private and a widening at once: it stays private and the widening is refused as private (409 private_session)", async () => {
+    const ws = await workspace();
+    const a = await person(ws);
+    const id = await session(ws, { userId: idOf(a) });
+    const teamId = await team(ws, [a]);
+    await share(a, id, "team", { teamIds: [teamId] });
+    // Both queue behind a held lock on the session row, the narrowing first,
+    // so the widening is judged on what the narrowing left, never on a share
+    // read before it waited.
+    const holder = new Client({ connectionString: database.url });
+    await holder.connect();
+    const waiting = async (count: number) => {
+      for (let i = 0; i < 200; i += 1) {
+        const { rows } = await pool.query<{ n: number }>(
+          "SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
+        );
+        if ((rows[0]?.n ?? 0) >= count) return;
+        await Bun.sleep(25);
+      }
+      throw new Error(`fewer than ${count} changes waiting on the session row`);
+    };
+    let narrow: ReturnType<typeof share> | undefined;
+    let widen: ReturnType<typeof share> | undefined;
+    try {
+      await holder.query("BEGIN");
+      await holder.query("SELECT 1 FROM sessions WHERE id = $1 FOR UPDATE", [
+        id,
+      ]);
+      narrow = share(a, id, "private");
+      await waiting(1);
+      widen = share(a, id, "workspace");
+      await waiting(2);
+    } finally {
+      await holder.query("COMMIT");
+      await holder.end();
+    }
+    expect((await narrow)?.outcome).toBe("changed");
+    expect(await widen).toEqual({ outcome: "private_fixed" });
+    expect(await shares().get(ws, id)).toMatchObject({
+      scope: "private",
+      revision: 2,
+    });
+  });
+
   test("a read never mixes one change's scope with another's targets", async () => {
     const ws = await workspace();
     const a = await person(ws);

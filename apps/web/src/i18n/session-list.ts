@@ -66,6 +66,7 @@ export const sessionListKo = {
   "session.shareChange.workspace": "팀이 보기",
   "session.shareChange.team": "고른 팀",
   "session.shareChange.people": "지정한 사람 {count}명(그대로)",
+  "session.shareChange.people.one": "지정한 사람 1명(그대로)",
   "session.shareChange.private": "나만 보기",
   "session.shareChange.workspaceHint": "워크스페이스 모두가 봅니다.",
   "session.shareChange.workspaceLimitedHint": "이 에이전트의 팀 사람이 봅니다.",
@@ -81,6 +82,8 @@ export const sessionListKo = {
   "session.shareChange.teamsNone": "내가 속한 팀이 없습니다.",
   "session.shareChange.teamsOther":
     "내가 속하지 않은 팀 {count}개는 그대로 둡니다.",
+  "session.shareChange.teamsOther.one":
+    "내가 속하지 않은 팀 1개는 그대로 둡니다.",
   "session.shareChange.teamsRequired": "팀을 하나 이상 고르세요.",
   "session.shareChange.cancel": "취소",
   "session.shareChange.submit": "저장",
@@ -163,6 +166,7 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
   "session.shareChange.workspace": "Team",
   "session.shareChange.team": "Chosen teams",
   "session.shareChange.people": "{count} named people (as they are)",
+  "session.shareChange.people.one": "1 named person (as they are)",
   "session.shareChange.private": "Only me",
   "session.shareChange.workspaceHint": "Everyone in the workspace can see it.",
   "session.shareChange.workspaceLimitedHint":
@@ -179,6 +183,7 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
   "session.shareChange.teamsNone": "You are not in any team.",
   "session.shareChange.teamsOther":
     "{count} teams you are not in stay as they are.",
+  "session.shareChange.teamsOther.one": "1 team you are not in stays as it is.",
   "session.shareChange.teamsRequired": "Choose at least one team.",
   "session.shareChange.cancel": "Cancel",
   "session.shareChange.submit": "Save",
@@ -260,6 +265,7 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
   "session.shareChange.workspace": "チーム",
   "session.shareChange.team": "選んだチーム",
   "session.shareChange.people": "指定した人 {count} 人（そのまま）",
+  "session.shareChange.people.one": "指定した人 1 人（そのまま）",
   "session.shareChange.private": "自分だけ",
   "session.shareChange.workspaceHint": "ワークスペースの全員が見られます。",
   "session.shareChange.workspaceLimitedHint":
@@ -276,6 +282,8 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
   "session.shareChange.teamsNone": "所属しているチームがありません。",
   "session.shareChange.teamsOther":
     "所属していないチーム {count} 件はそのままにします。",
+  "session.shareChange.teamsOther.one":
+    "所属していないチーム 1 件はそのままにします。",
   "session.shareChange.teamsRequired": "チームを 1 つ以上選んでください。",
   "session.shareChange.cancel": "キャンセル",
   "session.shareChange.submit": "保存",

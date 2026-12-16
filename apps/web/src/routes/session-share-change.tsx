@@ -97,6 +97,12 @@ function ContinueFrom({ detail }: { readonly detail: AgentDetail }) {
   );
 }
 
+const LABELS = {
+  workspace: "session.shareChange.workspace",
+  team: "session.shareChange.team",
+  private: "session.shareChange.private",
+} as const satisfies Record<Exclude<Choice, "people">, string>;
+
 const HINTS = {
   workspace: "session.shareChange.workspaceHint",
   team: "session.shareChange.teamHint",
@@ -212,7 +218,8 @@ function ShareChange({
             </DialogDescription>
           </DialogHeader>
           <FieldSet>
-            <FieldLegend id={legendId} variant="label">
+            {/* The dialog's title says it on screen already. */}
+            <FieldLegend id={legendId} variant="label" className="sr-only">
               {t("session.shareChange.title")}
             </FieldLegend>
             <RadioGroup
@@ -231,10 +238,13 @@ function ShareChange({
                   <RadioGroupItem id={`${itemId}-${value}`} value={value} />
                   <FieldLabel htmlFor={`${itemId}-${value}`}>
                     {value === "people"
-                      ? t("session.shareChange.people", {
-                          count: share.user_ids.length,
-                        })
-                      : t(`session.shareChange.${value}`)}
+                      ? t(
+                          share.user_ids.length === 1
+                            ? "session.shareChange.people.one"
+                            : "session.shareChange.people",
+                          { count: share.user_ids.length },
+                        )
+                      : t(LABELS[value])}
                   </FieldLabel>
                 </Field>
               ))}
@@ -280,9 +290,12 @@ function ShareChange({
               )}
               {mine.data && otherTeams.length > 0 ? (
                 <FieldDescription>
-                  {t("session.shareChange.teamsOther", {
-                    count: otherTeams.length,
-                  })}
+                  {t(
+                    otherTeams.length === 1
+                      ? "session.shareChange.teamsOther.one"
+                      : "session.shareChange.teamsOther",
+                    { count: otherTeams.length },
+                  )}
                 </FieldDescription>
               ) : null}
               <FieldError id={teamsId}>

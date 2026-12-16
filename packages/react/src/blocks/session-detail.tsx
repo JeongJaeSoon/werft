@@ -138,6 +138,13 @@ export interface SessionDetailProps extends SessionActionProps {
     session: SessionDetailData,
     share: SessionShareView,
   ) => ReactNode;
+  /**
+   * The person viewing, by user id. A private session reads as theirs alone
+   * only for the person who started it; anyone else who may see it (a key's
+   * admin, one who took it over), or a host that does not say, reads it as
+   * its creator's.
+   */
+  readonly viewerUserId?: string | undefined;
 }
 
 export type SessionDetailTab = "chat" | "outputs";
@@ -186,6 +193,7 @@ export function SessionDetail({
   notice,
   noApproverAction,
   shareAction,
+  viewerUserId,
   unavailable,
   refusal,
 }: SessionDetailProps) {
@@ -538,6 +546,7 @@ export function SessionDetail({
           // A second press joins the read already going, data or not.
           retryShare={() => void share.refetch({ cancelRefetch: false })}
           shareAction={shareAction}
+          viewerUserId={viewerUserId}
         />
         <SessionProgress
           session={detail}
@@ -730,12 +739,14 @@ function SessionMeta({
   shareFailure,
   retryShare,
   shareAction,
+  viewerUserId,
 }: {
   readonly session: SessionDetailData;
   readonly share: SessionShareView | undefined;
   readonly shareFailure: unknown;
   readonly retryShare: () => void;
   readonly shareAction: SessionDetailProps["shareAction"];
+  readonly viewerUserId: string | undefined;
 }) {
   const { t, locale } = useBlockText();
   const [copied, setCopied] = useState(false);
@@ -814,6 +825,10 @@ function SessionMeta({
         share={share}
         failure={shareFailure}
         onRetry={retryShare}
+        mine={
+          viewerUserId !== undefined &&
+          session.created_by?.user_id === viewerUserId
+        }
       />
       {share && !shareFailure && shareAction
         ? shareAction(session, share)
@@ -823,12 +838,17 @@ function SessionMeta({
 }
 
 /** Null for a scope this build does not know, which may reach fewer people than the workspace. */
-function shareText(t: BlockText, share: SessionShareView): string | null {
+function shareText(
+  t: BlockText,
+  share: SessionShareView,
+  mine: boolean,
+): string | null {
   if (share.scope === "people")
     return t("session.share.people", { count: share.user_ids.length });
   if (share.scope === "team")
     return t("session.share.team", { count: share.team_ids.length });
-  if (share.scope === "private") return t("session.share.private");
+  if (share.scope === "private")
+    return t(mine ? "session.share.private" : "session.share.privateCreator");
   if (share.scope === "private_channel")
     return t("session.share.privateChannel");
   if (share.scope !== "workspace") return null;
@@ -851,16 +871,19 @@ function SessionShare({
   share,
   failure,
   onRetry,
+  mine,
 }: {
   readonly share: SessionShareView | undefined;
   readonly failure: unknown;
   readonly onRetry: () => void;
+  /** The viewer started the session. */
+  readonly mine: boolean;
 }) {
   const { t } = useBlockText();
   const failedId = useId();
   const pressed = useRef(false);
   const shown = useRef<HTMLElement | null>(null);
-  const text = share ? shareText(t, share) : null;
+  const text = share ? shareText(t, share, mine) : null;
   // A pressed retry takes its button away; focus lands on what it brought.
   useLayoutEffect(() => {
     if (!pressed.current) return;

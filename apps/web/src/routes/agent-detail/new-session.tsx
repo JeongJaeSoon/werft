@@ -182,6 +182,7 @@ type CreateBody = {
   agent_release_id: string;
   message: string;
   share_scope: NewSessionShareScope;
+  remember_share_scope?: false;
 };
 
 // The order the choice reads in; the record keeps a new value from going
@@ -192,20 +193,23 @@ const SHARE_SCOPES = {
 } as const satisfies Record<NewSessionShareScope, Parameters<Translate>[0]>;
 
 /**
- * Who sees the session about to open, and that the next one starts the same.
- * `workspace` reaches the whole workspace when the agent's managing team is
- * the holding team, or a server before `audience_limited` does not say.
+ * Who sees the session about to open, and, when the choice is kept, that the
+ * next one starts the same. `workspace` reaches the whole workspace when the
+ * agent's managing team is the holding team, or a server before
+ * `audience_limited` does not say.
  */
 function ShareScopeChoice({
   value,
   onChange,
   disabled,
   audienceLimited,
+  kept,
 }: {
   readonly value: NewSessionShareScope;
   readonly onChange: (next: NewSessionShareScope) => void;
   readonly disabled: boolean;
   readonly audienceLimited: boolean;
+  readonly kept: boolean;
 }) {
   const { t } = useI18n();
   const legendId = useId();
@@ -241,6 +245,7 @@ function ShareScopeChoice({
               ? "agent.newSession.share.teamHint"
               : "agent.newSession.share.workspaceHint",
         )}
+        {kept ? <> {t("agent.newSession.share.kept")}</> : null}
       </FieldDescription>
     </FieldSet>
   );
@@ -337,8 +342,11 @@ export function NewSessionButton({
       ) as Promise<CreateSessionResponse>,
     onSuccess: async (created) => {
       unanswered.current = null;
-      // The choice sent is the person's default now.
-      void queryClient.invalidateQueries({ queryKey: queryKeys.me });
+      // The choice sent is the person's default now, unless it continued a
+      // session, which keeps none.
+      if (!continuing) {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.me });
+      }
       void queryClient.invalidateQueries({
         ...sessionsQuery(client),
         exact: true,
@@ -414,6 +422,8 @@ export function NewSessionButton({
               agent_release_id: releaseId,
               message,
               share_scope: shareScope,
+              // Only a choice made in the new-session window is kept.
+              ...(continuing ? { remember_share_scope: false as const } : {}),
             },
           });
     if (next === null) return;
@@ -484,6 +494,7 @@ export function NewSessionButton({
             onChange={setPicked}
             disabled={create.isPending}
             audienceLimited={audienceLimited === true}
+            kept={!continuing}
           />
           {error ? <FormError>{error}</FormError> : null}
           <DialogFooter>

@@ -181,6 +181,10 @@ describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
       ["private", "false"],
     ]);
     expect(hintOf(dialog)).toBe("워크스페이스 모두가 봅니다.");
+    // The title already says it on screen; the group's name is read only.
+    expect(
+      within(dialog).getByText("누가 보나", { selector: "legend" }).className,
+    ).toContain("sr-only");
     await user.click(radio(dialog, "나만 보기"));
     expect(hintOf(dialog)).toBe(WARNING);
     await user.click(
@@ -264,6 +268,35 @@ describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
     );
   });
 
+  test.each([
+    ["people", { scope: "people", user_ids: [USER_ID] }, "1 named person"],
+    [
+      "team",
+      { scope: "team", team_ids: [crypto.randomUUID()] },
+      "1 team you are not in stays as it is.",
+    ],
+  ] as const)("en은 하나일 때 단수형으로 읽는다(%s)", async (_, over, text) => {
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      await routes({ share: shareOf(over) }),
+      "en",
+    );
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", { name: "Change who can see it" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    if (over.scope === "team") {
+      expect(await within(dialog).findByText(text)).toBeTruthy();
+    } else {
+      expect(
+        within(dialog).getByRole("radio", {
+          name: `${text} (as they are)`,
+        }),
+      ).toBeTruthy();
+    }
+  });
+
   test("그사이 나만 보기로 좁혀져 409 private_session이면 넓힐 수 없다고 말하고 공유를 다시 읽는다", async () => {
     const { api } = renderAt(
       `/sessions/${SESSION_ID}`,
@@ -330,6 +363,58 @@ describe("세션 공유 바꾸기: 나만 보는 세션", () => {
     ).toBe("");
     expect(sharePosts(api)).toEqual([]);
   });
+
+  test("이어가기는 기억값을 바꾸지 않음: 다음에도 이렇게 시작한다는 안내 없이, 고른 값을 기억하지 말라고 보낸다", async () => {
+    const newId = crypto.randomUUID();
+    const { api, history } = renderAt(`/sessions/${SESSION_ID}`, {
+      ...(await routes({ share: shareOf({ scope: "private", revision: 1 }) })),
+      "POST /v1/sessions": () =>
+        json(201, {
+          session_id: newId,
+          turn_id: "1",
+          receipt_id: crypto.randomUUID(),
+          receipt_status: "accepted",
+          status: "queued",
+        }),
+    });
+    const user = await setupUser();
+    const start = await screen.findByRole("button", { name: CONTINUE });
+    await waitFor(() => expect(start.getAttribute("aria-disabled")).toBeNull());
+    await user.click(start);
+    const dialog = await screen.findByRole("dialog");
+    const group = within(dialog).getByRole("radiogroup", { name: "누가 보나" });
+    const hint = () =>
+      document.getElementById(group.getAttribute("aria-describedby") ?? "")
+        ?.textContent;
+    expect(hint()).toBe(
+      "워크스페이스 모두가 봅니다. 에이전트 계정으로 합니다.",
+    );
+    await user.click(within(dialog).getByRole("radio", { name: "나만 보기" }));
+    expect(hint()).toBe(
+      "나만 봅니다. 내 연결이 있으면 내 계정으로 읽습니다. 나중에 팀과 이어가려면 새 팀 세션을 엽니다.",
+    );
+    expect(within(dialog).queryByText(/다음 새 세션도/)).toBeNull();
+    await user.click(within(dialog).getByRole("radio", { name: "팀이 보기" }));
+    await user.type(within(dialog).getByLabelText("첫 메시지"), "이어서 해 줘");
+    await user.click(within(dialog).getByRole("button", { name: "세션 시작" }));
+    await waitFor(() =>
+      expect(history.location.pathname).toBe(`/sessions/${newId}`),
+    );
+    expect(
+      api.calls
+        .filter(
+          (call) => call.method === "POST" && call.path === "/v1/sessions",
+        )
+        .map((call) => call.body),
+    ).toEqual([
+      {
+        agent_release_id: expect.any(String),
+        message: "이어서 해 줘",
+        share_scope: "workspace",
+        remember_share_scope: false,
+      },
+    ]);
+  });
 });
 
 describe("세션 공유 바꾸기: 단추가 없는 세션", () => {
@@ -356,6 +441,28 @@ describe("세션 공유 바꾸기: 단추가 없는 세션", () => {
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(screen.queryByRole("button", { name: CHANGE })).toBeNull();
       expect(screen.queryByRole("button", { name: CONTINUE })).toBeNull();
+    },
+  );
+
+  test.each([
+    ["다른 사람이 만든", otherOwner],
+    ["API 키가 연", { channel: "api", created_by: null }],
+  ] as const)(
+    "%s 나만 보는 세션은 보는 사람(인수자, 키의 admin)에게 나만 보기가 아니라 만든 사람만 보기로 읽힌다",
+    async (_, over) => {
+      renderAt(
+        `/sessions/${SESSION_ID}`,
+        await routes({
+          session: { ...detail, ...over } as SessionDetail,
+          share: shareOf({ scope: "private" }),
+        }),
+      );
+      expect(await shareLine("만든 사람만 보기")).not.toHaveLength(0);
+      expect(
+        screen.queryAllByText(
+          (_, element) => element?.textContent === "공유 범위: 나만 보기",
+        ),
+      ).toHaveLength(0);
     },
   );
 });

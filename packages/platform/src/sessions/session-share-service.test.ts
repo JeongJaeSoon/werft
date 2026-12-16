@@ -61,6 +61,29 @@ describe("startShareOf: how a new session starts shared", () => {
     });
   });
 
+  test("a continued session's choice (remember_share_scope: false) opens it so and is not remembered", () => {
+    for (const sent of ["private", "workspace"] as const) {
+      expect(
+        startShareOf(
+          { body: { share_scope: sent, remember_share_scope: false } },
+          true,
+        ).rememberShareScope,
+      ).toBeUndefined();
+    }
+    expect(
+      startShareOf(
+        { body: { share_scope: "private", remember_share_scope: false } },
+        true,
+      ),
+    ).toEqual({ shareScope: "private" });
+    expect(
+      startShareOf(
+        { body: { share_scope: "private", remember_share_scope: true } },
+        true,
+      ),
+    ).toEqual({ shareScope: "private", rememberShareScope: "private" });
+  });
+
   test("an API key's choice opens the session so and is not remembered", () => {
     expect(startShareOf({ body: { share_scope: "private" } }, false)).toEqual({
       shareScope: "private",

@@ -33,11 +33,12 @@ export const agentOverviewKo = {
   "agent.newSession.share.private": "나만 보기",
   "agent.newSession.share.workspace": "팀이 보기",
   "agent.newSession.share.privateHint":
-    "나만 봅니다. 내 연결이 있으면 내 계정으로 읽습니다. 나중에 팀과 이어가려면 새 팀 세션을 엽니다. 다음 새 세션도 이렇게 시작합니다.",
+    "나만 봅니다. 내 연결이 있으면 내 계정으로 읽습니다. 나중에 팀과 이어가려면 새 팀 세션을 엽니다.",
   "agent.newSession.share.teamHint":
-    "이 에이전트의 팀 사람이 봅니다. 에이전트 계정으로 합니다. 다음 새 세션도 이렇게 시작합니다.",
+    "이 에이전트의 팀 사람이 봅니다. 에이전트 계정으로 합니다.",
   "agent.newSession.share.workspaceHint":
-    "워크스페이스 모두가 봅니다. 에이전트 계정으로 합니다. 다음 새 세션도 이렇게 시작합니다.",
+    "워크스페이스 모두가 봅니다. 에이전트 계정으로 합니다.",
+  "agent.newSession.share.kept": "다음 새 세션도 이렇게 시작합니다.",
   "agent.newSession.cancel": "취소",
   "agent.newSession.submit": "세션 시작",
   "agent.newSession.submitting": "시작하는 중…",
@@ -118,11 +119,12 @@ export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
   "agent.newSession.share.private": "Only me",
   "agent.newSession.share.workspace": "Team",
   "agent.newSession.share.privateHint":
-    "Only you can see it. Your own connections are used when you have them. To carry on with your team later, open a new team session. New sessions start this way next time.",
+    "Only you can see it. Your own connections are used when you have them. To carry on with your team later, open a new team session.",
   "agent.newSession.share.teamHint":
-    "People on this agent's team can see it. The agent's account is used. New sessions start this way next time.",
+    "People on this agent's team can see it. The agent's account is used.",
   "agent.newSession.share.workspaceHint":
-    "Everyone in the workspace can see it. The agent's account is used. New sessions start this way next time.",
+    "Everyone in the workspace can see it. The agent's account is used.",
+  "agent.newSession.share.kept": "New sessions start this way next time.",
   "agent.newSession.cancel": "Cancel",
   "agent.newSession.submit": "Start session",
   "agent.newSession.submitting": "Starting…",
@@ -195,11 +197,12 @@ export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
   "agent.newSession.share.private": "自分だけ",
   "agent.newSession.share.workspace": "チーム",
   "agent.newSession.share.privateHint":
-    "自分だけが見られます。自分の接続があれば自分のアカウントを使います。後でチームと続けるには、新しいチームのセッションを開きます。次の新しいセッションもこの設定で始まります。",
+    "自分だけが見られます。自分の接続があれば自分のアカウントを使います。後でチームと続けるには、新しいチームのセッションを開きます。",
   "agent.newSession.share.teamHint":
-    "このエージェントのチームの人が見られます。エージェントのアカウントを使います。次の新しいセッションもこの設定で始まります。",
+    "このエージェントのチームの人が見られます。エージェントのアカウントを使います。",
   "agent.newSession.share.workspaceHint":
-    "ワークスペースの全員が見られます。エージェントのアカウントを使います。次の新しいセッションもこの設定で始まります。",
+    "ワークスペースの全員が見られます。エージェントのアカウントを使います。",
+  "agent.newSession.share.kept": "次の新しいセッションもこの設定で始まります。",
   "agent.newSession.cancel": "キャンセル",
   "agent.newSession.submit": "セッションを開始",
   "agent.newSession.submitting": "開始しています…",

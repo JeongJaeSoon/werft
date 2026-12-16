@@ -38,7 +38,7 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useCan } from "../auth/guard.tsx";
+import { useCan, useMe } from "../auth/guard.tsx";
 import {
   CursorListFailure,
   type GoToPage,
@@ -674,11 +674,13 @@ export function SessionDetailScreen() {
   const unavailable = useUnavailable();
   const agentStop = useAgentStopOnSession(id);
   const [takenOver, setTakenOver] = useState<string | null>(null);
+  const principal = useMe()?.principal;
   return (
     // The screen fills the area under the top bar, so the chat reaches the bottom.
     <div className="flex flex-1 flex-col">
       <SessionDetail
         id={id}
+        viewerUserId={principal?.kind === "user" ? principal.id : undefined}
         tab={tab ?? "chat"}
         onTabChange={(next) =>
           void navigate({

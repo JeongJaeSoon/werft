@@ -707,7 +707,7 @@ describe("이 에이전트로 새 세션", () => {
     const keys = Object.keys(agentsKo).filter((key) =>
       key.startsWith("agent.newSession."),
     ) as (keyof typeof agentsKo)[];
-    expect(keys).toHaveLength(20);
+    expect(keys).toHaveLength(21);
     for (const key of keys) {
       expect(agentsEn[key]?.trim()).toBeTruthy();
       expect(agentsJa[key]?.trim()).toBeTruthy();
@@ -740,6 +740,13 @@ describe("새 세션의 누가 보나", () => {
     const id = group.getAttribute("aria-describedby") ?? "";
     return document.getElementById(id)?.textContent;
   };
+  /** A hint in the new-session window, which keeps the choice and says so. */
+  const keptHint = (
+    key:
+      | "agent.newSession.share.privateHint"
+      | "agent.newSession.share.teamHint"
+      | "agent.newSession.share.workspaceHint",
+  ) => `${agentsKo[key]} ${agentsKo["agent.newSession.share.kept"]}`;
   const posted = (api: { calls: readonly Recorded[] }) =>
     api.calls.filter(
       (call) => call.method === "POST" && call.path === "/v1/sessions",
@@ -755,7 +762,7 @@ describe("새 세션의 누가 보나", () => {
     const { user, dialog } = await openDialog();
     expect(checked(dialog)).toEqual(["workspace"]);
     expect(hintOf(dialog)).toBe(
-      agentsKo["agent.newSession.share.workspaceHint"],
+      keptHint("agent.newSession.share.workspaceHint"),
     );
     await user.type(within(dialog).getByLabelText(MESSAGE), "요약해 줘");
     await user.click(within(dialog).getByRole("button", { name: SUBMIT }));
@@ -780,7 +787,7 @@ describe("새 세션의 누가 보나", () => {
     });
     const { user, dialog } = await openDialog();
     expect(checked(dialog)).toEqual(["private"]);
-    expect(hintOf(dialog)).toBe(agentsKo["agent.newSession.share.privateHint"]);
+    expect(hintOf(dialog)).toBe(keptHint("agent.newSession.share.privateHint"));
     expect(hintOf(dialog)).toContain(
       "나중에 팀과 이어가려면 새 팀 세션을 엽니다.",
     );
@@ -841,10 +848,10 @@ describe("새 세션의 누가 보나", () => {
         }),
     });
     const { user, dialog } = await openDialog();
-    expect(hintOf(dialog)).toBe(agentsKo["agent.newSession.share.teamHint"]);
+    expect(hintOf(dialog)).toBe(keptHint("agent.newSession.share.teamHint"));
     await user.click(radio(dialog, ONLY_ME));
     expect(checked(dialog)).toEqual(["private"]);
-    expect(hintOf(dialog)).toBe(agentsKo["agent.newSession.share.privateHint"]);
+    expect(hintOf(dialog)).toBe(keptHint("agent.newSession.share.privateHint"));
   });
 
   test("키보드만으로 화살표로 고르고, 화면 읽기는 묶음 이름 누가 보나를 읽는다", async () => {
