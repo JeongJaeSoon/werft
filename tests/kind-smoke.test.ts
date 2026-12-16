@@ -116,12 +116,14 @@ test("kind_setup_link_token says nothing for a new link or an existing owner", (
 test("netpol.sh finds the proxy beside the headless Service of the same label", () => {
   fake("bin/kind", ":");
   fake("deploy/kind/up.sh", ":");
+  // A first install, its workers in a namespace of their own.
+  fake("bin/helm", `echo '{"version":1}'`);
   // Two Services answer the label, the second after a reader of one line left.
   fake(
     "bin/kubectl",
     `case "$*" in
   *"get svc -l "*) echo service/werft-egress-proxy; sleep 0.2; echo service/werft-proxy-pods ;;
-  *" logs job/"*) echo '{"verdict":"isolated","reached":[]}' ;;
+  *" logs job/"*) echo 'UNPROVEN Not judged yet: this is the first install with a worker namespace of its own. Run helm upgrade once more with the same VERSION to judge.'; echo '{"verdict":"unproven","reached":[]}' ;;
   *"delete pod netpol-worker --ignore"*) exit 7 ;;
   *) echo 10.0.0.1 ;;
 esac`,

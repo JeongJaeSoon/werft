@@ -158,8 +158,9 @@ fi
 if [ "$KIND_MODEL" = fake ]; then
   k rollout status "deploy/${fullname}-conversation-runtime" --timeout=300s
 fi
-# The install's hook: kindnet enforces the worker NetworkPolicy.
-isolation_verdict isolated
+# The install's hook: unjudged on a first install into a worker namespace
+# of its own; the upgrade below has the Services' addresses and judges.
+isolation_verdict_installed
 pass
 
 # One session reaches turn 1 completed in a worker Pod the scheduler launched,

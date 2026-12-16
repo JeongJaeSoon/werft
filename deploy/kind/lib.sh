@@ -19,14 +19,32 @@ kind_fullname() {
 }
 
 # isolation_verdict <isolated|reachable|unproven>: fails unless the verdict
-# line of the isolation-check hook the last install or upgrade ran says so.
+# line of the isolation-check hook the last install or upgrade ran, in the
+# workers' namespace, says so.
 isolation_verdict() {
-  local log verdict
-  log="$(k logs "job/$(kind_fullname)-isolation-check")"
+  local log verdict namespace
+  namespace="$(kind_worker_namespace)"
+  log="$(kubectl -n "$namespace" logs "job/$(kind_fullname)-isolation-check")"
+  echo "isolation check in ${namespace} (release ${NAMESPACE}):"
   echo "$log"
   verdict="${log##*$'\n'}"
   [ "$(jq -r .verdict <<<"$verdict")" = "$1" ] ||
     fail "the isolation check said ${verdict}, not $1"
+  isolation_log="$log"
+}
+
+# isolation_verdict_installed: after up.sh. A first install whose workers
+# have a namespace of their own has no Service address to dial yet, and says
+# to upgrade again; any other install or upgrade judges.
+isolation_verdict_installed() {
+  if [ "$(helm status "$RELEASE" --namespace "$NAMESPACE" -o json | jq -r .version)" = 1 ] &&
+    [ "$(kind_worker_namespace)" != "$NAMESPACE" ]; then
+    isolation_verdict unproven
+    grep -qF "UNPROVEN Not judged yet: this is the first install with a worker namespace of its own. Run helm upgrade once more with the same VERSION to judge." <<<"$isolation_log" ||
+      fail "the isolation check does not say why it is unproven"
+  else
+    isolation_verdict isolated
+  fi
 }
 
 # Sets created=1 when no kind cluster named CLUSTER_NAME exists, and refuses
