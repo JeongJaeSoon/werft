@@ -8,7 +8,7 @@ import {
   portOf,
   privateRefusal,
 } from "./credential-grant.ts";
-import type { Reply } from "./credential-replies.ts";
+import { type Reply, unreached } from "./credential-replies.ts";
 import { hostKey } from "./host-key.ts";
 import type { ProxyLogger } from "./logger.ts";
 import {
@@ -296,7 +296,7 @@ export function createDialing({
           ...fields,
           reason: decision.reason,
         });
-        return reply(502, decision.reason, purpose);
+        return unreached(reply(502, decision.reason, purpose));
       }
       logger.warn("Credential route denied", {
         ...fields,

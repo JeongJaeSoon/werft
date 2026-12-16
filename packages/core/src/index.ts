@@ -40,6 +40,8 @@ export {
   scopedKey,
   sessionEgressDenialsQuery,
   sessionGithubWorkQuery,
+  sessionListStatusOf,
+  sessionListsFilter,
   sessionOutcomesQuery,
   sessionQuery,
   sessionShareQuery,
