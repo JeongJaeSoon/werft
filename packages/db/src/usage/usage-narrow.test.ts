@@ -149,10 +149,10 @@ describe("usage reads narrowed to a team or an agent", () => {
 
     const team = narrowed({ teamId: teamX });
     const byAgent = await reader().usageBreakdown(team, period, "agent");
-    expect(byAgent.rows.map((row) => row.key)).toEqual([a2, a1]);
     expect(micro(byAgent.totals.costUsd)).toBe(rowsCost);
     expect(micro(byAgent.totals.conversation?.costUsd ?? "")).toBe(rowsTalk);
     expect(byAgent.totals.sessionCount).toBe(3);
+    expect(byAgent.rows.map((row) => row.key)).toEqual([a2, a1]);
 
     const byModel = await reader().usageBreakdown(team, period, "model");
     expect(micro(byModel.totals.costUsd)).toBe(rowsCost);
