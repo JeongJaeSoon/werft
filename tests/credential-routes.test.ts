@@ -31,11 +31,7 @@ import {
   startFakeAnthropicServer,
   textReply,
 } from "@werft-ai/testkit/fake-anthropic";
-import {
-  type FakeMcp,
-  sha256Hex,
-  startFakeMcp,
-} from "@werft-ai/testkit/fake-mcp";
+import { type FakeMcp, startFakeMcp } from "@werft-ai/testkit/fake-mcp";
 import {
   createServedRepository,
   type GitHttpServer,
