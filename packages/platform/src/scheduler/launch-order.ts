@@ -63,6 +63,13 @@ export const SEAT_RULES = {
    * waiting person up past it: the next worker is asked.
    */
   handoverUntoldMs: 120_000,
+  /**
+   * How long a session nobody is marked as waiting on stands in line before
+   * a seat kept for a person is its too: well past one handover's capture,
+   * so a person still comes first while it runs, and work no person waits on
+   * is not passed over for good while marked sessions keep coming.
+   */
+  personSeatOpensAfterMs: 5 * 60_000,
 } as const;
 
 /**
@@ -220,7 +227,8 @@ const later = (a: Date, b: Date | null) => (b !== null && b > a ? b : a);
  * turn on, and other long work takes the seats they leave. The first
  * `entrusted` seats are picked among the short sessions that could have
  * asked for a yield while any waits, and the `personFirst` seats after them
- * among the sessions a person waits on while any waits, by the same order.
+ * among the sessions a person waits on, or that waited
+ * `SEAT_RULES.personSeatOpensAfterMs`, while any waits, by the same order.
  * Neither keeps a seat empty: with none of those waiting, it goes by the
  * line.
  */
@@ -350,7 +358,10 @@ export function planLaunches(input: {
       return (s) => s.order === SHORT && s.returnedForRoom !== true;
     }
     if (seat < entrusted + personFirst) {
-      return (s) => s.awaitedByPerson === true && s.returnedForRoom !== true;
+      return (s) =>
+        (s.awaitedByPerson === true ||
+          s.waitedMs >= SEAT_RULES.personSeatOpensAfterMs) &&
+        s.returnedForRoom !== true;
     }
     return null;
   };
