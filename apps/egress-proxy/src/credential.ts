@@ -29,6 +29,7 @@ import {
   LEDGER_TIMEOUT_MS,
   MAX_ERROR_BODY_BYTES,
   MAX_OBJECT_BODY_BYTES,
+  MCP_SERVER_UNAUTHORIZED,
   PACKAGES_OFF,
   PACKAGES_OFF_REASONS,
   REFUSAL_EXCERPT_CHARS,
@@ -1131,12 +1132,20 @@ export function startCredentialProxy(
       headers.set("content-length", length);
     }
     if (route.purpose === "mcp") {
-      // The service account's credential is the operator's to fix; a 401 and
-      // its challenge would send the worker's client after a login of its own.
+      if (response.status === 401) {
+        // Only the fact goes on: the server's words and headers may name its
+        // account or what it was sent, and no challenge is the worker's to
+        // answer.
+        await response.body?.cancel();
+        return reply(
+          401,
+          `${MCP_SERVER_UNAUTHORIZED}: the MCP server did not accept the credential sent for it (HTTP 401)`,
+        );
+      }
       headers.delete("www-authenticate");
     }
     if (!response.ok) {
-      const relayed = await withheldIfLeaking(
+      return withheldIfLeaking(
         response,
         headers,
         secrets,
@@ -1144,9 +1153,6 @@ export function startCredentialProxy(
         { ...fields, path: route.path },
         grant.conversationCallId !== null,
       );
-      return route.purpose === "mcp" && relayed.status === 401
-        ? new Response(relayed.body, { status: 403, headers: relayed.headers })
-        : relayed;
     }
     const encoding = response.headers.get("content-encoding");
     if (encoding !== null && encoding.toLowerCase() !== "identity") {

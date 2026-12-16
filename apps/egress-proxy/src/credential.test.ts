@@ -6,6 +6,7 @@ import {
   expect,
   test,
 } from "bun:test";
+import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { connect, createServer, type Socket } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
@@ -6161,6 +6162,8 @@ describe("startCredentialProxy", () => {
       });
     const TOOLS_CALL =
       '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"whoami"}}';
+    const UNAUTHORIZED =
+      "mcp_server_unauthorized: the MCP server did not accept the credential sent for it (HTTP 401)\n";
 
     test("asks with the server and call, and sends the service account's bearer", async () => {
       const up = upstream(() =>
@@ -8235,7 +8238,7 @@ describe("startCredentialProxy", () => {
       expect(up.seen).toEqual([]);
     });
 
-    test("an upstream 401 reaches the worker as 403 with no challenge", async () => {
+    test("an upstream 401 with a challenge reaches the worker as 401 mcp_server_unauthorized, with no challenge", async () => {
       const up = upstream(
         () =>
           new Response("bad credential", {
@@ -8250,8 +8253,105 @@ describe("startCredentialProxy", () => {
       );
       const server = proxy(auth.url, up.port);
       const response = await call(server.port, TOOLS_CALL);
-      expect(response.status).toBe(403);
+      expect(response.status).toBe(401);
+      expect(await response.text()).toBe(UNAUTHORIZED);
       expect(response.headers.get("www-authenticate")).toBeNull();
+    });
+
+    test("an upstream 401 reaches the worker as 401 mcp_server_unauthorized, with none of the server's body or headers, and the next call goes through", async () => {
+      const value = `mcp_${randomBytes(24).toString("base64url")}`;
+      let refusing = true;
+      const up = upstream(() => {
+        if (!refusing) {
+          return Response.json({ jsonrpc: "2.0", id: 1, result: {} });
+        }
+        refusing = false;
+        return new Response(`token ${value} has expired`, {
+          status: 401,
+          headers: {
+            "www-authenticate": `Bearer error="invalid_token", error_description="${value}"`,
+            "x-account": value,
+            "mcp-session-id": value,
+          },
+        });
+      });
+      const auth = authorizer(
+        granting(`http://upstream.test:${up.port}/mcp`, [
+          ["authorization", `Bearer ${SERVICE_ACCOUNT}`],
+        ]),
+      );
+      const lines: string[] = [];
+      const server = proxy(auth.url, up.port, {
+        logger: createProxyLogger("debug", (line) => lines.push(line)),
+      });
+      const response = await call(server.port, TOOLS_CALL);
+      expect(response.status).toBe(401);
+      expect(await response.text()).toBe(UNAUTHORIZED);
+      expect(response.headers.get("www-authenticate")).toBeNull();
+      expect(response.headers.get("x-account")).toBeNull();
+      expect(response.headers.get("mcp-session-id")).toBeNull();
+      expect(JSON.stringify([...response.headers])).not.toContain(value);
+      const next = await call(server.port, TOOLS_CALL);
+      expect(next.status).toBe(200);
+      expect(await next.json()).toEqual({ jsonrpc: "2.0", id: 1, result: {} });
+      expect(up.seen).toHaveLength(2);
+      const logged = lines.join("\n");
+      expect(logged).toContain('"status":401');
+      expect(logged).not.toContain(value);
+    });
+
+    test("an upstream 403 or 500 is relayed as before: its status and body, no challenge", async () => {
+      for (const status of [403, 500]) {
+        const up = upstream(
+          () =>
+            new Response(`refused with ${status}`, {
+              status,
+              headers: {
+                "www-authenticate": 'Bearer error="insufficient_scope"',
+              },
+            }),
+        );
+        const auth = authorizer(
+          granting(`http://upstream.test:${up.port}/mcp`, [
+            ["authorization", `Bearer ${SERVICE_ACCOUNT}`],
+          ]),
+        );
+        const server = proxy(auth.url, up.port);
+        const response = await call(server.port, TOOLS_CALL);
+        expect([
+          response.status,
+          await response.text(),
+          response.headers.get("www-authenticate"),
+        ]).toEqual([status, `refused with ${status}`, null]);
+      }
+    });
+
+    test("an upstream that cannot be reached is the proxy's 502, marked unreached", async () => {
+      const auth = authorizer(
+        granting(`http://upstream.test:${REFUSING_PORT}/mcp`, [
+          ["authorization", `Bearer ${SERVICE_ACCOUNT}`],
+        ]),
+      );
+      const server = proxy(auth.url, REFUSING_PORT);
+      const response = await call(
+        server.port,
+        TOOLS_CALL,
+        "POST",
+        AbortSignal.timeout(REFUSAL_DEADLINE_MS),
+      );
+      expect(response.status).toBe(502);
+      expect(response.headers.get(UPSTREAM_UNREACHED_HEADER)).toBe("1");
+      expect(await response.text()).toBe("upstream connection failed\n");
+    });
+
+    test("the authorizer's own 401 on the MCP route is still the egress token's refusal", async () => {
+      const up = upstream(() => new Response("ok"));
+      const auth = authorizer(() => new Response("x", { status: 401 }));
+      const server = proxy(auth.url, up.port);
+      const response = await call(server.port, TOOLS_CALL);
+      expect(response.status).toBe(401);
+      expect(await response.text()).toBe("egress token refused\n");
+      expect(up.seen).toEqual([]);
     });
 
     test("asks again as a regrant while the exchange is open", async () => {
