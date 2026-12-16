@@ -69,6 +69,7 @@ export type EgressAllowRequestStore = {
           | "closed"
           | "actor_inactive"
           | "agent_not_found"
+          | "packages_redirect_host"
           | "requesters_archived";
       }
   >;

@@ -9,6 +9,11 @@ import {
   conversationTurnLeaseIdSchema,
 } from "@werft-ai/contracts";
 import { type TraceId, turnTraceId } from "@werft-ai/observability";
+import {
+  type ConversationRuntimeToken,
+  ENV_RUNTIME_TOKEN_SEAT,
+  holdsLease,
+} from "@werft-ai/platform";
 import { LEASE_HEADERS } from "../ingest/conversation-lane.ts";
 import type {
   AttemptAuthenticator,
@@ -143,6 +148,8 @@ export const RUNTIME_PREVIOUS_BEARER = "previous-runtime-bearer-of-these-tests";
 
 export interface TurnRow {
   readonly lease: ConversationTurnLease;
+  /** The runtime token the lease was taken under; null for none named. */
+  readonly tokenId: string | null;
   /** `held`: leased and not run out; `queued` has no lease to match. */
   readonly state: "queued" | "held" | "ended";
   readonly lostForMs: number;
@@ -166,6 +173,7 @@ export class TurnTable implements ConversationTurnHolders {
   ): TurnRow {
     const added: TurnRow = {
       lease,
+      tokenId: null,
       state: "held",
       lostForMs: 0,
       leaseExpired: false,
@@ -178,7 +186,10 @@ export class TurnTable implements ConversationTurnHolders {
     return added;
   }
 
-  async holdOf(lease: ConversationTurnLease): Promise<ConversationTurnHold> {
+  async holdOf(
+    lease: ConversationTurnLease,
+    token: ConversationRuntimeToken,
+  ): Promise<ConversationTurnHold> {
     this.reads += 1;
     const row = this.rows.get(lease.turnId.toLowerCase());
     if (row === undefined) return "unknown_turn";
@@ -186,7 +197,8 @@ export class TurnTable implements ConversationTurnHolders {
     if (
       row.state === "queued" ||
       !same(row.lease.leaseId, lease.leaseId) ||
-      !same(row.lease.runtimeId, lease.runtimeId)
+      !same(row.lease.runtimeId, lease.runtimeId) ||
+      !holdsLease(row.tokenId, token)
     ) {
       return "not_holder";
     }
@@ -202,10 +214,26 @@ export class TurnTable implements ConversationTurnHolders {
   }
 }
 
+/** The runtime tokens the two bearers are, as the API takes them from its environment. */
+export const RUNTIME_TOKEN: ConversationRuntimeToken = {
+  id: "0b5c8d0e-1f2a-4b3c-8d4e-5f6a7b8c9d01",
+  seat: ENV_RUNTIME_TOKEN_SEAT,
+  origin: "env",
+};
+export const RUNTIME_PREVIOUS_TOKEN: ConversationRuntimeToken = {
+  id: "0b5c8d0e-1f2a-4b3c-8d4e-5f6a7b8c9d02",
+  seat: ENV_RUNTIME_TOKEN_SEAT,
+  origin: "env",
+};
+
 export function runtimeLaneOf(table: TurnTable): ConversationRuntimeLane {
   return {
-    isRuntimeBearer: (token) =>
-      token === RUNTIME_BEARER || token === RUNTIME_PREVIOUS_BEARER,
+    runtimeTokenOf: async (token) =>
+      token === RUNTIME_BEARER
+        ? RUNTIME_TOKEN
+        : token === RUNTIME_PREVIOUS_BEARER
+          ? RUNTIME_PREVIOUS_TOKEN
+          : null,
     turns: table,
   };
 }

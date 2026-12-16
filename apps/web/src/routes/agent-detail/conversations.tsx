@@ -45,6 +45,7 @@ import { LoadFailure } from "../../components/load-failure.tsx";
 import { type MessageKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
 import { TurnDetailDialog, toolLabel } from "./conversation-turn-detail.tsx";
 import { DmSetting } from "./dm-setting.tsx";
+import { FollowUpsSection } from "./follow-ups.tsx";
 
 /** Rows on one page of the list. */
 export const TURN_PAGE_SIZE = 50;
@@ -174,6 +175,7 @@ export function ConversationsTab({
   return (
     <>
       <DmSetting agent={agent} manages={manages} />
+      <FollowUpsSection agentId={agentId} manages={manages} mounted={mounted} />
       <Section
         className="min-w-0"
         title={t("agent.conversations.title")}

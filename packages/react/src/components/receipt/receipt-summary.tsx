@@ -49,7 +49,7 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   create_agent: "에이전트 생성",
   update_agent: "에이전트 수정",
   create_agent_release: "에이전트 release 생성",
-  activate_agent: "에이전트 활성화",
+  activate_agent: "에이전트 설정 전환",
   delete_agent: "에이전트 삭제",
   create_api_key: "API key 발급",
   revoke_api_key: "API key 폐기",

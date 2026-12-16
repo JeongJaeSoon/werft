@@ -70,13 +70,14 @@ import { TurnPhases } from "./turn-phases.ts";
 import { isActivity, watchStall } from "./turn-stall.ts";
 import { settledWithin, until } from "./waits.ts";
 import { TurnApprovals } from "./worker-host-approvals.ts";
-import { OwedCapture } from "./worker-host-capture.ts";
+import { idleStopReason, OwedCapture } from "./worker-host-capture.ts";
 import { WorkerStartup } from "./worker-host-startup.ts";
 import {
   type Captured,
   CLAIM_RETRY_MS,
   type ClaimedLease,
   clearTurnTimers,
+  concernsTurn,
   ENGINE_EXIT_GRACE_MS,
   frameTurn,
   GATEWAY_RETRY_MS,
@@ -1072,8 +1073,7 @@ export class WorkerHost {
       // before the pause is committed or refused.
       if (next.input === null && this.pauseControl !== undefined) continue;
       if (next.input === null) {
-        // Nothing will come however long this waits: give the slot back now
-        // rather than at the idle timeout.
+        // Nothing will come: give the slot back now, not at the idle timeout.
         if (next.reason === "BUDGET_EXCEEDED" || next.draining === true) {
           // A drain asked for the slot captures as a signalled one does.
           await (next.reason === "BUDGET_EXCEEDED"
@@ -1097,10 +1097,11 @@ export class WorkerHost {
           return;
         }
         const idleFor = performance.now() - lastInputAt;
-        if (idleFor >= this.options.timeouts.idleTimeoutMs) {
+        const handover = next.stop_background === true;
+        if (handover || idleFor >= this.options.timeouts.idleTimeoutMs) {
           const ready = await this.owedCapture.readyToIdleOut(
             run,
-            idleFor - this.options.timeouts.idleTimeoutMs,
+            handover ? null : idleFor - this.options.timeouts.idleTimeoutMs,
           );
           if (this.stopping !== undefined) return;
           if (ready === "uncovered") {
@@ -1112,7 +1113,7 @@ export class WorkerHost {
           if (ready === "wait") continue;
           this.stop({
             kind: "idle",
-            reason: `No input for ${Math.round((performance.now() - lastInputAt) / 1000)}s`,
+            reason: idleStopReason(handover, performance.now() - lastInputAt),
           });
           return;
         }
@@ -2698,8 +2699,7 @@ export class WorkerHost {
               : event.type === "tool.called"
                 ? publicIsOurs
                 : event.type === "turn.ended" && turn !== undefined
-                  ? event.turn.inputs.length === 0 ||
-                    event.turn.inputs.includes(turn.uuid)
+                  ? concernsTurn(event.turn, turn)
                   : true;
           if (turn?.closed === false && ours) {
             turn.spans.onEvent(event);
@@ -2826,9 +2826,8 @@ export class WorkerHost {
     const turn = this.turn;
     if (turn === undefined) return;
     const attributed = ended.inputs;
-    // A result that names other inputs belongs to a batch this turn is not
-    // part of; one that names nothing settles nothing on its own.
-    if (attributed.length > 0 && !attributed.includes(turn.uuid)) return;
+    // Its cost, if any, rides on this turn's own result.
+    if (!concernsTurn(ended, turn)) return;
     if (turn.timedOut && attributed.length === 0) {
       // As unproven as no answer at all, and the engine as untrusted.
       this.fail(

@@ -3011,6 +3011,69 @@
       "when": 1797340485167,
       "tag": "0524_operator_rate_priced_by",
       "breakpoints": true
+    },
+    {
+      "idx": 525,
+      "version": "7",
+      "when": 1797348336969,
+      "tag": "0525_turn_forward_allowed",
+      "breakpoints": true
+    },
+    {
+      "idx": 526,
+      "version": "7",
+      "when": 1797351566399,
+      "tag": "0526_attempt_forward_allowed",
+      "breakpoints": true
+    },
+    {
+      "idx": 527,
+      "version": "7",
+      "when": 1797361723183,
+      "tag": "0527_routine_failed_run_reasons",
+      "breakpoints": true
+    },
+    {
+      "idx": 528,
+      "version": "7",
+      "when": 1797368244973,
+      "tag": "0528_conversation_runtime_tokens",
+      "breakpoints": true
+    },
+    {
+      "idx": 529,
+      "version": "7",
+      "when": 1797368300000,
+      "tag": "0529_conversation_turn_queue_runtime_token",
+      "breakpoints": true
+    },
+    {
+      "idx": 530,
+      "version": "7",
+      "when": 1797376042534,
+      "tag": "0530_scheduler_pass_totals",
+      "breakpoints": true
+    },
+    {
+      "idx": 531,
+      "version": "7",
+      "when": 1797377068648,
+      "tag": "0531_cut_turn_retry",
+      "breakpoints": true
+    },
+    {
+      "idx": 532,
+      "version": "7",
+      "when": 1797378765798,
+      "tag": "0532_session_owner_awaiting_input_idx",
+      "breakpoints": true
+    },
+    {
+      "idx": 533,
+      "version": "7",
+      "when": 1797380747360,
+      "tag": "0533_session_count_samples",
+      "breakpoints": true
     }
   ]
 }

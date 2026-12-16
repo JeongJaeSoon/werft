@@ -44,7 +44,7 @@ protocol または[実行前ゲート](#실행-전-게이트)のフィールド�
 2. `egress_proxy` も対象 digest へ替え、`worker` は現行のまま適用します。
 3. `worker` も対象 digest へ替えた最終 release を適用し、停止していた `conversation-runtime` を新しい worker イメージで再起動します。
 
-`control-host` を先に上げると新 `egress-proxy` が呼ぶ API 経路が先に揃い `503` 区間を防げます。`worker` を最後に上げることで旧 API が新 worker フィールドを拒否するのを防ぎます。
+`control-host` を先に上げると新 `egress-proxy` が呼ぶ API 経路が先に揃い `503` 区間を防げます。`worker` を最後に上げることで旧 API が新 worker フィールドを拒否するのを防ぎます。`compose up` で一度に上げると `egress-proxy` が api より先に起動し直すことがあり、その間は外へ出るリクエストが短いあいだ `503` を受けることがあります。上の順序で上げればこれは起きません。
 
 ### 3. upgrade と影響セッション [#3-upgrade와-영향-세션]
 
@@ -57,6 +57,14 @@ scripts/test-ops.sh upgrade release-new.json
 worker イメージが変わると、未回収 checkpoint の復元可否を新イメージで検査します。非互換セッションがあれば終了コード `3` で止まり、`$TEST_OPS_STATE_DIR/upgrade-<時刻>.sessions` に一覧を書き出します。利用者へ通知のうえ正確な ID 一覧を `scripts/test-ops.sh upgrade release-new.json --approve-sessions approved.txt` で渡します（1 件でも異なると拒否）。検査を完走できない場合は未回収 checkpoint を持つ全セッションを影響対象とする fail-closed で停止します。
 
 新 release 起動前に止まると状態ディレクトリに `pending.json` が残り、`start` や旧 release への `upgrade` が拒否されます。原因を直してから同じ対象 release ファイルで `upgrade` を再実行します。`compose down` や再起動からの単純な立ち上げ直しは `upgrade` ではなく `scripts/test-ops.sh start` を使います（[Compose の停止・再起動](/run-server/self-hosting/stop-and-remove#1-compose-중지재시작제거)）。
+
+### 4. 途切れたターンの再試行時刻を書く [#4-끊긴-턴-재시도-시각-적기]
+
+最後の手順として、control-host のコンテナ(api、scheduler、reconciler、slack)と egress-proxy のコンテナがすべて新しい版で起動したことを確かめてから、次のコマンドを一度実行します。worker がいなくなって途切れたターンのうち外に届いた痕跡のないものをプラットフォームが自動で再実行するのは([セッションのライフサイクル](/sessions/lifecycle))、このコマンドが書いた時刻より後に始まったターンだけです。値がなければ再試行は行われず、途切れたターンは以前と同じく「続きから進める」を待ちます。もう一度実行するとその時刻に変わるので、古い版のコンテナが残っているかもしれないときは、それが止まった後にもう一度実行します。
+
+```bash
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/cut-turn-retry-since.ts
+```
 
 ## アップグレード互換性 [#업그레이드-호환성]
 
@@ -124,6 +132,18 @@ SDK が上がるとイメージ搭載のランタイムバージョンが変わ�
 <a id="v0615로-올릴-때" />
 ### `v0.6.15` へ上げるとき
 
+<a id="스냅샷-단가를-운영자-단가로-옮겨-적는-릴리스" />
+#### スナップショットの単価を運用者の単価へ写すリリース
+
+このリリースの migrate は、LiteLLM スナップショットの単価で数えていた接続のモデルに、その単価を運用者の単価として一度だけ写します。次のリリースはスナップショットを外すので、写したモデルはその後も同じ単価で数えます。migration はありません。
+
+- **写すモデル。** 接続の使うモデルのうち、管理者が個別に決めておらず、スナップショットが単価を持つモデル(API の `model_billing[].basis` が `litellm`)です。スナップショットが知らない別名で要求し、応答の名前がスナップショットにあった呼び出しがあれば、その要求の名前(接続の一覧にあるとき)に応答の名前の部分ごとに最も高い単価を写します。無効にした接続も写します。接続定義が `billing: none` の接続、成果判定の接続、管理者が値を決めたモデル、Claude・OpenAI の価格表が知る名前(`azure/` のように最初の `/` より前を外した名前を含む)は変えません。
+- 写したモデルは根拠が `admin` になり、入れた人は空です。保存した項目には写したスナップショットの `price_version` が `carried_from` として付きます。接続ごとに `set_connection_model_billing` の receipt が `by: price_snapshot_carry` で残ります。その後の呼び出しは `priced_by=admin`、`price_version=admin@<写した時刻>` で記録され、金額は同じです。小数 6 桁を超えるスナップショットの単価は 6 桁に切り上げます。
+- **プロンプトの長さで単価が変わるモデルは写しません。** 運用者の単価には長さの区間がありません。このリリースの間はスナップショットが区間どおりに数えます。API の `model_billing[]` に `not_carried: "prompt_tiers"` が付いたモデルです。次のリリースへ上げる前に、コンソールでそのモデルの単価を入れます。入れないと、次のリリースから公開アドレスの接続では呼び出しの前に拒否され、社内ネットワークの接続では 0 円になります。
+- 上げた後、migrate ログの `note:` 行で結果を見ます。`The LiteLLM snapshot's rates were carried into the operator's rates of N models on M connections` なら写しました。写さなかったモデルの数は `prices by prompt length were not carried` の行に、接続や要求の名前が分からず読めなかった呼び出しの数は `were not read for names to carry` の行に出ます。写しは一度だけ動き(`installation_config` の `model_rates_carried`)、次の migrate は何も残しません。管理者が後で消した単価は戻りません。
+- **前の api が残っている間は、写したモデルの値をコンソールで変えません。** 前の api は接続定義と同じ `per_token` を保存するとそのモデルの項目を消すので、写した単価がなくなります。前の版は写したモデルを引き続きスナップショットの単価で数えるので、混在している間も金額は同じです。
+- 戻すときに消すものはありません。前の版は単価の欄を読まず、スナップショットで数えます。
+
 <a id="routine정해진-시간-실행의-회차가-도는-릴리스" />
 #### routine(決まった時刻の実行)の回が動くリリース
 
@@ -168,9 +188,19 @@ SDK が上がるとイメージ搭載のランタイムバージョンが変わ�
 
 このリリースの migrate は `WORKER_IDLE_TIMEOUT_SEC`・`CHECKPOINT_GC_DRY_RUN`・`RECONCILER_DRY_RUN`・`SLACK_ROLE_CLOSE_LINKS`・`EXECUTION_WORKSPACE_GC_MIN_AGE_SEC` をもう移しません。五つの値は `v0.6.14` からコンソールの実行設定(「休んでいる worker」「checkpoint 整理の試し実行」「状態合わせの試し実行」「閉じたセッションの Slack スレッドの紐付け」「新しい作業領域の保護」)が決め、role はそのときからこの env を読んでいません。release の compose ファイルと chart は scheduler・maintenance・slack と checkpoint GC の CronJob にこの名前をもう渡しません。migration はありません。
 
-- **`v0.6.14` より前の版から直接上げると古い値は移りません。** 代わりに既定値(1800 秒、オフ、オフ、オン、3600 秒)で動きます。上げたあとコンソールで保存します。
+- **`v0.6.14` より前の版から直接上げると古い値は移りません。** 代わりに既定値(120 秒、オフ、オフ、オン、3600 秒)で動きます。上げたあとコンソールで保存します。
 - 値が残っていると migrate のログに `Ignored removed settings: <名前>` が出ます。Compose の env と Helm の `worker.idleTimeoutSeconds`・`worker.workspace.gcMinAgeSec`・`checkpointGc.dryRun`、そして `extraEnv`・`config.limits` に書いた同じ名前から消します。release の compose ファイルと chart はこの警告のため、migrate にだけその名前をもう一版渡します。compose はこれまでどおり `RECONCILER_DRY_RUN` を渡しません。
 - 自分の Compose ファイルで role を起動するインストールは、scheduler・maintenance・slack のその行を消します。残しても読むところはありません。
+
+<a id="쉬는-작업자-대기-시간-기본값을-120초로-내리는-릴리스" />
+#### 休んでいる worker の待ち時間の既定値を 120 秒に下げるリリース
+
+このリリースから、実行設定「休んでいる worker」(`worker_idle_sec`)の既定値は 1800 秒ではなく 120 秒です。値を保存したインストールはそのままです。保存したことのないインストールでは、上げたあとに起動する worker から、答えが終わって 2 分間入力がなければ終わります。起動中の worker は起動時に受け取った値を使い続けます。migration はありません。
+
+- worker が終わったあとに来たメッセージは保存したところから続き、最初の反応が約 3 秒遅れます。
+- ターンの終わりに動かしておいたバックグラウンドのコマンド(ビルド、開発サーバー)も worker が終わるときに止まります。最後のターンの保存がまだ終わっていなければ、30 分待ってから止めます。
+- **30 分を保つには、コンソールの設定 > ワークスペース > 実行設定「休んでいる worker」に 1800 を保存します。** 保存したかどうかは `GET /v1/installation-config` の `worker_idle_sec.saved` で確かめます。
+- 戻すと、新しく起動する worker は再び 1800 秒を使います。別途することはありません。
 
 <a id="v0614로-올릴-때" />
 ### `v0.6.14` へ上げるとき

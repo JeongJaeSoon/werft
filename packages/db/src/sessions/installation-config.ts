@@ -1,9 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { parseRequestId } from "@werft-ai/contracts";
+import { addedRedirectHostOverlaps } from "@werft-ai/platform";
 import { inArray, sql } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { installationConfig } from "../schema.ts";
+import {
+  allowedEgressAddresses,
+  PACKAGES_REDIRECT_HOSTS_KEY,
+} from "./egress-destinations.ts";
 import { secretOwnerWorkspace } from "./installation-settings.ts";
 import {
   insertReceipt,
@@ -27,12 +32,19 @@ export interface InstallationConfigStore {
   readAll(): Promise<Record<string, unknown>>;
   /**
    * One transaction for every key. The receipt names only the keys whose
-   * value changed, with what each replaced.
+   * value changed, with what each replaced. Package download hosts that
+   * would newly overlap an allowed address refuse the whole save: nothing
+   * is written, and those entries are answered.
    */
   setValues(input: {
     values: Record<string, unknown>;
     audit: InstallationConfigAudit;
-  }): Promise<{ changed: boolean }>;
+  }): Promise<{ changed: boolean; redirectOverlaps?: string[] }>;
+  /**
+   * Every workspace's allowed addresses, the whole workspace's and each
+   * agent's, once each: what the package download hosts are held apart from.
+   */
+  allowedAddresses(): Promise<{ host: string; port: number }[]>;
   /**
    * Keeps the value only while the key has no row; true when it did. Its
    * receipt has no actor: nobody in the console made the change.
@@ -67,6 +79,8 @@ export function createPostgresInstallationConfigStore(
       return Object.fromEntries(rows.map((row) => [row.key, row.value]));
     },
 
+    allowedAddresses: () => allowedEgressAddresses(db),
+
     setValues({ values, audit }) {
       const keys = Object.keys(values).sort();
       if (keys.length === 0) return Promise.resolve({ changed: false });
@@ -94,6 +108,19 @@ export function createPostgresInstallationConfigStore(
           const legacy = INSTALLATION_CONFIG_LEGACY_KEYS[key];
           return legacy === undefined ? undefined : stored.get(legacy);
         };
+        // Read under the lock a destination add takes too, so the allowed
+        // addresses cannot change between this check and the write.
+        if (keys.includes(PACKAGES_REDIRECT_HOSTS_KEY)) {
+          const before = appliedBefore(PACKAGES_REDIRECT_HOSTS_KEY);
+          const redirectOverlaps = addedRedirectHostOverlaps(
+            Array.isArray(before) ? (before as string[]) : [],
+            values[PACKAGES_REDIRECT_HOSTS_KEY] as string[],
+            await allowedEgressAddresses(tx),
+          );
+          if (redirectOverlaps.length > 0) {
+            return { changed: false, redirectOverlaps };
+          }
+        }
         const changedKeys = keys.filter(
           (key) =>
             !stored.has(key) ||

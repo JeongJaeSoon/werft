@@ -63,6 +63,7 @@ type NavPath =
   | "/settings/workspace/api-keys"
   | "/settings/workspace/login"
   | "/settings/workspace/limits"
+  | "/settings/workspace/runtime/packages"
   | "/settings/workspace/audit-log"
   | "/settings/workspace/ownerless-agents"
   | "/settings/workspace/session-cleanups"
@@ -330,9 +331,20 @@ export function useWorkspaceSettingsNavGroups(): readonly NavGroup[] {
       icon: SettingsIcon,
     });
   }
+  // What the worker images can run: every member reads it at its address.
+  const runtime: NavItem[] = workspaceManage
+    ? [
+        {
+          to: "/settings/workspace/runtime/packages",
+          label: "runtimePackages.nav",
+          icon: SettingsIcon,
+        },
+      ]
+    : [];
   const groups: NavGroup[] = [
     { label: "shell.group.workspace", items: workspace },
     { label: "shell.group.agentConnections", items: agentConnections },
+    { label: "runtimePackages.group", items: runtime },
   ];
   return groups.filter((group) => group.items.length > 0);
 }

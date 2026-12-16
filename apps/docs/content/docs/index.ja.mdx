@@ -1,27 +1,45 @@
 ---
-title: ホーム
-description: Werft 開発者ドキュメント
+title: Werft ドキュメント
+description: 役割別の Werft ドキュメント案内
 ---
 
-<HomeHero />
+# Werft ドキュメント
 
-<Cards>
-  <Card title="ガイド" href="/getting-started/quickstart" description="SDK でエージェントとセッションを作って使う。はじめに、機能、UI コンポーネント、リファレンス" />
-  <Card title="セルフホスト" href="/run-server/self-hosting" description="Werft サーバーを設置して運用する。設置方法の選択から運用作業まで" />
-</Cards>
+Werft は、隔離されたワーカーで AI コーディングエージェントのセッションを実行し、権限と承認ポリシーで制御するセルフホスト型プラットフォームです。
 
-## ガイド
+## チームメンバー
 
-<Cards>
-  <Card title="はじめに" href="/getting-started/quickstart" description="SDK のインストール、最初のセッション作成、権限リクエストとクローズ、クライアント設定" />
-  <Card title="ローカル試験サーバーの実行" href="/run-server/dev-server" description="自分のコンピューターにサーバーを立ち上げ、API キーを取得する" />
-  <Card title="エージェント" href="/agents/create" description="作成、指示文と説明、権限" />
-  <Card title="セッション" href="/sessions/start" description="開始、状態とライフサイクル、承認待ちと再開、クローズ" />
-  <Card title="メッセージ" href="/messages/send" description="送信、ストリーミング受信、添付" />
-  <Card title="push" href="/approvals/request" description="リクエスト、receipt" />
-  <Card title="連携" href="/integrations/github" description="GitHub、Slack" />
-  <Card title="API キー" href="/api-keys" description="発行と scope" />
-  <Card title="観測" href="/observability" description="イベントストリーム、receipt、使用量、サーバー状態。OTel トレースは設定すると出力します" />
-  <Card title="UI コンポーネント" href="/ui/package" description="外部アプリへの @werft-ai/ui インストール、テーマ" />
-  <Card title="リファレンス" href="/reference" description="HTTP API" />
-</Cards>
+Slack や Webコンソールからエージェントに作業を依頼し、権限リクエストに回答します。
+
+- [Slack でエージェントを使う](/integrations/slack-use)
+- [1対1の会話](/agents/dm)
+- [承認待ちと再開](/sessions/waiting-and-resume)
+
+## 管理者
+
+エージェントの作成と設定の使用、権限・チーム・GitHub・Slack 連携を設定します。
+
+- [エージェントの作成と変更履歴](/agents/create)
+- [権限](/agents/permissions)
+- [メンバーとチーム](/members)
+- [GitHub 連携](/integrations/github)
+- [Slack の接続と設定](/integrations/slack)
+
+## SDK・HTTP API 開発者
+
+ローカル試験サーバーを起動し、`@werft-ai/sdk` や `/v1` HTTP API でセッションを自動化します。
+
+- [ローカル試験サーバーの実行](/run-server/dev-server)
+- [SDK のインストールから最初のセッションまで](/getting-started/quickstart)
+- [TypeScript SDK リファレンス](/sdk)
+- [HTTP API 概要](/reference)
+- <SiblingLink href="/api/">HTTP API (Scalar)</SiblingLink>
+
+## セルフホスト運用者
+
+単一サーバーまたは Kubernetes に Werft を設置し、観測と設定を運用します。
+
+- [設置方法の選択と事前確認](/run-server/self-hosting)
+- [初回設置から Slack の応答まで](/run-server/self-hosting/first-install)
+- [観測・ログ・トレース・Datadog](/run-server/self-hosting/observability)
+- [設定・キー・ポート](/run-server/self-hosting/reference/configuration)

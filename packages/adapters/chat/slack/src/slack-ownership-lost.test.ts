@@ -201,6 +201,60 @@ test("how the turn ended decides its notice: a budget refusal recorded before th
   );
 });
 
+test("a cut-off turn run again by itself is told in one line, with nothing to press and no one called", async () => {
+  const [row] = await rowsFor([
+    turn(3, {
+      terminalReason: "worker_gone",
+      cutTurnRetry: "again",
+      workspaceToolsSkipped: "requester",
+    }),
+  ]);
+  expect(row?.kind).toBe("failure_notice");
+  expect(row?.dedupeKey).toBe("failure:link-1:3");
+  expect(row?.body.text).toBe(SLACK_NOTICE_MESSAGES.ko.cutTurnRetrying);
+  expect(row?.body.blocks).toBeUndefined();
+  expect(row?.body.mention_user_ids).toBeUndefined();
+});
+
+test.each([
+  [
+    "ko",
+    "하던 턴이 끊겨 다시 시도했지만 이어 가지 못했습니다.",
+    "마지막 저장 뒤에 한 일은 남아 있을 수 있습니다.",
+  ],
+  [
+    "en",
+    "The turn was cut off, and trying again did not get it going.",
+    "Work done after the last save may still be there.",
+  ],
+  [
+    "ja",
+    "作業中のターンが途切れ、再試行しましたが続けられませんでした。",
+    "最後の保存の後に行った作業は残っている場合があります。",
+  ],
+] as const)(
+  "the last run of it says the retries ended, beside the same button (%s)",
+  async (locale, said, beside) => {
+    const [row] = await rowsFor([
+      turn(5, {
+        terminalReason: WORKER_OWNERSHIP_LOST_REASON,
+        cutTurnRetry: "gave_up",
+        locale,
+      }),
+    ]);
+    expect(row?.body.text).toBe(`${said} ${beside}`);
+    expect(texts(row?.body.blocks)).toEqual([
+      `section: ${said}`,
+      `context: ${beside}`,
+      "actions",
+    ]);
+    expect(buttons(row?.body.blocks)[0]?.action_id).toBe(
+      SLACK_INTERACTION_ACTIONS.turnContinue,
+    );
+    expect(row?.body.mention_user_ids).toEqual(["U0ASKER"]);
+  },
+);
+
 test("once someone pressed, the notice keeps its words and link and has no button to press", () => {
   const notice = slackOwnershipLostNotice({
     locale: "ko",

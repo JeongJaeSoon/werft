@@ -106,6 +106,7 @@ is_helm_path() {
     deploy/helm/* | scripts/fetch-pinned.ts | .github/scripts/chart-* | \
       packages/runtime-core/src/image-runtime.ts | packages/runtime-core/src/checkpoint-manifest.ts | \
       packages/runtime-core/src/commit-attribution.ts | \
+      apps/control-host/src/api/shutdown.ts | apps/control-host/src/api/deadline.ts | \
       infra/localstack/init/* | deploy/kind/deps.yaml) return 0 ;;
     *) return 1 ;;
   esac

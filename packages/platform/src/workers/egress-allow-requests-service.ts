@@ -23,6 +23,7 @@ import {
 import {
   type EgressDestinationService,
   egressHostOf,
+  packagesRedirectHostRefused,
 } from "./egress-destinations-service.ts";
 import type { EgressAllowRequestStore } from "./ports/egress-allow-requests.ts";
 import type { EgressDestinationChange } from "./ports/egress-destinations.ts";
@@ -242,6 +243,8 @@ export function createEgressAllowRequestService(
           throw ACTOR_INACTIVE();
         case "agent_not_found":
           throw AGENT_NOT_FOUND();
+        case "packages_redirect_host":
+          throw packagesRedirectHostRefused();
         case "requesters_archived":
           throw refused(
             "REVISION_CONFLICT",
