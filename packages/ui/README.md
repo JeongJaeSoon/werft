@@ -133,7 +133,7 @@ main에 있을 때만 돌고, `release` environment의 필수 승인자가 승�
 색·간격·타이포·radius·shadow·모션은 `src/foundations/tokens.css` **한 곳**에만 있다. 라이트가 기본이고,
 다크는 시스템 설정(`prefers-color-scheme`)과 수동 전환(`:root[data-theme="dark"]`) 양쪽으로 온다.
 
-값은 콘솔 디자인 캔버스 v35 규칙표를 따른다. 간격은 4·8·12·16·24·32, 글자는 12·13·14·20·24, 반경은 컨트롤 6·카드 8·pill,
+값은 콘솔 디자인 캔버스 v35 규칙표를 따르고, 2026-12-16 콘솔 시안의 값을 더했다. 간격은 4·8·12·16·24·32(아래 "세로 리듬과 좌측선"의 6·10·20·40·64도 토큰 이름으로), 글자는 11·12·13·14·20·24, 반경은 작은 표지 6·컨트롤 8·카드 12·pill,
 그림자는 떠 있는 요소용 `--werft-shadow-pop` 하나다. 바탕은 사이드바 `--werft-color-sidebar`와 메인·카드 `--werft-color-surface` 둘이다. 사이드바 nav 행은 hover에 `bg-sidebar-hover`, 현재 페이지에 `bg-sidebar-accent`를 쓴다.
 `--werft-color-canvas`는 `--werft-color-surface`의 옛 이름으로, apps/docs가 읽어서 남겨 두었다. 새 코드에서 쓰지 않는다.
 
@@ -165,13 +165,15 @@ Tailwind에는 `theme.css`가 이어 붙인다(`--color-surface: var(--werft-col
 
 왼쪽 색 세로선·그라데이션·글로우·이모지 라벨·대문자 작은 라벨·알약 남발 같은 AI가 만든 티를 쓰지 않는다. 구분은 배경 톤·아이콘·제목 굵기로 하고, 얇은 전체 테두리는 앞 문단대로 조작 대상(승인 카드처럼 누를 것이 있는 상자 포함)에만 쓴다. 알약 모양은 상태 표지와 개수 배지에만 쓴다. 대화에서 내가 쓴 글은 오른쪽 말풍선, 다른 사람과 에이전트의 글은 왼쪽이다.
 
-간격은 상자 경계에서 잰다. 4·8·12·16·24·32만 쓰고 6·10은 쓰지 않는다.
+간격은 상자 경계에서 잰다. 4·8·12·16·24·32를 쓴다. 6·10은 부품 안쪽(단추 안 아이콘과 글자 사이, 입력칸·작은 단추 좌우)에만 `--werft-space-1-5`·`--werft-space-2-5`로 쓴다. 20·40·64는 아래 표의 이름으로만 쓴다. 숫자를 직접 적지 않는다.
 
 | 사이 | 값 |
 |---|---|
-| topbar 아래 → 페이지 제목, 마지막 섹션 → 페이지 끝 | `--werft-space-page-top` 24px. 768px 미만은 상하좌우 모두 16px |
+| topbar 아래 → 페이지 제목, 마지막 섹션 → 페이지 끝 | `--werft-space-page-top` 24px. 768px 미만은 상하좌우 모두 16px. 시안의 페이지 끝 64px은 `--werft-space-page-bottom`(틀이 아직 읽지 않는다) |
 | 페이지 머리(제목·설명) → 첫 섹션 | `--werft-space-page-head` 24px |
 | 섹션 ↔ 섹션 | `--werft-space-section` 32px |
+| line 탭 ↔ 탭 (시안 값, 부품이 아직 읽지 않는다) | `--werft-space-tab-gap` 20px |
+| 설정 화면 섹션 ↔ 섹션, 위험 구역 위 (시안 값, 부품이 아직 읽지 않는다) | `--werft-space-settings-section` 40px, `--werft-space-danger-zone` 64px |
 | 섹션 안 블록 ↔ 블록, 섹션 제목 → 내용 | `--werft-space-block` 16px |
 | 폼 필드 ↔ 필드 | 16px. 라디오·체크박스 묶음 안은 12px |
 | 카드 안 | padding 16px, 목록 행 padding 12px 16px |
