@@ -182,8 +182,9 @@ export const SESSION_SKELETON = {
   input_announced: "keep",
   execution_revoked_at: "keep",
   // Set with its time (sessions_execution_revoked_check), and always an
-  // operator's own words.
+  // operator's or an admin's own words.
   execution_revoked_reason: { emptied: "''", unless: [] },
+  execution_revoked_by: "keep",
   source_deleted_at: "keep",
   restore_attempt_id: "keep",
   restore_failure_count: "keep",
