@@ -16,6 +16,18 @@ export const PROVIDER_LINE_ASKING_MS = 15_000;
 /** How long a row nobody asks about keeps its place. */
 export const PROVIDER_LINE_PLACE_KEPT_MS = 10 * 60_000;
 /**
+ * How far back the line's second-grade sends are counted by owner: a
+ * provider gives a connection and model its tokens by the minute.
+ */
+export const PROVIDER_LINE_OUTS_KEPT_MS = 60_000;
+/**
+ * How much later a second-grade row stands than it first waited, for each
+ * second-grade call of its owner the line let out within the counted
+ * minute: an owner that sent more goes later, by a bounded time, and none is
+ * held back for good. A modelled value, to be settled by measurement.
+ */
+export const PROVIDER_LINE_LATER_BY_SENT_MS = 10_000;
+/**
  * How long after the head was let out with no 429 from the provider it is
  * taken to be through: a provider refuses a call it has no room for as soon
  * as it gets it.
@@ -71,7 +83,8 @@ export function providerLineAnswer(asked: {
   /**
    * The rows still asking that go before this one: every one of the first
    * grade for a second-grade call, and the ones of its own grade that have
-   * waited longer.
+   * waited longer; between second-grade rows, each put later by its owner's
+   * sends (PROVIDER_LINE_LATER_BY_SENT_MS).
    */
   ahead: number;
   /** Since the head was let out after the last 429; null when none was. */

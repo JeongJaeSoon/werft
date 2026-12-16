@@ -7,6 +7,7 @@ import {
   carrySnapshotModelRates,
   createPostgresEgressDestinationStore,
   createPostgresInstallationConfigStore,
+  type Database,
   type ModelRatesCarry,
 } from "@werft-ai/db";
 import {
@@ -15,7 +16,15 @@ import {
   traceCollectorEndpoint,
 } from "@werft-ai/observability";
 import { egressHostOf } from "@werft-ai/platform";
-import { parseEgressAllowlist } from "../api/egress/egress-allowlist.ts";
+import {
+  consoleCarryJudge,
+  parseEgressAllowlist,
+} from "../api/egress/egress-allowlist.ts";
+import { freshLookup } from "../api/installation/installation-hosts.ts";
+import {
+  type WorkspaceMcpHosts,
+  workspaceMcpHostsFromEnv,
+} from "../api/routes/extensions/mcp/workspace-mcp.ts";
 import { withJobDatabase } from "../job-database.ts";
 import { LOG_SERVICES } from "../role-start.ts";
 import { carryInstallationConfig } from "./installation-config.ts";
@@ -27,15 +36,21 @@ type EgressAllowlistCarrier = Pick<
 
 /**
  * EGRESS_ALLOWLIST into every workspace's allowed addresses, once: the
- * egress proxy still reads the variable in this release, so what was open
- * stays open and nothing more opens. An entry that is no exact host:port
+ * egress proxy reads the variable no more, so what was open stays open
+ * through the rows and nothing more opens. An entry that is no exact host:port
  * (a wildcard, a path) is left out and named by its place in the list, and
  * so is the trace collector's host, which the console refuses as an allowed
- * address. The warnings never carry a host or the value.
+ * address, and, in each workspace, one the console refuses there: a host a
+ * credential is carried to, or a package download host. The warnings never
+ * carry a host or the value.
  */
 export async function carryEgressAllowlist(
   env: Record<string, string | undefined>,
   store: EgressAllowlistCarrier,
+  rules: {
+    listed: WorkspaceMcpHosts | null;
+    resolve: (host: string) => Promise<string[]>;
+  },
 ): Promise<string[]> {
   const items = (env.EGRESS_ALLOWLIST ?? "")
     .split(",")
@@ -45,7 +60,7 @@ export async function carryEgressAllowlist(
   const endpoint = traceCollectorEndpoint(env);
   const collector =
     endpoint === undefined ? null : egressHostOf(new URL(endpoint).hostname);
-  const entries: { host: string; port: number }[] = [];
+  const entries: { at: number; host: string; port: number }[] = [];
   const skipped: number[] = [];
   const collectors: number[] = [];
   items.forEach((item, at) => {
@@ -58,14 +73,14 @@ export async function carryEgressAllowlist(
     } else if (
       !entries.some((one) => one.host === host && one.port === entry.port)
     ) {
-      entries.push({ host, port: entry.port });
+      entries.push({ at: at + 1, host, port: entry.port });
     }
   });
   const warnings =
     skipped.length === 0
       ? []
       : [
-          `EGRESS_ALLOWLIST entries ${skipped.join(", ")} are no exact host:port and were not carried into the allowed addresses; add what they should open in the console before the release that stops reading it`,
+          `EGRESS_ALLOWLIST entries ${skipped.join(", ")} are no exact host:port and were not carried into the allowed addresses; the egress proxy no longer reads it, so add what they should open in the console`,
         ];
   if (collectors.length > 0) {
     warnings.push(
@@ -73,21 +88,53 @@ export async function carryEgressAllowlist(
     );
   }
   if (entries.length === 0) return warnings;
-  const carry = await store.carryEnvAllowlist(entries);
+  const carry = await store.carryEnvAllowlist(
+    entries.map(({ host, port }) => ({ host, port })),
+    "public",
+    consoleCarryJudge({ ...rules, collectorHost: collector }),
+  );
+  const refused = new Map<string, number[]>();
+  for (const { entry, reason } of carry.outcome === "carried"
+    ? (carry.refused ?? [])
+    : []) {
+    const at = entries[entry]?.at;
+    if (at !== undefined)
+      refused.set(reason, [...(refused.get(reason) ?? []), at]);
+  }
+  for (const [reason, ats] of refused) {
+    warnings.push(
+      `EGRESS_ALLOWLIST entries ${ats.sort((x, y) => x - y).join(", ")} were not carried into the allowed addresses of the workspaces whose console refuses them (${reason})`,
+    );
+  }
   if (carry.outcome === "carried") {
     warnings.push(
-      `EGRESS_ALLOWLIST was carried into the allowed addresses of ${carry.workspaces} workspaces (${carry.added} added); the egress proxy still reads it in this release, remove it before the next`,
+      `EGRESS_ALLOWLIST was carried into the allowed addresses of ${carry.workspaces} workspaces (${carry.added} added) and is no longer read; remove it`,
     );
   } else if (carry.outcome === "already_carried") {
     warnings.push(
-      "EGRESS_ALLOWLIST was carried into the allowed addresses before and is not carried again; the egress proxy still reads it in this release, remove it before the next",
+      "EGRESS_ALLOWLIST was carried into the allowed addresses before, is not carried again and is no longer read; remove it",
     );
   } else {
     warnings.push(
-      "EGRESS_ALLOWLIST is carried into the allowed addresses by the first migrate after a workspace exists; until the next release the egress proxy reads it",
+      "EGRESS_ALLOWLIST is no longer read; the first migrate after a workspace exists carries it into the allowed addresses",
     );
   }
   return warnings;
+}
+
+/**
+ * The carry above as migrate runs it: over the database's store, judged with
+ * the credential lists migrate is given and names resolved afresh.
+ */
+export function carryEgressAllowlistOnMigrate(
+  db: Database,
+  env: Record<string, string | undefined>,
+): Promise<string[]> {
+  return carryEgressAllowlist(env, createPostgresEgressDestinationStore(db), {
+    listed: workspaceMcpHostsFromEnv(env),
+    resolve: async (host) =>
+      (await freshLookup(host)).map((answer) => answer.address),
+  });
 }
 
 /**
@@ -129,12 +176,7 @@ async function main(): Promise<void> {
         process.env,
         createPostgresInstallationConfigStore(db),
       );
-      warnings.push(
-        ...(await carryEgressAllowlist(
-          process.env,
-          createPostgresEgressDestinationStore(db),
-        )),
-      );
+      warnings.push(...(await carryEgressAllowlistOnMigrate(db, process.env)));
       warnings.push(
         ...(await carrySnapshotRates(() => carrySnapshotModelRates(db))),
       );

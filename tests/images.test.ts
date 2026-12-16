@@ -618,6 +618,19 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     expect(services.scheduler?.image).toBe(services.api?.image);
   });
 
+  test("no service is handed a setting that is a code value now", () => {
+    for (const files of [LOCAL_LAYERS, TEST_OPS_LAYERS]) {
+      const passed = Object.entries(
+        layeredServices<ComposeService>(files),
+      ).flatMap(([name, service]) =>
+        REMOVED_TIMER_SETTINGS.filter(
+          (setting) => service.environment?.[setting] !== undefined,
+        ).map((setting) => `${name} ${setting}`),
+      );
+      expect(passed).toEqual([]);
+    }
+  });
+
   test.each(["scheduler", "reconciler", "slack"] as const)(
     "the %s runs as its role's supervised pass loop",
     (role) => {
@@ -688,6 +701,7 @@ describe("compose and workflow agree with the Dockerfiles", () => {
   });
 
   test("workers reach the provider, the git host and the object store only through the credential routes", () => {
+    // Read by the proxy no more: its one destination is the worker gateway.
     const forward = ["EGRESS_ALLOWLIST", "EGRESS_PRIVATE_ALLOWLIST"];
     const credential = [
       "EGRESS_CREDENTIAL_ALLOWLIST",
@@ -714,28 +728,27 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     const listOf = (value: string | undefined) =>
       (value ?? "").split(",").filter((entry) => entry !== "");
 
-    for (const name of [...forward, ...credential])
-      expect(composeDefault(name)).toBeDefined();
-    for (const name of [...forward, "EGRESS_CREDENTIAL_ALLOWLIST"])
-      expect(example[name]).toBe(composeDefault(name));
+    for (const name of forward) {
+      expect(proxy?.environment?.[name]).toBeUndefined();
+      expect(example[name]).toBeUndefined();
+    }
+    for (const name of credential) expect(composeDefault(name)).toBeDefined();
+    expect(example.EGRESS_CREDENTIAL_ALLOWLIST).toBe(
+      composeDefault("EGRESS_CREDENTIAL_ALLOWLIST"),
+    );
     // The local layer's default stands unless a .env replaces it.
     expect(example.EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST).toBeUndefined();
     expect(servicesOf(CORE)["egress-proxy"]?.environment).toMatchObject({
       EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST:
         "$" + "{EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST:-}",
     });
-    const forwarded = forward.flatMap((name) => listOf(composeDefault(name)));
     const routed = credential.flatMap((name) => listOf(composeDefault(name)));
-    for (const upstream of upstreams) {
-      expect(forwarded).not.toContain(upstream);
-      expect(routed).toContain(upstream);
-    }
-    // The worker gateway alone.
-    expect(
-      forwarded.every((entry) =>
-        /^(api|host\.docker\.internal):3200$/.test(entry),
-      ),
-    ).toBe(true);
+    for (const upstream of upstreams) expect(routed).toContain(upstream);
+    // The worker gateway alone is forwarded, and it is no routed upstream.
+    expect(proxy?.environment?.WORKER_GATEWAY_URL).toBe(
+      "$" + "{WORKER_GATEWAY_URL:-http://api:3200}",
+    );
+    expect(routed).not.toContain("api:3200");
 
     // The e2e overlays run the product's allowlists; the gate's own are held
     // to the same split.
@@ -750,8 +763,11 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     }
     const gate = composeServices("scripts/d2-gate/compose.yml")["egress-proxy"]
       ?.environment;
-    const gateForward = forward.flatMap((name) => listOf(gate?.[name]));
-    expect(gateForward).toEqual(["gate-gateway:3000"]);
+    for (const name of forward) expect(gate?.[name]).toBeUndefined();
+    expect(gate?.WORKER_GATEWAY_URL).toBe("http://gate-gateway:3000");
+    expect(listOf(gate?.EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST)).not.toContain(
+      "gate-gateway:3000",
+    );
   });
 
   test("no compose layer runs a Gitea, and only the local stack has a git host", () => {
@@ -933,10 +949,9 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     expect(api?.build?.dockerfile).toBe("apps/control-host/Dockerfile");
     expect(reconciler?.build).toBeUndefined();
     expect(reconciler?.image).toBe(api?.image);
-    // It refuses to start with HEARTBEAT_TTL_SEC set, which an env file
-    // shared with the API would hand it; nor does it listen on anything.
+    // An env file shared with the API would hand it the API's settings; nor
+    // does it listen on anything.
     expect(reconcilerBlock).not.toContain("env_file");
-    expect(reconcilerBlock).not.toContain("HEARTBEAT_TTL_SEC:");
     expect(reconcilerBlock).not.toMatch(/^ {4}ports:/m);
   });
 
@@ -1118,7 +1133,7 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     const { api, slack } = localStack();
     expect(slack?.build).toBeUndefined();
     expect(slack?.image).toBe(api?.image);
-    // The developer's .env is the api's, HEARTBEAT_TTL_SEC and all.
+    // The developer's .env is the api's.
     expect(slack?.env_file).toBeUndefined();
     for (const files of [LOCAL_LAYERS, [...LOCAL_LAYERS, FAKE_MODEL]])
       expect(
@@ -1130,7 +1145,6 @@ describe("compose and workflow agree with the Dockerfiles", () => {
       ).toEqual([]);
     expect(slackBlock).not.toContain("docker.sock");
     expect(slackBlock).not.toContain("DOCKER_HOST");
-    expect(slackBlock).not.toContain("HEARTBEAT_TTL_SEC:");
     expect(slackBlock).not.toMatch(/^ {4}ports:/m);
   });
 
@@ -4127,6 +4141,23 @@ describe("compose layers", () => {
     ]).toEqual([
       "http://host.docker.internal:3200",
       "http://host.docker.internal:3200",
+    ]);
+  });
+
+  // Workers send spans there through the proxy, which opens it without
+  // asking: as the installation's own address no workspace row opens it.
+  test("the egress proxy is told the trace ingest the api hands workers, and none when it is unset", () => {
+    const ingestOf = (environment?: Record<string, string>) => {
+      const services = render(LOCAL_LAYERS, environment).model?.services;
+      return [
+        services?.["egress-proxy"]?.environment?.TRACE_INGEST_URL,
+        services?.api?.environment?.TRACE_INGEST_URL,
+      ];
+    };
+    expect(ingestOf()).toEqual(["", ""]);
+    expect(ingestOf({ TRACE_INGEST_URL: "http://api:4319" })).toEqual([
+      "http://api:4319",
+      "http://api:4319",
     ]);
   });
 

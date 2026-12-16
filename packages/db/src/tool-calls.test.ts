@@ -407,6 +407,66 @@ describe("projectToolCalls", () => {
     ]);
   });
 
+  // The fill stopped at an event stored hours ago and last moved idleSeconds
+  // ago; the event after it was stored nextAgeSeconds ago.
+  async function fillHeldAt(idleSeconds: number, nextAgeSeconds: number) {
+    const s = await session();
+    await use(s, "tu-filled", "Bash", {
+      createdAt: new Date(Date.now() - 7 * 3_600_000),
+    });
+    const [filled] = rowsOf<{ id: string }>(
+      await db.execute(sql`SELECT max(id) AS id FROM events`),
+    );
+    await use(s, "tu-next", "Bash", {
+      createdAt: new Date(Date.now() - nextAgeSeconds * 1000),
+    });
+    await db.execute(
+      sql`UPDATE neutral_field_progress SET filled_through = ${Number(filled?.id)}, history_through = 0,
+        updated_at = now() - make_interval(secs => ${idleSeconds}) WHERE id = 1`,
+    );
+  }
+
+  test("after a quiet spell, the fill holds the cursor only since the next event left the margin", async () => {
+    await fillHeldAt(6 * 3600, 90);
+    const held = (await project()).heldByFillSeconds;
+    expect(held).toBeGreaterThanOrEqual(30);
+    expect(held).toBeLessThan(40);
+  });
+
+  test("a fill that stopped with an event long past the margin holds the cursor the shorter of both times", async () => {
+    await fillHeldAt(6 * 3600, 600);
+    const stalled = (await project()).heldByFillSeconds;
+    expect(stalled).toBeGreaterThanOrEqual(540);
+    expect(stalled).toBeLessThan(550);
+    await db.execute(
+      sql`UPDATE neutral_field_progress SET updated_at = now() - make_interval(secs => 400) WHERE id = 1`,
+    );
+    const moved = (await project()).heldByFillSeconds;
+    expect(moved).toBeGreaterThanOrEqual(400);
+    expect(moved).toBeLessThan(410);
+  });
+
+  test("the wait is measured from the first event after the fill, not the newest one", async () => {
+    await fillHeldAt(6 * 3600, 600);
+    const s = await session();
+    await use(s, "tu-newest", "Bash", {
+      createdAt: new Date(Date.now() - 5000),
+    });
+    const held = (await project()).heldByFillSeconds;
+    expect(held).toBeGreaterThanOrEqual(540);
+    expect(held).toBeLessThan(550);
+  });
+
+  test("while history is still being filled, the wait is how long the fill has been idle", async () => {
+    await fillHeldAt(900, 600);
+    await db.execute(
+      sql`UPDATE neutral_field_progress SET history_through = (SELECT max(id) FROM events) WHERE id = 1`,
+    );
+    const held = (await project()).heldByFillSeconds;
+    expect(held).toBeGreaterThanOrEqual(900);
+    expect(held).toBeLessThan(910);
+  });
+
   test("adds each call to the installation, its starter's and its agent's rows", async () => {
     const mine = await session({ agent: true });
     const theirs = await session({ createdBy: OTHER });

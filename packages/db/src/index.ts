@@ -25,6 +25,7 @@ import {
 import { createPostgresSessionCleanupAdmin as createSessionCleanupAdminWith } from "./sessions/cleanup-admin.ts";
 import { createPostgresSessionPurge as createSessionPurgeWith } from "./sessions/cleanup-purge.ts";
 import { createPostgresSessionCleanup as createSessionCleanupWith } from "./sessions/cleanup-sweep.ts";
+import { createPostgresConsoleChanges as createConsoleChangesWith } from "./sessions/console-changes.ts";
 import { createPostgresSessionControl as createSessionControlWith } from "./sessions/control-unit-of-work.ts";
 import { settleEstimatedIn } from "./sessions/ended-attempt-exchanges.ts";
 import { createPostgresTurnInterrupts as createTurnInterruptsWith } from "./sessions/interrupt-control.ts";
@@ -206,7 +207,10 @@ export {
   recordEgressDenial,
 } from "./sessions/egress-denials.ts";
 export {
+  allowedEgressAddressesByWorkspace,
   createPostgresEgressDestinationStore,
+  type EgressAllowlistCarry,
+  type EgressCarryJudge,
   savedRedirectHosts,
 } from "./sessions/egress-destinations.ts";
 export {
@@ -446,6 +450,10 @@ export const createPostgresPendingRequests = (db: Database) =>
 /** The fleet's reads across sessions, with the same sources withheld. */
 export const createPostgresSessionFleet = (db: Database) =>
   createSessionFleetWith(db, sessionSources);
+
+/** The console stream's reads, with the same sources withheld. */
+export const createPostgresConsoleChanges = (db: Database) =>
+  createConsoleChangesWith(db, sessionSources);
 
 /** The reconciler's pass over lapsed parks: a turn carried on keeps its sources. */
 export const expireParkedGroups = (

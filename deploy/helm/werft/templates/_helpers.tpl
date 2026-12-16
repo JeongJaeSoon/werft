@@ -621,7 +621,6 @@ is not retracted.
 {{- end -}}
 {{- $url -}}
 {{- end -}}
-{{- define "ap.privateAllowlist" -}}{{ .Values.config.egress.privateAllowlist | default (printf "%s:3200" (include "ap.apiInternalHost" .)) }}{{- end -}}
 {{- define "ap.proxyHost" -}}{{ include "ap.fullname" . }}-egress-proxy{{- end -}}
 {{- /* Headless, every proxy Pod. Not "<proxyHost>-pods": with a 50-character fullname that passes a Service name's 63. */}}
 {{- define "ap.proxyPodsHost" -}}{{ include "ap.fullname" . }}-proxy-pods{{- end -}}
@@ -710,5 +709,42 @@ to:
 {{- end }}
 {{- if le $next 65535 }}
 - {protocol: TCP, port: {{ $next }}, endPort: 65535}
+{{- end }}
+{{- end -}}
+
+{{- define "ap.positiveInt" -}}
+{{- if not (and (or (kindIs "float64" .value) (kindIs "int64" .value) (kindIs "int" .value)) (eq (float64 .value) (floor .value)) (ge (float64 .value) 1.0)) -}}
+{{- fail (printf "%s must be a positive integer (got %v)" .name .value) -}}
+{{- end -}}
+{{- end -}}
+
+{{- /* A component's Pods over zones, then nodes; ScheduleAnyway never leaves one unscheduled. */ -}}
+{{- define "ap.topologySpread" -}}
+{{- range list "topology.kubernetes.io/zone" "kubernetes.io/hostname" }}
+- maxSkew: 1
+  topologyKey: {{ . }}
+  whenUnsatisfiable: ScheduleAnyway
+  labelSelector:
+    matchLabels:
+      {{- include "ap.selectorLabels" (dict "root" $.root "component" $.component) | nindent 6 }}
+{{- end }}
+{{- end -}}
+
+{{- /* Off renders nothing. */ -}}
+{{- define "ap.podDisruptionBudget" -}}
+{{- if .values.enabled }}
+{{- include "ap.positiveInt" (dict "name" (printf "%s.podDisruptionBudget.maxUnavailable" .label) "value" .values.maxUnavailable) }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ .name }}
+  labels:
+    {{- include "ap.labels" (dict "root" .root "component" .component) | nindent 4 }}
+spec:
+  maxUnavailable: {{ int .values.maxUnavailable }}
+  selector:
+    matchLabels:
+      {{- include "ap.selectorLabels" (dict "root" .root "component" .component) | nindent 6 }}
 {{- end }}
 {{- end -}}

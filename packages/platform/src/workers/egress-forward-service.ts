@@ -42,6 +42,20 @@ export type EgressWhoAnswer = {
   } | null;
 };
 
+/**
+ * Who a listed destination's allow was marked by: the attempt its token
+ * named, the one attempt bound to the peer's address, or no one (it opens as
+ * the lists say).
+ */
+export type EgressMarkedBy = "token" | "address" | "none";
+
+/**
+ * Why a listed destination was refused: the attempt lost its session or its
+ * token is dead (`stale`), or more than one attempt is bound to the peer's
+ * address, so whose request it is cannot be told (`shared_address`).
+ */
+export type EgressMarkRefusal = "stale" | "shared_address";
+
 export type EgressForwardOutcome =
   | { kind: "answer"; answer: EgressForwardAnswer }
   /** Not judged: the installation's own hosts are not told yet. */
@@ -156,6 +170,30 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
     }
   }
 
+  /**
+   * A request to a destination on the proxy's own lists that names no
+   * attempt by a token held to its address: the one attempt whose live token
+   * is bound to that address is marked. When more than one is bound there,
+   * no one is marked and it is refused as `shared_address`, since whose
+   * request it is cannot be told. Opened as the lists say when no attempt is
+   * bound there; `stale` when the one found lost its session. A mark that
+   * cannot be written throws.
+   */
+  async function markAt(
+    client: EgressClientAddress,
+  ): Promise<EgressMarkedBy | EgressMarkRefusal> {
+    const found = await deps.read.boundAt({ client });
+    const [only] = found;
+    if (only === undefined) return "none";
+    if (found.length > 1) return "shared_address";
+    if (!only.holds) return "stale";
+    const outcome = await deps.mark.mark({
+      sessionId: only.sessionId,
+      attemptId: only.attemptId,
+    });
+    return outcome === "stale" ? "stale" : "address";
+  }
+
   return {
     async answer(question: {
       tokenHash: Uint8Array;
@@ -243,9 +281,11 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
 
     /**
      * A destination on the proxy's own lists, which it opens without asking
-     * `answer`: the attempt's open turn is marked before it is dialled. The
-     * lists' allow stands for a token held elsewhere, which marks no one's
-     * turn. A dead token (revoked or expired) and an attempt fenced out of
+     * `answer`: the attempt's open turn is marked before it is dialled. A
+     * token held elsewhere, or not bound yet, names no attempt here: the
+     * attempt bound to the asking address is marked instead, as for a
+     * request without a token, so another's token carries no call past its
+     * mark. A dead token (revoked or expired) and an attempt fenced out of
      * its session are `stale`, as `answer` refuses them: a worker cut off from
      * its session may run on past its turn's end, and a dead token is no
      * attempt's. A mark that cannot be written throws.
@@ -255,7 +295,7 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
       host: string;
       port: number;
       client: EgressClientAddress;
-    }): Promise<"allow" | "stale"> {
+    }): Promise<EgressMarkedBy | EgressMarkRefusal> {
       const { tokenHash, port, client } = question;
       const found = await deps.read.find({
         tokenHash,
@@ -267,14 +307,21 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
         return "stale";
       }
       const bound = await deps.binding.bind({ tokenHash, client });
-      if (bound.outcome !== "held") return "allow";
+      if (bound.outcome !== "held") return markAt(client);
       const whose = await deps.read.identity({ tokenHash });
-      if (whose === null) return "allow";
+      if (whose === null) return "none";
       const marked = await deps.mark.mark({
         sessionId: whose.sessionId,
         attemptId: whose.attemptId,
       });
-      return marked === "stale" ? "stale" : "allow";
+      return marked === "stale" ? "stale" : "token";
+    },
+
+    /** A request to a destination on the proxy's own lists without a token. */
+    markAt(question: {
+      client: EgressClientAddress;
+    }): Promise<EgressMarkedBy | EgressMarkRefusal> {
+      return markAt(question.client);
     },
 
     /**

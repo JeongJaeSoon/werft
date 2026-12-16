@@ -47,6 +47,11 @@ export const networkAccessKo = {
     "워크스페이스의 허용 주소에도 있는 주소입니다: {hosts}. 그 워크스페이스의 허용 주소에서 지우거나 이 목록에서 빼세요.",
   "networkAccess.redirectOverlapping":
     "워크스페이스의 허용 주소에도 있는 주소가 저장되어 있습니다: {hosts}. 에이전트가 이 주소에 바로 닿습니다. 두 목록 중 한쪽에서 지우세요.",
+  "networkAccess.savedRefusals":
+    "지금은 허용 주소로 받지 않는 주소가 워크스페이스의 허용 주소에 저장되어 있습니다: {hosts}. 예전 목록에서 옮겨졌거나 그렇게 되기 전에 더한 주소라 그대로 남아 있습니다. 그 워크스페이스의 허용 주소에서 지우세요. 패키지 다운로드 주소는 이 목록에서 빼도 됩니다.",
+  "networkAccess.savedRefusal.credential_route_host":
+    "자격 증명이 실려 가는 주소",
+  "networkAccess.savedRefusal.packages_redirect_host": "패키지 다운로드 주소",
   "networkAccess.error.address_not_allowed":
     "이 주소는 metadata, loopback, link-local 같은 열 수 없는 주소나 이 설치 자신의 주소로 풀립니다. 허용할 수 없습니다.",
   "networkAccess.error.unreachable":
@@ -197,6 +202,11 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
     "Also an allowed address of a workspace: {hosts}. Remove it from that workspace's allowed addresses, or take it off this list.",
   "networkAccess.redirectOverlapping":
     "Saved hosts that are also an allowed address of a workspace: {hosts}. Agents reach them directly. Remove each from one of the two lists.",
+  "networkAccess.savedRefusals":
+    "Workspaces have saved allowed addresses that are no longer accepted as one: {hosts}. They were carried from an old list or added before they became such an address, and they stay. Remove them from that workspace's allowed addresses; a package download host may instead come off this list.",
+  "networkAccess.savedRefusal.credential_route_host":
+    "a credential is carried there",
+  "networkAccess.savedRefusal.packages_redirect_host": "package download host",
   "networkAccess.error.address_not_allowed":
     "This address resolves to one that cannot be opened, such as a metadata, loopback or link-local address, or to this installation's own. It cannot be allowed.",
   "networkAccess.error.unreachable":
@@ -346,6 +356,11 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
     "ワークスペースの許可するアドレスにもあります: {hosts}。そのワークスペースの許可するアドレスから消すか、この一覧から外してください。",
   "networkAccess.redirectOverlapping":
     "ワークスペースの許可するアドレスにもあるアドレスが保存されています: {hosts}。エージェントはこのアドレスに直接届きます。どちらかの一覧から消してください。",
+  "networkAccess.savedRefusals":
+    "今は許可するアドレスとして受け付けないアドレスが、ワークスペースの許可するアドレスに保存されています: {hosts}。以前の一覧から移されたか、そうなる前に追加されたため残っています。そのワークスペースの許可するアドレスから消してください。パッケージのダウンロード先はこの一覧から外してもかまいません。",
+  "networkAccess.savedRefusal.credential_route_host": "認証情報が送られる宛先",
+  "networkAccess.savedRefusal.packages_redirect_host":
+    "パッケージのダウンロード先",
   "networkAccess.error.address_not_allowed":
     "このアドレスは metadata、loopback、link-local など開けないアドレスか、このインストール自身のアドレスに解決されます。許可できません。",
   "networkAccess.error.unreachable":

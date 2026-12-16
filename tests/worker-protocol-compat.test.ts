@@ -79,6 +79,28 @@ describe("worker protocol against the baseline release", () => {
     ]);
   });
 
+  // A seat handover asks an idle worker to stop its background work with a
+  // top-level field of the next-input answer. The baseline worker's answer
+  // schema is open, so it drops the field and waits its grace out as before.
+  test("the baseline worker drops a next-input answer's stop_background", () => {
+    type ObjectSchema = {
+      properties: Record<string, unknown>;
+      required: string[];
+      additionalProperties?: unknown;
+    };
+    const response = (protocol: Protocol) =>
+      protocol.routes["/next-input"]?.response.schema as ObjectSchema;
+    expect(response(baseline).additionalProperties).toBeUndefined();
+    expect(Object.keys(response(baseline).properties)).not.toContain(
+      "stop_background",
+    );
+    expect(response(current).properties.stop_background).toEqual({
+      type: "boolean",
+      const: true,
+    });
+    expect(response(current).required).not.toContain("stop_background");
+  });
+
   // The routes the control-host registers are the table's (worker.test.ts);
   // a new route the baseline worker never calls is no difference.
   test("every route of the baseline is still in the route table", () => {

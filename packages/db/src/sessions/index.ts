@@ -22,7 +22,7 @@ export {
 } from "./emergency-stop.ts";
 export { enqueueWithin } from "./enqueue.ts";
 export { eventWithNeutralFields } from "./event-payload.ts";
-export { executionQueueFlow } from "./execution-queue.ts";
+export { executionQueueFlow, withModelLine } from "./execution-queue.ts";
 export {
   attemptHolds,
   attemptStartedAt,
@@ -76,7 +76,10 @@ export {
 } from "./private-channel-scope.ts";
 export { usageEstimated } from "./provider-usage.ts";
 export { newTurnQueue, runningTurnPersonFlags } from "./queue-keys.ts";
-export { recordQueueSample } from "./queue-samples.ts";
+export {
+  installationSessionCounts,
+  recordQueueSample,
+} from "./queue-samples.ts";
 export {
   insertAcceptance,
   insertPrincipalReceipt,

@@ -1449,7 +1449,11 @@ async function giveUpOnCatalogMismatch(
   }
   // Only the pin stands in the way: when this host runs the agent's active
   // release, the session is pinned to it and claimed, not given up on.
-  const host = { runnable, skillCalling: input.skillCalling };
+  const host = {
+    runnable,
+    skillCalling: input.skillCalling,
+    releaseMovedOnly: true,
+  };
   if (await followActiveRelease(tx, session, host, now)) return "followed";
   // Held until the claim commits: a settings write waits for this give-up
   // rather than committing a row the claim judged without. Never waited

@@ -1,15 +1,37 @@
+import { SESSION_COUNT_EXACT_UP_TO } from "@werft-ai/contracts";
 import type {
   ExecutionQueueHistoryRecord,
+  PiledSessionFigure,
   SessionBudget,
 } from "@werft-ai/platform";
-import { asc, inArray, isNull, lt, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  inArray,
+  isNull,
+  lt,
+  not,
+  type SQL,
+  type SQLWrapper,
+  sql,
+} from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { executionQueueSamples, workerLaunches } from "../schema.ts";
+import { executionQueueSamples, sessions, workerLaunches } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { lineCounts } from "./line-waits.ts";
+import { publicStatusOfSessionIs } from "./pending-status.ts";
 
 /** How long a minute's sample is kept: the span the operations graph draws. */
 export const QUEUE_SAMPLE_KEEP_HOURS = 24;
+
+/**
+ * How old a sample of the session figures may be and still be read as one:
+ * past it the figure reads null, shown as more than SESSION_COUNT_EXACT_UP_TO,
+ * rather than a count the scheduler stopped refreshing.
+ */
+export const SESSION_FIGURE_SAMPLE_MAX_AGE_MINUTES = 5;
 
 /**
  * Samples past their keep that one pass deletes. A backlog (the scheduler
@@ -17,6 +39,65 @@ export const QUEUE_SAMPLE_KEEP_HOURS = 24;
  * in one statement.
  */
 export const QUEUE_SAMPLE_DELETE_BATCH = 500;
+
+// Every owner's sessions as their lists show them, none cleaned up; `total`
+// is all of them.
+function piledSessions(db: Database, figure: PiledSessionFigure) {
+  return and(
+    not(sessionCleanedUp(sessions.id)),
+    figure === "total" ? undefined : publicStatusOfSessionIs(db, figure),
+  );
+}
+
+const SAMPLED: Record<PiledSessionFigure, SQLWrapper> = {
+  idle: executionQueueSamples.sessionsIdle,
+  failed: executionQueueSamples.sessionsFailed,
+  stopped: executionQueueSamples.sessionsStopped,
+  total: executionQueueSamples.sessionsTotal,
+};
+
+const piledColumns = <T>(column: (figure: PiledSessionFigure) => SQL<T>) => ({
+  idle: column("idle"),
+  failed: column("failed"),
+  stopped: column("stopped"),
+  total: column("total"),
+});
+
+/**
+ * The installation's session figures, as three groups of columns for one
+ * statement (InstallationSessionCounts once put together): the live ones
+ * counted to the end (few, from the in-flight index and the open requests),
+ * each piled-up one counted to one past what a read shows exactly, and the
+ * last minute's full count of it.
+ */
+export function installationSessionCounts(db: Database) {
+  const live = (status: "queued" | "running" | "needs_input") =>
+    sql<number>`(SELECT count(*)::int FROM ${sessions} WHERE ${and(
+      not(sessionCleanedUp(sessions.id)),
+      publicStatusOfSessionIs(db, status),
+    )})`.mapWith(Number);
+  return {
+    sessionsLive: {
+      queued: live("queued"),
+      running: live("running"),
+      needsInput: live("needs_input"),
+    },
+    sessionsCounted: piledColumns((figure) =>
+      sql<number>`(SELECT count(*)::int FROM (${db
+        .select({ one: sql`1` })
+        .from(sessions)
+        .where(piledSessions(db, figure))
+        .limit(SESSION_COUNT_EXACT_UP_TO + 1)}) AS counted)`.mapWith(Number),
+    ),
+    sessionsSampled: piledColumns((figure) =>
+      sql<
+        number | null
+      >`(SELECT ${SAMPLED[figure]} FROM ${executionQueueSamples} WHERE ${SAMPLED[figure]} IS NOT NULL AND ${executionQueueSamples.minute} >= now() - make_interval(mins => ${SESSION_FIGURE_SAMPLE_MAX_AGE_MINUTES}) ORDER BY ${executionQueueSamples.minute} DESC LIMIT 1)`.mapWith(
+        Number,
+      ),
+    ),
+  };
+}
 
 /**
  * This minute's sample, unless a pass already wrote one, then the oldest
@@ -29,16 +110,36 @@ export async function recordQueueSample(
   slotLimit: number,
 ): Promise<void> {
   await db.transaction(async (tx) => {
-    await tx
-      .insert(executionQueueSamples)
-      .values({
-        minute: sql`date_trunc('minute', now())`,
-        sessionsInLine: lineCounts(tx, budget).sessionsInLine,
-        executionSlotsUsed: sql`(SELECT count(*)::int FROM ${workerLaunches}
-          WHERE ${isNull(workerLaunches.slotReleasedAt)})`,
-        executionSlotLimit: slotLimit,
-      })
-      .onConflictDoNothing({ target: executionQueueSamples.minute });
+    const minute = sql`date_trunc('minute', now())`;
+    // Every pass gets here; the sessions are counted once a minute.
+    const [taken] = await tx
+      .select({ minute: executionQueueSamples.minute })
+      .from(executionQueueSamples)
+      .where(eq(executionQueueSamples.minute, minute));
+    const [piled] = taken
+      ? []
+      : await tx
+          .select({
+            sessionsIdle: sql<number>`count(*) FILTER (WHERE ${publicStatusOfSessionIs(tx, "idle")})::int`,
+            sessionsFailed: sql<number>`count(*) FILTER (WHERE ${publicStatusOfSessionIs(tx, "failed")})::int`,
+            sessionsStopped: sql<number>`count(*) FILTER (WHERE ${publicStatusOfSessionIs(tx, "stopped")})::int`,
+            sessionsTotal: sql<number>`count(*)::int`,
+          })
+          .from(sessions)
+          .where(piledSessions(tx, "total"));
+    if (piled) {
+      await tx
+        .insert(executionQueueSamples)
+        .values({
+          minute,
+          sessionsInLine: lineCounts(tx, budget).sessionsInLine,
+          executionSlotsUsed: sql`(SELECT count(*)::int FROM ${workerLaunches}
+            WHERE ${isNull(workerLaunches.slotReleasedAt)})`,
+          executionSlotLimit: slotLimit,
+          ...piled,
+        })
+        .onConflictDoNothing({ target: executionQueueSamples.minute });
+    }
     await tx.delete(executionQueueSamples).where(
       inArray(
         executionQueueSamples.minute,

@@ -244,7 +244,7 @@ assert_init_reaps() {
 egress_proxy_smoke() {
   local image="$1" cid status code exit_code
   cid="$(docker run -d --label "$smoke_label" \
-    -e EGRESS_ALLOWLIST=allowed.example.invalid:443 "$image")"
+    -e WORKER_GATEWAY_URL=http://gateway.example.invalid:3200 "$image")"
   for _ in $(seq 1 30); do
     status="$(docker exec "$cid" bun -e "const r = await fetch('http://127.0.0.1:3128/healthz'); console.log(r.status)" 2>/dev/null || true)"
     [ "$status" = 200 ] && break

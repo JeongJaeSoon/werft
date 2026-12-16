@@ -1,15 +1,8 @@
 import { existsSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
-import {
-  WORKER_HEARTBEAT_INTERVAL_MS,
-  WORKER_LEASE_SAFETY_MARGIN_MS,
-} from "@werft-ai/contracts";
 import { integerSetting, settingProblems } from "@werft-ai/contracts/settings";
 import { type LogLevel, logLevelFromEnv } from "@werft-ai/observability";
-import {
-  DEFAULT_LEASE_TTL_MS,
-  uninstalledImageEngines,
-} from "@werft-ai/platform";
+import { uninstalledImageEngines } from "@werft-ai/platform";
 import { installedDescriptors } from "@werft-ai/runtime-codecs";
 import {
   type AuthAttemptRules,
@@ -23,7 +16,6 @@ import {
  * is an installation running under settings nobody chose.
  */
 export type ApiSettings = {
-  leaseTtlMs: number;
   logLevel: LogLevel;
   sse: {
     /** Removed settings still set, named in a warning when streams start. */
@@ -55,9 +47,6 @@ export function apiSettingsFromEnv(
   environment: Record<string, string | undefined>,
 ): ApiSettings {
   const { problems, read } = settingProblems();
-  const leaseTtlMs = read(() =>
-    heartbeatTtlMsFromEnv(environment.HEARTBEAT_TTL_SEC),
-  );
   const logLevel = read(() => logLevelFromEnv(environment.LOG_LEVEL));
   const rule = (
     prefix: string,
@@ -121,7 +110,6 @@ export function apiSettingsFromEnv(
     (name) => environment[name] !== undefined,
   );
   return {
-    leaseTtlMs: leaseTtlMs as number,
     logLevel: logLevel as LogLevel,
     sse: noLongerRead.length === 0 ? {} : { noLongerRead },
     ...(webDistDir === undefined ? {} : { webDistDir }),
@@ -165,37 +153,4 @@ export function apiReadinessConfigProblems(
   environment: Record<string, string | undefined>,
 ): string[] {
   return apiSettingsProblems(environment);
-}
-
-// HEARTBEAT_TTL_SEC is read here and nowhere else. Every lease the
-// gateway grants carries its own deadline into the database, on the attempt,
-// and the reconciler judges those deadlines, so a
-// second process never needs its own copy of the value. That is why a
-// malformed value stops the API instead of quietly becoming the default: a
-// silently different TTL is exactly the divergence this function closes.
-// A day: far past any sane lease, and small enough that every deadline
-// computed from it stays a finite timestamp.
-const MAX_HEARTBEAT_TTL_SEC = 86_400;
-
-// A worker gives its lease up this long before it runs out, and beats this
-// often; a lease no longer than both is lost at or near the first beat.
-// No launcher sets the worker's own values, so its defaults are
-// the ones every worker runs with.
-const MIN_HEARTBEAT_TTL_SEC =
-  (WORKER_LEASE_SAFETY_MARGIN_MS + WORKER_HEARTBEAT_INTERVAL_MS) / 1000;
-
-export function heartbeatTtlMsFromEnv(value: string | undefined): number {
-  if (value === undefined) return DEFAULT_LEASE_TTL_MS;
-  const seconds = Number(value);
-  if (
-    value.trim() === "" ||
-    !Number.isFinite(seconds) ||
-    seconds <= MIN_HEARTBEAT_TTL_SEC ||
-    seconds > MAX_HEARTBEAT_TTL_SEC
-  ) {
-    throw new Error(
-      `HEARTBEAT_TTL_SEC must be a number of seconds above ${MIN_HEARTBEAT_TTL_SEC} (the worker's lease safety margin plus its heartbeat interval) and up to ${MAX_HEARTBEAT_TTL_SEC}, got ${JSON.stringify(value)}`,
-    );
-  }
-  return seconds * 1000;
 }

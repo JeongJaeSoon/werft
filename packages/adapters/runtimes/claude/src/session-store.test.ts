@@ -284,6 +284,107 @@ describe("Claude session store", () => {
     expect(mirror.persistedAt).toBeNull();
   });
 
+  test("an append the store has not taken within answerWithinMs answers the engine, and the batch lands later ahead of the ones queued behind it", async () => {
+    const objects = createMemoryCheckpointObjectStore();
+    const putImmutable = objects.putImmutable.bind(objects);
+    // A store that takes the request and does not answer it.
+    const away = Promise.withResolvers<void>();
+    objects.putImmutable = async (key, bytes) => {
+      await away.promise;
+      return putImmutable(key, bytes);
+    };
+    const lost: unknown[] = [];
+    const answerWithinMs = 200;
+    const mirror = new ClaudeSessionStore({
+      generation: 1,
+      objects,
+      prefix,
+      answerWithinMs,
+      lost: (error) => lost.push(error),
+    });
+
+    // Without the answer the engine's own wait runs out and it drops the
+    // batch: this append would never return here.
+    await mirror.append(root, [entry("a", "first")]);
+    expect(mirror.persistedAt).toBeNull();
+    expect(mirror.unsettled).toBe(false);
+    // Behind a held batch the wait does not start over.
+    const queuedAt = performance.now();
+    await mirror.append(root, [entry("b", "second")]);
+    expect(performance.now() - queuedAt).toBeLessThan(answerWithinMs / 2);
+
+    const captured = mirror.captureRevision(root);
+    away.resolve();
+
+    // The capture waited for both, and they landed in the order appended.
+    expect((await captured)?.entryCount).toBe(2);
+    expect(await mirror.load(root)).toEqual([
+      entry("a", "first"),
+      entry("b", "second"),
+    ]);
+    expect(mirror.persistedAt).toBeInstanceOf(Date);
+    expect(lost).toEqual([]);
+  });
+
+  test("a held batch the host gives up is told as lost once, and the store pins and writes nothing after it", async () => {
+    const objects = createMemoryCheckpointObjectStore();
+    const givenUp = Promise.withResolvers<void>();
+    const lost: unknown[] = [];
+    const mirror = new ClaudeSessionStore({
+      generation: 1,
+      objects,
+      prefix,
+      answerWithinMs: 20,
+      resend: async () => {
+        await givenUp.promise;
+        throw new Error("status 503");
+      },
+      lost: (error) => lost.push(error),
+    });
+    await mirror.append(root, [entry("a", "held")]);
+    await mirror.append(root, [entry("b", "behind it")]);
+    expect(lost).toEqual([]);
+
+    givenUp.resolve();
+
+    await expect(mirror.captureRevision(root)).rejects.toThrow(
+      /lost a batch it had answered for/,
+    );
+    await expect(mirror.captureTranscripts(sessionId)).rejects.toThrow(
+      /lost a batch it had answered for/,
+    );
+    await expect(mirror.transcriptSizes(sessionId)).rejects.toThrow(
+      /lost a batch it had answered for/,
+    );
+    expect(lost.map(String)).toEqual(["Error: status 503"]);
+    // Not the engine's to settle: it was told the batch landed.
+    expect(mirror.unsettled).toBe(false);
+    await mirror.append(root, [entry("c", "after the hole")]);
+    expect(await objects.list(prefix)).toEqual([]);
+  });
+
+  test("a write that fails before the engine was answered is still the engine's to send again", async () => {
+    const objects = createMemoryCheckpointObjectStore();
+    const lost: unknown[] = [];
+    const mirror = new ClaudeSessionStore({
+      generation: 1,
+      objects,
+      prefix,
+      answerWithinMs: 10_000,
+      lost: (error) => lost.push(error),
+    });
+    objects.failWrites(1);
+
+    await expect(mirror.append(root, [entry("a", "refused")])).rejects.toThrow(
+      /Injected object store failure/,
+    );
+    expect(mirror.unsettled).toBe(true);
+    expect(lost).toEqual([]);
+    await mirror.append(root, [entry("a", "refused")]);
+    expect(mirror.unsettled).toBe(false);
+    expect((await mirror.captureRevision(root))?.entryCount).toBe(1);
+  });
+
   test("ready() rejects before any append when the generation is taken", async () => {
     const objects = createMemoryCheckpointObjectStore();
     await store(objects).mirror.append(root, [entry("a", "other launch")]);
