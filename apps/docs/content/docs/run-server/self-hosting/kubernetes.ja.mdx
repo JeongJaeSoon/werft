@@ -275,7 +275,7 @@ curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://<host>/internal
 
 3. worker 隔離の判定を読みます。scheduler が有効な設置では、設置とアップグレードのたびに hook Job `werft-isolation-check` が一度実行されます。この Job は worker ラベルを付けた Pod を worker と同じ `worker.nodeSelector`・`worker.tolerations`・`worker.runtimeClassName` で起動し、api の三つのポート（`3000`・`3100`・`3200`。`networkPolicy.worker.allowDirectGateway: true` なら `3200` は除く）とクラスタ DNS（resolver アドレスの TCP 53 と名前解決）に届くかだけを試し、ログの最終行に判定を残します。インターネット、クラウドのメタデータアドレス（`169.254.169.254`）、データベースへの経路は試しません。どの判定も設置・アップグレードを止めませんが、Pod が 240 秒以内に終わらないと（イメージ pull の遅れ、Pending、quota）hook が失敗し、release も失敗することがあります。`isolationCheck.enabled: false` で無効にできます。
    - この Pod はアドレスを知るために worker と違う設定で動きます。worker にはクラスタ resolver がなく（`dnsPolicy: None`）、Service の環境変数を受け取らず（`enableServiceLinks: false`）、egress proxy の名前を `hostAliases` で受け取ります。この Pod はクラスタ resolver と Service の環境変数からアドレスを得ます。そのため DNS の試験は worker の DNS 設定ではなく、アドレスを知った worker がクラスタ DNS に直接届くか（NetworkPolicy がその経路を塞いでいるか）を確かめます。
-   - hook はアップグレードごとに約 37 秒を加えるため、権限リクエストに答えていないセッションはアップグレード中に park（`pending_request_park_after_sec`、既定 300 秒）へ早く達することがあり、答えると再開します。
+   - hook はアップグレードごとに約 37 秒を加えてアップグレードを長くするため、その間に答えのない権限リクエストは park 時間（`pending_request_park_after_sec`、既定 300 秒）を、入力なしで待つ worker は idle 時間（`worker_idle_sec`、既定 120 秒）を超えやすくなります。park されたリクエストは答えると再開し、idle で終わった worker のセッションは次の入力で新しい worker に引き継がれます。
 
 ```bash
 kubectl -n werft logs job/werft-isolation-check
