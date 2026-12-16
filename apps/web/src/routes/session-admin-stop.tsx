@@ -28,6 +28,13 @@ import {
 
 /** contracts justificationSchema's max; apps/web imports contracts as types only. */
 const REASON_MAX = 1000;
+/** contracts ENDED_ADMISSION_STATES: a session ended in one of these is not open. */
+const ENDED: ReadonlySet<SessionSummary["admission_state"]> = new Set([
+  "stopping",
+  "stopped",
+  "closing",
+  "closed",
+]);
 
 /**
  * An admin's stop at the end of a session's row: for whoever may list every
@@ -42,9 +49,7 @@ export function AdminStopButton({
   const controls = useCan("sessions:control");
   const permitted = listsAll && controls;
   const open =
-    session.admission_state !== "closed" &&
-    session.admission_state !== "closing" &&
-    !session.admin_termination;
+    !ENDED.has(session.admission_state) && !session.admin_termination;
   if (!permitted || !open) return null;
   return <AdminStopDialog session={session} />;
 }
@@ -79,11 +84,10 @@ function AdminStopDialog({ session }: { readonly session: SessionSummary }) {
     <>
       <Button
         type="button"
-        variant="outline"
-        size="sm"
+        variant="danger"
+        size="icon-sm"
         aria-label={name}
         title={name}
-        className="w-[var(--werft-control-height-sm)] px-0 text-destructive hover:text-destructive"
         onClick={() => setOpen(true)}
       >
         <OctagonX strokeWidth={1.5} aria-hidden="true" />

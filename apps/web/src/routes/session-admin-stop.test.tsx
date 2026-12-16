@@ -75,9 +75,14 @@ describe("세션 목록: 관리자 종료 단추", () => {
       admission_state: "closed",
       status: "stopped",
     });
+    const stopped = summary({
+      title: "요청자가 멈춘 세션",
+      admission_state: "stopped",
+      status: "stopped",
+    });
     renderAt(
       "/sessions",
-      listRoutes(adminMe(), [titled, untitled, closed]).routes,
+      listRoutes(adminMe(), [titled, untitled, closed, stopped]).routes,
     );
     expect(
       await screen.findByRole("button", { name: "관리자 종료: 배포 점검" }),
@@ -87,6 +92,9 @@ describe("세션 목록: 관리자 종료 단추", () => {
     ).toBeDefined();
     expect(
       screen.queryByRole("button", { name: "관리자 종료: 닫힌 세션" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "관리자 종료: 요청자가 멈춘 세션" }),
     ).toBeNull();
   });
 
