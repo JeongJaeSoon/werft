@@ -64,9 +64,13 @@ function findResponse(
   return best;
 }
 
-export function shiftTimes(text: string, deltaMs: number): string {
-  if (deltaMs === 0) return text;
-  const days = Math.round(deltaMs / DAY_MS);
+/**
+ * Moves each timestamp by `deltaMs` and each date by `days`. The caller counts
+ * the days between UTC dates: rounding the delta would move a day's figures
+ * ahead of the console's UTC day from the afternoon of the recording on.
+ */
+export function shiftTimes(text: string, deltaMs: number, days: number): string {
+  if (deltaMs === 0 && days === 0) return text;
   return text
     .replace(DATE_TIME, (whole, value: string) => {
       const time = Date.parse(value);
@@ -152,17 +156,22 @@ export function createDemoFetch(
     const found = findResponse(fixtures, url);
     if (!found)
       return errorResponse(404, "NOT_FOUND", "Not part of the demo data.");
-    const delta = Number.isNaN(recordedAt) ? 0 : now() - recordedAt;
+    const at = now();
+    const delta = Number.isNaN(recordedAt) ? 0 : at - recordedAt;
+    const days = Number.isNaN(recordedAt)
+      ? 0
+      : Math.floor(at / DAY_MS) - Math.floor(recordedAt / DAY_MS);
     if ("sse" in found)
       return streamResponse(
         shiftTimes(
           framesAfter(found.sse, request.headers.get("last-event-id")),
           delta,
+          days,
         ),
         request.signal,
       );
     if (found.status === 204) return new Response(null, { status: 204 });
-    return new Response(shiftTimes(JSON.stringify(found.json), delta), {
+    return new Response(shiftTimes(JSON.stringify(found.json), delta, days), {
       status: found.status,
       headers: { "content-type": "application/json" },
     });
