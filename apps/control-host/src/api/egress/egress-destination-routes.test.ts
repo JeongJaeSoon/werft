@@ -35,12 +35,18 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { errorOf } from "../../testing/api-error.ts";
 import { fakeWebSessions } from "../../testing/web-session.ts";
+import {
+  carryEgressAllowlist,
+  carryEgressAllowlistOnMigrate,
+} from "../../wiring/installation-config-carry.ts";
 import { createApiApp } from "../app.ts";
 import { connectionNetworkCheck } from "../installation/connection-network.ts";
+import { installationConfigStoreOf } from "../installation-config.ts";
 import {
   carryAllowlist,
   carryPrivateAllowlist,
   consoleCarryJudge,
+  savedAddressRefusals,
   skillGateHosts,
 } from "./egress-allowlist.ts";
 import {
@@ -948,6 +954,167 @@ describe("carrying the installation's EGRESS_ALLOWLIST", () => {
     } finally {
       await empty.close();
     }
+  });
+
+  /** Migrate's carry over the real store and the console's judgment. */
+  const carried = (value: string) =>
+    carryEgressAllowlist({ EGRESS_ALLOWLIST: value }, store, {
+      listed: { credential: ["github.com:443"], private: [] },
+      resolve: deps.resolve,
+    });
+
+  test("[보안] a package download host, as saved when the carry holds its lock, is carried into no workspace, as the console refuses it (packages_redirect_host)", async () => {
+    await pool.query(
+      "INSERT INTO installation_config (key, value) VALUES ('packages_redirect_hosts', $1)",
+      [JSON.stringify(["API.Example.com:443"])],
+    );
+    expect(
+      await refusal(service.add(admin(), { host: "api.example.com" })),
+    ).toEqual({ code: "BAD_REQUEST", reason: "packages_redirect_host" });
+    const notes = await carried("api.example.com:443");
+    expect(await rowCount()).toBe(0);
+    expect(notes).toEqual([
+      "EGRESS_ALLOWLIST entries 1 were not carried into the allowed addresses of the workspaces whose console refuses them (packages_redirect_host)",
+      "EGRESS_ALLOWLIST was carried into the allowed addresses of 2 workspaces (0 added) and is no longer read; remove it",
+    ]);
+  });
+
+  test("[보안] a model connection's endpoint, by name or by the address its name answers, and a host on the operator's credential list are carried into no workspace, as the console refuses them (credential_route_host)", async () => {
+    for (const host of ["llm.example.com", "93.184.216.40", "github.com"]) {
+      expect(await refusal(service.add(admin(), { host }))).toEqual({
+        code: "BAD_REQUEST",
+        reason: "credential_route_host",
+      });
+    }
+    const notes = await carried(
+      "llm.example.com:443,93.184.216.40:443,docs.example.com:443,github.com:443",
+    );
+    expect(await rows()).toMatchObject([
+      { workspace_id: [ws.a, ws.b].sort()[0], host: "docs.example.com" },
+      { workspace_id: [ws.a, ws.b].sort()[1], host: "docs.example.com" },
+    ]);
+    expect(notes).toEqual([
+      "EGRESS_ALLOWLIST entries 1, 2, 4 were not carried into the allowed addresses of the workspaces whose console refuses them (credential_route_host)",
+      "EGRESS_ALLOWLIST was carried into the allowed addresses of 2 workspaces (2 added) and is no longer read; remove it",
+    ]);
+  });
+
+  test("[보안] as migrate runs it, from its settings alone: the console's refusals, the credential list among them, are carried into no workspace", async () => {
+    await pool.query(
+      "INSERT INTO installation_config (key, value) VALUES ('packages_redirect_hosts', $1)",
+      [JSON.stringify(["api.example.com:443"])],
+    );
+    const notes = await carryEgressAllowlistOnMigrate(db, {
+      EGRESS_ALLOWLIST:
+        "api.example.com:443,llm.example.com:443,github.com:443,docs.example.com:443",
+      EGRESS_CREDENTIAL_ALLOWLIST: "github.com:443",
+    });
+    expect((await rows()).map((row) => `${row.host}:${row.port}`)).toEqual([
+      "docs.example.com:443",
+      "docs.example.com:443",
+    ]);
+    expect(notes).toEqual([
+      "EGRESS_ALLOWLIST entries 1 were not carried into the allowed addresses of the workspaces whose console refuses them (packages_redirect_host)",
+      "EGRESS_ALLOWLIST entries 2, 3 were not carried into the allowed addresses of the workspaces whose console refuses them (credential_route_host)",
+      "EGRESS_ALLOWLIST was carried into the allowed addresses of 2 workspaces (2 added) and is no longer read; remove it",
+    ]);
+  });
+});
+
+describe("saved allowed addresses the console would refuse now", () => {
+  /** The warning's judgment over the real store; each name it resolved. */
+  async function refusals() {
+    const asked: string[] = [];
+    const found = await savedAddressRefusals(db, {
+      listed: { credential: ["github.com:443"], private: [] },
+      resolve: (host) => {
+        asked.push(host);
+        return deps.resolve(host);
+      },
+      collectorHost: null,
+    });
+    return { found, asked };
+  }
+
+  test("[보안] public rows: a host a credential is carried to, by name or by the address its name answers, and a package download host, each once; the rows stay", async () => {
+    await store.carryEnvAllowlist([
+      { host: "api.example.com", port: 443 },
+      { host: "github.com", port: 443 },
+      { host: "93.184.216.40", port: 443 },
+      { host: "docs.example.com", port: 443 },
+    ]);
+    await pool.query(
+      "INSERT INTO installation_config (key, value) VALUES ('packages_redirect_hosts', $1)",
+      [JSON.stringify(["API.Example.com:443"])],
+    );
+    expect((await refusals()).found).toEqual([
+      { host: "93.184.216.40:443", reason: "credential_route_host" },
+      { host: "api.example.com:443", reason: "packages_redirect_host" },
+      { host: "github.com:443", reason: "credential_route_host" },
+    ]);
+    expect(await rowCount()).toBe(8);
+  });
+
+  test("[보안] private rows: a model connection's endpoint by name and by address, and a package download host; two address rows of one name resolve it once", async () => {
+    await store.carryEnvAllowlist(
+      [
+        { host: "db.corp", port: 5432 },
+        { host: "10.0.3.15", port: 5432 },
+        { host: "10.0.3.16", port: 8080 },
+        { host: "10.0.3.17", port: 8080 },
+      ],
+      "private",
+    );
+    await db.insert(providerConnections).values({
+      id: `conn_${crypto.randomUUID().slice(0, 8)}`,
+      definition: {
+        kind: "anthropic",
+        endpoint: "https://db.corp:5432",
+        auth: { kind: "api_key", stored: "connection:db" },
+      },
+      credentialSource: "stored",
+      origin: "import",
+    });
+    await pool.query(
+      "INSERT INTO installation_config (key, value) VALUES ('packages_redirect_hosts', $1)",
+      [JSON.stringify(["10.0.3.16:8080"])],
+    );
+    const { found, asked } = await refusals();
+    expect(found).toEqual([
+      { host: "10.0.3.15:5432", reason: "credential_route_host" },
+      { host: "10.0.3.16:8080", reason: "packages_redirect_host" },
+      { host: "db.corp:5432", reason: "credential_route_host" },
+    ]);
+    // 10.0.3.15:5432 is a row of both workspaces: db.corp is asked once.
+    expect(asked.filter((host) => host === "db.corp")).toEqual(["db.corp"]);
+    expect(new Set(asked).size).toBe(asked.length);
+    expect(await rowCount()).toBe(8);
+  });
+
+  test("[보안] as the API's settings read it: the store server.ts builds names a model connection's endpoint and a host on the operator's credential list", async () => {
+    await store.carryEnvAllowlist([
+      { host: "llm.example.com", port: 443 },
+      { host: "docs.example.com", port: 443 },
+      { host: "api.example.com", port: 443 },
+    ]);
+    const saved = process.env.EGRESS_CREDENTIAL_ALLOWLIST;
+    process.env.EGRESS_CREDENTIAL_ALLOWLIST = "docs.example.com:443";
+    let settings: ReturnType<typeof installationConfigStoreOf>;
+    try {
+      settings = installationConfigStoreOf(db);
+    } finally {
+      if (saved === undefined) delete process.env.EGRESS_CREDENTIAL_ALLOWLIST;
+      else process.env.EGRESS_CREDENTIAL_ALLOWLIST = saved;
+    }
+    expect(await settings.savedAddressRefusals()).toEqual([
+      { host: "docs.example.com:443", reason: "credential_route_host" },
+      { host: "llm.example.com:443", reason: "credential_route_host" },
+    ]);
+  });
+
+  test("with no row the console refuses, nothing is named", async () => {
+    await store.carryEnvAllowlist([{ host: "docs.example.com", port: 443 }]);
+    expect(await refusals()).toEqual({ found: [], asked: [] });
   });
 });
 
