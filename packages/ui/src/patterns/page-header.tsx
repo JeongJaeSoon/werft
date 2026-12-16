@@ -1,6 +1,37 @@
-import { type JSX, type ReactNode, type Ref, useId } from "react";
+import {
+  createContext,
+  type JSX,
+  type ReactNode,
+  type Ref,
+  useContext,
+  useId,
+} from "react";
 
 import { cn } from "../foundations/cn.ts";
+
+const PageBreadcrumbContext = createContext<ReactNode>(undefined);
+
+export interface PageBreadcrumbProviderProps {
+  /** A `PageBreadcrumb`, or what draws one when the page has a way up. */
+  readonly breadcrumb: ReactNode;
+  readonly children: ReactNode;
+}
+
+/**
+ * Hands every `PageHeader` below it the breadcrumb a shell works out from the
+ * address, so each screen need not build its own; a head's own `breadcrumb`
+ * replaces it.
+ */
+export function PageBreadcrumbProvider({
+  breadcrumb,
+  children,
+}: PageBreadcrumbProviderProps): JSX.Element {
+  return (
+    <PageBreadcrumbContext.Provider value={breadcrumb}>
+      {children}
+    </PageBreadcrumbContext.Provider>
+  );
+}
 
 export interface PageHeaderProps {
   /** The page's one `h1`; match the sidebar and breadcrumb wording. */
@@ -18,9 +49,9 @@ export interface PageHeaderProps {
    */
   readonly actions?: ReactNode | undefined;
   /**
-   * A `PageBreadcrumb` on the line above the title, where another page's
-   * title starts. A detail screen's way back to its list is a button at the end
-   * of `actions` instead.
+   * A `PageBreadcrumb` on the line above the title: the way up from this
+   * page, such as a detail screen's way back to its list. Without one the head
+   * takes the breadcrumb a `PageBreadcrumbProvider` above hands down.
    */
   readonly breadcrumb?: ReactNode | undefined;
   /**
@@ -66,8 +97,9 @@ const STACK = {
 } as const;
 
 /**
- * The head of a console page: a 20/28 title, a 13/20 description, actions on
- * the right, no divider, 24px above the content.
+ * The head of a console page: a breadcrumb line when the page has a way up, a
+ * 20/28 title, a 13/20 description 4px under it, actions on the right, no
+ * divider, 24px above the content.
  */
 export function PageHeader({
   title,
@@ -80,6 +112,7 @@ export function PageHeader({
   className,
 }: PageHeaderProps): JSX.Element {
   const descriptionId = useId();
+  const inherited = useContext(PageBreadcrumbContext);
   const hasDescription =
     description !== undefined && description !== null && description !== "";
   const heading = (
@@ -101,10 +134,8 @@ export function PageHeader({
         className,
       )}
     >
-      <div
-        className={cn("flex min-w-0 flex-col gap-1", STACK[stackBelow].title)}
-      >
-        {breadcrumb}
+      <div className={cn("flex min-w-0 flex-col", STACK[stackBelow].title)}>
+        {breadcrumb ?? inherited}
         {titleAside ? (
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
             {heading}
@@ -116,7 +147,7 @@ export function PageHeader({
         {hasDescription ? (
           <p
             id={descriptionId}
-            className="m-0 text-description text-muted-foreground"
+            className="m-0 mt-1 text-description text-muted-foreground"
           >
             {description}
           </p>

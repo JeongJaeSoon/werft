@@ -286,15 +286,15 @@
      * Layout: every page's column grows to --werft-w-page and centres, settings
      * pages included.
      */
-    --werft-w-page: 101.25rem;
+    --werft-w-page: 90rem;
     --werft-w-wide: 75rem;
     --werft-w-narrow: 52.5rem;
     --werft-gutter: 2rem;
     --werft-topbar-h: 3.25rem;
     /* What the console shell shows between the top bar and the page, measured. */
     --werft-shell-notice-h: 0px;
-    /* The 768px reading column. */
-    --werft-layout-reading-width: 48rem;
+    /* The 720px reading column. */
+    --werft-layout-reading-width: 45rem;
     --werft-layout-sidebar-width: 14.75rem;
     /* The sidebar folded to its icons: 8 + 8 + a 16 icon + 8 + 8. */
     --werft-layout-sidebar-rail-width: 3rem;

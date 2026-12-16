@@ -4454,23 +4454,36 @@ describe("새 에이전트: 고른 연결", () => {
 });
 
 describe("에이전트 머리 경로", () => {
-  const trail = async () => {
-    const [header] = await screen.findAllByRole("banner");
-    return within(header as HTMLElement);
+  // The line above the title; the name itself is only in the title.
+  const trailAbove = async (title: string) => {
+    const heading = await screen.findByRole("heading", {
+      level: 1,
+      name: title,
+    });
+    const trail = await screen.findByRole("navigation", { name: "위치" });
+    // The title's line: the heading, with its state tag when it has one.
+    expect(trail.nextElementSibling?.contains(heading)).toBe(true);
+    return trail;
   };
 
-  test("상세는 에이전트 목록 링크 다음에 이름이 온다", async () => {
+  test("상세는 제목 위에 에이전트 목록으로 가는 링크 하나가 있다", async () => {
     renderAt(DETAIL, { ...meOk, ...agentServer().routes });
-    const bar = await trail();
-    expect(await bar.findByText("결제 담당")).toBeDefined();
+    const trail = await trailAbove("결제 담당");
+    expect(trail.textContent).toBe("에이전트");
     expect(
-      bar.getByRole("link", { name: "에이전트" }).getAttribute("href"),
+      within(trail)
+        .getByRole("link", { name: "에이전트" })
+        .getAttribute("href"),
     ).toBe("/agents");
   });
 
-  test("새 에이전트는 주소 끝에 /가 붙어도 화면 제목을 쓴다", async () => {
+  test("새 에이전트는 주소 끝에 /가 붙어도 목록으로 가는 링크를 보인다", async () => {
     renderAt("/agents/new/", { ...meOk, ...agentServer().routes });
-    const bar = await trail();
-    expect(await bar.findByText("새 에이전트")).toBeDefined();
+    const trail = await trailAbove("새 에이전트");
+    expect(
+      within(trail)
+        .getByRole("link", { name: "에이전트" })
+        .getAttribute("href"),
+    ).toBe("/agents");
   });
 });

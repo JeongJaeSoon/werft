@@ -1,12 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
 import { setupDom } from "../test-support/dom.ts";
-import {
-  PageBreadcrumb,
-  PageBreadcrumbCurrent,
-  PageBreadcrumbLink,
-} from "./page-breadcrumb.tsx";
-import { PageHeader } from "./page-header.tsx";
+import { PageBreadcrumb, PageBreadcrumbLink } from "./page-breadcrumb.tsx";
+import { PageBreadcrumbProvider, PageHeader } from "./page-header.tsx";
 
 const { render } = await setupDom();
 
@@ -111,37 +107,106 @@ describe("PageHeader", () => {
     expect(actions).not.toContain("md:flex-nowrap");
   });
 
-  test("breadcrumb은 제목 위 줄에 위치 nav로 놓이고, 마지막이 지금 페이지다", () => {
-    const { getByRole, container } = render(
+  test("breadcrumb은 제목 위 줄에 위치 nav로 놓이고, 위쪽 길만 적는다", () => {
+    const { getByRole } = render(
       <PageHeader
-        title="새 개인 key"
+        title="2.1.0"
         breadcrumb={
           <PageBreadcrumb label="위치">
-            <PageBreadcrumbLink href="/settings/api-keys">
-              내 key
+            <PageBreadcrumbLink href="/skills">스킬</PageBreadcrumbLink>
+            <PageBreadcrumbLink href="/skills/deploy-check">
+              deploy-check
             </PageBreadcrumbLink>
-            <PageBreadcrumbCurrent>새 개인 key</PageBreadcrumbCurrent>
           </PageBreadcrumb>
         }
         actions={<button type="button">주 버튼</button>}
       />,
     );
     const nav = getByRole("navigation", { name: "위치" });
-    const heading = getByRole("heading", { level: 1, name: "새 개인 key" });
+    const heading = getByRole("heading", { level: 1, name: "2.1.0" });
     // Above the title in the same column; the actions stay the page's own.
     expect(nav.nextElementSibling).toBe(heading);
+    expect(nav.contains(getByRole("button", { name: "주 버튼" }))).toBe(false);
+    // The title names the page: no crumb repeats it or claims to be it.
     expect([...nav.querySelectorAll("li")].map((li) => li.textContent)).toEqual(
-      ["내 key", "/", "새 개인 key"],
+      ["스킬", "", "deploy-check"],
     );
-    const back = getByRole("link", { name: "내 key" });
-    expect(back.getAttribute("href")).toBe("/settings/api-keys");
-    // The top bar's trail colour, not a link's blue.
+    expect(nav.querySelector("[aria-current]")).toBeNull();
+    // The separator is drawn, not read.
+    const separators = nav.querySelectorAll("li[aria-hidden=true]");
+    expect(separators).toHaveLength(1);
+    expect(separators[0]?.querySelector("svg")).not.toBeNull();
+    const back = getByRole("link", { name: "deploy-check" });
+    expect(back.getAttribute("href")).toBe("/skills/deploy-check");
+    // The trail's quiet colour, not a link's blue.
     expect(back.className.split(" ")).toContain("text-subtle-foreground");
     expect(back.className.split(" ")).not.toContain("text-link");
-    expect(container.querySelector("[aria-current=page]")?.textContent).toBe(
-      "새 개인 key",
+  });
+
+  test("경로 줄은 12/16 글자에 사이 4이고, 아래 8은 줄이 갖는다", () => {
+    const { getByRole } = render(
+      <PageHeader
+        title="결제 담당"
+        description="청구서 문의에 답합니다."
+        breadcrumb={
+          <PageBreadcrumb label="위치">
+            <PageBreadcrumbLink href="/agents">에이전트</PageBreadcrumbLink>
+          </PageBreadcrumb>
+        }
+      />,
     );
-    expect(nav.contains(getByRole("button", { name: "주 버튼" }))).toBe(false);
+    const nav = getByRole("navigation", { name: "위치" });
+    expect(nav.className.split(" ")).toContain("mb-2");
+    const list = nav.querySelector("ol")?.className.split(" ") ?? [];
+    for (const cls of ["text-caption", "leading-4", "gap-x-1"]) {
+      expect(list).toContain(cls);
+    }
+    // The column itself adds no gap: the line's 8 and the description's 4.
+    const column = nav.parentElement?.className.split(" ") ?? [];
+    expect(column.some((cls) => cls.startsWith("gap-"))).toBe(false);
+    expect(
+      nav.parentElement?.querySelector("p")?.className.split(" "),
+    ).toContain("mt-1");
+  });
+
+  test("경로가 없으면 제목이 첫 줄이다", () => {
+    const { getByRole } = render(<PageHeader title="세션" />);
+    const heading = getByRole("heading", { level: 1, name: "세션" });
+    expect(heading.parentElement?.firstElementChild).toBe(heading);
+  });
+
+  test("위에서 넘겨받은 경로를 제목 위에 그리고, 자기 breadcrumb이 있으면 그것이 대신한다", () => {
+    const shell = (
+      <PageBreadcrumb label="셸 경로">
+        <PageBreadcrumbLink href="/agents">에이전트</PageBreadcrumbLink>
+      </PageBreadcrumb>
+    );
+    const inherited = render(
+      <PageBreadcrumbProvider breadcrumb={shell}>
+        <PageHeader title="결제 담당" />
+      </PageBreadcrumbProvider>,
+    );
+    const nav = inherited.getByRole("navigation", { name: "셸 경로" });
+    expect(nav.nextElementSibling).toBe(
+      inherited.getByRole("heading", { level: 1, name: "결제 담당" }),
+    );
+    inherited.unmount();
+
+    const own = render(
+      <PageBreadcrumbProvider breadcrumb={shell}>
+        <PageHeader
+          title="deploy-check"
+          breadcrumb={
+            <PageBreadcrumb label="자기 경로">
+              <PageBreadcrumbLink href="/skills">스킬</PageBreadcrumbLink>
+            </PageBreadcrumb>
+          }
+        />
+      </PageBreadcrumbProvider>,
+    );
+    // One line, never both.
+    expect(own.getAllByRole("navigation")).toHaveLength(1);
+    expect(own.getByRole("navigation", { name: "자기 경로" })).toBeTruthy();
   });
 
   test("titleAside는 제목 줄에 놓이지만 h1의 이름에는 들지 않는다", () => {

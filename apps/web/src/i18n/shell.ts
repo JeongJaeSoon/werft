@@ -16,7 +16,6 @@ export const shellKo = {
   "shell.waitingMore": "답변 대기 {count}개 이상",
   "shell.waitingNone": "답변 대기 없음",
   "shell.breadcrumb": "위치",
-  "shell.menuTrail": "메뉴 위치",
   "shell.lostCheckpoints":
     "시험 설치: 다시 켜서 세션 {count}개의 맥락을 잃었습니다",
   "shell.lostCheckpoints.close": "닫기",
@@ -45,7 +44,6 @@ export const shellEn: Record<keyof typeof shellKo, string> = {
   "shell.waitingMore": "{count}+ waiting for an answer",
   "shell.waitingNone": "Nothing waiting for an answer",
   "shell.breadcrumb": "Breadcrumb",
-  "shell.menuTrail": "Menu breadcrumb",
   "shell.lostCheckpoints":
     "Test installation: a restart lost the context of {count} sessions",
   "shell.lostCheckpoints.close": "Close",
@@ -74,7 +72,6 @@ export const shellJa: Record<keyof typeof shellKo, string> = {
   "shell.waitingMore": "回答待ち {count}件以上",
   "shell.waitingNone": "回答待ちはありません",
   "shell.breadcrumb": "現在地",
-  "shell.menuTrail": "メニューの現在地",
   "shell.lostCheckpoints":
     "試験インストール: 再起動でセッション{count}件のコンテキストを失いました",
   "shell.lostCheckpoints.close": "閉じる",

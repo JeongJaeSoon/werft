@@ -158,13 +158,18 @@ describe("에이전트 상세 탭", () => {
     expect(document.activeElement === visiblePanel()).toBe(true);
   });
 
-  test("머리의 버튼 줄은 새 세션 뒤 맨 끝에 에이전트 목록으로 돌아가는 버튼을 두고, 제목 위 위치 줄은 없다", async () => {
+  test("머리의 버튼 줄은 새 세션 뒤 맨 끝에 에이전트 목록으로 돌아가는 버튼을 두고, 제목 위 위치 줄은 목록으로 가는 링크 하나다", async () => {
     renderAt(DETAIL, { ...meOk, ...agentServer().routes });
     const heading = await screen.findByRole("heading", { level: 1 });
     const header = heading.closest("header") as HTMLElement;
+    const trail = await within(header).findByRole("navigation", {
+      name: "위치",
+    });
     expect(
-      within(header).queryByRole("navigation", { name: "위치" }),
-    ).toBeNull();
+      within(trail)
+        .getAllByRole("link")
+        .map((link) => [link.textContent, link.getAttribute("href")]),
+    ).toEqual([["에이전트", "/agents"]]);
     const back = within(header).getByRole("link", { name: "에이전트 목록" });
     expect(back.getAttribute("href")).toBe("/agents");
     const create = within(header).getByRole("button", {
