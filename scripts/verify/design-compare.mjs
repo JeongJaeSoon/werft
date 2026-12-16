@@ -24,6 +24,7 @@ import {
   combos,
   count,
   DEFAULTS,
+  exitCode,
   judge,
   measureInPage,
   toMarkdown,
@@ -231,8 +232,6 @@ const total = count(shots.flatMap((s) => s.rows));
 console.log(
   `${join(opt.out, "values.md")} PASS ${total.PASS} FAIL ${total.FAIL} UNCONFIRMED ${total.UNCONFIRMED}`,
 );
-// A run that stopped short must not read as a pass.
-const complete = shots.length === plan.length;
-if (!complete)
+if (shots.length !== plan.length)
   console.error(`only ${shots.length} of ${plan.length} combinations ran`);
-process.exit(complete && total.FAIL === 0 && total.UNCONFIRMED === 0 ? 0 : 1);
+process.exit(exitCode(total, shots.length, plan.length));

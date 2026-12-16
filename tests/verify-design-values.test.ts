@@ -3,6 +3,7 @@ import {
   combos,
   count,
   DEFAULTS,
+  exitCode,
   judge,
   toMarkdown,
   VALUES,
@@ -415,6 +416,29 @@ describe("cards", () => {
     expect(
       rows.some((r: { value: string }) => r.value.startsWith("card")),
     ).toBe(false);
+  });
+});
+
+describe("exitCode", () => {
+  const total = (PASS: number, FAIL: number, UNCONFIRMED: number) => ({
+    PASS,
+    FAIL,
+    UNCONFIRMED,
+  });
+  test("only unconfirmed values exit 1", () => {
+    expect(exitCode(total(0, 0, 3), 1, 1)).toBe(1);
+  });
+  test("only PASS exits 0", () => {
+    expect(exitCode(total(5, 0, 0), 2, 2)).toBe(0);
+  });
+  test("a FAIL among PASS exits 1", () => {
+    expect(exitCode(total(4, 1, 0), 1, 1)).toBe(1);
+  });
+  test("no comparison ran exits 1", () => {
+    expect(exitCode(total(0, 0, 0), 0, 4)).toBe(1);
+  });
+  test("a combination that did not run exits 1", () => {
+    expect(exitCode(total(5, 0, 0), 3, 4)).toBe(1);
   });
 });
 

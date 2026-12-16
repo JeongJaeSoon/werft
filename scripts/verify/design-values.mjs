@@ -461,6 +461,11 @@ export function count(rows) {
   return n;
 }
 
+// total: count() result; a run that stopped short must not read as a pass.
+export function exitCode(total, ran, planned) {
+  return ran === planned && total.FAIL === 0 && total.UNCONFIRMED === 0 ? 0 : 1;
+}
+
 // shots: [{ screen, width, locale, theme, rows }]. Out-of-tolerance rows first.
 export function toMarkdown(shots) {
   const all = shots.flatMap((s) => s.rows.map((r) => ({ ...s, ...r })));
