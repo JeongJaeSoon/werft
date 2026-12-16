@@ -30,6 +30,8 @@ export interface AppRoleOptions {
   readonly password: string;
   /** The password the migrating role connected with, where there is one. */
   readonly migratingPassword?: string;
+  /** Where the password was read, as a refusal names it. */
+  readonly passwordFrom?: "APP_DATABASE_URL" | "POSTGRES_APP_PASSWORD";
 }
 
 /** The role compose's x-app-database-url and the chart's APP_DATABASE_URL name. */
@@ -107,6 +109,12 @@ export function scramVerifier(
 // Functions are granted whole: every one in public is the platform's own,
 // and one a migration keeps from PUBLIC is still the apps' to call.
 const grants = (role: string): readonly string[] => [
+  // What an earlier run, a release before or a hand gave past the grants
+  // below goes first; this runs in the grants' transaction, so the apps
+  // never see the table without them.
+  `REVOKE ALL ON ALL TABLES IN SCHEMA public FROM ${role}`,
+  `REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM ${role}`,
+  `REVOKE CREATE ON SCHEMA public FROM ${role}`,
   // PostgreSQL 15 and later create no database that lets every role make
   // objects in public; one first made before that still does.
   "REVOKE CREATE ON SCHEMA public FROM PUBLIC",
@@ -119,23 +127,29 @@ const grants = (role: string): readonly string[] => [
   `ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO ${role}`,
 ];
 
-export async function ensureAppRole(
-  db: AppRoleSession,
-  options: AppRoleOptions,
-): Promise<void> {
-  const { role, password } = options;
+/** What is refused before any statement; the run's --check stops after it. */
+export function checkAppRoleOptions(options: AppRoleOptions): void {
+  const { role, password, passwordFrom = "POSTGRES_APP_PASSWORD" } = options;
   if (!ROLE_NAME.test(role))
     throw new AppRoleError(
       "the apps' role must have a lower-case name (letters, digits and _)",
     );
   if (!URL_SAFE.test(password))
     throw new AppRoleError(
-      "POSTGRES_APP_PASSWORD may hold only letters, digits and . _ ~ - (it goes into DATABASE_URL unescaped)",
+      `${passwordFrom} may hold only letters, digits and . _ ~ - (it goes into DATABASE_URL unescaped)`,
     );
   if (password === options.migratingPassword)
     throw new AppRoleError(
-      "POSTGRES_APP_PASSWORD must differ from the migrating role's password: an app that holds that one can connect as the migrating role",
+      `${passwordFrom} must differ from the migrating role's password: an app that holds that one can connect as the migrating role`,
     );
+}
+
+export async function ensureAppRole(
+  db: AppRoleSession,
+  options: AppRoleOptions,
+): Promise<void> {
+  checkAppRoleOptions(options);
+  const { role, password } = options;
   await db.query("BEGIN");
   try {
     await db.query("SELECT pg_advisory_xact_lock(hashtext($1))", [LOCK_KEY]);
@@ -183,6 +197,17 @@ export async function ensureAppRole(
       );
     // A role may store settings for itself, and every connection the apps
     // open would start with them. Only a superuser here may take them off.
+    const stored = await db.query(
+      "SELECT d.datname::text AS database FROM pg_db_role_setting s JOIN pg_roles r ON r.oid = s.setrole JOIN pg_database d ON d.oid = s.setdatabase WHERE r.rolname = $1 ORDER BY 1",
+      [role],
+    );
+    const resets = [
+      `ALTER ROLE ${role} RESET ALL`,
+      ...(stored.rows as { database: string }[]).map(
+        ({ database }) =>
+          `ALTER ROLE ${role} IN DATABASE "${database.replaceAll('"', '""')}" RESET ALL`,
+      ),
+    ];
     if (!found.superuser) {
       const settings = await db.query(
         "SELECT DISTINCT split_part(setting, '=', 1) AS name FROM pg_db_role_setting s JOIN pg_roles r ON r.oid = s.setrole, unnest(s.setconfig) AS setting WHERE r.rolname = $1 ORDER BY 1",
@@ -190,17 +215,9 @@ export async function ensureAppRole(
       );
       if (settings.rows.length > 0)
         throw new AppRoleError(
-          `role ${role} stores settings (${(settings.rows as { name: string }[]).map(({ name }) => name).join(", ")}); have a database administrator run ALTER ROLE ${role} RESET ALL, and the same IN DATABASE for each database, before the apps connect as it`,
+          `role ${role} stores settings (${(settings.rows as { name: string }[]).map(({ name }) => name).join(", ")}); have a database administrator run ${resets.join("; ")} before the apps connect as it`,
         );
-    } else await db.query(`ALTER ROLE ${role} RESET ALL`);
-    const stored = await db.query(
-      "SELECT d.datname::text AS database FROM pg_db_role_setting s JOIN pg_roles r ON r.oid = s.setrole JOIN pg_database d ON d.oid = s.setdatabase WHERE r.rolname = $1 ORDER BY 1",
-      [role],
-    );
-    for (const { database } of stored.rows as { database: string }[])
-      await db.query(
-        `ALTER ROLE ${role} IN DATABASE "${database.replaceAll('"', '""')}" RESET ALL`,
-      );
+    } else for (const reset of resets) await db.query(reset);
     for (const statement of grants(role)) await db.query(statement);
     for (const { table, expire } of AUDIT_TABLES) {
       // The release before deletes expired rows itself, and until its
@@ -268,6 +285,18 @@ if (import.meta.main) {
     throw new Error(
       "DATABASE_URL must carry no parameters to prepare the apps' database role",
     );
+  const options: AppRoleOptions = {
+    role: APP_ROLE,
+    password,
+    migratingPassword: decodeURIComponent(url.password),
+    passwordFrom: process.env.APP_DATABASE_URL
+      ? "APP_DATABASE_URL"
+      : "POSTGRES_APP_PASSWORD",
+  };
+  checkAppRoleOptions(options);
+  // The chart's migrate Job runs this first with --check: a Secret that
+  // cannot prepare the role refuses the upgrade before any migration.
+  if (process.argv.includes("--check")) process.exit(0);
   const client = new Client({
     connectionString: databaseUrl,
     application_name: "werft:app-role",
@@ -277,11 +306,7 @@ if (import.meta.main) {
   });
   await client.connect();
   try {
-    await ensureAppRole(client, {
-      role: APP_ROLE,
-      password,
-      migratingPassword: decodeURIComponent(url.password),
-    });
+    await ensureAppRole(client, options);
   } finally {
     await client.end();
   }

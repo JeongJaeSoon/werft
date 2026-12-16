@@ -600,7 +600,8 @@ const APP_DATABASE_APPS = [
  * Who connects to the database as whom: `apps` are the components, in render
  * order, whose DATABASE_URL is the Secret's APP_DATABASE_URL (role werft_app).
  * The owner's key reaches migrate and the upgrade check alone, and migrate
- * prepares the role between the migration and the carry.
+ * checks the apps' key first, then prepares the role between the migration
+ * and the carry.
  */
 function checkAppDatabase(
   label: string,
@@ -640,16 +641,20 @@ function checkAppDatabase(
         );
       }
       const script: string = (c.args ?? []).join(" ");
-      const steps = [
+      let from = 0;
+      const inOrder = [
+        "packages/db/src/app-role.ts --check &&",
         "db:migrate",
         "packages/db/src/app-role.ts",
         "installation-config-carry.ts",
-      ].map((step) => script.indexOf(step));
-      if (
-        steps.some((at, i) => at < 0 || (i > 0 && at < (steps[i - 1] ?? 0)))
-      ) {
+      ].every((step) => {
+        const at = script.indexOf(step, from);
+        from = at + step.length;
+        return at >= 0;
+      });
+      if (!inOrder) {
         errors.push(
-          `${where}: does not run the role step between the migration and the carry`,
+          `${where}: does not check the apps' key before the migration and run the role step between the migration and the carry`,
         );
       }
     }

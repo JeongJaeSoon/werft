@@ -1,4 +1,6 @@
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { createServer, type Socket } from "node:net";
+import { join } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import {
@@ -157,6 +159,12 @@ describe("a migrating role that is no superuser (the chart's)", () => {
       expect(error).toBeInstanceOf(AppRoleError);
       expect(error?.message).toContain("stores settings (application_name)");
       expect(error?.message).toContain(`ALTER ROLE ${APP_ROLE} RESET ALL`);
+      // The database the setting is stored for is named; none where it is stored for every one.
+      if (inThisOne)
+        expect(error?.message).toContain(
+          `ALTER ROLE ${APP_ROLE} ${database} RESET ALL`,
+        );
+      else expect(error?.message).not.toContain("IN DATABASE");
       expect(error?.message).not.toContain(value);
       expect(await granted(db)).toBe(0);
     },
@@ -213,4 +221,199 @@ describe("the password of the role, as the file's run reads it", () => {
       "add it to the chart's Secret, the URL the apps connect with as role werft_app (the Kubernetes upgrade page of the docs site, self-hosting/upgrade-kubernetes)",
     );
   });
+});
+
+/** What werft_app may do past reading and writing rows. */
+const beyondRows = (db: PGlite) =>
+  row(
+    db,
+    `SELECT has_table_privilege($1, 'public.authz_decisions', 'TRUNCATE') AS audit_truncate,
+       has_table_privilege($1, 'public.authz_decisions', 'TRIGGER') AS audit_trigger,
+       has_table_privilege($1, 'public.receipts', 'TRUNCATE') AS receipt_truncate,
+       has_schema_privilege($1, 'public', 'CREATE') AS makes_objects`,
+    [APP_ROLE],
+  );
+
+describe("what werft_app was given before the run", () => {
+  const superuser = async () => {
+    const db = await migratedPGlite();
+    open.push(db);
+    await db.query(`CREATE ROLE ${APP_ROLE} LOGIN`);
+    return db;
+  };
+
+  test.each([
+    ["the chart's migrating role", () => owned("LOGIN")],
+    ["a superuser (Compose's)", superuser],
+  ])("past the rows is taken back, run by %s", async (_who, made) => {
+    const db = await made();
+    await db.exec(
+      `GRANT ALL ON ALL TABLES IN SCHEMA public TO ${APP_ROLE}; GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO ${APP_ROLE}; GRANT CREATE ON SCHEMA public TO ${APP_ROLE}`,
+    );
+    // The control: as given, it holds all of it.
+    expect(await beyondRows(db)).toEqual({
+      audit_truncate: true,
+      audit_trigger: true,
+      receipt_truncate: true,
+      makes_objects: true,
+    });
+    expect(await run(db)).toBeNull();
+    expect(await beyondRows(db)).toEqual({
+      audit_truncate: false,
+      audit_trigger: false,
+      receipt_truncate: false,
+      makes_objects: false,
+    });
+    expect(await rights(db)).toEqual({
+      audit_delete: false,
+      rows_delete: true,
+      rows_insert: true,
+    });
+  });
+
+  test("a run that fails after taking the rights back gives them back: the apps never hold the tables without them", async () => {
+    const db = await superuser();
+    expect(await run(db)).toBeNull();
+    await db.query("DROP SCHEMA drizzle CASCADE");
+    expect(await run(db)).toBeInstanceOf(Error);
+    expect(await rights(db)).toEqual({
+      audit_delete: false,
+      rows_delete: true,
+      rows_insert: true,
+    });
+  });
+});
+
+describe("the migrate Job's key check, before any migration", () => {
+  const ROOT = join(import.meta.dir, "../../..");
+  const ROLE_STEP = join(import.meta.dir, "app-role.ts");
+  const NOWHERE = "postgresql://migrator@127.0.0.1:1/sessions";
+  const appUrl = (secret: string) =>
+    `postgresql://${APP_ROLE}:${encodeURIComponent(secret)}@db.internal:5432/sessions`;
+
+  /** The chart's migrate command, as the folded block renders it. */
+  const jobScript = async () => {
+    const lines = (
+      await Bun.file(
+        join(ROOT, "deploy/helm/werft/templates/migrate-job.yaml"),
+      ).text()
+    ).split("\n");
+    const start = lines.findIndex((line) => line.trim() === "- >-") + 1;
+    const end = lines.findIndex(
+      (line, i) => i >= start && !line.trim().endsWith("&&"),
+    );
+    return lines
+      .slice(start, end + 1)
+      .map((line) => line.trim())
+      .join(" ");
+  };
+
+  // Only what bun needs to run: no key of the caller's reaches the child.
+  const spawn = async (command: string[], environment: object) => {
+    const child = Bun.spawn(command, {
+      cwd: ROOT,
+      env: {
+        PATH: process.env.PATH ?? "",
+        HOME: process.env.HOME ?? "",
+        ...environment,
+      },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const [code, stderr] = await Promise.all([
+      child.exited,
+      new Response(child.stderr).text(),
+    ]);
+    return { code, stderr };
+  };
+
+  test.each([
+    ["no APP_DATABASE_URL: refused, and the database never reached", false],
+    ["the control, with it: the migration goes on to connect", true],
+  ])(
+    "%s",
+    async (_what, withKey) => {
+      const sockets: Socket[] = [];
+      const server = createServer((socket) => {
+        sockets.push(socket);
+        socket.destroy();
+      });
+      await new Promise<void>((resolve) =>
+        server.listen(0, "127.0.0.1", resolve),
+      );
+      const { port } = server.address() as { port: number };
+      try {
+        const script = await jobScript();
+        expect(script).toContain("db:migrate");
+        const result = await spawn(["sh", "-c", script], {
+          DATABASE_URL: `postgresql://migrator@127.0.0.1:${port}/sessions`,
+          ...(withKey ? { APP_DATABASE_URL: appUrl(fresh()) } : {}),
+        });
+        expect(result.code).not.toBe(0);
+        if (withKey) {
+          expect(sockets.length).toBeGreaterThan(0);
+        } else {
+          expect(result.stderr).toContain("APP_DATABASE_URL is required");
+          // No connection: no migration ran, so the schema is as it was.
+          expect(sockets.length).toBe(0);
+        }
+      } finally {
+        server.close();
+      }
+    },
+    60_000,
+  );
+
+  test.each([
+    [
+      "an APP_DATABASE_URL whose password a URL must escape",
+      (secret: string) => ({
+        DATABASE_URL: NOWHERE,
+        APP_DATABASE_URL: appUrl(`${secret}@`),
+      }),
+      "APP_DATABASE_URL may hold only",
+      "POSTGRES_APP_PASSWORD may hold only",
+    ],
+    [
+      "an APP_DATABASE_URL with the migrating role's password",
+      (secret: string) => ({
+        DATABASE_URL: `postgresql://migrator:${secret}@127.0.0.1:1/sessions`,
+        APP_DATABASE_URL: appUrl(secret),
+      }),
+      "APP_DATABASE_URL must differ",
+      "POSTGRES_APP_PASSWORD must differ",
+    ],
+    [
+      "Compose's POSTGRES_APP_PASSWORD that a URL must escape",
+      (secret: string) => ({
+        DATABASE_URL: NOWHERE,
+        POSTGRES_APP_PASSWORD: `${secret}@`,
+      }),
+      "POSTGRES_APP_PASSWORD may hold only",
+      "APP_DATABASE_URL may hold only",
+    ],
+  ])(
+    "%s is refused by --check under the name it was read from, the value unprinted, before any connection",
+    async (_what, environment, named, misnamed) => {
+      const secret = fresh();
+      const result = await spawn(
+        ["bun", ROLE_STEP, "--check"],
+        environment(secret),
+      );
+      expect(result.code).not.toBe(0);
+      expect(result.stderr).toContain(named);
+      expect(result.stderr).not.toContain(misnamed);
+      expect(result.stderr).not.toContain("ECONNREFUSED");
+      expect(result.stderr).not.toContain(secret);
+    },
+    30_000,
+  );
+
+  test("--check passes a key the role step can use, and stops there", async () => {
+    const result = await spawn(["bun", ROLE_STEP, "--check"], {
+      DATABASE_URL: NOWHERE,
+      APP_DATABASE_URL: appUrl(fresh()),
+    });
+    expect(result).toEqual({ code: 0, stderr: "" });
+  }, 30_000);
 });

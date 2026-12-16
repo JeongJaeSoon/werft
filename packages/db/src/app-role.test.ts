@@ -143,7 +143,7 @@ describe("the role the apps connect as", () => {
   test("its run ends with the ready line, once the role is prepared", async () => {
     const source = await Bun.file(join(import.meta.dir, "app-role.ts")).text();
     const entry = source.slice(source.indexOf("if (import.meta.main) {"));
-    expect(entry).toContain("await ensureAppRole(client, {");
+    expect(entry).toContain("await ensureAppRole(client, options);");
     expect(entry.trimEnd()).toEndWith(
       "console.log(appRoleReadyLine(process.env));\n}",
     );
