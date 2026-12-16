@@ -44,6 +44,15 @@ export const agents = pgTable(
     /** On the row like `name`, so editing it mints no version. */
     description: text(),
     status: text().notNull().default("active"),
+    /**
+     * An admin's emergency stop of the whole agent, set together and held
+     * while `status` is `paused`; cleared by turning it on again.
+     */
+    emergencyStoppedAt: timestamp("emergency_stopped_at", {
+      withTimezone: true,
+    }),
+    emergencyStoppedBy: uuid("emergency_stopped_by").references(() => users.id),
+    emergencyStopReason: text("emergency_stop_reason"),
     activeReleaseId: text("active_release_id"),
     activationRevision: integer("activation_revision").notNull().default(-1),
     slackMentionOnly: boolean("slack_mention_only").notNull().default(true),
@@ -147,6 +156,10 @@ export const agents = pgTable(
       columns: [table.id, table.activeReleaseId],
       foreignColumns: [agentReleases.agentId, agentReleases.id],
     }),
+    check(
+      "agents_emergency_stop_check",
+      sql`(${table.emergencyStoppedAt} IS NULL) = (${table.emergencyStoppedBy} IS NULL) AND (${table.emergencyStoppedAt} IS NULL) = (${table.emergencyStopReason} IS NULL) AND (${table.emergencyStoppedAt} IS NULL OR ${table.status} = 'paused')`,
+    ),
     check(
       "agents_status_check",
       sql`${table.status} IN (${sql.raw(sqlList(AGENT_STATUS_VALUES))})`,

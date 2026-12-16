@@ -886,6 +886,7 @@ const agentSettings = agentSettingRoutes({
   db,
   authorization,
   agents: agentStore,
+  logger,
 });
 const slackInstructionsHead = createInstructionsHeadService({
   authorization,

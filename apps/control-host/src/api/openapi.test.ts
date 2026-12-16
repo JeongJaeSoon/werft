@@ -646,6 +646,8 @@ describe("OpenAPI document", () => {
         "/v1/agents/{id}/credential-bindings",
         "/v1/agents/{id}/credential-bindings/{binding_id}",
         "/v1/agents/{id}/dm/settings",
+        "/v1/agents/{id}/emergency-stop",
+        "/v1/agents/{id}/reenable",
         "/v1/agents/{id}/routines",
         "/v1/agents/{id}/routines/preview",
         "/v1/routines/{id}",
