@@ -549,6 +549,28 @@ describe("a pendingControl poll asked with its token in one statement", () => {
     }
   });
 
+  test("that pairs its own session with another session's attempt is never answered empty, and hands nothing of the other's over", async () => {
+    const running = await runningTurn();
+    const other = await runningTurn();
+    const crossed = bodyOf(other, { session_id: running.scope.session_id });
+    const refused = async () => {
+      for (const token of [running.token, other.token]) {
+        expect(await gateway.quietPendingControl(token, crossed)).toBeNull();
+        await expect(polled(token, crossed)).rejects.toMatchObject({
+          status: 403,
+          code: "FORBIDDEN",
+        });
+      }
+    };
+    // Nothing is due on either session, so only the pairing refuses it.
+    await refused();
+    const requestId = await ask(other);
+    await answer(other.sessionId, requestId);
+    await refused();
+    const handed = await polled(other.token, bodyOf(other));
+    expect(handed.answers).toHaveLength(1);
+  });
+
   for (const [what, extra] of REPORTS) {
     test(`that carries ${what} is the whole poll's`, async () => {
       const running = await runningTurn();

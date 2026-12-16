@@ -2165,8 +2165,8 @@ export function createWorkerGateway(deps: {
             ...(binding.grants === undefined || binding.grants.length === 0
               ? {}
               : {
-                  // Only an image that keeps the allow bound to its giver
-                  // gets the rules, as withoutUnparsedRemember.
+                  // Only an image that keeps the allow bound gets the
+                  // rules, as pending-control-wire's withoutUnparsedRemember.
                   grants: binding.grants.map(
                     ({
                       remember_offer: offer,

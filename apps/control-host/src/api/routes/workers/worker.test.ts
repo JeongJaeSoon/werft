@@ -8,6 +8,7 @@ import {
   checkpointRequestResponseSchema,
   finalizeResponseSchema,
   heartbeatResponseSchema,
+  INT4_MAX,
   nextInputResponseSchema,
   REQUEST_BODY_MAX_BYTES,
   releaseResponseSchema,
@@ -30,7 +31,12 @@ import {
   launchSession,
 } from "@werft-ai/db/testing/launches";
 import { TEST_MODEL } from "@werft-ai/db/testing/spec-pins";
-import { formatTraceparent, turnTraceId } from "@werft-ai/observability";
+import {
+  formatTraceparent,
+  MemoryLogSink,
+  StructuredLogger,
+  turnTraceId,
+} from "@werft-ai/observability";
 import { createOtelTracer } from "@werft-ai/observability/otel";
 import { createWorkerGateway, type WorkerGateway } from "@werft-ai/platform";
 import { acceptAllCheckpoints } from "@werft-ai/platform/testing/checkpoints";
@@ -1454,5 +1460,25 @@ describe("/internal/worker bundles", () => {
         }),
       ),
     ).toEqual({ status: 400, code: "BAD_REQUEST" });
+  });
+
+  test("a pending-control poll whose cursor is past int4 is refused for its token first, and logs no error", async () => {
+    const sink = new MemoryLogSink();
+    app = createApiApp({
+      logger: new StructuredLogger({ sinks: [sink] }),
+      registerInternalRoutes: (router) => registerWorkerRoutes(router, gateway),
+    });
+    const { binding } = await claimed((await seedSession()).session_id);
+    expect(
+      await errorOf(
+        await post("pending-control", "wsc_nope", {
+          ...scope(binding),
+          answers_after: INT4_MAX + 1,
+        }),
+      ),
+    ).toEqual({ status: 401, code: "UNAUTHORIZED" });
+    expect(sink.records.filter((record) => record.level === "error")).toEqual(
+      [],
+    );
   });
 });

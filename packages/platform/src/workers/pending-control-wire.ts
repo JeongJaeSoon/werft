@@ -1,9 +1,10 @@
-import type {
-  PendingControlRequest,
-  PendingControlResponse,
-  PostSessionAnswerRequest,
-  RepositoryAttachOrder,
-  WorkerCapabilities,
+import {
+  INT4_MAX,
+  type PendingControlRequest,
+  type PendingControlResponse,
+  type PostSessionAnswerRequest,
+  type RepositoryAttachOrder,
+  type WorkerCapabilities,
 } from "@werft-ai/contracts";
 import type {
   DeliveredControl,
@@ -51,7 +52,11 @@ function quietPoll(
   tokenHash: WorkerTokenHash,
   request: PendingControlRequest,
 ): Promise<boolean> {
-  if (reports(request)) return Promise.resolve(false);
+  // A cursor past int4 fails the statement before any token is judged;
+  // authenticate refuses a bad token first, as it always did.
+  if (reports(request) || request.answers_after > INT4_MAX) {
+    return Promise.resolve(false);
+  }
   return store.pendingControlQuiet({
     ...pendingControlInputOf(fenceOf(request), request),
     tokenHash,
