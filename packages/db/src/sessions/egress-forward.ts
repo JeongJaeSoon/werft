@@ -234,7 +234,8 @@ export function createPostgresEgressForwardRead(
             gt(workerCredentials.expiresAt, DB_NOW),
           ),
         )
-        .orderBy(attempts.id);
+        .orderBy(attempts.id)
+        .limit(2);
     },
   };
 }
@@ -308,7 +309,7 @@ export function createPostgresEgressForwardBinding(
       );
       const bound = await db
         .update(workerCredentials)
-        .set({ binding: client })
+        .set({ binding: client, startBoundAt: DB_NOW })
         .where(
           and(
             token,

@@ -15,6 +15,7 @@ import {
   type EgressForwardMove,
   type EgressForwardService,
   type EgressMarkedBy,
+  type EgressMarkRefusal,
   egressClientAddressOf,
   hashToken,
   type SecretKey,
@@ -89,7 +90,8 @@ const markSchema = questionSchema
   .extend({ mark: z.literal(true) });
 
 // The same for a request that carried no token: every attempt bound to the
-// address it came from is marked.
+// address it came from is marked. When more than one is bound there, none is
+// marked and it is refused as `shared_address`.
 const addressMarkSchema = markSchema.omit({ token: true });
 
 // Whose attempt a connection the proxy let through is, for its log line.
@@ -204,7 +206,7 @@ export function createEgressForwardHandler(deps: {
   // failure writes a line.
   async function answerMark(
     question: { host: string; port: number },
-    marking: () => Promise<EgressMarkedBy | "stale">,
+    marking: () => Promise<EgressMarkedBy | EgressMarkRefusal>,
   ): Promise<Response> {
     const { host, port } = question;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -216,7 +218,9 @@ export function createEgressForwardHandler(deps: {
     });
     try {
       const marked = await Promise.race([marking(), late]);
-      if (marked === "stale") {
+      // A shared address names no session, so its refusal is this line
+      // alone, on no session's denial list.
+      if (marked === "stale" || marked === "shared_address") {
         deps.logger.info("Forward mark refused", {
           host,
           port,

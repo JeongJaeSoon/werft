@@ -719,6 +719,34 @@ describe("the forward token its worker binds at the attempt's start", () => {
     expect(await answer(WORKER)).toBe("allow");
   });
 
+  test("the worker's bind writes when it held the token, once; a question's bind writes none", async () => {
+    const boundAt = async (attemptId: string) => {
+      const [row] = await db
+        .select({
+          at: sql<string | null>`${workerCredentials.startBoundAt}::text`,
+        })
+        .from(workerCredentials)
+        .where(
+          and(
+            eq(workerCredentials.attemptId, attemptId),
+            eq(workerCredentials.purpose, "egress_report"),
+          ),
+        );
+      return row?.at;
+    };
+    const binds = await forwarding(BINDS);
+    expect(await boundAt(binds.attemptId)).toBeNull();
+    expect(await binds.start(WORKER)).toEqual({ bound: true });
+    const at = await boundAt(binds.attemptId);
+    expect(at).not.toBeNull();
+    expect(await binds.start(WORKER)).toEqual({ bound: true });
+    expect(await boundAt(binds.attemptId)).toBe(at);
+
+    const legacy = await forwarding();
+    expect(await legacy.answer(WORKER)).toBe("allow");
+    expect(await boundAt(legacy.attemptId)).toBeNull();
+  });
+
   test("the worker's bind after a thief's revokes the token: one receipt, one audit line, no refused row", async () => {
     const {
       attemptId,
@@ -935,6 +963,13 @@ describe("the attempts bound to the address a request without a token came from"
     });
   });
 
+  test("three live tokens bound to one address are read as two", async () => {
+    await bound();
+    await bound();
+    await bound();
+    expect(await boundAt(WORKER)).toHaveLength(2);
+  });
+
   test("a revoked or expired token's address finds no one", async () => {
     const expired = await bound();
     await db
@@ -990,10 +1025,13 @@ describe("the attempts bound to the address a request without a token came from"
     );
   });
 
-  test("a request without a token marks every attempt still holding its session at the address", async () => {
+  test("a request without a token marks the one attempt at its address, and no one at an address two share", async () => {
     const old = await bound();
     const next = await bound();
-    const dead = await bound();
+    const alone = await forwarding(BINDS);
+    expect(await alone.start("10.0.3.7")).toEqual({ bound: true });
+    const dead = await forwarding(BINDS);
+    expect(await dead.start("10.0.3.8")).toEqual({ bound: true });
     await db
       .update(attempts)
       .set({ leaseExpiresAt: new Date(Date.now() - 1_000) })
@@ -1009,7 +1047,6 @@ describe("the attempts bound to the address a request without a token came from"
       recordDenial: async () => {},
       recordFailed: () => {},
     });
-    expect(await service.markAt({ client: peer(WORKER) })).toBe("address");
     const markedOf = async (attemptId: string) =>
       (
         await db
@@ -1017,10 +1054,16 @@ describe("the attempts bound to the address a request without a token came from"
           .from(attempts)
           .where(eq(attempts.id, attemptId))
       )[0]?.at ?? null;
-    expect(await markedOf(old.attemptId)).not.toBeNull();
-    expect(await markedOf(next.attemptId)).not.toBeNull();
+    expect([
+      await service.markAt({ client: peer(WORKER) }),
+      await service.markAt({ client: peer("10.0.3.7") }),
+      await service.markAt({ client: peer("10.0.3.8") }),
+      await service.markAt({ client: peer(THIEF) }),
+    ]).toEqual(["shared_address", "address", "stale", "none"]);
+    expect(await markedOf(old.attemptId)).toBeNull();
+    expect(await markedOf(next.attemptId)).toBeNull();
+    expect(await markedOf(alone.attemptId)).not.toBeNull();
     expect(await markedOf(dead.attemptId)).toBeNull();
-    expect(await service.markAt({ client: peer(THIEF) })).toBe("none");
   });
 
   test("a row of another purpose with the same binding text is not found", async () => {

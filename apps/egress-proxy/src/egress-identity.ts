@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import { isIP } from "node:net";
 import { withDeadline } from "./deadline.ts";
 import { reportTokenOf } from "./denial-report.ts";
-import type { ForwardMarkedBy } from "./forward-allow.ts";
+import { createEgressBind } from "./egress-bind.ts";
+import type { ForwardAllow, ForwardMarkedBy } from "./forward-allow.ts";
 import type { ProxyLogger } from "./logger.ts";
 import { messageOf } from "./message-of.ts";
 import type { EgressDecision } from "./policy.ts";
@@ -44,6 +45,41 @@ export type AllowedRequest = {
   port: number;
   proxyAuthorization: ProxyAuthorization;
 };
+
+/**
+ * Who sent a line that names no one, by its peer address alone, which the
+ * line never carries: `worker` for an address this proxy answered a bind
+ * 200 for, or named an attempt from, within `WORKER_ADDRESS_MS`; else
+ * `unknown`. Long enough to cover a tool that runs for minutes between the
+ * engine's calls; a dead worker's address another container takes within
+ * it is still counted a worker's.
+ */
+export type EgressSource = "worker" | "unknown";
+export const WORKER_ADDRESS_MS = 10 * 60_000;
+
+export type WorkerAddresses = {
+  vouch: (client: string) => void;
+  sourceOf: (client: string) => EgressSource;
+};
+
+export function createWorkerAddresses(
+  now: () => number = Date.now,
+): WorkerAddresses {
+  const vouched = new Map<string, number>();
+  const fresh = (at: number) => now() - at < WORKER_ADDRESS_MS;
+  return {
+    vouch: (client) => {
+      for (const [address, at] of vouched) {
+        if (!fresh(at)) vouched.delete(address);
+      }
+      vouched.set(client, now());
+    },
+    sourceOf: (client) => {
+      const at = vouched.get(client);
+      return at !== undefined && fresh(at) ? "worker" : "unknown";
+    },
+  };
+}
 
 export const IDENTITY_DEADLINE_MS = 2_000;
 const MEMORY_MS = 5_000;
@@ -161,6 +197,7 @@ export function createAllowedLine(
   logger: ProxyLogger,
   who: EgressWho | undefined,
   deadlineMs = IDENTITY_DEADLINE_MS,
+  workers: WorkerAddresses = createWorkerAddresses(),
 ): (
   request: AllowedRequest,
   client: string,
@@ -182,7 +219,11 @@ export function createAllowedLine(
       return;
     }
     const unnamed = (identity_missing: EgressIdentityMissing): void =>
-      logger.info("Egress allowed", { ...fields, identity_missing });
+      logger.info("Egress allowed", {
+        ...fields,
+        identity_missing,
+        source: workers.sourceOf(client),
+      });
     const token = reportTokenOf(request.proxyAuthorization());
     if (token === undefined) {
       unnamed("no_token");
@@ -196,8 +237,22 @@ export function createAllowedLine(
     void withDeadline(who(token, client), deadlineMs, "no identity in time")
       .catch(() => "unanswered" as const)
       .then((answer) => {
-        if (typeof answer === "string") unnamed(answer);
-        else logger.info("Egress allowed", { ...answer, ...fields });
+        if (typeof answer === "string") return unnamed(answer);
+        // Bound to this address, as the authorizer just said.
+        workers.vouch(client);
+        logger.info("Egress allowed", { ...answer, ...fields });
       });
+  };
+}
+
+/** The bind and the allowed line, sharing what each learns of workers. */
+export function createEgressLines(
+  logger: ProxyLogger,
+  options: { forwardAllow?: ForwardAllow; who?: EgressWho },
+) {
+  const workers = createWorkerAddresses();
+  return {
+    bindToken: createEgressBind(options.forwardAllow, workers.vouch),
+    allowedLine: createAllowedLine(logger, options.who, undefined, workers),
   };
 }

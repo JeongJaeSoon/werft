@@ -17,8 +17,12 @@ import {
   ObjectStoreToken,
   objectStoreConfigFromEnv,
   resentUntilLeaseEnds,
-  TRANSCRIPT_RESEND_CEILING_MS,
+  TRANSCRIPT_ANSWER_WITHIN_MS,
 } from "./object-store.ts";
+import { OUTSIDE_TURN_CHECKPOINT } from "./worker-host-types.ts";
+
+/** How long the worker holds a transcript batch for a store that is away. */
+const HOLD_MS = OUTSIDE_TURN_CHECKPOINT.retryHoldMs;
 
 const base = {
   AWS_REGION: "ap-northeast-1",
@@ -420,6 +424,7 @@ describe("resentUntilLeaseEnds", () => {
         landed += 1;
       },
       lease.leaseLeftMs,
+      HOLD_MS,
       {
         ...lease.hooks,
         onHeld: (error) => held.push(error),
@@ -441,6 +446,7 @@ describe("resentUntilLeaseEnds", () => {
         throw outage();
       },
       lease.leaseLeftMs,
+      HOLD_MS,
       {
         ...lease.hooks,
         onResent: () => {
@@ -455,7 +461,7 @@ describe("resentUntilLeaseEnds", () => {
     expect(sent).toBe(4);
   });
 
-  test("a lease renewed meanwhile keeps the batch being sent, and no send starts past the ceiling", async () => {
+  test("a lease renewed meanwhile keeps the batch being sent, and no send starts past the hold", async () => {
     let now = 0;
     const waits: number[] = [];
     const sentAt: number[] = [];
@@ -466,6 +472,7 @@ describe("resentUntilLeaseEnds", () => {
       },
       // Renewed at every look: always five seconds left.
       () => 5_000,
+      HOLD_MS,
       {
         now: () => now,
         sleep: async (ms) => {
@@ -475,10 +482,69 @@ describe("resentUntilLeaseEnds", () => {
       },
     );
     await expect(done).rejects.toThrow("status 503");
-    // Past the five seconds the lease had at the first outage, to the ceiling.
+    // Past the five seconds the lease had at the first outage, to the hold's end.
     expect(waits.slice(0, 4)).toEqual([1_000, 2_000, 4_000, 4_000]);
-    expect(now).toBe(TRANSCRIPT_RESEND_CEILING_MS);
-    expect(Math.max(...sentAt)).toBeLessThan(TRANSCRIPT_RESEND_CEILING_MS);
+    expect(now).toBe(HOLD_MS);
+    expect(Math.max(...sentAt)).toBeLessThan(HOLD_MS);
+  });
+
+  test("a store that takes each send and never answers is sent to again inside the hold, and a send under way at its end is not cut short", async () => {
+    let now = 0;
+    const sentAt: number[] = [];
+    // What one send costs against a store that does not answer: the
+    // request's bound, three times over.
+    const unanswered = 90_000;
+    const done = resentUntilLeaseEnds(
+      async () => {
+        sentAt.push(now);
+        now += unanswered;
+        throw outage();
+      },
+      () => 5_000,
+      HOLD_MS,
+      {
+        now: () => now,
+        sleep: async (ms) => {
+          now += ms;
+        },
+      },
+    );
+    await expect(done).rejects.toThrow("status 503");
+    expect(sentAt).toEqual([0, unanswered + 1_000]);
+    expect(now).toBe(2 * unanswered + 1_000);
+  });
+
+  test("a store back inside the hold takes the batch, well past the engine's own wait", async () => {
+    let now = 0;
+    const resent: number[] = [];
+    const backAt = 90_000;
+    await resentUntilLeaseEnds(
+      async () => {
+        if (now < backAt) {
+          now += 30_000;
+          throw outage();
+        }
+      },
+      () => 5_000,
+      HOLD_MS,
+      {
+        now: () => now,
+        sleep: async (ms) => {
+          now += ms;
+        },
+        onResent: (outages) => resent.push(outages),
+      },
+    );
+    expect(now).toBeGreaterThanOrEqual(backAt);
+    expect(now).toBeLessThan(HOLD_MS);
+    expect(resent).toHaveLength(1);
+  });
+
+  test("the engine is answered before its own 60 s wait for an append runs out, and the batch is held past that", () => {
+    // The Agent SDK's sendTimeoutMs: a timed-out append is not sent again.
+    const engineWaitMs = 60_000;
+    expect(TRANSCRIPT_ANSWER_WITHIN_MS).toBeLessThan(engineWaitMs);
+    expect(HOLD_MS).toBeGreaterThan(engineWaitMs);
   });
 
   test("a lease that ends during the wait is not written under", async () => {
@@ -490,6 +556,7 @@ describe("resentUntilLeaseEnds", () => {
         throw outage();
       },
       () => Math.max(0, 1_000 - now),
+      HOLD_MS,
       {
         now: () => now,
         sleep: async (ms) => {
@@ -512,6 +579,7 @@ describe("resentUntilLeaseEnds", () => {
           throw refusal;
         },
         lease.leaseLeftMs,
+        HOLD_MS,
         lease.hooks,
       ),
     ).rejects.toBe(refusal);
@@ -522,6 +590,7 @@ describe("resentUntilLeaseEnds", () => {
           throw outage();
         },
         none.leaseLeftMs,
+        HOLD_MS,
         none.hooks,
       ),
     ).rejects.toThrow("status 503");

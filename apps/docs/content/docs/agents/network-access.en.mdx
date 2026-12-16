@@ -49,6 +49,7 @@ In `POST /v1/workspace/egress-destinations`, omitting `port` uses `443`, and omi
 | --- | --- |
 | `400 host_invalid` | `host` contains a wildcard, scheme, path, port, or zone id |
 | `400 credential_route_host` | `host:port` belongs to a credential route (model endpoint, MCP server, package registry, etc.) |
+| `400 packages_redirect_host` | `host:port` is on the Execution setting "Package download hosts" (case, a trailing dot and IPv6 brackets aside) |
 | `400 address_not_allowed` | Metadata, loopback, link-local, multicast, reserved, unspecified, installation host, or mixed public/private |
 | `400 private_address_unacknowledged` | Private address sent without `"acknowledge_private": true` |
 | `404 agent_not_found` | `agent_id` does not belong to this workspace |
@@ -101,6 +102,30 @@ A workspace keeps at most one open request per `host:port`. If another agent alr
 | `409 requesters_archived` | Every requesting agent is archived so `scope: "agent"` cannot apply (request stays open) |
 | `409 request_closed` | Request was already allowed or returned |
 | `403` / `404` | Lacks permission (including API keys) or belongs to another workspace |
+
+## HTTPS inspection (installation CA) [#https-inspection]
+
+This is the installation's certificate authority (CA) used when the egress proxy opens and inspects HTTPS traffic. Workspace owners and admins manage it in the console under **Settings > Agent connections > Allowed addresses** (`/settings/workspace/network-access`), in the **HTTPS inspection** section, from a signed-in web session (API keys are refused).
+
+There is one CA for the whole installation, and it is created automatically when first needed. Only public certificates and SHA-256 fingerprints appear in the console and API; the private key is never shown.
+
+Plain allowed addresses (host and port grants covering every method and path) tunnel HTTPS without opening TLS, so they do not use this CA. Because no current grant opens HTTPS, the CA remains uncreated unless an admin creates it ahead of time.
+
+There is no way to delete the CA; you can only rotate it.
+
+1. To create the first CA before it is needed, click **Make one now** under **HTTPS inspection**.
+2. To replace an existing CA without disrupting running sessions, click **Rotate**. A new CA is created as **Next** (`next`), and sessions started afterward trust both. Once every run started before it has ended, the new CA takes over as **Current** (`current`) and the old private key is deleted.
+3. To switch immediately without waiting for open runs, click **Switch now**. The old private key is deleted right away; sessions already running get certificate errors on inspected addresses until restarted, while new sessions work at once.
+4. For tools that require manual trust configuration, click **Download certificate** on a row to save its public certificate (`.crt`). A **Retired** (`retired`) CA's public certificate stays trusted by new sessions for 24 hours (`trusted_until`).
+
+Through the API, call `/v1/workspace/egress-ca` with your signed-in web session (`WEB` headers from [Create](/agents/create#log-in)). `GET` only reads the current state and never creates a CA. `POST /v1/workspace/egress-ca/rotate` creates the first CA if none exists, or rotates an existing one using `mode` (`"staged"` or `"now"`). Sending `"staged"` while a `next` CA is already waiting (`waiting: true`) returns `409 rotation_pending`.
+
+```bash
+curl -sS "$API/v1/workspace/egress-ca" "${WEB[@]}" \
+  | jq '{waiting, items: [.items[] | {state, fingerprint, expires_at, trusted_until}]}'
+curl -sS -X POST "$API/v1/workspace/egress-ca/rotate" "${WEB[@]}" \
+  -d '{"mode": "staged"}' | jq '{receipt_id, waiting, states: [.items[].state]}'
+```
 
 ## Read next
 

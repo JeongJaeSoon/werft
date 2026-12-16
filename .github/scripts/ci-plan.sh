@@ -106,6 +106,7 @@ is_helm_path() {
     deploy/helm/* | scripts/fetch-pinned.ts | .github/scripts/chart-* | \
       packages/runtime-core/src/image-runtime.ts | packages/runtime-core/src/checkpoint-manifest.ts | \
       packages/runtime-core/src/commit-attribution.ts | \
+      apps/control-host/src/api/shutdown.ts | apps/control-host/src/api/deadline.ts | \
       infra/localstack/init/* | deploy/kind/deps.yaml) return 0 ;;
     *) return 1 ;;
   esac
@@ -114,7 +115,7 @@ is_helm_path() {
 is_ui_pack_path() {
   is_ci_core_path "$1" && return 0
   case "$1" in
-    packages/ui/* | scripts/ui-pack-smoke.ts | LICENSE) return 0 ;;
+    packages/ui/* | scripts/ui-pack-smoke.ts | scripts/verify/browser-path.mjs | LICENSE) return 0 ;;
     *) return 1 ;;
   esac
 }

@@ -233,7 +233,7 @@ export const sessionsKo = {
   "session.share.retry": "다시 시도",
   "session.release.title": "이 세션이 쓰는 릴리스",
   "session.release.version": "버전 {version}",
-  "session.release.notActive": "활성 릴리스 아님",
+  "session.release.notActive": "지금 설정 아님",
   "session.release.unapplied.engineChanged":
     "새 설정을 적용하지 못함: 엔진이 다름",
   "session.release.unapplied.connectionMissing":
@@ -399,6 +399,11 @@ export const sessionsKo = {
   "session.event.workerGone": "하던 턴이 끊겼습니다.",
   "session.event.workerGoneNote":
     "마지막 저장 뒤에 한 일은 남아 있을 수 있습니다.",
+  "session.event.storageUnavailable":
+    "저장 서버에 닿지 못해 이 요청이 멈췄습니다. 이 요청에서 바뀐 파일은 저장되지 않았습니다.",
+  "session.event.cutTurnRetrying": "하던 턴이 끊겨 다시 시도합니다.",
+  "session.event.cutTurnGaveUp":
+    "하던 턴이 끊겨 다시 시도했지만 이어 가지 못했습니다.",
   "session.event.emergencyStopped":
     "관리자가 이 채널에서 에이전트를 긴급 정지했습니다. 채널이 다시 켜지면 세션을 재개하고 이어서 할 수 있습니다.",
   "session.status.ownershipLost": "중단됨",
@@ -440,6 +445,8 @@ export const sessionsKo = {
     "붙인 저장소 {repository}을(를) 이 세션이 기록한 commit {commit}(으)로 다시 받지 못해 붙이지 않았습니다. 에이전트가 다시 붙이면 브랜치의 지금 끝을 받습니다.",
   "session.event.backgroundTasksStopped":
     "쉬는 동안 배경 작업을 멈췄습니다: {commands}. 다시 필요하면 띄워 달라고 요청해 주세요.",
+  "session.event.backgroundTasksStopped.seatHandover":
+    "작업 자리가 모두 차서, 기다리는 사람에게 자리를 넘기려고 배경 작업을 멈췄습니다: {commands}. 대화와 파일은 그대로입니다. 다시 필요하면 띄워 달라고 요청해 주세요.",
   "session.event.catalogMcpSkipped": "없어진 카탈로그 MCP {server}은 건너뜀",
   "session.event.noApprover":
     "이 요청을 승인할 수 있는 사람이 없어 진행하지 않았습니다. 에이전트 관리자를 지정해 주세요.",
@@ -711,7 +718,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.share.retry": "Try again",
   "session.release.title": "Release this session uses",
   "session.release.version": "Version {version}",
-  "session.release.notActive": "Not the active release",
+  "session.release.notActive": "Not the current settings",
   "session.release.unapplied.engineChanged":
     "New settings not applied: they run on another engine",
   "session.release.unapplied.connectionMissing":
@@ -877,6 +884,11 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.event.workerGone": "The turn was cut off.",
   "session.event.workerGoneNote":
     "Work done after the last save may still be there.",
+  "session.event.storageUnavailable":
+    "Stopped because the storage server couldn't be reached. Files changed in this request weren't saved.",
+  "session.event.cutTurnRetrying": "The turn was cut off. Trying again.",
+  "session.event.cutTurnGaveUp":
+    "The turn was cut off, and trying again did not get it going.",
   "session.event.emergencyStopped":
     "An admin emergency-stopped this agent in its channel. Once the channel is turned on again, resume the session to continue.",
   "session.status.ownershipLost": "Cut off",
@@ -919,6 +931,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "The attached repository {repository} could not be fetched again at the commit this session recorded ({commit}), so it was not attached. If the agent attaches it again, it gets the branch's current tip.",
   "session.event.backgroundTasksStopped":
     "Background work was stopped while the session was idle: {commands}. Ask the agent to start it again if you still need it.",
+  "session.event.backgroundTasksStopped.seatHandover":
+    "Every work slot was in use, so background work was stopped to give this slot to someone waiting: {commands}. The conversation and files are kept. Ask the agent to start it again if you still need it.",
   "session.event.catalogMcpSkipped":
     "Skipped the retired catalog MCP server {server}",
   "session.event.noApprover":
@@ -1186,7 +1200,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.share.retry": "再試行",
   "session.release.title": "このセッションが使うリリース",
   "session.release.version": "バージョン {version}",
-  "session.release.notActive": "有効なリリースではない",
+  "session.release.notActive": "現在の設定ではない",
   "session.release.unapplied.engineChanged":
     "新しい設定は未適用: 別のエンジンで動く",
   "session.release.unapplied.connectionMissing":
@@ -1346,6 +1360,12 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.event.workerGone": "作業中のターンが途切れました。",
   "session.event.workerGoneNote":
     "最後の保存の後に行った作業は残っている場合があります。",
+  "session.event.storageUnavailable":
+    "保存サーバーに接続できず、この依頼は止まりました。この依頼で変更したファイルは保存されていません。",
+  "session.event.cutTurnRetrying":
+    "作業中のターンが途切れたため、再試行します。",
+  "session.event.cutTurnGaveUp":
+    "作業中のターンが途切れ、再試行しましたが続けられませんでした。",
   "session.event.emergencyStopped":
     "管理者がこのチャンネルでエージェントを緊急停止しました。チャンネルが再びオンになったら、セッションを再開して続きから進められます。",
   "session.status.ownershipLost": "中断",
@@ -1388,6 +1408,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "接続したリポジトリ {repository} を、このセッションが記録したコミット {commit} で取得し直せなかったため、接続しませんでした。エージェントが接続し直すと、ブランチの現在の先端を取得します。",
   "session.event.backgroundTasksStopped":
     "アイドル中にバックグラウンド作業を停止しました: {commands}。まだ必要な場合は、もう一度起動するよう依頼してください。",
+  "session.event.backgroundTasksStopped.seatHandover":
+    "作業枠がすべて使用中のため、待っている人に枠を譲るためにバックグラウンド作業を停止しました: {commands}。会話とファイルはそのままです。まだ必要な場合は、もう一度起動するよう依頼してください。",
   "session.event.catalogMcpSkipped":
     "廃止されたカタログ MCP {server} をスキップしました",
   "session.event.noApprover":
