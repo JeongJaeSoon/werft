@@ -3821,7 +3821,7 @@ describe("compose layers", () => {
     }
   });
 
-  test("each Werft monitor reads a metric a definition makes, alerts at its own threshold, and every table the checks read is granted in the guide", () => {
+  test("each Werft monitor reads a metric a definition makes, alerts at its own threshold, and the guide grants the tables the checks read and no other", () => {
     const checks = Bun.YAML.parse(
       read("infra/datadog/conf.d/postgres.d/conf.yaml"),
     ) as {
