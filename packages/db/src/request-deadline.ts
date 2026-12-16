@@ -67,6 +67,22 @@ export function currentDeadline(): RequestDeadline | undefined {
   return deadline?.active ? deadline : undefined;
 }
 
+// The order a full pool lets its line in: work that ends what is already
+// running and gives its place back, then what a person is waiting on, then
+// the rest. Within one rank, in order of arrival.
+export const LINE_RANKS = ["finishing", "person", "other"] as const;
+export type LineRank = (typeof LINE_RANKS)[number];
+
+const lineRank = new AsyncLocalStorage<LineRank>();
+
+export function runWithLineRank<T>(rank: LineRank, fn: () => T): T {
+  return lineRank.run(rank, fn);
+}
+
+export function currentLineRank(): LineRank {
+  return lineRank.getStore() ?? "other";
+}
+
 // Aborted when the client of the request hangs up before its answer: a
 // worker past its own request timeout, a /v1 caller gone. Carried apart from
 // the deadline because the worker's routes have none.

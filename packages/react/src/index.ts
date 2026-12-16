@@ -1,5 +1,10 @@
 export { type QueryScope, queryScopeOf } from "@werft-ai/core";
 export {
+  CONSOLE_ALIGN_MS,
+  CONSOLE_COVER_MS,
+  useConsoleStream,
+} from "./console-stream.ts";
+export {
   type FormMessageKey,
   type IssueFacts,
   type IssueMessage,

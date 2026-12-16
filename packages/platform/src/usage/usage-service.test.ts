@@ -133,6 +133,7 @@ let queueFlow: ExecutionQueueFlowRecord = {
   endedTurns: 0,
   claimWaitP95Ms: null,
   history: queueHistory,
+  agents: [],
 };
 const queueFlowAsked: number[] = [];
 const noSessions = (): InstallationSessionCounts => ({
@@ -632,7 +633,7 @@ describe("usage service", () => {
         { ended_turns: 42, claim_wait_p95_ms: 8150 },
       ],
     ] as const) {
-      queueFlow = { readAt, ...record, history: queueHistory };
+      queueFlow = { readAt, ...record, history: queueHistory, agents: [] };
       const body = await service().getExecutionQueueFlow(user("admin"));
       expect(executionQueueFlowSchema.parse(body)).toMatchObject({
         window_sec: EXECUTION_QUEUE_WINDOW_SEC,
@@ -650,6 +651,7 @@ describe("usage service", () => {
       endedTurns: 0,
       claimWaitP95Ms: null,
       history: queueHistory,
+      agents: [],
     };
     const body = await service().getExecutionQueueFlow(user("admin"));
     expect(executionQueueFlowSchema.parse(body).history).toEqual({
@@ -659,6 +661,52 @@ describe("usage service", () => {
       execution_slots_used: [4, null, 4],
       execution_slot_limit: [4, null, 6],
     });
+  });
+
+  test("the execution queue carries each agent waiting in the line as read, in its order", async () => {
+    const agent = { id: AGENT, slug: "reviewer", name: "Reviewer" };
+    const triage = { id: crypto.randomUUID(), slug: "triage", name: "Triage" };
+    queueFlow = {
+      readAt,
+      endedTurns: 0,
+      claimWaitP95Ms: null,
+      history: queueHistory,
+      agents: [
+        {
+          agent,
+          seatLine: { waiting: 3, oldestWaitSec: 420 },
+          modelLine: { waiting: 7, oldestWaitSec: 95 },
+        },
+        {
+          agent: null,
+          seatLine: null,
+          modelLine: { waiting: 1, oldestWaitSec: 0 },
+        },
+        {
+          agent: triage,
+          seatLine: { waiting: 2, oldestWaitSec: 30 },
+          modelLine: null,
+        },
+      ],
+    };
+    const body = await service().getExecutionQueueFlow(user("admin"));
+    expect(executionQueueFlowSchema.parse(body).agents).toEqual([
+      {
+        agent,
+        seat_line: { waiting: 3, oldest_wait_sec: 420 },
+        model_line: { waiting: 7, oldest_wait_sec: 95 },
+      },
+      {
+        agent: null,
+        seat_line: null,
+        model_line: { waiting: 1, oldest_wait_sec: 0 },
+      },
+      {
+        agent: triage,
+        seat_line: { waiting: 2, oldest_wait_sec: 30 },
+        model_line: null,
+      },
+    ]);
   });
 
   test("tools for scope=me count what the caller started, as the summary does, with a description only where one was declared", async () => {

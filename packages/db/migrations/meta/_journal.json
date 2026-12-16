@@ -3081,6 +3081,13 @@
       "when": 1797385282990,
       "tag": "0534_provider_line_owner",
       "breakpoints": true
+    },
+    {
+      "idx": 535,
+      "version": "7",
+      "when": 1797390485741,
+      "tag": "0535_worker_credentials_egress_address_index",
+      "breakpoints": true
     }
   ]
 }

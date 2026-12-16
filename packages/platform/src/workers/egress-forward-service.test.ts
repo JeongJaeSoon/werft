@@ -61,6 +61,7 @@ function service(
           binding: "10.0.3.2",
         };
       },
+      boundAt: async () => [],
     },
     mark: {
       async mark(turn) {
@@ -330,6 +331,7 @@ describe("the open turn's mark that a call was let out", () => {
       read: {
         find: async () => LISTED("public"),
         identity: async () => null,
+        boundAt: async () => [],
       },
       mark: {
         async mark(turn) {
@@ -464,7 +466,11 @@ describe("the mark of a destination on the proxy's own lists", () => {
       ]).toEqual([bindFinding.outcome, [], [], []]);
     }
     const gone = service(LISTED("public"), {
-      read: { find: async () => LISTED("public"), identity: async () => null },
+      read: {
+        find: async () => LISTED("public"),
+        identity: async () => null,
+        boundAt: async () => [],
+      },
     });
     expect([await gone.mark(), gone.marks]).toEqual(["allow", []]);
   });
@@ -642,6 +648,7 @@ function startBoundToken() {
           binding: binding === "pending" ? "start_bind_pending" : binding,
         };
       },
+      boundAt: async () => [],
     },
     binding: {
       async bind({ client }) {
@@ -736,6 +743,7 @@ describe("whose attempt a token the proxy let through is", () => {
           agentId: null,
           binding: "10.0.3.2",
         }),
+        boundAt: unused,
       },
       binding: { bind: unused, start: unused, revoke: unused },
       mark: { mark: unused },
