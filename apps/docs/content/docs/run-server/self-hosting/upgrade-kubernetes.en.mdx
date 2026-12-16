@@ -49,7 +49,7 @@ echo '{"images": {"worker": {"runtime": null}}}' > worker-reset.json
 echo '{"images": {"workerPrevious": {"runtime": null}}}' > worker-previous-reset.json
 ```
 
-2. Replace only the egress proxy image first (if your values set custom `images.controlHost` and `images.egressProxy`, update them to the target digests first).
+2. Replace only the egress proxy image first (if your values set custom `images.controlHost` and `images.egressProxy`, update them to the target digests first). The egress proxy does not start without `WORKER_GATEWAY_URL`. The chart passes it the scheduler's value, so do not leave it empty through `scheduler.extraEnv` or `config.limits`. The private addresses of the old `config.egress.privateAllowlist` are carried into the allowed addresses when the api starts in step `4`, and are refused until then ([Release where the egress proxy drops both forward lists](/run-server/self-hosting/upgrade-compose#egress-proxy가-forward-목록-둘을-버리는-릴리스)).
 
 ```bash
 KNOWN='{}'

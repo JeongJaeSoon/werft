@@ -183,11 +183,12 @@ config:
     # Sized with api.resources.limits.memory (2 x 2 x this + 512 MiB).
     gitMemoryMb: 1536
   egress:
-    # Public hosts a worker may reach through the forward proxy. None: its one
-    # public destination is its provider, through the credential route.
+    # Read by the egress proxy no more: a worker reaches the worker gateway
+    # and what a workspace allows in the console. Handed one release more,
+    # allowlist to the migrate Job and privateAllowlist to the api, which
+    # carry what they name once into every workspace's allowed addresses
+    # (public and private ones); remove both once carried.
     allowlist: ""
-    # Private hosts reachable through the forward proxy. Empty is the api
-    # Service's gateway port alone.
     privateAllowlist: ""
     # Upstreams only the credential routes reach: provider, repository,
     # object store, and the packages route's public registries.

@@ -2,25 +2,22 @@ import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { egressProxyConfigFromEnv } from "./config.ts";
 
+const GATEWAY = { WORKER_GATEWAY_URL: "http://api:3200" };
+
 describe("egressProxyConfigFromEnv", () => {
-  test("reads both lists and the listen address", () => {
+  test("reads the worker gateway as the one destination, and the listen address", () => {
     expect(
       egressProxyConfigFromEnv({
-        EGRESS_ALLOWLIST: "api.anthropic.com:443,github.com:443",
-        EGRESS_PRIVATE_ALLOWLIST: "host.docker.internal:3000",
+        WORKER_GATEWAY_URL: "http://host.docker.internal:3000",
         EGRESS_PROXY_HOST: "127.0.0.1",
         EGRESS_PROXY_PORT: "8080",
         LOG_LEVEL: "warn",
       }),
     ).toEqual({
-      allow: [
-        { host: "api.anthropic.com", port: 443 },
-        { host: "github.com", port: 443 },
-      ],
       allowPrivate: [{ host: "host.docker.internal", port: 3000 }],
       bodyRoomMib: {},
       credential: null,
-      gateway: null,
+      gateway: { host: "host.docker.internal", port: 3000 },
       hostname: "127.0.0.1",
       logLevel: "warn",
       port: 8080,
@@ -29,49 +26,105 @@ describe("egressProxyConfigFromEnv", () => {
   });
 
   test("the worker gateway is read as the host and port a worker's request names", () => {
-    const base = { EGRESS_PRIVATE_ALLOWLIST: "api:3200" };
-    const gatewayOf = (value: string) =>
-      egressProxyConfigFromEnv({ ...base, WORKER_GATEWAY_URL: value }).gateway;
-    expect(gatewayOf("http://api:3200")).toEqual({ host: "api", port: 3200 });
-    expect(gatewayOf("http://API.internal.:3200/")).toEqual({
+    const of = (value: string) =>
+      egressProxyConfigFromEnv({ WORKER_GATEWAY_URL: value });
+    expect(of("http://api:3200").gateway).toEqual({ host: "api", port: 3200 });
+    expect(of("http://API.internal.:3200/").gateway).toEqual({
       host: "api.internal",
       port: 3200,
     });
-    expect(gatewayOf("http://gateway.example")).toEqual({
+    expect(of("http://gateway.example").gateway).toEqual({
       host: "gateway.example",
       port: 80,
     });
-    expect(gatewayOf("http://[::1]:3200")).toEqual({ host: "::1", port: 3200 });
-    // Unset or empty there is none, and none for a tunnelled gateway.
-    expect(egressProxyConfigFromEnv(base).gateway).toBeNull();
-    expect(gatewayOf("")).toBeNull();
-    expect(gatewayOf("https://api:3200")).toBeNull();
-    expect(() => gatewayOf("not a url")).toThrow(
-      "WORKER_GATEWAY_URL is not a URL",
-    );
+    expect(of("http://[::1]:3200").gateway).toEqual({
+      host: "::1",
+      port: 3200,
+    });
+    // A tunnelled gateway stands in no control line, and is still reached.
+    expect(of("https://api:3200").gateway).toBeNull();
+    expect(of("https://api:3200").allowPrivate).toEqual([
+      { host: "api", port: 3200 },
+    ]);
+    expect(of("https://Gateway.example").allowPrivate).toEqual([
+      { host: "gateway.example", port: 443 },
+    ]);
+    expect(() => of("not a url")).toThrow("WORKER_GATEWAY_URL is not a URL");
     // A bare host:port reads as a scheme, and names no gateway.
-    expect(() => gatewayOf("api:3200")).toThrow(
+    expect(() => of("api:3200")).toThrow(
       "WORKER_GATEWAY_URL must be http or https",
     );
   });
 
+  test("without the worker gateway the proxy does not start: every worker would fail silently", () => {
+    for (const environment of [{}, { WORKER_GATEWAY_URL: "" }]) {
+      expect(() => egressProxyConfigFromEnv(environment)).toThrow(
+        "WORKER_GATEWAY_URL must name the worker gateway",
+      );
+    }
+  });
+
+  test("the trace ingest is the one destination after the gateway, its exact host and port, and only when set", () => {
+    const of = (value?: string) =>
+      egressProxyConfigFromEnv({ ...GATEWAY, TRACE_INGEST_URL: value });
+    expect(of("http://api:4319").allowPrivate).toEqual([
+      { host: "api", port: 3200 },
+      { host: "api", port: 4319 },
+    ]);
+    expect(of("https://Ingest.example./v1").allowPrivate).toEqual([
+      { host: "api", port: 3200 },
+      { host: "ingest.example", port: 443 },
+    ]);
+    // It stands in no control line: that is the gateway's alone.
+    expect(of("http://api:4319").gateway).toEqual({ host: "api", port: 3200 });
+    for (const unset of [undefined, "", " "]) {
+      expect(of(unset).allowPrivate).toEqual([{ host: "api", port: 3200 }]);
+    }
+    expect(() => of("api:4319")).toThrow(
+      "TRACE_INGEST_URL must be http or https",
+    );
+    expect(() => of("not a url")).toThrow("TRACE_INGEST_URL is not a URL");
+  });
+
+  // Migrate and the API carried both lists into the workspaces' allowed
+  // addresses, which the forward proxy asks the API for.
+  test("the two forward lists are read no more: an entry on them opens nothing, a malformed one stops nothing, and each set one is named as removed", () => {
+    const config = egressProxyConfigFromEnv({
+      ...GATEWAY,
+      EGRESS_ALLOWLIST: "api.anthropic.com:443,no-port",
+      EGRESS_PRIVATE_ALLOWLIST: "wiki.corp.example:443,api:3200",
+    });
+    expect(config.allowPrivate).toEqual([{ host: "api", port: 3200 }]);
+    expect(config.removed).toEqual([
+      "EGRESS_ALLOWLIST",
+      "EGRESS_PRIVATE_ALLOWLIST",
+    ]);
+    for (const unset of [
+      {},
+      { EGRESS_ALLOWLIST: "", EGRESS_PRIVATE_ALLOWLIST: " " },
+    ]) {
+      expect(
+        egressProxyConfigFromEnv({ ...GATEWAY, ...unset }).removed,
+      ).toEqual([]);
+    }
+  });
+
   test("defaults the port, address and level", () => {
-    expect(
-      egressProxyConfigFromEnv({ EGRESS_ALLOWLIST: "api.anthropic.com:443" }),
-    ).toMatchObject({ hostname: "0.0.0.0", logLevel: "info", port: 3128 });
+    expect(egressProxyConfigFromEnv(GATEWAY)).toMatchObject({
+      hostname: "0.0.0.0",
+      logLevel: "info",
+      port: 3128,
+    });
   });
 
   test("a level that names none fails at startup instead of logging at info", () => {
     expect(() =>
-      egressProxyConfigFromEnv({
-        EGRESS_ALLOWLIST: "api.anthropic.com:443",
-        LOG_LEVEL: "verbose",
-      }),
+      egressProxyConfigFromEnv({ ...GATEWAY, LOG_LEVEL: "verbose" }),
     ).toThrow('LOG_LEVEL must be one of debug|info|warn|error, got "verbose"');
   });
 
   test("the body room variables set only the rooms they name, and a value that is no positive whole number fails at startup", () => {
-    const base = { EGRESS_ALLOWLIST: "a.test:443" };
+    const base = GATEWAY;
     expect(
       egressProxyConfigFromEnv({
         ...base,
@@ -95,24 +148,14 @@ describe("egressProxyConfigFromEnv", () => {
     }
   });
 
-  test("an empty policy is a misconfiguration, not a lockdown", () => {
-    expect(() => egressProxyConfigFromEnv({})).toThrow("at least one");
-  });
-
-  test("a malformed entry or port fails at startup", () => {
+  test("a malformed port fails at startup", () => {
     expect(() =>
-      egressProxyConfigFromEnv({ EGRESS_ALLOWLIST: "api.anthropic.com" }),
-    ).toThrow("EGRESS_ALLOWLIST");
-    expect(() =>
-      egressProxyConfigFromEnv({
-        EGRESS_ALLOWLIST: "a.test:443",
-        EGRESS_PROXY_PORT: "70000",
-      }),
+      egressProxyConfigFromEnv({ ...GATEWAY, EGRESS_PROXY_PORT: "70000" }),
     ).toThrow("EGRESS_PROXY_PORT");
   });
 
   test("the credential routes need the authorizer's address and token together", () => {
-    const base = { EGRESS_ALLOWLIST: "a.test:443" };
+    const base = GATEWAY;
     const token = "authorizer-token-for-tests-0123456789";
     expect(
       egressProxyConfigFromEnv({
@@ -145,7 +188,7 @@ describe("egressProxyConfigFromEnv", () => {
     expect(routed.credential?.allowPrivate).toEqual([
       { host: "localstack", port: 4566 },
     ]);
-    expect(routed.allowPrivate).toEqual([]);
+    expect(routed.allowPrivate).toEqual([{ host: "api", port: 3200 }]);
     expect(() =>
       egressProxyConfigFromEnv({
         ...base,
@@ -174,15 +217,11 @@ describe("egressProxyConfigFromEnv", () => {
   // Bun prints a cause's own fields, and a URL's TypeError keeps its input,
   // userinfo included.
   test.each([
-    [
-      "WORKER_GATEWAY_URL",
-      { EGRESS_PRIVATE_ALLOWLIST: "api:3200" },
-      "WORKER_GATEWAY_URL is not a URL",
-    ],
+    ["WORKER_GATEWAY_URL", {}, "WORKER_GATEWAY_URL is not a URL"],
     [
       "EGRESS_AUTHORIZER_URL",
       {
-        EGRESS_ALLOWLIST: "a.test:443",
+        ...GATEWAY,
         EGRESS_AUTHORIZER_TOKEN: "t".repeat(32),
       },
       "EGRESS_AUTHORIZER_URL is not a URL",
@@ -216,32 +255,39 @@ describe("forward and credential allowlists", () => {
     EGRESS_AUTHORIZER_TOKEN: "t".repeat(32),
   };
 
-  // An installation upgraded with its old allowlists kept them on the
-  // forward proxy, where a worker reaches them without the route.
-  test("refuse to start when a credential route's upstream is also forwarded", () => {
+  // The gateway and the trace ingest are forwarded to every worker without
+  // the route.
+  test("refuse to start when a credential route's upstream is the worker gateway or the trace ingest", () => {
     expect(() =>
       egressProxyConfigFromEnv({
         ...routes,
-        EGRESS_ALLOWLIST: "api.anthropic.com:443",
-        EGRESS_PRIVATE_ALLOWLIST: "api:3000,fake-git:3000,LocalStack:4566",
+        WORKER_GATEWAY_URL: "http://fake-git:3000",
         EGRESS_CREDENTIAL_ALLOWLIST: "api.anthropic.com:443",
         EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST: "fake-git:3000,localstack:4566",
       }),
     ).toThrow(
-      "api.anthropic.com:443, fake-git:3000, localstack:4566 must be on EGRESS_CREDENTIAL_(PRIVATE_)ALLOWLIST alone",
+      "fake-git:3000 must not be a credential route's upstream: it is WORKER_GATEWAY_URL",
     );
+    expect(() =>
+      egressProxyConfigFromEnv({
+        ...routes,
+        ...GATEWAY,
+        TRACE_INGEST_URL: "http://localstack:4566",
+        EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST: "fake-git:3000,localstack:4566",
+      }),
+    ).toThrow(
+      "localstack:4566 must not be a credential route's upstream: it is TRACE_INGEST_URL",
+    );
+    // The old forward lists go round nothing now: they are read no more.
     const split = egressProxyConfigFromEnv({
       ...routes,
-      EGRESS_PRIVATE_ALLOWLIST: "api:3000",
+      WORKER_GATEWAY_URL: "http://api:3000",
+      EGRESS_ALLOWLIST: "api.anthropic.com:443",
+      EGRESS_PRIVATE_ALLOWLIST: "fake-git:3000,LocalStack:4566",
       EGRESS_CREDENTIAL_ALLOWLIST: "api.anthropic.com:443",
       EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST: "fake-git:3000,localstack:4566",
     });
     expect(split.allowPrivate).toEqual([{ host: "api", port: 3000 }]);
-    // Without the routes there is nothing to go round.
-    expect(
-      egressProxyConfigFromEnv({ EGRESS_PRIVATE_ALLOWLIST: "fake-git:3000" })
-        .allowPrivate,
-    ).toEqual([{ host: "fake-git", port: 3000 }]);
   });
 
   // The console's packages redirect hosts come on each grant; a list the
@@ -249,7 +295,7 @@ describe("forward and credential allowlists", () => {
   test("the packages redirect variable is read no more: it neither stops the start nor reaches the routes, and is named as removed", () => {
     const config = egressProxyConfigFromEnv({
       ...routes,
-      EGRESS_ALLOWLIST: "cdn.example.test:443",
+      ...GATEWAY,
       EGRESS_PACKAGES_REDIRECT_ALLOWLIST: "cdn.example.test:443",
     });
     expect(Object.keys(config.credential ?? {}).sort()).toEqual([
@@ -265,7 +311,7 @@ describe("forward and credential allowlists", () => {
         egressProxyConfigFromEnv({
           ...routes,
           ...unset,
-          EGRESS_ALLOWLIST: "a.test:443",
+          ...GATEWAY,
         }).removed,
       ).toEqual([]);
     }

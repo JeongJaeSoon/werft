@@ -141,12 +141,10 @@ List variables **replace** defaults completely rather than appending. Keep `EGRE
 | `EGRESS_PROXY_HOST` | `0.0.0.0` | None | Proxy listener bind address |
 | `EGRESS_PROXY_PORT` | `3128` | None | Forward proxy port |
 | `EGRESS_CREDENTIAL_PORT` | `3129` | None | Credential route port |
-| `WORKER_GATEWAY_URL` | Compose `http://api:3200` | Auto-generated | Priority worker control-API URL |
+| `WORKER_GATEWAY_URL` | Compose `http://api:3200` | Auto-generated | Priority worker control-API URL. A destination the proxy opens without asking the API (besides it only `TRACE_INGEST_URL`; the proxy refuses to start without it) |
 | `EGRESS_BODY_ROOM_OBJECT_STORE_MIB` | Derived from memory | `egressProxy.extraEnv` | Object store upload buffer (MiB; warns `< 512`) |
 | `EGRESS_BODY_ROOM_MODEL_MIB` | Derived from memory | `egressProxy.extraEnv` | Model call buffer (MiB; warns `< 32`) |
 | `EGRESS_BODY_ROOM_OTHER_MIB` | Derived from memory | `egressProxy.extraEnv` | Other credential route buffer (MiB; warns `< 32`) |
-| `EGRESS_ALLOWLIST` | Empty list | `config.egress.allowlist` | Forward public `host:port` list (remove after migration) |
-| `EGRESS_PRIVATE_ALLOWLIST` | Compose `api:3200,host.docker.internal:3200` | `config.egress.privateAllowlist` | Forward private destinations (no link-local/reserved) |
 | `EGRESS_CREDENTIAL_ALLOWLIST` | Major providers and registries (required in test-ops) | `config.egress.credentialAllowlist` | Credential public `host:port` list |
 | `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` | Chart empty (local test hosts in Compose) | `config.egress.credentialPrivateAllowlist` | Credential private `host:port` list |
 | `EGRESS_PRIVATE_DENY_HOSTS` | Empty list | `config.egress.privateDenyHosts` | Hosts/IPs always blocked for private connections (no ports) |
@@ -314,10 +312,9 @@ Minimal trace export setup:
 OTEL_TRACES_EXPORTER=otlp
 OTEL_EXPORTER_OTLP_ENDPOINT=https://otel-collector.example.com:4318
 TRACE_INGEST_URL=http://api:4319
-EGRESS_PRIVATE_ALLOWLIST=api:3200,host.docker.internal:3200,api:4319
 ```
 
-- **Network path**: workers send spans to API ingest (`TRACE_INGEST_PORT`), never straight to the collector (adding the collector host to allowed addresses fails with `400 trace_collector_host`). The slack container connects directly to the collector; open its port if NetworkPolicy restricts egress to `443`.
+- **Network path**: workers send spans to API ingest (`TRACE_INGEST_PORT`), never straight to the collector (adding the collector host to allowed addresses fails with `400 trace_collector_host`). The egress proxy opens the host and port of `TRACE_INGEST_URL` without asking the API; Compose and the chart (`api.extraEnv`) pass it the same value. The slack container connects directly to the collector; open its port if NetworkPolicy restricts egress to `443`.
 - **Spans and sizing**: `/v1/**` requests emit `{METHOD} {route_template}` root spans, turns emit `werft.turn` (with `werft.turn.queue_wait_ms`), and slack emits `werft.slack_event` and `werft.slack_delivery`. Configure the collector's max trace size above `TRACE_MAX_BYTES_PER_TRACE`.
 
 ## Session title generation [#세션-제목-생성]

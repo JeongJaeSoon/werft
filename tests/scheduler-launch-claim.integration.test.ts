@@ -216,7 +216,7 @@ integration(
       const messagesPort = Number(new URL(messages.url).port);
 
       // The real gateway, on the host. Only the proxy may reach it, and only
-      // because the allowlist below names it.
+      // because its WORKER_GATEWAY_URL below names it.
       const gateway = createWorkerGateway({
         work: createPostgresWorkerUnitOfWork(db),
         catalog: testCatalog({
@@ -426,9 +426,11 @@ integration(
         {
           Cmd: ["bun", "run", "/app/src/main.ts"],
           Env: [
-            // The gateway is on the daemon host, which is a private address: it
-            // has to be named here or the proxy refuses to forward to it.
-            `EGRESS_PRIVATE_ALLOWLIST=host.docker.internal:${port},host.docker.internal:${messagesPort}`,
+            // The gateway on the daemon host is the one destination the
+            // proxy forwards to of its own; the Messages upstream is the
+            // credential route's alone.
+            `WORKER_GATEWAY_URL=http://host.docker.internal:${port}`,
+            `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST=host.docker.internal:${messagesPort}`,
             "EGRESS_PROXY_PORT=3128",
             `EGRESS_AUTHORIZER_URL=http://host.docker.internal:${authorizerPort}`,
             `EGRESS_AUTHORIZER_TOKEN=${AUTHORIZER_BEARER}`,
