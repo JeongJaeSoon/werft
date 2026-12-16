@@ -77,6 +77,11 @@ worker プロセスは起動直後に `prctl(PR_SET_DUMPABLE, 0)` を呼び出�
 
 engine は non-dumpable ではないため、ツールコマンドが engine のメモリ（モデル token を含む）を読むことを防ぐのはホストカーネルの `kernel.yama.ptrace_scope` です。1 以上を推奨します。0 または Yama がない場合、Docker backend の scheduler が起動時にログへ warn を出します。
 
+<a id="단일-서버-설치의-한계" />
+### 単一サーバー構成の限界
+
+Compose で起動した単一サーバー構成では、scheduler は root で動き、ホストの Docker socket をマウントします。Docker socket を持つプロセスは daemon ホストの root と同じなので、scheduler が侵害されるとホストの root を渡したのと同じです。socket のグループ id は daemon ごとに異なるため、scheduler を一般ユーザーに下げてもこの境界は狭まりません。worker コンテナには Docker socket がないので、worker が侵害されてもこの経路ではホストに届きません。ホスト単体では分離の境界がここまでにとどまる点が、単一サーバー構成の限界です。複数の組織で共用する場合や、ホストで他の処理も動いている場合など、より強い分離が必要な構成では Kubernetes backend を使ってください。
+
 <a id="docker-네트워크와-credential-경계" />
 ## Docker ネットワークと credential 境界
 

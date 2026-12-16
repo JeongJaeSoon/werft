@@ -314,24 +314,43 @@ async function readProviderLineOuts(
 async function readProviderLineWaits(
   db: Database,
 ): Promise<ProviderLineWaitRow[]> {
-  const ofSession = sql`coalesce(a.slug, ${NO_AGENT})
+  return (await readProviderLineAgentWaits(db)).map(
+    ({ agentRow: _, ...row }) => row,
+  );
+}
+
+/** A `ProviderLineWaitRow` with the agent's row, null with none read back. */
+export type ProviderLineAgentWaitRow = ProviderLineWaitRow & {
+  agentRow: { id: string; slug: string; name: string } | null;
+};
+
+/** As the metrics read the line, for a screen that names each agent. */
+export async function readProviderLineAgentWaits(
+  db: Database,
+): Promise<ProviderLineAgentWaitRow[]> {
+  // An agent's id as text, or NO_AGENT for a session no agent runs.
+  const ofSession = sql`coalesce(r.agent_id::text, ${NO_AGENT})
     FROM ${sessions} s
-    LEFT JOIN ${agentReleases} r ON r.id = s.agent_release_id
-    LEFT JOIN ${agents} a ON a.id = r.agent_id`;
+    LEFT JOIN ${agentReleases} r ON r.id = s.agent_release_id`;
   const rows = rowsOf<{
     connection_id: string;
     model: string;
     grade: ProviderCallGrade;
     agent: string;
+    agent_id: string | null;
+    agent_name: string | null;
     waiting: number | string;
     oldest: number | string;
   }>(
     await db.execute(sql`
-    SELECT connection_id, model, grade, agent, count(*)::int AS waiting,
-      extract(epoch FROM clock_timestamp() - min(waiting_since))::float8 AS oldest
+    SELECT w.connection_id, w.model, w.grade,
+      coalesce(a.slug, CASE WHEN w.agent_ref = ${NO_AGENT}
+        THEN ${NO_AGENT} ELSE ${UNKNOWN_AGENT} END) AS agent,
+      a.id AS agent_id, a.name AS agent_name, count(*)::int AS waiting,
+      extract(epoch FROM clock_timestamp() - min(w.waiting_since))::float8 AS oldest
     FROM (
       SELECT l.connection_id, l.model, l.grade, l.waiting_since,
-        coalesce(CASE
+        CASE
           WHEN l.line_key ~ '^turn:[0-9]{1,18}$' THEN (SELECT ${ofSession}
             JOIN ${turns} t ON t.session_id = s.id
             WHERE t.id = substr(l.line_key, 6)::bigint)
@@ -339,20 +358,29 @@ async function readProviderLineWaits(
             JOIN ${attempts} t ON t.session_id = s.id
             WHERE t.id = substr(l.line_key, 9))
           WHEN l.line_key ~ '^input:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-            THEN (SELECT a.slug FROM ${conversationInputs} i
-              JOIN ${agents} a ON a.id = i.agent_id
+            THEN (SELECT i.agent_id::text FROM ${conversationInputs} i
               WHERE i.id = substr(l.line_key, 7)::uuid)
-        END, ${UNKNOWN_AGENT}) AS agent
+        END AS agent_ref
       FROM ${providerCallLine} l
       WHERE ${providerLineAsking(sql`l`)}
     ) w
-    GROUP BY 1, 2, 3, 4`),
+    LEFT JOIN ${agents} a ON a.id = CASE WHEN left(w.agent_ref, 1) = '_'
+      THEN NULL ELSE w.agent_ref::uuid END
+    GROUP BY 1, 2, 3, 4, 5, 6`),
   );
   return rows.map((row) => ({
     connectionId: row.connection_id,
     model: row.model,
     grade: row.grade,
     agent: row.agent,
+    agentRow:
+      row.agent_id === null
+        ? null
+        : {
+            id: row.agent_id,
+            slug: row.agent,
+            name: String(row.agent_name),
+          },
     waiting: Number(row.waiting),
     oldestWaitSeconds: Math.max(Number(row.oldest), 0),
   }));

@@ -38,7 +38,26 @@ export type TranscriptStoreOptions = {
    * write runs once.
    */
   readonly resend?: (write: () => Promise<void>) => Promise<void>;
+  /**
+   * How long a mirror append keeps the engine waiting for its write. Past it
+   * the append answers and the batch stays the store's to send (`resend`);
+   * appends that queue behind it answer at once. Absent, an append answers
+   * when its write does.
+   */
+  readonly answerWithinMs?: number;
+  /**
+   * Told once, when a batch the engine was answered for could not be written
+   * after all. From then on the store writes nothing and pins nothing: the
+   * engine was told the batch landed, so it will not send it again.
+   */
+  readonly lost?: (error: unknown) => void;
 };
+
+/** How a store's mirror writes are sent again, answered and given up. */
+export type TranscriptWriteOptions = Pick<
+  TranscriptStoreOptions,
+  "answerWithinMs" | "lost" | "resend"
+>;
 
 /**
  * What a checkpoint needs of an engine's transcripts: pin them as exact

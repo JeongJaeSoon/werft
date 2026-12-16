@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { ConsoleEvent, ConsoleSessionChange } from "@werft-ai/contracts";
 import { type ApiClientOptions, createApiClient } from "./client.ts";
@@ -70,6 +70,94 @@ describe("subscribeConsoleEvents", () => {
       { event: "sessions", data: { items: [change] } },
       { event: "resync", data: {} },
     ]);
+  });
+
+  test("bytes every 20 ms keep a 60 ms idle timer from firing", async () => {
+    const stop = new AbortController();
+    const encoder = new TextEncoder();
+    let calls = 0;
+    const client = createApiClient({
+      baseUrl: "https://console.test",
+      fetch: (async (request: Request) => {
+        calls += 1;
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              const timer = setInterval(() => {
+                try {
+                  controller.enqueue(encoder.encode(": k\n\n"));
+                } catch {
+                  clearInterval(timer);
+                }
+              }, 20);
+              request.signal.addEventListener("abort", () => {
+                clearInterval(timer);
+                controller.error(new DOMException("aborted", "AbortError"));
+              });
+            },
+          }),
+          { status: 200, headers: { "content-type": "text/event-stream" } },
+        );
+      }) as unknown as NonNullable<ApiClientOptions["fetch"]>,
+    });
+    const done = subscribeConsoleEvents(client, {
+      signal: stop.signal,
+      retry: { initialMs: 1, maxMs: 2, idleMs: 60 },
+      onEvent: () => {},
+    });
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    stop.abort();
+    await done;
+    expect(calls).toBe(1);
+  });
+
+  describe("the wait before a reconnect", () => {
+    // Every wait the subscription sleeps, each one run at once.
+    async function waitsOf(answer: () => Response, count: number) {
+      const stop = new AbortController();
+      const waits: number[] = [];
+      const real = globalThis.setTimeout;
+      const timers = spyOn(globalThis, "setTimeout").mockImplementation(((
+        run: () => void,
+        ms: number,
+      ) => {
+        if (ms === 45_000) return real(() => {}, 0);
+        waits.push(ms);
+        if (waits.length >= count) stop.abort();
+        queueMicrotask(run);
+        return real(() => {}, 0);
+      }) as unknown as typeof setTimeout);
+      const random = spyOn(Math, "random").mockReturnValue(1);
+      try {
+        await subscribeConsoleEvents(
+          createApiClient({
+            baseUrl: "https://console.test",
+            fetch: (async () => answer()) as unknown as NonNullable<
+              ApiClientOptions["fetch"]
+            >,
+          }),
+          { signal: stop.signal, onEvent: () => {} },
+        );
+      } finally {
+        timers.mockRestore();
+        random.mockRestore();
+      }
+      return waits;
+    }
+    const closed = () =>
+      new Response(
+        new ReadableStream<Uint8Array>({ start: (c) => c.close() }),
+        { status: 200, headers: { "content-type": "text/event-stream" } },
+      );
+    const greeted = () => streamOf(": connected\n\n");
+
+    test("grows while the server answers 200 and closes before any byte", async () => {
+      expect(await waitsOf(closed, 4)).toEqual([1_000, 2_000, 4_000, 8_000]);
+    });
+
+    test("starts over once a connection delivered bytes", async () => {
+      expect(await waitsOf(greeted, 4)).toEqual([1_000, 1_000, 1_000, 1_000]);
+    });
   });
 
   test("a refused credential ends the subscription", async () => {

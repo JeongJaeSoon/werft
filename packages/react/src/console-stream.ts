@@ -1,4 +1,4 @@
-import type { Query, QueryClient } from "@tanstack/react-query";
+import type { Query, QueryClient, QueryFilters } from "@tanstack/react-query";
 import { useQueryClient } from "@tanstack/react-query";
 import { type ApiClient, subscribeConsoleEvents } from "@werft-ai/client";
 import type { ConsoleSessionChange } from "@werft-ai/contracts";
@@ -51,61 +51,73 @@ export function applyConsoleChanges(
   changes: readonly ConsoleSessionChange[],
 ): void {
   const byId = new Map(changes.map((change) => [change.session_id, change]));
+  // The same object comes back when nothing changed, so a frame about other
+  // sessions leaves a cache entry, and its dataUpdatedAt, alone.
   const page = (data: Page, filter: string | undefined): Page => {
+    let changed = false;
     const items = data.items.flatMap((item) => {
       const change = byId.get(item.id);
-      if (change === undefined) return [item];
+      if (change === undefined || change.status === item.status) return [item];
+      changed = true;
       // Only a row its own status put in the list leaves on a new one: a
       // tab such as cut_off filters on more than the status it shows.
-      if (item.status === filter && change.status !== filter) return [];
+      if (item.status === filter) return [];
       return [{ ...item, status: change.status }];
     });
-    return { ...data, items };
+    return changed ? { ...data, items } : data;
   };
-  for (const query of queryClient
-    .getQueryCache()
-    .findAll(sessionListsFilter(client))) {
-    const data = query.state.data;
-    const filter = sessionListStatusOf(query);
-    if (isPage(data)) {
-      query.setData(page(data, filter));
-    } else if (isPages(data)) {
-      query.setData({
-        ...data,
-        pages: data.pages.map((each) => page(each, filter)),
-      });
+  const draw = (
+    filters: QueryFilters,
+    update: (data: unknown, query: Query) => unknown,
+  ) => {
+    for (const query of queryClient.getQueryCache().findAll(filters)) {
+      const data = query.state.data;
+      if (data === undefined) continue;
+      const next = update(data, query);
+      if (next !== data) query.setData(next);
     }
-  }
+  };
+  draw(sessionListsFilter(client), (data, query) => {
+    const filter = sessionListStatusOf(query);
+    if (isPage(data)) return page(data, filter);
+    if (!isPages(data)) return data;
+    const pages = data.pages.map((each) => page(each, filter));
+    return pages.some((each, at) => each !== data.pages[at])
+      ? { ...data, pages }
+      : data;
+  });
   for (const change of changes) {
     const open = new Set(change.open_request_ids);
-    queryClient.setQueriesData<Listed>(
+    draw(
       { ...sessionQuery(client, change.session_id), exact: true },
-      (d) => (d === undefined ? d : { ...d, status: change.status }),
+      (data) => {
+        const session = data as Listed;
+        return session.status === change.status
+          ? session
+          : { ...session, status: change.status };
+      },
     );
-    queryClient.setQueriesData<{ items: Request[] }>(
-      pendingRequestsQuery(client, change.session_id),
-      (d) =>
-        d === undefined
-          ? d
-          : { ...d, items: d.items.filter((r) => open.has(r.request_id)) },
-    );
+    draw(pendingRequestsQuery(client, change.session_id), (data) => {
+      const requests = data as { items: Request[] };
+      const items = requests.items.filter((r) => open.has(r.request_id));
+      return items.length === requests.items.length
+        ? requests
+        : { ...requests, items };
+    });
   }
-  queryClient.setQueriesData<{
-    items: { session_id: string; request: Request }[];
-  }>(answerablePendingRequestsQuery(client), (d) =>
-    d === undefined
-      ? d
-      : {
-          ...d,
-          items: d.items.filter((item) => {
-            const change = byId.get(item.session_id);
-            return (
-              change === undefined ||
-              change.open_request_ids.includes(item.request.request_id)
-            );
-          }),
-        },
-  );
+  draw(answerablePendingRequestsQuery(client), (data) => {
+    const inbox = data as {
+      items: { session_id: string; request: Request }[];
+    };
+    const items = inbox.items.filter((item) => {
+      const change = byId.get(item.session_id);
+      return (
+        change === undefined ||
+        change.open_request_ids.includes(item.request.request_id)
+      );
+    });
+    return items.length === inbox.items.length ? inbox : { ...inbox, items };
+  });
 }
 
 /** Reads again what the console's frames draw, `sessionIds`' own reads too. */
