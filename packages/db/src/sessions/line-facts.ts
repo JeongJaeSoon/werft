@@ -279,6 +279,9 @@ export async function readLineFacts(
   // With no such seat, every scheduler pass skips looking for a person in
   // each session's queued turns.
   const awaited = personFirst > 0;
+  // A session that just gave its slot back for room takes no such seat
+  // (`planLaunches`), so it holds none of the places read for them.
+  const personSeat = sql`(person_waits AND NOT COALESCE(returned_for_room, false))`;
   const longWork = input.longWork ?? { turnSec: SEAT_RULES.longTurnSec };
   // Only the first `limit` of each owner's source are read, and one more to
   // tell that there are more: in `planLaunches`'s order, so work it takes
@@ -314,7 +317,7 @@ export async function readLineFacts(
         ) AS line_rank, ${
           awaited
             ? sql`row_number() OVER (
-          PARTITION BY owner_key, source_key, person_waits
+          PARTITION BY owner_key, source_key, ${personSeat}
           ORDER BY ${LINE_ORDER},
             GREATEST(line_since, released_at), session_id
         )`
@@ -334,7 +337,7 @@ export async function readLineFacts(
       WHERE line_rank <= ${limit + 1}${
         awaited
           ? sql`
-        OR (person_waits AND person_rank <= ${personFirst})`
+        OR (${personSeat} AND person_rank <= ${personFirst})`
           : sql``
       }
     `),
@@ -343,7 +346,9 @@ export async function readLineFacts(
     .filter(
       (row) =>
         Number(row.line_rank) <= limit ||
-        (row.person_waits === true && Number(row.person_rank) <= personFirst),
+        (row.person_waits === true &&
+          row.returned_for_room !== true &&
+          Number(row.person_rank) <= personFirst),
     )
     .map((row) => ({
       sessionId: parseSessionId(row.session_id),

@@ -690,6 +690,33 @@ describe("whether a person waits on a session in line", () => {
     ]);
   });
 
+  test("a session a person waits on that just gave its slot back for room takes no place a person's seat is read for", async () => {
+    const carried = { kind: "user", method: "web_session", carried: true };
+    const person = { kind: "user", method: "web_session" };
+    const oldest = await queuedFrom(carried, "user:p1", 900);
+    const roomless = await queuedFrom(person, "user:p1", 600);
+    const launch = await gaveSlotBack(roomless.sessionId);
+    await db
+      .update(workerLaunches)
+      .set({
+        claimedAttemptId: null,
+        capacityWaitMessage: "no room on the node",
+        capacityWaitSince: null,
+        slotReleasedAt: sql`clock_timestamp() - interval '300 seconds'`,
+      })
+      .where(eq(workerLaunches.executionId, launch.executionId));
+    const usable = await queuedFrom(person, "user:p1", 200);
+
+    const asked = await lineRead(1, 1);
+
+    expect(
+      asked.waiting.map((w) => [w.sessionId, w.returnedForRoom]),
+    ).toEqual([
+      [oldest.sessionId, false],
+      [usable.sessionId, false],
+    ]);
+  });
+
   test("with no person's seat the line does not look for a person in each session's queued turns", async () => {
     const dialect = new PgDialect();
     const seen: string[] = [];
@@ -719,8 +746,8 @@ describe("whether a person waits on a session in line", () => {
     const asked = await queryOf(1);
 
     expect(plain).not.toContain("from_person_message");
-    expect(plain).not.toContain("source_key, person_waits");
+    expect(plain).not.toContain("source_key, (person_waits");
     expect(asked).toContain("from_person_message");
-    expect(asked).toContain("source_key, person_waits");
+    expect(asked).toContain("source_key, (person_waits");
   });
 });
