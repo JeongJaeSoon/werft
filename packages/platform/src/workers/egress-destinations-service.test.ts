@@ -53,6 +53,56 @@ describe("egressAddressRefusal against a credential host's address", () => {
   });
 });
 
+describe("egressAddressRefusal against a credential host written IPv4-mapped", () => {
+  // The operator's list holds the host in the form the proxy keys as its IPv4
+  // address, so the console meets it in the form `egressHostOf` keeps.
+  const judging = (credentialHost: string) => {
+    const rules: EgressAddressRules = {
+      credentialRoute: async () => false,
+      credentialHosts: async () => [credentialHost],
+      redirectHosts: async () => [],
+      resolve: async () => [],
+      collectorHost: null,
+    };
+    return (text: string) => egressAddressRefusal(rules, "ws", text, 443);
+  };
+
+  test("[보안] the IPv4 address and every other spelling of it are refused like the proxy blocks them", async () => {
+    for (const [credentialHost, texts] of [
+      [
+        "::ffff:10.0.3.30",
+        [
+          "10.0.3.30",
+          "[::ffff:10.0.3.30]",
+          "[::ffff:a00:31e]",
+          "[64:ff9b::a00:31e]",
+        ],
+      ],
+      [
+        "::ffff:127.0.0.1",
+        ["127.0.0.1", "[::ffff:127.0.0.1]", "[::ffff:7f00:1]"],
+      ],
+    ] as const) {
+      const judged = judging(credentialHost);
+      for (const text of texts) {
+        expect([credentialHost, text, await judged(text)]).toEqual([
+          credentialHost,
+          text,
+          { refused: "credential_route_host" },
+        ]);
+      }
+    }
+  });
+
+  test("an address that arrives somewhere else passes", async () => {
+    const judged = judging("::ffff:10.0.3.30");
+    expect(await judged("10.0.3.31")).toEqual({ host: "10.0.3.31" });
+    expect(await judged("[::ffff:a00:31f]")).toEqual({
+      host: "::ffff:a00:31f",
+    });
+  });
+});
+
 describe("egressArrivalOf", () => {
   test("an IPv4-mapped or NAT64 address arrives at the IPv4 address it carries", () => {
     expect(egressArrivalOf("::ffff:a00:30f")).toBe("10.0.3.15");
