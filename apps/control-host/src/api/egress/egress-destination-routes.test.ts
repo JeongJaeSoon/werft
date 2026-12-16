@@ -341,6 +341,87 @@ describe("adding an allowed address", () => {
     expect((await receipts(ws.a)).length).toBe(1);
   });
 
+  test("allowed for some methods and paths: its own row beside the whole address's, listed and removed like it, each with a receipt of what it names", async () => {
+    const narrowed = await service.add(admin(), {
+      host: "api.example.com",
+      methods: ["POST", "GET", "POST"],
+      path_patterns: ["^/v1/", "^/v1/"],
+    });
+    expect(narrowed.created).toBe(true);
+    expect(narrowed.destination).toMatchObject({
+      agent_id: null,
+      host: "api.example.com",
+      port: 443,
+      network: "public",
+      methods: ["GET", "POST"],
+      path_patterns: ["^/v1/"],
+    });
+    // Written another way, the same methods and patterns are the same row.
+    expect(
+      await service.add(admin(), {
+        host: "API.example.com",
+        methods: ["GET", "POST"],
+        path_patterns: ["^/v1/"],
+      }),
+    ).toEqual({ destination: narrowed.destination, created: false });
+    const whole = await service.add(admin(), { host: "api.example.com" });
+    expect(whole.created).toBe(true);
+    expect(whole.destination).toMatchObject({
+      methods: null,
+      path_patterns: [],
+    });
+    const named = async () =>
+      (await service.list(admin())).items.map((item) => [
+        item.methods,
+        item.path_patterns,
+      ]);
+    expect(await named()).toEqual([
+      [["GET", "POST"], ["^/v1/"]],
+      [null, []],
+    ]);
+    expect(await service.remove(admin(), narrowed.destination.id)).toEqual({
+      id: narrowed.destination.id,
+      deleted: true,
+    });
+    expect(await named()).toEqual([[null, []]]);
+    expect(
+      (await receipts(ws.a)).map(({ operation, result }) => [
+        operation,
+        (result as { methods: unknown }).methods,
+        (result as { path_patterns: unknown }).path_patterns,
+      ]),
+    ).toEqual([
+      ["allow_egress_destination", ["GET", "POST"], ["^/v1/"]],
+      ["allow_egress_destination", null, []],
+      ["remove_egress_destination", ["GET", "POST"], ["^/v1/"]],
+    ]);
+  });
+
+  test("[보안] a path pattern the proxy could not hold to, or patterns too long together, are refused before the name is resolved, and nothing is saved", async () => {
+    const before = { ...asked };
+    expect(
+      await refusal(
+        service.add(admin(), {
+          host: "api.example.com",
+          path_patterns: ["^/v1/", "^/a(?=b)"],
+        }),
+      ),
+    ).toEqual({ code: "BAD_REQUEST", reason: "path_pattern_invalid" });
+    expect(
+      await refusal(
+        service.add(admin(), {
+          host: "api.example.com",
+          path_patterns: ["a", "b", "c", "d", "e"].map((letter) =>
+            letter.repeat(400),
+          ),
+        }),
+      ),
+    ).toEqual({ code: "BAD_REQUEST", reason: "path_patterns_too_long" });
+    expect(asked).toEqual(before);
+    expect(await rowCount()).toBe(0);
+    expect(await receipts(ws.a)).toEqual([]);
+  });
+
   test("another workspace's agent is no agent of this one", async () => {
     expect(
       await refusal(
@@ -398,6 +479,8 @@ describe("addresses on the internal network", () => {
           agent_id: null,
           network: "private",
           private_acknowledged: true,
+          methods: null,
+          path_patterns: [],
         },
       },
     ]);
@@ -1038,6 +1121,8 @@ describe("removing an allowed address", () => {
       agent_id: agentsOf.a,
       network: "public",
       private_acknowledged: false,
+      methods: null,
+      path_patterns: [],
     });
     expect(await refusal(service.remove(admin(), destination.id))).toEqual({
       code: "NOT_FOUND",
@@ -1317,6 +1402,21 @@ describe("saved allowed addresses the console would refuse now", () => {
       { host: "github.com:443", reason: "credential_route_host" },
     ]);
     expect(await rowCount()).toBe(8);
+  });
+
+  test("[보안] a row allowed for some methods or paths only is named like any other", async () => {
+    await service.add(admin(), {
+      host: "api.example.com",
+      methods: ["GET"],
+      path_patterns: ["^/v1/"],
+    });
+    await pool.query(
+      "INSERT INTO installation_config (key, value) VALUES ('packages_redirect_hosts', $1)",
+      [JSON.stringify(["api.example.com:443"])],
+    );
+    expect((await refusals()).found).toEqual([
+      { host: "api.example.com:443", reason: "packages_redirect_host" },
+    ]);
   });
 
   test("[보안] private rows: a model connection's endpoint by name and by address, and a package download host; two address rows of one name resolve it once", async () => {

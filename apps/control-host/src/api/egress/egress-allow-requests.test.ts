@@ -405,6 +405,21 @@ describe("asking to allow a refused address", () => {
       await refusal(ask(agentAdmin(), agentsOf.a1, "*.example.com")),
     ).toEqual({ code: "BAD_REQUEST", reason: "host_invalid" });
   });
+
+  test("an address allowed for some methods or paths only is not already allowed: what it refuses can still be asked for", async () => {
+    await fixtureEgressEntry(db, {
+      workspaceId: ws.a,
+      host: "api.example.com",
+      methods: ["GET"],
+    });
+    await fixtureEgressEntry(db, {
+      workspaceId: ws.a,
+      agentId: agentsOf.a1,
+      host: "api.example.com",
+      pathPatterns: ["^/v1/"],
+    });
+    expect((await ask(agentAdmin(), agentsOf.a1)).outcome).toBe("created");
+  });
 });
 
 describe("deciding a request", () => {
@@ -461,6 +476,45 @@ describe("deciding a request", () => {
       { owner_id: ws.a, actor_user_id: people.admin },
     ]);
     expect(await receipts("allow_egress_destination")).toHaveLength(1);
+  });
+
+  test("allowed for the methods named: each agent's row keeps them once, in the kept order, and both receipts say so; none named is every method", async () => {
+    const methodsOf = async () =>
+      (
+        await pool.query<{ methods: string[] | null; paths: string[] }>(
+          "SELECT methods, path_patterns AS paths FROM egress_bundle_entries ORDER BY methods NULLS LAST",
+        )
+      ).rows;
+    const { request } = await ask(agentAdmin(), agentsOf.a1);
+    await requests.decide(admin(), request.id, {
+      decision: "allow",
+      scope: "agent",
+      methods: ["HEAD", "GET", "HEAD"],
+    });
+    expect(await methodsOf()).toEqual([
+      { methods: ["GET", "HEAD"], paths: [] },
+    ]);
+    expect(
+      (await receipts("decide_egress_request")).map((one) => one.methods),
+    ).toEqual([["GET", "HEAD"]]);
+    expect(
+      (await receipts("allow_egress_destination")).map((one) => [
+        one.methods,
+        one.path_patterns,
+      ]),
+    ).toEqual([[["GET", "HEAD"], []]]);
+    // What the row refuses is asked for again, and allowed whole.
+    const { request: next } = await ask(agentAdmin(), agentsOf.a1);
+    await requests.decide(admin(), next.id, allowAll);
+    expect(await methodsOf()).toEqual([
+      { methods: ["GET", "HEAD"], paths: [] },
+      { methods: null, paths: [] },
+    ]);
+    const decided = (await receipts("decide_egress_request")).map(
+      (one) => one.methods,
+    );
+    expect(decided).toHaveLength(2);
+    expect(decided).toContainEqual(null);
   });
 
   test("for the agents that asked: one row for each, none for the whole workspace", async () => {
@@ -680,6 +734,7 @@ describe("deciding a request", () => {
         ...change,
         scope: "workspace",
         network: "public",
+        methods: null,
         newId: () => {
           throw new Error("no address is added");
         },

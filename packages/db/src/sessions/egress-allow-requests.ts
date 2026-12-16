@@ -225,6 +225,8 @@ async function writeDecision(
     | {
         decision: "allow";
         scope: EgressAllowRequestScope;
+        /** Null: every method. */
+        methods: string[] | null;
         destination_ids: string[];
       }
     | { decision: "return"; reason: string; all_open?: true }
@@ -486,6 +488,7 @@ export function createPostgresEgressAllowRequestStore(
               host: request.host,
               port: request.port,
               network: input.network,
+              methods: input.methods,
             });
             if (
               added.outcome === "actor_inactive" ||
@@ -512,6 +515,7 @@ export function createPostgresEgressAllowRequestStore(
             agent_ids: askers,
             decision: "allow",
             scope: input.scope,
+            methods: input.methods,
             destination_ids: destinationIds,
           });
           return {
