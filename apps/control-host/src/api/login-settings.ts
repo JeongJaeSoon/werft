@@ -1,6 +1,9 @@
 import type {
+  CredentialLifetimesResponse,
   LoginSettingsResponse,
   LoginSettingsView,
+  UpdateCredentialLifetimesRequest,
+  UpdateCredentialLifetimesResponse,
   UpdateLoginSettingsRequest,
   UpdateLoginSettingsResponse,
 } from "@werft-ai/contracts";
@@ -46,9 +49,10 @@ const viewOf = (record: LoginSettingsRecord): LoginSettingsView => ({
 });
 
 /**
- * The admins' password switch and emergency admin. Both methods re-check the
- * caller; the store refuses a change that would leave nobody, or the admin
- * asking, a way in.
+ * The admins' password switch and emergency admin, and how long a sign-in
+ * and each kind of API key may live. Every method re-checks the caller; the
+ * store refuses a change that would leave nobody, or the admin asking, a way
+ * in.
  */
 export function createLoginSettingsAdmin(deps: {
   authorization: AuthorizationPolicy;
@@ -101,6 +105,22 @@ export function createLoginSettingsAdmin(deps: {
         settings: viewOf(result.settings),
         sessions_revoked:
           result.outcome === "changed" ? result.sessionsRevoked : 0,
+      };
+    },
+
+    async readLifetimes(caller: Caller): Promise<CredentialLifetimesResponse> {
+      await requireSignInAdmin(deps.authorization, caller);
+      return { lifetimes: await deps.store.readCredentialLifetimes() };
+    },
+
+    async changeLifetimes(
+      caller: Caller,
+      change: UpdateCredentialLifetimesRequest,
+    ): Promise<UpdateCredentialLifetimesResponse> {
+      const audit = await requireSignInAdmin(deps.authorization, caller);
+      return {
+        lifetimes: await deps.store.setCredentialLifetimes({ change, audit }),
+        receipt_id: audit.receiptId,
       };
     },
   };
