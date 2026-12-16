@@ -16,8 +16,8 @@ export const agentOverviewKo = {
   "agent.overview.notActive":
     "아직 게시하지 않았습니다. 저장한 설정을 시험해 본 뒤 게시하면 담당 팀의 새 세션이 이 에이전트를 씁니다.",
   "agent.overview.newerVersion":
-    "지금 설정은 버전 {active}입니다. 최신 버전 {latest}은(는) 저장만 했고 아직 쓰지 않습니다.",
-  "agent.overview.upToDate": "지금 설정이 최신 버전입니다.",
+    "지금 설정: 버전 {active}. 더 새로 저장한 버전 {latest}은(는) 쓰지 않는 중입니다.",
+  "agent.overview.upToDate": "지금 설정: 버전 {active}",
   "agent.newSession": "이 에이전트로 새 세션",
   "agent.newSession.title": "새 세션 시작",
   "agent.newSession.description":
@@ -58,7 +58,7 @@ export const agentOverviewKo = {
   "agent.ready.releaseDone": "저장한 설정이 {count}개 있습니다.",
   "agent.ready.releaseTodo":
     "상세 설정 탭에서 모델 연결과 모델을 골라 저장하면 첫 설정이 만들어집니다.",
-  "agent.ready.activate": "지금 설정으로 쓰기",
+  "agent.ready.activate": "설정 쓰기",
   "agent.ready.notRunnable":
     "에이전트가 {status} 상태라 새 세션이 이 에이전트를 쓰지 않습니다.",
   "agent.sessions.title": "최근 세션",
@@ -89,8 +89,8 @@ export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
   "agent.overview.notActive":
     "Not published yet. Test your saved settings, then publish them, and the responsible team's new sessions will use this agent.",
   "agent.overview.newerVersion":
-    "The current settings are version {active}. The latest, version {latest}, is saved but not in use yet.",
-  "agent.overview.upToDate": "The current settings are the latest version.",
+    "Current settings: version {active}. Version {latest}, saved later, is not in use.",
+  "agent.overview.upToDate": "Current settings: version {active}",
   "agent.newSession": "New session with this agent",
   "agent.newSession.title": "Start a new session",
   "agent.newSession.description":
@@ -132,7 +132,7 @@ export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
   "agent.ready.releaseDone": "Saved settings: {count}.",
   "agent.ready.releaseTodo":
     "On the Settings tab, pick a model connection and model and save to make the first settings.",
-  "agent.ready.activate": "Use as current settings",
+  "agent.ready.activate": "Use the settings",
   "agent.ready.notRunnable":
     "The agent is {status}, so new sessions do not use it.",
   "agent.sessions.title": "Recent sessions",
@@ -154,8 +154,8 @@ export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
   "agent.overview.notActive":
     "まだ公開していません。保存した設定をテストしてから公開すると、担当チームの新しいセッションでこのエージェントが使われます。",
   "agent.overview.newerVersion":
-    "現在の設定はバージョン {active} です。最新のバージョン {latest} は保存済みですが、まだ使われていません。",
-  "agent.overview.upToDate": "現在の設定が最新バージョンです。",
+    "現在の設定: バージョン {active}。後から保存したバージョン {latest} は使われていません。",
+  "agent.overview.upToDate": "現在の設定: バージョン {active}",
   "agent.newSession": "このエージェントで新しいセッション",
   "agent.newSession.title": "新しいセッションを開始",
   "agent.newSession.description":
@@ -196,7 +196,7 @@ export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
   "agent.ready.releaseDone": "保存した設定が{count}件あります。",
   "agent.ready.releaseTodo":
     "「詳細設定」タブでモデル接続とモデルを選んで保存すると、最初の設定が作成されます。",
-  "agent.ready.activate": "現在の設定として使う",
+  "agent.ready.activate": "設定を使う",
   "agent.ready.notRunnable":
     "エージェントが「{status}」のため、新しいセッションはこのエージェントを使いません。",
   "agent.sessions.title": "最近のセッション",

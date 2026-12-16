@@ -6484,11 +6484,11 @@ describe("세션의 릴리스", () => {
       );
       const { piece, link } = await agentPiece();
       expect(piece.textContent).toBe(
-        `에이전트: Release helper· 이 세션이 쓰는 릴리스: ${text}`,
+        `에이전트: Release helper· 이 세션이 쓰는 설정: ${text}`,
       );
       // Hiding the dots keeps the spaces between the words they part.
       expect(spoken(piece)).toBe(
-        `에이전트: Release helper 이 세션이 쓰는 릴리스: ${said}`,
+        `에이전트: Release helper 이 세션이 쓰는 설정: ${said}`,
       );
       // The release sits outside the link, whose name stays the agent's.
       expect(link.textContent).toBe("Release helper");
@@ -6524,7 +6524,7 @@ describe("세션의 릴리스", () => {
       );
       const { piece } = await agentPiece();
       expect(piece.textContent).toBe(
-        `에이전트: Release helper· 이 세션이 쓰는 릴리스: 2026-10-30_14:30:28-2 · 새 설정을 적용하지 못함: ${why}`,
+        `에이전트: Release helper· 이 세션이 쓰는 설정: 2026-10-30_14:30:28-2 · 새 설정을 적용하지 못함: ${why}`,
       );
     },
   );
@@ -6542,7 +6542,7 @@ describe("세션의 릴리스", () => {
     );
     const { piece } = await agentPiece();
     expect(piece.textContent).toBe(
-      "에이전트: Release helper· 이 세션이 쓰는 릴리스: 2026-10-30_14:30:28-2 · 새 설정을 적용하지 못함: 스킬을 실을 수 없음",
+      "에이전트: Release helper· 이 세션이 쓰는 설정: 2026-10-30_14:30:28-2 · 새 설정을 적용하지 못함: 스킬을 실을 수 없음",
     );
   });
 
@@ -6564,7 +6564,7 @@ describe("세션의 릴리스", () => {
       );
       const { piece } = await agentPiece();
       expect(piece.textContent).toBe(
-        "에이전트: Release helper· 이 세션이 쓰는 릴리스: 2026-10-30_14:30:28-2",
+        "에이전트: Release helper· 이 세션이 쓰는 설정: 2026-10-30_14:30:28-2",
       );
     },
   );
@@ -6584,7 +6584,7 @@ describe("세션의 릴리스", () => {
     );
     const { piece } = await agentPiece();
     expect(piece.textContent).toBe(
-      "에이전트: Release helper· 이 세션이 쓰는 릴리스: 2026-10-30_14:30:28-2 · 지금 설정 아님",
+      "에이전트: Release helper· 이 세션이 쓰는 설정: 2026-10-30_14:30:28-2 · 지금 설정 아님",
     );
   });
 
@@ -6606,10 +6606,10 @@ describe("세션의 릴리스", () => {
     // The name is plain text, so its own element is the agent piece.
     const piece = within(meta).getByText("Release helper");
     expect(piece.textContent).toBe(
-      "에이전트: Release helper· 이 세션이 쓰는 릴리스: 2026-10-30_14:30:28-2 · 지금 설정 아님",
+      "에이전트: Release helper· 이 세션이 쓰는 설정: 2026-10-30_14:30:28-2 · 지금 설정 아님",
     );
     expect(spoken(piece)).toBe(
-      "에이전트: Release helper 이 세션이 쓰는 릴리스: 2026-10-30_14:30:28-2 지금 설정 아님",
+      "에이전트: Release helper 이 세션이 쓰는 설정: 2026-10-30_14:30:28-2 지금 설정 아님",
     );
     expectMetaParts(piece);
   });

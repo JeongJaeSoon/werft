@@ -27,12 +27,12 @@ This page shows workspace admins how to configure model connections and their al
 <a id="1-콘솔-연결과-모델-목록" />
 ### 1. Console connections and model lists
 
-A session calls its model through the model connection chosen by its agent release. Each connection requires both credentials and a list of models in use.
+A session calls its model through the model connection chosen by its agent's settings. Each connection requires both credentials and a list of models in use.
 
 1. In the web console, go to **Settings > Agent connections > Model connections** and choose **Add connection**.
 2. Choose kind `anthropic`, leave the default address (`https://api.anthropic.com`), paste the Anthropic key, and choose **Create**. **Create** stays disabled until the key has at least 8 characters; the key is encrypted in the database and only its last four characters appear on screen.
 3. When the connection is created, the **Models in use** dialog opens and the server fetches the provider's model list via `GET /v1/models`. Check the models to allow (for example `claude-sonnet-5`) and choose **Save models** (up to 64 models per connection).
-4. When creating an agent, pick this connection in the **What it does** step ([Create](/agents/create)). Releases on an `anthropic` connection run in the `auto` permission mode.
+4. When creating an agent, pick this connection in the **What it does** step ([Create](/agents/create)). Settings on an `anthropic` connection run in the `auto` permission mode.
 
 To change the model list later, open **Models** from the ⋯ menu at the end of the connection row and choose **Refresh list**. LiteLLM connections display the list returned by the proxy as is; any saved model the provider no longer lists stays checked as **Not listed** until you uncheck it and save.
 
@@ -155,19 +155,19 @@ A private-network LiteLLM proxy can still forward to a paid upstream, so operato
 <a id="확인" />
 ## Verify
 
-Start a session on an agent released with this connection and confirm a turn reaches `completed`. A 200 response from `/readyz` does not check model keys or call success. After setting the key for a connection imported via the settings document, verify that it leaves `needs_value` and completes a new call.
+Start a session on an agent whose current settings use this connection and confirm a turn reaches `completed`. A 200 response from `/readyz` does not check model keys or call success. After setting the key for a connection imported via the settings document, verify that it leaves `needs_value` and completes a new call.
 
 <a id="자주-막히는-곳" />
 ## Troubleshooting
 
 - **Missing model key error**: Check the **Model connections** screen from step 1 to verify a key is saved on the connection.
-- **Cannot create a release**: A connection with an empty model list cannot be used for a release.
+- **Settings cannot be used**: Settings on a connection with an empty model list cannot be used.
 - **Unbounded paid model spend**: A private endpoint does not guarantee `billing: none` is safe. Marking a model that fronts a paid upstream as `none` removes cost-limit protection.
 
 <a id="되돌리기" />
 ## Roll back
 
-Disabling a connection stops sessions running on its releases with `CATALOG_MISMATCH`. Before disabling it, check the impact counts (agents and sessions) on screen and re-release affected agents onto another connection. When revoking a key stored in the console, revoke its permissions at the model provider as well.
+Disabling a connection stops sessions running on settings that use it with `CATALOG_MISMATCH`. Before disabling it, check the impact counts (agents and sessions) on screen and save affected agents again on another connection. When revoking a key stored in the console, revoke its permissions at the model provider as well.
 
 <a id="다음에-읽을-곳" />
 ## Next steps

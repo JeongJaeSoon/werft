@@ -11,7 +11,7 @@ export const homeKo = {
   "home.checklist.inviteHint": "구성원 화면에서 초대 링크를 만듭니다.",
   "home.checklist.agent": "에이전트 준비하기",
   "home.checklist.agentHint":
-    "모델 연결과 모델을 골라 저장하면 첫 릴리스가 만들어져 준비됩니다.",
+    "모델 연결과 모델을 골라 저장하면 첫 설정이 만들어져 준비됩니다.",
   "home.checklist.session": "첫 세션 확인하기",
   "home.checklist.sessionHint": "API로 시작한 세션이 목록에 보입니다.",
   "home.checklist.unknown": "확인할 수 없음",
@@ -125,7 +125,7 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
   "home.checklist.inviteHint": "Create an invite link under Members.",
   "home.checklist.agent": "Set up an agent",
   "home.checklist.agentHint":
-    "Ready once you choose a model connection and model and save, which makes the first release.",
+    "Ready once you choose a model connection and model and save, which makes the first settings.",
   "home.checklist.session": "Check for the first session",
   "home.checklist.sessionHint": "Sessions started via the API show up here.",
   "home.checklist.unknown": "Unknown",
@@ -243,7 +243,7 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
   "home.checklist.inviteHint": "メンバー画面で招待リンクを作成します。",
   "home.checklist.agent": "エージェントを準備",
   "home.checklist.agentHint":
-    "モデル接続とモデルを選んで保存すると最初のリリースが作成され、準備完了です。",
+    "モデル接続とモデルを選んで保存すると最初の設定が作成され、準備完了です。",
   "home.checklist.session": "最初のセッションを確認",
   "home.checklist.sessionHint":
     "API で開始したセッションが一覧に表示されます。",

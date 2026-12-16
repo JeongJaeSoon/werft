@@ -2,7 +2,7 @@ export const agentListKo = {
   "agents.title": "에이전트",
   "agents.new": "새 에이전트",
   "agents.intro":
-    "에이전트는 카드·릴리스·관리자를 가진 작업자입니다. 관리자는 그 에이전트 세션의 요청에 답합니다.",
+    "에이전트는 카드·설정·관리자를 가진 작업자입니다. 관리자는 그 에이전트 세션의 요청에 답합니다.",
   "agents.column.name": "이름",
   "agents.column.engine": "엔진",
   "agents.column.channels": "연결 채널",
@@ -53,7 +53,7 @@ export const agentListEn: Record<keyof typeof agentListKo, string> = {
   "agents.title": "Agents",
   "agents.new": "New agent",
   "agents.intro":
-    "An agent is a worker with a card, a release and admins. Its admins answer the requests from its sessions.",
+    "An agent is a worker with a card, settings and admins. Its admins answer the requests from its sessions.",
   "agents.column.name": "Name",
   "agents.column.engine": "Engine",
   "agents.column.channels": "Channels",
@@ -134,7 +134,7 @@ export const agentListJa: Record<keyof typeof agentListKo, string> = {
   "agents.status.paused": "一時停止",
   "agents.status.archived": "アーカイブ済み",
   "agents.intro":
-    "エージェントは、カード・リリース・管理者を持つ作業者です。管理者はそのエージェントのセッションからのリクエストに回答します。",
+    "エージェントは、カード・設定・管理者を持つ作業者です。管理者はそのエージェントのセッションからのリクエストに回答します。",
   "agents.column.name": "名前",
   "agents.column.engine": "エンジン",
   "agents.column.channels": "接続チャネル",

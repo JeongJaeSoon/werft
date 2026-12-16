@@ -42,7 +42,7 @@ export const settingsKo = {
   "settings.enableFor": "{id} 다시 켜기",
   "settings.enableTitle": "{id}를 다시 켤까요?",
   "settings.connections.enableConsequence":
-    "이 연결을 다시 쓸 수 있게 됩니다. 설정을 다시 읽은 뒤, 이 연결로 만든 릴리스가 다시 실행됩니다. 키를 읽지 못하면 목록에 그 상태로 표시됩니다.",
+    "이 연결을 다시 쓸 수 있게 됩니다. 설정을 다시 읽은 뒤, 이 연결을 쓰는 에이전트가 다시 동작합니다. 키를 읽지 못하면 목록에 그 상태로 표시됩니다.",
   "settings.done.enabled": "{id}를 다시 켰습니다.",
   "settings.error.not_disabled": "이미 사용 중인 연결입니다.",
   "settings.error.definition_active":
@@ -233,7 +233,7 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
   "settings.enableFor": "Enable {id} again",
   "settings.enableTitle": "Enable {id} again?",
   "settings.connections.enableConsequence":
-    "This connection can be used again. Once the settings are read again, releases made on it run again. If its key cannot be read, the list shows it in that state.",
+    "This connection can be used again. Once the settings are read again, agents that use it run again. If its key cannot be read, the list shows it in that state.",
   "settings.done.enabled": "{id} is enabled again.",
   "settings.error.not_disabled": "This connection is already in use.",
   "settings.error.definition_active":
@@ -426,7 +426,7 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
   "settings.enableFor": "{id} を再び有効にする",
   "settings.enableTitle": "{id} を再び有効にしますか？",
   "settings.connections.enableConsequence":
-    "この接続を再び使えるようになります。設定を読み直したあと、この接続で作ったリリースが再び動きます。キーを読めない場合は、一覧にその状態で表示されます。",
+    "この接続を再び使えるようになります。設定を読み直したあと、この接続を使うエージェントが再び動きます。キーを読めない場合は、一覧にその状態で表示されます。",
   "settings.done.enabled": "{id} を再び有効にしました。",
   "settings.error.not_disabled": "すでに使用中の接続です。",
   "settings.error.definition_active":

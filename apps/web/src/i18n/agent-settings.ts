@@ -3,7 +3,7 @@ export const agentSettingsKo = {
   "agent.unpublished.body":
     "이 에이전트의 관리자와 워크스페이스 관리자만 이 에이전트를 봅니다. 시험해 본 뒤 게시하면 담당 팀이 씁니다.",
   "agent.unpublished.failed":
-    "마지막으로 저장한 설정으로 릴리스를 만들지 못했습니다: {reason}. 상세 설정에서 다시 저장하면 시험할 수 있습니다.",
+    "마지막으로 저장한 설정으로는 시험할 수 없습니다: {reason}. 상세 설정에서 고쳐 다시 저장하면 시험할 수 있습니다.",
   "agent.published":
     "게시했습니다. 이제 담당 팀 {team}이(가) 이 에이전트를 씁니다.",
   "agent.draftPending.title": "아직 쓰지 않는 변경이 있습니다",
@@ -36,13 +36,13 @@ export const agentSettingsKo = {
     "보던 화면의 설정: {seen}. 지금 설정: {now}. 아래 차이를 확인하고 필요하면 다시 그 설정을 쓰세요.",
   "agent.card.title": "상세 설정",
   "agent.card.intro":
-    "이름과 설명은 저장하면 바로 바뀝니다. 실행 설정은 새 버전으로 저장되고, 에이전트가 쓰는 값이 달라지면 바로 적용합니다.",
+    "이름과 설명은 저장하면 바로 바뀝니다. 실행 설정은 새 버전으로 저장되고, 에이전트가 쓰는 값이 달라지면 바로 그 설정을 씁니다.",
   "agent.card.identity": "이름과 설명",
   "agent.card.identityHint":
     "새 버전 없이 바로 바뀝니다. 이름과 설명은 사람이 보는 값이고 모델에게는 전해지지 않습니다. 맡을 일과 행동 방식은 저장소의 CLAUDE.md나 AGENTS.md에 적으세요.",
   "agent.card.run": "실행 설정",
   "agent.card.runHint":
-    "저장하면 새 버전이 생기고, 에이전트가 쓰는 값이 달라지면 바로 적용합니다. 값이 같으면 적용하지 않습니다.",
+    "저장하면 새 버전이 생기고, 에이전트가 쓰는 값이 달라지면 바로 그 설정을 씁니다. 값이 같으면 바뀌지 않습니다.",
   "agent.card.save": "저장",
   "agent.card.saving": "저장하는 중…",
   "agent.card.stale":
@@ -50,42 +50,42 @@ export const agentSettingsKo = {
   "agent.card.takeLatest": "최신 카드 불러오기",
   "agent.save.applied":
     "저장했습니다. 새 세션은 바로, 진행 중인 세션은 다음 턴부터 이 설정을 씁니다. 카드는 버전 {version}입니다.",
-  "agent.save.failed": "저장했지만 적용하지 못했습니다: {reason}",
+  "agent.save.failed": "저장했지만 지금 설정으로 쓰지 못했습니다: {reason}",
   "agent.save.failedVersion":
     "저장했습니다 — 버전 {version}. 지금 설정으로 쓰지 못했습니다: {reason}",
+  "agent.save.failedSaveOnly":
+    "저장했습니다 — 버전 {version}. 이 설정으로는 시험할 수 없습니다: {reason}",
   "agent.save.superseded":
-    "더 나중의 저장이 먼저 적용되어 이 저장은 반영되지 않았습니다. 카드는 저장되어 있습니다.",
+    "더 나중의 저장이 먼저 지금 설정이 되어 이 저장은 쓰지 않았습니다. 카드는 저장되어 있습니다.",
   "agent.save.envUnused":
     "이 카드의 capabilities.env는 더는 쓰이지 않습니다. 그대로 저장되지만 새 세션에 변수는 전달되지 않습니다.",
   "agent.save.reason.credential_unbound": "자격 증명이 연결되지 않았습니다",
   "agent.save.reason.release_refused":
     "연결이나 저장소 조건을 만족하지 못했습니다",
-  "agent.save.reason.retries_exhausted":
-    "여러 번 시도했지만 적용하지 못했습니다",
-  "agent.save.reason.revision_conflict": "다른 저장과 겹쳐 적용하지 못했습니다",
+  "agent.save.reason.retries_exhausted": "여러 번 시도했지만 쓰지 못했습니다",
+  "agent.save.reason.revision_conflict": "다른 저장과 겹쳐 쓰지 못했습니다",
   "agent.save.reason.release_unreadable":
-    "지금 설정을 이 판이 읽을 수 없습니다 — 이 판보다 새 판으로 올리거나 다른 릴리스의 설정을 쓰세요",
+    "지금 설정을 이 판이 읽을 수 없습니다 — 이 판보다 새 판으로 올리거나 변경 이력에서 다른 설정을 쓰세요",
   "agent.save.reason.other": "이유를 알 수 없습니다",
-  "agent.effective.title": "지금 적용되는 값",
+  "agent.effective.title": "지금 쓰는 값",
   "agent.effective.hint":
     "지금 설정 기준입니다. 진행 중인 턴은 앞 값으로 끝나고, 다음 턴부터 이 값을 씁니다.",
-  "agent.effective.none": "아직 지금 설정이 없어 적용되는 값이 없습니다.",
-  "agent.draft.pendingTitle": "적용 대기",
-  "agent.draft.failedTitle": "적용 실패",
+  "agent.effective.none": "아직 지금 설정이 없어 쓰는 값이 없습니다.",
+  "agent.draft.pendingTitle": "아직 쓰지 않는 설정",
+  "agent.draft.failedTitle": "쓰지 못한 설정",
   "agent.draft.pending":
     "저장했지만 아직 쓰지 않는 내용입니다. 다시 시도해도 저장만 하니, 시험해 본 뒤 그 설정을 쓰세요.",
   "agent.draft.saved":
     "저장만 한 설정은 아직 쓰지 않습니다. 시험해 본 뒤 그 설정을 쓰세요.",
   "agent.draft.retry": "다시 시도",
   "agent.draft.discard": "버리기",
-  "agent.draft.done": "적용했습니다.",
+  "agent.draft.done": "이제 이 설정을 씁니다.",
   "agent.card.releasedAt": "{at}부터",
   "agent.card.summaryTitle": "에이전트 카드",
   "agent.card.subActive": "지금 설정의 버전입니다. 읽기 전용.",
-  "agent.card.subDraft":
-    "아직 릴리스를 만들지 않은 최신 버전입니다. 읽기 전용.",
+  "agent.card.subDraft": "변경 이력에 아직 없는 최신 버전입니다. 읽기 전용.",
   "agent.card.subReleased":
-    "릴리스는 만들었지만 아직 쓰지 않는 버전입니다. 읽기 전용.",
+    "변경 이력에 있지만 아직 쓰지 않는 버전입니다. 읽기 전용.",
   "agent.card.subStopped":
     "지금 설정의 버전이지만 에이전트가 {status} 상태라 새 세션은 쓰지 않습니다. 읽기 전용.",
   "agent.card.raw": "카드 원문",
@@ -120,7 +120,7 @@ export const agentSettingsEn: Record<keyof typeof agentSettingsKo, string> = {
   "agent.unpublished.body":
     "Only this agent's admins and the workspace's admins see this agent. Test it, then publish it for the responsible team.",
   "agent.unpublished.failed":
-    "The settings saved last could not be released: {reason}. Save them again in Settings to test the agent.",
+    "The settings saved last can't be tested: {reason}. Fix them in Settings and save again to test the agent.",
   "agent.published":
     "Published. The responsible team {team} now uses this agent.",
   "agent.draftPending.title": "There are changes not in use yet",
@@ -153,13 +153,13 @@ export const agentSettingsEn: Record<keyof typeof agentSettingsKo, string> = {
     "This page showed {seen} as the current settings; they are now {now}. Check the difference below and use those settings again if you still want to.",
   "agent.card.title": "Settings",
   "agent.card.intro":
-    "Name and description change as soon as you save. Run settings are saved as a new version, and when the values the agent runs with change, they apply at once.",
+    "Name and description change as soon as you save. Run settings are saved as a new version, and when the values the agent runs with change, those settings are used at once.",
   "agent.card.identity": "Name and description",
   "agent.card.identityHint":
     "They change at once, with no new version. The name and description are for people; the model does not see them. Put what it does and how it behaves in the repository's CLAUDE.md or AGENTS.md.",
   "agent.card.run": "Run settings",
   "agent.card.runHint":
-    "Saving creates a new version, and when the values the agent runs with change, they apply at once. If they are the same, nothing changes.",
+    "Saving creates a new version, and when the values the agent runs with change, those settings are used at once. If they are the same, nothing changes.",
   "agent.card.save": "Save",
   "agent.card.saving": "Saving…",
   "agent.card.stale":
@@ -167,41 +167,46 @@ export const agentSettingsEn: Record<keyof typeof agentSettingsKo, string> = {
   "agent.card.takeLatest": "Load the latest card",
   "agent.save.applied":
     "Saved. New sessions use these settings at once, and sessions under way from their next turn. The card is version {version}.",
-  "agent.save.failed": "Saved, but it could not be applied: {reason}",
+  "agent.save.failed":
+    "Saved, but could not use it as the current settings: {reason}",
   "agent.save.failedVersion":
     "Saved as version {version}. Could not use it as the current settings: {reason}",
+  "agent.save.failedSaveOnly":
+    "Saved as version {version}. These settings can't be tested: {reason}",
   "agent.save.superseded":
-    "A later save was applied first, so this one did not take effect. The card is saved.",
+    "A later save became the current settings first, so this one is not in use. The card is saved.",
   "agent.save.envUnused":
     "This card's capabilities.env is no longer used. It is saved as written, but no variable reaches a new session.",
   "agent.save.reason.credential_unbound": "a credential is not connected",
   "agent.save.reason.release_refused":
     "the connection or repository conditions are not met",
   "agent.save.reason.retries_exhausted":
-    "it was tried several times and could not be applied",
+    "it was tried several times and could not be used",
   "agent.save.reason.revision_conflict": "it overlapped with another save",
   "agent.save.reason.release_unreadable":
-    "this version can't read the current settings — upgrade to a newer version than this one, or use the settings of another release",
+    "this version can't read the current settings — upgrade to a newer version than this one, or use other settings from the change history",
   "agent.save.reason.other": "the reason is unknown",
   "agent.effective.title": "Values in use now",
   "agent.effective.hint":
     "Read from the current settings. A turn under way ends on the earlier values, and the next turn uses these.",
   "agent.effective.none":
-    "There are no current settings yet, so no values apply.",
-  "agent.draft.pendingTitle": "Waiting to apply",
-  "agent.draft.failedTitle": "Could not apply",
+    "There are no current settings yet, so no values are in use.",
+  "agent.draft.pendingTitle": "Settings not in use yet",
+  "agent.draft.failedTitle": "Settings that could not be used",
   "agent.draft.pending":
     "This was saved but is not in use yet. Try again only saves it, so test it first, then use it.",
   "agent.draft.saved":
     "Settings that were only saved are not in use yet. Test them, then use them.",
   "agent.draft.retry": "Try again",
   "agent.draft.discard": "Discard",
-  "agent.draft.done": "Applied.",
+  "agent.draft.done": "These settings are now in use.",
   "agent.card.releasedAt": "Since {at}",
   "agent.card.summaryTitle": "Agent card",
   "agent.card.subActive": "The version in the current settings. Read-only.",
-  "agent.card.subDraft": "The latest version, not released yet. Read-only.",
-  "agent.card.subReleased": "Released but not in use yet. Read-only.",
+  "agent.card.subDraft":
+    "The latest version, not in the change history yet. Read-only.",
+  "agent.card.subReleased":
+    "In the change history but not in use yet. Read-only.",
   "agent.card.subStopped":
     "The current settings' version, but the agent is {status}, so new sessions do not use it. Read-only.",
   "agent.card.raw": "Card source",
@@ -236,7 +241,7 @@ export const agentSettingsJa: Record<keyof typeof agentSettingsKo, string> = {
   "agent.unpublished.body":
     "このエージェントの管理者とワークスペースの管理者だけがこのエージェントを見られます。テストしてから公開すると担当チームが使えます。",
   "agent.unpublished.failed":
-    "最後に保存した設定でリリースを作れませんでした: {reason}。詳細設定で保存し直すとテストできます。",
+    "最後に保存した設定ではテストできません: {reason}。詳細設定で直して保存し直すとテストできます。",
   "agent.published":
     "公開しました。担当チーム {team} がこのエージェントを使えます。",
   "agent.draftPending.title": "まだ使っていない変更があります",
@@ -269,13 +274,13 @@ export const agentSettingsJa: Record<keyof typeof agentSettingsKo, string> = {
     "このページでは {seen} が現在の設定と表示されていましたが、現在は {now} です。下の差分を確認し、必要であれば再度その設定を使ってください。",
   "agent.card.title": "詳細設定",
   "agent.card.intro":
-    "名前と説明は保存するとすぐに変わります。実行設定は新しいバージョンとして保存され、エージェントが使う値が変わるときはすぐに適用します。",
+    "名前と説明は保存するとすぐに変わります。実行設定は新しいバージョンとして保存され、エージェントが使う値が変わるときはすぐにその設定を使います。",
   "agent.card.identity": "名前と説明",
   "agent.card.identityHint":
     "新しいバージョンなしですぐに変わります。名前と説明は人が見るための値で、モデルには渡されません。任せる仕事と振る舞い方はリポジトリの CLAUDE.md や AGENTS.md に書いてください。",
   "agent.card.run": "実行設定",
   "agent.card.runHint":
-    "保存すると新しいバージョンが作成され、エージェントが使う値が変わるときはすぐに適用します。値が同じなら、何も変わりません。",
+    "保存すると新しいバージョンが作成され、エージェントが使う値が変わるときはすぐにその設定を使います。値が同じなら、何も変わりません。",
   "agent.card.save": "保存",
   "agent.card.saving": "保存中…",
   "agent.card.stale":
@@ -283,43 +288,43 @@ export const agentSettingsJa: Record<keyof typeof agentSettingsKo, string> = {
   "agent.card.takeLatest": "最新のカードを読み込む",
   "agent.save.applied":
     "保存しました。新しいセッションはすぐに、進行中のセッションは次のターンからこの設定を使います。カードはバージョン {version} です。",
-  "agent.save.failed": "保存しましたが適用できませんでした: {reason}",
+  "agent.save.failed":
+    "保存しましたが、現在の設定として使えませんでした: {reason}",
   "agent.save.failedVersion":
     "バージョン {version} として保存しました。現在の設定として使えませんでした: {reason}",
+  "agent.save.failedSaveOnly":
+    "バージョン {version} として保存しました。この設定ではテストできません: {reason}",
   "agent.save.superseded":
-    "後の保存が先に適用されたため、この保存は反映されていません。カードは保存されています。",
+    "後の保存が先に現在の設定になったため、この保存は使われていません。カードは保存されています。",
   "agent.save.envUnused":
     "このカードの capabilities.env はもう使われません。そのまま保存されますが、変数は新しいセッションに渡されません。",
   "agent.save.reason.credential_unbound": "認証情報が接続されていません",
   "agent.save.reason.release_refused":
     "接続またはリポジトリの条件を満たしていません",
-  "agent.save.reason.retries_exhausted":
-    "何度か試しましたが適用できませんでした",
-  "agent.save.reason.revision_conflict":
-    "ほかの保存と重なって適用できませんでした",
+  "agent.save.reason.retries_exhausted": "何度か試しましたが使えませんでした",
+  "agent.save.reason.revision_conflict": "ほかの保存と重なって使えませんでした",
   "agent.save.reason.release_unreadable":
-    "現在の設定をこのバージョンでは読み取れません — このバージョンより新しいバージョンに上げるか、別のリリースの設定を使ってください",
+    "現在の設定をこのバージョンでは読み取れません — このバージョンより新しいバージョンに上げるか、変更履歴で別の設定を使ってください",
   "agent.save.reason.other": "理由は不明です",
-  "agent.effective.title": "今適用されている値",
+  "agent.effective.title": "今使っている値",
   "agent.effective.hint":
     "現在の設定の値です。実行中のターンは前の値のまま終わり、次のターンからこの値を使います。",
   "agent.effective.none":
-    "まだ現在の設定がないため、適用される値はありません。",
-  "agent.draft.pendingTitle": "適用待ち",
-  "agent.draft.failedTitle": "適用失敗",
+    "まだ現在の設定がないため、使っている値はありません。",
+  "agent.draft.pendingTitle": "まだ使っていない設定",
+  "agent.draft.failedTitle": "使えなかった設定",
   "agent.draft.pending":
     "保存しましたが、まだ使っていない内容です。再試行しても保存だけするので、テストしてからその設定を使ってください。",
   "agent.draft.saved":
     "保存だけした設定はまだ使われていません。テストしてから、その設定を使ってください。",
   "agent.draft.retry": "再試行",
   "agent.draft.discard": "破棄",
-  "agent.draft.done": "適用しました。",
+  "agent.draft.done": "この設定を使い始めました。",
   "agent.card.summaryTitle": "エージェントカード",
   "agent.card.subActive": "現在の設定のバージョンです。読み取り専用。",
-  "agent.card.subDraft":
-    "まだリリースしていない最新バージョンです。読み取り専用。",
+  "agent.card.subDraft": "変更履歴にまだない最新バージョンです。読み取り専用。",
   "agent.card.subReleased":
-    "リリースは作成済みですが、まだ使っていないバージョンです。読み取り専用。",
+    "変更履歴にありますが、まだ使っていないバージョンです。読み取り専用。",
   "agent.card.subStopped":
     "現在の設定のバージョンですが、エージェントが「{status}」のため新しいセッションでは使われません。読み取り専用。",
   "agent.card.raw": "カードの原文",
@@ -330,7 +335,7 @@ export const agentSettingsJa: Record<keyof typeof agentSettingsKo, string> = {
   "agent.card.copied": "コピーしました",
   "agent.card.copyFailed":
     "コピーできませんでした。原文を選択して手動でコピーしてください。",
-  "agent.card.releasedAt": "{at} から",
+  "agent.card.releasedAt": "{at}から",
 
   "agent.readOnly":
     "このエージェントの設定は見るだけです。変更するのは担当チームのメンバーとエージェント管理者です。",
