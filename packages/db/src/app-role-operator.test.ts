@@ -320,11 +320,12 @@ describe("the migrate Job's key check, before any migration", () => {
       stdout: "pipe",
       stderr: "pipe",
     });
-    const [code, stderr] = await Promise.all([
+    const [code, stderr, stdout] = await Promise.all([
       child.exited,
       new Response(child.stderr).text(),
+      new Response(child.stdout).text(),
     ]);
-    return { code, stderr };
+    return { code, stderr, stdout };
   };
 
   test.each([
@@ -414,6 +415,28 @@ describe("the migrate Job's key check, before any migration", () => {
       DATABASE_URL: NOWHERE,
       APP_DATABASE_URL: appUrl(fresh()),
     });
-    expect(result).toEqual({ code: 0, stderr: "" });
+    expect(result).toEqual({ code: 0, stderr: "", stdout: "" });
   }, 30_000);
+
+  test.each([
+    ["a bracket host that never closes", (s: string) => `migrator:${s}@[::1/sessions`],
+    ["a port of letters", (s: string) => `migrator:${s}@127.0.0.1:abc/sessions`],
+    ["a space in the host", (s: string) => `migrator:${s}@127.0.0.1 x:1/sessions`],
+    ["a # the password does not escape", (s: string) => `migrator:${s}#x@127.0.0.1:1/sessions`],
+    ["a / the password does not escape", (s: string) => `migrator:${s}/x@127.0.0.1:1/sessions`],
+  ])(
+    "a DATABASE_URL with %s is refused by --check without its password in either stream",
+    async (_what, authority) => {
+      const secret = fresh();
+      const result = await spawn(["bun", ROLE_STEP, "--check"], {
+        DATABASE_URL: `postgresql://${authority(secret)}`,
+        APP_DATABASE_URL: appUrl(fresh()),
+      });
+      expect(result.code).not.toBe(0);
+      expect(result.stderr).toContain("DATABASE_URL is not a URL");
+      expect(result.stderr).not.toContain(secret);
+      expect(result.stdout).not.toContain(secret);
+    },
+    30_000,
+  );
 });

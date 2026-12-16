@@ -109,9 +109,11 @@ export function scramVerifier(
 // Functions are granted whole: every one in public is the platform's own,
 // and one a migration keeps from PUBLIC is still the apps' to call.
 const grants = (role: string): readonly string[] => [
-  // What an earlier run, a release before or a hand gave past the grants
-  // below goes first; this runs in the grants' transaction, so the apps
-  // never see the table without them.
+  // What an earlier run, a release before or a hand gave on the tables and
+  // sequences of public, and CREATE on public, goes first; this runs in the
+  // grants' transaction, so the apps never see the table without them. Not
+  // taken back: rights on the drizzle schema, CREATE on the database,
+  // default privileges, and anything another grantor gave.
   `REVOKE ALL ON ALL TABLES IN SCHEMA public FROM ${role}`,
   `REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM ${role}`,
   `REVOKE CREATE ON SCHEMA public FROM ${role}`,
@@ -279,7 +281,13 @@ if (import.meta.main) {
   };
   const databaseUrl = required("DATABASE_URL", process.env.DATABASE_URL);
   const password = appPassword(process.env);
-  const url = new URL(databaseUrl);
+  let url: URL;
+  try {
+    url = new URL(databaseUrl);
+  } catch {
+    // The parser's own error carries the whole URL, password included.
+    throw new AppRoleError("DATABASE_URL is not a URL");
+  }
   // pg reads the URL's parameters last, over the limits set below.
   if (url.search !== "")
     throw new Error(
