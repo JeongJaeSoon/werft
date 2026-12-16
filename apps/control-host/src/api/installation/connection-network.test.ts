@@ -66,6 +66,26 @@ describe("judgedOnBeat", () => {
     ]);
     expect(new Set(asked)).toEqual(new Set(["http://seaweedfs:8333"]));
   });
+
+  test("a judgment that throws leaves nothing held, whatever the one before it said", async () => {
+    const judged = [
+      { network: "public" },
+      { network: "private" },
+      { problem: "address_not_allowed" },
+    ];
+    for (const before of judged) {
+      let throws = false;
+      const at = judgedOnBeat("http://seaweedfs:8333", async () => {
+        if (throws) throw new Error("lookup failed");
+        return before as never;
+      });
+      await at.judge();
+      expect(at.network()).not.toBeNull();
+      throws = true;
+      await at.judge();
+      expect(at.network()).toBeNull();
+    }
+  });
 });
 
 const resolving =
@@ -891,6 +911,8 @@ describe("objectStoreOnBeat", () => {
         asked.push(options);
         return [];
       },
+      undefined,
+      resolving({ "10.0.0.9": ["10.0.0.9"] }),
     );
     expect(at.network()).toBeNull();
     for (let tick = 0; tick < 100 && at.network() === null; tick += 1) {
@@ -933,6 +955,8 @@ describe("objectStoreOnBeat", () => {
           beat = run;
         },
       },
+      // Answers without leaving the process, so a judgment ends within a tick.
+      resolving({ "10.0.0.9": ["10.0.0.9"] }),
     );
     const tick = async (ms: number) => {
       now += ms;

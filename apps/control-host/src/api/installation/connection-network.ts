@@ -157,6 +157,7 @@ export function objectStoreOnBeat(
     now: () => performance.now(),
     every: (ms, run) => void setInterval(run, ms).unref(),
   },
+  lookup: Lookup = freshLookup,
 ): {
   hostPort: string;
   network: () => JudgedNetwork;
@@ -164,7 +165,7 @@ export function objectStoreOnBeat(
 } {
   const deny = (watch?: InstallationHostsWatch) => ask(watch, { except });
   const judged = endpoint ?? `https://${except}`;
-  const at = judgedOnBeat(judged, connectionNetworkCheck(deny));
+  const at = judgedOnBeat(judged, connectionNetworkCheck(deny, lookup));
   let last = clock.now();
   let judging = false;
   const judge = () => {

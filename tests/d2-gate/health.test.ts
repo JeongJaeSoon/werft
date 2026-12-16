@@ -84,4 +84,12 @@ describe("the gate's stack", () => {
       read("apps/control-host/src/api/installation/connection-network.ts"),
     ).toContain("on the private allowlist kept as private");
   });
+
+  test("waits for both of those lines, the connection's and the repository's", () => {
+    // One line each; the loop's exit and its final check both count them.
+    const waitedFor = [
+      ...read("scripts/d2-gate/run.sh").matchAll(/\[ "\$kept" -ge (\d+) \]/g),
+    ].map(([, lines]) => lines);
+    expect(waitedFor).toEqual(["2", "2"]);
+  });
 });
