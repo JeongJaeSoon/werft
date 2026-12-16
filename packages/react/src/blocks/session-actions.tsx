@@ -69,7 +69,8 @@ export type SessionAction =
 export interface SessionActionProps {
   /**
    * Why the reader may not take an action, by action. A named one is drawn
-   * disabled with that reason; the server refuses it either way.
+   * disabled with that reason. A host may withhold what the server still
+   * takes, such as pause during a stop it has no use in.
    */
   readonly unavailable?: Partial<Record<SessionAction, string>> | undefined;
   /** The host's words for a command the server refused. */

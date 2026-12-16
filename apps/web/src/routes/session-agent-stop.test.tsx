@@ -204,11 +204,46 @@ describe("세션 화면의 긴급 정지 띠", () => {
         .getByRole("button", { name: "세션 종료" })
         .getAttribute("aria-disabled"),
     ).toBeNull();
+    // An active session would take a message; only the stop turns the field off.
+    expect(
+      screen
+        .getByRole("textbox", { name: "다음 지시" })
+        .hasAttribute("disabled"),
+    ).toBe(true);
     pause.focus();
     expect(
       (await screen.findAllByText("에이전트가 긴급 정지됨")).length,
     ).toBeGreaterThan(0);
   });
+
+  test.each(["paused", "pausing"] as const)(
+    "정지된 에이전트의 %s 세션: [세션 종료]는 켜져 있고 [다시 시작]·[새로 시작]은 꺼진다",
+    async (admission_state) => {
+      renderAt(
+        `/sessions/${SESSION_ID}`,
+        routes(
+          agentServer({ emergencyStop: STOPPED }).routes,
+          session({ admission_state, emergency_stopped: true }),
+        ),
+      );
+      const terminate = await screen.findByRole("button", {
+        name: "세션 종료",
+      });
+      expect(terminate.getAttribute("aria-disabled")).toBeNull();
+      expect(
+        screen
+          .getByRole("button", { name: /다시 시작/ })
+          .getAttribute("aria-disabled"),
+      ).toBe("true");
+      const restart = screen.queryByRole("button", { name: "새로 시작" });
+      // A pausing session offers no restart; a paused one offers it, off.
+      if (admission_state === "paused") {
+        expect(restart?.getAttribute("aria-disabled")).toBe("true");
+      } else {
+        expect(restart).toBeNull();
+      }
+    },
+  );
 
   test("에이전트를 읽을 수 없어도(404) 세션의 emergency_stopped로 [일시 정지]·[새로 시작]을 끈다", async () => {
     renderAt(`/sessions/${SESSION_ID}`, {
