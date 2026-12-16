@@ -18,7 +18,8 @@ images:
   registry: ""
   pullPolicy: IfNotPresent
   # Secret names for pulling the images; handed to the worker Pods too
-  # (EXECUTION_K8S_IMAGE_PULL_SECRETS).
+  # (EXECUTION_K8S_IMAGE_PULL_SECRETS), so each must also be in the worker
+  # namespace (worker.namespace). The chart copies none.
   pullSecrets: []
   # api, scheduler, reconciler, slack, migrate and checkpoint GC.
   controlHost:
@@ -492,6 +493,21 @@ sessionPurge:
 
 # Settings the scheduler hands the worker Pods it launches.
 worker:
+  # Where worker Pods, their start-value Secrets and workspace PVCs go. The
+  # scheduler may read and delete Secrets there, so a namespace of their own
+  # keeps it off this release's Secrets (the master key among them).
+  namespace:
+    # Empty: a new install uses <release namespace>-workers; an upgrade
+    # keeps what the installed scheduler uses, which for one installed
+    # before this setting is the release namespace. Set a name (the release
+    # namespace included) to move: running sessions end where they are and
+    # their next workers start here. The Kubernetes upgrade page of the docs
+    # site tells it in full.
+    name: ""
+    # The chart creates the namespace and keeps it on uninstall, workspaces
+    # and all. false: it already exists, made by someone allowed to create
+    # namespaces, with the images.pullSecrets Secrets in it.
+    create: true
   # StorageClass of workspace PVCs; empty is the cluster default.
   storageClass: ""
   # A dedicated node group, e.g. with podPidsLimit set on its kubelet.

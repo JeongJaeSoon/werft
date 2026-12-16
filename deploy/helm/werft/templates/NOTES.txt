@@ -23,4 +23,16 @@ Worker memory
   scheduler.nodeCapacityCheck.enabled=true makes the scheduler warn at startup for each
   worker node that holds fewer than two workers. It creates a ClusterRole that reads Nodes.
 {{- end }}
+{{- $workers := include "ap.workerNamespaces" . | fromJson }}
+
+Worker namespace
+  Worker Pods, their Secrets and workspace PVCs are in namespace {{ $workers.current }}.
+{{- with $workers.previous }}
+  Sessions that were running in {{ . }} end there. Once it holds no worker or
+  workspace, upgrade again: the scheduler's Role there goes with that upgrade.
+{{- end }}
+{{- if and .Values.images.pullSecrets (ne $workers.current .Release.Namespace) }}
+  images.pullSecrets must also be in {{ $workers.current }}; the chart copies no Secret:
+    kubectl -n {{ $workers.current }} create secret docker-registry <name> ...
+{{- end }}
 {{- end }}

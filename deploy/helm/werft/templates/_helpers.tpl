@@ -81,6 +81,97 @@ the whole block helps, so each message's advice is enough on its own.
 {{- $id -}}
 {{- end -}}
 
+{{/*
+Where worker Pods, their start-value Secrets and workspace PVCs go, as JSON:
+{"current": <namespace>, "previous": <namespace or "">}. The scheduler as
+deployed carries the answer (EXECUTION_K8S_NAMESPACE), so an upgrade keeps
+it; one deployed without it ran its workers in the release namespace.
+Without it, only a real install (lookup answers, and nothing is deployed)
+gets a namespace of its own: under `helm template`, a client dry run or a
+GitOps tool that renders so, lookup reads nothing, and an existing install
+there must not move by itself. "previous" is the namespace the deployed
+scheduler used, kept while it still holds this installation's workers or
+workspaces, so the sessions running there end there.
+*/}}
+{{- define "ap.workerNamespaces" -}}
+{{- $release := .Release.Namespace }}
+{{- $deployed := "" }}
+{{- $deployedPrevious := "" }}
+{{- $found := lookup "apps/v1" "Deployment" $release (printf "%s-scheduler" (include "ap.fullname" .)) }}
+{{- if $found }}
+{{- $deployed = $release }}
+{{- range $found.spec.template.spec.containers }}
+{{- if eq .name "scheduler" }}
+{{- range .env }}
+{{- if eq .name "EXECUTION_K8S_NAMESPACE" }}{{ $deployed = .value | default $release }}{{ end }}
+{{- if eq .name "EXECUTION_K8S_PREVIOUS_NAMESPACE" }}{{ $deployedPrevious = .value | default "" }}{{ end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- $current := .Values.worker.namespace.name | default "" }}
+{{- if not $current }}
+{{- if $deployed }}
+{{- $current = $deployed }}
+{{- else if and .Release.IsInstall (lookup "v1" "ServiceAccount" $release "default") }}
+{{- $current = printf "%s-workers" $release | trunc 63 | trimSuffix "-" }}
+{{- else }}
+{{- $current = $release }}
+{{- end }}
+{{- end }}
+{{- if not (regexMatch "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$" $current) }}
+{{- fail (printf "worker.namespace.name must be a namespace name (got %q)" $current) }}
+{{- end }}
+{{- $held := "" }}
+{{- if and $deployedPrevious (ne $deployedPrevious $current) }}
+{{- $held = include "ap.holdsWorkers" (dict "root" . "namespace" $deployedPrevious) }}
+{{- end }}
+{{- $previous := "" }}
+{{- if and $deployed (ne $deployed $current) }}
+{{- if $held }}
+{{- fail (printf "worker.namespace.name: workers are still moving out of %s into %s; a move to %s waits until none is left there (the Kubernetes upgrade page of the docs site)" $deployedPrevious $deployed $current) }}
+{{- end }}
+{{- $previous = $deployed }}
+{{- else if $held }}
+{{- $previous = $deployedPrevious }}
+{{- end }}
+{{- dict "current" $current "previous" $previous | toJson }}
+{{- end -}}
+
+{{/* A peer's namespaceSelector for .to, seen from .from; none within one namespace. */}}
+{{- define "ap.namespaceSelector" -}}
+{{- if ne .from .to -}}
+namespaceSelector:
+  matchLabels:
+    kubernetes.io/metadata.name: {{ .to }}
+{{- end -}}
+{{- end -}}
+
+{{/* NetworkPolicy peers for the worker Pods, in each worker namespace (ap.workerNamespaces). */}}
+{{- define "ap.workerPeers" -}}
+{{- range $namespace := compact (list $.workers.current $.workers.previous) }}
+- podSelector:
+    matchLabels:
+      app.kubernetes.io/part-of: werft
+      app.kubernetes.io/component: worker
+      werft.installation: {{ $.installation | quote }}
+  {{- with include "ap.namespaceSelector" (dict "from" $.release "to" $namespace) }}{{ . | nindent 2 }}{{ end }}
+{{- end }}
+{{- end -}}
+
+{{/* Non-empty while .namespace holds a worker Pod or a workspace PVC of this installation. */}}
+{{- define "ap.holdsWorkers" -}}
+{{- $installation := include "ap.installationId" .root }}
+{{- $namespace := .namespace }}
+{{- range $kind := list "Pod" "PersistentVolumeClaim" }}
+{{- $component := ternary "worker" "workspace" (eq $kind "Pod") }}
+{{- range (lookup "v1" $kind $namespace "").items }}
+{{- $labels := .metadata.labels | default dict }}
+{{- if and (eq (get $labels "app.kubernetes.io/part-of") "werft") (eq (get $labels "app.kubernetes.io/component") $component) (eq (get $labels "werft.installation") $installation) }}held{{ end }}
+{{- end }}
+{{- end }}
+{{- end -}}
+
 {{- define "ap.podSecurityContext" -}}
 runAsNonRoot: true
 runAsUser: 1000
