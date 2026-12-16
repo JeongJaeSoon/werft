@@ -462,36 +462,17 @@ describe("private_channel sessions on the reads", () => {
       createdByUserId: requester,
       parentConversationId: privateChannel,
     });
+    // Private, then widened by a release before private sessions stayed
+    // private; such a row is kept as it is.
     await db.insert(sessionShares).values({
       sessionId: widened,
       ownerId: ws,
       workspaceId: ws,
-      scope: "private",
-      revision: 1,
+      scope: "workspace",
+      updatedBy: requester,
+      revision: 2,
     });
     const shares = createPostgresSessionShareStore(db);
-    const outcome = await shares.set({
-      principal: callerFor(
-        {
-          kind: "user",
-          id: requester,
-          workspace_id: ws,
-          role: "member",
-          scopes: [...scopesForRole("member")],
-        },
-        { kind: "web" },
-        randomUUID(),
-      ),
-      ownerId: ws,
-      workspaceId: ws,
-      sessionId: widened,
-      scope: "workspace",
-      userIds: [],
-      teamIds: [],
-      updatedBy: requester,
-      receiptId: randomUUID(),
-    });
-    expect(outcome.outcome).toBe("changed");
     const sees = (userId: string, privateChannels: string[]) =>
       shares.visibleTo(ws, widened, {
         userId,

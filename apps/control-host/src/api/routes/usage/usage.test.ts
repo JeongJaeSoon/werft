@@ -128,7 +128,9 @@ test("answers 400 for a summary query it cannot read", async () => {
     "scope=me&since=2026-10-02&until=2026-10-01",
     "scope=agent&since=2026-10-01",
     `scope=agent&agent_id=${crypto.randomUUID()}&since=2026-10-01&group_by=user`,
-    `scope=me&agent_id=${crypto.randomUUID()}&since=2026-10-01`,
+    // scope=me takes agent_id and team_id as a narrowing, ids alone.
+    "scope=me&agent_id=not-a-uuid&since=2026-10-01",
+    "scope=me&team_id=not-a-uuid&since=2026-10-01",
   ]) {
     const response = await app.request(`/v1/usage/summary?${query}`, {
       headers,
@@ -147,7 +149,8 @@ test("answers 400 for an outcomes query it cannot read, and 404 for an agent the
     "scope=agent&since=2026-10-01",
     `scope=agent&agent_id=${crypto.randomUUID()}&since=2026-10-01&group_by=agent`,
     "scope=me&since=2026-10-01&group_by=user",
-    `scope=me&agent_id=${crypto.randomUUID()}&since=2026-10-01`,
+    "scope=me&agent_id=not-a-uuid&since=2026-10-01",
+    "scope=me&team_id=not-a-uuid&since=2026-10-01",
   ]) {
     const response = await app.request(`/v1/usage/outcomes?${query}`, {
       headers,
@@ -233,6 +236,8 @@ test("answers 400 for a series query it cannot read", async () => {
     "scope=me&since=2025-10-01&until=2026-10-03",
     // 32 days of hours: past the longest hour series.
     "scope=me&since=2026-10-01&until=2026-11-02&bucket=hour",
+    "scope=me&since=2026-10-01&team_id=not-a-uuid",
+    "scope=me&since=2026-10-01&agent_id=not-a-uuid",
   ]) {
     const response = await app.request(`/v1/usage/series?${query}`, {
       headers,
@@ -265,6 +270,8 @@ test("answers 400 for a breakdown query it cannot read", async () => {
     "scope=me&since=2026-10-01&by=team",
     "scope=me&since=2026-10-02&until=2026-10-01&by=model",
     "scope=me&since=2025-10-01&until=2026-10-03&by=agent",
+    "scope=me&since=2026-10-01&by=agent&team_id=not-a-uuid",
+    "scope=me&since=2026-10-01&by=agent&agent_id=not-a-uuid",
   ]) {
     const response = await app.request(`/v1/usage/breakdown?${query}`, {
       headers,
@@ -281,6 +288,7 @@ test("answers 400 for a people query it cannot read, and 404 for an agent it doe
     "",
     "since=2026-10-02&until=2026-10-01",
     "since=2026-10-01&agent_id=not-a-uuid",
+    "since=2026-10-01&team_id=not-a-uuid",
     "since=2025-10-01&until=2026-10-03",
   ]) {
     const response = await app.request(`/v1/usage/people?${query}`, {

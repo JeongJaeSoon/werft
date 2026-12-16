@@ -45,6 +45,7 @@ import type {
   UsageAchievementCountsRecord,
   UsageBreakdownFiguresRecord,
   UsageConversationCostRecord,
+  UsageNarrow,
   UsageOutcomeFiguresRecord,
   UsagePeopleRecord,
   UsageReader,
@@ -113,6 +114,35 @@ function breakdownRowCost(figures: UsageBreakdownFiguresRecord): string | null {
   return figures.unknownPrice.callCount > 0 && Number(figures.costUsd) === 0
     ? null
     : figures.costUsd;
+}
+
+/**
+ * The query's `team_id` and `agent_id` as a narrowing of the caller's
+ * workspace. It keeps only a part of what the scope already reads, so it
+ * asks for no standing of its own. With scope=agent `agent_id` is the scope.
+ */
+function narrowOf(
+  actor: Caller,
+  query: {
+    scope?: string;
+    team_id?: string | undefined;
+    agent_id?: string | undefined;
+  },
+): UsageNarrow | undefined {
+  const agentId = query.scope === "agent" ? undefined : query.agent_id;
+  if (query.team_id === undefined && agentId === undefined) return undefined;
+  return {
+    ownerId: actor.ownerId,
+    ...(query.team_id === undefined ? {} : { teamId: query.team_id }),
+    ...(agentId === undefined ? {} : { agentId }),
+  };
+}
+
+function narrowed<F extends UsageTotalsFilter>(
+  filter: F,
+  narrow: UsageNarrow | undefined,
+): F {
+  return narrow === undefined ? filter : { ...filter, narrow };
 }
 
 const DAY_MS = 86_400_000;
@@ -246,11 +276,15 @@ export function createUsageService(deps: {
           run_time: "turn_wall_clock" as const,
         },
       });
+      const narrow = narrowOf(actor, query);
       if (query.scope === "agent") {
-        const filter = await agentFilter(actor, query.agent_id);
+        const filter = narrowed(
+          await agentFilter(actor, query.agent_id),
+          narrow,
+        );
         return totals(filter, await reader.usageSummary(filter, period));
       }
-      const filter = await filterFor(actor, query.scope);
+      const filter = narrowed(await filterFor(actor, query.scope), narrow);
       const grouped =
         query.group_by === undefined
           ? null
@@ -283,10 +317,12 @@ export function createUsageService(deps: {
       actor: Caller,
       query: UsageOutcomesQuery,
     ): Promise<UsageOutcomesResponse> {
-      const filter =
+      const filter = narrowed(
         query.scope === "agent"
           ? await agentFilter(actor, query.agent_id)
-          : await filterFor(actor, query.scope);
+          : await filterFor(actor, query.scope),
+        narrowOf(actor, query),
+      );
       const outcomes = await reader.usageOutcomes(filter, {
         since: query.since,
         ...(query.until === undefined ? {} : { until: query.until }),
@@ -449,7 +485,10 @@ export function createUsageService(deps: {
       actor: Caller,
       query: UsageSeriesQuery,
     ): Promise<UsageSeriesResponse> {
-      const filter = await filterFor(actor, query.scope);
+      const filter = narrowed(
+        await filterFor(actor, query.scope),
+        narrowOf(actor, query),
+      );
       const unit = seriesUnit(query);
       const series = await reader.usageSeries(
         filter,
@@ -493,7 +532,10 @@ export function createUsageService(deps: {
       actor: Caller,
       query: UsageBreakdownQuery,
     ): Promise<UsageBreakdownResponse> {
-      const filter = await filterFor(actor, query.scope);
+      const filter = narrowed(
+        await filterFor(actor, query.scope),
+        narrowOf(actor, query),
+      );
       const breakdown = await reader.usageBreakdown(
         filter,
         {
@@ -542,10 +584,7 @@ export function createUsageService(deps: {
         });
       }
       const read = await reader.usagePeople(
-        {
-          ownerId: actor.ownerId,
-          ...(agentId === undefined ? {} : { agentId }),
-        },
+        narrowOf(actor, query) ?? { ownerId: actor.ownerId },
         {
           since: query.since,
           ...(query.until === undefined ? {} : { until: query.until }),

@@ -59,6 +59,7 @@ export type TurnEventMessageKey =
   | "session.event.cutTurnGaveUp"
   | "session.event.modelMigrated"
   | "session.event.agentReleaseChanged"
+  | "session.event.agentReleaseChangedModel"
   | "session.event.workerImageReplaced"
   | "session.event.checkpointRestoreFallback"
   | "session.event.workspacePathsNotRestored"
@@ -368,7 +369,8 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
         ],
       };
     }
-    // The release ids it carries name nothing to a reader.
+    // The release ids it carries name nothing to a reader; the models do,
+    // and an event from before they were recorded has none.
     if (
       data.subtype === "agent_release_changed" &&
       typeof data.from === "string" &&
@@ -376,7 +378,15 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
     ) {
       return {
         label,
-        summary: [message("session.event.agentReleaseChanged")],
+        summary: [
+          typeof data.from_model === "string" &&
+          typeof data.to_model === "string"
+            ? message("session.event.agentReleaseChangedModel", {
+                from: clip(data.from_model),
+                to: clip(data.to_model),
+              })
+            : message("session.event.agentReleaseChanged"),
+        ],
       };
     }
     if (

@@ -3123,6 +3123,13 @@
       "when": 1797444057148,
       "tag": "0540_conversation_repository_read_tallies",
       "breakpoints": true
+    },
+    {
+      "idx": 541,
+      "version": "7",
+      "when": 1797449737061,
+      "tag": "0541_new_session_share_scope",
+      "breakpoints": true
     }
   ]
 }

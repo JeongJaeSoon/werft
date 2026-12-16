@@ -76,6 +76,7 @@ import {
   recentAchievement,
 } from "./recent-achievements.ts";
 import { seriesBuckets } from "./series-buckets.ts";
+import { callNarrowed, startedBy, talkedBy } from "./usage-filter.ts";
 
 // An open period ends at the read, and never before it starts.
 const untilOf = (period: { since: Date; until?: Date }) =>
@@ -113,41 +114,6 @@ const ran = and(
     ),
   ),
 );
-
-function startedBy(filter: UsageTotalsFilter): SQL | undefined {
-  switch (filter.kind) {
-    case "installation":
-      return undefined;
-    case "user":
-      return and(
-        eq(sessions.ownerId, filter.ownerId),
-        eq(sessions.createdByUserId, filter.userId),
-      );
-    case "api_key":
-      return and(
-        eq(sessions.ownerId, filter.ownerId),
-        eq(sessions.createdByApiKeyId, filter.apiKeyId),
-      );
-    case "agent":
-      return and(
-        eq(sessions.ownerId, filter.ownerId),
-        sql`EXISTS (SELECT 1 FROM ${agentReleases} WHERE ${agentReleases.id} = ${sessions.agentReleaseId} AND ${agentReleases.agentId} = ${filter.agentId})`,
-      );
-  }
-}
-
-// The conversation calls a read counts beside its sessions: by the person
-// they were asked for. A call keeps no API key, so a key's own read has none.
-function talkedBy(filter: UsageSummaryFilter): SQL {
-  switch (filter.kind) {
-    case "installation":
-      return sql`TRUE`;
-    case "user":
-      return sql`${conversationCalls.workspaceId} = ${filter.ownerId} AND ${conversationCalls.requesterUserId} = ${filter.userId}`;
-    case "api_key":
-      return sql`FALSE`;
-  }
-}
 
 // The provider calls of one session, or of the sessions created in a period.
 function callsOf(
@@ -1413,9 +1379,8 @@ export function createPostgresUsageReader(db: Database): UsageReader {
           WHERE ${conversationCalls.createdAt} >= ${since}
             AND ${conversationCalls.createdAt} < ${until}
             AND ${conversationCalls.state} <> 'released'
-            AND ${conversationCalls.workspaceId} = ${reach.ownerId}
+            AND ${callNarrowed(reach)}
             AND ${rootKindIn(INITIATOR_ROOT_KINDS.person)}
-            ${reach.agentId === undefined ? sql`` : sql`AND ${conversationCalls.agentId} = ${reach.agentId}`}
           GROUP BY GROUPING SETS
             ((${conversationCalls.requesterUserId}, ${users.displayName}), ())
           ORDER BY total DESC, sum(${talkCost}) DESC NULLS LAST,

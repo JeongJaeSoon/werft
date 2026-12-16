@@ -7,7 +7,11 @@ import {
   type PoolTimeouts,
   watchIdleErrors,
 } from "@werft-ai/db/pool";
-import type { StructuredLogger } from "@werft-ai/observability";
+import {
+  type StructuredLogger,
+  type Tracer,
+  traceQueries,
+} from "@werft-ai/observability";
 import { Pool } from "pg";
 
 export { HEARTBEAT_CONNECTIONS };
@@ -22,14 +26,17 @@ export const API_POOL_TIMEOUTS: PoolTimeouts = {
   queryMs: 20_000,
 };
 
+/** With `tracer`, each statement run under a request span draws a span. */
 export function createApiPool(
   connectionString: string,
   logger: StructuredLogger,
   timeouts: PoolTimeouts = API_POOL_TIMEOUTS,
+  tracer?: Tracer,
 ): Pool {
-  return createEnforcedPool(connectionString, logger, "api", timeouts, {
+  const pool = createEnforcedPool(connectionString, logger, "api", timeouts, {
     max: DEFAULT_POOL_MAX - HEARTBEAT_CONNECTIONS,
   });
+  return tracer === undefined ? pool : traceQueries(pool, tracer);
 }
 
 // Heartbeats on connections of their own, so a beat never queues behind

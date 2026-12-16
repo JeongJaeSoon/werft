@@ -320,14 +320,19 @@ function checkScope(
         path: ["group_by"],
       });
     }
-  } else if (query.agent_id !== undefined) {
-    ctx.addIssue({
-      code: "custom",
-      message: "agent_id goes only with scope=agent",
-      path: ["agent_id"],
-    });
   }
 }
+
+/**
+ * Narrows a read to the caller's workspace's agents: one agent, the agents a
+ * team manages now, or both at once. An id the workspace does not have reads
+ * nothing.
+ */
+const usageNarrowQuerySchema = z.object({
+  // teamIdSchema's own shape; importing it pulls the agents schemas along.
+  team_id: z.uuid().optional(),
+  agent_id: agentIdSchema.optional(),
+});
 
 export const USAGE_SUMMARY_GROUP_BY_VALUES = ["agent", "user"] as const;
 
@@ -341,12 +346,13 @@ export const USAGE_SUMMARY_TOTALS_SCOPE_VALUES = [
  * GET /v1/usage/summary. `installation` sums every owner's sessions and is
  * the installation owner's alone; `me` sums the sessions the caller started;
  * `agent` sums the workspace's sessions started from any release of
- * `agent_id`, for the workspace's admins and that agent's admins.
+ * `agent_id`, for the workspace's admins and that agent's admins. With the
+ * other scopes `agent_id` and `team_id` narrow the sessions.
  */
 export const usageSummaryQuerySchema = usagePeriodQuerySchema
+  .extend(usageNarrowQuerySchema.shape)
   .extend({
     scope: z.enum(USAGE_SUMMARY_TOTALS_SCOPE_VALUES),
-    agent_id: agentIdSchema.optional(),
     group_by: z.enum(USAGE_SUMMARY_GROUP_BY_VALUES).optional(),
   })
   .superRefine((query, ctx) => {
@@ -359,9 +365,9 @@ export const usageSummaryQuerySchema = usagePeriodQuerySchema
  * the pull requests those sessions opened. `group_by` takes `agent` only.
  */
 export const usageOutcomesQuerySchema = usagePeriodQuerySchema
+  .extend(usageNarrowQuerySchema.shape)
   .extend({
     scope: z.enum(USAGE_SUMMARY_TOTALS_SCOPE_VALUES),
-    agent_id: agentIdSchema.optional(),
     group_by: z.enum(["agent"]).optional(),
   })
   .superRefine((query, ctx) => {
@@ -398,10 +404,12 @@ export const USAGE_SERIES_HOUR_MAX_DAYS = 31;
 
 /**
  * GET /v1/usage/series: the summary's sessions, one bucket per UTC hour, day
- * or week. `auto` picks by the period: hour up to a day, day up to 31 days,
- * week past that.
+ * or week; `auto` picks by the period: hour up to a day, day up to 31 days,
+ * week past that. `agent_id` and `team_id` narrow the sessions and the
+ * conversation calls.
  */
 export const usageSeriesQuerySchema = usagePeriodQuerySchema
+  .extend(usageNarrowQuerySchema.shape)
   .extend({
     bucket: z.enum([...USAGE_SERIES_UNIT_VALUES, "auto"]).default("day"),
   })
@@ -422,18 +430,23 @@ export const usageSeriesQuerySchema = usagePeriodQuerySchema
 
 export const USAGE_BREAKDOWN_BY_VALUES = ["model", "agent"] as const;
 
-/** GET /v1/usage/breakdown: the summary's sessions grouped by model or agent. */
+/**
+ * GET /v1/usage/breakdown: the summary's sessions grouped by model or agent;
+ * `agent_id` and `team_id` narrow them and the conversation calls.
+ */
 export const usageBreakdownQuerySchema = usagePeriodQuerySchema
+  .extend(usageNarrowQuerySchema.shape)
   .extend({ by: z.enum(USAGE_BREAKDOWN_BY_VALUES) })
   .superRefine(checkBoundedPeriod);
 
 /**
  * GET /v1/usage/people: the period, and `agent_id` for one agent's share;
- * without it, the whole workspace.
+ * without it, the whole workspace. `team_id` keeps the calls of the agents
+ * the team manages.
  */
 export const usagePeopleQuerySchema = usagePeriodQuerySchema
   .omit({ scope: true })
-  .extend({ agent_id: agentIdSchema.optional() })
+  .extend(usageNarrowQuerySchema.shape)
   .superRefine(checkBoundedPeriod);
 
 const usagePeopleFiguresSchema = z
