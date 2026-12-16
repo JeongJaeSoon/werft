@@ -31,7 +31,7 @@ import {
   TEST_MODEL,
   TEST_RUNTIME_VERSION,
 } from "@werft-ai/db/testing/spec-pins";
-import { createLogger, traceQueries } from "@werft-ai/observability";
+import { createLogger } from "@werft-ai/observability";
 import { createOtelTracer } from "@werft-ai/observability/otel";
 import {
   type AuthorizationPolicy,
@@ -51,7 +51,7 @@ import {
   workspaceRelease,
 } from "../testing/releases.ts";
 import { createApiApp, isStorageUnavailable } from "./app.ts";
-import { createApiPool, createProbePool } from "./pool.ts";
+import { API_POOL_TIMEOUTS, createApiPool, createProbePool } from "./pool.ts";
 import { createReadinessProbe } from "./readiness.ts";
 import { registerReceiptRoutes } from "./routes/sessions/receipts.ts";
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
@@ -531,8 +531,10 @@ integration("sessions API on PostgreSQL", () => {
         shutdown: async () => {},
       },
     });
-    const apiPool = traceQueries(
-      createApiPool(databaseUrl ?? "", createLogger()),
+    const apiPool = createApiPool(
+      databaseUrl ?? "",
+      createLogger(),
+      API_POOL_TIMEOUTS,
       tracer,
     );
     const apiDb = drizzle(apiPool, { schema });

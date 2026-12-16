@@ -127,7 +127,6 @@ import {
   parseTracingSettings,
   sanitizeText,
   type Tracer,
-  traceQueries,
 } from "@werft-ai/observability";
 import {
   type AuthorizationPolicy,
@@ -377,7 +376,7 @@ import {
   packagesMinReleaseAgeDaysOf,
 } from "./packages-config.ts";
 import { PasswordChecks } from "./password-checks.ts";
-import { createApiPool, createProbePool } from "./pool.ts";
+import { API_POOL_TIMEOUTS, createApiPool, createProbePool } from "./pool.ts";
 import { createProviderAdmin } from "./provider-admin.ts";
 import { createProviderLogin } from "./provider-login.ts";
 import { githubWebhookGateOf, slackEventsGateOf } from "./rate-limit.ts";
@@ -584,7 +583,7 @@ if (checkpointStorage !== "disabled") {
   );
 }
 
-const pool = traceQueries(createApiPool(databaseUrl, logger), tracer);
+const pool = createApiPool(databaseUrl, logger, API_POOL_TIMEOUTS, tracer);
 // Before anything below reads it: the passes that run once per start leave
 // what they could not read to the next start.
 await startupWait(
