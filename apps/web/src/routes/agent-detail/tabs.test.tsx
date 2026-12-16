@@ -865,9 +865,7 @@ describe("에이전트 상세 탭", () => {
     expect(
       within(section).queryByRole("button", { name: "변경 이력 탭으로" }),
     ).toBeNull();
-    expect(section.textContent).not.toContain(
-      "지금 설정이 최신 버전입니다",
-    );
+    expect(section.textContent).not.toContain("지금 설정이 최신 버전입니다");
     const user = await setupUser();
     await user.click(screen.getByRole("tab", { name: "상세 설정" }));
     const summary = await screen.findByRole("region", {

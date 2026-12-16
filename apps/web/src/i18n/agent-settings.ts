@@ -313,8 +313,7 @@ export const agentSettingsJa: Record<keyof typeof agentSettingsKo, string> = {
   "agent.draft.discard": "破棄",
   "agent.draft.done": "適用しました。",
   "agent.card.summaryTitle": "エージェントカード",
-  "agent.card.subActive":
-    "現在の設定のバージョンです。読み取り専用。",
+  "agent.card.subActive": "現在の設定のバージョンです。読み取り専用。",
   "agent.card.subDraft":
     "まだリリースしていない最新バージョンです。読み取り専用。",
   "agent.card.subReleased":
