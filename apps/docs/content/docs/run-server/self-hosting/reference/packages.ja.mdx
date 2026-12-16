@@ -58,6 +58,26 @@ helm show chart "$(jq -r .chart.ref "$TAG/release-manifest.json")" --version "$(
 
 設置する運用者は、この manifest から[単一サーバー設置](/run-server/self-hosting/single-server)に指定するイメージ行を取得します。
 
+<a id="이미지-출처-확인" />
+## イメージの出所を確認する
+
+公開イメージには、そのイメージをビルドした Images workflow の run が署名した出所証明（SLSA build provenance）が付きます。index digest と各アーキテクチャの manifest digest がすべて対象です。アーキテクチャ別の manifest digest には、そのイメージのパッケージ一覧（SPDX SBOM）も付きます。署名には run の GitHub OIDC トークンで取得した Sigstore の短期証明書を使うため、別途配布する公開鍵はありません。証明は GitHub attestations にだけ保存し、registry には置かないため、イメージの digest とタグは変わりません。リリースは `main` がビルドした digest にタグを付けるだけなので、リリース digest の証明もその `main` run のものです。
+
+確認は任意で、設置手順では求めません。`gh` が必要です。下の digest には `release-manifest.json` の値を入れます。
+
+```bash
+IMAGE=ghcr.io/jeongjaesoon/werft-worker@sha256:<images.worker.digest>
+gh attestation verify "oci://$IMAGE" -R JeongJaeSoon/werft \
+  --signer-workflow JeongJaeSoon/werft/.github/workflows/images.yml   # provenance: built by this repository's Images workflow
+PLATFORM=ghcr.io/jeongjaesoon/werft-worker@sha256:<images.worker.platforms.amd64>
+gh attestation verify "oci://$PLATFORM" -R JeongJaeSoon/werft \
+  --signer-workflow JeongJaeSoon/werft/.github/workflows/images.yml \
+  --predicate-type https://spdx.dev/Document/v2.3 \
+  --format json --jq '.[0].verificationResult.statement.predicate.packages | length'   # SBOM package count
+```
+
+証明は digest で探すため、自分の registry にコピーしたイメージも、その住所を `oci://` の後に入れて同じコマンドで確認できます。証明のない digest ではこのコマンドが失敗します。そうした digest は、このリポジトリの workflow がビルドした証拠がないものとして扱います。
+
 <a id="main-패키지와-릴리스" />
 ## main パッケージとリリース
 

@@ -1613,6 +1613,185 @@ esac
       }
     });
 
+    test("buildx writes no attestation into an image: each platform stays one manifest the index joins", () => {
+      const builds = Object.values(jobs)
+        .flatMap((job) => job.steps ?? [])
+        .filter((step) => step.uses?.startsWith("docker/build-push-action@"));
+      expect(builds.length).toBeGreaterThan(0);
+      for (const step of builds) {
+        expect(step.with?.provenance).toBe(false);
+        expect(step.with?.sbom).toBeUndefined();
+        expect(step.with?.attests).toBeUndefined();
+      }
+    });
+
+    const attestPin = /^actions\/attest@[0-9a-f]{40}$/;
+    const attests = (job: Job | undefined) =>
+      (job?.steps ?? []).filter((step) =>
+        step.uses?.startsWith("actions/attest"),
+      );
+    const at = (job: Job | undefined, name: string) =>
+      (job?.steps ?? []).findIndex((step) => step.name === name);
+
+    test("publish attests the SBOM and provenance of the digest it checked, keyless and off the registry", () => {
+      for (const name of ["publish", "publish-main"]) {
+        const job = jobs[name];
+        const [sbom, provenance, ...rest] = attests(job);
+        expect(rest).toEqual([]);
+        for (const step of [sbom, provenance]) {
+          expect(step?.uses).toMatch(attestPin);
+          expect(step?.with?.["subject-name"]).toBe(
+            expression("steps.meta.outputs.name"),
+          );
+          expect(step?.with?.["subject-digest"]).toBe(
+            expression("steps.push.outputs.digest"),
+          );
+          expect(step?.with?.["push-to-registry"]).toBe(false);
+        }
+        expect(sbom?.name).toBe("Attest the SBOM");
+        expect(sbom?.with?.["sbom-path"]).toBe(
+          `sbom/${expression("matrix.app")}-${expression("matrix.arch")}.spdx.json`,
+        );
+        expect(provenance?.name).toBe("Attest the build provenance");
+        expect(provenance?.with?.["sbom-path"]).toBeUndefined();
+        const generate = job?.steps[at(job, "SBOM of the pushed digest")];
+        expect(generate?.run).toBe(
+          '.github/scripts/image-sbom.sh "$' +
+            "{APP}-$" +
+            '{ARCH}" "$' +
+            "{NAME}@$" +
+            '{DIGEST}" sbom',
+        );
+        expect(generate?.env?.DIGEST).toBe(
+          expression("steps.push.outputs.digest"),
+        );
+        // Only a digest that passed every check gets attested.
+        const attestAt = at(job, "Attest the SBOM");
+        for (const check of [
+          "Smoke the pushed digest",
+          "Licenses and vulnerabilities of the pushed digest",
+          "Record staged digest",
+          "SBOM of the pushed digest",
+        ]) {
+          const checkAt = at(job, check);
+          expect([check, checkAt > -1 && checkAt < attestAt]).toEqual([
+            check,
+            true,
+          ]);
+        }
+        expect(at(job, "Attest the build provenance")).toBeGreaterThan(
+          attestAt,
+        );
+      }
+    });
+
+    test("index attests the provenance of the index digests it joined", () => {
+      for (const name of ["index", "index-main"]) {
+        const job = jobs[name];
+        const [provenance, ...rest] = attests(job);
+        expect(rest).toEqual([]);
+        expect(provenance?.uses).toMatch(attestPin);
+        expect(provenance?.with).toEqual({
+          "subject-checksums": "index-subjects.txt",
+          "push-to-registry": false,
+        });
+        const subjects = job?.steps[at(job, "Index digests to attest")];
+        expect(subjects?.run).toBe(
+          `jq -r '"\\(.digest | ltrimstr("sha256:"))  \\(.image)"' staged/*.json | tee index-subjects.txt`,
+        );
+        const joinAt = (job?.steps ?? []).findIndex((step) =>
+          step.run?.startsWith(".github/scripts/image-index.sh "),
+        );
+        expect(joinAt).toBeGreaterThan(-1);
+        expect(joinAt).toBeLessThan(at(job, "Index digests to attest"));
+        expect(at(job, "Index digests to attest")).toBeLessThan(
+          at(job, "Attest the build provenance of the indexes"),
+        );
+      }
+    });
+
+    test("the index subjects line gives actions/attest one hex digest and name per image", () => {
+      const subjects =
+        jobs.index?.steps[at(jobs.index, "Index digests to attest")];
+      const directory = mkdtempSync(join(tmpdir(), "index-subjects-"));
+      try {
+        mkdirSync(join(directory, "staged"));
+        const hex = createHash("sha256").update(directory).digest("hex");
+        for (const app of ["control-host", "worker"]) {
+          writeFileSync(
+            join(directory, `staged/${app}.json`),
+            JSON.stringify({
+              digest: `sha256:${hex}`,
+              image: `ghcr.io/x/werft-${app}`,
+            }),
+          );
+        }
+        const run = Bun.spawnSync(
+          ["bash", "-euo", "pipefail", "-c", subjects?.run ?? ""],
+          {
+            cwd: directory,
+          },
+        );
+        expect(run.exitCode).toBe(0);
+        expect(
+          readFileSync(join(directory, "index-subjects.txt"), "utf8"),
+        ).toBe(
+          `${hex}  ghcr.io/x/werft-control-host\n${hex}  ghcr.io/x/werft-worker\n`,
+        );
+      } finally {
+        rmSync(directory, { recursive: true, force: true });
+      }
+    });
+
+    /** Jobs that can mint an OIDC token, and whether a pull request runs them. */
+    const oidcHolders = (all: Record<string, Job>) =>
+      Object.entries(all)
+        .filter(([, job]) => job.permissions?.["id-token"] !== undefined)
+        .map(([name, job]) => ({
+          name,
+          idToken: job.permissions?.["id-token"],
+          attestations: job.permissions?.attestations,
+          pullRequest:
+            ["plan", "build", "supply-chain", "tag-conformance"].includes(
+              name,
+            ) ||
+            runs(name, { event: "pull_request", ref: "refs/pull/1/merge" }),
+        }));
+
+    test("only the attesting jobs can sign, and no pull request runs them", () => {
+      expect(
+        oidcHolders(jobs).sort((a, b) => a.name.localeCompare(b.name)),
+      ).toEqual(
+        ["index", "index-main", "publish", "publish-main"].map((name) => ({
+          name,
+          idToken: "write",
+          attestations: "write",
+          pullRequest: false,
+        })),
+      );
+      expect(Object.keys(permissions)).toEqual(["contents"]);
+      for (const [name, job] of Object.entries(jobs)) {
+        if (attests(job).length > 0) {
+          expect([name, job.permissions?.["id-token"]]).toEqual([
+            name,
+            "write",
+          ]);
+        }
+      }
+    });
+
+    test("the signing check catches a pull request job that could sign", () => {
+      const copy = structuredClone(jobs);
+      const build = copy.build as Job;
+      build.permissions = { ...build.permissions, "id-token": "write" };
+      expect(oidcHolders(copy).find((row) => row.name === "build")).toEqual({
+        name: "build",
+        idToken: "write",
+        attestations: undefined,
+        pullRequest: true,
+      });
+    });
+
     test("every later tag-path writer is reachable only through the approved publish", () => {
       const needsOf = (name: string): string[] => {
         const needs = jobs[name]?.needs;
@@ -2477,6 +2656,131 @@ fi
         }
       },
     );
+  });
+
+  describe("image-sbom.sh", () => {
+    const script = join(root, ".github/scripts/image-sbom.sh");
+    const pinned = /SYFT_SHA256=([0-9a-f]{64})\n/;
+
+    /**
+     * Runs a copy of the script whose x86_64 pin names a fake Syft archive.
+     * `bytes` is what the fake curl serves: the archive or anything else.
+     */
+    const runCopy = (bytes: "archive" | "wrong") => {
+      const directory = mkdtempSync(join(tmpdir(), "image-sbom-"));
+      for (const path of ["bin", "fixture"]) mkdirSync(join(directory, path));
+      writeFileSync(
+        join(directory, "fixture/syft"),
+        `#!/usr/bin/env bash
+printf '%s\\n' "$*" >"$FAKE/syft-args"
+printf '%s %s\\n' "$SYFT_FILE_METADATA_SELECTION" "$SYFT_RELATIONSHIPS_PACKAGE_FILE_OWNERSHIP" >"$FAKE/syft-settings"
+for arg in "$@"; do case "$arg" in spdx-json=*) out="\${arg#spdx-json=}" ;; esac; done
+printf '{"packages":[{},{}]}' >"$out"
+`,
+        { mode: 0o755 },
+      );
+      const archive = join(directory, "archive.tgz");
+      expect(
+        Bun.spawnSync([
+          "tar",
+          "-czf",
+          archive,
+          "-C",
+          join(directory, "fixture"),
+          "syft",
+        ]).exitCode,
+      ).toBe(0);
+      const pin = createHash("sha256")
+        .update(readFileSync(archive))
+        .digest("hex");
+      const source = readFileSync(script, "utf8");
+      expect(source).toMatch(pinned);
+      const copy = join(directory, "image-sbom.sh");
+      writeFileSync(copy, source.replace(pinned, `SYFT_SHA256=${pin}\n`));
+      writeFileSync(
+        join(directory, "bin/uname"),
+        "#!/usr/bin/env bash\necho x86_64\n",
+        {
+          mode: 0o755,
+        },
+      );
+      writeFileSync(
+        join(directory, "bin/curl"),
+        `#!/usr/bin/env bash
+printf '%s\\n' "$*" >>"$FAKE/calls"
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = -o ]; then out="$2"; shift 2; else shift; fi
+done
+if [ "$FAKE_BYTES" = archive ]; then cp "$FAKE/archive.tgz" "$out"; else printf 'wrong bytes' >"$out"; fi
+`,
+        { mode: 0o755 },
+      );
+      if (!Bun.which("sha256sum"))
+        writeFileSync(
+          join(directory, "bin/sha256sum"),
+          '#!/usr/bin/env bash\nexec shasum -a 256 "$@"\n',
+          { mode: 0o755 },
+        );
+      const run = Bun.spawnSync(
+        [
+          "bash",
+          copy,
+          "worker-amd64",
+          "ghcr.io/x/werft-worker@sha256:abc",
+          join(directory, "out"),
+        ],
+        {
+          env: {
+            ...process["env"],
+            PATH: `${join(directory, "bin")}:${process["env"].PATH ?? ""}`,
+            FAKE: directory,
+            FAKE_BYTES: bytes,
+          },
+        },
+      );
+      return { directory, run };
+    };
+
+    test("writes the image's package SBOM with the pinned Syft", () => {
+      const { directory, run } = runCopy("archive");
+      try {
+        expect(run.exitCode).toBe(0);
+        const out = join(directory, "out/worker-amd64.spdx.json");
+        expect(readFileSync(out, "utf8")).toBe('{"packages":[{},{}]}');
+        expect(readFileSync(join(directory, "syft-args"), "utf8")).toBe(
+          `scan docker:ghcr.io/x/werft-worker@sha256:abc -o spdx-json=${out}\n`,
+        );
+        // Without the files each package owns: the size an attestation takes.
+        expect(readFileSync(join(directory, "syft-settings"), "utf8")).toBe(
+          "none false\n",
+        );
+        expect(readFileSync(join(directory, "calls"), "utf8")).toContain(
+          "https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_amd64.tar.gz",
+        );
+      } finally {
+        rmSync(directory, { recursive: true, force: true });
+      }
+    });
+
+    test("an archive that fails its pin on both routes writes no SBOM", () => {
+      const { directory, run } = runCopy("wrong");
+      try {
+        expect(run.exitCode).not.toBe(0);
+        expect(existsSync(join(directory, "out"))).toBe(false);
+        expect(existsSync(join(directory, "syft-args"))).toBe(false);
+        expect(readFileSync(join(directory, "calls"), "utf8")).toContain(
+          "https://api.github.com/repos/anchore/syft/releases/assets/756262255",
+        );
+      } finally {
+        rmSync(directory, { recursive: true, force: true });
+      }
+    });
+
+    test("pins one Syft archive per runner architecture", () => {
+      const source = readFileSync(script, "utf8");
+      expect(source.match(/SYFT_SHA256=[0-9a-f]{64}\n/g)).toHaveLength(2);
+      expect(source.match(/SYFT_ASSET=\d+\n/g)).toHaveLength(2);
+    });
   });
 
   describe("image-sources.sh", () => {

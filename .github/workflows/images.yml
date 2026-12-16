@@ -404,8 +404,10 @@ jobs:
   # environment, where the repository adds required reviewers. Only `publish`
 # names it: `index`, `promote` and `chart-publish` need `publish` to succeed, so
 # the one approval gates all of them and a second prompt would only repeat it.
-# The environment holds no secrets or variables, and no job here reads an OIDC
-# claim, so dropping it from the later jobs loses nothing. The `-main` jobs
+# The environment holds no secrets or variables, and nothing here checks the
+# environment claim of an OIDC token (the attestations' Sigstore certificate
+# names the workflow, ref and commit), so dropping it from the later jobs
+# loses nothing. The `-main` jobs
   # write main-<12> on a push to main, reviewed by the merge itself, so no
   # environment. sha-<12> is not reused there: a build on another day has
   # another digest, and promote would refuse the tag.
@@ -417,9 +419,13 @@ jobs:
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 20
     environment: release
+    # id-token and attestations sign and store the attestations
+    # (see `Attest the SBOM`); no job a pull request runs holds them.
     permissions:
       contents: read
       packages: write
+      id-token: write
+      attestations: write
     strategy:
       fail-fast: false
       matrix: &publish-matrix
@@ -590,6 +596,33 @@ jobs:
               ref: $ref, releasedAt: $releasedAt, runtime: $runtime,
               version: $version}' \
             | tee "arch-staged/${APP}-${ARCH}.json"
+      # The SBOM and build provenance of the digest every check above passed,
+      # signed keyless: a short-lived Sigstore certificate for this job's OIDC
+      # token, no key kept anywhere. They live in GitHub's attestation store
+      # only; a copy in the registry would add a tag next to the image.
+      # `gh attestation verify` finds them by digest, in any registry the image
+      # is copied to. A release promotes main's digests without building, so
+      # the main run that built them is the one that attests.
+      - name: SBOM of the pushed digest
+        env:
+          APP: ${{ matrix.app }}
+          ARCH: ${{ matrix.arch }}
+          NAME: ${{ steps.meta.outputs.name }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: .github/scripts/image-sbom.sh "${APP}-${ARCH}" "${NAME}@${DIGEST}" sbom
+      - name: Attest the SBOM
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.meta.outputs.name }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          sbom-path: sbom/${{ matrix.app }}-${{ matrix.arch }}.spdx.json
+          push-to-registry: false
+      - name: Attest the build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.meta.outputs.name }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: false
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: arch-digest-${{ matrix.app }}-${{ matrix.arch }}
@@ -683,6 +716,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write
+      attestations: write
     steps: &index-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
@@ -704,6 +739,15 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Join each image's two digests
         run: .github/scripts/image-index.sh arch-staged unverified-sources staged
+      # The index digest is what installs pin; its two platforms were attested
+      # in the publish job (see there).
+      - name: Index digests to attest
+        run: jq -r '"\(.digest | ltrimstr("sha256:"))  \(.image)"' staged/*.json | tee index-subjects.txt
+      - name: Attest the build provenance of the indexes
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: index-subjects.txt
+          push-to-registry: false
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: staged-digests
@@ -793,6 +837,8 @@ jobs:
       contents: read
       packages: write
       actions: read
+      id-token: write
+      attestations: write
     strategy:
       fail-fast: false
       matrix: *publish-matrix
@@ -813,6 +859,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write
+      attestations: write
     steps: *index-steps
 
   # No job-level concurrency: main-<12> belongs to one commit and the workflow

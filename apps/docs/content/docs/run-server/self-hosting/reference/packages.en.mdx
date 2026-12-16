@@ -58,6 +58,26 @@ Values come from digests reread and verified from the registry by `promote`, and
 
 Installers obtain image lines for [single-server installation](/run-server/self-hosting/single-server) from this manifest.
 
+<a id="이미지-출처-확인" />
+## Verify where an image came from
+
+Published images carry build provenance (SLSA build provenance) signed by the Images workflow run that built them. Both the index digest and the manifest digest of each architecture are covered. Each per-architecture manifest digest also carries the image's package list (an SPDX SBOM). The signature uses a short-lived Sigstore certificate obtained with the run's GitHub OIDC token, so there is no public key to distribute. Attestations are stored only in GitHub attestations, not in the registry, so image digests and tags are unchanged. A release only adds tags to digests `main` built, so a release digest's attestations are those of that `main` run.
+
+Verification is optional; no installation step requires it. It needs `gh`. Put values from `release-manifest.json` in the digests below.
+
+```bash
+IMAGE=ghcr.io/jeongjaesoon/werft-worker@sha256:<images.worker.digest>
+gh attestation verify "oci://$IMAGE" -R JeongJaeSoon/werft \
+  --signer-workflow JeongJaeSoon/werft/.github/workflows/images.yml   # provenance: built by this repository's Images workflow
+PLATFORM=ghcr.io/jeongjaesoon/werft-worker@sha256:<images.worker.platforms.amd64>
+gh attestation verify "oci://$PLATFORM" -R JeongJaeSoon/werft \
+  --signer-workflow JeongJaeSoon/werft/.github/workflows/images.yml \
+  --predicate-type https://spdx.dev/Document/v2.3 \
+  --format json --jq '.[0].verificationResult.statement.predicate.packages | length'   # SBOM package count
+```
+
+Attestations are looked up by digest, so an image copied to your own registry is verified with the same command, with that address after `oci://`. The command fails for a digest without attestations; treat such a digest as having no evidence that this repository's workflow built it.
+
 <a id="main-패키지와-릴리스" />
 ## Main packages and releases
 
