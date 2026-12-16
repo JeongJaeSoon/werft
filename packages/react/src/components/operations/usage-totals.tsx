@@ -57,7 +57,7 @@ function Tile({
 }) {
   return (
     <Card variant="inset" className="min-w-0 gap-1 border-0">
-      <span className="truncate text-caption text-muted-foreground leading-4">
+      <span className="text-caption text-muted-foreground leading-4">
         {label}
       </span>
       <StatValue className="truncate text-title">{value}</StatValue>

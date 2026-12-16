@@ -666,16 +666,9 @@ export function OperationsUsageScreen() {
                 />
               </UsageCell>
             ))}
-            <UsageCell span={6}>
-              {table(
-                shown?.models,
-                models.refetch,
-                "model",
-                t("operations.byModel"),
-                t("operations.model"),
-              )}
-            </UsageCell>
-            <UsageCell span={6}>
+            {/* The agents' rows run long with their conversation lines; the
+                models' and the token mix stack beside them. */}
+            <UsageCell span={7} tall>
               {table(
                 shown?.agents,
                 agents.refetch,
@@ -685,11 +678,20 @@ export function OperationsUsageScreen() {
               )}
             </UsageCell>
             <UsageCell span={5}>
+              {table(
+                shown?.models,
+                models.refetch,
+                "model",
+                t("operations.byModel"),
+                t("operations.model"),
+              )}
+            </UsageCell>
+            <UsageCell span={5}>
               {shown?.models.error ? null : (
                 <UsageTokenMix totals={shown?.models.data?.totals} />
               )}
             </UsageCell>
-            <UsageCell span={7}>
+            <UsageCell span={6}>
               {shown?.agents.error ? null : (
                 <UsageInitiatorSplit
                   totals={agentTotals}
@@ -702,12 +704,7 @@ export function OperationsUsageScreen() {
                 />
               )}
             </UsageCell>
-            <UsageCell span={12}>
-              {shown?.agents.error || !shown?.people?.error
-                ? null
-                : failure(shown.people.error, people.refetch)}
-            </UsageCell>
-            <UsageCell span={12}>
+            <UsageCell span={6}>
               <UsageOutcomes
                 data={shown?.outcomes.error ? undefined : shown?.outcomes.data}
                 error={
@@ -719,6 +716,11 @@ export function OperationsUsageScreen() {
                   ) : undefined
                 }
               />
+            </UsageCell>
+            <UsageCell span={12}>
+              {shown?.agents.error || !shown?.people?.error
+                ? null
+                : failure(shown.people.error, people.refetch)}
             </UsageCell>
             <UsageCell span={12}>
               <UsageAdminZeroed

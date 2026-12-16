@@ -104,17 +104,26 @@ export function UsageGrid({
   );
 }
 
-/** A grid cell; one whose card renders nothing takes no row. */
+/**
+ * A grid cell; one whose card renders nothing takes no row. `tall` spans two
+ * rows, so two short cards stack beside one long one.
+ */
 export function UsageCell({
   span,
+  tall = false,
   children,
 }: {
   readonly span: keyof typeof SPAN;
+  readonly tall?: boolean | undefined;
   readonly children: ReactNode;
 }): JSX.Element {
   return (
     <div
-      className={cn("flex min-w-0 flex-col empty:hidden *:flex-1", SPAN[span])}
+      className={cn(
+        "flex min-w-0 flex-col empty:hidden *:flex-1",
+        SPAN[span],
+        tall && "@4xl/usage:row-span-2",
+      )}
     >
       {children}
     </div>
