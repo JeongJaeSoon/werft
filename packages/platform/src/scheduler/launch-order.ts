@@ -118,13 +118,18 @@ export type WaitingSession = {
  * first: short work, then a session back to carry on a turn that gave its
  * slot up, then other long work. A session that carries one on is that
  * whatever else it has queued, a person's turn ahead of the carried one
- * included. `planLaunches` picks by it and the line is read by it
- * (`readLineFacts`), so both go by this one answer.
+ * included. A session whose last launch gave its slot back for room stands
+ * behind all of them while `returnedForRoom`: its Pod just found no node,
+ * and it must not take back the slot it gave up for the line. `planLaunches`
+ * picks by it and the line is read by it (`readLineFacts`), so both go by
+ * this one answer.
  */
 export function lineOrderOf(session: {
   long: boolean;
   carriesYield?: boolean;
+  returnedForRoom?: boolean;
 }): number {
+  if (session.returnedForRoom === true) return 3;
   if (session.carriesYield === true) return 1;
   return session.long ? 2 : 0;
 }
@@ -202,9 +207,10 @@ const later = (a: Date, b: Date | null) => (b !== null && b > a ? b : a);
  * session in line longest. Every pick counts as one more run by its owner.
  * Each pick is among the sessions `lineOrderOf` puts first of those left:
  * short work while any waits, then the sessions back to carry a yielded
- * turn on, and other long work takes the seats they leave. The first
- * `entrusted` seats are picked among the short sessions that could have
- * asked for a yield while any waits.
+ * turn on, and other long work takes the seats they leave; a session that
+ * just gave its slot back for room takes only the seats all of them leave.
+ * The first `entrusted` seats are picked among the short sessions that
+ * could have asked for a yield while any waits.
  */
 export function planLaunches(input: {
   seats: number;

@@ -216,16 +216,19 @@ export function lineEntries(eligible: SQL, longWork?: LongWorkTimes): SQL {
 }
 
 /**
- * `lineOrderOf` of a line entry's `long_work` and `carries_yield`, written
- * out as its truth table: the sessions a read keeps are the ones
- * `planLaunches` picks first, by the same answer.
+ * `lineOrderOf` of a line entry's `long_work`, `carries_yield` and
+ * `returned_for_room` (null when it never launched), written out as its
+ * truth table: the sessions a read keeps are the ones `planLaunches` picks
+ * first, by the same answer.
  */
 const LINE_ORDER = sql.raw(
   `CASE ${[true, false]
     .flatMap((long) =>
-      [true, false].map(
-        (carriesYield) =>
-          `WHEN long_work = ${long} AND carries_yield = ${carriesYield} THEN ${lineOrderOf({ long, carriesYield })}`,
+      [true, false].flatMap((carriesYield) =>
+        [true, false].map(
+          (returnedForRoom) =>
+            `WHEN long_work = ${long} AND carries_yield = ${carriesYield} AND COALESCE(returned_for_room, false) = ${returnedForRoom} THEN ${lineOrderOf({ long, carriesYield, returnedForRoom })}`,
+        ),
       ),
     )
     .join(" ")} END`,
