@@ -736,7 +736,7 @@ integration("workspace MCP servers in the claim and the egress", () => {
         refused
           .map((record) => ({
             operation: "call_mcp",
-            status: "failed",
+            status: "failed" as const,
             error: { code: "CREDENTIAL_UNBOUND", message: record.message },
             result: record.result,
           }))
