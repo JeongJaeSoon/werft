@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { WorkerEvent } from "@werft-ai/contracts";
 import { queueOwnerKeySchema } from "@werft-ai/contracts/queue-keys";
+import { createLogger, MemoryLogSink } from "@werft-ai/observability";
 import {
   type EnsureExecutionResult,
   type ExecutionBackend,
@@ -791,11 +792,93 @@ function seatHandover(open: () => Promise<Opened>) {
     expect(await stopping()).toEqual([]);
     expect((await s.waits()).asked.map((a) => a.told)).toEqual([false]);
 
-    // A poll that comes late still tells it, and then it counts again.
+    // Told within the untold time, it counts however long ago it was asked.
+    await askedAgo(UNTOLD_S - 30);
     expect((await s.poll(worker)).stop_background).toBe(true);
+    await s.db
+      .update(workerLaunches)
+      .set({
+        handoverRequestedAt: s.ago(UNTOLD_S * 10),
+        handoverToldAt: s.ago(UNTOLD_S * 9),
+      })
+      .where(eq(workerLaunches.executionId, worker.executionId));
     expect(await stopping()).toEqual([worker.executionId]);
     // The handover's own slot is not among the stage's other slots coming.
     expect((await s.waits()).stopping).toBe(0);
+  }, 60_000);
+
+  test("a poll that comes after the untold time is told nothing and has the ask taken back: one worker stops for the one person, and this one may be asked again", async () => {
+    const s = await staged();
+    const older = await s.background(600);
+    const newer = await s.background(300);
+    await s.inLine(WEB, "user:newcomer", 60);
+    expect((await s.pass(2)).seatHandoversAsked).toEqual([older.ref]);
+    // No poll of it came for longer than the untold time: the next is asked.
+    await s.db
+      .update(workerLaunches)
+      .set({ handoverRequestedAt: s.ago(UNTOLD_S + 30) })
+      .where(eq(workerLaunches.executionId, older.executionId));
+    expect((await s.pass(2)).seatHandoversAsked).toEqual([newer.ref]);
+    expect((await s.poll(newer)).stop_background).toBe(true);
+
+    const late = await s.poll(older);
+
+    expect(late.input).toBeNull();
+    expect(late.stop_background).toBeUndefined();
+    expect(late.draining).toBeUndefined();
+    expect(await s.stateOf(older)).toMatchObject({
+      asked: false,
+      told: false,
+      held: true,
+      attempt: "running",
+      admission: "active",
+    });
+    // Nothing is left for the waiting poll to read, and no worker to ask.
+    expect(
+      await s.work.nextInputPending({ fence: older.fence, budget: BUDGET }),
+    ).toBe(false);
+    expect((await s.pass(2)).seatHandoversAsked).toEqual([]);
+    // Never told, it did not stay: it is listed as before, and may be asked.
+    const listed = await s.waits();
+    expect(listed.workers.map((w) => [w.executionId, w.stayed])).toEqual([
+      [older.executionId, false],
+    ]);
+    expect(await s.ask(older)).toBe("requested");
+    expect((await s.poll(older)).stop_background).toBe(true);
+  }, 60_000);
+
+  test("a worker told of a handover and on its way out still brings the person's slot: no second worker is asked, whoever stands before the person in line", async () => {
+    const s = await staged();
+    const older = await s.background(600);
+    const newer = await s.background(300);
+    // In line first, and nobody waits on it.
+    await s.inLine(KEY, "agent:key", 900);
+    const persons = await s.inLine(WEB, "user:newcomer", 60);
+    expect((await s.pass(2)).seatHandoversAsked).toEqual([older.ref]);
+    expect((await s.poll(older)).stop_background).toBe(true);
+    await s.stopsAndCaptures(older, ["npm"]);
+    // It goes as an idle worker does: it says so before its slot is back.
+    await s.gateway.heartbeat(older.token, {
+      ...older.scope,
+      attempt_state: "draining",
+    });
+    expect((await s.stateOf(older)).attempt).toBe("draining");
+
+    const listed = await s.waits();
+    const next = await s.pass(2);
+
+    // Still the person's slot, not one the line shares out in its order.
+    expect(listed.asked.map((a) => [a.executionId, a.told])).toEqual([
+      [older.executionId, true],
+    ]);
+    expect(listed.stopping).toBe(0);
+    expect(next.seatHandoversAsked).toEqual([]);
+    expect((await s.stateOf(newer)).asked).toBe(false);
+    // Its slot back, the person launches in it ahead of the key's session.
+    await s.gone(older);
+    await s.pass(2);
+    expect(s.backend.launched).toEqual([persons]);
+    expect((await s.stateOf(newer)).asked).toBe(false);
   }, 60_000);
 
   test("an ask with a turn open on its session is no slot on its way back", async () => {
@@ -1256,6 +1339,96 @@ integration("a seat handover on PostgreSQL", () => {
       }
       // The row free again, the next poll tells the worker.
       expect((await s.poll(worker)).stop_background).toBe(true);
+    } finally {
+      await opened.close();
+    }
+  }, 120_000);
+
+  test("a waiting poll that finds the launch row taken hands out nothing, reads again at each short wait, and tells the worker on the first one after the row is free", async () => {
+    const opened = await openPg();
+    try {
+      const s = stage(opened);
+      const worker = await s.background();
+      expect(await s.ask(worker)).toBe("requested");
+      // A gateway that listens for notifications, so a poll nothing is
+      // queued for would wait 5 s; its waits end only when the test says.
+      const naps: number[] = [];
+      let endNap = () => {};
+      const sink = new MemoryLogSink();
+      const waiting = testWorkerGateway(opened.db, CATALOG, {
+        work: createPostgresWorkerUnitOfWork(opened.db, {
+          logger: createLogger({ level: "debug", sinks: [sink] }),
+        }),
+        wakeup: {
+          listening: true,
+          wait: (_sessionId, signal) =>
+            new Promise<void>((resolve) => {
+              signal.addEventListener("abort", () => resolve(), {
+                once: true,
+              });
+            }),
+        },
+        options: {
+          sessionBudget: BUDGET,
+          leaseTtlMs: 60_000,
+          sleep: (ms) =>
+            new Promise<void>((resolve) => {
+              naps.push(ms);
+              endNap = resolve;
+            }),
+        },
+      });
+      const missed = () =>
+        sink.records
+          .filter((record) => record.message.startsWith("Seat handover not"))
+          .map((record) => record.fields?.missed);
+      // Another transaction holds the launch row, as the scheduler's does
+      // while it asks, takes back, or confirms the execution gone.
+      const holder = await opened.pool.connect();
+      try {
+        await holder.query("BEGIN");
+        await holder.query(
+          "SELECT 1 FROM worker_launches WHERE execution_id = $1 FOR UPDATE",
+          [worker.executionId],
+        );
+        let answered = false;
+        const polling = waiting
+          .nextInput(worker.principal, { ...worker.scope, wait_ms: 20_000 })
+          .then((answer) => {
+            answered = true;
+            return answer;
+          });
+        await until(async () => naps.length === 1, "the poll's first wait");
+        // Nothing handed out, nobody waiting on a row lock, and the wait is
+        // the short one.
+        expect(answered).toBe(false);
+        expect(naps).toEqual([250]);
+        expect(await rowLockWaiters(opened.pool)).toBe(0);
+        expect((await s.stateOf(worker)).told).toBe(false);
+
+        // Still held at the next wake: read again, and missed again.
+        endNap();
+        await until(async () => naps.length === 2, "the poll's second wait");
+        expect(answered).toBe(false);
+        expect(naps).toEqual([250, 250]);
+        expect(missed()).toEqual([1, 2]);
+
+        await holder.query("ROLLBACK");
+        endNap();
+        const answer = await polling;
+
+        // Told on the first wake after the row was free.
+        expect(answer.input).toBeNull();
+        expect(answer.stop_background).toBe(true);
+        expect(naps).toEqual([250, 250]);
+        expect(missed()).toEqual([1, 2]);
+        expect(await s.stateOf(worker)).toMatchObject({
+          asked: true,
+          told: true,
+        });
+      } finally {
+        holder.release();
+      }
     } finally {
       await opened.close();
     }

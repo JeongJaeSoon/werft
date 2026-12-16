@@ -332,9 +332,15 @@ export type BackgroundWaits = {
    * to say, from the facts read here.
    */
   workers: Array<ExecutionRef & BackgroundWorker>;
-  /** Handovers asked and not taken back, of workers not on their way out. */
+  /**
+   * Handovers asked and not taken back: of workers not on their way out,
+   * and of those told that are, whose slot comes back a waiting person's.
+   */
   asked: Array<ExecutionRef & AskedHandover>;
-  /** Slots on their way back as `IdleWorkers.stopping` counts them, handovers left out. */
+  /**
+   * Slots on their way back as `IdleWorkers.stopping` counts them, less the
+   * handovers in `asked`: the ones the line shares out in its own order.
+   */
   stopping: number;
 };
 

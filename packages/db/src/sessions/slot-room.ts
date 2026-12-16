@@ -9,6 +9,7 @@ import type {
   QueueOwnerKey,
   QueueSourceKey,
 } from "@werft-ai/contracts/queue-keys";
+import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type BackgroundWaits,
   type ExecutionRef,
@@ -45,6 +46,7 @@ import type { AttemptRow } from "./fence.ts";
 import { turnQueueRead } from "./queue-keys.ts";
 import { NOT_NOW_RETRY_MS } from "./timed-park.ts";
 import {
+  seatHandoverComing,
   seatHandoverTold,
   slotOnItsWayBack,
   workerLeaving,
@@ -161,6 +163,11 @@ export function seatHandoverStore(
         generation: row.generation,
         sessionId: parseSessionId(row.sessionId),
       });
+      // A worker told of the handover and on its way out brings a waiting
+      // person's slot, as one still stopping its work does
+      // (`seatsHandedOver`): it stays an ask, and is no slot the line shares.
+      const handing = (row: (typeof rows)[number]) =>
+        row.asked && row.told === true;
       return {
         workers: rows
           .filter((row) => row.background && !row.asked && !row.leaving)
@@ -171,13 +178,15 @@ export function seatHandoverStore(
             stayed: row.stayed === true,
           })),
         asked: rows
-          .filter((row) => row.asked && !row.leaving)
+          .filter((row) => row.asked && (!row.leaving || handing(row)))
           .map((row) => ({
             ...worker(row),
             told: row.told === true,
             askedForMs: ms(row.askedForSec),
           })),
-        stopping: rows.filter((row) => row.leaving && row.onItsWay).length,
+        stopping: rows.filter(
+          (row) => row.leaving && row.onItsWay && !handing(row),
+        ).length,
       };
     },
 
@@ -283,7 +292,9 @@ export async function seatsHandedOver(db: Database): Promise<number> {
 }
 
 /** What a next-input answer carries when its poll tells of a handover. */
-export const STOP_BACKGROUND = { stopBackground: true } as const;
+const STOP_BACKGROUND = { stopBackground: true } as const;
+/** And when its poll could not read the ask: the launch row was held. */
+const HANDOVER_UNREAD = { handoverUnread: true } as const;
 
 /** What the scheduler asked of the launch an attempt is bound to. */
 export async function launchAsks(
@@ -322,60 +333,79 @@ export function launchAskUnread(): SQL {
 
 /**
  * What a next-input poll does about the seat handover asked of its launch,
- * under the session lock its fence holds. `tell`: no turn of the session is
- * open or queued and the worker was not told yet, so this poll tells it and
- * the time is written. Otherwise the ask is over and is taken back: a turn
- * came first, and the session talks again; or the worker was told and polls
- * again, so it stayed (its capture failed, it stops for no one, or it
- * dropped the answer). `busy`: the launch row is another transaction's
- * right now, and this poll hands out nothing, the next one decides. The
- * launch row is locked without waiting: the scheduler locks it before the
- * session, so waiting for it under the session lock could never end.
+ * under the session lock its fence holds, as what its answer carries beside
+ * no input; null leaves the poll to hand out what it would. Told
+ * (`stopBackground`): no turn of the session is open or queued, the worker
+ * was not told yet and the ask still counts as its slot coming, so this
+ * poll tells it and the time is written. Otherwise the ask is over and is
+ * taken back: a turn came first, and the session talks again; the worker
+ * was told and polls again, so it stayed (its capture failed, it stops for
+ * no one, or it dropped the answer); or no poll came within
+ * `SEAT_RULES.handoverUntoldMs`, and the scheduler asked another worker for
+ * the person since. Unread (`handoverUnread`): the launch row is another
+ * transaction's right now, so this read hands out nothing and the poll
+ * reads again at its next wake. The launch row is locked without waiting:
+ * the scheduler locks it before the session, so waiting for it under the
+ * session lock could never end. Each read that found it held is logged at
+ * debug with how many did since the process started.
  */
-export async function seatHandoverAtPoll(
-  tx: Database,
-  attempt: Pick<
-    AttemptRow,
-    "executionId" | "executionGeneration" | "sessionId"
-  >,
-): Promise<"tell" | "busy" | "none"> {
-  const ofLaunch = and(
-    eq(workerLaunches.executionId, attempt.executionId),
-    eq(workerLaunches.generation, attempt.executionGeneration),
-  );
-  const [launch] = await tx
-    .select({
-      asked: sql<boolean>`${workerLaunches.handoverRequestedAt} IS NOT NULL`,
-      told: sql<boolean>`COALESCE(${seatHandoverTold()}, false)`,
-    })
-    .from(workerLaunches)
-    .where(ofLaunch)
-    .limit(1)
-    .for("update", { skipLocked: true });
-  if (launch === undefined) return "busy";
-  if (!launch.asked) return "none";
-  const [turn] = await tx
-    .select({ id: turns.id })
-    .from(turns)
-    .where(
-      and(
-        eq(turns.sessionId, attempt.sessionId),
-        inArray(turns.status, UNFINISHED_TURN_STATUSES),
-      ),
-    )
-    .limit(1);
-  if (launch.told || turn !== undefined) {
+export function seatHandoverPolls(logger?: Pick<StructuredLogger, "debug">) {
+  let missed = 0;
+  return async (
+    tx: Database,
+    attempt: Pick<
+      AttemptRow,
+      "executionId" | "executionGeneration" | "id" | "sessionId"
+    >,
+  ): Promise<typeof STOP_BACKGROUND | typeof HANDOVER_UNREAD | null> => {
+    const ofLaunch = and(
+      eq(workerLaunches.executionId, attempt.executionId),
+      eq(workerLaunches.generation, attempt.executionGeneration),
+    );
+    const [launch] = await tx
+      .select({
+        asked: sql<boolean>`${workerLaunches.handoverRequestedAt} IS NOT NULL`,
+        told: sql<boolean>`COALESCE(${seatHandoverTold()}, false)`,
+        coming: sql<boolean>`${seatHandoverComing()}`,
+      })
+      .from(workerLaunches)
+      .where(ofLaunch)
+      .limit(1)
+      .for("update", { skipLocked: true });
+    if (launch === undefined) {
+      missed += 1;
+      logger?.debug("Seat handover not read; its launch row is held", {
+        session_id: attempt.sessionId,
+        attempt_id: attempt.id,
+        execution_id: attempt.executionId,
+        missed,
+      });
+      return HANDOVER_UNREAD;
+    }
+    if (!launch.asked) return null;
+    const [turn] = await tx
+      .select({ id: turns.id })
+      .from(turns)
+      .where(
+        and(
+          eq(turns.sessionId, attempt.sessionId),
+          inArray(turns.status, UNFINISHED_TURN_STATUSES),
+        ),
+      )
+      .limit(1);
+    if (launch.told || !launch.coming || turn !== undefined) {
+      await tx
+        .update(workerLaunches)
+        .set({ handoverRequestedAt: null })
+        .where(ofLaunch);
+      return null;
+    }
     await tx
       .update(workerLaunches)
-      .set({ handoverRequestedAt: null })
+      .set({ handoverToldAt: DB_NOW })
       .where(ofLaunch);
-    return "none";
-  }
-  await tx
-    .update(workerLaunches)
-    .set({ handoverToldAt: DB_NOW })
-    .where(ofLaunch);
-  return "tell";
+    return STOP_BACKGROUND;
+  };
 }
 
 // An open request with a park time, of the session a launch row is joined

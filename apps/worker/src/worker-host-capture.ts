@@ -446,6 +446,7 @@ export class OwedCapture {
       return;
     }
     owed.failures += 1;
+    owed.refused = refusal.reason;
     if (mode !== "hold") {
       owed.mode = mode;
       return;
@@ -580,6 +581,7 @@ export class OwedCapture {
         (overMs !== null && overMs < config.idleBackgroundGraceMs) ||
         config.afterIdleGrace === "wait"
       ) {
+        if (overMs === null) this.handoverKept("not_stopped");
         if (!this.idleGraceLogged) {
           this.idleGraceLogged = true;
           this.deps.logger.info("worker.idle.background_grace", {
@@ -616,7 +618,27 @@ export class OwedCapture {
       metric: "idle_stop_blocked_total",
       value: 1,
     });
+    if (overMs === null) this.handoverKept("capture_failed", owed);
     return "uncovered";
+  }
+
+  /**
+   * Counts a seat handover this worker kept its slot through: it is set to
+   * stop its background work for no one, or the capture after the stop
+   * failed, for the reason the last capture gave when it gave one.
+   */
+  private handoverKept(
+    reason: "capture_failed" | "not_stopped",
+    owed?: OwedCheckpoint,
+  ): void {
+    this.deps.logger.info("worker.handover.kept", {
+      reason,
+      ...(owed === undefined
+        ? {}
+        : { turn_id: owed.turnId, capture_refused: owed.refused ?? null }),
+      metric: "seat_handover_kept_total",
+      value: 1,
+    });
   }
 
   /**

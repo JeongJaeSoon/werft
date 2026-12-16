@@ -268,12 +268,7 @@ import {
   streamClock,
 } from "./session-events.ts";
 import { sessionRepositoryOf } from "./session-repository.ts";
-import {
-  launchAsks,
-  launchAskUnread,
-  STOP_BACKGROUND,
-  seatHandoverAtPoll,
-} from "./slot-room.ts";
+import { launchAsks, launchAskUnread, seatHandoverPolls } from "./slot-room.ts";
 import { refuseWithoutSources } from "./source-participation.ts";
 import { RAN_TURN_STATUSES } from "./status-sets.ts";
 import { pauseForTokensIfDue } from "./token-pause.ts";
@@ -2137,6 +2132,7 @@ export function createPostgresWorkerUnitOfWork(
   const writeBeat = (options.beats ?? heartbeatLane(db, options)).beat;
   // First: it refuses the factory without its sources, before any statement.
   const confirmGone = confirmExecutionGone(db, sources, options);
+  const handoverAtPoll = seatHandoverPolls(options.logger);
   return {
     claimAtomic(input: ClaimInput): Promise<ClaimResult> {
       return db.transaction(async (tx) => {
@@ -2694,10 +2690,9 @@ export function createPostgresWorkerUnitOfWork(
         // out nothing, taken back for a turn. A worker already going goes.
         const handover =
           asks.handover && !draining && !modelGone && !overBudget
-            ? await seatHandoverAtPoll(tx, fenced.attempt)
-            : "none";
-        if (handover === "busy") return none;
-        if (handover === "tell") return { ...none, ...STOP_BACKGROUND };
+            ? await handoverAtPoll(tx, fenced.attempt)
+            : null;
+        if (handover !== null) return { ...none, ...handover };
         if (!head) return none;
         const { message, turn } = head;
 

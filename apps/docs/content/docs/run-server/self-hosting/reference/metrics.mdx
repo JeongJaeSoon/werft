@@ -49,7 +49,7 @@ scrape마다 DB를 읽어 값을 집계한다. scrape 간격을 짧게 잡을수
 | `werft_scheduler_pass_phase_seconds_total` | counter | `phase` | pass들이 단계마다 쓴 초. `reconcile`(실행 맞춤, 주인 없는 자원, 망), `make_room`(쉬는 worker 내림, park 당김, 자리 넘김 청, 양보 청), `fill`(띄우기), `workspaces`(volume 거두기) |
 | `werft_scheduler_last_pass_end_timestamp_seconds` | gauge | 없음 | 마지막 pass가 끝난 때. DB 시계의 Unix 초 |
 | `werft_sessions_waiting_for_capacity` | gauge | 없음 | worker Pod를 띄웠지만 들어갈 node가 없어 시작을 기다리는 세션 수. Kubernetes가 Pod를 `Unschedulable`로 둔 경우다. Docker에서는 daemon이 worker 망을 `EXECUTION_NETWORK_LIMIT`개 쥐고 있어 worker를 만들지 못한 세션도 센다 |
-| `werft_seat_handover_requested_total` | counter | 없음 | 자리가 모두 찼을 때, 기다리는 사람에게 자리를 넘기려고 배경 작업을 멈추라고 알린 쉬는 worker 수. launch마다 한 번 센다. 이 값에서 `werft_seat_handover_duration_seconds_count`를 빼면 알림을 받고도 자리를 지킨 worker(저장 실패, 또는 멈추지 않게 띄운 worker)와 아직 멈추는 중인 worker의 수다 |
+| `werft_seat_handover_requested_total` | counter | 없음 | 자리가 모두 찼을 때, 기다리는 사람에게 자리를 넘기려고 배경 작업을 멈추라고 알린 쉬는 worker 수. launch마다 한 번 센다. 이 값에서 `werft_seat_handover_duration_seconds_count`를 빼면 알림을 받고도 자리를 지킨 worker(저장 실패, 또는 멈추지 않게 띄운 worker)와 아직 멈추는 중인 worker의 수다. 자리를 지킨 worker는 저마다 로그에 `worker.handover.kept` 한 줄을 남긴다(`metric: seat_handover_kept_total`, `reason`은 `capture_failed`나 `not_stopped`, 저장이 거절된 까닭은 `capture_refused`) |
 | `werft_seat_handover_duration_seconds` | histogram | `le` | 위 worker 가운데 자리를 내놓은 것의, scheduler의 요청부터 자리가 돌아오기까지 걸린 시간. bucket 5, 15, 30, 60, 120, 300초 |
 | `werft_held_replies_unanswered` | gauge | 없음 | 작업의 판단을 기다리던 Slack 답글 가운데, M1이 끼어들기로 판단했는데 10분이 지나도 청하지 않은 턴도 세션 턴도 답하지 않은 글 수. 0이 아니면 slack 역할 로그의 `Slack reply M1 spoke to is left unanswered`를 본다. 링크가 먼저 닫혀 닫힌 스레드의 길로 간 글은 로그에 없고 이 값에만 있다 |
 | `werft_input_queue_oldest_age_seconds` | gauge | 없음 | worker가 아직 가져가지 않은 입력 중 가장 오래된 것의 나이. 비면 0 |
