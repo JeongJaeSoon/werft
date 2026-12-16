@@ -915,6 +915,20 @@ describe("InstallationLimits", () => {
     expect(queryAllByRole("meter")).toHaveLength(0);
   });
 
+  test("한도 표는 시안의 표 이름(data-slot)을 단다", () => {
+    const { getByRole } = withPlatform(
+      <InstallationLimits limits={LIMITS} timeZone="Asia/Seoul" />,
+    );
+    const table = getByRole("table", { name: "적용 중인 한도" });
+    expect(table.getAttribute("data-slot")).toBe("table");
+    const rows = table.querySelectorAll("[data-slot=table-row]").length;
+    expect(rows).toBeGreaterThan(0);
+    expect([
+      table.querySelectorAll("[data-slot=table-head]").length,
+      table.querySelectorAll("[data-slot=table-cell]").length,
+    ]).toEqual([4, rows * 4]);
+  });
+
   test("읽는 동안 meter 없이 한 번만 알린다", () => {
     const { queryAllByRole, getAllByRole } = withPlatform(
       <InstallationLimits limits={undefined} />,

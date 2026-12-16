@@ -15,6 +15,7 @@ import type { JSX, ReactNode } from "react";
 
 import type { TeamBudgetsMessages } from "./messages.ts";
 import { Value } from "./placeholders.tsx";
+import { TABLE_SLOT } from "./table-slots.ts";
 import { useOperationsMessages } from "./use-messages.ts";
 
 export type TeamBudget = ListTeamBudgetsResponse["items"][number];
@@ -22,14 +23,6 @@ export type TeamBudget = ListTeamBudgetsResponse["items"][number];
 const DAY_MS = 86_400_000;
 const PLACEHOLDER_ROWS = 2;
 const COLUMNS = 7;
-
-// The design's measuring tool finds a table by these names on both sides.
-const SLOT = {
-  table: "table",
-  head: "table-head",
-  row: "table-row",
-  cell: "table-cell",
-} as const;
 
 // GridTable's narrowAt={640}, where every column but the team's drops.
 const PHONE_LINE =
@@ -179,9 +172,9 @@ export function TeamBudgets({
       ) : (
         <Card flush>
           <GridTable
-            data-slot={SLOT.table}
+            data-slot={TABLE_SLOT.table}
             aria-label={messages.title}
-            columns="minmax(0,1.2fr) max-content max-content max-content minmax(8rem,1fr) max-content minmax(0,1.2fr)"
+            columns="minmax(0,1fr) max-content max-content max-content minmax(6rem,0.8fr) max-content minmax(0,1.6fr)"
             narrowAt={640}
             narrowColumns="minmax(0,1fr)"
             align={["start", "end", "end", "end", "start", "end", "start"]}
@@ -199,7 +192,7 @@ export function TeamBudgets({
               ].map((head, i) => (
                 <GridTableColumnHeader
                   key={head}
-                  data-slot={SLOT.head}
+                  data-slot={TABLE_SLOT.head}
                   hideNarrow={i > 0}
                 >
                   {head}
@@ -209,12 +202,12 @@ export function TeamBudgets({
             {budgets === undefined
               ? Array.from({ length: PLACEHOLDER_ROWS }, (_, i) => (
                   // biome-ignore lint/suspicious/noArrayIndexKey: placeholder rows have nothing else to key on.
-                  <GridTableRow key={i} data-slot={SLOT.row}>
+                  <GridTableRow key={i} data-slot={TABLE_SLOT.row}>
                     {Array.from({ length: COLUMNS }, (_, j) => (
                       <GridTableCell
                         // biome-ignore lint/suspicious/noArrayIndexKey: one cell per column.
                         key={j}
-                        data-slot={SLOT.cell}
+                        data-slot={TABLE_SLOT.cell}
                         hideNarrow={j > 0}
                       >
                         <Value loading width={j === 0 ? "6rem" : "3rem"}>
@@ -259,8 +252,11 @@ export function TeamBudgets({
                       ? `${messages.out} ${date}`
                       : outText;
                   return (
-                    <GridTableRow key={budget.team_id} data-slot={SLOT.row}>
-                      <GridTableCell data-slot={SLOT.cell}>
+                    <GridTableRow
+                      key={budget.team_id}
+                      data-slot={TABLE_SLOT.row}
+                    >
+                      <GridTableCell data-slot={TABLE_SLOT.cell}>
                         <div className="flex min-w-0 flex-col">
                           <span className="truncate" title={budget.name}>
                             {teamLink
@@ -282,22 +278,22 @@ export function TeamBudgets({
                           </span>
                         </div>
                       </GridTableCell>
-                      <GridTableCell data-slot={SLOT.cell} hideNarrow>
+                      <GridTableCell data-slot={TABLE_SLOT.cell} hideNarrow>
                         {figures.limit === null ? (
                           <Badge>{messages.noBudget}</Badge>
                         ) : (
                           amount(figures.limit)
                         )}
                       </GridTableCell>
-                      <GridTableCell data-slot={SLOT.cell} hideNarrow>
+                      <GridTableCell data-slot={TABLE_SLOT.cell} hideNarrow>
                         {amount(figures.spent)}
                       </GridTableCell>
-                      <GridTableCell data-slot={SLOT.cell} hideNarrow>
+                      <GridTableCell data-slot={TABLE_SLOT.cell} hideNarrow>
                         {figures.left === null
                           ? none
                           : amount(Math.max(0, figures.left))}
                       </GridTableCell>
-                      <GridTableCell data-slot={SLOT.cell} hideNarrow>
+                      <GridTableCell data-slot={TABLE_SLOT.cell} hideNarrow>
                         {figures.percent === null ? (
                           none
                         ) : (
@@ -315,10 +311,10 @@ export function TeamBudgets({
                           </>
                         )}
                       </GridTableCell>
-                      <GridTableCell data-slot={SLOT.cell} hideNarrow>
+                      <GridTableCell data-slot={TABLE_SLOT.cell} hideNarrow>
                         {amount(figures.pace)}
                       </GridTableCell>
-                      <GridTableCell data-slot={SLOT.cell} hideNarrow>
+                      <GridTableCell data-slot={TABLE_SLOT.cell} hideNarrow>
                         <span
                           className={cn("truncate", outTone)}
                           title={outText}

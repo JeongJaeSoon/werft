@@ -19,6 +19,7 @@ import type { JSX, ReactNode } from "react";
 
 import type { InstallationLimitsMessages } from "./messages.ts";
 import { Box, Value } from "./placeholders.tsx";
+import { TABLE_SLOT } from "./table-slots.ts";
 import { useOperationsMessages } from "./use-messages.ts";
 
 export interface InstallationLimitsProps {
@@ -293,6 +294,7 @@ export function InstallationLimits({
       >
         <Card flush>
           <GridTable
+            data-slot={TABLE_SLOT.table}
             aria-label={messages.limits}
             columns="minmax(0,1fr) max-content max-content minmax(0,1.6fr)"
             narrowAt={480}
@@ -300,31 +302,49 @@ export function InstallationLimits({
             align={["start", "end", "end", "start"]}
           >
             <GridTableHeader>
-              <GridTableColumnHeader>{messages.item}</GridTableColumnHeader>
-              <GridTableColumnHeader>{messages.current}</GridTableColumnHeader>
-              <GridTableColumnHeader>{messages.limit}</GridTableColumnHeader>
-              <GridTableColumnHeader hideNarrow>
+              <GridTableColumnHeader data-slot={TABLE_SLOT.head}>
+                {messages.item}
+              </GridTableColumnHeader>
+              <GridTableColumnHeader data-slot={TABLE_SLOT.head}>
+                {messages.current}
+              </GridTableColumnHeader>
+              <GridTableColumnHeader data-slot={TABLE_SLOT.head}>
+                {messages.limit}
+              </GridTableColumnHeader>
+              <GridTableColumnHeader data-slot={TABLE_SLOT.head} hideNarrow>
                 {messages.note}
               </GridTableColumnHeader>
             </GridTableHeader>
             {rows.map(([item, now, limit, note]) => (
-              <GridTableRow key={item}>
-                <GridTableCell>{item}</GridTableCell>
-                <GridTableCell className="tabular-nums">
+              <GridTableRow key={item} data-slot={TABLE_SLOT.row}>
+                <GridTableCell data-slot={TABLE_SLOT.cell}>
+                  {item}
+                </GridTableCell>
+                <GridTableCell
+                  data-slot={TABLE_SLOT.cell}
+                  className="tabular-nums"
+                >
                   {fixed.includes(now) ? (
                     now
                   ) : (
                     <Value loading={loading}>{now}</Value>
                   )}
                 </GridTableCell>
-                <GridTableCell className="tabular-nums">
+                <GridTableCell
+                  data-slot={TABLE_SLOT.cell}
+                  className="tabular-nums"
+                >
                   {fixed.includes(limit) ? (
                     limit
                   ) : (
                     <Value loading={loading}>{limit}</Value>
                   )}
                 </GridTableCell>
-                <GridTableCell hideNarrow className="text-muted-foreground">
+                <GridTableCell
+                  data-slot={TABLE_SLOT.cell}
+                  hideNarrow
+                  className="text-muted-foreground"
+                >
                   {note}
                 </GridTableCell>
               </GridTableRow>
