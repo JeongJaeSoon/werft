@@ -9,6 +9,7 @@ import {
   Field,
   FieldContent,
   FieldDescription,
+  FieldError,
   FieldLabel,
   FieldLegend,
   FieldSet,
@@ -187,9 +188,7 @@ export function RulesFields({
             </div>
           ) : null}
           {invalid ? (
-            <Text variant="sub" role="alert" className="text-destructive">
-              {t("networkAccess.rules.customEmpty")}
-            </Text>
+            <FieldError>{t("networkAccess.rules.customEmpty")}</FieldError>
           ) : null}
         </FieldSet>
         {paths ? (
