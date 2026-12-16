@@ -466,7 +466,11 @@ describe("the mark of a destination on the proxy's own lists", () => {
       ]).toEqual([bindFinding.outcome, [], [], []]);
     }
     const gone = service(LISTED("public"), {
-      read: { find: async () => LISTED("public"), identity: async () => null },
+      read: {
+        find: async () => LISTED("public"),
+        identity: async () => null,
+        boundAt: async () => [],
+      },
     });
     expect([await gone.mark(), gone.marks]).toEqual(["allow", []]);
   });
