@@ -834,4 +834,31 @@ describe("writing a person's workspace MCP connection", () => {
     }
     expect(await subjectsOf(server.id)).toEqual(["workspace"]);
   });
+
+  test("another workspace's admin does not write the agent's connection", async () => {
+    const { ws, admin, member } = await world();
+    const context = services();
+    const server = await context.service.create(admin, {
+      name: `docs-${randomUUID().slice(0, 8)}`,
+      url: FAKE_MCP_URL,
+      auth_kind: "oauth",
+    });
+    const agentId = await agentIn(ws, member);
+    const elsewhere = (await world()).admin;
+
+    const refusals = [];
+    for (const run of [
+      context.service.putAgentBearerToken(elsewhere, agentId, server.id, {
+        token: fresh(),
+      }),
+      context.service.startAgentOAuth(elsewhere, agentId, server.id),
+      context.service.disconnectAgent(elsewhere, agentId, server.id),
+    ]) {
+      refusals.push(await refusalOf(run));
+    }
+    // The store's check under its lock refuses writes; a sign-in finds no
+    // such server in the caller's workspace.
+    expect(refusals).toEqual(["FORBIDDEN:", "NOT_FOUND:", "FORBIDDEN:"]);
+    expect(await subjectsOf(server.id)).toEqual(["workspace"]);
+  });
 });

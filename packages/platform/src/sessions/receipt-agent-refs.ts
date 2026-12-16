@@ -137,6 +137,11 @@ export const RECEIPT_AGENT_REFS: Partial<Record<ReceiptOperation, AgentRefs>> =
     purge_memory_file: { target: "agent" },
     release_memory_file: { target: "agent" },
     erase_memory_revision: { target: "agent" },
+    // A workspace MCP server's connection: the workspace's, a person's, or
+    // an agent's; the target says which.
+    set_workspace_mcp_credential: { target: "agent" },
+    connect_workspace_mcp_server: { target: "agent" },
+    disconnect_workspace_mcp_server: { target: "agent" },
     // An extension on one agent (the bundle's own receipts carry no agent).
     attach_extension: { target: "agent" },
     detach_extension: { target: "agent" },

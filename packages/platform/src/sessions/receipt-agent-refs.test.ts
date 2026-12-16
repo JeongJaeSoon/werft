@@ -89,6 +89,36 @@ test("an unknown operation aimed at a hidden agent or release is not there", () 
   }
 });
 
+test("a receipt on a hidden agent's MCP connection is not there; one on the workspace's is", () => {
+  const workspace = crypto.randomUUID();
+  for (const operation of [
+    "set_workspace_mcp_credential",
+    "connect_workspace_mcp_server",
+    "disconnect_workspace_mcp_server",
+  ]) {
+    const onAgent = receipt({
+      operation,
+      target_ref: {
+        resource: { kind: "agent", id: AGENT },
+        workspace_id: workspace,
+      },
+      result: { server_id: SESSION, subject: `agent:${AGENT}` },
+    });
+    expect(agentRefsOf(onAgent).agentIds).toEqual([AGENT]);
+    expect(targetsHidden(onAgent, hidden)).toBe(true);
+    const onWorkspace = receipt({
+      operation,
+      target_ref: {
+        resource: { kind: "workspace", id: workspace },
+        workspace_id: workspace,
+      },
+      result: { server_id: SESSION, subject: "workspace" },
+    });
+    expect(agentRefsOf(onWorkspace).agentIds).toEqual([]);
+    expect(targetsHidden(onWorkspace, hidden)).toBe(false);
+  }
+});
+
 test("a known operation that carries no ids is left as it is", () => {
   const known = receipt({ operation: "pause" });
   expect(agentRefsOf(known)).toEqual({ agentIds: [], releaseIds: [] });
