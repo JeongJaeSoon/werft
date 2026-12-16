@@ -35,9 +35,13 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { errorOf } from "../../testing/api-error.ts";
 import { fakeWebSessions } from "../../testing/web-session.ts";
-import { carryEgressAllowlist } from "../../wiring/installation-config-carry.ts";
+import {
+  carryEgressAllowlist,
+  carryEgressAllowlistOnMigrate,
+} from "../../wiring/installation-config-carry.ts";
 import { createApiApp } from "../app.ts";
 import { connectionNetworkCheck } from "../installation/connection-network.ts";
+import { installationConfigStoreOf } from "../installation-config.ts";
 import {
   carryPrivateAllowlist,
   consoleCarryJudge,
@@ -993,6 +997,30 @@ describe("carrying the installation's EGRESS_ALLOWLIST", () => {
       "EGRESS_ALLOWLIST was carried into the allowed addresses of 2 workspaces (2 added) and is no longer read; remove it",
     ]);
   });
+
+  test("[보안] as migrate runs it, from its settings alone: the console's refusals, the credential list among them, are carried into no workspace", async () => {
+    await pool.query(
+      "INSERT INTO installation_config (key, value) VALUES ('packages_redirect_hosts', $1)",
+      [JSON.stringify(["api.example.com:443"])],
+    );
+    const notes = await carryEgressAllowlistOnMigrate(
+      {
+        EGRESS_ALLOWLIST:
+          "api.example.com:443,llm.example.com:443,github.com:443,docs.example.com:443",
+        EGRESS_CREDENTIAL_ALLOWLIST: "github.com:443",
+      },
+      db,
+    );
+    expect((await rows()).map((row) => `${row.host}:${row.port}`)).toEqual([
+      "docs.example.com:443",
+      "docs.example.com:443",
+    ]);
+    expect(notes).toEqual([
+      "EGRESS_ALLOWLIST entries 1 were not carried into the allowed addresses of the workspaces whose console refuses them (packages_redirect_host)",
+      "EGRESS_ALLOWLIST entries 2, 3 were not carried into the allowed addresses of the workspaces whose console refuses them (credential_route_host)",
+      "EGRESS_ALLOWLIST was carried into the allowed addresses of 2 workspaces (2 added) and is no longer read; remove it",
+    ]);
+  });
 });
 
 describe("carrying the installation's EGRESS_PRIVATE_ALLOWLIST at the API's start", () => {
@@ -1364,6 +1392,16 @@ describe("saved allowed addresses the console would refuse now", () => {
     expect(asked.filter((host) => host === "db.corp")).toEqual(["db.corp"]);
     expect(new Set(asked).size).toBe(asked.length);
     expect(await rowCount()).toBe(8);
+  });
+
+  test("[보안] as the API's settings read it: the store server.ts builds names a model connection's endpoint", async () => {
+    await store.carryEnvAllowlist([
+      { host: "llm.example.com", port: 443 },
+      { host: "docs.example.com", port: 443 },
+    ]);
+    expect(await installationConfigStoreOf(db).savedAddressRefusals()).toEqual([
+      { host: "llm.example.com:443", reason: "credential_route_host" },
+    ]);
   });
 
   test("with no row the console refuses, nothing is named", async () => {

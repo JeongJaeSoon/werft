@@ -7,6 +7,7 @@ import {
   carrySnapshotModelRates,
   createPostgresEgressDestinationStore,
   createPostgresInstallationConfigStore,
+  type Database,
   type ModelRatesCarry,
 } from "@werft-ai/db";
 import {
@@ -122,6 +123,21 @@ export async function carryEgressAllowlist(
 }
 
 /**
+ * The carry above as migrate runs it: over the database's store, judged with
+ * the credential lists migrate is given and names resolved afresh.
+ */
+export function carryEgressAllowlistOnMigrate(
+  env: Record<string, string | undefined>,
+  db: Database,
+): Promise<string[]> {
+  return carryEgressAllowlist(env, createPostgresEgressDestinationStore(db), {
+    listed: workspaceMcpHostsFromEnv(env),
+    resolve: async (host) =>
+      (await freshLookup(host)).map((answer) => answer.address),
+  });
+}
+
+/**
  * The LiteLLM snapshot's rates into the operator's own, once, before the
  * release that drops the snapshot. An older role still prices a carried
  * model from the snapshot, at the same rates, so this runs before every
@@ -160,17 +176,7 @@ async function main(): Promise<void> {
         process.env,
         createPostgresInstallationConfigStore(db),
       );
-      warnings.push(
-        ...(await carryEgressAllowlist(
-          process.env,
-          createPostgresEgressDestinationStore(db),
-          {
-            listed: workspaceMcpHostsFromEnv(process.env),
-            resolve: async (host) =>
-              (await freshLookup(host)).map((answer) => answer.address),
-          },
-        )),
-      );
+      warnings.push(...(await carryEgressAllowlistOnMigrate(process.env, db)));
       warnings.push(
         ...(await carrySnapshotRates(() => carrySnapshotModelRates(db))),
       );
