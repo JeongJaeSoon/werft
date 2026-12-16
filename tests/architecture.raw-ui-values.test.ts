@@ -38,10 +38,10 @@ export function isRawUiScanned(path: string): boolean {
 const lengthLiteral = /(?:\d+\.?\d*|\.\d+)(?:px|rem|em)\b/;
 // Not `#add-form`, an id in a selector such as `has-[#add-form]`.
 const colorLiteral =
-  /#[0-9a-f]{3,8}(?![\w-])|\b(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb)\(/i;
+  /#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![\w-])|\b(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb)\(/i;
 /** A string that is one colour and nothing else: `fill="#e01e5a"`, a palette entry. */
 const wholeColor =
-  /^\s*(?:#[0-9a-f]{3,8}|(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb)\([^)]*\))\s*$/i;
+  /^\s*(?:#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})|(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb)\([^)]*\))\s*$/i;
 
 /**
  * Which rules a value breaks. A `var(--werft-…)` reference never holds a
@@ -124,25 +124,35 @@ function isModuleSpecifier(node: ts.Node): boolean {
   );
 }
 
-/** A style value's rules, through parentheses, a minus sign and both arms of `a ? b : c`. */
-function styleValue(value: ts.Expression, name: string): RawUiRule[] {
+/**
+ * A style value's rules, through parentheses, a minus sign and both arms of
+ * `a ? b : c`. Strings it reads go into `read` so they are not counted again.
+ */
+function styleValue(
+  value: ts.Expression,
+  name: string,
+  read: Set<ts.Node>,
+): RawUiRule[] {
   if (ts.isParenthesizedExpression(value))
-    return styleValue(value.expression, name);
+    return styleValue(value.expression, name, read);
   if (ts.isConditionalExpression(value))
     return [
       ...new Set([
-        ...styleValue(value.whenTrue, name),
-        ...styleValue(value.whenFalse, name),
+        ...styleValue(value.whenTrue, name, read),
+        ...styleValue(value.whenFalse, name, read),
       ]),
     ];
   if (
     ts.isPrefixUnaryExpression(value) &&
     value.operator === ts.SyntaxKind.MinusToken
   )
-    return styleValue(value.operand, name);
+    return styleValue(value.operand, name, read);
   if (ts.isNumericLiteral(value))
     return Number(value.text) !== 0 && !isUnitless(name) ? ["raw-length"] : [];
-  if (ts.isStringLiteralLike(value)) return rawIn(value.text);
+  if (ts.isStringLiteralLike(value)) {
+    read.add(value);
+    return rawIn(value.text);
+  }
   if (ts.isTemplateExpression(value))
     return rawIn(
       [
@@ -153,14 +163,23 @@ function styleValue(value: ts.Expression, name: string): RawUiRule[] {
   return [];
 }
 
-function styleProperty(property: ts.ObjectLiteralElementLike): RawUiRule[] {
+function styleProperty(
+  property: ts.ObjectLiteralElementLike,
+  read: Set<ts.Node>,
+): RawUiRule[] {
   if (!ts.isPropertyAssignment(property)) return [];
   const name =
     ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)
       ? property.name.text
       : "";
-  return styleValue(property.initializer, name);
+  return styleValue(property.initializer, name, read);
 }
+
+/** `href="#feed"` is an in-page link even when its name reads as hex. */
+const isHref = (node: ts.Node) =>
+  ts.isJsxAttribute(node.parent) &&
+  ts.isIdentifier(node.parent.name) &&
+  node.parent.name.text === "href";
 
 /**
  * One file's raw values. A class word (a string or template piece split on
@@ -185,7 +204,7 @@ export function rawUiValues(
   const add = (rules: RawUiRule[]) => {
     for (const rule of rules) counts[rule] = (counts[rule] ?? 0) + 1;
   };
-  // Strings inside a style object, already counted once per property.
+  // Style values already counted once per property.
   const styleStrings = new Set<ts.Node>();
   const visit = (node: ts.Node) => {
     if (
@@ -198,12 +217,7 @@ export function rawUiValues(
       ts.isObjectLiteralExpression(node.initializer.expression)
     ) {
       for (const property of node.initializer.expression.properties)
-        add(styleProperty(property));
-      const mark = (child: ts.Node) => {
-        if (ts.isStringLiteralLike(child)) styleStrings.add(child);
-        ts.forEachChild(child, mark);
-      };
-      mark(node.initializer.expression);
+        add(styleProperty(property, styleStrings));
     }
     if (
       (ts.isStringLiteralLike(node) ||
@@ -215,6 +229,7 @@ export function rawUiValues(
       if (
         ts.isStringLiteralLike(node) &&
         !styleStrings.has(node) &&
+        !isHref(node) &&
         wholeColor.test(node.text)
       )
         add(["raw-color"]);
@@ -328,7 +343,7 @@ describe("raw UI values in screens and domain parts", () => {
     ).toEqual({ "raw-color": 4 });
     expect(
       count(
-        `const a = "PR #1234 merged";\nconst b = "has-[#add-form]:block";\nconst c = "#anchor";`,
+        `const a = "PR #1234 merged";\nconst b = "has-[#add-form]:block";\nconst c = "#anchor";\nconst d = "#12345";\nexport const A = () => <a href="#feed">Feed</a>;`,
       ),
     ).toEqual({});
   });
@@ -370,6 +385,12 @@ describe("raw UI values in screens and domain parts", () => {
         `export const A = () => <div style={{ marginTop: -4, width: open ? "260px" : "0", left: (8) }} />;`,
       ),
     ).toEqual({ "raw-length": 3 });
+    // A colour the property check does not read still counts as a whole-colour string.
+    expect(
+      count(
+        `export const A = () => <div style={{ color: alpha("#fff", 0.5), ...(x ? { background: "#000" } : {}) }} />;`,
+      ),
+    ).toEqual({ "raw-color": 2 });
   });
 
   test("a style property that is data, a token, unitless or zero passes", () => {
