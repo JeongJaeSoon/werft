@@ -211,6 +211,15 @@ describe("PageHeader", () => {
     // One line, never both.
     expect(own.getAllByRole("navigation")).toHaveLength(1);
     expect(own.getByRole("navigation", { name: "자기 경로" })).toBeTruthy();
+    own.unmount();
+
+    // `null` is a head that wants no line, not one that left it to the shell.
+    const none = render(
+      <PageBreadcrumbProvider breadcrumb={shell}>
+        <PageHeader title="찾을 수 없음" breadcrumb={null} />
+      </PageBreadcrumbProvider>,
+    );
+    expect(none.queryByRole("navigation")).toBeNull();
   });
 
   test("자기 머리를 그리는 화면은 usePageBreadcrumb으로 같은 경로를 받고, 넘긴 것이 없으면 아무것도 없다", () => {

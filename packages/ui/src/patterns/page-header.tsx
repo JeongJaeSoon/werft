@@ -43,7 +43,7 @@ export function usePageBreadcrumb(): ReactNode {
 }
 
 export interface PageHeaderProps {
-  /** The page's one `h1`; match the sidebar and breadcrumb wording. */
+  /** The page's one `h1`; a sidebar item's own page matches its wording. */
   readonly title: ReactNode;
   /**
    * Beside the title on its line but outside the heading, such as a state
@@ -59,8 +59,9 @@ export interface PageHeaderProps {
   readonly actions?: ReactNode | undefined;
   /**
    * A `PageBreadcrumb` on the line above the title: the way up from this
-   * page, such as a detail screen's way back to its list. Without one the head
-   * takes the breadcrumb a `PageBreadcrumbProvider` above hands down.
+   * page, such as a detail screen's way back to its list. Left out, the head
+   * takes the breadcrumb a `PageBreadcrumbProvider` above hands down; `null`
+   * is a head with no line at all.
    */
   readonly breadcrumb?: ReactNode | undefined;
   /**
@@ -144,7 +145,7 @@ export function PageHeader({
       )}
     >
       <div className={cn("flex min-w-0 flex-col", STACK[stackBelow].title)}>
-        {breadcrumb ?? inherited}
+        {breadcrumb === undefined ? inherited : breadcrumb}
         {titleAside ? (
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
             {heading}

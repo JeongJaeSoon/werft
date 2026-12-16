@@ -170,7 +170,7 @@ Tailwind에는 `theme.css`가 이어 붙인다(`--color-surface: var(--werft-col
 | 사이 | 값 |
 |---|---|
 | 화면 위 → 페이지 머리 | `--werft-space-page-top` 24px. 768px 미만은 상하좌우 모두 16px |
-| 마지막 섹션 → 페이지 끝 | `--werft-space-page-bottom` 64px. 768px 미만은 16px |
+| 마지막 섹션 → 페이지 끝 | `--werft-space-page-bottom` 64px. 768px 미만은 16px. 세션 상세의 대화 탭만 24px: 화면 높이를 채워 입력창을 화면 끝에 두는 틀이다 |
 | 제목 위 경로 → 제목 | 8px. 경로 줄은 글자 12/16, 항목 사이 4px |
 | 페이지 머리(제목·설명) → 첫 섹션 | `--werft-space-page-head` 24px |
 | 섹션 ↔ 섹션 | `--werft-space-section` 32px |
@@ -184,7 +184,7 @@ Tailwind에는 `theme.css`가 이어 붙인다(`--color-surface: var(--werft-col
 - 화면마다 콘텐츠 왼쪽 선은 하나다. 제목, 설명, 탭 글자, 표 첫 열 글자, 카드 테두리가 같은 x에 선다. line 탭은 좌우 padding 없이 `gap-6`으로 띄워 첫 탭 글자가 선 위에 온다.
 - 768px부터 화면 위를 가로지르는 줄(topbar)은 없다. 페이지 머리가 화면 위 24px에서 시작한다. 768px 미만에는 메뉴 단추만 있는 줄(`--werft-topbar-h`)이 남는다.
 - 위로 올라갈 곳은 제목 위 경로 한 줄(`PageBreadcrumb`)에 둔다. 위쪽 길만 적고 지금 쪽은 적지 않는다(바로 아래 제목이 그 이름이다). 사이드바 항목 자신의 화면에는 경로가 없어 제목이 첫 줄이고, 그 아래 상세·설정 화면은 경로만큼 제목이 24px 내려온다. 콘솔 셸은 주소에서 구한 경로를 `PageBreadcrumbProvider`로 넘기고, 자기 경로를 주는 화면은 그것이 셸의 것을 대신해 늘 한 줄이다. `PageHeader` 없이 머리를 직접 그리는 화면(세션 상세)은 `usePageBreadcrumb()`으로 같은 경로를 받아 제목 바로 위에 둔다.
-- 사이드바 머리는 topbar와 높이(`--werft-topbar-h`)와 아래 경계선이 같아 한 줄로 이어진다.
+- 사이드바 머리는 높이 `--werft-topbar-h`에 아래 경계선이 있고, 768px 미만에서는 숨는다.
 - 표의 열은 글이면 시작(`GridTable` `align="start"` / `Table` `default`·`text`·`nowrap`), 숫자(`align="end"` / `numeric`, `tabular-nums`)·설정 스위치(`align="end"` / `switch`)·행 동작(`align="action"` / `actions`)이면 끝에 붙고, 머리글은 그 열의 셀과 같은 쪽에 선다(가운데 정렬 금지). 짧은 열은 `max-content`, 가장 긴 글 열은 `minmax(0,1fr)`로 두고, `narrowCards`로 카드를 쌓을 때는 모든 열을 시작에 붙인다.
 - 실측은 verify 스킬의 `browser.mjs measure`와 `layout-report.mjs`로 한다([web-console.md](../../.claude/skills/verify-werft/features/web-console.md)).
 

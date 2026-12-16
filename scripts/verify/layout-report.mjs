@@ -294,7 +294,9 @@ function consistency(sets) {
       (s) => s.width === width && s.theme === "light" && s.m.shell,
     );
     const metric = {
-      "h1 y": (s) => s.m.head.h1?.y,
+      // The head's first line: the way up where a page has one, else the
+      // title. A title under a crumb sits lower by design.
+      "head top y": (s) => s.m.head.crumb?.y ?? s.m.head.h1?.y,
       "content left": (s) => s.m.main.contentLeft,
       "page-head gap": (s) => s.m.gaps.find((g) => g.level === "head")?.layout,
       "section gap": (s) => s.m.gaps.find((g) => g.level === "section")?.layout,

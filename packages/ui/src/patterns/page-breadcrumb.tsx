@@ -7,17 +7,20 @@ import { Link, type LinkProps } from "../primitives/link.tsx";
 export interface PageBreadcrumbProps {
   /** The landmark's name, such as "위치". */
   readonly label: string;
-  /** `PageBreadcrumbLink`s up the way, nearest last. */
+  /**
+   * The crumbs up the way, nearest last: `PageBreadcrumbLink`s, or plain
+   * words for a level that is no page of its own.
+   */
   readonly children: ReactNode;
   readonly className?: string | undefined;
 }
 
 /**
  * The way up from a page, on the line above its title (`PageHeader`'s
- * `breadcrumb`): links only, since the title under it names the page itself.
- * The way back is a crumb, not a button, so the head's actions stay the page's
- * own. The 8px under the line is the line's, so a head without one keeps no
- * gap.
+ * `breadcrumb`): parents only, since the title under it names the page
+ * itself. The way back is a crumb, not a button, so the head's actions stay
+ * the page's own. The 8px under the line is the line's, so a head without one
+ * keeps no gap.
  */
 export function PageBreadcrumb({
   label,

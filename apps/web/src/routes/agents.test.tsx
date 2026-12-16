@@ -1348,6 +1348,8 @@ describe("찾을 수 없는 에이전트", () => {
       ).toBe("/agents");
       expect(document.body.textContent).not.toContain(message);
       expect(screen.queryByText("이 화면을 볼 권한이 없습니다")).toBeNull();
+      // The screen's own link is the way back; no trail doubles it.
+      expect(screen.queryByRole("navigation", { name: "위치" })).toBeNull();
     },
   );
 });

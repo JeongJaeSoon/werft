@@ -231,11 +231,22 @@
     (main ? main.querySelector("header") : null);
   const h1 = root.querySelector("h1") ?? document.querySelector("h1");
   const desc = header?.querySelector("p") ?? null;
+  // The way up, above the title on a page that has one: inside a PageHeader,
+  // before a head the screen builds itself.
+  const isCrumb = (el) => el.matches("[data-slot=page-breadcrumb]");
+  const crumb =
+    [...root.querySelectorAll("[data-slot=page-breadcrumb]")].find(
+      (c) => !hidden(c),
+    ) ?? null;
+  // A crumb's link is the way up, not one of the page's actions.
   const action = header
-    ? [...header.querySelectorAll("a,button")].find((b) => !hidden(b))
+    ? [...header.querySelectorAll("a,button")].find(
+        (b) => !hidden(b) && !b.closest("[data-slot=page-breadcrumb]"),
+      )
     : null;
   out.head = {
     pageHeader: !!root.querySelector("[data-slot=page-header]"),
+    crumb: crumb ? rect(crumb) : null,
     header: header ? rect(header) : null,
     headerMarginBottom: header
       ? parseFloat(getComputedStyle(header).marginBottom)
@@ -260,7 +271,7 @@
   // Vertical rhythm: every stacked pair of in-flow siblings, by level.
   const sections = header
     ? header.nextElementSibling &&
-      flowChildren(header.parentElement).length === 2
+      flowChildren(header.parentElement).filter((c) => !isCrumb(c)).length === 2
       ? header.nextElementSibling
       : header.parentElement
     : root;

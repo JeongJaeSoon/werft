@@ -198,6 +198,19 @@ describe("app shell", () => {
     expect(trails()).toHaveLength(0);
   });
 
+  // A settings page the member's list leaves out but lets them read by
+  // address: nothing in the sidebar or the list says where they are, so the
+  // trail has to.
+  test("a member on a settings page outside their list still reads its area", async () => {
+    renderAt("/settings/workspace/runtime/packages", {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+    });
+    const heading = await screen.findByRole("heading", { level: 1 });
+    await waitFor(() => expect(trails()).toHaveLength(1));
+    expect(trails()[0]?.textContent).toBe("워크스페이스 설정");
+    expect(trails()[0]?.nextElementSibling === heading).toBe(true);
+  });
+
   // An address with no screen under the settings root is not one of the
   // area's pages: it must not read as the "일반" page it shares a prefix with.
   for (const path of [
@@ -253,6 +266,20 @@ describe("app shell", () => {
     [
       "/settings/workspace/skills/deploy-check",
       [["스킬 라이브러리", "/settings/workspace/skills"]],
+    ],
+    [
+      "/settings/workspace/skills/repositories/repo-1",
+      [
+        ["스킬 라이브러리", "/settings/workspace/skills"],
+        ["저장소", "/settings/workspace/skills?tab=repositories"],
+      ],
+    ],
+    [
+      "/settings/workspace/skills/deploy-check/versions/v-1",
+      [
+        ["스킬 라이브러리", "/settings/workspace/skills"],
+        ["deploy-check", "/settings/workspace/skills/deploy-check"],
+      ],
     ],
   ] as const) {
     test(`${path} keeps one trail, its own, and no crumb repeats its title`, async () => {

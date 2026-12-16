@@ -121,8 +121,8 @@ export function InstallationNotices() {
   const notices = read.data?.notices ?? [];
   const shown = manages && notices.length > 0;
 
-  // The session chat sizes itself to the screen under the top bar; it has to
-  // know how much of that this takes, which changes as the text wraps.
+  // The session chat sizes itself to the screen; it has to know how much of
+  // that this takes, which changes as the text wraps.
   const box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const element = box.current;
@@ -148,8 +148,9 @@ export function InstallationNotices() {
     <div ref={box} data-slot="installation-notice">
       <Alert
         variant="amber"
-        // One line beside a taller button: the icon centres on the row.
-        className="items-center rounded-none border-x-0 border-t-0 md:px-6"
+        // One line beside a taller button: the icon centres on the row. The
+        // page frame's gutter, so the words start on the page's left line.
+        className="items-center rounded-none border-x-0 border-t-0 md:px-[var(--werft-gutter)]"
       >
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <Text className="text-foreground">

@@ -13,7 +13,6 @@ import {
   useConsoleStream,
   useWerft,
 } from "@werft-ai/react";
-import { shortSessionId } from "@werft-ai/react/components";
 import {
   Button,
   Field,
@@ -41,11 +40,9 @@ import {
   AppSidebar,
   type NavGroup,
   navItemFor,
-  PERSONAL_SETTINGS_GROUP,
   SETTINGS_AREA_LABEL,
   settingsAreaOf,
   useNavGroups,
-  useWorkspaceSettingsNavGroups,
 } from "../components/app-sidebar.tsx";
 import { FormError } from "../components/auth-page.tsx";
 import { InstallationNotices } from "../components/installation-notices.tsx";
@@ -259,17 +256,21 @@ function AuthedShell() {
   );
 }
 
+// The screen on show: while the next one loads, the leaving page keeps its
+// own trail instead of losing it under its title.
 function usePathname() {
-  return useRouterState({ select: (state) => state.location.pathname });
+  return useRouterState({
+    select: (state) => (state.resolvedLocation ?? state.location).pathname,
+  });
 }
 
 /**
- * What a screen under a sidebar item is called, when it is not the item's own
- * list: a session by its title, an agent by its name. Read from the cache the
- * screen fills, so the trail asks for nothing.
+ * Whether the address is a screen under a sidebar item, not the item's own
+ * list, that has its title: a session or an agent the screen has read, or the
+ * new-agent form. Read from the cache the screen fills, so the trail asks for
+ * nothing.
  */
-function useLeafTitle(pathname: string): string | undefined {
-  const { t } = useI18n();
+function useLeafShown(pathname: string): boolean {
   const { client } = useWerft();
   const sessionId = SESSION_PATH.exec(pathname)?.[1];
   const agentId = AGENT_PATH.exec(pathname)?.[1];
@@ -281,21 +282,12 @@ function useLeafTitle(pathname: string): string | undefined {
     ...agentQuery(client, agentId === "new" ? "" : (agentId ?? "")),
     enabled: false,
   });
+  if (agentId === "new") return true;
   // A refetch that failed keeps the old data; the screen has dropped it (a
-  // share taken back, a deletion), so the trail drops it too.
-  const session = sessionRead.isError ? undefined : sessionRead.data;
-  const agent = agentRead.isError ? undefined : agentRead.data;
-  // Until the screen has it, or when it failed, there is no title to lead
-  // back from.
-  if (session && sessionId !== undefined) {
-    // A server from before titles sends none, as the page head shows.
-    if (!session.title && session.title_deleted_at) {
-      return t("session.sourceDeleted");
-    }
-    return session.title || shortSessionId(sessionId);
-  }
-  if (agentId === "new") return t("agents.newTitle");
-  return agent?.agent.name;
+  // share taken back, a deletion) and shows its own way back, so the trail
+  // goes too.
+  const read = sessionId !== undefined ? sessionRead : agentRead;
+  return !read.isError && read.data !== undefined;
 }
 
 /**
@@ -305,24 +297,20 @@ function useLeafTitle(pathname: string): string | undefined {
 function PageTrail({ groups }: { readonly groups: readonly NavGroup[] }) {
   const { t } = useI18n();
   const pathname = usePathname();
-  const workspaceSettings = useWorkspaceSettingsNavGroups();
   const here = navItemFor(groups, pathname);
-  const leaf = useLeafTitle(pathname);
+  const leaf = useLeafShown(pathname);
   const area = settingsAreaOf(pathname);
   if (area) {
-    const areaGroups =
-      area === "workspace" ? workspaceSettings : [PERSONAL_SETTINGS_GROUP];
-    // An address with no screen under the area is not one of its pages.
-    if (!navItemFor(areaGroups, pathname)) return null;
     // Which of the two settings a page belongs to shows on every one of
-    // them. Words, not a link: the area is no page of its own.
+    // them, also on one the viewer's settings list leaves out but lets them
+    // read by address. Words, not a link: the area is no page of its own.
     return (
       <PageBreadcrumb label={t("shell.breadcrumb")}>
         {t(SETTINGS_AREA_LABEL[area])}
       </PageBreadcrumb>
     );
   }
-  if (!here || leaf === undefined) return null;
+  if (!here || !leaf) return null;
   // A screen under an item leads back to the item's list, in the sidebar
   // item's own words.
   return (
