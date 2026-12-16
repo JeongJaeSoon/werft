@@ -648,7 +648,7 @@ describe("what is never an allowed address", () => {
       "EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST",
     ].map((name) => [name, process.env[name]] as const);
     process.env.EGRESS_CREDENTIAL_ALLOWLIST = "api.example.com:443";
-    process.env.EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST = "db.corp:5432";
+    process.env.EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST = "10.0.3.15:5432";
     try {
       expect(
         await refusal(service.add(admin(), { host: "github.com" })),
