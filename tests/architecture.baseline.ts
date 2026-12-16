@@ -385,6 +385,7 @@ export const pathFixed: readonly string[] = [
   "packages/platform/src/testing/reviewable-contract.ts",
   "packages/platform/src/testing/skill-gate.ts",
   "packages/platform/src/testing/workflow-runnable-contract.ts",
+  "packages/platform/src/testing/workspace-mcp-fakes.ts",
   // bunfig.toml preload
   "packages/db/src/testing/pglite-release.ts",
   // tests/integration-jobs.test.ts asserts this exact path
