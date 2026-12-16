@@ -13,7 +13,10 @@ import type {
   TurnContextReport,
   WorkspaceDescriptor,
 } from "@werft-ai/contracts";
-import { TURN_BUDGET_EXCEEDED_REASON } from "@werft-ai/contracts";
+import {
+  TURN_BUDGET_EXCEEDED_REASON,
+  TURN_STORAGE_UNAVAILABLE_REASON,
+} from "@werft-ai/contracts";
 import {
   type AgentRun,
   type CheckpointLease,
@@ -367,11 +370,11 @@ export const CHECKPOINT_PROCESS_POLL_MS = 20;
 export const OUTSIDE_TURN_CHECKPOINT = {
   /**
    * How long past the idle timeout background work may still end by itself.
-   * Five minutes: with the default 30 minute idle timeout the slot is held
-   * at most a sixth longer, and an installation that set a short timeout
-   * still lets a build or a test run started at the turn's end finish.
+   * Thirty minutes: with the default two minute idle timeout a build or a
+   * dev server started at the turn's end still has thirty-two minutes before
+   * it is stopped, and the slot is held that long only while such work runs.
    */
-  idleBackgroundGraceMs: 5 * 60_000,
+  idleBackgroundGraceMs: 30 * 60_000,
   /**
    * What the end of that grace does. `stop` ends the run's descendant
    * processes, captures and exits; `wait` puts the exit off until they end.
@@ -547,6 +550,52 @@ export function answersNoTurnInput(ended: TurnEnded, turn: Turn): boolean {
     ended.unprompted === true &&
     ended.inputs.length === 0 &&
     !turn.interrupting &&
+    !turn.timedOut &&
+    turn.limit === undefined
+  );
+}
+
+/**
+ * What a turn that ended on its own settles as once the mirror was lost to a
+ * storage outage: nothing of it can be saved, whatever the engine made of
+ * it. An interrupted turn and one of unknown outcome stay as they are.
+ */
+export function unsavedTerminal(
+  settlement: Settlement,
+): Settlement | undefined {
+  if (settlement.status !== "completed" && settlement.status !== "failed") {
+    return undefined;
+  }
+  return {
+    ...settlement,
+    status: "failed",
+    reason: TURN_STORAGE_UNAVAILABLE_REASON,
+  };
+}
+
+/** A turn cut at a limit settles with the limit's reason, unless something else ended it. */
+export function limitTerminal(
+  turn: Turn,
+  terminal: Settlement,
+  ownerLost: boolean,
+): Settlement {
+  if (
+    turn.limit === undefined ||
+    turn.interrupting ||
+    turn.timedOut ||
+    ownerLost ||
+    terminal.status === "outcome_unknown"
+  )
+    return terminal;
+  return { ...terminal, status: "failed", reason: turn.limit };
+}
+
+/** Nothing is ending the turn yet, so a limit the worker keeps may cut it. */
+export function cuttable(turn: Turn): boolean {
+  return (
+    !turn.closed &&
+    !turn.interrupting &&
+    turn.askingForStop !== true &&
     !turn.timedOut &&
     turn.limit === undefined
   );

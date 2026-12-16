@@ -134,7 +134,6 @@ config:
   # on production the api refuses to start with it.
   installation:
     profile: production
-  heartbeatTtlSec: 30
   # MiB of overheard Slack message bodies the judgment buffer may hold; the
   # api and the reconciler read it alike. Set it by the database's disk: past
   # half, every channel is caught up into its summary; past all of it, the
@@ -184,11 +183,12 @@ config:
     # Sized with api.resources.limits.memory (2 x 2 x this + 512 MiB).
     gitMemoryMb: 1536
   egress:
-    # Public hosts a worker may reach through the forward proxy. None: its one
-    # public destination is its provider, through the credential route.
+    # Read by the egress proxy no more: a worker reaches the worker gateway
+    # and what a workspace allows in the console. Handed one release more,
+    # allowlist to the migrate Job and privateAllowlist to the api, which
+    # carry what they name once into every workspace's allowed addresses
+    # (public and private ones); remove both once carried.
     allowlist: ""
-    # Private hosts reachable through the forward proxy. Empty is the api
-    # Service's gateway port alone.
     privateAllowlist: ""
     # Upstreams only the credential routes reach: provider, repository,
     # object store, and the packages route's public registries.
@@ -210,8 +210,9 @@ api:
   replicas: 2
   # workspaceEnforce is set in the console now (the setting above); a value
   # set here goes to the migrate Job only, the same way.
-  # Above SHUTDOWN_DRAIN_MS + SHUTDOWN_CLOSE_MS (35s + 5s).
-  terminationGracePeriodSeconds: 45
+  # The api's preStop sleep (5s) plus SHUTDOWN_DRAIN_MS + SHUTDOWN_CLOSE_MS
+  # (35s + 5s) and 5s to spare.
+  terminationGracePeriodSeconds: 50
   # 2 bundle verifications x (git fetch + index-pack) x gitMemoryMb + 512 MiB.
   resources:
     requests: {cpu: 250m, memory: 512Mi}
@@ -219,6 +220,27 @@ api:
   nodeSelector: {}
   tolerations: []
   affinity: {}
+  # A HorizontalPodAutoscaler (autoscaling/v2) on the api's CPU, against
+  # api.resources.requests.cpu; the cluster needs a metrics API (metrics-server).
+  # On, the Deployment leaves replicas to it and api.replicas is not read: the
+  # upgrade that turns it on can drop the api to one Pod until the autoscaler
+  # raises it to minReplicas. Each api Pod opens up to 15 database connections,
+  # so check maxReplicas x 15 against the database's max_connections.
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 4
+    targetCPUUtilizationPercentage: 70
+  # A PodDisruptionBudget: a node drain or a cluster autoscaler evicts at most
+  # this many api Pods at once. It does not hold back a rollout or a scale-down.
+  podDisruptionBudget:
+    enabled: false
+    maxUnavailable: 1
+  # Spreads the api Pods over zones and nodes (topology.kubernetes.io/zone,
+  # kubernetes.io/hostname), skew 1, as a preference: a Pod still schedules
+  # where it cannot be spread.
+  topologySpread:
+    enabled: false
   # Plain environment variables for the api, name: value. CONSOLE_ORIGIN is
   # the console's public origin; Slack's redirect and events addresses are
   # computed from it. Unset, Slack accounts cannot be linked and an install
@@ -259,6 +281,16 @@ scheduler:
   # that reads Nodes, bound to the scheduler, which a namespace-only installer
   # cannot create; false creates none. A failed read is logged and skipped.
   nodeCapacityCheck:
+    enabled: false
+  # true also creates a PodDisruptionBudget that allows no eviction of worker
+  # Pods, so a node drain, or a Cluster Autoscaler or Karpenter scale-down,
+  # waits until the node's workers exit on their own instead of cutting a turn.
+  # Worker Pods have no controller, so `kubectl drain` needs --force whatever
+  # this value is; with it true, even --force evicts none, so the PDB blocks it
+  # and the drain stalls until the node is emptied by hand; see the Kubernetes
+  # upgrade page. disruptionsAllowed stays 0, so some cluster alerts (a PDB is
+  # blocking eviction) can keep firing while it is on. false creates none.
+  workerDisruptionBudget:
     enabled: false
 
 # Passes are re-judged under row locks, so no leader election is needed;
@@ -323,6 +355,13 @@ egressProxy:
   nodeSelector: {}
   tolerations: []
   affinity: {}
+  # As api.podDisruptionBudget and api.topologySpread. An evicted proxy Pod
+  # does not wait for the worker connections through it; they end with it.
+  podDisruptionBudget:
+    enabled: false
+    maxUnavailable: 1
+  topologySpread:
+    enabled: false
   extraEnv: {}
 
 # The conversation runtime: one Pod of the worker image (the newest Claude
@@ -397,6 +436,17 @@ upgrade:
     requests: {cpu: 100m, memory: 256Mi}
     limits: {memory: 512Mi}
 
+# After an install or upgrade, a hook writes the time from which a cut-off
+# turn that left no trace is run again by itself, once every control-host
+# Deployment has rolled out and the longest terminationGracePeriodSeconds of
+# them has passed. Until it is written, none is run again by itself. A
+# rollout not over within waitSeconds writes nothing and the upgrade still
+# succeeds; run apps/control-host/src/cli/cut-turn-retry-since.ts by hand once
+# it is over. waitSeconds with that grace stays inside helm's --timeout (5m
+# by default), which the hook is waited on for.
+cutTurnRetrySince:
+  waitSeconds: 180
+
 # Must not run while a backup is being taken.
 checkpointGc:
   enabled: true
@@ -447,6 +497,10 @@ worker:
   # A dedicated node group, e.g. with podPidsLimit set on its kubelet.
   nodeSelector: {}
   tolerations: []
+  # A RuntimeClass the cluster already has (gVisor's runsc, for one), named
+  # on worker Pods only; the chart does not create it. Empty: the node's
+  # default runtime.
+  runtimeClassName: ""
   cpus: 1
   # Requests equal limits on worker pods; sized so a resumed engine holding
   # a transcript at the 512 MiB checkpoint limit stays under half of it.

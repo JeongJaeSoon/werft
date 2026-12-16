@@ -137,7 +137,7 @@ KEY="$(scripts/test-ops.sh key create <owner_id> \
   --scopes sessions:read,sessions:write,sessions:approve,sessions:control,sessions:recover)"
 ```
 
-`<owner_id>` は、この key のセッションをまとめる名前です。利用者ごとに異なる値を決めます。Web コンソールのアカウントとは別であり、workspace id は使いません。
+`<owner_id>` は、この key のセッションをまとめる名前です。利用者ごとに異なる値を決めます。Webコンソールのアカウントとは別であり、workspace id は使いません。
 
 SDK と HTTP API はこのサーバーアドレスと key で接続します（[SDK インストールから初回セッションまで](/getting-started/quickstart)）。
 
@@ -151,7 +151,7 @@ kubectl -n werft exec deploy/werft-api -c api -- \
   --scopes sessions:read,sessions:write,sessions:approve,sessions:control,sessions:recover
 ```
 
-stdout には平文 key が一度だけ、stderr には key id が出力されます。平文は公開ログに保存せず、対象の利用者へ安全に渡します。利用者ごとの key 所有者識別子と Web コンソールのアカウントは別です。API key の scope は作業に必要な範囲に絞ります。
+stdout には平文 key が一度だけ、stderr には key id が出力されます。平文は公開ログに保存せず、対象の利用者へ安全に渡します。利用者ごとの key 所有者識別子と Webコンソールのアカウントは別です。API key の scope は作業に必要な範囲に絞ります。
 
 <a id="3-폐기-연락과-실행-권한" />
 ### 3. 廃止時の連絡と実行権限
@@ -176,7 +176,7 @@ API_CONTAINER は、この環境の status と Docker project label で確認し
 <a id="4-개인-key" />
 ### 4. 個人 key
 
-`keys create <owner_id>` で作った key は運用者 key です。Web コンソールの workspace の外で、その owner をまとまりとして使います。メンバーが Web で作ったセッションを API でも同じ一覧で見るには、そのメンバーの個人 key を作ります。
+`keys create <owner_id>` で作った key は運用者 key です。Webコンソールの workspace の外で、その owner をまとまりとして使います。メンバーが Web で作ったセッションを API でも同じ一覧で見るには、そのメンバーの個人 key を作ります。
 
 ```bash
 scripts/test-ops.sh key create --workspace <workspace_id> --personal <user_id> \

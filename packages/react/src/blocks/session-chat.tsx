@@ -1,4 +1,5 @@
 import {
+  backgroundTasksStoppedKey,
   eventToolCall,
   eventToolResult,
   inputWaitNoticeStage,
@@ -36,6 +37,7 @@ import type {
   EventStreamState,
   SessionEventFrame,
 } from "../sessions.ts";
+import { cutOffReasonWords } from "./session-steps.ts";
 import { SlackMessageLink } from "./slack-message-link.tsx";
 import { useBlockText } from "./text.ts";
 
@@ -66,6 +68,8 @@ export type ChatItem =
       readonly emergencyStopped?: boolean;
       /** Its worker went away with no word: the notice gives no cause. */
       readonly workerGone?: boolean;
+      /** The notice's words when the reason has its own (`cutOffReasonWords`). */
+      readonly cutOffWords?: ReturnType<typeof cutOffReasonWords>;
     }
   | {
       readonly kind: "tool";
@@ -208,7 +212,7 @@ export function chatItems(
           ? turnSummaryText(
               [
                 {
-                  key: "session.event.backgroundTasksStopped",
+                  key: backgroundTasksStoppedKey(payload.data),
                   params: { commands: stopped.join(", ") },
                 },
               ],
@@ -367,6 +371,7 @@ export function chatItems(
         emergencyStopped:
           turn.terminal_reason === TURN_EMERGENCY_STOPPED_REASON,
         workerGone: turn.terminal_reason === TURN_WORKER_GONE_REASON,
+        cutOffWords: cutOffReasonWords(turn.terminal_reason),
       });
     }
   }
@@ -721,9 +726,8 @@ export function SessionChat({
                         {t(
                           item.emergencyStopped
                             ? "session.event.emergencyStopped"
-                            : item.workerGone
-                              ? "session.event.workerGone"
-                              : "session.event.workerOwnershipLost",
+                            : (item.cutOffWords ??
+                                "session.event.workerOwnershipLost"),
                         )}
                       </span>
                       {lostTurnAction?.(item.ownershipLost)}

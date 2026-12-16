@@ -1,10 +1,10 @@
 export const agentCredentialsKo = {
   "agent.credentials.title": "자격 증명 연결",
   "agent.credentials.intro":
-    "위 에이전트 설정이 필요하다고 적은 자격 증명의 이름을 이 에이전트에 연결합니다. 연결되지 않은 이름이 있으면 릴리스를 활성화할 수 없고 새 세션도 시작하지 않습니다. 여기서는 이름만 다루고 값은 다루지 않습니다.",
+    "위 에이전트 설정이 필요하다고 적은 자격 증명의 이름을 이 에이전트에 연결합니다. 연결되지 않은 이름이 있으면 그 설정을 쓸 수 없고 새 세션도 시작하지 않습니다. 여기서는 이름만 다루고 값은 다루지 않습니다.",
   "agent.credentials.unboundList": "연결되지 않은 자격",
   "agent.credentials.boundList": "연결된 자격",
-  "agent.credentials.neededToActivate": "활성화에 필요 · 연결 안 됨",
+  "agent.credentials.neededToActivate": "설정을 쓰려면 필요 · 연결 안 됨",
   "agent.credentials.namedByCard": "에이전트 설정이 씀 · 연결 안 됨",
   "agent.credentials.empty": "아직 연결된 자격이 없습니다.",
   "agent.credentials.noneNamed":
@@ -24,11 +24,11 @@ export const agentCredentialsKo = {
   "agent.credentials.revokeRunning":
     "지금 실행 중인 세션이 {count}개 있습니다.",
   "agent.credentials.revoked": "{name}의 연결을 해제했습니다.",
-  "agent.unbound.title": "연결되지 않은 자격이 있어 활성화하지 못했습니다",
+  "agent.unbound.title": "연결되지 않은 자격이 있어 이 설정을 쓰지 못했습니다",
   "agent.unbound.body":
-    "이 릴리스가 쓰는 자격 증명 {names}이(가) 에이전트에 연결되어 있지 않습니다. 자격 증명 연결에서 연결한 뒤 다시 활성화하세요.",
+    "이 릴리스가 쓰는 자격 증명 {names}이(가) 에이전트에 연결되어 있지 않습니다. 자격 증명 연결에서 연결한 뒤 다시 시도하세요.",
   "agent.unbound.bodyUnnamed":
-    "이 릴리스가 쓰는 자격 증명 중 연결되지 않은 것이 있습니다. 자격 증명 연결에서 연결한 뒤 다시 활성화하세요.",
+    "이 릴리스가 쓰는 자격 증명 중 연결되지 않은 것이 있습니다. 자격 증명 연결에서 연결한 뒤 다시 시도하세요.",
   "agent.unbound.go": "자격 증명 연결로 가기",
   "agent.packages.title": "패키지 레지스트리",
   "agent.packages.description":
@@ -45,10 +45,11 @@ export const agentCredentialsEn: Record<
 > = {
   "agent.credentials.title": "Credentials",
   "agent.credentials.intro":
-    "Connect the credential names the agent settings above list to this agent. While a listed name is unconnected, a release cannot be activated and no new session starts. Only names are handled here, never values.",
+    "Connect the credential names the agent settings above list to this agent. While a listed name is unconnected, those settings cannot be used and no new session starts. Only names are handled here, never values.",
   "agent.credentials.unboundList": "Not connected",
   "agent.credentials.boundList": "Connected",
-  "agent.credentials.neededToActivate": "Needed to activate · not connected",
+  "agent.credentials.neededToActivate":
+    "Needed to use the settings · not connected",
   "agent.credentials.namedByCard":
     "Named by the agent settings · not connected",
   "agent.credentials.empty": "No credentials connected yet.",
@@ -68,11 +69,12 @@ export const agentCredentialsEn: Record<
     "Releases that name it will not start their next session, and running sessions take no further message. Remote MCP calls are cut within 30 seconds, but a call already sent still finishes; revoke the value itself at the external service.",
   "agent.credentials.revokeRunning": "{count} sessions are running now.",
   "agent.credentials.revoked": "Disconnected {name}.",
-  "agent.unbound.title": "Could not activate: a credential is not connected",
+  "agent.unbound.title":
+    "Could not use these settings: a credential is not connected",
   "agent.unbound.body":
-    "This release uses {names}, which is not connected to the agent. Connect it under Credentials, then activate again.",
+    "This release uses {names}, which is not connected to the agent. Connect it under Credentials, then try again.",
   "agent.unbound.bodyUnnamed":
-    "This release uses a credential that is not connected to the agent. Connect it under Credentials, then activate again.",
+    "This release uses a credential that is not connected to the agent. Connect it under Credentials, then try again.",
   "agent.unbound.go": "Go to Credentials",
   "agent.packages.title": "Package registries",
   "agent.packages.description":
@@ -89,10 +91,10 @@ export const agentCredentialsJa: Record<
 > = {
   "agent.credentials.title": "認証情報",
   "agent.credentials.intro":
-    "上のエージェント設定が必要とする認証情報の名前を、このエージェントに接続します。未接続の名前がある間は、リリースを有効化できず、新しいセッションも開始しません。ここでは名前のみを扱い、値は扱いません。",
+    "上のエージェント設定が必要とする認証情報の名前を、このエージェントに接続します。未接続の名前がある間は、その設定を使えず、新しいセッションも開始しません。ここでは名前のみを扱い、値は扱いません。",
   "agent.credentials.unboundList": "未接続",
   "agent.credentials.boundList": "接続済み",
-  "agent.credentials.neededToActivate": "有効化に必要 · 未接続",
+  "agent.credentials.neededToActivate": "設定を使うのに必要 · 未接続",
   "agent.credentials.namedByCard": "エージェント設定で指定 · 未接続",
   "agent.credentials.empty": "接続済みの認証情報はまだありません。",
   "agent.credentials.noneNamed":
@@ -111,11 +113,12 @@ export const agentCredentialsJa: Record<
     "この認証情報を使うリリースでは新しいセッションを開始できなくなり、実行中のセッションも次のメッセージから受け付けなくなります。リモート MCP 呼び出しは30秒以内に遮断されますが、送信済みの呼び出しは最後まで実行されます。認証情報そのものは外部サービスで失効させてください。",
   "agent.credentials.revokeRunning": "現在 {count}件のセッションが実行中です。",
   "agent.credentials.revoked": "{name}の接続を解除しました。",
-  "agent.unbound.title": "有効化できませんでした: 認証情報が接続されていません",
+  "agent.unbound.title":
+    "この設定を使えませんでした: 認証情報が接続されていません",
   "agent.unbound.body":
-    "このリリースは {names} を使いますが、エージェントに接続されていません。「認証情報」で接続してから、再度有効化してください。",
+    "このリリースは {names} を使いますが、エージェントに接続されていません。「認証情報」で接続してから、もう一度お試しください。",
   "agent.unbound.bodyUnnamed":
-    "このリリースは、エージェントに接続されていない認証情報を使います。「認証情報」で接続してから、再度有効化してください。",
+    "このリリースは、エージェントに接続されていない認証情報を使います。「認証情報」で接続してから、もう一度お試しください。",
   "agent.unbound.go": "認証情報へ移動",
   "agent.packages.title": "パッケージレジストリ",
   "agent.packages.description":
