@@ -310,10 +310,9 @@ export const sessions = pgTable(
     // needs_input. A record of what was published, not a state
     // it flips only in the transaction that writes that status event.
     inputAnnounced: boolean("input_announced").notNull().default(false),
-    // The operator or a workspace admin (by; null, from before, is the
-    // operator, whose revocation only the operator lifts) revoked this
-    // session's execution authority. Apart from admission_state: resume,
-    // start_fresh and a claim refuse while it is set, until a restore.
+    // Revoked by the operator or an admin (by; null from before is the
+    // operator, and only the operator lifts that). Apart from admission_state:
+    // resume, start_fresh and a claim refuse while it is set.
     executionRevokedAt: timestamp("execution_revoked_at", {
       withTimezone: true,
     }),
