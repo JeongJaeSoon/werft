@@ -1,6 +1,6 @@
 {
   "id": "04843f56-7c09-4b3e-8631-9a13b4e5a999",
-  "prevId": "0f6a6082-0df6-41d4-92be-46286450500d",
+  "prevId": "e737dc5e-6531-4abc-b1a7-6e959b193a59",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -28351,6 +28351,55 @@
         "agent_usage_targets_one_target_check": {
           "name": "agent_usage_targets_one_target_check",
           "value": "(\"agent_usage_targets\".\"user_id\" IS NULL) <> (\"agent_usage_targets\".\"team_id\" IS NULL)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.conversation_repository_read_tallies": {
+      "name": "conversation_repository_read_tallies",
+      "schema": "",
+      "columns": {
+        "tool": {
+          "name": "tool",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "outcome": {
+          "name": "outcome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "count": {
+          "name": "count",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "conversation_repository_read_tallies_pk": {
+          "name": "conversation_repository_read_tallies_pk",
+          "columns": ["tool", "outcome"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "conversation_repository_read_tallies_tool_check": {
+          "name": "conversation_repository_read_tallies_tool_check",
+          "value": "\"conversation_repository_read_tallies\".\"tool\" IN ('list_repositories','read_repository_tree','read_repository_file','read_pull_request','read_ci_status','read_ci_log')"
+        },
+        "conversation_repository_read_tallies_outcome_check": {
+          "name": "conversation_repository_read_tallies_outcome_check",
+          "value": "\"conversation_repository_read_tallies\".\"outcome\" IN ('read','tool_not_allowed','channel_not_bound','external_shared_channel','audience_unconfirmed','private_repository','blocked_path','repository_not_allowed','github_disabled','ci_read_disabled','not_found','unavailable')"
+        },
+        "conversation_repository_read_tallies_count_check": {
+          "name": "conversation_repository_read_tallies_count_check",
+          "value": "\"conversation_repository_read_tallies\".\"count\" > 0"
         }
       },
       "isRLSEnabled": false

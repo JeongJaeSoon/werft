@@ -720,6 +720,21 @@ describe("presentTurnEvent", () => {
     expect(
       presentTurnEvent({
         event: "system",
+        data: {
+          ...moved,
+          from_model: "claude-sonnet-5",
+          to_model: "claude-opus-5",
+        },
+      }).summary,
+    ).toEqual([
+      {
+        key: "session.event.agentReleaseChangedModel",
+        params: { from: "claude-sonnet-5", to: "claude-opus-5" },
+      },
+    ]);
+    expect(
+      presentTurnEvent({
+        event: "system",
         data: { type: "system", subtype: "agent_release_changed" },
       }),
     ).toMatchObject({ summary: [{ text: "agent_release_changed" }] });

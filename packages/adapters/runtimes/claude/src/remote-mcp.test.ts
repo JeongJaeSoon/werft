@@ -201,6 +201,33 @@ describe("remoteMcpRelay", () => {
     }
   });
 
+  test("the egress proxy's mcp_server_unauthorized (401) fails the listing instead of emptying it, and a call is a tool error naming it", async () => {
+    const said =
+      "mcp_server_unauthorized: the MCP server did not accept the credential sent for it (HTTP 401)";
+    const unauthorized = Bun.serve({
+      port: 0,
+      fetch: () => new Response(`${said}\n`, { status: 401 }),
+    });
+    try {
+      const relay = remoteMcpRelay({
+        name: "fake",
+        url: `http://127.0.0.1:${unauthorized.port}/mcp`,
+        token: "egress-token",
+        tools: ["mcp__fake__whoami"],
+      });
+      const [engineSide, relaySide] = InMemoryTransport.createLinkedPair();
+      await relay.instance.connect(relaySide);
+      const engine = new Client({ name: "engine", version: "1" });
+      await engine.connect(engineSide);
+      await expect(engine.listTools()).rejects.toThrow(said);
+      const result = await engine.callTool({ name: "whoami" });
+      expect(result.isError).toBe(true);
+      expect(JSON.stringify(result.content)).toContain(said);
+    } finally {
+      await unauthorized.stop(true);
+    }
+  });
+
   test("any other failure to list stays an error", async () => {
     const { engine } = await through({
       token: "not-the-route-bearer",

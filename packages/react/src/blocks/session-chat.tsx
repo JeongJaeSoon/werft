@@ -261,6 +261,24 @@ export function chatItems(
         });
       } else {
         const presented = presentTurnEvent(payload).summary;
+        // The turns from here on run other settings than the ones above it,
+        // so the person reads where that happened.
+        if (
+          presented.some(
+            (part) =>
+              "key" in part &&
+              (part.key === "session.event.agentReleaseChanged" ||
+                part.key === "session.event.agentReleaseChangedModel"),
+          )
+        ) {
+          items.push({
+            kind: "notice",
+            id: frame.id,
+            at: frame.occurredAt,
+            text: turnSummaryText(presented, formatMessage),
+          });
+          continue;
+        }
         // Every attempt that goes back records it; the same step back is one
         // loss to the reader, as it is one post in the Slack thread.
         const step = `${payload.data.pointer_revision}:${payload.data.restored_revision}`;
