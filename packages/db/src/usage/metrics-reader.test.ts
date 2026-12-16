@@ -827,6 +827,71 @@ describe("overheard posts dropped as listening stopped", () => {
   });
 });
 
+describe("refusals of the last ten minutes", () => {
+  let hosts = 0;
+  async function denial(sessionId: string, attemptId: string, minutesAgo = 0) {
+    await client.query(
+      `INSERT INTO egress_denials (id, session_id, attempt_id, host, port, created_at)
+       VALUES ($1, $2, $3, $4, 443, now() - $5::int * interval '1 minute')`,
+      [
+        crypto.randomUUID(),
+        sessionId,
+        attemptId,
+        `h${++hosts}.example.invalid`,
+        minutesAgo,
+      ],
+    );
+  }
+  async function audit(basis: string, decision: string, minutesAgo = 0) {
+    await client.query(
+      `INSERT INTO tool_call_audits (owner_id, session_id, turn_id, attempt_id,
+         call_key, phase, tool_name, decision, basis, source, record_version, at)
+       VALUES ('owner-a', $1, 1, 'att-x', $2, 'decided', 'Bash', $3, $4,
+         'worker_report', 1, now() - $5::int * interval '1 minute')`,
+      [crypto.randomUUID(), crypto.randomUUID(), decision, basis, minutesAgo],
+    );
+  }
+
+  test("blocked destinations of the window: their sum, and the most one session recorded", async () => {
+    expect((await read()).recentEgressDenials).toEqual({
+      total: 0,
+      topSession: 0,
+    });
+    const a = await session();
+    const b = await session();
+    const attemptA = await attempt(a);
+    const attemptB = await attempt(b);
+    for (let i = 0; i < 4; i++) await denial(a, attemptA);
+    await denial(a, attemptA, 11);
+    await denial(a, attemptA, 30);
+    await denial(b, attemptB);
+    await denial(b, attemptB);
+    await denial(b, attemptB, 9);
+    expect((await read()).recentEgressDenials).toEqual({
+      total: 7,
+      topSession: 4,
+    });
+  });
+
+  test("tool refusals of the window by every denying basis; allowed calls and older refusals count nowhere", async () => {
+    await client.query("TRUNCATE tool_call_audits");
+    await audit("not_permitted", "deny");
+    await audit("not_permitted", "deny");
+    await audit("hook_deny", "deny");
+    await audit("approval_expired", "deny", 9);
+    await audit("approval_denied", "deny", 11);
+    await audit("trusted_tool", "allow");
+    expect((await read()).recentToolDenials).toEqual([
+      { basis: "not_permitted", count: 2 },
+      { basis: "hook_deny", count: 1 },
+      { basis: "approval_denied", count: 0 },
+      { basis: "approval_expired", count: 1 },
+      { basis: "approval_cancelled", count: 0 },
+    ]);
+    await client.query("TRUNCATE tool_call_audits");
+  });
+});
+
 describe("worker images", () => {
   const at = (minute: number) =>
     new Date(Date.UTC(2026, 9, 1, 0, minute)).toISOString();

@@ -3821,6 +3821,77 @@ describe("compose layers", () => {
     }
   });
 
+  test("each Werft monitor reads a metric a definition makes, alerts at its own threshold, and every table the checks read is granted in the guide", () => {
+    const checks = Bun.YAML.parse(
+      read("infra/datadog/conf.d/postgres.d/conf.yaml"),
+    ) as {
+      instances: {
+        custom_queries: {
+          query: string;
+          metric_prefix: string;
+          columns: { name: string; type: string }[];
+        }[];
+      }[];
+    };
+    const queries = checks.instances[0]?.custom_queries ?? [];
+    const defined = new Set([
+      ...(
+        JSON.parse(read("infra/datadog/definitions/log-metrics.json")) as {
+          requests: { data: { id: string } }[];
+        }
+      ).requests.map(({ data }) => data.id),
+      ...queries.flatMap(({ metric_prefix, columns }) =>
+        columns
+          .filter(({ type }) => type !== "tag")
+          .map(({ name }) => `${metric_prefix}.${name}`),
+      ),
+    ]);
+    const monitors = (
+      JSON.parse(read("infra/datadog/definitions/monitors.json")) as {
+        requests: {
+          name: string;
+          type: string;
+          query: string;
+          options: { thresholds?: { critical?: number } };
+        }[];
+      }
+    ).requests.filter(({ type }) => type === "metric alert");
+    for (const monitor of monitors) {
+      const metric = /:(werft\.[a-z0-9_.]+)\{/.exec(monitor.query)?.[1];
+      if (metric !== undefined) expect(defined, monitor.name).toContain(metric);
+      expect(Number(/>\s*([0-9.]+)$/.exec(monitor.query)?.[1])).toBe(
+        monitor.options.thresholds?.critical ?? Number.NaN,
+      );
+    }
+    expect(
+      monitors
+        .map(({ query }) => /:(werft\.[a-z0-9_.]+)\{/.exec(query)?.[1])
+        .filter((metric) =>
+          [
+            "werft.egress.denials_top_attempt_10m",
+            "werft.egress.authorizer_refusals",
+            "werft.tool.denials_10m",
+          ].includes(metric ?? ""),
+        ),
+    ).toHaveLength(3);
+
+    // A table, not EXTRACT(EPOCH FROM clock_timestamp() ...).
+    const tables = queries.flatMap(({ query }) =>
+      [...query.matchAll(/\bFROM\s+([a-z_]+)(?![a-z_(])/gi)].map(
+        ([, table]) => table,
+      ),
+    );
+    for (const page of ["", ".en", ".ja"]) {
+      const grant = /GRANT SELECT ON TABLE ([^;]+) TO datadog;/.exec(
+        read(
+          `apps/docs/content/docs/run-server/self-hosting/observability${page}.mdx`,
+        ),
+      )?.[1];
+      const granted = (grant ?? "").split(",").map((table) => table.trim());
+      for (const table of tables) expect(granted, page).toContain(table);
+    }
+  });
+
   // What a layer may set on a service the core defines. Everything else —
   // users, capabilities, read-only roots, memory limits, mounts, ports,
   // networks, restart policies, allowlists — stays in the core. The exceptions
