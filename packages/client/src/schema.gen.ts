@@ -15092,7 +15092,7 @@ export interface components {
                     reviewed_by: string | null;
                     reviewed_at: string | null;
                     archived_at: string | null;
-                    /** @description The skill's current version: what a following attachment uses in a new session. */
+                    /** @description The skill's current version: what a following attachment uses in a session's next turn. */
                     current: boolean;
                 }[];
                 /** @description The versions an attachment other than `forbidden` may name, oldest first: approved and not archived; for a registered repository's skill, only one a manager approved over a check's pass, or the current one a check approved before managers did. `forbidden` takes any version not archived. */
@@ -15157,7 +15157,7 @@ export interface components {
                 reviewed_by: string | null;
                 reviewed_at: string | null;
                 archived_at: string | null;
-                /** @description The skill's current version: what a following attachment uses in a new session. */
+                /** @description The skill's current version: what a following attachment uses in a session's next turn. */
                 current: boolean;
             };
             receipt_id: string | null;
@@ -16884,7 +16884,7 @@ export interface components {
                 reviewed_by: string | null;
                 reviewed_at: string | null;
                 archived_at: string | null;
-                /** @description The skill's current version: what a following attachment uses in a new session. */
+                /** @description The skill's current version: what a following attachment uses in a session's next turn. */
                 current: boolean;
             };
             to: {
@@ -16923,7 +16923,7 @@ export interface components {
                 reviewed_by: string | null;
                 reviewed_at: string | null;
                 archived_at: string | null;
-                /** @description The skill's current version: what a following attachment uses in a new session. */
+                /** @description The skill's current version: what a following attachment uses in a session's next turn. */
                 current: boolean;
             };
             /** Format: uuid */
@@ -16970,7 +16970,7 @@ export interface components {
                 reviewed_by: string | null;
                 reviewed_at: string | null;
                 archived_at: string | null;
-                /** @description The skill's current version: what a following attachment uses in a new session. */
+                /** @description The skill's current version: what a following attachment uses in a session's next turn. */
                 current: boolean;
             };
             previous_approved: {
@@ -17009,7 +17009,7 @@ export interface components {
                 reviewed_by: string | null;
                 reviewed_at: string | null;
                 archived_at: string | null;
-                /** @description The skill's current version: what a following attachment uses in a new session. */
+                /** @description The skill's current version: what a following attachment uses in a session's next turn. */
                 current: boolean;
             } | null;
             /** @description Every file of the stored tree, by path. */
@@ -17089,7 +17089,7 @@ export interface components {
                 reviewed_by: string | null;
                 reviewed_at: string | null;
                 archived_at: string | null;
-                /** @description The skill's current version: what a following attachment uses in a new session. */
+                /** @description The skill's current version: what a following attachment uses in a session's next turn. */
                 current: boolean;
             };
             /** @description Null when the version already was in that state. */
@@ -17102,7 +17102,7 @@ export interface components {
             mode: "required" | "forbidden";
         } | {
             /**
-             * @description Follow the skill's current version: each new session takes the one current when it starts.
+             * @description Follow the skill's current version: each turn of a session takes the one current when the turn starts.
              * @constant
              */
             follow: true;
@@ -17178,11 +17178,11 @@ export interface components {
                     reviewed_by: string | null;
                     reviewed_at: string | null;
                     archived_at: string | null;
-                    /** @description The skill's current version: what a following attachment uses in a new session. */
+                    /** @description The skill's current version: what a following attachment uses in a session's next turn. */
                     current: boolean;
                 } | null;
                 /**
-                 * @description Anything but `ok` and a new session leaves the attachment out, even a `required` one, while a `forbidden` one still keeps the name out; it can still be taken back.
+                 * @description Anything but `ok` and a session's next turn leaves the attachment out, even a `required` one, while a `forbidden` one still keeps the name out; it can still be taken back.
                  * @enum {string}
                  */
                 availability: "ok" | "hidden" | "withdrawn";

@@ -40833,7 +40833,7 @@
                       },
                       "current": {
                         "type": "boolean",
-                        "description": "The skill's current version: what a following attachment uses in a new session."
+                        "description": "The skill's current version: what a following attachment uses in a session's next turn."
                       }
                     },
                     "required": [
@@ -41171,7 +41171,7 @@
               },
               "current": {
                 "type": "boolean",
-                "description": "The skill's current version: what a following attachment uses in a new session."
+                "description": "The skill's current version: what a following attachment uses in a session's next turn."
               }
             },
             "required": [
@@ -48749,7 +48749,7 @@
               },
               "current": {
                 "type": "boolean",
-                "description": "The skill's current version: what a following attachment uses in a new session."
+                "description": "The skill's current version: what a following attachment uses in a session's next turn."
               }
             },
             "required": [
@@ -48957,7 +48957,7 @@
               },
               "current": {
                 "type": "boolean",
-                "description": "The skill's current version: what a following attachment uses in a new session."
+                "description": "The skill's current version: what a following attachment uses in a session's next turn."
               }
             },
             "required": [
@@ -49195,7 +49195,7 @@
               },
               "current": {
                 "type": "boolean",
-                "description": "The skill's current version: what a following attachment uses in a new session."
+                "description": "The skill's current version: what a following attachment uses in a session's next turn."
               }
             },
             "required": [
@@ -49405,7 +49405,7 @@
                   },
                   "current": {
                     "type": "boolean",
-                    "description": "The skill's current version: what a following attachment uses in a new session."
+                    "description": "The skill's current version: what a following attachment uses in a session's next turn."
                   }
                 },
                 "required": [
@@ -49776,7 +49776,7 @@
               },
               "current": {
                 "type": "boolean",
-                "description": "The skill's current version: what a following attachment uses in a new session."
+                "description": "The skill's current version: what a following attachment uses in a session's next turn."
               }
             },
             "required": [
@@ -49848,7 +49848,7 @@
               "follow": {
                 "type": "boolean",
                 "const": true,
-                "description": "Follow the skill's current version: each new session takes the one current when it starts."
+                "description": "Follow the skill's current version: each turn of a session takes the one current when the turn starts."
               },
               "mode": {
                 "type": "string",
@@ -50215,7 +50215,7 @@
                         },
                         "current": {
                           "type": "boolean",
-                          "description": "The skill's current version: what a following attachment uses in a new session."
+                          "description": "The skill's current version: what a following attachment uses in a session's next turn."
                         }
                       },
                       "required": [
@@ -50250,7 +50250,7 @@
                     "hidden",
                     "withdrawn"
                   ],
-                  "description": "Anything but `ok` and a new session leaves the attachment out, even a `required` one, while a `forbidden` one still keeps the name out; it can still be taken back."
+                  "description": "Anything but `ok` and a session's next turn leaves the attachment out, even a `required` one, while a `forbidden` one still keeps the name out; it can still be taken back."
                 }
               },
               "required": [
