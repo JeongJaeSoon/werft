@@ -182,15 +182,6 @@ integration("session share scopes on PostgreSQL", () => {
     ];
     const id = await session(ws, { userId: idOf(a) });
 
-    expect(await share(a, id, "private")).toMatchObject({
-      outcome: "changed",
-      share: { scope: "private", revision: 1 },
-    });
-    expect(await shares().visibleTo(ws, id, asUser(a))).toBe(true);
-    for (const other of [b, c, owner]) {
-      expect(await shares().visibleTo(ws, id, asUser(other))).toBe(false);
-    }
-
     await share(a, id, "people", { userIds: [idOf(b)] });
     expect(await shares().visibleTo(ws, id, asUser(b))).toBe(true);
     expect(await shares().visibleTo(ws, id, asUser(c))).toBe(false);
@@ -208,6 +199,16 @@ integration("session share scopes on PostgreSQL", () => {
       .set({ removedAt: new Date() })
       .where(eq(memberTeamMembers.teamId, teamId));
     expect(await shares().visibleTo(ws, id, asUser(c))).toBe(false);
+
+    // Private last: a private session is not widened again.
+    expect(await share(a, id, "private")).toMatchObject({
+      outcome: "changed",
+      share: { scope: "private", revision: 3 },
+    });
+    expect(await shares().visibleTo(ws, id, asUser(a))).toBe(true);
+    for (const other of [b, c, owner]) {
+      expect(await shares().visibleTo(ws, id, asUser(other))).toBe(false);
+    }
 
     const [receipt] = await db
       .select()
@@ -254,12 +255,38 @@ integration("session share scopes on PostgreSQL", () => {
     });
   });
 
+  test("a private session is not widened, a key's by the workspace's admin neither", async () => {
+    const ws = await workspace();
+    const [a, b] = [await person(ws), await person(ws)];
+    const owner = await person(ws, "admin");
+    const mine = await session(ws, { userId: idOf(a) });
+    const keys = await session(ws, { apiKeyId: await agentKey(ws) });
+    await share(a, mine, "private");
+    await share(owner, keys, "private");
+    for (const [by, id] of [
+      [a, mine],
+      [owner, keys],
+    ] as const) {
+      expect(await share(by, id, "workspace")).toEqual({
+        outcome: "private_fixed",
+      });
+      expect(await share(by, id, "people", { userIds: [idOf(b)] })).toEqual({
+        outcome: "private_fixed",
+      });
+      expect(await shares().get(ws, id)).toMatchObject({
+        scope: "private",
+        revision: 1,
+      });
+    }
+    expect(await shares().visibleTo(ws, mine, asUser(b))).toBe(false);
+  });
+
   test("an unchanged share keeps its revision; a stale one conflicts", async () => {
     const ws = await workspace();
     const a = await person(ws);
     const id = await session(ws, { userId: idOf(a) });
-    await share(a, id, "private");
-    expect(await share(a, id, "private")).toMatchObject({
+    await share(a, id, "people", { userIds: [idOf(a)] });
+    expect(await share(a, id, "people", { userIds: [idOf(a)] })).toMatchObject({
       outcome: "unchanged",
       share: { revision: 1 },
     });
@@ -302,8 +329,10 @@ integration("session share scopes on PostgreSQL", () => {
     const ws = await workspace();
     const a = await person(ws);
     const id = await session(ws, { userId: idOf(a) });
+    const teamId = await team(ws, [a]);
+    // Neither is private, which the other could not widen.
     const results = await Promise.all([
-      share(a, id, "private"),
+      share(a, id, "team", { teamIds: [teamId] }),
       share(a, id, "people", { userIds: [idOf(a)] }),
     ]);
     expect(results.map((r) => r.outcome).sort()).toEqual([

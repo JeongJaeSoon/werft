@@ -1,5 +1,54 @@
 import { describe, expect, test } from "bun:test";
-import { startShareOf } from "./session-share-service.ts";
+import { scopesForRole } from "@werft-ai/contracts";
+import {
+  type AuthorizationPolicy,
+  SessionServiceError,
+} from "../access-control/index.ts";
+import { callerFor } from "../access-control/policy.ts";
+import type { SessionShareStore } from "./ports/session-share-store.ts";
+import {
+  createSessionShareService,
+  startShareOf,
+} from "./session-share-service.ts";
+
+describe("setShare: a private session is not widened", () => {
+  const workspace = crypto.randomUUID();
+  const owner = crypto.randomUUID();
+  const caller = callerFor(
+    {
+      kind: "user",
+      id: owner,
+      workspace_id: workspace,
+      role: "member",
+      scopes: [...scopesForRole("member")],
+    },
+    { kind: "web" },
+    crypto.randomUUID(),
+  );
+  const allowAll = {
+    authorize: async () => ({ outcome: "allow" }),
+  } as unknown as AuthorizationPolicy;
+
+  test("the store's private_fixed is a 409 with reason_code private_session", async () => {
+    const service = createSessionShareService({
+      authorization: allowAll,
+      store: {
+        set: async () => ({ outcome: "private_fixed" }),
+      } as unknown as SessionShareStore,
+    });
+    const refused = await service
+      .setShare(caller, crypto.randomUUID(), { scope: "workspace" })
+      .then(
+        () => null,
+        (error: unknown) => error,
+      );
+    expect(refused).toBeInstanceOf(SessionServiceError);
+    expect(refused).toMatchObject({
+      code: "REVISION_CONFLICT",
+      details: { reason_code: "private_session" },
+    });
+  });
+});
 
 describe("startShareOf: how a new session starts shared", () => {
   test("a person signed in to the console has the choice sent remembered, private or workspace", () => {
@@ -7,9 +56,9 @@ describe("startShareOf: how a new session starts shared", () => {
       shareScope: "private",
       rememberShareScope: "private",
     });
-    expect(startShareOf({ body: { share_scope: "workspace" } }, true)).toEqual(
-      { rememberShareScope: "workspace" },
-    );
+    expect(startShareOf({ body: { share_scope: "workspace" } }, true)).toEqual({
+      rememberShareScope: "workspace",
+    });
   });
 
   test("an API key's choice opens the session so and is not remembered", () => {

@@ -428,16 +428,17 @@ for (const engine of ENGINES) {
 
     test("changing a session's share later leaves the kept choice as it was", async () => {
       const ada = await person();
-      const sessionId = await started(await start(ada.web, "private"));
+      // A private session is not widened, so the change is a narrowing.
+      const sessionId = await started(await start(ada.web, "workspace"));
       const changed = await send(
         "POST",
         `/v1/sessions/${sessionId}/share`,
         ada.web,
-        { scope: "workspace" },
+        { scope: "private" },
       );
       expect(changed.status).toBe(200);
-      expect((await shareOf(ada, sessionId)).scope).toBe("workspace");
-      expect(await stored(ada)).toBe("private");
+      expect((await shareOf(ada, sessionId)).scope).toBe("private");
+      expect(await stored(ada)).toBe("workspace");
     });
 
     test("private_channel, people, team or anything else is 400 and keeps nothing", async () => {

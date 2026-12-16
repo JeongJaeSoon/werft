@@ -146,6 +146,13 @@ export function createSessionShareService(deps: {
             undefined,
             { reason_code: "private_channel_session" },
           );
+        case "private_fixed":
+          throw new SessionServiceError(
+            "REVISION_CONFLICT",
+            "A private session stays its owner's; open a new session to go on with the team",
+            undefined,
+            { reason_code: "private_session" },
+          );
         case "unchanged":
           return { share: shareView(result.share), receipt_id: null };
         default:
