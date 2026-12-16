@@ -67,8 +67,6 @@ import {
   afterRoomReturn,
   awaitingLaunch,
   confirmExecutionGone,
-  contextCoverage,
-  contextGap,
   expireOverdueTerminations,
   hasRestorePoint,
   holdIncompatibleBeforeLaunch,
@@ -81,9 +79,11 @@ import {
   recordQueueSample,
   recordRoomWait,
   recordSchedulerPass,
+  replacementLeavesUnasked,
   returnSlotAfterRoomWait,
   seatHandoverStore,
   seatsHandedOver,
+  sessionUncovered,
   setAsideReclaimable,
   slotOnItsWayBack,
   turnYieldStore,
@@ -735,6 +735,7 @@ export function createPostgresSchedulerStore(
     async requestDrain(
       ref: ExecutionRef,
       deadlineMs: number | null,
+      uncoveredWaitMs: number | null = null,
     ): Promise<DrainState | null> {
       return db.transaction(async (tx) => {
         // The launch row first, as a claim takes it, then the session a
@@ -779,24 +780,6 @@ export function createPostgresSchedulerStore(
           .where(eq(sessions.executionId, ref.executionId))
           .limit(1)
           .for("update");
-        const [requested] = await tx
-          .update(workerLaunches)
-          .set({
-            drainRequestedAt: sql`COALESCE(${workerLaunches.drainRequestedAt}, ${DB_NOW})`,
-          })
-          .where(eq(workerLaunches.executionId, ref.executionId))
-          .returning({
-            overdue:
-              deadlineMs === null
-                ? sql<boolean>`false`
-                : sql<boolean>`${workerLaunches.drainRequestedAt} + ${deadlineMs} * interval '1 millisecond' <= ${DB_NOW}`,
-            requestedForMs: sql<number>`floor(extract(epoch from ${DB_NOW} - ${workerLaunches.drainRequestedAt}) * 1000)::float8`,
-          });
-        // A worker waiting in nextInput is told now, not at its next
-        // interval; only the pass that first asks says so.
-        if (session !== undefined && launch.drainRequestedAt === null) {
-          await notifyAfterCommit(tx, "session_events", session.id);
-        }
         const open =
           session === undefined
             ? []
@@ -816,8 +799,49 @@ export function createPostgresSchedulerStore(
         const startingUp =
           session !== undefined &&
           session.restoreAttemptId === launch.claimedAttemptId;
+        const busy = open.length > 0 || startingUp;
+        // Unasked, nothing is written: the request alone makes an idle
+        // worker stop its background work and capture once.
+        if (
+          session !== undefined &&
+          (await replacementLeavesUnasked(
+            tx,
+            { executionId: ref.executionId, sessionId: session.id },
+            {
+              asked: launch.drainRequestedAt !== null,
+              busy,
+              waitMs: uncoveredWaitMs,
+            },
+          ))
+        ) {
+          return {
+            awaitsCheckpoint: true,
+            busy: false,
+            overdue: false,
+            requestedForMs: 0,
+          };
+        }
+        const [requested] = await tx
+          .update(workerLaunches)
+          .set({
+            drainRequestedAt: sql`COALESCE(${workerLaunches.drainRequestedAt}, ${DB_NOW})`,
+          })
+          .where(eq(workerLaunches.executionId, ref.executionId))
+          .returning({
+            overdue:
+              deadlineMs === null
+                ? sql<boolean>`false`
+                : sql<boolean>`${workerLaunches.drainRequestedAt} + ${deadlineMs} * interval '1 millisecond' <= ${DB_NOW}`,
+            requestedForMs: sql<number>`floor(extract(epoch from ${DB_NOW} - ${workerLaunches.drainRequestedAt}) * 1000)::float8`,
+          });
+        // A worker waiting in nextInput is told now, not at its next
+        // interval; only the pass that first asks says so.
+        if (session !== undefined && launch.drainRequestedAt === null) {
+          await notifyAfterCommit(tx, "session_events", session.id);
+        }
         return {
-          busy: open.length > 0 || startingUp,
+          awaitsCheckpoint: false,
+          busy,
           overdue: requested?.overdue === true,
           requestedForMs: requested?.requestedForMs ?? 0,
         };
@@ -924,14 +948,7 @@ export function createPostgresSchedulerStore(
         // Its checkpoint must cover every turn it ran: a worker gone with a
         // turn uncovered leaves its session to an operator, not to its next
         // input.
-        const [row] = await tx
-          .select()
-          .from(sessions)
-          .where(eq(sessions.id, session.id))
-          .limit(1);
-        if (!row || contextGap(row, await contextCoverage(tx, row))) {
-          return "uncovered";
-        }
+        if (await sessionUncovered(tx, session.id)) return "uncovered";
         await tx
           .update(workerLaunches)
           .set({ drainRequestedAt: DB_NOW })

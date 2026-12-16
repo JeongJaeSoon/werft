@@ -85,6 +85,60 @@ export const LAUNCH_STARTS_AT_ONCE = 4;
 export const DRAIN_FINALIZE_GRACE_MS = 5 * 60_000;
 
 /**
+ * How long past its idle time a worker leaves the background work its
+ * session left running before it stops it: the worker's own
+ * `OUTSIDE_TURN_CHECKPOINT.idleBackgroundGraceMs`.
+ */
+export const IDLE_BACKGROUND_WAIT_MS = 30 * 60_000;
+
+/**
+ * How long from its session's last turn end a worker whose checkpoint does
+ * not cover every turn it ran is left to capture and go by itself, before a
+ * replacement no security reason asks for takes it down: its idle time, the
+ * time it leaves background work running, and what a drain gives to
+ * finalize. By then it would have stopped that work, captured and gone, so
+ * one still there keeps failing its capture. `workerIdleSec` is what this
+ * pass starts workers with, not what that worker was started with: a launch
+ * does not record it, so the time is off by as much as the setting moved
+ * since. Without it no worker is known to be past its time.
+ */
+export function uncoveredWaitMs(workerIdleSec: number | null): number {
+  return workerIdleSec === null
+    ? Number.POSITIVE_INFINITY
+    : workerIdleSec * 1_000 + IDLE_BACKGROUND_WAIT_MS + DRAIN_FINALIZE_GRACE_MS;
+}
+
+/** What a replacement drain reads of a claimed worker before it asks. */
+export type ReplacementDrainFacts = {
+  /** A drain was asked of it before. */
+  asked: boolean;
+  /** A turn is open on its session, or it is still starting up. */
+  busy: boolean;
+  /** Its checkpoint does not cover every turn it ran. */
+  uncovered: boolean;
+  /** How long since its session's last turn ended, on the storage clock. */
+  idleForMs: number;
+  /** See `uncoveredWaitMs`; null asks at once. */
+  waitMs: number | null;
+};
+
+/**
+ * Whether a replacement leaves the worker unasked this pass. A drain asked
+ * of an idle worker stops its background work at once and captures once, and
+ * a capture that fails leaves its session to an operator; unasked, it takes
+ * the turns its session gets and goes by itself once it has captured.
+ */
+export function replacementWaits(facts: ReplacementDrainFacts): boolean {
+  return (
+    facts.waitMs !== null &&
+    !facts.asked &&
+    !facts.busy &&
+    facts.uncovered &&
+    facts.idleForMs < facts.waitMs
+  );
+}
+
+/**
  * How long a kill may stay `stopping` after its first stop went out: the
  * backend's stop grace plus one request. A stop the daemon took has ended in
  * a SIGKILL by then, so one still standing was never delivered. The control
@@ -277,6 +331,13 @@ export type SchedulerRunSummary = {
    * drain deadline passed first. Each is also in `replaced`.
    */
   drainsOverdue: ExecutionRef[];
+  /**
+   * Claimed resources left running this pass with no drain asked: no turn
+   * is open, their checkpoint does not cover every turn they ran, and no
+   * security reason replaces them. Each takes the turns its session gets and
+   * is replaced once it has captured or `uncoveredWaitMs` has passed.
+   */
+  replacementsWaiting: ExecutionRef[];
   /**
    * true when the configured image could not be pinned, so no session was
    * admitted this pass. A fault: sessions wait on it until someone looks.
