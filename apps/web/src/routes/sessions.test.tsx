@@ -2600,6 +2600,45 @@ describe("session detail", () => {
     expect(at(words)).toBeLessThan(at("It stopped"));
   });
 
+  test("says which model a session moved from and to when its agent's settings changed, and only that they changed when the event names no models", async () => {
+    renderAt(`/sessions/${SESSION_ID}`, detailRoutes);
+    await waitFor(() => expect(stream.requests).toHaveLength(1));
+    await act(async () => stream.open());
+    act(() => {
+      stream.emit("ev_r0", "assistant", {
+        type: "assistant",
+        text: "Done on the old settings",
+      });
+      stream.emit("ev_r1", "system", {
+        type: "system",
+        subtype: "agent_release_changed",
+        from: "sha256:earlier",
+        to: "sha256:active",
+        from_model: "claude-sonnet-5",
+        to_model: "claude-opus-5",
+      });
+      stream.emit("ev_r2", "system", {
+        type: "system",
+        subtype: "agent_release_changed",
+        from: "sha256:active",
+        to: "sha256:later",
+      });
+    });
+    await screen.findByText("Done on the old settings");
+    const changed =
+      "에이전트의 설정이 바뀌었습니다. 이 턴부터 새 설정으로 실행됩니다.";
+    // Each row is its time, a dot, then the line.
+    const lines = [
+      ...screen
+        .getByRole("list", { name: "이벤트" })
+        .querySelectorAll(":scope > li"),
+    ].map((row) => (row.textContent ?? "").split(" · ").slice(1).join(" · "));
+    expect(lines.slice(1)).toEqual([
+      `${changed} 모델: claude-sonnet-5 → claude-opus-5`,
+      changed,
+    ]);
+  });
+
   describe("a read that failed under the chat", () => {
     const PENDING_ROUTE = `GET /v1/sessions/${SESSION_ID}/pending-requests`;
     const failingPending = () => {
@@ -6464,7 +6503,6 @@ describe("세션의 릴리스", () => {
 
   test.each([
     [{}, "2026-10-30_14:30:28-2", "2026-10-30_14:30:28-2"],
-    [{ release_label: null }, "버전 3", "버전 3"],
     [
       { release_is_active: false },
       "2026-10-30_14:30:28-2 · 지금 설정 아님",
@@ -6495,6 +6533,15 @@ describe("세션의 릴리스", () => {
       expectMetaParts(piece);
     },
   );
+
+  test("저장 시각 딱지가 없는 옛 서버의 세션은 버전 번호를 대신 보이지 않고 릴리스 자리를 비운다", async () => {
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      withSession({ agent: { ...AGENT, release_label: null } }),
+    );
+    const { piece } = await agentPiece();
+    expect(piece.textContent).toBe("에이전트: Release helper");
+  });
 
   // Why the active release was not applied stands in for "not active".
   test.each([
