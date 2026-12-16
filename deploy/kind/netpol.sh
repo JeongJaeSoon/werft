@@ -88,10 +88,11 @@ finish() {
 trap finish EXIT
 
 step install
+proxy_before="$(kind_proxy_service)"
 "$here/up.sh"
 echo "kind: $(kind version)"
 echo "kindnet image: $(kubectl -n kube-system get ds kindnet -o jsonpath='{.spec.template.spec.containers[0].image}')"
-isolation_verdict_installed
+isolation_verdict_installed "$proxy_before"
 pass
 
 installation="$(k get "deploy/${fullname}-scheduler" \

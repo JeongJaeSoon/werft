@@ -33,14 +33,20 @@ isolation_verdict() {
   isolation_log="$log"
 }
 
-# isolation_verdict_installed: after up.sh. A first install whose workers
-# have a namespace of their own has no Service address to dial yet, and says
-# to upgrade again; any other install or upgrade judges. A first install that
-# failed before its Services were made, run again, is still a first: no
-# earlier revision went through (superseded).
+# The release's egress proxy Service, if there is one yet (and no cluster
+# reads as none).
+kind_proxy_service() {
+  [ -f "$KUBECONFIG" ] || return 0
+  k get svc "$(kind_fullname)-egress-proxy" --ignore-not-found -o name 2>/dev/null || true
+}
+
+# isolation_verdict_installed <kind_proxy_service before up.sh>: after up.sh.
+# An install whose workers have a namespace of their own, rendered before
+# any Service of the release existed (a first install, or one whose first
+# try failed before making them), has no address to dial, and says to
+# upgrade again; any other install or upgrade judges.
 isolation_verdict_installed() {
-  if [ "$(helm history "$RELEASE" --namespace "$NAMESPACE" -o json | jq '[.[] | select(.status == "superseded")] | length')" = 0 ] &&
-    [ "$(kind_worker_namespace)" != "$NAMESPACE" ]; then
+  if [ -z "$1" ] && [ "$(kind_worker_namespace)" != "$NAMESPACE" ]; then
     isolation_verdict unproven
     grep -qF "UNPROVEN Not judged yet: this is the first install with a worker namespace of its own. Run helm upgrade once more with the same VERSION to judge." <<<"$isolation_log" ||
       fail "the isolation check does not say why it is unproven"

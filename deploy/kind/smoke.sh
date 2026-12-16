@@ -146,6 +146,7 @@ fi
 # up.sh: chart up, /readyz and /docs 200. After failed-install this is the
 # retry, which upgrade-check must let through.
 step install
+proxy_before="$(kind_proxy_service)"
 "$here/up.sh"
 # up.sh needed it for KIND_MODEL=real; nothing after this does.
 unset ANTHROPIC_API_KEY
@@ -160,7 +161,7 @@ if [ "$KIND_MODEL" = fake ]; then
 fi
 # The install's hook: unjudged on a first install into a worker namespace
 # of its own; the upgrade below has the Services' addresses and judges.
-isolation_verdict_installed
+isolation_verdict_installed "$proxy_before"
 pass
 
 # One session reaches turn 1 completed in a worker Pod the scheduler launched,
