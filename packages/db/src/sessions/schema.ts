@@ -66,6 +66,7 @@ import {
 } from "../schema-shared.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { attempts } from "./schema-executions.ts";
+import { sessionStopMarkerColumns } from "./schema-stop-markers.ts";
 
 /**
  * As much of a turn's stored source set as the session runtime knows: its
@@ -310,21 +311,7 @@ export const sessions = pgTable(
     // needs_input. A record of what was published, not a state
     // it flips only in the transaction that writes that status event.
     inputAnnounced: boolean("input_announced").notNull().default(false),
-    // Revoked by the operator or an admin (by; null from before is the
-    // operator, and only the operator lifts that). Apart from admission_state:
-    // resume, start_fresh and a claim refuse while it is set.
-    executionRevokedAt: timestamp("execution_revoked_at", {
-      withTimezone: true,
-    }),
-    executionRevokedReason: text("execution_revoked_reason"),
-    executionRevokedBy: text("execution_revoked_by"),
-    // A Slack message among the sources of one of the session's turns was
-    // deleted (stopOnDeletedSource). Like executionRevokedAt it is apart
-    // from admission_state: the session stops, and resume, start_fresh and
-    // every new message refuse while it is set. Nothing clears it; a close
-    // ends the session.
-    sourceDeletedAt: timestamp("source_deleted_at", { withTimezone: true }),
-    adminStop: jsonb("admin_stop").$type<Record<"at" | "reason", string>>(),
+    ...sessionStopMarkerColumns,
     // Startups that failed before their worker was ready for input: a restore
     // not reported ready, or any claim that never asked for input. The attempt
     // is the one claimed and not yet ready the count is consecutive, cleared by
@@ -1124,6 +1111,7 @@ export const queueMessages = pgTable(
     index("queue_messages_head_idx").on(table.sessionId, table.kind, table.id),
   ],
 );
+
 export const unassignedSessions = pgTable("unassigned_sessions", {
   sessionId: uuid("session_id")
     .primaryKey()
