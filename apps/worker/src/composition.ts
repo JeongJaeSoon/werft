@@ -46,7 +46,7 @@ import { sessionMemoryFolder } from "./memory-folder.ts";
 import { messageOf } from "./message-of.ts";
 import {
   createWorkerObjectStore,
-  isObjectStoreOutage,
+  isObjectStoreUnanswered,
   ObjectStoreToken,
   resentUntilLeaseEnds,
   TRANSCRIPT_ANSWER_WITHIN_MS,
@@ -191,7 +191,10 @@ export function createWorkerHost(
               },
             ),
           lost: (error) =>
-            host?.transcriptLost(messageOf(error), isObjectStoreOutage(error)),
+            host?.transcriptLost(
+              messageOf(error),
+              isObjectStoreUnanswered(error),
+            ),
         },
         workspaceRoot: config.runtime.cwd,
         home: config.runtime.home,

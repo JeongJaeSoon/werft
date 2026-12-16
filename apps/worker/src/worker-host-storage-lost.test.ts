@@ -5,6 +5,7 @@ import {
   type NextInputRequest,
   TURN_STORAGE_UNAVAILABLE_REASON,
 } from "@werft-ai/contracts";
+import type { AgentRun } from "@werft-ai/runtime-core";
 import type {
   EngineMessage,
   ScriptedStep,
@@ -12,6 +13,8 @@ import type {
 import { installedRuntimes } from "@werft-ai/runtime-registry";
 import type { WorkerCheckpointPort } from "./checkpoint.ts";
 import type { WorkerTimeouts } from "./config.ts";
+import { messageOf } from "./message-of.ts";
+import { isObjectStoreUnanswered } from "./object-store.ts";
 import { FakeWorkerGateway } from "./testing/fake-gateway.ts";
 import { noWorkspace } from "./testing/no-workspace.ts";
 import {
@@ -88,9 +91,18 @@ function harness(
   gateway = new FakeWorkerGateway({ sessionId: SESSION_ID }),
 ) {
   const runtime = scriptedRuntime(steps);
+  let interrupts = 0;
   const runtimes: RuntimeRegistry = {
     launcherFor: () => ({
-      start: (launch) => startScripted(runtime, launch),
+      start: (launch) => {
+        const run = startScripted(runtime, launch);
+        return Object.assign(Object.create(run) as AgentRun, {
+          interrupt: () => {
+            interrupts += 1;
+            return run.interrupt();
+          },
+        });
+      },
     }),
   };
   const host = new WorkerHost({
@@ -103,7 +115,13 @@ function harness(
     workspace: noWorkspace,
     eventCodecFor: () => codec,
   });
-  return { gateway, host, runtime };
+  return { gateway, host, interrupts: () => interrupts, runtime };
+}
+
+/** An S3 client's error as the store hands it on, wrapped. */
+function storeError(fields: Record<string, unknown>): Error {
+  const cause = Object.assign(new Error("the store's request"), fields);
+  return new Error("Transcript write failed", { cause });
 }
 
 const recordedMirrorError = (gateway: FakeWorkerGateway) =>
@@ -337,6 +355,70 @@ describe("WorkerHost whose mirror lost a batch to a storage outage", () => {
         (turn) => turn.reason === TURN_STORAGE_UNAVAILABLE_REASON,
       ),
     ).toBe(false);
+  });
+
+  test.each([
+    [
+      "answered 500",
+      { name: "InternalError", $metadata: { httpStatusCode: 500 } },
+      false,
+    ],
+    [
+      "answered 503",
+      { name: "SlowDown", $metadata: { httpStatusCode: 503 } },
+      false,
+    ],
+    ["answered 429", { $metadata: { httpStatusCode: 429 } }, false],
+    ["answered 408", { $metadata: { httpStatusCode: 408 } }, false],
+    ["no answer in time", { name: "TimeoutError", $metadata: {} }, true],
+    ["connection cut", { code: "ECONNRESET" }, true],
+  ] as const)(
+    "a batch lost to a store that %s ends storage_unavailable only when the store gave no answer",
+    async (_label, fields, unanswered) => {
+      const { gateway, host, runtime } = harness([
+        { type: "await-input" },
+        { type: "emit", message: assistant("working") },
+        // Ends on its own only for a mirror error, which lets it finish.
+        { type: "delay", delayMs: 300 },
+        { type: "emit", message: result(1) },
+        { type: "await-input" },
+      ]);
+      gateway.enqueue("work while the store fails");
+
+      const running = host.runLoop();
+      await waitFor(() => runtime.inputs.length === 1, "the turn to start");
+      // As composition tells the host of a batch the store lost.
+      const error = storeError(fields);
+      host.transcriptLost(messageOf(error), isObjectStoreUnanswered(error));
+      const summary = await running;
+
+      expect(summary.outcome).toBe("drained");
+      expect(summary.turns[0]?.reason === TURN_STORAGE_UNAVAILABLE_REASON).toBe(
+        unanswered,
+      );
+      // The mirror error is what refuses the session's next input (409).
+      expect(recordedMirrorError(gateway)).toBe(!unanswered);
+    },
+  );
+
+  test("the cut interrupts the engine once: a second loss and the drain after it send no other interrupt", async () => {
+    const { gateway, host, interrupts, runtime } = harness([
+      { type: "await-input" },
+      { type: "emit", message: assistant("working") },
+      { type: "delay", delayMs: 60_000 },
+      { type: "emit", message: result(1) },
+      { type: "await-input" },
+    ]);
+    gateway.enqueue("work while the store is away");
+
+    const running = host.runLoop();
+    await waitFor(() => runtime.inputs.length === 1, "the turn to start");
+    host.transcriptLost("request timed out", true);
+    host.transcriptLost("request timed out", true);
+    const summary = await running;
+
+    expect(summary.turns[0]?.reason).toBe(TURN_STORAGE_UNAVAILABLE_REASON);
+    expect(interrupts()).toBe(1);
   });
 
   test("storage_unavailable is a cut-off turn a person goes on from, and no lost-worker turn", () => {

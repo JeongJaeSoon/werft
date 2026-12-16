@@ -2800,12 +2800,13 @@ export class WorkerHost {
 
   /**
    * A batch the mirror had answered the engine for was lost: a mirror error
-   * like the engine's own, unless a storage outage lost it. Then the turn in
-   * flight ends `storage_unavailable` and the attempt drains, with nothing
-   * recorded against the session (`OwedCapture.storageLost`).
+   * like the engine's own, unless the store gave no answer at all
+   * (`isObjectStoreUnanswered`). Then the turn in flight ends
+   * `storage_unavailable` and the attempt drains, with nothing recorded
+   * against the session (`OwedCapture.storageLost`).
    */
-  transcriptLost(error: string, outage: boolean): void {
-    if (!outage) {
+  transcriptLost(error: string, unanswered: boolean): void {
+    if (!unanswered) {
       const kind = "transcript_mirror_failed";
       this.onWarning({ type: "runtime.warning", kind, detail: { error } });
       return;

@@ -246,3 +246,21 @@ export function isObjectStoreOutage(error: unknown): boolean {
   }
   return false;
 }
+
+/**
+ * An outage in which the store gave no answer at all: a connection that
+ * failed or was cut, a request past its bound, a body that stalled or ended
+ * short. A store that answered with a 5xx, 408 or 429 did answer, with a
+ * failure: a transcript batch lost to that is the mirror error it always was.
+ */
+export function isObjectStoreUnanswered(error: unknown): boolean {
+  if (!isObjectStoreOutage(error)) return false;
+  for (let depth = 0, current = error; depth < 5; depth += 1) {
+    if (typeof current !== "object" || current === null) break;
+    const status = (current as { $metadata?: { httpStatusCode?: unknown } })
+      .$metadata?.httpStatusCode;
+    if (typeof status === "number" && status >= 400) return false;
+    current = (current as { cause?: unknown }).cause;
+  }
+  return true;
+}
