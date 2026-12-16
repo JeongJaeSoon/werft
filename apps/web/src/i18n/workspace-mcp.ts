@@ -255,7 +255,7 @@ export const workspaceMcpKo = {
   "agentWorkspaceMcp.notConnected": "연결 전에는 도구가 보이지 않습니다.",
   "agentWorkspaceMcp.needsReauth": "다시 연결해야 도구가 보입니다.",
   "agentWorkspaceMcp.denyHint":
-    "켠 서버의 도구 하나를 막으려면 릴리스 deny에 mcp__서버__도구를, 서버를 통째로 막으려면 mcp__서버__*를 넣으세요.",
+    "켠 서버의 도구 하나를 막으려면 에이전트 설정의 deny에 mcp__서버__도구를, 서버를 통째로 막으려면 mcp__서버__*를 넣으세요.",
   "agentWorkspaceMcp.saved": "켠 서버를 저장했습니다.",
   "agentWorkspaceMcp.error.server_unknown":
     "워크스페이스에 없는 서버입니다. 새로고침하세요.",
@@ -538,7 +538,7 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "agentWorkspaceMcp.needsReauth":
     "Its tools are shown again once reconnected.",
   "agentWorkspaceMcp.denyHint":
-    "To block one tool of a server, put mcp__server__tool in the release's deny; to block the whole server, mcp__server__*.",
+    "To block one tool of a server, put mcp__server__tool in the agent settings' deny; to block the whole server, mcp__server__*.",
   "agentWorkspaceMcp.saved": "Saved the servers that are on.",
   "agentWorkspaceMcp.error.server_unknown":
     "That server is not the workspace's. Reload.",
@@ -823,7 +823,7 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "agentWorkspaceMcp.notConnected": "接続するまでツールは表示されません。",
   "agentWorkspaceMcp.needsReauth": "再接続するとツールが表示されます。",
   "agentWorkspaceMcp.denyHint":
-    "オンにしたサーバーのツールをひとつ止めるにはリリースの deny に mcp__サーバー__ツール を、サーバーごと止めるには mcp__サーバー__* を入れてください。",
+    "オンにしたサーバーのツールをひとつ止めるにはエージェントの設定の deny に mcp__サーバー__ツール を、サーバーごと止めるには mcp__サーバー__* を入れてください。",
   "agentWorkspaceMcp.saved": "オンにしたサーバーを保存しました。",
   "agentWorkspaceMcp.error.server_unknown":
     "ワークスペースにないサーバーです。再読み込みしてください。",

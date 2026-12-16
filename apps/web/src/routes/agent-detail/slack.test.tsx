@@ -2144,7 +2144,7 @@ describe("Slack management", () => {
       await screen.findByText("Slack에서는 세션을 시작할 수 없습니다"),
     ).toBeDefined();
     expect(document.body.textContent).toContain(
-      "활성 릴리스(sha256:rel-1)로는 Slack 세션이 시작되지 못합니다. 릴리스의 저장소가 카탈로그에서 빠졌거나",
+      "지금 설정(sha256:rel-1)으로는 Slack 세션이 시작되지 못합니다. 그 설정의 저장소가 카탈로그에서 빠졌거나",
     );
     expect(
       screen.getByRole("button", { name: "Slack 앱 만들고 설치" }),
@@ -4190,7 +4190,7 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
     expect(recent.textContent).toContain("끼어들기");
     expect(recent.textContent).toContain("에이전트가 필요함");
     expect(document.body.textContent).toContain(
-      "M1 지침: 릴리스 2026-10-11_10:01:00, commit abcdef0",
+      "M1 지침: 설정 2026-10-11_10:01:00, commit abcdef0",
     );
   });
 
@@ -4812,7 +4812,7 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
     truncated: false,
   } as const;
   const NEWER =
-    "저장소에 더 새 지침이 있습니다. 새 릴리스를 만들면 반영됩니다.";
+    "저장소에 더 새 지침이 있습니다. 설정을 바꿔 저장하면 반영됩니다.";
 
   test("tells when the repository's branch has moved past the snapshot", async () => {
     const { api } = renderAt(DETAIL, {
@@ -4862,7 +4862,7 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
         ).toBe(true),
       );
       expect(document.body.textContent).toContain(
-        "M1 지침: 릴리스 2026-10-11_10:01:00, commit abcdef0",
+        "M1 지침: 설정 2026-10-11_10:01:00, commit abcdef0",
       );
       expect(screen.queryByText(NEWER)).toBeNull();
     });
@@ -4931,7 +4931,7 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
     await waitFor(() => expect(heads()).toBe(2));
     await waitFor(() => expect(screen.queryByText(NEWER)).toBeNull());
     expect(document.body.textContent).toContain(
-      "M1 지침: 릴리스 2026-10-11_10:01:00, commit abcdef0",
+      "M1 지침: 설정 2026-10-11_10:01:00, commit abcdef0",
     );
   });
 

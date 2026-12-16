@@ -1,7 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link as RouterLink } from "@tanstack/react-router";
 import { isApiError } from "@werft-ai/client";
-import type { AgentDetail, SessionSummary } from "@werft-ai/contracts";
+import type {
+  AgentDetail,
+  AgentRelease,
+  SessionSummary,
+} from "@werft-ai/contracts";
 import {
   agentSessionsQuery,
   agentSummariesQuery,
@@ -16,6 +20,7 @@ import {
 } from "@werft-ai/react/components";
 import {
   Badge,
+  Button,
   Card,
   Code,
   CodeBlock,
@@ -36,6 +41,7 @@ import {
 } from "@werft-ai/ui";
 import { type ReactNode, useId, useState } from "react";
 import { useHasPermission } from "../../auth/guard.tsx";
+import { useManagesAgent } from "../../components/agent-access.tsx";
 import { languageLabel } from "../../components/agent-card-form.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { OutcomeLine } from "../../components/outcome.tsx";
@@ -48,7 +54,8 @@ import { usageSummaryQuery } from "../usage.tsx";
 import { cardRefs, credentialBindingsQuery } from "./credentials.tsx";
 import { ModelRemovedAlert } from "./model-removed.tsx";
 import { unreadableActiveRelease } from "./new-session.tsx";
-import { nextVersion, shownVersion } from "./versions.tsx";
+import { ActivateConfirm } from "./releases.tsx";
+import { latestVersion, shownVersion } from "./versions.tsx";
 
 // KeyValueList's dd does not break a long unspaced value; this does.
 const VALUE = "min-w-0 [overflow-wrap:anywhere]";
@@ -209,13 +216,20 @@ export function AgentReadiness({
   detail,
   toRelease,
   releaseLink,
+  activation,
 }: {
   readonly detail: AgentDetail;
   readonly toRelease: ReactNode;
   readonly releaseLink: ReactNode;
+  readonly activation: {
+    readonly activating: string | undefined;
+    readonly activate: (release: AgentRelease) => void;
+  };
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
+  const manages = useManagesAgent();
+  const [confirming, setConfirming] = useState<AgentRelease | null>(null);
   const bindings = useQuery(credentialBindingsQuery(client, detail.agent.id));
   const { agent } = detail;
   const active = detail.versions.find(
@@ -253,16 +267,41 @@ export function AgentReadiness({
                 }),
               };
   const released = detail.releases.length > 0;
-  const newer = nextVersion(detail);
+  // Against the newest saved version, not the draft: after going back to an
+  // older release there is no draft, yet a newer version sits unused.
+  const latest = latestVersion(detail);
+  const newer =
+    active && latest && latest.version_no > active.version_no
+      ? latest
+      : undefined;
+  const newerRelease =
+    newer &&
+    detail.releases.filter((release) => release.version_id === newer.id).at(-1);
   const unreadable = unreadableActiveRelease(detail);
-  const upToDate =
+  // Going back to an older version on purpose is not a task: a newer unused
+  // version is told in the step's line, not counted against the step.
+  const inUse =
     unreadable === null &&
     agent.active_release_id !== null &&
-    active !== undefined &&
-    newer === undefined;
+    active !== undefined;
   // A paused or archived agent starts no session whatever its release, and
   // no screen changes the status, so its step offers nothing to press.
   const runnable = agent.status === "active";
+  // The change history's own button, for the newer version's release.
+  const turnOn =
+    newerRelease && manages && runnable && unreadable === null ? (
+      <Button
+        type="button"
+        variant="outline"
+        className="self-start"
+        disabled={activation.activating !== undefined}
+        onClick={() => setConfirming(newerRelease)}
+      >
+        {activation.activating === newerRelease.id
+          ? t("agent.releases.turningOn")
+          : t("agent.releases.turnOn")}
+      </Button>
+    ) : undefined;
   const steps: readonly {
     key: string;
     title: string;
@@ -286,7 +325,7 @@ export function AgentReadiness({
     {
       key: "activate",
       title: t("agent.ready.activate"),
-      state: upToDate && runnable ? "done" : "todo",
+      state: inUse && runnable ? "done" : "todo",
       desc: !runnable ? (
         agent.status !== "archived" && agent.emergency_stop ? (
           t("agent.estop.stepNotRunnable")
@@ -312,7 +351,7 @@ export function AgentReadiness({
           active: active.version_no,
         })
       ) : (
-        t("agent.overview.upToDate")
+        t("agent.overview.upToDate", { active: active?.version_no ?? "?" })
       ),
     },
   ];
@@ -344,13 +383,22 @@ export function AgentReadiness({
             description: step.state === "unknown" ? undefined : step.desc,
             // An unreadable release's step carries its own link there.
             action:
-              index === firstOpen &&
-              (step.key !== "activate" || (runnable && unreadable === null))
-                ? toRelease
-                : undefined,
+              step.key === "activate" && turnOn
+                ? turnOn
+                : index === firstOpen &&
+                    (step.key !== "activate" ||
+                      (runnable && unreadable === null))
+                  ? toRelease
+                  : undefined,
           }))}
         />
       </Card>
+      <ActivateConfirm
+        detail={detail}
+        release={confirming}
+        onClose={() => setConfirming(null)}
+        onActivate={activation.activate}
+      />
     </Section>
   );
 }

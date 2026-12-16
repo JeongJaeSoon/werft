@@ -233,7 +233,7 @@ export const sessionsKo = {
   "session.share.workspaceLimited": "워크스페이스(담당 팀 밖 사람은 보지 못함)",
   "session.share.failed": "공유 범위를 확인하지 못했습니다.",
   "session.share.retry": "다시 시도",
-  "session.release.title": "이 세션이 쓰는 릴리스",
+  "session.release.title": "이 세션이 쓰는 설정",
   "session.release.version": "버전 {version}",
   "session.release.notActive": "지금 설정 아님",
   "session.release.unapplied.engineChanged":
@@ -424,7 +424,7 @@ export const sessionsKo = {
   "session.recovery.retryRestore.hint":
     "같은 체크포인트로 다시 복원합니다. 복원을 막던 원인을 고친 뒤에 누르세요.",
   "session.event.error.modelConnectionRemoved":
-    "{model}을(를) 쓰던 모델 연결이 꺼지거나 없어져 이 세션의 모델 요청이 차단되었습니다. 관리자에게 연결 복원을 요청하거나, 다른 연결로 만든 릴리스로 새 세션을 시작하세요.",
+    "{model}을(를) 쓰던 모델 연결이 꺼지거나 없어져 이 세션의 모델 요청이 차단되었습니다. 관리자에게 연결 복원을 요청하거나, 다른 연결을 쓰는 설정으로 새 세션을 시작하세요.",
   "session.event.modelMigrated":
     "{from}이(가) 허용 목록에서 빠져 같은 시리즈의 {to}(으)로 옮겼습니다. 다음 턴부터 {to}(으)로 실행됩니다.",
   "session.event.agentReleaseChanged":
@@ -725,7 +725,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "Workspace (people outside the responsible team cannot see it)",
   "session.share.failed": "Could not read who this session is shared with.",
   "session.share.retry": "Try again",
-  "session.release.title": "Release this session uses",
+  "session.release.title": "Settings this session uses",
   "session.release.version": "Version {version}",
   "session.release.notActive": "Not the current settings",
   "session.release.unapplied.engineChanged":
@@ -917,7 +917,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.recovery.retryRestore.hint":
     "Restores the same checkpoint again. Press it once what made the restores fail is fixed.",
   "session.event.error.modelConnectionRemoved":
-    "Model requests for this session were blocked because the model connection that served {model} was disabled or is gone. Ask an administrator to restore it, or start a new session on a release that uses another connection.",
+    "Model requests for this session were blocked because the model connection that served {model} was disabled or is gone. Ask an administrator to restore it, or start a new session on settings that use another connection.",
   "session.event.modelMigrated":
     "{from} left the allowed list, so the session moved to {to}, the next model of the same series. It runs on {to} from this turn on.",
   "session.event.agentReleaseChanged":
@@ -1214,7 +1214,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "ワークスペース(担当チーム外の人は見られません)",
   "session.share.failed": "共有範囲を確認できませんでした。",
   "session.share.retry": "再試行",
-  "session.release.title": "このセッションが使うリリース",
+  "session.release.title": "このセッションが使う設定",
   "session.release.version": "バージョン {version}",
   "session.release.notActive": "現在の設定ではない",
   "session.release.unapplied.engineChanged":
@@ -1401,7 +1401,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.recovery.retryRestore.hint":
     "同じチェックポイントからもう一度復元します。復元を妨げていた原因を直してから押してください。",
   "session.event.error.modelConnectionRemoved":
-    "{model} を使っていたモデル接続が無効になったかなくなったため、このセッションのモデルリクエストがブロックされました。管理者に復元を依頼するか、別の接続のリリースで新しいセッションを開始してください。",
+    "{model} を使っていたモデル接続が無効になったかなくなったため、このセッションのモデルリクエストがブロックされました。管理者に復元を依頼するか、別の接続を使う設定で新しいセッションを開始してください。",
   "session.event.modelMigrated":
     "{from} が許可リストから外れたため、同じシリーズの {to} に切り替えました。このターンから {to} で実行されます。",
   "session.event.agentReleaseChanged":
