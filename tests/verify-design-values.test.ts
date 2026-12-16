@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import {
+  combos,
   count,
+  DEFAULTS,
   judge,
   toMarkdown,
+  VALUES,
   // @ts-expect-error plain .mjs in scripts/verify
 } from "../scripts/verify/design-values.mjs";
 
@@ -100,11 +103,78 @@ describe("judge", () => {
     ).toHaveLength(1);
   });
 
-  test("a part neither side shows gives no row", () => {
+  test("a part neither side shows gives no row of its own", () => {
+    const rows = judge(
+      side({ badge: [], "page-frame": [{ x: 240, width: 1200 }] }),
+      side({ "page-frame": [{ x: 240, width: 1200 }] }),
+    );
+    expect(find(rows, "badge")).toBeUndefined();
+    expect(count(rows).FAIL).toBe(0);
+  });
+
+  test("a shot with no slot on either side fails, never passes on overflow alone", () => {
     const rows = judge(side({ badge: [] }), side({}));
-    expect(rows.map((r: { value: string }) => r.value)).toEqual([
-      "page.scrollWidth/innerWidth",
-    ]);
+    expect(find(rows, "compared slots")).toMatchObject({ verdict: "FAIL" });
+    expect(count(rows)).toEqual({ PASS: 1, FAIL: 1, UNCONFIRMED: 0 });
+  });
+
+  test("any page error or console error on either side fails the shot", () => {
+    const ok = side({ "page-frame": [{ x: 240, width: 1200 }] });
+    expect(find(judge(ok, ok), "page errors")).toBeUndefined();
+    const bad = { ...ok, errors: ["pageerror: boom"] };
+    for (const [p, i] of [
+      [ok, bad],
+      [bad, ok],
+    ]) {
+      expect(find(judge(p, i), "page errors")).toMatchObject({
+        verdict: "FAIL",
+        reason: "pageerror: boom",
+      });
+    }
+  });
+
+  test("lang and theme on both sides must be the requested ones", () => {
+    const at = (lang: string, theme: string) => ({
+      ...side({ "page-frame": [{ x: 240, width: 1200 }] }),
+      lang,
+      theme,
+    });
+    const when = { locale: "en", theme: "dark" };
+    const rows = (p: object, i: object) => judge(p, i, { when });
+    expect(count(rows(at("en", "dark"), at("en", "dark"))).FAIL).toBe(0);
+    // A key the page ignores leaves it on ko: both sides measured ko.
+    expect(
+      find(rows(at("ko", "dark"), at("ko", "dark")), "page.lang"),
+    ).toMatchObject({
+      verdict: "FAIL",
+      reason: "요청한 값 en와 다름",
+    });
+    expect(
+      find(rows(at("en", "dark"), at("en", "")), "page.theme")?.verdict,
+    ).toBe("FAIL");
+    expect(
+      find(rows(at("en", "light"), at("en", "dark")), "page.theme")?.verdict,
+    ).toBe("FAIL");
+  });
+
+  test("every group tolerance holds: passes at it, fails one unit past it", () => {
+    for (const v of VALUES) {
+      if (v.tol === "same") continue;
+      const slot = v.slots[0];
+      const prop = v.props[0];
+      const at = (d: number) =>
+        find(
+          judge(
+            side({ [slot]: [{ [prop]: 100 }] }),
+            side({ [slot]: [{ [prop]: 100 + d }] }),
+            { exampleData: true },
+          ),
+          `${slot}[0].${prop}`,
+        )?.verdict;
+      expect([v.what, at(v.tol)]).toEqual([v.what, "PASS"]);
+      expect([v.what, at(-v.tol)]).toEqual([v.what, "PASS"]);
+      expect([v.what, at(v.tol + 1)]).toEqual([v.what, "FAIL"]);
+    }
   });
 
   test("a slot only the prototype marks is unconfirmed", () => {
@@ -146,7 +216,43 @@ describe("judge", () => {
   });
 });
 
+describe("combos", () => {
+  test("the default check is 3 widths x 3 languages x 2 themes", () => {
+    expect(DEFAULTS).toEqual({
+      widths: "1440,1280,390",
+      locales: "ko,en,ja",
+      themes: "light,dark",
+    });
+    const plan = combos(DEFAULTS);
+    expect(plan).toHaveLength(18);
+    expect([...new Set(plan.map((c: { width: number }) => c.width))]).toEqual([
+      1440, 1280, 390,
+    ]);
+    expect([...new Set(plan.map((c: { locale: string }) => c.locale))]).toEqual(
+      ["ko", "en", "ja"],
+    );
+  });
+
+  test("an empty list gives no combination", () => {
+    expect(combos({ ...DEFAULTS, widths: "" })).toHaveLength(0);
+  });
+});
+
 describe("toMarkdown", () => {
+  test("states how many page errors the shots raised", () => {
+    const ok = side({ "page-frame": [{ x: 240, width: 1200 }] });
+    const shot = {
+      screen: "usage",
+      width: 1440,
+      locale: "ko",
+      theme: "light",
+      proto: ok,
+      impl: { ...ok, errors: ["a", "b"] },
+      rows: [],
+    };
+    expect(toMarkdown([shot])).toContain("\npage error 2\n");
+  });
+
   test("heads with 통과 only when nothing failed or stayed unconfirmed", () => {
     const shot = (impl: Side) => ({
       screen: "usage",

@@ -82,8 +82,25 @@ export const VALUES = [
   },
 ];
 
+// What a check runs when no list is given, and the shots that makes.
+export const DEFAULTS = {
+  widths: "1440,1280,390",
+  locales: "ko,en,ja",
+  themes: "light,dark",
+};
+
+export function combos({ widths, locales, themes }) {
+  const list = (s) => s.split(",").filter(Boolean);
+  const out = [];
+  for (const theme of list(themes))
+    for (const width of list(widths).map(Number))
+      for (const locale of list(locales)) out.push({ width, locale, theme });
+  return out;
+}
+
 // Runs in the page (page.evaluate serializes it): self-contained. Visible
-// elements only, in document order; px in page coordinates, 2 decimals.
+// elements only (not display:none, visibility:hidden or opacity 0, itself or
+// through an ancestor), in document order; px in page coordinates, 2 decimals.
 export function measureInPage(values) {
   const round = (n) => Math.round(n * 100) / 100;
   const canvas = document.createElement("canvas");
@@ -128,7 +145,14 @@ export function measureInPage(values) {
   for (const v of values) {
     for (const slot of v.slots) {
       slots[slot] = [...document.querySelectorAll(`[data-slot="${slot}"]`)]
-        .filter((el) => el.getClientRects().length > 0)
+        .filter(
+          (el) =>
+            el.getClientRects().length > 0 &&
+            el.checkVisibility({
+              checkOpacity: true,
+              checkVisibilityCSS: true,
+            }),
+        )
         .map((el) => {
           const b = el.getBoundingClientRect();
           return Object.fromEntries(v.props.map((p) => [p, prop[p](el, b)]));
@@ -137,6 +161,8 @@ export function measureInPage(values) {
   }
   return {
     slots,
+    lang: document.documentElement.lang,
+    theme: document.documentElement.dataset.theme ?? "",
     scrollWidth: document.documentElement.scrollWidth,
     innerWidth: window.innerWidth,
   };
@@ -153,14 +179,47 @@ const row = (value, proto, impl, diff, verdict, reason = "") => ({
 
 const overflows = (side) => side.scrollWidth > side.innerWidth;
 
-// proto, impl: measureInPage results. exampleData: the prototype's example
-// data is in the demo, so table column ratios are judged.
+// proto, impl: measureInPage results, with the page's errors when known.
+// exampleData: the prototype's example data is in the demo, so table column
+// ratios are judged. when: the { locale, theme } the shot asked for; each
+// page must show it.
 export function judge(
   proto,
   impl,
-  { exampleData = false, values = VALUES } = {},
+  { exampleData = false, values = VALUES, when } = {},
 ) {
   const rows = [];
+  let compared = 0;
+  for (const [name, expected] of when
+    ? [
+        ["lang", when.locale],
+        ["theme", when.theme],
+      ]
+    : []) {
+    const ok = proto[name] === expected && impl[name] === expected;
+    rows.push(
+      row(
+        `page.${name}`,
+        proto[name],
+        impl[name],
+        "",
+        ok ? "PASS" : "FAIL",
+        ok ? "" : `요청한 값 ${expected}와 다름`,
+      ),
+    );
+  }
+  const errors = [...(proto.errors ?? []), ...(impl.errors ?? [])];
+  if (errors.length > 0)
+    rows.push(
+      row(
+        "page errors",
+        proto.errors?.length ?? 0,
+        impl.errors?.length ?? 0,
+        "",
+        "FAIL",
+        errors[0].slice(0, 120),
+      ),
+    );
   const width = (s) => `${s.scrollWidth}/${s.innerWidth}`;
   rows.push(
     overflows(proto) || overflows(impl)
@@ -186,6 +245,7 @@ export function judge(
       const m = impl.slots[slot] ?? [];
       // A part neither side shows has no value on this screen to compare.
       if (p.length === 0 && m.length === 0) continue;
+      compared++;
       if (p.length === 0) {
         rows.push(
           row(
@@ -253,6 +313,17 @@ export function judge(
       }
     }
   }
+  if (compared === 0)
+    rows.push(
+      row(
+        "compared slots",
+        0,
+        0,
+        "",
+        "FAIL",
+        "맞댄 표식이 하나도 없음(양쪽 모두 data-slot 없음 또는 보이지 않음)",
+      ),
+    );
   return rows;
 }
 
@@ -273,11 +344,18 @@ export function toMarkdown(shots) {
   for (const r of all)
     if (r.verdict === "UNCONFIRMED")
       reasons[r.reason] = (reasons[r.reason] ?? 0) + 1;
+  const pageErrors = shots.reduce(
+    (k, s) =>
+      k + (s.proto?.errors?.length ?? 0) + (s.impl?.errors?.length ?? 0),
+    0,
+  );
   const cell = (v) => String(v ?? "").replaceAll("|", "\\|");
   const lines = [
     `# ${n.FAIL === 0 && n.UNCONFIRMED === 0 ? "통과" : `차이 ${n.FAIL}곳, 미확인 ${n.UNCONFIRMED}곳`}`,
     "",
     `PASS ${n.PASS} · FAIL ${n.FAIL} · 미확인 ${n.UNCONFIRMED}`,
+    "",
+    `page error ${pageErrors}`,
     "",
     ...Object.entries(reasons).map(
       ([reason, k]) => `- 미확인 까닭: ${reason} (${k})`,

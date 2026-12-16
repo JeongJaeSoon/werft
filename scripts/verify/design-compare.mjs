@@ -21,7 +21,9 @@ import { parseArgs } from "node:util";
 import { chromium } from "playwright-core";
 import { pickBrowserPath } from "./browser-path.mjs";
 import {
+  combos,
   count,
+  DEFAULTS,
   judge,
   measureInPage,
   toMarkdown,
@@ -35,9 +37,9 @@ const { values: opt } = parseArgs({
     route: { type: "string" },
     screen: { type: "string" },
     out: { type: "string" },
-    widths: { type: "string", default: "1440,1280,390" },
-    locales: { type: "string", default: "ko,en,ja" },
-    themes: { type: "string", default: "light,dark" },
+    widths: { type: "string", default: DEFAULTS.widths },
+    locales: { type: "string", default: DEFAULTS.locales },
+    themes: { type: "string", default: DEFAULTS.themes },
     "example-data": { type: "boolean", default: false },
     "browser-path": { type: "string" },
   },
@@ -47,14 +49,22 @@ if (
   !opt.demo ||
   !opt.route?.startsWith("/") ||
   !opt.screen ||
-  !opt.out
+  !opt.out ||
+  // The name becomes part of every file name under --out.
+  !/^[\w-]+$/.test(opt.screen)
 ) {
   console.error(
     "usage: design-compare.mjs --proto <file.html> --demo <base url> --route </#/path> --screen <name> --out <dir> [--widths] [--locales] [--themes] [--example-data] [--browser-path <exe>]",
   );
   process.exit(2);
 }
-const list = (s) => s.split(",").filter(Boolean);
+const plan = combos(opt);
+if (plan.length === 0 || plan.some((c) => !Number.isFinite(c.width))) {
+  console.error(
+    "--widths, --locales and --themes need at least one value each",
+  );
+  process.exit(2);
+}
 const HEIGHT = 900;
 mkdirSync(opt.out, { recursive: true });
 
@@ -172,38 +182,36 @@ const browser = await chromium.launch({
 const shots = [];
 try {
   const composer = await browser.newPage();
-  for (const theme of list(opt.themes)) {
-    for (const width of list(opt.widths).map(Number)) {
-      for (const locale of list(opt.locales)) {
-        const tag = `${width}-${locale}-${theme}`;
-        const file = (kind) =>
-          join(opt.out, `${opt.screen}-${kind}-${tag}.png`);
-        const when = { width, locale, theme };
-        const proto = await capture(browser, "proto", when, file("proto"));
-        const impl = await capture(browser, "impl", when, file("impl"));
-        const pic = await composer.evaluate(composeInPage, [
-          png(file("proto")),
-          png(file("impl")),
-          16,
-        ]);
-        writeFileSync(file("side"), unpng(pic.side));
-        writeFileSync(file("diff"), unpng(pic.diff));
-        const rows = judge(proto, impl, { exampleData: opt["example-data"] });
-        const n = count(rows);
-        shots.push({
-          screen: opt.screen,
-          ...when,
-          proto,
-          impl,
-          diffPixels: pic.changed,
-          pixels: pic.total,
-          rows,
-        });
-        console.log(
-          `${tag} PASS ${n.PASS} FAIL ${n.FAIL} UNCONFIRMED ${n.UNCONFIRMED} diffPixels ${pic.changed}/${pic.total} errors proto ${proto.errors.length} impl ${impl.errors.length}`,
-        );
-      }
-    }
+  for (const when of plan) {
+    const { width, locale, theme } = when;
+    const tag = `${width}-${locale}-${theme}`;
+    const file = (kind) => join(opt.out, `${opt.screen}-${kind}-${tag}.png`);
+    const proto = await capture(browser, "proto", when, file("proto"));
+    const impl = await capture(browser, "impl", when, file("impl"));
+    const pic = await composer.evaluate(composeInPage, [
+      png(file("proto")),
+      png(file("impl")),
+      16,
+    ]);
+    writeFileSync(file("side"), unpng(pic.side));
+    writeFileSync(file("diff"), unpng(pic.diff));
+    const rows = judge(proto, impl, {
+      exampleData: opt["example-data"],
+      when,
+    });
+    const n = count(rows);
+    shots.push({
+      screen: opt.screen,
+      ...when,
+      proto,
+      impl,
+      diffPixels: pic.changed,
+      pixels: pic.total,
+      rows,
+    });
+    console.log(
+      `${tag} PASS ${n.PASS} FAIL ${n.FAIL} UNCONFIRMED ${n.UNCONFIRMED} diffPixels ${pic.changed}/${pic.total} errors proto ${proto.errors.length} impl ${impl.errors.length}`,
+    );
   }
 } finally {
   await browser.close();
@@ -223,4 +231,8 @@ const total = count(shots.flatMap((s) => s.rows));
 console.log(
   `${join(opt.out, "values.md")} PASS ${total.PASS} FAIL ${total.FAIL} UNCONFIRMED ${total.UNCONFIRMED}`,
 );
-process.exit(total.FAIL === 0 && total.UNCONFIRMED === 0 ? 0 : 1);
+// A run that stopped short must not read as a pass.
+const complete = shots.length === plan.length;
+if (!complete)
+  console.error(`only ${shots.length} of ${plan.length} combinations ran`);
+process.exit(complete && total.FAIL === 0 && total.UNCONFIRMED === 0 ? 0 : 1);
