@@ -53,8 +53,8 @@ export async function earlierConfigs(
   const source = specSourceSchema.safeParse(held.specSource);
   if (!source.success) return held.legacy ?? null;
   // What a claim's binding holds of the row, read the way the claim reads
-  // it. The limit is pinned when the session is made, so every checkpoint it
-  // wrote was digested over the list the limit left.
+  // it. The limit is pinned again at each turn boundary and read here before
+  // that write, so a checkpoint was digested over the list its turn began with.
   // With the servers of the release it holds, read before the pin moves: a
   // server's binding names the release, and the tools are what that release
   // leaves. Not rebuilt later from the release's id, since a workspace server

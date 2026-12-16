@@ -16,9 +16,12 @@ export {
   builtinToolsDenyOf,
   callerRefusalNow,
   recordCallerLimited,
+  type SessionStarts,
+  sessionStartsNow,
 } from "./agent-caller-limits.ts";
 export {
   agentIdentityOfInstall,
+  callerHoldsRight,
   installStillLive,
   liveIdentityOfInstall,
   revokeInstallationIdentities,

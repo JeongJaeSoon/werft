@@ -59,6 +59,9 @@ scrape ごとに DB を読んで集計します。scrape 間隔を短くする�
 | `werft_sessions_waiting_for_capacity` | gauge | なし | worker Pod は起動したが入れる node がなく、開始を待っているセッション数。Kubernetes が Pod を `Unschedulable` とした場合です。Docker では、daemon が `EXECUTION_NETWORK_LIMIT` 個の worker ネットワークを抱えていて worker を作れないセッションも含みます |
 | `werft_held_replies_unanswered` | gauge | なし | 作業の判断を待っていた Slack の返信のうち、M1 が割り込むと判断したのに、10 分たっても依頼されていないターンもセッションのターンも答えていない投稿の数。0 でなければ slack ロールのログの `Slack reply M1 spoke to is left unanswered` を見ます。リンクが先に閉じて閉じたスレッドの道に進んだ投稿はログになく、この値にだけあります |
 | `werft_input_queue_oldest_age_seconds` | gauge | なし | worker が未取得の入力のうち最も古いものの経過時間。空なら 0 |
+| `werft_egress_denials_last_10m` | gauge | なし | 直近 10 分に記録されたブロック先の数。すべてのセッションの合計です。egress proxy がセッションのエンジンに対してブロックした宛先を turn・host・port ごとに一度記録し、実行の試行一つにつき 50 件まで記録します |
+| `werft_egress_denials_top_session_last_10m` | gauge | なし | 上の数のうち、一つのセッションが記録した最大の数。どのセッションかはメトリクスにはなく、ブロック先の記録から探します（下の「ブロックされた接続と拒否」） |
+| `werft_tool_denials_last_10m` | gauge | `basis` | 直近 10 分に拒否されたツール呼び出しの数を、ツール監査記録の根拠別に数えます。`not_permitted`（エージェントのツールポリシー）、`hook_deny`（hook が拒否）、`approval_denied`（人が拒否）、`approval_expired`（応答なしで期限切れ）、`approval_cancelled`（リクエスト取り消し）。五つの値が常に出て、なければ 0 です |
 | `werft_conversation_turns_waiting` | gauge | `class` | 会話 runtime がまだ受け取っていない会話ターンの数を優先順位の等級別に。`called`（人がエージェントを呼んだ投稿: メンション、DM、Web の入力）、`engaged`（エージェントが加わったスレッドへの返信）、`overheard`（誰も呼んでいないチャンネルの投稿）、`scheduled`（routine の回。サーバーが自ら実行し、待つ人はいない）。四つの等級が常に出ます |
 | `werft_conversation_turns_oldest_wait_seconds` | gauge | `class` | そのターンのうち最も長く待つターンが、その試行が列に並んでから待った秒数。待つターンがなければ 0 |
 | `werft_conversation_turns_running` | gauge | `class` | 会話 runtime がいま動かしている会話ターンの数を優先順位の等級別に |
@@ -127,6 +130,14 @@ scrape ごとに DB を読んで集計します。scrape 間隔を短くする�
 - **空き待ち**：worker Pod の `PodScheduled` 条件が `Unschedulable` であることを scheduler が最初に見た時点から測ります。待つ間、scheduler はその Pod を作り直したり置き換えたりせず、待っていた入力を失敗させることもありません。launch の失敗としては数えないため `recovery_required` にはなりません。15 分たつと scheduler はその Pod を下ろし、実行枠を列に返します。セッションはすでに待っていたセッションの後ろに並び直し、新しい Pod でもう一度試します。この launch は gauge から外れます。scheduler のログには、待ち始めたときに `Execution waiting for capacity; no node has room`（warn）が、Kubernetes が示す理由が変わったときに `Execution still waiting for capacity`（warn）が、枠を返したときに `Execution waited long for a node with room; its slot goes back to the line`（warn）が残ります。終わらない待ちは `werft_sessions_waiting_for_capacity` の短い窓の最大値で知らせます。Kubernetes が示す理由（Pod イベント `FailedScheduling` と同じ文）は `fields.unschedulable_reason` にあります。
 - **scheduler pass**：pass ロックを取って回った pass だけが、終わるときに DB の一行に足します。ロックを取れずに飛ばした pass、DB が止まっている間の pass、180 秒で打ち切られた pass は書かれません。そのときは `time() - werft_scheduler_last_pass_end_timestamp_seconds` が伸びます。10 秒を超えた pass の数は `_count` から `_bucket{le="10"}` を引いた値で、その pass は scheduler のログに `Scheduling pass ran long`（warn）を一行残します。すべての pass の `Scheduling pass completed` に `duration_ms` と `phase_ms` があります。まだどの pass も書いていなければ（古い scheduler を含む）、これらのメトリクスは 0 ではなく series がありません。
 
+<a id="막힌-연결과-거절" />
+### ブロックされた接続と拒否
+
+- これらのメトリクスは counter ではなく、直近 10 分の窓の gauge です。ブロック先（`egress_denials`）とツール監査記録（`tool_call_audits`）は監査の保存期間を過ぎると削除されるため、全体の数を counter にすると値が減り、コレクターが reset として読みます。窓はコードで固定されています。
+- ブロック先の一行は接続一回ではありません。同じ turn で同じ host・port が再びブロックされても一度だけ記録し、実行の試行一つにつき 50 行で止まります。
+- セッション id はラベルではありません。アラートが出たら、セッションはブロック先の記録と監査記録から探します。セッションごとのブロック先、ワークスペース・エージェントごとの集計（[ネットワークアクセス](/agents/network-access)の API とコンソールのタブ）、`tool_call_audits` の `decision = 'deny'` の行、そして proxy のブロック報告を記録した api ログ `Egress denial reported` です。このログに `session_id` があるのは記録された報告だけです。
+- 自動で切断したり隔離したりする動作はありません。止めるかどうかは人が決めます。
+
 chart はアラートルールを含みません。Prometheus ルールの例は[メトリクス収集](/run-server/self-hosting/collect-metrics#5-경보-규칙-예시)にあります。
 
 **api プロセスが数えるメトリクス。** 次のメトリクスは `metrics` ロールではなく api プロセスがメモリ上で数えます。DB が遅いか止まっている間に Slack へ返した 503・500 も数えるためです。`api.metrics.enabled` を有効にすると、api Pod ごとに `METRICS_PORT`（chart の既定は 9464）で `/metrics` と `/healthz` を開きます。公開ポート 3000 と `/internal` の 3200 には `/metrics` がありません。Pod ごとに別々に数え、Pod が再起動すると 0 から数え直します。そのため Service `<fullname>-api-metrics` の後ろの Pod をすべて scrape し、`sum(rate(...))` で合計します。
@@ -134,14 +145,15 @@ chart はアラートルールを含みません。Prometheus ルールの例は
 | 名前 | 型 | label | 意味 |
 |---|---|---|---|
 | `werft_slack_event_responses_total` | counter | `code` | Slack Events API のリクエスト URL（`/v1/slack/events/{agent_id}`）に返した応答の数を HTTP status 別に数えます。記録前の 2.5 秒の上限に達したときの 503 と、リクエスト時間の上限による 503 も数えます |
+| `werft_egress_authorizer_refusals_total` | counter | `code` | egress 判定器のリスナー（`EGRESS_AUTHORIZER_PORT`）が 401・409 で応答した数。401 は proxy の bearer が誤っているか、worker の egress トークンがない、または期限切れ・失効した場合です。409 はすでに受けた報告と異なる報告が再び来た場合です。数えるたびに api ログに `event: egress.authorizer.refused`（`fields.status`）を一行残します。Datadog はこの行で数えます |
 
 <a id="라벨-규칙" />
 ## label の規則
 
 - セッション id、turn id、利用者 id、API key id、エージェント id、attempt id は label にしません。エージェント別費用は `GET /v1/usage/*` で確認します。
-- `state`・`status`・`admission`・`outcome`・`priced_by`・`kind`・`phase`・`le`・`grade` には定義済みの値だけが出ます。
+- `state`・`status`・`admission`・`outcome`・`priced_by`・`kind`・`phase`・`le`・`grade`・`basis` には定義済みの値だけが出ます。
 - `agent` はエージェントの slug です。エージェント id は使いません。slug は一つのワークスペースの中でだけ一意なので、ワークスペースが複数あるインストールでは別のワークスペースの同じ slug が一つの series にまとまります。削除したエージェントの slug を新しいエージェントが使うと、同じ series として続きます。`_none` と `_unknown` は slug になれない値です（slug は英小文字か数字で始まります）。値の数は同じ時点で列に呼び出しが並んでいるエージェントの数と同じです。
-- `code` には `200`・`400`・`401`・`408`・`413`・`429`・`500`・`503`・`other` だけが出ます。それ以外の status は `other` として数えます。
+- `code` には `200`・`400`・`401`・`408`・`413`・`429`・`500`・`503`・`other` だけが出ます。それ以外の status は `other` として数えます。`werft_egress_authorizer_refusals_total` の `code` は `401`・`409` だけで、ほかの status は数えません。
 - `image` はインストール設定の worker イメージ参照です。値の数は、まだセッションが残っているイメージの数に収まります。
 - `connection` はインストール設定の provider 接続名です。値の数は設定した接続の数に収まります。
 - `tool` と `model` はデータに由来します。MCP ツールの `mcp__<server>__<tool>` は `mcp__<server>` にまとめます。その後、初出順に `tool` は 100 個、`model` は 50 個まで名前を保持し、残りは `other` にまとめます。行を削除しないため、名前を得た値は通常そのまま残ります。ただし上限到達後、projection が遅れて追加した行（`tool`）や遅れて commit された行（`model`、`recorded_at` は transaction 開始時刻）の時刻がより早いと、名前が一つ `other` と入れ替わる場合があります。そのとき押し出された名前の series は途切れ、入った名前は新しい series として始まり、`other` は一度跳ねるか reset として読まれます。

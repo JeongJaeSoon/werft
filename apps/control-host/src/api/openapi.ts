@@ -26,6 +26,8 @@ import {
   agentCallerLimitsSchema,
   agentDetailSchema,
   agentDmSettingsSchema,
+  agentEmergencyStopRequestSchema,
+  agentEmergencyStopResponseSchema,
   agentGitHubActivityResponseSchema,
   agentGitHubResponseSchema,
   agentIdentityParamsSchema,
@@ -346,6 +348,7 @@ import {
   recheckSlackAppEventsResponseSchema,
   recoveryDecisionRequestSchema,
   recoveryDecisionResponseSchema,
+  reenableAgentResponseSchema,
   reenableSlackBindingRequestSchema,
   reenableSlackBindingResponseSchema,
   registerSkillRepositoryRequestSchema,
@@ -689,6 +692,7 @@ const requestComponents = {
   ResolveSlackBindingRequest: resolveSlackBindingRequestSchema,
   EmergencyStopSlackBindingRequest: emergencyStopSlackBindingRequestSchema,
   ReenableSlackBindingRequest: reenableSlackBindingRequestSchema,
+  AgentEmergencyStopRequest: agentEmergencyStopRequestSchema,
 } satisfies Record<string, z.ZodType>;
 const responseComponents = {
   ApiErrorResponse: apiErrorResponseSchema,
@@ -1005,6 +1009,8 @@ const responseComponents = {
   MemoryIndexResponse: memoryIndexResponseSchema,
   AgentMemoryAccessResponse: agentMemoryAccessResponseSchema,
   AgentDmSettings: agentDmSettingsSchema,
+  AgentEmergencyStopResponse: agentEmergencyStopResponseSchema,
+  ReenableAgentResponse: reenableAgentResponseSchema,
   ListRoutinesResponse: listRoutinesResponseSchema,
   PreviewRoutineRequest: previewRoutineRequestSchema,
   RoutineCounts: routineCountsSchema,
@@ -7534,7 +7540,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "putWorkspaceMcpTools",
     tag: "Workspace settings",
     summary: "Set which of a workspace MCP server's tools agents may call",
-    description: `${WORKSPACE_MCP_MANAGERS} \`tool_default\` is what a tool no admin chose for gets: \`read_only\` lets only the tools the server marks \`readOnlyHint: true\` (a tool that says nothing counts as one that writes), \`allow_all\` every tool. A server registered from this release starts \`read_only\`; one registered before keeps \`allow_all\`. \`tool_choices\` replaces every admin word, \`allow\` or \`block\` by tool name, and a word wins over the default; a tool the server lists later follows the default. Every name must be one of the tools last read (400 \`tool_unknown\`). A tool blocked now is refused at a running session's next \`tools/call\` (\`tool_not_allowed\`); a tool allowed now reaches the sessions that start after the save. Writes a \`set_workspace_mcp_tools\` receipt with the default and the words before and after; \`receipt_id\` is null when nothing changed.`,
+    description: `${WORKSPACE_MCP_MANAGERS} \`tool_default\` is what a tool no admin chose for gets: \`read_only\` lets only the tools the server marks \`readOnlyHint: true\` (a tool that says nothing counts as one that writes), \`allow_all\` every tool. A server registered from this release starts \`read_only\`; one registered before keeps \`allow_all\`. \`tool_choices\` replaces every admin word, \`allow\` or \`block\` by tool name, and a word wins over the default; a tool the server lists later follows the default. Every name must be one of the tools last read (400 \`tool_unknown\`). A tool blocked now is refused at a running session's next \`tools/call\` (\`tool_not_allowed\`); a tool allowed now reaches a session that starts after the save at once and a session already running from its next turn. Writes a \`set_workspace_mcp_tools\` receipt with the default and the words before and after; \`receipt_id\` is null when nothing changed.`,
     auth: "session",
     body: "PutWorkspaceMcpToolsRequest",
     requestExample: {
@@ -8911,6 +8917,55 @@ export const API_ROUTE_DECLARATIONS = [
     idempotent: false,
   },
   {
+    method: "post",
+    path: "/v1/agents/{id}/emergency-stop",
+    operationId: "emergencyStopAgent",
+    tag: "Agents",
+    summary: "Stop all of the agent's work at once",
+    description:
+      "The agent goes `paused` and records who stopped it, when and the `reason` (required; empty or blank answers 400). In the same transaction every open task session of the agent, in any channel, DM, web or API session alike, is stopped as an emergency stop of a Slack channel stops its own: its running turn ends `failed` with `terminal_reason` `emergency_stopped`, its queued input is cancelled and its worker is fenced out at once. One with a committed checkpoint is paused with `pause_reason` `emergency_stopped`; one waiting on a recovery decision or a resume keeps its state, its queued input cancelled. Each turn it cut is answered in its Slack threads as a turn a stop of one session ends; no other line is posted. Every conversation turn of the agent, running or waiting in the queue, ends without a decision, and every post of the agent not yet sent is cancelled. While the stop holds the agent starts no new session, on the web, the API or Slack (409 `AGENT_NOT_RUNNABLE`), and takes no conversation turn; none of its sessions takes a message, a resume or a `start_fresh` or `retry_restore` recovery decision (403 FORBIDDEN), until it is turned on again (POST /v1/agents/{id}/reenable). A paused session resumes only after that, when a person resumes it; its cut-off turn goes on only from its [Continue] (POST /v1/sessions/{id}/turns/{turn_id}/continue), never by itself. The answer is the counts of sessions, turns and posts stopped: nothing written in the agent's sessions. An agent stopped already answers 409 REVISION_CONFLICT. Admins and the agent's admins, signed in; API keys are refused. Writes an `emergency_stop_agent` receipt with the reason and the counts.",
+    auth: "session",
+    body: "AgentEmergencyStopRequest",
+    requestExample: { reason: "The agent may be leaking a customer's data" },
+    success: {
+      status: 200,
+      schema: "AgentEmergencyStopResponse",
+      description: "What the stop ended.",
+      example: {
+        agent_id: "019a0000-0000-7000-8000-0000000000b1",
+        stopped: { sessions: 2, turns: 3, posts: 1 },
+        receipt_id: EXAMPLE_RECEIPT_ID,
+      },
+    },
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/agents/{id}/reenable",
+    operationId: "reenableAgent",
+    tag: "Agents",
+    summary: "Turn an emergency-stopped agent on again",
+    description:
+      "Ends the agent's emergency stop: it is `active` again and starts sessions and conversation turns as before. The `reason` is required (empty or blank answers 400). Sessions the stop paused stay paused: each goes on only when a person resumes it, and its cut-off turn only from its [Continue]. What the stop cancelled stays cancelled. An agent no stop holds answers 200 with a null `receipt_id` and nothing written, so a second call changes nothing. Admins and the agent's admins, signed in; API keys are refused. Writes a `reenable_agent` receipt with the reason and the stop it ended.",
+    auth: "session",
+    body: "AgentEmergencyStopRequest",
+    requestExample: { reason: "The leak is closed" },
+    success: {
+      status: 200,
+      schema: "ReenableAgentResponse",
+      description:
+        "The agent, on again; `receipt_id` is null when it was not stopped.",
+      example: {
+        agent_id: "019a0000-0000-7000-8000-0000000000b1",
+        receipt_id: EXAMPLE_RECEIPT_ID,
+      },
+    },
+    errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
     method: "get",
     path: "/v1/agents/{id}/routines",
     operationId: "listAgentRoutines",
@@ -9591,7 +9646,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Save the agent's GitHub settings",
     description:
-      "Replaces the agent's whole settings row in one transaction and makes no release: a new session reads it at once, and a change that narrows reaches running sessions too. `expected_revision` is `settings_revision` as read (null when there was no row); another value answers 409 `REVISION_CONFLICT`. `push_attached` (`allow` or `deny`) is optional: left out, a first save takes the active release's policy (`allow` without a release or its GitHub settings, `deny` where its pin had the retired push approval switch on or cannot be read) and a later save keeps the policy the row applies now (`deny` where the retired push approval switch or `ask` was saved). `push_approval` and `push_attached: ask` are refused (400): no person approves a push. `start_repository_id` is optional and read by nothing; the console sends null so an API from before, which requires it, still saves. `updated_by` is always the caller, so the first save of an agent also fixes the rollback floor at the snapshot-reading image. Only repositories the save adds are checked against the catalog and the workspace's repository ceiling, and features it turns on against the feature ceiling (400 with `reason_code`). `settings.features.merge` (optional; left out it is off) lets the agent squash-merge the pull request its own session opened, under the ceiling's `merge`; a release pin never carries it. Writes a `set_agent_github` receipt with `result.change = \"settings\"` and the values before and after; `receipt_id` is null when a person's row already held them. Agent managers with a web session only; API keys are refused.",
+      "Replaces the agent's whole settings row in one transaction and makes no release: a new session reads it at once, a session already running on the agent's settings takes a change that widens from its next turn, and a change that narrows reaches running sessions at once. `expected_revision` is `settings_revision` as read (null when there was no row); another value answers 409 `REVISION_CONFLICT`. `push_attached` (`allow` or `deny`) is optional: left out, a first save takes the active release's policy (`allow` without a release or its GitHub settings, `deny` where its pin had the retired push approval switch on or cannot be read) and a later save keeps the policy the row applies now (`deny` where the retired push approval switch or `ask` was saved). `push_approval` and `push_attached: ask` are refused (400): no person approves a push. `start_repository_id` is optional and read by nothing; the console sends null so an API from before, which requires it, still saves. `updated_by` is always the caller, so the first save of an agent also fixes the rollback floor at the snapshot-reading image. Only repositories the save adds are checked against the catalog and the workspace's repository ceiling, and features it turns on against the feature ceiling (400 with `reason_code`). `settings.features.merge` (optional; left out it is off) lets the agent squash-merge the pull request its own session opened, under the ceiling's `merge`; a release pin never carries it. Writes a `set_agent_github` receipt with `result.change = \"settings\"` and the values before and after; `receipt_id` is null when a person's row already held them. Agent managers with a web session only; API keys are refused.",
     auth: "session",
     body: "PutAgentGitHubSettingsRequest",
     requestExample: {
@@ -9679,7 +9734,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Turn workspace MCP servers on or off for the agent",
     description:
-      "`server_ids` is the servers the agent uses afterwards, up to 64 (what one session carries). `seen_server_ids` is the servers the client last read: when given, only a seen server not in `server_ids` is turned off, and a server outside both keeps the state it has (one added since the client's read is not turned off); a server in `server_ids` is on whether seen or not. Without `seen_server_ids` every other server of the workspace is turned off, and a server added later is on until an agent manager turns it off. Every id in `server_ids` must be one of the workspace's servers (400 `server_unknown`), each list naming an id once (`duplicate`); a seen id that is not a server of the workspace is ignored. It makes no release: a session that starts after the save takes the new set, and a server turned off, disconnected or deleted is refused to a running session at its next request. Writes a `set_agent_workspace_mcp` receipt with the servers' ids and names before and after; `receipt_id` is null when the agent already had that set. Agent managers with a web session only; API keys are refused.",
+      "`server_ids` is the servers the agent uses afterwards, up to 64 (what one session carries). `seen_server_ids` is the servers the client last read: when given, only a seen server not in `server_ids` is turned off, and a server outside both keeps the state it has (one added since the client's read is not turned off); a server in `server_ids` is on whether seen or not. Without `seen_server_ids` every other server of the workspace is turned off, and a server added later is on until an agent manager turns it off. Every id in `server_ids` must be one of the workspace's servers (400 `server_unknown`), each list naming an id once (`duplicate`); a seen id that is not a server of the workspace is ignored. It makes no release: a session that starts after the save takes the new set at once, a session already running takes a server turned on from its next turn, and a server turned off, disconnected or deleted is refused to a running session at its next request. Writes a `set_agent_workspace_mcp` receipt with the servers' ids and names before and after; `receipt_id` is null when the agent already had that set. Agent managers with a web session only; API keys are refused.",
     auth: "session",
     body: "PutAgentWorkspaceMcpServersRequest",
     requestExample: { server_ids: [EXAMPLE_WORKSPACE_MCP_SERVER_ID] },
@@ -10593,7 +10648,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Replace what callers may do through an agent",
     description:
-      "Admins and the agent's own admins; never an API key. The whole set is replaced and `If-Match: <revision>` is required, so two edits cannot overwrite each other: the later one answers 412. A target is a `workspace`, a `team` or a Slack `channel`, once each; a person is not a target here (400). Tool, MCP server and credential names are not checked. A repository id this edit adds to a target must be in the catalog (400, `details.reason_code` `repository_not_in_catalog`, `details.repository_ids`); an id the target already holds stays, whatever the catalog says now, and counts as no allowance. An admin names any live team; anyone else adds a rule only for a team they are in (403 FORBIDDEN, `details.reason_code` `team_not_allowed`), and removing a rule needs only this right. A team that is not in the workspace or is deleted is 404. Archiving a team deletes its rules and moves the `revision` of the agents that had one. This changes no session by itself. Writes a `set_agent_caller_limits` receipt with the rules before and after unless nothing changed (`receipt_id` null, `revision` kept).",
+      "Admins and the agent's own admins; never an API key. The whole set is replaced and `If-Match: <revision>` is required, so two edits cannot overwrite each other: the later one answers 412. A target is a `workspace`, a `team` or a Slack `channel`, once each; a person is not a target here (400). Tool, MCP server and credential names are not checked. A repository id this edit adds to a target must be in the catalog (400, `details.reason_code` `repository_not_in_catalog`, `details.repository_ids`); an id the target already holds stays, whatever the catalog says now, and counts as no allowance. An admin names any live team; anyone else adds a rule only for a team they are in (403 FORBIDDEN, `details.reason_code` `team_not_allowed`), and removing a rule needs only this right. A team that is not in the workspace or is deleted is 404. Archiving a team deletes its rules and moves the `revision` of the agents that had one. A session already running has the limits of whoever started it fixed on it again at its next turn boundary, so a limit this edit lifts no longer holds a widened server or tool back from that turn. Writes a `set_agent_caller_limits` receipt with the rules before and after unless nothing changed (`receipt_id` null, `revision` kept).",
     auth: "session",
     body: "PutAgentCallerLimitsRequest",
     requestExample: {

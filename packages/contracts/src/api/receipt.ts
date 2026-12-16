@@ -351,6 +351,11 @@ export const RECEIPT_OPERATION_VALUES = [
   // An emergency stop of an agent in one Slack channel: the binding, the
   // stopper's reason and how many sessions, turns and posts it stopped.
   "emergency_stop_surface_binding",
+  // An emergency stop of the whole agent by one of its admins, and its end:
+  // the reason, how many sessions, turns and posts it stopped, and on the
+  // end the stop it ended.
+  "emergency_stop_agent",
+  "reenable_agent",
   // A person's action on one file of an agent's memory folder: a file put
   // back to an earlier revision, deleted for good, or a held revision let
   // in. The file's id, revisions and body hashes, never its text or path.
