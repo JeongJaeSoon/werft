@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import {
+  chmod,
   mkdir,
   mkdtemp,
   readFile,
@@ -70,7 +72,9 @@ describe("scripts/local.sh", () => {
 printf '%s\\n' "$*" | head -n 1 >> "${dir}/docker-calls"
 # Whether the master key reached docker, and how long: never the value.
 echo "\${PLATFORM_SECRET_KEY-unset}" | awk '{ print ($0 == "unset" ? $0 : length($0)) }' >> "${dir}/key-env"
-printf '%s %s\\n' "\${#EGRESS_AUTHORIZER_TOKEN}" "\${#POSTGRES_APP_PASSWORD}" >> "${dir}/stack-secrets-env"
+t=unset; [ -z "\${EGRESS_AUTHORIZER_TOKEN+x}" ] || t=\${#EGRESS_AUTHORIZER_TOKEN}
+p=unset; [ -z "\${POSTGRES_APP_PASSWORD+x}" ] || p=\${#POSTGRES_APP_PASSWORD}
+echo "$t $p" >> "${dir}/stack-secrets-env"
 case "$*" in
   *" exec -T fake-git bun -e "*) echo "__Host-werft_session=stub-cookie" ;;
   *" logs -f --no-log-prefix"*) printf '%s\\n' "$STUB_LOGS" ;;
@@ -150,8 +154,9 @@ echo '{"status":"ready"}'
     // undefined unsets a variable, the shell's included.
     env: Record<string, string | undefined> = {},
     stdin?: string,
+    bashFlags: string[] = [],
   ) {
-    const handle = Bun.spawn(["bash", script, ...args], {
+    const handle = Bun.spawn(["bash", ...bashFlags, script, ...args], {
       stdin: stdin === undefined ? "ignore" : new Blob([stdin]),
       env: defined({
         ...process.env,
@@ -472,11 +477,16 @@ echo '{"status":"ready"}'
   });
 
   test("forget-lost-checkpoints runs its CLI in a one-off api container and deletes nothing", async () => {
+    await writeFile(config, rendered("local"));
     const result = await run(["forget-lost-checkpoints"]);
     expect(result.exitCode).toBe(0);
     expect(await calls("docker-calls")).toEqual([
+      `${noMode} config --format json`,
       `${noMode} run --rm -T --build api bun run apps/control-host/src/cli/forget-lost-checkpoints.ts`,
     ]);
+    // Its `run` starts migrate and the api: on the project's kept values,
+    // not compose.core.yml's public fallbacks.
+    expect((await calls("stack-secrets-env")).at(-1)).toBe("48 32");
   });
 
   test("up and status read /readyz where compose publishes the api", async () => {
@@ -913,7 +923,7 @@ echo "$VITE_API_TARGET $*" >> "${dir}/bun-calls"
       AGENT_PLATFORM_DOTENV: dotenv,
     });
     expect(fromDotenv.exitCode).toBe(0);
-    expect(await upSecrets()).toBe("0 32");
+    expect(await upSecrets()).toBe("unset 32");
     expect(await stat(token).catch(() => null)).toBeNull();
     expect(await readFile(password, "utf8")).toMatch(/^[0-9a-f]{32}\n$/);
 
@@ -927,6 +937,129 @@ echo "$VITE_API_TARGET $*" >> "${dir}/bun-calls"
       ).exitCode,
     ).toBe(0);
     expect(await upSecrets()).toBe("48 32");
+  });
+
+  test(".env lines are read as compose reads them: an empty value gets one made, an export line's value is left to compose", async () => {
+    await writeFile(config, rendered("local"));
+    const state = join(dir, "dotenv-secrets-state");
+    const dotenv = join(dir, "secrets.env");
+    const env = {
+      AGENT_PLATFORM_STATE_DIR: state,
+      AGENT_PLATFORM_DOTENV: dotenv,
+      COMPOSE_PROJECT_NAME: "ap-dotenv",
+      STUB_API: "127.0.0.1:43123",
+    };
+    const token = join(state, "ap-dotenv.EGRESS_AUTHORIZER_TOKEN");
+
+    // Both are no value to compose, which would take its public fallback.
+    await writeFile(
+      dotenv,
+      'EGRESS_AUTHORIZER_TOKEN=\r\nPOSTGRES_APP_PASSWORD="" # none\n',
+    );
+    expect((await run(["up", "--fake-model"], env)).exitCode).toBe(0);
+    expect(await upSecrets()).toBe("48 32");
+    const made = await readFile(token, "utf8");
+    expect(made).toMatch(/^[0-9a-f]{48}\n$/);
+
+    // The last line wins; the shell's empty one would win over it.
+    await writeFile(
+      dotenv,
+      `EGRESS_AUTHORIZER_TOKEN=\nexport EGRESS_AUTHORIZER_TOKEN=${randomBytes(20).toString("hex")}\n`,
+    );
+    for (const shell of [{}, { EGRESS_AUTHORIZER_TOKEN: "" }]) {
+      expect(
+        (await run(["up", "--fake-model"], { ...env, ...shell })).exitCode,
+      ).toBe(0);
+      expect(await upSecrets()).toBe("unset 32");
+    }
+    expect(await readFile(token, "utf8")).toBe(made);
+  });
+
+  test.skipIf(process.getuid?.() === 0)(
+    "a kept value that cannot be read stops up before compose starts anything",
+    async () => {
+      await writeFile(config, rendered("local"));
+      const state = join(dir, "unreadable-state");
+      await mkdir(state);
+      const token = join(state, "ap-unreadable.EGRESS_AUTHORIZER_TOKEN");
+      await writeFile(token, `${randomBytes(24).toString("hex")}\n`);
+      await chmod(token, 0o000);
+      const result = await run(["up", "--fake-model"], {
+        AGENT_PLATFORM_STATE_DIR: state,
+        COMPOSE_PROJECT_NAME: "ap-unreadable",
+        STUB_API: "127.0.0.1:43123",
+      });
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr).toContain(
+        `cannot read ${token}; nothing was started`,
+      );
+      expect(
+        (await calls("docker-calls")).filter((call) => / up\b/.test(call)),
+      ).toEqual([]);
+    },
+  );
+
+  test("a blank kept value is made again, never passed on empty", async () => {
+    await writeFile(config, rendered("local"));
+    const state = join(dir, "blank-state");
+    await mkdir(state);
+    const token = join(state, "ap-blank.EGRESS_AUTHORIZER_TOKEN");
+    const password = join(state, "ap-blank.POSTGRES_APP_PASSWORD");
+    await writeFile(token, "\n");
+    await writeFile(password, "");
+    const result = await run(["up", "--fake-model"], {
+      AGENT_PLATFORM_STATE_DIR: state,
+      COMPOSE_PROJECT_NAME: "ap-blank",
+      STUB_API: "127.0.0.1:43123",
+    });
+    expect(result.exitCode).toBe(0);
+    expect(await upSecrets()).toBe("48 32");
+    expect(await readFile(token, "utf8")).toMatch(/^[0-9a-f]{48}\n$/);
+    expect(await readFile(password, "utf8")).toMatch(/^[0-9a-f]{32}\n$/);
+    for (const file of [token, password])
+      expect((await stat(file)).mode & 0o777).toBe(0o600);
+  });
+
+  test("reset that cannot keep the stack's secrets stops before down deletes anything", async () => {
+    await writeFile(config, rendered("local"));
+    const blocker = join(dir, "blocker");
+    await writeFile(blocker, "");
+    const result = await run(["reset", "--fake-model"], {
+      AGENT_PLATFORM_STATE_DIR: join(blocker, "state"),
+      PLATFORM_SECRET_KEY: randomBytes(32).toString("hex"),
+      STUB_API: "127.0.0.1:43123",
+    });
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain("cannot keep EGRESS_AUTHORIZER_TOKEN in");
+    expect(
+      (await calls("docker-calls")).filter((call) => / (up|down)\b/.test(call)),
+    ).toEqual([]);
+  });
+
+  test("bash -x prints none of the stack's secrets", async () => {
+    await writeFile(config, rendered("local"));
+    const state = join(dir, "traced-state");
+    const given = randomBytes(16).toString("hex");
+    const result = await run(
+      ["up", "--fake-model"],
+      {
+        AGENT_PLATFORM_STATE_DIR: state,
+        COMPOSE_PROJECT_NAME: "ap-traced",
+        POSTGRES_APP_PASSWORD: given,
+        STUB_API: "127.0.0.1:43123",
+      },
+      undefined,
+      ["-x"],
+    );
+    expect(result.exitCode).toBe(0);
+    expect(result.stderr).toContain("+ compose up -d --build");
+    const made = await Promise.all(
+      ["ap-traced.secret-key", "ap-traced.EGRESS_AUTHORIZER_TOKEN"].map(
+        async (name) => (await readFile(join(state, name), "utf8")).trim(),
+      ),
+    );
+    for (const value of [given, ...made])
+      expect(result.stderr).not.toContain(value);
   });
 
   test.each(["up", "reset"])(
