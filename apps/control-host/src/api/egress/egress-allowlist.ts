@@ -180,22 +180,20 @@ export async function carryPrivateAllowlist(deps: {
 }
 
 /** Starts the carry above, not awaited, its notes logged as warnings. */
-export function carryPrivateAllowlistOnStart(deps: {
-  db: Database;
-  env: Readonly<Record<string, string | undefined>>;
-  tracing: TracingSettings | undefined;
-  network: (endpoint: string) => Promise<EndpointNetwork>;
-  logger: Pick<StructuredLogger, "warn">;
-  stop: AbortSignal;
-}): void {
+export function carryAllowlist(
+  db: Database,
+  tracing: TracingSettings | undefined,
+  network: (endpoint: string) => Promise<EndpointNetwork>,
+  deps: { logger: Pick<StructuredLogger, "warn">; stop: AbortSignal },
+): void {
   void carryPrivateAllowlist({
-    env: deps.env,
+    env: process.env,
     collectorHost:
-      deps.tracing === undefined
+      tracing === undefined
         ? null
-        : egressHostOf(new URL(deps.tracing.endpoint).hostname),
-    network: deps.network,
-    store: createPostgresEgressDestinationStore(deps.db),
+        : egressHostOf(new URL(tracing.endpoint).hostname),
+    network,
+    store: createPostgresEgressDestinationStore(db),
     stop: deps.stop,
   })
     .then((notes) => {

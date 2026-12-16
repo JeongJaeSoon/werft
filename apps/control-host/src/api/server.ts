@@ -305,10 +305,7 @@ import {
 } from "./conversation-runtime.ts";
 import { PostgresConversationTurnNotifier } from "./conversation-turn-notifier.ts";
 import { apiDatabases } from "./databases.ts";
-import {
-  carryPrivateAllowlistOnStart,
-  skillGateHosts,
-} from "./egress/egress-allowlist.ts";
+import { carryAllowlist, skillGateHosts } from "./egress/egress-allowlist.ts";
 import {
   createEgressAuthorizer,
   egressAuthorizerConfigFromEnv,
@@ -1441,11 +1438,7 @@ carryOperatorPrivateOnStart({
   // The same for repositories' git hosts.
   repositories: createRepositoryNetworkCarry(db),
 });
-carryPrivateAllowlistOnStart({
-  db,
-  env: process.env,
-  tracing: tracingSettings,
-  network: connectionNetworkJudged,
+carryAllowlist(db, tracingSettings, connectionNetworkJudged, {
   logger,
   stop: carryStop.signal,
 });
