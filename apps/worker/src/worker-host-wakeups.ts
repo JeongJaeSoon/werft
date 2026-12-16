@@ -8,6 +8,7 @@ import {
   pendingWakeupsOf,
   type RuntimeEvent,
 } from "@werft-ai/runtime-core";
+import type { WorkerTimeouts } from "./config.ts";
 import type { EventPublisher } from "./event-publisher.ts";
 import type { Settlement, Stop } from "./worker-host-types.ts";
 
@@ -103,16 +104,24 @@ export class WakeupNotices {
   }
 
   /**
-   * Whether an idle worker past its idle time stays on for a pending wakeup,
-   * which would otherwise go with the engine: until its time, and one poll
-   * past it for the engine to begin the answer. A person waiting for the
-   * slot does not wait for it (`stop_background`), nor does a run of woken
-   * answers that keep coming back the same: it is ended as idle, not refused.
+   * Whether a worker `idleFor` with no input has idled out: past its idle
+   * time, and no pending wakeup holds it on. A wakeup would go with the
+   * engine, so it holds until its time, and one poll past it for the engine
+   * to begin the answer. A person waiting for the slot does not wait for it
+   * (`stop_background`), nor does a run of woken answers that keep coming
+   * back the same: that ends as idle, not refused.
    */
-  holdsIdle(run: AgentRun, pollMs: number): boolean {
-    if (this.repeating()) return false;
+  idledOut(
+    run: AgentRun,
+    idleFor: number,
+    timeouts: Pick<WorkerTimeouts, "idleTimeoutMs" | "nextInputWaitMs">,
+  ): boolean {
+    if (idleFor < timeouts.idleTimeoutMs) return false;
+    if (this.repeating()) return true;
     const now = this.clock().getTime();
-    return pendingWakeupsOf(run).some((at) => at + pollMs > now);
+    return !pendingWakeupsOf(run).some(
+      (at) => at + timeouts.nextInputWaitMs > now,
+    );
   }
 
   /** Tells each wakeup still pending, once, that it will not fire. */
@@ -125,9 +134,29 @@ export class WakeupNotices {
   }
 
   /**
+   * A pause releases the engine, and nothing the attempt writes once it has
+   * lands: what it drops is told before the release is asked for. When the
+   * pause is withdrawn instead, the same engine carries on and its wakeup
+   * is told set again.
+   */
+  async pausing<T>(run: AgentRun, release: () => Promise<T>): Promise<T> {
+    const pending = pendingWakeupsOf(run).filter((at) => !this.told.has(at));
+    this.drop(run, "paused");
+    const released = await release();
+    if (released === "withdrawn") {
+      for (const at of pending) {
+        if (!pendingWakeupsOf(run).includes(at)) continue;
+        this.told.delete(at);
+        this.notice("wakeup_set", at);
+      }
+    }
+    return released;
+  }
+
+  /**
    * At the attempt's end, what its stop does to the wakeups still pending.
-   * A lost lease writes nothing, and a failure or a pause has no reason of
-   * its own: the session shows the attempt ended.
+   * A lost lease writes nothing, a reader tells it from the attempt having
+   * ended; a pause has told them already (`pausing`).
    */
   ended(run: AgentRun | undefined, stop: Stop | undefined): void {
     if (run === undefined) return;
@@ -135,6 +164,8 @@ export class WakeupNotices {
       this.drop(run, this.repeating() ? "repeated" : "idle_exit");
     } else if (stop?.kind === "drain") {
       this.drop(run, this.parked ? "parked" : "drained");
+    } else if (stop?.kind === "failed") {
+      this.drop(run, "failed");
     }
   }
 

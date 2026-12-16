@@ -128,6 +128,11 @@ export const WAKEUP_DROP_REASON_VALUES = [
   "repeated",
   // A person turned the session's wakeups off.
   "turned_off",
+  // The session was paused, which released the engine.
+  "paused",
+  // The attempt failed. One that lost its lease writes nothing: a reader
+  // tells that from the attempt having ended.
+  "failed",
 ] as const;
 export type WakeupDropReason = (typeof WAKEUP_DROP_REASON_VALUES)[number];
 // Why an approval request waits without the checkpoint the worker tried to

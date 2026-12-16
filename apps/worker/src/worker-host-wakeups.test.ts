@@ -304,7 +304,7 @@ describe("WorkerHost wakeup notices", () => {
     expect(noticesOf(drained.gateway)).toEqual([]);
   });
 
-  test("an attempt that fails with a wakeup pending tells no drop: the session shows the attempt ended", async () => {
+  test("a wakeup pending when the attempt fails is told dropped for the failure", async () => {
     const at = Date.now() - 1_000;
     const { gateway, host } = harness(
       // The engine's stream ends after the turn.
@@ -321,7 +321,53 @@ describe("WorkerHost wakeup notices", () => {
     expect(summary.outcome).toBe("failed");
     expect(noticesOf(gateway)).toEqual([
       { type: "system", subtype: "wakeup_set", at: iso(at) },
+      {
+        type: "system",
+        subtype: "wakeup_dropped",
+        reason: "failed",
+        at: iso(at),
+      },
     ]);
+  });
+
+  test("a wakeup pending when the session is paused is told dropped before the release, after which nothing lands", async () => {
+    const at = Date.now() + 60_000;
+    const { gateway, host } = harness(
+      [
+        { type: "await-input" },
+        { type: "emit", message: resultMessage(SESSION_ID, 1) },
+        { type: "await-input" },
+      ],
+      {
+        timeouts: { heartbeatIntervalMs: 5, idleTimeoutMs: 60_000 },
+        wrapRun: settingOnSend(at),
+      },
+    );
+    gateway.enqueue("check back on it");
+    const loop = host.runLoop();
+    await waitFor(() => gateway.finalized.length === 1, "turn 1 finalized");
+
+    gateway.control = {
+      control_id: crypto.randomUUID(),
+      kind: "pause",
+      target_turn_id: null,
+      issued_at: new Date().toISOString(),
+    };
+    const summary = await loop;
+
+    expect(summary.outcome).toBe("paused");
+    expect(noticesOf(gateway)).toEqual([
+      { type: "system", subtype: "wakeup_set", at: iso(at) },
+      {
+        type: "system",
+        subtype: "wakeup_dropped",
+        reason: "paused",
+        at: iso(at),
+      },
+    ]);
+    expect(gateway.calls.lastIndexOf("appendEvents")).toBeLessThan(
+      gateway.calls.indexOf("release"),
+    );
   });
 });
 
@@ -591,6 +637,7 @@ function noticesAt(now: number) {
 const settled = (status: Settlement["status"], reason: string | null) =>
   ({ status, reason, result: null }) as Settlement;
 const ANY_EVENT = { type: "model.activity" } as never;
+const IDLE = { idleTimeoutMs: 60, nextInputWaitMs: 10 };
 const NOW = Date.parse("2027-01-15T08:00:00.000Z");
 
 const said = (text: string, parent: string | null = null) =>
@@ -654,7 +701,7 @@ describe("WakeupNotices woken three times the same", () => {
       const { notices, published } = noticesAt(NOW);
       const run = wokenAnswers(notices, [first, second, first]);
 
-      expect(notices.holdsIdle(run, 10)).toBe(false);
+      expect(notices.idledOut(run, 60, IDLE)).toBe(true);
       notices.ended(run, { kind: "idle", reason: "test" });
       expect(published.at(-1)).toEqual({
         type: "system",
@@ -682,7 +729,7 @@ describe("WakeupNotices woken three times the same", () => {
       const { notices, published } = noticesAt(NOW);
       const run = wokenAnswers(notices, answers);
 
-      expect(notices.holdsIdle(run, 10)).toBe(true);
+      expect(notices.idledOut(run, 60, IDLE)).toBe(false);
       notices.ended(run, { kind: "idle", reason: "test" });
       expect(published.at(-1)).toMatchObject({ reason: "idle_exit" });
     },
@@ -690,12 +737,63 @@ describe("WakeupNotices woken three times the same", () => {
 });
 
 describe("WakeupNotices", () => {
-  test("an idle worker stays for a wakeup until one poll past its time", () => {
+  test("an idle worker past its idle time stays for a wakeup until one poll past the wakeup's time", () => {
     const { notices } = noticesAt(NOW);
-    expect(notices.holdsIdle(fakeRun([]), 10)).toBe(false);
-    expect(notices.holdsIdle(fakeRun([NOW - 10]), 10)).toBe(false);
-    expect(notices.holdsIdle(fakeRun([NOW - 9]), 10)).toBe(true);
-    expect(notices.holdsIdle(fakeRun([NOW + 60_000]), 10)).toBe(true);
+    expect(notices.idledOut(fakeRun([]), 59, IDLE)).toBe(false);
+    expect(notices.idledOut(fakeRun([]), 60, IDLE)).toBe(true);
+    expect(notices.idledOut(fakeRun([NOW - 10]), 60, IDLE)).toBe(true);
+    expect(notices.idledOut(fakeRun([NOW - 9]), 60, IDLE)).toBe(false);
+    expect(notices.idledOut(fakeRun([NOW + 60_000]), 60, IDLE)).toBe(false);
+  });
+
+  test.each<[string, unknown, number[], unknown[]]>([
+    ["committed", "committed", [NOW + 60_000], []],
+    [
+      "withdrawn",
+      "withdrawn",
+      [NOW + 60_000],
+      [{ type: "system", subtype: "wakeup_set", at: iso(NOW + 60_000) }],
+    ],
+    // It fired while the release was out: nothing is pending to set again.
+    ["withdrawn after the wakeup went", "withdrawn", [], []],
+  ])(
+    "a pause %s tells the wakeup dropped first",
+    async (_name, answer, after, then) => {
+      const { notices, published } = noticesAt(NOW);
+      const times = [NOW + 60_000];
+      const run = fakeRun(times);
+      const released = await notices.pausing(run, async () => {
+        expect(published).toEqual([
+          {
+            type: "system",
+            subtype: "wakeup_dropped",
+            reason: "paused",
+            at: iso(NOW + 60_000),
+          },
+        ]);
+        times.splice(0, times.length, ...after);
+        return answer;
+      });
+
+      expect(released).toBe(answer);
+      expect(published.slice(1)).toEqual(then);
+    },
+  );
+
+  test("a pause with nothing pending, or only a wakeup told already, tells nothing", async () => {
+    const { notices, published } = noticesAt(NOW);
+    const run = fakeRun([NOW + 60_000]);
+    notices.drop(run, "budget");
+    await notices.pausing(run, async () => "withdrawn");
+    await notices.pausing(fakeRun([]), async () => "withdrawn");
+    expect(published).toEqual([
+      {
+        type: "system",
+        subtype: "wakeup_dropped",
+        reason: "budget",
+        at: iso(NOW + 60_000),
+      },
+    ]);
   });
 
   test("a wakeup gone at its time is fired, the boundary included; one gone before it, or during a turn, is told nothing", () => {
@@ -762,23 +860,16 @@ describe("WakeupNotices", () => {
     ]);
   });
 
+  // Idle exit, drain and failure are told in the host tests above.
   test.each<[string, Stop["kind"], Settlement | undefined, string | null]>([
-    ["an idle exit", "idle", undefined, "idle_exit"],
-    ["a drain", "drain", undefined, "drained"],
     [
       "a drain after a parked turn",
       "drain",
       settled("interrupted", "input_wait_parked"),
       "parked",
     ],
-    [
-      "a drain after a turn that was not parked",
-      "drain",
-      settled("completed", null),
-      "drained",
-    ],
-    ["a failure", "failed", undefined, null],
     ["a lost lease", "lost", undefined, null],
+    // Told before its release (`pausing`).
     ["a pause", "paused", undefined, null],
   ])("at the end of %s", (_name, kind, last, reason) => {
     const { notices, published } = noticesAt(NOW);

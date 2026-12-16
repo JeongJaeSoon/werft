@@ -1052,9 +1052,9 @@ export class WorkerHost {
         if (this.stopping !== undefined || this.pauseControl === undefined) {
           continue;
         }
-        if ((await this.commitPause(this.pauseControl)) !== "withdrawn") {
-          return;
-        }
+        const control = this.pauseControl;
+        const done = this.wakeups.pausing(run, () => this.commitPause(control));
+        if ((await done) !== "withdrawn") return;
         // The pause was cancelled: the same engine carries on, and the time
         // spent held is not idleness.
         lastInputAt = performance.now();
@@ -1103,10 +1103,10 @@ export class WorkerHost {
         }
         const idleFor = performance.now() - lastInputAt;
         const handover = next.stop_background === true;
-        const idle =
-          idleFor >= this.options.timeouts.idleTimeoutMs &&
-          !this.wakeups.holdsIdle(run, this.options.timeouts.nextInputWaitMs);
-        if (handover || idle) {
+        if (
+          handover ||
+          this.wakeups.idledOut(run, idleFor, this.options.timeouts)
+        ) {
           const ready = await this.owedCapture.readyToIdleOut(
             run,
             handover ? null : idleFor - this.options.timeouts.idleTimeoutMs,
