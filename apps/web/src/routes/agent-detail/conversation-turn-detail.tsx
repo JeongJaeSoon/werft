@@ -432,7 +432,7 @@ function TurnBody({
               {t("agent.conversations.detail.noRepositoryReads")}
             </Text>
           ) : (
-            <ul className="m-0 flex min-w-0 flex-col gap-1 pl-5">
+            <ul className="m-0 flex min-w-0 flex-col gap-1 p-0">
               {places.map((place) => (
                 <li
                   key={`${place.kind} ${place.repository} ${place.path} ${place.number} ${place.commit}`}
