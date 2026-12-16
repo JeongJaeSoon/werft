@@ -208,11 +208,7 @@ async function supervise(role: PassLoopRoleName): Promise<number> {
     await slackRoleStartup(process.env);
     wakeDatabaseUrl = queueDatabaseUrl(process.env);
   } else {
-    const { assertReconcilerEnvironment } = await import(
-      "./reconciler/reconcile.ts"
-    );
     queueDatabaseUrl(process.env);
-    assertReconcilerEnvironment(process.env);
   }
   const logger = createLogger({ level });
   // Once per loop, not per pass: the settings do not change under it.
