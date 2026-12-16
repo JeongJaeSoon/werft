@@ -140,6 +140,8 @@ export const networkAccessKo = {
   "networkAccess.ca.downloadFor": "{state} CA의 인증서 내려받기",
   "networkAccess.ca.waiting":
     "넘김을 기다리는 중: 옛 CA로 시작한 실행이 아직 있습니다.",
+  "networkAccess.ca.expiry":
+    "Werft는 CA가 끝나기 전에 스스로 돌리지 않습니다. CA가 끝나면 그 CA가 서명한 잎 인증서도 믿기지 않아 풀어 보는 주소의 연결이 실패합니다. 끝나는 날보다 넉넉히 앞서 돌리기를 누르세요.",
   "networkAccess.ca.rotate": "돌리기",
   "networkAccess.ca.rotateTitle": "CA를 돌릴까요?",
   "networkAccess.ca.rotateBody":
@@ -298,6 +300,8 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.ca.downloadFor": "Download the certificate of the {state} CA",
   "networkAccess.ca.waiting":
     "Waiting to take over: a run that started with the old CA is still open.",
+  "networkAccess.ca.expiry":
+    "Werft does not rotate the CA on its own before it expires. Once the CA expires, the leaf certificates it signed are no longer trusted either, and connections to inspected addresses fail. Rotate well before the expiry date.",
   "networkAccess.ca.rotate": "Rotate",
   "networkAccess.ca.rotateTitle": "Rotate the CA?",
   "networkAccess.ca.rotateBody":
@@ -460,6 +464,8 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.ca.downloadFor": "{state}の CA の証明書をダウンロード",
   "networkAccess.ca.waiting":
     "引き継ぎを待っています: 古い CA で開始した実行がまだ残っています。",
+  "networkAccess.ca.expiry":
+    "Werft は CA の有効期限が来る前に自動でローテーションしません。CA の有効期限が切れると、その CA が署名したリーフ証明書も信頼されなくなり、検査するアドレスへの接続が失敗します。有効期限より十分前にローテーションしてください。",
   "networkAccess.ca.rotate": "ローテーション",
   "networkAccess.ca.rotateTitle": "CA をローテーションしますか？",
   "networkAccess.ca.rotateBody":

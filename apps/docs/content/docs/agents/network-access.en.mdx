@@ -119,6 +119,8 @@ There is no way to delete the CA; you can only rotate it.
 3. To switch immediately without waiting for open runs, click **Switch now**. The old private key is deleted right away; sessions already running get certificate errors on inspected addresses until restarted, while new sessions work at once.
 4. For tools that require manual trust configuration, click **Download certificate** on a row to save its public certificate (`.crt`). A **Retired** (`retired`) CA's public certificate stays trusted by new sessions for 24 hours (`trusted_until`).
 
+A CA is valid for two years from the day it is made, and Werft does not rotate it on its own as the expiry date (`expires_at`) approaches. The leaf certificates the proxy obtains for each inspected address last 24 hours, and their expiry is not cut back to the CA's. So the moment the CA expires, the leaves it signed are no longer trusted either, and connections to inspected addresses fail. Click **Rotate** well before the expiry date shown under **HTTPS inspection**, and check that the new CA has taken over as **Current**. If the expiry date draws near while the handover is still waiting, use **Switch now**.
+
 Through the API, call `/v1/workspace/egress-ca` with your signed-in web session (`WEB` headers from [Create](/agents/create#log-in)). `GET` only reads the current state and never creates a CA. `POST /v1/workspace/egress-ca/rotate` creates the first CA if none exists, or rotates an existing one using `mode` (`"staged"` or `"now"`). Sending `"staged"` while a `next` CA is already waiting (`waiting: true`) returns `409 rotation_pending`.
 
 ```bash
