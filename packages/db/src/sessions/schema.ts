@@ -365,10 +365,8 @@ export const sessions = pgTable(
     usageTeamId: uuid("usage_team_id"),
     requesterKind: text("requester_kind"),
     requesterId: text("requester_id"),
-    // The caller limit of the person who started the session, and the two
-    // starts below, as they were when it started or when the last turn
-    // boundary took them again (`sessionStartsNow`); a change since can only
-    // narrow them for the turn running.
+    // The starter's caller limit and the starts below, taken at the start and
+    // each turn boundary (`sessionStartsNow`); changes between only narrow.
     callerLimit: jsonb("caller_limit").$type<unknown>(),
     callerLimitDigest: text("caller_limit_digest"),
     // An `agent` session's GitHub settings (`githubPolicyStartSchema`). Null
