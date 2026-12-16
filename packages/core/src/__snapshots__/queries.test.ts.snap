@@ -128,6 +128,21 @@ exports[`query keys 1`] = `
     },
     "connections",
   ],
+  "consoleFrame": [
+    {
+      "actor": "user:u-1",
+      "workspace": "w-1",
+    },
+    "console-frames",
+    "id-1",
+  ],
+  "consoleFrames": [
+    {
+      "actor": "user:u-1",
+      "workspace": "w-1",
+    },
+    "console-frames",
+  ],
   "firstMembers": [
     {
       "actor": "user:u-1",

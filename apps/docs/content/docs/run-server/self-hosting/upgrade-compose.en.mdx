@@ -229,6 +229,17 @@ From this release the default of the Execution setting "Idle worker" (`worker_id
 - **To keep 30 minutes, save 1800 in the console under Settings > Workspace > Execution settings, "Idle worker".** `worker_idle_sec.saved` in `GET /v1/installation-config` shows whether a value is saved.
 - After a rollback, newly started workers use 1800 seconds again. Nothing else to do.
 
+<a id="로그인과-api-key에-최대-수명을-두는-릴리스" />
+#### Release that sets a maximum lifetime for sign-ins and API keys
+
+From this release the installation has a maximum lifetime, in days, for a sign-in and for each kind of API key: 90 days for a sign-in, 365 for a personal, agent or operator key ([Maximum lifetime of sign-ins and API keys](/run-server/self-hosting/users-and-keys#로그인과-키의-최대-수명)). Migration `0537_credential_lifetimes` adds the values to the one settings row; it writes no key and no sign-in.
+
+- **A sign-in made more than 90 days before the upgrade signs in again on its next request.** Agent sessions keep running on the server, so nothing is lost.
+- **A key issued without an expiry now expires 90 days later**, from the API, the console and `keys create` alike, and an expiry more than 365 days out is refused with `400`. A script that issues keys and relies on one never expiring sets a date, or `--expires-in-days`, inside the maximum.
+- **Keys that exist are not touched**, with or without an expiry.
+- To keep the earlier behavior for a kind, an admin saves `null` for it with `PATCH /v1/credential-lifetimes`.
+- After a rollback the earlier release does not read the values: sign-ins slide as before and keys are issued with the expiry asked for. Keys issued meanwhile keep the expiry they got.
+
 <a id="이미-시작한-세션도-다음-턴부터-스킬-지정을-따르는-릴리스" />
 #### Release in which started sessions follow skill attachments from their next turn
 
