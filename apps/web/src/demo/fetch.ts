@@ -69,7 +69,11 @@ function findResponse(
  * the days between UTC dates: rounding the delta would move a day's figures
  * ahead of the console's UTC day from the afternoon of the recording on.
  */
-export function shiftTimes(text: string, deltaMs: number, days: number): string {
+export function shiftTimes(
+  text: string,
+  deltaMs: number,
+  days: number,
+): string {
   if (deltaMs === 0 && days === 0) return text;
   return text
     .replace(DATE_TIME, (whole, value: string) => {
