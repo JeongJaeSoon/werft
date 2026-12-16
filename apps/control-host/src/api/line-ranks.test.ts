@@ -7,8 +7,8 @@ import {
   WorkerGatewayError,
 } from "@werft-ai/platform";
 import type { Context } from "hono";
+import { envRuntimeTokenOf } from "../testing/runtime-tokens.ts";
 import { apiRoute, createApiApp } from "./app.ts";
-import { conversationRuntimeBearer } from "./conversation-runtime.ts";
 import {
   createEgressAuthorizer,
   EGRESS_PRIVATE_DENY_PATH,
@@ -39,7 +39,7 @@ function internalApp(seen: LineRank[]) {
         conversationRuntime: {
           turns,
           readTools: { call: refuse, decide: refuse },
-          isRuntimeBearer: conversationRuntimeBearer([RUNTIME_BEARER]),
+          runtimeTokenOf: envRuntimeTokenOf([RUNTIME_BEARER]),
         },
       }),
   });
