@@ -56,7 +56,7 @@ CREATE ROLE werft_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NO
 
 `DATABASE_URL`의 role이 superuser면(로컬 시험 클러스터) migrate가 Compose와 같이 `werft_app`을 만들거나 맞추고, 비밀번호는 `APP_DATABASE_URL`의 것으로 한다.
 
-migrate는 권한을 준 끝에 `werft_app`이 실제로 가진 권한을 서버에 물어, 위 표 밖의 것이 하나라도 있으면 객체와 권한 이름, DBA가 실행할 `REVOKE` 문을 대며 멈춘다(권한은 하나도 바뀌지 않는다). 표 밖으로 보는 것은 모든 표의 `TRUNCATE`·`TRIGGER`·`REFERENCES`, 감사 표의 `DELETE`, `drizzle` 표의 쓰기, `public`·`drizzle` schema와 DB의 `CREATE`, `werft_app`이 주인인 객체다. migrate가 거두는 것은 자기가 `public`의 표·sequence와 `public` schema에 준 권한이므로, 손으로 준 권한 가운데 다른 role이 준 것과 `drizzle`·DB 쪽 권한은 DBA가 거둔다. 다른 role이 준 권한은 그 role로 `SET ROLE`한 뒤 `REVOKE`해야 거둬지고, 메시지가 그 순서까지 적는다. 주인인 객체는 `REASSIGN OWNED BY werft_app TO <표 주인 role>`로 넘긴다.
+migrate는 권한을 준 끝에 `werft_app`이 실제로 가진 권한을 서버에 물어, 위 표 밖의 것이 하나라도 있으면 객체와 권한 이름, DBA가 실행할 `REVOKE` 문을 대며 멈춘다(권한은 하나도 바뀌지 않는다). 표 밖으로 보는 것은 `public`·`drizzle` schema의 일반·분할 표의 `TRUNCATE`·`TRIGGER`·`REFERENCES`(열 하나에 준 `REFERENCES` 포함), 감사 표의 `DELETE`, `drizzle` 표의 쓰기(열 하나에 준 `INSERT`·`UPDATE` 포함), `public`·`drizzle` schema와 DB의 `CREATE`, `werft_app`이 주인인 객체다. 다른 schema, view와 foreign table, large object의 권한은 보지 않는다. migrate가 거두는 것은 자기가 `public`의 표·sequence와 `public` schema에 준 권한이므로, 손으로 준 권한 가운데 다른 role이 준 것과 `drizzle`·DB 쪽 권한은 DBA가 거둔다. 다른 role이 준 권한은 그 role로 `SET ROLE`한 뒤 `REVOKE`해야 거둬지고(그 role이 열 하나에만 준 권한은 열 이름을 적어 거둔다), 메시지가 그 순서까지 적는다. 그 권한을 `werft_app`이 아니라 `PUBLIC`이 가졌으면 메시지의 문장으로는 거둬지지 않으므로 `REVOKE … FROM PUBLIC`으로 거둔다. 주인인 객체는 `REASSIGN OWNED BY werft_app TO <표 주인 role>`로 넘긴다.
 
 ## 역할별 연결 수
 

@@ -58,7 +58,7 @@ CREATE ROLE werft_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NO
 
 `DATABASE_URL` のroleがsuperuserであれば（ローカルの試験クラスター）、migrateはComposeと同じく `werft_app` を作るか合わせ、パスワードは `APP_DATABASE_URL` のものにします。
 
-migrateは権限を与えた最後に、`werft_app` が実際に持つ権限をサーバーに問い合わせます。上の表にないものが1つでもあれば、オブジェクトと権限の名前、DBAが実行する `REVOKE` 文を示して止まります（権限は何も変わりません）。表にないものとは、すべての表の `TRUNCATE`・`TRIGGER`・`REFERENCES`、監査表の `DELETE`、`drizzle` の表への書き込み、`public`・`drizzle` スキーマとDBの `CREATE`、`werft_app` が所有するオブジェクトです。migrateが取り消すのは、自分が `public` の表・sequenceと `public` スキーマに与えた権限なので、手で与えられた権限のうち、ほかのroleが与えたものと `drizzle`・DB側のものはDBAが取り消します。ほかのroleが与えた権限は、そのroleに `SET ROLE` してから `REVOKE` しないと取り消せず、メッセージがその順序まで示します。所有しているオブジェクトは `REASSIGN OWNED BY werft_app TO <表の所有role>` で渡します。
+migrateは権限を与えた最後に、`werft_app` が実際に持つ権限をサーバーに問い合わせます。上の表にないものが1つでもあれば、オブジェクトと権限の名前、DBAが実行する `REVOKE` 文を示して止まります（権限は何も変わりません）。表にないものとは、`public`・`drizzle` スキーマの通常表・パーティション表の `TRUNCATE`・`TRIGGER`・`REFERENCES`（1つの列に与えた `REFERENCES` を含む）、監査表の `DELETE`、`drizzle` の表への書き込み（1つの列に与えた `INSERT`・`UPDATE` を含む）、`public`・`drizzle` スキーマとDBの `CREATE`、`werft_app` が所有するオブジェクトです。ほかのスキーマ、viewとforeign table、large objectの権限は見ません。migrateが取り消すのは、自分が `public` の表・sequenceと `public` スキーマに与えた権限なので、手で与えられた権限のうち、ほかのroleが与えたものと `drizzle`・DB側のものはDBAが取り消します。ほかのroleが与えた権限は、そのroleに `SET ROLE` してから `REVOKE` しないと取り消せず（そのroleが1つの列にだけ与えた権限は列名を書いて取り消します）、メッセージがその順序まで示します。その権限を `werft_app` ではなく `PUBLIC` が持っているときは、メッセージの文では取り消せないので `REVOKE … FROM PUBLIC` で取り消します。所有しているオブジェクトは `REASSIGN OWNED BY werft_app TO <表の所有role>` で渡します。
 
 <a id="역할별-연결-수" />
 ## 役割ごとの接続数
