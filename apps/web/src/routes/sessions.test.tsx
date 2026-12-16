@@ -6126,12 +6126,10 @@ describe("세션 공유 범위", () => {
   const FAILED = "공유 범위를 확인하지 못했습니다.";
 
   test.each([
-    [share(), "워크스페이스"],
-    [
-      share({ audience_limited: true }),
-      "워크스페이스(담당 팀 밖 사람은 보지 못함)",
-    ],
-    [share({ scope: "private" }), "세션을 가진 사람만"],
+    [share(), "팀이 보기(워크스페이스 모두)"],
+    [share({ audience_limited: true }), "팀이 보기(이 에이전트의 팀 사람)"],
+    // Someone else's session: its creator's alone, not the viewer's.
+    [share({ scope: "private" }), "만든 사람만 보기"],
     [share({ scope: "private_channel" }), "비공개 채널의 지금 멤버"],
     [
       share({ scope: "people", user_ids: [USER(1), USER(2), USER(3)] }),
@@ -6212,10 +6210,10 @@ describe("세션 공유 범위", () => {
         ?.textContent,
     ).toBe(FAILED);
     await user.click(retry);
-    const shown = await within(meta).findByText(/세션을 가진 사람만/);
+    const shown = await within(meta).findByText(/만든 사람만 보기/);
     // The pressed retry is gone; focus lands on what it brought.
     expect(document.activeElement === shown).toBe(true);
-    expect(shown.textContent).toBe("공유 범위: 세션을 가진 사람만");
+    expect(shown.textContent).toBe("공유 범위: 만든 사람만 보기");
     expect(shown.getAttribute("tabindex")).toBe("-1");
     expect(within(meta).queryByRole("alert") === null).toBe(true);
     expect(
@@ -6236,7 +6234,7 @@ describe("세션 공유 범위", () => {
     await within(meta).findByRole("alert");
     // The window coming back into view reads again; no one pressed retry.
     window.dispatchEvent(new Event("visibilitychange"));
-    const shown = await within(meta).findByText(/세션을 가진 사람만/);
+    const shown = await within(meta).findByText(/만든 사람만 보기/);
     expect(reads).toBe(2);
     expect(document.activeElement === shown).toBe(false);
   });
@@ -6294,7 +6292,7 @@ describe("세션 공유 범위", () => {
           : apiError(503, "BACKEND_UNAVAILABLE", "down"),
       ...otherRoutes(() => json(200, share({ session_id: OTHER_ID }))),
     });
-    await within(await sessionMeta()).findByText(/세션을 가진 사람만/);
+    await within(await sessionMeta()).findByText(/만든 사람만 보기/);
     // Coming back reads the share again; that read fails.
     act(() => history.push(`/sessions/${OTHER_ID}`));
     await screen.findByRole("heading", {
@@ -6307,7 +6305,7 @@ describe("세션 공유 범위", () => {
     const meta = await sessionMeta();
     expect((await within(meta).findByRole("alert")).textContent).toBe(FAILED);
     expect(reads).toBe(2);
-    expect((meta.textContent ?? "").includes("세션을 가진 사람만")).toBe(false);
+    expect((meta.textContent ?? "").includes("만든 사람만 보기")).toBe(false);
   });
 
   test("다른 세션으로 옮기면 앞 세션의 공유 범위가 보이지 않는다", async () => {
@@ -6344,7 +6342,7 @@ describe("세션 공유 범위", () => {
       },
       ...otherRoutes(() => json(200, share({ session_id: OTHER_ID }))),
     });
-    await within(await sessionMeta()).findByText(/세션을 가진 사람만/);
+    await within(await sessionMeta()).findByText(/만든 사람만 보기/);
     act(() => history.push(`/sessions/${OTHER_ID}`));
     await screen.findByRole("heading", {
       name: new RegExp(`^${OTHER_ID.slice(0, 8)}`),
@@ -6360,7 +6358,7 @@ describe("세션 공유 범위", () => {
     expect(reads).toBe(3);
     expect(document.activeElement === retry).toBe(true);
     act(() => answer(json(200, share({ scope: "private" }))));
-    expect(await within(meta).findByText(/세션을 가진 사람만/)).toBeTruthy();
+    expect(await within(meta).findByText(/만든 사람만 보기/)).toBeTruthy();
   });
 
   test("돌아와 다시 읽는 동안 다른 세션의 실패를 이 세션의 자리에 보이지 않는다", async () => {
@@ -6397,7 +6395,7 @@ describe("세션 공유 범위", () => {
     );
     act(() => answer(json(200, share({ scope: "private" }))));
     expect(
-      await within(await sessionMeta()).findByText(/세션을 가진 사람만/),
+      await within(await sessionMeta()).findByText(/만든 사람만 보기/),
     ).toBeTruthy();
   });
 

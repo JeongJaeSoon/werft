@@ -361,6 +361,11 @@ async function setShare(
       .from(sessionShares)
       .where(eq(sessionShares.sessionId, sessionId));
     if (fixed?.scope === "private_channel") return { outcome: "channel_fixed" };
+    // What only its owner saw may hold what their own accounts read; the
+    // team carries on in a new session instead.
+    if (fixed?.scope === "private" && input.scope !== "private") {
+      return { outcome: "private_fixed" };
+    }
     if (teamIds.length > 0) {
       const teams = await tx
         .select({ id: memberTeams.id })
