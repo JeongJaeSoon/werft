@@ -39,13 +39,19 @@ kind_claim_cluster() {
   fi
 }
 
-# probe_pod <name> <labels> <sleep seconds>: a busybox Pod (PROBE_IMAGE) with
-# those labels, Ready. Callers dial addresses, not names: the probes
-# themselves must not need DNS.
+# The namespace the deployed scheduler launches workers in.
+kind_worker_namespace() {
+  k get "deploy/$(kind_fullname)-scheduler" \
+    -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="EXECUTION_K8S_NAMESPACE")].value}'
+}
+
+# probe_pod <name> <labels> <sleep seconds> [namespace]: a busybox Pod
+# (PROBE_IMAGE) with those labels, Ready, in NAMESPACE unless named. Callers
+# dial addresses, not names: the probes themselves must not need DNS.
 probe_pod() {
-  local name="$1" labels="$2" sleep="$3"
-  k delete pod "$name" --ignore-not-found --wait >/dev/null
-  k apply -f - >/dev/null <<EOF
+  local name="$1" labels="$2" sleep="$3" namespace="${4:-$NAMESPACE}"
+  kubectl -n "$namespace" delete pod "$name" --ignore-not-found --wait >/dev/null
+  kubectl -n "$namespace" apply -f - >/dev/null <<EOF
 apiVersion: v1
 kind: Pod
 metadata:
@@ -65,5 +71,5 @@ spec:
         readOnlyRootFilesystem: true
         capabilities: {drop: [ALL]}
 EOF
-  k wait --for=condition=Ready "pod/${name}" --timeout=120s >/dev/null
+  kubectl -n "$namespace" wait --for=condition=Ready "pod/${name}" --timeout=120s >/dev/null
 }

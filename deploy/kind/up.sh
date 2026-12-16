@@ -7,7 +7,8 @@
 #   deploy/kind/up.sh        create (or reuse) the cluster and registry, build,
 #                            push, install, check
 #   deploy/kind/up.sh down   delete the cluster and the registry container
-#                            (with CLUSTER_PROVIDER=orbstack, NAMESPACE alone)
+#                            (with CLUSTER_PROVIDER=orbstack, NAMESPACE and
+#                            its default worker namespace alone)
 #
 # Images go through a registry container connected to the kind network (the
 # kind + registry:2 pattern), so they have the digests the chart requires.
@@ -30,7 +31,8 @@
 # CLUSTER_PROVIDER=orbstack uses OrbStack's built-in cluster (`orb start k8s`)
 # instead of kind: it shares the Docker engine, so the images are built
 # locally and referenced by their local digest, with no registry container.
-# `down` then deletes only NAMESPACE; the cluster stays as OrbStack keeps it.
+# `down` then deletes only NAMESPACE and NAMESPACE-workers; the cluster stays
+# as OrbStack keeps it.
 # STATE_DIR defaults to ~/.cache/werft/orbstack/<namespace>.
 # The images are tagged IMAGE_TAG (default kind-dev), apart from the tags
 # the compose stacks give the same repositories.
@@ -92,6 +94,10 @@ if [ "$CLUSTER_PROVIDER" = orbstack ]; then
   chmod 600 "$KUBECONFIG"
   if [ "${1:-}" = down ]; then
     kubectl delete namespace "$NAMESPACE" --ignore-not-found --wait
+    # The chart's default worker namespace, kept by helm on uninstall.
+    workers="${NAMESPACE}-workers"
+    workers="${workers:0:63}"
+    kubectl delete namespace "${workers%-}" --ignore-not-found --wait
     exit 0
   fi
 fi
