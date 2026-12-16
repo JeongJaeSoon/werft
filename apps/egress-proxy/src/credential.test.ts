@@ -38,7 +38,10 @@ import {
   upstreamPolicy,
   upstreamRequestHeaders,
 } from "./credential.ts";
-import { UPSTREAM_UNREACHED_HEADER } from "./credential-constants.ts";
+import {
+  MCP_SERVER_UNAUTHORIZED,
+  UPSTREAM_UNREACHED_HEADER,
+} from "./credential-constants.ts";
 import { createProxyLogger } from "./logger.ts";
 import { classifyAddress, type EgressPolicy } from "./policy.ts";
 import { decidedWithin } from "./provider-line-hold.ts";
@@ -8300,8 +8303,8 @@ describe("startCredentialProxy", () => {
       expect(logged).not.toContain(value);
     });
 
-    test("an upstream 403 or 500 is relayed as before: its status and body, no challenge", async () => {
-      for (const status of [403, 500]) {
+    test("an upstream 403, 404 or 500 is relayed as before: its status and body, no challenge, never the 401 mark", async () => {
+      for (const status of [403, 404, 500]) {
         const up = upstream(
           () =>
             new Response(`refused with ${status}`, {
@@ -8324,6 +8327,92 @@ describe("startCredentialProxy", () => {
           response.headers.get("www-authenticate"),
         ]).toEqual([status, `refused with ${status}`, null]);
       }
+    });
+
+    test("a refusal the proxy makes itself on the MCP route never carries the server's mark", async () => {
+      const up = upstream(() => new Response("ok"));
+      const receipt = "0a1b2c3d-0000-5000-8000-000000000002";
+      const answers: Array<[string, () => Response, number, string]> = [
+        [
+          "a refusal with no receipt",
+          () => new Response("x", { status: 403 }),
+          403,
+          "egress token refused\n",
+        ],
+        [
+          "a refusal with a receipt",
+          () =>
+            Response.json(
+              { code: "CREDENTIAL_UNBOUND", message: "x", receipt_id: receipt },
+              { status: 403 },
+            ),
+          403,
+          `egress denied: credential_unbound (receipt ${receipt})\n`,
+        ],
+        [
+          "a body that is not one JSON-RPC message",
+          () => new Response("unreached"),
+          400,
+          "one JSON-RPC message is required\n",
+        ],
+      ];
+      for (const [shape, answer, status, said] of answers) {
+        const server = proxy(authorizer(answer).url, up.port);
+        const response = await call(
+          server.port,
+          status === 400 ? `[${TOOLS_CALL}]` : TOOLS_CALL,
+        );
+        const text = await response.text();
+        expect([shape, response.status, text]).toEqual([shape, status, said]);
+        expect(text).not.toContain(MCP_SERVER_UNAUTHORIZED);
+      }
+      expect(up.seen).toEqual([]);
+    });
+
+    test("an upstream 401 off the MCP route is relayed with its own status and body, not the server's mark", async () => {
+      const up = upstream(
+        () => new Response("provider says no", { status: 401 }),
+      );
+      const auth = authorizer((body) =>
+        body.token === WORKER_TOKEN
+          ? Response.json({
+              session_id: "s",
+              attempt_id: "a",
+              upstream: {
+                url: `http://upstream.test:${up.port}/base`,
+                headers: [["authorization", "Basic cmVhZGVyOnBhc3M="]],
+                ...(body.purpose === "object_store"
+                  ? { target: "/bucket/key" }
+                  : {}),
+              },
+            })
+          : new Response("no", { status: 401 }),
+      );
+      const server = proxy(auth.url, up.port);
+      const ask = (path: string, headers: Record<string, string>) =>
+        fetch(`http://127.0.0.1:${server.port}${path}`, { headers });
+      const bearer = { authorization: `Bearer ${WORKER_TOKEN}` };
+      const outcomes: Array<[string, number, string]> = [];
+      for (const [name, response] of [
+        [
+          "repository",
+          await ask("/repository/info/refs?service=git-upload-pack", bearer),
+        ],
+        [
+          "object store",
+          await ask("/object-store/bucket/key", {
+            authorization: `AWS4-HMAC-SHA256 Credential=${WORKER_TOKEN}/20261008/auto/s3/aws4_request, SignedHeaders=host, Signature=0`,
+          }),
+        ],
+        ["packages", await ask("/packages/npm/left-pad", bearer)],
+      ] as const) {
+        outcomes.push([name, response.status, await response.text()]);
+      }
+      expect(outcomes).toEqual([
+        ["repository", 401, "provider says no"],
+        ["object store", 401, "provider says no"],
+        ["packages", 401, "provider says no"],
+      ]);
     });
 
     test("an upstream that cannot be reached is the proxy's 502, marked unreached", async () => {
