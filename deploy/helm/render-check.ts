@@ -18,6 +18,7 @@ import { join } from "node:path";
 
 import { packageChart } from "../../.github/scripts/chart-package.ts";
 import { parseImageRuntime } from "../../packages/runtime-core/src/image-runtime.ts";
+import { checkWorkerNamespace } from "./render-check-worker-namespace.ts";
 
 // What the api template and values.yaml say, held here so a change to either
 // shows as a failed check.
@@ -5027,11 +5028,12 @@ function checkTestExamples(): string[] {
   return found;
 }
 errors.push(...checkTestExamples());
+errors.push(...(await checkWorkerNamespace(chart, ciDigests)));
 
 if (errors.length > 0) {
   console.error(errors.join("\n"));
   process.exit(1);
 }
 console.log(
-  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class unset and set (scheduler alone), worker memory sizing (NOTES, small-node example, node reader off and on); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on; the api preStop sleep inside its grace period, the hook's wait and deadline following it`,
+  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class unset and set (scheduler alone), worker memory sizing (NOTES, small-node example, node reader off and on); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on; the api preStop sleep inside its grace period, the hook's wait and deadline following it; the worker namespace against a fake cluster (new install, upgrades, a move and its end, pull Secrets)`,
 );

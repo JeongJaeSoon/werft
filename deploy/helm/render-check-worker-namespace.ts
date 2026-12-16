@@ -1,0 +1,383 @@
+// worker.namespace against a cluster of the test's making (fake-kube-api.ts):
+// a new install gets a namespace of its own; an install from before the
+// setting, or one rendered where lookup reads nothing, keeps its workers in
+// the release namespace; an upgrade keeps what its scheduler uses; a move
+// keeps the scheduler's hold on the old namespace while anything of the
+// installation is left there, and lets go once it is empty.
+
+import { spawnSync } from "node:child_process";
+
+import { type FakeObject, helmTemplateAgainst } from "./fake-kube-api.ts";
+
+type Rendered = {
+  apiVersion: string;
+  kind: string;
+  metadata: {
+    name: string;
+    namespace?: string;
+    annotations?: Record<string, string>;
+  };
+  // biome-ignore lint/suspicious/noExplicitAny: rendered Kubernetes objects
+  spec?: any;
+  rules?: { resources: string[] }[];
+};
+
+const RELEASE = "werft";
+const SEPARATE = "werft-workers";
+const INSTALLATION = "local";
+const SCHEDULER = "ap-werft-scheduler";
+
+const defaultAccount: FakeObject = {
+  apiVersion: "v1",
+  kind: "ServiceAccount",
+  metadata: { name: "default", namespace: RELEASE },
+};
+
+/** The scheduler as an earlier release deployed it, with these variables. */
+function deployedScheduler(env: Record<string, string>): FakeObject {
+  return {
+    apiVersion: "apps/v1",
+    kind: "Deployment",
+    metadata: { name: SCHEDULER, namespace: RELEASE },
+    spec: {
+      template: {
+        spec: {
+          containers: [
+            {
+              env: [
+                { name: "WORKER_IMAGE", value: "worker@sha256:0" },
+                ...Object.entries(env).map(([name, value]) => ({
+                  name,
+                  value,
+                })),
+              ],
+              name: "scheduler",
+            },
+          ],
+        },
+      },
+    },
+  };
+}
+
+function ownWorkspace(namespace: string): FakeObject {
+  return {
+    apiVersion: "v1",
+    kind: "PersistentVolumeClaim",
+    metadata: {
+      labels: {
+        "app.kubernetes.io/component": "workspace",
+        "app.kubernetes.io/part-of": "werft",
+        "werft.installation": INSTALLATION,
+      },
+      name: `werft-ws-${INSTALLATION}-${crypto.randomUUID()}`,
+      namespace,
+    },
+  };
+}
+
+function parse(out: string): Rendered[] {
+  return (Bun.YAML.parse(out) as (Rendered | null)[]).filter(
+    (doc): doc is Rendered => doc !== null,
+  );
+}
+
+/** What the scheduler is told, and where the chart puts the worker side. */
+function workerSideOf(manifests: Rendered[]) {
+  const scheduler = manifests.find(
+    (m) => m.kind === "Deployment" && m.metadata.name === SCHEDULER,
+  );
+  const env: { name: string; value?: string }[] =
+    scheduler?.spec.template.spec.containers[0].env ?? [];
+  const value = (name: string) => env.find((e) => e.name === name)?.value;
+  const where = (kind: string, name: string) =>
+    manifests
+      .filter((m) => m.kind === kind && m.metadata.name === name)
+      .map((m) => m.metadata.namespace ?? RELEASE)
+      .sort();
+  return {
+    current: value("EXECUTION_K8S_NAMESPACE"),
+    namespaces: manifests
+      .filter((m) => m.kind === "Namespace")
+      .map((m) => ({
+        keep: m.metadata.annotations?.["helm.sh/resource-policy"],
+        name: m.metadata.name,
+      })),
+    policies: where("NetworkPolicy", "ap-werft-worker"),
+    previous: value("EXECUTION_K8S_PREVIOUS_NAMESPACE"),
+    roles: where("Role", SCHEDULER),
+    serviceAccounts: where("ServiceAccount", "ap-werft-worker"),
+  };
+}
+
+/** Each worker peer of a policy, as `<namespace selected or "same">`. */
+function workerPeersOf(manifests: Rendered[], policy: string): string[] {
+  const found = manifests.find(
+    (m) => m.kind === "NetworkPolicy" && m.metadata.name === policy,
+  );
+  return (found?.spec.ingress ?? []).flatMap(
+    (rule: { from?: Record<string, unknown>[] }) =>
+      (rule.from ?? [])
+        .filter(
+          (peer) =>
+            (peer.podSelector as { matchLabels?: Record<string, string> })
+              ?.matchLabels?.["app.kubernetes.io/component"] === "worker",
+        )
+        .map(
+          (peer) =>
+            (
+              peer.namespaceSelector as
+                | { matchLabels: Record<string, string> }
+                | undefined
+            )?.matchLabels["kubernetes.io/metadata.name"] ?? "same",
+        ),
+  );
+}
+
+export async function checkWorkerNamespace(
+  chart: string,
+  ciDigests: string,
+): Promise<string[]> {
+  const errors: string[] = [];
+  const base = ["-f", ciDigests];
+  // Every kind discovery must list: the render's own, and what lookup reads.
+  const offline = spawnSync(
+    "helm",
+    ["template", "ap", chart, "--namespace", RELEASE, ...base],
+    { encoding: "utf8" },
+  );
+  if (offline.status !== 0) {
+    return [`worker namespace: helm template failed:\n${offline.stderr}`];
+  }
+  const kinds = [
+    ...parse(offline.stdout),
+    ...[
+      { apiVersion: "apps/v1", kind: "Deployment" },
+      { apiVersion: "v1", kind: "Namespace" },
+      { apiVersion: "v1", kind: "PersistentVolumeClaim" },
+      { apiVersion: "v1", kind: "Pod" },
+      { apiVersion: "v1", kind: "Secret" },
+      { apiVersion: "v1", kind: "ServiceAccount" },
+    ],
+  ].map(({ apiVersion, kind }) => ({ apiVersion, kind }));
+
+  const scene = async (
+    label: string,
+    objects: FakeObject[],
+    args: string[],
+    want: Partial<ReturnType<typeof workerSideOf>>,
+    more?: (manifests: Rendered[]) => string | null,
+  ) => {
+    const { ok, out, requested } = await helmTemplateAgainst({
+      args: [...base, ...args],
+      chart,
+      kinds,
+      namespace: RELEASE,
+      objects,
+    });
+    if (!ok) {
+      errors.push(`worker namespace, ${label}: render failed:\n${out}`);
+      return;
+    }
+    // A lookup with no namespace reads every namespace in the cluster.
+    const wide = requested.filter((r) =>
+      /^GET \/api\/v1\/(pods|persistentvolumeclaims|secrets)$/.test(r),
+    );
+    if (wide.length > 0) {
+      errors.push(`worker namespace, ${label}: cluster-wide reads ${wide}`);
+    }
+    const manifests = parse(out);
+    const got = workerSideOf(manifests);
+    for (const [key, value] of Object.entries(want)) {
+      const field = got[key as keyof typeof got];
+      if (JSON.stringify(field) !== JSON.stringify(value)) {
+        errors.push(
+          `worker namespace, ${label}: ${key} is ${JSON.stringify(field)}, not ${JSON.stringify(value)}`,
+        );
+      }
+    }
+    const problem = more?.(manifests);
+    if (problem) errors.push(`worker namespace, ${label}: ${problem}`);
+  };
+  const upgrade = ["--is-upgrade"];
+
+  // Where lookup reads nothing (helm template, a GitOps render) nothing moves.
+  const plain = workerSideOf(parse(offline.stdout));
+  if (
+    plain.current !== RELEASE ||
+    plain.previous !== undefined ||
+    plain.namespaces.length !== 0 ||
+    JSON.stringify(plain.roles) !== JSON.stringify([RELEASE])
+  ) {
+    errors.push(
+      `worker namespace, rendered without a cluster: ${JSON.stringify(plain)}`,
+    );
+  }
+
+  await scene(
+    "a new install",
+    [defaultAccount],
+    [],
+    {
+      current: SEPARATE,
+      namespaces: [{ keep: "keep", name: SEPARATE }],
+      policies: [SEPARATE],
+      previous: undefined,
+      roles: [SEPARATE],
+      serviceAccounts: [SEPARATE],
+    },
+    (manifests) => {
+      const peers = workerPeersOf(manifests, "ap-werft-egress-proxy");
+      return JSON.stringify(peers) === JSON.stringify([SEPARATE])
+        ? null
+        : `the egress proxy admits workers from ${peers}`;
+    },
+  );
+  await scene(
+    "a new install that makes no namespace",
+    [defaultAccount],
+    ["--set", "worker.namespace.create=false"],
+    { current: SEPARATE, namespaces: [], roles: [SEPARATE] },
+  );
+  await scene(
+    "an install from before the setting, upgraded",
+    [defaultAccount, deployedScheduler({})],
+    upgrade,
+    {
+      current: RELEASE,
+      namespaces: [],
+      policies: [RELEASE],
+      previous: undefined,
+      roles: [RELEASE],
+      serviceAccounts: [RELEASE],
+    },
+    (manifests) => {
+      const peers = workerPeersOf(manifests, "ap-werft-egress-proxy");
+      return JSON.stringify(peers) === JSON.stringify(["same"])
+        ? null
+        : `the egress proxy admits workers from ${peers}`;
+    },
+  );
+  await scene(
+    "an upgrade with no scheduler deployed before",
+    [defaultAccount],
+    upgrade,
+    { current: RELEASE, namespaces: [], roles: [RELEASE] },
+  );
+  await scene(
+    "an upgrade of an install with its own namespace",
+    [defaultAccount, deployedScheduler({ EXECUTION_K8S_NAMESPACE: SEPARATE })],
+    upgrade,
+    { current: SEPARATE, previous: undefined, roles: [SEPARATE] },
+  );
+  await scene(
+    "a move: the namespace set on an install from before",
+    [defaultAccount, deployedScheduler({}), ownWorkspace(RELEASE)],
+    [...upgrade, "--set", `worker.namespace.name=${SEPARATE}`],
+    {
+      current: SEPARATE,
+      namespaces: [{ keep: "keep", name: SEPARATE }],
+      policies: [RELEASE, SEPARATE].sort(),
+      previous: RELEASE,
+      roles: [RELEASE, SEPARATE].sort(),
+      serviceAccounts: [RELEASE, SEPARATE].sort(),
+    },
+    (manifests) => {
+      const peers = workerPeersOf(manifests, "ap-werft-egress-proxy").sort();
+      return JSON.stringify(peers) === JSON.stringify(["same", SEPARATE])
+        ? null
+        : `the egress proxy admits workers from ${peers}`;
+    },
+  );
+  const moved = deployedScheduler({
+    EXECUTION_K8S_NAMESPACE: SEPARATE,
+    EXECUTION_K8S_PREVIOUS_NAMESPACE: RELEASE,
+  });
+  await scene(
+    "after a move, a workspace still in the old namespace",
+    [defaultAccount, moved, ownWorkspace(RELEASE)],
+    upgrade,
+    { current: SEPARATE, previous: RELEASE, roles: [RELEASE, SEPARATE] },
+  );
+  await scene(
+    "after a move, the old namespace empty but for another installation's",
+    [
+      defaultAccount,
+      moved,
+      {
+        ...ownWorkspace(RELEASE),
+        metadata: {
+          ...ownWorkspace(RELEASE).metadata,
+          labels: {
+            "app.kubernetes.io/component": "workspace",
+            "app.kubernetes.io/part-of": "werft",
+            "werft.installation": "other",
+          },
+        },
+      },
+    ],
+    upgrade,
+    {
+      current: SEPARATE,
+      policies: [SEPARATE],
+      previous: undefined,
+      roles: [SEPARATE],
+      serviceAccounts: [SEPARATE],
+    },
+  );
+
+  // Refused: a second move while the first is under way, and a separate
+  // namespace without the pull Secret its workers need.
+  const refused = async (
+    label: string,
+    objects: FakeObject[],
+    args: string[],
+    words: string,
+  ) => {
+    const { ok, out } = await helmTemplateAgainst({
+      args: [...base, ...args],
+      chart,
+      kinds,
+      namespace: RELEASE,
+      objects,
+    });
+    if (ok || !out.includes(words)) {
+      errors.push(
+        `worker namespace, ${label}: not refused with "${words}":\n${out.slice(0, 2000)}`,
+      );
+    }
+  };
+  await refused(
+    "a second move while workers are left in the first's old namespace",
+    [defaultAccount, moved, ownWorkspace(RELEASE)],
+    [...upgrade, "--set", "worker.namespace.name=elsewhere"],
+    `workers are still moving out of ${RELEASE} into ${SEPARATE}`,
+  );
+  const pull = ["--set", "images.pullSecrets[0]=regcred"];
+  await refused(
+    "a new install whose pull Secret is not in the worker namespace",
+    [defaultAccount],
+    pull,
+    `kubectl -n ${SEPARATE} create secret docker-registry regcred`,
+  );
+  await scene(
+    "a new install whose pull Secret is in the worker namespace",
+    [
+      defaultAccount,
+      {
+        apiVersion: "v1",
+        kind: "Secret",
+        metadata: { name: "regcred", namespace: SEPARATE },
+      },
+    ],
+    [...pull, "--set", "worker.namespace.create=false"],
+    { current: SEPARATE, namespaces: [] },
+  );
+  await scene(
+    "an upgrade from before the setting with a pull Secret",
+    [defaultAccount, deployedScheduler({})],
+    [...upgrade, ...pull],
+    { current: RELEASE },
+  );
+  return errors;
+}

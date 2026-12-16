@@ -740,15 +740,10 @@ export class KubernetesBackend implements ExecutionBackend {
   ): Promise<void> {
     const uid = uidOf(pod);
     try {
-      await this.client.delete(
-        namespace,
-        "pods",
-        pod.metadata.name,
-        {
-          gracePeriodSeconds: graceSeconds,
-          uid,
-        },
-      );
+      await this.client.delete(namespace, "pods", pod.metadata.name, {
+        gracePeriodSeconds: graceSeconds,
+        uid,
+      });
     } catch (error) {
       // Already replaced by someone else; the next attempt judges that one.
       if (error instanceof KubernetesApiError && error.status === 409) return;
@@ -787,15 +782,11 @@ export class KubernetesBackend implements ExecutionBackend {
       return undefined;
     }
     return readLogTail(async (tailLines) => {
-      const log = await this.client.podLog(
-        namespace,
-        pod.metadata.name,
-        {
-          container: CONTAINER_NAME,
-          limitBytes: LOG_TAIL_READ_BYTES,
-          tailLines,
-        },
-      );
+      const log = await this.client.podLog(namespace, pod.metadata.name, {
+        container: CONTAINER_NAME,
+        limitBytes: LOG_TAIL_READ_BYTES,
+        tailLines,
+      });
       if (log === null) return null;
       // The server cuts at `limitBytes` from the front of the lines asked
       // for: a read that fills it hit the cut.
