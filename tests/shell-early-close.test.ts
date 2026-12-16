@@ -18,7 +18,7 @@ const ALLOWED: { at: string; why: string }[] = [
     why: "runs in the probe Pod's sh -c, which sets no pipefail",
   },
   {
-    at: `deploy/kind/replicas.sh: k exec replicas-probe -- sh -c "http_proxy=http://\${ip}:3128 wget -S -T 5 -O /dev/null http://localstack:4566/ 2>&1 | grep -q 'HTTP/'" ||`,
+    at: `deploy/kind/replicas.sh: kw exec replicas-probe -- sh -c "http_proxy=http://\${ip}:3128 wget -S -T 5 -O /dev/null http://localstack:4566/ 2>&1 | grep -q 'HTTP/'" ||`,
     why: "runs in the probe Pod's sh -c, which sets no pipefail",
   },
   {

@@ -819,6 +819,7 @@ export type SurfaceCardRendered =
   | "rejected"
   | "expired"
   | "closed"
+  | "stopped"
   | "done"
   | "started";
 

@@ -16,8 +16,8 @@ export const agentOverviewKo = {
   "agent.overview.notActive":
     "아직 게시하지 않았습니다. 저장한 설정을 시험해 본 뒤 게시하면 담당 팀의 새 세션이 이 에이전트를 씁니다.",
   "agent.overview.newerVersion":
-    "최신 버전 {latest}은(는) 아직 쓰이지 않습니다. 새 세션은 버전 {active}(으)로 시작합니다.",
-  "agent.overview.upToDate": "새 세션은 최신 버전으로 시작합니다.",
+    "지금 설정: 버전 {active}. 더 새로 저장한 버전 {latest}은(는) 쓰지 않는 중입니다.",
+  "agent.overview.upToDate": "지금 설정: 버전 {active}",
   "agent.newSession": "이 에이전트로 새 세션",
   "agent.newSession.title": "새 세션 시작",
   "agent.newSession.description":
@@ -54,17 +54,17 @@ export const agentOverviewKo = {
   "agent.ready.credentialsBound": "필요한 {count}개를 모두 연결했습니다.",
   "agent.ready.credentialsMissing": "연결이 필요합니다: {names}",
   "agent.ready.credentialsUnknown": "연결 상태를 불러오지 못했습니다.",
-  "agent.ready.release": "릴리스",
-  "agent.ready.releaseDone": "릴리스 {count}개가 있습니다.",
+  "agent.ready.release": "저장한 설정",
+  "agent.ready.releaseDone": "저장한 설정이 {count}개 있습니다.",
   "agent.ready.releaseTodo":
-    "카드 탭에서 모델 연결과 모델을 골라 저장하면 첫 릴리스가 만들어집니다.",
-  "agent.ready.activate": "활성화",
+    "상세 설정 탭에서 모델 연결과 모델을 골라 저장하면 첫 설정이 만들어집니다.",
+  "agent.ready.activate": "설정 쓰기",
   "agent.ready.notRunnable":
     "에이전트가 {status} 상태라 새 세션이 이 에이전트를 쓰지 않습니다.",
   "agent.sessions.title": "최근 세션",
   "agent.sessions.empty":
     "이 에이전트로 만든 세션 중 볼 수 있는 세션이 없습니다.",
-  "agent.sessions.release": "릴리스",
+  "agent.sessions.release": "설정",
   "agent.sessions.open": "세션 열기: {name}",
   "agent.sessions.all": "모든 세션",
   "agent.newSession.blocked.connection":
@@ -89,8 +89,8 @@ export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
   "agent.overview.notActive":
     "Not published yet. Test your saved settings, then publish them, and the responsible team's new sessions will use this agent.",
   "agent.overview.newerVersion":
-    "Version {latest}, the latest, is not in use yet. New sessions start on version {active}.",
-  "agent.overview.upToDate": "New sessions start on the latest version.",
+    "Current settings: version {active}. Version {latest}, saved later, is not in use.",
+  "agent.overview.upToDate": "Current settings: version {active}",
   "agent.newSession": "New session with this agent",
   "agent.newSession.title": "Start a new session",
   "agent.newSession.description":
@@ -128,16 +128,16 @@ export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
   "agent.ready.credentialsBound": "All {count} it needs are connected.",
   "agent.ready.credentialsMissing": "Still to connect: {names}",
   "agent.ready.credentialsUnknown": "Could not load the connections.",
-  "agent.ready.release": "Release",
-  "agent.ready.releaseDone": "Releases made: {count}.",
+  "agent.ready.release": "Saved settings",
+  "agent.ready.releaseDone": "Saved settings: {count}.",
   "agent.ready.releaseTodo":
-    "On the Card tab, pick a model connection and model and save to make the first release.",
-  "agent.ready.activate": "Activate",
+    "On the Settings tab, pick a model connection and model and save to make the first settings.",
+  "agent.ready.activate": "Use the settings",
   "agent.ready.notRunnable":
     "The agent is {status}, so new sessions do not use it.",
   "agent.sessions.title": "Recent sessions",
   "agent.sessions.empty": "No sessions from this agent are available to you.",
-  "agent.sessions.release": "Release",
+  "agent.sessions.release": "Settings",
   "agent.sessions.open": "Open session: {name}",
   "agent.sessions.all": "All sessions",
   "agent.newSession.blocked.connection":
@@ -154,8 +154,8 @@ export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
   "agent.overview.notActive":
     "まだ公開していません。保存した設定をテストしてから公開すると、担当チームの新しいセッションでこのエージェントが使われます。",
   "agent.overview.newerVersion":
-    "最新のバージョン {latest} はまだ使われていません。新しいセッションはバージョン {active} で開始します。",
-  "agent.overview.upToDate": "新しいセッションは最新バージョンで開始します。",
+    "現在の設定: バージョン {active}。後から保存したバージョン {latest} は使われていません。",
+  "agent.overview.upToDate": "現在の設定: バージョン {active}",
   "agent.newSession": "このエージェントで新しいセッション",
   "agent.newSession.title": "新しいセッションを開始",
   "agent.newSession.description":
@@ -192,17 +192,17 @@ export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
   "agent.ready.credentialsBound": "必要な{count}件をすべて接続しました。",
   "agent.ready.credentialsMissing": "接続が必要です: {names}",
   "agent.ready.credentialsUnknown": "接続状態を読み込めませんでした。",
-  "agent.ready.release": "リリース",
-  "agent.ready.releaseDone": "リリースが{count}件あります。",
+  "agent.ready.release": "保存した設定",
+  "agent.ready.releaseDone": "保存した設定が{count}件あります。",
   "agent.ready.releaseTodo":
-    "カードタブでモデル接続とモデルを選んで保存すると、最初のリリースが作成されます。",
-  "agent.ready.activate": "有効化",
+    "「詳細設定」タブでモデル接続とモデルを選んで保存すると、最初の設定が作成されます。",
+  "agent.ready.activate": "設定を使う",
   "agent.ready.notRunnable":
     "エージェントが「{status}」のため、新しいセッションはこのエージェントを使いません。",
   "agent.sessions.title": "最近のセッション",
   "agent.sessions.empty":
     "このエージェントで作られたセッションのうち、表示できるものはありません。",
-  "agent.sessions.release": "リリース",
+  "agent.sessions.release": "設定",
   "agent.sessions.open": "セッションを開く: {name}",
   "agent.sessions.all": "すべてのセッション",
   "agent.back": "エージェント一覧",

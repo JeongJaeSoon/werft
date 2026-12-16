@@ -69,6 +69,7 @@ export {
   type EventStreamState,
   type SessionControl,
   type SessionEventFrame,
+  useAdminTerminateSession,
   useAnswer,
   usePendingRequests,
   useSendMessage,

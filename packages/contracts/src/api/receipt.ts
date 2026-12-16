@@ -282,6 +282,9 @@ export const RECEIPT_OPERATION_VALUES = [
   // counts only.
   "set_password_login",
   "set_emergency_admin",
+  // How long a sign-in and each kind of API key may live at most, for the
+  // whole installation: every kind's days before and after.
+  "set_credential_lifetimes",
   // The Slack events address for the whole installation: the address saved
   // and the one before it.
   "update_slack_settings",

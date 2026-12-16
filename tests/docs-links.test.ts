@@ -370,6 +370,8 @@ const NOT_SETTINGS: Record<string, string> = {
     "reports the local backend's validated quota mode",
   WORKER_WORKSPACE_ENFORCED_BY_STORAGE:
     "derived from the Kubernetes backend's operator declaration",
+  EXECUTION_K8S_PREVIOUS_NAMESPACE:
+    "set by the Helm chart from the deployed scheduler while workers move out of a namespace, not an operator setting",
   WERFT_VERSION:
     "baked into each image by its Dockerfile from the release build, not set by an operator",
   K8S_BACKEND_TEST: "tests only",

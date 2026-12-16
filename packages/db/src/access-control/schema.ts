@@ -385,9 +385,24 @@ export const loginSettings = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
+    /**
+     * The most days a sign-in and each kind of API key may live; null is no
+     * maximum. The defaults mirror contracts'
+     * CREDENTIAL_LIFETIME_DEFAULT_DAYS.
+     */
+    webSessionMaxDays: integer("web_session_max_days").default(90),
+    personalKeyMaxDays: integer("personal_key_max_days").default(365),
+    agentKeyMaxDays: integer("agent_key_max_days").default(365),
+    operatorKeyMaxDays: integer("operator_key_max_days").default(365),
+    orgAdminKeyMaxDays: integer("org_admin_key_max_days").notNull().default(90),
   },
   (table) => [
     check("login_settings_single_row_check", sql`${table.id}`),
+    // A null column passes: a check fails only on false.
+    check(
+      "login_settings_lifetime_days_check",
+      sql`${table.webSessionMaxDays} BETWEEN 1 AND 365 AND ${table.personalKeyMaxDays} BETWEEN 1 AND 365 AND ${table.agentKeyMaxDays} BETWEEN 1 AND 365 AND ${table.operatorKeyMaxDays} BETWEEN 1 AND 365 AND ${table.orgAdminKeyMaxDays} BETWEEN 1 AND 365`,
+    ),
     check(
       "login_settings_password_login_check",
       sql`${table.passwordLogin} IN ('on', 'emergency_only')`,

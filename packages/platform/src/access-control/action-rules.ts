@@ -81,6 +81,7 @@ const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
   "session.audit_read": { roles: MANAGERS, outOfShare: true },
   "session.admin_list": { roles: MANAGERS },
   "session.cleanup_restore": { roles: MANAGERS },
+  "session.execution_revoke": { roles: MANAGERS },
   // Each judged on its own, so seeing a conversation never lets anyone write
   // to it. No role or scope grants them, so they stay out of the console's
   // permission list.
