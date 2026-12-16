@@ -7,7 +7,8 @@
 #   deploy/kind/up.sh        create (or reuse) the cluster and registry, build,
 #                            push, install, check
 #   deploy/kind/up.sh down   delete the cluster and the registry container
-#                            (with CLUSTER_PROVIDER=orbstack, NAMESPACE alone)
+#                            (with CLUSTER_PROVIDER=orbstack, NAMESPACE and
+#                            its default worker namespace alone)
 #
 # Images go through a registry container connected to the kind network (the
 # kind + registry:2 pattern), so they have the digests the chart requires.
@@ -30,13 +31,19 @@
 # CLUSTER_PROVIDER=orbstack uses OrbStack's built-in cluster (`orb start k8s`)
 # instead of kind: it shares the Docker engine, so the images are built
 # locally and referenced by their local digest, with no registry container.
-# `down` then deletes only NAMESPACE; the cluster stays as OrbStack keeps it.
+# `down` then deletes only NAMESPACE and NAMESPACE-workers; the cluster stays
+# as OrbStack keeps it.
 # STATE_DIR defaults to ~/.cache/werft/orbstack/<namespace>.
 # The images are tagged IMAGE_TAG (default kind-dev), apart from the tags
 # the compose stacks give the same repositories.
 #
 # EXTRA_VALUES names one more values file, laid over all the others (for example
 # fewer replicas on a laptop).
+#
+# RELEASE_POD_SECURITY (restricted, baseline or privileged) labels NAMESPACE
+# to enforce that Pod Security level on the chart's Pods. The label goes on
+# once the stand-ins are up: they would not pass restricted, and a label
+# turns no running Pod away.
 #
 # CHART_PACKAGE names a packaged chart (.github/scripts/chart-package.ts) to
 # install instead of the checkout's, with the images its values name: nothing
@@ -92,6 +99,10 @@ if [ "$CLUSTER_PROVIDER" = orbstack ]; then
   chmod 600 "$KUBECONFIG"
   if [ "${1:-}" = down ]; then
     kubectl delete namespace "$NAMESPACE" --ignore-not-found --wait
+    # The chart's default worker namespace, kept by helm on uninstall.
+    workers="${NAMESPACE}-workers"
+    workers="${workers:0:63}"
+    kubectl delete namespace "${workers%-}" --ignore-not-found --wait
     exit 0
   fi
 fi
@@ -232,6 +243,11 @@ if [ -z "${CHART_PACKAGE:-}" ]; then
 fi
 
 kubectl create namespace "$NAMESPACE" --dry-run=client -o yaml | kubectl apply -f -
+# A second run may roll a stand-in, whose new Pod an earlier run's level
+# would turn away; RELEASE_POD_SECURITY goes back on below.
+if [ -n "${RELEASE_POD_SECURITY:-}" ]; then
+  kubectl label namespace "$NAMESPACE" --overwrite pod-security.kubernetes.io/enforce=privileged
+fi
 kubectl -n "$NAMESPACE" create configmap localstack-init \
   --from-file=10-create-resources.sh="$root/infra/localstack/init/10-create-resources.sh" \
   --dry-run=client -o yaml | kubectl apply -f -
@@ -329,6 +345,14 @@ unset ANTHROPIC_API_KEY
 for dep in "${deps[@]}"; do
   kubectl -n "$NAMESPACE" rollout status "deploy/$dep" --timeout=300s
 done
+case "${RELEASE_POD_SECURITY:-}" in
+  "") ;;
+  restricted | baseline | privileged)
+    kubectl label namespace "$NAMESPACE" --overwrite \
+      "pod-security.kubernetes.io/enforce=${RELEASE_POD_SECURITY}"
+    ;;
+  *) echo "RELEASE_POD_SECURITY must be restricted, baseline or privileged, not '${RELEASE_POD_SECURITY}'" >&2; exit 1 ;;
+esac
 
 # The chart directory and its name come from the checkout, which may differ
 # from this script's expectations (another default Secret, another path).

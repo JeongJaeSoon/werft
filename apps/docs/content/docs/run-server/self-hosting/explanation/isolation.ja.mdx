@@ -251,6 +251,16 @@ scheduler pass は PostgreSQL advisory lock（`pg_try_advisory_lock`）一つで
 
 worker Pod（`app.kubernetes.io/part-of=werft`、`app.kubernetes.io/component=worker`、`werft.installation=<installationId>`）は全 ingress を遮断し、egress は `egress-proxy` のポート `3128`・`3129` のみ許可します。DB・`api`・他 worker・node/cloud metadata へ直接届かず、`api` gateway 要求も proxy を経由します。`egress-proxy` は worker からのみ、`api` authorizer（`3100`）は `egress-proxy` からのみ接続を受けます。クラスタ CNI が NetworkPolicy を強制する必要があります（kind の kindnet は既定強制、EKS は VPC CNI network policy agent の有効化が必要）。
 
+### worker namespace [#worker-namespace]
+
+新規設置は worker Pod と workspace PVC を release namespace ではなく `<release namespace>-workers` namespace に置きます。scheduler が Secret を作成・読み取り・削除する Role はその namespace にしかないため、scheduler の権限では release namespace の DB・OIDC・credential Secret に届きません。worker namespace の外（release namespace を含む）で worker label を付けた Pod は、worker NetworkPolicy が許す経路（`egress-proxy`・`api`）を得られません。その許可は worker namespace 名（`kubernetes.io/metadata.name`）まで一致する必要があります。
+
+- 名前は `worker.namespace.name` で決めます。作成済みの namespace を使うときは `worker.namespace.create=false` にします。chart が作った namespace には `helm.sh/resource-policy: keep` が付き、`helm uninstall` 後も残ります。
+- `imagePullSecrets` の Secret は worker namespace にも同じ名前で必要です。chart は Secret をコピーせず、クラスタに届く設置では、ないときに理由と作成コマンドを示して止まります。
+- chart が作る worker namespace には、release namespace の Pod Security Admission ラベル（`pod-security.kubernetes.io/*`）を設置・アップグレード時に読んで移します。worker は release namespace で受けていた水準をそのまま受け、worker Pod がその水準を満たさなければ worker は起動しません。`worker.namespace.podSecurity`（例: `{enforce: restricted}`）で決めた値は、移した同じ名前の値より優先します。render がクラスタを読めない設置（`helm template`、GitOps）と `worker.namespace.create=false` で事前に作った namespace には移せないため、NOTES の案内どおり worker namespace に PSA ラベルを直接付けます。
+- この設定より前に設置した release は、アップグレードしても worker を release namespace に置きます。移す方法は [Kubernetes アップグレードの worker namespace の移動](/run-server/self-hosting/upgrade-kubernetes#worker-namespace-옮기기)を参照してください。
+- 新規設置かどうかはクラスタを読んで決めます。`helm template` で描く GitOps 設置はクラスタを読めないため、`worker.namespace.name` を決めなければ release namespace を使い、pull Secret の確認も行いません。
+
 <a id="api-server-인증" />
 ### API server 認証
 

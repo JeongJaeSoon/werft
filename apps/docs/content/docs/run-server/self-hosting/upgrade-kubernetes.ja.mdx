@@ -242,6 +242,23 @@ worker Pod は Deployment のようなコントローラを持たない Pod で�
 
 Cluster Autoscaler・Karpenter の縮小は、この値にかかわらず worker があるノードに手を付けません。ノード障害や spot 回収は退避ではないため、値が `true` でも worker は終了します。
 
+## worker namespace の移動 [#worker-namespace-옮기기]
+
+worker namespace を置く前に設置した release は、アップグレードしても worker を release namespace に置きます。ただしそのアップグレードで scheduler Deployment に worker namespace の値（`EXECUTION_K8S_NAMESPACE`）が加わり、scheduler Pod が一度再起動します。専用の namespace に移すには、値を一つ決めてアップグレードします（[worker namespace](/run-server/self-hosting/explanation/isolation#worker-namespace)）。
+
+```yaml
+worker:
+  namespace:
+    name: werft-workers
+```
+
+1. `imagePullSecrets` を使う場合は、同じ名前の Secret を先に新しい namespace に作成します。作成済みの namespace を使うときは `worker.namespace.create: false` も決め、release namespace の Pod Security Admission ラベル（`pod-security.kubernetes.io/*`）をその namespace に直接付けます。chart が作る namespace には chart が移します。
+2. 上の手順どおり `helm upgrade` します。実行中の session は workspace がある旧 namespace で続き、新しい session の worker から新しい namespace に起動します。移動中、chart は旧 namespace の Role・ServiceAccount・NetworkPolicy を残します。
+3. 旧 namespace にこの設置の worker Pod・workspace PVC が残らなくなると、scheduler はそこを見なくなります。`kubectl -n <old-namespace> get pods,pvc -l app.kubernetes.io/part-of=werft,werft.installation=<installationId>` が空になったら、もう一度アップグレードして旧 namespace の権限を削除します。
+   - isolation-check Pod（`<fullname>-isolation-check-…`）は数えません。この一覧にその Pod だけが残っていれば空です。
+
+旧 namespace が空になる前に名前を再び変えると、アップグレードは理由を示して止まります。一度に一か所へだけ移します。`helm template` で描く GitOps 設置はデプロイ済みの値を読めず旧 namespace を残せないため、実行中の session をすべて終えてから移し、残った worker Pod・workspace PVC を削除します。
+
 ## 確認 [#확인]
 
 1. migrate Job と制御領域 Deployment の rollout 完了を確認します。
