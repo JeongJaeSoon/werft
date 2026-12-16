@@ -796,4 +796,27 @@ describe("a second-grade call stands later by its owner's sends", () => {
       expect(arrivedAt.get(key)).toBeLessThanOrEqual(sent * LATER_S);
     }
   }, 30_000);
+
+  test("sends of the same owner on another connection or another model do not put its row back on this line: it goes in the order it came", async () => {
+    await provider429();
+    const sentElsewhere = (line: { connectionId: string; model: string }) =>
+      db.insert(providerLineOuts).values(
+        Array.from({ length: 2 }, () => ({
+          ...line,
+          ownerKey: "agent:busy",
+          outAt: sql`clock_timestamp() - interval '10 seconds'`,
+        })),
+      );
+    await sentElsewhere({ connectionId: "another", model });
+    await sentElsewhere({ connectionId, model: "another-model" });
+    // Counted here, those four sends would put busy behind a row that came
+    // 1 s after it.
+    await standing([
+      ["busy", "second", "agent:busy", 30],
+      ["came-after", "second", "agent:other", 29],
+    ]);
+    await waitOver();
+    expect(await goesAs("came-after", "second", "agent:other")).toBe(false);
+    expect(await goesAs("busy", "second", "agent:busy")).toBe(true);
+  });
 });
