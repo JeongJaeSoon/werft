@@ -210,6 +210,7 @@ export {
   recordEgressDenial,
 } from "./sessions/egress-denials.ts";
 export {
+  allowedEgressAddressesByWorkspace,
   createPostgresEgressDestinationStore,
   type EgressAllowlistCarry,
   type EgressCarryJudge,
@@ -513,6 +514,7 @@ export const settleDeadUnknownBudget = (
   input: Parameters<typeof settleDeadUnknownBudgetWith>[2],
 ) => settleDeadUnknownBudgetWith(db, { conversationTurnEnded }, input);
 
+export * from "./agents/agent-emergency-stop.ts";
 export * from "./agents/dm-enabled.ts";
 export * from "./sessions/image-packages.ts";
 export * from "./sessions/repository-attachments.ts";

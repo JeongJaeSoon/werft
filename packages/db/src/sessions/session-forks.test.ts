@@ -669,6 +669,18 @@ describe("opening a fork's session", () => {
       repository: "none" as const,
       message: "do it on v2 too",
     };
+    // A server of the workspace, which the source takes as it starts and at
+    // its claim's turn boundary.
+    const wikiId = randomUUID();
+    await db.insert(schema.workspaceMcpServers).values({
+      id: wikiId,
+      workspaceId,
+      name: "wiki",
+      url: "https://wiki.example.invalid/mcp",
+      authKind: "none",
+      toolDefault: "allow_all",
+      tools: [{ name: "read", description: null }],
+    });
     const accept = createPostgresSessionUnitOfWork(db);
     const first = await accept.acceptInputAtomic({
       ...start,
@@ -677,21 +689,6 @@ describe("opening a fork's session", () => {
     });
     if (first.outcome !== "accepted") throw new Error(first.outcome);
     source = first.response.session_id;
-    await db
-      .update(sessions)
-      .set({
-        workspaceMcpStart: {
-          servers: [
-            {
-              id: randomUUID(),
-              name: "wiki",
-              url: "https://wiki.example.invalid/mcp",
-              tools: ["mcp__wiki__read"],
-            },
-          ],
-        },
-      })
-      .where(eq(sessions.id, source));
     const claim = async (sessionId: string) => {
       const launch = await launchSession(db, { sessionId });
       const claimed = await gateway.bootstrapClaim(
@@ -706,6 +703,10 @@ describe("opening a fork's session", () => {
       return { claimed, worker: workerOf(claimed, launch.executionId) };
     };
     const ran = await claim(source);
+    await db
+      .update(schema.workspaceMcpServers)
+      .set({ deletedAt: new Date(), deletedBy: by.actor?.userId as string })
+      .where(eq(schema.workspaceMcpServers.id, wikiId));
     const { kind: _kind, ...held } = ran.worker.principal as Extract<
       typeof ran.worker.principal,
       { kind: "session" }
