@@ -620,12 +620,13 @@ describe("compose and workflow agree with the Dockerfiles", () => {
 
   test("no service is handed a setting that is a code value now", () => {
     for (const files of [LOCAL_LAYERS, TEST_OPS_LAYERS]) {
-      const passed = Object.entries(layeredServices<ComposeService>(files))
-        .flatMap(([name, service]) =>
-          REMOVED_TIMER_SETTINGS.filter(
-            (setting) => service.environment?.[setting] !== undefined,
-          ).map((setting) => `${name} ${setting}`),
-        );
+      const passed = Object.entries(
+        layeredServices<ComposeService>(files),
+      ).flatMap(([name, service]) =>
+        REMOVED_TIMER_SETTINGS.filter(
+          (setting) => service.environment?.[setting] !== undefined,
+        ).map((setting) => `${name} ${setting}`),
+      );
       expect(passed).toEqual([]);
     }
   });

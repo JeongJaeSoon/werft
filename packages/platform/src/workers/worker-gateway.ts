@@ -332,8 +332,8 @@ export type WorkerGatewayOptions = TurnSettingOptions & {
   workspaceEnforce?: Setting<"warn" | "fail" | "off">;
   /** What one checkpoint may pin of the workspace; read as `workspaceEnforce`. */
   checkpointWorkspaceLimitBytes?: Setting<number>;
-  /** How long a heartbeat extends the lease. */
-  leaseTtlMs: number;
+  /** How long a heartbeat extends the lease; DEFAULT_LEASE_TTL_MS if unset. */
+  leaseTtlMs?: number;
   /**
    * Past it a session is dispatched nothing new. Read at each claim,
    * exchange, input and finalize, so a saved change applies to the next
@@ -370,11 +370,6 @@ export type WorkerGatewayOptions = TurnSettingOptions & {
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
 };
 
-/**
- * The lease the API's gateway grants on every claim and beat. It must outlast
- * the worker's safety margin plus one beat interval, or an attempt gives its
- * lease up at or near its first beat.
- */
 export const DEFAULT_LEASE_TTL_MS = 30_000;
 
 export const workerTokenHash = (token: string): WorkerTokenHash =>
@@ -1155,7 +1150,7 @@ export function createWorkerGateway(deps: {
         if (signal?.aborted === true) done();
         else signal?.addEventListener("abort", done, { once: true });
       }));
-  const leaseTtlMs = deps.options.leaseTtlMs;
+  const leaseTtlMs = deps.options.leaseTtlMs ?? DEFAULT_LEASE_TTL_MS;
   const sessionTokenTtlMs =
     deps.options.sessionTokenTtlMs ?? DEFAULT_SESSION_TOKEN_TTL_MS;
   const unreadable = (what: string, error: unknown): WorkerGatewayError =>
