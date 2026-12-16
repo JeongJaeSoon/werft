@@ -162,7 +162,11 @@ namespaceSelector:
 {{- end }}
 {{- end -}}
 
-{{/* Non-empty while .namespace holds a worker Pod or a workspace PVC of this installation. */}}
+{{/*
+Non-empty while .namespace holds a worker Pod or a workspace PVC of this
+installation. A Pod counts only if a launch made it: the isolation check's
+Pod has the worker labels too, and stays behind in a namespace workers left.
+*/}}
 {{- define "ap.holdsWorkers" -}}
 {{- $installation := include "ap.installationId" .root }}
 {{- $namespace := .namespace }}
@@ -170,9 +174,52 @@ namespaceSelector:
 {{- $component := ternary "worker" "workspace" (eq $kind "Pod") }}
 {{- range (lookup "v1" $kind $namespace "").items }}
 {{- $labels := .metadata.labels | default dict }}
-{{- if and (eq (get $labels "app.kubernetes.io/part-of") "werft") (eq (get $labels "app.kubernetes.io/component") $component) (eq (get $labels "werft.installation") $installation) }}held{{ end }}
+{{- $launched := or (ne $kind "Pod") (hasKey $labels "werft.session-execution-id") }}
+{{- if and $launched (eq (get $labels "app.kubernetes.io/part-of") "werft") (eq (get $labels "app.kubernetes.io/component") $component) (eq (get $labels "werft.installation") $installation) }}held{{ end }}
 {{- end }}
 {{- end }}
+{{- end -}}
+
+{{/*
+Where the isolation check runs and what it dials, as JSON: {"namespace",
+"proxy": <host>:<port>, "closed": [<what>=<host>:<port>, ...], "unknown"}.
+In the release namespace the hosts are the kubelet's Service variables. In a
+worker namespace of its own no Service of the release gives one, so they are
+the ClusterIPs lookup reads at render; where it reads none (the first install
+there, helm template, a GitOps render, a dry run) "unknown" is true and the
+check dials nothing.
+*/}}
+{{- define "ap.isolationCheckTargets" -}}
+{{- $release := .Release.Namespace }}
+{{- $namespace := (include "ap.workerNamespaces" . | fromJson).current }}
+{{- $api := include "ap.apiHost" . }}
+{{- $targets := list (list "proxy" (include "ap.proxyHost" .) 3128) (list "api" $api 3000) (list "authorizer" (printf "%s-authorizer" $api) 3100) }}
+{{- if not .Values.networkPolicy.worker.allowDirectGateway }}
+{{- $targets = append $targets (list "internal" (include "ap.apiInternalHost" .) 3200) }}
+{{- end }}
+{{- $proxy := "" }}
+{{- $closed := list }}
+{{- $unknown := false }}
+{{- range $targets }}
+{{- $service := index . 1 }}
+{{- $host := printf "$(%s_SERVICE_HOST)" ($service | upper | replace "-" "_") }}
+{{- if ne $namespace $release }}
+{{- $host = "" }}
+{{- with lookup "v1" "Service" $release $service }}{{ $host = .spec.clusterIP | default "" }}{{ end }}
+{{- if or (not $host) (eq $host "None") }}{{ $unknown = true }}{{ end }}
+{{- end }}
+{{- $address := printf "%s:%v" $host (index . 2) }}
+{{- if eq (index . 0) "proxy" }}
+{{- $proxy = $address }}
+{{- else }}
+{{- $closed = append $closed (printf "%s=%s" (index . 0) $address) }}
+{{- end }}
+{{- end }}
+{{- dict "namespace" $namespace "proxy" $proxy "closed" $closed "unknown" $unknown | toJson }}
+{{- end -}}
+
+{{- define "ap.isolationCheckUnjudged" -}}
+Not judged yet: this is the first install with a worker namespace of its own. Run helm upgrade once more with the same VERSION to judge.
 {{- end -}}
 
 {{- define "ap.podSecurityContext" -}}

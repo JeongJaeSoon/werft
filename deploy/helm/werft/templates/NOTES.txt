@@ -37,6 +37,7 @@ Worker namespace
 {{- end }}
 {{- end }}
 {{- if and .Values.scheduler.enabled .Values.isolationCheck.enabled }}
+{{- $check := include "ap.isolationCheckTargets" . | fromJson }}
 
 Worker isolation
   A Pod with the worker labels just tried the api and the cluster DNS. Its last log line
@@ -45,5 +46,9 @@ Worker isolation
   release, but a Pod that does not finish within 240 seconds (a slow image pull, Pending,
   a quota) fails the hook, and the release with it.
 
-    kubectl -n {{ .Release.Namespace }} logs job/{{ include "ap.fullname" . }}-isolation-check
+    kubectl -n {{ $check.namespace }} logs job/{{ include "ap.fullname" . }}-isolation-check
+{{- if $check.unknown }}
+
+  {{ include "ap.isolationCheckUnjudged" . }}
+{{- end }}
 {{- end }}
