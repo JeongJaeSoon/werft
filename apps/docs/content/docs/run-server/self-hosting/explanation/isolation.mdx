@@ -72,6 +72,10 @@ worker 프로세스는 시작 즉시 `prctl(PR_SET_DUMPABLE, 0)`으로 자신을
 
 engine은 non-dumpable이 아니어서, 도구 명령이 engine 메모리(모델 token 포함)를 읽지 못하게 막는 것은 호스트 커널의 `kernel.yama.ptrace_scope`다. 1 이상으로 둘 것을 권장한다. 0이거나 Yama가 없으면 Docker backend scheduler가 시작할 때 로그에 warn을 남긴다.
 
+### 단일 서버 설치의 한계
+
+Compose로 띄운 단일 서버 설치에서 scheduler는 root로 돌며 호스트의 Docker socket을 마운트한다. Docker socket을 쥔 프로세스는 daemon 호스트의 root와 같으므로, scheduler가 뚫리면 호스트 root를 내주는 것과 같다. socket의 그룹 id는 daemon마다 달라 scheduler를 일반 사용자로 낮춰도 이 경계는 좁혀지지 않는다. worker 컨테이너에는 Docker socket이 없어서, worker가 뚫려도 이 길로는 호스트에 닿지 못한다. 호스트 단독으로는 격리 경계가 이 정도뿐이라는 점이 단일 서버 설치의 한계다. 여러 조직이 같이 쓰거나 호스트에서 다른 일이 함께 도는 등 더 강한 격리가 필요한 설치는 Kubernetes backend를 쓴다.
+
 ## Docker 네트워크와 credential 경계
 
 scheduler는 execution마다 전용 bridge 네트워크 `werft-net-<installationId>-<executionId>-g<generation>`을 만든다. 이 네트워크는 `internal: true`, `EnableIPv6: false`, `com.docker.network.bridge.gateway_mode_ipv4=isolated`로 생성되어 외부 경로와 host IPAM gateway 주소가 모두 없다. 따라서 worker는 host 프로세스, LAN, instance metadata(`169.254.169.254`), 다른 compose 서비스, 다른 worker에 직접 닿지 못하며, 네트워크 구성원은 worker 자신과 egress proxy 둘뿐이다.
