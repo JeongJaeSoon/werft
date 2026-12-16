@@ -54,7 +54,7 @@ function line() {
         carriesYield?: boolean;
         gaveSlotByYield?: boolean;
         returnedForRoom?: boolean;
-        personWaits?: boolean;
+        awaitedByPerson?: boolean;
       } = {},
     ): WaitingSession => ({
       sessionId: id(name),
@@ -67,7 +67,7 @@ function line() {
       ...(extra.carriesYield ? { carriesYield: true } : {}),
       ...(extra.gaveSlotByYield ? { gaveSlotByYield: true } : {}),
       ...(extra.returnedForRoom ? { returnedForRoom: true } : {}),
-      ...(extra.personWaits ? { personWaits: true } : {}),
+      ...(extra.awaitedByPerson ? { awaitedByPerson: true } : {}),
     }),
     name: (sessionId: string) => names.get(sessionId) ?? sessionId,
     names: (plan: LaunchPlan) =>
@@ -754,7 +754,7 @@ describe("planLaunches", () => {
 });
 
 describe("the first seats go to sessions a person waits on", () => {
-  const marked = { personWaits: true };
+  const marked = { awaitedByPerson: true };
   // By the line alone the agent's key session goes first: its owner runs
   // none, the person runs two.
   const scene = (l: ReturnType<typeof line>) => ({
@@ -860,7 +860,7 @@ describe("the first seats go to sessions a person waits on", () => {
         long: fc.boolean(),
         carriesYield: fc.boolean(),
         returnedForRoom: fc.boolean(),
-        personWaits: fc.boolean(),
+        awaitedByPerson: fc.boolean(),
       }),
       { maxLength: 12 },
     ),
@@ -884,7 +884,7 @@ describe("the first seats go to sessions a person waits on", () => {
             long: w.long,
             carriesYield: w.carriesYield,
             returnedForRoom: w.returnedForRoom,
-            personWaits: w.personWaits,
+            awaitedByPerson: w.awaitedByPerson,
           }),
         );
         const base = {
@@ -907,7 +907,9 @@ describe("the first seats go to sessions a person waits on", () => {
 
         const left = new Set(
           waiting
-            .filter((w) => w.personWaits === true && w.returnedForRoom !== true)
+            .filter(
+              (w) => w.awaitedByPerson === true && w.returnedForRoom !== true,
+            )
             .map((w) => w.sessionId),
         );
         for (const [seat, id] of ids.entries()) {
@@ -923,7 +925,7 @@ describe("the first seats go to sessions a person waits on", () => {
         expect(planLaunches({ ...base, waiting, personFirst: 0 })).toEqual(
           planLaunches({ ...base, waiting }),
         );
-        const unmarked = waiting.map((w) => ({ ...w, personWaits: false }));
+        const unmarked = waiting.map((w) => ({ ...w, awaitedByPerson: false }));
         expect(
           planLaunches({
             ...base,

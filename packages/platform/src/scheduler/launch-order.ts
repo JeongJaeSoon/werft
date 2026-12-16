@@ -116,7 +116,7 @@ export type WaitingSession = {
    * or one their own message handed on to it (`personWaitsOnTurn`). No key,
    * bot, routine or the agent's own work, and no turn carried on.
    */
-  personWaits?: boolean;
+  awaitedByPerson?: boolean;
 };
 
 /**
@@ -341,7 +341,7 @@ export function planLaunches(input: {
       return (s) => s.order === SHORT && s.returnedForRoom !== true;
     }
     if (seat < entrusted + personFirst) {
-      return (s) => s.personWaits === true && s.returnedForRoom !== true;
+      return (s) => s.awaitedByPerson === true && s.returnedForRoom !== true;
     }
     return null;
   };
