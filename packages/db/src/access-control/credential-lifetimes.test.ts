@@ -12,6 +12,8 @@ import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { apiKeys, receipts, webSessions, workspaces } from "../schema.ts";
+import { fixtureAgent } from "../testing/fixture-agent.ts";
+import { fixtureTeam } from "../testing/fixture-team.ts";
 import { allowOf } from "../testing/member-manage-allow.ts";
 import { idOf, person } from "../testing/people.ts";
 import {
@@ -218,7 +220,7 @@ describe("keys that exist are not changed until an admin applies the lifetime to
 });
 
 describe("a key's expiry is put on it when it is issued", () => {
-  const issue = (expiresAt: Date | null, kind: "personal" = "personal") =>
+  const issue = (expiresAt: Date | null, agentId: string | null = null) =>
     createPostgresWorkspaceKeyStore(db).issue({
       decision: allowOf({
         workspaceId,
@@ -229,9 +231,9 @@ describe("a key's expiry is put on it when it is issued", () => {
       id: randomUUID(),
       workspaceId,
       keyHash: new Uint8Array(randomBytes(32)),
-      kind,
+      kind: agentId === null ? "personal" : "agent",
       name: null,
-      agentId: null,
+      agentId,
       createdByUserId: idOf(admin),
       scopes: ["sessions:read"],
       expiresAt,
@@ -278,6 +280,28 @@ describe("a key's expiry is put on it when it is issued", () => {
     expect((await issuedExpiry(inside))?.toISOString()).toBe(
       inside.toISOString(),
     );
+  });
+
+  test("an agent's key takes the agent kind's maximum, not the personal kind's", async () => {
+    const agentId = await fixtureAgent(db, {
+      id: randomUUID(),
+      workspaceId,
+      managingTeamId: await fixtureTeam(db, workspaceId),
+      slug: "bot",
+      name: "bot",
+    });
+    await save({ personal_key_max_days: 365, agent_key_max_days: 5 });
+
+    const blank = await issue(null, agentId);
+    if (blank.outcome !== "issued") throw new Error(blank.outcome);
+    expect(blank.key.kind).toBe("agent");
+    expectDaysOut(blank.key.expiresAt, 5);
+
+    expect(await issue(daysFromNow(6), agentId)).toEqual({
+      outcome: "expiry_beyond_lifetime",
+      maxDays: 5,
+    });
+    expect(await db.$count(apiKeys)).toBe(1);
   });
 
   test("with no maximum set, a blank expiry stays blank and a far expiry stands", async () => {
