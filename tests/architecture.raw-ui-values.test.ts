@@ -35,15 +35,17 @@ export function isRawUiScanned(path: string): boolean {
   );
 }
 
-const tokenReference = /var\(--werft-[\w-]+\)/g;
 const lengthLiteral = /(?:\d+\.?\d*|\.\d+)(?:px|rem|em)\b/;
 const colorLiteral =
   /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb)\(/i;
 
-/** Which rules a value breaks once its token references are taken out. */
+/**
+ * Which rules a value breaks. A `var(--werft-…)` reference never holds a
+ * unit or a `#`, so a value made of token references passes.
+ */
 function rawIn(value: string): RawUiRule[] {
   // Tailwind reads `_` in an arbitrary value as a space.
-  const rest = value.replace(tokenReference, "").replaceAll("_", " ");
+  const rest = value.replaceAll("_", " ");
   const found: RawUiRule[] = [];
   if (colorLiteral.test(rest)) found.push("raw-color");
   if (lengthLiteral.test(rest)) found.push("raw-length");
@@ -110,9 +112,8 @@ function styleProperty(property: ts.ObjectLiteralElementLike): RawUiRule[] {
 
 /**
  * One file's raw values. A class word (a string or template piece split on
- * spaces) counts once per rule when a bracketed value in it still holds a
- * px, rem or em number or a colour after its `var(--werft-…)` references
- * are taken out; that takes in breakpoints (`@[720px]:`) and a screen
+ * spaces) counts once per rule when a bracketed value in it holds a px,
+ * rem or em number or a colour; that takes in breakpoints (`@[720px]:`) and a screen
  * setting a kit variable (`[--werft-row-padding-x:0px]`). A `style={{…}}`
  * property counts once when its value is a literal length or colour.
  */
