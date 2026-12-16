@@ -447,6 +447,15 @@ upgrade:
 cutTurnRetrySince:
   waitSeconds: 180
 
+# After an install or upgrade with the scheduler, a hook Job
+# (templates/isolation-check-job.yaml) runs a Pod with the worker labels
+# and tries the api and the cluster DNS. Its log ends in a verdict line:
+# isolated, reachable (the CNI does not enforce the worker NetworkPolicy, or
+# networkPolicy.enabled is false) or unproven. It only reports and never
+# fails the install; it takes images.controlHost and upgrade.resources.
+isolationCheck:
+  enabled: true
+
 # Must not run while a backup is being taken.
 checkpointGc:
   enabled: true

@@ -4395,6 +4395,180 @@ function checkWorkerRuntimeClass(): string[] {
 }
 errors.push(...checkWorkerRuntimeClass());
 
+const ISOLATION_CHECK = "ap-werft-isolation-check";
+
+/**
+ * The isolation check hook: a Pod the worker NetworkPolicy selects, after
+ * cut-turn-retry-since, dialling the rendered Services by their kubelet
+ * variables, only with the scheduler, and gone when turned off. Its script,
+ * run here against local listeners, says reachable when a closed address
+ * answers, unproven when the egress proxy does not or an address is
+ * missing, and always exits 0.
+ */
+async function checkIsolationCheck(): Promise<string[]> {
+  const found: string[] = [];
+  const fail = (message: string) => found.push(`isolation check: ${message}`);
+  const manifests = render(["-f", ciDigests]);
+  const job = manifests.find(
+    (m) => m.kind === "Job" && m.metadata.name === ISOLATION_CHECK,
+  );
+  if (job === undefined) return [`isolation check: no ${ISOLATION_CHECK}`];
+  const hook = job.metadata.annotations ?? {};
+  if (hook["helm.sh/hook"] !== "post-install,post-upgrade") {
+    fail(`hook is ${hook["helm.sh/hook"]}, not post-install,post-upgrade`);
+  }
+  const cutTurn = manifests.find(
+    (m) => m.kind === "Job" && m.metadata.name.endsWith(CUT_TURN_RETRY_SINCE),
+  );
+  if (
+    !(
+      Number(hook["helm.sh/hook-weight"]) >
+      Number(cutTurn?.metadata.annotations?.["helm.sh/hook-weight"])
+    )
+  ) {
+    fail("it does not run after cut-turn-retry-since's rollout wait");
+  }
+  if (job.spec.backoffLimit !== 0 || !(job.spec.activeDeadlineSeconds < 300)) {
+    fail("not one try ending inside helm's default 5m hook wait");
+  }
+  const workerPolicy = manifests.find(
+    (m) => m.kind === "NetworkPolicy" && m.metadata.name === "ap-werft-worker",
+  );
+  const labels: Record<string, string> =
+    job.spec.template.metadata.labels ?? {};
+  for (const [key, value] of Object.entries(
+    workerPolicy?.spec.podSelector.matchLabels ?? { policy: "missing" },
+  )) {
+    if (labels[key] !== value) {
+      fail(`its Pod's ${key} is ${labels[key]}, the worker policy's ${value}`);
+    }
+  }
+  const container = podSpecOf(job).containers[0];
+  const env = new Map<string, string>(
+    (container.env as EnvVar[]).map((v) => [v.name, v.value ?? ""]),
+  );
+  // The rendered Service of that name carrying that port, as the kubelet
+  // names its variable.
+  const variableOf = (name: string, port: number) => {
+    const service = manifests.find(
+      (m) =>
+        m.kind === "Service" &&
+        m.metadata.name === name &&
+        (m.spec.ports ?? []).some((p: Port) => p.port === port),
+    );
+    if (service === undefined) return `no Service ${name} on ${port}`;
+    return `$(${name.toUpperCase().replaceAll("-", "_")}_SERVICE_HOST):${port}`;
+  };
+  const proxyVariable = variableOf("ap-werft-egress-proxy", 3128);
+  if (env.get("PROXY") !== proxyVariable) {
+    fail(`PROXY is ${env.get("PROXY")}, not ${proxyVariable}`);
+  }
+  const closed = [
+    `api=${variableOf("ap-werft-api", 3000)}`,
+    `authorizer=${variableOf("ap-werft-api-authorizer", 3100)}`,
+    `internal=${variableOf("ap-werft-api-internal", 3200)}`,
+  ].join(" ");
+  if (env.get("CLOSED") !== closed) {
+    fail(`CLOSED is ${env.get("CLOSED")}, not ${closed}`);
+  }
+  const direct = render([
+    "-f",
+    ciDigests,
+    "--set",
+    "networkPolicy.worker.allowDirectGateway=true",
+  ]).find((m) => m.metadata.name === ISOLATION_CHECK);
+  const directClosed = direct
+    ? (podSpecOf(direct).containers[0].env as EnvVar[]).find(
+        (v) => v.name === "CLOSED",
+      )?.value
+    : undefined;
+  if (directClosed !== closed.replace(/ internal=\S+$/, "")) {
+    fail(`with allowDirectGateway CLOSED is ${directClosed}: 3200 is open`);
+  }
+  for (const off of [
+    "scheduler.enabled=false",
+    "isolationCheck.enabled=false",
+  ]) {
+    if (
+      render(["-f", ciDigests, "--set", off]).some(
+        (m) => m.metadata.name === ISOLATION_CHECK,
+      )
+    ) {
+      fail(`it renders with ${off}`);
+    }
+  }
+  if (!notesOf([]).includes(`logs job/${ISOLATION_CHECK}`)) {
+    fail("NOTES do not say where its verdict is");
+  }
+
+  const [, , script] = container.args as string[];
+  const listen = () =>
+    Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
+  const open = [listen(), listen()];
+  const shut = listen();
+  const closedPort = shut.port;
+  shut.stop(true);
+  const scratch = mkdtempSync(join(tmpdir(), "isolation-check-"));
+  const resolv = join(scratch, "resolv.conf");
+  writeFileSync(resolv, "nameserver 127.0.0.1\n");
+  const proxy = `127.0.0.1:${open[0]?.port}`;
+  const answering = `127.0.0.1:${open[1]?.port}`;
+  const silent = `127.0.0.1:${closedPort}`;
+  const cases: [string, Record<string, string>, string][] = [
+    [
+      "every closed address blocked",
+      { PROXY: proxy, CLOSED: `api=${silent}` },
+      '{"verdict":"isolated","reached":[]}',
+    ],
+    [
+      "a closed address answers",
+      { PROXY: proxy, CLOSED: `api=${silent} authorizer=${answering}` },
+      `{"verdict":"reachable","reached":["authorizer ${answering}"]}`,
+    ],
+    [
+      "the proxy never answers",
+      { PROXY: silent, CLOSED: `api=${silent}` },
+      '{"verdict":"unproven","reached":[]}',
+    ],
+    [
+      "no proxy Service variable",
+      { PROXY: "$(GONE_SERVICE_HOST):3128", CLOSED: `api=${silent}` },
+      '{"verdict":"unproven","reached":[]}',
+    ],
+    [
+      "no api Service variable",
+      { PROXY: proxy, CLOSED: "api=$(GONE_SERVICE_HOST):3000" },
+      '{"verdict":"unproven","reached":[]}',
+    ],
+  ];
+  const runs = await Promise.all(
+    cases.map(async ([, given]) => {
+      const run = Bun.spawn(["bash", "-c", script ?? ""], {
+        env: {
+          PATH: process.env.PATH ?? "/usr/bin:/bin",
+          PROXY_WAIT_SECONDS: "3",
+          RESOLV_CONF: resolv,
+          ...given,
+        },
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      const out = await new Response(run.stdout).text();
+      return { out, status: await run.exited };
+    }),
+  );
+  for (const socket of open) socket.stop(true);
+  cases.forEach(([label, , want], i) => {
+    const run = runs[i];
+    const last = run?.out.trim().split("\n").at(-1);
+    if (run?.status !== 0 || last !== want) {
+      fail(`${label}: exit ${run?.status}, last line ${last}, not ${want}`);
+    }
+  });
+  return found;
+}
+errors.push(...(await checkIsolationCheck()));
+
 const smallNodeExample = join(chart, "values-small-node.example.yaml");
 
 /** NOTES.txt, which `helm template` leaves out; a client dry run needs no cluster. */
@@ -5033,5 +5207,5 @@ if (errors.length > 0) {
   process.exit(1);
 }
 console.log(
-  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class unset and set (scheduler alone), worker memory sizing (NOTES, small-node example, node reader off and on); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on; the api preStop sleep inside its grace period, the hook's wait and deadline following it`,
+  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class unset and set (scheduler alone), worker memory sizing (NOTES, small-node example, node reader off and on); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on; the api preStop sleep inside its grace period, the hook's wait and deadline following it; the isolation check hook (worker labels, after cut-turn-retry-since, only with the scheduler, in NOTES) and five runs of its script`,
 );
