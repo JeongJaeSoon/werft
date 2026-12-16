@@ -11,6 +11,7 @@ import {
   WERFT_MCP_UPSTREAM_PATH,
 } from "@werft-ai/platform";
 import { z } from "zod";
+import { asFinishing } from "../line-ranks.ts";
 import { answerWithinDeadline } from "./answer.ts";
 import { serveBuiltinMcp } from "./builtin-mcp.ts";
 import type { EgressAuthorizerDeps } from "./deps.ts";
@@ -264,7 +265,7 @@ export function createEgressAuthorizer(
     work: () => Promise<unknown>,
     fields: Record<string, string | undefined>,
   ) => answerWithinDeadline(deps, deadlineMs, work, fields);
-  return async (request) => {
+  const authorize = async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
     if (url.pathname === GITHUB_MCP_UPSTREAM_PATH) {
       return serveBuiltinMcp(deps.logger, request, deps.githubMcp, "GitHub");
@@ -498,4 +499,5 @@ export function createEgressAuthorizer(
       },
     );
   };
+  return asFinishing(authorize);
 }

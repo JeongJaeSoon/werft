@@ -113,6 +113,12 @@ const NOT_DENIED = error(
   400,
   { reason_code: "not_denied" },
 );
+const PACKAGES_REDIRECT_HOST = error(
+  "BAD_REQUEST",
+  "This host:port is on the installation's package download hosts (Execution settings), which only the packages route follows a redirect to; it cannot also be an allowed address",
+  400,
+  { reason_code: "packages_redirect_host" },
+);
 const REQUESTERS_ARCHIVED = error(
   "REVISION_CONFLICT",
   "Every agent that asked for this address is archived, so there is no agent to allow it for. Allow it for the whole workspace, or return it",
@@ -136,6 +142,7 @@ const ROWS: OutcomeRow<Method>[] = [
   ["allow", { outcome: "closed" }, REQUEST_CLOSED],
   ["allow", { outcome: "actor_inactive" }, ACTOR_INACTIVE],
   ["allow", { outcome: "agent_not_found" }, AGENT_NOT_FOUND],
+  ["allow", { outcome: "packages_redirect_host" }, PACKAGES_REDIRECT_HOST],
   ["allow", { outcome: "requesters_archived" }, REQUESTERS_ARCHIVED],
   ["return", { outcome: "returned", request: REQUEST }, REQUEST],
   ["return", { outcome: "not_found" }, NOT_FOUND],
@@ -159,7 +166,13 @@ const ROWS: OutcomeRow<Method>[] = [
 // Refusal kinds outside a write's result type: before the shared table they
 // went the success way.
 const OUTSIDE = outsideTypeRows(ROWS, {
-  create: ["not_found", "closed", "actor_inactive", "requesters_archived"],
+  create: [
+    "not_found",
+    "closed",
+    "actor_inactive",
+    "packages_redirect_host",
+    "requesters_archived",
+  ],
   allow: ["already_allowed", "not_denied"],
 });
 

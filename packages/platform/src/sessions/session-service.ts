@@ -70,8 +70,8 @@ import {
 } from "../catalog/index.ts";
 import {
   type ExtensionRefusal,
-  resolveSessionExtensions,
   type SessionExtensionsDeps,
+  sessionExtensionsOf,
 } from "../extensions/index.ts";
 import {
   budgetExceeded,
@@ -984,24 +984,15 @@ export function createSessionService(deps: {
       let extensionPlugins: { name: string; plugin_name: string }[] = [];
       let extensionRefusal: SessionServiceError | null = null;
       if (deps.extensions && runtime !== undefined) {
-        const resolved = await resolveSessionExtensions(deps.extensions, {
+        const resolved = await sessionExtensionsOf(deps.extensions, {
           workspaceId: actor.ownerId,
           agentId: release.agent_id,
           runtimeKind: runtime.kind,
           tools: release.effective_tools.tools,
         });
         if (resolved.ok) {
-          extensions = resolved.extensions.map((e) => ({
-            bundle_id: e.bundleId,
-            name: e.name,
-            digest: e.digest,
-            scope: e.scope,
-          }));
-          extensionPlugins = resolved.extensions.flatMap((e) =>
-            e.pluginName === undefined
-              ? []
-              : [{ name: e.name, plugin_name: e.pluginName }],
-          );
+          extensions = resolved.extensions;
+          extensionPlugins = resolved.plugins;
         } else {
           extensionRefusal = extensionRefusalError(resolved.refusal);
         }

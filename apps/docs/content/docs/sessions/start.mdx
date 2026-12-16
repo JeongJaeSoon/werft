@@ -130,7 +130,7 @@ curl -sS "$API/v1/sessions/$NOREPO" -H "Authorization: Bearer $KEY" | jq -c '{re
 
 ## 미리보기
 
-에이전트 관리자는 release를 게시하기 전에 `"preview": true`로 미리보기 세션을 열어 혼자 시험할 수 있다([게시하기 전에 미리 써 보기](/agents/create#게시하기-전에-미리-써-보기)).
+에이전트 관리자는 release를 게시하기 전에 `"preview": true`로 미리보기 세션을 열어 혼자 시험할 수 있다([게시하기 전에 시험하기](/agents/create#게시하기-전에-미리-써-보기)).
 
 - **보낸 release에 고정**: 한 번도 활성화하지 않은 release로도 시작하며, 일반 세션과 달리 활성 release가 바뀌어도 턴 경계에서 따라가지 않는다.
 - **웹 로그인 관리자 전용**: API 키나 Slack에서 보내면 `400 BAD_REQUEST`(`reason_code: preview_web_only`)다. 에이전트 바깥쪽 사람은 `404`, 읽기만 가능한 사람은 `403 FORBIDDEN`(`reason_code: role`)을 받는다.

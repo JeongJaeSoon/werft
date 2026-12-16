@@ -752,7 +752,10 @@ describe("bootstrap", () => {
   });
 
   test("a locked network gets one answer for a known and an unknown email", async () => {
-    const h = harness();
+    let now = 1_000_000;
+    const h = harness({
+      attempts: new MemoryAuthAttemptStore({ now: () => now }),
+    });
     expect((await h.bootstrap()).status).toBe(201);
     for (let i = 0; i < 20; i += 1) {
       const miss = await h.loginFrom(
@@ -762,6 +765,9 @@ describe("bootstrap", () => {
       );
       expect(miss.status).toBe(401);
     }
+    // One millisecond short of a whole second into the window: a clock that
+    // ticks over it between the two answers would round them apart.
+    now += 999;
     const answer = async (email: string) => {
       const response = await h.loginFrom("203.0.113.9", email, PASSWORD);
       return {

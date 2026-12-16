@@ -2,6 +2,7 @@ import { isApiError } from "@werft-ai/client";
 import type {
   ListSessionOutcomesResponse,
   PendingRequest,
+  ReleaseUnappliedReason,
   SessionDetail as SessionDetailData,
   SessionOutcome,
   SessionShareView,
@@ -52,6 +53,7 @@ import {
 import { useFollowEnd } from "../components/session/follow-end.ts";
 import { useMinute } from "../components/session/use-minute.ts";
 import { useKeptFailure } from "../kept-failure.ts";
+import type { ModuleMessageKey } from "../messages/index.ts";
 import { useWerft } from "../provider.tsx";
 import {
   EVENT_WINDOW,
@@ -890,10 +892,22 @@ function AgentName({ session }: { readonly session: SessionDetailData }) {
 
 const MUTED = "text-muted-foreground";
 
+const RELEASE_UNAPPLIED: Record<ReleaseUnappliedReason, ModuleMessageKey> = {
+  engine_changed: "session.release.unapplied.engineChanged",
+  connection_missing: "session.release.unapplied.connectionMissing",
+  model_removed: "session.release.unapplied.modelRemoved",
+  runtime_unshipped: "session.release.unapplied.runtimeUnshipped",
+  credential_unbound: "session.release.unapplied.credentialUnbound",
+  caller_limited: "session.release.unapplied.callerLimited",
+  spec_unverified: "session.release.unapplied.specUnverified",
+  skills_unresolved: "session.release.unapplied.skillsUnresolved",
+};
+
 /**
  * The release the session is pinned to, outside the agent's link. Not the
  * agent's active release only when the server says so; an older server's
- * null claims nothing, and an active one needs no word.
+ * null claims nothing, and an active one needs no word. Why the active one
+ * could not be applied says as much, so it stands in that word's place.
  */
 function AgentRelease({
   agent,
@@ -909,6 +923,17 @@ function AgentRelease({
       ? t("session.release.version", { version })
       : null);
   if (name === null) return null;
+  const reason = agent.release_unapplied_reason;
+  // A reason a newer server sends that this build does not know reads as
+  // the plain "not active". A known one shows on the active release too:
+  // there it is the release's skills the session could not take.
+  const known =
+    reason != null && Object.hasOwn(RELEASE_UNAPPLIED, reason)
+      ? RELEASE_UNAPPLIED[reason]
+      : null;
+  const notActive =
+    known ??
+    (agent.release_is_active === false ? "session.release.notActive" : null);
   return (
     <Text
       as="span"
@@ -926,13 +951,13 @@ function AgentRelease({
       <Text as="span" variant="meta" className={MUTED} mono>
         {name}
       </Text>
-      {agent.release_is_active === false ? (
+      {notActive !== null ? (
         <>
           {" "}
           <Text as="span" variant="meta" className={MUTED} aria-hidden="true">
             {"· "}
           </Text>
-          {t("session.release.notActive")}
+          {t(notActive)}
         </>
       ) : null}
     </Text>

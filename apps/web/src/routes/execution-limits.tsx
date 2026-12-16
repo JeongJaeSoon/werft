@@ -317,6 +317,17 @@ function refusedKeys(error: ApiError): string[] {
   );
 }
 
+/** The package download hosts a refusal says a workspace also allows; null for any other refusal. */
+function overlapOf(error: ApiError | undefined): string[] | null {
+  const details = error?.details as {
+    reason_code?: unknown;
+    hosts?: unknown;
+  } | null;
+  if (details?.reason_code !== "allowed_address_overlap") return null;
+  const { hosts } = details;
+  return Array.isArray(hosts) ? hosts.map(String) : [];
+}
+
 /** All the limits in one form, saved with one request. */
 function Limits({
   onOutcome,
@@ -353,7 +364,10 @@ function Limits({
       });
     }
     if (row === "redirects") {
-      return t("limits.redirects.invalid", { max: REDIRECT_HOSTS_MAX });
+      const overlap = overlapOf(error);
+      return overlap === null
+        ? t("limits.redirects.invalid", { max: REDIRECT_HOSTS_MAX })
+        : t("networkAccess.redirectOverlap", { hosts: overlap.join(", ") });
     }
     const limit = NUMBER_LIMITS.find((each) => each.name === row);
     // A choice or a switch is never invalid here; only the server refuses.
@@ -587,6 +601,8 @@ function Limits({
         {config.packages_redirect_hosts === undefined ? null : (
           <RedirectsRow
             entry={config.packages_redirect_hosts}
+            overlaps={config.packages_redirect_overlaps ?? []}
+            refusals={config.allowed_address_refusals}
             typed={
               drafts.packages_redirect_hosts ??
               config.packages_redirect_hosts.value.join("\n")
@@ -1127,15 +1143,26 @@ function CleanupRow({
   );
 }
 
+const SAVED_REFUSALS = {
+  credential_route_host: "networkAccess.savedRefusal.credential_route_host",
+  packages_redirect_host: "networkAccess.savedRefusal.packages_redirect_host",
+} as const;
+
 /** Where a registry's redirect and a repository's LFS file are fetched from. */
 function RedirectsRow({
   entry,
+  overlaps,
+  refusals,
   typed,
   error,
   controlRef,
   onChange,
 }: {
   readonly entry: InstallationConfig["packages_redirect_hosts"];
+  /** Saved hosts some workspace also allows directly; kept from before saving refused them. */
+  readonly overlaps: readonly string[];
+  /** Saved allowed addresses the console would refuse now; an older API sends none, and `overlaps` stands in. */
+  readonly refusals: InstallationConfig["allowed_address_refusals"];
   readonly typed: string;
   readonly error: string | undefined;
   readonly controlRef: Ref<HTMLTextAreaElement>;
@@ -1143,6 +1170,23 @@ function RedirectsRow({
 }) {
   const { t } = useI18n();
   const id = useId();
+  const warning =
+    refusals === undefined
+      ? overlaps.length > 0
+        ? t("networkAccess.redirectOverlapping", { hosts: overlaps.join(", ") })
+        : null
+      : refusals.length > 0
+        ? t("networkAccess.savedRefusals", {
+            hosts: refusals
+              .map(({ host, reason }) =>
+                // A newer API can name a reason this web does not know.
+                Object.hasOwn(SAVED_REFUSALS, reason)
+                  ? `${host} (${t(SAVED_REFUSALS[reason])})`
+                  : `${host} (${reason})`,
+              )
+              .join(", "),
+          })
+        : null;
   return (
     <FormRow
       label={t("limits.redirects.title")}
@@ -1155,6 +1199,11 @@ function RedirectsRow({
           refused={t("limits.redirects.refused")}
         />
       ) : null}
+      {warning === null ? null : (
+        <Alert variant="amber" role="status">
+          <AlertDescription id={`${id}-overlaps`}>{warning}</AlertDescription>
+        </Alert>
+      )}
       <Textarea
         ref={controlRef}
         name="packages_redirect_hosts"
@@ -1166,6 +1215,7 @@ function RedirectsRow({
         aria-invalid={error !== undefined || undefined}
         aria-describedby={describedBy(
           entry.blocked && `${id}-blocked`,
+          warning !== null && `${id}-overlaps`,
           `${id}-notes`,
           error !== undefined && `${id}-error`,
         )}

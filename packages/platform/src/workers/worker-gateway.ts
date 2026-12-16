@@ -120,7 +120,6 @@ import type {
   CheckpointVerifier,
 } from "../checkpoints/ports/checkpoint-verifier.ts";
 import {
-  type AttachedSkill,
   attachedMcpServers,
   attachedSkills,
   BundleIntegrityError,
@@ -195,7 +194,13 @@ import {
   type ImagePackagesDeps,
   imagePackagesCalls,
 } from "./image-packages-call.ts";
-import { appendNew, servedLegacyConfigs } from "./legacy-runtime-configs.ts";
+import {
+  appendNew,
+  claimedExtensionsOf,
+  servedLegacyConfigs,
+  withExtensions,
+  withRestoreExtensions,
+} from "./legacy-runtime-configs.ts";
 import {
   builtinMcpServers,
   createMcpEgressRoute,
@@ -224,6 +229,7 @@ import type {
   EgressPurpose,
   ProviderUsageInput,
   ResolvedCredential,
+  SkillCallingOf,
   WorkerBinding,
   WorkerFence,
   WorkerTokenHash,
@@ -332,8 +338,8 @@ export type WorkerGatewayOptions = TurnSettingOptions & {
   workspaceEnforce?: Setting<"warn" | "fail" | "off">;
   /** What one checkpoint may pin of the workspace; read as `workspaceEnforce`. */
   checkpointWorkspaceLimitBytes?: Setting<number>;
-  /** How long a heartbeat extends the lease. */
-  leaseTtlMs: number;
+  /** How long a heartbeat extends the lease; DEFAULT_LEASE_TTL_MS if unset. */
+  leaseTtlMs?: number;
   /**
    * Past it a session is dispatched nothing new. Read at each claim,
    * exchange, input and finalize, so a saved change applies to the next
@@ -465,39 +471,6 @@ export type MeteredCallEgressGrant = {
     max_request_bytes: number;
   };
 };
-
-function claimedExtensionsOf(
-  pinned: readonly AttachedSkill[],
-): RuntimeConfig["extensions"] {
-  return pinned.length === 0
-    ? undefined
-    : pinned.map(({ name, digest, scope, pluginName }) => ({
-        name,
-        digest,
-        scope,
-        ...(pluginName === undefined ? {} : { plugin_name: pluginName }),
-      }));
-}
-
-function withExtensions(
-  config: RuntimeConfig,
-  extensions: RuntimeConfig["extensions"],
-): RuntimeConfig {
-  return extensions === undefined ? config : { ...config, extensions };
-}
-
-function withRestoreExtensions(
-  restore: { restore_runtime_configs?: RuntimeConfig[] },
-  extensions: RuntimeConfig["extensions"],
-): { restore_runtime_configs?: RuntimeConfig[] } {
-  return restore.restore_runtime_configs === undefined
-    ? restore
-    : {
-        restore_runtime_configs: restore.restore_runtime_configs.map((config) =>
-          withExtensions(config, extensions),
-        ),
-      };
-}
 
 // A worker that announced `repository_instructions` is handed the project
 // settings switch by that name; any other gets `claude_md`, the only one it
@@ -677,6 +650,9 @@ export function createWorkerGateway(deps: {
   // bound to nothing, and so is a session of a runtime none of them runs; a
   // token an older replica gave one is handed no input. Absent, any engine is.
   engines?: readonly InstalledEngine[];
+  // Absent, a turn boundary pins a session to its agent's active release
+  // only, and the session keeps the skills it holds.
+  skillCalling?: SkillCallingOf;
   checkpoints: CheckpointVerifier;
   // Absent when no object store is configured; see CheckpointProtocol.
   checkpointProtocol?: CheckpointProtocol;
@@ -1150,7 +1126,7 @@ export function createWorkerGateway(deps: {
         if (signal?.aborted === true) done();
         else signal?.addEventListener("abort", done, { once: true });
       }));
-  const leaseTtlMs = deps.options.leaseTtlMs;
+  const leaseTtlMs = deps.options.leaseTtlMs ?? DEFAULT_LEASE_TTL_MS;
   const sessionTokenTtlMs =
     deps.options.sessionTokenTtlMs ?? DEFAULT_SESSION_TOKEN_TTL_MS;
   const unreadable = (what: string, error: unknown): WorkerGatewayError =>
@@ -1977,6 +1953,9 @@ export function createWorkerGateway(deps: {
               },
             }),
         ...(deps.engines === undefined ? {} : { engines: deps.engines }),
+        ...(deps.skillCalling === undefined
+          ? {}
+          : { skillCalling: deps.skillCalling }),
         attemptId: `att_${randomUUID()}`,
         credentialHash: hashWorkerToken(sessionToken),
         credentialTtlMs: sessionTokenTtlMs,
@@ -2166,6 +2145,7 @@ export function createWorkerGateway(deps: {
                   mcpToken,
                 ),
                 extensions,
+                binding.legacyRuntimeConfigs,
               ),
               neutralSettings,
             ),
@@ -2907,6 +2887,9 @@ export function createWorkerGateway(deps: {
               ...(seats === undefined ? {} : { seats }),
               ...(deps.engines === undefined ? {} : { engines: deps.engines }),
               runnable: claimCatalog().runnable,
+              ...(deps.skillCalling === undefined
+                ? {}
+                : { skillCalling: deps.skillCalling }),
             });
             if (result.outcome !== "ok") rejected(result);
             // A draining attempt is never handed new input, and neither is a

@@ -56,7 +56,10 @@ export interface EventStreamHandle {
   activeStreams(): number;
 }
 
-function sleep(ms: number, signal: AbortSignal): Promise<"tick" | "aborted"> {
+export function sleep(
+  ms: number,
+  signal: AbortSignal,
+): Promise<"tick" | "aborted"> {
   if (signal.aborted) return Promise.resolve("aborted");
   return new Promise((resolve) => {
     const timer = setTimeout(() => {

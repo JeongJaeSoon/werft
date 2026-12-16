@@ -65,6 +65,11 @@ export {
   type OperationsHeadProps,
 } from "./operations/operations-head.tsx";
 export {
+  QueueAgents,
+  type QueueAgentsProps,
+} from "./operations/queue-agents.tsx";
+export type { QueueAgentsMessages } from "./operations/queue-agents-messages.ts";
+export {
   QueueFlow,
   type QueueFlowFigures,
   type QueueFlowProps,
@@ -76,8 +81,11 @@ export {
 } from "./operations/queue-history.tsx";
 export type { QueueHistoryMessages } from "./operations/queue-history-messages.ts";
 export {
+  piledCountText,
+  SESSION_COUNT_MORE,
   SessionCounts,
   type SessionCountsProps,
+  viewerSessionCounts,
 } from "./operations/session-counts.tsx";
 export {
   SlotUse,

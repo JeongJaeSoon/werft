@@ -273,6 +273,36 @@ export const turnsJoined = () => ({
 /** The outer statement's turns rows under `as`, as its FROM names them. */
 export const fromTurns = (as: "ot" | "t") => sql`FROM ${turns} ${sql.raw(as)}`;
 
+/**
+ * Whether the platform runs the outer statement's cut-off turn `as` again by
+ * itself: a `retry` turn goes on from it (cut-turn-retry.ts).
+ */
+const turnRunAgain = (as: '"turns"' | "ot" | "t") =>
+  sql<boolean>`EXISTS (SELECT 1 FROM turns rt
+    WHERE rt.session_id = ${sql.raw(as)}.session_id
+      AND rt.prepended_turn = ${sql.raw(as)}.sequence
+      AND rt.prepend_skip_reason = 'retry')`;
+
+/**
+ * Whether turn `as` is itself such a run of a cut-off turn's input, which
+ * repeats an input its thread was already shown.
+ */
+export const turnIsRetry = (as: '"turns"' | "ot" | "t") =>
+  sql<boolean>`(${sql.raw(as)}.prepend_skip_reason IS NOT DISTINCT FROM 'retry')`;
+
+/**
+ * A run again that failed and was itself run again: its thread hears once
+ * that a request goes on by itself, and of its last run, not of this one.
+ */
+export const retryRunAgain = (as: "ot" | "t") =>
+  sql<boolean>`(${sql.raw(as)}.status = 'failed' AND ${turnIsRetry(as)} AND ${turnRunAgain(as)})`;
+
+/** What the thread hears of cut-off turn "turns": it runs again, or the runs ended. */
+export const cutTurnRetryOf = sql<"again" | "gave_up" | null>`CASE
+  WHEN ${turnRunAgain('"turns"')} THEN 'again'
+  WHEN ${turnIsRetry('"turns"')} THEN 'gave_up'
+END`;
+
 /** Turn `turnId` joined to the outer statement under `as`. */
 export const joinTurn = (
   kind: "JOIN" | "LEFT JOIN",

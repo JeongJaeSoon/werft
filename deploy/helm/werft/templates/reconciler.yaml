@@ -1,7 +1,5 @@
 {{- $health := list "bun" "run" "apps/control-host/src/main.ts" "reconciler" "--health" -}}
-# Records intent in the database only; it touches no worker. No
-# HEARTBEAT_TTL_SEC: that is the api's, and the reconciler refuses to start
-# with it.
+# Records intent in the database only; it touches no worker.
 apiVersion: apps/v1
 kind: Deployment
 metadata:

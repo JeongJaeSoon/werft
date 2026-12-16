@@ -23,6 +23,7 @@ import {
 import {
   type EgressDestinationService,
   egressHostOf,
+  packagesRedirectHostRefused,
 } from "./egress-destinations-service.ts";
 import type { EgressAllowRequestStore } from "./ports/egress-allow-requests.ts";
 import type { EgressDestinationChange } from "./ports/egress-destinations.ts";
@@ -73,6 +74,7 @@ const REFUSALS = {
   closed: REQUEST_CLOSED,
   actor_inactive: ACTOR_INACTIVE,
   agent_not_found: AGENT_NOT_FOUND,
+  packages_redirect_host: packagesRedirectHostRefused,
   already_allowed: () =>
     refused(
       "REVISION_CONFLICT",

@@ -41,6 +41,7 @@ domains:
     docker: false
     inputs:
       - infra/compose.core.yml
+      - infra/datadog/conf.d/postgres.d/conf.yaml
       - tests/fixtures/golden/db/
     # ~460s of tests in one job: the longest cell of a PR run.
     shards: 3
@@ -288,6 +289,7 @@ domains:
       - tests/sdk-egress-proxy.
       - tests/address-report-retries.
       - tests/egress-denial-memory.
+      - tests/egress-address-arrival.
       - tests/api-shutdown-kept-connection.
       - tests/conversation-runtime-flow.
       - tests/egress-purposes.
@@ -382,6 +384,7 @@ domains:
       - tests/pages-workflow.
       - tests/prepare-xfs.
       - tests/property-daily.
+      - tests/verify-browser-path.
       - tests/verify-werft-response-capture.
       - tests/verify-werft-keycloak.
       - tests/verify-slack-event-args.

@@ -67,7 +67,7 @@ import {
 import { WorkerGatewayRequestError } from "@werft-ai/runtime-core";
 import {
   claimWithBoundToken,
-  type EgressBindOutcome,
+  type EgressBind,
   type EgressBindWarn,
 } from "./egress-bind.ts";
 import { messageOf as message } from "./message-of.ts";
@@ -116,7 +116,7 @@ export type HttpWorkerGatewayClientOptions = {
    * Binds a claim's `egress_report` token through the egress proxy, for a
    * claim that announced `egress_start_bind` to a server that took it.
    */
-  egressBind?: (token: string) => Promise<EgressBindOutcome>;
+  egressBind?: EgressBind;
   /** Where a bind that failed is told. */
   warn?: EgressBindWarn;
   /** The image's package list digest, announced with every claim. */
@@ -136,9 +136,7 @@ export class HttpWorkerGatewayClient implements WorkerGatewaySession {
   private readonly baseUrl: string;
   private readonly call: FetchLike;
   private readonly requestTimeoutMs: number;
-  private readonly egressBind:
-    | ((token: string) => Promise<EgressBindOutcome>)
-    | undefined;
+  private readonly egressBind: EgressBind | undefined;
   private readonly warn: EgressBindWarn;
   private readonly imagePackagesDigest: ImagePackagesDigest | undefined;
 
@@ -186,6 +184,8 @@ export class HttpWorkerGatewayClient implements WorkerGatewaySession {
       request.capabilities?.egress_start_bind !== true ||
       this.refusedCapabilities.has("egress_start_bind")
     ) {
+      // A token an earlier claim bound would name that attempt, not this one.
+      this.egressBind?.skipped?.();
       return claim;
     }
     return claimWithBoundToken(claim, this.egressBind, this.warn);

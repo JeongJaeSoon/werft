@@ -104,7 +104,7 @@ describe("local-model compose overlay", () => {
     const proxy = egressProxyConfigFromEnv(
       defaults(base["egress-proxy"], (await overlay())["egress-proxy"]),
     );
-    const forward = [...proxy.allow, ...proxy.allowPrivate];
+    const forward = proxy.allowPrivate;
     for (const connection of Object.values((await catalog()).connections)) {
       const url = new URL(connection.provider.endpoint);
       const destination = { host: url.hostname, port: Number(url.port) };
