@@ -167,7 +167,6 @@ import {
   users,
   workerLaunches,
 } from "../schema.ts";
-import { rowsOf } from "../statement-rows.ts";
 import {
   closeWithoutSurface,
   type SessionCloseParticipation,
@@ -199,6 +198,7 @@ import { readInputWaits } from "./pending-requests.ts";
 import {
   actionableOfSession,
   actionableOfTurn,
+  LAST_TURN_CUT_OFF,
   publicStatusOfSessionIs,
   READ_AT,
 } from "./pending-status.ts";
@@ -216,7 +216,7 @@ import {
   sameChunks,
 } from "./session-event-archives.ts";
 import { recordStatus } from "./session-events.ts";
-import { sessionFilter } from "./session-fleet.ts";
+import { sessionFilter, statusCounts } from "./session-fleet.ts";
 import { lockCopiedFork, openFork } from "./session-forks.ts";
 import { newSessionPin, pinRefusesLive } from "./session-spec-pin.ts";
 import {
@@ -1278,19 +1278,6 @@ const LAST_EVENT_AT = sql<Date | null>`coalesce((
   ORDER BY a.from_id DESC LIMIT 1
 ))`.mapWith(events.createdAt);
 
-// The session's last turn was cut off: by its worker's lost lease, or by an
-// emergency stop of its channel. One cancelled before it ran (an emergency
-// stop's) is not the last.
-const LAST_TURN_CUT_OFF = sql<boolean>`coalesce((
-  SELECT t.status = 'failed' AND t.terminal_reason IN (${sql.join(
-    CUT_OFF_TURN_REASONS.map((reason) => sql`${reason}`),
-    sql`, `,
-  )})
-  FROM ${turns} t
-  WHERE t.session_id = ${sessions}.id AND t.status <> 'cancelled'
-  ORDER BY t.sequence DESC LIMIT 1
-), false)`;
-
 /** The turn a continuation queued was cancelled before it ran. */
 async function continuationCancelled(
   tx: Database,
@@ -1839,36 +1826,7 @@ export function createPostgresSessionReader(
           ),
           sql` UNION `,
         )}) AS counted)`;
-      const piled = (count: number) =>
-        Math.min(count, SESSION_COUNT_EXACT_UP_TO + 1);
-      // The per-row visibility and input subqueries push the plan's cost past
-      // jit_above_cost: over 50,000 sessions compiling took 296 of 331 ms and
-      // the count itself 35 (P-LIST-SCALE), so JIT is off for this read.
-      const [row] = await db.transaction(async (tx) => {
-        await tx.execute(sql`SET LOCAL jit = off`);
-        return rowsOf<CountSessionsResponse["counts"]>(
-          await tx.execute(sql`SELECT
-            ${all(publicStatusIs("queued"))} AS queued,
-            ${all(publicStatusIs("running"))} AS running,
-            ${all(publicStatusIs("needs_input"))} AS needs_input,
-            ${upTo(and(publicStatusIs("idle"), not(LAST_TURN_CUT_OFF)))} AS idle,
-            ${upTo(and(publicStatusIs("idle"), LAST_TURN_CUT_OFF))} AS cut_off,
-            ${upTo(publicStatusIs("failed"))} AS failed,
-            ${upTo(publicStatusIs("stopped"))} AS stopped`),
-        );
-      });
-      if (row === undefined) throw new Error("The session counts read no row");
-      const counts = {
-        queued: row.queued,
-        running: row.running,
-        needs_input: row.needs_input,
-        // Read as two parts, so the idle tab (idle less cut_off) stays above
-        // the figure shown when its own part is.
-        idle: piled(row.idle) + piled(row.cut_off),
-        cut_off: piled(row.cut_off),
-        failed: piled(row.failed),
-        stopped: piled(row.stopped),
-      } satisfies CountSessionsResponse["counts"];
+      const counts = await statusCounts(db, all, upTo);
       const total = SESSION_STATUS_VALUES.reduce(
         (sum, status) => sum + counts[status],
         0,

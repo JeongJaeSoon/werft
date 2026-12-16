@@ -8,7 +8,11 @@ import {
 } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type { ConsoleSessionChange } from "@werft-ai/contracts";
+import {
+  type ConsoleSessionChange,
+  SESSION_COUNT_EXACT_UP_TO,
+  SESSION_STATUS_VALUES,
+} from "@werft-ai/contracts";
 import type { SessionViewer } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, type SQL, sql } from "drizzle-orm";
@@ -38,6 +42,7 @@ import {
   workspaces,
 } from "./schema.ts";
 import { joinFixtureTeam } from "./testing/fixture-team.ts";
+import { seedSessionCleanup } from "./testing/session-cleanups.ts";
 import { makeFixtureRelease, sessionPinColumns } from "./testing/spec-pins.ts";
 
 // The fleet's reads (94S-2349) count only what GET /v1/sessions shows the
@@ -55,6 +60,7 @@ describe("the fleet reads the sessions the list shows", () => {
   const privConv = randomUUID();
   let agentA = "";
   let agentB = "";
+  let releaseOfA = "";
   const ids = {
     open: randomUUID(),
     mine: randomUUID(),
@@ -128,6 +134,7 @@ describe("the fleet reads the sessions the list shows", () => {
         .values({ workspaceId: ws, userId: id, role: "member" });
     }
     const releaseA = await makeFixtureRelease(db, { workspaceId: ws });
+    releaseOfA = releaseA;
     const releaseB = await makeFixtureRelease(db, { workspaceId: ws });
     for (const id of [requester, member]) await joinFixtureTeam(db, ws, id);
     const agentOf = async (releaseId: string) => {
@@ -522,5 +529,103 @@ describe("the fleet reads the sessions the list shows", () => {
     const open = listed.find((item) => item.id === ids.open);
     expect(open?.parent_conversation_id).toBeNull();
     expect(open?.cost_usd).toBe("1.000000");
+  });
+
+  const everyViewer = () => [
+    viewerOf(requester),
+    viewerOf(member, [privConv]),
+    viewerOf(member),
+    viewerOf(stranger),
+  ];
+  const sum = (counts: Record<string, number>) =>
+    SESSION_STATUS_VALUES.reduce((total, status) => total + counts[status], 0);
+  async function seenAndUnseen(viewer: SessionViewer) {
+    const seen = await createPostgresSessionReader(db).countSessions(
+      ws,
+      {},
+      viewer,
+    );
+    const unseen = await fleet().outOfViewCounts(ws, viewer);
+    return { seen: seen.counts, unseen };
+  }
+
+  test("out of view is every listed session the viewer cannot see, so seen and unseen add up the same for everyone", async () => {
+    const [first, ...rest] = await Promise.all(
+      everyViewer().map(seenAndUnseen),
+    );
+    if (!first) throw new Error("no viewer");
+    const added = ({ seen, unseen }: typeof first) =>
+      Object.fromEntries(
+        Object.entries(seen).map(([status, count]) => [
+          status,
+          count + unseen[status as keyof typeof unseen],
+        ]),
+      );
+    for (const other of rest) expect(added(other)).toEqual(added(first));
+    // The member outside the channel misses the creator's private session
+    // and the channel's; confirmed in the channel, only the private one.
+    const outside = await fleet().outOfViewCounts(ws, viewerOf(member));
+    const inside = await fleet().outOfViewCounts(
+      ws,
+      viewerOf(member, [privConv]),
+    );
+    expect(sum(outside) - sum(inside)).toBe(1);
+    expect(sum(inside)).toBeGreaterThanOrEqual(1);
+    // The creator sees its own private session; only the channel's is out.
+    expect(sum(await fleet().outOfViewCounts(ws, viewerOf(requester)))).toBe(
+      sum(inside),
+    );
+  });
+
+  test("out of view leaves out what the cleanup hid and stops a piled-up status one past 1,000", async () => {
+    const row = (id: string) => ({
+      id,
+      ownerId: ws,
+      workspaceId: ws,
+      repoUrl: "https://example.invalid/repo.git",
+      branch: "main",
+      createdByUserId: requester,
+      agentReleaseId: releaseOfA,
+      ...sessionPinColumns(),
+      status: "failed" as const,
+    });
+    const cleaned = randomUUID();
+    await db.insert(sessions).values(row(cleaned));
+    await db
+      .insert(sessionShares)
+      .values({
+        sessionId: cleaned,
+        ownerId: ws,
+        workspaceId: ws,
+        scope: "private",
+      });
+    const viewer = viewerOf(member);
+    const before = await fleet().outOfViewCounts(ws, viewer);
+    await seedSessionCleanup(db, {
+      sessionId: cleaned,
+      workspaceId: ws,
+      state: "deleted",
+    });
+    const after = await fleet().outOfViewCounts(ws, viewer);
+    expect(after.failed).toBe(before.failed - 1);
+
+    const many = Array.from({ length: SESSION_COUNT_EXACT_UP_TO + 2 }, () =>
+      randomUUID(),
+    );
+    await db.insert(sessions).values(many.map(row));
+    await db.insert(sessionShares).values(
+      many.map((sessionId) => ({
+        sessionId,
+        ownerId: ws,
+        workspaceId: ws,
+        scope: "private" as const,
+      })),
+    );
+    const piled = await fleet().outOfViewCounts(ws, viewer);
+    expect(piled.failed).toBe(SESSION_COUNT_EXACT_UP_TO + 1);
+    // The creator sees them all: none is out of view for it.
+    expect(
+      (await fleet().outOfViewCounts(ws, viewerOf(requester))).failed,
+    ).toBe(0);
   });
 });
