@@ -269,6 +269,28 @@ export function allowedEgressAddresses(
     .where(plainAllow);
 }
 
+/**
+ * Each workspace's allowed addresses, public and private, the whole
+ * workspace's and each agent's, once per workspace: what is judged again as
+ * the console would judge it now.
+ */
+export function allowedEgressAddressesByWorkspace(
+  db: Database,
+): Promise<{ workspaceId: string; host: string; port: number }[]> {
+  return db
+    .selectDistinct({
+      workspaceId: egressBundleEntries.workspaceId,
+      host: egressBundleEntries.host,
+      port: egressBundleEntries.port,
+    })
+    .from(egressBundleEntries)
+    .innerJoin(
+      egressBundlePlaces,
+      eq(egressBundlePlaces.bundleId, egressBundleEntries.bundleId),
+    )
+    .where(plainAllow);
+}
+
 /** The saved package download hosts; none while nothing is saved. */
 export async function savedRedirectHosts(tx: Database): Promise<string[]> {
   const [row] = await tx

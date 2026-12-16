@@ -41,7 +41,6 @@ import {
   createPostgresGitHubSettingsStore,
   createPostgresGitHubWebhookSettingsStore,
   createPostgresImagePackages,
-  createPostgresInstallationConfigStore,
   createPostgresInstallationSettingsStore,
   createPostgresInviteStore,
   createPostgresJudgmentEgress,
@@ -362,6 +361,7 @@ import {
 } from "./installation/index.ts";
 import {
   createInstallationConfigAdmin,
+  installationConfigStoreOf,
   sessionArchiveStatusOf,
 } from "./installation-config.ts";
 import { DatabaseApiKeyStore, generateApiKey, hashApiKey } from "./keys.ts";
@@ -589,7 +589,7 @@ await startupWait(
 );
 const databases = apiDatabases(databaseUrl, logger, pool);
 const { db, heartbeatDb, beats, storagePressure, rollouts } = databases;
-const installationConfigStore = createPostgresInstallationConfigStore(db);
+const installationConfigStore = installationConfigStoreOf(db);
 const installationConfig = createInstallationConfigSource({
   store: installationConfigStore,
   warn: (message, fields) => logger.warn(message, fields ?? {}),

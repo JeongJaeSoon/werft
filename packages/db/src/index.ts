@@ -206,6 +206,7 @@ export {
   recordEgressDenial,
 } from "./sessions/egress-denials.ts";
 export {
+  allowedEgressAddressesByWorkspace,
   createPostgresEgressDestinationStore,
   type EgressAllowlistCarry,
   type EgressCarryJudge,
