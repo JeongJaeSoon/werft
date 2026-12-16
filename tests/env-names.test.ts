@@ -488,12 +488,19 @@ const UNSEEN: Readonly<Record<string, string>> = {
   SSE_MAX_STREAMS_PER_OWNER: REMOVED,
 };
 
+const TOOL_TRUST =
+  "a variable of the tools a session runs, written into the engine's environment and never read: it points them at the worker's bundle of the system roots and the egress authorities. Its value is a path the worker writes, and no operator sets it";
+
 /** Each name added since, with why it cannot be a setting or a code constant. */
 const ADDED: Readonly<Record<string, string>> = {
+  CURL_CA_BUNDLE: TOOL_TRUST,
   GIT_HTTP_PROXY_AUTHMETHOD:
     "git's own variable, written into the engine's environment and the worker's own git's, and never read: it makes that git send the egress report token to the proxy with its first request. Its value is a code constant, and no operator sets it",
+  GIT_SSL_CAINFO: TOOL_TRUST,
   PGPASSWORD:
     "pg's own variable, which the driver sends when DATABASE_URL names no password. The api reads it only to refuse compose.core.yml's public app password, as it does the one in the URL; it sets nothing of Werft's",
+  REQUESTS_CA_BUNDLE: TOOL_TRUST,
+  SSL_CERT_FILE: TOOL_TRUST,
 };
 
 /**

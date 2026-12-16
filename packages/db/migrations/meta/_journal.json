@@ -3116,6 +3116,13 @@
       "when": 1797420743813,
       "tag": "0539_session_admin_stop",
       "breakpoints": true
+    },
+    {
+      "idx": 542,
+      "version": "7",
+      "when": 1797445596636,
+      "tag": "0542_attempt_egress_ca_fingerprints",
+      "breakpoints": true
     }
   ]
 }

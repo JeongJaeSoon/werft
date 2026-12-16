@@ -515,6 +515,7 @@ describe("PendingRequestRegistry", () => {
           agent_memory: true,
           boundary_stop: true,
           egress_start_bind: true,
+          egress_trust: true,
           workspace_restore: true,
         });
       }
