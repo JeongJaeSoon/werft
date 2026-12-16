@@ -75,7 +75,9 @@ const EVENT_NAMES: Readonly<Record<string, true>> = {
   status: true,
   error: true,
 } satisfies Record<SessionEventName, true>;
-export const SESSION_EVENT_NAMES = Object.keys(EVENT_NAMES);
+// Pure: Object.keys only reads the literal above. The mark lets a bundler drop
+// it where only the tests use it, as in core's root entry.
+export const SESSION_EVENT_NAMES = /* @__PURE__ */ Object.keys(EVENT_NAMES);
 export const SSE_SCHEMA_VERSION = 1;
 
 /** One event, its envelope unpacked next to the kind's payload. */

@@ -178,7 +178,7 @@ Tailwind에는 `theme.css`가 이어 붙인다(`--color-surface: var(--werft-col
 | 폼 필드 ↔ 필드 | 16px. 라디오·체크박스 묶음 안은 12px |
 | 카드 안 | padding 16px, 목록 행 padding 12px 16px |
 
-2026-12-16 콘솔 시안의 간격 넷은 토큰만 있고 부품은 아직 읽지 않는다: 페이지 끝 64px(`--werft-space-page-bottom`), line 탭 사이 20px(`--werft-space-tab-gap`), 설정 화면 섹션 사이 40px(`--werft-space-settings-section`), 위험 구역 위 64px(`--werft-space-danger-zone`). 부품이 이 이름을 읽게 하는 PR이 위 표와 이 절의 `gap-6`·`--werft-space-section` 글을 함께 고친다.
+2026-12-16 콘솔 시안의 간격 셋은 토큰만 있고 부품은 아직 읽지 않는다: line 탭 사이 20px(`--werft-space-tab-gap`), 설정 화면 섹션 사이 40px(`--werft-space-settings-section`), 위험 구역 위 64px(`--werft-space-danger-zone`). 부품이 이 이름을 읽게 하는 PR이 위 표와 이 절의 `gap-6`·`--werft-space-section` 글을 함께 고친다.
 
 - 페이지 틀은 하나다(`PageFrame`, V4-PAGE-FRAME). 목록·설정·폼·상세 모두 좌우 여백 16px(768px부터 `--werft-gutter` 32px) 안에서 `--werft-w-page`(1440px)까지 넓어진 뒤 가운데에 놓인다. 화면마다 폭이나 여백을 따로 적지 않는다. 설정 내비 안의 화면(설정 탭 전부와 key 만들기)도 내비를 뺀 나머지를 틀 끝까지 써서, 구획 선·카드·표의 오른쪽 끝이 다른 화면과 같은 선에 놓인다. 입력칸과 설명 문단처럼 길어지면 읽기 어려운 요소만 각자 최대 폭(`max-w-80`, `--werft-layout-reading-width` 등)을 둔다. 세션 상세는 대화 탭이 화면 높이를 쓰므로 같은 `PageFrame`을 자기가 그린다.
 - 화면마다 콘텐츠 왼쪽 선은 하나다. 제목, 설명, 탭 글자, 표 첫 열 글자, 카드 테두리가 같은 x에 선다. line 탭은 좌우 padding 없이 `gap-6`으로 띄워 첫 탭 글자가 선 위에 온다.

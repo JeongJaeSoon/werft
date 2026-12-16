@@ -47,6 +47,7 @@ import { ClaudeSdkRun, InputStream } from "./run.ts";
 import { offerableRules } from "./session-rules.ts";
 import { ToolDecisions } from "./tool-decisions.ts";
 import { TurnLedger } from "./turn-ledger.ts";
+import { WAKEUP_TOOL } from "./wakeups.ts";
 
 const MIN_BUDGET_USD = 0.000001;
 
@@ -246,6 +247,26 @@ export function isWebFetchPreflightFailure(
   return tool === "WebFetch" && WEB_FETCH_PREFLIGHT_FAILURE.test(error);
 }
 
+const MONITOR_TOOL = "Monitor";
+/**
+ * Every field of the engine's Monitor input that names what it watches.
+ * Only `command` is admitted: it runs as the engine's child, through the
+ * egress proxy like Bash. Any other source the engine opens itself.
+ */
+export const MONITOR_SOURCE_FIELDS = ["command", "ws"] as const;
+export const MONITOR_SOURCE_REFUSED =
+  "Monitor watches a command's output only; other sources are not allowed here";
+
+export function monitorSourceAllowed(input: Record<string, unknown>): boolean {
+  return (
+    typeof input.command === "string" &&
+    input.command !== "" &&
+    MONITOR_SOURCE_FIELDS.every(
+      (field) => field === "command" || input[field] === undefined,
+    )
+  );
+}
+
 // Marked as the person's so the model neither reads it as tool output nor
 // dismisses it as an injection riding on one.
 function approverNote(note: string): string {
@@ -314,6 +335,15 @@ export function buildSdkOptions(
     if (!("tool_use_id" in input)) return {};
     ledger.toolSettled(input.tool_use_id);
     decisions.ran(input.tool_use_id);
+    // Only the main thread wakes on its own; a subagent's call is not
+    // the engine's wakeup.
+    if (
+      input.hook_event_name === "PostToolUse" &&
+      input.tool_name === WAKEUP_TOOL &&
+      input.agent_id === undefined
+    ) {
+      hooks.wakeupScheduled?.(input.tool_use_id, input.tool_response);
+    }
     const note = notes.get(input.tool_use_id);
     notes.delete(input.tool_use_id);
     const preflight =
@@ -355,6 +385,7 @@ export function buildSdkOptions(
     grants.turnEnded();
     untold.clear();
   });
+  ledger.onUnpromptedStart(() => hooks.unpromptedAnswerBegan?.());
   const settleRefused: HookCallback = async (input, _toolUseId, { signal }) => {
     if (!("tool_use_id" in input)) return {};
     if (notes.delete(input.tool_use_id)) {
@@ -545,6 +576,12 @@ export function buildSdkOptions(
                   "Tool is outside the server allowlist",
                   "not_permitted",
                 );
+              }
+              if (
+                toolName === MONITOR_TOOL &&
+                !monitorSourceAllowed(toolInput)
+              ) {
+                return deny(MONITOR_SOURCE_REFUSED, "hook_deny");
               }
               // The host's advice, before the call is admitted: a refusal
               // here is a call that never ran. A check that throws refuses
