@@ -1,7 +1,9 @@
 /**
- * The baselines in tests/architecture.baseline.ts only shrink. The tests
- * compare the code with the file, so a PR that adds a violation together with
- * its entry passes them; this compares every list's size with the PR's base and fails when one grows.
+ * The baselines in tests/architecture.baseline.ts and the UI allowlists
+ * (tests/raw-ui-values-allowlist.ts, tests/web-ui-allowlist.ts) only shrink.
+ * The tests compare the code with the file, so a PR that adds a violation
+ * together with its entry passes them; this compares every list's size with
+ * the PR's base (an allowlist per file) and fails when one grows.
  * A PR that must grow one (it corrects what a rule now sees) carries the
  * `baseline-grows` label, and the run log says so.
  *
@@ -34,6 +36,11 @@ export const growLabel = "baseline-grows";
 /** Each file, with the exports of it that are baselines. */
 export const baselines = [
   { file: "tests/architecture.baseline.ts", exports: ["baseline"] },
+  {
+    file: "tests/raw-ui-values-allowlist.ts",
+    exports: ["rawUiValuesAllowlist"],
+  },
+  { file: "tests/web-ui-allowlist.ts", exports: ["webUiAllowlist"] },
 ] as const;
 
 export type Sizes = Record<string, number>;
@@ -258,8 +265,10 @@ async function main() {
             baseline?: { lineCap?: Sizes };
           }
         ).baseline?.lineCap ?? {};
+    // A list file the checkout lacks has no entries that could have grown.
     for (const { file, exports } of baselines)
-      Object.assign(now, await sizesIn(join(repo, "tests"), file, exports));
+      if (existsSync(join(repo, file)))
+        Object.assign(now, await sizesIn(join(repo, "tests"), file, exports));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

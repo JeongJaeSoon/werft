@@ -500,4 +500,59 @@ describe("baseline ratchet", () => {
     expect(result.code).toBe(0);
     expect(result.out).toContain("No baseline grew.");
   }, 30_000);
+
+  // The PR writes a value in a screen and raises the allowlist entry that
+  // lets the architecture test pass it; the allowlist's total per file must
+  // not rise over main's.
+  test.each([
+    [
+      "rawUiValuesAllowlist",
+      "tests/raw-ui-values-allowlist.ts",
+      { "raw-length": 2 },
+      "raw-length",
+    ],
+    [
+      "webUiAllowlist",
+      "tests/web-ui-allowlist.ts",
+      { "legacy-class": 2 },
+      "legacy-class",
+    ],
+  ] as const)(
+    "holds each file of %s to the total it had on main, in GitHub's merge of the head",
+    (name, path, entry, rule) => {
+      const list = (entries: Record<string, Record<string, number>>) => ({
+        [path]: `export const ${name} = ${JSON.stringify(entries)};\n`,
+      });
+      const run = (entries: Record<string, Record<string, number>>) =>
+        ratchetMerged(
+          {
+            ...caps({}),
+            ...list({ "a.tsx": entry, "c.tsx": entry }),
+          },
+          {},
+          // Something differs from main even when the list does not.
+          { ...list(entries), "pr.txt": "pr" },
+        );
+      const raised = run({ "a.tsx": { [rule]: 3 }, "c.tsx": entry });
+      expect(raised.code).toBe(1);
+      expect(raised.out).toContain(
+        `::error::${name}.a.tsx: 2 -> 3. A baseline never grows`,
+      );
+      const added = run({
+        "a.tsx": entry,
+        "b.tsx": { [rule]: 1 },
+        "c.tsx": entry,
+      });
+      expect(added.code).toBe(1);
+      expect(added.out).toContain(
+        `::error::${name}.b.tsx: 0 -> 1. A baseline never grows`,
+      );
+      // A fix lowers one entry and drops another; neither is growth.
+      const lowered = run({ "a.tsx": { [rule]: 1 } });
+      expect(lowered).toMatchObject({ code: 0 });
+      expect(lowered.out).toContain("No baseline grew.");
+      expect(run({ "a.tsx": entry, "c.tsx": entry }).code).toBe(0);
+    },
+    30_000,
+  );
 });
