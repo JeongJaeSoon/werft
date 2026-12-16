@@ -197,9 +197,12 @@ config:
     # (public and private ones); remove both once carried.
     allowlist: ""
     privateAllowlist: ""
-    # Upstreams only the credential routes reach: provider, repository,
-    # object store, and the packages route's public registries.
-    credentialAllowlist: "api.anthropic.com:443,api.openai.com:443,registry.npmjs.org:443,rubygems.org:443,proxy.golang.org:443,sum.golang.org:443,pypi.org:443,files.pythonhosted.org:443"
+    # Read by the egress proxy no more: the credential routes open what the
+    # connection, repository and object store settings name. Handed one
+    # release more to the api alone, which keeps a connection, repository
+    # or MCP server from before its network was written down as private
+    # when its host:port is named here; remove it once kept.
+    # credentialAllowlist is read by nothing.
     credentialPrivateAllowlist: ""
     # Hosts a model connection registered as on the internal network is never
     # sent to, beside the ones the API finds by itself (its own addresses,

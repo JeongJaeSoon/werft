@@ -15,7 +15,6 @@ import { join } from "node:path";
 import { IMAGE_PACKAGES_FILE, imagePackagesSchema } from "@werft-ai/contracts";
 import { REMOVED_TIMER_SETTINGS } from "@werft-ai/contracts/settings";
 import {
-  CONNECTION_ENDPOINT_DEFAULTS,
   DEFAULT_MAX_CONCURRENT_BUNDLE_VERIFICATIONS,
   uninstalledImageEngines,
 } from "@werft-ai/platform";
@@ -690,79 +689,49 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     );
   });
 
-  // A credential route's upstream on a forward list is a way round the
-  // route: the provider outside cost accounting, the git host without a token,
-  // LocalStack into every session's prefix.
-  test("the example allowlists name the Codex provider beside the Claude one", () => {
-    for (const path of [
-      "deploy/helm/werft/values-aws.example.yaml",
-      "deploy/helm/werft/examples/values-test.yaml",
-      "infra/test-ops.env.example",
-    ]) {
-      const line = read(path)
-        .split("\n")
-        .find(
-          (l) =>
-            /^\s*(credentialAllowlist:|EGRESS_CREDENTIAL_ALLOWLIST=)/.test(l) &&
-            !l.trim().startsWith("#"),
-        );
-      expect(line, path).toContain("api.anthropic.com:443");
-      expect(line, path).toContain("api.openai.com:443");
-    }
-  });
-
-  test("workers reach the provider, the git host and the object store only through the credential routes", () => {
-    // Read by the proxy no more: its one destination is the worker gateway.
-    const forward = ["EGRESS_ALLOWLIST", "EGRESS_PRIVATE_ALLOWLIST"];
-    const credential = [
+  test("no layer, example, gate or chart hands the egress proxy a list: its credential routes open by their grants", () => {
+    // Read by the proxy no more: the worker gateway is its one destination
+    // of its own, and a credential route's upstream opens by its grant.
+    const lists = [
+      "EGRESS_ALLOWLIST",
+      "EGRESS_PRIVATE_ALLOWLIST",
       "EGRESS_CREDENTIAL_ALLOWLIST",
       "EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST",
     ];
-    const upstreams = [
-      "api.anthropic.com:443",
-      "fake-git:3000",
-      "fake-messages:4010",
-      "fake-mcp:4020",
-      "localstack:4566",
-    ];
-    const proxy = localStack()["egress-proxy"];
-    const composeDefault = (name: string) =>
-      proxy?.environment?.[name]?.match(
-        new RegExp(`^\\$\\{${name}:-([^}]*)\\}$`),
-      )?.[1];
-    const example = Object.fromEntries(
-      read(EXAMPLE_ENV_PATH)
-        .split("\n")
-        .map((line) => line.match(/^(EGRESS_[A-Z_]+)=(.*)$/)?.slice(1))
-        .filter((entry) => entry !== undefined),
-    );
-    const listOf = (value: string | undefined) =>
-      (value ?? "").split(",").filter((entry) => entry !== "");
-
-    for (const name of forward) {
+    const stack = localStack();
+    const proxy = stack["egress-proxy"];
+    const gate = composeServices("scripts/d2-gate/compose.yml")["egress-proxy"]
+      ?.environment;
+    for (const name of lists) {
       expect(proxy?.environment?.[name]).toBeUndefined();
-      expect(example[name]).toBeUndefined();
+      expect(gate?.[name]).toBeUndefined();
     }
-    for (const name of credential) expect(composeDefault(name)).toBeDefined();
-    expect(example.EGRESS_CREDENTIAL_ALLOWLIST).toBe(
-      composeDefault("EGRESS_CREDENTIAL_ALLOWLIST"),
+    for (const path of [
+      EXAMPLE_ENV_PATH,
+      "infra/test-ops.env.example",
+      "deploy/helm/werft/values-aws.example.yaml",
+      "deploy/helm/werft/examples/values-test.yaml",
+    ]) {
+      expect(read(path), path).not.toMatch(
+        /^\s*(credentialAllowlist|credentialPrivateAllowlist|EGRESS_(CREDENTIAL_)?(PRIVATE_)?ALLOWLIST)\s*[:=]/m,
+      );
+    }
+    expect(read("deploy/helm/werft/templates/egress-proxy.yaml")).not.toMatch(
+      /EGRESS_(CREDENTIAL_)?(PRIVATE_)?ALLOWLIST/,
     );
-    // The local layer's default stands unless a .env replaces it.
-    expect(example.EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST).toBeUndefined();
-    expect(servicesOf(CORE)["egress-proxy"]?.environment).toMatchObject({
-      EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST:
-        "$" + "{EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST:-}",
-    });
-    const routed = credential.flatMap((name) => listOf(composeDefault(name)));
-    for (const upstream of upstreams) expect(routed).toContain(upstream);
-    // The worker gateway alone is forwarded, and it is no routed upstream.
+    // The API reads the private one a release more, only to keep the local
+    // stack's fake servers private; the public one not at all.
+    expect(stack.api?.environment?.EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST).toBe(
+      "$" +
+        "{EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST:-fake-git:3000,fake-messages:4010,fake-mcp:4020,localstack:4566}",
+    );
+    expect(stack.api?.environment?.EGRESS_CREDENTIAL_ALLOWLIST).toBeUndefined();
     expect(proxy?.environment?.WORKER_GATEWAY_URL).toBe(
       "$" + "{WORKER_GATEWAY_URL:-http://api:3200}",
     );
-    expect(routed).not.toContain("api:3200");
 
-    // The e2e overlays run the product's allowlists; the gate's own are held
-    // to the same split.
+    // The e2e overlays run the product's settings; the gate's own are held
+    // to the same.
     for (const overlay of [
       "tests/e2e/compose.yml",
       REAL_MODEL,
@@ -772,13 +741,7 @@ describe("compose and workflow agree with the Dockerfiles", () => {
         composeServices(overlay)["egress-proxy"]?.environment,
       ).toBeUndefined();
     }
-    const gate = composeServices("scripts/d2-gate/compose.yml")["egress-proxy"]
-      ?.environment;
-    for (const name of forward) expect(gate?.[name]).toBeUndefined();
     expect(gate?.WORKER_GATEWAY_URL).toBe("http://gate-gateway:3000");
-    expect(listOf(gate?.EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST)).not.toContain(
-      "gate-gateway:3000",
-    );
   });
 
   test("no compose layer runs a Gitea, and only the local stack has a git host", () => {
@@ -4198,9 +4161,6 @@ describe("compose layers", () => {
     PLATFORM_SETTINGS_DOCUMENT: "/etc/agent-platform/settings.json",
     PLATFORM_SECRET_KEY: "1".repeat(64),
     EXECUTION_WORKSPACE_QUOTA: "on",
-    EGRESS_CREDENTIAL_ALLOWLIST:
-      "api.anthropic.com:443,test-ops-bucket.s3.ap-northeast-1.amazonaws.com:443",
-    EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST: "localstack:4566",
   };
   const TEST_OPS_REQUIRED = {
     ...APP_IMAGES,
@@ -4209,8 +4169,6 @@ describe("compose layers", () => {
   };
   // What only the s3 store's layer requires; LocalStack needs none of it.
   const S3_ONLY = ["S3_BUCKET", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"];
-  // And what only LocalStack's does: on s3 no upstream is private.
-  const LOCALSTACK_ONLY = ["EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST"];
   // The reconciler copies a session fork's checkpoint with the bucket key.
   const holdsKey = (service: string, variable: string) =>
     service === "api" ||
@@ -4525,10 +4483,9 @@ describe("compose layers", () => {
 
   // What a layer may set on a service the core defines. Everything else —
   // users, capabilities, read-only roots, memory limits, mounts, ports,
-  // networks, restart policies, allowlists — stays in the core. The exceptions
-  // are EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST, whose entries are each
-  // installation's own hosts (the core's default is empty), and the test-ops
-  // layer's restart policy for postgres and the API: only a single-server
+  // networks, restart policies, allowlists — stays in the core. The exception
+  // is the test-ops layer's restart policy for postgres and the API: only a
+  // single-server
   // install must come back by itself after a host restart, and the core is
   // shared with the local and CI stacks, which must not.
   test.each([
@@ -4549,7 +4506,6 @@ describe("compose layers", () => {
         "AWS_SECRET_ACCESS_KEY",
         "PLATFORM_SECRET_KEY",
         "SETTINGS_DOCUMENT",
-        "EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST",
       ],
     ],
     [
@@ -4561,9 +4517,7 @@ describe("compose layers", () => {
         ...Object.keys(TEST_OPS_SECRETS),
         ...Object.keys(TEST_OPS_SETTINGS).filter(
           (name) =>
-            name !== "PLATFORM_SETTINGS_DOCUMENT" &&
-            !S3_ONLY.includes(name) &&
-            !LOCALSTACK_ONLY.includes(name),
+            name !== "PLATFORM_SETTINGS_DOCUMENT" && !S3_ONLY.includes(name),
         ),
       ],
     ],
@@ -4585,7 +4539,6 @@ describe("compose layers", () => {
         // checkpoints an emptied LocalStack lost; the s3 layer sets neither.
         "INSTALLATION_PROFILE",
         "CHECKPOINT_OBJECTS_LOST",
-        ...LOCALSTACK_ONLY,
       ],
     ],
   ] as const)(
@@ -4864,13 +4817,7 @@ describe("compose layers", () => {
   });
 
   test.each([
-    [
-      "s3",
-      S3_LAYERS,
-      Object.keys(TEST_OPS_REQUIRED).filter(
-        (name) => !LOCALSTACK_ONLY.includes(name),
-      ),
-    ],
+    ["s3", S3_LAYERS, Object.keys(TEST_OPS_REQUIRED)],
     [
       "localstack",
       LOCALSTACK_LAYERS,
@@ -5358,33 +5305,6 @@ describe("compose layers", () => {
     },
     COMPOSE_RENDER_TIMEOUT_MS,
   );
-});
-
-describe("a connection kind's default endpoint", () => {
-  // A kind that fills its endpoint in has to be reachable on a stock
-  // install: the egress proxy opens only a credential allowlist host.
-  const DEFAULTS = {
-    "infra/compose.core.yml":
-      /EGRESS_CREDENTIAL_ALLOWLIST:\s*\$\{[^:}]+:-([^}]+)\}/g,
-    ".env.example": /^EGRESS_CREDENTIAL_ALLOWLIST=(.+)$/gm,
-    "deploy/helm/werft/values.yaml": /credentialAllowlist:\s*"([^"]+)"/g,
-  };
-
-  for (const [file, pattern] of Object.entries(DEFAULTS)) {
-    test(`${file} lets the proxy open every default host`, () => {
-      const lists = [
-        ...readFileSync(join(root, file), "utf8").matchAll(pattern),
-      ];
-      expect(lists.length).toBeGreaterThan(0);
-      for (const [, list = ""] of lists) {
-        const hosts = list.split(",").map((host) => host.trim());
-        for (const endpoint of Object.values(CONNECTION_ENDPOINT_DEFAULTS)) {
-          const url = new URL(endpoint ?? "");
-          expect(hosts).toContain(`${url.hostname}:${url.port || "443"}`);
-        }
-      }
-    });
-  }
 });
 
 describe("worker compatibility runs before a release, not on every pull request", () => {

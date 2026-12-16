@@ -52,7 +52,7 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
 ```
 
 - **웹으로 옮긴 GitHub webhook 입구 주소**: API는 `GITHUB_WEBHOOK_BASE_URL`을 읽지 않는다. GitHub가 인터넷에서 닿는 이 API의 https 주소는 admin이 **설정 > 연동 > GitHub**의 "웹훅 입구 주소"에 저장한다(`PUT /v1/github-webhook-settings`). 새 API가 처음 뜰 때 `github_webhook_settings` 표가 비어 있고 API 컨테이너에 이 env가 들어와 있으면 그 값을 한 번 옮겨 담고 값 없이 경고를 남긴다. 옮긴 뒤 env의 줄을 지운다. 남아 있으면 시작할 때마다 `Ignored removed settings: GITHUB_WEBHOOK_BASE_URL` 경고가 남는다. 값이 https가 아니거나 query가 있으면 옮기지 않고 경고하며, 시작은 멈추지 않는다.
-- **GitHub Packages 주소**: 기본 `GITHUB_PACKAGES_API_URL`은 공인 주소만 허용하고, 직접 지정한 URL은 사설·`http`를 허용하되 메타데이터·link-local 주소와 redirect는 거절한다. 레지스트리 host는 proxy의 `EGRESS_CREDENTIAL_ALLOWLIST`(사설이면 `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`)에도 있어야 한다.
+- **GitHub Packages 주소**: 기본 `GITHUB_PACKAGES_API_URL`은 공인 주소만 허용하고, 직접 지정한 URL은 사설·`http`를 허용하되 메타데이터·link-local 주소와 redirect는 거절한다. 레지스트리 host는 API가 packages route grant로 열므로 proxy에 넘길 목록은 없다.
 
 ## 웹에서 정하는 실행 설정 [#웹에서-정하는-실행-한도]
 
@@ -134,7 +134,7 @@ scheduler가 worker 컨테이너를 만들 때 읽는 값이다. user, HOME·wor
 
 ### egress proxy와 설치 주소 보호
 
-목록 변수는 기본값에 덧붙이지 않고 **통째로 대체**한다. `EGRESS_CREDENTIAL_ALLOWLIST`는 API와 proxy에서 같게 맞추며, Compose의 포트·URL은 `infra/compose.core.yml`의 `x-egress-ports`로 맞춘다.
+목록 변수는 기본값에 덧붙이지 않고 **통째로 대체**한다. credential route는 API가 연결·저장소·object store·MCP 서버 설정 행으로 열므로 proxy에 넘길 목록이 없다. Compose의 포트·URL은 `infra/compose.core.yml`의 `x-egress-ports`로 맞춘다.
 
 | 변수 | 기본값 | Helm values | 설명 |
 | --- | --- | --- | --- |
@@ -145,8 +145,7 @@ scheduler가 worker 컨테이너를 만들 때 읽는 값이다. user, HOME·wor
 | `EGRESS_BODY_ROOM_OBJECT_STORE_MIB` | 메모리 비례 계산 | `egressProxy.extraEnv` | object store 본문 버퍼(MiB, `512` 미만 경고) |
 | `EGRESS_BODY_ROOM_MODEL_MIB` | 메모리 비례 계산 | `egressProxy.extraEnv` | 모델 호출 본문 버퍼(MiB, `32` 미만 경고) |
 | `EGRESS_BODY_ROOM_OTHER_MIB` | 메모리 비례 계산 | `egressProxy.extraEnv` | 기타 credential route 본문 버퍼(MiB, `32` 미만 경고) |
-| `EGRESS_CREDENTIAL_ALLOWLIST` | 주요 provider·패키지 레지스트리(test-ops 필수) | `config.egress.credentialAllowlist` | credential public `host:port` 목록 |
-| `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` | chart 빈 목록(로컬 시험용 host 포함) | `config.egress.credentialPrivateAllowlist` | credential private `host:port` 목록 |
+| `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` | chart 빈 목록(Compose는 로컬 가짜 서버) | `config.egress.credentialPrivateAllowlist`(api에만) | 이 릴리스만 API가 시작할 때 읽어, 적힌 `host:port`의 연결·저장소·MCP 서버 중 network 칸이 빈 행을 사설로 남긴다. 아무것도 열지 않으며 proxy는 읽지 않는다. 옮긴 뒤 지운다 |
 | `EGRESS_PRIVATE_DENY_HOSTS` | 빈 목록 | `config.egress.privateDenyHosts` | 내부망 연결에서 항상 차단할 host·IP(포트 금지) |
 | `EGRESS_PACKAGES_REDIRECT_ALLOWLIST` | 빈 목록 | `config.egress.packagesRedirectAllowlist` | 미사용(제거 대상; 실행 설정 `packages_redirect_hosts` 사용) |
 | `INTERNAL_API_PORT` | `3200` | 없음 | worker·대화 런타임용 `/internal` listener 포트 |
@@ -262,7 +261,6 @@ Helm chart([Kubernetes 설치](/run-server/self-hosting/kubernetes))가 values�
 | `secrets.objectStoreKeys: false`, `serviceAccounts.api.annotations` | 정적 키 대신 IRSA 사용(정적 키가 있으면 정적 키 우선) |
 | `secrets.externalSecret` | External Secrets Operator로 Secrets Manager 연동 |
 | `ingress` / `ingress.console.enabled` | `internal` ALB, `/readyz` healthcheck, SSE `300`초 idle timeout |
-| `config.egress.credentialAllowlist` | 기본값 대체(GitHub·S3·provider·레지스트리 모두 기재) |
 | `worker.storageClass`, `worker.nodeSelector`, `worker.tolerations` | worker 노드 그룹과 PVC StorageClass(`gp3`) |
 | `networkPolicy.enabled` | VPC CNI network policy agent 필요 |
 
@@ -347,5 +345,5 @@ TRACE_INGEST_URL=http://api:4319
 모델 연결·저장소는 DB 행으로 관리하며 콘솔 또는 설정 문서(`{"version": 1, "connections": {…}, "repositories": {…}}`)로 일괄 다루며, 가져오기는 추가(`add`·`unchanged`·`inactive`·`needs_value`)만 수행하고 충돌 시 `409 REVISION_CONFLICT`(형식 오류는 `400 BAD_REQUEST`)로 아무것도 쓰지 않는다.
 
 - **Compose / Kubernetes CLI**: `bun run settings export > settings.json`, `bun run settings import --document - --dry-run < settings.json` (Kubernetes는 `bun run settings:k8s …`).
-- **API**: `GET /v1/installation/settings/export`, `POST /v1/installation/settings/import?dry_run=true` (admin 웹 세션 전용, API key `403`).
+- **API**: `GET /v1/installation/settings/export`, `POST /v1/installation/settings/import?dry_run=true` (admin 웹 세션 전용, API key `403`). 가져오기가 더하는 저장소는 git host가 지금 풀리는 주소로 network 칸(사설·공개)을 정한다. loopback이나 설치 자신의 주소면 `400 address_not_allowed`, 이름이 풀리지 않으면 `503`으로 아무것도 쓰지 않는다.
 - **제거된 레거시 설정**: `PLATFORM_CONFIG_DIR`·`PLATFORM_LEGACY_CONFIG_DIR`·`SESSION_CATALOG_JSON`·`SLACK_API_URL`·`SLACK_EVENTS_PUBLIC_URL`과 설정 문서의 `mcp_servers`·`profiles`는 사용하지 않는다(Slack 이벤트 입구 주소와 워크스페이스 MCP 서버는 콘솔에서 등록). `auth_kind: "github_app_explicit"` 행이 있는 DB는 이를 모르는 옛 이미지로 되돌리지 않는다.

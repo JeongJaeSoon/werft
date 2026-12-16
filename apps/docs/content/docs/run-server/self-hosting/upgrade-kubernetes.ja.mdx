@@ -56,7 +56,7 @@ echo '{"images": {"worker": {"runtime": null}}}' > worker-reset.json
 echo '{"images": {"workerPrevious": {"runtime": null}}}' > worker-previous-reset.json
 ```
 
-2. まず egress proxy のみ対象イメージへ入れ替えます（独自イメージを使う場合は先に環境別 values の `images.controlHost`・`images.egressProxy` を対象 digest へ更新します）。egress proxy は `WORKER_GATEWAY_URL` がないと起動しません。chart が scheduler と同じ値を渡すため、`scheduler.extraEnv`・`config.limits` で空にしないでください。古い `config.egress.privateAllowlist` のプライベートアドレスは `4` で api が起動するときに許可するアドレスへ移るため、それまでは拒否されます（[egress proxy が forward 一覧の二つを捨てるリリース](/run-server/self-hosting/upgrade-compose#egress-proxy가-forward-목록-둘을-버리는-릴리스)）。
+2. まず egress proxy のみ対象イメージへ入れ替えます（独自イメージを使う場合は先に環境別 values の `images.controlHost`・`images.egressProxy` を対象 digest へ更新します）。egress proxy は `WORKER_GATEWAY_URL` がないと起動しません。chart が scheduler と同じ値を渡すため、`scheduler.extraEnv`・`config.limits` で空にしないでください。古い `config.egress.privateAllowlist` のプライベートアドレスは `4` で api が起動するときに許可するアドレスへ移るため、それまでは拒否されます（[egress proxy が forward 一覧の二つを捨てるリリース](/run-server/self-hosting/upgrade-compose#egress-proxy가-forward-목록-둘을-버리는-릴리스)）。この proxy は credential 一覧も読まないため、古い api が表示なしで出した credential grant も `4` まで拒否されます（[egress proxy が credential 一覧の二つを捨てるリリース](/run-server/self-hosting/upgrade-compose#egress-proxy가-credential-목록-둘을-버리는-릴리스)）。chart は `credentialAllowlist` を api に渡さないため、二つの一覧の両方にあった host も `4` でプライベートとして移ります。プライベートアドレスに解決される行だけが移り、プライベートアドレスの規則で判定されるため、開く先は広がりません。
 
 ```bash
 KNOWN='{}'

@@ -89,7 +89,7 @@ kubectl -n werft create secret generic werft --from-file="$SECRETS"
 rm -r "${SECRETS:?}"
 ```
 
-4. `values-test.yaml` を使って公開 chart を設置します。`endpointUrl` を `http://localstack:4566`、`credentialPrivateAllowlist` を `localstack:4566` に向け、`installation.profile: test` と `checkpoints.objectsLost: forget` を有効にすることで、LocalStack 再起動後の空 bucket でも api が失われた checkpoint を放棄して起動します。別の Git ホストを使う場合は `credentialAllowlist` に追記します。
+4. `values-test.yaml` を使って公開 chart を設置します。`endpointUrl` を `http://localstack:4566` に向け、`installation.profile: test` と `checkpoints.objectsLost: forget` を有効にすることで、LocalStack 再起動後の空 bucket でも api が失われた checkpoint を放棄して起動します。LocalStack と Git ホストは API が object store・リポジトリの設定で開くため、proxy に渡すリストはありません。
 
 ```bash
 helm upgrade --install werft oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" \
@@ -425,10 +425,4 @@ config:
   checkpoints:
     bucket: claude-sessions
     objectsLost: forget
-  egress:
-    # Replaces the chart's default list as a whole: the default list, then
-    # github.com:443. Add any other Git host the sessions use.
-    credentialAllowlist: "api.anthropic.com:443,api.openai.com:443,registry.npmjs.org:443,rubygems.org:443,proxy.golang.org:443,sum.golang.org:443,pypi.org:443,files.pythonhosted.org:443,github.com:443"
-    # LocalStack is a private address inside the cluster.
-    credentialPrivateAllowlist: "localstack:4566"
 ```

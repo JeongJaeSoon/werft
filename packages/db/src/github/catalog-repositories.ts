@@ -220,6 +220,10 @@ export function createPostgresCatalogRepositoryStore(
               owner: input.owner,
               name: input.name,
               url: input.url,
+              // A network judged for one git host says nothing of another.
+              ...(URL.parse(byId.url)?.host === URL.parse(input.url)?.host
+                ? {}
+                : { network: null }),
               version: sql`${catalogRepositories.version} + 1`,
               updatedAt: sql`now()`,
               updatedBy: input.userId,

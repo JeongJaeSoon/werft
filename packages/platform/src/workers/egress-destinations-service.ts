@@ -38,8 +38,8 @@ export type EgressDestinationServiceDeps = {
   network: EgressDestinationNetworkCheck;
   /**
    * Whether host:port is one a credential is carried to (a model endpoint,
-   * an MCP server, a package registry, a host on the operator's credential
-   * lists): such an address is reached only through the credential route,
+   * a repository's Git host, the object store, an MCP server, a package
+   * registry): such an address is reached only through the credential route,
    * with its checks, never directly.
    */
   credentialRoute: (
@@ -91,7 +91,7 @@ const REFUSED: Record<EgressAddressRefusal, () => SessionServiceError> = {
   credential_route_host: () =>
     refused(
       "credential_route_host",
-      "A credential is carried to this address (a model endpoint, an MCP server, a package registry or a host on the operator's credential list), so agents reach it only through that route; it cannot be an allowed address",
+      "A credential is carried to this address (a model endpoint, a repository's Git host, the object store, an MCP server or a package registry), so agents reach it only through that route; it cannot be an allowed address",
     ),
   packages_redirect_host: packagesRedirectHostRefused,
   resolves_to_private: () =>

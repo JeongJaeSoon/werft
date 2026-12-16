@@ -335,13 +335,7 @@ export async function checkRender(
     );
 
   const bucket = env("api", "S3_BUCKET") ?? "";
-  const region = env("api", "AWS_REGION") ?? "";
   const endpoint = env("api", "AWS_ENDPOINT_URL");
-  const list = (name: string) =>
-    (env("egress-proxy", name) ?? "")
-      .split(",")
-      .map((entry) => entry.trim())
-      .filter(Boolean);
   if (options.store === "localstack") {
     if (!("localstack" in services))
       problems.push("service localstack is missing (store localstack)");
@@ -351,30 +345,9 @@ export async function checkRender(
       problems.push(
         `S3_BUCKET must be ${LOCALSTACK_BUCKET}, the bucket LocalStack creates`,
       );
-    if (
-      !list("EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST").includes("localstack:4566")
-    )
-      problems.push(
-        "EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST must name localstack:4566, or workers cannot write checkpoints",
-      );
-  } else {
-    if (endpoint !== undefined)
-      problems.push("api AWS_ENDPOINT_URL must be unset: the store is AWS S3");
-    // The object store route calls the virtual-hosted name, or the regional
-    // one for a bucket name with a dot (the execution page of the operations docs).
-    const s3Host = bucket.includes(".")
-      ? `s3.${region}.amazonaws.com:443`
-      : `${bucket}.s3.${region}.amazonaws.com:443`;
-    if (!list("EGRESS_CREDENTIAL_ALLOWLIST").includes(s3Host))
-      problems.push(
-        `EGRESS_CREDENTIAL_ALLOWLIST must name ${s3Host}, or workers cannot write checkpoints`,
-      );
+  } else if (endpoint !== undefined) {
+    problems.push("api AWS_ENDPOINT_URL must be unset: the store is AWS S3");
   }
-  for (const entry of list("EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST"))
-    if (localOnly.includes(entry.split(":")[0] ?? ""))
-      problems.push(
-        `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST names ${entry}, a local-only service`,
-      );
 
   if (!env("api", "PLATFORM_SECRET_KEY"))
     problems.push("api has no PLATFORM_SECRET_KEY");

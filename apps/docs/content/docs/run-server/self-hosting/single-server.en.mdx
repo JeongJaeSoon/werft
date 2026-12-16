@@ -138,8 +138,6 @@ To write the env file manually instead, copy `infra/test-ops.env.example` to `/e
 | `EXECUTION_WORKSPACE_QUOTA` | `on` |
 | `AWS_REGION`, `S3_BUCKET` | Region and name of the prepared AWS bucket |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Least-privilege API credentials for the bucket |
-| `EGRESS_CREDENTIAL_ALLOWLIST` | Provider, Git host, and S3 host (`<bucket>.s3.<region>.amazonaws.com:443`, or `s3.<region>.amazonaws.com:443` if bucket name has dots) |
-| `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` | Empty (remove `localstack:4566`) |
 
 If `EGRESS_AUTHORIZER_TOKEN` or `POSTGRES_APP_PASSWORD` is the local-stack default written in `infra/compose.core.yml`, the api refuses to start and logs which variable to change and the command that makes a value (never the value). Only a test stack with `INSTALLATION_PROFILE=test` is exempt.
 
@@ -156,7 +154,7 @@ If default host ports are in use, override them with `init-config` flags or the 
 
 `preflight` rejects out-of-range ports, duplicate ports across services, and malformed URLs. After changing ports, reapply with `scripts/test-ops.sh start` and update your tunnel and `curl` commands to match. Changing `TEST_OPS_LOCALSTACK_PORT` recreates the LocalStack container and wipes its objects, so `preflight` blocks changing a running port; back up with `scripts/test-ops.sh backup --stop`, update the env file, and run `reseed` from that backup.
 
-If the env file lives outside `/etc/werft/test-ops.env`, pass its path in `TEST_OPS_ENV_FILE` on every script invocation. The script runs Compose under `env -i`, passing only `PATH`, `HOME`, any set `DOCKER_HOST`, `DOCKER_CONTEXT`, `DOCKER_CONFIG`, `DOCKER_CERT_PATH`, `DOCKER_TLS_VERIFY`, and release image values (`API_IMAGE`, `WORKER_IMAGE`, `EGRESS_PROXY_IMAGE`, and worker runtime values). Exporting variables like `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` in the shell has no effect—write them to the env file and run `scripts/test-ops.sh start`.
+If the env file lives outside `/etc/werft/test-ops.env`, pass its path in `TEST_OPS_ENV_FILE` on every script invocation. The script runs Compose under `env -i`, passing only `PATH`, `HOME`, any set `DOCKER_HOST`, `DOCKER_CONTEXT`, `DOCKER_CONFIG`, `DOCKER_CERT_PATH`, `DOCKER_TLS_VERIFY`, and release image values (`API_IMAGE`, `WORKER_IMAGE`, `EGRESS_PROXY_IMAGE`, and worker runtime values). Exporting variables like `S3_BUCKET` in the shell has no effect—write them to the env file and run `scripts/test-ops.sh start`.
 
 3. Create `/etc/werft/settings.json` with mode `0644` so the migrate container can read it.
 

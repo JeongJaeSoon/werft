@@ -20,7 +20,7 @@ import {
 const carryEgressAllowlist = (
   env: Parameters<typeof carryJudged>[0],
   store: Parameters<typeof carryJudged>[1],
-) => carryJudged(env, store, { listed: null, resolve: async () => [] });
+) => carryJudged(env, store, { objectStoreUrl: null, resolve: async () => [] });
 
 function memoryStore(initial: Record<string, unknown> = {}) {
   const saved: Record<string, unknown> = { ...initial };
