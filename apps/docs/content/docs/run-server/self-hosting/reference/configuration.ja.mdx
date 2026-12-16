@@ -56,7 +56,7 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
 
 ## Web で決める実行設定 [#웹에서-정하는-실행-한도]
 
-下の値は env ではなく admin が **設定 > ワークスペース > 実行設定**（`PATCH /v1/installation-config`）で保存します。設置全体に共通で、保存すると応答 API は即時、他の replica やループ役割は `10` 秒以内、保守 job は次回実行から反映されます。カッコ内の旧 env はどの役割も読みません。アップグレード時に migrate が一度だけ移行する値もありますが、休んでいる worker・二つの試し実行スイッチ・閉じたセッションの Slack スレッドの紐付け・新しい作業領域の保護の旧 env は migrate も読みません。
+下の値は env ではなく admin が **設定 > ワークスペース > 実行設定**（`PATCH /v1/installation-config`）で保存します。設置全体に共通で、保存すると応答 API は即時、他の replica やループ役割は `10` 秒以内、保守 job は次回実行から反映されます。カッコ内の旧 env はどの役割も読みません。アップグレード時に migrate が一度だけ移行するのは、イベント再送のまとまり・トレース五つ・Web 入力の Slack 投稿待ち・作業中の返信の判断待ち・新しいパッケージ版の保留の旧 env だけです。それ以外の旧 env は migrate も読まず、値が残っていれば無視したという警告だけを出します。
 
 | 設定（キー / 旧 env） | 既定値 | 範囲・単位 | 超過・ブロック時の動作 |
 | --- | --- | --- | --- |
@@ -216,6 +216,7 @@ Helm chart（[Kubernetes 設置](/run-server/self-hosting/kubernetes)）が valu
 | `SCHEDULER_NODE_CAPACITY_CHECK` | `scheduler.nodeCapacityCheck.enabled` | 既定 `false`、Node 読取 ClusterRole 作成 |
 | `PLATFORM_ALLOW_UNATTENDED_PERMISSIONS` | `api.extraEnv`（`slack.extraEnv` 優先） | api・slack 共通カタログ設定 |
 | 移行済み実行設定の旧 env | `config.limits`, `*.extraEnv`, `slack.inputHoldSec` | migrate Job が `1` 度移行（大きな `TRACE_*` 数値は文字列引用必須） |
+| 読む箇所のない旧 env: `PENDING_REQUEST_TTL_SEC`, `STORAGE_LIMIT_BYTES`, `SESSION_COST_LIMIT_USD`, `SESSION_TOKEN_LIMIT`, `WORKSPACE_ENFORCE`, `MAX_TURN_SECONDS`, `PROVIDER_MAX_RETRIES`, `SESSION_ARCHIVE_AFTER_DAYS`, `SESSION_ARCHIVE_DRY_RUN`, `EXECUTION_WORKSPACE_STOPPED_TTL_SEC`, `EXECUTION_WORKSPACE_PAUSED_TTL_SEC` | `config.limits`, `api.extraEnv`, `scheduler.extraEnv`, `api.workspaceEnforce`, `sessionArchive.afterDays`・`dryRun` | 値が残っていれば migrate Job が無視したという警告だけを出します。消して、値はコンソールの実行設定に置きます |
 | 読む箇所のない旧 env: `WORKER_IDLE_TIMEOUT_SEC`, `EXECUTION_WORKSPACE_GC_MIN_AGE_SEC`, `CHECKPOINT_GC_DRY_RUN`, `RECONCILER_DRY_RUN`, `SLACK_ROLE_CLOSE_LINKS` | `worker.idleTimeoutSeconds`, `worker.workspace.gcMinAgeSec`, `checkpointGc.dryRun`, `reconciler.extraEnv`, `slack.extraEnv` | 値が残っていれば migrate Job が無視したという警告だけを出します。消して、値はコンソールの実行設定に置きます |
 
 ## probe [#probe]
@@ -316,6 +317,7 @@ TRACE_INGEST_URL=http://api:4319
 
 - **ネットワーク経路**: worker はコレクターへ直接送らず API ingest（`TRACE_INGEST_PORT`）を経由します（コレクター host を許可アドレスに入れると `400 trace_collector_host`）。egress proxy は `TRACE_INGEST_URL` のホストとポートを API に問い合わせずに開きます。Compose と chart（`api.extraEnv`）が proxy に同じ値を渡します。slack コンテナはコレクターへ直接接続するため、`443` 以外のポートは NetworkPolicy で別途許可します。
 - **span 構造とサイズ**: `/v1/**` 要求ごとに `{METHOD} {route_template}` root span、セッション turn ごとに `werft.turn`（`werft.turn.queue_wait_ms` 付き）、Slack 処理ごとに `werft.slack_event`・`werft.slack_delivery` が生成されます。コレクター側の最大トレースサイズは `TRACE_MAX_BYTES_PER_TRACE` より大きく設定します。
+- **DB クエリ span**: API 要求内のクエリごとに `SELECT`・`INSERT` などの CLIENT span が生成されます（`BEGIN`・`COMMIT` は失敗時のみ）。`db.query.text` は `$1` プレースホルダー形の SQL だけを載せて値は載せず、256 文字で切ります。SQL 文に書かれた定数は引用符で囲まれたものだけ `?` に置き換え、数値定数は置き換えません。クエリの多い route（`GET /v1/sessions/{id}`、`GET /v1/sessions/{id}/pending-requests`、`POST /v1/sessions`、worker の `append-events`・`finalize`）はクエリ span の代わりに要求 span へ `werft.db.query_count`・`werft.db.duration_ms`（クエリ数・合計 ms）を載せ、失敗したクエリだけが `error.type` 付きの span を出します。
 
 ## セッションタイトル生成 [#세션-제목-생성]
 

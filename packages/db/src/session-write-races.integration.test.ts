@@ -655,7 +655,8 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
       const ws = await workspace();
       const creator = await person(ws);
       const sessionId = await session(creator);
-      for (const scope of ["private", "workspace"] as const) {
+      // People first, then private: a private session is not widened again.
+      for (const scope of ["people", "private"] as const) {
         const client = await pool.connect();
         try {
           await client.query("BEGIN");
@@ -664,7 +665,9 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
             [sessionId],
           );
           let settled = false;
-          const change = share(creator, sessionId, scope).then((result) => {
+          const change = share(creator, sessionId, scope, {
+            userIds: [idOf(creator)],
+          }).then((result) => {
             settled = true;
             return result;
           });

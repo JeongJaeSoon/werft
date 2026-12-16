@@ -46,7 +46,7 @@ scripts/local.sh up --fake-model
 {"status":"ready","checks":{"database":"ok","schema":"ok","config":"ok"}}
 ```
 
-`--fake-model` を付けると、モデル呼び出しは compose 内の fake Messages API が受ける。worker の中では本物の Claude Code が動き、fake はメッセージに書かれたスクリプトどおりに答える ([最初のセッションを作る](/getting-started/quickstart))。オプションなしで `scripts/local.sh up` を実行すると、実際の Claude を呼び出し、費用がかかる。モデルの key は DB に暗号化して保存する値だけである。コンソールの**設定 > エージェント接続 > モデル接続**で `anthropic` 接続の **API キーを設定**から入れるか、シェルの `ANTHROPIC_API_KEY` を渡すと `up` がデモ owner として API を呼んで保存する。key なしで起動しても fake には切り替わらず、モデル接続に key がない状態で起動する。
+`--fake-model` を付けると、モデル呼び出しは compose 内の fake Messages API が受ける。worker の中では本物の Claude Code が動き、fake はメッセージに書かれたスクリプトどおりに答える ([最初のセッションを作る](/getting-started/quickstart))。オプションなしで `scripts/local.sh up` を実行すると、実際の Claude を呼び出し、費用がかかる。そのため `local.sh` がセッション費用 3 USD とターン時間 600 秒の二つの値をデモ owner として実行設定に入れ、読み直して合っているか確かめる。保存できなければスタックを止め、`up` は失敗する。モデルの key は DB に暗号化して保存する値だけである。コンソールの**設定 > エージェント接続 > モデル接続**で `anthropic` 接続の **API キーを設定**から入れるか、シェルの `ANTHROPIC_API_KEY` を渡すと `up` がデモ owner として API を呼んで保存する。key なしで起動しても fake には切り替わらず、モデル接続に key がない状態で起動する。
 
 ## 状態を確認する
 

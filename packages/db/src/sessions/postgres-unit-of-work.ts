@@ -117,6 +117,7 @@ import {
   NO_REQUESTER,
   type Requester,
   sessionVisibilityBranches,
+  writeStartShare,
 } from "../access-control/index.ts";
 import {
   pushFollowUpQueued,
@@ -160,7 +161,6 @@ import {
   idempotencyKeys,
   receipts,
   sessionEventArchives,
-  sessionShares,
   sessions,
   turns,
   users,
@@ -730,17 +730,13 @@ export function createPostgresSessionUnitOfWork(
                 taskClosing: taskClosingSchema.parse(input.task.closing),
               }),
         });
-        if (input.shareScope !== undefined) {
-          if (!actor?.workspaceId) {
-            throw new Error("a share scope needs the session's workspace");
-          }
-          await tx.insert(sessionShares).values({
-            sessionId,
-            ownerId: scope.principal,
-            workspaceId: actor.workspaceId,
-            scope: input.shareScope,
-          });
-        }
+        await writeStartShare(tx, {
+          sessionId,
+          ownerId: scope.principal,
+          actor,
+          scope: input.shareScope,
+          remember: input.rememberShareScope,
+        });
         await insertQueuedTurn(tx, {
           sessionId,
           sequence: 1,
