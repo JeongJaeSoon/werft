@@ -235,6 +235,22 @@ Manual sequence before you empty a node:
 
 Cluster Autoscaler and Karpenter scale-down leave a node with workers alone whatever this value is. A node failure or spot reclaim is not an eviction, so workers end even when the value is `true`.
 
+## Move the worker namespace [#worker-namespace-옮기기]
+
+A release installed before the worker namespace keeps its workers in the release namespace when upgraded. To move them to a namespace of their own, set one value and upgrade ([Worker namespace](/run-server/self-hosting/explanation/isolation#worker-namespace)).
+
+```yaml
+worker:
+  namespace:
+    name: werft-workers
+```
+
+1. If you use `imagePullSecrets`, create each Secret under the same name in the new namespace first. To use a namespace you created yourself, also set `worker.namespace.create: false`.
+2. Run `helm upgrade` as in the steps above. Running sessions continue in the old namespace, where their workspaces are, and workers of new sessions start in the new namespace. While workers move, the chart keeps the Role, ServiceAccount and NetworkPolicy in the old namespace.
+3. Once the old namespace holds no worker Pod or workspace PVC of this installation, the scheduler stops reading it. When `kubectl -n <old-namespace> get pods,pvc -l app.kubernetes.io/part-of=werft,werft.installation=<installationId>` is empty, upgrade once more to remove the permissions in the old namespace.
+
+If you change the name again before the old namespace is empty, the upgrade stops with the reason. Move to one place at a time. A GitOps installation rendered with `helm template` cannot read the deployed values and so cannot keep the old namespace: end every running session before you move, then delete the worker Pods and workspace PVCs left there.
+
 ## Verify [#확인]
 
 1. Confirm the migrate Job and control-plane Deployment rollouts complete:
