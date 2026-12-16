@@ -10,6 +10,7 @@
 #   scripts/local.sh reset [--fake-model]
 #                                        down, then up
 #   scripts/local.sh status              containers and /readyz
+#   scripts/local.sh logs [service...]   follow the logs, one readable line per JSON log line (scripts/local-logs.jq)
 #   scripts/local.sh key <owner> --scopes <scope>[,<scope>...]
 #   scripts/local.sh key --workspace <workspace_id> --personal <user_id> --scopes <scope>[,<scope>...]
 #                                        print a new API key once (same CLI as `bun run keys create`):
@@ -268,6 +269,10 @@ up() {
       die "API not ready after ${READY_TIMEOUT_SEC}s: ${body:-no answer from the api /readyz}"
     sleep 2
   done
+  # The last step of bringing control-hosts up: `compose up` has replaced
+  # them all, so a cut-off turn begun from now may be run again by itself.
+  compose exec -T api bun run apps/control-host/src/cli/cut-turn-retry-since.ts >&2 ||
+    die "writing cut_turn_retry_since failed; the stack itself is up"
   if [ "${LOCAL_DEMO_ACCOUNTS:-1}" = 0 ]; then
     echo "local.sh: no demo accounts, so no stored keys; enter the settings' keys on the console (설정 > 에이전트 연결)" >&2
   else
@@ -470,6 +475,11 @@ status() {
   echo "readyz: $(readyz)"
 }
 
+logs() {
+  command -v jq >/dev/null || die "jq is not installed"
+  compose logs -f --no-log-prefix "$@" | jq --unbuffered -Rr -f scripts/local-logs.jq
+}
+
 key() {
   [ "$#" -ge 1 ] || die "usage: scripts/local.sh key <owner> --scopes <scope>[,<scope>...]
        scripts/local.sh key --workspace <workspace_id> --personal <user_id> --scopes <scope>[,<scope>...]"
@@ -529,6 +539,7 @@ case "${1:-}" in
   # Not `down && up`: errexit would not hold inside down.
   reset) shift; mode "$@"; preflight; secret_key; down; up ;;
   status) status ;;
+  logs) shift; logs "$@" ;;
   key) shift; key "$@" ;;
   demo-key) shift; demo_key "$@" ;;
   demo-release) shift; demo_release "$@" ;;

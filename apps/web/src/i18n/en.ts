@@ -5,6 +5,7 @@ import { agentAccessEn } from "./agent-access.ts";
 import { agentAdminsEn } from "./agent-admins.ts";
 import { agentConversationsEn } from "./agent-conversations.ts";
 import { agentCredentialsEn } from "./agent-credentials.ts";
+import { agentFollowUpsEn } from "./agent-follow-ups.ts";
 import { agentGitHubEn } from "./agent-github.ts";
 import { agentListEn } from "./agent-list.ts";
 import { agentMemoryEn } from "./agent-memory.ts";
@@ -35,6 +36,7 @@ import { modelsEn } from "./models.ts";
 import { networkAccessEn } from "./network-access.ts";
 import { outputsEn } from "./outputs.ts";
 import { preferencesEn } from "./preferences.ts";
+import { runtimePackagesEn } from "./runtime-packages.ts";
 import { sessionCleanupsEn } from "./session-cleanups.ts";
 import { sessionListEn } from "./session-list.ts";
 import { sessionTaskEn } from "./session-task.ts";
@@ -145,10 +147,10 @@ export const slackEn = {
     "Slack user {previous} made this app, but the App Configuration Token now belongs to {user}. That token may not be able to install or change the app. If installing fails, register {previous}'s token again or add {user} as a collaborator on the app. If the app was already deleted in Slack, delete it under Danger zone and install again.",
   "slack.releaseUnavailable.title": "Sessions can't start from Slack",
   "slack.releaseUnavailable.body":
-    "The active release's model connection ({release}) was disabled, or its model left the connection's model list. Slack mentions and DMs are refused and only a notice is left in the thread. In Settings, choose a connection and model you can use and save, and a new release is made.",
-  "slack.noActiveRelease.title": "No active release",
+    "The current settings' model connection ({release}) was disabled, or its model left the connection's model list. Slack mentions and DMs are refused and only a notice is left in the thread. In Settings, choose a connection and model you can use and save, and a new release is made.",
+  "slack.noActiveRelease.title": "No current settings",
   "slack.noActiveRelease.body":
-    "Until a release is on, Slack mentions and DMs are refused and only a notice is left in the thread. In Settings, choose a connection and model and save, and the first release is made.",
+    "Until the first settings are in use, Slack mentions and DMs are refused and only a notice is left in the thread. In Settings, choose a connection and model and save, and the first release is made.",
   "slack.state.error": "Error",
   "slack.createInstall": "Create and install Slack app",
   "slack.configToken.unset":
@@ -276,6 +278,11 @@ export const slackEn = {
   "slack.judgments.proposals":
     "Task proposals in the last {days} days: {count}",
   "slack.judgments.proposalResultCount": "{result} {count}",
+  "slack.judgments.shadowSpeak":
+    "Shadow judgments over a day old: would have spoken {count}",
+  "slack.judgments.shadowSpeakCalled": "called in that thread later {count}",
+  "slack.judgments.shadowQuietCalled": "called after staying quiet {count}",
+  "slack.judgments.shadowSpeechHint": "reply threads are undercounted",
   "slack.judgments.recent": "Recent judgments",
   "slack.judgments.when": "Judged",
   "slack.judgments.decision": "Decision",
@@ -300,9 +307,9 @@ export const slackEn = {
   "slack.judgments.open": "View in Slack",
   "slack.judgments.openOf": "View the message in {channel} in Slack",
   "slack.judgments.noRelease":
-    "There is no active release, so judgments have no agent instructions.",
+    "There are no current settings, so judgments have no agent instructions.",
   "slack.judgments.noSnapshot":
-    "The active release was made before instructions were kept, so judgments use the fixed criteria only. A new release picks up the repository's instructions.",
+    "The current settings were made before instructions were kept, so judgments use the fixed criteria only. A new release picks up the repository's instructions.",
   "slack.judgments.noRepository":
     "Judgment instructions come from the repository's AGENTS.md. Connect a repository to use them.",
   "slack.judgments.instructions":
@@ -327,7 +334,7 @@ export const slackEn = {
   "slack.judgments.reason.rate_limited":
     "Over the hourly cap of an earlier version",
   "slack.judgments.reason.input_too_large": "Input too large",
-  "slack.judgments.reason.no_active_release": "No active release",
+  "slack.judgments.reason.no_active_release": "No current settings",
   "slack.judgments.reason.model_unavailable": "Model unavailable",
   "slack.judgments.reason.timed_out": "Timed out",
   "slack.judgments.reason.unreachable": "Model unreachable",
@@ -480,6 +487,7 @@ export const en: Record<MessageKey, string> = {
   ...outputsEn,
   ...sessionTaskEn,
   ...sessionCleanupsEn,
+  ...runtimePackagesEn,
   ...apiKeysEn,
   ...workspaceEn,
   ...workspaceMcpEn,
@@ -496,6 +504,7 @@ export const en: Record<MessageKey, string> = {
   ...agentGitHubEn,
   ...agentAccessEn,
   ...agentConversationsEn,
+  ...agentFollowUpsEn,
   ...agentMemoryEn,
   ...memoryAccessEn,
   ...usageEn,

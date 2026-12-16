@@ -52,6 +52,7 @@ import type {
   ReplaceReason,
   ReserveLaunchInput,
   SchedulerDemand,
+  SchedulerPassRecord,
   SchedulerStore,
   SlotTurn,
   StoredLaunchIntent,
@@ -233,6 +234,13 @@ class MemoryStore implements SchedulerStore {
 
   async recordQueueSample(slotLimit: number): Promise<void> {
     this.queueSamples.push(slotLimit);
+  }
+
+  /** Each pass added to the metrics totals, in order. */
+  readonly passes: SchedulerPassRecord[] = [];
+
+  async recordPass(pass: SchedulerPassRecord): Promise<void> {
+    this.passes.push(pass);
   }
 
   async inspectDemand({
@@ -984,6 +992,8 @@ class FakeBackend implements ExecutionBackend {
   /** Volume name -> the session label on it, null when it carries none. */
   readonly workspaces = new Map<string, string | null>();
   readonly workspacesInUse = new Set<string>();
+  /** Listed creation times; a workspace not in here dates from the epoch. */
+  readonly workspaceDates = new Map<string, Date>();
   failListWorkspaces = false;
   failRemoveWorkspaceFor = new Set<string>();
   listWorkspaces?: () => Promise<ManagedWorkspace[]>;
@@ -999,7 +1009,7 @@ class FakeBackend implements ExecutionBackend {
     this.listWorkspaces = async () => {
       if (this.failListWorkspaces) throw new Error("daemon unreachable");
       return [...this.workspaces.entries()].map(([id, sessionId]) => ({
-        createdAt: new Date(0),
+        createdAt: this.workspaceDates.get(id) ?? new Date(0),
         id,
         sessionId,
       }));
@@ -1302,13 +1312,19 @@ function harness(
     stopDeadlineMs?: number;
     turnYield?: () => Promise<TurnYieldSettings>;
     workerLimits?: () => Promise<WorkerLimits>;
+    workerIdleSec?: () => Promise<number>;
     workspaceGc?: boolean;
+    workspaceGcMinAgeSec?: () => Promise<number>;
     workspaceTtls?: () => Promise<WorkspaceTtls>;
   } = {},
 ) {
   const store = new MemoryStore();
   const backend = new FakeBackend(options);
   const { logger, records } = recordingLogger();
+  const minAge =
+    options.workspaceGcMinAgeSec === undefined
+      ? {}
+      : { workspaceGcMinAgeSec: options.workspaceGcMinAgeSec };
   const run = () =>
     runScheduler({
       backend,
@@ -1318,7 +1334,11 @@ function harness(
       ...(options.workerLimits === undefined
         ? {}
         : { workerLimits: options.workerLimits }),
+      ...(options.workerIdleSec === undefined
+        ? {}
+        : { workerIdleSec: options.workerIdleSec }),
       slotLimit,
+      ...minAge,
       ...(options.workspaceTtls === undefined
         ? {}
         : { workspaceTtls: options.workspaceTtls }),
@@ -1362,6 +1382,7 @@ function harness(
       backend,
       logger,
       store,
+      ...minAge,
       ...(options.workspaceTtls === undefined
         ? {}
         : { workspaceTtls: options.workspaceTtls }),
@@ -3251,6 +3272,7 @@ describe("runScheduler", () => {
         const summary = await run();
         expect(summary.launched).toEqual([]);
         expect(summary.draining).toEqual([]);
+        expect(summary.settingsUnread).toBe(true);
         expect(backend.ensureCalls).toEqual([]);
         expect(backend.terminateCalls).toEqual([]);
         expect(store.executions.size).toBe(1);
@@ -3326,6 +3348,123 @@ describe("runScheduler", () => {
         expect(waiting.drainsOverdue).toEqual([]);
         expect(waiting.replaced).toEqual([]);
       });
+    });
+  });
+
+  describe("worker idle time read from the console each pass", () => {
+    const unreadable = async (): Promise<number> => {
+      throw new InstallationConfigUnavailableError("worker_idle_sec");
+    };
+
+    test("each pass reads it once and builds with that pass's value, storing nothing of it", async () => {
+      let console = 600;
+      let reads = 0;
+      const { backend, run, store } = harness(10, {
+        workerIdleSec: async () => {
+          reads += 1;
+          return console;
+        },
+      });
+      const [first] = store.addUnassigned(1);
+      await run();
+      expect(reads).toBe(1);
+      console = 1200;
+      const [second] = store.addUnassigned(1);
+      await run();
+      expect(reads).toBe(2);
+      const built = (sessionId: string | undefined) =>
+        backend.ensureCalls.find((c) => c.sessionId === sessionId)
+          ?.idleTimeoutSeconds;
+      expect(built(first)).toBe(600);
+      expect(built(second)).toBe(1200);
+      expect([...store.executions.values()].map((e) => e.resources)).toEqual([
+        RESOURCES,
+        RESOURCES,
+      ]);
+    });
+
+    test("a changed value replaces no running worker", async () => {
+      let console = 600;
+      const { backend, run, store } = harness(10, {
+        workerIdleSec: async () => console,
+      });
+      store.addUnassigned(1);
+      const [launched] = (await run()).launched;
+      console = 1200;
+      const after = await run();
+      expect(after.replaced).toEqual([]);
+      expect(after.draining).toEqual([]);
+      expect(backend.terminateCalls).toEqual([]);
+      expect(
+        backend.ensureCalls.filter(
+          (c) => c.executionId === launched?.executionId,
+        ),
+      ).toHaveLength(1);
+    });
+
+    test("left out, a launch carries none and the worker keeps its own default", async () => {
+      const { backend, run, store } = harness(10);
+      store.addUnassigned(1);
+      await run();
+      expect(backend.ensureCalls).toHaveLength(1);
+      expect(
+        backend.ensureCalls.every((c) => !("idleTimeoutSeconds" in c)),
+      ).toBe(true);
+    });
+
+    test("an idle time that cannot be read reserves nothing, rebuilds nothing, and leaves running workers be", async () => {
+      const { backend, records, run, store } = harness(10, {
+        workerIdleSec: unreadable,
+        workerLimits: async () => ({
+          maxTurnSeconds: 600,
+          providerMaxRetries: 2,
+        }),
+      });
+      const pinned: ExecutionResources = {
+        ...RESOURCES,
+        workerLimits: { maxTurnSeconds: 600, providerMaxRetries: 2 },
+      };
+      const row = store.seedActive({
+        claimed: false,
+        executionId: "exec-1",
+        observedState: "running",
+        resources: pinned,
+      });
+      backend.containers.set("exec-1#1", {
+        exited: false,
+        generation: 1,
+        operationId: row.operationId ?? "op",
+        sessionId: row.sessionId,
+      });
+      store.unassigned.add(row.sessionId);
+      backend.staleFor.add("exec-1#1");
+      store.addUnassigned(1);
+
+      const summary = await run();
+      expect(summary.launched).toEqual([]);
+      expect(summary.settingsUnread).toBe(true);
+      expect(backend.ensureCalls).toEqual([]);
+      expect(backend.terminateCalls).toEqual([]);
+      expect(store.executions.size).toBe(1);
+      expect(
+        records.filter(
+          (r) =>
+            r.message.startsWith("Launches skipped") ||
+            r.message.startsWith("Launch held"),
+        ),
+      ).toMatchObject([
+        {
+          level: "warn",
+          message:
+            "Launch held: the worker limits it would start with cannot be read",
+          fields: { session_id: row.sessionId },
+        },
+        {
+          level: "warn",
+          message: "Launches skipped: the worker limits cannot be read",
+          fields: { setting: "worker_idle_sec" },
+        },
+      ]);
     });
   });
 
@@ -6465,6 +6604,9 @@ describe("starts out at the provider at once", () => {
     expect(launchedSessions(h, summary.launched)).toEqual(
       line.slice(0, AT_ONCE),
     );
+    expect(h.store.passes).toMatchObject([
+      { outcome: "more", launches: AT_ONCE },
+    ]);
     expect(
       h.records.filter(
         (r) =>
@@ -6800,6 +6942,157 @@ describe("queue samples", () => {
   });
 });
 
+describe("pass totals", () => {
+  test("a pass adds what it launched, and the next the executions it went through", async () => {
+    const { run, store } = harness(3);
+    store.addUnassigned(2);
+
+    await run();
+    await run();
+
+    expect(
+      store.passes.map(({ outcome, launches, reconciled, idleStops }) => ({
+        outcome,
+        launches,
+        reconciled,
+        idleStops,
+      })),
+    ).toEqual([
+      { outcome: "completed", launches: 2, reconciled: 0, idleStops: 0 },
+      { outcome: "completed", launches: 0, reconciled: 2, idleStops: 0 },
+    ]);
+  });
+
+  test("a pass that cannot take the lock, and the reclaim entry points, add nothing", async () => {
+    const { reclaim, run, store, backend, logger } = harness();
+    store.locked = true;
+    expect((await run()).skipped).toBe(true);
+    store.locked = false;
+    await reclaim();
+    await reclaimNetworks({ backend, logger, store });
+    expect(store.passes).toEqual([]);
+  });
+
+  test("totals that throw leave the pass going to its end with the same summary, and say so once", async () => {
+    const plain = harness(3);
+    plain.store.addUnassigned(5);
+    const failing = harness(3);
+    failing.store.addUnassigned(5);
+    failing.store.recordPass = async () => {
+      throw new Error("totals refused");
+    };
+
+    const expected = await plain.run();
+    const summary = await failing.run();
+
+    expect(summary).toEqual(expected);
+    expect(summary.launched).toHaveLength(3);
+    expect(
+      failing.records.filter((r) => r.message === "Pass totals not recorded"),
+    ).toEqual([
+      {
+        level: "warn",
+        message: "Pass totals not recorded",
+        fields: { error: "totals refused" },
+      },
+    ]);
+    expect(
+      failing.records.some((r) => r.message === "Scheduling pass completed"),
+    ).toBe(true);
+  });
+
+  test("each step's time goes to its phase, and the whole to the pass's duration and its log line", async () => {
+    let at = Date.parse("2026-12-17T00:00:00.000Z");
+    const h = harness(3, { now: () => new Date(at) });
+    h.store.addUnassigned(1);
+    h.backend.workspaces.set("ap-ws-1", null);
+    const taking =
+      <A extends unknown[], R>(ms: number, call: (...args: A) => Promise<R>) =>
+      async (...args: A) => {
+        at += ms;
+        return call(...args);
+      };
+    h.store.listActiveExecutions = taking(
+      1_000,
+      h.store.listActiveExecutions.bind(h.store),
+    );
+    h.store.reserveLaunch = taking(2_000, h.store.reserveLaunch.bind(h.store));
+    h.store.runningTurns = taking(3_000, h.store.runningTurns.bind(h.store));
+    const list = h.backend.listWorkspaces;
+    if (!list) throw new Error("fixture has no workspace GC");
+    h.backend.listWorkspaces = taking(4_000, list);
+
+    await h.run();
+
+    const phaseMs = {
+      reconcile: 1_000,
+      make_room: 3_000,
+      fill: 2_000,
+      workspaces: 4_000,
+    };
+    expect(h.store.passes).toMatchObject([{ durationMs: 10_000, phaseMs }]);
+    expect(
+      h.records
+        .filter((r) => r.message === "Scheduling pass completed")
+        .map((r) => r.fields),
+    ).toMatchObject([{ duration_ms: 10_000, phase_ms: phaseMs }]);
+    // Ten seconds is the line itself, not past it.
+    expect(
+      h.records.filter((r) => r.message === "Scheduling pass ran long"),
+    ).toEqual([]);
+  });
+
+  test("a pass past ten seconds says so in one warn line", async () => {
+    let at = Date.parse("2026-12-17T00:00:00.000Z");
+    const h = harness(3, { now: () => new Date(at) });
+    const list = h.store.listActiveExecutions.bind(h.store);
+    h.store.listActiveExecutions = async (kind) => {
+      at += 12_000;
+      return list(kind);
+    };
+
+    await h.run();
+
+    expect(h.store.passes).toMatchObject([{ durationMs: 12_000 }]);
+    expect(
+      h.records.filter((r) => r.message === "Scheduling pass ran long"),
+    ).toEqual([
+      {
+        level: "warn",
+        message: "Scheduling pass ran long",
+        fields: {
+          duration_ms: 12_000,
+          phase_ms: {
+            reconcile: 12_000,
+            make_room: 0,
+            fill: 0,
+            workspaces: 0,
+          },
+        },
+      },
+    ]);
+  });
+
+  test("every workspace listed is counted, young or not", async () => {
+    const { backend, records, run, store } = harness(3, {
+      workspaceGcMinAgeSec: async () => 3_600,
+    });
+    backend.workspaces.set("ap-ws-old", "session-old");
+    backend.workspaces.set("ap-ws-young", "session-young");
+    backend.workspaceDates.set("ap-ws-young", new Date());
+
+    const summary = await run();
+
+    expect(summary.workspacesScanned).toBe(2);
+    expect(store.passes).toMatchObject([{ workspacesScanned: 2 }]);
+    expect(
+      records
+        .filter((r) => r.message === "Scheduling pass completed")
+        .map((r) => r.fields),
+    ).toMatchObject([{ workspace_scanned_count: 2 }]);
+  });
+});
+
 describe("reclaimWorkspaces", () => {
   test("frees finished workspaces without starting or replacing anything", async () => {
     // The caller has just been refused admission. A pass with no free slots
@@ -7012,6 +7305,88 @@ describe("runScheduler workspace GC", () => {
     expect([...backend.workspaces.keys()]).toEqual(["ap-ws-live"]);
   });
 
+  for (const via of ["run", "reclaim"] as const) {
+    test(`a workspace younger than the GC age is not a candidate (${via})`, async () => {
+      // It may be a launch's whose session row is not visible yet.
+      const h = harness(10, { workspaceGcMinAgeSec: async () => 3600 });
+      h.backend.workspaces.set("ap-ws-young", "session-young");
+      h.backend.workspaces.set("ap-ws-old", "session-old");
+      h.backend.workspaceDates.set(
+        "ap-ws-young",
+        new Date(Date.now() - 3_590_000),
+      );
+      h.backend.workspaceDates.set(
+        "ap-ws-old",
+        new Date(Date.now() - 3_610_000),
+      );
+
+      const summary = await (via === "run" ? h.run() : h.reclaim());
+
+      expect(summary.workspacesReclaimed).toEqual(["ap-ws-old"]);
+      expect([...h.backend.workspaces.keys()]).toEqual(["ap-ws-young"]);
+    });
+  }
+
+  test("with no GC age given, an hour is the age", async () => {
+    const { backend, run } = harness();
+    backend.workspaces.set("ap-ws-young", "session-young");
+    backend.workspaceDates.set("ap-ws-young", new Date(Date.now() - 3_590_000));
+
+    const summary = await run();
+
+    expect(summary.workspacesReclaimed).toEqual([]);
+    expect([...backend.workspaces.keys()]).toEqual(["ap-ws-young"]);
+  });
+
+  test("a GC age of 0 makes a workspace made just now a candidate", async () => {
+    const { backend, run } = harness(10, {
+      workspaceGcMinAgeSec: async () => 0,
+    });
+    backend.workspaces.set("ap-ws-new", "session-new");
+    backend.workspaceDates.set("ap-ws-new", new Date());
+
+    const summary = await run();
+
+    expect(summary.workspacesReclaimed).toEqual(["ap-ws-new"]);
+  });
+
+  for (const via of ["run", "reclaim"] as const) {
+    test(`an unread GC age reclaims no listed workspace, after the pending claims, and fails the pass (${via})`, async () => {
+      const h = harness(10, {
+        workspaceGcMinAgeSec: async () => {
+          throw new InstallationConfigUnavailableError(
+            "workspace_gc_min_age_sec",
+          );
+        },
+      });
+      h.store.pendingClaims.set("session-pending", {
+        claimId: "claim-earlier",
+        sessionId: "session-pending",
+        workspaceId: "ap-ws-pending",
+      });
+      h.backend.workspaces.set("ap-ws-done", "session-done");
+
+      const summary = await (via === "run" ? h.run() : h.reclaim());
+
+      expect(h.store.settledClaims.map((claim) => claim.claimId)).toEqual([
+        "claim-earlier",
+      ]);
+      expect([...h.backend.workspaces.keys()]).toEqual(["ap-ws-done"]);
+      expect(summary.workspacesReclaimed).not.toContain("ap-ws-done");
+      expect(summary.settingsUnread).toBe(true);
+      expect(
+        h.records.filter((r) => r.message.startsWith("Workspace GC age")),
+      ).toEqual([
+        {
+          level: "warn",
+          message:
+            "Workspace GC age cannot be read; reclaiming no listed workspace",
+          fields: { setting: "workspace_gc_min_age_sec" },
+        },
+      ]);
+    });
+  }
+
   test("limits that cannot be read skip the launches, not the reclaim", async () => {
     const { backend, records, run, store } = harness();
     backend.workspaces.set("ap-ws-done", "session-done");
@@ -7030,6 +7405,7 @@ describe("runScheduler workspace GC", () => {
     expect(summary.launched).toEqual([]);
     expect(backend.ensureCalls).toHaveLength(0);
     expect(summary.workspacesReclaimed).toEqual(["ap-ws-done"]);
+    expect(summary.settingsUnread).toBe(true);
     expect(
       records.filter((r) => r.message.startsWith("Launches skipped")),
     ).toEqual([
@@ -7215,6 +7591,7 @@ describe("runScheduler workspace GC", () => {
       expect(backend.workspaces.has("ap-ws-stopped")).toBe(true);
       expect(summary.workspacesReclaimed).toContain("ap-ws-closed");
       expect(summary.workspaceScanFailed).toBe(false);
+      expect(summary.settingsUnread).toBe(true);
       expect(
         records.filter((r) => r.message.startsWith("Workspace TTLs")),
       ).toEqual([
@@ -7738,6 +8115,7 @@ describe("a launch waiting for room", () => {
 
     const first = await h.run();
     expect(first.idleWorkersStopped).toEqual([older.ref]);
+    expect(h.store.passes.at(-1)?.idleStops).toBe(1);
     expect(older.row.drainRequestedAt).toBeDefined();
     expect(newer.row.drainRequestedAt).toBeUndefined();
     // Stopped by its worker, not torn down by the scheduler.
@@ -8712,6 +9090,8 @@ describe("turns asked to yield", () => {
 
     expect(second.yieldsRequested).toEqual([]);
     expect(second.yieldsWithdrawn).toEqual([]);
+    expect(first.settingsUnread).toBe(false);
+    expect(second.settingsUnread).toBe(true);
     expect(long.asked).toBe(true);
     expect(
       h.records.filter(

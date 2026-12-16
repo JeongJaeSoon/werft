@@ -614,8 +614,8 @@ export type WorkerEvent = { [field: string]: unknown; event: string };
 
 /**
  * The worker's structured log (apps/worker/src/console-logger.ts
- * `createConsoleLogger`): one `{timestamp, level, event, message, <identity
- * keys>, error, fields}` object per line, read as one flat event with
+ * `createConsoleLogger`): one `{timestamp, level, service, version, event,
+ * message, <identity keys>, error, fields}` object per line, read as one flat event with
  * `fields` spread under the record's own keys.
  */
 export function workerEvents(text: string): WorkerEvent[] {

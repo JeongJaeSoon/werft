@@ -995,3 +995,26 @@ describe("StatusLabel dot", () => {
     expect(container.querySelector(".werft-status")).toBeTruthy();
   });
 });
+
+describe("settings changes in the session's events", () => {
+  test("a session whose model left the list goes on, after one more message, on the model the agent was saved with", () => {
+    expect(
+      sessionsEn["session.event.error.modelRemoved"].endsWith(
+        "If the agent was saved with another model instead, one more message runs them on that model.",
+      ),
+    ).toBe(true);
+  });
+
+  // The event is written at the boundary of the turn that runs on them.
+  test("the new settings run from the turn the event is written at, in every language", () => {
+    expect([
+      sessionsKo["session.event.agentReleaseChanged"],
+      sessionsEn["session.event.agentReleaseChanged"],
+      sessionsJa["session.event.agentReleaseChanged"],
+    ]).toEqual([
+      "에이전트의 설정이 바뀌었습니다. 이 턴부터 새 설정으로 실행됩니다.",
+      "The agent's settings changed. The session runs with the new settings from this turn on.",
+      "エージェントの設定が変わりました。このターンから新しい設定で実行されます。",
+    ]);
+  });
+});

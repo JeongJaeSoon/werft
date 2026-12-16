@@ -21,9 +21,9 @@ outcome: "公開 chart で運用サーバーを設置します"
 | S3 互換 object store | versioning・Object Lock・SSE-S3（`AES256`）が有効な bucket |
 | 外部ネットワーク | `ghcr.io` から chart とイメージをログイン不要で pull 可能 |
 
-NetworkPolicy を強制しない CNI では worker の隔離が働きません。既定の保護モード `locked` は上記の bucket 設定を要求し、満たさない場合 api は起動を拒否します。AWS 以外の endpoint を使う場合は `config.aws.endpointUrl` と credential allowlist を併せて設定し、[checkpoint bucket の準備](/run-server/self-hosting/prepare-checkpoint-bucket)と [ストレージと上限](/run-server/self-hosting/reference/storage)を確認します。chart とイメージの選定基準は [配布パッケージ契約](/run-server/self-hosting/reference/packages)にあります。
+NetworkPolicy を強制しない CNI では worker の隔離が働きません。既定の保護モード `locked` は上記の bucket 設定を要求し、満たさない場合 api は起動を拒否します。AWS 以外の endpoint を使う場合は `config.aws.endpointUrl` と credential allowlist を併せて設定し、[checkpoint bucket の準備](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비)と [ストレージと上限](/run-server/self-hosting/reference/storage)を確認します。chart とイメージの選定基準は [配布パッケージ契約](/run-server/self-hosting/reference/packages)にあります。
 
-chart は PostgreSQL・object store・Secret・Git サーバーを作成せず、worker Pod も事前作成しません（scheduler がセッションごとに作成します）。公開イメージは `linux/amd64`・`linux/arm64` のマルチアーキテクチャ index であり、設定文書のリポジトリ URL は worker が egress proxy 経由で到達できる必要があります（kind 試験用 Git サーバーは運用向けではありません）。運用データのない試験クラスタでは [chart 試験用の DB と object store](/run-server/self-hosting/try-chart-dependencies) を使って試験用 DB と object store をまとめて構築できます。
+chart は PostgreSQL・object store・Secret・Git サーバーを作成せず、worker Pod も事前作成しません（scheduler がセッションごとに作成します）。公開イメージは `linux/amd64`・`linux/arm64` のマルチアーキテクチャ index であり、設定文書のリポジトリ URL は worker が egress proxy 経由で到達できる必要があります（kind 試験用 Git サーバーは運用向けではありません）。運用データのない試験クラスタでは [chart 試験用の DB と object store](/run-server/self-hosting/try-locally#3-chart-시험용-db와-object-store) を使って試験用 DB と object store をまとめて構築できます。
 
 以下の例は namespace と release 名がいずれも `werft` の構成です。実行前に `kubectl config current-context` と `KUBECONFIG` が対象クラスタを指しているか確認します。`helm` は `KUBECONFIG`（未設定時は `~/.kube/config`）を読むため、k3s では root シェルで `export KUBECONFIG=/etc/rancher/k3s/k3s.yaml` を指定します。release 名に `werft` を含まない場合 fullname は `<release>-werft` になるため、`-n`・`--namespace`・`deploy/werft-*`・`svc/werft-*` を実際の名前に置き換えます。設置 id は **32 文字以下の小文字 DNS label** で決め、リモート bootstrap 前に [アクセス経路](/run-server/self-hosting/access)も準備します。
 
@@ -74,7 +74,7 @@ config:
     credentialAllowlist: "api.anthropic.com:443,registry.npmjs.org:443,rubygems.org:443,proxy.golang.org:443,sum.golang.org:443,pypi.org:443,files.pythonhosted.org:443,github.com:443,<bucket>.s3.<region>.amazonaws.com:443"
 ```
 
-`config.egress.credentialAllowlist` は既定値を丸ごと置き換えるため、既定の provider・パッケージ registry に加えて Git ホスト（`github.com:443` など）と bucket ホストをすべて列挙します（api と proxy が同じ一覧を読みます）。`config.aws.region` の既定値は `ap-northeast-1` なので別リージョンでは変更します。接続・リポジトリ・MCP サーバー・上限は設置後に Web コンソールから追加します（`bun run settings:k8s import` を使う代替手段には対応バージョンのリポジトリ checkout とホスト Bun・kubectl が必要です）。既定値全体は `helm show values` で確認できます。
+`config.egress.credentialAllowlist` は既定値を丸ごと置き換えるため、既定の provider・パッケージ registry に加えて Git ホスト（`github.com:443` など）と bucket ホストをすべて列挙します（api と proxy が同じ一覧を読みます）。`config.aws.region` の既定値は `ap-northeast-1` なので別リージョンでは変更します。接続・リポジトリ・MCP サーバー・上限は設置後に Webコンソールから追加します（`bun run settings:k8s import` を使う代替手段には対応バージョンのリポジトリ checkout とホスト Bun・kubectl が必要です）。既定値全体は `helm show values` で確認できます。
 
 各 worker Pod は `worker.memoryMb`（既定 4608MiB）を予約するため、同時作業セッション数はおおよそノードの allocatable / `worker.memoryMb` です（allocatable 16GiB の単一ノードでおよそ二つ）。小型ノードや試験設置は [小型ノードと試験設置](/run-server/self-hosting/capacity#작은-노드와-시험-설치)の values 例を参照してください。設置後の `helm` NOTES にも同じ計算が出力されます。
 
@@ -87,6 +87,42 @@ api:
 ```
 
 未設定でも設置とログインは可能ですが、Slack アプリ作成、Slack・GitHub アカウント連携、コンソールからの GitHub App 作成、[SSO ログイン](/run-server/self-hosting/sso)プロバイダー作成、MCP OAuth 接続・再認証を開始できません。Slack イベント URL はこの値から計算されるため、イベントをコンソールアドレスで受けるなら https origin を指定し、別の公開入口で受けるなら admin が **設定 > 連携 > Slack** の「イベント入口アドレス」にその https アドレスを保存します。設置後に追加・変更した場合は同じ `VERSION` で手順 4 のコマンドを再実行します。
+
+#### 可用性の設定（任意） [#가용성-설정선택]
+
+chart は api の HorizontalPodAutoscaler（HPA）、api と egress proxy の PodDisruptionBudget（PDB）、両 Deployment の zone・ノードへの分散を作成できます。どれも既定ではオフで、オフのままならレンダー結果はこれらの値がなかった chart と同じです。`values-aws.example.yaml` はすべてオンにします。オンにしたときの既定値は次のとおりです。
+
+```yaml
+api:
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 4
+    targetCPUUtilizationPercentage: 70
+  podDisruptionBudget:
+    enabled: true
+    maxUnavailable: 1
+  topologySpread:
+    enabled: true
+egressProxy:
+  podDisruptionBudget:
+    enabled: true
+    maxUnavailable: 1
+  topologySpread:
+    enabled: true
+```
+
+- **api の自動スケール**（`api.autoscaling`）: api Pod の平均 CPU 使用量が `api.resources.requests.cpu`（既定 `250m`）の `targetCPUUtilizationPercentage`% を超えると `maxReplicas` まで増やし、下がると `minReplicas` まで減らします。クラスタに metrics API（metrics-server）が必要です。オンにすると Deployment に `replicas` を書かず HPA が数を決めるため、`api.replicas` は読みません。オンにする最初のアップグレードで api が一時的に 1 個まで減り、HPA が `minReplicas` に戻すことがあるので、空いている時間にオンにします。既定の目標 70% は測定値ではありません。運用中の api CPU を見て調整します。
+- **api の停止待ち**: chart の api Pod は停止シグナルを受けると `preStop` で 5 秒待ってから止まり、`terminationGracePeriodSeconds` は `50` です。Pod が Service から外れる前に届いた接続が、閉じた listener に当たって失敗しないようにするための間です。HPA は縮小のたびに api Pod を落とすので、`api.autoscaling` はこの `preStop` を持つ chart でだけオンにします。`api.terminationGracePeriodSeconds` を自分で決める場合は `50` を下回らないようにします。
+- **DB 接続**: api Pod 1 個は DB 接続を最大 15 個開きます。`maxReplicas` が `2` より大きい場合は、増える Pod 数 × 15 を [DB 接続の契約](/run-server/self-hosting/reference/database)の合計に足して `max_connections` と比べます。`maxReplicas: 4` なら 30 個増えます。
+- **PDB**（`podDisruptionBudget`）: ノードの退避（`kubectl drain`）や cluster autoscaler のノード縮小が一度に追い出す Pod を `maxUnavailable` 個（1 以上の整数）までにします。rollout と HPA の縮小は制限しません。egress proxy Pod は停止時に通過中の worker 接続を待たずに切ります。
+- **分散**（`topologySpread`）: Pod を zone（`topology.kubernetes.io/zone`）とノード（`kubernetes.io/hostname`）に均等に置くよう優先するだけです（`ScheduleAnyway`）。分散できなくても Pod は起動します。
+
+値が誤っている場合（整数でない、0、`maxReplicas` が `minReplicas` より小さい、HPA をオンにしたのに `api.resources.requests.cpu` がない）は `helm` のレンダーが失敗します。オン・オフを切り替えるには同じ `VERSION` で手順 4 のコマンドを再実行し、次で確認します。
+
+```bash
+kubectl -n werft get hpa,pdb
+```
 
 ### 4. 設置と rollout [#4-설치와-rollout]
 
@@ -110,7 +146,7 @@ for d in api egress-proxy reconciler scheduler slack; do
 done
 ```
 
-初回設置がイメージ経路や pull 権限エラーで失敗した場合は値を修正して同じコマンドを再実行します。Deployment 作成後に worker イメージを変更した場合はアップグレード検査規則が適用されるため、セッションがなければ [Kubernetes の停止・削除](/run-server/self-hosting/remove-kubernetes)で整理してやり直します。
+初回設置がイメージ経路や pull 権限エラーで失敗した場合は値を修正して同じコマンドを再実行します。Deployment 作成後に worker イメージを変更した場合はアップグレード検査規則が適用されるため、セッションがなければ [Kubernetes の停止・削除](/run-server/self-hosting/stop-and-remove#2-kubernetes-중지와-제거)で整理してやり直します。
 
 3. 任意: 初回セッションの起動待ちを減らすため worker イメージをノードへ事前取得できます（イメージは数百 MB あり、取得済みノードでは再取得されません）。values に `worker.prePull.enabled: true` を設定すると、chart が worker ノード（`worker.nodeSelector`・`worker.tolerations` 対象）ごとに DaemonSet Pod を起動し、設置・アップグレード時に必要な worker イメージをすべて取得します。
 
@@ -166,6 +202,43 @@ curl --max-time 10 -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/r
 
 3. 前面の TLS reverse proxy には [公開入口: Slack の経路だけを開く](/run-server/self-hosting/access#공개-입구-slack-경로만-열기)のコンソール入口 `server` ブロックを upstream `127.0.0.1:3000` として適用します。proxy は `/internal` を拒否し、`Host` ヘッダーを保持して SSE buffering を無効化します。手順 3 の `CONSOLE_ORIGIN` にはこの proxy の https origin を設定します。なお ALB・他 controller・独自 proxy のいずれでも、パスにバックスラッシュ（`\`）や `%5C` を含むリクエストは前面で `400` として遮断します（Bun が生のバックスラッシュを `/` に変換するため `/x/..\internal/x` が `/internal/x` へ到達し得るためです）。
 
+### 6. より強い隔離（gVisor、任意） [#6-더-강한-격리gvisor-선택]
+
+worker Pod は既定でノードの既定 runtime（通常は runc）で動きます。より強い隔離が必要な場合は、worker Pod だけを gVisor などの sandbox runtime で起動します。既定はオフです。
+
+1. クラスター運用者が先に準備します。chart は RuntimeClass を作らず、名前だけを受け取ります。worker が動くノードに gVisor（`runsc`）と containerd shim（`containerd-shim-runsc-v1`）を設置して containerd に `runsc` handler を登録し、その handler を指す RuntimeClass を作ります。GKE Sandbox のような管理型 gVisor ノードプールは両方を備えています。
+
+```yaml
+apiVersion: node.k8s.io/v1
+kind: RuntimeClass
+metadata:
+  name: gvisor
+handler: runsc
+```
+
+2. values ファイルに名前を書き、同じ `VERSION` で手順 4 のコマンドを再実行します。値を空にすると元に戻ります。
+
+```yaml
+worker:
+  runtimeClassName: gvisor
+```
+
+この値は scheduler だけが受け取り、セッションごとに作る worker Pod に `runtimeClassName` として付けます。api・egress proxy・scheduler などの chart Pod と pre-pull DaemonSet はノードの既定 runtime のままです。起動中の worker は、他の worker 設定を変えたときと同じく新しい設定で作り直されます。gVisor ノードに taint を付けている場合は RuntimeClass の `scheduling` で worker Pod をそのノードへ送り、pre-pull を使うなら `worker.nodeSelector`・`worker.tolerations` も合わせます。クラスターにない名前だと worker Pod の作成が拒否されてセッションが始まらないため、有効にした後でセッションを一つ実行して worker Pod の runtime を確認します。
+
+```bash
+kubectl get runtimeclass gvisor
+kubectl -n werft get pods -l app.kubernetes.io/component=worker \
+  -o custom-columns=NAME:.metadata.name,RUNTIME:.spec.runtimeClassName
+```
+
+既知の制約:
+
+- **性能**: gVisor は system call をユーザー空間カーネルで処理します。多くのファイルを開閉する処理（git clone・checkout、パッケージ設置、ビルド）とネットワーク処理量は runc より遅く、sandbox ごとにメモリを少し多く使います。
+- **一部の syscall**: Linux の system call と `/proc`・`/sys` の項目をすべて実装しているわけではありません（例: io_uring、eBPF、カーネルモジュール）。これらに依存するツールは失敗するか、動作が変わります。対応範囲は gVisor 文書の syscall 互換表を参照します。
+- **worker 内のツール**: git、パッケージ設置（npm・pip など）、通常のビルドはおおむね動きますが遅くなります。worker イメージにブラウザーはなく、リポジトリ作業が独自の sandbox を使うブラウザーを起動する場合は追加設定が必要になることがあります。Werft は有効時に動かなくなるツールを検知せず、コンソールにも表示しないため、有効にする前にテストクラスターで実際のリポジトリに対してセッションを一度実行します。
+- **ネットワーク隔離**: gVisor はカーネル境界を加えるだけで egress 規則の代わりにはなりません。worker の隔離は引き続き NetworkPolicy を強制する CNI に依存します。
+- **確認範囲**: この値が worker Pod に `runtimeClassName` として載るところまでは Werft のテストで確認しています。実際の `runsc` 上で worker のターンが動くことはまだ実測していないため、有効にした後でセッションを一度実行して確認するという上の案内に従ってください。
+
 ## 確認 [#확인]
 
 1. クラスタ内の api 準備状態（`/readyz` の本文と `200`、`/docs` の `200`）を確認します。30 回以内に ready にならなければスクリプト自身が起動した port-forward の PID を停止して失敗で終了します。
@@ -210,7 +283,7 @@ curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://<host>/internal
 
 ## 元に戻す [#되돌리기]
 
-前の revision へ自動 rollback はしません。初回設置が失敗した場合は該当 namespace のリソースを確認したうえで [Kubernetes の停止・削除](/run-server/self-hosting/remove-kubernetes)に従い、PVC と bucket の未回収 checkpoint は保持します。手順 5 の port-forward は `sudo systemctl disable --now werft-console.service` で停止して unit ファイルを削除します。
+前の revision へ自動 rollback はしません。初回設置が失敗した場合は該当 namespace のリソースを確認したうえで [Kubernetes の停止・削除](/run-server/self-hosting/stop-and-remove#2-kubernetes-중지와-제거)に従い、PVC と bucket の未回収 checkpoint は保持します。手順 5 の port-forward は `sudo systemctl disable --now werft-console.service` で停止して unit ファイルを削除します。
 
 ## 次に読む [#다음에-읽을-곳]
 
@@ -260,12 +333,12 @@ curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://<host>/internal
 <a id="まず-kind-で試す" />
 <a id="kind에서-먼저-해-보기" />
 
-[kind での試験設置](/run-server/self-hosting/try-kind#무엇을-하게-되나)
+[kind での試験設置](/run-server/self-hosting/try-locally#무엇을-하게-되나)
 
 <a id="upgrade-and-remove" />
 <a id="アップグレードと削除" />
 <a id="업그레이드와-제거" />
 
-[Kubernetes の停止・削除](/run-server/self-hosting/remove-kubernetes#무엇을-하게-되나)
+[Kubernetes の停止・削除](/run-server/self-hosting/stop-and-remove#2-kubernetes-중지와-제거)
 
 </details>

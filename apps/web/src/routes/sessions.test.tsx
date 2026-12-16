@@ -653,6 +653,45 @@ describe("sessions list", () => {
     expect(listReads(api.calls)).toHaveLength(2);
   });
 
+  test("a piled-up count past 1,000 reads 1,000+ and gives the pages no total; 1,000 and a live count stay exact", async () => {
+    renderAt("/sessions", {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      "GET /v1/sessions": sessionPages(20),
+      "GET /v1/sessions/counts": () =>
+        json(200, {
+          counts: {
+            queued: 0,
+            running: 1_005,
+            needs_input: 0,
+            // 1,000 not cut off and 3 cut off.
+            idle: 1_003,
+            failed: 0,
+            stopped: 1_001,
+            cut_off: 3,
+          },
+          total: 3_009,
+        }),
+    });
+    const tabs = await screen.findByRole("group", { name: "상태로 보기" });
+    await waitFor(() =>
+      expect(
+        within(tabs)
+          .getAllByRole("button")
+          .map((tab) => tab.textContent),
+      ).toEqual([
+        "전체 1,000+",
+        "답변 대기 0",
+        "작업 중 1005",
+        "쉬는 중 1000",
+        "중단됨 3",
+        "멈춤 1,000+",
+        "실패 0",
+      ]),
+    );
+    expect(screen.getByText("1–15")).toBeTruthy();
+    expect(screen.queryByText(/\/ 3009$/)).toBeNull();
+  });
+
   test("a list that fits on one page shows no page links", async () => {
     const { api } = renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, memberMe()),
@@ -4756,6 +4795,53 @@ describe("session runtime", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   });
 
+  test("starting over asks first, says what it keeps, sends no body and reports it done", async () => {
+    const user = await setupUser();
+    const { api } = renderAt(`/sessions/${SESSION_ID}`, {
+      ...detailRoutes,
+      [`POST /v1/sessions/${SESSION_ID}/restart`]: () =>
+        json(200, {
+          interrupted: true,
+          cancelled_turn_count: 1,
+          closed: false,
+        }),
+    });
+    await user.click(await screen.findByRole("button", { name: "새로 시작" }));
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "앞 대화를 잊고 새로 시작할까요?",
+    });
+    expect(dialog.textContent).toContain(
+      "작업 파일은 커밋하지 않은 것까지 그대로 둡니다",
+    );
+    expect(api.calls.some((call) => call.method === "POST")).toBe(false);
+    await user.click(within(dialog).getByRole("button", { name: "새로 시작" }));
+    await waitFor(() =>
+      expect(
+        api.calls
+          .filter((call) => call.method === "POST")
+          .map((call) => [call.path, call.body]),
+      ).toEqual([[`/v1/sessions/${SESSION_ID}/restart`, null]]),
+    );
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(
+      await screen.findByText(
+        "새로 시작했습니다. 앞 대화는 이어받지 않고, 작업 파일은 그대로입니다. 할 일을 다시 보내 주세요.",
+      ),
+    ).toBeTruthy();
+  });
+
+  test("backing out of the start-over dialog sends nothing", async () => {
+    const user = await setupUser();
+    const { api } = renderAt(`/sessions/${SESSION_ID}`, detailRoutes);
+    await user.click(await screen.findByRole("button", { name: "새로 시작" }));
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "앞 대화를 잊고 새로 시작할까요?",
+    });
+    await user.click(within(dialog).getByRole("button", { name: "취소" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(api.calls.some((call) => call.method === "POST")).toBe(false);
+  });
+
   test("a terminate dialog opened on a running session sends the admission it showed, even after the session moved to recovery", async () => {
     const user = await setupUser();
     let state = { ...detail };
@@ -5240,6 +5326,7 @@ describe("세션 상세 레이아웃", () => {
     ).toEqual([
       ["interrupt", "지금 턴 멈추기"],
       ["pause", "일시 정지"],
+      ["restart", "새로 시작"],
       ["terminate", "세션 종료"],
     ]);
     expect(
@@ -5295,6 +5382,7 @@ describe("세션 상세 레이아웃", () => {
         expect(buttons.map((button) => button.textContent)).toEqual([
           "지금 턴 멈추기",
           "일시 정지",
+          "새로 시작",
           "세션 종료",
         ]);
 
@@ -6373,8 +6461,8 @@ describe("세션의 릴리스", () => {
     [{ release_label: null }, "버전 3", "버전 3"],
     [
       { release_is_active: false },
-      "2026-10-30_14:30:28-2 · 활성 릴리스 아님",
-      "2026-10-30_14:30:28-2 활성 릴리스 아님",
+      "2026-10-30_14:30:28-2 · 지금 설정 아님",
+      "2026-10-30_14:30:28-2 지금 설정 아님",
     ],
     [
       { release_is_active: null },
@@ -6382,7 +6470,7 @@ describe("세션의 릴리스", () => {
       "2026-10-30_14:30:28-2",
     ],
   ])(
-    "에이전트 이름 뒤에 그 세션이 쓰는 릴리스를 보이고, 활성이 아니라고 할 때만 그렇게 적는다: %o",
+    "에이전트 이름 뒤에 그 세션이 쓰는 릴리스를 보이고, 활성이 아니라고 할 때만 그렇게 적으며, 새 설정을 적용하지 못한 이유가 있으면 그 이유를 적는다: %o",
     async (over, text, said) => {
       renderAt(
         `/sessions/${SESSION_ID}`,
@@ -6402,6 +6490,57 @@ describe("세션의 릴리스", () => {
     },
   );
 
+  // Why the active release was not applied stands in for "not active".
+  test.each([
+    ["engine_changed", "엔진이 다름"],
+    ["connection_missing", "모델 연결이 꺼졌거나 없음"],
+    ["model_removed", "모델이 연결의 사용할 모델에서 빠짐"],
+    ["runtime_unshipped", "worker 이미지에 그 런타임 버전이 없음"],
+    ["credential_unbound", "자격 증명이 에이전트에 연결되지 않음"],
+    [
+      "caller_limited",
+      "기다리는 메시지를 보낸 사람이 새 설정을 쓸 수 없게 제한됨",
+    ],
+    ["spec_unverified", "설정을 확인하지 못함"],
+  ])(
+    "새 설정을 적용하지 못한 이유 %s는 그 이유를 적는다",
+    async (reason, why) => {
+      renderAt(
+        `/sessions/${SESSION_ID}`,
+        withSession({
+          agent: {
+            ...AGENT,
+            release_is_active: false,
+            release_unapplied_reason: reason,
+          },
+        }),
+      );
+      const { piece } = await agentPiece();
+      expect(piece.textContent).toBe(
+        `에이전트: Release helper· 이 세션이 쓰는 릴리스: 2026-10-30_14:30:28-2 · 새 설정을 적용하지 못함: ${why}`,
+      );
+    },
+  );
+
+  test("이 판이 모르는 이유가 오면 meta 줄이 깨지지 않고 지금 설정이 아니라고만 적는다", async () => {
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      withSession({
+        agent: {
+          ...AGENT,
+          release_is_active: false,
+          release_unapplied_reason: "vl_newer_reason",
+        },
+      }),
+      "ko",
+      "warn",
+    );
+    const { piece } = await agentPiece();
+    expect(piece.textContent).toBe(
+      "에이전트: Release helper· 이 세션이 쓰는 릴리스: 2026-10-30_14:30:28-2 · 지금 설정 아님",
+    );
+  });
+
   test("에이전트를 열 수 없는 사람에게도 이름 글 뒤에 릴리스를 보인다", async () => {
     let asked = 0;
     renderAt(`/sessions/${SESSION_ID}`, {
@@ -6420,10 +6559,10 @@ describe("세션의 릴리스", () => {
     // The name is plain text, so its own element is the agent piece.
     const piece = within(meta).getByText("Release helper");
     expect(piece.textContent).toBe(
-      "에이전트: Release helper· 이 세션이 쓰는 릴리스: 2026-10-30_14:30:28-2 · 활성 릴리스 아님",
+      "에이전트: Release helper· 이 세션이 쓰는 릴리스: 2026-10-30_14:30:28-2 · 지금 설정 아님",
     );
     expect(spoken(piece)).toBe(
-      "에이전트: Release helper 이 세션이 쓰는 릴리스: 2026-10-30_14:30:28-2 활성 릴리스 아님",
+      "에이전트: Release helper 이 세션이 쓰는 릴리스: 2026-10-30_14:30:28-2 지금 설정 아님",
     );
     expectMetaParts(piece);
   });

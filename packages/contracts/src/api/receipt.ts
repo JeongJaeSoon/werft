@@ -371,6 +371,14 @@ export const RECEIPT_OPERATION_VALUES = [
   // days ran out with a push request or a recovery decision still open: the
   // reason, the times and the admission state it stayed in; no title or text.
   "defer_inactive_session",
+  // A routine made, stopped by a person, turned on again or deleted.
+  "create_routine",
+  "pause_routine",
+  "resume_routine",
+  "delete_routine",
+  // A follow-up an agent set, cancelled by a person from the console: which
+  // one and its conversation; never its note.
+  "cancel_follow_up",
 ] as const;
 /**
  * Receipts that settle on the observed absence of the execution they asked

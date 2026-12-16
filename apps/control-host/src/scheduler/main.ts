@@ -53,8 +53,11 @@ export async function main(
       const { backend, preflight } = await schedulerBackendFor(
         config.execution,
         environment,
+        logger,
       );
       const installationConfig = installationConfigOf(db, logger);
+      const workspaceGcMinAgeSec = () =>
+        installationConfig.get("workspace_gc_min_age_sec");
       // The API runs its line by this row, not by the scheduler's env. A
       // write that fails leaves the API on the last row, or on the default;
       // this pass still runs under its own count.
@@ -90,6 +93,7 @@ export async function main(
         ),
         store,
         workspaceTtls: installationConfig.workspaceTtls,
+        workspaceGcMinAgeSec,
       });
       const summary = await runScheduler({
         backend,
@@ -109,6 +113,7 @@ export async function main(
         proxyRefusalNotice,
         resources: config.resources,
         workerLimits: installationConfig.workerLimits,
+        workerIdleSec: () => installationConfig.get("worker_idle_sec"),
         slotLimit: config.slotLimit,
         ownerSharePercent: () =>
           installationConfig.get("queue_owner_share_percent"),
@@ -117,6 +122,7 @@ export async function main(
         stopDeadlineMs: stopDeadlineMsOf(config.execution),
         store,
         workspaceTtls: installationConfig.workspaceTtls,
+        workspaceGcMinAgeSec,
         ...(options.stop === undefined ? {} : { stop: options.stop }),
       });
       // The pass records a lost connection against each execution it was
@@ -151,6 +157,7 @@ export function exitCodeFor(summary: SchedulerRunSummary): number {
     summary.orphansUnresolved.length > 0 ||
     summary.reclaimFailed.length > 0 ||
     summary.reconcileFailed.length > 0 ||
+    summary.settingsUnread ||
     // A GC fault, not a GC judgement: `workspacesUnresolved` is deliberate
     // and stays out of this, but a scan or a removal that threw means disk
     // is being left behind for a reason nobody has looked at.

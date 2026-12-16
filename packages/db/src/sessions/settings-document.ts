@@ -5,6 +5,7 @@ import {
   connectionKindSchema,
   ENDED_SESSION_STATUSES,
   isRecord,
+  type ModelRates,
   type ReceiptActor,
   type ReceiptOperation,
   storedWorkspaceSettingsSchema,
@@ -18,6 +19,7 @@ import {
   MANAGEMENT_ROLES,
   type ModelBilling,
   modelBillingOf,
+  PRICE_VERSION,
   paidModelsZeroed,
   planSettingsImport,
   receiptActorOf,
@@ -33,7 +35,10 @@ import {
   type SettingsKind,
   type SettingsSeedDecision,
   type SettingsSeedResult,
+  type SnapshotLookup,
   type StoredModelBilling,
+  snapshotCarryFor,
+  storedModelRates,
   type TeamActor,
   zeroedModelsOfAdd,
 } from "@werft-ai/platform";
@@ -42,8 +47,13 @@ import { lockPeople } from "../access-control/index.ts";
 import { lockCatalogWrites } from "../github/catalog-repositories.ts";
 import type { Database } from "../queries.ts";
 import {
+  agentReleases,
+  attempts,
   catalogRepositories,
+  conversationCalls,
+  installationConfig,
   providerConnections,
+  providerUsage,
   secretValues,
   settingsGeneration,
 } from "../schema.ts";
@@ -154,10 +164,10 @@ async function insertRow(
         createdBy,
         network,
         ...(add.models === undefined ? {} : { models: [...add.models.models] }),
-        ...(add.modelBilling === undefined
+        ...(add.modelBilling === undefined && add.modelRates === undefined
           ? {}
           : {
-              billingOverrides: sql`(SELECT jsonb_object_agg(e.model, ${overrideOf(sql`e.billing`, createdBy)}) FROM jsonb_each_text(${JSON.stringify(add.modelBilling)}::jsonb) AS e(model, billing))`,
+              billingOverrides: sql`(SELECT jsonb_object_agg(e.model, ${overrideOf(sql`e.set ->> 'billing'`, createdBy, sql`e.set -> 'rates'`)}) FROM jsonb_each(${JSON.stringify(importedOverrides(add))}::jsonb) AS e(model, set))`,
             }),
       });
       return;
@@ -187,6 +197,29 @@ async function insertRow(
   }
 }
 
+/**
+ * An added connection's per-model entries: a model with rates is `per_token`
+ * with them, whether or not model_billing names it too.
+ */
+function importedOverrides(
+  add: Extract<SettingsImportAdd, { kind: "connection" }>,
+): Record<string, { billing: ModelBilling; rates?: ModelRates }> {
+  const billings = add.modelBilling ?? {};
+  const rated = add.modelRates ?? {};
+  return Object.fromEntries(
+    [...new Set([...Object.keys(billings), ...Object.keys(rated)])].map(
+      (model) => {
+        const rates = Object.hasOwn(rated, model) ? rated[model] : undefined;
+        const billing = billings[model] ?? "per_token";
+        return [
+          model,
+          rates === undefined ? { billing } : { billing: "per_token", rates },
+        ];
+      },
+    ),
+  );
+}
+
 /** What modelBillingOf reads of a held connection row. */
 function billingOf(
   held: HeldRow,
@@ -204,6 +237,7 @@ function billingOf(
         set.billing,
       ]),
     ),
+    rates: storedModelRates(overrides),
     network: connectionNetworkOf({
       network: held.network,
       endpoint: entry.endpoint,
@@ -211,9 +245,16 @@ function billingOf(
   };
 }
 
-/** One model's stored charge: `billing`, by whom, at the database's now. */
-const overrideOf = (billing: SQL, by: string | null) =>
-  sql`jsonb_build_object('billing', ${billing}, 'changed_by', ${by}::uuid, 'changed_at', to_jsonb(now()))`;
+/**
+ * One model's stored charge: `billing`, by whom, at the database's now, and
+ * `rates` unless `rates` is SQL null.
+ */
+const overrideOf = (
+  billing: SQL,
+  by: string | null,
+  rates: SQL = sql`null::jsonb`,
+) =>
+  sql`(jsonb_build_object('billing', ${billing}, 'changed_by', ${by}::uuid, 'changed_at', to_jsonb(now())) || CASE WHEN ${rates} IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('rates', ${rates}) END)`;
 
 const OPERATIONS = {
   connection: "import_connection",
@@ -270,6 +311,9 @@ function auditOf(add: SettingsImportAdd): Record<string, unknown> {
         ...(add.modelBilling === undefined
           ? {}
           : { model_billing: { ...add.modelBilling } }),
+        ...(add.modelRates === undefined
+          ? {}
+          : { model_rates: { ...add.modelRates } }),
         ...(zeroed.length === 0 ? {} : { zeroed_models: zeroed }),
       };
     }
@@ -317,10 +361,21 @@ export function createPostgresSettingsDocumentStore(
               entries.connection_models[row.id] = { models: [...row.models] };
             }
             // A model the row no longer lists keeps its setting for when it
-            // is listed again, but a document names only listed ones.
-            const billing = Object.entries(row.billingOverrides).filter(
+            // is listed again, but a document names only listed ones. A
+            // model with rates is named under `model_rates` alone, which
+            // makes it `per_token` again on import.
+            const listed = Object.entries(row.billingOverrides).filter(
               ([model]) => row.models.includes(model),
             );
+            const rated = listed.flatMap(([model, set]) =>
+              set.rates === undefined ? [] : [[model, set.rates] as const],
+            );
+            if (rated.length > 0) {
+              entries.connection_model_rates ??= {};
+              entries.connection_model_rates[row.id] =
+                Object.fromEntries(rated);
+            }
+            const billing = listed.filter(([, set]) => set.rates === undefined);
             if (billing.length > 0) {
               entries.connection_model_billing ??= {};
               entries.connection_model_billing[row.id] = Object.fromEntries(
@@ -884,14 +939,21 @@ function consoleWrites(
         }
         const before = billingOf(held, stored?.overrides);
         const previous = modelBillingOf(set.model, before).billing;
-        // What the definition says already is no setting of its own: the
-        // model is charged as that and the price data say again.
-        const own = set.billing !== (before.billing ?? "per_token");
+        const previousRates = stored?.overrides?.[set.model]?.rates;
+        // What the definition says already, with no rates, is no setting of
+        // its own: the model is charged as that and the price data say again.
+        const own =
+          set.rates !== undefined ||
+          set.billing !== (before.billing ?? "per_token");
+        const rates =
+          set.rates === undefined
+            ? undefined
+            : sql`${JSON.stringify(set.rates)}::jsonb`;
         await tx
           .update(providerConnections)
           .set({
             billingOverrides: own
-              ? sql`${providerConnections.billingOverrides} || jsonb_build_object(${set.model}::text, ${overrideOf(sql`${set.billing}::text`, actor.userId)})`
+              ? sql`${providerConnections.billingOverrides} || jsonb_build_object(${set.model}::text, ${overrideOf(sql`${set.billing}::text`, actor.userId, rates)})`
               : sql`${providerConnections.billingOverrides} - ${set.model}::text`,
           })
           .where(eq(providerConnections.id, id));
@@ -910,7 +972,11 @@ function consoleWrites(
             connection_id: id,
             model: set.model,
             billing: set.billing,
+            ...(set.rates === undefined ? {} : { rates: set.rates }),
             previous,
+            ...(previousRates === undefined
+              ? {}
+              : { previous_rates: previousRates }),
             ...(zeroedModels.length === 0
               ? {}
               : { warning: "paid_model_zeroed", zeroed_models: zeroedModels }),
@@ -1185,4 +1251,164 @@ export function createRepositoryNetworkCarry(db: Database): {
       });
     },
   };
+}
+
+/**
+ * The installation setting that says migrate carried the LiteLLM
+ * snapshot's rates into the operator's own. No installation setting reads
+ * it: an unknown key is passed over.
+ */
+export const MODEL_RATES_CARRIED_KEY = "model_rates_carried";
+
+/** What migrate's carry of the snapshot's rates did. */
+export type ModelRatesCarry =
+  | {
+      outcome: "carried";
+      connections: number;
+      models: number;
+      /** Listed models left out for their prompt-length tiers. */
+      notCarried: number;
+      /** Calls the snapshot priced whose connection or asked-for name is unknown. */
+      unlinked: number;
+    }
+  | { outcome: "already_carried" };
+
+async function modelRatesCarried(tx: Database): Promise<boolean> {
+  const [carried] = await tx
+    .select({ key: installationConfig.key })
+    .from(installationConfig)
+    .where(eq(installationConfig.key, MODEL_RATES_CARRIED_KEY));
+  return carried !== undefined;
+}
+
+/**
+ * The names calls asked for by connection, each with the names the answers
+ * gave, from every call the snapshot priced. A session's call reaches its
+ * connection through its attempt's release.
+ */
+async function snapshotAnswers(db: Database) {
+  const rows = rowsOf<{
+    connection_id: string | null;
+    asked: string | null;
+    answered: string | null;
+    calls: number | string;
+  }>(
+    await db.execute(sql`
+      SELECT r.connection_id, u.request_model AS asked, u.model AS answered, count(*) AS calls
+        FROM ${providerUsage} u
+        JOIN ${attempts} a ON a.id = u.attempt_id
+        LEFT JOIN ${agentReleases} r ON r.id = a.agent_release_id
+       WHERE u.priced_by = 'litellm'
+       GROUP BY 1, 2, 3
+      UNION ALL
+      SELECT c.connection_id, c.model, c.usage ->> 'model', count(*)
+        FROM ${conversationCalls} c
+       WHERE c.priced_by = 'litellm'
+       GROUP BY 1, 2, 3`),
+  );
+  const answered = new Map<string, Map<string, string[]>>();
+  let unlinked = 0;
+  for (const row of rows) {
+    if (row.connection_id === null || row.asked === null) {
+      unlinked += Number(row.calls);
+      continue;
+    }
+    if (row.answered === null || row.answered === row.asked) continue;
+    const byAsked = answered.get(row.connection_id) ?? new Map();
+    answered.set(row.connection_id, byAsked);
+    byAsked.set(row.asked, [...(byAsked.get(row.asked) ?? []), row.answered]);
+  }
+  return { answered, unlinked };
+}
+
+/**
+ * Migrate's one carry of the snapshot's rates into the operator's own, on
+ * every connection of a kind this release runs, disabled ones too, as
+ * snapshotCarryFor plans it. Each carried model is `per_token` with the
+ * rates, no person, and the snapshot's PRICE_VERSION in `carried_from`. A
+ * model the operator set keeps its entry: the entries are read under the
+ * lock every settings write takes, older images' included. Each connection
+ * written gets a receipt by `price_snapshot_carry`, and the setting it
+ * leaves stops a second carry, so rates an admin takes away stay away.
+ */
+export async function carrySnapshotModelRates(
+  db: Database,
+  lookup?: SnapshotLookup,
+): Promise<ModelRatesCarry> {
+  if (await modelRatesCarried(db)) return { outcome: "already_carried" };
+  // Before the lock: no index narrows the call ledgers to the snapshot's
+  // calls, and the pass over them holds no settings write back.
+  const { answered, unlinked } = await snapshotAnswers(db);
+  return db.transaction(async (tx): Promise<ModelRatesCarry> => {
+    await lockCatalogWrites(tx);
+    if (await modelRatesCarried(tx)) return { outcome: "already_carried" };
+    const rows = await tx
+      .select({
+        id: providerConnections.id,
+        definition: providerConnections.definition,
+        models: providerConnections.models,
+        overrides: providerConnections.billingOverrides,
+      })
+      .from(providerConnections)
+      .orderBy(asc(providerConnections.id));
+    const workspaceId = await secretOwnerWorkspace(tx);
+    let connections = 0;
+    let models = 0;
+    let notCarried = 0;
+    for (const row of rows) {
+      const entry = row.definition as { kind?: unknown; billing?: unknown };
+      const kind = connectionKindSchema.safeParse(entry.kind);
+      // The judge's models are always priced from the tables.
+      if (!kind.success || kind.data === "openai_decisions") continue;
+      const plan = snapshotCarryFor(
+        {
+          billing: entry.billing === "none" ? "none" : undefined,
+          models: row.models ?? [],
+          set: new Set(Object.keys(row.overrides ?? {})),
+        },
+        answered.get(row.id) ?? new Map(),
+        lookup,
+      );
+      notCarried += plan.notCarried.length;
+      const carried = Object.keys(plan.rates).length;
+      if (carried === 0) continue;
+      const entries = sql`(SELECT jsonb_object_agg(e.key, ${overrideOf(sql`'per_token'::text`, null, sql`e.value`)} || jsonb_build_object('carried_from', ${PRICE_VERSION}::text)) FROM jsonb_each(${JSON.stringify(plan.rates)}::jsonb) AS e)`;
+      await tx
+        .update(providerConnections)
+        .set({
+          billingOverrides: sql`${providerConnections.billingOverrides} || ${entries}`,
+        })
+        .where(eq(providerConnections.id, row.id));
+      connections += 1;
+      models += carried;
+      if (workspaceId === null) continue;
+      await insertReceipt(
+        tx,
+        systemReceipt({
+          id: randomUUID(),
+          ownerId: workspaceId,
+          actor: null,
+          operation: "set_connection_model_billing",
+          targetRef: {
+            resource: { kind: "workspace", id: workspaceId },
+            workspace_id: workspaceId,
+          },
+          result: {
+            connection_id: row.id,
+            billing: "per_token",
+            rates: plan.rates,
+            carried_from: PRICE_VERSION,
+            by: "price_snapshot_carry",
+          },
+          status: "succeeded",
+          requestId: null,
+        }),
+      );
+    }
+    await tx.insert(installationConfig).values({
+      key: MODEL_RATES_CARRIED_KEY,
+      value: { connections, models, not_carried: notCarried },
+    });
+    return { outcome: "carried", connections, models, notCarried, unlinked };
+  });
 }

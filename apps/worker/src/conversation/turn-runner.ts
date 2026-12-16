@@ -1,24 +1,32 @@
 import {
   CONVERSATION_READ_TOOL_NAMES,
+  CONVERSATION_READ_TOOL_VALUES,
   CONVERSATION_TOOL_SERVER,
   CONVERSATION_TOPIC_SESSION_MAX_BYTES,
   CONVERSATION_TURN_LIMIT_MS,
   CONVERSATION_TURN_MODEL_CALL_LIMIT,
+  CONVERSATION_TURN_REPOSITORY_READ_TOOLS,
   CONVERSATION_TURN_TEXT_MAX,
   CONVERSATION_TURN_TOOL_CALL_LIMIT,
+  type ConversationReadTool,
   type ConversationRuntimeTurn,
   type ConversationTurnDecision,
   type ConversationTurnLimit,
   type ConversationTurnResult,
 } from "@werft-ai/contracts";
 import type {
+  AgentInputAttachment,
   RuntimeModule,
   RuntimeProcessObserver,
 } from "@werft-ai/runtime-core";
 import { MemoryFolder } from "../memory-folder.ts";
-import type { ConversationTools } from "./conversation-tools.ts";
+import {
+  type ConversationTools,
+  REPOSITORY_READ_INSTRUCTIONS,
+} from "./conversation-tools.ts";
 import type { PermitRelay } from "./permit-relay.ts";
 import type { TopicSession, TopicSessions } from "./topic-sessions.ts";
+import type { ConversationRepositoryReadToolName } from "./turn-source.ts";
 
 /** Runs one conversation turn to its end; never throws for a turn that failed. */
 export interface ConversationTurnRunner {
@@ -44,12 +52,26 @@ export function turnDecisionTools(
   return turn.decision_tools ?? ["reply", "no_reply"];
 }
 
+/**
+ * The repository read tools a turn's engine is given: those the turn names
+ * that this runtime knows, in this runtime's order. A turn from a control
+ * host that names none, as an older one does, is given none.
+ */
+export function turnRepositoryReadTools(
+  turn: ConversationRuntimeTurn,
+): readonly ConversationRepositoryReadToolName[] {
+  const named = new Set(turn.repository_read_tools ?? []);
+  return CONVERSATION_TURN_REPOSITORY_READ_TOOLS.filter((tool) =>
+    named.has(tool),
+  );
+}
+
 /** The tools a turn's engine is started with. */
 export function turnTools(turn: ConversationRuntimeTurn): string[] {
   return [
     ...CONVERSATION_BUILTIN_TOOLS,
     ...CONVERSATION_READ_TOOL_NAMES,
-    ...turnDecisionTools(turn).map(
+    ...[...turnRepositoryReadTools(turn), ...turnDecisionTools(turn)].map(
       (tool) => `mcp__${CONVERSATION_TOOL_SERVER}__${tool}`,
     ),
   ];
@@ -78,8 +100,8 @@ const bytesOf = (text: string) => utf8.encode(JSON.stringify(text)).length;
 const TURN_OVERHEAD_BYTES = 1_024;
 
 // The engine was started on one model, provider, output cap and set of
-// decision tools: a turn on others starts its own, so no turn is given a
-// tool its requester is not.
+// decision and repository read tools: a turn on others starts its own, so no
+// turn is given a tool its requester is not.
 const startedFor = (turn: ConversationRuntimeTurn) =>
   JSON.stringify([
     turn.model,
@@ -87,7 +109,18 @@ const startedFor = (turn: ConversationRuntimeTurn) =>
     turn.provider.endpoint,
     turn.call.max_tokens,
     turnDecisionTools(turn),
+    turnRepositoryReadTools(turn),
   ]);
+
+/** The platform's word to a turn's engine: with repository reads, how to read. */
+export function turnInstructions(turn: ConversationRuntimeTurn) {
+  return [
+    { text: CONVERSATION_TURN_INSTRUCTIONS },
+    ...(turnRepositoryReadTools(turn).length === 0
+      ? []
+      : [{ text: REPOSITORY_READ_INSTRUCTIONS }]),
+  ];
+}
 
 /** The provider's id for the message an event's block is from, when it gave one. */
 function providerMessageId(data: unknown): string | null {
@@ -134,6 +167,43 @@ function memoryOf(
   }
 }
 
+const READ_TOOLS: readonly string[] = CONVERSATION_READ_TOOL_VALUES;
+
+/**
+ * What the reads an earlier try of the turn's input made give now, each an
+ * attachment to a new session's first input, in the order the turn names
+ * them. A name this runtime has no tool for is passed over, and so is a
+ * repository read's, whose arguments the turn does not carry. A read refused or
+ * not arrived is left out, and so is the first that would take the input past
+ * `room` bytes, with every one after it: the model reads again what it needs.
+ * Nothing read here is kept past the input it goes out with.
+ */
+async function readAgain(input: {
+  turn: ConversationRuntimeTurn;
+  tools: Pick<ConversationTools, "readNow">;
+  signal: AbortSignal;
+  room: number;
+  at: Date;
+}): Promise<AgentInputAttachment[]> {
+  const names = [...new Set(input.turn.reads_first ?? [])].filter(
+    (name): name is ConversationReadTool => READ_TOOLS.includes(name),
+  );
+  const texts = await Promise.all(
+    names.map((tool) => input.tools.readNow(input.turn, tool, input.signal)),
+  );
+  // The title says it for every one: read now, not by the try that stopped.
+  const when = `${input.at.toISOString().slice(11, 16)} UTC`;
+  const attached: AgentInputAttachment[] = [];
+  let room = input.room;
+  for (const [index, text] of texts.entries()) {
+    if (text === null) continue;
+    room -= bytesOf(text);
+    if (room < 0) break;
+    attached.push({ title: `${names[index]} — read again ${when}`, text });
+  }
+  return attached;
+}
+
 /**
  * A turn runs in its topic's session: the topic's live engine, when the
  * control host's check keeps it and it has not grown past `maxBytes`, which
@@ -151,7 +221,10 @@ export function createConversationTurnRunner(deps: {
     "hold" | "release" | "url" | "requestBytes" | "responseBytes"
   >;
   /** The read tools each session's engine calls, held to the running turn. */
-  tools: Pick<ConversationTools, "hold" | "release" | "server" | "decision">;
+  tools: Pick<
+    ConversationTools,
+    "hold" | "release" | "server" | "decision" | "readNow"
+  >;
   limitMs?: number;
   maxBytes?: number;
   modelCallLimit?: number;
@@ -232,11 +305,15 @@ export function createConversationTurnRunner(deps: {
               },
             },
             bundle: {
-              instructions: [{ text: CONVERSATION_TURN_INSTRUCTIONS }],
+              instructions: turnInstructions(turn),
               repoInstructions: null,
               mcpServers: [],
               localToolServers: [
-                deps.tools.server(permitKey, turnDecisionTools(turn)),
+                deps.tools.server(
+                  permitKey,
+                  turnDecisionTools(turn),
+                  turnRepositoryReadTools(turn),
+                ),
               ],
             },
           });
@@ -256,9 +333,11 @@ export function createConversationTurnRunner(deps: {
       // The first cut is the turn's reason; the abort that follows it ends
       // the engine's events with a turn.ended of its own.
       let cut: ConversationTurnLimit | "interrupted" | null = null;
+      const reads = new AbortController();
       const cutAt = (why: ConversationTurnLimit | "interrupted") => {
         if (cut !== null) return;
         cut = why;
+        reads.abort();
         run.abort();
       };
       const timer = setTimeout(() => cutAt("time_limit"), limitMs);
@@ -280,9 +359,31 @@ export function createConversationTurnRunner(deps: {
           ? { detail }
           : {}),
       });
+      let attachedBytes = 0;
       const play = async (): Promise<ConversationTurnResult> => {
+        // A new session of a turn tried before: what that try read is read
+        // again while the engine starts, and goes with the first input.
+        const reading = continued
+          ? []
+          : readAgain({
+              turn,
+              tools: deps.tools,
+              signal: reads.signal,
+              room: maxBytes - bytesOf(sent.text) - TURN_OVERHEAD_BYTES,
+              at: new Date(sessions.now()),
+            });
         if (!continued) await run.ready();
-        run.send({ message: sent.text, uuid: sent.id });
+        const attachments = await reading;
+        attachedBytes = attachments.reduce(
+          (sum, { text }) => sum + bytesOf(text),
+          0,
+        );
+        // With none the input is the one a turn has always sent, unchanged.
+        run.send({
+          message: sent.text,
+          uuid: sent.id,
+          ...(attachments.length === 0 ? {} : { attachments }),
+        });
         let text = "";
         // Counted on the engine's events, not left to its settings: a provider
         // call is one provider message, each of whose blocks comes as an event
@@ -373,6 +474,7 @@ export function createConversationTurnRunner(deps: {
         result = failed("runtime_failed");
       } finally {
         clearTimeout(timer);
+        reads.abort();
         stop.removeEventListener("abort", onStop);
         decisionOnly.delete(session.permitKey);
         deps.relay.release(session.permitKey);
@@ -383,7 +485,7 @@ export function createConversationTurnRunner(deps: {
         session.bytes =
           Math.max(
             deps.relay.requestBytes(session.permitKey),
-            session.bytes + bytesOf(sent.text),
+            session.bytes + bytesOf(sent.text) + attachedBytes,
           ) +
           Math.max(
             deps.relay.responseBytes(session.permitKey),

@@ -82,9 +82,20 @@ function contexts() {
   return { state, value };
 }
 
-function setup() {
+/** The agent's own turn, queued with its repository read tools. */
+const agentTurn = (): ConversationRuntimeTurn => ({
+  ...turnOf(),
+  repository_read_tools: ["read_repository_file"],
+});
+
+function setup(options: { repositoryReads?: false } = {}) {
   let clock = 0;
   const c = contexts();
+  // What the agent may read now, as the repository reads say it.
+  const readable = {
+    now: '[["api","web"],true]' as string | "throw",
+    asked: [] as string[],
+  };
   // The turns' rows, oldest first, as every API process sees them.
   const rows: (ConversationTopicTurn & { topicId: string })[] = [];
   const rowOf = (turnId: ConversationTurnId) =>
@@ -100,6 +111,15 @@ function setup() {
         return last === undefined ? null : { ...last };
       },
     },
+    ...(options.repositoryReads === false
+      ? {}
+      : {
+          async repositoryReads(turn: ConversationRuntimeTurn) {
+            readable.asked.push(turn.turn_id);
+            if (readable.now === "throw") throw new Error("database down");
+            return readable.now;
+          },
+        }),
     now: () => clock,
   });
   const row = (turn: ConversationRuntimeTurn) =>
@@ -112,6 +132,7 @@ function setup() {
     });
   return {
     ...c,
+    readable,
     checks,
     rows,
     tick: (ms: number) => {
@@ -145,6 +166,56 @@ function setup() {
     },
   };
 }
+
+describe("a topic session that may have read a repository", () => {
+  test("the turn after a repository was taken from the agent starts anew, and the one after it goes on", async () => {
+    const s = setup();
+    await s.serve(agentTurn());
+    expect((await s.serve(agentTurn())).topic_session).toBe("keep");
+    s.readable.now = '[["api"],true]';
+    expect((await s.serve(agentTurn())).topic_session).toBe("drop");
+    expect((await s.serve(agentTurn())).topic_session).toBe("keep");
+  });
+
+  test("the turn after the agent's CI read turned off, or its GitHub, starts anew", async () => {
+    const s = setup();
+    await s.serve(agentTurn());
+    s.readable.now = '[["api","web"],false]';
+    expect((await s.serve(agentTurn())).topic_session).toBe("drop");
+    s.readable.now = '["github_disabled"]';
+    expect((await s.serve(agentTurn())).topic_session).toBe("drop");
+  });
+
+  test("when what the agent may read cannot be told the turn starts anew, and so does the one after", async () => {
+    const s = setup();
+    await s.serve(agentTurn());
+    s.readable.now = "throw";
+    expect((await s.serve(agentTurn())).topic_session).toBe("drop");
+    s.readable.now = '[["api","web"],true]';
+    expect((await s.serve(agentTurn())).topic_session).toBe("drop");
+    expect((await s.serve(agentTurn())).topic_session).toBe("keep");
+  });
+
+  test("it is asked only for a turn given repository read tools: a person's turns go on as before", async () => {
+    const s = setup();
+    await s.serve();
+    expect((await s.serve()).topic_session).toBe("keep");
+    expect(s.readable.asked).toEqual([]);
+    const own = agentTurn();
+    // The agent's own turn after a person's, and a person's after it, are
+    // other sessions: each starts anew.
+    expect((await s.serve(own)).topic_session).toBe("drop");
+    expect(s.readable.asked).toEqual([own.turn_id]);
+    expect((await s.serve()).topic_session).toBe("drop");
+    expect((await s.serve()).topic_session).toBe("keep");
+  });
+
+  test("with no reader wired a turn given repository read tools always starts anew", async () => {
+    const s = setup({ repositoryReads: false });
+    await s.serve(agentTurn());
+    expect((await s.serve(agentTurn())).topic_session).toBe("drop");
+  });
+});
 
 describe("createTopicSessionChecks", () => {
   test("a topic's first turn starts anew from the context assembled as it is handed out", async () => {

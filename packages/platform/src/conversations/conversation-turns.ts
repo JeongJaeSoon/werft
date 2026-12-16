@@ -42,6 +42,7 @@ import {
   MENTION_TURN_WAIT_LINE_MS,
   type MentionTurnRetryStore,
 } from "./mention-turn-retry-store.ts";
+import type { ConversationRuntimeToken } from "./ports/runtime-token-store.ts";
 import type { TopicSessionChecks } from "./topic-session-checks.ts";
 import { letGoUnansweredInputs } from "./unanswered-inputs.ts";
 import type { WebInputTurnRetryStart } from "./web-inputs.ts";
@@ -404,6 +405,9 @@ export interface ConversationReactionStore {
   /** Puts one 👀 on the message that called the turn, once it took it on. */
   react(turnId: ConversationTurnId): Promise<ConversationReactionEffect>;
 }
+
+const tokenOf = (input: { token?: ConversationRuntimeToken }) =>
+  input.token === undefined ? {} : { token: input.token };
 
 const outsideRetryGap = (outsideTries: number) => {
   const { retryGaps } = MENTION_TURN_OUTSIDE_RETRY;
@@ -1117,6 +1121,8 @@ export function createConversationRuntimeTurns(deps: {
     /** Leases the next turn to the runtime, waiting up to `waitMs` for one. */
     async nextTurn(input: {
       runtimeId: ConversationRuntimeId;
+      /** The token the runtime asked with: its leases are taken under it. */
+      token?: ConversationRuntimeToken;
       waitMs: number;
       /** What the runtime says it runs at once; an older runtime says nothing. */
       turnsAtOnce?: number;
@@ -1146,6 +1152,7 @@ export function createConversationRuntimeTurns(deps: {
         const holders = await deps.queue.endHeldByOthers({
           runtimeId: input.runtimeId,
           now: now(),
+          ...tokenOf(input),
         });
         if (holders.length > 0) {
           deps.logger?.info(
@@ -1160,6 +1167,10 @@ export function createConversationRuntimeTurns(deps: {
       const takesReadsFirst =
         input.takes?.includes("reads_first" satisfies ConversationTurnTake) ===
         true;
+      const takesRepositoryReadTools =
+        input.takes?.includes(
+          "repository_read_tools" satisfies ConversationTurnTake,
+        ) === true;
       const deadline = now().getTime() + input.waitMs;
       for (;;) {
         if (input.stop?.aborted === true) return null;
@@ -1171,12 +1182,19 @@ export function createConversationRuntimeTurns(deps: {
             runtimeId: input.runtimeId,
             now: at,
             leaseMs,
+            ...tokenOf(input),
           });
           if (turn !== null) {
-            const handed =
+            // Checked with the repository read tools the turn was queued
+            // with; a runtime that did not say it takes them is handed none.
+            const { repository_read_tools: repositoryReadTools, ...checked } =
               deps.topicSessions === undefined
                 ? turn
                 : await deps.topicSessions.handOut(turn);
+            const handed: ConversationRuntimeTurn =
+              takesRepositoryReadTools && repositoryReadTools !== undefined
+                ? { ...checked, repository_read_tools: repositoryReadTools }
+                : checked;
             // A folder that cannot be read is left out: the turn is leased
             // already, and runs without it rather than not at all.
             const files = await deps.memory?.(handed.scope).catch(() => null);
@@ -1211,6 +1229,7 @@ export function createConversationRuntimeTurns(deps: {
 
     async turnResult(input: {
       runtimeId: ConversationRuntimeId;
+      token?: ConversationRuntimeToken;
       turnId: ConversationTurnId;
       leaseId: ConversationTurnLeaseId;
       result: ConversationTurnResult;
@@ -1233,6 +1252,7 @@ export function createConversationRuntimeTurns(deps: {
      */
     async beat(input: {
       runtimeId: ConversationRuntimeId;
+      token?: ConversationRuntimeToken;
       leases: readonly {
         turnId: ConversationTurnId;
         leaseId: ConversationTurnLeaseId;

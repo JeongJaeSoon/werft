@@ -17,8 +17,10 @@ import { acceptAllCheckpoints } from "@werft-ai/platform/testing/checkpoints";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
+import { errorOf } from "../../testing/api-error.ts";
 import { testCatalog } from "../../testing/catalog.ts";
 import { claimed } from "../../testing/claims.ts";
+import { authorizerError } from "../../testing/listener-refusal.ts";
 import {
   createEgressAuthorizer,
   EGRESS_ASK_AGAIN_HEADER,
@@ -165,12 +167,14 @@ describe("a model call's grant question and the provider's line", () => {
     const waiting = await post(authorize, question, holding());
     expect(waiting.status).toBe(503);
     const [row] = await lineRows();
-    expect(await waiting.json()).toEqual({
-      code: "BACKEND_UNAVAILABLE",
-      message: expect.any(String),
-      retryable: true,
-      details: { reason_code: `provider_line_${row?.grade}` },
-    });
+    expect(await errorOf(waiting)).toEqual(
+      authorizerError({
+        code: "BACKEND_UNAVAILABLE",
+        message: expect.any(String),
+        retryable: true,
+        details: { reason_code: `provider_line_${row?.grade}` },
+      }),
+    );
     expect(
       Number(waiting.headers.get(EGRESS_ASK_AGAIN_HEADER)),
     ).toBeGreaterThan(0);
@@ -207,7 +211,7 @@ describe("a model call's grant question and the provider's line", () => {
     );
     expect(response.status).toBe(503);
     expect(response.headers.get(EGRESS_ASK_AGAIN_HEADER)).toBe("750");
-    expect(await response.json()).toMatchObject({
+    expect(await errorOf(response)).toMatchObject({
       retryable: true,
       details: { reason_code: "provider_line_first" },
     });
@@ -398,7 +402,7 @@ describe("a model call's grant question and the provider's line", () => {
       [EGRESS_UNCACHED_REQUEST_BYTES_HEADER]: "4096000",
     });
     expect(refused.status).toBe(403);
-    expect(await refused.json()).toMatchObject({
+    expect(await errorOf(refused)).toMatchObject({
       details: { reason_code: PROVIDER_REQUEST_TOO_LARGE },
     });
     expect(asked).toEqual([undefined, 4_096_000]);

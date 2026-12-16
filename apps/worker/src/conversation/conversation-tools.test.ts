@@ -1,13 +1,20 @@
 import { describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import {
+  CONVERSATION_PROPOSAL_TEXT_MAX,
   CONVERSATION_TURN_DECISION_VALUES,
+  CONVERSATION_TURN_REPOSITORY_READ_TOOLS,
   conversationDecisionSchema,
   conversationTurnIdSchema,
   conversationTurnLeaseIdSchema,
 } from "@werft-ai/contracts";
+import { conversationRepositoryReadSchema } from "@werft-ai/contracts/repository-reads";
 import {
   ConversationTools,
   DECISION_INPUT_SCHEMAS,
+  PROPOSAL_FOLDED_FIELDS,
+  REPOSITORY_READ_INPUT_SCHEMAS,
+  REPOSITORY_READ_TOOL_DESCRIPTIONS,
 } from "./conversation-tools.ts";
 import type { ConversationTurnSource } from "./turn-source.ts";
 
@@ -21,8 +28,8 @@ function tools(
   const calls: unknown[] = [];
   const decisions: unknown[] = [];
   const t = new ConversationTools({
-    async readTool(turn, tool) {
-      calls.push({ turn, tool });
+    async readTool(turn, call) {
+      calls.push({ turn, ...call });
       return answer();
     },
     async decisionTool(turn, decision) {
@@ -84,8 +91,15 @@ describe("ConversationTools", () => {
     ]);
     // The agent's own turn, from a control host that hands it the proposal:
     // still none to hand on or start work.
+    // It prepares its proposal with the same five reads: none that reads a
+    // repository, a pull request or a CI log.
     const proposing = t.server("key-3", ["reply", "no_reply", "propose_task"]);
-    expect(proposing.tools.map((tool) => tool.name).slice(5)).toEqual([
+    expect(proposing.tools.map((tool) => tool.name)).toEqual([
+      "read_thread",
+      "read_channel_summary",
+      "read_turns",
+      "list_open_tasks",
+      "read_task_progress",
       "reply",
       "no_reply",
       "propose_task",
@@ -107,11 +121,24 @@ describe("ConversationTools", () => {
       done_when: "the report is in the thread",
       reason: "asked",
     };
-    // Fields a decision may leave out, each tool's own.
+    // Fields a decision may leave out, each tool's own, and those the runtime
+    // folds into a proposal's body before the contract reads it.
     const OPTIONAL: Partial<Record<string, string[]>> = {
       spawn_task: ["repository"],
-      propose_task: ["repository", "evidence"],
+      propose_task: ["repository", "evidence", ...PROPOSAL_FOLDED_FIELDS],
     };
+    for (const field of PROPOSAL_FOLDED_FIELDS) {
+      expect(
+        conversationDecisionSchema.safeParse({
+          tool: "propose_task",
+          body: "b",
+          goal: "g",
+          done_when: "d",
+          reason: "r",
+          [field]: "folded first",
+        }).success,
+      ).toBe(false);
+    }
     for (const tool of ALL) {
       const schema = DECISION_INPUT_SCHEMAS[tool] as {
         properties: Record<string, unknown>;
@@ -258,5 +285,475 @@ describe("ConversationTools", () => {
       isError: true,
     });
     expect(t.decision("key-1")).toBeUndefined();
+  });
+});
+
+describe("a proposal's grounds and plan", () => {
+  const proposal = {
+    body: "The nightly build broke twice this week.",
+    goal: "find why the nightly build fails",
+    done_when: "the cause is named in this thread",
+    reason: "two people reported the same failure",
+  };
+  const prepared = {
+    ...proposal,
+    grounds: "Grounds: two messages in this thread report the same failure.",
+    plan: "Plan: read the last two runs, then name the step that fails.",
+    evidence: ["1765432100.000100"],
+  };
+  const posted = `${proposal.body}\n\n${prepared.grounds}\n\n${prepared.plan}`;
+  const unread = () => ({ outcome: "refused", reason: "not_channel_member" });
+
+  test("after a read, they go below the body in the one decision sent, and the turn posts it once", async () => {
+    const { t, decisions } = tools(() => ({ outcome: "read", text: "{}" }));
+    t.hold("key-1", turn);
+    await callOf(t, "key-1", "read_thread");
+    expect((await callOf(t, "key-1", "propose_task", prepared)).isError).toBe(
+      false,
+    );
+    const sent = {
+      tool: "propose_task",
+      ...proposal,
+      body: posted,
+      evidence: prepared.evidence,
+    };
+    expect(decisions).toEqual([{ turn, decision: sent }]);
+    expect(t.decision("key-1")).toEqual(sent as never);
+    // A second proposal of the turn is never sent: one post.
+    expect((await callOf(t, "key-1", "propose_task", prepared)).isError).toBe(
+      true,
+    );
+    expect(decisions).toHaveLength(1);
+  });
+
+  test("a read again of an earlier try's reads grounds them too", async () => {
+    const { t, decisions } = tools(() => ({ outcome: "read", text: "{}" }));
+    t.hold("key-1", turn);
+    expect(await t.readNow(turn, "read_thread", live)).toBe("{}");
+    await callOf(t, "key-1", "propose_task", prepared);
+    expect(decisions).toEqual([
+      expect.objectContaining({
+        decision: expect.objectContaining({ body: posted }),
+      }),
+    ]);
+  });
+
+  test("with nothing read, or every read refused, the proposal is posted alone and no plan is made up", async () => {
+    for (const reads of [0, 2]) {
+      const { t, decisions } = tools(unread as () => Answer);
+      t.hold("key-1", turn);
+      for (let n = 0; n < reads; n += 1) {
+        expect((await callOf(t, "key-1", "read_thread")).isError).toBe(true);
+      }
+      expect((await callOf(t, "key-1", "propose_task", prepared)).isError).toBe(
+        false,
+      );
+      expect(decisions).toEqual([
+        {
+          turn,
+          decision: {
+            tool: "propose_task",
+            ...proposal,
+            evidence: prepared.evidence,
+          },
+        },
+      ]);
+    }
+  });
+
+  test("a read of the turn before, or of an earlier try of the same turn, grounds nothing in the next", async () => {
+    const next = {
+      turn_id: conversationTurnIdSchema.parse(crypto.randomUUID()),
+      lease_id: conversationTurnLeaseIdSchema.parse(crypto.randomUUID()),
+    };
+    const retry = {
+      turn_id: turn.turn_id,
+      lease_id: conversationTurnLeaseIdSchema.parse(crypto.randomUUID()),
+    };
+    for (const after of [next, retry]) {
+      const { t, decisions } = tools(() => ({ outcome: "read", text: "{}" }));
+      t.hold("key-1", turn);
+      await callOf(t, "key-1", "read_thread");
+      t.release("key-1");
+      t.hold("key-1", after);
+      await callOf(t, "key-1", "propose_task", prepared);
+      expect(decisions).toEqual([
+        expect.objectContaining({
+          decision: expect.objectContaining({ body: proposal.body }),
+        }),
+      ]);
+    }
+  });
+
+  test("an earlier try's turn held again without a release reads anew", async () => {
+    const { t, decisions } = tools(() => ({ outcome: "read", text: "{}" }));
+    t.hold("key-1", turn);
+    await callOf(t, "key-1", "read_thread");
+    t.hold("key-1", {
+      turn_id: turn.turn_id,
+      lease_id: conversationTurnLeaseIdSchema.parse(crypto.randomUUID()),
+    });
+    await callOf(t, "key-1", "propose_task", prepared);
+    expect(decisions).toEqual([
+      expect.objectContaining({
+        decision: expect.objectContaining({ body: proposal.body }),
+      }),
+    ]);
+  });
+
+  test("past one post's length, nothing is sent and the model is told to shorten grounds and plan", async () => {
+    const { t, decisions } = tools(() => ({ outcome: "read", text: "{}" }));
+    t.hold("key-1", turn);
+    await callOf(t, "key-1", "read_thread");
+    const long = "x".repeat(CONVERSATION_PROPOSAL_TEXT_MAX - 10);
+    const refused = await callOf(t, "key-1", "propose_task", {
+      ...prepared,
+      plan: long,
+    });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain("Shorten grounds and plan");
+    expect(refused.text).not.toContain(long);
+    expect(decisions).toEqual([]);
+    // Shortened, it goes in the same turn.
+    expect((await callOf(t, "key-1", "propose_task", prepared)).isError).toBe(
+      false,
+    );
+    expect(decisions).toHaveLength(1);
+  });
+
+  test("grounds or a plan not of text is refused by name, never sent", async () => {
+    const { t, decisions } = tools(() => ({ outcome: "read", text: "{}" }));
+    t.hold("key-1", turn);
+    await callOf(t, "key-1", "read_thread");
+    const answer = await callOf(t, "key-1", "propose_task", {
+      ...prepared,
+      plan: ["step"],
+    });
+    expect(answer).toEqual({
+      text: "Not a valid propose_task call (plan); call it again with what it takes.",
+      isError: true,
+    });
+    expect(decisions).toEqual([]);
+  });
+
+  test("a read that threw grounds nothing, so the proposal is posted alone", async () => {
+    const { t, decisions } = tools(() => {
+      throw new Error("503 with a body that quotes a request");
+    });
+    t.hold("key-1", turn);
+    expect((await callOf(t, "key-1", "read_thread")).isError).toBe(true);
+    expect((await callOf(t, "key-1", "propose_task", prepared)).isError).toBe(
+      false,
+    );
+    expect(decisions).toEqual([
+      {
+        turn,
+        decision: {
+          tool: "propose_task",
+          ...proposal,
+          evidence: prepared.evidence,
+        },
+      },
+    ]);
+  });
+
+  test("a read answered turn_not_held grounds nothing, so the proposal is posted alone", async () => {
+    const { t, decisions } = tools(() => ({ outcome: "turn_not_held" }));
+    t.hold("key-1", turn);
+    expect((await callOf(t, "key-1", "read_thread")).isError).toBe(true);
+    expect((await callOf(t, "key-1", "propose_task", prepared)).isError).toBe(
+      false,
+    );
+    expect(decisions).toEqual([
+      {
+        turn,
+        decision: {
+          tool: "propose_task",
+          ...proposal,
+          evidence: prepared.evidence,
+        },
+      },
+    ]);
+  });
+
+  test("after a read, a body of blank space is refused with grounds and a plan beside it, and nothing is sent", async () => {
+    const { t, decisions } = tools(() => ({ outcome: "read", text: "{}" }));
+    t.hold("key-1", turn);
+    await callOf(t, "key-1", "read_thread");
+    const answer = await callOf(t, "key-1", "propose_task", {
+      ...prepared,
+      body: " \n ",
+    });
+    expect(answer.isError).toBe(true);
+    expect(decisions).toEqual([]);
+    expect(t.decision("key-1")).toBeUndefined();
+  });
+
+  test("a body, grounds and plan of exactly one post's length are sent, and one character more is not", async () => {
+    const { t, decisions } = tools(() => ({ outcome: "read", text: "{}" }));
+    t.hold("key-1", turn);
+    await callOf(t, "key-1", "read_thread");
+    // Three parts and the two blank-line joins between them.
+    const room = CONVERSATION_PROPOSAL_TEXT_MAX - (1 + 1 + 4);
+    const input = (plan: string) => ({
+      ...prepared,
+      body: "b",
+      grounds: "g",
+      plan,
+    });
+    const over = await callOf(
+      t,
+      "key-1",
+      "propose_task",
+      input("x".repeat(room + 1)),
+    );
+    expect(over.isError).toBe(true);
+    expect(over.text).toContain(
+      `${CONVERSATION_PROPOSAL_TEXT_MAX + 1} characters`,
+    );
+    expect(decisions).toEqual([]);
+    const exact = "x".repeat(room);
+    expect(
+      (await callOf(t, "key-1", "propose_task", input(exact))).isError,
+    ).toBe(false);
+    expect(decisions).toEqual([
+      expect.objectContaining({
+        decision: expect.objectContaining({
+          body: `b\n\ng\n\n${exact}`,
+        }),
+      }),
+    ]);
+    expect(`b\n\ng\n\n${exact}`).toHaveLength(CONVERSATION_PROPOSAL_TEXT_MAX);
+  });
+});
+
+describe("a session's repository read tools", () => {
+  const REPOSITORY_TOOLS = CONVERSATION_TURN_REPOSITORY_READ_TOOLS;
+  const repositoryCallOf = (
+    t: ConversationTools,
+    name: string,
+    input: Record<string, unknown> = {},
+  ) => {
+    const tool = t
+      .server("key-1", ["reply", "no_reply", "propose_task"], REPOSITORY_TOOLS)
+      .tools.find((each) => each.name === name);
+    if (tool === undefined) throw new Error(`no tool ${name}`);
+    return tool.call(live, input);
+  };
+  const sha = () => randomBytes(20).toString("hex");
+
+  test("a session is given the repository read tools it was started with, after the read tools, each with its schema but list_repositories, and none it was not", () => {
+    const { t } = tools(() => ({ outcome: "read", text: "{}" }));
+    const decisions = ["reply", "no_reply", "propose_task"] as const;
+    const all = t.server("key-1", decisions, REPOSITORY_TOOLS);
+    expect(all.tools.map((tool) => tool.name)).toEqual([
+      "read_thread",
+      "read_channel_summary",
+      "read_turns",
+      "list_open_tasks",
+      "read_task_progress",
+      "list_repositories",
+      "read_repository_tree",
+      "read_repository_file",
+      "read_pull_request",
+      "read_ci_status",
+      "reply",
+      "no_reply",
+      "propose_task",
+    ]);
+    expect(
+      all.tools.map((tool) => (tool.inputSchema === undefined ? 0 : 1)),
+    ).toEqual([0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1]);
+    const some = t.server("key-2", decisions, ["read_repository_file"]);
+    expect(some.tools.map((tool) => tool.name)).toEqual([
+      "read_thread",
+      "read_channel_summary",
+      "read_turns",
+      "list_open_tasks",
+      "read_task_progress",
+      "read_repository_file",
+      "reply",
+      "no_reply",
+      "propose_task",
+    ]);
+    const none = t.server("key-3", decisions);
+    expect(none.tools.map((tool) => tool.name)).not.toContain(
+      "list_repositories",
+    );
+    // Sessions given other repository read tools are not the same server.
+    expect(new Set([all.binding, some.binding, none.binding]).size).toBe(3);
+    expect(none.binding).toBe(
+      "conversation-tools-5:reply,no_reply,propose_task;",
+    );
+  });
+
+  test("every repository read tool says a proposal carries a summary and places, never the code or log read", () => {
+    for (const tool of REPOSITORY_TOOLS) {
+      expect(REPOSITORY_READ_TOOL_DESCRIPTIONS[tool]).toEndWith(
+        "A proposal carries a summary and places, never the code or log read.",
+      );
+    }
+  });
+
+  test("each repository read tool's schema names what the contract takes, and nothing more", () => {
+    const samples: Record<string, unknown> = {
+      repository: "billing",
+      path: "src/retry.ts",
+      from_line: 40,
+      number: 12,
+      pull_request_number: 12,
+      commit_sha: sha(),
+    };
+    // read_ci_status takes one of its two keys, the contract's union.
+    const ONE_OF: Partial<Record<string, string[]>> = {
+      read_ci_status: ["pull_request_number", "commit_sha"],
+    };
+    for (const [tool, schema] of Object.entries(
+      REPOSITORY_READ_INPUT_SCHEMAS,
+    ) as [string, Record<string, unknown>][]) {
+      const { properties, required, additionalProperties } = schema as {
+        properties: Record<string, unknown>;
+        required: string[];
+        additionalProperties: boolean;
+      };
+      expect(additionalProperties).toBe(false);
+      const all = Object.fromEntries(
+        Object.keys(properties).map((field) => [field, samples[field]]),
+      );
+      const choices = ONE_OF[tool];
+      for (const args of choices === undefined
+        ? [all]
+        : choices.map((kept) =>
+            Object.fromEntries(
+              Object.entries(all).filter(
+                ([field]) => !choices.includes(field) || field === kept,
+              ),
+            ),
+          )) {
+        // Every field it names is the contract's.
+        expect(
+          conversationRepositoryReadSchema.parse({ tool, args }).args,
+        ).toEqual(args as never);
+        // One required field short is not.
+        for (const field of required) {
+          const { [field]: _, ...short } = args;
+          expect(
+            conversationRepositoryReadSchema.safeParse({ tool, args: short })
+              .success,
+          ).toBe(false);
+        }
+        // Nor is a field it does not name.
+        expect(
+          conversationRepositoryReadSchema.safeParse({
+            tool,
+            args: { ...args, branch: "main" },
+          }).success,
+        ).toBe(false);
+      }
+    }
+    expect(
+      conversationRepositoryReadSchema.parse({
+        tool: "list_repositories",
+        args: {},
+      }),
+    ).toEqual({ tool: "list_repositories", args: {} });
+  });
+
+  test("read_ci_status with both its keys, or neither, is refused by the contract and never sent", async () => {
+    const { t, calls } = tools(() => ({ outcome: "read", text: "{}" }));
+    t.hold("key-1", turn);
+    for (const input of [
+      { repository: "billing", pull_request_number: 12, commit_sha: sha() },
+      { repository: "billing" },
+    ]) {
+      expect(
+        conversationRepositoryReadSchema.safeParse({
+          tool: "read_ci_status",
+          args: input,
+        }).success,
+      ).toBe(false);
+      const answer = await repositoryCallOf(t, "read_ci_status", input);
+      expect(answer.isError).toBe(true);
+      expect(answer.text).toStartWith("Not a valid read_ci_status call (");
+    }
+    expect(calls).toEqual([]);
+  });
+
+  test("a repository read with an argument not of its shape is not sent, and is told the field at fault, never its value", async () => {
+    const { t, calls } = tools(() => ({ outcome: "read", text: "{}" }));
+    t.hold("key-1", turn);
+    const climbing = "../../outside/the-repository";
+    const answer = await repositoryCallOf(t, "read_repository_file", {
+      repository: "billing",
+      path: climbing,
+    });
+    expect(answer).toEqual({
+      text: "Not a valid read_repository_file call (path); call it again with what it takes.",
+      isError: true,
+    });
+    expect(answer.text).not.toContain(climbing);
+    const extra = await repositoryCallOf(t, "read_pull_request", {
+      repository: "billing",
+      number: 0,
+    });
+    expect(extra).toEqual({
+      text: "Not a valid read_pull_request call (number); call it again with what it takes.",
+      isError: true,
+    });
+    expect(calls).toEqual([]);
+  });
+
+  test("a repository read is sent with its arguments for the held turn, and a refusal reads as go on with what this turn has", async () => {
+    let answer: Answer = { outcome: "read", text: '{"read":"file"}' };
+    const { t, calls } = tools(() => answer);
+    const args = { repository: "billing", path: "src/retry.ts", from_line: 40 };
+    expect(
+      (await repositoryCallOf(t, "read_repository_file", args)).isError,
+    ).toBe(true);
+    t.hold("key-1", turn);
+    expect(await repositoryCallOf(t, "read_repository_file", args)).toEqual({
+      text: '{"read":"file"}',
+      isError: false,
+    });
+    expect(await repositoryCallOf(t, "list_repositories")).toEqual({
+      text: '{"read":"file"}',
+      isError: false,
+    });
+    expect(calls).toEqual([
+      { turn, tool: "read_repository_file", args },
+      { turn, tool: "list_repositories", args: {} },
+    ]);
+    answer = { outcome: "refused", reason: "private_repository" };
+    expect(await repositoryCallOf(t, "read_repository_file", args)).toEqual({
+      text: "Refused (private_repository); go on with what else this turn has.",
+      isError: true,
+    });
+  });
+
+  test("a repository read answered with data grounds a proposal's plan; a refused one does not", async () => {
+    const proposal = {
+      body: "The nightly build broke twice this week.",
+      goal: "find why the nightly build fails",
+      done_when: "the cause is named in this thread",
+      reason: "the CI status shows the same failure twice",
+      plan: "Plan: fix the retry wait in src/retry.ts.",
+    };
+    for (const [answer, posted] of [
+      [{ outcome: "read", text: "{}" }, `${proposal.body}\n\n${proposal.plan}`],
+      [{ outcome: "refused", reason: "repository_not_allowed" }, proposal.body],
+    ] as const) {
+      const { t, decisions } = tools(() => answer);
+      t.hold("key-1", turn);
+      await repositoryCallOf(t, "read_ci_status", {
+        repository: "billing",
+        pull_request_number: 12,
+      });
+      await repositoryCallOf(t, "propose_task", proposal);
+      expect(decisions).toEqual([
+        expect.objectContaining({
+          decision: expect.objectContaining({ body: posted }),
+        }),
+      ]);
+    }
   });
 });

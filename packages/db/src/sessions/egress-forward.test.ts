@@ -22,6 +22,7 @@ import {
   egressDenials,
   receipts,
   sessions,
+  turns,
   workerCredentials,
   workspaces,
 } from "../schema.ts";
@@ -38,6 +39,7 @@ import {
   createPostgresEgressForwardBinding,
   createPostgresEgressForwardRead,
 } from "./egress-forward.ts";
+import { createPostgresEgressForwardMark } from "./forward-allowed-turn.ts";
 
 const OWNER = testCaller(crypto.randomUUID());
 const CATALOG: SessionCatalog = testSessionCatalog({
@@ -432,6 +434,7 @@ async function forwarding(capabilities?: WorkerCapabilities) {
   const service = createEgressForwardService({
     read: createPostgresEgressForwardRead(db),
     binding: createPostgresEgressForwardBinding(db),
+    mark: createPostgresEgressForwardMark(db),
     revoked: (move) => moves.push(move),
     credentialRoute: async () => false,
     credentialHosts: async () => [],
@@ -716,6 +719,34 @@ describe("the forward token its worker binds at the attempt's start", () => {
     expect(await answer(WORKER)).toBe("allow");
   });
 
+  test("the worker's bind writes when it held the token, once; a question's bind writes none", async () => {
+    const boundAt = async (attemptId: string) => {
+      const [row] = await db
+        .select({
+          at: sql<string | null>`${workerCredentials.startBoundAt}::text`,
+        })
+        .from(workerCredentials)
+        .where(
+          and(
+            eq(workerCredentials.attemptId, attemptId),
+            eq(workerCredentials.purpose, "egress_report"),
+          ),
+        );
+      return row?.at;
+    };
+    const binds = await forwarding(BINDS);
+    expect(await boundAt(binds.attemptId)).toBeNull();
+    expect(await binds.start(WORKER)).toEqual({ bound: true });
+    const at = await boundAt(binds.attemptId);
+    expect(at).not.toBeNull();
+    expect(await binds.start(WORKER)).toEqual({ bound: true });
+    expect(await boundAt(binds.attemptId)).toBe(at);
+
+    const legacy = await forwarding();
+    expect(await legacy.answer(WORKER)).toBe("allow");
+    expect(await boundAt(legacy.attemptId)).toBeNull();
+  });
+
   test("the worker's bind after a thief's revokes the token: one receipt, one audit line, no refused row", async () => {
     const {
       attemptId,
@@ -779,6 +810,103 @@ describe("the forward token its worker binds at the attempt's start", () => {
     });
     expect((await reportOf(legacy.credentials))?.binding).toBe(
       legacy.worker.sessionId,
+    );
+  });
+
+  test("whose attempt a token is: its ids, its running turn and its binding as stored", async () => {
+    const { worker, attemptId, workspaceId, agentId, tokenOf } = await asking();
+    const tokenHash = await tokenOf("egress_report");
+    const read = createPostgresEgressForwardRead(db);
+    // The session's first turn, run by this attempt.
+    const [turn] = await db
+      .update(turns)
+      .set({ attemptId, status: "running" })
+      .where(eq(turns.sessionId, worker.sessionId))
+      .returning({ sequence: turns.sequence });
+    if (!turn) throw new Error("the session has no turn");
+    const [stored] = await db
+      .select({ binding: workerCredentials.binding })
+      .from(workerCredentials)
+      .where(eq(workerCredentials.tokenHash, tokenHash));
+    const named = {
+      workspaceId,
+      sessionId: worker.sessionId,
+      attemptId,
+      turnSequence: turn.sequence,
+      agentId,
+      binding: stored?.binding ?? null,
+    };
+    expect(await read.identity({ tokenHash })).toEqual(named);
+    // Between turns the attempt is still named, its turn is not.
+    await db
+      .update(turns)
+      .set({ status: "completed" })
+      .where(eq(turns.sessionId, worker.sessionId));
+    expect(await read.identity({ tokenHash })).toEqual({
+      ...named,
+      turnSequence: null,
+    });
+    // Another purpose's token, an unknown one, a revoked one: no one.
+    expect(
+      await read.identity({ tokenHash: await tokenOf("provider") }),
+    ).toBeNull();
+    expect(
+      await read.identity({
+        tokenHash: crypto.getRandomValues(new Uint8Array(32)),
+      }),
+    ).toBeNull();
+    await db
+      .update(workerCredentials)
+      .set({ revokedAt: new Date() })
+      .where(eq(workerCredentials.tokenHash, tokenHash));
+    expect(await read.identity({ tokenHash })).toBeNull();
+  });
+
+  test("a token past its expiry names no one", async () => {
+    const { tokenOf } = await asking();
+    const tokenHash = await tokenOf("egress_report");
+    const read = createPostgresEgressForwardRead(db);
+    expect(await read.identity({ tokenHash })).not.toBeNull();
+    await db
+      .update(workerCredentials)
+      .set({ expiresAt: new Date(Date.now() - 1_000) })
+      .where(eq(workerCredentials.tokenHash, tokenHash));
+    expect(await read.identity({ tokenHash })).toBeNull();
+  });
+
+  test("a running turn of the session's other attempt is not the asking attempt's turn", async () => {
+    const { worker, attemptId, tokenOf } = await asking();
+    const tokenHash = await tokenOf("egress_report");
+    const read = createPostgresEgressForwardRead(db);
+    const [first] = await db
+      .select()
+      .from(attempts)
+      .where(eq(attempts.id, attemptId));
+    if (!first) throw new Error("the attempt is gone");
+    const otherAttemptId = `other-${crypto.randomUUID()}`;
+    await db.insert(attempts).values({ ...first, id: otherAttemptId });
+    const [turn] = await db
+      .update(turns)
+      .set({ attemptId: otherAttemptId, status: "running" })
+      .where(eq(turns.sessionId, worker.sessionId))
+      .returning({ sequence: turns.sequence });
+    if (!turn) throw new Error("the session has no turn");
+    // Only the other attempt runs a turn: this attempt has none.
+    expect((await read.identity({ tokenHash }))?.turnSequence).toBeNull();
+    // This attempt runs the earlier turn, the other one a later turn.
+    await db
+      .update(turns)
+      .set({ attemptId })
+      .where(eq(turns.sessionId, worker.sessionId));
+    await db.insert(turns).values({
+      sessionId: worker.sessionId,
+      sequence: turn.sequence + 1,
+      message: "the other attempt's turn",
+      status: "running",
+      attemptId: otherAttemptId,
+    });
+    expect((await read.identity({ tokenHash }))?.turnSequence).toBe(
+      turn.sequence,
     );
   });
 

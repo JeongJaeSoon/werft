@@ -25,6 +25,7 @@ import {
 } from "@werft-ai/contracts";
 import type {
   PrivateChannelPlace,
+  RequestPlace,
   SessionOrigin,
   SessionShareStore,
   SessionViewer,
@@ -43,7 +44,7 @@ import {
   scopeOf,
 } from "./action-rules.ts";
 import type { UsageDecision } from "./agent-usage-decision.ts";
-import { approves } from "./approvers.ts";
+import { approves, approvesEach } from "./approvers.ts";
 import type { ConversationAccess } from "./ports/conversation-access.ts";
 import type { DecisionLog } from "./ports/decision-log.ts";
 import { AuthorizationUndecidedError } from "./service-errors.ts";
@@ -69,6 +70,11 @@ export type RecordedActor = {
    * A write re-reads the agent's allow list.
    */
   slackBotUserId?: string;
+  /**
+   * The routine whose run this is, for `agentId`; no person and no bot. A
+   * write re-reads the routine.
+   */
+  routineId?: string;
 };
 
 /** The partition a store reads and writes under. */
@@ -164,8 +170,8 @@ export type IdentityReading =
       principal: AuthenticatedPrincipal;
       keyCreator?: { userId: string; role: WorkspaceRole };
       /**
-       * Set for an agent key, and for a Slack bot the agent allows: the one
-       * agent it reaches, with no person behind it.
+       * Set for an agent key, for a Slack bot the agent allows and for a
+       * routine's run: the one agent it reaches, with no person behind it.
        */
       keyAgentId?: string;
     }
@@ -361,6 +367,18 @@ export interface AuthorizationPolicy {
     pending: boolean;
     pendingConversationIds?: string[];
   }>;
+  /**
+   * For each open request asked at `places` (in the owner's sessions the
+   * cleanup did not hide), whether this subject may answer it: what
+   * session.approve with its pending_request_id decides, the subject read
+   * once for all of them. Records nothing. Null on Slack, whose ceilings are
+   * judged a session at a time.
+   */
+  answerableAmong?(
+    subject: AuthorizationSubject,
+    ownerScope: string,
+    places: readonly RequestPlace[],
+  ): Promise<boolean[] | null>;
 }
 
 export {
@@ -891,12 +909,23 @@ export function createAuthorizationPolicy(
     const { surface } = subject;
     if (surface.kind === "slack") {
       // Only an installation speaks for Slack, and it always says who the
-      // person is to Slack. Strangers go first: they are no one to link, and
-      // the guest setting is not theirs to pass.
+      // person is to Slack, save for a routine's run, which has no person to
+      // name. Strangers go first: they are no one to link, and the guest
+      // setting is not theirs to pass.
+      const routine = surface.routine_id !== undefined;
       if (
         subject.principal.kind !== "installation" ||
-        surface.slack_user_kind === undefined ||
+        (surface.slack_user_kind === undefined) !== routine ||
         surface.agent_id === undefined
+      ) {
+        return ["error", []];
+      }
+      // A routine's run names no one: no person, no linked account, no bot.
+      if (
+        routine &&
+        (subject.linked_account !== undefined ||
+          subject.actor_user_id !== undefined ||
+          surface.slack_bot_user_id !== undefined)
       ) {
         return ["error", []];
       }
@@ -924,9 +953,11 @@ export function createAuthorizationPolicy(
       principal: subject.principal,
     });
     if (reading.status !== "ok") return [reading.status, []];
-    // An allowed bot is let in as its agent and nothing else.
+    // An allowed bot, and a routine's run, is let in as its agent and nothing
+    // else.
     if (
-      surface.slack_bot_user_id !== undefined &&
+      (surface.slack_bot_user_id !== undefined ||
+        surface.routine_id !== undefined) &&
       reading.keyAgentId?.toLowerCase() !== surface.agent_id?.toLowerCase()
     ) {
       return ["unlinked", []];
@@ -1245,6 +1276,71 @@ export function createAuthorizationPolicy(
           throw new AuthorizationUndecidedError(error);
         }
         throw error;
+      }
+    },
+
+    async answerableAmong(subject, ownerScope, places) {
+      if (subject.surface.kind === "slack") return null;
+      const none = places.map(() => false);
+      // What decide refuses before it reaches the session, alike for each.
+      if (subject.principal === null || subject.agent !== undefined) {
+        return none;
+      }
+      try {
+        const reading = await identity.reread({
+          ...subject,
+          principal: subject.principal,
+        });
+        const scope = scopeOf("session.approve");
+        if (
+          reading.status !== "ok" ||
+          !claimedActorMatches(subject, reading) ||
+          ownerScope !== ownerScopeOf(reading.principal) ||
+          scope === undefined ||
+          !authorityScopes(reading).includes(scope)
+        ) {
+          return none;
+        }
+        const { principal } = reading;
+        // As mayApprove: an operator from before workspaces answers, within
+        // its key's agent if it has one; no other key ever does.
+        if (principal.workspace_id === null) {
+          const keyAgent = reading.keyAgentId?.toLowerCase();
+          return places.map(
+            (at) =>
+              keyAgent === undefined || at.agentId?.toLowerCase() === keyAgent,
+          );
+        }
+        if (principal.kind !== "user") return none;
+        return await approvesEach(
+          places,
+          {
+            userId: principal.id,
+            role: principal.role,
+            isAgentAdmin: (agentId) =>
+              agents.isAdmin(ownerScope, agentId, principal.id),
+          },
+          deps.channelMembers,
+          (error) => {
+            // One request's failure refuses that one, as its own decision
+            // would.
+            if (deps.storageUnavailable?.(error)) throw error;
+            deps.logger?.warn("Authorization could not decide; refusing", {
+              action: "session.approve",
+              error_name: errorName(error),
+            });
+            return false;
+          },
+        );
+      } catch (error) {
+        if (deps.storageUnavailable?.(error)) {
+          throw new AuthorizationUndecidedError(error);
+        }
+        deps.logger?.warn("Authorization could not decide; refusing", {
+          action: "session.approve",
+          error_name: errorName(error),
+        });
+        return none;
       }
     },
 

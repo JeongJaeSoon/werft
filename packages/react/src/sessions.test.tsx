@@ -556,21 +556,29 @@ describe("useSessionControl", () => {
       { action: "pause", body: { expected_revision: 3, reason: "lunch" } },
       { action: "resume", body: { expected_revision: 4 } },
       { action: "terminate", body: { expected_revision: 5 } },
+      // A restart names nothing: it takes no body.
+      { action: "restart" },
     ];
     for (const command of commands)
       await act(() => result.current.mutateAsync(command));
     expect(
       h.sent.map(({ method, path, body }) => [method, path, body]),
     ).toEqual(
-      commands.map(({ action, body }) => ["POST", `${BASE}/${action}`, body]),
+      commands.map((command) => [
+        "POST",
+        `${BASE}/${command.action}`,
+        "body" in command ? command.body : undefined,
+      ]),
     );
-    expect(new Set(h.sent.map((s) => s.idempotencyKey)).size).toBe(4);
-    expect(h.invalidated().slice(0, 5)).toEqual([
+    expect(new Set(h.sent.map((s) => s.idempotencyKey)).size).toBe(5);
+    // The queued turns a restart cancelled are read again too.
+    expect(h.invalidated().slice(0, 6)).toEqual([
       [h.keys.list, true],
       [h.keys.waiting, true],
       [h.keys.agentLists, false],
       [h.keys.detail, true],
       [h.keys.pending, false],
+      [h.keys.turns, false],
     ]);
   });
 });
@@ -837,6 +845,18 @@ describe("useSessionEvents", () => {
             bytes: "hard",
             inodes: "unknown",
             reason: "storage_declaration_and_capacity",
+          },
+        ],
+        [h.keys.detail],
+      ],
+      [
+        [
+          "system",
+          {
+            type: "system",
+            subtype: "agent_release_changed",
+            from: "sha256:earlier",
+            to: "sha256:active",
           },
         ],
         [h.keys.detail],

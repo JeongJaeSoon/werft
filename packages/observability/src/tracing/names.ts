@@ -16,6 +16,11 @@ export const SPAN_NAMES = {
 
 export const SPAN_ATTRIBUTES = {
   turnQueueWaitMs: "werft.turn.queue_wait_ms",
+  // The same words as a log record's `error.code`, `error.category` and
+  // `error.retryable`, so one search finds a failure in both.
+  errorCode: "werft.error.code",
+  errorCategory: "werft.error.category",
+  errorRetryable: "werft.error.retryable",
 } as const;
 
 // A database span is named by the database convention: the statement's

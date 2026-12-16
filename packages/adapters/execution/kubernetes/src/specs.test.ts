@@ -137,24 +137,27 @@ describe("worker Pod", () => {
     );
   });
 
-  test("the operator's idle lifetime reaches the worker, and none is set without one", () => {
-    const envOf = (idleTimeoutSeconds?: number) =>
-      (
-        podFor(
-          idleTimeoutSeconds === undefined
-            ? config
-            : { ...config, idleTimeoutSeconds },
-          intent,
-          "secret-name",
-          "fingerprint",
-          PROXY_ADDRESS,
-        ) as PodShape
-      ).spec.containers[0]?.env.find((e) => e.name === ENV.idleTimeout);
-    expect(envOf(600)).toEqual({
-      name: "WORKER_IDLE_TIMEOUT_SEC",
-      value: "600",
-    });
-    expect(envOf()).toBeUndefined();
+  test("the idle time its launch carries reaches the worker, none without one, and the stamp leaves it out", () => {
+    const podOf = (idleTimeoutSeconds?: number) =>
+      podFor(
+        config,
+        idleTimeoutSeconds === undefined
+          ? intent
+          : { ...intent, idleTimeoutSeconds },
+        "secret-name",
+        "fingerprint",
+        PROXY_ADDRESS,
+      ) as PodShape;
+    const idleOf = (shape: PodShape) =>
+      shape.spec.containers[0]?.env.filter((e) => e.name === ENV.idleTimeout);
+    expect(idleOf(podOf(600))).toEqual([
+      { name: "WORKER_IDLE_TIMEOUT_SEC", value: "600" },
+    ]);
+    expect(idleOf(podOf())).toEqual([]);
+    expect(podOf(600).metadata.annotations).toEqual(
+      podOf(900).metadata.annotations,
+    );
+    expect(podOf(600).metadata.labels).toEqual(podOf(900).metadata.labels);
   });
 
   test("asks no DNS server and finds the proxy in its hosts file", () => {
@@ -180,6 +183,25 @@ describe("worker Pod", () => {
   // stale at once.
   test("the isolation stamp of this config is pinned", () => {
     expect(isolationStampFor(config, PROXY_ADDRESS)).toBe("2:f8db087b6e473ab1");
+  });
+
+  test("names the RuntimeClass only when set, and a set one is another isolation stamp", () => {
+    expect("runtimeClassName" in pod.spec).toBe(false);
+    const sandboxed = { ...config, runtimeClassName: "gvisor" };
+    const placed = podFor(
+      sandboxed,
+      intent,
+      "secret-name",
+      "fingerprint",
+      PROXY_ADDRESS,
+    ) as PodShape & { spec: { runtimeClassName?: string } };
+    expect(placed.spec.runtimeClassName).toBe("gvisor");
+    expect(isolationStampFor(sandboxed, PROXY_ADDRESS)).not.toBe(
+      isolationStampFor(config, PROXY_ADDRESS),
+    );
+    expect(
+      isolationStampFor({ ...config, runtimeClassName: "kata" }, PROXY_ADDRESS),
+    ).not.toBe(isolationStampFor(sandboxed, PROXY_ADDRESS));
   });
 
   test("a Pod that checked out at the mount's root reads as another stamp", () => {
@@ -331,6 +353,38 @@ describe("worker Pod", () => {
       "werft.isolation-network": isolationNetworkOf(config, PROXY_ADDRESS),
       "werft.launch-spec": "f".repeat(64),
       "werft.operation-id": "op-1",
+      "cluster-autoscaler.kubernetes.io/safe-to-evict": "false",
+      "karpenter.sh/do-not-disrupt": "true",
+    });
+  });
+
+  test("keeps Cluster Autoscaler and Karpenter off its node and gathers with this installation's workers", () => {
+    expect(
+      pod.metadata.annotations[
+        "cluster-autoscaler.kubernetes.io/safe-to-evict"
+      ],
+    ).toBe("false");
+    expect(pod.metadata.annotations["karpenter.sh/do-not-disrupt"]).toBe(
+      "true",
+    );
+    expect(pod.spec.affinity).toEqual({
+      podAffinity: {
+        preferredDuringSchedulingIgnoredDuringExecution: [
+          {
+            podAffinityTerm: {
+              labelSelector: {
+                matchLabels: {
+                  "app.kubernetes.io/component": "worker",
+                  "app.kubernetes.io/part-of": "werft",
+                  "werft.installation": "prod",
+                },
+              },
+              topologyKey: "kubernetes.io/hostname",
+            },
+            weight: 100,
+          },
+        ],
+      },
     });
   });
 

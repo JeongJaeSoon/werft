@@ -1,43 +1,77 @@
 ---
-title: "SDK の動作の詳細"
-description: "@werft-ai/sdk がリトライ、エラー、イベントストリーム、turn の待機、close、push で守る契約"
+title: "TypeScript SDK リファレンス"
+description: "@werft-ai/sdk のクライアントオプション、メソッド一覧、エラークラス、リトライ、ストリーミング・待機・クローズ・push の契約をまとめます。"
 ---
 
-`@werft-ai/sdk` が HTTP API のルールをどのようにラップするかを説明します。使い方は [SDK のインストール](/getting-started/install) と [クライアントの設定とエラー](/getting-started/client) にあり、このページはその下にある細かい契約だけを扱います。HTTP API 自体のルール(scope、`Idempotency-Key`、エラーコード、イベントストリーム)の正本は [API ユースケースガイド](/reference/api-guide) です。以下は `packages/sdk` のコードで確認できることだけを書いています。
+このリファレンスでは、SDK 開発者が `@werft-ai/sdk` のクライアントオプション、メソッド、エラークラス、リトライ規則、ストリーミング・待機・クローズ・push の動作契約を確認できます。インストールと最初の実行は[SDK のインストールから最初のセッションまで](/getting-started/quickstart)、HTTP API 自体の規則は[API ユースケースガイド](/reference/api-guide)を参照してください。
 
-## クライアントと型
+## クライアントオプション [#client-options]
 
-- `apiKey` は `Authorization: Bearer <key>` としてのみ送ります。エラーメッセージ、`inspect`、JSON のどこにも出ません。
-- 型は OpenAPI から生成した型に名前を付けて取り込んでいます。レスポンス型の enum は開いた union なので、サーバーが新しい値(新しい状態、新しいエラーコード)を返しても型とコードは壊れません。リクエスト型は閉じています。
-- SDK はレスポンス本文を API の契約で検査しません。そのため、サーバーがレスポンスに新しいフィールドを加えても SDK は失敗しません。レスポンスを検査するのは `@werft-ai/client` の `validate` です。
-- `sessions.list` と `turns.list` は、`await` すると最初のページ、`for await` するとすべての項目を返します。`page.nextPage()` は最後のページで `null` です。
-- pause・resume・terminate・close の `expected_revision` は呼び出し側が渡します。SDK が代わりに読んで埋めることはなく、`REVISION_CONFLICT` でも自動では再送しません。
-- `limits.get`(`GET /v1/limits`)は、ログインした workspace admin だけが読めます。API キーで呼ぶと 403 です。
+```ts
+import { Werft } from "@werft-ai/sdk";
 
-## リトライと Idempotency-Key
+const werft = new Werft({
+  baseUrl: "https://werft.example.com",
+  apiKey: process.env.WERFT_API_KEY,
+  maxRetries: 3,
+  timeoutMs: 60_000,
+});
+```
 
-- リトライする場合: レスポンス本文の `retryable: true`、API エラー本文ではない 502・504(プロキシの応答)、レスポンスを読めなかった接続失敗と試行のタイムアウト。
-  - 接続失敗・タイムアウトと、API エラー本文ではない 502・504 は、GET と `Idempotency-Key` があるコマンドだけを再送します。key のない `openPullRequest`・`commentPullRequest` は、サーバーがすでに実行した可能性があるため再送しません。
-- リトライしない場合: すべての 409 と 500。それ以外の API エラーは、レスポンス本文の `retryable` が `true` のときだけ再送します。4xx でも本文が `retryable: true` ならリトライします(429 を含む)。
-- 待ち時間: `Retry-After` があればその値を使います。`maxRetryDelayMs`(既定 60 秒)を超えるときは待たずにすぐ失敗し、エラーの `retryAfterMs` にその値を載せます。なければ `min(0.5 秒·2^n, 8 秒, maxRetryDelayMs)` の範囲でランダムに待ちます。
-- `waitForTurn`・`waitForReceipt`・`waitForPushRequest` は、リトライできる読み取りの失敗を次の確認に回します。そのエラーに `Retry-After` があれば、次の確認はその時間が過ぎてからで、イベントが来ても早めません。
-- key が必要なコマンドは、呼び出しごとに key を 1 つ決め(渡した `idempotencyKey` があればそれ、なければ新しく作った値)、その呼び出しのすべてのリトライに同じ key を送ります。同じ key で同じリクエストを再送すると、サーバーはコマンドを 1 回だけ実行します。
-- `sessions.requests.answer` の既定の key は `answer:<request_id>` です。リクエスト 1 つに答えは 1 つだけです。
-- プロセスを再起動した後も続けてリトライするには、エラーの `idempotencyKey` を保存しておき、`{ idempotencyKey }` として渡します。
-
-## エラー
-
-エラークラスは失敗の仕方ごとに 1 つです。サーバーのエラーは `code` で見分けます。
-
-| クラス | いつ | 主なフィールド |
+| オプション | 既定値 | 意味 |
 | --- | --- | --- |
-| `APIError` | サーバーがエラーで答えた | `status`、`code`(サーバーの `error.code` そのまま)、`retryable`、`requestId`、`details`、`retryAfterMs` |
-| `ConnectionError` | レスポンスを読めなかった。コマンドが実行されたかは不明 | `code: "NETWORK_ERROR"` |
-| `TimeoutError` | 試行が `timeoutMs` を超えた | `code: "TIMEOUT"` |
-| `AbortedError` | 呼び出し側の `signal` が abort した | `name: "AbortError"`、`cause` は signal の reason |
-| `TurnBlockedError` | `waitForTurn` のみ。セッションが `paused`・`stopped`・`recovery_required`・`closed` のため、turn が自然には終わらない | `details.admission_state` |
+| `baseUrl` | `WERFT_BASE_URL` | サーバーアドレス（必須、既定ホストなし） |
+| `apiKey` | `WERFT_API_KEY` | `Authorization: Bearer` ヘッダーでのみ送信 |
+| `maxRetries` | `3` | 初回以降の再試行回数。`0` で再試行しない |
+| `maxRetryDelayMs` | `60000` | 単一待機の最大時間（ms） |
+| `timeoutMs` | `60000` | 試行ごとのタイムアウト（ms、ストリーム除く） |
+| `defaultHeaders` | なし | 共通ヘッダー（`Authorization`・`Idempotency-Key` 不可） |
+| `fetch` | グローバル `fetch` | プロキシ・テスト用の送信関数 |
+| `dangerouslyAllowBrowser` | `false` | ブラウザー（`window`）での生成を許可 |
+| `allowInsecureHttp` | `false` | loopback 以外の `http://` を許可 |
 
-すべて `WerftError` を継承し、`attempts` を持ちます。key のあるコマンドのエラーは、abort も含めて `idempotencyKey` を持ちます。ただし、key が決まる前にヘッダー検証が投げる `TypeError` には含まれません。
+`apiKey` はエラーメッセージ、`inspect`、JSON のいずれにも出力されません。型は OpenAPI から生成され、レスポンスの enum は開いた union なのでサーバーが新しい値を追加しても壊れません（リクエスト型は閉じています）。SDK はレスポンス本文のスキーマ検証を行わず、検証は `@werft-ai/client` の `validate` が担います。
+
+`sessions.list` と `turns.list` は `await` で最初のページ（最終ページの `page.nextPage()` は `null`）、`for await` で全項目を返します。`pause`・`resume`・`terminate`・`close` の `expected_revision` は呼び出し側が渡し、SDK が補完したり `REVISION_CONFLICT` を自動再送したりはしません。`limits.get`（`GET /v1/limits`）はサインイン済みワークスペース admin 専用で、API キーでは 403 になります。
+
+## 承認用のキーを分けて使う [#separate-approval-key]
+
+`withOptions` は現在の設定を引き継いだ 2 つ目のクライアントを作ります。
+
+```ts
+const approver = werft.withOptions({
+  apiKey: process.env.WERFT_APPROVER_API_KEY,
+});
+```
+
+権限リクエストと質問には Webコンソールまたは Slack でサインインした人だけが応答でき、個人・エージェント API キーは `403 FORBIDDEN` を受けます（[承認待ちと再開](/sessions/waiting-and-resume)）。エージェントキーは自分の `agent_release_id` でセッションを作り、`sessions:read`・`sessions:write`・`sessions:control` が必要です。PR はセッションを作った `sessions:write` キー、またはセッション共有範囲内の `sessions:read`・`sessions:approve` キーで開けます。手順と出力例は [push サンプル README](https://github.com/JeongJaeSoon/werft/blob/main/examples/sdk-push/README.md)にあります。
+
+## ラップしているメソッド一覧
+
+フィールド名は HTTP API と同じ snake_case です。エージェント・メンバー・キー管理など Web ログイン専用の API はラップしていません。
+
+| メソッド | 用途 | ガイド |
+| --- | --- | --- |
+| `sessions.create` · `get` · `list` · `usage` · `share` | セッションの作成・取得・一覧・使用量・共有 | [セッション開始](/sessions/start) |
+| `sessions.messages.send`, `sessions.turns.get` · `list` | メッセージ送信とターン取得 | [メッセージ送信](/messages/send) |
+| `sessions.events.stream` | SSE イベントストリーム購読 | [ストリーミングの受信](/messages/streaming) |
+| `sessions.requests.list` · `answer` | 権限リクエスト・質問の取得と応答 | [承認待ちと再開](/sessions/waiting-and-resume) |
+| `sessions.interrupt` · `pause` · `resume` · `terminate` · `close` | セッションの制御とクローズ | [状態とライフサイクル](/sessions/lifecycle)、[クローズ](/sessions/close) |
+| `sessions.recoveryDecisions.create` | 復旧判断の送信 | [状態とライフサイクル](/sessions/lifecycle) |
+| `sessions.pushRequests.create` · `list` · `get` · `openPullRequest` · `commentPullRequest` | push リクエストと PR 操作 | [push リクエストとレシート](/approvals/request) |
+| `receipts.get`, `auth.me`, `connections.list`, `limits.get`, `root.get` | レシート・認証・接続・上限・状態 | [push リクエストとレシート](/approvals/request) |
+
+## エラー [#errors]
+
+すべてのエラークラスは `WerftError` を継承し `attempts` を持ちます。`Idempotency-Key` を使うコマンドのエラーは abort を含めて `idempotencyKey` を持ちます（キー確定前のヘッダー検証 `TypeError` を除く）。サーバーエラーは `isApiError(error, code)` で判別します。
+
+| クラス | 発生条件 | 主なフィールド |
+| --- | --- | --- |
+| `APIError` | サーバーがエラー応答を返した | `status`, `code`, `retryable`, `requestId`, `details`, `retryAfterMs` |
+| `ConnectionError` | 応答を読めなかった接続失敗 | `code: "NETWORK_ERROR"` |
+| `TimeoutError` | 試行が `timeoutMs` を超過 | `code: "TIMEOUT"` |
+| `AbortedError` | 呼び出し側の `signal` が abort された | `name: "AbortError"`, `cause` |
+| `TurnBlockedError` | `waitForTurn` 中にセッションが進行不能 | `details.admission_state` |
 
 ```ts
 import { isApiError } from "@werft-ai/sdk";
@@ -46,11 +80,20 @@ try {
   await werft.sessions.pause(id, { expected_revision: revision });
 } catch (error) {
   if (isApiError(error, "REVISION_CONFLICT")) {
-    // 他の人がセッションを変えた。読み直して判断する。
+    console.log(`${error.status} ${error.code}`);
+  } else {
+    throw error;
   }
-  throw error;
 }
 ```
+
+## リトライと Idempotency-Key [#retries-and-idempotency-key]
+
+SDK が自動で再試行するのは読み取り（`GET`）と `Idempotency-Key` を持つコマンドだけで、既定の回数は初回のあと 3 回です。対象は応答本文に `retryable: true` があるエラー（サーバー混雑時の 503 `BACKEND_UNAVAILABLE` と 429 を含む）、API エラー本文を持たないプロキシの 502・503・504、応答を読めなかった接続失敗と試行タイムアウトです。キーのない `openPullRequest`・`commentPullRequest` はサーバーがすでに実行した可能性があるため、応答に関係なく一度だけ送ります。すべての 409、500、および `retryable: true` でない 4xx は再試行しません。再試行を止めるには、クライアントまたは呼び出しのオプションに `maxRetries: 0` を渡します。再試行がすべて失敗すると、最後の応答のエラーをそのまま投げます。
+
+`Retry-After` ヘッダーがあればその時間だけ待ち、`maxRetryDelayMs`（既定 60 秒）を超える場合は待たずに即失敗して `retryAfterMs` に値を入れます。ヘッダーがなければ `min(0.5 秒·2^n, 8 秒, maxRetryDelayMs)` の範囲でランダムに待機します。`waitForTurn`・`waitForReceipt`・`waitForPushRequest` は再試行可能な読み取り失敗を次回確認へ回し、`Retry-After` があればイベントが届いても早めません。
+
+`Idempotency-Key` が必要なコマンドは呼び出しごとにキーを 1 つ確定し（指定した `{ idempotencyKey }` または自動生成）、すべての再試行で同じキーを送ります。`sessions.requests.answer` の既定キーは `answer:<request_id>` です。プロセス再起動後も安全に再試行するには、エラーの `idempotencyKey` を保存して `{ idempotencyKey }` で渡します。
 
 ## イベントストリーム
 
@@ -59,18 +102,13 @@ const stream = werft.sessions.events.stream(sessionId, { lastEventId, signal });
 for await (const event of stream) {
   console.log(event.kind, event.turn_id, event.payload);
 }
-// stream.lastEventId を保存しておくと、別のプロセスでその直後から受け取れる。
 ```
 
-- 切れると `Last-Event-ID` で再接続し、そのイベントの直後から受け取ります。
-- turn やセッションが終わっても、自分では閉じません。`signal` か `stream.close()` で終わらせます。
-- 400・401・403・404・410 は繰り返しを止めて `APIError` を投げます。
-- 未読のイベントが 10,000 個を超えると、受け取っておいたイベントをすべて渡した後で、`code: "STREAM_OVERFLOW"` の `WerftError` を投げます。渡したイベントは途切れずに続くので、`stream.lastEventId` で開き直せば抜けるイベントはありません。
-- `lastEventId` なしで開くと、セッション全体を最初から受け取り直します。owner ごとに開けるストリームの数には上限があります(超えると 429)。
+ストリームは切断時に `Last-Event-ID` で再接続し、ターンやセッション終了後も自動では閉じないため `signal` か `stream.close()` で終了します。400・401・403・404・410 は反復を止めて `APIError` を投げます。未読イベントが 10,000 件を超えると保持分をすべて返したあと `code: "STREAM_OVERFLOW"` の `WerftError` を投げるため、`stream.lastEventId` で再開すれば欠落しません。`lastEventId` を省くと先頭から再送され、所有者ごとの同時ストリーム上限を超えると 429 になります。
 
-## turn の待機と権限リクエストへの応答
+## ターン待機と権限リクエスト応答
 
-`waitForTurn` は、turn が終わるまで REST で 2 秒ごとに確認します。同じループで、セッションの待機中のリクエストを handler に渡します。
+`waitForTurn` は 2 秒ごとに REST でターン状態を確認し、同じループ内で待機中のリクエストを `onRequest` ハンドラーへ渡します。
 
 ```ts
 import { type PendingRequestHandlers, waitForTurn } from "@werft-ai/sdk";
@@ -87,72 +125,39 @@ const turn = await waitForTurn(werft, sessionId, turnId, {
   signal: AbortSignal.timeout(30 * 60_000),
   onRequest: approvals,
   onAnswer: (outcome) => console.log(outcome.request_id, outcome.outcome),
-  events: { onEvent: (event) => console.log(event.kind) }, // 任意: イベントが来たらすぐ起きる
+  events: { onEvent: (event) => console.log(event.kind) },
 });
-console.log(turn.status); // "failed" もエラーではなく値
+console.log(turn.status);
 ```
 
-- 終わったという判断は、`GET …/turns/{turn_id}` の `status` が terminal(`completed`・`failed`・`interrupted`・`cancelled`・`outcome_unknown`)か、`ended_at` があるときです。`result` イベントは完了の判定ではありません。
-- handler はセキュリティの境界です。完全に一致する入力だけを許可し、残りは拒否します。拒否には型上 `reason` が必要です。
-- handler が `undefined` を返すか、その kind の handler がなければ、リクエストを開いたままにして、コンソールや Slack の人に任せます。
-- 答えの結果(`AnswerOutcome`): `accepted`(保存された。receipt が後で failed になることがある)、`left_open`、`too_late`(`REQUEST_EXPIRED`・`REQUEST_STALE`)、`conflict`(別の答えが先に保存された)。
-- 答えるには、キーに `sessions:approve` が必要です。なければ 403 で待機が失敗します。`sessions.requests.answer`、`answerPending`、`waitForTurn` の `onRequest` はクライアントのキーで答えます。workspace のキー(個人・エージェント)は `sessions:approve` があっても 403 `FORBIDDEN`(`reason_code: role`)になり、これらで答えられるのは workspace の外の呼び出し元(開発用サーバーの運用者キー)だけです。それ以外は handler なしで待ち、Web コンソールか Slack でログインした人が答えます。
-- 期限は `signal` だけです。質問を開いたまま待つと、人が答えるまで待ちます。
-- `events` を有効にすると、ストリームをもう 1 つ使います。ストリームが失敗しても polling で続けます。
+完了判定は `GET …/turns/{turn_id}` の `status` が終了状態（`completed`・`failed`・`interrupted`・`cancelled`・`outcome_unknown`）になるか `ended_at` が入った時点であり、`result` イベントは完了判定ではありません。`onRequest` ハンドラーはセキュリティ境界なので、厳密に一致する入力だけを許可し、それ以外は `reason` を付けて拒否します。`undefined` を返すか該当 kind のハンドラーを置かなければリクエストは開いたまま残り、Webコンソールや Slack の人が応答できます。
 
-1 回だけ処理するには、`answerPending(werft, sessionId, approvals)` を使います。
+回答結果（`AnswerOutcome`）は `accepted`、`left_open`、`too_late`（`REQUEST_EXPIRED`・`REQUEST_STALE`）、`conflict` の 4 種です。API 応答には `sessions:approve` が必要で、ワークスペース内の個人・エージェントキーはスコープがあっても `403 FORBIDDEN`（`reason_code: role`）になるため、開発用サーバーの運用者キー以外はハンドラーなしで待機します。期限は `signal` のみで、`events` を有効にすると追加ストリームで検知を早め、失敗時はポーリングで継続します。1 回だけ処理するには `answerPending(werft, sessionId, approvals)` を使います。
 
-## セッションを閉じる (close)
+## セッションのクローズと push
 
-作業を終えたセッションを終わらせます。terminate と違い、何も強制終了しません。動いていた turn が終わり、checkpoint がコミットされた後に、セッションが `closed` になります。scope は `sessions:control` です。
+`sessions.close` は実行中のターンを終えて checkpoint をコミットしたあとセッションを `closed` にします（`sessions:control`）。クローズ中（`isClosing(session)`）のメッセージや多くの制御は `409 SESSION_CLOSING` で拒否されますが、`terminate` だけは `close` を上書きします（close レシートは `CONTROL_SUPERSEDED` で失敗）。ドレインが 60 秒を超えると `CLOSE_BLOCKED` が付き（`closeBlocked(session)`）、待機中の入力はコミット時に取り消されます（`cancelled_turn_count`）。自身のターン内から自セッションを閉じるエージェントはレシートを待ちません。
 
 ```ts
-import { closeBlocked, closeResult, waitForReceipt } from "@werft-ai/sdk";
+import { closeResult, waitForPushRequest, waitForReceipt } from "@werft-ai/sdk";
 
 const { revision } = await werft.sessions.get(sessionId);
 const accepted = await werft.sessions.close(sessionId, {
   expected_revision: revision,
   reason: "script finished",
 });
-const receipt = await waitForReceipt(werft, accepted.receipt_id, {
-  signal: AbortSignal.timeout(10 * 60_000),
-});
+const receipt = await waitForReceipt(werft, accepted.receipt_id, { signal });
 console.log(receipt.status, closeResult(receipt));
-// { resulting_admission_state: "closed", checkpoint_revision: 3, cancelled_turn_count: 0 }
-```
 
-- 閉じている間、セッションは `closing` です(`isClosing(session)`)。このときに送ったメッセージとほとんどの制御は 409 `SESSION_CLOSING` になります。terminate は closing 中でも受け付けられて close に先行し、close の receipt は `CONTROL_SUPERSEDED` で失敗します。
-- drain が 60 秒を超えると、セッションの `attention` が `CLOSE_BLOCKED` になります(`closeBlocked(session)` がその reason を返します)。開いた質問や承認リクエストがあれば、答えるか turn を interrupt するまで close は待ちます。そのため `waitForReceipt` には `signal` で期限を与えます。
-- 待機中だった入力は、close がコミットされるときに取り消されます(`cancelled_turn_count`)。閉じた後のメッセージや制御は 409 `SESSION_CLOSED` です。
-- 自分の turn の中で自分のセッションを閉じるエージェントは、receipt を待ちません。drain がその turn の終了を待つからです。
-
-## push
-
-```ts
-import { waitForPushRequest } from "@werft-ai/sdk";
-
-// エージェントの push ポリシーが、作られた時点で承認する。
 const push = await werft.sessions.pushRequests.create(sessionId);
 const done = await waitForPushRequest(werft, sessionId, push.id, { signal });
-if (done.state === "pushed")
+if (done.state === "pushed") {
   await approver.sessions.pushRequests.openPullRequest(sessionId, push.id);
+}
 ```
 
-push を人が承認・拒否するメソッドはありません。エージェントの push ポリシーがそのリポジトリへの push を許可していなければ、`create` は 403 `FORBIDDEN`(`repository_not_allowed`)で失敗し、リクエストは作られません。
+push には人が承認・拒否するメソッドはありません。エージェントの push ポリシーが許可すれば作成時に即承認され、不許可の場合は `pushRequests.create` が `403 FORBIDDEN`（`repository_not_allowed`）で失敗してリクエストは作成されません。
 
-## バージョン
+## バージョンとサンプル
 
-- SDK のバージョン(`SDK_VERSION`)はパッケージ自身の semver です。公開されているバージョンは `npm view @werft-ai/sdk dist-tags` で見ます。
-- `API_SPEC_VERSION` は、型を生成した仕様の `info.version` です。実行時にサーバーのバージョンと照合はしません。
-- SSE の envelope は `schema_version` 1 だけを読みます(`SUPPORTED_SSE_SCHEMA_VERSIONS`)。
-
-## ほかの場所にあるもの
-
-| 内容 | 場所 |
-| --- | --- |
-| インストール、サーバーのアドレスと API キーでクライアントを作る | [SDK のインストール](/getting-started/install) |
-| 最初のスクリプト: セッションを作る、権限リクエストに答える、閉じる | [最初のセッションを作る](/getting-started/quickstart)、[権限リクエストとクローズ](/getting-started/first-session) |
-| クライアントのオプション、承認用のキー、ラップする API、リポジトリのサンプル | [クライアントの設定とエラー](/getting-started/client) |
-| イベントストリームの受信 | [ストリーミングの受信](/messages/streaming) |
-| セッション・メッセージ・承認のメソッド | [セッション](/sessions/start)、[メッセージ](/messages/send)、[push](/approvals/request) |
-| ユースケース別のサンプル | [SDK サンプル](/reference/examples) |
+パッケージ版は `SDK_VERSION`、型生成元の OpenAPI 版は `API_SPEC_VERSION`（実行時にサーバーとは照合しません）、対応 SSE スキーマは `SUPPORTED_SSE_SCHEMA_VERSIONS`（`schema_version` 1）です。公開バージョンは `npm view @werft-ai/sdk dist-tags` で確認でき、用途別の実行サンプルは[SDK サンプル](/reference/examples)にあります。

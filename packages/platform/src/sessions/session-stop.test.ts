@@ -4,8 +4,10 @@ import { testCaller } from "@werft-ai/testkit/callers";
 import {
   type AuthorizationPolicy,
   AuthorizationUndecidedError,
+  type Caller,
   SessionServiceError,
 } from "../access-control/index.ts";
+import { createAuthorizationPolicy } from "../access-control/policy.ts";
 import type {
   StopQueuedInput,
   StopQueuedResult,
@@ -27,11 +29,27 @@ function policy(
   } as unknown as AuthorizationPolicy;
 }
 
+// Allows everything and keeps which action it was asked about, for a test that
+// a refusing policy cannot tell: it refuses whatever is asked.
+function recording(): { policy: AuthorizationPolicy; asked: string[] } {
+  const asked: string[] = [];
+  return {
+    asked,
+    policy: {
+      authorize: async (request: { action: string }) => {
+        asked.push(request.action);
+        return { outcome: "allow", reason_code: "ok", effective_scopes: [] };
+      },
+    } as unknown as AuthorizationPolicy,
+  };
+}
+
 // Called the way any input path calls it: no Slack event, no thread.
 function stopWith(
   queued: StopQueuedResult,
   options: {
     authorization?: AuthorizationPolicy;
+    caller?: Caller;
     interrupt?: () => Promise<void>;
   } = {},
 ) {
@@ -59,10 +77,11 @@ function stopWith(
       },
     },
   });
-  const result = stop.stop(testCaller("owner-a"), SESSION, {
-    idempotencyKey: "stop-1",
-  });
-  return { result, calls, cancels, interrupts };
+  const caller = options.caller ?? testCaller("owner-a");
+  const result = stop.stop(caller, SESSION, { idempotencyKey: "stop-1" });
+  const restarted = () =>
+    stop.restart(caller, SESSION, { idempotencyKey: "stop-1" });
+  return { result, restarted, calls, cancels, interrupts };
 }
 
 describe("createSessionStop", () => {
@@ -153,6 +172,28 @@ describe("createSessionStop", () => {
     expect(run.calls).toEqual([]);
   });
 
+  test("asks whether the caller may control the session, not whether they may read it", async () => {
+    const { policy: authorization, asked } = recording();
+    const run = stopWith(
+      { outcome: "cancelled", cancelled: 1, runningTurnId: "3", closed: false },
+      { authorization },
+    );
+    await run.result;
+    expect(asked).toEqual(["session.control"]);
+  });
+
+  test("a viewer who holds sessions:read alone stops nothing", async () => {
+    const run = stopWith(
+      { outcome: "cancelled", cancelled: 1, runningTurnId: "3", closed: false },
+      {
+        authorization: createAuthorizationPolicy(),
+        caller: testCaller("viewer-a", ["sessions:read"]),
+      },
+    );
+    expect(await run.result).toEqual({ outcome: "not_permitted" });
+    expect(run.calls).toEqual([]);
+  });
+
   test("a caller who may not even see the session stops nothing, and is not asked again", async () => {
     const run = stopWith(
       { outcome: "cancelled", cancelled: 1, runningTurnId: "3", closed: false },
@@ -183,6 +224,115 @@ describe("createSessionStop", () => {
     const run = stopWith({ outcome: "closed" });
     expect(await run.result).toEqual({ outcome: "closed" });
     expect(run.calls).toEqual(["cancel"]);
+  });
+});
+
+describe("restart", () => {
+  test("stops the work as a stop does, asking the store to mark the session in the same cancel", async () => {
+    const run = stopWith({
+      outcome: "cancelled",
+      cancelled: 2,
+      runningTurnId: "3",
+      closed: false,
+    });
+    await run.result;
+    run.calls.length = 0;
+    run.cancels.length = 0;
+
+    expect(await run.restarted()).toEqual({
+      outcome: "restarted",
+      interrupted: true,
+      cancelled: 2,
+      closed: false,
+    });
+    expect(run.calls).toEqual(["cancel", "interrupt"]);
+    expect(run.cancels).toMatchObject([
+      { sessionId: SESSION, idempotencyKey: "stop-1", restart: true },
+    ]);
+  });
+
+  test("a stop asks for no restart", async () => {
+    const run = stopWith({
+      outcome: "cancelled",
+      cancelled: 1,
+      runningTurnId: null,
+      closed: false,
+    });
+    await run.result;
+    expect(run.cancels.map((cancel) => "restart" in cancel)).toEqual([false]);
+  });
+
+  test("is a restart with nothing running too: the next claim still starts a new context", async () => {
+    const run = stopWith({
+      outcome: "cancelled",
+      cancelled: 0,
+      runningTurnId: null,
+      closed: false,
+    });
+    expect(await run.restarted()).toEqual({
+      outcome: "restarted",
+      interrupted: false,
+      cancelled: 0,
+      closed: false,
+    });
+  });
+
+  test("a caller who may not control the session restarts nothing", async () => {
+    const run = stopWith(
+      { outcome: "cancelled", cancelled: 1, runningTurnId: "3", closed: false },
+      { authorization: policy("deny") },
+    );
+    await run.result;
+    expect(await run.restarted()).toEqual({ outcome: "not_permitted" });
+    expect(run.calls).toEqual([]);
+  });
+
+  test("asks whether the caller may control the session, not whether they may read it", async () => {
+    const { policy: authorization, asked } = recording();
+    const run = stopWith(
+      { outcome: "cancelled", cancelled: 1, runningTurnId: "3", closed: false },
+      { authorization },
+    );
+    await run.result;
+    asked.length = 0;
+    await run.restarted();
+    expect(asked).toEqual(["session.control"]);
+  });
+
+  test("a viewer who holds sessions:read alone restarts nothing, and nothing is cancelled", async () => {
+    const run = stopWith(
+      { outcome: "cancelled", cancelled: 1, runningTurnId: "3", closed: false },
+      {
+        authorization: createAuthorizationPolicy(),
+        caller: testCaller("viewer-a", ["sessions:read"]),
+      },
+    );
+    expect(await run.restarted()).toEqual({ outcome: "not_permitted" });
+    expect(run.calls).toEqual([]);
+    expect(run.cancels).toEqual([]);
+    expect(run.interrupts).toEqual([]);
+  });
+
+  test("a closed session, and one an operator decides on, are left as they are", async () => {
+    expect(await stopWith({ outcome: "closed" }).restarted()).toEqual({
+      outcome: "closed",
+    });
+    const held = stopWith({ outcome: "recovery_required" });
+    expect(await held.restarted()).toEqual({ outcome: "recovery_required" });
+    expect(held.calls).not.toContain("interrupt");
+  });
+
+  test("under a key the other of a stop and a restart used is IDEMPOTENCY_CONFLICT, with nothing interrupted", async () => {
+    const run = stopWith({ outcome: "conflict" });
+    for (const asked of [run.result, run.restarted()]) {
+      const error = await asked.then(
+        () => null,
+        (thrown: unknown) => thrown,
+      );
+      expect(error).toBeInstanceOf(SessionServiceError);
+      expect((error as SessionServiceError).code).toBe("IDEMPOTENCY_CONFLICT");
+    }
+    expect(run.calls).toEqual(["cancel", "cancel"]);
   });
 });
 

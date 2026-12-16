@@ -153,6 +153,24 @@ export const installationLimitsResponseSchema = z
             updated_at: timestampSchema.nullable(),
           })
           .strict(),
+        // Every owner's sessions not cleaned up, by the status their lists
+        // show. The live three are counted to the end. Each of the rest is
+        // counted at this read while it is at most 1,000, and past that is
+        // the count the scheduler took in its last minute; null while that
+        // count is still at most 1,000 or not taken: more than 1,000. Absent
+        // from an older server.
+        sessions: z
+          .object({
+            queued: countSchema,
+            running: countSchema,
+            needs_input: countSchema,
+            idle: countSchema.nullable(),
+            failed: countSchema.nullable(),
+            stopped: countSchema.nullable(),
+            total: countSchema.nullable(),
+          })
+          .strict()
+          .optional(),
       })
       .strict(),
   })

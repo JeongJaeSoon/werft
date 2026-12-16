@@ -1,22 +1,24 @@
 ---
-title: "Close"
-description: Close a finished session, terminate an execution that must stop, and recover a turn with an unknown outcome
+title: "Closing a session and recovery decisions"
+description: Close finished sessions cleanly, terminate runaway runs, and resolve recovery_required sessions.
 ---
 
-There are three ways to end a session. Close a session whose work is done. Terminate if you must stop it right now. If terminate leaves a turn with an unknown outcome, make a recovery decision. Continue using the session created in [Start](/sessions/start) (`sessionId` in the SDK, `SID` in the HTTP API).
+This page shows SDK and HTTP API developers how to close finished sessions with `close`, stop runaway executions with `terminate`, and submit recovery decisions for `outcome_unknown` turns.
 
-| | close | terminate | recovery decision `close` |
+Examples reuse the session (`sessionId` / `SID`) from [Start a session](/sessions/start). The three ways to end a session differ as follows:
+
+| Aspect | `close` | `terminate` | Recovery `close` |
 | --- | --- | --- | --- |
 | SDK | `sessions.close` | `sessions.terminate` | `sessions.recoveryDecisions.create` |
 | HTTP API | `POST …/close` | `POST …/terminate` | `POST …/recovery-decisions` |
-| scope | `sessions:control` | `sessions:control` | `sessions:recover` |
-| Turn in progress | Runs to the end and saves a checkpoint | Kills the execution. The turn may become `outcome_unknown` | Targets a session that has already stopped |
-| Queued input | Cancelled when closed | Cancelled immediately | Cancelled immediately |
-| Result | `closed` (cannot be undone) | `stopped` (can resume) | `closed` (cannot be undone) |
+| Scope | `sessions:control` | `sessions:control` | `sessions:recover` |
+| Running turn | Finishes and commits checkpoint | Killed immediately (`outcome_unknown` possible) | Session already stopped |
+| Queued input | Cancelled on close | Cancelled immediately | Cancelled immediately |
+| Result state | `closed` (permanent) | `stopped` (resumable) | `closed` (permanent) |
 
 ## close
 
-Close waits for the running turn to finish. Turns that have not started are cancelled (`cancelled_turn_count`). The example below closes after the first turn has finished.
+`close` waits for the active turn to finish and commit a checkpoint, cancels queued turns (`cancelled_turn_count`), and moves the session to `closed`.
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -34,15 +36,7 @@ const receipt = await waitForReceipt(werft, accepted.receipt_id);
 console.log(receipt.operation, receipt.status, closeResult(receipt));
 ```
 
-```text
-close succeeded {
-  checkpoint_revision: 0,
-  cancelled_turn_count: 0,
-  resulting_admission_state: 'closed'
-}
-```
-
-`closeResult` extracts the close receipt's `result` as a type. Use `closeBlocked(session)` to see whether an open request is blocking it.
+In the SDK, read the typed result with `closeResult(receipt)` and check blocking with `closeBlocked(session)`.
 
 </Tab>
 <Tab>
@@ -64,28 +58,20 @@ done
 curl -sS "$API/v1/receipts/$RID" -H "Authorization: Bearer $KEY" | jq '{operation, status, result}'
 ```
 
-```text
-{
-  "operation": "close",
-  "status": "succeeded",
-  "result": {
-    "checkpoint_revision": 0,
-    "cancelled_turn_count": 0,
-    "resulting_admission_state": "closed"
-  }
-}
-```
-
 Reference: [`POST /v1/sessions/{id}/close`](/reference/http-api/session-control/closeSession)
 
 </Tab>
 </Tabs>
 
-While closing, the session is `closing`. An open permission request or question blocks close. Answer it or interrupt to unblock. After 60 seconds, `attention` becomes `CLOSE_BLOCKED`. After the session is closed, messages and pause, resume, close, and terminate get 409 `SESSION_CLOSED`. An interrupt that points at an already finished turn is still a successful no-op (`no_op: true`) after the session is closed.
+While draining, `admission_state` is `closing`. Open permission requests or questions hold the close (answer or `interrupt` to unblock; draining over 60 seconds sets `attention: CLOSE_BLOCKED`). Once `closed`, messages and `pause`/`resume`/`close`/`terminate` return `409 SESSION_CLOSED`, while `interrupt` on a finished turn returns `no_op: true`. To list and download `out/` artifacts, see [API guide section 11](/reference/api-guide#11-list-and-download-session-outputs).
 
 ## terminate
 
-Terminate takes the execution down immediately. It does not undo what a tool has already done outside. Terminating an idle session makes it `stopped` immediately, and you can resume it as is. If a turn was running, that turn becomes `outcome_unknown` and the session waits for a recovery decision. The session's `status` is then `stopped`, not `failed`, and its `admission_state` is `recovery_required`. When an execution goes away with no request to stop it (the worker died, the lease expired), its running turn ends `failed` (`worker_gone`) and the session neither stops nor closes: it stays `idle`. A session whose turn became `outcome_unknown` because its execution went away with an interrupt still unsettled, or while a close was draining, is `failed`. Terminating a session that is already waiting for a recovery decision (`recovery_required`) makes it `closed` at once, as the recovery decision `close` does, and that cannot be undone. A turn whose result is unknown stays `outcome_unknown`.
+`terminate` kills execution immediately without reverting external effects (`external_effects_reverted: false`).
+
+- An idle session becomes `stopped` and remains resumable.
+- If a turn was running, that turn becomes `outcome_unknown` and the session enters `status: stopped`, `admission_state: recovery_required` (unexpected worker loss without a stop request instead ends the turn as `failed`/`worker_gone` and leaves the session `idle`; worker loss during unresolved `interrupt` or `close` drain sets `status: failed`).
+- Calling `terminate` on a `recovery_required` session permanently closes it (`closed`) like recovery `close`, leaving the turn `outcome_unknown`.
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -111,11 +97,6 @@ while ((await werft.sessions.get(id)).admission_state !== "recovery_required") {
   await new Promise((resolve) => setTimeout(resolve, 2000));
 }
 console.log((await werft.sessions.turns.get(id, runaway.turn_id)).status);
-```
-
-```text
-accepted false
-outcome_unknown
 ```
 
 </Tab>
@@ -145,16 +126,6 @@ done
 curl -sS "$API/v1/sessions/$TID/turns/1" -H "Authorization: Bearer $KEY" | jq '{status}'
 ```
 
-```text
-{
-  "receipt_status": "accepted",
-  "external_effects_reverted": false
-}
-{
-  "status": "outcome_unknown"
-}
-```
-
 Reference: [`POST /v1/sessions/{id}/terminate`](/reference/http-api/session-control/terminateSession)
 
 </Tab>
@@ -162,17 +133,15 @@ Reference: [`POST /v1/sessions/{id}/terminate`](/reference/http-api/session-cont
 
 ## Recovery decision
 
-`outcome_unknown` is neither success nor failure. A person who has checked what the turn did outside decides.
+`outcome_unknown` is neither success nor failure. After checking external effects, submit one of five decisions with `sessions:recover`.
 
-| Decision | What it does |
+| Decision | Effect |
 | --- | --- |
-| `abandon` | Leaves the turn as `cancelled` and lets the session continue from the last checkpoint |
-| `confirm_completed` | When the checkpoint covers that turn, accepts it as finished. Needs `evidence_ref` |
-| `start_fresh` | Discards the earlier conversation and runs the queued input in a new Claude Code session |
-| `retry_restore` | After fixing the cause of the checkpoint restore failure, restores from the same checkpoint again |
-| `close` | Ends the session. This cannot be undone |
-
-A task session opened from Slack keeps its task closing rules while it waits for a recovery decision. If 14 days pass after the last activity with no decision (a turn of unknown outcome counts from its recorded end; when the worker went away without recording one, that is when its execution was seen gone), or a pull request of the task is merged, or closed with none left open, under the task's pull request rules (only pull requests that settled after it became a task count), Werft records `abandon` as the system (a `recovery_decision` event on the stream, actor `{kind: system}`) and closes the session as `closed`. A turn of unknown outcome stays `outcome_unknown`. A task that reached its limits still gets the 14 days, not 7. A session whose execution is not yet seen gone is not closed. Werft never chooses to continue the work and deletes nothing beyond what any close tidies up. The workspace, if it still exists at the close, is kept for 14 days from the close (`workspace_retained_until` on the session detail, "Workspace kept until …" in the web console) and reclaimed after that; in the meantime an operator can copy files out of it. The session does not reopen. A decision a person makes before then is followed, and an `abandon` a person chooses starts the 14 days again. After a decision, the closing rules of the state it leads to apply.
+| `abandon` | Marks the turn `cancelled` and allows resuming from the last checkpoint |
+| `confirm_completed` | Marks the turn done when the checkpoint covers it (`evidence_ref` required) |
+| `start_fresh` | Drops prior conversation and runs queued input in a new Claude Code session |
+| `retry_restore` | Retries restoring the same checkpoint after fixing the cause |
+| `close` | Closes the session permanently |
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -187,16 +156,6 @@ const decided = await werft.sessions.recoveryDecisions.create(id, {
 const decision = await waitForReceipt(werft, decided.receipt_id);
 console.log(decision.operation, decision.result);
 ```
-
-```text
-recovery_decision {
-  resumable: false,
-  checkpoint_revision: null,
-  resulting_admission_state: 'closed'
-}
-```
-
-The key needs `sessions:recover`.
 
 </Tab>
 <Tab>
@@ -215,34 +174,23 @@ done
 curl -sS "$API/v1/receipts/$RID" -H "Authorization: Bearer $KEY" | jq '{operation, result}'
 ```
 
-```text
-{
-  "operation": "recovery_decision",
-  "result": {
-    "resumable": false,
-    "checkpoint_revision": null,
-    "resulting_admission_state": "closed"
-  }
-}
-```
-
 Reference: [`POST /v1/sessions/{id}/recovery-decisions`](/reference/http-api/recovery/decideSessionRecovery)
 
 </Tab>
 </Tabs>
 
-For `abandon` and `confirm_completed`, also send the target turn as `target_turn_id`. Other decisions do not accept it (400). If the `abandon` receipt's `result.resumable` is `true`, continue with resume.
+`abandon` and `confirm_completed` require `target_turn_id`; other decisions reject it (`400`). If an `abandon` receipt returns `result.resumable: true`, call `resume`.
+
+For a Slack task session in `recovery_required` whose execution stop is confirmed, if 14 days pass without activity or decision (always 14 days, not 7, even when task thresholds were reached; a human `abandon` resets the 14-day clock) or a post-task PR merges or closes with no open PR left, Werft records a system `abandon` (`recovery_decision` event, actor `{kind: system}`) and closes the session (`closed`), leaving the turn `outcome_unknown`. Any remaining workspace is kept for 14 days (`workspace_retained_until`, console **Workspace kept until …**) before reclamation.
 
 <a id="오래-쉬는-작업" />
 
-## Tasks left idle
+## Dormant tasks
 
-A task session (a task opened from Slack, or a session handed to a task from a DM) is not closed after 14 days without activity (7 days once it reached its limits): its workspace is set aside instead. The task stays open and keeps its thread. When a checkpoint covers its last turn, the scheduler reclaims the workspace volume. Its next input brings the workspace back from that checkpoint within seconds, and the same session goes on with the work. `task.dormant_since` on the session detail shows when it was set aside. "Closing rules" on the session screen of the web console shows when that comes and the rules.
-
-A resume does not count as activity. A paused task that is resumed with no input has its workspace set aside again once its worker goes idle and exits. Its next input brings it back within seconds. A task waiting on a recovery decision (`recovery_required`) is not set aside; it is closed under the rules above.
+Task sessions (started in Slack or promoted from DM) with a checkpoint covering the last turn have their workspace volume set aside without closing after 14 days without activity (7 days if task thresholds were reached; see `task.dormant_since` and console **Closing rules**). The session and thread stay open, and the next input brings the workspace back within seconds. Calling `resume` without sending input does not count as activity, so the workspace is set aside again once idle; `recovery_required` tasks follow the recovery close rules above instead.
 
 ## Next steps
 
-- [receipt](/approvals/receipt): read the result of a control command
-- [Sessions without a repository](/sessions/without-repository)
-- [`close-drain.ts` sample](https://github.com/JeongJaeSoon/werft/blob/main/examples/sdk-close/src/close-drain.ts): an SDK script that runs a close blocked by an open question and `CLOSE_BLOCKED`, the close committing after the question is answered, and the cancellation of the queued turn in one go
+- [Receipts](/approvals/request#receipts): track control command results
+- [Start a session](/sessions/start): open a session with or without a repository
+- [`close-drain.ts` sample](https://github.com/JeongJaeSoon/werft/blob/main/examples/sdk-close/src/close-drain.ts): end-to-end SDK walkthrough from `CLOSE_BLOCKED` through close commit

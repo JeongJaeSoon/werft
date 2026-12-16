@@ -2,8 +2,10 @@ import type {
   RoutineSchedule,
   RoutineSkipReason,
   RoutineTimeZone,
+  TurnStatus,
 } from "@werft-ai/contracts";
 import { AppError } from "@werft-ai/runtime-core";
+import type { Principal } from "../../access-control/index.ts";
 import type { RoutineTick } from "../routine-tick.ts";
 
 // Times are epoch ms, read on the database's clock.
@@ -12,7 +14,10 @@ import type { RoutineTick } from "../routine-tick.ts";
 export type RoutineState = "on" | "paused" | "deleted";
 /** A person stopped it, or it stopped itself after runs missed in a row. */
 export type RoutinePausedReason = "person" | "misses";
-/** `skipped` is recorded ended; only `open` moves, to `ended` or `failed`. */
+/**
+ * `skipped` is recorded ended; only `open` moves, to `ended`, `failed`, or
+ * `skipped` when the server was down past its time.
+ */
 export type RoutineRunState = "open" | "ended" | "skipped" | "failed";
 
 export type RoutineRecord = {
@@ -62,7 +67,10 @@ export type RoutineRunRecord = {
   routineId: string;
   scheduledAt: number;
   state: RoutineRunState;
-  /** Set exactly when `skipped`. */
+  /**
+   * Why the time did not run through: set on every `skipped` run and on a
+   * `failed` one, but for a run failed before reasons were kept.
+   */
   reason: RoutineSkipReason | null;
   /** Scheduled times a `server_down` record covers; 0 on every other row. */
   missedCount: number;
@@ -74,7 +82,46 @@ export type RoutineRunRecord = {
   turnSequence: number | null;
   /** The session's provider tokens when the run opened. */
   sessionTokensAtStart: number | null;
+  /**
+   * The session's provider tokens when the run ended; null while it is open,
+   * and on a run that ended with no session or before this was kept.
+   */
+  sessionTokensAtEnd: number | null;
   endedAt: number | null;
+};
+
+/** A run as the console reads it. */
+export type RoutineRunRead = RoutineRunRecord & {
+  /** Its session's provider tokens now; read only while the run is open. */
+  sessionTokensNow: number | null;
+};
+
+export type RoutineRunPage = {
+  /** Newest scheduled time first. */
+  runs: RoutineRunRead[];
+  nextCursor: string | null;
+};
+
+/** Who changed a routine, for the receipt the change writes with it. */
+export type RoutineAudit = { principal: Principal; receiptId: string };
+
+export type RoutineCreateAudit = RoutineAudit & {
+  idempotencyKey: string;
+  payloadHash: string;
+};
+
+export type RoutineCreateResult =
+  | {
+      outcome: "created" | "replayed";
+      routine: RoutineRecord;
+      receiptId: string;
+    }
+  | { outcome: "conflict" };
+
+/** `receiptId` is null when the routine was already where it was asked to go. */
+export type RoutineMoveResult = {
+  routine: RoutineRecord;
+  receiptId: string | null;
 };
 
 export type ClaimedRoutine = {
@@ -103,6 +150,32 @@ export type RoutineRunSession = {
   noticeTs: string | null;
 };
 
+/** A session a run adds its turn to, as the run finds it. */
+export type RoutineJoinedSession = {
+  /** The status of its last turn; null with no turn. */
+  lastTurn: TurnStatus | null;
+  /** A turn of it waits on a person, the last or one before queued ones. */
+  awaitsInput: boolean;
+  /** What it has spent so far. */
+  providerTokens: number;
+};
+
+/** A run still `open`, with what ends it. */
+export type OpenRoutineRun = {
+  routine: RoutineRecord;
+  /** The name of the person who made the routine; null once unknown. */
+  createdByName: string | null;
+  run: RoutineRunRecord;
+  /**
+   * The statuses of the turns the run's routine asked for in the run's
+   * session, from the run's own turn on, oldest first; empty with no session.
+   */
+  turns: TurnStatus[];
+};
+
+/** Scheduled times of one reason that did not run. */
+export type RoutineSkipCount = { reason: RoutineSkipReason; count: number };
+
 /** A move the state table does not allow, such as anything out of `deleted`. */
 export class RoutineTransitionRefusedError extends AppError {
   constructor(
@@ -119,14 +192,33 @@ export interface RoutineStore {
   create(input: RoutineCreateInput): Promise<RoutineRecord>;
   find(workspaceId: string, routineId: string): Promise<RoutineRecord | null>;
   /**
+   * The `on` routines made in a channel whose next run time has come,
+   * earliest first, `limit` at most. Nothing is held: `claim` reads each
+   * again.
+   */
+  due(limit: number): Promise<RoutineRecord[]>;
+  /**
    * Holds one `on` routine whose next run time has come, skipping any another
    * pass holds, and in the same transaction records what `decide` says: at
    * most one run per scheduled time, the next run time, the misses in a row.
-   * Null when none is due.
+   * With `only`, that routine or none. Null when none is due.
    */
   claim(
     decide: (claimed: ClaimedRoutine) => RoutineClaimDecision,
+    only?: { routineId: string },
   ): Promise<RoutineClaim | null>;
+  /**
+   * The runs still `open`, earliest scheduled time first, `limit` at most;
+   * with `after`, those past that run in the same order.
+   */
+  openRuns(limit: number, after?: RoutineRunRecord): Promise<OpenRoutineRun[]>;
+  /**
+   * What did not run between the routine's last run that opened and this
+   * one, by reason; a `server_down` record counts every time it covers.
+   */
+  skipsBefore(run: RoutineRunRecord): Promise<RoutineSkipCount[]>;
+  /** The session a run would join; null when there is none. */
+  joinedSession(sessionId: string): Promise<RoutineJoinedSession | null>;
   /** `on` to `paused`. */
   pause(routineId: string, reason: RoutinePausedReason): Promise<RoutineRecord>;
   /** `paused` to `on` from `nextRunAt`, with no misses in a row. */
@@ -139,13 +231,53 @@ export interface RoutineStore {
     session: RoutineRunSession,
   ): Promise<RoutineRunRecord>;
   /**
-   * `open` to `ended`, which clears the misses in a row, or to `failed`,
-   * which adds one.
+   * `open` to `ended`, which clears the misses in a row, or to `failed` for
+   * `reason`, which adds one.
    */
+  finishRun(runId: string, state: "ended"): Promise<RoutineRunRecord>;
   finishRun(
     runId: string,
-    state: "ended" | "failed",
+    state: "failed",
+    reason: RoutineSkipReason,
   ): Promise<RoutineRunRecord>;
+  /**
+   * Whether a budget refused a model call of a turn the run's routine asked
+   * for in the run's session: a budget account or a limit of the session.
+   */
+  runBudgetRefused(run: RoutineRunRecord): Promise<boolean>;
+  /**
+   * `open` to `skipped` as one time the server was down (`server_down`):
+   * the misses in a row stay as they are.
+   */
+  skipRun(runId: string): Promise<RoutineRunRecord>;
   /** The routine's runs, newest scheduled time first. */
   runs(routineId: string): Promise<RoutineRunRecord[]>;
+  /** The agent's routines not deleted, newest first. */
+  list(workspaceId: string, agentId: string): Promise<RoutineRecord[]>;
+  /** A page of the routine's runs, `size` at most. */
+  runPage(
+    routineId: string,
+    page: { cursor?: string; size: number },
+  ): Promise<RoutineRunPage>;
+  /**
+   * `create` with a `create_routine` receipt, once per idempotency key: the
+   * key again with the same payload answers the routine it made.
+   */
+  createAudited(
+    input: RoutineCreateInput,
+    audit: RoutineCreateAudit,
+  ): Promise<RoutineCreateResult>;
+  /**
+   * `pause` (by a person), `resume` or `remove` of a routine of the
+   * workspace, with its receipt. Null when the workspace has no such routine.
+   */
+  moveAudited(
+    workspaceId: string,
+    routineId: string,
+    move:
+      | { to: "paused" }
+      | { to: "on"; nextRunAt: number | null }
+      | { to: "deleted" },
+    audit: RoutineAudit,
+  ): Promise<RoutineMoveResult | null>;
 }

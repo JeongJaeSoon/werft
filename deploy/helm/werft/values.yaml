@@ -142,8 +142,10 @@ config:
   judgmentBufferDiskMb: 1024
   # Trace export is configured with the OTEL_* and TRACE_* keys in
   # api.extraEnv; the slack Deployment gets the collector's and the tenant
-  # ones from there too. Only the port is here, because the Service and the
-  # NetworkPolicy need it too: set TRACE_INGEST_PORT nowhere else.
+  # ones from there too. The content mode and the sizes the listener takes
+  # are in the console's execution settings now. Only the port is here,
+  # because the Service and the NetworkPolicy need it too: set
+  # TRACE_INGEST_PORT nowhere else.
   tracing:
     ingestPort: 4319
   # Read by the api and the scheduler with one parser. The session limits
@@ -199,15 +201,18 @@ config:
     # separated names or IPs, no port. Each name must resolve from the api
     # Pod: while one does not, those connections' calls are refused.
     privateDenyHosts: ""
-    # Public hosts the packages route follows a registry's redirect to.
+    # Read by nothing now: the packages redirect hosts are kept in the
+    # console's Execution settings. Handed to the migrate Job one release
+    # more so it names the value as ignored; remove it.
     packagesRedirectAllowlist: ""
 
 api:
   replicas: 2
   # workspaceEnforce is set in the console now (the setting above); a value
   # set here goes to the migrate Job only, the same way.
-  # Above SHUTDOWN_DRAIN_MS + SHUTDOWN_CLOSE_MS (35s + 5s).
-  terminationGracePeriodSeconds: 45
+  # The api's preStop sleep (5s) plus SHUTDOWN_DRAIN_MS + SHUTDOWN_CLOSE_MS
+  # (35s + 5s) and 5s to spare.
+  terminationGracePeriodSeconds: 50
   # 2 bundle verifications x (git fetch + index-pack) x gitMemoryMb + 512 MiB.
   resources:
     requests: {cpu: 250m, memory: 512Mi}
@@ -215,6 +220,27 @@ api:
   nodeSelector: {}
   tolerations: []
   affinity: {}
+  # A HorizontalPodAutoscaler (autoscaling/v2) on the api's CPU, against
+  # api.resources.requests.cpu; the cluster needs a metrics API (metrics-server).
+  # On, the Deployment leaves replicas to it and api.replicas is not read: the
+  # upgrade that turns it on can drop the api to one Pod until the autoscaler
+  # raises it to minReplicas. Each api Pod opens up to 15 database connections,
+  # so check maxReplicas x 15 against the database's max_connections.
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 4
+    targetCPUUtilizationPercentage: 70
+  # A PodDisruptionBudget: a node drain or a cluster autoscaler evicts at most
+  # this many api Pods at once. It does not hold back a rollout or a scale-down.
+  podDisruptionBudget:
+    enabled: false
+    maxUnavailable: 1
+  # Spreads the api Pods over zones and nodes (topology.kubernetes.io/zone,
+  # kubernetes.io/hostname), skew 1, as a preference: a Pod still schedules
+  # where it cannot be spread.
+  topologySpread:
+    enabled: false
   # Plain environment variables for the api, name: value. CONSOLE_ORIGIN is
   # the console's public origin; Slack's redirect and events addresses are
   # computed from it. Unset, Slack accounts cannot be linked and an install
@@ -256,6 +282,16 @@ scheduler:
   # cannot create; false creates none. A failed read is logged and skipped.
   nodeCapacityCheck:
     enabled: false
+  # true also creates a PodDisruptionBudget that allows no eviction of worker
+  # Pods, so a node drain, or a Cluster Autoscaler or Karpenter scale-down,
+  # waits until the node's workers exit on their own instead of cutting a turn.
+  # Worker Pods have no controller, so `kubectl drain` needs --force whatever
+  # this value is; with it true, even --force evicts none, so the PDB blocks it
+  # and the drain stalls until the node is emptied by hand; see the Kubernetes
+  # upgrade page. disruptionsAllowed stays 0, so some cluster alerts (a PDB is
+  # blocking eviction) can keep firing while it is on. false creates none.
+  workerDisruptionBudget:
+    enabled: false
 
 # Passes are re-judged under row locks, so no leader election is needed;
 # one replica is enough.
@@ -280,8 +316,12 @@ slack:
   resources:
     requests: {cpu: 100m, memory: 256Mi}
     limits: {memory: 1Gi}
-  # How long a Slack row waits for its web input's post before it closes.
-  inputHoldSec: 3600
+  # How long a Slack row waits for its web input's post before it closes is
+  # the owner's, in Settings > Workspace > Execution settings. One still set
+  # here goes to the migrate Job, which carries it in while that setting has
+  # nothing saved, and to the slack role for a rollback to the release
+  # before; this release's slack role does not read it.
+  inputHoldSec: null
   nodeSelector: {}
   tolerations: []
   affinity: {}
@@ -315,6 +355,13 @@ egressProxy:
   nodeSelector: {}
   tolerations: []
   affinity: {}
+  # As api.podDisruptionBudget and api.topologySpread. An evicted proxy Pod
+  # does not wait for the worker connections through it; they end with it.
+  podDisruptionBudget:
+    enabled: false
+    maxUnavailable: 1
+  topologySpread:
+    enabled: false
   extraEnv: {}
 
 # The conversation runtime: one Pod of the worker image (the newest Claude
@@ -389,11 +436,25 @@ upgrade:
     requests: {cpu: 100m, memory: 256Mi}
     limits: {memory: 512Mi}
 
+# After an install or upgrade, a hook writes the time from which a cut-off
+# turn that left no trace is run again by itself, once every control-host
+# Deployment has rolled out and the longest terminationGracePeriodSeconds of
+# them has passed. Until it is written, none is run again by itself. A
+# rollout not over within waitSeconds writes nothing and the upgrade still
+# succeeds; run apps/control-host/src/cli/cut-turn-retry-since.ts by hand once
+# it is over. waitSeconds with that grace stays inside helm's --timeout (5m
+# by default), which the hook is waited on for.
+cutTurnRetrySince:
+  waitSeconds: 180
+
 # Must not run while a backup is being taken.
 checkpointGc:
   enabled: true
   schedule: "0 4 * * 0"
-  dryRun: false
+  # Whether a run only counts is the owner's, in Settings > Workspace >
+  # Execution settings. Read and carried no more: one still set here goes
+  # only to the migrate Job, which names it as ignored. Remove it.
+  dryRun: null
   resources:
     requests: {cpu: 100m, memory: 256Mi}
     limits: {memory: 1Gi}
@@ -436,6 +497,10 @@ worker:
   # A dedicated node group, e.g. with podPidsLimit set on its kubelet.
   nodeSelector: {}
   tolerations: []
+  # A RuntimeClass the cluster already has (gVisor's runsc, for one), named
+  # on worker Pods only; the chart does not create it. Empty: the node's
+  # default runtime.
+  runtimeClassName: ""
   cpus: 1
   # Requests equal limits on worker pods; sized so a resumed engine holding
   # a transcript at the 512 MiB checkpoint limit stays under half of it.
@@ -446,20 +511,20 @@ worker:
   # How to count and trade them off: the capacity page of the docs site
   # (apps/docs/content/docs/run-server/self-hosting/capacity.mdx).
   memoryMb: 4608
-  # Seconds a worker with no input stays up before it ends, keeping its
-  # memoryMb reserved on the node until then: an integer from 60 to 7200.
-  # The scheduler hands it to the worker Pods as WORKER_IDLE_TIMEOUT_SEC.
-  # When a new session's Pod finds no room, the scheduler also stops the
-  # worker idle longest without waiting for this, one at a time; a worker
-  # with a turn open is never stopped. A stopped or timed-out session's
-  # next message starts a new worker that resumes from its checkpoint.
-  idleTimeoutSeconds: 1800
+  # How long a worker with no input stays up is the owner's, in Settings >
+  # Workspace > Execution settings. Read and carried no more: one still set
+  # here goes only to the migrate Job, which names it as ignored. Remove it.
+  idleTimeoutSeconds: null
   # Node disk a worker may use outside its PVC (mostly its log), request
   # and limit both; past it the kubelet evicts the Pod.
   ephemeralStorageMb: 1024
   workspace:
     quotaMb: 4096
-    gcMinAgeSec: 3600
+    # How old an unowned workspace must be before it is reclaimed is the
+    # owner's, in Settings > Workspace > Execution settings. Read and carried
+    # no more: one still set here goes only to the migrate Job, which names
+    # it as ignored. Remove it.
+    gcMinAgeSec: null
     # Declares that storage hard-enforces the requested bytes for every workspace
     # PVC in this installation, including existing PVCs. With an empty storageClass,
     # the cluster default applies: verify enforcement for each PVC. Werft does not

@@ -1,16 +1,67 @@
 ---
-title: "最初のセッションを作る"
-description: SDK でセッションを作り、ターンの終わりを待って、モデルの答えを読む
+title: "SDK のインストールから最初のセッションまで"
+description: "@werft-ai/sdk をインストールしてクライアントを作り、セッション作成・ストリーミング・承認・クローズまでを一通り動かします。"
 ---
 
-[SDK のインストール](/getting-started/install)で作った `werft` クライアントでセッションを 1 つ作り、最初のターンが終わるところまで見る。例は[開発用サーバー](/run-server/dev-server)を `--fake-model` で立ち上げた場合である。`GATE-SPEC {…}` メッセージは fake モデルが読む台本なので、実際の Claude が動くサーバーでは普通の文を送る。
+このページでは、SDK・HTTP API 開発者が `@werft-ai/sdk` をインストールしてクライアントを作り、セッション開始・イベントストリーミング・権限承認・後続メッセージ・セッションのクローズまでを一通り終える手順を説明します。
 
-## エージェントのリリースを用意する
+## 準備するもの
 
-セッションは常にエージェントのリリースで動く。リリースは provider 接続 1 つとカードのモデルを紐付けたもので、セッションはそのリリースが固定したランタイム・ツール・権限モードで動く。まだリリースがなければ、[作成](/agents/create) のとおりにエージェントを作り、開発用サーバーの `fake-messages` 接続でリリースを作る。そのリリース id を `WERFT_AGENT_RELEASE_ID` に入れる。
+| 項目 | 値または条件 |
+| --- | --- |
+| サーバーアドレス | Werft サーバーの URL（開発用サーバー: `http://127.0.0.1:3000`） |
+| API キー | `csp_` で始まり、`sessions:read`・`sessions:write`・`sessions:control` を持つキー |
+| ランタイム | Node 20.3 以上または Bun |
+| エージェントリリース ID | 環境変数 `WERFT_AGENT_RELEASE_ID` |
 
+サーバーがない場合は[開発用サーバー](/run-server/dev-server)を `--fake-model` で起動し、[API キー](/run-server/dev-server#api-キーを取得する)を取得します。運用中のサーバーでは Webコンソールで発行します（[API キー](/api-keys)）。リリースがまだない場合は[エージェントの作成](/agents/create)の手順でエージェントを作り、`fake-messages` 接続でリリースを作成します。
 
-## セッションを作る
+## 1. パッケージをインストールする
+
+作業ディレクトリを作り、npm から `@werft-ai/sdk` のリリース（`latest` dist-tag）をインストールします。SDK パッケージは Apache License 2.0、サーバーとリポジトリの残りは PolyForm Small Business License 1.0.0 です。
+
+```sh
+mkdir my-werft-app && cd my-werft-app
+npm init -y
+npm pkg set type=module
+npm install @werft-ai/sdk
+```
+
+## 2. クライアントを作って接続を確認する [#create-a-client]
+
+`new Werft()` にサーバーアドレス（`baseUrl`）と API キー（`apiKey`）を渡します。`baseUrl` には `/v1` を付けません。省略すると環境変数 `WERFT_BASE_URL` と `WERFT_API_KEY` を読み込み、どちらか欠けていると `TypeError` になります。キーの漏えいを防ぐため、ブラウザー環境と loopback 以外の `http://` は既定で拒否されます。リトライ・timeout・エラークラスは [TypeScript SDK リファレンス](/sdk)にあります。
+
+1. `werft.ts` を作成します。
+
+```ts title="werft.ts"
+import { Werft } from "@werft-ai/sdk";
+
+export const werft = new Werft({
+  baseUrl: process.env.WERFT_BASE_URL ?? "http://127.0.0.1:3000",
+  apiKey: process.env.WERFT_API_KEY,
+});
+```
+
+2. キーの持ち主とスコープを確認する `check.ts` を作成します。
+
+```ts title="check.ts"
+import { werft } from "./werft.ts";
+
+const me = await werft.auth.me();
+console.log(me.principal.kind, me.scopes);
+```
+
+3. 実行します。Node 22.18 以上と Bun は `.ts` を直接実行でき、それ以前の Node では `npx tsx check.ts` を使います。キーが違うと `APIError`（401）、サーバーに届かないと `ConnectionError` になります。
+
+```bash
+WERFT_API_KEY=csp_… node check.ts
+```
+
+## 3. セッションを作って返答を読む
+
+セッションは常にエージェントのリリースで動き、リリースが固定した接続・モデル・ランタイム・権限モードを引き継ぎます。以下の例は開発用サーバーの `--fake-model` と読み取り専用リポジトリ `sample-app` 向けに `GATE-SPEC {…}` の台本を送ります。実際の Claude が動くサーバーでは通常の文を送ります。
+
+1. セッションを作成し、ターン 1 の終了を待ってイベントストリームから応答を読む `first-session.ts` を作成します。
 
 ```ts title="first-session.ts"
 import { waitForTurn } from "@werft-ai/sdk";
@@ -21,46 +72,13 @@ const created = await werft.sessions.create({
   repository_id: "sample-app",
   message: 'GATE-SPEC {"id":"hello","steps":[],"final":"hello from Werft"}',
 });
-console.log(created);
-```
+console.log(created.session_id, created.status);
 
-```text
-{
-  session_id: '…',
-  turn_id: '1',
-  receipt_id: '…',
-  receipt_status: 'accepted',
-  status: 'queued'
-}
-```
-
-- `repository_id` はセッションが clone するリポジトリである。開発用サーバーの読み取り専用 Git サーバーが `sample-app` を配信する。
-- `message` は最初のターンの入力である。この台本はツールを呼ばずに `hello from Werft` で終わる。
-- 作成は受け付けるだけである。結果はターンが終わってから読む。
-- セッションを作るリクエストには `Idempotency-Key` が必要である。SDK が呼び出しごとに 1 つ作って付け、その呼び出しをリトライするときは同じキーを送る。
-
-## ターンの終わりを待つ
-
-scheduler が worker を立ち上げ、worker がリポジトリを clone してからターン 1 を実行する。最初は数十秒かかる。
-
-```ts title="first-session.ts (続き)"
 const turn = await waitForTurn(werft, created.session_id, created.turn_id, {
   signal: AbortSignal.timeout(5 * 60_000),
 });
 console.log(`turn ${turn.turn_id}: ${turn.status}`);
-```
 
-```text
-turn 1: completed
-```
-
-`waitForTurn` は、ターンの `status` が終わった値になるまで 2 秒ごとに確認する。`completed`・`failed`・`interrupted`・`cancelled`・`outcome_unknown` が終わった状態である。`failed` もエラーではなく `status` の値なので、作業ができたかはイベントで判断する。
-
-## モデルの答えを見る
-
-セッションで起きたことはイベントストリームで届く。ストリームはターンが終わっても閉じないので、必要なイベントを受け取ったら自分で終える。
-
-```ts title="first-session.ts (続き)"
 const stream = werft.sessions.events.stream(created.session_id);
 for await (const event of stream) {
   if (event.kind === "assistant") {
@@ -71,17 +89,73 @@ for await (const event of stream) {
 stream.close();
 ```
 
-```text
-hello from Werft
+2. `WERFT_API_KEY=csp_… WERFT_AGENT_RELEASE_ID=… node first-session.ts` で実行します。
+
+`sessions.create` は受付（`status: "queued"`）のみを行い、SDK が自動生成した `Idempotency-Key` をリトライ時にも再利用します。初回は worker 起動と clone のため数十秒かかります。`waitForTurn` は 2 秒ごとに確認し、終了状態（`completed`・`failed`・`interrupted`・`cancelled`・`outcome_unknown`）で戻ります。`failed` も例外ではなく状態値なのでイベントで結果を確認し、読み終えたら `stream.close()` で閉じます。
+
+## 4. 権限承認、後続メッセージ、クローズ
+
+ワークスペース規則は `.claude/` 配下への書き込みを権限モードにかかわらず人に回します（[権限](/agents/permissions#workspace-rule-groups)）。権限待ちになると状態が `needs_input` になりますが、個人・エージェント API キーは応答できません（`403 FORBIDDEN`、`reason_code: role`）。スクリプトがターンを待つ間に Webコンソールか Slack でログインした人が許可するとターンが終わります（30 分応答がなければ拒否で終了）。
+
+1. `.claude/hello.txt` の書き込み承認、後続メッセージ、セッションのクローズまでを行う `approve-and-close.ts` を作成します。
+
+```ts title="approve-and-close.ts"
+import { closeResult, waitForReceipt, waitForTurn } from "@werft-ai/sdk";
+import { werft } from "./werft.ts";
+
+const signal = AbortSignal.timeout(5 * 60_000);
+
+const created = await werft.sessions.create({
+  agent_release_id: process.env.WERFT_AGENT_RELEASE_ID ?? "",
+  repository_id: "sample-app",
+  message: `GATE-SPEC ${JSON.stringify({
+    id: "first",
+    steps: [{ tool: "Write", input: { file_path: ".claude/hello.txt", content: "alpha\n" } }],
+    final: "wrote .claude/hello.txt",
+  })}`,
+});
+const sessionId = created.session_id;
+
+let pending = await werft.sessions.requests.list(sessionId, { signal });
+while (pending.length === 0) {
+  await new Promise((resolve) => setTimeout(resolve, 2000));
+  pending = await werft.sessions.requests.list(sessionId, { signal });
+}
+if (pending[0]?.kind === "permission") {
+  console.log("asked:", pending[0].tool, pending[0].input);
+}
+
+// A workspace key cannot answer: allow the request in the web console or Slack.
+const first = await waitForTurn(werft, sessionId, created.turn_id, { signal });
+console.log(`turn ${first.turn_id}: ${first.status}`);
+
+const sent = await werft.sessions.messages.send(sessionId, {
+  message:
+    'GATE-SPEC {"id":"second","steps":[{"tool":"Bash","input":{"command":"cat .claude/hello.txt","description":"read .claude/hello.txt"}}],"final":"read it"}',
+});
+const second = await waitForTurn(werft, sessionId, sent.turn_id, { signal });
+console.log(`turn ${second.turn_id}: ${second.status}`);
+
+const { revision } = await werft.sessions.get(sessionId);
+const accepted = await werft.sessions.close(sessionId, {
+  expected_revision: revision,
+  reason: "first session done",
+});
+const receipt = await waitForReceipt(werft, accepted.receipt_id, { signal });
+console.log(`close: ${receipt.status}`, closeResult(receipt));
 ```
 
-assistant イベントの `text` がモデルの送ったテキストである。3 つの断片をつなげた `first-session.ts` を `WERFT_API_KEY=csp_… node first-session.ts` で実行すると、上の出力が順に出る。
+2. 実行して `asked: Write` が出たら、Webコンソールか Slack でリクエストを許可します。
 
-<Callout type="info" title="HTTP API で行うとき">
-同じ流れは [`POST /v1/sessions`](/reference/http-api/sessions/createSession)(`Idempotency-Key` ヘッダーが必要)、[`GET /v1/sessions/{id}/turns/{turn_id}`](/reference/http-api/messages-and-turns/getSessionTurn) のポーリング、[`GET /v1/sessions/{id}/events`](/reference/http-api/events/streamSessionEvents)(SSE)である。
+同じセッションへの後続メッセージは同じ作業ツリーと Claude Code の会話で続き、読み取りコマンドは権限を求めません。`sessions.close` には現在の `revision` を `expected_revision` として渡し（`REVISION_CONFLICT` は自動再送しません）、実行中のターンを終えて checkpoint を保存したあと `closed` に移ります。閉じたセッションにはメッセージを送れません（`409 SESSION_CLOSED`）。
+
+<Callout type="info" title="HTTP API で同じ流れを実行する場合">
+全リクエストに `Authorization: Bearer <key>`、POST リクエストに `Idempotency-Key` ヘッダーを付けます。対応するエンドポイントは [`POST /v1/sessions`](/reference/http-api/sessions/createSession) → [`GET /v1/sessions/{id}/turns/{turn_id}`](/reference/http-api/messages-and-turns/getSessionTurn) → [`GET /v1/sessions/{id}/events`](/reference/http-api/events/streamSessionEvents) → [`GET /v1/sessions/{id}/pending-requests`](/reference/http-api/pending-requests/listPendingRequests) → [`POST /v1/sessions/{id}/answers`](/reference/http-api/pending-requests/answerPendingRequest)（Web ログイン Cookie + `X-Requested-With: werft-web`）→ [`POST /v1/sessions/{id}/messages`](/reference/http-api/messages-and-turns/appendSessionMessage) → [`POST /v1/sessions/{id}/close`](/reference/http-api/session-control/closeSession) です。実行可能な `curl` 例は [API ユースケースガイド](/reference/api-guide)にあります。
 </Callout>
 
 ## 次のステップ
 
-- [権限リクエストとクローズ](/getting-started/first-session): 権限リクエストに答え、メッセージを続けて送り、セッションを閉じる
-- [ストリーミングの受信](/messages/streaming): イベントの種類と再接続
+- [TypeScript SDK リファレンス](/sdk): クライアントオプション、エラークラス、リトライ、メソッド一覧
+- [セッション開始](/sessions/start): セッション作成のフィールドとエラー
+- [承認待ちと再開](/sessions/waiting-and-resume): 権限リクエスト・質問への回答と再開
+- [ストリーミングの受信](/messages/streaming): SSE イベントの種類と再接続

@@ -51,11 +51,13 @@ const clean: SchedulerRunSummary = {
   reensured: [],
   replaced: [],
   replacementsExhausted: [],
+  settingsUnread: false,
   skipped: false,
   slotLimit: 10,
   terminatedObserved: [],
   terminationsOverdue: 0,
   workspaceScanFailed: false,
+  workspacesScanned: 0,
   workspacesFailed: [],
   workspacesReclaimed: [],
   workspacesUnresolved: [],
@@ -93,6 +95,17 @@ describe("scheduler exit code", () => {
     expect(exitCodeFor({ ...clean, orphansUnresolved: [ref] })).toBe(1);
     expect(exitCodeFor({ ...clean, reclaimFailed: [ref] })).toBe(1);
     expect(exitCodeFor({ ...clean, reconcileFailed: [ref] })).toBe(1);
+  });
+
+  test("a step skipped for a setting that cannot be read fails the pass, degraded or not", () => {
+    expect(exitCodeFor({ ...clean, settingsUnread: true })).toBe(1);
+    expect(
+      exitCodeFor({
+        ...clean,
+        launchesBackingOff: [ref],
+        settingsUnread: true,
+      }),
+    ).toBe(1);
   });
 
   test("a session backing off, given up on, or out of replacements degrades the pass without failing it", () => {

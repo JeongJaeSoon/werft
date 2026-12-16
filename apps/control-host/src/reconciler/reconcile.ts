@@ -12,8 +12,6 @@ import type {
   TaskTimeRulesApplied,
 } from "@werft-ai/platform";
 
-import { booleanFlag } from "../boolean-flag.ts";
-
 export type LeaseReconcileOptions = {
   dryRun: boolean;
   limit: number;
@@ -78,19 +76,15 @@ const FILL_HOLD_WARN_SECONDS = 300;
 export type ReconcilerEnvironment = {
   // Present only to be refused: see runReconciler.
   HEARTBEAT_TTL_SEC?: string;
-  RECONCILER_DRY_RUN?: string;
 };
 
 /** The rows one pass takes of each kind it works through. */
 export const RECONCILER_BATCH_SIZE = 100;
 
 /** Refuses a bad setting before any row is touched; the service loop calls it once at startup. */
-export function reconcilerSettings(
+export function assertReconcilerEnvironment(
   environment: Readonly<Record<string, string | undefined>>,
-): {
-  limit: number;
-  dryRun: boolean;
-} {
+): void {
   // Every lease this judges carries the deadline its writer stamped from the
   // API's HEARTBEAT_TTL_SEC. A value here could only disagree with that one,
   // and silently ignoring it would let an operator believe it applies.
@@ -99,17 +93,12 @@ export function reconcilerSettings(
       "HEARTBEAT_TTL_SEC is read by the API only; the reconciler judges the lease deadlines stored with each heartbeat. Unset it here.",
     );
   }
-  return {
-    limit: RECONCILER_BATCH_SIZE,
-    dryRun: booleanFlag(
-      environment.RECONCILER_DRY_RUN ?? "false",
-      "RECONCILER_DRY_RUN",
-    ),
-  };
 }
 
 export async function runReconciler(input: {
   environment?: ReconcilerEnvironment;
+  /** The console's `reconciler_dry_run`, read once for the pass. */
+  dryRun: boolean;
   logger: ReconcilerLogger;
   now?: Date;
   // Gateway-bound sessions: fence the attempt and ask for its execution to
@@ -221,9 +210,9 @@ export async function runReconciler(input: {
   // because it spends what is left of its own time budget catching up.
   projectToolCalls(): Promise<ToolCallProjection>;
 }): Promise<ReconcilerRun> {
-  const { limit, dryRun } = reconcilerSettings(
-    input.environment ?? process.env,
-  );
+  assertReconcilerEnvironment(input.environment ?? process.env);
+  const { dryRun } = input;
+  const limit = RECONCILER_BATCH_SIZE;
   const now = input.now ?? new Date();
   const leases = await input.reconcileLeases({ dryRun, limit, now });
   input.logger.info("Expired lease reconciliation completed", {

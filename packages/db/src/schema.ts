@@ -5,6 +5,8 @@ export * from "./action/schema.ts";
 export * from "./agents/schema.ts";
 export * from "./checkpoints/schema.ts";
 export * from "./conversations/schema.ts";
+export * from "./conversations/schema-follow-ups.ts";
+export * from "./conversations/schema-runtime-tokens.ts";
 export * from "./extensions/bundles/schema.ts";
 export * from "./extensions/mcp/schema.ts";
 export * from "./extensions/skills/schema.ts";

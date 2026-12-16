@@ -3,14 +3,38 @@ import { randomBytes } from "node:crypto";
 import { slackOutboxPresentation, slackOutboxText } from "@werft-ai/chat-slack";
 import { createMemorySlackNoticeSink } from "@werft-ai/chat-slack/testing/slack";
 import { SLACK_NOTICE_MESSAGES } from "@werft-ai/contracts";
-import type { Database } from "@werft-ai/db";
-import { createLogger } from "@werft-ai/observability";
-import { SecretKey, usesConsoleApp } from "@werft-ai/platform";
+import * as schema from "@werft-ai/db";
 import {
+  createPostgresInstallationConfigStore,
+  type Database,
+} from "@werft-ai/db";
+import { createLogger } from "@werft-ai/observability";
+import { createOtelTracer } from "@werft-ai/observability/otel";
+import {
+  InstallationConfigUnavailableError,
+  SecretKey,
+  usesConsoleApp,
+} from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import { installationConfigOf } from "../wiring/installation-config.ts";
+import type { SlackOutboundDeps } from "../wiring/slack-worker.ts";
+import {
+  main,
+  slackCloseLinks,
+  slackInboxPassSettings,
+  slackOutboundDeps,
+  slackOutboxPass,
+  slackOutboxPassSettings,
   slackRepositoryViews,
   slackRoleSettings,
   slackRoleStartup,
+  slackRoutineStep,
+  slackRoutinesThenOutbox,
+  slackSend,
   slackSessionHandler,
+  slackWaitMs,
   tellSlackRequester,
 } from "./main.ts";
 
@@ -51,11 +75,6 @@ describe("slack role startup", () => {
     expect(
       failure(() => slackRoleStartup({ DATABASE_URL: base.DATABASE_URL })),
     ).toContain("PLATFORM_SECRET_KEY is required");
-    expect(
-      failure(() =>
-        slackRoleStartup({ ...base, SLACK_ROLE_INPUT_HOLD_SEC: "0" }),
-      ),
-    ).toContain("SLACK_ROLE_INPUT_HOLD_SEC");
     expect(
       failure(() => slackRoleStartup({ PLATFORM_SECRET_KEY: KEY })),
     ).toContain("DATABASE_URL or QUEUE_DATABASE_URL is required");
@@ -99,47 +118,582 @@ describe("slack role startup", () => {
     expect(started.length).toBe(0);
   });
 
-  test("settings default to a 60s lease, batches of 10, half the pass timeout, an hour's hold and a 30s judgment wait", () => {
-    expect(slackRoleSettings({})).toEqual({
+  test("settings are a 60s lease, batches of 10 and half the pass timeout", () => {
+    expect(slackRoleSettings()).toEqual({
       batchSize: 10,
       leaseMs: 60_000,
       passBudgetMs: 30_000,
-      inputHoldMs: 3_600_000,
-      closeLinks: true,
-      taskReplyWaitMs: 30_000,
     });
-    expect(
-      slackRoleSettings({ SLACK_ROLE_INPUT_HOLD_SEC: "120" }).inputHoldMs,
-    ).toBe(120_000);
   });
 
-  test("a reply of work going on waits SLACK_ROLE_TASK_REPLY_WAIT_SEC for its judgment", () => {
-    expect(
-      slackRoleSettings({ SLACK_ROLE_TASK_REPLY_WAIT_SEC: "5" })
-        .taskReplyWaitMs,
-    ).toBe(5_000);
-    expect(
-      slackRoleSettings({ SLACK_ROLE_TASK_REPLY_WAIT_SEC: "0" })
-        .taskReplyWaitMs,
-    ).toBe(0);
-    expect(() =>
-      slackRoleSettings({ SLACK_ROLE_TASK_REPLY_WAIT_SEC: "-1" }),
-    ).toThrow("SLACK_ROLE_TASK_REPLY_WAIT_SEC");
+  test("the old wait variables no longer stop the role, whatever they hold", () => {
+    for (const env of [
+      { SLACK_ROLE_INPUT_HOLD_SEC: "0" },
+      { SLACK_ROLE_TASK_REPLY_WAIT_SEC: "-1" },
+      { SLACK_ROLE_INPUT_HOLD_SEC: "soon", SLACK_ROLE_CLOSE_LINKS: "on" },
+    ]) {
+      expect(slackRoleStartup({ ...base, ...env }).secretKey).toBeInstanceOf(
+        SecretKey,
+      );
+    }
+  });
+});
+
+describe("the pass's Slack send", () => {
+  // SpanKind in @opentelemetry/api, which this package does not depend on.
+  const CLIENT = 2;
+
+  const rest = {
+    secrets: { get: async () => null },
+    consoleOrigin: null,
+    logger: createLogger({ level: "error", sinks: [] }),
+  } as unknown as Omit<SlackOutboundDeps, "fetch" | "apiUrl">;
+
+  test("the outbound wiring's deps carry a fetch that draws a CLIENT span per Slack call", async () => {
+    const names: string[] = [];
+    const tracer = createOtelTracer({
+      serviceName: "werft-slack",
+      sampler: { kind: "always_on", ratio: 1 },
+      headers: {},
+      tenantHeaders: () => ({}),
+      exporter: {
+        export(batch, done) {
+          for (const span of batch) {
+            if (span.kind === CLIENT) names.push(span.name);
+          }
+          done({ code: 0 });
+        },
+        shutdown: async () => {},
+      },
+    });
+    const slack = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: () => Response.json({ ok: true }),
+    });
+    try {
+      const apiUrl = `http://127.0.0.1:${slack.port}/api`;
+      const { fetch: carried } = slackOutboundDeps(tracer, { ...rest, apiUrl });
+      expect(carried).toBeDefined();
+      // A Slack call draws its span under the span of the event or row it serves.
+      await tracer.withSpan(
+        "werft.slack_event",
+        { kind: "consumer", parent: "root" },
+        async () => {
+          await carried?.(`${apiUrl}/chat.postMessage`, { method: "POST" });
+        },
+      );
+      await tracer.shutdown();
+    } finally {
+      slack.stop(true);
+    }
+    expect(names).toEqual(["POST"]);
   });
 
-  test("link closing is on unless SLACK_ROLE_CLOSE_LINKS turns it off", () => {
+  test("with tracing off, nothing is carried and the global fetch sends", () => {
+    expect(slackSend(undefined)).toEqual({});
     expect(
-      slackRoleSettings({ SLACK_ROLE_CLOSE_LINKS: "false" }).closeLinks,
-    ).toBe(false);
-    expect(slackRoleSettings({ SLACK_ROLE_CLOSE_LINKS: "1" }).closeLinks).toBe(
-      true,
+      slackOutboundDeps(undefined, { ...rest, apiUrl: "http://slack.invalid" }),
+    ).not.toHaveProperty("fetch");
+  });
+});
+
+describe("slackWaitMs", () => {
+  test("each Slack wait is the console's seconds, in ms, read at each pass", async () => {
+    for (const [key, saved, ms] of [
+      ["slack_input_hold_sec", 1, 1000],
+      ["slack_input_hold_sec", 86_400, 86_400_000],
+      ["slack_task_reply_wait_sec", 0, 0],
+      ["slack_task_reply_wait_sec", 3600, 3_600_000],
+    ] as const) {
+      const asked: string[] = [];
+      expect(
+        await slackWaitMs(
+          {
+            get: async (name) => {
+              asked.push(name);
+              return saved as never;
+            },
+          },
+          key,
+        ),
+      ).toEqual({ ms, unread: null });
+      expect(asked).toEqual([key]);
+    }
+  });
+
+  test("the reply wait is the console's, not a different one the role's environment still holds, and the default once none is saved", async () => {
+    const client = await migratedPGlite();
+    const previous = process.env.SLACK_ROLE_TASK_REPLY_WAIT_SEC;
+    process.env.SLACK_ROLE_TASK_REPLY_WAIT_SEC = "5";
+    try {
+      const db = drizzle(client, { schema }) as unknown as Database;
+      const logger = createLogger({ sinks: [] });
+      await createPostgresInstallationConfigStore(db).importValue(
+        "slack_task_reply_wait_sec",
+        60,
+      );
+      const wait = () =>
+        slackWaitMs(
+          installationConfigOf(db, logger),
+          "slack_task_reply_wait_sec",
+        );
+      expect(await wait()).toEqual({ ms: 60_000, unread: null });
+      await db.execute(sql`
+        DELETE FROM installation_config
+        WHERE key = 'slack_task_reply_wait_sec'`);
+      expect(await wait()).toEqual({ ms: 30_000, unread: null });
+    } finally {
+      if (previous === undefined) {
+        delete process.env.SLACK_ROLE_TASK_REPLY_WAIT_SEC;
+      } else process.env.SLACK_ROLE_TASK_REPLY_WAIT_SEC = previous;
+      await client.close();
+    }
+  });
+
+  test("a wait that cannot be read is none, and hands back why", async () => {
+    const refused = new InstallationConfigUnavailableError(
+      "slack_task_reply_wait_sec",
     );
-    expect(slackRoleSettings({ SLACK_ROLE_CLOSE_LINKS: "0" }).closeLinks).toBe(
-      false,
+    expect(
+      await slackWaitMs(
+        {
+          get: async () => {
+            throw refused;
+          },
+        },
+        "slack_task_reply_wait_sec",
+      ),
+    ).toEqual({ ms: null, unread: refused });
+  });
+
+  test("any other failure of the read is no blocked setting, and is thrown", async () => {
+    const broken = new Error("the database went away");
+    expect(
+      await slackWaitMs(
+        {
+          get: async () => {
+            throw broken;
+          },
+        },
+        "slack_input_hold_sec",
+      ).catch((error: unknown) => error),
+    ).toBe(broken);
+  });
+});
+
+function warnings() {
+  const lines: Array<{ message: string; fields?: unknown }> = [];
+  return {
+    lines,
+    warn: (message: string, fields?: unknown) => {
+      lines.push({ message, fields });
+    },
+  };
+}
+
+describe("slackCloseLinks", () => {
+  test("each pass closes links as the console says", async () => {
+    for (const saved of [true, false]) {
+      const log = warnings();
+      const asked: string[] = [];
+      expect(
+        await slackCloseLinks(
+          {
+            get: async (key) => {
+              asked.push(key);
+              return saved as never;
+            },
+          },
+          log,
+        ),
+      ).toEqual({ closeLinks: saved, unread: null });
+      expect(asked).toEqual(["slack_close_links"]);
+      expect(log.lines).toEqual([]);
+    }
+  });
+
+  test("a blocked setting closes no link this pass, says so naming only the key, and hands the pass its failure", async () => {
+    const log = warnings();
+    const refused = new InstallationConfigUnavailableError("slack_close_links");
+    expect(
+      await slackCloseLinks(
+        {
+          get: async () => {
+            throw refused;
+          },
+        },
+        log,
+      ),
+    ).toEqual({ closeLinks: false, unread: refused });
+    expect(log.lines).toEqual([
+      {
+        message: "Slack link closing skipped: its setting cannot be read",
+        fields: {
+          error: new InstallationConfigUnavailableError("slack_close_links")
+            .message,
+          setting: "slack_close_links",
+        },
+      },
+    ]);
+  });
+});
+
+describe("slackInboxPassSettings", () => {
+  test("the reply wait is the saved reply seconds and the hold is the saved hold seconds, each from its own key", async () => {
+    const client = await migratedPGlite();
+    try {
+      const db = drizzle(client, { schema }) as unknown as Database;
+      const store = createPostgresInstallationConfigStore(db);
+      await store.importValue("slack_input_hold_sec", 120);
+      await store.importValue("slack_task_reply_wait_sec", 45);
+      const logger = createLogger({ sinks: [] });
+      const config = installationConfigOf(db, logger);
+      expect(await slackInboxPassSettings(config)).toEqual({
+        taskReplyWaitMs: 45_000,
+      });
+      expect(
+        (await slackOutboxPassSettings(config, slackRoleSettings(), logger))
+          .inputHoldMs,
+      ).toBe(120_000);
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("a reply wait that cannot be read is none", async () => {
+    expect(
+      await slackInboxPassSettings({
+        get: async () => {
+          throw new InstallationConfigUnavailableError(
+            "slack_task_reply_wait_sec",
+          );
+        },
+      }),
+    ).toEqual({ taskReplyWaitMs: null });
+  });
+});
+
+describe("slackOutboxPassSettings", () => {
+  test("a pass closes links only as the console's saved slack_close_links says", async () => {
+    const client = await migratedPGlite();
+    try {
+      const db = drizzle(client, { schema }) as unknown as Database;
+      const settings = slackRoleSettings();
+      const logger = createLogger({ sinks: [] });
+      const pass = () =>
+        slackOutboxPassSettings(
+          installationConfigOf(db, logger),
+          settings,
+          logger,
+        );
+      // Nothing saved: the default closes them, and holds an hour.
+      expect(await pass()).toEqual({
+        batchSize: settings.batchSize,
+        leaseMs: settings.leaseMs,
+        inputHoldMs: 3_600_000,
+        closeLinks: true,
+        unread: null,
+      });
+
+      await createPostgresInstallationConfigStore(db).importValue(
+        "slack_close_links",
+        false,
+      );
+      expect((await pass()).closeLinks).toBe(false);
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("a saved slack_close_links that is blocked closes no link and hands the pass its failure", async () => {
+    const client = await migratedPGlite();
+    try {
+      const db = drizzle(client, { schema }) as unknown as Database;
+      await createPostgresInstallationConfigStore(db).importValue(
+        "slack_close_links",
+        { refused_env: "SLACK_ROLE_CLOSE_LINKS" },
+      );
+      const logger = createLogger({ sinks: [] });
+      const blocked = await slackOutboxPassSettings(
+        installationConfigOf(db, logger),
+        slackRoleSettings(),
+        logger,
+      );
+      expect(blocked.closeLinks).toBe(false);
+      expect(blocked.unread?.message).toBe(
+        new InstallationConfigUnavailableError("slack_close_links").message,
+      );
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("the hold is the console's seconds, and a different old variable is not read", async () => {
+    const client = await migratedPGlite();
+    const previous = process.env.SLACK_ROLE_INPUT_HOLD_SEC;
+    process.env.SLACK_ROLE_INPUT_HOLD_SEC = "5";
+    try {
+      const db = drizzle(client, { schema }) as unknown as Database;
+      await createPostgresInstallationConfigStore(db).importValue(
+        "slack_input_hold_sec",
+        120,
+      );
+      const logger = createLogger({ sinks: [] });
+      expect(
+        (
+          await slackOutboxPassSettings(
+            installationConfigOf(db, logger),
+            slackRoleSettings(),
+            logger,
+          )
+        ).inputHoldMs,
+      ).toBe(120_000);
+    } finally {
+      if (previous === undefined) delete process.env.SLACK_ROLE_INPUT_HOLD_SEC;
+      else process.env.SLACK_ROLE_INPUT_HOLD_SEC = previous;
+      await client.close();
+    }
+  });
+
+  test("a blocked hold leaves held rows held, says so naming only the key, and hands the pass its failure", async () => {
+    const client = await migratedPGlite();
+    try {
+      const db = drizzle(client, { schema }) as unknown as Database;
+      await createPostgresInstallationConfigStore(db).importValue(
+        "slack_input_hold_sec",
+        { refused_env: "SLACK_ROLE_INPUT_HOLD_SEC" },
+      );
+      const log = warnings();
+      const blocked = await slackOutboxPassSettings(
+        installationConfigOf(db, log),
+        slackRoleSettings(),
+        log,
+      );
+      expect(blocked.inputHoldMs).toBeNull();
+      expect(blocked.closeLinks).toBe(true);
+      expect(blocked.unread?.key).toBe("slack_input_hold_sec");
+      expect(log.lines).toContainEqual({
+        message: "Slack held rows left held: their setting cannot be read",
+        fields: {
+          error: new InstallationConfigUnavailableError("slack_input_hold_sec")
+            .message,
+          setting: "slack_input_hold_sec",
+        },
+      });
+    } finally {
+      await client.close();
+    }
+  });
+});
+
+describe("slackOutboxPass", () => {
+  const idle = {
+    enqueued: 0,
+    claimed: 0,
+    uncertain: 0,
+    linksClosed: 0,
+  } as never;
+
+  async function run(
+    saved: unknown,
+    unreadBefore: InstallationConfigUnavailableError | null = null,
+  ) {
+    const client = await migratedPGlite();
+    try {
+      const db = drizzle(client, { schema }) as unknown as Database;
+      await createPostgresInstallationConfigStore(db).importValue(
+        "slack_close_links",
+        saved,
+      );
+      const drained: boolean[] = [];
+      const logger = createLogger({ sinks: [] });
+      const outcome = await slackOutboxPass(
+        installationConfigOf(db, logger),
+        slackRoleSettings(),
+        logger,
+        async (settings) => {
+          drained.push(settings.closeLinks);
+          return idle;
+        },
+        unreadBefore,
+      ).then(
+        () => "ended" as const,
+        (error: unknown) => error,
+      );
+      return { drained, outcome };
+    } finally {
+      await client.close();
+    }
+  }
+
+  test("a saved slack_close_links that is blocked still drains the outbox, closes no link, then fails the pass", async () => {
+    const { drained, outcome } = await run({
+      refused_env: "SLACK_ROLE_CLOSE_LINKS",
+    });
+    expect(drained).toEqual([false]);
+    expect(outcome).toBeInstanceOf(InstallationConfigUnavailableError);
+  });
+
+  test("a blocked hold still drains the outbox, closing no held row, then fails the pass", async () => {
+    const client = await migratedPGlite();
+    try {
+      const db = drizzle(client, { schema }) as unknown as Database;
+      await createPostgresInstallationConfigStore(db).importValue(
+        "slack_input_hold_sec",
+        { refused_env: "SLACK_ROLE_INPUT_HOLD_SEC" },
+      );
+      const logger = createLogger({ sinks: [] });
+      const drained: Array<number | null | undefined> = [];
+      const outcome = await slackOutboxPass(
+        installationConfigOf(db, logger),
+        slackRoleSettings(),
+        logger,
+        async (settings) => {
+          drained.push(settings.inputHoldMs);
+          return idle;
+        },
+      ).then(
+        () => "ended" as const,
+        (error: unknown) => error,
+      );
+      expect(drained).toEqual([null]);
+      expect((outcome as InstallationConfigUnavailableError).key).toBe(
+        "slack_input_hold_sec",
+      );
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("a readable slack_close_links ends the pass", async () => {
+    const { drained, outcome } = await run(true);
+    expect(drained).toEqual([true]);
+    expect(outcome).toBe("ended");
+  });
+
+  test("a setting an earlier step could not read still drains the outbox, then fails the pass", async () => {
+    const before = new InstallationConfigUnavailableError(
+      "session_cost_limit_usd",
     );
-    expect(() => slackRoleSettings({ SLACK_ROLE_CLOSE_LINKS: "on" })).toThrow(
-      "SLACK_ROLE_CLOSE_LINKS must be true, false, 1, or 0",
+    const { drained, outcome } = await run(true, before);
+    expect(drained).toEqual([true]);
+    expect(outcome).toBe(before);
+  });
+});
+
+describe("slackRoutineStep", () => {
+  const step = async (run: () => Promise<never>) => {
+    const warned: string[] = [];
+    const logger = {
+      info: () => {},
+      warn: (message: string) => {
+        warned.push(message);
+      },
+    };
+    return { unread: await slackRoutineStep(run, logger), warned };
+  };
+
+  test("a setting the routines could not read is handed back for the pass to fail on, and logged", async () => {
+    const unread = new InstallationConfigUnavailableError(
+      "session_cost_limit_usd",
     );
+    expect(
+      await step(async () => {
+        throw unread;
+      }),
+    ).toEqual({ unread, warned: ["Slack routine runs pass failed"] });
+  });
+
+  test("any other failure of the routines is logged and leaves the pass its outbox", async () => {
+    expect(
+      await step(async () => {
+        throw new Error("the database went away");
+      }),
+    ).toEqual({ unread: null, warned: ["Slack routine runs pass failed"] });
+  });
+
+  test("routines that ran hand back nothing", async () => {
+    expect(
+      await step(
+        async () =>
+          ({ opened: 1, skipped: 0, started: 1, ended: 0, failed: 0 }) as never,
+      ),
+    ).toEqual({ unread: null, warned: [] });
+  });
+});
+
+describe("slackRoutinesThenOutbox", () => {
+  async function run(saved: unknown, routinesUnread: Error) {
+    const client = await migratedPGlite();
+    try {
+      const db = drizzle(client, { schema }) as unknown as Database;
+      await createPostgresInstallationConfigStore(db).importValue(
+        "slack_close_links",
+        saved,
+      );
+      const drained: boolean[] = [];
+      const logger = createLogger({ sinks: [] });
+      const outcome = await slackRoutinesThenOutbox(
+        installationConfigOf(db, logger),
+        slackRoleSettings(),
+        logger,
+        async () => {
+          throw routinesUnread;
+        },
+        async (settings) => {
+          drained.push(settings.closeLinks);
+          return {
+            enqueued: 0,
+            claimed: 0,
+            uncertain: 0,
+            linksClosed: 0,
+          } as never;
+        },
+      ).then(
+        () => "ended" as const,
+        (error: unknown) => error,
+      );
+      return { drained, outcome };
+    } finally {
+      await client.close();
+    }
+  }
+
+  test("V9: a setting the routines could not read still drains the outbox, then fails the pass on it", async () => {
+    const unread = new InstallationConfigUnavailableError(
+      "session_cost_limit_usd",
+    );
+    expect(await run(true, unread)).toEqual({
+      drained: [true],
+      outcome: unread,
+    });
+  });
+
+  test("any other failure of the routines drains the outbox and ends the pass", async () => {
+    expect(await run(true, new Error("the database went away"))).toEqual({
+      drained: [true],
+      outcome: "ended",
+    });
+  });
+
+  test("V7b: with a setting each step could not read, the pass fails on the outbox's", async () => {
+    const { drained, outcome } = await run(
+      { refused_env: "SLACK_ROLE_CLOSE_LINKS" },
+      new InstallationConfigUnavailableError("session_cost_limit_usd"),
+    );
+    expect(drained).toEqual([false]);
+    expect(outcome).toBeInstanceOf(InstallationConfigUnavailableError);
+    expect((outcome as InstallationConfigUnavailableError).key).toBe(
+      "slack_close_links",
+    );
+  });
+});
+
+describe("a Slack pass without its database", () => {
+  test("one that refuses the connection fails the pass", async () => {
+    // No server listens on port 1, so every connection is refused at once.
+    await expect(main(base)).rejects.toThrow();
   });
 });
 

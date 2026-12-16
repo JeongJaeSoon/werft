@@ -199,6 +199,32 @@ describe("허용 요청 탭", () => {
     ]);
   });
 
+  test("[보안] 패키지 다운로드 주소 목록에 있는 주소는 거절 문구가 창에 남고 다시 보내지 않는다", async () => {
+    const { api } = renderAt(PAGE, {
+      ...routes([OPEN]),
+      [`POST ${DECISION}`]: () =>
+        apiError(400, "BAD_REQUEST", "refused", false, {
+          reason_code: "packages_redirect_host",
+        }),
+    } as never);
+    const user = await requestsTab();
+    await user.click(
+      await screen.findByRole("button", { name: "api.example.com:443 허용" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "api.example.com:443을(를) 허용할까요?",
+    });
+    await user.click(within(dialog).getByRole("button", { name: "허용" }));
+    expect(
+      await within(dialog).findByText(
+        "이 주소와 포트는 실행 설정의 패키지 다운로드 주소 목록에 있습니다. 패키지 저장소가 넘겨줄 때만 받아 오는 주소라 허용 주소에 넣을 수 없습니다.",
+      ),
+    ).toBeDefined();
+    expect(postsTo(api.calls, DECISION).map((call) => call.body)).toEqual([
+      { decision: "allow", scope: "workspace" },
+    ]);
+  });
+
   test("[PM] 요청한 에이전트가 모두 보관되면 까닭과 다음 걸음을 창에 알린다", async () => {
     renderAt(PAGE, {
       ...routes([OPEN]),

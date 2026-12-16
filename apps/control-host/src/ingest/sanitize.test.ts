@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { attemptOf, batch } from "../testing/ingest.ts";
 import { valueMasker } from "./adapters.ts";
+import { attemptIdentity } from "./attempt-lane.ts";
 import { decodeTraceRequest } from "./otlp-json.ts";
 import { sanitizeSpan } from "./sanitize.ts";
 
@@ -13,7 +14,7 @@ function run(
   const [span] = decodeTraceRequest(batch(options));
   if (span === undefined) throw new Error("no span");
   return sanitizeSpan(span, {
-    attempt: attemptOf(),
+    identity: attemptIdentity(attemptOf()),
     contentMode: "full",
     contentDropped: false,
     fenced: false,
@@ -70,7 +71,7 @@ describe("tenant attributes", () => {
   test("a session without a workspace stamps none, so it goes to the install tenant", () => {
     const out = run(
       { attributes: forged },
-      { attempt: attemptOf({ workspaceId: undefined }) },
+      { identity: attemptIdentity(attemptOf({ workspaceId: undefined })) },
     );
     expect("werft.workspace_id" in out.attributes).toBe(false);
   });

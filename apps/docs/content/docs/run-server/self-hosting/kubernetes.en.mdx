@@ -21,9 +21,9 @@ Cluster installation operators install a production Werft server on Kubernetes u
 | S3-compatible object store | One bucket with versioning, Object Lock, and SSE-S3 (`AES256`) enabled |
 | External network | Anonymous pull of chart and images from `ghcr.io` |
 
-A CNI that does not enforce NetworkPolicy provides no worker isolation. The default `locked` protection mode requires the bucket settings above, or api refuses to start. For non-AWS endpoints, align `config.aws.endpointUrl` with the credential allowlist and verify [Prepare a checkpoint bucket](/run-server/self-hosting/prepare-checkpoint-bucket) and [Storage and limits](/run-server/self-hosting/reference/storage). See [Deployment package contract](/run-server/self-hosting/reference/packages) for selecting chart and image versions.
+A CNI that does not enforce NetworkPolicy provides no worker isolation. The default `locked` protection mode requires the bucket settings above, or api refuses to start. For non-AWS endpoints, align `config.aws.endpointUrl` with the credential allowlist and verify [Prepare a checkpoint bucket](/run-server/self-hosting/prepare-storage#2-checkpoint-bucket-준비) and [Storage and limits](/run-server/self-hosting/reference/storage). See [Deployment package contract](/run-server/self-hosting/reference/packages) for selecting chart and image versions.
 
-The chart does not create PostgreSQL, the object store, the Secret, or a Git server, and it does not pre-create worker Pods (the scheduler creates them per session). Published images are multi-architecture indexes for `linux/amd64` and `linux/arm64`, and repository URLs in the settings document must be reachable by workers through the egress proxy (the kind trial Git server is not for production). On a trial cluster with no production data, you can set up a test database and object store with [Trial database and object store for the chart](/run-server/self-hosting/try-chart-dependencies).
+The chart does not create PostgreSQL, the object store, the Secret, or a Git server, and it does not pre-create worker Pods (the scheduler creates them per session). Published images are multi-architecture indexes for `linux/amd64` and `linux/arm64`, and repository URLs in the settings document must be reachable by workers through the egress proxy (the kind trial Git server is not for production). On a trial cluster with no production data, you can set up a test database and object store with [Trial database and object store for the chart](/run-server/self-hosting/try-locally#3-chart-시험용-db와-object-store).
 
 The examples below assume both the namespace and release are named `werft`. Before running commands, check `kubectl config current-context` and `KUBECONFIG` point at the right cluster. Because `helm` reads `KUBECONFIG` (or `~/.kube/config`), on k3s run `export KUBECONFIG=/etc/rancher/k3s/k3s.yaml` from a root shell. If your release name does not contain `werft`, the fullname is `<release>-werft`; replace `-n`, `--namespace`, `deploy/werft-*`, and `svc/werft-*` accordingly. Pick an installation id that is a **lowercase DNS label of 32 characters or fewer**, and prepare your [access path](/run-server/self-hosting/access) before remote bootstrap.
 
@@ -88,6 +88,42 @@ api:
 
 Install and sign-in work without it, but Slack app creation, Slack/GitHub account linking, console GitHub App creation, [SSO sign-in](/run-server/self-hosting/sso) provider creation, and MCP OAuth connect/re-auth cannot start. Because Slack event URLs are derived from this value, use an https origin if Slack events arrive at the console address, or have an admin save a separate public entrance's https address under **Settings > Integrations > Slack** ("Events entrance URL"). To add or change it later, rerun step 4 with the same `VERSION`.
 
+#### Availability settings (optional) [#가용성-설정선택]
+
+The chart can create a HorizontalPodAutoscaler (HPA) for the api, PodDisruptionBudgets (PDB) for the api and the egress proxy, and zone and node spreading for both Deployments. All are off by default, and while they are off the render is the same as a chart without these values. `values-aws.example.yaml` turns them all on. These are the defaults when on:
+
+```yaml
+api:
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 4
+    targetCPUUtilizationPercentage: 70
+  podDisruptionBudget:
+    enabled: true
+    maxUnavailable: 1
+  topologySpread:
+    enabled: true
+egressProxy:
+  podDisruptionBudget:
+    enabled: true
+    maxUnavailable: 1
+  topologySpread:
+    enabled: true
+```
+
+- **api autoscaling** (`api.autoscaling`): when the api Pods' average CPU use goes above `targetCPUUtilizationPercentage`% of `api.resources.requests.cpu` (default `250m`), the HPA adds Pods up to `maxReplicas`, and removes them down to `minReplicas` when it falls. The cluster needs a metrics API (metrics-server). When on, the Deployment carries no `replicas` and the HPA sets the count, so `api.replicas` is not read. The upgrade that turns it on can drop the api to one Pod until the HPA raises it back to `minReplicas`, so turn it on at a quiet time. The 70% default is not a measured value; tune it from the api's CPU in operation.
+- **api stop wait**: on a stop signal the chart's api Pod sleeps 5 seconds in a `preStop` hook before it stops, and `terminationGracePeriodSeconds` is `50`. The pause keeps a connection that arrives before the Pod leaves the Service from hitting an already closed listener. The HPA takes an api Pod down on every scale-in, so turn `api.autoscaling` on only with a chart that has this `preStop`. If you set `api.terminationGracePeriodSeconds` yourself, do not go below `50`.
+- **Database connections**: each api Pod opens up to 15 database connections. If `maxReplicas` is above `2`, add the extra Pods × 15 to the total in [Database connections](/run-server/self-hosting/reference/database) and compare it with `max_connections`. With `maxReplicas: 4`, that is 30 more.
+- **PDB** (`podDisruptionBudget`): a node drain (`kubectl drain`) or a cluster autoscaler scale-down evicts at most `maxUnavailable` Pods (an integer of 1 or more) at a time. It does not hold back a rollout or an HPA scale-down. An egress proxy Pod going down does not wait for the worker connections through it; they are cut.
+- **Spreading** (`topologySpread`): Pods prefer an even spread over zones (`topology.kubernetes.io/zone`) and nodes (`kubernetes.io/hostname`) (`ScheduleAnyway`). A Pod still starts when it cannot be spread.
+
+A wrong value (not an integer or 0, `maxReplicas` below `minReplicas`, or the HPA on without `api.resources.requests.cpu`) fails the `helm` render. To turn them on or off, rerun step 4 with the same `VERSION`, then check:
+
+```bash
+kubectl -n werft get hpa,pdb
+```
+
 ### 4. Install and roll out [#4-설치와-rollout]
 
 Verify DB, S3, Secret, and CNI readiness, then install the chart.
@@ -110,7 +146,7 @@ for d in api egress-proxy reconciler scheduler slack; do
 done
 ```
 
-If the first install fails on image path or pull permissions, fix values and rerun. If Deployments already exist and you changed a worker image, upgrade checks apply—if no sessions exist yet, clean up with [Stop and remove Kubernetes](/run-server/self-hosting/remove-kubernetes) and start over.
+If the first install fails on image path or pull permissions, fix values and rerun. If Deployments already exist and you changed a worker image, upgrade checks apply—if no sessions exist yet, clean up with [Stop and remove Kubernetes](/run-server/self-hosting/stop-and-remove#2-kubernetes-중지와-제거) and start over.
 
 3. Optional: pre-pull worker images to reduce first-session startup latency (images are several hundred MB and are not re-downloaded when already cached on a node). Setting `worker.prePull.enabled: true` deploys a DaemonSet on worker nodes (selected by `worker.nodeSelector` and `worker.tolerations`) that pulls all worker images on install and upgrade.
 
@@ -166,6 +202,43 @@ curl --max-time 10 -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/r
 
 3. For the front TLS reverse proxy, use the console entrance `server` block in [Public entrance: open only the Slack paths](/run-server/self-hosting/access#공개-입구-slack-경로만-열기) with upstream `127.0.0.1:3000`. The proxy blocks `/internal`, preserves `Host`, and disables SSE buffering; set its https origin as `CONSOLE_ORIGIN` in step 3. On ALB, any other controller, or a standalone proxy, also block requests whose path contains a backslash (`\`) or `%5C` with `400` (Bun rewrites raw backslashes to `/`, which can turn `/x/..\internal/x` into `/internal/x`).
 
+### 6. Stronger isolation (gVisor, optional) [#6-더-강한-격리gvisor-선택]
+
+By default worker Pods run on the node's default runtime (usually runc). For stronger isolation, run the worker Pods alone on a sandbox runtime such as gVisor. It is off by default.
+
+1. The cluster operator prepares the cluster first. The chart does not create a RuntimeClass; it only takes its name. Install gVisor (`runsc`) and its containerd shim (`containerd-shim-runsc-v1`) on the nodes workers run on, register a `runsc` handler with containerd, and create a RuntimeClass pointing at that handler. A managed gVisor node pool such as GKE Sandbox already has both.
+
+```yaml
+apiVersion: node.k8s.io/v1
+kind: RuntimeClass
+metadata:
+  name: gvisor
+handler: runsc
+```
+
+2. Put the name in your values file and run the step 4 command again with the same `VERSION`. Clearing the value turns it back off.
+
+```yaml
+worker:
+  runtimeClassName: gvisor
+```
+
+Only the scheduler takes this value, and it sets `runtimeClassName` on the worker Pod it creates for each session. The chart's own Pods (api, egress proxy, scheduler and the rest) and the pre-pull DaemonSet stay on the node's default runtime. Running workers are recreated with the new setting, as with any other worker setting change. If the gVisor nodes are tainted, send worker Pods there with the RuntimeClass `scheduling` field, and with pre-pull on, set `worker.nodeSelector` and `worker.tolerations` to match. A name the cluster does not have makes worker Pod creation fail and no session starts, so after turning it on, run one session and check the worker Pod's runtime.
+
+```bash
+kubectl get runtimeclass gvisor
+kubectl -n werft get pods -l app.kubernetes.io/component=worker \
+  -o custom-columns=NAME:.metadata.name,RUNTIME:.spec.runtimeClassName
+```
+
+Known limits:
+
+- **Performance**: gVisor handles system calls in a user-space kernel. Work that opens and closes many files (git clone and checkout, package installs, builds) and network throughput are slower than on runc, and each sandbox uses a little more memory.
+- **Some syscalls**: Not every Linux system call or `/proc` and `/sys` entry is implemented (for example io_uring, eBPF, kernel modules). Tools that depend on them fail or behave differently. See the syscall compatibility tables in the gVisor documentation.
+- **Tools in the worker**: git, package installs (npm, pip and so on) and ordinary builds usually work, more slowly. The worker image has no browser; a repository task that starts a browser with its own sandbox may need extra flags. Werft does not detect tools that break when this is on and does not warn in the console, so before turning it on, run a session against a real repository on a test cluster.
+- **Network isolation**: gVisor adds a kernel boundary; it does not replace the egress rules. Worker isolation still depends on a CNI that enforces NetworkPolicy.
+- **Verified scope**: Werft's tests confirm that this value reaches the worker Pod as `runtimeClassName`. A worker turn running on a real `runsc` has not been measured yet, so follow the advice above to run one session after turning it on and check.
+
 ## Verify [#확인]
 
 1. Verify in-cluster api readiness (`/readyz` body with `200`, `/docs` `200`). If readiness fails after 30 attempts, the script stops its own port-forward PID and exits non-zero.
@@ -210,7 +283,7 @@ curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://<host>/internal
 
 ## Roll back [#되돌리기]
 
-Do not automatically roll back to a previous revision. After a failed first install, inspect namespace resources and follow [Stop and remove Kubernetes](/run-server/self-hosting/remove-kubernetes), preserving PVCs and uncollected checkpoints in the bucket. Stop step 5's port-forward with `sudo systemctl disable --now werft-console.service` and delete the unit file.
+Do not automatically roll back to a previous revision. After a failed first install, inspect namespace resources and follow [Stop and remove Kubernetes](/run-server/self-hosting/stop-and-remove#2-kubernetes-중지와-제거), preserving PVCs and uncollected checkpoints in the bucket. Stop step 5's port-forward with `sudo systemctl disable --now werft-console.service` and delete the unit file.
 
 ## Next steps [#다음에-읽을-곳]
 
@@ -260,12 +333,12 @@ Do not automatically roll back to a previous revision. After a failed first inst
 <a id="まず-kind-で試す" />
 <a id="kind에서-먼저-해-보기" />
 
-[Try an installation on kind](/run-server/self-hosting/try-kind#무엇을-하게-되나)
+[Try an installation on kind](/run-server/self-hosting/try-locally#무엇을-하게-되나)
 
 <a id="upgrade-and-remove" />
 <a id="アップグレードと削除" />
 <a id="업그레이드와-제거" />
 
-[Stop and remove Kubernetes](/run-server/self-hosting/remove-kubernetes#무엇을-하게-되나)
+[Stop and remove Kubernetes](/run-server/self-hosting/stop-and-remove#2-kubernetes-중지와-제거)
 
 </details>

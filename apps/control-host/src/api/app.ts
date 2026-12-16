@@ -30,6 +30,7 @@ import {
   AppError,
   type AuthorizationPolicy,
   type Caller,
+  type ConversationRuntimeToken,
   callerFor,
   EXTENSION_MANAGER_ROLES,
   type IdentityStore,
@@ -57,7 +58,7 @@ import {
   buildOpenApiDocument,
 } from "./openapi.ts";
 import type { ReadinessProbe } from "./readiness.ts";
-import { RequestTracing } from "./request-tracing.ts";
+import { type ApiErrorNote, RequestTracing } from "./request-tracing.ts";
 import { actionForScope, missingScope } from "./scope-policy.ts";
 import { createWebDistHandler } from "./web-dist.ts";
 
@@ -77,6 +78,10 @@ interface ApiVariables {
   // The idle clock while the handler does database work: above the request
   // deadline under /v1, off (0) elsewhere.
   handlerIdleSeconds?: number;
+  // The error answer's code, for the request's span.
+  apiError?: ApiErrorNote;
+  // The conversation runtime token its own routes were asked with.
+  runtimeToken?: ConversationRuntimeToken;
 }
 
 interface ApiBindings {
@@ -332,6 +337,7 @@ function errorResponse(
   retryable = false,
   details: unknown = null,
 ): Response {
+  context.set("apiError", { code, retryable });
   return context.json(
     apiErrorResponseSchema.parse({
       error: {
@@ -612,6 +618,9 @@ function useErrorHandlers(
       );
     }
     logger.error("Unhandled API request error", {
+      // The logger lifts an Error to the record's masked `error`; a thrown
+      // value that is not an Error is never logged.
+      ...(error instanceof Error ? { error } : {}),
       error_name: error instanceof Error ? error.name : "UnknownError",
       method: context.req.method,
       path: context.req.path,

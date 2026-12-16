@@ -5,6 +5,7 @@ import { agentAccessKo } from "./agent-access.ts";
 import { agentAdminsKo } from "./agent-admins.ts";
 import { agentConversationsKo } from "./agent-conversations.ts";
 import { agentCredentialsKo } from "./agent-credentials.ts";
+import { agentFollowUpsKo } from "./agent-follow-ups.ts";
 import { agentGitHubKo } from "./agent-github.ts";
 import { agentListKo } from "./agent-list.ts";
 import { agentMemoryKo } from "./agent-memory.ts";
@@ -34,6 +35,7 @@ import { modelsKo } from "./models.ts";
 import { networkAccessKo } from "./network-access.ts";
 import { outputsKo } from "./outputs.ts";
 import { preferencesKo } from "./preferences.ts";
+import { runtimePackagesKo } from "./runtime-packages.ts";
 import { sessionCleanupsKo } from "./session-cleanups.ts";
 import { sessionListKo } from "./session-list.ts";
 import { sessionTaskKo } from "./session-task.ts";
@@ -152,10 +154,10 @@ export const slackKo = {
     "앱을 만든 Slack 사용자({previous})와 지금 App Configuration Token의 사용자({user})가 다릅니다. 이 토큰으로는 앱을 설치하거나 고치지 못할 수 있습니다. 설치가 실패하면 {previous}의 토큰을 다시 등록하거나 {user}를 앱 공동 작업자로 추가하세요. 앱을 Slack에서 이미 지웠다면 위험 구역에서 앱을 삭제하고 다시 설치하세요.",
   "slack.releaseUnavailable.title": "Slack에서는 세션을 시작할 수 없습니다",
   "slack.releaseUnavailable.body":
-    "활성 릴리스({release})의 모델 연결이 꺼졌거나, 그 모델이 연결의 모델 목록에서 빠졌습니다. Slack 멘션과 DM은 거절되고 스레드에 안내만 남습니다. 상세 설정에서 쓸 수 있는 연결과 모델을 골라 저장하면 새 릴리스가 만들어집니다.",
-  "slack.noActiveRelease.title": "활성 릴리스가 없습니다",
+    "지금 설정({release})의 모델 연결이 꺼졌거나, 그 모델이 연결의 모델 목록에서 빠졌습니다. Slack 멘션과 DM은 거절되고 스레드에 안내만 남습니다. 상세 설정에서 쓸 수 있는 연결과 모델을 골라 저장하면 새 릴리스가 만들어집니다.",
+  "slack.noActiveRelease.title": "지금 설정이 없습니다",
   "slack.noActiveRelease.body":
-    "릴리스가 켜지기 전에는 Slack 멘션과 DM이 거절되고 스레드에 안내만 남습니다. 상세 설정에서 연결과 모델을 골라 저장하면 첫 릴리스가 만들어집니다.",
+    "첫 설정을 쓰기 전에는 Slack 멘션과 DM이 거절되고 스레드에 안내만 남습니다. 상세 설정에서 연결과 모델을 골라 저장하면 첫 릴리스가 만들어집니다.",
   "slack.state.error": "오류",
   "slack.createInstall": "Slack 앱 만들고 설치",
   "slack.configToken.unset":
@@ -281,6 +283,11 @@ export const slackKo = {
   "slack.judgments.reasonCount": "{reason} {count}",
   "slack.judgments.proposals": "최근 {days}일 작업 제안 {count}건",
   "slack.judgments.proposalResultCount": "{result} {count}건",
+  "slack.judgments.shadowSpeak": "하루 지난 shadow 판단: 말했을 것 {count}건",
+  "slack.judgments.shadowSpeakCalled":
+    "그중 그 스레드에서 나중에 부름 {count}건",
+  "slack.judgments.shadowQuietCalled": "조용히 둔 글에 나중에 부름 {count}건",
+  "slack.judgments.shadowSpeechHint": "답글 스레드는 덜 셈",
   "slack.judgments.recent": "최근 판단",
   "slack.judgments.when": "판단 시각",
   "slack.judgments.decision": "판단",
@@ -305,9 +312,9 @@ export const slackKo = {
   "slack.judgments.open": "Slack에서 보기",
   "slack.judgments.openOf": "{channel}의 글을 Slack에서 보기",
   "slack.judgments.noRelease":
-    "활성 릴리스가 없어 판단에 쓰는 에이전트 지침이 없습니다.",
+    "지금 설정이 없어 판단에 쓰는 에이전트 지침이 없습니다.",
   "slack.judgments.noSnapshot":
-    "활성 릴리스는 지침을 남기기 전에 만들어 판단은 고정 기준만 씁니다. 새 릴리스를 만들면 저장소의 지침이 반영됩니다.",
+    "지금 설정은 지침을 남기기 전에 만들어 판단은 고정 기준만 씁니다. 새 릴리스를 만들면 저장소의 지침이 반영됩니다.",
   "slack.judgments.noRepository":
     "판단 지침은 저장소의 AGENTS.md로 정합니다. 저장소를 연결하면 쓸 수 있습니다.",
   "slack.judgments.instructions": "M1 지침: 릴리스 {release}, commit {commit}",
@@ -330,7 +337,7 @@ export const slackKo = {
   "slack.judgments.reason.concurrency_limited": "순서를 기다려 미룸",
   "slack.judgments.reason.rate_limited": "이전 판의 시간당 상한 넘김",
   "slack.judgments.reason.input_too_large": "입력이 너무 큼",
-  "slack.judgments.reason.no_active_release": "활성 릴리스 없음",
+  "slack.judgments.reason.no_active_release": "지금 설정 없음",
   "slack.judgments.reason.model_unavailable": "모델을 쓸 수 없음",
   "slack.judgments.reason.timed_out": "시간 초과",
   "slack.judgments.reason.unreachable": "모델에 닿지 못함",
@@ -482,6 +489,7 @@ export const ko = {
   ...outputsKo,
   ...sessionTaskKo,
   ...sessionCleanupsKo,
+  ...runtimePackagesKo,
   ...apiKeysKo,
   ...workspaceKo,
   ...workspaceMcpKo,
@@ -498,6 +506,7 @@ export const ko = {
   ...agentGitHubKo,
   ...agentAccessKo,
   ...agentConversationsKo,
+  ...agentFollowUpsKo,
   ...agentMemoryKo,
   ...memoryAccessKo,
   ...usageKo,

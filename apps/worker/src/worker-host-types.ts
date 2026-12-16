@@ -367,11 +367,11 @@ export const CHECKPOINT_PROCESS_POLL_MS = 20;
 export const OUTSIDE_TURN_CHECKPOINT = {
   /**
    * How long past the idle timeout background work may still end by itself.
-   * Five minutes: with the default 30 minute idle timeout the slot is held
-   * at most a sixth longer, and an installation that set a short timeout
-   * still lets a build or a test run started at the turn's end finish.
+   * Thirty minutes: with the default two minute idle timeout a build or a
+   * dev server started at the turn's end still has thirty-two minutes before
+   * it is stopped, and the slot is held that long only while such work runs.
    */
-  idleBackgroundGraceMs: 5 * 60_000,
+  idleBackgroundGraceMs: 30 * 60_000,
   /**
    * What the end of that grace does. `stop` ends the run's descendant
    * processes, captures and exits; `wait` puts the exit off until they end.
@@ -533,6 +533,34 @@ export function terminalOf(
     usage: ended.usage ?? null,
     context: ended.context ?? null,
   };
+}
+
+/**
+ * A result naming no input that ends an answer the engine began on its own
+ * (a background task ended between turns) while this turn's input waited:
+ * not this turn's end. A turn the worker cut settles on it as before: what
+ * the engine does with a queued input after a cut is unmeasured, and the
+ * turn must not wait on a result that may never come.
+ */
+export function answersNoTurnInput(ended: TurnEnded, turn: Turn): boolean {
+  return (
+    ended.unprompted === true &&
+    ended.inputs.length === 0 &&
+    !turn.interrupting &&
+    !turn.timedOut &&
+    turn.limit === undefined
+  );
+}
+
+/**
+ * Whether a result is this turn's: one naming other inputs belongs to a batch
+ * the turn is not part of, and one naming nothing settles nothing on its own.
+ */
+export function concernsTurn(ended: TurnEnded, turn: Turn): boolean {
+  return (
+    !answersNoTurnInput(ended, turn) &&
+    (ended.inputs.length === 0 || ended.inputs.includes(turn.uuid))
+  );
 }
 
 export function failureReason(ended: TurnEnded): string {

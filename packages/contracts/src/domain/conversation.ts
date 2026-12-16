@@ -96,9 +96,15 @@ export type EngagementKind = z.infer<typeof engagementKindSchema>;
  * What wrote a conversation turn's row: `web_input` is a web input's, made
  * when it was taken to hold its text, `received` with no decision until a
  * turn runs on it; `m2` is a turn the conversation runtime ran. A count of
- * turns or judgments leaves the `received` ones out.
+ * turns or judgments leaves the `received` ones out. `routine_run` is a
+ * routine's run queued in its thread's line: the server runs it without a
+ * model, so the runtime is never handed one.
  */
-export const CONVERSATION_TURN_ORIGIN_VALUES = ["web_input", "m2"] as const;
+export const CONVERSATION_TURN_ORIGIN_VALUES = [
+  "web_input",
+  "m2",
+  "routine_run",
+] as const;
 export type ConversationTurnOrigin =
   (typeof CONVERSATION_TURN_ORIGIN_VALUES)[number];
 
@@ -107,15 +113,22 @@ export type ConversationTurnOrigin =
  * person who called the agent and waits for its answer (a mention, a DM, a
  * web input, an operator's input); `engaged`, a reply nobody addressed to it
  * in a thread it took part in; `overheard`, channel posts nobody addressed
- * to it.
+ * to it; `scheduled`, a routine's run, which nobody waits on.
  */
 export const CONVERSATION_TURN_PRIORITY_CLASS_VALUES = [
   "called",
   "engaged",
   "overheard",
+  "scheduled",
 ] as const;
 export type ConversationTurnPriorityClass =
   (typeof CONVERSATION_TURN_PRIORITY_CLASS_VALUES)[number];
+
+/**
+ * How late after its time a `scheduled` turn (a routine's run, a follow-up an
+ * agent set) is still queued. Past it the server was down: it is not run late.
+ */
+export const SCHEDULED_TURN_GRACE_MS = 10 * 60_000;
 
 /**
  * Where a conversation turn's row is: `running` until it ends `decided`

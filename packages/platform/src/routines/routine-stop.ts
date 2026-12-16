@@ -10,15 +10,22 @@ export const ROUTINE_STOP_AFTER = 3;
 export type RoutineRunResult = "succeeded" | RoutineSkipReason;
 
 /**
- * Whether a skip counts toward stopping the routine. A server that was down
- * is not the routine's fault, so it neither counts nor clears the streak.
+ * Whether a skip counts toward stopping the routine. A server that was down,
+ * or a Slack that could not say who is in a channel, is not the routine's
+ * fault, so it neither counts nor clears the streak.
  */
 export function countsTowardStop(reason: RoutineSkipReason): boolean {
   switch (reason) {
     case "previous_run_open":
     case "failed":
+    case "agent_stopped":
+    case "no_agent_admin":
+    case "place_unreachable":
+    case "thread_work_stopped":
+    case "budget_refused":
       return true;
     case "server_down":
+    case "membership_unconfirmed":
       return false;
   }
 }
@@ -59,4 +66,25 @@ export function runTokenPauseDue(use: RunTokenUse): boolean {
   }
   const base = Math.max(use.tokenPauseBase, use.runStartTokens);
   return use.providerTokens - base >= maxTokens;
+}
+
+export type RunTokenRecord = {
+  state: "open" | "ended" | "skipped" | "failed";
+  /** The session's provider tokens when the run opened; null with no session. */
+  startTokens: number | null;
+  /** When it ended; null while open, or on a row ended before it was kept. */
+  endTokens: number | null;
+  /** The session's tokens now, read for an open run. */
+  nowTokens: number | null;
+};
+
+/**
+ * The tokens a run used, from its start to its end, or to now while it is
+ * open. What a person spends in its thread after it ended is no run's. Null
+ * when a value it needs is not there.
+ */
+export function runTokensUsed(run: RunTokenRecord): number | null {
+  if (run.state === "skipped" || run.startTokens === null) return null;
+  const until = run.state === "open" ? run.nowTokens : run.endTokens;
+  return until === null ? null : until - run.startTokens;
 }

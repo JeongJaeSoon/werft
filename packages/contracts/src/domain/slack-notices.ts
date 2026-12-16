@@ -66,6 +66,11 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // sentence ending, unlike the lines around them.
   workerGone: "하던 턴이 끊겼습니다.",
   workerGoneNote: "마지막 저장 뒤에 한 일은 남아 있을 수 있습니다.",
+  // A cut-off turn the platform runs again by itself, said once per request,
+  // and the last such run that did not get it going. Drafts in the same
+  // sentence ending as workerGone, until the owner fixes them.
+  cutTurnRetrying: "하던 턴이 끊겨 다시 시도합니다.",
+  cutTurnGaveUp: "하던 턴이 끊겨 다시 시도했지만 이어 가지 못했습니다.",
   startFresh: "작업이 중간에 끊겼어요. 이 대화에는 아직 저장 지점이 없어요.",
   startFreshWarning:
     "이전 대화 문맥 없이 같은 요청을 처음부터 다시 해요. 끊기기 전에 한 일은 확인이 필요해요.",
@@ -331,6 +336,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "이 회차가 한 회차 최대 토큰({tokens})을 넘겨 멈췄어요. 이어 가려면 이 스레드에 한 줄 남겨 주세요.",
   routineServerDown:
     "서버가 쉬는 동안 '{name}' 정해진 시간 실행의 회차 {count}번이 지나가 건너뛰었어요. 다음 회차는 정해진 시각에 돌아요.",
+  // A follow-up the agent set in the thread, whose time the server let pass.
+  followUpServerDown:
+    "서버가 쉬는 동안 이 스레드를 다시 확인하기로 한 때가 지나가 건너뛰었어요. 아직 필요하면 다시 요청해 주세요.",
   // What the presser of [Pause] alone is told.
   routinePaused: "정해진 시간 실행을 멈췄어요. 웹 콘솔에서 다시 켤 수 있어요",
   routineAlreadyPaused: "이 정해진 시간 실행은 이미 멈춰 있어요",
@@ -395,6 +403,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     ownershipLostContinued: "最後の保存地点から続けています",
     workerGone: "作業中のターンが途切れました。",
     workerGoneNote: "最後の保存の後に行った作業は残っている場合があります。",
+    cutTurnRetrying: "作業中のターンが途切れたため、再試行します。",
+    cutTurnGaveUp:
+      "作業中のターンが途切れ、再試行しましたが続けられませんでした。",
     startFresh:
       "作業が途中で途切れました。この会話にはまだ保存地点がありません。",
     startFreshWarning:
@@ -576,6 +587,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "この実行は1回あたりの最大トークン（{tokens}）を超えたため止まりました。続けるには、このスレッドに一言書いてください。",
     routineServerDown:
       "サーバーが止まっていた間に、定期実行「{name}」の実行{count}回が過ぎたためスキップしました。次の実行は予定の時刻に行います。",
+    followUpServerDown:
+      "サーバーが止まっていた間に、このスレッドをあとで確認する予定の時刻が過ぎたためスキップしました。まだ必要な場合は、もう一度依頼してください。",
     routinePaused: "定期実行を停止しました。Webコンソールで再開できます",
     routineAlreadyPaused: "この定期実行はすでに停止しています",
     routineDeleted: "この定期実行は削除されています",
@@ -631,6 +644,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     ownershipLostContinued: "Continuing from the last save point",
     workerGone: "The turn was cut off.",
     workerGoneNote: "Work done after the last save may still be there.",
+    cutTurnRetrying: "The turn was cut off. Trying again.",
+    cutTurnGaveUp:
+      "The turn was cut off, and trying again did not get it going.",
     startFresh:
       "The work was cut off partway. This conversation has no save point yet.",
     startFreshWarning:
@@ -810,6 +826,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "This run stopped past its per-run token maximum ({tokens}). To carry on, write a line in this thread.",
     routineServerDown:
       "{count} runs of the scheduled run '{name}' passed while the server was down, so they were skipped. The next run goes at its scheduled time.",
+    followUpServerDown:
+      "The time set to check this thread again passed while the server was down, so it was skipped. Ask again if it is still needed.",
     routinePaused:
       "The scheduled run is paused. You can turn it back on in the web console",
     routineAlreadyPaused: "This scheduled run is already paused",

@@ -24,6 +24,7 @@ import {
 } from "@opentelemetry/sdk-trace";
 import { sanitizeText } from "@werft-ai/system";
 
+import { imageVersion } from "../index.ts";
 import type { SpanExporterLike } from "./bounded-exporter.ts";
 import type { TracingSettings } from "./config.ts";
 import type { IngestSpan } from "./ingest-span.ts";
@@ -329,6 +330,8 @@ export function createOtelTracer(config: OtelTracerConfig): OtelTracer {
       ...config.resourceAttributes,
       "service.name": config.serviceName,
       "service.namespace": "werft",
+      // The version the process's log lines carry.
+      "service.version": imageVersion(process.env),
     }),
     sampler: new TraceIdSampler(config.sampler.ratio),
     idGenerator,

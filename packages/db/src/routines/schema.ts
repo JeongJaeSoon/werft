@@ -45,6 +45,12 @@ export const ROUTINE_SKIP_REASON_VALUES = [
   "previous_run_open",
   "server_down",
   "failed",
+  "agent_stopped",
+  "no_agent_admin",
+  "place_unreachable",
+  "thread_work_stopped",
+  "budget_refused",
+  "membership_unconfirmed",
 ] as const satisfies readonly RoutineSkipReason[];
 const ROUTINE_SCHEDULE_KIND_VALUES = [
   "once",
@@ -143,6 +149,8 @@ export const routineRuns = pgTable(
     sessionTokensAtStart: bigint("session_tokens_at_start", {
       mode: "number",
     }),
+    // Read when the run ends: a person may go on in its thread after that.
+    sessionTokensAtEnd: bigint("session_tokens_at_end", { mode: "number" }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -163,9 +171,10 @@ export const routineRuns = pgTable(
       "routine_runs_state_check",
       sql`${table.state} IN (${sql.raw(sqlList(ROUTINE_RUN_STATE_VALUES))}) AND (${table.state} = 'open') = (${table.endedAt} IS NULL)`,
     ),
+    // A failed run may lack its reason: one an older release ended has none.
     check(
       "routine_runs_reason_check",
-      sql`(${table.state} = 'skipped') = (${table.reason} IS NOT NULL) AND (${table.reason} IS NULL OR ${table.reason} IN (${sql.raw(sqlList(ROUTINE_SKIP_REASON_VALUES))}))`,
+      sql`(${table.state} <> 'skipped' OR ${table.reason} IS NOT NULL) AND (${table.reason} IS NULL OR ${table.state} IN ('skipped', 'failed')) AND (${table.reason} IS NULL OR ${table.reason} IN (${sql.raw(sqlList(ROUTINE_SKIP_REASON_VALUES))}))`,
     ),
     check(
       "routine_runs_missed_check",
@@ -174,6 +183,10 @@ export const routineRuns = pgTable(
     check(
       "routine_runs_value_check",
       sql`(${table.noticeTs} IS NULL OR ${table.noticeTs} ~ ${sql.raw(SLACK_TS)}) AND (${table.turnSequence} IS NULL OR ${table.turnSequence} >= 1) AND (${table.sessionTokensAtStart} IS NULL OR ${table.sessionTokensAtStart} >= 0)`,
+    ),
+    check(
+      "routine_runs_end_tokens_check",
+      sql`${table.sessionTokensAtEnd} IS NULL OR ${table.sessionTokensAtEnd} >= 0`,
     ),
   ],
 );

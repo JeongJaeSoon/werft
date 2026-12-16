@@ -179,6 +179,18 @@ export const sessions = pgTable(
     contextResetCheckpointRevision: integer(
       "context_reset_checkpoint_revision",
     ),
+    // A person asked for a new context on a session that takes work (a
+    // restart): the worker bound then is sent away at its next poll for
+    // input, and the next claim retires the turns and the pointer as a
+    // start_fresh does and clears this.
+    contextRestartRequestedAt: timestamp("context_restart_requested_at", {
+      withTimezone: true,
+    }),
+    // The pointer that claim retired: its workspace alone is what a worker
+    // brings back where the volume is gone, at every claim until a checkpoint
+    // of the new context commits. A start_fresh decision and a lost
+    // checkpoint clear it too: neither leaves anything to bring back.
+    workspaceRestoreRevision: integer("workspace_restore_revision"),
     // The worker's last successful transcript mirror write, as it reported
     // it; only ever moves forward.
     lastTranscriptPersistedAt: timestamp("last_transcript_persisted_at", {
@@ -476,6 +488,14 @@ export const sessions = pgTable(
     index("sessions_owner_in_flight_idx")
       .on(table.ownerId, table.createdAt, table.id)
       .where(sql`${table.status} IN ('running', 'needs_input')`),
+    // A workspace's sessions paused on a person's answer: where the inbox
+    // finds a request held past its expiry, which no longer reads as
+    // unresolved, without reading every request ever asked.
+    index("sessions_owner_awaiting_input_idx")
+      .on(table.ownerId)
+      .where(
+        sql`${table.admissionState} = 'paused' AND ${table.pauseReason} = 'awaiting_input'`,
+      ),
     // The reconciler's sweep for waits that ended with no write.
     index("sessions_input_announced_idx")
       .on(table.id)
@@ -553,13 +573,18 @@ export const storageUsage = pgTable(
  * its continuation ([Continue]), whose input it already is; Slack or an admin
  * deleted its message; the web input it came from can no longer be read
  * where it is kept; or an emergency stop of its channel cut it off, so only
- * a person's [Continue] goes on from it.
+ * a person's [Continue] goes on from it. `retry`: the turn is the platform's
+ * own run of the cut-off turn's input again, which it already is.
+ * `left_trace`: the cut-off turn left a trace of having reached outside, so
+ * its input is not run again unasked; only a person's [Continue] goes on.
  */
 export const PREPEND_SKIP_REASONS = [
   "continuation",
   "deleted_source",
   "unreadable_web_input",
   "emergency_stopped",
+  "retry",
+  "left_trace",
 ] as const;
 export type PrependSkipReason = (typeof PREPEND_SKIP_REASONS)[number];
 
@@ -645,6 +670,11 @@ export const turns = pgTable(
     // turnPersonFlags (queue-keys.ts); where it waits reads sentByPerson only.
     sentByPerson: boolean("sent_by_person").notNull().default(false),
     fromPersonMessage: boolean("from_person_message").notNull().default(false),
+    // When the egress authorizer first let a call out to an address the
+    // workspace allows while the turn was its attempt's open one, written
+    // before that allow is answered (forward-allowed-turn.ts); written once.
+    // Null when none was let out, and on turns from before the column.
+    forwardAllowedAt: timestamp("forward_allowed_at", { withTimezone: true }),
   },
   (table) => [
     check(
@@ -1453,6 +1483,11 @@ export const sessionStops = pgTable(
       .notNull()
       .references(() => sessions.id, { onDelete: "cascade" }),
     idempotencyKey: text("idempotency_key").notNull(),
+    // Which request the row replays: a key used for one is a conflict for
+    // the other.
+    kind: text({ enum: ["stop", "restart"] })
+      .notNull()
+      .default("stop"),
     cancelled: integer().notNull(),
     // The turn sequence the stop interrupted; null when none was running.
     runningTurnId: text("running_turn_id"),

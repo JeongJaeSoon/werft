@@ -274,6 +274,7 @@ describe("a web input's turn start", () => {
     expect(turn?.input.text).toBe(asked.text);
     expect(turn?.input.id).not.toBe(asked.inputId);
     expect(turn?.decision_tools).toEqual(["reply", "no_reply"]);
+    expect(turn).not.toHaveProperty("repository_read_tools");
   });
 
   test("a web turn not the newest try, its rollout not on, its input gone or no store to read it: no next try is written", async () => {

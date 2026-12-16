@@ -16,7 +16,7 @@ describe("runJudgmentExchangeSettle", () => {
     const logged: [string, string, Record<string, unknown>][] = [];
     const asked: { dryRun: boolean; limit: number }[] = [];
     const result = await runJudgmentExchangeSettle({
-      environment: { RECONCILER_DRY_RUN: "1" },
+      dryRun: true,
       logger: {
         info: (message, fields) => logged.push(["info", message, fields ?? {}]),
         warn: (message, fields) => logged.push(["warn", message, fields ?? {}]),
@@ -50,7 +50,7 @@ describe("runJudgmentExchangeSettle", () => {
   test("logs nothing when nothing was settled or deleted", async () => {
     const logged: string[] = [];
     await runJudgmentExchangeSettle({
-      environment: {},
+      dryRun: false,
       logger: {
         info: (message) => logged.push(message),
         warn: (message) => logged.push(message),

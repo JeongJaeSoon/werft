@@ -19,7 +19,44 @@ import { join } from "node:path";
 import { packageChart } from "../../.github/scripts/chart-package.ts";
 import { parseImageRuntime } from "../../packages/runtime-core/src/image-runtime.ts";
 
+// What the api template and values.yaml say, held here so a change to either
+// shows as a failed check.
+const PRE_STOP_SECONDS = 5;
+const API_GRACE_SECONDS = 50;
+
 const dir = import.meta.dir;
+
+// The api's shutdown times, read as text: importing shutdown.ts would reach
+// the contracts package and with it most of the repository (ci-plan.sh lists
+// these two files for the helm job instead).
+const deadlineSource = readFileSync(
+  join(dir, "../../apps/control-host/src/api/deadline.ts"),
+  "utf8",
+);
+const shutdownSource = readFileSync(
+  join(dir, "../../apps/control-host/src/api/shutdown.ts"),
+  "utf8",
+);
+const shutdownMs = (source: string, pattern: RegExp) => {
+  const found = source.match(pattern)?.[1];
+  if (found === undefined) {
+    throw new Error(
+      `render-check: ${pattern} matches nothing in the api source`,
+    );
+  }
+  return Number(found.replaceAll("_", ""));
+};
+const SHUTDOWN_DRAIN_MS =
+  shutdownMs(deadlineSource, /export const REQUEST_DEADLINE_MS = ([\d_]+);/) +
+  shutdownMs(
+    shutdownSource,
+    /export const SHUTDOWN_DRAIN_MS = REQUEST_DEADLINE_MS \+ ([\d_]+);/,
+  );
+const SHUTDOWN_CLOSE_MS = shutdownMs(
+  shutdownSource,
+  /export const SHUTDOWN_CLOSE_MS = ([\d_]+);/,
+);
+
 const chart = join(dir, "werft");
 const ciDigests = join(dir, "ci-digests.yaml");
 const awsExample = join(chart, "values-aws.example.yaml");
@@ -99,6 +136,7 @@ function podSpecOf(m: Manifest): any {
 }
 
 const DIGEST_REF = /^[^@\s]+@sha256:[0-9a-f]{64}$/;
+const CUT_TURN_RETRY_SINCE = "cut-turn-retry-since";
 const SCHEDULER_RULES = {
   pods: ["create", "delete", "get", "list"],
   "pods/log": ["get"],
@@ -114,6 +152,7 @@ function check(
   label: string,
   manifests: Manifest[],
   scheduler: boolean,
+  workerBudget = false,
 ): string[] {
   const errors: string[] = [];
   const fail = (m: Manifest, message: string) =>
@@ -132,8 +171,10 @@ function check(
       fail(m, "pod runAsNonRoot is not true");
     }
     const wantsToken = component === "scheduler";
-    if (pod.automountServiceAccountToken !== wantsToken) {
-      fail(m, `automountServiceAccountToken is not ${wantsToken}`);
+    // The cut-turn-retry-since hook reads its Deployments with its own token.
+    const mounts = wantsToken || componentOf(m) === CUT_TURN_RETRY_SINCE;
+    if (pod.automountServiceAccountToken !== mounts) {
+      fail(m, `automountServiceAccountToken is not ${mounts}`);
     }
     for (const c of [...(pod.initContainers ?? []), ...pod.containers]) {
       const where = `container ${c.name}`;
@@ -167,7 +208,10 @@ function check(
     errors.push(`${label}: only ${workloads} workloads rendered`);
   }
 
-  const roles = manifests.filter((m) => m.kind === "Role");
+  // checkCutTurnRetrySinceHook holds the hook's Role to its own rule.
+  const roles = manifests.filter(
+    (m) => m.kind === "Role" && componentOf(m) !== CUT_TURN_RETRY_SINCE,
+  );
   if (roles.length !== (scheduler ? 1 : 0)) {
     errors.push(
       `${label}: expected ${scheduler ? 1 : 0} Role, got ${roles.length}`,
@@ -207,6 +251,45 @@ function check(
     );
     if (!/^[1-9]\d*$/.test(disk?.value ?? "")) {
       fail(m, "worker ephemeral-storage is not a positive MB count");
+    }
+  }
+
+  // Worker Pods have no controller, so the budget takes only a whole-number
+  // minAvailable; one at the int32 top allows no eviction at all. Off by
+  // default: it stalls a node drain. The api's and the egress proxy's budgets
+  // are checked by checkAvailability.
+  const budgets = manifests.filter(
+    (m) =>
+      m.kind === "PodDisruptionBudget" &&
+      !["api", "egress-proxy"].includes(
+        m.spec.selector?.matchLabels?.["app.kubernetes.io/component"],
+      ),
+  );
+  const wantBudgets = scheduler && workerBudget ? 1 : 0;
+  if (budgets.length !== wantBudgets) {
+    errors.push(
+      `${label}: expected ${wantBudgets} PodDisruptionBudget, got ${budgets.length}`,
+    );
+  }
+  for (const budget of budgets) {
+    const selector = budget.spec.selector?.matchLabels ?? {};
+    const want = {
+      ...WORKER_LABELS,
+      "werft.installation": selector["werft.installation"],
+    };
+    if (
+      !selector["werft.installation"] ||
+      JSON.stringify(Object.entries(selector).sort()) !==
+        JSON.stringify(Object.entries(want).sort()) ||
+      budget.spec.selector.matchExpressions !== undefined
+    ) {
+      fail(budget, `selector ${JSON.stringify(budget.spec.selector)}`);
+    }
+    if (
+      budget.spec.minAvailable !== 2147483647 ||
+      budget.spec.maxUnavailable !== undefined
+    ) {
+      fail(budget, "must allow no worker eviction (minAvailable 2147483647)");
     }
   }
 
@@ -1081,6 +1164,87 @@ function checkApiMetrics(
 
 // The upgrade check gates the migration, so it must run first, on upgrades
 // only, once, and see nothing but the database and the release's own values.
+/**
+ * The hook that writes cut_turn_retry_since: its Role may get the rendered
+ * control-host Deployments and the egress proxy's by name and nothing else,
+ * and it waits on each of them; its Job alone mounts
+ * that ServiceAccount's token, and it waits the longest grace of them.
+ */
+function checkCutTurnRetrySinceHook(
+  label: string,
+  manifests: Manifest[],
+  expected: { deployments: string[]; grace: number },
+): string[] {
+  const errors: string[] = [];
+  const mine = manifests.filter((m) => componentOf(m) === CUT_TURN_RETRY_SINCE);
+  const kinds = mine.map((m) => m.kind).sort();
+  if (
+    JSON.stringify(kinds) !==
+    JSON.stringify(["Job", "Role", "RoleBinding", "ServiceAccount"])
+  ) {
+    return [`${label}: cut-turn-retry-since renders ${kinds.join(", ")}`];
+  }
+  const fail = (message: string) =>
+    errors.push(`${label}: cut-turn-retry-since: ${message}`);
+  for (const m of mine) {
+    if (
+      m.metadata.annotations?.["helm.sh/hook"] !== "post-install,post-upgrade"
+    ) {
+      fail(`${m.kind} is not a post-install,post-upgrade hook`);
+    }
+  }
+  const role = mine.find((m) => m.kind === "Role");
+  if (
+    JSON.stringify(role?.rules) !==
+    JSON.stringify([
+      {
+        apiGroups: ["apps"],
+        resources: ["deployments"],
+        resourceNames: expected.deployments,
+        verbs: ["get"],
+      },
+    ])
+  ) {
+    fail(
+      `Role rules ${JSON.stringify(role?.rules)} are not get on the Deployments`,
+    );
+  }
+  const binding = mine.find((m) => m.kind === "RoleBinding");
+  const account = mine.find((m) => m.kind === "ServiceAccount");
+  if (
+    binding?.roleRef?.name !== role?.metadata.name ||
+    JSON.stringify(binding?.subjects?.map((s) => [s.kind, s.name])) !==
+      JSON.stringify([["ServiceAccount", account?.metadata.name]])
+  ) {
+    fail("RoleBinding does not bind the hook's Role to its ServiceAccount");
+  }
+  const job = mine.find((m) => m.kind === "Job");
+  const pod = job === undefined ? undefined : podSpecOf(job);
+  if (pod?.serviceAccountName !== account?.metadata.name) {
+    fail("Job does not run as the hook's ServiceAccount");
+  }
+  for (const m of manifests) {
+    if (m === job) continue;
+    if (podSpecOf(m)?.serviceAccountName === account?.metadata.name) {
+      fail(`${m.kind}/${m.metadata.name} runs as the hook's ServiceAccount`);
+    }
+  }
+  const args: string[] = pod?.containers?.[0]?.args ?? [];
+  const named = args.flatMap((arg, i) =>
+    args[i - 1] === "--deployment" ? [arg] : [],
+  );
+  if (JSON.stringify(named) !== JSON.stringify(expected.deployments)) {
+    fail(
+      `waits on ${named.join(", ")}, not ${expected.deployments.join(", ")}`,
+    );
+  }
+  const grace = args[args.indexOf("--grace-seconds") + 1];
+  if (!args.includes("--after-rollout") || grace !== String(expected.grace)) {
+    fail(`waits ${grace} s of grace after the rollout, not ${expected.grace}`);
+  }
+  return errors;
+}
+
 function checkUpgradeHook(
   label: string,
   manifests: Manifest[],
@@ -1228,11 +1392,6 @@ const CODEX_LISTED = listedWorker({
 });
 const MUST_FAIL: [string, string[], RegExp][] = [
   ["default values (no digests)", [], /digest must be sha256/],
-  ...["59", "7201", "90.5", "soon"].map((value): [string, string[], RegExp] => [
-    `worker.idleTimeoutSeconds=${value}`,
-    ["-f", ciDigests, "--set-string", `worker.idleTimeoutSeconds=${value}`],
-    /worker.idleTimeoutSeconds must be an integer from 60 to 7200/,
-  ]),
   [
     "a Codex worker image",
     [
@@ -1770,6 +1929,63 @@ const MUST_FAIL: [string, string[], RegExp][] = [
     ["-f", ciDigests, ...listInstead(workers)],
     error,
   ]),
+  ...(
+    [
+      [
+        "api.autoscaling",
+        "maxReplicas=1",
+        /api\.autoscaling\.maxReplicas \(1\) must not be below minReplicas \(2\)/,
+      ],
+      [
+        "api.autoscaling",
+        "minReplicas=0",
+        /api\.autoscaling\.minReplicas must be a positive integer \(got 0\)/,
+      ],
+      [
+        "api.autoscaling",
+        "targetCPUUtilizationPercentage=1.5",
+        /api\.autoscaling\.targetCPUUtilizationPercentage must be a positive integer \(got 1\.5\)/,
+      ],
+      [
+        "api.autoscaling",
+        "maxReplicas=null",
+        /api\.autoscaling\.maxReplicas must be a positive integer/,
+      ],
+      [
+        "api.podDisruptionBudget",
+        "maxUnavailable=0",
+        /api\.podDisruptionBudget\.maxUnavailable must be a positive integer \(got 0\)/,
+      ],
+      [
+        "egressProxy.podDisruptionBudget",
+        "maxUnavailable=0",
+        /egressProxy\.podDisruptionBudget\.maxUnavailable must be a positive integer \(got 0\)/,
+      ],
+    ] as const
+  ).map(([option, value, error]): [string, string[], RegExp] => [
+    `${option} on with ${value}`,
+    [
+      "-f",
+      ciDigests,
+      "--set",
+      `${option}.enabled=true`,
+      "--set",
+      `${option}.${value}`,
+    ],
+    error,
+  ]),
+  [
+    "api.autoscaling on with no api CPU request",
+    [
+      "-f",
+      ciDigests,
+      "--set",
+      "api.autoscaling.enabled=true",
+      "--set",
+      "api.resources.requests.cpu=null",
+    ],
+    /api\.autoscaling needs api\.resources\.requests\.cpu/,
+  ],
 ];
 
 const awsRender = (...args: string[]) =>
@@ -2151,11 +2367,67 @@ function checkServiceNameLength(): string[] {
 
 const errors = [
   ...checkServiceNameLength(),
+  ...checkCutTurnRetrySinceHook("default", render(["-f", ciDigests]), {
+    deployments: [
+      "ap-werft-api",
+      "ap-werft-reconciler",
+      "ap-werft-egress-proxy",
+      "ap-werft-scheduler",
+      "ap-werft-slack",
+    ],
+    grace: API_GRACE_SECONDS,
+  }),
+  ...checkCutTurnRetrySinceHook(
+    "scheduler and slack off, metrics on",
+    render([
+      "-f",
+      ciDigests,
+      "--set",
+      "scheduler.enabled=false",
+      "--set",
+      "slack.enabled=false",
+      "--set",
+      "metrics.enabled=true",
+      "--set",
+      "metrics.terminationGracePeriodSeconds=50",
+    ]),
+    {
+      deployments: [
+        "ap-werft-api",
+        "ap-werft-reconciler",
+        "ap-werft-egress-proxy",
+        "ap-werft-metrics",
+      ],
+      grace: 50,
+    },
+  ),
   ...check("default", render(["-f", ciDigests]), true),
   ...check("slack off", slackOff, true),
   ...check(
     "scheduler off",
     render(["-f", ciDigests, "--set", "scheduler.enabled=false"]),
+    false,
+  ),
+  ...check(
+    "worker budget on",
+    render([
+      "-f",
+      ciDigests,
+      "--set",
+      "scheduler.workerDisruptionBudget.enabled=true",
+    ]),
+    true,
+    true,
+  ),
+  // The budget belongs to the scheduler's file: no scheduler, no budget.
+  ...check(
+    "worker budget on, scheduler off",
+    render([
+      "-f",
+      ciDigests,
+      "--set",
+      "scheduler.enabled=false,scheduler.workerDisruptionBudget.enabled=true",
+    ]),
     false,
   ),
   ...check("aws example", render(["-f", ciDigests, "-f", awsExample]), true),
@@ -2531,6 +2803,301 @@ for (const [label, args, want, passedThrough] of [
     ) {
       errors.push(
         `carried workspace TTLs (${label}): the scheduler ${scheduler.has(name) ? "still gets" : "lost its extraEnv"} ${name}`,
+      );
+    }
+  }
+}
+// The workspace GC age and the three switches reach migrate, to be named as
+// ignored, as their roles read them: the GC age as the scheduler did
+// (extraEnv, config.limits, then worker.workspace.gcMinAgeSec), the link
+// closing as the slack role did (extraEnv, then config.limits), the
+// reconciler dry run from its extraEnv alone and the checkpoint GC one from
+// checkpointGc.dryRun alone; the api's extraEnv reached none of them. The
+// scheduler and the CronJob get no values' line any more; an extraEnv line
+// is the operator's own.
+{
+  const SWITCH_NAMES = [
+    "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC",
+    "CHECKPOINT_GC_DRY_RUN",
+    "RECONCILER_DRY_RUN",
+    "SLACK_ROLE_CLOSE_LINKS",
+  ];
+  for (const [label, args, want, roleWant] of [
+    ["unset", [], {}, { scheduler: undefined, checkpoint: undefined }],
+    [
+      "the chart values",
+      [
+        "--set",
+        "worker.workspace.gcMinAgeSec=600",
+        "--set",
+        "checkpointGc.dryRun=true",
+      ],
+      {
+        EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: "600",
+        CHECKPOINT_GC_DRY_RUN: "true",
+      },
+      { scheduler: undefined, checkpoint: undefined },
+    ],
+    [
+      "role sources",
+      [
+        "--set",
+        "worker.workspace.gcMinAgeSec=600",
+        "--set-json",
+        'scheduler.extraEnv={"EXECUTION_WORKSPACE_GC_MIN_AGE_SEC":0}',
+        "--set-json",
+        'slack.extraEnv={"SLACK_ROLE_CLOSE_LINKS":true}',
+        "--set-json",
+        'reconciler.extraEnv={"RECONCILER_DRY_RUN":"1"}',
+        "--set-json",
+        'api.extraEnv={"CHECKPOINT_GC_DRY_RUN":true,"SLACK_ROLE_CLOSE_LINKS":false}',
+        "--set-json",
+        'config.limits={"EXECUTION_SLOT_LIMIT":10,"EXECUTION_WORKSPACE_GC_MIN_AGE_SEC":7200,"SLACK_ROLE_CLOSE_LINKS":false}',
+      ],
+      {
+        EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: "0",
+        RECONCILER_DRY_RUN: "1",
+        SLACK_ROLE_CLOSE_LINKS: "true",
+      },
+      { scheduler: "0", checkpoint: undefined },
+    ],
+    [
+      "config.limits alone",
+      [
+        "--set-json",
+        'config.limits={"EXECUTION_SLOT_LIMIT":10,"EXECUTION_WORKSPACE_GC_MIN_AGE_SEC":7200,"SLACK_ROLE_CLOSE_LINKS":false,"RECONCILER_DRY_RUN":true}',
+      ],
+      {
+        EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: "7200",
+        SLACK_ROLE_CLOSE_LINKS: "false",
+      },
+      { scheduler: undefined, checkpoint: undefined },
+    ],
+    [
+      "an explicit empty GC age",
+      [
+        "--set-json",
+        'scheduler.extraEnv={"EXECUTION_WORKSPACE_GC_MIN_AGE_SEC":""}',
+      ],
+      { EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: " " },
+      { scheduler: "", checkpoint: undefined },
+    ],
+  ] as const) {
+    const manifests = render(["-f", ciDigests, ...args]);
+    const envOf = (component: string) => {
+      const m = manifests.find(
+        (x) => componentOf(x) === component && podSpecOf(x) !== undefined,
+      );
+      const env: { name: string; value?: string }[] =
+        m === undefined ? [] : podSpecOf(m).containers[0].env;
+      return env;
+    };
+    const carried = envOf("migrate");
+    for (const name of SWITCH_NAMES) {
+      const got = carried.filter((e) => e.name === name).map((e) => e.value);
+      const value = (want as Record<string, string>)[name];
+      if (got.length !== (value === undefined ? 0 : 1) || got[0] !== value) {
+        errors.push(
+          `carried switches (${label}): migrate ${name} is ${JSON.stringify(got)}, not ${value}`,
+        );
+      }
+    }
+    // Kubernetes takes the last of two same-named entries, as the old
+    // roles did.
+    for (const [component, name, value] of [
+      ["scheduler", "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC", roleWant.scheduler],
+      ["checkpoint-gc", "CHECKPOINT_GC_DRY_RUN", roleWant.checkpoint],
+    ] as const) {
+      const env = envOf(component);
+      if (env.length === 0) {
+        errors.push(`carried switches (${label}): no ${component} rendered`);
+      }
+      const got = env.filter((e) => e.name === name).at(-1)?.value;
+      if (got !== value) {
+        errors.push(
+          `carried switches (${label}): ${component} ${name} is ${got}, not ${value}`,
+        );
+      }
+    }
+  }
+}
+// The event replay size and the trace content and ingest sizes are carried
+// as the API read them: api.extraEnv, then config.limits. An empty replay
+// size stopped the API, so it goes as a blank migrate refuses; an empty
+// trace key was unset and stays "". The API keeps its extraEnv lines for the
+// release before.
+{
+  const TRACE_NAMES = [
+    "SSE_REPLAY_MAX_BYTES",
+    "TRACE_CONTENT_MODE",
+    "TRACE_CONTENT_MAX_BYTES",
+    "TRACE_INGEST_MAX_REQUEST_BYTES",
+    "TRACE_INGEST_MAX_BYTES_PER_MIN",
+    "TRACE_MAX_BYTES_PER_TRACE",
+  ];
+  for (const [label, args, want, apiContentMode] of [
+    ["unset", [], {}, undefined],
+    [
+      "api.extraEnv over config.limits",
+      [
+        "--set-json",
+        'api.extraEnv={"SSE_REPLAY_MAX_BYTES":65536,"TRACE_CONTENT_MODE":"metadata","TRACE_INGEST_MAX_REQUEST_BYTES":"2097152"}',
+        "--set-json",
+        'config.limits={"EXECUTION_SLOT_LIMIT":10,"SSE_REPLAY_MAX_BYTES":1024,"TRACE_CONTENT_MAX_BYTES":1000,"TRACE_INGEST_MAX_BYTES_PER_MIN":"1048576","TRACE_MAX_BYTES_PER_TRACE":"4194304"}',
+      ],
+      {
+        SSE_REPLAY_MAX_BYTES: "65536",
+        TRACE_CONTENT_MODE: "metadata",
+        TRACE_CONTENT_MAX_BYTES: "1000",
+        TRACE_INGEST_MAX_REQUEST_BYTES: "2097152",
+        TRACE_INGEST_MAX_BYTES_PER_MIN: "1048576",
+        TRACE_MAX_BYTES_PER_TRACE: "4194304",
+      },
+      "metadata",
+    ],
+    [
+      "explicit empty values",
+      [
+        "--set-json",
+        'api.extraEnv={"SSE_REPLAY_MAX_BYTES":"","TRACE_CONTENT_MODE":""}',
+      ],
+      { SSE_REPLAY_MAX_BYTES: " ", TRACE_CONTENT_MODE: "" },
+      "",
+    ],
+  ] as const) {
+    const manifests = render(["-f", ciDigests, ...args]);
+    const envOf = (component: string) => {
+      const m = manifests.find(
+        (x) => componentOf(x) === component && podSpecOf(x) !== undefined,
+      );
+      const env: { name: string; value?: string }[] =
+        m === undefined ? [] : podSpecOf(m).containers[0].env;
+      return env;
+    };
+    const carried = envOf("migrate");
+    for (const name of TRACE_NAMES) {
+      const got = carried.filter((e) => e.name === name).map((e) => e.value);
+      const value = (want as Record<string, string>)[name];
+      if (got.length !== (value === undefined ? 0 : 1) || got[0] !== value) {
+        errors.push(
+          `carried trace sizes (${label}): migrate ${name} is ${JSON.stringify(got)}, not ${value}`,
+        );
+      }
+    }
+    const api = envOf("api");
+    if (api.length === 0) {
+      errors.push(`carried trace sizes (${label}): no api rendered`);
+    }
+    const got = api
+      .filter((e) => e.name === "TRACE_CONTENT_MODE")
+      .at(-1)?.value;
+    if (got !== apiContentMode) {
+      errors.push(
+        `carried trace sizes (${label}): api TRACE_CONTENT_MODE is ${got}, not ${apiContentMode}`,
+      );
+    }
+  }
+}
+// The Slack waits are carried as the slack role read them: slack.extraEnv,
+// then config.limits, and for the input hold then slack.inputHoldSec; the
+// package age as the API read it. An empty Slack wait stopped the slack
+// role, so it goes as a blank migrate refuses; an empty package age was
+// unset and stays "". The slack role keeps slack.inputHoldSec for the
+// release before.
+{
+  const NAMES = [
+    "SLACK_ROLE_INPUT_HOLD_SEC",
+    "SLACK_ROLE_TASK_REPLY_WAIT_SEC",
+    "PACKAGES_MIN_RELEASE_AGE_DAYS",
+  ];
+  for (const [label, args, want, slackHold] of [
+    ["unset", [], {}, undefined],
+    [
+      "slack.inputHoldSec alone",
+      ["--set", "slack.inputHoldSec=7200"],
+      { SLACK_ROLE_INPUT_HOLD_SEC: "7200" },
+      "7200",
+    ],
+    [
+      "config.limits over slack.inputHoldSec",
+      [
+        "--set",
+        "slack.inputHoldSec=7200",
+        "--set-json",
+        'config.limits={"SLACK_ROLE_INPUT_HOLD_SEC":900,"PACKAGES_MIN_RELEASE_AGE_DAYS":3}',
+      ],
+      {
+        SLACK_ROLE_INPUT_HOLD_SEC: "900",
+        PACKAGES_MIN_RELEASE_AGE_DAYS: "3",
+      },
+      "7200",
+    ],
+    [
+      "extraEnv over config.limits",
+      [
+        "--set",
+        "slack.inputHoldSec=7200",
+        "--set-json",
+        'slack.extraEnv={"SLACK_ROLE_INPUT_HOLD_SEC":600,"SLACK_ROLE_TASK_REPLY_WAIT_SEC":"45"}',
+        "--set-json",
+        'config.limits={"SLACK_ROLE_INPUT_HOLD_SEC":900,"SLACK_ROLE_TASK_REPLY_WAIT_SEC":60,"PACKAGES_MIN_RELEASE_AGE_DAYS":3}',
+        "--set-json",
+        'api.extraEnv={"PACKAGES_MIN_RELEASE_AGE_DAYS":14}',
+      ],
+      {
+        SLACK_ROLE_INPUT_HOLD_SEC: "600",
+        SLACK_ROLE_TASK_REPLY_WAIT_SEC: "45",
+        PACKAGES_MIN_RELEASE_AGE_DAYS: "14",
+      },
+      "600",
+    ],
+    [
+      "explicit empty values",
+      [
+        "--set-json",
+        'slack.extraEnv={"SLACK_ROLE_INPUT_HOLD_SEC":"","SLACK_ROLE_TASK_REPLY_WAIT_SEC":""}',
+        "--set-json",
+        'api.extraEnv={"PACKAGES_MIN_RELEASE_AGE_DAYS":""}',
+      ],
+      {
+        SLACK_ROLE_INPUT_HOLD_SEC: " ",
+        SLACK_ROLE_TASK_REPLY_WAIT_SEC: " ",
+        PACKAGES_MIN_RELEASE_AGE_DAYS: "",
+      },
+      "",
+    ],
+  ] as const) {
+    const manifests = render(["-f", ciDigests, ...args]);
+    const envOf = (component: string) => {
+      const m = manifests.find(
+        (x) => componentOf(x) === component && podSpecOf(x) !== undefined,
+      );
+      const env: { name: string; value?: string }[] =
+        m === undefined ? [] : podSpecOf(m).containers[0].env;
+      return env;
+    };
+    const carried = envOf("migrate");
+    for (const name of NAMES) {
+      const got = carried.filter((e) => e.name === name).map((e) => e.value);
+      const value = (want as Record<string, string>)[name];
+      if (got.length !== (value === undefined ? 0 : 1) || got[0] !== value) {
+        errors.push(
+          `carried Slack waits and package age (${label}): migrate ${name} is ${JSON.stringify(got)}, not ${value}`,
+        );
+      }
+    }
+    const slack = envOf("slack");
+    if (slack.length === 0) {
+      errors.push(
+        `carried Slack waits and package age (${label}): no slack rendered`,
+      );
+    }
+    const got = slack
+      .filter((e) => e.name === "SLACK_ROLE_INPUT_HOLD_SEC")
+      .at(-1)?.value;
+    if (got !== slackHold) {
+      errors.push(
+        `carried Slack waits and package age (${label}): slack SLACK_ROLE_INPUT_HOLD_SEC is ${got}, not ${slackHold}`,
       );
     }
   }
@@ -3405,19 +3972,70 @@ for (const [label, args, message] of MUST_FAIL) {
   }
 }
 
-// The idle lifetime reaches the scheduler, which hands it to the workers.
-for (const [args, want] of [
-  [[], "1800"],
-  [["--set", "worker.idleTimeoutSeconds=600"], "600"],
+// The worker idle time reaches migrate, to be named as ignored, as the
+// scheduler read it: its extraEnv, then config.limits, then
+// worker.idleTimeoutSeconds. The chart does not judge the value, and an
+// empty one goes as a blank migrate names nothing for. The scheduler gets
+// worker.idleTimeoutSeconds no more; its own extraEnv line is the operator's.
+for (const [label, args, carriedWant, schedulerWant] of [
+  ["unset", [], undefined, undefined],
+  [
+    "the worker value",
+    ["--set", "worker.idleTimeoutSeconds=600"],
+    "600",
+    undefined,
+  ],
+  [
+    "a value it refuses",
+    ["--set-string", "worker.idleTimeoutSeconds=soon"],
+    "soon",
+    undefined,
+  ],
+  [
+    "scheduler sources",
+    [
+      "--set",
+      "worker.idleTimeoutSeconds=600",
+      "--set-json",
+      'scheduler.extraEnv={"WORKER_IDLE_TIMEOUT_SEC":300}',
+      "--set-json",
+      'api.extraEnv={"WORKER_IDLE_TIMEOUT_SEC":900}',
+    ],
+    "300",
+    "300",
+  ],
+  [
+    "an explicit empty value",
+    ["--set-json", 'scheduler.extraEnv={"WORKER_IDLE_TIMEOUT_SEC":""}'],
+    " ",
+    "",
+  ],
 ] as const) {
-  const scheduler = render(["-f", ciDigests, ...args]).find(
-    (m) => m.kind === "Deployment" && componentOf(m) === "scheduler",
-  );
-  const got = (
-    scheduler === undefined ? [] : podSpecOf(scheduler).containers[0].env
-  ).find((e: { name: string }) => e.name === "WORKER_IDLE_TIMEOUT_SEC")?.value;
-  if (got !== want) {
-    errors.push(`scheduler WORKER_IDLE_TIMEOUT_SEC is ${got}, not ${want}`);
+  const manifests = render(["-f", ciDigests, ...args]);
+  const envOf = (component: string) => {
+    const m = manifests.find(
+      (x) => componentOf(x) === component && podSpecOf(x) !== undefined,
+    );
+    const env: { name: string; value?: string }[] =
+      m === undefined ? [] : podSpecOf(m).containers[0].env;
+    return env.filter((e) => e.name === "WORKER_IDLE_TIMEOUT_SEC");
+  };
+  const carried = envOf("migrate").map((e) => e.value);
+  if (
+    carried.length !== (carriedWant === undefined ? 0 : 1) ||
+    carried[0] !== carriedWant
+  ) {
+    errors.push(
+      `carried worker idle time (${label}): migrate gets ${JSON.stringify(carried)}, not ${carriedWant}`,
+    );
+  }
+  // Kubernetes takes the last of two same-named entries, as the old
+  // scheduler did.
+  const scheduler = envOf("scheduler").at(-1)?.value;
+  if (scheduler !== schedulerWant) {
+    errors.push(
+      `carried worker idle time (${label}): scheduler gets ${scheduler}, not ${schedulerWant}`,
+    );
   }
 }
 
@@ -3668,6 +4286,80 @@ function checkWorkerPrePull(): string[] {
   return found;
 }
 errors.push(...checkWorkerPrePull());
+
+/**
+ * worker.runtimeClassName reaches the scheduler, which names it on the
+ * worker Pods it makes, and nothing else: no Pod the chart renders runs
+ * under it. Unset, the render is what it was before the value existed.
+ */
+function checkWorkerRuntimeClass(): string[] {
+  const found: string[] = [];
+  const fail = (message: string) =>
+    found.push(`worker runtime class: ${message}`);
+  const NAME = "EXECUTION_K8S_WORKER_RUNTIME_CLASS";
+  // Every optional workload on, so a Pod the value must not reach renders.
+  const every = [
+    "-f",
+    ciDigests,
+    ...[
+      "worker.prePull.enabled=true",
+      "slack.enabled=true",
+      "metrics.enabled=true",
+      "conversationRuntime.enabled=true",
+      "checkpointGc.enabled=true",
+      "sessionArchive.enabled=true",
+    ].flatMap((value) => ["--set", value]),
+  ];
+  const text = (args: string[]) => {
+    const { ok, out } = helmTemplate(args);
+    if (!ok) throw new Error(`helm template ${args.join(" ")} failed:\n${out}`);
+    return out;
+  };
+  const off = text(every);
+  if (text([...every, "--set", "worker.runtimeClassName="]) !== off) {
+    fail("an empty value renders other than leaving it unset");
+  }
+  if (off.includes("runtimeClassName") || off.includes(NAME)) {
+    fail("unset, the render still names a runtime class");
+  }
+  const on = text([...every, "--set", "worker.runtimeClassName=gvisor"]);
+  const manifests = (Bun.YAML.parse(on) as (Manifest | null)[]).filter(
+    (doc): doc is Manifest => doc !== null,
+  );
+  const carriers = manifests.flatMap((m) =>
+    [podSpecOf(m) ?? m.spec?.template?.spec]
+      .filter((spec) => spec !== undefined)
+      .flatMap((spec) => [
+        ...("runtimeClassName" in spec ? [`${m.kind}/${m.metadata.name}`] : []),
+        ...[...(spec.initContainers ?? []), ...(spec.containers ?? [])]
+          .filter((c: Container) => c.env?.some((e) => e.name === NAME))
+          .map(
+            (c: { name: string }) => `${m.kind}/${m.metadata.name}/${c.name}`,
+          ),
+      ]),
+  );
+  if (
+    JSON.stringify(carriers) !== '["Deployment/ap-werft-scheduler/scheduler"]'
+  ) {
+    fail(
+      `set, it reaches ${JSON.stringify(carriers)}, not the scheduler alone`,
+    );
+  }
+  const scheduler = manifests.find(
+    (m) => m.kind === "Deployment" && m.metadata.name === "ap-werft-scheduler",
+  );
+  const value = (
+    scheduler ? (podSpecOf(scheduler).containers[0].env as EnvVar[]) : []
+  ).find((e) => e.name === NAME)?.value;
+  if (value !== "gvisor") fail(`the scheduler is told ${value}, not gvisor`);
+  // The one env entry is the whole difference.
+  const entry = `\n            - name: ${NAME}\n              value: "gvisor"`;
+  if (!on.includes(entry) || on.replace(entry, "") !== off) {
+    fail("set, the render differs by more than the scheduler's one entry");
+  }
+  return found;
+}
+errors.push(...checkWorkerRuntimeClass());
 
 const smallNodeExample = join(chart, "values-small-node.example.yaml");
 
@@ -3924,6 +4616,281 @@ errors.push(
   }
 }
 
+/**
+ * The api's autoscaler, the api and proxy disruption budgets and their
+ * spread. Each value off renders what the chart rendered before it existed;
+ * each one on adds its own object or field to its own workload and nothing
+ * else; the aws example turns all of them on.
+ */
+function checkAvailability(): string[] {
+  const found: string[] = [];
+  const fail = (message: string) => found.push(`availability: ${message}`);
+  const API = "ap-werft-api";
+  const PROXY = "ap-werft-egress-proxy";
+  const OPTIONS: [string, string[]][] = [
+    ["api.autoscaling", [`hpa/${API}`, `no-replicas/${API}`]],
+    ["api.podDisruptionBudget", [`pdb/${API}`]],
+    ["api.topologySpread", [`spread/${API}`]],
+    ["egressProxy.podDisruptionBudget", [`pdb/${PROXY}`]],
+    ["egressProxy.topologySpread", [`spread/${PROXY}`]],
+  ];
+  // Every optional workload on, so a workload the values must not reach renders.
+  const every = [
+    "-f",
+    ciDigests,
+    ...[
+      "worker.prePull.enabled=true",
+      "metrics.enabled=true",
+      "api.metrics.enabled=true",
+      "conversationRuntime.enabled=true",
+    ].flatMap((value) => ["--set", value]),
+  ];
+  const on = (...options: string[]) => [
+    ...every,
+    ...options.flatMap((option) => ["--set", `${option}.enabled=true`]),
+  ];
+  const deployments = (manifests: Manifest[]) =>
+    new Map(
+      manifests
+        .filter((m) => m.kind === "Deployment")
+        .map((m) => [m.metadata.name, m]),
+    );
+  const features = (manifests: Manifest[]) => {
+    const workloads = deployments(manifests);
+    const selectorOf = (name: string) =>
+      JSON.stringify(workloads.get(name)?.spec.selector.matchLabels);
+    const tags: string[] = [];
+    for (const m of manifests) {
+      if (m.kind === "HorizontalPodAutoscaler") {
+        const target = m.spec.scaleTargetRef;
+        if (target.kind !== "Deployment" || !workloads.has(target.name)) {
+          fail(`${m.metadata.name} scales ${JSON.stringify(target)}`);
+        }
+        tags.push(`hpa/${target.name}`);
+      }
+      if (m.kind === "PodDisruptionBudget") {
+        const selected = [...workloads.keys()].filter(
+          (name) =>
+            selectorOf(name) === JSON.stringify(m.spec.selector.matchLabels),
+        );
+        if (selected.length !== 1) {
+          fail(`${m.metadata.name} selects ${JSON.stringify(selected)}`);
+        }
+        tags.push(...selected.map((name) => `pdb/${name}`));
+      }
+    }
+    for (const [name, m] of workloads) {
+      if (!("replicas" in m.spec)) tags.push(`no-replicas/${name}`);
+      const spread = podSpecOf(m).topologySpreadConstraints;
+      if (spread === undefined) continue;
+      tags.push(`spread/${name}`);
+      const want = [
+        "topology.kubernetes.io/zone",
+        "kubernetes.io/hostname",
+      ].map((topologyKey) => ({
+        maxSkew: 1,
+        topologyKey,
+        whenUnsatisfiable: "ScheduleAnyway",
+        labelSelector: { matchLabels: m.spec.selector.matchLabels },
+      }));
+      if (JSON.stringify(spread) !== JSON.stringify(want)) {
+        fail(`${name} spreads by ${JSON.stringify(spread)}`);
+      }
+    }
+    return tags.sort();
+  };
+  const text = (args: string[]) => {
+    const { ok, out } = helmTemplate(args);
+    if (!ok) throw new Error(`helm template ${args.join(" ")} failed:\n${out}`);
+    return out;
+  };
+  const parse = (out: string) =>
+    (Bun.YAML.parse(out) as (Manifest | null)[]).filter(
+      (doc): doc is Manifest => doc !== null,
+    );
+
+  const off = text(every);
+  for (const [option] of OPTIONS) {
+    if (text([...every, "--set", `${option}.enabled=false`]) !== off) {
+      fail(`${option}.enabled=false renders other than the default`);
+    }
+  }
+  const offFeatures = features(parse(off));
+  if (offFeatures.length > 0) fail(`off, the render has ${offFeatures}`);
+  if (deployments(parse(off)).get(API)?.spec.replicas !== 2) {
+    fail("off, the api Deployment does not hold api.replicas");
+  }
+  for (const [option, want] of OPTIONS) {
+    const got = features(render(on(option)));
+    if (JSON.stringify(got) !== JSON.stringify(want.toSorted())) {
+      fail(`${option} alone renders ${got}, not ${want}`);
+    }
+  }
+
+  const all = render(on(...OPTIONS.map(([option]) => option)));
+  const hpa = all.find((m) => m.kind === "HorizontalPodAutoscaler");
+  const scaling = JSON.stringify(hpa?.spec ?? null);
+  const wantScaling = JSON.stringify({
+    scaleTargetRef: { apiVersion: "apps/v1", kind: "Deployment", name: API },
+    minReplicas: 2,
+    maxReplicas: 4,
+    metrics: [
+      {
+        type: "Resource",
+        resource: {
+          name: "cpu",
+          target: { type: "Utilization", averageUtilization: 70 },
+        },
+      },
+    ],
+  });
+  if (scaling !== wantScaling) fail(`the api autoscaler is ${scaling}`);
+  const budgets = all
+    .filter((m) => m.kind === "PodDisruptionBudget")
+    .map((m) => m.spec.maxUnavailable);
+  if (JSON.stringify(budgets) !== "[1,1]") {
+    fail(`the disruption budgets allow ${JSON.stringify(budgets)}`);
+  }
+  // Distinct values, so a budget that ignores its own value or reads the
+  // other component's shows.
+  const raised = render([
+    ...on("api.podDisruptionBudget", "egressProxy.podDisruptionBudget"),
+    "--set",
+    "api.podDisruptionBudget.maxUnavailable=2",
+    "--set",
+    "egressProxy.podDisruptionBudget.maxUnavailable=3",
+  ])
+    .filter((m) => m.kind === "PodDisruptionBudget")
+    .map((m) => [
+      m.spec.selector.matchLabels["app.kubernetes.io/component"],
+      m.spec.maxUnavailable,
+    ])
+    .sort();
+  if (JSON.stringify(raised) !== '[["api",2],["egress-proxy",3]]') {
+    fail(`raised, the disruption budgets allow ${JSON.stringify(raised)}`);
+  }
+  // Beside the worker's budget, each selects its own component only.
+  const beside = render([
+    ...on(...OPTIONS.map(([option]) => option)),
+    "--set",
+    "scheduler.workerDisruptionBudget.enabled=true",
+  ])
+    .filter((m) => m.kind === "PodDisruptionBudget")
+    .map((m) => m.spec.selector.matchLabels["app.kubernetes.io/component"])
+    .sort();
+  if (JSON.stringify(beside) !== '["api","egress-proxy","worker"]') {
+    fail(`with the worker's budget on, the budgets select ${beside}`);
+  }
+  // All on, the rest of the render is the render with all off.
+  const stripped = all
+    .filter(
+      (m) =>
+        m.kind !== "HorizontalPodAutoscaler" &&
+        m.kind !== "PodDisruptionBudget",
+    )
+    .map((m) => {
+      if (m.kind !== "Deployment") return m;
+      const copy = structuredClone(m);
+      delete podSpecOf(copy).topologySpreadConstraints;
+      if (copy.metadata.name === API) copy.spec.replicas = 2;
+      return copy;
+    });
+  if (
+    JSON.stringify(sortedDeep(stripped)) !==
+    JSON.stringify(sortedDeep(parse(off)))
+  ) {
+    fail("all on, the render differs by more than their own objects");
+  }
+
+  const aws = features(awsRender());
+  const allTags = OPTIONS.flatMap(([, tags]) => tags).sort();
+  if (JSON.stringify(aws) !== JSON.stringify(allTags)) {
+    fail(`the aws example renders ${aws}, not ${allTags}`);
+  }
+  return found;
+}
+errors.push(...checkAvailability());
+
+/**
+ * The api Pod holds the stop signal back with a preStop sleep so the Service
+ * stops sending it connections before it closes its listener, and its grace
+ * period covers that sleep, the drain and the close (shutdown.ts).
+ */
+function checkApiStop(): string[] {
+  const found: string[] = [];
+  const fail = (message: string) => found.push(`api stop: ${message}`);
+  const api = render(["-f", ciDigests]).find(
+    (m) => m.kind === "Deployment" && m.metadata.name === "ap-werft-api",
+  );
+  if (api === undefined) return [...found, "api stop: no api Deployment"];
+  const pod = podSpecOf(api);
+  const preStop = pod.containers.find((c: { name: string }) => c.name === "api")
+    ?.lifecycle?.preStop?.exec?.command;
+  const slept = Number(preStop?.[1]);
+  if (
+    preStop?.length !== 2 ||
+    preStop[0] !== "sleep" ||
+    !Number.isInteger(slept) ||
+    slept !== PRE_STOP_SECONDS
+  ) {
+    fail(
+      `the api container's preStop is ${JSON.stringify(preStop)}, not sleep ${PRE_STOP_SECONDS}`,
+    );
+  }
+  const need =
+    PRE_STOP_SECONDS + (SHUTDOWN_DRAIN_MS + SHUTDOWN_CLOSE_MS) / 1000;
+  const grace = pod.terminationGracePeriodSeconds;
+  if (grace !== API_GRACE_SECONDS) {
+    fail(`terminationGracePeriodSeconds is ${grace}, not ${API_GRACE_SECONDS}`);
+  }
+  if (!(need <= grace)) {
+    fail(`preStop and shutdown need ${need}s, the grace period is ${grace}s`);
+  }
+  return found;
+}
+errors.push(...checkApiStop());
+
+/**
+ * The api's grace period is one value: the cut-turn-retry-since hook waits it
+ * out and its Job's deadline adds it to the wait, so a value other than the
+ * default must move all three together.
+ */
+function checkApiGraceFollowers(): string[] {
+  const found: string[] = [];
+  const fail = (message: string) => found.push(`api grace: ${message}`);
+  // Above every other component's grace, so the hook's longest grace is the api's.
+  const probe = API_GRACE_SECONDS + 20;
+  const manifests = render([
+    "-f",
+    ciDigests,
+    "--set",
+    `api.terminationGracePeriodSeconds=${probe}`,
+  ]);
+  const api = manifests.find(
+    (m) => m.kind === "Deployment" && m.metadata.name === "ap-werft-api",
+  );
+  const job = manifests.find(
+    (m) => m.kind === "Job" && componentOf(m) === CUT_TURN_RETRY_SINCE,
+  );
+  if (api === undefined || job === undefined) {
+    return [...found, "api grace: no api Deployment or cut-turn Job"];
+  }
+  const grace = podSpecOf(api).terminationGracePeriodSeconds;
+  const args: string[] = podSpecOf(job).containers[0].args;
+  const waited = args[args.indexOf("--grace-seconds") + 1];
+  const wait = Number(args[args.indexOf("--wait-seconds") + 1]);
+  const deadline = job.spec.activeDeadlineSeconds;
+  if (grace !== probe) fail(`the api grace is ${grace}, not ${probe}`);
+  if (waited !== String(probe)) {
+    fail(`the hook waits ${waited} s of grace, not ${probe}`);
+  }
+  if (deadline !== wait + probe + 60) {
+    fail(`the hook Job's deadline is ${deadline}, not ${wait} + ${probe} + 60`);
+  }
+  return found;
+}
+errors.push(...checkApiGraceFollowers());
+
 // The test dependency examples a chart-only reader applies (examples/): the
 // package carries them, the LocalStack init script is the bundle's, the
 // images are kind's, and the values follow the chart's own defaults.
@@ -4032,5 +4999,5 @@ if (errors.length > 0) {
   process.exit(1);
 }
 console.log(
-  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, worker memory sizing (NOTES, small-node example, node reader off and on); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples`,
+  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class unset and set (scheduler alone), worker memory sizing (NOTES, small-node example, node reader off and on); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on; the api preStop sleep inside its grace period, the hook's wait and deadline following it`,
 );

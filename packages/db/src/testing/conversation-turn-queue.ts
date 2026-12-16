@@ -4,13 +4,17 @@ import { randomUUID } from "node:crypto";
 import {
   type ConversationInputId,
   type ConversationTopicId,
+  type ConversationTurnId,
+  type ConversationTurnOrigin,
   conversationInputIdSchema,
 } from "@werft-ai/contracts";
-import type { QueuedConversationTurn } from "@werft-ai/platform";
+import type {
+  ConversationRuntimeToken,
+  QueuedConversationTurn,
+} from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import { requestReplyJudgment } from "../conversations/conversation-judgments.ts";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
-import { insertWebInputTurn } from "../conversations/conversation-turns.ts";
 import type { Database } from "../queries.ts";
 import { fixtureAgent } from "./fixture-agent.ts";
 import { fixtureTeam } from "./fixture-team.ts";
@@ -63,16 +67,19 @@ export async function conversationTurnQueueFixture(db: Database) {
   return {
     async turn(
       sameTopicAs?: QueuedConversationTurn,
+      origin: Exclude<ConversationTurnOrigin, "web_input"> = "m2",
     ): Promise<QueuedConversationTurn> {
       const topicId = sameTopicAs?.scope.topic_id ?? (await newTopic());
-      const turnId = await insertWebInputTurn(db, {
-        workspaceId,
-        agentId,
-        conversationId: conversation.id,
-        topicId,
-        requesterUserId: userId,
-        body: "hello",
-      });
+      const turnId = randomUUID() as ConversationTurnId;
+      const [requesterKind, requesterId] =
+        origin === "m2" ? ["user", userId] : ["routine", randomUUID()];
+      await db.execute(sql`
+        INSERT INTO conversation_turns (id, workspace_id, agent_id,
+          conversation_id, topic_id, origin, state, requester_kind,
+          requester_id)
+        VALUES (${turnId}::uuid, ${workspaceId}::uuid, ${agentId}::uuid,
+          ${conversation.id}::uuid, ${topicId}::uuid, ${origin}, 'running',
+          ${requesterKind}, ${requesterId})`);
       return {
         turn_id: turnId,
         scope: {
@@ -94,6 +101,21 @@ export async function conversationTurnQueueFixture(db: Database) {
         input: { id: randomUUID(), text: "hello" },
         fresh_input: { id: randomUUID(), text: "context and hello" },
       };
+    },
+
+    /** A live runtime token of `seat`, its row in the table. */
+    async token(
+      seat: string,
+      origin: ConversationRuntimeToken["origin"],
+    ): Promise<ConversationRuntimeToken> {
+      const id = randomUUID();
+      const enrolled = origin === "enrolled";
+      await db.execute(sql`
+        INSERT INTO conversation_runtime_tokens (id, seat, token_hash, origin,
+          enrolled_via, runtime_id)
+        VALUES (${id}::uuid, ${seat}, decode(md5(${id}), 'hex'), ${origin},
+          ${enrolled ? "socket" : null}, ${enrolled ? randomUUID() : null}::uuid)`);
+      return { id, seat, origin };
     },
   };
 }

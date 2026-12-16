@@ -59,6 +59,7 @@ export {
   lockPreviewManager,
   lockRequester,
   lockSessionReach,
+  NO_REQUESTER,
   type Requester,
 } from "./requester-locks.ts";
 export {
@@ -66,9 +67,12 @@ export {
   behindPrivateChannel,
   channelKindOf,
   createPostgresSessionShareStore,
+  ownerPrivateChannels,
   requestPlace,
+  sessionVisibilityBranches,
   sessionVisibleTo,
   turnPlace,
+  turnPlacesWithoutChannels,
   turnRowPlace,
 } from "./session-shares.ts";
 export { userDisplayName } from "./user-names.ts";

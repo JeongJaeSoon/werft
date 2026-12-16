@@ -23,8 +23,8 @@ describe("kubernetesConfigFromEnv", () => {
       namespace: "agents",
       nodeSelector: {},
       objectStore: { bucket: "sessions", region: "ap-northeast-1" },
-      idleTimeoutSeconds: 1800,
       requestTimeoutMs: 30_000,
+      runtimeClassName: null,
       stopTimeoutSeconds: 120,
       storageClass: null,
       tmpfsSizeBytes: 256 * 1024 * 1024,
@@ -34,7 +34,6 @@ describe("kubernetesConfigFromEnv", () => {
       workerServiceAccount: null,
       workspaceDir: "/workspace",
       workspaceEnforcedByStorage: false,
-      workspaceGcMinAgeMs: 3_600_000,
       workspaceSizeBytes: 4096 * 1024 * 1024,
     });
   });
@@ -69,10 +68,10 @@ describe("kubernetesConfigFromEnv", () => {
         EXECUTION_K8S_STORAGE_CLASS: "gp3",
         EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB: "512",
         EXECUTION_K8S_WORKER_NODE_SELECTOR: '{"pool":"workers"}',
+        EXECUTION_K8S_WORKER_RUNTIME_CLASS: "gvisor",
         EXECUTION_K8S_WORKER_SERVICE_ACCOUNT: "ap-worker",
         EXECUTION_K8S_WORKER_TOLERATIONS:
           '[{"key":"workers","operator":"Exists","effect":"NoSchedule"}]',
-        EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: "0",
         EXECUTION_WORKSPACE_QUOTA_MB: "2048",
       },
       () => "ignored",
@@ -83,12 +82,12 @@ describe("kubernetesConfigFromEnv", () => {
       installationId: "prod-1",
       namespace: "workers",
       nodeSelector: { pool: "workers" },
+      runtimeClassName: "gvisor",
       storageClass: "gp3",
       tolerations: [
         { effect: "NoSchedule", key: "workers", operator: "Exists" },
       ],
       workerServiceAccount: "ap-worker",
-      workspaceGcMinAgeMs: 0,
       workspaceSizeBytes: 2048 * 1024 * 1024,
     });
   });
@@ -126,6 +125,13 @@ describe("kubernetesConfigFromEnv", () => {
       "EXECUTION_K8S_IMAGE_PULL_SECRETS Bad_Name is not a Kubernetes object name",
     ],
     [
+      {
+        EXECUTION_K8S_NAMESPACE: "w",
+        EXECUTION_K8S_WORKER_RUNTIME_CLASS: "gVisor",
+      },
+      "EXECUTION_K8S_WORKER_RUNTIME_CLASS gVisor is not a Kubernetes object name",
+    ],
+    [
       { EXECUTION_K8S_NAMESPACE: "w", EXECUTION_WORKSPACE_QUOTA_MB: "512" },
       "under the 1024",
     ],
@@ -161,22 +167,17 @@ describe("kubernetesConfigFromEnv", () => {
     },
   );
 
-  test("reads the worker idle lifetime, refusing it outside 60 to 7200", () => {
-    expect(
-      kubernetesConfigFromEnv(
-        { ...BASE, WORKER_IDLE_TIMEOUT_SEC: "600" },
-        () => "agents",
-      ).idleTimeoutSeconds,
-    ).toBe(600);
-    for (const value of ["59", "7201"]) {
-      expect(() =>
+  test.each(["600", "59", "soon"])(
+    "WORKER_IDLE_TIMEOUT_SEC=%j is not read: the scheduler takes the console's",
+    (value) => {
+      expect(
         kubernetesConfigFromEnv(
           { ...BASE, WORKER_IDLE_TIMEOUT_SEC: value },
           () => "agents",
         ),
-      ).toThrow("WORKER_IDLE_TIMEOUT_SEC must be an integer from 60 to 7200");
-    }
-  });
+      ).toEqual(kubernetesConfigFromEnv(BASE, () => "agents"));
+    },
+  );
 
   test("requires the shared worker settings", () => {
     expect(() =>

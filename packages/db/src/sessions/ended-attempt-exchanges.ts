@@ -1,6 +1,7 @@
 import {
   chargeSettledUsage,
   endedAttemptSettlement,
+  type ModelRateBook,
   PRICE_VERSION,
   type PricedBy,
   type ProviderUsage,
@@ -109,9 +110,15 @@ function dryLine(row: {
   sessionId: string;
   attemptId: string;
   reserve: ProviderUsage;
+  rates: ModelRateBook;
 }): EndedAttemptSettledLine {
   const usage = endedAttemptSettlement(row.reserve);
-  const priced = priceSettledUsage(usage, row.reserve.model, "public");
+  const priced = priceSettledUsage(
+    usage,
+    row.reserve.model,
+    "public",
+    row.rates,
+  );
   return {
     exchangeId: row.exchangeId,
     sessionId: row.sessionId,

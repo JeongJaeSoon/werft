@@ -40,6 +40,8 @@ export type Baseline = {
   numberedStatuses: Readonly<Record<string, number>>;
   /** E5: branches on the words of an error's message, per product file. */
   errorMessageSearches: Readonly<Record<string, number>>;
+  /** E4: a catch's new Error thrown without `{ cause }`, per product file. */
+  rethrowsWithoutCause: Readonly<Record<string, number>>;
   /** R4: platform surface/ <-> action/ imports, as pairs. */
   surfaceActionImports: readonly string[];
   /** R7: `fetch` references (call, typeof, default) per platform file. */
@@ -151,16 +153,7 @@ export const baseline: Baseline = {
     "apps/control-host/src/api/provider-login.ts": 1,
     "apps/control-host/src/api/slack-config.ts": 1,
     "apps/control-host/src/api/startup-wait.ts": 1,
-    "apps/control-host/src/cli/budget-unknown.ts": 1,
-    "apps/control-host/src/cli/conversation-records.ts": 1,
-    "apps/control-host/src/cli/login-recovery.ts": 1,
-    "apps/control-host/src/cli/private-channel-sessions.ts": 1,
     "apps/control-host/src/cli/settings.ts": 1,
-    "apps/control-host/src/cli/slack-app.ts": 1,
-    "apps/control-host/src/cli/slack-inbound-payloads.ts": 1,
-    "apps/control-host/src/cli/slack-install.ts": 1,
-    "apps/control-host/src/cli/slack-interaction-sign.ts": 1,
-    "apps/control-host/src/cli/slack-notice.ts": 1,
     "apps/control-host/src/ingest/otlp-json.ts": 1,
     "apps/egress-proxy/src/credential.ts": 2,
     "apps/egress-proxy/src/request-bodies.ts": 2,
@@ -211,6 +204,12 @@ export const baseline: Baseline = {
     "packages/db/src/pool.ts": 1,
     "packages/observability/src/tracing/config.ts": 1,
     "packages/storage/src/s3.ts": 1,
+  },
+  rethrowsWithoutCause: {
+    "apps/control-host/src/cli/upgrade-check.ts": 1,
+    "apps/egress-proxy/src/config.ts": 2,
+    "packages/observability/src/tracing/config.ts": 4,
+    "packages/platform/src/scheduler/execution-urls.ts": 1,
   },
   numberedStatuses: {
     "apps/control-host/src/api/app.ts": 6,
@@ -267,7 +266,6 @@ export const baseline: Baseline = {
     "apps/web/src/routes/settings-skill-repository.tsx": 2557,
     "apps/worker/src/session-checkpoints.ts": 2052,
     "apps/worker/src/worker-host.ts": 3344,
-    "apps/worker/src/workspace.ts": 1517,
     "packages/adapters/chat/slack/src/slack-prompts.ts": 1547,
     "packages/adapters/chat/slack/src/slack-session-handler.ts": 3133,
     "packages/adapters/execution/local-docker/src/backend.ts": 2011,
@@ -288,15 +286,6 @@ export const baseline: Baseline = {
   emptyErrorClasses: {
     "apps/control-host/src/api/github-api-config.ts": 1,
     "apps/control-host/src/api/slack-config.ts": 1,
-    "apps/control-host/src/cli/budget-unknown.ts": 1,
-    "apps/control-host/src/cli/conversation-records.ts": 1,
-    "apps/control-host/src/cli/login-recovery.ts": 1,
-    "apps/control-host/src/cli/private-channel-sessions.ts": 1,
-    "apps/control-host/src/cli/slack-app.ts": 1,
-    "apps/control-host/src/cli/slack-inbound-payloads.ts": 1,
-    "apps/control-host/src/cli/slack-install.ts": 1,
-    "apps/control-host/src/cli/slack-interaction-sign.ts": 1,
-    "apps/control-host/src/cli/slack-notice.ts": 1,
     "apps/control-host/src/ingest/otlp-json.ts": 1,
     "apps/egress-proxy/src/credential.ts": 1,
     "apps/egress-proxy/src/request-bodies.ts": 2,
@@ -350,6 +339,9 @@ export const pathFixed: readonly string[] = [
   // package.json `exports` subpaths of the packages the moves touch
   "packages/contracts/src/access-control/queue-keys.ts",
   "packages/contracts/src/api/execution-queue.ts",
+  "packages/contracts/src/conversations/follow-ups.ts",
+  "packages/contracts/src/conversations/follow-ups-api.ts",
+  "packages/contracts/src/conversations/repository-reads.ts",
   "packages/contracts/src/github/github-rules.ts",
   "packages/contracts/src/shared/agent-card.ts",
   "packages/contracts/src/shared/error-definitions.ts",

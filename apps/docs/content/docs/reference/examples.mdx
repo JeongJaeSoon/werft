@@ -1,35 +1,32 @@
 ---
-title: SDK 샘플
-description: 유즈케이스별로 SDK를 실제로 부르는 작은 CLI 샘플과 어느 API를 어느 샘플이 쓰는지
+title: "HTTP API·SDK 예제 모음"
+description: 유즈케이스별로 @werft-ai/sdk를 호출하는 실행 가능한 CLI 샘플과 SDK API 대응표를 제공합니다.
 ---
 
-`@werft-ai/sdk`([TypeScript SDK](/sdk))를 유즈케이스별로 실제로 부르는 작은 CLI 모음이다. 샘플마다 `src/`에 실행 파일과 가짜 API로 도는 단위 테스트가 있고, 샘플 디렉터리의 README에 필요한 key·scope, 실행 명령, 실제 스택에서 본 출력이 있다. 이 디렉터리는 SDK와 같이 [Apache License 2.0](https://github.com/JeongJaeSoon/werft/blob/main/examples/LICENSE)을 따른다.
+이 문서에서는 SDK·HTTP API 개발자가 유즈케이스별 [`@werft-ai/sdk`](/sdk) CLI 샘플을 로컬 스택에서 바로 실행하고, 필요한 SDK API가 어느 샘플에 쓰였는지 찾아볼 수 있게 정리한다.
 
-| 샘플 | 무엇을 보여 주나 | key |
+각 샘플은 `src/`의 실행 파일, 가짜 API 단위 테스트, 그리고 필요한 키·scope·실행 명령·출력 예시를 담은 README로 구성되며 [Apache License 2.0](https://github.com/JeongJaeSoon/werft/blob/main/examples/LICENSE)을 따른다.
+
+## 유즈케이스별 샘플
+
+| 샘플 | 다루는 시나리오 | 필요한 키 |
 | --- | --- | --- |
-| [sdk-discovery](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-discovery) | client 만들기와 생성 시 거절, key의 scope, 버전 상수 | 아무 key(`sessions:read`) |
-| [sdk-inventory](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-inventory) | 세션 목록의 검색·필터·페이지, 상세·사용량·공유 범위 | 개인 key(`read`·`write`·`control`) |
-| [sdk-events](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-events) | 이벤트 스트림, 저장한 cursor로 이어 받기, turn 목록 페이지 | 에이전트 key(`read`·`write`·`control`) |
-| [sdk-reliability](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-reliability) | Idempotency-Key 재생, 잃은 응답의 재시도, 오류 클래스 | 개인 key(`read`·`write`·`control`) |
-| [sdk-control](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-control) | interrupt, pause·resume, terminate 뒤 복구 결정 | 개인 key(`read`·`write`·`control`·`recover`) |
-| [sdk-close](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-close) | 열린 질문 때문에 막힌 close와 `CLOSE_BLOCKED`, 질문을 기다리는 turn의 interrupt, 대기 입력 취소 | 개인 key(`read`·`write`·`control`) |
-| [sdk-push](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-push) | push 요청과 결과, PR 열기·코멘트 | 에이전트 key + PR을 여는 개인 key(`approve`) |
+| [sdk-discovery](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-discovery) | 클라이언트 생성·거절, 키 scope, 버전 상수 | 아무 키(`sessions:read`) |
+| [sdk-inventory](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-inventory) | 세션 검색·필터·페이지네이션, 상세·사용량·공유 범위 | 개인 키(`read`·`write`·`control`) |
+| [sdk-events](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-events) | SSE 스트림, cursor 이어 받기, 턴 목록 | 에이전트 키(`read`·`write`·`control`) |
+| [sdk-reliability](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-reliability) | `Idempotency-Key` 재생, 재시도, 오류 클래스 | 개인 키(`read`·`write`·`control`) |
+| [sdk-control](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-control) | `interrupt`, `pause`·`resume`, `terminate`, 복구 결정 | 개인 키(`read`·`write`·`control`·`recover`) |
+| [sdk-close](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-close) | `CLOSE_BLOCKED`, 대기 턴 `interrupt`, 대기 입력 취소 | 개인 키(`read`·`write`·`control`) |
+| [sdk-push](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-push) | push 요청·결과, PR 열기·코멘트 | 에이전트 키 + 개인 키(`approve`) |
 
-## 준비
+## 로컬 스택에서 실행하기
 
-저장소 루트에서 `bun install --frozen-lockfile`을 실행한다. 샘플은 workspace의 `@werft-ai/sdk`를 쓰고, 루트 `tsconfig.json`이 타입 검사한다. 저장소 밖에서는 [`npm install @werft-ai/sdk`](/getting-started/install)로 설치하고 같은 파일을 Node 22.18 이상(`node discover.ts`)이나 Bun으로 돌린다. 실행 파일은 `@werft-ai/sdk`와 Node 기본 모듈만 쓴다. SDK는 서버나 스크립트에서 쓰고 브라우저에 API key를 넣지 않는다.
+저장소 밖에서는 [`npm install @werft-ai/sdk`](/getting-started/quickstart)로 설치해 Node 22.18 이상 또는 Bun으로 실행한다(브라우저에 API 키를 넣지 않음).
 
-1. 자기 스택을 `scripts/local.sh up --fake-model`로 띄운다([개발용 서버 실행](/run-server/dev-server)). 실제 모델 key는 필요 없다. 메시지의 `GATE-SPEC`은 FAKE 모델이 재생하는 대본이라 실제 모델에서는 쓰지 않는다.
-2. 웹 콘솔에서 admin으로 로그인한다.
-3. 개인 key는 콘솔의 개인 설정 > API 키에서 그 샘플의 scope로 발급한다. admin은 다섯 scope를 모두 줄 수 있다.
-4. 에이전트 key가 필요한 샘플(`sdk-events`, `sdk-push`)은 콘솔에서 에이전트를 만들고 `fake-messages` 연결과 `sample-app` 저장소로 릴리스를 만들어 켠 뒤, 그 에이전트의 key를 `sessions:read`, `sessions:write`, `sessions:control`로 발급한다. `sdk-push`의 PR은 별도 개인 key(`sessions:approve`)가 연다.
-
-환경 변수는 샘플마다 README에 있다. 모두 쓰는 것은 둘이다. key는 소스·README·출력에 붙여 넣지 않는다.
-
-| 환경 변수 | 값 |
-| --- | --- |
-| `WERFT_BASE_URL` | 자기 스택의 API URL(예: `http://127.0.0.1:3000`) |
-| `WERFT_API_KEY` | 그 샘플의 key |
+1. 저장소 루트에서 `bun install --frozen-lockfile`을 실행하고 `scripts/local.sh up --fake-model`로 fake 모델 스택을 띄운다([개발용 서버 실행](/run-server/dev-server); `GATE-SPEC` 메시지는 fake 모델 전용).
+2. 웹 콘솔에 admin으로 로그인한 뒤 **개인 설정 › API 키**에서 개인 키를 발급한다.
+3. `sdk-events`·`sdk-push`는 콘솔에서 `fake-messages` 연결과 `sample-app` 저장소로 에이전트 릴리스를 활성화하고, `sessions:read`·`sessions:write`·`sessions:control` 에이전트 키를 발급한다(`sdk-push`의 PR은 별도 `sessions:approve` 개인 키 사용).
+4. `WERFT_BASE_URL`과 `WERFT_API_KEY`(소스·로그에 출력 금지)를 설정하고 샘플을 실행한다.
 
 ```sh
 export WERFT_BASE_URL=http://127.0.0.1:3000
@@ -37,36 +34,30 @@ read -rs WERFT_API_KEY && export WERFT_API_KEY
 bun examples/sdk-discovery/src/discover.ts
 ```
 
-각 샘플은 실패하면 종료 코드 1이고, API 오류면 code·message·request ID를 stderr에 쓴다. 만든 세션은 끝에 close해서 worker를 돌려준다. 실패한 실행은 세션을 그대로 두므로 출력된 session ID로 콘솔에서 확인하고 닫는다.
+샘플은 실패 시 종료 코드 `1`과 오류 코드·메시지·request ID를 stderr에 출력한다(성공 시 세션을 닫으며, 실패로 남은 세션은 출력된 session ID로 콘솔에서 닫음). 단위 테스트는 `bun test examples`로 [testing/sample-server.ts](https://github.com/JeongJaeSoon/werft/blob/main/examples/testing/sample-server.ts)에 대고 실행한다.
 
-단위 테스트는 `bun test examples`다. 샘플 CLI를 그대로 띄워 [testing/sample-server.ts](https://github.com/JeongJaeSoon/werft/blob/main/examples/testing/sample-server.ts)의 가짜 `/v1`에 대고 돌리고, 출력과 보낸 요청을 확인한다.
-
-## 어떤 API를 어느 샘플이 쓰나
+## SDK API별 샘플 대응표
 
 | SDK 공개 API | 샘플 |
 | --- | --- |
-| `new Werft(options)`: `baseUrl`·`apiKey`·`maxRetries`·`timeoutMs`·`defaultHeaders`·`fetch`, 생성 시 거절 | discovery, reliability |
+| `new Werft(options)` (`baseUrl`·`apiKey`·`maxRetries`·`timeoutMs`·`defaultHeaders`·`fetch`) | discovery, reliability |
 | `withOptions` | discovery, reliability, push |
 | `root.get`, `auth.me`, `limits.get` | discovery |
 | `SDK_VERSION`, `API_SPEC_VERSION`, `SUPPORTED_SSE_SCHEMA_VERSIONS` | discovery |
-| `sessions.create` | 모든 세션 샘플(`agent_release_id`: events, push / `title`: inventory) |
-| `sessions.get`, `sessions.list`(`q`·`relation`·`status`·`limit`, `nextPage`, `for await`) | inventory(목록), 모든 세션 샘플(상세) |
+| `sessions.create` (`agent_release_id`, `title`) | 모든 세션 샘플 |
+| `sessions.get`, `sessions.list` (`q`·`relation`·`status`·`limit`, `nextPage`, `for await`) | inventory, 모든 세션 샘플 |
 | `sessions.usage`, `sessions.share` | inventory |
-| `sessions.messages.send` | events, reliability, control, close |
-| `sessions.turns.get`, `sessions.turns.list` | events, reliability, control, close |
-| `sessions.events.stream`(`lastEventId`, `close()`, `signal`) | events |
+| `sessions.messages.send`, `sessions.turns.get`, `sessions.turns.list` | events, reliability, control, close |
+| `sessions.events.stream` (`lastEventId`, `close()`, `signal`) | events |
 | `sessions.requests.list` | close |
-| `sessions.interrupt`, `pause`, `resume`, `terminate`, `recoveryDecisions.create` | control(`interrupt`: close도) |
+| `sessions.interrupt`, `pause`, `resume`, `terminate`, `recoveryDecisions.create` | control (`interrupt`: close 포함) |
 | `sessions.close` | 모든 세션 샘플 |
 | `sessions.pushRequests.create`·`list`·`get`·`openPullRequest`·`commentPullRequest` | push |
-| `receipts.get` | control·close·push(`waitForReceipt`를 거쳐) |
-| `waitForTurn`의 `onRequest` | push |
-| `waitForReceipt`, `waitForPushRequest` | `waitForReceipt`: 세션 샘플 모두 / `waitForPushRequest`: push |
+| `receipts.get`, `waitForReceipt` | control, close, push(모든 세션 샘플) |
+| `waitForTurn`(`onRequest`), `waitForPushRequest` | push |
 | `closeResult`, `closeBlocked`, `isClosing`, `CLOSE_BLOCKED`, `SESSION_ADMISSION_CLOSING`, `SESSION_CLOSING` | close |
-| `isApiError`, `APIError` 필드(`status`·`code`·`retryable`·`requestId`·`details`) | 모든 샘플 |
-| `WerftError`, `ConnectionError`, `TimeoutError`, `AbortedError`, `idempotencyKey`·`attempts` | reliability |
+| `isApiError`, `APIError`(`status`·`code`·`retryable`·`requestId`·`details`) | 모든 샘플 |
+| `WerftError`, `ConnectionError`, `TimeoutError`, `AbortedError`, `idempotencyKey`, `attempts` | reliability |
 | `TurnBlockedError` | control |
 
-타입(`ClientOptions`, `Page`, `EventStream`, `StreamOptions`, `RequestOptions`, `MutationOptions`, `PendingRequestHandlers`, `CloseParams`, `CloseReceiptResult`, `CloseBlockedAttention`, `ClientErrorCode`)은 위 샘플이 값에 붙여 쓴다.
-
-`sessions.requests.answer`, `answerPending`, `waitForTurn`의 `onAnswer`를 쓰는 샘플은 없다. workspace의 key(개인·에이전트)로 권한 요청과 질문에 답하면 403 `FORBIDDEN`(`reason_code: role`)이기 때문이다. 답은 웹 콘솔이나 Slack에서 로그인한 사람이 한다.
+공개 타입(`ClientOptions`, `Page`, `EventStream`, `StreamOptions`, `RequestOptions`, `MutationOptions`, `PendingRequestHandlers`, `CloseParams`, `CloseReceiptResult`, `CloseBlockedAttention`, `ClientErrorCode`)은 각 샘플에서 직접 사용한다. `sessions.requests.answer`, `answerPending`, `waitForTurn`의 `onAnswer`는 워크스페이스 키로 답하면 `403 FORBIDDEN`(`reason_code: role`)이므로 샘플이 없으며, 웹 콘솔이나 Slack에서 로그인한 사람이 답한다.

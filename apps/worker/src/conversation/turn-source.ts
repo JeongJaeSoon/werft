@@ -2,14 +2,18 @@ import {
   apiErrorResponseSchema,
   CONVERSATION_RUNTIME_ROUTE_PREFIX,
   CONVERSATION_TURN_DECISION_VALUES,
+  type CONVERSATION_TURN_REPOSITORY_READ_TOOLS,
   type ConversationDecision,
   type ConversationDecisionToolResponse,
   type ConversationReadTool,
   type ConversationReadToolResponse,
   type ConversationRuntimeId,
   type ConversationRuntimeTurn,
+  type ConversationTurnId,
   type ConversationTurnResult,
+  type ConversationTurnTake,
   conversationDecisionToolResponseSchema,
+  conversationHeartbeatResponseSchema,
   conversationNextTurnResponseSchema,
   conversationReadToolResponseSchema,
   conversationTurnResultResponseSchema,
@@ -17,6 +21,17 @@ import {
 import { WorkerGatewayRequestError } from "@werft-ai/runtime-core";
 import { isTransientStatus } from "../gateway-client.ts";
 import { messageOf } from "../message-of.ts";
+
+/** A repository read tool the control host serves now, by name. */
+export type ConversationRepositoryReadToolName =
+  (typeof CONVERSATION_TURN_REPOSITORY_READ_TOOLS)[number];
+/** One read call: a read tool takes no argument, a repository read its own. */
+export type ConversationReadCall =
+  | { tool: ConversationReadTool }
+  | {
+      tool: ConversationRepositoryReadToolName;
+      args: Record<string, unknown>;
+    };
 
 /**
  * Where the runtime's turns come from and their results go. Transport-free,
@@ -46,7 +61,7 @@ export interface ConversationTurnSource {
    */
   readTool(
     turn: Pick<ConversationRuntimeTurn, "turn_id" | "lease_id">,
-    tool: ConversationReadTool,
+    call: ConversationReadCall,
     signal: AbortSignal,
   ): Promise<ConversationReadToolResponse | { outcome: "turn_not_held" }>;
   /** One decision tool call, as readTool. */
@@ -55,6 +70,15 @@ export interface ConversationTurnSource {
     decision: ConversationDecision,
     signal: AbortSignal,
   ): Promise<ConversationDecisionToolResponse | { outcome: "turn_not_held" }>;
+  /**
+   * Tells the control host the leases this runtime holds, which keeps each
+   * from ending while the beats come. Returns the turns named that it holds
+   * no longer. Throws when the answer did not arrive or was a refusal.
+   */
+  beat(
+    leases: Pick<ConversationRuntimeTurn, "turn_id" | "lease_id">[],
+    signal: AbortSignal,
+  ): Promise<ConversationTurnId[]>;
 }
 
 /** Only the call this client makes, so a test double need not be a whole fetch. */
@@ -63,8 +87,9 @@ export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
 /**
  * The runtime's half of its protocol, over the worker gateway's listener.
  * The runtime's container reaches it through the egress proxy, which fetch
- * reads out of the proxy environment variables; the bearer is the runtime's
- * own and opens these routes only.
+ * reads out of the proxy environment variables. The runtime bearer opens its
+ * own routes and the ingest listener for spans of the turn it holds, up to
+ * 300 s after that turn ends.
  */
 export class HttpConversationTurnSource implements ConversationTurnSource {
   private readonly baseUrl: string;
@@ -123,6 +148,13 @@ export class HttpConversationTurnSource implements ConversationTurnSource {
         // What this runtime can parse and offer: a tool past the first four
         // is handed only to a runtime that names it.
         known_decision_tools: CONVERSATION_TURN_DECISION_VALUES,
+        // The turn fields past the first release's this runtime reads: the
+        // control host puts none in a turn for a runtime that names none.
+        // Named one by one: a field the contract adds is not read here yet.
+        takes: [
+          "reads_first",
+          "repository_read_tools",
+        ] satisfies ConversationTurnTake[],
       },
       AbortSignal.any([
         signal,
@@ -163,7 +195,7 @@ export class HttpConversationTurnSource implements ConversationTurnSource {
 
   async readTool(
     turn: Pick<ConversationRuntimeTurn, "turn_id" | "lease_id">,
-    tool: ConversationReadTool,
+    call: ConversationReadCall,
     signal: AbortSignal,
   ): Promise<ConversationReadToolResponse | { outcome: "turn_not_held" }> {
     const response = await this.post(
@@ -172,7 +204,7 @@ export class HttpConversationTurnSource implements ConversationTurnSource {
         runtime_id: this.options.runtimeId,
         turn_id: turn.turn_id,
         lease_id: turn.lease_id,
-        tool,
+        ...call,
       },
       AbortSignal.any([
         signal,
@@ -217,6 +249,25 @@ export class HttpConversationTurnSource implements ConversationTurnSource {
       return { outcome: "turn_not_held" };
     }
     throw await refusal(response);
+  }
+
+  async beat(
+    leases: Pick<ConversationRuntimeTurn, "turn_id" | "lease_id">[],
+    signal: AbortSignal,
+  ): Promise<ConversationTurnId[]> {
+    const response = await this.post(
+      "/heartbeat",
+      {
+        runtime_id: this.options.runtimeId,
+        leases: leases.map(({ turn_id, lease_id }) => ({ turn_id, lease_id })),
+      },
+      signal,
+    );
+    if (!response.ok) throw await refusal(response);
+    // The api ships first, so a field it adds to this answer is not a missed beat.
+    return conversationHeartbeatResponseSchema
+      .strip()
+      .parse(await response.json()).lost;
   }
 }
 

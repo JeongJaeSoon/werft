@@ -175,6 +175,44 @@ export function createPostgresEgressForwardRead(
             network: row.network,
           };
     },
+
+    async identity({ tokenHash }) {
+      const [token] = await db
+        .select({
+          workspaceId: sessions.workspaceId,
+          sessionId: attempts.sessionId,
+          attemptId: attempts.id,
+          agentId: agentIdOfRelease(sessions.agentReleaseId),
+          binding: workerCredentials.binding,
+        })
+        .from(workerCredentials)
+        .innerJoin(attempts, eq(attempts.id, workerCredentials.attemptId))
+        .innerJoin(sessions, eq(sessions.id, attempts.sessionId))
+        .where(
+          and(
+            eq(workerCredentials.tokenHash, tokenHash),
+            eq(workerCredentials.purpose, "egress_report"),
+            isNull(workerCredentials.revokedAt),
+            gt(workerCredentials.expiresAt, DB_NOW),
+          ),
+        )
+        .limit(1);
+      if (!token) return null;
+      // The turn a refusal of this attempt would be put on now.
+      const [turn] = await db
+        .select({ sequence: turns.sequence })
+        .from(turns)
+        .where(
+          and(
+            eq(turns.sessionId, token.sessionId),
+            eq(turns.attemptId, token.attemptId),
+            eq(turns.status, "running"),
+          ),
+        )
+        .orderBy(desc(turns.id))
+        .limit(1);
+      return { ...token, turnSequence: turn?.sequence ?? null };
+    },
   };
 }
 
@@ -247,7 +285,7 @@ export function createPostgresEgressForwardBinding(
       );
       const bound = await db
         .update(workerCredentials)
-        .set({ binding: client })
+        .set({ binding: client, startBoundAt: DB_NOW })
         .where(
           and(
             token,

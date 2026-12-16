@@ -54,6 +54,10 @@ spec:
             - name: EXECUTION_K8S_WORKER_TOLERATIONS
               value: {{ toJson . | quote }}
             {{- end }}
+            {{- with .Values.worker.runtimeClassName }}
+            - name: EXECUTION_K8S_WORKER_RUNTIME_CLASS
+              value: {{ . | quote }}
+            {{- end }}
             {{- with include "ap.workerImageEnv" . | trim }}{{ . | nindent 12 }}{{ end }}
             {{- with include "ap.workerRuntimeEnv" . | trim }}{{ . | nindent 12 }}{{ end }}
             - name: WORKER_GATEWAY_URL
@@ -65,18 +69,10 @@ spec:
               value: {{ .Values.worker.workspace.quotaMb | quote }}
             - name: EXECUTION_WORKSPACE_ENFORCED_BY_STORAGE
               value: {{ .Values.worker.workspace.enforcedByStorage | quote }}
-            - name: EXECUTION_WORKSPACE_GC_MIN_AGE_SEC
-              value: {{ .Values.worker.workspace.gcMinAgeSec | quote }}
             - name: WORKER_CPUS
               value: {{ .Values.worker.cpus | quote }}
             - name: WORKER_MEMORY_MB
               value: {{ .Values.worker.memoryMb | quote }}
-            {{- $idle := toString .Values.worker.idleTimeoutSeconds }}
-            {{- if not (and (regexMatch "^[0-9]+$" $idle) (ge (atoi $idle) 60) (le (atoi $idle) 7200)) }}
-            {{- fail (printf "worker.idleTimeoutSeconds must be an integer from 60 to 7200 (got %s)" $idle) }}
-            {{- end }}
-            - name: WORKER_IDLE_TIMEOUT_SEC
-              value: {{ $idle | quote }}
             - name: EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB
               value: {{ .Values.worker.ephemeralStorageMb | quote }}
             - name: SCHEDULER_NODE_CAPACITY_CHECK
@@ -169,6 +165,29 @@ subjects:
   - kind: ServiceAccount
     name: {{ include "ap.fullname" . }}-scheduler
     namespace: {{ .Release.Namespace }}
+{{- if .Values.scheduler.workerDisruptionBudget.enabled }}
+---
+# Worker Pods, by the labels the kubernetes execution backend puts on them:
+# `kubectl drain` and other evictions wait until the scheduler has stopped
+# them, as a mid-turn eviction would lose the turn. A Pod with no controller
+# takes only a whole-number minAvailable; one above any Pod count leaves no
+# eviction allowed, so a drain stalls until its workers exit by themselves.
+# A node failure, a spot reclaim or a deleted Pod are not evictions and still
+# end a worker.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "ap.fullname" . }}-worker
+  labels:
+    {{- include "ap.labels" (dict "root" . "component" "worker") | nindent 4 }}
+spec:
+  minAvailable: 2147483647
+  selector:
+    matchLabels:
+      app.kubernetes.io/part-of: werft
+      app.kubernetes.io/component: worker
+      werft.installation: {{ include "ap.installationId" . | quote }}
+{{- end }}
 {{- if .Values.scheduler.nodeCapacityCheck.enabled }}
 {{- /* Cluster-scoped: named for the namespace and fullname both, hashed apart so "team"+"prod-werft" and "team-prod"+"werft" do not meet. */}}
 {{- $nodeReader := printf "%s-scheduler-node-reader-%s" (include "ap.fullname" .) (printf "%s/%s" .Release.Namespace (include "ap.fullname" .) | sha256sum | trunc 10) }}

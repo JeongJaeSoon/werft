@@ -1,8 +1,26 @@
 // Fixtures shared by the ingest tests: an OTLP/JSON batch builder and in-memory ports.
 
-import { turnTraceId } from "@werft-ai/observability";
+import { randomUUID } from "node:crypto";
+import {
+  type ConversationId,
+  type ConversationTurnId,
+  conversationRuntimeIdSchema,
+  conversationTurnIdSchema,
+  conversationTurnLeaseIdSchema,
+} from "@werft-ai/contracts";
+import { type TraceId, turnTraceId } from "@werft-ai/observability";
+import {
+  type ConversationRuntimeToken,
+  ENV_RUNTIME_TOKEN_SEAT,
+  holdsLease,
+} from "@werft-ai/platform";
+import { LEASE_HEADERS } from "../ingest/conversation-lane.ts";
 import type {
   AttemptAuthenticator,
+  ConversationRuntimeLane,
+  ConversationTurnHold,
+  ConversationTurnHolders,
+  ConversationTurnLease,
   DropCounter,
   DropReason,
   IngestAttempt,
@@ -30,6 +48,7 @@ function otlpAttributes(attributes: readonly Attr[]) {
 export interface SpanInput {
   traceId?: string;
   spanId?: string;
+  parentSpanId?: string;
   name?: string;
   attributes?: Attr[];
   eventAttributes?: Attr[];
@@ -54,6 +73,9 @@ export function batch(...spans: SpanInput[]): string {
               return {
                 traceId: s.traceId ?? TURN_TRACE,
                 spanId: s.spanId ?? counter.toString(16).padStart(16, "0"),
+                ...(s.parentSpanId === undefined
+                  ? {}
+                  : { parentSpanId: s.parentSpanId }),
                 name: s.name ?? "werft.tool",
                 kind: 1,
                 startTimeUnixNano: "1700000000000000000",
@@ -106,8 +128,132 @@ export function authenticatorOf(
   return { authenticate: async (token) => tokens[token] ?? null };
 }
 
-export function turnsOf(traceIds: readonly string[]): TurnTraceDirectory {
+export function turnsOf(traceIds: readonly TraceId[]): TurnTraceDirectory {
   return { traceIdsOf: async () => new Set(traceIds) };
+}
+
+/** `authenticatorOf`, counting how often the session lane asked it. */
+export class CountingAuthenticator implements AttemptAuthenticator {
+  calls = 0;
+  constructor(private readonly tokens: Record<string, IngestAttempt>) {}
+  async authenticate(token: string) {
+    this.calls += 1;
+    return this.tokens[token] ?? null;
+  }
+}
+
+export const RUNTIME_BEARER = "runtime-bearer-of-these-tests";
+/** The bearer being rotated out, still taken. */
+export const RUNTIME_PREVIOUS_BEARER = "previous-runtime-bearer-of-these-tests";
+
+export interface TurnRow {
+  readonly lease: ConversationTurnLease;
+  /** The runtime token the lease was taken under; null for none named. */
+  readonly tokenId: string | null;
+  /** `held`: leased and not run out; `queued` has no lease to match. */
+  readonly state: "queued" | "held" | "ended";
+  readonly lostForMs: number;
+  readonly leaseExpired: boolean;
+  readonly workspaceId: string;
+  readonly agentId: string;
+  readonly conversationId: ConversationId;
+}
+
+/**
+ * Queue rows answered as the store's read answers them: ids matched in any
+ * case, the row's own id returned in lower case. Counts its reads.
+ */
+export class TurnTable implements ConversationTurnHolders {
+  reads = 0;
+  private readonly rows = new Map<string, TurnRow>();
+
+  add(
+    lease: ConversationTurnLease,
+    row: Partial<Omit<TurnRow, "lease">> = {},
+  ): TurnRow {
+    const added: TurnRow = {
+      lease,
+      tokenId: null,
+      state: "held",
+      lostForMs: 0,
+      leaseExpired: false,
+      workspaceId: randomUUID(),
+      agentId: randomUUID(),
+      conversationId: randomUUID() as ConversationId,
+      ...row,
+    };
+    this.rows.set(lease.turnId.toLowerCase(), added);
+    return added;
+  }
+
+  async holdOf(
+    lease: ConversationTurnLease,
+    token: ConversationRuntimeToken,
+  ): Promise<ConversationTurnHold> {
+    this.reads += 1;
+    const row = this.rows.get(lease.turnId.toLowerCase());
+    if (row === undefined) return "unknown_turn";
+    const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+    if (
+      row.state === "queued" ||
+      !same(row.lease.leaseId, lease.leaseId) ||
+      !same(row.lease.runtimeId, lease.runtimeId) ||
+      !holdsLease(row.tokenId, token)
+    ) {
+      return "not_holder";
+    }
+    return {
+      turnId: row.lease.turnId.toLowerCase() as ConversationTurnId,
+      held: row.state === "held",
+      lostForMs: row.state === "held" ? 0 : row.lostForMs,
+      leaseExpired: row.leaseExpired,
+      workspaceId: row.workspaceId,
+      agentId: row.agentId,
+      conversationId: row.conversationId,
+    };
+  }
+}
+
+/** The runtime tokens the two bearers are, as the API takes them from its environment. */
+export const RUNTIME_TOKEN: ConversationRuntimeToken = {
+  id: "0b5c8d0e-1f2a-4b3c-8d4e-5f6a7b8c9d01",
+  seat: ENV_RUNTIME_TOKEN_SEAT,
+  origin: "env",
+};
+export const RUNTIME_PREVIOUS_TOKEN: ConversationRuntimeToken = {
+  id: "0b5c8d0e-1f2a-4b3c-8d4e-5f6a7b8c9d02",
+  seat: ENV_RUNTIME_TOKEN_SEAT,
+  origin: "env",
+};
+
+export function runtimeLaneOf(table: TurnTable): ConversationRuntimeLane {
+  return {
+    runtimeTokenOf: async (token) =>
+      token === RUNTIME_BEARER
+        ? RUNTIME_TOKEN
+        : token === RUNTIME_PREVIOUS_BEARER
+          ? RUNTIME_PREVIOUS_TOKEN
+          : null,
+    turns: table,
+  };
+}
+
+export function newLease(): ConversationTurnLease {
+  return {
+    turnId: conversationTurnIdSchema.parse(randomUUID()),
+    runtimeId: conversationRuntimeIdSchema.parse(randomUUID()),
+    leaseId: conversationTurnLeaseIdSchema.parse(randomUUID()),
+  };
+}
+
+export function leaseHeaders(
+  lease: Record<keyof ConversationTurnLease, string>,
+): Record<string, string> {
+  return {
+    [LEASE_HEADERS.turnId]: lease.turnId,
+    [LEASE_HEADERS.runtimeId]: lease.runtimeId,
+    [LEASE_HEADERS.leaseId]: lease.leaseId,
+  };
 }
 
 export class RecordingSink implements SpanSink {

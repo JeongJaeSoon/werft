@@ -9,8 +9,14 @@ import type {
   ConversationRuntimeReport,
   ConversationTurnOutcome,
   ConversationTurnQueue,
+  EnqueueConversationTurn,
   QueuedConversationTurn,
 } from "../ports/conversation-turn-queue.ts";
+import {
+  type ConversationRuntimeToken,
+  holdsLease,
+  succeedsHolder,
+} from "./ports/runtime-token-store.ts";
 import {
   type LeaseCandidate,
   leaseOrder,
@@ -28,6 +34,8 @@ export const ENDED_TURN_KEPT_MS = 10 * 60_000;
 type Lease = {
   id: ConversationTurnLeaseId;
   runtimeId: ConversationRuntimeId;
+  /** The token it was taken under; null when the caller named none. */
+  token: Pick<ConversationRuntimeToken, "id" | "seat"> | null;
   expiresAt: Date;
   /** The end it was given, kept from its first beat on; null while unbeaten. */
   endsBy: Date | null;
@@ -44,6 +52,8 @@ type Entry = {
       /** How long it may wait from its topic's last turn's end, behind which it queued. */
       takeMs: number;
       leaseBy: Date | null;
+      origin: NonNullable<EnqueueConversationTurn["origin"]>;
+      queuedAt: Date;
     }
   | { state: "leased"; lease: Lease }
   | {
@@ -90,8 +100,9 @@ export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
 
   // A runtime that asks for a turn (`asked`) is there, and so is one that
   // holds a turn (one with no room asks for none; one that reports still
-  // holds its turn): a waiting turn with less than half its take time left
-  // waits a take time from now.
+  // holds its turn): a waiting m2 turn with less than half its take time
+  // left waits a take time from now. A turn of any other origin is no
+  // runtime's to take, so a runtime being there leaves its wait as it is.
   function restartWaits(now: Date, asked: boolean): void {
     const out = [...entries.values()].some(
       (entry) => entry.state === "leased" && now < entry.lease.expiresAt,
@@ -100,6 +111,7 @@ export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
     for (const [id, entry] of entries) {
       if (
         entry.state === "queued" &&
+        entry.origin === "m2" &&
         entry.takeBy.getTime() - now.getTime() < entry.takeMs / 2
       ) {
         entries.set(id, {
@@ -113,6 +125,30 @@ export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
   // A turn no runtime was there to take, one too late to hand out, or one
   // whose holder went quiet, ends here: never requeued, since its one-call
   // permit may already be spent.
+  // No runtime takes a turn of any other origin than m2, so the turns ahead
+  // of it hold its clock: it waits its take time from when it came to the
+  // front of its topic's line, and only there. A turn ahead of it already
+  // forgotten counts no more.
+  function frontWaitOver(
+    entry: Extract<Entry, { state: "queued" }>,
+    now: Date,
+  ): boolean {
+    let front = entry.queuedAt.getTime();
+    for (const other of entries.values()) {
+      if (
+        other.turn.scope.topic_id !== entry.turn.scope.topic_id ||
+        other.order.seq >= entry.order.seq
+      ) {
+        continue;
+      }
+      if (other.state !== "ended") return false;
+      front = Math.max(front, other.at.getTime());
+    }
+    return (
+      now.getTime() >= Math.max(entry.takeBy.getTime(), front + entry.takeMs)
+    );
+  }
+
   function settle(id: ConversationTurnId, entry: Entry, now: Date): Entry {
     let ended: Entry | undefined;
     const topicId = entry.turn.scope.topic_id;
@@ -120,12 +156,14 @@ export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
     if (
       entry.state === "queued" &&
       (late ||
-        (!topicBusy(topicId) &&
-          now.getTime() >=
-            Math.max(
-              entry.takeBy.getTime(),
-              (topicFreedAt.get(topicId) ?? 0) + entry.takeMs,
-            )))
+        (entry.origin === "m2"
+          ? !topicBusy(topicId) &&
+            now.getTime() >=
+              Math.max(
+                entry.takeBy.getTime(),
+                (topicFreedAt.get(topicId) ?? 0) + entry.takeMs,
+              )
+          : frontWaitOver(entry, now)))
     ) {
       ended = {
         turn: entry.turn,
@@ -182,6 +220,7 @@ export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
         takeBy,
         now = new Date(),
         leaseBy,
+        origin = "m2",
       },
     ) {
       assertAttempt(attempt);
@@ -203,11 +242,13 @@ export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
         takeBy,
         takeMs: Math.max(0, takeBy.getTime() - now.getTime()),
         leaseBy: leaseBy ?? null,
+        origin,
+        queuedAt: now,
       });
       return "queued";
     },
 
-    async lease({ runtimeId, now, leaseMs }) {
+    async lease({ runtimeId, now, leaseMs, token }) {
       restartWaits(now, true);
       sweep(now);
       // One turn of a topic at a time: the next waits for the one out to end.
@@ -223,23 +264,24 @@ export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
       }
       // Each free topic's first waiting turn: the sweep ended those too late
       // to hand out. A Map keeps insertion order: a topic's first queued
-      // entry is its oldest.
-      const heads = new Map<
-        string,
-        LeaseCandidate & { id: ConversationTurnId }
-      >();
+      // entry is its oldest. One of any other origin than m2 is the
+      // server's: its topic hands out none until it ends.
+      const fronts = new Set<string>();
+      const heads: (LeaseCandidate & { id: ConversationTurnId })[] = [];
       for (const [id, entry] of entries) {
         const topicId = entry.turn.scope.topic_id;
         if (entry.state !== "queued") continue;
-        if (busy.has(topicId) || heads.has(topicId)) continue;
-        heads.set(topicId, { ...entry.order, id });
+        if (busy.has(topicId) || fronts.has(topicId)) continue;
+        fronts.add(topicId);
+        if (entry.origin === "m2") heads.push({ ...entry.order, id });
       }
-      const [first] = leaseOrder([...heads.values()], out);
+      const [first] = leaseOrder(heads, out);
       const entry = first === undefined ? undefined : entries.get(first.id);
       if (first === undefined || entry === undefined) return null;
       const lease: Lease = {
         id: conversationTurnLeaseIdSchema.parse(crypto.randomUUID()),
         runtimeId,
+        token: token === undefined ? null : { id: token.id, seat: token.seat },
         expiresAt: new Date(now.getTime() + leaseMs),
         endsBy: null,
       };
@@ -256,10 +298,14 @@ export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
       };
     },
 
-    async endHeldByOthers({ runtimeId, now }) {
+    async endHeldByOthers({ runtimeId, now, token }) {
       const holders: string[] = [];
       for (const [id, entry] of entries) {
-        if (entry.state !== "leased" || entry.lease.runtimeId === runtimeId)
+        if (
+          entry.state !== "leased" ||
+          entry.lease.runtimeId === runtimeId ||
+          !succeedsHolder(entry.lease.token, token)
+        )
           continue;
         holders.push(entry.lease.runtimeId);
         settle(
@@ -271,15 +317,18 @@ export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
       return holders;
     },
 
-    async beat({ runtimeId, leases, now, beatLeaseMs }) {
+    async beat({ runtimeId, leases, now, beatLeaseMs, token }) {
       const lost: ConversationTurnId[] = [];
       const expired: ConversationTurnId[] = [];
+      const mine = (lease: Lease) =>
+        lease.runtimeId === runtimeId &&
+        holdsLease(lease.token?.id ?? null, token);
       for (const { turnId, leaseId } of leases) {
         const entry = entries.get(turnId);
         if (
           entry?.state === "leased" &&
           entry.lease.id === leaseId &&
-          entry.lease.runtimeId === runtimeId &&
+          mine(entry.lease) &&
           now < entry.lease.expiresAt
         ) {
           const endsBy = entry.lease.endsBy ?? entry.lease.expiresAt;
@@ -297,7 +346,7 @@ export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
           entry !== undefined &&
           entry.state !== "queued" &&
           entry.lease?.id === leaseId &&
-          entry.lease.runtimeId === runtimeId;
+          mine(entry.lease);
         if (
           held &&
           (entry.state === "leased" ||
@@ -310,13 +359,16 @@ export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
       return { lost, expired };
     },
 
-    async report({ turnId, leaseId, runtimeId, result, now }) {
+    async report({ turnId, leaseId, runtimeId, result, now, token }) {
       restartWaits(now, false);
       const found = entries.get(turnId);
       if (found === undefined) return "unknown_turn";
       const entry = settle(turnId, found, now);
       const holds = (lease: Lease | null) =>
-        lease !== null && lease.id === leaseId && lease.runtimeId === runtimeId;
+        lease !== null &&
+        lease.id === leaseId &&
+        lease.runtimeId === runtimeId &&
+        holdsLease(lease.token?.id ?? null, token);
       if (entry.state === "queued") return "not_holder";
       if (!holds(entry.lease)) return "not_holder";
       if (entry.state === "leased") {

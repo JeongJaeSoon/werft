@@ -18,6 +18,7 @@ import {
   bigint,
   boolean,
   check,
+  doublePrecision,
   foreignKey,
   index,
   integer,
@@ -331,6 +332,12 @@ export const attempts = pgTable(
     // The package list digest this attempt's claim announced: the only list
     // its worker may hand in. Null when the image announced none.
     imagePackagesDigest: text("image_packages_digest"),
+    // When the egress authorizer first let a call of this attempt out to an
+    // address the workspace allows, a turn open or not, written before that
+    // allow is answered (forward-allowed-turn.ts); written once. A connection
+    // stays open across turns, so a later turn of the attempt may use it
+    // unmarked. Null when none was let out, and on attempts from before it.
+    forwardAllowedAt: timestamp("forward_allowed_at", { withTimezone: true }),
   },
   (table) => [
     index("attempts_session_started_idx").on(table.sessionId, table.startedAt),
@@ -399,8 +406,9 @@ export const providerUsage = pgTable(
       scale: 6,
       mode: "number",
     }).notNull(),
-    // Whose rates won: the platform's tables or the LiteLLM snapshot
-    // (`litellm`). `unknown`: neither prices the model, and the call has
+    // Whose rates won: the platform's tables, the operator's own rates on
+    // the connection (`admin`) or the LiteLLM snapshot (`litellm`).
+    // `unknown`: none prices the model, and the call has
     // no amount. `fallback`: rows from before the snapshot, which charged
     // such a model the highest rates the tables had. `unmetered`: the call
     // cost nothing, its connection having declared `billing: none`, or
@@ -409,9 +417,12 @@ export const providerUsage = pgTable(
     // The model the request asked for, from the call's exchange row; null
     // when the report found none, and in rows from before. The call is
     // charged the dearer of it and `model`, the one that answered; on a
-    // public endpoint nothing when either has no price.
+    // public endpoint nothing when either has no price, unless the operator
+    // gave the model asked for rates.
     requestModel: text("request_model"),
-    // The price data that settled the call (PRICE_VERSION); null before.
+    // The price data that settled the call: PRICE_VERSION, or
+    // `admin@<when the rates were set>` when the operator's rates won; null
+    // before.
     priceVersion: text("price_version"),
     // Nothing prices the model asked for or the one that answered (the row
     // says `unknown`): a metered session on a public endpoint calls no model
@@ -435,7 +446,7 @@ export const providerUsage = pgTable(
       .where(sql`${table.priceUnknown}`),
     check(
       "provider_usage_priced_by_check",
-      sql`${table.pricedBy} IN ('table', 'litellm', 'unknown', 'fallback', 'unmetered')`,
+      sql`${table.pricedBy} IN ('table', 'admin', 'litellm', 'unknown', 'fallback', 'unmetered')`,
     ),
     check("provider_usage_cost_usd_nonneg", sql`${table.costUsd} >= 0`),
   ],
@@ -567,7 +578,45 @@ export const executionQueueSamples = pgTable("execution_queue_samples", {
   sessionsInLine: integer("sessions_in_line").notNull(),
   executionSlotsUsed: integer("execution_slots_used").notNull(),
   executionSlotLimit: integer("execution_slot_limit").notNull(),
+  // Every owner's sessions not cleaned up, counted to the end: what the
+  // installation's figures show once they pass what a read counts at once.
+  // Null in a minute an older image sampled.
+  sessionsIdle: integer("sessions_idle"),
+  sessionsFailed: integer("sessions_failed"),
+  sessionsStopped: integer("sessions_stopped"),
+  sessionsTotal: integer("sessions_total"),
 });
+
+// The scheduler's passes summed since the first, one row (id always true):
+// each pass that ran under the lock adds itself at its end, and the metrics
+// role reads the row at a scrape. `duration_le[i]` counts the passes within
+// SCHEDULER_PASS_DURATION_BUCKETS[i] seconds.
+export const schedulerPassTotals = pgTable(
+  "scheduler_pass_totals",
+  {
+    id: boolean().primaryKey().default(true),
+    completed: bigint({ mode: "number" }).notNull(),
+    more: bigint({ mode: "number" }).notNull(),
+    durationSeconds: doublePrecision("duration_seconds").notNull(),
+    durationLe: bigint("duration_le", { mode: "number" }).array().notNull(),
+    launches: bigint({ mode: "number" }).notNull(),
+    reconciled: bigint({ mode: "number" }).notNull(),
+    idleStops: bigint("idle_stops", { mode: "number" }).notNull(),
+    workspacesScanned: bigint("workspaces_scanned", {
+      mode: "number",
+    }).notNull(),
+    reconcileSeconds: doublePrecision("reconcile_seconds").notNull(),
+    makeRoomSeconds: doublePrecision("make_room_seconds").notNull(),
+    fillSeconds: doublePrecision("fill_seconds").notNull(),
+    workspacesSeconds: doublePrecision("workspaces_seconds").notNull(),
+    lastPassEndAt: timestamp("last_pass_end_at", {
+      withTimezone: true,
+    }).notNull(),
+  },
+  (table) => [
+    check("scheduler_pass_totals_single_row_check", sql`${table.id}`),
+  ],
+);
 
 // The slot count each scheduler pass writes and the API reads, and why. One
 // row (id always true); machine columns are null unless it came from them.
@@ -658,6 +707,10 @@ export const workerCredentials = pgTable(
     // (a restart with an edited config) no longer matches, and the proxy is
     // refused rather than sent somewhere the attempt never agreed to.
     binding: text("binding"),
+    // When the worker's own bind (`egress_start_bind`) first held this
+    // `egress_report` token, written with its binding. A worker whose bind
+    // failed hands its engine no token, so the engine's calls go out unmarked.
+    startBoundAt: timestamp("start_bound_at", { withTimezone: true }),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })

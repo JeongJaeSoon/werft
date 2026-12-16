@@ -3,6 +3,7 @@ import { egressHostOf } from "./egress-destinations-service.ts";
 import type {
   EgressClientAddress,
   EgressForwardBinding,
+  EgressForwardMark,
   EgressForwardRead,
   EgressRevokeEntrance,
 } from "./ports/egress-forward.ts";
@@ -14,6 +15,7 @@ import type {
  * cheapest first: the token, the address it is bound to, the row, the
  * credential routes' hosts as text, then the installation's own hosts,
  * which the answer carries for the proxy to hold the addresses it dials off.
+ * An allow is marked on the attempt's open turn before it is answered.
  */
 
 export type EgressForwardAnswer =
@@ -28,6 +30,17 @@ export type EgressForwardAnswer =
       recheck?: true;
     }
   | { decision: "deny"; reason: "not_listed" | "credential_route" | "stale" };
+
+/** Whose attempt an allowed connection is, as the proxy's line names it. */
+export type EgressWhoAnswer = {
+  identity: {
+    workspace_id?: string;
+    session_id: string;
+    attempt_id: string;
+    turn_id?: string;
+    agent_id?: string;
+  } | null;
+};
 
 export type EgressForwardOutcome =
   | { kind: "answer"; answer: EgressForwardAnswer }
@@ -45,6 +58,8 @@ export type EgressForwardMove = {
 export type EgressForwardServiceDeps = {
   read: EgressForwardRead;
   binding: EgressForwardBinding;
+  /** The open turn's record that a call was let out; before every allow. */
+  mark: EgressForwardMark;
   /** The security audit's line for a revocation; once per token. */
   revoked: (move: EgressForwardMove) => void;
   /** Whether a credential is carried to host:port for the workspace. */
@@ -201,6 +216,19 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
           reasonCode: "installation_hosts_pending",
         };
       }
+      // Last, once nothing else refuses, and before the allow goes out: a
+      // mark that cannot be written throws, and no allow is answered. A
+      // token dead or an attempt fenced out since `find` opens nothing.
+      const whose = await deps.read.identity({ tokenHash });
+      if (
+        whose === null ||
+        (await deps.mark.mark({
+          sessionId: whose.sessionId,
+          attemptId: whose.attemptId,
+        })) === "stale"
+      ) {
+        return stale;
+      }
       return {
         kind: "answer",
         answer: {
@@ -211,6 +239,42 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
           ...(found.network === "private" ? { recheck: true as const } : {}),
         },
       };
+    },
+
+    /**
+     * A destination on the proxy's own lists, which it opens without asking
+     * `answer`: the attempt's open turn is marked before it is dialled. The
+     * lists' allow stands for a token held elsewhere, which marks no one's
+     * turn. A dead token (revoked or expired) and an attempt fenced out of
+     * its session are `stale`, as `answer` refuses them: a worker cut off from
+     * its session may run on past its turn's end, and a dead token is no
+     * attempt's. A mark that cannot be written throws.
+     */
+    async mark(question: {
+      tokenHash: Uint8Array;
+      host: string;
+      port: number;
+      client: EgressClientAddress;
+    }): Promise<"allow" | "stale"> {
+      const { tokenHash, port, client } = question;
+      const found = await deps.read.find({
+        tokenHash,
+        host: forwardHostOf(question.host) ?? question.host,
+        port,
+        entryRules: false,
+      });
+      if (found.outcome === "invalid_token" || found.outcome === "stale") {
+        return "stale";
+      }
+      const bound = await deps.binding.bind({ tokenHash, client });
+      if (bound.outcome !== "held") return "allow";
+      const whose = await deps.read.identity({ tokenHash });
+      if (whose === null) return "allow";
+      const marked = await deps.mark.mark({
+        sessionId: whose.sessionId,
+        attemptId: whose.attemptId,
+      });
+      return marked === "stale" ? "stale" : "allow";
     },
 
     /**
@@ -231,6 +295,39 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
         });
       }
       return { bound: false, elsewhere: found.outcome === "moved" };
+    },
+
+    /**
+     * Whose attempt a token the proxy let through is, for its log line. Only
+     * a token held to the asking address names anyone: one shown from
+     * elsewhere, or not bound yet, could put another session's name on a
+     * connection. Reads only: it binds and revokes nothing.
+     */
+    async who(question: {
+      tokenHash: Uint8Array;
+      client: EgressClientAddress;
+    }): Promise<EgressWhoAnswer> {
+      const found = await deps.read.identity({ tokenHash: question.tokenHash });
+      if (
+        found === null ||
+        found.binding === null ||
+        egressClientAddressOf(found.binding) !== question.client
+      ) {
+        return { identity: null };
+      }
+      return {
+        identity: {
+          ...(found.workspaceId === null
+            ? {}
+            : { workspace_id: found.workspaceId }),
+          session_id: found.sessionId,
+          attempt_id: found.attemptId,
+          ...(found.turnSequence === null
+            ? {}
+            : { turn_id: String(found.turnSequence) }),
+          ...(found.agentId === null ? {} : { agent_id: found.agentId }),
+        },
+      };
     },
   };
 }

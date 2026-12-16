@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
+import { INSTALLATION_CONFIG } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
   attempts,
@@ -386,6 +387,11 @@ integration(
       );
       const nonce = envOf(container, "WORKER_BOOTSTRAP_NONCE");
       expect(nonce).toMatch(/^wln_/);
+      // The idle time is the console's (nothing saved: its default), read by
+      // the pass that launched it; the scheduler's env holds none.
+      expect(envOf(container, "WORKER_IDLE_TIMEOUT_SEC")).toBe(
+        String(INSTALLATION_CONFIG.worker_idle_sec.default),
+      );
       const dump = await pool.query(
         "SELECT string_agg(t::text, ' ') AS rows FROM worker_launches t",
       );

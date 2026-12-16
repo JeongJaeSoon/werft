@@ -29,7 +29,7 @@ describe("runEndedAttemptExchangeSettle", () => {
     const warned: [string, Record<string, unknown>][] = [];
     const asked: { dryRun: boolean; limit: number }[] = [];
     const lines = await runEndedAttemptExchangeSettle({
-      environment: { RECONCILER_DRY_RUN: "1" },
+      dryRun: true,
       logger: {
         info: () => {},
         warn: (message, fields) => warned.push([message, fields ?? {}]),

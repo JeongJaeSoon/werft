@@ -679,6 +679,8 @@ export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
     .strict(),
   principal: claimPrincipalSchema,
   restore: checkpointRefSchema.nullable(),
+  // With `restore` null: the checkpoint of the `workspace_restore` capability.
+  workspace_restore: checkpointRefSchema.optional(),
   // Present when the session's checkpoints up to `restore` were committed
   // under other configs than the one it runs now (its model was moved):
   // the checkpoint restored, the pointer's or a fallback's, may be checked
@@ -808,11 +810,11 @@ export const nextInputResponseSchema = z.object({
     })
     .nullable(),
   lease_expires_at: timestampSchema,
-  // Nothing more is coming to this attempt: release and exit rather than
-  // hold the execution slot. `reason` says why when it is not the attempt's
-  // own drain. Optional so older workers still parse it.
+  // Nothing more comes to this attempt: release and exit. `reason` says why
+  // when it is not its own drain. Optional so older workers still parse it.
   draining: z.boolean().optional(),
   reason: z.enum(["BUDGET_EXCEEDED"]).optional(),
+  stop_background: z.literal(true).optional(), // a person waits for the slot
 });
 
 // Why a run refuses to be checkpointed right now, or why the publisher
@@ -1489,6 +1491,8 @@ export const restorePlanRequestSchema = workerScopeSchema
       .min(1)
       .max(MAX_RESTORE_ALTERNATES)
       .optional(),
+    // The plan of the claim's `workspace_restore`, whatever runtime asks.
+    workspace_only: z.literal(true).optional(),
   })
   .strict();
 

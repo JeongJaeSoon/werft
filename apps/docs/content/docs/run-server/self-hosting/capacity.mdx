@@ -89,7 +89,7 @@ concurrent working sessions ≈ node allocatable / worker.memoryMb
 kubectl get nodes -o custom-columns=NODE:.metadata.name,ALLOCATABLE:.status.allocatable.memory
 ```
 
-설치 출력(`helm upgrade --install`이 끝에 적는 NOTES)에도 적용된 `worker.memoryMb`와 이 셈법이 나온다. 자리가 없으면 새 세션은 노드에 자리가 날 때까지 기다린다. 얼마나 오래 기다리든 기다리던 입력은 실패하지 않는다([서버에 빈 곳을 기다리는 세션](/run-server/self-hosting/recover-sessions#서버에-빈-곳을-기다리는-세션)).
+설치 출력(`helm upgrade --install`이 끝에 적는 NOTES)에도 적용된 `worker.memoryMb`와 이 셈법이 나온다. 자리가 없으면 새 세션은 노드에 자리가 날 때까지 기다린다. 얼마나 오래 기다리든 기다리던 입력은 실패하지 않는다([서버에 빈 곳을 기다리는 세션](/run-server/self-hosting/recover#서버에-빈-곳을-기다리는-세션)).
 
 작은 노드나 시험 설치에서는 설치별 values에 더 작은 값을 둔다.
 
@@ -158,7 +158,7 @@ transcript 상한만 올리고 메모리를 유지하면 재기동 후 recovery_
 
 ## 되돌리기
 
-새 launch에 적용할 메모리·slot·노드 수를 이전 값으로 되돌린다. 이미 만들어진 workspace의 byte quota를 임의로 바꾸거나 volume을 지우지 않는다. quota 계약 변경은 [workspace 이전](/run-server/self-hosting/migrate-workspaces)을 따른다.
+새 launch에 적용할 메모리·slot·노드 수를 이전 값으로 되돌린다. 이미 만들어진 workspace의 byte quota를 임의로 바꾸거나 volume을 지우지 않는다. quota 계약 변경은 [workspace 이전](/run-server/self-hosting/docker-host-maintenance#1-기존-workspace-이전)을 따른다.
 
 ## 다음에 읽을 곳
 

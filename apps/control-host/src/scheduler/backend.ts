@@ -7,6 +7,7 @@ import {
   LocalDockerBackend,
   type LocalDockerBackendConfig,
 } from "@werft-ai/execution-local-docker";
+import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type ExecutionBackend,
   messageOf,
@@ -15,7 +16,7 @@ import {
   reclaimWorkspaces,
 } from "@werft-ai/platform";
 import type { SchedulerExecution } from "./config.ts";
-import { verifyWorkspaceQuotaOnce } from "./quota-preflight.ts";
+import { quotaOffNoteOf, verifyWorkspaceQuotaOnce } from "./quota-preflight.ts";
 
 export type PreflightContext = Omit<ReclaimOptions, "backend"> & {
   /** See QUOTA_PREFLIGHT_MARKER_ENV. */
@@ -40,9 +41,12 @@ export type SchedulerBackend = {
 export async function schedulerBackendFor(
   execution: SchedulerExecution,
   environment: NodeJS.ProcessEnv,
+  logger?: Pick<StructuredLogger, "debug">,
 ): Promise<SchedulerBackend> {
   if (execution.backend === "local_docker") {
-    const backend = new LocalDockerBackend(execution.docker);
+    const backend = new LocalDockerBackend(execution.docker, undefined, {
+      debug: logger && ((message, fields) => logger.debug(message, fields)),
+    });
     return {
       backend,
       preflight: (context) =>
@@ -69,14 +73,28 @@ async function dockerPreflight(
 ): Promise<void> {
   const { logger } = context;
   if (docker.workspaceQuota.mode === "off") {
-    // The one warning the opt-out costs. Losing the quota by accident —
-    // a daemon that cannot carry one — stops the process instead.
-    logger.warn(
-      "Worker workspaces have no disk or inode quota (EXECUTION_WORKSPACE_QUOTA=off); " +
-        "each worker measures its own at most once a minute and stops a turn that outgrows " +
-        `${docker.workspaceQuota.sizeBytes} bytes or ${docker.workspaceQuota.inodes} inodes, ` +
-        "so a workspace can pass them between two measurements",
-    );
+    const { inodes, sizeBytes } = docker.workspaceQuota;
+    // The one warning the opt-out costs, given once per loop and again only
+    // when the quota values change. Losing the quota by accident — a daemon
+    // that cannot carry one — stops the process instead.
+    await verifyWorkspaceQuotaOnce({
+      logger,
+      marker:
+        context.quotaMarker === undefined
+          ? undefined
+          : quotaOffNoteOf(context.quotaMarker),
+      settings: docker.workspaceQuota,
+      unnotedWarning:
+        "The quota-off warning could not be noted; the next pass warns again",
+      verify: async () => {
+        logger.warn(
+          "Worker workspaces have no disk or inode quota (EXECUTION_WORKSPACE_QUOTA=off); " +
+            "each worker measures its own at most once a minute and stops a turn that outgrows " +
+            `${sizeBytes} bytes or ${inodes} inodes, ` +
+            "so a workspace can pass them between two measurements",
+        );
+      },
+    });
   }
   if (docker.sharedNetwork === true) {
     logger.warn(

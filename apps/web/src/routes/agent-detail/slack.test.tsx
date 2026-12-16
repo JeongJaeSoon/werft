@@ -2962,7 +2962,7 @@ describe("Slack management", () => {
       await screen.findByText("Slack에서는 세션을 시작할 수 없습니다"),
     ).toBeDefined();
     expect(document.body.textContent).toContain(
-      "활성 릴리스(sha256:rel-1)의 모델 연결이 꺼졌거나, 그 모델이 연결의 모델 목록에서 빠졌습니다.",
+      "지금 설정(sha256:rel-1)의 모델 연결이 꺼졌거나, 그 모델이 연결의 모델 목록에서 빠졌습니다.",
     );
   });
 
@@ -2972,7 +2972,7 @@ describe("Slack management", () => {
       [`GET ${PATH}/slack/app`]: () =>
         json(200, appResponse(null, [{ code: "no_active_release" }])),
     });
-    expect(await screen.findByText("활성 릴리스가 없습니다")).toBeDefined();
+    expect(await screen.findByText("지금 설정이 없습니다")).toBeDefined();
   });
 
   test("shows no repository warning when the release has no warning", async () => {
@@ -3345,7 +3345,7 @@ describe("Slack management", () => {
     expect(document.body.textContent).toContain(
       "앱을 만든 Slack 사용자(U0MOCK)와 지금 App Configuration Token의 사용자(U123)가 다릅니다.",
     );
-    expect(screen.getByText("활성 릴리스가 없습니다")).toBeDefined();
+    expect(screen.getByText("지금 설정이 없습니다")).toBeDefined();
     const user = await setupUser();
     const button = screen.getByRole("button", { name: "Slack 앱 설치" });
     button.focus();
@@ -4527,6 +4527,77 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
     });
     await screen.findByRole("table", { name: "최근 판단" });
     expect(document.body.textContent).not.toContain("작업 제안");
+  });
+
+  test("a line over the tables sets the shadow speaks a day old against later calls, and says reply threads are undercounted", async () => {
+    renderAt(DETAIL, {
+      ...routes(APP, true),
+      [`GET ${PATH}/slack/judgments`]: () =>
+        json(200, {
+          ...JUDGMENTS,
+          shadow_speech: {
+            settled_before: "2026-11-24T00:00:00.000Z",
+            speak: 12,
+            speak_called: 3,
+            quiet_called: 2,
+          },
+        }),
+    });
+    await screen.findByRole("table", { name: "최근 판단" });
+    expect(
+      screen.getByText(
+        "하루 지난 shadow 판단: 말했을 것 12건 · 그중 그 스레드에서 나중에 부름 3건 · 조용히 둔 글에 나중에 부름 2건 · 답글 스레드는 덜 셈",
+      ),
+    ).toBeDefined();
+  });
+
+  test("the shadow line shows for a window where nothing would have spoken but a quiet post was called later", async () => {
+    renderAt(DETAIL, {
+      ...routes(APP, true),
+      [`GET ${PATH}/slack/judgments`]: () =>
+        json(200, {
+          ...JUDGMENTS,
+          shadow_speech: {
+            settled_before: "2026-11-24T00:00:00.000Z",
+            speak: 0,
+            speak_called: 0,
+            quiet_called: 1,
+          },
+        }),
+    });
+    await screen.findByRole("table", { name: "최근 판단" });
+    expect(
+      screen.getByText(
+        "하루 지난 shadow 판단: 말했을 것 0건 · 그중 그 스레드에서 나중에 부름 0건 · 조용히 둔 글에 나중에 부름 1건 · 답글 스레드는 덜 셈",
+      ),
+    ).toBeDefined();
+  });
+
+  test("no shadow line when nothing spoke or was called", async () => {
+    renderAt(DETAIL, {
+      ...routes(APP, true),
+      [`GET ${PATH}/slack/judgments`]: () =>
+        json(200, {
+          ...JUDGMENTS,
+          shadow_speech: {
+            settled_before: "2026-11-24T00:00:00.000Z",
+            speak: 0,
+            speak_called: 0,
+            quiet_called: 0,
+          },
+        }),
+    });
+    await screen.findByRole("table", { name: "최근 판단" });
+    expect(document.body.textContent).not.toContain("shadow 판단");
+  });
+
+  test("no shadow line from an older server, which sends no counts", async () => {
+    renderAt(DETAIL, {
+      ...routes(APP, true),
+      [`GET ${PATH}/slack/judgments`]: () => json(200, JUDGMENTS),
+    });
+    await screen.findByRole("table", { name: "최근 판단" });
+    expect(document.body.textContent).not.toContain("shadow 판단");
   });
 
   test("picking an outcome asks the server for it, alone or with a reason, and keeps both in the URL", async () => {

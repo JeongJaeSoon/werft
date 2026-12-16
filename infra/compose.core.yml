@@ -164,11 +164,26 @@ services:
       SESSION_ARCHIVE_DRY_RUN: ${SESSION_ARCHIVE_DRY_RUN:-}
       EXECUTION_WORKSPACE_STOPPED_TTL_SEC: ${EXECUTION_WORKSPACE_STOPPED_TTL_SEC:-}
       EXECUTION_WORKSPACE_PAUSED_TTL_SEC: ${EXECUTION_WORKSPACE_PAUSED_TTL_SEC:-}
+      TRACE_CONTENT_MODE: ${TRACE_CONTENT_MODE:-}
+      TRACE_CONTENT_MAX_BYTES: ${TRACE_CONTENT_MAX_BYTES:-}
+      TRACE_INGEST_MAX_REQUEST_BYTES: ${TRACE_INGEST_MAX_REQUEST_BYTES:-}
+      TRACE_INGEST_MAX_BYTES_PER_MIN: ${TRACE_INGEST_MAX_BYTES_PER_MIN:-}
+      TRACE_MAX_BYTES_PER_TRACE: ${TRACE_MAX_BYTES_PER_TRACE:-}
+      SLACK_ROLE_INPUT_HOLD_SEC: ${SLACK_ROLE_INPUT_HOLD_SEC:-}
+      SLACK_ROLE_TASK_REPLY_WAIT_SEC: ${SLACK_ROLE_TASK_REPLY_WAIT_SEC:-}
+      PACKAGES_MIN_RELEASE_AGE_DAYS: ${PACKAGES_MIN_RELEASE_AGE_DAYS:-}
+      # Carried no more, nor read by any role: the console holds them.
+      # Passed one release more so migrate names a set one as ignored.
+      WORKER_IDLE_TIMEOUT_SEC: ${WORKER_IDLE_TIMEOUT_SEC:-}
+      EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: ${EXECUTION_WORKSPACE_GC_MIN_AGE_SEC:-}
+      CHECKPOINT_GC_DRY_RUN: ${CHECKPOINT_GC_DRY_RUN:-}
+      SLACK_ROLE_CLOSE_LINKS: ${SLACK_ROLE_CLOSE_LINKS:-}
       # Carried once into every workspace's allowed addresses. The proxy
       # still reads it below in this release.
       EGRESS_ALLOWLIST: ${EGRESS_ALLOWLIST:-}
-      # Carried once into the console's packages redirect hosts; the proxy
-      # still reads it below in this release.
+      # Carried no more, nor read by the proxy: the console's packages
+      # redirect hosts are the list. Passed one release more so migrate
+      # names it as ignored.
       EGRESS_PACKAGES_REDIRECT_ALLOWLIST: ${EGRESS_PACKAGES_REDIRECT_ALLOWLIST:-}
       # The trace collector's address, as the API reads it: its host is no
       # allowed address, so the carry leaves it out.
@@ -228,9 +243,6 @@ services:
       # (npm, RubyGems, the Go module proxy and its checksum database, PyPI
       # and its files); dropping one closes that registry for every session.
       EGRESS_CREDENTIAL_ALLOWLIST: ${EGRESS_CREDENTIAL_ALLOWLIST:-api.anthropic.com:443,api.openai.com:443,registry.npmjs.org:443,rubygems.org:443,proxy.golang.org:443,sum.golang.org:443,pypi.org:443,files.pythonhosted.org:443}
-      # Hosts the packages route follows a registry's redirect to. None of
-      # today's public registries redirects.
-      EGRESS_PACKAGES_REDIRECT_ALLOWLIST: ${EGRESS_PACKAGES_REDIRECT_ALLOWLIST:-}
       # Private upstreams belong to the installation: the local layer names
       # its own, test-ops on LocalStack requires one.
       EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST: ${EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST:-}
@@ -380,8 +392,8 @@ services:
       # workers reach the credential routes at is refused.
       EXECUTION_EGRESS_PROXY_URL: *worker-proxy-url
       EXECUTION_EGRESS_CREDENTIAL_PORT: *egress-credential-port
-      # Days a public registry's new release waits before a session gets
-      # it; 0 turns the wait off.
+      # Read by this release's API no more: migrate carries it into the
+      # console once. Kept for the release before, which a rollback starts.
       PACKAGES_MIN_RELEASE_AGE_DAYS: ${PACKAGES_MIN_RELEASE_AGE_DAYS:-7}
       # The egress proxy's credential lists, the same defaults: the console
       # warns when a connection's endpoint is on neither. Only a warning;
@@ -438,9 +450,6 @@ services:
       # redirect, the Slack events address and the session URL in commits and
       # PRs. Unset keeps Slack linking off.
       CONSOLE_ORIGIN: ${CONSOLE_ORIGIN:-}
-      # The https address GitHub reaches this API at, for the push webhook
-      # Git skills sync from. Unset, they sync by the daily check only.
-      GITHUB_WEBHOOK_BASE_URL: ${GITHUB_WEBHOOK_BASE_URL:-}
       # The egress proxy's authorizer. Not published and not on
       # any worker allowlist: only the proxy, on this compose network, calls
       # it. Without both the API starts, and every worker's provider and
@@ -485,13 +494,16 @@ services:
       OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-}
       OTEL_TRACES_SAMPLER: ${OTEL_TRACES_SAMPLER:-}
       OTEL_TRACES_SAMPLER_ARG: ${OTEL_TRACES_SAMPLER_ARG:-}
-      TRACE_CONTENT_MODE: ${TRACE_CONTENT_MODE:-}
-      TRACE_CONTENT_MAX_BYTES: ${TRACE_CONTENT_MAX_BYTES:-}
       TRACE_TENANT_HEADER: ${TRACE_TENANT_HEADER:-}
       TRACE_TENANT_HEADERS_FILE: ${TRACE_TENANT_HEADERS_FILE:-}
       TRACE_INSTALL_TENANT: ${TRACE_INSTALL_TENANT:-}
       TRACE_INGEST_URL: ${TRACE_INGEST_URL:-}
       TRACE_INGEST_PORT: ${TRACE_INGEST_PORT:-}
+      # Read by this release's API no more: migrate carries them into the
+      # console once. Kept for an API of the release before, which a
+      # rollback starts.
+      TRACE_CONTENT_MODE: ${TRACE_CONTENT_MODE:-}
+      TRACE_CONTENT_MAX_BYTES: ${TRACE_CONTENT_MAX_BYTES:-}
       TRACE_INGEST_MAX_REQUEST_BYTES: ${TRACE_INGEST_MAX_REQUEST_BYTES:-}
       TRACE_INGEST_MAX_BYTES_PER_MIN: ${TRACE_INGEST_MAX_BYTES_PER_MIN:-}
       TRACE_MAX_BYTES_PER_TRACE: ${TRACE_MAX_BYTES_PER_TRACE:-}
@@ -544,7 +556,8 @@ services:
     # until its lease (150s) is up: the lease and 15s to cut and report one.
     stop_grace_period: 165s
     environment:
-      # Opens the API's two conversation runtime routes and nothing else.
+      # The runtime bearer opens its own routes and the ingest listener for
+      # spans of the turn it holds, up to 300 s after that turn ends.
       # Empty, the runtime refuses to start.
       CONVERSATION_RUNTIME_TOKEN: ${CONVERSATION_RUNTIME_TOKEN:-}
       CONVERSATION_TOPICS_DIR: /conversation
@@ -660,14 +673,12 @@ services:
       EXECUTION_WORKSPACE_QUOTA: ${EXECUTION_WORKSPACE_QUOTA:-off}
       EXECUTION_WORKSPACE_QUOTA_MB: ${EXECUTION_WORKSPACE_QUOTA_MB:-4096}
       EXECUTION_WORKSPACE_QUOTA_INODES: ${EXECUTION_WORKSPACE_QUOTA_INODES:-1000000}
-      EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: ${EXECUTION_WORKSPACE_GC_MIN_AGE_SEC:-3600}
       # Empty means the built-in names. An install whose volumes were made
       # under other names sets both, or its sessions start on empty workspaces.
       EXECUTION_VOLUME_LABEL_NAMESPACE: ${EXECUTION_VOLUME_LABEL_NAMESPACE:-}
       EXECUTION_VOLUME_NAME_PREFIX: ${EXECUTION_VOLUME_NAME_PREFIX:-}
       WORKER_CPUS: ${WORKER_CPUS:-1}
       WORKER_MEMORY_MB: ${WORKER_MEMORY_MB:-4608}
-      WORKER_IDLE_TIMEOUT_SEC: ${WORKER_IDLE_TIMEOUT_SEC:-1800}
       # The bucket and region the scheduler names to each worker. No key and
       # no endpoint: workers reach the object store through the proxy's
       # object store route, signed by the API.
@@ -776,7 +787,6 @@ services:
     restart: unless-stopped
     environment:
       DATABASE_URL: *app-database-url
-      CHECKPOINT_GC_DRY_RUN: ${CHECKPOINT_GC_DRY_RUN:-false}
       AWS_REGION: ${AWS_REGION:-ap-northeast-1}
       S3_BUCKET: ${S3_BUCKET:-claude-sessions}
       CHECKPOINT_OBJECT_PROTECTION: ${CHECKPOINT_OBJECT_PROTECTION:-locked}
@@ -802,8 +812,10 @@ services:
       start_period: 30s
     environment:
       DATABASE_URL: *app-database-url
+      # Read by this release's slack role no more: migrate carries them into
+      # the console once. Kept for the release before, which a rollback
+      # starts.
       SLACK_ROLE_INPUT_HOLD_SEC: ${SLACK_ROLE_INPUT_HOLD_SEC:-3600}
-      SLACK_ROLE_CLOSE_LINKS: ${SLACK_ROLE_CLOSE_LINKS:-true}
       SLACK_ROLE_TASK_REPLY_WAIT_SEC: ${SLACK_ROLE_TASK_REPLY_WAIT_SEC:-30}
       WORKER_IMAGE_RUNTIME: *worker-image-runtime
       WORKER_IMAGE_PREVIOUS_RUNTIME: *worker-image-previous-runtime

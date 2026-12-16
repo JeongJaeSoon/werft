@@ -91,4 +91,37 @@ integration("two presses of one proposal's [Start] on PostgreSQL", () => {
     });
     expect(await settleProposalPost(db, stage)).toEqual([]);
   }, 60_000);
+
+  test("a console press and a Slack press at once open one task; the other is told it already started", async () => {
+    const stage = await proposalPressStage(db);
+    const web = await stage.member();
+    const slack = await stage.member();
+    const wired = wiredProposalPresses(db, stage);
+
+    const [answered] = await Promise.all([
+      wired.web(web.userId),
+      wired.press(slack.slackUserId),
+    ]);
+    const [slackResult] = await wired.results(1);
+
+    expect(wired.created).toHaveLength(1);
+    const row = await proposalRow(db, stage.proposalId);
+    expect(row?.state).toBe("started");
+    expect(row?.started_session_id).toBe(wired.created[0]?.sessionId ?? "none");
+    if (row?.started_by_user_id === web.userId) {
+      expect(answered).toEqual({ result: "started", reason: null });
+      expect(slackResult).toBe("proposal:already_started");
+      expect(wired.ephemerals).toEqual([
+        {
+          userId: slack.slackUserId,
+          text: SLACK_NOTICE_MESSAGES.en.proposalAlreadyStarted,
+        },
+      ]);
+    } else {
+      expect(row?.started_by_user_id).toBe(slack.userId);
+      expect(answered).toEqual({ result: "already_started", reason: null });
+      expect(slackResult).toBe("proposal:started");
+      expect(wired.ephemerals).toEqual([]);
+    }
+  }, 60_000);
 });

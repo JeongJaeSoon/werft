@@ -4,10 +4,11 @@ import { interfaceAddresses } from "./address-report.ts";
 import { createAdmission, createWaitRoom, type WaitRoom } from "./admission.ts";
 import { withDeadline } from "./deadline.ts";
 import { type EgressDenial, reportTokenOf } from "./denial-report.ts";
-import { createEgressBind } from "./egress-bind.ts";
+import { createEgressLines, type EgressWho } from "./egress-identity.ts";
 import type { ForwardAllow } from "./forward-allow.ts";
 import { addressKey } from "./host-key.ts";
 import { classifyAddress } from "./ip-address.ts";
+import { createListedMark } from "./listed-mark.ts";
 import type { ProxyLogger } from "./logger.ts";
 import { createProxyLogger } from "./logger.ts";
 import { messageOf } from "./message-of.ts";
@@ -24,6 +25,7 @@ import {
   type EgressResolver,
   NOT_ALLOWLISTED,
   normalizeHost,
+  systemResolver,
 } from "./policy.ts";
 import {
   concat,
@@ -72,6 +74,7 @@ import { createUpstreamPool, type UpstreamHandlers } from "./upstream-pool.ts";
  */
 
 export type { Lane };
+export { systemResolver };
 
 export const DEFAULT_PROXY_PORT = 3128;
 const MAX_HEAD_BYTES = 16 * 1024;
@@ -171,6 +174,8 @@ export type EgressProxyOptions = {
   reportDenial?: (denial: EgressDenial) => void;
   /** Asked about such a destination first (unlisted.ts); unset, it is not. */
   forwardAllow?: ForwardAllow;
+  /** Whose attempt an allowed line names (egress-identity.ts); unset, no one's. */
+  who?: EgressWho;
   /** Reported on `/healthz` and at start; see `sourceDigest`. */
   sourceDigest?: string;
   /** How long a queue may stay over `maxBufferedBytes` before the drop. */
@@ -208,7 +213,7 @@ export async function startEgressProxy(
   const logger = options.logger ?? createProxyLogger();
   const resolve = options.resolve ?? systemResolver;
   const judgeUnlisted = createUnlisted({ ...options, logger, resolve });
-  const bindToken = createEgressBind(options.forwardAllow);
+  const { allowedLine, bindToken } = createEgressLines(logger, options);
   const dial: UpstreamDialer = options.connect ?? Bun.connect;
   const selfAddresses = options.selfAddresses ?? interfaceAddresses;
   /**
@@ -249,6 +254,7 @@ export async function startEgressProxy(
     host: normalizeHost(options.gateway.host),
     port: options.gateway.port,
   };
+  const markListed = createListedMark({ ...options, logger, gateway });
   // The control line when the proxy would dial the gateway for the request:
   // the host and port it hands the policy and then connects to, so nothing
   // but a call to the control API can stand there.
@@ -717,6 +723,12 @@ export async function startEgressProxy(
       return;
     }
     if (closed()) return;
+    const unmarked = await markListed(request, decision, state.remote, left);
+    if (closed()) return;
+    if (unmarked !== null) {
+      reply(socket, unmarked.status, unmarked.message, unmarked.head);
+      return;
+    }
     let opened: UnlistedOpen | null = null;
     if (!decision.allowed) {
       // A CONNECT authority is only split at its last colon, so a malformed
@@ -841,13 +853,7 @@ export async function startEgressProxy(
           attempt.abandon();
           return null;
         }
-        logger.info("Egress allowed", {
-          address,
-          host: request.host,
-          method: request.kind,
-          port: request.port,
-          scope: decision.scope,
-        });
+        allowedLine(request, state.remote, address, decision.scope);
         dialled = address;
         return attempt;
       }
@@ -1488,13 +1494,3 @@ export async function startEgressProxy(
     },
   };
 }
-
-// libc, not node:dns: Bun's node:dns answers from c-ares, which keeps a
-// record for its TTL, and Docker's embedded DNS gives 600s, so an api, fake-git
-// or LocalStack that restarts on a new address would be dialed at its old one
-// for up to ten minutes. libc keeps no cache and asks every time (
-// packages/system/src/fresh-lookup.ts, which this image cannot import).
-export const systemResolver: EgressResolver = async (host) => {
-  const entries = await Bun.dns.lookup(host, { backend: "libc" });
-  return entries.map((entry) => entry.address);
-};

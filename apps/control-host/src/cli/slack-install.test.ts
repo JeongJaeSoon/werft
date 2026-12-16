@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { UsageError } from "@werft-ai/platform";
 import {
   type MockSlackOidc,
   startMockSlackOidc,
@@ -9,7 +10,6 @@ import {
   SLACK_INSTALL_EXIT,
   SlackAuthTestError,
   type SlackInstallIo,
-  SlackInstallUsageError,
   slackBotIdentity,
 } from "./slack-install.ts";
 
@@ -49,9 +49,7 @@ describe("slack-install arguments", () => {
     [["register", "--workspace", WORKSPACE, "--app-id", "a0123abc"]],
     [["register", "extra", "--workspace", WORKSPACE, "--app-id", "A0123ABC"]],
   ])("refuses %j", (argv) => {
-    expect(() => parseSlackInstallCommand(argv)).toThrow(
-      SlackInstallUsageError,
-    );
+    expect(() => parseSlackInstallCommand(argv)).toThrow(UsageError);
   });
 
   test("a missing option value is named without echoing the argv", () => {

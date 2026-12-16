@@ -50,7 +50,7 @@ const release: MemoryFileMove = { to: "active", current: "released" };
 const gone: MemoryFileMove = { to: "absent" };
 const refused: MemoryFileMove = { refused: true };
 
-// docs/architecture/state-machines.md, "기억 파일", holds the same table.
+// document-machine.transitions.md holds the same table.
 const MOVES: Record<
   MemoryFileState,
   Record<MemoryFileEvent, MemoryFileMove>

@@ -51,8 +51,6 @@ spec:
               value: {{ .Values.config.egress.credentialAllowlist | quote }}
             - name: EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST
               value: {{ .Values.config.egress.credentialPrivateAllowlist | quote }}
-            - name: EGRESS_PACKAGES_REDIRECT_ALLOWLIST
-              value: {{ .Values.config.egress.packagesRedirectAllowlist | quote }}
             - name: LOG_LEVEL
               value: {{ .Values.config.logLevel | quote }}
             {{- include "ap.extraEnv" .Values.egressProxy.extraEnv | nindent 12 }}
@@ -86,6 +84,10 @@ spec:
       {{- with .Values.egressProxy.affinity }}
       affinity:
         {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if .Values.egressProxy.topologySpread.enabled }}
+      topologySpreadConstraints:
+        {{- include "ap.topologySpread" (dict "root" . "component" "egress-proxy") | trim | nindent 8 }}
       {{- end }}
 ---
 apiVersion: v1
@@ -128,3 +130,4 @@ spec:
     - name: credential
       port: 3129
       targetPort: credential
+{{- include "ap.podDisruptionBudget" (dict "root" . "component" "egress-proxy" "name" (include "ap.proxyHost" .) "label" "egressProxy" "values" .Values.egressProxy.podDisruptionBudget) }}

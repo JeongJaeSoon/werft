@@ -12,8 +12,13 @@ import {
   startCredentialProxy,
 } from "./credential.ts";
 import { createDenialReporter, type EgressDenial } from "./denial-report.ts";
+import { createEgressWho, type EgressWho } from "./egress-identity.ts";
 import { createForwardAllow, type ForwardAllow } from "./forward-allow.ts";
-import { createProxyLogger, type ProxyLogger } from "./logger.ts";
+import {
+  createProxyLogger,
+  PROXY_SERVICE,
+  type ProxyLogger,
+} from "./logger.ts";
 import {
   connectionRoomBytesFor,
   connectionsWithin,
@@ -52,8 +57,15 @@ export async function main(
 ): Promise<{ readonly port: number; stop(): void | Promise<void> }> {
   const config = egressProxyConfigFromEnv(environment);
   const logger = createProxyLogger(config.logLevel, undefined, {
+    service: PROXY_SERVICE,
     version: environment.WERFT_VERSION?.trim() || "0.0.0-unknown",
   });
+  if (config.removed.length > 0) {
+    logger.warn(
+      `Ignored removed settings: ${config.removed.join(", ")}. The packages redirect hosts are kept in Settings > Workspace > Execution settings; remove it`,
+      {},
+    );
+  }
   if (config.gateway === null) {
     logger.warn(
       "No worker gateway named (WORKER_GATEWAY_URL unset, or https); workers' calls to the control API stand in line with all other work",
@@ -84,6 +96,14 @@ export async function main(
             privateRefusal,
           },
         });
+  const who =
+    config.credential === null
+      ? undefined
+      : createEgressWho({
+          authorizerUrl: config.credential.authorizerUrl,
+          token: config.credential.authorizerToken,
+          logger,
+        });
   // Through the authorizer the credential routes ask: without one, a
   // refusal is answered and reported to nobody.
   const reportDenial =
@@ -108,6 +128,7 @@ export async function main(
     queueRoomMib,
     rooms,
     ...(forwardAllow === null ? {} : { forwardAllow }),
+    ...(who === undefined ? {} : { who }),
     ...(reportDenial === undefined ? {} : { reportDenial }),
     ...(holds === null ? {} : { reportPackageHold: holds }),
   });
@@ -198,6 +219,7 @@ export function listenerOptions(
     queueRoomMib: number;
     rooms: Record<BodyRoom, number> | null;
     forwardAllow?: ForwardAllow;
+    who?: EgressWho;
     reportDenial?: (denial: EgressDenial) => void;
     reportPackageHold?: (hold: PackageHold) => void;
   },
@@ -223,6 +245,7 @@ export function listenerOptions(
     ...(parts.forwardAllow === undefined
       ? {}
       : { forwardAllow: parts.forwardAllow }),
+    ...(parts.who === undefined ? {} : { who: parts.who }),
     sourceDigest: sourceDigest(import.meta.dir),
   };
   const routes = config.credential;
@@ -242,8 +265,6 @@ export function listenerOptions(
       allow: [...config.allow, ...routes.allow],
       allowPrivate: [...config.allowPrivate, ...routes.allowPrivate],
     },
-    // Public only: a registry's redirect is never a way into the private plane.
-    packagesRedirect: { allow: routes.packagesRedirect, allowPrivate: [] },
     ...(parts.reportPackageHold === undefined
       ? {}
       : { reportPackageHold: parts.reportPackageHold }),

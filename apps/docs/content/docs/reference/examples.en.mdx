@@ -1,35 +1,32 @@
 ---
-title: SDK samples
-description: Small CLI samples that call the SDK for real, one per use case, and which sample uses which API
+title: "HTTP API & SDK examples"
+description: Runnable @werft-ai/sdk CLI samples by use case and a map of which sample exercises each SDK API.
 ---
 
-A set of small CLIs that call `@werft-ai/sdk` ([TypeScript SDK](/sdk)) for real, one per use case. Each sample has a runnable file in `src/` and a unit test that runs against a fake API. The README in the sample directory lists the key and scopes it needs, the run command and the output seen on a real stack. This directory follows the same [Apache License 2.0](https://github.com/JeongJaeSoon/werft/blob/main/examples/LICENSE) as the SDK.
+This page helps SDK and HTTP API developers run small [`@werft-ai/sdk`](/sdk) CLI samples against the local stack and find which sample demonstrates each SDK API.
 
-| Sample | What it shows | Key |
+Each sample includes a runnable script under `src/`, unit tests against a mock API, and a README listing required keys, scopes, commands, and sample output under the [Apache License 2.0](https://github.com/JeongJaeSoon/werft/blob/main/examples/LICENSE).
+
+## Samples by use case
+
+| Sample | Scenario | Required key |
 | --- | --- | --- |
-| [sdk-discovery](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-discovery) | Creating a client and rejection at creation, key scopes, version constants | Any key (`sessions:read`) |
-| [sdk-inventory](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-inventory) | Search, filters and pages of the session list; detail, usage and sharing scope | Personal key (`read`, `write`, `control`) |
-| [sdk-events](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-events) | The event stream, resuming from a saved cursor, turn list pages | Agent key (`read`, `write`, `control`) |
-| [sdk-reliability](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-reliability) | Idempotency-Key replay, retrying a lost response, error classes | Personal key (`read`, `write`, `control`) |
-| [sdk-control](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-control) | interrupt, pause and resume, a recovery decision after terminate | Personal key (`read`, `write`, `control`, `recover`) |
-| [sdk-close](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-close) | A close blocked by an open question and `CLOSE_BLOCKED`, interrupting the turn that waits on the question, cancelling queued input | Personal key (`read`, `write`, `control`) |
-| [sdk-push](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-push) | Requesting a push and its result, opening a PR and commenting | Agent key + a personal key that opens the PR (`approve`) |
+| [sdk-discovery](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-discovery) | Client init and rejection, key scopes, version constants | Any key (`sessions:read`) |
+| [sdk-inventory](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-inventory) | Session search/filter/paging, detail, usage, sharing | Personal key (`read`, `write`, `control`) |
+| [sdk-events](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-events) | SSE stream, cursor resume, turn listing | Agent key (`read`, `write`, `control`) |
+| [sdk-reliability](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-reliability) | `Idempotency-Key` replay, retries, error classes | Personal key (`read`, `write`, `control`) |
+| [sdk-control](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-control) | `interrupt`, `pause`/`resume`, `terminate`, recovery | Personal key (`read`, `write`, `control`, `recover`) |
+| [sdk-close](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-close) | `CLOSE_BLOCKED`, interrupt waiting turn, cancel queued turns | Personal key (`read`, `write`, `control`) |
+| [sdk-push](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-push) | Push request/receipt, open and comment on PR | Agent key + personal key (`approve`) |
 
-## Setup
+## Run against the local stack
 
-Run `bun install --frozen-lockfile` at the repository root. The samples use the workspace's `@werft-ai/sdk`, and the root `tsconfig.json` type-checks them. Outside the repository, install with [`npm install @werft-ai/sdk`](/getting-started/install) and run the same files with Node 22.18 or later (`node discover.ts`) or with Bun. The runnable files use only `@werft-ai/sdk` and Node built-in modules. Use the SDK from a server or a script, and never put an API key in a browser.
+Outside this repository, install with [`npm install @werft-ai/sdk`](/getting-started/quickstart) and run with Node 22.18+ or Bun (never embed an API key in browser code).
 
-1. Start your own stack with `scripts/local.sh up --fake-model` ([Run a development server](/run-server/dev-server)). No real model key is needed. The `GATE-SPEC` in a message is a script the FAKE model replays, so do not use it with a real model.
-2. Sign in to the web console as an admin.
-3. Issue a personal key in the console under Personal settings > API keys, with the scopes of that sample. An admin can grant all five scopes.
-4. For the samples that need an agent key (`sdk-events`, `sdk-push`), create an agent in the console, create and enable a release on the `fake-messages` connection with the `sample-app` repository, then issue that agent's key with `sessions:read`, `sessions:write` and `sessions:control`. In `sdk-push`, a separate personal key (`sessions:approve`) opens the PR.
-
-Each sample's README lists its environment variables. Only two are used by all of them. Never paste a key into source, a README or output.
-
-| Environment variable | Value |
-| --- | --- |
-| `WERFT_BASE_URL` | The API URL of your stack (for example `http://127.0.0.1:3000`) |
-| `WERFT_API_KEY` | The key for that sample |
+1. From the repo root, run `bun install --frozen-lockfile` and start the fake-model stack with `scripts/local.sh up --fake-model` ([Run a development server](/run-server/dev-server); `GATE-SPEC` messages are for the fake model only).
+2. Sign in to the web console as admin and issue personal keys under **Personal settings › API keys**.
+3. For `sdk-events` and `sdk-push`, create an agent with the `fake-messages` connection and `sample-app` repository, activate its release, and issue an agent key with `sessions:read`, `sessions:write`, and `sessions:control` (`sdk-push` also uses a personal key with `sessions:approve` to open the PR).
+4. Set `WERFT_BASE_URL` and `WERFT_API_KEY` (never paste keys into source or output) and run a sample:
 
 ```sh
 export WERFT_BASE_URL=http://127.0.0.1:3000
@@ -37,36 +34,30 @@ read -rs WERFT_API_KEY && export WERFT_API_KEY
 bun examples/sdk-discovery/src/discover.ts
 ```
 
-Each sample exits with code 1 on failure, and for an API error it writes the code, message and request ID to stderr. A session it created is closed at the end so the worker is returned. A failed run leaves the session as it is, so check it in the console with the printed session ID and close it.
+Samples exit `1` on failure and print code, message, and request ID to stderr (successful runs close their sessions; close failed sessions in the console using the printed session ID). Run unit tests with `bun test examples` against [testing/sample-server.ts](https://github.com/JeongJaeSoon/werft/blob/main/examples/testing/sample-server.ts).
 
-The unit tests run with `bun test examples`. They start the sample CLIs as they are, run them against the fake `/v1` of [testing/sample-server.ts](https://github.com/JeongJaeSoon/werft/blob/main/examples/testing/sample-server.ts), and check the output and the requests sent.
+## Which sample uses each SDK API
 
-## Which sample uses which API
-
-| SDK public API | Samples |
+| Public SDK API | Sample |
 | --- | --- |
-| `new Werft(options)`: `baseUrl`, `apiKey`, `maxRetries`, `timeoutMs`, `defaultHeaders`, `fetch`, rejection at creation | discovery, reliability |
+| `new Werft(options)` (`baseUrl`, `apiKey`, `maxRetries`, `timeoutMs`, `defaultHeaders`, `fetch`) | discovery, reliability |
 | `withOptions` | discovery, reliability, push |
 | `root.get`, `auth.me`, `limits.get` | discovery |
 | `SDK_VERSION`, `API_SPEC_VERSION`, `SUPPORTED_SSE_SCHEMA_VERSIONS` | discovery |
-| `sessions.create` | Every session sample (`agent_release_id`: events, push / `title`: inventory) |
-| `sessions.get`, `sessions.list` (`q`, `relation`, `status`, `limit`, `nextPage`, `for await`) | inventory (list), every session sample (detail) |
+| `sessions.create` (`agent_release_id`, `title`) | All session samples |
+| `sessions.get`, `sessions.list` (`q`, `relation`, `status`, `limit`, `nextPage`, `for await`) | inventory, all session samples |
 | `sessions.usage`, `sessions.share` | inventory |
-| `sessions.messages.send` | events, reliability, control, close |
-| `sessions.turns.get`, `sessions.turns.list` | events, reliability, control, close |
+| `sessions.messages.send`, `sessions.turns.get`, `sessions.turns.list` | events, reliability, control, close |
 | `sessions.events.stream` (`lastEventId`, `close()`, `signal`) | events |
 | `sessions.requests.list` | close |
-| `sessions.interrupt`, `pause`, `resume`, `terminate`, `recoveryDecisions.create` | control (`interrupt`: close too) |
-| `sessions.close` | Every session sample |
+| `sessions.interrupt`, `pause`, `resume`, `terminate`, `recoveryDecisions.create` | control (`interrupt`: also close) |
+| `sessions.close` | All session samples |
 | `sessions.pushRequests.create`, `list`, `get`, `openPullRequest`, `commentPullRequest` | push |
-| `receipts.get` | control, close, push (through `waitForReceipt`) |
-| `onRequest` of `waitForTurn` | push |
-| `waitForReceipt`, `waitForPushRequest` | `waitForReceipt`: every session sample / `waitForPushRequest`: push |
+| `receipts.get`, `waitForReceipt` | control, close, push (all session samples) |
+| `waitForTurn` (`onRequest`), `waitForPushRequest` | push |
 | `closeResult`, `closeBlocked`, `isClosing`, `CLOSE_BLOCKED`, `SESSION_ADMISSION_CLOSING`, `SESSION_CLOSING` | close |
-| `isApiError`, `APIError` fields (`status`, `code`, `retryable`, `requestId`, `details`) | Every sample |
+| `isApiError`, `APIError` (`status`, `code`, `retryable`, `requestId`, `details`) | All samples |
 | `WerftError`, `ConnectionError`, `TimeoutError`, `AbortedError`, `idempotencyKey`, `attempts` | reliability |
 | `TurnBlockedError` | control |
 
-The types (`ClientOptions`, `Page`, `EventStream`, `StreamOptions`, `RequestOptions`, `MutationOptions`, `PendingRequestHandlers`, `CloseParams`, `CloseReceiptResult`, `CloseBlockedAttention`, `ClientErrorCode`) are used by the samples above alongside the values.
-
-No sample uses `sessions.requests.answer`, `answerPending` or `onAnswer` of `waitForTurn`: an answer to a permission request or question sent with a workspace key (personal or agent) gets 403 `FORBIDDEN` (`reason_code: role`). A person signed in to the web console or Slack answers.
+Public types (`ClientOptions`, `Page`, `EventStream`, `StreamOptions`, `RequestOptions`, `MutationOptions`, `PendingRequestHandlers`, `CloseParams`, `CloseReceiptResult`, `CloseBlockedAttention`, `ClientErrorCode`) are used directly in the samples. No sample calls `sessions.requests.answer`, `answerPending`, or `waitForTurn`'s `onAnswer`, because workspace keys return `403 FORBIDDEN` (`reason_code: role`); signed-in humans answer in the web console or Slack.

@@ -49,7 +49,10 @@ import {
 import {
   apiAtLeast,
   assertOnlyOn,
+  membersFrom,
+  type NetworkReadingLog,
   onlyOnProblem,
+  sharedNetworkStrangers,
   strangersIn,
   workerNetworkProblem,
 } from "./network-checks.ts";
@@ -474,8 +477,14 @@ export class LocalDockerBackend implements ExecutionBackend {
    */
   private readonly replacementWorkspaces = new Map<string, string>();
   private readonly room: NetworkRoom;
+  private readonly debug: NetworkReadingLog | undefined;
 
-  constructor(config: LocalDockerBackendConfig, client?: DockerClient) {
+  constructor(
+    config: LocalDockerBackendConfig,
+    client?: DockerClient,
+    options: { debug?: NetworkReadingLog | undefined } = {},
+  ) {
+    this.debug = options.debug;
     this.config = validateLocalDockerConfig(config);
     this.client =
       client ??
@@ -599,7 +608,6 @@ export class LocalDockerBackend implements ExecutionBackend {
       `${keys.managed}=true`,
       `${keys.installation}=${installationId}`,
     ]);
-    const youngerThan = Date.now() - this.config.workspaceGcMinAgeMs;
     // A migration that has not removed its source yet: the copy is not
     // known to be whole and the source is the only tree that is, so neither is
     // anyone's to reclaim until `migrate-workspace` finishes.
@@ -616,12 +624,11 @@ export class LocalDockerBackend implements ExecutionBackend {
     for (const volume of labelled) {
       if (migrating.has(volume.Name)) continue;
       const createdAt = volume.CreatedAt ? new Date(volume.CreatedAt) : null;
-      // The age gate is what keeps a launch in flight — volume created,
-      // container not yet — from being reaped between the two calls. A
-      // volume the daemon will not date cannot pass a gate it cannot be
-      // measured against, so it is left alone.
+      // The scheduler's age gate is what keeps a launch in flight — volume
+      // created, container not yet — from being reaped between the two
+      // calls. A volume the daemon will not date cannot pass a gate it
+      // cannot be measured against, so it is left alone.
       if (createdAt === null || Number.isNaN(createdAt.getTime())) continue;
-      if (createdAt.getTime() > youngerThan) continue;
       workspaces.push({
         createdAt,
         id: volume.Name,
@@ -1089,7 +1096,13 @@ export class LocalDockerBackend implements ExecutionBackend {
     network: NetworkInspect,
     proxyIds: Set<string>,
   ): Promise<void> {
-    const strangers = await this.sharedNetworkStrangers(network, proxyIds);
+    const strangers = await sharedNetworkStrangers(
+      this.client,
+      network,
+      proxyIds,
+      this.config.installationId,
+      this.debug,
+    );
     const problem =
       workerNetworkProblem(network, null, this.config.installationId) ??
       (strangers.length > 0
@@ -1101,25 +1114,6 @@ export class LocalDockerBackend implements ExecutionBackend {
         `${problem}; ${await this.detachProxies(network, proxyIds)}`,
       );
     }
-  }
-
-  /** Members of the shared network outside `allowed` and this installation's workers. */
-  private async sharedNetworkStrangers(
-    network: NetworkInspect,
-    allowed: Set<string>,
-  ): Promise<string[]> {
-    const workers = (await this.client.listContainersOn(network))
-      .filter(
-        (container) =>
-          container.Labels?.[LABELS.installation] ===
-            this.config.installationId &&
-          (container.Labels?.[LABELS.executionId] ?? "") !== "",
-      )
-      .map((container) => container.Id);
-    return strangersIn(
-      await this.membersOf(network),
-      new Set([...allowed, ...workers]),
-    );
   }
 
   /**
@@ -1152,25 +1146,11 @@ export class LocalDockerBackend implements ExecutionBackend {
     return true;
   }
 
-  /**
-   * Everything attached to the network, id → name: the running endpoints
-   * the inspect lists and the stopped or never-started containers it
-   * leaves out, which rejoin the moment they start.
-   */
+  /** Everything attached to the network, id → name, as the daemon has it now. */
   private async membersOf(
     network: NetworkInspect,
   ): Promise<Map<string, string>> {
-    const members = new Map<string, string>();
-    for (const [id, member] of Object.entries(network.Containers ?? {})) {
-      members.set(id, member.Name);
-    }
-    for (const container of await this.client.listContainersOn(network)) {
-      members.set(
-        container.Id,
-        container.Names[0]?.replace(/^\//, "") ?? container.Id,
-      );
-    }
-    return members;
+    return membersFrom(network, await this.client.listContainersOn(network));
   }
 
   /**
@@ -1297,7 +1277,13 @@ export class LocalDockerBackend implements ExecutionBackend {
     // By id, not by name: a container under the worker's name that is not
     // this launch's was already refused by `launchedContainer`.
     const strangers = shared
-      ? await this.sharedNetworkStrangers(network, new Set([proxy.Id]))
+      ? await sharedNetworkStrangers(
+          this.client,
+          network,
+          new Set([proxy.Id]),
+          installationId,
+          this.debug,
+        )
       : strangersIn(
           await this.membersOf(network),
           new Set(worker === null ? [proxy.Id] : [proxy.Id, worker.Id]),
@@ -1938,9 +1924,7 @@ function bootstrapNoncesIn(body: ContainerCreateBody): string[] {
  */
 export function workerEnvironmentFor(
   config: LocalDockerBackendConfig,
-  intent: Pick<LaunchIntent, "executionId" | "generation" | "sessionId"> & {
-    resources?: Pick<LaunchIntent["resources"], "workerLimits">;
-  },
+  intent: Parameters<typeof workerEnvironmentHead>[1],
   bootstrapNonce: string,
 ): string[] {
   const entries: Array<[string, string]> = [

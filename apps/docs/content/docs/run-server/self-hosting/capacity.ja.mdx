@@ -97,7 +97,7 @@ concurrent working sessions ≈ node allocatable / worker.memoryMb
 kubectl get nodes -o custom-columns=NODE:.metadata.name,ALLOCATABLE:.status.allocatable.memory
 ```
 
-設置出力（`helm upgrade --install` が最後に出力する NOTES）にも、適用された `worker.memoryMb` とこの計算方法が表示されます。空きがなければ、新しいセッションはノードに空きができるまで待ちます。どれだけ長く待っても、待っていた入力は失敗しません（[サーバーの空きを待つセッション](/run-server/self-hosting/recover-sessions#서버에-빈-곳을-기다리는-세션)）。
+設置出力（`helm upgrade --install` が最後に出力する NOTES）にも、適用された `worker.memoryMb` とこの計算方法が表示されます。空きがなければ、新しいセッションはノードに空きができるまで待ちます。どれだけ長く待っても、待っていた入力は失敗しません（[サーバーの空きを待つセッション](/run-server/self-hosting/recover#서버에-빈-곳을-기다리는-세션)）。
 
 小さいノードや試験設置では、環境ごとの values に小さい値を置きます。
 
@@ -135,7 +135,7 @@ kubectl -n werft logs deploy/werft-scheduler | grep -E 'Node capacity check|Node
 - limit を読めないとき（cgroup の外で動くとき、limit がないとき）は 8 とし、起動ログ `conversation_runtime.turns_at_once` に理由を残します。
 - 計算が 1 未満なら 1 とし、ターンは一つずつ順に動きます。推奨の最小は 762Mi（1 ターン）で、既定の 2560Mi を推奨します。
 
-同時に動かすターンを増やすには、`conversationRuntime.resources` の request と limit を一緒に上げます。たとえば 8Gi なら 30 ターン、15Gi なら 59 ターンです。Compose の環境では、`conversation-runtime` サービスの `mem_limit` が同じ limit として入り、同じ計算に従います。Web コンソールの実行の設定の画面では、会話のターンの行にランタイムが伝えた同時ターン数が表示されます。判断（M1）はこの数を使わず、egress proxy の同時呼び出しの列と provider の列でだけ待ちます。
+同時に動かすターンを増やすには、`conversationRuntime.resources` の request と limit を一緒に上げます。たとえば 8Gi なら 30 ターン、15Gi なら 59 ターンです。Compose の環境では、`conversation-runtime` サービスの `mem_limit` が同じ limit として入り、同じ計算に従います。Webコンソールの実行の設定の画面では、会話のターンの行にランタイムが伝えた同時ターン数が表示されます。判断（M1）はこの数を使わず、egress proxy の同時呼び出しの列と provider の列でだけ待ちます。
 
 <a id="지원되는-변경-선택" />
 #### 変更方法の選択と対応状況
@@ -171,7 +171,7 @@ transcript 上限だけを上げてメモリを据え置くと、再起動後に
 <a id="되돌리기" />
 ## 元に戻す
 
-新しい launch に適用するメモリ、slot、ノード数を以前の値に戻します。既存 workspace の byte quota を勝手に変更したり volume を削除したりしないでください。quota 契約の変更は [workspace の移行](/run-server/self-hosting/migrate-workspaces)に従います。
+新しい launch に適用するメモリ、slot、ノード数を以前の値に戻します。既存 workspace の byte quota を勝手に変更したり volume を削除したりしないでください。quota 契約の変更は [workspace の移行](/run-server/self-hosting/docker-host-maintenance#1-기존-workspace-이전)に従います。
 
 <a id="다음에-읽을-곳" />
 ## 次に読む

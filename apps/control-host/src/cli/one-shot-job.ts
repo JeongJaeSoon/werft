@@ -1,6 +1,11 @@
-import { createLogger, type StructuredLogger } from "@werft-ai/observability";
+import {
+  createLogger,
+  type StructuredLogger,
+  setLogIdentity,
+} from "@werft-ai/observability";
 import { createStorageS3Client, S3_REQUEST_BOUNDS } from "@werft-ai/storage";
 import { openJobDatabase } from "../job-database.ts";
+import { LOG_SERVICES } from "../role-start.ts";
 
 /** The database and object store client a one-shot job over the bucket opens. */
 export function openJobConnections(input: {
@@ -33,6 +38,7 @@ export function openJobConnections(input: {
 export async function exitWithJob(
   run: (logger: StructuredLogger) => Promise<number>,
 ): Promise<never> {
+  setLogIdentity({ service: LOG_SERVICES.cli });
   const logger = createLogger(
     process.env.LOG_LEVEL === undefined ? {} : { level: process.env.LOG_LEVEL },
   );

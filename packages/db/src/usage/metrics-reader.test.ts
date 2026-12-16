@@ -7,6 +7,7 @@ import {
   test,
 } from "bun:test";
 import { PGlite } from "@electric-sql/pglite";
+import type { ConversationTurnPriorityClass } from "@werft-ai/contracts";
 import { sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { createPostgresWorkerUnitOfWork } from "../index.ts";
@@ -14,6 +15,7 @@ import { migrate } from "../migrate.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { MAX_SESSION_COST_USD } from "../schema.ts";
+import { recordSchedulerPass } from "../sessions/index.ts";
 import { readPlatformMetrics } from "./metrics-reader.ts";
 import { createPostgresUsageReader } from "./usage-reader.ts";
 
@@ -487,6 +489,7 @@ describe("queues", () => {
       { class: "called", waiting: 0, oldestWaitSeconds: 0, running: 0 },
       { class: "engaged", waiting: 0, oldestWaitSeconds: 0, running: 0 },
       { class: "overheard", waiting: 0, oldestWaitSeconds: 0, running: 0 },
+      { class: "scheduled", waiting: 0, oldestWaitSeconds: 0, running: 0 },
     ]);
   });
 });
@@ -494,7 +497,7 @@ describe("queues", () => {
 describe("conversation turns", () => {
   type QueueRow = {
     state: "queued" | "leased" | "ended" | "forgotten";
-    priorityClass: "called" | "engaged" | "overheard" | null;
+    priorityClass: ConversationTurnPriorityClass | null;
     agoSeconds: number;
   };
   // Only the queue's own row is under test, not the turn it points at.
@@ -539,6 +542,7 @@ describe("conversation turns", () => {
         { state: "queued", priorityClass: null, agoSeconds: 40 },
         { state: "queued", priorityClass: "engaged", agoSeconds: 12 },
         { state: "queued", priorityClass: "overheard", agoSeconds: 3 },
+        { state: "queued", priorityClass: "scheduled", agoSeconds: 7 },
         { state: "leased", priorityClass: "called", agoSeconds: 90 },
         { state: "ended", priorityClass: "engaged", agoSeconds: 600 },
         { state: "forgotten", priorityClass: "overheard", agoSeconds: 900 },
@@ -554,9 +558,12 @@ describe("conversation turns", () => {
       { class: "called", waiting: 2, running: 1 },
       { class: "engaged", waiting: 1, running: 0 },
       { class: "overheard", waiting: 1, running: 0 },
+      { class: "scheduled", waiting: 1, running: 0 },
     ]);
     // The wait is the oldest queued row's, never the leased one's 90 s.
-    const [called, engaged, overheard] = rows;
+    const [called, engaged, overheard, scheduled] = rows;
+    expect(scheduled?.oldestWaitSeconds).toBeGreaterThanOrEqual(7);
+    expect(scheduled?.oldestWaitSeconds).toBeLessThan(12);
     expect(called?.oldestWaitSeconds).toBeGreaterThanOrEqual(40);
     expect(called?.oldestWaitSeconds).toBeLessThan(90);
     expect(engaged?.oldestWaitSeconds).toBeGreaterThanOrEqual(12);
@@ -701,5 +708,38 @@ describe("input storage", () => {
         "INSERT INTO storage_usage (scope, bytes) VALUES ('installation', 0)",
       );
     }
+  });
+});
+
+describe("scheduler passes", () => {
+  test("null before any pass added itself, then the totals as the pass wrote them", async () => {
+    await client.query("DELETE FROM scheduler_pass_totals");
+    expect((await read()).schedulerPasses).toBeNull();
+
+    await recordSchedulerPass(db as unknown as Database, {
+      durationMs: 2_000,
+      outcome: "more",
+      launches: 4,
+      reconciled: 3,
+      idleStops: 2,
+      workspacesScanned: 6,
+      phaseMs: { reconcile: 250, make_room: 500, fill: 1_000, workspaces: 250 },
+    });
+
+    expect((await read()).schedulerPasses).toMatchObject({
+      completed: 0,
+      more: 1,
+      durationSeconds: 2,
+      launches: 4,
+      reconciled: 3,
+      idleStops: 2,
+      workspacesScanned: 6,
+      phaseSeconds: {
+        reconcile: 0.25,
+        make_room: 0.5,
+        fill: 1,
+        workspaces: 0.25,
+      },
+    });
   });
 });
