@@ -376,7 +376,7 @@ describe("WorkerHost whose mirror lost a batch to a storage outage", () => {
       false,
     ],
     [
-      "never reached, as the route's marked 502 says",
+      "was never reached, as the route's marked 502 says,",
       {
         $metadata: { httpStatusCode: 502 },
         $response: { headers: { "x-werft-upstream-unreached": "1" } },
