@@ -5,12 +5,11 @@ import type { Database } from "../queries.ts";
 import { conversationTurnQueue } from "../schema.ts";
 import {
   derivedRewrapRow,
-  egressCaRewrapSource,
   type MasterKeyRewrap,
   type MasterKeyRewrapSource,
   rewrapMasterKey,
   secretValueRewrapSource,
-} from "../secrets/master-key-rewrap.ts";
+} from "../secrets/index.ts";
 import {
   CONVERSATION_TURN_QUEUE_KEY_USE,
   conversationTurnQueueAad,
@@ -60,15 +59,16 @@ const queueRewrapSource: MasterKeyRewrapSource = {
 /**
  * Every table the master key seals in, in this order: an authority's key or
  * a stored secret that does not open stops the run before any queued turn
- * is touched.
+ * is touched. `egressCas` is the authorities' table, from their store.
  */
-export function rewrapInstallationMasterKey(
+export function rewrapInstallationMasterKeyWith(
   db: Database,
   oldKey: SecretKey,
   newKey: SecretKey,
+  egressCas: MasterKeyRewrapSource,
 ): Promise<MasterKeyRewrap> {
   return rewrapMasterKey(db, oldKey, newKey, [
-    egressCaRewrapSource,
+    egressCas,
     secretValueRewrapSource,
     queueRewrapSource,
   ]);

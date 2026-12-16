@@ -17,6 +17,9 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+// As the operator's command reaches it: the authorities' table is put in at
+// the package's index.
+import { rewrapInstallationMasterKey } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -33,7 +36,6 @@ import {
   conversationTurnQueueAad,
   createPostgresConversationTurnQueue,
 } from "./conversation-turn-queue.ts";
-import { rewrapInstallationMasterKey } from "./master-key-rewrap.ts";
 
 // Keys are made here and never printed: a check on one asks a yes or no.
 

@@ -10,7 +10,6 @@ import {
 import { asc, eq } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { secretValues } from "../schema.ts";
-import { egressCaKeyRewrap } from "../sessions/egress-ca.ts";
 
 // Seals again under a new master key what the old one sealed in the
 // database, while nothing else that holds a key runs. The key version stays
@@ -98,13 +97,6 @@ export const derivedRewrapRow = (
     (key) => openWithKey(derivedSecretKey(key, use), aad, sealed),
     (key, value) => sealWithKey(derivedSecretKey(key, use), aad, value),
   );
-};
-
-/** The authorities' private keys, opened and sealed in their store alone. */
-export const egressCaRewrapSource: MasterKeyRewrapSource = {
-  table: "egress_cas",
-  skipsUnopenable: false,
-  ...egressCaKeyRewrap,
 };
 
 export const secretValueRewrapSource: MasterKeyRewrapSource = {
