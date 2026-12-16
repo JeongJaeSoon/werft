@@ -314,6 +314,29 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
   await db.execute(sql`
     INSERT INTO retired_catalog_mcp_notices (session_id, server)
     VALUES (${id}, 'docs')`);
+  const serverId = randomUUID();
+  await db.execute(sql`
+    INSERT INTO workspace_mcp_servers (id, workspace_id, name, url, auth_kind,
+      tool_default)
+    SELECT ${serverId}::uuid, a.workspace_id,
+      ${`docs-${randomBytes(4).toString("hex")}`},
+      'https://docs.example.invalid/mcp', 'none', 'allow_all'
+    FROM sessions s
+    JOIN agent_releases r ON r.id = s.agent_release_id
+    JOIN agents a ON a.id = r.agent_id
+    WHERE s.id = ${id}`);
+  await db.execute(sql`
+    INSERT INTO mcp_account_asks (id, workspace_id, agent_id, server_id,
+      session_id, turn_sequence, requester_user_id, requester_slack_user_id,
+      slack_team_id, slack_channel_id, slack_thread_ts, offered, opened_at,
+      expires_at)
+    SELECT gen_random_uuid(), a.workspace_id, a.id, ${serverId}::uuid, ${id},
+      1, ${ownerId}::uuid, 'U1', 'T1', 'C1', '1.1', ARRAY['decline'], now(),
+      now() + interval '1 day'
+    FROM sessions s
+    JOIN agent_releases r ON r.id = s.agent_release_id
+    JOIN agents a ON a.id = r.agent_id
+    WHERE s.id = ${id}`);
 
   // A second turn, the first one's continuation.
   const [next] = rowsOf<{ id: number }>(

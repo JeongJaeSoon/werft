@@ -43,6 +43,17 @@ export const SLACK_INTERACTION_ACTIONS = {
    * routine. Its value is a {@link slackRoutineValueSchema}.
    */
   routinePause: "routine.pause",
+  /**
+   * The buttons of the card a turn's requester alone sees, asking which
+   * account to try an MCP server with again. Their value is a
+   * {@link slackMcpAskValueSchema}; the checkbox is read off the press of
+   * one, its own presses are ignored.
+   */
+  mcpAskAgent: "mcp_ask.agent",
+  mcpAskPersonal: "mcp_ask.personal",
+  mcpAskDecline: "mcp_ask.decline",
+  mcpAskRemember: "mcp_ask.remember",
+  mcpAskConnect: "mcp_ask.connect",
 } as const;
 export const SLACK_QUESTION_VIEW_CALLBACK = "question.answer";
 /** Retired with its button: a modal still open submits nothing. */
@@ -74,6 +85,17 @@ export const slackProposalValueSchema = z.object({ p: z.uuid() }).strict();
 /** A routine's [Pause] value: the routine, whose runs share no one session. */
 export const slackRoutineValueSchema = z.object({ t: z.uuid() }).strict();
 
+export const MCP_ASK_CHOICES = ["agent", "personal", "decline"] as const;
+export type McpAskChoice = (typeof MCP_ASK_CHOICES)[number];
+
+/**
+ * An MCP account question's button: the stored question and the choice.
+ * Who asked, where, what was offered and until when are the row's alone.
+ */
+export const slackMcpAskValueSchema = z
+  .object({ a: z.uuid(), c: z.enum(MCP_ASK_CHOICES) })
+  .strict();
+
 /** What a modal carries back: its request and the card to update. */
 export const slackQuestionViewMetadataSchema = z
   .object({
@@ -101,6 +123,31 @@ export const slackBlockActionsPayloadSchema = z.looseObject({
       }),
     )
     .min(1),
+});
+
+/**
+ * A press on a message one person alone sees: Slack names it by its
+ * container and may send no `message`. Slack's own fields pass as in the
+ * other payloads; the value Werft wrote is checked strictly where it is read.
+ */
+export const slackEphemeralBlockActionsPayloadSchema = z.looseObject({
+  type: z.literal("block_actions"),
+  api_app_id: slackId,
+  team: z.looseObject({ id: slackId }),
+  user: z.looseObject({ id: slackId }),
+  channel: z.looseObject({ id: slackId }),
+  container: z.looseObject({
+    type: z.literal("message"),
+    is_ephemeral: z.literal(true),
+    message_ts: slackTs,
+    thread_ts: slackTs.optional(),
+  }),
+  actions: slackBlockActionsPayloadSchema.shape.actions,
+  state: z
+    .looseObject({
+      values: z.record(z.string(), z.record(z.string(), z.unknown())),
+    })
+    .optional(),
 });
 
 export const slackViewSubmissionPayloadSchema = z.looseObject({
@@ -152,6 +199,10 @@ export const slackInteractionResponseSchema = z.union([
 export type SlackInteractionValue = z.infer<typeof slackInteractionValueSchema>;
 export type SlackProposalValue = z.infer<typeof slackProposalValueSchema>;
 export type SlackRoutineValue = z.infer<typeof slackRoutineValueSchema>;
+export type SlackMcpAskValue = z.infer<typeof slackMcpAskValueSchema>;
+export type SlackEphemeralBlockActionsPayload = z.infer<
+  typeof slackEphemeralBlockActionsPayloadSchema
+>;
 export type SlackQuestionViewMetadata = z.infer<
   typeof slackQuestionViewMetadataSchema
 >;

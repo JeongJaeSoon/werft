@@ -354,6 +354,12 @@ const SLACK_NOTICE_MESSAGES_KO = {
   routinePauseNoRight: "이 정해진 시간 실행을 멈출 권한이 없어요",
   routinePauseUnavailable:
     "지금은 정해진 시간 실행을 멈추지 못했어요. 잠시 뒤 다시 눌러 주세요",
+  // What the presser alone is told when a press of the card that asks which
+  // account to try an MCP server with again chose nothing.
+  mcpAskExpired: "이 물음은 기한이 지나 닫혔어요. 필요하면 다시 요청해 주세요",
+  mcpAskAlreadyChosen: "이 물음에는 이미 답했어요",
+  mcpAskNotYours: "이 물음은 요청한 사람만 답할 수 있어요",
+  mcpAskChanged: "이 버튼은 처리할 수 없어요. 다시 요청해 주세요",
 } as const;
 
 export type SlackNoticeMessage = keyof typeof SLACK_NOTICE_MESSAGES_KO;
@@ -605,6 +611,11 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routinePauseNoRight: "この定期実行を停止する権限がありません",
     routinePauseUnavailable:
       "今は定期実行を停止できませんでした。しばらくしてからもう一度押してください",
+    mcpAskExpired:
+      "この質問は期限が過ぎたため閉じました。必要な場合は、もう一度依頼してください",
+    mcpAskAlreadyChosen: "この質問にはすでに答えています",
+    mcpAskNotYours: "この質問には依頼した人だけが答えられます",
+    mcpAskChanged: "このボタンは処理できません。もう一度依頼してください",
   },
   en: {
     connect: "Link your Slack account on the web",
@@ -848,6 +859,11 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "You don't have permission to pause this scheduled run",
     routinePauseUnavailable:
       "The scheduled run couldn't be paused right now. Press again in a moment",
+    mcpAskExpired:
+      "This question has closed because its time ran out. Ask again if it is still needed",
+    mcpAskAlreadyChosen: "This question has already been answered",
+    mcpAskNotYours: "Only the person who asked can answer this question",
+    mcpAskChanged: "This button can't be handled. Please ask again",
   },
 };
 
