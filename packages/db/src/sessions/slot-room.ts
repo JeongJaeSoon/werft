@@ -205,7 +205,17 @@ export function seatHandoverStore(
           unassignedSessions,
           eq(unassignedSessions.sessionId, turns.sessionId),
         )
-        .where(and(eq(turns.status, "queued"), personWaitsOnTurn))
+        .where(
+          and(
+            eq(turns.status, "queued"),
+            personWaitsOnTurn,
+            // Reserved a slot and not claimed yet: no longer in line.
+            sql`NOT EXISTS (
+              SELECT 1 FROM ${workerLaunches}
+              WHERE ${workerLaunches.sessionId} = ${turns.sessionId}
+                AND ${workerLaunches.slotReleasedAt} IS NULL)`,
+          ),
+        )
         .limit(1);
       return row !== undefined;
     },

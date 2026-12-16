@@ -15,6 +15,7 @@ import { createPostgresUsageReader } from "../usage/usage-reader.ts";
 import { awaitingLaunch, readLineFacts } from "./line-facts.ts";
 import { linePlace, lineWaits } from "./line-waits.ts";
 import { turnPersonFlags } from "./queue-keys.ts";
+import { seatHandoverStore } from "./slot-room.ts";
 
 const ANY_SPEND: SessionBudget = {
   costUsd: Number.POSITIVE_INFINITY,
@@ -612,6 +613,25 @@ describe("whether a person waits on a session in line", () => {
     await launchSession(db, { sessionId: held.sessionId });
 
     expect(await entryOf(held)).toBeUndefined();
+  });
+
+  test("a person is in line only while a session in line has a queued turn they wait on", async () => {
+    const inLine = () => seatHandoverStore(db).personInLine();
+    expect(await inLine()).toBe(false);
+    await queuedFrom({ kind: "routine" }, "agent:a");
+    await queuedFrom({ kind: "api_key", method: "api_key" }, "key:k1");
+    expect(await inLine()).toBe(false);
+
+    const sent = await queuedFrom({ kind: "user", method: "web_session" });
+    expect(await inLine()).toBe(true);
+    await launchSession(db, { sessionId: sent.sessionId });
+    expect(await inLine()).toBe(false);
+
+    await queuedFrom(
+      { kind: "user", method: "slack_link", handedOn: true },
+      "agent:b",
+    );
+    expect(await inLine()).toBe(true);
   });
 
   test("the sessions a person waits on are read past an owner's source's limit for the first seats, and only when asked", async () => {
