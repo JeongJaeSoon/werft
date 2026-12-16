@@ -465,7 +465,7 @@ describe("Operator settings", () => {
     const names = codeSettings();
     // The scan still sees each of its three forms, and every exception.
     for (const name of [
-      "HEARTBEAT_TTL_SEC",
+      "CLIENT_IP_HEADER",
       "WORKER_PIDS_LIMIT",
       "SCHEDULER_STATUS_FILE",
       ...Object.keys(NOT_SETTINGS),

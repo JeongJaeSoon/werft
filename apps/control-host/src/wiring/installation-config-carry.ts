@@ -27,8 +27,8 @@ type EgressAllowlistCarrier = Pick<
 
 /**
  * EGRESS_ALLOWLIST into every workspace's allowed addresses, once: the
- * egress proxy still reads the variable in this release, so what was open
- * stays open and nothing more opens. An entry that is no exact host:port
+ * egress proxy reads the variable no more, so what was open stays open
+ * through the rows and nothing more opens. An entry that is no exact host:port
  * (a wildcard, a path) is left out and named by its place in the list, and
  * so is the trace collector's host, which the console refuses as an allowed
  * address. The warnings never carry a host or the value.
@@ -65,7 +65,7 @@ export async function carryEgressAllowlist(
     skipped.length === 0
       ? []
       : [
-          `EGRESS_ALLOWLIST entries ${skipped.join(", ")} are no exact host:port and were not carried into the allowed addresses; add what they should open in the console before the release that stops reading it`,
+          `EGRESS_ALLOWLIST entries ${skipped.join(", ")} are no exact host:port and were not carried into the allowed addresses; the egress proxy no longer reads it, so add what they should open in the console`,
         ];
   if (collectors.length > 0) {
     warnings.push(
@@ -76,15 +76,15 @@ export async function carryEgressAllowlist(
   const carry = await store.carryEnvAllowlist(entries);
   if (carry.outcome === "carried") {
     warnings.push(
-      `EGRESS_ALLOWLIST was carried into the allowed addresses of ${carry.workspaces} workspaces (${carry.added} added); the egress proxy still reads it in this release, remove it before the next`,
+      `EGRESS_ALLOWLIST was carried into the allowed addresses of ${carry.workspaces} workspaces (${carry.added} added) and is no longer read; remove it`,
     );
   } else if (carry.outcome === "already_carried") {
     warnings.push(
-      "EGRESS_ALLOWLIST was carried into the allowed addresses before and is not carried again; the egress proxy still reads it in this release, remove it before the next",
+      "EGRESS_ALLOWLIST was carried into the allowed addresses before, is not carried again and is no longer read; remove it",
     );
   } else {
     warnings.push(
-      "EGRESS_ALLOWLIST is carried into the allowed addresses by the first migrate after a workspace exists; until the next release the egress proxy reads it",
+      "EGRESS_ALLOWLIST is no longer read; the first migrate after a workspace exists carries it into the allowed addresses",
     );
   }
   return warnings;

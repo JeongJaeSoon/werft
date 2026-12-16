@@ -823,6 +823,35 @@ describe("presentTurnEvent", () => {
     });
   });
 
+  test("background work stopped to give the slot to a waiting person says so, still naming only the checked commands", () => {
+    const stopped = (reason: unknown) =>
+      presentTurnEvent({
+        event: "system",
+        data: {
+          type: "system",
+          subtype: "background_tasks_stopped",
+          commands: ["npm", "npm run dev --token=[REDACTED]", "tsc"],
+          reason,
+        },
+      });
+    expect(stopped("seat_handover")).toEqual({
+      label: { key: "session.event.kind.system" },
+      summary: [
+        {
+          key: "session.event.backgroundTasksStopped.seatHandover",
+          params: { commands: "npm, tsc" },
+        },
+      ],
+    });
+    // A reason it does not know is read as the idle grace's stop.
+    expect(stopped("something_new")?.summary).toEqual([
+      {
+        key: "session.event.backgroundTasksStopped",
+        params: { commands: "npm, tsc" },
+      },
+    ]);
+  });
+
   test("an attached repository not fetched again at its commit names both", () => {
     const commit = "a".repeat(40);
     expect(

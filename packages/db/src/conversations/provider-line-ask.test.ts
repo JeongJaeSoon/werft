@@ -58,6 +58,7 @@ async function permitted(input?: {
   inputId: ConversationInputId;
   attempt: number;
   priorityClass: ConversationTurnPriorityClass;
+  requester?: { kind: "user" | "agent"; id: string };
 }) {
   const turn = await fixture.turn();
   if (input !== undefined) {
@@ -67,7 +68,7 @@ async function permitted(input?: {
       SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
     ).enqueue(turn, {
       ...input,
-      requester: { kind: "user", id: "U0LINE" },
+      requester: input.requester ?? { kind: "user", id: "U0LINE" },
       takeBy: new Date(now.getTime() + 30_000),
       now,
     });
@@ -119,7 +120,7 @@ async function issued(
           attempt,
         }),
   });
-  return { tokenHash, callKey };
+  return { tokenHash, callKey, agentId: turn.scope.agent_id };
 }
 
 const askCall = (tokenHash: Uint8Array) =>
@@ -160,6 +161,19 @@ const line = () =>
 
 const newInput = () => conversationInputIdSchema.parse(randomUUID());
 
+/** Each row's owner key by its line key. */
+const owners = async () =>
+  Object.fromEntries(
+    (
+      await db
+        .select({
+          key: providerCallLine.lineKey,
+          owner: providerCallLine.ownerKey,
+        })
+        .from(providerCallLine)
+    ).map((row) => [row.key, row.owner]),
+  );
+
 describe("a conversation turn's call in the provider's line", () => {
   test("a mention's next try stands where its input's first try stood", async () => {
     const inputId = newInput();
@@ -199,6 +213,34 @@ describe("a conversation turn's call in the provider's line", () => {
     const { turnId, tokenHash } = await permitted();
     expect(await ask(tokenHash)).toMatchObject({ go: false, grade: "first" });
     expect((await line()).map((row) => row.key)).toEqual([`input:${turnId}`]);
+  });
+
+  test("a turn's row is under the requester its queue row orders it by: a person's mention the person's, an overheard turn the agent's, a turn never queued no one's", async () => {
+    const mention = newInput();
+    const overheard = newInput();
+    const agentId = randomUUID();
+    const asked = [
+      await permitted({
+        inputId: mention,
+        attempt: 1,
+        priorityClass: "called",
+      }),
+      await permitted({
+        inputId: overheard,
+        attempt: 1,
+        priorityClass: "overheard",
+        requester: { kind: "agent", id: agentId },
+      }),
+      await permitted(),
+    ];
+    for (const { tokenHash } of asked) {
+      expect((await ask(tokenHash)).go).toBe(false);
+    }
+    expect(await owners()).toEqual({
+      [`input:${mention}`]: "user:U0LINE",
+      [`input:${overheard}`]: `agent:${agentId}`,
+      [`input:${asked[2]?.turnId}`]: null,
+    });
   });
 
   test("a token that is no permit's goes, and stands in no row", async () => {
@@ -250,6 +292,18 @@ describe("a judgment or summary call in the provider's line", () => {
     expect(await askCall(judgment.tokenHash)).toEqual({
       go: true,
       grade: "second",
+    });
+  });
+
+  test("a judgment call and a summary call are under their agent's key", async () => {
+    const judgment = await issued("m1");
+    const summary = await issued("summary");
+    for (const { tokenHash } of [judgment, summary]) {
+      expect((await askCall(tokenHash)).go).toBe(false);
+    }
+    expect(await owners()).toEqual({
+      [`call:${judgment.callKey}`]: `agent:${judgment.agentId}`,
+      [`call:${summary.callKey}`]: `agent:${summary.agentId}`,
     });
   });
 

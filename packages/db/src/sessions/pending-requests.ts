@@ -550,7 +550,7 @@ const openNow = (db: Database, sessionId: string, requestId: string) =>
 
 // A request of a turn whose instruction Slack deleted shows its input to no
 // one, so it is not listed.
-const sourceKept = (
+export const sourceKept = (
   sources: Pick<PendingRequestSources, "directSourceDeletedAt">,
 ) =>
   sql`${sources.directSourceDeletedAt(sql`${turns.sources}`, sql`${sessions.workspaceId}`)} IS NULL`;

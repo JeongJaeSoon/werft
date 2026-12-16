@@ -9,7 +9,7 @@ import {
   SLACK_QUESTION_VIEW_CALLBACK,
   type SlackInteractionValue,
   type SlackQuestionViewMetadata,
-  TURN_WORKER_GONE_REASON,
+  slackCutOffWords,
   type UserLocale,
 } from "@werft-ai/contracts";
 import type { SurfacePromptCard, ToolSummaryContext } from "@werft-ai/platform";
@@ -407,9 +407,9 @@ const consoleLink = (locale: UserLocale, linkUrl: string | undefined) =>
     : [];
 
 /**
- * The notice of a turn its worker's going away ended: what happened, the
- * button that goes on from it, and the console link. A `worker_gone` reason
- * gives no cause and adds what may remain; `continued`: pressed, no button.
+ * The notice of a cut-off turn a person goes on from: what happened, the
+ * button that goes on from it, and the console link. A reason with words of
+ * its own (`slackCutOffWords`) rides on the button; `continued`: no button.
  * `gaveUp`: the turn was the platform's last run of the input again, which
  * the first line says; what may remain is added whatever the reason.
  */
@@ -423,11 +423,11 @@ export function slackOwnershipLostNotice(input: {
   gaveUp?: boolean;
 }): { text: string; blocks: unknown[] } {
   const copy = SLACK_NOTICE_MESSAGES[input.locale];
-  const gone = input.reason === TURN_WORKER_GONE_REASON;
+  const own = slackCutOffWords(input.locale, input.reason);
   const value: SlackInteractionValue = {
     s: input.sessionId,
     r: String(input.turnId),
-    ...(gone ? { o: TURN_WORKER_GONE_REASON } : {}),
+    ...(own && input.reason ? { o: input.reason } : {}),
   };
   const elements = [
     ...(input.continued
@@ -444,10 +444,8 @@ export function slackOwnershipLostNotice(input: {
   ];
   const said = input.gaveUp
     ? copy.cutTurnGaveUp
-    : gone
-      ? copy.workerGone
-      : copy.ownershipLost;
-  const note = gone || input.gaveUp ? copy.workerGoneNote : "";
+    : (own?.said ?? copy.ownershipLost);
+  const note = input.gaveUp ? copy.workerGoneNote : (own?.note ?? "");
   const aside = input.continued ? copy.ownershipLostContinued : note;
   return {
     text: note === "" ? said : `${said} ${note}`,

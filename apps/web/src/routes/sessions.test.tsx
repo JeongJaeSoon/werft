@@ -653,6 +653,45 @@ describe("sessions list", () => {
     expect(listReads(api.calls)).toHaveLength(2);
   });
 
+  test("a piled-up count past 1,000 reads 1,000+ and gives the pages no total; 1,000 and a live count stay exact", async () => {
+    renderAt("/sessions", {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      "GET /v1/sessions": sessionPages(20),
+      "GET /v1/sessions/counts": () =>
+        json(200, {
+          counts: {
+            queued: 0,
+            running: 1_005,
+            needs_input: 0,
+            // 1,000 not cut off and 3 cut off.
+            idle: 1_003,
+            failed: 0,
+            stopped: 1_001,
+            cut_off: 3,
+          },
+          total: 3_009,
+        }),
+    });
+    const tabs = await screen.findByRole("group", { name: "상태로 보기" });
+    await waitFor(() =>
+      expect(
+        within(tabs)
+          .getAllByRole("button")
+          .map((tab) => tab.textContent),
+      ).toEqual([
+        "전체 1,000+",
+        "답변 대기 0",
+        "작업 중 1005",
+        "쉬는 중 1000",
+        "중단됨 3",
+        "멈춤 1,000+",
+        "실패 0",
+      ]),
+    );
+    expect(screen.getByText("1–15")).toBeTruthy();
+    expect(screen.queryByText(/\/ 3009$/)).toBeNull();
+  });
+
   test("a list that fits on one page shows no page links", async () => {
     const { api } = renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, memberMe()),

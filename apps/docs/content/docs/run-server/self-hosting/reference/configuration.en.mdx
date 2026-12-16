@@ -25,7 +25,6 @@ Unset variables use their defaults; invalid or empty values never fall back to d
 
 | Variable | Default | Range / unit | Description |
 | --- | --- | --- | --- |
-| `HEARTBEAT_TTL_SEC` | `30` | `13`–`86400`s | Worker lease expiry (API only; reconciler refuses it) |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` | Log level for API, scheduler, reconciler, egress-proxy, and worker |
 | `WEB_DIST_DIR` | None (image `/app/apps/web/dist`) | Absolute path containing `index.html` | Same-origin web console static bundle directory |
 | `AUTH_MODE` | `api-key` | `api-key` | `/v1` authentication mode (any other value returns `/readyz` `503`) |
@@ -130,7 +129,7 @@ Settings read by the scheduler when creating worker containers. User, HOME/works
 | `JUDGMENT_BUFFER_DISK_MB` | `1024` | Once the buffered bodies add up past this many MiB, the oldest are deleted (same on API & reconciler, min `1`) |
 
 - **Worker image selection (`WORKER_IMAGE`, `WORKER_IMAGE_PREVIOUS`, `WORKER_IMAGES`)**: configure either `WORKER_IMAGE`+`WORKER_IMAGE_RUNTIME` (plus optional `WORKER_IMAGE_PREVIOUS`+`WORKER_IMAGE_PREVIOUS_RUNTIME`) or JSON array `WORKER_IMAGES` (at most `2` non-retracted per engine, strictly descending `released_at`; cannot be combined with single-image vars). Retract vulnerable images via `"retracted": true` rather than deleting them so active workers drain with a deadline and unrecoverable sessions stop with `RESTORE_FAILED` (`runtime_retired`) or `NO_WORKER_IMAGE`. A runtime mismatch rejects claims with `LAUNCH_FAILED` (`worker_image_mismatch`).
-- **Rejected, fixed, and DB settings**: `EXECUTION_DOCKER_NETWORK` and `EXECUTION_DOCKER_NETWORK_ALLOWLIST` abort startup if set. Compose Postgres uses `POSTGRES_USER` (`postgres`), `POSTGRES_PASSWORD` (`dev`), `POSTGRES_DB` (`sessions`), and `POSTGRES_APP_PASSWORD` (`dev-app`) for app role `werft_app` ([Database reference](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)). Worker stop grace (`WORKER_STOP_GRACE_SEC`, `120`s), `WORKER_CLAUDE_CONFIG_DIR` (`$HOME/.claude`), and internal timeouts (heartbeat `2`s, drain `100`s, startup `3600`s) are fixed in code; removed env vars emit `Ignored removed settings` warnings.
+- **Rejected, fixed, and DB settings**: `EXECUTION_DOCKER_NETWORK` and `EXECUTION_DOCKER_NETWORK_ALLOWLIST` abort startup if set. Compose Postgres uses `POSTGRES_USER` (`postgres`), `POSTGRES_PASSWORD` (`dev`), `POSTGRES_DB` (`sessions`), and `POSTGRES_APP_PASSWORD` (`dev-app`) for app role `werft_app` ([Database reference](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)). Worker stop grace (`WORKER_STOP_GRACE_SEC`, `120`s), `WORKER_CLAUDE_CONFIG_DIR` (`$HOME/.claude`), and internal timeouts (heartbeat `2`s, worker lease `30`s, drain `100`s, startup `3600`s) are fixed in code; removed env vars emit `Ignored removed settings` warnings.
 - **Judgment buffer**: above half of `JUDGMENT_BUFFER_DISK_MB`, the API immediately runs channel catch-up; above all of it, the reconciler drops oldest unjudged messages (`octet_length(body)` sum).
 
 ### Egress proxy and installation host protection [#egress-proxy와-설치-주소-보호]
@@ -142,12 +141,10 @@ List variables **replace** defaults completely rather than appending. Keep `EGRE
 | `EGRESS_PROXY_HOST` | `0.0.0.0` | None | Proxy listener bind address |
 | `EGRESS_PROXY_PORT` | `3128` | None | Forward proxy port |
 | `EGRESS_CREDENTIAL_PORT` | `3129` | None | Credential route port |
-| `WORKER_GATEWAY_URL` | Compose `http://api:3200` | Auto-generated | Priority worker control-API URL |
+| `WORKER_GATEWAY_URL` | Compose `http://api:3200` | Auto-generated | Priority worker control-API URL. A destination the proxy opens without asking the API (besides it only `TRACE_INGEST_URL`; the proxy refuses to start without it) |
 | `EGRESS_BODY_ROOM_OBJECT_STORE_MIB` | Derived from memory | `egressProxy.extraEnv` | Object store upload buffer (MiB; warns `< 512`) |
 | `EGRESS_BODY_ROOM_MODEL_MIB` | Derived from memory | `egressProxy.extraEnv` | Model call buffer (MiB; warns `< 32`) |
 | `EGRESS_BODY_ROOM_OTHER_MIB` | Derived from memory | `egressProxy.extraEnv` | Other credential route buffer (MiB; warns `< 32`) |
-| `EGRESS_ALLOWLIST` | Empty list | `config.egress.allowlist` | Forward public `host:port` list (remove after migration) |
-| `EGRESS_PRIVATE_ALLOWLIST` | Compose `api:3200,host.docker.internal:3200` | `config.egress.privateAllowlist` | Forward private destinations (no link-local/reserved) |
 | `EGRESS_CREDENTIAL_ALLOWLIST` | Major providers and registries (required in test-ops) | `config.egress.credentialAllowlist` | Credential public `host:port` list |
 | `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` | Chart empty (local test hosts in Compose) | `config.egress.credentialPrivateAllowlist` | Credential private `host:port` list |
 | `EGRESS_PRIVATE_DENY_HOSTS` | Empty list | `config.egress.privateDenyHosts` | Hosts/IPs always blocked for private connections (no ports) |
@@ -315,10 +312,9 @@ Minimal trace export setup:
 OTEL_TRACES_EXPORTER=otlp
 OTEL_EXPORTER_OTLP_ENDPOINT=https://otel-collector.example.com:4318
 TRACE_INGEST_URL=http://api:4319
-EGRESS_PRIVATE_ALLOWLIST=api:3200,host.docker.internal:3200,api:4319
 ```
 
-- **Network path**: workers send spans to API ingest (`TRACE_INGEST_PORT`), never straight to the collector (adding the collector host to allowed addresses fails with `400 trace_collector_host`). The slack container connects directly to the collector; open its port if NetworkPolicy restricts egress to `443`.
+- **Network path**: workers send spans to API ingest (`TRACE_INGEST_PORT`), never straight to the collector (adding the collector host to allowed addresses fails with `400 trace_collector_host`). The egress proxy opens the host and port of `TRACE_INGEST_URL` without asking the API; Compose and the chart (`api.extraEnv`) pass it the same value. The slack container connects directly to the collector; open its port if NetworkPolicy restricts egress to `443`.
 - **Spans and sizing**: `/v1/**` requests emit `{METHOD} {route_template}` root spans, turns emit `werft.turn` (with `werft.turn.queue_wait_ms`), and slack emits `werft.slack_event` and `werft.slack_delivery`. Configure the collector's max trace size above `TRACE_MAX_BYTES_PER_TRACE`.
 
 ## Session title generation [#세션-제목-생성]
