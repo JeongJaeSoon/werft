@@ -3,6 +3,7 @@ import {
   KILL_RECEIPT_OPERATIONS,
   TURN_WORKER_GONE_REASON,
 } from "@werft-ai/contracts";
+import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type ConfirmExecutionGoneInput,
   type ConfirmExecutionGoneResult,
@@ -45,6 +46,13 @@ import { contextCoverage, contextGap, raiseContextGap } from "./context-gap.ts";
 import { earliestUnknownTurn } from "./control-locks.ts";
 import type { ControlResultEvent } from "./control-observability.ts";
 import { terminateReceiptResult } from "./control-unit-of-work.ts";
+import {
+  type CutTurnPassedOver,
+  type CutTurnRequesterParticipation,
+  type CutTurnRetry,
+  type CutTurnSession,
+  retryCutTurn,
+} from "./cut-turn-retry.ts";
 import { CLOSE, drainBlocker, drainOf, openDrainReceipt } from "./drain.ts";
 import type { SessionRow } from "./fence.ts";
 import {
@@ -69,6 +77,10 @@ import {
   resumeLaunchesSpent,
 } from "./resume-control.ts";
 import { recordStatus } from "./session-events.ts";
+import {
+  refuseWithoutSources,
+  type SessionSourceParticipation,
+} from "./source-participation.ts";
 import {
   openTurnInterruptAsked,
   settleTurnInterrupts,
@@ -400,36 +412,109 @@ async function personAskedForStop(
  * Which exits fail their open turns rather than leave them unknown, and how
  * those turns end: a worker that gave its lease up by itself, once that
  * lease has run out (`ownership` "lost"), and any other worker that went
- * away where no person asked for the stop.
+ * away where no person asked for the stop. Each such turn's input may run
+ * again by itself (retryCutTurn).
  */
 export async function failLostWorkerTurns(
   tx: Database,
   input: Omit<LostTurnsInput, "sessionId"> & {
-    session: Pick<SessionRow, "id" | "admissionState" | "executionRevokedAt">;
+    session: CutTurnSession;
     ownership: "lost" | "no";
+    requesters: CutTurnRequesterParticipation;
   },
-): Promise<{ turns: ExitTurn[]; end: LostWorkerTurnEnd | null }> {
-  const { ownership, session, ...rest } = input;
+): Promise<{
+  turns: ExitTurn[];
+  end: LostWorkerTurnEnd | null;
+  retry: CutTurnRetry | null;
+  passedOver: { turnSequence: number; reason: CutTurnPassedOver }[];
+}> {
+  const { ownership, session, requesters, ...rest } = input;
   const end =
     ownership === "lost"
       ? WORKER_OWNERSHIP_LOST_END
       : (await personAskedForStop(tx, session))
         ? null
         : WORKER_GONE_END;
-  if (end === null) return { turns: [], end };
+  if (end === null) return { turns: [], end, retry: null, passedOver: [] };
   const turns = await endLostWorkerTurns(tx, {
     ...rest,
     sessionId: session.id,
     end,
   });
-  return { turns, end };
+  let retry: CutTurnRetry | null = null;
+  const passedOver: { turnSequence: number; reason: CutTurnPassedOver }[] = [];
+  for (const turn of turns) {
+    const judged = await retryCutTurn(tx, {
+      session,
+      turnRowId: turn.id,
+      requesters,
+    });
+    retry = judged.retry ?? retry;
+    if (judged.passedOver !== null) {
+      passedOver.push({
+        turnSequence: turn.sequence,
+        reason: judged.passedOver,
+      });
+    }
+  }
+  return { turns, end, retry, passedOver };
+}
+
+/**
+ * Refuses the exit path, before any statement, without the surface's part in
+ * sources or the routines' part in judging a cut-off turn's requester.
+ */
+export function refuseExitWithoutSources(
+  sources: Partial<SessionSourceParticipation> & {
+    place?: unknown;
+    routineOn?: unknown;
+  },
+): void {
+  refuseWithoutSources(sources, [
+    "lockedDeletedSource",
+    "inputReadable",
+    "continuedSources",
+  ]);
+  // Without it a turn's memory access could not be judged on its place.
+  if (typeof sources.place !== "function") {
+    throw new Error("the session runtime needs its surface's part in sources");
+  }
+  // Without it a cut-off turn of a routine's could run after the routine stopped.
+  if (typeof sources.routineOn !== "function") {
+    throw new Error("the session runtime needs the routines' part in sources");
+  }
+}
+
+/**
+ * One line per cut-off turn failLostWorkerTurns did not run again, to count
+ * them by reason; once its transaction has committed.
+ */
+export function logCutTurnsPassedOver(
+  logger: Pick<StructuredLogger, "info"> | undefined,
+  passedOver:
+    | {
+        sessionId: string;
+        turns: readonly { turnSequence: number; reason: CutTurnPassedOver }[];
+      }
+    | undefined,
+): void {
+  if (passedOver === undefined) return;
+  for (const turn of passedOver.turns) {
+    logger?.info("Cut-off turn not run again", {
+      event: "turn.cut_retry_passed_over",
+      session_id: passedOver.sessionId,
+      turn_id: String(turn.turnSequence),
+      reason: turn.reason,
+    });
+  }
 }
 
 /**
  * A worker that went away wrote nothing after it: its turn failed, ending
- * as `end` says, and the session goes on from its last checkpoint. Nothing
- * runs the turn again; what it did after that checkpoint is for a person to
- * check. `settlePushIntents` is the action domain's settlement of each
+ * as `end` says, and the session goes on from its last checkpoint. Only a
+ * turn that left no trace of reaching outside runs again by itself
+ * (retryCutTurn); what any other did after that checkpoint is for a person
+ * to check. `settlePushIntents` is the action domain's settlement of each
  * turn's push intents, run in its place in this order.
  */
 export async function endLostWorkerTurns(
@@ -602,11 +687,13 @@ export async function judgeExitSettlement(
     lost: {
       turns: readonly ExitTurn[];
       end: LostWorkerTurnEnd | null;
+      retry?: CutTurnRetry | null;
     };
   },
 ) {
   const { session, launch, unresolved } = input;
   const { turns: lostTurns, end: lostEnd } = input.lost;
+  const lostRetry = input.lost.retry ?? null;
   // A session that asked for this kill (terminate, execution
   // revocation) lands in `stopped`. A turn the kill left unresolved
   // still holds it for a recovery decision, as after any other exit,
@@ -735,6 +822,7 @@ export async function judgeExitSettlement(
     failedStartup,
     lostInto,
     lostEnd,
+    lostRetry,
   } as const;
 }
 
@@ -906,6 +994,7 @@ export async function recordExitStatus(
     pauseBlockedBy,
     lostInto,
     lostEnd,
+    lostRetry,
   } = settlement;
   const settledInto = closed
     ? null
@@ -958,6 +1047,8 @@ export async function recordExitStatus(
         terminal_reason: lostEnd.reason,
         message: lostEnd.message,
         failed_turn_count: settlement.lostCount,
+        // Whether its input runs again by itself, or ran its last time.
+        ...(lostRetry === null ? {} : { retry: lostRetry }),
       },
       turnRowId: null,
       now: observedAt,

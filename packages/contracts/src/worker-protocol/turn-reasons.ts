@@ -65,11 +65,21 @@ export function isLostWorkerTurnReason(reason: string | null | undefined) {
   return (LOST_WORKER_TURN_REASONS as readonly unknown[]).includes(reason);
 }
 
+/**
+ * The terminal reason of a turn its worker ended because the object store
+ * stayed unreachable past the time a transcript batch is held for it: what
+ * the turn did cannot be checkpointed, so the worker goes and the session
+ * goes on from its last checkpoint. The worker closes the turn itself, so
+ * it is no lost-worker turn, and nothing runs it again by itself.
+ */
+export const TURN_STORAGE_UNAVAILABLE_REASON = "storage_unavailable";
+
 /** A turn that ended before its result: a person may go on from it. */
 export const CUT_OFF_TURN_REASONS = [
   TURN_WORKER_OWNERSHIP_LOST_REASON,
   TURN_WORKER_GONE_REASON,
   TURN_EMERGENCY_STOPPED_REASON,
+  TURN_STORAGE_UNAVAILABLE_REASON,
 ] as const;
 
 export function isCutOffTurnReason(reason: string | null | undefined) {

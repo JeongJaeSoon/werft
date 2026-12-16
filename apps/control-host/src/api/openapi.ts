@@ -63,6 +63,7 @@ import {
   completeSlackInstallRequestSchema,
   completeSlackInstallResponseSchema,
   completeWorkspaceMcpOAuthRequestSchema,
+  consoleEventSchema,
   conversationTurnParamsSchema,
   countAgentsResponseSchema,
   countAuditEventsQuerySchema,
@@ -158,6 +159,7 @@ import {
   healthResponseSchema,
   INSTALLATION_CONFIG,
   INSTALLATION_CONFIG_KEYS,
+  imagePackageListSchema,
   importSettingsQuerySchema,
   importSettingsResponseSchema,
   installationConfigSchema,
@@ -700,6 +702,7 @@ const responseComponents = {
   TurnSummary: turnSummarySchema,
   TurnDetail: getTurnResponseSchema,
   SseEvent: sseEventSchema,
+  ConsoleEvent: consoleEventSchema,
   ListPendingRequestsResponse: listPendingRequestsResponseSchema,
   ListAnswerablePendingRequestsResponse:
     listAnswerablePendingRequestsResponseSchema,
@@ -924,6 +927,7 @@ const responseComponents = {
   EgressCaStatus: egressCaStatusSchema,
   RotateEgressCaRequest: rotateEgressCaRequestSchema,
   RotateEgressCaResponse: rotateEgressCaResponseSchema,
+  ImagePackageList: imagePackageListSchema,
   EgressAllowRequest: egressAllowRequestSchema,
   CreateEgressAllowRequest: createEgressAllowRequestSchema,
   CreateEgressAllowRequestResponse: createEgressAllowRequestResponseSchema,
@@ -4108,7 +4112,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "getInstallationConfig",
     tag: "Installation settings",
     summary: "Execution settings for the whole installation",
-    description: `${SETTINGS_MANAGERS} Each key gives \`value\`, what applies now; \`default\`, what applies while nothing is saved; \`saved\`, false until an admin saves the key or an upgrade carries its old environment variable in; and \`blocked\`, true while that variable held a value the key does not accept and nothing is saved: only what the key sets is refused (503, retryable) until a value is saved, and no default stands in. \`pending_request_ttl_sec\` is how long a permission or question a session raised takes answers once registered (1 to 604800 seconds); while blocked, a permission or question is not registered. A session queues every input it is given; no key limits how many. \`storage_limit_bytes\` is the input bytes the installation retains before the next input answers 413; while it is blocked, a new session or input is refused. \`session_cost_limit_usd\` (above 0, up to 1000000) and \`session_token_limit\` (0 sets none) stop a session that reached either: it is launched, claimed and given nothing more, and a new provider call is refused. A raised limit reaches a running worker at its next claim; a lowered one stops the next provider call. While either is blocked, no session is launched and no provider call is opened. \`workspace_enforce\` (\`warn\`, \`fail\`, \`off\`) is what a worker does once its workspace outgrows its quota, read at each claim. \`session_archive_after_days\` (0 archives nothing, otherwise 30 to 3650) and \`session_archive_dry_run\` (true only counts) are read by the session event archive job at each run; while either is blocked, the job moves nothing and exits 1. \`session_archive\` is not a setting: whether this API's object store settings could hold archived events (\`reason\`: \`object_store_disabled\` or \`unversioned\` when not); it does not know whether the job itself is turned off. \`workspace_stopped_ttl_sec\` and \`workspace_paused_ttl_sec\` (0 to 315360000 seconds) are how long a stopped session, and a paused one with a checkpoint to resume from, keep their workspace before a scheduler pass reclaims it; 0 reclaims it at the next pass, and a later resume restores from the checkpoint. While either is blocked, no stopped or paused session's workspace is reclaimed. A permission or question with an approval-wait checkpoint that nobody answers for \`pending_request_park_after_sec\` (1 to 604800, default 300; at once for a turn no person asked, and when every execution slot is taken while a session waits for one) parks its turn and frees the worker, and then takes answers until \`parked_request_ttl_sec\` (1 to 604800, default 604800) after it was registered. A session's \`permission_wait\` only shortens either. Unless the park wait is below \`pending_request_ttl_sec\` and that is not above the parked lifetime, requests wait on their worker and expire at \`pending_request_ttl_sec\`. No setting turns parks off. The values apply to every workspace of the installation.`,
+    description: `${SETTINGS_MANAGERS} Each key gives \`value\`, what applies now; \`default\`, what applies while nothing is saved; \`saved\`, false until an admin saves the key or an upgrade carries its old environment variable in; and \`blocked\`, true while that variable held a value the key does not accept and nothing is saved: only what the key sets is refused (503, retryable) until a value is saved, and no default stands in. \`pending_request_ttl_sec\` is how long a permission or question a session raised takes answers once registered (1 to 604800 seconds); while blocked, a permission or question is not registered. A session queues every input it is given; no key limits how many. \`storage_limit_bytes\` is the input bytes the installation retains before the next input answers 413; while it is blocked, a new session or input is refused. \`session_cost_limit_usd\` (above 0, up to 1000000) and \`session_token_limit\` (0 sets none) stop a session that reached either: it is launched, claimed and given nothing more, and a new provider call is refused. A raised limit reaches a running worker at its next claim; a lowered one stops the next provider call. While either is blocked, no session is launched and no provider call is opened. \`workspace_enforce\` (\`warn\`, \`fail\`, \`off\`) is what a worker does once its workspace outgrows its quota, read at each claim. \`session_archive_after_days\` (0 archives nothing, otherwise 30 to 3650) and \`session_archive_dry_run\` (true only counts) are read by the session event archive job at each run; while either is blocked, the job moves nothing and exits 1. \`session_archive\` is not a setting: whether this API's object store settings could hold archived events (\`reason\`: \`object_store_disabled\` or \`unversioned\` when not); it does not know whether the job itself is turned off. \`workspace_stopped_ttl_sec\` and \`workspace_paused_ttl_sec\` (0 to 315360000 seconds) are how long a stopped session, and a paused one with a checkpoint to resume from, keep their workspace before a scheduler pass reclaims it; 0 reclaims it at the next pass, and a later resume restores from the checkpoint. While either is blocked, no stopped or paused session's workspace is reclaimed. A permission or question with an approval-wait checkpoint that nobody answers for \`pending_request_park_after_sec\` (1 to 604800, default 300; at once for a turn no person asked, and when every execution slot is taken while a session waits for one) parks its turn and frees the worker, and then takes answers until \`parked_request_ttl_sec\` (1 to 604800, default 604800) after it was registered. A session's \`permission_wait\` only shortens either. Unless the park wait is below \`pending_request_ttl_sec\` and that is not above the parked lifetime, requests wait on their worker and expire at \`pending_request_ttl_sec\`. No setting turns parks off. The values apply to every workspace of the installation. \`packages_redirect_overlaps\` is not a setting: the saved \`packages_redirect_hosts\` entries some workspace also allows its agents to reach directly, kept from before saving them was refused; a save may drop them one by one or leave them and change the others. Absent from an API older than it.`,
     auth: "session",
     success: {
       status: 200,
@@ -4155,7 +4159,7 @@ export const API_ROUTE_DECLARATIONS = [
     errors: [400, 401, 403, 503],
     errorNotes: {
       BAD_REQUEST:
-        "Also when a value is outside its key's range or of another type; `details.issues[].path` names that key. An unknown key is reported on the body itself, with an empty `path`.",
+        "Also when a value is outside its key's range or of another type; `details.issues[].path` names that key. An unknown key is reported on the body itself, with an empty `path`. `packages_redirect_hosts` adding an entry some workspace also allows its agents to reach directly (the same host at the same port, case, a trailing dot and IPv6 brackets aside) is `details.reason_code: allowed_address_overlap`, those entries as sent in `details.hosts`; nothing is saved. Entries the saved list already shared with an allowed address are not counted: a list that drops one of them, or adds or drops one that overlaps nothing, is saved. An allowed address added at the same time is judged after the save or before it, never beside it.",
     },
     idempotent: false,
   },
@@ -5217,7 +5221,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Messages & turns",
     summary: "Go on from a turn its worker's lost lease cut off",
     description:
-      "Queues a new turn with the input of turn `turn_id`, which ended `failed` with `terminal_reason` `worker_ownership_lost`, `worker_gone` or `emergency_stopped` (refused with 403 while its channel is stopped); the next worker takes it from the session's last checkpoint. The caller is judged as for `POST /v1/sessions/{id}/messages`: the person who asked or anyone who may write to the session, and on a private channel's session only a current member. One lost turn is continued once, whoever asks and from wherever, the Slack notice's Continue button included: a second request answers the first request's turn and receipt, whatever its `Idempotency-Key`, unless that turn was cancelled before it ran (by an emergency stop, say), when the lost turn may be continued again. Once any later turn follows the lost one (a message sent since, or one that waited behind it), one cancelled before it ran aside, the request is refused with 409 `CONTROL_SUPERSEDED` and nothing is queued. Nothing runs a lost turn again by itself. What it did after the last checkpoint is not undone, so check it.",
+      "Queues a new turn with the input of turn `turn_id`, which ended `failed` with `terminal_reason` `worker_ownership_lost`, `worker_gone`, `storage_unavailable` or `emergency_stopped` (refused with 403 while its channel is stopped); the next worker takes it from the session's last checkpoint. The caller is judged as for `POST /v1/sessions/{id}/messages`: the person who asked or anyone who may write to the session, and on a private channel's session only a current member. One lost turn is continued once, whoever asks and from wherever, the Slack notice's Continue button included: a second request answers the first request's turn and receipt, whatever its `Idempotency-Key`, unless that turn was cancelled before it ran (by an emergency stop, say), when the lost turn may be continued again. Once any later turn follows the lost one (a message sent since, or one that waited behind it), one cancelled before it ran aside, the request is refused with 409 `CONTROL_SUPERSEDED` and nothing is queued. A `worker_ownership_lost` or `worker_gone` turn that left no trace of reaching outside (no call let out to an allowed address, no accepted MCP tool call) is run again by the platform itself, up to 3 runs of its input in all, while whoever asked for it may still use the agent: that run is this continuation, so a request answers with its turn. Any other lost turn is not run again by itself. What it did after the last checkpoint is not undone, so check it.",
     scope: "write",
     success: {
       status: 202,
@@ -5285,6 +5289,36 @@ export const API_ROUTE_DECLARATIONS = [
     // 410 CURSOR_EXPIRED is declared for clients but never produced in alpha:
     // events are not trimmed.
     errors: [400, 401, 404, 410, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/console/stream",
+    operationId: "streamConsoleEvents",
+    tag: "Events",
+    summary: "What changed in the sessions you see (SSE)",
+    description:
+      "Streams, as Server-Sent Events, how the sessions of your workspace that you see stand right after they change, so a screen can show it before its next read. A `sessions` frame lists each changed session with its status and the ids of the requests a person can still answer in it; a session you do not see (as GET /v1/sessions decides it at that moment) is never in it. The first change after a quiet spell is sent at once; the changes that follow within the next second are sent together when it ends. A `resync` frame means some changes may have gone untold: read what the screen shows again. Frames can be lost, so they only hurry a screen along: keep reading on a clock of your own. The stream sends a `: connected` comment as soon as it opens and a comment keepalive every 15 seconds, and stays open until the client disconnects, the credential is revoked, or the server starts shutting down; then reconnect after backoff. No stream is refused for how many are open, and these streams are counted apart from the session event streams. Reading changes nothing.",
+    scope: "read",
+    success: {
+      status: 200,
+      schema: "ConsoleEvent",
+      sse: true,
+      description:
+        "`text/event-stream`: one frame per change, an `event:` and a `data:` line, with the frame's `data` as JSON.",
+      example: {
+        event: "sessions",
+        data: {
+          items: [
+            {
+              session_id: EXAMPLE_SESSION_ID,
+              status: "needs_input",
+              open_request_ids: ["req_7f3a"],
+            },
+          ],
+        },
+      },
+    },
+    errors: [401],
   },
   {
     method: "get",
@@ -7010,7 +7044,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "listEgressDestinations",
     tag: "Workspace settings",
     summary: "Network access: the workspace's allowed addresses",
-    description: `${EGRESS_DESTINATION_MANAGERS} The host:port addresses the workspace's agents may reach without a credential, for the whole workspace (\`agent_id\` null) or one agent. \`source\` \`env_import\` marks one migrate carried from the installation's \`EGRESS_ALLOWLIST\`: removing it here closes it only once the operator takes it out there too.`,
+    description: `${EGRESS_DESTINATION_MANAGERS} The host:port addresses the workspace's agents may reach without a credential, for the whole workspace (\`agent_id\` null) or one agent. \`source\` \`env_import\` marks one carried once from the installation's \`EGRESS_ALLOWLIST\` or \`EGRESS_PRIVATE_ALLOWLIST\`, which nothing reads now: removing it here closes it.`,
     auth: "session",
     success: {
       status: 200,
@@ -7079,7 +7113,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "createEgressDestination",
     tag: "Workspace settings",
     summary: "Network access: add an allowed address",
-    description: `${EGRESS_DESTINATION_MANAGERS} \`host\` is one exact name or IP address: a wildcard, scheme, path, port or zone id is 400 \`host_invalid\`. \`port\` defaults to 443. \`agent_id\` left out or null allows the address for the whole workspace, otherwise for that agent only; an id that is no agent of this workspace is 404 \`agent_not_found\`. An address a credential is carried to (a model connection's endpoint, a workspace MCP server, a package registry, a host on the operator's credential allowlists) is 400 \`credential_route_host\`: agents reach it only through that route. The trace collector's host, on any port, is 400 \`trace_collector_host\`: workers send spans through the installation. The name is resolved and every address judged as a model connection's endpoint is: metadata, loopback, link-local, multicast, reserved and unspecified addresses, the installation's own hosts, and public and private answers mixed are 400 \`address_not_allowed\`, whatever is acknowledged. An address on the internal network (every address private) is added as \`private\` only with \`acknowledge_private: true\`, else 400 \`private_address_unacknowledged\`. A name that does not resolve is 503 \`unreachable\`; 503 \`installation_hosts_unavailable\` or \`installation_hosts_pending\` when the installation's own addresses cannot be told just then. A workspace may allow any number of addresses. A plain-text port such as 80 is not encrypted: what agents send there crosses the network as written. An added address opens from the next new connection, at most 5 s later; connections already open are asked about again every 30 s. Writes an \`allow_egress_destination\` receipt with the host:port, scope, network and \`private_acknowledged\`.`,
+    description: `${EGRESS_DESTINATION_MANAGERS} \`host\` is one exact name or IP address: a wildcard, scheme, path, port or zone id is 400 \`host_invalid\`. \`port\` defaults to 443. \`agent_id\` left out or null allows the address for the whole workspace, otherwise for that agent only; an id that is no agent of this workspace is 404 \`agent_not_found\`. An address a credential is carried to (a model connection's endpoint, a workspace MCP server, a package registry, a host on the operator's credential allowlists) is 400 \`credential_route_host\`: agents reach it only through that route. One of the installation's package download hosts (\`packages_redirect_hosts\`; the same host at the same port, case, a trailing dot and IPv6 brackets aside) is 400 \`packages_redirect_host\`: only the packages route follows a redirect there. An address allowed before it became one stays. The trace collector's host, on any port, is 400 \`trace_collector_host\`: workers send spans through the installation. The name is resolved and every address judged as a model connection's endpoint is: metadata, loopback, link-local, multicast, reserved and unspecified addresses, the installation's own hosts, and public and private answers mixed are 400 \`address_not_allowed\`, whatever is acknowledged. An address on the internal network (every address private) is added as \`private\` only with \`acknowledge_private: true\`, else 400 \`private_address_unacknowledged\`. A name that does not resolve is 503 \`unreachable\`; 503 \`installation_hosts_unavailable\` or \`installation_hosts_pending\` when the installation's own addresses cannot be told just then. A workspace may allow any number of addresses. A plain-text port such as 80 is not encrypted: what agents send there crosses the network as written. An added address opens from the next new connection, at most 5 s later; connections already open are asked about again every 30 s. Writes an \`allow_egress_destination\` receipt with the host:port, scope, network and \`private_acknowledged\`.`,
     auth: "session",
     body: "CreateEgressDestinationRequest",
     requestExample: { host: "api.example.com" },
@@ -7151,6 +7185,35 @@ export const API_ROUTE_DECLARATIONS = [
     idempotent: false,
   },
   {
+    method: "get",
+    path: "/v1/workspace/image-packages",
+    operationId: "listImagePackages",
+    tag: "Workspace settings",
+    summary: "Runtime packages: what the worker images can run",
+    description:
+      "The package lists this installation's worker images announced, one per list digest: the Python packages and system packages by name and version, and the commands. A worker announces its image's list digest when it claims a session, and the server keeps the list the first time it sees that digest; `reported_at` is that first time. The images serve the whole installation, so every workspace reads the same lists. Newest first; `items` is empty until a worker has handed a list in. Every member of the workspace reads it.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "ImagePackageList",
+      description: "The lists, newest first.",
+      example: {
+        items: [
+          {
+            digest: "4e6a".repeat(16),
+            reported_at: "2026-12-15T09:00:00.000Z",
+            packages: {
+              python: { pypdf: "6.1.3", reportlab: "4.4.4" },
+              system: { "poppler-utils": "25.03.0-5" },
+              commands: ["git", "pdftotext"],
+            },
+          },
+        ],
+      },
+    },
+    errors: [401, 403, 503],
+  },
+  {
     method: "post",
     path: "/v1/agents/{id}/egress-allow-requests",
     operationId: "createEgressAllowRequest",
@@ -7219,7 +7282,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "decideEgressAllowRequest",
     tag: "Workspace settings",
     summary: "Network access: allow or return a request",
-    description: `${EGRESS_DESTINATION_MANAGERS} \`allow\` with \`scope\` \`workspace\` adds one allowed address for the whole workspace; \`agent\` adds one for each agent that asked and is not archived, and is 409 \`requesters_archived\` with the request left open when every one is. The address is judged now exactly as POST /v1/workspace/egress-destinations judges it, with the same 400 and 503 answers (\`credential_route_host\`, \`trace_collector_host\`, \`address_not_allowed\`, \`private_address_unacknowledged\` without \`acknowledge_private: true\`, \`unreachable\`, …), and a refused one leaves the request open. The allowed addresses, the request's close and its receipt commit together or not at all. \`return\` closes it with \`reason\`; the agents' admins may ask again, as a new request. Another workspace's id is 404, a request already decided 409 \`request_closed\`. Writes a \`decide_egress_request\` receipt, and an \`allow_egress_destination\` one for each address added.`,
+    description: `${EGRESS_DESTINATION_MANAGERS} \`allow\` with \`scope\` \`workspace\` adds one allowed address for the whole workspace; \`agent\` adds one for each agent that asked and is not archived, and is 409 \`requesters_archived\` with the request left open when every one is. The address is judged now exactly as POST /v1/workspace/egress-destinations judges it, with the same 400 and 503 answers (\`credential_route_host\`, \`packages_redirect_host\`, \`trace_collector_host\`, \`address_not_allowed\`, \`private_address_unacknowledged\` without \`acknowledge_private: true\`, \`unreachable\`, …), and a refused one leaves the request open. The allowed addresses, the request's close and its receipt commit together or not at all. \`return\` closes it with \`reason\`; the agents' admins may ask again, as a new request. Another workspace's id is 404, a request already decided 409 \`request_closed\`. Writes a \`decide_egress_request\` receipt, and an \`allow_egress_destination\` one for each address added.`,
     auth: "session",
     body: "DecideEgressAllowRequest",
     requestExample: { decision: "allow", scope: "workspace" },
@@ -8872,7 +8935,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "getRoutine",
     tag: "Agents",
     summary: "A routine and its runs",
-    description: `The routine and its runs, newest scheduled time first, \`limit\` per page; pass \`next_cursor\` back as \`cursor\` for the next page. Each run's \`tokens_used\` is what its session used from the run's start: to now while it is \`open\`, to its end once ended; null for a skipped run, one with no session, and one that ended before this was kept. A \`skipped\` run with \`reason\` \`server_down\` stands for \`missed_count\` scheduled times the server was down for. ${ROUTINE_WHO_SEES} A deleted routine, or one of another workspace, is 404. Signed in; API keys are refused. It changes nothing.`,
+    description: `The routine and its runs, newest scheduled time first, \`limit\` per page; pass \`next_cursor\` back as \`cursor\` for the next page. Each run's \`tokens_used\` is what its session used from the run's start: to now while it is \`open\`, to its end once ended; null for a skipped run, one with no session, and one that ended before this was kept. A \`skipped\` run with \`reason\` \`server_down\` stands for \`missed_count\` scheduled times the server was down for. A \`failed\` run says why in \`reason\` too: \`budget_refused\` when a budget refused its model call, what was in the way when that stopped it, else \`failed\`; null only on one that failed before reasons were kept. A paused routine's \`next_run_at\` is null: it does not run until it is on again. ${ROUTINE_WHO_SEES} A deleted routine, or one of another workspace, is 404. Signed in; API keys are refused. It changes nothing.`,
     auth: "session",
     query: "GetRoutineQuery",
     success: {
@@ -11287,7 +11350,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Limits & receipts",
     summary: "Installation limits and installation-wide usage",
     description:
-      "Reads the limits this installation runs under (execution slots, storage, turn length, per-session cost and token limits, provider retries) and the usage against the installation-wide ones, summed over every owner. Use it to explain `STORAGE_LIMIT_EXCEEDED` or sessions waiting in `queued` for a slot. `usage.outputs` is the bytes of session outputs kept in the object store, shown beside storage and never enforced. `usage.mentions_waiting` counts the Slack mentions and DMs still waiting for a conversation runtime two minutes after they came in, each thread told its answer runs late, with when the oldest came in (null with none); they wait on, up to 30 minutes with no runtime there. A server older than it leaves it out.\n\n`execution_slot_limit` is the count the scheduler last ran under, and `execution_seats_basis` where it came from: `configured` (the operator's `EXECUTION_SLOT_LIMIT`), `default` (10, before any scheduler pass or when the count cannot be read) or `computed` (the server's size). A server older than the basis leaves it out.\n\nWithout `scope`, or with `scope=installation`, only the workspace's admins, signed in, read it: any other member and every API key get 403.\n\n`scope=me` gives any signed-in member the per-session limits alone (`max_turn_seconds`, `session_cost_limit_usd`, `session_token_limit`), with no `usage`; an API key gets 403. It changes nothing.",
+      "Reads the limits this installation runs under (execution slots, storage, turn length, per-session cost and token limits, provider retries) and the usage against the installation-wide ones, summed over every owner. Use it to explain `STORAGE_LIMIT_EXCEEDED` or sessions waiting in `queued` for a slot. `usage.outputs` is the bytes of session outputs kept in the object store, shown beside storage and never enforced. `usage.mentions_waiting` counts the Slack mentions and DMs still waiting for a conversation runtime two minutes after they came in, each thread told its answer runs late, with when the oldest came in (null with none); they wait on, up to 30 minutes with no runtime there. A server older than it leaves it out.\n\n`usage.sessions` counts every owner's sessions not cleaned up, by the status their lists show. `queued`, `running` and `needs_input` are counted to the end. `idle`, `failed`, `stopped` and `total` are exact at this read while each is at most 1,000; past that each is the count the scheduler took in its last minute, and null, meaning more than 1,000, while that count is still at most 1,000 or not taken. A server older than it leaves it out.\n\n`execution_slot_limit` is the count the scheduler last ran under, and `execution_seats_basis` where it came from: `configured` (the operator's `EXECUTION_SLOT_LIMIT`), `default` (10, before any scheduler pass or when the count cannot be read) or `computed` (the server's size). A server older than the basis leaves it out.\n\nWithout `scope`, or with `scope=installation`, only the workspace's admins, signed in, read it: any other member and every API key get 403.\n\n`scope=me` gives any signed-in member the per-session limits alone (`max_turn_seconds`, `session_cost_limit_usd`, `session_token_limit`), with no `usage`; an API key gets 403. It changes nothing.",
     scope: "read",
     query: "LimitsQuery",
     success: {
@@ -11328,6 +11391,15 @@ export const API_ROUTE_DECLARATIONS = [
           archived_events: {
             used_bytes: 18712,
             updated_at: "2026-10-05T05:00:12Z",
+          },
+          sessions: {
+            queued: 2,
+            running: 1,
+            needs_input: 4,
+            idle: 14,
+            failed: 3,
+            stopped: 1412,
+            total: 1436,
           },
         },
       },

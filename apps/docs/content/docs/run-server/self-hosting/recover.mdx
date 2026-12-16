@@ -45,7 +45,7 @@ worker가 ready 보고 전이나 입력 요청 전에 끝나면 scheduler는 30�
 | `incompatible_checkpoint` | 현재 runtime·설정이 checkpoint와 호환 불가(1회 만에 멈춤) | 호환 runtime 복원 후 `retry_restore`, 또는 `start_fresh`·`close` |
 | `runtime_retired` | 복원 가능한 이미지가 철회됨([설정 레퍼런스](/run-server/self-hosting/reference/configuration)) | 수정 이미지 등록 후 `retry_restore`, 또는 `start_fresh`·`close` |
 | `STARTUP_FAILED` | 저장소 URL·branch·자격 또는 proxy 설정 오류 | 원인 수정 후 `start_fresh` 또는 `close` |
-| `worker_ownership_lost` / `worker_gone` | lease 상실(exit 75), OOM·노드 소실 등으로 worker 종료 | 세션이 `idle`로 돌아감. 외부 효과 확인 후 이어서 하기 또는 새 메시지 |
+| `worker_ownership_lost` / `worker_gone` | lease 상실(exit 75), OOM·노드 소실 등으로 worker 종료 | 밖에 닿은 흔적이 없는 turn은 30초·60초 뒤, 처음을 합쳐 3번까지 스스로 다시 돎(세션 `queued`). 흔적이 있거나 3번째도 끊기면 세션이 `idle`로 돌아감. 외부 효과 확인 후 이어서 하기 또는 새 메시지 |
 
 일시 장애가 아닌 404/`NoSuchKey`, 401·403, checksum 불일치는 `CHECKPOINT_UNAVAILABLE`로 분류되며 `worker.checkpoint.restore_refused` 로그를 남긴다. 원인을 고친 뒤 `retry_restore`를 보내면 실패 횟수가 0으로 초기화되고 대기 입력이 다시 처리된다(한도에 닿지 않은 세션은 `409 REQUEST_STALE`).
 
@@ -57,7 +57,7 @@ curl -X POST "$API/v1/sessions/$SESSION/recovery-decisions" \
   -d '{"decision":"retry_restore","expected_revision":<revision>,"reason":"proxy fixed"}'
 ```
 
-제어 호스트(`API_IMAGE`)를 먼저 올린 뒤 `WORKER_IMAGE`를 바꿔야 새 worker 필드가 옛 API에서 거절되지 않는다([프로필 제거 릴리스의 업그레이드 순서](/run-server/self-hosting/upgrade-compose#프로필-제거-릴리스의-업그레이드-순서)). worker lease가 아직 살아 있는 동안 scheduler는 최대 `HEARTBEAT_TTL_SEC`까지 만료를 기다린다. terminate·close·권한 회수·미해결 interrupt 도중 worker가 사라지면 turn은 `outcome_unknown`이 된다.
+제어 호스트(`API_IMAGE`)를 먼저 올린 뒤 `WORKER_IMAGE`를 바꿔야 새 worker 필드가 옛 API에서 거절되지 않는다([프로필 제거 릴리스의 업그레이드 순서](/run-server/self-hosting/upgrade-compose#프로필-제거-릴리스의-업그레이드-순서)). worker lease가 아직 살아 있는 동안 scheduler는 최대 lease 길이(`30`초)까지 만료를 기다린다. terminate·close·권한 회수·미해결 interrupt 도중 worker가 사라지면 turn은 `outcome_unknown`이 된다.
 
 #### 서버에 빈 곳을 기다리는 세션
 

@@ -719,6 +719,34 @@ describe("the forward token its worker binds at the attempt's start", () => {
     expect(await answer(WORKER)).toBe("allow");
   });
 
+  test("the worker's bind writes when it held the token, once; a question's bind writes none", async () => {
+    const boundAt = async (attemptId: string) => {
+      const [row] = await db
+        .select({
+          at: sql<string | null>`${workerCredentials.startBoundAt}::text`,
+        })
+        .from(workerCredentials)
+        .where(
+          and(
+            eq(workerCredentials.attemptId, attemptId),
+            eq(workerCredentials.purpose, "egress_report"),
+          ),
+        );
+      return row?.at;
+    };
+    const binds = await forwarding(BINDS);
+    expect(await boundAt(binds.attemptId)).toBeNull();
+    expect(await binds.start(WORKER)).toEqual({ bound: true });
+    const at = await boundAt(binds.attemptId);
+    expect(at).not.toBeNull();
+    expect(await binds.start(WORKER)).toEqual({ bound: true });
+    expect(await boundAt(binds.attemptId)).toBe(at);
+
+    const legacy = await forwarding();
+    expect(await legacy.answer(WORKER)).toBe("allow");
+    expect(await boundAt(legacy.attemptId)).toBeNull();
+  });
+
   test("the worker's bind after a thief's revokes the token: one receipt, one audit line, no refused row", async () => {
     const {
       attemptId,
@@ -933,6 +961,13 @@ describe("the attempts bound to the address a request without a token came from"
       attemptId: next.attemptId,
       holds: true,
     });
+  });
+
+  test("three live tokens bound to one address are read as two", async () => {
+    await bound();
+    await bound();
+    await bound();
+    expect(await boundAt(WORKER)).toHaveLength(2);
   });
 
   test("a revoked or expired token's address finds no one", async () => {

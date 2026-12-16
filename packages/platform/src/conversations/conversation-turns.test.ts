@@ -56,6 +56,7 @@ const entryAt = (at: Date) => ({
 conversationTurnQueueContract("memory", async () => ({
   queue: createMemoryConversationTurnQueue(),
   turn: async (sameTopicAs) => queued(sameTopicAs),
+  token: async (seat, origin) => ({ id: crypto.randomUUID(), seat, origin }),
 }));
 
 /** The service over a memory queue, on a clock the test moves. */

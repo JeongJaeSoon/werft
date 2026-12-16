@@ -43,6 +43,36 @@ describe("the egress address index", () => {
     ]);
   });
 
+  // The table keeps revoked rows and every claim writes to it, and it is not
+  // on GROWING_TABLES (older migrations fail that list), so this is what keeps
+  // the build from blocking those writes.
+  test("the index is built CONCURRENTLY, after dropping what a failed build left", () => {
+    const text = readFileSync(join(MIGRATIONS_FOLDER, `${TAG}.sql`), "utf8");
+    expect(text.split("\n")[0]).toBe("-- migrate:no-transaction");
+    const statements = text.split("--> statement-breakpoint").map((statement) =>
+      statement
+        .split("\n")
+        .filter((line) => !line.startsWith("--"))
+        .join(" ")
+        .trim(),
+    );
+    expect(
+      statements.map((statement) => statement.split(" ").slice(0, 5)),
+    ).toEqual([
+      ["DROP", "INDEX", "CONCURRENTLY", "IF", "EXISTS"],
+      [
+        "CREATE",
+        "INDEX",
+        "CONCURRENTLY",
+        '"worker_credentials_egress_address_idx"',
+        "ON",
+      ],
+    ]);
+    expect(statements[0]).toBe(
+      'DROP INDEX CONCURRENTLY IF EXISTS "worker_credentials_egress_address_idx";',
+    );
+  });
+
   test("the address index is built outside a transaction and may run again", async () => {
     const text = readFileSync(join(MIGRATIONS_FOLDER, `${TAG}.sql`), "utf8");
     expect(text.split("\n")[0]).toBe("-- migrate:no-transaction");

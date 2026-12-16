@@ -1,8 +1,26 @@
 ---
-title: Reference
+title: "HTTP API overview"
+description: Base URL, authentication headers, error format, idempotency, pagination, and OpenAPI/Scalar links for the /v1 HTTP API.
 ---
 
-- [HTTP API](/reference/http-api/auth/getApiRoot): One page per operation, generated from `docs/openapi.json`. They are grouped by tag under HTTP API in the left sidebar
-- <SiblingLink href="/api/">HTTP API (Scalar)</SiblingLink>: A Scalar view of the same spec on a single page
-- [API use-case guide](/reference/api-guide): On which APIs to call in what order for each use case, with commands that run as written (in Korean)
-- [SDK samples](/reference/examples): Small CLI samples that call the SDK per use case, and which sample uses which API (in Korean)
+This page gives SDK and HTTP API developers a quick reference to the Werft `/v1` base URL, authentication headers, common error and idempotency rules, pagination, and OpenAPI/Scalar documentation.
+
+## Common rules
+
+- **Base URL**: All endpoints live under `/v1` (local dev server default: `http://127.0.0.1:3000/v1`; deployed servers also serve Scalar docs at unauthenticated `GET /docs`).
+- **Authentication**:
+
+| Target | Required headers |
+| --- | --- |
+| `/v1` session API | `Authorization: Bearer <key>` |
+| Admin API and approval answers | `Cookie: __Host-werft_session=…` + `X-Requested-With: werft-web` (non-GET) |
+
+- **Errors**: Every error returns `{ "error": { "code", "message", "retryable", "request_id", "details" } }`. Retry the exact same request only when `retryable` is `true` or on `429`/`503` (after waiting `Retry-After` seconds).
+- **Idempotency and pagination**: `POST` commands that change a session (create, message, answer, control, recovery, push request, and so on) require a 1–255 character `Idempotency-Key` header (one UUID per intent is recommended); check each operation's header column in the reference to see whether it is needed (for a required one, reusing a key with a different body returns `409 IDEMPOTENCY_CONFLICT`). List endpoints return `next_cursor` to pass as the `cursor` query parameter.
+
+## Where to go next
+
+- [HTTP API reference by operation](/reference/http-api/auth/getApiRoot): per-endpoint schemas generated from `docs/openapi.json`
+- <SiblingLink href="/api/">HTTP API (Scalar)</SiblingLink>: single-page interactive Scalar explorer for the same OpenAPI spec
+- [HTTP API guide](/reference/api-guide): executable `curl` walkthrough from auth through close, push, and outputs
+- [HTTP API & SDK examples](/reference/examples): runnable `@werft-ai/sdk` CLI samples by use case

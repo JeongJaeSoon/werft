@@ -1,27 +1,45 @@
 ---
-title: 홈
-description: Werft 개발자 문서
+title: Werft 문서
+description: 역할별 Werft 문서 안내
 ---
 
-<HomeHero />
+# Werft 문서
 
-<Cards>
-  <Card title="가이드" href="/getting-started/quickstart" description="SDK로 에이전트와 세션을 만들고 쓴다. 시작, 기능, UI 컴포넌트, 레퍼런스" />
-  <Card title="셀프 호스팅" href="/run-server/self-hosting" description="Werft 서버를 설치하고 운영한다. 설치 방식 고르기부터 운영 작업까지" />
-</Cards>
+Werft는 격리된 워커에서 AI 코딩 에이전트 세션을 실행하고 권한·승인 정책으로 통제하는 셀프 호스팅 플랫폼입니다.
 
-## 가이드
+## 팀원
 
-<Cards>
-  <Card title="시작하기" href="/getting-started/quickstart" description="SDK 설치, 첫 세션 만들기, 권한 요청과 닫기, 클라이언트 설정" />
-  <Card title="로컬 시험 서버 실행" href="/run-server/dev-server" description="내 컴퓨터에 서버를 띄우고 API key 받기" />
-  <Card title="에이전트" href="/agents/create" description="만들기, 지시문과 설명, 권한" />
-  <Card title="세션" href="/sessions/start" description="시작, 상태와 수명, 승인 대기와 재개, 닫기" />
-  <Card title="메시지" href="/messages/send" description="보내기, 스트리밍 받기, 첨부" />
-  <Card title="push" href="/approvals/request" description="요청, receipt" />
-  <Card title="연동" href="/integrations/github" description="GitHub, Slack" />
-  <Card title="API key" href="/api-keys" description="발급과 scope" />
-  <Card title="관측" href="/observability" description="이벤트 스트림, receipt, 사용량, 서버 상태. OTel trace는 설정하면 내보낸다" />
-  <Card title="UI 컴포넌트" href="/ui/package" description="외부 앱에 @werft-ai/ui 설치, 테마" />
-  <Card title="레퍼런스" href="/reference" description="HTTP API" />
-</Cards>
+Slack이나 웹 콘솔에서 에이전트에게 작업을 맡기고 권한 요청에 답합니다.
+
+- [Slack에서 에이전트 쓰기](/integrations/slack-use)
+- [개인 대화](/agents/dm)
+- [승인 대기와 재개](/sessions/waiting-and-resume)
+
+## 관리자
+
+에이전트를 만들어 설정을 쓰고 권한, 팀, GitHub·Slack 연동을 구성합니다.
+
+- [에이전트 만들기와 변경 이력](/agents/create)
+- [권한](/agents/permissions)
+- [구성원과 팀](/members)
+- [GitHub 연동](/integrations/github)
+- [Slack 연결과 설정](/integrations/slack)
+
+## SDK·HTTP API 개발자
+
+로컬 시험 서버를 띄워 `@werft-ai/sdk`와 `/v1` HTTP API로 세션을 자동화합니다.
+
+- [로컬 시험 서버 실행](/run-server/dev-server)
+- [SDK 설치부터 첫 세션까지](/getting-started/quickstart)
+- [TypeScript SDK 레퍼런스](/sdk)
+- [HTTP API 개요](/reference)
+- <SiblingLink href="/api/">HTTP API (Scalar)</SiblingLink>
+
+## 셀프 호스팅 운영자
+
+단일 서버나 Kubernetes에 Werft를 설치하고 관측과 설정을 운영합니다.
+
+- [설치 방식 고르기와 시작 전 점검](/run-server/self-hosting)
+- [첫 설치에서 Slack 답까지](/run-server/self-hosting/first-install)
+- [관측·로그·트레이스·Datadog](/run-server/self-hosting/observability)
+- [설정·키·포트](/run-server/self-hosting/reference/configuration)

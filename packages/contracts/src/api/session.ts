@@ -645,7 +645,7 @@ export const sessionSummarySchema = z.object({
   }),
   last_turn_cut_off: z.boolean().default(false).meta({
     description:
-      "True when the session's last turn was cut off partway: its worker lost the session (`terminal_reason: worker_ownership_lost`) or went away with no stop asked of it (`worker_gone`), or an admin emergency-stopped the agent in its Slack channel (`emergency_stopped`). No turn follows it yet. The session goes on from its last checkpoint with its next input or `POST /v1/sessions/{id}/turns/{turn_id}/continue`. The console shows an `idle` session with this set as cut off. False otherwise, and from a server older than the field.",
+      "True when the session's last turn was cut off partway: its worker lost the session (`terminal_reason: worker_ownership_lost`), went away with no stop asked of it (`worker_gone`) or could not reach the object store (`storage_unavailable`), or an admin emergency-stopped the agent in its Slack channel (`emergency_stopped`). No turn follows it yet, the platform's own run of it again included. The session goes on from its last checkpoint with its next input or `POST /v1/sessions/{id}/turns/{turn_id}/continue`. The console shows an `idle` session with this set as cut off. False otherwise, and from a server older than the field.",
   }),
   parent_conversation_id: conversationIdSchema.nullable().optional().meta({
     description:
@@ -912,6 +912,11 @@ export const listSessionsResponseSchema = pageSchema(
 export const countSessionsQuerySchema = sessionFilterQuerySchema;
 /** The days back, from 00:00 UTC, an agent's or a count's `cost_usd` sums. */
 export const FLEET_COST_DAYS = 30;
+/**
+ * Sessions that pile up (idle, cut off, failed, stopped) are counted one
+ * past this and no further: a figure above it reads "more than this".
+ */
+export const SESSION_COUNT_EXACT_UP_TO = 1_000;
 const sessionCountSchema = z.number().int().nonnegative();
 export const countSessionsResponseSchema = z.object({
   counts: z
@@ -929,21 +934,23 @@ export const countSessionsResponseSchema = z.object({
       }),
     } satisfies Record<SessionStatus | "cut_off", z.ZodType>)
     .meta({
-      description:
-        "For each status, how many items GET /v1/sessions would list with that `status` and the same `relation` and `q`, read to the last page.",
+      description: `For each status, how many items GET /v1/sessions would list with that \`status\` and the same \`relation\` and \`q\`, read to the last page. \`queued\`, \`running\` and \`needs_input\` are counted to the end. \`failed\`, \`stopped\`, \`cut_off\` and the rest of \`idle\` are each counted up to ${SESSION_COUNT_EXACT_UP_TO + 1}: one above ${SESSION_COUNT_EXACT_UP_TO} means more than ${SESSION_COUNT_EXACT_UP_TO}, and so does an \`idle\` above it.`,
     }),
-  total: sessionCountSchema,
+  total: sessionCountSchema.meta({
+    description: `The counts added up, \`cut_off\` once: above ${SESSION_COUNT_EXACT_UP_TO} it means more than ${SESSION_COUNT_EXACT_UP_TO}.`,
+  }),
   cost_usd: costUsdSchema.optional().meta({
     description: `What the counted sessions created since 00:00 UTC ${FLEET_COST_DAYS} days ago cost. Absent from a server older than the field.`,
   }),
   awaiting_me: sessionCountSchema.optional().meta({
-    description: `The open question and permission requests of the counted sessions the caller may answer, judged over the oldest ${ANSWERABLE_PENDING_REQUESTS_MAX}. Absent from a server older than the field.`,
+    description:
+      "The open question and permission requests of the counted sessions the caller may answer. Absent from a server older than the field.",
   }),
   awaiting_me_more: z
     .boolean()
     .optional()
     .meta({
-      description: `True when more than ${ANSWERABLE_PENDING_REQUESTS_MAX} were open, so \`awaiting_me\` counts only the oldest.`,
+      description: `True when more than ${ANSWERABLE_PENDING_REQUESTS_MAX} were open and judged one at a time, so \`awaiting_me\` counts only the oldest.`,
     }),
   private_channels_pending: privateChannelsPendingSchema,
 });

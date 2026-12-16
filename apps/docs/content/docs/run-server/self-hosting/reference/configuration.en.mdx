@@ -25,7 +25,6 @@ Unset variables use their defaults; invalid or empty values never fall back to d
 
 | Variable | Default | Range / unit | Description |
 | --- | --- | --- | --- |
-| `HEARTBEAT_TTL_SEC` | `30` | `13`–`86400`s | Worker lease expiry (API only; reconciler refuses it) |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` | Log level for API, scheduler, reconciler, egress-proxy, and worker |
 | `WEB_DIST_DIR` | None (image `/app/apps/web/dist`) | Absolute path containing `index.html` | Same-origin web console static bundle directory |
 | `AUTH_MODE` | `api-key` | `api-key` | `/v1` authentication mode (any other value returns `/readyz` `503`) |
@@ -65,7 +64,7 @@ Admins configure these under **Settings > Workspace > Execution settings** (`PAT
 | Turn time (`MAX_TURN_SECONDS`) | `3600` | `1`–`604800`s | Stops at next tool as `interrupted(ran_long)` and queues continuation |
 | Stalled turn (`turn_stall_after_sec`) | `1800` | `60`–`604800`s | Ends turn as `failed(turn_stalled)` if silent |
 | Model request retries (`PROVIDER_MAX_RETRIES`) | `2` | `0`–`10` | Ends turn as `failed(api_error)` (`WORKER_PROVIDER_MAX_RETRIES` → `CLAUDE_CODE_MAX_RETRIES`) |
-| Idle worker (`worker_idle_sec` / `WORKER_IDLE_TIMEOUT_SEC`) | `1800` | `60`–`7200`s | Exits idle worker and releases slot |
+| Idle worker (`worker_idle_sec` / `WORKER_IDLE_TIMEOUT_SEC`) | `120` | `60`–`7200`s | Exits idle worker and releases slot |
 | Session cost (`SESSION_COST_LIMIT_USD`) | `25` | `> 0` to `1000000` USD | `BUDGET_EXCEEDED`, holds new turns and releases slot |
 | Session tokens (`SESSION_TOKEN_LIMIT`) | `0` (tokens not checked) | `0`–`9007199254740991` tokens | `BUDGET_EXCEEDED`, same handling as session cost |
 | Give-way threshold (`queue_owner_share_percent`) | `10` | `1`–`100`% | Owners above share yield slots first at turn end |
@@ -130,7 +129,7 @@ Settings read by the scheduler when creating worker containers. User, HOME/works
 | `JUDGMENT_BUFFER_DISK_MB` | `1024` | Once the buffered bodies add up past this many MiB, the oldest are deleted (same on API & reconciler, min `1`) |
 
 - **Worker image selection (`WORKER_IMAGE`, `WORKER_IMAGE_PREVIOUS`, `WORKER_IMAGES`)**: configure either `WORKER_IMAGE`+`WORKER_IMAGE_RUNTIME` (plus optional `WORKER_IMAGE_PREVIOUS`+`WORKER_IMAGE_PREVIOUS_RUNTIME`) or JSON array `WORKER_IMAGES` (at most `2` non-retracted per engine, strictly descending `released_at`; cannot be combined with single-image vars). Retract vulnerable images via `"retracted": true` rather than deleting them so active workers drain with a deadline and unrecoverable sessions stop with `RESTORE_FAILED` (`runtime_retired`) or `NO_WORKER_IMAGE`. A runtime mismatch rejects claims with `LAUNCH_FAILED` (`worker_image_mismatch`).
-- **Rejected, fixed, and DB settings**: `EXECUTION_DOCKER_NETWORK` and `EXECUTION_DOCKER_NETWORK_ALLOWLIST` abort startup if set. Compose Postgres uses `POSTGRES_USER` (`postgres`), `POSTGRES_PASSWORD` (`dev`), `POSTGRES_DB` (`sessions`), and `POSTGRES_APP_PASSWORD` (`dev-app`) for app role `werft_app` ([Database reference](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)). Worker stop grace (`WORKER_STOP_GRACE_SEC`, `120`s), `WORKER_CLAUDE_CONFIG_DIR` (`$HOME/.claude`), and internal timeouts (heartbeat `2`s, drain `100`s, startup `3600`s) are fixed in code; removed env vars emit `Ignored removed settings` warnings.
+- **Rejected, fixed, and DB settings**: `EXECUTION_DOCKER_NETWORK` and `EXECUTION_DOCKER_NETWORK_ALLOWLIST` abort startup if set. Compose Postgres uses `POSTGRES_USER` (`postgres`), `POSTGRES_PASSWORD` (`dev`), `POSTGRES_DB` (`sessions`), and `POSTGRES_APP_PASSWORD` (`dev-app`) for app role `werft_app` ([Database reference](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)). Worker stop grace (`WORKER_STOP_GRACE_SEC`, `120`s), `WORKER_CLAUDE_CONFIG_DIR` (`$HOME/.claude`), and internal timeouts (heartbeat `2`s, worker lease `30`s, drain `100`s, startup `3600`s) are fixed in code; removed env vars emit `Ignored removed settings` warnings.
 - **Judgment buffer**: above half of `JUDGMENT_BUFFER_DISK_MB`, the API immediately runs channel catch-up; above all of it, the reconciler drops oldest unjudged messages (`octet_length(body)` sum).
 
 ### Egress proxy and installation host protection [#egress-proxy와-설치-주소-보호]
@@ -142,12 +141,10 @@ List variables **replace** defaults completely rather than appending. Keep `EGRE
 | `EGRESS_PROXY_HOST` | `0.0.0.0` | None | Proxy listener bind address |
 | `EGRESS_PROXY_PORT` | `3128` | None | Forward proxy port |
 | `EGRESS_CREDENTIAL_PORT` | `3129` | None | Credential route port |
-| `WORKER_GATEWAY_URL` | Compose `http://api:3200` | Auto-generated | Priority worker control-API URL |
+| `WORKER_GATEWAY_URL` | Compose `http://api:3200` | Auto-generated | Priority worker control-API URL. A destination the proxy opens without asking the API (besides it only `TRACE_INGEST_URL`; the proxy refuses to start without it) |
 | `EGRESS_BODY_ROOM_OBJECT_STORE_MIB` | Derived from memory | `egressProxy.extraEnv` | Object store upload buffer (MiB; warns `< 512`) |
 | `EGRESS_BODY_ROOM_MODEL_MIB` | Derived from memory | `egressProxy.extraEnv` | Model call buffer (MiB; warns `< 32`) |
 | `EGRESS_BODY_ROOM_OTHER_MIB` | Derived from memory | `egressProxy.extraEnv` | Other credential route buffer (MiB; warns `< 32`) |
-| `EGRESS_ALLOWLIST` | Empty list | `config.egress.allowlist` | Forward public `host:port` list (remove after migration) |
-| `EGRESS_PRIVATE_ALLOWLIST` | Compose `api:3200,host.docker.internal:3200` | `config.egress.privateAllowlist` | Forward private destinations (no link-local/reserved) |
 | `EGRESS_CREDENTIAL_ALLOWLIST` | Major providers and registries (required in test-ops) | `config.egress.credentialAllowlist` | Credential public `host:port` list |
 | `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` | Chart empty (local test hosts in Compose) | `config.egress.credentialPrivateAllowlist` | Credential private `host:port` list |
 | `EGRESS_PRIVATE_DENY_HOSTS` | Empty list | `config.egress.privateDenyHosts` | Hosts/IPs always blocked for private connections (no ports) |
@@ -194,6 +191,7 @@ Overdue passes receive SIGTERM followed `10`s later by SIGKILL; reaching the con
 | `EXECUTION_K8S_IMAGE_PULL_SECRETS` | None | Comma-separated imagePullSecrets names |
 | `EXECUTION_K8S_WORKER_NODE_SELECTOR` | None | JSON object nodeSelector |
 | `EXECUTION_K8S_WORKER_TOLERATIONS` | None | JSON array tolerations |
+| `EXECUTION_K8S_WORKER_RUNTIME_CLASS` | None | Worker Pod `runtimeClassName` (values `worker.runtimeClassName`, [stronger isolation](/run-server/self-hosting/kubernetes#6-더-강한-격리gvisor-선택)) |
 | `EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB` | `1024` | Worker ephemeral-storage requests and limits (MiB) |
 | `EXECUTION_WORKSPACE_ENFORCED_BY_STORAGE` | `false` | Strictly `true` or `false`; operator declaration that storage enforces the requested size ([Storage](/run-server/self-hosting/reference/storage)) |
 | `SCHEDULER_NODE_CAPACITY_CHECK` | `false` | When `true`, warns at startup for nodes fitting `< 2` workers ([Capacity](/run-server/self-hosting/capacity#설치-때-노드-크기-경고선택)) |
@@ -314,10 +312,9 @@ Minimal trace export setup:
 OTEL_TRACES_EXPORTER=otlp
 OTEL_EXPORTER_OTLP_ENDPOINT=https://otel-collector.example.com:4318
 TRACE_INGEST_URL=http://api:4319
-EGRESS_PRIVATE_ALLOWLIST=api:3200,host.docker.internal:3200,api:4319
 ```
 
-- **Network path**: workers send spans to API ingest (`TRACE_INGEST_PORT`), never straight to the collector (adding the collector host to allowed addresses fails with `400 trace_collector_host`). The slack container connects directly to the collector; open its port if NetworkPolicy restricts egress to `443`.
+- **Network path**: workers send spans to API ingest (`TRACE_INGEST_PORT`), never straight to the collector (adding the collector host to allowed addresses fails with `400 trace_collector_host`). The egress proxy opens the host and port of `TRACE_INGEST_URL` without asking the API; Compose and the chart (`api.extraEnv`) pass it the same value. The slack container connects directly to the collector; open its port if NetworkPolicy restricts egress to `443`.
 - **Spans and sizing**: `/v1/**` requests emit `{METHOD} {route_template}` root spans, turns emit `werft.turn` (with `werft.turn.queue_wait_ms`), and slack emits `werft.slack_event` and `werft.slack_delivery`. Configure the collector's max trace size above `TRACE_MAX_BYTES_PER_TRACE`.
 
 ## Session title generation [#세션-제목-생성]
@@ -335,7 +332,7 @@ Conversation runtime (`apps/worker/src/conversation/main.ts`) is a single proces
 | Variable | Readers | Default | Description |
 | --- | --- | --- | --- |
 | `CONVERSATION_RUNTIME_TOKEN` | api, conversation runtime | None | `>= 32`-char bearer for `/internal/conversation-runtime/*` only |
-| `CONVERSATION_RUNTIME_TOKEN_PREVIOUS` | api | None | Previous bearer during rotation (remove after rollout) |
+| `CONVERSATION_RUNTIME_TOKEN_PREVIOUS` | api | None | Previous bearer during rotation (remove after rollout). Once the api starts again, a value in neither variable is refused; put it back and start again to accept it |
 | `CONVERSATION_TURN_SOCKET` | api | `/tmp/werft-conversation-turns.sock` | Unix socket path for operator CLI |
 | `CONVERSATION_TOPICS_DIR` | conversation runtime | `/conversation` | tmpfs path for per-topic temp dirs (required) |
 | `CONVERSATION_STATUS_FILE` | conversation runtime | `/tmp/conversation-runtime-status.json` | Healthcheck status file (unhealthy past `200`s) |

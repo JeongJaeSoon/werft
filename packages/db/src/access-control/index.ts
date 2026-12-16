@@ -67,9 +67,12 @@ export {
   behindPrivateChannel,
   channelKindOf,
   createPostgresSessionShareStore,
+  ownerPrivateChannels,
   requestPlace,
+  sessionVisibilityBranches,
   sessionVisibleTo,
   turnPlace,
+  turnPlacesWithoutChannels,
   turnRowPlace,
 } from "./session-shares.ts";
 export { userDisplayName } from "./user-names.ts";

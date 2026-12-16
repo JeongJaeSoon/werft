@@ -1,5 +1,5 @@
-// The conversation runtime's lane of the ingest listener: the runtime's
-// bearer, then one turn's lease in three headers. A request writes that
+// The conversation runtime's lane of the ingest listener: a runtime token,
+// then one turn's lease in three headers, taken under that token. A request writes that
 // turn's one trace, stamped from the turn's row, with no content. It knows
 // nothing of session credentials, and the listener never asks the session
 // lane about a request this one refused.
@@ -10,6 +10,7 @@ import {
   conversationTurnLeaseIdSchema,
 } from "@werft-ai/contracts";
 import { conversationTurnTraceId } from "@werft-ai/observability";
+import type { ConversationRuntimeToken } from "@werft-ai/platform";
 import type {
   ConversationTurnHold,
   ConversationTurnHolders,
@@ -79,9 +80,12 @@ export function conversationTurnIdentity(
 export function conversationTurnLane(deps: {
   readonly turns: ConversationTurnHolders;
   readonly graceMs: number;
-}): (lease: ConversationTurnLease) => Promise<IngestGrant | IngestRefusal> {
-  return async (lease) => {
-    const hold = await deps.turns.holdOf(lease);
+}): (
+  lease: ConversationTurnLease,
+  token: ConversationRuntimeToken,
+) => Promise<IngestGrant | IngestRefusal> {
+  return async (lease, token) => {
+    const hold = await deps.turns.holdOf(lease, token);
     if (hold === "unknown_turn") {
       return { status: 404, code: "NOT_FOUND", message: "No such turn" };
     }

@@ -7,6 +7,7 @@ import {
   TURN_RAN_LONG_REASON,
   TURN_SLOT_YIELDED_REASON,
   TURN_STALLED_REASON,
+  TURN_STORAGE_UNAVAILABLE_REASON,
   TURN_TOOL_CALL_LIMIT_REASON,
   TURN_WORKER_GONE_REASON,
   TURN_WORKER_OWNERSHIP_LOST_REASON,
@@ -46,6 +47,7 @@ const TURN_REASON_CODES: readonly string[] = [
   TURN_WORKER_OWNERSHIP_LOST_REASON,
   TURN_WORKER_GONE_REASON,
   TURN_EMERGENCY_STOPPED_REASON,
+  TURN_STORAGE_UNAVAILABLE_REASON,
   ...BEFORE_INPUT_TURN_REASONS,
   TURN_INPUT_WAIT_PARKED_REASON,
   TURN_SLOT_YIELDED_REASON,
@@ -70,6 +72,7 @@ const TURN_REASON_CODES: readonly string[] = [
   "workspace_quota_interrupt_unanswered",
   "tool_call_limit_interrupt_unanswered",
   "turn_stalled_interrupt_unanswered",
+  "storage_unavailable_interrupt_unanswered",
   // The Claude Agent SDK's.
   "unknown",
   "error_during_execution",

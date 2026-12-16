@@ -145,7 +145,9 @@ export const INSTALLATION_CONFIG = {
   worker_idle_sec: {
     removedEnv: "WORKER_IDLE_TIMEOUT_SEC",
     schema: z.number().int().min(60).max(7200),
-    default: 1800,
+    // A worker started again inside the five-minute prompt cache still reads
+    // nearly all of it, so coming back after two minutes costs about 3 s.
+    default: 120,
   },
   /**
    * Days a session stays idle before its events move into held objects;
@@ -621,6 +623,12 @@ export const installationConfigSchema = installationConfigEntriesSchema
     conversation_turns_at_once: z.number().int().min(1).nullable().optional(),
     /** When the runtime last asked; null when none ever did. */
     conversation_turns_reported_at: timestampSchema.nullable().optional(),
+    /**
+     * The package download hosts, as saved, that some workspace also allows
+     * its agents to reach directly; saved before saving refused that.
+     * Absent from an API older than this field.
+     */
+    packages_redirect_overlaps: z.array(z.string()).optional(),
   })
   .strict();
 
