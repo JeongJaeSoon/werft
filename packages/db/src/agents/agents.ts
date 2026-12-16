@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   type Agent,
+  type AgentId,
   type AgentRelease,
   type AgentStatus,
   type AgentVersion,
@@ -64,7 +65,10 @@ import {
   rethrowCursorCastError,
 } from "../cursors.ts";
 import { DB_NOW } from "../db-clock.ts";
-import { installDefaultsForNewAgent } from "../extensions/index.ts";
+import {
+  dropWorkspaceMcpConnectionsOf,
+  installDefaultsForNewAgent,
+} from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentActivationEvents,
@@ -998,6 +1002,10 @@ export function createPostgresAgentStore(db: Database): AgentStore {
           input.deletedBy,
         );
         await destroyAgentSlackAppSecrets(tx, input.workspaceId, agent.id);
+        await dropWorkspaceMcpConnectionsOf(tx, input.workspaceId, {
+          kind: "agent",
+          agentId: agent.id as AgentId,
+        });
         await dropUnlistenedBuffer(tx, { agentId: agent.id });
         const keys = await tx
           .update(apiKeys)

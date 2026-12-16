@@ -210,10 +210,7 @@ import {
   createMcpEgress,
   type McpEgressRequest,
 } from "./mcp-egress/mcp-egress.ts";
-import {
-  createWorkspaceMcpEgress,
-  type WorkspaceMcpCallCredential,
-} from "./mcp-egress/workspace-mcp-egress.ts";
+import { createWorkspaceMcpEgress } from "./mcp-egress/workspace-mcp-egress.ts";
 import {
   GITHUB_PACKAGE_REGISTRIES,
   PACKAGES_BINDING,
@@ -684,10 +681,9 @@ export function createWorkerGateway(deps: {
   // server's and `github` stay as they are.
   workspaceMcp?: {
     store: WorkspaceMcpEgressStore;
-    credentialFor: (
-      workspaceId: string,
-      serverId: string,
-    ) => Promise<WorkspaceMcpCallCredential | null>;
+    credentialFor: Parameters<
+      typeof createWorkspaceMcpEgress
+    >[0]["credentialFor"];
     /** Where the operator's credential allowlists put a server's URL. */
     operatorListed?: (url: string) => "public" | "private" | null;
     /** A server registered as public, judged again on every exchange. */

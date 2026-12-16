@@ -1,6 +1,6 @@
 {
-  "id": "b8ba16c5-09c0-475d-bc6d-2a8a2f0cd05e",
-  "prevId": "7595392f-2336-4fa7-96a6-116f7a7f2781",
+  "id": "bbff5a64-7060-49ae-bf10-f5edb3ce4652",
+  "prevId": "b8ba16c5-09c0-475d-bc6d-2a8a2f0cd05e",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -10422,7 +10422,7 @@
       "checkConstraints": {
         "workspace_mcp_connections_subject_check": {
           "name": "workspace_mcp_connections_subject_check",
-          "value": "\"workspace_mcp_connections\".\"subject\" = 'workspace'"
+          "value": "\"workspace_mcp_connections\".\"subject\" = 'workspace' OR \"workspace_mcp_connections\".\"subject\" ~ '^(agent|user):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'"
         },
         "workspace_mcp_connections_state_check": {
           "name": "workspace_mcp_connections_state_check",

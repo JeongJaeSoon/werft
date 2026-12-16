@@ -3095,6 +3095,13 @@
       "when": 1797395066886,
       "tag": "0536_agent_emergency_stop",
       "breakpoints": true
+    },
+    {
+      "idx": 537,
+      "version": "7",
+      "when": 1797409207077,
+      "tag": "0537_mcp_connection_subjects",
+      "breakpoints": true
     }
   ]
 }

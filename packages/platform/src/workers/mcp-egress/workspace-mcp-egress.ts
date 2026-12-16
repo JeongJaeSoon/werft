@@ -3,7 +3,9 @@ import type { EgressUpstream } from "../../catalog/index.ts";
 import {
   decideMcpCall,
   MCP_TOOL_METHODS,
+  WORKSPACE_MCP_WORKSPACE,
   WorkspaceMcpRemoteError,
+  type WorkspaceMcpSubject,
 } from "../../extensions/index.ts";
 import type { SessionPlaceObserver } from "../../sessions/ports/session-place-observer.ts";
 import type {
@@ -67,6 +69,7 @@ export function createWorkspaceMcpEgress(deps: {
   credentialFor: (
     workspaceId: string,
     serverId: string,
+    subject: WorkspaceMcpSubject,
   ) => Promise<WorkspaceMcpCallCredential | null>;
   /**
    * Where the operator's credential allowlists put a server URL's host:port:
@@ -298,7 +301,11 @@ export function createWorkspaceMcpEgress(deps: {
     }
     let credential: WorkspaceMcpCallCredential | null;
     try {
-      credential = await deps.credentialFor(state.workspaceId, state.serverId);
+      credential = await deps.credentialFor(
+        state.workspaceId,
+        state.serverId,
+        WORKSPACE_MCP_WORKSPACE,
+      );
     } catch (error) {
       // A refresh held for where its token endpoint would go: nothing was
       // sent, and the call is refused, or held, for the same reason.
