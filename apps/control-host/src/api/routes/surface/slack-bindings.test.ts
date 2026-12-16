@@ -116,6 +116,60 @@ describe("PUT /v1/agents/{id}/slack-bindings", () => {
     });
   });
 
+  test("the agent account switch reaches the service as sent, off for the DM too, and the reply names it", async () => {
+    const asked: unknown[] = [];
+    const api = app({
+      putSlackBinding: async (_caller, _agentId, request) => {
+        asked.push(request.agent_account);
+        return {
+          slack_binding: {
+            ...VIEW,
+            agent_account: request.agent_account ?? false,
+          },
+          receipt_id: RECEIPT,
+          dropped_buffered: 0,
+        };
+      },
+    });
+    const on = await put(api, { ...BODY, agent_account: true });
+    expect(on.status).toBe(200);
+    expect(
+      putSlackBindingResponseSchema.parse(await on.json()).slack_binding
+        .agent_account,
+    ).toBe(true);
+    const dmOff = await put(api, {
+      channel_id: null,
+      channel_kind: "dm",
+      mode: "on",
+      agent_account: false,
+    });
+    expect(dmOff.status).toBe(200);
+    expect(asked).toEqual([true, false]);
+  });
+
+  test("turning the agent account on in a shared channel answers 400 with its reason code", async () => {
+    for (const reason_code of [
+      "agent_account_external_shared",
+      "sharing_unknown",
+    ]) {
+      const response = await put(
+        app({
+          putSlackBinding: async () => {
+            throw new SessionServiceError("BAD_REQUEST", "공유", undefined, {
+              reason_code,
+            });
+          },
+        }),
+        { ...BODY, agent_account: true },
+      );
+      expect(response.status).toBe(400);
+      expect(await errorOf(response)).toMatchObject({
+        code: "BAD_REQUEST",
+        details: { reason_code },
+      });
+    }
+  });
+
   test("a malformed body, agent id or oversized body never reaches the service", async () => {
     const untouched = app({});
     for (const body of [
@@ -129,6 +183,8 @@ describe("PUT /v1/agents/{id}/slack-bindings", () => {
         ceiling: { actions: ["session.recover"], disclosure: "full" },
       },
       { ...BODY, name: "#ops" },
+      { channel_id: null, channel_kind: "dm", mode: "on", agent_account: true },
+      { ...BODY, agent_account: "on" },
     ]) {
       expect((await put(untouched, body)).status).toBe(400);
     }

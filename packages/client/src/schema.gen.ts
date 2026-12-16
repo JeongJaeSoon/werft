@@ -8022,6 +8022,7 @@ export interface components {
             listen?: "free" | "mention" | "off";
             m1_judgments_per_hour?: number;
             report_mode?: ("notify_only" | "progress" | "per_step") | null;
+            agent_account?: boolean;
             /** @default false */
             home: boolean;
             ceiling?: {
@@ -17442,6 +17443,7 @@ export interface components {
                 home: boolean;
                 /** @enum {string} */
                 memory_write_policy: "deny" | "allow_explicit";
+                agent_account?: boolean;
                 /** @enum {string} */
                 status: "ready" | "pending_approval" | "left" | "gone" | "partial" | "failed" | "revoked";
                 approved_at?: string | null;
@@ -18290,6 +18292,7 @@ export interface components {
                 home: boolean;
                 /** @enum {string} */
                 memory_write_policy: "deny" | "allow_explicit";
+                agent_account?: boolean;
                 /** @enum {string} */
                 status: "ready" | "pending_approval" | "left" | "gone" | "partial" | "failed" | "revoked";
                 approved_at?: string | null;
@@ -18346,6 +18349,7 @@ export interface components {
                 home: boolean;
                 /** @enum {string} */
                 memory_write_policy: "deny" | "allow_explicit";
+                agent_account?: boolean;
                 /** @enum {string} */
                 status: "ready" | "pending_approval" | "left" | "gone" | "partial" | "failed" | "revoked";
                 approved_at?: string | null;
@@ -18400,6 +18404,7 @@ export interface components {
                 home: boolean;
                 /** @enum {string} */
                 memory_write_policy: "deny" | "allow_explicit";
+                agent_account?: boolean;
                 /** @enum {string} */
                 status: "ready" | "pending_approval" | "left" | "gone" | "partial" | "failed" | "revoked";
                 approved_at?: string | null;

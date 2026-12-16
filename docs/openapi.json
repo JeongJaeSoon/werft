@@ -4861,6 +4861,9 @@
               }
             ]
           },
+          "agent_account": {
+            "type": "boolean"
+          },
           "home": {
             "default": false,
             "type": "boolean"
@@ -51283,6 +51286,9 @@
                     "allow_explicit"
                   ]
                 },
+                "agent_account": {
+                  "type": "boolean"
+                },
                 "status": {
                   "type": "string",
                   "enum": [
@@ -56163,6 +56169,9 @@
                   "allow_explicit"
                 ]
               },
+              "agent_account": {
+                "type": "boolean"
+              },
               "status": {
                 "type": "string",
                 "enum": [
@@ -56480,6 +56489,9 @@
                   "deny",
                   "allow_explicit"
                 ]
+              },
+              "agent_account": {
+                "type": "boolean"
               },
               "status": {
                 "type": "string",
@@ -56800,6 +56812,9 @@
                   "deny",
                   "allow_explicit"
                 ]
+              },
+              "agent_account": {
+                "type": "boolean"
               },
               "status": {
                 "type": "string",
