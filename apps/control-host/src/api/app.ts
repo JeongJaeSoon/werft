@@ -20,6 +20,7 @@ import {
   type ConnectionFailureKind,
   connectionFailureKind,
   RequestDeadlineExceededError,
+  runWithRequestSignal,
 } from "@werft-ai/db/pool";
 import {
   createLogger,
@@ -219,7 +220,8 @@ export class ApiHttpError extends AppError {
   }
 }
 
-// A lost connection (isConnectionFailure), insufficient resources (53xxx:
+// A lost connection or a pool line that stopped moving (isConnectionFailure;
+// a line that moves is waited out, never answered), insufficient resources (53xxx:
 // too many connections, disk full), operator intervention (57xxx: admin
 // shutdown, and 57014 for a statement_timeout cancel), a transaction rolled
 // back for losing to a concurrent one (40001 serialization, 40P01 deadlock,
@@ -493,7 +495,10 @@ export const ingestThenStopClock = ingestThenStopClockWithin(
   REQUEST_BODY_MAX_BYTES,
 );
 
-/** Request id, trace span and completion log, on every listener's app. */
+/**
+ * Request id, trace span, completion log and the client's hang-up signal
+ * for the pool's line, on every listener's app.
+ */
 function useRequestLog(
   app: ApiRouter,
   logger: StructuredLogger,
@@ -508,7 +513,7 @@ function useRequestLog(
     await logger.withContext({ request_id: requestId }, () =>
       tracing.traceApiRequest(context, requestId, async () => {
         try {
-          await next();
+          await runWithRequestSignal(context.req.raw.signal, next);
         } finally {
           const status = context.res.status;
           // Worker routes are too frequent to log every call; their 5xx are
@@ -547,7 +552,8 @@ export function storageFailureFields(
 ): Record<string, string | number | null> | null {
   const failure = storageFailure(error);
   if (failure === null) return null;
-  return { ...failure, ...pressure?.() };
+  // Where the request stood in the pool's line; the line has no ranks yet.
+  return { ...failure, line_rank: null, ...pressure?.() };
 }
 
 function useErrorHandlers(
