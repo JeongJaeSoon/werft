@@ -2080,6 +2080,31 @@ describe("WorkerHost asked to stop its background work for a person waiting for 
     ]);
   });
 
+  test("two stop_background handovers on one attempt, both with a capture that fails, announce the stop once", async () => {
+    const work = running();
+    const { gateway, host, log } = harness(twoTurns, {
+      ...unhurried,
+      engines: work.engines,
+      failures: [REFUSED, REFUSED],
+    });
+    gateway.enqueue("start a build and leave it");
+    const loop = host.runLoop();
+    await eventually(() => gateway.finalized.length === 1);
+    gateway.askBackgroundStop();
+    await untilLogged(log, "worker.idle.stop_blocked");
+    await Bun.sleep(50);
+    // The work comes back to life before the second ask.
+    work.alive = [4244];
+    gateway.askBackgroundStop();
+    await eventually(() => work.signals.length === 2);
+    await Bun.sleep(100);
+    gateway.requestDrain();
+    await loop;
+
+    expect(work.signals).toEqual(["SIGTERM", "SIGTERM"]);
+    expect(stoppedNotices(gateway)).toHaveLength(1);
+  });
+
   test("a worker set to wait the work out stops nothing and stays", async () => {
     const work = running();
     const { gateway, host, log } = harness(oneTurn, {
