@@ -2595,13 +2595,25 @@ describe("a press on the MCP account question, as Slack sends it", () => {
     expect(called("ephemeral")).toEqual([]);
   });
 
-  test("another person's press of the same value is refused and told to them alone", async () => {
+  test("a teammate's press of the same value is refused and told to them alone", async () => {
+    const teammate: SlackInteractionDeps["links"] = {
+      async resolveLinkedSubject(ref) {
+        const subject = await deps().links.resolveLinkedSubject({
+          ...ref,
+          externalUserId: LINKED,
+        });
+        return subject.status === "linked" && ref.externalUserId === STRANGER
+          ? { ...subject, userId: OTHER_USER }
+          : subject;
+      },
+    };
     const outcome = await sendAlone(
       alone(
         SLACK_INTERACTION_ACTIONS.mcpAskAgent,
         { a: askId, c: "agent" },
         STRANGER,
       ),
+      { mcpAsks: asks, links: teammate },
     );
     expect((outcome as { result: string }).result).toBe(
       "mcp_ask:not_requester",
