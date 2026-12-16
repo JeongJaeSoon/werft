@@ -130,7 +130,7 @@ chart는 경보 규칙을 싣지 않는다. Prometheus 규칙 예시는 [지표 
 
 - 세션 id, turn id, 사용자 id, API key id, 에이전트 id, attempt id는 라벨로 쓰지 않는다. 에이전트별 비용은 `GET /v1/usage/*`로 본다.
 - `state`·`status`·`admission`·`outcome`·`priced_by`·`kind`·`phase`·`le`·`grade`는 정해진 값만 나온다.
-- `agent`는 에이전트의 slug다. 에이전트 id는 쓰지 않는다. slug는 한 워크스페이스 안에서만 유일하므로, 워크스페이스가 여럿인 설치에서는 다른 워크스페이스의 같은 slug가 한 series로 합쳐진다. 지운 에이전트의 slug를 새 에이전트가 쓰면 같은 series로 이어진다. `_none`과 `_unknown`은 slug가 될 수 없는 값이다(slug는 영소문자나 숫자로 시작한다). 이름 수에 상한은 없다. 값 수는 같은 때 줄에 호출이 선 에이전트 수로 묶인다.
+- `agent`는 에이전트의 slug다. 에이전트 id는 쓰지 않는다. slug는 한 워크스페이스 안에서만 유일하므로, 워크스페이스가 여럿인 설치에서는 다른 워크스페이스의 같은 slug가 한 series로 합쳐진다. 지운 에이전트의 slug를 새 에이전트가 쓰면 같은 series로 이어진다. `_none`과 `_unknown`은 slug가 될 수 없는 값이다(slug는 영소문자나 숫자로 시작한다). 값 수는 같은 때 줄에 호출이 선 에이전트 수만큼이다.
 - `code`는 `200`·`400`·`401`·`408`·`413`·`429`·`500`·`503`·`other`만 나온다. 그 밖의 status는 `other`로 센다.
 - `image`는 설치 설정의 worker 이미지 참조다. 값 수는 아직 세션이 남아 있는 이미지 수로 묶인다.
 - `connection`은 설치 설정의 provider 연결 이름이다. 값 수는 설정한 연결 수로 묶인다.
