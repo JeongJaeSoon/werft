@@ -259,8 +259,14 @@ export async function checkWorkerNamespace(
     },
   );
   await scene(
-    "an upgrade with no scheduler deployed before",
+    "a first install that failed, run again",
     [defaultAccount],
+    upgrade,
+    { current: SEPARATE, roles: [SEPARATE] },
+  );
+  await scene(
+    "no scheduler deployed, a workspace left in the release namespace",
+    [defaultAccount, ownWorkspace(RELEASE)],
     upgrade,
     { current: RELEASE, namespaces: [], roles: [RELEASE] },
   );

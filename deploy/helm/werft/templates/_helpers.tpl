@@ -86,10 +86,12 @@ Where worker Pods, their start-value Secrets and workspace PVCs go, as JSON:
 {"current": <namespace>, "previous": <namespace or "">}. The scheduler as
 deployed carries the answer (EXECUTION_K8S_NAMESPACE), so an upgrade keeps
 it; one deployed without it ran its workers in the release namespace.
-Without it, only a real install (lookup answers, and nothing is deployed)
-gets a namespace of its own: under `helm template`, a client dry run or a
-GitOps tool that renders so, lookup reads nothing, and an existing install
-there must not move by itself. "previous" is the namespace the deployed
+With no scheduler deployed, a new install (lookup answers, and the release
+namespace holds no worker or workspace of this installation; a first install
+that failed and is run again counts) gets a namespace of its own. Under
+`helm template`, a client dry run or a GitOps tool that renders so, lookup
+reads nothing, and an existing install there must not move by itself.
+"previous" is the namespace the deployed
 scheduler used, kept while it still holds this installation's workers or
 workspaces, so the sessions running there end there.
 */}}
@@ -111,12 +113,13 @@ workspaces, so the sessions running there end there.
 {{- end }}
 {{- $current := .Values.worker.namespace.name | default "" }}
 {{- if not $current }}
+{{- $current = $release }}
 {{- if $deployed }}
 {{- $current = $deployed }}
-{{- else if and .Release.IsInstall (lookup "v1" "ServiceAccount" $release "default") }}
+{{- else if lookup "v1" "ServiceAccount" $release "default" }}
+{{- if not (include "ap.holdsWorkers" (dict "root" . "namespace" $release)) }}
 {{- $current = printf "%s-workers" $release | trunc 63 | trimSuffix "-" }}
-{{- else }}
-{{- $current = $release }}
+{{- end }}
 {{- end }}
 {{- end }}
 {{- if not (regexMatch "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$" $current) }}
