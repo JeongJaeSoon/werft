@@ -85,6 +85,7 @@ import {
   GATEWAY_RETRY_MS,
   INTERRUPT_GRACE_MS,
   inputUuid,
+  limitTerminal,
   MEMORY_HARVEST_BUDGET_MS,
   PARK_NOT_NOW_MAX,
   RELEASE_RESERVE_MS,
@@ -2862,7 +2863,7 @@ export class WorkerHost {
       // after the terminal, with engine_stopped ahead of it if it applies.
       this.closeTurn(turn);
       return this.onceAnswered(turn, (acknowledged) => ({
-        ...this.limitTerminal(turn, terminalOf(ended, acknowledged)),
+        ...limitTerminal(turn, terminalOf(ended, acknowledged), this.ownerLost),
         ...cost,
       })).then((settlement) => this.cutTurn(turn, settlement));
     }
@@ -2886,9 +2887,10 @@ export class WorkerHost {
               status: "failed",
               reason: "turn_timeout",
             }
-          : this.limitTerminal(
+          : limitTerminal(
               turn,
               terminalOf(ended, turn.interruptReceipt === "acknowledged"),
+              this.ownerLost,
             )
         : {
             status: "outcome_unknown",
@@ -2924,7 +2926,7 @@ export class WorkerHost {
       }
     }
     if (this.turn !== turn || turn.closed) return;
-    const own = this.limitTerminal(turn, terminalOf(ended, false));
+    const own = limitTerminal(turn, terminalOf(ended, false), this.ownerLost);
     // Only a person's interrupt of this turn: a park or a limit taken while
     // the ask was out keeps the terminal the engine gave.
     const stopped =
@@ -2938,22 +2940,6 @@ export class WorkerHost {
         : own),
       ...cost,
     });
-  }
-
-  private limitTerminal(turn: Turn, terminal: Settlement): Settlement {
-    if (
-      turn.limit === undefined ||
-      turn.interrupting ||
-      turn.timedOut ||
-      this.ownerLost ||
-      terminal.status === "outcome_unknown"
-    )
-      return terminal;
-    return {
-      ...terminal,
-      status: "failed",
-      reason: turn.limit,
-    };
   }
 
   /**

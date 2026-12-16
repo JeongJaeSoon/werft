@@ -573,6 +573,23 @@ export function unsavedTerminal(
   };
 }
 
+/** A turn cut at a limit settles with the limit's reason, unless something else ended it. */
+export function limitTerminal(
+  turn: Turn,
+  terminal: Settlement,
+  ownerLost: boolean,
+): Settlement {
+  if (
+    turn.limit === undefined ||
+    turn.interrupting ||
+    turn.timedOut ||
+    ownerLost ||
+    terminal.status === "outcome_unknown"
+  )
+    return terminal;
+  return { ...terminal, status: "failed", reason: turn.limit };
+}
+
 /** Nothing is ending the turn yet, so a limit the worker keeps may cut it. */
 export function cuttable(turn: Turn): boolean {
   return (
