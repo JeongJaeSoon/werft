@@ -55,6 +55,8 @@ export type TurnEventMessageKey =
   | "session.event.noCapacityPaused"
   | "session.event.workerOwnershipLost"
   | "session.event.workerGone"
+  | "session.event.cutTurnRetrying"
+  | "session.event.cutTurnGaveUp"
   | "session.event.modelMigrated"
   | "session.event.agentReleaseChanged"
   | "session.event.workerImageReplaced"
@@ -577,13 +579,19 @@ function present(
       if (data.code === "WORKER_OWNERSHIP_LOST") {
         // One code for both ends: the turn's reason says which. A status
         // from before the field names none, and reads as the lost lease.
+        // Whether the input runs again by itself, or ran its last time,
+        // says more than either.
         return {
           label: message("session.event.kind.status"),
           summary: [
             message(
-              data.terminal_reason === TURN_WORKER_GONE_REASON
-                ? "session.event.workerGone"
-                : "session.event.workerOwnershipLost",
+              data.retry === "again"
+                ? "session.event.cutTurnRetrying"
+                : data.retry === "gave_up"
+                  ? "session.event.cutTurnGaveUp"
+                  : data.terminal_reason === TURN_WORKER_GONE_REASON
+                    ? "session.event.workerGone"
+                    : "session.event.workerOwnershipLost",
             ),
           ],
           error: true,

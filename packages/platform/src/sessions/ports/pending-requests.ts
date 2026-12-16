@@ -22,7 +22,7 @@ import type {
   FenceRejection,
   WorkerFence,
 } from "../../workers/ports/worker-unit-of-work.ts";
-import type { ApprovalPlace } from "./session-share-store.ts";
+import type { ApprovalPlace, RequestPlace } from "./session-share-store.ts";
 
 export type AnswerRequestInput = {
   principal: Principal;
@@ -143,17 +143,32 @@ export interface PendingRequestStore {
   ): Promise<PendingRequest[] | null>;
   /**
    * The owner's open requests across their sessions, oldest first, at most
-   * `limit`; whether the caller may see or answer each is not read here.
+   * `limit`, of `requestIds` alone when given; whether the caller may see or
+   * answer each is not read here.
    */
   listOpenAcross(
     ownerId: string,
     limit: number,
+    requestIds?: readonly string[],
   ): Promise<
     {
       sessionId: string;
       sessionTitle: string | null;
       agentName: string | null;
       request: PendingRequest;
+    }[]
+  >;
+  /**
+   * Every open request of the owner's sessions that `listOpenAcross` would
+   * list, in its order, with where it was asked: read from the open
+   * requests, so its cost follows how many are open, not how many sessions
+   * there are.
+   */
+  openPlacesAcross?(ownerId: string): Promise<
+    {
+      sessionId: string;
+      requestId: string;
+      place: RequestPlace;
     }[]
   >;
   answerAtomic(input: AnswerRequestInput): Promise<AnswerRequestResult>;

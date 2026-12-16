@@ -645,7 +645,7 @@ export const sessionSummarySchema = z.object({
   }),
   last_turn_cut_off: z.boolean().default(false).meta({
     description:
-      "True when the session's last turn was cut off partway: its worker lost the session (`terminal_reason: worker_ownership_lost`) or went away with no stop asked of it (`worker_gone`), or an admin emergency-stopped the agent in its Slack channel (`emergency_stopped`). No turn follows it yet. The session goes on from its last checkpoint with its next input or `POST /v1/sessions/{id}/turns/{turn_id}/continue`. The console shows an `idle` session with this set as cut off. False otherwise, and from a server older than the field.",
+      "True when the session's last turn was cut off partway: its worker lost the session (`terminal_reason: worker_ownership_lost`) or went away with no stop asked of it (`worker_gone`), or an admin emergency-stopped the agent in its Slack channel (`emergency_stopped`). No turn follows it yet, the platform's own run of it again included. The session goes on from its last checkpoint with its next input or `POST /v1/sessions/{id}/turns/{turn_id}/continue`. The console shows an `idle` session with this set as cut off. False otherwise, and from a server older than the field.",
   }),
   parent_conversation_id: conversationIdSchema.nullable().optional().meta({
     description:
@@ -937,13 +937,14 @@ export const countSessionsResponseSchema = z.object({
     description: `What the counted sessions created since 00:00 UTC ${FLEET_COST_DAYS} days ago cost. Absent from a server older than the field.`,
   }),
   awaiting_me: sessionCountSchema.optional().meta({
-    description: `The open question and permission requests of the counted sessions the caller may answer, judged over the oldest ${ANSWERABLE_PENDING_REQUESTS_MAX}. Absent from a server older than the field.`,
+    description:
+      "The open question and permission requests of the counted sessions the caller may answer. Absent from a server older than the field.",
   }),
   awaiting_me_more: z
     .boolean()
     .optional()
     .meta({
-      description: `True when more than ${ANSWERABLE_PENDING_REQUESTS_MAX} were open, so \`awaiting_me\` counts only the oldest.`,
+      description: `True when more than ${ANSWERABLE_PENDING_REQUESTS_MAX} were open and judged one at a time, so \`awaiting_me\` counts only the oldest.`,
     }),
   private_channels_pending: privateChannelsPendingSchema,
 });

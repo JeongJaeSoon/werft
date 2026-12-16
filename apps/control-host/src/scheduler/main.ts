@@ -53,6 +53,7 @@ export async function main(
       const { backend, preflight } = await schedulerBackendFor(
         config.execution,
         environment,
+        logger,
       );
       const installationConfig = installationConfigOf(db, logger);
       const workspaceGcMinAgeSec = () =>

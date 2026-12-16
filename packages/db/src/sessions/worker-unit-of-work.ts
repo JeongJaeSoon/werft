@@ -195,6 +195,7 @@ import {
   type InputSources,
   recordCutOff,
 } from "./cut-off-input.ts";
+import type { CutTurnRequesterParticipation } from "./cut-turn-retry.ts";
 import { drainBlocker, drainOf, openDrainReceipt } from "./drain.ts";
 import { egressReportCredentials } from "./egress-forward.ts";
 import {
@@ -211,11 +212,13 @@ import {
   judgeExitSettlement,
   lockLaunchForExit,
   lockSessionForExit,
+  logCutTurnsPassedOver,
   markUnresolvedReceipts,
   markUnresolvedTurns,
   observeExecutionTerminated,
   raiseExitContextGap,
   recordExitStatus,
+  refuseExitWithoutSources,
   releaseLaunchSlot,
   revokeCredentials,
   settleCloseReceipts,
@@ -269,7 +272,6 @@ import {
 } from "./session-events.ts";
 import { sessionRepositoryOf } from "./session-repository.ts";
 import { launchAsks, launchAskUnread, seatHandoverPolls } from "./slot-room.ts";
-import { refuseWithoutSources } from "./source-participation.ts";
 import { RAN_TURN_STATUSES } from "./status-sets.ts";
 import { pauseForTokensIfDue } from "./token-pause.ts";
 import { insertToolCallAudits } from "./tool-call-audit.ts";
@@ -2111,10 +2113,11 @@ function authorizeEgressLocked(
   });
 }
 
-/** The surface's part a worker's side of a session reads sources through. */
+/** The surface's and the routines' parts a worker's side of a session reads through. */
 export type WorkerSources = InputSources &
   ContinuationSources &
-  Pick<SessionPlaceParticipation, "place">;
+  Pick<SessionPlaceParticipation, "place"> &
+  CutTurnRequesterParticipation;
 
 /**
  * The worker's side of a session, with the surface's part in sources: what
@@ -3883,18 +3886,11 @@ export function confirmExecutionGone(
   sources: WorkerSources,
   options: { logger?: StructuredLogger } = {},
 ): (input: ConfirmExecutionGoneInput) => Promise<ConfirmExecutionGoneResult> {
-  refuseWithoutSources(sources, [
-    "lockedDeletedSource",
-    "inputReadable",
-    "continuedSources",
-  ]);
-  // Without it a turn's memory access could not be judged on its place.
-  if (typeof sources.place !== "function") {
-    throw new Error("the session runtime needs its surface's part in sources");
-  }
+  refuseExitWithoutSources(sources);
   return (input) => {
     const { executionId, now } = input;
     const controlResults: ControlResultEvent[] = [];
+    let passedOver: Parameters<typeof logCutTurnsPassedOver>[1];
     const transaction = db.transaction(async (tx) => {
       // Every path takes its locks in the same order — launch, session,
       // attempt, execution — so a heartbeat and an exit observation that
@@ -3935,10 +3931,12 @@ export function confirmExecutionGone(
         session,
         now,
         ownership,
+        requesters: sources,
         controlResults,
         settlePushIntents: (turnRowId) =>
           settleTurnPushIntents(tx, { turnRowId, completedRevision: null }),
       });
+      passedOver = { sessionId: session.id, turns: lost.passedOver };
       const unresolved = await markUnresolvedTurns(tx, {
         sessionId: session.id,
         now,
@@ -3988,6 +3986,7 @@ export function confirmExecutionGone(
       for (const controlResult of controlResults) {
         logControlResult(options.logger, controlResult);
       }
+      logCutTurnsPassedOver(options.logger, passedOver);
       return result;
     });
   };
