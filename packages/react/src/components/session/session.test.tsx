@@ -702,6 +702,19 @@ describe("SessionOverviewRow", () => {
     );
   });
 
+  test("상태 뒤 짧은 글은 좁은 화면의 행에도 남는다", () => {
+    const { getByText, getAllByRole } = overviewRow(
+      { ...SESSION, status: "stopped" },
+      { statusNote: "관리자 종료" },
+    );
+    expect(getByText("관리자 종료").className).not.toContain("hidden");
+    expect(
+      getAllByRole("row")[1]?.querySelectorAll(
+        "[class*='[@container(width<600px)]:hidden']",
+      ).length,
+    ).toBe(0);
+  });
+
   test("시작 시각은 연도 없는 절대 시각이고 툴팁에 상대 시각을 둔다", () => {
     const { getAllByRole } = overviewRow({
       ...SESSION,

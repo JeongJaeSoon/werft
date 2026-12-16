@@ -13,9 +13,8 @@
 # keeps the security settings out of this file. Paths are relative to this
 # directory.
 services:
-  # Workers reach this only through the egress proxy's object store route
-  # (EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST below), which
-  # the API signs for one session's prefix.
+  # Workers reach this only through the egress proxy's object store route,
+  # which the API signs for one session's prefix.
   # Keep the service name and port stable for local clients and proxy routes.
   localstack:
     image: chrislusf/seaweedfs:4.48@sha256:4e61d15fd35994cb1e43e1e553dff106794841fd9a99ade2fc8c8bfce4d7872d
@@ -54,7 +53,7 @@ services:
   # The Messages API the fake-model settings point at, so a stack runs
   # sessions without an Anthropic account. Off by default:
   # infra/compose.fake-model.yml turns it on with them. Workers reach it through the proxy's
-  # provider route (EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST).
+  # provider route.
   fake-messages:
     profiles: [fake-model]
     image: oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18
@@ -137,8 +136,6 @@ services:
     build:
       context: ..
       dockerfile: apps/egress-proxy/Dockerfile
-    environment:
-      EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST: ${EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST:-fake-git:3000,fake-messages:4010,fake-mcp:4020,localstack:4566}
 
   # A developer's overrides, for the API alone.
   api:

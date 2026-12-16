@@ -6,6 +6,10 @@ import { providerUpstreamOf } from "@werft-ai/platform";
 import { runtimeProviderOf } from "@werft-ai/platform/testing/catalog";
 import { egressProxyConfigFromEnv } from "../../apps/egress-proxy/src/config.ts";
 import {
+  proxyReads,
+  publicMarked,
+} from "../../packages/platform/src/workers/private-upstream.ts";
+import {
   FAKE_MODEL,
   LOCAL_LAYERS,
   layeredServices,
@@ -99,12 +103,32 @@ describe("real-model compose layers", () => {
   test("the proxy allows the connection's endpoint and the limits cap one run", async () => {
     const base = layeredServices<Service>(LOCAL_LAYERS);
     const overlay = (await compose(OVERLAY)).services;
-    const endpoint = new URL("https://api.anthropic.com");
     const proxy = egressProxyConfigFromEnv(defaults(base["egress-proxy"]));
-    // The provider route's upstream, never the forward proxy's.
-    const destination = { host: endpoint.hostname, port: 443 };
-    expect(proxy.credential?.allow).toContainEqual(destination);
-    expect(proxy.allowPrivate).not.toContainEqual(destination);
+    // The proxy holds no list of upstreams: the credential route is its
+    // authorizer alone, and each grant says which upstream it opens.
+    expect(proxy.credential).not.toBeNull();
+    expect(Object.keys(proxy.credential ?? {}).sort()).toEqual([
+      "authorizerToken",
+      "authorizerUrl",
+      "port",
+    ]);
+    // The connection's endpoint opens by the mark its grant carries, from the
+    // provider route's upstream, never the forward proxy's.
+    const catalog = await fixtureCatalog("real-model", {
+      "connection:anthropic": "grant-mark-probe",
+    });
+    const connection = catalog.connections.anthropic;
+    if (connection === undefined) throw new Error("no connection");
+    const granted = publicMarked(
+      providerUpstreamOf(connection.provider),
+      proxyReads({ registeredUpstreamRoutes: true }),
+    );
+    expect(granted.allow).toBe("public_https");
+    expect(new URL(granted.url).origin).toBe("https://api.anthropic.com");
+    expect(proxy.allowPrivate).not.toContainEqual({
+      host: "api.anthropic.com",
+      port: 443,
+    });
     expect(overlay["egress-proxy"]).toBeUndefined();
     for (const name of ["api", "scheduler"]) {
       const env = defaults(base[name], overlay[name]);

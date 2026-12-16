@@ -466,6 +466,8 @@ async function forwarding(capabilities?: WorkerCapabilities) {
       port: 4318,
       client: peer(client),
     });
+  // The same asked by a request without a token, known by its peer alone.
+  const listedAt = (client: string) => service.markAt({ client: peer(client) });
   const credentials = () =>
     db
       .select({
@@ -499,42 +501,51 @@ async function forwarding(capabilities?: WorkerCapabilities) {
     answer,
     start,
     listed,
+    listedAt,
     credentials,
     revocations,
     refusals,
   };
 }
 
-describe("a destination on the proxy's own lists asked about with a token", () => {
-  /** A forwarding attempt running turn 1, the marks it holds, and its trace. */
-  async function runningTurn() {
-    const asked = await forwarding();
-    const next = await gateway.nextInput(
-      asked.worker.principal,
-      asked.worker.scope,
-    );
-    if (!next.input) throw new Error("no input delivered");
-    const sessionId = asked.worker.sessionId;
-    const marks = async () =>
-      (
-        await db
-          .select({
-            attempt: sql<string | null>`${attempts.forwardAllowedAt}::text`,
-            turn: sql<string | null>`${turns.forwardAllowedAt}::text`,
-          })
-          .from(turns)
-          .innerJoin(attempts, eq(attempts.id, turns.attemptId))
-          .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 1)))
-      )[0];
-    const trace = () =>
-      cutTurnTrace(db, {
-        ownerId: OWNER.ownerId,
-        sessionId,
-        turnSequence: 1,
-      });
-    return { ...asked, marks, trace };
+/**
+ * A forwarding attempt running turn 1, the marks it holds, and its trace;
+ * with `bindAt`, its token bound there by its worker before the turn.
+ */
+async function runningTurn(bindAt?: string) {
+  const asked = await forwarding(
+    bindAt === undefined ? undefined : { egress_start_bind: true },
+  );
+  if (bindAt !== undefined) {
+    expect(await asked.start(bindAt)).toEqual({ bound: true });
   }
+  const next = await gateway.nextInput(
+    asked.worker.principal,
+    asked.worker.scope,
+  );
+  if (!next.input) throw new Error("no input delivered");
+  const sessionId = asked.worker.sessionId;
+  const marks = async () =>
+    (
+      await db
+        .select({
+          attempt: sql<string | null>`${attempts.forwardAllowedAt}::text`,
+          turn: sql<string | null>`${turns.forwardAllowedAt}::text`,
+        })
+        .from(turns)
+        .innerJoin(attempts, eq(attempts.id, turns.attemptId))
+        .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 1)))
+    )[0];
+  const trace = () =>
+    cutTurnTrace(db, {
+      ownerId: OWNER.ownerId,
+      sessionId,
+      turnSequence: 1,
+    });
+  return { ...asked, marks, trace };
+}
 
+describe("a destination on the proxy's own lists asked about with a token", () => {
   test("the trace ingest is seen as the token's attempt's and marks neither it nor its turn, which a cut leaves to be run again", async () => {
     const running = await runningTurn();
     expect(await running.listed(WORKER)).toBe("token");
@@ -1140,6 +1151,17 @@ describe("the attempts bound to the address a request without a token came from"
     expect(await markedOf(next.attemptId)).toBeNull();
     expect(await markedOf(alone.attemptId)).toBeNull();
     expect(await markedOf(dead.attemptId)).toBeNull();
+  });
+
+  test("a request without a token asked about at a running turn's address marks neither the attempt nor its turn, which a cut leaves to be run again", async () => {
+    const running = await runningTurn("10.0.3.6");
+    expect(await running.listedAt("10.0.3.6")).toBe("address");
+    expect(await running.listedAt("10.0.3.6")).toBe("address");
+    expect(await running.marks()).toEqual({ attempt: null, turn: null });
+    expect(await running.trace()).toBeNull();
+    // A call out to an address the workspace allows still marks both.
+    expect(await running.answer("10.0.3.6")).toBe("allow");
+    expect(await running.trace()).toBe("turn_marked");
   });
 
   test("a row of another purpose with the same binding text is not found", async () => {

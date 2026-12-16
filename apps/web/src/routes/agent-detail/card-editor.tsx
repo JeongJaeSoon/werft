@@ -182,10 +182,15 @@ export function CardEditor({
               kind: "error",
               text:
                 (saved
-                  ? t("agent.save.failedVersion", {
-                      version: saved.version_no,
-                      reason: saveFailureText(t, release.reason),
-                    })
+                  ? t(
+                      submitted.saveOnly || unpublished
+                        ? "agent.save.failedSaveOnly"
+                        : "agent.save.failedVersion",
+                      {
+                        version: saved.version_no,
+                        reason: saveFailureText(t, release.reason),
+                      },
+                    )
                   : t("agent.save.failed", {
                       reason: saveFailureText(t, release.reason),
                     })) + envUnused,

@@ -229,7 +229,6 @@ describe("scripts/test-ops.sh", () => {
       }
       expect(settings).toMatchObject({
         CONSOLE_ORIGIN: ORIGIN,
-        EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST: "localstack:4566",
         EXECUTION_INSTALLATION_ID: "test-ops",
         PLATFORM_SETTINGS_DOCUMENT: "/etc/werft/settings.json",
         TEST_OPS_API_PORT: "3100",
@@ -238,6 +237,9 @@ describe("scripts/test-ops.sh", () => {
       });
       expect(settings.AWS_ACCESS_KEY_ID).toBeUndefined();
       expect(settings.BOOTSTRAP_TOKEN).toBeUndefined();
+      // The proxy is handed no list: its routes open by their grants.
+      expect(settings.EGRESS_CREDENTIAL_ALLOWLIST).toBeUndefined();
+      expect(settings.EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST).toBeUndefined();
       // No temporary file is left beside it.
       expect(
         (await readdir(dir)).filter((name) => name.startsWith(".")),
@@ -405,14 +407,11 @@ describe("scripts/test-ops.sh", () => {
           AWS_ACCESS_KEY_ID: keyId,
           AWS_REGION: "ap-northeast-1",
           AWS_SECRET_ACCESS_KEY: key,
-          EGRESS_CREDENTIAL_ALLOWLIST:
-            "api.anthropic.com:443,api.openai.com:443,github.com:443,ops-bucket.s3.ap-northeast-1.amazonaws.com:443",
-          EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST: "",
           S3_BUCKET: "ops-bucket",
         });
       });
 
-      test("routes a dotted bucket through the regional host", async () => {
+      test("writes a dotted bucket as given, and no list for the proxy", async () => {
         const result = await run(
           [...S3, "ops.bucket"],
           initEnv({
@@ -422,11 +421,10 @@ describe("scripts/test-ops.sh", () => {
           }),
         );
         expect(result.exitCode).toBe(0);
-        expect(
-          (await settingsOf(target())).EGRESS_CREDENTIAL_ALLOWLIST?.split(
-            ",",
-          ).at(-1),
-        ).toBe("s3.ap-northeast-1.amazonaws.com:443");
+        const settings = await settingsOf(target());
+        expect(settings.S3_BUCKET).toBe("ops.bucket");
+        expect(settings.EGRESS_CREDENTIAL_ALLOWLIST).toBeUndefined();
+        expect(settings.EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST).toBeUndefined();
       });
 
       test("refuses a key with characters an AWS key has not", async () => {
@@ -2697,15 +2695,6 @@ describe("rendered installation", () => {
           PLATFORM_SECRET_KEY: filler("m"),
           EXECUTION_WORKSPACE_QUOTA: "on",
           EXECUTION_INSTALLATION_ID: "test-ops",
-          ...(store === "s3"
-            ? {
-                EGRESS_CREDENTIAL_ALLOWLIST:
-                  "api.anthropic.com:443,ops-bucket.s3.ap-northeast-1.amazonaws.com:443",
-              }
-            : {
-                EGRESS_CREDENTIAL_ALLOWLIST: "api.anthropic.com:443",
-                EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST: "localstack:4566",
-              }),
           ...settings,
         },
       },
@@ -3208,9 +3197,6 @@ exit 0
       env("slack").DATABASE_URL = env("migrate").DATABASE_URL;
       env("scheduler").EXECUTION_WORKSPACE_QUOTA = "off";
       env("scheduler").EXECUTION_INSTALLATION_ID = "local";
-      env("egress-proxy").EGRESS_CREDENTIAL_ALLOWLIST = "api.anthropic.com:443";
-      env("egress-proxy").EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST =
-        "fake-git:3000,fake-messages:4010";
       env("api").AWS_ENDPOINT_URL = "http://localstack:4566";
       const found = await checkRender(model, {
         settingsDigest: `sha256:${"0".repeat(64)}`,
@@ -3226,7 +3212,6 @@ exit 0
         "service worker runs ghcr.io/x/worker:v1, not an image by digest",
         "service postgres publishes 5432 on 0.0.0.0",
         "service fake-git is local-only",
-        "EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST names fake-git:3000, a local-only service",
         "api AUTH_MODE must be api-key",
         "api CHECKPOINT_OBJECT_PROTECTION must be locked",
         "POSTGRES_PASSWORD may hold only letters, digits and . _ ~ -",
@@ -3234,8 +3219,6 @@ exit 0
         "service slack must connect to postgres as the apps' role, not as POSTGRES_USER",
         "EXECUTION_WORKSPACE_QUOTA must be on",
         'EXECUTION_INSTALLATION_ID must name this installation, not "local"',
-        "EGRESS_CREDENTIAL_ALLOWLIST must name ops-bucket.s3.ap-northeast-1.amazonaws.com:443",
-        "EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST names fake-messages:4010, a local-only service",
         "api AWS_ENDPOINT_URL must be unset: the store is AWS S3",
         `the manifest says sha256:${"0".repeat(64)}`,
       ])
@@ -3250,15 +3233,12 @@ exit 0
       const model = render("localstack");
       const services = model.services ?? {};
       const api = services.api?.environment;
-      const proxy = services["egress-proxy"]?.environment;
-      if (api === undefined || proxy === undefined)
-        throw new Error("api or egress-proxy has no environment");
+      if (api === undefined) throw new Error("api has no environment");
       services["fake-messages"] = {
         image: `registry.invalid/fake-messages@sha256:${"d".repeat(64)}`,
       };
       api.AWS_ENDPOINT_URL = "http://127.0.0.1:4566";
       api.S3_BUCKET = "ops-bucket";
-      proxy.EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST = "fake-messages:4010";
       const found = await checkRender(model, { store: "localstack" }).then(
         () => "",
         (error: Error) => error.message,
@@ -3267,8 +3247,6 @@ exit 0
         "service fake-messages is local-only",
         "api AWS_ENDPOINT_URL must be http://localstack:4566",
         "S3_BUCKET must be claude-sessions",
-        "EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST must name localstack:4566",
-        "EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST names fake-messages:4010, a local-only service",
       ])
         expect(found).toContain(expected);
     },

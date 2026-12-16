@@ -39,6 +39,13 @@ const REFUSALS = {
       "SCOPE_NOT_GRANTABLE",
       `The issuer does not hold ${beyond.join(", ")}`,
     ),
+  expiry_beyond_lifetime: ({ maxDays }: { maxDays: number }) =>
+    new SessionServiceError(
+      "BAD_REQUEST",
+      `expires_at is at most ${maxDays} days from now for this kind of key`,
+      undefined,
+      { reason_code: "expires_beyond_max", max_days: maxDays },
+    ),
 };
 type Refusal = keyof typeof REFUSALS;
 

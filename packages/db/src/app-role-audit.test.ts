@@ -1,4 +1,5 @@
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
 import {
@@ -12,7 +13,7 @@ import { APP_ROLE, ensureAppRole } from "./app-role.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 
-const APP_PASSWORD = "app-role-audit-test";
+const APP_PASSWORD = randomBytes(18).toString("base64url");
 const INSUFFICIENT_PRIVILEGE = "42501";
 const AUDIT_TABLES = ["authz_decisions", "tool_call_audits"] as const;
 // An hour either side of a number of days, in hours: a row a day off would
