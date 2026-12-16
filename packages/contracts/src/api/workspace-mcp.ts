@@ -398,6 +398,49 @@ export type DisconnectWorkspaceMcpServerResponse = z.infer<
   typeof disconnectWorkspaceMcpServerResponseSchema
 >;
 
+/**
+ * A workspace server that takes a credential, with the caller's own
+ * connection to it: never another person's, nor the workspace's.
+ */
+export const personalMcpConnectionSchema = z
+  .object({
+    server_id: workspaceMcpServerIdSchema,
+    name: mcpServerIdSchema,
+    url: z.string(),
+    auth_kind: workspaceMcpServerAuthKindSchema,
+    connection: z
+      .object({
+        state: workspaceMcpConnectionStateSchema,
+        reauth_reason: workspaceMcpReauthReasonSchema.nullable(),
+        connected_at: timestampSchema.nullable(),
+        granted_scope: z.string().nullable(),
+        access_expires_at: timestampSchema.nullable(),
+      })
+      .strict(),
+    /** Last four characters of the caller's static token; bearer only. */
+    bearer_last4: z.string().nullable(),
+  })
+  .strict();
+export type PersonalMcpConnection = z.infer<typeof personalMcpConnectionSchema>;
+
+export const personalMcpConnectionListSchema = z
+  .object({ items: z.array(personalMcpConnectionSchema) })
+  .strict();
+export type PersonalMcpConnectionList = z.infer<
+  typeof personalMcpConnectionListSchema
+>;
+
+export const disconnectPersonalMcpConnectionResponseSchema = z
+  .object({
+    connection: personalMcpConnectionSchema,
+    /** Null when there was nothing to revoke or no revocation endpoint. */
+    revoked: z.boolean().nullable(),
+  })
+  .strict();
+export type DisconnectPersonalMcpConnectionResponse = z.infer<
+  typeof disconnectPersonalMcpConnectionResponseSchema
+>;
+
 /** Replaces the server's default and every admin word for its tools. */
 export const putWorkspaceMcpToolsRequestSchema = z
   .object({
