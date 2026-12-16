@@ -79,3 +79,34 @@ export async function recordWorkspaceMcpServerRefusal(
   await store.recordRefusal(record);
   return "recorded";
 }
+
+/**
+ * The egress proxy's word that a workspace MCP server itself answered an
+ * exchange 401 or 403. The token is judged as the exchange's was (`authorize`
+ * throws for one whose attempt no longer owns its session), so such a report
+ * keeps nothing. Without workspace servers every report is not one of theirs.
+ */
+export function mcpServerRefusalRecorder(
+  store:
+    | Pick<WorkspaceMcpEgressStore, "sessionState" | "recordRefusal">
+    | undefined,
+  authorize: (request: {
+    token: string;
+    purpose: "mcp";
+  }) => Promise<{ sessionId: string; attemptId: string }>,
+) {
+  return async (
+    request: { token: string } & McpServerRefusalReport,
+  ): Promise<"recorded" | "not_workspace_server"> => {
+    const { sessionId, attemptId } = await authorize({
+      token: request.token,
+      purpose: "mcp",
+    });
+    if (store === undefined) return "not_workspace_server";
+    return recordWorkspaceMcpServerRefusal(
+      store,
+      { sessionId, attemptId },
+      request,
+    );
+  };
+}

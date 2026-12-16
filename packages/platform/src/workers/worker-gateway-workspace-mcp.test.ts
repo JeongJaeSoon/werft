@@ -646,22 +646,36 @@ describe("a workspace server's own refusal, reported by the egress proxy", () =>
     );
     expect(recorded).toEqual([
       {
-        record: expect.objectContaining({
+        record: {
+          id: expect.any(String),
+          code: "CREDENTIAL_UNBOUND",
+          ownerId: "owner-a",
           sessionId: SESSION,
           turnId: "7",
           status: "failed",
-          code: "CREDENTIAL_UNBOUND",
-          result: expect.objectContaining({
+          actor: null,
+          result: {
             attempt_id: "att_1",
+            agent_id: "agent-1",
+            release_id: "rel-1",
             server_id: "docs",
             workspace_server_id: DOCS_ID,
+            connection_generation: 3,
+            method: "tools/call",
             tool: "search",
             upstream_status: 401,
-          }),
-        }),
+            reason: "mcp_server_unauthorized",
+          },
+          message:
+            "The MCP server did not accept the credential sent for it (HTTP 401)",
+        },
         cap: undefined,
       },
     ]);
+    // The token is the proxy's to prove who asks; the receipt never keeps it.
+    const kept = JSON.stringify(recorded);
+    expect(kept).not.toContain(token);
+    expect(kept.toLowerCase()).not.toContain("token");
   });
 
   test("another session's token naming this session's server keeps nothing", async () => {

@@ -208,10 +208,7 @@ import {
   createMcpEgress,
   type McpEgressRequest,
 } from "./mcp-egress/mcp-egress.ts";
-import {
-  type McpServerRefusalReport,
-  recordWorkspaceMcpServerRefusal,
-} from "./mcp-egress/mcp-server-refusal.ts";
+import { mcpServerRefusalRecorder } from "./mcp-egress/mcp-server-refusal.ts";
 import {
   createWorkspaceMcpEgress,
   type WorkspaceMcpCallCredential,
@@ -2385,14 +2382,7 @@ export function createWorkerGateway(deps: {
         );
       }
       if (decision.kind === "unavailable") {
-        throw new WorkerGatewayError(
-          503,
-          "BACKEND_UNAVAILABLE",
-          decision.message,
-          true,
-          undefined,
-          decision.reasonCode,
-        );
+        throw unanswerable(decision.message, decision.reasonCode, true);
       }
       if (decision.kind === "refused") {
         throw new WorkerGatewayError(
@@ -2410,23 +2400,10 @@ export function createWorkerGateway(deps: {
       };
     },
 
-    // The egress proxy's word that a workspace MCP server itself answered an
-    // exchange 401 or 403. The token is judged as the exchange's was, so a
-    // report of an attempt that no longer owns its session keeps nothing.
-    async recordMcpServerRefusal(
-      request: { token: string } & McpServerRefusalReport,
-    ): Promise<"recorded" | "not_workspace_server"> {
-      const result = await authorizedEgress({
-        token: request.token,
-        purpose: "mcp",
-      });
-      if (deps.workspaceMcp === undefined) return "not_workspace_server";
-      return recordWorkspaceMcpServerRefusal(
-        deps.workspaceMcp.store,
-        { sessionId: result.sessionId, attemptId: result.attemptId },
-        request,
-      );
-    },
+    recordMcpServerRefusal: mcpServerRefusalRecorder(
+      deps.workspaceMcp?.store,
+      authorizedEgress,
+    ),
 
     // A public registry carries no credential, so the gateway's part is the
     // fence: only a token whose attempt still owns its session reaches one.

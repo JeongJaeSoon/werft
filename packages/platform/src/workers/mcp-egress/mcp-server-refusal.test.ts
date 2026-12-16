@@ -6,6 +6,7 @@ import type {
 } from "../ports/workspace-mcp-egress.ts";
 import {
   type McpServerRefusalReport,
+  mcpServerRefusalRecorder,
   recordWorkspaceMcpServerRefusal,
 } from "./mcp-server-refusal.ts";
 
@@ -123,7 +124,32 @@ describe("recordWorkspaceMcpServerRefusal", () => {
         },
         message,
       } as WorkspaceMcpServerRefusalRecord);
+      expect(JSON.stringify(record).toLowerCase()).not.toContain("token");
     }
+  });
+
+  test("a report that carries a token keeps no word of it in the receipt", async () => {
+    const token = crypto.randomUUID();
+    const { store, recorded } = storeOf();
+    await mcpServerRefusalRecorder(store, async () => ({
+      sessionId: SESSION,
+      attemptId: ATTEMPT,
+    }))({ ...refusal(), token });
+    expect(recorded).toHaveLength(1);
+    const kept = JSON.stringify(recorded);
+    expect(kept).not.toContain(token);
+    expect(kept.toLowerCase()).not.toContain("token");
+  });
+
+  test("without workspace servers, a report is judged for its token and keeps nothing", async () => {
+    const token = crypto.randomUUID();
+    const authorized: unknown[] = [];
+    const outcome = await mcpServerRefusalRecorder(undefined, async (ask) => {
+      authorized.push(ask);
+      return { sessionId: SESSION, attemptId: ATTEMPT };
+    })({ ...refusal(), token });
+    expect(outcome).toBe("not_workspace_server");
+    expect(authorized).toEqual([{ token, purpose: "mcp" }]);
   });
 
   test("a server none of the session's workspace servers keeps nothing", async () => {

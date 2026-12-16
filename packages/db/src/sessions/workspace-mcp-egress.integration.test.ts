@@ -717,23 +717,30 @@ integration("workspace MCP servers in the claim and the egress", () => {
             refused.map((record) => record.id),
           ),
         );
+      // jsonb keeps its keys in its own order, so the rows are put in order by
+      // the status they name, not by their text.
+      const statusOf = (entry: { result: unknown }) =>
+        (entry.result as { upstream_status: number }).upstream_status;
+      const byStatus = (a: { result: unknown }, b: { result: unknown }) =>
+        statusOf(a) - statusOf(b);
       expect(
         rows
-          .map((row) => [row.operation, row.status, row.error, row.result])
-          .sort((a, b) =>
-            JSON.stringify(a[3]).localeCompare(JSON.stringify(b[3])),
-          ),
+          .map((row) => ({
+            operation: row.operation,
+            status: row.status,
+            error: row.error,
+            result: row.result,
+          }))
+          .sort(byStatus),
       ).toEqual(
         refused
-          .map((record) => [
-            "call_mcp",
-            "failed",
-            { code: "CREDENTIAL_UNBOUND", message: record.message },
-            record.result,
-          ])
-          .sort((a, b) =>
-            JSON.stringify(a[3]).localeCompare(JSON.stringify(b[3])),
-          ),
+          .map((record) => ({
+            operation: "call_mcp",
+            status: "failed",
+            error: { code: "CREDENTIAL_UNBOUND", message: record.message },
+            result: record.result,
+          }))
+          .sort(byStatus),
       );
       // A cap of one in the same turn: the server's refusals take none of it.
       const own = {
