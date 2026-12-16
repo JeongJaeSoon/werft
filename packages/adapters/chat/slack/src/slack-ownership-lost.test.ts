@@ -164,17 +164,17 @@ test("once someone pressed, a gone worker's notice keeps its own words, and the 
 test.each([
   [
     "ko",
-    "저장 서버에 닿지 못해 이번 요청을 끝내지 못했어요. 이 요청에서 바뀐 파일은 저장되지 않았어요. 답글을 달거나 [이어서 하기]를 누르면 이 요청부터 다시 해요.",
+    "저장 서버에 닿지 못해 이번 요청을 끝내지 못했어요. 이 요청에서 바뀐 파일은 저장되지 않았어요. [이어서 하기]를 누르면 이 요청부터 다시 해요.",
     "이어서 하기",
   ],
   [
     "en",
-    "Couldn't reach the storage server, so this request didn't finish. Files changed in it weren't saved. Reply or press [Continue] to pick it up again from this request.",
+    "Couldn't reach the storage server, so this request didn't finish. Files changed in it weren't saved. Press [Continue] to pick it up again from this request.",
     "Continue",
   ],
   [
     "ja",
-    "保存サーバーに接続できず、この依頼を完了できませんでした。この依頼で変更したファイルは保存されていません。返信するか[続きから進める]を押すと、この依頼からやり直します。",
+    "保存サーバーに接続できず、この依頼を完了できませんでした。この依頼で変更したファイルは保存されていません。[続きから進める]を押すと、この依頼からやり直します。",
     "続きから進める",
   ],
 ] as const)(

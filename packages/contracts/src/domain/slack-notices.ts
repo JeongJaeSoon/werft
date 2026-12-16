@@ -73,7 +73,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // A turn its worker ended because the object store stayed unreachable.
   // The bracketed word is `ownershipLostContinue`, the button under it.
   storageUnavailable:
-    "저장 서버에 닿지 못해 이번 요청을 끝내지 못했어요. 이 요청에서 바뀐 파일은 저장되지 않았어요. 답글을 달거나 [이어서 하기]를 누르면 이 요청부터 다시 해요.",
+    "저장 서버에 닿지 못해 이번 요청을 끝내지 못했어요. 이 요청에서 바뀐 파일은 저장되지 않았어요. [이어서 하기]를 누르면 이 요청부터 다시 해요.",
   // A cut-off turn the platform runs again by itself, said once per request,
   // and the last such run that did not get it going. Drafts in the same
   // sentence ending as workerGone, until the owner fixes them.
@@ -412,7 +412,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     workerGone: "作業中のターンが途切れました。",
     workerGoneNote: "最後の保存の後に行った作業は残っている場合があります。",
     storageUnavailable:
-      "保存サーバーに接続できず、この依頼を完了できませんでした。この依頼で変更したファイルは保存されていません。返信するか[続きから進める]を押すと、この依頼からやり直します。",
+      "保存サーバーに接続できず、この依頼を完了できませんでした。この依頼で変更したファイルは保存されていません。[続きから進める]を押すと、この依頼からやり直します。",
     cutTurnRetrying: "作業中のターンが途切れたため、再試行します。",
     cutTurnGaveUp:
       "作業中のターンが途切れ、再試行しましたが続けられませんでした。",
@@ -655,7 +655,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     workerGone: "The turn was cut off.",
     workerGoneNote: "Work done after the last save may still be there.",
     storageUnavailable:
-      "Couldn't reach the storage server, so this request didn't finish. Files changed in it weren't saved. Reply or press [Continue] to pick it up again from this request.",
+      "Couldn't reach the storage server, so this request didn't finish. Files changed in it weren't saved. Press [Continue] to pick it up again from this request.",
     cutTurnRetrying: "The turn was cut off. Trying again.",
     cutTurnGaveUp:
       "The turn was cut off, and trying again did not get it going.",

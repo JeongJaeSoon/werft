@@ -365,6 +365,56 @@ describe("a turn its worker ended for an object store it could not reach", () =>
       skipped: "continuation",
     });
   });
+
+  /** The turn let a call out to an allowed address before the store went away. */
+  const leftTrace = (sessionId: string) =>
+    db
+      .update(turns)
+      .set({ forwardAllowedAt: new Date() })
+      .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 1)));
+
+  test("with a trace of reaching outside, a reply runs alone: its input is not put first, and the skip says why", async () => {
+    const worker = await runningTurn();
+    await leftTrace(worker.sessionId);
+    await storageCut(worker);
+
+    await send(worker.sessionId, "second input");
+    const input = await delivered(await nextWorker(worker.sessionId));
+    expect(input.turn_id).toBe("2");
+    expect(input.message).toBe("second input");
+    expect(await recordOf(worker.sessionId, 2)).toMatchObject({
+      turn: 1,
+      skipped: "left_trace",
+    });
+    expect(await publicTurn(worker.sessionId, "2")).toMatchObject({
+      prepended_turn_id: null,
+    });
+  });
+
+  test("with a trace of reaching outside, [Continue] still runs its input again", async () => {
+    const worker = await runningTurn();
+    await leftTrace(worker.sessionId);
+    await storageCut(worker);
+    const continued = await createPostgresSessionUnitOfWork(
+      db,
+    ).appendInputAtomic({
+      principal: { ...OWNER, requestId: crypto.randomUUID() },
+      sessionId: worker.sessionId,
+      idempotencyKey: crypto.randomUUID(),
+      payloadHash: "continue:1",
+      message: "",
+      continueTurn: 1,
+      limits: LIMITS,
+    });
+    expect(continued.outcome).toBe("accepted");
+
+    const input = await delivered(await nextWorker(worker.sessionId));
+    expect(input.message).toBe("first input");
+    expect(await recordOf(worker.sessionId, 2)).toMatchObject({
+      turn: 1,
+      skipped: "continuation",
+    });
+  });
 });
 
 /** Puts the session in a workspace of its own, which delete marks name. */
