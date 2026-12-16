@@ -19,8 +19,8 @@ if (!dir || !outDir || prefixes.length === 0) {
 }
 
 // The rules: 4/8/12/16/24/32 only; page top 32, page head 24, section 32, block
-// 16, card padding 16, list row 12 16, top bar 52. At 390 the gutter and the
-// page top are 16; the vertical rhythm below the head is the same.
+// 16, card padding 16, list row 12 16, the menu line below md 52. At 390 the
+// gutter and the page top are 16; the vertical rhythm below the head is the same.
 const SCALE = new Set([0, 4, 8, 12, 16, 24, 32]);
 const RULE = {
   1440: { top: 32, head: 24, section: 32, block: 16, gutter: 32 },
@@ -67,8 +67,9 @@ function checks(m, width) {
     m.scrollWidth <= m.w,
   );
 
-  if (m.shell) {
-    const { topbar, brand, trail } = m.shell;
+  // The menu line, which only screens below md have.
+  if (m.shell?.topbar) {
+    const { topbar } = m.shell;
     add(
       "shell.topbar-height",
       "topbar",
@@ -76,27 +77,6 @@ function checks(m, width) {
       TOPBAR,
       near(topbar.h, TOPBAR),
     );
-    if (brand) {
-      add(
-        "shell.edge-y",
-        "sidebar brand vs topbar bottom edge",
-        brand.bottom,
-        topbar.bottom,
-        near(brand.bottom, topbar.bottom),
-        `brand line ${brand.borderBottom}px, topbar line ${topbar.borderBottom}px`,
-      );
-      if (trail?.ink && brand.ink) {
-        const bc = (brand.ink.y + brand.ink.bottom) / 2;
-        const tc = (topbar.y + topbar.bottom) / 2;
-        add(
-          "shell.center-y",
-          "brand text centre vs topbar centre",
-          bc,
-          tc,
-          near(bc, tc, 2),
-        );
-      }
-    }
   }
   if (!auth) {
     add(
@@ -108,10 +88,12 @@ function checks(m, width) {
     );
     const first = m.head.header ?? m.head.h1;
     if (first && m.shell) {
-      const top = first.y - m.shell.topbar.bottom;
+      // From md there is no line above the page: the head is measured from
+      // the top of the screen.
+      const top = first.y - (m.shell.topbar?.bottom ?? 0);
       add(
         "page.top",
-        `${m.head.header ? "page head" : "h1"} top − topbar`,
+        `${m.head.header ? "page head" : "h1"} top − ${m.shell.topbar ? "topbar" : "screen top"}`,
         top,
         rule.top,
         near(top, rule.top),
@@ -443,7 +425,7 @@ if (prefixes.length === 2) {
 md.unshift(
   "# 콘솔 간격·폭·정렬 실측 (v35 규칙 대비)",
   "",
-  "규칙: page-top 32(390은 16) · page-head 24 · section 32 · block 16 · 척도 4·8·12·16·24·32 · 카드 padding 16 · 목록 행 12 16 · topbar 52, 사이드바 머리와 같은 경계선 · 좌측 정렬선 하나.",
+  "규칙: page-top 32(390은 16) · page-head 24 · section 32 · block 16 · 척도 4·8·12·16·24·32 · 카드 padding 16 · 목록 행 12 16 · 768 미만의 메뉴 줄 52 · 좌측 정렬선 하나.",
   "",
 );
 writeFileSync(

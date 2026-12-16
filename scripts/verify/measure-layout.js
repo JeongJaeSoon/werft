@@ -162,17 +162,18 @@
     scrollWidth: document.documentElement.scrollWidth,
   };
 
-  // Shell: sidebar brand block and top bar, their lower edges.
-  if (sidebar && topbar) {
+  // Shell: the sidebar's brand block, and the menu line above the page, which
+  // only screens below md have.
+  if (sidebar) {
     const head = sidebar.firstElementChild;
-    const ts = getComputedStyle(topbar);
+    const bar = topbar && !hidden(topbar) ? topbar : null;
     const hs = head ? getComputedStyle(head) : null;
     const firstNav = sidebar.querySelector("nav a");
     out.shell = {
       sidebar: rect(sidebar),
-      topbar: {
-        ...rect(topbar),
-        borderBottom: parseFloat(ts.borderBottomWidth),
+      topbar: bar && {
+        ...rect(bar),
+        borderBottom: parseFloat(getComputedStyle(bar).borderBottomWidth),
       },
       brand:
         head && !hidden(head)
@@ -189,17 +190,9 @@
             }
           : null,
       firstNav: firstNav ? rect(firstNav) : null,
-      trail: topbar.querySelector("p")
-        ? {
-            ...rect(topbar.querySelector("p")),
-            ink: ink(topbar.querySelector("p")),
-          }
+      topbarButton: bar?.querySelector("button")
+        ? rect(bar.querySelector("button"))
         : null,
-      topbarButton:
-        topbar.querySelector("a,button:not(.md\\:hidden)") &&
-        !hidden(topbar.querySelector("a,button:not(.md\\:hidden)"))
-          ? rect(topbar.querySelector("a,button:not(.md\\:hidden)"))
-          : null,
     };
   }
 
