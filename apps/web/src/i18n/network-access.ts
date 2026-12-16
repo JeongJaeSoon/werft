@@ -47,6 +47,8 @@ export const networkAccessKo = {
     "요청 경로(? 앞)에 맞출 정규식을 한 줄에 하나씩 적습니다. 경로 어디에서든 맞으므로 ^로 시작하기를 권합니다. 비우면 모든 경로입니다. 모두 합쳐 2,000바이트(한글 글자당 3바이트, 패턴마다 4바이트 더함)까지 받습니다.",
   "networkAccess.rules.inspected":
     "이 주소는 Werft가 내용을 풀어 봅니다. Java와 JVM 도구(Maven, Gradle), 인증서를 고정한 도구는 이 주소에서 실패합니다. 그런 도구가 쓰는 주소는 메서드와 경로를 걸지 않은 항목으로 두세요.",
+  "networkAccess.rules.ipReadOnly":
+    "IP 주소에 읽기 전용을 걸면 이 주소의 HTTPS가 거절됩니다. Werft가 HTTPS를 읽으려면 주소 이름으로 인증서를 만들어야 하는데, IP 주소에는 만들 수 없습니다. 전체 메서드를 고르면 통과합니다.",
   "networkAccess.rules.line.read_only": "읽기 전용(GET, HEAD, OPTIONS)",
   "networkAccess.rules.line.methods": "메서드 {methods}",
   "networkAccess.rules.line.all": "전체 메서드",
@@ -254,6 +256,8 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
     "Regular expressions for the request path (before ?), one per line. A pattern matches anywhere in the path, so start it with ^. Left empty, every path. Up to 2,000 bytes together (3 bytes per Korean character, 4 more per pattern).",
   "networkAccess.rules.inspected":
     "Werft reads the content sent to this address. Java and JVM tools (Maven, Gradle) and tools that pin certificates fail here. Keep an address such tools use as an entry with no methods or paths.",
+  "networkAccess.rules.ipReadOnly":
+    "Read-only on an IP address makes this address's HTTPS refused. To read HTTPS, Werft must make a certificate for the address's name, and none can be made for an IP address. Pick All methods and it passes.",
   "networkAccess.rules.line.read_only": "Read-only (GET, HEAD, OPTIONS)",
   "networkAccess.rules.line.methods": "Methods {methods}",
   "networkAccess.rules.line.all": "All methods",
@@ -461,6 +465,8 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
     "リクエストのパス（? より前）に合わせる正規表現を 1 行に 1 つずつ書きます。パスのどこにでも一致するため、^ で始めることをおすすめします。空ならすべてのパスです。合計 2,000 バイト（韓国語は 1 文字 3 バイト、パターンごとに 4 バイト加算）まで受け付けます。",
   "networkAccess.rules.inspected":
     "このアドレスでは Werft が内容を開いて検査します。Java と JVM ツール（Maven、Gradle）、証明書を固定するツールはこのアドレスで失敗します。そうしたツールが使うアドレスは、メソッドとパスを絞らない項目にしてください。",
+  "networkAccess.rules.ipReadOnly":
+    "IP アドレスに読み取り専用を設定すると、このアドレスの HTTPS が拒否されます。Werft が HTTPS を読むにはアドレスの名前で証明書を作る必要がありますが、IP アドレスには作れません。すべてのメソッドを選ぶと通ります。",
   "networkAccess.rules.line.read_only": "読み取り専用（GET、HEAD、OPTIONS）",
   "networkAccess.rules.line.methods": "メソッド {methods}",
   "networkAccess.rules.line.all": "すべてのメソッド",

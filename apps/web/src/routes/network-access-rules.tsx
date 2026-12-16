@@ -99,6 +99,19 @@ const patternsOf = (text: string) =>
 export const inspects = (draft: RulesDraft) =>
   draft.choice !== "all" || patternsOf(draft.patterns).length > 0;
 
+/**
+ * Whether the text is an IP address, IPv6 with or without brackets. The API
+ * signs no certificate for an address, so the proxy cannot read its HTTPS.
+ */
+export function isIpHost(text: string): boolean {
+  const host =
+    text.startsWith("[") && text.endsWith("]") ? text.slice(1, -1) : text;
+  const octets = host.split(".");
+  if (octets.length === 4)
+    return octets.every((octet) => /^\d{1,3}$/.test(octet) && +octet <= 255);
+  return /^[0-9a-f:.]+$/i.test(host) && host.split(":").length > 2;
+}
+
 const CHOICES = {
   read_only: "networkAccess.rules.read_only",
   all: "networkAccess.rules.all",
@@ -217,6 +230,23 @@ export function RulesFields({
       </div>
     </details>
   );
+}
+
+/**
+ * Read-only on an IP address saves, but the proxy refuses that address's
+ * HTTPS, so it is said before the save; closed advanced or not.
+ */
+export function IpReadOnlyWarning({
+  host,
+  draft,
+}: {
+  readonly host: string;
+  readonly draft: RulesDraft;
+}) {
+  const { t } = useI18n();
+  return draft.choice === "read_only" && isIpHost(host.trim()) ? (
+    <FieldError>{t("networkAccess.rules.ipReadOnly")}</FieldError>
+  ) : null;
 }
 
 function Choice({ choice }: { readonly choice: MethodChoice }) {

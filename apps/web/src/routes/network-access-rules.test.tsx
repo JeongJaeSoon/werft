@@ -6,6 +6,7 @@ import { apiError, json, me, USER_ID } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 import {
   allowRequestRules,
+  isIpHost,
   NEW_ENTRY_RULES,
   patternRefusal,
   rulesBody,
@@ -161,6 +162,118 @@ describe("patternRefusal", () => {
         ["^/a"],
       ),
     ).toBe(null);
+  });
+});
+
+describe("isIpHost", () => {
+  test("IPv4와 IPv6(괄호 있든 없든)는 IP 주소이고, 이름과 모자란 숫자 줄은 아니다", () => {
+    for (const host of ["10.0.0.5", "255.255.255.255", "::1", "[fe80::1]"])
+      expect(isIpHost(host)).toBe(true);
+    for (const host of [
+      "",
+      "git.example.com",
+      "1.2.3",
+      "256.1.1.1",
+      "1.2.3.4.5",
+      "abc",
+      "a:b",
+    ])
+      expect(isIpHost(host)).toBe(false);
+  });
+});
+
+const IP_WARNING = {
+  ko: "IP 주소에 읽기 전용을 걸면 이 주소의 HTTPS가 거절됩니다. Werft가 HTTPS를 읽으려면 주소 이름으로 인증서를 만들어야 하는데, IP 주소에는 만들 수 없습니다. 전체 메서드를 고르면 통과합니다.",
+  en: "Read-only on an IP address makes this address's HTTPS refused. To read HTTPS, Werft must make a certificate for the address's name, and none can be made for an IP address. Pick All methods and it passes.",
+  ja: "IP アドレスに読み取り専用を設定すると、このアドレスの HTTPS が拒否されます。Werft が HTTPS を読むにはアドレスの名前で証明書を作る必要がありますが、IP アドレスには作れません。すべてのメソッドを選ぶと通ります。",
+} as const;
+
+const ADD_WORDS = {
+  ko: {
+    add: "주소 더하기",
+    host: "주소",
+    advanced: "고급: 읽기 전용",
+    readOnly: "읽기 전용",
+    all: "전체 메서드",
+    custom: "사용자 지정",
+  },
+  en: {
+    add: "Add address",
+    host: "Address",
+    advanced: "Advanced: Read-only",
+    readOnly: "Read-only",
+    all: "All methods",
+    custom: "Custom",
+  },
+  ja: {
+    add: "アドレスを追加",
+    host: "アドレス",
+    advanced: "詳細: 読み取り専用",
+    readOnly: "読み取り専用",
+    all: "すべてのメソッド",
+    custom: "カスタム",
+  },
+} as const;
+
+describe("주소 더하기 창의 IP 주소 읽기 전용 경고", () => {
+  for (const locale of ["ko", "en", "ja"] as const) {
+    test(`[${locale}] IP 주소 + 읽기 전용일 때만 고급을 닫은 채로 보이고, 이름이거나 다른 메서드 선택이면 안 보인다`, async () => {
+      const words = ADD_WORDS[locale];
+      const warning = IP_WARNING[locale];
+      renderAt(PAGE, routes([]), locale);
+      const user = await setupUser();
+      await user.click(await screen.findByRole("button", { name: words.add }));
+      const dialog = await screen.findByRole("dialog", { name: words.add });
+      const host = within(dialog).getByLabelText(words.host);
+
+      // Read-only is where a new entry starts, and advanced is closed.
+      expect(within(dialog).queryByText(warning)).toBe(null);
+      await user.type(host, "10.0.0.5");
+      expect((dialog.querySelector("details") as HTMLDetailsElement).open).toBe(
+        false,
+      );
+      expect(await within(dialog).findByText(warning)).toBeDefined();
+
+      await user.clear(host);
+      await user.type(host, "git.example.com");
+      expect(within(dialog).queryByText(warning)).toBe(null);
+
+      await user.clear(host);
+      await user.type(host, "10.0.0.5");
+      expect(await within(dialog).findByText(warning)).toBeDefined();
+      await user.click(within(dialog).getByText(words.advanced));
+      await user.click(within(dialog).getByLabelText(words.all));
+      expect(within(dialog).queryByText(warning)).toBe(null);
+      await user.click(within(dialog).getByLabelText(words.custom));
+      expect(within(dialog).queryByText(warning)).toBe(null);
+      await user.click(within(dialog).getByLabelText(words.readOnly));
+      expect(within(dialog).getByText(warning)).toBeDefined();
+    });
+  }
+
+  test("IPv6 주소도 괄호 있든 없든 읽기 전용이면 보이고, 저장은 막지 않고 읽기 전용 그대로 보낸다", async () => {
+    const { api } = renderAt(PAGE, {
+      ...routes([]),
+      [`POST ${LIST}`]: () => json(201, destination({})),
+    });
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", { name: "주소 더하기" }),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "주소 더하기" });
+    // Typed, `[` would start a key name; pasted, it is text.
+    await user.click(within(dialog).getByLabelText("주소"));
+    await user.paste("[2001:db8::1]");
+    expect(await within(dialog).findByText(IP_WARNING.ko)).toBeDefined();
+    await user.click(within(dialog).getByRole("button", { name: "더하기" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBe(null));
+    expect(posts(api.calls)).toEqual([
+      {
+        host: "[2001:db8::1]",
+        port: 443,
+        methods: ["GET", "HEAD", "OPTIONS"],
+      },
+    ]);
   });
 });
 

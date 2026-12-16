@@ -52,6 +52,7 @@ import { InspectedHttps } from "./network-access-ca.tsx";
 import { AddressRequests } from "./network-access-requests.tsx";
 import {
   DenialLines,
+  IpReadOnlyWarning,
   NEW_ENTRY_RULES,
   patternRefusal,
   RulesFields,
@@ -431,6 +432,7 @@ function AddDestination({
 }) {
   const { t } = useI18n();
   const [error, setError] = useState<string | null>(null);
+  const [host, setHost] = useState("");
   const [port, setPort] = useState(String(DEFAULT_PORT));
   const [rules, setRules] = useState(NEW_ENTRY_RULES);
   const [noMethod, setNoMethod] = useState(false);
@@ -477,6 +479,7 @@ function AddDestination({
         setPrivateAsk(null);
         setNoMethod(false);
         if (!next) {
+          setHost("");
           setPort(String(DEFAULT_PORT));
           setRules(NEW_ENTRY_RULES);
         }
@@ -507,6 +510,8 @@ function AddDestination({
         <FieldLabel>{t("networkAccess.form.host")}</FieldLabel>
         <Input
           name="host"
+          value={host}
+          onChange={(event) => setHost(event.currentTarget.value)}
           required
           maxLength={255}
           autoComplete="off"
@@ -555,6 +560,7 @@ function AddDestination({
         paths
         invalid={noMethod}
       />
+      <IpReadOnlyWarning host={host} draft={rules} />
       <ConfirmDialog
         open={privateAsk !== null}
         onOpenChange={(next) => (next ? null : setPrivateAsk(null))}

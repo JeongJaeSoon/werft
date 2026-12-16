@@ -68,6 +68,10 @@ const OPEN = request({
     decided_at: AT,
   },
 });
+const OTHER_NAMED = request({
+  id: crypto.randomUUID(),
+  host: "named.example.com",
+});
 const RETURNED = request({
   state: "returned",
   decided_by: { user_id: USER_ID, display_name: "Owner" },
@@ -212,6 +216,31 @@ describe("허용 요청 탭", () => {
         { decision: "allow", scope: "workspace", methods: ["GET", "POST"] },
       ]),
     );
+  });
+
+  test("허용 창은 IP 주소 요청이 읽기 전용일 때만 HTTPS 거절 경고를 보이고, 이름이거나 전체 메서드면 보이지 않는다", async () => {
+    const warning =
+      "IP 주소에 읽기 전용을 걸면 이 주소의 HTTPS가 거절됩니다. Werft가 HTTPS를 읽으려면 주소 이름으로 인증서를 만들어야 하는데, IP 주소에는 만들 수 없습니다. 전체 메서드를 고르면 통과합니다.";
+    renderAt(PAGE, routes([request({ host: "10.0.0.5" }), OTHER_NAMED]));
+    const user = await requestsTab();
+    await user.click(
+      await screen.findByRole("button", { name: "10.0.0.5:443 허용" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "10.0.0.5:443을(를) 허용할까요?",
+    });
+    expect(within(dialog).getByText(warning)).toBeDefined();
+    await user.click(within(dialog).getByText("고급: 읽기 전용"));
+    await user.click(within(dialog).getByLabelText("전체 메서드"));
+    expect(within(dialog).queryByText(warning)).toBe(null);
+    await user.click(within(dialog).getByRole("button", { name: "취소" }));
+    await user.click(
+      await screen.findByRole("button", { name: "named.example.com:443 허용" }),
+    );
+    const named = await screen.findByRole("dialog", {
+      name: "named.example.com:443을(를) 허용할까요?",
+    });
+    expect(within(named).queryByText(warning)).toBe(null);
   });
 
   test("막힌 메서드가 없는 옛 요청은 허용 창이 읽기 전용으로 열린다", async () => {
