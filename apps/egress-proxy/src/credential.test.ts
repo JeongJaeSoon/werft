@@ -4036,37 +4036,192 @@ describe("startCredentialProxy", () => {
   });
 
   describe("the mark on an answer the proxy gave because the store was never reached", () => {
-    const storeAt = (port: number) => (body: { token: string }) =>
-      body.token === WORKER_TOKEN
-        ? Response.json({
-            session_id: "sess-1",
-            attempt_id: "att-1",
-            upstream: {
-              url: `http://upstream.test:${port}`,
-              headers: [],
-              target: "/bucket/key",
-            },
-          })
-        : new Response("unknown", { status: 401 });
+    const storeAt =
+      (
+        port: number,
+        // A null target is none signed.
+        signed: { headers?: Array<[string, string]>; target?: null } = {},
+      ) =>
+      (body: { token: string }) =>
+        body.token === WORKER_TOKEN
+          ? Response.json({
+              session_id: "sess-1",
+              attempt_id: "att-1",
+              upstream: {
+                url: `http://upstream.test:${port}`,
+                headers: signed.headers ?? [],
+                ...(signed.target === null ? {} : { target: "/bucket/key" }),
+              },
+            })
+          : new Response("unknown", { status: 401 });
+    const AUTHORIZATION = `AWS4-HMAC-SHA256 Credential=${WORKER_TOKEN}/20261008/auto/s3/aws4_request, SignedHeaders=host, Signature=0`;
     const objectGet = (port: number) =>
       fetch(`http://127.0.0.1:${port}/object-store/bucket/key`, {
-        headers: {
-          authorization: `AWS4-HMAC-SHA256 Credential=${WORKER_TOKEN}/20261008/auto/s3/aws4_request, SignedHeaders=host, Signature=0`,
-        },
+        headers: { authorization: AUTHORIZATION },
       });
-    // Raw, so a header name reaches the proxy spelled as written here.
-    async function rawStore(head: string): Promise<number> {
+    const MARK = "x-werft-upstream-unreached";
+    /** A store that does as `onRequest` says once the request's first bytes came. */
+    async function listening(
+      onRequest: (socket: Socket) => void,
+    ): Promise<number> {
       const raw = createServer((socket) => {
-        socket.once("data", () =>
-          socket.end(
-            `${head}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n`,
-          ),
-        );
+        // The proxy hangs up on what it refuses, mid-write.
+        socket.on("error", () => {});
+        socket.once("data", () => onRequest(socket));
       });
       await new Promise<void>((resolve) => raw.listen(0, "127.0.0.1", resolve));
       servers.push({ stop: () => raw.close() });
       return (raw.address() as { port: number }).port;
     }
+    // Raw, so a header name reaches the proxy spelled as written here.
+    const rawStore = (head: string) =>
+      listening((socket) =>
+        socket.end(`${head}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n`),
+      );
+    async function relayedThrough(port: number) {
+      const auth = authorizer(storeAt(port));
+      const server = proxy(auth.url, port);
+      const response = await objectGet(server.port);
+      return {
+        status: response.status,
+        mark: response.headers.get(MARK),
+        body: await response.text(),
+      };
+    }
+
+    test("a store whose connection is cut before its answer's head: 502, marked", async () => {
+      const port = await listening((socket) => socket.destroy());
+      const answer = await relayedThrough(port);
+      expect(answer.status).toBe(502);
+      expect(answer.mark).toBe("1");
+      expect(answer.body).toContain(
+        "<Message>upstream connection failed</Message>",
+      );
+    });
+
+    test("a store that has not answered by the exchange's deadline: 502, marked", async () => {
+      const up = upstream(() => new Promise<Response>(() => {}));
+      const auth = authorizer(storeAt(up.port));
+      const deadline = new AbortController();
+      const server = proxy(auth.url, up.port, {
+        exchangeDeadline: () => deadline.signal,
+      });
+      const answering = objectGet(server.port);
+      await until(() => up.seen.length === 1);
+      deadline.abort(new DOMException("exchange deadline", "TimeoutError"));
+      const response = await answering;
+      expect(response.status).toBe(502);
+      expect(response.headers.get(MARK)).toBe("1");
+      await response.text();
+    });
+
+    test("a store that sent a head, however malformed, answered: 502, unmarked", async () => {
+      const answers = [];
+      for (const head of [
+        "HTTP/1.1 2x0 OK",
+        "HTTP/1.1 200 OK\r\nno colon here",
+        `HTTP/1.1 200 OK\r\nx-long: ${"a".repeat(65 * 1024)}`,
+      ]) {
+        const { status, mark, body } = await relayedThrough(
+          await rawStore(head),
+        );
+        answers.push([
+          status,
+          mark,
+          body.includes("upstream connection failed"),
+        ]);
+      }
+      expect(answers).toEqual([
+        [502, null, true],
+        [502, null, true],
+        [502, null, true],
+      ]);
+    });
+
+    test("a store whose connection ends after its head, before any of its body: 502, unmarked", async () => {
+      const port = await listening((socket) =>
+        socket.end("HTTP/1.1 200 OK\r\ncontent-length: 10\r\n\r\n"),
+      );
+      const answer = await relayedThrough(port);
+      expect(answer.status).toBe(502);
+      expect(answer.mark).toBeNull();
+      expect(answer.body).toContain(
+        "<Message>upstream connection failed</Message>",
+      );
+    });
+
+    test("an upload whose body disagrees with its signed length fails unmarked, shorter or longer", async () => {
+      const answers = [];
+      for (const [signed, sent] of [
+        [10, "abc"],
+        [2, "abcde"],
+      ] as const) {
+        const up = upstream(() => new Promise<Response>(() => {}));
+        const auth = authorizer(
+          storeAt(up.port, { headers: [["content-length", String(signed)]] }),
+        );
+        const server = proxy(auth.url, up.port);
+        const response = await fetch(
+          `http://127.0.0.1:${server.port}/object-store/bucket/key`,
+          {
+            method: "PUT",
+            headers: { authorization: AUTHORIZATION },
+            body: sent,
+          },
+        );
+        answers.push([
+          response.status,
+          response.headers.get(MARK),
+          (await response.text()).includes("upstream connection failed"),
+        ]);
+      }
+      expect(answers).toEqual([
+        [502, null, true],
+        [502, null, true],
+      ]);
+    });
+
+    test("a 502 the proxy made for another reason than no answer is unmarked", async () => {
+      const redirecting = await relayedThrough(
+        await rawStore(
+          "HTTP/1.1 302 Found\r\nlocation: http://elsewhere.test/",
+        ),
+      );
+      const up = upstream(() => new Response("ok"));
+      const unsigned = authorizer(storeAt(up.port, { target: null }));
+      const noTarget = await objectGet(proxy(unsigned.url, up.port).port);
+      expect([
+        [redirecting.status, redirecting.mark, redirecting.body],
+        [noTarget.status, noTarget.headers.get(MARK), await noTarget.text()],
+      ]).toEqual([
+        [502, null, expect.stringContaining("upstream redirected")],
+        [
+          502,
+          null,
+          expect.stringContaining("the authorizer signed no request"),
+        ],
+      ]);
+      expect(up.seen).toEqual([]);
+    });
+
+    test("a mark the store repeats, lists or names in its Connection header does not reach the worker", async () => {
+      const relayed = [];
+      for (const fields of [
+        `${MARK}: 1\r\n${MARK}: 1`,
+        `${MARK}: 1, 1`,
+        `connection: ${MARK}\r\n${MARK}: 1`,
+      ]) {
+        const { status, mark } = await relayedThrough(
+          await rawStore(`HTTP/1.1 502 Bad Gateway\r\n${fields}`),
+        );
+        relayed.push([status, mark]);
+      }
+      expect(relayed).toEqual([
+        [502, null],
+        [502, null],
+        [502, null],
+      ]);
+    });
 
     test("a store that refuses the connection: 502 in the S3 shape, marked", async () => {
       const auth = authorizer(storeAt(REFUSING_PORT));

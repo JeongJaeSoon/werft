@@ -161,6 +161,7 @@ import {
 import {
   failedBeforeRequest,
   type UpstreamBody,
+  unanswered,
   upstreamExchange,
   wroteNothing,
 } from "./upstream-http.ts";
@@ -1040,7 +1041,8 @@ export function startCredentialProxy(
         ...fields,
         error: messageOf(error),
       });
-      return unreached(reply(502, "upstream connection failed", route.purpose));
+      const failed = reply(502, "upstream connection failed", route.purpose);
+      return unanswered(error) ? unreached(failed) : failed;
     }
     const firstHeaderMs = Math.round(performance.now() - sentAt);
     if (grant.providerLine !== undefined) {

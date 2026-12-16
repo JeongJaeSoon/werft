@@ -413,8 +413,9 @@ export function createObjectRouteSigner(
 const ROUTE_SIGNING_KEY = "object-store-route";
 
 /**
- * Set by the route on an answer it gave because the store was never reached
- * (no connection, no address), and dropped from every answer the store sent.
+ * Set by the route on an answer it gave because the store never answered (a
+ * connection refused, cut or timed out before the response head, or a name
+ * that did not resolve), and dropped from every answer the store sent.
  * The egress proxy keeps its own copy of the name; a test in its
  * credential.test.ts fails when the two differ.
  */
